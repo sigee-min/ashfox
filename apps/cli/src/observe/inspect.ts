@@ -183,22 +183,9 @@ export const inspect = async (asset: Prepared): Promise<unknown> => {
       audit: auditVfx(product.vfx),
     };
   }
-  if (product?.kind === 'world') {
-    const w = product.world;
-    return {
-      ...base,
-      stats: {
-        size: w.heightfield.size,
-        chunkSize: w.heightfield.chunkSize,
-        chunks: product.bundle.chunks.length,
-        settlements: w.settlements.length,
-        roads: w.roads.length,
-        rivers: w.rivers.length,
-        lakes: w.lakes.length,
-        scatters: w.scatters.length,
-      },
-      audit: product.audit,
-    };
+  if (asset.worldView) {
+    const { extent, ...facts } = asset.worldView.facts;
+    return { ...base, stats: { extent, ...facts } };
   }
   throw new BuildFailure('observe.kind', 'Unsupported asset', 2);
 };

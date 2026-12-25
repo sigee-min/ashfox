@@ -192,6 +192,18 @@ export const POM_BOUNDS_LAYOUT = Object.freeze({
   max: 65535,
 } as const);
 
+/**
+ * The same rectangle where a face repeats its tile, as on the archetypes of a regional world: float,
+ * in the units of `TEXCOORD_0`, and it may exceed 1.
+ */
+export const POM_BOUNDS_REPEAT_LAYOUT = Object.freeze({
+  type: 'VEC4',
+  componentType: 5126,
+  normalized: false,
+  byteStride: 16,
+  components: 4,
+} as const);
+
 /** Relief is expressed in metres on a one-metre voxel face. */
 export function validPomDepth(depth: unknown): depth is number {
   return typeof depth === 'number' && depth > 0 && depth <= 0.05;

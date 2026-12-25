@@ -1,9 +1,4 @@
-/**
- * Closed wire schema validator for the `.world.json` `ambience` section (Layer 1 SSOT).
- *
- * Inlined ahead of `worldManifest.ts` in generated SDK bundles so `readWorldManifest`
- * validates `manifest.ambience` fail-closed across every engine.
- */
+/** Closed wire schema validator for the `ambience` section of a world (Layer 1 SSOT). */
 
 import {
   AMBIENCE_ACOUSTIC_SPACES,

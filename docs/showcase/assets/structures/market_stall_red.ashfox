@@ -1,0 +1,10 @@
+ashfox 1
+structure market_stall_red {
+  import "std/structure/block/solids" as solids;
+  import "../module/harbor/market_stall.ashfox" as market;
+  traits { tags = [prop, market]; }
+  seed = 17;
+  size = (5b, 4b, 3b);
+  palette { stripe = solids.block_red_terracotta; }
+  place market.MarketStall { at = (0b, 0b, 0b); }
+}

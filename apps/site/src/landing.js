@@ -62,7 +62,7 @@
     setPhase(stage, 'loading');
     const { signal } = view.abort;
     const host = stage.querySelector('[data-stage-model]');
-    const { stageModel, stageDomain, stageMotion, worldStructures } = host.dataset;
+    const { stageModel, stageDomain, stageMotion } = host.dataset;
     const { viewer } = await window.ashfoxWhenViewer(signal);
     if (open !== view) return;
     if (!viewer) return void closeStage('failed');
@@ -72,7 +72,6 @@
         domain: stageDomain,
         cameraMode: 'orbit',
         previewClip: stageMotion,
-        structures: worldStructures && JSON.parse(worldStructures),
         grid: false,
         statusEl: null,
         signal,

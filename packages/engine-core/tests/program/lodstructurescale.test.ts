@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
 import { lodErrorFromReferenceDistance } from '../../../../packages/library/sdk/spec/look';
-import { selectLodTierByProjectedError } from '../../../../packages/library/sdk/three/core/lodTransition';
+import { selectLodTierByProjectedError } from '../../../../packages/library/sdk/three/core/lodSelect';
 import { registerTest } from '../support/pending';
 import { assertShowcaseStructureLods } from '../support/structurelod';
 

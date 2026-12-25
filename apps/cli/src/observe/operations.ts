@@ -12,8 +12,6 @@ import {
   encodeCanonicalPng,
   encodeRgbaBufferPng,
   rasterizeTexture,
-  renderWorldTopMapPng,
-  selectVisibleSettlementStructures,
   spriteInspectSheetPng,
   type CanonicalTextureRaster,
   type StructureProduct,
@@ -30,7 +28,7 @@ import type { Media, Prepared } from './contract';
 import { captureStudio, presetLook } from './studioLook';
 import { traceRender } from './trace';
 import { resolveValidatedPreviewView } from './viewValidation';
-import { startWorldAssetServer } from './worldServer';
+import { startWorldAssetServer } from './worldAssets';
 import { resolveWorldViewCamera, worldIntent } from './worldView';
 
 export const MEDIA_LIMIT_BYTES = 32 * 1024 * 1024;
@@ -177,19 +175,6 @@ const mediaPayload = (asset: Prepared, v: ViewOptions): unknown => {
   throw new BuildFailure('observe.kind', 'Unsupported asset', 2);
 };
 
-/** Synchronous 2D top-down world diagnostic map capture. */
-export const renderWorldTopMedia = (
-  world: Parameters<typeof renderWorldTopMapPng>[0],
-  v: ViewOptions,
-): Uint8Array =>
-  renderWorldTopMapPng(
-    world,
-    v.width,
-    v.height,
-    v.background === 'transparent',
-    v.resolvedCamera?.exposure.targetEv,
-  );
-
 const assertMediaBudget = (bytes: number): void => {
   if (bytes > MEDIA_LIMIT_BYTES)
     throw new BuildFailure(
@@ -273,30 +258,16 @@ export const renderMedia = async (
     return { mime: 'image/png', bytes: encodeRgbaBufferPng(sheet.rgba, sheet.width, sheet.height) };
   }
   if (asset.worldView) {
-    if (v.camera === 'top')
-      return { mime: 'image/png', bytes: renderWorldTopMedia(asset.worldView.world, v) };
-    const { world, bundles, sourcePath, workspace, settings } = asset.worldView;
-    const bundle = bundles.get(viewName);
-    if (!bundle) throw new BuildFailure('observe.world', 'World view bundle was not prepared', 3);
-    const view = resolveWorldViewCamera(world, v);
-    const structures = selectVisibleSettlementStructures(world, view);
-    const server = await renderer.worldAssets(bundle, structures, () =>
-      startWorldAssetServer(
-        world,
-        bundle,
-        { sourcePath, files: asset.files, workspace, ...(settings ? { settings } : {}) },
-        structures,
-      ),
-    );
+    const { files, facts } = asset.worldView;
+    const server = await renderer.worldAssets(files, () => startWorldAssetServer(files));
     return captureChromeMedia(
       renderer,
       {
         world: {
           manifestUrl: server.manifestUrl,
-          structures: server.structures,
-          camPos: view.camPos,
-          lookAt: view.lookAt,
-          ...worldIntent(v),
+          transcoder: server.transcoder,
+          resolvedLook: worldIntent(v).resolvedLook,
+          ...resolveWorldViewCamera(facts.extent, v),
           ...(v.stage !== 'final' ? { stage: v.stage } : {}),
           look: resolveWorldObservationLook(v),
           transparent: v.background === 'transparent',

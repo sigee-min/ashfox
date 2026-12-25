@@ -1,4 +1,4 @@
-import { type WorldLightBakeSpec } from '../../../../packages/library/sdk/spec/worldManifest';
+import { type WorldLightBakeSpec } from '../../../../packages/library/sdk/spec/lightBake';
 
 // The cached sample reserves five bits each for the tint triple and block light.
 const FIELD_BITS = 5;

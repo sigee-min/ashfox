@@ -1,0 +1,205 @@
+/**
+ * What is spoken for in a zone before anything small is placed: carriageway, shoulders, walks,
+ * houses, the sight line of each door and junction, the hedge line of each lot and what earlier
+ * zones hold. Which of the other cells are free depends on what asks.
+ */
+import type { Bounds2 } from '../frontage';
+import type { LotPlan } from './lots';
+import type { ZoneGround } from './terrain';
+import type { GroundCell, PlacedObject, Support, ZonePlan } from './types';
+
+export const RESERVED = {
+  street: 1,
+  shoulder: 2,
+  walk: 4,
+  house: 8,
+  sight: 16,
+  hedge: 32,
+  taken: 64,
+  earlier: 128,
+} as const;
+const SIGHT_CELLS = 3;
+
+export interface Reservations {
+  readonly ground: ZoneGround;
+  readonly mask: Uint8Array;
+  /** Level of the ground after the plan, of dry cells. */
+  readonly level: Int32Array;
+  /** Tick of the lowest thing that hangs over a cell. */
+  readonly overhead: Int32Array;
+  /** 1 inside a lot. */
+  readonly yard: Uint8Array;
+  /** -1 outside the zone. */
+  index(x: number, z: number): number;
+}
+
+/** The boxes that earlier zones hold. */
+export const claimedBy = (zones: readonly ZonePlan[]): Bounds2[] =>
+  zones.flatMap((zone) => [
+    ...zone.ground.map(({ x, z }) => ({ minX: x, minZ: z, maxX: x, maxZ: z })),
+    ...zone.structures.map((structure) => structure.lot),
+    ...zone.objects.map((object) => object.footprint),
+  ]);
+
+export const isWater = (reserved: Reservations, x: number, z: number): boolean => {
+  const at = reserved.index(x, z);
+  return at >= 0 && reserved.ground.grid.water[at] !== 0;
+};
+
+/**
+ * The height at which a cell takes a thing of this support, or null. `open` names the claims that
+ * the request may share; shore is a dry cell beside water, water is the surface of the water.
+ */
+export const surfaceAt = (
+  reserved: Reservations,
+  x: number,
+  z: number,
+  support: Support,
+  open: number,
+): number | null => {
+  const at = reserved.index(x, z);
+  if (at < 0 || reserved.mask[at]! & ~open) return null;
+  const { water, usable } = reserved.ground.grid;
+  if (support === 'water') return water[at] ? reserved.ground.grid.waterLevelTicks[at]! : null;
+  if (water[at] || (support === 'land' && !usable[at])) return null;
+  return reserved.level[at]!;
+};
+
+/** The side of a footprint that touches water, or null. */
+export const waterSide = (reserved: Reservations, box: Bounds2) => {
+  const sides = [
+    { dx: 0, dz: -1 },
+    { dx: 1, dz: 0 },
+    { dx: 0, dz: 1 },
+    { dx: -1, dz: 0 },
+  ] as const;
+  return (
+    sides.find(({ dx, dz }) => {
+      for (let z = box.minZ; z <= box.maxZ; z += 1) {
+        for (let x = box.minX; x <= box.maxX; x += 1) {
+          if (isWater(reserved, x + dx, z + dz)) return true;
+        }
+      }
+      return false;
+    }) ?? null
+  );
+};
+
+type Claim = (x: number, z: number, flag: number, y?: number) => void;
+
+/** What hangs beyond the footprint of a thing, noted over the cells it reaches. */
+export const hang = (reserved: Reservations, object: PlacedObject): void => {
+  const { hanging = [], footprint, origin } = object;
+  for (const [x, z, ticks] of hanging) {
+    const at = reserved.index(footprint.minX + x, footprint.minZ + z);
+    if (at >= 0) reserved.overhead[at] = Math.min(reserved.overhead[at]!, origin.y + ticks);
+  }
+};
+
+/** The cells round a junction or a crossing. */
+const claimJunctionSight = (
+  { x, z, surface }: Pick<GroundCell, 'x' | 'z' | 'surface'>,
+  claim: Claim,
+) => {
+  if (surface !== 'junction' && surface !== 'crossing') return;
+  for (let dz = -1; dz <= 1; dz += 1) {
+    for (let dx = -1; dx <= 1; dx += 1) claim(x + dx, z + dz, RESERVED.sight);
+  }
+};
+
+const claimDoorSights = (structures: LotPlan['structures'], claim: Claim) => {
+  for (const door of structures.flatMap(({ doors }) => doors)) {
+    const { dx, dz } = door.outward;
+    for (let lane = 0; lane < door.width; lane += 1) {
+      for (let step = 1; step <= SIGHT_CELLS; step += 1) {
+        const x = door.threshold.x + dx * step - dz * lane;
+        const z = door.threshold.z + dz * step + dx * lane;
+        claim(x, z, RESERVED.sight);
+      }
+    }
+  }
+};
+
+/** Carriageway, shoulders, walks and the sight of each junction. */
+const claimStreets = (lots: LotPlan, claim: Claim) => {
+  for (const cell of lots.frontage.shoulders) claim(cell.x, cell.z, RESERVED.shoulder, cell.y);
+  for (const cell of lots.frontage.publicCells) {
+    claim(cell.x, cell.z, RESERVED.street, cell.y);
+    claimJunctionSight(cell, claim);
+  }
+  for (const cell of lots.walk) claim(cell.x, cell.z, RESERVED.walk, cell.y);
+};
+
+/**
+ * What earlier zones hold, by what it is, so that nothing later hangs over their houses, walks
+ * and doors or lower than a walker over their streets.
+ */
+const claimEarlier = (earlier: readonly ZonePlan[], claim: Claim) => {
+  const box = ({ minX, minZ, maxX, maxZ }: Bounds2, flag: number) => {
+    for (let z = minZ; z <= maxZ; z += 1) {
+      for (let x = minX; x <= maxX; x += 1) claim(x, z, RESERVED.earlier | flag);
+    }
+  };
+  for (const zone of earlier) {
+    for (const { x, z, y, surface } of zone.ground) {
+      const flag =
+        surface === 'walk' || surface === 'shoulder' ? RESERVED[surface] : RESERVED.street;
+      claim(x, z, RESERVED.earlier | flag, y);
+      claimJunctionSight({ x, z, surface }, claim);
+    }
+    claimDoorSights(zone.structures, claim);
+    for (const { lot, footprint } of zone.structures) {
+      box(lot, 0);
+      box(footprint, RESERVED.house);
+    }
+    for (const { footprint } of zone.objects) box(footprint, RESERVED.taken);
+  }
+};
+
+/** Houses and the hedge line of every lot. */
+const claimLots = (lots: LotPlan, claim: Claim, inLot: (x: number, z: number) => void) => {
+  for (const { lot, footprint } of lots.structures) {
+    for (let z = lot.minZ; z <= lot.maxZ; z += 1) {
+      for (let x = lot.minX; x <= lot.maxX; x += 1) {
+        const ring = x === lot.minX || x === lot.maxX || z === lot.minZ || z === lot.maxZ;
+        const inHouse =
+          x >= footprint.minX && x <= footprint.maxX && z >= footprint.minZ && z <= footprint.maxZ;
+        claim(x, z, inHouse ? RESERVED.house : ring ? RESERVED.hedge : 0);
+        inLot(x, z);
+      }
+    }
+  }
+};
+
+export const reserveZone = (
+  ground: ZoneGround,
+  lots: LotPlan,
+  earlier: readonly ZonePlan[],
+): Reservations => {
+  const { minX, minZ, sizeX, sizeZ } = ground.grid;
+  const mask = new Uint8Array(sizeX * sizeZ);
+  const level = Int32Array.from(ground.grid.heightTicks);
+  const yard = new Uint8Array(mask.length);
+  const overhead = new Int32Array(mask.length).fill(0x7fffffff);
+  const index = (x: number, z: number) => {
+    const inside = x >= minX && x < minX + sizeX && z >= minZ && z < minZ + sizeZ;
+    return inside ? (z - minZ) * sizeX + (x - minX) : -1;
+  };
+  const claim = (x: number, z: number, flag: number, y?: number) => {
+    const at = index(x, z);
+    if (at < 0) return;
+    mask[at]! |= flag;
+    if (y !== undefined) level[at] = y;
+  };
+  claimEarlier(earlier, claim);
+  claimLots(lots, claim, (x, z) => {
+    const at = index(x, z);
+    if (at >= 0) yard[at] = 1;
+  });
+  for (const { x, z, y } of lots.contacts) claim(x, z, 0, y);
+  claimStreets(lots, claim);
+  claimDoorSights(lots.structures, claim);
+  const reserved = { ground, mask, level, overhead, yard, index };
+  for (const object of earlier.flatMap((zone) => zone.objects)) hang(reserved, object);
+  return reserved;
+};

@@ -1,5 +1,5 @@
 import { ART_DIRECTION_CONTACT } from '../../../../../library/sdk/spec/artDirection';
-import { WORLD_FACE_EDGE as edge } from '../../../../../library/sdk/spec/worldManifest';
+import { WORLD_FACE_EDGE as edge } from '../../../../../library/sdk/spec/lightBake';
 import { classifyContact, packFaceEdgeWord, remapFaceEdgeToUv } from '../../../math/faceEdge';
 import { voxelAoLevel } from '../../../math/voxelAo';
 import type { CompiledModel } from '../../../model/compiled';
@@ -45,7 +45,7 @@ export const isNearEnclosedRoom = (grid: StructureGrid, x: number, y: number, z:
 export const CONTACT_VISIBILITY_REACH_M = ART_DIRECTION_CONTACT.referenceScaleM;
 
 /** Physical minimum contact/sky visibility floor, from the shared art-direction contract. */
-export const CONTACT_VISIBILITY_FLOOR = ART_DIRECTION_CONTACT.minVisibility;
+const CONTACT_VISIBILITY_FLOOR = ART_DIRECTION_CONTACT.minVisibility;
 
 const CONTACT_EPS = 1e-4;
 
@@ -267,7 +267,7 @@ const aabbFaceOcc = (
 };
 
 /** Zero-allocation cosine-weighted hemisphere occlusion in `[0, 1]` from an AABB in physical metres. */
-export const aabbContactOcclusion = (
+const aabbContactOcclusion = (
   x0: number,
   y0: number,
   z0: number,
@@ -350,7 +350,7 @@ export const finalizeContactVisibility = (occlusion: number, strength = 1): numb
   Math.max(CONTACT_VISIBILITY_FLOOR, 1 - clamp01(occlusion) * clamp01(strength));
 
 /** Linear contact visibility for discrete voxel corner AO level `0..3`. */
-export const discreteContactVisibility = (level: number): number =>
+const discreteContactVisibility = (level: number): number =>
   1 - (Math.min(3, Math.max(0, level)) / 3) * (1 - CONTACT_VISIBILITY_FLOOR);
 
 const occluderAt = (
@@ -531,6 +531,9 @@ export const FACE_BASIS = CUBE_FACE_FRAMES;
 
 export const FACE_CORNER_TABLE = mapCubeFaces((dir) => CUBE_FACE_FRAMES[dir].corners);
 
+/** The kind of light a fire gives: a furnace or a lit piece of furniture. */
+export const HEARTH_LIGHT_KIND: PlayableLight['kind'] = 'hearth';
+
 /** Runtime light descriptor derived from a canonical linear `EmissionRecord`. */
 interface ActiveLightDescriptor {
   readonly kind: PlayableLight['kind'];
@@ -556,7 +559,7 @@ const classifyBlockLightKind = (
   desc: BlockDescriptor,
   emission: EmissionRecord,
 ): PlayableLight['kind'] => {
-  if (desc.interact === 'furnace' || (desc.furniture && !desc.overlay)) return 'hearth';
+  if (desc.interact === 'furnace' || (desc.furniture && !desc.overlay)) return HEARTH_LIGHT_KIND;
   if (desc.overlay && desc.passable) return 'torch';
   return emission.color[2] > emission.color[0] ? 'soul_lantern' : 'lantern';
 };

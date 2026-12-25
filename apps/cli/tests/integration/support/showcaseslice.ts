@@ -149,7 +149,7 @@ const importTarget = (config: ShowcaseConfig, root: string, from: string, spec: 
 };
 
 /**
- * Copies the showcase to `destDir`, keeping the seed entries, every source they import and
+ * Copies the showcase to `destDir`, keeping the seed entries, every source they reach and
  * the exports and pack assets of the kept entries. With `seedsOnly`, imported entries that
  * are not seeds become plain modules, so only the seeds are products of the slice. Returns
  * the sliced workspace config path.
@@ -180,7 +180,9 @@ export const materializeShowcaseSlice = (
     const file = pending.pop()!;
     if (kept.has(file)) continue;
     kept.add(file);
-    for (const match of fs.readFileSync(file, 'utf8').matchAll(/import\s+"([^"]+)"/g)) {
+    // A pack also reaches the files it forwards as structures, props and actors.
+    const reached = /(?:import|export (?:structure|prop|actor) \w+ =)\s+"([^"]+)"/g;
+    for (const match of fs.readFileSync(file, 'utf8').matchAll(reached)) {
       if (!match[1]!.startsWith('std/'))
         pending.push(importTarget(config, destDir, file, match[1]!));
     }

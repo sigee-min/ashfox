@@ -3,12 +3,14 @@ import * as THREE from 'three';
 import { type AtmoTuningSpec, WORLD_ATMO_TUNING } from '../../spec/atmo';
 import { LOOK_QUALITY_TIERS, type LookQualitySpec, type LookQualityTier } from '../../spec/look';
 import {
+  WATER_BODY_KINDS,
   WORLD_WATER_DEFAULT_SETTINGS,
   WORLD_WATER_TUNING,
   type WaterFoamStyle,
   type WaterTuningSpec,
 } from '../../spec/water';
-import type { ResolvedWater } from '../../spec/worldManifest';
+import type { ResolvedWater } from '../../spec/waterWire';
+import type { RegionalWater } from '../../spec/regionalIndex';
 import { DEPTH_SURFACE_NEUTRAL_DEFAULTS } from '../../spec/depthSurface';
 import { threeAdapter } from './adapter';
 import { CLOUD_VOLUME_CONFIG } from './cloudVolume';
@@ -34,7 +36,22 @@ const FOAM_STYLE_CODE: Readonly<Record<WaterFoamStyle, number>> = {
   rapids: 3,
 };
 const DEFAULT_FOAM_PERSISTENCE_S = 1.8;
-const DEFAULT_CHOPPINESS = 0.35;
+
+/** Bodies one water draw holds: a world has at most one of each kind. */
+export const WATER_BODY_CAPACITY = WATER_BODY_KINDS.length;
+
+/**
+ * The values of the bodies, four to a vector; the shader reads those of the body a vertex names.
+ */
+const BODY_UNIFORMS = [
+  'uBodyMotion', // motion clock, flow speed (m/s), ripple slope, refraction
+  'uBodyFoam', // strength, style, band width (m), persistence (s)
+  'uBodyLight', // clarity, caustics, god rays, underwater clarity
+  'uBodyFoamColor', // rgb, roughness
+  'uBodyAbsorb', // rgb, toksvig distance (m)
+  'uBodyShoreAbsorb', // rgb, toksvig roughness gain
+  'uBodyShallow', // rgb
+] as const;
 
 function buildWaterCloudUniforms(atmo: AtmoTuningSpec) {
   const len = Math.hypot(CLOUD_VOLUME_CONFIG.baseWindDirX, CLOUD_VOLUME_CONFIG.baseWindDirZ);
@@ -56,8 +73,6 @@ function buildWaterCloudUniforms(atmo: AtmoTuningSpec) {
     uCloudFieldReady: { value: 0 },
   };
 }
-type WaterRgb = readonly [number, number, number];
-
 interface WaterShaderOptions {
   readonly waterTuning?: WaterTuningSpec;
   readonly atmoTuning?: AtmoTuningSpec;
@@ -69,36 +84,26 @@ interface WaterShaderOptions {
   readonly hasDepth?: boolean;
 }
 
-const rgbUniform = (value: WaterRgb): THREE.IUniform<THREE.Vector3> => ({
-  value: new THREE.Vector3(value[0], value[1], value[2]),
-});
-
-function resolveWaterTuning(opts?: WaterShaderOptions): WaterTuningSpec {
-  const base = opts?.waterTuning ?? WORLD_WATER_TUNING;
-  const resolved: ResolvedWater | undefined = opts?.resolved;
-  if (!resolved) return base;
-  return {
-    ...base,
-    minSurfaceAlpha: resolved.minSurfaceAlpha,
-    roughness: resolved.ggxRoughness,
-    toksvigDistMeters: resolved.toksvigDistMeters,
-    toksvigRoughnessGain: resolved.toksvigRoughnessGain,
-  };
-}
-
-function buildWaterOpticsUniforms(opts?: WaterShaderOptions): Record<string, THREE.IUniform> {
+/** Every slot starts at the tuning, which stands for what a body does not state. */
+function buildWaterBodyUniforms(opts?: WaterShaderOptions): Record<string, THREE.IUniform> {
   const water = opts?.waterTuning ?? WORLD_WATER_TUNING;
-  const resolved: ResolvedWater | undefined = opts?.resolved;
-  return {
-    uWaterShallowCol: rgbUniform(resolved ? resolved.scatterAlbedo : water.shallowScatter),
-    uWaterAbsorbCoeff: rgbUniform(
-      resolved ? resolved.extinctionPerMeter : water.extinctionPerMeter,
-    ),
-    uWaterShoreAbsorbCoeff: rgbUniform(
-      resolved?.shoreExtinctionPerMeter ?? water.extinctionPerMeter,
-    ),
-    uWaterSssTint: rgbUniform(water.sssTint),
+  const initial: Partial<Record<(typeof BODY_UNIFORMS)[number], THREE.Vector4>> = {
+    uBodyFoamColor: new THREE.Vector4(...water.foamColor, water.roughness),
+    uBodyAbsorb: new THREE.Vector4(...water.extinctionPerMeter, water.toksvigDistMeters),
+    uBodyShoreAbsorb: new THREE.Vector4(...water.extinctionPerMeter, water.toksvigRoughnessGain),
+    uBodyShallow: new THREE.Vector4(...water.shallowScatter),
   };
+  return Object.fromEntries(
+    BODY_UNIFORMS.map((name) => [
+      name,
+      {
+        value: Array.from(
+          { length: WATER_BODY_CAPACITY },
+          () => initial[name]?.clone() ?? new THREE.Vector4(),
+        ),
+      },
+    ]),
+  );
 }
 
 function extractWaterEnvMap(meshes: Set<THREE.Mesh>): THREE.Texture | null {
@@ -132,37 +137,50 @@ export function applyWaterSsrHandoff(
   if (uniforms.uSsrWeight) uniforms.uSsrWeight.value = weight;
 }
 
+/** Writes the values of one body into its slot. */
 export function applyWaterUniformConfig(
   uniforms: Record<string, THREE.IUniform>,
   cfg?: AshfoxExportedWaterConfig,
-  resolved?: ResolvedWater,
+  resolved?: RegionalWater,
   worldFlowSpeed?: number,
+  slot = 0,
 ): void {
   const d = WORLD_WATER_DEFAULT_SETTINGS;
-  const speed = worldFlowSpeed ?? cfg?.flowSpeed ?? d.flowSpeed;
-  uniforms.uMotionSpeed!.value = speed;
-  uniforms.uFlowSpeed!.value = speed * (resolved?.flowSpeedScale ?? 1);
-  uniforms.uClarity!.value = resolved?.clarity ?? d.clarity;
-  uniforms.uWaveHeight!.value = resolved?.waveScale ?? d.waveHeight;
-  uniforms.uRefraction!.value = resolved?.refractionStrength ?? d.refraction;
-  uniforms.uFoamStrength!.value = resolved?.foamStrength ?? d.foamStrength;
-  uniforms.uFoamStyle!.value = FOAM_STYLE_CODE[resolved?.foamStyle ?? 'contact'];
-  uniforms.uFoamBandWidthM!.value =
-    resolved?.foamBandWidthM ?? WORLD_WATER_TUNING.contactFoamDepthM;
-  uniforms.uFoamPersistenceS!.value = resolved?.foamPersistenceS ?? DEFAULT_FOAM_PERSISTENCE_S;
-  uniforms.uChoppiness!.value = resolved?.choppiness ?? DEFAULT_CHOPPINESS;
+  const at = (name: (typeof BODY_UNIFORMS)[number]): THREE.Vector4 =>
+    (uniforms[name]!.value as THREE.Vector4[])[slot]!;
+  const speed = resolved?.waveClock ?? worldFlowSpeed ?? cfg?.flowSpeed ?? d.flowSpeed;
+  const ripple = resolved?.rippleSlope ?? WORLD_WATER_TUNING.defaultRippleSlope;
+  at('uBodyMotion').set(
+    speed,
+    resolved?.flowSpeedMps ?? WORLD_WATER_TUNING.defaultFlowSpeedMps,
+    ripple,
+    resolved?.refractionStrength ?? d.refraction,
+  );
+  at('uBodyFoam').set(
+    resolved?.foamStrength ?? d.foamStrength,
+    FOAM_STYLE_CODE[resolved?.foamStyle ?? 'contact'],
+    resolved?.foamBandWidthM ?? WORLD_WATER_TUNING.contactFoamDepthM,
+    resolved?.foamPersistenceS ?? DEFAULT_FOAM_PERSISTENCE_S,
+  );
+  at('uBodyLight').set(
+    resolved?.clarity ?? d.clarity,
+    resolved?.causticStrength ?? d.causticsStrength,
+    resolved?.godRayStrength ?? cfg?.godRayStrength ?? d.godRayStrength,
+    resolved?.underwaterClarity ?? cfg?.underwaterClarity ?? d.underwaterClarity,
+  );
+  const foam = at('uBodyFoamColor');
+  const [r, g, b] = resolved?.foamColor ?? WORLD_WATER_TUNING.foamColor;
+  foam.set(r, g, b, resolved?.ggxRoughness ?? foam.w);
   if (resolved) {
-    (uniforms.uWaterAbsorbCoeff!.value as THREE.Vector3).fromArray(resolved.extinctionPerMeter);
-    (uniforms.uWaterShoreAbsorbCoeff!.value as THREE.Vector3).fromArray(
-      resolved.shoreExtinctionPerMeter,
-    );
-    (uniforms.uWaterShallowCol!.value as THREE.Vector3).fromArray(resolved.scatterAlbedo);
+    at('uBodyAbsorb').set(...resolved.extinctionPerMeter, resolved.toksvigDistMeters);
+    at('uBodyShoreAbsorb').set(...resolved.shoreExtinctionPerMeter, resolved.toksvigRoughnessGain);
+    at('uBodyShallow').set(...resolved.scatterAlbedo, 0);
   }
-  uniforms.uCausticsStrength!.value = resolved?.causticStrength ?? d.causticsStrength;
-  uniforms.uGodRayStrength!.value =
-    resolved?.godRayStrength ?? cfg?.godRayStrength ?? d.godRayStrength;
-  uniforms.uUnderwaterClarity!.value =
-    resolved?.underwaterClarity ?? cfg?.underwaterClarity ?? d.underwaterClarity;
+  if (slot !== 0) return;
+  // The G-buffer proxy of a water mesh takes these three from the material, not per vertex.
+  uniforms.uMotionSpeed!.value = speed;
+  uniforms.uRippleSlope!.value = ripple;
+  uniforms.uWaveAmplitude!.value = resolved?.waveAmplitudeM ?? d.waveAmplitude;
 }
 
 const WATER_REFLECTION_MISS_GLSL = `
@@ -196,7 +214,7 @@ vec3 ashfoxWaterReflectionMiss(vec3 worldPos, vec3 reflDir, vec3 envResult) {
 const WATER_RAY_FALLBACKS = new WeakMap<THREE.IUniform, THREE.Data3DTexture>();
 
 function buildWorldWaterFragmentShader(opts?: WaterShaderOptions): string {
-  const water = resolveWaterTuning(opts);
+  const water = opts?.waterTuning ?? WORLD_WATER_TUNING;
   const raw = `${threeAdapter().shaders.waterHeader(water)}${threeAdapter().shaders.worldWaterFrag}`;
   const glsl3 = raw
     .replace(/#include\s+<tonemapping_fragment>/g, () => THREE.ShaderChunk.tonemapping_fragment)
@@ -242,6 +260,7 @@ export function createAshfoxWaterMaterial(
     transparent: true,
     depthWrite: false,
     side: THREE.DoubleSide,
+    defines: { ASHFOX_WATER_BODIES: WATER_BODY_CAPACITY },
     uniforms: {
       uAshfoxRayIndirection3D: { value: fb3d },
       uAshfoxRayGeom3D: { value: fb3d },
@@ -256,19 +275,9 @@ export function createAshfoxWaterMaterial(
       uAshfoxRayGroundBounce: { value: new THREE.Vector3(0.22, 0.2, 0.18) },
       uTime: { value: 0 },
       uMotionSpeed: { value: d.flowSpeed },
-      uFlowSpeed: { value: d.flowSpeed },
-      uClarity: { value: d.clarity },
-      uWaveHeight: { value: d.waveHeight },
-      uRefraction: { value: d.refraction },
-      uFoamStrength: { value: d.foamStrength },
-      uFoamStyle: { value: FOAM_STYLE_CODE.contact },
-      uFoamBandWidthM: { value: WORLD_WATER_TUNING.contactFoamDepthM },
-      uFoamPersistenceS: { value: DEFAULT_FOAM_PERSISTENCE_S },
-      uChoppiness: { value: DEFAULT_CHOPPINESS },
+      uWaveAmplitude: { value: d.waveAmplitude },
+      uRippleSlope: { value: WORLD_WATER_TUNING.defaultRippleSlope },
       uWaterCausticOctaves: { value: causticOctaves },
-      uCausticsStrength: { value: d.causticsStrength },
-      uGodRayStrength: { value: d.godRayStrength },
-      uUnderwaterClarity: { value: d.underwaterClarity },
       uHasEnvMap: { value: 0 },
       uEnvMap: { value: null },
       uEnvMapValidity: { value: 1 },
@@ -310,7 +319,10 @@ export function createAshfoxWaterMaterial(
       uRainIntensity: { value: 0 },
       uWetness: { value: 0 },
       uAshfoxRippleTime: { value: 0 },
-      ...buildWaterOpticsUniforms(opts),
+      uWaterSssTint: {
+        value: new THREE.Vector3(...(opts?.waterTuning ?? WORLD_WATER_TUNING).sssTint),
+      },
+      ...buildWaterBodyUniforms(opts),
     },
   });
   const readyUniform = mat.uniforms.uAshfoxRayReady!;
@@ -346,6 +358,7 @@ export function waterMaterialForGeometry(
       transparent: true,
       depthWrite: false,
       side: cascade ? THREE.FrontSide : THREE.DoubleSide,
+      defines: base.defines,
       uniforms: {
         ...base.uniforms,
         uHasSkyExposure: { value: hasSky ? 1 : 0 },

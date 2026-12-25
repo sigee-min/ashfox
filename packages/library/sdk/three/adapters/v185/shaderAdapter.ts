@@ -21,7 +21,7 @@ import {
   WORLD_FACE_EDGE,
   WORLD_LIGHT_BAKE,
   type WorldLightBakeSpec,
-} from '../../../spec/worldManifest';
+} from '../../../spec/lightBake';
 import {
   ASHFOX_SURFACE_CLASS_COUNT,
   MAX_ASHFOX_SURFACE_LAYERS,
@@ -76,6 +76,9 @@ const THREE_EXCLUDED_WATER_KEYS: ReadonlySet<WaterShaderKey> = new Set<WaterShad
   'WATER_DEEP_SCATTER_RGB',
   'WATER_SSS_TINT_RGB',
   'DEFAULT_CLARITY',
+  'TOKSVIG_DIST_M',
+  'TOKSVIG_ROUGHNESS_GAIN',
+  'WATER_ROUGHNESS',
   'STREAK_ALONG_FREQ',
   'STREAK_ACROSS_FREQ',
   'STREAK_HIGHLIGHT_GAIN',
@@ -91,12 +94,7 @@ function buildWaterTuningHeader(water: WaterTuningSpec): string {
   return defineBlock([
     ...(Object.keys(values) as WaterShaderKey[])
       .filter((key) => !THREE_EXCLUDED_WATER_KEYS.has(key))
-      .flatMap((key): (readonly [string, string])[] => {
-        const entry = [`ASHFOX_${key}`, fmtWater(values[key])] as const;
-        return key === 'TOKSVIG_DIST_M'
-          ? [entry, ['ASHFOX_TOKSVIG_FAR_M', fmtFloat(water.toksvigDistMeters * 5.0)]]
-          : [entry];
-      }),
+      .map((key) => [`ASHFOX_${key}`, fmtWater(values[key])] as const),
     ['ASHFOX_WET_DRY_CUTOFF', fmtFloat(WETNESS_TUNING.skyExposureDryCutoff)],
     ['ASHFOX_WET_RIPPLE_FREQ', fmtFloat(WETNESS_TUNING.rippleFrequency)],
     ['ASHFOX_WET_RIPPLE_SPEED', fmtFloat(WETNESS_TUNING.rippleSpeed)],
@@ -155,28 +153,34 @@ function buildPomTuningHeader(
   water: WaterTuningSpec,
   quality: LookQualitySpec = LOOK_QUALITY_TIERS.balanced,
 ): string {
-  return defineBlock([
-    ['ASHFOX_POM_STEPS', String(quality.pomSteps)],
-    ['ASHFOX_POM_SHADOW_STEPS', String(quality.pomShadowSteps)],
-    ['ASHFOX_POM_DEPTH_WRITE', quality.pomSteps > 0 ? '1' : '0'],
-    ['ASHFOX_POM_MID_TIER_MAX_M', fmtFloat(water.pomMidTierMaxM)],
+  // A material of one array defines its own capacity, ahead of this block.
+  const capacity = `#ifndef ASHFOX_SURFACE_LAYER_CAPACITY\n${defineBlock([
     ['ASHFOX_SURFACE_LAYER_CAPACITY', String(MAX_ASHFOX_SURFACE_LAYERS)],
-    ['ASHFOX_SURFACE_CLASS_COUNT', String(ASHFOX_SURFACE_CLASS_COUNT)],
-    ['ASHFOX_SURFACE_CLEARCOAT', quality.surfaceClearcoat ? '1' : '0'],
-    ['ASHFOX_SURFACE_VARIATION', quality.surfaceVariation ? '1' : '0'],
-    [
-      'ASHFOX_SURFACE_ORIENTATION_MASK',
-      `${terrainVariationToMask('rot4') | terrainVariationToMask('mirror')}u`,
-    ],
-    ['ASHFOX_SURFACE_DETAIL', quality.surfaceDetailFadeM > 0 ? '1' : '0'],
-    ['ASHFOX_SURFACE_DETAIL_FADE_M', fmtFloat(quality.surfaceDetailFadeM)],
-    ['ASHFOX_MACRO_NEAR_M', fmtFloat(SURFACE_TUNING.macroNearM)],
-    ['ASHFOX_MACRO_FAR_M', fmtFloat(SURFACE_TUNING.macroFarM)],
-    ['ASHFOX_MACRO_ALBEDO_AMP', fmtFloat(SURFACE_TUNING.macroAlbedoAmp)],
-    ['ASHFOX_MACRO_HUE_AMP', fmtFloat(SURFACE_TUNING.macroHueAmp)],
-    ['ASHFOX_MACRO_ROUGH_AMP', fmtFloat(SURFACE_TUNING.macroRoughnessAmp)],
-    ['ASHFOX_DETAIL_SCALE_M', fmtFloat(SURFACE_TUNING.detailScaleM)],
-  ]);
+  ])}#endif\n`;
+  return (
+    capacity +
+    defineBlock([
+      ['ASHFOX_POM_STEPS', String(quality.pomSteps)],
+      ['ASHFOX_POM_SHADOW_STEPS', String(quality.pomShadowSteps)],
+      ['ASHFOX_POM_DEPTH_WRITE', quality.pomSteps > 0 ? '1' : '0'],
+      ['ASHFOX_POM_MID_TIER_MAX_M', fmtFloat(water.pomMidTierMaxM)],
+      ['ASHFOX_SURFACE_CLASS_COUNT', String(ASHFOX_SURFACE_CLASS_COUNT)],
+      ['ASHFOX_SURFACE_CLEARCOAT', quality.surfaceClearcoat ? '1' : '0'],
+      ['ASHFOX_SURFACE_VARIATION', quality.surfaceVariation ? '1' : '0'],
+      [
+        'ASHFOX_SURFACE_ORIENTATION_MASK',
+        `${terrainVariationToMask('rot4') | terrainVariationToMask('mirror')}u`,
+      ],
+      ['ASHFOX_SURFACE_DETAIL', quality.surfaceDetailFadeM > 0 ? '1' : '0'],
+      ['ASHFOX_SURFACE_DETAIL_FADE_M', fmtFloat(quality.surfaceDetailFadeM)],
+      ['ASHFOX_MACRO_NEAR_M', fmtFloat(SURFACE_TUNING.macroNearM)],
+      ['ASHFOX_MACRO_FAR_M', fmtFloat(SURFACE_TUNING.macroFarM)],
+      ['ASHFOX_MACRO_ALBEDO_AMP', fmtFloat(SURFACE_TUNING.macroAlbedoAmp)],
+      ['ASHFOX_MACRO_HUE_AMP', fmtFloat(SURFACE_TUNING.macroHueAmp)],
+      ['ASHFOX_MACRO_ROUGH_AMP', fmtFloat(SURFACE_TUNING.macroRoughnessAmp)],
+      ['ASHFOX_DETAIL_SCALE_M', fmtFloat(SURFACE_TUNING.detailScaleM)],
+    ])
+  );
 }
 
 function buildParticlesTuningHeader(ambient: AmbientTuningSpec): string {

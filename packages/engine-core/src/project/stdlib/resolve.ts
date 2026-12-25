@@ -240,7 +240,7 @@ export const extractSourceImports = (source: string): readonly string[] =>
   sourceEdges(source).imports;
 
 export const sourceEdges = (source: string) =>
-  projectSourceImports(lexSourceTokens(source), implicitStdModules);
+  projectSourceImports(lexSourceTokens(source), implicitStdModules, isVirtualLibrarySpecifier);
 
 /** Builds a synthetic `"std"` workspace package entry for any `library/std/**` logical paths. */
 export const buildStdPackageEntry = (logicalPaths: Iterable<string>) => {

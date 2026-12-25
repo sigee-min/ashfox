@@ -34,6 +34,16 @@ pub const NIGHT_STORM_GLOW_ZENITH: [f32; 3] = [0.0018, 0.0026, 0.0048];
 const SKY_SUN_SCALE_NIGHT: f32 = 0.0;
 const SKY_ZENITH_SCALE: f32 = 0.94;
 const SKY_GROUND_SCALE: f32 = 0.42;
+/// Elevations of the sky table, even in the square root of the view cosine, as in Three.js.
+const SKY_TABLE_ROWS: usize = 64;
+/// Texels of the sky table as the shader reads it: three terms per elevation, then the sun disc.
+#[cfg(feature = "render")]
+pub(crate) const SKY_TABLE_TEXELS: usize = SKY_TABLE_ROWS * 3 + 1;
+/// Samples of the sky integral along the view and toward the sun: the converged counts of Three.js.
+const SKY_VIEW_SAMPLES: u32 = 256;
+const SKY_SUN_SAMPLES: u32 = 32;
+/// Sun samples of the sun colour, which the sky table does not feed.
+const DIRECT_SUN_SAMPLES: u32 = 3;
 
 /// Single canonical sky radiance parameters derived once from an Ashfox look plan.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -187,13 +197,13 @@ fn solar_disk_vis(height_m: f32, sun_dir_y: f32) -> f32 {
     solar_disk_vis_from_dip(dip, sun_el)
 }
 
-fn sun_optical_depth(r: f32, mu_sun: f32) -> [f32; 3] {
+fn sun_optical_depth(r: f32, mu_sun: f32, samples: u32) -> [f32; 3] {
     let t_sun = ray_dist(r, mu_sun, ATMO_TOP_R_KM);
     let mut od = [0.0_f32; 3];
-    for j in 0..3 {
-        let u = (j as f32 + 0.5) / 3.0;
+    for j in 0..samples {
+        let u = (j as f32 + 0.5) / samples as f32;
         let t = t_sun * u * u;
-        let ds = t_sun * (2.0 * u / 3.0);
+        let ds = t_sun * (2.0 * u / samples as f32);
         let r_s = (r * r + 2.0 * r * t * mu_sun + t * t)
             .max(ATMO_PLANET_R_KM * ATMO_PLANET_R_KM)
             .sqrt();
@@ -212,7 +222,7 @@ pub fn sun_od_trans_at(height_m: f32, sun_el_rad: f32, mie_halo: f32) -> [f32; 3
     let refrac_el = HORIZON_REFRAC_RAD * (1.0 - smooth01(0.0, 0.25, sun_el_rad));
     let dip = horizon_dip_rad(h_km);
     let mu = (sun_el_rad + refrac_el).max(-dip).sin();
-    let od = sun_optical_depth(r, mu);
+    let od = sun_optical_depth(r, mu, DIRECT_SUN_SAMPLES);
     let beta_m_ext = 0.0044 * (0.65 + mie_halo.clamp(0.0, 2.0) * 1.45);
     [0, 1, 2]
         .map(|k| (-(BETA_R[k] * od[0] + beta_m_ext * od[1] + BETA_O[k] * od[2]).min(40.0)).exp())
@@ -228,14 +238,14 @@ fn mie_phase(cos_theta: f32, g: f32) -> f32 {
         / ((2.0 + g2) * (1.0 + g2 - 2.0 * g * cos_theta).max(0.001).powf(1.5))
 }
 
-/// Evaluates canonical physical sky scattering (Rayleigh + Mie + ozone + 2nd-order MS + night base).
-///
-/// Exact CPU counterpart of `ashfoxEvalPhysicalSky` in `worldSky.frag.glsl` and `atmosphere.wgsl`.
-pub fn eval_physical_sky(dir: [f32; 3], params: &SkyParams) -> [f32; 3] {
-    let d = norm3(dir);
-    let sun_dir = norm3(params.sun_dir);
-    let mu = d[1].clamp(0.001, 1.0);
-    let night_scale = 1.0 - smooth01(-0.18, 0.06, sun_dir[1]);
+/// What depends on the elevation of the view: Rayleigh, Mie, and what takes no phase (multiple
+/// scattering and the night floor).
+type SkyTerms = [[f32; 3]; 3];
+
+/// CPU counterpart of `ashfoxSkyTerms` at the converged sample counts.
+fn sky_terms(elevation_y: f32, sun_dir_y: f32, params: &SkyParams) -> SkyTerms {
+    let mu = elevation_y.clamp(0.001, 1.0);
+    let night_scale = 1.0 - smooth01(-0.18, 0.06, sun_dir_y);
     let night_floor = if night_scale > 0.0 {
         let nb_t = 1.0 - (-mu * 2.8).exp();
         let ng_t = 1.0 - (-mu * 3.4).exp();
@@ -247,19 +257,17 @@ pub fn eval_physical_sky(dir: [f32; 3], params: &SkyParams) -> [f32; 3] {
     } else {
         [0.0; 3]
     };
-    if solar_disk_vis(60_000.0, sun_dir[1]) <= 0.0001 {
-        return night_floor.map(|v| v.max(0.0));
+    if solar_disk_vis(60_000.0, sun_dir_y) <= 0.0001 {
+        return [[0.0; 3], [0.0; 3], night_floor];
     }
 
     let r0 = ATMO_PLANET_R_KM + 0.2;
     let t_max = ray_dist(r0, mu, ATMO_TOP_R_KM);
-    let cos_theta = dot3(d, sun_dir).clamp(-1.0, 1.0);
-    let phase_r = rayleigh_phase(cos_theta);
     let mie_scale = 0.65 + params.mie_halo.clamp(0.0, 2.0) * 1.45;
     let beta_m_scat = 0.003_996 * mie_scale;
     let beta_m_ext = 0.0044 * mie_scale;
 
-    let sun_el = sun_dir[1].clamp(-1.0, 1.0).asin();
+    let sun_el = sun_dir_y.clamp(-1.0, 1.0).asin();
     let refrac_el = HORIZON_REFRAC_RAD * (1.0 - smooth01(0.0, 0.25, sun_el));
     let sun_refrac_el = sun_el + refrac_el;
     let sin_sun_refrac = sun_refrac_el.sin();
@@ -268,9 +276,9 @@ pub fn eval_physical_sky(dir: [f32; 3], params: &SkyParams) -> [f32; 3] {
     let mut sum_r = [0.0_f32; 3];
     let mut sum_m = [0.0_f32; 3];
     let mut od_view = [0.0_f32; 3];
-    for i in 0..8 {
-        let s0 = i as f32 / 8.0;
-        let s1 = (i + 1) as f32 / 8.0;
+    for i in 0..SKY_VIEW_SAMPLES {
+        let s0 = i as f32 / SKY_VIEW_SAMPLES as f32;
+        let s1 = (i + 1) as f32 / SKY_VIEW_SAMPLES as f32;
         let t0 = t_max * s0 * s0;
         let t1 = t_max * s1 * s1;
         let t_mid = 0.5 * (t0 + t1);
@@ -298,7 +306,7 @@ pub fn eval_physical_sky(dir: [f32; 3], params: &SkyParams) -> [f32; 3] {
             }
         }
         if sun_vis > 0.0001 {
-            let od_sun = sun_optical_depth(r, mu_sc);
+            let od_sun = sun_optical_depth(r, mu_sc, SKY_SUN_SAMPLES);
             let ox = od_view[0] + od_sun[0];
             let oy = od_view[1] + od_sun[1];
             let oz = od_view[2] + od_sun[2];
@@ -314,13 +322,23 @@ pub fn eval_physical_sky(dir: [f32; 3], params: &SkyParams) -> [f32; 3] {
     let sun_luma = luma3(params.sun_color).max(0.0001);
     let r_term = [0, 1, 2].map(|k| sum_r[k] * BETA_R[k] * 18.0 * sun_luma);
     let m_term = [0, 1, 2].map(|k| sum_m[k] * (beta_m_scat * 18.0 * params.sun_color[k]));
-    let od_z = sun_optical_depth(r0, sin_sun_refrac.max(0.25));
-    let ms_gate = smooth01(-0.08, 0.12, sun_dir[1]);
+    let od_z = sun_optical_depth(r0, sin_sun_refrac.max(0.25), SKY_SUN_SAMPLES);
+    let ms_gate = smooth01(-0.08, 0.12, sun_dir_y);
     let ms_scale = sun_luma * (18.0 * 0.059_683_1 * 0.9 * 0.65) * ms_gate;
     let ms_term = [0, 1, 2].map(|k| {
         let tr_z = (-(BETA_R[k] * od_z[0] * 0.3 + beta_m_ext * od_z[1] * 0.3).min(40.0)).exp();
         (1.0 - (-(BETA_R[k] * od_view[0]).min(40.0)).exp()) * (BETA_R[k] / 0.0331) * tr_z * ms_scale
     });
+    let rest = [0, 1, 2].map(|k| ms_term[k] + night_floor[k]);
+    [r_term, m_term, rest]
+}
+
+/// CPU counterpart of `ashfoxSkyFromTerms`: the phases of one direction.
+fn sky_from_terms(d: [f32; 3], params: &SkyParams, [r_term, m_term, rest]: SkyTerms) -> [f32; 3] {
+    let sun_dir = norm3(params.sun_dir);
+    let mu = d[1].clamp(0.001, 1.0);
+    let cos_theta = dot3(d, sun_dir).clamp(-1.0, 1.0);
+    let phase_r = rayleigh_phase(cos_theta);
     let r_len = len3(r_term);
     let m_len = len3(m_term);
     let mie_ratio = m_len / (r_len + m_len).max(0.0001);
@@ -336,20 +354,74 @@ pub fn eval_physical_sky(dir: [f32; 3], params: &SkyParams) -> [f32; 3] {
     [0, 1, 2].map(|k| {
         (r_term[k] * phase_r
             + m_term[k] * phase_m
-            + ms_term[k]
-            + params.sun_color[k] * glow_tint[k] * glow
-            + night_floor[k])
+            + rest[k]
+            + params.sun_color[k] * glow_tint[k] * glow)
             .max(0.0)
     })
 }
 
+/// Evaluates canonical physical sky scattering (Rayleigh + Mie + ozone + 2nd-order MS + night base)
+/// of one direction.
+///
+/// CPU counterpart of `ashfoxEvalPhysicalSky` in `worldSky.frag.glsl` and `atmosphere.wgsl`.
+pub fn eval_physical_sky(dir: [f32; 3], params: &SkyParams) -> [f32; 3] {
+    let d = norm3(dir);
+    let terms = sky_terms(d[1], norm3(params.sun_dir)[1], params);
+    sky_from_terms(d, params, terms)
+}
+
+/// The sky of one set of inputs: its terms by elevation, which the background and the fog read per
+/// pixel, and what the sun disc takes from the sun path.
+#[derive(Debug, Clone)]
+pub struct SkyTable {
+    params: SkyParams,
+    rows: [SkyTerms; SKY_TABLE_ROWS],
+    disc: [f32; 4],
+}
+
+impl SkyTable {
+    /// Integrates the sky of `params` at every elevation of the table.
+    pub fn new(params: &SkyParams) -> Self {
+        let sun_y = norm3(params.sun_dir)[1];
+        let rows = std::array::from_fn(|row| {
+            let s = row as f32 / (SKY_TABLE_ROWS - 1) as f32;
+            sky_terms(0.001 + 0.999 * s * s, sun_y, params)
+        });
+        Self {
+            params: *params,
+            rows,
+            disc: sun_disc_terms(params),
+        }
+    }
+
+    /// [`eval_physical_sky`] read from the table, as the shader reads it.
+    pub fn scatter(&self, dir: [f32; 3]) -> [f32; 3] {
+        let d = norm3(dir);
+        let at = ((d[1] - 0.001) / 0.999).clamp(0.0, 1.0).sqrt() * (SKY_TABLE_ROWS - 1) as f32;
+        let low = (at as usize).min(SKY_TABLE_ROWS - 2);
+        let (a, b, f) = (self.rows[low], self.rows[low + 1], at - low as f32);
+        let terms = std::array::from_fn(|t| [0, 1, 2].map(|k| lerp(a[t][k], b[t][k], f)));
+        sky_from_terms(d, &self.params, terms)
+    }
+
+    /// The table in the order of the shader uniform.
+    #[cfg(feature = "render")]
+    pub(crate) fn texels(&self) -> [[f32; 4]; SKY_TABLE_TEXELS] {
+        std::array::from_fn(|i| match self.rows.as_flattened().get(i) {
+            Some([r, g, b]) => [*r, *g, *b, 0.0],
+            None => self.disc,
+        })
+    }
+}
+
 /// Evaluates full sky-sphere radiance including lower hemisphere, rain mist, and optional sun disc.
-pub fn eval_sky_sphere(dir: [f32; 3], params: &SkyParams, include_sun_disc: bool) -> [f32; 3] {
+pub fn eval_sky_sphere(dir: [f32; 3], table: &SkyTable, include_sun_disc: bool) -> [f32; 3] {
+    let params = &table.params;
     let d = norm3(dir);
     let h = d[1];
     let storm = clamp01(params.rain_haze);
     let day_haze = smooth01(-0.12, 0.06, params.sun_dir[1]);
-    let mut scatter = eval_physical_sky(d, params);
+    let mut scatter = table.scatter(d);
     let night_storm = storm * (1.0 - day_haze);
     if night_storm > 0.001 {
         let t = smooth01(0.0, 0.45, h.max(0.0));
@@ -367,7 +439,7 @@ pub fn eval_sky_sphere(dir: [f32; 3], params: &SkyParams, include_sun_disc: bool
         lerp(scatter[k], below, ground_mix)
     });
     if include_sun_disc {
-        let sun_d = eval_sun_disc(d, params);
+        let sun_d = sun_disc(d, params, table.disc);
         for k in 0..3 {
             col[k] += sun_d[k];
         }
@@ -392,28 +464,39 @@ pub fn eval_sky_sphere(dir: [f32; 3], params: &SkyParams, include_sun_disc: bool
     col
 }
 
-/// Evaluates the energy-bounded solar disc and forward Mie excess matching `worldSky.frag.glsl`.
-pub fn eval_sun_disc(dir: [f32; 3], params: &SkyParams) -> [f32; 3] {
-    let d = norm3(dir);
+/// What the disc takes from the sun path, the same for every direction: rgb transmittance and a Mie
+/// depth. CPU counterpart of `ashfoxSunDiscTerms`.
+fn sun_disc_terms(params: &SkyParams) -> [f32; 4] {
+    let mu_sun = norm3(params.sun_dir)[1].clamp(0.0, 1.0);
+    let od_sun = sun_optical_depth(ATMO_PLANET_R_KM + 0.2, mu_sun, SKY_SUN_SAMPLES);
+    let mie_scale = 0.65 + params.mie_halo.clamp(0.0, 2.0) * 1.45;
+    let beta_m_ext = 0.0044 * mie_scale;
+    let [r, g, b] = [0, 1, 2].map(|k| {
+        let tau =
+            (BETA_R[k] * od_sun[0] + beta_m_ext * od_sun[1] + BETA_O[k] * od_sun[2]).min(40.0);
+        (-tau).exp()
+    });
+    [r, g, b, 0.003_996 * mie_scale * od_sun[1]]
+}
+
+fn sun_disc(d: [f32; 3], params: &SkyParams, terms: [f32; 4]) -> [f32; 3] {
     let sun_dir = norm3(params.sun_dir);
     let vis = solar_disk_vis(0.0, sun_dir[1]) * smooth01(-0.004, 0.02, d[1]);
     if vis <= 0.0001 {
         return [0.0; 3];
     }
     let cos_theta = dot3(d, sun_dir).clamp(-1.0, 1.0);
-    let mu_sun = sun_dir[1].clamp(0.0, 1.0);
-    let od_sun = sun_optical_depth(ATMO_PLANET_R_KM + 0.2, mu_sun);
-    let mie_scale = 0.65 + params.mie_halo.clamp(0.0, 2.0) * 1.45;
-    let beta_m_ext = 0.0044 * mie_scale;
     let disc = smooth01(0.99935, 0.99982, cos_theta);
     let mie_excess = (mie_phase(cos_theta, 0.94) - mie_phase(cos_theta, 0.78)).max(0.0);
-    let tau_m = 0.003_996 * mie_scale * od_sun[1];
     [0, 1, 2].map(|k| {
-        let tau =
-            (BETA_R[k] * od_sun[0] + beta_m_ext * od_sun[1] + BETA_O[k] * od_sun[2]).min(40.0);
-        let trans = lerp(1.0, (-tau).exp(), 0.55);
-        params.sun_color[k] * trans * (disc * 24.0 + mie_excess * tau_m * 18.0) * vis
+        let trans = lerp(1.0, terms[k], 0.55);
+        params.sun_color[k] * trans * (disc * 24.0 + mie_excess * terms[3] * 18.0) * vis
     })
+}
+
+/// Evaluates the energy-bounded solar disc and forward Mie excess matching `worldSky.frag.glsl`.
+pub fn eval_sun_disc(dir: [f32; 3], params: &SkyParams) -> [f32; 3] {
+    sun_disc(norm3(dir), params, sun_disc_terms(params))
 }
 
 /// Converts IEEE 754 `f32` to `f16` bits for `Rgba16Float` cubemap baking (no extra crate).
@@ -475,18 +558,22 @@ fn pack_rgba16f(dst: &mut Vec<u8>, rgb: [f32; 3]) {
 /// The diffuse map stores cosine-weighted average radiance `(1/pi) * integral(L * max(n.w, 0) dw)`
 /// matching Bevy's `environment_map.wesl` (`out.diffuse = (FmsEms + kD) * radiances.irradiance`).
 #[cfg(feature = "render")]
-pub fn build_sky_cubemap_images(
-    params: &SkyParams,
+pub(crate) fn build_sky_cubemap_images(
+    table: &SkyTable,
     spec_size: u32,
     diff_size: u32,
 ) -> (Image, Image) {
     let spec_s = spec_size.max(4).next_power_of_two();
     let diff_s = diff_size.max(4).next_power_of_two();
     let mip_levels = (spec_s.trailing_zeros() + 1).clamp(1, 5);
+    let params = &table.params;
     // Keep weather haze clear during PMREM baking, matching `worldAtmo.ts: withDrySkyBakeUniforms`.
-    let dry_params = SkyParams {
-        rain_haze: 0.0,
-        ..*params
+    let dry = SkyTable {
+        params: SkyParams {
+            rain_haze: 0.0,
+            ..*params
+        },
+        ..table.clone()
     };
 
     // Bake mip 0 specular cubemap from the canonical sky sphere (includes sun disc softly capped).
@@ -498,7 +585,7 @@ pub fn build_sky_cubemap_images(
             for px in 0..spec_s {
                 let u = (px as f32 + 0.5) / spec_s as f32;
                 let dir = cube_face_world_dir(face, u, v);
-                let mut col = eval_sky_sphere(dir, &dry_params, true);
+                let mut col = eval_sky_sphere(dir, &dry, true);
                 for c in &mut col {
                     *c = (*c * params.specular_scale).min(32.0);
                 }
@@ -575,7 +662,7 @@ pub fn build_sky_cubemap_images(
         let phi = golden * i as f32;
         let dir = [phi.cos() * rad, y, phi.sin() * rad];
         sample_dirs[i] = dir;
-        let col = eval_sky_sphere(dir, &dry_params, false);
+        let col = eval_sky_sphere(dir, &dry, false);
         sample_rads[i] = col;
     }
     let hemi_scale = params.hemi_intensity / PI;

@@ -32,6 +32,10 @@ const treeExample = '{ counts = (0, 3); coverage = (0, 0.5); }';
 const tier = req(rec('settlement_tier'), 'Scale and density at this tier.');
 const tierExample = '{ branches = 1; infill = 5; gap = 5; fields = 3; fortified = false; }';
 const colours = lst(rec('window_light'), 16, 1);
+const flightClearance = opt(
+  { kind: 'expression' } as const,
+  'Present only for a flyer: height above the highest obstacle on its way, a positive length in b or m.',
+);
 
 export const themeSchemas = {
   vehicle: modSchema(
@@ -46,6 +50,7 @@ export const themeSchemas = {
       increment: def(num(0, 10), 0, 'Speed step across three successive lanes.'),
       colors: req(lst(T_COLOR, 64), 'Paint cycle.'),
       share: def(count1, 1, 'Consecutive slots in the lane cycle.'),
+      flight_clearance: flightClearance,
     },
   ),
   animal: modSchema(
@@ -62,6 +67,7 @@ export const themeSchemas = {
       speed: req(num(0.01, 50), 'Walking metres per second.'),
       daylight: flag('Active only during daylight.'),
       share: def(T_RATIO, 1, 'Fraction of matching sites.'),
+      flight_clearance: flightClearance,
     },
   ),
   activity_period: modSchema('activity_period', 'Hours', 'from = 6h; to = 14h; activity = mine;', {
@@ -83,6 +89,7 @@ export const themeSchemas = {
     fields: flag('Visit nearby fields.'),
     host: flag('Stay at the gathering place.'),
     share: def(num(0.000001, 1), 1, 'Relative model weight.'),
+    flight_clearance: flightClearance,
   }),
   road_lane: modSchema('road_lane', 'Lane', 'use = walk; width = 2m; surface = Path;', {
     use: req(enm(['walk', 'drive', 'cycle', 'rail', 'median', 'verge']), 'Use.'),

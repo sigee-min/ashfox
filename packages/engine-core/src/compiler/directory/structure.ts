@@ -56,14 +56,11 @@ import {
   resolveCachedImport,
   resolveDirectoryHooks,
   type CachedCustomModel,
-  type DirectoryWorkspaceCache,
   type FilesByPath,
-} from './workspace';
+  type StructureCache,
+} from './units';
 
-export const resolveStructureImportPath = assetImportResolver(
-  'structure.import',
-  StructureInputError,
-);
+const resolveStructureImportPath = assetImportResolver('structure.import', StructureInputError);
 
 const packagesKeyCache = new WeakMap<DirectoryWorkspace['packages'], string>();
 
@@ -157,17 +154,17 @@ const compileImportedModel = (
   );
 };
 
-export interface StructureGraphOptions {
+interface StructureGraphOptions {
   readonly rootUnit?: StructureSourceUnit;
   readonly cache?: Partial<
-    Pick<DirectoryWorkspaceCache, 'structureUnits' | 'topKinds' | 'assetUnits' | 'customModels'>
+    Pick<StructureCache, 'structureUnits' | 'topKinds' | 'assetUnits' | 'customModels'>
   >;
   readonly customModelPaths?: Set<string>;
   readonly visitedPaths?: Set<string>;
   readonly onMissing?: (owner: string, imp: SourceImport) => never;
 }
 
-export const collectStructureGraph = (
+const collectStructureGraph = (
   entryPath: string,
   readSource: (path: string) => string | undefined,
   packages: DirectoryWorkspace['packages'],
@@ -176,6 +173,7 @@ export const collectStructureGraph = (
   const units = new Map<string, StructureSourceUnit>();
   const customModels: Record<string, CompiledModel> = {};
   const profiles = new Map<string, CachedCustomModel['profile']>();
+  const modelSources: Record<string, string> = {};
   const modelCache = options.cache?.customModels ?? new Map<string, CachedCustomModel>();
   const customModelPaths = options.customModelPaths ?? new Set<string>();
   const depth = new ImportDepth(
@@ -223,6 +221,7 @@ export const collectStructureGraph = (
       );
       customModels[key] = model;
       profiles.set(key, profile);
+      modelSources[key] = filePath;
       return;
     }
     const unit =
@@ -243,7 +242,7 @@ export const collectStructureGraph = (
   };
   if (options.rootUnit) visitUnit(entryPath, options.rootUnit);
   else visitPath(entryPath);
-  return { units, customModels, profiles, customModelPaths };
+  return { units, customModels, profiles, customModelPaths, modelSources };
 };
 
 export const compileDirectoryStructure = (
@@ -251,11 +250,11 @@ export const compileDirectoryStructure = (
   entryPath: string,
   evaluateAudit: StructureAuditEvaluator,
   packages: DirectoryWorkspace['packages'],
-  cache?: DirectoryWorkspaceCache,
+  cache?: StructureCache,
   profileId = entryPath,
   blockSettings: AshfoxBlockSettings = DEFAULT_ASHFOX_SETTINGS.blocks,
 ) => {
-  const { units, customModels, profiles, customModelPaths } = collectStructureGraph(
+  const { units, customModels, profiles, customModelPaths, modelSources } = collectStructureGraph(
     entryPath,
     (path) => filesByPath.get(path)?.source,
     packages,
@@ -341,5 +340,7 @@ export const compileDirectoryStructure = (
     rootUnit,
     structurePaths: [...new Set([...units.keys(), ...hookSet])],
     customPaths: [...customModelPaths],
+    /** The file of each model the structure places, by its asset key. */
+    modelSources,
   };
 };

@@ -164,7 +164,7 @@ output identities, and migration from existing JSON workspaces.
 
 ## Settings overrides (`--set` and `ASHFOX_*`)
 
-`build` accepts repeatable `--set <path=value>` overrides and the registered `ASHFOX_*` settings environment variables below (validated fail-fast with exit code `2`). Each path must name a settings leaf, including nested paths such as `world.village.prop_density`. If a leaf is repeated, its last value wins. Precedence is `defaults < .ashfoxworkspace settings < ASHFOX_* env < --set` (and explicit per-asset source declarations win over injected settings).
+`build` accepts repeatable `--set <path=value>` overrides and the registered `ASHFOX_*` settings environment variables below (validated fail-fast with exit code `2`). Each path must name a settings leaf, including nested paths such as `world.floraDensity`. If a leaf is repeated, its last value wins. Precedence is `defaults < .ashfoxworkspace settings < ASHFOX_* env < --set` (and explicit per-asset source declarations win over injected settings).
 
 <!-- prettier-ignore -->
 | Environment variable | `--set` path | Allowed values |
@@ -175,7 +175,7 @@ output identities, and migration from existing JSON workspaces.
 | `ASHFOX_BLOCKS_NORMAL_STRENGTH` | `blocks.normalStrength` | `number in [0, 4]` |
 | `ASHFOX_WATER_FLOW_SPEED` | `water.flowSpeed` | `number in [0, 10]` |
 | `ASHFOX_WATER_CLARITY` | `water.clarity` | `number in [0, 1]` |
-| `ASHFOX_WATER_WAVE_HEIGHT` | `water.waveHeight` | `number in [0, 3]` |
+| `ASHFOX_WATER_WAVE_AMPLITUDE` | `water.waveAmplitude` | `number in [0, 3]` |
 | `ASHFOX_WATER_REFRACTION` | `water.refraction` | `number in [0, 2]` |
 | `ASHFOX_WATER_FOAM_STRENGTH` | `water.foamStrength` | `number in [0, 2]` |
 | `ASHFOX_WATER_CAUSTICS_STRENGTH` | `water.causticsStrength` | `number in [0, 2]` |
@@ -185,13 +185,15 @@ output identities, and migration from existing JSON workspaces.
 | `ASHFOX_AUDIT_MAX_CONFETTI_RATIO` | `audit.maxConfettiRatio` | `number in [0, 1]` |
 | `ASHFOX_AUDIT_MAX_GROUND_LUMINANCE_SPREAD` | `audit.maxGroundLuminanceSpread` | `number in [1, 5]` |
 | `ASHFOX_AUDIT_MAX_TILE_NOISE_RATE` | `audit.maxTileNoiseRate` | `number in [0, 1]` |
-| `ASHFOX_WORLD_VILLAGE_PROP_DENSITY` | `world.village.prop_density` | `number in [0, 2]` |
 | `ASHFOX_WORLD_FLORA_DENSITY` | `world.floraDensity` | `number in [0, 2]` |
-| `ASHFOX_WORLD_AO_STRENGTH` | `world.aoStrength` | `number in [0, 1]` |
-| `ASHFOX_WORLD_TERRAIN_TILE_PX` | `world.terrainTilePx` | `16 \| 32 \| 64 \| 128 \| 256` |
 
 Both endpoints of each numeric range are inclusive.
 
+A stated `water.*` value overrides that field of every water body, and `water.flowSpeed` is a factor
+on the flow of its preset; a value that is not stated keeps the preset. `world.floraDensity`
+multiplies the chance of the ground plants of a pack, at most 1; it changes no count, spacing or
+tree.
+
 ```sh
-ASHFOX_WATER_CLARITY=0.85 npx --no-install ashfox build .ashfoxworkspace --set blocks.maxColors=8 --set blocks.normalStrength=0.8 --set world.village.prop_density=2
+ASHFOX_WATER_CLARITY=0.85 npx --no-install ashfox build .ashfoxworkspace --set blocks.maxColors=8 --set blocks.normalStrength=0.8 --set world.floraDensity=0.5
 ```

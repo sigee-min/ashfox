@@ -1,0 +1,138 @@
+/**
+ * The textures of a regional world: the KTX2 arrays of its header and the maps of its models,
+ * each read by digest.
+ *
+ * Owner: three/core.
+ */
+import * as THREE from 'three';
+
+import {
+  REGIONAL_CONTACT_AO,
+  checkRegionalArrayFile,
+  type RegionalArrayName,
+  type RegionalFileRef,
+  type RegionalMaps,
+  type RegionalTextureArray,
+} from '../../spec/regionalIndex';
+import type { ThreeKtx2Reader, ThreeKtx2Transcoder } from './adapter';
+import type { RegionalSource } from './regionalSource';
+import type { AshfoxRegionalWorldLoadOptions } from './regionalTypes';
+import { packTerrainSurfaceLayerUniforms } from './worldSurface';
+import { registerArrayMaterials, type ArrayMaterialBinding } from './worldWaterPom';
+import { packTerrainLayerEmission } from './worldWaterMath';
+
+type Ktx2ReaderFactory = (
+  renderer: THREE.WebGLRenderer,
+  from?: ThreeKtx2Transcoder,
+) => ThreeKtx2Reader;
+
+let createReader: Ktx2ReaderFactory | undefined;
+
+/** The revision that owns the transcoder binds its reader here. */
+export const bindKtx2Reader = (create: Ktx2ReaderFactory): void => {
+  createReader = create;
+};
+
+/** What the materials of one array of the header are compiled with and sample. */
+const arrayBinding = (
+  name: RegionalArrayName,
+  array: RegionalTextureArray & { readonly glowFrom?: number },
+  { base, mr, normal }: Record<'base' | 'mr' | 'normal', THREE.Texture>,
+): ArrayMaterialBinding => {
+  const ground = name === 'terrain';
+  const { texels, strength } = REGIONAL_CONTACT_AO;
+  const { layers, uvScale } = array;
+  const glowFrom = array.glowFrom ?? layers.length;
+  const emissiveLayers = layers.flatMap(({ emissive }, layer) =>
+    emissive ? [{ layer, ...emissive }] : [],
+  );
+  return {
+    bundle: {
+      key: base.uuid,
+      pomDepthM: layers.map((layer) => layer.reliefDepthM),
+      base,
+      ormh: mr,
+      normal,
+      uvScale,
+      emissiveLayers,
+      // Only the ground has a basin potential, in the alpha of its normals.
+      surfaceLayers: packTerrainSurfaceLayerUniforms(layers, ground),
+    },
+    defines: {
+      ASHFOX_SURFACE_LAYER_CAPACITY: layers.length,
+      ...(ground
+        ? { ASHFOX_GROUND_ARRAY: `vec2(${texels}.0, ${strength})` }
+        : { ASHFOX_ARCHETYPE_ARRAY: glowFrom }),
+    },
+    surface: {
+      base,
+      mr,
+      normal,
+      uvScale,
+      layers,
+      ground,
+      glowFrom: ground ? 0 : glowFrom,
+      emission: packTerrainLayerEmission(emissiveLayers, layers.length),
+    },
+  };
+};
+
+export const createRegionalTextures = (
+  source: RegionalSource,
+  renderer: THREE.WebGLRenderer,
+  transcoder: AshfoxRegionalWorldLoadOptions['transcoder'],
+  signal: AbortSignal,
+) => {
+  if (!createReader) throw new Error('Regional world: no KTX2 reader is bound');
+  const reader = createReader(renderer, transcoder);
+  const held = new Set<THREE.Texture>();
+
+  const read = async (ref: RegionalFileRef, srgb: boolean, array?: RegionalTextureArray) => {
+    const bytes = await source.file(ref, signal);
+    if (array) checkRegionalArrayFile(bytes, array, ref.path);
+    const texture = await reader.read(bytes, { srgb, layers: array?.layers.length });
+    held.add(texture);
+    signal.throwIfAborted();
+    return texture;
+  };
+
+  return {
+    /** Readies the arrays of the header for the materials that are bound against `root`. */
+    async arrays(root: THREE.Object3D): Promise<void> {
+      const entries = Object.entries(source.index.header.arrays) as [
+        RegionalArrayName,
+        RegionalTextureArray & { readonly glowFrom?: number },
+      ][];
+      await Promise.all(
+        entries.map(async ([name, array]) => {
+          const [base, mr, normal] = await Promise.all(
+            [array.base, array.mr, array.normal].map((ref, at) => read(ref, at === 0, array)),
+          );
+          renderer.initTexture(base!);
+          renderer.initTexture(mr!);
+          renderer.initTexture(normal!);
+          const made = { base: base!, mr: mr!, normal: normal! };
+          registerArrayMaterials(root, name, arrayBinding(name, array, made));
+        }),
+      );
+    },
+    /** The textures of one material of a model. */
+    async maps({ base, mr, normal }: RegionalMaps) {
+      const [map, packed, bent] = await Promise.all(
+        [base, mr, normal].map((ref, at) => ref && read(ref, at === 0)),
+      );
+      return { map: map!, mr: packed, normal: bent };
+    },
+    /** Frees maps that no model samples any more. */
+    release(textures: readonly THREE.Texture[]): void {
+      for (const texture of textures) if (held.delete(texture)) texture.dispose();
+    },
+    dispose(): void {
+      for (const texture of held) texture.dispose();
+      held.clear();
+      reader.dispose();
+    },
+  };
+};
+
+export type RegionalTextures = ReturnType<typeof createRegionalTextures>;

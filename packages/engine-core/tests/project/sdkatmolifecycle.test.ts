@@ -1,37 +1,21 @@
 import assert from 'node:assert/strict';
 import { generateAllRuntimeSdks } from '../../src';
-import {
-  ATMO_PROBE_WORLD_SOURCE,
-  GOLDEN,
-  NIGHT,
-  NOON,
-  compileWorldBundlePayload,
-  testCamera,
-} from '../support/worldatmo';
+import { testCamera } from '../support/worldatmo';
 import { runBrowserModule, THREE_TEST_PRELUDE } from '../support/chromeHarness';
 import { registerTest } from '../support/pending';
+import { regionalFixture, REGIONAL_PAGE } from '../support/regionalworld';
 
 const run = async (): Promise<void> => {
   const threeTs = generateAllRuntimeSdks(['world.alpine']).three[0]!.content;
-  const compiled = compileWorldBundlePayload('atmo_probe', ATMO_PROBE_WORLD_SOURCE, false);
-  // Real Chrome WebGL2: compiled world GLB runtime intent, load failure propagation, remount & GPU teardown.
+  // Real Chrome WebGL2: regional world runtime intent, remount & GPU teardown.
   const gpu = await runBrowserModule<{ readonly ok: boolean; readonly glErr: number }, unknown>(
     `
-    import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
-    import { MeshoptDecoder } from 'meshoptimizer';
     ${threeTs}
     ${THREE_TEST_PRELUDE}
+    ${REGIONAL_PAGE}
     export async function run(p: any) {
-      const { GOLDEN, NIGHT, NOON, compiled, cams } = p;
-      await MeshoptDecoder.ready;
-      const gltfLoader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
-      const horizonUrl = b64Blob(compiled.horizonB64, 'model/gltf-binary');
-      const worldManifest = {
-        ...compiled.manifest,
-        horizonFile: horizonUrl,
-        chunks: [],
-        worldState: { ...compiled.manifest.worldState, defaultStage: 'noon', timeStages: [NOON, GOLDEN, NIGHT], weatherPresets: [] },
-      };
+      const { cams } = p;
+      const { fetchFn, transcoder } = await regionalPage(p.fixture);
       const renderer = new THREE.WebGLRenderer({ alpha: true, antialias: false, preserveDrawingBuffer: true });
       renderer.setSize(32, 32, false);
       const gl = renderer.getContext();
@@ -58,36 +42,30 @@ const run = async (): Promise<void> => {
           warmMesh.material.dispose();
         }
 
-        // 2d. Compiled world GLB runtime intent, load failure propagation, remount & GPU teardown.
+        // 2d. Runtime intent of a regional world, remount & GPU teardown.
         {
           renderer.shadowMap.enabled = false;
           const baseTex = renderer.info.memory.textures;
           const baseGeo = renderer.info.memory.geometries;
           const rtScene = new THREE.Scene();
-          const rt = createAshfoxRuntime({
-            scene: rtScene, loader: gltfLoader, renderer, manifest: { name: 'test', assets: [] },
-          });
-          let loadFailed = false;
-          try {
-            await rt.loadWorld('broken_world', {
-              manifest: { ...worldManifest, horizonFile: 'data:application/octet-stream;base64,bm90LWdsYg==' },
-              streamSidecars: false,
-            });
-          } catch { loadFailed = true; }
-          ok(loadFailed, 'corrupt world GLB failure propagates');
-          eq(rtScene.children.length, 0, 'failed world load leaves empty scene');
-
-          const lens = new THREE.PerspectiveCamera();
-          const unattached = await rt.loadWorld('atmo_probe', { camera: lens, manifest: worldManifest, enableAtmosphere: false, streamSidecars: false });
+          const rt = createAshfoxRuntime({ scene: rtScene, renderer, fetchFn });
+          const lens = new THREE.PerspectiveCamera(46, 1, 0.25, 4000);
+          const mount = async (over: Record<string, unknown>) => {
+            lens.position.set(48, 30, 60); lens.lookAt(0, 10, 0); lens.updateMatrixWorld(true);
+            const world = await rt.loadWorld('current.json', { camera: lens, transcoder, lighting: { maxLights: 2, shadowLights: 0 }, ...over });
+            await world.streamAround(lens);
+            return world;
+          };
+          const lights = () => rtScene.getObjectsByProperty('isPointLight', true).length;
+          const unattached = await mount({ enableAtmosphere: false });
           eq(unattached.atmosphere, undefined, 'unattached');
           for (const camSpec of cams) { unattached.setCamera(camSpec); eq(lens.fov, camSpec.fov, 'fov'); }
           for (const tier of ['mobile', 'high', 'mobile'] as const) {
             unattached.setQuality(tier);
             eq(unattached.atmosphere, undefined, 'no atmo');
-            const lights = rtScene.getObjectsByProperty('isPointLight', true);
-            eq(lights.length, 0, 'point lights fixed at min(budget, totalLights)=0');
+            const held = lights();
             unattached.setQuality(tier);
-            eq(rtScene.getObjectsByProperty('isPointLight', true).length, 0, 'stays zero lights');
+            eq(lights(), held, 'the same tier keeps its lights');
           }
           let threw = false;
           try { unattached.setQuality('constructor' as never); } catch (e) { threw = /Invalid quality/.test(String(e)); }
@@ -95,8 +73,7 @@ const run = async (): Promise<void> => {
           unattached.dispose(); unattached.setQuality('high'); unattached.dispose();
           eq(rtScene.children.length, 0, 'dispose empties scene');
 
-          const attached = await rt.loadWorld('atmo_probe', { camera: lens, manifest: worldManifest, quality: 'high', streamSidecars: false });
-          lens.position.set(0, 18, 36); lens.lookAt(0, 6, 0);
+          const attached = await mount({ quality: 'high' });
           attached.update(0.016, lens);
           const f1 = readFrame(rtScene, lens);
           for (const [tier, atmoOn] of [['high', true], ['mobile', true], ['high', false], ['mobile', false]] as const) {
@@ -114,7 +91,7 @@ const run = async (): Promise<void> => {
               eq(u.uHasRippleMap, undefined, 'no baked hasRipple');
               eq(u.uWaterCausticOctaves?.value, LOOK_QUALITY_TIERS[tier].waterCausticOctaves, 'caustics');
             });
-            ok(waterMeshes > 0, 'compiled world water bound');
+            ok(waterMeshes > 0, 'world water bound');
           }
           attached.atmosphere!.detach();
           attached.setQuality('high');
@@ -122,128 +99,70 @@ const run = async (): Promise<void> => {
           attached.dispose();
 
           // Remount after dispose reproduces identical frame & tears down cleanly.
-          const remounted = await rt.loadWorld('atmo_probe', { camera: lens, manifest: worldManifest, quality: 'high', streamSidecars: false });
+          const remounted = await mount({ quality: 'high' });
           remounted.update(0.016, lens);
           const f2 = readFrame(rtScene, lens);
           ok(samePixels(f1.px, f2.px), 'remounted world renders deterministic frame');
           remounted.dispose();
+          renderer.shadowMap.enabled = true;
+          const cast = await mount({ quality: 'mobile' });
+          cast.update(0.016, lens);
+          const started = renderer.info.programs!.length;
+          readFrame(rtScene, lens);
+          eq(renderer.info.programs!.length, started, 'the first frame of a loaded world starts no program');
+          cast.dispose();
+          const host = new THREE.Mesh(new THREE.BoxGeometry(), new THREE.MeshNormalMaterial());
+          rtScene.add(host);
+          renderer.compile(rtScene, lens);
+          const foreign = renderer.properties.get(host.material).currentProgram.program;
+          const has = renderer.extensions.has.bind(renderer.extensions);
+          renderer.extensions.has = (name) => name === 'KHR_parallel_shader_compile' || has(name);
+          const get = gl.getProgramParameter.bind(gl);
+          const cancel = new AbortController();
+          let held = 0, failed = false, aborting = false;
+          gl.getProgramParameter = (program, key) => {
+            if (key === 0x91b1) {
+              if (program === foreign) return ++held > 1;
+              if (aborting && !cancel.signal.aborted) { cancel.abort(); return false; }
+              return true;
+            }
+            return key === gl.LINK_STATUS && failed ? false : get(program, key);
+          };
+          const options = { camera: lens, transcoder, enableAtmosphere: false };
+          const loading = await rt.loadWorld('current.json', options);
+          const cover = JSON.stringify(loading.shownTiles());
+          const reasons: string[] = [];
+          loading.onTile(e => { if (e.type === 'failed') reasons.push(e.reason); });
+          failed = true;
+          const stats = await loading.streamAround(lens);
+          ok(stats.failed && reasons.some(r => /link/i.test(r)), 'link failure reported');
+          eq(JSON.stringify(loading.shownTiles()), cover, 'failed children keep the parent');
+          eq(held, 0, 'no wait for host programs');
+          loading.dispose();
+          failed = false; aborting = true;
+          await rt.loadWorld('current.json', { ...options, signal: cancel.signal }).then(
+            () => ok(false, 'cancelled world appeared'), e => eq(e.name, 'AbortError', 'cancelled link'));
+          host.removeFromParent(); host.geometry.dispose(); host.material.dispose();
           rt.dispose();
           eq(rtScene.children.length, 0, 'remount dispose empties scene');
           eq(renderer.info.memory.textures - baseTex, 0, 'zero leaked textures');
           eq(renderer.info.memory.geometries - baseGeo, 0, 'zero leaked geometries');
         }
-
-        // 2e. Single-pass fogHorizonMix across attach, setStage, resetStage & update.
-        {
-          renderer.shadowMap.enabled = false;
-          const baseTex = renderer.info.memory.textures;
-          const baseGeo = renderer.info.memory.geometries;
-          const fogCases = [
-            { label: 'unequal', fogColor: '#204060', horizonColor: '#e0d0c0', mix: 0.32, expectedHex: '#5d6e7f' },
-            { label: 'equal', fogColor: '#cfe4f7', horizonColor: '#cfe4f7', mix: 0.32, expectedHex: '#cfe4f7' },
-          ];
-          const mixHex = (a: string, b: string, t: number) => {
-            const p = (h: string) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
-            const [pa, pb] = [p(a), p(b)];
-            return (
-              '#' +
-              [0, 1, 2]
-                .map((i) => Math.round(pa[i]! + (pb[i]! - pa[i]!) * t).toString(16).padStart(2, '0'))
-                .join('')
-            );
-          };
-          const sameColor = (a: THREE.Color, b: THREE.Color) =>
-            Math.abs(a.r - b.r) < 1e-6 && Math.abs(a.g - b.g) < 1e-6 && Math.abs(a.b - b.b) < 1e-6;
-          for (const tc of fogCases) {
-            const rawStage = { ...NOON, fogColor: tc.fogColor, horizonColor: tc.horizonColor };
-            const expectedHex = mixHex(tc.fogColor, tc.horizonColor, tc.mix);
-            eq(expectedHex, tc.expectedHex, tc.label + ' single-mix hex');
-            const expected = new THREE.Color(expectedHex);
-            const altExpected = new THREE.Color(mixHex(NIGHT.fogColor, NIGHT.horizonColor, tc.mix));
-            const scene = new THREE.Scene();
-            const root = new THREE.Group();
-            root.userData.worldMeta = {
-              size: 64,
-              worldState: { defaultStage: 'noon', timeStages: [rawStage, NIGHT] },
-            };
-            scene.add(root);
-            const cam = new THREE.PerspectiveCamera(46, 1.6, 0.25, 4000);
-            const atmo = createAshfoxWorldAtmosphere(scene, renderer, {
-              tuning: { ...WORLD_ATMO_TUNING, fogHorizonMix: tc.mix },
-            });
-            const clearOut = new THREE.Color();
-            const skyU = (
-              (scene.getObjectByName('ashfoxWorldSky') as THREE.Mesh).material as THREE.ShaderMaterial
-            ).uniforms;
-            const check = (step: string, want: THREE.Color) => {
-              const fog = scene.fog as THREE.FogExp2;
-              ok(fog instanceof THREE.FogExp2, tc.label + ' ' + step + ' fog');
-              renderer.getClearColor(clearOut);
-              ok(
-                sameColor(fog.color, want),
-                tc.label + ' ' + step + ' fog=#' + fog.color.getHexString() + ' want=#' + want.getHexString(),
-              );
-              ok(
-                sameColor(clearOut, want),
-                tc.label + ' ' + step + ' clear=#' + clearOut.getHexString() + ' want=#' + want.getHexString(),
-              );
-              ok(sameColor(skyU.uHaze!.value as THREE.Color, want), tc.label + ' ' + step + ' uHaze');
-              ok(sameColor(fog.color, clearOut), tc.label + ' ' + step + ' fog===clear');
-            };
-            atmo.attach(root, cam);
-            eq(atmo.setEnabled(true), true, tc.label + ' enable');
-            check('attach', expected);
-            atmo.update(cam, 0.016);
-            check('attach+update', expected);
-            atmo.setStage(NIGHT, { bake: true });
-            const nightFog = scene.fog as THREE.FogExp2;
-            const nightClear = new THREE.Color();
-            renderer.getClearColor(nightClear);
-            ok(nightFog instanceof THREE.FogExp2 && sameColor(nightFog.color, nightClear), tc.label + ' night fog===clear');
-            ok(
-              nightFog.color.r + nightFog.color.g + nightFog.color.b <
-                altExpected.r + altExpected.g + altExpected.b,
-              tc.label + ' night fog stays deeper than unattenuated haze',
-            );
-            atmo.setStage(rawStage, { bake: true });
-            check('setStage(raw)', expected);
-            atmo.update(cam, 0.016);
-            check('setStage(raw)+update', expected);
-            atmo.setStage(NIGHT, { bake: true });
-            eq(atmo.resetStage(), true, tc.label + ' reset1');
-            check('reset1', expected);
-            atmo.update(cam, 0.016);
-            check('reset1+update', expected);
-            eq(atmo.resetStage(), true, tc.label + ' reset2');
-            check('reset2', expected);
-            atmo.dispose();
-            eq(scene.fog, null, tc.label + ' dispose clears fog');
-            eq(scene.children.length, 1, tc.label + ' dispose leaves only root');
-          }
-          eq(renderer.info.memory.textures - baseTex, 0, 'fog case zero leaked textures');
-          eq(renderer.info.memory.geometries - baseGeo, 0, 'fog case zero leaked geometries');
-        }
         return { ok: true, glErr: gl.getError() };
       } finally {
-        URL.revokeObjectURL(horizonUrl);
         renderer.dispose();
         renderer.forceContextLoss();
       }
     }
   `,
     {
-      GOLDEN,
-      NIGHT,
-      NOON,
-      compiled,
+      fixture: await regionalFixture(),
       cams: [testCamera(0, { fov: 33 }).camera, testCamera(0, { fov: 70 }).camera],
     },
   );
   assert.equal(gpu.ok, true);
   assert.equal(gpu.glErr, 0, 'zero WebGL2 errors in sdkatmolifecycle');
-  console.log(
-    'sdkatmolifecycle: real WebGL2 compiled GLB load failure, mount, remount & GPU teardown verified',
-  );
+  console.log('sdkatmolifecycle: real WebGL2 regional mount, remount & GPU teardown verified');
 };
 
 registerTest(run());

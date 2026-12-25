@@ -1,0 +1,748 @@
+/**
+ * Owner: #3715 (the one reader of world pack modules).
+ * Guarantees: shared token stream and block parser; no file, layout, or compiler access; ports
+ * come only from solved door openings; a complete immutable pack or diagnostics with spans.
+ */
+import { deepFreeze } from '../../../immutable';
+import { bindLookBlock, parseLookBlock } from '../../directory/lookDecl';
+import type {
+  AshfoxExpr,
+  AshfoxImportStmt,
+  AshfoxNamedBlock,
+  AshfoxTopDecl,
+} from '../../program/syntax/blockAst';
+import { parseAshfoxTokens } from '../../program/syntax/blockParser';
+import {
+  lexProgramSource,
+  programTopKind,
+  type ProgramToken,
+  startsForwardExport,
+} from '../../program/syntax/lex';
+import type { SourceSpan } from '../../source/contract';
+import { sourceFailures } from '../../source/failure';
+import { resolveImportPath } from '../../stdlib/resolve';
+import { WORLD_PACK_KINDS, WORLD_PACK_TABLE } from './packSchema';
+import {
+  consume,
+  createDiagSink,
+  current,
+  expectIdentifier,
+  expectSymbol,
+  hintClosest,
+  isSymbol,
+  joinSpans,
+  parseFields,
+  readRef,
+  skipStatement,
+  type Cursor,
+} from './parse';
+import { resolvePackFields } from './resolve';
+import type {
+  CardinalDir,
+  DiagSink,
+  WorldAmbienceRule,
+  ParsedWorldField,
+  ParsedWorldNumber,
+  ParsedWorldRef,
+  WorldActorBehaviour,
+  WorldBlockRef,
+  WorldContentRef,
+  WorldDecoration,
+  WorldExteriorPort,
+  WorldFieldSpec,
+  WorldGround,
+  WorldIntentDiagnostic,
+  WorldPack,
+  WorldPackContent,
+  WorldPackExport,
+  WorldPackKind,
+  WorldSolvedStructure,
+  WorldTerrainPreset,
+  WorldThreshold,
+} from './types';
+
+interface WorldPackHost<G extends WorldSolvedStructure> {
+  /** Source of a logical path, or undefined; the caller supplies the closure. */
+  readonly read: (path: string) => string | undefined;
+  /** Evaluates a structure file to its voxel grid; compiler code supplies it. */
+  readonly solveStructure: (path: string) => G;
+}
+
+interface WorldPackReadResult<G extends WorldSolvedStructure> {
+  readonly pack: WorldPack<G> | null;
+  readonly diagnostics: readonly WorldIntentDiagnostic[];
+}
+
+interface ParsedBlock {
+  readonly name: string;
+  readonly fields: Readonly<Record<string, ParsedWorldField>>;
+  readonly span: SourceSpan;
+}
+
+type ChildWord = 'landform' | 'layer' | 'decoration' | 'rule';
+type BodyKind = 'terrain' | 'surface' | 'audio';
+
+/** The exports with a body, and its child blocks; `false` marks a block without a name, one only. */
+const CHILD_BLOCKS: Readonly<Record<string, Readonly<Partial<Record<ChildWord, boolean>>>>> =
+  deepFreeze({
+    terrain: { landform: true },
+    surface: { layer: true, decoration: false },
+    audio: { rule: true },
+  });
+
+interface ParsedChild extends ParsedBlock {
+  readonly word: ChildWord;
+}
+
+interface ParsedBody extends ParsedBlock {
+  readonly children: readonly ParsedChild[];
+}
+
+/** An export that only this reader parses: a body, a file target, or a forwarded export. */
+interface OwnExport {
+  readonly kind: ProgramToken;
+  readonly name: string;
+  readonly span: SourceSpan;
+  readonly file?: string;
+  readonly ref?: string;
+  readonly body?: ParsedBody;
+}
+
+const OUTWARD: Readonly<Record<string, CardinalDir>> = deepFreeze({
+  north: { dx: 0, dz: -1 },
+  south: { dx: 0, dz: 1 },
+  east: { dx: 1, dz: 0 },
+  west: { dx: -1, dz: 0 },
+});
+
+const doorPorts = ({ openings }: WorldSolvedStructure): WorldExteriorPort[] =>
+  openings
+    .filter((opening) => opening.kind === 'door')
+    .map(({ room, wall, from, to, connectsRooms }, index) => {
+      const outward = OUTWARD[wall]!;
+      // The width runs along (-dz, dx), so the cell is the end where that run starts.
+      const x = outward.dz > 0 ? to[0] : from[0];
+      const z = outward.dx < 0 ? to[2] : from[2];
+      return {
+        id: `${room}_${wall}_door_${index}`,
+        cell: [x, from[1] * 2, z],
+        outward,
+        widthBlocks: Math.max(to[0] - from[0], to[2] - from[2]) + 1,
+        heightTicks: (to[1] - from[1] + 1) * 2,
+        exterior: !connectsRooms,
+      };
+    });
+
+/** "export surface name : type" is a design of an asset module, not an export of a pack. */
+const startsOwnExport = (tokens: readonly ProgramToken[], at: number): boolean =>
+  startsForwardExport(tokens, at) ||
+  (tokens[at]!.value === 'export' &&
+    tokens[at + 2]?.kind === 'identifier' &&
+    tokens[at + 3]?.value !== ':' &&
+    Object.hasOwn(CHILD_BLOCKS, tokens[at + 1]!.value));
+
+const readBody = (cursor: Cursor, kind: string, name: string, start: SourceSpan): ParsedBody => {
+  const words = CHILD_BLOCKS[kind]!;
+  const children: ParsedChild[] = [];
+  const labels = new Set<string>();
+  const table = WORLD_PACK_TABLE[kind as BodyKind];
+  const { fields, close } = parseFields(cursor, table, kind, name, (key) => {
+    const word = key.value as ChildWord;
+    const named = Object.hasOwn(words, word) ? words[word] : undefined;
+    const child = named ? expectIdentifier(cursor, `a ${word} name`) : named === false && key;
+    if (!child || !expectSymbol(cursor, '{', `Open the ${word} with "{".`)) {
+      const allowed = Object.keys(words).join(' and ');
+      const msg = `Export "${name}" holds only fields and ${allowed} blocks, not "${key.value}".`;
+      cursor.fail('world.unknown-block', msg, key.span, `Write fields and ${allowed} blocks.`);
+      return skipStatement(cursor);
+    }
+    const body = parseFields(cursor, WORLD_PACK_TABLE[word], word, child.value);
+    const span = joinSpans(key.span, body.close?.span ?? child.span);
+    const label = named ? `${word} "${child.value}"` : `a ${word}`;
+    if (labels.has(label)) {
+      const msg = `Export "${name}" writes ${label} twice.`;
+      cursor.fail('world.duplicate-block', msg, span, `Keep one, or give each its own name.`);
+    }
+    labels.add(label);
+    children.push({ word, name: child.value, fields: body.fields, span });
+  });
+  return { name, fields, children, span: joinSpans(start, close?.span ?? start) };
+};
+
+const readOwnExport = (cursor: Cursor): OwnExport | null => {
+  const start = consume(cursor).span;
+  const kind = consume(cursor);
+  const name = consume(cursor).value;
+  if (Object.hasOwn(CHILD_BLOCKS, kind.value) && isSymbol(cursor, '{')) {
+    consume(cursor);
+    const body = readBody(cursor, kind.value, name, start);
+    return { kind, name, span: body.span, body };
+  }
+  if (!expectSymbol(cursor, '=', `Write export ${kind.value} ${name} = <target>;.`)) {
+    skipStatement(cursor);
+    return null;
+  }
+  const file = current(cursor).kind === 'string' ? consume(cursor).value : undefined;
+  const ref = file === undefined ? readRef(cursor) : null;
+  const end = expectSymbol(cursor, ';', `End export "${name}" with ";".`);
+  if (!end || (file === undefined && !ref)) {
+    skipStatement(cursor);
+    return null;
+  }
+  const span = joinSpans(start, end.span);
+  return { kind, name, span, file, ref: ref?.parts.join('.') };
+};
+
+/** Takes the reader's own exports out of the module body; the block parser reads the rest. */
+const splitExports = (cursor: Cursor) => {
+  const own: OwnExport[] = [];
+  const rest: ProgramToken[] = [];
+  let depth = 0;
+  while (cursor.index < cursor.tokens.length) {
+    if (depth === 1 && startsOwnExport(cursor.tokens, cursor.index)) {
+      const entry = readOwnExport(cursor);
+      if (entry) own.push(entry);
+      continue;
+    }
+    const token = cursor.tokens[cursor.index]!;
+    cursor.index += 1;
+    if (token.kind === 'symbol' && token.value === '{') depth += 1;
+    if (token.kind === 'symbol' && token.value === '}') depth -= 1;
+    rest.push(token);
+  }
+  return { own, rest };
+};
+
+/** Reads one source: this reader's own exports, and everything else through the block parser. */
+const parseModule = (
+  source: string,
+  path: string,
+  diags: WorldIntentDiagnostic[],
+  fail: DiagSink,
+) => {
+  const before = diags.length;
+  const lex = lexProgramSource(source);
+  for (const d of lex.diagnostics)
+    fail(d.code, d.message, d.span, d.hint ?? 'Fix the lexer error.');
+  if (diags.length > before) return null;
+  const { own, rest } = splitExports({ tokens: lex.tokens, diags, fail, index: 0 });
+  if (diags.length > before) return null;
+  const parsed = parseAshfoxTokens(rest, source, path);
+  diags.push(...parsed.diagnostics.map((d) => ({ ...d, path })));
+  const top = parsed.file?.top;
+  return top ? { own, top } : null;
+};
+
+interface ReadState<G extends WorldSolvedStructure> {
+  readonly path: string;
+  readonly module: string;
+  readonly host: WorldPackHost<G>;
+  readonly imports: Record<string, string>;
+  readonly specifiers: Pick<AshfoxImportStmt, 'alias' | 'path'>[];
+  readonly exports: { readonly entry: WorldPackExport; readonly offset: number }[];
+  readonly content: Record<string, WorldPackContent<G>>;
+  readonly names: Set<string>;
+  readonly diags: WorldIntentDiagnostic[];
+  readonly fail: DiagSink;
+}
+
+const addExport = <G extends WorldSolvedStructure>(
+  state: ReadState<G>,
+  kind: WorldPackKind,
+  name: string,
+  span: SourceSpan,
+  content: WorldPackContent<G> | null,
+  extra?: Pick<WorldPackExport, 'ref' | 'ports' | 'flightClearance' | 'thresholds'>,
+) => {
+  if (state.names.has(name)) {
+    const msg = `Pack "${state.path}" exports "${name}" more than once.`;
+    state.fail('world.pack-ambiguous-export', msg, span, `Keep one export named "${name}".`);
+    return;
+  }
+  state.names.add(name);
+  const entry = { kind, name, id: `${state.module}.${name}`, ...extra };
+  state.exports.push({ entry, offset: span.start.offset });
+  if (content) state.content[name] = content;
+};
+
+/** Resolves a file target and checks its top kind. */
+const readTarget = <G extends WorldSolvedStructure>(
+  state: ReadState<G>,
+  specifier: string,
+  kinds: readonly string[],
+  span: SourceSpan,
+): string | null => {
+  const target = resolveImportPath(state.path, specifier);
+  const source = target === null ? undefined : state.host.read(target);
+  if (target === null || source === undefined) {
+    const msg = `Pack "${state.path}" names "${specifier}", which is not a loaded source.`;
+    state.fail('world.pack-missing', msg, span, 'Use a relative .ashfox path or a std module.');
+    return null;
+  }
+  const top = programTopKind(source);
+  if (top !== undefined && kinds.includes(top)) return target;
+  const msg = `"${specifier}" is a ${top ?? 'broken'} file; this export needs ${kinds.join(' or ')}.`;
+  state.fail('world.pack-wrong-target', msg, span, `Name a ${kinds.join(' or ')} file.`);
+  return null;
+};
+
+const solve = <G extends WorldSolvedStructure>(
+  state: ReadState<G>,
+  target: string,
+  span: SourceSpan,
+): G | null => {
+  try {
+    return state.host.solveStructure(target);
+  } catch (error) {
+    const failures = sourceFailures(error);
+    if (!failures) throw error;
+    for (const failure of failures) {
+      const line = failure.location ? `:${failure.location.line}` : '';
+      const msg = `Structure "${target}${line}" does not solve: ${failure.message}`;
+      state.fail(failure.code, msg, span, failure.hint ?? 'Fix the structure file.');
+    }
+    return null;
+  }
+};
+
+const readTableFields = <G extends WorldSolvedStructure>(
+  state: ReadState<G>,
+  table: keyof typeof WORLD_PACK_TABLE,
+  { fields, span }: Pick<ParsedBlock, 'fields' | 'span'>,
+) => resolvePackFields(WORLD_PACK_TABLE[table], table, fields, span, state.diags, state.fail);
+
+const terrainPreset = <G extends WorldSolvedStructure>(
+  state: ReadState<G>,
+  ground: Readonly<Record<string, unknown>>,
+  landforms: readonly ParsedChild[],
+): WorldTerrainPreset =>
+  ({
+    seaLevelMeters: ground.sea,
+    baseElevationMeters: ground.base,
+    reliefMeters: ground.relief,
+    maxBuildSlopeTicks: ground.max_slope,
+    landforms: landforms.map((block) => {
+      const form = readTableFields(state, 'landform', block);
+      const retain = block.fields.retain_water;
+      if (retain && form.kind === 'ridge') {
+        const msg = `Ridge "${block.name}" sets retain_water, which only a basin holds.`;
+        state.fail('world.retain-water-on-ridge', msg, retain.span, 'Remove retain_water.');
+      }
+      const at = (form.at ?? []) as readonly number[];
+      return {
+        kind: form.kind,
+        xMeters: at[0],
+        zMeters: at[1],
+        radiusMeters: form.radius,
+        deltaMeters: form.delta,
+        retainWater: form.retain_water !== 'false',
+      };
+    }),
+  }) as WorldTerrainPreset;
+
+const importsOf = (path: string, { block }: AshfoxTopDecl): Record<string, string> =>
+  Object.fromEntries(
+    block.statements.flatMap((stmt) => {
+      const target = stmt.kind === 'import' ? resolveImportPath(path, stmt.path) : null;
+      return stmt.kind === 'import' && target !== null ? [[stmt.alias, target]] : [];
+    }),
+  );
+
+/** Opens the module of a written name: `alias.name` is an import's, a bare name is this one's. */
+const openRef = <G extends WorldSolvedStructure>(
+  state: ReadState<G>,
+  { parts, span }: ParsedWorldRef,
+) => {
+  const written = parts.join('.');
+  const path =
+    parts.length === 1 ? state.path : parts.length === 2 ? state.imports[parts[0]!] : undefined;
+  if (path === undefined) {
+    const msg = `"${written}" is not written as alias.name of an import.`;
+    state.fail('world.unknown-pack', msg, span, 'Add import "./other.ashfox" as other;.');
+    return null;
+  }
+  const source = state.host.read(path);
+  if (source === undefined) {
+    const msg = `"${written}" names "${path}", which is not a loaded source.`;
+    state.fail('world.pack-missing', msg, span, `Load "${path}" or fix the import path.`);
+    return null;
+  }
+  const opened = parseModule(source, path, state.diags, createDiagSink(path, state.diags));
+  return opened && { ...opened, path, name: parts[parts.length - 1]!, written };
+};
+
+/** A layer names a surface or a full-cube block design. */
+const readBlockRef = <G extends WorldSolvedStructure>(
+  state: ReadState<G>,
+  ref: ParsedWorldRef,
+): WorldBlockRef | null => {
+  const opened = openRef(state, ref);
+  if (!opened) return null;
+  const { path, name, written, top } = opened;
+  const { span } = ref;
+  for (const stmt of top.block.statements) {
+    if (stmt.kind !== 'export' || stmt.declaration.name !== name) continue;
+    const design = stmt.declaration.typedDesign;
+    if (design?.schema === 'surface') return { path, name, schema: design.schema };
+    if (design?.schema !== 'block') continue;
+    if (design.value.form === 'full') return { path, name, schema: design.schema };
+    const msg = `"${written}" is a ${design.value.form} block, and paving takes whole cubes.`;
+    state.fail('world.wrong-export-kind', msg, span, 'Name a form = full block or a surface.');
+    return null;
+  }
+  const msg = `"${path}" has no block or surface design "${name}".`;
+  state.fail('world.pack-missing-export', msg, span, `Export design ${name} : block there.`);
+  return null;
+};
+
+/** A rule names a preset design; its other facts are plain values that stay as written. */
+const readPreset = <G extends WorldSolvedStructure>(
+  state: ReadState<G>,
+  ref: ParsedWorldRef,
+): WorldContentRef | null => {
+  const opened = openRef(state, ref);
+  if (!opened) return null;
+  const { path, name, top } = opened;
+  const isPreset = top.block.statements.some(
+    (stmt) =>
+      stmt.kind === 'export' &&
+      stmt.declaration.name === name &&
+      stmt.declaration.typedDesign?.schema === 'ambience_preset',
+  );
+  if (isPreset) return { path, name };
+  const msg = `"${path}" has no ambience_preset design "${name}".`;
+  const hint = `Export design ${name} : ambience_preset there.`;
+  state.fail('world.pack-missing-export', msg, ref.span, hint);
+  return null;
+};
+
+const addAudio = <G extends WorldSolvedStructure>(state: ReadState<G>, body: ParsedBody) => {
+  const rules = body.children.flatMap((child) => {
+    const values = readTableFields(state, 'rule', child);
+    const ref = values.preset as ParsedWorldRef | undefined;
+    const preset = ref && readPreset(state, ref);
+    if (!preset) return [];
+    const { near_water, above, below, stages, space } = values;
+    const facts = { nearWaterMeters: near_water, aboveMeters: above, belowMeters: below };
+    const written = Object.entries({ ...facts, stages, space }).filter(([, v]) => v !== undefined);
+    return [{ name: child.name, preset, ...Object.fromEntries(written) } as WorldAmbienceRule];
+  });
+  if (body.children.length === 0) {
+    const msg = `Audio "${body.name}" has no rule.`;
+    const hint = 'Add rule <name> { preset = alias.name; }.';
+    state.fail('world.empty-audio', msg, body.span, hint);
+  }
+  readTableFields(state, 'audio', body);
+  const sources = [...new Set([state.path, ...rules.map((rule) => rule.preset.path)])];
+  addExport(state, 'audio', body.name, body.span, { kind: 'audio', sources, rules });
+};
+
+const designKind = (schema: string): WorldPackKind | undefined =>
+  (Object.keys(WORLD_PACK_KINDS) as WorldPackKind[]).find((kind) =>
+    WORLD_PACK_KINDS[kind].designs?.includes(schema),
+  );
+
+/** The export of one of `kinds` that a written name names, followed through forwarded exports. */
+const followExport = <G extends WorldSolvedStructure>(
+  state: ReadState<G>,
+  ref: ParsedWorldRef,
+  kinds: readonly WorldPackKind[],
+  seen = new Set<string>(),
+): (WorldContentRef & { readonly file?: string }) | null => {
+  const opened = openRef(state, ref);
+  if (!opened) return null;
+  const { path, name, written, own, top } = opened;
+  const { span } = ref;
+  const entry = own.find((candidate) => candidate.name === name);
+  let kind = entry?.kind.value;
+  for (const stmt of top.block.statements) {
+    if (stmt.kind !== 'export' || stmt.declaration.name !== name) continue;
+    const { blockKind, typedDesign } = stmt.declaration;
+    // Of the plain blocks only a look is an export by its own kind.
+    const plain = blockKind === 'look' ? blockKind : `a ${blockKind} block`;
+    kind = typedDesign ? (designKind(typedDesign.schema) ?? typedDesign.schema) : plain;
+  }
+  if (kind === undefined) {
+    const msg = `"${path}" exports nothing named "${name}".`;
+    state.fail('world.pack-missing-export', msg, span, `Export "${name}" there.`);
+  } else if (!(kinds as readonly string[]).includes(kind)) {
+    const msg = `"${written}" is ${kind}, but this field takes ${kinds.join(' or ')}.`;
+    state.fail('world.wrong-export-kind', msg, span, `Name a ${kinds.join(' or ')} export.`);
+  } else if (entry?.ref === undefined) {
+    return { path, name, file: entry?.file };
+  } else if (seen.has(`${path} ${name}`)) {
+    const msg = `"${written}" forwards back to itself in a cycle.`;
+    state.fail('world.pack-cyclic-export', msg, span, `Point "${name}" to a concrete export.`);
+  } else {
+    seen.add(`${path} ${name}`);
+    const next = { parts: entry.ref.split('.'), span };
+    return followExport({ ...state, path, imports: importsOf(path, top) }, next, kinds, seen);
+  }
+  return null;
+};
+
+/** Follows the pack references among the fields of a block, one entry per row of its table. */
+const readRefs = <G extends WorldSolvedStructure>(
+  state: ReadState<G>,
+  table: keyof typeof WORLD_PACK_TABLE,
+  values: Readonly<Record<string, unknown>>,
+) => {
+  // An inherited field holds the same parsed reference, which is followed and reported once.
+  const followed = new Map<unknown, ReturnType<typeof followExport>>();
+  const rows: Readonly<Record<string, WorldFieldSpec>> = WORLD_PACK_TABLE[table];
+  return Object.fromEntries(
+    Object.entries(rows).flatMap(([field, { packRefs }]) => {
+      const ref = values[field] as ParsedWorldRef | undefined;
+      if (!packRefs || !ref) return [];
+      if (!followed.has(ref)) followed.set(ref, followExport(state, ref, packRefs));
+      const found = followed.get(ref);
+      return found ? [[field, found]] : [];
+    }),
+  );
+};
+
+const addTerrain = <G extends WorldSolvedStructure>(state: ReadState<G>, body: ParsedBody) => {
+  const values = readTableFields(state, 'terrain', body);
+  const preset = terrainPreset(state, values, body.children);
+  const ground = Object.fromEntries(
+    Object.entries(readRefs(state, 'terrain', values)).map(([role, { path, name }]) => [
+      role,
+      { path, name },
+    ]),
+  ) as WorldGround;
+  const needed = Object.values(WORLD_PACK_TABLE.terrain).flatMap((spec: WorldFieldSpec) =>
+    (spec.needs ?? []).map((name) => name as WorldThreshold),
+  );
+  const written = [...new Set(needed)].flatMap((name) => {
+    const value = body.fields[name]?.value;
+    return value ? [[name, value] as const] : [];
+  });
+  const sources = [...new Set([state.path, ...Object.values(ground).map((ref) => ref.path)])];
+  const content = { kind: 'terrain' as const, sources, preset, ground };
+  const thresholds = Object.fromEntries(written) as WorldPackExport['thresholds'];
+  const extra = written.length ? { thresholds } : undefined;
+  addExport(state, 'terrain', body.name, body.span, content, extra);
+};
+
+const readDecoration = <G extends WorldSolvedStructure>(
+  state: ReadState<G>,
+  block: ParsedChild,
+): WorldDecoration | undefined => {
+  const values = readTableFields(state, 'decoration', block);
+  const prop = readRefs(state, 'decoration', values).use;
+  if (!prop) return undefined;
+  const { path, name, file } = prop;
+  const { span } = values.use as ParsedWorldRef;
+  const { files } = WORLD_PACK_TABLE.decoration.use;
+  const source = readTarget({ ...state, path }, file!, files, span);
+  const density = values.density as number;
+  return source === null ? undefined : { use: { path, name }, source, density };
+};
+
+const addSurface = <G extends WorldSolvedStructure>(state: ReadState<G>, body: ParsedBody) => {
+  const blocks = body.children.filter((child) => child.word === 'layer');
+  const layers = blocks.flatMap((child) => {
+    const layer = readTableFields(state, 'layer', child);
+    const ref = layer.block as ParsedWorldRef | undefined;
+    const block = ref && readBlockRef(state, ref);
+    if (!block) return [];
+    const weight = layer.weight as number;
+    return [{ name: child.name, block, weight, edge: (layer.edge ?? weight) as number }];
+  });
+  if (blocks.length === 0) {
+    const msg = `Surface "${body.name}" has no layer.`;
+    const hint = 'Add layer <name> { block = alias.name; weight = 1; }.';
+    state.fail('world.empty-surface', msg, body.span, hint);
+  }
+  for (const share of ['weight', 'edge'] as const) {
+    if (layers.length === 0 || layers.some((layer) => layer[share] > 0)) continue;
+    const msg = `Surface "${body.name}" has ${share} 0 on every layer.`;
+    state.fail('world.empty-share', msg, body.span, `Give one layer ${share} above 0.`);
+  }
+  const patchBlocks = readTableFields(state, 'surface', body).patch as number;
+  const block = body.children.find((child) => child.word === 'decoration');
+  const decoration = block && readDecoration(state, block);
+  const propPaths = decoration ? [decoration.use.path, decoration.source] : [];
+  const blockPaths = layers.map((layer) => layer.block.path);
+  const sources = [...new Set([state.path, ...blockPaths, ...propPaths])];
+  const kind = 'surface' as const;
+  const content = { kind, sources, patchBlocks, layers, ...(decoration && { decoration }) };
+  addExport(state, 'surface', body.name, body.span, content);
+};
+
+const readOwn = <G extends WorldSolvedStructure>(state: ReadState<G>, own: OwnExport) => {
+  const { name, span, file, ref, body } = own;
+  if (!Object.hasOwn(WORLD_PACK_KINDS, own.kind.value)) {
+    const msg = `A pack has no export kind "${own.kind.value}".`;
+    const hint = hintClosest(own.kind.value, Object.keys(WORLD_PACK_KINDS));
+    state.fail('world.unknown-kind', msg, own.kind.span, hint);
+    return;
+  }
+  const kind = own.kind.value as WorldPackKind;
+  const rule = WORLD_PACK_KINDS[kind];
+  if (body && kind === 'surface') {
+    addSurface(state, body);
+  } else if (body && kind === 'audio') {
+    addAudio(state, body);
+  } else if (body) {
+    addTerrain(state, body);
+  } else if (ref !== undefined) {
+    addExport(state, kind, name, span, null, { ref });
+  } else if (!rule.files) {
+    const msg = `A ${kind} export cannot name a file.`;
+    state.fail('world.invalid-export', msg, span, `Write ${rule.forms[0]}`);
+  } else {
+    const target = readTarget(state, file!, rule.files, span);
+    if (!target) return;
+    const sources = [target];
+    if (kind !== 'structure') {
+      addExport(state, kind, name, span, { kind: kind as 'prop' | 'actor', sources });
+      return;
+    }
+    const grid = solve(state, target, span);
+    if (grid) {
+      const ports = doorPorts(grid);
+      addExport(state, kind, name, span, { kind, sources, grid }, { ports });
+    }
+  }
+};
+
+/** An actor design flies when it states a positive length; anything else written there fails. */
+const readFlight = <G extends WorldSolvedStructure>(
+  state: ReadState<G>,
+  { value }: WorldActorBehaviour,
+  span: SourceSpan,
+): ParsedWorldNumber | null | undefined => {
+  const expr = value.flight_clearance as AshfoxExpr | undefined;
+  if (expr === undefined) return undefined;
+  if (expr.kind === 'number' && (expr.unit === 'block' || expr.unit === 'metre')) {
+    const { numerator, denominator, unit, rawUnit } = expr;
+    if (numerator * denominator > 0n)
+      return { kind: 'number', numerator, denominator, unit, rawUnit, span: expr.span };
+  }
+  const msg = 'flight_clearance takes one positive length in b or m.';
+  state.fail('world.invalid-flight-clearance', msg, expr.span ?? span, 'Write 4b or 4m.');
+  return null;
+};
+
+/** `export look` and the `export design` blocks that are world exports; others are not ours. */
+const readBlockExport = <G extends WorldSolvedStructure>(
+  state: ReadState<G>,
+  block: AshfoxNamedBlock,
+) => {
+  const { blockKind, name, span, typedDesign } = block;
+  if (name === null) return;
+  const sources = [state.path];
+  if (blockKind === 'look') {
+    const parsed = parseLookBlock(block, state.path);
+    const look = bindLookBlock(parsed, state.specifiers, span, state.path);
+    addExport(state, 'look', name, span, { kind: 'look', sources, look });
+    return;
+  }
+  if (Object.hasOwn(WORLD_PACK_KINDS, blockKind)) {
+    const msg = `Export "${name}" of kind ${blockKind} is not written as a block.`;
+    const rule = WORLD_PACK_KINDS[blockKind as WorldPackKind];
+    state.fail('world.invalid-export', msg, span, `Write ${rule.forms[0]}`);
+    return;
+  }
+  if (blockKind !== 'design' || !typedDesign) return;
+  const kind = designKind(typedDesign.schema);
+  if (kind === 'surface') {
+    // A surface design alone is a plain pavement: the same record with one layer.
+    const block = { path: state.path, name, schema: 'surface' as const };
+    const layers = [{ name, block, weight: 1, edge: 1 }];
+    const patch = readTableFields(state, 'surface', { fields: {}, span }).patch as number;
+    addExport(state, kind, name, span, { kind, sources, patchBlocks: patch, layers });
+  } else if (kind === 'actor') {
+    const behaviour = typedDesign as WorldActorBehaviour;
+    const alias = behaviour.value.model;
+    const specifier = state.specifiers.find((entry) => entry.alias === alias)?.path;
+    if (specifier === undefined) {
+      const msg = `Design "${name}" names model "${alias}", which this module does not import.`;
+      const hint = `Add import "./${alias}.ashfox" as ${alias};.`;
+      state.fail('world.pack-missing', msg, span, hint);
+      return;
+    }
+    const target = readTarget(state, specifier, WORLD_PACK_KINDS.actor.files!, span);
+    if (!target) return;
+    const flightClearance = readFlight(state, behaviour, span);
+    if (flightClearance === null) return;
+    const content = { kind, sources: [target, state.path], behaviour };
+    addExport(state, kind, name, span, content, flightClearance && { flightClearance });
+  }
+};
+
+/** Reads one pack module. Forwarded exports name packs that the caller reads the same way. */
+export const readWorldPack = <G extends WorldSolvedStructure>(
+  source: string,
+  path: string,
+  host: WorldPackHost<G>,
+): WorldPackReadResult<G> => {
+  const diags: WorldIntentDiagnostic[] = [];
+  const fail = createDiagSink(path, diags);
+  const failed = () => deepFreeze({ pack: null, diagnostics: diags });
+  const opened = parseModule(source, path, diags, fail);
+  if (!opened) return failed();
+  const { own, top } = opened;
+  if (top.kind !== 'module') {
+    const msg = `A pack is a module, but "${path}" declares a ${top.kind}.`;
+    fail('world.invalid-pack', msg, top.span, 'Write ashfox 1 module <name> { ... }.');
+    return failed();
+  }
+  const state: ReadState<G> = {
+    path,
+    module: top.name,
+    host: { ...host, read: (file) => (file === path ? source : host.read(file)) },
+    imports: importsOf(path, top),
+    specifiers: [],
+    exports: [],
+    content: {},
+    names: new Set(),
+    diags,
+    fail,
+  };
+  for (const stmt of top.block.statements) {
+    if (stmt.kind !== 'import') continue;
+    if (!Object.hasOwn(state.imports, stmt.alias)) {
+      const msg = `Import "${stmt.path}" is not a relative .ashfox path or a std module.`;
+      fail('world.invalid-import', msg, stmt.pathSpan, 'Import a std module or a relative file.');
+      continue;
+    }
+    state.specifiers.push({ alias: stmt.alias, path: stmt.path });
+  }
+  for (const entry of own) readOwn(state, entry);
+  for (const stmt of top.block.statements) {
+    if (stmt.kind !== 'export') continue;
+    try {
+      readBlockExport(state, stmt.declaration);
+    } catch (error) {
+      const failures = sourceFailures(error);
+      if (!failures) throw error;
+      for (const failure of failures) {
+        const span = failure.location?.span ?? stmt.span;
+        fail(failure.code, failure.message, span, failure.hint ?? 'Fix this export.');
+      }
+    }
+  }
+  if (diags.length > 0) return failed();
+  const exports = state.exports.sort((a, b) => a.offset - b.offset).map(({ entry }) => entry);
+  const module = { path, imports: state.imports, exports };
+  return deepFreeze({ pack: { module, content: state.content }, diagnostics: diags });
+};
+
+/**
+ * What a pack module names: the modules it imports and the files it exports. Null for a module that
+ * writes no export of a pack's own forms.
+ */
+export const readWorldPackImports = (source: string, path: string) => {
+  const { tokens } = lexProgramSource(source);
+  if (!tokens.some((_, at) => startsOwnExport(tokens, at))) return null;
+  const diagnostics: WorldIntentDiagnostic[] = [];
+  const opened = parseModule(source, path, diagnostics, createDiagSink(path, diagnostics));
+  const imports = opened?.top.block.statements.flatMap((stmt) =>
+    stmt.kind === 'import' ? [stmt.path] : [],
+  );
+  const files = opened?.own.flatMap(({ file }) => (file === undefined ? [] : [file]));
+  const named = [...(imports ?? []), ...(files ?? [])];
+  return { id: opened?.top.name ?? '', imports: [...new Set(named)], diagnostics };
+};

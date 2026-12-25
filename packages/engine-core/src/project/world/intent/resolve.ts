@@ -1,0 +1,512 @@
+/**
+ * Owner: #3715 (generic table-driven world intent resolver).
+ * Guarantees: single checked metric conversion to integer blocks / half-block ticks;
+ * unique world-scoped names, no self-references, path-independent symbols, and defaults
+ * parsed through the same grammar path.
+ */
+import { deepFreeze } from '../../../immutable';
+import { resolveImportPath } from '../../stdlib/resolve';
+import type { SourceSpan } from '../../source/contract';
+import { compareStrings, indexPackClosure, lookupPackExport } from './packs';
+import { worldPreview } from './preview';
+import { createDiagSink, hintClosest, parseValueText, type ParsedWorldDraft } from './parse';
+import { WORLD_PACK_TABLE } from './packSchema';
+import {
+  REGION_TILE_MM,
+  WORLD_BLOCK_KINDS,
+  WORLD_BLOCK_RULES,
+  WORLD_LENS_TABLE,
+  fieldsForBlock,
+} from './schema';
+import type { WorldBlockKind, WorldIntent, WorldNamedBlockKind } from './schema';
+import type {
+  DiagSink,
+  ParsedWorldField,
+  ParsedWorldNumber,
+  ParsedWorldRef,
+  ParsedWorldValue,
+  WorldFieldSpec,
+  WorldFieldValueKind,
+  WorldIntentDiagnostic,
+  WorldLocalKind,
+  WorldPackExport,
+  WorldPackKind,
+  WorldPackModule,
+  WorldResolvedRef,
+  WorldThreshold,
+} from './types';
+
+interface WorldResolveResult {
+  readonly intent: WorldIntent | null;
+  readonly diagnostics: readonly WorldIntentDiagnostic[];
+}
+
+type SymbolEntry = { readonly kind: WorldNamedBlockKind; readonly symbol: string };
+interface ResolveCtx {
+  readonly diags: WorldIntentDiagnostic[];
+  readonly fail: DiagSink;
+  readonly packs: ReadonlyMap<string, WorldPackModule>;
+  readonly imports: ReadonlyMap<string, string>;
+  readonly symbols: ReadonlyMap<string, SymbolEntry>;
+  readonly blockMm: number;
+}
+type NumberConverter = (ctx: ResolveCtx, value: ParsedWorldNumber, label: string) => number | null;
+
+const toFloat = (value: ParsedWorldNumber) => Number(value.numerator) / Number(value.denominator);
+const failNull = (
+  ctx: ResolveCtx,
+  code: string,
+  msg: string,
+  span: SourceSpan,
+  hint: string,
+): null => {
+  ctx.fail(code, msg, span, hint);
+  return null;
+};
+
+const toMillimetres: NumberConverter = (ctx, value, label) => {
+  const scaled = value.numerator * 1000n;
+  if (scaled % value.denominator === 0n) return Number(scaled / value.denominator);
+  const msg = `Field ${label} value ${toFloat(value)}m cannot be represented in whole millimetres.`;
+  return failNull(
+    ctx,
+    'world.precision-loss',
+    msg,
+    value.span,
+    'Round to whole millimetres, for example 0.5m or 1m.',
+  );
+};
+
+const toScaled = (
+  ctx: ResolveCtx,
+  value: ParsedWorldNumber,
+  label: string,
+  useTicks: boolean,
+): number | null => {
+  const factor = useTicks ? 2n : 1n;
+  if (value.unit === 'block') {
+    if ((value.numerator * factor) % value.denominator === 0n)
+      return Number((value.numerator * factor) / value.denominator);
+    const code = useTicks ? 'world.unaligned-ticks' : 'world.non-integer-blocks';
+    const msg = useTicks
+      ? `Field ${label} value ${toFloat(value)}b does not fall on a half-block tick.`
+      : `Field ${label} value ${toFloat(value)}b is not a whole number of blocks.`;
+    const hint = useTicks
+      ? 'Use a multiple of 0.5b, for example 0b or 0.5b.'
+      : 'Use whole blocks, for example 1b or 12b.';
+    return failNull(ctx, code, msg, value.span, hint);
+  }
+  const mm = toMillimetres(ctx, value, label);
+  if (mm === null) return null;
+  const scaled = mm * Number(factor);
+  if (scaled % ctx.blockMm === 0) return scaled / ctx.blockMm;
+  const blockMetres = ctx.blockMm / 1000;
+  const code = useTicks ? 'world.unaligned-ticks' : 'world.unaligned-blocks';
+  const kindWord = useTicks ? 'half-block ticks' : 'whole blocks';
+  const msg = `Field ${label} value ${mm / 1000}m does not align to ${kindWord} for a ${blockMetres}m block.`;
+  return failNull(
+    ctx,
+    code,
+    msg,
+    value.span,
+    `Use a multiple of ${useTicks ? blockMetres / 2 : blockMetres}m or blocks (b).`,
+  );
+};
+
+const asWritten: NumberConverter = (_, value) => toFloat(value);
+const toBlocks: NumberConverter = (ctx, value, label) => toScaled(ctx, value, label, false);
+const toTicks: NumberConverter = (ctx, value, label) => toScaled(ctx, value, label, true);
+
+const readNumber = (
+  ctx: ResolveCtx,
+  value: ParsedWorldNumber,
+  spec: WorldFieldSpec,
+  label: string,
+  convert?: NumberConverter,
+) => {
+  const numeric = toFloat(value);
+  let valid = true;
+  const belowMin =
+    spec.min !== undefined && (spec.minExclusive ? numeric <= spec.min : numeric < spec.min);
+  if (belowMin) {
+    const op = spec.minExclusive ? '>' : '>=';
+    ctx.fail(
+      'world.out-of-range',
+      `Field ${label} is ${numeric}, but it must be ${op} ${spec.min}.`,
+      value.span,
+      `Set ${label} to a value ${op} ${spec.min}.`,
+    );
+    valid = false;
+  }
+  if (spec.max !== undefined && numeric > spec.max) {
+    ctx.fail(
+      'world.out-of-range',
+      `Field ${label} is ${numeric}, but it must be <= ${spec.max}.`,
+      value.span,
+      `Set ${label} to a value <= ${spec.max}.`,
+    );
+    valid = false;
+  }
+  if (!convert) return valid ? numeric : undefined;
+  const converted = convert(ctx, value, label);
+  return valid && converted !== null ? converted : undefined;
+};
+
+const readPack = (
+  ctx: ResolveCtx,
+  value: ParsedWorldRef,
+  kinds: readonly WorldPackKind[],
+  label: string,
+): WorldResolvedRef | undefined => {
+  if (value.parts.length !== 2) {
+    const msg = `Field ${label} expects a pack reference written as alias.name.`;
+    ctx.fail(
+      'world.invalid-ref',
+      msg,
+      value.span,
+      'Use an imported pack alias and export name, for example kit.unit.',
+    );
+    return undefined;
+  }
+  const [alias, name] = value.parts as [string, string];
+  const packPath = ctx.imports.get(alias);
+  if (!packPath) {
+    const msg = `Import alias "${alias}" used in ${label} is not declared.`;
+    ctx.fail(
+      'world.unknown-pack',
+      msg,
+      value.span,
+      `Add import "./kit.ashfox" as ${alias}; or use an imported alias.`,
+    );
+    return undefined;
+  }
+  const found = lookupPackExport(ctx.packs, packPath, name, value.span, new Set(), ctx.fail);
+  if (!found) return undefined;
+  if (!kinds.includes(found.exp.kind)) {
+    const allowedKinds = kinds.join(' or ');
+    const msg = `Export "${alias}.${name}" is kind "${found.exp.kind}", but ${label} requires ${allowedKinds}.`;
+    ctx.fail(
+      'world.wrong-export-kind',
+      msg,
+      value.span,
+      `Reference a ${allowedKinds} export from "${alias}".`,
+    );
+    return undefined;
+  }
+  const { kind, id, ports, flightClearance, thresholds } = found.exp;
+  const owner = { name: found.exp.name, packPath: found.ownerPath };
+  const ref = { kind, alias, ...owner, id, ...(ports ? { ports } : {}) };
+  if (thresholds) {
+    const read = readThresholds(ctx, thresholds, `${alias}.${name}`, value.span);
+    return read && { ...ref, thresholds: read };
+  }
+  if (!flightClearance) return ref;
+  const height = { ...flightClearance, span: value.span };
+  const ticks = toTicks(ctx, height, `flight_clearance of ${alias}.${name}`);
+  return ticks === null ? undefined : { ...ref, flightClearanceTicks: ticks };
+};
+
+/** Converts the thresholds of a terrain by the value kind of their rows, with the world block. */
+const readThresholds = (
+  ctx: ResolveCtx,
+  thresholds: NonNullable<WorldPackExport['thresholds']>,
+  owner: string,
+  span: SourceSpan,
+) => {
+  const read = Object.entries(thresholds).map(([name, value]) => {
+    const spec = WORLD_PACK_TABLE.terrain[name as WorldThreshold];
+    const label = `${name} of ${owner}`;
+    return [name, READERS[spec.valueKind](ctx, { ...value, span }, spec, label)] as const;
+  });
+  if (read.some(([, value]) => value === undefined)) return undefined;
+  return Object.fromEntries(read) as WorldResolvedRef['thresholds'];
+};
+
+const readLocal = (
+  ctx: ResolveCtx,
+  parts: readonly string[],
+  kinds: readonly WorldLocalKind[],
+  owner: string | undefined,
+  label: string,
+  span: SourceSpan,
+) => {
+  const name = parts.length === 1 ? parts[0]! : '';
+  if (owner !== undefined && name === owner) {
+    const msg = `Field ${label} references its own block "${owner}".`;
+    ctx.fail('world.self-ref', msg, span, `Reference a different ${kinds.join(' or ')} block.`);
+    return undefined;
+  }
+  const entry = name ? ctx.symbols.get(name) : undefined;
+  const allowed: readonly string[] = kinds;
+  if (entry && allowed.includes(entry.kind)) return entry.symbol;
+  const candidates = [...ctx.symbols.entries()]
+    .filter(([, t]) => allowed.includes(t.kind))
+    .map(([k]) => k);
+  const msg = `Field ${label} references "${parts.join('.')}", which is not a declared ${kinds.join(' or ')}.`;
+  ctx.fail('world.dangling-ref', msg, span, hintClosest(name, candidates));
+  return undefined;
+};
+
+type Reader = (
+  ctx: ResolveCtx,
+  value: ParsedWorldValue,
+  spec: WorldFieldSpec,
+  label: string,
+  owner?: string,
+) => unknown;
+const numberReader =
+  (convert?: NumberConverter): Reader =>
+  (ctx, value, spec, label) =>
+    value.kind === 'number' ? readNumber(ctx, value, spec, label, convert) : undefined;
+const readTuple = (
+  ctx: ResolveCtx,
+  value: ParsedWorldValue,
+  spec: WorldFieldSpec,
+  label: string,
+  converters: NumberConverter[],
+) => {
+  if (value.kind !== 'tuple') return undefined;
+  const items = converters.map((convert, index) =>
+    readNumber(ctx, value.items[index]!, spec, `${label}[${index}]`, convert),
+  );
+  return items.every((item) => item !== undefined) ? items : undefined;
+};
+
+const READERS: Record<WorldFieldValueKind, Reader> = {
+  int: (ctx, value, spec, label) => {
+    if (value.kind !== 'number') return undefined;
+    if (value.numerator % value.denominator !== 0n) {
+      const msg = `Field ${label} is ${toFloat(value)}, but a whole integer is required.`;
+      ctx.fail(
+        'world.invalid-int',
+        msg,
+        value.span,
+        `Use a whole number for ${label}, for example 8.`,
+      );
+      return undefined;
+    }
+    return readNumber(ctx, value, spec, label);
+  },
+  number: numberReader(),
+  length: numberReader(toMillimetres),
+  height: numberReader(toTicks),
+  dist: numberReader(toBlocks),
+  size2: (ctx, value, spec, label) => readTuple(ctx, value, spec, label, [toBlocks, toBlocks]),
+  coord2: (ctx, value, spec, label) => readTuple(ctx, value, spec, label, [toBlocks, toBlocks]),
+  coord3: (ctx, value, spec, label) =>
+    readTuple(ctx, value, spec, label, [toBlocks, toTicks, toBlocks]),
+  enumList: (ctx, value, spec, label) =>
+    value.kind === 'list'
+      ? value.items.map((item) => READERS.enum(ctx, { kind: 'ref', ...item }, spec, label))
+      : undefined,
+  enum: (ctx, value, spec, label) => {
+    const allowed = spec.enumValues ?? [];
+    const text = value.kind === 'ref' && value.parts.length === 1 ? value.parts[0]! : '';
+    if (allowed.includes(text)) return text;
+    ctx.fail(
+      'world.invalid-enum',
+      `Field ${label} has unknown value "${text}".`,
+      value.span,
+      hintClosest(text, allowed),
+    );
+    return undefined;
+  },
+  ref: (ctx, value, spec, label, owner) => {
+    if (value.kind !== 'ref') return undefined;
+    return spec.packRefs
+      ? readPack(ctx, value, spec.packRefs, label)
+      : readLocal(ctx, value.parts, spec.localRefs ?? [], owner, label, value.span);
+  },
+  refList: (ctx, value, spec, label, owner) =>
+    value.kind === 'list'
+      ? value.items.flatMap(
+          (item) => readLocal(ctx, item.parts, spec.localRefs ?? [], owner, label, item.span) ?? [],
+        )
+      : undefined,
+  refOrList: (ctx, value, spec, label) => {
+    const items = value.kind === 'list' ? value.items : value.kind === 'ref' ? [value] : [];
+    const refs = items.map((item) => readPack(ctx, item, spec.packRefs ?? [], label));
+    return refs.every((ref) => ref !== undefined) ? refs : undefined;
+  },
+};
+
+/** The value of a field left out: its default, or the written value of the field it names. */
+const defaultValue = (
+  ctx: ResolveCtx,
+  schema: Readonly<Record<string, WorldFieldSpec>>,
+  fields: Readonly<Record<string, ParsedWorldField>>,
+  name: string,
+  span: SourceSpan,
+) => {
+  const spec = schema[name]!;
+  const text = spec.defaultText;
+  if (text === undefined) return null;
+  if (Object.hasOwn(schema, text)) return fields[text]?.value;
+  return parseValueText(text, name, spec, span, ctx.diags, ctx.fail);
+};
+
+const resolveFields = (
+  ctx: ResolveCtx,
+  readers: Readonly<Record<WorldFieldValueKind, Reader>>,
+  schema: Readonly<Record<string, WorldFieldSpec>>,
+  kind: string,
+  fields: Readonly<Record<string, ParsedWorldField>>,
+  span: SourceSpan,
+  owner?: string,
+) => {
+  const output: Record<string, unknown> = {};
+  for (const [name, spec] of Object.entries(schema)) {
+    const field = Object.hasOwn(fields, name) ? fields[name] : undefined;
+    for (const need of field ? (spec.needs ?? []) : []) {
+      if (Object.hasOwn(fields, need)) continue;
+      const msg = `The ${kind} block sets ${name}, which also needs ${need}.`;
+      ctx.fail('world.missing-field', msg, field!.span, `Add ${need} = <value>; beside ${name}.`);
+    }
+    const raw = field?.value ?? defaultValue(ctx, schema, fields, name, span);
+    if (!raw) {
+      if (spec.required && !field) {
+        const msg = `Required field "${name}" is missing from ${kind}.`;
+        ctx.fail(
+          'world.missing-field',
+          msg,
+          span,
+          `Add ${name} = <value>; inside this ${kind} block.`,
+        );
+      }
+      continue;
+    }
+    const resolved = readers[spec.valueKind](ctx, raw, spec, `${kind}.${name}`, owner);
+    if (resolved !== undefined) output[name] = resolved;
+  }
+  return output;
+};
+
+const PACK_READERS: Readonly<Record<WorldFieldValueKind, Reader>> = {
+  ...READERS,
+  ref: (_, value) => (value.kind === 'ref' ? value : undefined),
+  height: numberReader(),
+  dist: numberReader(),
+  coord2: (ctx, value, spec, label) => readTuple(ctx, value, spec, label, [asWritten, asWritten]),
+};
+
+/** A camera is not bound to the grid: its points stay fractions of blocks. */
+const asViewBlocks: NumberConverter = (ctx, value) =>
+  value.unit === 'block' ? toFloat(value) : (toFloat(value) * 1000) / ctx.blockMm;
+const PREVIEW_READERS: Readonly<Record<WorldFieldValueKind, Reader>> = {
+  ...READERS,
+  ref: (_, value) => (value.kind === 'ref' ? value.parts.join('.') : undefined),
+  size2: PACK_READERS.coord2,
+  coord3: (ctx, value, spec, label) =>
+    readTuple(ctx, value, spec, label, [asViewBlocks, asViewBlocks, asViewBlocks]),
+};
+
+/**
+ * Checks the fields of a pack block. Lengths stay in metres until the region converts them, and
+ * references stay parsed for the pack reader to follow.
+ */
+export const resolvePackFields = (
+  schema: Readonly<Record<string, WorldFieldSpec>>,
+  kind: string,
+  fields: Readonly<Record<string, ParsedWorldField>>,
+  span: SourceSpan,
+  diags: WorldIntentDiagnostic[],
+  fail: DiagSink,
+) => {
+  const none = new Map<string, never>();
+  const ctx = { diags, fail, packs: none, imports: none, symbols: none, blockMm: 1 };
+  return resolveFields(ctx, PACK_READERS, schema, kind, fields, span);
+};
+
+const runRules = (
+  kind: WorldBlockKind,
+  name: string,
+  fields: Readonly<Record<string, ParsedWorldField>>,
+  resolved: Readonly<Record<string, unknown>>,
+  bySymbol: ReadonlyMap<string, Readonly<Record<string, unknown>>>,
+  span: SourceSpan,
+  fail: DiagSink,
+) => {
+  for (const rule of WORLD_BLOCK_RULES) {
+    if (rule.kind === kind) rule.check({ kind, name, fields, resolved, bySymbol, span, fail });
+  }
+};
+
+/** Resolves a parsed world draft and loaded packs into an immutable WorldIntent. */
+export const resolveWorldIntent = (
+  draft: ParsedWorldDraft,
+  packs: readonly WorldPackModule[],
+): WorldResolveResult => {
+  const diags: WorldIntentDiagnostic[] = [];
+  const fail = createDiagSink(draft.sourcePath, diags);
+  const imports = new Map<string, string>();
+  for (const entry of draft.imports) {
+    const target = resolveImportPath(draft.sourcePath, entry.path);
+    if (target) imports.set(entry.alias, target);
+    else {
+      const msg = `Import "${entry.path}" is not a relative .ashfox path or a std module.`;
+      const hint = `Write import "./kit.ashfox" as ${entry.alias};.`;
+      fail('world.invalid-import', msg, entry.span, hint);
+    }
+  }
+  const packsClosed = indexPackClosure(packs, draft.span, fail);
+  const baseCtx: ResolveCtx = {
+    diags,
+    fail,
+    packs: packsClosed,
+    imports,
+    symbols: new Map(),
+    blockMm: 1,
+  };
+  const worldFields = resolveFields(
+    baseCtx,
+    READERS,
+    fieldsForBlock('world'),
+    'world',
+    draft.fields,
+    draft.span,
+  );
+  const bySymbol = new Map<string, Readonly<Record<string, unknown>>>();
+  runRules('world', draft.name, draft.fields, worldFields, bySymbol, draft.span, fail);
+  const { seed, block } = worldFields;
+  if (typeof seed !== 'number' || typeof block !== 'number' || REGION_TILE_MM % block !== 0) {
+    return deepFreeze({ intent: null, diagnostics: diags });
+  }
+  const symbol = `w:${seed}:${draft.name}`;
+  const symbols = new Map(
+    draft.blocks.map((e) => [e.name, { kind: e.kind, symbol: `${symbol}/${e.kind}:${e.name}` }]),
+  );
+  const ctx: ResolveCtx = { ...baseCtx, symbols, blockMm: block };
+  const buckets: Record<string, Record<string, unknown>[]> = {};
+  for (const kind of WORLD_BLOCK_KINDS) buckets[`${kind}s`] = [];
+  const sorted = [...draft.blocks].sort(
+    (a, b) => compareStrings(a.kind, b.kind) || compareStrings(a.name, b.name),
+  );
+  const pending = sorted.map((blk) => {
+    const blockSymbol = symbols.get(blk.name)!.symbol;
+    const schema = fieldsForBlock(blk.kind);
+    const readers = blk.kind === 'preview' ? PREVIEW_READERS : READERS;
+    const fields = resolveFields(ctx, readers, schema, blk.kind, blk.fields, blk.span, blk.name);
+    const resolved = { name: blk.name, symbol: blockSymbol, ...fields, span: blk.span };
+    bySymbol.set(blockSymbol, resolved);
+    const { camera } = blk;
+    const lens =
+      camera && resolveFields(ctx, readers, WORLD_LENS_TABLE, 'camera', camera.fields, camera.span);
+    const view = blk.kind === 'preview' && worldPreview(blk, fields, lens, fail);
+    buckets[`${blk.kind}s`]!.push((view || resolved) as Record<string, unknown>);
+    return { blk, resolved };
+  });
+  for (const { blk, resolved } of pending)
+    runRules(blk.kind, blk.name, blk.fields, resolved, bySymbol, blk.span, fail);
+  if (diags.length > 0) return deepFreeze({ intent: null, diagnostics: diags });
+  const intent = {
+    name: draft.name,
+    symbol,
+    sourcePath: draft.sourcePath,
+    blocksPerTile: REGION_TILE_MM / block,
+    imports: draft.imports,
+    ...worldFields,
+    ...buckets,
+    span: draft.span,
+  } as WorldIntent;
+  return deepFreeze({ intent, diagnostics: [] });
+};

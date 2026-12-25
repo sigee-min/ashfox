@@ -6,6 +6,7 @@ import {
   success,
   withTempDir,
   workspaceReport,
+  writeFiles,
   writeWorkspace,
 } from './support/observecheck';
 import { BEDROCK_ACTOR_SOURCE } from '../../../../packages/asset-build/tests/integration/support/actor';
@@ -238,6 +239,47 @@ void withTempDir('ashfox-packs-', async (temp) => {
   fs.appendFileSync(path.join(modern, 'resource-pack/pack.mcmeta'), 'corrupt');
   success(await workspaceReport('check', path.join(project, 'dist/build')));
   assert.equal((await workspaceReport('build', config)).ok, false);
+  // A game pack carries a world whole: the index of its generation names those files.
+  const harbor = path.join(temp, 'harbor');
+  const module = [{ subpath: './kit', path: 'kit.ashfox' }];
+  const world = (view: string) => ({
+    'assets/worlds/kit.ashfox': `ashfox 1 module kit { import "std/world/surface/terrain" as ground;
+      export terrain land { base = 7m; relief = 2m; sea = 0m; top = ground.GrassTopSurface; } }`,
+    'assets/worlds/gusts.ashfox': `ashfox 1 world gusts { import "./kit.ashfox" as k;
+      seed = 7; block = 1m; eye_above = 16m; travel = (64m, 64m); projection_scale = 107;
+      terrain ground { preset = k.land; size = (64m, 64m); } ${view} }`,
+  });
+  const gusts = writeWorkspace(harbor, {
+    name: 'world-pack-test',
+    packages: [
+      pkgSpec({ name: 'worlds', root: 'assets/worlds', entries: ['gusts'], modules: module }),
+    ],
+    exports: [exportSpec('world', 'worlds', 'gusts', 'glb', 'dist/world')],
+    packs: [
+      {
+        name: 'world_pack',
+        format: 'game_assets',
+        directory: 'dist/game',
+        archive: true,
+        audio: 'wav',
+        unitsPerMeter: 1,
+        pixelsPerUnit: 16,
+        spriteFilter: 'nearest',
+        assets: [{ id: 'gusts', source: 'world', path: 'world' }],
+      },
+    ],
+    files: world('preview gate { at = (20m, 20m, 20m); target = (0m, 8m, 0m); }'),
+  });
+  success(await workspaceReport('build', gusts));
+  success(await workspaceReport('check', path.join(harbor, 'dist/build')));
+  // Check refuses what a build would, with the same code and place.
+  writeFiles(harbor, world(''));
+  const [checked, refused] = [
+    await workspaceReport('check', gusts),
+    await workspaceReport('build', gusts),
+  ];
+  assert.match(JSON.stringify(checked), /world\.no-start-view/);
+  assert.deepEqual(refused.error, checked.error);
   console.log(
     'declarative packs & Minecraft exports: ZIP, GeckoLib/Bedrock, atomic rejections & mirror integrity ok',
   );

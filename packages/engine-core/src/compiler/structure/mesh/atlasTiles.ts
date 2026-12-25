@@ -276,6 +276,20 @@ export function appendQuadBounds(out: number[], uvs: ArrayLike<number>, start = 
   for (let i = start; i < uvs.length; i += 8) appendFace(out, uvs, i, i + 8);
 }
 
+/** As `appendQuadBounds`, for faces that repeat their tile: the whole UV rectangle of each quad. */
+export function appendRepeatBounds(out: number[], uvs: ArrayLike<number>): void {
+  for (let i = 0; i < uvs.length; i += 8) {
+    let [u0, v0, u1, v1] = [0, 0, 0, 0];
+    if (isRectangle(uvs, i, i + 8)) {
+      u0 = Math.min(uvs[i]!, uvs[i + 4]!);
+      v0 = Math.min(uvs[i + 1]!, uvs[i + 5]!);
+      u1 = Math.max(uvs[i]!, uvs[i + 4]!);
+      v1 = Math.max(uvs[i + 1]!, uvs[i + 5]!);
+    }
+    appendRect(out, 4, u0, v0, u1, v1);
+  }
+}
+
 /** Prop meshes emit independent polygon fans with contiguous vertex ranges. */
 export function propFaceBounds(
   uvs: ArrayLike<number> | undefined,

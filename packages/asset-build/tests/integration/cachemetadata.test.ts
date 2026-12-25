@@ -8,7 +8,7 @@ import {
   type CompiledBundle,
 } from '@ashfox/asset-build';
 import type { AshfoxSettingsOverride } from '@ashfox/engine-core/exports/nonWorld';
-import { compileDirectoryWorkspace } from '@ashfox/engine-core/exports/world';
+import { compileDirectoryWorkspace } from '@ashfox/engine-core/exports/workspace';
 import { planWorkspaceExecution } from '../../src/node/entryPlan';
 import { digest, json } from '../../src/shared/digest';
 import { fixture } from './support/cachefixture';
@@ -173,45 +173,6 @@ withTempDir('ashfox-cache-meta-', async (temp) => {
   assert.ok(lin6 && lin4);
   assert.equal(JSON.parse(Buffer.from(lin6.bytes).toString('utf8')).revision, 'structure-1');
   assert.equal(JSON.parse(Buffer.from(lin4.bytes).toString('utf8')).revision, 'structure-1');
-
-  // World with visible water: direct vs planned agreement across water, blocks, and audit overrides.
-  const wetSnap = makeSnap(
-    'world-id',
-    'worlds',
-    'wet_probe',
-    `ashfox 1
-world wet_probe {
-  terrain { size = 64u; chunk_size = 64u; seed = 7; edge = ocean; hydrology { rivers = 1; lakes = true; } }
-  region peak { landform = ridged_spire; at = (0, 0); radius = 24; elevation = 48; climate = tundra; blend = 6; }
-  region basin { landform = continent; at = (0, 0); radius = 44; elevation = 4; climate = temperate; blend = 0; }
-}`,
-  );
-  const directWet = (override?: AshfoxSettingsOverride) => {
-    const res = compileDirectoryWorkspace(
-      wetSnap.configuration,
-      wetSnap.files,
-      undefined,
-      override,
-    );
-    assert.equal(res.ok, true);
-    if (!res.ok) throw new Error('unreachable');
-    return { sourceHash: res.sourceHash, buildKey: res.buildKey };
-  };
-  const wetCases: readonly (AshfoxSettingsOverride | undefined)[] = [
-    undefined,
-    { water: { clarity: 0.2 } },
-    { water: { flowSpeed: 2 } },
-    { blocks: { maxColors: 4 } },
-    { audit: { maxConfettiRatio: 0 } },
-  ];
-  const wetKeys = wetCases.map((ov) => {
-    const planned = planWorkspaceExecution(wetSnap, fixedCache, [], ov);
-    const direct = directWet(ov);
-    assert.deepEqual({ sourceHash: planned.sourceHash, buildKey: planned.buildKey }, direct);
-    return planned.buildKey;
-  });
-  assert.equal(wetKeys[4], wetKeys[0]);
-  assert.equal(new Set(wetKeys.slice(0, 4)).size, 4);
 
   console.log('disk-cache metadata: cold/warm parity, recovery and build identity ok');
 }).catch((error) => {

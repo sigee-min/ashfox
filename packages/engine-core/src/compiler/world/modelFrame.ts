@@ -8,7 +8,7 @@ import { contactBounds, type PlacementGeometry, type PlacementPart } from './pla
 
 type Basis = ReturnType<typeof projectCardinalBasis>;
 const south = projectCardinalBasis('south');
-export const fixtureVector = (
+const fixtureVector = (
   vector: ArrayLike<number>,
   offset: number,
   basis: Basis,

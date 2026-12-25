@@ -4,10 +4,15 @@
 //! (`StandardMaterial`) dependencies. Never mutates shared host materials, cameras,
 //! or lights outside an explicitly marked Ashfox instance.
 
-use crate::atmosphere::build_sky_cubemap_images;
+use std::cell::LazyCell;
+
+use crate::atmosphere::{SkyTable, build_sky_cubemap_images};
 use crate::glass_material::{
     AshfoxGlassExtension, AshfoxGlassMaterial, AshfoxGlassParams, GLASS_EXT_SHADER_HANDLE,
     build_glass_extension_shader,
+};
+use crate::layers::{
+    AshfoxLayerArrays, LayeredLook, layered_look, layered_material, samples_arrays,
 };
 use crate::materials::{
     GLASS_IOR, GLASS_PANE_ALPHA, GLASS_ROUGHNESS, bevy_reflectance_from_ior,
@@ -52,8 +57,7 @@ use bevy::light::{
     GlobalAmbientLight, NotShadowCaster, PointLight,
 };
 use bevy::material::AlphaMode;
-use bevy::math::{Mat4, Quat, Vec3, Vec4};
-use bevy::mesh::{Indices, Mesh, Mesh3d, VertexAttributeValues};
+use bevy::math::{Quat, Vec3, Vec4};
 use bevy::pbr::gltf::standard_material_from_gltf_material;
 use bevy::pbr::{
     DistanceFog, Material, MaterialPlugin, MeshMaterial3d, ScreenSpaceTransmission,
@@ -148,100 +152,6 @@ pub enum AshfoxSurfaceClass {
     Standard,
 }
 
-/// Optional playable-region XZ cutout applied to `world_horizon` and horizon water meshes
-/// (matching Three.js `bindHorizonTiles` so coarse horizon proxy boxes never overlap loaded chunks).
-#[derive(Resource, Clone, Copy, Debug, PartialEq)]
-pub struct AshfoxHorizonClipBounds {
-    /// Minimum playable world X (m).
-    pub min_x: f32,
-    /// Maximum playable world X (m).
-    pub max_x: f32,
-    /// Minimum playable world Z (m).
-    pub min_z: f32,
-    /// Maximum playable world Z (m).
-    pub max_z: f32,
-}
-
-impl AshfoxHorizonClipBounds {
-    /// Builds symmetric playable bounds from world edge size in meters (`[-size/2, +size/2]`).
-    pub fn from_world_size(size_m: f32) -> Self {
-        let h = size_m.max(0.0) * 0.5;
-        Self {
-            min_x: -h,
-            max_x: h,
-            min_z: -h,
-            max_z: h,
-        }
-    }
-
-    fn contains_xz(&self, x: f32, z: f32) -> bool {
-        x > self.min_x && x < self.max_x && z > self.min_z && z < self.max_z
-    }
-}
-
-fn clip_horizon_mesh_in_place(
-    mesh: &mut Mesh,
-    world_xf: Mat4,
-    bounds: AshfoxHorizonClipBounds,
-) -> usize {
-    let Some(VertexAttributeValues::Float32x3(positions)) =
-        mesh.attribute(Mesh::ATTRIBUTE_POSITION)
-    else {
-        return 0;
-    };
-    let world_xz = |idx: usize| -> Option<(f32, f32)> {
-        let p = positions.get(idx)?;
-        let wp = world_xf.transform_point3(Vec3::from_array(*p));
-        Some((wp.x, wp.z))
-    };
-    let mut removed = 0usize;
-    let new_indices = match mesh.indices() {
-        Some(Indices::U32(idx)) => {
-            let mut kept = Vec::with_capacity(idx.len());
-            for tri in idx.as_chunks::<3>().0 {
-                let (Some((x0, z0)), Some((x1, z1)), Some((x2, z2))) = (
-                    world_xz(tri[0] as usize),
-                    world_xz(tri[1] as usize),
-                    world_xz(tri[2] as usize),
-                ) else {
-                    continue;
-                };
-                if bounds.contains_xz((x0 + x1 + x2) / 3.0, (z0 + z1 + z2) / 3.0) {
-                    removed += 1;
-                } else {
-                    kept.extend_from_slice(tri);
-                }
-            }
-            Some(Indices::U32(kept))
-        }
-        Some(Indices::U16(idx)) => {
-            let mut kept = Vec::with_capacity(idx.len());
-            for tri in idx.as_chunks::<3>().0 {
-                let (Some((x0, z0)), Some((x1, z1)), Some((x2, z2))) = (
-                    world_xz(tri[0] as usize),
-                    world_xz(tri[1] as usize),
-                    world_xz(tri[2] as usize),
-                ) else {
-                    continue;
-                };
-                if bounds.contains_xz((x0 + x1 + x2) / 3.0, (z0 + z1 + z2) / 3.0) {
-                    removed += 1;
-                } else {
-                    kept.extend_from_slice(tri);
-                }
-            }
-            Some(Indices::U16(kept))
-        }
-        None => None,
-    };
-    if removed > 0
-        && let Some(idx) = new_indices
-    {
-        mesh.insert_indices(idx);
-    }
-    removed
-}
-
 /// Classifies a glTF material name and alpha mode into its canonical Bevy material extension class.
 pub fn classify_surface_class(name: &str, alpha_mode: AlphaMode) -> AshfoxSurfaceClass {
     if name == "world_water" || name == "world_water_cascade" {
@@ -254,7 +164,6 @@ pub fn classify_surface_class(name: &str, alpha_mode: AlphaMode) -> AshfoxSurfac
         && alpha_mode == AlphaMode::Opaque
         && name != "world_voxel_terrain_pbr"
         && name != "world_leaf_block"
-        && name != "world_horizon"
         && !name.starts_with("world_scatter")
     {
         return AshfoxSurfaceClass::WetSolid;
@@ -303,21 +212,13 @@ impl AshfoxLookDiagnostics {
     }
 }
 
-const NO_SHADOW_ROLES: &[&str] = &[
-    "water",
-    "flora_ground",
-    "horizon",
-    "sky",
-    "vfx",
-    "canopy_mist",
-];
+const NO_SHADOW_ROLES: &[&str] = &["water", "flora_ground", "sky", "vfx", "canopy_mist"];
 const NO_SHADOW_MATERIALS: &[&str] = &[
     "world_water",
     "world_water_cascade",
     "world_flora_mask",
     "world_sky",
     "world_canopy",
-    "world_horizon",
 ];
 
 fn parse_node_extras_flags(
@@ -377,7 +278,7 @@ pub struct AshfoxLookRenderStats {
 struct CachedMaterial {
     handle: Handle<StandardMaterial>,
     base_emissive: LinearRgba,
-    stage_gains: Option<[f32; 4]>,
+    night_gain: Option<f32>,
     last_gain: f32,
 }
 
@@ -385,17 +286,18 @@ struct CachedMaterial {
 enum MaterialCacheKey {
     Gltf(AssetKey, AssetId<GltfMaterial>),
     Standard(AssetKey, AssetId<StandardMaterial>),
+    Layered(AssetKey, LayeredLook),
 }
 
 impl MaterialCacheKey {
     fn key(&self) -> &AssetKey {
         match self {
-            Self::Gltf(k, _) | Self::Standard(k, _) => k,
+            Self::Gltf(k, _) | Self::Standard(k, _) | Self::Layered(k, _) => k,
         }
     }
 }
 
-/// A water material belongs to one body of one world, not to the chunk file that drew it.
+/// A water material belongs to one body of one world.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 struct WaterCacheKey {
     world: AssetKey,
@@ -491,7 +393,7 @@ impl AshfoxMaterialCache {
             CachedMaterial {
                 handle: handle.clone(),
                 base_emissive,
-                stage_gains: None,
+                night_gain: None,
                 last_gain: gain,
             },
         );
@@ -658,11 +560,31 @@ impl AshfoxMaterialCache {
         params.apply_state(plan, wet, 0.0);
         let handle = wet_materials.add(AshfoxWetMaterial {
             base,
-            extension: AshfoxWetExtension { params },
+            extension: AshfoxWetExtension {
+                params,
+                ..Default::default()
+            },
         });
         self.wet_materials.insert(cache_key, handle.clone());
         stats.materials_created += 1;
         Some(handle)
+    }
+
+    fn get_or_insert_layered(
+        &mut self,
+        cache_key: MaterialCacheKey,
+        wet_materials: &mut Assets<AshfoxWetMaterial>,
+        stats: &mut AshfoxLookRenderStats,
+        build: impl FnOnce() -> AshfoxWetMaterial,
+    ) -> Handle<AshfoxWetMaterial> {
+        if let Some(handle) = self.wet_materials.get(&cache_key) {
+            stats.materials_reused += 1;
+            return handle.clone();
+        }
+        let handle = wet_materials.add(build());
+        self.wet_materials.insert(cache_key, handle.clone());
+        stats.materials_created += 1;
+        handle
     }
 
     fn get_or_clone_standard(
@@ -693,6 +615,31 @@ impl AshfoxMaterialCache {
             |mats| mats.get(src_handle).cloned(),
             "",
         )
+    }
+
+    fn schedule(
+        &mut self,
+        key: &MaterialCacheKey,
+        window: Option<LinearRgba>,
+        extras: Option<&GltfMaterialExtras>,
+        plan: &AshfoxLookPlan,
+        materials: &mut Assets<StandardMaterial>,
+        stats: &mut AshfoxLookRenderStats,
+    ) {
+        let Some(entry) = self.materials.get_mut(key) else {
+            return;
+        };
+        if let Some(glow) = window {
+            entry.base_emissive = glow;
+            entry.night_gain = Some(1.0);
+        } else if let Some(level) = parse_lamp_glow_extras(extras) {
+            entry.night_gain = Some(level);
+        } else {
+            return;
+        }
+        entry.last_gain = f32::NAN;
+        let gain = material_gain_for_plan(entry.night_gain, plan);
+        apply_gain_if_changed(entry, gain, materials, stats);
     }
 
     fn release_materials_for_key(&mut self, key: &AssetKey, stats: &mut AshfoxLookRenderStats) {
@@ -737,18 +684,19 @@ impl AshfoxMaterialCache {
         &mut self,
         key: &AssetKey,
         plan: &AshfoxLookPlan,
+        sky: &LazyCell<SkyTable, impl FnOnce() -> SkyTable>,
         images: &mut Assets<Image>,
     ) -> (Handle<Image>, Handle<Image>) {
         if let Some((diff, spec, rev)) = self.sky_cubemaps.get_mut(key) {
             if *rev != plan.revision {
-                let (d_img, s_img) = build_sky_cubemap_images(&plan.sky, 64, 16);
+                let (d_img, s_img) = build_sky_cubemap_images(sky, 64, 16);
                 let _ = images.insert(diff.id(), d_img);
                 let _ = images.insert(spec.id(), s_img);
                 *rev = plan.revision;
             }
             return (diff.clone(), spec.clone());
         }
-        let (d_img, s_img) = build_sky_cubemap_images(&plan.sky, 64, 16);
+        let (d_img, s_img) = build_sky_cubemap_images(sky, 64, 16);
         let diff = images.add(d_img);
         let spec = images.add(s_img);
         self.sky_cubemaps
@@ -771,21 +719,15 @@ fn parse_window_glow_extras(extras: Option<&GltfMaterialExtras>) -> Option<Linea
     Some(LinearRgba::new(r, g, b, 0.0))
 }
 
-fn parse_lamp_glow_extras(extras: Option<&GltfMaterialExtras>) -> Option<[f32; 4]> {
+fn parse_lamp_glow_extras(extras: Option<&GltfMaterialExtras>) -> Option<f32> {
     let v: serde_json::Value = serde_json::from_str(extras?.value.as_str()).ok()?;
-    let g = v.get("ashfoxLampGlow")?;
-    Some([
-        g.get("noon")?.as_f64()? as f32,
-        g.get("dawn")?.as_f64()? as f32,
-        g.get("golden_hour")?.as_f64()? as f32,
-        g.get("night")?.as_f64()? as f32,
-    ])
+    Some(v.get("ashfoxLampGlow")?.get("night")?.as_f64()? as f32)
 }
 
-fn material_gain_for_plan(stage_gains: Option<[f32; 4]>, plan: &AshfoxLookPlan) -> f32 {
-    match stage_gains {
+fn material_gain_for_plan(night_gain: Option<f32>, plan: &AshfoxLookPlan) -> f32 {
+    match night_gain {
         // Match Three.js `worldLights.ts`: `lamp.night * schedule.emissionLevel`.
-        Some(gains) => gains[3] * plan.emissive.emission_level,
+        Some(gain) => gain * plan.emissive.emission_level,
         None => plan.emissive.stage_gain,
     }
 }
@@ -898,6 +840,7 @@ pub(crate) fn install_render_plugin(app: &mut App, manage_global_ambient: bool) 
                 sync_water_materials,
                 sync_glass_materials,
                 sync_wet_materials,
+                sync_sky_time.after(sync_look_cameras),
             )
                 .in_set(AshfoxSet::LookBind),
         )
@@ -932,6 +875,10 @@ pub(crate) fn finish_render_plugin(app: &mut App) {
             ),
             (&GLASS_EXT_SHADER_HANDLE, build_glass_extension_shader),
             (&WET_EXT_SHADER_HANDLE, build_wet_extension_shader),
+            (
+                &crate::wet_material::WET_PREPASS_SHADER_HANDLE,
+                crate::wet_material::build_wet_prepass_shader,
+            ),
         ] {
             if !shaders.contains(h) {
                 let _ = shaders.insert(h.id(), build());
@@ -995,6 +942,8 @@ fn sync_look_cameras(
         let plan_unchanged =
             last_binding.is_some_and(|b| b.key == binding.key && b.revision == binding.revision);
         let mut cmd = commands.entity(entity);
+        // Integrated only when this binding needs it, and once for the pass and the cubemaps.
+        let sky = LazyCell::new(|| SkyTable::new(&plan.sky));
         if !plan_unchanged {
             if let Some(mut cam) = cam_opt {
                 cam.clear_color = ClearColorConfig::Custom(Color::BLACK);
@@ -1046,6 +995,7 @@ fn sync_look_cameras(
                     s.cloud_contrast,
                 ),
                 sky_extra: Vec4::new(s.cloud_altitude, 1.0, s.daylight, 0.0),
+                sky_table: sky.texels().map(Vec4::from_array),
                 grade_params: Vec4::new(
                     plan.grade.saturation,
                     plan.grade.shadow_fade,
@@ -1088,7 +1038,7 @@ fn sync_look_cameras(
         match plan.environment.source {
             EnvironmentEnergySource::AtmosphereIbl { .. } => {
                 let (diffuse_map, specular_map) =
-                    cache.ensure_sky_cubemaps(&marker.key, plan, &mut images);
+                    cache.ensure_sky_cubemaps(&marker.key, plan, &sky, &mut images);
                 // Cancel Bevy's `view.exposure` multiply so cubemap radiance lands 1:1 with Three.js.
                 let inv_exp = if plan.exposure.linear_scale > 1e-6 {
                     1.0 / plan.exposure.linear_scale
@@ -1285,9 +1235,17 @@ fn sync_material_emissive(
 ) {
     for (ck, entry) in &mut cache.materials {
         if let Some(plan) = registry.get(ck.key()) {
-            let gain = material_gain_for_plan(entry.stage_gains, plan);
+            let gain = material_gain_for_plan(entry.night_gain, plan);
             apply_gain_if_changed(entry, gain, &mut std_materials, &mut stats);
         }
+    }
+}
+
+/// The clouds drift with the app's clock; binding a plan states the sky at time zero.
+fn sync_sky_time(time: Option<Res<Time>>, mut cameras: Query<&mut AshfoxAerialAgxSettings>) {
+    let t = time.map_or(0.0, |t| t.elapsed_secs());
+    for mut settings in &mut cameras {
+        settings.sky_extra.w = t;
     }
 }
 
@@ -1352,6 +1310,7 @@ fn sync_wet_materials(
         };
         if let Some(mut mat) = wet_materials.get_mut(handle) {
             mat.extension.params.apply_state(plan, wet, t);
+            mat.extension.layers.glow_gain = plan.emissive.stage_gain;
         }
     }
 }
@@ -1361,8 +1320,7 @@ fn on_world_instance_ready(
     ready: On<WorldInstanceReady>,
     registry: Res<AshfoxLookRegistry>,
     wetness: Option<Res<AshfoxWetnessState>>,
-    horizon_clip: Option<Res<AshfoxHorizonClipBounds>>,
-    roots: Query<&AshfoxLookSceneRoot, With<WorldAssetRoot>>,
+    roots: Query<(&AshfoxLookSceneRoot, Option<&AshfoxLayerArrays>), With<WorldAssetRoot>>,
     nodes: Query<(
         Option<&Children>,
         Option<&Name>,
@@ -1371,10 +1329,7 @@ fn on_world_instance_ready(
         Option<&GltfMaterialName>,
         Option<&MeshMaterial3d<StandardMaterial>>,
         Option<&GltfMaterialExtras>,
-        Option<&Mesh3d>,
-        Option<&Transform>,
     )>,
-    mut meshes: Option<ResMut<Assets<Mesh>>>,
     gltf_materials: Res<Assets<GltfMaterial>>,
     mut std_materials: ResMut<Assets<StandardMaterial>>,
     mut water_materials: ResMut<Assets<AshfoxWaterMaterial>>,
@@ -1385,7 +1340,7 @@ fn on_world_instance_ready(
     mut diagnostics: ResMut<AshfoxLookDiagnostics>,
     mut commands: Commands,
 ) {
-    let Ok(root) = roots.get(ready.entity) else {
+    let Ok((root, arrays)) = roots.get(ready.entity) else {
         return;
     };
     let Some(plan) = registry.get(&root.key) else {
@@ -1394,12 +1349,8 @@ fn on_world_instance_ready(
     stats.readiness_events += 1;
     let gain = plan.emissive.stage_gain;
     let wet = wetness.map_or_else(AshfoxWetnessState::default, |w| *w);
-    // Stack carries (entity, inherited_cast_shadow, inherited_tier, inherited_no_shadow_role, inherited_is_horizon, parent_world_mat).
-    let mut stack: Vec<(Entity, Option<bool>, Option<u64>, bool, bool, Mat4)> =
-        vec![(ready.entity, None, None, false, false, Mat4::IDENTITY)];
-    while let Some((entity, parent_cast, parent_tier, parent_no_role, parent_horizon, parent_mat)) =
-        stack.pop()
-    {
+    let mut stack = vec![(ready.entity, None, None, false)];
+    while let Some((entity, parent_cast, parent_tier, parent_no_role)) = stack.pop() {
         let Ok((
             children,
             name_opt,
@@ -1408,19 +1359,14 @@ fn on_world_instance_ready(
             mat_name_opt,
             mat_comp_opt,
             mat_extra_opt,
-            mesh_opt,
-            xf_opt,
         )) = nodes.get(entity)
         else {
             continue;
         };
-        let world_mat = parent_mat * xf_opt.map_or(Mat4::IDENTITY, Transform::to_matrix);
         let name = name_opt.map(|n| n.as_str()).unwrap_or("");
         let (own_tier, own_cast, own_role) = parse_node_extras_flags(node_extra_opt);
         let eff_tier = own_tier.or(parent_tier);
         let eff_cast = own_cast.or(parent_cast);
-        let is_horizon =
-            parent_horizon || own_role.as_deref() == Some("horizon") || name.contains("_horizon");
         let eff_no_role = parent_no_role
             || own_role
                 .as_deref()
@@ -1434,18 +1380,6 @@ fn on_world_instance_ready(
             continue;
         }
         let mat_name = mat_name_opt.map(|n| n.0.as_str()).unwrap_or("");
-        if (is_horizon || mat_name == "world_horizon")
-            && let Some(bounds) = horizon_clip.as_deref()
-            && let Some(mesh3d) = mesh_opt
-            && let Some(ref mut mesh_assets) = meshes
-            && let Some(src_mesh) = mesh_assets.get(&mesh3d.0)
-        {
-            let mut cloned = src_mesh.clone();
-            if clip_horizon_mesh_in_place(&mut cloned, world_mat, *bounds) > 0 {
-                let new_handle = mesh_assets.add(cloned);
-                commands.entity(entity).insert(Mesh3d(new_handle));
-            }
-        }
         let alpha_for_shadow = if let Some(src) = gltf_src_opt {
             gltf_materials
                 .get(&src.0)
@@ -1459,7 +1393,6 @@ fn on_world_instance_ready(
         };
         let suppress_shadow = eff_cast == Some(false)
             || eff_no_role
-            || eff_tier == Some(2)
             || NO_SHADOW_MATERIALS.contains(&mat_name)
             || matches!(
                 alpha_for_shadow,
@@ -1468,9 +1401,40 @@ fn on_world_instance_ready(
         if suppress_shadow {
             commands.entity(entity).insert(NotShadowCaster);
         }
-        if let Some(src) = gltf_src_opt {
+        // Window backings are opaque, but follow the lamp schedule even on a dry wall.
+        let window_glow = parse_window_glow_extras(mat_extra_opt);
+        if let Some(arrays) = arrays.filter(|_| samples_arrays(mat_extra_opt)) {
+            let source = match gltf_src_opt {
+                Some(src) => gltf_materials
+                    .get(&src.0)
+                    .map(standard_material_from_gltf_material),
+                None => mat_comp_opt.and_then(|m| std_materials.get(&m.0).cloned()),
+            };
+            if let Some(base) = source {
+                let ck = MaterialCacheKey::Layered(root.key.clone(), layered_look(&base, arrays));
+                let handle =
+                    cache.get_or_insert_layered(ck, &mut wet_materials, &mut stats, || {
+                        let mut params = AshfoxWetParams::default();
+                        params.apply_state(plan, wet, 0.0);
+                        layered_material(base, arrays, params, plan.emissive.stage_gain)
+                    });
+                commands
+                    .entity(entity)
+                    .remove::<MeshMaterial3d<StandardMaterial>>()
+                    .insert((
+                        MeshMaterial3d(handle),
+                        AshfoxBoundWetMaterial {
+                            key: root.key.clone(),
+                        },
+                    ));
+            }
+        } else if let Some(src) = gltf_src_opt {
             let alpha = alpha_for_shadow;
-            let cls = classify_surface_class(mat_name, alpha);
+            let cls = if window_glow.is_some() {
+                AshfoxSurfaceClass::Standard
+            } else {
+                classify_surface_class(mat_name, alpha)
+            };
             let ck = MaterialCacheKey::Gltf(root.key.clone(), src.0.id());
             let build = || {
                 gltf_materials
@@ -1544,6 +1508,14 @@ fn on_world_instance_ready(
                         &mut stats,
                         mat_name,
                     ) {
+                        cache.schedule(
+                            &ck,
+                            window_glow,
+                            mat_extra_opt,
+                            plan,
+                            &mut std_materials,
+                            &mut stats,
+                        );
                         commands
                             .entity(entity)
                             .insert((MeshMaterial3d(h), AshfoxBoundMaterial));
@@ -1552,11 +1524,13 @@ fn on_world_instance_ready(
             }
         } else if let Some(mat_comp) = mat_comp_opt {
             let alpha = alpha_for_shadow;
-            let cls = classify_surface_class(mat_name, alpha);
+            let cls = if window_glow.is_some() {
+                AshfoxSurfaceClass::Standard
+            } else {
+                classify_surface_class(mat_name, alpha)
+            };
             let ck = MaterialCacheKey::Standard(root.key.clone(), mat_comp.0.id());
             let build = || std_materials.get(&mat_comp.0).cloned();
-            let window_glow = parse_window_glow_extras(mat_extra_opt);
-            let lamp_glow = parse_lamp_glow_extras(mat_extra_opt);
             match cls {
                 AshfoxSurfaceClass::Water => cache.bind_water(
                     WaterMesh {
@@ -1581,17 +1555,6 @@ fn on_world_instance_ready(
                         &mut stats,
                         build,
                     ) {
-                        if let Some(glow) = window_glow
-                            && let Some(entry) = cache.glass_materials.get_mut(&ck)
-                            && !entry.unlit
-                            && let Some(mut mat) = glass_materials.get_mut(&entry.handle)
-                        {
-                            entry.base_emissive = glow;
-                            let em = scale_emissive(glow, gain);
-                            mat.base.emissive = em;
-                            mat.extension.params.emissive_linear =
-                                Vec3::new(em.red, em.green, em.blue);
-                        }
                         commands
                             .entity(entity)
                             .remove::<MeshMaterial3d<StandardMaterial>>()
@@ -1633,22 +1596,14 @@ fn on_world_instance_ready(
                         gain,
                         &mut stats,
                     ) {
-                        if (window_glow.is_some() || lamp_glow.is_some())
-                            && let Some(entry) = cache
-                                .materials
-                                .values_mut()
-                                .find(|e| e.handle.id() == h.id())
-                        {
-                            if let Some(glow) = window_glow {
-                                entry.base_emissive = glow;
-                            }
-                            if lamp_glow.is_some() {
-                                entry.stage_gains = lamp_glow;
-                            }
-                            entry.last_gain = f32::NAN;
-                            let mat_gain = material_gain_for_plan(entry.stage_gains, plan);
-                            apply_gain_if_changed(entry, mat_gain, &mut std_materials, &mut stats);
-                        }
+                        cache.schedule(
+                            &ck,
+                            window_glow,
+                            mat_extra_opt,
+                            plan,
+                            &mut std_materials,
+                            &mut stats,
+                        );
                         if h.id() != mat_comp.0.id() {
                             commands
                                 .entity(entity)
@@ -1660,14 +1615,7 @@ fn on_world_instance_ready(
         }
         if let Some(children) = children {
             for &child in children.iter() {
-                stack.push((
-                    child,
-                    eff_cast,
-                    eff_tier,
-                    eff_no_role,
-                    is_horizon,
-                    world_mat,
-                ));
+                stack.push((child, eff_cast, eff_tier, eff_no_role));
             }
         }
     }

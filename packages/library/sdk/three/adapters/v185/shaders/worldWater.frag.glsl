@@ -1,17 +1,34 @@
 uniform float uTime;
-uniform float uFlowSpeed;
-uniform float uClarity;
-uniform float uWaveHeight;
-uniform float uRefraction;
-uniform float uFoamStrength;
-uniform float uFoamStyle;
-uniform float uFoamBandWidthM;
-uniform float uFoamPersistenceS;
-uniform float uChoppiness;
+// The values of each water body, read for the body the vertex names.
+uniform vec4 uBodyMotion[ASHFOX_WATER_BODIES];
+uniform vec4 uBodyFoam[ASHFOX_WATER_BODIES];
+uniform vec4 uBodyLight[ASHFOX_WATER_BODIES];
+uniform vec4 uBodyFoamColor[ASHFOX_WATER_BODIES];
+uniform vec4 uBodyAbsorb[ASHFOX_WATER_BODIES];
+uniform vec4 uBodyShoreAbsorb[ASHFOX_WATER_BODIES];
+uniform vec4 uBodyShallow[ASHFOX_WATER_BODIES];
+flat varying int vWaterBody;
+#define uMotionSpeed uBodyMotion[vWaterBody].x
+#define uFlowSpeed uBodyMotion[vWaterBody].y
+#define uRippleSlope uBodyMotion[vWaterBody].z
+#define uRefraction uBodyMotion[vWaterBody].w
+#define uFoamStrength uBodyFoam[vWaterBody].x
+#define uFoamStyle uBodyFoam[vWaterBody].y
+#define uFoamBandWidthM uBodyFoam[vWaterBody].z
+#define uFoamPersistenceS uBodyFoam[vWaterBody].w
+#define uClarity uBodyLight[vWaterBody].x
+#define uCausticsStrength uBodyLight[vWaterBody].y
+#define uGodRayStrength uBodyLight[vWaterBody].z
+#define uUnderwaterClarity uBodyLight[vWaterBody].w
+#define uFoamColor uBodyFoamColor[vWaterBody].rgb
+#define uWaterRoughness uBodyFoamColor[vWaterBody].w
+#define uWaterAbsorbCoeff uBodyAbsorb[vWaterBody].rgb
+#define uToksvigDistM uBodyAbsorb[vWaterBody].w
+#define uWaterShoreAbsorbCoeff uBodyShoreAbsorb[vWaterBody].rgb
+#define uToksvigRoughnessGain uBodyShoreAbsorb[vWaterBody].w
+#define uWaterShallowCol uBodyShallow[vWaterBody].rgb
+// Drift of the surface along the current, metres per second.
 uniform float uWaterCausticOctaves;
-uniform float uCausticsStrength;
-uniform float uGodRayStrength;
-uniform float uUnderwaterClarity;
 uniform float uHasEnvMap;
 uniform sampler2D uEnvMap;
 uniform float uEnvMapValidity;
@@ -31,9 +48,6 @@ uniform vec3 uSunDir;
 uniform vec3 uSunColor;
 uniform vec3 uSkyColor;
 uniform vec3 uHorizonColor;
-uniform vec3 uWaterShallowCol;
-uniform vec3 uWaterAbsorbCoeff;
-uniform vec3 uWaterShoreAbsorbCoeff;
 uniform vec3 uWaterSssTint;
 uniform vec3 uSkyIrradiance;
 uniform float uDaylight;
@@ -495,10 +509,10 @@ vec2 smoothRippleGrad(vec2 p) {
 
 // Isotropic decorrelated multi-scale world-space ripple normal (derivative-filtered, zero stripes).
 // Replaces baked striped normal maps and flow-aligned periodic double-phase blending.
-vec3 evalWorldRippleNormal(vec2 worldP, vec2 flow, float t, float slopeAmp, float footprint, out float outVar) {
+vec3 evalWorldRippleNormal(vec2 worldP, vec2 drift, float t, float slopeAmp, float footprint, out float outVar) {
   outVar = 0.0;
   if (slopeAmp <= 0.0001) return vec3(0.0, 1.0, 0.0);
-  vec2 adv = flow * (t * 0.45);
+  vec2 adv = drift * t;
   vec2 grad = vec2(0.0);
   // Four incommensurate scales rotated at irrational angles (18, 81, 153, 223 deg) with independent drift.
   const float freqs[4] = float[4](0.42, 0.89, 1.79, 3.67);
@@ -778,8 +792,8 @@ void main() {
   float flowSpd = length(vFlow);
   // Non-post fallback (no scene depth texture): use vertex depth or the documented 2.5 m constant.
   float fallbackDepthM = uHasDepth > 0.5 ? max(vDepth, 0.0) : 2.5;
-  float t = uTime * max(uFlowSpeed, 0.0);
-  float distNormFade = 1.0 - smoothstep(ASHFOX_TOKSVIG_DIST_M, ASHFOX_TOKSVIG_FAR_M, dist);
+  float t = uTime * max(uMotionSpeed, 0.0);
+  float distNormFade = 1.0 - smoothstep(uToksvigDistM, uToksvigDistM * 5.0, dist);
   vec2 worldXZ = vWorldPos.xz;
   float fallUvY = vUv.y * ASHFOX_WATER_UV_METRES;
   float gravStretch = sqrt(max(1.0 + 19.6 * max(fallUvY, 0.0), 1.0));
@@ -788,11 +802,10 @@ void main() {
   vec2 samplePosM = mix(worldXZ, fallFlowUv, fallBlend);
   float footprint = max(length(dFdx(samplePosM)), length(dFdy(samplePosM)));
   float fineFade = 1.0 - smoothstep(0.05, 0.34, footprint);
-  float waveAmp = max(uWaveHeight, 0.0) * (1.0 - fallMask * 0.35);
-  float chopScale = max(uChoppiness, 0.0) / 0.35;
-  float slopeAmp = waveAmp * chopScale * 0.065;
+  float slopeAmp = max(uRippleSlope, 0.0) * (1.0 - fallMask * 0.35);
+  vec2 drift = vFlow * max(uFlowSpeed, 0.0);
   float waveVar = 0.0;
-  vec3 tangN = evalWorldRippleNormal(samplePosM, vFlow, t, slopeAmp, footprint, waveVar);
+  vec3 tangN = evalWorldRippleNormal(samplePosM, drift, t, slopeAmp, footprint, waveVar);
 
   vec3 N = surfN;
   if (fallBlend < 0.5) {
@@ -958,23 +971,23 @@ void main() {
     col = (refl * f + body * (1.0 - f)) / max(surfaceAlpha, 0.001);
   }
 
-  float waterR2 = ASHFOX_WATER_ROUGHNESS * ASHFOX_WATER_ROUGHNESS;
-  float effRough = clamp(sqrt(sqrt(waterR2 * waterR2 + waveVar)), ASHFOX_WATER_ROUGHNESS, 0.42);
-  float spec = ashfoxGgxToksvigSpec(N, V, L, effRough, dist, vec2(ASHFOX_TOKSVIG_DIST_M, ASHFOX_TOKSVIG_ROUGHNESS_GAIN));
+  float waterR2 = uWaterRoughness * uWaterRoughness;
+  float effRough = clamp(sqrt(sqrt(waterR2 * waterR2 + waveVar)), uWaterRoughness, 0.42);
+  float spec = ashfoxGgxToksvigSpec(N, V, L, effRough, dist, vec2(uToksvigDistM, uToksvigRoughnessGain));
   // Single Fresnel-weighted microfacet solar glint gated to exact zero when occluded or overcast.
   float sunGlintGate = clamp(clearSkyGate * (1.0 - wState.y), 0.0, 1.0);
   col += directSunIrrad * sunGlintGate * (spec * fresnel);
 
   float foamBandM = max(uFoamBandWidthM > 0.001 ? uFoamBandWidthM : ASHFOX_CONTACT_FOAM_DEPTH_M, 0.02);
   vec2 flowUv = mix(
-    worldXZ - vFlow * (t * 0.55),
+    worldXZ - drift * t,
     vec2(vUv.x * ASHFOX_WATER_UV_METRES * 1.35, fallUvY / (0.85 + 0.25 * gravStretch) - t * 2.15),
     fallMask
   );
   float foamCrest = clamp(max(crestMask, max(fallMask * 0.75, impactMask)), 0.0, 1.0);
   float foam = ashfoxWaterFoam(vertDepthM, flowUv, t, foamCrest, uFoamStyle, uFoamStrength, foamBandM, uFoamPersistenceS) * (0.35 + 0.65 * distNormFade);
   float foamMix = clamp(foam * 0.68, 0.0, 0.68);
-  vec3 foamCol = vec3(ASHFOX_FOAM_RGB) * ashfoxWaterIrradiance(ambientIrrad, directSunIrrad, max(dot(surfN, L), L.y * fallMask));
+  vec3 foamCol = uFoamColor * ashfoxWaterIrradiance(ambientIrrad, directSunIrrad, max(dot(surfN, L), L.y * fallMask));
   col = mix(col, foamCol, foamMix);
   float cascadeSheetAlpha = clamp(mix(ASHFOX_CASCADE_CORE_ALPHA_MIN, ASHFOX_CASCADE_CORE_ALPHA_MAX, foam), ASHFOX_CASCADE_CORE_ALPHA_MIN, ASHFOX_CASCADE_CORE_ALPHA_MAX);
   float alpha = ashfoxWaterCompositeAlpha(mix(max(surfaceAlpha, foam * 0.52), cascadeSheetAlpha, fallMask), uHasSceneDepth);

@@ -25,7 +25,7 @@ import type { VfxElementSpec, VfxEmitterSpec, VfxPalette, VfxRecipe } from '../.
 import { emitVfxRuntimeSpec } from '../../vfx/specEmit';
 import { preflightVfxTextureBudget } from '../../vfx/texBudget';
 import { assetImportResolver } from './imports';
-import { readUnit, type FilesByPath } from './workspace';
+import { readUnit, type FilesByPath } from './units';
 
 const resolveVfxImportPath = assetImportResolver(
   'vfx.import',

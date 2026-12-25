@@ -1,0 +1,225 @@
+/**
+ * The upright faces of a tile, merged along each line of columns. A column shows what its
+ * neighbour does not cover. A finest tile knows the columns past its border: what stands over
+ * them is a real step, what stands behind them a closing wall, which only shows while the
+ * neighbour is drawn coarser or not at all. A parent knows nothing past its border and shows its
+ * whole side down to the floor. Either way a tile closes its own border and no level leaves a
+ * crack.
+ */
+import { CLASSES } from './bake';
+import { columnAt } from './columns';
+import { lightClass, maxRunOf, solidFace, waterFace } from './faces';
+import type { TileMesh } from './faces';
+import { COLUMN_FLAG, NO_WATER } from './types';
+import type { RegionalSide } from '../../../../../../../library/sdk/spec/regionalIndex';
+import type { Columns } from './types';
+
+/** Height in ticks of the face of the top block, which shows the side of its surface. */
+const LIP_TICKS = 2;
+/** Light left at the foot of a wall that meets ground. */
+const FOOT_SHADE = 0.8;
+
+interface Side {
+  readonly facing: RegionalSide;
+  readonly dx: number;
+  readonly dz: number;
+}
+
+const SIDES: readonly Side[] = [
+  { facing: 'east', dx: 1, dz: 0 },
+  { facing: 'west', dx: -1, dz: 0 },
+  { facing: 'south', dx: 0, dz: 1 },
+  { facing: 'north', dx: 0, dz: -1 },
+];
+
+/** One upright span of a face as a single number, so that equal spans of a line merge. */
+const spanKey = (y0: number, y1: number, layer: number, foot: boolean): number =>
+  (((y0 + 32768) * 65536 + y1 + 32768) * 256 + layer) * 2 + Number(foot);
+
+/**
+ * Joins equal keys of consecutive positions of a line into runs. A key carries its light class
+ * below `CLASSES`; class 0 is a face that stays one column wide.
+ */
+const runs = (
+  length: number,
+  maxRun: number,
+  keysAt: (position: number) => readonly number[],
+  emit: (key: number, from: number, to: number) => void,
+): void => {
+  const open = new Map<number, number>();
+  for (let position = 0; position <= length; position += 1) {
+    const keys = position < length ? keysAt(position) : [];
+    for (const [key, from] of open) {
+      if (keys.includes(key) && key % CLASSES !== 0 && position - from < maxRun) continue;
+      emit(key, from, position);
+      open.delete(key);
+    }
+    for (const key of keys) if (!open.has(key)) open.set(key, position);
+  }
+};
+
+interface Range {
+  readonly low: number;
+  readonly high: number;
+}
+
+interface Band extends Range {
+  readonly layer: number;
+}
+
+/** The upright spans of one side of a column, as keys of its line. */
+interface ColumnSide {
+  /** What the neighbour leaves to be seen. */
+  readonly shown: readonly number[];
+  /** On the border of a finest tile, what stands behind the neighbour's column. */
+  readonly under: readonly number[];
+}
+
+/** The parts of `range` that no other range covers. */
+const uncovered = (range: Range, others: readonly Range[]): Range[] =>
+  others.reduce<Range[]>(
+    (parts, other) =>
+      parts.flatMap(({ low, high }) => {
+        if (other.high <= low || other.low >= high) return [{ low, high }];
+        const below = other.low > low ? [{ low, high: other.low }] : [];
+        const above = other.high < high ? [{ low: other.high, high }] : [];
+        return [...below, ...above];
+      }),
+    [range],
+  );
+
+const coverOf = (columns: Columns, at: number): Range | null => {
+  if (!columns.cover[at]) return null;
+  const low = Math.max(columns.base[at]!, columns.ground[at]!);
+  return columns.top[at]! > low ? { low, high: columns.top[at]! } : null;
+};
+
+/** The upright surface of a column from the floor up: rock, soil and lip, then what covers it. */
+const bandsOf = (mesh: TileMesh, columns: Columns, at: number): Band[] => {
+  const { floorTick, soilDepthTicks, cell } = mesh.spec;
+  const ground = columns.ground[at]!;
+  const lip = ground - LIP_TICKS;
+  const soil = lip - soilDepthTicks;
+  const bands: Band[] = [
+    { low: floorTick, high: Math.min(ground, soil), layer: columns.rock[at]! },
+    { low: Math.max(floorTick, soil), high: lip, layer: columns.soil[at]! },
+    { low: Math.max(floorTick, lip), high: ground, layer: columns.lip[at]! },
+  ];
+  const cover = coverOf(columns, at);
+  if (cover) {
+    // The upright side of a roof step is roof: one block of it for each block across the column.
+    const eave = cover.high - 2 * cell;
+    bands.push(
+      { low: cover.low, high: Math.min(cover.high, eave), layer: columns.wall[at]! },
+      { low: Math.max(cover.low, eave), high: cover.high, layer: columns.roof[at]! },
+    );
+  }
+  return bands.filter(({ low, high }) => high > low);
+};
+
+const sideOf = (mesh: TileMesh, columns: Columns, x: number, z: number, side: Side): ColumnSide => {
+  const { floorTick, contact } = mesh.spec;
+  const shown: number[] = [];
+  const under: number[] = [];
+  const at = columnAt(columns, x, z);
+  if (columns.flags[at]! & COLUMN_FLAG.empty) return { shown, under };
+  const nx = x + side.dx;
+  const nz = z + side.dz;
+  const inside = nx >= 0 && nx < mesh.side && nz >= 0 && nz < mesh.side;
+  const next = columnAt(columns, nx, nz);
+  const beside: Range[] = [];
+  let foot = Number.NaN;
+  // Only a finest tile holds the columns past its border.
+  if ((inside || contact) && !(columns.flags[next]! & COLUMN_FLAG.empty)) {
+    const ground = columns.ground[next]!;
+    // Past the world there is only the floor, which no wall stands on.
+    if (inside || ground > floorTick) foot = ground;
+    beside.push({ low: floorTick, high: ground });
+    const cover = coverOf(columns, next);
+    if (cover) beside.push(cover);
+  }
+  for (const band of bandsOf(mesh, columns, at)) {
+    const seen = uncovered(band, beside);
+    for (const { low, high } of seen) {
+      shown.push(spanKey(low, high, band.layer, contact && low === foot));
+    }
+    if (inside) continue;
+    for (const { low, high } of uncovered(band, seen)) {
+      under.push(spanKey(low, high, band.layer, false));
+    }
+  }
+  return { shown, under };
+};
+
+/**
+ * Water that stands higher than what is beside it. A finest tile holds the columns past its border,
+ * so it closes a step of water there too; a parent does not.
+ */
+const waterKeys = (mesh: TileMesh, columns: Columns, x: number, z: number, side: Side) => {
+  const nx = x + side.dx;
+  const nz = z + side.dz;
+  const inside = nx >= 0 && nx < mesh.side && nz >= 0 && nz < mesh.side;
+  if (!inside && !mesh.spec.contact) return [];
+  const at = columnAt(columns, x, z);
+  const water = columns.water[at]!;
+  if (water === NO_WATER || water <= columns.ground[at]!) return [];
+  const next = columnAt(columns, nx, nz);
+  // Past the world there is only the floor.
+  if (columns.ground[next]! <= mesh.spec.floorTick) return [];
+  const beside = Math.max(columns.water[next]!, columns.ground[next]!);
+  if (water <= beside) return [];
+  return [spanKey(Math.max(beside, columns.ground[at]!), water, columns.waterKind[at]!, false)];
+};
+
+type Part = 'shown' | 'under' | 'water';
+
+const meshLine = (mesh: TileMesh, columns: Columns, side: Side, line: number): void => {
+  const alongZ = side.dx !== 0;
+  const cellOf = (position: number) =>
+    alongZ ? ([line, position] as const) : ([position, line] as const);
+  const plane = line + Number(side.dx + side.dz > 0);
+  const faceOf = (span: number, from: number, to: number) => {
+    const spans = Math.floor(span / 512);
+    const y0 = Math.floor(spans / 65536) - 32768;
+    const y1 = (spans % 65536) - 32768;
+    return { facing: side.facing, at: plane, a0: from, a1: to, b0: y0, b1: y1 };
+  };
+  const emit = (part: Part) => (keyed: number, from: number, to: number) => {
+    const key = Math.floor(keyed / CLASSES);
+    const face = faceOf(key, from, to);
+    if (part === 'water') {
+      const depth = (face.b1 - face.b0) * mesh.spec.blockMeters * 0.5;
+      waterFace(mesh, face, depth, Math.floor(key / 2) % 256);
+      return;
+    }
+    const layer = Math.floor(key / 2) % 256;
+    if (part === 'under') {
+      mesh.closing[side.facing].push({ face, layer });
+      return;
+    }
+    const low = key % 2 ? FOOT_SHADE : 1;
+    solidFace(mesh, face, layer, [low, low, 1, 1]);
+  };
+  const maxRun = maxRunOf(mesh.spec);
+  const sides = Array.from({ length: mesh.side }, (_, position) =>
+    sideOf(mesh, columns, ...cellOf(position), side),
+  );
+  const solid = (part: 'shown' | 'under') => {
+    const keysAt = (position: number) =>
+      sides[position]![part].map(
+        (key) => key * CLASSES + lightClass(mesh, faceOf(key, position, position + 1)),
+      );
+    runs(mesh.side, maxRun, keysAt, emit(part));
+  };
+  const wet = (position: number) =>
+    waterKeys(mesh, columns, ...cellOf(position), side).map((key) => key * CLASSES + 1);
+  solid('shown');
+  runs(mesh.side, maxRun, wet, emit('water'));
+  solid('under');
+};
+
+export const meshWalls = (mesh: TileMesh, columns: Columns): void => {
+  for (const side of SIDES) {
+    for (let line = 0; line < mesh.side; line += 1) meshLine(mesh, columns, side, line);
+  }
+};

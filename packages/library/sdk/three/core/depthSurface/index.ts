@@ -481,6 +481,35 @@ const setU = (u: Record<string, THREE.IUniform>, k: string, v: unknown): void =>
   if (u[k]) u[k].value = v;
 };
 
+/** What blends among the visible meshes, and whether a mesh that has it casts a shadow. */
+const collectBlended = (
+  scene: THREE.Scene,
+  water: readonly THREE.Object3D[],
+  blended: Map<THREE.Material, boolean>,
+): void => {
+  blended.clear();
+  scene.traverseVisible((obj) => {
+    const mesh = obj as THREE.Mesh;
+    if (!mesh.material || water.includes(mesh)) return;
+    for (const m of [mesh.material].flat())
+      if (m.transparent && m.visible) blended.set(m, mesh.castShadow || (blended.get(m) ?? false));
+  });
+};
+
+/**
+ * Keeps what blends out of a picture and returns what restores it. The shadow pass reads material
+ * visibility, so a caster is silenced by its writes instead.
+ */
+const silenceBlended = (blended: ReadonlyMap<THREE.Material, boolean>): (() => void) => {
+  const held = [...blended].map(([material, casts]) => {
+    const { colorWrite, depthWrite } = material;
+    if (casts) material.colorWrite = material.depthWrite = false;
+    else material.visible = false;
+    return () => Object.assign(material, casts ? { colorWrite, depthWrite } : { visible: true });
+  });
+  return () => held.forEach((restore) => restore());
+};
+
 export class ThreeWaterSnapshotPool {
   private readonly pomState = createPomPassState();
   private target?: THREE.WebGLRenderTarget;
@@ -491,6 +520,9 @@ export class ThreeWaterSnapshotPool {
   private disposed = false;
 
   private readonly savedVisibility: boolean[] = [];
+  /** What blends in the captured view, and whether a mesh that has it casts a shadow. */
+  private readonly blended = new Map<THREE.Material, boolean>();
+  private view?: { scene: THREE.Scene; camera: THREE.Camera; water: readonly THREE.Object3D[] };
   private readonly invProjTmp = new THREE.Matrix4();
   private readonly resTmp = new THREE.Vector2();
   private blitScene?: THREE.Scene;
@@ -548,7 +580,8 @@ export class ThreeWaterSnapshotPool {
   }
 
   /**
-   * Captures pre-water linear HDR color + depth with water meshes hidden to prevent feedback.
+   * Captures the opaque linear HDR color + depth behind the water, with water meshes hidden to
+   * prevent feedback. What blends stays out until `presentOpaque` has copied that picture.
    */
   capture(
     renderer: THREE.WebGLRenderer,
@@ -565,6 +598,9 @@ export class ThreeWaterSnapshotPool {
     const prevShadowAutoUpdate = renderer.shadowMap.autoUpdate;
     const prevShadowNeedsUpdate = renderer.shadowMap.needsUpdate;
     let hiddenWaterCount = 0;
+    this.view = undefined;
+    collectBlended(scene, waterMeshes, this.blended);
+    const restoreBlended = silenceBlended(this.blended);
     try {
       withRenderPassState(
         renderer,
@@ -605,7 +641,14 @@ export class ThreeWaterSnapshotPool {
         },
         scene,
       );
+      // Panes blend once over the water in the continuation pass.
+      for (const material of this.blended.keys()) {
+        if (material.userData.ashfoxPane) continue;
+        this.view = { scene, camera, water: waterMeshes };
+        break;
+      }
     } finally {
+      restoreBlended();
       restorePomState(this.pomState);
       renderer.shadowMap.autoUpdate = prevShadowAutoUpdate;
       renderer.shadowMap.needsUpdate = prevShadowNeedsUpdate;
@@ -654,7 +697,10 @@ export class ThreeWaterSnapshotPool {
     }
   }
 
-  /** Copies linear color + depth snapshot to the active framebuffer via a fullscreen triangle. */
+  /**
+   * Copies the opaque color + depth to the active framebuffer via a fullscreen triangle, then
+   * adds what blends to the snapshot, which the water samples. Once per capture.
+   */
   presentOpaque(renderer: THREE.WebGLRenderer): void {
     if (this.disposed || !this.target) return;
     if (!this.blitScene) {
@@ -689,11 +735,51 @@ export class ThreeWaterSnapshotPool {
     this.blitMat!.uniforms.uColor!.value = this.target.texture;
     this.blitMat!.uniforms.uDepth!.value = this.target.depthTexture;
     renderer.render(this.blitScene, this.blitCam!);
+    this.addBlended(renderer);
+  }
+
+  private addBlended(renderer: THREE.WebGLRenderer): void {
+    const view = this.view;
+    if (!view || !this.target) return;
+    this.view = undefined;
+    const hidden: { visible: boolean }[] = [];
+    const hide = (o: { visible: boolean }) => {
+      if (!o.visible) return;
+      o.visible = false;
+      hidden.push(o);
+    };
+    const { autoUpdate, needsUpdate } = renderer.shadowMap;
+    try {
+      view.water.forEach(hide);
+      view.scene.traverseVisible((obj) => {
+        const material = (obj as THREE.Mesh).material;
+        for (const m of material ? [material].flat() : [])
+          if (!m.transparent || m.userData.ashfoxPane) hide(m);
+      });
+      withRenderPassState(
+        renderer,
+        () => {
+          renderer.toneMapping = THREE.NoToneMapping;
+          renderer.toneMappingExposure = 1;
+          renderer.autoClear = false;
+          renderer.shadowMap.autoUpdate = renderer.shadowMap.needsUpdate = false;
+          view.scene.background = null;
+          renderer.setRenderTarget(this.target!);
+          renderer.render(view.scene, view.camera);
+        },
+        view.scene,
+      );
+    } finally {
+      Object.assign(renderer.shadowMap, { autoUpdate, needsUpdate });
+      for (const o of hidden) o.visible = true;
+    }
   }
 
   dispose(): void {
     if (this.disposed) return;
     this.disposed = true;
+    this.view = undefined;
+    this.blended.clear();
     releaseDepthProxies(this.pomState, true);
     this.blitMat?.dispose();
     this.blitGeo?.dispose();

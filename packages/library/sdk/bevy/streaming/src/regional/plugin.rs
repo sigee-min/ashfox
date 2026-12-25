@@ -1,0 +1,430 @@
+//! Owner of the regional world an app asks for. Guarantees: the world is loaded through the
+//! asset tracker, a replacement comes on screen only once it covers its ground and the old one
+//! stays until then. Needs no renderer: a headless app walks, answers queries and finds paths
+//! over the same tiles.
+
+use super::query::AshfoxRegionalGround;
+use super::source::RegionalSource;
+use super::stream::{RegionalBudget, RegionalStreamStats};
+use super::world::{Drive, Eye, OpenWorld};
+use ashfox_bevy_foundation::regional::{RegionalIndex, TileKey};
+use ashfox_bevy_foundation::{
+    AshfoxAssetState, AshfoxAssetTracker, AshfoxAssetsPlugin, AshfoxOriginConfig,
+    AshfoxRegionalGeneration, AshfoxSet, AshfoxWorldEntry, AshfoxWorldPhase, AssetKey,
+    CellLocalOffset, FloatingOriginObserver, GridCell, configure_ashfox_sets,
+};
+use bevy::app::{App, Plugin, Update};
+use bevy::asset::{AssetPath, AssetServer, Assets};
+use bevy::ecs::change_detection::DetectChanges;
+use bevy::ecs::event::Event;
+use bevy::ecs::query::{QueryData, With};
+use bevy::ecs::resource::Resource;
+use bevy::ecs::schedule::IntoScheduleConfigs;
+use bevy::ecs::system::{Commands, Query, Res, ResMut, SystemParam};
+use bevy::state::condition::in_state;
+use bevy::state::state::OnExit;
+#[cfg(feature = "render")]
+use bevy::transform::components::{GlobalTransform, Transform};
+use std::sync::Arc;
+
+/// The regional world to stream; insert to load or to replace, remove to unload.
+///
+/// Its load is tracked under `key` in [`AshfoxAssetTracker`], which tells its state, reloads it
+/// and cancels a replacement that has not arrived.
+#[derive(Resource, Debug, Clone)]
+pub struct AshfoxRegionalWorld {
+    /// The key of the load.
+    pub key: AssetKey,
+    /// The `current.json` of the published world.
+    pub current: AssetPath<'static>,
+    /// The digest a game manifest records for `current`; a world with other bytes is refused.
+    pub sha256: Option<String>,
+}
+
+impl AshfoxRegionalWorld {
+    /// The world a game manifest names.
+    pub fn of(key: AssetKey, entry: &AshfoxWorldEntry) -> Self {
+        Self {
+            key,
+            current: entry.current.clone(),
+            sha256: Some(entry.sha256.clone()),
+        }
+    }
+}
+
+/// How far and how fast a regional world is loaded. The budget is read when a world opens.
+#[derive(Resource, Debug, Clone)]
+pub struct AshfoxRegionalConfig {
+    /// Blocks of distance for each tick a tile may be off, before it gives way to its children.
+    pub reach: u32,
+    /// Bounds on work and memory.
+    pub budget: RegionalBudget,
+    /// Lifts the upload bounds, for a still picture.
+    pub still: bool,
+}
+
+impl Default for AshfoxRegionalConfig {
+    fn default() -> Self {
+        Self {
+            reach: 6,
+            budget: RegionalBudget {
+                requests: 6,
+                request_bytes: 8 << 20,
+                uploads: 2,
+                upload_bytes: 2 << 20,
+                resident_bytes: 128 << 20,
+            },
+            still: false,
+        }
+    }
+}
+
+/// A world covers its ground on screen.
+#[derive(Event, Debug, Clone, Copy)]
+pub struct AshfoxRegionalWorldReady;
+
+/// A world could not be loaded.
+#[derive(Event, Debug, Clone)]
+pub struct AshfoxRegionalWorldFailed {
+    /// Why.
+    pub message: String,
+}
+
+/// A tile came on screen.
+#[derive(Event, Debug, Clone, Copy, PartialEq, Eq)]
+pub struct AshfoxTileShown {
+    /// The tile.
+    pub key: TileKey,
+}
+
+/// A tile is no longer drawn.
+#[derive(Event, Debug, Clone, Copy, PartialEq, Eq)]
+pub struct AshfoxTileLeft {
+    /// The tile.
+    pub key: TileKey,
+}
+
+/// A tile could not be read, so what covers it stays and it is tried again; or the interior of a
+/// building on it could not be stood, so its exterior stays.
+#[derive(Event, Debug, Clone, PartialEq, Eq)]
+pub struct AshfoxTileFailed {
+    /// The tile.
+    pub key: TileKey,
+    /// Why.
+    pub message: String,
+}
+
+/// Present when something draws the tiles and answers when the GPU has them.
+#[derive(Resource)]
+pub(crate) struct RegionalRenderer;
+
+/// The load asked for and the tracker generation of it that was taken up.
+struct Load {
+    key: AssetKey,
+    taken: u64,
+}
+
+/// The regional world being streamed.
+#[derive(Resource, Default)]
+pub struct AshfoxRegionalState {
+    load: Option<Load>,
+    /// The world on screen, or the first one on its way there.
+    pub(crate) open: Option<OpenWorld>,
+    /// A replacement that does not cover its ground yet.
+    pub(crate) next: Option<OpenWorld>,
+    #[cfg(feature = "render")]
+    serial: u64,
+    error: Option<String>,
+}
+
+impl AshfoxRegionalState {
+    /// What the stream holds; `None` before the index is read.
+    pub fn stats(&self) -> Option<RegionalStreamStats> {
+        self.open.as_ref().map(|o| o.stream.stats())
+    }
+
+    /// The index of the open world.
+    pub fn index(&self) -> Option<&Arc<RegionalIndex>> {
+        self.open.as_ref().map(|o| &o.index)
+    }
+
+    /// The scene file of the open world, which the look plans its stages from.
+    pub fn scene(&self) -> Option<&[u8]> {
+        self.open.as_ref().map(|o| &o.scene[..])
+    }
+
+    #[cfg(feature = "render")]
+    pub(crate) fn generation(&self) -> Option<&str> {
+        self.open.as_ref().map(|o| o.source.generation.as_str())
+    }
+
+    /// The tiles on screen.
+    pub fn shown_tiles(&self) -> Vec<TileKey> {
+        let shown = self.open.as_ref().map(|o| o.stream.shown().collect());
+        shown.unwrap_or_default()
+    }
+
+    /// Why the world asked for last could not be loaded.
+    pub fn error(&self) -> Option<&str> {
+        self.error.as_deref()
+    }
+
+    pub(crate) fn fail(&mut self, commands: &mut Commands, message: String) {
+        self.error = Some(message.clone());
+        commands.trigger(AshfoxRegionalWorldFailed { message });
+    }
+
+    fn drop_next(&mut self, commands: &mut Commands) {
+        if let Some(next) = self.next.take() {
+            next.close(commands);
+        }
+    }
+
+    /// Takes the world on screen down.
+    fn drop_open(&mut self, commands: &mut Commands) {
+        if let Some(open) = self.open.take() {
+            for key in open.stream.shown() {
+                commands.trigger(AshfoxTileLeft { key });
+            }
+            open.close(commands);
+        }
+    }
+
+    fn close(&mut self, commands: &mut Commands, tracker: &mut AshfoxAssetTracker) {
+        self.drop_next(commands);
+        self.drop_open(commands);
+        if let Some(load) = self.load.take() {
+            tracker.cancel(&load.key, commands);
+        }
+        self.error = None;
+    }
+}
+
+/// What a load goes through.
+#[derive(SystemParam)]
+struct Loads<'w> {
+    server: Res<'w, AssetServer>,
+    generations: Res<'w, Assets<AshfoxRegionalGeneration>>,
+    tracker: ResMut<'w, AshfoxAssetTracker>,
+}
+
+/// Asks the tracker for what the host names and takes up each generation it settles.
+fn follow_request(
+    mut commands: Commands,
+    world: Option<Res<AshfoxRegionalWorld>>,
+    config: Res<AshfoxRegionalConfig>,
+    loads: Loads,
+    mut state: ResMut<AshfoxRegionalState>,
+    mut ground: ResMut<AshfoxRegionalGround>,
+) {
+    let Loads {
+        server,
+        generations,
+        mut tracker,
+    } = loads;
+    let Some(world) = world else {
+        if state.load.is_some() {
+            state.close(&mut commands, &mut tracker);
+            ground.clear();
+        }
+        return;
+    };
+    if world.is_changed() || state.load.is_none() {
+        if let Some(old) = state.load.take().filter(|old| old.key != world.key) {
+            tracker.cancel(&old.key, &mut commands);
+        }
+        state.drop_next(&mut commands);
+        state.error = None;
+        let key = world.key.clone();
+        tracker.request::<AshfoxRegionalGeneration>(&server, key.clone(), world.current.clone());
+        // `current.json` moves: a copy that Bevy still holds is read again.
+        if matches!(tracker.state(&key), Some(AshfoxAssetState::Ready { .. })) {
+            tracker.reload(&server, &key);
+        }
+        state.load = Some(Load { key, taken: 0 });
+    }
+    let Some(load) = state.load.as_mut() else {
+        return;
+    };
+    match tracker.state(&load.key) {
+        Some(&AshfoxAssetState::Ready { generation }) if generation != load.taken => {
+            let handle = tracker.handle::<AshfoxRegionalGeneration>(&load.key);
+            let Some(found) = handle.and_then(|h| generations.get(&h)) else {
+                return;
+            };
+            load.taken = generation;
+            let current = &world.current;
+            let recorded = world.sha256.as_ref();
+            if recorded.is_some_and(|sha256| *sha256 != found.current_sha256) {
+                let message = format!("{current} is not the file the game manifest records");
+                state.fail(&mut commands, message);
+                return;
+            }
+            state.drop_next(&mut commands);
+            let shown = state.open.as_ref();
+            if shown.is_some_and(|o| o.source.is(current, &found.name)) {
+                return;
+            }
+            let server = AssetServer::clone(&server);
+            let source = RegionalSource::new(server, current.clone(), found.name.clone());
+            #[cfg(feature = "render")]
+            {
+                state.serial += 1;
+            }
+            let new = OpenWorld::new(
+                #[cfg(feature = "render")]
+                state.serial,
+                source,
+                found,
+                config.budget,
+            );
+            if state.open.as_ref().is_some_and(OpenWorld::covers) {
+                state.next = Some(new);
+            } else if let Some(never_shown) = state.open.replace(new) {
+                never_shown.close(&mut commands);
+            }
+        }
+        Some(AshfoxAssetState::Failed {
+            generation, reason, ..
+        }) if *generation != load.taken => {
+            load.taken = *generation;
+            let reason = reason.clone();
+            state.fail(&mut commands, reason);
+        }
+        Some(&AshfoxAssetState::Cancelled { generation }) if generation != load.taken => {
+            load.taken = generation;
+            state.drop_next(&mut commands);
+        }
+        _ => {}
+    }
+}
+
+#[derive(QueryData)]
+struct Observer {
+    cell: &'static GridCell,
+    local: &'static CellLocalOffset,
+    #[cfg(feature = "render")]
+    transform: &'static Transform,
+    #[cfg(feature = "render")]
+    projection: Option<&'static bevy::camera::Projection>,
+}
+
+/// What the host sets and the stream only reads.
+#[derive(SystemParam)]
+struct Host<'w, 's> {
+    config: Res<'w, AshfoxRegionalConfig>,
+    origin: Res<'w, AshfoxOriginConfig>,
+    renderer: Option<Res<'w, RegionalRenderer>>,
+    observer: Query<'w, 's, Observer, With<FloatingOriginObserver>>,
+}
+
+fn drive_regional_world(
+    mut commands: Commands,
+    host: Host,
+    mut state: ResMut<AshfoxRegionalState>,
+    mut ground: ResMut<AshfoxRegionalGround>,
+) {
+    let state = &mut *state;
+    for world in state.open.iter_mut().chain(&mut state.next) {
+        world.step = Default::default();
+    }
+    let Some(observer) = host.observer.iter().next() else {
+        return;
+    };
+    let metres = observer.cell.0.as_dvec3() * host.origin.cell_size_m + observer.local.0;
+    // Use this update's rotation and projection, before PostUpdate rebases the camera.
+    #[cfg(feature = "render")]
+    let view = observer.projection.map(|projection| {
+        let rotation = GlobalTransform::from_rotation(observer.transform.rotation);
+        projection.compute_frustum(&rotation).0
+    });
+    #[cfg(not(feature = "render"))]
+    let view = None;
+    let by = |index: &RegionalIndex| Drive {
+        eye: Eye {
+            at: metres / index.header.block_meters,
+            view,
+        },
+        reach: host.config.reach,
+        still: host.config.still,
+        draw: host.renderer.is_some(),
+    };
+    let mut failed = Vec::new();
+    let mut arrived = false;
+    if let Some(mut next) = state.next.take() {
+        failed = next.drive(&mut commands, by(&next.index));
+        if next.covers() {
+            state.drop_open(&mut commands);
+            state.open = Some(next);
+            arrived = true;
+        } else {
+            state.next = Some(next);
+        }
+    }
+    let Some(open) = state.open.as_mut() else {
+        return;
+    };
+    if !arrived {
+        let covered = open.covers();
+        failed.extend(open.drive(&mut commands, by(&open.index)));
+        arrived = !covered && open.covers();
+    }
+    for (key, message) in failed {
+        commands.trigger(AshfoxTileFailed { key, message });
+    }
+    if arrived {
+        ground.open(&open.index.header);
+    }
+    for &key in &open.step.hide {
+        ground.hide(key);
+        commands.trigger(AshfoxTileLeft { key });
+    }
+    for &key in &open.step.show {
+        if let Some(tile) = open.tiles.get(&key) {
+            ground.show(key, tile.ground.clone());
+        }
+        commands.trigger(AshfoxTileShown { key });
+    }
+    if arrived {
+        commands.trigger(AshfoxRegionalWorldReady);
+    }
+}
+
+fn close_on_exit(
+    mut commands: Commands,
+    mut tracker: ResMut<AshfoxAssetTracker>,
+    mut state: ResMut<AshfoxRegionalState>,
+    mut ground: ResMut<AshfoxRegionalGround>,
+) {
+    state.close(&mut commands, &mut tracker);
+    ground.clear();
+    commands.remove_resource::<AshfoxRegionalWorld>();
+}
+
+/// Streams [`AshfoxRegionalWorld`] around the [`FloatingOriginObserver`] while the world phase is
+/// active.
+#[derive(Default)]
+pub struct AshfoxRegionalPlugin;
+
+impl Plugin for AshfoxRegionalPlugin {
+    fn build(&self, app: &mut App) {
+        if !app.is_plugin_added::<AshfoxAssetsPlugin>() {
+            app.add_plugins(AshfoxAssetsPlugin);
+        }
+        app.init_resource::<AshfoxOriginConfig>()
+            .init_resource::<AshfoxRegionalConfig>()
+            .init_resource::<AshfoxRegionalState>()
+            .init_resource::<AshfoxRegionalGround>();
+        configure_ashfox_sets(app);
+        #[cfg(feature = "render")]
+        app.add_plugins(super::draw::RegionalDrawPlugin);
+        app.add_systems(
+            Update,
+            (follow_request, drive_regional_world)
+                .chain()
+                .in_set(AshfoxSet::StreamDiff)
+                .run_if(in_state(AshfoxWorldPhase::Active)),
+        )
+        .add_systems(OnExit(AshfoxWorldPhase::Active), close_on_exit);
+    }
+}

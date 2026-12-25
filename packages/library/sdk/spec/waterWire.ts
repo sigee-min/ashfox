@@ -26,12 +26,15 @@ export const WORLD_WATER_WIRE = {
   foamStrength: wireRequired('nonneg'),
   foamBandWidthM: wireRequired('nonneg'),
   foamPersistenceS: wireRequired('nonneg'),
-  waveScale: wireRequired('nonneg'),
-  choppiness: wireRequired('nonneg'),
-  flowSpeedScale: wireRequired('nonneg'),
+  waveLengthM: wireRequired('positive'),
+  waveAmplitudeM: wireRequired('nonneg'),
+  waveSteepness: wireRequired('nonneg'),
+  rippleSlope: wireRequired('nonneg'),
+  flowSpeedMps: wireRequired('nonneg'),
   clarity: wireRequired('nonneg'),
   godRayStrength: wireRequired('nonneg'),
   underwaterClarity: wireRequired('nonneg'),
+  foamColor: wireRequired('vec3'),
 } as const satisfies WireTable;
 
 /** Closed resolved water-body look record emitted once per body into manifest `water[]`. */
@@ -52,12 +55,15 @@ export interface ResolvedWater {
   readonly foamStrength: number;
   readonly foamBandWidthM: number;
   readonly foamPersistenceS: number;
-  readonly waveScale: number;
-  readonly choppiness: number;
-  readonly flowSpeedScale: number;
+  readonly waveLengthM: number;
+  readonly waveAmplitudeM: number;
+  readonly waveSteepness: number;
+  readonly rippleSlope: number;
+  readonly flowSpeedMps: number;
   readonly clarity: number;
   readonly godRayStrength: number;
   readonly underwaterClarity: number;
+  readonly foamColor: readonly [number, number, number];
 }
 
 export const checkWorldWater = (water: unknown): void => {

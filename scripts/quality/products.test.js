@@ -239,11 +239,10 @@ const main = async () => {
   assert.ok(typeof reachableFiles === 'function');
   require('./oracleCacheSeed.test').checkCacheIdentity(closures, unprovable, root);
 
-  // Global worker budget (nested chunks), ASHFOX_JOBS=1 progress, and sidecar failure cancellation.
+  // Global worker budget (nested tiles), ASHFOX_JOBS=1 progress, and failure cancellation.
   const node = (m) => require(`../../packages/asset-build/src/node/${m}`);
   const wp = node('workerPool');
   const { executeWorkerTask } = node('workerTask');
-  const { createWorldStructureCompiler } = node('worldImports');
   const { planWorkspaceExecution } = node('entryPlan');
   const savedJobs = process.env.ASHFOX_JOBS;
   try {
@@ -258,21 +257,38 @@ const main = async () => {
       root: `assets/${name}`,
       manifest: { format: 'ashfox-package', version: 1, entries, modules, dependencies: [] },
     });
-    const miniSrc =
-      'ashfox 1\nworld mini { terrain { size = 64u; chunk_size = 32u; chunk_quads = 4; seed = 9; } region isle { landform = island; at = (0, 0); radius = 28; elevation = 96; climate = temperate; } }';
-    const wCfg = JSON.stringify(ws([pkg('worlds', [{ name: 'mini', path: 'mini.ashfox' }])]));
-    const wFiles = resolveStdLibraryFiles([{ path: 'assets/worlds/mini.ashfox', source: miniSrc }]);
+    const worldFiles = {
+      'assets/worlds/mini.ashfox': `ashfox 1 world mini { import "./sky.ashfox" as sky; seed = 9;
+        block = 1m; terrain ground { preset = sky.land; size = (64m, 64m); }
+        eye_above = 32m; travel = (64m, 64m); projection_scale = 107;
+        preview gate { at = (20m, 20m, 20m); target = (0m, 8m, 0m); } }`,
+      'assets/worlds/sky.ashfox': `ashfox 1 module sky { import "std/world/surface/terrain" as g;
+        export terrain land { base = 7m; relief = 2m; sea = 0m; top = g.GrassTopSurface; } }`,
+    };
+    const worldPkg = pkg(
+      'worlds',
+      [{ name: 'mini', path: 'mini.ashfox' }],
+      [{ subpath: './sky', path: 'sky.ashfox' }],
+    );
+    const cache = { enabled: false, directory: '', fingerprint: 't' };
     const wEntry = planWorkspaceExecution(
-      { configuration: wCfg, files: wFiles },
-      { enabled: false, directory: '', fingerprint: 't' },
+      {
+        configuration: JSON.stringify(ws([worldPkg])),
+        files: resolveStdLibraryFiles(
+          Object.entries(worldFiles).map(([path, source]) => ({ path, source })),
+        ),
+      },
+      cache,
     ).entries[0];
     const worldTask = {
       kind: 'build-world',
       configuration: wEntry.subConfigJson,
       files: wEntry.files,
-      settings: { world: { terrainTilePx: 16 } },
+      entry: wEntry.entry,
+      entryPath: wEntry.sourcePath,
       targets: [{ name: 'mini', format: 'glb' }],
-      chunkWorkers: 4,
+      cache,
+      tileWorkers: 4,
     };
     const soundSrc = fs.readFileSync(path.join(root, 'docs/showcase', soundPath), 'utf8');
     const soundTask = {
@@ -288,7 +304,11 @@ const main = async () => {
       pool.resetPeakWorkers();
       try {
         const [built] = await pool.run([worldTask, soundTask], executeWorkerTask);
-        assert.equal(built.metadata.chunkCount, 4);
+        const names = built.targets[0].files.map((file) => file.path);
+        assert.ok(
+          names.some((name) => name.endsWith('current.json')),
+          names.join(),
+        );
       } finally {
         await pool.close();
       }
@@ -296,23 +316,17 @@ const main = async () => {
     }
     const failPool = wp.createWorkerPool(wp.getPoolWorkerPath(), 1, undefined, 1, true);
     try {
-      const sidecar = createWorldStructureCompiler(
-        undefined,
-        async (t) => (await failPool.run([t], executeWorkerTask))[0].files,
-      );
       const badStr =
         'ashfox 1\nstructure bad{size=(5b,4b,5b);palette{s=no_block;}box{from=(0b,0b,0b);to=(1b,1b,1b);block=s;}}';
-      const badSrc = {
-        sourcePath: 'assets/worlds/w.ashfox',
+      const badTask = {
+        kind: 'check-entry',
+        configuration: JSON.stringify(
+          ws([pkg('structures', [{ name: 'bad', path: 'bad.ashfox' }])]),
+        ),
         files: [{ path: 'assets/structures/bad.ashfox', source: badStr }],
-        workspace: ws([
-          pkg('structures', [], [{ subpath: './bad', path: 'bad.ashfox' }]),
-          pkg('worlds'),
-        ]),
       };
-      const badImp = { kind: 'structure', path: '../structures/bad.ashfox' };
       for (const res of await Promise.allSettled([
-        sidecar({ source: { id: 'w', entryImports: [badImp] } }, ['bad'], badSrc),
+        failPool.run([badTask], executeWorkerTask),
         failPool.run([soundTask], executeWorkerTask),
       ])) {
         assert.equal(res.status, 'rejected');

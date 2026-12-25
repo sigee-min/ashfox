@@ -13,7 +13,7 @@ import {
   req,
 } from '../program/syntax/schemaDsl';
 
-const kinds = ['module', 'world'] as const;
+const kinds = ['module'] as const;
 const scalar = (min: number, max: number, unit: 'none' | 'texel' = 'none', integer = false) =>
   ({ kind: 'number', unit, min, max, integer }) as const;
 

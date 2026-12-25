@@ -15,18 +15,7 @@ import { prepareStructureLightBake } from '../../src/compiler/structure/mesh/lig
 import { testStructureCatalog } from '../support/look';
 import { resolveGridState } from '../../src/compiler/structure/tiles';
 import { SourceFailureError } from '../../src/project/source/failure';
-import { canonicalizeWorldLights, clusterWorldLights } from '../../src/compiler/world/emission';
-import {
-  buildingLightEffects,
-  buildUrbanNightLights,
-} from '../../src/compiler/world/fixtureLights';
-import {
-  isLatticeFixtureRole,
-  WORLD_LATTICE_FIXTURE,
-} from '../../../../packages/library/sdk/spec/lightFixtures';
-import { resolvePlacedPropBundle } from '../../src/export/targets/gltf/world/worldScatterBatch';
-import { linearVertexColors } from '../../src/textures/vertexColor';
-import { canonicalizeSeedTriples } from '../../src/export/targets/gltf/world/worldEmission';
+import { buildingLightEffects, clusterWorldLights } from '../../src/compiler/world/emission';
 import {
   binWorldLights,
   selectNearbyLights,
@@ -210,16 +199,15 @@ const lA = {
   intensity: 1.5,
 };
 const lB = { ...lA, id: 'b', position: [1, 2, 0] as const };
-assert.deepEqual(canonicalizeWorldLights([lB, lA, lA]), canonicalizeWorldLights([lA, lB]));
+assert.deepEqual(clusterWorldLights([lB, lA, lA]), clusterWorldLights([lA, lB]));
 assert.deepEqual(
-  canonicalizeWorldLights([lA, lB, { ...lA, intensity: 0 }]).map((l) => l.id),
+  clusterWorldLights([lA, lB, { ...lA, intensity: 0 }]).map((l) => l.id),
   ['b'],
 );
 assert.deepEqual(
   clusterWorldLights([lB, lA], { maxPerGroup: 1 }),
   clusterWorldLights([lA, lB], { maxPerGroup: 1 }),
 );
-assert.deepEqual(canonicalizeSeedTriples([4, 2, 1, 0, 2, 1, 4, 2, 1]), [0, 2, 1, 4, 2, 1]);
 const ranked = selectNearbyLights(
   binWorldLights({
     defaultStage: 'night',
@@ -241,27 +229,11 @@ assert.deepEqual(buildingLightEffects('lantern', undefined), { shadow: true });
 assert.deepEqual(buildingLightEffects('hearth', { features: { steady_lights: true } } as never), {
   shadow: true,
 });
-assert.equal(
-  buildUrbanNightLights(
-    'optout',
-    { position: [0, 0, 0], facingDeg: 0, scale: 1 },
-    {
-      color: '#ffe6be',
-      radius: 7,
-      intensity: 18,
-      offsets: [[0, 1, 0]],
-      fixture: 'accent',
-      flicker: 0,
-      shadow: false,
-    },
-  )[0]!.shadow,
-  false,
-);
 const elBin = binWorldLights({
   defaultStage: 'night',
   timeStages: [],
   weatherPresets: [],
-  nightLights: canonicalizeWorldLights([
+  nightLights: clusterWorldLights([
     lA,
     { ...lA, id: 'opt', shadow: false },
     { ...lA, id: 'neon_unset', fixture: 'neon' },
@@ -326,131 +298,3 @@ assert.deepEqual(
   [fEm('furnace', 'false'), fEm('furnace', 'true'), fEm('furnace_ovr', 'true')],
   [null, { intensity: 0.95, color: [1, 0.305, 0.0704], radius: 6 }, overrideEm],
 );
-
-// Open lattice lowering wraps bare user lamp cores, preserves already-caged props, and classifies roles.
-assert.equal(isLatticeFixtureRole('street_lamp'), true);
-assert.equal(isLatticeFixtureRole('door_lantern'), true);
-assert.equal(isLatticeFixtureRole('accent'), false);
-const bareCore = {
-  positions: [-0.25, 2.75, -0.25, 0.25, 2.75, -0.25, 0.25, 3.25, 0.25, -0.25, 3.25, 0.25],
-  normals: [0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1],
-  uvs: [0, 0, 1, 0, 1, 1, 0, 1],
-  roles: ['prop_glass_glow', 'prop_glass_glow', 'prop_glass_glow', 'prop_glass_glow'],
-  colors: linearVertexColors([1, 0.7, 0.3, 1, 1, 0.7, 0.3, 1, 1, 0.7, 0.3, 1, 1, 0.7, 0.3, 1], 4),
-  indices: [0, 1, 2, 0, 2, 3],
-};
-const bareLamp = {
-  solid: {
-    ...bareCore,
-    positions: [-0.08, 0, -0.08, 0.08, 2.75, 0.08],
-    roles: ['prop_metal', 'prop_metal'],
-    colors: linearVertexColors([0.1, 0.1, 0.1, 1, 0.1, 0.1, 0.1, 1], 4),
-    indices: [0, 1, 0],
-  },
-  emissive: bareCore,
-  bounds: {
-    min: [-0.25, 0, -0.25] as const,
-    max: [0.25, 3.25, 0.25] as const,
-    size: [0.5, 3.25, 0.5] as const,
-  },
-};
-const bareProp = {
-  id: 'user_lamp',
-  kind: 'lantern',
-  asset: 'user_lamp',
-  position: [0, 0, 0] as const,
-  rotationY: 0,
-  scale: 1,
-  bundle: bareLamp,
-  latticeFixture: true,
-};
-const loweredLamp = resolvePlacedPropBundle(bareProp, undefined);
-assert.notEqual(loweredLamp, bareLamp);
-assert.ok(loweredLamp.solid.positions.length > bareLamp.solid.positions.length);
-assert.ok(loweredLamp.emissive!.positions[3]! < bareLamp.emissive.positions[3]!, 'core recessed');
-assert.equal(
-  resolvePlacedPropBundle({ ...bareProp, bundle: loweredLamp }, undefined),
-  loweredLamp,
-  'caged lamp preserved',
-);
-assert.equal(
-  resolvePlacedPropBundle({ ...bareProp, latticeFixture: false }, undefined),
-  bareLamp,
-  'non-lamp unchanged',
-);
-const emptySolid = {
-  ...bareCore,
-  positions: [] as number[],
-  normals: [] as number[],
-  uvs: [] as number[],
-  roles: [] as string[],
-  colors: linearVertexColors([], 4),
-  indices: [] as number[],
-};
-const coreOf = (sx: number, sy: number, sz: number) => ({
-  ...bareLamp,
-  solid: emptySolid,
-  emissive: { ...bareCore, positions: [0, 0, 0, sx, 0, 0, sx, sy, sz, 0, sy, sz] },
-});
-const plateAt = (y: number) => ({
-  ...bareLamp,
-  solid: {
-    ...bareLamp.solid,
-    positions: [-0.4, y, -0.4, 0.4, y, -0.4, 0.4, y, 0.4, -0.4, y, 0.4],
-    indices: [0, 1, 2, 0, 2, 3],
-  },
-});
-for (const [name, src, lower, span] of [
-  ['cap', plateAt(3.25), true, [0.5, 0.5, 0.5]],
-  ['base', plateAt(2.75), true, [0.5, 0.5, 0.5]],
-  ['thinX', coreOf(0.1, 1, 1), true, [0.1, 1, 1]],
-  ['thinZ', coreOf(1, 1, 0.1), true, [1, 1, 0.1]],
-  ['shortY', coreOf(1, 0.05, 1), true, [1, 0.05, 1]],
-  ['degen', coreOf(0, 1, 1), false, [0, 1, 1]],
-  ['existing', { ...loweredLamp }, false, [0.5, 0.5, 0.5]],
-] as const) {
-  const out = resolvePlacedPropBundle({ ...bareProp, bundle: src }, undefined);
-  if (!lower) {
-    assert.equal(out, src, name);
-    continue;
-  }
-  assert.notEqual(out, src, `${name} lowered`);
-  assert.equal(
-    resolvePlacedPropBundle({ ...bareProp, bundle: { ...out } }, undefined).solid,
-    out.solid,
-    `${name} idempotent`,
-  );
-  const { positions: P, normals: N, indices: I } = out.solid;
-  const n0 = src.solid.positions.length,
-    i0 = src.solid.indices.length;
-  const box = (b: number) =>
-    [0, 1, 2].map((a) => {
-      const vs = Array.from({ length: 24 }, (_, k) => P[n0 + b * 72 + k * 3 + a]!);
-      return [Math.min(...vs), Math.max(...vs)] as const;
-    });
-  const boxes = Array.from({ length: 12 }, (_, b) => box(b));
-  for (const r of boxes)
-    assert.ok(r[0]![1] > r[0]![0] && r[1]![1] > r[1]![0] && r[2]![1] > r[2]![0], name);
-  for (const a of [0, 1, 2] as const) {
-    const t = a === 1 ? boxes[4]![1]![1] - boxes[4]![1]![0] : boxes[0]![a]![1] - boxes[0]![a]![0];
-    assert.ok(
-      (span[a] - 2 * t) / span[a] >= WORLD_LATTICE_FIXTURE.minApertureRatio - 1e-9,
-      `${name} ap${a}`,
-    );
-    const ev = out.emissive!.positions.filter((_, k) => k % 3 === a);
-    const ov = Array.from({ length: 288 }, (_, k) => P[n0 + k * 3 + a]!);
-    assert.ok(
-      Math.min(...ev) > Math.min(...ov) + t && Math.max(...ev) < Math.max(...ov) - t,
-      `${name} in${a}`,
-    );
-  }
-  for (let i = i0; i < I.length; i += 3) {
-    const [p, q, r] = [I[i]! * 3, I[i + 1]! * 3, I[i + 2]! * 3];
-    const d = (k: number, o: number) => P[k + o]! - P[p + o]!;
-    const dot =
-      (d(q, 1) * d(r, 2) - d(q, 2) * d(r, 1)) * N[p]! +
-      (d(q, 2) * d(r, 0) - d(q, 0) * d(r, 2)) * N[p + 1]! +
-      (d(q, 0) * d(r, 1) - d(q, 1) * d(r, 0)) * N[p + 2]!;
-    assert.ok(dot > 0, `${name} winding`);
-  }
-}

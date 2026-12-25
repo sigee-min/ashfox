@@ -16,18 +16,13 @@ declare const ASHFOX_LOAD_KTX2_ENCODER:
     })
   | undefined;
 
-export interface TerrainBatchJob {
-  readonly tilePx: number;
-  readonly srgb: boolean;
-  readonly normalRenorm: boolean;
-  readonly layers: readonly Uint8Array[];
-}
-
 export type TerrainEncodeRequest =
   | {
       readonly id: number;
       readonly kind: 'encode';
-      readonly tilePx: number;
+      readonly width: number;
+      readonly height: number;
+      readonly mipGen: boolean;
       readonly srgb: boolean;
       readonly normalRenorm: boolean;
       readonly uastcLevel: number;
@@ -231,7 +226,7 @@ const encodeBatch = async (
     enc.setStatusOutput(false);
     enc.setCreateKTX2File(true);
     enc.setTexType(1);
-    enc.setMipGen(true);
+    enc.setMipGen(msg.mipGen);
     enc.setMipWrapping(true);
     enc.setMipSRGB(msg.srgb);
     enc.setKTX2AndBasisSRGBTransferFunc(msg.srgb);
@@ -245,11 +240,11 @@ const encodeBatch = async (
     enc.setRDOUASTC(msg.rdoScalar > 0);
     if (msg.rdoScalar > 0) enc.setRDOUASTCQualityScalar(msg.rdoScalar);
     for (let i = 0; i < msg.layers.length; i += 1) {
-      if (!enc.setSliceSourceImage(i, msg.layers[i]!, msg.tilePx, msg.tilePx, 0)) {
+      if (!enc.setSliceSourceImage(i, msg.layers[i]!, msg.width, msg.height, 0)) {
         throw new Error(`BasisEncoder setSliceSourceImage failed for slice ${i}`);
       }
     }
-    let cap = Math.ceil(msg.layers.length * msg.tilePx * msg.tilePx * 4 * 1.5) + 1048576;
+    let cap = Math.ceil(msg.layers.length * msg.width * msg.height * 4 * 1.5) + 1048576;
     for (let attempt = 0; attempt < 2; attempt += 1) {
       if (encodeScratch.byteLength < cap) encodeScratch = new Uint8Array(cap);
       const len = enc.encode(encodeScratch);
@@ -294,13 +289,23 @@ const startTerrainEncodeWorker = (): void => {
   });
 };
 
+/**
+ * This file. A pool worker runs an evaluated bundle that names only its entry, which lies in
+ * `src/node` or `src/entries`.
+ */
+const sourceFile = (): string => {
+  if (__filename !== '[worker eval]') return __filename;
+  const { workerModulePath } = workerData as { workerModulePath: string };
+  return path.join(path.dirname(workerModulePath), '../node/terrainEncodeWorker.ts');
+};
+
 let cachedSourceWorkerBundle: string | null = null;
 
 const compileSourceWorkerBundle = (): string => {
   if (cachedSourceWorkerBundle === null) {
-    const esbuild = createRequire(__filename)('esbuild') as typeof import('esbuild');
+    const esbuild = createRequire(sourceFile())('esbuild') as typeof import('esbuild');
     cachedSourceWorkerBundle = esbuild.buildSync({
-      entryPoints: [__filename],
+      entryPoints: [sourceFile()],
       bundle: true,
       platform: 'node',
       target: 'node24',

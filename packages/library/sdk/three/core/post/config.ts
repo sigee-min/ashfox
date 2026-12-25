@@ -156,12 +156,6 @@ export const resolveAutoExposureConfig = (
   return cfg;
 };
 
-export const isOpaqueMesh = (obj: THREE.Mesh): boolean => {
-  const mat = obj.material;
-  if (!Array.isArray(mat)) return Boolean(mat && !mat.transparent && mat.depthWrite !== false);
-  return mat.every((m) => Boolean(m && !m.transparent && m.depthWrite !== false));
-};
-
 export const uniformsOf = (mat: THREE.ShaderMaterial): Record<string, PostUniformValue> =>
   mat.uniforms as Record<string, PostUniformValue>;
 

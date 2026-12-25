@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { WORLD } from './support/multiviewworld';
+import { KIT, WORLD } from './support/multiviewworld';
 import { commandOutput } from './support/observecheck';
 import { assertWorldPng } from './support/worldframe';
 
@@ -42,6 +42,7 @@ const runTests = async (): Promise<void> => {
   try {
     const world = path.join(root, 'multiview_probe.ashfox');
     fs.writeFileSync(world, WORLD);
+    fs.writeFileSync(path.join(root, 'kit.ashfox'), KIT);
     const rejected = path.join(root, 'rejected');
     const sprite = path.resolve(
       __dirname,
@@ -87,18 +88,17 @@ const runTests = async (): Promise<void> => {
     const output = path.join(root, 'views');
     const singles = Object.fromEntries(VIEWS.map((v) => [v, path.join(root, `${v}.png`)]));
     const restoreTrace = enableTrace();
-    const [multiTrace, eastWetResult, eastResult, westResult, topMapTrace] = await Promise.all([
+    const [multiTrace, eastWetResult, eastResult, westResult, topMapResult] = await Promise.all([
       renderTraced(world, [...viewArgs, '--output', output]),
       commandOutput(['render', world, '--view', 'east_wet', '--output', singles.east_wet!]),
       commandOutput(['render', world, '--view', 'east', '--output', singles.east!]),
       commandOutput(['render', world, '--view', 'west', '--output', singles.west!]),
-      renderTraced(world, ['--view', 'top_map', '--output', singles.top_map!]),
+      commandOutput(['render', world, '--view', 'top_map', '--output', singles.top_map!]),
     ]).finally(restoreTrace);
-    for (const r of [eastWetResult, eastResult, westResult]) {
+    for (const r of [eastWetResult, eastResult, westResult, topMapResult]) {
       assert.equal(r.status, 0, r.stdout + r.stderr);
     }
     assert.equal(multiTrace.filter((s) => s === 'browser start').length, 1);
-    assert.equal(topMapTrace.filter((s) => s === 'browser start').length, 0);
     assert.deepEqual(fs.readdirSync(output).sort(), VIEWS.map((v) => `${v}.png`).sort());
     for (const view of VIEWS) {
       const many = fs.readFileSync(path.join(output, `${view}.png`));

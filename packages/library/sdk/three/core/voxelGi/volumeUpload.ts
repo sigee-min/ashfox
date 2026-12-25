@@ -22,7 +22,6 @@ import {
   decodeVoxelGiPayload,
   voxelGiBrickKey,
 } from '../../../spec/voxelGi';
-import { worldChunkFile } from '../../../spec/worldManifest';
 import type {
   Phase2VoxelGiBrick,
   Phase2VoxelGiChunkDecoder,
@@ -98,10 +97,6 @@ export const decodeVoxelGiChunk: Phase2VoxelGiChunkDecoder = async (input) => {
       throw new Error('Voxel GI brickCount declared without giBinPath');
     }
     return [];
-  }
-  const expectedPath = worldChunkFile(input.cx, input.cz, 'gi');
-  if (input.giBinPath !== expectedPath) {
-    throw new Error(`Voxel GI payload path mismatch: ${input.giBinPath} != ${expectedPath}`);
   }
   const bytes = await input.readBytes(input.giBinPath);
   if (!bytes || bytes.byteLength === 0) {

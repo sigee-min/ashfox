@@ -1,15 +1,16 @@
 import { writeWorldPreview } from './support/cameraPanel';
 import assert from 'node:assert/strict';
-import { parseWorldSource } from '@ashfox/engine-core';
+import { resolveRegionalViews } from '@ashfox/engine-core/exports/regional';
+import { regionalSource } from '../../../../packages/engine-core/tests/support/regionalworld';
 const { createCameraPanel } = require('../../../site/src/studio/camera.js') as {
   createCameraPanel: (panel: {
     replaceChildren: (...children: unknown[]) => void;
   }) => (source: string, write: (source: string) => void) => void;
 };
 const source = `ashfox 1 world tidal_glass {
- terrain { size = 64u; chunk_size = 32u; chunk_quads = 4; seed = 11; edge = ocean; sea_level = 6; hydrology { rivers = 0; lakes = false; } }
- region island { landform = island; at = (0, 0); radius = 14; elevation = 10; climate = temperate; }
- preview { quality = ((high)); camera { focus = ( /*outer*/ (subject /*inner*/) ); } }
+ import "./kit.ashfox" as k; seed = 11; block = 1m; eye_above = 32m; travel = (64m, 64m); projection_scale = 76;
+ terrain ground { preset = k.land; size = (64m, 64m); }
+ preview default { quality = high; camera { focus = /*outer*/ subject /*inner*/; } }
 }`;
 const edit = (text: string) =>
   writeWorldPreview(
@@ -21,9 +22,12 @@ const edit = (text: string) =>
 const result = edit(source);
 assert.equal(result, source.replace('subject', 'auto_center').replace('high', 'balanced'));
 assert.equal(edit(result), result);
-const preview = parseWorldSource(result).previews[0]!;
-assert.equal(preview.camera?.focus, 'auto_center');
-assert.equal(preview.properties.quality, 'balanced');
+const kit = `ashfox 1 module kit { import "std/world/surface/terrain" as ground;
+  export terrain land { base = 7m; relief = 2m; sea = 0m; top = ground.GrassTopSurface; } }`;
+const world = regionalSource({ 'a/kit.ashfox': kit, 'a/w.ashfox': result });
+const preview = resolveRegionalViews(world, { previewViews: ['default'] }).previews[0]!;
+assert.equal(preview.resolvedCamera?.focus, 'auto_center');
+assert.equal(preview.quality, 'balanced');
 
 const original = Object.getOwnPropertyDescriptor(globalThis, 'document');
 try {

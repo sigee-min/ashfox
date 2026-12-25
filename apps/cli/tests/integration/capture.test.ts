@@ -16,7 +16,7 @@ import {
 import { build as esbuild, type BuildOptions } from 'esbuild';
 import { testCameraResolver } from '../../../../packages/engine-core/tests/support/camera';
 import * as chrome from '../../../../packages/engine-core/tests/support/chromeHarness';
-import type { ChromeRenderer } from '../../src/observe/chrome';
+import { CHROME_COMMAND_TIMEOUT_SECONDS, ChromeRenderer } from '../../src/observe/chrome';
 import { projectStructurePayload, renderMedia } from '../../src/observe/operations';
 import { prepare, sealObservation } from '../../src/observe/prepare';
 import { resolveValidatedPreviewView } from '../../src/observe/viewValidation';
@@ -28,27 +28,10 @@ import {
   testKnightArmorCapture,
   testKnightFlipbookCapture,
 } from './support/armorcapture';
-import {
-  captureAxes,
-  testDayAxis,
-  testNightAxis,
-  testSidewalk,
-  testVillagePlaza,
-} from './support/captureCbd';
-import { measureFrame, verifyLitStreet } from './support/nightgrade';
 import { assertPng, runCliAsync } from './support/observecheck';
 import { inlineBoxSource, testStudioLooks } from './support/studiocapture';
-import { verifyTexturePatches, type TexturePatch } from './support/texturegrade';
-import { bundleObserver, captureWorldFrames, withObserverBundle } from './support/worldcapture';
-import {
-  saveWorldCaptureArtifacts,
-  streetFile,
-  testDistrictLifeShadow,
-  testDistrictNpc,
-  testDistrictPlaza,
-  testMetroNightCaptures,
-  testMetroNpc,
-} from './support/worldgates';
+import { bundleObserver, withObserverBundle } from './support/observer';
+import { testWorldHarbor } from './support/worldharbor';
 
 const root = path.resolve(__dirname, '../../../..');
 const cli = path.join(__dirname, '../../dist/ashfox.cjs');
@@ -76,95 +59,114 @@ const countChromaticPixels = (bytes: Buffer, minChroma = 40): number => {
   return chromatic;
 };
 
-interface WorldTextureView {
-  readonly camPos: readonly [number, number, number];
-  readonly lookAt: readonly [number, number, number];
-  readonly stage: string;
-  readonly fovDeg: number;
-  readonly patches: readonly TexturePatch[];
-}
-const WORLD_TEXTURE_VIEWS: Readonly<Record<string, WorldTextureView>> = {
-  road: {
-    camPos: [-13, 32.8, -2],
-    lookAt: [-18, 33, -13],
-    stage: 'noon',
-    fovDeg: 72,
-    patches: [
-      ['grass', 980, 509, 80, 35, 0.6],
-      ['cobble road', 224, 590, 110, 40, 0.9],
-      ['stone brick wall', 675, 241, 50, 60, 1.3],
-      ['timber door', 532, 311, 54, 94, 1.0],
-    ],
-  },
-  barn: {
-    camPos: [-2, 33, -1],
-    lookAt: [5, 35, -14],
-    stage: 'noon',
-    fovDeg: 72,
-    patches: [
-      ['side wall', 560, 359, 50, 36, 0.4],
-      ['roof', 521, 175, 50, 60, 1.5],
-    ],
-  },
-  tavern: {
-    camPos: [3, 33, 2],
-    lookAt: [5, 32, 13],
-    stage: 'golden_hour',
-    fovDeg: 72,
-    patches: [
-      ['tavern pillar', 702, 256, 34, 65, 0.2],
-      ['stair tread', 468, 405, 65, 33, 0.75],
-    ],
-  },
-};
-
-const testWorldTextures = async (viewName: string): Promise<void> => {
-  const { patches, fovDeg, ...view } = WORLD_TEXTURE_VIEWS[viewName]!;
-  const [frame] = await captureWorldFrames(
-    streetFile('district'),
-    ({ product }) => {
-      assert.equal(product?.kind, 'world');
-      const resolvedLook = product.world.look;
-      const resolvedCamera = testCameraResolver().resolve(
-        'world_preview',
-        resolvedLook.exposureEv,
-        { fov: fovDeg },
-      );
-      return [
-        {
-          ...view,
-          ...worldIntent({ resolvedCamera, resolvedLook }),
-          look: resolveWorldObservationLook({}),
-          width: 1152,
-          height: 720,
+// A Chrome that stops answering fails the capture with the step that stalled, and leaks no page text.
+const checkStalledCommand = async (): Promise<void> => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ashfox-stall-'));
+  const pidFile = path.join(dir, 'chrome.pid');
+  const script = path.join(dir, 'fake-chrome');
+  const prevChrome = process.env.ASHFOX_CHROME_PATH;
+  const prevSetTimeout = globalThis.setTimeout;
+  fs.writeFileSync(
+    script,
+    `#!/usr/bin/env node
+const fs = require('node:fs');
+fs.writeFileSync(${JSON.stringify(pidFile)}, String(process.pid));
+const out = fs.createWriteStream(null, { fd: 4 });
+let buf = '';
+fs.createReadStream(null, { fd: 3 }).on('data', (chunk) => {
+  buf += chunk.toString('utf8');
+  let i;
+  while ((i = buf.indexOf('\\0')) >= 0) {
+    const msg = JSON.parse(buf.slice(0, i));
+    buf = buf.slice(i + 1);
+    if (msg.method === 'Browser.close') return process.exit(0);
+    if (msg.method === process.env.STALL_METHOD) continue;
+    if (msg.method === 'Page.navigate') {
+      const url = String(msg.params?.url ?? '');
+      if (url.includes('early'))
+        out.write(JSON.stringify({ method: 'Page.loadEventFired', sessionId: msg.sessionId }) + '\\0');
+      const res = url.includes('fail') ? { frameId: 'f1', errorText: 'net::ERR_SECRET_ERROR' } : {};
+      out.write(JSON.stringify({ id: msg.id, result: res }) + '\\0');
+      if (!url.includes('fail') && process.env.STALL_METHOD !== 'Page.loadEventFired')
+        out.write(JSON.stringify({ method: 'Page.loadEventFired', sessionId: msg.sessionId }) + '\\0');
+      continue;
+    }
+    const res = msg.method === 'Target.createTarget' ? { targetId: 't1' }
+      : msg.method === 'Target.attachToTarget' ? { sessionId: 's1' } : {};
+    out.write(JSON.stringify({ id: msg.id, result: res }) + '\\0');
+  }
+});\n`,
+    { mode: 0o755 },
+  );
+  globalThis.setTimeout = ((fn: () => void, ms?: number, ...args: unknown[]) =>
+    prevSetTimeout(
+      fn,
+      ms === CHROME_COMMAND_TIMEOUT_SECONDS * 1000 ? 250 : ms,
+      ...args,
+    )) as typeof setTimeout;
+  try {
+    process.env.ASHFOX_CHROME_PATH = script;
+    for (const row of [
+      {
+        stall: 'Runtime.evaluate',
+        run: async (r: ChromeRenderer) => {
+          await r.start();
+          return r.evaluate('SECRET_PAYLOAD_DO_NOT_LOG');
         },
-      ];
-    },
-    { atlasAudit: true },
-  );
-  assertPng(frame!, 1152, 720);
-  saveWorldCaptureArtifacts('district', [viewName], [frame!]);
-  verifyTexturePatches(frame!, patches);
-};
-
-const testTransitCliCaptures = async (): Promise<void> => {
-  const source = streetFile('transit');
-  const views = {
-    overview: [512, 512],
-    back_alley: [960, 600],
-  } as const;
-  await Promise.all(
-    (Object.keys(views) as (keyof typeof views)[]).map(async (name) => {
-      const result = await runAsync(['render', source, '--view', name]);
-      assert.equal(result.status, 0, result.stderr.toString());
-      assert.equal(result.stderr.length, 0);
-      assertPng(result.stdout, ...views[name]);
-      if (name === 'back_alley') {
-        saveWorldCaptureArtifacts('transit', [name], [result.stdout]);
-        verifyLitStreet(measureFrame(result.stdout), name);
+        code: 'capture.timeout',
+        want: /Runtime\.evaluate \(evaluate\)/,
+      },
+      {
+        stall: 'Page.loadEventFired',
+        run: (r: ChromeRenderer) => r.withPage((p) => p.navigate('http://127.0.0.1/SECRET')),
+        code: 'capture.timeout',
+        want: /Page\.loadEventFired \(navigate\)/,
+      },
+      {
+        stall: '',
+        run: (r: ChromeRenderer) => r.withPage((p) => p.navigate('http://127.0.0.1/fail/SECRET')),
+        code: 'capture.render',
+        want: /Page\.navigate \(navigate\)/,
+        follow: true,
+      },
+      {
+        stall: '',
+        run: (r: ChromeRenderer) =>
+          r.withPage((p) => p.navigate('http://127.0.0.1/fail-early/SECRET')),
+        code: 'capture.render',
+        want: /Page\.navigate \(navigate\)/,
+        follow: true,
+      },
+    ]) {
+      process.env.STALL_METHOD = row.stall;
+      const renderer = new ChromeRenderer({ observerBundle: null });
+      await assert.rejects(
+        () => row.run(renderer),
+        (err: Error & { code?: string }) => {
+          assert.equal(err.code, row.code);
+          assert.match(err.message, row.want);
+          assert.doesNotMatch(err.message, /SECRET/);
+          return true;
+        },
+      );
+      if (row.follow) {
+        assert.equal((Reflect.get(renderer, 'pending') as Map<unknown, unknown>).size, 0);
+        assert.equal((Reflect.get(renderer, 'eventWaiters') as Map<unknown, unknown>).size, 0);
+        await renderer.withPage((p) => p.navigate('http://127.0.0.1/ok'));
       }
-    }),
-  );
+      await renderer.close();
+      assert.equal((Reflect.get(renderer, 'pending') as Map<unknown, unknown>).size, 0);
+      assert.equal((Reflect.get(renderer, 'eventWaiters') as Map<unknown, unknown>).size, 0);
+      const pid = Number(fs.readFileSync(pidFile, 'utf8'));
+      assert.throws(() => process.kill(pid, 0), { code: 'ESRCH' });
+    }
+  } finally {
+    globalThis.setTimeout = prevSetTimeout;
+    if (prevChrome === undefined) delete process.env.ASHFOX_CHROME_PATH;
+    else process.env.ASHFOX_CHROME_PATH = prevChrome;
+    delete process.env.STALL_METHOD;
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
 };
 
 const boxInputJson = (body: string) =>
@@ -958,11 +960,15 @@ const CAPTURE_GROUPS = Object.entries(CAPTURE_GROUP_FILES)
   .map(([g]) => g);
 const armorTools = { runAsync, png: assertPng, countChromaticPixels };
 const GROUP_TESTS: Readonly<Record<string, () => Promise<void>>> = {
-  cli: testCliGroup,
+  cli: async () => {
+    await checkStalledCommand();
+    await testCliGroup();
+  },
   knight: () => testKnightArmorCapture(armorTools),
   'knight-flipbook': () => testKnightFlipbookCapture(armorTools),
   horse: () => testBardingArmorCapture(armorTools),
   'horse-flipbook': () => testBardingFlipbookCapture(armorTools),
+  'world-harbor': testWorldHarbor,
   'model-sheet-encodes': async () => {
     await testCaptureOrder();
     await withObserver(async (b) => {
@@ -971,23 +977,6 @@ const GROUP_TESTS: Readonly<Record<string, () => Promise<void>>> = {
       await testStudioLooks(root, b);
     });
   },
-  'world-road': () => testWorldTextures('road'),
-  'world-barn': () => testWorldTextures('barn'),
-  'world-tavern': () => testWorldTextures('tavern'),
-  'world-atmo-day': () => testDistrictPlaza('day'),
-  'world-atmo-night': () => testDistrictPlaza('night'),
-  'world-life-shadow': testDistrictLifeShadow,
-  'world-npc-closeup': testDistrictNpc,
-  metro: testTransitCliCaptures,
-  'metro-night': async () => {
-    await testMetroNightCaptures();
-    const axes = await captureAxes();
-    await testDayAxis(axes);
-    testNightAxis(axes);
-    await testSidewalk();
-    await testVillagePlaza();
-  },
-  'metro-npc-closeup': testMetroNpc,
 };
 
 async function main() {

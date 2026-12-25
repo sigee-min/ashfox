@@ -29,11 +29,11 @@ Generated files are written deterministically to `<build.directory>/sdk/`:
 
 ### Three.js
 
-Import `ashfox-three.ts` from `<build.directory>/sdk/`. It has no external runtime dependency beyond `three`. Serve `basis_transcoder.js` and `basis_transcoder.wasm` beside your app when loading KTX2 terrain arrays.
+Import `ashfox-three.ts` from `<build.directory>/sdk/`. It has no external runtime dependency beyond `three`. Serve `basis_transcoder.js` and `basis_transcoder.wasm` beside your app when loading a world with KTX2 textures.
 
 ### Bevy 0.20.1
 
-The emitted `bevy/` directory is a standalone Cargo workspace targeting Rust `1.97.1` and `bevy = "=0.20.1"`. It registers seven domain plugins through `AshfoxPlugins`: `AshfoxAssetsPlugin`, `AshfoxOriginPlugin`, `AshfoxStreamingPlugin`, `AshfoxCollisionPlugin`, `AshfoxLookPlugin::new()`, `AshfoxAnimationPlugin`, and `AshfoxRuntimePlugin`.
+The emitted `bevy/` directory is a standalone Cargo workspace targeting Rust `1.97.1` and `bevy = "=0.20.1"`. It registers six domain plugins through `AshfoxPlugins`: `AshfoxAssetsPlugin`, `AshfoxOriginPlugin`, `AshfoxRegionalPlugin`, `AshfoxLookPlugin::new()`, `AshfoxAnimationPlugin`, and `AshfoxRuntimePlugin`.
 
 | Profile | Features                   | Includes `bevy_render` / `bevy_pbr` / `bevy_gltf` / `meshopt` |
 | ------- | -------------------------- | ------------------------------------------------------------- |
@@ -142,7 +142,7 @@ let entity = spawn_gltf_instance(
 
 ### Bevy 0.20.1
 
-- `plan_world_look_from_json` builds a validated `AshfoxLookPlan` from `.world.json` bytes for any `LookStage` (`Dawn`, `Noon`, `GoldenHour`, `Night`). Store active plans in `AshfoxLookRegistry`.
+- `plan_world_look_from_json` builds a validated `AshfoxLookPlan` from regional scene bytes for any `LookStage` (`Dawn`, `Noon`, `GoldenHour`, `Night`). Store active plans in `AshfoxLookRegistry`.
 - Tag owned entities with `AshfoxLookCamera`, `AshfoxLookSun`, `AshfoxLookSceneRoot`, and optional `AshfoxLookEnvironmentMaps`.
 - With the `render` feature (enabled by `client`), `AshfoxLookPlugin` binds `DirectionalLight`, physical sky/clouds with 40 m clear-air height aerial fog, shared AgX display transform, additive HDR bloom, `Exposure`, emissive scaling on Ashfox-owned materials, wet-surface/puddle/water/glass extensions, and exclusive camera IBL (`AtmosphereIbl` or caller-owned cubemaps).
 - Water reads the scene behind it through Bevy's screen-space transmission, so a camera needs `DepthPrepass` and `ScreenSpaceTransmission`. The plugin adds both to every `AshfoxLookCamera` and keeps a `ScreenSpaceTransmission` you set yourself. A camera without them draws no water; for a tagged camera `AshfoxLookDiagnostics` reports `MissingWaterInput`. Water optics come from the world's `water[]` record that each water mesh names (`bodyIndex`); a mesh without one is not drawn and is reported the same way.
@@ -151,17 +151,16 @@ let entity = spawn_gltf_instance(
 
 ### Three.js
 
-- `runtime.loadWorld(idOrUrl)` mounts `world_horizon.glb` and optional `world_canopy.glb`.
-- `world.streamAround(cameraOrPos, viewRadius?)`, `world.loadChunk(cx, cz)`, and `world.unloadChunk(cx, cz)` stream `chunks/c_x_z.glb` plus `.nav.bin` and `.height.bin` sidecars.
-- Query `world.findPath`, `world.isWalkableAt`, `world.heightAt`, `world.sampleVerticalSpanAt`, `world.zonesAt`, and `world.rollEncounter`.
-- `world.dispose()` unloads streamed chunks and releases GPU resources.
+- `runtime.loadWorld(idOrUrl)` loads a published world by its manifest id or the URL of its `current.json`, and resolves once the view from its start stands.
+- Tiles load and leave with the camera given to `world.update(dt, camera)`. `world.streamAround(cameraOrPos)` resolves once the view from there stands; `world.shownTiles()`, `world.onTile(listener)` and `world.stats()` report what is drawn.
+- Query `world.findPath`, `world.isWalkableAt`, `world.heightAt` and `world.sampleVerticalSpanAt` over the loaded finest ground.
+- `world.dispose()` unloads every tile and releases GPU resources.
 
 ### Bevy 0.20.1
 
-- `AshfoxAssetsPlugin` registers async `AssetLoader`s for `manifest.json`, `.world.json`, and `.meta.json` and tracks states via `AshfoxAssetTracker` (`Pending`, `Ready`, `Failed`, `Cancelled`).
+- `AshfoxAssetsPlugin` registers async `AssetLoader`s for `manifest.json` and `current.json` and tracks states via `AshfoxAssetTracker` (`Pending`, `Ready`, `Failed`, `Cancelled`).
 - `AshfoxOriginPlugin` rebases floating origins with `GridCell` and `f64` `CellLocalOffset`.
-- `AshfoxStreamingPlugin` builds a `WorldGrid` with `WorldGrid::from_world_manifest` and streams `Horizon -> Coarse -> Full` tiers with `TierRadii` hysteresis around `AshfoxStreamingAnchor` entities.
-- `AshfoxCollisionPlugin` runs neutral cell-local queries: `query_height_at`, `query_walkable_at`, `query_box_colliders_at`, and `query_subterranean_factor`.
+- `AshfoxRegionalPlugin` streams tiles around the observer. Use `AshfoxRegionalGround` to query height, walkability and underground spans where the finest tiles are visible.
 - Exiting `AshfoxWorldPhase::Active` despawns `DespawnOnExit(AshfoxWorldPhase::Active)` entities, clears `AshfoxInstanceMap`, bumps `AshfoxChangeQueue`'s generation, and drops pending streaming work.
 
 ## Limits
@@ -183,19 +182,7 @@ Quality-tier budgets are defined once in `LOOK_QUALITY_TIERS`:
 
 ### Bevy 0.20.1
 
-Default `AshfoxStreamingConfig` limits:
-
-| Field                   | Default                                        |
-| ----------------------- | ---------------------------------------------- |
-| `tier_radii`            | `[512/640 m, 256/320 m, 128/160 m]` (enter/leave) |
-| `max_in_flight_jobs`    | `4`                                            |
-| `max_in_flight_bytes`   | `32 MiB`                                       |
-| `max_cached_handles`    | `64`                                           |
-| `max_spawns_per_frame`  | `2`                                            |
-| `max_despawns_per_frame`| `4`                                            |
-| `max_child_ops_per_frame`| `8`                                           |
-| `frame_cpu_budget_us`   | `2,500 us`                                     |
-| `max_starvation_frames` | `16`                                           |
+`AshfoxRegionalConfig` defaults to six concurrent reads (8 MiB), two uploads per step (2 MiB), and 128 MiB for resident tiles and interiors.
 
 Default `GlbDecodeLimits` bounds: `64 MiB` raw GLB input, `32 MiB` JSON chunk, `64 MiB` single buffer view, `256 MiB` total decoded bytes, `65,536` bufferViews, and `65,536` accessors.
 

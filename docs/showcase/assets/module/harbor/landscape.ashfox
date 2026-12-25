@@ -1,0 +1,73 @@
+ashfox 1
+// The ground of the harbor town: a green coast under a high north ridge and a second peak to its
+// east. Landforms are placed for a terrain of (256m, 256m).
+module landscape {
+  import "std/world/terrain/landscapes" as coast;
+
+  export terrain harbor_coast {
+    base = 6m; relief = 1m; sea = 4m;
+    top = coast.meadow; soil = coast.earth; soil_depth = 0.5m;
+    rock = coast.rock; rock_slope = 1;
+    shore = coast.rock; shore_width = 5b; bed = coast.pebble_bed;
+    landform bay { kind = basin; at = (0m, 170m); radius = 180m; delta = 16m; }
+    // A dredged channel along the north shore: deep enough for a boat one block off the bank.
+    landform dredge_west { kind = basin; at = (-12m, 28m); radius = 9m; delta = 2.5m; }
+    landform dredge_inner { kind = basin; at = (-4m, 28m); radius = 9m; delta = 2.5m; }
+    landform dredge_middle { kind = basin; at = (4m, 28m); radius = 9m; delta = 2.5m; }
+    landform dredge_outer { kind = basin; at = (12m, 28m); radius = 9m; delta = 2.5m; }
+    landform dredge_east { kind = basin; at = (20m, 28m); radius = 9m; delta = 2.5m; }
+    landform pier_pool { kind = basin; at = (-9m, 41m); radius = 10m; delta = 2m; }
+    landform anchorage { kind = basin; at = (11m, 51m); radius = 15m; delta = 3m; }
+    landform west_pool { kind = basin; at = (-31m, 52m); radius = 17m; delta = 2m; }
+    landform west_hill { kind = ridge; at = (-56m, -104m); radius = 80m; delta = 10m; }
+    landform east_hill { kind = ridge; at = (48m, -104m); radius = 56m; delta = 8m; }
+    landform point { kind = ridge; at = (58m, 46m); radius = 40m; delta = 9m; }
+    landform head { kind = ridge; at = (48m, 70m); radius = 26m; delta = 9m; }
+    // The channel cuts into the western face of the lighthouse point.
+    landform cape_cut { kind = basin; at = (34m, 60m); radius = 13m; delta = 6m; }
+    landform cape_inlet { kind = basin; at = (41m, 71m); radius = 11m; delta = 5m; }
+    landform crag { kind = ridge; at = (-104m, -84m); radius = 20m; delta = 16m; }
+    // A low hill behind the shore, for a street that climbs.
+    landform rise { kind = ridge; at = (-4m, -52m); radius = 56m; delta = 6m; }
+    // Beyond the town, a broken northern ridge and a western headland above the stream.
+    landform north_ridge { kind = ridge; at = (-70m, -108m); radius = 34m; delta = 20m; }
+    landform north_spur { kind = ridge; at = (-98m, -97m); radius = 23m; delta = 9m; }
+    landform east_peak { kind = ridge; at = (40m, -108m); radius = 34m; delta = 12m; }
+    landform headland { kind = ridge; at = (-110m, -24m); radius = 28m; delta = 11m; }
+    // A shallow combe west of the middle gathers the stream that runs into the bay.
+    landform combe_head { kind = basin; at = (-40m, -56m); radius = 32m; delta = 2m; }
+    landform combe { kind = basin; at = (-50m, -18m); radius = 30m; delta = 2m; }
+    landform combe_mouth { kind = basin; at = (-52m, 20m); radius = 32m; delta = 2.5m; }
+    // The sea about the harbor: unlike basins, so that no shore runs as a ring.
+    landform sea_east { kind = basin; at = (468m, -64m); radius = 330m; delta = 16m; }
+    landform sea_northeast { kind = basin; at = (292m, -352m); radius = 292m; delta = 16m; }
+    landform sea_north { kind = basin; at = (-28m, -512m); radius = 372m; delta = 16m; }
+    landform sea_northwest { kind = basin; at = (-338m, -312m); radius = 268m; delta = 16m; }
+    landform sea_west { kind = basin; at = (-452m, -6m); radius = 346m; delta = 16m; }
+    landform sea_southwest { kind = basin; at = (-318m, 266m); radius = 300m; delta = 16m; }
+    landform sea_southeast { kind = basin; at = (344m, 262m); radius = 322m; delta = 16m; }
+    landform cove_north { kind = basin; at = (96m, -236m); radius = 96m; delta = 8m; }
+    landform cove_west { kind = basin; at = (-232m, -96m); radius = 84m; delta = 8m; }
+    // Reaches and headlands of the far shore.
+    landform reach_northeast { kind = basin; at = (566m, -452m); radius = 196m; delta = 16m; }
+    landform reach_northwest { kind = basin; at = (-206m, -704m); radius = 214m; delta = 16m; }
+    landform reach_west { kind = basin; at = (-704m, -204m); radius = 182m; delta = 16m; }
+    landform reach_east { kind = basin; at = (666m, 196m); radius = 170m; delta = 16m; }
+    landform head_north { kind = ridge; at = (196m, -694m); radius = 150m; delta = 12m; }
+    landform head_northwest { kind = ridge; at = (-540m, -430m); radius = 164m; delta = 13m; }
+    landform head_east { kind = ridge; at = (668m, -206m); radius = 128m; delta = 11m; }
+    landform head_west { kind = ridge; at = (-612m, 206m); radius = 140m; delta = 12m; }
+    // Open sea from the north round to the east, where the far hills stand as islands.
+    landform open_north { kind = basin; at = (348m, -2496m); radius = 2300m; delta = 16m; }
+    landform open_northeast { kind = basin; at = (2285m, -1805m); radius = 2750m; delta = 16m; }
+    landform open_east { kind = basin; at = (2287m, 220m); radius = 2100m; delta = 16m; }
+    landform offing_north { kind = basin; at = (300m, -8615m); radius = 8300m; delta = 16m; }
+    landform offing_northeast { kind = basin; at = (7396m, -6449m); radius = 9500m; delta = 16m; }
+    landform offing_east { kind = basin; at = (8736m, 1678m); radius = 8600m; delta = 16m; }
+    // Land across the water.
+    landform far_west { kind = ridge; at = (-1100m, 0m); radius = 300m; delta = 70m; }
+    landform far_northwest { kind = ridge; at = (-800m, -850m); radius = 350m; delta = 90m; }
+    landform far_north { kind = ridge; at = (150m, -1150m); radius = 300m; delta = 60m; }
+    landform far_northeast { kind = ridge; at = (900m, -700m); radius = 300m; delta = 75m; }
+  }
+}

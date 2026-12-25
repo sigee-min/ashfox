@@ -7,7 +7,7 @@ uniform mat4 uPrevViewProj;
 uniform float uWindTime;
 uniform float uWindPrevTime;
 uniform float uWindAmp;
-uniform float uWaveHeight;
+uniform float uWaveAmplitude;
 uniform float uWaveTime;
 uniform float uWavePrevTime;
 uniform float uIsWater;
@@ -46,9 +46,9 @@ vec3 ashfoxMotionDeform(vec3 localPos, vec2 uvCoord, float windTime, float waveT
     d.x += sway * uWindAmp * weight;
     d.z += cos(windTime * 1.5 + phase * 0.9) * uWindAmp * 0.55 * weight;
   }
-  if (uIsWater > 0.5 && uWaveHeight > 0.0001) {
+  if (uIsWater > 0.5 && uWaveAmplitude > 0.0001) {
     float wp = localPos.x * 0.45 + localPos.z * 0.37;
-    d.y += sin(waveTime * 1.6 + wp) * uWaveHeight * 0.35;
+    d.y += sin(waveTime * 1.6 + wp) * uWaveAmplitude;
   }
   return d;
 }
@@ -147,6 +147,7 @@ uniform float uPuddleCoverage;
 uniform float uReflectMask;
 uniform float uStaticAo;
 uniform float uAlphaTest;
+uniform float uFoliage;
 uniform float uHasMap;
 uniform sampler2D uMap;
 uniform float uHasRoughnessMap;
@@ -185,7 +186,7 @@ void main() {
   }
   float puddle = 0.0;
   float reflectMask = clamp(max(uReflectMask, uIsTransparent), 0.0, 1.0);
-  if (uAlphaTest > 0.0) {
+  if (uFoliage > 0.5) {
     rough = max(rough, 0.78);
     reflectMask = 0.0;
   } else if (uIsWater > 0.5) {
@@ -208,7 +209,7 @@ void main() {
   float pw = abs(vPrevClip.w) > 1e-6 ? vPrevClip.w : 1.0;
   vec2 motionUv = ((vPrevClip.xy / pw) - (vCurrClip.xy / cw)) * 0.5;
   float reactive = uForceReactive;
-  if (uAlphaTest > 0.0) reactive = max(reactive, 0.65);
+  if (uFoliage > 0.5) reactive = max(reactive, 0.65);
   else if (uIsTransparent > 0.5 || reflectMask > 0.5 || puddle > 0.35) reactive = max(reactive, 0.6);
   else if (emMask > 0.5) reactive = max(reactive, 0.35);
 
@@ -221,7 +222,7 @@ void main() {
 // @section idVert
 uniform float uWindTime;
 uniform float uWindAmp;
-uniform float uWaveHeight;
+uniform float uWaveAmplitude;
 uniform float uWaveTime;
 uniform float uIsWater;
 uniform highp sampler2D uCurrBoneTex;
@@ -250,9 +251,9 @@ void main() {
     localPos.x += sway * uWindAmp * weight;
     localPos.z += cos(uWindTime * 1.5 + phase * 0.9) * uWindAmp * 0.55 * weight;
   }
-  if (uIsWater > 0.5 && uWaveHeight > 0.0001) {
+  if (uIsWater > 0.5 && uWaveAmplitude > 0.0001) {
     float wp = position.x * 0.45 + position.z * 0.37;
-    localPos.y += sin(uWaveTime * 1.6 + wp) * uWaveHeight * 0.35;
+    localPos.y += sin(uWaveTime * 1.6 + wp) * uWaveAmplitude;
   }
   #ifdef USE_SKINNING
     mat4 bx = ashfoxIdFetchBone(uCurrBoneTex, int(skinIndex.x + 0.5));

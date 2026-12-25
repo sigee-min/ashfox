@@ -1,0 +1,76 @@
+/**
+ * The lamps and the emitters of the placements of a regional world, as its lighting and particles
+ * take them. What an archetype declares stands in blocks from its pivot and moves with a placement.
+ *
+ * Owner: three/core.
+ */
+import * as THREE from 'three';
+
+import type { RegionalHeader, RegionalLight, RegionalPlacement } from '../../spec/regionalIndex';
+import { regionalPlacementMatrix } from './regionalDraw';
+import type { WorldAmbientEmitter } from '../../spec/ambient';
+import type { AshfoxWorldLightFixture, AshfoxWorldNightLight } from './worldTypes';
+
+export interface RegionalFixtures {
+  readonly nightLights: readonly AshfoxWorldNightLight[];
+  readonly interiorLights: readonly AshfoxWorldNightLight[];
+  readonly subterraneanLights: readonly AshfoxWorldNightLight[];
+  readonly emitters: readonly WorldAmbientEmitter[];
+}
+
+const HELD = {
+  night: 'nightLights',
+  interior: 'interiorLights',
+  basement: 'subterraneanLights',
+} as const;
+
+export const regionalFixtures = (
+  header: RegionalHeader,
+  placements: readonly RegionalPlacement[],
+): RegionalFixtures => {
+  const lights: Record<(typeof HELD)[keyof typeof HELD], AshfoxWorldNightLight[]> = {
+    nightLights: [],
+    interiorLights: [],
+    subterraneanLights: [],
+  };
+  const emitters: WorldAmbientEmitter[] = [];
+  const matrix = new THREE.Matrix4();
+  const point = new THREE.Vector3();
+  const bm = header.blockMeters;
+  const moved = ([x, y, z]: RegionalLight['position']): [number, number, number] =>
+    point.set(x, y, z).multiplyScalar(bm).applyMatrix4(matrix).toArray();
+  for (const placement of placements) {
+    const design = header.archetypes[placement.archetype]!;
+    if (!design.lights && !design.emitters) continue;
+    regionalPlacementMatrix(header, { pivot: [0, 0] }, placement, matrix);
+    for (const { when, enclosure, position, fixture, ...light } of design.lights ?? []) {
+      let room: AshfoxWorldNightLight['enclosure'];
+      if (enclosure) {
+        const [a, b] = [moved(enclosure.min), moved(enclosure.max)];
+        room = {
+          min: [Math.min(a[0], b[0]), Math.min(a[1], b[1]), Math.min(a[2], b[2])],
+          max: [Math.max(a[0], b[0]), Math.max(a[1], b[1]), Math.max(a[2], b[2])],
+        };
+      }
+      lights[HELD[when]].push({
+        ...light,
+        id: `${placement.id}/${light.id}`,
+        fixture: fixture as AshfoxWorldLightFixture,
+        position: moved(position),
+        ...(room ? { enclosure: room } : {}),
+      });
+    }
+    for (const { preset, position, radius } of design.emitters ?? []) {
+      emitters.push({
+        preset,
+        shape: 'point',
+        position: moved(position),
+        ...(radius === undefined ? {} : { radius }),
+        rateScale: 1,
+        seed: placement.id,
+        stageMask: 15,
+      });
+    }
+  }
+  return { ...lights, emitters };
+};

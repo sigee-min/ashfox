@@ -12,6 +12,7 @@ import { bindPomTier, refreshPomTier, type BindWorldPomOptions } from './worldPo
 import * as THREE from 'three';
 import { LOOK_QUALITY_TIERS, type LookQualitySpec } from '../../spec/look';
 import { TERRAIN_ATLAS_VERSION, validPomDepth } from '../../spec/surface';
+import { setArraySurface, type ArraySurface } from './arraySurface';
 import {
   MAX_ASHFOX_SURFACE_LAYERS,
   threeAdapter,
@@ -38,8 +39,7 @@ import {
   type AshfoxTerrainSurfaceLayerMeta,
 } from './worldSurface';
 import {
-  MAX_ASHFOX_EMISSIVE_LAYERS,
-  packTerrainEmissiveUniforms,
+  packTerrainLayerEmission,
   checkTerrainAtlasGrid,
   type AshfoxTerrainArrayMeta,
   type AshfoxTerrainEmissiveLayer,
@@ -51,19 +51,21 @@ interface EmissiveArraySampling {
   readonly uvTransform?: THREE.Matrix3;
 }
 
-interface AshfoxTerrainArrayBundle {
+export interface AshfoxTerrainArrayBundle {
   readonly key?: string;
   readonly pomDepthM: readonly number[];
-  readonly base: THREE.DataArrayTexture;
-  readonly ormh: THREE.DataArrayTexture | null;
-  readonly normal: THREE.DataArrayTexture | null;
+  readonly base: THREE.Texture;
+  readonly ormh: THREE.Texture | null;
+  readonly normal: THREE.Texture | null;
   readonly uvScale: number;
   readonly emissiveSampling?: EmissiveArraySampling;
   readonly scatterGrid?: readonly [number, number];
   readonly normalScale?: THREE.Vector2;
-  readonly emissiveLayers: readonly AshfoxTerrainEmissiveLayer[];
+  readonly emissiveLayers: readonly Pick<
+    AshfoxTerrainEmissiveLayer,
+    'layer' | 'rgb' | 'intensity'
+  >[];
   readonly surfaceLayers?: readonly THREE.Vector4[];
-  readonly layerRemap?: Float32Array;
 }
 
 export interface LeafArrayBinding {
@@ -77,7 +79,6 @@ export interface LeafArrayBinding {
   readonly hasMetal: boolean;
   readonly hasAo: boolean;
   readonly aoIntensity: number;
-  readonly layerRemap?: Float32Array;
 }
 
 interface ScatterGridSpec {
@@ -94,7 +95,6 @@ interface ScatterArrayBundle {
   readonly emissiveSampling?: EmissiveArraySampling;
   readonly normalScale: THREE.Vector2;
   readonly key: string;
-  readonly layerRemap?: Float32Array;
 }
 
 interface RendererSlotState {
@@ -141,7 +141,7 @@ const rendererTrackers = new WeakMap<THREE.WebGLRenderer, RendererContextTracker
 const disposedRenderers = new WeakSet<THREE.WebGLRenderer>();
 
 const globalTerrainArrayCache = new WeakMap<object, Map<string, THREE.DataArrayTexture>>();
-const slotRecords = new WeakMap<THREE.DataArrayTexture, TerrainArrayUploadRecord>();
+const slotRecords = new WeakMap<THREE.Texture, TerrainArrayUploadRecord>();
 const materialBundles = new WeakMap<THREE.Material, AshfoxTerrainArrayBundle>();
 const leafArrayBundles = new WeakMap<THREE.Material, LeafArrayBinding>();
 const scatterArrayBundles = new WeakMap<THREE.Material, ScatterArrayBundle>();
@@ -552,7 +552,7 @@ function rebindClonedLampMaterial(
 
 function uploadMaterialArraySlots(
   mat: THREE.Material,
-  uploadTex: (tex: THREE.DataArrayTexture | null | undefined) => void,
+  uploadTex: (tex: THREE.Texture | null | undefined) => void,
   worldRoot?: THREE.Object3D | null,
 ): void {
   rebindClonedLampMaterial(mat, worldRoot);
@@ -583,8 +583,8 @@ export function uploadTerrainArrayTextures(
   meshes?: readonly THREE.Mesh[],
 ): void {
   if (typeof renderer?.getContext !== 'function') return;
-  const seen = new Set<THREE.DataArrayTexture>();
-  const uploadTex = (tex: THREE.DataArrayTexture | null | undefined) => {
+  const seen = new Set<THREE.Texture>();
+  const uploadTex = (tex: THREE.Texture | null | undefined) => {
     if (!tex || seen.has(tex)) return;
     seen.add(tex);
     const rec = slotRecords.get(tex);
@@ -662,167 +662,25 @@ function bindSlotDispose(
   record.handle.texture.addEventListener('dispose', onDispose);
 }
 
-export interface ExternalTerrainArraysBinding {
-  readonly base: THREE.DataArrayTexture;
-  readonly mr: THREE.DataArrayTexture;
-  readonly normal: THREE.DataArrayTexture;
-  readonly cols: number;
-  readonly rows: number;
-  readonly layerCount: number;
-  readonly tilePx: number;
-  readonly layerMap?: readonly number[];
-  readonly remapTable?: Float32Array;
+export interface ArrayMaterialBinding {
+  readonly bundle: AshfoxTerrainArrayBundle;
+  /** What a material of this array is compiled with. */
+  readonly defines: Record<string, number | string>;
+  readonly surface: ArraySurface;
 }
 
-export interface LoadedTerrainArraysLike {
-  readonly descriptor: {
-    readonly sourceCols: number;
-    readonly sourceRows: number;
-    readonly tilePx: number;
-    readonly layerCount: number;
-    readonly layerMap: readonly number[];
-    readonly slots: readonly { readonly sourcePath: string }[];
-  };
-  readonly textures: {
-    readonly base: THREE.DataArrayTexture;
-    readonly mr: THREE.DataArrayTexture;
-    readonly normal: THREE.DataArrayTexture;
-  };
-  readonly dispose: () => void;
-}
+/** The array materials of a root, by the name their `ashfoxArray` extra gives. */
+const arrayMaterials = new WeakMap<THREE.Object3D, Map<string, ArrayMaterialBinding>>();
 
-export type TerrainArraysLoaderFn = (options: {
-  readonly renderer: THREE.WebGLRenderer;
-  readonly delivery: unknown;
-  readonly transcoderJsUrl?: string;
-  readonly transcoderWasmUrl?: string;
-  readonly maxWorkers?: number;
-  readonly signal?: AbortSignal;
-}) => Promise<LoadedTerrainArraysLike>;
-
-let boundTerrainArraysLoader: TerrainArraysLoaderFn | null = null;
-
-/** Binds the Layer 3 compressed KTX2 terrain array loader for default world loading. */
-export function bindTerrainArraysLoader(loader: TerrainArraysLoaderFn): void {
-  boundTerrainArraysLoader = loader;
-}
-
-export function getTerrainArraysLoader(): TerrainArraysLoaderFn | null {
-  return boundTerrainArraysLoader;
-}
-
-const buildLayerRemapUniform = (
-  layerMap: readonly number[] | undefined,
-  cols: number,
-  rows: number,
-): Float32Array | undefined => {
-  if (!layerMap) return undefined;
-  const capacity = cols * rows;
-  if (layerMap.length === capacity && layerMap.every((src, i) => src === i)) return undefined;
-  const table = new Float32Array(Math.ceil(MAX_ASHFOX_SURFACE_LAYERS / 4) * 4);
-  for (let i = 0; i < layerMap.length; i += 1) {
-    const src = layerMap[i]!;
-    if (src >= 0 && src < table.length) table[src] = i;
-  }
-  return table;
-};
-
-const getExternalTerrainArrays = (
-  worldRoot: THREE.Object3D | null | undefined,
-): ExternalTerrainArraysBinding | undefined =>
-  (worldRoot?.userData as { __ashfoxExtTerrainArr?: ExternalTerrainArraysBinding } | undefined)
-    ?.__ashfoxExtTerrainArr;
-
-/** Attaches pre-uploaded compressed KTX2 terrain arrays to `worldRoot` before chunk binding. */
-export function registerExternalTerrainArrays(
+/** Makes materials whose extras name `name` sample these arrays below `worldRoot`. */
+export function registerArrayMaterials(
   worldRoot: THREE.Object3D,
-  binding: ExternalTerrainArraysBinding,
+  name: string,
+  binding: ArrayMaterialBinding,
 ): void {
-  const remapTable =
-    binding.remapTable ?? buildLayerRemapUniform(binding.layerMap, binding.cols, binding.rows);
-  const ud = worldRoot.userData as { __ashfoxExtTerrainArr?: ExternalTerrainArraysBinding };
-  ud.__ashfoxExtTerrainArr = remapTable ? { ...binding, remapTable } : binding;
+  const named = arrayMaterials.get(worldRoot) ?? new Map<string, ArrayMaterialBinding>();
+  arrayMaterials.set(worldRoot, named.set(name, binding));
 }
-
-export const REMAP_VEC4_LEN = Math.ceil(MAX_ASHFOX_SURFACE_LAYERS / 4);
-
-export const makeRemapGlslHelper = (uniformName: string, fnName: string): string =>
-  `uniform vec4 ${uniformName}[${REMAP_VEC4_LEN}];\n` +
-  `float ${fnName}(float srcLayer) {\n` +
-  `  int i = clamp(int(floor(srcLayer + 0.5)), 0, ${MAX_ASHFOX_SURFACE_LAYERS - 1});\n` +
-  `  return ${uniformName}[i / 4][i % 4];\n` +
-  `}\n`;
-
-const patchTerrainLayerRemap = (
-  shader: THREE.WebGLProgramParametersWithUniforms,
-  frag: string,
-  layerRemap: Float32Array,
-): string => {
-  shader.uniforms.uAshfoxLayerRemap = { value: layerRemap };
-  let out = frag
-    .replace(
-      'float(textureSize(uAshfoxTerrainBaseArr, 0).z - 1)',
-      'float(ASHFOX_SURFACE_LAYER_CAPACITY - 1)',
-    )
-    .replaceAll(
-      'textureGrad(uAshfoxTerrainBaseArr, vec3(ashfoxSampleUv, ashfoxArrLayer)',
-      'textureGrad(uAshfoxTerrainBaseArr, vec3(ashfoxSampleUv, ashfoxMapArrLayer(ashfoxArrLayer))',
-    )
-    .replaceAll(
-      'textureGrad(uAshfoxTerrainBaseArr, vec3(ashfoxTapUv0, ashfoxArrLayer)',
-      'textureGrad(uAshfoxTerrainBaseArr, vec3(ashfoxTapUv0, ashfoxMapArrLayer(ashfoxArrLayer))',
-    )
-    .replaceAll(
-      'textureGrad(uAshfoxTerrainBaseArr, vec3(ashfoxTapUv1, ashfoxArrLayer)',
-      'textureGrad(uAshfoxTerrainBaseArr, vec3(ashfoxTapUv1, ashfoxMapArrLayer(ashfoxArrLayer))',
-    )
-    .replaceAll(
-      'textureGrad(uAshfoxTerrainBaseArr, vec3(ashfoxTapUv2, ashfoxArrLayer)',
-      'textureGrad(uAshfoxTerrainBaseArr, vec3(ashfoxTapUv2, ashfoxMapArrLayer(ashfoxArrLayer))',
-    )
-    .replaceAll(
-      'textureGrad(uAshfoxTerrainOrmhArr, vec3(uv, layer)',
-      'textureGrad(uAshfoxTerrainOrmhArr, vec3(uv, ashfoxMapArrLayer(layer))',
-    )
-    .replaceAll(
-      'textureLod(uAshfoxTerrainOrmhArr, vec3(uv, float(layerIdx)), 0.0)',
-      'textureLod(uAshfoxTerrainOrmhArr, vec3(uv, ashfoxMapArrLayer(float(layerIdx))), 0.0)',
-    )
-    .replaceAll(
-      'textureLod(uAshfoxTerrainOrmhArr, vec3(uv, layer), 0.0).a',
-      'textureLod(uAshfoxTerrainOrmhArr, vec3(uv, ashfoxMapArrLayer(layer)), 0.0).a',
-    )
-    .replaceAll(
-      'texelFetch(uAshfoxTerrainOrmhArr, ivec3(coord, int(layer)), 0).a',
-      'texelFetch(uAshfoxTerrainOrmhArr, ivec3(coord, int(ashfoxMapArrLayer(layer))), 0).a',
-    )
-    .replaceAll(
-      'textureGrad(uAshfoxTerrainNormArr, vec3(uv, layer)',
-      'textureGrad(uAshfoxTerrainNormArr, vec3(uv, ashfoxMapArrLayer(layer))',
-    )
-    .replaceAll(
-      'textureGrad(uAshfoxTerrainNormArr, vec3(ashfoxSampleUv, ashfoxArrLayer)',
-      'textureGrad(uAshfoxTerrainNormArr, vec3(ashfoxSampleUv, ashfoxMapArrLayer(ashfoxArrLayer))',
-    )
-    .replaceAll(
-      'textureGrad(uAshfoxTerrainNormArr, vec3(ashfoxTapUv0, ashfoxArrLayer)',
-      'textureGrad(uAshfoxTerrainNormArr, vec3(ashfoxTapUv0, ashfoxMapArrLayer(ashfoxArrLayer))',
-    )
-    .replaceAll(
-      'textureGrad(uAshfoxTerrainNormArr, vec3(ashfoxTapUv1, ashfoxArrLayer)',
-      'textureGrad(uAshfoxTerrainNormArr, vec3(ashfoxTapUv1, ashfoxMapArrLayer(ashfoxArrLayer))',
-    )
-    .replaceAll(
-      'textureGrad(uAshfoxTerrainNormArr, vec3(ashfoxTapUv2, ashfoxArrLayer)',
-      'textureGrad(uAshfoxTerrainNormArr, vec3(ashfoxTapUv2, ashfoxMapArrLayer(ashfoxArrLayer))',
-    )
-    .replaceAll(
-      'textureGrad(uAshfoxTerrainBaseArr, vec3(ashfoxEmLocal, ashfoxEmLayer)',
-      'textureGrad(uAshfoxTerrainBaseArr, vec3(ashfoxEmLocal, ashfoxMapArrLayer(ashfoxEmLayer))',
-    );
-  out = makeRemapGlslHelper('uAshfoxLayerRemap', 'ashfoxMapArrLayer') + out;
-  return out;
-};
 
 function buildAshfoxArrayTex(
   image: ReturnType<typeof terrainImage> | undefined,
@@ -926,7 +784,6 @@ function patchTerrainProgram(
   const { waterTuning, quality } = settings;
   const depth = new Float32Array(Math.ceil(MAX_ASHFOX_SURFACE_LAYERS / 4) * 4);
   depth.set(bundle.pomDepthM);
-  const packedEmissive = packTerrainEmissiveUniforms(bundle.emissiveLayers);
   const surfaceLayers = bundle.surfaceLayers ?? packTerrainSurfaceLayerUniforms();
   Object.assign(shader.uniforms, {
     uAshfoxTerrainBaseArr: { value: bundle.base },
@@ -937,17 +794,11 @@ function patchTerrainProgram(
     uAshfoxPomDepth: { value: depth },
     ...pomUniforms(settings),
     uAshfoxTerrainUvScale: { value: bundle.uvScale },
-    uAshfoxEmissiveCount: { value: bundle.emissiveSampling ? 0 : packedEmissive.count },
-    uAshfoxEmissiveLayers: { value: Array.from(packedEmissive.layers) },
-    uAshfoxEmissiveColors: {
-      value: Array.from(
-        { length: MAX_ASHFOX_EMISSIVE_LAYERS },
-        (_, i) =>
-          new THREE.Vector3(
-            packedEmissive.colors[i * 3]!,
-            packedEmissive.colors[i * 3 + 1]!,
-            packedEmissive.colors[i * 3 + 2]!,
-          ),
+    // An emissive map says where a world glows; the layers say so otherwise.
+    uAshfoxLayerEmission: {
+      value: packTerrainLayerEmission(
+        bundle.emissiveSampling ? [] : bundle.emissiveLayers,
+        bundle.pomDepthM.length,
       ),
     },
     uAshfoxSurfaceLayers: { value: surfaceLayers },
@@ -985,9 +836,6 @@ function patchTerrainProgram(
     shader.uniforms.normalScale = { value: bundle.normalScale ?? new THREE.Vector2(1, 1) };
   }
   shader.vertexShader = vert;
-  if (bundle.layerRemap) {
-    frag = patchTerrainLayerRemap(shader, frag, bundle.layerRemap);
-  }
   shader.fragmentShader = settings.hasAerialWetness
     ? '#define ASHFOX_HAS_AERIAL_WETNESS\n' + frag
     : frag;
@@ -1162,15 +1010,7 @@ export function patchLeafDepthShader(
     '#include <begin_vertex>',
     '#include <begin_vertex>\nvAshfoxLeafUv = uv;',
   );
-  const pars = leaf.layerRemap
-    ? makeRemapGlslHelper('uAshfoxLeafLayerRemap', 'ashfoxMapLeafLayer') +
-      LEAF_ARRAY_FOLIAGE_PARS.replace(
-        'textureLod(uAshfoxLeafBaseArr, vec3(localUv, layer), level)',
-        'textureLod(uAshfoxLeafBaseArr, vec3(localUv, ashfoxMapLeafLayer(layer)), level)',
-      )
-    : LEAF_ARRAY_FOLIAGE_PARS;
-  if (leaf.layerRemap) shader.uniforms.uAshfoxLeafLayerRemap = { value: leaf.layerRemap };
-  shader.fragmentShader = `${pars}\n${shader.fragmentShader}`.replace(
+  shader.fragmentShader = `${LEAF_ARRAY_FOLIAGE_PARS}\n${shader.fragmentShader}`.replace(
     '#include <map_fragment>',
     '#include <map_fragment>\ndiffuseColor *= ashfoxLeafFoliageSample(vAshfoxLeafUv);',
   );
@@ -1184,13 +1024,12 @@ function patchLeafArrayShader(
   if (!leaf.ormh) return;
   shader.uniforms.uAshfoxLeafOrmhArr = { value: leaf.ormh };
   shader.uniforms.uAshfoxLeafAoIntensity = { value: leaf.aoIntensity };
-  const layerExpr = leaf.layerRemap ? 'ashfoxMapLeafLayer(ashfoxLeafLayer)' : 'ashfoxLeafLayer';
   const sampleOrmh =
     'vec2 ashfoxLeafCell = clamp(floor(vAshfoxLeafUv * uAshfoxLeafGrid), vec2(0.0), uAshfoxLeafGrid - 1.0);\n' +
     'float ashfoxLeafLayer = ashfoxLeafCell.y * uAshfoxLeafGrid.x + ashfoxLeafCell.x;\n' +
     'vec2 ashfoxLeafLocal = vAshfoxLeafUv * uAshfoxLeafGrid - ashfoxLeafCell;\n' +
     'vec2 ashfoxLeafGridUv = vAshfoxLeafUv * uAshfoxLeafGrid;\n' +
-    `vec4 ashfoxLeafOrmh = textureGrad(uAshfoxLeafOrmhArr, vec3(ashfoxLeafLocal, ${layerExpr}), dFdx(ashfoxLeafGridUv), dFdy(ashfoxLeafGridUv));\n`;
+    `vec4 ashfoxLeafOrmh = textureGrad(uAshfoxLeafOrmhArr, vec3(ashfoxLeafLocal, ashfoxLeafLayer), dFdx(ashfoxLeafGridUv), dFdy(ashfoxLeafGridUv));\n`;
   shader.fragmentShader =
     `uniform highp sampler2DArray uAshfoxLeafOrmhArr;\nuniform float uAshfoxLeafAoIntensity;\n${shader.fragmentShader}`
       .replace(
@@ -1225,32 +1064,6 @@ interface ResolvedConsumerArrays {
   readonly tilePx: number;
   readonly baseRec: TerrainArrayUploadRecord | null;
   readonly ormhRec: TerrainArrayUploadRecord | null;
-  readonly layerRemap?: Float32Array;
-}
-
-function fromExternalConsumerArrays(
-  ext: ExternalTerrainArraysBinding,
-  ormhSrc: THREE.Texture | null | undefined,
-  normSrc: THREE.Texture | null | undefined,
-  expectedGrid?: readonly [number, number],
-): ResolvedConsumerArrays | null {
-  if (expectedGrid && (ext.cols !== expectedGrid[0] || ext.rows !== expectedGrid[1])) {
-    return null;
-  }
-  return {
-    baseTex: ext.base,
-    ormhTex: ormhSrc ? ext.mr : null,
-    normTex: normSrc ? ext.normal : null,
-    baseKey: `ext:${ext.base.uuid}`,
-    ormhKey: ormhSrc ? `ext:${ext.mr.uuid}` : '',
-    normKey: normSrc ? `ext:${ext.normal.uuid}` : '',
-    cols: ext.cols,
-    rows: ext.rows,
-    tilePx: ext.tilePx,
-    baseRec: null,
-    ormhRec: null,
-    ...(ext.remapTable ? { layerRemap: ext.remapTable } : {}),
-  };
 }
 
 function resolveConsumerArrays(
@@ -1260,8 +1073,6 @@ function resolveConsumerArrays(
   normSrc: THREE.Texture | null | undefined,
   expectedGrid?: readonly [number, number],
 ): ResolvedConsumerArrays | null {
-  const ext = getExternalTerrainArrays(worldRoot);
-  if (ext) return fromExternalConsumerArrays(ext, ormhSrc, normSrc, expectedGrid);
   const baseRec = findMatchingArraySlot(worldRoot, 'terrain_base', std.map, true);
   if (!baseRec) return null;
   if (
@@ -1319,7 +1130,6 @@ function bindLeafBlockArray(
     hasMetal,
     hasAo,
     aoIntensity: std.aoMapIntensity,
-    ...(resolved.layerRemap ? { layerRemap: resolved.layerRemap } : {}),
   };
   leafArrayBundles.set(std, leaf);
   (std.userData as { __ashfoxLeafArrKey?: string }).__ashfoxLeafArrKey = leaf.key;
@@ -1386,17 +1196,13 @@ function patchScatterArrayShader(
     'vAshfoxScT = normalize(transformedTangent);\n' +
     'vAshfoxScB = normalize(cross(transformedNormal, vAshfoxScT)) * tangent.w;\n' +
     '#endif\n';
-  const scLayerExpr = bundle.layerRemap ? 'ashfoxMapScLayer(ashfoxScLayer)' : 'ashfoxScLayer';
-  const emLayerExpr = bundle.layerRemap ? 'ashfoxMapScLayer(ashfoxEmLayer)' : 'ashfoxEmLayer';
   const fragPars =
     constants +
-    (bundle.layerRemap ? makeRemapGlslHelper('uAshfoxScLayerRemap', 'ashfoxMapScLayer') : '') +
     'uniform highp sampler2DArray uAshfoxScBaseArr;\n' +
     'uniform highp sampler2DArray uAshfoxScOrmhArr;\n' +
     'uniform highp sampler2DArray uAshfoxScNormArr;\n' +
     '#ifndef USE_NORMALMAP_TANGENTSPACE\nuniform vec2 normalScale;\n#endif\n' +
     'flat in vec2 vAshfoxScDelta;\nin vec2 vAshfoxScMapUv;\n#ifdef USE_TANGENT\nvarying vec3 vAshfoxScT;\nvarying vec3 vAshfoxScB;\n#endif\n';
-  if (bundle.layerRemap) shader.uniforms.uAshfoxScLayerRemap = { value: bundle.layerRemap };
   const mapBody =
     'vec2 ashfoxScUv = (vAshfoxScMapUv * ASHFOX_SC_SRC + vAshfoxScDelta) / ASHFOX_SC_PCK;\n' +
     'vec2 ashfoxScCell = clamp(floor(ashfoxScUv * ASHFOX_SC_PCK), vec2(0.0), ASHFOX_SC_PCK - 1.0);\n' +
@@ -1405,10 +1211,10 @@ function patchScatterArrayShader(
     'vec2 ashfoxScGradUv = vAshfoxScMapUv * ASHFOX_SC_SRC;\n' +
     'vec2 ashfoxScDx = dFdx(ashfoxScGradUv);\n' +
     'vec2 ashfoxScDy = dFdy(ashfoxScGradUv);\n' +
-    `vec4 ashfoxScBase = textureGrad(uAshfoxScBaseArr, vec3(ashfoxScLocal, ${scLayerExpr}), ashfoxScDx, ashfoxScDy);\n` +
+    `vec4 ashfoxScBase = textureGrad(uAshfoxScBaseArr, vec3(ashfoxScLocal, ashfoxScLayer), ashfoxScDx, ashfoxScDy);\n` +
     'diffuseColor *= ashfoxScBase;\n' +
     (bundle.ormh
-      ? `vec4 ashfoxScOrmh = textureGrad(uAshfoxScOrmhArr, vec3(ashfoxScLocal, ${scLayerExpr}), ashfoxScDx, ashfoxScDy);\n`
+      ? `vec4 ashfoxScOrmh = textureGrad(uAshfoxScOrmhArr, vec3(ashfoxScLocal, ashfoxScLayer), ashfoxScDx, ashfoxScDy);\n`
       : '');
   shader.vertexShader = (vertPars + shader.vertexShader).replace('#include <uv_vertex>', vertBody);
   let frag = (fragPars + shader.fragmentShader).replace('#include <map_fragment>', mapBody);
@@ -1427,7 +1233,7 @@ function patchScatterArrayShader(
     frag = frag.replace(
       '#include <normal_fragment_maps>',
       '#ifdef USE_TANGENT\n' +
-        `vec3 ashfoxScMapN = textureGrad(uAshfoxScNormArr, vec3(ashfoxScLocal, ${scLayerExpr}), ashfoxScDx, ashfoxScDy).xyz * 2.0 - 1.0;\n` +
+        `vec3 ashfoxScMapN = textureGrad(uAshfoxScNormArr, vec3(ashfoxScLocal, ashfoxScLayer), ashfoxScDx, ashfoxScDy).xyz * 2.0 - 1.0;\n` +
         'ashfoxScMapN.xy *= normalScale;\n' +
         'normal = normalize(mat3(normalize(vAshfoxScT), normalize(vAshfoxScB), normal) * ashfoxScMapN);\n' +
         '#endif\n',
@@ -1442,7 +1248,7 @@ function patchScatterArrayShader(
       'uAshfoxScBaseArr',
       'ashfoxScBase.rgb',
       '(uAshfoxEmissiveUvTransform * vec3(ashfoxScUv, 1.0)).xy',
-    ).frag.replaceAll('vec3(ashfoxEmLocal, ashfoxEmLayer)', `vec3(ashfoxEmLocal, ${emLayerExpr})`);
+    ).frag;
   }
   shader.fragmentShader = frag;
 }
@@ -1470,7 +1276,6 @@ function bindScatterGridArray(
     emissiveSampling,
     normalScale: std.normalScale.clone(),
     key: `${resolved.baseKey}|${resolved.ormhKey}|${resolved.normKey}|${emissiveSamplingKey(emissiveSampling)}|${JSON.stringify(grid)}`,
-    ...(resolved.layerRemap ? { layerRemap: resolved.layerRemap } : {}),
   };
   scatterArrayBundles.set(std, bundle);
   delete ud.ashfoxScatterGrid;
@@ -1552,27 +1357,7 @@ function resolveTerrainArrayTriple(
   base: THREE.DataArrayTexture;
   ormhTex: THREE.DataArrayTexture | null;
   normTex: THREE.DataArrayTexture | null;
-  layerRemap?: Float32Array;
 } | null {
-  const ext = getExternalTerrainArrays(worldRoot);
-  if (ext) {
-    if (ext.tilePx !== meta.tilePx || ext.cols !== meta.cols || ext.rows !== meta.rows) {
-      throw new Error(
-        `External terrain arrays mismatch: ${ext.cols}x${ext.rows}@${ext.tilePx} !== ${meta.cols}x${meta.rows}@${meta.tilePx}`,
-      );
-    }
-    if (ext.layerCount !== meta.layerCount && !ext.remapTable) {
-      throw new Error(
-        `External terrain arrays require layerMap when layerCount ${ext.layerCount} !== ${meta.layerCount}`,
-      );
-    }
-    return {
-      base: ext.base,
-      ormhTex: ext.mr,
-      normTex: ext.normal,
-      ...(ext.remapTable ? { layerRemap: ext.remapTable } : {}),
-    };
-  }
   const base = buildAshfoxArrayTex(
     terrainImage(std.map!, meta),
     meta,
@@ -1605,6 +1390,24 @@ function resolveTerrainArrayTriple(
   return { base, ormhTex, normTex };
 }
 
+/** Binds a material to the array its extras name, which the world registered. */
+function bindNamedArray(
+  std: THREE.MeshStandardMaterial,
+  name: string,
+  worldRoot: THREE.Object3D | null,
+  options: BindWorldPomOptions | undefined,
+): THREE.Material {
+  // A clone of a bound material carries its program; patching that again would not compile.
+  if ((std.userData as { __ashfoxPomBound?: boolean }).__ashfoxPomBound) return std;
+  const held = worldRoot && arrayMaterials.get(worldRoot)?.get(name);
+  if (!held) throw new Error(`Regional world: no ${name} array for the material ${std.name}`);
+  const physical = terrainPhysicalMaterial(std);
+  physical.defines = { ...physical.defines, ...held.defines };
+  setArraySurface(physical, held.surface);
+  installTerrainBundleHooks(physical, worldRoot, held.bundle, options);
+  return physical;
+}
+
 function bindWorldMaterialPom(
   mat: THREE.Material,
   worldRoot: THREE.Object3D | null,
@@ -1621,6 +1424,8 @@ function bindWorldMaterialPom(
     installTerrainBundleHooks(std, worldRoot, cachedBundle, options);
     return std;
   }
+  const name = (std.userData as { ashfoxArray?: string }).ashfoxArray;
+  if (name) return bindNamedArray(std, name, worldRoot, options);
   const meta = (
     std.userData as {
       ashfoxTerrainArray?: AshfoxTerrainArrayMeta & {
@@ -1647,7 +1452,7 @@ function bindWorldMaterialPom(
     (std.userData as { __ashfoxNormalTex?: THREE.Texture } | undefined)?.__ashfoxNormalTex;
   const triple = resolveTerrainArrayTriple(std, normalSrc, meta, worldRoot, protectedResources);
   if (!triple) return mat;
-  const { base, ormhTex, normTex, layerRemap } = triple;
+  const { base, ormhTex, normTex } = triple;
   const emissiveSampling = readEmissiveSampling(std, std.map, [meta.cols, meta.rows]);
   const bundleKey = `${base.uuid}|${ormhTex?.uuid ?? ''}|${normTex?.uuid ?? ''}|${emissiveSamplingKey(emissiveSampling)}|s:${meta.scatter ? `${meta.cols}x${meta.rows}` : ''}`;
   const bundle: AshfoxTerrainArrayBundle = {
@@ -1666,10 +1471,11 @@ function bindWorldMaterialPom(
       meta.hasBasinPotential === true || meta.atlasVersion === TERRAIN_ATLAS_VERSION,
       worldRoot,
     ),
-    ...(layerRemap ? { layerRemap } : {}),
   };
   const physical = terrainPhysicalMaterial(std);
   saveTerrainUvKey(std, physical);
+  // The tables of the program are as long as the layers, which keeps it within uniform limits.
+  physical.defines = { ...physical.defines, ASHFOX_SURFACE_LAYER_CAPACITY: depths.length };
   if (meta.scatter)
     physical.defines = {
       ...physical.defines,
@@ -1712,6 +1518,11 @@ function bindDeferredArrayConsumers(
   }
 }
 
+const asksForTerrainArray = (mat: THREE.Material): boolean => {
+  const extras = mat.userData as { ashfoxArray?: string; ashfoxTerrainArray?: unknown };
+  return Boolean(extras.ashfoxTerrainArray || extras.ashfoxArray);
+};
+
 /** Binds atlas relief, terrain array POM and physical surface optics, excluding horizon nodes. */
 export function bindWorldRootPom(
   root: THREE.Object3D,
@@ -1729,8 +1540,7 @@ export function bindWorldRootPom(
     for (const mat of Array.isArray(mesh.material) ? mesh.material : [mesh.material]) {
       if (!mat) continue;
       const surface = atlasSurface(mat);
-      const isTerrain =
-        !surface && Boolean((mat.userData as { ashfoxTerrainArray?: unknown }).ashfoxTerrainArray);
+      const isTerrain = !surface && asksForTerrainArray(mat);
       if (isExcl || !isTerrain) {
         const std = mat as THREE.MeshStandardMaterial;
         for (const slot of TERRAIN_ATLAS_SLOTS) {

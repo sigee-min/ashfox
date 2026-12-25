@@ -1,4 +1,4 @@
-import type { WorldLightBakeSpec } from './worldManifest.ts';
+import type { WorldLightBakeSpec } from './lightBake.ts';
 
 type LinearRgb = readonly [number, number, number];
 const rgb = (r: number, g: number, b: number): LinearRgb => Object.freeze([r, g, b]);
@@ -32,7 +32,11 @@ export const ASHFOX_WATER_COMPOSITE_LAYER = 2;
 const WATER_TUNING_DATA = {
   defaultFlowSpeed: 1.0,
   defaultClarity: 0.7,
-  defaultWaveHeight: 1.0,
+  defaultWaveLengthM: 13.5,
+  defaultWaveAmplitudeM: 0.032,
+  defaultWaveSteepness: 0.54,
+  defaultRippleSlope: 0.065,
+  defaultFlowSpeedMps: 0.45,
   defaultRefraction: 0.5,
   defaultFoamStrength: 0.65,
   defaultCausticsStrength: 0.45,
@@ -105,7 +109,7 @@ export type WaterTuningSpec = typeof WORLD_WATER_TUNING;
 export const WORLD_WATER_DEFAULT_SETTINGS = Object.freeze({
   flowSpeed: WORLD_WATER_TUNING.defaultFlowSpeed,
   clarity: WORLD_WATER_TUNING.defaultClarity,
-  waveHeight: WORLD_WATER_TUNING.defaultWaveHeight,
+  waveAmplitude: WORLD_WATER_TUNING.defaultWaveAmplitudeM,
   refraction: WORLD_WATER_TUNING.defaultRefraction,
   foamStrength: WORLD_WATER_TUNING.defaultFoamStrength,
   causticsStrength: WORLD_WATER_TUNING.defaultCausticsStrength,
@@ -151,7 +155,6 @@ export function waterShaderValues(t: WaterTuningSpec = WORLD_WATER_TUNING) {
     RAPIDS_THRESHOLD_MAX: t.rapidsThresholdMax,
     CONTACT_FOAM_DEPTH_M: t.contactFoamDepthM,
     DEFAULT_FOAM_STRENGTH: t.defaultFoamStrength,
-    FOAM_RGB: t.foamColor,
     CASCADE_CORE_ALPHA_MIN: t.cascadeCoreAlphaMin,
     CASCADE_CORE_ALPHA_MAX: t.cascadeCoreAlphaMax,
     SNELL_CRIT_MIN: t.snellCritCos - 0.05,

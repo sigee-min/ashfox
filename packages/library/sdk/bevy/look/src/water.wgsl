@@ -8,9 +8,8 @@ struct AshfoxWaterParams {
     extinction_rgb: vec3<f32>,
     time: f32,
     shore_extinction_rgb: vec3<f32>,
-    wave_height: f32,
+    ripple_slope: f32,
     scatter_albedo: vec3<f32>,
-    choppiness: f32,
     roughness: f32,
     flow: vec2<f32>,
     daylight: f32,
@@ -59,7 +58,7 @@ fn ashfox_eval_world_ripple_normal(
     if (slope_amp <= 0.0001) {
         return vec4<f32>(0.0, 1.0, 0.0, 0.0);
     }
-    let adv = flow * (t * 0.45);
+    let adv = flow * t;
     let freqs = array<f32, 4>(0.42, 0.89, 1.79, 3.67);
     let weights = array<f32, 4>(0.22, 0.30, 0.28, 0.20);
     let cs = array<vec2<f32>, 4>(

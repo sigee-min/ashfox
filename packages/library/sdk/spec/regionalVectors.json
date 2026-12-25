@@ -1,0 +1,234 @@
+{
+  "selection": {
+    "note": "errorTicks is an estimate in half-block ticks for refinement only, never a bound: drift before dithering, at least the width of a column of the level.",
+    "header": {
+      "tileBlocks": 64,
+      "rootLevel": 1,
+      "roots": [
+        [0, 0],
+        [1, 0]
+      ]
+    },
+    "tiles": [
+      { "key": "1/0/0", "children": 7, "errorTicks": 4 },
+      { "key": "0/0/0", "children": 0, "errorTicks": 0 },
+      { "key": "0/1/0", "children": 0, "errorTicks": 0 },
+      { "key": "0/0/1", "children": 0, "errorTicks": 0 },
+      { "key": "1/1/0", "children": 0, "errorTicks": 4 }
+    ],
+    "cases": [
+      {
+        "name": "inside",
+        "eye": [32, 32],
+        "reach": 8,
+        "shown": ["0/0/0", "0/1/0", "0/0/1", "1/1/0"]
+      },
+      {
+        "name": "one short of the reach",
+        "eye": [-31, 0],
+        "reach": 8,
+        "shown": ["0/0/0", "0/1/0", "0/0/1", "1/1/0"]
+      },
+      { "name": "at the reach", "eye": [-32, 0], "reach": 8, "shown": ["1/0/0", "1/1/0"] },
+      { "name": "far", "eye": [0, 160], "reach": 8, "shown": ["1/0/0", "1/1/0"] },
+      { "name": "no reach", "eye": [32, 32], "reach": 0, "shown": ["1/0/0", "1/1/0"] },
+      {
+        "name": "beyond",
+        "eye": [150, 32],
+        "reach": 8,
+        "shown": ["0/0/0", "0/1/0", "0/0/1", "1/1/0"]
+      }
+    ]
+  },
+  "movement": {
+    "actor": { "id": "w:1:walker", "blocksPerSecond": 2, "dwellSeconds": 1 },
+    "ways": [
+      {
+        "name": "round the wall",
+        "origin": [-2, -1],
+        "rows": ["00000", "0###0", "00249"],
+        "from": [-1, 1],
+        "to": [0, -1],
+        "expect": {
+          "status": "found",
+          "cells": [
+            [-1, 1, 0],
+            [-2, 1, 0],
+            [-2, 0, 0],
+            [-2, -1, 0],
+            [-1, -1, 0],
+            [0, -1, 0]
+          ]
+        }
+      },
+      {
+        "name": "two steps up",
+        "origin": [-2, -1],
+        "rows": ["00000", "0###0", "00249"],
+        "from": [-2, 1],
+        "to": [1, 1],
+        "expect": {
+          "status": "found",
+          "cells": [
+            [-2, 1, 0],
+            [-1, 1, 0],
+            [0, 1, 2],
+            [1, 1, 4]
+          ]
+        }
+      },
+      {
+        "name": "too high",
+        "origin": [-2, -1],
+        "rows": ["00000", "0###0", "00249"],
+        "from": [1, 1],
+        "to": [2, 1],
+        "expect": { "status": "no-path" }
+      },
+      {
+        "name": "walled in",
+        "origin": [0, 0],
+        "rows": ["0#0"],
+        "from": [0, 0],
+        "to": [2, 0],
+        "expect": { "status": "no-path" }
+      },
+      {
+        "name": "behind unloaded ground",
+        "origin": [0, 0],
+        "rows": ["0 0"],
+        "from": [0, 0],
+        "to": [2, 0],
+        "expect": { "status": "unavailable" }
+      }
+    ],
+    "poses": [
+      {
+        "name": "a still picture starts at home",
+        "origin": [-2, -1],
+        "rows": ["00000", "0###0", "00249"],
+        "home": [-2, -1],
+        "milliseconds": 0,
+        "expect": { "x": -1500, "z": -500, "tick": 0, "turn": 1, "walking": true }
+      },
+      {
+        "name": "walking over a seam",
+        "origin": [-2, -1],
+        "rows": ["00000", "0###0", "00249"],
+        "home": [-2, -1],
+        "milliseconds": 1250,
+        "expect": { "x": 1000, "z": -500, "tick": 0, "turn": 1, "walking": true }
+      },
+      {
+        "name": "long after",
+        "origin": [-2, -1],
+        "rows": ["00000", "0###0", "00249"],
+        "home": [-2, -1],
+        "milliseconds": 1000500,
+        "expect": { "x": -500, "z": -500, "tick": 0, "turn": 1, "walking": true }
+      },
+      {
+        "name": "within its radius",
+        "origin": [-12, 0],
+        "rows": ["000000000000000000000000"],
+        "home": [0, 0],
+        "milliseconds": 7750,
+        "expect": { "x": -4000, "z": 500, "tick": 0, "turn": 1, "walking": true }
+      },
+      {
+        "name": "ground unloaded within its radius",
+        "origin": [0, 0],
+        "rows": ["000 "],
+        "home": [0, 0],
+        "milliseconds": 3000,
+        "expect": null
+      },
+      {
+        "name": "at the edge of the world",
+        "origin": [0, 0],
+        "rows": ["000 "],
+        "world": [0, 0, 3, 1],
+        "home": [0, 0],
+        "milliseconds": 3000,
+        "expect": { "x": 1500, "z": 500, "tick": 0, "turn": 3, "walking": false }
+      }
+    ]
+  },
+  "sound": {
+    "rule": {
+      "name": "shore",
+      "preset": "surf",
+      "nearWaterMeters": 12,
+      "aboveMeters": 2,
+      "belowMeters": 20,
+      "stages": ["noon"],
+      "space": "outside"
+    },
+    "cases": [
+      {
+        "name": "every condition at its limit",
+        "heard": { "waterMeters": 12, "metersAboveSea": 2, "stage": "noon", "inside": false },
+        "plays": true
+      },
+      {
+        "name": "water too far",
+        "heard": { "waterMeters": 12.5, "metersAboveSea": 2, "stage": "noon", "inside": false },
+        "plays": false
+      },
+      {
+        "name": "too low",
+        "heard": { "waterMeters": 12, "metersAboveSea": 1.5, "stage": "noon", "inside": false },
+        "plays": false
+      },
+      {
+        "name": "below ends at its bound",
+        "heard": { "waterMeters": 12, "metersAboveSea": 20, "stage": "noon", "inside": false },
+        "plays": false
+      },
+      {
+        "name": "another time",
+        "heard": { "waterMeters": 12, "metersAboveSea": 2, "stage": "night", "inside": false },
+        "plays": false
+      },
+      {
+        "name": "inside",
+        "heard": { "waterMeters": 12, "metersAboveSea": 2, "stage": "noon", "inside": true },
+        "plays": false
+      }
+    ]
+  },
+  "residency": {
+    "header": {
+      "tileBlocks": 64,
+      "rootLevel": 1,
+      "roots": [
+        [0, 0],
+        [1, 0]
+      ]
+    },
+    "tiles": [
+      { "key": "1/0/0", "level": 1, "x": 0, "z": 0, "children": 15, "errorTicks": 4 },
+      { "key": "1/1/0", "level": 1, "x": 1, "z": 0, "children": 15, "errorTicks": 4 },
+      { "key": "0/0/0", "level": 0, "x": 0, "z": 0, "children": 0, "errorTicks": 0 },
+      { "key": "0/1/0", "level": 0, "x": 1, "z": 0, "children": 0, "errorTicks": 0 },
+      { "key": "0/2/0", "level": 0, "x": 2, "z": 0, "children": 0, "errorTicks": 0 },
+      { "key": "0/3/0", "level": 0, "x": 3, "z": 0, "children": 0, "errorTicks": 0 },
+      { "key": "0/0/1", "level": 0, "x": 0, "z": 1, "children": 0, "errorTicks": 0 },
+      { "key": "0/1/1", "level": 0, "x": 1, "z": 1, "children": 0, "errorTicks": 0 },
+      { "key": "0/2/1", "level": 0, "x": 2, "z": 1, "children": 0, "errorTicks": 0 },
+      { "key": "0/3/1", "level": 0, "x": 3, "z": 1, "children": 0, "errorTicks": 0 }
+    ],
+    "eye": [128, 64],
+    "reach": 100,
+    "rank": "z",
+    "tileBytes": 10,
+    "budget": {
+      "requests": 8,
+      "requestBytes": 80,
+      "uploads": 1,
+      "uploadBytes": 80,
+      "residentBytes": 80
+    },
+    "uploads": ["1/0/0", "1/1/0", "0/0/0", "0/1/0", "0/0/1", "0/1/1"]
+  }
+}

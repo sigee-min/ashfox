@@ -1,23 +1,18 @@
 //! Headless contract tests for `ashfox-bevy-foundation` (no window, renderer, or GPU).
 
 use AshfoxWorldPhase::{Active, Idle};
-use WorldChunkFileKind::{Glb, Height, Meta, Nav};
 use ashfox_bevy_foundation::{AshfoxAssetState as St, AshfoxAssetStatusEvent as Ev, *};
-use ashfox_bevy_foundation::{AshfoxAssetTracker as Tr, AshfoxChunkMeta as Cm};
-use ashfox_bevy_foundation::{AshfoxGameManifest as Gm, AshfoxWorldManifest as Wm};
+use ashfox_bevy_foundation::{AshfoxAssetTracker as Tr, AshfoxGameManifest as Gm};
 use bevy::asset::io::{AssetSourceBuilder, AssetSourceId, memory::*};
 use bevy::asset::{Asset, AssetApp, AssetPlugin, AssetServer, Assets, LoadState};
 use bevy::ecs::{hierarchy::ChildOf, observer::On, resource::Resource, system::*};
 use bevy::state::{state::NextState, state_scoped::DespawnOnExit};
 use bevy::{MinimalPlugins, app::*, math::*, transform::components::Transform};
-use serde_json::Value;
+use serde_json::{Value, from_str, from_value, json};
 use std::{path::Path, time::*};
 
-const M: &str = r#"{"format":"ashfox-game-assets","version":1,"assets":[{"id":"fantasy_harbor","kind":"world","meta":"worlds/fantasy_harbor.world.json","coordinateSystem":"gltf2","size":128,"chunkSize":64,"chunkCount":2,"files":[{"path":"worlds/fantasy_harbor.world.json","sha256":"abc","byteLength":200}]}]}"#;
-const W: &str = r#"{"schemaVersion":1,"id":"fantasy_harbor","size":128,"chunkSize":64,"chunksPerAxis":2,"seaLevel":0,"heightMin":-4,"heightMax":32,"heightBin":{"layout":"column_top_u16","samplesPerAxis":64,"spacing":1,"decodeMin":-4,"decodeMax":32},"horizonFile":"world_horizon.glb","chunks":[{"cx":0,"cz":0},{"cx":1,"cz":0}]}"#;
-const C: &str = r#"{"cx":0,"cz":0,"boundsMin":[-64,-4,-64],"boundsMax":[0,32,0],"heightMin":0,"heightMax":12,"worldHeightMin":-4,"worldHeightMax":32,"lodErrors":[0.0,0.5,1.0],"lodDistances":[64,128,256],"drawCallsLod0":4,"scatterCount":10,"poiCount":1,"settlements":["harbor_town"],"bridgeCount":0,"caveCount":0,"navRes":32,"zoneIds":["quay"],"landmarkCount":1,"giBinPath":"chunks/c_0_0.gi.bin","giBrickCount":2,"boxColliderCount":0,"voxelGi":{"schemaVersion":1,"cx":0,"cz":0}}"#;
-const M2: &str = r#"{"format":"ashfox-game-assets","version":1,"assets":[{"id":"a","kind":"world","meta":"w.world.json","coordinateSystem":"gltf2","size":64,"chunkSize":64,"chunkCount":1,"files":[{"path":"w.world.json","sha256":"0","byteLength":1}]},{"id":"a","kind":"world","meta":"w.world.json","coordinateSystem":"gltf2","size":64,"chunkSize":64,"chunkCount":1,"files":[{"path":"w.world.json","sha256":"0","byteLength":1}]}]}"#;
-const SP: &str = r#","worldState":{"defaultStage":"noon"},"cameraSpawn":{"position":[0,10,20],"target":[0,0,0],"fovDeg":60,"minDistance":6,"maxDistance":180,"camera":{"viewKind":"world_spawn","preset":"default","fov":60,"focus":"auto_center","distance":20,"exposure":{"exposureEv":0,"evCompensation":0,"targetEv":0}}}"#;
+const M: &str = r#"{"format":"ashfox-game-assets","version":1,"assets":[{"id":"fantasy_harbor","kind":"world","meta":"w/current.json","coordinateSystem":"gltf2","files":[{"path":"w/current.json","sha256":"abc","byteLength":82}]}]}"#;
+const M2: &str = r#"{"format":"ashfox-game-assets","version":1,"assets":[{"id":"a","kind":"world","meta":"current.json","coordinateSystem":"gltf2","files":[{"path":"current.json","sha256":"0","byteLength":1}]},{"id":"a","kind":"world","meta":"current.json","coordinateSystem":"gltf2","files":[{"path":"current.json","sha256":"0","byteLength":1}]}]}"#;
 #[derive(Resource)]
 struct Log<T>(Vec<T>);
 fn mk(mem: Option<Dir>, ap: AssetPlugin) -> App {
@@ -56,145 +51,36 @@ fn dn(a: &App, k: &AssetKey) -> bool {
 }
 #[test]
 fn async_manifests_malformed_reload_cancel_and_cleanup() {
-    let (dir, wp) = (Dir::default(), "worlds/fantasy_harbor.world.json");
-    let cm = "worlds/chunks/c_0_0.meta.json";
+    let dir = Dir::default();
     let put = |p: &str, s: &str| dir.insert_asset_text(Path::new(p), s);
-    let _ = [("manifest.json", M), (wp, W), (cm, C), ("u.json", "{}")].map(|(p, s)| put(p, s));
-    let ws = W.replace(",\"chunks\"", &format!("{SP},\"chunks\""));
+    let _ = [("manifest.json", M), ("u.json", "{}")].map(|(p, s)| put(p, s));
     let bad = [
-        ("0/manifest.json", 0, ":1,", ":1,\"x\":1,", "unknown"),
-        ("1/manifest.json", 0, ":1,", ":2,", "version"),
-        ("2/manifest.json", 3, "", "", "duplicate"),
-        ("3/manifest.json", 0, wp, "../e.world.json", "path"),
-        ("4/manifest.json", 0, wp, "miss.world.json", "fail"),
-        ("0.world.json", 1, "128", "99", "size"),
-        ("1.world.json", 1, "\"cx\":1", "\"cx\":0", "duplicate"),
-        ("2.world.json", 1, "\"cx\":1", "\"cx\":2", "outside"),
-        ("3.world.json", 1, "eMin\":-4", "eMin\":32", "decode"),
-        (
-            "4.world.json",
-            1,
-            ",\"chunks\"",
-            r#","worldState":{"defaultStage":42},"chunks""#,
-            "defaultstage",
-        ),
-        (
-            "5.world.json",
-            1,
-            ",\"chunks\"",
-            r#","cameraSpawn":{"fovDeg":"wide"},"chunks""#,
-            "fovdeg",
-        ),
-        (
-            "6.world.json",
-            4,
-            "world_spawn",
-            "world_preview",
-            "viewkind",
-        ),
-        ("7.world.json", 4, "fovDeg\":60", "fovDeg\":45", "fov"),
-        (
-            "8.world.json",
-            1,
-            ",\"chunks\"",
-            r#","worldState":null,"chunks""#,
-            "worldstate",
-        ),
-        (
-            "9.world.json",
-            1,
-            ",\"chunks\"",
-            r#","cameraSpawn":null,"chunks""#,
-            "cameraspawn",
-        ),
-        ("c_0_0.meta.json", 2, "\"cx\":0", "\"cx\":1", "disagree"),
-        ("m1.meta.json", 2, "[0,32", "[-99,32", "bound"),
-        ("m2.meta.json", 2, ",\"giBrickCount\":2", "", "gibin"),
+        ("0/manifest.json", M, ":1,", ":1,\"x\":1,", "unknown"),
+        ("1/manifest.json", M, ":1,", ":2,", "version"),
+        ("2/manifest.json", M2, "", "", "duplicate"),
+        ("3/manifest.json", M, "w/current", "../current", "path"),
+        ("4/manifest.json", M, "h\":\"w/", "h\":\"v/", "recorded"),
     ];
     let mut a = mk(Some(dir.clone()), AssetPlugin::default());
     let srv = a.world().resource::<AssetServer>().clone();
     let un = srv.load_builder().load_untyped("u.json");
     let k = |s: &str| AssetKey::new(s).unwrap();
-    let (k0, k1, kc, kr, ks, ko, kx) = (k("p"), k("c"), k("ca"), k("r"), k("s"), k("o"), k("x"));
+    let (k0, kc, kr, ks, ko, kx) = (k("p"), k("ca"), k("r"), k("s"), k("o"), k("x"));
     let k0h = rq::<Gm>(&mut a, &k0, "manifest.json").handle;
-    rq::<Cm>(&mut a, &k1, cm);
     let uf = |_: &App| matches!(srv.get_load_state(&un), Some(LoadState::Failed(_)));
     wt(&mut a, uf);
-    wt(&mut a, |x| dn(x, &k0) && dn(x, &k1));
+    wt(&mut a, |x| dn(x, &k0));
     assert!(matches!(st(&a, &k0), Some(St::Ready { .. })));
-    assert!(matches!(st(&a, &k1), Some(St::Ready { .. })));
-    let wh = a
-        .world()
-        .resource::<Assets<Gm>>()
-        .get(&k0h)
-        .unwrap()
-        .world_handles[&k("fantasy_harbor")]
-        .clone();
-    let w0 = a.world().resource::<Assets<Wm>>().get(&wh).unwrap();
-    assert!(w0.default_stage.is_none() && w0.camera_spawn.is_none());
-    // Verdicts verified via Node running readWorldManifest (spec/worldManifest.ts).
-    let ts = |s: &str| format!(r#""timeStages":[{s}]"#);
-    let col = |k, v| ts(&format!(r#"{{"stage":"dawn","{k}":{v}}}"#));
-    let sb = [
-        (
-            r#""urbanStageLighting":"false""#.into(),
-            "urbanstagelighting",
-        ),
-        (r#""timeStages":{}"#.into(), "timestages must be a list"),
-        (ts(r#"{"stage":"bogus"}"#), "timestages[0].stage"),
-        (ts(r#"{"stage":"noon"},{}"#), "timestages[1].stage"),
-        (ts("null"), "timestages[0].stage"),
-        (ts(r#""noon""#), "timestages[0].stage"),
-        (col("skyColor", r##""#fff""##), "[0].skycolor"),
-        (col("horizonColor", r#""123456""#), "[0].horizoncolor"),
-        (col("fogColor", r##""#12345g""##), "[0].fogcolor"),
-        (col("skyColor", r##""#12345678""##), "[0].skycolor"),
-        (col("fogColor", "null"), "[0].fogcolor"),
-    ];
-    let ex = r##","urbanStageLighting":true,"extra":"ok","timeStages":[{"stage":"dawn","skyColor":"#1a2B3c","horizonColor":"#000000","fogColor":"#FFFFFF"}]"##;
-    let (kw, kw2) = (k("w"), k("w2"));
-    put(
-        "ok.world.json",
-        &ws.replace(r#""noon"}"#, &format!(r#""noon"{ex}}}"#)),
+    let worlds = &a.world().resource::<Assets<Gm>>().get(&k0h).unwrap().worlds;
+    let entry = &worlds[&k("fantasy_harbor")];
+    assert_eq!(
+        (entry.current.to_string().as_str(), entry.sha256.as_str()),
+        ("w/current.json", "abc")
     );
-    put(
-        "ok2.world.json",
-        &W.replace(
-            ",\"chunks\"",
-            &format!(r#","worldState":{{"extra":"ok"{ex}}},"chunks""#),
-        ),
-    );
-    let okh = rq::<Wm>(&mut a, &kw, "ok.world.json").handle;
-    let ok2h = rq::<Wm>(&mut a, &kw2, "ok2.world.json").handle;
-    wt(&mut a, |x| dn(x, &kw) && dn(x, &kw2));
-    let wms = a.world().resource::<Assets<Wm>>();
-    let (wok, wok2) = (wms.get(&okh).unwrap(), wms.get(&ok2h).unwrap());
-    let sp = wok.camera_spawn.as_ref().unwrap();
-    assert!(
-        wok.default_stage == Some("noon")
-            && wok2.default_stage.is_none()
-            && sp.fov_deg == 60.0
-            && sp.camera.fov == 60.0
-            && sp.camera.view_kind == "world_spawn"
-    );
-    let ds = [r#""defaultStage":"noon","#, ""];
-    let sb_it = ds.iter().enumerate().flat_map(|(di, pre)| {
-        sb.iter().enumerate().map(move |(si, (b, e))| {
-            let t = format!(r#","worldState":{{{pre}{b}}},"chunks""#);
-            (format!("s{di}_{si}.world.json"), 1, ",\"chunks\"", t, *e)
-        })
-    });
-    let base_it = bad
-        .iter()
-        .map(|&(p, kd, f, t, e)| (p.into(), kd, f, t.into(), e));
-    for (i, (p, kd, f, t, err)) in base_it.chain(sb_it).enumerate() {
-        put(&p, &[M, W, C, M2, &ws][kd].replace(f, &t));
+    for (i, (p, source, f, t, err)) in bad.into_iter().enumerate() {
+        put(p, &source.replace(f, t));
         let bk = k(&format!("b{i}"));
-        match kd {
-            1 | 4 => drop(rq::<Wm>(&mut a, &bk, &p)),
-            2 => drop(rq::<Cm>(&mut a, &bk, &p)),
-            _ => drop(rq::<Gm>(&mut a, &bk, &p)),
-        }
+        rq::<Gm>(&mut a, &bk, p);
         wt(&mut a, |x| dn(x, &bk));
         let msg = format!("{:?}", st(&a, &bk)).to_lowercase();
         let evs = &a.world().resource::<Log<Ev>>().0;
@@ -206,22 +92,22 @@ fn async_manifests_malformed_reload_cancel_and_cleanup() {
             "{p}: ready={ready} {msg}"
         );
     }
-    rq::<Cm>(&mut a, &kc, cm); // Cached load settles immediately and emits Ready.
+    rq::<Gm>(&mut a, &kc, "manifest.json"); // Cached load settles immediately and emits Ready.
     assert!(matches!(st(&a, &kc), Some(St::Ready { .. })));
     a.update();
     let ec = |e: &Ev| e.key == kc && matches!(e.state, St::Ready { .. });
     assert!(a.world().resource::<Log<Ev>>().0.iter().any(ec));
-    put("r/c_0_0.meta.json", C); // Concurrent reloads coalesce; newest wins.
-    let rid = rq::<Cm>(&mut a, &kr, "r/c_0_0.meta.json").handle.id();
+    put("r/manifest.json", M); // Concurrent reloads coalesce; newest wins.
+    let rid = rq::<Gm>(&mut a, &kr, "r/manifest.json").handle.id();
     wt(&mut a, |x| dn(x, &kr));
-    put("r/c_0_0.meta.json", &C.replace("ax\":12", "ax\":20"));
+    put("r/manifest.json", &M.replace("abc", "def"));
     let g2 = rl(&mut a, &kr);
-    put("r/c_0_0.meta.json", &C.replace("ax\":12", "ax\":30"));
+    put("r/manifest.json", &M.replace("abc", "ghi"));
     let g3 = rl(&mut a, &kr);
     let r3 = |x: &App| matches!(st(x, &kr), Some(St::Ready { generation: g }) if *g == g3);
     wt(&mut a, r3);
-    let cms = a.world().resource::<Assets<Cm>>();
-    let hm = cms.get(rid).unwrap().height_max;
+    let manifests = a.world().resource::<Assets<Gm>>();
+    let digest = &manifests.get(rid).unwrap().worlds[&k("fantasy_harbor")].sha256;
     let evs = &a.world().resource::<Log<Ev>>().0;
     let mut ev = vec![];
     for e in evs {
@@ -229,11 +115,11 @@ fn async_manifests_malformed_reload_cancel_and_cleanup() {
             ev.push(*g);
         }
     }
-    assert!(g3 > g2 && hm == 30.0 && ev.len() == 2 && ev[1] == g3 && ev[0] < ev[1]);
-    put("s/c_0_0.meta.json", C); // Reload+exit releases handle; no Pending(0).
+    assert!(g3 > g2 && digest == "ghi" && ev.len() == 2 && ev[1] == g3 && ev[0] < ev[1]);
+    put("s/manifest.json", M); // Reload+exit releases handle; no Pending(0).
     a.world_mut().resource_mut::<NextState<_>>().set(Active);
     a.update();
-    let r = rq::<Cm>(&mut a, &ks, "s/c_0_0.meta.json");
+    let r = rq::<Gm>(&mut a, &ks, "s/manifest.json");
     let sid = r.handle.id();
     let ent = a.world_mut().spawn((r, DespawnOnExit(Active))).id();
     assert!(a.world().get::<St>(ent).is_none());
@@ -242,13 +128,13 @@ fn async_manifests_malformed_reload_cancel_and_cleanup() {
     a.world_mut().resource_mut::<NextState<_>>().set(Idle);
     a.update();
     a.update();
-    let h = a.world().resource::<Tr>().handle::<Cm>(&ks);
-    let got = a.world().resource::<Assets<Cm>>().get(sid);
+    let h = a.world().resource::<Tr>().handle::<Gm>(&ks);
+    let got = a.world().resource::<Assets<Gm>>().get(sid);
     assert!(a.world().get_entity(ent).is_err() && h.is_none() && got.is_none());
     assert!(matches!(st(&a, &ks), Some(St::Cancelled { .. })));
-    let r1 = rq::<Cm>(&mut a, &ko, cm); // Stale owner cannot cancel replacement.
+    let r1 = rq::<Gm>(&mut a, &ko, "manifest.json"); // Stale owner cannot cancel replacement.
     let e1 = a.world_mut().spawn(r1).id();
-    let r2 = rq::<Cm>(&mut a, &ko, cm);
+    let r2 = rq::<Gm>(&mut a, &ko, "manifest.json");
     let e2 = a.world_mut().spawn(r2).id();
     a.world_mut().despawn(e1);
     a.update();
@@ -256,7 +142,7 @@ fn async_manifests_malformed_reload_cancel_and_cleanup() {
     a.world_mut().despawn(e2);
     a.update();
     assert!(matches!(st(&a, &ko), Some(St::Cancelled { .. })));
-    rq::<Cm>(&mut a, &kx, cm); // Explicit cancel ignores late events.
+    rq::<Gm>(&mut a, &kx, "manifest.json"); // Explicit cancel ignores late events.
     let sys = move |mut t: ResMut<Tr>, mut c: Commands| {
         let _ = t.cancel(&kx, &mut c);
     };
@@ -353,42 +239,86 @@ fn real_cli_export() {
     for p in &m.shared_texture_paths {
         assert!(dir.join(p.path()).is_file());
     }
-    for (wid, wh) in &m.world_handles {
-        let w = a.world().resource::<Assets<Wm>>().get(wh).unwrap().clone();
-        let wr = rj(&dir.join(w.owner_path.path()));
-        let n = wr["chunks"].as_array().unwrap().len();
-        assert_eq!((w.chunks.len(), w.size), (n, wr["size"].as_f64().unwrap()));
-        assert_eq!(w.default_stage, wr["worldState"]["defaultStage"].as_str());
-        assert_eq!(
-            w.camera_spawn.as_ref().map(|s| s.fov_deg),
-            wr["cameraSpawn"]["fovDeg"].as_f64()
-        );
-        assert_eq!(
-            w.camera_spawn.as_ref().map(|s| s.camera.fov),
-            wr["cameraSpawn"]["camera"]["fov"].as_f64()
-        );
-        assert_eq!(
-            w.camera_spawn.as_ref().map(|s| s.camera.view_kind.as_str()),
-            wr["cameraSpawn"]["camera"]["viewKind"].as_str()
-        );
-        if let Some(ref hp) = w.horizon_path {
-            assert!(dir.join(hp.path()).is_file());
-        }
-        for &c in &w.chunks {
-            for fk in [Glb, Height, Nav, Meta] {
-                assert!(dir.join(w.chunk_file_path(c, fk).unwrap().path()).is_file());
+    for (wid, world) in &m.worlds {
+        let kw = AssetKey::new(format!("{wid}_generation")).unwrap();
+        let at = world.current.to_string();
+        let gh = rq::<AshfoxRegionalGeneration>(&mut a, &kw, &at).handle;
+        wt(&mut a, |x| dn(x, &kw));
+        let generations = a.world().resource::<Assets<AshfoxRegionalGeneration>>();
+        let found = generations.get(&gh).unwrap();
+        assert_eq!(found.current_sha256, world.sha256);
+        println!("REAL_EXPORT {wid} {}", found.index.tiles.len());
+    }
+}
+
+#[test]
+fn regional_vectors_select_and_walk_alike() {
+    use ashfox_bevy_foundation::regional::*;
+    let vectors: Value = from_str(include_str!("../../../spec/regionalVectors.json")).unwrap();
+    let list = |v: &Value| v.as_array().unwrap().clone();
+    let pair = |v: &Value| from_value::<[i64; 2]>(v.clone()).unwrap();
+    let number = |v: &Value| v.as_f64().unwrap();
+    let (set, header) = (&vectors["selection"], &vectors["selection"]["header"]);
+    let start = RegionalRoots {
+        tile_blocks: number(&header["tileBlocks"]) as u32,
+        root_level: number(&header["rootLevel"]) as u32,
+        roots: &from_value::<Vec<[i32; 2]>>(header["roots"].clone()).unwrap(),
+    };
+    let node = |key: TileKey| {
+        let tiles = list(&set["tiles"]);
+        let tile = tiles.iter().find(|t| t["key"] == key.to_string())?;
+        let [children, error] = ["children", "errorTicks"].map(|k| number(&tile[k]));
+        Some((children as u8, error as u32))
+    };
+    for case in list(&set["cases"]) {
+        let reach = number(&case["reach"]) as u32;
+        let found = select_regional_tiles(start, node, pair(&case["eye"]), reach);
+        let found: Vec<_> = found.iter().map(ToString::to_string).collect();
+        assert_eq!(json!(found), case["shown"], "{}", case["name"]);
+    }
+    let (movement, actor) = (&vectors["movement"], &vectors["movement"]["actor"]);
+    for case in [list(&movement["ways"]), list(&movement["poses"])].concat() {
+        let rows: Vec<String> = from_value(case["rows"].clone()).unwrap();
+        let [ox, oz] = pair(&case["origin"]);
+        let world: Option<[i64; 4]> = case.get("world").map(|w| from_value(w.clone()).unwrap());
+        let ground = |x: i64, z: i64| {
+            if world.is_some_and(|[x0, z0, x1, z1]| x < x0 || z < z0 || x >= x1 || z >= z1) {
+                return Some(None);
             }
-            let mp = w.chunk_file_path(c, Meta).unwrap();
-            let kc = AssetKey::new(format!("{wid}_{}_{}", c.cx, c.cz)).unwrap();
-            let ch = rq::<Cm>(&mut a, &kc, &mp.to_string()).handle;
-            wt(&mut a, |x| dn(x, &kc));
-            assert!(matches!(st(&a, &kc), Some(St::Ready { .. })));
-            let cm = a.world().resource::<Assets<Cm>>().get(&ch).unwrap();
-            let j = rj(&dir.join(mp.path()));
-            assert_eq!((cm.cx, cm.cz), (c.cx, c.cz));
-            assert_eq!(cm.bounds_min[0], j["boundsMin"][0].as_f64().unwrap());
-            assert_eq!(cm.bounds_max[2], j["boundsMax"][2].as_f64().unwrap());
-        }
-        println!("REAL_EXPORT {wid} {} {}", w.size, w.chunks.len());
+            let row = rows.get((z - oz) as usize);
+            match row.and_then(|row| row.chars().nth((x - ox) as usize)) {
+                Some(' ') => None,
+                mark => Some(mark.and_then(|m| m.to_digit(10)).map(|d| d as i32)),
+            }
+        };
+        let answer = if case.get("home").is_none() {
+            let [from, to] = ["from", "to"].map(|k| pair(&case[k]));
+            json!(find_regional_way(ground, from, to))
+        } else {
+            let home = pair(&case["home"]).map(|v| v as f64 + 0.5);
+            let legs = plan_regional_walk(ground, actor["id"].as_str().unwrap(), home);
+            let [speed, dwell] = ["blocksPerSecond", "dwellSeconds"].map(|k| number(&actor[k]));
+            let seconds = number(&case["milliseconds"]) / 1000.0;
+            let pose = legs.and_then(|legs| regional_pose_at(&legs, speed, dwell, seconds));
+            pose.map_or(Value::Null, |p| {
+                let [x, z, tick] = [p.x, p.z, p.tick].map(|v| (v * 1000.0).round() as i64);
+                json!({ "x": x, "z": z, "tick": tick, "turn": p.turn, "walking": p.walking })
+            })
+        };
+        assert_eq!(answer, case["expect"], "{}", case["name"]);
+    }
+    // Flocks have no shared case: these are poses of the TypeScript rule, in thousandths.
+    let flock: RegionalFlight = from_value(json!({ "id": "w:1:w/populate:gulls:flock",
+        "archetype": 4, "count": 6, "home": { "x": -40, "z": -20 }, "radius": 12, "reach": 1,
+        "altitude": 69, "extent": { "down": 2, "up": 3 } }))
+    .unwrap();
+    for (member, seconds, at, flapping) in [
+        (0, 0.0, [-22872, 16838, -14173, -968], false),
+        (5, 17.5, [-20075, 17706, -4567, 1557], true),
+    ] {
+        let pose = regional_flight_at(&flock, member, 3.0, 0.5, seconds);
+        let [x, y, z] = pose.at;
+        let got = [x, y, z, pose.yaw].map(|v| (v * 1000.0).round() as i64);
+        assert_eq!((got, pose.flapping), (at, flapping), "member {member}");
     }
 }

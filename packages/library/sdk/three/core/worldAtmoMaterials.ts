@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { WORLD_LIGHT_ST_ATTRIBUTE, WORLD_SKY_EDGE_ATTRIBUTE } from '../../spec/worldManifest';
+import { WORLD_LIGHT_ST_ATTRIBUTE, WORLD_SKY_EDGE_ATTRIBUTE } from '../../spec/lightBake';
 import { threeAdapter, type ThreeCsm } from './adapter';
 import { installVariantHooks } from './atlasPom';
 import { splitAerialMaterialState, type AshfoxAerialMaterialState } from './helpers';

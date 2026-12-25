@@ -325,9 +325,7 @@ const doorParts = (desc: BlockDescriptor) => {
   return desc.doorParts;
 };
 
-export const doorPanelTile = (desc: BlockDescriptor) => doorParts(desc).panel;
-
-export const doorBoxes = (
+const doorBoxes = (
   desc: BlockDescriptor,
   props: Readonly<Record<string, string>>,
   facing: CardinalFacing,

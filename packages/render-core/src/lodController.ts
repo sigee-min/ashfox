@@ -5,7 +5,7 @@ import {
   DEFAULT_LOD_SYMMETRIC_HYSTERESIS,
   resolveLodErrors,
   selectLodTierByProjectedError,
-} from '../../../packages/library/sdk/three/core/lodTransition';
+} from '../../../packages/library/sdk/three/core/lodSelect';
 import {
   readAshfoxLodMeta,
   readLodDistances,

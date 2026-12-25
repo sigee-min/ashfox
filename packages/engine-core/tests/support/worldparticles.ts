@@ -6,11 +6,12 @@ import * as THREE from 'three';
 import {
   effectRules,
   type WorldAmbientPresetMap,
+  type WorldAmbientEmitter,
 } from '../../../../packages/library/sdk/spec/ambient';
-import type { WorldAmbientEmitter } from '../../../../packages/library/sdk/spec/worldManifest';
-import { resolveWorldAmbient } from '../../src/compiler/world/ambientDesign';
-
-import { pickWorldAmbientPresets } from '../../src/compiler/world/village/ambient';
+import {
+  pickWorldAmbientPresets,
+  resolveAmbientEffects,
+} from '../../src/compiler/world/ambientEffects';
 import { virtualLibraryLogicalPath } from '../../src/project/stdlib/resolve';
 
 const REPO_ROOT = path.resolve(__dirname, '../../../..');
@@ -19,7 +20,7 @@ export const STD_AMBIENT_SOURCE = fs.readFileSync(
   path.join(REPO_ROOT, 'packages', STD_AMBIENT_PATH),
   'utf8',
 );
-const STD_AMBIENT = resolveWorldAmbient('worldparticles.ashfox', (p) =>
+const STD_AMBIENT = resolveAmbientEffects('worldparticles.ashfox', (p) =>
   p === INDEX_PATH
     ? INDEX_SOURCE
     : (dressingSource(p) ?? (p === STD_AMBIENT_PATH ? STD_AMBIENT_SOURCE : undefined)),

@@ -4,6 +4,7 @@
 import * as THREE from 'three';
 import objectMotionGlsl from '../../adapters/v185/shaders/objectMotion.glsl';
 import { parseGlslSections } from '../glslSections';
+import { isFoliage } from '../worldFlora';
 import { isWorldWaterMesh } from '../worldWaterMount';
 import { withRenderState } from '../adapter';
 
@@ -44,7 +45,7 @@ interface MotionDrawBinding {
   puddleCoverage: number;
   windTime: number;
   prevWindTime: number;
-  waveHeight: number;
+  waveAmplitude: number;
   waveTime: number;
   wavePrevTime: number;
 }
@@ -57,7 +58,7 @@ interface IdDrawBinding {
   validityAlpha: number;
   isWater: boolean;
   windTime: number;
-  waveHeight: number;
+  waveAmplitude: number;
   waveTime: number;
 }
 
@@ -67,14 +68,18 @@ const resolveWaveParams = (
   waveTime: number,
   prevWaveTime: number,
   usePrev: boolean,
-): { readonly height: number; readonly time: number; readonly prevTime: number } => {
-  if (!isWater) return { height: 0, time: waveTime, prevTime: usePrev ? prevWaveTime : waveTime };
+): { readonly amplitude: number; readonly time: number; readonly prevTime: number } => {
+  if (!isWater)
+    return { amplitude: 0, time: waveTime, prevTime: usePrev ? prevWaveTime : waveTime };
   const uniforms = (src as { uniforms?: Record<string, { value?: unknown }> }).uniforms;
-  const rawH = uniforms?.uWaveHeight?.value;
+  const rawAmplitude = uniforms?.uWaveAmplitude?.value;
   const rawT = uniforms?.uTime?.value;
-  const height = typeof rawH === 'number' && Number.isFinite(rawH) ? Math.max(0, rawH) : 0;
+  const amplitude =
+    typeof rawAmplitude === 'number' && Number.isFinite(rawAmplitude)
+      ? Math.max(0, rawAmplitude)
+      : 0;
   const time = typeof rawT === 'number' && Number.isFinite(rawT) ? rawT : waveTime;
-  return { height, time, prevTime: usePrev ? prevWaveTime : time };
+  return { amplitude, time, prevTime: usePrev ? prevWaveTime : time };
 };
 
 interface MotionProxyEntry {
@@ -91,8 +96,13 @@ const readMotionEpoch = (obj: THREE.Object3D): number => {
   return maxEpoch;
 };
 
+/**
+ * Meshes whose pose the motion pass tracks. Instances that keep their places stay with the static
+ * pass, which alone reads an array material and so lights only the layers that glow.
+ */
 export const isDynamicMotionMesh = (obj: THREE.Object3D): boolean =>
-  obj instanceof THREE.SkinnedMesh || obj instanceof THREE.InstancedMesh;
+  obj instanceof THREE.SkinnedMesh ||
+  (obj instanceof THREE.InstancedMesh && !obj.userData.ashfoxStillInstances);
 
 const makeRowTexture = (data: Float32Array, rows: number): THREE.DataTexture => {
   const tex = new THREE.DataTexture(data, 4, rows, THREE.RGBAFormat, THREE.FloatType);
@@ -215,7 +225,7 @@ const applyIdBinding = (
   const ud = src.userData as { ashfoxFlora?: { windSway?: boolean; swayAmplitude?: number } };
   u.uWindTime!.value = b.windTime;
   u.uWindAmp!.value = ud.ashfoxFlora?.windSway ? (ud.ashfoxFlora.swayAmplitude ?? 0.08) : 0;
-  u.uWaveHeight!.value = b.waveHeight;
+  u.uWaveAmplitude!.value = b.waveAmplitude;
   u.uWaveTime!.value = b.waveTime;
   u.uIsWater!.value = b.isWater ? 1 : 0;
   u.uBaseObjectId!.value = b.id;
@@ -484,7 +494,7 @@ export class PostMotionPass {
         uWindTime: { value: 0 },
         uWindPrevTime: { value: 0 },
         uWindAmp: { value: 0 },
-        uWaveHeight: { value: 0 },
+        uWaveAmplitude: { value: 0 },
         uWaveTime: { value: 0 },
         uWavePrevTime: { value: 0 },
         uIsWater: { value: 0 },
@@ -503,6 +513,7 @@ export class PostMotionPass {
         uReflectMask: { value: 0 },
         uStaticAo: { value: 1 },
         uAlphaTest: { value: 0 },
+        uFoliage: { value: 0 },
         uHasMap: { value: 0 },
         uMap: { value: this.fallbackTex },
         uHasRoughnessMap: { value: 0 },
@@ -536,7 +547,7 @@ export class PostMotionPass {
       uniforms: {
         uWindTime: { value: 0 },
         uWindAmp: { value: 0 },
-        uWaveHeight: { value: 0 },
+        uWaveAmplitude: { value: 0 },
         uWaveTime: { value: 0 },
         uIsWater: { value: 0 },
         uCurrBoneTex: { value: this.dummyBoneTex },
@@ -587,7 +598,7 @@ export class PostMotionPass {
     u.uWindTime!.value = b.windTime;
     u.uWindPrevTime!.value = usePrev ? b.prevWindTime : b.windTime;
     u.uWindAmp!.value = ud.ashfoxFlora?.windSway ? (ud.ashfoxFlora.swayAmplitude ?? 0.08) : 0;
-    u.uWaveHeight!.value = b.waveHeight;
+    u.uWaveAmplitude!.value = b.waveAmplitude;
     u.uWaveTime!.value = b.waveTime;
     u.uWavePrevTime!.value = b.wavePrevTime;
     u.uIsWater!.value = b.isWater ? 1 : 0;
@@ -601,6 +612,7 @@ export class PostMotionPass {
       b.puddleCoverage,
       this.fallbackTex,
     );
+    u.uFoliage!.value = isFoliage(mesh, src) ? 1 : 0;
     u.uForceReactive!.value = usePrev ? 0 : 1;
     syncPoseTextures(u, mesh, rec, usePrev, this.dummyInstTex, this.dummyBoneTex);
   }
@@ -634,7 +646,7 @@ export class PostMotionPass {
         puddleCoverage,
         windTime,
         prevWindTime,
-        waveHeight: wave.height,
+        waveAmplitude: wave.amplitude,
         waveTime: wave.time,
         wavePrevTime: wave.prevTime,
       };
@@ -649,7 +661,7 @@ export class PostMotionPass {
       b.puddleCoverage = puddleCoverage;
       b.windTime = windTime;
       b.prevWindTime = prevWindTime;
-      b.waveHeight = wave.height;
+      b.waveAmplitude = wave.amplitude;
       b.waveTime = wave.time;
       b.wavePrevTime = wave.prevTime;
     }
@@ -680,7 +692,7 @@ export class PostMotionPass {
         validityAlpha,
         isWater,
         windTime,
-        waveHeight: wave.height,
+        waveAmplitude: wave.amplitude,
         waveTime: wave.time,
       };
       this.idBindingPool.push(b);
@@ -692,7 +704,7 @@ export class PostMotionPass {
       b.validityAlpha = validityAlpha;
       b.isWater = isWater;
       b.windTime = windTime;
-      b.waveHeight = wave.height;
+      b.waveAmplitude = wave.amplitude;
       b.waveTime = wave.time;
     }
     this.idBindings.set(proxy, b);

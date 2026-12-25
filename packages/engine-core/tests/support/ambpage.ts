@@ -1,9 +1,8 @@
+import { compileAmbienceSoundAssets } from '../../src/compiler/world/ambienceAssets';
 import {
-  ambienceReverbAssetId,
-  compileAmbienceSoundAssets,
   projectAmbienceLayerWire,
-} from '../../src/compiler/world/ambienceAssets';
-import { resolveWorldAmbience } from '../../src/compiler/world/ambienceDesign';
+  resolveWorldAmbience,
+} from '../../src/compiler/world/ambienceDesign';
 import { virtualLibraryLogicalPath } from '../../src/project/stdlib/resolve';
 import { STD_LOOK_LIBRARY } from './look';
 import type { WorldAmbienceWire } from '../../../../packages/library/sdk/spec/ambience';
@@ -79,6 +78,6 @@ function renderWire(presets: WorldAmbienceWire['presets']): WorldAmbienceWire {
         space: 'timber_room',
       },
     ],
-    reverb: { timber_room: ambienceReverbAssetId('timber_room') },
+    reverb: { timber_room: 'ambience/reverb/timber_room' },
   };
 }

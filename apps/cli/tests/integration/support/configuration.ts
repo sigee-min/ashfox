@@ -1,26 +1,29 @@
-'use strict';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import type { AshfoxSettingsOverride } from '@ashfox/engine-core';
-import { readWorldManifest } from '../../../../../packages/library/sdk/spec/worldManifest';
-import { parseGlbJson } from '../../../../../packages/engine-core/tests/support/glb';
+import type { RegionalScene } from '../../../../../packages/library/sdk/spec/regionalIndex';
 import { prepareObservation, sealObservation } from '../../../src/observe/prepare';
-import { CLI_BIN, commandOutput } from './observecheck';
+import { CLI_BIN, commandOutput, runCliAsync } from './observecheck';
 
-export const waterSource = (extra = '') => `ashfox 1
-world bay {
-  terrain { size = 64u; chunk_size = 64u; seed = 7; edge = ocean; hydrology { rivers = 1; lakes = true; } }
-  region peak { landform = ridged_spire; at = (0, 0); radius = 24; elevation = 48; climate = tundra; blend = 6; }
-  region basin { landform = continent; at = (0, 0); radius = 44; elevation = 4; climate = temperate; blend = 0; }
-${extra}}`;
+// Nothing here reads a pixel: the views state no size and the world covers little, so that the
+// builds of these tests spend their time on the bounds and not on the ground around them.
+const view = (name: string, x: number) =>
+  `preview ${name} { camera = perspective; at = (${x}m, 24m, 40m); target = (0m, 6m, 0m); }`;
+const WATER_WORLD = `ashfox 1
+world bay { import "std/world/terrain/landscapes" as lands; seed = 7; block = 1m;
+  eye_above = 32m; travel = (128m, 128m); projection_scale = 1;
+  terrain ground { preset = lands.open_plain; size = (128m, 128m); }
+  ${view('default', 30)}
+  ${view('alt', -30)}
+  preview map { camera = top; size = (64, 48); } }`;
 
-export const createWaterFixture = (temp: string, extra = '') => {
+export const createWaterFixture = (temp: string) => {
   const waterRoot = path.join(temp, 'water-settings-cli');
   fs.mkdirSync(path.join(waterRoot, 'assets/worlds'), { recursive: true });
   const waterSourcePath = path.join(waterRoot, 'assets/worlds/bay.ashfox');
-  fs.writeFileSync(waterSourcePath, waterSource(extra));
+  fs.writeFileSync(waterSourcePath, WATER_WORLD);
   const waterCfgPath = path.join(waterRoot, '.ashfoxworkspace');
   const writeWaterCfg = (settings?: Record<string, unknown>) =>
     fs.writeFileSync(
@@ -56,20 +59,47 @@ export const createWaterFixture = (temp: string, extra = '') => {
         ...(settings ? { settings } : {}),
       }),
     );
-  const buildWater = async (args: string[], env: Record<string, string> = {}, cache = false) => {
-    const flags = cache ? [] : ['--no-cache'];
+  const buildWater = async (args: string[], env: Record<string, string> = {}) => {
     const opts = { timeout: 120000, executable: CLI_BIN, env: { ...process.env, ...env } };
-    const res = await commandOutput(['build', waterCfgPath, '--json', ...flags, ...args], opts);
+    const res = await commandOutput(['build', waterCfgPath, '--json', ...args], opts);
     return { status: res.status, report: JSON.parse(String(res.stdout)) };
   };
   const readWaterOut = (report: { result: { bundlePath: string } }) => {
-    const outDir = path.join(report.result.bundlePath, 'assets/bay');
-    const manifestRaw = fs.readFileSync(path.join(outDir, 'bay.world.json'), 'utf8');
-    const horizon = fs.readFileSync(path.join(outDir, 'world_horizon.glb'));
-    const chunk = fs.readFileSync(path.join(outDir, 'chunks/c_0_0.glb'));
-    return { manifestRaw, manifest: readWorldManifest(JSON.parse(manifestRaw)), horizon, chunk };
+    const directory = path.join(report.result.bundlePath, 'assets/bay');
+    const current = fs.readFileSync(path.join(directory, 'current.json'), 'utf8');
+    const { generation } = JSON.parse(current) as { generation: string };
+    const scene = JSON.parse(
+      fs.readFileSync(path.join(directory, 'generations', generation, 'scene.json'), 'utf8'),
+    ) as RegionalScene;
+    return { directory, generation, water: scene.water };
   };
-  return { waterSourcePath, writeWaterCfg, buildWater, readWaterOut };
+  return { waterSourcePath, waterCfgPath, writeWaterCfg, buildWater, readWaterOut };
+};
+
+/**
+ * Water builds under `temp`, each with its own directory and CLI process, so that they run at once;
+ * `commandOutput` runs one command after another.
+ */
+export const waterBuilds = (temp: string) => {
+  const run = async (
+    args: readonly string[],
+    settings?: Record<string, unknown>,
+    env: Record<string, string> = {},
+  ) => {
+    const made = createWaterFixture(fs.mkdtempSync(path.join(temp, 'build-')));
+    made.writeWaterCfg(settings);
+    const res = await runCliAsync(['build', made.waterCfgPath, '--json', ...args], {
+      env: { ...process.env, ...env },
+    });
+    const report = JSON.parse(String(res.stdout));
+    return { status: res.status, report, read: () => made.readWaterOut(report) };
+  };
+  const built = async (...request: Parameters<typeof run>) => {
+    const res = await run(...request);
+    assert.equal(res.status, 0, JSON.stringify(res.report));
+    return res.read();
+  };
+  return { run, built };
 };
 
 interface ObservationParityCase {
@@ -78,78 +108,50 @@ interface ObservationParityCase {
   readonly caller?: AshfoxSettingsOverride;
   readonly views: readonly [string, ...string[]];
   readonly buildArgs: readonly string[];
-  readonly expected: {
-    readonly hasFlora: boolean;
-    readonly aoStrength: number;
-    readonly flowSpeed: number;
-  };
+  /** The stated speed: a factor on the flow of every water body. */
+  readonly flowSpeed: number;
+  /** Whether the settings change the flora, so the world differs from the plain one. */
+  readonly bare: boolean;
 }
-
-const inspectWorldBundle = (
-  manifestJson: string,
-  chunkBytes: Uint8Array,
-  horizonBytes: Uint8Array,
-) => {
-  const manifest = readWorldManifest(JSON.parse(manifestJson));
-  const doc = parseGlbJson(chunkBytes);
-  const hasFlora = Boolean(doc.nodes?.some((n) => n.extras?.ashfoxRole === 'flora_ground'));
-  const terrainMat = doc.materials?.find((m) => m.name === 'world_voxel_terrain_pbr');
-  const waterMat = doc.materials?.find((m) => m.extras?.ashfoxWater !== undefined);
-  const hDoc = parseGlbJson(horizonBytes);
-  const hWaterMat = hDoc.materials?.find((m) => m.extras?.ashfoxWater !== undefined);
-  return {
-    manifestFlowSpeed: manifest.waterFlowSpeed,
-    hasFlora,
-    aoStrength: terrainMat?.occlusionTexture?.strength,
-    chunkFlowSpeed: waterMat?.extras?.ashfoxWater?.flowSpeed,
-    horizonFlowSpeed: hWaterMat?.extras?.ashfoxWater?.flowSpeed,
-  };
-};
 
 export const runObservationParity = async (
   tempPrefix: string,
   obsCases: readonly ObservationParityCase[],
+  /** Settings observed first, so that the cases are read in a process that has used others. */
+  before?: Pick<ObservationParityCase, 'ws' | 'caller' | 'views'>,
 ) => {
   const temp = fs.mkdtempSync(path.join(os.tmpdir(), tempPrefix));
   try {
-    const { waterSourcePath, writeWaterCfg, buildWater, readWaterOut } = createWaterFixture(
-      temp,
-      `  preview default { camera = perspective; at = (28, 18, 36); target = (0, 6, 0); size = (64, 48); }\n` +
-        `  preview alt { camera = perspective; at = (-28, 18, 36); target = (0, 6, 0); size = (64, 48); }\n` +
-        `  preview map { camera = top; size = (64, 48); }\n`,
-    );
+    const { waterSourcePath, writeWaterCfg, buildWater, readWaterOut } = createWaterFixture(temp);
+    writeWaterCfg();
+    const plain = readWaterOut((await buildWater([])).report);
+    const observe = ({ views, caller }: Pick<ObservationParityCase, 'views' | 'caller'>) =>
+      prepareObservation(sealObservation({ file: waterSourcePath }), {
+        previewViews: views,
+        ...(caller ? { settings: caller } : {}),
+      });
+    if (before) {
+      writeWaterCfg(before.ws);
+      const used = await observe(before);
+      assert.notEqual(used.worldView?.facts.generation, plain.generation, 'observed before');
+    }
     for (const tc of obsCases) {
       writeWaterCfg(tc.ws);
       const builtRes = await buildWater([...tc.buildArgs]);
       assert.equal(builtRes.status, 0, `${tc.name}: ${JSON.stringify(builtRes.report)}`);
-      const builtOut = readWaterOut(builtRes.report);
-      const builtInfo = inspectWorldBundle(builtOut.manifestRaw, builtOut.chunk, builtOut.horizon);
-      assert.equal(builtInfo.hasFlora, tc.expected.hasFlora, `${tc.name} build flora`);
-      assert.equal(builtInfo.aoStrength, tc.expected.aoStrength, `${tc.name} build ao`);
-      assert.equal(builtInfo.manifestFlowSpeed, tc.expected.flowSpeed, `${tc.name} build flow`);
+      const built = readWaterOut(builtRes.report);
+      assert.deepEqual(
+        built.water.map((body) => body.flowSpeedMps),
+        plain.water.map((body) => body.flowSpeedMps * tc.flowSpeed),
+        `${tc.name} flow`,
+      );
+      assert.equal(built.generation === plain.generation, !tc.bare && tc.flowSpeed === 1, tc.name);
 
-      const prepared = await prepareObservation(sealObservation({ file: waterSourcePath }), {
-        previewViews: tc.views,
-        ...(tc.caller ? { settings: tc.caller } : {}),
-      });
+      const prepared = await observe(tc);
       assert.ok(prepared.worldView, `${tc.name} worldView`);
-      assert.equal(prepared.worldView.bundles.has('map'), false, `${tc.name} top view bundle`);
-      for (const view of tc.views) {
-        if (view === 'map') continue;
-        const bundle = prepared.worldView.bundles.get(view);
-        assert.ok(bundle, `${tc.name}/${view} bundle`);
-        const obsInfo = inspectWorldBundle(
-          bundle.manifestJson,
-          bundle.chunks[0]!.glbBytes,
-          bundle.horizonGlbBytes,
-        );
-        assert.deepEqual(obsInfo, builtInfo, `${tc.name}/${view} matches build`);
-        assert.equal(
-          Buffer.compare(Buffer.from(bundle.chunks[0]!.glbBytes), builtOut.chunk),
-          0,
-          `${tc.name}/${view} chunk GLB bytes match build`,
-        );
-        assert.equal(bundle.manifestJson, builtOut.manifestRaw, `${tc.name}/${view} manifest`);
+      assert.equal(prepared.worldView.facts.generation, built.generation, `${tc.name} observed`);
+      for (const [name, bytes] of prepared.worldView.files) {
+        assert.ok(fs.readFileSync(path.join(built.directory, name)).equals(bytes), name);
       }
     }
     console.log(

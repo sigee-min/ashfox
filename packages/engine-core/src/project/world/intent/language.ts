@@ -1,0 +1,139 @@
+/**
+ * The world and pack blocks as the language description lists them, taken from the field tables
+ * the reader checks, so the card and the schema JSON say what a world accepts.
+ */
+import type { FieldType, RegisteredSchema } from '@ashfox/internal-contracts';
+import { WORLD_PACK_KINDS, WORLD_PACK_TABLE } from './packSchema';
+import {
+  WORLD_BLOCK_KINDS,
+  WORLD_BLOCK_RULES,
+  WORLD_LENS_TABLE,
+  fieldsForBlock,
+  type WorldBlockKind,
+} from './schema';
+import type { WorldFieldSpec } from './types';
+
+type Table = Readonly<Record<string, WorldFieldSpec>>;
+
+/** A name of an export of an imported pack, of a block of the same world, or a preset name. */
+const refOf = (spec: WorldFieldSpec, inPack: boolean): FieldType => {
+  if (spec.packRefs || inPack) return { kind: 'ref', target: 'export' };
+  return spec.localRefs ? { kind: 'ref', target: 'local' } : { kind: 'tag' };
+};
+
+const typeOf = (spec: WorldFieldSpec, inPack: boolean): FieldType => {
+  const range = {
+    unit: spec.units?.[0] ?? 'none',
+    ...(spec.min === undefined ? {} : { min: spec.min }),
+    ...(spec.max === undefined ? {} : { max: spec.max }),
+  } as const;
+  switch (spec.valueKind) {
+    case 'int':
+      return { kind: 'number', integer: true, ...range };
+    case 'number':
+    case 'length':
+    case 'height':
+    case 'dist':
+      return { kind: 'number', ...range };
+    case 'size2':
+    case 'coord2':
+      return { kind: 'vec2', ...range };
+    case 'coord3':
+      return { kind: 'vec3', ...range };
+    case 'enum':
+      return { kind: 'enum', values: spec.enumValues! };
+    case 'enumList':
+      return {
+        kind: 'list',
+        of: { kind: 'enum', values: spec.enumValues! },
+        maxItems: spec.enumValues!.length,
+      };
+    case 'refList':
+      return { kind: 'list', of: refOf(spec, inPack), maxItems: Number.MAX_SAFE_INTEGER };
+    default:
+      // A field that takes one name or several says so in its help.
+      return refOf(spec, inPack);
+  }
+};
+
+const declaration = (
+  id: string,
+  doc: string,
+  table: Table,
+  example: string,
+  inPack = false,
+): RegisteredSchema => ({
+  id,
+  doc,
+  since: 1,
+  kinds: ['world'],
+  example,
+  fields: Object.fromEntries(
+    Object.entries(table).map(([name, spec]) => [
+      name,
+      {
+        type: typeOf(spec, inPack),
+        optional: !spec.required,
+        ...(spec.defaultText === undefined ? {} : { default: spec.defaultText }),
+        doc: spec.needs
+          ? `${spec.help} When written, needs ${spec.needs.join(' and ')}.`
+          : spec.help,
+      },
+    ]),
+  ),
+});
+
+const BLOCK_DOCS: Readonly<Record<WorldBlockKind, string>> = {
+  world: 'The world itself: seed, block size, sky and sound.',
+  terrain: 'Ground and water from a terrain export.',
+  zone: 'A district of a terrain.',
+  path: 'A street or track through a zone.',
+  plaza: 'An open paved square in a zone.',
+  place: 'Buildings on the lots of a zone.',
+  populate: 'Props or actors along a path or over a zone.',
+  preview: 'A named camera view.',
+};
+
+/** `kind name { field = …; }` with the fields that must be written. */
+const written = (head: string, table: Table): string => {
+  const required = Object.entries(table).flatMap(([name, spec]) =>
+    spec.required ? [` ${name} = …;`] : [],
+  );
+  return `${head} {${required.join('')} }`;
+};
+
+export const worldDeclarations = (): readonly RegisteredSchema[] => {
+  const blocks = (['world', ...WORLD_BLOCK_KINDS] as const).map((kind) => {
+    const table = fieldsForBlock(kind);
+    const rules = WORLD_BLOCK_RULES.flatMap((rule) => (rule.kind === kind ? [rule.help] : []));
+    const doc = [BLOCK_DOCS[kind], ...rules].join(' ');
+    return declaration(kind, doc, table, written(`${kind} name`, table));
+  });
+  const { terrain, surface, decoration, layer, landform, rule } = WORLD_PACK_TABLE;
+  const pack = (id: string, doc: string, table: Table, head: string) =>
+    declaration(id, doc, table, written(head, table), true);
+  const camera = 'camera { } in a preview: at most one, not with camera = top.';
+  // Exports with no block of their own show the form to write.
+  const exports = (['structure', 'prop', 'actor', 'look', 'audio'] as const).map((kind) => {
+    const { forms, help } = WORLD_PACK_KINDS[kind];
+    // Without angle brackets, which a Markdown page would read as tags.
+    const written = forms.join(' or ').replaceAll(/<([^<>]+)>/gu, '$1');
+    return declaration(`export_${kind}`, `${written}. ${help}`, {}, forms[0]!);
+  });
+  return [
+    ...blocks,
+    declaration('camera', camera, WORLD_LENS_TABLE, 'camera { preset = natural_eye; }'),
+    pack('export_terrain', WORLD_PACK_KINDS.terrain.help, terrain, 'export terrain name'),
+    pack('landform', 'landform name { } in an export terrain.', landform, 'landform name'),
+    pack('export_surface', WORLD_PACK_KINDS.surface.help, surface, 'export surface name'),
+    pack('layer', 'layer name { } in an export surface: one material.', layer, 'layer name'),
+    pack(
+      'decoration',
+      'decoration { } in an export surface: small detail.',
+      decoration,
+      'decoration',
+    ),
+    ...exports,
+    pack('audio_rule', 'rule name { } in an export audio.', rule, 'rule name'),
+  ];
+};

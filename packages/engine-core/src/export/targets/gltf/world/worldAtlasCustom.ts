@@ -6,6 +6,7 @@ import {
   resolveSettings,
   type AshfoxSettingsOverride,
 } from '../../../../settings';
+import { MAX_SURFACE_TILE_PX } from '../../../../../../../packages/library/sdk/spec/surface';
 import { assertSurfaceTilePx } from '../../../../textures/surface/pbrPack';
 import { baseTileId, isMasonryCapTile } from '../../../../textures/surface/materials/shared';
 import { tileSurfaceNormals, type TileSurface } from '../../../../textures/surface/normals';
@@ -75,12 +76,12 @@ const encodeTerrainAtlasPng = (width: number, height: number, rgba: Uint8Array):
 };
 
 /** Ownership of atlas PNG backing bytes after one world bundle build. */
-export interface WorldAtlasPng {
+interface WorldAtlasPng {
   readonly bytes: Uint8Array;
   readonly ownership: 'retained' | 'disposable';
 }
 
-export interface TerrainPbrAtlas {
+interface TerrainPbrAtlas {
   readonly baseColorPng: WorldAtlasPng;
   /** ORMH texture packing: R = AO, G = Roughness, B = Metallic, A = Height (linear [0, 1]). */
   readonly metallicRoughnessPng: WorldAtlasPng;
@@ -268,13 +269,14 @@ const releaseAtlasSource = (
   }
 };
 
-const packAtlasWithGutter = (
+const rasterAtlas = (
   records: readonly WorldSurface[],
   settings: AshfoxSettingsOverride | undefined,
   gutterPx: number,
-): TerrainPbrAtlas => {
-  const { blocks, world } = resolveSettings(settings);
-  const tilePx = assertSurfaceTilePx(world.terrainTilePx, 'world.terrainTilePx');
+  maxTilePx: number,
+) => {
+  const { blocks } = resolveSettings(settings);
+  const tilePx = assertSurfaceTilePx(maxTilePx);
   const spec = terrainAtlasSpec(tilePx, records.length, gutterPx);
   const normalStrength = blocks.normalStrength / DEFAULT_ASHFOX_SETTINGS.blocks.normalStrength;
   const descs = records.map(resolveSurfaceDescriptor);
@@ -289,9 +291,9 @@ const packAtlasWithGutter = (
   const singleSurface = new Map<string, TileSurface>();
   const xMaps = new Map<number, Int32Array>();
   const byteLen = spec.width * spec.height * 4;
-  let baseRgba: Uint8Array | null = new Uint8Array(byteLen);
-  let mrRgba: Uint8Array | null = new Uint8Array(byteLen);
-  let normRgba: Uint8Array | null = new Uint8Array(byteLen);
+  const baseRgba = new Uint8Array(byteLen);
+  const mrRgba = new Uint8Array(byteLen);
+  const normRgba = new Uint8Array(byteLen);
   records.forEach((record, i) => {
     const { recipe } = record;
     const desc = descs[i]!;
@@ -319,36 +321,55 @@ const packAtlasWithGutter = (
     }
     const n = source.surface.size;
     if (spec.gutterPx === 0 && n === spec.tilePx) {
-      writeSlotDirect(spec, i, source, record.value, baseRgba!, mrRgba!, normRgba!);
+      writeSlotDirect(spec, i, source, record.value, baseRgba, mrRgba, normRgba);
     } else {
       const xMap = getOrBuildXMap(xMaps, spec, n);
-      writeSlotMapped(spec, i, source, xMap, record.value, baseRgba!, mrRgba!, normRgba!);
+      writeSlotMapped(spec, i, source, xMap, record.value, baseRgba, mrRgba, normRgba);
     }
     releaseAtlasSource(remaining, sources, tile);
   });
   sources.clear();
   xMaps.clear();
-  const encode = (rgba: Uint8Array): WorldAtlasPng => ({
-    bytes: encodeTerrainAtlasPng(spec.width, spec.height, rgba),
-    ownership: 'disposable',
-  });
-  const baseColorPng = encode(baseRgba);
-  baseRgba = null;
-  const metallicRoughnessPng = encode(mrRgba);
-  mrRgba = null;
-  const normalPng = encode(normRgba);
-  normRgba = null;
-  return { baseColorPng, metallicRoughnessPng, normalPng };
+  return { spec, base: baseRgba, mr: mrRgba, normal: normRgba };
 };
+
+const packAtlasWithGutter = (
+  records: readonly WorldSurface[],
+  settings: AshfoxSettingsOverride | undefined,
+  gutterPx: number,
+  tilePx: number = MAX_SURFACE_TILE_PX,
+): TerrainPbrAtlas => {
+  const sheets = rasterAtlas(records, settings, gutterPx, tilePx);
+  const { width, height } = sheets.spec;
+  // Each sheet is let go once it is encoded: all three of a large atlas do not fit beside a PNG.
+  const encode = (slot: 'base' | 'mr' | 'normal'): WorldAtlasPng => {
+    const bytes = encodeTerrainAtlasPng(width, height, sheets[slot]);
+    sheets[slot] = new Uint8Array(0);
+    return { bytes, ownership: 'disposable' };
+  };
+  return {
+    baseColorPng: encode('base'),
+    metallicRoughnessPng: encode('mr'),
+    normalPng: encode('normal'),
+  };
+};
+
+/** The texels of the atlas without a gutter, cell `i` of its grid holding record `i`. */
+export const rasterSurfaceAtlas = (
+  records: readonly WorldSurface[],
+  settings?: AshfoxSettingsOverride,
+) => rasterAtlas(records, settings, 0, MAX_SURFACE_TILE_PX);
 
 export const packSurfaceAtlas = (
   records: readonly WorldSurface[],
   settings?: AshfoxSettingsOverride,
-): TerrainPbrAtlas => packAtlasWithGutter(records, settings, 0);
+  tilePx?: number,
+): TerrainPbrAtlas => packAtlasWithGutter(records, settings, 0, tilePx);
 
 /** Packs both procedural and PBR-map surfaces into a mip-safe periodic-guttered 2D atlas. */
 export const packGutteredSurfaceAtlas = (
   records: readonly WorldSurface[],
   settings?: AshfoxSettingsOverride,
   gutterPx = 4,
-): TerrainPbrAtlas => packAtlasWithGutter(records, settings, gutterPx);
+  tilePx?: number,
+): TerrainPbrAtlas => packAtlasWithGutter(records, settings, gutterPx, tilePx);

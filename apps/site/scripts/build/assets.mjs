@@ -12,7 +12,6 @@ import { buildStdlibCatalog } from '../stdlib.mjs';
 import { buildSocialCardPng } from './socialPng.mjs';
 
 const require = createRequire(import.meta.url);
-const { readWorldManifest } = require('../../../../packages/library/sdk/spec/worldManifest.ts');
 const execFileAsync = promisify(execFile);
 
 const CSS_FILES = [
@@ -90,40 +89,12 @@ export const buildBaseStaticAssets = async ({ sourceRoot, outputRoot }) => {
   };
 };
 
-/** A world's manifest trimmed to a centred chunk window and the settlements standing in it. */
-const writeWorldWindow = async (outputRoot, entry, { chunkSpan, diorama }) => {
-  const manifestHref = entry.outputHref.split('?')[0];
-  const manifestPath = path.join(outputRoot, manifestHref);
-  const manifest = readWorldManifest(JSON.parse(await readFile(manifestPath, 'utf8')));
-  const perAxis = manifest.chunksPerAxis;
-  const lo = Math.floor((perAxis - chunkSpan) / 2);
-  const hi = lo + chunkSpan - 1;
-  const half = manifest.size / 2;
-  const edge = (index) => index * manifest.chunkSize - half;
-  const inside = ([x, , z]) =>
-    x >= edge(lo) && x <= edge(hi + 1) && z >= edge(lo) && z <= edge(hi + 1);
-  const settlements = (manifest.settlements ?? [])
-    .map((s) => ({ ...s, placements: (s.placements ?? []).filter((p) => inside(p.position)) }))
-    .filter((s) => s.placements.length);
-  const chunks = manifest.chunks.filter(
-    ({ cx, cz }) => cx >= lo && cx <= hi && cz >= lo && cz <= hi,
-  );
-  const trimmed = { ...manifest, chunks, settlements };
-  if (diorama) {
-    delete trimmed.horizonFile;
-    delete trimmed.canopyFile;
-  }
-  const bytes = Buffer.from(JSON.stringify(readWorldManifest(trimmed)));
-  await writeFile(path.join(path.dirname(manifestPath), 'window.world.json'), bytes);
-  return `${path.posix.dirname(manifestHref)}/window.world.json?v=${shortHash(bytes)}`;
-};
-
-const writeWorldWindows = async (outputRoot, catalog, assets) => {
+/** The published entry of each world of the landing page. */
+const linkWorlds = (catalog, assets) => {
   assets.worldWindows = {};
-  for (const world of WINDOWED_WORLDS) {
-    const entry = catalog.find((item) => item.id === world.id);
-    if (entry?.outputHref)
-      assets.worldWindows[world.id] = await writeWorldWindow(outputRoot, entry, world);
+  for (const { id } of WINDOWED_WORLDS) {
+    const entry = catalog.find((item) => item.id === id);
+    if (entry?.outputHref) assets.worldWindows[id] = entry.outputHref;
   }
 };
 
@@ -202,7 +173,7 @@ export const bundleLandingAndStudio = async ({
       recursive: true,
     }),
   ]);
-  await writeWorldWindows(outputRoot, catalog, assets);
+  linkWorlds(catalog, assets);
   const stdlibCatalog = await buildStdlibCatalog({ repoRoot, catalog });
   // Not served to pages: the catalog check reads it to prove every std module is in use.
   const landingThumbsDir = path.join(repoRoot, 'dist/landing/thumbs');

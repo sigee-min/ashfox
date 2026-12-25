@@ -17,8 +17,13 @@ import type { SourceSpan } from '../source/contract';
 import { parseFailureError } from '../source/failure';
 import { failDecl } from './declTokens';
 import { choices } from '@ashfox/internal-contracts';
+import { validateModelBuildPreview } from './buildPreview';
+import {
+  isWorldTimeStage,
+  type WorldTimeStage,
+} from '../../../../../packages/library/sdk/spec/timeStages';
 
-export const lowerCameraFromBlock = (
+const lowerCameraFromBlock = (
   stmt: AshfoxNamedBlock,
   file: string,
   previous?: CameraOverrides,
@@ -40,11 +45,6 @@ export const lowerCameraFromBlock = (
   if (stmt.block.error) throw stmt.block.error;
   return readCameraOverrides(fields);
 };
-import { validateModelBuildPreview } from './buildPreview';
-import {
-  isWorldTimeStage,
-  type WorldTimeStage,
-} from '../../../../../packages/library/sdk/spec/timeStages';
 
 import {
   exactDecimalParts,
@@ -111,6 +111,9 @@ export const previewCameraAliases = (previews: readonly RawDeclaredPreview[]) =>
 };
 
 const SPRITE_PREVIEW_STAGES = ['final', 'silhouette', 'shade', 'grain'] as const;
+
+/** The backgrounds that a world can be captured on. */
+export const WORLD_BACKGROUNDS = ['environment', 'transparent'] as const;
 
 const PREVIEW_ENUMS = {
   kind: ['still', 'gif'],
@@ -318,7 +321,7 @@ type MutablePreview = {
 };
 
 const WORLD_SUPPORTED_CAMERAS = new Set(['perspective', 'top', 'front', 'back', 'left', 'right']);
-const WORLD_SUPPORTED_BACKGROUNDS = new Set(['environment', 'transparent']);
+const WORLD_SUPPORTED_BACKGROUNDS = new Set<string>(WORLD_BACKGROUNDS);
 
 type CapturePreviewOptions = Pick<
   DeclaredPreviewSpec,

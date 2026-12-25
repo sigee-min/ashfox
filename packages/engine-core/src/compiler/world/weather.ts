@@ -1,9 +1,18 @@
-import type { WorldWeatherPresetSpec } from './contractWorldEnv';
-
 import type { RecordScope, RecordEntry } from '../../project/stdlib/records';
-import { failWorld } from '../../project/world/parseSpec';
+import { failWorld } from '../../project/world/failure';
 import { weatherResponse, type AmbientVolumePreset } from '../../../../library/sdk/spec/ambient';
 import { puddleTargetFor, WETNESS_TUNING } from '../../../../library/sdk/spec/wetness';
+import type { WorldPrecipKind } from '../../../../library/sdk/spec/wetness';
+
+export interface WorldWeatherPresetSpec {
+  readonly preset: string;
+  readonly climates: readonly string[];
+  readonly fogMultiplier: number;
+  readonly windSpeed: number;
+  readonly precipIntensity: number;
+  readonly precipKind: WorldPrecipKind;
+}
+
 type Effects = Readonly<Record<string, { readonly requiresRadius: boolean }>>;
 
 export const orderedRecords = <R extends { file: string; id: string }>(

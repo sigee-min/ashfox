@@ -1,18 +1,17 @@
 import {
-  readDirectoryWorkspace,
   type AshfoxSettingsOverride,
   type StructureAuditReport,
   type WorkspaceCueModelTarget,
   type WorkspaceEntrySelector,
 } from '@ashfox/engine-core/exports/nonWorld';
 import { compareText } from '@ashfox/internal-contracts';
-import { BuildFailure, type Artifact, type FailureDiagnostic } from '../bundle/contract';
+import { BuildFailure, type FailureDiagnostic, type DiskCacheContext } from '../bundle/contract';
 import {
   readCachedBuildEntry,
   writeCachedBuildEntry,
   type ResolvedBuildEntry,
 } from './bundleCache';
-import { writeCacheJson, type DiskCacheContext, type NodeBuildOptions } from './diskCache';
+import { writeCacheJson, type NodeBuildOptions } from './diskCache';
 import { loadDomainBuildExecutor } from './domainEntries';
 import type { AssetBuildKind } from '../entries/table';
 import type { PlannedEntry, WorkspaceExecutionPlan } from './entryPlan';
@@ -25,16 +24,10 @@ import {
   type WorkerPoolHandle,
 } from './workerPool';
 import type {
-  BuildWorldReply,
   DomainBuildExecutor,
   EntryWorkerTaskInput,
-  EntryWorkerTaskResult,
+  NonWorldWorkerTaskResult,
   TargetExportSpec,
-  WorldImportsEvent,
-  WorldNpcCompilerFactory,
-  WorldSidecarTaskRunner,
-  WorldStructureCompilerFactory,
-  WorldTerrainArraysEncoder,
 } from './workerCore';
 
 export interface NodeCheckProduct {
@@ -98,12 +91,8 @@ export const resolveUncachedCheckOthers = async (
   settings?: AshfoxSettingsOverride,
 ): Promise<void> => {
   if (uncachedOther.length === 0) return;
-  const tasks: EntryWorkerTaskInput[] = uncachedOther.map((e) => ({
-    kind: 'check-entry',
-    configuration: e.subConfigJson,
-    files: e.files,
-    ...(settings ? { settings } : {}),
-  }));
+  // A check writes nothing, so a world needs no workers for its tiles.
+  const tasks = uncachedOther.map((e) => buildEntryTask(e, [], cache, 1, settings));
   const replies = await pool.run(tasks, executeTask, signal);
   uncachedOther.forEach((entry, idx) => {
     const reply = replies[idx];
@@ -142,25 +131,29 @@ export const toTargetSpecs = (
 const buildEntryTask = (
   entry: PlannedEntry,
   targets: readonly TargetExportSpec[],
+  cache: DiskCacheContext,
+  tileWorkers: number,
   settings?: AshfoxSettingsOverride,
-  chunkWorkers?: number,
 ): EntryWorkerTaskInput => {
   const base = { configuration: entry.subConfigJson, files: entry.files };
+  if (entry.kind === 'world') {
+    return {
+      kind: 'build-world',
+      ...base,
+      entry: entry.entry,
+      entryPath: entry.sourcePath,
+      targets,
+      cache,
+      tileWorkers,
+      ...(settings && { settings }),
+    };
+  }
   if (targets.length === 0) return { kind: 'check-entry', ...base, ...(settings && { settings }) };
   if (entry.kind === 'sprite')
     return { kind: 'build-sprite', ...base, targets, ...(settings && { settings }) };
   if (entry.kind === 'structure')
     return { kind: 'build-structure', ...base, targets, ...(settings && { settings }) };
   if (entry.kind === 'vfx') return { kind: 'build-vfx', ...base, targets };
-  if (entry.kind === 'world') {
-    return {
-      kind: 'build-world',
-      ...base,
-      targets,
-      ...(settings && { settings }),
-      ...(chunkWorkers !== undefined && { chunkWorkers }),
-    };
-  }
   return {
     kind: 'build-model',
     ...base,
@@ -169,84 +162,11 @@ const buildEntryTask = (
   };
 };
 
-type BuildReply = EntryWorkerTaskResult;
-type CompleteEntryReply =
-  | Extract<BuildReply, { kind: 'build-entry' }>
-  | (Omit<BuildWorldReply, 'kind' | 'models' | 'structures' | 'entryImports'> & {
-      readonly kind: 'build-entry';
-      readonly cueSummary?: never;
-      readonly warnings?: never;
-      readonly audit?: never;
-    });
-type CompleteReply =
-  | Exclude<BuildReply, { kind: 'build-entry' | 'build-world' | 'build-world-sidecar' }>
-  | CompleteEntryReply;
-
-const compileWorldSidecars = async (
-  entry: PlannedEntry,
-  imports: WorldImportsEvent,
-  compileNpcs: ReturnType<WorldNpcCompilerFactory> | undefined,
-  compileStructures: ReturnType<WorldStructureCompilerFactory> | undefined,
-  settings?: AshfoxSettingsOverride,
-): Promise<readonly [readonly Artifact[], readonly Artifact[]]> => {
-  if (!compileNpcs) {
-    throw new BuildFailure('build.worker', 'World build entry missing NPC compiler', 3);
-  }
-  const owner = { source: { id: entry.entry.entryName, entryImports: imports.entryImports } };
-  const sources = {
-    sourcePath: entry.sourcePath,
-    files: entry.files,
-    workspace: readDirectoryWorkspace(entry.subConfigJson),
-    ...(settings ? { settings } : {}),
-  };
-  if (imports.structures.length > 0 && !compileStructures) {
-    throw new BuildFailure('build.worker', 'World build entry missing structure compiler', 3);
-  }
-  return Promise.all([
-    compileNpcs(owner, imports.models, sources),
-    compileStructures ? compileStructures(owner, imports.structures, sources) : Promise.resolve([]),
-  ]);
-};
-
-/** Terrain workers return required models and structures; the coordinator owns all sidecar baking. */
-const attachWorldSidecars = async (
-  reply: BuildReply,
-  entry: PlannedEntry,
-  startSidecars: (
-    entry: PlannedEntry,
-    imports: WorldImportsEvent,
-  ) => Promise<readonly [readonly Artifact[], readonly Artifact[]]>,
-  encodeTerrainArrays: WorldTerrainArraysEncoder | undefined,
-  cache: DiskCacheContext,
-  signal?: AbortSignal,
-): Promise<CompleteReply> => {
-  if (reply.kind === 'build-world-sidecar') {
-    throw new BuildFailure('build.worker', 'Unexpected world sidecar reply', 3);
-  }
-  if (reply.kind !== 'build-world') return reply;
-  const sidecarsPromise = startSidecars(entry, {
-    models: reply.models,
-    structures: reply.structures,
-    entryImports: reply.entryImports,
-  });
-  const encodedPromise = encodeTerrainArrays
-    ? Promise.all(reply.targets.map((t) => encodeTerrainArrays(t.files, cache, signal)))
-    : Promise.resolve(reply.targets.map(() => [] as readonly Artifact[]));
-  const [[npcs, structures], terrainArraysByTarget] = await Promise.all([
-    sidecarsPromise,
-    encodedPromise,
-  ]);
-  const targets = reply.targets.map((t, i) => ({
-    ...t,
-    files: [...t.files, ...npcs, ...structures, ...terrainArraysByTarget[i]!],
-  }));
-  return {
-    kind: 'build-entry',
-    productKind: reply.productKind,
-    metadata: reply.metadata,
-    targets,
-  };
-};
+type CompleteReply = Exclude<
+  NonWorldWorkerTaskResult,
+  { kind: 'build-world-sidecar' | 'build-sound' }
+>;
+type CompleteEntryReply = Extract<CompleteReply, { kind: 'build-entry' }>;
 
 const buildResolvedDelivery = (
   entry: PlannedEntry,
@@ -296,25 +216,6 @@ const BUILD_SCHEDULING_ORDER: readonly AssetBuildKind[] = [
   'vfx',
 ];
 
-const createSidecarRunner =
-  (
-    pool: WorkerPoolHandle,
-    executor: DomainBuildExecutor,
-    fallbackSignal: AbortSignal,
-  ): WorldSidecarTaskRunner =>
-  async (task, taskSignal) => {
-    const replies = await pool.run(
-      [task],
-      executor.executeWorkerTask,
-      taskSignal ?? fallbackSignal,
-    );
-    const reply = replies[0];
-    if (reply?.kind !== 'build-world-sidecar') {
-      throw new BuildFailure('build.worker', 'Invalid world sidecar reply', 3);
-    }
-    return reply.files;
-  };
-
 const linkBatchAbort = (parent?: AbortSignal) => {
   const controller = new AbortController();
   let hasError = false;
@@ -355,12 +256,7 @@ const runSharedBuildBatch = async (
   sharedPool?: WorkerPoolHandle,
 ): Promise<void> => {
   const batch = linkBatchAbort(signal);
-  const hasWorld = uncached.some((e) => e.kind === 'world');
-  const maxTasks = hasWorld
-    ? Math.max(uncached.length, resolveWorkerCount(Number.MAX_SAFE_INTEGER))
-    : uncached[0]?.kind === 'sound'
-      ? Math.max(uncached.length, 2)
-      : uncached.length;
+  const maxTasks = uncached[0]?.kind === 'sound' ? Math.max(uncached.length, 2) : uncached.length;
   const pool =
     sharedPool ??
     createWorkerPool(
@@ -370,23 +266,6 @@ const runSharedBuildBatch = async (
       undefined,
       options?.offloadSingleTask ?? false,
     );
-  const settings = options?.settings;
-  const runSidecar = createSidecarRunner(pool, executor, batch.signal);
-  const compileNpcs = executor.createWorldNpcCompiler?.(batch.signal, runSidecar);
-  const compileStructures = executor.createWorldStructureCompiler?.(batch.signal, runSidecar);
-  const sidecarPromises = new Map<
-    string,
-    Promise<readonly [readonly Artifact[], readonly Artifact[]]>
-  >();
-  const startSidecars = (entry: PlannedEntry, imports: WorldImportsEvent) => {
-    const key = entrySelectorKey(entry.entry);
-    const existing = sidecarPromises.get(key);
-    if (existing) return existing;
-    const promise = compileWorldSidecars(entry, imports, compileNpcs, compileStructures, settings);
-    promise.catch((error) => batch.fail(error));
-    sidecarPromises.set(key, promise);
-    return promise;
-  };
   try {
     const jobs = scheduleBuildJobs(
       uncached,
@@ -397,8 +276,7 @@ const runSharedBuildBatch = async (
       executor,
       batch.signal,
       signal,
-      settings,
-      startSidecars,
+      options?.settings,
     );
     await Promise.all(jobs);
     assertNotAborted(signal);
@@ -421,24 +299,16 @@ const scheduleBuildJobs = (
   batchSignal: AbortSignal,
   outerSignal: AbortSignal | undefined,
   settings: AshfoxSettingsOverride | undefined,
-  startSidecars: (
-    entry: PlannedEntry,
-    imports: WorldImportsEvent,
-  ) => Promise<readonly [readonly Artifact[], readonly Artifact[]]>,
 ): Promise<void>[] => {
-  const worldCount = uncached.filter(
-    (e) => e.kind === 'world' && (targetsByEntry.get(entrySelectorKey(e.entry))?.length ?? 0) > 0,
-  ).length;
-  const chunkWorkers =
-    worldCount > 0
-      ? Math.max(1, Math.floor(resolveWorkerCount(Number.MAX_SAFE_INTEGER) / worldCount))
-      : undefined;
   const byKind = new Map<AssetBuildKind, PlannedEntry[]>();
   for (const entry of uncached) {
     const list = byKind.get(entry.kind) ?? [];
     list.push(entry);
     byKind.set(entry.kind, list);
   }
+  // The worlds built at once share the workers that build their tiles.
+  const worlds = byKind.get('world')?.length ?? 1;
+  const tileWorkers = Math.max(1, Math.floor(resolveWorkerCount(Number.MAX_SAFE_INTEGER) / worlds));
   const jobs: Promise<void>[] = [];
   for (const kind of BUILD_SCHEDULING_ORDER) {
     const entries = byKind.get(kind);
@@ -447,33 +317,11 @@ const scheduleBuildJobs = (
       jobs.push(
         resolveUncachedSoundBuilds(entries, targetsByEntry, cache, resolved, pool, batchSignal),
       );
-    } else if (kind === 'world') {
-      for (const entry of entries) {
-        const targets = targetsByEntry.get(entrySelectorKey(entry.entry)) ?? [];
-        const task = buildEntryTask(entry, targets, settings, chunkWorkers);
-        jobs.push(
-          pool
-            .run([task], executor.executeWorkerTask, batchSignal, undefined, (event, value) => {
-              if (event === 'world-imports') startSidecars(entry, value as WorldImportsEvent);
-            })
-            .then(async ([reply]) => {
-              const complete = await attachWorldSidecars(
-                reply!,
-                entry,
-                startSidecars,
-                executor.encodeWorldTerrainArrays,
-                cache,
-                batchSignal,
-              );
-              assertNotAborted(outerSignal);
-              storeBuildReply(entry, complete, targets, cache, resolved);
-            }),
-        );
-      }
     } else {
-      const tasks = entries.map((e) =>
-        buildEntryTask(e, targetsByEntry.get(entrySelectorKey(e.entry)) ?? [], settings),
-      );
+      const tasks = entries.map((e) => {
+        const targets = targetsByEntry.get(entrySelectorKey(e.entry)) ?? [];
+        return buildEntryTask(e, targets, cache, tileWorkers, settings);
+      });
       jobs.push(
         pool.run(tasks, executor.executeWorkerTask, batchSignal).then((replies) => {
           assertNotAborted(outerSignal);

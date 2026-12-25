@@ -231,11 +231,13 @@ const isDesignImport = (tokens: readonly ProgramToken[], idx: number) =>
 export const projectSourceImports = (
   tokens: readonly ProgramToken[],
   implicitImports: (kind: string) => readonly string[],
+  isLibrary: (spec: string) => boolean,
 ) => {
   const header = parseModuleHeader(tokens);
   let hasDeclarations = false;
   const designImports = new Set<string>();
   const imports: string[] = [];
+  const offered: string[] = [];
   let idx = header.bodyStart;
   while (idx < header.bodyEnd) {
     const tok = tokens[idx]!;
@@ -245,6 +247,9 @@ export const projectSourceImports = (
       if (isDesignImport(tokens, idx)) designImports.add(spec);
       idx = readStmtEnd(tokens, idx, header.bodyEnd) + 1;
     } else {
+      // The std file that a pack export names: `export prop oak = "std/…";`.
+      const target = tok.value === 'export' && tokens[idx + 3]?.value === '=' && tokens[idx + 4];
+      if (target && target.kind === 'string' && isLibrary(target.value)) offered.push(target.value);
       hasDeclarations = true;
       idx = isSymbol(tok, '{') ? matchBrace(tokens, idx) + 1 : idx + 1;
     }
@@ -263,5 +268,6 @@ export const projectSourceImports = (
     // Header and import probes need camera defaults only.
     needsStructureSurfaces: header.unitKind === 'structure' && hasDeclarations,
     imports: Object.freeze(imports),
+    offered: Object.freeze(offered),
   };
 };

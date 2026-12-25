@@ -23,29 +23,17 @@ export interface AshfoxTerrainArrayMeta {
   readonly layers?: readonly AshfoxTerrainSurfaceLayerMeta[];
 }
 
-export const MAX_ASHFOX_EMISSIVE_LAYERS = 8;
-
-export interface PackedTerrainEmissiveUniforms {
-  readonly count: number;
-  readonly layers: Float32Array;
-  readonly colors: Float32Array;
-}
-
-/** Packs exported terrain-array emissive layer metadata into fixed-size shader uniform arrays. */
-export function packTerrainEmissiveUniforms(
-  emissiveLayers?: readonly AshfoxTerrainEmissiveLayer[],
-): PackedTerrainEmissiveUniforms {
-  const layers = new Float32Array(MAX_ASHFOX_EMISSIVE_LAYERS).fill(-1);
-  const colors = new Float32Array(MAX_ASHFOX_EMISSIVE_LAYERS * 3);
-  const count = Math.min(MAX_ASHFOX_EMISSIVE_LAYERS, emissiveLayers?.length ?? 0);
-  for (let i = 0; i < count; i += 1) {
-    const entry = emissiveLayers![i]!;
-    layers[i] = entry.layer;
-    colors[i * 3] = entry.rgb[0] * entry.intensity;
-    colors[i * 3 + 1] = entry.rgb[1] * entry.intensity;
-    colors[i * 3 + 2] = entry.rgb[2] * entry.intensity;
+/** What each of `count` layers gives off, as `rgb * intensity`; zero where a layer does not glow. */
+export function packTerrainLayerEmission(
+  emissiveLayers: readonly Pick<AshfoxTerrainEmissiveLayer, 'layer' | 'rgb' | 'intensity'>[],
+  count: number,
+): Float32Array {
+  const colors = new Float32Array(count * 3);
+  for (const { layer, rgb, intensity } of emissiveLayers) {
+    if (layer < count)
+      colors.set([rgb[0] * intensity, rgb[1] * intensity, rgb[2] * intensity], layer * 3);
   }
-  return { count, layers, colors };
+  return colors;
 }
 
 export interface AshfoxWaterElevationGrid {
@@ -56,13 +44,18 @@ export interface AshfoxWaterElevationGrid {
   readonly rows: number;
   readonly maxWaterY: Float32Array;
   readonly wetMask: Uint8Array;
+  /** The body of the highest water of each cell, and of the water past the grid. */
+  readonly bodies: Uint8Array;
   readonly skirtY: number;
+  readonly skirtBody: number;
 }
 
 interface AshfoxWaterCameraSample {
   readonly waterY: number;
   readonly submerged: boolean;
   readonly uwY: number;
+  /** The body the camera is in; 0 outside water. */
+  readonly body: number;
 }
 
 export const WATER_GRID_CELL_M = 4;
@@ -154,7 +147,9 @@ export function createEmptyElevationGrid(
     rows,
     maxWaterY,
     wetMask: new Uint8Array(cols * rows),
+    bodies: new Uint8Array(cols * rows),
     skirtY,
+    skirtBody: 0,
   };
 }
 
@@ -163,13 +158,17 @@ function markWaterGridCell(
   cx: number,
   cz: number,
   y: number,
+  body: number,
   touched?: number[],
 ): void {
   if (cx < 0 || cx >= grid.cols || cz < 0 || cz >= grid.rows) return;
   const idx = cz * grid.cols + cx;
   if (touched && grid.wetMask[idx] === 0) touched.push(idx);
   grid.wetMask[idx] = 1;
-  if (y > grid.maxWaterY[idx]!) grid.maxWaterY[idx] = y;
+  if (y > grid.maxWaterY[idx]!) {
+    grid.maxWaterY[idx] = y;
+    grid.bodies[idx] = body;
+  }
 }
 
 function pointInTriXZ(
@@ -197,12 +196,13 @@ export function stampWaterTriCells(
   x2: number,
   z2: number,
   y: number,
+  body: number,
   touched?: number[],
 ): void {
   const cell = (v: number, min: number) => Math.floor((v - min) / grid.cellSize);
-  markWaterGridCell(grid, cell(x0, grid.minX), cell(z0, grid.minZ), y, touched);
-  markWaterGridCell(grid, cell(x1, grid.minX), cell(z1, grid.minZ), y, touched);
-  markWaterGridCell(grid, cell(x2, grid.minX), cell(z2, grid.minZ), y, touched);
+  markWaterGridCell(grid, cell(x0, grid.minX), cell(z0, grid.minZ), y, body, touched);
+  markWaterGridCell(grid, cell(x1, grid.minX), cell(z1, grid.minZ), y, body, touched);
+  markWaterGridCell(grid, cell(x2, grid.minX), cell(z2, grid.minZ), y, body, touched);
   const gx0 = Math.max(0, cell(Math.min(x0, x1, x2), grid.minX));
   const gx1 = Math.min(grid.cols - 1, cell(Math.max(x0, x1, x2), grid.minX));
   const gz0 = Math.max(0, cell(Math.min(z0, z1, z2), grid.minZ));
@@ -212,20 +212,21 @@ export function stampWaterTriCells(
     const zMid = grid.minZ + (cz + 0.5) * grid.cellSize;
     for (let cx = gx0; cx <= gx1; cx += 1) {
       if (pointInTriXZ(grid.minX + (cx + 0.5) * grid.cellSize, zMid, x0, z0, x1, z1, x2, z2)) {
-        markWaterGridCell(grid, cx, cz, y, touched);
+        markWaterGridCell(grid, cx, cz, y, body, touched);
       }
     }
   }
 }
 
-function sampleGridSubmergedY(grid: AshfoxWaterElevationGrid, wx: number, wz: number): number {
+function sampleGridWater(grid: AshfoxWaterElevationGrid, wx: number, wz: number) {
   const gx = Math.floor((wx - grid.minX) / grid.cellSize);
   const gz = Math.floor((wz - grid.minZ) / grid.cellSize);
   if (gx >= 0 && gx < grid.cols && gz >= 0 && gz < grid.rows) {
     const idx = gz * grid.cols + gx;
-    return grid.wetMask[idx] === 1 ? grid.maxWaterY[idx]! : -Infinity;
+    const wet = grid.wetMask[idx] === 1;
+    return { y: wet ? grid.maxWaterY[idx]! : -Infinity, body: grid.bodies[idx]! };
   }
-  return grid.skirtY;
+  return { y: grid.skirtY, body: grid.skirtBody };
 }
 
 export interface Vec3Like {
@@ -244,13 +245,15 @@ export function resolveCameraWaterSample(
     waterY: 0,
     submerged: false,
     uwY: 0,
+    body: 0,
   },
 ): AshfoxWaterCameraSample {
-  const cellY = sampleGridSubmergedY(grid, camPos.x, camPos.z);
+  const { y: cellY, body } = sampleGridWater(grid, camPos.x, camPos.z);
   const submerged = cellY > -Infinity && camPos.y < cellY + 0.08;
   const uwY = submerged ? cellY : fallbackY;
   target.waterY = cellY > -Infinity ? cellY : fallbackY;
   target.submerged = submerged;
   target.uwY = uwY;
+  target.body = submerged ? body : 0;
   return target;
 }

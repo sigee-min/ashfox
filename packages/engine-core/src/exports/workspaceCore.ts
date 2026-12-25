@@ -1,11 +1,11 @@
+export { computeDirectoryBuildIdentity } from '../compiler/directory/workspace';
 export {
   assertSourceBudget,
-  computeDirectoryBuildIdentity,
   declaredFiles,
   MAX_STD_FILES,
   MAX_WORKSPACE_FILES,
   MAX_WORKSPACE_SOURCE_BYTES,
-} from '../compiler/directory/workspace';
+} from '../compiler/directory/units';
 export { prepareDirectoryModelGraph } from '../compiler/directory/models';
 export {
   ASHFOX_PACKAGE_FORMAT,
@@ -129,6 +129,7 @@ export {
   type SourceFailure,
   type SourceLocation,
 } from '../project/source/failure';
-export { assertSoundWorkspaceBudget, hookSourceFailure } from '../compiler/directory/workspace';
+export { assertSoundWorkspaceBudget } from '../compiler/directory/workspace';
+export { hookSourceFailure } from '../compiler/directory/units';
 
 export { collectInspectRefs } from '../project/source/inspect';

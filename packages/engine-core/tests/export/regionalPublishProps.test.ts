@@ -1,0 +1,103 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import * as THREE from 'three';
+import { publishRegional } from '../../../asset-build/src/bundle/regional/publish';
+import * as spec from '../../../library/sdk/spec/regionalIndex';
+import '../../../library/sdk/three/adapters/v185';
+import { createRegionalModels } from '../../../library/sdk/three/core/regionalDraw';
+import { openRegionalSource } from '../../../library/sdk/three/core/regionalSource';
+import { DEFAULT_ASHFOX_SETTINGS } from '../../src/settings';
+import * as delivery from '../../src/export/targets/gltf/world/regional';
+import { encodeGlbContainer } from '../../src/export/targets/gltf/mesh/glb';
+import { withDelivery } from '../support/regionalfaces';
+import { registerTest } from '../support/pending';
+import { built, deliveryWorld, NEAR } from '../support/regionaldelivery';
+
+/** A cube of bind space 0..1 whose one joint stands it at x 1..3, y and z 0..2. */
+const jointed = () => {
+  const bin = new Uint8Array(288);
+  const view = new DataView(bin.buffer);
+  for (let at = 0; at < 8; at += 1) {
+    for (let c = 0; c < 3; c += 1) view.setInt16(at * 8 + c * 2, (at >> c) & 1, true);
+    view.setFloat32(96 + at * 16, 1, true);
+  }
+  for (let c = 0; c < 4; c += 1) view.setFloat32(224 + c * 20, 1, true);
+  const bufferViews = [
+    { buffer: 0, byteOffset: 0, byteLength: 64, byteStride: 8 },
+    { buffer: 0, byteOffset: 64, byteLength: 32 },
+    { buffer: 0, byteOffset: 96, byteLength: 128 },
+    { buffer: 0, byteOffset: 224, byteLength: 64 },
+  ];
+  const cube = { componentType: 5122, count: 8, type: 'VEC3', min: [0, 0, 0], max: [1, 1, 1] };
+  const accessors = [
+    { bufferView: 0, ...cube },
+    { bufferView: 1, componentType: 5121, count: 8, type: 'VEC4' },
+    { bufferView: 2, componentType: 5126, count: 8, type: 'VEC4' },
+    { bufferView: 3, componentType: 5126, count: 1, type: 'MAT4' },
+  ];
+  const attributes = { POSITION: 0, JOINTS_0: 1, WEIGHTS_0: 2 };
+  const document = {
+    asset: { version: '2.0' },
+    extensionsUsed: ['KHR_mesh_quantization'],
+    scenes: [{ nodes: [0, 1] }],
+    nodes: [
+      { mesh: 0, skin: 0 },
+      { translation: [1, 0, 0], scale: [2, 2, 2] },
+    ],
+    meshes: [{ primitives: [{ attributes }] }],
+    skins: [{ joints: [1], inverseBindMatrices: 3 }],
+    accessors,
+    bufferViews,
+    buffers: [{ byteLength: bin.length }],
+  };
+  return { files: [{ role: 'exterior.glb', bytes: encodeGlbContainer(document, bin) }] };
+};
+
+/** The box of the parts that the reader draws for the props of a published world. */
+const boxesOfProps = async (root: string) => {
+  const fetchFn = (async (url: string) =>
+    new Response(readFileSync(join(root, url)))) as typeof fetch;
+  const source = await openRegionalSource('current.json', { fetchFn });
+  const textures = { release: () => undefined } as object as Parameters<
+    typeof createRegionalModels
+  >[1];
+  const signal = new AbortController().signal;
+  const skip = () => undefined;
+  const models = createRegionalModels(source, textures, assert.fail, signal, skip, skip);
+  const inside = source.index.header.archetypes.find((held) => held.interior)!.interior!;
+  const [{ archetype }] = inside.props as [spec.RegionalProp];
+  await models.load(archetype);
+  const { parts, bounds } = models.models.get(archetype)!;
+  const drawn = new THREE.Box3();
+  for (const { geometry, matrix } of parts)
+    drawn.union(geometry.boundingBox!.clone().applyMatrix4(matrix));
+  models.dispose();
+  return [drawn, bounds];
+};
+
+registerTest(
+  withDelivery(async (root) => {
+    const { input, world } = deliveryWorld(NEAR);
+    const first = await publishRegional(root, delivery.writeRegional(world));
+    // The order in which a structure names its models does not reach the index.
+    const turned = { structure: { ...built, props: [...built.props].reverse() } };
+    const reversed = delivery.writeRegional({ ...world, archetypeOf: async () => turned });
+    assert.equal((await publishRegional(root, reversed)).generation, first.generation);
+    // Stated block settings reach the ground array, which the header names before any tile.
+    const groundOf = async (blocks: typeof DEFAULT_ASHFOX_SETTINGS.blocks) => {
+      const outputs = delivery.writeRegional({ ...world, input: { ...input, blocks } });
+      for await (const { kind, bytes } of outputs)
+        if (kind === 'index') return JSON.parse(new TextDecoder().decode(bytes)).arrays.terrain;
+    };
+    const few = { ...DEFAULT_ASHFOX_SETTINGS.blocks, maxColors: 3 };
+    const index = readFileSync(join(first.directory, spec.REGIONAL_INDEX_FILE), 'utf8');
+    const { terrain } = spec.readRegionalIndex(index).header.arrays;
+    assert.notEqual((await groundOf(few)).base.sha256, terrain!.base.sha256);
+    // A prop with joints reaches the reader at rest, in the box that the header states.
+    const propOf = async () => jointed();
+    await publishRegional(root, delivery.writeRegional({ ...world, propOf }));
+    const [drawn, stated] = await boxesOfProps(root);
+    assert.deepEqual(drawn, stated);
+  }),
+);

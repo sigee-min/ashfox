@@ -8,15 +8,13 @@ import {
 import {
   createWorldWeatherController,
   isWorldWaterMesh,
-  mountAshfoxWorldWater,
 } from '../../../../../packages/library/sdk/three/adapters/v185';
 import { LookPostOutput } from '../../../../../packages/render-core/src/lookPost';
 import { WorldObservationRenderer } from '../../../../../packages/render-core/src/worldRender';
 import { renderSky, skyModes } from '../../../../../packages/engine-core/tests/support/skypixels';
-import { auditWorldAtlas } from './terrainpixels';
+import { mountWater } from '../../../../../packages/engine-core/tests/support/watermount';
 
 export { verifyTerrainPixels } from './terrainpixels';
-export { auditLifeShadow } from './worldlifeshadow';
 export { createAshfoxRuntime } from '../../../../../packages/library/sdk/three/adapters/v185';
 
 let renderer: WorldObservationRenderer | undefined;
@@ -27,8 +25,6 @@ export const renderWorldObservation = async (
   width: number,
   height: number,
   withoutLife = false,
-  atlasAudit = false,
-  withoutRain = false,
 ): Promise<{
   readonly mime: 'image/png';
   readonly data: string;
@@ -36,14 +32,11 @@ export const renderWorldObservation = async (
 }> => {
   renderer ??= new WorldObservationRenderer(width, height);
   const frame = await renderer.capture(payload, width, height, {
-    onPrepared:
-      !withoutLife && !atlasAudit && !withoutRain
-        ? undefined
-        : ({ worldRoot, lifeGroup, weatherGroup }) => {
-            if (withoutLife) lifeGroup.visible = false;
-            if (withoutRain && weatherGroup) weatherGroup.visible = false;
-            if (atlasAudit) auditWorldAtlas(worldRoot);
-          },
+    onPrepared: withoutLife
+      ? ({ lifeGroup }) => {
+          lifeGroup.visible = false;
+        }
+      : undefined,
   });
   return { ...frame, quality: payload.look.quality };
 };
@@ -249,8 +242,8 @@ export const verifyNearbyWaterElevationParity = (): {
   const camB = createWaterProbeCamera(24, 0.1);
   const reused = buildNearbyWaterScene();
   const fresh = buildNearbyWaterScene();
-  const reusedWater = mountAshfoxWorldWater(reused.root);
-  const freshWater = mountAshfoxWorldWater(fresh.root);
+  const reusedWater = mountWater(reused.root);
+  const freshWater = mountWater(fresh.root);
   try {
     reusedWater.update(1.2);
     reusedWater.prepareCamera(reused.scene, camA);

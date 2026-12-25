@@ -1,0 +1,209 @@
+/**
+ * The hard limits of a finished world (#3720): what a tile may draw, weigh and hold. A generation
+ * that passes one of them by is refused with `quality.gate` and never named.
+ */
+import { readFileSync } from 'node:fs';
+import { parseGlbContainer } from '@ashfox/engine-core/exports/atlas';
+import { checkRegionalGround, waitForMeshoptEncoder } from '@ashfox/engine-core/exports/regional';
+import type {
+  RegionalDecoration,
+  RegionalHeader,
+  RegionalPlacement,
+  RegionalTileRecord,
+} from '../../../../library/sdk/spec/regionalIndex';
+import { BuildFailure } from '../contract';
+
+/** Draws of a finest tile without its buildings and residents. */
+const MAX_TILE_DRAWS = 16;
+const MAX_PACK_BYTES = 2 * 1024 * 1024;
+const MAX_TERRAIN_VERTICES = 262144;
+/** A GLB of this size or more is meshopt-compressed. */
+const MESHOPT_BYTES = 2048;
+const FLOAT32 = 5126;
+/**
+ * Streams that hold no float32: in every GLB, and in a tile mesh and a model that samples the
+ * shared arrays, as buildings do, their texture coordinates too.
+ */
+const MODEL_STREAMS = ['POSITION', 'NORMAL', 'TANGENT'];
+const TILE_STREAMS = [...MODEL_STREAMS, 'TEXCOORD_0'];
+/** A column this far from the mean of its neighbours is a spike: 45 m, or 12 columns. */
+const SPIKE_METERS = 45;
+const SPIKE_COLUMNS = 12;
+
+interface Glb {
+  readonly accessors?: readonly { readonly componentType: number; readonly count: number }[];
+  readonly extensionsUsed?: readonly string[];
+  readonly materials?: readonly {
+    readonly extras?: { readonly ashfoxWater?: unknown; readonly ashfoxArray?: unknown };
+  }[];
+  readonly meshes?: readonly {
+    readonly primitives: readonly {
+      readonly attributes: Readonly<Record<string, number>>;
+      readonly material?: number;
+    }[];
+  }[];
+}
+
+/** The square of blocks a building stays within: its anchor and how far it reaches from it. */
+export type Built = readonly [x: number, z: number, reach: number];
+
+const refuseWorld = (message: string): never => {
+  throw new BuildFailure('quality.gate', `World gate: ${message}`, 3);
+};
+
+/** A GLB whose vertex streams hold the rules, and its primitives. */
+const readGlb = (name: string, bytes: Uint8Array, tileMesh = false) => {
+  const { gltf } = parseGlbContainer<Glb>(bytes) ?? refuseWorld(`${name} is no GLB`);
+  const primitives = (gltf.meshes ?? []).flatMap((mesh) => mesh.primitives);
+  if (primitives.length > 0) {
+    const used = gltf.extensionsUsed ?? [];
+    if (!used.includes('KHR_mesh_quantization')) refuseWorld(`${name} is not quantized`);
+    if (bytes.length >= MESHOPT_BYTES && !used.includes('EXT_meshopt_compression')) {
+      refuseWorld(`${name} is not meshopt-compressed`);
+    }
+    const sampled = gltf.materials?.some(({ extras }) => extras?.ashfoxArray !== undefined);
+    const streams = tileMesh || sampled ? TILE_STREAMS : MODEL_STREAMS;
+    const float = primitives.some(({ attributes }) =>
+      streams.some(
+        (key) =>
+          attributes[key] !== undefined &&
+          gltf.accessors![attributes[key]!]!.componentType === FLOAT32,
+      ),
+    );
+    if (float) refuseWorld(`${name} has a float32 vertex stream`);
+  }
+  return { gltf, primitives };
+};
+
+/** At most one ground and one water draw; returns how many there are. */
+const terrainDraws = (name: string, bytes: Uint8Array): number => {
+  const { gltf, primitives } = readGlb(name, bytes, true);
+  const water = primitives.filter((p) => gltf.materials?.[p.material!]?.extras?.ashfoxWater);
+  if (water.length > 1 || primitives.length - water.length > 1) {
+    refuseWorld(`${name} draws more than one ground and one water`);
+  }
+  const large = primitives.some(
+    (p) => gltf.accessors![p.attributes.POSITION!]!.count > MAX_TERRAIN_VERTICES,
+  );
+  if (large) refuseWorld(`${name} holds over ${MAX_TERRAIN_VERTICES} vertices in one primitive`);
+  return primitives.length;
+};
+
+const checkHeights = (name: string, section: Uint8Array, header: RegionalHeader): void => {
+  const { tileBlocks: side, blockMeters } = header;
+  const view = new DataView(section.buffer, section.byteOffset, section.byteLength);
+  const at = (x: number, z: number) => view.getInt16((z * side + x) * 2, true);
+  // Heights are ticks of half a block.
+  const limit = Math.max(SPIKE_METERS, SPIKE_COLUMNS * blockMeters) / (blockMeters / 2);
+  for (let z = 0; z < side; z += 1) {
+    for (let x = 0; x < side; x += 1) {
+      const near = [
+        ...(x > 0 ? [at(x - 1, z)] : []),
+        ...(x < side - 1 ? [at(x + 1, z)] : []),
+        ...(z > 0 ? [at(x, z - 1)] : []),
+        ...(z < side - 1 ? [at(x, z + 1)] : []),
+      ];
+      const mean = near.reduce((sum, height) => sum + height, 0) / near.length;
+      if (Math.abs(at(x, z) - mean) > limit) refuseWorld(`${name} has a spike at ${x},${z}`);
+    }
+  }
+};
+
+/**
+ * Checks every model at once and returns the check of one tile. A tile draws its terrain and each
+ * model part once, instanced; the buildings of `place` and residents are counted apart.
+ */
+export const createWorldGate = (header: RegionalHeader, read: (path: string) => Uint8Array) => {
+  const parts = header.archetypes.map(({ files }) => {
+    const counts = files.map(({ role, path }) =>
+      role.endsWith('.glb') ? readGlb(path, read(path)).primitives.length : 0,
+    );
+    return counts[files.findIndex(({ role }) => role === 'exterior.glb')]!;
+  });
+  const reaches = header.archetypes.map(({ bounds: { min, max } }) =>
+    Math.max(...[min[0], min[2], max[0], max[2]].map(Math.abs)),
+  );
+  /** Returns the buildings a finest tile places, however far they reach. */
+  return (tile: RegionalTileRecord, pack: Uint8Array, finest: boolean): Built[] => {
+    const name = tile.pack.path;
+    if (pack.length > MAX_PACK_BYTES) refuseWorld(`${name} is over ${MAX_PACK_BYTES} bytes`);
+    const cut = (section: string): Uint8Array | undefined => {
+      const range = tile.sections[section];
+      return range && pack.subarray(range.offset, range.offset + range.length);
+    };
+    const terrain = terrainDraws(name, cut('mesh')!);
+    if (!finest) return [];
+    checkHeights(name, cut('height')!, header);
+    const list = <T>(section: string): readonly T[] =>
+      JSON.parse(new TextDecoder().decode(cut(section) ?? new TextEncoder().encode('[]'))) as T[];
+    const placements = list<RegionalPlacement>('placements');
+    const scatter = placements.filter(
+      ({ id, archetype }) => !id.startsWith('lot:') && !header.archetypes[archetype]!.behaviour,
+    );
+    const models = new Set(
+      [...scatter, ...list<RegionalDecoration>('decoration')].map(({ archetype }) => archetype),
+    );
+    const draws = [...models].reduce((sum, model) => sum + parts[model]!, terrain);
+    if (draws > MAX_TILE_DRAWS) {
+      refuseWorld(`${name} draws ${draws} times without buildings and residents`);
+    }
+    return placements
+      .filter(({ id }) => id.startsWith('lot:'))
+      .map(({ x, z, archetype }) => [x, z, reaches[archetype]!]);
+  };
+};
+
+/** The geometry check of one tile, small enough to hand to a worker. */
+export interface GroundTask {
+  readonly kind: 'check-regional-ground';
+  /** The pack of the tile, never in parts. */
+  readonly file: string;
+  readonly tile: RegionalTileRecord;
+  readonly side: number;
+  /** Every building of the world: one may reach into a tile that does not place it. */
+  readonly built: readonly Built[];
+}
+
+export interface GroundReply {
+  readonly kind: 'check-regional-ground';
+  readonly result: ReturnType<typeof checkRegionalGround>;
+}
+
+export type CheckGround = (tasks: readonly GroundTask[]) => Promise<readonly GroundReply[]>;
+
+export const runGroundTask = ({ kind, file, tile, side, built }: GroundTask): GroundReply => {
+  const pack = readFileSync(file);
+  const cut = (section: string): Uint8Array | undefined => {
+    const range = tile.sections[section];
+    return range && pack.subarray(range.offset, range.offset + range.length);
+  };
+  const [nav, height] = [cut('nav'), cut('height')];
+  const under = (column: number): boolean => {
+    const x = tile.x * side + (column % side) + 0.5;
+    const z = tile.z * side + Math.floor(column / side) + 0.5;
+    return built.some(([bx, bz, reach]) => Math.max(Math.abs(x - bx), Math.abs(z - bz)) <= reach);
+  };
+  const walk = nav && height ? { nav, height, built: under } : undefined;
+  const cell = 2 ** tile.level;
+  return { kind, result: checkRegionalGround({ mesh: cut('mesh')!, side, cell, walk }) };
+};
+
+export const checkGroundHere: CheckGround = async (tasks) => {
+  await waitForMeshoptEncoder();
+  return tasks.map(runGroundTask);
+};
+
+/** Every ground is closed, walkable where it says so, and stands on the floor of the others. */
+export const assertGrounds = (
+  tasks: readonly GroundTask[],
+  replies: readonly GroundReply[],
+): void => {
+  let floor: number | undefined;
+  replies.forEach(({ result }, at) => {
+    const { path } = tasks[at]!.tile.pack;
+    if ('fault' in result) refuseWorld(`${path} ${result.fault}`);
+    else if ((floor ??= result.floor) !== result.floor) {
+      refuseWorld(`${path} stands on another floor than ${tasks[0]!.tile.pack.path}`);
+    }
+  });
+};

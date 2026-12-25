@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { SKY_SAMPLES } from '../../../library/sdk/three/core/worldAtmo';
 import { solarHorizonVisibility } from '../../../library/sdk/three/core/worldAtmoMath';
 import { WORLD_SKY_FRAGMENT_GLSL } from '../../src/exports/worldSdk';
 import { gf, probeSwitch, runBrowserModule, runWebgl2Probes } from '../support/chromeHarness';
@@ -14,9 +15,9 @@ const run = async (): Promise<void> => {
   );
   const el = (d: number) => Math.sin((d * Math.PI) / 180);
   const tr = (h: number, d: number) =>
-    `vec4(ashfoxSolarDirectTrans(${gf(h)},${gf(el(d))},0.36),ashfoxSolarDiskVis(${gf(h)},${gf(el(d))}))`;
+    `vec4(ashfoxSolarDirectTrans(${gf(h)},${gf(el(d))},0.36,3),ashfoxSolarDiskVis(${gf(h)},${gf(el(d))}))`;
   const v = (sy: number, cov: number, dn: number, c: string, sc: string, rho: number) =>
-    `ashfoxEvalCloudTransport(32,4,vec3(0.0),normalize(vec3(0.0,0.35,0.9367)),normalize(vec3(0.0,${gf(sy)},${gf(Math.sqrt(1 - sy * sy))})),vec3(1.0,0.96,0.88),${c},${sc},${gf(cov)},${gf(dn)},1.2,220.0,0.0,vec2(0.9207,0.3902),7.5,0.36,${gf(rho)},0.01,0.0)`;
+    `ashfoxEvalCloudTransport(32,4,vec3(0.0),normalize(vec3(0.0,0.35,0.9367)),normalize(vec3(0.0,${gf(sy)},${gf(Math.sqrt(1 - sy * sy))})),vec3(1.0,0.96,0.88),${c},${sc},${gf(cov)},${gf(dn)},1.2,220.0,0.0,vec2(0.9207,0.3902),7.5,0.36,${gf(rho)},0.01,0.0,3)`;
   const [dk, lo, hi, ns] = [
     'vec3(0.005,0.008,0.014)',
     'vec3(0.25,0.2,0.15)',
@@ -37,11 +38,33 @@ const run = async (): Promise<void> => {
     v(el(52), 0.6, 0.0, hi, hi, 0.0024),
     v(el(52), 0.9, 1.8, hi, ns, 0.0),
     v(el(52), 0.9, 1.8, hi, ns, 100.0),
+    ...[0.2, 1.7, 3.9, 6.4].map((z) => `vec4(edgeRise(vec3(0.3,0.0,${gf(z)})),0.0,1.0)`),
   ];
+  // The largest change of density between points 1/2000 noise units apart, and the cloud edges crossed.
+  const edgeRise = `vec2 edgeRise(vec3 from_) {
+    float worst = 0.0, edges = 0.0, prev = ashfoxSampleCloudDensity(from_, 0.5, 0.6, 1.0, 0.0, 1.0);
+    for (int i = 1; i < 6000; i++) {
+      float d = ashfoxSampleCloudDensity(from_ + vec3(float(i) * 0.0005, 0.0, 0.0), 0.5, 0.6, 1.0, 0.0, 1.0);
+      worst = max(worst, abs(d - prev));
+      if ((d > 0.0) != (prev > 0.0)) edges += 1.0;
+      prev = d;
+    }
+    return vec2(worst, edges);
+  }`;
   const [rows] = await runWebgl2Probes([
-    { label: 'cloud-radiance-3435', glsl: skyGlsl, main: probeSwitch(exprs), count: exprs.length },
+    {
+      label: 'cloud-radiance-3435',
+      glsl: `${skyGlsl}\n${edgeRise}`,
+      main: probeSwitch(exprs),
+      count: exprs.length,
+    },
   ]);
-  const [t1, t2, t9, t2k, m2L, m2H, m3, m16, p3, p0, cLo, cHi, nS, zD, a0, aF] = rows!;
+  const [t1, t2, t9, t2k, m2L, m2H, m3, m16, p3, p0, cLo, cHi, nS, zD, a0, aF, ...rise] = rows!;
+  // Every line crosses a cloud edge, and the density rises from zero there without a jump.
+  assert.ok(
+    rise.every((r) => r[0]! < 0.01 && r[1]! > 0),
+    `edge rise ${rise.map((r) => `${r[0]}/${r[1]}`).join(' ')}`,
+  );
   const lum = (c: readonly number[]) => 0.2126 * c[0]! + 0.7152 * c[1]! + 0.0722 * c[2]!;
   assert.ok(t1![0]! < t2![0]! && t2![0]! < t9![0]! && t9![0]! < t2k![0]!, 'alt monotonic');
   assert.ok(p3![0]! > p0![0]! && p0![0]! > t2![0]! && t2![0]! > 0, 'twilight ramp');
@@ -63,7 +86,11 @@ const run = async (): Promise<void> => {
     [0.1, 0.2, 0.4].every((k, i) => Math.abs(aF![i]! - k * aF![3]!) < 1e-4),
     'scatter',
   );
-  const p = await runBrowserModule<{ readonly maxDiff: number; readonly glErr: number }>(`
+  const p = await runBrowserModule<{
+    readonly maxDiff: number;
+    readonly glErr: number;
+    readonly blocks: number;
+  }>(`
     import * as THREE from 'three';
     import { createAshfoxWorldAtmosphere } from './packages/library/sdk/three/adapters/v185';
     export async function run() {
@@ -77,15 +104,29 @@ const run = async (): Promise<void> => {
       const a = createAshfoxWorldAtmosphere(s, r, { quality: 'high' });
       a.attach(rt, cam); a.setEnabled(true); a.updateStill(cam);
       const u = ((s.getObjectByName('ashfoxWorldSky') as THREE.Mesh).material as THREE.ShaderMaterial).uniforms;
-      const grab = (lut: number) => { u.uHasSkyLut!.value = lut; r.render(s, cam); const px = new Uint8Array(4096); gl.readPixels(0, 0, 32, 32, gl.RGBA, gl.UNSIGNED_BYTE, px); return px; };
-      const [pL, pA] = [grab(1), grab(0)];
+      const grab = () => { r.render(s, cam); const px = new Uint8Array(4096); gl.readPixels(0, 0, 32, 32, gl.RGBA, gl.UNSIGNED_BYTE, px); return px; };
+      const pL = grab(), m = (s.getObjectByName('ashfoxWorldSky') as THREE.Mesh).material as THREE.ShaderMaterial, full = m.fragmentShader;
+      m.fragmentShader = m.fragmentShader
+        .replace(/mat3 terms = mat3[^;]+;/, 'mat3 terms = ashfoxSkyTerms(h, uSunDir.y, uSunColor, uZenith, uHorizon, uMieHalo, ${SKY_SAMPLES.view}, ${SKY_SAMPLES.sun});')
+        .replace('ashfoxSkyTable(h, 3.0)', 'ashfoxSunDiscTerms(uSunDir, uMieHalo, ${SKY_SAMPLES.sun})')
+        .replace('void main() {', 'uniform vec3 uZenith, uHorizon; uniform float uMieHalo; void main() {');
+      m.needsUpdate = true;
+      const pA = grab();
       let maxDiff = 0;
       for (let i = 0; i < pL.length; i += 4) for (let c = 0; c < 3; c++) maxDiff = Math.max(maxDiff, Math.abs(pL[i + c]! - pA[i + c]!));
+      // The dome composites a quarter-size pass; against the same sky marched per pixel.
+      r.setSize(128, 128, false); m.fragmentShader = full; m.needsUpdate = true;
+      const each = new THREE.ShaderMaterial({ side: THREE.BackSide, depthWrite: false, uniforms: m.uniforms, vertexShader: m.vertexShader, fragmentShader: full });
+      const dome = s.getObjectByName('ashfoxWorldSky') as THREE.Mesh, big = () => { r.render(s, cam); const px = new Uint8Array(65536); gl.readPixels(0, 0, 128, 128, gl.RGBA, gl.UNSIGNED_BYTE, px); return px; };
+      const quarter = big(); dome.material = each; const marched = big(); dome.material = m; each.dispose();
+      const off = Array.from({ length: 16384 }, (_, i) => Math.max(...[0, 1, 2].map((c) => Math.abs(quarter[i * 4 + c]! - marched[i * 4 + c]!)))).sort((x, y) => x - y);
       const glErr = gl.getError(); a.dispose(); r.dispose(); r.forceContextLoss();
-      return { maxDiff, glErr };
+      return { maxDiff, glErr, blocks: off[16220]! };
     }
   `);
-  assert.ok(p.glErr === 0 && p.maxDiff <= 8, `LUT/analytic ${p.maxDiff} err=${p.glErr}`);
+  assert.ok(p.glErr === 0 && p.maxDiff <= 1, `table/per-pixel ${p.maxDiff} err=${p.glErr}`);
+  // 99 of 100 pixels: the choice of blocks reads as the per-pixel march (13 codes off without it).
+  assert.ok(p.blocks <= 2, `quarter pass against per pixel: ${p.blocks} codes`);
   console.log(`cloudRadiance: ok (lutAnaDiff=${p.maxDiff}, nStormLuma=${lum(nS!).toFixed(4)})`);
 };
 

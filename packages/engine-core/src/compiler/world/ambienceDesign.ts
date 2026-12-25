@@ -17,7 +17,7 @@ import type { AshfoxExpr, AshfoxStatement } from '../../project/program/syntax/b
 import { registerImportAlias } from '../../project/program/syntax/blockLowering';
 import type { SourceSpan } from '../../project/source/contract';
 import { isVirtualLibrarySpecifier } from '../../project/stdlib/resolve';
-import { failWorld } from '../../project/world/parseSpec';
+import { failWorld } from '../../project/world/failure';
 
 export interface AmbienceLayerSpec extends WorldAmbienceLayerWire {
   readonly moduleSpecifier: string;
@@ -299,3 +299,15 @@ export const resolveWorldAmbience = (
     : undefined;
   return { ambience: parseAmbienceModule(scope, modulePath, rules), modulePath };
 };
+
+/** Strips compiler-only module metadata from a resolved layer for the closed wire manifest. */
+export const projectAmbienceLayerWire = (layer: AmbienceLayerSpec) => ({
+  sound: layer.sound,
+  gain: layer.gain,
+  innerRadius: layer.innerRadius,
+  outerRadius: layer.outerRadius,
+  stageMask: layer.stageMask,
+  rainCoupling: layer.rainCoupling,
+  windCoupling: layer.windCoupling,
+  ...(layer.intervalS ? { intervalS: layer.intervalS } : {}),
+});

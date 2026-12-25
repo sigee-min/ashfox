@@ -6,7 +6,7 @@ Minecraft 팩은 여러 전달 대상 중 하나입니다. 일반 복셀·로우
 
 ## 색상·재질과 호스트 기능 요구 사항
 
-일반 게임 팩 에셋(모델, 구조물, 스프라이트, 타일, 사운드)은 `manifest.json`으로 색인되는 표준 glTF 2.0/GLB, PNG, WAV/OGG 파일입니다. 호환되는 glTF 2.0, PNG, WAV/OGG 리더는 Ashfox SDK 없이도 이를 열 수 있습니다. 스트리밍 월드(`*.world.json`과 청크 GLB)는 유지되는 SDK 런타임 하니스로 로드합니다.
+일반 게임 팩 에셋(모델, 구조물, 스프라이트, 타일, 사운드)은 `manifest.json`으로 색인되는 표준 glTF 2.0/GLB, PNG, WAV/OGG 파일입니다. 호환되는 glTF 2.0, PNG, WAV/OGG 리더는 Ashfox SDK 없이도 이를 열 수 있습니다. 스트리밍 월드(`current.json`과 그것이 가리키는 세대 파일)는 유지되는 SDK 런타임 하니스로 로드합니다.
 
 알베도는 sRGB로 작성하며 픽셀 아트 알베도 텍스처의 nearest 필터링을 유지합니다. 입방체 형상, PBR metallic-roughness/occlusion/emissive 채널, 알파 컷아웃/블렌드 모드, 스킨, 애니메이션 클립은 표준 glTF 2.0 형식으로 보존됩니다. 톤 매핑, 단일 sRGB 디스플레이 출력, 선택적 후처리는 호스트 엔진이 담당합니다.
 
@@ -16,7 +16,7 @@ Minecraft 팩은 여러 전달 대상 중 하나입니다. 일반 복셀·로우
 
 ### 필수 glTF 확장과 호스트 기능 제한
 
-모든 모델·구조물·VFX·월드 청크 GLB는 `extensionsRequired`와 `manifest.json`의 `requiredExtensions` 배열에 필수 확장을 기록합니다.
+모든 모델·구조물·VFX GLB는 `extensionsRequired`와 `manifest.json`의 `requiredExtensions` 배열에 필수 확장을 기록합니다.
 
 - `KHR_mesh_quantization`: 정점 위치·법선·UV를 압축 정수형(`SHORT`/`UNSIGNED_SHORT`/`BYTE`)으로 정량화합니다. 호스트는 정량화된 접근자를 지원해야 합니다(Three.js `GLTFLoader`, Bevy 0.20.1 SDK의 `register_ashfox_glb_source`, 그 외 `KHR_mesh_quantization`을 구현한 glTF 2.0 임포터에서 지원).
 - `EXT_meshopt_compression`: 지오메트리 버퍼가 Meshopt로 압축됩니다. 호스트는 Meshopt 디코더를 활성화해야 합니다(Three.js `MeshoptDecoder`, Bevy 0.20.1 SDK의 `register_ashfox_glb_source`, 또는 다른 glTF 2.0 임포터의 `meshoptimizer` 디코더).

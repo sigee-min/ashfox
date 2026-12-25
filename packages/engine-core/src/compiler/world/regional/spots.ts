@@ -1,0 +1,131 @@
+/** Whether a prop or actor fits at a place, and putting it there. */
+import type { WorldBlockIntent } from '../../../project/world/intent';
+import { MIN_VANILLA_HEADROOM_BLOCKS } from '../../structure/interior/contract';
+import type { WorldActorBehaviour } from '../../../project/world/intent';
+import type { CardinalDir } from '../access';
+import type { Bounds2 } from '../frontage';
+import { berthLevel, hullOf, type Spot } from './berths';
+import { hangingOf, turned, type Hull, type ObjectSize } from './measure';
+import { hang, RESERVED, surfaceAt, waterSide, type Reservations } from './reserve';
+import type { PlacedObject, Support } from './types';
+
+export interface PopulateItem {
+  readonly block: WorldBlockIntent<'populate'>;
+  readonly kind: 'prop' | 'actor';
+  readonly support: Support;
+  readonly size: ObjectSize;
+  readonly behaviour?: WorldActorBehaviour;
+  /** Set for a design that flies: free height under it. */
+  readonly flightTicks?: number;
+  /** Set for a floating thing and a span: its hull in each of the four turns. */
+  readonly hulls?: readonly Hull[];
+}
+
+/** The height a walker needs, the one the interiors are held to. */
+const WALKER_TICKS = 2 * MIN_VANILLA_HEADROOM_BLOCKS;
+/** Where walkers go that a crown may reach over, when it is high enough. */
+const OPEN_TO_A_CROWN = RESERVED.street | RESERVED.shoulder;
+const NEVER_UNDER_A_CROWN = RESERVED.house | RESERVED.walk | RESERVED.sight | RESERVED.taken;
+
+type Sides = Pick<ObjectSize, 'sizeX' | 'sizeZ'>;
+
+const boxAt = (size: Sides, x: number, z: number): Bounds2 => ({
+  minX: x,
+  minZ: z,
+  maxX: x + size.sizeX - 1,
+  maxZ: z + size.sizeZ - 1,
+});
+
+/** The footprint beside a cell, growing away from it, looking back at it. */
+export const beside = (item: PopulateItem, x: number, z: number, away: CardinalDir): Spot => {
+  const facing = { dx: -away.dx as -1 | 0 | 1, dz: -away.dz as -1 | 0 | 1 };
+  const size = turned(item.size, facing);
+  return {
+    x: x + (away.dx < 0 ? 1 - size.sizeX : away.dx),
+    z: z + (away.dz < 0 ? 1 - size.sizeZ : away.dz),
+    facing,
+  };
+};
+
+/** The record of an item with its footprint from a spot on, at height `y`. */
+const placed = (item: PopulateItem, spot: Spot, y: number, size: Sides): PlacedObject => {
+  const { x, z, facing } = spot;
+  const hanging = item.hulls ? [] : hangingOf(item.size, facing, size);
+  return {
+    id: `${item.block.symbol}:${x}:${z}`,
+    kind: item.kind,
+    blockSymbol: item.block.symbol,
+    packId: item.block.use.id,
+    origin: { x, z, y },
+    facing,
+    footprint: boxAt(size, x, z),
+    heightTicks: item.size.heightTicks,
+    ...(hanging.length > 0 && { hanging }),
+    behaviour: item.behaviour,
+  };
+};
+
+/** Whether a crown with its underside at this tick leaves a walker room over a cell it reaches. */
+const roomUnder = ({ mask, level }: Reservations, at: number, underside: number): boolean =>
+  at < 0 || !(mask[at]! & OPEN_TO_A_CROWN) || underside - level[at]! >= WALKER_TICKS;
+
+/**
+ * The object at a spot if it may stand there: every cell of its footprint free for its support
+ * and on one level with room under what hangs there, its crown clear of houses, walks and doors,
+ * and what reaches over a street high enough for a walker. `open` names the claims that it may
+ * share. What floats or spans the bank is checked by its hull instead.
+ */
+export const objectAt = (
+  reserved: Reservations,
+  item: PopulateItem,
+  spot: Spot,
+  open: number,
+): PlacedObject | null => {
+  const { x, z, facing } = spot;
+  if (item.hulls) {
+    const level = berthLevel(reserved, item.hulls, item.support, spot);
+    if (level === null) return null;
+    return { ...placed(item, spot, level, hullOf(item.hulls, facing)), waterline: true };
+  }
+  const size = turned(item.size, facing);
+  const y = surfaceAt(reserved, x, z, item.support, open);
+  if (y === null) return null;
+  const needs = item.kind === 'actor' ? Math.max(WALKER_TICKS, size.heightTicks) : size.heightTicks;
+  for (let dz = -size.crown; dz < size.sizeZ + size.crown; dz += 1) {
+    for (let dx = -size.crown; dx < size.sizeX + size.crown; dx += 1) {
+      const at = reserved.index(x + dx, z + dz);
+      if (size.crown > 0 && at >= 0 && reserved.mask[at]! & NEVER_UNDER_A_CROWN) return null;
+      if (dx < 0 || dx >= size.sizeX || dz < 0 || dz >= size.sizeZ) continue;
+      if (surfaceAt(reserved, x + dx, z + dz, item.support, open) !== y) return null;
+      if (reserved.overhead[at]! - y < needs) return null;
+    }
+  }
+  // A thing of the shore is delivered facing the water, whatever way it was tried.
+  const side = item.support === 'shore' ? waterSide(reserved, boxAt(size, x, z)) : facing;
+  if (!side) return null;
+  const object = placed(item, { x, z, facing: side }, y, size);
+  const room = object.hanging?.every(([dx, dz, ticks]) =>
+    roomUnder(reserved, reserved.index(x + dx, z + dz), y + ticks),
+  );
+  return room === false ? null : object;
+};
+
+export const take = (reserved: Reservations, object: PlacedObject): PlacedObject => {
+  const { minX, minZ, maxX, maxZ } = object.footprint;
+  for (let z = minZ; z <= maxZ; z += 1) {
+    for (let x = minX; x <= maxX; x += 1) reserved.mask[reserved.index(x, z)]! |= RESERVED.taken;
+  }
+  hang(reserved, object);
+  return object;
+};
+
+/** No other object in the footprint or one cell around it, so that nothing forms a wall. */
+export const apart = (reserved: Reservations, { footprint }: PlacedObject): boolean => {
+  for (let z = footprint.minZ - 1; z <= footprint.maxZ + 1; z += 1) {
+    for (let x = footprint.minX - 1; x <= footprint.maxX + 1; x += 1) {
+      const at = reserved.index(x, z);
+      if (at >= 0 && reserved.mask[at]! & RESERVED.taken) return false;
+    }
+  }
+  return true;
+};

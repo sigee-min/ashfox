@@ -18,12 +18,13 @@ import { canEncodeMeshoptView, meshoptDecodedSize, type MeshoptViewSpec } from '
 import {
   POM_BOUNDS_ATTRIBUTE,
   POM_BOUNDS_LAYOUT,
+  POM_BOUNDS_REPEAT_LAYOUT,
 } from '../../../../../../../packages/library/sdk/spec/surface';
 import {
   WORLD_FACE_EDGE,
   WORLD_LIGHT_ST_ATTRIBUTE,
   WORLD_SKY_EDGE_ATTRIBUTE,
-} from '../../../../../../../packages/library/sdk/spec/worldManifest';
+} from '../../../../../../../packages/library/sdk/spec/lightBake';
 
 export { MAX_DECODED_VIEW_BYTES, meshoptDecodedSize, type MeshoptViewSpec } from './meshoptSpec';
 
@@ -55,17 +56,17 @@ type Overrides = ReadonlyMap<number, Uint8Array>;
 
 const AUX_LAYOUTS = new Map<
   string,
-  { componentType: number; byteStride: number; normalized: boolean }
+  readonly { componentType: number; byteStride: number; normalized: boolean }[]
 >([
   [
     WORLD_LIGHT_ST_ATTRIBUTE,
-    { componentType: 5121, byteStride: WORLD_FACE_EDGE.viewByteStride, normalized: false },
+    [{ componentType: 5121, byteStride: WORLD_FACE_EDGE.viewByteStride, normalized: false }],
   ],
   [
     WORLD_SKY_EDGE_ATTRIBUTE,
-    { componentType: 5121, byteStride: WORLD_FACE_EDGE.viewByteStride, normalized: true },
+    [{ componentType: 5121, byteStride: WORLD_FACE_EDGE.viewByteStride, normalized: true }],
   ],
-  [POM_BOUNDS_ATTRIBUTE, POM_BOUNDS_LAYOUT],
+  [POM_BOUNDS_ATTRIBUTE, [POM_BOUNDS_LAYOUT, POM_BOUNDS_REPEAT_LAYOUT]],
 ]);
 
 const layoutForBufferView = (
@@ -187,16 +188,17 @@ const auxiliaryViews = (
   position: GltfAccessor,
 ): Map<string, number> | null => {
   const result = new Map<string, number>();
-  for (const [name, layout] of AUX_LAYOUTS) {
+  for (const [name, layouts] of AUX_LAYOUTS) {
     const id = primitive.attributes[name as keyof typeof primitive.attributes];
     if (id === undefined) continue;
     const acc = accessors[id];
     const view = acc ? views[acc.bufferView] : undefined;
+    const layout = layouts.find((entry) => entry.componentType === acc?.componentType);
     if (
       !acc ||
+      !layout ||
       acc.bufferView === position.bufferView ||
       acc.type !== 'VEC4' ||
-      acc.componentType !== layout.componentType ||
       Boolean(acc.normalized) !== layout.normalized ||
       (acc.byteOffset ?? 0) !== 0 ||
       view?.buffer !== 0 ||

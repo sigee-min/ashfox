@@ -1,4 +1,4 @@
-import { tagMatcher } from '../program/syntax/tagQuery';
+import { tagMatcher, type TagQuery } from '../program/syntax/tagQuery';
 import { compareText } from '@ashfox/internal-contracts';
 import {
   isVirtualLibrarySpecifier,
@@ -9,13 +9,33 @@ import type { WorkspaceEntrySelector } from '../workspace';
 import type { DirectoryWorkspace } from './contract';
 import type { DeclaredAssetKind } from './previewDecl';
 import { standardFloraRoots } from './worldFlora';
-import type { NativeSourceMetadata } from './source';
 
 export const joinPackagePath = (root: string, rel: string): string =>
   [root, rel].filter(Boolean).join('/');
 
+type GrowthKind = 'trees' | 'natural';
+
+/** What a source declares that an entry closure follows. */
+export interface ClosureMetadata {
+  readonly kind: 'model' | 'sprite' | 'sound' | 'structure' | 'vfx' | 'world' | 'module';
+  readonly id: string;
+  readonly imports: readonly string[];
+  readonly needsStructureDesigns?: boolean;
+  readonly surfaceImports?: readonly string[];
+  /** Set on the standard index only: what an entry of each kind reads from it. */
+  readonly defaultImports?: Readonly<Record<string, readonly string[]>>;
+  readonly growthQueries?: readonly { readonly kind: GrowthKind; readonly query: TagQuery }[];
+  readonly growthRecords?: readonly {
+    kind: GrowthKind;
+    id: string;
+    tags: readonly string[];
+  }[];
+  readonly fixtureIds?: readonly string[];
+  readonly variantIds?: readonly string[];
+}
+
 type Packages = DirectoryWorkspace['packages'];
-type Metadata = ReadonlyMap<string, NativeSourceMetadata>;
+type Metadata = ReadonlyMap<string, ClosureMetadata>;
 
 interface EntryDeclaration {
   readonly entry: WorkspaceEntrySelector;
@@ -97,7 +117,7 @@ type EntryClosure =
 
 interface ClosureSource {
   readonly path: string;
-  readonly meta: NativeSourceMetadata;
+  readonly meta: ClosureMetadata;
   readonly allowPkg: boolean;
 }
 
@@ -144,8 +164,8 @@ class ClosureStack {
 }
 
 export const entrySourceImports = (
-  owner: NativeSourceMetadata,
-  kind: NativeSourceMetadata['kind'],
+  owner: ClosureMetadata,
+  kind: ClosureMetadata['kind'],
   designs = false,
 ): readonly string[] => {
   if (kind === 'structure' && !designs && owner.surfaceImports) return owner.surfaceImports;
@@ -174,7 +194,8 @@ const worldRoots = (packages: Packages, metaByPath: Metadata): readonly ClosureS
   return roots;
 };
 
-import { growthPath } from '../world/contract';
+const growthPath = (kind: GrowthKind, id: string) =>
+  '../structures/' + (kind === 'trees' ? 'trees' : 'nature') + '/' + id + '.ashfox';
 
 export const collectEntryClosure = (
   entryPath: string,

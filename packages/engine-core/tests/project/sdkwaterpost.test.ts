@@ -5,9 +5,9 @@ import {
   createAshfoxUnderwaterController,
   createAshfoxWaterMaterial,
   createAshfoxWorldAtmosphere,
-  mountAshfoxWorldWater as mountWorldWater,
   resolveCameraWaterSample,
 } from '../../../../packages/library/sdk/three/adapters/v185';
+import { mountWater as mountWorldWater } from '../support/watermount';
 
 const mkW = (name: string, y: number) => {
   const m = new THREE.Mesh(
@@ -30,6 +30,7 @@ assert.equal(
   4,
 );
 const bounds = { minX: -32, minZ: -32, maxX: 32, maxZ: 32 };
+const half = (): number => 0.5;
 const pond = mkW('pond_LOD0', 2);
 pond.position.set(-16, 2, -16);
 const skirt = new THREE.Mesh(
@@ -58,7 +59,7 @@ const bufScene = new THREE.Scene();
 const bufCam = new THREE.PerspectiveCamera(46, 1, 0.25, 1000);
 bufCam.position.set(0, 1, 0);
 assert.equal(bufCtrl.refreshMeshes(bufSet, 0), true);
-assert.equal(bufCtrl.updateUnderwater(bufScene, bufCam, new Set(), 0.5), 0);
+assert.equal(bufCtrl.updateUnderwater(bufScene, bufCam, new Set(), half), 0);
 bufMesh.geometry.translate(0, 3, 0);
 assert.equal(bufCtrl.refreshMeshes(bufSet, 0), true);
 const freshCtrl = createAshfoxUnderwaterController(undefined, bounds);
@@ -68,22 +69,22 @@ assert.deepEqual(
   resolveCameraWaterSample(freshCtrl.getWaterGrid(), bufCam.position, 0),
 );
 assert.equal(resolveCameraWaterSample(bufCtrl.getWaterGrid(), bufCam.position, 0).waterY, 3);
-assert.equal(bufCtrl.updateUnderwater(bufScene, bufCam, new Set(), 0.5), 1);
+assert.equal(bufCtrl.updateUnderwater(bufScene, bufCam, new Set(), half), 1);
 assert.equal(bufCtrl.refreshMeshes(bufSet, 0), false);
 bufMesh.geometry.setIndex(new THREE.BufferAttribute(new Uint16Array([0, 0, 0]), 1));
 assert.equal(bufCtrl.refreshMeshes(bufSet, 0), true);
 assert.equal(resolveCameraWaterSample(bufCtrl.getWaterGrid(), bufCam.position, 0).submerged, false);
-assert.equal(bufCtrl.updateUnderwater(bufScene, bufCam, new Set(), 0.5), 0);
+assert.equal(bufCtrl.updateUnderwater(bufScene, bufCam, new Set(), half), 0);
 assert.equal(bufCtrl.refreshMeshes(bufSet, 0), false);
 const ib = new THREE.InterleavedBuffer(new Float32Array([-4, 0, -4, 8, 0, -4, -4, 0, 8]), 3);
 bufMesh.geometry.setAttribute('position', new THREE.InterleavedBufferAttribute(ib, 3, 0));
 bufMesh.geometry.setIndex([0, 2, 1]);
 assert.equal(bufCtrl.refreshMeshes(bufSet, 0), true);
-assert.equal(bufCtrl.updateUnderwater(bufScene, bufCam, new Set(), 0.5), 0);
+assert.equal(bufCtrl.updateUnderwater(bufScene, bufCam, new Set(), half), 0);
 ib.array[1] = ib.array[4] = ib.array[7] = 3;
 ib.needsUpdate = true;
 assert.equal(bufCtrl.refreshMeshes(bufSet, 0), true);
-assert.equal(bufCtrl.updateUnderwater(bufScene, bufCam, new Set(), 0.5), 1);
+assert.equal(bufCtrl.updateUnderwater(bufScene, bufCam, new Set(), half), 1);
 assert.equal(bufCtrl.refreshMeshes(bufSet, 0), false);
 // 1c. Stale bounding boxes refresh before empty-box rejection and dynamic bounds selection.
 const sAt = (g: ReturnType<typeof bufCtrl.getWaterGrid>, p: THREE.Vector3) =>
@@ -98,7 +99,7 @@ const shiftMesh = new THREE.Mesh(shiftGeo, bufMesh.material);
 const [shiftCtrl, shiftSet] = [createAshfoxUnderwaterController(), new Set([shiftMesh])];
 bufCam.position.copy(farPt);
 assert.equal(shiftCtrl.refreshMeshes(shiftSet, 0), true);
-assert.equal(shiftCtrl.updateUnderwater(bufScene, bufCam, new Set(), 0.5), 0);
+assert.equal(shiftCtrl.updateUnderwater(bufScene, bufCam, new Set(), half), 0);
 const shiftPos = shiftGeo.getAttribute('position') as THREE.BufferAttribute;
 for (let i = 0; i < shiftPos.count; i += 1) shiftPos.setX(i, shiftPos.getX(i) + 64);
 shiftPos.needsUpdate = true;
@@ -121,7 +122,7 @@ assert.deepEqual(
 );
 assert.equal(buildWaterElevationGrid([shiftStale]).grid.minX, shiftRef.minX);
 assert.deepEqual(sAt(shiftGrid, nearPt), sAt(shiftRef, nearPt));
-assert.equal(shiftCtrl.updateUnderwater(bufScene, bufCam, new Set(), 0.5), 0);
+assert.equal(shiftCtrl.updateUnderwater(bufScene, bufCam, new Set(), half), 0);
 assert.equal(shiftCtrl.refreshMeshes(shiftSet, 0), false);
 const emptyGeo = new THREE.BufferGeometry().setAttribute(
   'position',
@@ -134,7 +135,7 @@ const [emptyCtrl, emptySet] = [
 ];
 bufCam.position.copy(originPt);
 assert.equal(emptyCtrl.refreshMeshes(emptySet, 0), true);
-assert.equal(emptyCtrl.updateUnderwater(bufScene, bufCam, new Set(), 0.5), 0);
+assert.equal(emptyCtrl.updateUnderwater(bufScene, bufCam, new Set(), half), 0);
 assert.equal(emptyCtrl.refreshMeshes(emptySet, 0), false);
 emptyGeo.setAttribute(
   'position',
@@ -144,7 +145,7 @@ const emptyStale = staleClone(emptyGeo);
 assert.equal(emptyCtrl.refreshMeshes(emptySet, 0), true);
 assert.equal(sAt(emptyCtrl.getWaterGrid(), originPt).submerged, true);
 assert.equal(sAt(buildWaterElevationGrid([emptyStale], bounds).grid, originPt).submerged, true);
-assert.equal(emptyCtrl.updateUnderwater(bufScene, bufCam, new Set(), 0.5), 1);
+assert.equal(emptyCtrl.updateUnderwater(bufScene, bufCam, new Set(), half), 1);
 assert.equal(emptyCtrl.refreshMeshes(emptySet, 0), false);
 [shiftCtrl, emptyCtrl].forEach((c) => c.dispose(bufScene));
 [shiftMesh, shiftStale, shiftRefMesh, emptyMesh, emptyStale].forEach((m) => m.geometry.dispose());
@@ -218,12 +219,12 @@ for (const origFog of [null, new THREE.FogExp2('#88aacc', 0.002)]) {
     );
     assert.equal(ms.userData.__ashfoxUnderwater, on ? 1 : 0);
   };
-  const step = (c = true) => (m.update(0.016), c && m.prepareCamera(ms, mc));
+  const step = () => (m.update(0.016), m.prepareCamera(ms, mc));
   (step(), okWet(true), (wm = 0), step(), assert.equal(wm, 0));
   (mr.remove(hi), step(), okWet(false));
   (mr.remove(lo), mr.add(rep), step(), okWet(true), (wm = 0), step(), assert.equal(wm, 0));
   const repMat = rep.material;
-  (mr.remove(rep), step(false), okWet(false));
+  (mr.remove(rep), step(), okWet(false));
   (mr.add(rep), step(), okWet(true), assert.equal(rep.material, repMat));
   (m.dispose(), m.dispose(), okWet(false));
   ([hi, lo, rep].forEach((x) => x.geometry.dispose()), origMats.forEach((mat) => mat.dispose()));

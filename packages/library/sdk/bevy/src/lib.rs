@@ -26,27 +26,26 @@ pub use ashfox_bevy_animation::{
     CueAuthority, CueKind, CueRecord, GraphCacheKey, JointDef, JointRole, LimbKind, MotionPurpose,
     PlayOptions, SharedActorGraph, SkeletonSchema, shared_actor_graph_handle,
 };
+#[cfg(feature = "client")]
+pub use ashfox_bevy_streaming::regional::AshfoxRegionalLook;
+pub use ashfox_bevy_streaming::regional::{
+    AshfoxRegionalConfig, AshfoxRegionalGround, AshfoxRegionalPlugin, AshfoxRegionalState,
+    AshfoxRegionalWorld, AshfoxRegionalWorldFailed, AshfoxRegionalWorldReady, AshfoxTile,
+    AshfoxTileFailed, AshfoxTileLeft, AshfoxTileShown,
+};
+
 pub use ashfox_bevy_foundation::{
     AshfoxAssetRequest, AshfoxAssetState, AshfoxAssetStatusEvent, AshfoxAssetTracker,
-    AshfoxAssetsPlugin, AshfoxChunkMeta, AshfoxGameManifest, AshfoxManifestError,
-    AshfoxOriginConfig, AshfoxOriginPlugin, AshfoxSet, AshfoxWorldManifest, AshfoxWorldPhase,
-    AssetKey, CellLocalOffset, ChunkCoord, FloatingOriginObserver, FloatingOriginRoot, GridCell,
-    InterpolationHistory, OriginAnchor, OriginShiftEvent, SocketId, WorldChunkFileKind,
-    configure_ashfox_sets,
+    AshfoxAssetsPlugin, AshfoxGameManifest, AshfoxManifestError, AshfoxOriginConfig,
+    AshfoxOriginPlugin, AshfoxRegionalGeneration, AshfoxSet, AshfoxWorldEntry, AshfoxWorldPhase,
+    AssetKey, CellLocalOffset, FloatingOriginObserver, FloatingOriginRoot, GridCell,
+    InterpolationHistory, OriginAnchor, OriginShiftEvent, SocketId, configure_ashfox_sets,
 };
 pub use ashfox_bevy_look::{
     AshfoxLookBinding, AshfoxLookPlan, AshfoxLookPlugin, AshfoxLookRegistry, BrdfSample,
     EnvironmentEnergySource, LookDiagnostic, LookError, LookStage, ResolvedPhysicalMaterial,
     bevy_reflectance_from_ior, dielectric_f0_from_ior, evaluate_brdf_angles, plan_world_look,
     plan_world_look_from_json, resolve_physical_material, schlick_fresnel,
-};
-pub use ashfox_bevy_streaming::{
-    AshfoxChunkChild, AshfoxChunkLoaded, AshfoxChunkResidency, AshfoxChunkUnloaded,
-    AshfoxCollisionPlugin, AshfoxRawChunkAsset, AshfoxStreamingAnchor, AshfoxStreamingConfig,
-    AshfoxStreamingMetrics, AshfoxStreamingPlugin, AshfoxStreamingState, ChunkCollisionIndex,
-    ChunkCollisionInput, ChunkTier, HorizonProxy, TierRadii, UnloadReason, WorldChunkDescriptor,
-    WorldGrid, bind_chunk_collision, query_box_colliders_at, query_height_at,
-    query_subterranean_factor, query_walkable_at, sample_vertical_span, unbind_chunk_collision,
 };
 
 #[cfg(feature = "client")]
@@ -408,7 +407,8 @@ impl Plugin for AshfoxRuntimePlugin {
 
 /// Canonical Bevy 0.20.1 plugin group composing all Ashfox domains exactly once.
 ///
-/// Includes Assets, Origin, Streaming, Collision, Look, Animation, and Runtime ordering/lifecycle.
+/// Includes Assets, Origin, Regional world, Look, Animation, and Runtime
+/// ordering/lifecycle.
 #[derive(Default)]
 pub struct AshfoxPlugins;
 
@@ -417,8 +417,7 @@ impl PluginGroup for AshfoxPlugins {
         PluginGroupBuilder::start::<Self>()
             .add(AshfoxAssetsPlugin)
             .add(AshfoxOriginPlugin)
-            .add(AshfoxStreamingPlugin)
-            .add(AshfoxCollisionPlugin)
+            .add(AshfoxRegionalPlugin)
             .add(AshfoxLookPlugin::new())
             .add(AshfoxAnimationPlugin)
             .add(AshfoxRuntimePlugin)

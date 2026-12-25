@@ -293,11 +293,11 @@ function submitPointFace(
 }
 
 /**
- * Render exactly one face. A flat transient scene references the existing caster objects, so Three
- * uploads even off-view geometry and preserves skinning/instancing and custom distance shaders.
- * Matrix and ownership stay on the canonical scene; nothing is cloned or reparented.
+ * A flat transient scene that references the existing caster objects, so Three uploads even off-view
+ * geometry and preserves skinning/instancing and custom distance shaders. Matrix and ownership stay
+ * on the canonical scene; nothing is cloned or reparented.
  */
-export function createPointShadowRenderer(): ThreePointShadowRenderer {
+function createCasterPass() {
   const pass = new THREE.Scene();
   pass.matrixWorldAutoUpdate = false;
   const depth = new THREE.MeshDistanceMaterial();
@@ -306,8 +306,6 @@ export function createPointShadowRenderer(): ThreePointShadowRenderer {
     { material: THREE.MeshDistanceMaterial; dispose: () => void }
   >();
   const hidden = new THREE.MeshDistanceMaterial({ visible: false });
-  const pool = new Map<THREE.PointLight, PooledCubePair>();
-  const contexts = new Map<THREE.WebGLRenderer, RendererContextSlot>();
   const restoreScratch: (() => void)[] = [];
   function depthFor(source: THREE.Material): THREE.MeshDistanceMaterial {
     let entry = variants.get(source);
@@ -363,6 +361,51 @@ export function createPointShadowRenderer(): ThreePointShadowRenderer {
     };
   }
 
+  return {
+    /** Runs a face pass over the casters while they wear their distance materials. */
+    run(
+      renderer: THREE.WebGLRenderer,
+      light: THREE.PointLight,
+      face: number,
+      casters: readonly ThreePointShadowCaster[],
+      view: THREE.Camera,
+      submit: (scene: THREE.Scene, camera: THREE.Camera) => void,
+    ): void {
+      const shadowAuto = renderer.shadowMap.autoUpdate;
+      const shadowDirty = renderer.shadowMap.needsUpdate;
+      restoreScratch.length = 0;
+      try {
+        const camera = configurePointFaceCamera(renderer, light, face, view);
+        pass.children.length = 0;
+        for (let i = 0; i < casters.length; i++) {
+          const mesh = casters[i]!;
+          restoreScratch.push(bindCaster(mesh, renderer, light, view));
+          pass.children.push(mesh);
+        }
+        withRenderPassState(renderer, () => submit(pass, camera));
+      } finally {
+        pass.children.length = 0;
+        for (let i = 0; i < restoreScratch.length; i++) restoreScratch[i]!();
+        restoreScratch.length = 0;
+        renderer.shadowMap.autoUpdate = shadowAuto;
+        renderer.shadowMap.needsUpdate = shadowDirty;
+      }
+    },
+    dispose(): void {
+      restoreScratch.length = 0;
+      for (const entry of variants.values()) entry.dispose();
+      depth.dispose();
+      hidden.dispose();
+    },
+  };
+}
+
+/** Renders exactly one cube face at a time, from pooled static and composite cubes. */
+export function createPointShadowRenderer(): ThreePointShadowRenderer {
+  const casterPass = createCasterPass();
+  const pool = new Map<THREE.PointLight, PooledCubePair>();
+  const contexts = new Map<THREE.WebGLRenderer, RendererContextSlot>();
+
   function renderIntoCube(
     renderer: THREE.WebGLRenderer,
     light: THREE.PointLight,
@@ -372,27 +415,9 @@ export function createPointShadowRenderer(): ThreePointShadowRenderer {
     view: THREE.Camera,
     clearFirst: boolean,
   ): void {
-    const shadowAuto = renderer.shadowMap.autoUpdate;
-    const shadowDirty = renderer.shadowMap.needsUpdate;
-    restoreScratch.length = 0;
-    try {
-      const camera = configurePointFaceCamera(renderer, light, face, view);
-      pass.children.length = 0;
-      for (let i = 0; i < casters.length; i++) {
-        const mesh = casters[i]!;
-        restoreScratch.push(bindCaster(mesh, renderer, light, view));
-        pass.children.push(mesh);
-      }
-      withRenderPassState(renderer, () =>
-        submitPointFace(renderer, cube, face, pass, camera, clearFirst, casters.length > 0),
-      );
-    } finally {
-      pass.children.length = 0;
-      for (let i = 0; i < restoreScratch.length; i++) restoreScratch[i]!();
-      restoreScratch.length = 0;
-      renderer.shadowMap.autoUpdate = shadowAuto;
-      renderer.shadowMap.needsUpdate = shadowDirty;
-    }
+    casterPass.run(renderer, light, face, casters, view, (scene, camera) =>
+      submitPointFace(renderer, cube, face, scene, camera, clearFirst, casters.length > 0),
+    );
   }
 
   function releaseCube(light: THREE.PointLight): void {
@@ -426,6 +451,16 @@ export function createPointShadowRenderer(): ThreePointShadowRenderer {
       );
     },
     releaseCube,
+    compileCasters(renderer, light, casters, view) {
+      const cube = pool.get(light)?.composite;
+      if (!cube) return;
+      let materials: Set<THREE.Material> | undefined;
+      casterPass.run(renderer, light, 0, casters, view, (scene, camera) => {
+        renderer.setRenderTarget(cube, 0);
+        materials = renderer.compile(scene, camera);
+      });
+      return materials;
+    },
     renderStaticFace(renderer, light, face, casters, view) {
       const entry = pool.get(light);
       if (!entry) throw new Error('Expected static point shadow cube');
@@ -468,10 +503,7 @@ export function createPointShadowRenderer(): ThreePointShadowRenderer {
         entry.composite.dispose();
       }
       pool.clear();
-      restoreScratch.length = 0;
-      for (const entry of variants.values()) entry.dispose();
-      depth.dispose();
-      hidden.dispose();
+      casterPass.dispose();
     },
   };
 }

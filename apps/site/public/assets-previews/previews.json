@@ -1,5 +1,5 @@
 {
-  "revision": "30daea02a9fb97d8952711e9aa34c3be0cddbd53",
+  "revision": "a329af5107d1154ea19031ff5dd975168e098798",
   "command": "ashfox render <source> --view still --output <id>.png",
   "capture": {
     "size": [
@@ -57,11 +57,11 @@
     },
     "fantasy_harbor": {
       "source": "docs/showcase/assets/worlds/fantasy_harbor.ashfox",
-      "sourceDigest": "a5724e463fcb670e06b00e4e1aab8e6ef4f538349a90f01430bf0a0b5e0a93eb",
-      "view": "camera = perspective; at = (92, 34, 96); target = (-2, 12, 6); camera { fov = 56; } stage = noon; weather = clear;",
+      "sourceDigest": "7802e6011ed8d3455f4320a55ffdaa97cfc4816d48f133a8f7b523c20a4bd17f",
+      "view": "camera = perspective; at = (92m, 34m, 96m); target = (-2m, 12m, 6m); camera { fov = 56; } stage = noon; weather = clear;",
       "files": {
-        "/assets-previews/fantasy-harbor.webp": "833c893b69c72c7525fa9b4ce9bdcc0ac429720640b97f0f0f52d94a82fc67ed",
-        "/assets-previews/fantasy-harbor-thumb.webp": "93253213680cbaa811a52a98c8c066355a7719de24d3eed599fd248b5765cef4"
+        "/assets-previews/fantasy-harbor.webp": "c2a992536b9f53a339dbe898fe41ad805ee2b07705d0035bb2c1457a13ed1150",
+        "/assets-previews/fantasy-harbor-thumb.webp": "1ba77c5c899d0b0b7ac242e089c614ecda5ea2e0dd4b5c20bece63b21bfde8c3"
       }
     },
     "firefly_spiral": {
@@ -156,11 +156,11 @@
     },
     "tideline_heron": {
       "source": "docs/showcase/assets/models/tideline_heron.ashfox",
-      "sourceDigest": "ee8fea9726fd2c6ba05ce0adb0be1ff42cb33a4600fcbeccf0b04d525dba002a",
+      "sourceDigest": "df8de16095853476f9160c4d225397661b3e933beb577c5fbdbce258ae39700e",
       "view": "azimuth = 36; elevation = 18; zoom = 1.15;",
       "files": {
-        "/assets-previews/tideline-heron.webp": "e49485378d98c6504c07e3b88ab23b5eceeec79d41c4bc74032db13620743442",
-        "/assets-previews/tideline-heron-thumb.webp": "810c604d1a4504c0aee1487bf4fd7be672a54511725c70959f7b1c3ea22b6c3b"
+        "/assets-previews/tideline-heron.webp": "0fa9f3a834375aa64dad997451a35758ee433c647a94c8de31de53280e2945cc",
+        "/assets-previews/tideline-heron-thumb.webp": "ab3b36e1e4dcb0e72198b5605c0457edbe909005b144147ca646748f0605eed2"
       }
     }
   }

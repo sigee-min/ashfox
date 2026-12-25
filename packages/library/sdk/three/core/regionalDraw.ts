@@ -1,0 +1,843 @@
+/**
+ * What a regional world draws: one mesh set per tile with shared materials, and one instanced mesh
+ * per archetype part over the placements and plants of the shown tiles. An archetype with a crowd
+ * file moves, and is drawn by the actors instead. A model key is the number of an archetype, or
+ * that of its `interior.glb` (`insideKey`).
+ *
+ * Owner: three/core. A tile is drawn hidden or shown; which one is the stream's decision.
+ */
+import * as THREE from 'three';
+
+import {
+  regionalTileKey,
+  type RegionalArchetype,
+  type RegionalHeader,
+  type RegionalMaterialExtras,
+  type RegionalPlacement,
+} from '../../spec/regionalIndex';
+import { threeAdapter, type ThreeGltf } from './adapter';
+import { getArrayCutout, patchArrayCutout, type ArraySurface } from './arraySurface';
+import {
+  createRegionalRelief,
+  type RegionalRelief,
+  type RegionalUniformsOf,
+} from './regionalRelief';
+import { RegionalLinkError } from './regionalPrograms';
+import type { RegionalSource } from './regionalSource';
+import type { RegionalTextures } from './regionalTextures';
+import { separateAttributes, type RegionalTileData } from './regionalTile';
+import type { AshfoxCrowdMeta } from './types';
+import type { AshfoxWorldAtmosphere } from './worldTypes';
+import { bindWaterMeshes } from './worldWaterMount';
+import type { BindWorldPomOptions } from './worldPomTier';
+import { bindWorldRootPom } from './worldWaterPom';
+
+interface RegionalDrawDeps {
+  /** The world root; tiles and archetypes hang below it. */
+  readonly root: THREE.Group;
+  readonly waterMeshes: Set<THREE.Mesh>;
+  readonly adoptWaterConfig: Parameters<typeof bindWaterMeshes>[3];
+  readonly atmosphere: () => AshfoxWorldAtmosphere | undefined;
+  readonly pomOptions: () => BindWorldPomOptions;
+  /** Clones window materials for the lighting; answers with their release. */
+  readonly bindWindows: (
+    root: THREE.Object3D,
+    meshes: readonly THREE.Mesh[],
+  ) => (() => void) | void;
+  /** Gives leaves their sway, light through them and cut-out shadows. */
+  readonly bindFlora: (holder: THREE.Object3D, meshes: readonly THREE.Mesh[]) => void;
+  /** What a compiled material reads, for the distances that only its program knows. */
+  readonly uniformsOf: RegionalUniformsOf;
+  /** Starts the programs of a new instance set, so no level waits for its first draw. */
+  readonly compile: (holder: THREE.Object3D) => void;
+}
+
+const texturesOf = (material: THREE.Material): THREE.Texture[] =>
+  [...Object.values(material), ...Object.values(material.userData)].filter(
+    (value): value is THREE.Texture => value instanceof THREE.Texture,
+  );
+
+const meshesOf = (root: THREE.Object3D): THREE.Mesh[] => {
+  const meshes: THREE.Mesh[] = [];
+  root.traverse((object) => {
+    if ((object as THREE.Mesh).isMesh) meshes.push(object as THREE.Mesh);
+  });
+  return meshes;
+};
+
+/** A material with every texture it holds: nothing else draws with them. */
+export const disposeRegionalMaterial = (material: THREE.Material): void => {
+  for (const texture of texturesOf(material)) texture.dispose();
+  material.dispose();
+};
+
+const lit = (deps: RegionalDrawDeps, holder: THREE.Object3D, meshes: THREE.Mesh[]): void => {
+  for (const mesh of meshes) mesh.castShadow = mesh.receiveShadow = true;
+  deps.atmosphere()?.prepareRoot(holder, meshes);
+};
+
+/** A bound material, and the one that draws it past the reach of its relief. */
+interface Bound {
+  readonly near: THREE.Material;
+  readonly far?: THREE.Material;
+}
+
+/** Binds relief and atmosphere to the meshes of a tile, each source material once. */
+const createTileBinder = (deps: RegionalDrawDeps, relief: RegionalRelief) => {
+  const bound = new Map<THREE.Material, Bound>();
+  /** A mesh that writes depth, and the mesh that stands in for it from afar. */
+  const bind = (holder: THREE.Object3D, meshes: readonly THREE.Mesh[]) => {
+    const pairs: [THREE.Mesh, THREE.Mesh][] = [];
+    for (const mesh of meshes) {
+      const source = mesh.material as THREE.Material;
+      let made = bound.get(source);
+      if (!made) {
+        const spare = relief.copy(source);
+        bindWorldRootPom(holder, deps.root, deps.pomOptions(), [mesh]);
+        const near = mesh.material as THREE.Material;
+        made = { near };
+        if (relief.writesDepth(near)) {
+          mesh.material = spare;
+          bindWorldRootPom(holder, deps.root, deps.pomOptions(), [mesh]);
+          made = { near, far: mesh.material as THREE.Material };
+          relief.drop(made.far!);
+        }
+        bound.set(source, made);
+      }
+      mesh.material = made.near;
+      if (made.far) {
+        const far = mesh.clone(false);
+        far.material = made.far;
+        far.visible = false;
+        mesh.parent!.add(far);
+        pairs.push([mesh, far]);
+      }
+    }
+    lit(deps, holder, [...meshes, ...pairs.map(([, far]) => far)]);
+    return pairs;
+  };
+  return {
+    bind,
+    materials: (): THREE.Material[] =>
+      [...bound.values()].flatMap(({ near, far }) => (far ? [near, far] : [near])),
+  };
+};
+
+const disposeGeometries = (meshes: readonly THREE.Mesh[]): void => {
+  for (const mesh of meshes) mesh.geometry.dispose();
+};
+
+export interface RegionalArchetypePart {
+  readonly geometry: THREE.BufferGeometry;
+  /** Replaced by the bound material when the part is first drawn. */
+  material: THREE.Material;
+  /** Draws the part past the reach of its relief, if it has any. */
+  far?: THREE.Material;
+  /** Placement of the part in its file. */
+  readonly matrix: THREE.Matrix4;
+  readonly castShadow: boolean;
+  /** Stands behind the glass of a room that does not stand. */
+  readonly backing: boolean;
+}
+
+export interface RegionalArchetypeModel {
+  readonly parts: readonly RegionalArchetypePart[];
+  /** The box of the file, as the header gives it. */
+  readonly bounds: THREE.Box3;
+  /** The skinned scene and the baked clips of an archetype that moves; it has no parts. */
+  readonly crowd?: {
+    readonly scene: THREE.Object3D;
+    readonly meta: AshfoxCrowdMeta;
+    readonly words: Uint16Array;
+  };
+  /** Its own maps; the arrays of the header are everyone's. */
+  readonly own: readonly THREE.Texture[];
+}
+
+/** The model key of the `interior.glb` of an archetype, and the archetype of a key. */
+export const insideKey = (archetype: number): number => -1 - archetype;
+const archetypeOf = (key: number): number => (key < 0 ? -1 - key : key);
+
+/**
+ * COLOR_0.a of an array material is the layer of its vertex. Kept apart from the tint, no pass can
+ * take it for opacity.
+ */
+const separateLayer = (geometry: THREE.BufferGeometry): void => {
+  const color = geometry.getAttribute('color') as THREE.InterleavedBufferAttribute;
+  if (color?.itemSize !== 4) return;
+  const data = color.data ?? new THREE.InterleavedBuffer(color.array, 4);
+  const at = color.data ? color.offset : 0;
+  const of = (size: number, offset: number) =>
+    new THREE.InterleavedBufferAttribute(data, size, offset, color.normalized);
+  geometry.setAttribute('color', of(3, at));
+  geometry.setAttribute('ashfoxLayer', of(1, at + 3));
+};
+
+/** Gives the materials of a model that samples no array the maps that the header lists. */
+const dress = async (
+  gltf: ThreeGltf,
+  maps: NonNullable<RegionalArchetype['maps']>,
+  textures: RegionalTextures,
+): Promise<THREE.Texture[]> => {
+  const sets = await Promise.all(maps.map((held) => textures.maps(held)));
+  for (const mesh of meshesOf(gltf.scene)) {
+    for (const material of [mesh.material].flat() as THREE.MeshStandardMaterial[]) {
+      const set = sets[gltf.parser.associations.get(material)?.materials ?? -1];
+      if (!set) continue;
+      const { map, mr, normal } = set;
+      material.map = map;
+      if (material.emissive.getHex() !== 0) material.emissiveMap = map;
+      if (mr) material.aoMap = material.roughnessMap = material.metalnessMap = mr;
+      if (!normal) continue;
+      material.normalMap = normal;
+      // As the glTF loader does for a mesh without tangents.
+      if (!mesh.geometry.getAttribute('tangent')) material.normalScale.y = -1;
+    }
+  }
+  return sets.flatMap(({ map, mr, normal }) => [map, mr, normal].filter((t) => t !== undefined));
+};
+
+/** The header box of an archetype, which is from its pivot, in the frame of its file. */
+const boundsOf = (
+  { pivot: [x, z], bounds: { min, max } }: RegionalArchetype,
+  blockMeters: number,
+): THREE.Box3 =>
+  new THREE.Box3(
+    new THREE.Vector3(x + min[0], min[1], z + min[2]),
+    new THREE.Vector3(x + max[0], max[1], z + max[2]),
+  ).applyMatrix4(new THREE.Matrix4().makeScale(blockMeters, blockMeters, blockMeters));
+
+/**
+ * A mesh with joints holds its vertices in their bind space. Moved once to where the joints rest,
+ * it stands still like any other.
+ */
+const restGeometry = (mesh: THREE.SkinnedMesh): THREE.BufferGeometry => {
+  const { skeleton, bindMatrix, bindMatrixInverse } = mesh;
+  const still = mesh.geometry.clone();
+  const { position, normal } = still.attributes;
+  // The vector of four reads an interleaved attribute as well, though its type names the other.
+  const { tangent, skinIndex, skinWeight } = still.attributes as Record<
+    string,
+    THREE.BufferAttribute
+  >;
+  const joints = skeleton.bones.map((bone, at) =>
+    new THREE.Matrix4().multiplyMatrices(bone.matrixWorld, skeleton.boneInverses[at]!),
+  );
+  const points = new Float32Array(position!.count * 3);
+  const normals = normal && new Float32Array(points.length);
+  const tangents = tangent && new Float32Array(position!.count * 4);
+  const [held, weights, spare] = [new THREE.Vector4(), new THREE.Vector4(), new THREE.Vector4()];
+  const [blend, turn] = [new THREE.Matrix4(), new THREE.Matrix3()];
+  const way = new THREE.Vector3();
+  for (let at = 0; at < position!.count; at += 1) {
+    held.fromBufferAttribute(skinIndex!, at);
+    weights.fromBufferAttribute(skinWeight!, at);
+    blend.elements.fill(0);
+    for (let c = 0; c < 4; c += 1) {
+      const weight = weights.getComponent(c);
+      if (weight === 0) continue;
+      joints[held.getComponent(c)]!.elements.forEach((value, e) => {
+        blend.elements[e]! += weight * value;
+      });
+    }
+    blend.premultiply(bindMatrixInverse).multiply(bindMatrix);
+    way
+      .fromBufferAttribute(position!, at)
+      .applyMatrix4(blend)
+      .toArray(points, at * 3);
+    if (normals) {
+      way.fromBufferAttribute(normal!, at).applyNormalMatrix(turn.getNormalMatrix(blend));
+      way.toArray(normals, at * 3);
+    }
+    if (tangents) {
+      spare.fromBufferAttribute(tangent!, at);
+      way
+        .set(spare.x, spare.y, spare.z)
+        .transformDirection(blend)
+        .toArray(tangents, at * 4);
+      tangents[at * 4 + 3] = spare.w;
+    }
+  }
+  still.setAttribute('position', new THREE.BufferAttribute(points, 3));
+  if (normals) still.setAttribute('normal', new THREE.BufferAttribute(normals, 3));
+  if (tangents) still.setAttribute('tangent', new THREE.BufferAttribute(tangents, 4));
+  still.deleteAttribute('skinIndex');
+  still.deleteAttribute('skinWeight');
+  // The loader took its box from the numbers of the file.
+  still.computeBoundingBox();
+  still.computeBoundingSphere();
+  return still;
+};
+
+/** A mesh of a model, ready to be instanced: one with joints stands at rest. */
+const partOf = (mesh: THREE.Mesh): RegionalArchetypePart => {
+  const material = mesh.material as THREE.Material;
+  const skinned = mesh as THREE.SkinnedMesh;
+  const geometry = skinned.isSkinnedMesh ? restGeometry(skinned) : mesh.geometry;
+  separateAttributes(geometry);
+  const array = (material.userData as RegionalMaterialExtras).ashfoxArray;
+  if (array) separateLayer(geometry);
+  // A pane of glass blends by its material alone and casts no shadow, whatever its node says.
+  let castShadow = !material.userData.ashfoxPane;
+  let backing = false;
+  for (let at: THREE.Object3D | null = mesh; at; at = at.parent) {
+    if (at.userData.ashfoxCastShadow === false) castShadow = false;
+    if (at.userData.ashfoxRole === 'window_backing') backing = true;
+  }
+  return { backing, castShadow, geometry, material, matrix: mesh.matrixWorld.clone() };
+};
+
+/** The parts of an archetype, or the scene and clips of one that moves. */
+const readModel = async (
+  source: RegionalSource,
+  textures: RegionalTextures,
+  loader: ReturnType<ReturnType<typeof threeAdapter>['loader']['createGltfLoader']>,
+  archetype: RegionalArchetype,
+  signal: AbortSignal,
+  inside: boolean,
+): Promise<Pick<RegionalArchetypeModel, 'parts' | 'crowd' | 'own'>> => {
+  const roles = inside ? ['interior.glb'] : ['exterior.glb', 'bat.json', 'bat.bin'];
+  const [model, meta, words] = await Promise.all(
+    roles.map((role) => {
+      const file = archetype.files.find((held) => held.role === role);
+      return file && source.file(file, signal);
+    }),
+  );
+  if (!model) return { parts: [], own: [] };
+  const gltf = await loader.parseAsync!(model.slice().buffer, '');
+  gltf.scene.updateMatrixWorld(true);
+  const own = !inside && archetype.maps ? await dress(gltf, archetype.maps, textures) : [];
+  if (!meta || !words) return { parts: meshesOf(gltf.scene).map(partOf), own };
+  const crowd = {
+    scene: gltf.scene,
+    meta: { ...JSON.parse(new TextDecoder().decode(meta)), texture: 'bat.bin' },
+    words: new Uint16Array(words.slice().buffer),
+  };
+  return { parts: [], crowd, own };
+};
+
+/** One texture at a turn, before the tile that needs them shows: not all at the first draw. */
+const uploadInTurns = async (
+  { parts, crowd }: Pick<RegionalArchetypeModel, 'parts' | 'crowd'>,
+  signal: AbortSignal,
+  upload: (texture: THREE.Texture) => void,
+): Promise<void> => {
+  const made = crowd ? meshesOf(crowd.scene).flatMap((mesh) => mesh.material) : [];
+  const held = [...parts.map((part) => part.material), ...made].flatMap(texturesOf);
+  for (const texture of new Set(held)) {
+    await new Promise((done) => setTimeout(done));
+    signal.throwIfAborted();
+    upload(texture);
+  }
+};
+
+const disposeModel = ({ parts, crowd }: RegionalArchetypeModel): void => {
+  for (const { geometry, material, far } of parts) {
+    geometry.dispose();
+    far?.dispose();
+    disposeRegionalMaterial(material);
+  }
+  for (const mesh of crowd ? meshesOf(crowd.scene) : []) {
+    mesh.geometry.dispose();
+    for (const material of [mesh.material].flat()) disposeRegionalMaterial(material);
+  }
+};
+
+/** Frees the parts of a model that stands nowhere; the arrays it samples stay. */
+const releaseModel = (model: RegionalArchetypeModel, textures: RegionalTextures): void => {
+  for (const { geometry, material, far } of model.parts) {
+    geometry.dispose();
+    material.dispose();
+    far?.dispose();
+  }
+  textures.release(model.own);
+};
+
+/** A model can be shared by several pending tiles. Only the last departure cancels it. */
+const createModelLoads = (
+  read: (key: number, current: () => boolean) => Promise<void>,
+  fail: (key: number, error: unknown) => void,
+) => {
+  const loads = new Map<number, { task: Promise<void>; users: Set<AbortSignal> }>();
+  const get = (key: number, signal: AbortSignal): Promise<void> => {
+    const prior = loads.get(key);
+    if (prior) {
+      prior.users.add(signal);
+      return prior.task;
+    }
+    const users = new Set([signal]);
+    const current = (): boolean =>
+      loads.get(key)?.users === users && [...users].some((user) => !user.aborted);
+    const task = read(key, current)
+      .catch((error: unknown) => {
+        if (current()) fail(key, error);
+      })
+      .finally(() => {
+        if (loads.get(key)?.users === users) loads.delete(key);
+      });
+    loads.set(key, { task, users });
+    return task;
+  };
+  return { get, loads };
+};
+
+/**
+ * The files of the archetypes, each loaded once. A file that cannot be read leaves its placements
+ * empty and is reported, so that the ground under it still streams. What only stood in buildings
+ * can be dropped again.
+ */
+export const createRegionalModels = (
+  source: RegionalSource,
+  textures: RegionalTextures,
+  onError: (archetype: RegionalArchetype, error: unknown) => void,
+  signal: AbortSignal,
+  upload: (texture: THREE.Texture) => void,
+  /** Readies a model before anything can stand it; it arrives once that resolves. */
+  arrive: (
+    key: number,
+    model: RegionalArchetypeModel,
+    current: () => boolean,
+  ) => Promise<void> | undefined,
+) => {
+  const bridge = threeAdapter().loader;
+  const loader = bridge.createGltfLoader();
+  bridge.attachMeshopt(loader);
+  const models = new Map<number, RegionalArchetypeModel>();
+  /** Why a key has no model. */
+  const errors = new Map<number, string | RegionalLinkError>();
+  /** Keys of what stands outdoors, whose models stay. */
+  const placed = new Set<number>();
+  const { blockMeters } = source.index.header;
+
+  const read = async (key: number, current: () => boolean): Promise<void> => {
+    const archetype = source.index.header.archetypes[archetypeOf(key)]!;
+    const parts = await readModel(source, textures, loader, archetype, signal, key < 0);
+    const model = { ...parts, bounds: boundsOf(archetype, blockMeters) };
+    try {
+      await uploadInTurns(model, signal, upload);
+      if (current()) await arrive(key, model, current);
+      if (current()) models.set(key, model);
+    } finally {
+      if (models.get(key) !== model) releaseModel(model, textures);
+    }
+  };
+
+  const fail = (key: number, error: unknown): void => {
+    errors.set(key, error instanceof RegionalLinkError ? error : String(error));
+    // A tile reports its own link failure through the stream.
+    if (error instanceof RegionalLinkError && placed.has(key)) return;
+    onError(source.index.header.archetypes[archetypeOf(key)]!, error);
+  };
+
+  const { get, loads } = createModelLoads(read, fail);
+  const load = (key: number, user: AbortSignal): Promise<void> =>
+    models.has(key) || errors.has(key) ? Promise.resolve() : get(key, user);
+
+  return {
+    models,
+    errors,
+    loadInside: (key: number) => load(key, signal),
+    async load(key: number, user = signal): Promise<void> {
+      placed.add(key);
+      await load(key, user);
+      const error = errors.get(key);
+      if (error instanceof RegionalLinkError) throw error;
+    },
+    /** Frees a model that only stood in buildings; answers whether it did. */
+    drop(key: number): boolean {
+      if (placed.has(key)) return false;
+      const model = models.get(key);
+      if (model) releaseModel(model, textures);
+      models.delete(key);
+      loads.delete(key);
+      errors.delete(key);
+      return true;
+    },
+    dispose(): void {
+      for (const model of models.values()) disposeModel(model);
+      models.clear();
+      loads.clear();
+    },
+  };
+};
+
+interface InstanceSet {
+  readonly holder: THREE.Group;
+  meshes: THREE.InstancedMesh[];
+  /** The stand-in of each mesh whose part has relief, in the same order. */
+  far: (THREE.InstancedMesh | undefined)[];
+  capacity: number;
+  /** Where each instance stands, from the world root. */
+  spots: readonly THREE.Matrix4[];
+  /** The spots of `spots` whose room does not stand: there the backings show. */
+  closed: readonly THREE.Matrix4[];
+  releaseWindows?: (() => void) | void;
+}
+
+/** Where a placement puts the point `pivot` of its archetype file. */
+export const regionalPlacementMatrix = (
+  { blockMeters }: Pick<RegionalHeader, 'blockMeters'>,
+  { pivot }: Pick<RegionalArchetype, 'pivot'>,
+  { x, y, z, turn }: RegionalPlacement,
+  out: THREE.Matrix4,
+): THREE.Matrix4 => {
+  // Quarter turns about Y; turn 1 carries +Z to +X.
+  const cos = turn === 0 ? 1 : turn === 2 ? -1 : 0;
+  const sin = turn === 1 ? 1 : turn === 3 ? -1 : 0;
+  const px = pivot[0] * blockMeters;
+  const pz = pivot[1] * blockMeters;
+  return out.set(
+    cos, 0, sin, x * blockMeters - cos * px - sin * pz,
+    0, 1, 0, y * 0.5 * blockMeters,
+    -sin, 0, cos, z * blockMeters + sin * px - cos * pz,
+    0, 0, 0, 1,
+  ); // prettier-ignore
+};
+
+/** The side of a tile is open to a wall while its neighbour is not shown at the same level. */
+const closeSides = (shown: ReadonlySet<RegionalTileData>): void => {
+  const held = new Set<string>();
+  for (const { tile } of shown) held.add(regionalTileKey(tile.level, tile.x, tile.z));
+  for (const data of shown) {
+    const { level, x, z } = data.tile;
+    // East, west, south and north, as `REGIONAL_SIDES` lists them.
+    const beside = [
+      regionalTileKey(level, x + 1, z),
+      regionalTileKey(level, x - 1, z),
+      regionalTileKey(level, x, z + 1),
+      regionalTileKey(level, x, z - 1),
+    ];
+    data.closeSides?.(beside.reduce((open, key, side) => open | (+!held.has(key) << side), 0));
+  }
+};
+
+/** The depth and distance materials of the see-through array materials. */
+const createCutShadows = () => {
+  const made = new Map<string, [THREE.MeshDepthMaterial, THREE.MeshDistanceMaterial]>();
+  const cutOut = (material: THREE.Material, cut: ArraySurface): void =>
+    threeAdapter().materialHooks.install(material, {
+      cacheKey: () => 'ashfox_array_cutout',
+      compile: (shader) => patchArrayCutout(shader, cut),
+    });
+  return {
+    /** Lets light through a mesh where its array layer does; flora brings its own swaying depth. */
+    cut(mesh: THREE.Mesh): void {
+      const material = mesh.material as THREE.Material;
+      const cut = getArrayCutout(material);
+      if (!cut) return;
+      const { alphaTest, side } = material;
+      const key = `${cut.base.uuid}|${alphaTest}|${side}`;
+      let pair = made.get(key);
+      if (!pair) {
+        pair = [
+          new THREE.MeshDepthMaterial({ alphaTest, side }),
+          new THREE.MeshDistanceMaterial({ alphaTest, side }),
+        ];
+        for (const shadow of pair) cutOut(shadow, cut);
+        made.set(key, pair);
+      }
+      mesh.customDepthMaterial ??= pair[0];
+      mesh.customDistanceMaterial = pair[1];
+    },
+    dispose(): void {
+      for (const material of [...made.values()].flat()) material.dispose();
+    },
+  };
+};
+
+class RegionalDraw {
+  private readonly shownTiles = new Set<RegionalTileData>();
+  /** Water the damp ground follows: banks are of block columns, which only a finest tile has. */
+  readonly banks = new Set<THREE.Mesh>();
+  /** Set by a swap: the closing walls of the shown tiles may stand elsewhere now. */
+  private moved = false;
+  private readonly sets = new Map<number, InstanceSet>();
+  private readonly relief: RegionalRelief;
+  private readonly binder: ReturnType<typeof createTileBinder>;
+  private readonly shadows = createCutShadows();
+  private readonly pairsOf = new WeakMap<RegionalTileData, [THREE.Mesh, THREE.Mesh][]>();
+  /** Whether each instance was last drawn with depth written. */
+  private readonly reached = new WeakMap<THREE.Matrix4, boolean>();
+  /** What stands inside the buildings, by model key. */
+  private furnished: ReadonlyMap<number, readonly THREE.Matrix4[]> = new Map();
+  /** The placements whose interior stands. */
+  private standing: ReadonlySet<string> = new Set();
+  private readonly box = new THREE.Box3();
+  private readonly worldPlaced = new THREE.Matrix4();
+  private readonly dirty = new Set<number>();
+  private readonly instance = new THREE.Matrix4();
+
+  constructor(
+    private readonly deps: RegionalDrawDeps,
+    private readonly header: RegionalHeader,
+    private readonly models: ReadonlyMap<number, RegionalArchetypeModel>,
+  ) {
+    this.relief = createRegionalRelief(deps.uniformsOf);
+    this.binder = createTileBinder(deps, this.relief);
+  }
+
+  mount(data: RegionalTileData): void {
+    data.root.visible = false;
+    this.deps.root.add(data.root);
+    this.pairsOf.set(data, this.binder.bind(data.root, data.meshes));
+    this.deps.compile(data.root);
+  }
+
+  /** Readies an archetype as its model arrives, before the frame that first shows it. */
+  async prepare(
+    key: number,
+    model: RegionalArchetypeModel,
+    current: () => boolean,
+    linked: (current: () => boolean) => Promise<void> | undefined,
+  ): Promise<void> {
+    if (model.crowd) return;
+    const set = this.setFor(key, model, 1);
+    let ready = false;
+    try {
+      this.deps.compile(set.holder);
+      await linked(current);
+      ready = current();
+    } finally {
+      if (!ready && this.sets.get(key) === set) this.forget(key);
+    }
+  }
+
+  show(data: RegionalTileData, shown: boolean): void {
+    data.root.visible = shown;
+    const water = bindWaterMeshes(
+      data.root,
+      this.deps.waterMeshes,
+      null,
+      this.deps.adoptWaterConfig,
+      data.meshes,
+    );
+    if (!shown) for (const mesh of water) this.deps.waterMeshes.delete(mesh);
+    for (const mesh of data.tile.level ? [] : water) this.banks[shown ? 'add' : 'delete'](mesh);
+    if (shown) this.shownTiles.add(data);
+    else this.shownTiles.delete(data);
+    this.moved = true;
+    for (const { archetype } of data.placements) this.dirty.add(archetype);
+    for (const { archetype } of data.plants) this.dirty.add(archetype);
+  }
+
+  release(data: RegionalTileData): void {
+    this.deps.atmosphere()?.releaseRoot(data.root);
+    data.root.removeFromParent();
+    disposeGeometries(data.meshes);
+  }
+
+  /** Applies what the last swaps changed to the walls and instances; answers if any was made. */
+  flush(): boolean {
+    if (!this.moved) return false;
+    this.moved = false;
+    closeSides(this.shownTiles);
+    for (const archetype of this.dirty) this.rebuild(archetype);
+    this.dirty.clear();
+    return true;
+  }
+
+  /** Every shown tile and instance, for a new atmosphere. */
+  prepareAll(): void {
+    for (const child of this.deps.root.children) {
+      const meshes = meshesOf(child);
+      if (meshes.length > 0) this.deps.atmosphere()?.prepareRoot(child, meshes);
+    }
+  }
+
+  /** What is placed on the shown tiles, plants aside. */
+  placements(): readonly RegionalPlacement[] {
+    return [...this.shownTiles].flatMap((data) => data.placements);
+  }
+
+  /** Writes depth only for what relief can show on, seen from an eye in world space. */
+  reach(from: THREE.Vector3): void {
+    this.relief.look(from);
+    for (const data of this.shownTiles) {
+      for (const [near, far] of this.pairsOf.get(data) ?? []) {
+        near.updateWorldMatrix(true, false);
+        near.geometry.boundingBox ?? near.geometry.computeBoundingBox();
+        this.box.copy(near.geometry.boundingBox!).applyMatrix4(near.matrixWorld);
+        near.visible = this.relief.near(this.box);
+        far.visible = !near.visible;
+      }
+    }
+    for (const [key, set] of this.sets) {
+      const model = this.models.get(key)!;
+      const moved =
+        set.far.some((mesh) => mesh !== undefined) &&
+        set.spots.some((at) => this.reaches(model, at) !== this.reached.get(at));
+      if (moved) this.place(model, set);
+    }
+  }
+
+  /**
+   * Stands what is inside buildings, in place of what stood there before; in the same call the
+   * buildings of `standing` lose their window backings and the others have them.
+   */
+  furnish(
+    spots: ReadonlyMap<number, readonly THREE.Matrix4[]>,
+    standing: ReadonlySet<string>,
+  ): void {
+    const keys = new Set([...this.furnished.keys(), ...spots.keys()]);
+    for (const key of [...keys]) keys.add(archetypeOf(key));
+    this.furnished = spots;
+    this.standing = standing;
+    for (const key of keys) this.rebuild(key);
+  }
+
+  /** Drops the instances of a model that is about to be released. */
+  forget(key: number): void {
+    const set = this.sets.get(key);
+    if (!set) return;
+    this.clearSet(set);
+    set.holder.removeFromParent();
+    this.sets.delete(key);
+  }
+
+  dispose(): void {
+    for (const set of this.sets.values()) {
+      this.clearSet(set);
+      set.holder.removeFromParent();
+    }
+    this.sets.clear();
+    this.shownTiles.clear();
+    for (const material of this.binder.materials()) disposeRegionalMaterial(material);
+    this.shadows.dispose();
+  }
+
+  private reaches(model: RegionalArchetypeModel, spot: THREE.Matrix4): boolean {
+    this.worldPlaced.multiplyMatrices(this.deps.root.matrixWorld, spot);
+    return this.relief.near(this.box.copy(model.bounds).applyMatrix4(this.worldPlaced));
+  }
+
+  /** Puts the instances of a model on its meshes, or on their stand-ins when far. */
+  private place(model: RegionalArchetypeModel, set: InstanceSet): void {
+    for (const spot of set.spots) this.reached.set(spot, this.reaches(model, spot));
+    const fill = (mesh: THREE.InstancedMesh, at: number, list: readonly THREE.Matrix4[]) =>
+      this.fill(mesh, model.parts[at]!.matrix, list);
+    set.meshes.forEach((mesh, at) => {
+      const far = set.far[at];
+      if (!far) return fill(mesh, at, model.parts[at]!.backing ? set.closed : set.spots);
+      fill(
+        mesh,
+        at,
+        set.spots.filter((spot) => this.reached.get(spot)),
+      );
+      fill(
+        far,
+        at,
+        set.spots.filter((spot) => !this.reached.get(spot)),
+      );
+    });
+  }
+
+  private fill(
+    mesh: THREE.InstancedMesh,
+    part: THREE.Matrix4,
+    list: readonly THREE.Matrix4[],
+  ): void {
+    list.forEach((spot, slot) => {
+      mesh.setMatrixAt(slot, this.instance.multiplyMatrices(spot, part));
+    });
+    mesh.count = list.length;
+    mesh.visible = list.length > 0;
+    mesh.instanceMatrix.needsUpdate = true;
+    mesh.computeBoundingSphere();
+  }
+
+  private clearSet(set: InstanceSet): void {
+    set.releaseWindows?.();
+    this.deps.atmosphere()?.releaseRoot(set.holder);
+    for (const mesh of [...set.meshes, ...set.far]) {
+      mesh?.removeFromParent();
+      mesh?.dispose();
+    }
+    set.meshes = [];
+    set.far = [];
+    set.capacity = 0;
+  }
+
+  /** The set of a model with room for `count` instances; a new one starts its programs. */
+  private setFor(key: number, model: RegionalArchetypeModel, count: number): InstanceSet {
+    let set = this.sets.get(key);
+    if (!set) {
+      set = { holder: new THREE.Group(), meshes: [], far: [], capacity: 0, spots: [], closed: [] };
+      const { id } = this.header.archetypes[archetypeOf(key)]!;
+      set.holder.name = key < 0 ? `${id}:interior` : id;
+      this.deps.root.add(set.holder);
+      this.sets.set(key, set);
+    }
+    if (count <= set.capacity) return set;
+    this.clearSet(set);
+    set.capacity = THREE.MathUtils.ceilPowerOfTwo(count);
+    this.meshSet(model, set);
+    return set;
+  }
+
+  /** Makes and binds the instanced meshes of a set. */
+  private meshSet(model: RegionalArchetypeModel, set: InstanceSet): void {
+    const { deps, relief } = this;
+    const make = (geometry: THREE.BufferGeometry, material: THREE.Material) => {
+      const mesh = new THREE.InstancedMesh(geometry, material, set.capacity);
+      mesh.count = 0;
+      mesh.visible = false;
+      mesh.userData.ashfoxStillInstances = true;
+      set.holder.add(mesh);
+      return mesh;
+    };
+    // Copies are taken before the binding, which the far material goes through as well.
+    const spares = model.parts.map((part) => part.far ?? relief.copy(part.material));
+    set.meshes = model.parts.map((part) => make(part.geometry, part.material));
+    bindWorldRootPom(set.holder, deps.root, deps.pomOptions(), set.meshes);
+    set.far = set.meshes.map((mesh, at) =>
+      relief.writesDepth(mesh.material as THREE.Material)
+        ? make(mesh.geometry, spares[at]!)
+        : undefined,
+    );
+    const far = set.far.filter((mesh) => mesh !== undefined);
+    bindWorldRootPom(set.holder, deps.root, deps.pomOptions(), far);
+    set.meshes.forEach((mesh, at) => {
+      const part = model.parts[at]!;
+      part.material = mesh.material as THREE.Material;
+      part.far = set.far[at]?.material as THREE.Material | undefined;
+    });
+    const all = [...set.meshes, ...far];
+    deps.bindFlora(set.holder, all);
+    // Atmosphere patches the window materials after the lighting has cloned them.
+    set.releaseWindows = deps.bindWindows(set.holder, all);
+    for (const mesh of far) relief.drop(mesh.material as THREE.Material);
+    for (const mesh of all) this.shadows.cut(mesh);
+    lit(deps, set.holder, all);
+    for (const [at, part] of model.parts.entries()) {
+      for (const mesh of [set.meshes[at], set.far[at]]) {
+        if (!mesh) continue;
+        mesh.castShadow = part.castShadow;
+        // Said on the mesh too: an atmosphere that comes later reads it there.
+        if (!part.castShadow) mesh.userData.ashfoxCastShadow = false;
+      }
+    }
+  }
+
+  private rebuild(key: number): void {
+    const model = this.models.get(key);
+    if (!model || model.crowd) return;
+    const design = this.header.archetypes[archetypeOf(key)]!;
+    const placed = [...this.shownTiles]
+      .flatMap((data) => [...data.placements, ...data.plants])
+      .filter((placement) => placement.archetype === key);
+    const outside = placed.map((at) =>
+      regionalPlacementMatrix(this.header, design, at, new THREE.Matrix4()),
+    );
+    const spots = outside.concat(this.furnished.get(key) ?? []);
+    const set = this.setFor(key, model, spots.length);
+    set.spots = spots;
+    set.closed = outside.filter((_, at) => !this.standing.has(placed[at]!.id));
+    this.place(model, set);
+  }
+}
+
+export const createRegionalDraw = (
+  deps: RegionalDrawDeps,
+  header: RegionalHeader,
+  models: ReadonlyMap<number, RegionalArchetypeModel>,
+) => new RegionalDraw(deps, header, models);

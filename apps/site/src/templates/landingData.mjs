@@ -1,5 +1,5 @@
-/** The world on the first screen: its stills, and the chunk window that its 3D view loads. */
-export const HERO_WORLD = { id: 'fantasy_harbor', chunkSpan: 2 };
+/** The world on the first screen: its stills and its 3D view. */
+export const HERO_WORLD = { id: 'fantasy_harbor' };
 export const WINDOWED_WORLDS = [HERO_WORLD];
 export const HERO_TIMES = [
   { id: 'day', label: 'timeDay' },
@@ -61,16 +61,16 @@ export const WORKBENCH = [
     request: 'requestWorld',
     id: 'fantasy_harbor',
     excerpt: [
-      ['region breakwater_isle', 4],
-      ['use port_inn', 1],
-      ['use beacon_tower', 1],
-      ['poi bay_brig', 2],
+      ['place inn', 4],
+      ['place beacon', 1],
+      ['populate piers', 1],
+      ['zone bay', 2],
     ],
     marks: [
-      { line: 'use beacon_tower', at: [62, 50] },
-      { line: 'poi bay_brig', at: [32.5, 60] },
-      { line: 'use port_inn', at: [44, 47] },
-      { line: 'poi east_pier', at: [79, 65] },
+      { line: 'place beacon', at: [52, 40] },
+      { line: 'populate brigs', at: [15, 57] },
+      { line: 'place stalls', at: [64.5, 57] },
+      { line: 'populate piers', at: [35, 57.5] },
     ],
   },
   {

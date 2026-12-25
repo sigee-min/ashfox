@@ -5,7 +5,6 @@ import os from 'node:os';
 import path from 'node:path';
 import { generateRuntimeSdk } from '../../../src';
 import { runBrowserModule } from '../chromeHarness';
-import type { wetFixture } from './wetfixture';
 
 const REPO_ROOT = path.resolve(__dirname, '../../../../..');
 const HARBOR_FIXTURE_ROOT = path.join(
@@ -27,10 +26,6 @@ const requireOnCi = (value: string | undefined, toolchain: string): string | und
   return value;
 };
 
-export const nativeTools = () => ({
-  cargo: requireOnCi(probeCargo(), 'pinned Rust/Cargo 1.97.1 toolchain'),
-});
-
 const spawnChecked = (
   command: string,
   args: string[],
@@ -51,7 +46,7 @@ const spawnChecked = (
 };
 
 /** Compile and link the actual generated Three water program in a real WebGL2 context. */
-const checkThreeWaterCompile = async (): Promise<void> => {
+export const checkThreeWaterCompile = async (): Promise<void> => {
   const sdk = generateRuntimeSdk('three').find((f) => f.fileName.endsWith('.ts'))!;
   const status = await runBrowserModule<string>(
     `${sdk.content}
@@ -83,43 +78,13 @@ export function run() {
   assert.equal(status, 'ASHFOX_WATER_SHADER_OK');
 };
 
-export const worldDataFixture = (
-  manifest: ReturnType<typeof wetFixture>['manifest'],
-  life: Record<string, unknown>,
-): Record<string, unknown> => ({
-  ...manifest,
-  seaLevel: 2,
-  canopyFile: 'raw/world_canopy.glb',
-  zones: [
-    {
-      name: 'zone"a',
-      kind: 'wild',
-      bounds: { minX: -10, minZ: -10, maxX: 10, maxZ: 10 },
-      danger: 1,
-      spawnPoints: [[2, 3, 4]],
-    },
-  ],
-  worldState: {
-    ...manifest.worldState,
-    urbanStageLighting: true,
-    ...JSON.parse(
-      '{"nightLights":[{"id":"lamp\\"a","sourceKind":"building","fixture":"street_lamp","position":[1,2,3],"color":"#ffdd99","radius":8,"intensity":2,"shadow":true}],"interiorLights":[{"id":"hearth_1","fixture":"street_lamp","position":[2,1,2],"color":"#ffaa55","radius":6,"intensity":1.5,"flicker":0.2,"enclosure":{"min":[-4,0,-4],"max":[4,4,4]}}],"subterraneanLights":[{"id":"cave_1","fixture":"street_lamp","position":[3,-5,1],"color":"#88ccff","radius":7,"intensity":1.2}]}',
-    ),
-    life: {
-      ...life,
-      ...JSON.parse(
-        '{"residents":[{"id":"res_1","settlement":"town","home":"hut_1","trade":"miner","model":"miner","carry":"dusk","speedMps":1.3,"loops":[{"stages":["noon","golden_hour"],"points":[[1,0,2],[5,0,2]],"stops":[{"at":0,"activity":"sit","facingDeg":90,"dwellS":4,"seat":[1,0.5,2]}]}]}],"animals":[{"id":"elk_1","settlement":"town","yard":"pasture_north","species":"elk","scale":1.5,"feed":"browse","speedMps":2.1,"loops":[{"stages":["noon"],"points":[[3,0,4],[6,0,4]],"stops":[]}]}],"flocks":[{"id":"flock_1","settlement":"town","model":"tern","center":[4,12,5],"radius":14,"count":6,"stages":["noon"]},{"id":"flock_2","model":"swift","center":[-2,10,1],"radius":8,"count":4,"stages":["noon"]}],"vehicles":[{"id":"veh_1","settlement":"town","kind":"utility","model":"wagon","color":3368601,"speedMps":3.5,"phase":0.25,"closed":false,"points":[[0,0,0],[10,0,0]],"holds":[{"at":1,"dwellS":2}],"stages":["noon"]}]}',
-      ),
-    },
-  },
-});
-
 /**
  * #3437 real-export interoperability check on the native shard:
  * builds a temporary harbor game pack through the real CLI, emits both Three.js and Bevy SDKs,
  * compiles the emitted Bevy crate, and runs its headless example against the real pack.
  */
-const checkBevyRealExport = (cargo: string | undefined): void => {
+export const checkBevyRealExport = (): void => {
+  const cargo = requireOnCi(probeCargo(), 'pinned Rust/Cargo 1.97.1 toolchain');
   if (!cargo) return;
   const requireCli = process.env.CI !== undefined || process.env.ASHFOX_REQUIRE_NATIVE === '1';
   if (!fs.existsSync(CLI_DIST)) {
@@ -190,16 +155,15 @@ const checkBevyRealExport = (cargo: string | undefined): void => {
       wsDir,
       cargoEnv,
     );
-    assert.match(out, /Loaded world 'beacon_cove'/);
+    // The example stops at the first tiles it shows: all the roots of the index, at once.
+    const index = fs
+      .readdirSync(packDir, { recursive: true, encoding: 'utf8' })
+      .find((rel) => path.basename(rel) === 'index.jsonl')!;
+    const [head] = fs.readFileSync(path.join(packDir, index), 'utf8').split('\n');
+    const { roots } = JSON.parse(head!) as { roots: readonly unknown[] };
+    assert.match(out, new RegExp(`^Loaded ${roots.length} tiles$`, 'm'));
     assert.match(out, /Headless server completed cleanly/);
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
-};
-
-export const checkNativeWetBinding = async ({
-  cargo,
-}: ReturnType<typeof nativeTools>): Promise<void> => {
-  await checkThreeWaterCompile();
-  checkBevyRealExport(cargo);
 };

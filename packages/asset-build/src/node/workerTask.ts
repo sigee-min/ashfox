@@ -1,16 +1,22 @@
 import { isMainThread } from 'node:worker_threads';
 import { waitForMeshoptEncoder } from '@ashfox/engine-core/exports/nonWorld';
-import { checkSnapshot } from '../bundle/compile';
+import { checkNonWorldSnapshot } from '../bundle/compileCore';
+import { runGroundTask, type GroundReply, type GroundTask } from '../bundle/regional/gate';
 import { BuildFailure } from '../bundle/contract';
 import { projectCheckReply } from './checkReply';
 import './nodeHash';
+import {
+  runRegionalTileTask,
+  type RegionalTileReply,
+  type RegionalTileTask,
+} from './regionalTileTask';
 import {
   registerFullBuildExecutor,
   replyNonWorldByteViews,
   startEntryPoolWorker,
   type EntryWorkerTaskInput,
-  type EntryWorkerTaskResult,
   type NonWorldWorkerTaskInput,
+  type NonWorldWorkerTaskResult,
   type TargetExportSpec,
   type TargetOutput,
 } from './workerCore';
@@ -21,32 +27,21 @@ import {
   soundBuild,
   bindVfxBuild,
 } from './workerNonWorld';
-import { registerPoolWorkerPath, type WorkerEventEmitter } from './workerPool';
+import { registerPoolWorkerPath } from './workerPool';
 import { runBuildVfxTask } from './workerVfx';
-import { encodeWorldTerrainArrays, runBuildWorldTask } from './workerWorld';
-import {
-  runBuildWorldChunkTask,
-  type BuildWorldChunkInput,
-  type BuildWorldChunkOutput,
-} from './worldChunkTask';
-import {
-  createWorldNpcCompiler,
-  createWorldStructureCompiler,
-  runBuildWorldNpcSidecarTask,
-  runBuildWorldStructureSidecarTask,
-} from './worldImports';
+import { runBuildWorldTask } from './workerWorld';
 
 if (!isMainThread) {
   void waitForMeshoptEncoder();
 }
 
 export type { TargetExportSpec, TargetOutput };
-type WorkerTaskInput = EntryWorkerTaskInput | BuildWorldChunkInput;
-type WorkerTaskResult = EntryWorkerTaskResult | BuildWorldChunkOutput;
+type WorkerTaskInput = EntryWorkerTaskInput | RegionalTileTask | GroundTask;
+type WorkerTaskResult = NonWorldWorkerTaskResult | RegionalTileReply | GroundReply;
 
 const runCheckEntryTask = (
   task: Extract<NonWorldWorkerTaskInput, { readonly kind: 'check-entry' }>,
-): WorkerTaskResult => projectCheckReply(checkSnapshot(task, task.settings).products[0]!);
+): WorkerTaskResult => projectCheckReply(checkNonWorldSnapshot(task, task.settings).products[0]!);
 
 const vfxBuild = bindVfxBuild(runBuildVfxTask);
 const TASK_HANDLERS: Record<
@@ -59,38 +54,22 @@ const TASK_HANDLERS: Record<
   [structureBuild.kind]: structureBuild.run,
   [vfxBuild.kind]: vfxBuild.run,
   'build-world': runBuildWorldTask,
-  'build-world-chunk': runBuildWorldChunkTask,
-  'build-world-structure-sidecar': runBuildWorldStructureSidecarTask,
-  'build-world-npc-sidecar': runBuildWorldNpcSidecarTask,
+  'build-regional-tile': runRegionalTileTask,
+  'check-regional-ground': runGroundTask,
   [modelBuild.kind]: modelBuild.run,
 };
 
-export const executeWorkerTask = async (
-  task: WorkerTaskInput,
-  emitEvent?: WorkerEventEmitter,
-): Promise<WorkerTaskResult> => {
+export const executeWorkerTask = async (task: WorkerTaskInput): Promise<WorkerTaskResult> => {
   await waitForMeshoptEncoder();
-  if (task.kind === 'build-world') return runBuildWorldTask(task, emitEvent);
   return TASK_HANDLERS[task.kind](task as never);
 };
 
 function* replyByteViews(value: WorkerTaskResult): IterableIterator<Uint8Array> {
   switch (value.kind) {
-    case 'build-world':
-      for (const target of value.targets) {
-        for (const file of target.files) yield file.bytes;
-      }
+    case 'check-regional-ground':
       return;
-    case 'build-world-sidecar':
-      for (const file of value.files) yield file.bytes;
-      return;
-    case 'build-world-chunk':
-      for (const chunk of value.chunks) {
-        yield chunk.draft.binary;
-        yield chunk.heightBinBytes;
-        yield chunk.navBinBytes;
-        if (chunk.subBinBytes) yield chunk.subBinBytes;
-      }
+    case 'build-regional-tile':
+      // A built tile is kept by the walk, so it is copied.
       return;
     case 'build-entry':
     case 'build-sound':
@@ -108,12 +87,7 @@ export const startPoolWorker = (): void => startEntryPoolWorker(executeWorkerTas
 
 if (__filename !== '[worker eval]') registerPoolWorkerPath(__filename);
 
-export { encodeWorldTerrainArrays };
-
 registerFullBuildExecutor({
   workerModulePath: __filename,
-  executeWorkerTask: (task) => executeWorkerTask(task) as Promise<EntryWorkerTaskResult>,
-  createWorldNpcCompiler,
-  createWorldStructureCompiler,
-  encodeWorldTerrainArrays,
+  executeWorkerTask: (task) => executeWorkerTask(task) as Promise<NonWorldWorkerTaskResult>,
 });

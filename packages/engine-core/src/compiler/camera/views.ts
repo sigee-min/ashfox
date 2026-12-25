@@ -26,7 +26,6 @@ import {
   singleModuleRecords,
   type RecordRegistry,
 } from '../../project/stdlib/records';
-import type { WorldSourceUnit } from '../../project/world/contract';
 import { presetLabel } from '../look/resolve';
 
 export interface CameraResolver {
@@ -40,7 +39,13 @@ export interface CameraResolver {
 
 type PreviewCamera = Readonly<{ name: string; camera: ResolvedCamera }>;
 
-export interface CameraViews {
+/** The authored camera fields of a world. */
+interface WorldViewSource {
+  readonly previews: readonly RawDeclaredPreview[];
+  readonly camera?: CameraOverrides;
+}
+
+interface CameraViews {
   readonly camera: ResolvedCamera;
   readonly previews: readonly PreviewCamera[];
 }
@@ -53,7 +58,8 @@ export interface WorldViewContext {
 }
 
 export interface WorldPreviewRequest {
-  readonly onPerspectiveView?: () => void;
+  /** Once per named view that exists, in order: each is drawn by the renderer. */
+  readonly onView?: () => void;
   readonly previewViews: readonly string[];
   readonly controls?: Pick<DeclaredPreviewSpec, 'quality' | 'look'> & {
     readonly cameraOverrides?: CameraOverrides;
@@ -184,7 +190,7 @@ export const attachPreviewCameras = (
 };
 
 export const resolveWorldCameraViews = (
-  source: WorldSourceUnit,
+  source: WorldViewSource,
   inputs: WorldViewContext,
 ): CameraViews => {
   const { cameraResolver, look, file } = inputs;
@@ -204,7 +210,7 @@ export const resolveWorldCameraViews = (
 export function resolveWorldPreviews(
   declarations: AssetDeclarations,
   request: WorldPreviewRequest,
-  context: WorldViewContext & { readonly unit: WorldSourceUnit },
+  context: WorldViewContext & { readonly unit: WorldViewSource },
 ): AssetDeclarations {
   const { unit, file } = context;
   const selected = new Set(request.previewViews);
@@ -214,7 +220,7 @@ export function resolveWorldPreviews(
     const spec = byName.get(name);
     const failure = previewRequestFailure(declarations, name, spec, true, Boolean(cameraOverrides));
     if (failure) throw new SourceFailureError([{ ...failure, file }]);
-    if (spec?.camera !== 'top') request.onPerspectiveView?.();
+    request.onView?.();
   }
   const raw = new Map(unit.previews.map((p) => [p.name, p.camera]));
   const views = [...declarations.previews];
@@ -222,7 +228,6 @@ export function resolveWorldPreviews(
   const previews = views.map((spec) => {
     if (!selected.has(spec.name)) return spec;
     const view = { ...spec, ...controls };
-    if (view.camera === 'top') return view;
     return Object.freeze({
       ...view,
       ...resolveWorldView(context, unit.camera, view, raw.get(view.name), cameraOverrides),

@@ -2,7 +2,7 @@ import { standardPath, standardSpecifier } from '../../project/stdlib/defaults';
 import { virtualLibraryLogicalPath } from '../../project/stdlib/resolve';
 import { SourceFailureError } from '../../project/source/failure';
 import { createRecordScope, type RecordScope } from '../../project/stdlib/records';
-import { failWorld, failWorldImport } from '../../project/world/parseSpec';
+import { failWorld, failWorldImport } from '../../project/world/failure';
 
 const dependencies = {
   ambient: ['fixtures', 'dressing', 'trees', 'natural', 'flora', 'habitats'],

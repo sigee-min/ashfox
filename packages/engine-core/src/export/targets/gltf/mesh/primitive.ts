@@ -17,12 +17,13 @@ import { weldPrimitiveGeometry } from './weld';
 import {
   POM_BOUNDS_ATTRIBUTE,
   POM_BOUNDS_LAYOUT,
+  POM_BOUNDS_REPEAT_LAYOUT,
 } from '../../../../../../../packages/library/sdk/spec/surface';
 import {
   WORLD_FACE_EDGE,
   WORLD_LIGHT_ST_ATTRIBUTE,
   WORLD_SKY_EDGE_ATTRIBUTE,
-} from '../../../../../../../packages/library/sdk/spec/worldManifest';
+} from '../../../../../../../packages/library/sdk/spec/lightBake';
 
 interface PrimitiveStreams {
   readonly positions: ArrayLike<number>;
@@ -131,41 +132,27 @@ const preparePrimitiveStreams = (
   return resolved;
 };
 
-const checkedStream = (
-  bytes: readonly number[] | undefined,
-  vertexCount: number,
-  perVertex: number,
-  label: string,
-): readonly number[] | undefined => {
-  if (!bytes || bytes.length === 0) return undefined;
-  if (bytes.length !== vertexCount * perVertex) {
-    throw new Error(`${label} covers ${bytes.length / perVertex} of ${vertexCount} vertices`);
-  }
-  return bytes;
-};
-
-export const lightBakeStream = (
-  bytes: readonly number[] | undefined,
-  vertexCount: number,
-): readonly number[] | undefined => checkedStream(bytes, vertexCount, 4, WORLD_LIGHT_ST_ATTRIBUTE);
-
-export const faceEdgeStream = (
-  bytes: readonly number[] | undefined,
-  vertexCount: number,
-): readonly number[] | undefined =>
-  checkedStream(bytes, vertexCount, 2, `${WORLD_SKY_EDGE_ATTRIBUTE} face-edge stream`);
-
-export const faceStStream = (
-  bytes: readonly number[] | undefined,
-  vertexCount: number,
-): readonly number[] | undefined => checkedStream(bytes, vertexCount, 2, WORLD_LIGHT_ST_ATTRIBUTE);
-
 type WaterMotion = (
   x: number,
   y: number,
   z: number,
   packed: number,
-) => readonly [number, number, number];
+) => readonly [number, number, number, number];
+
+/** Bounds of faces that repeat their tile count whole tiles, so they stay floats. */
+const addPomBounds = (writer: GltfBinaryWriter, bounds: ArrayLike<number>): number => {
+  const repeating = writer.repeatingBounds;
+  const layout = repeating ? POM_BOUNDS_REPEAT_LAYOUT : POM_BOUNDS_LAYOUT;
+  const { byteStride, type, componentType, normalized } = layout;
+  const data = repeating
+    ? Float32Array.from(bounds)
+    : Uint16Array.from(bounds, (v) => Math.round(v * POM_BOUNDS_LAYOUT.max));
+  return writer.addPackedAccessor(new Uint8Array(data.buffer), type, componentType, {
+    normalized,
+    target: 34962,
+    byteStride,
+  });
+};
 
 const buildPrimitiveAttributes = (
   writer: GltfBinaryWriter,
@@ -206,23 +193,14 @@ const buildPrimitiveAttributes = (
   };
   if (motion && s.waterDepth) {
     const p = s.positions;
-    const motionOut = new Float32Array(s.waterDepth.length * 3);
+    const motionOut = new Float32Array(s.waterDepth.length * 4);
     for (let i = 0; i < s.waterDepth.length; i += 1) {
       const j = i * 3;
-      motionOut.set(motion(p[j]!, p[j + 1]!, p[j + 2]!, Math.fround(s.waterDepth[i]!)), j);
+      motionOut.set(motion(p[j]!, p[j + 1]!, p[j + 2]!, Math.fround(s.waterDepth[i]!)), i * 4);
     }
-    out._WATER_MOTION = writer.addFloatAccessor(motionOut, 3, false, 34962);
+    out._WATER_MOTION = writer.addFloatAccessor(motionOut, 4, false, 34962);
   }
-  if (s.pomBounds) {
-    const { byteStride, max, type, componentType, normalized } = POM_BOUNDS_LAYOUT;
-    const data = Uint16Array.from(s.pomBounds, (v) => Math.round(v * max));
-    out[POM_BOUNDS_ATTRIBUTE] = writer.addPackedAccessor(
-      new Uint8Array(data.buffer),
-      type,
-      componentType,
-      { normalized, target: 34962, byteStride },
-    );
-  }
+  if (s.pomBounds) out[POM_BOUNDS_ATTRIBUTE] = addPomBounds(writer, s.pomBounds);
   const { viewByteStride: stride, tintBits } = WORLD_FACE_EDGE;
   const vCount = s.positions.length / 3;
   if (s.lightBake || s.faceSt) {

@@ -40,17 +40,16 @@ import type { AssetProfile } from '../assets/contract';
 import { attachPreviewCameras, resolveCameraViews } from '../camera/views';
 import { createLookDesignReader, createPresetLookResolver, resolveLook } from '../look/resolve';
 import { compileWorkspaceCandidate } from '../program/asset/compile';
+import { previewCamera, type ModelResources } from './cameraLookup';
 import {
   buildModuleAliasMap,
   collectHookModuleClosure,
   entryKey,
-  previewCamera,
   resolveCachedImport,
   resolveDirectoryHooks,
   type DirectoryEntry,
-  type DirectoryResources,
   type FilesByPath,
-} from './workspace';
+} from './units';
 
 const UP: Vec3 = Object.freeze([0, 1, 0]);
 
@@ -373,7 +372,7 @@ export const compileModels = (
   files: readonly DirectoryFile[],
   filesByPath: FilesByPath,
   output: ModelCompileOutput,
-  resources: DirectoryResources,
+  resources: ModelResources,
 ): ModelCompileFailure | null => {
   if (!output.modelEntries.length) {
     const orphan = files.some(

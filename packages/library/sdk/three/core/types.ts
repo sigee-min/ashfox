@@ -7,7 +7,8 @@ import type {
   AshfoxNineSlice,
   AshfoxTextureLoaderLike,
 } from './spriteTypes';
-import type { AshfoxCameraTarget, AshfoxWorldHandle, AshfoxWorldLoadOptions } from './worldTypes';
+import type { AshfoxRegionalWorldHandle, AshfoxRegionalWorldLoadOptions } from './regionalTypes';
+import type { AshfoxCameraTarget } from './worldTypes';
 export type { AshfoxCameraTarget };
 import type { GameAssetsWire, GameFileWire, GameSoundVariant } from '../../spec/gameManifest';
 import type { GameCrowdClip, GameCrowdMeta } from '../../spec/gameNested';
@@ -276,7 +277,10 @@ interface AshfoxCrowdPlayOptions {
   readonly speed?: number;
 }
 
-export type AshfoxEntityWorld = Pick<AshfoxWorldHandle, 'bindDynamicEntity' | 'queryWetExposureAt'>;
+export type AshfoxEntityWorld = Pick<
+  AshfoxRegionalWorldHandle,
+  'bindDynamicEntity' | 'queryWetExposureAt'
+>;
 
 export interface AshfoxCrowdOptions {
   readonly world: AshfoxEntityWorld;
@@ -393,7 +397,11 @@ export interface AshfoxRuntime {
     opts?: { readonly parent?: THREE.Object3D },
   ): Promise<AshfoxInstancedGroup>;
   createCrowd(id: string, maxCount: number, opts: AshfoxCrowdOptions): Promise<AshfoxCrowdHandle>;
-  loadWorld(idOrUrl: string, opts?: AshfoxWorldLoadOptions): Promise<AshfoxWorldHandle>;
+  /** A world id of the manifest, or the URL of a world's `current.json`. */
+  loadWorld(
+    idOrUrl: string,
+    opts?: AshfoxRegionalWorldLoadOptions,
+  ): Promise<AshfoxRegionalWorldHandle>;
   spawnVfx(id: string, anchor: THREE.Object3D): Promise<AshfoxVfxHandle | null>;
   loadSprite(id: string): Promise<AshfoxSprite>;
   loadSpriteAtlas(): Promise<AshfoxSpriteAtlas>;

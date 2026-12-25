@@ -46,7 +46,7 @@ export {
   type WaterPresetId,
   type WaterTuningSpec,
 } from './water.ts';
-export { WORLD_WATER_WIRE, type ResolvedWater } from './worldManifest.ts';
+export { WORLD_WATER_WIRE, type ResolvedWater } from './waterWire.ts';
 export {
   DEFAULT_WETNESS_STATE,
   WETNESS_DYNAMICS,
@@ -65,8 +65,6 @@ export {
 export {
   ANIM_CULL_DISTANCE,
   DEFAULT_LOD_DISTANCES,
-  ENCOUNTER_SEED_MIX,
-  ENCOUNTER_XORSHIFT,
   EQUIP_ALIGNMENT_ANCHORS,
   OFFHAND_IK_CHAINS,
   OFFHAND_IK_GRIP_ANCHOR,

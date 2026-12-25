@@ -1,134 +1,106 @@
 ashfox 1
+// A market town on a green coast: a stone quay with a loading pier, a street up the hill and a
+// lighthouse.
 world fantasy_harbor {
-  import "std/asset/prop/village_lantern" as guide;
-  import "std/asset/tree/english_oak" as english_oak;
-  import "std/asset/tree/norway_spruce" as norway_spruce;
-  import "std/asset/tree/scots_pine" as scots_pine;
-  import "../structures/harbor/harbor_orchard_tree.ashfox" as harbor_orchard_tree;
-  import "../structures/harbor/harbor_blossom_maple.ashfox" as harbor_blossom_maple;
-  import "std/asset/nature/natural_boulder" as natural_boulder;
+  import "std/world/surface/paths" as paths;
+  import "std/world/prop/countryside" as country;
+  import "std/world/actor/folk" as folk;
+  import "std/world/audio/beds" as beds;
   import "../module/harbor/theme.ashfox" as harbor;
-  import "../models/harbor/port_sailor.ashfox" as port_sailor;
-  import "../models/harbor/harbor_gull.ashfox" as harbor_gull;
-  import "../structures/harbor/harbor_inn.ashfox" as harbor_inn;
-  import "../structures/harbor/chandler_hall.ashfox" as chandler_hall;
-  import "../structures/harbor/red_rowhouse.ashfox" as red_rowhouse;
-  import "../structures/harbor/blue_rowhouse.ashfox" as blue_rowhouse;
-  import "../structures/harbor/terra_house.ashfox" as terra_house;
-  import "../structures/harbor/harbor_lighthouse.ashfox" as harbor_lighthouse;
-  import "../structures/harbor/harbor_warehouse.ashfox" as harbor_warehouse;
-  import "../structures/harbor/port_watchhall.ashfox" as port_watchhall;
-  import "../structures/harbor/harbor_pier.ashfox" as harbor_pier;
-  import "../structures/harbor/sea_skiff.ashfox" as sea_skiff;
-  import "../structures/harbor/trade_brig.ashfox" as trade_brig;
-  import "../structures/harbor/quay_parapet.ashfox" as quay_parapet;
+  import "../module/harbor/landscape.ashfox" as landscape;
+  seed = 714;
+  block = 1m;
+  look = harbor.sky;
+  audio = beds.sea_coast;
+  eye_above = 128m;
+  travel = (256m, 256m);
+  projection_scale = 2121;
 
-  terrain {
-    seed = 714; size = 256u; chunk_size = 64u; streaming = true;
-    ocean_floor = -14; edge = ocean;
-    erosion { hydraulic = 0.36; thermal = 0.26; }
-    hydrology { rivers = 0; lakes = false; }
-  }
-  look {
-    preset = sunlit_voxel; sun_elevation = 12deg; sun_azimuth = 42deg;
-    clouds { altitude = 178; coverage = 0.36; }
-    valley_mist { altitude = 11; density = 0.09; }
-  }
+  terrain ground { preset = landscape.harbor_coast; size = (256m, 256m); }
+
+  zone town { on = ground; walk_width = 2; walk_surface = paths.country_lane; scale = medium; density = 0.65; size = (156b, 144b); at = (-4b, -2b); frame = terrain; }
+  plaza market { in = town; size = (15b, 11b); at = (22b, 12b); frame = terrain; tolerance = 6b; surface = paths.stone_quay; links = [quay]; }
+  plaza west_end { in = town; size = (7b, 7b); at = (-18b, 22b); frame = terrain; tolerance = 8b; surface = paths.stone_quay; }
+  plaza east_end { in = town; size = (7b, 7b); at = (34b, 22b); frame = terrain; tolerance = 8b; surface = paths.stone_quay; }
+  plaza hill_top { in = town; size = (9b, 9b); at = (-12b, -36b); frame = terrain; tolerance = 8b; surface = paths.paved_street; }
+  plaza mill_green { in = town; size = (7b, 7b); at = (-72b, 6b); frame = terrain; tolerance = 10b; surface = paths.country_lane; }
+  plaza cape { in = town; size = (7b, 7b); at = (45b, 54b); frame = terrain; tolerance = 8b; surface = paths.country_lane; }
+  path quay { in = town; rank = central; from = west_end; to = east_end; surface = paths.stone_quay; }
+  path hill_street { in = town; rank = local; from = market; to = hill_top; surface = paths.paved_street; }
+  path mill_lane { in = town; rank = local; from = west_end; to = mill_green; surface = paths.country_lane; }
+  path cape_road { in = town; rank = access; from = east_end; to = cape; surface = paths.country_lane; }
+
+  place inn { in = town; use = harbor.inn; count = 1; }
+  place chandler { in = town; use = harbor.chandler; count = 1; front = quay; }
+  place stalls { in = town; use = [harbor.stall_red, harbor.stall_gold]; count = 3; front = market; connect = none; }
+  place warehouses { in = town; use = harbor.warehouse; count = 2; }
+  place watch { in = town; use = harbor.watchhall; count = 1; front = hill_top; }
+  place hill_homes { in = town; use = [harbor.red, harbor.blue, harbor.terra]; count = 8; front = hill_street; }
+  place mill_homes { in = town; use = [harbor.terra, harbor.red]; count = 4; front = mill_lane; }
+  place beacon { in = town; use = harbor.lighthouse; count = 1; front = cape; }
+
+  populate piers { along = quay; use = harbor.jetty; count = 1; support = shore; }
+  populate parapet { in = town; use = harbor.parapet; count = 1; support = shore; }
+  populate quay_cargo { along = quay; use = country.crate; spacing = 13b; }
+  populate quay_lamps { along = quay; use = country.lantern; spacing = 11b; }
+  populate hill_lamps { along = hill_street; use = country.lantern; spacing = 12b; }
+  populate cape_lamps { along = cape_road; use = country.lantern; spacing = 12b; }
+  populate beacon_lamps { along = cape; use = country.lantern; count = 2; }
+  populate market_crates { along = market; use = country.crate; spacing = 7b; }
+  populate market_sacks { along = market; use = country.sacks; spacing = 7b; }
+  populate benches { along = market; use = country.bench; spacing = 9b; }
+  populate crates { in = town; use = country.crate; count = 10; support = shore; }
+  populate barrels { in = town; use = country.barrel; count = 10; }
+  populate sacks { in = town; use = country.sacks; count = 6; }
+  populate flowers { in = town; use = country.flowers; count = 40; }
+  populate orchard { in = town; use = harbor.orchard; count = 5; }
+  populate maples { in = town; use = harbor.maple; count = 3; }
+  populate rocks { in = town; use = country.boulder; count = 4; }
+  populate sailors { in = town; use = harbor.sailor; count = 10; }
+  populate townsfolk { in = town; use = folk.villager; count = 5; }
+  populate patrols { in = town; use = harbor.patrol; count = 3; }
+  populate gulls { in = town; use = harbor.gull; count = 8; }
+
+  // Small boats ride in deep water off the pier head; the brig is at anchor in the bay.
+  zone west_bay { on = ground; scale = small; density = 0.4; size = (16b, 16b); at = (-43b, 62b); frame = terrain; }
+  populate west_bay_skiff { in = west_bay; use = harbor.skiff; count = 1; support = water; }
+  zone wharf { on = ground; scale = small; density = 0.4; size = (16b, 16b); at = (-15b, 51b); frame = terrain; }
+  populate wharf_skiff { in = wharf; use = harbor.skiff; count = 1; support = water; }
+  zone east_bay { on = ground; scale = small; density = 0.4; size = (16b, 16b); at = (11b, 58b); frame = terrain; }
+  populate east_bay_skiff { in = east_bay; use = harbor.skiff; count = 1; support = water; }
+  zone bay { on = ground; scale = small; density = 0.4; size = (32b, 16b); at = (-8b, 92b); frame = terrain; }
+  populate brigs { in = bay; use = harbor.brig; count = 1; support = water; }
+
+  zone north_woods { on = ground; scale = small; density = 0.4; size = (240b, 52b); at = (0b, -100b); frame = terrain; }
+  populate oaks { in = north_woods; use = country.oak; count = 26; }
+  populate birches { in = north_woods; use = country.birch; count = 20; }
+  populate pines { in = north_woods; use = country.pine; count = 34; }
+  populate spruces { in = north_woods; use = country.spruce; count = 24; }
+
+  zone west_grove { on = ground; scale = small; density = 0.4; size = (44b, 90b); at = (-100b, -26b); frame = terrain; }
+  populate west_oaks { in = west_grove; use = country.oak; count = 12; }
+  populate west_birches { in = west_grove; use = country.birch; count = 8; }
+
+  zone east_grove { on = ground; scale = small; density = 0.4; size = (56b, 72b); at = (90b, -30b); frame = terrain; }
+  populate east_pines { in = east_grove; use = country.pine; count = 14; }
+  populate east_birches { in = east_grove; use = country.birch; count = 8; }
+
+  zone apple_ground { on = ground; scale = small; density = 0.4; size = (40b, 30b); at = (-48b, -52b); frame = terrain; }
+  populate apples { in = apple_ground; use = country.fruit_tree; count = 14; }
+
+  zone pasture { on = ground; scale = small; density = 0.4; size = (40b, 28b); at = (-84b, 36b); frame = terrain; }
+  populate flock { in = pasture; use = folk.sheep; count = 8; }
+
   preview harbor_panorama {
-    camera = perspective; at = (92, 34, 96); target = (-2, 12, 6);
+    camera = perspective; at = (30m, 40m, 110m); target = (0m, 8m, 0m);
     camera { fov = 56; } stage = golden_hour; weather = clear; size = (1280, 720);
   }
   preview alley_night {
-    camera = perspective; at = (5, 8.2, -5.5); target = (-28, 10.2, -5.5);
+    camera = perspective; at = (15.7m, 7.9m, 6m); target = (15.3m, 9.5m, -30m);
     camera { fov = 60; } stage = night; weather = rain; rain = 0.78; wetness = 0.96; size = (1280, 720);
   }
   preview dock_day {
-    camera = perspective; at = (26.5, 6.2, -4.5); target = (39, 6.8, 42);
+    camera = perspective; at = (18m, 10m, 80m); target = (-6m, 5m, 36m);
     camera { fov = 62; } stage = golden_hour; weather = clear; size = (1280, 720);
   }
-
-  region harbor_headland {
-    landform = continent; at = (-36, -24); radius = 80; elevation = 24;
-    climate = temperate; blend = 18; coastal_plain = 0.56; coast_warp = 0.28; ruggedness = 0.22;
-  }
-  region north_ridge {
-    landform = continent; at = (-52, -96); radius = 66; elevation = 56;
-    climate = temperate; blend = 26; ruggedness = 0.24;
-  }
-  region east_peak {
-    landform = continent; at = (36, -98); radius = 58; elevation = 36;
-    climate = tundra; blend = 24; ruggedness = 0.22;
-  }
-  region breakwater_isle {
-    landform = island; at = (54, 44); radius = 20; elevation = 15;
-    climate = temperate; blend = 10; ruggedness = 0.28;
-  }
-  region west_bluff {
-    landform = island; at = (-98, 56); radius = 34; elevation = 18;
-    climate = temperate; blend = 16; ruggedness = 0.26;
-  }
-
-  settlement harbor_town {
-    theme = harbor.HarborTheme;
-    at = (-16, -6); radius = 58; safe_zone = 64;
-    plan = hillside; center = market_square;
-    dressing = high;
-    districts = [harbor_quay, market_ward, artisan_residential];
-    buildings {
-      use port_inn : harbor_inn { at = (-15.5, 9); facing = north; }
-      use dock_chandler : chandler_hall { at = (-1.5, 4.5); facing = north; }
-      use terrace_red : red_rowhouse { at = (-23.5, -24); facing = north; }
-      use terrace_blue : blue_rowhouse { at = (-38, 3.5); facing = east; }
-      use cove_house : terra_house { at = (-34.5, -25); facing = north; }
-      use east_warehouse : harbor_warehouse { at = (28.5, -14); facing = south; }
-      use shore_warehouse : harbor_warehouse { at = (26.5, -30); facing = south; }
-      use hill_watchhall : port_watchhall { at = (-21.5, -44.5); facing = south; }
-      use upper_red : red_rowhouse { at = (-48.5, -36); facing = south; }
-      use upper_blue : blue_rowhouse { at = (-46.5, -48); facing = south; }
-      use upper_terra : terra_house { at = (-4.5, -34); facing = south; }
-      use dock_parapet : quay_parapet { at = (26, 2); facing = east; }
-    }
-  }
-
-  settlement breakwater_beacon {
-    theme = harbor.HarborTheme;
-    at = (54, 44); radius = 14; safe_zone = 16;
-    plan = main_street; dressing = low; infill = false;
-    buildings {
-      use beacon_tower : harbor_lighthouse { offset = (0.5, 0.5); facing = west; }
-    }
-  }
-
-  road harbor_way {
-    from = harbor_town; to = (-54, -62);
-    width = 4; max_slope = 0.34; surface = cobble;
-  }
-
-  landmark beacon { kind = lighthouse; at = (54, 44); elevation = 20; }
-
-  scatter coastal_woods {
-    asset = wild_tree;
-    seed = 19; density = 0.92; min_spacing = 5;
-    avoid = [settlements, roads, water, cliffs];
-  }
-  scatter shore_rocks {
-    asset = granite_boulder;
-    biome = [alpine_rock];
-    seed = 31; min_spacing = 12;
-    avoid = [settlements, roads, water, cliffs];
-  }
-
-  poi quay_lamp_1 { asset = village_lantern; at = (6.5, -3.5); }
-  poi quay_lamp_2 { asset = village_lantern; at = (-3.5, -3.5); }
-  poi quay_lamp_4 { asset = village_lantern; at = (-23.5, -3.5); }
-  poi alley_lamp_0 { asset = village_lantern; at = (11.5, -9.5); }
-  poi alley_lamp_1 { asset = village_lantern; at = (1.5, -8.5); }
-  poi alley_lamp_2 { asset = village_lantern; at = (-8.5, -8.5); }
-  poi alley_lamp_3 { asset = village_lantern; at = (-18.5, -8.5); }
-  poi alley_lamp_4 { asset = village_lantern; at = (-28.5, -8.5); }
-  poi beacon_lamp_0 { asset = village_lantern; at = (46.5, 38.5); }
-  poi beacon_lamp_1 { asset = village_lantern; at = (52.5, 48.5); }
-  poi bay_skiff { asset = sea_skiff; at = (10.5, -4, 28.5); facing = east; }
-  poi bay_brig { asset = trade_brig; at = (-1.5, -7, 38.5); facing = north; }
-  poi east_pier { asset = harbor_pier; at = (39.5, -2, 5.5); facing = east; }
 }

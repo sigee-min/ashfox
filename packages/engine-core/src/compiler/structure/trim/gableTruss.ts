@@ -453,7 +453,7 @@ export const emitArchitecturalTrims = (
 };
 
 /** Visits the same architectural boxes before target-specific tessellation. */
-export const emitTrimBoxes = (
+const emitTrimBoxes = (
   ctx: TrimCtx['ctx'],
   emitBox: TrimBoxEmitter,
   emitStrut: TrimStrutEmitter,

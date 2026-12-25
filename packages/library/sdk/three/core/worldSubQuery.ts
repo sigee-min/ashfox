@@ -1,14 +1,5 @@
-import type {
-  AshfoxSubChunkData,
-  AshfoxSubSpanRecord,
-  AshfoxWorldChunkHandle,
-  AshfoxWorldManifest,
-  AshfoxWorldNavGraph,
-  AshfoxWorldPathResult,
-  AshfoxWorldVerticalSpan,
-} from './worldTypes';
+import type { AshfoxSubChunkData, AshfoxSubSpanRecord } from './worldTypes';
 import { ASUB_WIRE, readAsubSubData } from '../../spec/worldWire';
-import { runWorldNavSearch, runWorldNavSearchByIds } from './worldQuery';
 
 export type { AshfoxSubChunkData, AshfoxSubSpanRecord };
 
@@ -27,34 +18,6 @@ export function decodeAshfoxSubSpans(
     floorY,
     ceilingY,
   }));
-}
-
-function sampleChunkSurfaceHeight(
-  chunk: AshfoxWorldChunkHandle | undefined,
-  manifest: AshfoxWorldManifest,
-  wx: number,
-  wz: number,
-): number | undefined {
-  const hf = chunk?.heightField;
-  if (!chunk || !hf || hf.samplesPerAxis <= 0 || hf.spacing <= 0) return undefined;
-  const halfSz = manifest.size * 0.5;
-  const ox = -halfSz + chunk.cx * manifest.chunkSize;
-  const oz = -halfSz + chunk.cz * manifest.chunkSize;
-  const fx = (wx - ox) / hf.spacing - 0.5;
-  const fz = (wz - oz) / hf.spacing - 0.5;
-  const maxI = hf.samplesPerAxis - 1;
-  const x0 = Math.max(0, Math.min(maxI, Math.floor(fx)));
-  const z0 = Math.max(0, Math.min(maxI, Math.floor(fz)));
-  const x1 = Math.min(maxI, x0 + 1);
-  const z1 = Math.min(maxI, z0 + 1);
-  const tx = Math.max(0, Math.min(1, fx - x0));
-  const tz = Math.max(0, Math.min(1, fz - z0));
-  const s = hf.samplesPerAxis;
-  const h00 = hf.heights[z0 * s + x0]!;
-  const h10 = hf.heights[z0 * s + x1]!;
-  const h01 = hf.heights[z1 * s + x0]!;
-  const h11 = hf.heights[z1 * s + x1]!;
-  return (h00 * (1 - tx) + h10 * tx) * (1 - tz) + (h01 * (1 - tx) + h11 * tx) * tz;
 }
 
 function pickBestSubSpan(
@@ -79,167 +42,17 @@ function pickBestSubSpan(
   return best;
 }
 
-const cellIndex = (
-  chunk: AshfoxWorldChunkHandle,
-  manifest: AshfoxWorldManifest,
-  wx: number,
-  wz: number,
-  res: number,
-): number => {
-  const ox = -manifest.size * 0.5 + chunk.cx * manifest.chunkSize;
-  const oz = -manifest.size * 0.5 + chunk.cz * manifest.chunkSize;
-  const axis = (v: number, o: number) =>
-    Math.max(0, Math.min(res - 1, Math.floor(((v - o) / manifest.chunkSize) * res)));
-  return axis(wz, oz) * res + axis(wx, ox);
-};
-
-function readChunkSubCell(
-  chunk: AshfoxWorldChunkHandle | undefined,
-  manifest: AshfoxWorldManifest,
-  wx: number,
-  wz: number,
-): readonly AshfoxSubSpanRecord[] | undefined {
-  const sub = chunk?.subData;
-  if (!chunk || !sub || sub.subRes <= 0) return undefined;
-  return sub.byCell.get(cellIndex(chunk, manifest, wx, wz, sub.subRes));
-}
-
-function pickLocalSubSpan(
-  chunk: AshfoxWorldChunkHandle | undefined,
-  manifest: AshfoxWorldManifest,
-  wx: number,
-  wz: number,
-  refY: number,
+/** The basement floor that answers for `refY`, if one fits it better than the surface. */
+export function pickAshfoxSubSpan(
+  records: readonly AshfoxSubSpanRecord[] | undefined,
   surfaceY: number | undefined,
+  refY: number,
   requireWalkable: boolean,
 ): AshfoxSubSpanRecord | undefined {
-  const sub = pickBestSubSpan(readChunkSubCell(chunk, manifest, wx, wz), refY, requireWalkable);
+  const sub = pickBestSubSpan(records, refY, requireWalkable);
   if (!sub) return undefined;
   const insideSub = refY >= sub.floorY - 0.8 && refY <= sub.ceilingY - 0.3;
   const closerSub =
     surfaceY === undefined || Math.abs(sub.floorY - refY) <= Math.abs(surfaceY - refY);
   return insideSub || closerSub ? sub : undefined;
-}
-
-/** Samples surface or subterranean vertical span nearest `refY`. */
-export function sampleSubVerticalSpanAt(
-  chunk: AshfoxWorldChunkHandle | undefined,
-  manifest: AshfoxWorldManifest,
-  wx: number,
-  wz: number,
-  refY: number,
-  requireWalkable = false,
-): AshfoxWorldVerticalSpan | undefined {
-  const surfaceY = sampleChunkSurfaceHeight(chunk, manifest, wx, wz);
-  const sub = pickLocalSubSpan(chunk, manifest, wx, wz, refY, surfaceY, requireWalkable);
-  if (sub) {
-    return {
-      floorY: sub.floorY,
-      ceilingY: sub.ceilingY,
-      subterranean: true,
-      skyAccess: sub.skyAccess,
-    };
-  }
-  if (surfaceY === undefined) return undefined;
-  return { floorY: surfaceY, ceilingY: Infinity, subterranean: false, skyAccess: 1 };
-}
-
-/** Returns surface height when `refY` is omitted, or nearest walkable floor layer at `refY`. */
-export function queryChunkHeightAt(
-  chunk: AshfoxWorldChunkHandle | undefined,
-  manifest: AshfoxWorldManifest,
-  wx: number,
-  wz: number,
-  refY?: number,
-): number | undefined {
-  if (refY === undefined) return sampleChunkSurfaceHeight(chunk, manifest, wx, wz);
-  return sampleSubVerticalSpanAt(chunk, manifest, wx, wz, refY, true)?.floorY;
-}
-
-/** Checks surface nav walkability or subterranean span walkability near `refY`. */
-export function queryChunkWalkableAt(
-  chunk: AshfoxWorldChunkHandle | undefined,
-  manifest: AshfoxWorldManifest,
-  wx: number,
-  wz: number,
-  refY?: number,
-): boolean | undefined {
-  if (!chunk) return undefined;
-  if (refY !== undefined) {
-    const sub = pickLocalSubSpan(
-      chunk,
-      manifest,
-      wx,
-      wz,
-      refY,
-      sampleChunkSurfaceHeight(chunk, manifest, wx, wz),
-      false,
-    );
-    if (sub) return sub.walkable;
-  }
-  const navRes = chunk.meta.navRes ?? 0;
-  if (!chunk.navBytes || navRes <= 0) return undefined;
-  const bit = cellIndex(chunk, manifest, wx, wz, navRes);
-  return ((chunk.navBytes[bit >> 3]! >> (bit & 7)) & 1) === 1;
-}
-
-/** Computes `[0, 1]` subterranean camera factor from active chunk vertical span. */
-export function computeSubterraneanCameraFactor(
-  chunk: AshfoxWorldChunkHandle | undefined,
-  manifest: AshfoxWorldManifest,
-  x: number,
-  y: number,
-  z: number,
-): number {
-  const surfaceY = sampleChunkSurfaceHeight(chunk, manifest, x, z);
-  const span = pickLocalSubSpan(chunk, manifest, x, z, y, surfaceY, false);
-  if (!span || y > span.ceilingY + 0.5) return 0;
-  return Math.max(0, Math.min(1, 1 - span.skyAccess));
-}
-
-function nearestNode3D(
-  graph: AshfoxWorldNavGraph,
-  pt: readonly [number, number, number],
-): string | undefined {
-  let bestId: string | undefined;
-  let bestD = Infinity;
-  for (const n of graph.nodes) {
-    const d = Math.hypot(
-      n.position[0] - pt[0],
-      (n.position[1] - pt[1]) * 2.5,
-      n.position[2] - pt[2],
-    );
-    if (d < bestD) {
-      bestD = d;
-      bestId = n.id;
-    }
-  }
-  return bestId;
-}
-
-/** Runs A-star and Dijkstra over `navGraph` supporting 2D `[x, z]` and 3D `[x, y, z]` endpoints. */
-export function findWorldPathMultiLayer(
-  graph: AshfoxWorldNavGraph | undefined,
-  fromPt: readonly [number, number] | readonly [number, number, number],
-  toPt: readonly [number, number] | readonly [number, number, number],
-): AshfoxWorldPathResult {
-  if (fromPt.length === 2 && toPt.length === 2) {
-    return runWorldNavSearch(graph, fromPt, toPt);
-  }
-  if (!graph || graph.nodes.length === 0) {
-    return { found: false, totalCost: 0, nodeIds: [], waypoints: [] };
-  }
-  const byId = new Map(graph.nodes.map((n) => [n.id, n]));
-  const resolveEnd = (pt: readonly [number, number] | readonly [number, number, number]) => {
-    if (pt.length === 3) {
-      const id = nearestNode3D(graph, pt);
-      return id ? byId.get(id)! : graph.nodes[0]!;
-    }
-    const r = runWorldNavSearch(graph, pt, pt);
-    return r.nodeIds[0] ? byId.get(r.nodeIds[0])! : graph.nodes[0]!;
-  };
-  const sNode = resolveEnd(fromPt);
-  const gNode = resolveEnd(toPt);
-  // Exact 3D endpoint lock when distinct surface/subterranean nodes share XZ coordinates.
-  return runWorldNavSearchByIds(graph, sNode.id, gNode.id);
 }

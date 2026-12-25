@@ -1,0 +1,223 @@
+//! The two materials all tiles share: voxel terrain over texture arrays, and the water of the
+//! look. Both follow the look plan and the weather.
+
+use super::look::AshfoxRegionalLook;
+use ashfox_bevy_foundation::regional::{RegionalLayer, RegionalTextureArray};
+use ashfox_bevy_look::wet_material::{AshfoxWetParams, AshfoxWetnessState, build_wet_kernel_wgsl};
+use ashfox_bevy_look::{
+    AshfoxLookRegistry, AshfoxWaterExtension, AshfoxWaterMaterial, AshfoxWaterParams,
+    BASE_EXPOSURE_LINEAR_SCALE,
+};
+use bevy::asset::{Asset, Assets, Handle, uuid_handle};
+use bevy::color::Color;
+use bevy::ecs::system::{Res, ResMut};
+use bevy::image::Image;
+use bevy::material::AlphaMode;
+use bevy::math::{UVec4, Vec4};
+use bevy::mesh::MeshVertexBufferLayoutRef;
+use bevy::pbr::{
+    ExtendedMaterial, MaterialExtension, MaterialExtensionKey, MaterialExtensionPipeline,
+    StandardMaterial,
+};
+use bevy::reflect::TypePath;
+use bevy::render::render_resource::{
+    AsBindGroup, RenderPipelineDescriptor, ShaderType, SpecializedMeshPipelineError,
+};
+use bevy::shader::{Shader, ShaderRef};
+use bevy::time::Time;
+use std::f32::consts::PI;
+
+pub(crate) const TERRAIN_SHADER: Handle<Shader> =
+    uuid_handle!("5d0c1a77-3b1e-4f0a-9a52-0c5b7e2f9a11");
+pub(crate) const VERTEX_SHADER: Handle<Shader> =
+    uuid_handle!("b56aaf99-a136-4811-974e-e8d48dc66856");
+
+pub(crate) fn vertex_shader() -> Shader {
+    Shader::from_wesl(
+        include_str!("terrain_vertex.wgsl"),
+        "ashfox_regional_vertex.wesl",
+    )
+}
+
+const CREVICE: &str = include_str!("terrain_crevice.wgsl");
+
+pub(crate) fn terrain_shader() -> Shader {
+    let wet = build_wet_kernel_wgsl();
+    let source = format!("{}\n{CREVICE}\n{wet}", include_str!("terrain.wgsl"));
+    Shader::from_wesl(source, "ashfox_regional_terrain.wesl")
+}
+
+#[derive(Clone, Copy, Debug, ShaderType)]
+pub(crate) struct TerrainParams {
+    lamp: Vec4,
+    /// x: weight of the bounce tint, y: gain of what layers give off, z: tiles per metre.
+    tint: Vec4,
+    layers: [UVec4; 64],
+    /// What a layer gives off per texel.
+    glow: [Vec4; 256],
+}
+
+#[derive(Asset, AsBindGroup, TypePath, Clone, Debug)]
+pub(crate) struct RegionalTerrain {
+    #[uniform(100)]
+    params: TerrainParams,
+    #[texture(101, dimension = "2d_array")]
+    #[sampler(102)]
+    base: Handle<Image>,
+    #[texture(103, dimension = "2d_array")]
+    mr: Handle<Image>,
+    #[texture(104, dimension = "2d_array")]
+    normal: Handle<Image>,
+    #[uniform(105)]
+    wet: AshfoxWetParams,
+}
+
+impl MaterialExtension for RegionalTerrain {
+    fn vertex_shader() -> ShaderRef {
+        VERTEX_SHADER.clone().into()
+    }
+
+    fn prepass_vertex_shader() -> ShaderRef {
+        Self::vertex_shader()
+    }
+
+    fn deferred_vertex_shader() -> ShaderRef {
+        Self::vertex_shader()
+    }
+
+    fn specialize(
+        _pipeline: &MaterialExtensionPipeline,
+        descriptor: &mut RenderPipelineDescriptor,
+        layout: &MeshVertexBufferLayoutRef,
+        _key: MaterialExtensionKey<Self>,
+    ) -> Result<(), SpecializedMeshPipelineError> {
+        use super::mesh::{FACE, GRID, LIGHT, SKY, SURFACE};
+        descriptor.vertex.buffers = vec![layout.0.get_layout(&[
+            GRID.at_shader_location(0),
+            FACE.at_shader_location(1),
+            SURFACE.at_shader_location(2),
+            SKY.at_shader_location(3),
+            LIGHT.at_shader_location(4),
+        ])?];
+        // Native forward and prepass varyings for the decoded values.
+        for flag in [
+            "VERTEX_POSITIONS",
+            "VERTEX_NORMALS",
+            "VERTEX_UVS",
+            "VERTEX_UVS_A",
+            "VERTEX_UVS_B",
+            "VERTEX_COLORS",
+        ] {
+            descriptor.vertex.shader_defs.push(flag.into());
+            if let Some(fragment) = &mut descriptor.fragment {
+                fragment.shader_defs.push(flag.into());
+            }
+        }
+        Ok(())
+    }
+
+    fn fragment_shader() -> ShaderRef {
+        TERRAIN_SHADER.clone().into()
+    }
+}
+
+pub(crate) type RegionalTerrainMaterial = ExtendedMaterial<StandardMaterial, RegionalTerrain>;
+
+/// Packs the layer table of the ground for the shader.
+fn layer_table(layers: &[RegionalLayer]) -> ([UVec4; 64], [Vec4; 256]) {
+    let mut table = [UVec4::ZERO; 64];
+    let mut glow = [Vec4::ZERO; 256];
+    for (at, layer) in layers.iter().take(256).enumerate() {
+        let unit = |value: f32| (value.clamp(0.0, 1.0) * 255.0).round() as u32;
+        table[at / 4][at % 4] =
+            unit(layer.porosity) | unit(layer.puddle_affinity) << 8 | u32::from(layer.wet) << 16;
+        if let Some(emissive) = layer.emissive {
+            let [r, g, b] = emissive.rgb.map(|v| v as f32 * emissive.intensity);
+            glow[at] = Vec4::new(r, g, b, 0.0);
+        }
+    }
+    (table, glow)
+}
+
+/// The terrain material over the base, packed channel and normal arrays.
+pub(crate) fn terrain_material(
+    array: &RegionalTextureArray,
+    block_meters: f64,
+    [base, mr, normal]: [Handle<Image>; 3],
+) -> RegionalTerrainMaterial {
+    let (layers, glow) = layer_table(&array.layers);
+    ExtendedMaterial {
+        base: StandardMaterial {
+            base_color: Color::WHITE,
+            perceptual_roughness: 1.0,
+            metallic: 0.0,
+            ..Default::default()
+        },
+        extension: RegionalTerrain {
+            params: TerrainParams {
+                lamp: Vec4::ZERO,
+                tint: Vec4::new(0.0, 0.0, block_meters.recip() as f32, 0.0),
+                layers,
+                glow,
+            },
+            base,
+            mr,
+            normal,
+            wet: AshfoxWetParams::default(),
+        },
+    }
+}
+
+pub(crate) fn water_material() -> AshfoxWaterMaterial {
+    ExtendedMaterial {
+        base: StandardMaterial {
+            alpha_mode: AlphaMode::Blend,
+            double_sided: true,
+            cull_mode: None,
+            ..Default::default()
+        },
+        extension: AshfoxWaterExtension {
+            params: AshfoxWaterParams::default(),
+        },
+    }
+}
+
+/// Carries the look plan and the weather into the two materials.
+pub(crate) fn sync_surfaces(
+    registry: Option<Res<AshfoxLookRegistry>>,
+    look: Res<AshfoxRegionalLook>,
+    weather: Option<Res<AshfoxWetnessState>>,
+    time: Option<Res<Time>>,
+    terrain: Option<ResMut<Assets<RegionalTerrainMaterial>>>,
+    water: Option<ResMut<Assets<AshfoxWaterMaterial>>>,
+    state: Res<crate::regional::plugin::AshfoxRegionalState>,
+) {
+    let plan = registry.as_ref().and_then(|r| r.get(&look.key));
+    let surfaces = state.open.as_ref().and_then(|o| o.picture.surfaces());
+    let (Some(plan), Some(surfaces)) = (plan, surfaces) else {
+        return;
+    };
+    let seconds = time.map_or(0.0, |t| t.elapsed_secs());
+    let weather = weather.map_or_else(AshfoxWetnessState::default, |w| *w);
+    if let Some(mut materials) = terrain
+        && let Some(mut material) = materials.get_mut(&surfaces.terrain)
+    {
+        // A full baked pool is lit as by one candela at one metre, in the units of the lamps.
+        let glow = plan.emissive.emission_level / (BASE_EXPOSURE_LINEAR_SCALE * PI);
+        let [r, g, b] = plan.emissive.block_light_linear;
+        material.extension.params.lamp = Vec4::new(r, g, b, glow);
+        material.extension.params.tint.x = 1.0 - plan.emissive.emission_level;
+        material.extension.params.tint.y = plan.emissive.stage_gain;
+        material.extension.wet.apply_state(plan, weather, seconds);
+    }
+    if let Some(mut materials) = water
+        && let Some(mut material) = materials.get_mut(&surfaces.water)
+    {
+        let params = &mut material.extension.params;
+        // A regional world has one water body, and every tile's water is of it.
+        if let Some(body) = plan.water.first() {
+            params.apply_body(body);
+        }
+        params.apply_plan(plan, seconds, weather.rain_intensity);
+    }
+}

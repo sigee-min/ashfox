@@ -1,7 +1,36 @@
 import { round2 } from '@ashfox/internal-contracts';
-import { WORLD_POINT_LIGHT } from '../../../../library/sdk/spec/lightFixtures';
 import { hexToLinearRgb, linearRgbToHex } from '../../project/program/syntax/emission';
-import type { WorldNightLight } from './contractWorldEnv';
+import {
+  WORLD_POINT_LIGHT,
+  type WorldLightEnclosure,
+  type WorldLightFixture,
+} from '../../../../library/sdk/spec/lightFixtures';
+import { HEARTH_LIGHT_KIND } from '../structure/mesh/lighting';
+
+interface WorldNightLight {
+  readonly id: string;
+  readonly sourceKind: 'building' | 'poi' | 'landmark' | 'cave';
+  readonly fixture: WorldLightFixture;
+  readonly position: readonly [number, number, number];
+  readonly color: string;
+  readonly radius: number;
+  readonly intensity: number;
+  readonly flicker?: number;
+  readonly shadow?: boolean;
+  /** Interior and cave lights only: a light pool reserves them for a viewer inside this box. */
+  readonly enclosure?: WorldLightEnclosure;
+}
+
+/** Local building emitters cast shadows; modern settlements keep every fixture steady. */
+export const buildingLightEffects = (
+  kind: string,
+  theme: { readonly features: { readonly steady_lights?: boolean } } | undefined,
+): Pick<WorldNightLight, 'shadow' | 'flicker'> => {
+  if (theme?.features.steady_lights) return { shadow: true };
+  if (kind === HEARTH_LIGHT_KIND) return { shadow: true, flicker: 0.1 };
+  if (kind === 'torch' || kind === 'emissive_prop') return { shadow: true, flicker: 0.045 };
+  return { shadow: true };
+};
 
 const isFinitePositiveLight = (
   light: Pick<WorldNightLight, 'position' | 'intensity' | 'radius'>,
@@ -56,7 +85,7 @@ const inferLightShadow = (light: WorldNightLight): boolean => {
  * resolves unspecified shadow eligibility from physical emitter and enclosure data, deduplicates
  * quantized building mount keys, and returns a deterministic order invariant to input ordering.
  */
-export const canonicalizeWorldLights = (
+const canonicalizeWorldLights = (
   lights: readonly WorldNightLight[],
 ): readonly WorldNightLight[] => {
   const byId = new Map<string, WorldNightLight>();

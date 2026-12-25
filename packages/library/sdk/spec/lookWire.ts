@@ -174,6 +174,46 @@ export const readResolvedLook = (value: unknown): ResolvedLook => {
   return value;
 };
 
+/** Typed `atmosphere` record (see `WORLD_ATMOSPHERE_WIRE`). */
+export interface WorldAtmosphereWire {
+  readonly preset: string;
+  readonly sunElevationDeg: number;
+  readonly sunAzimuthDeg: number;
+  /** Linear sun key light colour times intensity (`ResolvedLook.sun.keyRgb`). */
+  readonly sunKeyRgb: readonly [number, number, number];
+  /** Linear cool sky bounce fill (`ResolvedLook.bounce.skyRgb`). */
+  readonly skyBounceRgb: readonly [number, number, number];
+  /** sRGB byte triple (0..255) for warm ground bounce (`ResolvedLook.bounce.groundRgb`). */
+  readonly groundBounceRgb: readonly [number, number, number];
+  readonly fogColor: string;
+  readonly fogDensity: number;
+  readonly fogHeightFalloff: number;
+  readonly clouds: {
+    readonly altitude: number;
+    readonly coverage: number;
+    readonly density?: number;
+    readonly contrast?: number;
+  };
+  readonly valleyMist?: { readonly altitude: number; readonly density: number };
+  readonly weather?: {
+    readonly rain: number;
+    readonly wetness: number;
+    readonly puddleLevel: number;
+    readonly rippleRate: number;
+  };
+  /** Sky-dome alpenglow strength. */
+  readonly alpenglow: number;
+  /** Sky-dome Mie sun-halo strength. */
+  readonly mieHalo: number;
+  /** Exposure compensation in stops (EV) from the resolved look. */
+  readonly exposureEv: number;
+  readonly grade: ResolvedLook['grade'];
+  /** sRGB byte triple (0..255) for emissive block light (`ResolvedLook.blockLightRgb`). */
+  readonly blockLightRgb: readonly [number, number, number];
+  /** Night emissive multiplier for `_LIGHT_ST.y` (`ResolvedLook.nightEmissiveGain`). */
+  readonly nightEmissiveGain: number;
+}
+
 /**
  * Closed key set of the manifest `atmosphere` record: the wire projection of
  * the compiler's resolved look (`ResolvedLook` in `look.ts`). `preset` is the

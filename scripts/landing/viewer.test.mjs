@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
-import { readFile } from 'node:fs/promises';
+import { execFileSync } from 'node:child_process';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { createRequire } from 'node:module';
+import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { localeRegistry } from '../../apps/site/src/locales.mjs';
@@ -21,9 +23,6 @@ const { serveStaticFile } = require('../shared/staticServer.js');
 const { landingLookDefines } = require('./build/inspect.js');
 const THREE = require('three');
 const { createLodController } = require('../../packages/render-core/src/lodController.ts');
-const { readWorldManifest } = require('../../packages/library/sdk/spec/worldManifest.ts');
-const { WORLD_WIRE_FIXTURE } = require('../../packages/engine-core/tests/project/worldwirefix.ts');
-const { buildWorldDeliveryArtifacts, WORLD_DELIVERY_FILE } = require('@ashfox/asset-build');
 
 const makeGlb = (clips = []) => {
   const pos = new Float32Array([0, 0, 0, 1, 0, 0, 0, 1, 0]);
@@ -197,19 +196,18 @@ try {
     import * as THREE from 'three';
     import { createViewportHost, getViewportLifecycleStats, runWithSharedRenderer } from './packages/render-core/src/viewer/viewportHost';
     import { createStudioEnvironment } from './packages/render-core/src/viewportEnvironment';
-    import { assertValidChunkSpec, assertValidWorldHandle, createStudioStage } from './scripts/landing/viewer/scene.js';
+    import { assertValidWorldHandle, createStudioStage } from './scripts/landing/viewer/scene.js';
     declare const ASHFOX_DEFAULT_LOOK: any;
     const eq = (a: unknown, b: unknown, m: string) => { if (a !== b) throw new Error(m + ': ' + JSON.stringify(a) + ' !== ' + JSON.stringify(b)); };
     const ok = (c: unknown, m: string) => { if (!c) throw new Error(m); };
     const throws = (fn: () => void, re: RegExp, m: string) => { try { fn(); throw new Error(m + ': did not throw'); } catch (e) { ok(re.test(String(e)), m + ': ' + e); } };
     const mkHost = () => Object.assign(document.body.appendChild(document.createElement('div')), { style: 'position:fixed;left:0;top:0;width:64px;height:64px;' });
     export async function run() {
-      throws(() => assertValidWorldHandle({}, 'w.world.json'), /root\\/userData/, 'missing root');
-      throws(() => assertValidWorldHandle({ root: new THREE.Group(), streamAround: () => {}, getLoadedChunks: () => [] }, 'w.world.json'), /worldMeta/, 'missing worldMeta');
-      const okWorld = { root: Object.assign(new THREE.Group(), { userData: { worldMeta: { size: 64 } } }), streamAround: () => {}, getLoadedChunks: () => [] };
-      throws(() => assertValidWorldHandle(okWorld, 'w.world.json', { requireSpawnTarget: true }), /cameraSpawn\\.target/, 'missing spawn');
-      throws(() => assertValidChunkSpec({ cx: 1.5, cz: 0 }, 'w.world.json'), /invalid chunk/, 'bad chunk coord');
-      throws(() => assertValidChunkSpec({ cx: 0, cz: 0, boundsMin: [2, 0, 0], boundsMax: [1, 0, 0] }, 'w.world.json'), /inverted bounds/, 'inverted chunk bounds');
+      throws(() => assertValidWorldHandle({}, 'w'), /root\\/userData/, 'missing root');
+      throws(() => assertValidWorldHandle({ root: new THREE.Group() }, 'w'), /worldMeta/, 'missing worldMeta');
+      const sized = Object.assign(new THREE.Group(), { userData: { worldMeta: { size: 64 } } });
+      throws(() => assertValidWorldHandle({ root: sized, streamAround: () => {} }, 'w'), /streaming API/, 'missing stream');
+      throws(() => assertValidWorldHandle({ root: sized, streamAround: () => {}, shownTiles: () => [], world: {} }, 'w'), /start view/, 'missing start');
       const badR = new THREE.WebGLRenderer({ antialias: false });
       let badDisposed = false, threw = false;
       const origDispose = badR.dispose.bind(badR);
@@ -310,24 +308,26 @@ try {
     ],
   ]);
   const plainGlb = makeGlb();
-  const heightBin = new Uint8Array(WORLD_WIRE_FIXTURE.heightBin.samplesPerAxis ** 2 * 2);
-  const worldBytes = (id) =>
-    Buffer.from(
-      JSON.stringify(
-        readWorldManifest({
-          ...WORLD_WIRE_FIXTURE,
-          id,
-          size: 64,
-          chunkSize: 64,
-          chunksPerAxis: 1,
-          chunks: [{ cx: 0, cz: 0 }],
-        }),
-      ),
-    );
-  const testDelivery = () =>
-    buildWorldDeliveryArtifacts('test', [{ path: 'test.world.json', bytes: worldBytes('test') }], {
-      layout: 'hosted',
-    }).files.find((f) => f.path === WORLD_DELIVERY_FILE).bytes;
+  // A world of one plaza, built by the CLI: small, and with a start view of its own.
+  const worldRoot = await mkdtemp(path.join(tmpdir(), 'ashfox-viewer-world-'));
+  await writeFile(
+    path.join(worldRoot, 'w.ashfox'),
+    `ashfox 1 world hamlet {
+      import "std/world/terrain/landscapes" as land; import "std/world/surface/paths" as paths;
+      seed = 7; block = 1m;
+      eye_above = 16m; travel = (64m, 64m); projection_scale = 107;
+      terrain ground { preset = land.open_plain; size = (64m, 64m); }
+      zone core { on = ground; scale = small; density = 0.6; }
+      path spine { in = core; rank = local; surface = paths.country_lane; }
+      plaza green { in = core; size = (9b, 9b); surface = paths.stone_quay; links = [spine]; }
+    }`,
+  );
+  const cli = path.join(repoRoot, 'apps/cli/dist/ashfox.cjs');
+  const built = execFileSync(process.execPath, [cli, 'build', 'w.ashfox', '--json'], {
+    cwd: worldRoot,
+    encoding: 'utf8',
+  });
+  const worldDir = path.resolve(JSON.parse(built).result.directory, '../..');
   const held = new Map();
   let viewerMode = 'normal';
   let missingModel = false;
@@ -361,14 +361,10 @@ try {
       return void res
         .writeHead(200, { 'content-type': 'model/gltf-binary' })
         .end(glbByPath.get(p) ?? plainGlb);
-    if (p.startsWith('/test-assets/') && p.endsWith('/delivery.json'))
-      return void res.writeHead(200, { 'content-type': 'application/json' }).end(testDelivery());
-    if (p.startsWith('/test-assets/') && p.endsWith('.world.json'))
-      return void res
-        .writeHead(200, { 'content-type': 'application/json' })
-        .end(worldBytes(path.basename(p, '.world.json')));
-    if (p.startsWith('/test-assets/') && p.endsWith('.height.bin'))
-      return void res.writeHead(200, { 'content-type': 'application/octet-stream' }).end(heightBin);
+    // Every `current.json` under the test assets names the one built world.
+    const world = /^\/test-assets\/(?:[\w-]+\/)?(current\.json|generations\/.+)$/u.exec(p);
+    if (world)
+      return void serveStaticFile(req, res, { rootDir: worldDir, pathname: `/${world[1]}` });
     serveStaticFile(req, res, { rootDir: siteDist, pathname: p });
   });
   await new Promise((r) => server.listen(0, '127.0.0.1', r));
@@ -434,7 +430,7 @@ try {
           await new Promise((r) => setTimeout(r, 20));
           const stationaryWrites = writes, frames = ctrl.getState().renderedFrames;
           obs.disconnect();
-          await ctrl.load('/test-assets/test.world.json', { domain: 'world', cameraMode: 'orbit' });
+          await ctrl.load('/test-assets/current.json', { domain: 'world', cameraMode: 'orbit' });
           const worldCanvasW = host.querySelector('canvas').width, worldHostW = host.clientWidth;
           const sendKey = (t, key, code) => {
             const d = new KeyboardEvent('keydown', { key, code, bubbles: true, cancelable: true });
@@ -444,7 +440,7 @@ try {
           const inp = document.createElement('input'); stage.append(inp);
           eq(sendKey(inp, 'r', 'KeyR'), false, 'input ignores r');
           const before = snaps; eq(sendKey(stage, 'r', 'KeyR'), true, 'orbit owns r'); ok(snaps > before, 'r snap');
-          ok(await ctrl.load('/test-assets/test.world.json', { domain: 'world', cameraMode: 'fly' }), 'reopen fly');
+          ok(await ctrl.load('/test-assets/current.json', { domain: 'world', cameraMode: 'fly' }), 'reopen fly');
           eq(ctrl.getState().cameraMode, 'fly', 'fly'); eq(sendKey(stage, ' ', 'Space'), true, 'fly owns Space');
           stage.hidden = true; eq(sendKey(document.body, 'r', 'KeyR'), false, 'hidden ignores r'); stage.hidden = false;
           inp.remove();
@@ -498,7 +494,7 @@ try {
         const { viewer } = await window.ashfoxWhenViewer();
         const hosts = [...document.querySelectorAll('[data-scene] [data-stage-model]')];
         const worldHost = document.querySelector('#scene-world [data-stage-model]');
-        const worldDiorama = await viewer.mountScene(worldHost, '/test-assets/test.world.json', { domain: 'structure' });
+        const worldDiorama = await viewer.mountScene(worldHost, '/test-assets/current.json', { domain: 'structure' });
         ok(worldDiorama?.getState().ready && !worldDiorama.getState().error, 'world diorama mounts with structure domain');
         eq(viewer.getLifecycleStats().worlds.activeLeases, 1, 'world holds one active lease');
         const creationsBeforeThumb = viewer.getLifecycleStats().rendererCreations;
@@ -509,15 +505,15 @@ try {
         worldDiorama.dispose();
         eq(viewer.getLifecycleStats().worlds.activeLeases, 0, 'disposing world releases lease');
         const preAborted = new AbortController(); preAborted.abort();
-        eq(await viewer.mountScene(worldHost, '/test-assets/test.world.json', { domain: 'structure', signal: preAborted.signal }), null, 'aborted mountScene returns null');
-        const remountWorld = await viewer.mountScene(worldHost, '/test-assets/test.world.json', { domain: 'structure' });
+        eq(await viewer.mountScene(worldHost, '/test-assets/current.json', { domain: 'structure', signal: preAborted.signal }), null, 'aborted mountScene returns null');
+        const remountWorld = await viewer.mountScene(worldHost, '/test-assets/current.json', { domain: 'structure' });
         ok(remountWorld?.getState().ready && !remountWorld.getState().error, 'world diorama remounts cleanly');
         eq(viewer.getLifecycleStats().worlds.activeLeases, 1, 'remount holds single lease');
         remountWorld.dispose();
         eq(viewer.getLifecycleStats().worlds.activeLeases, 0, 'remount dispose releases lease');
         const offHero = Object.assign(document.body.appendChild(document.createElement('div')), { style: 'position:fixed;left:0;top:-2000px;width:64px;height:64px;' });
         offHero.dataset.ready = 'true';
-        const bh = await viewer.mountBackdrop(offHero, '/test-assets/test.world.json');
+        const bh = await viewer.mountBackdrop(offHero, '/test-assets/current.json');
         bh.dispose();
         eq(offHero.dataset.ready, undefined, 'backdrop dispose clears stale ready flag');
         offHero.remove();
@@ -544,7 +540,7 @@ try {
           eq(mmListeners, 0, label + ' listeners');
         };
         try {
-          const bp = viewer.mountBackdrop(raceHero, '/test-assets/race-1/race.world.json');
+          const bp = viewer.mountBackdrop(raceHero, '/test-assets/race-1/current.json');
           await waitFor(1);
           raceIo?.([{ isIntersecting: false }]);
           bhRace = await bp;
@@ -562,14 +558,14 @@ try {
           heldRace.splice(0).forEach((fn) => fn());
           await flush();
           atBase('after late completion');
-          remRace = await viewer.mountBackdrop(remHero, '/test-assets/race-2/race.world.json');
+          remRace = await viewer.mountBackdrop(remHero, '/test-assets/race-2/current.json');
           remHero.remove();
           raceIo?.([{ isIntersecting: true }]);
           await flush();
           eq(fetches.length, 2, 'detached host cannot fetch');
           remRace.dispose();
           atBase('after detached dispose');
-          const navP = viewer.mountBackdrop(navHero, '/test-assets/race-3/race.world.json');
+          const navP = viewer.mountBackdrop(navHero, '/test-assets/race-3/current.json');
           await waitFor(3);
           eq(viewer.getLifecycleStats().worlds.activeLeases, 1, 'nav acquire holds lease');
           viewer.disposeWorldSessions();
@@ -668,6 +664,7 @@ try {
     for (const r of held.values()) r.destroy();
     server.closeAllConnections();
     await new Promise((r) => server.close(r));
+    await rm(worldRoot, { recursive: true, force: true });
   }
   console.log('landing viewer, lease, keyboard, motion, timeline & failure tests passed');
 } finally {

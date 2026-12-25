@@ -1,12 +1,10 @@
 //! Integration conformance tests for `ashfox-bevy` (`AshfoxPlugins`, ordering, lifecycle).
 use ashfox_bevy::{animation::*, foundation::*, *};
-use bevy::asset::io::{AssetSourceBuilder as Asb, AssetSourceId::Default as Def, memory::*};
 use bevy::{math::DVec3, prelude::*, state::state_scoped::DespawnOnExit};
 use {AshfoxChangeQueue as CQ, AshfoxInstanceMap as IM, AshfoxSet as S, AshfoxWorldPhase::*};
-use {JointRole::*, LimbKind::Leg, std::path::Path, std::time::Duration};
+use {JointRole::*, LimbKind::Leg, std::time::Duration};
 #[derive(Resource, Default)]
 struct Log(Vec<usize>, Vec<String>, usize);
-const GLB: &[u8] = b"glTF\x02\0\0\0\x30\0\0\0\x1c\0\0\0JSON{\"nodes\":[{\"name\":\"LOD0\"}]} ";
 fn rs<T: Resource>(a: &App) -> &T {
     a.world().resource()
 }
@@ -18,23 +16,21 @@ fn go(a: &mut App, p: AshfoxWorldPhase, n: usize) {
     tk(a, n);
 }
 #[test]
-fn plugin_group_schedule_lifecycle_actors_origin_and_streaming() {
+fn plugin_group_schedule_lifecycle_actors_origin() {
     use {AnimationPlayer as Ap, AshfoxAnimationActor as Act, AshfoxGraphCache as Gc};
-    use {AshfoxAnimationPlugin as An, AshfoxAssetsPlugin as As, AshfoxCollisionPlugin as Co};
+    use {AshfoxAnimationPlugin as An, AshfoxAssetsPlugin as As};
     use {AshfoxLookPlugin as Lk, AshfoxOriginPlugin as Or, AshfoxRuntimePlugin as Rt};
-    use {AshfoxSocketAttachment as Att, AshfoxStreamingPlugin as St, JointDef as J};
-    use {S::*, UpperLimb as U, WorldChunkDescriptor as Wd};
+    use {AshfoxRegionalPlugin as St, AshfoxSocketAttachment as Att, JointDef as J};
+    use {S::*, UpperLimb as U};
     let k = |s: &str| AssetKey::new(s).unwrap();
-    let (d, mut a) = (Dir::default(), App::new());
-    d.insert_asset(Path::new("chunks/c_0_0.glb"), GLB.to_vec());
-    let src = Asb::new(move || Box::new(MemoryAssetReader { root: d.clone() }));
     let md = bevy::time::TimeUpdateStrategy::ManualDuration(Duration::from_secs_f32(0.4));
     let ps = (bevy::MinimalPlugins, AssetPlugin::default(), AshfoxPlugins);
-    let a = a.register_asset_source(Def, src).add_plugins(ps);
+    let mut app = App::new();
+    let a = app.add_plugins(ps);
     a.init_resource::<Log>().insert_resource(md);
     let ok = a.is_plugin_added::<As>() && a.is_plugin_added::<Lk>() && a.is_plugin_added::<Or>();
     assert!(ok && a.is_plugin_added::<Rt>() && a.is_plugin_added::<St>());
-    assert!(a.is_plugin_added::<Co>() && a.is_plugin_added::<An>());
+    assert!(a.is_plugin_added::<An>());
     a.add_observer(|e: On<AshfoxChangeDispatched>, mut t: ResMut<Log>| t.1.push(e.label.clone()));
     a.add_observer(|e: On<AshfoxAnimationCue>, mut t: ResMut<Log>| t.1.push(e.name.clone()));
     let st = [AssetSync, OriginShift, StreamDiff, SpawnBudget];
@@ -42,27 +38,8 @@ fn plugin_group_schedule_lifecycle_actors_origin_and_streaming() {
     for (i, s) in st.into_iter().chain(s2).enumerate() {
         a.add_systems(Update, (move |mut t: ResMut<Log>| t.0.push(i)).in_set(s));
     }
-    let (mut cfg, mut g) = (AshfoxStreamingConfig::default(), WorldGrid::default());
-    let tr = TierRadii::new;
-    cfg.tier_radii = [tr(220., 260.), tr(110., 140.), tr(40., 60.)];
-    (cfg.max_in_flight_jobs, cfg.max_spawns_per_frame) = (1, 1);
-    (g.world_size_m, g.chunk_size_m, g.chunks_per_axis) = (64., 64., 1);
-    let (c0, gp) = (ChunkCoord::new(0, 0), Some("chunks/c_0_0.glb".into()));
-    g.register_chunk(Wd {
-        coord: c0,
-        world_id: k("w"),
-        bounds_min: DVec3::ZERO,
-        bounds_max: DVec3::new(64., 12., 64.),
-        lod_errors: [0., 0.5, 1.],
-        lod_distances: [64., 128., 256.],
-        level_paths: [None, gp.clone(), gp],
-        level_bytes: [64, 256, 256],
-        expected_children: 3,
-    });
-    a.insert_resource(cfg).insert_resource(g);
     go(a, Active, 0);
-    let anc = (FloatingOriginObserver, AshfoxStreamingAnchor::default());
-    let (obs, key) = (a.world_mut().spawn(anc).id(), k("h"));
+    let (obs, key) = (a.world_mut().spawn(FloatingOriginObserver).id(), k("h"));
     let mut m = a.world_mut().resource_mut::<IM>();
     let (o1, o2) = (m.reserve_owner(&key), m.reserve_owner(&key));
     let i = |o| AshfoxInstance {
@@ -93,7 +70,6 @@ fn plugin_group_schedule_lifecycle_actors_origin_and_streaming() {
         tk(a, n);
     };
     mv(a, 32., 24);
-    assert!(rs::<AshfoxStreamingState>(a).resident_tier(c0) == ChunkTier::Full);
     mv(a, 2500., 1);
     let tx = a.world().get::<Transform>(obs).unwrap().translation.x.abs();
     assert!(rs::<OriginAnchor>(a).shift_count >= 1 && tx <= 1024.);
@@ -152,8 +128,10 @@ fn plugin_group_schedule_lifecycle_actors_origin_and_streaming() {
 #[cfg(feature = "client")]
 #[test]
 fn client_gltf_label_helper_and_exit_cleanup() {
+    use bevy::asset::io::AssetSourceId::Default as Def;
     use bevy::{camera::CameraPlugin as Cp, gltf::GltfPlugin as Gp, image::ImagePlugin as Ip};
     use bevy::{mesh::MeshPlugin as Mp, world_serialization::WorldAssetRoot as War};
+    use std::path::Path;
     let k = |s: &str| AssetKey::new(s).unwrap();
     let (mut a, root) = (App::new(), std::env::var("ASHFOX_REAL_EXPORT_DIR").ok());
     let (mut ap, ip, gp) = (AssetPlugin::default(), Ip::default(), Gp::default());

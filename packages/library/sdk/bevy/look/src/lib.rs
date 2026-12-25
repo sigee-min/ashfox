@@ -21,6 +21,8 @@ pub mod art_direction;
 pub mod atmosphere;
 #[cfg(feature = "render")]
 pub mod glass_material;
+#[cfg(feature = "render")]
+pub mod layers;
 pub mod materials;
 #[cfg(feature = "render")]
 pub mod post;
@@ -43,7 +45,7 @@ pub use art_direction::{
     validate_art_direction_contract,
 };
 pub use atmosphere::{
-    ASHFOX_ATMOSPHERE_WGSL, SkyParams, eval_physical_sky, eval_sky_sphere, eval_sun_disc,
+    ASHFOX_ATMOSPHERE_WGSL, SkyParams, SkyTable, eval_physical_sky, eval_sky_sphere, eval_sun_disc,
     sun_od_trans_at,
 };
 #[cfg(feature = "render")]
@@ -63,11 +65,11 @@ pub use water_material::{
 };
 #[cfg(feature = "render")]
 pub use wet_material::{
-    AshfoxWetExtension, AshfoxWetMaterial, AshfoxWetParams, AshfoxWetnessState,
-    WET_EXT_SHADER_HANDLE, terrain_wet_hook_wgsl,
+    ASHFOX_SHELTER_TAG, AshfoxWetExtension, AshfoxWetMaterial, AshfoxWetParams, AshfoxWetnessState,
+    WET_EXT_SHADER_HANDLE,
 };
 
-use ashfox_bevy_foundation::{AssetKey, WORLD_TIME_STAGES, configure_ashfox_sets};
+use ashfox_bevy_foundation::{AssetKey, configure_ashfox_sets};
 use bevy::app::{App, Plugin};
 use bevy::ecs::component::Component;
 use bevy::ecs::resource::Resource;
@@ -217,7 +219,7 @@ pub enum LookError {
         /// Inclusive upper bound.
         max: f64,
     },
-    /// Stage identifier was not one of [`WORLD_TIME_STAGES`].
+    /// Stage identifier did not match a [`LookStage`].
     #[error("unknown diurnal stage '{0}'")]
     UnknownStage(String),
     /// JSON field violated a non-empty or type requirement.
@@ -271,7 +273,7 @@ pub enum LookDiagnostic {
     },
 }
 
-/// Canonical diurnal stages matching `ashfox_bevy_foundation::WORLD_TIME_STAGES`.
+/// Canonical diurnal stages of a regional scene.
 #[derive(
     Debug, Clone, Copy, Default, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize,
 )]
@@ -291,7 +293,7 @@ pub enum LookStage {
 impl LookStage {
     const ALL: [Self; 4] = [Self::Dawn, Self::Noon, Self::GoldenHour, Self::Night];
 
-    /// Parses a wire stage string against [`WORLD_TIME_STAGES`].
+    /// Parses a wire stage string.
     pub fn parse(raw: &str) -> Result<Self, LookError> {
         Self::ALL
             .into_iter()
@@ -301,7 +303,12 @@ impl LookStage {
 
     /// Canonical wire string.
     pub const fn as_str(self) -> &'static str {
-        WORLD_TIME_STAGES[self as usize]
+        match self {
+            Self::Dawn => "dawn",
+            Self::Noon => "noon",
+            Self::GoldenHour => "golden_hour",
+            Self::Night => "night",
+        }
     }
 }
 
@@ -486,7 +493,7 @@ pub struct LookLightPlan {
     pub outdoor: bool,
 }
 
-/// Look-relevant subset of `.world.json`'s `worldState`.
+/// Look-relevant subset of the regional scene's `worldState`.
 #[derive(Debug, Clone, Default)]
 pub struct LookWorldStateInput {
     /// Default diurnal stage when none is explicitly requested.
@@ -501,7 +508,7 @@ pub struct LookWorldStateInput {
     pub interior_lights: Vec<LookLightInput>,
 }
 
-/// Parsed look-relevant sections extracted from a `.world.json` manifest.
+/// Parsed look-relevant sections extracted from a regional scene file.
 #[derive(Debug, Clone, Default)]
 pub struct LookManifestSection {
     /// Optional closed `atmosphere` record.
@@ -524,6 +531,10 @@ pub struct AshfoxWaterBody {
     pub shore_extinction_per_meter: [f32; 3],
     /// Single-scattering albedo: scattering divided by extinction, linear RGB.
     pub scatter_albedo: [f32; 3],
+    /// Slope of the small ripples.
+    pub ripple_slope: f32,
+    /// Drift of the surface along the current, metres per second.
+    pub flow_speed_mps: f32,
 }
 
 #[derive(Deserialize, Default)]
@@ -554,7 +565,7 @@ struct RawWorldLook {
 
 impl LookManifestSection {
     /// Parses and validates `atmosphere`, `artDirection`, `worldState`, and `water` from
-    /// `.world.json` bytes.
+    /// Regional scene bytes.
     ///
     /// Non-look top-level keys are ignored; `atmosphere`, `artDirection`, and `timeStages` use closed schemas.
     pub fn from_world_json(bytes: &[u8]) -> Result<Self, LookError> {
@@ -594,6 +605,10 @@ impl LookManifestSection {
             ] {
                 check_vec3_nonneg(rgb.map(f64::from), field)?;
             }
+            check_vec3_nonneg(
+                [body.ripple_slope, body.flow_speed_mps, 0.0].map(f64::from),
+                "water.rippleSlope and water.flowSpeedMps",
+            )?;
         }
         if let Some(ref contract) = self.art_direction {
             validate_art_direction_contract(contract)?;
@@ -1035,6 +1050,9 @@ pub struct AshfoxLookPlan {
     pub grade: GradePlan,
     /// Canonical physical sky parameters shared by background, aerial fog, and IBL cubemaps.
     pub sky: SkyParams,
+    /// [`eval_physical_sky`] toward the horizon and the zenith, which water, glass and wet surfaces
+    /// reflect. Integrated once when the plan is resolved, because materials read it every frame.
+    pub sky_reflection: [[f32; 3]; 2],
     /// Resolved local point lights for the active stage schedule.
     pub lights: Vec<LookLightPlan>,
     /// Active point-light budget from `LOOK_QUALITY_TIERS` (`spec/look.ts`).
@@ -1282,7 +1300,7 @@ impl<'a> LookInputs<'a> {
     }
 }
 
-/// Builds a validated [`AshfoxLookPlan`] from JSON bytes of a `.world.json` manifest.
+/// Builds a validated [`AshfoxLookPlan`] from JSON bytes of a regional scene file.
 pub fn plan_world_look_from_json(
     key: AssetKey,
     json_bytes: &[u8],
@@ -1748,6 +1766,7 @@ fn build_plan(
         },
         bloom: BloomPlan::default(),
         grade: inputs.grade,
+        sky_reflection: [[0.0, 0.08, -1.0], [0.0, 1.0, 0.0]].map(|d| eval_physical_sky(d, &sky)),
         sky,
         lights,
         max_point_lights: BALANCED_MAX_POINT_LIGHTS,

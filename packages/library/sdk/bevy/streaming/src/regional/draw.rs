@@ -1,0 +1,158 @@
+//! Owner of the pictures of regional tiles. Guarantees: a tile is uploaded hidden, reported ready
+//! only once the GPU holds it, shown and hidden exactly when the stream says so, and gone with its
+//! release or its world. Who moves is drawn where it is, not with its tile.
+
+mod actors;
+mod closing;
+mod interiors;
+mod lamps;
+mod look;
+mod maps;
+mod material;
+mod mesh;
+mod models;
+mod ready;
+mod spawn;
+mod textures;
+
+use super::plugin::RegionalRenderer;
+use super::source::RegionalSections;
+use super::tile::{RegionalTile, read_list};
+use ashfox_bevy_foundation::regional::{RegionalDecoration, RegionalHeader, RegionalTileRecord};
+use ashfox_bevy_foundation::{AshfoxSet, configure_ashfox_sets};
+use ashfox_bevy_look::AshfoxWaterMaterial;
+use bevy::animation::AnimationPlugin;
+use bevy::app::{App, Plugin, Update};
+use bevy::asset::Assets;
+use bevy::ecs::schedule::IntoScheduleConfigs;
+use bevy::ecs::system::{Res, ResMut};
+use bevy::pbr::{MaterialPlugin, MeshMaterial3d, Shadow};
+use bevy::render::batching::gpu_preprocessing::SceneUnpackingBuffers;
+use bevy::render::erased_render_asset::ErasedRenderAssetPlugin;
+use bevy::render::render_phase::ViewBinnedRenderPhases;
+use bevy::render::{Render, RenderApp, RenderSystems};
+use bevy::shader::Shader;
+use std::any::TypeId;
+
+pub use look::AshfoxRegionalLook;
+pub(crate) use mesh::TileMeshes as TilePicture;
+pub(crate) use spawn::WorldPicture;
+
+/// Sections only a picture needs.
+pub(crate) const PICTURE_SECTIONS: [&str; 2] = ["mesh", "decoration"];
+
+/// Adds the picture of a tile to what was read of it.
+pub(crate) fn with_picture(
+    header: &RegionalHeader,
+    record: &RegionalTileRecord,
+    sections: &RegionalSections,
+    mut tile: RegionalTile,
+) -> Result<RegionalTile, String> {
+    let bytes = sections.get("mesh").ok_or("a tile needs a mesh")?;
+    // Point lights reach the finest tiles; the baked lamp light stands in for them beyond.
+    let mut picture = mesh::read_meshes(bytes, record.level, &record.closing)?;
+    picture.plants = read_list(sections.get("decoration"))?;
+    let cells = (header.tile_blocks as usize).pow(2);
+    let held = |p: &RegionalDecoration| {
+        p.archetype < header.archetypes.len()
+            && p.cells.len() == p.turns.len()
+            && p.cells.iter().all(|&c| (c as usize) < cells)
+    };
+    if !picture.plants.iter().all(held) || (record.level > 0 && !picture.plants.is_empty()) {
+        return Err("a plant stands nowhere".to_owned());
+    }
+    let walls = picture.closing.iter().map(|side| &side.1);
+    let meshes = picture.terrain.iter().chain(&picture.water).chain(walls);
+    let held = meshes
+        .map(|m| m.get_vertex_buffer_size() + m.get_index_buffer_bytes().map_or(0, <[u8]>::len));
+    tile.bytes += held.sum::<usize>() as u64;
+    tile.picture = Some(picture);
+    Ok(tile)
+}
+
+/// Repair of Bevy 0.20.1. A shadow-mapped point light that is hidden or culled keeps its six face
+/// views, without a Shadow phase (bevy_pbr `render/light.rs:482`). Their last unpacking jobs are
+/// not cleared (bevy_render `batching/gpu_preprocessing.rs:2861-2865`) and run again over the
+/// buffers of later frames, which draws wrong meshes.
+///
+/// To delete it when Bevy is raised: see whether `write_binned_instance_buffers` then clears the
+/// jobs of a view without the phase, or whether light views go with their extracted light.
+fn drop_ownerless_shadow_jobs(
+    phases: Res<ViewBinnedRenderPhases<Shadow>>,
+    mut buffers: ResMut<SceneUnpackingBuffers>,
+) {
+    let shadow = TypeId::of::<Shadow>();
+    for (key, jobs) in &mut buffers.view_phase_buffers {
+        if key.phase == shadow && !phases.contains_key(&key.view) {
+            jobs.indexed_unpacking_jobs.clear();
+            jobs.non_indexed_unpacking_jobs.clear();
+        }
+    }
+}
+
+/// Draws the regional world where the app renders.
+pub(crate) struct RegionalDrawPlugin;
+
+impl Plugin for RegionalDrawPlugin {
+    fn build(&self, _app: &mut App) {}
+
+    /// Wires in `finish`, so the host may add this before the render plugins.
+    fn finish(&self, app: &mut App) {
+        if app.get_sub_app(RenderApp).is_none() {
+            return;
+        }
+        let uploads = ready::Uploads::default();
+        app.sub_app_mut(RenderApp)
+            .insert_resource(uploads.clone())
+            .add_systems(Render, ready::confirm.in_set(RenderSystems::Cleanup))
+            .add_systems(
+                Render,
+                drop_ownerless_shadow_jobs
+                    .after(RenderSystems::PrepareResourcesWritePhaseBuffers)
+                    .before(RenderSystems::PrepareBindGroups),
+            );
+        if let Some(mut shaders) = app.world_mut().get_resource_mut::<Assets<Shader>>() {
+            let _ = shaders.insert(material::VERTEX_SHADER.id(), material::vertex_shader());
+            let shader = material::terrain_shader();
+            let _ = shaders.insert(material::TERRAIN_SHADER.id(), shader);
+        }
+        if !app.is_plugin_added::<MaterialPlugin<material::RegionalTerrainMaterial>>() {
+            let plugin = MaterialPlugin::<material::RegionalTerrainMaterial>::default();
+            Plugin::build(&plugin, app);
+            let erased = ErasedRenderAssetPlugin::<
+                MeshMaterial3d<material::RegionalTerrainMaterial>,
+            >::default();
+            Plugin::finish(&erased, app);
+        }
+        if !app
+            .world()
+            .contains_resource::<Assets<AshfoxWaterMaterial>>()
+        {
+            app.add_plugins(MaterialPlugin::<AshfoxWaterMaterial>::default());
+        }
+        if !app.is_plugin_added::<AnimationPlugin>() {
+            Plugin::build(&AnimationPlugin, app);
+        }
+        configure_ashfox_sets(app);
+        app.insert_resource(RegionalRenderer)
+            .insert_resource(uploads)
+            .init_resource::<AshfoxRegionalLook>()
+            .add_systems(
+                Update,
+                (
+                    (
+                        look::bind_look,
+                        spawn::open_surfaces,
+                        spawn::draw_tiles,
+                        models::raise_models,
+                        interiors::furnish,
+                        actors::move_actors,
+                        closing::close_sides,
+                    )
+                        .chain()
+                        .in_set(AshfoxSet::SpawnBudget),
+                    (material::sync_surfaces, lamps::light_lamps).in_set(AshfoxSet::LookBind),
+                ),
+            );
+    }
+}

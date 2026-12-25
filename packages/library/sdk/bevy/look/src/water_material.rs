@@ -4,7 +4,6 @@
 //! ripples (zero legacy normal-map texture), IOR-1.333 Fresnel (grazing limit 1.0), and
 //! Beer-Lambert optical absorption driven by [`AshfoxLookPlan`].
 
-use crate::atmosphere::eval_physical_sky;
 use crate::materials::{WATER_IOR, WATER_SHADER_WGSL, bevy_reflectance_from_ior};
 use crate::{AshfoxLookPlan, AshfoxWaterBody, LookStage};
 use bevy::asset::{Asset, Handle, uuid_handle};
@@ -19,7 +18,11 @@ use bevy::shader::{Shader, ShaderRef};
 pub const WATER_EXT_SHADER_HANDLE: Handle<Shader> =
     uuid_handle!("8c1e74f2-5b0d-4a39-9e62-7d3c1a40f812");
 
-const DEFAULT_FLOW: Vec2 = Vec2::new(0.45, 0.18);
+/// The way the current runs until a world states one for each place.
+const FLOW_DIRECTION: Vec2 = Vec2::new(0.45, 0.18);
+/// Ripples and drift of water that no body has stated, as the Three.js material draws it.
+const NEUTRAL_RIPPLE_SLOPE: f32 = 0.065;
+const NEUTRAL_FLOW_MPS: f32 = 0.45;
 
 /// 16-byte-aligned uniform block matching `struct AshfoxWaterParams` in `water.wgsl`.
 #[derive(Clone, Copy, Debug, PartialEq, ShaderType)]
@@ -30,12 +33,10 @@ pub struct AshfoxWaterParams {
     pub time: f32,
     /// Per-channel near-shore Beer-Lambert extinction (`m⁻¹`).
     pub shore_extinction_rgb: Vec3,
-    /// Wave slope scale multiplier.
-    pub wave_height: f32,
+    /// Slope of the small ripples.
+    pub ripple_slope: f32,
     /// Linear single-scatter albedo of the body.
     pub scatter_albedo: Vec3,
-    /// Wave choppiness control.
-    pub choppiness: f32,
     /// Perceptual GGX roughness.
     pub roughness: f32,
     /// Surface flow direction and speed (`m/s`).
@@ -69,11 +70,10 @@ impl Default for AshfoxWaterParams {
             extinction_rgb: Vec3::ZERO,
             time: 0.0,
             shore_extinction_rgb: Vec3::ZERO,
-            wave_height: 1.0,
+            ripple_slope: NEUTRAL_RIPPLE_SLOPE,
             scatter_albedo: Vec3::ZERO,
-            choppiness: 0.35,
             roughness: 0.06,
-            flow: DEFAULT_FLOW,
+            flow: FLOW_DIRECTION.normalize() * NEUTRAL_FLOW_MPS,
             daylight: 1.0,
             rain_intensity: 0.0,
             sun_dir: Vec3::new(0.45, 0.78, -0.42).normalize(),
@@ -94,6 +94,8 @@ impl AshfoxWaterParams {
         self.extinction_rgb = Vec3::from_array(body.extinction_per_meter);
         self.shore_extinction_rgb = Vec3::from_array(body.shore_extinction_per_meter);
         self.scatter_albedo = Vec3::from_array(body.scatter_albedo);
+        self.ripple_slope = body.ripple_slope;
+        self.flow = FLOW_DIRECTION.normalize() * body.flow_speed_mps;
     }
 
     /// Updates optical lighting fields from the active [`AshfoxLookPlan`] and runtime rain intensity.
@@ -112,8 +114,7 @@ impl AshfoxWaterParams {
         // linear units matching `aerial_agx.wgsl` directly.
         let sun_lux = plan.sun.illuminance_lux.max(0.0);
         self.sun_color = Vec3::new(sr, sg, sb) * sun_lux;
-        self.horizon_color = Vec3::from_array(eval_physical_sky([0.0, 0.08, -1.0], &plan.sky));
-        self.sky_color = Vec3::from_array(eval_physical_sky([0.0, 1.0, 0.0], &plan.sky));
+        [self.horizon_color, self.sky_color] = plan.sky_reflection.map(Vec3::from_array);
         self.rain_intensity = rain_intensity.clamp(0.0, 1.0);
     }
 }
@@ -201,8 +202,7 @@ fn fragment(
     var pbr_input = pbr_input_from_standard_material(in, is_front);
     let world_p = in.world_position.xz;
     let footprint = clamp(max(length(dpdx(world_p)), length(dpdy(world_p))), 0.0, 4.0);
-    let slope_amp = 0.065 * water.wave_height * max(water.choppiness / 0.35, 0.0);
-    let rip = ashfox_eval_world_ripple_normal(world_p, water.flow, water.time, slope_amp, footprint);
+    let rip = ashfox_eval_world_ripple_normal(world_p, water.flow, water.time, water.ripple_slope, footprint);
     let geom_n = normalize(in.world_normal);
     var n = rip.xyz;
     if (abs(geom_n.y) < 0.95) {

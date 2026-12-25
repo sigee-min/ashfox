@@ -17,6 +17,7 @@ import { readRegularFileBounded } from './boundedRead';
 import './nodeHash';
 import { noLinks } from './paths';
 
+import type { DiskCacheContext } from '../bundle/contract';
 import { CACHE_SCHEMA_VERSION, type BlobLayout, type BinaryGuard } from './cacheSchema';
 import type { Guard } from './cacheShape';
 const BINARY_MAGIC = Buffer.from('ASHFCAC1', 'ascii');
@@ -45,12 +46,6 @@ export interface NodeBuildOptions {
   readonly offloadSingleTask?: boolean;
 }
 
-export interface DiskCacheContext {
-  readonly enabled: boolean;
-  readonly directory: string;
-  readonly fingerprint: string;
-}
-
 const collectTsFiles = (directory: string, out: string[]): void => {
   if (!fs.existsSync(directory)) return;
   const entries = fs
@@ -70,6 +65,8 @@ const hashCompilerSources = (assetBuildNodeDir: string): string => {
     path.join(packagesRoot, 'audio-core/src'),
     path.join(packagesRoot, 'engine-core/src'),
     path.join(packagesRoot, 'internal-contracts/src'),
+    // The contract, language and content modules beside the SDKs are compiled in as well.
+    ...['spec', 'language', 'content'].map((part) => path.join(packagesRoot, 'library/sdk', part)),
   ];
   const files: string[] = [];
   for (const root of roots) collectTsFiles(root, files);

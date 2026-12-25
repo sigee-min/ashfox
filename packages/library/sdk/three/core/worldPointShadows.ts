@@ -6,7 +6,7 @@ import {
 } from '../../spec/pointShadows';
 import { threeAdapter, type ThreePointShadowCaster } from './adapter';
 import { resolveTargetFramebuffer, withRenderPassState } from './depthSurface/index';
-import { createPointCasterIndex } from './shadowCasters';
+import { createPointCasterIndex, isPointCaster } from './shadowCasters';
 
 interface MutablePointShadowLight {
   position: [number, number, number];
@@ -470,6 +470,26 @@ function setPointShadowPrewarmHook(
   }
 }
 
+/** Compiles the face programs of new casters before a lamp first shadows one. */
+const compileNewCasters = (
+  faceRenderer: ReturnType<
+    ReturnType<typeof threeAdapter>['renderer']['createPointShadowRenderer']
+  >,
+  light: THREE.PointLight | undefined,
+  renderer: THREE.WebGLRenderer,
+  root: THREE.Object3D,
+  camera: THREE.Camera,
+): Set<THREE.Material> | undefined => {
+  if (!light || !renderer.shadowMap.enabled) return;
+  const casters: ThreePointShadowCaster[] = [];
+  root.traverse((object) => {
+    if (isPointCaster(object)) casters.push(object);
+  });
+  if (casters.length === 0) return;
+  if (!light.shadow.map) faceRenderer.prepareCube(renderer, light);
+  return faceRenderer.compileCasters(renderer, light, casters, camera);
+};
+
 export function createWorldPointShadows(budget: number) {
   const schedule = createPointShadowSchedule();
   const index = createPointCasterIndex();
@@ -633,6 +653,10 @@ export function createWorldPointShadows(budget: number) {
       retire(light);
     },
     renderShadows,
+    compile(renderer: THREE.WebGLRenderer, root: THREE.Object3D, camera: THREE.Camera) {
+      const light = pooledSlots.values().next().value;
+      return compileNewCasters(faceRenderer, light, renderer, root, camera);
+    },
     attach(scene: THREE.Scene) {
       if (attachedScene === scene) return;
       detach?.();

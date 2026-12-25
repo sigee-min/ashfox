@@ -31,7 +31,9 @@ const checkInitialPictures = async (ctx) => {
       `Picture of a later page fetched early: ${img.src}`,
     );
   ctx.check(
-    !fetched.some((url) => /\/viewer-|\.(?:glb|ktx2|wasm|world\.json)(?:\?|$)/u.test(url)),
+    !fetched.some((url) =>
+      /\/viewer-|(?:\.(?:glb|ktx2|wasm|jsonl|pack)|\/current\.json)(?:\?|$)/u.test(url),
+    ),
     'The list must not request the viewer or 3D files',
   );
   return pictures;

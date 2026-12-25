@@ -1,0 +1,25 @@
+//! The index and tile selection of a regional world (`spec/regionalIndex.ts`).
+//!
+//! Positions are blocks in X and Z and half-block ticks in Y. A host decides which tiles to show
+//! and when to load them, never what a tile holds. This module needs no renderer.
+
+mod arrays;
+mod index;
+mod movement;
+mod select;
+
+pub use arrays::{RegionalArrays, RegionalGlow, RegionalLayer, RegionalMaps, RegionalTextureArray};
+pub use index::{
+    REGIONAL_INDEX_FILE, REGIONAL_INDEX_FORMAT, REGIONAL_INTERIOR_HYSTERESIS_METERS,
+    REGIONAL_INTERIOR_LOAD_METERS, RegionalArchetype, RegionalArchetypeFile, RegionalBounds,
+    RegionalBox, RegionalClosing, RegionalDecoration, RegionalDrawRange, RegionalError,
+    RegionalExtent, RegionalFileRef, RegionalFlight, RegionalHeader, RegionalIndex,
+    RegionalInterior, RegionalLight, RegionalLightWhen, RegionalPlacement, RegionalPoint,
+    RegionalProp, RegionalRange, RegionalTileRecord, TileKey, read_regional_index,
+};
+pub use movement::{
+    REGIONAL_WALK_RADIUS, RegionalCell, RegionalFlightPose, RegionalGroundFn, RegionalPose,
+    RegionalWay, find_regional_way, plan_regional_walk, regional_flight_at, regional_life_share,
+    regional_pose_at,
+};
+pub use select::{RegionalRoots, select_regional_tiles};

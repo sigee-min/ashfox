@@ -1,28 +1,15 @@
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
 import { WORLD_AMBIENT_TUNING as tuning } from '../../../library/sdk/spec/ambient';
-import {
-  readWorldManifest,
-  type WorldAmbientEmitter,
-} from '../../../library/sdk/spec/worldManifest';
+import { type WorldAmbientEmitter } from '../../../library/sdk/spec/ambient';
+import { checkWorldWeather } from '../../../library/sdk/spec/ambientWire';
 import { createWorldParticlesController } from '../../../library/sdk/three/adapters/v185';
 import { ALL_STD_PRESETS } from '../support/worldparticles';
-import { WORLD_WIRE_FIXTURE } from './worldwirefix';
 
 const rain = { preset: 'rain', precipPreset: 'rain' };
 for (const row of [rain, { ...rain, precipKind: null }, { ...rain, precipKind: 'hail' }]) {
-  const weatherPresets = [{ precipKind: 'none' }, row];
-  const worldState = { weatherPresets };
-  const manifest = {
-    ...WORLD_WIRE_FIXTURE,
-    id: 'rain',
-    size: 128,
-    chunkSize: 64,
-    chunksPerAxis: 2,
-    chunks: [],
-    worldState,
-  };
-  assert.throws(() => readWorldManifest(manifest), /worldState\.weatherPresets\[1\].*precipKind/);
+  const worldState = { weatherPresets: [{ precipKind: 'none' }, row] };
+  assert.throws(() => checkWorldWeather(worldState), /worldState\.weatherPresets\[1\].*precipKind/);
 }
 
 const presets = {

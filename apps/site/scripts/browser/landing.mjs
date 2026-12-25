@@ -5,7 +5,9 @@ const threeRequests = ({ w }) =>
   w.performance
     .getEntriesByType('resource')
     .map(({ name }) => new URL(name).pathname)
-    .filter((name) => /viewer-|basis_transcoder|\.(?:glb|ktx2|world\.json)$/u.test(name));
+    .filter((name) =>
+      /viewer-|basis_transcoder|\.(?:glb|ktx2|jsonl|pack)$|\/current\.json$/u.test(name),
+    );
 
 const checkStaysStill = async (ctx) => {
   const { w, d, q, qa, until, check } = ctx;

@@ -5,22 +5,10 @@ export {
 export { LOOK_QUALITY_TIERS } from '../../../../packages/library/sdk/spec/look';
 import { THREE_V185_SHADERS } from '../../../../packages/library/sdk/three/adapters/v185/shaderAdapter';
 
-export { environment } from '../compiler/world/weather';
+export { environment } from '../../../library/sdk/spec/ambient';
 
 export * from '../../../../packages/library/sdk/spec/ambienceExports';
-export {
-  WORLD_MANIFEST_SCHEMA_VERSION,
-  WORLD_TIME_STAGES,
-  decodeWorldHeightBin,
-  readWorldManifest,
-  worldChunkFile,
-  worldNpcFile,
-  type WorldHeightBinFormat,
-  type WorldHeightField,
-  type WorldManifestWire,
-  type WorldNpcFileKind,
-  type WorldTimeStage,
-} from '../../../../packages/library/sdk/spec/worldManifest';
+export { WORLD_TIME_STAGES, type WorldTimeStage } from '../../../library/sdk/spec/timeStages';
 
 export {
   ASHFOX_WATER_COMPOSITE_LAYER,
@@ -38,9 +26,7 @@ export {
   type WorldAtmoStateInput,
 } from '../../../../packages/library/sdk/three/core/worldAtmoMath';
 export {
-  MAX_ASHFOX_EMISSIVE_LAYERS,
   computeUnderwaterBlend,
-  packTerrainEmissiveUniforms,
   sliceAtlasToArrayBuffer,
   type AshfoxTerrainArrayMeta,
   type AshfoxTerrainEmissiveLayer,

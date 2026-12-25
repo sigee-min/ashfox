@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { LOOK_QUALITY_TIERS, type LookQualityTier } from '../../spec/look';
 import { ASHFOX_WATER_COMPOSITE_LAYER, WORLD_WATER_DEFAULT_SETTINGS } from '../../spec/water';
-import type { ResolvedWater, WorldManifestWire } from '../../spec/worldManifest';
+import type { ResolvedWater } from '../../spec/waterWire';
 import { collectRootMeshes } from './helpers';
 import { WorldFrameClock } from './worldFrame';
 import type { AshfoxExportedWaterConfig, AshfoxWorldWaterEnv } from './worldTypes';
@@ -9,15 +9,10 @@ import {
   applyWaterEnvMap,
   applyWaterUniformConfig,
   createAshfoxWaterMaterial,
+  WATER_BODY_CAPACITY,
   waterMaterialForGeometry,
 } from './worldWater';
 import { createAshfoxUnderwaterController, type WaterGridBounds } from './worldUnderwater';
-
-type BeforeRenderHook = (
-  renderer: THREE.WebGLRenderer,
-  scene: THREE.Scene,
-  camera: THREE.Camera,
-) => void;
 
 type WaterEnvUpdate = Partial<AshfoxWorldWaterEnv> & {
   readonly envMap?: THREE.Texture | null;
@@ -125,7 +120,7 @@ export function readExportedWaterConfig(
     const raw = (m?.userData as { ashfoxWater?: Record<string, unknown> } | undefined)?.ashfoxWater;
     if (!raw || typeof raw !== 'object') continue;
     const out: Record<string, number> = {};
-    for (const k of ['bodyIndex', 'flowSpeed', 'godRayStrength', 'underwaterClarity'] as const) {
+    for (const k of ['flowSpeed', 'godRayStrength', 'underwaterClarity'] as const) {
       if (typeof raw[k] === 'number') out[k] = raw[k];
     }
     return out as AshfoxExportedWaterConfig;
@@ -133,7 +128,7 @@ export function readExportedWaterConfig(
   return undefined;
 }
 
-/** Reads the exported water config stored on a water mesh (preserving bodyIndex across material swaps). */
+/** Reads the exported water config stored on a water mesh, kept across material swaps. */
 export function readMeshWaterConfig(mesh: THREE.Mesh): AshfoxExportedWaterConfig | undefined {
   const cached = (mesh.userData as { ashfoxWaterConfig?: AshfoxExportedWaterConfig })
     .ashfoxWaterConfig;
@@ -141,17 +136,7 @@ export function readMeshWaterConfig(mesh: THREE.Mesh): AshfoxExportedWaterConfig
   return readExportedWaterConfig(mesh.material);
 }
 
-/** Resolves the `ResolvedWater` entry for a chunk water material from manifest `water[]`. */
-export function resolveWaterBody(
-  bodies: readonly ResolvedWater[] | undefined,
-  cfg?: AshfoxExportedWaterConfig,
-): ResolvedWater | undefined {
-  if (!bodies || bodies.length === 0) return undefined;
-  const idx = cfg?.bodyIndex ?? 0;
-  return bodies[idx] ?? bodies[0];
-}
-
-export function bindChunkWaterMeshes(
+export function bindWaterMeshes(
   root: THREE.Object3D,
   targetSet: Set<THREE.Mesh>,
   customMat: THREE.Material | null,
@@ -206,7 +191,6 @@ interface CameraTemporalState {
   readonly tmpDir: THREE.Vector3;
   hasPrev: boolean;
   valid: number;
-  frameOpen: boolean;
 }
 
 const createEnvMapSig = (): EnvMapSig => ({
@@ -307,7 +291,6 @@ const createCameraTemporal = (): CameraTemporalState => ({
   tmpDir: new THREE.Vector3(),
   hasPrev: false,
   valid: 0,
-  frameOpen: false,
 });
 
 const readCameraWorldPose = (
@@ -330,14 +313,11 @@ const stepCameraTemporal = (
   advanceFrame: boolean,
 ): number => {
   if (!camera || forceCut) {
-    state.frameOpen = false;
     state.hasPrev = Boolean(camera);
     if (camera) readCameraWorldPose(camera, state.pos, state.dir);
     state.valid = 0;
     return 0;
   }
-  const canWarm = advanceFrame || state.frameOpen;
-  state.frameOpen = false;
   readCameraWorldPose(camera, state.tmpPos, state.tmpDir);
   const cut =
     !state.hasPrev ||
@@ -350,7 +330,7 @@ const stepCameraTemporal = (
     state.valid = 0;
     return 0;
   }
-  if (!canWarm) return state.valid;
+  if (!advanceFrame) return state.valid;
   state.pos.copy(state.tmpPos);
   state.dir.copy(state.tmpDir);
   state.valid = Math.min(1, state.valid + 0.35);
@@ -440,26 +420,20 @@ const applyCloudFieldUniforms = (
   if (u.uCloudFieldReady) u.uCloudFieldReady.value = field.ready;
 };
 
-const syncCloudBodies = (
-  bodies: Map<number, WaterBodyEntry>,
+const syncCloud = (
+  entry: WaterEntry | undefined,
   lastEnv: MutableWaterEnv,
   cloudField: CloudFieldBinding,
   env: WaterEnvUpdate | undefined,
-  entry?: WaterBodyEntry,
+  attaching = false,
 ): void => {
   if (!env) return;
   mergeWaterEnv(lastEnv, env);
   const fieldChanged = resolveCloudField(cloudField, env);
-  if (entry) {
-    syncWaterCloudUniforms(entry.surface.uniforms, env);
-    if (cloudField.touched) applyCloudFieldUniforms(entry.surface.uniforms, cloudField);
-    if (!fieldChanged) return;
-  }
-  for (const { surface } of bodies.values()) {
-    if (surface === entry?.surface) continue;
-    if (!entry) syncWaterCloudUniforms(surface.uniforms, env);
-    if (fieldChanged) applyCloudFieldUniforms(surface.uniforms, cloudField);
-  }
+  if (!entry) return;
+  syncWaterCloudUniforms(entry.surface.uniforms, env);
+  if (attaching ? cloudField.touched : fieldChanged)
+    applyCloudFieldUniforms(entry.surface.uniforms, cloudField);
 };
 
 function syncWaterEnvUniforms(
@@ -491,15 +465,12 @@ function syncWaterEnvUniforms(
   syncEnvMapValidity(u, sig);
 }
 
-const markTemporalFrame = (state: CameraTemporalState, dt: number): void => {
-  if (dt > 0) state.frameOpen = true;
-};
-
 const setSurfaceTemporalValid = (surface: THREE.ShaderMaterial, valid: number): void => {
   if (surface.uniforms.uReflTemporalValid) surface.uniforms.uReflTemporalValid.value = valid;
 };
 
-interface WaterBodyEntry {
+/** The one surface of the water: every mesh draws it, and its vertices name their bodies. */
+interface WaterEntry {
   readonly surface: THREE.ShaderMaterial;
   readonly variants: Map<string, THREE.ShaderMaterial>;
   readonly envSig: EnvMapSig;
@@ -522,18 +493,17 @@ const pickCloudEnvReader = (
 ): (() => WaterEnvUpdate) | null => ('readCloudEnv' in env ? (env.readCloudEnv ?? null) : prev);
 
 const syncAttachCloud = (
-  bodies: Map<number, WaterBodyEntry>,
   lastEnv: MutableWaterEnv,
   cloudField: CloudFieldBinding,
-  entry: WaterBodyEntry,
+  entry: WaterEntry,
   readCloudEnv: (() => WaterEnvUpdate) | null,
 ): void => {
   const cloudEnv = readCloudEnv?.();
-  if (cloudEnv) syncCloudBodies(bodies, lastEnv, cloudField, cloudEnv, entry);
+  if (cloudEnv) syncCloud(entry, lastEnv, cloudField, cloudEnv, true);
   else if (cloudField.touched) applyCloudFieldUniforms(entry.surface.uniforms, cloudField);
 };
 
-const createWaterEnvState = (bodies: Map<number, WaterBodyEntry>, cam: CameraTemporalState) => {
+const createWaterEnvState = (current: () => WaterEntry | undefined, cam: CameraTemporalState) => {
   const lastEnv: MutableWaterEnv = {};
   const cloudField = createCloudFieldBinding();
   let hasEnv = false;
@@ -547,33 +517,30 @@ const createWaterEnvState = (bodies: Map<number, WaterBodyEntry>, cam: CameraTem
     mergeWaterEnv(lastEnv, env);
     const fieldChanged = resolveCloudField(cloudField, env);
     hasEnv = true;
+    if (aerialChanged) cam.valid = 0;
+    const entry = current();
+    if (!entry) return;
+    const { surface, envSig, aerial } = entry;
     if (aerialChanged) {
-      cam.valid = 0;
-      cam.frameOpen = false;
+      setSurfaceTemporalValid(surface, 0);
+      if (envStale) envSig.invalidated = true;
     }
-    for (const { surface, envSig, aerial } of bodies.values()) {
-      if (aerialChanged) {
-        setSurfaceTemporalValid(surface, 0);
-        if (envStale) envSig.invalidated = true;
-      }
-      syncWaterEnvUniforms(surface, env, envSig, aerial);
-      if (fieldChanged) applyCloudFieldUniforms(surface.uniforms, cloudField);
-    }
+    syncWaterEnvUniforms(surface, env, envSig, aerial);
+    if (fieldChanged) applyCloudFieldUniforms(surface.uniforms, cloudField);
   };
   return {
-    createSig: createEnvMapSig,
-    attach(entry: WaterBodyEntry): void {
+    attach(entry: WaterEntry): void {
       if (envStale && lastEnv.envMap) {
         entry.envSig.tex = lastEnv.envMap;
         entry.envSig.invalidated = true;
       }
       setSurfaceTemporalValid(entry.surface, cam.valid);
       syncWaterEnvUniforms(entry.surface, hasEnv ? lastEnv : undefined, entry.envSig, entry.aerial);
-      syncAttachCloud(bodies, lastEnv, cloudField, entry, readCloudEnv);
+      syncAttachCloud(lastEnv, cloudField, entry, readCloudEnv);
     },
     syncWetness: (rainIntensity: number, wetness: number, rippleTime: number): void => {
       syncEnv({ rainIntensity, wetness, rippleTime });
-      syncCloudBodies(bodies, lastEnv, cloudField, readCloudEnv?.());
+      syncCloud(current(), lastEnv, cloudField, readCloudEnv?.());
     },
     clear(): void {
       readCloudEnv = null;
@@ -587,40 +554,142 @@ const createWaterEnvState = (bodies: Map<number, WaterBodyEntry>, cam: CameraTem
   };
 };
 
-const groupMeshesByBody = (
+const createEntry = (
   meshes: Set<THREE.Mesh>,
-  fallbackCfg: AshfoxExportedWaterConfig | undefined,
-) => {
-  const groups = new Map<
-    number,
-    { readonly meshes: Set<THREE.Mesh>; cfg?: AshfoxExportedWaterConfig }
-  >();
-  for (const mesh of meshes) {
-    const cfg = readMeshWaterConfig(mesh) ?? fallbackCfg;
-    const bodyIndex = cfg?.bodyIndex ?? 0;
-    let group = groups.get(bodyIndex);
-    if (!group) {
-      group = { meshes: new Set(), cfg };
-      groups.set(bodyIndex, group);
-    }
-    group.meshes.add(mesh);
-    group.cfg ??= cfg;
-  }
-  return groups;
+  cfg: AshfoxExportedWaterConfig | undefined,
+  options: NonNullable<Parameters<typeof createAshfoxWaterMaterial>[2]>,
+): WaterEntry => {
+  const surface = createAshfoxWaterMaterial(meshes, cfg, {
+    ...options,
+    hasSkyExposure: false,
+    hasSkyAccess: false,
+    hasDepth: false,
+  });
+  return {
+    surface,
+    variants: new Map(),
+    envSig: createEnvMapSig(),
+    aerial: createAerialResetState(surface.uniforms),
+  };
 };
 
-const syncBodyTemporal = (
-  bodyMats: Map<number, WaterBodyEntry>,
+const checkBodyCount = (bodies: readonly ResolvedWater[]): void => {
+  if (bodies.length <= WATER_BODY_CAPACITY) return;
+  throw new Error(
+    `The world has ${bodies.length} water bodies; a water draw holds ${WATER_BODY_CAPACITY}.`,
+  );
+};
+
+/** Gives a mesh the variant of the surface that its geometry calls for. */
+const dressMesh = (mesh: THREE.Mesh, { surface, variants }: WaterEntry): THREE.ShaderMaterial => {
+  const cascade = Boolean(
+    (mesh.userData as { ashfoxIsCascadeWater?: boolean }).ashfoxIsCascadeWater,
+  );
+  const variant = waterMaterialForGeometry(surface, variants, mesh, cascade);
+  mesh.material = variant;
+  return variant;
+};
+
+const syncTemporal = (
+  entry: WaterEntry | undefined,
   state: CameraTemporalState,
   camera: THREE.Camera | undefined,
   forceCut: boolean,
   advanceFrame: boolean,
 ): void => {
   const valid = stepCameraTemporal(state, camera, forceCut, advanceFrame);
-  for (const { surface } of bodyMats.values()) setSurfaceTemporalValid(surface, valid);
+  if (entry) setSurfaceTemporalValid(entry.surface, valid);
 };
 
-function createWaterRegistryInternal(opts: {
+/** The surface the water meshes share, made when the first of them is drawn. */
+const createWaterSurface = (
+  opts: {
+    readonly bodies: readonly ResolvedWater[];
+    readonly worldFlowSpeed: number | undefined;
+    quality: LookQualityTier | undefined;
+  },
+  cam: CameraTemporalState,
+) => {
+  let entry: WaterEntry | undefined;
+  let { quality } = opts;
+  const envState = createWaterEnvState(() => entry, cam);
+  const { bodies, worldFlowSpeed } = opts;
+  return {
+    envState,
+    current: (): WaterEntry | undefined => entry,
+    draw(
+      meshes: Set<THREE.Mesh>,
+      cfg: AshfoxExportedWaterConfig | undefined,
+      time: number,
+    ): THREE.ShaderMaterial[] {
+      if (!entry) {
+        entry = createEntry(meshes, cfg, { resolved: bodies[0], quality, worldFlowSpeed });
+        envState.attach(entry);
+      }
+      const drawn = entry;
+      const { uniforms } = drawn.surface;
+      bodies.forEach((body, slot) =>
+        applyWaterUniformConfig(uniforms, cfg, body, worldFlowSpeed, slot),
+      );
+      uniforms.uTime!.value = time;
+      return [...meshes].map((mesh) => dressMesh(mesh, drawn));
+    },
+    setQuality(next: LookQualityTier): void {
+      quality = next;
+      const octaves = LOOK_QUALITY_TIERS[next].waterCausticOctaves;
+      if (entry) entry.surface.uniforms.uWaterCausticOctaves!.value = octaves;
+    },
+    setSubterraneanFactor(factor: number): void {
+      const uniform = entry?.surface.uniforms.uCameraSubterraneanFactor;
+      if (uniform) uniform.value = factor;
+    },
+    dispose(): void {
+      envState.clear();
+      if (!entry) return;
+      entry.surface.dispose();
+      for (const variant of entry.variants.values()) variant.dispose();
+      entry = undefined;
+    },
+  };
+};
+
+/** Gives the meshes the host's material or the surface's, and dries what no mesh draws any more. */
+const assignWaterMaterials = (
+  meshes: ReadonlySet<THREE.Mesh>,
+  activeMats: Set<THREE.ShaderMaterial>,
+  customMat: THREE.Material | null,
+  draw: () => readonly THREE.ShaderMaterial[],
+): void => {
+  const previous = [...activeMats];
+  activeMats.clear();
+  if (meshes.size > 0 && customMat) {
+    for (const mesh of meshes) mesh.material = customMat;
+    const shader = customMat as THREE.ShaderMaterial;
+    if (shader.isShaderMaterial && shader.uniforms?.uIsUnderwater) activeMats.add(shader);
+  } else if (meshes.size > 0) {
+    for (const material of draw()) activeMats.add(material);
+  }
+  for (const material of previous) {
+    if (!activeMats.has(material)) material.uniforms.uIsUnderwater!.value = 0;
+  }
+  for (const mesh of meshes) {
+    mesh.layers.enable(0);
+    mesh.layers.enable(ASHFOX_WATER_COMPOSITE_LAYER);
+  }
+};
+
+/** States on the scene how far under water its eye is, and since when. */
+const publishUnderwater = (scene: THREE.Scene, amount: number, time: number | undefined): void => {
+  const ud = scene.userData as {
+    __ashfoxUnderwater?: number;
+    __ashfoxUnderwaterTime?: number;
+  };
+  ud.__ashfoxUnderwater = amount;
+  if (time !== undefined) ud.__ashfoxUnderwaterTime = time;
+};
+
+/** The water surface, its variants, ripples and underwater state for every water mesh of a world. */
+export function createWaterSurfaceRegistry(opts: {
   readonly seaLevel?: number;
   readonly waterBodies?: readonly ResolvedWater[];
   readonly worldFlowSpeed?: number;
@@ -630,81 +699,32 @@ function createWaterRegistryInternal(opts: {
 }) {
   const meshes = new Set<THREE.Mesh>();
   const activeMats = new Set<THREE.ShaderMaterial>();
-  const bodyMats = new Map<number, WaterBodyEntry>();
   const camTemporal = createCameraTemporal();
   const underwater = createAshfoxUnderwaterController(undefined, opts.gridBounds);
   const time = new WorldFrameClock();
   const seaLevel = opts.seaLevel ?? 0;
-  let quality = opts.quality;
   let customMat: THREE.Material | null = null;
   let exportedCfg: AshfoxExportedWaterConfig | undefined;
-  let underwaterClarity =
-    opts.waterBodies?.[0]?.underwaterClarity ?? WORLD_WATER_DEFAULT_SETTINGS.underwaterClarity;
-  const envState = createWaterEnvState(bodyMats, camTemporal);
+  const bodies = opts.waterBodies ?? [];
+  checkBodyCount(bodies);
+  const water = createWaterSurface(
+    { bodies, worldFlowSpeed: opts.worldFlowSpeed, quality: opts.quality },
+    camTemporal,
+  );
 
   const adoptExportedConfig = (cfg: AshfoxExportedWaterConfig): void => {
     exportedCfg = cfg;
-    underwaterClarity =
-      resolveWaterBody(opts.waterBodies, cfg)?.underwaterClarity ??
-      cfg.underwaterClarity ??
-      WORLD_WATER_DEFAULT_SETTINGS.underwaterClarity;
   };
+  const clarityOf = (body: number): number =>
+    (bodies[body] ?? bodies[0])?.underwaterClarity ??
+    exportedCfg?.underwaterClarity ??
+    WORLD_WATER_DEFAULT_SETTINGS.underwaterClarity;
 
   const syncBinding = (): void => {
-    const hasMeshes = meshes.size > 0;
-    const prevMats = activeMats.size > 0 ? [...activeMats] : undefined;
-    activeMats.clear();
-    if (hasMeshes && customMat) {
-      for (const mesh of meshes) mesh.material = customMat;
-      const shader = customMat as THREE.ShaderMaterial;
-      if (shader.isShaderMaterial && shader.uniforms?.uIsUnderwater) activeMats.add(shader);
-    } else if (hasMeshes) {
-      const groups = groupMeshesByBody(meshes, exportedCfg);
-      for (const [bodyIndex, group] of groups) {
-        const cfg = group.cfg ?? { bodyIndex };
-        const resolved = resolveWaterBody(opts.waterBodies, cfg);
-        let entry = bodyMats.get(bodyIndex);
-        if (!entry) {
-          const surface = createAshfoxWaterMaterial(group.meshes, cfg, {
-            hasSkyExposure: false,
-            hasSkyAccess: false,
-            hasDepth: false,
-            resolved,
-            quality,
-            worldFlowSpeed: opts.worldFlowSpeed,
-          });
-          entry = {
-            surface,
-            variants: new Map(),
-            envSig: envState.createSig(),
-            aerial: createAerialResetState(surface.uniforms),
-          };
-          bodyMats.set(bodyIndex, entry);
-          envState.attach(entry);
-        }
-        const { surface, variants } = entry;
-        applyWaterUniformConfig(surface.uniforms, cfg, resolved, opts.worldFlowSpeed);
-        surface.uniforms.uTime!.value = time.value;
-        for (const mesh of group.meshes) {
-          const isCascade = Boolean(
-            (mesh.userData as { ashfoxIsCascadeWater?: boolean }).ashfoxIsCascadeWater,
-          );
-          const variant = waterMaterialForGeometry(surface, variants, mesh, isCascade);
-          mesh.material = variant;
-          activeMats.add(variant);
-        }
-      }
-    }
-    if (prevMats) {
-      for (const m of prevMats) {
-        if (!activeMats.has(m)) m.uniforms.uIsUnderwater!.value = 0;
-      }
-    }
-    for (const mesh of meshes) {
-      mesh.layers.enable(0);
-      mesh.layers.enable(ASHFOX_WATER_COMPOSITE_LAYER);
-    }
-    if (underwater.refreshMeshes(meshes, seaLevel)) opts.onShoreGridChange?.(hasMeshes);
+    assignWaterMaterials(meshes, activeMats, customMat, () =>
+      water.draw(meshes, exportedCfg, time.value),
+    );
+    if (underwater.refreshMeshes(meshes, seaLevel)) opts.onShoreGridChange?.(meshes.size > 0);
   };
 
   const api = {
@@ -717,31 +737,17 @@ function createWaterRegistryInternal(opts: {
       customMat = material;
       syncBinding();
     },
-    setQuality(next: LookQualityTier) {
-      quality = next;
-      const octaves = LOOK_QUALITY_TIERS[next].waterCausticOctaves;
-      for (const { surface } of bodyMats.values())
-        surface.uniforms.uWaterCausticOctaves!.value = octaves;
-    },
+    setQuality: water.setQuality,
     advanceTime(dt: number) {
       time.advance(dt);
-      const t = time.value;
-      if (!customMat && bodyMats.size > 0) {
-        for (const { surface } of bodyMats.values()) surface.uniforms.uTime!.value = t;
-        return;
-      }
-      const customTime = (customMat as THREE.ShaderMaterial | null)?.uniforms?.uTime;
-      if (customTime && meshes.size > 0) customTime.value = t;
+      const custom = customMat as THREE.ShaderMaterial | null;
+      const drawn = custom ? (meshes.size > 0 ? custom : undefined) : water.current()?.surface;
+      const clock = drawn?.uniforms?.uTime;
+      if (clock) clock.value = time.value;
     },
-    syncWetness: envState.syncWetness,
-    syncEnv: envState.syncEnv,
-    setSubterraneanFactor(subFactor: number) {
-      for (const { surface } of bodyMats.values()) {
-        if (surface.uniforms.uCameraSubterraneanFactor) {
-          surface.uniforms.uCameraSubterraneanFactor.value = subFactor;
-        }
-      }
-    },
+    syncWetness: water.envState.syncWetness,
+    syncEnv: water.envState.syncEnv,
+    setSubterraneanFactor: water.setSubterraneanFactor,
     updateUnderwater(
       scene: THREE.Scene,
       camera?: THREE.Camera,
@@ -749,145 +755,17 @@ function createWaterRegistryInternal(opts: {
       forceCut = false,
       advanceFrame = false,
     ): number {
-      syncBodyTemporal(bodyMats, camTemporal, camera, forceCut, advanceFrame);
-      const uw = underwater.updateUnderwater(scene, camera, activeMats, underwaterClarity);
-      if (camera) {
-        const ud = scene.userData as {
-          __ashfoxUnderwater?: number;
-          __ashfoxUnderwaterTime?: number;
-        };
-        ud.__ashfoxUnderwater = uw;
-        if (writeTime) ud.__ashfoxUnderwaterTime = time.value;
-      }
+      syncTemporal(water.current(), camTemporal, camera, forceCut, advanceFrame);
+      const uw = underwater.updateUnderwater(scene, camera, activeMats, clarityOf);
+      if (camera) publishUnderwater(scene, uw, writeTime ? time.value : undefined);
       return uw;
     },
     dispose(scene?: THREE.Scene | null) {
-      envState.clear();
       underwater.dispose(scene);
       meshes.clear();
       activeMats.clear();
-      for (const { surface, variants } of bodyMats.values()) {
-        surface.dispose();
-        for (const variant of variants.values()) variant.dispose();
-        variants.clear();
-      }
-      bodyMats.clear();
+      water.dispose();
     },
   };
-  return {
-    api,
-    openTemporalFrame: (dt: number) => markTemporalFrame(camTemporal, dt),
-    releaseUnderwater: (next: THREE.Scene | null) => {
-      underwater.updateUnderwater(next, undefined, activeMats, underwaterClarity);
-    },
-  };
-}
-
-/** Single-authority water surface, variant, ripple, and underwater registry shared by worlds and standalone mounts. */
-export function createWaterSurfaceRegistry(
-  opts: Parameters<typeof createWaterRegistryInternal>[0],
-) {
-  return createWaterRegistryInternal(opts).api;
-}
-
-function setSceneHook(scene: THREE.Scene | null, hook: BeforeRenderHook, add: boolean): void {
-  if (!scene) return;
-  const ud = scene.userData as { __ashfoxBeforeRender?: BeforeRenderHook[] };
-  if (add) {
-    (ud.__ashfoxBeforeRender ??= []).push(hook);
-    return;
-  }
-  const idx = ud.__ashfoxBeforeRender?.indexOf(hook) ?? -1;
-  if (idx >= 0) ud.__ashfoxBeforeRender!.splice(idx, 1);
-}
-
-/** Mounts AAA WorldWaterShader onto `*_water` meshes with Snell/Rayleigh optics. */
-export function mountAshfoxWorldWater(
-  root?: THREE.Object3D,
-  opts?: { readonly quality?: LookQualityTier },
-): {
-  update(dt: number, env?: WaterEnvUpdate): void;
-  prepareCamera(scene: THREE.Scene, camera: THREE.Camera): void;
-  dispose(): void;
-} {
-  const udRoot = root?.userData as
-    | {
-        worldMeta?: Partial<Pick<WorldManifestWire, 'seaLevel' | 'water' | 'waterFlowSpeed'>>;
-        __ashfoxWaterMountChunk?: (chunk: THREE.Object3D) => void;
-      }
-    | undefined;
-  const {
-    api: registry,
-    openTemporalFrame,
-    releaseUnderwater,
-  } = createWaterRegistryInternal({
-    seaLevel: udRoot?.worldMeta?.seaLevel,
-    waterBodies: udRoot?.worldMeta?.water,
-    worldFlowSpeed: udRoot?.worldMeta?.waterFlowSpeed,
-    quality: opts?.quality,
-  });
-  let disposed = false;
-  let hookScene: THREE.Scene | null = null;
-  const syncScene = (): void => {
-    let next: THREE.Scene | null = null;
-    for (let cur: THREE.Object3D | null | undefined = root; cur; cur = cur.parent) {
-      if ((cur as THREE.Scene).isScene) {
-        next = cur as THREE.Scene;
-        break;
-      }
-    }
-    if (next === hookScene) return;
-    setSceneHook(hookScene, runBeforeRender, false);
-    setSceneHook((hookScene = next), runBeforeRender, true);
-    releaseUnderwater(next);
-  };
-  const reconcileRoot = (): void => {
-    if (!root || disposed) return;
-    let seen = 0;
-    let dirty = false;
-    root.traverse((obj) => {
-      if (!isWorldWaterMesh(obj)) return;
-      seen += 1;
-      if (!registry.meshes.has(obj)) dirty = true;
-    });
-    if (!dirty && seen === registry.meshes.size) return;
-    const next = new Set<THREE.Mesh>();
-    bindChunkWaterMeshes(root, next, null, registry.adoptExportedConfig);
-    registry.meshes.clear();
-    for (const mesh of next) registry.meshes.add(mesh);
-    registry.syncBinding();
-    if (registry.meshes.size === 0) releaseUnderwater(null);
-  };
-  const prepareCamera = (scene: THREE.Scene, camera: THREE.Camera): void => {
-    if (disposed) return;
-    reconcileRoot();
-    if (registry.meshes.size > 0) registry.updateUnderwater(scene, camera, true);
-  };
-  const runBeforeRender: BeforeRenderHook = (_renderer, scene, camera) =>
-    prepareCamera(scene, camera);
-  const mountChunk = () => {
-    reconcileRoot();
-    if (!hookScene) syncScene();
-  };
-  reconcileRoot();
-  if (udRoot) udRoot.__ashfoxWaterMountChunk = mountChunk;
-  syncScene();
-  return {
-    update(dt, env) {
-      if (disposed || !(dt >= 0)) return;
-      reconcileRoot();
-      registry.advanceTime(dt);
-      openTemporalFrame(dt);
-      registry.syncEnv(env);
-      syncScene();
-    },
-    prepareCamera,
-    dispose() {
-      if (disposed) return;
-      disposed = true;
-      if (udRoot?.__ashfoxWaterMountChunk === mountChunk) delete udRoot.__ashfoxWaterMountChunk;
-      setSceneHook(hookScene, runBeforeRender, false);
-      registry.dispose(hookScene);
-    },
-  };
+  return api;
 }

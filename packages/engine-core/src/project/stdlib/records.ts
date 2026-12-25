@@ -4,7 +4,7 @@ import { resolveImportPath } from './resolve';
 import { choices, compareText, suggestionText } from '@ashfox/internal-contracts';
 import type { TypedDesign } from '../program/syntax/schemas';
 import { parseLexedProgram } from '../program/syntax/blockParser';
-import { lexProgramSource } from '../program/syntax/lex';
+import { lexProgramSource, startsForwardExport } from '../program/syntax/lex';
 import { readProvenanceEntry, writeProvenanceEntry } from '../source/cache';
 import { parseFailureError, SourceFailureError, sourceLocation } from '../source/failure';
 
@@ -46,6 +46,18 @@ const rejectRecord: Reject = (file, span, expected, actual) => {
     },
   ]);
 };
+/** The tokens of a module without its forwarded exports, which the block grammar does not read. */
+const withoutForwards = (lexical: ReturnType<typeof lexProgramSource>) => {
+  let forward = false;
+  const tokens = lexical.tokens.filter((token, at) => {
+    forward ||= startsForwardExport(lexical.tokens, at);
+    if (!forward) return true;
+    forward = token.value !== ';';
+    return false;
+  });
+  return { ...lexical, tokens };
+};
+
 export const readRecordModule = (
   file: string,
   source: string,
@@ -53,7 +65,7 @@ export const readRecordModule = (
   context?: { unitKey: string },
   lexical = lexProgramSource(source),
 ) => {
-  const parsed = parseLexedProgram(lexical, source, file);
+  const parsed = parseLexedProgram(withoutForwards(lexical), source, file);
   if (parsed.diagnostics.length) throw parseFailureError(file, parsed.diagnostics);
   const statements = parsed.file!.top.block.statements;
   const { designs, typedDesigns, checks } = extractExportedDesignData(
@@ -82,7 +94,7 @@ export interface RecordScope {
   readonly module: (file: string) => RecordModule | undefined;
 }
 
-export const floraKey = (file: string, id: string) => file + '#' + id;
+const floraKey = (file: string, id: string) => file + '#' + id;
 const collect = (bySchema: Entries, file: string, unit: RecordModule) => {
   for (const [id, design] of unit.typedDesigns) {
     const entries = bySchema.get(design.schema) ?? new Map<string, RecordEntry<SchemaId>>();

@@ -10,7 +10,7 @@ const selectPrimaryRelPath = (asset: CatalogAsset, rels: readonly string[]): str
     case 'pack':
       return rels.includes('game-assets/manifest.json') ? 'manifest.json' : undefined;
     case 'world':
-      return findExactOrSuffix(rels, `${asset.id}.world.json`, '.world.json');
+      return rels.find((rel) => rel === 'current.json');
     case 'model':
       return (
         findExactOrSuffix(rels, `${asset.id}.glb`, '.glb') ??

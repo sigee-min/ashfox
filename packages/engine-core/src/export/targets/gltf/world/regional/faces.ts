@@ -1,0 +1,205 @@
+/**
+ * One axis-aligned face of the voxel grid. Faces are given in columns along X and Z and in ticks
+ * along Y; positions come out in metres from the centre of the tile.
+ */
+import {
+  REGIONAL_SIDES,
+  REGIONAL_WATER_BODY_SCALE,
+} from '../../../../../../../library/sdk/spec/regionalIndex';
+import type {
+  RegionalSide,
+  RegionalTileRecord,
+} from '../../../../../../../library/sdk/spec/regionalIndex';
+import {
+  createTerrainMeshBuffers,
+  packWaterDepth,
+  pushQuadDepth,
+  pushQuadFlat,
+} from '../worldBuffer';
+import { pushTerrainQuad } from '../worldBuffer';
+import { WATER_OCEAN } from '../../../../../compiler/world/regions';
+import type { GreedyMeshBuffers, TerrainMeshBuffers } from '../worldBuffer';
+import { aoQuadUv1 } from '../worldTerrainAo';
+import type { Bake } from './bake';
+import type { RegionalLayers } from './types';
+
+export interface MeshSpec {
+  /** Blocks per column. */
+  readonly cell: number;
+  readonly blockMeters: number;
+  /** World block of the first column of the tile. */
+  readonly originX: number;
+  readonly originZ: number;
+  readonly floorTick: number;
+  readonly soilDepthTicks: number;
+  readonly layers: RegionalLayers;
+  /** Corner contact shade, which needs columns around the tile. */
+  readonly contact: boolean;
+  readonly waterKinds: readonly number[];
+}
+
+export interface TileMesh {
+  readonly spec: MeshSpec;
+  /** Columns per side. */
+  readonly side: number;
+  readonly bake: Bake;
+  readonly terrain: TerrainMeshBuffers;
+  /** The water of every body. */
+  readonly water: GreedyMeshBuffers;
+  /** Ground faces that are held back, to end the index list side by side. */
+  readonly closing: Readonly<Record<RegionalSide, Closing[]>>;
+}
+
+interface Closing {
+  readonly face: Face;
+  readonly layer: number;
+}
+
+/** The longest face, in metres, whose texture coordinates still fit their encoding. */
+const UV_REACH = 254;
+
+export const maxRunOf = (spec: MeshSpec): number =>
+  Math.max(1, Math.floor(UV_REACH / (spec.cell * spec.blockMeters)));
+
+export const createTileMesh = (spec: MeshSpec, side: number, bake: Bake): TileMesh => ({
+  spec,
+  side,
+  bake,
+  terrain: createTerrainMeshBuffers(),
+  water: {
+    positions: [],
+    normals: [],
+    uvs: [],
+    uv1: [],
+    depth: [],
+    colors: [],
+    skipColors: true,
+    indices: [],
+  },
+  closing: { east: [], west: [], south: [], north: [] },
+});
+
+export type Facing = 'up' | 'down' | 'east' | 'west' | 'south' | 'north';
+
+/** `a` runs along X, or along Z for east and west; `b` along Z for up and down, else along Y. */
+export interface Face {
+  readonly facing: Facing;
+  /** The plane: ticks for up and down, else columns. */
+  readonly at: number;
+  readonly a0: number;
+  readonly a1: number;
+  readonly b0: number;
+  readonly b1: number;
+}
+
+const NORMALS: Record<Facing, readonly [number, number, number]> = {
+  up: [0, 1, 0],
+  down: [0, -1, 0],
+  east: [1, 0, 0],
+  west: [-1, 0, 0],
+  south: [0, 0, 1],
+  north: [0, 0, -1],
+};
+
+const fraction = (value: number): number => value - Math.floor(value);
+
+interface Quad {
+  readonly corners: readonly number[];
+  readonly uvs: readonly number[];
+}
+
+/** Counter-clockwise corners seen from outside, with texture coordinates that join across faces. */
+const quadOf = ({ spec, side }: TileMesh, face: Face): Quad => {
+  const { cell, blockMeters, originX, originZ } = spec;
+  const step = cell * blockMeters;
+  const half = (side * step) / 2;
+  const x = (column: number) => column * step - half;
+  const y = (tick: number) => (tick * blockMeters) / 2;
+  const { facing, at, a0, a1, b0, b1 } = face;
+  if (facing === 'up' || facing === 'down') {
+    const u = fraction(originX * blockMeters + a0 * step);
+    const v = fraction(originZ * blockMeters + b0 * step);
+    const w = (a1 - a0) * step;
+    const h = (b1 - b0) * step;
+    const top = y(at);
+    const [p, q, r, s] = [x(a0), x(a1), x(b0), x(b1)];
+    return facing === 'up'
+      ? {
+          corners: [p, top, r, p, top, s, q, top, s, q, top, r],
+          uvs: [u, v, u, v + h, u + w, v + h, u + w, v],
+        }
+      : {
+          corners: [p, top, r, q, top, r, q, top, s, p, top, s],
+          uvs: [u, v, u + w, v, u + w, v + h, u, v + h],
+        };
+  }
+  const alongZ = facing === 'east' || facing === 'west';
+  const mirrored = facing === 'east' || facing === 'north';
+  const origin = (alongZ ? originZ : originX) * blockMeters;
+  const u = fraction(mirrored ? -(origin + a1 * step) : origin + a0 * step);
+  const v = fraction(-y(b1));
+  const w = (a1 - a0) * step;
+  const h = y(b1) - y(b0);
+  const [from, to] = mirrored ? [x(a1), x(a0)] : [x(a0), x(a1)];
+  const plane = x(at);
+  const point = (along: number, height: number) =>
+    alongZ ? [plane, height, along] : [along, height, plane];
+  return {
+    corners: [
+      ...point(from, y(b0)),
+      ...point(to, y(b0)),
+      ...point(to, y(b1)),
+      ...point(from, y(b1)),
+    ],
+    uvs: [u, v + h, u + w, v + h, u + w, v, u, v],
+  };
+};
+
+const OPEN = [1, 1, 1, 1] as const;
+
+/** Faces of one class are lit alike and may merge; class 0 is lit unevenly and merges with none. */
+export const lightClass = (mesh: TileMesh, face: Face): number =>
+  mesh.bake.classOf(quadOf(mesh, face).corners, NORMALS[face.facing]);
+
+/** A face of ground, wall or roof; `shade` is the contact light of its corners, 1 for open. */
+export const solidFace = (
+  mesh: TileMesh,
+  face: Face,
+  layer: number,
+  shade: readonly [number, number, number, number] = OPEN,
+): void => {
+  const { corners, uvs } = quadOf(mesh, face);
+  const [a, b, c, d] = shade;
+  const uv1 = aoQuadUv1(a, b, c, d, layer);
+  const normal = NORMALS[face.facing];
+  const { bake, terrain } = mesh;
+  const flip = a + c < b + d;
+  const lit = [0, 1, 2, 3].map((vertex) => bake.corner(corners, vertex * 3, normal));
+  for (const { light } of lit) bake.append(light, terrain.lightBake!);
+  const sky = lit.map((corner) => corner.sky);
+  const rain = Math.min(...lit.map((corner) => corner.rain));
+  pushTerrainQuad(terrain, corners, normal, uvs, uv1, flip, sky, rain);
+};
+
+/** A face of water `depth` metres deep; its vertices name the body of its kind. */
+export const waterFace = (mesh: TileMesh, face: Face, depth: number, kind: number): void => {
+  const body = mesh.spec.waterKinds.indexOf(kind);
+  if (body < 0) throw new Error(`Water of kind ${kind} has no body in the scene.`);
+  const { corners, uvs } = quadOf(mesh, face);
+  const packed = packWaterDepth(depth, Number(kind === WATER_OCEAN));
+  const v = body / REGIONAL_WATER_BODY_SCALE;
+  pushQuadFlat(mesh.water, corners, NORMALS[face.facing], uvs);
+  mesh.water.uv1!.push(0, v, 0, v, 0, v, 0, v);
+  pushQuadDepth(mesh.water, packed, packed, packed, packed);
+};
+
+/** Appends the closing walls after all other ground, and says where each side of them stands. */
+export const appendClosing = (mesh: TileMesh): RegionalTileRecord['closing'] => {
+  const { indices } = mesh.terrain;
+  const [east, west, south, north] = REGIONAL_SIDES.map((side) => {
+    const first = indices.length;
+    for (const { face, layer } of mesh.closing[side]) solidFace(mesh, face, layer);
+    return { first, count: indices.length - first };
+  });
+  return { east: east!, west: west!, south: south!, north: north! };
+};

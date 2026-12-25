@@ -1,13 +1,13 @@
 import { parseHexRgbBytes } from '../../../../textures/color';
-import type { WorldProduct } from '../../../../compiler/world/contract';
 import { SourceFailureError } from '../../../../project/source/failure';
 import {
   isLeafSurface,
   leafBindings,
   surfaceIndex,
   surfaceOf,
+  type SurfaceCatalog,
+  type WorldSurface,
 } from '../../../../compiler/surface/surfaceLookup';
-export { surfaceOf };
 import { compareText } from '@ashfox/internal-contracts';
 import { layerMetadata, resolveLayer } from '../../../../compiler/surface/layer';
 import {
@@ -15,14 +15,18 @@ import {
   hasMasonryCapSurface,
   masonryCapTileId,
 } from '../../../../textures/surface/materials/shared';
+export { surfaceOf };
 
-import { DEFAULT_ASHFOX_SETTINGS, type TerrainTilePx } from '../../../../settings';
+import { MAX_SURFACE_TILE_PX } from '../../../../../../../packages/library/sdk/spec/surface';
+import type { TerrainTilePx } from '../../../../settings';
 import { terrainAtlasSpec } from './worldAtlasSpec';
 
-type Catalog = Pick<WorldProduct, 'id' | 'surfaces'> & Partial<Pick<WorldProduct, 'heightfield'>>;
-type Surface = WorldProduct['surfaces'][number];
-export const trimSurfaceLayer = (world: Catalog, id: string) => sourceTable(world).index(id);
-
+type Catalog = SurfaceCatalog & {
+  readonly heightfield?: {
+    readonly biomeProfiles: readonly { readonly strata?: readonly string[] }[];
+  };
+};
+type Surface = WorldSurface;
 const projectMetadata = (records: readonly Surface[], indices: ReadonlyMap<string, number>) => {
   const layers = Object.freeze(
     records.map((record) => Object.freeze(layerMetadata(record, indices))),
@@ -170,7 +174,7 @@ const buildSourceTable = (world: Catalog) => {
     // Draft source-slot grid only needs cols/rows; packed atlases still enforce MAX_SURFACE_ATLAS_PX.
     draftSpec: (() => {
       const { cols, rows } = terrainAtlasSpec(16, records.length);
-      const tilePx = DEFAULT_ASHFOX_SETTINGS.world.terrainTilePx;
+      const tilePx = MAX_SURFACE_TILE_PX;
       return {
         tilePx,
         gutterPx: 0,

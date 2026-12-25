@@ -1,0 +1,13 @@
+ashfox 1
+// Ambient sound for world.audio. A rule plays where all of its conditions hold.
+module beds {
+  import "std/core/ambience/presets" as sounds;
+
+  export audio sea_coast {
+    rule surf { preset = sounds.OceanSurf; near_water = 24m; }
+    rule birds { preset = sounds.ForestBirds; stages = [day]; space = outside; }
+    rule insects { preset = sounds.MeadowInsects; stages = [dusk]; space = outside; }
+    rule night_wind { preset = sounds.NightWind; stages = [night]; space = outside; }
+    rule hearth { preset = sounds.HearthFire; space = inside; }
+  }
+}

@@ -24,8 +24,7 @@ import {
 } from '../../project/stdlib/records';
 import { readProvenanceEntry } from '../../project/source/cache';
 import { resolveImportPath } from '../../project/stdlib/resolve';
-import { WorldInputError } from '../../project/world';
-import { failWorld, failWorldImport } from '../../project/world/parseSpec';
+import { failWorld, failWorldImport, WorldInputError } from '../../project/world/failure';
 import { ImportDepth } from '../directory/imports';
 
 /** Convert a standard preset ID to its exported design name. Empty segments contribute nothing. */

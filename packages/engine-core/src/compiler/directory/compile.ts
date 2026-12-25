@@ -3,6 +3,7 @@ import { compareText, diagnosticDetails } from '@ashfox/internal-contracts';
 import type { ResolvedCamera } from '../../../../../packages/library/sdk/spec/camera';
 import type { ResolvedLook } from '../../../../../packages/library/sdk/spec/look';
 import { canonicalJsonString } from '../../canonicalJson';
+import { joinPackagePath } from '../../project/directory/closure';
 import type { DirectoryFile, DirectoryWorkspace } from '../../project/directory/contract';
 import { validateAssetDeclarations } from '../../project/directory/declarations';
 import { inputFailures } from '../../project/source/failure';
@@ -13,6 +14,7 @@ import {
   type Sha256Digest,
   type WorkspaceCueModelTarget,
 } from '../../project/workspace';
+import { readWorldPackImports } from '../../project/world/intent';
 import { sha256Digest } from '../../provenance/digest';
 import type { AshfoxSettingsOverride } from '../../settings';
 import type { BedrockParticlePack } from '../../vfx/bedrock';
@@ -24,33 +26,34 @@ import { createPresetLookResolver, resolveLook } from '../look/resolve';
 import type { SpriteProduct } from '../sprite/contract';
 import type { StructureAuditEvaluator, StructureProduct } from '../structure/contract';
 import { compileModels, type ModelCompileFailure, type ModelCompileProduct } from './models';
+import { readPackModule } from './packWorkspace';
 import { compilePreparedSound, prepareSoundGraph } from './sound';
 import { compileWorkspaceSprite } from './sprite';
 import { compileDirectoryStructure } from './structure';
 import { compileDirectoryVfx, vfxExportWarnings } from './vfx';
 import {
   assertSoundWorkspaceBudget,
-  cameraPath,
-  collectHookModuleClosure,
   compileFailure,
   computeDirectoryBuildIdentity,
   createDirectoryWorkspaceCache,
   createSpriteWorkspaceCache,
   directoryCompilationExportsCheck,
-  entryKey,
   entryTopKind,
   prepareWorkspaceInputs,
-  previewCamera,
-  resolveDirectoryHooks,
   sortDirectoryProducts,
   type DirectoryCompilationOf,
-  type DirectoryEntry,
-  type DirectoryFailure,
   type DirectoryResources,
   type DirectoryWarning,
   type EntryProductBase,
-  type FilesByPath,
 } from './workspace';
+import { cameraPath, previewCamera } from './cameraLookup';
+import { entryKey, type DirectoryEntry } from './units';
+import {
+  collectHookModuleClosure,
+  resolveDirectoryHooks,
+  type DirectoryFailure,
+  type FilesByPath,
+} from './units';
 
 export { computeDirectoryBuildIdentity };
 
@@ -77,7 +80,7 @@ export type NonWorldDirectoryProduct = EntryProductBase &
       }
   );
 
-export interface WorldPipelineHooks<TW extends EntryProductBase & { readonly kind: 'world' }> {
+interface WorldPipelineHooks<TW extends EntryProductBase & { readonly kind: 'world' }> {
   readonly planEntry: (
     entry: DirectoryEntry,
     prep: ReturnType<typeof prepareWorkspaceInputs>,
@@ -101,7 +104,7 @@ interface EntryLoopOutput<TW extends EntryProductBase & { readonly kind: 'world'
   readonly extraFiles: Map<string, DirectoryFile>;
 }
 
-const validateEntryDeclarations = (
+export const validateEntryDeclarations = (
   kind: 'sprite' | 'sound' | 'structure' | 'vfx' | 'world',
   id: string,
   outputs: Parameters<typeof validateAssetDeclarations>[1],
@@ -270,6 +273,23 @@ const compileNonModelProduct = <TW extends EntryProductBase & { readonly kind: '
   };
 };
 
+/**
+ * A declared pack module that no entry reached is not part of the model graph: the pack reader
+ * checks it, and it is then the orphan that any unreached module is.
+ */
+const unreachedPacks = (
+  prep: ReturnType<typeof prepareWorkspaceInputs>,
+  reached: ReadonlySet<string>,
+) =>
+  prep.config.packages.flatMap(({ name, root, manifest }) =>
+    manifest.modules.flatMap(({ subpath, path }) => {
+      const file = joinPackagePath(root, path);
+      const source = prep.filesByPath.get(file)?.source;
+      if (source === undefined || reached.has(file)) return [];
+      return readWorldPackImports(source, file) ? [{ file, id: `${name}:${subpath}` }] : [];
+    }),
+  );
+
 const evaluateCueLinks = <TW extends EntryProductBase & { readonly kind: 'world' }>(
   config: DirectoryWorkspace,
   products: readonly (NonWorldDirectoryProduct | TW)[],
@@ -394,6 +414,30 @@ export const compileDirectoryPipeline = <
   const output = runNonModelEntries(prep, evaluateStructureAudit, worldHooks);
   if ('ok' in output) return output;
   const { config, effectiveSettings, effectiveFiles, filesByPath } = prep;
+  const orphans = unreachedPacks(
+    prep,
+    new Set([
+      ...output.nonModelPaths,
+      ...output.structureCustomPaths,
+      ...collectHookModuleClosure(
+        output.modelEntries.map((entry) => entry.path),
+        filesByPath,
+        config.packages,
+      ),
+    ]),
+  );
+  if (orphans.length > 0) {
+    const source = { configuration, files, evaluateStructureAudit, settings };
+    for (const { file } of orphans) {
+      readPackModule({ ...source, virtualLibraries: virtualLibraries ?? new Map() }, file);
+    }
+    const diagnostics = orphans.map(({ file, id }) => ({
+      code: 'workspace.module.orphan',
+      file,
+      message: `Declared module "${id}" is unreachable from every asset entry.`,
+    }));
+    return { ok: false, diagnostics };
+  }
   const modelFailure = worldHooks
     ? worldHooks.compileModelsWithWorlds(config, effectiveFiles, filesByPath, output, prep)
     : compileModels(config, effectiveFiles, filesByPath, output, prep);

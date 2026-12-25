@@ -53,8 +53,10 @@ interface StandaloneVisitState {
 const assertChildKind = (childKind: string, parentKind: string, target: string): void => {
   const valid =
     childKind === 'module' ||
-    (parentKind === 'world' && (childKind === 'structure' || childKind === 'model')) ||
-    ((parentKind === 'structure' || parentKind === 'module') && childKind === 'model');
+    // A pack module exports structure and model files, as a world may name them itself.
+    ((parentKind === 'world' || parentKind === 'module') &&
+      (childKind === 'structure' || childKind === 'model')) ||
+    (parentKind === 'structure' && childKind === 'model');
   if (!valid) throw new BuildFailure('source.import', 'Expected module: ' + target);
 };
 

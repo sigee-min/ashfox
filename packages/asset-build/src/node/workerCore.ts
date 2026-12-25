@@ -1,7 +1,6 @@
 import { parentPort } from 'node:worker_threads';
 import { compileSoundRecipe, type SoundProduct } from '@ashfox/audio-core';
 import type {
-  WorldModelBinding,
   AshfoxSettingsOverride,
   DirectoryFile,
   GlbPerformanceMetrics,
@@ -10,19 +9,12 @@ import type {
   WorkspaceCueModelTarget,
   WorkspaceEntrySelector,
 } from '@ashfox/engine-core/exports/nonWorld';
-import type {
-  BuildWorldSidecarReply,
-  BuildWorldSidecarTaskInput,
-  WorldImportOwner,
-  WorldImportSources,
-  WorldSidecarTaskRunner,
-} from './worldImports';
-export type { WorldSidecarTaskRunner };
 import {
   BuildFailure,
   type Artifact,
   type FailureDiagnostic,
   type MetadataByKind,
+  type DiskCacheContext,
 } from '../bundle/contract';
 import type { DeliveryTarget, ProductKind } from '../bundle/delivery/contract';
 import { assertSoundGate } from '../bundle/delivery/sound';
@@ -73,14 +65,16 @@ export type NonWorldWorkerTaskInput =
 
 export interface BuildWorldTaskInput extends TargetTaskBase {
   readonly kind: 'build-world';
+  readonly entry: WorkspaceEntrySelector;
+  readonly entryPath: string;
   readonly settings?: AshfoxSettingsOverride;
-  readonly chunkWorkers?: number;
+  readonly cache: DiskCacheContext;
+  readonly tileWorkers: number;
 }
 
-export type EntryWorkerTaskInput =
-  NonWorldWorkerTaskInput | BuildWorldTaskInput | BuildWorldSidecarTaskInput;
+export type EntryWorkerTaskInput = NonWorldWorkerTaskInput | BuildWorldTaskInput;
 
-type WorkerBuildKind = Exclude<ProductKind, 'sound' | 'world'>;
+type WorkerBuildKind = Exclude<ProductKind, 'sound'>;
 
 type BuildEntryReply = {
   readonly [K in WorkerBuildKind]: {
@@ -93,19 +87,6 @@ type BuildEntryReply = {
     readonly targets: readonly TargetOutput[];
   };
 }[WorkerBuildKind];
-
-export interface WorldImportsEvent {
-  readonly models: readonly WorldModelBinding[];
-  readonly structures: readonly string[];
-  readonly entryImports: WorldImportOwner['source']['entryImports'];
-}
-
-export interface BuildWorldReply extends WorldImportsEvent {
-  readonly kind: 'build-world';
-  readonly productKind: 'world';
-  readonly metadata: MetadataByKind['world'];
-  readonly targets: readonly { readonly targetName: string; readonly files: readonly Artifact[] }[];
-}
 
 export type NonWorldWorkerTaskResult =
   | {
@@ -123,39 +104,9 @@ export type NonWorldWorkerTaskResult =
     }
   | BuildEntryReply;
 
-export type EntryWorkerTaskResult =
-  NonWorldWorkerTaskResult | BuildWorldReply | BuildWorldSidecarReply;
-
-export type WorldNpcCompilerFactory = (
-  signal?: AbortSignal,
-  runSidecar?: WorldSidecarTaskRunner,
-) => (
-  world: WorldImportOwner,
-  models: readonly WorldModelBinding[],
-  sources: WorldImportSources,
-) => Promise<readonly Artifact[]>;
-
-export type WorldStructureCompilerFactory = (
-  signal?: AbortSignal,
-  runSidecar?: WorldSidecarTaskRunner,
-) => (
-  world: WorldImportOwner,
-  structureIds: readonly string[],
-  sources: WorldImportSources,
-) => Promise<readonly Artifact[]>;
-
-export type WorldTerrainArraysEncoder = (
-  files: readonly Artifact[],
-  cache: { readonly enabled: boolean; readonly directory: string; readonly fingerprint: string },
-  signal?: AbortSignal,
-) => Promise<readonly Artifact[]>;
-
 export interface DomainBuildExecutor {
   readonly workerModulePath: string;
-  readonly executeWorkerTask: (task: EntryWorkerTaskInput) => Promise<EntryWorkerTaskResult>;
-  readonly createWorldNpcCompiler?: WorldNpcCompilerFactory;
-  readonly createWorldStructureCompiler?: WorldStructureCompilerFactory;
-  readonly encodeWorldTerrainArrays?: WorldTerrainArraysEncoder;
+  readonly executeWorkerTask: (task: EntryWorkerTaskInput) => Promise<NonWorldWorkerTaskResult>;
 }
 
 const fullExecutorBox: { current: DomainBuildExecutor | null } = { current: null };

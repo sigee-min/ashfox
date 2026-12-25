@@ -23,17 +23,11 @@ import {
   type NativeSourceMetadata,
   type WorkspaceEntrySelector,
 } from '@ashfox/engine-core/exports/nonWorld';
-import { BuildFailure, type Snapshot } from '../bundle/contract';
+import { BuildFailure, type Snapshot, type DiskCacheContext } from '../bundle/contract';
 import { failureFromDiagnostics, toBuildFailure } from '../bundle/failure';
 import { digest, json } from '../shared/digest';
 import { cacheJson } from './cacheSchema';
-import {
-  createDiskCache,
-  readCacheJson,
-  writeCacheJson,
-  type DiskCacheContext,
-  type NodeBuildOptions,
-} from './diskCache';
+import { createDiskCache, readCacheJson, writeCacheJson, type NodeBuildOptions } from './diskCache';
 import { loadBundledStdLibrary } from './stdlib';
 
 export { joinPackagePath, type DeclaredAssetKind as AssetEntryKind, type NativeSourceMetadata };

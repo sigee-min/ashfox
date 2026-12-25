@@ -1,0 +1,575 @@
+/**
+ * Decides which tiles of a regional world are loaded, drawn and dropped.
+ *
+ * Owner: three/core. What a tile is made of belongs to the host.
+ * Guarantees:
+ * - What is shown covers every root exactly once, after every step. A tile gives way to its
+ *   children, or tiles to their ancestor, only when all that replaces them is ready, in one step.
+ * - A request that is no longer wanted is aborted and its late result is dropped.
+ * - A failed tile stays visible through what covers it and is tried again, later each time.
+ * - A budget too small for all that is wanted completes one swap after another.
+ * - Requests, bytes in flight, uploads per step and resident bytes are bounded.
+ * - What the host reads beside the tiles waits behind every tile, within the same bounds.
+ * - A finer group or a room near the eye can displace a farther one. A visible group
+ *   gives way only after its parent can cover it.
+ */
+import { RegionalLinkError } from './regionalPrograms';
+import {
+  regionalTileKey,
+  selectRegionalTiles,
+  type RegionalIndex,
+  type RegionalTileRecord,
+} from '../../spec/regionalIndex';
+
+/** A read that is no tile. `start` takes it off what `behind` offers. */
+export interface RegionalRead {
+  readonly bytes: number;
+  readonly start: () => Promise<void>;
+}
+
+interface RegionalHost<Loaded, Mounted> {
+  /** Bytes that loading the tile fetches. */
+  readonly requestBytes: (tile: RegionalTileRecord) => number;
+  readonly load: (tile: RegionalTileRecord, signal: AbortSignal) => Promise<Loaded>;
+  /** Bytes the tile will hold once mounted. */
+  readonly residentBytes: (loaded: Loaded) => number;
+  /** Puts a loaded tile on the GPU, hidden. `null`: no room until something is released. */
+  readonly mount: (tile: RegionalTileRecord, loaded: Loaded) => Mounted | null;
+  readonly show: (mounted: Mounted, shown: boolean) => void;
+  readonly release: (mounted: Mounted) => void;
+  readonly failed?: (tile: RegionalTileRecord, reason: string) => void;
+  /** The next read that waits behind the tiles. */
+  readonly behind?: () => RegionalRead | undefined;
+  /** Resolves once what has been mounted can be drawn at once; `undefined` when it can now. */
+  readonly linked?: (current: () => boolean) => Promise<void> | undefined;
+}
+
+interface RegionalBudget {
+  readonly requests: number;
+  readonly requestBytes: number;
+  /** Tiles mounted in one step, and their bytes. */
+  readonly uploads: number;
+  readonly uploadBytes: number;
+  /**
+   * Bytes of uploaded tiles and of what else is held. A refinement leaves a quarter of it free, so
+   * that moving away has room for the coarser replacement.
+   */
+  readonly residentBytes: number;
+}
+
+export interface RegionalStreamStats {
+  readonly shown: number;
+  readonly ready: number;
+  readonly loading: number;
+  /** Wanted tiles whose last load failed. */
+  readonly failed: number;
+  readonly lastError: string | null;
+  readonly requestBytes: number;
+  readonly residentBytes: number;
+  /** Tiles mounted by the last step. */
+  readonly uploads: number;
+}
+
+interface Node<Loaded, Mounted> {
+  readonly key: string;
+  readonly tile: RegionalTileRecord;
+  abort?: AbortController;
+  loaded?: { readonly value: Loaded };
+  mounted?: { readonly value: Mounted; readonly bytes: number; linking: boolean };
+  failures: number;
+  retryAt: number;
+  used: number;
+}
+
+const RETRY_BASE_MS = 1000;
+const RETRY_MAX_MS = 30_000;
+const REFINE_SHARE = 0.75;
+
+const parentKey = (tile: RegionalTileRecord): string =>
+  regionalTileKey(tile.level + 1, Math.floor(tile.x / 2), Math.floor(tile.z / 2));
+
+const childKeys = ({ level, x, z, children }: RegionalTileRecord): string[] =>
+  [0, 1, 2, 3]
+    .filter((child) => children & (1 << child))
+    .map((child) => regionalTileKey(level - 1, 2 * x + (child & 1), 2 * z + (child >> 1)));
+
+/** A wanted tile, and whether it refines what is shown. */
+interface Upload<Loaded, Mounted> {
+  readonly node: Node<Loaded, Mounted>;
+  readonly refines: boolean;
+}
+
+/** A tile whose last load failed and that is not in memory. */
+const hasFailed = <Loaded, Mounted>(node: Node<Loaded, Mounted>): boolean =>
+  node.failures > 0 && !node.mounted;
+
+class RegionalStream<Loaded, Mounted> {
+  private readonly roots: readonly string[];
+  private readonly nodes = new Map<string, Node<Loaded, Mounted>>();
+  private readonly visible = new Set<string>();
+  private readonly pending = new Set<Promise<void>>();
+  /** Mounted tiles that no swap takes yet. */
+  private readonly linking = new Set<Promise<void>>();
+  private target: Set<string>;
+  /** Keys of every tile with a target below it. */
+  private above = new Set<string>();
+  private wanted: Node<Loaded, Mounted>[] = [];
+  private clock = 0;
+  private blocked?: { distance: number; bytes: number };
+  private replacement?: string;
+  private inBytes = 0;
+  private resident = 0;
+  private uploads = 0;
+  private lastError: string | null = null;
+  private disposed = false;
+  private rank: (tile: RegionalTileRecord) => number = () => 0;
+
+  constructor(
+    private readonly index: RegionalIndex,
+    private readonly host: RegionalHost<Loaded, Mounted>,
+    private readonly budget: RegionalBudget,
+    private readonly now: () => number,
+  ) {
+    const { roots, rootLevel } = index.header;
+    this.roots = roots.map(([x, z]) => regionalTileKey(rootLevel, x, z));
+    this.target = new Set(this.roots);
+  }
+
+  retarget(eye: readonly [number, number], reach: number): void {
+    const next = selectRegionalTiles(this.index, eye, reach);
+    this.target = new Set(next);
+    this.above = new Set();
+    for (const key of next) {
+      this.ancestorOf(key, (up) => (this.above.add(up), false));
+    }
+  }
+
+  /** One frame of work. `flush` lifts the upload bounds, for a still picture. */
+  step(rank: (tile: RegionalTileRecord) => number, flush = false): void {
+    if (this.disposed) return;
+    this.rank = rank;
+    const keys = this.wants();
+    // Equal ranks go by level, x and z, so that both loaders decide alike.
+    this.wanted = [...keys]
+      .map((key) => this.nodeOf(key))
+      .sort(
+        ({ tile: a }, { tile: b }) =>
+          rank(a) - rank(b) || a.level - b.level || a.x - b.x || a.z - b.z,
+      );
+    this.forget(keys);
+    if (!this.replacement) this.blocked = undefined;
+    this.upload(keys, flush);
+    this.swap();
+    this.ask();
+  }
+
+  /** Steps until nothing more can happen without time passing or the eye moving. */
+  async settle(rank: (tile: RegionalTileRecord) => number, afterSwap?: () => void): Promise<void> {
+    for (;;) {
+      const before = this.clock;
+      this.step(rank, true);
+      if (this.disposed) return;
+      if (before !== this.clock) afterSwap?.();
+      const waited = [...this.pending, ...this.linking];
+      if (waited.length > 0) await Promise.race(waited);
+      else if (this.clock === before) return;
+    }
+  }
+
+  shown(): readonly RegionalTileRecord[] {
+    return [...this.visible].map((key) => this.index.tiles.get(key)!);
+  }
+
+  /** The mounted value of a shown tile. */
+  mountedOf(key: string): Mounted | undefined {
+    return this.visible.has(key) ? this.nodes.get(key)!.mounted!.value : undefined;
+  }
+
+  stats(): RegionalStreamStats {
+    let [ready, failed] = [0, 0];
+    for (const node of this.nodes.values()) if (node.mounted?.linking === false) ready += 1;
+    for (const node of this.wanted) if (hasFailed(node)) failed += 1;
+    return {
+      shown: this.visible.size,
+      ready,
+      loading: this.pending.size + this.linking.size,
+      failed,
+      lastError: this.lastError,
+      requestBytes: this.inBytes,
+      residentBytes: this.resident,
+      uploads: this.uploads,
+    };
+  }
+
+  /** Takes bytes for something that is not a tile, if that leaves what a refinement leaves. */
+  hold(bytes: number, distance: number): boolean {
+    if (!bytes) return true;
+    const fits = this.makeRoom(bytes, distance);
+    if (fits) this.resident += bytes;
+    return fits;
+  }
+
+  /** Gives back what `hold` took. */
+  free(bytes: number): void {
+    this.resident -= bytes;
+  }
+
+  /** Whether tiles have since taken room that `hold` gave, so that something held has to go. */
+  squeezed(distance: number): boolean {
+    return !this.makeRoom(0, distance);
+  }
+
+  /** A mounted tile that nothing on screen needs. */
+  private spare({ key, tile, mounted }: Node<Loaded, Mounted>): boolean {
+    return Boolean(mounted) && !this.visible.has(key) && tile.level !== this.index.header.rootLevel;
+  }
+
+  /** Whether `bytes` more can be held, once enough hidden tiles are released for them. */
+  private makeRoom(bytes: number, distance: number): boolean {
+    // Leave room for the next upload only if its sibling group outranks this room.
+    const ahead = this.blocked && this.blocked.distance <= distance ? this.blocked.bytes : 0;
+    let over = this.resident + bytes + ahead - this.budget.residentBytes * REFINE_SHARE;
+    if (over <= 0) return true;
+    const wanted = new Set(this.wanted.map((node) => node.key));
+    const spares = [...this.nodes.values()]
+      .filter(
+        (node) =>
+          this.spare(node) &&
+          (!wanted.has(node.key) ||
+            (this.visible.has(parentKey(node.tile)) && this.groupRank(node.tile) > distance)),
+      )
+      .sort((a, b) => this.rank(b.tile) - this.rank(a.tile) || a.used - b.used);
+    if (spares.reduce((sum, node) => sum + node.mounted!.bytes, 0) < over) {
+      if (bytes && !ahead) this.reclaim(distance);
+      return false;
+    }
+    for (const node of spares) {
+      if (over <= 0) break;
+      over -= node.mounted!.bytes;
+      this.drop(node);
+      if (!wanted.has(node.key)) this.nodes.delete(node.key);
+    }
+    return true;
+  }
+
+  dispose(): void {
+    if (this.disposed) return;
+    this.disposed = true;
+    this.visible.clear();
+    for (const node of this.nodes.values()) this.drop(node);
+    this.nodes.clear();
+    this.wanted = [];
+  }
+
+  private nodeOf(key: string): Node<Loaded, Mounted> {
+    let node = this.nodes.get(key);
+    if (!node) {
+      node = { key, tile: this.index.tiles.get(key)!, failures: 0, retryAt: 0, used: 0 };
+      this.nodes.set(key, node);
+    }
+    return node;
+  }
+
+  /** The nearest tile above `key` that `is` accepts. */
+  private ancestorOf(key: string, is: (key: string) => boolean): string | undefined {
+    const { header, tiles } = this.index;
+    for (let tile = tiles.get(key)!; tile.level < header.rootLevel; tile = tiles.get(key)!) {
+      key = parentKey(tile);
+      if (is(key)) return key;
+    }
+    return undefined;
+  }
+
+  /** All siblings are needed at once; the closest sets their priority. */
+  private groupRank(tile: RegionalTileRecord): number {
+    const parent = this.index.tiles.get(parentKey(tile))!;
+    return Math.min(...childKeys(parent).map((key) => this.rank(this.index.tiles.get(key)!)));
+  }
+
+  /** Exchange the farthest complete group for its parent, using the coarsening reserve. */
+  private reclaim(distance: number): void {
+    if (this.replacement) return;
+    for (const key of this.visible) {
+      const tile = this.index.tiles.get(key)!;
+      if (tile.level === this.index.header.rootLevel) continue;
+      const parent = parentKey(tile);
+      if (this.nodes.get(parent)?.failures) continue;
+      const children = childKeys(this.index.tiles.get(parent)!);
+      if (children[0] !== key || !children.every((child) => this.visible.has(child))) continue;
+      const away = this.groupRank(tile);
+      if (away <= distance) continue;
+      distance = away;
+      this.replacement = parent;
+    }
+    if (this.replacement) this.clock += 1;
+  }
+
+  /** The tiles whose readiness allows the next swap. */
+  private wants(): Set<string> {
+    if (this.visible.size === 0) return new Set(this.roots);
+    const keys = new Set<string>();
+    for (const key of this.visible) {
+      if (this.above.has(key)) {
+        for (const child of childKeys(this.index.tiles.get(key)!)) keys.add(child);
+      } else if (!this.target.has(key)) {
+        keys.add(this.ancestorOf(key, (up) => this.target.has(up))!);
+      }
+    }
+    if (this.replacement) keys.add(this.replacement);
+    return keys;
+  }
+
+  private show(key: string, visible: boolean): void {
+    const node = this.nodes.get(key)!;
+    node.used = ++this.clock;
+    this.host.show(node.mounted!.value, visible);
+    if (visible) this.visible.add(key);
+    else this.visible.delete(key);
+  }
+
+  private swap(): void {
+    const ready = (key: string) => this.nodes.get(key)?.mounted?.linking === false;
+    if (this.visible.size === 0) {
+      if (this.roots.every(ready)) for (const key of this.roots) this.show(key, true);
+      return;
+    }
+    if (this.replacement) {
+      const to = this.replacement;
+      if (!ready(to)) {
+        if (this.nodes.get(to)?.failures) this.replacement = undefined;
+        return;
+      }
+      this.coarsen(to);
+      for (const key of childKeys(this.index.tiles.get(to)!)) this.drop(this.nodes.get(key)!);
+      this.replacement = undefined;
+      return;
+    }
+    for (const key of [...this.visible]) {
+      if (!this.visible.has(key)) continue;
+      if (this.above.has(key)) this.refine(key, ready);
+      else if (!this.target.has(key)) {
+        const to = this.ancestorOf(key, (up) => this.target.has(up))!;
+        if (ready(to)) this.coarsen(to);
+      }
+    }
+  }
+
+  private refine(key: string, ready: (key: string) => boolean): void {
+    const children = childKeys(this.index.tiles.get(key)!);
+    if (!children.every(ready)) return;
+    this.show(key, false);
+    for (const child of children) this.show(child, true);
+  }
+
+  private coarsen(to: string): void {
+    for (const old of [...this.visible]) {
+      if (this.ancestorOf(old, (up) => up === to)) this.show(old, false);
+    }
+    this.show(to, true);
+  }
+
+  private drop(node: Node<Loaded, Mounted>): void {
+    node.abort?.abort();
+    node.abort = undefined;
+    node.loaded = undefined;
+    if (node.mounted) {
+      this.host.release(node.mounted.value);
+      this.resident -= node.mounted.bytes;
+      node.mounted = undefined;
+    }
+  }
+
+  /** Drops the requests and loads of tiles that are no longer wanted. */
+  private forget(keys: ReadonlySet<string>): void {
+    for (const node of this.nodes.values()) {
+      if (keys.has(node.key) || node.mounted?.linking === false) continue;
+      this.drop(node);
+      if (node.failures === 0) this.nodes.delete(node.key);
+    }
+  }
+
+  /**
+   * The wanted tiles as they take memory. Those that coarsen come first, as they free it; then the
+   * children of one tile stay together, so a tight budget completes one swap after another instead
+   * of holding parts of many. Children of which one failed cannot swap and come last, so they give
+   * their room up.
+   */
+  private uploadOrder(): Upload<Loaded, Mounted>[] {
+    const { rootLevel } = this.index.header;
+    const groupOf = ({ tile }: Node<Loaded, Mounted>): string =>
+      tile.level < rootLevel ? parentKey(tile) : '';
+    const nearest = new Map<string, number>();
+    const blocked = new Set<string>();
+    this.wanted.forEach((node, at) => {
+      if (!nearest.has(groupOf(node))) nearest.set(groupOf(node), at);
+      if (hasFailed(node)) blocked.add(groupOf(node));
+    });
+    return this.wanted
+      .map((node) => ({
+        node,
+        refines: this.ancestorOf(node.key, (up) => this.visible.has(up)) !== undefined,
+      }))
+      .sort(
+        (a, b) =>
+          Number(a.refines) - Number(b.refines) ||
+          Number(blocked.has(groupOf(a.node))) - Number(blocked.has(groupOf(b.node))) ||
+          nearest.get(groupOf(a.node))! - nearest.get(groupOf(b.node))!,
+      );
+  }
+
+  /** Mounts the loaded tiles as far as the bounds of one step and the memory allow. */
+  private upload(keys: ReadonlySet<string>, flush: boolean): void {
+    let bytes = 0;
+    this.uploads = 0;
+    const order = this.uploadOrder();
+    for (const [at, upload] of order.entries()) {
+      if (this.replacement && upload.node.key !== this.replacement) continue;
+      if (!upload.node.loaded) continue;
+      const full = this.uploads >= this.budget.uploads || bytes >= this.budget.uploadBytes;
+      if (!flush && full) break;
+      const mounted = this.mount(upload, keys, order.slice(at + 1));
+      if (mounted === null) break;
+      bytes += mounted;
+      this.uploads += 1;
+    }
+  }
+
+  /**
+   * Releases one hidden tile: the unwanted one shown least recently, else the last of the wanted
+   * ones `behind` the tile that needs the room. False when there is none.
+   */
+  private evict(keep: ReadonlySet<string>, behind: readonly Upload<Loaded, Mounted>[]): boolean {
+    let victim: Node<Loaded, Mounted> | undefined;
+    for (const node of this.nodes.values()) {
+      if (keep.has(node.key) || !this.spare(node)) continue;
+      if (!victim || node.used < victim.used) victim = node;
+    }
+    for (let at = behind.length - 1; !victim && at >= 0; at -= 1) {
+      if (this.spare(behind[at]!.node)) victim = behind[at]!.node;
+    }
+    if (!victim) return false;
+    this.drop(victim);
+    // A wanted tile keeps its node, which asks for it again.
+    if (!keep.has(victim.key)) this.nodes.delete(victim.key);
+    return true;
+  }
+
+  /** The bytes the tile now holds; null when no other tile can give up the room for it. */
+  private mount(
+    { node, refines }: Upload<Loaded, Mounted>,
+    keep: ReadonlySet<string>,
+    behind: readonly Upload<Loaded, Mounted>[],
+  ): number | null {
+    const loaded = node.loaded!.value;
+    const bytes = this.host.residentBytes(loaded);
+    const limit = this.budget.residentBytes * (refines ? REFINE_SHARE : 1);
+    while (this.resident + bytes > limit) {
+      if (this.evict(keep, behind)) continue;
+      if (refines) {
+        this.blocked = { distance: this.groupRank(node.tile), bytes };
+        this.reclaim(this.blocked.distance);
+      }
+      return null;
+    }
+    let mounted = this.host.mount(node.tile, loaded);
+    while (mounted === null) {
+      if (!this.evict(keep, behind)) return null;
+      mounted = this.host.mount(node.tile, loaded);
+    }
+    node.loaded = undefined;
+    node.mounted = { value: mounted, bytes, linking: false };
+    this.link(node);
+    node.used = ++this.clock;
+    this.resident += bytes;
+    return bytes;
+  }
+
+  /** Holds a mounted tile back from the swaps until the host can draw it at once. */
+  private link(node: Node<Loaded, Mounted>): void {
+    const mounted = node.mounted!;
+    const current = () => node.mounted === mounted;
+    const linked = this.host.linked?.(current);
+    if (!linked) return;
+    mounted.linking = true;
+    const task: Promise<void> = linked
+      .then(
+        () => {
+          mounted.linking = false;
+        },
+        (error: unknown) => {
+          if (!current()) return;
+          this.drop(node);
+          this.fail(node, error);
+        },
+      )
+      .finally(() => this.linking.delete(task));
+    this.linking.add(task);
+  }
+
+  /** Starts the reads that the bounds allow: the most wanted tiles first, then what waits. */
+  private ask(): void {
+    for (const node of this.wanted) {
+      if (node.abort || node.loaded || node.mounted || this.now() < node.retryAt) continue;
+      const size = this.host.requestBytes(node.tile);
+      if (!this.admits(size)) return;
+      this.request(node, size);
+    }
+    for (let read = this.host.behind?.(); read && this.admits(read.bytes);) {
+      this.carry(read.bytes, read.start());
+      read = this.host.behind?.();
+    }
+  }
+
+  /** One read is always admitted, however large. */
+  private admits(bytes: number): boolean {
+    const { requests, requestBytes } = this.budget;
+    const { size } = this.pending;
+    return size < requests && (size === 0 || this.inBytes + bytes <= requestBytes);
+  }
+
+  /** Counts a read against the bounds until it ends. */
+  private carry(bytes: number, read: Promise<void>): void {
+    this.inBytes += bytes;
+    const task: Promise<void> = read.finally(() => {
+      this.inBytes -= bytes;
+      this.pending.delete(task);
+    });
+    this.pending.add(task);
+  }
+
+  private request(node: Node<Loaded, Mounted>, bytes: number): void {
+    const abort = new AbortController();
+    node.abort = abort;
+    const current = () => !this.disposed && node.abort === abort;
+    const load = this.host.load(node.tile, abort.signal).then(
+      (value) => {
+        if (!current()) return;
+        node.loaded = { value };
+        node.failures = 0;
+        node.abort = undefined;
+      },
+      (error: unknown) => {
+        if (current()) this.fail(node, error);
+      },
+    );
+    this.carry(bytes, load);
+  }
+
+  private fail(node: Node<Loaded, Mounted>, error: unknown): void {
+    node.abort = undefined;
+    node.failures += 1;
+    node.retryAt =
+      error instanceof RegionalLinkError
+        ? Infinity
+        : this.now() + Math.min(RETRY_MAX_MS, RETRY_BASE_MS * 2 ** (node.failures - 1));
+    this.lastError = error instanceof Error ? error.message : String(error);
+    this.host.failed?.(node.tile, this.lastError);
+  }
+}
+
+export const createRegionalStream = <Loaded, Mounted>(
+  index: RegionalIndex,
+  host: RegionalHost<Loaded, Mounted>,
+  budget: RegionalBudget,
+  now: () => number = () => Date.now(),
+) => new RegionalStream(index, host, budget, now);

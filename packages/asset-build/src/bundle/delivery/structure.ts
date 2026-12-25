@@ -61,19 +61,23 @@ const compileStructureArtifacts = async (
   return { files, lineageTemplate, ...(diagnostics ? { diagnostics } : {}) };
 };
 
+export const assertStructureGate = (
+  targetName: string,
+  { audit }: NonWorldProductByKind['structure']['structure'],
+): void => {
+  if (audit.passed) return;
+  throw new BuildFailure(
+    'quality.gate',
+    `Structure "${targetName}" scored ${audit.score}/100 (requires >= ${audit.threshold}).`,
+    3,
+  );
+};
+
 export const structureDeliveryStrategy: ProductDeliveryStrategy<
   NonWorldProductByKind['structure']
 > = {
   kind: 'structure',
-  assertGate: (targetName, product) => {
-    if (!product.structure.audit.passed) {
-      throw new BuildFailure(
-        'quality.gate',
-        `Structure "${targetName}" scored ${product.structure.audit.score}/100 (requires >= ${product.structure.audit.threshold}).`,
-        3,
-      );
-    }
-  },
+  assertGate: (targetName, product) => assertStructureGate(targetName, product.structure),
   compileArtifacts: compileStructureArtifacts,
   buildMetadata: (product, performance) => ({
     size: product.structure.grid.size,

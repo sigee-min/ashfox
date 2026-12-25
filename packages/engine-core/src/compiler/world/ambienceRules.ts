@@ -1,8 +1,7 @@
 import type { RecordScope, RecordEntry } from '../../project/stdlib/records';
-import { failWorld } from '../../project/world/parseSpec';
+import { failWorld } from '../../project/world/failure';
 import { tagMatcher } from '../assets/tagQuery';
 import { presetLabel } from '../look/resolve';
-import { type WorldProduct } from './contract';
 
 import { AMBIENT_STAGE_BITS } from '../../../../library/sdk/spec/ambient';
 
@@ -85,28 +84,4 @@ export const bindAmbienceRules = (
     }
   }
   return { biomeRules, settlementKindRules, weatherRules, selections };
-};
-
-export const unmatchedAmbienceRules = (
-  ambient: Pick<ReturnType<typeof bindAmbienceRules>, 'selections'>,
-  world: WorldProduct,
-) => {
-  const present = {
-    biome: new Set<string>(
-      [...new Set(world.heightfield.biomes)].map((i) => world.heightfield.biomeProfiles[i]!.id),
-    ),
-    settlement: new Set<string>(world.settlements.flatMap((s) => s.theme?.tag ?? [])),
-    weather: new Set(
-      world.worldState.weatherPresets.filter((w) => w.precipIntensity > 0).map((w) => w.preset),
-    ),
-  };
-  if (world.worldState.weatherPresets.some((w) => w.windSpeed > 0)) present.weather.add('wind');
-  return ambient.selections
-    .filter(({ kind, ids }) => !ids.some((id) => present[kind].has(id)))
-    .map(({ name, kind, file }) => ({
-      file,
-      severity: 'warning' as const,
-      code: 'ambience.unmatched',
-      message: name + ' matches no ' + kind + ' in ' + world.id,
-    }));
 };

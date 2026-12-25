@@ -3,7 +3,7 @@
  */
 import * as THREE from 'three';
 import type { LookQualityTier } from '../../../../spec/look';
-import type { VoxelRayChunkPayload } from '../../../../spec/voxelGi';
+import type { VoxelRayChunkPayload, VoxelRayTier } from '../../../../spec/voxelGi';
 import type { ThreeCsm } from '../../adapter';
 
 export interface Phase2VoxelGiBrick {
@@ -93,6 +93,38 @@ export interface VoxelGiVolumeDiagnostics {
   readonly originBrick: readonly number[];
 }
 
+/** The point the window of ray bricks stands at, in the frame the bricks are stated in. */
+export interface VoxelRayEye {
+  readonly x: number;
+  readonly y: number;
+  readonly z: number;
+}
+
+export interface VoxelRayGridDiagnostics {
+  readonly tier: VoxelRayTier;
+  readonly enabled: boolean;
+  readonly maxSteps: number;
+  readonly maxReachM: number;
+  readonly giRays: number;
+  readonly areaShadowRays: number;
+  readonly maxBricks: number;
+  readonly activeBricks: number;
+  readonly emptyBricks: number;
+  readonly pendingBricks: number;
+  /** Occupied bricks without a place: outside the window, and past the places of the tier. */
+  readonly outsideBricks: number;
+  readonly unplacedBricks: number;
+  readonly pendingBytes: number;
+  readonly residentBytes: number;
+  readonly dirtyBricksPerFrame: number;
+  readonly lastFrameWrites: number;
+  readonly textureUploadBytes: number;
+  readonly lastTextureUploadBytes: number;
+  readonly originBrick: readonly [number, number, number];
+  readonly uploadCount: number;
+  readonly peakDirtyBatch: number;
+}
+
 export interface Phase2VoxelGiProducer {
   readonly atlasWidth: number;
   readonly atlasHeight: number;
@@ -121,33 +153,12 @@ export interface Phase2VoxelGiProducer {
     chunkSpanM: number,
     originX: number,
     originZ: number,
-  ) => number;
-  readonly flushRayBricks?: (budget?: number) => number;
+  ) => void;
+  readonly flushRayBricks?: (eye?: VoxelRayEye) => number;
   readonly unloadRayChunk?: (owner: string) => boolean;
   readonly markRayRestored?: () => void;
   readonly syncRayUniforms?: (uniforms: Phase2RayUniforms) => void;
-  readonly getRayDiagnostics?: () => {
-    readonly tier: string;
-    readonly enabled: boolean;
-    readonly maxSteps: number;
-    readonly maxReachM: number;
-    readonly giRays: number;
-    readonly areaShadowRays: number;
-    readonly maxBricks: number;
-    readonly activeBricks: number;
-    readonly emptyBricks: number;
-    readonly pendingBricks: number;
-    readonly droppedPendingBricks: number;
-    readonly pendingBytes: number;
-    readonly residentBytes: number;
-    readonly dirtyBricksPerFrame: number;
-    readonly lastFrameWrites: number;
-    readonly textureUploadBytes: number;
-    readonly lastTextureUploadBytes: number;
-    readonly originBrick: readonly [number, number, number];
-    readonly uploadCount: number;
-    readonly peakDirtyBatch: number;
-  };
+  readonly getRayDiagnostics?: () => VoxelRayGridDiagnostics;
   readonly propagate: () => void;
   readonly setTier: (tier: 'balanced' | 'high' | 'ultra') => void;
   readonly dispose: () => void;
@@ -263,6 +274,8 @@ export interface Phase2ProducerFactoryContext {
   readonly renderer?: THREE.WebGLRenderer;
   readonly tier: LookQualityTier;
   readonly getResidentChunks?: () => readonly Phase2VoxelGiChunkInput[];
+  /** Where the eye stands in the frame of `root`, read each frame; the ray bricks follow it. */
+  readonly eye?: VoxelRayEye;
   readonly registerVoxelGi?: (pass: Phase2VoxelGiProducer) => void;
   readonly clearVoxelGi?: (pass?: Phase2VoxelGiProducer) => void;
 }
@@ -353,6 +366,8 @@ export interface Phase2ProducerBundle {
     renderer?: THREE.WebGLRenderer,
   ) => void;
   readonly syncGi: (scene: THREE.Scene) => void;
+  /** Hooks GI into new materials at once, so that they compile with it before their first draw. */
+  readonly hookGi: (object: THREE.Object3D) => void;
   readonly whenGiSettled: (scene: THREE.Scene) => Promise<void>;
   readonly syncSun: (
     renderer: THREE.WebGLRenderer,

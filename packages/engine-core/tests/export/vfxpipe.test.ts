@@ -129,11 +129,19 @@ assert.equal(gltf.materials![0]!.extras?.ashfoxBlendMode, 'additive');
 // World entry fails closed on compileNonWorldDirectory and exportProducts catches errors.
 const mixed = JSON.parse(config);
 mixed.packages[0].manifest.entries.push({ name: 'island', path: 'worlds/island.ashfox' });
+mixed.packages[0].manifest.modules.push({ subpath: './land', path: 'worlds/land.ashfox' });
 const worldFiles = [
   ...inputs,
   {
+    path: 'assets/worlds/land.ashfox',
+    source: `ashfox 1 module land { import "std/world/surface/terrain" as ground;
+export terrain flat { base = 4m; relief = 0m; sea = 0m; top = ground.GrassTopSurface; } }`,
+  },
+  {
     path: 'assets/worlds/island.ashfox',
-    source: `ashfox 1\nworld island {\n terrain { size = 64u; chunk_size = 32u; seed = 2; }\n region core { landform = continent; at = (0, 0); radius = 26; elevation = 32; climate = temperate; }\n}`,
+    source: `ashfox 1 world island { import "./land.ashfox" as land; seed = 2; block = 1m;
+terrain ground { preset = land.flat; size = (64m, 64m); }
+preview gate { at = (20m, 20m, 20m); target = (0m, 8m, 0m); } }`,
   },
 ];
 const rejected = compileNonWorldDirectory(JSON.stringify(mixed), worldFiles, loadStdLibsCached());

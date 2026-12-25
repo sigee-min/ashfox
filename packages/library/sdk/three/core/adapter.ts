@@ -5,7 +5,7 @@ import type { AmbientTuningSpec } from '../../spec/ambient';
 import type { LookQualitySpec } from '../../spec/look';
 import type { ThreeVersionAdapter } from '../../spec/runtime';
 import type { WaterTuningSpec } from '../../spec/water';
-import type { WorldLightBakeSpec } from '../../spec/worldManifest';
+import type { WorldLightBakeSpec } from '../../spec/lightBake';
 
 /** Capacity of the per-world terrain surface layer table uniform (`uAshfoxSurfaceLayers`). */
 export const MAX_ASHFOX_SURFACE_LAYERS = 255;
@@ -46,6 +46,13 @@ export type ThreePointShadowCaster = THREE.Mesh | THREE.Line | THREE.Points;
 export interface ThreePointShadowRenderer {
   prepareCube(renderer: THREE.WebGLRenderer, light: THREE.PointLight): void;
   releaseCube(light: THREE.PointLight): void;
+  /** Starts the programs that the face passes of a prepared cube ask for, without drawing. */
+  compileCasters(
+    renderer: THREE.WebGLRenderer,
+    light: THREE.PointLight,
+    casters: readonly ThreePointShadowCaster[],
+    camera: THREE.Camera,
+  ): Set<THREE.Material> | undefined;
   renderStaticFace(
     renderer: THREE.WebGLRenderer,
     light: THREE.PointLight,
@@ -114,7 +121,24 @@ export interface ThreeMaterialHookBridge {
   createArrayTexture(size: number, layers: number, srgb: boolean): ThreeArrayTextureHandle;
 }
 
-/** glTF loader construction with the revision's mesh-compression decoder wired in. */
+/** Where the Basis transcoder is, if not beside the SDK module, and how many workers run it. */
+export interface ThreeKtx2Transcoder {
+  readonly jsUrl?: string;
+  readonly wasmUrl?: string;
+  readonly maxWorkers?: number;
+}
+
+/** Turns KTX2 files into textures in a block format of the GPU, on its own workers. */
+export interface ThreeKtx2Reader {
+  /** `layers` makes an array texture of that depth, one layer included. */
+  read(
+    bytes: Uint8Array,
+    as: { readonly srgb: boolean; readonly layers?: number },
+  ): Promise<THREE.CompressedTexture>;
+  dispose(): void;
+}
+
+/** glTF loader construction with the revision's decoders wired in. */
 export interface ThreeLoaderBridge {
   createGltfLoader(): AshfoxGltfLoaderLike;
   attachMeshopt(loader: AshfoxGltfLoaderLike, allowWorkers?: boolean): void;

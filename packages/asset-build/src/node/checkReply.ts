@@ -1,10 +1,10 @@
 import { collectModelCueTarget, vfxExportWarnings } from '@ashfox/engine-core/exports/nonWorld';
-import type { CompiledProduct } from '../bundle/delivery/registry';
-import type { EntryWorkerTaskResult } from './workerCore';
+import type { NonWorldCompiledProduct } from '../bundle/delivery/contract';
+import type { NonWorldWorkerTaskResult } from './workerCore';
 
 export const projectCheckReply = (
-  product: CompiledProduct,
-): Extract<EntryWorkerTaskResult, { readonly kind: 'check-entry' }> => {
+  product: NonWorldCompiledProduct,
+): Extract<NonWorldWorkerTaskResult, { readonly kind: 'check-entry' }> => {
   return {
     kind: 'check-entry',
     productKind: product.kind,

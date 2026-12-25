@@ -8,6 +8,7 @@ import {
   type LanguageUnit,
 } from '@ashfox/internal-contracts';
 import { deepFreeze } from '../../../immutable';
+import { worldDeclarations } from '../../world/intent/language';
 import { LANGUAGE_SCHEMAS } from './schemas';
 
 const unitIds: readonly LanguageUnit[] = [...ASHFOX_TOP_KINDS, 'world'];
@@ -18,7 +19,9 @@ const recordTarget = (type: FieldType): string | undefined => {
 };
 
 export const describeLanguage = (): LanguageDescription => {
-  const schemas = Object.values(LANGUAGE_SCHEMAS).sort((a, b) => compareText(a.id, b.id));
+  const schemas = [...Object.values(LANGUAGE_SCHEMAS), ...worldDeclarations()].sort((a, b) =>
+    compareText(a.id, b.id),
+  );
   const parents = new Map<string, string[]>();
   const declarations = schemas.map((schema) => {
     const children = new Set<string>();

@@ -60,13 +60,12 @@ const renderStageControl = (t) => `
     <p class="stage-note" data-stage-note data-loading="${t('loading3d')}" data-ready="${t('ready3d')}" data-failed="${t('failed3d')}" role="status"></p>
   </div>`;
 
-const stageHostAttrs = (src, domain, { clip, structures } = {}, pose, phonePose) =>
+const stageHostAttrs = (src, domain, { clip } = {}, pose, phonePose) =>
   [
     `class="stage-3d" data-stage-model="${escapeHtml(src)}" data-stage-domain="${domain}"`,
     clip && `data-stage-motion="${escapeHtml(clip)}"`,
     pose && `data-stage-pose="${JSON.stringify(pose)}"`,
     phonePose && `data-stage-phone-pose="${JSON.stringify(phonePose)}"`,
-    structures && `data-world-structures="${escapeHtml(JSON.stringify(structures))}"`,
   ]
     .filter(Boolean)
     .join(' ');

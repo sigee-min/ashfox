@@ -1,0 +1,826 @@
+/**
+ * The index of a regional world (#3720): one JSON record per line, a header, then every tile after
+ * its children, then an end record. A runtime decides which tiles to show and when to load them.
+ * It never decides what a tile holds, where something stands or how high water is.
+ *
+ * Positions are blocks in X and Z and half-block ticks in Y, from the terrain centre. A tile of
+ * level `L` covers `tileBlocks * 2^L` blocks and is named by `(level, x, z)`. A pack is one file
+ * of sections; each section has its byte range and digest. A point `p` of an archetype file, in
+ * blocks, lands on `anchor + turn(p - pivot)` at the height of its placement; quarter turn 1
+ * carries +Z to +X.
+ *
+ * A file over `WORLD_PART_MAX_BYTES` lies on disk as its parts and not as one file, the index
+ * too: its record, or `current.json` for the index, holds the digest of each part.
+ * `regionalPartPaths` names them. A tile pack is read by byte ranges, stays far below that size
+ * and is never split.
+ *
+ * Files are named by place, not by content, and a change in one tile can rewrite its neighbours
+ * too: the light of a finest tile reads 16 blocks past its border. A cache goes by the digests.
+ *
+ * The roots reach far beyond `bounds`. A tile wholly outside them is bare ground and water: it has
+ * its mesh only, whatever its level, and no query answers from it. Those that touch them are finest.
+ *
+ * The header names one scene file, which holds what is true of the whole world. What a kind of
+ * thing does, lights and gives off stands once in its archetype.
+ *
+ * No GLB of a world holds an image or a texture. Its pixels are KTX2 files (UASTC, zstd): the
+ * arrays of the header for the ground, buildings and trees, and the maps of an archetype for its
+ * models. They are sampled nearest when magnified.
+ *
+ * Module runs only the shared wire and part rules, so every host loads it as-is.
+ */
+import type { AmbientPresetId, WorldAmbientPresetMap } from './ambient.ts';
+import type { ResolvedCamera } from './camera.ts';
+import type { WorldTimeStage } from './timeStages.ts';
+import type { WorldAmbiencePresetWire } from './ambience.ts';
+import type { ResolvedWater } from './waterWire.ts';
+import { WATER_BODY_KINDS } from './water.ts';
+import {
+  SURFACE_CLASS_IDS,
+  SURFACE_VARIATION_MASK,
+  type SurfaceClassId,
+  type SurfaceVariation,
+} from './surface.ts';
+import { wireOptional, wireRecordError, wireRequired, type WireTable } from './wire.ts';
+import { WORLD_PART_MAX_BYTES, worldDeliveryPartPath } from './worldDelivery.ts';
+import type { WorldAtmosphereWire } from './lookWire.ts';
+
+export const REGIONAL_INDEX_FORMAT = 'ashfox-regional';
+/** The index file of a generation. */
+export const REGIONAL_INDEX_FILE = 'index.jsonl';
+/**
+ * The sections of a finest tile within the bounds, and of every other tile. A tile adds
+ * `placements` where anything stands under it, and a finest one within the bounds `sub` where it has
+ * a basement and `decoration` where small plants grow.
+ */
+export const REGIONAL_SECTIONS = {
+  finest: ['mesh', 'height', 'nav', 'gi', 'ray'],
+  parent: ['mesh'],
+} as const;
+
+/**
+ * The order of the sections in a pack, part of the format. A runtime that needs no bricks reads
+ * the front of the file only, and one that lights near tiles later reads `gi` and `ray` as one
+ * range from the end.
+ */
+export const REGIONAL_SECTION_ORDER = [
+  'mesh',
+  'height',
+  'nav',
+  'sub',
+  'placements',
+  'decoration',
+  'gi',
+  'ray',
+] as const;
+
+/** What a writer hands a publisher: `index` parts are appended, every other file comes whole. */
+export type RegionalOutput =
+  | { readonly kind: 'file'; readonly path: string; readonly bytes: Uint8Array }
+  | { readonly kind: 'index'; readonly bytes: Uint8Array };
+
+export interface RegionalFileRef {
+  readonly path: string;
+  /** Of the whole file, also where it is in parts; a reader checks it after joining them. */
+  readonly bytes: number;
+  readonly sha256: string;
+  /** The digest of each part, in order, of a file that lies in parts. */
+  readonly parts?: readonly string[];
+}
+
+/** `current.json` of a world directory. */
+export interface RegionalPointer {
+  readonly generation: string;
+  readonly indexParts?: readonly string[];
+}
+
+/** The files on disk that hold a file, in order. */
+export const regionalPartPaths = ({
+  path,
+  parts,
+}: Pick<RegionalFileRef, 'path' | 'parts'>): readonly string[] =>
+  parts ? parts.map((_, at) => worldDeliveryPartPath(path, at)) : [path];
+
+/** A file as it lies on disk: whole, or cut into parts of at most `max` bytes. */
+export const splitRegionalFile = (
+  path: string,
+  bytes: Uint8Array,
+  max: number = WORLD_PART_MAX_BYTES,
+): readonly { readonly path: string; readonly bytes: Uint8Array }[] =>
+  bytes.length <= max
+    ? [{ path, bytes }]
+    : Array.from({ length: Math.ceil(bytes.length / max) }, (_, at) => ({
+        path: worldDeliveryPartPath(path, at),
+        bytes: bytes.subarray(at * max, (at + 1) * max),
+      }));
+
+/** The bytes of a file from what lies on disk; `read` takes each path of `regionalPartPaths`. */
+export const joinRegionalFile = (
+  file: Pick<RegionalFileRef, 'path' | 'parts'>,
+  read: (path: string, at: number) => Uint8Array,
+): Uint8Array => {
+  const pieces = regionalPartPaths(file).map(read);
+  if (pieces.length === 1) return pieces[0]!;
+  const bytes = new Uint8Array(pieces.reduce((sum, piece) => sum + piece.length, 0));
+  let offset = 0;
+  for (const piece of pieces) {
+    bytes.set(piece, offset);
+    offset += piece.length;
+  }
+  return bytes;
+};
+
+export interface RegionalRange {
+  readonly offset: number;
+  readonly length: number;
+  readonly sha256: string;
+}
+
+type RegionalPoint = readonly [number, number, number];
+
+/**
+ * The material extra `ashfoxArray` of a tile or an archetype: the array of the header it samples.
+ * The layer of a vertex is `TEXCOORD_1.y * 255` on the ground and `COLOR_0.a * 255` on an
+ * archetype, whose TEXCOORD_1 is the wind of its leaves and whose COLOR_0.rgb is a linear tint.
+ * COLOR_0.a is that index and no opacity: a runtime keeps it out of alpha in every pass.
+ * An archetype primitive with relief carries `_POM_BOUNDS`, the rectangle (uMin, vMin, uMax, vMax)
+ * of its face in the units of TEXCOORD_0, laid out as `POM_BOUNDS_REPEAT_LAYOUT`. TEXCOORD_0 of an
+ * archetype that samples an array is a normalized uint16, and the `uvScale` of the array turns it
+ * into tiles; a face may repeat its tile. Relief fades within one to two texels of the face edge,
+ * measured on the unwrapped UV as `min(uv - min, max - uv)`, never on `fract(uv)`: on a face smaller
+ * than a tile the ray would otherwise reach into the repeated neighbour.
+ * `TEXCOORD_1.x` of the ground is the contact ramp of `REGIONAL_CONTACT_AO`.
+ *
+ * A pane of glass has `ashfoxPane` and no `ashfoxArray`. It blends once by its material
+ * alone, at every distance, and casts no shadow. The node of role `window_backing` there stands in
+ * for rooms that are not loaded: an opaque batch a room, lit where its material has
+ * `ashfoxWindowGlow`. A placement shows it only while its interior does not stand.
+ */
+export type RegionalArrayName = 'terrain' | 'archetype';
+
+/**
+ * The contact occlusion of the ground, on indirect light only and drawn without a texture:
+ * `ao = clamp((TEXCOORD_1.x * texels - 0.5) / (texels - 1), 0, 1)`, and the light that stays is
+ * `1 - strength * (1 - ao)`.
+ */
+export const REGIONAL_CONTACT_AO = { texels: 16, strength: 0.65 } as const;
+
+/** The extras of a material of a world. */
+export interface RegionalMaterialExtras {
+  readonly ashfoxArray?: RegionalArrayName;
+  readonly ashfoxPane?: true;
+}
+
+/** What a layer of an array is beyond its pixels. */
+export interface RegionalLayer {
+  /** Rain wets it; false on leaves. */
+  readonly wet: boolean;
+  readonly snow: boolean;
+  readonly triplanar: boolean;
+  readonly variation: SurfaceVariation;
+  readonly surfaceClass: SurfaceClassId;
+  /** Layer of the same array that frames this one, -1 for none. */
+  readonly borderLayer: number;
+  readonly connectClass: number;
+  /**
+   * 0 to 1, as is `puddleAffinity`. Both are of the ground only: the archetype array has no basin
+   * potential, so no puddle forms on its layers and neither value does anything there.
+   */
+  readonly porosity: number;
+  readonly puddleAffinity: number;
+  /** Metres of relief where `mr.a` is 1; 0 for a flat layer. */
+  readonly reliefDepthM: number;
+  /** A ground layer only: what it gives off. */
+  readonly emissive?: { readonly rgb: RegionalPoint; readonly intensity: number };
+}
+
+/** The three files share their layers, tile size and full mip chain. */
+export interface RegionalTextureArray {
+  /**
+   * A power of two: the largest surface size in use. A smaller tile is repeated by whole texels
+   * up to it, before the mips.
+   */
+  readonly tilePx: number;
+  /** TEXCOORD_0 of a vertex times this counts blocks; a tile repeats once per block. */
+  readonly uvScale: number;
+  /** sRGB. Alpha cuts out, and every mip keeps the coverage of the full tile. */
+  readonly base: RegionalFileRef;
+  /** r occlusion, g roughness, b metallic, a height. */
+  readonly mr: RegionalFileRef;
+  /** Tangent space, a normal scale already applied. On the ground, `a` is the basin potential. */
+  readonly normal: RegionalFileRef;
+  /** In the order of the array, at most 255. */
+  readonly layers: readonly RegionalLayer[];
+}
+
+export interface RegionalArrays {
+  readonly terrain: RegionalTextureArray;
+  /** Absent in a world without buildings and trees. */
+  readonly archetype?: RegionalTextureArray & {
+    /**
+     * Layers from here on give off: the `emissiveFactor` of the material times the base texel.
+     * The number of layers where none does. Glowing and other faces of a building share one
+     * material and one draw, so the array says which of them glow.
+     */
+    readonly glowFrom: number;
+  };
+}
+
+/**
+ * The textures of one material of a model, sampled with repeat. Its factors stay in the GLB and
+ * apply as in glTF: `emissiveFactor` times the base texel is what it gives off. `mr` is packed
+ * as in the arrays, `mr.r` occlusion at full strength; `normal` has any normal scale applied.
+ */
+export interface RegionalMaps {
+  readonly base: RegionalFileRef;
+  readonly mr?: RegionalFileRef;
+  readonly normal?: RegionalFileRef;
+}
+
+/**
+ * A lamp of a design, in blocks from the pivot. The light of a world is this moved by one
+ * placement, and its id the placement id and this id.
+ */
+export interface RegionalLight {
+  readonly id: string;
+  readonly sourceKind: 'building' | 'poi';
+  readonly fixture: string;
+  readonly position: RegionalPoint;
+  readonly color: string;
+  readonly radius: number;
+  readonly intensity: number;
+  readonly flicker?: number;
+  readonly shadow?: boolean;
+  /** The room of an indoor light: a light pool keeps it for a viewer inside. */
+  readonly enclosure?: { readonly min: RegionalPoint; readonly max: RegionalPoint };
+  /** `night` is a lamp outdoors; the two others burn in the room of `enclosure`. */
+  readonly when: 'night' | 'interior' | 'basement';
+}
+
+/** Particles a design gives off, such as the smoke of a chimney. */
+export interface RegionalEmitter {
+  readonly preset: AmbientPresetId;
+  readonly position: RegionalPoint;
+  readonly radius?: number;
+}
+
+export interface RegionalDesign {
+  /** The fields of the actor design; `flightClearance` in half-block ticks for a flyer. */
+  readonly behaviour?: Readonly<Record<string, unknown>> & { readonly actor: string };
+  readonly lights?: readonly RegionalLight[];
+  readonly emitters?: readonly RegionalEmitter[];
+}
+
+/** A sound of the world: it plays where all of its conditions hold. */
+export interface RegionalSoundRule {
+  readonly name: string;
+  /** A key of `presets`. */
+  readonly preset: string;
+  readonly nearWaterMeters?: number;
+  readonly aboveMeters?: number;
+  readonly belowMeters?: number;
+  readonly stages?: readonly string[];
+  readonly space?: 'inside' | 'outside';
+}
+
+/** Whether a sound plays for a listener: each condition that its rule writes holds. */
+export const regionalSoundHolds = (
+  { nearWaterMeters, aboveMeters, belowMeters, stages, space }: RegionalSoundRule,
+  heard: {
+    /** Metres to the nearest water surface that is shown. */
+    readonly waterMeters: number;
+    readonly metersAboveSea: number;
+    readonly stage: string;
+    /** Under a roof or under ground. */
+    readonly inside: boolean;
+  },
+): boolean =>
+  (nearWaterMeters === undefined || heard.waterMeters <= nearWaterMeters) &&
+  (aboveMeters === undefined || heard.metersAboveSea >= aboveMeters) &&
+  (belowMeters === undefined || heard.metersAboveSea < belowMeters) &&
+  (stages === undefined || stages.includes(heard.stage)) &&
+  (space === undefined || (space === 'inside') === heard.inside);
+
+/**
+ * A wet tile has one water primitive, with one material that names no body. `TEXCOORD_1` of a
+ * vertex is `(0, index / REGIONAL_WATER_BODY_SCALE)`, the index of its body in
+ * `RegionalScene.water`, read as `floor(y * 255 + 0.5)` and taken flat: the vertices of a face
+ * agree. A reader refuses an index outside the records by name.
+ */
+export const REGIONAL_WATER_BODY_SCALE = 255;
+/** A scene has at most one body of each water kind. */
+export const REGIONAL_WATER_BODY_CAPACITY = WATER_BODY_KINDS.length;
+
+/** A water body of the world: its resolved look and the clock of its waves. */
+export interface RegionalWater extends ResolvedWater {
+  /** Factor on the time of the waves; absent means 1, and 0 leaves them still. */
+  readonly waveClock?: number;
+}
+
+/** A named view of the world. */
+export interface RegionalPreview {
+  readonly name: string;
+  readonly camera: ResolvedCamera;
+}
+
+/** The scene file of a generation: what holds for the whole world. */
+export interface RegionalScene {
+  readonly id: string;
+  readonly atmosphere: WorldAtmosphereWire;
+  /** Metres. */
+  readonly seaLevel: number;
+  /** One body per water kind the world can show; the vertices of the water name their own. */
+  readonly water: readonly RegionalWater[];
+  /** The named views of the world, each by its lens alone; a top map has no eye. */
+  readonly previews: readonly RegionalPreview[];
+  /**
+   * Where a visitor starts, in blocks from the terrain centre, y up: the first authored
+   * perspective view that states where it stands, else the first plaza from a street into it.
+   */
+  readonly start: {
+    readonly position: RegionalPoint;
+    readonly target: RegionalPoint;
+    readonly camera: ResolvedCamera;
+  };
+  readonly worldState: {
+    readonly urbanStageLighting: boolean;
+    readonly defaultStage: WorldTimeStage;
+    readonly timeStages: readonly { readonly stage: WorldTimeStage }[];
+    readonly weatherPresets: readonly { readonly preset: string }[];
+    readonly life: { readonly ambientPresets: WorldAmbientPresetMap };
+  };
+  readonly soundscape: {
+    readonly rules: readonly RegionalSoundRule[];
+    readonly presets: Readonly<
+      Record<string, WorldAmbiencePresetWire & { readonly stageMask: number }>
+    >;
+    /** Preset id that plays with a weather, by its condition. */
+    readonly weather: Readonly<Record<string, string>>;
+  };
+}
+
+/** Metres from the box of a placement within which its inside loads, and past that it stays. */
+export const REGIONAL_INTERIOR_LOAD_METERS = 72;
+export const REGIONAL_INTERIOR_HYSTERESIS_METERS = 16;
+
+/** A model standing in a building, drawn as the `exterior.glb` of its archetype. */
+export interface RegionalProp {
+  /** Number of its archetype in the header. */
+  readonly archetype: number;
+  /** Where its pivot stands, in blocks from the pivot of the building. */
+  readonly position: readonly [number, number, number];
+  /** Yaw in degrees about +Y, in the frame of the building. */
+  readonly rotation: number;
+}
+
+/** What is inside a building besides what its `interior.glb` draws. */
+export interface RegionalInterior {
+  readonly props: readonly RegionalProp[];
+}
+
+export interface RegionalArchetype extends RegionalDesign {
+  readonly id: string;
+  /** Point of the files, in blocks of X and Z, that lands on the anchor of a placement. */
+  readonly pivot: readonly [number, number];
+  /** Box of `exterior.glb` in blocks from the pivot, Y from the height of a placement. */
+  readonly bounds: { readonly min: RegionalPoint; readonly max: RegionalPoint };
+  /**
+   * Always with `exterior.glb`, the one model a runtime draws at any distance, in full detail. A
+   * building may add `interior.glb`, the same kind of model for what shows only from within.
+   */
+  readonly files: readonly (RegionalFileRef & { readonly role: string })[];
+  /** For a model that samples no array: entry `i` belongs to material `i` of `exterior.glb`. */
+  readonly maps?: readonly RegionalMaps[];
+  /** Its inside, loaded only near a placement. */
+  readonly interior?: RegionalInterior;
+}
+
+export interface RegionalFlight {
+  readonly id: string;
+  readonly archetype: number;
+  readonly count: number;
+  readonly home: { readonly x: number; readonly z: number };
+  readonly radius: number;
+  readonly reach: number;
+  readonly altitude: number;
+  readonly extent: { readonly down: number; readonly up: number };
+}
+
+export interface RegionalHeader {
+  readonly format: typeof REGIONAL_INDEX_FORMAT;
+  /** Digest of the sources the world was built from. */
+  readonly revision: string;
+  readonly seed: number;
+  readonly blockMeters: number;
+  /** No tile goes below it. */
+  readonly floorTick: number;
+  readonly tileBlocks: number;
+  /** Finest tiles of the authored world, upper bounds excluded. */
+  readonly bounds: {
+    readonly minTx: number;
+    readonly minTz: number;
+    readonly maxTx: number;
+    readonly maxTz: number;
+  };
+  readonly rootLevel: number;
+  /** At level `rootLevel`; a far plane reaches the farthest corner of them. */
+  readonly roots: readonly (readonly [number, number])[];
+  readonly scene: RegionalFileRef;
+  readonly arrays: RegionalArrays;
+  readonly archetypes: readonly RegionalArchetype[];
+  readonly flights: readonly RegionalFlight[];
+}
+
+/**
+ * One placement in the `placements` section of a tile. The finest tile that owns it holds it, and so
+ * does every parent above that tile, with the same id, archetype and transform, and no mesh holds
+ * any of it: among the tiles shown exactly one has each placement, however far it reaches past the
+ * square of that tile.
+ */
+export interface RegionalPlacement {
+  readonly id: string;
+  readonly archetype: number;
+  /** Anchor in blocks; the centre of a cell or of a footprint. */
+  readonly x: number;
+  readonly z: number;
+  readonly y: number;
+  readonly turn: 0 | 1 | 2 | 3;
+}
+
+/**
+ * One kind of small plant of a finest tile, in its `decoration` section, to draw as one instanced
+ * batch: cell `z * tileBlocks + x` of the tile, standing in the middle of it on its height.
+ */
+export interface RegionalDecoration {
+  readonly archetype: number;
+  readonly cells: readonly number[];
+  /** Quarter turns, one per cell. */
+  readonly turns: readonly number[];
+}
+
+/** The sides of a tile, in the order their closing walls end the ground's index list. */
+export const REGIONAL_SIDES = ['east', 'west', 'south', 'north'] as const;
+
+export type RegionalSide = (typeof REGIONAL_SIDES)[number];
+
+/** A run of the index list of a primitive, counted in indices. */
+export interface RegionalDrawRange {
+  readonly first: number;
+  readonly count: number;
+}
+
+export interface RegionalTileRecord {
+  readonly level: number;
+  readonly x: number;
+  readonly z: number;
+  /** Bit `dz * 2 + dx` for each child that exists. */
+  readonly children: number;
+  /** Bit of each of the eight neighbours of the same level that the index holds, row by row. */
+  readonly neighbours: number;
+  readonly minTick: number;
+  readonly maxTick: number;
+  /**
+   * How far the tile is estimated to stand off the finest tiles under it, in half-block ticks: the
+   * drift its reductions of the columns accumulated, and at least the width of its columns. It
+   * steers refinement only and bounds no geometry, visibility, culling, streaming or collision;
+   * those take what the meshes and the placed models cover.
+   */
+  readonly errorTicks: number;
+  /** Water levels in the tile, ascending. */
+  readonly water: readonly number[];
+  readonly triangles: number;
+  /**
+   * The closing walls of the ground primitive: on the border of a finest tile, what stands behind
+   * the neighbour's column. A side is drawn only while its neighbour is not shown at the same
+   * level. The four runs end the index list in the order of `REGIONAL_SIDES`; all before them is
+   * always drawn. A parent does not know what is past its border and has none.
+   */
+  readonly closing: Readonly<Record<RegionalSide, RegionalDrawRange>>;
+  readonly placements: number;
+  readonly pack: RegionalFileRef;
+  readonly sections: Readonly<Record<string, RegionalRange>>;
+}
+
+export interface RegionalEnd {
+  readonly tiles: number;
+}
+
+const fail = (message: string): never => {
+  throw new Error(`Regional index: ${message}`);
+};
+
+const HEADER_WIRE: WireTable = {
+  format: wireRequired('const', REGIONAL_INDEX_FORMAT),
+  revision: wireRequired('text'),
+  seed: wireRequired('finite'),
+  blockMeters: wireRequired('positive'),
+  floorTick: wireRequired('finite'),
+  tileBlocks: wireRequired('count'),
+  bounds: wireRequired('record'),
+  rootLevel: wireRequired('index'),
+  roots: wireRequired('list'),
+  scene: wireRequired('record'),
+  arrays: wireRequired('record'),
+  archetypes: wireRequired('list'),
+  flights: wireRequired('list'),
+};
+
+const TILE_WIRE: WireTable = {
+  level: wireRequired('index'),
+  x: wireRequired('finite'),
+  z: wireRequired('finite'),
+  children: wireRequired('index'),
+  neighbours: wireRequired('index'),
+  minTick: wireRequired('finite'),
+  maxTick: wireRequired('finite'),
+  errorTicks: wireRequired('index'),
+  water: wireRequired('list'),
+  triangles: wireRequired('index'),
+  closing: wireRequired('record'),
+  placements: wireRequired('index'),
+  pack: wireRequired('record'),
+  sections: wireRequired('record'),
+};
+
+const PROP_WIRE: WireTable = {
+  archetype: wireRequired('index'),
+  position: wireRequired('vec3'),
+  rotation: wireRequired('finite'),
+};
+
+const FILE_WIRE: WireTable = {
+  path: wireRequired('text'),
+  bytes: wireRequired('index'),
+  sha256: wireRequired('text'),
+  parts: wireOptional('list'),
+};
+
+const LAYER_WIRE: WireTable = {
+  wet: wireRequired('flag'),
+  snow: wireRequired('flag'),
+  triplanar: wireRequired('flag'),
+  variation: wireRequired('enum', Object.keys(SURFACE_VARIATION_MASK)),
+  surfaceClass: wireRequired('enum', SURFACE_CLASS_IDS),
+  borderLayer: wireRequired('finite'),
+  connectClass: wireRequired('index'),
+  porosity: wireRequired('nonneg'),
+  puddleAffinity: wireRequired('nonneg'),
+  reliefDepthM: wireRequired('nonneg'),
+  emissive: wireOptional('record'),
+};
+
+const EMISSIVE_WIRE: WireTable = {
+  rgb: wireRequired('vec3'),
+  intensity: wireRequired('nonneg'),
+};
+
+const ARRAY_WIRE: WireTable = {
+  tilePx: wireRequired('count'),
+  uvScale: wireRequired('positive'),
+  base: wireRequired('record'),
+  mr: wireRequired('record'),
+  normal: wireRequired('record'),
+  layers: wireRequired('list'),
+};
+
+const RANGE_WIRE: WireTable = {
+  offset: wireRequired('index'),
+  length: wireRequired('count'),
+  sha256: wireRequired('text'),
+};
+
+const DRAW_WIRE: WireTable = { first: wireRequired('index'), count: wireRequired('index') };
+
+const END_WIRE: WireTable = { tiles: wireRequired('count') };
+
+const checked = <T>(value: unknown, wire: WireTable, label: string, closed = true): T => {
+  const error = wireRecordError(value, wire, label, closed);
+  if (error !== null) fail(error);
+  return value as T;
+};
+
+/** A path inside the generation of the index. */
+const checkFile = (value: unknown, label: string, closed = true): RegionalFileRef => {
+  const file = checked<RegionalFileRef>(value, FILE_WIRE, label, closed);
+  const parts = file.path.split('/');
+  if (parts.some((part) => !/^[A-Za-z0-9_-][A-Za-z0-9_.-]*$/.test(part))) {
+    fail(`${label} leaves its generation: ${file.path}`);
+  }
+  if (file.parts?.some((digest) => typeof digest !== 'string')) fail(`${label}.parts is no digest`);
+  return file;
+};
+
+const checkArray = (value: unknown, extra: WireTable, label: string): void => {
+  const array = checked<RegionalTextureArray>(value, { ...ARRAY_WIRE, ...extra }, label);
+  checkFile(array.base, `${label} base`);
+  checkFile(array.mr, `${label} mr`);
+  checkFile(array.normal, `${label} normal`);
+  if ((array.tilePx & (array.tilePx - 1)) !== 0) fail(`${label}.tilePx is no power of two`);
+  if (array.layers.length > 255) fail(`${label} has more than 255 layers`);
+  array.layers.forEach((value, at) => {
+    const name = `${label} layer ${at}`;
+    const { borderLayer, emissive } = checked<RegionalLayer>(value, LAYER_WIRE, name);
+    if (!Number.isInteger(borderLayer) || borderLayer < -1 || borderLayer >= array.layers.length)
+      fail(`${name}.borderLayer names no layer`);
+    if (emissive) checked(emissive, EMISSIVE_WIRE, `${name}.emissive`);
+  });
+};
+
+const KTX2_MAGIC = 'ab4b5458203230bb0d0a1a0a';
+
+/**
+ * A file of an array against its record. A runtime runs this once per file, after the digest and
+ * before the upload.
+ */
+export const checkRegionalArrayFile = (
+  bytes: Uint8Array,
+  { tilePx, layers }: Pick<RegionalTextureArray, 'tilePx' | 'layers'>,
+  label: string,
+): void => {
+  const magic = Array.from(bytes.subarray(0, 12), (byte) => byte.toString(16).padStart(2, '0'));
+  if (bytes.length < 48 || magic.join('') !== KTX2_MAGIC) fail(`${label} is no KTX2 file`);
+  const header = new DataView(bytes.buffer, bytes.byteOffset, 48);
+  const word = (at: number) => header.getUint32(at, true);
+  // Width, height, layer count and level count of the KTX2 header.
+  if (
+    word(20) !== tilePx ||
+    word(24) !== tilePx ||
+    Math.max(word(32), 1) !== layers.length ||
+    word(40) !== Math.log2(tilePx) + 1
+  ) {
+    fail(`${label} does not fit ${layers.length} layers of ${tilePx} texels with full mips`);
+  }
+};
+
+export const readRegionalHeader = (line: string): RegionalHeader => {
+  const header = checked<RegionalHeader>(JSON.parse(line), HEADER_WIRE, 'header');
+  checkFile(header.scene, 'scene');
+  const { terrain, archetype: shared } = header.arrays;
+  checkArray(terrain, {}, 'terrain array');
+  if (shared) {
+    checkArray(shared, { glowFrom: wireRequired('index') }, 'archetype array');
+    if (shared.glowFrom > shared.layers.length) fail('archetype array.glowFrom is past its layers');
+  }
+  for (const archetype of header.archetypes) {
+    for (const file of archetype.files) checkFile(file, archetype.id, false);
+    for (const prop of archetype.interior?.props ?? []) {
+      checked<RegionalProp>(prop, PROP_WIRE, `${archetype.id}.interior.props`);
+      if (prop.archetype >= header.archetypes.length) {
+        fail(`${archetype.id} stands a prop that names no archetype`);
+      }
+    }
+    for (const { base, mr, normal } of archetype.maps ?? []) {
+      for (const file of [base, mr, normal]) if (file) checkFile(file, `${archetype.id} map`);
+    }
+  }
+  return header;
+};
+
+const readTile = (value: unknown): RegionalTileRecord => {
+  const tile = checked<RegionalTileRecord>(value, TILE_WIRE, 'tile');
+  const pack = checkFile(tile.pack, 'pack');
+  if (pack.parts) fail(`${pack.path} is read by ranges and cannot lie in parts`);
+  const label = `tile ${tile.level}/${tile.x}/${tile.z}`;
+  for (const side of REGIONAL_SIDES) {
+    checked<RegionalDrawRange>(tile.closing[side], DRAW_WIRE, `${label}.closing.${side}`);
+  }
+  for (const [name, section] of Object.entries(tile.sections)) {
+    const range = checked<RegionalRange>(section, RANGE_WIRE, `${label}.${name}`);
+    if (range.offset + range.length > pack.bytes) fail(`${label}.${name} runs past its pack`);
+  }
+  return tile;
+};
+
+/** A line after the header: a tile, or the end record that closes a complete index. */
+export const readRegionalLine = (
+  line: string,
+): { readonly tile: RegionalTileRecord } | { readonly end: RegionalEnd } => {
+  const value: unknown = JSON.parse(line);
+  return typeof value === 'object' && value !== null && 'tiles' in value
+    ? { end: checked<RegionalEnd>(value, END_WIRE, 'end') }
+    : { tile: readTile(value) };
+};
+
+export const regionalTileKey = (level: number, x: number, z: number): string =>
+  `${level}/${x}/${z}`;
+
+export interface RegionalIndex {
+  readonly header: RegionalHeader;
+  readonly tiles: ReadonlyMap<string, RegionalTileRecord>;
+}
+
+/** The whole index; a missing end record, child or double tile is an error. */
+export const readRegionalIndex = (text: string): RegionalIndex => {
+  const lines = text.split('\n').filter((line) => line.length > 0);
+  const header = readRegionalHeader(lines[0] ?? fail('is empty'));
+  const tiles = new Map<string, RegionalTileRecord>();
+  let end: RegionalEnd | null = null;
+  for (const line of lines.slice(1)) {
+    if (end) fail('goes on after its end record');
+    const record = readRegionalLine(line);
+    if ('end' in record) {
+      end = record.end;
+      continue;
+    }
+    const { level, x, z, children } = record.tile;
+    const key = regionalTileKey(level, x, z);
+    if (tiles.has(key)) fail(`holds tile ${key} twice`);
+    for (let child = 0; child < 4; child += 1) {
+      const name = regionalTileKey(level - 1, 2 * x + (child & 1), 2 * z + (child >> 1));
+      if (children & (1 << child) && !tiles.has(name)) fail(`misses ${name} under ${key}`);
+    }
+    tiles.set(key, record.tile);
+  }
+  if (!end || end.tiles !== tiles.size) fail('is cut off');
+  return { header, tiles };
+};
+
+/** The files the header names, each once; materials of a model may share a map. */
+export const regionalHeaderFiles = ({
+  scene,
+  arrays,
+  archetypes,
+}: RegionalHeader): readonly RegionalFileRef[] => {
+  const refs = [
+    scene,
+    ...Object.values(arrays).flatMap(({ base, mr, normal }) => [base, mr, normal]),
+    ...archetypes.flatMap(({ files, maps = [] }) => [
+      ...files,
+      ...maps.flatMap((map) => Object.values(map) as RegionalFileRef[]),
+    ]),
+  ];
+  return [...new Map(refs.map((ref) => [ref.path, ref])).values()];
+};
+
+/**
+ * Every file of a generation as it lies on disk, by its path in it: the index, what the header
+ * names and the tile packs. Whoever copies, packs or checks a generation takes this list.
+ */
+export const regionalGenerationFiles = (
+  { header, tiles }: RegionalIndex,
+  indexParts?: readonly string[],
+): readonly string[] => {
+  const index = { path: REGIONAL_INDEX_FILE, parts: indexParts };
+  const packs = Array.from(tiles.values(), ({ pack }) => pack);
+  return [index, ...regionalHeaderFiles(header), ...packs].flatMap(regionalPartPaths);
+};
+
+/**
+ * The top tick of the authored world, from the finest tiles of its bounds: the roots reach past
+ * the bounds, and their reductions are too coarse to keep a roof.
+ */
+export const regionalTopTick = ({ header, tiles }: RegionalIndex): number => {
+  const { bounds, floorTick } = header;
+  let top = floorTick + 1;
+  for (const { level, x, z, maxTick } of tiles.values()) {
+    const inside = x >= bounds.minTx && x < bounds.maxTx && z >= bounds.minTz && z < bounds.maxTz;
+    if (level === 0 && inside) top = Math.max(top, maxTick);
+  }
+  return top;
+};
+
+/** Blocks from `eye` to the square of a tile, along the longer axis. */
+const gap = (
+  tileBlocks: number,
+  level: number,
+  x: number,
+  z: number,
+  eye: readonly [number, number],
+): number => {
+  const side = tileBlocks * 2 ** level;
+  const axis = (from: number, at: number) => Math.max(from - at, at - (from + side), 0);
+  return Math.max(axis(x * side, eye[0]), axis(z * side, eye[1]));
+};
+
+/**
+ * The tiles to show from `eye`, in whole blocks: a tile gives way to its children while it stands
+ * closer than `reach` blocks for each tick of its error estimate. All in whole numbers, so that every
+ * host picks the same tiles.
+ */
+export const selectRegionalTiles = (
+  index: {
+    readonly header: Pick<RegionalHeader, 'tileBlocks' | 'rootLevel' | 'roots'>;
+    readonly tiles: ReadonlyMap<string, Pick<RegionalTileRecord, 'children' | 'errorTicks'>>;
+  },
+  eye: readonly [number, number],
+  reach: number,
+): string[] => {
+  const { header, tiles } = index;
+  const shown: string[] = [];
+  const visit = (level: number, x: number, z: number): void => {
+    const key = regionalTileKey(level, x, z);
+    const tile = tiles.get(key) ?? fail(`misses ${key}`);
+    const near = gap(header.tileBlocks, level, x, z, eye) < tile.errorTicks * reach;
+    if (level === 0 || tile.children === 0 || !near) {
+      shown.push(key);
+      return;
+    }
+    for (let child = 0; child < 4; child += 1) {
+      if (tile.children & (1 << child)) {
+        visit(level - 1, 2 * x + (child & 1), 2 * z + (child >> 1));
+      }
+    }
+  };
+  for (const [x, z] of header.roots) visit(header.rootLevel, x, z);
+  return shown;
+};
