@@ -5,7 +5,7 @@
 import type { SourceSpan } from '../../../project/source/contract';
 import type { WorldBlockIntent } from '../../../project/world/intent';
 import { isFree, propsOf, settingOf } from './kit';
-import { sectionOf, squareOf } from './lookup';
+import { contentOf, sectionOf, squareOf } from './lookup';
 import type { LotPlan } from './lots';
 import { RESERVED, type Reservations } from './reserve';
 import { objectAt, take } from './spots';
@@ -28,16 +28,22 @@ export const squaresOf = (context: SquareContext) => {
   const { input, lots, plazas } = context;
   const { publicCells, squares } = lots.frontage;
   const sections = sectionsOf(context);
+  const streetSize = (pathId: string, kind: 'end' | 'junction') => {
+    const path = context.paths.find((entry) => entry.symbol === pathId)!;
+    const street = contentOf(input.packs, path.street, 'street', path.span);
+    return (kind === 'end' ? street.end : street.junction_square!).size;
+  };
   const styled = [
-    ...plazas.map(({ symbol, style, span }) => {
+    ...plazas.map(({ symbol, style, size, span }) => {
       const ref = { path: style.packPath, name: style.name };
-      return [symbol, squareOf(input.packs, ref, span), span] as const;
+      return { id: symbol, frame: squareOf(input.packs, ref, span), size, span };
     }),
     ...squares.map(({ id, pathId, kind }) => {
-      return [id, sections.get(pathId)![kind]!, context.span] as const;
+      const frame = sections.get(pathId)![kind]!;
+      return { id, frame, size: streetSize(pathId, kind), span: context.span };
     }),
   ];
-  return styled.flatMap(([id, frame, span]) => {
+  return styled.flatMap(({ id, frame, size, span }) => {
     const own = publicCells.filter((c) => c.surface === 'plaza' && c.routeIds.includes(id));
     if (own.length === 0) return [];
     const xs = own.map((c) => c.x);
@@ -48,29 +54,33 @@ export const squaresOf = (context: SquareContext) => {
       maxX: Math.max(...xs),
       maxZ: Math.max(...zs),
     };
-    return [{ id, frame, box, span }];
+    return [{ id, frame, box, size, span }];
   });
 };
 
 type Square = ReturnType<typeof squaresOf>[number];
 
-/** The places in a square that keep the bypass inside its rings, the nearest to the middle first. */
+/**
+ * The places in a square that keep the bypass inside its rings, the nearest to the middle first.
+ * A square declared too small for its centre is a fault of the source; one that ways cut into
+ * has no such place.
+ */
 const middles = (
-  { id, frame, box, span }: Square,
+  { id, frame, box, size, span }: Square,
   { sizeX, sizeZ }: { readonly sizeX: number; readonly sizeZ: number },
 ) => {
   const inset = frame.bypass + frame.rings.reduce((sum, ring) => sum + ring.width, 0);
+  if (size[0] < 2 * inset + sizeX || size[1] < 2 * inset + sizeZ) {
+    const message = `Square "${id}" is too small for its centre with ${frame.bypass} blocks round it.`;
+    throw new RegionalFailure({ code: 'world.no-room', message, span });
+  }
   const spare = {
     x: box.maxX - box.minX + 1 - 2 * inset - sizeX,
     z: box.maxZ - box.minZ + 1 - 2 * inset - sizeZ,
   };
-  if (spare.x < 0 || spare.z < 0) {
-    const message = `Square "${id}" is too small for its centre with ${frame.bypass} blocks round it.`;
-    throw new RegionalFailure({ code: 'world.no-room', message, span });
-  }
   const off = (dx: number, dz: number) => Math.abs(2 * dx - spare.x) + Math.abs(2 * dz - spare.z);
-  return Array.from({ length: spare.x + 1 }, (_, dx) =>
-    Array.from({ length: spare.z + 1 }, (_, dz) => ({ dx, dz, off: off(dx, dz) })),
+  return Array.from({ length: Math.max(0, spare.x + 1) }, (_, dx) =>
+    Array.from({ length: Math.max(0, spare.z + 1) }, (_, dz) => ({ dx, dz, off: off(dx, dz) })),
   )
     .flat()
     .sort((a, b) => a.off - b.off)
@@ -78,8 +88,8 @@ const middles = (
 };
 
 /**
- * Sets the centres. A square whose room is all taken by walks and door views stands without one,
- * and says so.
+ * Sets the centres. A square whose room is all taken by ways, walks and door views stands without
+ * one, and says so.
  */
 export const setCentres = (context: SquareContext, reserved: Reservations) => {
   const prop = propsOf(context.input, context.span);
@@ -96,7 +106,7 @@ export const setCentres = (context: SquareContext, reserved: Reservations) => {
       return object && isFree(reserved, object.footprint, 0) ? [object] : [];
     });
     if (fits.length === 0) {
-      blocked.push(`Square "${square.id}" stands without its centre: walks cross its middle.`);
+      blocked.push(`Square "${square.id}" stands without its centre: ways cross its middle.`);
       continue;
     }
     objects.push(take(reserved, fits[0]!));
