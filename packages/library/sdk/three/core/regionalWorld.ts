@@ -379,7 +379,7 @@ class RegionalWorld {
       this.lookFrom(options.camera ?? [0, 0, 0]);
       // The coarsest tiles first: without them there is no world to hand out.
       this.stream.retarget(this.eye, 0);
-      await this.stream.settle(this.rank, () => this.furnish());
+      await this.stream.settle(this.rank);
       signal?.throwIfAborted();
       if (this.stream.shown().length < header.roots.length) {
         throw new Error(`Regional world did not load: ${this.stream.stats().lastError}`);
@@ -524,6 +524,8 @@ class RegionalWorld {
     const box = this.boxScratch;
     box.min.set(tile.x * span, tile.minTick * 0.5 * bm, tile.z * span);
     box.max.set((tile.x + 1) * span, tile.maxTick * 0.5 * bm, (tile.z + 1) * span);
+    const { x, z } = this.eyePoint;
+    if (x >= box.min.x && x < box.max.x && z >= box.min.z && z < box.max.z) return 0;
     const away = box.distanceToPoint(this.eyePoint);
     box.applyMatrix4(this.root.matrixWorld);
     return this.viewed && !this.frustum.intersectsBox(box) ? away * 2 + side : away;
