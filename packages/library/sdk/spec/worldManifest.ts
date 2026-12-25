@@ -14,18 +14,20 @@
 
 import { isWorldTimeStage } from './timeStages.ts';
 import { isLifeName, worldModelBindings } from './lifeModels.ts';
-import type { AmbientPresetId } from './ambient.ts';
 import { checkWorldWeather, checkLifeAmbientEmitters } from './ambientWire.ts';
 import { type WorldAmbienceWire } from './ambience.ts';
 import { checkWorldAmbience } from './ambienceWire.ts';
 import { readResolvedCamera, type ResolvedCamera } from './camera.ts';
-import type { ResolvedLook } from './look.ts';
-import { checkWorldAtmosphere, readLookHex } from './lookWire.ts';
+import { checkWorldAtmosphere, readLookHex, type WorldAtmosphereWire } from './lookWire.ts';
 import { isWireRecord, wireOptional, wireRequired, type WireTable } from './wire.ts';
 import { checkWireRecord, failWorldWire } from './worldWire.ts';
 import { checkWorldWater, type ResolvedWater } from './waterWire.ts';
 
 export { WORLD_WATER_WIRE, type ResolvedWater } from './waterWire.ts';
+export * from './lightBake.ts';
+export { worldNpcFile, type WorldNpcFileKind } from './lifeModels.ts';
+export type { WorldAtmosphereWire } from './lookWire.ts';
+export type { WorldAmbientEmitter } from './ambient.ts';
 
 export const WORLD_MANIFEST_SCHEMA_VERSION = 1;
 
@@ -48,77 +50,8 @@ export const worldChunkFile = (
   file: keyof typeof WORLD_CHUNK_FILES,
 ): string => `chunks/c_${cx}_${cz}${WORLD_CHUNK_FILES[file]}`;
 
-/** Per-archetype NPC sidecars, each stored at `npcs/<archetype><suffix>` beside the manifest. */
-const WORLD_NPC_FILES = {
-  glb: '.glb',
-  bat: '.bat.bin',
-  batMeta: '.bat.json',
-} as const;
-export type WorldNpcFileKind = keyof typeof WORLD_NPC_FILES;
-
-/** Manifest-relative path of one NPC sidecar; the world build, server and readers resolve it here. */
-export const worldNpcFile = (archetype: string, file: WorldNpcFileKind): string =>
-  `npcs/${archetype}${WORLD_NPC_FILES[file]}`;
-
 /** `.height.bin` sidecar layout name written to `heightBin.layout`. */
 export const WORLD_HEIGHT_BIN_LAYOUT = 'column_top_u16';
-
-/** glTF attribute name of the build-time chunk light bake; no engine binds it implicitly. */
-export const WORLD_LIGHT_ST_ATTRIBUTE = '_LIGHT_ST';
-
-/**
- * Light samples are step indices. Tint is 1 + index * tintStep per channel.
- * Block irradiance is measured in 1 / blockLightSubdivisions level steps.
- * The vertex shader restores the four normalized samples before interpolation.
- */
-export interface WorldLightBakeSpec {
-  readonly tintLevels: number;
-  readonly tintStep: number;
-  readonly blockLightLevels: number;
-  readonly blockLightSubdivisions: number;
-}
-
-export const WORLD_LIGHT_BAKE: WorldLightBakeSpec = Object.freeze({
-  tintLevels: 3 satisfies 1 | 2 | 3 | 4,
-  tintStep: 0.175,
-  blockLightLevels: 15,
-  blockLightSubdivisions: 2,
-});
-
-/** glTF attribute name of the packed sky + 4-edge attribute (`VEC4` `UNSIGNED_BYTE`, normalized). */
-export const WORLD_SKY_EDGE_ATTRIBUTE = '_SKY_EDGE';
-
-/**
- * Two independent unsigned byte VEC4 views. Normalized _SKY_EDGE.xy stores sky
- * access and exposure. Its zw bytes hold four little-endian 3-bit edge kinds
- * (-U,+U,-V,+V) with zero high bits. Raw _LIGHT_ST stores packed RGB indices,
- * block light, and UV extents in metres (zero for geometry without face data).
- */
-export interface WorldFaceEdgeSpec {
-  readonly bitsPerEdge: number;
-  readonly viewByteStride: number;
-  readonly tintBits: number;
-  readonly kindContinue: number;
-  readonly kindConvex: number;
-  readonly kindConcave: number;
-  readonly kindMaterialChange: number;
-  readonly kindGroundContact: number;
-  readonly kindWaterContact: number;
-  readonly kindOpen: number;
-}
-
-export const WORLD_FACE_EDGE: WorldFaceEdgeSpec = Object.freeze({
-  bitsPerEdge: 3,
-  viewByteStride: 4,
-  tintBits: Math.ceil(Math.log2(WORLD_LIGHT_BAKE.tintLevels)),
-  kindContinue: 0,
-  kindConvex: 1,
-  kindConcave: 2,
-  kindMaterialChange: 3,
-  kindGroundContact: 4,
-  kindWaterContact: 5,
-  kindOpen: 6,
-});
 
 /** Closed top-level key set of a world manifest. */
 export const WORLD_MANIFEST_WIRE = {
@@ -175,84 +108,6 @@ export const WORLD_CHUNK_WIRE = {
   cx: wireRequired('index'),
   cz: wireRequired('index'),
 } as const satisfies WireTable;
-
-/** Common simulation controls shared by every ambient emitter. */
-interface AmbientEmitterBase {
-  readonly rateScale: number;
-  /** Stable emitter key, hashed together with the particle index by the runtime. */
-  readonly seed: string;
-  /** Bitmask over WORLD_TIME_STAGES (dawn=1, noon=2, golden_hour=4, night=8). */
-  readonly stageMask: number;
-  readonly lightRef?: string;
-}
-
-type AmbientPoint = {
-  readonly shape: 'point';
-  readonly position: readonly [number, number, number];
-  readonly min?: never;
-  readonly max?: never;
-};
-
-/** Declarative world ambient particle emitter emitted by the compiler collector. */
-export type WorldAmbientEmitter = AmbientEmitterBase &
-  (
-    | (AmbientPoint & {
-        readonly preset: AmbientPresetId;
-        readonly radius: number;
-      })
-    | (AmbientPoint & {
-        readonly preset: AmbientPresetId;
-        readonly radius?: never;
-      })
-    | {
-        readonly preset: AmbientPresetId;
-        readonly shape: 'box' | 'surface';
-        readonly min: readonly [number, number, number];
-        readonly max: readonly [number, number, number];
-        readonly position?: never;
-        readonly radius?: never;
-      }
-  );
-
-/** Typed manifest `atmosphere` record (see `WORLD_ATMOSPHERE_WIRE`). */
-export interface WorldAtmosphereWire {
-  readonly preset: string;
-  readonly sunElevationDeg: number;
-  readonly sunAzimuthDeg: number;
-  /** Linear sun key light colour times intensity (`ResolvedLook.sun.keyRgb`). */
-  readonly sunKeyRgb: readonly [number, number, number];
-  /** Linear cool sky bounce fill (`ResolvedLook.bounce.skyRgb`). */
-  readonly skyBounceRgb: readonly [number, number, number];
-  /** sRGB byte triple (0..255) for warm ground bounce (`ResolvedLook.bounce.groundRgb`). */
-  readonly groundBounceRgb: readonly [number, number, number];
-  readonly fogColor: string;
-  readonly fogDensity: number;
-  readonly fogHeightFalloff: number;
-  readonly clouds: {
-    readonly altitude: number;
-    readonly coverage: number;
-    readonly density?: number;
-    readonly contrast?: number;
-  };
-  readonly valleyMist?: { readonly altitude: number; readonly density: number };
-  readonly weather?: {
-    readonly rain: number;
-    readonly wetness: number;
-    readonly puddleLevel: number;
-    readonly rippleRate: number;
-  };
-  /** Sky-dome alpenglow strength. */
-  readonly alpenglow: number;
-  /** Sky-dome Mie sun-halo strength. */
-  readonly mieHalo: number;
-  /** Exposure compensation in stops (EV) from the resolved look. */
-  readonly exposureEv: number;
-  readonly grade: ResolvedLook['grade'];
-  /** sRGB byte triple (0..255) for emissive block light (`ResolvedLook.blockLightRgb`). */
-  readonly blockLightRgb: readonly [number, number, number];
-  /** Night emissive multiplier for `_LIGHT_ST.y` (`ResolvedLook.nightEmissiveGain`). */
-  readonly nightEmissiveGain: number;
-}
 
 /**
  * Decode contract of every chunk `.height.bin`: one explicit little-endian u16

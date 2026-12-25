@@ -215,3 +215,41 @@ export const WEATHER_TUNING: Readonly<typeof WEATHER_TUNING_DATA> =
   Object.freeze(WEATHER_TUNING_DATA);
 
 export type WeatherTuningSpec = typeof WEATHER_TUNING;
+
+/** Common simulation controls shared by every ambient emitter. */
+interface AmbientEmitterBase {
+  readonly rateScale: number;
+  /** Stable emitter key, hashed together with the particle index by the runtime. */
+  readonly seed: string;
+  /** Bitmask over WORLD_TIME_STAGES (dawn=1, noon=2, golden_hour=4, night=8). */
+  readonly stageMask: number;
+  readonly lightRef?: string;
+}
+
+type AmbientPoint = {
+  readonly shape: 'point';
+  readonly position: readonly [number, number, number];
+  readonly min?: never;
+  readonly max?: never;
+};
+
+/** Declarative world ambient particle emitter emitted by the compiler collector. */
+export type WorldAmbientEmitter = AmbientEmitterBase &
+  (
+    | (AmbientPoint & {
+        readonly preset: AmbientPresetId;
+        readonly radius: number;
+      })
+    | (AmbientPoint & {
+        readonly preset: AmbientPresetId;
+        readonly radius?: never;
+      })
+    | {
+        readonly preset: AmbientPresetId;
+        readonly shape: 'box' | 'surface';
+        readonly min: readonly [number, number, number];
+        readonly max: readonly [number, number, number];
+        readonly position?: never;
+        readonly radius?: never;
+      }
+  );

@@ -1,7 +1,7 @@
 import { readLookHex } from '../../spec/lookWire';
 import { type AtmoTuningSpec, WORLD_ATMO_TUNING } from '../../spec/atmo';
 import { windowNightLevel } from '../../spec/timeStages';
-import type { WorldAtmosphereWire } from '../../spec/worldManifest';
+import type { WorldAtmosphereWire } from '../../spec/lookWire';
 import type { AshfoxWorldTimeStage } from './worldTypes';
 
 export const WORLD_SCENE_ENV_BASE = 0.3;

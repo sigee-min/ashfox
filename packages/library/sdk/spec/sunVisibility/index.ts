@@ -7,7 +7,7 @@
  */
 import { WORLD_ATMO_TUNING } from '../atmo.ts';
 import type { LookQualityTier } from '../look.ts';
-import type { WorldAtmosphereWire } from '../worldManifest.ts';
+import type { WorldAtmosphereWire } from '../lookWire.ts';
 
 export const SUN_VISIBILITY_DEFAULT_ANGULAR_RADIUS_RAD = 0.00465;
 export const SUN_VISIBILITY_MIN_ANGULAR_RADIUS_RAD = 0.0005;

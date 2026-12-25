@@ -8,7 +8,7 @@ import * as THREE from 'three';
 
 import type { RegionalHeader, RegionalLight, RegionalPlacement } from '../../spec/regionalIndex';
 import { regionalPlacementMatrix } from './regionalDraw';
-import type { WorldAmbientEmitter } from '../../spec/worldManifest';
+import type { WorldAmbientEmitter } from '../../spec/ambient';
 import type { AshfoxWorldLightFixture, AshfoxWorldNightLight } from './worldTypes';
 
 export interface RegionalFixtures {

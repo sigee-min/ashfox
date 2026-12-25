@@ -8,7 +8,7 @@ import {
   WetnessController,
   type WetnessTuningSpec,
 } from '../../spec/wetness';
-import type { WorldAtmosphereWire } from '../../spec/worldManifest';
+import type { WorldAtmosphereWire } from '../../spec/lookWire';
 import {
   threeAdapter,
   withRenderState,

@@ -1,7 +1,8 @@
 import * as THREE from 'three';
 import { LOOK_QUALITY_TIERS, type LookQualityTier } from '../../spec/look';
 import { ASHFOX_WATER_COMPOSITE_LAYER, WORLD_WATER_DEFAULT_SETTINGS } from '../../spec/water';
-import type { ResolvedWater, WorldManifestWire } from '../../spec/worldManifest';
+import type { ResolvedWater } from '../../spec/waterWire';
+import type { WorldManifestWire } from '../../spec/worldManifest';
 import { collectRootMeshes } from './helpers';
 import { WorldFrameClock } from './worldFrame';
 import type { AshfoxExportedWaterConfig, AshfoxWorldWaterEnv } from './worldTypes';

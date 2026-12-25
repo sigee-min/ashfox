@@ -21,7 +21,7 @@ import {
   WORLD_FACE_EDGE,
   WORLD_LIGHT_BAKE,
   type WorldLightBakeSpec,
-} from '../../../spec/worldManifest';
+} from '../../../spec/lightBake';
 import {
   ASHFOX_SURFACE_CLASS_COUNT,
   MAX_ASHFOX_SURFACE_LAYERS,

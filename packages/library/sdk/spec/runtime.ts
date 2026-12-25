@@ -1,5 +1,5 @@
 import type { AtmoTuningSpec } from './atmo.ts';
-import type { ResolvedWater } from './worldManifest.ts';
+import type { ResolvedWater } from './waterWire.ts';
 import type { AshfoxWetnessState } from './wetness.ts';
 
 /** Shader dialects the shader-core emitter can target. */

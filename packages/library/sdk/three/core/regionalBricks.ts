@@ -12,7 +12,6 @@ import {
   type RegionalHeader,
   type RegionalTileRecord,
 } from '../../spec/regionalIndex';
-import { worldChunkFile } from '../../spec/worldManifest';
 import type { RegionalSource } from './regionalSource';
 import type { RegionalRead } from './regionalStream';
 import type { Phase2VoxelGiChunkInput } from './temporalCamera/frame/contracts';
@@ -44,10 +43,10 @@ const chunkInput = (
     tile.maxTick * 0.5 * blockMeters,
     (tile.z + 1) * side,
   ] as const;
-  const giBinPath = worldChunkFile(tile.x, tile.z, 'gi');
-  const rayBinPath = worldChunkFile(tile.x, tile.z, 'ray');
   const key = regionalTileKey(tile.level, tile.x, tile.z);
   root.updateWorldMatrix(true, false);
+  // A payload is read by the name of its tile section.
+  const [giBinPath, rayBinPath] = BRICKS;
   return {
     key,
     cx: tile.x,
@@ -59,7 +58,7 @@ const chunkInput = (
     worldMatrix: root.matrixWorld.clone(),
     giBinPath,
     rayBinPath,
-    readBytes: async (path) => sections.get(path === giBinPath ? 'gi' : 'ray'),
+    readBytes: async (path) => sections.get(path),
   };
 };
 

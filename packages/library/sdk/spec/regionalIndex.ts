@@ -30,6 +30,7 @@
  * Module runs only the shared wire and part rules, so every host loads it as-is.
  */
 import type { AmbientPresetId, WorldAmbientPresetMap } from './ambient.ts';
+import type { ResolvedCamera } from './camera.ts';
 import type { WorldTimeStage } from './timeStages.ts';
 import type { WorldAmbiencePresetWire } from './ambience.ts';
 import type { ResolvedWater } from './waterWire.ts';
@@ -42,7 +43,7 @@ import {
 } from './surface.ts';
 import { wireOptional, wireRecordError, wireRequired, type WireTable } from './wire.ts';
 import { WORLD_PART_MAX_BYTES, worldDeliveryPartPath } from './worldDelivery.ts';
-import type { WorldAtmosphereWire, WorldManifestWire } from './worldManifest.ts';
+import type { WorldAtmosphereWire } from './lookWire.ts';
 
 export const REGIONAL_INDEX_FORMAT = 'ashfox-regional';
 /** The index file of a generation. */
@@ -310,6 +311,12 @@ export interface RegionalWater extends ResolvedWater {
   readonly waveClock?: number;
 }
 
+/** A named view of the world. */
+export interface RegionalPreview {
+  readonly name: string;
+  readonly camera: ResolvedCamera;
+}
+
 /** The scene file of a generation: what holds for the whole world. */
 export interface RegionalScene {
   readonly id: string;
@@ -319,7 +326,7 @@ export interface RegionalScene {
   /** One body per water kind the world can show; the vertices of the water name their own. */
   readonly water: readonly RegionalWater[];
   /** The named views of the world, each by its lens alone; a top map has no eye. */
-  readonly previews: NonNullable<WorldManifestWire['previews']>;
+  readonly previews: readonly RegionalPreview[];
   /**
    * Where a visitor starts, in blocks from the terrain centre, y up: the first authored
    * perspective view that states where it stands, else the first plaza from a street into it.
@@ -327,7 +334,7 @@ export interface RegionalScene {
   readonly start: {
     readonly position: RegionalPoint;
     readonly target: RegionalPoint;
-    readonly camera: NonNullable<WorldManifestWire['previews']>[number]['camera'];
+    readonly camera: ResolvedCamera;
   };
   readonly worldState: {
     readonly urbanStageLighting: boolean;

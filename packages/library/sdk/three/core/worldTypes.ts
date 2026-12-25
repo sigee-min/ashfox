@@ -1,15 +1,15 @@
-import type { WorldAmbientPresetMap, WorldWeatherEffect } from '../../spec/ambient';
+import type {
+  WorldAmbientEmitter,
+  WorldAmbientPresetMap,
+  WorldWeatherEffect,
+} from '../../spec/ambient';
 import type { ResolvedCamera } from '../../spec/camera';
 import type { WorldLightFixture, WorldLightEnclosure } from '../../spec/lightFixtures';
 import type { WorldStagePolicy } from '../../spec/timeStages';
 import type * as THREE from 'three';
 import type { AshfoxWorldLifeLoop, LifeVector } from './worldLifeWalk';
 import type { AshfoxWaterElevationGrid } from './worldWaterMath';
-import type {
-  WorldAmbientEmitter,
-  WorldHeightField,
-  WorldManifestWire,
-} from '../../spec/worldManifest';
+import type { WorldHeightField, WorldManifestWire } from '../../spec/worldManifest';
 import type { LookQualityTier } from '../../spec/look';
 import type { AshfoxWetnessState, WorldPrecipKind } from '../../spec/wetness';
 import type { WorldDeliveryManifest } from '../../spec/worldDelivery';
