@@ -618,6 +618,7 @@ export async function run() {
     g.setAttribute('_sky_edge', new THREE.BufferAttribute(new Float32Array(g.getAttribute('position').count * 4).fill(sky), 4));
     const mesh = new THREE.Mesh(g, m);
     mesh.position.set(wgPos[i]!, 0, 0);
+    if (i === 3) mesh.userData.ashfoxRole = 'flora_ground';
     return mesh;
   });
   wgSc.add(...wgMeshes);
