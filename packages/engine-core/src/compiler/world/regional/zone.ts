@@ -9,6 +9,7 @@ import { CARDINAL_DIRS } from '../access';
 import type { Bounds2, FrontageInput, PathInput, PlazaInput, StreetClass } from '../frontage';
 import { contentOf } from './lookup';
 import { groundCells } from './paving';
+import { furnishZone } from './furnish';
 import { extensionNotes, solveLotsAndDoors, type LotPlan, type LotStats } from './lots';
 import { measureHull, measureObject, turnHull, type Hull } from './measure';
 import { populateZone } from './populate';
@@ -230,9 +231,11 @@ export const planZone = (
   const reserved = reserveZone(ground, lots, earlier);
   const context = { seed: intent.seed, reserved, publicCells: lots.frontage.publicCells };
   const walking = items.filter((item) => item.flightTicks === undefined);
-  const { objects, skippedSpacings } = populateZone(context, walking);
+  const { objects: placed, skippedSpacings } = populateZone(context, walking);
   stats.skippedSpacings += skippedSpacings;
   const streets = { paths: mine(intent.paths), plazas: mine(intent.plazas) };
+  const furnished = furnishZone({ input, lots, reserved, ...streets, span: zone.span });
+  const objects = [...placed, ...furnished.objects];
   const cells = groundCells(input, zone, streets, lots);
   const over = builtBox(cells, lots) ?? bounds;
   const flyers = items
@@ -244,7 +247,15 @@ export const planZone = (
   const [first] = [...streets.plazas].sort((a, b) => a.span.start.offset - b.span.start.offset);
   const order = streets.paths.map((path) => path.symbol);
   const view = first && plazaView(lots.frontage.publicCells, structures, first.symbol, order);
-  const solved = { id: zone.symbol, bounds, ground: cells, contacts, structures, objects };
+  const solved = {
+    id: zone.symbol,
+    bounds,
+    ground: cells,
+    contacts,
+    structures,
+    objects,
+    kit: furnished.kit,
+  };
   return {
     zone: { ...solved, ...(view && { view }) },
     flyers,

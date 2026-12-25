@@ -40,6 +40,31 @@ const run = async (): Promise<void> => {
   const emptyColumn = { ...mix, layers: [1, 0].map((weight) => ({ weight, edge: 0 })) };
   for (let x = -30; x < 30; x += 1) assert.equal(mixLayer(5, emptyColumn, x, 0, 0.5), 0);
   checkTown(4);
+  // What a street and a square carry stands beside them, and a run ends in a post.
+  const dressed = TOWN.replace(
+    'rank = access; street = k.lane',
+    'rank = access; street = k.dressed',
+  ).replace('links = [b]; style = k.yard', 'links = [b]; style = k.court');
+  const hung = regional.planRegionalWorld(inputOf(1, dressed));
+  assert.ok(hung.ok, hung.ok ? '' : hung.error.message);
+  const things = tilesOf(hung.plan).flatMap((tile) => tile.objects);
+  room(tilesOf(hung.plan));
+  const of = (rule: string) => things.filter(({ id }) => id.startsWith(`edge:${rule}:`));
+  const [rails, ring] = [of('railing'), of('lamp_row')];
+  const posts = rails.filter((thing) => thing.packId.endsWith('post'));
+  assert.ok(posts.length > 0 && rails.length > 3 * posts.length, `${posts.length} posts`);
+  assert.ok(new Set(rails.map(({ facing }) => `${facing.dx},${facing.dz}`)).size > 1, 'one side');
+  for (const { id, packId, origin } of rails) {
+    const near = rails.filter(({ origin: at }) => {
+      return Math.max(Math.abs(at.x - origin.x), Math.abs(at.z - origin.z)) === 1;
+    });
+    assert.ok(near.length >= 2 || packId.endsWith('post'), `a run ends in ${id}`);
+  }
+  assert.ok(ring.length >= 2, `${ring.length} lamps round the square`);
+  assert.ok(
+    hung.plan.zones.some((zone) => zone.kit.size === 2),
+    'the files of what was set',
+  );
   const crowd = `populate woodtrees { in = core; use = k.tree; density = 0.2; }
   populate zlowtrees { in = core; use = k.lowtree; density = 0.2; }
   populate cats { in = core; use = k.cats; density = 0.05; }

@@ -194,6 +194,7 @@ export const sourcesOf = (
     add(use.id, contentOf(input.packs, use, kind, span).object);
   }
   for (const [file, id] of decorationsOf(input, plan)) add(id, file);
+  for (const zone of plan.zones) for (const [id, file] of zone.kit) add(id, file);
   return sources;
 };
 

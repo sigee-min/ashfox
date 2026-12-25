@@ -26,6 +26,7 @@ export type {
   WorldAmbienceRule,
   WorldBlockRef,
   WorldContentRef,
+  WorldEdge,
   WorldDecoration,
   WorldGround,
   WorldSurfaceLayer,

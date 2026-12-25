@@ -41,7 +41,18 @@ put(
 );
 put('a/walled.ashfox', kiln.replace('set {', walled));
 put('a/quay/quay.ashfox', showcase('module/quay/quay'));
-for (const name of ['gull', 'post', 'spare', 'aside', 'pier', 'tree', 'lowtree', 'arm', 'cat'])
+for (const name of [
+  'gull',
+  'post',
+  'spare',
+  'aside',
+  'pier',
+  'tree',
+  'lowtree',
+  'arm',
+  'cat',
+  'rail',
+])
   put(`a/${name}.ashfox`, `ashfox 1 model ${name} {}`);
 /** What a kit states for the density of its zones, its streets and its squares. */
 const STREETS = `
@@ -49,7 +60,18 @@ const STREETS = `
   export street lane { width = 3b; bend = 5b; grade = 0.5; headroom = 3b; setback = (0b, 4b);
     shore_limit = 1b; shore_wish = 4b; turn_cost = 4b; span = 24b; shoulder { width = 1b; surface = paving; } junction = paving; crossing = paving; stair = paving; bridge = paving; threshold = paving;
     steps { landing = (3b, 7b); jag = 2b; bank = paving; } end { square = yard; size = (7b, 7b); } }
-  export square yard { field = paving; }`;
+  export square yard { field = paving; }
+  export edge lamp_row { at = [verge]; side = both; spacing = (4b, 6b); order = even;
+    attach = ground; clear = 0b; item post { use = post; weight = 1; } }
+  export edge railing { at = [verge]; side = both; density = 1; order = even; attach = ground;
+    clear = 0b; post = post; item rail { use = rail; weight = 1; } }
+  export street dressed { width = 3b; bend = 5b; grade = 0.5; headroom = 3b; setback = (0b, 4b);
+    shore_limit = 1b; shore_wish = 4b; turn_cost = 4b; span = 24b; junction = paving;
+    crossing = paving; stair = paving; bridge = paving; threshold = paving; edges = railing;
+    verge { width = 1b; surface = sward; }
+    steps { landing = (3b, 7b); jag = 2b; bank = paving; } end { square = yard; size = (7b, 7b); } }
+  export square court { field = paving;
+    ring rim { width = 1b; surface = paving; edges = lamp_row; opening = 3b; } }`;
 put(
   'a/kit.ashfox',
   `ashfox 1 module kit {
@@ -72,7 +94,7 @@ put(
   export prop pier = "./pier.ashfox";
   export prop post = "./post.ashfox"; export prop spare = "./spare.ashfox";
   export prop tree = "./tree.ashfox"; export prop lowtree = "./lowtree.ashfox";
-  export prop arm = "./arm.ashfox";
+  export prop arm = "./arm.ashfox"; export prop rail = "./rail.ashfox";
   export design cats : animal { model = cat; habitat = settlement; herd = 1; dwell = 2; speed = 1; }
   export audio calm {
     rule shore { preset = beds.OceanSurf; near_water = 12m; space = outside; }
@@ -188,10 +210,13 @@ const room = (tiles: readonly regional.RegionalTile[]): void => {
   );
   for (const { id, kind, footprint } of things) {
     if (kind === 'actor') continue;
-    const line = /lamps|flags/.test(id);
+    const line = /lamps|flags|edge:/.test(id);
     for (const cell of cellsOf(footprint).map(String)) {
       const stands = ground.get(cell)?.surface;
-      assert.ok(!stands || (stands === 'shoulder' && line), `${id}: ${stands}`);
+      // A ring of a square carries its things on the square itself.
+      const rung = stands === 'plaza' && id.startsWith('edge:');
+      const verged = (stands === 'shoulder' || stands === 'verge') && line;
+      assert.ok(!stands || rung || verged, `${id}: ${stands}`);
       assert.ok(!doorways.has(cell), `${id} stands in a doorway`);
       assert.ok(line || !hedges.has(cell), `${id} stands on a hedge line`);
     }

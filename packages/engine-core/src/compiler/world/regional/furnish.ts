@@ -1,0 +1,365 @@
+/**
+ * What the edge rules of a zone set along its streets, lots and squares, after whatever the world
+ * itself places. A rule walks each line it takes, station by station, at its spacing or density.
+ * A prop stands only on free ground, never on a walk or in front of a door, and keeps the rule's
+ * clearance from both and from what other rules set. Rules that hang on walls or overhead are not
+ * set yet.
+ */
+import type { SourceSpan } from '../../../project/source/contract';
+import type { WorldBlockIntent, WorldContentRef } from '../../../project/world/intent';
+import { worldBlockHash } from '../../../math/blockHash';
+import type { Bounds2, StreetLot } from '../frontage';
+import { edgeOf, propOf, sectionOf, squareOf } from './lookup';
+import type { LotPlan } from './lots';
+import { measureObject, type ObjectSize } from './measure';
+import { blockSalt } from './populate';
+import { RESERVED, type Reservations } from './reserve';
+import { lotLines, ringLines, rowBeyond, streetLines, type Line, type Slot } from './slots';
+import { beside, objectAt, take, type Setting } from './spots';
+import { cellKey } from './surfaceMix';
+import type { PlacedObject, RegionalInput } from './types';
+
+type Rule = ReturnType<typeof edgeOf>;
+type Section = ReturnType<typeof sectionOf>;
+
+export interface Furnishing {
+  readonly objects: readonly PlacedObject[];
+  /** The file of each prop that was set, by its id. */
+  readonly kit: ReadonlyMap<string, string>;
+}
+
+export interface FurnishContext {
+  readonly input: RegionalInput;
+  readonly lots: LotPlan;
+  readonly reserved: Reservations;
+  readonly paths: readonly WorldBlockIntent<'path'>[];
+  readonly plazas: readonly WorldBlockIntent<'plaza'>[];
+  readonly span: SourceSpan;
+}
+
+/** One rule over the lines it takes; `open` names the claims its props may stand on. */
+interface Job {
+  readonly rule: Rule;
+  readonly lines: readonly Line[];
+  readonly open: number;
+}
+
+interface Kit {
+  readonly id: string;
+  readonly file: string;
+  readonly size: ObjectSize;
+}
+
+interface Setter {
+  readonly context: FurnishContext;
+  readonly job: Job;
+  readonly salt: number;
+  readonly prop: (ref: WorldContentRef) => Kit;
+  /** Cells this rule has taken: its own props may stand side by side. */
+  readonly own: Set<string>;
+  readonly objects: PlacedObject[];
+  readonly kit: Map<string, string>;
+  /** Items set so far, which an even order counts on. */
+  set: number;
+}
+
+const BESIDE = RESERVED.side | RESERVED.hedge;
+
+/** Rules that set single things come first, then runs, then what is scattered. */
+const rankOf = ({ spacing, density = 0 }: Rule): number => (spacing ? 0 : density >= 0.9 ? 1 : 2);
+
+const streetJobs = (context: FurnishContext, sections: ReadonlyMap<string, Section>): Job[] => {
+  const { input, lots, reserved, span } = context;
+  const streets = streetLines(reserved.ground, lots.frontage);
+  const fronted = lots.frontage.lots.filter(
+    (lot): lot is StreetLot => lot.support !== 'water' && sections.has(lot.frontPathId),
+  );
+  const byClass = new Map(lots.frontage.edges.map((edge) => [edge.pathId, edge.classPathId]));
+  const ofLots = fronted.map((lot) => ({
+    classPathId: byClass.get(lot.frontPathId) ?? lot.frontPathId,
+    lines: lotLines(reserved.ground, lots.frontage, lot),
+  }));
+  return [...streets].flatMap(([classPathId, own]) => {
+    const section = sections.get(classPathId)!;
+    const lines = ofLots.filter((entry) => entry.classPathId === classPathId);
+    const yards = lines.flatMap((entry) => entry.lines);
+    const along = [...own, ...yards.filter((line) => line.at === 'wall_foot')];
+    const jobs = section.edges.map((ref): Job => {
+      const rule = edgeOf(input.packs, ref, span);
+      return { rule, lines: along.filter((line) => rule.at.includes(line.at)), open: BESIDE };
+    });
+    if (!section.lotEdge) return jobs;
+    const rule = edgeOf(input.packs, section.lotEdge, span);
+    const fronts = yards.filter((line) => line.at === 'lot');
+    return [...jobs, { rule, lines: fronts, open: BESIDE }];
+  });
+};
+
+/** Every plaza and street square with its frame and the box of its cells. */
+const squaresOf = (context: FurnishContext, sections: ReadonlyMap<string, Section>) => {
+  const { input, lots, plazas } = context;
+  const { publicCells, squares } = lots.frontage;
+  const styled = [
+    ...plazas.map(({ symbol, style, span }) => {
+      const ref = { path: style.packPath, name: style.name };
+      return [symbol, squareOf(input.packs, ref, span)] as const;
+    }),
+    ...squares.map(({ id, pathId, kind }) => [id, sections.get(pathId)![kind]!] as const),
+  ];
+  return styled.flatMap(([id, frame]) => {
+    const own = publicCells.filter((c) => c.surface === 'plaza' && c.routeIds.includes(id));
+    if (own.length === 0) return [];
+    const xs = own.map((c) => c.x);
+    const zs = own.map((c) => c.z);
+    const box = {
+      minX: Math.min(...xs),
+      minZ: Math.min(...zs),
+      maxX: Math.max(...xs),
+      maxZ: Math.max(...zs),
+    };
+    return [{ id, frame, box }];
+  });
+};
+
+const squareJobs = (context: FurnishContext, sections: ReadonlyMap<string, Section>): Job[] => {
+  const { input, lots, span } = context;
+  const { publicCells, walk } = lots.frontage;
+  const ways = publicCells.filter((c) => c.surface !== 'plaza');
+  const passed = new Set([...ways, ...walk].map((c) => cellKey(c.x, c.z)));
+  return squaresOf(context, sections).flatMap(({ id, frame, box }) => {
+    let inset = 0;
+    const rings = frame.rings.flatMap(({ width, edges, opening }, at) => {
+      const depth = inset;
+      inset += width;
+      const ring: Bounds2 = {
+        minX: box.minX + depth,
+        minZ: box.minZ + depth,
+        maxX: box.maxX - depth,
+        maxZ: box.maxZ - depth,
+      };
+      // A street or walk that meets the square here goes on across the ring.
+      const crosses = ({ x, z, away }: Slot) =>
+        Array.from({ length: depth + 2 }, (_, k) => k).some((k) =>
+          passed.has(cellKey(x + away.dx * k, z + away.dz * k)),
+        );
+      const lines = ringLines(ring, `${id}:${at}`, crosses, opening);
+      return edges.map((ref): Job => {
+        const rule = edgeOf(input.packs, ref, span);
+        const kind = rule.at.includes('corner') ? 'corner' : 'curb';
+        return { rule, lines: lines.filter((line) => line.at === kind), open: RESERVED.street };
+      });
+    });
+    const outside = frame.outside.map((ref): Job => {
+      const rule = edgeOf(input.packs, ref, span);
+      const sides = [
+        { dx: 0, dz: -1 },
+        { dx: 1, dz: 0 },
+        { dx: 0, dz: 1 },
+        { dx: -1, dz: 0 },
+      ] as const;
+      const lines = sides.map((away, at): Line => {
+        const row = rowBeyond(box, away, 1);
+        const ends = rule.at.includes('corner') ? [row[0]!, row[row.length - 1]!] : row;
+        return {
+          at: 'corner',
+          pair: `${id}:out:${at}`,
+          side: 0,
+          stations: ends.map((slot) => [slot]),
+        };
+      });
+      return { rule, lines, open: BESIDE };
+    });
+    return [...rings, ...outside];
+  });
+};
+
+const hashAt = ({ salt }: Setter, { x, z }: Slot, draw: number): number =>
+  worldBlockHash(x, draw, z, salt);
+
+/** The item a station takes: in one repeating order, or drawn from the seed of its place. */
+const itemAt = (setter: Setter, slot: Slot): WorldContentRef => {
+  const { items, order } = setter.job.rule;
+  const shares = items.flatMap((item) =>
+    Array.from({ length: Math.max(1, Math.round(item.weight)) }, () => item.use),
+  );
+  const at = order === 'even' ? setter.set : hashAt(setter, slot, 1);
+  return shares[at % shares.length]!;
+};
+
+/** Whether a footprint keeps the rule's clearance from doors, walks and what others set. */
+const clearOf = ({ context, job, own }: Setter, { footprint: f }: PlacedObject): boolean => {
+  const { mask, index } = context.reserved;
+  const { clear } = job.rule;
+  for (let z = f.minZ - clear; z <= f.maxZ + clear; z += 1) {
+    for (let x = f.minX - clear; x <= f.maxX + clear; x += 1) {
+      const at = index(x, z);
+      const flags = at < 0 ? 0 : mask[at]!;
+      if (flags & (RESERVED.walk | RESERVED.sight)) return false;
+      if (flags & RESERVED.taken && !own.has(cellKey(x, z))) return false;
+    }
+  }
+  return true;
+};
+
+/** A prop of the rule at a slot, facing the way it borders, if it may stand there. */
+const fitted = (setter: Setter, ref: WorldContentRef, slot: Slot): PlacedObject | null => {
+  const { context, job, prop } = setter;
+  const { id, size } = prop(ref);
+  const item: Setting = {
+    block: { symbol: `edge:${job.rule.name}`, use: { id } },
+    kind: 'prop',
+    support: 'land',
+    size,
+    behaviour: undefined,
+  };
+  const { x, z, away } = slot;
+  const spot = beside(item, x - away.dx, z - away.dz, away);
+  const object = objectAt(context.reserved, item, spot, job.open);
+  return object && clearOf(setter, object) ? object : null;
+};
+
+const place = (setter: Setter, ref: WorldContentRef, object: PlacedObject): void => {
+  const { minX, minZ, maxX, maxZ } = object.footprint;
+  for (let z = minZ; z <= maxZ; z += 1)
+    for (let x = minX; x <= maxX; x += 1) setter.own.add(cellKey(x, z));
+  const { id, file } = setter.prop(ref);
+  setter.kit.set(id, file);
+  setter.objects.push(take(setter.context.reserved, object));
+  setter.set += 1;
+};
+
+/** The stations of a line that the rule's spacing or density picks, by their number. */
+const picked = (setter: Setter, { stations }: Line): number[] => {
+  const { spacing, density = 0, group } = setter.job.rule;
+  const [least, most] = group;
+  const out: number[] = [];
+  const draw = (at: number, kind: number, from: number, to: number) =>
+    from + (hashAt(setter, stations[at]![0]!, kind) % (Math.round(to - from) + 1));
+  if (spacing) {
+    const [near, far] = spacing;
+    for (let at = near >> 1; at < stations.length; at += draw(at, 2, near, far)) out.push(at);
+    return out;
+  }
+  // Groups start often enough that the share of stations built on is the density.
+  const starts = density >= 1 ? 1 : density / ((least + most) / 2);
+  for (let at = 0; at < stations.length;) {
+    if (hashAt(setter, stations[at]![0]!, 3) / 0x1_0000_0000 >= starts) {
+      at += 1;
+      continue;
+    }
+    const size = draw(at, 4, least, most);
+    for (let k = 0; k < size && at < stations.length; k += 1) out.push((at += 1) - 1);
+  }
+  return out;
+};
+
+/**
+ * The stations to try for a due one: itself, then ever farther to both sides, as far as the two
+ * distances of a spacing lie apart. A lamp due before a door moves along instead of being lost.
+ */
+const around = ({ spacing }: Rule, at: number): number[] => {
+  const loose = spacing ? Math.round(spacing[1] - spacing[0]) : 0;
+  return [at, ...Array.from({ length: loose }, (_, k) => [at + k + 1, at - k - 1]).flat()];
+};
+
+/** Sets the rule at the stations of a line; a run ends in a post at both ends when it has one. */
+const setLine = (setter: Setter, line: Line, numbers: readonly number[]): void => {
+  const found = numbers.flatMap((due) => {
+    for (const at of around(setter.job.rule, due)) {
+      const slot = line.stations[at]?.find((s) => fitted(setter, itemAt(setter, s), s) !== null);
+      if (slot) return [slot];
+    }
+    return [];
+  });
+  const { post } = setter.job.rule;
+  const touches = (a: Slot, b: Slot | undefined) =>
+    b !== undefined && Math.max(Math.abs(a.x - b.x), Math.abs(a.z - b.z)) === 1;
+  for (const [n, slot] of found.entries()) {
+    const end = post && !(touches(slot, found[n - 1]) && touches(slot, found[n + 1]));
+    const ref = end ? post : itemAt(setter, slot);
+    const object = fitted(setter, ref, slot);
+    if (object) place(setter, ref, object);
+  }
+};
+
+/** Steps from each cell to water, as far as a street looks for it. */
+const WATER_REACH = 24;
+const waterSteps = ({ ground }: Reservations) => {
+  const { sizeX, water } = ground.grid;
+  const steps = Int32Array.from(water, (wet) => (wet ? 0 : WATER_REACH));
+  for (const way of [1, -1]) {
+    for (let at = way > 0 ? 0 : steps.length - 1; at >= 0 && at < steps.length; at += way) {
+      const column = at % sizeX;
+      const next = column === (way > 0 ? 0 : sizeX - 1) ? undefined : steps[at - way];
+      const before = steps[at - way * sizeX];
+      steps[at] = Math.min(steps[at]!, (next ?? WATER_REACH) + 1, (before ?? WATER_REACH) + 1);
+    }
+  }
+  return steps;
+};
+
+/**
+ * The lines of a job with the stations each takes: both sides as they come, one of the two in turn,
+ * or the one nearer to or farther from water.
+ */
+const turns = (setter: Setter, wetness: (line: Line) => number) => {
+  const { lines, rule } = setter.job;
+  const all = lines.map((line) => ({ line, numbers: picked(setter, line) }));
+  if (rule.side === 'both') return all;
+  const pairs = new Map<string, typeof all>();
+  for (const entry of all) {
+    const pair = pairs.get(entry.line.pair) ?? [];
+    pairs.set(entry.line.pair, pair);
+    pair.push(entry);
+  }
+  return [...pairs.values()].flatMap((pair) => {
+    if (pair.length === 1) return pair;
+    if (rule.side === 'alternate')
+      return pair.map(({ line, numbers }) => ({
+        line,
+        numbers: numbers.filter((_, k) => k % 2 === (line.side < 0 ? 0 : 1)),
+      }));
+    const [a, b] = pair.map((entry) => wetness(entry.line));
+    // On a tie neither side is the water side.
+    if (a === b) return rule.side === 'land' ? pair : [];
+    const nearer = a! < b! ? 0 : 1;
+    return [pair[rule.side === 'water' ? nearer : 1 - nearer]!];
+  });
+};
+
+export const furnishZone = (context: FurnishContext): Furnishing => {
+  const { input, reserved, paths, span } = context;
+  const sections = new Map(
+    paths.map((path) => [path.symbol, sectionOf(input.packs, path.street, path.span)]),
+  );
+  const jobs = [...streetJobs(context, sections), ...squareJobs(context, sections)]
+    .filter(({ rule }) => rule.attach === 'ground')
+    .sort((a, b) => rankOf(a.rule) - rankOf(b.rule) || (a.rule.name < b.rule.name ? -1 : 1));
+  const kits = new Map<string, Kit>();
+  const prop = (ref: WorldContentRef): Kit => {
+    const { id, file } = propOf(input.packs, ref, span);
+    let found = kits.get(id);
+    if (!found) {
+      const size = measureObject(input.objectOf(file), input.intent.block / 1000);
+      kits.set(id, (found = { id, file, size }));
+    }
+    return found;
+  };
+  const steps = waterSteps(reserved);
+  const wetness = ({ stations }: Line): number => {
+    const sum = stations.reduce((total, [slot]) => {
+      const at = reserved.index(slot!.x, slot!.z);
+      return total + (at < 0 ? WATER_REACH : steps[at]!);
+    }, 0);
+    return Math.round(sum / stations.length);
+  };
+  const objects: PlacedObject[] = [];
+  const kit = new Map<string, string>();
+  for (const job of jobs) {
+    const salt = blockSalt(job.rule.name, input.intent.seed);
+    const own = new Set<string>();
+    const setter: Setter = { context, job, salt, prop, own, objects, kit, set: 0 };
+    for (const { line, numbers } of turns(setter, wetness)) setLine(setter, line, numbers);
+  }
+  return { objects, kit };
+};

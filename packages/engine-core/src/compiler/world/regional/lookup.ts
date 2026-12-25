@@ -49,11 +49,39 @@ export const squareOf = (
   span: SourceSpan,
 ) => {
   const ref = { kind: 'square' as const, alias: '', packPath: path, name, id: name };
-  const { field, rings } = contentOf(packs, ref, 'square', span);
+  const { field, rings, outside = [] } = contentOf(packs, ref, 'square', span);
   return {
     field: surfaceOf(packs, field, span),
-    rings: rings.map(({ width, surface }) => ({ width, surface: surfaceOf(packs, surface, span) })),
+    rings: rings.map(({ width, surface, edges = [], opening = 0 }) => ({
+      width,
+      surface: surfaceOf(packs, surface, span),
+      edges,
+      opening,
+    })),
+    outside,
   };
+};
+
+/** An edge rule that a street class or a square names, under the name it was exported by. */
+export const edgeOf = (
+  packs: readonly RegionalPack[],
+  { path, name }: WorldContentRef,
+  span: SourceSpan,
+) => {
+  const ref = { kind: 'edge' as const, alias: '', packPath: path, name, id: name };
+  return { name, ...contentOf(packs, ref, 'edge', span) };
+};
+
+/** The id and the file of a prop that an edge rule or a square sets. */
+export const propOf = (
+  packs: readonly RegionalPack[],
+  { path, name }: WorldContentRef,
+  span: SourceSpan,
+): { readonly id: string; readonly file: string } => {
+  const exports = packs.find((entry) => entry.module.path === path)?.module.exports;
+  const id = exports?.find((entry) => entry.name === name)?.id ?? name;
+  const ref = { kind: 'prop' as const, alias: '', packPath: path, name, id };
+  return { id, file: contentOf(packs, ref, 'prop', span).object };
 };
 
 /**
@@ -80,5 +108,7 @@ export const sectionOf = (
     },
     end: squareOf(packs, end.square, span),
     junction: hub && squareOf(packs, hub.square, span),
+    edges: street.edges ?? [],
+    lotEdge: street.lot_edge,
   };
 };

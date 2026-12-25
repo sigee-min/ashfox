@@ -21,6 +21,11 @@ export interface PopulateItem {
   readonly hulls?: readonly Hull[];
 }
 
+/** What of an item says where it may stand; a prop of an edge rule states no more. */
+export type Setting = Pick<PopulateItem, 'kind' | 'support' | 'size' | 'behaviour' | 'hulls'> & {
+  readonly block: { readonly symbol: string; readonly use: { readonly id: string } };
+};
+
 /** The height a walker needs, the one the interiors are held to. */
 const WALKER_TICKS = 2 * MIN_VANILLA_HEADROOM_BLOCKS;
 /** Where walkers go that a crown may reach over, when it is high enough. */
@@ -37,7 +42,7 @@ const boxAt = (size: Sides, x: number, z: number): Bounds2 => ({
 });
 
 /** The footprint beside a cell, growing away from it, looking back at it. */
-export const beside = (item: PopulateItem, x: number, z: number, away: CardinalDir): Spot => {
+export const beside = (item: Setting, x: number, z: number, away: CardinalDir): Spot => {
   const facing = { dx: -away.dx as -1 | 0 | 1, dz: -away.dz as -1 | 0 | 1 };
   const size = turned(item.size, facing);
   return {
@@ -48,7 +53,7 @@ export const beside = (item: PopulateItem, x: number, z: number, away: CardinalD
 };
 
 /** The record of an item with its footprint from a spot on, at height `y`. */
-const placed = (item: PopulateItem, spot: Spot, y: number, size: Sides): PlacedObject => {
+const placed = (item: Setting, spot: Spot, y: number, size: Sides): PlacedObject => {
   const { x, z, facing } = spot;
   const hanging = item.hulls ? [] : hangingOf(item.size, facing, size);
   return {
@@ -77,7 +82,7 @@ const roomUnder = ({ mask, level }: Reservations, at: number, underside: number)
  */
 export const objectAt = (
   reserved: Reservations,
-  item: PopulateItem,
+  item: Setting,
   spot: Spot,
   open: number,
 ): PlacedObject | null => {

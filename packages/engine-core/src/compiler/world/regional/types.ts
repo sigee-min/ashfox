@@ -207,6 +207,8 @@ export interface ZonePlan {
   readonly contacts: readonly ContactCell[];
   readonly structures: readonly PlacedStructure[];
   readonly objects: readonly PlacedObject[];
+  /** The file of each prop that its streets and squares set, by its id. */
+  readonly kit: ReadonlyMap<string, string>;
   /** Of the first plaza of this zone, in source order. */
   readonly view?: PlazaView;
 }
