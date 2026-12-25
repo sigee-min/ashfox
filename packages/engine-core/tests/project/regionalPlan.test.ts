@@ -43,6 +43,19 @@ const run = async (): Promise<void> => {
     assert.ok(near.length >= 2 || packId.endsWith('post'), `a run ends in ${id}`);
   }
   assert.ok(ring.length >= 2, `${ring.length} lamps round the square`);
+  // One thing stands in the middle with its bypass free; a square without that room is refused.
+  const [middle, ...more] = of('center');
+  assert.ok(middle && more.length === 0, 'one thing in the middle');
+  const off = ({ origin: { x, z } }: (typeof things)[number]) =>
+    Math.max(Math.abs(x - middle.origin.x), Math.abs(z - middle.origin.z));
+  assert.ok(
+    things.every((thing) => thing === middle || off(thing) > 1),
+    'the bypass is taken',
+  );
+  assert.equal(Math.min(...ring.map(off)), 2, 'off the middle');
+  const tight = dressed.replace('style = k.court', 'style = k.crowded');
+  const refused = regional.planRegionalWorld(inputOf(1, tight));
+  assert.ok(!refused.ok && refused.error.code === 'world.no-room', 'no room for the centre');
   assert.ok(
     hung.plan.zones.some((zone) => zone.kit.size === 2),
     'the files of what was set',

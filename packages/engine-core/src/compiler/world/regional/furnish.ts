@@ -18,7 +18,7 @@ import { RESERVED, type Reservations } from './reserve';
 import { lotLines, ringLines, rowBeyond, streetLines, type Line, type Slot } from './slots';
 import { beside, objectAt, take, type Setting } from './spots';
 import { cellKey } from './surfaceMix';
-import type { PlacedObject, RegionalInput } from './types';
+import { RegionalFailure, type PlacedObject, type RegionalInput } from './types';
 
 type Rule = ReturnType<typeof edgeOf>;
 type Section = ReturnType<typeof sectionOf>;
@@ -104,11 +104,13 @@ const squaresOf = (context: FurnishContext, sections: ReadonlyMap<string, Sectio
   const styled = [
     ...plazas.map(({ symbol, style, span }) => {
       const ref = { path: style.packPath, name: style.name };
-      return [symbol, squareOf(input.packs, ref, span)] as const;
+      return [symbol, squareOf(input.packs, ref, span), span] as const;
     }),
-    ...squares.map(({ id, pathId, kind }) => [id, sections.get(pathId)![kind]!] as const),
+    ...squares.map(({ id, pathId, kind }) => {
+      return [id, sections.get(pathId)![kind]!, context.span] as const;
+    }),
   ];
-  return styled.flatMap(([id, frame]) => {
+  return styled.flatMap(([id, frame, span]) => {
     const own = publicCells.filter((c) => c.surface === 'plaza' && c.routeIds.includes(id));
     if (own.length === 0) return [];
     const xs = own.map((c) => c.x);
@@ -119,7 +121,7 @@ const squaresOf = (context: FurnishContext, sections: ReadonlyMap<string, Sectio
       maxX: Math.max(...xs),
       maxZ: Math.max(...zs),
     };
-    return [{ id, frame, box }];
+    return [{ id, frame, box, span }];
   });
 };
 
@@ -188,16 +190,19 @@ const itemAt = (setter: Setter, slot: Slot): WorldContentRef => {
   return shares[at % shares.length]!;
 };
 
-/** Whether a footprint keeps the rule's clearance from doors, walks and what others set. */
-const clearOf = ({ context, job, own }: Setter, { footprint: f }: PlacedObject): boolean => {
-  const { mask, index } = context.reserved;
-  const { clear } = job.rule;
+/** Whether a footprint keeps a clearance from doors, walks and what others set. */
+const isFree = (
+  { mask, index }: Reservations,
+  f: Bounds2,
+  clear: number,
+  own?: ReadonlySet<string>,
+): boolean => {
   for (let z = f.minZ - clear; z <= f.maxZ + clear; z += 1) {
     for (let x = f.minX - clear; x <= f.maxX + clear; x += 1) {
       const at = index(x, z);
       const flags = at < 0 ? 0 : mask[at]!;
       if (flags & (RESERVED.walk | RESERVED.sight)) return false;
-      if (flags & RESERVED.taken && !own.has(cellKey(x, z))) return false;
+      if (flags & RESERVED.taken && !own?.has(cellKey(x, z))) return false;
     }
   }
   return true;
@@ -217,7 +222,9 @@ const fitted = (setter: Setter, ref: WorldContentRef, slot: Slot): PlacedObject 
   const { x, z, away } = slot;
   const spot = beside(item, x - away.dx, z - away.dz, away);
   const object = objectAt(context.reserved, item, spot, job.open);
-  return object && clearOf(setter, object) ? object : null;
+  const { reserved } = context;
+  const free = object && isFree(reserved, object.footprint, job.rule.clear, setter.own);
+  return free ? object : null;
 };
 
 const place = (setter: Setter, ref: WorldContentRef, object: PlacedObject): void => {
@@ -329,6 +336,49 @@ const turns = (setter: Setter, wetness: (line: Line) => number) => {
   });
 };
 
+/**
+ * The one object in the middle of each square that states one, set before what the rules set. It
+ * keeps the bypass free inside the rings; where a door walk takes the middle it moves as little as
+ * it must.
+ */
+const setCentres = (
+  context: FurnishContext,
+  sections: ReadonlyMap<string, Section>,
+  prop: (ref: WorldContentRef) => Kit,
+): Setter['objects'] => {
+  const { reserved } = context;
+  return squaresOf(context, sections).flatMap(({ id, frame, box, span }) => {
+    const { center, bypass, rings } = frame;
+    if (!center) return [];
+    const { id: use, size } = prop(center);
+    const item: Setting = {
+      block: { symbol: 'edge:center', use: { id: use } },
+      kind: 'prop',
+      support: 'land',
+      size,
+      behaviour: undefined,
+    };
+    const inset = bypass + rings.reduce((sum, ring) => sum + ring.width, 0);
+    const spare = {
+      x: box.maxX - box.minX + 1 - 2 * inset - size.sizeX,
+      z: box.maxZ - box.minZ + 1 - 2 * inset - size.sizeZ,
+    };
+    const spots = Array.from({ length: Math.max(0, spare.x + 1) }, (_, dx) =>
+      Array.from({ length: Math.max(0, spare.z + 1) }, (_, dz) => ({ dx, dz })),
+    ).flat();
+    const off = ({ dx, dz }: (typeof spots)[number]) =>
+      Math.abs(2 * dx - spare.x) + Math.abs(2 * dz - spare.z);
+    for (const spot of spots.sort((a, b) => off(a) - off(b))) {
+      const at = { x: box.minX + inset + spot.dx, z: box.minZ + inset + spot.dz };
+      const facing = { dx: 0, dz: 1 } as const;
+      const object = objectAt(reserved, item, { ...at, facing }, RESERVED.street);
+      if (object && isFree(reserved, object.footprint, 0)) return [take(reserved, object)];
+    }
+    const message = `Square "${id}" has no room for its centre with ${bypass} blocks round it.`;
+    throw new RegionalFailure({ code: 'world.no-room', message, span });
+  });
+};
+
 export const furnishZone = (context: FurnishContext): Furnishing => {
   const { input, reserved, paths, span } = context;
   const sections = new Map(
@@ -355,8 +405,8 @@ export const furnishZone = (context: FurnishContext): Furnishing => {
     }, 0);
     return Math.round(sum / stations.length);
   };
-  const objects: PlacedObject[] = [];
-  const kit = new Map<string, string>();
+  const objects = setCentres(context, sections, prop);
+  const kit = new Map([...kits.values()].map(({ id, file }) => [id, file]));
   for (const job of jobs) {
     const salt = blockSalt(job.rule.name, input.intent.seed);
     const own = new Set<string>();

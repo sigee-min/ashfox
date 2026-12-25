@@ -78,7 +78,8 @@ const STREETS = `
     verge { width = 1b; surface = sward; }
     waterfront { surface = quayed; wall = faced; coping = coped; reach = 24b; }
     steps { landing = (3b, 7b); jag = 2b; bank = wall; } end { square = yard; size = (7b, 7b); } }
-  export square court { field = paving;
+  export square crowded { field = paving; center = post; bypass = 4b; }
+  export square court { field = paving; center = post; bypass = 1b;
     ring rim { width = 1b; surface = paving; edges = lamp_row; opening = 3b; } }`;
 put(
   'a/kit.ashfox',

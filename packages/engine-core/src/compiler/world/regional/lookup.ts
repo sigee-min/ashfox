@@ -49,8 +49,10 @@ export const squareOf = (
   span: SourceSpan,
 ) => {
   const ref = { kind: 'square' as const, alias: '', packPath: path, name, id: name };
-  const { field, rings, outside = [] } = contentOf(packs, ref, 'square', span);
+  const { field, rings, center, bypass = 0, outside = [] } = contentOf(packs, ref, 'square', span);
   return {
+    center,
+    bypass,
     field: surfaceOf(packs, field, span),
     rings: rings.map(({ width, surface, edges = [], opening = 0 }) => ({
       width,
