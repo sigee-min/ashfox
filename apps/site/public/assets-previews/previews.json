@@ -1,5 +1,5 @@
 {
-  "revision": "5c9a2cf5eead48cef96b19e368bc734df3d9178b",
+  "revision": "82d9af675aa07b834ed619e1d65eb7f73f167778",
   "command": "ashfox render <source> --view still --output <id>.png",
   "capture": {
     "size": [
@@ -48,11 +48,11 @@
     },
     "clockwork_tram": {
       "source": "docs/showcase/assets/models/clockwork_tram.ashfox",
-      "sourceDigest": "e38306c6d6722f7b70d644eef14a5c6610ec8432fcb6fc8b07fc30d273e4bd50",
+      "sourceDigest": "212023a4fe4e6e11f69c5670ab82c06039f0c674401c4975b83e6a524b390d57",
       "view": "azimuth = 36; elevation = 18; zoom = 1.15;",
       "files": {
-        "/assets-previews/clockwork-tram.webp": "7196a0995ef798526bfd440c92ab5e0fc43e7b4100f90732d1c1c31e36e9a836",
-        "/assets-previews/clockwork-tram-thumb.webp": "04aa235940be88211e9a4a1041106b33f0929b2bf646cb9f31f91726a6d86e7b"
+        "/assets-previews/clockwork-tram.webp": "2d667dab942931ebd95340432725222b3234ba6d62c536ca3cf1000b560c3c34",
+        "/assets-previews/clockwork-tram-thumb.webp": "22fcc956158454c73592d0a409bcda8a95e53010d0063988920b86a078c9df0d"
       }
     },
     "fantasy_harbor": {
@@ -102,11 +102,11 @@
     },
     "orchard_automaton": {
       "source": "docs/showcase/assets/models/orchard_automaton.ashfox",
-      "sourceDigest": "75b8d0d061a2120f118ccad2656cf384d21774262c607bb614490136004281a2",
+      "sourceDigest": "caa9bbc6cb601b94efaddd9f900502fdfbb33dfe1b2704a46db4e23600a41bb8",
       "view": "azimuth = 36; elevation = 18;",
       "files": {
-        "/assets-previews/orchard-automaton.webp": "dfdcb68b86f0dddb4a74ae969cdc67766880085e1e11f3c853941bea88d12396",
-        "/assets-previews/orchard-automaton-thumb.webp": "f093f3a83add641081dd23e1f7c97965b62f4ab4d4b7dcfbb90a23a59e4b2242"
+        "/assets-previews/orchard-automaton.webp": "79d61c40aeae54b4c7271674bba03ef31c74da4200310eee6a5e0a30dccd1492",
+        "/assets-previews/orchard-automaton-thumb.webp": "33a6d150c3616133143a62f81f471cbe1212680ab148fb321d9ef8fc387bbd35"
       }
     },
     "port_sailor": {
