@@ -12,7 +12,7 @@ import type {
   RigSpec,
 } from './contract';
 import type { Vec3 } from '../model/identity';
-import { compileGait, type FootTargetSample, type GaitRigMetrics } from './gait';
+import { compileGait, type FootTrajectory, type GaitRigMetrics } from './gait';
 import { length3 } from '../math/vec3';
 import { buildRigJointIndex, computeWorldTransforms } from './rigIndex';
 import {
@@ -29,7 +29,14 @@ import {
   type PreparedLayer,
 } from './layerSample';
 import { flapComLiftAmp } from './wave';
-import { IDENTITY_QUAT, composeJointQuat, mulQuat, scaleQuatPower, slerpQuat } from './quat';
+import {
+  quatFromAxisAngle,
+  IDENTITY_QUAT,
+  composeJointQuat,
+  mulQuat,
+  scaleQuatPower,
+  slerpQuat,
+} from './quat';
 
 export interface EvaluatedJointTransform {
   readonly position: Vec3;
@@ -38,6 +45,7 @@ export interface EvaluatedJointTransform {
 }
 
 interface PreparedJointLayerBinding {
+  readonly lookAhead?: Quat;
   readonly weight: number;
   readonly additive: boolean;
   readonly tracks: PreparedJointTracks | undefined;
@@ -63,9 +71,9 @@ export type LimbConstraint =
       readonly kind: 'gait';
       readonly weight: number;
       readonly windows: readonly FootLockWindow[];
-      readonly targets: readonly FootTargetSample[];
+      readonly bodyId?: string;
+      readonly trajectory: FootTrajectory;
       readonly groundVelocity: Vec3;
-      readonly evaluateOffset?: (phase: number) => Vec3 | undefined;
     };
 
 const includesJoint = (layer: PreparedLayer, id: string): boolean =>
@@ -111,8 +119,13 @@ const evaluateBinding = (
   b: PreparedJointLayerBinding,
   time: number,
   dur: number,
-): { readonly position: Vec3; readonly rotation: Quat; readonly scale: Vec3 } => {
+): {
+  readonly position: Vec3;
+  readonly rotation: Quat;
+  readonly scale: Vec3;
+} => {
   const raw = samplePreparedTracks(b.tracks, time);
+  if (b.lookAhead) raw.rotation = mulQuat(b.lookAhead, raw.rotation);
   if (b.pose) {
     if (b.pose.position) raw.position = add3(raw.position, b.pose.position(time));
     if (b.pose.scale) raw.scale = mul3(raw.scale, b.pose.scale(time));
@@ -174,6 +187,12 @@ export const deriveGaitRigMetrics = (rig: RigSpec): GaitRigMetrics | undefined =
 const resolveOptionalGaitMetrics = (clip: ClipSpec): GaitRigMetrics | undefined =>
   clip.layers.some((l) => l.gait) ? deriveGaitRigMetrics(clip.rig) : undefined;
 
+// Look a quarter-cycle into a turn, split across the torso and head.
+const turnLook = (gait: LayerSpec['gait'], joint: RigJoint) => {
+  if (!gait?.turn || (joint.id !== gait.joints.torso && joint.role !== 'head')) return;
+  return quatFromAxisAngle([0, 1, 0], (gait.turn * Math.PI) / 180 / 8);
+};
+
 /** Pre-compile gait tracks, prepared channel samplers, waves, and per-joint layer plans once. */
 export const prepareLayerEvaluator = (clip: ClipSpec) => {
   const jointsById = new Map(clip.rig.joints.map((j) => [j.id, j]));
@@ -220,6 +239,7 @@ export const prepareLayerEvaluator = (clip: ClipSpec) => {
       const touchesScale = layer.touched.has(trackKey(joint.id, 'scale'));
       if (!touchesPos && !touchesRot && !touchesScale) continue;
       bindings.push({
+        lookAhead: turnLook(layer.spec.gait, joint),
         weight: layer.weight,
         additive: layer.spec.mode === 'additive',
         tracks: layer.jointTracksById.get(joint.id),
@@ -254,17 +274,18 @@ export const resolveLimbConstraints = (
   const gaitConstraints: LimbConstraint[] = [];
   for (const layer of ctx.layers) {
     if (!layer.gait || layer.weight === 0) continue;
-    const targets = layer.gait.footTargets[limb.id];
-    if (!targets || !limb.chain.every((id) => includesJoint(layer, id))) continue;
+    const windows = layer.gait.footContacts[limb.id];
+    if (!windows || !limb.chain.every((id) => includesJoint(layer, id))) continue;
     gaitConstraints.push({
       kind: 'gait',
       weight: layer.weight,
-      windows: layer.gait.footContacts[limb.id]!,
-      targets,
+      windows,
+      bodyId:
+        layer.spec.gait?.kind === 'indexed'
+          ? (layer.spec.gait.joints.pelvis ?? undefined)
+          : undefined,
+      trajectory: layer.gait.trajectory,
       groundVelocity: layer.gait.groundVelocity,
-      ...(layer.gait.evaluateFootOffset
-        ? { evaluateOffset: (phase: number) => layer.gait!.evaluateFootOffset!(limb.id, phase) }
-        : {}),
     });
   }
   if (gaitConstraints.length > 0) return gaitConstraints;

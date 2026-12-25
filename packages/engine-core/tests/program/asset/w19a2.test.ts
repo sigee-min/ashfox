@@ -2,10 +2,10 @@ import assert from 'node:assert/strict';
 import { evaluateAssetQuality, compiledModelToProjectDocument } from '../../../src';
 import { evaluateProductionReadiness } from '../../../src/readiness/evaluate';
 import { evaluateWave } from '../../../src/animation/wave';
-import { compileGait, resolveGaitContactSchedule } from '../../../src/animation/gait';
+
 import { evaluateFootLockGates } from '../../../src/audit/model/motionGates';
 import { loopClipTransformChannelsClose } from '../../../src/animation/loopClosure';
-import { bipedSource, compileActors } from '../../support/actors';
+import { bipedSource, compileActors, quadrupedSource } from '../../support/actors';
 import { compileDirectoryWorkspace } from '../../support/camera';
 import { loadStdLibsCached } from '../../support/stdlibs';
 import { makeDirectoryConfig } from '../../project/harness';
@@ -429,7 +429,10 @@ ${joints
 }`;
 
 const sampleChannelY = (
-  keys: readonly { readonly timeSeconds: number; readonly value: readonly unknown[] }[],
+  keys: readonly {
+    readonly timeSeconds: number;
+    readonly value: readonly unknown[];
+  }[],
   time: number,
 ): number => {
   const at = (i: number): number => {
@@ -981,6 +984,25 @@ assert.equal(budgetRes.ok, false);
 assert.equal(budgetRes.diagnostics[0]?.code, 'asset.value.expression-limit');
 assert.deepEqual(budgetRes.diagnostics[0]?.span, sp);
 
+const [canine] = compileActors({
+  canine: quadrupedSource('canine', 'quadruped', 'CanineBody').replace(
+    'moves.quad_bite',
+    'moves.quad_gallop',
+  ),
+});
+for (const [name, rise, beats] of [
+  ['quad_run', 0.88, '1:right@0 0:right@0.18 1:left@0.18 0:left@0.37'],
+  ['quad_gallop', 0.98, '1:left@0 1:right@0.06 0:left@0.25 0:right@0.31'],
+] as const) {
+  const clip = Object.values(canine!.model.animations).find((c) => c.name === name)!;
+  assert.equal(clip.cues?.map((c) => `${c.foot}@${c.time}`).join(' '), beats);
+  const pelvis = Object.values(clip.channels).find(
+    (c) => c.targetNodeId === 'pelvis' && c.property === 'position',
+  )!;
+  const y = pelvis.keys.map((k) => Number(k.value[1]));
+  assert.ok(Math.abs(Math.max(...y) - Math.min(...y) - rise) < 0.001, name);
+}
+
 // Gait-driven biped locomotion (#3438): 14 states x 5 rigs, cues, neutrality, break-once checks.
 const GAIT_CLIPS =
   'idle:0,walk:2,run:2,sprint:2,crouch_idle:0,crouch_walk:2,strafe_left:2,strafe_right:2,backpedal:2,jump:0,fall:0,land:2,sit:0,dodge_roll:2'
@@ -1041,8 +1063,6 @@ for (const [bad, code, preset = 'biped_walk', target = bad, msgRe, loop = 'loop'
   ['arm_swing = 25deg;', 'asset.invalid-property'],
   ['counter_twist = 15deg;', 'asset.invalid-property'],
   ['arm_swing = 0deg;', 'asset.invalid-property'],
-  ['speed = 0.4;', 'asset.invalid-property', 'quadruped_trot'],
-  ['direction = (1, 0, 0);', 'asset.invalid-property', 'quadruped_trot'],
   ['speed = 1;', 'asset.invalid-property', 'biped_stand'],
   ['direction = (1, 0, 0);', 'asset.invalid-property', 'biped_stand'],
   ['stride = 4u;', 'asset.invalid-property', 'biped_stand'],
@@ -1102,87 +1122,15 @@ const animJson = (p: string) => {
 };
 assert.notEqual(animJson('speed = 0.4;'), animJson('speed = 1.2;'));
 assert.notEqual(animJson('stride = 2u;'), animJson('stride = 4u;'));
-const fLR = { foot_l: 'leg_l', foot_r: 'leg_r' };
-const zJ = {
-  pelvis: 'pelvis',
-  torso: null,
-  thigh_l: null,
-  shin_l: null,
-  thigh_r: null,
-  shin_r: null,
-  arm_l: null,
-  arm_r: null,
-};
-const dG = (
-  kind:
-    'biped_stand' | 'biped_walk' | 'biped_jump' | 'biped_fall' | 'quadruped_trot' | 'avian_glide',
-  ex: object = {},
-  feet: { foot_l: string | null; foot_r: string | null } = fLR,
-  joints: Record<keyof typeof zJ, string | null> = zJ,
-  loop = true,
-) => compileGait({ kind, joints, feet, ...ex }, 1, 24, loop);
-assert.throws(() => dG('biped_walk', { speed: 0.4, stride: 2 }), /speed.*stride/);
-assert.throws(() => dG('avian_glide', { footstepSound: 'test' }), /footstep_sound/);
-assert.throws(() => dG('biped_walk', {}, { foot_l: 'leg_l', foot_r: 'leg_l' }), /foot_l.*foot_r/);
-const zJA = { ...zJ, arm_l: 'arm_l', arm_r: 'arm_r' };
-for (const [kind, ex, dsl, msg, loop = true, feet = fLR] of [
-  ['biped_walk', { armSwing: 12 }, 'arm_swing = 12deg;', /arm_swing.*layer/i],
-  ['biped_walk', { armSwing: 0 }, 'arm_swing = 0deg;', /arm_swing.*layer/i],
-  ['biped_walk', { counterTwist: 15 }, 'counter_twist = 15deg;', /counter_twist.*layer/i],
-  ['biped_walk', { counterTwist: 0 }, 'counter_twist = 0deg;', /counter_twist.*layer/i],
-  ['biped_jump', { lift: 5 }, 'lift = 5u;', /lift.*biped_jump/],
-  ['biped_jump', { lift: 0 }, 'lift = 0u;', /lift.*biped_jump/],
-  ['quadruped_trot', { speed: 0.4 }, 'speed = 0.4;', /speed.*quadruped_trot/],
-  [
-    'quadruped_trot',
-    { direction: [0, 0, 0] },
-    'direction = (0, 0, 0);',
-    /direction.*quadruped_trot/,
-  ],
-  ['biped_stand', { footstepSound: 'x' }, 'footstep_sound = x;', /footstep_sound.*biped_stand/],
-  ['biped_fall', { footstepSound: 'x' }, 'footstep_sound = x;', /footstep_sound.*biped_fall/],
-  [
-    'biped_jump',
-    { leftFootAnchor: 'pelvis' },
-    'left_foot_anchor = pelvis;',
-    /left_foot_anchor.*biped_jump/,
-    false,
-  ],
-  [
-    'biped_walk',
-    { leftFootAnchor: 'pelvis' },
-    'foot_l = none; left_foot_anchor = pelvis;',
-    /left_foot_anchor.*biped_walk/,
-    true,
-    { foot_l: null, foot_r: 'leg_r' },
-  ],
-] as const) {
-  const { res } = compileGaitDsl(kind, dsl, loop ? 'loop' : 'once');
-  const diag = !res.ok
-    ? res.diagnostics.find((d) => d.code === 'asset.invalid-property')
-    : undefined;
-  assert.ok(diag && msg.test(diag.message), `${kind}:${dsl}:dsl`);
-  const same = (e: unknown) =>
-    e instanceof Error &&
-    'code' in e &&
-    e.code === 'asset.invalid-property' &&
-    e.message === diag.message;
-  assert.throws(() => dG(kind, ex, feet, zJA, loop), same, `${kind}:${dsl}:compile`);
-  assert.throws(
-    () => resolveGaitContactSchedule({ kind, joints: zJA, feet, ...ex }, 1, loop),
-    same,
-    `${kind}:${dsl}:schedule`,
-  );
-}
 // Sound changes delivery, never the scheduled touchdown.
 const softStep = `ashfox 1 sound soft_step { profile = foley; duration = 0.2s; seed = 1;
   voice v : noise { color = white; gain { env = ad; attack = 0ms; peak = 0.5; curve = exp; } }
   seq s { step a { voice = v; at = 0ms; duration = 80ms; } } master { peak = -1.5db; } }`;
 const bound = 'footstep_sound = soft_step;';
 for (const [binding, sounds, expected] of [
-  ['', [], ['contact foot_l left_foot 0.02', 'contact foot_r pelvis 0.52']],
+  ['', [], ['contact 0:left left_foot 0.02', 'contact 0:right pelvis 0.52']],
   [bound, [], 'workspace.cue.missing_sound'],
-  [bound, [softStep], ['soft_step foot_l left_foot 0.02', 'soft_step foot_r pelvis 0.52']],
+  [bound, [softStep], ['soft_step 0:left left_foot 0.02', 'soft_step 0:right pelvis 0.52']],
 ] as const) {
   const { src } = compileGaitDsl('biped_walk', `${binding} right_foot_anchor = pelvis;`);
   const entries = ['models/gm', 'sounds/soft_step']
@@ -1208,6 +1156,63 @@ for (const [binding, sounds, expected] of [
   );
 }
 assert.equal(compileGaitDsl('biped_jump', 'left_foot_anchor = pelvis;', 'loop').res.ok, true);
+for (const count of [1, 2, 3, 4]) {
+  const legs = Array.from({ length: count * 2 }, (_, i) => 'leg' + i);
+  const groups = [0, 1].map((g) => legs.filter((_, i) => (i + Math.floor(i / 2)) % 2 === g));
+  const pairs = legs.flatMap((id, i) => (i % 2 ? [] : [`(${id},${legs[i + 1]})`]));
+  const chains = legs.map(
+    (id) => `ik_limb ${id} { chain=(${id}a,${id}b);end_effector=${id}c;pole=(0,0,1); }`,
+  );
+  const src = flapAsset(
+    'contact',
+    [
+      ['body', null, 'hips', 'position, rotation', 5],
+      ...legs.flatMap((id, i): FlapJointSpec[] => [
+        [id + 'a', 'body', 'upper_limb', 'rotation', 0],
+        [id + 'b', id + 'a', 'lower_limb', 'rotation', -2],
+        [
+          id + 'c',
+          id + 'b',
+          `end_limb; limb = leg; side = ${i % 2 ? 'right' : 'left'}`,
+          'rotation',
+          -2,
+        ],
+      ]),
+    ],
+    `layer l : indexed { torso=none; pairs=[${pairs}];groups=[(0.1,${groups[0]}),(0.6,${groups[1]})];neighbors=[(leg0,leg1)];stance_duty=0.55;stride=2u; }`,
+  ).replace('  }\n  export skeleton', chains.join(' ') + ' }\n  export skeleton');
+  for (const length of [2, 3]) {
+    const res = compile(
+      'contact',
+      src
+        .replaceAll('-2u, 0u); frame', `-${length}u, 0u); frame`)
+        .replace('5u, 0u); frame', `${2 * length + 1}u, 0u); frame`),
+    );
+    assert.ok(res.ok, JSON.stringify(res.ok ? [] : res.diagnostics));
+    const clip = Object.values(res.products[0]!.model.animations)[0]!;
+    assert.ok(loopClipTransformChannelsClose(clip));
+    assert.deepEqual(
+      clip.cues?.map((c) => [c.foot, c.anchor, c.time]),
+      groups.flatMap((g, j) =>
+        g.map((id) => {
+          const i = legs.indexOf(id);
+          return [`${Math.floor(i / 2)}:${i % 2 ? 'right' : 'left'}`, id + 'c', j ? 0.6 : 0.1];
+        }),
+      ),
+    );
+  }
+  if (count === 4) {
+    for (const [from, to, code] of [
+      ['0.6,', '0.4,', 'asset.invalid-gait-contact'],
+      ['leg0,leg1)', 'leg0,leg0)', 'asset.invalid-property'],
+      ['0.1,leg0', '0.1,missing', 'asset.invalid-property'],
+      ['2u; }', '80u; }', 'asset.ik-unreachable'],
+    ] as const) {
+      const bad = compile('contact', src.replace(from, to));
+      assert.ok(!bad.ok && bad.diagnostics.some((d) => d.code === code), code);
+    }
+  }
+}
 const oneFoot = compile(
   'one_foot_no_left',
   flapAsset(
@@ -1235,17 +1240,6 @@ assert.deepEqual(
   ]),
   [['step', 'foot_r', 0.52]],
 );
-const gw = dG('biped_walk', {}, { foot_l: 'leg_l', foot_r: null });
-assert.ok(
-  gw.footTargets.leg_l!.some((s) => s.grounded) && gw.footTargets.leg_l!.some((s) => !s.grounded),
-);
-for (const [i, s] of gw.footTargets.leg_l!.entries())
-  assert.ok(
-    s.offset.every(
-      (v, j) => Math.abs(v - gw.evaluateFootOffset!('leg_l', i === 24 ? 0 : i / 24)![j]!) < 1e-12,
-    ),
-    `${i}`,
-  );
 const jumpApex = ['4.2u', '10u'].map((b) => {
   const { res } = compileGaitDsl('biped_jump', `bounce = ${b};`, 'once');
   assert.equal(res.ok, true, b);
@@ -1258,56 +1252,6 @@ const jumpApex = ['4.2u', '10u'].map((b) => {
   return Math.max(...ch.keys.map((k) => Number(k.value[1])));
 });
 assert.ok(Math.abs(jumpApex[1]! - jumpApex[0]! - 5.8) < 0.05, `${jumpApex}`);
-const j9 = {
-  pelvis: 'pelvis',
-  torso: 'torso',
-  thigh_l: 'thigh_l',
-  shin_l: 'shin_l',
-  thigh_r: 'thigh_r',
-  shin_r: 'shin_r',
-  arm_l: 'arm_l',
-  arm_r: 'arm_r',
-};
-for (const ph of [0.1, 0.7]) {
-  const spec = {
-    kind: 'quadruped_trot',
-    phaseOffset: ph,
-    joints: j9,
-    feet: { foot_l: 'leg_l', foot_r: 'leg_r' },
-  } as const;
-  const g = compileGait(spec, 1, 24, true);
-  const { contacts } = resolveGaitContactSchedule(spec, 1);
-  for (const [limb, anchor, thigh] of [
-    ['leg_l', 'foot_l', 'thigh_l'],
-    ['leg_r', 'foot_r', 'thigh_r'],
-  ] as const) {
-    const cue = contacts.find((c) => c.foot === anchor)!.time;
-    const ft = g.footTargets[limb]!;
-    const th = g.tracks.find((t) => t.jointId === thigh)!.keys;
-    const ei = ft.findIndex((s, i) => i > 0 && !ft[i - 1]!.grounded && s.grounded);
-    const zi = th.findIndex((k, i) => i > 0 && th[i - 1]!.value[0] < 0 && k.value[0] >= 0);
-    assert.ok(ei > 0 && ft[ei - 1]!.time <= cue && cue <= ft[ei]!.time, `${ph}:${anchor}:ft`);
-    assert.ok(zi > 0 && th[zi - 1]!.time <= cue && cue <= th[zi]!.time, `${ph}:${anchor}:th`);
-  }
-}
-for (const [prop, val, joint] of [
-  ['arm_swing', '25deg', 'left_arm'],
-  ['counter_twist', '15deg', 'chest'],
-] as const) {
-  const chs = ['0deg', val].map((v) => {
-    const { res } = compileGaitDsl('quadruped_trot', `${prop} = ${v};`);
-    assert.equal(res.ok, true, `${prop}=${v}`);
-    const prod = res.products[0];
-    assert.ok(prod?.kind === 'model', `${prop}=${v}`);
-    const anim = Object.values(prod.model.animations)[0]!;
-    return JSON.stringify(
-      Object.values(anim.channels).find(
-        (c) => c.targetNodeId === joint && c.property === 'rotation',
-      ),
-    );
-  });
-  assert.notEqual(chs[0], chs[1], prop);
-}
 const keys = [0, 0.5, 1].map((time, i) => ({
   time,
   value: [0, 1.5, i === 1 ? 3 : -3] as const,

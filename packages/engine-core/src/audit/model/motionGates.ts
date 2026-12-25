@@ -1,5 +1,10 @@
 import type { BakedClip, FootLockWindow, Quat, RigJoint } from '../../animation/contract';
-import { EPS, activeFootLockWindow, classifyFootLockWindows } from '../../animation/footLock';
+import {
+  EPS,
+  travelPoint,
+  activeFootLockWindow,
+  classifyFootLockWindows,
+} from '../../animation/footLock';
 import { prepareBakedChannels } from '../../animation/numericChannel';
 import { quatAngleDeg, rotateVec3ByQuat } from '../../animation/quat';
 import { computeWorldTransforms, buildRigJointIndex } from '../../animation/rigIndex';
@@ -40,6 +45,7 @@ export interface FootLockGateSpec {
   readonly groundY: number;
   readonly soleOffsetY: number;
   readonly windows: readonly FootLockWindow[];
+  readonly yawRate?: number;
   readonly groundVelocity?: readonly [number, number, number];
 }
 
@@ -181,8 +187,7 @@ const checkSingleFootLockSpec = (
     const endPos = sampleWorld(t, [spec.endEffectorId]).get(spec.endEffectorId)?.pos;
     if (!endPos) continue;
     const travelT = (hit.cycleOffset + phase) * clip.duration;
-    const groundX = endPos[0] + vel[0] * travelT;
-    const groundZ = endPos[2] + vel[2] * travelT;
+    const [groundX, , groundZ] = travelPoint(endPos, vel, spec.yawRate ?? 0, travelT);
     let anchor = anchors.get(hit.group);
     if (!anchor) {
       anchor = [groundX, expectedY, groundZ];

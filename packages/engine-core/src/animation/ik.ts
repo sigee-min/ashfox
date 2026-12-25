@@ -12,6 +12,7 @@ import {
   conjugateQuat,
   mulQuat,
   quatFromAxisAngle,
+  quatToRotVec,
   rotateVec3ByQuat,
   slerpQuat,
 } from './quat';
@@ -46,7 +47,7 @@ interface IkSampledFrame {
   >;
 }
 
-interface BilateralIkEntry {
+interface IkEntry {
   readonly limb: IkLimbSpec;
   readonly constraints: readonly LimbConstraint[];
 }
@@ -77,7 +78,7 @@ interface ResolvedLimbGeo {
 }
 
 interface PreparedConstraintPlan {
-  readonly entry: BilateralIkEntry;
+  readonly entry: IkEntry;
   readonly geo: ResolvedLimbGeo;
   readonly constraint: LimbConstraint;
   readonly samples: readonly IkSample[];
@@ -210,40 +211,30 @@ const buildIkSamples = (
     };
   });
 
-const sampleGaitTargetOffset = (
-  targets: readonly { readonly offset: Vec3 }[],
-  phase: number,
-): Vec3 => {
-  const maxIdx = targets.length - 1;
-  if (maxIdx <= 0) return targets[0]?.offset ?? [0, 0, 0];
-  const clamped = Math.max(0, Math.min(1, phase)) * maxIdx;
-  const lo = Math.floor(clamped);
-  const hi = Math.min(maxIdx, lo + 1);
-  const u = clamped - lo;
-  const a = targets[lo]!.offset;
-  if (u <= EPS || lo === hi) return a;
-  const b = targets[hi]!.offset;
-  return [a[0] + (b[0] - a[0]) * u, a[1] + (b[1] - a[1]) * u, a[2] + (b[2] - a[2]) * u];
-};
-
 const applyGaitTargets = (
   samples: readonly IkSample[],
   constraint: LimbConstraint,
   restHipWorldPos: Vec3,
+  limb: string,
+  restFoot: Vec3,
+  restQuat: Quat,
   groundY: number,
   soleOffsetY: number,
 ): readonly IkSample[] => {
   if (constraint.kind === 'explicit') return samples;
-  const targets = constraint.targets;
-  const evalFn = constraint.evaluateOffset;
   return samples.map((sample) => {
-    const offset = evalFn?.(sample.phase) ?? sampleGaitTargetOffset(targets, sample.phase);
+    const { offset, yaw } = constraint.trajectory(limb, sample.phase, restFoot);
+    const origin = constraint.bodyId ? [0, 0, 0] : restHipWorldPos;
     return {
       ...sample,
+      authoredFootWorldQuat:
+        yaw === undefined
+          ? sample.authoredFootWorldQuat
+          : mulQuat(quatFromAxisAngle([0, 1, 0], yaw), restQuat),
       desiredFootWorldPos: [
-        restHipWorldPos[0] + offset[0],
+        origin[0]! + offset[0],
         groundY + soleOffsetY + offset[1],
-        restHipWorldPos[2] + offset[2],
+        origin[2]! + offset[2],
       ],
     };
   });
@@ -467,6 +458,26 @@ const blendRotation = (frame: IkSampledFrame, id: string, solved: Quat, weight: 
   };
 };
 
+const lowerBody = (
+  frame: IkSampledFrame,
+  parentJoint: RigJoint,
+  maxDrop: number,
+  worldBuf: Map<string, WorldPose>,
+  rigIndex: RigJointIndex,
+) => {
+  const grandPose = parentJoint.parentId
+    ? (worldBuf.get(parentJoint.parentId) ?? IDENTITY_WORLD)
+    : IDENTITY_WORLD;
+  const deltaLocal = localVectorOf(grandPose, [0, -maxDrop, 0]);
+  const curr = frame.pose[parentJoint.id]!;
+  frame.pose[parentJoint.id] = {
+    position: add3(curr.position, deltaLocal),
+    rotation: curr.rotation,
+    scale: curr.scale,
+  };
+  writeWorldTransforms(rigIndex, frame.pose, worldBuf);
+};
+
 const solveSharedPelvisForGroup = (
   frame: IkSampledFrame,
   frameIndex: number,
@@ -512,18 +523,8 @@ const solveSharedPelvisForGroup = (
         `IK unreachable (${dropCulprit.plan.geo.side}, limb=${dropCulprit.plan.entry.limb.id}, sample=${frameIndex}@${dropCulprit.sample.time.toFixed(4)}s): required pelvis drop=${maxDrop.toFixed(4)}u without position channel.`,
       );
     }
-    const grandPose = parentJoint.parentId
-      ? (worldBuf.get(parentJoint.parentId) ?? IDENTITY_WORLD)
-      : IDENTITY_WORLD;
-    const deltaLocal = localVectorOf(grandPose, [0, -maxDrop, 0]);
-    const curr = frame.pose[parentJoint.id]!;
-    frame.pose[parentJoint.id] = {
-      position: add3(curr.position, deltaLocal),
-      rotation: curr.rotation,
-      scale: curr.scale,
-    };
+    lowerBody(frame, parentJoint, maxDrop, worldBuf, rigIndex);
     lockedJoints.add(parentJoint.id);
-    writeWorldTransforms(rigIndex, frame.pose, worldBuf);
   }
   for (const item of active) {
     const hip = worldBuf.get(item.plan.geo.upperJoint.id)?.pos ?? item.sample.hipWorldPos;
@@ -571,7 +572,7 @@ export const ikLimbDependencies = (
 const prepareConstraintPlans = (
   frames: readonly IkSampledFrame[],
   clip: ClipSpec,
-  entries: readonly BilateralIkEntry[],
+  entries: readonly IkEntry[],
   rigIndex: RigJointIndex,
   restWorld: ReadonlyMap<string, WorldPose>,
   worldBuf: Map<string, WorldPose>,
@@ -581,7 +582,14 @@ const prepareConstraintPlans = (
   for (const entry of entries) {
     if (entry.constraints.length === 0) continue;
     const geo = resolveLimbGeo(rigIndex, entry.limb, restWorld);
-    if (!geo) continue;
+    if (!geo)
+      throw new IkConstraintError(
+        'asset.ik-unreachable',
+        entry.limb.id,
+        -1,
+        0,
+        `IK limb ${entry.limb.id} needs two nonzero bind lengths.`,
+      );
     const authoredSamples = buildIkSamples(frames, clip, rigIndex, geo, worldBuf);
     const restHipPos = restWorld.get(geo.upperJoint.id)?.pos ?? [0, 0, 0];
     for (const constraint of entry.constraints) {
@@ -589,11 +597,15 @@ const prepareConstraintPlans = (
         authoredSamples,
         constraint,
         restHipPos,
+        entry.limb.id,
+        restWorld.get(geo.endJoint.id)!.pos,
+        geo.restFootQuat,
         geo.groundY,
         geo.soleOffsetY,
       );
       const targets = resolveFootLockTargets(samples, constraint.windows, geo.groundY, {
         soleOffsetY: geo.soleOffsetY,
+        yawRate: entry.limb.yawRate,
         loop,
         side: geo.side,
         limbId: entry.limb.id,
@@ -755,7 +767,7 @@ const midpointLockError = (
   return worst;
 };
 
-const collectBoundaryTimes = (duration: number, entries: readonly BilateralIkEntry[]): number[] => {
+const collectBoundaryTimes = (duration: number, entries: readonly IkEntry[]): number[] => {
   const times = new Set<number>();
   for (const entry of entries) {
     for (const c of entry.constraints) {
@@ -794,7 +806,7 @@ const lerpPoseAt = (fa: IkSampledFrame, fb: IkSampledFrame, t: number): IkSample
 const ensureWindowBoundaryFrames = (
   frames: IkSampledFrame[],
   clip: ClipSpec,
-  entries: readonly BilateralIkEntry[],
+  entries: readonly IkEntry[],
 ): void => {
   if (clip.duration <= EPS || frames.length < 2) return;
   for (const t of collectBoundaryTimes(clip.duration, entries)) {
@@ -913,6 +925,29 @@ const markLockedAncestors = (
   }
 };
 
+const checkLimbLimits = (frame: IkSampledFrame, plan: PreparedConstraintPlan, index: number) => {
+  for (const joint of [plan.geo.upperJoint, plan.geo.lowerJoint, plan.geo.endJoint]) {
+    if (!joint.limits) continue;
+    const rotation = quatToRotVec(
+      mulQuat(conjugateQuat(joint.restRotation), frame.pose[joint.id]!.rotation),
+    );
+    for (const [axis, key] of (['pitch', 'yaw', 'roll'] as const).entries()) {
+      const range = joint.limits[key];
+      if (!range) continue;
+      const degrees = (rotation[axis]! * 180) / Math.PI;
+      const excess = Math.max(range[0] - degrees, degrees - range[1]);
+      if (excess > REACH_EPS)
+        throw new IkConstraintError(
+          'asset.ik-unreachable',
+          plan.geo.side,
+          index,
+          excess,
+          `IK unreachable (limb=${plan.entry.limb.id}, sample=${index}): ${joint.id} ${key}=${degrees.toFixed(3)}deg outside [${range}].`,
+        );
+    }
+  }
+};
+
 const solvePlanAtFrame = (
   frame: IkSampledFrame,
   plan: PreparedConstraintPlan,
@@ -943,16 +978,37 @@ const solvePlanAtFrame = (
   plan.prevPoleLocal = solved.poleUsedLocal;
   blendRotation(frame, plan.geo.upperJoint.id, solved.upperLocalQuat, weight);
   blendRotation(frame, plan.geo.lowerJoint.id, solved.lowerLocalQuat, weight);
-  if (!plan.exactReach || target.weight === 0) return;
+  const indexed = plan.constraint.kind === 'gait' && plan.constraint.bodyId !== undefined;
+  if (!plan.exactReach || (!indexed && target.weight === 0)) return;
   markLockedAncestors(plan, rigIndex, lockedJoints);
   levelEndJointForPlan(
     frame,
     plan,
     sample.authoredFootWorldQuat,
-    target.weight,
+    indexed ? 1 : target.weight,
     rigIndex,
     worldBuf,
   );
+  if (indexed) checkLimbLimits(frame, plan, frameIndex);
+};
+
+// Fit the complete authored vertical curve beneath every stance reach ceiling.
+// Moving the baseline once preserves bounce through support transfers and flight.
+const stanceDrop = (plans: readonly PreparedConstraintPlan[]) => {
+  let drop = 0;
+  for (const plan of plans) {
+    if (plan.constraint.kind !== 'gait' || !plan.constraint.bodyId || !plan.exactReach) continue;
+    plan.targets.forEach(({ target, weight }, i) => {
+      if (!weight) return;
+      const sample = plan.samples[i]!;
+      const { maxReach } = reachBoundsForSample(sample, plan.geo, plan.entry.limb.pole);
+      const [x, y, z] = sub3(sample.hipWorldPos, target);
+      const height = Math.sqrt(Math.max(0, maxReach ** 2 - x * x - z * z));
+      // Keep a small bend at maximum extension so interpolation stays well conditioned.
+      drop = Math.max(drop, y - height + maxReach * 0.015);
+    });
+  }
+  return drop;
 };
 
 const solveGroupAtFrame = (
@@ -996,13 +1052,13 @@ const solveGroupAtFrame = (
 };
 
 /**
- * Bilateral IK pass across all limbs on a clip.
+ * Multi-limb IK pass across all limbs on a clip.
  * Returns the set of joints modified under lock windows so decimation preserves planted precision.
  */
-export const applyBilateralIkPass = (
+export const applyIkPass = (
   frames: IkSampledFrame[],
   clip: ClipSpec,
-  entries: readonly BilateralIkEntry[],
+  entries: readonly IkEntry[],
   rigIndex: RigJointIndex,
 ): ReadonlySet<string> => {
   const lockedJoints = new Set<string>();
@@ -1015,16 +1071,22 @@ export const applyBilateralIkPass = (
 
   const groups = new Map<string | null, PreparedConstraintPlan[]>();
   for (const plan of plans) {
-    const pid = plan.geo.upperJoint.parentId;
+    const pid =
+      (plan.constraint.kind === 'gait' ? plan.constraint.bodyId : undefined) ??
+      plan.geo.upperJoint.parentId;
     const list = groups.get(pid);
     if (list) list.push(plan);
     else groups.set(pid, [plan]);
   }
 
+  const drops = new Map([...groups].map(([id, group]) => [id, stanceDrop(group)]));
   for (let i = 0; i < frames.length; i += 1) {
     const frame = frames[i]!;
     writeWorldTransforms(rigIndex, frame.pose, worldBuf);
     for (const [parentId, groupPlans] of groups) {
+      const drop = drops.get(parentId)!;
+      if (parentId && drop > 0)
+        lowerBody(frame, rigIndex.byId.get(parentId)!, drop, worldBuf, rigIndex);
       solveGroupAtFrame(frame, i, parentId, groupPlans, rigIndex, worldBuf, lockedJoints);
     }
   }

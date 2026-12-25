@@ -18,7 +18,7 @@ import {
   decimateVec3Samples,
 } from './bakeDecimate';
 import { evaluateCombatForJoint, evaluateHitstop } from './combat';
-import { applyBilateralIkPass } from './ik';
+import { applyIkPass } from './ik';
 import { isRootOrHipsRole, trackKey } from './layerSample';
 import {
   evaluateLayerStack,
@@ -182,7 +182,7 @@ const bakeJointChannels = (
 
 /**
  * Full 120Hz deterministic Animation pipeline:
- * Layer Stack -> Bilateral IK & Foot-Lock -> RK4 Secondary Physics -> Combat Ops -> Quat RDP Bake + Cues.
+ * Layer Stack -> Multi-limb IK & Foot-Lock -> RK4 Secondary Physics -> Combat Ops -> Quat RDP Bake + Cues.
  */
 export const bakeClip = (clip: ClipSpec): BakedClip => {
   const evaluator = prepareLayerEvaluator(clip);
@@ -190,7 +190,7 @@ export const bakeClip = (clip: ClipSpec): BakedClip => {
   const schedule = buildTransitionSchedule(clip, evaluator, rigIndex);
   const frames = sampleBaseFrames(clip, evaluator, schedule.sampleTimes);
 
-  const ikLocked = applyBilateralIkPass(
+  const ikLocked = applyIkPass(
     frames,
     clip,
     (clip.rig.ikLimbs ?? []).map((limb) => ({

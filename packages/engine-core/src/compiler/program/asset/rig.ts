@@ -6,6 +6,7 @@ import type {
   BakedKey,
   ClipSpec,
   JointChannelKind,
+  IkLimbSpec,
   LayerSpec,
   PoseKeyframe,
   Quat,
@@ -13,7 +14,7 @@ import type {
   RigSpec,
   TransformKeyframe as BakeKey,
 } from '../../../animation/contract';
-import { gaitFootLimbId, resolveGaitContactSchedule } from '../../../animation/gait';
+import { resolveGaitContactSchedule } from '../../../animation/gait';
 import { deriveGaitRigMetrics } from '../../../animation/layers';
 import { hasLargeEulerStep } from '../../../animation/layerSample';
 import {
@@ -439,28 +440,28 @@ const attachGaitIkSchedules = (
   const activeGaits = motion.layers.filter((l) => l.gait && l.weight > 0);
   if (activeGaits.length === 0) return rigBase;
   const gaitRig = deriveGaitRigMetrics(rigBase);
-  const gaitWindows = new Map<
+  const bindings = new Map<
     string,
-    readonly { readonly start: number; readonly end: number }[]
+    Pick<IkLimbSpec, 'footLockWindows' | 'groundVelocity' | 'yawRate'>
   >();
-  const gaitVel = new Map<string, Vec3>();
   const loop = motion.loop === 'loop';
   for (const layer of activeGaits) {
-    const schedule = resolveGaitContactSchedule(layer.gait!, duration, loop, gaitRig);
-    for (const [id, ws] of Object.entries(schedule.windows)) {
-      gaitWindows.set(id, ws);
-      gaitVel.set(id, schedule.groundVelocity);
+    const gait = layer.gait!;
+    const schedule = resolveGaitContactSchedule(gait, duration, loop, gaitRig);
+    for (const [id, footLockWindows] of Object.entries(schedule.windows)) {
+      bindings.set(id, {
+        footLockWindows,
+        groundVelocity: schedule.groundVelocity,
+        yawRate: schedule.yawRate,
+      });
     }
   }
   return {
     ...rigBase,
-    ikLimbs: (rigBase.ikLimbs ?? []).map((ik) => {
-      const ws = gaitWindows.get(ik.id);
-      const vel = gaitVel.get(ik.id);
-      return ws !== undefined
-        ? { ...ik, footLockWindows: ws, ...(vel ? { groundVelocity: vel } : {}) }
-        : ik;
-    }),
+    ikLimbs: (rigBase.ikLimbs ?? []).map((ik) => ({
+      ...ik,
+      ...bindings.get(ik.id),
+    })),
   };
 };
 
@@ -480,11 +481,7 @@ const buildRigSpec = (
   );
   const candidates = new Set(motion.iks.map((ik) => ik.limb));
   for (const layer of motion.layers)
-    if (layer.gait)
-      for (const side of ['foot_l', 'foot_r'] as const) {
-        const id = gaitFootLimbId(layer.gait, side);
-        if (id !== null) candidates.add(id);
-      }
+    if (layer.gait) for (const foot of layer.gait.feet) candidates.add(foot.limb);
   const joints: RigJoint[] = Object.keys(rig.joints)
     .sort(compareText)
     .map((id): RigJoint => {
@@ -700,6 +697,7 @@ const buildFootLockGateSpecs = (rigSpec: RigSpec): readonly FootLockGateSpec[] =
       groundY,
       soleOffsetY: restEndY - groundY,
       windows: ik.footLockWindows,
+      yawRate: ik.yawRate,
       ...(ik.groundVelocity ? { groundVelocity: ik.groundVelocity } : {}),
     });
   }
