@@ -530,32 +530,41 @@ const followExport = <G extends WorldSolvedStructure>(
  * Follows the pack references among the fields of a block, one entry per row of its table. A row
  * that names files gives the file of each export too; every path used joins `sources`.
  */
+type Followed = WorldContentRef & { readonly source?: string };
+
+/** The export a reference of a table field leads to, its files added to `sources`. */
+const followOne = <G extends WorldSolvedStructure>(
+  state: ReadState<G>,
+  ref: ParsedWorldRef,
+  { packRefs, files }: WorldFieldSpec,
+  sources: Set<string>,
+): Followed | null => {
+  const found = followExport(state, ref, packRefs!);
+  const at = found && { ...state, path: found.path };
+  const source =
+    at && files ? (found.object ?? readTarget(at, found.file!, files, ref.span)) : undefined;
+  if (!found || source === null) return null;
+  // A named design is read from its file.
+  for (const path of [found.path, source?.split('#')[0]]) if (path) sources.add(path);
+  return { path: found.path, name: found.name, ...(source && { source }) };
+};
+
 const followRefs = <G extends WorldSolvedStructure>(
   state: ReadState<G>,
   table: keyof typeof WORLD_PACK_TABLE,
   values: Readonly<Record<string, unknown>>,
   sources: Set<string>,
-) => {
+): Record<string, Followed | readonly Followed[]> => {
   // An inherited field holds the same parsed reference, which is followed and reported once.
-  const followed = new Map<unknown, (WorldContentRef & { readonly source?: string }) | null>();
-  const follow = (ref: ParsedWorldRef, { packRefs, files }: WorldFieldSpec) => {
-    const known = followed.get(ref);
-    if (known !== undefined) return known;
-    const found = followExport(state, ref, packRefs!);
-    const at = found && { ...state, path: found.path };
-    const source =
-      at && files ? (found.object ?? readTarget(at, found.file!, files, ref.span)) : undefined;
-    const kept = !found || source === null ? null : { path: found.path, name: found.name };
-    const result = kept && { ...kept, ...(source && { source }) };
-    // A named design is read from its file.
-    if (result)
-      for (const path of [result.path, source?.split('#')[0]]) if (path) sources.add(path);
-    followed.set(ref, result);
-    return result;
+  const followed = new Map<ParsedWorldRef, Followed | null>();
+  const follow = (ref: ParsedWorldRef, spec: WorldFieldSpec): Followed | null => {
+    let found = followed.get(ref);
+    if (found === undefined) followed.set(ref, (found = followOne(state, ref, spec, sources)));
+    return found;
   };
   const rows: Readonly<Record<string, WorldFieldSpec>> = WORLD_PACK_TABLE[table];
   return Object.fromEntries(
-    Object.entries(rows).flatMap(([field, spec]) => {
+    Object.entries(rows).flatMap(([field, spec]): [string, Followed | readonly Followed[]][] => {
       const written = values[field] as ParsedWorldRef | readonly ParsedWorldRef[] | undefined;
       if (!spec.packRefs || !written) return [];
       const found = Array.isArray(written)
@@ -570,7 +579,7 @@ const addTerrain = <G extends WorldSolvedStructure>(state: ReadState<G>, body: P
   const values = readTableFields(state, 'terrain', body);
   const preset = terrainPreset(state, values, body.children);
   const used = new Set([state.path]);
-  const ground = followRefs(state, 'terrain', values, used) as unknown as WorldGround;
+  const ground = followRefs(state, 'terrain', values, used) as WorldGround;
   const needed = Object.values(WORLD_PACK_TABLE.terrain).flatMap((spec: WorldFieldSpec) =>
     (spec.needs ?? []).map((name) => name as WorldThreshold),
   );
@@ -683,12 +692,13 @@ const addKit = <G extends WorldSolvedStructure>(
     state.fail(`world.invalid-${kind}`, msg, body.span, 'Make the values of the block agree.');
   }
   if (kind === 'edge') values.over_walk = values.over_walk === 'true';
-  const content = { kind, sources: [...used], ...values } as unknown as WorldPackContent<G>;
+  const sources: readonly string[] = [...used];
+  const content = { kind, sources, ...values } as WorldPackContent<G>;
   addExport(state, kind, body.name, body.span, content);
 };
 
 const readOwn = <G extends WorldSolvedStructure>(state: ReadState<G>, own: OwnExport) => {
-  const { name, span, file, ref, body } = own;
+  const { span, file, ref, body } = own;
   if (!Object.hasOwn(WORLD_PACK_KINDS, own.kind.value)) {
     const msg = `A pack has no export kind "${own.kind.value}".`;
     const hint = hintClosest(own.kind.value, Object.keys(WORLD_PACK_KINDS));
@@ -706,43 +716,63 @@ const readOwn = <G extends WorldSolvedStructure>(state: ReadState<G>, own: OwnEx
   } else if (body && file === undefined) {
     addKit(state, kind as KitKind, body);
   } else if (ref !== undefined) {
-    const object = kind === 'prop' ? fileDesign(state, state.imports, ref, span) : undefined;
-    if (object === null) return;
-    if (object !== undefined) {
-      const sources = [object.slice(0, object.indexOf('#'))];
-      addExport(state, kind, name, span, { kind: 'prop', sources, object });
-      return;
-    }
-    const [alias, target] = ref.split('.');
-    const path = target === undefined ? undefined : state.imports[alias!];
-    if (path !== undefined) state.refers.add(path);
-    addExport(state, kind, name, span, null, { ref });
+    readAlias(state, own, kind, ref);
   } else if (!rule.files) {
     const msg = `A ${kind} export cannot name a file.`;
     state.fail('world.invalid-export', msg, span, `Write ${rule.forms[0]}`);
   } else {
-    const target = readTarget(state, file!, rule.files, span);
-    if (!target) return;
-    const sources = [target];
-    if (kind !== 'structure') {
-      const content = { kind: kind as 'prop' | 'actor', sources, object: target };
-      addExport(state, kind, name, span, content);
-      return;
-    }
-    const facts = readTableFields(state, 'structure', body ?? { fields: {}, span });
-    const { plinth, vines } = facts as { plinth: number; vines: readonly string[] };
-    if (plinth > 0 && facts.foundation === undefined) {
-      const msg = `Structure "${name}" takes a plinth and states no foundation.`;
-      state.fail('world.missing-field', msg, span, 'Add foundation = <surface>;.');
-    }
-    const used = new Set(sources);
-    const faced = followRefs(state, 'structure', facts, used) as { foundation?: WorldContentRef };
-    const grid = solve(state, target, span);
-    if (grid) {
-      const ports = doorPorts(grid);
-      const content = { kind, sources: [...used], grid, plinth, vines, ...faced };
-      addExport(state, kind, name, span, content, { ports });
-    }
+    readFileExport(state, own, kind, rule.files);
+  }
+};
+
+/** An export that names another export, or a design of an object file. */
+const readAlias = <G extends WorldSolvedStructure>(
+  state: ReadState<G>,
+  { name, span }: OwnExport,
+  kind: WorldPackKind,
+  ref: string,
+): void => {
+  const object = kind === 'prop' ? fileDesign(state, state.imports, ref, span) : undefined;
+  if (object === null) return;
+  if (object !== undefined) {
+    const sources = [object.slice(0, object.indexOf('#'))];
+    addExport(state, kind, name, span, { kind: 'prop', sources, object });
+    return;
+  }
+  const [alias, target] = ref.split('.');
+  const path = target === undefined ? undefined : state.imports[alias!];
+  if (path !== undefined) state.refers.add(path);
+  addExport(state, kind, name, span, null, { ref });
+};
+
+/** An export that names a file: a prop, an actor, or a structure with the facts of its building. */
+const readFileExport = <G extends WorldSolvedStructure>(
+  state: ReadState<G>,
+  { name, span, file, body }: OwnExport,
+  kind: WorldPackKind,
+  files: NonNullable<(typeof WORLD_PACK_KINDS)[WorldPackKind]['files']>,
+): void => {
+  const target = readTarget(state, file!, files, span);
+  if (!target) return;
+  const sources = [target];
+  if (kind !== 'structure') {
+    const content = { kind: kind as 'prop' | 'actor', sources, object: target };
+    addExport(state, kind, name, span, content);
+    return;
+  }
+  const facts = readTableFields(state, 'structure', body ?? { fields: {}, span });
+  const { plinth, vines } = facts as { plinth: number; vines: readonly string[] };
+  if (plinth > 0 && facts.foundation === undefined) {
+    const msg = `Structure "${name}" takes a plinth and states no foundation.`;
+    state.fail('world.missing-field', msg, span, 'Add foundation = <surface>;.');
+  }
+  const used = new Set(sources);
+  const faced = followRefs(state, 'structure', facts, used) as { foundation?: WorldContentRef };
+  const grid = solve(state, target, span);
+  if (grid) {
+    const ports = doorPorts(grid);
+    const content = { kind, sources: [...used], grid, plinth, vines, ...faced };
+    addExport(state, kind, name, span, content, { ports });
   }
 };
 

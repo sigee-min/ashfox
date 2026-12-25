@@ -86,6 +86,14 @@ const framesOf = (
   );
 };
 
+const clear = (cells: Map<string, GroundCell>, structures: LotPlan['structures']): void => {
+  for (const { footprint } of structures) {
+    for (let z = footprint.minZ; z <= footprint.maxZ; z += 1) {
+      for (let x = footprint.minX; x <= footprint.maxX; x += 1) cells.delete(cellKey(x, z));
+    }
+  }
+};
+
 export const groundCells = (
   input: RegionalInput,
   zone: WorldBlockIntent<'zone'>,
@@ -142,11 +150,7 @@ export const groundCells = (
     put(paved(cell, mix, share));
   }
   // A threshold inside a footprint belongs to its structure.
-  for (const { footprint } of lots.structures) {
-    for (let z = footprint.minZ; z <= footprint.maxZ; z += 1) {
-      for (let x = footprint.minX; x <= footprint.maxX; x += 1) cells.delete(cellKey(x, z));
-    }
-  }
+  clear(cells, lots.structures);
   // But its porch is open ground, and the walk goes on over it to the doorway.
   for (const { x, z, y } of lots.porches) walk({ x, z, y, ...level(y) });
   return [...cells.values()].sort((a, b) => a.x - b.x || a.z - b.z);
