@@ -15,6 +15,11 @@
 //! `AnimationSystems -> TransformSystems::Propagate -> AshfoxPostSet::SocketConsumers`
 //! so socket consumers always observe posed bone transforms and propagated global transforms.
 
+#[cfg(feature = "client")]
+mod vfx;
+#[cfg(feature = "client")]
+pub use vfx::{AshfoxEffect, AshfoxEffectFailed, AshfoxEffects};
+
 pub use ashfox_bevy_animation as animation;
 pub use ashfox_bevy_foundation as foundation;
 pub use ashfox_bevy_look as look;
@@ -401,7 +406,8 @@ impl Plugin for AshfoxRuntimePlugin {
         .add_systems(OnExit(AshfoxWorldPhase::Active), cleanup_host_on_exit)
         .add_observer(on_instance_removed);
         #[cfg(feature = "client")]
-        app.add_observer(on_gltf_instance_ready);
+        app.add_observer(on_gltf_instance_ready)
+            .add_plugins(vfx::EffectsPlugin);
     }
 }
 
