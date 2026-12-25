@@ -220,6 +220,7 @@ pub(crate) fn draw_tiles(
     uploads: Res<Uploads>,
     mut state: ResMut<AshfoxRegionalState>,
     mut meshes: ResMut<Assets<Mesh>>,
+    mut buffers: ResMut<Assets<bevy::render::storage::ShaderBuffer>>,
 ) {
     let anchor = origin.anchor_cell();
     let state = &mut *state;
@@ -231,6 +232,7 @@ pub(crate) fn draw_tiles(
             anchor,
             &uploads,
             &mut meshes,
+            &mut buffers,
         );
     }
     for (serial, key) in uploads.take() {
@@ -250,12 +252,14 @@ fn follow(
     anchor: GridCell,
     uploads: &Uploads,
     meshes: &mut Assets<Mesh>,
+    buffers: &mut Assets<bevy::render::storage::ShaderBuffer>,
 ) {
     let draw = &mut open.picture;
     for key in &open.step.release {
         uploads.forget((open.serial, *key));
         draw.shown.remove(key);
         draw.raising.remove(key);
+        draw.clusters.release(key);
         draw.origins.remove(key);
     }
     for &key in &open.step.upload {
@@ -361,6 +365,10 @@ fn follow(
     }
     for key in &open.step.hide {
         draw.shown.remove(key);
+        draw.clusters.hide(key, commands);
+    }
+    for key in &open.step.show {
+        draw.clusters.show(key, commands, &draw.models, buffers);
     }
     draw.shown.extend(&open.step.show);
     for (keys, visibility) in [

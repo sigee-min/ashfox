@@ -477,19 +477,22 @@ pub(crate) fn raise_models(
             continue;
         }
         for (at, shape) in picture.models.shapes.drain() {
-            picture.clusters.add(
-                at,
-                shape,
-                &mut cluster_assets,
-                &mut shapes,
-                picture.arrays.as_ref(),
-            );
+            picture
+                .clusters
+                .add(at, shape, &mut cluster_assets, &mut shapes);
         }
         let look = Dress {
             key: scenes.look.key.clone(),
             arrays: picture.arrays.clone(),
         };
-        for (key, tile) in raise(picture, &mut commands, &scenes, &look, &mut shapes) {
+        for (key, tile) in raise(
+            picture,
+            &mut commands,
+            &scenes,
+            &look,
+            &mut shapes,
+            &mut cluster_assets,
+        ) {
             uploads.wait((serial, key), tile);
         }
     }
@@ -502,6 +505,7 @@ fn raise(
     scenes: &Scenes,
     look: &Dress,
     shapes: &mut Assets<Mesh>,
+    assets: &mut ClusterAssets,
 ) -> Vec<(TileKey, Waiting)> {
     let mut complete: Vec<TileKey> = Vec::new();
     for (&key, tile) in &mut picture.raising {
@@ -524,24 +528,13 @@ fn raise(
         if !grown {
             continue;
         }
+        picture
+            .clusters
+            .prepare(key, tile, assets, picture.arrays.as_ref());
         for (at, place, id) in tile.wanted.drain(..) {
             let Some(Some(model)) = picture.models.get(at) else {
                 continue;
             };
-            if picture.clusters.contains(at) {
-                let mut root = commands.spawn((place, Visibility::Inherited, ChildOf(tile.root)));
-                if let Some(id) = id {
-                    picture.models.play(at, &mut root, &id, 0);
-                }
-                picture.clusters.place(
-                    at,
-                    root.id(),
-                    Transform::IDENTITY,
-                    commands,
-                    &mut tile.assets,
-                );
-                continue;
-            }
             let model = WorldAssetRoot(model.clone());
             let mut entity = commands.spawn((model, place, ChildOf(tile.root)));
             look.apply(&mut entity);
@@ -552,14 +545,6 @@ fn raise(
             tile.raised.push(entity.id());
         }
         for (at, places) in tile.plants.drain(..) {
-            if picture.clusters.contains(at) {
-                for place in places {
-                    picture
-                        .clusters
-                        .place(at, tile.root, place, commands, &mut tile.assets);
-                }
-                continue;
-            }
             let template = picture.models.templates.get(&at);
             for &(part, from) in template
                 .and_then(|t| t.parts.as_ref())
