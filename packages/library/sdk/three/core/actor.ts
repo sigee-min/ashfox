@@ -8,7 +8,7 @@ import {
   readAshfoxRigMeta,
   validateEquipBinding,
 } from './armor';
-import type { AshfoxInstance } from './assets';
+import { placementPhase, type AshfoxInstance } from './assets';
 import { applyAshfoxLoop, isAshfoxLoopClip } from './glbPrepare';
 import {
   CAM_SCRATCH,
@@ -791,6 +791,60 @@ const readEngineLayerState = (eng: LayerEngine, layer: AshfoxActorLayer): Ashfox
   };
 };
 
+/** Standard glTF channels target distinct pivots, but repeated placements share their samplers. */
+function structurePlayback(root: THREE.Object3D, clips: readonly THREE.AnimationClip[]) {
+  const groups = new Map<number, THREE.Object3D[]>();
+  root.traverse((node) => {
+    const prop = node.userData.ashfoxProp as { clip: number } | undefined;
+    if (!prop) return;
+    const group = groups.get(prop.clip) ?? [];
+    group.push(node);
+    groups.set(prop.clip, group);
+  });
+  if (!groups.size) return;
+  const bindings = [...groups].flatMap(([index, placements]) => {
+    const clip = clips[index]!;
+    const width = clip.tracks.length / placements.length;
+    const samplers = clip.tracks
+      .slice(0, width)
+      .map((t) =>
+        t.getInterpolation() === THREE.InterpolateDiscrete
+          ? t.InterpolantFactoryMethodDiscrete()
+          : t.InterpolantFactoryMethodLinear(),
+      );
+    const duration = Number(clip.userData.ashfoxDurationSeconds);
+    const loop = isAshfoxLoopClip(clip);
+    return placements.map((placement, i) => {
+      const channels = clip.tracks.slice(i * width, (i + 1) * width).map((track, n) => {
+        const binding = new THREE.PropertyBinding(root, track.name);
+        const node = binding.node as THREE.Object3D;
+        const property = THREE.PropertyBinding.parseTrackName(track.name).propertyName as
+          'position' | 'quaternion' | 'scale';
+        const target = node[property];
+        return { target, rest: target.toArray(), sampler: samplers[n]! };
+      });
+      return { placement, channels, duration, loop };
+    });
+  });
+  const point = new THREE.Vector3();
+  return (time: number | null, eye?: THREE.Vector3) => {
+    for (const { placement, channels, duration, loop } of bindings) {
+      placement.updateWorldMatrix(true, false);
+      const matrix = placement.matrixWorld;
+      const live =
+        time !== null &&
+        (!eye || point.setFromMatrixPosition(matrix).distanceToSquared(eye) <= 32 * 32);
+      const seek = live
+        ? loop
+          ? (time + duration * placementPhase(matrix)) % duration
+          : Math.min(time, duration)
+        : 0;
+      for (const { target, rest, sampler } of channels)
+        target.fromArray(live ? sampler.evaluate(seek) : rest);
+    }
+  };
+}
+
 interface AshfoxActorContext {
   readonly services: AshfoxServices;
   readonly getManifest: () => Promise<AshfoxManifest>;
@@ -838,6 +892,7 @@ export function createActorInstance(
   let activeAssetId = id;
   let activeTemplate = instance.template;
   let activeClips = activeTemplate.animations;
+  let furniture = structurePlayback(root, activeClips);
   let actorDisposed = false;
   let lifecycle: AshfoxActorLifecycleState = 'alive';
   let deathOpts: AshfoxDeathOptions | undefined;
@@ -848,10 +903,9 @@ export function createActorInstance(
   let animFrame = 0;
 
   const holdLodForLayers = (): void => {
-    const anyNonLoop =
-      (eng.layers.full.action !== null && !eng.layers.full.loop) ||
-      (eng.layers.upper.action !== null && !eng.layers.upper.loop) ||
-      (eng.layers.base.action !== null && !eng.layers.base.loop);
+    const anyNonLoop = ACTOR_LAYERS.some(
+      (key) => eng.layers[key].action !== null && !eng.layers[key].loop,
+    );
     holdPosedLod(lod, lifecycle === 'dying' || lifecycle === 'dead' || anyNonLoop);
   };
 
@@ -884,11 +938,8 @@ export function createActorInstance(
     mount: THREE.Object3D,
     child: AshfoxActor | null,
   ): void => {
-    const prev = equipped.get(socket);
-    if (prev) {
-      prev.dispose();
-      equipped.delete(socket);
-    }
+    equipped.get(socket)?.dispose();
+    equipped.delete(socket);
     if (!child) return;
     mount.add(child.root);
     alignWeaponGripToMount(child);
@@ -924,6 +975,7 @@ export function createActorInstance(
     eng.clipCache.clear();
     for (const name of ACTOR_LAYERS) clearLayerSlot(eng.layers[name]);
     activeClips = activeTemplate.animations;
+    furniture = structurePlayback(root, activeClips);
     eng.mixer = new THREE.AnimationMixer(root);
     actorBones = indexActorBones(root);
     eng.skeletonMasks = buildSkeletonMasks(actorBones);
@@ -1194,6 +1246,8 @@ export function createActorInstance(
       return action;
     },
     stop() {
+      furniture?.(null);
+      furniture = undefined;
       for (const name of ACTOR_LAYERS) clearLayerSlot(eng.layers[name]);
       pendingAnimDt = 0;
       animFrame = 0;
@@ -1223,13 +1277,12 @@ export function createActorInstance(
         return;
       }
       eng.actorTime += dt;
+      const eye = cameraOrPos ? resolveWorldPos(cameraOrPos, CAM_SCRATCH) : undefined;
+      furniture?.(eng.actorTime, eye);
       for (let i = 0; i < ACTOR_LAYERS.length; i += 1)
         advanceLayerFade(eng.layers[ACTOR_LAYERS[i]!], dt);
       syncAllLayerWeights(eng);
-      const interval = animLodInterval(
-        root,
-        cameraOrPos ? resolveWorldPos(cameraOrPos, CAM_SCRATCH) : undefined,
-      );
+      const interval = animLodInterval(root, eye);
       pendingAnimDt += dt;
       if (interval > 0 && animFrame % interval === 0) {
         eng.mixer.update(pendingAnimDt);

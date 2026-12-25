@@ -10,6 +10,13 @@ import { prepareAshfoxTemplate } from './glbPrepare';
 import { texSamplerSig, texViewSig } from './helpers';
 import type { AshfoxHooksDoc, AshfoxInstancedGroup } from './types';
 
+/** Stable placement phase in cycles. A reload at the same transform resumes the same clock. */
+export function placementPhase(matrix: THREE.Matrix4): number {
+  const e = matrix.elements;
+  const turn = e[12] * 0.754877666 + e[13] * 0.569840296 + e[14] * 0.438579021;
+  return turn - Math.floor(turn);
+}
+
 export interface AshfoxTemplate {
   readonly scene: THREE.Object3D;
   readonly animations: readonly THREE.AnimationClip[];

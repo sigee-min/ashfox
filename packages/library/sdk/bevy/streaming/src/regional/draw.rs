@@ -11,6 +11,7 @@ mod maps;
 mod material;
 mod mesh;
 mod models;
+mod playback;
 mod ready;
 mod spawn;
 mod textures;
@@ -146,6 +147,8 @@ impl Plugin for RegionalDrawPlugin {
                         spawn::draw_tiles,
                         models::raise_models,
                         interiors::furnish,
+                        playback::structures,
+                        playback::animate,
                         actors::move_actors,
                         closing::close_sides,
                     )

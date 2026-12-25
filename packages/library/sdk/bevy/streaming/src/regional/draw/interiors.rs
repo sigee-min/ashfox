@@ -283,10 +283,16 @@ fn furnish_world(
         if parts.iter().any(Option::is_none) {
             continue;
         }
-        for (model, place) in parts.into_iter().flatten() {
+        for (slot, (model, place)) in parts.into_iter().flatten().enumerate() {
             let held = WorldAssetRoot(model.unwrap().clone());
             let mut entity = commands.spawn((held, place, ChildOf(root), Visibility::Hidden));
             look.apply(&mut entity);
+            if let Some(prop) = interior
+                .props
+                .get(slot.wrapping_sub(usize::from(interior.shell)))
+            {
+                models.play(prop.archetype, &mut entity, &p.id, slot);
+            }
             room.entities.push(entity.id());
         }
     }

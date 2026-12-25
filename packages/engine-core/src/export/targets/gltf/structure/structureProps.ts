@@ -1,6 +1,6 @@
 import { propFaceBounds } from '../../../../compiler/structure/mesh/atlasTiles';
 import type { StructureProduct } from '../../../../compiler/structure/contract';
-import type { ProjectDocument, SceneNode } from '../../../../model';
+import { collectAnimatedNodeIds, type ProjectDocument, type SceneNode } from '../../../../model';
 import type { CompiledModel } from '../../../../model/compiled';
 import type { TextureAsset } from '../../../../model/texture';
 import { compiledModelToProjectDocument } from '../../../../project/create';
@@ -8,13 +8,16 @@ import { effectivelyVisibleSceneNodeIds } from '../../../../sceneVisibility';
 import { compareText } from '@ashfox/internal-contracts';
 import { compileOpaqueCubeFaceOcclusion } from '../../../occlusion/cube';
 import type { GltfBinaryWriter } from '../mesh/binary';
-import type { GltfMesh, GltfNode } from '../contract';
+import type { GltfAnimation, GltfMesh, GltfNode, GltfSkin } from '../contract';
 import type { GltfPrimitiveData } from '../contract';
 import { compileQuantizedGltfPrimitive } from '../mesh/primitive';
 import { buildPropNode } from './propNode';
+import { compileMergedModelGltf } from '../mesh/rigid';
 import { multiplyMat4, trsMat4 } from '../../../../math/affine';
 import { primitiveDataForGltfNode, transformPrimitiveByWorldMat4 } from '../mesh/transform';
-import { computeRestWorldMatrices } from '../scene';
+import { gltfValidationTarget, validateExportTarget } from '../../../targetValidate';
+import { compileGltfAnimations } from '../animation/animation';
+import { buildRestMaps, computeRestWorldMatrices } from '../scene';
 import { canonicalQuaternionFromEuler } from '../../../../model/transform';
 import type { BakedStaticPropPrimitive } from './structureAtlas';
 import { getModelMaterialIndex, type MaterialRegistry } from './structureMat';
@@ -23,6 +26,8 @@ import { computePositionsBounds, type PositionBounds } from '../mesh/binary';
 const GLTF_UNIT_SCALE = 1 / 16;
 
 interface StructurePropContext {
+  readonly animations: GltfAnimation[];
+  readonly skins: GltfSkin[];
   readonly textures: Readonly<Record<string, TextureAsset>>;
   readonly matReg: MaterialRegistry;
   readonly writer: GltfBinaryWriter;
@@ -97,7 +102,7 @@ const collectCustomModelPrimitives = (
   doc: ProjectDocument,
   texRemap: ReadonlyMap<string, string>,
   ctx: StructurePropContext,
-): TaggedPrimitive[] => {
+) => {
   const visible = effectivelyVisibleSceneNodeIds(doc);
   const orderedNodes = Object.values(doc.scene.nodes)
     .filter((n) => visible.has(n.id))
@@ -110,32 +115,33 @@ const collectCustomModelPrimitives = (
     unitScale: GLTF_UNIT_SCALE,
     cubeFaceOcclusion: compileOpaqueCubeFaceOcclusion(doc),
   };
-  const collected: TaggedPrimitive[] = [];
+  const animated = collectAnimatedNodeIds(doc, true);
+  const still: TaggedPrimitive[] = [];
+  const moving: SceneNode[] = [];
   for (const node of orderedNodes) {
+    let joint: string | null = node.id;
+    while (joint && !animated.has(joint)) joint = doc.scene.nodes[joint]!.parentId;
+    if (joint) {
+      moving.push(node);
+      continue;
+    }
     if (node.kind === 'bone' || node.kind === 'locator') continue;
     const world = worldMap.get(node.id)!;
     for (const p of primitiveDataForGltfNode(doc, node, opts)) {
       const xf = transformPrimitiveByWorldMat4(p, world, null);
       const texMeta = p.material === undefined ? undefined : texMetaByMat.get(p.material);
-      collected.push({ ...xf, ...(texMeta ? { texMeta } : {}) });
+      still.push({ ...xf, ...(texMeta ? { texMeta } : {}) });
     }
   }
-  return collected;
+  return { still, moving, orderedNodes, animated, worldMap, opts };
 };
 
 const bakeCustomModelMesh = (
   assetKey: string,
-  model: CompiledModel,
-  texRemap: ReadonlyMap<string, string>,
+  parts: TaggedPrimitive[],
   ctx: StructurePropContext,
-): { readonly mesh: GltfMesh; readonly bounds: PositionBounds } => {
-  const doc = compiledModelToProjectDocument(model, {
-    id: assetKey,
-    name: assetKey,
-    revision: 'prop-1',
-    copyTextures: true,
-  });
-  const groups = mergeCustomByMaterial(collectCustomModelPrimitives(doc, texRemap, ctx));
+) => {
+  const groups = mergeCustomByMaterial(parts);
   const bounds = computePositionsBounds(groups.map((g) => g.positions));
   const primitives = groups.map((g) =>
     compileQuantizedGltfPrimitive(
@@ -165,6 +171,7 @@ interface PropInstanceGroup {
   readonly model: CompiledModel;
   readonly assetKey: string;
   readonly aliases: Set<string>;
+  readonly enabled: boolean;
   readonly group: StructureProduct['bakedMesh']['instances'][number][];
 }
 
@@ -303,13 +310,31 @@ export const partitionStructureProps = (
   readonly bakedLod1Prims: readonly BakedStaticPropPrimitive[];
   readonly propGroups: readonly PropInstanceGroup[];
 } => {
+  const off = new Set(
+    product.grid.interiors?.flatMap((room) =>
+      (room.input.props ?? []).flatMap(({ asset_alias, profile }) =>
+        asset_alias &&
+        profile?.sockets.some(
+          (a) => a.schema === 'std.toggle_light' && a.props.default_on === false,
+        )
+          ? [product.customModels[asset_alias]]
+          : [],
+      ),
+    ),
+  );
   const byModel = new Map<CompiledModel, PropInstanceGroup>();
   for (const inst of product.bakedMesh.instances) {
     const model = product.customModels[inst.assetKey];
     if (!model) continue;
     let entry = byModel.get(model);
     if (!entry) {
-      entry = { model, assetKey: inst.assetKey, aliases: new Set(), group: [] };
+      entry = {
+        model,
+        assetKey: inst.assetKey,
+        enabled: !off.has(model),
+        aliases: new Set(),
+        group: [],
+      };
       byModel.set(model, entry);
     }
     entry.aliases.add(inst.assetKey);
@@ -340,6 +365,7 @@ export const partitionStructureProps = (
         ),
       );
     } else {
+      if (Object.keys(entry.model.animations).length) bakedUniqueModels.add(entry.model);
       propGroups.push(entry);
     }
   }
@@ -347,6 +373,115 @@ export const partitionStructureProps = (
     ? collectLod1BakedStaticProps(product, bakedUniqueModels, modelTexRemap, textures)
     : [];
   return { furniturePrims, bakedStaticPrims, bakedLod1Prims, propGroups };
+};
+
+/** Each occurrence has local pivots. Only the channel bindings vary, never the samplers or geometry. */
+const appendMotion = (
+  doc: ProjectDocument,
+  {
+    orderedNodes,
+    animated,
+    moving,
+    worldMap,
+    opts,
+  }: ReturnType<typeof collectCustomModelPrimitives>,
+  { group, enabled }: PropInstanceGroup,
+  ctx: StructurePropContext,
+  meshes: GltfMesh[],
+  nodes: GltfNode[],
+  children: number[],
+) => {
+  const kept = new Set<string>();
+  for (const node of moving) {
+    if (node.kind !== 'bone' && !animated.has(node.id)) continue;
+    let at: string | null = node.id;
+    while (at && !kept.has(at)) {
+      kept.add(at);
+      at = doc.scene.nodes[at]!.parentId;
+    }
+  }
+  const joints = orderedNodes.filter((n) => kept.has(n.id));
+  const rest = buildRestMaps(orderedNodes, doc, GLTF_UNIT_SCALE);
+  const nodeIndexById = new Map(joints.map((n, i) => [n.id, i]));
+  const clips = compileGltfAnimations(doc, {
+    ...rest,
+    writer: ctx.writer,
+    nodeIndexById,
+    unitScale: GLTF_UNIT_SCALE,
+  });
+  const prefix = 'prop_' + nodes.length;
+  const templates: GltfNode[] = joints.map(({ id }) => ({
+    translation: rest.restTranslationById.get(id)!,
+    rotation: canonicalQuaternionFromEuler(rest.restRotationById.get(id)!),
+    scale: rest.restScaleById.get(id)!,
+  }));
+  const roots: number[] = [];
+  joints.forEach(({ parentId }, i) => {
+    if (parentId) (templates[nodeIndexById.get(parentId)!]!.children ??= []).push(i);
+    else roots.push(i);
+  });
+  const merged = compileMergedModelGltf(doc, moving, worldMap, nodeIndexById, animated, opts);
+  const meshOffset = meshes.length;
+  meshes.push(...merged.meshes);
+  const first = clips[0];
+  const playback =
+    enabled && first?.extras
+      ? {
+          ashfoxProp: {
+            clip: ctx.animations.length,
+            duration: first.extras.ashfoxDurationSeconds,
+            looping: first.extras.ashfoxLoop === 'loop',
+          },
+        }
+      : {};
+  const offsets = group.map((inst, i) => {
+    const offset = nodes.length + 1;
+    const name = prefix + '_' + i;
+    children.push(nodes.length);
+    nodes.push({
+      name,
+      extras: { ashfoxId: name, ...playback },
+      translation: [...inst.translation],
+      rotation: canonicalQuaternionFromEuler([0, inst.rotation, 0]),
+      children: [
+        ...roots.map((r) => offset + r),
+        ...merged.meshNodes.map((_, j) => offset + templates.length + j),
+      ],
+    });
+    templates.forEach((n, j) =>
+      nodes.push({
+        ...n,
+        name: name + '_' + j,
+        ...(n.children ? { children: n.children.map((c) => offset + c) } : {}),
+      }),
+    );
+    const skinOffset = ctx.skins.length;
+    for (const skin of merged.skins)
+      ctx.skins.push({
+        ...skin,
+        joints: skin.joints.map((j) => offset + j),
+        skeleton: skin.skeleton === undefined ? offset - 1 : offset + skin.skeleton,
+      });
+    for (const node of merged.meshNodes)
+      nodes.push({
+        ...node,
+        name: name + '_mesh',
+        mesh: meshOffset + node.mesh!,
+        skin: skinOffset + node.skin!,
+      });
+    return offset;
+  });
+  for (const clip of clips)
+    ctx.animations.push({
+      ...clip,
+      name: prefix + '_' + clip.name,
+      channels: offsets.flatMap((offset) =>
+        clip.channels.map(({ sampler, target }) => ({
+          sampler,
+          target: { ...target, node: offset + target.node },
+        })),
+      ),
+    });
 };
 
 /** Bakes and instances remaining custom structure prop models into glTF meshes and nodes. */
@@ -363,8 +498,23 @@ export const appendCustomInstances = (
 } => {
   const customBounds = new Map<string, PositionBounds>();
   let usesGpuInstancing = false;
-  for (const { model, assetKey, aliases, group } of propGroups) {
-    const baked = bakeCustomModelMesh(assetKey, model, modelTexRemap.get(model)!, ctx);
+  for (const entry of propGroups) {
+    const { model, assetKey, aliases, group } = entry;
+    const original = compiledModelToProjectDocument(model, {
+      id: assetKey,
+      name: assetKey,
+      revision: 'prop-1',
+      copyTextures: true,
+    });
+    const doc = Object.keys(model.animations).length
+      ? validateExportTarget(original, { target: 'glb', modelPath: 'prop' }, gltfValidationTarget)
+          .validation.document
+      : original;
+    const parts = collectCustomModelPrimitives(doc, modelTexRemap.get(model)!, ctx);
+    const { still, animated } = parts;
+    if (animated.size) appendMotion(doc, parts, entry, ctx, meshes, nodes, children);
+    if (!still?.length) continue;
+    const baked = bakeCustomModelMesh(animated.size ? assetKey + '_still' : assetKey, still, ctx);
     if (baked.mesh.primitives.length === 0) continue;
     for (const alias of aliases) customBounds.set(alias, baked.bounds);
     const meshIdx = meshes.length;
