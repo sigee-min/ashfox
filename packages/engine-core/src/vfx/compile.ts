@@ -1,5 +1,4 @@
 import { assertClosedKeys } from '@ashfox/internal-contracts';
-import { SPRITE_SIZE } from '../../../library/sdk/spec/vfx';
 import { deepFreeze } from '../immutable';
 import {
   DEFAULT_VFX_SCALE_CURVE,
@@ -20,7 +19,7 @@ import { planVfxFlipbook } from './flipbook';
 import { resolvePaletteHex } from './oklch';
 import { simulateVoxelBurst } from './particles';
 import { buildVfxPrimitive } from './primitives';
-import { preflightVfxTextureBudget } from './texBudget';
+import { burstSpriteBytes, preflightVfxTextureBudget } from './texBudget';
 import { synthesizeVfxTexture } from './textures';
 
 const RECIPE_KEYS = new Set([
@@ -251,7 +250,7 @@ const computeStats = (
   }
   for (const burst of bursts) {
     drawCalls += burst.drawCalls;
-    textureBytes += SPRITE_SIZE * SPRITE_SIZE * 4;
+    textureBytes += burstSpriteBytes;
     particleCount += burst.particleCount;
     triangles += 2 * burst.particleCount;
     meshBytes += 4 * 20 + 6 * 2;
@@ -272,8 +271,7 @@ const computeStats = (
 /** Deterministically compile a closed `VfxRecipe` into triple-delivery `CompiledVfx` IR. */
 export const compileVfxRecipe = (recipeInput: VfxRecipe): CompiledVfx => {
   const recipe = readVfxRecipe(recipeInput);
-  const textureBudget = preflightVfxTextureBudget(recipe.elements);
-  if (textureBudget) throw new RangeError(`VFX texture budget: ${textureBudget}.`);
+  preflightVfxTextureBudget(recipe);
   const elements = Object.freeze(recipe.elements.map((el) => compileElement(el, recipe.palette)));
   const particleBursts = Object.freeze(
     recipe.emitters.map((em) => simulateVoxelBurst(em, recipe.palette, recipe)),
