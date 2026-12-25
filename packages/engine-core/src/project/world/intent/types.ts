@@ -238,6 +238,8 @@ export interface WorldStreet {
     readonly wall: WorldContentRef;
     readonly coping: WorldContentRef;
     readonly reach: number;
+    /** Width of the water stair beside each berth. */
+    readonly steps?: number;
   };
   readonly steps: {
     readonly landing: WorldRange;

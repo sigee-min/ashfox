@@ -188,9 +188,10 @@ export const groundCells = (
   const cells = new Map<string, GroundCell>();
   const put = (cell: GroundCell) => cells.set(cellKey(cell.x, cell.z), cell);
   bandCells(laying, sides, flights).forEach(put);
-  for (const { x, z, y, pathId } of quay.cells.values()) {
+  for (const { x, z, y, pathId, step } of quay.cells.values()) {
     const cell = { x, z, y, surface: 'quay' as const, ...level(y) };
-    put(paved(cell, sections.get(pathId)!.surfaces.quay));
+    const { surfaces } = sections.get(pathId)!;
+    put(paved(cell, step ? surfaces.stair : surfaces.quay));
   }
   // Only a zone that places structures has walks, and it states their surface.
   const paving = lots.frontage.walk.length > 0 && mixOf(input, zone.walk_surface!, zone.span);

@@ -11,6 +11,8 @@ import type { ZoneGround } from './terrain';
 export interface QuayCell extends Cell2 {
   readonly y: number;
   readonly pathId: string;
+  /** A step of a water stair, below the way. */
+  readonly step?: true;
 }
 
 export interface Quay {

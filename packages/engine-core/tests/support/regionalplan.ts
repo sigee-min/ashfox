@@ -83,7 +83,7 @@ const STREETS = `
     shore_limit = 1b; shore_wish = 4b; turn_cost = 4b; span = 24b; junction = paving;
     crossing = paving; stair = flight; bridge = paving; threshold = paving; edges = [railing, course, mounted, draped];
     verge { width = 1b; surface = sward; }
-    waterfront { surface = quayed; wall = faced; coping = coped; reach = 24b; }
+    waterfront { surface = quayed; wall = faced; coping = coped; reach = 24b; steps = 2b; }
     steps { landing = (3b, 7b); jag = 2b; bank = wall; } end { square = yard; size = (7b, 7b); } }
   export square crowded { field = paving; center = post; bypass = 4b; }
   export square court { field = paving; center = post; bypass = 1b;

@@ -1385,6 +1385,7 @@ waterfront { } in an export street.
 | `wall` | `{"kind":"ref","target":"export"}` | false | — | Surface of the wall face that goes down into the water. |
 | `coping` | `{"kind":"ref","target":"export"}` | false | — | Surface of the stones along the edge at the water. |
 | `reach` | `{"kind":"number","integer":true,"unit":"block","min":1,"max":64}` | false | — | Farthest water from the street that the quay is built out to. |
+| `steps` | `{"kind":"number","integer":true,"unit":"block","min":1,"max":16}` | true | — | Width of the water stair beside each thing that berths along the street. |
 
 ### `weather_preset`
 

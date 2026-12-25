@@ -339,6 +339,10 @@ export const WORLD_PACK_TABLE = deepFreeze({
     wall: paved('Surface of the wall face that goes down into the water.'),
     coping: paved('Surface of the stones along the edge at the water.'),
     reach: count(1, 64, 'Farthest water from the street that the quay is built out to.'),
+    steps: {
+      ...count(1, 16, 'Width of the water stair beside each thing that berths along the street.'),
+      required: false,
+    },
   },
   steps: {
     landing: span(1, 64, 'Length of a landing between steps.'),

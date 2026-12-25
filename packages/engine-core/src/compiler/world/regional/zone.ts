@@ -14,6 +14,7 @@ import { extensionNotes, solveLotsAndDoors, type LotPlan, type LotStats } from '
 import { measureHull, measureObject, turnHull, type Hull } from './measure';
 import { populateZone } from './populate';
 import { quayOf } from './quay';
+import { cutSteps, type Berth } from './stairs';
 import { claimedBy, reserveZone } from './reserve';
 import type { PopulateItem } from './spots';
 import type { Flyer } from './flights';
@@ -25,6 +26,7 @@ import {
   type RegionalInput,
   type RegionalPlan,
   type ZonePlan,
+  type PlacedObject,
 } from './types';
 
 type Zone = WorldBlockIntent<'zone'>;
@@ -86,6 +88,23 @@ const waterfrontOf = ({ intent, packs }: RegionalInput, { waterfront }: WorldStr
 /** The quay of each path's class, by path. */
 const waterfrontsOf = (input: RegionalInput, paths: readonly WorldBlockIntent<'path'>[]) =>
   new Map(paths.map((path) => [path.symbol, streetClass(input, path).waterfront]));
+
+/** What berths at the quays: the floating and shore things set along a street that states stairs. */
+const berthsOf = (
+  input: RegionalInput,
+  paths: readonly WorldBlockIntent<'path'>[],
+  items: readonly PopulateItem[],
+  placed: readonly PlacedObject[],
+): Berth[] =>
+  items.flatMap(({ block, support }) => {
+    const path = support !== 'land' && paths.find((entry) => entry.symbol === block.along);
+    if (!path) return [];
+    const { waterfront } = contentOf(input.packs, path.street, 'street', path.span);
+    if (!waterfront?.steps) return [];
+    const own = placed.filter((object) => object.blockSymbol === block.symbol);
+    const { steps: width } = waterfront;
+    return own.map(({ footprint }) => ({ pathId: path.symbol, footprint, width }));
+  });
 
 /** A path's street class, as far as the street solver reads it. */
 const streetClass = (input: RegionalInput, path: WorldBlockIntent<'path'>): StreetClass => {
@@ -244,12 +263,13 @@ export const planZone = (
     .filter((block) => block.in === zone.symbol || targets.has(block.along ?? ''))
     .map((block) => populateItem(input, block));
   const streets = { paths: mine(intent.paths), plazas: mine(intent.plazas) };
-  const quay = quayOf(ground, lots.frontage, waterfrontsOf(input, streets.paths));
-  const reserved = reserveZone(ground, lots, earlier, quay.cells);
+  const built = quayOf(ground, lots.frontage, waterfrontsOf(input, streets.paths));
+  const reserved = reserveZone(ground, lots, earlier, built.cells);
   const context = { seed: intent.seed, reserved, publicCells: lots.frontage.publicCells };
   const walking = items.filter((item) => item.flightTicks === undefined);
   const { objects: placed, skippedSpacings } = populateZone(context, walking);
   stats.skippedSpacings += skippedSpacings;
+  const quay = cutSteps(built, reserved, berthsOf(input, streets.paths, walking, placed));
   const furnished = furnishZone({ input, lots, reserved, quay, ...streets, span: zone.span });
   const objects = [...placed, ...furnished.objects];
   const cells = groundCells(input, zone, streets, lots, quay);

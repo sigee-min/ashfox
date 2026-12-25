@@ -86,7 +86,9 @@ const run = async (): Promise<void> => {
   );
   // A waterfront street builds the land to the water out: paved, faced, coped at the water, and
   // the houses on it stand at its level.
-  const shore = regional.planRegionalWorld(inputOf(1, TOWN, 'k.dressed'));
+  const moored = `${TOWN} populate skiffs { along = main; use = k.spare; count = 1;
+    support = water; }`;
+  const shore = regional.planRegionalWorld(inputOf(1, moored, 'k.dressed'));
   assert.ok(shore.ok, shore.ok ? '' : shore.error.message);
   const wharfs = tilesOf(shore.plan);
   const wet = new Set(
@@ -104,7 +106,8 @@ const run = async (): Promise<void> => {
   );
   const atWater = ({ x, z }: { x: number; z: number }) =>
     [`${x + 1},${z}`, `${x - 1},${z}`, `${x},${z + 1}`, `${x},${z - 1}`].some((c) => wet.has(c));
-  assert.ok(coped.size > 0 && quay.filter(atWater).every((c) => coped.has(`${c.x},${c.z}`)));
+  const kerb = quay.filter((cell) => atWater(cell) && !paved(cell, 'flight'));
+  assert.ok(coped.size > 0 && kerb.every((c) => coped.has(`${c.x},${c.z}`)));
   // Under a house at the water the quay stays, so the wall has no hole.
   const built = new Set(quay.map((cell) => `${cell.x},${cell.z}`));
   const under = wharfs
@@ -155,6 +158,21 @@ const run = async (): Promise<void> => {
     assert.equal(house?.origin.y, origin.y, `${id} is on no wall`);
     for (const { threshold } of house!.doors)
       assert.ok(Math.abs(threshold.x - x) + Math.abs(threshold.z - z) > 1, `${id} by a door`);
+  }
+  // Beside what berths, a water stair steps down from the quay; nothing stands on it.
+  const stair = quay.filter((cell) => paved(cell, 'flight'));
+  assert.ok(stair.length >= 2, `${stair.length} steps to the water`);
+  const fills = wharfs.flatMap((tile) => tile.objects);
+  for (const { x, z, y } of stair) {
+    assert.ok(
+      quay.some((n) => Math.abs(n.x - x) + Math.abs(n.z - z) === 1 && n.y > y),
+      `${x},${z} is no step`,
+    );
+    const on = fills.find(
+      ({ footprint: f, origin }) =>
+        origin.y === y && x >= f.minX && x <= f.maxX && z >= f.minZ && z <= f.maxZ,
+    );
+    assert.equal(on?.id, undefined);
   }
   const crowd = `populate woodtrees { in = core; use = k.tree; density = 0.2; }
   populate zlowtrees { in = core; use = k.lowtree; density = 0.2; }
