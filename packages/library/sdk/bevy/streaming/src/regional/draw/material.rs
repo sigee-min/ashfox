@@ -12,7 +12,6 @@ use bevy::asset::{Asset, Assets, Handle, uuid_handle};
 use bevy::color::Color;
 use bevy::ecs::system::{Res, ResMut};
 use bevy::image::Image;
-use bevy::material::AlphaMode;
 use bevy::math::{UVec4, Vec4};
 use bevy::mesh::MeshVertexBufferLayoutRef;
 use bevy::pbr::{
@@ -169,17 +168,14 @@ pub(crate) fn terrain_material(
 }
 
 pub(crate) fn water_material() -> AshfoxWaterMaterial {
-    ExtendedMaterial {
-        base: StandardMaterial {
-            alpha_mode: AlphaMode::Blend,
+    AshfoxWaterExtension::material(
+        StandardMaterial {
             double_sided: true,
             cull_mode: None,
             ..Default::default()
         },
-        extension: AshfoxWaterExtension {
-            params: AshfoxWaterParams::default(),
-        },
-    }
+        AshfoxWaterParams::default(),
+    )
 }
 
 /// Carries the look plan and the weather into the two materials.
@@ -219,5 +215,76 @@ pub(crate) fn sync_surfaces(
             params.apply_body(body);
         }
         params.apply_plan(plan, seconds, weather.rain_intensity);
+    }
+}
+
+#[test]
+fn regional_water_transmits_the_bed_once_from_either_face() {
+    use ashfox_bevy_look::{AshfoxLookPlugin, AshfoxWaterMaterial as Water};
+    use bevy::render::{RenderPlugin, render_resource::TextureFormat, view::screenshot::*};
+    use bevy::{camera::RenderTarget, core_pipeline::prepass::DepthPrepass, prelude::*};
+    use bevy::{core_pipeline::tonemapping::Tonemapping, pbr::ScreenSpaceTransmission as Sst};
+    let (mut a, mut render) = (App::new(), RenderPlugin::default());
+    render.synchronous_pipeline_compilation = true;
+    a.add_plugins((DefaultPlugins.set(render), AshfoxLookPlugin::new()));
+    a.finish();
+    a.cleanup();
+    let w = a.world_mut();
+    let image = Image::new_target_texture(32, 32, TextureFormat::Rgba16Float, None);
+    let image: Handle<Image> = w.add_asset(image);
+    let at = Transform::from_xyz(0.0, 5.0, 0.0).looking_at(Vec3::ZERO, Vec3::Z);
+    let into = (RenderTarget::from(image.clone()), at, Tonemapping::None);
+    let eye = (Camera3d::default(), DepthPrepass, Sst::default(), into);
+    w.spawn(eye);
+    let mut bed = StandardMaterial::from_color(Color::linear_rgb(0.5, 0.5, 0.5));
+    bed.unlit = true;
+    let bed: Handle<StandardMaterial> = w.add_asset(bed);
+    let mut clear = water_material();
+    let p = &mut clear.extension.params;
+    (p.sky_color, p.horizon_color, p.sun_color) = default();
+    p.sun_dir = Vec3::Y;
+    let mut water = clear.clone();
+    let (k, p) = (Vec3::new(0.62, 0.28, 0.24), &mut water.extension.params);
+    (p.extinction_rgb, p.shore_extinction_rgb) = (k, k);
+    let [water, clear]: [Handle<Water>; 2] = [water, clear].map(|m| w.add_asset(m));
+    let plane = w.add_asset(Mesh::from(Plane3d::new(Vec3::Y, Vec2::splat(9.0))));
+    let below = Transform::from_xyz(0.0, -1.0, 0.0);
+    w.spawn((Mesh3d(plane.clone()), MeshMaterial3d(bed.clone()), below));
+    let top = w.spawn((Mesh3d(plane), MeshMaterial3d(water.clone()))).id();
+    let shot = |a: &mut App| {
+        (0..8).for_each(|_| a.update());
+        let (tx, rx) = std::sync::mpsc::channel();
+        let mut shot = a.world_mut().spawn(Screenshot::image(image.clone()));
+        shot.observe(move |s: On<ScreenshotCaptured>| {
+            let _ = tx.send(s.image.get_color_at(16, 16).unwrap().to_linear().to_vec3());
+        });
+        let mut frames = std::iter::repeat_with(|| a.update());
+        frames.find_map(|_| rx.try_recv().ok()).unwrap()
+    };
+
+    // One metre to the bed and one back up to the overhead sun.
+    for (angle, rgb) in [(0., Vec3::splat(0.5)), (PI, Vec3::new(0.8, 0.3, 0.6))] {
+        let w = a.world_mut();
+        w.resource_mut::<Assets<StandardMaterial>>()
+            .get_mut(&bed)
+            .unwrap()
+            .base_color = Color::linear_rgb(rgb.x, rgb.y, rgb.z);
+        w.entity_mut(top).insert((
+            Transform::from_rotation(Quat::from_rotation_x(angle)),
+            MeshMaterial3d(clear.clone()),
+        ));
+        let reference = shot(&mut a);
+        a.world_mut()
+            .entity_mut(top)
+            .insert(MeshMaterial3d(water.clone()));
+        let shallow = shot(&mut a);
+        assert!(
+            (reference - rgb * 0.98).abs().max_element() < 0.01,
+            "{reference}"
+        );
+        assert!(
+            (shallow - reference * (-2.0 * k).exp()).abs().max_element() < 0.01,
+            "{shallow} through {reference}"
+        );
     }
 }
