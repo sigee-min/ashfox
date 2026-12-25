@@ -571,7 +571,7 @@ export function createWorldLighting(
       root.worldToLocal(location);
       rooms.update(root, location, dt, initial, lamps);
       if (!index.hasLights() || count === 0) {
-        initial = false;
+        clearSlots();
         return;
       }
       root.worldToLocal(ahead).sub(location);

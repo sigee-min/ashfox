@@ -208,6 +208,7 @@ class RegionalWorld {
   private readonly floraSun = { value: this.sun };
   private readonly floraClones = new Map<THREE.Material, THREE.Material>();
   private readonly floraEnvironment;
+  private readonly switches = new Map<string, boolean>();
   private fixtures: RegionalFixtures;
   /** Boxes of what is placed on the shown tiles, in the space of the world. */
   private roofs: THREE.Box3[] = [];
@@ -349,7 +350,7 @@ class RegionalWorld {
       header,
       this.models.models,
     );
-    this.fixtures = regionalFixtures(header, []);
+    this.fixtures = regionalFixtures(header, [], this.switches);
     this.handle = this.createHandle();
     this.shelters = trackWetWorld(this.root, this.handle.queryWetExposureAt);
   }
@@ -567,12 +568,16 @@ class RegionalWorld {
     this.water.syncEnv(atmosphere.getWaterEnv());
   }
 
+  private syncLights(placements: ReturnType<typeof this.draw.placements>): void {
+    this.fixtures = regionalFixtures(this.source.index.header, placements, this.switches);
+    this.lighting.setLights({ ...this.worldState, ...this.fixtures });
+  }
+
   /** Hands the lamps, emitters and actors of what is shown now to their owners. */
   private syncFixtures(): void {
     const placements = this.draw.placements();
     this.actors.place(placements);
-    this.fixtures = regionalFixtures(this.source.index.header, placements);
-    this.lighting.setLights({ ...this.worldState, ...this.fixtures });
+    this.syncLights(placements);
     const { emitters } = this.fixtures;
     const ids = emitters.map(({ seed, preset }) => `${seed} ${preset}`).sort();
     if (ids.join() === this.emitted) return;
@@ -1044,6 +1049,11 @@ class RegionalWorld {
         this.activeCamera = intent;
       },
       setQuality: (tier) => this.setQuality(tier),
+      setLightEnabled: (placement, light, enabled) => {
+        if (this.disposed) return;
+        this.switches.set(`${placement}/${light}`, enabled);
+        this.syncLights(this.draw.placements());
+      },
       setTimeStage: (stage) => this.setTimeStage(stage),
       setWeather: (preset) => this.setWeather(preset),
       setWetness: (partial) => this.setWetness(partial),

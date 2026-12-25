@@ -283,21 +283,25 @@ function patchCsmLightsChunkForPcss(chunk: string): string {
 const DIRECT_CALL = /RE_Direct\s*\(\s*directLight\b[^;]*;/g;
 const DIR_SECTION =
   /#if\s*\(\s*NUM_DIR_LIGHTS\s*>\s*0\s*\)[\s\S]*?(?=#if\s*\(\s*NUM_RECT_AREA_LIGHTS\b)/g;
-const POINT_LOOP = /\bi\s*<\s*NUM_POINT_LIGHTS\b[\s\S]*?#pragma\s+unroll_loop_end/g;
+const POINT_LOOP =
+  /#pragma unroll_loop_start\s+for\s*\(\s*int i = 0; i < NUM_POINT_LIGHTS;[\s\S]*?#pragma unroll_loop_end/g;
+const POINT_SHADOW =
+  /#if defined\( USE_SHADOWMAP \) && \( UNROLLED_LOOP_INDEX < NUM_POINT_LIGHT_SHADOWS \)[\s\S]*?#endif/g;
 // Only a completed shadow cube can show that a ray escaped a room through an opening.
 const POINT_GUARD = `
 #ifdef ASHFOX_LAMP_ROOMS
-  if ( ashfoxRoom != 0 ) {
-    directLight.visible = directLight.visible && (ashfoxLampMask & (1u << UNROLLED_LOOP_INDEX)) != 0u;
-  } else if ( directLight.visible && !ashfoxInLampRoom( UNROLLED_LOOP_INDEX ) ) {
-    #if defined( USE_SHADOWMAP ) && ( UNROLLED_LOOP_INDEX < NUM_POINT_LIGHT_SHADOWS ) && ( defined( SHADOWMAP_TYPE_PCF ) || defined( SHADOWMAP_TYPE_BASIC ) )
-      directLight.visible = receiveShadow && pointLightShadow.shadowIntensity >= 1.0;
+  if (ashfoxRoom != 0) {
+    if (!ashfoxLampVisible(slot, ashfoxRoom, ashfoxReceiver, pointLight.position - geometryPosition)) continue;
+    ashfoxLampMask |= 1u << slot;
+  } else if (!ashfoxInLampRoom(slot, ashfoxReceiver)) {
+    #if defined(USE_SHADOWMAP) && NUM_POINT_LIGHT_SHADOWS > 0 && (defined(SHADOWMAP_TYPE_PCF) || defined(SHADOWMAP_TYPE_BASIC))
+      if (slot >= NUM_POINT_LIGHT_SHADOWS || !receiveShadow || pointLightShadow.shadowIntensity < 1.0) continue;
     #else
-      directLight.visible = false;
+      continue;
     #endif
   }
 #endif
-if ( directLight.visible ) `;
+`;
 
 // Keep the lighting include available to wetness and bake hooks. Only the sun
 // (first directional light or its cascades) receives relief. Capping radiance
@@ -325,12 +329,39 @@ function patchTerrainSun(chunk: string, sites: number): string {
   );
 }
 
-// A lamp that is off or out of range leaves directLight.visible false and skips its BRDF.
+// WebGL2 needs constant sampler indices only for shadow maps. Unroll just
+// those lookups, keeping one BRDF and one aperture test for the whole pool.
 function patchPointLightGuard(chunk: string): string {
-  if (chunk.includes(`${POINT_GUARD}RE_Direct`)) return chunk;
-  return replaceAnchor(chunk, POINT_LOOP, 1, 'point light guard', (loop) =>
-    replaceAnchor(loop, DIRECT_CALL, 1, 'point light guard', (call) => POINT_GUARD + call),
-  );
+  if (chunk.includes('ashfoxLampVisible')) return chunk;
+  return replaceAnchor(chunk, POINT_LOOP, 1, 'point light guard', (loop) => {
+    const body = loop
+      .slice(loop.indexOf('{') + 1, loop.lastIndexOf('}'))
+      .replace('pointLights[ i ]', 'pointLights[ slot ]');
+    const lit = replaceAnchor(
+      body,
+      POINT_SHADOW,
+      1,
+      'point shadow',
+      (shadow) => `
+      if (!directLight.visible) continue;
+      #pragma unroll_loop_start
+      for ( int i = 0; i < NUM_POINT_LIGHT_SHADOWS; i ++ ) {
+        if (slot == UNROLLED_LOOP_INDEX) {
+          ${shadow}
+        }
+      }
+      #pragma unroll_loop_end
+    `,
+    );
+    const guarded = replaceAnchor(
+      lit,
+      DIRECT_CALL,
+      1,
+      'point light guard',
+      (call) => POINT_GUARD + call,
+    );
+    return `for (int slot = 0; slot < NUM_POINT_LIGHTS; ++slot) { ${guarded} }`;
+  });
 }
 
 // CSM's chunk lacks three's probe grid term, so it gets the stock one where indirect diffuse closes.

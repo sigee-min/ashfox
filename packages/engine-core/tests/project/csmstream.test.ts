@@ -30,10 +30,10 @@ export function run(arg: { worldState: any }) {
     warmAtmo.attach(warmRoot, expCam); warmAtmo.setEnabled(true); warmAtmo.update(expCam, 0.1);
     renderer.render(warmScene, expCam);
     // Keep the eye outside. Only the enclosure of the same lamp changes around the receiver.
-    const red = (wall: number) => {
+    const red = (wall?: number) => {
       const lamp = { ...arg.worldState.nightLights[0], position: [0, 0, 2], intensity: 80,
         enclosure: { min: [-2, -2, wall], max: [2, 2, 3] } };
-      pool.setLights({ interiorLights: [lamp] });
+      pool.setLights(wall === undefined ? {} : { interiorLights: [lamp] });
       warmAtmo.updateStill(expCam);
       renderer.render(warmScene, expCam);
       const pixel = new Uint8Array(4);
@@ -48,15 +48,9 @@ export function run(arg: { worldState: any }) {
     const measure = (openings, upper = [], on = false) => {
       const interior = { origin: [0,0,0], rooms: [{ ...room, openings }, ...upper] };
       pool.rooms.setRooms([{ interior, matrix: new THREE.Matrix4() }], 1);
-      if (on) return red(-1);
-      pool.setLights({});
-      warmAtmo.updateStill(expCam);
-      renderer.render(warmScene, expCam);
-      const pixel = new Uint8Array(4);
-      gl.readPixels(32, 24, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, pixel);
-      return pixel[0];
+      return red(on ? -1 : undefined);
     };
-    const sealed = measure([]), lit = measure([], [], true);
+    const lit = measure([], [], true), sealed = measure([]);
     const open = measure([window]);
     const half = measure([{ ...window, blockers: [[0,-16,48,16,16,64]], clearArea: 512 }]);
     ok(sealed === 0 && lit > 0 && open > half && half > 0, 'room light ' + [sealed,lit,open,half]);

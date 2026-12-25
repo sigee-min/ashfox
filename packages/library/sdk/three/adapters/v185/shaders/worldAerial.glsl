@@ -667,12 +667,18 @@ float ashfoxRoomSky(int at, vec3 p, vec3 normal) {
 #define ASHFOX_LAMP_ROOMS
 uniform vec3 uAshfoxLampRooms[2 * NUM_POINT_LIGHTS];
 // A receiver in the room stays lit even when seen through a window from outside.
-bool ashfoxInLampRoom(int i) {
+bool ashfoxInLampRoom(int i, vec3 p) {
   vec3 lo = uAshfoxLampRooms[2 * i];
   vec3 hi = uAshfoxLampRooms[2 * i + 1];
   if (lo.x == hi.x) return true;
-  vec3 p = (uAshfoxLampFrame * vec4(vAshfoxWetPos, 1.0)).xyz;
   return all(greaterThan(p, lo)) && all(lessThan(p, hi));
+}
+
+bool ashfoxLampVisible(int i, int room, vec3 p, vec3 delta) {
+  if (!ashfoxInLampRoom(i, p)) return false;
+  delta = mat3(uAshfoxLampFrame) * (delta * mat3(viewMatrix));
+  bool street = uAshfoxLampRooms[2*i].x == uAshfoxLampRooms[2*i+1].x;
+  return street ? ashfoxRoomRay(room,p,delta) : !ashfoxRoomBlocked(room,p,delta);
 }
 #endif
 uniform sampler2D uAshfoxShoreMap;
@@ -846,18 +852,6 @@ bool ashfoxSunVisible = ashfoxRoom == 0 || ashfoxRoomRay(ashfoxRoom, ashfoxRecei
 #endif
 #if NUM_POINT_LIGHTS > 0
 uint ashfoxLampMask = 0u;
-if (ashfoxRoom != 0) {
-  for (int i = 0; i < NUM_POINT_LIGHTS; ++i) {
-    vec3 delta = pointLights[i].position + vViewPosition;
-    float radius = pointLights[i].distance;
-    if (pointLights[i].color == vec3(0.0) || dot(delta,delta) > radius*radius || !ashfoxInLampRoom(i)) continue;
-    delta = mat3(uAshfoxLampFrame) * (delta * mat3(viewMatrix));
-    bool street = uAshfoxLampRooms[2*i].x == uAshfoxLampRooms[2*i+1].x;
-    bool visible = street ? ashfoxRoomRay(ashfoxRoom, ashfoxReceiver, delta)
-                          : !ashfoxRoomBlocked(ashfoxRoom, ashfoxReceiver, delta);
-    if (visible) ashfoxLampMask |= 1u << i;
-  }
-}
 #endif
 #ifdef ASHFOX_TERRAIN_FLAGS
 if ((ashfoxSurfaceFlags & 16u) == 0u && uAshfoxSnowIntensity > 0.0) {
@@ -1015,8 +1009,8 @@ reflectedLight.indirectSpecular *= ashfoxSkyAtten;
         float t0 = clamp(dot(toL, ashfoxRayDir), 0.0, ashfoxFragDist);
         vec3 perp = toL - ashfoxRayDir * t0;
         float d2 = dot(perp, perp);
-        if (d2 >= localR * localR || !ashfoxInLampRoom(i)) continue;
-        if (ashfoxRoom != 0 && (ashfoxLampMask & (1u << i)) == 0u) continue;
+        if (d2 >= localR * localR) continue;
+        if (ashfoxRoom == 0 ? !ashfoxInLampRoom(i, ashfoxReceiver) : (ashfoxLampMask & (1u << i)) == 0u) continue;
         float dPerp = sqrt(d2);
         // Integrate only across the chord intersecting this lamp's local scattering sphere.
         float rChord = sqrt(max(localR * localR - d2, 0.0));

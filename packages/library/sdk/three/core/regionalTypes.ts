@@ -60,6 +60,8 @@ export interface AshfoxRegionalWorldHandle {
   readonly atmosphere?: AshfoxWorldAtmosphere;
   readonly weather?: AshfoxWorldWeatherController;
   readonly producers?: Phase2ProducerBundle;
+  /** Set one authored fixture by placement and local light id, including across tile reloads. */
+  setLightEnabled(placement: string, light: string, enabled: boolean): void;
   setTimeStage(stage: string): AshfoxWorldTimeStage | undefined;
   setWeather(preset: string): AshfoxWorldWeatherPreset | undefined;
   setWetness(partial: Partial<AshfoxWetnessState>): AshfoxWetnessState;

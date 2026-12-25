@@ -27,6 +27,7 @@ const HELD = {
 export const regionalFixtures = (
   header: RegionalHeader,
   placements: readonly RegionalPlacement[],
+  switches: ReadonlyMap<string, boolean>,
 ): RegionalFixtures => {
   const lights: Record<(typeof HELD)[keyof typeof HELD], AshfoxWorldNightLight[]> = {
     nightLights: [],
@@ -44,6 +45,11 @@ export const regionalFixtures = (
     if (!design.lights && !design.emitters) continue;
     regionalPlacementMatrix(header, { pivot: [0, 0] }, placement, matrix);
     for (const { when, enclosure, position, fixture, ...light } of design.lights ?? []) {
+      const id = `${placement.id}/${light.id}`;
+      const source = design.interior?.rooms
+        .find((r) => r.id === light.room)
+        ?.emitters.find((e) => e.id === light.id);
+      if (!(switches.get(id) ?? source?.defaultOn ?? true)) continue;
       let room: AshfoxWorldNightLight['enclosure'];
       if (enclosure) {
         const [a, b] = [moved(enclosure.min), moved(enclosure.max)];
@@ -54,7 +60,7 @@ export const regionalFixtures = (
       }
       lights[HELD[when]].push({
         ...light,
-        id: `${placement.id}/${light.id}`,
+        id,
         fixture: fixture as AshfoxWorldLightFixture,
         position: moved(position),
         ...(room ? { enclosure: room } : {}),
