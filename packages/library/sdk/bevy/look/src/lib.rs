@@ -1053,6 +1053,12 @@ struct RoomSurfaces {
 }
 
 impl RoomSurfaces {
+    const WALL_REFLECTANCE: f32 = 0.45;
+
+    fn reflectance(&self) -> f32 {
+        (Self::WALL_REFLECTANCE * self.enclosure.max(0.) + 0.30 * self.floor.max(0.)) / self.area
+    }
+
     fn new(size: Vec3) -> Self {
         let area = 2. * (size.x * size.y + size.z * (size.x + size.y));
         let floor = size.x * size.z;
@@ -1066,8 +1072,7 @@ impl RoomSurfaces {
     // Openings let flux escape. Sum repeated diffuse returns using
     // plaster walls/ceilings and a timber floor.
     fn diffuse(&self, flux: Vec3) -> (f32, f32) {
-        let reflectance = (0.45 * self.enclosure.max(0.) + 0.30 * self.floor.max(0.)) / self.area;
-        let gain = (1. - reflectance).recip();
+        let gain = (1. - self.reflectance()).recip();
         (gain, linear_rgb_to_luma(flux.to_array()) * gain / self.area)
     }
 }

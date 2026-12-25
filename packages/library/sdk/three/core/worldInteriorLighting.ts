@@ -4,7 +4,12 @@ import type { AshfoxWorldNightLight } from './worldTypes';
 import type { ResolvedLightSchedule } from './worldAtmoMath';
 import type { RankedLight } from './worldLightRank';
 import type { LampHazeUniforms } from './lampHaze';
-import type { Box16, RegionalInterior, RoomOpeningRecord } from '../../spec/regionalIndex';
+import type {
+  Box16,
+  RegionalInterior,
+  RoomOpeningRecord,
+  StructureRoomRecord,
+} from '../../spec/regionalIndex';
 
 // Two air/glass interfaces at normal incidence, using glTF's default glass IOR.
 const ior = 1.5;
@@ -76,6 +81,12 @@ const area = (box: THREE.Box3, normal: THREE.Vector3) => {
 const WALL_CEILING_REFLECTANCE = 0.45;
 const FLOOR_REFLECTANCE = 0.3;
 
+const transmission = (kind: RoomOpeningRecord['kind']) =>
+  kind === 'window' || kind === 'bay_window' ? pane : 1;
+
+const reflectance = (enclosure: number, floor: number, surface: number) =>
+  (enclosure * WALL_CEILING_REFLECTANCE + floor * FLOOR_REFLECTANCE) / surface;
+
 const place = (
   id: string,
   { rooms, origin }: RegionalInterior,
@@ -125,13 +136,13 @@ const place = (
       const next = byId.get(op.beyond);
       const parts = panes(op).map((b) => b.applyMatrix4(frame));
       const total = parts.reduce((sum, b) => sum + area(b, normal), 0);
-      const transmission = Math.min(1, (op.clearArea * matrix.elements[5] ** 2) / (256 * total));
+      const fraction = Math.min(1, (op.clearArea * matrix.elements[5] ** 2) / (256 * total));
       for (const box of parts) {
         const portal = {
           box,
-          transmission: op.kind === 'window' ? pane : 1,
+          transmission: transmission(op.kind),
           normal,
-          area: area(box, normal) * transmission,
+          area: area(box, normal) * fraction,
           next,
         };
         room.portals.push(portal);
@@ -161,8 +172,7 @@ const measureRoom = (room: Room) => {
     if (p.normal.y < 0) floor -= p.area;
     else enclosure -= p.area;
   }
-  const retained =
-    (enclosure * WALL_CEILING_REFLECTANCE + floor * FLOOR_REFLECTANCE) / room.surface;
+  const retained = reflectance(enclosure, floor, room.surface);
   room.returnGain = 1 / (1 - retained);
 };
 
@@ -435,10 +445,84 @@ const bind = (
   return true;
 };
 
+export interface WindowLighting {
+  fixtures: Fixtures;
+  schedule?: ResolvedLightSchedule;
+}
+
+/** Mean outgoing radiance behind the glass. The incident beam lights the floor
+ * and returns from the ground. The pane itself supplies the exit transmission. */
+export const windowRadiance = (
+  room: StructureRoomRecord,
+  scale: number,
+  { fixtures, schedule }: WindowLighting,
+) => {
+  const [a, b, c, d, e, f] = room.clear;
+  const unit = scale / 16;
+  const x = (d - a) * unit,
+    y = (e - b) * unit,
+    z = (f - c) * unit;
+  const surface = 2 * (x * y + y * z + x * z);
+  let floor = x * z,
+    enclosure = surface - floor,
+    aperture = 0;
+  const openings: THREE.Vector3[] = [];
+  for (const o of room.openings) {
+    if (!o.transmits) continue;
+    const area = o.clearArea * unit * unit;
+    if (o.outward[1] < 0) floor -= area;
+    else enclosure -= area;
+    if (o.beyond !== 'exterior') continue;
+    const clear = area * transmission(o.kind);
+    aperture += clear;
+    openings.push(new THREE.Vector3(...o.outward).multiplyScalar(clear));
+  }
+  const rho = reflectance(enclosure, floor, surface);
+  const day = schedule?.room;
+  const sun = new THREE.Vector3(),
+    sky = new THREE.Color(),
+    beam = new THREE.Color();
+  if (day) {
+    const [x, y, z] = day.direction;
+    // Project the beam onto the floor, bounded by the incident aperture flux.
+    const slope = THREE.MathUtils.clamp(y / Math.hypot(x, z), 0, 1);
+    const ground = new THREE.Color().fromArray(day.bounce);
+    sky
+      .fromArray(day.sky)
+      .multiplyScalar(aperture / Math.PI)
+      .multiply(ground.clone().addScalar(1));
+    beam.fromArray(day.sun).multiply(ground.addScalar(slope));
+  }
+  // A distant opening mostly sees the lower room. Approximate the receiving
+  // rectangle by its solid angle about the centre at each source height.
+  const sources = room.emitters.map(({ id, at }) => {
+    const height = Math.max(0, (at[1] - b) * unit);
+    const omega = 4 * Math.atan2((x * z) / 4, height * Math.hypot(height, x / 2, z / 2));
+    return { id, fraction: omega / Math.PI };
+  });
+  const color = new THREE.Color(),
+    tint = new THREE.Color();
+  return (id: string, turn: number) => {
+    color.setRGB(0, 0, 0);
+    for (const emitter of sources) {
+      const lamp = fixtures.get(id + '/' + emitter.id);
+      if (lamp) color.add(tint.set(lamp.color).multiplyScalar(lamp.intensity * emitter.fraction));
+    }
+    color.multiplyScalar(WALL_CEILING_REFLECTANCE / (schedule?.luxPerUnit ?? 1));
+    if (day) {
+      sun.fromArray(day.direction).applyAxisAngle(THREE.Object3D.DEFAULT_UP, (-turn * Math.PI) / 2);
+      const projected = openings.reduce((sum, n) => sum + Math.max(0, sun.dot(n)), 0);
+      color.add(sky).add(tint.copy(beam).multiplyScalar(projected / Math.PI));
+    }
+    return color.multiplyScalar(rho / ((1 - rho) * surface));
+  };
+};
+
 export const createRoomLight = (getSlots: () => Sources) => {
   const resident: Resident = new Map();
   let table: ReturnType<typeof pack> | undefined;
-  let fixtures: Fixtures | undefined;
+  const empty: Fixtures = new Map();
+  const windows: WindowLighting = { fixtures: empty };
   let rooms: Room[] = [];
   const previous: (RankedLight | undefined)[] = [];
   let cell = 0;
@@ -453,9 +537,10 @@ export const createRoomLight = (getSlots: () => Sources) => {
       cell = rooms.length ? 8 * blockMeters : 0;
       table?.texture.dispose();
       table = rooms.length ? pack(rooms, cell) : undefined;
-      fixtures = undefined;
+      windows.fixtures = empty;
       return true;
     },
+    windows,
     get texture() {
       return table?.texture ?? null;
     },
@@ -475,10 +560,10 @@ export const createRoomLight = (getSlots: () => Sources) => {
       time: number,
     ) {
       const slots = getSlots();
-      if (table && (refresh(table, rooms, slots, previous) || fixtures !== next)) {
+      if (table && (refresh(table, rooms, slots, previous) || windows.fixtures !== next))
         writeFixtures(table, rooms, next, slots);
-        fixtures = next;
-      }
+      windows.fixtures = next;
+      windows.schedule = schedule;
       frame.copy(root.matrixWorld).invert();
       if (lamps) {
         lamps.uAshfoxRoomLight.value.set(schedule?.luxPerUnit ?? 1, time);

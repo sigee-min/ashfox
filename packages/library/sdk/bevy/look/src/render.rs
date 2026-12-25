@@ -620,7 +620,6 @@ impl AshfoxMaterialCache {
     fn schedule(
         &mut self,
         key: &MaterialCacheKey,
-        window: Option<LinearRgba>,
         extras: Option<&GltfMaterialExtras>,
         plan: &AshfoxLookPlan,
         materials: &mut Assets<StandardMaterial>,
@@ -629,10 +628,7 @@ impl AshfoxMaterialCache {
         let Some(entry) = self.materials.get_mut(key) else {
             return;
         };
-        if let Some(glow) = window {
-            entry.base_emissive = glow;
-            entry.night_gain = Some(1.0);
-        } else if let Some(level) = parse_lamp_glow_extras(extras) {
+        if let Some(level) = parse_lamp_glow_extras(extras) {
             entry.night_gain = Some(level);
         } else {
             return;
@@ -703,20 +699,6 @@ impl AshfoxMaterialCache {
             .insert(key.clone(), (diff.clone(), spec.clone(), plan.revision));
         (diff, spec)
     }
-}
-
-fn parse_window_glow_extras(extras: Option<&GltfMaterialExtras>) -> Option<LinearRgba> {
-    let raw = extras?.value.as_str();
-    let v: serde_json::Value = serde_json::from_str(raw).ok()?;
-    let arr = v.get("ashfoxWindowGlow")?.as_array()?;
-    if arr.len() != 3 {
-        return None;
-    }
-    let r = arr[0].as_f64()? as f32;
-    let g = arr[1].as_f64()? as f32;
-    let b = arr[2].as_f64()? as f32;
-    // Alpha = 0.0 keeps authored emissive radiance independent of `view.exposure` (see pbr_functions.wesl:832).
-    Some(LinearRgba::new(r, g, b, 0.0))
 }
 
 fn parse_lamp_glow_extras(extras: Option<&GltfMaterialExtras>) -> Option<f32> {
@@ -1333,7 +1315,14 @@ fn on_world_instance_ready(
     ready: On<WorldInstanceReady>,
     registry: Res<AshfoxLookRegistry>,
     wetness: Option<Res<AshfoxWetnessState>>,
-    roots: Query<(&AshfoxLookSceneRoot, Option<&AshfoxLayerArrays>), With<WorldAssetRoot>>,
+    roots: Query<
+        (
+            &AshfoxLookSceneRoot,
+            Option<&AshfoxLayerArrays>,
+            Option<&crate::interiors::RoomLighting>,
+        ),
+        With<WorldAssetRoot>,
+    >,
     nodes: Query<(
         Option<&Children>,
         Option<&Name>,
@@ -1353,7 +1342,7 @@ fn on_world_instance_ready(
     mut diagnostics: ResMut<AshfoxLookDiagnostics>,
     mut commands: Commands,
 ) {
-    let Ok((root, arrays)) = roots.get(ready.entity) else {
+    let Ok((root, arrays, building)) = roots.get(ready.entity) else {
         return;
     };
     let plan = registry.get(&root.key);
@@ -1419,8 +1408,18 @@ fn on_world_instance_ready(
         if suppress_shadow {
             commands.entity(entity).insert(NotShadowCaster);
         }
-        // Window backings are opaque, but follow the lamp schedule even on a dry wall.
-        let window_glow = parse_window_glow_extras(mat_extra_opt);
+        if let Some(pane) = building.and_then(|b| b.backing(mat_name, ready.entity)) {
+            let handle = std_materials.add(StandardMaterial {
+                base_color: Color::BLACK,
+                reflectance: 0.,
+                emissive_exposure_weight: 1.,
+                ..Default::default()
+            });
+            commands
+                .entity(entity)
+                .insert((MeshMaterial3d(handle), AshfoxBoundMaterial, pane));
+            continue;
+        }
         if let Some(arrays) = arrays.filter(|_| samples_arrays(mat_extra_opt)) {
             let source = match gltf_src_opt {
                 Some(src) => gltf_materials
@@ -1448,11 +1447,7 @@ fn on_world_instance_ready(
             }
         } else if let Some(src) = gltf_src_opt {
             let alpha = alpha_for_shadow;
-            let cls = if window_glow.is_some() {
-                AshfoxSurfaceClass::Standard
-            } else {
-                classify_surface_class(mat_name, alpha)
-            };
+            let cls = classify_surface_class(mat_name, alpha);
             let ck = MaterialCacheKey::Gltf(root.key.clone(), src.0.id());
             let build = || {
                 gltf_materials
@@ -1526,14 +1521,7 @@ fn on_world_instance_ready(
                         &mut stats,
                         mat_name,
                     ) {
-                        cache.schedule(
-                            &ck,
-                            window_glow,
-                            mat_extra_opt,
-                            plan,
-                            &mut std_materials,
-                            &mut stats,
-                        );
+                        cache.schedule(&ck, mat_extra_opt, plan, &mut std_materials, &mut stats);
                         commands
                             .entity(entity)
                             .insert((MeshMaterial3d(h), AshfoxBoundMaterial));
@@ -1542,11 +1530,7 @@ fn on_world_instance_ready(
             }
         } else if let Some(mat_comp) = mat_comp_opt {
             let alpha = alpha_for_shadow;
-            let cls = if window_glow.is_some() {
-                AshfoxSurfaceClass::Standard
-            } else {
-                classify_surface_class(mat_name, alpha)
-            };
+            let cls = classify_surface_class(mat_name, alpha);
             let ck = MaterialCacheKey::Standard(root.key.clone(), mat_comp.0.id());
             let build = || std_materials.get(&mat_comp.0).cloned();
             match cls {
@@ -1614,14 +1598,7 @@ fn on_world_instance_ready(
                         gain,
                         &mut stats,
                     ) {
-                        cache.schedule(
-                            &ck,
-                            window_glow,
-                            mat_extra_opt,
-                            plan,
-                            &mut std_materials,
-                            &mut stats,
-                        );
+                        cache.schedule(&ck, mat_extra_opt, plan, &mut std_materials, &mut stats);
                         if h.id() != mat_comp.0.id() {
                             commands
                                 .entity(entity)

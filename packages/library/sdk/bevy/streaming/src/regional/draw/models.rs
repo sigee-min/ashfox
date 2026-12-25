@@ -18,6 +18,7 @@ use crate::regional::plugin::AshfoxRegionalState;
 use crate::regional::source::RegionalSource;
 use ashfox_bevy_foundation::regional::{RegionalArchetype, RegionalFileRef, RegionalMaps, TileKey};
 use ashfox_bevy_foundation::{AshfoxWorldPhase, AssetKey, GlbDecodeLimits, normalize_glb};
+use ashfox_bevy_look::interiors::RoomLighting;
 use ashfox_bevy_look::layers::AshfoxLayerArrays;
 use ashfox_bevy_look::render::AshfoxLookSceneRoot;
 use bevy::animation::graph::AnimationGraph;
@@ -77,6 +78,7 @@ impl Dress {
 /// The models of the open world, by archetype.
 #[derive(Default)]
 pub(crate) struct Models {
+    lighting: HashMap<usize, RoomLighting>,
     models: HashMap<usize, Model>,
     shapes: HashMap<usize, Shape>,
     /// The `interior.glb` of the buildings near the eye, by archetype.
@@ -382,8 +384,8 @@ pub(crate) struct Scenes<'w, 's> {
 }
 
 impl Scenes<'_, '_> {
-    /// Resolve once when an interior stands. A tile may own several copies of the same model.
-    pub(crate) fn backing(&self, tile: Entity, id: &str) -> Option<Entity> {
+    /// Resolve once when an interior starts spawning. A tile may own several copies of the same model.
+    pub(crate) fn backing(&self, tile: Entity, id: &str) -> Option<(Entity, Option<Entity>)> {
         let root = self
             .children
             .get(tile)
@@ -395,14 +397,16 @@ impl Scenes<'_, '_> {
                     .get(child)
                     .is_ok_and(|building| building.0 == id)
             })?;
-        self.children
+        let pane = self
+            .children
             .iter_descendants::<Children>(root)
             .find(|&node| {
                 self.extras.get(node).is_ok_and(|extra| {
                     serde_json::from_str::<serde_json::Value>(&extra.value)
                         .is_ok_and(|v| v["ashfoxRole"] == "window_backing")
                 })
-            })
+            });
+        Some((root, pane))
     }
 
     fn meshes_under(&self, root: Entity, waiting: &mut Waiting) {
@@ -486,6 +490,7 @@ pub(crate) fn raise_models(
             arrays: picture.arrays.clone(),
         };
         for (key, tile) in raise(
+            &open.index.header,
             picture,
             &mut commands,
             &scenes,
@@ -500,6 +505,7 @@ pub(crate) fn raise_models(
 
 /// Stands what has its models and answers the tiles that are complete.
 fn raise(
+    header: &ashfox_bevy_foundation::regional::RegionalHeader,
     picture: &mut WorldPicture,
     commands: &mut Commands,
     scenes: &Scenes,
@@ -540,6 +546,19 @@ fn raise(
             look.apply(&mut entity);
             if let Some(id) = id {
                 picture.models.play(at, &mut entity, &id, 0);
+                let design = &header.archetypes[at];
+                if let Some(inside) = design.interior.as_ref().filter(|i| !i.rooms.is_empty()) {
+                    let light = picture.models.lighting.entry(at).or_insert_with(|| {
+                        RoomLighting::new(
+                            look.key.clone(),
+                            inside,
+                            &design.lights,
+                            header.block_meters as f32,
+                        )
+                        .exterior(design.pivot)
+                    });
+                    entity.insert(light.clone());
+                }
                 entity.insert(Exterior(id));
             }
             tile.raised.push(entity.id());

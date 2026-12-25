@@ -1771,7 +1771,13 @@ export function createAshfoxWorldAtmosphere(
     }
     if (worldRoot) syncWorldFloraSunDir(worldRoot, sunDir);
     syncSunVisibility();
-    return { resolved, schedule: p.schedule };
+    const room = {
+      sky: lampHazeUniforms.uAshfoxRoomSky.value.toArray(),
+      sun: sunColor.clone().multiplyScalar(sunIntensity).toArray(),
+      direction: sunDir.toArray(),
+      bounce: groundBounceColor.toArray(),
+    };
+    return { resolved, schedule: { ...p.schedule, room } };
   };
 
   const applyEnabled = (): void => {

@@ -14,6 +14,7 @@ use ashfox_bevy_foundation::regional::{
     REGIONAL_INTERIOR_HYSTERESIS_METERS, REGIONAL_INTERIOR_LOAD_METERS, RegionalArchetype,
     RegionalHeader, RegionalPlacement, RegionalProp, TileKey,
 };
+use ashfox_bevy_look::interiors::RoomLighting;
 use bevy::asset::io::embedded::EmbeddedAssetRegistry;
 use bevy::camera::visibility::Visibility;
 use bevy::ecs::entity::Entity;
@@ -30,7 +31,7 @@ struct Room {
     /// Empty while its models are on their way.
     entities: Vec<Entity>,
     stood: bool,
-    backing: Option<Entity>,
+    backing: Option<(Entity, Option<Entity>)>,
 }
 
 /// Something of an interior that takes bytes.
@@ -86,8 +87,17 @@ impl Interiors {
         let Some(room) = self.rooms.remove(id) else {
             return;
         };
-        if let Some(backing) = room.backing {
-            commands.entity(backing).try_insert(Visibility::Inherited);
+        if let Some((building, pane)) = room.backing {
+            commands
+                .entity(building)
+                .queue_silenced(|mut e: bevy::ecs::world::EntityWorldMut| {
+                    if let Some(mut light) = e.get_mut::<RoomLighting>() {
+                        light.furnished = false;
+                    }
+                });
+            if let Some(backing) = pane {
+                commands.entity(backing).try_insert(Visibility::Inherited);
+            }
         }
         for entity in room.entities {
             commands.entity(entity).try_despawn();
@@ -246,24 +256,11 @@ fn furnish_world(
         // together only after the shell and all props have spawned.
         if !room.entities.is_empty() {
             if room.entities.iter().all(|&e| scenes.stands(e)) {
-                room.backing = scenes.backing(root, &p.id);
-                if let Some(backing) = room.backing {
+                if let Some((_, Some(backing))) = room.backing {
                     commands.entity(backing).insert(Visibility::Hidden);
                 }
                 for &entity in &room.entities {
                     commands.entity(entity).insert(Visibility::Inherited);
-                }
-                if !interior.rooms.is_empty() {
-                    let anchor = anchor_of(header, p, origin);
-                    let light = ashfox_bevy_look::interiors::RoomLighting::new(
-                        look.key.clone(),
-                        interior,
-                        &header.archetypes[at].lights,
-                        header.block_meters as f32,
-                    );
-                    let place = Transform::from_translation(anchor).with_rotation(quarter(p.turn));
-                    room.entities
-                        .push(commands.spawn((light, place, ChildOf(root))).id());
                 }
                 room.stood = true;
             }
@@ -294,6 +291,15 @@ fn furnish_world(
         }
         if parts.iter().any(Option::is_none) {
             continue;
+        }
+        // Prepare receiver data while the hidden shell and props spawn. The backing stays
+        // visible until their first lit frame.
+        room.backing = scenes.backing(root, &p.id);
+        if let Some((building, _)) = room.backing {
+            commands
+                .entity(building)
+                .entry::<RoomLighting>()
+                .and_modify(|mut light| light.furnished = true);
         }
         for (slot, (model, place)) in parts.into_iter().flatten().enumerate() {
             let held = WorldAssetRoot(model.unwrap().clone());
