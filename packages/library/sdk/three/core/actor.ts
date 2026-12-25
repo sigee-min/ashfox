@@ -899,20 +899,21 @@ export function createActorInstance(
     }
   };
 
-  const validateChildArmor = (socket: string, child: AshfoxActor): THREE.Object3D =>
-    validateEquipBinding(
+  const validateChild = (socket: string, child: AshfoxActor): THREE.Object3D => {
+    eng.offhand.bind(socket, child);
+    return validateEquipBinding(
       eng.anchors,
       hostRig,
       socket,
       readAshfoxArmorMeta(child.root, undefined, socket) ?? child.armor,
     );
+  };
 
   const commitEquippedChild = (
     socket: string,
     mount: THREE.Object3D,
     child: AshfoxActor | null,
   ): void => {
-    eng.offhand.bind(socket, child);
     equipped.get(socket)?.dispose();
     equipped.delete(socket);
     if (!child) return;
@@ -1070,7 +1071,7 @@ export function createActorInstance(
           child.dispose();
           return null;
         }
-        commitEquippedChild(socket, validateChildArmor(socket, child), child);
+        commitEquippedChild(socket, validateChild(socket, child), child);
       } catch (err) {
         child.dispose();
         throw err;
@@ -1103,7 +1104,6 @@ export function createActorInstance(
             for (const item of staged) item.child?.dispose();
             return {};
           }
-          validateChildArmor(socket, child);
         }
         assertNotDisposed(lead);
         if (!isSetCurrent()) {
@@ -1112,7 +1112,7 @@ export function createActorInstance(
         }
         for (const item of staged) {
           item.mount = item.child
-            ? validateChildArmor(item.socket, item.child)
+            ? validateChild(item.socket, item.child)
             : resolveSocketMount(eng.anchors, item.socket);
         }
       } catch (err) {

@@ -122,19 +122,19 @@ function bindOffhandIk(grips: HandGrips, socket: string, child: AshfoxActor) {
 
 export function createOffhandIk(anchors: Record<string, THREE.Object3D>) {
   const grips = collectHandGrips(anchors);
-  const chains = new Map<string, NonNullable<ReturnType<typeof bindOffhandIk>>>();
+  const chains = new WeakMap<AshfoxActor, NonNullable<ReturnType<typeof bindOffhandIk>>>();
   return {
-    bind(socket: string, child: AshfoxActor | null) {
-      const chain = child && bindOffhandIk(grips, socket, child);
-      if (chain) chains.set(socket, chain);
-      else chains.delete(socket);
+    bind(socket: string, child: AshfoxActor) {
+      const chain = bindOffhandIk(grips, socket, child);
+      if (chain) chains.set(child, chain);
     },
     apply(root: THREE.Object3D, equipped: ReadonlyMap<string, AshfoxActor>) {
-      if (!chains.size) return;
-      root.updateMatrixWorld(true);
-      const rootQ = root.getWorldQuaternion(new THREE.Quaternion());
-      for (const { free, lower, upper, target, pole } of chains.values()) {
-        if (equipped.has(free.socket)) continue;
+      for (const child of equipped.values()) {
+        const chain = chains.get(child);
+        if (!chain || equipped.has(chain.free.socket)) continue;
+        const { free, lower, upper, target, pole } = chain;
+        root.updateMatrixWorld(true);
+        const rootQ = root.getWorldQuaternion(new THREE.Quaternion());
         solveTwoBoneArmIkThree(
           upper,
           lower,

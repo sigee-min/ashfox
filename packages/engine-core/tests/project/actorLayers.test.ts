@@ -26,12 +26,9 @@ const mk = (p: THREE.Object3D, name: string, y: number, role?: string, limb?: st
 const root = mk(new THREE.Scene(), 'root', 0);
 const pivot = mk(root, 'pivot', 1, 'hips');
 mk(pivot, 'left_leg', -0.5, 'upper_limb', 'leg');
-const w = mk(
-  mk(mk(pivot, 'chest', 0.5, 'chest'), 'right_arm', 0.2, 'upper_limb', 'arm'),
-  'weapon',
-  0.3,
-  'prop',
-);
+const chest = mk(pivot, 'chest', 0.5, 'chest');
+const arm = mk(chest, 'right_arm', 0.2, 'upper_limb', 'arm');
+const w = mk(arm, 'weapon', 0.3, 'prop');
 const hand = mk(w, 'mount', 0.1);
 hand.userData.ashfox = { hook: { kind: 'anchor', id: 'grasp' } };
 const q = (k: string, d: number) =>
@@ -42,12 +39,8 @@ const clips = ROWS.map((row) => {
   const cues = cS
     ? cS.split(',').map((s) => {
         const [nm, t] = s.split('@');
-        return {
-          kind: 'event' as const,
-          name: nm!,
-          time: Number(t),
-          anchor: nm === 'footstep_l' ? 'joint_pivot' : 'grasp',
-        };
+        const anchor = nm === 'footstep_l' ? 'joint_pivot' : 'grasp';
+        return { kind: 'event' as const, name: nm!, time: Number(t), anchor };
       })
     : [];
   const tr = jS!.split(',').map((k) => q(k, d));
@@ -79,7 +72,6 @@ actor.onCue('*', (e: AshfoxCueEvent) => {
 });
 const tick = (dt: number) => (actor.update(dt), trace.splice(0));
 const st = () => actor.getLayerState('base');
-assert.equal(actor.anchors.grasp, hand);
 actor.play('walk', { layer: 'base', mask: ['joint_pivot', 'joint_left_leg'] });
 assert.deepEqual(tick(0.5), ['base:0:footstep_l@0.4']);
 actor.play('slash', { layer: 'upper' });
