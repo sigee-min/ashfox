@@ -1,4 +1,4 @@
-import type { JointBinding, SocketRole } from './joint';
+import type { SocketRole } from './joint';
 
 export interface ChartAuthoringTelemetry {
   readonly id: string;
@@ -43,10 +43,10 @@ export interface RigSocketAuthoringTelemetry {
   readonly zAxis?: readonly [number, number, number];
 }
 
-interface BoneRoleAuthoringTelemetry extends JointBinding {
-  readonly boneId: string;
-  readonly semanticJoint: string;
-}
+export const rigSocketProps = ({ contract, role }: RigSocketAuthoringTelemetry) => ({
+  contract,
+  ...(role && { role }),
+});
 
 export interface GripFrameTelemetry {
   readonly origin: readonly [number, number, number];
@@ -55,13 +55,11 @@ export interface GripFrameTelemetry {
 
 export interface AssetAuthoringTelemetry {
   readonly waivers?: import('../../../library/sdk/language/audit').AuditWaivers;
-  readonly motionPurposes?: Readonly<Record<string, import('./motion').MotionPurpose>>;
   readonly textures: Readonly<Record<string, TextureAuthoringTelemetry>>;
   readonly armor?: boolean;
   readonly rigContract?: string;
   readonly sockets?: readonly SocketAuthoringTelemetry[];
   readonly anchors?: readonly AnchorAuthoringTelemetry[];
   readonly rigSockets?: readonly RigSocketAuthoringTelemetry[];
-  readonly boneRoles?: readonly BoneRoleAuthoringTelemetry[];
   readonly grip?: GripFrameTelemetry;
 }

@@ -18,6 +18,7 @@ publish = false
 [features]
 default = []
 client = [
+    "ashfox-bevy-animation/client",
     "ashfox-bevy-foundation/client",
     "ashfox-bevy-look/render",
     "ashfox-bevy-streaming/render",

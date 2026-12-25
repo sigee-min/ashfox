@@ -5,27 +5,32 @@ import type { AshfoxCueEvent } from '../../../../packages/library/sdk/three/core
 
 // Shared rows (mirrored in packages/library/sdk/bevy/animation/tests/animation.rs).
 const ROWS = [
-  'walk|1|1|stride|pelvis,left_leg|footstep_l@0.4,footstep_r@0.9',
-  'run|0.8|1|stride|pelvis,left_leg|footstep_l@0.32,footstep_r@0.72',
+  'walk|1|1|stride|pivot,left_leg|footstep_l@0.4,footstep_r@0.9',
+  'run|0.8|1|symmetric_stride|pivot,left_leg|footstep_l@0.32,footstep_r@0.72',
   'slash|0.7|0|action|chest,right_arm,weapon|hitstop@0.42,melee_slash@0.42',
-  'death|0.6|0|action|pelvis,chest|collapse_end@0.5',
+  'finish|0.6|0|collapse|pivot,chest|collapse_end@0.5',
   'bad_upper|0.5|0|action|left_leg|',
-  'dup_seam|1|1|stride|pelvis|footstep_l@0,footstep_l@1',
+  'unbound|0.5|0|action|root|',
+  'dup_seam|1|1|stride|pivot|footstep_l@0,footstep_l@1',
   'rep|0.7|0|action|chest|echo@0.42,echo@0.42',
-  'full_a|1|1|action|pelvis,chest|',
-  'full_b|1|1|action|pelvis,chest|',
+  'full_a|1|1|action|pivot,chest|',
+  'full_b|1|1|action|pivot,chest|',
 ] as const;
-const mk = (p: THREE.Object3D, name: string, y: number) => {
+const mk = (p: THREE.Object3D, name: string, y: number, role?: string, limb?: string) => {
   const g = new THREE.Group();
   g.name = name;
+  g.userData.ashfox = { id: 'joint_' + name, role, limb };
   g.position.set(0, y, 0);
   return p.add(g).children[p.children.length - 1]!;
 };
 const root = mk(new THREE.Scene(), 'root', 0);
-const pelvis = mk(root, 'pelvis', 1);
-mk(pelvis, 'left_leg', -0.5);
-const w = mk(mk(mk(pelvis, 'chest', 0.5), 'right_arm', 0.2), 'weapon', 0.3);
-const hand = mk(w, 'anchor_main_hand', 0.1);
+const pivot = mk(root, 'pivot', 1, 'hips');
+mk(pivot, 'left_leg', -0.5, 'upper_limb', 'leg');
+const chest = mk(pivot, 'chest', 0.5, 'chest');
+const arm = mk(chest, 'right_arm', 0.2, 'upper_limb', 'arm');
+const w = mk(arm, 'weapon', 0.3, 'prop');
+const hand = mk(w, 'mount', 0.1);
+hand.userData.ashfox = { hook: { kind: 'anchor', id: 'grasp' } };
 const q = (k: string, d: number) =>
   new THREE.QuaternionKeyframeTrack(`${k}.quaternion`, [0, d], [0, 0, 0, 1, 0, 0.5, 0, 0.8]);
 const clips = ROWS.map((row) => {
@@ -34,7 +39,8 @@ const clips = ROWS.map((row) => {
   const cues = cS
     ? cS.split(',').map((s) => {
         const [nm, t] = s.split('@');
-        return { kind: 'event' as const, name: nm!, time: Number(t) };
+        const anchor = nm === 'footstep_l' ? 'joint_pivot' : 'grasp';
+        return { kind: 'event' as const, name: nm!, time: Number(t), anchor };
       })
     : [];
   const tr = jS!.split(',').map((k) => q(k, d));
@@ -51,18 +57,28 @@ const templates = { release() {}, instantiate: nop };
 const services = { templates, spawnVfx: nop, playSound: nop, retireOwner() {} };
 const ctx = { services, getManifest: nop, baseUrl: undefined, spawnChild: nop, onDispose() {} };
 const tpl = { root, template: { scene: root, animations: clips } };
-const actor = createActorInstance(
-  'b',
-  tpl as never,
-  { id: 'b', kind: 'model', files: [] },
-  undefined,
-  ctx as never,
-);
+const spawn = () =>
+  createActorInstance(
+    'b',
+    tpl as never,
+    { id: 'b', kind: 'model', files: [] },
+    undefined,
+    ctx as never,
+  );
+const duplicate = hand.clone();
+pivot.add(duplicate);
+assert.throws(spawn, /ambiguous anchor "grasp"/);
+duplicate.removeFromParent();
+const actor = spawn();
 const trace: string[] = [];
-actor.onCue('*', (e: AshfoxCueEvent) => trace.push(`${e.layer}:${e.cycle}:${e.name}@${e.time}`));
+actor.onCue('*', (e: AshfoxCueEvent) => {
+  const target = e.name === 'footstep_l' ? pivot : hand;
+  assert.deepEqual(e.worldPosition, target.getWorldPosition(new THREE.Vector3()).toArray());
+  trace.push(`${e.layer}:${e.cycle}:${e.name}@${e.time}`);
+});
 const tick = (dt: number) => (actor.update(dt), trace.splice(0));
 const st = () => actor.getLayerState('base');
-actor.play('walk', { layer: 'base' });
+actor.play('walk', { layer: 'base', mask: ['joint_pivot', 'joint_left_leg'] });
 assert.deepEqual(tick(0.5), ['base:0:footstep_l@0.4']);
 actor.play('slash', { layer: 'upper' });
 assert.deepEqual(tick(0.45), [
@@ -112,7 +128,7 @@ for (const n of ['full_b', 'full_a', ''] as const) {
 }
 assert.ok(!actor.getLayerState('full').outgoingClip && st().time > bt0);
 actor.stopLayer('full');
-assert.ok(wS() === 2 && Number.isFinite(pelvis.quaternion.y));
+assert.ok(wS() === 2 && Number.isFinite(pivot.quaternion.y));
 actor.stop();
 const eq = (a: number, b: number) => Math.abs(a - b) < 1e-6;
 const aW = actor.play('walk', { layer: 'base', phaseMatch: false })!;
@@ -147,7 +163,7 @@ for (const row of cases) {
         ? !prev.isRunning() && !actor.getLayerState('full').outgoingClip
         : cur.isRunning(),
     );
-    if (row === cases[0] && i === 1) assert.ok(Math.abs(pelvis.quaternion.y - 0.2145) < 0.02);
+    if (row === cases[0] && i === 1) assert.ok(Math.abs(pivot.quaternion.y - 0.2145) < 0.02);
   }
 }
 const sl = (w: number, d = 0) => actor.setLayerWeight('full', w, d);
@@ -170,7 +186,7 @@ for (const [dt, eO, eI] of [
   if (dt) tick(dt);
   chk(o1, i1, eO, eI);
 }
-assert.ok(!o1.isRunning() && !i1.isRunning() && !fs().clip && pelvis.quaternion.y > 0.2);
+assert.ok(!o1.isRunning() && !i1.isRunning() && !fs().clip && pivot.quaternion.y > 0.2);
 const [o2, i2] = [fA('full_a', 1), (tick(0.01), fA('full_b', 1, 1))];
 assert.ok((sl(0, 0), chk(o2, i2, 0, 0), fs().outgoingClip === 'full_a' && !fs().time));
 assert.ok((sl(1, 0), chk(o2, i2, 1, 0), sl(0, 0.1), tick(0.05), chk(o2, i2, 0.475, 0.025), 1));
@@ -189,6 +205,7 @@ const badKeep = JSON.stringify(st());
 const bad = [
   ['nope', 'base', 0, 1],
   ['bad_upper', 'upper', 0, 1],
+  ['unbound', 'base', 0, 1],
   ['walk', 'base', -0.1, 1],
   ['walk', 'base', NaN, 1],
   ['walk', 'base', 0, 1.5],
@@ -196,7 +213,7 @@ const bad = [
 for (const [n, layer, td, weight] of bad)
   assert.throws(() => actor.play(n, { layer, transitionDuration: td, weight }));
 assert.ok(JSON.stringify(st()) === badKeep && hand.getWorldPosition(new THREE.Vector3()).y > 0);
-actor.die('death');
+actor.die();
 assert.deepEqual(tick(0.6), ['full:0:collapse_end@0.5']);
 assert.equal(actor.lifecycleState, 'dead');
 actor.dispose();

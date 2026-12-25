@@ -4,7 +4,6 @@ import {
   DEFAULT_AUDIT_THRESHOLD,
 } from '@ashfox/internal-contracts';
 import { deepFreeze } from '../../immutable';
-import { jointBinding } from '../../model/joint';
 import type { AssetQualityProfile, CompiledModel } from '../../model/compiled';
 import {
   failedGateDeductions,
@@ -44,28 +43,12 @@ const applyWaivers = (
     ? gates.map((gate) => (waivers[gate.id] ? { ...gate, waivedReason: waivers[gate.id] } : gate))
     : gates;
 
-// Solver declarations belong to the audit input, not the exported scene.
-const auditModel = ({ model, telemetry }: AuditModelInput): CompiledModel => {
-  if (!telemetry) return model;
-  const animations = { ...model.animations };
-  for (const [id, purpose] of Object.entries(telemetry.motionPurposes ?? {})) {
-    const clip = animations[id];
-    if (clip) animations[id] = { ...clip, purpose };
-  }
-  const nodes = { ...model.scene.nodes };
-  for (const binding of telemetry.boneRoles ?? []) {
-    const node = nodes[binding.boneId];
-    if (node?.kind === 'bone') nodes[node.id] = { ...node, ...jointBinding(binding) };
-  }
-  return { ...model, animations, scene: { ...model.scene, nodes } };
-};
-
 /** Evaluate quantitative model + pre/post texture quality purely on CPU. */
 export const evaluateAssetQuality = (
   input: AuditModelInput,
   options: AuditOptions = {},
 ): AuditReport => {
-  const model = auditModel(input);
+  const { model } = input;
   const scene = analyzeSceneGeometry(model.scene, model.textures);
   const restWorld = poseBonesAt(model.scene.nodes, new Map(), 0);
   const anatomy = analyzeAnatomy(scene, model, restWorld);

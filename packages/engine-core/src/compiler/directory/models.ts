@@ -6,7 +6,7 @@ import { measureModelPhysics } from '../../model/collider';
 import type { CompiledModel } from '../../model/compiled';
 import type { ModelDamageStateMeta } from '../../model/hitzone';
 import type { Vec3 } from '../../model/identity';
-import type { AssetAuthoringTelemetry } from '../../model/telemetry';
+import { rigSocketProps, type AssetAuthoringTelemetry } from '../../model/telemetry';
 import type { TextureAsset, TexturePbrMapRaster } from '../../model/texture';
 import type { AssetBuildIdentity } from '../../project/asset';
 import { joinPackagePath, workspaceEntryDeclarations } from '../../project/directory/closure';
@@ -95,7 +95,7 @@ const resolvePlacement = (
         s.jointId,
         s.origin,
         extractEulerDegrees([s.xAxis ?? [1, 0, 0], s.upAxis ?? UP, s.zAxis ?? [0, 0, 1]]),
-        { contract: s.contract },
+        rigSocketProps(s),
       ),
     );
   }

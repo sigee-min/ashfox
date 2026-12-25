@@ -7,29 +7,21 @@ import {
 } from '../../spec/lifeModels';
 import * as THREE from 'three';
 import type { AshfoxTemplate } from './assets';
+import { collectHandGrips } from './armIk';
+import { collectAnchors } from './helpers';
 import { createCrowdGroup } from './crowd';
 import type { AshfoxCrowdHandle, AshfoxCrowdMeta } from './types';
 import { lifeHash, lifeWithinReach, type LifeGroundPoint, type LifeWalker } from './worldLifeWalk';
 
 const NPC_WORK = new Set(['browse', 'chores', 'draw_water', 'forage', 'smith', 'tend_field']);
-const NPC_HAND_SOCKETS = ['anchor_main_hand', 'right_hand'] as const;
 
-/** Derive the handheld lantern mount from bind data without hardcoded character dimensions. */
-function deriveLanternOffset(template: AshfoxTemplate): THREE.Vector3 {
-  template.scene.updateMatrixWorld(true);
-  for (const name of NPC_HAND_SOCKETS) {
-    const hand = template.scene.getObjectByName(name);
-    if (!hand) continue;
-    const pos = new THREE.Vector3();
-    hand.getWorldPosition(pos);
-    return pos.applyMatrix4(NPC_SCRATCH.matrix.copy(template.scene.matrixWorld).invert());
-  }
-  const box = new THREE.Box3().setFromObject(template.scene);
-  const size = new THREE.Vector3();
-  const center = new THREE.Vector3();
-  box.getSize(size);
-  box.getCenter(center);
-  return new THREE.Vector3(size.x * 0.42, center.y, size.z * 0.25);
+function deriveLanternOffset(template: AshfoxTemplate, archetype: string): THREE.Vector3 {
+  const { right } = collectHandGrips(collectAnchors(template.scene));
+  if (!right)
+    throw new Error(
+      `Ashfox world NPC "${archetype}" needs a right arm grip socket to carry a lantern.`,
+    );
+  return template.scene.worldToLocal(right.mount.getWorldPosition(new THREE.Vector3()));
 }
 
 /** One loaded animated model: its template GLB and its baked crowd BAT. */
@@ -150,7 +142,6 @@ const NPC_SCRATCH = {
 /** All residents of one archetype share one BAT crowd: no per-resident clone or mixer. */
 class NpcTroupe {
   readonly handle: AshfoxCrowdHandle;
-  readonly lanternOffset: THREE.Vector3;
   private readonly clips: Int8Array;
   private readonly hidden: Uint8Array;
 
@@ -161,7 +152,6 @@ class NpcTroupe {
     parent: THREE.Object3D,
   ) {
     const { template, crowd, batWords } = asset;
-    this.lanternOffset = deriveLanternOffset(template);
     this.handle = createCrowdGroup(
       `life_${archetype}`,
       template,
@@ -257,7 +247,8 @@ export class LifeNpcs {
         const walkers = residents.filter((r) => r.archetype === a).map((r) => r.walker);
         const troupe = new NpcTroupe(a, kit.archetypes.get(a)!, walkers, this.group);
         troupes.push(troupe);
-        offsetByArchetype.set(a, troupe.lanternOffset);
+        if (residents.some((r) => r.archetype === a && r.carry !== 'none'))
+          offsetByArchetype.set(a, deriveLanternOffset(kit.archetypes.get(a)!.template, a));
       }
     } catch (err) {
       for (const troupe of troupes) troupe.handle.dispose();

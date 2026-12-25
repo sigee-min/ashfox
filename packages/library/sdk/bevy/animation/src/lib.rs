@@ -49,15 +49,6 @@ pub const MASK_EXCLUDE_UPPER: u64 = 1 << MASK_GROUP_UPPER;
 const CUE_DEDUP_EPS: f32 = 1e-5;
 const BOUNDARY_EPS: f32 = 1e-6;
 const MAX_LOOP_WRAPS: u64 = 1_000_000;
-const DEATH_CLIP_TOKENS: [&str; 7] = [
-    "death",
-    "die",
-    "dying",
-    "collapse",
-    "fall_dead",
-    "topple",
-    "slump",
-];
 
 /// Independent animation layer roles shared across Three.js and Bevy.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
@@ -103,6 +94,12 @@ pub enum CueKind {
 pub enum MotionPurpose {
     /// Looping locomotion stride eligible for phase matching on `Base`.
     Stride,
+    /// Symmetric locomotion cycle.
+    SymmetricStride,
+    /// Neutral resting pose.
+    Rest,
+    /// Full-body collapse.
+    Collapse,
     /// Discrete action clip.
     Action,
     /// Resting aim pose.
@@ -137,6 +134,8 @@ pub enum JointRole {
     Digit,
     /// Tail segment.
     Tail,
+    /// Wing joint, distinct from a segment of a wing limb.
+    Wing,
     /// Held prop / weapon joint.
     Prop,
 }
@@ -149,20 +148,40 @@ pub enum LimbKind {
     Arm,
     /// Leg limb (base/lower body).
     Leg,
+    /// Tentacle limb without an implicit layer.
+    Tentacle,
     /// Wing limb (upper body).
     Wing,
 }
 
-/// Validated joint identity record from a rig contract.
+/// Authored identity and optional semantics on a glTF node.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct JointBinding {
+    /// Stable rig identifier.
+    pub id: String,
+    /// Authored parent, absent on the root.
+    pub parent_id: Option<String>,
+    /// Role for masked playback.
+    pub role: Option<JointRole>,
+    /// Limb classification.
+    pub limb: Option<LimbKind>,
+    /// Left, right or explicitly unsided.
+    pub side: Option<String>,
+    /// Front or back limb pair.
+    pub pair: Option<String>,
+    /// Rig locomotion family.
+    pub locomotion: Option<String>,
+    /// Authored attachment identifier.
+    pub attachment: Option<String>,
+}
+
+/// A joint bound to a native animation target.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct JointDef {
-    /// Nominal joint ID (e.g. `"pelvis"`, `"right_hand"`).
-    pub id: String,
-    /// Declared nominal joint role.
-    pub role: JointRole,
-    /// Optional limb classification.
-    pub limb: Option<LimbKind>,
-    /// Target UUID bound in [`AnimationGraph::mask_groups`] and clip curves.
+    /// Authored semantics.
+    pub binding: JointBinding,
+    /// Native path identity shared by the graph and clip curves.
     pub target_id: AnimationTargetId,
 }
 
@@ -172,9 +191,12 @@ impl JointDef {
         let id = id.into();
         let target_id = AnimationTargetId::from_iter([id.as_str()]);
         Self {
-            id,
-            role,
-            limb,
+            binding: JointBinding {
+                id,
+                role: Some(role),
+                limb,
+                ..Default::default()
+            },
             target_id,
         }
     }
@@ -195,7 +217,7 @@ impl SkeletonSchema {
         let mut all = HashSet::new();
         let mut base = HashSet::new();
         let mut upper = HashSet::new();
-        for joint in &joints {
+        for JointDef { binding: joint, .. } in &joints {
             if joint.id.trim().is_empty() {
                 return Err(AnimationError::UnknownJoint {
                     joint: joint.id.clone(),
@@ -207,7 +229,10 @@ impl SkeletonSchema {
                     joint: joint.id.clone(),
                 });
             }
-            match classify_joint_role(joint.role, joint.limb) {
+            match joint
+                .role
+                .and_then(|role| classify_joint_role(role, joint.limb))
+            {
                 Some(ActorLayer::Base) => {
                     base.insert(joint.id.clone());
                 }
@@ -310,11 +335,12 @@ fn classify_joint_role(role: JointRole, limb: Option<LimbKind>) -> Option<ActorL
         | JointRole::Neck
         | JointRole::Head
         | JointRole::Digit
+        | JointRole::Wing
         | JointRole::Prop => Some(ActorLayer::Upper),
         JointRole::UpperLimb | JointRole::LowerLimb | JointRole::EndLimb => match limb {
             Some(LimbKind::Leg) => Some(ActorLayer::Base),
             Some(LimbKind::Arm | LimbKind::Wing) => Some(ActorLayer::Upper),
-            None => None,
+            Some(LimbKind::Tentacle) | None => None,
         },
     }
 }
@@ -330,19 +356,12 @@ pub fn is_dedup_cue(name: &str) -> bool {
         || name.ends_with("_impact")
 }
 
-fn is_death_clip_name(name: &str) -> bool {
-    let lower = name.to_ascii_lowercase();
-    lower
-        .split(['_', '-'])
-        .any(|tok| DEATH_CLIP_TOKENS.contains(&tok))
-        || DEATH_CLIP_TOKENS
-            .iter()
-            .any(|tok| tok.contains('_') && lower.contains(tok))
-}
-
 /// Fail-closed validation errors returned before mutating any actor state.
 #[derive(Debug, Error, Clone, PartialEq)]
 pub enum AnimationError {
+    /// A native binding was missing, ambiguous or malformed.
+    #[error("animation binding: {0}")]
+    Binding(String),
     /// Requested clip is not registered on the actor's shared graph.
     #[error("missing animation clip '{clip}' on layer {layer:?}")]
     MissingClip {
@@ -435,7 +454,7 @@ pub struct CueRecord {
     /// Clip-local fire timestamp in seconds.
     pub time: f32,
     /// Optional end timestamp for ranged cues.
-    #[serde(default)]
+    #[serde(rename = "endTime")]
     pub end_time: Option<f32>,
     /// Cue identifier.
     pub name: String,
@@ -491,6 +510,154 @@ impl GraphCacheKey {
     }
 }
 
+/// Native binding of one spawned glTF actor. Keep this scene's entities separate from other instances.
+#[cfg(feature = "client")]
+pub mod gltf {
+    use super::*;
+    use bevy::gltf::{Gltf, GltfExtras};
+
+    #[derive(Deserialize)]
+    struct ClipExtras {
+        #[serde(rename = "ashfoxDurationSeconds")]
+        duration: f32,
+        #[serde(rename = "ashfoxLoop")]
+        mode: String,
+        #[serde(rename = "ashfoxPurpose")]
+        purpose: Option<MotionPurpose>,
+        #[serde(rename = "ashfoxCues", default)]
+        cues: Vec<CueRecord>,
+    }
+
+    /// Binds the actor's native animation targets and socket entities to its shared graph inputs.
+    /// Load with `GltfLoaderSettings::include_source` to retain animation extras. Pass the
+    /// `(Entity, &GltfExtras, Option<&AnimationTargetId>)` query scoped to this actor's scene.
+    pub fn bind<'a>(
+        gltf: &Gltf,
+        assets: &Assets<AnimationClip>,
+        nodes: impl IntoIterator<Item = (Entity, &'a GltfExtras, Option<&'a AnimationTargetId>)>,
+    ) -> Result<(SkeletonSchema, Vec<ClipSpec>, AshfoxSocketMap), AnimationError> {
+        let source = gltf.source.as_ref().ok_or_else(|| {
+            AnimationError::Binding(
+                "glTF animation extras require GltfLoaderSettings::include_source".into(),
+            )
+        })?;
+        let mut sockets = AshfoxSocketMap::new();
+        let mut joints = Vec::new();
+        let mut targets = HashMap::new();
+        let mut expressions = Vec::new();
+        for (entity, extras, target) in nodes {
+            let invalid = |e| AnimationError::Binding(format!("node {entity} extras: {e}"));
+            let mut node: serde_json::Value =
+                serde_json::from_str(&extras.value).map_err(invalid)?;
+            let data = &node["ashfox"];
+            if data["hook"]["kind"] == "anchor" {
+                let id = data["hook"]["id"].as_str().unwrap_or_default();
+                let socket = SocketId::new(id)
+                    .map_err(|e| AnimationError::Binding(format!("node {entity} socket: {e}")))?;
+                if sockets.sockets.insert(socket, entity).is_some() {
+                    return Err(AnimationError::Binding(format!(
+                        "ambiguous socket '{id}' at node {entity}"
+                    )));
+                }
+                continue;
+            }
+            let Some(&target_id) = target else { continue };
+            let binding: JointBinding = if data.get("id").is_some() {
+                serde_json::from_value(node["ashfox"].take()).map_err(invalid)?
+            } else if node["ashfoxTags"]
+                .as_array()
+                .is_some_and(|tags| tags.iter().any(|tag| tag == "expression-variant"))
+            {
+                let id = node["ashfoxId"].as_str().unwrap_or_default().to_owned();
+                expressions.push(id.clone());
+                JointBinding {
+                    id,
+                    ..Default::default()
+                }
+            } else {
+                continue;
+            };
+            if targets
+                .insert(target_id, (binding.id.clone(), entity))
+                .is_some()
+            {
+                return Err(AnimationError::Binding(format!(
+                    "ambiguous target for '{}' at node {entity}",
+                    binding.id
+                )));
+            }
+            joints.push(JointDef { binding, target_id });
+        }
+        let mut schema = SkeletonSchema::new(joints)?;
+        schema.upper.extend(expressions);
+        let mut clips = Vec::new();
+        for animation in source.animations() {
+            let index = animation.index();
+            let name = animation.name().unwrap_or_default();
+            let error = |detail: &str| {
+                AnimationError::Binding(format!("animation {index} '{name}': {detail}"))
+            };
+            let handle = gltf
+                .animations
+                .get(index)
+                .ok_or_else(|| error("missing clip handle"))?;
+            let clip = assets
+                .get(handle)
+                .ok_or_else(|| error("missing loaded clip"))?;
+            let raw = animation
+                .extras()
+                .as_ref()
+                .ok_or_else(|| error("missing extras"))?;
+            let extras: ClipExtras =
+                serde_json::from_str(raw.get()).map_err(|e| error(&e.to_string()))?;
+            let target_joints = clip
+                .curves()
+                .keys()
+                .map(|target| {
+                    targets
+                        .get(target)
+                        .map(|(id, _)| id.clone())
+                        .ok_or_else(|| error(&format!("unbound target {target:?}")))
+                })
+                .collect::<Result<_, _>>()?;
+            for cue in &extras.cues {
+                let Some(anchor) = &cue.anchor else { continue };
+                let id = SocketId::new(anchor).map_err(|e| error(&e.to_string()))?;
+                let joint = targets
+                    .values()
+                    .find(|(name, _)| name == anchor)
+                    .map(|(_, e)| *e);
+                match (sockets.sockets.get(&id), joint) {
+                    (None, Some(entity)) => sockets.insert(id, entity),
+                    (None, None) => {
+                        return Err(error(&format!(
+                            "cue '{}' has no target '{anchor}'",
+                            cue.name
+                        )));
+                    }
+                    (Some(hook), Some(entity)) if *hook != entity => {
+                        return Err(error(&format!(
+                            "cue '{}' has ambiguous target '{anchor}'",
+                            cue.name
+                        )));
+                    }
+                    _ => {}
+                }
+            }
+            clips.push(ClipSpec {
+                name: name.to_owned(),
+                handle: handle.clone(),
+                duration: extras.duration,
+                looping: extras.mode == "loop",
+                purpose: extras.purpose,
+                cues: extras.cues,
+                target_joints,
+            });
+        }
+        Ok((schema, clips, sockets))
+    }
+}
+
 /// Shared immutable animation graph metadata owned by [`AshfoxGraphCache`].
 #[derive(Clone, Debug)]
 pub struct SharedActorGraph {
@@ -499,7 +666,7 @@ pub struct SharedActorGraph {
     /// Validated skeleton mask schema.
     pub schema: SkeletonSchema,
     nodes: HashMap<(ActorLayer, String, usize), AnimationNodeIndex>,
-    clip_order: Vec<String>,
+    collapse: Option<String>,
     clips: HashMap<String, ClipMeta>,
     ref_count: usize,
 }
@@ -545,18 +712,15 @@ impl AshfoxGraphCache {
         }
         let mut graph = AnimationGraph::new();
         for joint in schema.joints() {
-            match classify_joint_role(joint.role, joint.limb) {
-                Some(ActorLayer::Base) => {
-                    graph.add_target_to_mask_group(joint.target_id, MASK_GROUP_LOWER);
-                }
-                Some(ActorLayer::Upper) => {
-                    graph.add_target_to_mask_group(joint.target_id, MASK_GROUP_UPPER);
-                }
-                Some(ActorLayer::Full) | None => {}
+            let id = &joint.binding.id;
+            if schema.base.contains(id) {
+                graph.add_target_to_mask_group(joint.target_id, MASK_GROUP_LOWER);
+            } else if schema.upper.contains(id) {
+                graph.add_target_to_mask_group(joint.target_id, MASK_GROUP_UPPER);
             }
         }
         let mut nodes = HashMap::new();
-        let mut clip_order = Vec::with_capacity(clips.len());
+        let mut collapse = None;
         let mut clip_meta = HashMap::new();
         for clip in clips {
             if !clip.duration.is_finite() || clip.duration < 0.0 {
@@ -581,7 +745,9 @@ impl AshfoxGraphCache {
             }
             let mut sorted_cues = clip.cues;
             sorted_cues.sort_by(|a, b| a.time.total_cmp(&b.time));
-            clip_order.push(clip.name.clone());
+            if clip.purpose == Some(MotionPurpose::Collapse) && collapse.is_none() {
+                collapse = Some(clip.name.clone());
+            }
             clip_meta.insert(
                 clip.name,
                 ClipMeta {
@@ -600,7 +766,7 @@ impl AshfoxGraphCache {
                 handle: handle.clone(),
                 schema,
                 nodes,
-                clip_order,
+                collapse,
                 clips: clip_meta,
                 ref_count: 0,
             },
@@ -1085,6 +1251,12 @@ impl AshfoxAnimationActor {
         let looping = opts.looping.unwrap_or(meta.looping);
         let purpose = opts.purpose.or(meta.purpose);
         let slot = self.slot_mut(layer);
+        let stride = |p| {
+            matches!(
+                p,
+                Some(MotionPurpose::Stride | MotionPurpose::SymmetricStride)
+            )
+        };
         let should_phase_match = layer == ActorLayer::Base
             && opts.phase_match
             && slot.active_node.is_some()
@@ -1092,8 +1264,9 @@ impl AshfoxAnimationActor {
             && looping
             && slot.duration > 0.0
             && meta.duration > 0.0
-            && slot.purpose == Some(MotionPurpose::Stride)
-            && purpose == Some(MotionPurpose::Stride);
+            && !slot.stop_when_weight_zero
+            && stride(slot.purpose)
+            && stride(purpose);
         let next_time = if should_phase_match {
             (slot.time / slot.duration) * meta.duration
         } else {
@@ -1252,7 +1425,7 @@ impl AshfoxAnimationActor {
             clip_name
                 .filter(|n| g.clips.contains_key(*n))
                 .map(str::to_owned)
-                .or_else(|| g.clip_order.iter().find(|n| is_death_clip_name(n)).cloned())
+                .or_else(|| g.collapse.clone())
         });
         let Some(name) = resolved else {
             self.full.clear(player);

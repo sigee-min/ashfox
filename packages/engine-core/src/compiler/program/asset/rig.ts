@@ -38,7 +38,6 @@ import {
   TRANSFORM_CHANNELS,
   type AnimationClip,
   type AnimationLoopMode,
-  type MotionPurpose,
   type TransformChannel,
   type TransformChannelProperty,
   type TransformKeyframe,
@@ -248,6 +247,7 @@ const lowerBones = (
     const node: BoneNode = {
       id: id as EntityId,
       kind: 'bone',
+      ...jointBinding(joint),
       name: id,
       parentId: parentId as EntityId | null,
       transform,
@@ -605,13 +605,14 @@ const shouldUseMotionBake = (m: TypedMotion): boolean =>
 
 const makeClip = (
   id: string,
-  name: string,
+  motion: TypedMotion,
   timing: MotionTiming,
   channels: readonly TransformChannel[],
   cues: NonNullable<AnimationClip['cues']>,
 ): AnimationClip => ({
   id,
-  name,
+  name: motion.symbol.name,
+  ...(motion.purpose && { purpose: motion.purpose }),
   durationSeconds: timing.duration,
   fps: timing.fps,
   loop: timing.loop,
@@ -798,7 +799,7 @@ const bakeMotion = (
   }
   return makeClip(
     clipId,
-    motion.symbol.name,
+    motion,
     timing,
     channels.sort((a, b) => compareText(a.id, b.id)),
     baked.cues,
@@ -811,8 +812,6 @@ type CanonicalRigLoweringResult =
   | Readonly<{
       ok: true;
       bones: readonly BoneNode[];
-      motionPurposes: Readonly<Record<string, MotionPurpose>>;
-      solverBones: readonly BoneNode[];
       roots: readonly EntityId[];
       animations: Readonly<Record<string, AnimationClip>>;
       expressionSpecsByClipId: Readonly<Record<string, readonly LocatedExpression[]>>;
@@ -834,7 +833,7 @@ const verifyFinalFootLockGates = (
   const bakedClip: BakedClip = {
     id: clip.id,
     name: clip.name,
-    ...(motion.purpose ? { purpose: motion.purpose } : {}),
+    ...(clip.purpose && { purpose: clip.purpose }),
     duration: clip.durationSeconds,
     fps: clip.fps,
     loop: clip.loop === 'loop' ? 'loop' : 'once',
@@ -919,7 +918,7 @@ const lowerSingleMotion = (
     if (c.diagnostics.length === initialDiagnostics)
       clip = makeClip(
         clipId,
-        motion.symbol.name,
+        motion,
         timing,
         [...byId.values()].sort((a, b) => compareText(a.id, b.id)),
         normalizeMotionCues(motion.cues),
@@ -941,13 +940,8 @@ export const lowerAssetRigAndMotions = (
   const rigPath = hir.modules[rig.symbol.modulePath]?.path ?? hir.rootPath;
   try {
     const plan = lowerBones(rig, skeleton, ir.boneLayouts, rigPath, diagnostics);
-    const solverBones = plan.bones.map((b) => ({
-      ...b,
-      ...jointBinding(rig.joints[b.id]!),
-    }));
     const seenIds = new Map<string, string>();
     const clips: AnimationClip[] = [];
-    const motionPurposes: Record<string, MotionPurpose> = Object.create(null);
     const expressionSpecsByClipId: Record<string, readonly LocatedExpression[]> =
       Object.create(null);
     for (const motion of [...ir.motions].sort((a, b) => compareText(a.symbol.key, b.symbol.key))) {
@@ -958,24 +952,21 @@ export const lowerAssetRigAndMotions = (
           diagnostics,
           loc: { path: motion.sourcePath, span: motion.span },
         },
-        solverBones,
+        plan.bones,
         motion,
         expressionSpecsByClipId,
       );
       if (!clip) continue;
-      if (motion.purpose) motionPurposes[clip.id] = motion.purpose;
       clips.push(clip);
     }
     if (diagnostics.length > 0) return failed();
     return deepFreeze({
       ok: true,
       bones: plan.bones,
-      solverBones,
       roots: plan.roots,
       animations: Object.fromEntries(
         clips.sort((a, b) => compareText(a.id, b.id)).map((c) => [c.id, c] as const),
       ),
-      motionPurposes,
       expressionSpecsByClipId,
     });
   } catch (error) {

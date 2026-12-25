@@ -176,12 +176,6 @@ const evaluateSeatCavityGate = (
   };
 };
 
-const collectDoorBoneIds = (rawTelemetry?: AssetAuthoringTelemetry): readonly string[] =>
-  (rawTelemetry?.boneRoles ?? [])
-    .filter((b) => b.attachment === 'door')
-    .map((b) => b.boneId)
-    .sort(compareText);
-
 const checkDoorHingeTouch = (
   doorId: string,
   solids: readonly AuditObb[],
@@ -223,12 +217,14 @@ const checkDoorHingeTouch = (
 const evaluateDoorHingeGate = (
   model: CompiledModel,
   scene: AuditSceneGeometry,
-  rawTelemetry: AssetAuthoringTelemetry | undefined,
   restWorld: ReadonlyMap<string, PosedTransform>,
 ): AuditGateResult => {
   const fix =
     'Align role = door parent_origin to the front A-pillar outer corner, touch door geometry to its hinge pivot, and clear cab walls/pillars through full swing.';
-  const doorIds = collectDoorBoneIds(rawTelemetry);
+  const doorIds = Object.values(model.scene.nodes)
+    .filter((b) => b.kind === 'bone' && b.attachment === 'door')
+    .map((b) => b.id)
+    .sort(compareText);
   if (doorIds.length === 0) {
     return skipGate('door_hinge_flush', 'No role = door joints declared.', fix);
   }
@@ -281,5 +277,5 @@ export const evaluateVehicleCabinGates = (
   restWorld: ReadonlyMap<string, PosedTransform> = poseBonesAt(model.scene.nodes, new Map(), 0),
 ): readonly [AuditGateResult, AuditGateResult] => [
   evaluateSeatCavityGate(scene, rawTelemetry, restWorld),
-  evaluateDoorHingeGate(model, scene, rawTelemetry, restWorld),
+  evaluateDoorHingeGate(model, scene, restWorld),
 ];

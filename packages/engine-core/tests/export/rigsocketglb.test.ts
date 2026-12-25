@@ -89,6 +89,20 @@ registerTest(
     for (const [slotId, boneId] of Object.entries(armorJoints('biped'))) {
       assertBoneParentedAnchor(footman.gltf, slotId, boneId, 'rig.socket', 'bipedskeleton');
     }
+    const joint = (doc: GltfDocument, id: string) =>
+      doc.nodes.find((n) => n.extras?.ashfoxId === id)?.extras?.ashfox;
+    assert.deepEqual(joint(footman.gltf, 'left_hand'), {
+      id: 'left_hand',
+      parentId: 'left_forearm',
+      role: 'end_limb',
+      limb: 'arm',
+      side: 'left',
+    });
+    assert.equal(joint(footman.gltf, 'weapon')?.attachment, 'held');
+    assert.equal(
+      footman.gltf.animations?.find((a) => a.name === 'biped_walk')?.extras?.ashfoxPurpose,
+      'stride',
+    );
     const footmanRig = footman.gltf.scenes[0]?.extras?.ashfox?.rig;
     assert.equal(footmanRig?.contract, 'BipedRig');
     assert.deepEqual(readGlbAshfoxMeta(footman.bytes).rig, footmanRig);
@@ -101,6 +115,8 @@ registerTest(
     for (const [slotId, boneId] of Object.entries(armorJoints('quadruped'))) {
       assertBoneParentedAnchor(quad.gltf, slotId, boneId, 'rig.socket', 'lumber');
     }
+    assert.equal(joint(quad.gltf, 'front_left_paw')?.pair, 'front');
+    assert.equal(joint(quad.gltf, 'back_right_paw')?.pair, 'back');
     assert.equal(quad.gltf.scenes[0]?.extras?.ashfox?.rig?.contract, 'QuadrupedRig');
     await validateGlb(quad.bytes, 'lumber', {
       ...SELF_CONTAINED_GLB_OPTIONS,

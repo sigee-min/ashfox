@@ -5,6 +5,9 @@ edition = "2024"
 rust-version = "1.97.1"
 publish = false
 
+[features]
+client = ["bevy/bevy_gltf", "bevy/gltf_animation"]
+
 [dependencies]
 ashfox-bevy-foundation = { path = "../foundation" }
 bevy = { version = "=0.20.1", default-features = false, features = [

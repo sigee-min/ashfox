@@ -8,7 +8,6 @@ import { collectUsedHookAliases } from '../../../hooks/resolve';
 import { deepFreeze } from '../../../immutable';
 import type { CompiledModel } from '../../../model/compiled';
 import { indexExpressionSlots } from '../../../model/expression';
-import { jointBinding } from '../../../model/joint';
 import type { AssetAuthoringTelemetry, TextureAuthoringTelemetry } from '../../../model/telemetry';
 import type { AssetBuildIdentity } from '../../../project/asset';
 import type { RawDeclaredOutput } from '../../../project/directory/declarations';
@@ -570,14 +569,12 @@ const collectAuthoringTelemetry = (
   ir: InstantiatedAssetIr,
   rig: TypedRigContract,
   unit: WorkspaceEntryCompilation['closure']['root']['unit'],
-  motionPurposes: AssetAuthoringTelemetry['motionPurposes'],
 ): AssetAuthoringTelemetry => {
   const textureTelemetry: Record<string, TextureAuthoringTelemetry> = Object.create(null);
   for (const plan of plans)
     if (plan.telemetry !== undefined) textureTelemetry[plan.texture.id] = plan.telemetry;
   return {
     ...(unit.kind === 'asset' && unit.waivers && { waivers: unit.waivers }),
-    motionPurposes,
     textures: textureTelemetry,
     rigContract: rig.symbol.name,
     sockets: ir.connections.map((c) => ({
@@ -609,13 +606,6 @@ const collectAuthoringTelemetry = (
         xAxis: [...s.frame.xAxis] as const,
         upAxis: [...s.frame.yAxis] as const,
         zAxis: [...s.frame.zAxis] as const,
-      })),
-    boneRoles: Object.keys(rig.joints)
-      .sort(compareText)
-      .map((id) => ({
-        boneId: id,
-        semanticJoint: id,
-        ...jointBinding(rig.joints[id]!),
       })),
   };
 };
@@ -662,10 +652,9 @@ const lowerClosure = (closure: WorkspaceEntryCompilation['closure']): LoweringRe
   );
   if (!expressions.ok) return failWith(expressions.diagnostics);
   const animations = pinDeathAnimationsToGround(
-    rig.solverBones,
+    rig.bones,
     geometry.nodes,
     rig.animations,
-    rig.motionPurposes,
     decimateVec3Samples,
     decimateQuatSamples,
   );
@@ -689,7 +678,6 @@ const lowerClosure = (closure: WorkspaceEntryCompilation['closure']): LoweringRe
       instantiated.ir,
       hir.hir.rigs[instantiated.ir.rig.key]!,
       closure.root.unit,
-      rig.motionPurposes,
     ),
   };
 };

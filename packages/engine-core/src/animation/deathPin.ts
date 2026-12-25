@@ -254,12 +254,11 @@ export const pinDeathAnimationsToGround = (
   bones: readonly BoneNode[],
   geomNodes: readonly SceneNode[],
   animations: Readonly<Record<string, AnimationClip>>,
-  purposes: Readonly<Record<string, AnimationClip['purpose']>>,
   decimateVec3Fn: DecimateVec3Fn,
   decimateQuatFn: DecimateQuatFn,
 ): Readonly<Record<string, AnimationClip>> => {
   const entries = Object.entries(animations);
-  if (!entries.some(([, c]) => isDeathCollapseClip(purposes[c.id], c.loop))) return animations;
+  if (!entries.some(([, c]) => isDeathCollapseClip(c.purpose, c.loop))) return animations;
   const boneMap = new Map<string, BoneNode>();
   for (const b of bones) boneMap.set(b.id, b);
   for (const n of geomNodes) if (n.kind === 'bone') boneMap.set(n.id, n);
@@ -283,7 +282,7 @@ export const pinDeathAnimationsToGround = (
 
   const out: Record<string, AnimationClip> = {};
   for (const [id, clip] of entries) {
-    if (!isDeathCollapseClip(purposes[clip.id], clip.loop)) {
+    if (!isDeathCollapseClip(clip.purpose, clip.loop)) {
       out[id] = clip;
       continue;
     }

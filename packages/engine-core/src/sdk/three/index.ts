@@ -6,7 +6,12 @@ import {
   type SdkGenerationOptions,
   type SdkMajor,
 } from '../contract';
-import { readSdkAdapterFile, readSdkCoreFile, readSdkSpecFile } from '../library';
+import {
+  readEmbeddedSource,
+  readSdkAdapterFile,
+  readSdkCoreFile,
+  readSdkSpecFile,
+} from '../library';
 import {
   discoverLookPhase2Inventory,
   renderThreeProducerRegistry,
@@ -363,6 +368,7 @@ export const emitThreeSdk = (options?: SdkGenerationOptions): readonly Generated
   const specBeforePost = THREE_SPEC_MODULES.slice(0, postSpecIdx);
   const specFromPost = THREE_SPEC_MODULES.slice(postSpecIdx);
   const moduleSections = [
+    readEmbeddedSource('language/motion.ts'),
     ...specBeforePost.map((file) => strip(readSdkSpecFile(file), `spec/${file}`)),
     ...discoveredSpecs.map((file) => strip(file.content, file.key)),
     ...specFromPost.map((file) => strip(readSdkSpecFile(file), `spec/${file}`)),

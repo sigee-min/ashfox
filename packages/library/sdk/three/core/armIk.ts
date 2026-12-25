@@ -1,25 +1,35 @@
 import * as THREE from 'three';
-import { OFFHAND_IK_CHAINS, OFFHAND_IK_GRIP_ANCHOR } from '../../spec/runtime';
+import { OFFHAND_IK_GRIP_ANCHOR } from '../../spec/runtime';
 import { alignEquipNodeToMount } from './armor';
 import type { AshfoxActor } from './types';
 
-export function indexActorBones(root: THREE.Object3D): Record<string, THREE.Object3D> {
-  const bones: Record<string, THREE.Object3D> = Object.create(null);
-  root.traverse((obj) => {
-    const u = obj.userData as { ashfoxId?: string; ashfoxKind?: string } | undefined;
-    const isBone = u?.ashfoxKind === undefined || u.ashfoxKind === 'bone';
-    if (u?.ashfoxId && isBone) bones[u.ashfoxId] = obj;
-    if (
-      isBone &&
-      obj.name &&
-      !obj.name.startsWith('anchor_') &&
-      !obj.name.startsWith('hitzone_') &&
-      !bones[obj.name]
-    ) {
-      bones[obj.name] = obj;
+interface ArmGrip {
+  readonly socket: string;
+  readonly mount: THREE.Object3D;
+  readonly hand: THREE.Object3D;
+}
+
+type HandGrips = Partial<Record<'left' | 'right', ArmGrip>>;
+
+export function collectHandGrips(anchors: Record<string, THREE.Object3D>): HandGrips {
+  const grips: HandGrips = {};
+  for (const [socket, mount] of Object.entries(anchors)) {
+    if (mount.userData.ashfox?.hook?.props?.role !== 'grip') continue;
+    for (let hand = mount.parent; hand; hand = hand.parent) {
+      const joint = hand.userData.ashfox;
+      if (joint?.role !== 'end_limb' || joint.limb !== 'arm') continue;
+      const side: unknown = joint.side;
+      if (side !== 'left' && side !== 'right') break;
+      const existing = grips[side];
+      if (existing)
+        throw new Error(
+          `Ambiguous ${side} grip sockets "${existing.socket}" and "${socket}" on joint "${joint.id}".`,
+        );
+      grips[side] = { socket, mount, hand };
+      break;
     }
-  });
-  return bones;
+  }
+  return grips;
 }
 
 export function alignWeaponGripToMount(child: AshfoxActor): void {
@@ -85,31 +95,54 @@ function solveTwoBoneArmIkThree(
   upper.updateMatrixWorld(true);
 }
 
-export function applyEquippedOffhandIk(
-  root: THREE.Object3D,
-  anchors: Record<string, THREE.Object3D>,
-  bones: Record<string, THREE.Object3D>,
-  equipped: Map<string, AshfoxActor>,
-): void {
-  if (equipped.size === 0) return;
-  root.updateMatrixWorld(true);
-  const rootQ = root.getWorldQuaternion(new THREE.Quaternion());
-  for (const chain of OFFHAND_IK_CHAINS) {
-    if (equipped.has(chain.freeSocket)) continue;
-    const weapon = equipped.get(chain.weaponSocket);
-    const targetNode =
-      weapon && Object.hasOwn(weapon.anchors, OFFHAND_IK_GRIP_ANCHOR)
-        ? weapon.anchors[OFFHAND_IK_GRIP_ANCHOR]
-        : undefined;
-    if (!targetNode) continue;
-    const upper = bones[chain.upperBone];
-    const lower = bones[chain.lowerBone];
-    const eff =
-      (Object.hasOwn(anchors, chain.freeSocket) ? anchors[chain.freeSocket] : undefined) ??
-      bones[chain.handBone];
-    if (!upper || !lower || !eff) continue;
-    const targetWorld = targetNode.getWorldPosition(new THREE.Vector3());
-    const poleWorld = new THREE.Vector3(...chain.pole).applyQuaternion(rootQ).normalize();
-    solveTwoBoneArmIkThree(upper, lower, eff, targetWorld, poleWorld);
-  }
+function bindOffhandIk(grips: HandGrips, socket: string, child: AshfoxActor) {
+  const target = child.anchors[OFFHAND_IK_GRIP_ANCHOR];
+  if (!target) return;
+  const side =
+    grips.right?.socket === socket ? 'left' : grips.left?.socket === socket ? 'right' : undefined;
+  const free = side && grips[side];
+  const lower = free?.hand.parent;
+  const upper = lower?.parent;
+  const matches = (node: THREE.Object3D | null | undefined, role: string) => {
+    const joint = node?.userData.ashfox;
+    return joint?.role === role && joint.limb === 'arm' && joint.side === side;
+  };
+  if (!free || !lower || !upper || !matches(lower, 'lower_limb') || !matches(upper, 'upper_limb'))
+    throw new Error(
+      `Socket "${socket}" requires an opposite arm with upper_limb, lower_limb, end_limb and grip for "${child.id}".`,
+    );
+  return {
+    free,
+    lower,
+    upper,
+    target,
+    pole: new THREE.Vector3(side === 'left' ? -0.6 : 0.6, -0.35, 0.72),
+  };
+}
+
+export function createOffhandIk(anchors: Record<string, THREE.Object3D>) {
+  const grips = collectHandGrips(anchors);
+  const chains = new WeakMap<AshfoxActor, NonNullable<ReturnType<typeof bindOffhandIk>>>();
+  return {
+    bind(socket: string, child: AshfoxActor) {
+      const chain = bindOffhandIk(grips, socket, child);
+      if (chain) chains.set(child, chain);
+    },
+    apply(root: THREE.Object3D, equipped: ReadonlyMap<string, AshfoxActor>) {
+      for (const child of equipped.values()) {
+        const chain = chains.get(child);
+        if (!chain || equipped.has(chain.free.socket)) continue;
+        const { free, lower, upper, target, pole } = chain;
+        root.updateMatrixWorld(true);
+        const rootQ = root.getWorldQuaternion(new THREE.Quaternion());
+        solveTwoBoneArmIkThree(
+          upper,
+          lower,
+          free.mount,
+          target.getWorldPosition(new THREE.Vector3()),
+          pole.clone().applyQuaternion(rootQ).normalize(),
+        );
+      }
+    },
+  };
 }

@@ -1,5 +1,5 @@
 //! Bevy 0.20.1 masked layers, cue parity, sockets, and handle-sharing contract test.
-use ashfox_bevy_animation::{ActorLayer::*, JointRole::*, LimbKind::*, MotionPurpose::*, *};
+use ashfox_bevy_animation::{ActorLayer::*, JointRole::*, LimbKind::*, *};
 use ashfox_bevy_foundation::{AssetKey, SocketId};
 use bevy::animation::{
     AnimatedBy, AnimationClip, AnimationPlayer, AnimationTargetId, animated_field,
@@ -15,18 +15,6 @@ use std::time::Duration;
 struct Log(Vec<String>);
 type AQ<'w, 's> = Query<'w, 's, (&'static mut A, &'static mut AnimationPlayer)>;
 use ashfox_bevy_animation::AshfoxAnimationActor as A;
-
-fn schema(spec: &str) -> SkeletonSchema {
-    let t = [
-        Root, Hips, Tail, UpperLimb, Spine, Chest, Head, Digit, UpperLimb, Prop,
-    ];
-    let it = spec.split(',').map(|p| {
-        let (n, c) = p.split_once(':').unwrap();
-        let i: usize = c.parse().unwrap();
-        JointDef::new(n, t[i], (i == 3).then_some(Leg).or((i == 8).then_some(Arm)))
-    });
-    SkeletonSchema::new(it.collect()).unwrap()
-}
 
 fn clip(ca: &mut Assets<AnimationClip>, row: &str) -> ClipSpec {
     let p: Vec<&str> = row.split('|').collect();
@@ -49,7 +37,7 @@ fn clip(ca: &mut Assets<AnimationClip>, row: &str) -> ClipSpec {
         let (n, t) = c.split_once('@').unwrap();
         serde_json::from_str(&format!(r#"{{"kind":"event","time":{t},"name":"{n}"}}"#)).unwrap()
     });
-    let purpose = Some(if p[3] == "stride" { Stride } else { Action });
+    let purpose = Some(serde_json::from_value(serde_json::json!(p[3])).unwrap());
     let (name, looping, handle) = (p[0].into(), p[2] == "1", ca.add(raw));
     let target_joints = p[4].split(',').map(Into::into).collect();
     ClipSpec {
@@ -79,16 +67,30 @@ fn parity_layers_cues_rejection_sockets_and_1000_handles() {
         let s = ["base", "upper", "full"][e.layer as usize];
         l.0.push(format!("{s}:{}:{}@{}", e.cycle, e.name, e.time));
     });
-    let q = schema("root:0,tail:2,fl:3,spine:4,head:6,ear_l:7");
-    assert!(q.role_mask(Base).is_disjoint(q.role_mask(Upper)));
+    let bi = SkeletonSchema::new(vec![
+        JointDef::new("root", Root, None),
+        JointDef::new("pelvis", Hips, None),
+        JointDef::new("left_leg", UpperLimb, Some(Leg)),
+        JointDef::new("chest", Chest, None),
+        JointDef::new("right_arm", UpperLimb, Some(Arm)),
+        JointDef::new("weapon", Prop, None),
+        JointDef::new("fin", JointRole::Wing, None),
+        JointDef::new("tip", EndLimb, Some(Tentacle)),
+    ])
+    .unwrap();
+    assert!(bi.role_mask(Upper).contains("fin"));
+    assert!(
+        bi.validate_clip_targets("curl", &["tip".into()], Upper, None)
+            .is_err()
+    );
+    assert!(bi.role_mask(Full).contains("tip"));
     // Shared rows (mirrored in packages/engine-core/tests/project/actorLayers.test.ts).
-    let rows = "walk|1|1|stride|pelvis,left_leg|footstep_l@0.4,footstep_r@0.9;run|0.8|1|stride|pelvis,left_leg|footstep_l@0.32,footstep_r@0.72;slash|0.7|0|action|chest,right_arm,weapon|hitstop@0.42,melee_slash@0.42;death|0.6|0|action|pelvis,chest|collapse_end@0.5;bad_upper|0.5|0|action|left_leg|;dup_seam|1|1|stride|pelvis|footstep_l@0,footstep_l@1;rep|0.7|0|action|chest|echo@0.42,echo@0.42;full_a|1|1|action|pelvis,chest|;full_b|1|1|action|pelvis,chest|";
+    let rows = "walk|1|1|stride|pelvis,left_leg|footstep_l@0.4,footstep_r@0.9;run|0.8|1|symmetric_stride|pelvis,left_leg|footstep_l@0.32,footstep_r@0.72;slash|0.7|0|action|chest,right_arm,weapon|hitstop@0.42,melee_slash@0.42;finish|0.6|0|collapse|pelvis,chest|collapse_end@0.5;bad_upper|0.5|0|action|left_leg|;dup_seam|1|1|stride|pelvis|footstep_l@0,footstep_l@1;rep|0.7|0|action|chest|echo@0.42,echo@0.42;full_a|1|1|action|pelvis,chest|;full_b|1|1|action|pelvis,chest|";
     let sp = rows
         .split(';')
         .map(|r| clip(&mut app.world_mut().resource_mut(), r))
         .collect();
     let k = GraphCacheKey::new(AssetKey::new("b").unwrap(), "v1");
-    let bi = schema("root:0,pelvis:1,left_leg:3,chest:5,right_arm:8,weapon:9");
     let w = app.world_mut();
     w.resource_scope(|wd, mut c: Mut<AshfoxGraphCache>| {
         c.register_archetype(k.clone(), bi, sp, &mut wd.resource_mut())
@@ -127,6 +129,14 @@ fn parity_layers_cues_rejection_sockets_and_1000_handles() {
             local_transform: att.2,
         })
         .id();
+    let stop = |app: &mut App| {
+        app.world_mut()
+            .run_system_once(move |mut q: AQ| {
+                let (mut x, mut p) = q.get_mut(a).unwrap();
+                x.stop(&mut p);
+            })
+            .unwrap()
+    };
     let st = |w: &App| w.world().get::<A>(a).unwrap().layer_state(Base);
     let pl = |w: &mut App, n: &str, l, td, pm, wt| {
         let (nm, lp) = (n.trim_end_matches('+').to_owned(), n.ends_with('+'));
@@ -146,9 +156,6 @@ fn parity_layers_cues_rejection_sockets_and_1000_handles() {
             if nm.is_empty() {
                 assert!(x.advance(a, td, &mut p).is_empty());
                 return Ok(());
-            }
-            if !pm {
-                x.stop(&mut p);
             }
             x.play(&nm, o.clone(), &c, &mut p)
         };
@@ -175,6 +182,8 @@ fn parity_layers_cues_rejection_sockets_and_1000_handles() {
     assert!(st(&app).outgoing_clip.as_deref() == Some("walk") && step(&mut app, 0.1).is_empty());
     let l7 = "base:0:footstep_l@0.32,base:0:footstep_r@0.72,base:1:footstep_l@0.32,base:1:footstep_r@0.72,base:2:footstep_l@0.32,base:2:footstep_r@0.72,base:3:footstep_l@0.32";
     assert!(st(&app).outgoing_clip.is_none() && step(&mut app, 2.5) == l7);
+    pl(&mut app, "walk", Base, 0.0, false, 1.0).unwrap();
+    assert_eq!(st(&app).time, 0.0);
     pl(&mut app, "dup_seam", Base, 0.0, false, 1.0).unwrap();
     assert_eq!(
         step(&mut app, 1.0),
@@ -185,6 +194,7 @@ fn parity_layers_cues_rejection_sockets_and_1000_handles() {
     for row in "slash|0|h;slash|1|h;slash+|1|h;rep|1|e;dup_seam+|2|d".split(';') {
         let f: Vec<&str> = row.split('|').collect();
         let l = if f[0].starts_with("dup") { Base } else { Upper };
+        stop(&mut app);
         pl(&mut app, f[0], l, 0.0, false, 1.0).unwrap();
         let (d1, d2) = [(0.43, 0.0), (pf, 0.43 - pf), (0.4, 0.6)][f[1].parse::<usize>().unwrap()];
         let exp = match f[2] {
@@ -236,12 +246,7 @@ fn parity_layers_cues_rejection_sockets_and_1000_handles() {
             .filter_map(|s| p.animation(g.node_index(l, n, s)?).map(|v| v.weight()))
             .sum()
     };
-    app.world_mut()
-        .run_system_once(move |mut q: AQ| {
-            let (mut x, mut p) = q.get_mut(a).unwrap();
-            x.stop(&mut p);
-        })
-        .unwrap();
+    stop(&mut app);
     pl(&mut app, "walk", Base, 0.0, true, 1.0).unwrap();
     pl(&mut app, "full_a", Full, 0.0, true, 1.0).unwrap();
     step(&mut app, 0.01);
@@ -312,6 +317,7 @@ fn parity_layers_cues_rejection_sockets_and_1000_handles() {
             }
         }
     }
+    stop(&mut app);
     pl(&mut app, "walk", Base, 0.0, false, 1.0).unwrap();
     step(&mut app, 0.31);
     pl(&mut app, "full_a", Full, 0.0, true, 1.0).unwrap();
@@ -332,7 +338,7 @@ fn parity_layers_cues_rejection_sockets_and_1000_handles() {
     assert_eq!(st(&app), keep);
     let die = move |mut q: AQ, c: Res<AshfoxGraphCache>| {
         let (mut x, mut p) = q.get_mut(a).unwrap();
-        x.die(Some("death"), 0.0, &c, &mut p).unwrap();
+        x.die(None, 0.0, &c, &mut p).unwrap();
     };
     app.world_mut().run_system_once(die).unwrap();
     assert_eq!(step(&mut app, 0.6), "full:0:collapse_end@0.5");

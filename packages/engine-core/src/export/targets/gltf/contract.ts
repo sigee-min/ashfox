@@ -7,7 +7,8 @@ import {
 } from '../../../../../../packages/library/sdk/spec/lightBake';
 import type { HooksDocument } from '../../../hooks/contract';
 import type { ModelArmorMeta, ModelRigMeta } from '../../../hooks/armor/contract';
-import type { BoneNode, MotionCue, AssetId } from '../../../model';
+import type { JointBinding } from '../../../model/joint';
+import type { AnimationClip, BoneNode, MotionCue, AssetId } from '../../../model';
 import type { TextureMapRole } from '../../../model/texture';
 import type { ResolvedBlob } from '../../contract';
 import type { MeshoptViewSpec } from './mesh/meshoptSpec';
@@ -148,7 +149,9 @@ interface GltfNodeExtras {
   cullDistanceM?: number;
   castShadowInWorld?: boolean;
   ashfoxCanonicalFrame?: BoneNode['canonicalFrame'];
-  ashfox?: {
+  ashfox?: JointBinding & {
+    readonly id?: string;
+    readonly parentId?: string | null;
     readonly hook?: Readonly<Record<string, unknown>>;
     readonly hooks?: HooksDocument;
     readonly hitzone?: Readonly<Record<string, unknown>>;
@@ -265,6 +268,7 @@ export interface GltfAnimation {
   samplers: GltfAnimationSampler[];
   channels: GltfAnimationChannel[];
   extras?: {
+    ashfoxPurpose?: AnimationClip['purpose'];
     ashfoxLoop: 'once' | 'loop' | 'hold_on_last_frame';
     ashfoxDurationSeconds: number;
     ashfoxFps: number;
