@@ -26,6 +26,7 @@ module slate_row_house {
     pane = shapes.block_glass_pane;
     ledge = shapes.block_spruce_slab(type = top);
     door = shapes.block_spruce_door(facing = north, half = lower, hinge = right, open = false);
+    step = shapes.block_cobblestone_slab(type = bottom);
     slate = shapes.block_deepslate_tile_stairs;
     trim = shapes.block_spruce_stairs;
     ridge = shapes.block_deepslate_tile_slab(type = bottom);
@@ -95,6 +96,11 @@ module slate_row_house {
     set { at = (4b, 5b, 5b); block = rail; }
     set { at = (4b, 5b, 4b); block = rail; }
     set { at = (3b, 5b, 3b); block = rail; }
+    // The plinth returns along both sides of the three-wide tread.
+    box { from = (2b, 0b, 7b); to = (6b, 0b, 7b); block = base; }
+    set { at = (2b, 0b, 8b); block = base; }
+    box { from = (3b, 0b, 8b); to = (5b, 0b, 8b); block = step; }
+    set { at = (6b, 0b, 8b); block = base; }
     roof {
       on = chamber; style = gable; axis = x; pitch = standard; overhang = 0b;
       stair = slate; trim = trim; ridge = ridge; gable = wall; under_eave = true;
