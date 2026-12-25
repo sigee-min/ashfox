@@ -24,7 +24,7 @@ import { lowerBedrockParticles, type BedrockParticlePack } from '../../vfx/bedro
 import { compileVfxRecipe, findVfxEmitterTimingIssue } from '../../vfx/compile';
 import type { VfxElementSpec, VfxEmitterSpec, VfxPalette, VfxRecipe } from '../../vfx/contract';
 import { emitVfxRuntimeSpec } from '../../vfx/specEmit';
-import { preflightVfxTextureBudget } from '../../vfx/texBudget';
+import { VfxTextureBudgetError } from '../../vfx/texBudget';
 import { assetImportResolver } from './imports';
 import { readUnit, type FilesByPath } from './units';
 
@@ -482,6 +482,15 @@ const compileSamples = (recipe: VfxRecipe, entryPath: string) => {
   try {
     return compileVfxRecipe(recipe);
   } catch (error) {
+    if (error instanceof VfxTextureBudgetError) {
+      vfxErr(
+        'vfx.audit',
+        entryPath,
+        'budget',
+        'texture bytes within the effect atlas budget',
+        error.actual,
+      );
+    }
     if (!(error instanceof RangeError)) throw error;
     return vfxErr('vfx.texture', entryPath, 'texture', 'finite texture samples', error.message);
   }
@@ -504,16 +513,6 @@ export const prepareDirectoryVfx = (
   const recipe = assembleVfxRecipe(unit, entryPath, { idx, textures });
   const timing = findVfxEmitterTimingIssue(recipe.emitters, recipe.durationSeconds, recipe.loop);
   if (timing) throw new VfxInputError({ code: 'vfx.timing', file: entryPath, ...timing });
-  const textureBudget = preflightVfxTextureBudget(recipe.elements);
-  if (textureBudget) {
-    vfxErr(
-      'vfx.audit',
-      entryPath,
-      'budget',
-      'texture bytes within the effect atlas budget',
-      textureBudget,
-    );
-  }
   return { unit, paths, recipe };
 };
 

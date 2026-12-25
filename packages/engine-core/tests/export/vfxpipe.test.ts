@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { MeshoptEncoder } from 'meshoptimizer';
+import { SPRITE_SIZE } from '../../../library/sdk/spec/vfx';
 import {
   auditVfx,
   compileVfxRecipe,
@@ -15,7 +16,7 @@ import { compileDirectoryWorkspace } from '../../src/exports/workspace';
 import { collectEntryClosure } from '../../src/project/directory/closure';
 import { inspectNativeSource } from '../../src/project/directory/source';
 import { makeDirectoryConfig } from '../project/harness';
-import { assertValidGlb, parseGlbJson } from '../support/glb';
+import { assertValidGlb, parseGlb } from '../support/glb';
 import { registerTest } from '../support/pending';
 import { compileShowcaseVfxRecipesCached } from '../support/showcasecache';
 import { loadStdLibsCached } from '../support/stdlibs';
@@ -119,7 +120,46 @@ assert.equal(
   product.vfx.stats.drawCalls,
 );
 assert.ok(compiled.warnings?.some((w) => w.code === 'vfx.bedrock.unsupported'));
-const gltf = parseGlbJson(product.glb);
+const { doc: gltf, bin } = parseGlb(product.glb);
+const sprite = SPRITE_SIZE ** 2 * 4;
+const delivered = gltf.images!.map(({ bufferView }) => {
+  const offset = gltf.bufferViews[bufferView!]!.byteOffset ?? 0;
+  return bin.getUint32(offset + 16) * bin.getUint32(offset + 20) * 4;
+});
+assert.deepEqual(delivered, [64 ** 2 * 4 * 12, sprite]);
+assert.equal(product.vfx.stats.textureBytes, delivered[0]! + sprite);
+
+const body = `{ time = 0s..0.5s; scale = 1; alpha = 1 -> 0; texture solid { size = (256, 256); } }`;
+const pair = `element wave : ring ${body} element shell : dome ${body}`;
+const boundary =
+  vfxSource.slice(0, vfxSource.indexOf('element')) +
+  `resource solid : texture { color = core; alpha = 1; } ${pair}`;
+const burst = vfxSource.slice(vfxSource.indexOf('emitter'));
+const probe = (source: string) =>
+  compileDirectoryWorkspace(config, [inputs[0]!, { path: entryPath, source }], loadStdLibsCached());
+const exact = probe(boundary + '}');
+assert.ok(exact.ok && exact.products[0]?.kind === 'vfx');
+const recipe = exact.products[0].recipe;
+const limit = exact.products[0].vfx.stats.textureBytes;
+assert.equal(compileVfxRecipe(recipe).stats.textureBytes, limit);
+for (const count of [1, 24]) {
+  const emitters = [{ ...product.recipe.emitters[0]!, count }];
+  const reason = `textureBytes ${limit + sprite} exceeds max ${limit}`;
+  assert.throws(() => compileVfxRecipe({ ...recipe, emitters }), new RegExp(reason));
+  const source = boundary + burst.replace('count = 24', `count = ${count}`);
+  const over = probe(
+    count === 1 ? source : source.replace('alpha = 1;', 'alpha = pow(u - 2, 0.5);'),
+  );
+  assert.ok(!over.ok && over.diagnostics[0]?.code === 'vfx.audit');
+  assert.equal(over.diagnostics[0].actual, reason);
+}
+// Adding the fitting clip to the full pair exposes its planned bytes in the rejection.
+const mixedBytes = limit + product.vfx.stats.textureBytes;
+const elements = [...recipe.elements, ...product.recipe.elements];
+assert.throws(
+  () => compileVfxRecipe({ ...product.recipe, elements }),
+  new RegExp(`textureBytes ${mixedBytes} exceeds`),
+);
 assert.ok(gltf.extensionsUsed?.includes('KHR_materials_unlit'));
 assert.equal(gltf.materials![0]!.extras?.ashfoxBlendMode, 'additive');
 
