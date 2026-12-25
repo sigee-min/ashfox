@@ -8,6 +8,7 @@ module harbor {
   import "std/world/prop/garden" as garden;
   import "std/world/prop/countryside" as country;
   import "std/world/prop/edges" as edges;
+  import "std/structure/block/solids" as stone;
   import "std/asset/civil/bridge_arch" as masonry;
 
   export prop bollard = "std/asset/street/mooring_bollard";
@@ -21,8 +22,18 @@ module harbor {
     distance = [0b, 48b, 80b]; cover = [1, 1, 0.56]; between = linear;
   }
 
+  export surface quay_face {
+    patch = 2b;
+    layer courses { block = stone.block_deepslate_bricks; weight = 7; }
+    layer damp { block = stone.block_mossy_stone_bricks; weight = 2; }
+    layer repairs { block = stone.block_tuff; weight = 2; }
+  }
+  export edge quay_rail {
+    at = [drop]; side = water; density = 1; order = even; attach = ground; clear = 2b;
+    item rail { use = garden.rail; weight = 1; }
+  }
   export edge mooring {
-    at = [drop]; side = both; spacing = (4b, 6b); order = even; attach = ground; clear = 0b;
+    at = [drop]; side = both; spacing = (12b, 16b); order = even; attach = ground; clear = 0b;
     item post { use = bollard; weight = 1; }
   }
   export edge front_gardens {
@@ -67,8 +78,8 @@ module harbor {
     junction = paths.stone_quay; crossing = paving.flags;
     stair = paving.flags; bridge = paving.deck; threshold = paving.flags;
     sidewalk { width = 2b; surface = paths.paved_street; curb = paving.kerb; rise = 0b; }
-    waterfront { surface = paths.stone_quay; wall = paving.foundation; coping = paving.kerb; reach = 20b; }
-    edges = [mooring, edges.quay_lights, pier_lights, unloading, edges.waterfront, edges.vines, stoops];
+    waterfront { surface = paths.stone_quay; wall = quay_face; coping = paving.kerb; reach = 20b; }
+    edges = [mooring, edges.quay_lights, pier_lights, quay_rail, edges.vines, stoops];
     lot_edge = front_gardens;
     steps { landing = (4b, 7b); jag = 0b; bank = paving.foundation; }
     end { square = landing; size = (7b, 7b); }
