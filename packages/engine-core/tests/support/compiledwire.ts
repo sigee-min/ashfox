@@ -67,6 +67,36 @@ const copySources = (root: string) => {
       assert.ok(!bad.ok);
       assert.match(bad.diagnostics[0]!.message, error);
     }
+    if (name === 'hull') {
+      for (const [a, b] of ['ab', 'ba']) {
+        for (const [at, size, angle, other, depth, supported] of [
+          ['-5u,0u,0u', '9u,1u,8u', 45, '-3u,0u,-3u', 2, false],
+          ['-4u,0u,0u', '9u,1u,8u', -45, '1u,0u,-3u', 2, false],
+          ['-2u,0u,-2u', '2u,1u,4u', 0, '0u,0u,-2u', 4, true],
+          ['-2u,0u,-2u', '2u,1u,4u', 0, '1u,0u,-2u', 4, false],
+        ] as const) {
+          const source = model.replace(
+            /cube floor .*?settings/su,
+            `
+            cube ${a} { at = (${at}); size = (${size});
+              pivot = (0u,0u,0u); rotate = (0deg,${angle}deg,0deg); surface = skin.oak1; }
+            cube ${b} { at = (${other}); size = (2u,1u,${depth}u); surface = skin.spruce1; }
+            cube brace { at = (0u,-1u,0u); size = (1u,1u,1u); surface = skin.brass1; }
+            locator load { role = "cargo"; at = (0u,1u,0u); capacity = (4u,4u,4u); load = (4u,4u,4u);
+              entry = (0u,8u,0u); exit = (0u,8u,0u); }
+          } bone left {} bone right {} } } settings`,
+          );
+          const result = compileDirectoryWorkspace(
+            configJson,
+            [{ path: file, source }],
+            loadStdLibsCached(),
+          );
+          assert.equal(result.ok, supported, `${a} at ${angle}deg, ${b} at ${other}`);
+          if (!result.ok)
+            assert.match(result.diagnostics[0]!.message, /body\/root\/load: Unsupported floor/);
+        }
+      }
+    }
     return { kind: 'models', name, format: 'glb', id: name };
   });
   return [
