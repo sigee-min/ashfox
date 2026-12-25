@@ -1,30 +1,30 @@
 import {
-  declaredBoxes,
-  fenceBoxes,
-  ironBarsBoxes,
-  panel,
-  post,
-  type ShapeBuilder,
-  sheet,
-  slabBoxSpec,
-  wallBoxes,
-  bx,
-  em,
-  type LocalBoxSpec,
-  MASK_D,
-  MASK_U,
-  MASK_UD,
-  partitionBoxes,
-  rotateBox,
+declaredBoxes,
+fenceBoxes,
+ironBarsBoxes,
+panel,
+post,
+type ShapeBuilder,
+sheet,
+slabBoxSpec,
+wallBoxes,
+bx,
+em,
+type LocalBoxSpec,
+MASK_D,
+MASK_U,
+MASK_UD,
+partitionBoxes,
+rotateBox,
 } from './shapes';
 import type { Vec3 } from '../../../model/identity';
 import { CUBE_FACE_FRAMES } from '../../../model/scene';
 import { SourceFailureError } from '../../../project/source/failure';
 import type { CardinalFacing } from '../../../project/structure/contract';
 import type { ParsedBlockState } from '../../../project/structure/state';
-import type { StructureGrid, StructureOpeningMeta, StructureRoomMeta } from '../contract';
-import { nativeVoxelAt, positiveWallCoordinate } from '../spatial';
-import type { BlockDescriptor, BlockRenderLayer } from '../tiles';
+import type { StructureGrid,StructureOpeningMeta,StructureRoomMeta } from '../contract';
+import { nativeVoxelAt,positiveWallCoordinate } from '../spatial';
+import type { BlockDescriptor,BlockRenderLayer } from '../tiles';
 
 export const corbelStepSpecs = (
   dir: CardinalFacing,
@@ -325,9 +325,7 @@ const doorParts = (desc: BlockDescriptor) => {
   return desc.doorParts;
 };
 
-export const doorPanelTile = (desc: BlockDescriptor) => doorParts(desc).panel;
-
-export const doorBoxes = (
+const doorBoxes = (
   desc: BlockDescriptor,
   props: Readonly<Record<string, string>>,
   facing: CardinalFacing,

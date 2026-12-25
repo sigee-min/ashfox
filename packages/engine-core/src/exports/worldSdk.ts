@@ -8,19 +8,7 @@ import { THREE_V185_SHADERS } from '../../../../packages/library/sdk/three/adapt
 export { environment } from '../../../library/sdk/spec/ambient';
 
 export * from '../../../../packages/library/sdk/spec/ambienceExports';
-export {
-  WORLD_MANIFEST_SCHEMA_VERSION,
-  WORLD_TIME_STAGES,
-  decodeWorldHeightBin,
-  readWorldManifest,
-  worldChunkFile,
-  worldNpcFile,
-  type WorldHeightBinFormat,
-  type WorldHeightField,
-  type WorldManifestWire,
-  type WorldNpcFileKind,
-  type WorldTimeStage,
-} from '../../../../packages/library/sdk/spec/worldManifest';
+export { WORLD_TIME_STAGES, type WorldTimeStage } from '../../../library/sdk/spec/timeStages';
 
 export {
   ASHFOX_WATER_COMPOSITE_LAYER,

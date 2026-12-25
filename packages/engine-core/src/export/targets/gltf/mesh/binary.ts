@@ -1,20 +1,20 @@
 import { align4 } from '@ashfox/internal-contracts';
 import type { CubeFaceOcclusion } from '../../../occlusion/cube';
 import type {
-  CompiledGltf,
-  GltfAccessor,
-  GltfAnimation,
-  GltfBufferView,
-  GltfDocument,
-  GltfExtensionName,
-  GltfImage,
-  GltfMaterial,
-  GltfMesh,
-  GltfNode,
-  GltfSampler,
-  GltfSkin,
-  GltfTexture,
-  MegaAtlasRect,
+CompiledGltf,
+GltfAccessor,
+GltfAnimation,
+GltfBufferView,
+GltfDocument,
+GltfExtensionName,
+GltfImage,
+GltfMaterial,
+GltfMesh,
+GltfNode,
+GltfSampler,
+GltfSkin,
+GltfTexture,
+MegaAtlasRect,
 } from '../contract';
 
 export interface GltfSceneCompileOptions {
@@ -262,41 +262,6 @@ const axisBounds = (groups: readonly ArrayLike<number>[], origin: boolean): Posi
 export const computePositionsBounds = (groups: readonly ArrayLike<number>[]): PositionBounds =>
   axisBounds(groups, false);
 
-/** Computes origin-preserving bounds (`center = [0, 0, 0]`) so instanced transforms keep authored origins. */
-export const computeOriginPositionsBounds = (
-  groups: readonly ArrayLike<number>[],
-): PositionBounds => axisBounds(groups, true);
-
-const canonicalAxisBounds = (minV: number, maxV: number, isVertical: boolean) => {
-  const c =
-    isVertical && Math.max(Math.abs(minV), Math.abs(maxV)) <= 127
-      ? 0
-      : Math.round((minV + maxV) * 0.5);
-  const req = Math.max(Math.abs(minV - c), Math.abs(maxV - c), 1e-4);
-  const divs = isVertical
-    ? [256, 128, 64, 32, 16, 8, 4, 2, 1]
-    : [512, 256, 128, 64, 32, 16, 8, 4, 2, 1, 0.5, 0.25];
-  for (const div of divs) {
-    const h = 32767 / div;
-    if (req <= h - 1e-4) return { c, h };
-  }
-  return { c, h: req };
-};
-
-/** Computes chunk-grid-aligned canonical bounds so shared chunk borders quantize bit-identically. */
-export const computeCanonicalWaterBounds = (
-  positionGroups: readonly ArrayLike<number>[],
-): PositionBounds => {
-  const { min, max } = computeBounds(positionGroups, 3);
-  if (!Number.isFinite(min[0])) return DEFAULT_BOUNDS;
-  const [bx, by, bz] = [
-    canonicalAxisBounds(min[0]!, max[0]!, false),
-    canonicalAxisBounds(min[1]!, max[1]!, true),
-    canonicalAxisBounds(min[2]!, max[2]!, false),
-  ];
-  return { center: [bx.c, by.c, bz.c], halfExtent: [bx.h, by.h, bz.h] };
-};
-
 export const normalizePositionsWithBounds = (
   positions: ArrayLike<number>,
   bounds: PositionBounds,
@@ -310,19 +275,6 @@ export const normalizePositionsWithBounds = (
     result[i + 2] = (positions[i + 2]! - cz) / hz;
   }
   return result;
-};
-
-/** Computes child TRS relative to a quantized parent bounds box. */
-export const relativeBoundsTransform = (
-  child: PositionBounds,
-  parent: PositionBounds,
-): {
-  readonly translation: [number, number, number];
-  readonly scale: [number, number, number];
-} => {
-  const t = (i: number) => (child.center[i]! - parent.center[i]!) / parent.halfExtent[i]!;
-  const s = (i: number) => child.halfExtent[i]! / parent.halfExtent[i]!;
-  return { translation: [t(0), t(1), t(2)], scale: [s(0), s(1), s(2)] };
 };
 
 export const computeUvTransform = (uvs: ArrayLike<number>): UvTransform => {

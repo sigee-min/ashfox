@@ -1,29 +1,25 @@
 import type { LinearVertexColors } from '../../../../textures/vertexColor';
 import {
-  classifyUvEncoding,
-  computeUvTransform,
-  normalizePositionsWithBounds,
-  normalizeUvsWithTransform,
-  quantizeUnitByte,
-  type GltfBinaryWriter,
-  type PositionBounds,
-  type UvEncoding,
-  type UvTransform,
+classifyUvEncoding,
+computeUvTransform,
+normalizePositionsWithBounds,
+normalizeUvsWithTransform,
+quantizeUnitByte,
+type GltfBinaryWriter,
+type PositionBounds,
+type UvEncoding,
+type UvTransform,
 } from './binary';
 import type { GltfPrimitive } from '../contract';
 import { computeOrthogonalTangents } from './tangent';
-import { optimizeVertexCache, remapVertexAttribute, vertexFetchRemap } from './vertexCache';
+import { optimizeVertexCache,remapVertexAttribute,vertexFetchRemap } from './vertexCache';
 import { weldPrimitiveGeometry } from './weld';
 import {
-  POM_BOUNDS_ATTRIBUTE,
-  POM_BOUNDS_LAYOUT,
-  POM_BOUNDS_REPEAT_LAYOUT,
+POM_BOUNDS_ATTRIBUTE,
+POM_BOUNDS_LAYOUT,
+POM_BOUNDS_REPEAT_LAYOUT,
 } from '../../../../../../../packages/library/sdk/spec/surface';
-import {
-  WORLD_FACE_EDGE,
-  WORLD_LIGHT_ST_ATTRIBUTE,
-  WORLD_SKY_EDGE_ATTRIBUTE,
-} from '../../../../../../../packages/library/sdk/spec/worldManifest';
+import { WORLD_FACE_EDGE,WORLD_LIGHT_ST_ATTRIBUTE,WORLD_SKY_EDGE_ATTRIBUTE } from '../../../../../../../packages/library/sdk/spec/lightBake';
 
 interface PrimitiveStreams {
   readonly positions: ArrayLike<number>;
@@ -131,35 +127,6 @@ const preparePrimitiveStreams = (
   }
   return resolved;
 };
-
-const checkedStream = (
-  bytes: readonly number[] | undefined,
-  vertexCount: number,
-  perVertex: number,
-  label: string,
-): readonly number[] | undefined => {
-  if (!bytes || bytes.length === 0) return undefined;
-  if (bytes.length !== vertexCount * perVertex) {
-    throw new Error(`${label} covers ${bytes.length / perVertex} of ${vertexCount} vertices`);
-  }
-  return bytes;
-};
-
-export const lightBakeStream = (
-  bytes: readonly number[] | undefined,
-  vertexCount: number,
-): readonly number[] | undefined => checkedStream(bytes, vertexCount, 4, WORLD_LIGHT_ST_ATTRIBUTE);
-
-export const faceEdgeStream = (
-  bytes: readonly number[] | undefined,
-  vertexCount: number,
-): readonly number[] | undefined =>
-  checkedStream(bytes, vertexCount, 2, `${WORLD_SKY_EDGE_ATTRIBUTE} face-edge stream`);
-
-export const faceStStream = (
-  bytes: readonly number[] | undefined,
-  vertexCount: number,
-): readonly number[] | undefined => checkedStream(bytes, vertexCount, 2, WORLD_LIGHT_ST_ATTRIBUTE);
 
 type WaterMotion = (
   x: number,

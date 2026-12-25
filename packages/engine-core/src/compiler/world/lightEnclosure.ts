@@ -4,21 +4,12 @@ import type { StructureGrid as CompiledGrid } from '../structure/contract';
 import { structureFrameOffset } from '../structure/spatial';
 import { WorldSpatialBins } from './spatialBins';
 
-export type StructureGrid = CompiledGrid;
-type InteriorRoom = NonNullable<StructureGrid['interiors']>[number];
-
+type StructureGrid = CompiledGrid;
 /** A box in the structure output frame, from its low corner to its high one. */
-export interface FrameBox {
+interface FrameBox {
   readonly from: Vec3;
   readonly to: Vec3;
 }
-
-export const roomFrameBox = (grid: StructureGrid, room: InteriorRoom): FrameBox => {
-  const [dx, dy, dz] = structureFrameOffset(grid);
-  const [ax, ay, az] = room.input.bounds_from;
-  const [bx, by, bz] = room.input.bounds_to;
-  return { from: [ax + dx, ay + dy, az + dz], to: [bx + 1 + dx, by + 1 + dy, bz + 1 + dz] };
-};
 
 const shellFrameBox = (grid: StructureGrid): FrameBox => {
   const [dx, dy, dz] = structureFrameOffset(grid);

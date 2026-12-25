@@ -1,14 +1,14 @@
 /** The water presets of the std world and the rules that derive one for a body of water. */
 import {
-  WATER_BODY_KINDS,
-  type WaterBodyKind,
-  type WaterFoamStyle,
-  type WaterPresetId,
+WATER_BODY_KINDS,
+type WaterBodyKind,
+type WaterFoamStyle,
+type WaterPresetId,
 } from '../../../../../packages/library/sdk/spec/water';
-import { type RecordEntry, type RecordScope } from '../../project/stdlib/records';
+import { type RecordEntry,type RecordScope } from '../../project/stdlib/records';
 import { failWorld } from '../../project/world/failure';
 import { presetLabel } from '../look/resolve';
-import { presetScope, ZERO_SPAN } from './presetScope';
+import { presetScope,ZERO_SPAN } from './presetScope';
 
 export interface WaterPresetFields {
   readonly preset: WaterPresetId;
@@ -36,13 +36,13 @@ export interface WaterPresetFields {
   readonly underwaterClarity: number;
 }
 
-export interface ResolvedWorldWaterLibrary {
+interface ResolvedWorldWaterLibrary {
   readonly select: (id: string, file: string) => WaterPresetFields;
   readonly presets: Readonly<Record<WaterPresetId, WaterPresetFields>>;
   readonly rules: ReadonlyMap<string, WaterPresetId>;
 }
 
-export const isBodyKind = (v: string): v is WaterBodyKind =>
+const isBodyKind = (v: string): v is WaterBodyKind =>
   (WATER_BODY_KINDS as readonly string[]).includes(v);
 
 const VALID_SETTINGS = new Set<string>(['settlement', 'wild', 'any']);

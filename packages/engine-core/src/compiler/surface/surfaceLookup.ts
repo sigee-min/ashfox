@@ -6,7 +6,7 @@ export type WorldSurface = RecordEntry<'surface'> & {
 };
 
 import { SourceFailureError } from '../../project/source/failure';
-import { choices, compareText, suggestionText } from '@ashfox/internal-contracts';
+import { choices,compareText,suggestionText } from '@ashfox/internal-contracts';
 export type SurfaceCatalog = { readonly id: string; readonly surfaces: readonly WorldSurface[] };
 const catalogs = new WeakMap<SurfaceCatalog['surfaces'], ReadonlyMap<string, WorldSurface>>();
 const validateReferences = (record: WorldSurface, byName: ReadonlyMap<string, WorldSurface>) => {
@@ -26,26 +26,6 @@ const validateReferences = (record: WorldSurface, byName: ReadonlyMap<string, Wo
 /** True when a surface binds a `leaf_cluster` recipe with the `foliage` flag enabled. */
 export const isLeafSurface = (record: WorldSurface): boolean =>
   record.recipe.schema === 'leaf_cluster' && record.value.flags.foliage;
-
-/** Ensures a resolved surface can drive tree foliage; fails with source context otherwise. */
-export const assertLeafSurface = (
-  record: WorldSurface,
-  ownerFile: string,
-  subject: string,
-): WorldSurface => {
-  if (isLeafSurface(record)) return record;
-  const reason =
-    record.recipe.schema !== 'leaf_cluster'
-      ? `recipe ${record.recipe.schema} (expected leaf_cluster)`
-      : 'missing flags.foliage = true';
-  throw new SourceFailureError([
-    {
-      code: 'surface.leaf',
-      file: ownerFile,
-      message: `${subject} cannot use surface ${record.id} (${record.file}): ${reason}`,
-    },
-  ]);
-};
 
 const bindings = new WeakMap<SurfaceCatalog['surfaces'], ReadonlyMap<string, string>>();
 export const leafBindings = (surfaces: SurfaceCatalog['surfaces']) => {

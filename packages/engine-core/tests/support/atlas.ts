@@ -2,7 +2,6 @@ import { resolveSurfaceDescriptor } from '../../src/compiler/surface/layer';
 import { sourceTable, surfaceOf } from '../../src/export/targets/gltf/world/surfaceRegistry';
 import {
   packSurfaceAtlas,
-  type TerrainPbrAtlas,
 } from '../../src/export/targets/gltf/world/worldAtlasCustom';
 import { sha256Utf8ChunksDigest } from '../../src/provenance/digest';
 import {
@@ -47,13 +46,13 @@ const atlasMemoKey = (settings?: AshfoxSettingsOverride, tilePx?: number): strin
   return sha256Utf8ChunksDigest(chunks());
 };
 
-const cloneAtlas = (atlas: NonNullable<typeof lastAtlas>): TerrainPbrAtlas => ({
+const cloneAtlas = (atlas: NonNullable<typeof lastAtlas>): ReturnType<typeof packSurfaceAtlas> => ({
   baseColorPng: { bytes: atlas.baseColor.slice(), ownership: 'disposable' },
   metallicRoughnessPng: { bytes: atlas.metallicRoughness.slice(), ownership: 'disposable' },
   normalPng: { bytes: atlas.normal.slice(), ownership: 'disposable' },
 });
 
-export const testAtlas = (settings?: AshfoxSettingsOverride, tilePx?: number): TerrainPbrAtlas => {
+export const testAtlas = (settings?: AshfoxSettingsOverride, tilePx?: number): ReturnType<typeof packSurfaceAtlas> => {
   const key = atlasMemoKey(settings, tilePx);
   if (lastAtlas && lastAtlas.key === key) return cloneAtlas(lastAtlas);
   const atlas = packSurfaceAtlas(records, settings, tilePx);

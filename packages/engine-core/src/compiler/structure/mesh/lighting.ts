@@ -1,33 +1,33 @@
 import { ART_DIRECTION_CONTACT } from '../../../../../library/sdk/spec/artDirection';
-import { WORLD_FACE_EDGE as edge } from '../../../../../library/sdk/spec/worldManifest';
-import { classifyContact, packFaceEdgeWord, remapFaceEdgeToUv } from '../../../math/faceEdge';
+import { WORLD_FACE_EDGE as edge } from '../../../../../library/sdk/spec/lightBake';
+import { classifyContact,packFaceEdgeWord,remapFaceEdgeToUv } from '../../../math/faceEdge';
 import { voxelAoLevel } from '../../../math/voxelAo';
 import type { CompiledModel } from '../../../model/compiled';
-import { CUBE_FACE_FRAMES, mapCubeFaces } from '../../../model/scene';
+import { CUBE_FACE_FRAMES,mapCubeFaces } from '../../../model/scene';
 import type { IntVec3 } from '../../../project/structure/contract';
 import {
-  emissionEmitsPointLight,
-  hexToLinearRgb,
-  linearRgbToHex,
-  type EmissionRecord,
+emissionEmitsPointLight,
+hexToLinearRgb,
+linearRgbToHex,
+type EmissionRecord,
 } from '../../../project/program/syntax/emission';
 import { clamp01 } from '@ashfox/internal-contracts';
 import {
-  type EmissiveAliases,
-  type PlayableLight,
-  type StructureBakedBatch,
-  type StructureGrid,
-  type StructureLightingField,
-  type StructureProduct,
+type EmissiveAliases,
+type PlayableLight,
+type StructureBakedBatch,
+type StructureGrid,
+type StructureLightingField,
+type StructureProduct,
 } from '../contract';
 import { collectInteriorLights } from '../meta/playable';
 import {
-  DIR_OFFSETS6,
-  nativeVoxelAt,
-  ROOM_INSIDE,
-  ROOM_NEAR,
-  roomFlagsAt,
-  structureFrameOffset,
+DIR_OFFSETS6,
+nativeVoxelAt,
+ROOM_INSIDE,
+ROOM_NEAR,
+roomFlagsAt,
+structureFrameOffset,
 } from '../spatial';
 import { type BlockDescriptor } from '../tiles';
 
@@ -45,7 +45,7 @@ export const isNearEnclosedRoom = (grid: StructureGrid, x: number, y: number, z:
 export const CONTACT_VISIBILITY_REACH_M = ART_DIRECTION_CONTACT.referenceScaleM;
 
 /** Physical minimum contact/sky visibility floor, from the shared art-direction contract. */
-export const CONTACT_VISIBILITY_FLOOR = ART_DIRECTION_CONTACT.minVisibility;
+const CONTACT_VISIBILITY_FLOOR = ART_DIRECTION_CONTACT.minVisibility;
 
 const CONTACT_EPS = 1e-4;
 
@@ -267,7 +267,7 @@ const aabbFaceOcc = (
 };
 
 /** Zero-allocation cosine-weighted hemisphere occlusion in `[0, 1]` from an AABB in physical metres. */
-export const aabbContactOcclusion = (
+const aabbContactOcclusion = (
   x0: number,
   y0: number,
   z0: number,
@@ -350,7 +350,7 @@ export const finalizeContactVisibility = (occlusion: number, strength = 1): numb
   Math.max(CONTACT_VISIBILITY_FLOOR, 1 - clamp01(occlusion) * clamp01(strength));
 
 /** Linear contact visibility for discrete voxel corner AO level `0..3`. */
-export const discreteContactVisibility = (level: number): number =>
+const discreteContactVisibility = (level: number): number =>
   1 - (Math.min(3, Math.max(0, level)) / 3) * (1 - CONTACT_VISIBILITY_FLOOR);
 
 const occluderAt = (

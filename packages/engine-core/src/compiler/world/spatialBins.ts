@@ -1,22 +1,18 @@
 import { MinHeap } from '../../math/minHeap';
 
-export interface WorldXzBounds {
+interface WorldXzBounds {
   readonly minX: number;
   readonly maxX: number;
   readonly minZ: number;
   readonly maxZ: number;
 }
 
-// Keep edge contact for the exact test, which owns the separation tolerance.
-export const boundsOverlap = (a: WorldXzBounds, b: WorldXzBounds): boolean =>
-  a.minX <= b.maxX && b.minX <= a.maxX && a.minZ <= b.maxZ && b.minZ <= a.maxZ;
-
-export interface BinEntry<T> {
+interface BinEntry<T> {
   readonly order: number;
   readonly value: T;
 }
 
-export const radiusBounds = (x: number, z: number, rx: number, rz = rx): WorldXzBounds => ({
+const radiusBounds = (x: number, z: number, rx: number, rz = rx): WorldXzBounds => ({
   minX: x - rx,
   maxX: x + rx,
   minZ: z - rz,
@@ -176,171 +172,3 @@ export class WorldSpatialBins<T> {
   }
 }
 
-/**
- * Largest tier span. Entries whose reach exceeds half of it share one unbinned overflow tier, so
- * every finite reach maps to a finite span and padded bounds (point +/- span) never overflow.
- */
-const WORLD_REACH_OVERFLOW_SPAN = 2 ** 1023;
-
-/**
- * Point entries tiered by reach. Each entry lands in exactly one bin of the smallest power-of-two
- * span (at least `minSpan`) covering its reach, so insertion cost never scales with reach area and
- * narrow entries keep fine bins even when a very wide entry exists elsewhere. Reaches beyond
- * 2^1022 go to the overflow tier (span WORLD_REACH_OVERFLOW_SPAN): a flat insertion-ordered list
- * that ignores query bounds and visits no bins, because its reaches may exceed any finite span.
- */
-export class WorldReachTieredBins<T> {
-  private readonly tiers = new Map<number, WorldSpatialBins<T>>();
-  private readonly overflow: T[] = [];
-  private spans: readonly number[] = [];
-
-  constructor(private readonly minSpan: number) {}
-
-  spanFor(reach: number): number {
-    if (!(reach > this.minSpan)) return this.minSpan;
-    if (reach > WORLD_REACH_OVERFLOW_SPAN / 2) return WORLD_REACH_OVERFLOW_SPAN;
-    let span = 2 ** Math.ceil(Math.log2(reach));
-    if (span < reach) span *= 2;
-    return span;
-  }
-
-  private addTier(span: number): WorldSpatialBins<T> {
-    let bins = this.tiers.get(span);
-    if (!bins) {
-      bins = new WorldSpatialBins<T>(span);
-      this.tiers.set(span, bins);
-      this.spans = [...this.tiers.keys()].sort((a, b) => a - b);
-      if (this.overflow.length > 0) this.spans = [...this.spans, WORLD_REACH_OVERFLOW_SPAN];
-    }
-    return bins;
-  }
-
-  add(x: number, z: number, reach: number, value: T): void {
-    const span = this.spanFor(reach);
-    if (span === WORLD_REACH_OVERFLOW_SPAN) {
-      if (this.overflow.length === 0) this.spans = [...this.spans, span];
-      this.overflow.push(value);
-      return;
-    }
-    this.addTier(span).addPoint(x, z, value);
-  }
-
-  /** Ascending tier spans whose entries may reach at least as far as `reach`. */
-  spansFrom(reach: number): readonly number[] {
-    const floor = this.spanFor(reach);
-    return this.spans.filter((span) => span >= floor);
-  }
-
-  /**
-   * Entries of one tier whose points fall in `bounds`, in insertion order. The overflow tier
-   * returns all of its entries: callers filter by exact reach.
-   */
-  queryTier(span: number, bounds: WorldXzBounds): readonly T[] {
-    return span === WORLD_REACH_OVERFLOW_SPAN
-      ? [...this.overflow]
-      : (this.tiers.get(span)?.query(bounds) ?? []);
-  }
-
-  /**
-   * True when `accept` admits an entry within its tier span of (x, z); visits at most 4x4 bins per
-   * binned tier and scans the overflow tier flat.
-   */
-  someNear(x: number, z: number, pad: number, accept: (value: T) => boolean): boolean {
-    for (const span of this.spans) {
-      // A coordinate difference can round down to the inclusive radius. Expand only the search.
-      const radius = (span + pad) * (1 + Number.EPSILON);
-      if (
-        span === WORLD_REACH_OVERFLOW_SPAN
-          ? this.overflow.some(accept)
-          : this.tiers.get(span)!.someBounds(radiusBounds(x, z, radius), accept)
-      )
-        return true;
-    }
-    return false;
-  }
-}
-
-export interface BoundedEntry<T> {
-  readonly bounds: WorldXzBounds;
-  readonly order: number;
-  readonly value: T;
-}
-
-const finiteBound = (value: number): number =>
-  Math.min(Number.MAX_VALUE, Math.max(-Number.MAX_VALUE, value));
-
-const binSpan = (bounds: WorldXzBounds): number => {
-  // Bound both the number of bins per entry and the integer bin coordinates.
-  const scale = Math.max(
-    1, // A metre is the finest collider cell, independent of export partitions.
-    bounds.maxX / 2 - bounds.minX / 2,
-    bounds.maxZ / 2 - bounds.minZ / 2,
-    Math.abs(bounds.minX) * Number.EPSILON,
-    Math.abs(bounds.maxX) * Number.EPSILON,
-    Math.abs(bounds.minZ) * Number.EPSILON,
-    Math.abs(bounds.maxZ) * Number.EPSILON,
-  );
-  return 2 ** Math.min(1023, Math.ceil(Math.log2(scale)));
-};
-
-const finiteBounds = (b: WorldXzBounds): boolean =>
-  Number.isFinite(b.minX) &&
-  Number.isFinite(b.maxX) &&
-  Number.isFinite(b.minZ) &&
-  Number.isFinite(b.maxZ);
-
-/** Large features use larger bins so their bounding boxes cannot exhaust memory. */
-export class WorldBoundsIndex<T> {
-  private readonly tiers = new Map<number, WorldSpatialBins<BoundedEntry<T>>>();
-  private nextOrder = 0;
-
-  add(bounds: WorldXzBounds, value: T): void {
-    const span = binSpan(bounds);
-    let bins = this.tiers.get(span);
-    if (!bins) this.tiers.set(span, (bins = new WorldSpatialBins(span)));
-    bins.add(
-      {
-        minX: finiteBound(bounds.minX),
-        maxX: finiteBound(bounds.maxX),
-        minZ: finiteBound(bounds.minZ),
-        maxZ: finiteBound(bounds.maxZ),
-      },
-      { bounds, value, order: this.nextOrder++ },
-    );
-  }
-
-  /** Unordered existence check. A spanning entry may be tested in more than one bin. */
-  some(bounds: WorldXzBounds, accept: (value: T) => boolean): boolean {
-    if (!finiteBounds(bounds)) return false;
-    const matches = (entry: BoundedEntry<T>) =>
-      boundsOverlap(entry.bounds, bounds) && accept(entry.value);
-    for (const bins of this.tiers.values()) if (bins.someBounds(bounds, matches)) return true;
-    return false;
-  }
-
-  query(bounds: WorldXzBounds): readonly BoundedEntry<T>[] {
-    if (this.tiers.size === 0 || !finiteBounds(bounds)) return [];
-    const isPoint = bounds.minX === bounds.maxX && bounds.minZ === bounds.maxZ;
-    let entries: BoundedEntry<T>[];
-    if (isPoint) {
-      entries = [];
-      for (const bins of this.tiers.values()) {
-        for (const { value: entry } of bins.at(bounds.minX, bounds.minZ) ?? []) {
-          if (boundsOverlap(entry.bounds, bounds)) entries.push(entry);
-        }
-      }
-    } else {
-      const seen = new Set<BoundedEntry<T>>();
-      for (const bins of this.tiers.values()) {
-        bins.visitCandidates(bounds, ({ value: entry }) => {
-          if (boundsOverlap(entry.bounds, bounds)) seen.add(entry);
-        });
-      }
-      entries = [...seen];
-    }
-    if (entries.length > 1 && (!isPoint || this.tiers.size > 1)) {
-      entries.sort((a, b) => a.order - b.order);
-    }
-    return entries;
-  }
-}

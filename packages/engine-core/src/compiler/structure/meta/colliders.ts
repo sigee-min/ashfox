@@ -1,16 +1,16 @@
 import { rotatedBoxBounds16 } from '../interior/propFootprint';
 import type { Vec3 } from '../../../model/identity';
 import type { SurfaceCatalog } from '../../surface/surfaceLookup';
-import type { PlayableCollider, StructureGrid } from '../contract';
+import type { PlayableCollider,StructureGrid } from '../contract';
 import { structureFrameOffset } from '../spatial';
-import { isInteriorVoxelDescriptor, tileSemantics, type BlockDescriptor } from '../tiles';
+import { isInteriorVoxelDescriptor,tileSemantics,type BlockDescriptor } from '../tiles';
 import {
-  ColliderBoundsIndex,
-  mergeIndexedColliders,
-  unionColliderBounds,
-  type ColliderBounds,
+ColliderBoundsIndex,
+mergeIndexedColliders,
+unionColliderBounds,
+type ColliderBounds,
 } from './colliderMerge';
-import { cellCollisionBoxes, physicsStates } from './physics';
+import { cellCollisionBoxes,physicsStates } from './physics';
 
 // --- Interior & grid collider collection and merging ---
 
@@ -446,12 +446,6 @@ export const mergeGridColliders = (
   return work;
 };
 
-export const collectStaticBlockColliders = (
-  grid: StructureGrid,
-  descriptors: readonly BlockDescriptor[],
-): readonly Pick<PlayableCollider, 'from' | 'to'>[] => mergeGridColliders(grid, descriptors, true);
-
-const FIXED_INTERIOR_FIXTURES = new Set(['deck', 'platform', 'edge', 'rail', 'pillar', 'divider']);
 const interiorBoxBounds = (
   grid: StructureGrid,
   box: NonNullable<StructureGrid['interiors']>[number]['ir']['boxes'][number],
@@ -464,15 +458,6 @@ const interiorBoxBounds = (
     to: [x1 / 16 - w / 2, box.to_16[1] / 16 + originY, z1 / 16 - d / 2],
   };
 };
-
-export const collectStaticInteriorColliders = (
-  grid: StructureGrid,
-): readonly Pick<PlayableCollider, 'from' | 'to'>[] =>
-  (grid.interiors ?? []).flatMap((room) =>
-    room.ir.boxes
-      .filter((box) => box.collides && box.fixture && FIXED_INTERIOR_FIXTURES.has(box.fixture))
-      .map((box) => interiorBoxBounds(grid, box)),
-  );
 
 const collectRoomInteriorBoxes = (
   catalog: SurfaceCatalog,

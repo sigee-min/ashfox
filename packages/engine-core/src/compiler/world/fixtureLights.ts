@@ -1,11 +1,6 @@
 import { fixtureSpecOf, type FixtureCatalog } from './village/propCatalog';
-
 import type { Vec3 } from '../../model/identity';
-import { HEARTH_LIGHT_KIND } from '../structure/mesh/lighting';
 import { SourceFailureError } from '../../project/source/failure';
-import { placementWorldPoint } from './footprint';
-import type { WorldVillageProp } from './contract';
-import type { WorldNightLight } from './emission';
 import {
   worldLightFixtures,
   type WorldLightFixture,
@@ -69,50 +64,5 @@ export const resolveUrbanNightLightProfile = (
     intensity,
     shadow,
     flicker: 0,
-  };
-};
-
-interface FixturePose {
-  readonly position: readonly [number, number, number];
-  readonly facingDeg: number;
-  readonly scale: number;
-}
-
-export const buildUrbanNightLights = (
-  id: string,
-  pose: FixturePose,
-  urban: UrbanLightProfile,
-): readonly WorldNightLight[] => {
-  const fixture = worldLightFixtures.require(urban.fixture, `World light "${id}"`).id;
-  const single = urban.offsets.length === 1;
-  return urban.offsets.map(([ox, oy, oz], index) => ({
-    id: single ? id : `${id}_${index}`,
-    sourceKind: 'poi' as const,
-    fixture,
-    position: placementWorldPoint(pose, [ox * pose.scale, oy * pose.scale, oz * pose.scale]),
-    color: urban.color,
-    radius: urban.radius,
-    intensity: urban.intensity,
-    shadow: urban.shadow,
-    flicker: urban.flicker,
-  }));
-};
-
-/**
- * The light of a lit settlement prop without a fixture profile: a hearth, or an eave lantern
- * that the light pool ranks with door lanterns, below the street lamps.
- */
-export const buildPropGlowLight = (id: string, prop: WorldVillageProp): WorldNightLight => {
-  const isHearth = prop.kind === HEARTH_LIGHT_KIND;
-  return {
-    id,
-    sourceKind: 'poi',
-    fixture: worldLightFixtures.require(isHearth ? 'hearth' : 'door_lantern').id,
-    position: placementWorldPoint(prop, [0, 2.2 * prop.scale, 0]),
-    color: isHearth ? '#ff9d47' : '#ffd28a',
-    radius: isHearth ? 16 : 11,
-    intensity: isHearth ? 62 : 38,
-    shadow: true,
-    ...(isHearth ? { flicker: 0.08 } : {}),
   };
 };

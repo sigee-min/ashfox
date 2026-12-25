@@ -1,56 +1,56 @@
-import { type BatchDraft, BatchStore, type MeshCtx, type NonFullScratch, pushQuad } from './batch';
-import { computeFaceShade, type MutableFaceShadeInfo } from './lightBake';
+import { type BatchDraft,BatchStore,type MeshCtx,type NonFullScratch,pushQuad } from './batch';
+import { computeFaceShade,type MutableFaceShadeInfo } from './lightBake';
 import { packGreedyMesh } from './atlasPack';
 import {
-  buildTileTable,
-  collectPropInstances,
-  copySpanColors,
-  createShapeLookup,
-  emitBoxSpecFaces,
-  ensureSliceScratch,
-  samePerpNeighbors,
-  shiftInstanceOriginY,
-  type SliceDims,
-  sliceDimsFor,
-  sliceRowStart,
-  type SliceScratch,
-  type TileTable,
-  writeSliceBounds,
-  writeSpanColors,
+buildTileTable,
+collectPropInstances,
+copySpanColors,
+createShapeLookup,
+emitBoxSpecFaces,
+ensureSliceScratch,
+samePerpNeighbors,
+shiftInstanceOriginY,
+type SliceDims,
+sliceDimsFor,
+sliceRowStart,
+type SliceScratch,
+type TileTable,
+writeSliceBounds,
+writeSpanColors,
 } from './greedyMask';
-import { emitCulledGridShape, type EmitCulledQuadFn } from './culledShape';
+import { emitCulledGridShape,type EmitCulledQuadFn } from './culledShape';
 import { consumeGreedyRectangle } from '../../../math/greedyRectangle';
 import type { CompiledModel } from '../../../model/compiled';
 import { type CubeFaceDirection } from '../../../model/scene';
 import type { TextureAsset } from '../../../model/texture';
 import type { AshfoxBlockSettings } from '../../../settings/index';
 import type {
-  GableCellKey,
-  StructureBakedMesh,
-  StructureGrid,
-  StructureLightingField,
+GableCellKey,
+StructureBakedMesh,
+StructureGrid,
+StructureLightingField,
 } from '../contract';
 import { emitInteriorBakedMeshes } from '../interior/mesh';
 import { buildWindowCoverage } from '../interior/glazing';
 import {
-  cacheBlockState,
-  writeQuadUv,
-  writeQuadUvRotated,
-  type CachedBlockState,
+cacheBlockState,
+writeQuadUv,
+writeQuadUvRotated,
+type CachedBlockState,
 } from './atlasTiles';
 import { FACE_BASIS } from './lighting';
 import { DIRS6 } from '../spatial';
 import {
-  describeBlockState,
-  isGlazedPane,
-  isInteriorVoxelDescriptor,
-  type BlockDescriptor,
+describeBlockState,
+isGlazedPane,
+isInteriorVoxelDescriptor,
+type BlockDescriptor,
 } from '../tiles';
 import { emitVoxelFoliageBatch } from './foliageBatch';
-import { emitArchitecturalTrims, resolveStructureTrimProfile } from '../trim/gableTruss';
+import { emitArchitecturalTrims,resolveStructureTrimProfile } from '../trim/gableTruss';
 import type { StructureTrimOptions } from '../trim/profile';
-import { surfaceIndex, type SurfaceCatalog } from '../../surface/surfaceLookup';
-import { hasMasonryCapSurface, masonryCapTileId } from '../../../textures/surface/materials/shared';
+import { surfaceIndex,type SurfaceCatalog } from '../../surface/surfaceLookup';
+import { hasMasonryCapSurface,masonryCapTileId } from '../../../textures/surface/materials/shared';
 
 const isFaceCulled = (
   g: GreedyState,
@@ -514,13 +514,6 @@ const draftWithCaps = (
     ...(articulatedGables.size > 0 ? { articulatedGables: [...articulatedGables].sort() } : {}),
   };
 };
-
-export const buildStructureDraft = (
-  grid: StructureGrid,
-  lighting: StructureLightingField,
-  customModels: Readonly<Record<string, CompiledModel>>,
-  options?: StructureDraftOptions,
-) => draftWithCaps(grid, lighting, customModels, options);
 
 export const buildStructureBakedMesh = (
   catalog: SurfaceCatalog,

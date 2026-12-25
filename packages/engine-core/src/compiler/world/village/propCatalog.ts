@@ -1,8 +1,7 @@
 import type { PlacementGeometry } from '../placementShape';
 import { type ResidentPursuit } from './lifeTypes';
-import { TREE_SCALE_TIERS } from '../treeCatalog';
 import type { Vec3 } from '../../../model/identity';
-import type { RecordRegistry, RecordEntry } from '../../../project/stdlib/records';
+import type { RecordRegistry,RecordEntry } from '../../../project/stdlib/records';
 import { SourceFailureError } from '../../../project/source/failure';
 
 export interface PropSpec {
@@ -40,7 +39,6 @@ export interface PropSpec {
   readonly modern?: true;
 }
 
-export const BENCH_SEAT = { voxelM: 0.1, layer: 4 } as const;
 export type FixtureCatalog = Readonly<Record<string, PropSpec>>;
 
 const pursuitOf = (stop: RecordEntry<'fixture_stop'>['value']): ResidentPursuit => {
@@ -111,6 +109,3 @@ export const resolveFixtures = (records: RecordRegistry): FixtureCatalog => {
 export const fixtureSpecOf = (fixtures: FixtureCatalog, asset: string): PropSpec | undefined =>
   Object.hasOwn(fixtures, asset) ? fixtures[asset] : undefined;
 
-export const blocksStreetCrown = (spec: PropSpec, scale: number): boolean =>
-  spec.blocksCrown === true ||
-  (spec.structure?.heightM ?? 0) * scale > TREE_SCALE_TIERS.street.minClearanceM;

@@ -1,6 +1,6 @@
-import { WORLD_LIGHT_BAKE } from '../../../../packages/library/sdk/spec/worldManifest';
+import { WORLD_LIGHT_BAKE } from '../../../../packages/library/sdk/spec/lightBake';
 import { createCornerPacking } from './cornerPacking';
-export const cornerPacking = createCornerPacking(WORLD_LIGHT_BAKE);
+const cornerPacking = createCornerPacking(WORLD_LIGHT_BAKE);
 
 type Vec3 = readonly [number, number, number];
 
@@ -44,7 +44,7 @@ export interface VoxelFrame {
   readonly padding: Vec3;
 }
 
-export interface VoxelSampler {
+interface VoxelSampler {
   readonly latticeRgba: (x: number, y: number, z: number, slot: number) => number;
   readonly vertexRgba: (
     vertex: ArrayLike<number>,

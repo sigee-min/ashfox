@@ -11,7 +11,7 @@ import {
 } from '../../../src/project/workspace';
 import { sha256ByteDigest } from '../../../src/provenance/digest';
 import { compileAssetWorkspaceEntry, openAssetProject } from '../../../src';
-import { compileDirectoryWorkspace } from '../../../src/exports/world';
+import { compileDirectoryWorkspace } from '../../../src/exports/workspace';
 import { collectEntryClosure } from '../../../src/project/directory/closure';
 import { readDirectoryWorkspace } from '../../../src/project/directory/read';
 import { buildStandaloneWorkspace } from '../../../src/project/directory/slice';

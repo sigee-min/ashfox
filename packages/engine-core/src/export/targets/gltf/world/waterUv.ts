@@ -1,7 +1,7 @@
 import { WORLD_WATER_TUNING } from '../../../../settings';
 
 /** One ripple tile per this many world metres on every water face (128 px / 8 m = 16 px/m). */
-export const WATER_UV_METRES = WORLD_WATER_TUNING.uvMetres;
+const WATER_UV_METRES = WORLD_WATER_TUNING.uvMetres;
 
 /**
  * World-space planar UVs (metres / WATER_UV_METRES): preserves authored cascade UVs when present,

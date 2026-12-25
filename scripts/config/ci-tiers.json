@@ -33,7 +33,6 @@
     "apps/cli/tests/integration/structbuild.test.ts": [
       "apps/cli/tests/integration/showcaseslice.test.ts"
     ],
-    "apps/cli/tests/integration/world.test.ts": ["apps/cli/tests/integration/worldshot.test.ts"],
     "apps/cli/tests/integration/worldquality.test.ts": [
       "apps/cli/tests/integration/worldshot.test.ts"
     ],
@@ -48,28 +47,11 @@
     ],
     "packages/engine-core/tests/program/lodstructurescale.test.ts": [
       "packages/engine-core/tests/program/lodstructures.test.ts"
-    ],
-    "packages/engine-core/tests/program/towerproxy.test.ts": [
-      "packages/engine-core/tests/program/towerbudget.test.ts"
-    ],
-    "packages/engine-core/tests/program/villagetreesdensity.test.ts": [
-      "packages/engine-core/tests/program/villagetrees.test.ts"
-    ],
-    "packages/engine-core/tests/program/streetwallscale.test.ts": [
-      "packages/engine-core/tests/program/streetwall.test.ts"
-    ],
-    "packages/engine-core/tests/program/worldgltfscale.test.ts": [
-      "packages/engine-core/tests/program/worldchunkbounds.test.ts"
-    ],
-    "packages/engine-core/tests/program/worldlifecities.test.ts": [
-      "packages/engine-core/tests/program/worldlife.test.ts"
     ]
   },
   "heavy": [
     "packages/engine-core/tests/export/gamewire.test.ts",
     "packages/engine-core/tests/export/gamewireBevy.test.ts",
-    "packages/engine-core/tests/program/worldlife.test.ts",
-    "packages/engine-core/tests/program/worldwaterbind.test.ts",
     "packages/engine-core/tests/project/csmworld.test.ts",
     "packages/engine-core/tests/project/sdkatmo.test.ts",
     "packages/engine-core/tests/project/sdkatmobake.test.ts",
@@ -90,16 +72,13 @@
       "apps/cli/tests/integration/multiviewcapture.test.ts",
       "apps/cli/tests/integration/multiviewrender.test.ts",
       "apps/cli/tests/integration/studiorig.test.ts",
-      "apps/cli/tests/integration/world.test.ts",
       "apps/cli/tests/integration/worldquality.test.ts",
       "apps/cli/tests/integration/worldreuse.test.ts",
       "apps/cli/tests/integration/worldweatherframes.test.ts",
       "packages/engine-core/tests/export/atlasbounds.test.ts",
       "packages/engine-core/tests/export/gamewire.test.ts",
       "packages/engine-core/tests/program/particlepass.test.ts",
-      "packages/engine-core/tests/program/perfhardcut.test.ts",
       "packages/engine-core/tests/program/worldparticleview.test.ts",
-      "packages/engine-core/tests/program/worldwaterbind.test.ts",
       "packages/engine-core/tests/project/csmstream.test.ts",
       "packages/engine-core/tests/project/csmworld.test.ts",
       "packages/engine-core/tests/project/csmexposure.test.ts",
@@ -194,12 +173,9 @@
     "apps/cli/tests/integration/visual.test.ts": 32,
     "apps/cli/tests/integration/worldshot.test.ts": 57,
     "packages/asset-build/tests/integration/cachemetadata.test.ts": 65,
-    "packages/asset-build/tests/integration/w19a3.test.ts": 19,
     "packages/asset-build/tests/integration/worldambpack.test.ts": 48,
-    "packages/asset-build/tests/integration/worldatlasreal.test.ts": 7,
     "packages/engine-core/tests/audit/threshold.test.ts": 46,
     "packages/engine-core/tests/export/atlasbounds.test.ts": 21,
-    "packages/engine-core/tests/export/contactLighting.test.ts": 14,
     "packages/engine-core/tests/export/gamewire.test.ts": 7,
     "packages/engine-core/tests/export/gamewireBevy.test.ts": 61,
     "packages/engine-core/tests/export/interiortavern.test.ts": 9,
@@ -219,29 +195,10 @@
     "packages/engine-core/tests/export/structglb.test.ts": 53,
     "packages/engine-core/tests/export/vfxpipe.test.ts": 13,
     "packages/engine-core/tests/program/asset/w19a2.test.ts": 25,
-    "packages/engine-core/tests/program/contactWeathering.test.ts": 2,
-    "packages/engine-core/tests/program/corridors.test.ts": 7,
-    "packages/engine-core/tests/program/directroad.test.ts": 16,
     "packages/engine-core/tests/program/glbbudget.test.ts": 9,
     "packages/engine-core/tests/program/lodstructures.test.ts": 14,
-    "packages/engine-core/tests/program/metrogrid.test.ts": 73,
-    "packages/engine-core/tests/program/pcgartifacts.test.ts": 3,
-    "packages/engine-core/tests/program/pcgcoverage.test.ts": 4,
-    "packages/engine-core/tests/program/pcgregion.test.ts": 2,
-    "packages/engine-core/tests/program/perfhardcut.test.ts": 29,
-    "packages/engine-core/tests/program/sitegrading.test.ts": 10,
-    "packages/engine-core/tests/program/speciesleaves.test.ts": 44,
     "packages/engine-core/tests/program/stdexport/compile.test.ts": 6,
-    "packages/engine-core/tests/program/streetOccupancy.test.ts": 62,
-    "packages/engine-core/tests/program/streetwall.test.ts": 90,
-    "packages/engine-core/tests/program/towerbudget.test.ts": 17,
-    "packages/engine-core/tests/program/treeheight.test.ts": 39,
-    "packages/engine-core/tests/program/treeplacement.test.ts": 2,
-    "packages/engine-core/tests/program/villagetrees.test.ts": 37,
-    "packages/engine-core/tests/program/worldchunkbounds.test.ts": 39,
-    "packages/engine-core/tests/program/worldlife.test.ts": 74,
     "packages/engine-core/tests/program/worldparticleview.test.ts": 2,
-    "packages/engine-core/tests/program/worldwaterbind.test.ts": 29,
     "packages/engine-core/tests/project/cloudRadiance.test.ts": 20,
     "packages/engine-core/tests/project/csmexposure.test.ts": 19,
     "packages/engine-core/tests/project/csmstream.test.ts": 25,

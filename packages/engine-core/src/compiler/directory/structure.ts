@@ -1,66 +1,66 @@
 import { canonicalJsonString } from '../../canonicalJson';
-import type { HookFloorFrame, HookRoomBounds, HooksDocument } from '../../hooks/contract';
-import { buildHooksBoneContext, compileHooksForWorkspaceFile } from '../../hooks/resolve';
+import type { HookFloorFrame,HookRoomBounds,HooksDocument } from '../../hooks/contract';
+import { buildHooksBoneContext,compileHooksForWorkspaceFile } from '../../hooks/resolve';
 import { measureModelParts } from '../../model/collider';
 import type { CompiledModel } from '../../model/compiled';
-import type { DirectoryFile, DirectoryWorkspace } from '../../project/directory/contract';
+import type { DirectoryFile,DirectoryWorkspace } from '../../project/directory/contract';
 import {
-  selectCustomEntry,
-  withStandardAssets,
-  workspaceManifest,
+selectCustomEntry,
+withStandardAssets,
+workspaceManifest,
 } from '../../project/directory/slice';
 import type { AssetSourceParseResult } from '../../project/program/asset/contract';
 import { parseAssetSource } from '../../project/program/asset/parse';
 import type { SourceImport } from '../../project/program/syntax/blockAst';
 import {
-  readProvenanceEntry,
-  sourcesMatch,
-  writeProvenanceEntry,
+readProvenanceEntry,
+sourcesMatch,
+writeProvenanceEntry,
 } from '../../project/source/cache';
 import {
-  parseFailureError,
-  SourceFailureError,
-  workspaceFailures,
+parseFailureError,
+SourceFailureError,
+workspaceFailures,
 } from '../../project/source/failure';
-import { defaultPaths, INDEX_PATH, standardPath } from '../../project/stdlib/defaults';
+import { defaultPaths,INDEX_PATH,standardPath } from '../../project/stdlib/defaults';
 import { createRecordScope } from '../../project/stdlib/records';
 import {
-  parseStructureSource,
-  StructureInputError,
-  type StructureSourceUnit,
+parseStructureSource,
+StructureInputError,
+type StructureSourceUnit,
 } from '../../project/structure';
-import { DEFAULT_ASHFOX_SETTINGS, type AshfoxBlockSettings } from '../../settings';
+import { DEFAULT_ASHFOX_SETTINGS,type AshfoxBlockSettings } from '../../settings';
 import {
-  assetProfileId,
-  buildAssetProfile,
-  createPropMeasure,
-  FootprintBudget,
+assetProfileId,
+buildAssetProfile,
+createPropMeasure,
+FootprintBudget,
 } from '../assets/assetProfile';
 import { compileAssetWorkspaceEntry } from '../program/asset/compile';
 import {
-  compileStructureDesignVariants,
-  compileStructureUnits,
-  type StructureAuditEvaluator,
-  type StructureProduct,
+compileStructureDesignVariants,
+compileStructureUnits,
+type StructureAuditEvaluator,
+type StructureProduct,
 } from '../structure';
-import { qualifyCustomAssetKey, type StructureGrid } from '../structure/contract';
+import { qualifyCustomAssetKey,type StructureGrid } from '../structure/contract';
 import { resolveStructureCatalog } from '../structure/tiles';
-import { assetImportResolver, ImportDepth } from './imports';
+import { assetImportResolver,ImportDepth } from './imports';
 import {
-  buildModuleAliasMap,
-  collectHookModuleClosure,
-  countNonEmptySourceLines,
-  hookSourceFailure,
-  readTopKind,
-  readUnit,
-  resolveCachedImport,
-  resolveDirectoryHooks,
-  type CachedCustomModel,
-  type FilesByPath,
-  type StructureCache,
+buildModuleAliasMap,
+collectHookModuleClosure,
+countNonEmptySourceLines,
+hookSourceFailure,
+readTopKind,
+readUnit,
+resolveCachedImport,
+resolveDirectoryHooks,
+type CachedCustomModel,
+type FilesByPath,
+type StructureCache,
 } from './units';
 
-export const resolveStructureImportPath = assetImportResolver(
+const resolveStructureImportPath = assetImportResolver(
   'structure.import',
   StructureInputError,
 );
@@ -157,7 +157,7 @@ const compileImportedModel = (
   );
 };
 
-export interface StructureGraphOptions {
+interface StructureGraphOptions {
   readonly rootUnit?: StructureSourceUnit;
   readonly cache?: Partial<
     Pick<StructureCache, 'structureUnits' | 'topKinds' | 'assetUnits' | 'customModels'>
@@ -167,7 +167,7 @@ export interface StructureGraphOptions {
   readonly onMissing?: (owner: string, imp: SourceImport) => never;
 }
 
-export const collectStructureGraph = (
+const collectStructureGraph = (
   entryPath: string,
   readSource: (path: string) => string | undefined,
   packages: DirectoryWorkspace['packages'],

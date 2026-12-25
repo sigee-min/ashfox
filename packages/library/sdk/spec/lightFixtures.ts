@@ -56,17 +56,3 @@ export const WORLD_POINT_LIGHT = Object.freeze({
   viewStart: -0.25,
   viewEnd: 0.5,
 });
-
-/** Canonical proportions for lowering open metal lattice cages around recessed emissive cores. */
-export const WORLD_LATTICE_FIXTURE = Object.freeze({
-  roles: Object.freeze(['street_lamp', 'door_lantern'] as const),
-  postRatio: 0.1,
-  railRatio: 0.09,
-  coreInsetRatio: 0.18,
-  coreHeightRatio: 0.62,
-  minApertureRatio: 0.4,
-  lod2CoreScale: 1.18,
-});
-
-export const isLatticeFixtureRole = (fixture: string | undefined): boolean =>
-  fixture !== undefined && (WORLD_LATTICE_FIXTURE.roles as readonly string[]).includes(fixture);

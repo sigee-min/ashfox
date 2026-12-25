@@ -1,9 +1,6 @@
 import { MeshoptEncoder } from 'meshoptimizer';
 import { compressGltfWithMeshoptSync } from '../../src/export/targets/gltf/mesh/meshopt';
-import {
-  WORLD_LIGHT_ST_ATTRIBUTE,
-  WORLD_SKY_EDGE_ATTRIBUTE,
-} from '../../../library/sdk/spec/worldManifest';
+import { WORLD_LIGHT_ST_ATTRIBUTE, WORLD_SKY_EDGE_ATTRIBUTE } from '../../../library/sdk/spec/lightBake';
 
 import assert from 'node:assert/strict';
 import type { CompiledGltf } from '../../src/export/targets/gltf/contract';

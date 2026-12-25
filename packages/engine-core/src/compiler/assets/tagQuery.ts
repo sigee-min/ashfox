@@ -1,9 +1,9 @@
-import { compareText, damerauLevenshtein, fnv1a32 } from '@ashfox/internal-contracts';
+import { compareText,damerauLevenshtein,fnv1a32 } from '@ashfox/internal-contracts';
 import type { AssetProfile } from './contract';
 
 import type { TagQuery } from '../../project/program/syntax/tagQuery';
 export type { TagQuery } from '../../project/program/syntax/tagQuery';
-export interface AssetCandidate {
+interface AssetCandidate {
   readonly profile: AssetProfile;
   readonly weight: number;
 }
@@ -25,8 +25,8 @@ type AssetPick =
 const MAX_TAG_DISTANCE_CELLS = 1_000_000;
 
 import {
-  normalizeTags as normalize,
-  matchesTags as matches,
+normalizeTags as normalize,
+matchesTags as matches,
 } from '../../project/program/syntax/tagQuery';
 export { tagMatcher } from '../../project/program/syntax/tagQuery';
 const candidateTags = (pool: readonly AssetCandidate[], rows: number) => {

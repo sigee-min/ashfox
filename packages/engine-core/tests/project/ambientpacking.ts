@@ -1,10 +1,8 @@
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
 import { WORLD_AMBIENT_TUNING as tuning } from '../../../library/sdk/spec/ambient';
-import {
-  readWorldManifest,
-  type WorldAmbientEmitter,
-} from '../../../library/sdk/spec/worldManifest';
+import { type WorldAmbientEmitter } from '../../../library/sdk/spec/ambient';
+import { readWorldManifest } from '../../../library/sdk/spec/worldManifest';
 import { createWorldParticlesController } from '../../../library/sdk/three/adapters/v185';
 import { ALL_STD_PRESETS } from '../support/worldparticles';
 import { WORLD_WIRE_FIXTURE } from './worldwirefix';

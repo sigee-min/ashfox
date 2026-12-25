@@ -1,14 +1,14 @@
 import type { CompiledModel } from '../../model/compiled';
-import { projectCardinalBasis, type Vec3 } from '../../model/identity';
-import { buildParentChain, localCorners, restPoint } from '../../model/measurement/geometry';
+import { projectCardinalBasis,type Vec3 } from '../../model/identity';
+import { buildParentChain,localCorners,restPoint } from '../../model/measurement/geometry';
 import type { SceneNode } from '../../model/scene';
 import { compiledModelToProjectDocument } from '../../project/create';
 import { effectivelyVisibleSceneNodeIds } from '../../sceneVisibility';
-import { contactBounds, type PlacementGeometry, type PlacementPart } from './placementShape';
+import { contactBounds,type PlacementGeometry,type PlacementPart } from './placementShape';
 
 type Basis = ReturnType<typeof projectCardinalBasis>;
 const south = projectCardinalBasis('south');
-export const fixtureVector = (
+const fixtureVector = (
   vector: ArrayLike<number>,
   offset: number,
   basis: Basis,

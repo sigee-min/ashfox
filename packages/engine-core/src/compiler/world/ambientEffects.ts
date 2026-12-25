@@ -9,7 +9,7 @@ import {
   type WorldAmbientPreset,
   type WorldAmbientPresetMap,
 } from '../../../../../packages/library/sdk/spec/ambient';
-import type { WorldAmbientEmitter } from '../../../../../packages/library/sdk/spec/worldManifest';
+import type { WorldAmbientEmitter } from '../../../../../packages/library/sdk/spec/ambient';
 import type { Vec3 } from '../../model/identity';
 import { type RecordScope, type RecordEntry } from '../../project/stdlib/records';
 import { failWorld } from '../../project/world/failure';

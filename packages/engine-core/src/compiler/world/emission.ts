@@ -1,13 +1,13 @@
 import { round2 } from '@ashfox/internal-contracts';
-import { hexToLinearRgb, linearRgbToHex } from '../../project/program/syntax/emission';
+import { hexToLinearRgb,linearRgbToHex } from '../../project/program/syntax/emission';
 import {
-  WORLD_POINT_LIGHT,
-  type WorldLightEnclosure,
-  type WorldLightFixture,
+WORLD_POINT_LIGHT,
+type WorldLightEnclosure,
+type WorldLightFixture,
 } from '../../../../library/sdk/spec/lightFixtures';
 import { HEARTH_LIGHT_KIND } from '../structure/mesh/lighting';
 
-export interface WorldNightLight {
+interface WorldNightLight {
   readonly id: string;
   readonly sourceKind: 'building' | 'poi' | 'landmark' | 'cave';
   readonly fixture: WorldLightFixture;
@@ -85,7 +85,7 @@ const inferLightShadow = (light: WorldNightLight): boolean => {
  * resolves unspecified shadow eligibility from physical emitter and enclosure data, deduplicates
  * quantized building mount keys, and returns a deterministic order invariant to input ordering.
  */
-export const canonicalizeWorldLights = (
+const canonicalizeWorldLights = (
   lights: readonly WorldNightLight[],
 ): readonly WorldNightLight[] => {
   const byId = new Map<string, WorldNightLight>();

@@ -127,33 +127,3 @@ export const pushQuadDepth = (
   buf.depth?.push(d0, d1, d2, d3);
 };
 
-/** Appends four VEC3 `(crestMask, fallMask, impactMask)` tuples matching quad corner order. */
-export const pushQuadCascade = (
-  buf: GreedyMeshBuffers,
-  c0: readonly [number, number, number],
-  c1: readonly [number, number, number],
-  c2: readonly [number, number, number],
-  c3: readonly [number, number, number],
-): void => {
-  buf.cascade?.push(...c0, ...c1, ...c2, ...c3);
-};
-
-/** Appends one cascade manifold quad with flow UV1, 0.55m depth, and top/bottom cascade masks. */
-export const pushCascadeWaterQuad = (
-  buf: GreedyMeshBuffers,
-  p0: readonly [number, number, number],
-  p1: readonly [number, number, number],
-  p2: readonly [number, number, number],
-  p3: readonly [number, number, number],
-  n: readonly [number, number, number],
-  uvs: readonly [number, number, number, number, number, number, number, number],
-  flow: readonly [number, number],
-  c0: readonly [number, number, number],
-  c1: readonly [number, number, number],
-): void => {
-  pushQuadFlat(buf, [...p0, ...p1, ...p2, ...p3], n, uvs);
-  buf.uv1?.push(flow[0], flow[1], flow[0], flow[1], flow[0], flow[1], flow[0], flow[1]);
-  const d = packWaterDepth(0.55, 0);
-  pushQuadDepth(buf, d, d, d, d);
-  pushQuadCascade(buf, c0, c0, c1, c1);
-};

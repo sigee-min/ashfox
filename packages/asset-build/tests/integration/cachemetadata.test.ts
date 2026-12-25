@@ -8,7 +8,7 @@ import {
   type CompiledBundle,
 } from '@ashfox/asset-build';
 import type { AshfoxSettingsOverride } from '@ashfox/engine-core/exports/nonWorld';
-import { compileDirectoryWorkspace } from '@ashfox/engine-core/exports/world';
+import { compileDirectoryWorkspace } from '@ashfox/engine-core/exports/workspace';
 import { planWorkspaceExecution } from '../../src/node/entryPlan';
 import { digest, json } from '../../src/shared/digest';
 import { fixture } from './support/cachefixture';

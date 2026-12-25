@@ -1,5 +1,4 @@
 import {
-  ambienceReverbAssetId,
   compileAmbienceSoundAssets,
 } from '../../src/compiler/world/ambienceAssets';
 import {
@@ -81,6 +80,6 @@ function renderWire(presets: WorldAmbienceWire['presets']): WorldAmbienceWire {
         space: 'timber_room',
       },
     ],
-    reverb: { timber_room: ambienceReverbAssetId('timber_room') },
+    reverb: { timber_room: 'ambience/reverb/timber_room' },
   };
 }

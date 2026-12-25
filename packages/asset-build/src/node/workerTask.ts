@@ -15,8 +15,8 @@ import {
   replyNonWorldByteViews,
   startEntryPoolWorker,
   type EntryWorkerTaskInput,
-  type EntryWorkerTaskResult,
   type NonWorldWorkerTaskInput,
+  type NonWorldWorkerTaskResult,
   type TargetExportSpec,
   type TargetOutput,
 } from './workerCore';
@@ -30,21 +30,14 @@ import {
 import { registerPoolWorkerPath } from './workerPool';
 import { runBuildVfxTask } from './workerVfx';
 import { runBuildWorldTask } from './workerWorld';
-import {
-  runBuildWorldChunkTask,
-  type BuildWorldChunkInput,
-  type BuildWorldChunkOutput,
-} from './worldChunkTask';
-import { runBuildWorldNpcSidecarTask } from './worldImports';
 
 if (!isMainThread) {
   void waitForMeshoptEncoder();
 }
 
 export type { TargetExportSpec, TargetOutput };
-type WorkerTaskInput = EntryWorkerTaskInput | BuildWorldChunkInput | RegionalTileTask | GroundTask;
-type WorkerTaskResult =
-  EntryWorkerTaskResult | BuildWorldChunkOutput | RegionalTileReply | GroundReply;
+type WorkerTaskInput = EntryWorkerTaskInput | RegionalTileTask | GroundTask;
+type WorkerTaskResult = NonWorldWorkerTaskResult | RegionalTileReply | GroundReply;
 
 const runCheckEntryTask = (
   task: Extract<NonWorldWorkerTaskInput, { readonly kind: 'check-entry' }>,
@@ -61,10 +54,8 @@ const TASK_HANDLERS: Record<
   [structureBuild.kind]: structureBuild.run,
   [vfxBuild.kind]: vfxBuild.run,
   'build-world': runBuildWorldTask,
-  'build-world-chunk': runBuildWorldChunkTask,
   'build-regional-tile': runRegionalTileTask,
   'check-regional-ground': runGroundTask,
-  'build-world-npc-sidecar': runBuildWorldNpcSidecarTask,
   [modelBuild.kind]: modelBuild.run,
 };
 
@@ -75,17 +66,6 @@ export const executeWorkerTask = async (task: WorkerTaskInput): Promise<WorkerTa
 
 function* replyByteViews(value: WorkerTaskResult): IterableIterator<Uint8Array> {
   switch (value.kind) {
-    case 'build-world-sidecar':
-      for (const file of value.files) yield file.bytes;
-      return;
-    case 'build-world-chunk':
-      for (const chunk of value.chunks) {
-        yield chunk.draft.binary;
-        yield chunk.heightBinBytes;
-        yield chunk.navBinBytes;
-        if (chunk.subBinBytes) yield chunk.subBinBytes;
-      }
-      return;
     case 'check-regional-ground':
       return;
     case 'build-regional-tile':
@@ -109,5 +89,5 @@ if (__filename !== '[worker eval]') registerPoolWorkerPath(__filename);
 
 registerFullBuildExecutor({
   workerModulePath: __filename,
-  executeWorkerTask: (task) => executeWorkerTask(task) as Promise<EntryWorkerTaskResult>,
+  executeWorkerTask: (task) => executeWorkerTask(task) as Promise<NonWorldWorkerTaskResult>,
 });

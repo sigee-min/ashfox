@@ -309,11 +309,6 @@ const collapseStructureShellAndInterior = (
   };
 };
 
-type StructureExportScope = 'full' | 'exterior' | 'interior';
-
-const hasActiveBatches = (batches: readonly StructureBakedBatch[]): boolean =>
-  batches.some((b) => b.indices.length > 0 && b.positions.length > 0);
-
 const emitStructureSceneGraph = (
   productId: string,
   {
@@ -324,37 +319,26 @@ const emitStructureSceneGraph = (
   propGroups: ReturnType<typeof partitionStructureProps>['propGroups'],
   modelTexRemap: ReadonlyMap<CompiledModel, ReadonlyMap<string, string>>,
   ctx: GltfBuildCtx,
-  scope: StructureExportScope,
 ) => {
   const meshes: GltfMesh[] = [];
-  const nodes: GltfNode[] = [
-    scope === 'exterior'
-      ? { name: productId, extras: { ashfoxRole: 'structure_shell', ashfoxCastShadow: true } }
-      : { name: productId },
-  ];
+  const nodes: GltfNode[] = [{ name: productId }];
   const children: number[] = [];
-  if (scope !== 'interior') {
-    emitStaticMesh(productId, shellBatches, ctx, meshes, nodes, children, true);
-  }
-  let customBounds: ReadonlyMap<string, PositionBounds> = new Map();
-  if (scope !== 'exterior') {
-    const propChildren: number[] = [];
-    emitStaticMesh(productId + '_interior', interiorBatches, ctx, meshes, nodes, propChildren);
-    emitStaticMesh(productId + '_furniture', furnitureBatches, ctx, meshes, nodes, propChildren);
-    const props = appendCustomInstances(
-      propGroups,
-      modelTexRemap,
-      ctx,
-      meshes,
-      nodes,
-      propChildren,
-    );
-    attachInteriorPropsNode(productId, nodes, children, propChildren);
-    ctx.usesGpuInstancing = props.usesGpuInstancing;
-    customBounds = props.customBounds;
-  }
+  emitStaticMesh(productId, shellBatches, ctx, meshes, nodes, children, true);
+  const propChildren: number[] = [];
+  emitStaticMesh(productId + '_interior', interiorBatches, ctx, meshes, nodes, propChildren);
+  emitStaticMesh(productId + '_furniture', furnitureBatches, ctx, meshes, nodes, propChildren);
+  const props = appendCustomInstances(
+    propGroups,
+    modelTexRemap,
+    ctx,
+    meshes,
+    nodes,
+    propChildren,
+  );
+  attachInteriorPropsNode(productId, nodes, children, propChildren);
+  ctx.usesGpuInstancing = props.usesGpuInstancing;
   if (children.length > 0) nodes[0]!.children = children;
-  return { meshes, nodes, customBounds };
+  return { meshes, nodes, customBounds: props.customBounds };
 };
 
 const bindStructureTextures = (
@@ -379,35 +363,20 @@ const bindStructureTextures = (
   };
 };
 
-const prepareStructureRenderData = (product: StructureProduct, includeLods: boolean) => {
+/** Builds a glTF document, binary buffer, and texture map for a compiled structure product. */
+const buildStructureGltf = (
+  product: StructureProduct,
+  options: { readonly includeLods?: boolean } = {},
+): BuiltStructureGltf => {
+  const includeLods = options.includeLods !== false;
   const { textures: rawTextures, modelTexRemap } = collectUsedTextures(product);
   const partition = partitionStructureProps(product, modelTexRemap, rawTextures, includeLods);
   const collapsed = collapseStructureShellAndInterior(product, rawTextures, partition);
-  return { modelTexRemap, partition, collapsed };
-};
-
-const emitStructurePart = (
-  product: StructureProduct,
-  prepared: ReturnType<typeof prepareStructureRenderData>,
-  scope: StructureExportScope,
-  includeLods: boolean,
-): BuiltStructureGltf | null => {
-  const { modelTexRemap, partition, collapsed } = prepared;
-  const includeExterior = scope !== 'interior';
-  const includeInterior = scope !== 'exterior';
-  const propGroups = includeInterior ? partition.propGroups : [];
-  if (
-    scope === 'interior' &&
-    !hasActiveBatches(collapsed.interiorBatches) &&
-    !hasActiveBatches(collapsed.furnitureBatches) &&
-    propGroups.length === 0
-  ) {
-    return null;
-  }
+  const { propGroups } = partition;
   const batches = [
-    ...(includeExterior ? collapsed.shellBatches : []),
-    ...(includeInterior ? collapsed.interiorBatches : []),
-    ...(includeInterior ? collapsed.furnitureBatches : []),
+    ...collapsed.shellBatches,
+    ...collapsed.interiorBatches,
+    ...collapsed.furnitureBatches,
   ];
   const writer = new GltfBinaryWriter({ deferVertexCache: true });
   const ordered = collectOrderedStructureTextures(
@@ -424,78 +393,30 @@ const emitStructurePart = (
     prepareStructureLightBake(product),
     structureFaceSampler(product),
   );
-  const scene = emitStructureSceneGraph(
-    product.id,
-    collapsed,
-    propGroups,
-    modelTexRemap,
+  const scene = emitStructureSceneGraph(product.id, collapsed, propGroups, modelTexRemap, ctx);
+  const { additionalTextures, ...compiled } = finalizeBuiltStructureGltf(
+    product,
     ctx,
-    scope,
+    scene.nodes,
+    scene.meshes,
+    ordered,
+    enc.images,
+    enc.samplers,
+    enc.gltfTextures,
+    scene.customBounds,
+    includeLods,
+    partition.bakedLod1Prims,
+    collectLod1PropTex(partition.bakedLod1Prims),
   );
-  if (scope === 'interior' && !scene.nodes[0]?.children?.length) return null;
-  const compiledResult =
-    scope === 'interior'
-      ? {
-          ...ctx.writer.assembleDocument({
-            name: product.id,
-            nodes: scene.nodes,
-            meshes: scene.meshes,
-            ...(ordered.length > 0
-              ? {
-                  images: enc.images,
-                  samplers: enc.samplers,
-                  textures: enc.gltfTextures,
-                  materials: ctx.matReg.materials,
-                }
-              : {}),
-            usesTextureTransform: ctx.matReg.usesTextureTransform,
-            usesGpuInstancing: ctx.usesGpuInstancing,
-          }),
-          additionalTextures: new Map<number, TextureAsset>(),
-        }
-      : finalizeBuiltStructureGltf(
-          product,
-          ctx,
-          scene.nodes,
-          scene.meshes,
-          ordered,
-          enc.images,
-          enc.samplers,
-          enc.gltfTextures,
-          scene.customBounds,
-          includeLods,
-          partition.bakedLod1Prims,
-          collectLod1PropTex(partition.bakedLod1Prims),
-        );
-  const { additionalTextures, ...compiled } = compiledResult;
   const sources = new Map(additionalTextures);
   for (const texture of ordered) sources.set(enc.texIndexById.get(texture.id)!, texture);
   return bindStructureTextures(compiled, sources);
-};
-
-/** Builds a glTF document, binary buffer, and texture map for a compiled structure product. */
-const buildStructureGltf = (
-  product: StructureProduct,
-  options: { readonly includeLods?: boolean } = {},
-): BuiltStructureGltf => {
-  const includeLods = options.includeLods !== false;
-  return emitStructurePart(
-    product,
-    prepareStructureRenderData(product, includeLods),
-    'full',
-    includeLods,
-  )!;
 };
 
 interface StructureGltfOptions {
   readonly includeLods?: boolean;
   readonly camera?: ResolvedCamera;
   readonly look?: ResolvedLook;
-}
-
-export interface StructureGlbParts {
-  readonly exterior: Uint8Array;
-  readonly interior?: Uint8Array;
 }
 
 /** Source identity of one structure entry; the engine derives the rest of its lineage. */
@@ -506,63 +427,15 @@ export interface StructureBuildSource {
   readonly closureHash: Sha256Digest;
 }
 
-const finalizeBuiltPart = (
-  compiled: CompiledGltf,
-  options: StructureGltfOptions,
-  withExtras: boolean,
-): Uint8Array =>
-  finalizeGlbSync({
-    ...compiled,
-    document: withExtras
-      ? withLookExtras(withCameraExtras(compiled.document, options.camera), options.look)
-      : compiled.document,
-  });
-
 export const buildStructureGlbBytes = (
   product: StructureProduct,
   options: StructureGltfOptions = {},
 ): Uint8Array => {
   const { compiled } = buildStructureGltf(product, { includeLods: options.includeLods });
-  return finalizeBuiltPart(compiled, options, true);
-};
-
-/** Emits keyed exterior and optional interior GLBs directly from typed nodes before serialization. */
-export const buildStructureGlbParts = (
-  product: StructureProduct,
-  options: StructureGltfOptions = {},
-): StructureGlbParts => {
-  const includeLods = options.includeLods !== false;
-  const prepared = prepareStructureRenderData(product, includeLods);
-  const exterior = emitStructurePart(product, prepared, 'exterior', includeLods)!;
-  const interior = emitStructurePart(product, prepared, 'interior', false);
-  return {
-    exterior: finalizeBuiltPart(exterior.compiled, options, true),
-    ...(interior ? { interior: finalizeBuiltPart(interior.compiled, options, false) } : {}),
-  };
-};
-
-/** Emits meshopt-compressed exterior and optional interior GLBs directly from typed nodes. */
-export const exportStructureGlbParts = async (
-  product: StructureProduct,
-  options: StructureGltfOptions = {},
-): Promise<StructureGlbParts> => {
-  await waitForMeshoptEncoder();
-  const includeLods = options.includeLods !== false;
-  const prepared = prepareStructureRenderData(product, includeLods);
-  const exterior = emitStructurePart(product, prepared, 'exterior', includeLods)!;
-  const interior = emitStructurePart(product, prepared, 'interior', false);
-  return {
-    exterior: finalizeBuiltPart(await compressGltfWithMeshopt(exterior.compiled), options, true),
-    ...(interior
-      ? {
-          interior: finalizeBuiltPart(
-            await compressGltfWithMeshopt(interior.compiled),
-            options,
-            false,
-          ),
-        }
-      : {}),
-  };
+  return finalizeGlbSync({
+    ...compiled,
+    document: withLookExtras(withCameraExtras(compiled.document, options.camera), options.look),
+  });
 };
 
 const assertMatchingAliases = (

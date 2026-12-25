@@ -4,15 +4,13 @@ import {
   buildStructureGlbBytes,
   compileStructureUnits,
   parseStructureSource,
-  parseWorldSource,
 } from '../../src';
-import type { WorldStructureRef } from '../../src/compiler/world/contract';
 import { buildStructureBakedMesh } from '../../src/compiler/structure/mesh/greedyMesh';
 import { collectInteriorLights } from '../../src/compiler/structure/meta/playable';
 import { assertValidGlb, parseGlb, parseGlbJson, readAccessor } from '../support/glb';
 import { meshVertCount, testShowcaseInteriorsInGlb } from '../support/interiorglb';
 import { compileDirectoryWorkspace } from '../support/camera';
-import { compileWithStdLook, testStructureCatalog } from '../support/look';
+import { testStructureCatalog } from '../support/look';
 import { registerTest } from '../support/pending';
 import { compileTestModels } from '../support/propbundle';
 import {
@@ -20,7 +18,6 @@ import {
   loadStdLibsCached,
   showcaseEntryNames,
 } from '../support/showcasecache';
-import { shelter, testWorldTrees, VILLAGE_TREE_IMPORTS, worldStructures } from '../support/world';
 
 const testOrthogonalShellAndLosslessInteriorSplit = async (): Promise<void> => {
   const models = compileTestModels(['village_wall', 'wall_lantern']);
@@ -79,40 +76,6 @@ structure cozy_hall {
   const intChildren = (intGroup.children ?? []).map((idx) => docProps.nodes[idx]!);
   assert.ok(intChildren.some((c) => c.extensions?.EXT_mesh_gpu_instancing !== undefined));
   await assertValidGlb(glbProps, 'cozy_hall', { allowWarnings: false });
-};
-
-const testInfillCatalogKeyAndBasements = (): void => {
-  const unit = parseWorldSource(
-    `ashfox 1
-world alias_hamlet {
-${VILLAGE_TREE_IMPORTS}
-  import "../structures/thatch_cottage.ashfox" as cottage_alias;
-  terrain { size = 128u; chunk_size = 64u; seed = 5; hydrology { rivers = 0; lakes = false; } }
-  region vale { landform = continent; at = (0, 0); radius = 120; elevation = 12; climate = temperate; blend = 10; }
-  settlement hamlet { at = (0, 0); radius = 30; safe_zone = 32; tier = hamlet; flatten { falloff_radius = 6; elevation = 12; } buildings { cottage_alias as first; } }
-}`,
-    'alias_hamlet.ashfox',
-  );
-  const catalog = worldStructures(unit, {
-    'structures/thatch_cottage.ashfox': shelter('thatch_cottage', 6, 6, 6, 'dwelling'),
-  });
-  const ref: WorldStructureRef = {
-    ...catalog.get('cottage_alias')!,
-    subterraneanVolumes: [{ id: 'cellar_0', min: [-2, -4, -2], max: [2, 0, 2] }],
-    subterraneanSockets: [{ id: 'cellar_door', position: [0, -3, 2], normal: [0, 0, 1] }],
-  };
-  const { settlements, structures } = compileWithStdLook(unit, {
-    trees: testWorldTrees(unit),
-    structures: new Map([['cottage_alias', ref]]),
-    file: 'alias_hamlet.ashfox',
-  });
-  const infill = settlements[0]!.placements.filter((p) => p.alias.startsWith('lot_'));
-  assert.ok(infill.length > 0);
-  for (const p of infill) {
-    assert.equal(p.structure, ref.id);
-    assert.ok(structures?.[p.structure]);
-    assert.equal(p.subterraneanVolumes?.[0]?.minY, p.padElevation - 4);
-  }
 };
 
 const DRAPERY_CHOICES = ['windows', 'doors', 'ceiling_span', 'wall', 'shelf'] as const;
@@ -494,7 +457,6 @@ registerTest(
     testLoadsAndRecords();
     await testOrthogonalShellAndLosslessInteriorSplit();
     await testShowcaseInteriorsInGlb(showcaseEntryNames('structures'));
-    testInfillCatalogKeyAndBasements();
     console.log('structure lossless interior split tests ok');
   })(),
 );

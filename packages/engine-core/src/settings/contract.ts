@@ -2,7 +2,7 @@ import { deepFreeze } from '../immutable';
 import type { SurfaceTilePx } from '../../../../packages/library/sdk/spec/surface';
 
 export type TerrainTilePx = SurfaceTilePx;
-export const WORLD_VILLAGE_DRESSINGS = ['low', 'medium', 'high'] as const;
+const WORLD_VILLAGE_DRESSINGS = ['low', 'medium', 'high'] as const;
 export type VillageDressingLevel = (typeof WORLD_VILLAGE_DRESSINGS)[number];
 
 export interface AshfoxBlockSettings {

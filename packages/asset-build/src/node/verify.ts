@@ -3,7 +3,6 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import {
   WORLD_HOSTED_MAX_FILE_BYTES,
-  type WorldDeliveryLayout,
 } from '../../../library/sdk/spec/worldDelivery';
 import type { Catalog, Receipt } from '../bundle/contract';
 import {
@@ -45,7 +44,8 @@ const readValidatedReceipt = (
 };
 
 export interface VerifyBundleOptions {
-  readonly expectedWorldDeliveryLayout?: WorldDeliveryLayout;
+  /** Holds every file to the limit of the public host. */
+  readonly hosted?: boolean;
 }
 
 /** Verify a bundle directory against its expected content hash, receipt, and catalog. */
@@ -54,13 +54,12 @@ export const verifyBundle = (
   hash: string,
   options?: VerifyBundleOptions,
 ): { receipt: Receipt; catalog: Catalog } => {
-  const expectedLayout = options?.expectedWorldDeliveryLayout ?? 'portable';
   noLinks(directory);
   if (!isHash(hash)) return fail('Invalid bundle hash');
   const r = readValidatedReceipt(directory, hash);
   const fileCache = new Map<string, Buffer>();
   const { names, fileRecords } = verifyReceiptFiles(directory, r.files as unknown[], fileCache);
-  if (expectedLayout === 'hosted') {
+  if (options?.hosted) {
     for (const file of fileRecords) {
       if (file.byteLength > WORLD_HOSTED_MAX_FILE_BYTES) {
         fail(`Hosted bundle file exceeds Pages cap: ${file.path} (${file.byteLength} bytes)`);

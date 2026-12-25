@@ -12,7 +12,7 @@ import type { StructureShapeGrid } from '../../../../../compiler/world/regional'
 import { contentOf } from '../../../../../compiler/world/regional/lookup';
 import { measureObject } from '../../../../../compiler/world/regional/measure';
 import type { CompiledModel } from '../../../../../model/compiled';
-import type { WorldAtmosphereWire } from '../../../../../../../library/sdk/spec/worldManifest';
+import type { WorldAtmosphereWire } from '../../../../../../../library/sdk/spec/lookWire';
 import { blockKind, createCellTable, LAMP_EXTENT_M } from './cells';
 import type { ArrayPixels } from './arrays';
 import { gridStacks } from './spans';

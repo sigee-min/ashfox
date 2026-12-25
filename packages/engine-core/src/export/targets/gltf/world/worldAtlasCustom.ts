@@ -1,23 +1,23 @@
-import { clamp01, crc32 } from '@ashfox/internal-contracts';
+import { clamp01,crc32 } from '@ashfox/internal-contracts';
 import type { WorldSurface } from '../../../../compiler/surface/surfaces';
-import { resolveSurfaceDescriptor, resolveSurfaceTile } from '../../../../compiler/surface/layer';
+import { resolveSurfaceDescriptor,resolveSurfaceTile } from '../../../../compiler/surface/layer';
 import {
-  DEFAULT_ASHFOX_SETTINGS,
-  resolveSettings,
-  type AshfoxSettingsOverride,
+DEFAULT_ASHFOX_SETTINGS,
+resolveSettings,
+type AshfoxSettingsOverride,
 } from '../../../../settings';
 import { MAX_SURFACE_TILE_PX } from '../../../../../../../packages/library/sdk/spec/surface';
 import { assertSurfaceTilePx } from '../../../../textures/surface/pbrPack';
-import { baseTileId, isMasonryCapTile } from '../../../../textures/surface/materials/shared';
-import { tileSurfaceNormals, type TileSurface } from '../../../../textures/surface/normals';
+import { baseTileId,isMasonryCapTile } from '../../../../textures/surface/materials/shared';
+import { tileSurfaceNormals,type TileSurface } from '../../../../textures/surface/normals';
 import { zlibDeflateFixed } from '../../../../textures/textureRecipe/pngDeflate';
 import { encodeAtlasPng } from '../material/atlasPack';
 import {
-  MAX_SURFACE_ATLAS_BYTES,
-  MAX_SURFACE_ATLAS_LONG_PX,
-  MAX_SURFACE_ATLAS_PX,
-  terrainAtlasSpec,
-  type TerrainAtlasSpec,
+MAX_SURFACE_ATLAS_BYTES,
+MAX_SURFACE_ATLAS_LONG_PX,
+MAX_SURFACE_ATLAS_PX,
+terrainAtlasSpec,
+type TerrainAtlasSpec,
 } from './worldAtlasSpec';
 
 const PNG_SIG = new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]);
@@ -76,12 +76,12 @@ const encodeTerrainAtlasPng = (width: number, height: number, rgba: Uint8Array):
 };
 
 /** Ownership of atlas PNG backing bytes after one world bundle build. */
-export interface WorldAtlasPng {
+interface WorldAtlasPng {
   readonly bytes: Uint8Array;
   readonly ownership: 'retained' | 'disposable';
 }
 
-export interface TerrainPbrAtlas {
+interface TerrainPbrAtlas {
   readonly baseColorPng: WorldAtlasPng;
   /** ORMH texture packing: R = AO, G = Roughness, B = Metallic, A = Height (linear [0, 1]). */
   readonly metallicRoughnessPng: WorldAtlasPng;

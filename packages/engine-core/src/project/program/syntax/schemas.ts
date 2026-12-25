@@ -3,28 +3,28 @@ import { themeSchemas } from '../../world/themeSchema';
 import { growthSchemas } from '../../world/growthSchema';
 import { dressingSchemas } from '../../world/dressingSchema';
 import { fixtureSchemas } from '../../world/fixtureSchema';
-import { openTags, searchTerms } from '../../../../../library/sdk/language/search';
+import { openTags,searchTerms } from '../../../../../library/sdk/language/search';
 import { environmentSchemas } from '../../world/environmentSchema';
 import { presetSchemas } from '../../world/presetSchema';
 import { trimSchemas } from '../../structure/trimSchema';
 import { roomSchemas } from '../../structure/roomSchema';
 import { blockSchemas } from '../../structure/blockSchema';
 import { textureSchemas } from '../../world/textureSchema';
-import { surface, surfaceFlags } from '../../world/surfaceSchema';
+import { surface,surfaceFlags } from '../../world/surfaceSchema';
 import { emissionSchema } from './emission';
 import { vfxSchemas } from '../../vfx/schema';
 import { spriteSchemas } from '../../sprite/schema';
-import { modelSchemas, geometrySchemas } from './modelSchema';
-import type { DeclSchema, FieldType, RegisteredSchema } from '@ashfox/internal-contracts';
+import { modelSchemas,geometrySchemas } from './modelSchema';
+import type { DeclSchema,FieldType,RegisteredSchema } from '@ashfox/internal-contracts';
 import { deepFreeze } from '../../../immutable';
 import {
-  ambienceLayer,
-  ambiencePreset,
-  ambienceSelectionSchemas,
+ambienceLayer,
+ambiencePreset,
+ambienceSelectionSchemas,
 } from '../../world/ambienceSchema';
 import { traitsExample } from '../../../../../library/sdk/language/traits';
 import { CARDINAL_FACINGS } from '../../structure/facings';
-import { T_BOOL, T_COLOR, T_METRE, def, enm, lst, opt, rec, req } from './schemaDsl';
+import { T_BOOL,T_COLOR,T_METRE,def,enm,lst,opt,rec,req } from './schemaDsl';
 
 const assetTraits = {
   id: 'asset_traits',
@@ -154,39 +154,6 @@ export type TypedDesign = {
   };
 }[keyof Registry];
 
-type RoadSection = {
-  readonly width: number;
-  readonly code: number;
-  readonly lanes: readonly (Fields<typeof themeSchemas.road_lane.fields> & {
-    readonly offset: number;
-  })[];
-  readonly edge: Fields<typeof themeSchemas.road_edge.fields>;
-  readonly wear: number;
-};
-export type SettlementTheme = Omit<
-  Fields<typeof themeSchemas.settlement_theme.fields>,
-  | 'scale'
-  | 'kit_set'
-  | 'windows'
-  | 'road'
-  | 'avenue'
-  | 'population'
-  | 'animals'
-  | 'vehicles'
-  | 'flock'
-  | 'resident_budget'
-> & {
-  readonly vehicles: readonly Fields<typeof themeSchemas.vehicle.fields>[];
-  readonly animals: readonly Fields<typeof themeSchemas.animal.fields>[];
-  readonly population: readonly (Omit<Fields<typeof themeSchemas.resident.fields>, 'corridor'> & {
-    readonly trade: string;
-  })[];
-  readonly road: RoadSection;
-  readonly avenue: RoadSection;
-  readonly curb: number;
-  readonly windowStyle: Fields<typeof themeSchemas.window_style.fields>;
-  readonly scale: Fields<typeof themeSchemas.settlement_scale.fields>;
-};
 type ProgramFields = Fields<typeof roomSchemas.room_program.fields>;
 export type RoomProgram = Pick<ProgramFields, 'slots' | 'tags'> & {
   readonly finish?:

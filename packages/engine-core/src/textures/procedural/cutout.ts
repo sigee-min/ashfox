@@ -65,17 +65,3 @@ export const visitNearest = (
   }
   return true;
 };
-export const padCutoutCell = (rgba: Uint8Array, size: number): void => {
-  const any = visitNearest(
-    size,
-    (i) => !!rgba[4 * i + 3],
-    (i, nearest) => {
-      const dst = i * 4,
-        src = nearest * 4;
-      rgba[dst] = rgba[src]!;
-      rgba[dst + 1] = rgba[src + 1]!;
-      rgba[dst + 2] = rgba[src + 2]!;
-    },
-  );
-  if (!any) rgba.fill(0);
-};

@@ -1,55 +1,69 @@
-import { ok, equal as eq, rejects as rj, throws } from 'node:assert/strict';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
 import os from 'node:os';
-import * as a from '@ashfox/asset-build';
-import * as dlv from '../../../library/sdk/three/adapters/v185';
-const GP = '40b303eba8c8b7884c4bb368238cfe7a4eb0fb13bf92ba1f6a8e2ed16993f53f';
-const GH = '633196f2d08ec7181da268f1f12240e91f036208c1642b884993caf12ccdcc7b';
-const run = async () => {
-  const [z, d, bn, dp] = ['0'.repeat(64), Buffer.alloc(40, 42), 'a.bin', a.WORLD_DELIVERY_FILE];
-  const val = (s: string, o?: object) => dlv.validateWorldDelivery(JSON.parse(s), o);
-  const mk = (layout: a.WorldDeliveryLayout) =>
-    a.buildWorldDeliveryArtifacts('w', [{ path: 'a.bin', bytes: d }], { layout, maxPartBytes: 16 });
-  const [bP, bH] = [mk('portable'), mk('hosted')];
-  ok(bP.manifest.generation === GP && bH.manifest.generation === GH && bP.files.length === 2);
-  ok(bP.manifest.files[0]!.sha256 === bH.manifest.files[0]!.sha256 && bH.files.length === 4);
-  const [fm, base] = [new Map(bH.files.map((f) => [f.path, f.bytes])), 'https://cdn.example/w/'];
-  let [calls, fail0, onP0, open] = [0, false, (): unknown => 0, () => {}];
-  const fetchFn: typeof fetch = async (u) => {
-    const k = (calls++, new URL(String(u), base).pathname.slice(3));
-    if (k.endsWith('0.bin') && (await onP0(), fail0)) return new Response(null, { status: 500 });
-    const b = fm.get(k);
-    return new Response(b ? new Uint8Array(b) : null, { status: b ? 200 : 404 });
-  };
-  const gate = () => new Promise<void>((r) => (open = r));
-  onP0 = gate;
-  const op = (o: object) => dlv.openWorldDelivery(base + dp, { fetchFn, ...o });
-  const [h1, h2, hp] = await Promise.all([50, 50, 10].map((n) => op({ maxRetainedBytes: n })));
-  const [ac, C] = [new AbortController(), AbortController];
-  const [pA, pK] = [h1!.acquireBlobUrl(bn, { signal: ac.signal }), h2!.acquireBlobUrl(bn)];
-  await (ac.abort(), rj(pA, { name: 'AbortError' }));
-  const lease = (open(), (onP0 = () => 0), await pK);
-  eq(Buffer.from(await h2!.readEntryBytes('a.bin')).compare(d), 0);
-  await rj(hp!.acquireBlobUrl('a.bin'), /budget/i);
-  const st = (lease.release(), h2!.stats());
-  ok(calls > 0 && !st.activeLeases && !st.activeBlobs && st.revokedUrls >= 1 && !st.stagingBytes);
-  ((await h2!.acquireBlobUrl('a.bin')).release(), [h1!, h2!, hp!].forEach((h) => h.dispose()));
-  for (const ab of [false, true]) {
-    let [n, a1, a2] = [0, new C(), new C()];
-    fail0 = !ab;
-    onP0 = () => (++n === 2 ? (ab && a1.abort(), open(), a2.abort()) : gate());
-    const hx = await op({ maxConcurrency: 2, maxStagingBytes: 40 });
-    const q = (c: AbortController) => hx.readEntryBytes('a.bin', { signal: c.signal });
-    await Promise.all([rj(q(a1), ab ? { name: 'AbortError' } : /500/), q(a2).catch(() => {})]);
-    await new Promise((r) => setImmediate(r));
-    eq((hx.dispose(), hx.stats().stagingBytes), 0);
-  }
-  const [raw, rawP] = [JSON.stringify(bH.manifest), JSON.stringify(bP.manifest)];
-  const bf = async () => new Response(raw.replace(bH.manifest.files[0]!.parts![0]!.sha256, z));
-  for (const o of [{ expectedGeneration: z }, { expectedLayout: 'portable' }, { fetchFn: bf }])
-    await rj(op(o));
-  const bad = ['a.bin"|../x.bin"', 'set":16|set":12', 'set":16|set":20', 'hosted"|portable"'];
-  for (const [f, t] of bad.map((s) => s.split('|'))) throws(() => val(raw.replace(f!, t!)));
-  throws(() => val(rawP.replace('portable"', 'hosted"'), { maxPartBytes: 16 }));
-  throws(() => a.verifyBundle(os.tmpdir(), z));
+import path from 'node:path';
+import { verifyBundle } from '@ashfox/asset-build';
+import { assertHostedBudget } from '../../src/bundle/budget';
+import type { CatalogAsset, CompiledBundle } from '../../src/bundle/contract';
+import { BUNDLE_CATALOG, BUNDLE_RECEIPT, bundleHashOf } from '../../src/bundle/receipt';
+import { digest, json } from '../../src/shared/digest';
+
+/** The public host takes no file over 25 MiB. A world is published in small parts of its own. */
+const LIMIT = 25 * 1024 * 1024;
+
+const asset = (kind: 'world' | 'sound', size: number): CompiledBundle => {
+  const file = { path: 'assets/a/a.bin', sha256: '0'.repeat(64), byteLength: size };
+  return {
+    catalog: {
+      ...BUNDLE_CATALOG,
+      assets: [{ id: 'a', kind, directory: 'a', files: [file] } as unknown as CatalogAsset],
+    },
+    artifacts: [{ path: file.path, bytes: new Uint8Array(size) }],
+  } as unknown as CompiledBundle;
 };
-run().catch((e) => (console.error(e), (process.exitCode = 1)));
+
+assert.doesNotThrow(() => assertHostedBudget(asset('sound', LIMIT)));
+assert.doesNotThrow(() => assertHostedBudget(asset('world', LIMIT + 1)));
+assert.throws(() => assertHostedBudget(asset('sound', LIMIT + 1)), { code: 'output.budget' });
+assert.throws(
+  () =>
+    assertHostedBudget({
+      ...asset('sound', 1),
+      artifacts: [{ path: 'catalog.json', bytes: new Uint8Array(LIMIT + 1) }],
+    }),
+  { code: 'output.budget' },
+);
+
+// A published bundle is held to the same limit when its verifier is told that it is hosted.
+const temp = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), 'ashfox-hosted-'));
+try {
+  for (const size of [LIMIT, LIMIT + 1]) {
+    const directory = path.join(temp, String(size));
+    const written = [
+      ['catalog.json', Buffer.from(json({ ...BUNDLE_CATALOG, assets: [] }))],
+      ['large.bin', Buffer.alloc(size)],
+    ] as const;
+    fs.mkdirSync(directory);
+    for (const [name, bytes] of written) fs.writeFileSync(path.join(directory, name), bytes);
+    const receipt = {
+      ...BUNDLE_RECEIPT,
+      sourceHash: '1'.repeat(64),
+      requestKey: '0'.repeat(64),
+      toolchain: 'hosted-limit',
+      catalogHash: digest(written[0][1]),
+      files: written.map(([name, bytes]) => ({
+        path: name,
+        sha256: digest(bytes),
+        byteLength: bytes.length,
+      })),
+    };
+    fs.writeFileSync(path.join(directory, 'receipt.json'), json(receipt));
+    const verify = (hosted: boolean) =>
+      verifyBundle(directory, bundleHashOf(receipt), { hosted });
+    // The file that no asset names fails the coverage check, which only a file in limits reaches.
+    assert.throws(() => verify(false), /Catalog coverage/);
+    assert.throws(() => verify(true), size > LIMIT ? /Pages cap/ : /Catalog coverage/);
+  }
+} finally {
+  fs.rmSync(temp, { recursive: true, force: true });
+}

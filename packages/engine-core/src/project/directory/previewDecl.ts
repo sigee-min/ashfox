@@ -1,24 +1,29 @@
 import {
-  type LookPresetId,
-  type ResolvedLook,
-  LOOK_QUALITY_TIERS,
-  type LookQualityTier,
+type LookPresetId,
+type ResolvedLook,
+LOOK_QUALITY_TIERS,
+type LookQualityTier,
 } from '../../../../../packages/library/sdk/spec/look';
 import {
-  cameraFieldError,
-  readCameraOverrides,
-  type CameraOverrides,
-  type ResolvedCamera,
+cameraFieldError,
+readCameraOverrides,
+type CameraOverrides,
+type ResolvedCamera,
 } from '../../../../../packages/library/sdk/spec/camera';
 
-import type { AshfoxNamedBlock, AshfoxExpr } from '../program/syntax/blockAst';
+import type { AshfoxNamedBlock,AshfoxExpr } from '../program/syntax/blockAst';
 import { ashfoxScalarExprValue } from '../program/syntax/blockLowering';
 import type { SourceSpan } from '../source/contract';
 import { parseFailureError } from '../source/failure';
 import { failDecl } from './declTokens';
 import { choices } from '@ashfox/internal-contracts';
+import { validateModelBuildPreview } from './buildPreview';
+import {
+isWorldTimeStage,
+type WorldTimeStage,
+} from '../../../../../packages/library/sdk/spec/timeStages';
 
-export const lowerCameraFromBlock = (
+const lowerCameraFromBlock = (
   stmt: AshfoxNamedBlock,
   file: string,
   previous?: CameraOverrides,
@@ -40,21 +45,16 @@ export const lowerCameraFromBlock = (
   if (stmt.block.error) throw stmt.block.error;
   return readCameraOverrides(fields);
 };
-import { validateModelBuildPreview } from './buildPreview';
-import {
-  isWorldTimeStage,
-  type WorldTimeStage,
-} from '../../../../../packages/library/sdk/spec/timeStages';
 
 import {
-  exactDecimalParts,
-  type DeclarationExpression,
-  readLiteral,
-  literalExpression,
-  readDeclaration,
-  type DeclSchema,
-  type FieldType,
-  type LanguageUnit,
+exactDecimalParts,
+type DeclarationExpression,
+readLiteral,
+literalExpression,
+readDeclaration,
+type DeclSchema,
+type FieldType,
+type LanguageUnit,
 } from '@ashfox/internal-contracts';
 
 export type DeclaredAssetKind = Exclude<LanguageUnit, 'module'>;

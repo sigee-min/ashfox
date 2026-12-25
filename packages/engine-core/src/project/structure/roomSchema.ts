@@ -1,27 +1,27 @@
-import { WORLD_DISTRICTS, YARD_KITS } from '../../../../library/sdk/language/world';
+import { WORLD_DISTRICTS,YARD_KITS } from '../../../../library/sdk/language/world';
 import type { RegisteredSchema } from '@ashfox/internal-contracts';
-import { assetQuery, tagQueryFields } from '../program/syntax/tagQuery';
+import { assetQuery,tagQueryFields } from '../program/syntax/tagQuery';
 import {
-  T_BOOL,
-  T_COLOR,
-  T_RATIO,
-  T_TAG,
-  T_VEC2,
-  T_VEC3,
-  def,
-  enm,
-  flag,
-  lst,
-  modSchema,
-  num,
-  opt,
-  rec,
-  req,
+T_BOOL,
+T_COLOR,
+T_RATIO,
+T_TAG,
+T_VEC2,
+T_VEC3,
+def,
+enm,
+flag,
+lst,
+modSchema,
+num,
+opt,
+rec,
+req,
 } from '../program/syntax/schemaDsl';
 import { surface } from '../world/surfaceSchema';
-import { PROFILE_LAYERS, PROFILE_ROLES, SURFACE_SLOTS, HANGING_FORMS } from './interiorDef';
+import { PROFILE_LAYERS,PROFILE_ROLES,SURFACE_SLOTS,HANGING_FORMS } from './interiorDef';
 
-export const MAX_WALL_GAP = 2;
+const MAX_WALL_GAP = 2;
 
 const optFlag = (doc: string) => opt(T_BOOL, doc);
 const choice = <const T extends readonly string[]>(values: T, doc: string) => opt(enm(values), doc);

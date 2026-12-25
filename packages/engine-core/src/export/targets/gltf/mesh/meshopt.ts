@@ -20,11 +20,7 @@ import {
   POM_BOUNDS_LAYOUT,
   POM_BOUNDS_REPEAT_LAYOUT,
 } from '../../../../../../../packages/library/sdk/spec/surface';
-import {
-  WORLD_FACE_EDGE,
-  WORLD_LIGHT_ST_ATTRIBUTE,
-  WORLD_SKY_EDGE_ATTRIBUTE,
-} from '../../../../../../../packages/library/sdk/spec/worldManifest';
+import { WORLD_FACE_EDGE, WORLD_LIGHT_ST_ATTRIBUTE, WORLD_SKY_EDGE_ATTRIBUTE } from '../../../../../../../packages/library/sdk/spec/lightBake';
 
 export { MAX_DECODED_VIEW_BYTES, meshoptDecodedSize, type MeshoptViewSpec } from './meshoptSpec';
 

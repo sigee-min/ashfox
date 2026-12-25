@@ -1,30 +1,30 @@
 import {
-  CAMERA_VIEW_KINDS,
-  readResolvedCamera,
-  type CameraOverrides,
-  type CameraPresetId,
-  type CameraViewKind,
-  type ResolvedCamera,
+CAMERA_VIEW_KINDS,
+readResolvedCamera,
+type CameraOverrides,
+type CameraPresetId,
+type CameraViewKind,
+type ResolvedCamera,
 } from '../../../../../packages/library/sdk/spec/camera';
-import type { LookPresetId, ResolvedLook } from '../../../../../packages/library/sdk/spec/look';
+import type { LookPresetId,ResolvedLook } from '../../../../../packages/library/sdk/spec/look';
 import { deepFreeze } from '../../immutable';
 import {
-  previewRequestFailure,
-  type AssetDeclarations,
+previewRequestFailure,
+type AssetDeclarations,
 } from '../../project/directory/declarations';
 import { failDecl } from '../../project/directory/declTokens';
 import {
-  validateSinglePreview,
-  type DeclaredPreviewSpec,
-  type RawDeclaredPreview,
+validateSinglePreview,
+type DeclaredPreviewSpec,
+type RawDeclaredPreview,
 } from '../../project/directory/previewDecl';
 import type { AshfoxExpr } from '../../project/program/syntax/blockAst';
 import { ashfoxScalarExprValue } from '../../project/program/syntax/blockLowering';
 import { SourceFailureError } from '../../project/source/failure';
 import {
-  readRecordModule,
-  singleModuleRecords,
-  type RecordRegistry,
+readRecordModule,
+singleModuleRecords,
+type RecordRegistry,
 } from '../../project/stdlib/records';
 import { presetLabel } from '../look/resolve';
 
@@ -45,7 +45,7 @@ interface WorldViewSource {
   readonly camera?: CameraOverrides;
 }
 
-export interface CameraViews {
+interface CameraViews {
   readonly camera: ResolvedCamera;
   readonly previews: readonly PreviewCamera[];
 }

@@ -1,7 +1,4 @@
-import {
-  WORLD_HEIGHT_BIN_LAYOUT,
-  WORLD_MANIFEST_SCHEMA_VERSION,
-} from '../../../../packages/library/sdk/spec/worldManifest';
+import { WORLD_HEIGHT_BIN_LAYOUT, WORLD_MANIFEST_SCHEMA_VERSION } from '../../../../packages/library/sdk/spec/worldManifest';
 
 /** Required world wire fields (besides id, grid and chunks) for loader fixtures; spread then set the grid. */
 export const WORLD_WIRE_FIXTURE = {

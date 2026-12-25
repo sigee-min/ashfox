@@ -1,5 +1,5 @@
-import { linearChannelToSrgb, srgbChannelToLinear } from '@ashfox/internal-contracts';
-import { parseHexRgb, parseHexRgbBytes, parseSurfaceColor } from './color';
+import { linearChannelToSrgb,srgbChannelToLinear } from '@ashfox/internal-contracts';
+import { parseHexRgb,parseHexRgbBytes,parseSurfaceColor } from './color';
 
 export { linearChannelToSrgb, srgbChannelToLinear };
 
@@ -41,7 +41,7 @@ export const linearTintFromHex = (hex: string | undefined): LinearRgb | null => 
 };
 
 /** Declares a dimensionless linear multiplier (tint, occlusion, light factor). */
-export const linearFactor = (r: number, g: number, b: number): LinearRgb => {
+const linearFactor = (r: number, g: number, b: number): LinearRgb => {
   const rgb: Rgb = [r, g, b];
   return rgb as LinearRgb;
 };

@@ -50,7 +50,7 @@ export const terrainAtlasSpec = (
 ): TerrainAtlasSpec => {
   if (!isSurfaceTilePx(tilePx)) {
     throw new RangeError(
-      `Invalid terrainTilePx ${String(tilePx)}; expected 16 | 32 | 64 | 128 | 256 | 512.`,
+      `Invalid terrain tile size ${String(tilePx)}; expected 16 | 32 | 64 | 128 | 256 | 512.`,
     );
   }
   if (!Number.isInteger(gutterPx) || gutterPx < 0 || gutterPx > tilePx / 4) {

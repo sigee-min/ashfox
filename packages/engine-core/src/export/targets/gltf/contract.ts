@@ -1,10 +1,7 @@
 import type { ResolvedCamera } from '../../../../../../packages/library/sdk/spec/camera';
 import type { ResolvedLook } from '../../../../../../packages/library/sdk/spec/look';
 import { POM_BOUNDS_ATTRIBUTE } from '../../../../../../packages/library/sdk/spec/surface';
-import {
-  WORLD_LIGHT_ST_ATTRIBUTE,
-  WORLD_SKY_EDGE_ATTRIBUTE,
-} from '../../../../../../packages/library/sdk/spec/worldManifest';
+import { WORLD_LIGHT_ST_ATTRIBUTE, WORLD_SKY_EDGE_ATTRIBUTE } from '../../../../../../packages/library/sdk/spec/lightBake';
 import type { HooksDocument } from '../../../hooks/contract';
 import type { ModelArmorMeta, ModelRigMeta } from '../../../hooks/armor/contract';
 import type { BoneNode, MotionCue, AssetId } from '../../../model';
