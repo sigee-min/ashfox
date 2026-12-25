@@ -270,6 +270,11 @@ export interface Phase2DepthSurfaceProducer {
 }
 
 export interface Phase2ProducerFactoryContext {
+  readonly roomField?: {
+    readonly texture: THREE.DataTexture | null;
+    readonly cell: number;
+    readonly frame: THREE.Matrix4;
+  };
   readonly root: THREE.Group;
   readonly renderer?: THREE.WebGLRenderer;
   readonly tier: LookQualityTier;
@@ -334,6 +339,7 @@ export interface Phase2AreaLightInput {
 }
 
 export interface Phase2ProducerBundle {
+  readonly roomField?: Phase2ProducerFactoryContext['roomField'];
   readonly ids: readonly string[];
   readonly voxelGi?: Phase2VoxelGiProducer;
   readonly sunVisibility?: Phase2SunVisibilityProducer;

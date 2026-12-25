@@ -545,7 +545,7 @@ vec4 worldFog(vec3 worldPos, float access) {
 // @section vert_body
 #include <worldpos_vertex>
 #ifdef ASHFOX_HAS_SKY_ACCESS
-vAshfoxSkyAccess = clamp(_sky_edge.x, 0.03, 1.0);
+vAshfoxSkyAccess = clamp(_sky_edge.x, 0.0, 1.0);
 #else
 vAshfoxSkyAccess = 1.0;
 #endif
@@ -574,6 +574,34 @@ vAshfoxWetPos = aerialWp.xyz;
 vAshfoxWetNorm = normalize(mat3(modelMatrix) * ashfoxWetObjN);
 
 
+// @section room_lookup
+uniform highp sampler2D uAshfoxRooms;
+uniform float uAshfoxRoomCell;
+
+vec4 ashfoxRoomData(int at) {
+  return texelFetch(uAshfoxRooms, ivec2(at & 255, at >> 8), 0);
+}
+
+int ashfoxReceiverRoom(vec3 p) {
+  if (uAshfoxRoomCell == 0.0) return 0;
+  ivec2 cell = ivec2(floor(p.xz / uAshfoxRoomCell));
+  ivec2 range = ivec2(ashfoxRoomData((cell.x + 31 * cell.y) & 255).xy);
+  for (int i = range.x; i < range.y; ++i) {
+    int at = int(ashfoxRoomData(i).x);
+    if (all(greaterThanEqual(p, ashfoxRoomData(at).xyz)) &&
+        all(lessThanEqual(p, ashfoxRoomData(at + 1).xyz))) return at;
+  }
+  return 0;
+}
+
+uniform mat4 uViewToRoom;
+bool ashfoxViewInRoom(vec3 position, vec3 normal) {
+  if (uAshfoxRoomCell == 0.0) return false;
+  vec3 p = (uViewToRoom * vec4(position,1.0)).xyz;
+  vec3 n = normalize(mat3(uViewToRoom) * normal);
+  return ashfoxReceiverRoom(p + n * (uAshfoxRoomCell * 0.00025)) != 0;
+}
+
 // @section frag_pars
 varying float vAshfoxSkyAccess;
 varying float vAshfoxSkyExposure;
@@ -585,18 +613,86 @@ uniform float uAshfoxSnowIntensity;
 uniform float uAshfoxPuddleCoverage;
 uniform float uAshfoxRippleTime;
 uniform vec4 uAshfoxLampHazeParams;
+#define ASHFOX_ROOM_LIGHT
+uniform mat4 uAshfoxLampFrame;
+uniform vec3 uAshfoxRoomSky;
+uniform vec3 uAshfoxRoomAlbedo;
+// Distance along a ray spent in the box. The receiver is biased into the air.
+vec2 ashfoxRoomHit(vec3 p, vec3 d, vec3 lo, vec3 hi) {
+  vec3 inv = 1.0 / mix(d, vec3(1e-7), lessThan(abs(d), vec3(1e-7)));
+  vec3 a = (lo - p) * inv, b = (hi - p) * inv;
+  vec3 nearT = min(a,b), farT = max(a,b);
+  return vec2(max(max(nearT.x, nearT.y), nearT.z), min(min(farT.x, farT.y), farT.z));
+}
+
+bool ashfoxRoomBlocked(int at, vec3 p, vec3 d) {
+  int end = int(ashfoxRoomData(at + 1).w);
+  for (int i = int(ashfoxRoomData(at).w); i < end; i += 2) {
+    vec2 hit = ashfoxRoomHit(p, d, ashfoxRoomData(i).xyz, ashfoxRoomData(i+1).xyz);
+    if (max(hit.x, 0.0) < min(hit.y, 1.0)) return true;
+  }
+  return false;
+}
+
+// Both faces of the frame must clear the ray. Follow a shared wall or stair
+// through its recorded peer before accepting an exterior light.
+float ashfoxRoomRay(int at, vec3 p, vec3 d) {
+  for (int hop = 0; hop < 4; ++hop) {
+    if (ashfoxRoomBlocked(at,p,d)) return 0.0;
+    int end = int(ashfoxRoomData(at).w);
+    int nextRoom = -1;
+    for (int i = at + 3; i < end; i += 3) {
+      vec4 n = ashfoxRoomData(i+2);
+      float cosine = dot(n.xyz,d);
+      if (cosine <= 0.0) continue;
+      vec4 lo = ashfoxRoomData(i), hi = ashfoxRoomData(i+1);
+      vec2 hit = ashfoxRoomHit(p,d,lo.xyz,hi.xyz);
+      if (hit.x < 0.0 || hit.y > 1.0 || (hit.y-hit.x)*cosine + 1e-4 < dot(abs(n.xyz),hi.xyz-lo.xyz)) continue;
+      if (lo.w == 0.0) return hi.w;
+      nextRoom = int(lo.w);
+      break;
+    }
+    if (nextRoom < 0) break;
+    at = nextRoom;
+  }
+  return 0.0;
+}
+
+// Projected solid angle of each clear rectangle. Skylight strikes the
+// receiver directly and returns diffusely from opposing walls and ground.
+vec3 ashfoxRoomSky(int at, vec3 p, vec3 normal, float inverseArea, vec3 sun, vec3 key) {
+  vec3 flux = vec3(0.0);
+  int end = int(ashfoxRoomData(at).w);
+  for (int i = at + 3; i < end; i += 3) {
+    vec4 lo = ashfoxRoomData(i), hi = ashfoxRoomData(i+1), n = ashfoxRoomData(i+2);
+    vec3 d = (lo.xyz + hi.xyz)*0.5 - p;
+    float r2 = max(dot(d,d), 1e-6);
+    vec3 l = d * inversesqrt(r2);
+    float projected = n.w * max(dot(n.xyz,l), 0.0);
+    if (ashfoxRoomBlocked(at,p,d)) continue;
+    float omega = projected / (PI*r2 + projected);
+    vec3 source = uAshfoxRoomSky * hi.w;
+    vec3 transmitted = source;
+    #if NUM_DIR_LIGHTS > 0
+      if (lo.w == 0.0) transmitted += hi.w * key * max(dot(n.xyz,sun),0.0);
+    #endif
+    flux += source * (omega * max(dot(normal,l),0.0))
+         + transmitted * uAshfoxRoomAlbedo * (n.w * inverseArea);
+  }
+  return flux;
+}
+
 #if NUM_POINT_LIGHTS > 0
 #define ASHFOX_LAMP_ROOMS
-uniform mat4 uAshfoxLampFrame;
 uniform vec3 uAshfoxLampRooms[2 * NUM_POINT_LIGHTS];
 // A receiver in the room stays lit even when seen through a window from outside.
-bool ashfoxInLampRoom(int i) {
+bool ashfoxInLampRoom(int i, vec3 p) {
   vec3 lo = uAshfoxLampRooms[2 * i];
   vec3 hi = uAshfoxLampRooms[2 * i + 1];
   if (lo.x == hi.x) return true;
-  vec3 p = (uAshfoxLampFrame * vec4(vAshfoxWetPos, 1.0)).xyz;
   return all(greaterThan(p, lo)) && all(lessThan(p, hi));
 }
+
 #endif
 uniform sampler2D uAshfoxShoreMap;
 uniform vec4 uAshfoxShoreBounds;
@@ -757,6 +853,43 @@ void ashfoxApplyWetnessPbr(inout vec3 albedo, inout float roughness, inout vec3 
 #endif
 
 // @section wetness_body
+vec3 ashfoxRoomN = normalize(mat3(uAshfoxLampFrame) * vAshfoxWetNorm) * (gl_FrontFacing ? 1.0 : -1.0);
+vec3 ashfoxReceiver = (uAshfoxLampFrame * vec4(vAshfoxWetPos, 1.0)).xyz + ashfoxRoomN * (uAshfoxRoomCell * 0.00025);
+#ifdef ASHFOX_OPEN_AIR
+int ashfoxRoom = 0;
+#else
+int ashfoxRoom = ashfoxReceiverRoom(ashfoxReceiver);
+#endif
+float ashfoxSkyAtten = vAshfoxSkyAccess;
+vec4 ashfoxRoomReturn = vec4(0.0);
+uint ashfoxVisible = 0u, ashfoxPane = 0u;
+vec3 ashfoxIndirect = vec3(0.0);
+vec3 ashfoxSunRay = vec3(0.0);
+vec3 ashfoxKey = vec3(0.0);
+#if NUM_DIR_LIGHTS > 0
+float ashfoxRoomSun = 1.0;
+ashfoxKey = directionalLights[0].color;
+ashfoxSunRay = mat3(uAshfoxLampFrame) * transformDirectionByInverseViewMatrix(directionalLights[0].direction, viewMatrix);
+#endif
+if (ashfoxRoom != 0) {
+  ashfoxRoomReturn = ashfoxRoomData(ashfoxRoom + 2);
+  int start = int(ashfoxRoomReturn.z);
+  vec3 lower = ashfoxRoomData(ashfoxRoom).xyz;
+  vec3 extent = ashfoxRoomData(ashfoxRoom + 1).xyz - lower;
+  ivec3 grid = ivec3(ashfoxRoomData(start).xyz);
+  ivec3 idx = min(grid - 1,ivec3((ashfoxReceiver - lower)/extent*vec3(grid)));
+  uvec4 mask = uvec4(ashfoxRoomData(start + 1 + idx.x + grid.x*(idx.y+grid.y*idx.z)));
+  ashfoxVisible = mask.x | (mask.y << 16u);
+  ashfoxPane = mask.z | (mask.w << 16u);
+  ashfoxIndirect = ashfoxRoomSky(ashfoxRoom,ashfoxReceiver,ashfoxRoomN,ashfoxRoomReturn.y/ashfoxRoomReturn.x,ashfoxSunRay,ashfoxKey);
+  ashfoxSkyAtten = clamp(dot(ashfoxIndirect,vec3(0.2126,0.7152,0.0722)),0.0,1.0);
+  #if NUM_DIR_LIGHTS > 0
+    ashfoxRoomSun = ashfoxRoomRay(ashfoxRoom,ashfoxReceiver,ashfoxSunRay*10000.0);
+  #endif
+}
+#if NUM_POINT_LIGHTS > 0
+uint ashfoxLampMask = 0u;
+#endif
 #ifdef ASHFOX_TERRAIN_FLAGS
 if ((ashfoxSurfaceFlags & 16u) == 0u && uAshfoxSnowIntensity > 0.0) {
   float snowCover = ashfoxWetSkyMask(vAshfoxSkyExposure, uAshfoxSnowIntensity, uAshfoxWetRipple.w)
@@ -882,14 +1015,17 @@ if (uAshfoxSurfaceWetness > 0.0 || uAshfoxShoreRange.z > 0.5) {
 }
 
 // @section lights_body
-#include <aomap_fragment>
-float ashfoxSkyAtten = clamp(vAshfoxSkyAccess, 0.03, 1.0);
-reflectedLight.indirectDiffuse *= ashfoxSkyAtten;
+if (ashfoxRoom != 0) {
+  reflectedLight.indirectDiffuse = ashfoxIndirect * BRDF_Lambert(material.diffuseContribution);
+} else {
+  reflectedLight.indirectDiffuse *= ashfoxSkyAtten;
+}
 reflectedLight.indirectSpecular *= ashfoxSkyAtten;
+#include <aomap_fragment>
 
 // @section frag_body
 #ifdef USE_FOG
-  vec4 fog = worldFog(vAshfoxWetPos, vAshfoxSkyAccess);
+  vec4 fog = worldFog(vAshfoxWetPos, ashfoxSkyAtten);
   gl_FragColor.rgb = mix(gl_FragColor.rgb, fog.rgb, fog.a);
 #endif
 // Extinction-bounded analytical point-light haze clamped strictly inside each lamp's local sphere
@@ -914,7 +1050,8 @@ reflectedLight.indirectSpecular *= ashfoxSkyAtten;
         float t0 = clamp(dot(toL, ashfoxRayDir), 0.0, ashfoxFragDist);
         vec3 perp = toL - ashfoxRayDir * t0;
         float d2 = dot(perp, perp);
-        if (d2 >= localR * localR || !ashfoxInLampRoom(i)) continue;
+        if (d2 >= localR * localR) continue;
+        if (ashfoxRoom == 0 ? !ashfoxInLampRoom(i, ashfoxReceiver) : (ashfoxLampMask & (1u << i)) == 0u) continue;
         float dPerp = sqrt(d2);
         // Integrate only across the chord intersecting this lamp's local scattering sphere.
         float rChord = sqrt(max(localR * localR - d2, 0.0));

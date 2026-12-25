@@ -1,6 +1,5 @@
 import { readLookHex } from '../../spec/lookWire';
 import { type AtmoTuningSpec, WORLD_ATMO_TUNING } from '../../spec/atmo';
-import { windowNightLevel } from '../../spec/timeStages';
 import type { WorldAtmosphereWire } from '../../spec/lookWire';
 import type { AshfoxWorldTimeStage } from './worldTypes';
 
@@ -53,8 +52,6 @@ export interface ResolvedWorldAtmoStage extends AshfoxWorldTimeStage {
   readonly sunKeyRgb: readonly [number, number, number];
   readonly skyBounceRgb: readonly [number, number, number];
   readonly groundBounceRgb: readonly [number, number, number];
-  readonly blockLightRgb: readonly [number, number, number];
-  readonly nightEmissiveGain: number;
   readonly cloudCoverage: number;
   readonly cloudAltitude: number;
   readonly cloudDensity: number;
@@ -86,12 +83,12 @@ export interface ComputedWorldSunParams {
 }
 
 export interface ResolvedLightSchedule {
+  /** Adapted photometric scale at this daylight, shared with Bevy's EV100 9.7 reference. */
+  readonly luxPerUnit: number;
   /** Normalized emission schedule in [0, 1] driving lamps and windows (0 at noon, 1 at night). */
   readonly emissionLevel: number;
   /** Outdoor point-light level in [0, 1] (continuous across dusk, capped per stage policy). */
   readonly outdoorLightLevel: number;
-  /** Effective baked emissive block-light bounce gain (emissionLevel * max(0, nightEmissiveGain)). */
-  readonly emissiveGain: number;
 }
 
 export function clamp01(v: number): number {
@@ -215,8 +212,6 @@ export function resolveWorldAtmoStage(
     sunKeyRgb: lookSrc?.sunKeyRgb ?? tuning.defaultSunKeyRgb,
     skyBounceRgb: lookSrc?.skyBounceRgb ?? tuning.defaultSkyBounceRgb,
     groundBounceRgb: lookSrc?.groundBounceRgb ?? tuning.defaultGroundBounceRgb,
-    blockLightRgb: atmosphere?.blockLightRgb ?? tuning.defaultBlockLightRgb,
-    nightEmissiveGain: atmosphere?.nightEmissiveGain ?? tuning.defaultNightEmissiveGain,
     cloudCoverage: atmosphere?.clouds.coverage ?? tuning.defaultCloudCoverage,
     cloudAltitude: atmosphere?.clouds.altitude ?? tuning.defaultCloudAltitude,
     cloudDensity: atmosphere?.clouds.density ?? tuning.defaultCloudDensity,
@@ -242,20 +237,10 @@ function dirFromAngles(azDeg: number, elDeg: number): readonly [number, number, 
   return [x / len, y / len, z / len];
 }
 
-/** Stage gain for baked `_LIGHT_ST.y` emissive block light: 0 at noon, full at night. */
-export function computeStageEmissiveGain(
-  stage: string,
-  nightEmissiveGain = 1,
-  _tuning: AtmoTuningSpec = WORLD_ATMO_TUNING,
-): number {
-  return windowNightLevel(stage) * Math.max(0, nightEmissiveGain);
-}
-
-/** Single continuous schedule driving lamps, windows, point lights and baked emissive bounce. */
+/** Single continuous schedule driving lamps, windows and point lights. */
 export function computeStageEmissionSchedule(
   stage: string,
   daylight: number,
-  nightEmissiveGain = 1,
   urbanStageLighting: boolean | undefined = false,
   tuning: AtmoTuningSpec = WORLD_ATMO_TUNING,
 ): ResolvedLightSchedule {
@@ -263,9 +248,9 @@ export function computeStageEmissionSchedule(
   const emissionLevel = isNight ? 1 : stage === 'noon' && daylight >= 1 ? 0 : clamp01(1 - daylight);
   const outdoorCap = urbanStageLighting ? tuning.outdoorUrbanNightLevel : tuning.outdoorNightLevel;
   return {
+    luxPerUnit: 996.76294 ** smooth01(1 / 3, 1, daylight),
     emissionLevel,
     outdoorLightLevel: emissionLevel * outdoorCap,
-    emissiveGain: emissionLevel * Math.max(0, nightEmissiveGain),
   };
 }
 
@@ -380,7 +365,6 @@ export function computeWorldStageParams(
     schedule: computeStageEmissionSchedule(
       resolved.stage,
       rainSun.daylight,
-      resolved.nightEmissiveGain,
       urbanStageLighting,
       tuning,
     ),

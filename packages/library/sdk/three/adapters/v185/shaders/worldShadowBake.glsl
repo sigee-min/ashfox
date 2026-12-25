@@ -205,33 +205,29 @@ float ashfoxGetCsmShadowPcss(
 // @section bake_vert_pars
 #ifdef ASHFOX_HAS_LIGHT_BAKE
 attribute vec4 _light_st;
-varying vec4 vAshfoxLightBake;
+varying vec3 vAshfoxLightBake;
 #endif
 
 // @section bake_vert_body
 #ifdef ASHFOX_HAS_LIGHT_BAKE
 int ashfoxTint = int( _light_st.x );
 const int ashfoxMask = (1 << ASHFOX_TINT_BITS) - 1;
-vAshfoxLightBake = vec4(
+vAshfoxLightBake = vec3(
   float( ashfoxTint & ashfoxMask ),
   float( (ashfoxTint >> ASHFOX_TINT_BITS) & ashfoxMask ),
-  float( (ashfoxTint >> (2 * ASHFOX_TINT_BITS)) & ashfoxMask ),
-  _light_st.y
+  float( (ashfoxTint >> (2 * ASHFOX_TINT_BITS)) & ashfoxMask )
 ) / 255.0;
 #endif
 
 // @section bake_frag_pars
 #ifdef ASHFOX_HAS_LIGHT_BAKE
-uniform vec3 uAshfoxBlockLightColor;
-uniform float uAshfoxBlockLightGain;
 uniform float uAshfoxStageLightScale;
-varying vec4 vAshfoxLightBake;
+varying vec3 vAshfoxLightBake;
 #endif
 
 // @section bake_frag_body
 // Single fragment anchor next to #362 / CSM's `lights_fragment_begin` anchor:
-// Diffuse bounce tint follows the atmosphere's solar illumination scale;
-// baked block irradiance is modulated by the receiver albedo and added to indirect diffuse.
+// Diffuse bounce tint follows the atmosphere's solar illumination scale.
 #ifdef ASHFOX_HAS_LIGHT_BAKE
 {
   vec3 ashfoxBakeTint = clamp(
@@ -239,9 +235,6 @@ varying vec4 vAshfoxLightBake;
     vec3( 1.0 ),
     vec3( ASHFOX_LIGHT_BAKE_TINT_MAX )
   );
-  float ashfoxBakeBlock = clamp( vAshfoxLightBake.a * ASHFOX_LIGHT_BAKE_BLOCK_SCALE, 0.0, 1.0 );
   material.diffuseColor *= mix( vec3( 1.0 ), ashfoxBakeTint, uAshfoxStageLightScale );
-  float ashfoxPool = ashfoxBakeBlock * ashfoxBakeBlock;
-  reflectedLight.indirectDiffuse += diffuseColor.rgb * ashfoxPool * uAshfoxBlockLightColor * uAshfoxBlockLightGain;
 }
 #endif

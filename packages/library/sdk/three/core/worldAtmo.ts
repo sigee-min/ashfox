@@ -820,7 +820,6 @@ const CSM_LIGHT_MARGIN = 120;
 const CSM_SHADOW_BIAS = -0.00035;
 const CSM_SHADOW_NORMAL_BIAS = 0.045;
 const CSM_SHADOW_RADIUS = 2.0;
-const BLOCK_LIGHT_BOUNCE_GAIN = 0.0;
 const NIGHT_FOG_SCALE = 0.001;
 const DAY_AMBIENT_CHROMATICITY_MIX = 0.55;
 
@@ -882,12 +881,6 @@ export interface AshfoxAerialUniforms {
   readonly uAshfoxUnderwater: { value: number };
   readonly uAshfoxUnderwaterDensity: { value: number };
   readonly uAshfoxUnderwaterTint: { value: THREE.Vector3 };
-}
-
-interface AshfoxLightBakeUniforms {
-  readonly uAshfoxBlockLightColor: { value: THREE.Color };
-  readonly uAshfoxBlockLightGain: { value: number };
-  readonly uAshfoxStageLightScale: { value: number };
 }
 
 const uVal = <T>(value: T): { value: T } => ({ value });
@@ -1030,11 +1023,11 @@ const applySkyFrameUniforms = (f: SkyFrameState, rain: number, daylight: number)
 };
 
 const updateStageHemiAndSun = (
+  lamps: ReturnType<typeof createLampHazeUniforms>,
   hemi: THREE.HemisphereLight,
   skyZenith: THREE.Color,
   skyHaze: THREE.Color,
   skyBounceColor: THREE.Color,
-  groundBounceColor: THREE.Color,
   neutralFill: THREE.Color,
   nightSkyFill: THREE.Color,
   nightBounceFill: THREE.Color,
@@ -1064,7 +1057,7 @@ const updateStageHemiAndSun = (
     .lerp(nightSkyFill, p.nightness * tuning.nightHemiSkyMix);
   normalizeByLuma(hemi.color, p.sun.daylight);
   hemi.groundColor
-    .copy(groundBounceColor)
+    .copy(lamps.uAshfoxRoomAlbedo.value)
     .lerp(
       fillColor.copy(skyHaze).multiplyScalar(SKY_GROUND_SCALE),
       tuning.hemiGroundFogMix * (1 - p.sun.daylight * (1 - p.rainHaze)),
@@ -1075,6 +1068,7 @@ const updateStageHemiAndSun = (
     )
     .lerp(nightBounceFill, p.nightness * tuning.nightHemiBounceMix);
   hemi.intensity = p.hemiIntensity;
+  lamps.uAshfoxRoomSky.value.copy(hemi.color).multiplyScalar(hemi.intensity);
 };
 
 const syncRainMistAerial = (
@@ -1306,6 +1300,11 @@ interface WorldAtmoMeta {
   readonly worldState?: AshfoxWorldStateMeta;
 }
 
+const sceneExposure = (meta: WorldAtmoMeta | undefined, root: THREE.Object3D | null) => {
+  const base = meta?.cameraSpawn?.camera?.exposure.targetEv ?? meta?.atmosphere?.exposureEv;
+  return base === undefined || !root ? base : base + (getWorldLighting(root)?.rooms.ev ?? 0);
+};
+
 const createSkyPrecomputedUniforms = () => ({
   uSkyLut: uVal<THREE.Texture | null>(null),
   uCloudSunLo: uVal(new THREE.Vector3()),
@@ -1481,11 +1480,7 @@ export function createAshfoxWorldAtmosphere(
     ...createWetTuningUniforms(wTune),
   };
   syncWetnessUniforms(wetnessUniforms, wetness);
-  const lightBake: AshfoxLightBakeUniforms = {
-    uAshfoxBlockLightColor: uVal(new THREE.Color('#ffc27a')),
-    uAshfoxBlockLightGain: uVal(0),
-    uAshfoxStageLightScale: uVal(1),
-  };
+  const lightBake = { uAshfoxStageLightScale: uVal(1) };
   const materials = createWorldMaterialStore(worldMaterialAerial, wetnessUniforms, lightBake);
   const readMeta = (): WorldAtmoMeta | undefined =>
     (worldRoot?.userData as { worldMeta?: WorldAtmoMeta } | undefined)?.worldMeta;
@@ -1502,7 +1497,7 @@ export function createAshfoxWorldAtmosphere(
   const waterHorizonColor = new THREE.Color(tuning.fallbackHorizonColor);
   const gradeMie = new THREE.Vector3(1, 1, 1);
   const skyBounceColor = new THREE.Color('#70a0ff');
-  const groundBounceColor = new THREE.Color('#7a8a52');
+  const groundBounceColor = lampHazeUniforms.uAshfoxRoomAlbedo.value;
   let stageDaylight = 1;
   let applied: { readonly stage: string | undefined; readonly weatherMult: number } | null = null;
   const fillColor = new THREE.Color();
@@ -1529,8 +1524,7 @@ export function createAshfoxWorldAtmosphere(
   } | null = null;
   let lastAppliedEv: number | undefined;
   const syncExposure = (): void => {
-    const meta = readMeta();
-    const ev = meta?.cameraSpawn?.camera?.exposure.targetEv ?? meta?.atmosphere?.exposureEv;
+    const ev = sceneExposure(readMeta(), worldRoot);
     if (renderer && ev !== undefined && ev !== lastAppliedEv) {
       renderer.toneMappingExposure = 2 ** ev;
       lastAppliedEv = ev;
@@ -1700,17 +1694,15 @@ export function createAshfoxWorldAtmosphere(
     stageDaylight = p.horizonDaylight;
     skyBounceColor.setRGB(...p.skyBounceNorm);
     setSrgbBytes(groundBounceColor, resolved.groundBounceRgb);
-    setSrgbBytes(lightBake.uAshfoxBlockLightColor.value, resolved.blockLightRgb);
-    lightBake.uAshfoxBlockLightGain.value = p.schedule.emissiveGain * BLOCK_LIGHT_BOUNCE_GAIN;
     sunColor.copy(at.tintedSun);
     sunIntensity = sun.sunIntensity;
     lightBake.uAshfoxStageLightScale.value = sun.stageLightScale;
     updateStageHemiAndSun(
+      lampHazeUniforms,
       hemi,
       skyU.uZenith.value,
       skyU.uHaze.value,
       skyBounceColor,
-      groundBounceColor,
       neutralFill,
       nightSkyFill,
       nightBounceFill,
@@ -1911,12 +1903,12 @@ export function createAshfoxWorldAtmosphere(
           },
         );
       }
+      if (worldRoot) getWorldLighting(worldRoot)?.update(camera, delta, lampHazeUniforms);
       syncExposure();
       dome.expose(renderer);
       skyU.uTime.advance(delta);
       if (ownsWetness && delta > 0) wetness.update(delta);
       syncWetnessUniforms(wetnessUniforms, wetness);
-      if (worldRoot) getWorldLighting(worldRoot)?.update(camera, delta, lampHazeUniforms);
       if (!camera) return took;
       resolveCameraWorldPosition(camera, skyFrame.cam);
       applySkyFrameUniforms(skyFrame, wetness.getState().rainIntensity, stageDaylight);

@@ -3,6 +3,7 @@
  */
 import * as THREE from 'three';
 import type { LookQualityTier } from '../../../spec/look';
+import aerialGlsl from '../../adapters/v185/shaders/worldAerial.glsl';
 import screenLightingGlsl from '../../adapters/v185/shaders/screenLighting.glsl';
 import ddaGlsl from '../../adapters/v185/shaders/voxelDda.glsl';
 import { parseGlslSections } from '../glslSections';
@@ -113,13 +114,20 @@ export class PostScreenLightingPass {
   ) {
     const sections = parseGlslSections(screenLightingGlsl);
     const core = sections.screenLightCore!;
+    const lookup = parseGlslSections(aerialGlsl).room_lookup!;
+    const room = {
+      uAshfoxRooms: { value: this.fallbackTex },
+      uAshfoxRoomCell: { value: 0 },
+      uViewToRoom: { value: new THREE.Matrix4() },
+    };
     const vert = sections.quadVert!;
 
     this.traceMat = new THREE.ShaderMaterial({
       glslVersion: THREE.GLSL3,
       vertexShader: vert,
-      fragmentShader: `#define ASHFOX_VOXEL_DDA_AVAILABLE 1\n${ddaGlsl}\n${core}\n${sections.screenLightTraceFrag!}`,
+      fragmentShader: `#define ASHFOX_VOXEL_DDA_AVAILABLE 1\n${ddaGlsl}\n${core}\n${lookup}\n${sections.screenLightTraceFrag!}`,
       uniforms: {
+        ...room,
         uAshfoxRayIndirection3D: { value: this.fallbackRay3D },
         uAshfoxRayGeom3D: { value: this.fallbackRay3D },
         uAshfoxRayEmissive3D: { value: this.fallbackRay3D },
@@ -207,8 +215,10 @@ export class PostScreenLightingPass {
     this.applyMat = new THREE.ShaderMaterial({
       glslVersion: THREE.GLSL3,
       vertexShader: vert,
-      fragmentShader: `${core}\n${sections.screenLightApplyFrag!}`,
+      fragmentShader: `${core}\n${lookup}\n${sections.screenLightApplyFrag!}`,
       uniforms: {
+        ...room,
+        uInvProj: { value: this.invProjTmp },
         uSceneColorTex: { value: this.fallbackTex },
         uScreenLightTex: { value: this.fallbackTex },
         uDepthNormalTex: { value: this.fallbackTex },
@@ -242,6 +252,10 @@ export class PostScreenLightingPass {
   private syncProducers(camera: THREE.PerspectiveCamera, producers?: Phase2ProducerBundle): void {
     const tu = this.traceMat.uniforms;
     this.invViewTmp.copy(camera.matrixWorld);
+    const room = producers && !producers.isDisposed() ? producers.roomField : undefined;
+    tu.uAshfoxRooms!.value = room?.texture ?? this.fallbackTex;
+    tu.uAshfoxRoomCell!.value = room?.cell ?? 0;
+    if (room) tu.uViewToRoom!.value.multiplyMatrices(room.frame, camera.matrixWorld);
     const gi = producers && !producers.isDisposed() ? producers.giUniforms : undefined;
     if (gi && gi.uAshfoxGiReady.value > 0.5 && gi.uAshfoxGiPacked.value) {
       tu.uAshfoxGiReady!.value = 1;

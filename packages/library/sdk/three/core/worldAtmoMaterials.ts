@@ -63,7 +63,7 @@ function releaseAerialCsm(event: { target: THREE.Material }): void {
   (mat.userData as AerialMaterialState).__ashfoxCsm?.shaders.delete(mat);
 }
 
-const sameOrmSampler = (
+const sameSampler = (
   a: THREE.Texture | null | undefined,
   b: THREE.Texture | null | undefined,
 ): boolean => {
@@ -91,43 +91,31 @@ const sameOrmSampler = (
   );
 };
 
-const ormSamplerKey = (std: THREE.MeshStandardMaterial): string =>
-  `${sameOrmSampler(std.metalnessMap, std.roughnessMap) ? 1 : 0}${sameOrmSampler(std.aoMap, std.roughnessMap) ? 1 : 0}`;
+// ORM channels and emissive color can share their source atlas. Keep the native
+// UVs and texture decoding, but bind each identical image only once.
+const samplerPairs = [
+  ['metalnessmap', 'metalnessMap', 'roughnessMap'],
+  ['aomap', 'aoMap', 'roughnessMap'],
+  ['emissivemap', 'emissiveMap', 'map'],
+] as const;
 
-// Reuse roughnessMap's texture image unit when metalnessMap or aoMap bind the same ORM texture,
-// keeping the heaviest PBR+CSM+point+PCSS+GI+cloud materials within WebGL2's 16-sampler floor.
-function mergeSharedOrmSamplers(
+const samplerKey = (std: THREE.MeshStandardMaterial): string =>
+  samplerPairs.map(([, a, b]) => Number(sameSampler(std[a], std[b]))).join('');
+
+function mergeSharedSamplers(
   std: THREE.MeshStandardMaterial,
   shader: THREE.WebGLProgramParametersWithUniforms,
 ): void {
-  const shareMetal = sameOrmSampler(std.metalnessMap, std.roughnessMap);
-  const shareAo = sameOrmSampler(std.aoMap, std.roughnessMap);
-  if (!shareMetal && !shareAo) return;
-  let frag = shader.fragmentShader;
-  if (shareMetal) {
-    frag = frag
-      .replace(
-        '#include <metalnessmap_pars_fragment>',
-        THREE.ShaderChunk.metalnessmap_pars_fragment.replace(
-          /uniform\s+sampler2D\s+metalnessMap\s*;/g,
-          '',
-        ),
-      )
-      .replace('#include <metalnessmap_fragment>', THREE.ShaderChunk.metalnessmap_fragment)
-      .replace(/\btexture(2D)?\(\s*metalnessMap\s*,/g, 'texture$1( roughnessMap,')
-      .replace(/\bvMetalnessMapUv\b/g, 'vRoughnessMapUv');
+  for (const [chunk, name, shared] of samplerPairs) {
+    if (!sameSampler(std[name], std[shared])) continue;
+    shader.fragmentShader = shader.fragmentShader.replace(
+      `#include <${chunk}_pars_fragment>`,
+      THREE.ShaderChunk[`${chunk}_pars_fragment`].replace(
+        `uniform sampler2D ${name};`,
+        `\n#define ${name} ${shared}\n`,
+      ),
+    );
   }
-  if (shareAo) {
-    frag = frag
-      .replace(
-        '#include <aomap_pars_fragment>',
-        THREE.ShaderChunk.aomap_pars_fragment.replace(/uniform\s+sampler2D\s+aoMap\s*;/g, ''),
-      )
-      .replace('#include <aomap_fragment>', THREE.ShaderChunk.aomap_fragment)
-      .replace(/\btexture(2D)?\(\s*aoMap\s*,/g, 'texture$1( roughnessMap,')
-      .replace(/\bvAoMapUv\b/g, 'vRoughnessMapUv');
-  }
-  shader.fragmentShader = frag;
 }
 
 function bindAerialWorldMaterial(
@@ -176,7 +164,7 @@ function bindAerialWorldMaterial(
   const csmCompile = csm ? hooks.read(std).compile : undefined;
   hooks.install(std, {
     cacheKey: () =>
-      `${baseKey ? baseKey.call(std) : ''}|wet:${WET_MODE_DEFINES.find(([, key]) => std.defines?.[key])?.[0] ?? 'none'}|orm:${ormSamplerKey(std)}|${csm ? 'csm' : ''}${std.defines?.ASHFOX_CSM_PCSS ? '|pcss' : ''}|${std.defines?.ASHFOX_HAS_SKY_ACCESS ? 'sky' : 'nosky'}${std.defines?.ASHFOX_HAS_LIGHT_BAKE ? '|lightbake' : ''}|aerial${scatter ? JSON.stringify(scatter) : ''}`,
+      `${baseKey ? baseKey.call(std) : ''}|wet:${WET_MODE_DEFINES.find(([, key]) => std.defines?.[key])?.[0] ?? 'none'}|samplers:${samplerKey(std)}|${csm ? 'csm' : ''}${std.defines?.ASHFOX_CSM_PCSS ? '|pcss' : ''}|${std.defines?.ASHFOX_HAS_SKY_ACCESS ? 'sky' : 'nosky'}${std.defines?.ASHFOX_HAS_LIGHT_BAKE ? '|lightbake' : ''}|aerial${scatter ? JSON.stringify(scatter) : ''}`,
     compile: (shader, r) => {
       if (baseCompile && baseCompile !== csmCompile) baseCompile.call(std, shader, r);
       if (csmCompile) csmCompile.call(std, shader, r);
@@ -207,7 +195,7 @@ function bindAerialWorldMaterial(
         );
       }
       if (!std.defines?.ASHFOX_HAS_LIGHT_BAKE) {
-        mergeSharedOrmSamplers(std, shader);
+        mergeSharedSamplers(std, shader);
         return;
       }
       Object.assign(shader.uniforms, uniforms.bake);
@@ -223,7 +211,7 @@ function bindAerialWorldMaterial(
           '#include <lights_fragment_begin>',
           `\n${sb.bakeFragBody}\n#include <lights_fragment_begin>`,
         );
-      mergeSharedOrmSamplers(std, shader);
+      mergeSharedSamplers(std, shader);
     },
   });
   ud.__ashfoxAerialBound = true;

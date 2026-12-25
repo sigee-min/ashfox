@@ -1,0 +1,440 @@
+/** Regional aperture geometry in the root frame, shared by the native light loops. */
+import * as THREE from 'three';
+import type { RankedLight } from './worldLightRank';
+import type { LampHazeUniforms } from './lampHaze';
+import type { Box16, RegionalInterior, RoomOpeningRecord } from '../../spec/regionalIndex';
+
+// Two air/glass interfaces at normal incidence, using glTF's default glass IOR.
+const ior = 1.5;
+const pane = (1 - ((ior - 1) / (ior + 1)) ** 2) ** 2;
+
+interface Portal {
+  transmission: number;
+  box: THREE.Box3;
+  normal: THREE.Vector3;
+  area: number;
+  next?: Room;
+}
+
+interface Room {
+  box: THREE.Box3;
+  portals: Portal[];
+  solids: THREE.Box3[];
+  offset: number;
+  sky: number;
+  surface: number;
+  returnGain: number;
+  start: number;
+  grid: THREE.Vector3;
+  masks: Float32Array;
+  bound: (Uint8Array | undefined)[];
+  paths: Map<number, { position: THREE.Vector3; local: boolean; cells: Uint8Array }>;
+}
+
+// Project frame and slab blockers onto the opening. Keep disjoint rectangles, so a
+// partially cut stair has neither a luminous bounding box nor a dim intact step.
+const panes = (op: RoomOpeningRecord) => {
+  const axes = (['x', 'y', 'z'] as const).filter((_, i) => !op.outward[i]);
+  const box = (b: Box16) =>
+    new THREE.Box3(new THREE.Vector3().fromArray(b), new THREE.Vector3().fromArray(b, 3));
+  let pieces = [box(op.rect)];
+  for (const blocker of op.blockers) {
+    const cut = box(blocker);
+    pieces = pieces.flatMap((piece) => {
+      if (axes.some((a) => cut.max[a] <= piece.min[a] || cut.min[a] >= piece.max[a]))
+        return [piece];
+      const rest: THREE.Box3[] = [];
+      for (const a of axes) {
+        if (cut.min[a] > piece.min[a]) {
+          const edge = piece.clone();
+          edge.max[a] = piece.min[a] = cut.min[a];
+          rest.push(edge);
+        }
+        if (cut.max[a] < piece.max[a]) {
+          const edge = piece.clone();
+          edge.min[a] = piece.max[a] = cut.max[a];
+          rest.push(edge);
+        }
+      }
+      return rest;
+    });
+  }
+  return pieces;
+};
+
+const area = (box: THREE.Box3, normal: THREE.Vector3) => {
+  const { x, y, z } = box.getSize(new THREE.Vector3());
+  return Math.abs(normal.x) * y * z + Math.abs(normal.y) * x * z + Math.abs(normal.z) * x * y;
+};
+
+// Room records carry geometry alone. Use neutral diffuse reflectances for
+// the enclosure, accounting for the generally darker floor separately.
+const WALL_CEILING_REFLECTANCE = 0.45;
+const FLOOR_REFLECTANCE = 0.3;
+
+const place = ({ rooms, origin }: RegionalInterior, matrix: THREE.Matrix4, blockMeters: number) => {
+  const frame = matrix
+    .clone()
+    .multiply(new THREE.Matrix4().makeTranslation(...origin))
+    .multiply(new THREE.Matrix4().makeScale(1 / 16, 1 / 16, 1 / 16));
+  const moved = (b: Box16) =>
+    new THREE.Box3(
+      new THREE.Vector3().fromArray(b),
+      new THREE.Vector3().fromArray(b, 3),
+    ).applyMatrix4(frame);
+  const byId = new Map<string, Room>();
+  for (const r of rooms) {
+    const box = moved(r.clear);
+    // Half-block receivers. Bound the volume even for large halls.
+    const grid = box
+      .getSize(new THREE.Vector3())
+      .multiplyScalar(2 / blockMeters)
+      .ceil()
+      .clampScalar(1, 32);
+    byId.set(r.id, {
+      box,
+      solids: r.occluders.map(moved),
+      portals: [],
+      offset: 0,
+      sky: 0,
+      surface: 0,
+      returnGain: 1,
+      start: 0,
+      grid,
+      masks: new Float32Array(4 * grid.x * grid.y * grid.z),
+      bound: [],
+      paths: new Map(),
+    });
+  }
+  for (const r of rooms) {
+    const room = byId.get(r.id)!;
+    for (const op of r.openings) {
+      if (!op.transmits) continue;
+      const normal = new THREE.Vector3(...op.outward).transformDirection(matrix);
+      const next = byId.get(op.beyond);
+      const parts = panes(op).map((b) => b.applyMatrix4(frame));
+      const total = parts.reduce((sum, b) => sum + area(b, normal), 0);
+      const transmission = Math.min(1, (op.clearArea * matrix.elements[5] ** 2) / (256 * total));
+      for (const box of parts) {
+        const portal = {
+          box,
+          transmission: op.kind === 'window' ? pane : 1,
+          normal,
+          area: area(box, normal) * transmission,
+          next,
+        };
+        room.portals.push(portal);
+        if (op.kind === 'stair')
+          next!.portals.push({
+            ...portal,
+            normal: normal.clone().negate(),
+            next: room,
+          });
+      }
+    }
+  }
+  // Reverse stair openings may have been added by a later room.
+  const placed = [...byId.values()];
+  placed.forEach(measureRoom);
+  return placed;
+};
+
+const measureRoom = (room: Room) => {
+  const { x, y, z } = room.box.getSize(new THREE.Vector3());
+  const outside = room.portals.reduce((sum, p) => sum + (p.next ? 0 : p.area * p.transmission), 0);
+  room.surface = 2 * (x * y + y * z + x * z);
+  room.sky = outside / room.surface;
+  let floor = x * z;
+  let enclosure = room.surface - floor;
+  for (const p of room.portals) {
+    if (p.normal.y < 0) floor -= p.area;
+    else enclosure -= p.area;
+  }
+  const retained =
+    (enclosure * WALL_CEILING_REFLECTANCE + floor * FLOOR_REFLECTANCE) / room.surface;
+  room.returnGain = 1 / (1 - retained);
+};
+
+// Each texel is a vec4. The first row indexes eight-block ground cells by
+// hash. Exact bounds reject collisions and distinguish the floors of a house.
+const pack = (rooms: Room[], cell: number) => {
+  const buckets = Array.from({ length: 256 }, () => new Set<Room>());
+  let at = 256;
+  for (const r of rooms) {
+    r.offset = at;
+    at += 3 + 3 * r.portals.length + 2 * r.solids.length;
+    for (let x = Math.floor(r.box.min.x / cell); x <= Math.floor(r.box.max.x / cell); x++)
+      for (let z = Math.floor(r.box.min.z / cell); z <= Math.floor(r.box.max.z / cell); z++)
+        buckets[(x + 31 * z) & 255]!.add(r);
+  }
+  const values = new Array<number>(256 * 4).fill(0);
+  const push = (v: THREE.Vector3, w: number) => values.push(v.x, v.y, v.z, w);
+  for (const r of rooms) {
+    const end = r.offset + 3 + 3 * r.portals.length;
+    push(r.box.min, end);
+    push(r.box.max, end + 2 * r.solids.length);
+    values.push(r.surface, r.returnGain, 0, pane);
+    for (const p of r.portals) {
+      push(p.box.min, p.next?.offset ?? 0);
+      push(p.box.max, p.next?.sky ?? p.transmission);
+      push(p.normal, p.area);
+    }
+    for (const b of r.solids) {
+      push(b.min, 0);
+      push(b.max, 0);
+    }
+  }
+  buckets.forEach((bucket, i) => {
+    values[4 * i] = values.length / 4;
+    for (const r of bucket) values.push(r.offset, 0, 0, 0);
+    values[4 * i + 1] = values.length / 4;
+  });
+  let count = values.length / 4;
+  for (const room of rooms) {
+    room.start = count;
+    values[room.offset * 4 + 10] = count;
+    count += 1 + room.masks.length / 4;
+  }
+  const rows = Math.ceil(count / 256);
+  const data = new Float32Array(rows * 1024);
+  data.set(values);
+  for (const room of rooms) {
+    room.grid.toArray(data, room.start * 4);
+    data.set(room.masks, 4 * (room.start + 1));
+  }
+  const texture = new THREE.DataTexture(data, 256, rows, THREE.RGBAFormat, THREE.FloatType);
+  texture.needsUpdate = true;
+  return { texture, data };
+};
+
+type Sources = readonly {
+  light: THREE.PointLight;
+  entry?: RankedLight;
+}[];
+
+// Both faces of an opening must be clear. Trace back from a receiver cell
+// along the segment to the source, without allocating a ray per cell.
+const blocked = (room: Room, p: THREE.Vector3, d: THREE.Vector3) => {
+  for (const { min, max } of room.solids) {
+    const x = (min.x - p.x) / d.x,
+      y = (min.y - p.y) / d.y,
+      z = (min.z - p.z) / d.z;
+    const a = (max.x - p.x) / d.x,
+      b = (max.y - p.y) / d.y,
+      c = (max.z - p.z) / d.z;
+    if (
+      Math.max(0, Math.min(x, a), Math.min(y, b), Math.min(z, c)) <
+      Math.min(1, Math.max(x, a), Math.max(y, b), Math.max(z, c))
+    )
+      return true;
+  }
+  return false;
+};
+
+const crosses = (portal: Portal, p: THREE.Vector3, d: THREE.Vector3) => {
+  const n = portal.normal,
+    dot = n.dot(d);
+  if (dot <= 0) return false;
+  const { min, max } = portal.box;
+  const near = Math.min(n.dot(min), n.dot(max)) - n.dot(p);
+  const far = Math.max(n.dot(min), n.dot(max)) - n.dot(p);
+  if (near < 0 || far > dot) return false;
+  for (const a of ['x', 'y', 'z'] as const) {
+    if (n[a]) continue;
+    const t = d[a] / dot;
+    if (p[a] + Math.min(t * near, t * far) < min[a] || p[a] + Math.max(t * near, t * far) > max[a])
+      return false;
+  }
+  return true;
+};
+
+const visibility = (room: Room, p: THREE.Vector3, d: THREE.Vector3, local: boolean): number => {
+  for (let hop = 0; hop < 4; hop++) {
+    if (blocked(room, p, d)) return 0;
+    if (local) return 1;
+    let next: Room | undefined;
+    for (const portal of room.portals) {
+      if (!crosses(portal, p, d)) continue;
+      if (!portal.next) return portal.transmission;
+      next = portal.next;
+      break;
+    }
+    if (!next) return 0;
+    room = next;
+  }
+  return 0;
+};
+
+// Slots change when the eye moves or a lamp is switched. The path between
+// a fixed fixture and a receiver cell stays the same until this room leaves.
+const pathsTo = (room: Room, { entry, light }: Sources[number]) => {
+  const { box, grid, paths } = room;
+  const local = !!entry?.source.data.enclosure;
+  const position = light.position;
+  if (
+    !entry ||
+    box.distanceToPoint(position) > light.distance ||
+    (local && !box.containsPoint(position))
+  )
+    return;
+  const saved = paths.get(entry.key);
+  if (saved && saved.local === local && saved.position.equals(position)) return saved.cells;
+  const cells = new Uint8Array(room.masks.length / 4);
+  paths.set(entry.key, { position: position.clone(), local, cells });
+  const size = box.getSize(new THREE.Vector3()).divide(grid);
+  const pos = new THREE.Vector3(),
+    delta = new THREE.Vector3();
+  let index = 0;
+  for (let z = 0; z < grid.z; z++)
+    for (let y = 0; y < grid.y; y++)
+      for (let x = 0; x < grid.x; x++) {
+        pos
+          .set(x + 0.5, y + 0.5, z + 0.5)
+          .multiply(size)
+          .add(box.min);
+        delta.subVectors(position, pos);
+        const value = visibility(room, pos, delta, local);
+        cells[index++] = value === pane ? 2 : value;
+      }
+  return cells;
+};
+
+// Each cell holds one visible bit and one glass bit per native slot.
+// Keep the halves in separate floats so all 32 bits survive the upload.
+const transfer = (room: Room, slot: Sources[number], i: number) => {
+  const cells = pathsTo(room, slot);
+  if (room.bound[i] === cells) return false;
+  room.bound[i] = cells;
+  const data = room.masks,
+    bit = 1 << (i & 15);
+  for (let j = i >> 4; j < data.length; j += 4) {
+    const value = cells?.[j >> 2];
+    data[j] = (data[j]! & ~bit) | (value ? bit : 0);
+    data[j + 2] = (data[j + 2]! & ~bit) | (value === 2 ? bit : 0);
+  }
+  return true;
+};
+
+const refresh = (
+  table: ReturnType<typeof pack>,
+  rooms: Room[],
+  slots: Sources,
+  previous: (RankedLight | undefined)[],
+) => {
+  for (let i = 0; i < slots.length; i++) {
+    const slot = slots[i]!;
+    if (previous[i] === slot.entry) continue;
+    previous[i] = slot.entry;
+    for (const room of rooms)
+      if (transfer(room, slot, i)) {
+        table.data.set(room.masks, 4 * (room.start + 1));
+        table.texture.needsUpdate = true;
+      }
+  }
+};
+const luma = (c: THREE.Color) => 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b;
+
+// Average flux per wall area, metered before exposure. A still samples the
+// settled value. A moving eye adapts more slowly to the dark than to the sun.
+const meter = (room: Room | undefined, sky: THREE.Color | undefined, slots: Sources) => {
+  if (!room) return 0;
+  let energy = sky ? room.sky * luma(sky) : 0;
+  for (const { light } of slots)
+    if (light.visible && room.box.containsPoint(light.position))
+      energy += (4 * Math.PI * light.intensity * luma(light.color)) / room.surface;
+  // A Lambertian mid-grey card reflects irradiance divided by pi.
+  return THREE.MathUtils.clamp(Math.log2(Math.PI / (energy * room.returnGain)), 0, 4);
+};
+
+export interface RoomPlacement {
+  id: string;
+  interior: RegionalInterior;
+  matrix: THREE.Matrix4;
+}
+type Resident = Map<string, { interior: RegionalInterior; rooms: Room[]; cursor: number }>;
+const bind = (
+  resident: Resident,
+  placements: readonly RoomPlacement[],
+  blockMeters: number,
+  slots: Sources,
+  still: boolean,
+) => {
+  const deadline = still ? Infinity : performance.now() + 2;
+  const keep = new Set(placements.map((p) => p.id));
+  for (const id of resident.keys()) if (!keep.has(id)) resident.delete(id);
+
+  for (const { id, interior, matrix } of placements) {
+    let binding = resident.get(id);
+    if (!binding || binding.interior !== interior) {
+      binding = { interior, rooms: place(interior, matrix, blockMeters), cursor: 0 };
+      resident.set(id, binding);
+    }
+    // Complete the receiver cells before the window backing comes off.
+    while (binding.cursor < binding.rooms.length * slots.length) {
+      const i = binding.cursor++;
+      transfer(
+        binding.rooms[Math.floor(i / slots.length)]!,
+        slots[i % slots.length]!,
+        i % slots.length,
+      );
+      if (!still && performance.now() >= deadline) return false;
+    }
+  }
+
+  return true;
+};
+
+export const createRoomLight = (getSlots: () => Sources) => {
+  const resident: Resident = new Map();
+  let table: ReturnType<typeof pack> | undefined;
+  let rooms: Room[] = [];
+  const previous: (RankedLight | undefined)[] = [];
+  let cell = 0;
+  let ev = 0;
+  const frame = new THREE.Matrix4();
+  return {
+    frame,
+    setRooms(placements: readonly RoomPlacement[], blockMeters: number, still = true) {
+      if (!bind(resident, placements, blockMeters, getSlots(), still)) return false;
+      previous.length = 0;
+      rooms = placements.flatMap(({ id }) => resident.get(id)!.rooms);
+      cell = rooms.length ? 8 * blockMeters : 0;
+      table?.texture.dispose();
+      table = rooms.length ? pack(rooms, cell) : undefined;
+      return true;
+    },
+    get texture() {
+      return table?.texture ?? null;
+    },
+    get cell() {
+      return cell;
+    },
+    get ev() {
+      return ev;
+    },
+    update(
+      root: THREE.Object3D,
+      eye: THREE.Vector3,
+      dt: number,
+      lamps: LampHazeUniforms | undefined,
+      slots: Sources,
+    ) {
+      if (table) refresh(table, rooms, slots, previous);
+      frame.copy(root.matrixWorld).invert();
+      if (lamps) {
+        lamps.uAshfoxLampFrame.value = frame;
+        lamps.uAshfoxRooms.value = table?.texture ?? null;
+        lamps.uAshfoxRoomCell.value = cell;
+      }
+      const room = rooms.find((r) => r.box.containsPoint(eye));
+      const target = meter(room, lamps?.uAshfoxRoomSky.value, slots);
+      if (dt > 0) ev = THREE.MathUtils.damp(ev, target, target > ev ? 2 : 4, dt);
+      else if (dt === 0) ev = target;
+      if (Math.abs(ev - target) < 1e-4) ev = target;
+    },
+    dispose() {
+      table?.texture.dispose();
+      resident.clear();
+    },
+  };
+};

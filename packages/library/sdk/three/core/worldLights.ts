@@ -6,6 +6,7 @@ import { POINT_SHADOW_MAP_SIZE } from '../../spec/pointShadows';
 import { LOOK_QUALITY_TIERS, type LookQualitySpec, type LookQualityTier } from '../../spec/look';
 import { threeAdapter } from './adapter';
 import { collectRootMeshes } from './helpers';
+import { createRoomLight } from './worldInteriorLighting';
 import type { LampHazeUniforms } from './lampHaze';
 import { WorldFrameClock } from './worldFrame';
 import { createWorldPointShadows } from './worldPointShadows';
@@ -235,10 +236,10 @@ function assignPointSlot(
 
 function updatePointSlot(
   slot: PointSlot,
-  distance: number | undefined,
   outdoorLevel: number,
   elapsed: number,
   blend: number,
+  schedule: ResolvedLightSchedule | undefined,
   slotMap: LightKeyTable<PointSlot>,
 ) {
   const entry = slot.entry;
@@ -246,6 +247,7 @@ function updatePointSlot(
     clearPointSlot(slot, slotMap);
     return;
   }
+  const distance = slot.ranked?.distance;
   const source = entry.source;
   const { data } = source;
   const fade =
@@ -261,7 +263,7 @@ function updatePointSlot(
   const phase = elapsed * 3.3 + source.phase;
   const flicker = 1 + (data.flicker ?? 0) * (Math.sin(phase) * 0.7 + Math.sin(phase * 2.63) * 0.3);
   slot.light.color.set(data.color);
-  slot.light.intensity = data.intensity * slot.power * flicker;
+  slot.light.intensity = (data.intensity * slot.power * flicker) / (schedule?.luxPerUnit ?? 1);
 }
 
 function readWindowGlow(material: THREE.Material): readonly [number, number, number] | undefined {
@@ -372,13 +374,8 @@ function buildSlots(
 }
 
 /** Shadow slots lead, as in Three. A pair of zero corners leaves an outdoor lamp unrestricted. */
-function syncLampRooms(
-  root: THREE.Object3D,
-  slots: readonly PointSlot[],
-  lamps?: LampHazeUniforms,
-) {
+function syncLampRooms(slots: readonly PointSlot[], lamps?: LampHazeUniforms) {
   if (!lamps) return;
-  lamps.uAshfoxLampFrame.value.copy(root.matrixWorld).invert();
   const rooms = lamps.uAshfoxLampRooms;
   if (rooms.value.length !== slots.length * 6) rooms.value = new Float32Array(slots.length * 6);
   for (const { index, entry } of slots) {
@@ -390,6 +387,17 @@ function syncLampRooms(
     } else rooms.value.fill(0, at, at + 6);
   }
 }
+
+const visitPoints = (
+  slots: readonly PointSlot[],
+  visitor: (light: THREE.PointLight) => void,
+  haloOnly = false,
+) => {
+  for (const { entry, light } of slots) {
+    if (entry && (!haloOnly || entry.source.halo) && light.visible && light.intensity > 0)
+      visitor(light);
+  }
+};
 
 const emitAreaLights = (
   slots: readonly PointSlot[],
@@ -517,7 +525,9 @@ export function createWorldLighting(
     ineligibleShadow.length = eligibleShadow.length = 0;
     initial = true;
   };
+  const rooms = createRoomLight(() => slots);
   const controller = {
+    rooms,
     addInteriorLights(lights: Parameters<typeof index.addInteriorLights>[0]) {
       index.addInteriorLights(lights);
       rebuildPool(activeQuality);
@@ -528,12 +538,9 @@ export function createWorldLighting(
       index = binWorldLights(next, keys);
       rebuildPool(activeQuality);
     },
-    forEachPointLight: (visitor: (light: THREE.PointLight) => void): void =>
-      slots.forEach((s) => s.entry && s.light.visible && s.light.intensity > 0 && visitor(s.light)),
-    forEachHaloLight: (visitor: (light: THREE.PointLight) => void): void =>
-      slots.forEach(
-        (s) => s.entry?.source.halo && s.light.visible && s.light.intensity > 0 && visitor(s.light),
-      ),
+    forEachPointLight: (visitor: (light: THREE.PointLight) => void) => visitPoints(slots, visitor),
+    forEachHaloLight: (visitor: (light: THREE.PointLight) => void) =>
+      visitPoints(slots, visitor, true),
     forEachAreaLight: (visitor: Parameters<typeof emitAreaLights>[1]): void =>
       emitAreaLights(slots, visitor),
     attachPointShadows(scene: THREE.Scene) {
@@ -546,9 +553,7 @@ export function createWorldLighting(
     compilePointShadows(...args: Parameters<typeof pointShadows.compile>) {
       return pointShadows.compile(...args);
     },
-    setQuality(quality: LookQualityTier, scene: THREE.Scene) {
-      rebuildPool(quality, scene);
-    },
+    setQuality: rebuildPool,
     setStage(next: string, schedule?: ResolvedLightSchedule) {
       stage = next;
       resolvedSchedule = schedule;
@@ -562,13 +567,13 @@ export function createWorldLighting(
     update(camera: THREE.Camera | undefined, dt: number, lamps?: LampHazeUniforms) {
       if (!camera) return;
       if (dt > 0) lightTime.advance(dt);
-      if (!index.hasLights() || count === 0) {
-        initial = false;
-        return;
-      }
       camera.getWorldPosition(location);
       camera.getWorldDirection(ahead).add(location);
       root.worldToLocal(location);
+      if (!index.hasLights() || count === 0) {
+        clearSlots();
+        return rooms.update(root, location, dt, lamps, slots);
+      }
       root.worldToLocal(ahead).sub(location);
       const outdoor = activeOutdoorLevel(resolvedSchedule, stage, state?.urbanStageLighting);
       const nearby = rankNearbyLights(index, location, ahead, count, outdoor, selection);
@@ -682,10 +687,9 @@ export function createWorldLighting(
       const blend = initial ? 1 : 1 - Math.exp(-Math.max(0, dt) * 8);
       initial = false;
       pointShadows.advance();
-      syncLampRooms(root, slots, lamps);
-      for (let i = 0; i < slots.length; i += 1) {
-        const slot = slots[i]!;
-        updatePointSlot(slot, slot.ranked?.distance, outdoor, lightTime.value, blend, slotMap);
+      syncLampRooms(slots, lamps);
+      for (const slot of slots) {
+        updatePointSlot(slot, outdoor, lightTime.value, blend, resolvedSchedule, slotMap);
         if (slot.shadowSlot) {
           pointShadows.select(
             slot.light,
@@ -693,6 +697,7 @@ export function createWorldLighting(
           );
         }
       }
+      rooms.update(root, location, dt, lamps, slots);
     },
     bindWindows(part: THREE.Object3D, meshes?: readonly THREE.Mesh[]): () => void {
       if (chunks.has(part)) return () => controller.unbindWindows(part);
@@ -710,6 +715,7 @@ export function createWorldLighting(
       pointShadows.dispose();
       retireSlots(slots);
       group.removeFromParent();
+      rooms.dispose();
       worldLights.delete(root);
     },
   };

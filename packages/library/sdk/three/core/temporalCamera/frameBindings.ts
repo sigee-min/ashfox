@@ -666,8 +666,6 @@ export function createPhase2FrameController(
     sky: readonly [number, number, number],
     ground: readonly [number, number, number],
   ): void => setRayBounceUniforms(rayUniforms, sky, ground);
-  const setAreaLights = (lights: readonly Phase2AreaLightInput[]): void =>
-    applyAreaLights(rayUniforms, lights);
   return {
     ids: runtime.ids,
     get voxelGi() {
@@ -679,10 +677,12 @@ export function createPhase2FrameController(
     get depthSurface() {
       return runtime.depthSurface;
     },
+    roomField: ctx.roomField,
     giUniforms,
     rayUniforms,
     setRayBounce,
-    setAreaLights,
+    setAreaLights: (lights: readonly Phase2AreaLightInput[]) =>
+      applyAreaLights(rayUniforms, lights),
     isDisposed: () => disposed,
     setTier,
     onInvalidate,

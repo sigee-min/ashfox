@@ -458,8 +458,8 @@
       "cognitive": 29
     },
     "packages/library/sdk/three/core/worldAtmo.ts::createAshfoxWorldAtmosphere": {
-      "lines": 622,
-      "cognitive": 170
+      "lines": 615,
+      "cognitive": 169
     },
     "packages/library/sdk/three/core/worldAtmoMaterials.ts::bindAerialWorldMaterial": {
       "cognitive": 39
@@ -468,7 +468,7 @@
       "cognitive": 109
     },
     "packages/library/sdk/three/core/worldAtmoMath.ts::resolveWorldAtmoStage": {
-      "cognitive": 29
+      "cognitive": 27
     },
     "packages/library/sdk/three/core/worldFlora.ts::bindChunkFloraMeshes": {
       "cognitive": 27
@@ -483,8 +483,8 @@
       "cognitive": 57
     },
     "packages/library/sdk/three/core/worldLights.ts::createWorldLighting": {
-      "lines": 255,
-      "cognitive": 143
+      "lines": 253,
+      "cognitive": 141
     },
     "packages/library/sdk/three/core/worldParticles.ts::createWorldParticlesController": {
       "lines": 342,

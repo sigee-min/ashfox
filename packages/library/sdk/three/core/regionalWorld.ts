@@ -46,6 +46,7 @@ import { createAshfoxWorldAtmosphere } from './worldAtmo';
 import { bindChunkFloraMeshes, releaseFloraDepthMaterials } from './worldFlora';
 import { resolveCameraWorldPosition, WorldFrameClock } from './worldFrame';
 import { applyWorldLens, readWorldQuality, setWorldCamera } from './worldIntent';
+import type { RoomPlacement } from './worldInteriorLighting';
 import { createWorldLighting } from './worldLights';
 import {
   createWorldParticleBudget,
@@ -208,6 +209,7 @@ class RegionalWorld {
   private readonly floraSun = { value: this.sun };
   private readonly floraClones = new Map<THREE.Material, THREE.Material>();
   private readonly floraEnvironment;
+  private readonly switches = new Map<string, boolean>();
   private fixtures: RegionalFixtures;
   /** Boxes of what is placed on the shown tiles, in the space of the world. */
   private roofs: THREE.Box3[] = [];
@@ -349,7 +351,7 @@ class RegionalWorld {
       header,
       this.models.models,
     );
-    this.fixtures = regionalFixtures(header, []);
+    this.fixtures = regionalFixtures(header, [], this.switches);
     this.handle = this.createHandle();
     this.shelters = trackWetWorld(this.root, this.handle.queryWetExposureAt);
   }
@@ -534,6 +536,7 @@ class RegionalWorld {
   private ensureProducers(): void {
     if (this.producers) return;
     this.producers = createPhase2FrameController({
+      roomField: this.lighting.rooms,
       root: this.root,
       renderer: this.renderer,
       tier: this.quality,
@@ -567,12 +570,16 @@ class RegionalWorld {
     this.water.syncEnv(atmosphere.getWaterEnv());
   }
 
+  private syncLights(placements: ReturnType<typeof this.draw.placements>): void {
+    this.fixtures = regionalFixtures(this.source.index.header, placements, this.switches);
+    this.lighting.setLights({ ...this.worldState, ...this.fixtures });
+  }
+
   /** Hands the lamps, emitters and actors of what is shown now to their owners. */
   private syncFixtures(): void {
     const placements = this.draw.placements();
     this.actors.place(placements);
-    this.fixtures = regionalFixtures(this.source.index.header, placements);
-    this.lighting.setLights({ ...this.worldState, ...this.fixtures });
+    this.syncLights(placements);
     const { emitters } = this.fixtures;
     const ids = emitters.map(({ seed, preset }) => `${seed} ${preset}`).sort();
     if (ids.join() === this.emitted) return;
@@ -648,12 +655,26 @@ class RegionalWorld {
   }
 
   /** Follows the eye with the interiors; of the shown tiles exactly one has each placement. */
-  private furnish(): void {
+  private furnish(still = true): void {
     const ground = this.stream.shown().map((tile) => {
       const key = regionalTileKey(tile.level, tile.x, tile.z);
       return { tile, placements: this.stream.mountedOf(key)!.placements };
     });
-    this.interiors.update(ground, this.eyePoint, this.events);
+    const { header } = this.source.index;
+    const bm = header.blockMeters;
+    this.interiors.update(ground, this.eyePoint, this.events, (standing) =>
+      this.lighting.rooms.setRooms(
+        standing.map((at): RoomPlacement => ({
+          id: at.id,
+          interior: header.archetypes[at.archetype]!.interior!,
+          matrix: regionalPlacementMatrix(header, { pivot: [0, 0] }, at, new THREE.Matrix4()).scale(
+            new THREE.Vector3(bm, bm, bm),
+          ),
+        })),
+        bm,
+        still,
+      ),
+    );
   }
 
   private stats(): RegionalStreamStats {
@@ -776,7 +797,7 @@ class RegionalWorld {
     if (camera) this.lookFrom(camera);
     this.stream.retarget(this.eye, REACH[this.quality]);
     this.stream.step(this.rank, still);
-    this.furnish();
+    this.furnish(still);
     this.afterSwap();
     if (dt > 0) {
       this.water.advanceTime(dt);
@@ -1032,6 +1053,11 @@ class RegionalWorld {
         this.activeCamera = intent;
       },
       setQuality: (tier) => this.setQuality(tier),
+      setLightEnabled: (placement, light, enabled) => {
+        if (this.disposed) return;
+        this.switches.set(`${placement}/${light}`, enabled);
+        this.syncLights(this.draw.placements());
+      },
       setTimeStage: (stage) => this.setTimeStage(stage),
       setWeather: (preset) => this.setWeather(preset),
       setWetness: (partial) => this.setWetness(partial),
