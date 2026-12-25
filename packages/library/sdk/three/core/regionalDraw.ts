@@ -206,12 +206,76 @@ const boundsOf = (
     new THREE.Vector3(x + max[0], max[1], z + max[2]),
   ).applyMatrix4(new THREE.Matrix4().makeScale(blockMeters, blockMeters, blockMeters));
 
-/** A mesh of a model that does not move, ready to be instanced. */
+/**
+ * A mesh with joints holds its vertices in their bind space. Moved once to where the joints rest,
+ * it stands still like any other.
+ */
+const restGeometry = (mesh: THREE.SkinnedMesh): THREE.BufferGeometry => {
+  const { skeleton, bindMatrix, bindMatrixInverse } = mesh;
+  const still = mesh.geometry.clone();
+  const { position, normal } = still.attributes;
+  // The vector of four reads an interleaved attribute as well, though its type names the other.
+  const { tangent, skinIndex, skinWeight } = still.attributes as Record<
+    string,
+    THREE.BufferAttribute
+  >;
+  const joints = skeleton.bones.map((bone, at) =>
+    new THREE.Matrix4().multiplyMatrices(bone.matrixWorld, skeleton.boneInverses[at]!),
+  );
+  const points = new Float32Array(position!.count * 3);
+  const normals = normal && new Float32Array(points.length);
+  const tangents = tangent && new Float32Array(position!.count * 4);
+  const [held, weights, spare] = [new THREE.Vector4(), new THREE.Vector4(), new THREE.Vector4()];
+  const [blend, turn] = [new THREE.Matrix4(), new THREE.Matrix3()];
+  const way = new THREE.Vector3();
+  for (let at = 0; at < position!.count; at += 1) {
+    held.fromBufferAttribute(skinIndex!, at);
+    weights.fromBufferAttribute(skinWeight!, at);
+    blend.elements.fill(0);
+    for (let c = 0; c < 4; c += 1) {
+      const weight = weights.getComponent(c);
+      if (weight === 0) continue;
+      joints[held.getComponent(c)]!.elements.forEach((value, e) => {
+        blend.elements[e]! += weight * value;
+      });
+    }
+    blend.premultiply(bindMatrixInverse).multiply(bindMatrix);
+    way
+      .fromBufferAttribute(position!, at)
+      .applyMatrix4(blend)
+      .toArray(points, at * 3);
+    if (normals) {
+      way.fromBufferAttribute(normal!, at).applyNormalMatrix(turn.getNormalMatrix(blend));
+      way.toArray(normals, at * 3);
+    }
+    if (tangents) {
+      spare.fromBufferAttribute(tangent!, at);
+      way
+        .set(spare.x, spare.y, spare.z)
+        .transformDirection(blend)
+        .toArray(tangents, at * 4);
+      tangents[at * 4 + 3] = spare.w;
+    }
+  }
+  still.setAttribute('position', new THREE.BufferAttribute(points, 3));
+  if (normals) still.setAttribute('normal', new THREE.BufferAttribute(normals, 3));
+  if (tangents) still.setAttribute('tangent', new THREE.BufferAttribute(tangents, 4));
+  still.deleteAttribute('skinIndex');
+  still.deleteAttribute('skinWeight');
+  // The loader took its box from the numbers of the file.
+  still.computeBoundingBox();
+  still.computeBoundingSphere();
+  return still;
+};
+
+/** A mesh of a model, ready to be instanced: one with joints stands at rest. */
 const partOf = (mesh: THREE.Mesh): RegionalArchetypePart => {
   const material = mesh.material as THREE.Material;
-  separateAttributes(mesh.geometry);
+  const skinned = mesh as THREE.SkinnedMesh;
+  const geometry = skinned.isSkinnedMesh ? restGeometry(skinned) : mesh.geometry;
+  separateAttributes(geometry);
   const array = (material.userData as RegionalMaterialExtras).ashfoxArray;
-  if (array) separateLayer(mesh.geometry);
+  if (array) separateLayer(geometry);
   // A pane of glass blends by its material alone and casts no shadow, whatever its node says.
   let castShadow = !material.userData.ashfoxPane;
   let backing = false;
@@ -219,8 +283,7 @@ const partOf = (mesh: THREE.Mesh): RegionalArchetypePart => {
     if (at.userData.ashfoxCastShadow === false) castShadow = false;
     if (at.userData.ashfoxRole === 'window_backing') backing = true;
   }
-  const { geometry, matrixWorld } = mesh;
-  return { backing, castShadow, geometry, material, matrix: matrixWorld.clone() };
+  return { backing, castShadow, geometry, material, matrix: mesh.matrixWorld.clone() };
 };
 
 /** The parts of an archetype, or the scene and clips of one that moves. */
