@@ -44,6 +44,15 @@ put(
   palette { lamp = solids.block_sea_lantern; post = solids.block_oak_planks; }
   set { at = (0b, 0b, 0b); block = post; } set { at = (0b, 1b, 0b); block = lamp; } }`,
 );
+// Nine lamps over each other, each by its own statement: one more than a merged group holds.
+export const MAST_LAMPS = [1, 3, 5, 7, 9, 11, 13, 15, 17];
+put(
+  'a/mast.ashfox',
+  `ashfox 1 structure mast { import "std/structure/block/solids" as solids; size = (1b, 18b, 1b);
+  palette { lamp = solids.block_sea_lantern; post = solids.block_oak_planks; }
+  box { from = (0b, 0b, 0b); to = (0b, 17b, 0b); block = post; }
+  ${MAST_LAMPS.map((y) => `set { at = (0b, ${y}b, 0b); block = lamp; }`).join(' ')} }`,
+);
 export const KIT = `ashfox 1 module kit { import "std/world/surface/terrain" as ground;
   export terrain coast { base = 7m; relief = 10m; sea = 4m; top = ground.GrassTopSurface;
     landform bay { kind = basin; at = (90m, 0m); radius = 100m; delta = 16m; } }
