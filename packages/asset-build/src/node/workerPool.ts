@@ -169,7 +169,7 @@ const tryCompileTsWorkerBundle = (workerModulePath: string): string | null => {
   const cached = tsBundleCache.get(workerModulePath);
   if (cached !== undefined) return cached;
   try {
-    const esbuild = createRequire(__filename)('esbuild') as {
+    const esbuild = createRequire(workerModulePath)('esbuild') as {
       buildSync: (opts: {
         entryPoints: string[];
         bundle: boolean;
