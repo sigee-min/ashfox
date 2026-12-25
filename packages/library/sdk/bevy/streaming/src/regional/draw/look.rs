@@ -53,9 +53,10 @@ pub(crate) fn bind_look(
     }
     if let (Some((_, key)), Some(scene)) = (&open, state.scene()) {
         let source = EnvironmentEnergySource::default();
-        match plan_world_look_from_json(key.clone(), scene, look.stage, source) {
-            Ok(plan) => _ = registry.set(plan),
-            Err(e) => error!("[ashfox-bevy] the scene file has no look: {e}"),
+        if let Err(e) = plan_world_look_from_json(key.clone(), scene, look.stage, source)
+            .and_then(|plan| registry.set(plan))
+        {
+            error!("[ashfox-bevy] the scene file has no look: {e}");
         }
     }
     *planned = open;

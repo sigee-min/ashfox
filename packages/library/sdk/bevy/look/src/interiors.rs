@@ -335,7 +335,7 @@ impl RoomBindings<'_, '_> {
 
     pub(crate) fn sync(&mut self, registry: &AshfoxLookRegistry, time: Option<&Time>) {
         self.fields.retain(|key, _| registry.get(key).is_some());
-        for plan in registry.values() {
+        for (plan, rooms) in registry.plans.values() {
             let field = self.fields.entry(plan.source_key.clone()).or_default();
             let placed = self
                 .placements
@@ -352,7 +352,7 @@ impl RoomBindings<'_, '_> {
                 for (rooms, at) in placed {
                     rooms.write(&at, plan, &mut field.rows);
                 }
-                for room in &plan.sealed_rooms {
+                for room in rooms {
                     let receiver = Receiver::new(&mut field.rows, room.min, room.max);
                     let first = field.rows.len();
                     field.rows.extend_from_slice(&room.lamps);

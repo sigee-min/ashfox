@@ -201,7 +201,8 @@ fn render_bindings_reuse_coexistence_and_cleanup() {
     let set = |x: &mut App, s, e| {
         let json = bodies("0.1", "0.4");
         let p = plan_world_look_from_json(hk.clone(), json.as_bytes(), Some(s), e).unwrap();
-        x.world_mut().resource_mut::<AshfoxLookRegistry>().set(p);
+        let w = x.world_mut();
+        w.resource_mut::<AshfoxLookRegistry>().set(p).unwrap();
     };
     let emap = |intensity_cd_m2| EnvironmentEnergySource::EnvironmentMap { intensity_cd_m2 };
     set(&mut a, Noon, EnvironmentEnergySource::default());
@@ -422,7 +423,8 @@ fn render_bindings_reuse_coexistence_and_cleanup() {
         ("{}".into(), [1.0, 0.0, 0.0, 1.0]),
     ] {
         let p = pr("harbor", b.as_bytes(), Some(Noon)).unwrap();
-        a.world_mut().resource_mut::<AshfoxLookRegistry>().set(p);
+        let w = a.world_mut();
+        w.resource_mut::<AshfoxLookRegistry>().set(p).unwrap();
         a.update();
         let g = a.world().get::<AshfoxAerialAgxSettings>(cam).unwrap();
         let now = a.world().resource::<bevy::time::Time>().elapsed_secs();
@@ -481,7 +483,7 @@ fn render_bindings_reuse_coexistence_and_cleanup() {
     assert!(ok && (s * (m + (1.0 - m) * al) + d - (s + d)).abs() < 1e-6);
     let plan = pr("harbor", bodies("0.4", "0.1").as_bytes(), Some(Noon)).unwrap();
     let w = a.world_mut();
-    w.resource_mut::<AshfoxLookRegistry>().set(plan);
+    w.resource_mut::<AshfoxLookRegistry>().set(plan).unwrap();
     w.resource_mut::<AshfoxWetnessState>().rain_intensity = 1.0;
     a.update();
     let w = a.world();
@@ -606,7 +608,7 @@ fn water_attenuates_the_bed_once_per_channel() {
     let mut plan = pr("room", ATMO.as_bytes(), Some(Noon)).unwrap();
     plan.shadowed_point_lights = 0;
     let key = plan.source_key.clone();
-    w.resource_mut::<AshfoxLookRegistry>().set(plan);
+    w.resource_mut::<AshfoxLookRegistry>().set(plan).unwrap();
     let root = w.add_asset(WorldAsset { world: default() });
     let owner = w
         .spawn((
@@ -657,7 +659,7 @@ fn water_attenuates_the_bed_once_per_channel() {
     );
 
     a.world_mut().despawn(room);
-    use bevy::camera::Exposure;
+    use bevy::{camera::Exposure, pbr::ScreenSpaceAmbientOcclusion as Ssao};
     let meter = a
         .world_mut()
         .spawn((
@@ -667,6 +669,7 @@ fn water_attenuates_the_bed_once_per_channel() {
             Msaa::Off,
         ))
         .id();
+    let publish = |a: &mut App, p| a.world_mut().resource_mut::<AshfoxLookRegistry>().set(p);
     let [off, steady, flicker, pair] = [(0, 0., 1), (1800, 0., 1), (1800, 1., 1), (1800, 0., 2)]
         .map(|(intensity, flicker, count)| {
             let mut scene: Value = serde_json::from_str(ATMO).unwrap();
@@ -681,6 +684,16 @@ fn water_attenuates_the_bed_once_per_channel() {
                 .collect();
             scene["worldState"]["interiorLights"] = lamps.into();
             if count == 2 {
+                for path in ["/position/1", "/radius", "/intensity", "/flicker"] {
+                    let mut invalid = scene.clone();
+                    *invalid["worldState"]["interiorLights"][1]
+                        .pointer_mut(path)
+                        .unwrap() = 1e39.into();
+                    assert!(
+                        matches!(pr("room", invalid.to_string().as_bytes(), Some(Noon)),
+                        Err(LookError::NonFiniteLight(id)) if id == "1")
+                    );
+                }
                 let mut invalid = scene.clone();
                 invalid["worldState"]["interiorLights"][1]["enclosure"]["max"][0] = 1e39.into();
                 assert!(
@@ -689,7 +702,7 @@ fn water_attenuates_the_bed_once_per_channel() {
                 );
             }
             let plan = pr("room", scene.to_string().as_bytes(), Some(Noon)).unwrap();
-            a.world_mut().resource_mut::<AshfoxLookRegistry>().set(plan);
+            publish(&mut a, plan).unwrap();
             shot(&mut a).z
         });
     assert!(
@@ -709,4 +722,40 @@ fn water_attenuates_the_bed_once_per_channel() {
     let lux = 3600. * 4. * std::f32::consts::PI / (80. - 64. * 0.45 - 16. * 0.30);
     let shift = (lux * BASE_EXPOSURE_LINEAR_SCALE / std::f32::consts::PI).log2();
     assert!((w.get::<Exposure>(meter).unwrap().ev100 - base - shift).abs() < 0.001);
+
+    assert!(w.get::<Ssao>(meter).is_some());
+    let mut plan = registry.get(&key).unwrap().clone();
+    let points = |a: &mut App| {
+        let w = a.world_mut();
+        w.query_filtered::<(Entity, &PointLight), With<render::AshfoxLookPointLight>>()
+            .iter(w)
+            .map(|(e, l)| (e, l.intensity))
+            .collect::<Vec<_>>()
+    };
+    let bounds = plan.lights[1].enclosure.take();
+    plan.revision = publish(&mut a, plan.clone()).unwrap();
+    assert!((shot(&mut a).z / steady - 1.).abs() < 0.04);
+    let native = points(&mut a);
+    assert_eq!(native.len(), 1);
+    for i in [0, 1] {
+        let mut bad = plan.clone();
+        bad.lights[i].flicker = f32::INFINITY;
+        assert!(
+            matches!(publish(&mut a, bad), Err(LookError::NonFiniteLight(id)) if id == i.to_string())
+        );
+    }
+    let registry = a.world().resource::<AshfoxLookRegistry>();
+    assert_eq!(registry.get(&key), Some(&plan));
+    assert!((shot(&mut a).z / steady - 1.).abs() < 0.04);
+    assert_eq!(points(&mut a), native);
+    plan.lights[1].enclosure = bounds;
+    plan.lights[1].intensity_lumens *= 0.5;
+    assert_eq!(publish(&mut a, plan.clone()).unwrap(), plan.revision + 1);
+    assert!((shot(&mut a).z / steady - 1.5).abs() < 0.06);
+    assert!(points(&mut a).is_empty());
+    plan.lights.clear();
+    publish(&mut a, plan).unwrap();
+    assert!(shot(&mut a).z > 0.);
+    assert!(a.world().get::<Ssao>(meter).is_none());
+    assert!((a.world().get::<Exposure>(meter).unwrap().ev100 - base).abs() < 0.001);
 }
