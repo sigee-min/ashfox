@@ -1,7 +1,7 @@
 'use strict';
 import { runObservationParity } from './support/configuration';
 
-// World observation settings parity: conflict-multiview and same-process reset to defaults.
+// World observation settings parity: conflict-multiview.
 void runObservationParity('ashfox-config-observe-multiview-', [
   {
     name: 'conflict-multiview',
@@ -10,15 +10,6 @@ void runObservationParity('ashfox-config-observe-multiview-', [
     views: ['default', 'alt', 'map'],
     buildArgs: ['--set', 'world.floraDensity=1', '--set', 'water.flowSpeed=0'],
     flowSpeed: 0,
-    bare: false,
-  },
-  {
-    name: 'no-overrides-after',
-    ws: undefined,
-    caller: undefined,
-    views: ['default'],
-    buildArgs: [],
-    flowSpeed: 1,
     bare: false,
   },
 ]);

@@ -14,7 +14,7 @@ const view = (name: string, x: number) =>
 const WATER_WORLD = `ashfox 1
 world bay { import "std/world/terrain/landscapes" as lands; seed = 7; block = 1m;
   eye_above = 32m; travel = (128m, 128m); projection_scale = 1;
-  terrain ground { preset = lands.green_coast; size = (128m, 128m); }
+  terrain ground { preset = lands.open_plain; size = (128m, 128m); }
   ${view('default', 30)}
   ${view('alt', -30)}
   preview map { camera = top; size = (64, 48); } }`;
@@ -117,12 +117,24 @@ interface ObservationParityCase {
 export const runObservationParity = async (
   tempPrefix: string,
   obsCases: readonly ObservationParityCase[],
+  /** Settings observed first, so that the cases are read in a process that has used others. */
+  before?: Pick<ObservationParityCase, 'ws' | 'caller' | 'views'>,
 ) => {
   const temp = fs.mkdtempSync(path.join(os.tmpdir(), tempPrefix));
   try {
     const { waterSourcePath, writeWaterCfg, buildWater, readWaterOut } = createWaterFixture(temp);
     writeWaterCfg();
     const plain = readWaterOut((await buildWater([])).report);
+    const observe = ({ views, caller }: Pick<ObservationParityCase, 'views' | 'caller'>) =>
+      prepareObservation(sealObservation({ file: waterSourcePath }), {
+        previewViews: views,
+        ...(caller ? { settings: caller } : {}),
+      });
+    if (before) {
+      writeWaterCfg(before.ws);
+      const used = await observe(before);
+      assert.notEqual(used.worldView?.facts.generation, plain.generation, 'observed before');
+    }
     for (const tc of obsCases) {
       writeWaterCfg(tc.ws);
       const builtRes = await buildWater([...tc.buildArgs]);
@@ -135,10 +147,7 @@ export const runObservationParity = async (
       );
       assert.equal(built.generation === plain.generation, !tc.bare && tc.flowSpeed === 1, tc.name);
 
-      const prepared = await prepareObservation(sealObservation({ file: waterSourcePath }), {
-        previewViews: tc.views,
-        ...(tc.caller ? { settings: tc.caller } : {}),
-      });
+      const prepared = await observe(tc);
       assert.ok(prepared.worldView, `${tc.name} worldView`);
       assert.equal(prepared.worldView.facts.generation, built.generation, `${tc.name} observed`);
       for (const [name, bytes] of prepared.worldView.files) {
