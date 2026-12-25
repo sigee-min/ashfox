@@ -291,7 +291,7 @@ const POINT_SHADOW =
 const POINT_GUARD = `
 #ifdef ASHFOX_LAMP_ROOMS
   if (ashfoxRoom != 0) {
-    if ((ashfoxVisible & (1u << slot)) == 0u || !ashfoxInLampRoom(slot, ashfoxReceiver)) continue;
+    if (!ashfoxInLampRoom(slot, ashfoxReceiver)) continue;
     if ((ashfoxPane & (1u << slot)) != 0u) directLight.color *= ashfoxRoomReturn.w;
     ashfoxLampMask |= 1u << slot;
     vec3 ray = pointLight.position - geometryPosition;
@@ -364,7 +364,16 @@ function patchPointLightGuard(chunk: string): string {
       'point light guard',
       (call) => POINT_GUARD + call,
     );
-    return `for (int slot = 0; slot < NUM_POINT_LIGHTS; ++slot) { ${guarded} }`;
+    return `for (int slot = 0; slot < NUM_POINT_LIGHTS; ++slot) {
+      #ifdef ASHFOX_LAMP_ROOMS
+        if (ashfoxRoom != 0 && (ashfoxVisible & (1u << slot)) == 0u) continue;
+      #endif
+      // Reject out-of-range lights before normalization, falloff and shadow sampling.
+      vec3 delta = pointLights[slot].position - geometryPosition;
+      float radius = pointLights[slot].distance;
+      if (radius > 0.0 && dot(delta, delta) >= radius * radius) continue;
+      ${guarded}
+    }`;
   });
 }
 

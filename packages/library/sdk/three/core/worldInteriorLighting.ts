@@ -27,7 +27,8 @@ interface Room {
   start: number;
   grid: THREE.Vector3;
   masks: Float32Array;
-  bound: (RankedLight | undefined)[];
+  bound: (Uint8Array | undefined)[];
+  paths: Map<number, { position: THREE.Vector3; local: boolean; cells: Uint8Array }>;
 }
 
 // Project frame and slab blockers onto the opening. Keep disjoint rectangles, so a
@@ -102,6 +103,7 @@ const place = ({ rooms, origin }: RegionalInterior, matrix: THREE.Matrix4, block
       grid,
       masks: new Float32Array(4 * grid.x * grid.y * grid.z),
       bound: [],
+      paths: new Map(),
     });
   }
   for (const r of rooms) {
@@ -263,47 +265,53 @@ const visibility = (room: Room, p: THREE.Vector3, d: THREE.Vector3, local: boole
   return 0;
 };
 
-// A texel covers a receiver cell, including receivers on props and
-// moving actors. Each pair of 16-bit masks holds one bit per native slot.
-const transfer = (room: Room, slot: Sources[number], i: number) => {
-  const { grid, box, masks: data } = room,
-    lamp = slot.light,
-    enclosure = slot.entry?.source.data.enclosure;
-  const bit = 1 << (i & 15);
-
-  const near =
-    lamp.distance > 0 &&
-    box.distanceToPoint(lamp.position) <= lamp.distance &&
-    (!enclosure || box.containsPoint(lamp.position));
-  const before = room.bound[i];
-  room.bound[i] = near ? slot.entry : undefined;
-  if (!before && !near) return false;
-  const pos = new THREE.Vector3();
+// Slots change when the eye moves or a lamp is switched. The path between
+// a fixed fixture and a receiver cell stays the same until this room leaves.
+const pathsTo = (room: Room, { entry, light }: Sources[number]) => {
+  const { box, grid, paths } = room;
+  const local = !!entry?.source.data.enclosure;
+  const position = light.position;
   if (
-    near &&
-    before &&
-    !!before.source.data.enclosure === !!enclosure &&
-    lamp.position.equals(pos.fromArray(before.source.data.position))
+    !entry ||
+    box.distanceToPoint(position) > light.distance ||
+    (local && !box.containsPoint(position))
   )
-    return false;
-  const delta = new THREE.Vector3();
+    return;
+  const saved = paths.get(entry.key);
+  if (saved && saved.local === local && saved.position.equals(position)) return saved.cells;
+  const cells = new Uint8Array(room.masks.length / 4);
+  paths.set(entry.key, { position: position.clone(), local, cells });
   const size = box.getSize(new THREE.Vector3()).divide(grid);
-  let index = i >> 4;
+  const pos = new THREE.Vector3(),
+    delta = new THREE.Vector3();
+  let index = 0;
   for (let z = 0; z < grid.z; z++)
     for (let y = 0; y < grid.y; y++)
-      for (let x = 0; x < grid.x; x++, index += 4) {
-        let value = 0;
-        if (near) {
-          pos
-            .set(x + 0.5, y + 0.5, z + 0.5)
-            .multiply(size)
-            .add(box.min);
-          delta.subVectors(lamp.position, pos);
-          value = visibility(room, pos, delta, !!enclosure);
-        }
-        data[index] = (data[index]! & ~bit) | (value ? bit : 0);
-        data[index + 2] = (data[index + 2]! & ~bit) | (value === pane ? bit : 0);
+      for (let x = 0; x < grid.x; x++) {
+        pos
+          .set(x + 0.5, y + 0.5, z + 0.5)
+          .multiply(size)
+          .add(box.min);
+        delta.subVectors(position, pos);
+        const value = visibility(room, pos, delta, local);
+        cells[index++] = value === pane ? 2 : value;
       }
+  return cells;
+};
+
+// Each cell holds one visible bit and one glass bit per native slot.
+// Keep the halves in separate floats so all 32 bits survive the upload.
+const transfer = (room: Room, slot: Sources[number], i: number) => {
+  const cells = pathsTo(room, slot);
+  if (room.bound[i] === cells) return false;
+  room.bound[i] = cells;
+  const data = room.masks,
+    bit = 1 << (i & 15);
+  for (let j = i >> 4; j < data.length; j += 4) {
+    const value = cells?.[j >> 2];
+    data[j] = (data[j]! & ~bit) | (value ? bit : 0);
+    data[j + 2] = (data[j + 2]! & ~bit) | (value === 2 ? bit : 0);
+  }
   return true;
 };
 

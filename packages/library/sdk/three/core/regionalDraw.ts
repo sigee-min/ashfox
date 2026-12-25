@@ -915,9 +915,10 @@ class RegionalDraw {
     if (!set) {
       set = { holder: new THREE.Group(), meshes: [], far: [], capacity: 0, spots: [], closed: [] };
       const { id } = this.header.archetypes[archetypeOf(key)]!;
-      // Close the depth buffer with the shell before shading the street behind it.
+      // Fill depth from props to shell to facade before shading the street behind them.
       if (key < 0) set.holder.renderOrder = -2;
-      else if (this.roomModels.has(key)) set.holder.renderOrder = -1;
+      else if (this.roomModels.has(key))
+        set.holder.renderOrder = this.header.archetypes[key]!.interior ? -1 : -3;
       set.holder.name = key < 0 ? `${id}:interior` : id;
       this.deps.root.add(set.holder);
       this.sets.set(key, set);
