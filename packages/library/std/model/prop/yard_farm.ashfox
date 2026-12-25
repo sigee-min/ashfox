@@ -1,6 +1,7 @@
 ashfox 1
 // Shared yard and farm prop surfaces (crate/barrel staves, hay, coal, iron anvil, fence/crop) and crate/barrel parts.
 module yard_farm{
+import "std/model/rig/rigid" as rigid;
 export design YardFarmParams{
 stave_shadow:color=#47301e;
 stave_base:color=#755033;
@@ -18,19 +19,13 @@ crop_shadow:color=#325e26;
 crop_base:color=#4f8c3d;
 crop_highlight:color=#77b861;
 }
-export resource YardPropRig : rig_contract{
-joint root{parent=none;role=root;channels=(rotation,scale);}
-}
-export skeleton YardPropSkeleton : YardPropRig{
-bind root{parent_origin=(0,0,0);}
-}
 export resource YardCrateSurface : surface_contract{
 chart stave { layout = box;}
 chart band { layout = box;}
 material=opaque;
 }
 export component WoodenCrate { param at:vec3<unit> =(0,0,0); param body:unit=10u; param yaw:degree=0deg;
-requires rig skeleton:YardPropRig;
+requires rig skeleton:rigid.RigidRig;
 requires surface skin:YardCrateSurface;
 bind bone root to skeleton.root;
 geometry{
@@ -59,7 +54,7 @@ inflate=min(0u,(body - 3u)/6);pivot=at;rotate=vec3(0,yaw,0);surface=skin.band;
 }
 }
 export component TimberBarrel { param at:vec3<unit> =(0,0,0); param s:number=1.0;
-requires rig skeleton:YardPropRig;
+requires rig skeleton:rigid.RigidRig;
 requires surface skin:YardCrateSurface;
 bind bone root to skeleton.root;
 geometry{
@@ -76,7 +71,7 @@ material=opaque;
 }
 // Tied burlap sack placed at `at` and turned by `yaw`.
 export component GrainSack { param at:vec3<unit> =(0,0,0); param yaw:degree=0deg;
-requires rig skeleton:YardPropRig;
+requires rig skeleton:rigid.RigidRig;
 requires surface skin:GrainSackSurface;
 bind bone root to skeleton.root;
 geometry{
@@ -95,7 +90,7 @@ material=opaque;
 }
 // Stack of staggered split logs with retaining end stakes.
 export component LogStack { param len:unit; param r:unit;
-requires rig skeleton:YardPropRig;
+requires rig skeleton:rigid.RigidRig;
 requires surface skin:LogStackSurface;
 bind bone root to skeleton.root;
 geometry{
@@ -129,7 +124,7 @@ material=opaque;
 }
 // Three twine-bound hay bales; the lower pair are staggered beneath the wider cap bale.
 export component HayBales{
-requires rig skeleton:YardPropRig;
+requires rig skeleton:rigid.RigidRig;
 requires surface skin:HayBaleSurface;
 bind bone root to skeleton.root;
 geometry{
@@ -157,7 +152,7 @@ material=opaque;
 }
 // Hollow plank water trough on two braced skids.
 export component Trough{
-requires rig skeleton:YardPropRig;
+requires rig skeleton:rigid.RigidRig;
 requires surface skin:TroughSurface;
 bind bone root to skeleton.root;
 geometry{
@@ -179,7 +174,7 @@ material=opaque;
 }
 // Faceted coal heap with scattered perimeter lumps and peak chunk.
 export component CoalPile{
-requires rig skeleton:YardPropRig;
+requires rig skeleton:rigid.RigidRig;
 requires surface skin:CoalPileSurface;
 bind bone root to skeleton.root;
 geometry{
@@ -203,7 +198,7 @@ material=opaque;
 }
 // Smithing anvil on an oak stump beside a quench bucket.
 export component AnvilBlock{
-requires rig skeleton:YardPropRig;
+requires rig skeleton:rigid.RigidRig;
 requires surface skin:AnvilSurface;
 bind bone root to skeleton.root;
 geometry{
@@ -225,7 +220,7 @@ material=opaque;
 }
 // One 1.5m fence bay: two posts, two rails, a diagonal brace and four slats (pickets or gate boards).
 export component FenceSpan { param post_h:unit; param slat_w:unit; param slat_h:unit;
-requires rig skeleton:YardPropRig;
+requires rig skeleton:rigid.RigidRig;
 requires surface skin:FenceSpanSurface;
 bind bone root to skeleton.root;
 geometry{
@@ -248,7 +243,7 @@ material=opaque;
 }
 // Low dry-stone wall bay: footing course, upper course, cap and proud stones.
 export component DryStoneWall{
-requires rig skeleton:YardPropRig;
+requires rig skeleton:rigid.RigidRig;
 requires surface skin:DryStoneWallSurface;
 bind bone root to skeleton.root;
 geometry{
@@ -267,7 +262,7 @@ material=opaque;
 }
 // Square tilled bed with eight plants of any size staggered in three rows (3-2-3).
 export component CropBed { param plant_w:unit; param plant_h:unit;
-requires rig skeleton:YardPropRig;
+requires rig skeleton:rigid.RigidRig;
 requires surface skin:CropBedSurface;
 bind bone root to skeleton.root;
 geometry{
@@ -291,7 +286,7 @@ material=opaque;
 }
 // Two-wheeled hand cart: spoked wheels, axle, plank bed with sides and pull shafts.
 export component HandCart{
-requires rig skeleton:YardPropRig;
+requires rig skeleton:rigid.RigidRig;
 requires surface skin:HandCartSurface;
 bind bone root to skeleton.root;
 geometry{

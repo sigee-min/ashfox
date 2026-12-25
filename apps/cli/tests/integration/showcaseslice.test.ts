@@ -25,23 +25,25 @@ assert.deepEqual(
 
 const multilineVariantModel = `ashfox 1
 model pennant {
+  import "std/model/rig/rigid" as rigid;
   import "std/model/prop/village" as prop;
   import "./finish.ashfox" as street;
   settings { density = 16; forward = north; profile = prop; }
-  skeleton = prop.VillagePropSkeleton;
-  use part : prop.Bunting { span = arg_span; skeleton = prop.VillagePropRig; skin = finish; }
+  skeleton = rigid.RigidRoot;
+  use part : prop.Bunting { span = arg_span; skeleton = rigid.RigidRig; skin = finish; }
   variant long { arg_span = 140u; part = pennant; finish = street.fabric; }
   variant short { arg_span = 76u; part = pennant; finish = street.fabric; }
 }`;
 
 const inlineVariantModel = `ashfox 1
 model pennant {
+  import "std/model/rig/rigid" as rigid;
   import "std/model/prop/village" as prop;
   import "./finish.ashfox" as street;
   settings { density = 16; forward = north; profile = prop; }
-  skeleton = prop.VillagePropSkeleton;
+  skeleton = rigid.RigidRoot;
   /* variant commented_out { arg_span = 10u; part = pennant; finish = street.fabric; } */
-  use part : prop.Bunting { span = arg_span; skeleton = prop.VillagePropRig; skin = finish; } variant long { arg_span = 140u; part = pennant; finish = street.fabric; } variant short { arg_span = 76u; part = pennant; finish = street.fabric; }
+  use part : prop.Bunting { span = arg_span; skeleton = rigid.RigidRig; skin = finish; } variant long { arg_span = 140u; part = pennant; finish = street.fabric; } variant short { arg_span = 76u; part = pennant; finish = street.fabric; }
 }`;
 
 const expectedPennantKeys = ['models/pennant_long', 'models/pennant_short'];

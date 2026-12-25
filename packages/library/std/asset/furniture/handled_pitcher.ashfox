@@ -1,15 +1,13 @@
 ashfox 1
 model handled_pitcher {
+  import "std/model/rig/rigid" as rigid;
   import "std/asset/furniture/frame" as frame;
   import "std/asset/furniture/decor_finishes" as finishes;
 
   traits { tags = [ceramic_pitcher, pitcher]; access = [north]; activities = [pour]; contact = stone; mount = surface; }
   anchor inspect : frame.Examine { at = (0u, 5u, 0u); action = "pour"; }
-  export skeleton HandledPitcherFrame : frame.FurnitureRig {
-    bind root { parent_origin = (0u, 0u, 0u); }
-  }
   component HandledPitcher {
-    requires rig rigging : frame.FurnitureRig;
+    requires rig rigging : rigid.RigidRig;
     requires surface skin : finishes.HandledPitcherFinish;
     bind bone root to rigging.root;
     geometry {
@@ -22,6 +20,6 @@ model handled_pitcher {
     }
   }
   settings { density = 16; forward = north; profile = prop; }
-  skeleton = HandledPitcherFrame;
-  use body : HandledPitcher { rigging = frame.FurnitureRig; skin = finishes.HandledPitcherFinish; }
+  skeleton = rigid.RigidRoot;
+  use body : HandledPitcher { rigging = rigid.RigidRig; skin = finishes.HandledPitcherFinish; }
 }

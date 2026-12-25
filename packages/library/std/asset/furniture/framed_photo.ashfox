@@ -1,15 +1,13 @@
 ashfox 1
 model framed_photo {
+  import "std/model/rig/rigid" as rigid;
   import "std/asset/furniture/frame" as frame;
   import "std/asset/furniture/decor_finishes" as finishes;
 
   traits { tags = [photo_stand, photograph]; access = [north]; activities = [inspect]; contact = wood; mount = surface; }
   anchor inspect : frame.Examine { at = (0u, 4u, 0u); action = "inspect"; }
-  export skeleton FramedPhotoFrame : frame.FurnitureRig {
-    bind root { parent_origin = (0u, 0u, 0u); }
-  }
   component FramedPhoto {
-    requires rig rigging : frame.FurnitureRig;
+    requires rig rigging : rigid.RigidRig;
     requires surface skin : finishes.FramedPhotoFinish;
     bind bone root to rigging.root;
     geometry {
@@ -21,6 +19,6 @@ model framed_photo {
     }
   }
   settings { density = 16; forward = north; profile = prop; }
-  skeleton = FramedPhotoFrame;
-  use body : FramedPhoto { rigging = frame.FurnitureRig; skin = finishes.FramedPhotoFinish; }
+  skeleton = rigid.RigidRoot;
+  use body : FramedPhoto { rigging = rigid.RigidRig; skin = finishes.FramedPhotoFinish; }
 }

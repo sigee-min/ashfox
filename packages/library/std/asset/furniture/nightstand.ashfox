@@ -1,15 +1,12 @@
 ashfox 1
 model nightstand {
-  import "std/asset/furniture/frame" as frame;
+  import "std/model/rig/rigid" as rigid;
   import "std/asset/furniture/finishes" as finishes;
 
   traits { tags = [nightstand, bedside]; access = [north]; activities = [store]; contact = wood; }
   anchor use_point : std.station { at = (0u, 13u, 0u); facing = north; station_kind = "store"; }
-  export skeleton NightstandFrame : frame.FurnitureRig {
-    bind root { parent_origin = (0u, 0u, 0u); }
-  }
   component Nightstand {
-    requires rig rigging : frame.FurnitureRig;
+    requires rig rigging : rigid.RigidRig;
     requires surface skin : finishes.NightstandFinish;
     bind bone root to rigging.root;
     geometry {
@@ -25,6 +22,6 @@ model nightstand {
     }
   }
   settings { density = 16; forward = north; profile = prop; }
-  skeleton = NightstandFrame;
-  use body : Nightstand { rigging = frame.FurnitureRig; skin = finishes.NightstandFinish; }
+  skeleton = rigid.RigidRoot;
+  use body : Nightstand { rigging = rigid.RigidRig; skin = finishes.NightstandFinish; }
 }

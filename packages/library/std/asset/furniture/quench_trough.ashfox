@@ -1,15 +1,12 @@
 ashfox 1
 model quench_trough {
-  import "std/asset/furniture/frame" as frame;
+  import "std/model/rig/rigid" as rigid;
   import "std/asset/furniture/work_finishes" as finishes;
 
   traits { tags = [quench_trough, smithy]; access = [north]; activities = [quench]; contact = wood; }
   anchor use_point : std.station { at = (0u, 10u, 0u); facing = north; station_kind = "quench"; }
-  export skeleton QuenchTroughFrame : frame.FurnitureRig {
-    bind root { parent_origin = (0u, 0u, 0u); }
-  }
   component QuenchTrough {
-    requires rig rigging : frame.FurnitureRig;
+    requires rig rigging : rigid.RigidRig;
     requires surface skin : finishes.QuenchTroughFinish;
     bind bone root to rigging.root;
     geometry {
@@ -26,6 +23,6 @@ model quench_trough {
     }
   }
   settings { density = 16; forward = north; profile = prop; }
-  skeleton = QuenchTroughFrame;
-  use body : QuenchTrough { rigging = frame.FurnitureRig; skin = finishes.QuenchTroughFinish; }
+  skeleton = rigid.RigidRoot;
+  use body : QuenchTrough { rigging = rigid.RigidRig; skin = finishes.QuenchTroughFinish; }
 }

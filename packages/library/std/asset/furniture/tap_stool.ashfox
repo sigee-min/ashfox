@@ -1,15 +1,12 @@
 ashfox 1
 model tap_stool {
-  import "std/asset/furniture/frame" as frame;
+  import "std/model/rig/rigid" as rigid;
   import "std/asset/furniture/finishes" as finishes;
 
   traits { tags = [stool, rustic, seat]; access = [east]; activities = [sit]; contact = wood; }
   anchor seat_0 : std.sit { at = (0u, 10u, 0u); facing = north; pose = stool; }
-  export skeleton TapStoolFrame : frame.FurnitureRig {
-    bind root { parent_origin = (0u, 0u, 0u); }
-  }
   component TapStool {
-    requires rig rigging : frame.FurnitureRig;
+    requires rig rigging : rigid.RigidRig;
     requires surface skin : finishes.TapStoolFinish;
     bind bone root to rigging.root;
     geometry {
@@ -24,6 +21,6 @@ model tap_stool {
     }
   }
   settings { density = 16; forward = north; profile = prop; }
-  skeleton = TapStoolFrame;
-  use body : TapStool { rigging = frame.FurnitureRig; skin = finishes.TapStoolFinish; }
+  skeleton = rigid.RigidRoot;
+  use body : TapStool { rigging = rigid.RigidRig; skin = finishes.TapStoolFinish; }
 }

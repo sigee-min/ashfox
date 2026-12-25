@@ -1,15 +1,12 @@
 ashfox 1
 model display_case {
-  import "std/asset/furniture/frame" as frame;
+  import "std/model/rig/rigid" as rigid;
   import "std/asset/furniture/finishes" as finishes;
 
   traits { tags = [display_case, storage]; access = [north]; activities = [store]; contact = wood; join = run; }
   anchor use_point : std.station { at = (0u, 13u, 0u); facing = north; station_kind = "store"; }
-  export skeleton DisplayCaseFrame : frame.FurnitureRig {
-    bind root { parent_origin = (0u, 0u, 0u); }
-  }
   component DisplayCase {
-    requires rig rigging : frame.FurnitureRig;
+    requires rig rigging : rigid.RigidRig;
     requires surface skin : finishes.ShelvingFinish;
     bind bone root to rigging.root;
     geometry {
@@ -25,6 +22,6 @@ model display_case {
     }
   }
   settings { density = 16; forward = north; profile = prop; }
-  skeleton = DisplayCaseFrame;
-  use body : DisplayCase { rigging = frame.FurnitureRig; skin = finishes.ShelvingFinish; }
+  skeleton = rigid.RigidRoot;
+  use body : DisplayCase { rigging = rigid.RigidRig; skin = finishes.ShelvingFinish; }
 }

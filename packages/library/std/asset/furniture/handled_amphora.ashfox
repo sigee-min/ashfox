@@ -1,15 +1,13 @@
 ashfox 1
 model handled_amphora {
+  import "std/model/rig/rigid" as rigid;
   import "std/asset/furniture/frame" as frame;
   import "std/asset/furniture/decor_finishes" as finishes;
 
   traits { tags = [terracotta_amphora, amphora]; access = [north]; activities = [pour]; contact = stone; mount = surface; }
   anchor inspect : frame.Examine { at = (0u, 6u, 0u); action = "pour"; }
-  export skeleton HandledAmphoraFrame : frame.FurnitureRig {
-    bind root { parent_origin = (0u, 0u, 0u); }
-  }
   component HandledAmphora {
-    requires rig rigging : frame.FurnitureRig;
+    requires rig rigging : rigid.RigidRig;
     requires surface skin : finishes.HandledAmphoraFinish;
     bind bone root to rigging.root;
     geometry {
@@ -22,6 +20,6 @@ model handled_amphora {
     }
   }
   settings { density = 16; forward = north; profile = prop; }
-  skeleton = HandledAmphoraFrame;
-  use body : HandledAmphora { rigging = frame.FurnitureRig; skin = finishes.HandledAmphoraFinish; }
+  skeleton = rigid.RigidRoot;
+  use body : HandledAmphora { rigging = rigid.RigidRig; skin = finishes.HandledAmphoraFinish; }
 }

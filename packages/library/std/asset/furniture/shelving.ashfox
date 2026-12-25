@@ -1,6 +1,6 @@
 ashfox 1
 model shelving {
-  import "std/asset/furniture/frame" as frame;
+  import "std/model/rig/rigid" as rigid;
   import "std/asset/furniture/frame" { birch, crimson, glaze, hide, oak, spruce };
   import "std/core/material/wood" as wood;
   import "std/core/material/metal" { brass };
@@ -37,11 +37,8 @@ model shelving {
       chart brass_2 : brass {}
     }
   }
-  export skeleton ShelvingFrame : frame.FurnitureRig {
-    bind root { parent_origin = (0u, 0u, 0u); }
-  }
   component Shelving {
-    requires rig rigging : frame.FurnitureRig;
+    requires rig rigging : rigid.RigidRig;
     requires surface skin : ShelvingSkin;
     bind bone root to rigging.root;
     geometry {
@@ -78,6 +75,6 @@ model shelving {
     }
   }
   settings { density = 16; forward = north; profile = prop; }
-  skeleton = ShelvingFrame;
-  use body : Shelving { rigging = frame.FurnitureRig; skin = ShelvingSkin; }
+  skeleton = rigid.RigidRoot;
+  use body : Shelving { rigging = rigid.RigidRig; skin = ShelvingSkin; }
 }

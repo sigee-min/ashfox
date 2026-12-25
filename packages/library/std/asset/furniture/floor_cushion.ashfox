@@ -1,15 +1,12 @@
 ashfox 1
 model floor_cushion {
-  import "std/asset/furniture/frame" as frame;
+  import "std/model/rig/rigid" as rigid;
   import "std/asset/furniture/finishes" as finishes;
 
   traits { tags = [cushion, woven, seat]; access = [south]; activities = [sit]; contact = wood; }
   anchor seat_0 : std.sit { at = (0u, 3u, 0u); facing = north; pose = stool; }
-  export skeleton FloorCushionFrame : frame.FurnitureRig {
-    bind root { parent_origin = (0u, 0u, 0u); }
-  }
   component FloorCushion {
-    requires rig rigging : frame.FurnitureRig;
+    requires rig rigging : rigid.RigidRig;
     requires surface skin : finishes.FloorCushionFinish;
     bind bone root to rigging.root;
     geometry {
@@ -21,6 +18,6 @@ model floor_cushion {
     }
   }
   settings { density = 16; forward = north; profile = prop; }
-  skeleton = FloorCushionFrame;
-  use body : FloorCushion { rigging = frame.FurnitureRig; skin = finishes.FloorCushionFinish; }
+  skeleton = rigid.RigidRoot;
+  use body : FloorCushion { rigging = rigid.RigidRig; skin = finishes.FloorCushionFinish; }
 }

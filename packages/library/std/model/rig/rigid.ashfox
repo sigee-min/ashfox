@@ -1,0 +1,9 @@
+ashfox 1
+module rigid {
+  export resource RigidRig : rig_contract {
+    joint root { parent = none; role = root; channels = (position, rotation, scale); }
+  }
+  export skeleton RigidRoot : RigidRig {
+    bind root { parent_origin = (0u, 0u, 0u); }
+  }
+}

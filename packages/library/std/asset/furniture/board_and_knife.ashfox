@@ -1,15 +1,13 @@
 ashfox 1
 model board_and_knife {
+  import "std/model/rig/rigid" as rigid;
   import "std/asset/furniture/frame" as frame;
   import "std/asset/furniture/decor_finishes" as finishes;
 
   traits { tags = [cutting_board, board]; access = [north]; activities = [cut]; contact = wood; mount = surface; }
   anchor inspect : frame.Examine { at = (0u, 1u, 0u); action = "cut"; }
-  export skeleton BoardAndKnifeFrame : frame.FurnitureRig {
-    bind root { parent_origin = (0u, 0u, 0u); }
-  }
   component BoardAndKnife {
-    requires rig rigging : frame.FurnitureRig;
+    requires rig rigging : rigid.RigidRig;
     requires surface skin : finishes.BoardAndKnifeFinish;
     bind bone root to rigging.root;
     geometry {
@@ -21,6 +19,6 @@ model board_and_knife {
     }
   }
   settings { density = 16; forward = north; profile = prop; }
-  skeleton = BoardAndKnifeFrame;
-  use body : BoardAndKnife { rigging = frame.FurnitureRig; skin = finishes.BoardAndKnifeFinish; }
+  skeleton = rigid.RigidRoot;
+  use body : BoardAndKnife { rigging = rigid.RigidRig; skin = finishes.BoardAndKnifeFinish; }
 }

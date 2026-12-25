@@ -1,6 +1,6 @@
 ashfox 1
 model counter {
-  import "std/asset/furniture/frame" as frame;
+  import "std/model/rig/rigid" as rigid;
   import "std/asset/furniture/frame" { birch, oak, spruce };
   import "std/core/material/wood" as wood;
   import "std/core/material/metal" { brass, worn_steel };
@@ -30,11 +30,8 @@ model counter {
       chart spruce_2 : spruce {}
     }
   }
-  export skeleton CounterFrame : frame.FurnitureRig {
-    bind root { parent_origin = (0u, 0u, 0u); }
-  }
   component Counter {
-    requires rig rigging : frame.FurnitureRig;
+    requires rig rigging : rigid.RigidRig;
     requires surface skin : CounterSkin;
     bind bone root to rigging.root;
     geometry {
@@ -68,6 +65,6 @@ model counter {
     }
   }
   settings { density = 16; forward = north; profile = prop; }
-  skeleton = CounterFrame;
-  use body : Counter { rigging = frame.FurnitureRig; skin = CounterSkin; }
+  skeleton = rigid.RigidRoot;
+  use body : Counter { rigging = rigid.RigidRig; skin = CounterSkin; }
 }

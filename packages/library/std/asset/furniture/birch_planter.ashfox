@@ -1,15 +1,13 @@
 ashfox 1
 model birch_planter {
+  import "std/model/rig/rigid" as rigid;
   import "std/asset/furniture/frame" as frame;
   import "std/asset/furniture/decor_finishes" as finishes;
 
   traits { tags = [desk_planter, plant]; access = [north]; activities = [inspect]; contact = foliage; mount = surface; }
   anchor inspect : frame.Examine { at = (0u, 6u, 0u); action = "inspect"; }
-  export skeleton BirchPlanterFrame : frame.FurnitureRig {
-    bind root { parent_origin = (0u, 0u, 0u); }
-  }
   component BirchPlanter {
-    requires rig rigging : frame.FurnitureRig;
+    requires rig rigging : rigid.RigidRig;
     requires surface skin : finishes.BirchPlanterFinish;
     bind bone root to rigging.root;
     geometry {
@@ -22,6 +20,6 @@ model birch_planter {
     }
   }
   settings { density = 16; forward = north; profile = prop; }
-  skeleton = BirchPlanterFrame;
-  use body : BirchPlanter { rigging = frame.FurnitureRig; skin = finishes.BirchPlanterFinish; }
+  skeleton = rigid.RigidRoot;
+  use body : BirchPlanter { rigging = rigid.RigidRig; skin = finishes.BirchPlanterFinish; }
 }

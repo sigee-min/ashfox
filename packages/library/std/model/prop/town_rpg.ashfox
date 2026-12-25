@@ -1,11 +1,6 @@
 ashfox 1
 module town_rpg{
-export resource TownPropRig : rig_contract{
-joint root{parent=none;role=root;channels=(rotation,scale);}
-}
-export skeleton TownPropSkeleton : TownPropRig{
-bind root{parent_origin=(0,0,0);}
-}
+import "std/model/rig/rigid" as rigid;
 export resource SignpostSurface : surface_contract{
 chart plinth { layout = box;}
 chart post { layout = box;}
@@ -15,7 +10,7 @@ chart cap { layout = box;}
 material=double;
 }
 export component Signpost { param height_scale:ratio=1.0;
-requires rig skeleton:TownPropRig;
+requires rig skeleton:rigid.RigidRig;
 requires surface skin:SignpostSurface;
 bind bone root to skeleton.root;
 geometry{

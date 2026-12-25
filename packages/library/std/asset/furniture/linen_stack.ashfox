@@ -1,15 +1,13 @@
 ashfox 1
 model linen_stack {
+  import "std/model/rig/rigid" as rigid;
   import "std/asset/furniture/frame" as frame;
   import "std/asset/furniture/decor_finishes" as finishes;
 
   traits { tags = [folded_linen, cloth]; access = [north]; activities = [inspect]; contact = wood; mount = surface; }
   anchor inspect : frame.Examine { at = (0u, 2u, 0u); action = "inspect"; }
-  export skeleton LinenStackFrame : frame.FurnitureRig {
-    bind root { parent_origin = (0u, 0u, 0u); }
-  }
   component LinenStack {
-    requires rig rigging : frame.FurnitureRig;
+    requires rig rigging : rigid.RigidRig;
     requires surface skin : finishes.LinenStackFinish;
     bind bone root to rigging.root;
     geometry {
@@ -21,6 +19,6 @@ model linen_stack {
     }
   }
   settings { density = 16; forward = north; profile = prop; }
-  skeleton = LinenStackFrame;
-  use body : LinenStack { rigging = frame.FurnitureRig; skin = finishes.LinenStackFinish; }
+  skeleton = rigid.RigidRoot;
+  use body : LinenStack { rigging = rigid.RigidRig; skin = finishes.LinenStackFinish; }
 }

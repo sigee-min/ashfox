@@ -1,16 +1,13 @@
 ashfox 1
 model writing_desk {
-  import "std/asset/furniture/frame" as frame;
+  import "std/model/rig/rigid" as rigid;
   import "std/asset/furniture/finishes" as finishes;
 
   traits { tags = [desk, writing, table]; access = [west]; activities = [write]; contact = wood; }
   anchor use_point : std.station { at = (0u, 16u, 0u); facing = north; station_kind = "write"; }
   anchor drawer_pull : std.door_slide { at = (8u, 9.5u, -7u); facing = north; travel = 0.5b; target_id = "drawer"; }
-  export skeleton WritingDeskFrame : frame.FurnitureRig {
-    bind root { parent_origin = (0u, 0u, 0u); }
-  }
   component WritingDesk {
-    requires rig rigging : frame.FurnitureRig;
+    requires rig rigging : rigid.RigidRig;
     requires surface skin : finishes.WritingDeskFinish;
     bind bone root to rigging.root;
     geometry {
@@ -27,6 +24,6 @@ model writing_desk {
     }
   }
   settings { density = 16; forward = north; profile = prop; }
-  skeleton = WritingDeskFrame;
-  use body : WritingDesk { rigging = frame.FurnitureRig; skin = finishes.WritingDeskFinish; }
+  skeleton = rigid.RigidRoot;
+  use body : WritingDesk { rigging = rigid.RigidRig; skin = finishes.WritingDeskFinish; }
 }

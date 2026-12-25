@@ -1,6 +1,6 @@
 ashfox 1
 model ped_signal {
-  import "std/model/prop/modern_urban" as urban;
+  import "std/model/rig/rigid" as rigid;
   import "std/model/grain" as grains;
 
   traits { tags = [ped_signal, street]; contact = metal; }
@@ -52,7 +52,7 @@ model ped_signal {
     }
   }
   component Fixture {
-    requires rig frame : urban.UrbanPropRig;
+    requires rig frame : rigid.RigidRig;
     requires surface skin : PedSignalFrame;
     requires surface glow : LensFinish;
     bind bone root to frame.root;
@@ -71,9 +71,9 @@ model ped_signal {
     }
   }
   settings { density = 16; forward = north; profile = prop; }
-  skeleton = urban.UrbanPropSkeleton;
+  skeleton = rigid.RigidRoot;
   use body : Fixture {
-    frame = urban.UrbanPropRig;
+    frame = rigid.RigidRig;
     skin = frame_skin;
     glow = lenses;
   }

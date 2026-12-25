@@ -1,15 +1,12 @@
 ashfox 1
 model spruce_chest {
-  import "std/asset/furniture/frame" as frame;
+  import "std/model/rig/rigid" as rigid;
   import "std/asset/furniture/finishes" as finishes;
 
   traits { tags = [chest, storage]; access = [north]; activities = [store]; contact = wood; }
   anchor use_point : std.station { at = (0u, 10u, 0u); facing = north; station_kind = "store"; }
-  export skeleton SpruceChestFrame : frame.FurnitureRig {
-    bind root { parent_origin = (0u, 0u, 0u); }
-  }
   component SpruceChest {
-    requires rig rigging : frame.FurnitureRig;
+    requires rig rigging : rigid.RigidRig;
     requires surface skin : finishes.SpruceChestFinish;
     bind bone root to rigging.root;
     geometry {
@@ -22,6 +19,6 @@ model spruce_chest {
     }
   }
   settings { density = 16; forward = north; profile = prop; }
-  skeleton = SpruceChestFrame;
-  use body : SpruceChest { rigging = frame.FurnitureRig; skin = finishes.SpruceChestFinish; }
+  skeleton = rigid.RigidRoot;
+  use body : SpruceChest { rigging = rigid.RigidRig; skin = finishes.SpruceChestFinish; }
 }

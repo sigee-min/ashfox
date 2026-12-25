@@ -1,15 +1,13 @@
 ashfox 1
 model lit_candlestick {
+  import "std/model/rig/rigid" as rigid;
   import "std/asset/furniture/frame" as frame;
   import "std/asset/furniture/decor_finishes" as finishes;
 
   traits { tags = [brass_candlestick, candle, light]; access = [north]; activities = [illuminate]; contact = metal; mount = surface; }
   anchor glow : std.toggle_light { at = (0u, 7u, 0u); default_on = true; }
-  export skeleton LitCandlestickFrame : frame.FurnitureRig {
-    bind root { parent_origin = (0u, 0u, 0u); }
-  }
   component LitCandlestick {
-    requires rig rigging : frame.FurnitureRig;
+    requires rig rigging : rigid.RigidRig;
     requires surface skin : finishes.LitCandlestickFinish;
     requires surface glow : frame.Lamplight;
     bind bone root to rigging.root;
@@ -23,6 +21,6 @@ model lit_candlestick {
     }
   }
   settings { density = 16; forward = north; profile = prop; }
-  skeleton = LitCandlestickFrame;
-  use body : LitCandlestick { rigging = frame.FurnitureRig; skin = finishes.LitCandlestickFinish; glow = frame.Lamplight; }
+  skeleton = rigid.RigidRoot;
+  use body : LitCandlestick { rigging = rigid.RigidRig; skin = finishes.LitCandlestickFinish; glow = frame.Lamplight; }
 }

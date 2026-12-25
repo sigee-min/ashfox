@@ -1,6 +1,7 @@
 ashfox 1
 // Shared village prop surfaces (oak, spruce, stone, iron, bronze, amber glow) and bench/post parts.
 module village{
+import "std/model/rig/rigid" as rigid;
 export design VillagePropParams{
 oak_shadow:color=#4a3121;
 oak_base:color=#7d5538;
@@ -21,12 +22,6 @@ amber_shadow:color=#bb7832;
 amber_base:color=#e8a650;
 amber_highlight:color=#ffd58c;
 }
-export resource VillagePropRig : rig_contract{
-joint root{parent=none;role=root;channels=(rotation,scale);}
-}
-export skeleton VillagePropSkeleton : VillagePropRig{
-bind root{parent_origin=(0,0,0);}
-}
 export resource VillageBenchSurface : surface_contract{
 chart leg { layout = box;}
 chart seat { layout = box;}
@@ -44,7 +39,7 @@ chart glow { layout = box;}
 material=opaque;
 }
 export component VillageBench{
-requires rig skeleton:VillagePropRig;
+requires rig skeleton:rigid.RigidRig;
 requires surface skin:VillageBenchSurface;
 bind bone root to skeleton.root;
 geometry{
@@ -57,7 +52,7 @@ cube backrest{at=(-11u,8u,3u);size=(22u,6u,1u);surface=skin.backrest;}
 }
 }
 export component TimberPost{
-requires rig skeleton:VillagePropRig;
+requires rig skeleton:rigid.RigidRig;
 requires surface skin:VillagePostSurface;
 bind bone root to skeleton.root;
 geometry{
@@ -77,7 +72,7 @@ material=opaque;
 }
 // Planting bed: basin of any material, soil fill, paired sprigs and a centre bloom.
 export component Planter { param w:unit; param h:unit; param d:unit;
-requires rig skeleton:VillagePropRig;
+requires rig skeleton:rigid.RigidRig;
 requires surface skin:PlanterSurface;
 bind bone root to skeleton.root;
 geometry{
@@ -97,7 +92,7 @@ material=opaque;
 }
 // Wall-foot growth: a flat mat (ivy sheet, moss bed, weed strip) with three leaning tufts and two sprouts.
 export component WallGrowth { param w:unit; param h:unit; param t:unit; param tuft_w:unit; param tuft_h:unit;
-requires rig skeleton:VillagePropRig;
+requires rig skeleton:rigid.RigidRig;
 requires surface skin:WallGrowthSurface;
 bind bone root to skeleton.root;
 geometry{
@@ -117,7 +112,7 @@ material=opaque;
 }
 // Three dressed, slightly settled kerb blocks with chamfered caps and gutter setts.
 export component KerbRun{
-requires rig skeleton:VillagePropRig;
+requires rig skeleton:rigid.RigidRig;
 requires surface skin:KerbSurface;
 bind bone root to skeleton.root;
 geometry{
@@ -141,7 +136,7 @@ material=opaque;
 }
 // Eave-hung lantern: wall plate, forged arm, hanger rod and a glowing cage under a hood.
 export component EaveLantern{
-requires rig skeleton:VillagePropRig;
+requires rig skeleton:rigid.RigidRig;
 requires surface skin:EaveLanternSurface;
 requires surface glow:VillageGlowSurface;
 bind bone root to skeleton.root;
@@ -164,7 +159,7 @@ material=opaque;
 }
 // Festival bunting: a rope of any span with seven alternating pennants.
 export component Bunting { param span:unit;
-requires rig skeleton:VillagePropRig;
+requires rig skeleton:rigid.RigidRig;
 requires surface skin:BuntingSurface;
 bind bone root to skeleton.root;
 geometry{
@@ -185,7 +180,7 @@ material=opaque;
 }
 // Washing line of any span with two sheets and two shirts pegged on.
 export component ClothLine { param span:unit; param at:vec3<unit> =(0,0,0);
-requires rig skeleton:VillagePropRig;
+requires rig skeleton:rigid.RigidRig;
 requires surface skin:ClothLineSurface;
 bind bone root to skeleton.root;
 geometry{
@@ -203,7 +198,7 @@ material=opaque;
 }
 // Pair of footed line posts standing `span` apart.
 export component LinePosts { param span:unit; param h:unit;
-requires rig skeleton:VillagePropRig;
+requires rig skeleton:rigid.RigidRig;
 requires surface skin:LinePostSurface;
 bind bone root to skeleton.root;
 geometry{

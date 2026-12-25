@@ -1,15 +1,12 @@
 ashfox 1
 model linen_basket {
-  import "std/asset/furniture/frame" as frame;
+  import "std/model/rig/rigid" as rigid;
   import "std/asset/furniture/work_finishes" as finishes;
 
   traits { tags = [linen_basket, laundry]; access = [north]; activities = [wash]; contact = wood; }
   anchor use_point : std.station { at = (0u, 10u, 0u); facing = north; station_kind = "wash"; }
-  export skeleton LinenBasketFrame : frame.FurnitureRig {
-    bind root { parent_origin = (0u, 0u, 0u); }
-  }
   component LinenBasket {
-    requires rig rigging : frame.FurnitureRig;
+    requires rig rigging : rigid.RigidRig;
     requires surface skin : finishes.LinenBasketFinish;
     bind bone root to rigging.root;
     geometry {
@@ -27,6 +24,6 @@ model linen_basket {
     }
   }
   settings { density = 16; forward = north; profile = prop; }
-  skeleton = LinenBasketFrame;
-  use body : LinenBasket { rigging = frame.FurnitureRig; skin = finishes.LinenBasketFinish; }
+  skeleton = rigid.RigidRoot;
+  use body : LinenBasket { rigging = rigid.RigidRig; skin = finishes.LinenBasketFinish; }
 }

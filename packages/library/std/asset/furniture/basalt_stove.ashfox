@@ -1,5 +1,6 @@
 ashfox 1
 model basalt_stove {
+  import "std/model/rig/rigid" as rigid;
   import "std/asset/furniture/frame" as frame;
   import "std/asset/furniture/work_finishes" as finishes;
 
@@ -7,11 +8,8 @@ model basalt_stove {
   anchor use_point : std.station { at = (0u, 7u, 0u); facing = north; station_kind = "cook"; }
   anchor crackle : std.sfx { at = (0u, 7u, 0u); sound = "hearth_fire_loop"; cue_kind = "fire_loop"; radius = 7; gain_db = -12db; loop = true; }
   anchor glow : std.toggle_light { at = (0u, 7u, 0u); default_on = true; }
-  export skeleton BasaltStoveFrame : frame.FurnitureRig {
-    bind root { parent_origin = (0u, 0u, 0u); }
-  }
   component BasaltStove {
-    requires rig rigging : frame.FurnitureRig;
+    requires rig rigging : rigid.RigidRig;
     requires surface skin : finishes.BasaltStoveFinish;
     requires surface glow : frame.Lamplight;
     bind bone root to rigging.root;
@@ -29,6 +27,6 @@ model basalt_stove {
     }
   }
   settings { density = 16; forward = north; profile = prop; }
-  skeleton = BasaltStoveFrame;
-  use body : BasaltStove { rigging = frame.FurnitureRig; skin = finishes.BasaltStoveFinish; glow = frame.Lamplight; }
+  skeleton = rigid.RigidRoot;
+  use body : BasaltStove { rigging = rigid.RigidRig; skin = finishes.BasaltStoveFinish; glow = frame.Lamplight; }
 }

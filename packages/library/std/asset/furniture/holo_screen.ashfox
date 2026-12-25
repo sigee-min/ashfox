@@ -1,5 +1,6 @@
 ashfox 1
 model holo_screen {
+  import "std/model/rig/rigid" as rigid;
   import "std/asset/furniture/frame" as frame;
   import "std/asset/furniture/work_finishes" as finishes;
 
@@ -9,11 +10,8 @@ model holo_screen {
   anchor status_1 : std.toggle_light { at = (6u, 6u, -1u); emission = emissive_prop; intensity = 8; radius = 3; default_on = true; }
   anchor status_2 : std.toggle_light { at = (-6u, 12u, -1u); emission = emissive_prop; intensity = 8; radius = 3; default_on = true; }
   anchor status_3 : std.toggle_light { at = (6u, 12u, -1u); emission = emissive_prop; intensity = 8; radius = 3; default_on = true; }
-  export skeleton HoloScreenFrame : frame.FurnitureRig {
-    bind root { parent_origin = (0u, 0u, 0u); }
-  }
   component HoloScreen {
-    requires rig rigging : frame.FurnitureRig;
+    requires rig rigging : rigid.RigidRig;
     requires surface skin : finishes.MetalTerminalFinish;
     requires surface glow : frame.Lamplight;
     bind bone root to rigging.root;
@@ -32,6 +30,6 @@ model holo_screen {
     }
   }
   settings { density = 16; forward = north; profile = prop; }
-  skeleton = HoloScreenFrame;
-  use body : HoloScreen { rigging = frame.FurnitureRig; skin = finishes.MetalTerminalFinish; glow = frame.Lamplight; }
+  skeleton = rigid.RigidRoot;
+  use body : HoloScreen { rigging = rigid.RigidRig; skin = finishes.MetalTerminalFinish; glow = frame.Lamplight; }
 }

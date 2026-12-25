@@ -1,15 +1,12 @@
 ashfox 1
 model pot_rack {
-  import "std/asset/furniture/frame" as frame;
+  import "std/model/rig/rigid" as rigid;
   import "std/asset/furniture/work_finishes" as finishes;
 
   traits { tags = [pot_rack, kitchen]; access = [north]; activities = [cook]; contact = metal; mount = ceiling; }
   anchor use_point : std.station { at = (0u, 4u, 0u); facing = north; station_kind = "cook"; }
-  export skeleton PotRackFrame : frame.FurnitureRig {
-    bind root { parent_origin = (0u, 0u, 0u); }
-  }
   component PotRack {
-    requires rig rigging : frame.FurnitureRig;
+    requires rig rigging : rigid.RigidRig;
     requires surface skin : finishes.PotRackFinish;
     bind bone root to rigging.root;
     geometry {
@@ -27,6 +24,6 @@ model pot_rack {
     }
   }
   settings { density = 16; forward = north; profile = prop; }
-  skeleton = PotRackFrame;
-  use body : PotRack { rigging = frame.FurnitureRig; skin = finishes.PotRackFinish; }
+  skeleton = rigid.RigidRoot;
+  use body : PotRack { rigging = rigid.RigidRig; skin = finishes.PotRackFinish; }
 }

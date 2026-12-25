@@ -1,10 +1,9 @@
 ashfox 1
 // A loose tuft of grass for one cell of meadow.
 model grass_tuft {
+  import "std/model/rig/rigid" as rigid;
   import "std/model/grain" as grains;
   traits { tags = [flora, grass]; }
-  resource TuftRig : rig_contract { joint root { parent = none; role = root; channels = rotation; } }
-  skeleton TuftSkel : TuftRig { bind root { parent_origin = (0u, 0u, 0u); } }
   style blade { fill = leaf; grain = grains.soft; roughness = 0.86; surface_role = prop_fabric; pattern ao { strength = 0.35; radius = 1u; } }
   style tip { fill = straw; grain = grains.soft; roughness = 0.86; surface_role = prop_fabric; pattern ao { strength = 0.3; radius = 1u; } }
   surface TuftPaint {
@@ -20,7 +19,7 @@ model grass_tuft {
     }
   }
   component Tuft {
-    requires rig frame : TuftRig;
+    requires rig frame : rigid.RigidRig;
     requires surface paint : TuftPaint;
     bind bone root to frame.root;
     geometry {
@@ -35,6 +34,6 @@ model grass_tuft {
     }
   }
   settings { density = 16; forward = north; profile = prop; }
-  skeleton = TuftSkel;
-  use clump : Tuft { frame = TuftRig; paint = TuftPaint; }
+  skeleton = rigid.RigidRoot;
+  use clump : Tuft { frame = rigid.RigidRig; paint = TuftPaint; }
 }
