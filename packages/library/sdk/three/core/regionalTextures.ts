@@ -87,12 +87,22 @@ export const createRegionalTextures = (
   const reader = createReader(renderer, transcoder);
   const held = new Set<THREE.Texture>();
 
-  const read = async (ref: RegionalFileRef, srgb: boolean, array?: RegionalTextureArray) => {
-    const bytes = await source.file(ref, signal);
+  const read = async (
+    ref: RegionalFileRef,
+    srgb: boolean,
+    array?: RegionalTextureArray,
+    lifetime = signal,
+    own?: THREE.Texture[],
+  ) => {
+    const bytes = await source.file(ref, lifetime);
     if (array) checkRegionalArrayFile(bytes, array, ref.path);
     const texture = await reader.read(bytes, { srgb, layers: array?.layers.length });
+    if (lifetime.aborted) {
+      texture.dispose();
+      lifetime.throwIfAborted();
+    }
     held.add(texture);
-    signal.throwIfAborted();
+    own?.push(texture);
     return texture;
   };
 
@@ -117,9 +127,9 @@ export const createRegionalTextures = (
       );
     },
     /** The textures of one material of a model. */
-    async maps({ base, mr, normal }: RegionalMaps) {
+    async maps({ base, mr, normal }: RegionalMaps, lifetime: AbortSignal, own: THREE.Texture[]) {
       const [map, packed, bent] = await Promise.all(
-        [base, mr, normal].map((ref, at) => ref && read(ref, at === 0)),
+        [base, mr, normal].map((ref, at) => ref && read(ref, at === 0, undefined, lifetime, own)),
       );
       return { map: map!, mr: packed, normal: bent };
     },

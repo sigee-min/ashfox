@@ -659,11 +659,15 @@ class RegionalWorld {
   private stats(): RegionalStreamStats {
     const stats = this.stream.stats();
     const failed = this.failures[0];
-    if (!failed) return stats;
+    const { issues } = this.interiors;
+    if (!failed && !issues.size) return stats;
     return {
       ...stats,
-      failed: stats.failed + this.failures.length,
-      lastError: stats.lastError ?? `${failed.label}: ${String(failed.error)}`,
+      failed: stats.failed + this.failures.length + issues.size,
+      lastError:
+        stats.lastError ??
+        issues.values().next().value?.reason ??
+        (failed ? `${failed.label}: ${String(failed.error)}` : null),
     };
   }
 
