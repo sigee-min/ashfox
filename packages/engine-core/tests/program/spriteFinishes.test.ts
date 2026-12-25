@@ -43,8 +43,8 @@ const pixels = (profile: string, layers: string, edited?: Partial<typeof packs>)
   return result.products[0]!.raster.rgba.copy();
 };
 const alphaOf = (rgba: Uint8Array) => rgba.filter((_, i) => i % 4 === 3);
-const shade = (finish: string, form = 'round') =>
-  `material = ink; shade { form = ${form}; ${finish && `finish = ${finish};`} light = top_left; contrast = 3; specular = 2; }`;
+const shade = (finish: string, form = 'round', contrast = 3) =>
+  `material = ink; shade { form = ${form}; ${finish && `finish = ${finish};`} light = top_left; contrast = ${contrast}; specular = 2; }`;
 const blade = (finish: string) =>
   `blade b { from = (6px, 58px); to = (58px, 6px); base_width = 20px; tip_width = 6px; ${shade(finish)} }`;
 const sheets = [
@@ -71,9 +71,15 @@ for (const [profile, layers] of sheets) {
       assert.deepEqual(rgba.slice(row, row + 4), rgba.slice(row + 252, row + 256), 'tile seam');
 }
 // A cylinder reads flat, level core, flat: the core follows the declared radius, the flats the axis.
-const barrel = (profile: string, facet: string, to = '64px, 32px', form = 'cylinder') => {
+const barrel = (
+  profile: string,
+  facet: string,
+  to = '64px, 32px',
+  form = 'cylinder',
+  contrast = 3,
+) => {
   const axis = `specular = 2; axis = [(0px, 32px), (${to})];`;
-  const lit = shade('kiln.lustre', form).replace('specular = 2;', axis);
+  const lit = shade('kiln.lustre', form, contrast).replace('specular = 2;', axis);
   const layer = `capsule c { from = (-20px, 32px); to = (84px, 32px); radius = 24px; ${lit} }`;
   return pixels(profile, layer, { kiln: pack(facet, HIGHLIGHT) });
 };
@@ -84,7 +90,7 @@ const bands = (rgba: Uint8Array) => {
   const starts = tones.flatMap((tone, i) => (tone === tones[i - 1] ? [] : [i]));
   return starts.map((start, i) => (starts[i + 1] ?? tones.length) - start);
 };
-for (const profile of ['item', 'tile'])
+for (const profile of ['item', 'tile']) {
   for (const to of ['64px, 32px', '64px, 49px']) {
     const [narrow, wide] = [0.25, 0.6].map((r) => barrel(profile, `facet = ${r};`, to));
     assert.deepEqual(bands(narrow!), [17, 12, 17]);
@@ -93,6 +99,26 @@ for (const profile of ['item', 'tile'])
     for (let row = 0; row < 64 * 64 * 4; row += 64 * 4)
       assert.deepEqual(narrow!.slice(row, row + 4), narrow!.slice(row + 252, row + 256), 'seam');
   }
+  const band = (tone: number) => `band { groove = 0.375; spread = 0.14; tone = ${tone}; }`;
+  const render = (finish: string, form = 'cylinder') =>
+    barrel(profile, finish, '64px, 32px', form, 1);
+  const ridgeBand = (tone: number) =>
+    render(SPINE.replace('glint = 0.48', 'glint = 0') + band(tone), 'round');
+  assert.deepEqual(ridgeBand(-0.5), ridgeBand(0.5), 'a ridge ignores tone even with zero glint');
+  for (const facet of ['', 'facet = 0.25;']) {
+    const grooved = (tone: number) => {
+      const finish = facet + band(tone);
+      const combined = render(finish + SPINE);
+      assert.deepEqual(combined, render(finish), 'a cylinder ignores the spine');
+      return combined;
+    };
+    const dark = grooved(-0.5);
+    const light = grooved(0.5);
+    assert.deepEqual(alphaOf(dark), alphaOf(light));
+    assert.ok(column(light)[45]! > column(dark)[45]!, 'tone lights the groove');
+    assert.deepEqual(dark.slice(12 * 64 * 4, 52 * 64 * 4), light.slice(12 * 64 * 4, 52 * 64 * 4));
+  }
+}
 const turned = barrel('item', 'facet = 0.25;', '64px, 49px');
 assert.notDeepEqual(column(barrel('item', 'facet = 0.25;')), column(turned));
 assert.ok(bands(barrel('item', '')).length > 3, 'a smooth cylinder has no flats');

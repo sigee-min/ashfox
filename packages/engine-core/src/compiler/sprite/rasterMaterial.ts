@@ -510,6 +510,7 @@ const setFacetNormal = (
   else setNormal(out, lean, Math.sin(angle), 0.72);
 };
 
+// Only a ridge returns a catch, including zero when its glint is off.
 const setShapeNormal = (
   out: PixelScratch,
   s: PreparedShade,
@@ -521,7 +522,7 @@ const setShapeNormal = (
   gy: number,
   spinePerp: number,
   hasSpine: boolean,
-): number => {
+): number | undefined => {
   const { bevelW } = s;
   const { spine, bevel, facet } = s.finish;
   const cylinder = s.form === 'cylinder' && s.hasAxis;
@@ -529,7 +530,7 @@ const setShapeNormal = (
   if (cylinder && !faceted) {
     const rad = (s.axisDirX * gx + s.axisDirY * gy) * r;
     setNormal(out, s.axisDirX * rad, s.axisDirY * rad, Math.sqrt(Math.max(0.08, 1 - rad * rad)));
-    return 0;
+    return;
   }
   if (!cylinder && spine && (hasSpine || s.hasAxis)) {
     const px = s.hasPartSpace ? (x + 0.5 - s.partAtX) / s.partScale - 0.5 : x;
@@ -544,7 +545,7 @@ const setShapeNormal = (
   }
   if (faceted) {
     setFacetNormal(out, s, r, gx, gy);
-    return 0;
+    return;
   }
   if (s.form === 'bevel' || bevel) {
     const t = clamp01(depth / bevelW);
@@ -552,12 +553,11 @@ const setShapeNormal = (
     if (s.form === 'bevel' && s.hasAxis)
       slope *= 1 - 0.4 * Math.abs(s.axisDirX * gx + s.axisDirY * gy);
     setDomeNormal(out, gx, gy, slope * (bevel?.depth ?? 1));
-    return 0;
+    return;
   }
   const domeR =
     spine && s.form === 'flat' ? (1 - smoothstep01(clamp01(depth / bevelW))) * spine.rim : r;
   setDomeNormal(out, gx, gy, domeR);
-  return 0;
 };
 
 export const evaluateMaterialShadeInto = (
@@ -573,7 +573,7 @@ export const evaluateMaterialShadeInto = (
 ): void => {
   const depth = Math.max(0, -sdfDist / s.partScale);
   const { bevelW } = s;
-  const { band, spine, highlight = PLAIN_HIGHLIGHT, transmission = 0 } = s.finish;
+  const { band, highlight = PLAIN_HIGHLIGHT, transmission = 0 } = s.finish;
   if (band && depth >= bevelW) {
     out.shadeTone = 2;
     out.specEnergy = 0;
@@ -581,12 +581,11 @@ export const evaluateMaterialShadeInto = (
     return;
   }
   const r = band ? 1 - depth / bevelW : clamp01(1 - depth / s.halfT);
-  const ridged = spine !== undefined && (hasSpine || s.hasAxis);
+  const ridgeCatch = setShapeNormal(out, s, x, y, depth, r, gx, gy, spinePerp, hasSpine);
   const extraTone =
-    band && !ridged
+    band && ridgeCatch === undefined
       ? Math.exp(-(((depth / bevelW - band.groove) / band.spread) ** 2)) * band.tone
       : 0;
-  const ridgeCatch = setShapeNormal(out, s, x, y, depth, r, gx, gy, spinePerp, hasSpine);
   const { nx, ny, nz } = out;
   const ndotl = nx * s.lightX + ny * s.lightY + nz * s.lightZ;
   const fresnel = transmission > 0 ? Math.pow(1 - nz, 1.8) * transmission : 0;
@@ -607,7 +606,7 @@ export const evaluateMaterialShadeInto = (
   }
   const ndoth = Math.max(0, nx * s.halfX + ny * s.halfY + nz * s.halfZ);
   const specRaw =
-    Math.max(Math.pow(ndoth, highlight.power), ridgeCatch * ndotl) + fresnel * ndotl * 0.35;
+    Math.max(Math.pow(ndoth, highlight.power), (ridgeCatch ?? 0) * ndotl) + fresnel * ndotl * 0.35;
   out.specEnergy = clamp01(specRaw * highlight.strength * s.specular * 0.5);
 };
 
