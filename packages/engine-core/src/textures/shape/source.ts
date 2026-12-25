@@ -24,7 +24,7 @@ export const SHAPE_KEYS_BY_KIND: Readonly<Record<string, readonly string[]>> = {
   ring: ['at', 'radius', 'thickness'],
   star: ['at', 'outer_r', 'inner_r', 'points', 'rotate', 'roundness'],
   bezier: ['points', 'thickness', 'end_thickness'],
-  badge: ['variant', 'at', 'rx', 'ry', 'rotate', 'text', 'stroke'],
+  patch: ['at', 'rows', 'index'],
 };
 
 export const normalizeShapeBlock = (
@@ -53,6 +53,6 @@ export const SHAPE_KINDS: ReadonlySet<string> = new Set(Object.keys(SHAPE_KEYS_B
 
 // Chart paths use the same quadratic/cubic Bézier evaluator as sprite strokes.
 export const MASK_KINDS: ReadonlySet<string> = new Set([
-  ...[...SHAPE_KINDS].filter((kind) => !['blade', 'badge', 'bezier'].includes(kind)),
+  ...[...SHAPE_KINDS].filter((kind) => !['blade', 'patch', 'bezier'].includes(kind)),
   'path',
 ]);

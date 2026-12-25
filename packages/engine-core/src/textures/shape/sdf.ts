@@ -1,5 +1,4 @@
 import type { MirrorMode, Point, ShapeSpec, SpriteMask } from './contract';
-import { prepareBadgeSdf } from './sdfBadge';
 import {
   prepareRotation,
   sdPolygon,
@@ -15,6 +14,15 @@ export interface SdfSample {
 }
 
 type PreparedShapeEval = (px: number, py: number) => SdfSample;
+
+// Sample whole cells at native resolution, including during subpixel coverage probes.
+const preparePatch =
+  ({ x, y, cells, index }: Extract<ShapeSpec, { kind: 'patch' }>): PreparedShapeEval =>
+  (px, py) => {
+    const cell = cells[Math.floor(py - y)]?.[Math.floor(px - x)];
+    const filled = cell != null && (index === undefined || index === cell);
+    return { dist: filled ? -0.5 : 0.5 };
+  };
 
 const BLADE_STEPS = 12;
 const BEZIER_STEPS = 16;
@@ -277,19 +285,8 @@ const prepareShape = (s: ShapeSpec): PreparedShapeEval => {
     }
     case 'bezier':
       return prepareBezierShape(s);
-    case 'badge': {
-      const evalBadge = prepareBadgeSdf(
-        s.variant,
-        s.cx,
-        s.cy,
-        s.rx,
-        s.ry,
-        s.rotation,
-        s.text,
-        s.stroke,
-      );
-      return (px, py) => ({ dist: evalBadge(px, py) });
-    }
+    case 'patch':
+      return preparePatch(s);
   }
 };
 

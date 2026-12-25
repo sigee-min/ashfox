@@ -112,9 +112,5 @@ export const spriteSchemas = {
     ['rotate', 'roundness'],
   ),
   bezier: blockSchema('sprite.bezier', ['kind', 'points', 'thickness'], ['end_thickness']),
-  badge: blockSchema(
-    'sprite.badge',
-    ['kind', 'variant', 'at', 'rx', 'ry'],
-    ['rotate', 'text', 'stroke'],
-  ),
+  patch: blockSchema('sprite.patch', ['kind', 'at', 'rows'], ['index']),
 };

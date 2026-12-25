@@ -1,11 +1,7 @@
 import { declarationSchemas } from '../../project/program/syntax/schemas';
-import {
-  BADGE_GLYPHS,
-  BADGE_VARIANTS,
-  isStrokedBadge,
-  type Point,
-  type ShapeSpec,
-} from './contract';
+import type { PatchCells, Point, ShapeSpec } from './contract';
+import { keySourceSpan } from '../../project/source/spans';
+import { SpriteInputError } from '../../project/sprite/contract';
 import {
   failSprite,
   spriteEnum,
@@ -27,42 +23,53 @@ const SHAPE_KINDS_ALLOWED = [
   'ring',
   'star',
   'bezier',
-  'badge',
+  'patch',
 ] as const;
 
-const readBadgeShape = (
+const readPatchCells = (
   file: string,
-  r: Record<string, unknown>,
+  record: Record<string, unknown>,
   pointer: string,
-  maxDim: number,
-  pt2: <X extends string, Y extends string>(key: string, x: X, y: Y) => Record<X | Y, number>,
-  num: (key: string, min: number, max: number) => number,
-  optNum: (key: string, min: number, max: number) => number | undefined,
+): PatchCells => {
+  const rows = readList(file, record.rows, pointer, 256);
+  if (!rows.length) failSprite(file, pointer, 'nonempty rows', rows);
+  const width = typeof rows[0] === 'string' ? rows[0].length : 0;
+  return rows.map((row, i) => {
+    if (typeof row !== 'string' || !/^[.0-9]{1,256}$/u.test(row) || row.length !== width) {
+      throw new SpriteInputError({
+        code: 'sprite.contract',
+        file,
+        ...keySourceSpan(record, 'rows/' + i),
+        pointer: pointer + '/' + i,
+        expected: (i === 0 ? '1–256' : width) + ' cells (0–9 or .)',
+        actual: String(row).slice(0, 160),
+      });
+    }
+    return Array.from(row, (cell) => (cell === '.' ? null : Number(cell)));
+  });
+};
+
+const readPatch = (
+  file: string,
+  record: Record<string, unknown>,
+  pointer: string,
+  [x, y]: Point,
 ): ShapeSpec => {
-  const variant = spriteEnum(file, r.variant, `${pointer}/variant`, BADGE_VARIANTS);
-  let text: (typeof BADGE_GLYPHS)[number] | undefined;
-  if (variant === 'glyph') {
-    text = spriteEnum(file, r.text, `${pointer}/text`, BADGE_GLYPHS);
-  } else if (r.text !== undefined) {
-    failSprite(file, `${pointer}/text`, 'omit text unless variant=glyph', r.text);
+  if (!Number.isInteger(x) || !Number.isInteger(y)) {
+    failSprite(file, pointer + '/at', 'integer coordinates', record.at);
   }
-  if (r.stroke !== undefined && !isStrokedBadge(variant)) {
-    failSprite(file, `${pointer}/stroke`, `omit stroke for ${variant}`, r.stroke);
-  }
-  const stroke = optNum('stroke', 0.25, maxDim);
+  const cells = readPatchCells(file, record, pointer + '/rows');
+  const index = record.index;
   return {
-    kind: 'badge',
-    variant,
-    ...pt2('at', 'cx', 'cy'),
-    rx: num('rx', 0.5, maxDim * 2),
-    ry: num('ry', 0.5, maxDim * 2),
-    rotation: optNum('rotate', -360, 360) ?? 0,
-    ...(text !== undefined ? { text } : {}),
-    ...(stroke !== undefined ? { stroke } : {}),
+    kind: 'patch',
+    x,
+    y,
+    cells,
+    ...(index === undefined ? {} : { index: readInt(file, index, pointer + '/index', 0, 9) }),
   };
 };
 
-/** Validates and normalizes an analytical SDF shape record. */
+/** Validates and normalizes a shape record. */
 export const readShape = (
   file: string,
   raw: unknown,
@@ -207,7 +214,7 @@ export const readShape = (
         ...(endThick !== undefined ? { end_thickness: endThick } : {}),
       };
     }
-    case 'badge':
-      return readBadgeShape(file, r, pointer, maxDim, pt2, num, optNum);
+    case 'patch':
+      return readPatch(file, r, pointer, pt(r.at, pointer + '/at', w, h));
   }
 };

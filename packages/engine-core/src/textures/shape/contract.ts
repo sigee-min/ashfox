@@ -1,50 +1,8 @@
 export type Point = readonly [number, number];
 export type MirrorMode = 'none' | 'x' | 'y' | 'xy';
 
-export const BADGE_VARIANTS = Object.freeze([
-  'shield',
-  'crest',
-  'diamond',
-  'hex',
-  'octagon',
-  'heart',
-  'drop',
-  'arrow',
-  'chevron',
-  'cross',
-  'flame',
-  'bolt',
-  'leaf',
-  'crown',
-  'glyph',
-] as const);
-export type BadgeVariant = (typeof BADGE_VARIANTS)[number];
+export type PatchCells = readonly (readonly (number | null)[])[];
 
-const STROKED_BADGES = ['glyph', 'chevron'] as const satisfies readonly BadgeVariant[];
-type StrokedBadgeVariant = (typeof STROKED_BADGES)[number];
-export const isStrokedBadge = (variant: BadgeVariant): variant is StrokedBadgeVariant =>
-  STROKED_BADGES.some((name) => name === variant);
-
-export const BADGE_GLYPHS = Object.freeze([
-  '0',
-  '1',
-  '2',
-  '3',
-  '4',
-  '5',
-  '6',
-  '7',
-  '8',
-  '9',
-  'N',
-  '!',
-  '?',
-  '+',
-  'X',
-  '-',
-] as const);
-
-export type BadgeGlyph = (typeof BADGE_GLYPHS)[number];
 export type ShapeSpec =
   | {
       readonly kind: 'rect';
@@ -131,15 +89,11 @@ export type ShapeSpec =
       readonly end_thickness?: number;
     }
   | {
-      readonly kind: 'badge';
-      readonly variant: BadgeVariant;
-      readonly cx: number;
-      readonly cy: number;
-      readonly rx: number;
-      readonly ry: number;
-      readonly rotation: number;
-      readonly text?: BadgeGlyph;
-      readonly stroke?: number;
+      readonly kind: 'patch';
+      readonly x: number;
+      readonly y: number;
+      readonly cells: PatchCells;
+      readonly index?: number;
     };
 
 interface MaskShapeEntry {

@@ -43,7 +43,7 @@ export const segmentProjectionT = (
 ): number => (lenSq > SEGMENT_EPSILON_SQ ? clamp01(((px - ax) * dx + (py - ay) * dy) / lenSq) : 0);
 
 /** Computes squared Euclidean distance from `(px, py)` to line segment `(ax, ay)-(bx, by)`. */
-export const segmentDistSq = (
+const segmentDistSq = (
   px: number,
   py: number,
   ax: number,
@@ -58,16 +58,6 @@ export const segmentDistSq = (
   const ey = py - (ay + t * dy);
   return ex * ex + ey * ey;
 };
-
-/** Computes Euclidean distance from `(px, py)` to line segment `(ax, ay)-(bx, by)`. */
-export const sdSegment = (
-  px: number,
-  py: number,
-  ax: number,
-  ay: number,
-  bx: number,
-  by: number,
-): number => Math.sqrt(segmentDistSq(px, py, ax, ay, bx, by));
 
 /** Evaluates signed distance to a closed 2D polygon with optional corner rounding `radius`. */
 export const sdPolygon = (px: number, py: number, pts: readonly Point[], radius = 0): number => {

@@ -1,6 +1,5 @@
 ashfox 1
 module speech_bubble {
-  import "std/sprite/ui/badges" as badges;
   export resource bubble_cream : material {
     ramp { mode = auto; base = #f0e8d5; preset = warm; }
   }
@@ -38,6 +37,6 @@ module speech_bubble {
 
   export resource emote_heart : mask {
     size = (32px, 32px);
-    badge heart { variant = badges.speech_heart.variant; at = (badges.speech_heart.cx, badges.speech_heart.cy); rx = badges.speech_heart.rx; ry = badges.speech_heart.ry; }
+    polygon heart { points = [(16px, 11px), (20px, 7px), (24px, 7px), (27px, 10px), (27px, 16px), (16px, 27px), (5px, 16px), (5px, 10px), (8px, 7px), (12px, 7px)]; }
   }
 }
