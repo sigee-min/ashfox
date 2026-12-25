@@ -138,6 +138,35 @@ actor.stopLayer('full');
 assert.ok(wS() === 2 && Number.isFinite(pivot.quaternion.y));
 actor.stop();
 const eq = (a: number, b: number) => Math.abs(a - b) < 1e-6;
+const far = new THREE.Vector3(0, 0, 1000);
+for (const next of ['walk', 'run', 'slash']) {
+  const samples = [undefined, far].map((eye) => {
+    actor.stop();
+    const walk = actor.play('walk', { layer: 'base' })!;
+    actor.update(0.25, eye);
+    assert.equal(walk.time, eye ? 0 : 0.25);
+    const base = next === 'run' ? actor.play('run', { layer: 'base' })! : walk;
+    const upper = next === 'slash' ? actor.play('slash', { layer: 'upper' }) : null;
+    assert.deepEqual(tick(0.05), []);
+    assert.equal(st().time, next === 'run' ? 0.25 : 0.3);
+    assert.equal(base.time, st().time);
+    if (next === 'slash') {
+      assert.equal(upper?.time, 0.05);
+      assert.equal(actor.getLayerState('upper').time, upper.time);
+    }
+    const pose = [pivot.quaternion.clone(), chest.quaternion.clone()];
+    if (next === 'run') {
+      const off = actor.onCue('footstep_l', () => pose.push(pivot.quaternion.clone()));
+      actor.update(0.07, eye);
+      off();
+      assert.deepEqual(trace.splice(0), ['base:0:footstep_l@0.32']);
+      assert.equal(base.time, 0.32);
+    }
+    return pose;
+  });
+  assert.deepEqual(samples[1], samples[0]);
+}
+actor.stop();
 const aW = actor.play('walk', { layer: 'base', phaseMatch: false })!;
 tick(0.5);
 const fA = (n: string, w: number, td = 0) =>

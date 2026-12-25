@@ -711,6 +711,7 @@ const startEngineClip = (
     isStride(slot.purpose) &&
     isStride(purpose);
   const nextTime = phaseMatch ? (slot.time / slot.duration) * duration : 0;
+  if (eng.pendingAnimDt > 0) applyPose(eng);
   prepareSlotTransition(slot, transitionDuration);
   const action = eng.mixer.clipAction(getCachedClip(eng, clip, layer, slot.slotIndex, duration));
   applyAshfoxLoop(action, loop);
