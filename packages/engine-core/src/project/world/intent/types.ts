@@ -168,7 +168,7 @@ export interface WorldDecoration {
   readonly density: number;
 }
 
-/** One material of a paving mix: `weight` is its share in the middle, `edge` at the border. */
+/** One material of a paving mix: `weight` is its share on a way, `edge` in its shoulder. */
 export interface WorldSurfaceLayer {
   readonly name: string;
   readonly block: WorldBlockRef;

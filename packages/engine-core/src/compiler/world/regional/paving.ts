@@ -1,10 +1,12 @@
 /**
  * The ground cells of a zone, one per column, and their paving. The travel way takes the surface
  * of its path; junctions, crossings, bridges and the bands beside a way take those of its street
- * class; a square takes its rings from the outside in and its field. A walk takes the walk surface
- * of the zone and replaces a band; a public cell stays as it is. Where routes overlap, one of them
- * decides both the paving and how far across a cell lies. A street that a link adds takes the way
- * surface of the block that declares the link, else that of its other end.
+ * class; a square takes its rings from the outside in and its field. Where the way climbs, it takes
+ * the class's stair surface across its whole width, and the verge beside it the bank surface.
+ * Surfaces mix their `edge` shares in a shoulder only, so every other border is one clean line. A
+ * walk takes the walk surface of the zone and replaces a band; a public cell stays as it is. Where
+ * routes overlap, one of them decides the paving. A street that a link adds takes the way surface
+ * of the block that declares the link, else that of its other end.
  */
 import { compareText } from '@ashfox/internal-contracts';
 import type { SourceSpan } from '../../../project/source/contract';
@@ -12,7 +14,7 @@ import type { WorldBlockIntent, WorldResolvedRef } from '../../../project/world/
 import { CARDINAL_DIRS } from '../access';
 import { contentOf, sectionOf, squareOf } from './lookup';
 import type { LotPlan } from './lots';
-import { acrossOf, cellKey, mixLayer, type SurfaceMix } from './surfaceMix';
+import { cellKey, mixLayer, routeOf, type SurfaceMix } from './surfaceMix';
 import type { GroundCell, RegionalInput } from './types';
 
 type Path = WorldBlockIntent<'path'>;
@@ -86,6 +88,16 @@ const framesOf = (
   );
 };
 
+/** The keys of the street cells beside which the way lies higher or lower. */
+const climbing = ({ publicCells }: LotPlan['frontage']): ReadonlySet<string> => {
+  const ways = publicCells.filter((cell) => cell.surface !== 'plaza');
+  const levels = new Map(ways.map(({ x, z, y }) => [cellKey(x, z), y]));
+  const climbs = ({ x, z, y }: (typeof ways)[number]) =>
+    CARDINAL_DIRS.some(({ dx, dz }) => (levels.get(cellKey(x + dx, z + dz)) ?? y) !== y);
+  const steps = ways.filter((cell) => cell.surface === 'street' && climbs(cell));
+  return new Set(steps.map(({ x, z }) => cellKey(x, z)));
+};
+
 const clear = (cells: Map<string, GroundCell>, structures: LotPlan['structures']): void => {
   for (const { footprint } of structures) {
     for (let z = footprint.minZ; z <= footprint.maxZ; z += 1) {
@@ -107,10 +119,11 @@ export const groundCells = (
   );
   const sections = new Map(edges.map((edge) => [edge.pathId, classes.get(edge.classPathId)!]));
   const frames = framesOf(input, plazas, lots.frontage, sections);
-  const across = acrossOf(publicCells, edges);
-  const paved = (cell: GroundCell, mix: SurfaceMix | undefined, share: number): GroundCell => {
+  const routes = routeOf(publicCells, edges);
+  const flights = climbing(lots.frontage);
+  const paved = (cell: GroundCell, mix: SurfaceMix | undefined, border = false): GroundCell => {
     if (!mix) return cell;
-    const material = mixLayer(input.intent.seed, mix, cell.x, cell.z, share);
+    const material = mixLayer(input.intent.seed, mix, cell.x, cell.z, border ? 1 : 0);
     return { ...cell, paving: mix.id, material };
   };
   const level = (y: number) => ({
@@ -119,14 +132,12 @@ export const groundCells = (
   });
   const cells = new Map<string, GroundCell>();
   const put = (cell: GroundCell) => cells.set(cellKey(cell.x, cell.z), cell);
-  const built = new Set([...publicCells, ...sides].map(({ x, z }) => cellKey(x, z)));
-  // A shoulder is the worn edge of its way; another band is worn where open ground meets it.
-  const open = (x: number, z: number) =>
-    CARDINAL_DIRS.some(({ dx, dz }) => !built.has(cellKey(x + dx, z + dz)));
   for (const { x, z, y, routeId, band } of sides) {
-    const share = band === 'shoulder' || open(x, z) ? 1 : 0;
-    const mix = sections.get(routeId)!.surfaces[band];
-    put(paved({ x, z, y, surface: band, ...level(y) }, mix, share));
+    const { surfaces } = sections.get(routeId)!;
+    const banked =
+      band === 'verge' && CARDINAL_DIRS.some(({ dx, dz }) => flights.has(cellKey(x + dx, z + dz)));
+    const cell = { x, z, y, surface: band, ...level(y) };
+    put(paved(cell, surfaces[banked ? 'bank' : band], band === 'shoulder'));
   }
   // Only a zone that places structures has walks, and it states their surface.
   const paving = lots.frontage.walk.length > 0 && mixOf(input, zone.walk_surface!, zone.span);
@@ -139,15 +150,16 @@ export const groundCells = (
     walk({ x, z, y, shape: kind, facing });
   for (const { x, z, y, surface } of publicCells) {
     const cell = { x, z, y, surface, ...level(y) };
-    const { route, share } = across.get(cellKey(x, z))!;
+    const route = routes.get(cellKey(x, z))!;
     if (surface === 'plaza') {
       const { field, ringAt } = frames.get(route)!;
-      const ring = ringAt(x, z);
-      put(ring ? paved(cell, ring, 0) : paved(cell, field, share));
-      continue;
+      put(paved(cell, ringAt(x, z) ?? field));
+    } else if (surface === 'street') {
+      const stair = flights.has(cellKey(x, z)) && sections.get(route)!.surfaces.stair;
+      put(paved(cell, stair || ways.get(route)));
+    } else {
+      put(paved(cell, sections.get(route)!.surfaces[surface]));
     }
-    const mix = surface === 'street' ? ways.get(route) : sections.get(route)!.surfaces[surface];
-    put(paved(cell, mix, share));
   }
   // A threshold inside a footprint belongs to its structure.
   clear(cells, lots.structures);

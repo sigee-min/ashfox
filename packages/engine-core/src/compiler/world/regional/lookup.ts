@@ -105,6 +105,8 @@ export const sectionOf = (
       shoulder: surface(shoulder?.surface),
       sidewalk: surface(sidewalk?.surface),
       verge: surface(verge?.surface),
+      stair: surface(street.stair),
+      bank: surface(street.steps.bank),
     },
     end: squareOf(packs, end.square, span),
     junction: hub && squareOf(packs, hub.square, span),

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import * as regional from '../../src/compiler/world/regional';
 import { registerTest } from '../support/pending';
-import { acrossOf, mixLayer } from '../../src/compiler/world/regional/surfaceMix';
+import { mixLayer } from '../../src/compiler/world/regional/surfaceMix';
 import {
   checkTown,
   inputOf,
@@ -15,25 +15,7 @@ import {
   put,
 } from '../support/regionalplan';
 
-const point = (at: string) => ({ x: +at.split(',')[0]!, z: +at.split(',')[1]! });
 const run = async (): Promise<void> => {
-  for (const [streets, asked, want] of [
-    ['a local 2 -1,0 1,0', '-1,0 -1,1 1,0 1,1', 'a50 a50 a50 a50'],
-    ['a local 3 -1,0 1,0', '-1,-1 -1,0 -1,1 1,-1 1,0 1,1', 'a67 a0 a67 a67 a0 a67'],
-    ['a local 4 0,0 2,0', '0,-1 0,0 0,1 0,2 2,-1 2,0 2,1 2,2', 'a75 a25 a25 a75 a75 a25 a25 a75'],
-    ['a local 5 -1,0 1,0', '1,-2 1,-1 1,0 1,1 1,2 -1,-2 -1,2', 'a80 a40 a0 a40 a80 a80 a80'],
-    ['a local 4 -3,0 0,0 0,3', '2,-1 1,0 0,1 -1,2', 'a75 a25 a25 a75'], // across a turn
-    ['a local 3 -3,0 3,0;z central 4 0,-3 0,3', '2,0', 'z75'], // the higher rank decides
-  ] as const) {
-    const edges = streets.split(';').map((street) => {
-      const [pathId = '', rank, width, ...turns] = street.split(' ');
-      return { pathId, rank: rank as 'local', width: +width!, centerline: turns.map(point) };
-    });
-    const on = { surface: 'street' as const, routeIds: edges.map((edge) => edge.pathId) };
-    const cells = asked.split(' ').map((c) => ({ ...point(c), ...on }));
-    const got = [...acrossOf(cells, edges).values()];
-    assert.equal(got.map((c) => `${c.route}${Math.round(c.share * 100)}`).join(' '), want, streets);
-  }
   const mix = { id: 'p', patchBlocks: 3, layers: [0, 1, 2].map((edge) => ({ weight: 1, edge })) };
   const at = [mixLayer(5, mix, -7, 5, 0.5), mixLayer(5, mix, -40, -9, 1)];
   assert.deepEqual([...at, mixLayer(5, mix, 13, 21, 0)], [0, 1, 2]);
@@ -42,8 +24,8 @@ const run = async (): Promise<void> => {
   checkTown(4);
   // What a street and a square carry stands beside them, and a run ends in a post.
   const dressed = TOWN.replace(
-    'rank = access; street = k.lane',
-    'rank = access; street = k.dressed',
+    'rank = access; street = k.lane; surface = k.paving',
+    'rank = access; street = k.dressed; surface = k.trod',
   ).replace('links = [b]; style = k.yard', 'links = [b]; style = k.court');
   const hung = regional.planRegionalWorld(inputOf(1, dressed));
   assert.ok(hung.ok, hung.ok ? '' : hung.error.message);
@@ -64,6 +46,30 @@ const run = async (): Promise<void> => {
   assert.ok(
     hung.plan.zones.some((zone) => zone.kit.size === 2),
     'the files of what was set',
+  );
+  // A way takes no `edge` share; where it climbs it is stair from side to side, banked.
+  const trail = tilesOf(hung.plan).flatMap((tile) => tile.ground);
+  const byCell = new Map(trail.map((cell) => [`${cell.x},${cell.z}`, cell]));
+  const beside = ({ x, z }: { x: number; z: number }) =>
+    ['1,0', '-1,0', '0,1', '0,-1'].flatMap((step) => {
+      const [dx = 0, dz = 0] = step.split(',').map(Number);
+      return byCell.get(`${x + dx},${z + dz}`) ?? [];
+    });
+  const paved = (cell: (typeof trail)[number], name: string) => cell.paving?.endsWith(name);
+  const way = trail.filter((cell) => paved(cell, 'trod'));
+  assert.ok(way.length > 0 && way.every((cell) => cell.material === 0), 'an edge share on a way');
+  const steps = trail.filter((cell) => paved(cell, 'flight'));
+  assert.ok(steps.length > 0, 'the trail climbs without a stair');
+  for (const cell of way.filter((c) => c.surface === 'street'))
+    assert.ok(
+      beside(cell).every((n) => n.surface === 'verge' || n.surface === 'walk' || n.y === cell.y),
+      `no stair at ${cell.x},${cell.z}`,
+    );
+  const banks = trail.filter((cell) => paved(cell, 'wall'));
+  assert.ok(banks.length > 0 && banks.every((c) => c.surface === 'verge'), 'no bank by the steps');
+  assert.ok(
+    banks.every((c) => beside(c).some((n) => paved(n, 'flight'))),
+    'a bank alone',
   );
   const crowd = `populate woodtrees { in = core; use = k.tree; density = 0.2; }
   populate zlowtrees { in = core; use = k.lowtree; density = 0.2; }

@@ -255,7 +255,7 @@ Then `terrain ground { preset = shore.cove; size = (256m, 256m); }` uses its ter
 ### surface
 
 A surface mixes its layers in patches of `patch` blocks.
-`weight` is the share in the middle. `edge` is the share at the border.
+`weight` is the share of the layer. `edge` is its share in the shoulder of a street.
 
 ### actor
 

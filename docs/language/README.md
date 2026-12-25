@@ -659,7 +659,7 @@ layer name { } in an export surface: one material.
 | --- | --- | --- | --- | --- |
 | `block` | `{"kind":"ref","target":"export"}` | false | — | A surface, or a form = full block. |
 | `weight` | `{"kind":"number","unit":"plain","min":0,"max":1000}` | false | — | Relative share in the middle of a paving and on the ground; some layer must be above 0. |
-| `edge` | `{"kind":"number","unit":"plain","min":0,"max":1000}` | true | — | Relative share at the border, the weight when left out; some layer must be above 0. |
+| `edge` | `{"kind":"number","unit":"plain","min":0,"max":1000}` | true | — | Relative share in a shoulder, the weight when left out; some layer must be above 0. |
 
 ### `leaf_cluster`
 

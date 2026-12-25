@@ -215,7 +215,7 @@ export const WORLD_PACK_TABLE = deepFreeze({
       units: ['plain'],
       min: 0,
       max: 1000,
-      help: 'Relative share at the border, the weight when left out; some layer must be above 0.',
+      help: 'Relative share in a shoulder, the weight when left out; some layer must be above 0.',
     },
   },
   landform: {

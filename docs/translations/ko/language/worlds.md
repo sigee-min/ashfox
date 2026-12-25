@@ -186,7 +186,7 @@ std의 prop 둘은 그대로 다시 내보냅니다. `assets/module/shore.ashfox
 ### surface
 
 surface는 `patch` 블록 크기의 얼룩으로 layer를 섞습니다.
-`weight`는 가운데의 비율이고 `edge`는 가장자리의 비율입니다.
+`weight`는 그 층의 비율이고 `edge`는 길의 갓길(shoulder)에서의 비율입니다.
 
 ### actor
 
