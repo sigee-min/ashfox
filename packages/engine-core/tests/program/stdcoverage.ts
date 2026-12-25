@@ -127,11 +127,10 @@ structure hall {
     [...probePaths, ...structureModules.map(virtualLibraryLogicalPath)].sort(),
   );
 };
-const furniture = [...library].flatMap(([spec, source]) => {
-  if (!spec.startsWith('std/asset/furniture/') || !/^model /mu.test(source)) return [];
-  const name = spec.split('/').at(-1)!;
-  return [{ name, path: 'assets/models/' + name + '.ashfox', source }];
-});
+const furniture = [...library].flatMap(([spec, source]) =>
+  spec.startsWith('std/asset/furniture/') && /^model /mu.test(source) ? [spec] : [],
+);
+const props = ['std/asset/notice_board', 'std/asset/prop/village_lantern'];
 const controls = new Map([
   ['barn_door', ['swing_open', 'pull_left', 'left']],
   ['sliding_door', ['slide_shut', 'pull_right', 'right']],
@@ -141,13 +140,21 @@ const controls = new Map([
   ['freight_cart', ['drive', 'hitch', 'drawbar']],
 ]);
 // Each model is a standalone entry. Also exercise the public collection imports in customimports.
-const audit = ({ name, path, source }: (typeof furniture)[number]) => {
+const audit = (spec: string) => {
+  const name = spec.split('/').at(-1)!;
+  const path = 'assets/models/' + name + '.ashfox';
+  const source = library.get(spec);
+  assert.ok(source, spec);
   const suite = buildStandaloneWorkspace({ entries: [{ name, path }], filePaths: [path] });
   const batch = compileDirectoryWorkspace(suite.configJson, [{ path, source }], library);
   assert.ok(batch.ok, batch.ok ? '' : JSON.stringify(batch.diagnostics));
   assert.equal(batch.products.length, 1);
   const product = batch.products[0];
   assert.ok(product?.kind === 'model');
+  const failures = evaluateAssetQuality(product)
+    .hardGates.filter((g) => !g.passed)
+    .map((g) => name + ' ' + g.message);
+  if (props.includes(spec)) return failures;
   const profile = product.assetProfile;
   assert.ok(profile?.sockets.length, name);
   assert.ok(profile.tags.length, name);
@@ -187,9 +194,7 @@ const audit = ({ name, path, source }: (typeof furniture)[number]) => {
       }
     }
   }
-  return evaluateAssetQuality(product)
-    .hardGates.filter((g) => !g.passed)
-    .map((g) => name + ' ' + g.message);
+  return failures;
 };
 // A std building is what a user's structure places: compiling it runs the stair, support,
 // clearance and seating gates, and every building keeps two floors joined by one stair.
@@ -233,11 +238,8 @@ export const checkLibrary = (full: boolean) => {
   assert.equal(buildings.length, 9);
   for (const spec of full ? buildings : buildings.slice(0, 1)) checkBuilding(spec);
   const models = full ? [...furniture] : [furniture[0]!, furniture.at(-1)!];
-  for (const name of controls.keys()) {
-    const source = library.get('std/asset/prop/' + name);
-    assert.ok(source, name);
-    models.push({ name, path: 'assets/models/' + name + '.ashfox', source });
-  }
+  for (const name of controls.keys()) models.push('std/asset/prop/' + name);
+  models.push(...props);
   assert.ok(new Set(models).size >= 2);
   assert.deepEqual(models.flatMap(audit), []);
   console.log('Verified', specs.length, 'import closures and', models.length, 'models');
