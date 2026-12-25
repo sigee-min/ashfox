@@ -535,6 +535,7 @@ class RegionalWorld {
   private ensureProducers(): void {
     if (this.producers) return;
     this.producers = createPhase2FrameController({
+      roomField: this.lighting.rooms,
       root: this.root,
       renderer: this.renderer,
       tier: this.quality,

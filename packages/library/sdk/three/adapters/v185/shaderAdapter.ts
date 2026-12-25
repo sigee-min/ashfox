@@ -254,7 +254,7 @@ const SNOW_DEFINES = [
   `#define ASHFOX_SNOW_ROUGHNESS ${SNOW_MAT.roughness.toFixed(4)}`,
   `#define ASHFOX_WET_FLOOR ${fmtFloat(WETNESS_TUNING.wetRoughnessFloor)}`,
 ].join('\n');
-export const WORLD_AERIAL_FRAG_PARS = `${fog}${SHARED_SURFACE_FILM}\n${SNOW_DEFINES}\n${AERIAL_SECTIONS.frag_pars!}`;
+export const WORLD_AERIAL_FRAG_PARS = `${fog}${SHARED_SURFACE_FILM}\n${SNOW_DEFINES}\n${AERIAL_SECTIONS.room_lookup!}\n${AERIAL_SECTIONS.frag_pars!}`;
 export const WORLD_AERIAL_WETNESS_BODY = AERIAL_SECTIONS.wetness_body!;
 export const WORLD_AERIAL_LIGHTS_BODY = AERIAL_SECTIONS.lights_body!;
 export const WORLD_AERIAL_FRAG_BODY = AERIAL_SECTIONS.frag_body!;

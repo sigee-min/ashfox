@@ -574,22 +574,8 @@ vAshfoxWetPos = aerialWp.xyz;
 vAshfoxWetNorm = normalize(mat3(modelMatrix) * ashfoxWetObjN);
 
 
-// @section frag_pars
-varying float vAshfoxSkyAccess;
-varying float vAshfoxSkyExposure;
-varying vec3 vAshfoxWetPos;
-varying vec3 vAshfoxWetNorm;
-uniform float uAshfoxRainIntensity;
-uniform float uAshfoxSurfaceWetness;
-uniform float uAshfoxSnowIntensity;
-uniform float uAshfoxPuddleCoverage;
-uniform float uAshfoxRippleTime;
-uniform vec4 uAshfoxLampHazeParams;
-#define ASHFOX_ROOM_LIGHT
-uniform mat4 uAshfoxLampFrame;
+// @section room_lookup
 uniform highp sampler2D uAshfoxRooms;
-uniform vec3 uAshfoxRoomSky;
-uniform vec3 uAshfoxRoomAlbedo;
 uniform float uAshfoxRoomCell;
 
 vec4 ashfoxRoomData(int at) {
@@ -608,6 +594,29 @@ int ashfoxReceiverRoom(vec3 p) {
   return 0;
 }
 
+uniform mat4 uViewToRoom;
+bool ashfoxViewInRoom(vec3 position, vec3 normal) {
+  if (uAshfoxRoomCell == 0.0) return false;
+  vec3 p = (uViewToRoom * vec4(position,1.0)).xyz;
+  vec3 n = normalize(mat3(uViewToRoom) * normal);
+  return ashfoxReceiverRoom(p + n * (uAshfoxRoomCell * 0.00025)) != 0;
+}
+
+// @section frag_pars
+varying float vAshfoxSkyAccess;
+varying float vAshfoxSkyExposure;
+varying vec3 vAshfoxWetPos;
+varying vec3 vAshfoxWetNorm;
+uniform float uAshfoxRainIntensity;
+uniform float uAshfoxSurfaceWetness;
+uniform float uAshfoxSnowIntensity;
+uniform float uAshfoxPuddleCoverage;
+uniform float uAshfoxRippleTime;
+uniform vec4 uAshfoxLampHazeParams;
+#define ASHFOX_ROOM_LIGHT
+uniform mat4 uAshfoxLampFrame;
+uniform vec3 uAshfoxRoomSky;
+uniform vec3 uAshfoxRoomAlbedo;
 // Distance along a ray spent in the box. The receiver is biased into the air.
 vec2 ashfoxRoomHit(vec3 p, vec3 d, vec3 lo, vec3 hi) {
   vec3 inv = 1.0 / mix(d, vec3(1e-7), lessThan(abs(d), vec3(1e-7)));

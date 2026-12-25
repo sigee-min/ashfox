@@ -178,7 +178,9 @@ export const createRoomLight = () => {
   let texture: THREE.DataTexture | null = null;
   let cell = 0;
   let ev = 0;
+  const frame = new THREE.Matrix4();
   return {
+    frame,
     setRooms(
       placements: readonly {
         interior: RegionalInterior;
@@ -191,6 +193,12 @@ export const createRoomLight = () => {
       texture?.dispose();
       texture = rooms.length ? pack(rooms, cell) : null;
     },
+    get texture() {
+      return texture;
+    },
+    get cell() {
+      return cell;
+    },
     get ev() {
       return ev;
     },
@@ -201,8 +209,9 @@ export const createRoomLight = () => {
       lamps: LampHazeUniforms | undefined,
       slots: Sources,
     ) {
+      frame.copy(root.matrixWorld).invert();
       if (lamps) {
-        lamps.uAshfoxLampFrame.value.copy(root.matrixWorld).invert();
+        lamps.uAshfoxLampFrame.value = frame;
         lamps.uAshfoxRooms.value = texture;
         lamps.uAshfoxRoomCell.value = cell;
       }

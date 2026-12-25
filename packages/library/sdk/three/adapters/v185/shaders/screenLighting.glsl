@@ -134,6 +134,7 @@ void main() {
 
   vec3 viewPos = ashfoxSlReconstructView(vUv, depthM, uInvProj);
   vec3 viewNorm = ashfoxSlSafeNorm(dn.rgb);
+  bool room = ashfoxViewInRoom(viewPos, viewNorm);
   vec3 originPos = viewPos + viewNorm * max(0.03, depthM * 0.008);
   float jitterAng = ashfoxSlIgn(gl_FragCoord.xy, uFramePhase);
   float jitterDist = ashfoxSlIgn(gl_FragCoord.xy + vec2(37.0, 17.0), uFramePhase);
@@ -153,7 +154,7 @@ void main() {
     if (d >= uDirections) break;
     float angle = (float(d) + jitterAng) * (6.2831853 / dirs);
     vec2 dir2 = vec2(cos(angle), sin(angle));
-    bool hitGi = false;
+    bool hitGi = room;
     float bestContact = 0.0;
     for (int s = 1; s <= 6; s++) {
       if (s > uSteps) break;
@@ -240,7 +241,7 @@ void main() {
       ? ashfoxSlSafeNorm(mat3(uInvView) * uLightDirView.xyz)
       : vec3(0.0, 1.0, 0.0);
     // 1. Occluded 1 m diffuse color bleeding from nearby colored walls and emitters.
-    if (uAshfoxRayGiRays > 0) {
+    if (!room && uAshfoxRayGiRays > 0) {
       vec3 upRef = abs(worldNorm.y) < 0.9 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0);
       vec3 tanW = normalize(cross(upRef, worldNorm));
       vec3 bitW = cross(worldNorm, tanW);
@@ -334,7 +335,7 @@ void main() {
 #endif
   // Single normalized partition across R3 DDA, confidence-weighted W2-C SSGI, and W1 residual.
   // Identical constant-radiance inputs remain strictly invariant as coverage shifts between estimators.
-  vec4 w1Sample = uAshfoxGiReady > 0.5 ? ashfoxSlSampleVoxelGi(viewPos, viewNorm) : vec4(0.0);
+  vec4 w1Sample = !room && uAshfoxGiReady > 0.5 ? ashfoxSlSampleVoxelGi(viewPos, viewNorm) : vec4(0.0);
   vec3 w1Rad = w1Sample.rgb * 0.31830989;
   float wDda = clamp(ddaResolvedFrac, 0.0, 1.0);
   float remDda = 1.0 - wDda;
@@ -447,6 +448,7 @@ void main() {
 }
 
 // @section screenLightApplyFrag
+uniform mat4 uInvProj;
 uniform highp sampler2D uSceneColorTex;
 uniform highp sampler2D uScreenLightTex;
 uniform highp sampler2D uDepthNormalTex;
@@ -507,6 +509,9 @@ void main() {
   float rough = clamp(mat.r, 0.04, 1.0);
   float specMask = clamp(max(mat.g, mat.b), 0.0, 1.0);
   float diffuseMask = smoothstep(0.08, 0.55, rough) * (1.0 - specMask);
+  // The room material already integrated diffuse flux with its own albedo.
+  // Reject outdoor GI after upsampling too, including history across an opening.
+  if (ashfoxViewInRoom(ashfoxSlReconstructView(vUv, dn.a, uInvProj), cNorm)) sl.rgb = vec3(0.0);
   vec3 lit = nonEmBase * occFactor + max(sl.rgb, vec3(0.0)) * (uSsgiIntensity * diffuseMask) + emOut;
   outSceneLit = vec4(lit * scene.a, scene.a);
 }
