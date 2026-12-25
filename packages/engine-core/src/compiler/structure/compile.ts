@@ -5,59 +5,59 @@ import { hasHooksContent } from '../../hooks/resolve';
 import { deepFreeze } from '../../immutable';
 import type { CompiledModel } from '../../model/compiled';
 import type { ProjectDocument } from '../../model/document';
-import { sealCanonicalBoneFrame,type BoneNode,type SceneNode } from '../../model/scene';
+import { sealCanonicalBoneFrame, type BoneNode, type SceneNode } from '../../model/scene';
 import type { TextureAsset } from '../../model/texture';
 import { createProjectDocument } from '../../project/create';
-import { readProvenanceEntry,writeProvenanceEntry } from '../../project/source/cache';
+import { readProvenanceEntry, writeProvenanceEntry } from '../../project/source/cache';
 import {
-StructureInputError,
-type ResolvedStructureUnit,
-type StructureOp,
-type StructureParamValue,
-type StructureSourceUnit,
+  StructureInputError,
+  type ResolvedStructureUnit,
+  type StructureOp,
+  type StructureParamValue,
+  type StructureSourceUnit,
 } from '../../project/structure/contract';
 import type { SourceSpan } from '../../project/source/contract';
-import { evaluateScalarExpr,evaluateScalarInt } from '../../project/structure/expr';
+import { evaluateScalarExpr, evaluateScalarInt } from '../../project/structure/expr';
 import { readonlyCache } from '../../readonlyBuffer';
-import { DEFAULT_ASHFOX_SETTINGS,type AshfoxBlockSettings } from '../../settings';
-import { buildAssetProfile,createPropMeasure } from '../assets/assetProfile';
+import { DEFAULT_ASHFOX_SETTINGS, type AshfoxBlockSettings } from '../../settings';
+import { buildAssetProfile, createPropMeasure } from '../assets/assetProfile';
 import type { AssetProfile } from '../assets/contract';
 import type {
-EvaluatedStructureResult,
-StructureAuditEvaluator,
-StructureFloorMeta,
-StructureGrid,
-StructureProduct,
-StructureRoomMeta,
-StructureStairMeta,
+  EvaluatedStructureResult,
+  StructureAuditEvaluator,
+  StructureFloorMeta,
+  StructureGrid,
+  StructureProduct,
+  StructureRoomMeta,
+  StructureStairMeta,
 } from './contract';
 import {
-resolveStructureUnitDesigns,
-type Designs,
-type Relative,
-type ResolvedStructureDesigns,
+  resolveStructureUnitDesigns,
+  type Designs,
+  type Relative,
+  type ResolvedStructureDesigns,
 } from './designResolve';
 import { compileEvaluatedInteriors } from './interior/compile';
 import { roomRecords } from './interior/roomRecords';
-import { structureFault,type StructureFault } from './interior/bearing';
+import { structureFault, type StructureFault } from './interior/bearing';
 import { buildStructureBakedMesh } from './mesh/greedyMesh';
-import { collectEmissiveAliases,computeStructureLighting } from './mesh/lighting';
-import { bodyObstruction,evaluationBlockAt,hasStandSupport } from './meta/physics';
+import { collectEmissiveAliases, computeStructureLighting } from './mesh/lighting';
+import { bodyObstruction, evaluationBlockAt, hasStandSupport } from './meta/physics';
 import { buildPlayableStructureMeta } from './meta/playable';
-import { ARCH_OP_HANDLERS,getStairMetas } from './ops/archOps';
-import { CORE_OP_HANDLERS,createOpContext,type StructureOpHandler } from './ops/coreOps';
-import { createEvalState,finalizeEvaluatedGrid,type EvalState } from './ops/evalState';
+import { ARCH_OP_HANDLERS, getStairMetas } from './ops/archOps';
+import { CORE_OP_HANDLERS, createOpContext, type StructureOpHandler } from './ops/coreOps';
+import { createEvalState, finalizeEvaluatedGrid, type EvalState } from './ops/evalState';
 import { verifyReachableHygiene } from './ops/hygiene';
 import { IDENTITY_FRAME } from './ops/transform';
-import { isRoomEnclosed,solveBlockConnections,resolveOpeningConnections } from './solver';
+import { isRoomEnclosed, solveBlockConnections, resolveOpeningConnections } from './solver';
 import {
-failEval,
-classifyFootprintCell,
-resolveSocketAnchors,
-toStructureFrame,
-voxelAt,
+  failEval,
+  classifyFootprintCell,
+  resolveSocketAnchors,
+  toStructureFrame,
+  voxelAt,
 } from './spatial';
-import { describeBlockState,type StructureCatalog } from './tiles';
+import { describeBlockState, type StructureCatalog } from './tiles';
 
 // --- Structure evaluation ---
 

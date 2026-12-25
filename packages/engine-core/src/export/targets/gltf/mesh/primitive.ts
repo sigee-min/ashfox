@@ -1,25 +1,29 @@
 import type { LinearVertexColors } from '../../../../textures/vertexColor';
 import {
-classifyUvEncoding,
-computeUvTransform,
-normalizePositionsWithBounds,
-normalizeUvsWithTransform,
-quantizeUnitByte,
-type GltfBinaryWriter,
-type PositionBounds,
-type UvEncoding,
-type UvTransform,
+  classifyUvEncoding,
+  computeUvTransform,
+  normalizePositionsWithBounds,
+  normalizeUvsWithTransform,
+  quantizeUnitByte,
+  type GltfBinaryWriter,
+  type PositionBounds,
+  type UvEncoding,
+  type UvTransform,
 } from './binary';
 import type { GltfPrimitive } from '../contract';
 import { computeOrthogonalTangents } from './tangent';
-import { optimizeVertexCache,remapVertexAttribute,vertexFetchRemap } from './vertexCache';
+import { optimizeVertexCache, remapVertexAttribute, vertexFetchRemap } from './vertexCache';
 import { weldPrimitiveGeometry } from './weld';
 import {
-POM_BOUNDS_ATTRIBUTE,
-POM_BOUNDS_LAYOUT,
-POM_BOUNDS_REPEAT_LAYOUT,
+  POM_BOUNDS_ATTRIBUTE,
+  POM_BOUNDS_LAYOUT,
+  POM_BOUNDS_REPEAT_LAYOUT,
 } from '../../../../../../../packages/library/sdk/spec/surface';
-import { WORLD_FACE_EDGE,WORLD_LIGHT_ST_ATTRIBUTE,WORLD_SKY_EDGE_ATTRIBUTE } from '../../../../../../../packages/library/sdk/spec/lightBake';
+import {
+  WORLD_FACE_EDGE,
+  WORLD_LIGHT_ST_ATTRIBUTE,
+  WORLD_SKY_EDGE_ATTRIBUTE,
+} from '../../../../../../../packages/library/sdk/spec/lightBake';
 
 interface PrimitiveStreams {
   readonly positions: ArrayLike<number>;

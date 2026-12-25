@@ -1,7 +1,4 @@
-import {
-type AshfoxSettingsOverride,
-type AshfoxWaterSettings
-} from '../../settings';
+import { type AshfoxSettingsOverride, type AshfoxWaterSettings } from '../../settings';
 import type { ResolvedWater } from '../../../../../packages/library/sdk/spec/waterWire';
 import { type WorldWaterOverrideSpec } from '../../project/world/contract';
 import { type WaterPresetFields } from './waterLibrary';
@@ -67,4 +64,3 @@ export const applyBodyWaterSettings = (
   }
   return changed ? Object.freeze({ ...body, ...patch }) : body;
 };
-

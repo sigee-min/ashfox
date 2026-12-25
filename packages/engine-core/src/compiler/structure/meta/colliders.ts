@@ -1,16 +1,16 @@
 import { rotatedBoxBounds16 } from '../interior/propFootprint';
 import type { Vec3 } from '../../../model/identity';
 import type { SurfaceCatalog } from '../../surface/surfaceLookup';
-import type { PlayableCollider,StructureGrid } from '../contract';
+import type { PlayableCollider, StructureGrid } from '../contract';
 import { structureFrameOffset } from '../spatial';
-import { isInteriorVoxelDescriptor,tileSemantics,type BlockDescriptor } from '../tiles';
+import { isInteriorVoxelDescriptor, tileSemantics, type BlockDescriptor } from '../tiles';
 import {
-ColliderBoundsIndex,
-mergeIndexedColliders,
-unionColliderBounds,
-type ColliderBounds,
+  ColliderBoundsIndex,
+  mergeIndexedColliders,
+  unionColliderBounds,
+  type ColliderBounds,
 } from './colliderMerge';
-import { cellCollisionBoxes,physicsStates } from './physics';
+import { cellCollisionBoxes, physicsStates } from './physics';
 
 // --- Interior & grid collider collection and merging ---
 

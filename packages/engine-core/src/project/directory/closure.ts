@@ -1,9 +1,9 @@
-import { tagMatcher,type TagQuery } from '../program/syntax/tagQuery';
+import { tagMatcher, type TagQuery } from '../program/syntax/tagQuery';
 import { compareText } from '@ashfox/internal-contracts';
 import {
-isVirtualLibrarySpecifier,
-resolveImportPath,
-virtualLibraryLogicalPath,
+  isVirtualLibrarySpecifier,
+  resolveImportPath,
+  virtualLibraryLogicalPath,
 } from '../stdlib/resolve';
 import type { WorkspaceEntrySelector } from '../workspace';
 import type { DirectoryWorkspace } from './contract';

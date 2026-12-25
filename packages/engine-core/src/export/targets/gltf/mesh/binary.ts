@@ -1,20 +1,20 @@
 import { align4 } from '@ashfox/internal-contracts';
 import type { CubeFaceOcclusion } from '../../../occlusion/cube';
 import type {
-CompiledGltf,
-GltfAccessor,
-GltfAnimation,
-GltfBufferView,
-GltfDocument,
-GltfExtensionName,
-GltfImage,
-GltfMaterial,
-GltfMesh,
-GltfNode,
-GltfSampler,
-GltfSkin,
-GltfTexture,
-MegaAtlasRect,
+  CompiledGltf,
+  GltfAccessor,
+  GltfAnimation,
+  GltfBufferView,
+  GltfDocument,
+  GltfExtensionName,
+  GltfImage,
+  GltfMaterial,
+  GltfMesh,
+  GltfNode,
+  GltfSampler,
+  GltfSkin,
+  GltfTexture,
+  MegaAtlasRect,
 } from '../contract';
 
 export interface GltfSceneCompileOptions {

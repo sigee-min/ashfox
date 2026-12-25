@@ -1,33 +1,33 @@
 import { ART_DIRECTION_CONTACT } from '../../../../../library/sdk/spec/artDirection';
 import { WORLD_FACE_EDGE as edge } from '../../../../../library/sdk/spec/lightBake';
-import { classifyContact,packFaceEdgeWord,remapFaceEdgeToUv } from '../../../math/faceEdge';
+import { classifyContact, packFaceEdgeWord, remapFaceEdgeToUv } from '../../../math/faceEdge';
 import { voxelAoLevel } from '../../../math/voxelAo';
 import type { CompiledModel } from '../../../model/compiled';
-import { CUBE_FACE_FRAMES,mapCubeFaces } from '../../../model/scene';
+import { CUBE_FACE_FRAMES, mapCubeFaces } from '../../../model/scene';
 import type { IntVec3 } from '../../../project/structure/contract';
 import {
-emissionEmitsPointLight,
-hexToLinearRgb,
-linearRgbToHex,
-type EmissionRecord,
+  emissionEmitsPointLight,
+  hexToLinearRgb,
+  linearRgbToHex,
+  type EmissionRecord,
 } from '../../../project/program/syntax/emission';
 import { clamp01 } from '@ashfox/internal-contracts';
 import {
-type EmissiveAliases,
-type PlayableLight,
-type StructureBakedBatch,
-type StructureGrid,
-type StructureLightingField,
-type StructureProduct,
+  type EmissiveAliases,
+  type PlayableLight,
+  type StructureBakedBatch,
+  type StructureGrid,
+  type StructureLightingField,
+  type StructureProduct,
 } from '../contract';
 import { collectInteriorLights } from '../meta/playable';
 import {
-DIR_OFFSETS6,
-nativeVoxelAt,
-ROOM_INSIDE,
-ROOM_NEAR,
-roomFlagsAt,
-structureFrameOffset,
+  DIR_OFFSETS6,
+  nativeVoxelAt,
+  ROOM_INSIDE,
+  ROOM_NEAR,
+  roomFlagsAt,
+  structureFrameOffset,
 } from '../spatial';
 import { type BlockDescriptor } from '../tiles';
 

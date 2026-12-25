@@ -1,4 +1,3 @@
-
 /**
  * The only producer of vertex color streams that reach glTF `COLOR_0`.
  *
@@ -40,4 +39,3 @@ export const optionalLinearVertexColors = (
   stride: 3 | 4,
 ): LinearVertexColors | undefined =>
   values === undefined || values.length === 0 ? undefined : linearVertexColors(values, stride);
-

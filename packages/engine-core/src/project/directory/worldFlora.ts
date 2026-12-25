@@ -1,7 +1,7 @@
 import { createLazyValue } from '../../lazy';
 import { readEmbeddedSource } from '../../sdk/library';
 import { parseSpriteSource } from '../sprite/source';
-import { extractSourceImports,resolveImportPath } from '../stdlib/resolve';
+import { extractSourceImports, resolveImportPath } from '../stdlib/resolve';
 import type { DirectoryFile } from './contract';
 
 const STANDARD_FLORA_CATALOG_PATH = 'library/std/sprite/flora/catalog.ashfox';
@@ -60,4 +60,3 @@ const standardFloraFiles = (
 export const standardFloraAssetPaths = (): readonly string[] => [
   ...standardFloraFiles(readEmbeddedSource).keys(),
 ];
-

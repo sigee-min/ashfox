@@ -1,6 +1,6 @@
 import { FOLIAGE_CUTOFF } from '../../../../../../library/sdk/spec/foliage';
-import { PBR_OCCLUSION_STRENGTH,type TextureAsset } from '../../../../model';
-import { resolveMaterialPolicy,type MaterialPolicy } from '../../../../model/materialPolicy';
+import { PBR_OCCLUSION_STRENGTH, type TextureAsset } from '../../../../model';
+import { resolveMaterialPolicy, type MaterialPolicy } from '../../../../model/materialPolicy';
 import type { GltfMaterial } from '../contract';
 import type { UvTransform } from '../mesh/binary';
 

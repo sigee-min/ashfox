@@ -1,40 +1,40 @@
 import {
-hasClearGableFace,
-isWallFramingCell,
-collectGableOpenings,
-emitGableLouverVent,
-emitGableWindowAssembly,
-isTrimOpeningCell,
-pickGableFeatureCell,
-recordCoverage,
-scanSliceGables,
-GableOpenings,
-type GableRow,
-type GableOpeningRect,
-type GableTriangle,
+  hasClearGableFace,
+  isWallFramingCell,
+  collectGableOpenings,
+  emitGableLouverVent,
+  emitGableWindowAssembly,
+  isTrimOpeningCell,
+  pickGableFeatureCell,
+  recordCoverage,
+  scanSliceGables,
+  GableOpenings,
+  type GableRow,
+  type GableOpeningRect,
+  type GableTriangle,
 } from './gable';
 import {
-orderedRows,
-resolveTrimProfileAt,
-type RoofCandidates,
-type V3,
-indexTrimCandidates,
-resolveStructureTrimProfile,
-type TrimBoxEmitter,
-type TrimCtx,
-type TrimStrutEmitter,
+  orderedRows,
+  resolveTrimProfileAt,
+  type RoofCandidates,
+  type V3,
+  indexTrimCandidates,
+  resolveStructureTrimProfile,
+  type TrimBoxEmitter,
+  type TrimCtx,
+  type TrimStrutEmitter,
 } from './context';
-import { CARDINALS,OPPOSITE,OUTWARD } from '../spatial';
+import { CARDINALS, OPPOSITE, OUTWARD } from '../spatial';
 import { buildOrientedPrismQuads } from '../mesh/shapes';
-import { type MeshCtx,type NonFullScratch } from '../mesh/batch';
+import { type MeshCtx, type NonFullScratch } from '../mesh/batch';
 import type { Vec3 } from '../../../model/identity';
 import { collectBeltCourseLevels } from '../mesh/subvoxel';
-import { DIR_BIT,emitOutwardBox,emitStructureTrimBox,structureStrutEmitter } from './emit';
-import { emitChimneyCaps,emitRoofCrowns,emitRoofEavesAndBargeboards } from './eaves';
+import { DIR_BIT, emitOutwardBox, emitStructureTrimBox, structureStrutEmitter } from './emit';
+import { emitChimneyCaps, emitRoofCrowns, emitRoofEavesAndBargeboards } from './eaves';
 import { emitTimberBayFraming } from './framing';
 import { emitWindowAndDoorTrims } from './openings';
-import { emitCornerPilasters,emitFloorBeltCourses,emitJettyCorbels } from './pilasters';
-import { emitCornerQuoins,emitFacadeAccents,emitPlinthCourses } from './plinthAccents';
+import { emitCornerPilasters, emitFloorBeltCourses, emitJettyCorbels } from './pilasters';
+import { emitCornerQuoins, emitFacadeAccents, emitPlinthCourses } from './plinthAccents';
 import type { TrimProfile } from './profile';
 import { emitEntryCanopies } from './winSills';
 

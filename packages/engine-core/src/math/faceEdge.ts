@@ -69,4 +69,3 @@ export const classifyContact = (
       : WORLD_FACE_EDGE.kindMaterialChange;
   return back >= 0 ? WORLD_FACE_EDGE.kindConvex : WORLD_FACE_EDGE.kindOpen;
 };
-

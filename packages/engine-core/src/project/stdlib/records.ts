@@ -1,12 +1,12 @@
 import { extractExportedDesignData } from '../program/syntax/designExtract';
 import type { SourceSpan } from '../source/contract';
 import { resolveImportPath } from './resolve';
-import { choices,compareText,suggestionText } from '@ashfox/internal-contracts';
+import { choices, compareText, suggestionText } from '@ashfox/internal-contracts';
 import type { TypedDesign } from '../program/syntax/schemas';
 import { parseLexedProgram } from '../program/syntax/blockParser';
-import { lexProgramSource,startsForwardExport } from '../program/syntax/lex';
-import { readProvenanceEntry,writeProvenanceEntry } from '../source/cache';
-import { parseFailureError,SourceFailureError,sourceLocation } from '../source/failure';
+import { lexProgramSource, startsForwardExport } from '../program/syntax/lex';
+import { readProvenanceEntry, writeProvenanceEntry } from '../source/cache';
+import { parseFailureError, SourceFailureError, sourceLocation } from '../source/failure';
 
 type SchemaId = TypedDesign['schema'];
 export type RecordEntry<S extends SchemaId> = Extract<TypedDesign, { schema: S }> & {

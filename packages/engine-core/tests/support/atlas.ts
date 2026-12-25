@@ -1,8 +1,6 @@
 import { resolveSurfaceDescriptor } from '../../src/compiler/surface/layer';
 import { sourceTable, surfaceOf } from '../../src/export/targets/gltf/world/surfaceRegistry';
-import {
-  packSurfaceAtlas,
-} from '../../src/export/targets/gltf/world/worldAtlasCustom';
+import { packSurfaceAtlas } from '../../src/export/targets/gltf/world/worldAtlasCustom';
 import { sha256Utf8ChunksDigest } from '../../src/provenance/digest';
 import {
   DEFAULT_ASHFOX_SETTINGS,
@@ -52,7 +50,10 @@ const cloneAtlas = (atlas: NonNullable<typeof lastAtlas>): ReturnType<typeof pac
   normalPng: { bytes: atlas.normal.slice(), ownership: 'disposable' },
 });
 
-export const testAtlas = (settings?: AshfoxSettingsOverride, tilePx?: number): ReturnType<typeof packSurfaceAtlas> => {
+export const testAtlas = (
+  settings?: AshfoxSettingsOverride,
+  tilePx?: number,
+): ReturnType<typeof packSurfaceAtlas> => {
   const key = atlasMemoKey(settings, tilePx);
   if (lastAtlas && lastAtlas.key === key) return cloneAtlas(lastAtlas);
   const atlas = packSurfaceAtlas(records, settings, tilePx);

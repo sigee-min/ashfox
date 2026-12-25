@@ -5,42 +5,43 @@ import type { HooksDocument } from '../../hooks/contract';
 import { checkWorkspaceModularity } from '../../hooks/modularityGuard';
 import { validateLayoutFiles } from '../../project/directory/canonicalLayout';
 import { workspaceEntryDeclarations } from '../../project/directory/closure';
-import type { DirectoryFile,DirectoryWorkspace } from '../../project/directory/contract';
+import type { DirectoryFile, DirectoryWorkspace } from '../../project/directory/contract';
 import type { AssetDeclarations } from '../../project/directory/declarations';
 import { supportsDeliveryFormat } from '../../project/directory/delivery';
 import { validateLayoutGraph } from '../../project/directory/layoutGraph';
 import { readDirectoryWorkspace } from '../../project/directory/read';
 import {
-inspectLayoutSource,
-type NativeSourceCache,
-type NativeSourceMetadata,
+  inspectLayoutSource,
+  type NativeSourceCache,
+  type NativeSourceMetadata,
 } from '../../project/directory/source';
-import { SourceFailureError,sourceFailures } from '../../project/source/failure';
+import { SourceFailureError, sourceFailures } from '../../project/source/failure';
 import { SPRITE_POLICY } from '../../project/sprite/contract';
 import {
-ASHFOX_WORKSPACE_COMPILER_FINGERPRINT,
-type WorkspaceEntrySelector,
+  ASHFOX_WORKSPACE_COMPILER_FINGERPRINT,
+  type WorkspaceEntrySelector,
 } from '../../project/workspace';
 import { sha256Digest } from '../../provenance/digest';
 import {
-DEFAULT_ASHFOX_SETTINGS,
-resolveSettings,
-type AshfoxSettings,
-type AshfoxSettingsOverride,
+  DEFAULT_ASHFOX_SETTINGS,
+  resolveSettings,
+  type AshfoxSettings,
+  type AshfoxSettingsOverride,
 } from '../../settings';
 import type { SpriteBuild } from '../sprite/contract';
 
-import { createCameraLookup,type ModelResources } from './cameraLookup';
+import { createCameraLookup, type ModelResources } from './cameraLookup';
 import {
-createStructureCache,
-declaredFiles,
-entryKey,
-type DirectoryEntry,
-hookSourceFailure,
-readTopKind,
-readUnit,type DirectoryFailure,
-type FilesByPath,
-type StructureCache
+  createStructureCache,
+  declaredFiles,
+  entryKey,
+  type DirectoryEntry,
+  hookSourceFailure,
+  readTopKind,
+  readUnit,
+  type DirectoryFailure,
+  type FilesByPath,
+  type StructureCache,
 } from './units';
 
 export interface DirectoryWarning {

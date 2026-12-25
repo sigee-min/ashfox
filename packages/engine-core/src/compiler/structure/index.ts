@@ -1,4 +1,8 @@
-export { collectStructureCutBands, compileStructureDesignVariants, compileStructureUnits } from './compile';
+export {
+  collectStructureCutBands,
+  compileStructureDesignVariants,
+  compileStructureUnits,
+} from './compile';
 export { buildStructureBakedMesh } from './mesh/greedyMesh';
 export { decodeStructureNbt } from './meta/nbtRead';
 export { resolveStructureLayerMaterial } from './spatial';

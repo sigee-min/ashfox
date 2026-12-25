@@ -1,7 +1,7 @@
 import { WORLD_VILLAGE_CENTERS } from '../../../../library/sdk/language/world';
 import type { VillageDressingLevel as WorldVillageDressing } from '../../settings/contract';
 import type { SourceSpan } from '../source/contract';
-import type { WaterFoamStyle,WaterPresetId } from '../../../../../packages/library/sdk/spec/water';
+import type { WaterFoamStyle, WaterPresetId } from '../../../../../packages/library/sdk/spec/water';
 
 export {
   WORLD_ROAD_SURFACES,
@@ -30,4 +30,3 @@ export interface WorldWaterOverrideSpec {
   readonly minSurfaceAlpha?: number;
   readonly span: SourceSpan;
 }
-

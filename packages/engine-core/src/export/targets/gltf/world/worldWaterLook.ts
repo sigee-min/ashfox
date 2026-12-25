@@ -2,13 +2,13 @@ import { clamp01 } from '@ashfox/internal-contracts';
 import type { ResolvedWater } from '../../../../../../../packages/library/sdk/spec/waterWire';
 import { WORLD_WATER_TUNING } from '../../../../settings';
 import { WORLD_WATER_DEFAULT_SETTINGS } from '../../../../../../../packages/library/sdk/spec/water';
-import type { GltfMaterial,GltfPrimitive } from '../contract';
+import type { GltfMaterial, GltfPrimitive } from '../contract';
 import {
-applyUvTransformMaterial,
-encodeQuantizedUvs,
-normalizePositionsWithBounds,
-type GltfBinaryWriter,
-type PositionBounds,
+  applyUvTransformMaterial,
+  encodeQuantizedUvs,
+  normalizePositionsWithBounds,
+  type GltfBinaryWriter,
+  type PositionBounds,
 } from '../mesh/binary';
 import { compileGltfPrimitive } from '../mesh/primitive';
 import { computeOrthogonalTangents } from '../mesh/tangent';
@@ -162,4 +162,3 @@ export const buildWaterMaterial = (
     },
   };
 };
-

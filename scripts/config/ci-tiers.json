@@ -10,7 +10,6 @@
       "apps/cli/tests/integration/observe.test.ts",
       "apps/cli/tests/integration/replaytime.test.ts"
     ],
-    "#forest": ["apps/cli/tests/integration/visual.test.ts"],
     "#horse": ["apps/cli/tests/integration/visual.test.ts"],
     "#horse-flipbook": ["apps/cli/tests/integration/visual.test.ts"],
     "#knight": ["apps/cli/tests/integration/visual.test.ts"],
@@ -19,7 +18,6 @@
       "apps/cli/tests/integration/replaytime.test.ts",
       "apps/cli/tests/integration/studiorig.test.ts"
     ],
-    "#tree": ["apps/cli/tests/integration/visual.test.ts"],
     "#world-harbor": ["apps/cli/tests/integration/worldshot.test.ts"],
     "apps/cli/tests/integration/multiviewrender.test.ts": [
       "apps/cli/tests/integration/worldshot.test.ts"
@@ -134,12 +132,10 @@
       "apps/cli/tests/integration/visual.test.ts",
       "apps/cli/tests/integration/worldquality.test.ts",
       "#cli",
-      "#forest",
       "#horse",
       "#horse-flipbook",
       "#knight",
-      "#knight-flipbook",
-      "#tree"
+      "#knight-flipbook"
     ],
     "headless": [],
     "native": ["packages/engine-core/tests/export/gamewireBevy.test.ts"]

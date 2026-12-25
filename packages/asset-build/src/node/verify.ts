@@ -1,9 +1,7 @@
 import { compareText } from '@ashfox/internal-contracts';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
-import {
-  WORLD_HOSTED_MAX_FILE_BYTES,
-} from '../../../library/sdk/spec/worldDelivery';
+import { WORLD_HOSTED_MAX_FILE_BYTES } from '../../../library/sdk/spec/worldDelivery';
 import type { Catalog, Receipt } from '../bundle/contract';
 import {
   BUNDLE_CATALOG,

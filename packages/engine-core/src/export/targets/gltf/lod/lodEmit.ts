@@ -1,28 +1,28 @@
 import { structureFaceSampler } from '../../../../compiler/structure/mesh/lighting';
 import type { StructureProduct } from '../../../../compiler/structure/contract';
 import {
-prepareStructureLightBake,
-type StructureBatchLight,
+  prepareStructureLightBake,
+  type StructureBatchLight,
 } from '../../../../compiler/structure/mesh/lightBake';
 import type { ProjectDocument } from '../../../../model';
 import type { TextureAsset } from '../../../../model/texture';
 import { compareText } from '@ashfox/internal-contracts';
-import type { CompiledGltf,GltfDocument,GltfMaterial,GltfNode,GltfSkin } from '../contract';
+import type { CompiledGltf, GltfDocument, GltfMaterial, GltfNode, GltfSkin } from '../contract';
 import { compileQuantizedGltfPrimitive } from '../mesh/primitive';
 import { optionalLinearVertexColors } from '../../../../textures/vertexColor';
-import { computePositionsBounds,GltfBinaryWriter,type PositionBounds } from '../mesh/binary';
+import { computePositionsBounds, GltfBinaryWriter, type PositionBounds } from '../mesh/binary';
 import { compileGltfScene } from '../scene';
 import { emitLod1PropNodes } from '../structure/propNode';
 import {
-collapseStructureBatches,
-type BakedStaticPropPrimitive,
+  collapseStructureBatches,
+  type BakedStaticPropPrimitive,
 } from '../structure/structureAtlas';
 import {
-buildLod1BaseMatMap,
-resolveLodFoliageMaterial,
-resolveLodMaterial as resolveMat,
+  buildLod1BaseMatMap,
+  resolveLodFoliageMaterial,
+  resolveLodMaterial as resolveMat,
 } from './lodMat';
-import { buildModelLod1Document,buildModelLod2Mesh } from './modelLod';
+import { buildModelLod1Document, buildModelLod2Mesh } from './modelLod';
 
 const DEFAULT_STRUCTURE_LOD_DISTANCES: readonly [number, number, number] = [0, 28, 75];
 const DEFAULT_MODEL_LOD_DISTANCES: readonly [number, number, number] = [0, 18, 45];

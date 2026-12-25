@@ -1,19 +1,19 @@
 import { parseHexRgbBytes } from '../../../../textures/color';
 import { SourceFailureError } from '../../../../project/source/failure';
 import {
-isLeafSurface,
-leafBindings,
-surfaceIndex,
-surfaceOf,
-type SurfaceCatalog,
-type WorldSurface,
+  isLeafSurface,
+  leafBindings,
+  surfaceIndex,
+  surfaceOf,
+  type SurfaceCatalog,
+  type WorldSurface,
 } from '../../../../compiler/surface/surfaceLookup';
 import { compareText } from '@ashfox/internal-contracts';
-import { layerMetadata,resolveLayer } from '../../../../compiler/surface/layer';
+import { layerMetadata, resolveLayer } from '../../../../compiler/surface/layer';
 import {
-classifyMaterialSymmetry,
-hasMasonryCapSurface,
-masonryCapTileId,
+  classifyMaterialSymmetry,
+  hasMasonryCapSurface,
+  masonryCapTileId,
 } from '../../../../textures/surface/materials/shared';
 export { surfaceOf };
 

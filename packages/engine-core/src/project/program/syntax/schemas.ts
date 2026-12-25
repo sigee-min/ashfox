@@ -3,28 +3,28 @@ import { themeSchemas } from '../../world/themeSchema';
 import { growthSchemas } from '../../world/growthSchema';
 import { dressingSchemas } from '../../world/dressingSchema';
 import { fixtureSchemas } from '../../world/fixtureSchema';
-import { openTags,searchTerms } from '../../../../../library/sdk/language/search';
+import { openTags, searchTerms } from '../../../../../library/sdk/language/search';
 import { environmentSchemas } from '../../world/environmentSchema';
 import { presetSchemas } from '../../world/presetSchema';
 import { trimSchemas } from '../../structure/trimSchema';
 import { roomSchemas } from '../../structure/roomSchema';
 import { blockSchemas } from '../../structure/blockSchema';
 import { textureSchemas } from '../../world/textureSchema';
-import { surface,surfaceFlags } from '../../world/surfaceSchema';
+import { surface, surfaceFlags } from '../../world/surfaceSchema';
 import { emissionSchema } from './emission';
 import { vfxSchemas } from '../../vfx/schema';
 import { spriteSchemas } from '../../sprite/schema';
-import { modelSchemas,geometrySchemas } from './modelSchema';
-import type { DeclSchema,FieldType,RegisteredSchema } from '@ashfox/internal-contracts';
+import { modelSchemas, geometrySchemas } from './modelSchema';
+import type { DeclSchema, FieldType, RegisteredSchema } from '@ashfox/internal-contracts';
 import { deepFreeze } from '../../../immutable';
 import {
-ambienceLayer,
-ambiencePreset,
-ambienceSelectionSchemas,
+  ambienceLayer,
+  ambiencePreset,
+  ambienceSelectionSchemas,
 } from '../../world/ambienceSchema';
 import { traitsExample } from '../../../../../library/sdk/language/traits';
 import { CARDINAL_FACINGS } from '../../structure/facings';
-import { T_BOOL,T_COLOR,T_METRE,def,enm,lst,opt,rec,req } from './schemaDsl';
+import { T_BOOL, T_COLOR, T_METRE, def, enm, lst, opt, rec, req } from './schemaDsl';
 
 const assetTraits = {
   id: 'asset_traits',

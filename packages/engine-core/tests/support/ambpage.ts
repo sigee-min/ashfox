@@ -1,6 +1,4 @@
-import {
-  compileAmbienceSoundAssets,
-} from '../../src/compiler/world/ambienceAssets';
+import { compileAmbienceSoundAssets } from '../../src/compiler/world/ambienceAssets';
 import {
   projectAmbienceLayerWire,
   resolveWorldAmbience,

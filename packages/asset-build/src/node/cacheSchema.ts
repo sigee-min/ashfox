@@ -1,22 +1,22 @@
 import {
-readBakedPlayback,
-readBank,
-type ScoringData,
-type SoundProduct,
+  readBakedPlayback,
+  readBank,
+  type ScoringData,
+  type SoundProduct,
 } from '@ashfox/audio-core';
 import {
-validateAssetDeclarations,
-type NativeSourceMetadata,
-type WorkspaceCueModelTarget,
-type GlbPerformanceMetrics,
+  validateAssetDeclarations,
+  type NativeSourceMetadata,
+  type WorkspaceCueModelTarget,
+  type GlbPerformanceMetrics,
 } from '@ashfox/engine-core/exports/nonWorld';
-import { BuildFailure,type MetadataByKind,type FailureDiagnostic } from '../bundle/contract';
+import { BuildFailure, type MetadataByKind, type FailureDiagnostic } from '../bundle/contract';
 import type { ProductKind } from '../bundle/delivery/contract';
 import { verifyAssetMetadata } from './verifyMeta';
 import { SPRITE_ARTIFACT_SUFFIXES } from '../bundle/delivery/sprite';
-import { ASSET_BUILD_KINDS,type AssetBuildKind } from '../entries/table';
-import { cacheShape,type Guard } from './cacheShape';
-import type { TargetExportSpec,TargetOutput } from './workerCore';
+import { ASSET_BUILD_KINDS, type AssetBuildKind } from '../entries/table';
+import { cacheShape, type Guard } from './cacheShape';
+import type { TargetExportSpec, TargetOutput } from './workerCore';
 
 /** Version of the derived metadata families, part of every disk-cache fingerprint. */
 export const CACHE_SCHEMA_VERSION = 'ashfox-disk-cache:v5';

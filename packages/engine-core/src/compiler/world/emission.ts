@@ -1,9 +1,9 @@
 import { round2 } from '@ashfox/internal-contracts';
-import { hexToLinearRgb,linearRgbToHex } from '../../project/program/syntax/emission';
+import { hexToLinearRgb, linearRgbToHex } from '../../project/program/syntax/emission';
 import {
-WORLD_POINT_LIGHT,
-type WorldLightEnclosure,
-type WorldLightFixture,
+  WORLD_POINT_LIGHT,
+  type WorldLightEnclosure,
+  type WorldLightFixture,
 } from '../../../../library/sdk/spec/lightFixtures';
 import { HEARTH_LIGHT_KIND } from '../structure/mesh/lighting';
 

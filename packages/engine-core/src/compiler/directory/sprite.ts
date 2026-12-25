@@ -1,29 +1,29 @@
 import { lowerDesignValue } from '../../project/program/syntax/designBuiltins';
 import { resolveCrossModuleDesignGraph } from '../../project/program/syntax/designResolve';
 import {
-readProvenanceEntry,
-sourcesMatch,
-writeProvenanceEntry,
+  readProvenanceEntry,
+  sourcesMatch,
+  writeProvenanceEntry,
 } from '../../project/source/cache';
-import { inputFailures,SourceFailureError } from '../../project/source/failure';
+import { inputFailures, SourceFailureError } from '../../project/source/failure';
 import { copySourceSpans } from '../../project/source/spans';
 import { SpriteInputError } from '../../project/sprite/contract';
-import { parseSpriteSource,type SpriteSourceUnit } from '../../project/sprite/source';
+import { parseSpriteSource, type SpriteSourceUnit } from '../../project/sprite/source';
 import { sha256Digest } from '../../provenance/digest';
 import { compileSpriteDocument } from '../sprite/compile';
 import {
-assetImportResolver,
-findUnusedImport,
-ImportDepth,
-recordImportUse,
-substituteDesignRefs,
+  assetImportResolver,
+  findUnusedImport,
+  ImportDepth,
+  recordImportUse,
+  substituteDesignRefs,
 } from './imports';
 import {
-type DirectoryWorkspaceCache,
-type SpriteModuleLookup,
-type SpriteWorkspaceCache
+  type DirectoryWorkspaceCache,
+  type SpriteModuleLookup,
+  type SpriteWorkspaceCache,
 } from './workspace';
-import { countNonEmptySourceLines,readUnit,type FilesByPath } from './units';
+import { countNonEmptySourceLines, readUnit, type FilesByPath } from './units';
 
 const spriteRelative = assetImportResolver('sprite.resolve', SpriteInputError);
 const PATTERN_MAT_KEYS = [
@@ -355,4 +355,3 @@ export const compileExportedModuleTile = (
   const { roughness, metallic, normalStrength } = exportedTile(parsed.get(modulePath)!, tileId)!;
   return { product: result.products[0]!, roughness, metallic, normalStrength };
 };
-

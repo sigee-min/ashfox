@@ -171,4 +171,3 @@ export class WorldSpatialBins<T> {
     return [...entries].sort((a, b) => a.order - b.order).map((entry) => entry.value);
   }
 }
-

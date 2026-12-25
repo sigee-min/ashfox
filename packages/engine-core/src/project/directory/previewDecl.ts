@@ -1,17 +1,17 @@
 import {
-type LookPresetId,
-type ResolvedLook,
-LOOK_QUALITY_TIERS,
-type LookQualityTier,
+  type LookPresetId,
+  type ResolvedLook,
+  LOOK_QUALITY_TIERS,
+  type LookQualityTier,
 } from '../../../../../packages/library/sdk/spec/look';
 import {
-cameraFieldError,
-readCameraOverrides,
-type CameraOverrides,
-type ResolvedCamera,
+  cameraFieldError,
+  readCameraOverrides,
+  type CameraOverrides,
+  type ResolvedCamera,
 } from '../../../../../packages/library/sdk/spec/camera';
 
-import type { AshfoxNamedBlock,AshfoxExpr } from '../program/syntax/blockAst';
+import type { AshfoxNamedBlock, AshfoxExpr } from '../program/syntax/blockAst';
 import { ashfoxScalarExprValue } from '../program/syntax/blockLowering';
 import type { SourceSpan } from '../source/contract';
 import { parseFailureError } from '../source/failure';
@@ -19,8 +19,8 @@ import { failDecl } from './declTokens';
 import { choices } from '@ashfox/internal-contracts';
 import { validateModelBuildPreview } from './buildPreview';
 import {
-isWorldTimeStage,
-type WorldTimeStage,
+  isWorldTimeStage,
+  type WorldTimeStage,
 } from '../../../../../packages/library/sdk/spec/timeStages';
 
 const lowerCameraFromBlock = (
@@ -47,14 +47,14 @@ const lowerCameraFromBlock = (
 };
 
 import {
-exactDecimalParts,
-type DeclarationExpression,
-readLiteral,
-literalExpression,
-readDeclaration,
-type DeclSchema,
-type FieldType,
-type LanguageUnit,
+  exactDecimalParts,
+  type DeclarationExpression,
+  readLiteral,
+  literalExpression,
+  readDeclaration,
+  type DeclSchema,
+  type FieldType,
+  type LanguageUnit,
 } from '@ashfox/internal-contracts';
 
 export type DeclaredAssetKind = Exclude<LanguageUnit, 'module'>;

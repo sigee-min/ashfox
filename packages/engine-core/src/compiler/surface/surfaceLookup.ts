@@ -6,7 +6,7 @@ export type WorldSurface = RecordEntry<'surface'> & {
 };
 
 import { SourceFailureError } from '../../project/source/failure';
-import { choices,compareText,suggestionText } from '@ashfox/internal-contracts';
+import { choices, compareText, suggestionText } from '@ashfox/internal-contracts';
 export type SurfaceCatalog = { readonly id: string; readonly surfaces: readonly WorldSurface[] };
 const catalogs = new WeakMap<SurfaceCatalog['surfaces'], ReadonlyMap<string, WorldSurface>>();
 const validateReferences = (record: WorldSurface, byName: ReadonlyMap<string, WorldSurface>) => {

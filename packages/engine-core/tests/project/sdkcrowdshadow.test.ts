@@ -15,10 +15,7 @@ import { prepareStructureLightBake } from '../../src/compiler/structure/mesh/lig
 import { testStructureCatalog } from '../support/look';
 import { resolveGridState } from '../../src/compiler/structure/tiles';
 import { SourceFailureError } from '../../src/project/source/failure';
-import {
-  buildingLightEffects,
-  clusterWorldLights,
-} from '../../src/compiler/world/emission';
+import { buildingLightEffects, clusterWorldLights } from '../../src/compiler/world/emission';
 import {
   binWorldLights,
   selectNearbyLights,

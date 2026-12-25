@@ -1,7 +1,7 @@
 import type { PlacementGeometry } from '../placementShape';
 import { type ResidentPursuit } from './lifeTypes';
 import type { Vec3 } from '../../../model/identity';
-import type { RecordRegistry,RecordEntry } from '../../../project/stdlib/records';
+import type { RecordRegistry, RecordEntry } from '../../../project/stdlib/records';
 import { SourceFailureError } from '../../../project/source/failure';
 
 export interface PropSpec {
@@ -108,4 +108,3 @@ export const resolveFixtures = (records: RecordRegistry): FixtureCatalog => {
 
 export const fixtureSpecOf = (fixtures: FixtureCatalog, asset: string): PropSpec | undefined =>
   Object.hasOwn(fixtures, asset) ? fixtures[asset] : undefined;
-

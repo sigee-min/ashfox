@@ -3,30 +3,30 @@
  * holds no asset parser, so a compile that needs no other kind does not load one.
  */
 import { SOUND_UNIT_SOURCE } from '@ashfox/audio-core';
-import { diagnosticDetails,utf8ContractByteLength } from '@ashfox/internal-contracts';
-import type { HookDiagnostic,HooksDocument,HookTransformContext } from '../../hooks/contract';
+import { diagnosticDetails, utf8ContractByteLength } from '@ashfox/internal-contracts';
+import type { HookDiagnostic, HooksDocument, HookTransformContext } from '../../hooks/contract';
 import { normalizeWorkspacePath } from '../../hooks/modularityScan';
-import { compileHooksForWorkspaceFile,hasHooksContent } from '../../hooks/resolve';
+import { compileHooksForWorkspaceFile, hasHooksContent } from '../../hooks/resolve';
 import type { CompiledModel } from '../../model/compiled';
 import type { TextureAsset } from '../../model/texture';
-import { joinPackagePath,resolveWorkspaceImport } from '../../project/directory/closure';
-import type { DirectoryFile,DirectoryWorkspace } from '../../project/directory/contract';
+import { joinPackagePath, resolveWorkspaceImport } from '../../project/directory/closure';
+import type { DirectoryFile, DirectoryWorkspace } from '../../project/directory/contract';
 import { isDirectorySource } from '../../project/directory/read';
 import type { AssetSourceParseResult } from '../../project/program/asset/contract';
 import { programTopKind } from '../../project/program/syntax/lex';
-import { readProvenanceEntry,writeProvenanceEntry } from '../../project/source/cache';
+import { readProvenanceEntry, writeProvenanceEntry } from '../../project/source/cache';
 import {
-sourceLocation,
-SourceFailureError,
-type SourceFailure,
+  sourceLocation,
+  SourceFailureError,
+  type SourceFailure,
 } from '../../project/source/failure';
-import { defaultImports,INDEX_PATH } from '../../project/stdlib/defaults';
+import { defaultImports, INDEX_PATH } from '../../project/stdlib/defaults';
 import type { RecordModuleCache } from '../../project/stdlib/records';
 import { mergeVirtualLibraryFiles } from '../../project/stdlib/imports';
 import {
-extractSourceImports,
-isStdLibraryLogicalPath,
-virtualLibrarySpecifierFromPath,
+  extractSourceImports,
+  isStdLibraryLogicalPath,
+  virtualLibrarySpecifierFromPath,
 } from '../../project/stdlib/resolve';
 import type { StructureSourceUnit } from '../../project/structure';
 import type { WorkspaceEntrySelector } from '../../project/workspace';

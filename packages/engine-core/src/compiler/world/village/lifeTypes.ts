@@ -1,4 +1,3 @@
-
 export type Destination = 'water' | 'notices' | 'shopping' | 'rest' | 'morning' | 'midday';
 export type PropSide = 'front' | 'left' | 'right' | 'back';
 
@@ -9,4 +8,3 @@ export interface ResidentPursuit {
   readonly sides: readonly PropSide[];
   readonly outward?: true;
 }
-

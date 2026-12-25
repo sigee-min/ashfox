@@ -1,5 +1,5 @@
-import { linearChannelToSrgb,srgbChannelToLinear } from '@ashfox/internal-contracts';
-import { parseHexRgb,parseHexRgbBytes,parseSurfaceColor } from './color';
+import { linearChannelToSrgb, srgbChannelToLinear } from '@ashfox/internal-contracts';
+import { parseHexRgb, parseHexRgbBytes, parseSurfaceColor } from './color';
 
 export { linearChannelToSrgb, srgbChannelToLinear };
 

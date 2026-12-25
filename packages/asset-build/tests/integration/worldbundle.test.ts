@@ -58,8 +58,7 @@ try {
       })),
     };
     fs.writeFileSync(path.join(directory, 'receipt.json'), json(receipt));
-    const verify = (hosted: boolean) =>
-      verifyBundle(directory, bundleHashOf(receipt), { hosted });
+    const verify = (hosted: boolean) => verifyBundle(directory, bundleHashOf(receipt), { hosted });
     // The file that no asset names fails the coverage check, which only a file in limits reaches.
     assert.throws(() => verify(false), /Catalog coverage/);
     assert.throws(() => verify(true), size > LIMIT ? /Pages cap/ : /Catalog coverage/);

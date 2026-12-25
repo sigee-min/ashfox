@@ -126,4 +126,3 @@ export const pushQuadDepth = (
 ): void => {
   buf.depth?.push(d0, d1, d2, d3);
 };
-

@@ -327,14 +327,7 @@ const emitStructureSceneGraph = (
   const propChildren: number[] = [];
   emitStaticMesh(productId + '_interior', interiorBatches, ctx, meshes, nodes, propChildren);
   emitStaticMesh(productId + '_furniture', furnitureBatches, ctx, meshes, nodes, propChildren);
-  const props = appendCustomInstances(
-    propGroups,
-    modelTexRemap,
-    ctx,
-    meshes,
-    nodes,
-    propChildren,
-  );
+  const props = appendCustomInstances(propGroups, modelTexRemap, ctx, meshes, nodes, propChildren);
   attachInteriorPropsNode(productId, nodes, children, propChildren);
   ctx.usesGpuInstancing = props.usesGpuInstancing;
   if (children.length > 0) nodes[0]!.children = children;
