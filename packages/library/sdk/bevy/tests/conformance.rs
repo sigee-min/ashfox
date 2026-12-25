@@ -77,7 +77,11 @@ fn plugin_group_schedule_lifecycle_actors_origin() {
     cl.set_duration(1.0);
     let handle = a.world_mut().resource_mut::<Assets<_>>().add(cl);
     let (gk, j) = (GraphCacheKey::new(k("a"), "v1"), J::new);
-    let jts = vec![j("r", Root, None), j("p", Hips, None), j("l", U, Some(Leg))];
+    let jts = vec![
+        j("r", Root, None, ActorLayer::Base),
+        j("p", Hips, None, ActorLayer::Base),
+        j("l", U, Some(Leg), ActorLayer::Base),
+    ];
     let c = ClipSpec {
         name: "w".into(),
         duration: 1.,

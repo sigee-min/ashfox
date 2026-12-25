@@ -11,7 +11,7 @@ import {
 import type { AssetQualityProfile, CompiledModel } from '../model/compiled';
 import type { AssetAuthoringTelemetry } from '../model/telemetry';
 
-export type AuditProfileSource = 'authored' | 'override' | 'inferred';
+export type AuditProfileSource = 'authored' | 'override' | 'neutral';
 type AuditPillarId = 'form' | 'texture' | 'rig';
 
 export type { AuditGateId };
@@ -58,7 +58,7 @@ export interface AuditOptions {
 }
 
 export interface AuditReport extends AuditReportShape<
-  AssetQualityProfile,
+  AssetQualityProfile | 'neutral',
   AuditGateResult,
   AuditPillarReport,
   AuditDeduction

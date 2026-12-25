@@ -20,7 +20,16 @@ export const SIDES = ['left', 'right', 'none'] as const;
 export const LOCOMOTION = ['biped', 'quadruped', 'flight', 'crawl', 'hop'] as const;
 export const LIMB_PAIRS = ['front', 'back'] as const;
 
+export const jointLayer = ({ role, limb }: JointBinding): JointBinding['layer'] => {
+  if (!role) return undefined;
+  if (role === 'root' || role === 'hips' || role === 'tail') return 'base';
+  if (role !== 'upper_limb' && role !== 'lower_limb' && role !== 'end_limb') return 'upper';
+  if (limb === 'leg') return 'base';
+  return limb === 'arm' || limb === 'wing' ? 'upper' : undefined;
+};
+
 export interface JointBinding {
+  readonly layer?: 'base' | 'upper';
   readonly role?: (typeof JOINT_ROLES)[number] | null;
   readonly limb?: (typeof LIMBS)[number];
   readonly side?: (typeof SIDES)[number];
@@ -31,6 +40,7 @@ export interface JointBinding {
 
 export const jointBinding = ({
   role,
+  layer,
   limb,
   side,
   pair,
@@ -38,6 +48,7 @@ export const jointBinding = ({
   attachment,
 }: JointBinding): JointBinding => ({
   ...(role && { role }),
+  ...(layer && { layer }),
   ...(side && { side }),
   ...(limb && { limb }),
   ...(pair && { pair }),

@@ -217,7 +217,7 @@ export const evaluateJointIntegrityGate = (
   scene: AuditSceneGeometry,
   restWorld?: ReadonlyMap<string, PosedTransform>,
 ): AuditGateResult => {
-  if (!model || model.profile !== 'creature' || scene.boneCount < 6) {
+  if (!model || model.profile !== 'creature') {
     return skipJointGate('Articulated joint integrity check applies to multi-segment creatures.');
   }
   const bones = Object.values(model.scene.nodes).filter(

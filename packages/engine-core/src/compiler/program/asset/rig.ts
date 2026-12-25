@@ -32,7 +32,7 @@ import { MotionBakeBudgetError } from '../../../animation/schedule';
 import { MotionTimingError } from '../../../animation/timing';
 import { deepFreeze, freeze } from '../../../immutable';
 import type { EntityId, Vec3 } from '../../../model/identity';
-import { jointBinding } from '../../../model/joint';
+import { jointBinding, jointLayer } from '../../../model/joint';
 import {
   normalizeMotionCues,
   TRANSFORM_CHANNELS,
@@ -248,6 +248,7 @@ const lowerBones = (
       id: id as EntityId,
       kind: 'bone',
       ...jointBinding(joint),
+      layer: jointLayer(joint),
       name: id,
       parentId: parentId as EntityId | null,
       transform,
@@ -921,7 +922,7 @@ const lowerSingleMotion = (
         motion,
         timing,
         [...byId.values()].sort((a, b) => compareText(a.id, b.id)),
-        normalizeMotionCues(motion.cues),
+        normalizeMotionCues(timing.duration, motion.cues),
       );
   }
   if (c.diagnostics.length !== initialDiagnostics || !clip) return null;

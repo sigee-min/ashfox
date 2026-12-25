@@ -6,7 +6,7 @@ import {
   LOCOMOTION,
   LIMB_PAIRS,
 } from '../../../model/joint';
-import { MOTION_PURPOSES } from '../../../../../library/sdk/language/motion';
+import { MOTION_PURPOSES, CUE_SEMANTICS } from '../../../../../library/sdk/language/motion';
 import { TRANSFORM_CHANNELS } from '../../../model/motion';
 import { ASSET_VALUE_TYPES, ASSET_CURVES } from '../asset/baseTypes';
 import { geometryKinds, isSlotVariant } from '../asset/geometryKinds';
@@ -307,7 +307,10 @@ export const modelSchemas = deepFreeze({
   }),
   ik: motion('ik', expressions('foot_lock', 'contact')),
   secondary: motion('secondary', { target: choices(['chain', 'joint']) }),
-  cue: motion('cue', { kind: choices(['sound', 'vfx', 'event']) }),
+  cue: motion('cue', {
+    semantic: choices(CUE_SEMANTICS),
+    kind: choices(['sound', 'vfx', 'event']),
+  }),
   squash: motion('squash', {
     ...timing,
     ...expressions('duration', 'pivot', 'amount', 'axis'),

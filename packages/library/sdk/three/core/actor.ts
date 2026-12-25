@@ -42,9 +42,6 @@ import type {
 import type { AshfoxServices } from './vfx';
 
 const ACTOR_LAYERS: readonly AshfoxActorLayer[] = ['base', 'upper', 'full'];
-const BASE_ROLES = new Set(['root', 'hips', 'tail']);
-const UPPER_ROLES = new Set(['spine', 'chest', 'neck', 'head', 'digit', 'prop', 'wing']);
-const CUE_DEDUP_EPS = 1e-5;
 const BOUNDARY_EPS = 1e-9;
 const MAX_LOOP_WRAPS = 1_000_000;
 
@@ -100,7 +97,7 @@ interface LayerSlot {
   outScale: number;
   outScaleFrom: number;
   stopWhenWeightZero: boolean;
-  readonly lastDedupAt: Map<string, number>;
+  readonly lastDedupAt: Map<number, number>;
 }
 
 interface SkeletonMasks {
@@ -124,6 +121,8 @@ interface LayerEngine {
   mixer: THREE.AnimationMixer;
   cueOwner: object;
   actorTime: number;
+  pendingAnimDt: number;
+  readonly equipped: Map<string, AshfoxActor>;
 }
 
 const createLayerSlot = (layer: AshfoxActorLayer): LayerSlot => ({
@@ -220,12 +219,8 @@ const buildSkeletonMasks = (root: THREE.Object3D): SkeletonMasks => {
       );
     targets.set(target, id);
     all.set(id, node);
-    if (expression || UPPER_ROLES.has(ashfox?.role)) upper.add(id);
-    else if (BASE_ROLES.has(ashfox?.role)) base.add(id);
-    else if (ashfox?.role) {
-      if (ashfox.limb === 'leg') base.add(id);
-      if (ashfox.limb === 'arm' || ashfox.limb === 'wing') upper.add(id);
-    }
+    if (expression || ashfox.layer === 'upper') upper.add(id);
+    else if (ashfox.layer === 'base') base.add(id);
   });
   return { targets, all, base, upper };
 };
@@ -310,7 +305,7 @@ const readSortedCues = (clip: THREE.AnimationClip, eng: LayerEngine): readonly B
   return raw
     .map((cue) => {
       const { anchor, name } = cue;
-      if (!anchor) return cue;
+      if (anchor === undefined) return cue;
       const joint = eng.skeletonMasks.all.get(anchor);
       const hook = eng.anchors[anchor];
       if (Boolean(joint) === Boolean(hook))
@@ -321,15 +316,6 @@ const readSortedCues = (clip: THREE.AnimationClip, eng: LayerEngine): readonly B
     })
     .sort((a, b) => a.time - b.time);
 };
-
-const isDedupCue = (name: string): boolean =>
-  name === 'hitstop' ||
-  name.startsWith('footstep') ||
-  name.startsWith('contact') ||
-  name.startsWith('impact') ||
-  name.endsWith('_hitstop') ||
-  name.endsWith('_contact') ||
-  name.endsWith('_impact');
 
 const assertFiniteNonNegative = (
   value: number,
@@ -441,15 +427,21 @@ const getCachedClip = (
   clip: THREE.AnimationClip,
   layer: AshfoxActorLayer,
   slotIndex: 0 | 1,
+  duration: number,
 ): THREE.AnimationClip => {
   const key = `${clip.name}\0${layer}\0${slotIndex}`;
   let cached = eng.clipCache.get(key);
   if (!cached) {
-    cached = new THREE.AnimationClip(key, clip.duration, clip.tracks);
+    cached = new THREE.AnimationClip(key, duration, clip.tracks);
     cached.userData = clip.userData;
     eng.clipCache.set(key, cached);
   }
   return cached;
+};
+
+const applyPose = (eng: LayerEngine): void => {
+  eng.mixer.update(eng.pendingAnimDt);
+  eng.pendingAnimDt = 0;
 };
 
 const emitEngineCue = (
@@ -458,20 +450,26 @@ const emitEngineCue = (
   layer: AshfoxActorLayer,
   cycle: number,
 ): void => {
+  if (cue.target && eng.pendingAnimDt > 0) {
+    applyPose(eng);
+    eng.offhand.apply(eng.root, eng.equipped);
+  }
   const anchorObj = cue.target ?? eng.root;
   if (cue.kind === 'vfx') {
     void eng.services.spawnVfx(cue.name, anchorObj, eng.cueOwner);
-    return;
+    if (!cue.semantic) return;
   }
   if (cue.kind === 'sound') {
     void eng.services.playSound(cue.name, anchorObj, eng.cueOwner);
-    return;
+    if (!cue.semantic) return;
   }
   anchorObj.updateWorldMatrix(true, false);
   anchorObj.getWorldPosition(eng.vPos);
   anchorObj.getWorldDirection(eng.vDir);
   const ev: AshfoxCueEvent = {
     name: cue.name,
+    semantic: cue.semantic,
+    foot: cue.foot,
     kind: cue.kind,
     time: cue.time,
     layer,
@@ -492,13 +490,12 @@ const emitCueIfNotDedup = (
   slot: LayerSlot,
   cue: BoundCue,
   cycle: number,
-  eventActorTime: number,
 ): void => {
-  if (isDedupCue(cue.name)) {
-    const key = `${cue.kind}\0${cue.name}\0${cue.anchor ?? ''}`;
-    const last = slot.lastDedupAt.get(key);
-    if (last !== undefined && Math.abs(eventActorTime - last) <= CUE_DEDUP_EPS) return;
-    slot.lastDedupAt.set(key, eventActorTime);
+  const key = cue.dedup;
+  if (key !== undefined) {
+    const edge = cue.time === slot.duration ? cycle + 1 : cycle;
+    if (slot.lastDedupAt.get(key) === edge) return;
+    slot.lastDedupAt.set(key, edge);
   }
   emitEngineCue(eng, cue, slot.layer, cycle);
 };
@@ -545,7 +542,6 @@ const emitLoopCycleCues = (
   dur: number,
   prev: number,
   nextLocal: number,
-  tickStart: number,
 ): void => {
   const cycle = slot.cycle + k;
   const skipPrev = slot.firstTick ? (t: number) => t < prev : (t: number) => t <= prev;
@@ -555,7 +551,7 @@ const emitLoopCycleCues = (
     const t = Math.min(dur, Math.max(0, cue.time));
     if (k === 0 && skipPrev(t)) continue;
     if (k === wraps && t > nextLocal) continue;
-    emitCueIfNotDedup(eng, slot, cue, cycle, tickStart + (k * dur + t - prev) / slot.timeScale);
+    emitCueIfNotDedup(eng, slot, cue, cycle);
   }
 };
 
@@ -570,10 +566,9 @@ const fireLoopCues = (
   const adv = computeLoopAdvance(prev, dt * slot.timeScale, dur, slot.cycle);
   if (!adv) return;
   const { wraps, nextLocal } = adv;
-  const tickStart = eng.actorTime - dt;
   if (allowEmit && slot.cues.length > 0) {
     for (let k = 0; k <= wraps; k += 1) {
-      emitLoopCycleCues(eng, slot, k, wraps, dur, prev, nextLocal, tickStart);
+      emitLoopCycleCues(eng, slot, k, wraps, dur, prev, nextLocal);
     }
   }
   slot.time = nextLocal;
@@ -584,14 +579,13 @@ const canUpdateActor = (
   eng: LayerEngine,
   lifecycle: AshfoxActorLifecycleState,
   deathTimer: number,
-  pendingAnimDt: number,
   dt: number,
 ): boolean => {
   if (!Number.isFinite(dt) || dt <= 0) return false;
   if (lifecycle === 'dead' || lifecycle === 'despawning') return Number.isFinite(deathTimer + dt);
   return (
     Number.isFinite(eng.actorTime + dt) &&
-    Number.isFinite(pendingAnimDt + dt) &&
+    Number.isFinite(eng.pendingAnimDt + dt) &&
     canAdvanceSlot(eng.layers.full, dt) &&
     canAdvanceSlot(eng.layers.base, dt) &&
     canAdvanceSlot(eng.layers.upper, dt)
@@ -608,14 +602,13 @@ const fireOneShotCues = (
   const prev = slot.time;
   const rawNext = prev + dt * slot.timeScale;
   const clamped = dur > 0 ? Math.min(rawNext, dur) : rawNext;
-  const tickStart = eng.actorTime - dt;
   if (allowEmit && slot.cues.length > 0) {
     for (let i = 0; i < slot.cues.length; i += 1) {
       const cue = slot.cues[i]!;
       if (cue.time < -BOUNDARY_EPS || (dur > 0 && cue.time > dur + BOUNDARY_EPS)) continue;
       const t = dur > 0 ? Math.min(dur, Math.max(0, cue.time)) : cue.time;
       if ((slot.firstTick ? t >= prev : t > prev) && t <= clamped) {
-        emitCueIfNotDedup(eng, slot, cue, slot.cycle, tickStart + (t - prev) / slot.timeScale);
+        emitCueIfNotDedup(eng, slot, cue, slot.cycle);
       }
     }
   }
@@ -704,6 +697,8 @@ const startEngineClip = (
   const cues = readSortedCues(clip, eng);
   const loop = opts?.loop ?? isAshfoxLoopClip(clip);
   const purpose = readClipPurpose(clip, opts?.purpose);
+  // glTF samples are float32. Keep seam cues and the mixer on the authored clock.
+  const duration = Number(clip.userData.ashfoxDurationSeconds ?? clip.duration);
   const phaseMatch =
     layer === 'base' &&
     opts?.phaseMatch !== false &&
@@ -711,13 +706,13 @@ const startEngineClip = (
     slot.loop &&
     loop &&
     slot.duration > 0 &&
-    clip.duration > 0 &&
+    duration > 0 &&
     !slot.stopWhenWeightZero &&
     isStride(slot.purpose) &&
     isStride(purpose);
-  const nextTime = phaseMatch ? (slot.time / slot.duration) * clip.duration : 0;
+  const nextTime = phaseMatch ? (slot.time / slot.duration) * duration : 0;
   prepareSlotTransition(slot, transitionDuration);
-  const action = eng.mixer.clipAction(getCachedClip(eng, clip, layer, slot.slotIndex));
+  const action = eng.mixer.clipAction(getCachedClip(eng, clip, layer, slot.slotIndex, duration));
   applyAshfoxLoop(action, loop);
   action.reset();
   action.setEffectiveTimeScale(timeScale);
@@ -728,12 +723,13 @@ const startEngineClip = (
   slot.action = action;
   slot.cues = cues;
   slot.time = nextTime;
-  slot.duration = Math.max(clip.duration, 0);
+  slot.duration = Math.max(duration, 0);
   slot.cycle = 0;
   slot.loop = loop;
   slot.timeScale = timeScale;
   slot.purpose = purpose;
-  slot.firstTick = nextTime === 0;
+  slot.firstTick = !phaseMatch;
+  slot.lastDedupAt.clear();
   slot.weight = weight;
   slot.weightFrom = weight;
   slot.weightTo = weight;
@@ -855,9 +851,11 @@ export function createActorInstance(
     mixer: new THREE.AnimationMixer(root),
     cueOwner: {},
     actorTime: 0,
+    pendingAnimDt: 0,
+    equipped: new Map(),
   };
   let hostRig: AshfoxRigMeta | undefined = readAshfoxRigMeta(root, asset.rig);
-  const equipped = new Map<string, AshfoxActor>();
+  const { equipped } = eng;
   const equipGen = createGenerationTracker();
   const damageGen = createGenerationTracker();
   let armorUnequipSeq = 0;
@@ -873,7 +871,6 @@ export function createActorInstance(
   let deathTimer = 0;
   let deathBaseY = 0;
   let despawnDone = false;
-  let pendingAnimDt = 0;
   let animFrame = 0;
 
   const holdLodForLayers = (): void => {
@@ -886,7 +883,7 @@ export function createActorInstance(
   const enterDead = (): void => {
     lifecycle = 'dead';
     deathTimer = 0;
-    pendingAnimDt = 0;
+    eng.pendingAnimDt = 0;
     holdPosedLod(lod, true);
   };
 
@@ -952,7 +949,7 @@ export function createActorInstance(
     furniture = structurePlayback(root, activeClips);
     eng.mixer = new THREE.AnimationMixer(root);
     Object.assign(eng, bindings);
-    pendingAnimDt = 0;
+    eng.pendingAnimDt = 0;
     animFrame = 0;
     lod = buildLodGroup(root);
     holdLodForLayers();
@@ -1219,13 +1216,13 @@ export function createActorInstance(
       furniture?.(null);
       furniture = undefined;
       for (const name of ACTOR_LAYERS) clearLayerSlot(eng.layers[name]);
-      pendingAnimDt = 0;
+      eng.pendingAnimDt = 0;
       animFrame = 0;
       if (lifecycle === 'alive') holdPosedLod(lod, false);
       bumpMotionEpoch(root);
     },
     update(dt, cameraOrPos) {
-      if (actorDisposed || !canUpdateActor(eng, lifecycle, deathTimer, pendingAnimDt, dt)) return;
+      if (actorDisposed || !canUpdateActor(eng, lifecycle, deathTimer, dt)) return;
       if (lifecycle === 'dead') {
         deathTimer += dt;
         if (deathOpts?.holdSeconds !== undefined && deathTimer >= deathOpts.holdSeconds) {
@@ -1253,11 +1250,8 @@ export function createActorInstance(
         advanceLayerFade(eng.layers[ACTOR_LAYERS[i]!], dt);
       syncAllLayerWeights(eng);
       const interval = animLodInterval(root, eye);
-      pendingAnimDt += dt;
-      if (interval > 0 && animFrame % interval === 0) {
-        eng.mixer.update(pendingAnimDt);
-        pendingAnimDt = 0;
-      }
+      eng.pendingAnimDt += dt;
+      if (interval > 0 && animFrame % interval === 0) applyPose(eng);
       eng.offhand.apply(root, equipped);
       animFrame += 1;
       const fullOwnsCues = eng.layers.full.action !== null && eng.layers.full.weight > 0;
@@ -1269,8 +1263,7 @@ export function createActorInstance(
         (!eng.layers.full.sourceClip ||
           (eng.layers.full.duration > 0 && eng.layers.full.time >= eng.layers.full.duration))
       ) {
-        eng.mixer.update(pendingAnimDt);
-        pendingAnimDt = 0;
+        applyPose(eng);
         enterDead();
       }
     },

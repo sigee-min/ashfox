@@ -1,5 +1,5 @@
 import { blockingCanonicalAnimationPreviewIssues } from '../animation/capability/project';
-import { CANONICAL_IDLE_CLIP_NAME } from '../../../library/sdk/language/motion';
+import { isRestPurpose } from '../../../library/sdk/language/motion';
 import { idleClipNumericallyCloses } from '../animation/idle/contract';
 import { loopClipTransformChannelsClose } from '../animation/loopClosure';
 import type { AnimationClip, ProjectDocument, TransformChannel } from '../model';
@@ -20,7 +20,7 @@ interface AnimationReadiness {
 const missingIdleFinding = (): ProductionReadinessFinding => ({
   code: 'production.idle_missing',
   severity: 'error',
-  message: 'No canonical animation clip is named "idle".',
+  message: 'No animation clip declares a rest purpose.',
   path: 'animations',
   fix: RECOMPILE_FIX,
 });
@@ -64,7 +64,7 @@ const idleClipFindings = (
 const loopFindings = (document: ProjectDocument): readonly ProductionReadinessFinding[] =>
   Object.values(document.animations).flatMap((clip) => {
     if (
-      clip.name === CANONICAL_IDLE_CLIP_NAME ||
+      isRestPurpose(clip.purpose) ||
       clip.loop !== 'loop' ||
       loopClipTransformChannelsClose(clip)
     ) {
@@ -111,8 +111,8 @@ export const evaluateAnimationReadiness = (
   geometryCarrierIds: ReadonlySet<string>,
   requireIdle = true,
 ): AnimationReadiness => {
-  const idleClips = Object.values(document.animations).filter(
-    (clip) => clip.name === CANONICAL_IDLE_CLIP_NAME,
+  const idleClips = Object.values(document.animations).filter((clip) =>
+    isRestPurpose(clip.purpose),
   );
   const visibleIdleChannels = idleClips.map((clip) =>
     Object.values(clip.channels).filter((channel) => geometryCarrierIds.has(channel.targetNodeId)),

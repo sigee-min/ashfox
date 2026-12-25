@@ -35,7 +35,11 @@ fn clip(ca: &mut Assets<AnimationClip>, row: &str) -> ClipSpec {
     );
     let cues = p[5].split(',').filter(|s| !s.is_empty()).map(|c| {
         let (n, t) = c.split_once('@').unwrap();
-        serde_json::from_str(&format!(r#"{{"kind":"event","time":{t},"name":"{n}"}}"#)).unwrap()
+        let key = if p[0] == "dup_seam" { "0" } else { "null" };
+        serde_json::from_str(&format!(
+            r#"{{"dedup":{key},"kind":"event","time":{t},"name":"{n}"}}"#
+        ))
+        .unwrap()
     });
     let purpose = Some(serde_json::from_value(serde_json::json!(p[3])).unwrap());
     let (name, looping, handle) = (p[0].into(), p[2] == "1", ca.add(raw));
@@ -68,14 +72,14 @@ fn parity_layers_cues_rejection_sockets_and_1000_handles() {
         l.0.push(format!("{s}:{}:{}@{}", e.cycle, e.name, e.time));
     });
     let bi = SkeletonSchema::new(vec![
-        JointDef::new("root", Root, None),
-        JointDef::new("pelvis", Hips, None),
-        JointDef::new("left_leg", UpperLimb, Some(Leg)),
-        JointDef::new("chest", Chest, None),
-        JointDef::new("right_arm", UpperLimb, Some(Arm)),
-        JointDef::new("weapon", Prop, None),
-        JointDef::new("fin", JointRole::Wing, None),
-        JointDef::new("tip", EndLimb, Some(Tentacle)),
+        JointDef::new("root", Root, None, Base),
+        JointDef::new("pelvis", Hips, None, Base),
+        JointDef::new("left_leg", UpperLimb, Some(Leg), Base),
+        JointDef::new("chest", Chest, None, Upper),
+        JointDef::new("right_arm", UpperLimb, Some(Arm), Upper),
+        JointDef::new("weapon", Prop, None, Upper),
+        JointDef::new("fin", JointRole::Wing, None, Upper),
+        JointDef::new("tip", EndLimb, Some(Tentacle), Full),
     ])
     .unwrap();
     assert!(bi.role_mask(Upper).contains("fin"));
@@ -85,7 +89,7 @@ fn parity_layers_cues_rejection_sockets_and_1000_handles() {
     );
     assert!(bi.role_mask(Full).contains("tip"));
     // Shared rows (mirrored in packages/engine-core/tests/project/actorLayers.test.ts).
-    let rows = "walk|1|1|stride|pelvis,left_leg|footstep_l@0.4,footstep_r@0.9;run|0.8|1|symmetric_stride|pelvis,left_leg|footstep_l@0.32,footstep_r@0.72;slash|0.7|0|action|chest,right_arm,weapon|hitstop@0.42,melee_slash@0.42;finish|0.6|0|collapse|pelvis,chest|collapse_end@0.5;bad_upper|0.5|0|action|left_leg|;dup_seam|1|1|stride|pelvis|footstep_l@0,footstep_l@1;rep|0.7|0|action|chest|echo@0.42,echo@0.42;full_a|1|1|action|pelvis,chest|;full_b|1|1|action|pelvis,chest|";
+    let rows = "walk|1|1|stride|pelvis,left_leg|footstep_l@0.4,footstep_r@0.9;run|0.8|1|symmetric_stride|pelvis,left_leg|footstep_l@0.32,footstep_r@0.72;slash|0.7|0|action|chest,right_arm,weapon|hitstop@0.42,melee_slash@0.42;finish|0.6|0|collapse|pelvis,chest|collapse_end@0.5;bad_upper|0.5|0|action|left_leg|;dup_seam|1|1|stride|pelvis|pulse@0,pulse@1;rep|0.7|0|action|chest|impact@0.42,impact@0.42;full_a|1|1|action|pelvis,chest|;full_b|1|1|action|pelvis,chest|";
     let sp = rows
         .split(';')
         .map(|r| clip(&mut app.world_mut().resource_mut(), r))
@@ -185,10 +189,7 @@ fn parity_layers_cues_rejection_sockets_and_1000_handles() {
     pl(&mut app, "walk", Base, 0.0, false, 1.0).unwrap();
     assert_eq!(st(&app).time, 0.0);
     pl(&mut app, "dup_seam", Base, 0.0, false, 1.0).unwrap();
-    assert_eq!(
-        step(&mut app, 1.0),
-        "base:0:footstep_l@0,base:0:footstep_l@1"
-    );
+    assert_eq!(step(&mut app, 1.0), "base:0:pulse@0,base:0:pulse@1");
     assert!(step(&mut app, 0.5).is_empty());
     let pf = f32::from_bits(0.42_f32.to_bits() - 1);
     for row in "slash|0|h;slash|1|h;slash+|1|h;rep|1|e;dup_seam+|2|d".split(';') {
@@ -198,8 +199,8 @@ fn parity_layers_cues_rejection_sockets_and_1000_handles() {
         pl(&mut app, f[0], l, 0.0, false, 1.0).unwrap();
         let (d1, d2) = [(0.43, 0.0), (pf, 0.43 - pf), (0.4, 0.6)][f[1].parse::<usize>().unwrap()];
         let exp = match f[2] {
-            "e" => "upper:0:echo@0.42,upper:0:echo@0.42",
-            "d" => "base:0:footstep_l@0base:0:footstep_l@1",
+            "e" => "upper:0:impact@0.42,upper:0:impact@0.42",
+            "d" => "base:0:pulse@0base:0:pulse@1",
             _ => "upper:0:hitstop@0.42,upper:0:melee_slash@0.42",
         };
         assert_eq!(step(&mut app, d1) + &step(&mut app, d2), exp);

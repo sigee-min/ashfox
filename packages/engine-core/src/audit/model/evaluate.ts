@@ -4,36 +4,21 @@ import {
   DEFAULT_AUDIT_THRESHOLD,
 } from '@ashfox/internal-contracts';
 import { deepFreeze } from '../../immutable';
-import type { AssetQualityProfile, CompiledModel } from '../../model/compiled';
 import {
   failedGateDeductions,
   type AuditGateResult,
   type AuditModelInput,
   type AuditOptions,
-  type AuditProfileSource,
   type AuditReport,
 } from '../contract';
 import { analyzeRasterStats } from '../raster/rasterStats';
 import { analyzeAnatomy } from './anatomy';
-import { analyzeSceneGeometry, type AuditSceneGeometry } from './geometry';
+import { analyzeSceneGeometry } from './geometry';
 import { evaluateHardGates } from './hardGates';
 import { evaluateFormPillar } from './pillarForm';
 import { evaluateRigPillar } from './pillarRig';
 import { evaluateTexturePillar } from './pillarTexture';
 import { poseBonesAt } from './poseObb';
-
-const resolveProfile = (
-  model: CompiledModel,
-  scene: AuditSceneGeometry,
-  override?: AssetQualityProfile,
-): { readonly profile: AssetQualityProfile; readonly source: AuditProfileSource } => {
-  if (override !== undefined) return { profile: override, source: 'override' };
-  if (model.profile !== undefined) return { profile: model.profile, source: 'authored' };
-  const clipCount = Object.keys(model.animations).length;
-  if (scene.boneCount >= 3 && clipCount > 0) return { profile: 'creature', source: 'inferred' };
-  if (scene.obbs.length >= 3) return { profile: 'prop', source: 'inferred' };
-  return { profile: 'block', source: 'inferred' };
-};
 
 const applyWaivers = (
   gates: readonly AuditGateResult[],
@@ -48,16 +33,21 @@ export const evaluateAssetQuality = (
   input: AuditModelInput,
   options: AuditOptions = {},
 ): AuditReport => {
-  const { model } = input;
+  const model = options.profile ? { ...input.model, profile: options.profile } : input.model;
+  // Use the least restrictive scoring weights without classifying unprofiled geometry.
+  const profile = model.profile ?? 'block';
+  const profileSource = options.profile ? 'override' : input.model.profile ? 'authored' : 'neutral';
   const scene = analyzeSceneGeometry(model.scene, model.textures);
   const restWorld = poseBonesAt(model.scene.nodes, new Map(), 0);
   const anatomy = analyzeAnatomy(scene, model, restWorld);
-  const { profile, source: profileSource } = resolveProfile(model, scene, options.profile);
   const threshold = options.threshold ?? DEFAULT_AUDIT_THRESHOLD;
   const telemetryAvailable = input.telemetry !== undefined;
   const raster = analyzeRasterStats(scene, model.textures);
   const measured = evaluateHardGates(profile, scene, raster, model, input.telemetry, restWorld);
-  const hardGates = applyWaivers(measured, input.telemetry?.waivers);
+  const hardGates = applyWaivers(
+    model.profile ? measured : measured.filter((g) => g.id !== 'profile_structural_minimum'),
+    input.telemetry?.waivers,
+  );
   const form = evaluateFormPillar(profile, scene, anatomy, model.forward);
   const texture = evaluateTexturePillar(profile, input.telemetry, model.forward, raster);
   const rig = evaluateRigPillar(profile, model, scene, raster, restWorld);
@@ -67,7 +57,7 @@ export const evaluateAssetQuality = (
   const passed = allGatesPassed && score >= threshold;
   return deepFreeze({
     schemaVersion: 1 as const,
-    profile,
+    profile: model.profile ?? 'neutral',
     profileSource,
     threshold,
     passed,

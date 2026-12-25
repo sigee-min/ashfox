@@ -138,6 +138,7 @@ const NODE_SPECS: Readonly<Record<string, readonly [readonly string[], readonly 
       ...BASE_OPTIONAL,
       'canonicalFrame',
       'role',
+      'layer',
       'limb',
       'side',
       'pair',
@@ -168,6 +169,7 @@ const validateBoneFields = (
 ): void => {
   for (const [key, values] of Object.entries({
     role: JOINT_ROLES,
+    layer: ['base', 'upper'],
     limb: LIMBS,
     side: SIDES,
     pair: LIMB_PAIRS,

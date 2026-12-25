@@ -1,4 +1,4 @@
-import type { MotionPurpose } from '../../../library/sdk/language/motion';
+import type { MotionPurpose, CueSemantic } from '../../../library/sdk/language/motion';
 export type { MotionPurpose } from '../../../library/sdk/language/motion';
 import { compareText } from '@ashfox/internal-contracts';
 import type { ChannelId, ClipId, EntityId, KeyframeId } from './identity';
@@ -33,6 +33,9 @@ export interface TransformKeyframe {
 }
 
 export interface MotionCue {
+  semantic?: CueSemantic;
+  foot?: string;
+  dedup?: number;
   kind: 'sound' | 'vfx' | 'event';
   time: number;
   endTime?: number;
@@ -44,6 +47,8 @@ export interface MotionCue {
 const cueIdentity = (cue: MotionCue): string =>
   JSON.stringify([
     cue.time,
+    cue.semantic,
+    cue.foot,
     cue.kind,
     cue.name,
     cue.anchor,
@@ -57,6 +62,7 @@ const cueIdentity = (cue: MotionCue): string =>
  * ordering retains declaration order for ties, with authored cues before generated ones.
  */
 export const normalizeMotionCues = (
+  duration: number,
   authored: readonly MotionCue[],
   generated: readonly MotionCue[] = [],
 ): readonly MotionCue[] => {
@@ -67,6 +73,20 @@ export const normalizeMotionCues = (
     if (seenGenerated.has(key)) continue;
     seenGenerated.add(key);
     cues.push({ ...cue });
+  }
+  // Equal semantic edges share one clip-local key. The end and start meet at a loop seam.
+  const groups = new Map<string, number>();
+  for (const cue of cues) {
+    if (!cue.semantic) continue;
+    const key = JSON.stringify([
+      cue.semantic,
+      cue.kind,
+      cue.foot ?? cue.anchor,
+      cue.time === duration ? 0 : cue.time,
+    ]);
+    const group = groups.get(key) ?? groups.size;
+    groups.set(key, group);
+    cue.dedup = group;
   }
   return cues.sort((a, b) => a.time - b.time);
 };

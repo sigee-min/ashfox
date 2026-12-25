@@ -160,6 +160,9 @@ export const readCue = (reader: AssetReader): AssetCueDecl => {
     reader.take();
     anchor = reader.id('Expected anchor name after at.').value;
   }
+  const semantic = reader.checkWord('as')
+    ? (reader.take(), choice(reader, schemas.cue, 'semantic', reader.id('Expected cue semantic.')))
+    : undefined;
   const payload: AssetPropertyDecl[] = [];
   const endSpan = reader.check('{')
     ? readBraced(reader, 'cue', () => {
@@ -173,6 +176,7 @@ export const readCue = (reader: AssetReader): AssetCueDecl => {
   return Object.freeze({
     kind: 'cue',
     cueKind,
+    semantic,
     time,
     endTime,
     name: nameTok.value,

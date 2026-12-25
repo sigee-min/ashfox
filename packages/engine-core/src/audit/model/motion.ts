@@ -1,4 +1,5 @@
 import { auditSubmetric, ramp, round2 } from '@ashfox/internal-contracts';
+import { isRestPurpose } from '../../../../library/sdk/language/motion';
 import { deepFreeze } from '../../immutable';
 import { length3, scale3, sub3 } from '../../math/vec3';
 import type {
@@ -67,12 +68,15 @@ const evaluateLoopContinuity = (
 
 const evaluateWeightAndRoot = (
   clips: readonly BakedClip[],
+  joints: readonly RigJoint[] = [],
 ): { readonly ratio: number; readonly maxAmp: number } => {
+  const roots = new Set(
+    joints.filter((j) => j.role === 'root' || j.role === 'hips').map((j) => j.id),
+  );
   let maxAmp = 0;
   for (const clip of clips) {
     for (const ch of clip.channels) {
-      if (ch.property !== 'position' || (ch.jointId !== 'root' && ch.jointId !== 'pelvis'))
-        continue;
+      if (ch.property !== 'position' || !roots.has(ch.jointId)) continue;
       let minY = Infinity;
       let maxY = -Infinity;
       let minX = Infinity;
@@ -338,9 +342,8 @@ const evaluateCueSync = (
   clips: readonly BakedClip[],
 ): { readonly ratio: number; readonly cueCount: number } => {
   const totalCues = clips.reduce((s, c) => s + c.cues.length, 0);
-  const resting = clips.filter((c) => c.purpose === 'rest' || c.purpose === 'aim_rest').length;
-  const hasIdle = resting > 0;
-  const hasAction = resting < clips.length;
+  const hasIdle = clips.some((c) => isRestPurpose(c.purpose));
+  const hasAction = clips.some((c) => c.purpose && !isRestPurpose(c.purpose));
   const coverage = (hasIdle ? 0.25 : 0) + (hasAction ? 0.25 : 0);
   const cueRatio = ramp(totalCues, 0, 2);
   const validCues = clips.every((c) =>
@@ -357,7 +360,7 @@ const buildDynamicsMetrics = (
   samplers: PreparedBakedChannels,
 ): MotionAuditMetric[] => {
   const loop = evaluateLoopContinuity(input.clips, samplers);
-  const weight = evaluateWeightAndRoot(input.clips);
+  const weight = evaluateWeightAndRoot(input.clips, input.joints);
   const sec = evaluateSecondaryOverlap(input.clips, input.chains, input.joints, samplers);
   const timing = evaluateTimingContrast(input.clips, samplers);
   return [

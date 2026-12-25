@@ -8,7 +8,6 @@ import { createLazyValue } from '../../lazy';
 import {
   checkDeathGroundContact,
   motionBones,
-  findMatchingAnimClip,
   minSkinY,
   prepareBakedWorldSampler,
   type MotionGateContext,
@@ -254,7 +253,7 @@ export const evaluateHardMotionGates = (
   );
   const held = bones.find((b) => b.role === 'prop' && b.attachment === 'held')?.id;
   for (const clip of ctx.clips) {
-    const animClip = ctx.model && findMatchingAnimClip(ctx.model, clip);
+    const animClip = ctx.model?.animations[clip.id];
     const source =
       ctx.model && animClip
         ? createLazyValue(() =>

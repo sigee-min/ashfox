@@ -1,5 +1,8 @@
-// Canonical clip label required by animated product consumers.
-export const CANONICAL_IDLE_CLIP_NAME = 'idle';
+export const CUE_SEMANTICS = ['contact', 'impact', 'hitstop'] as const;
+export type CueSemantic = (typeof CUE_SEMANTICS)[number];
+
+export const isRestPurpose = (purpose?: MotionPurpose): boolean =>
+  purpose === 'rest' || purpose === 'aim_rest';
 
 export const MOTION_PURPOSES = [
   'action',

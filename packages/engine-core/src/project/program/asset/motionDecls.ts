@@ -107,6 +107,7 @@ export interface AssetCombatOpDecl {
 
 export interface AssetCueDecl {
   readonly kind: 'cue';
+  readonly semantic?: import('../../../../../library/sdk/language/motion').CueSemantic;
   readonly cueKind: 'sound' | 'vfx' | 'event';
   readonly time: ProgramExpr;
   readonly endTime: ProgramExpr | null;

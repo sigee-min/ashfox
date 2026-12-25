@@ -1,7 +1,6 @@
 import { choices, compareText } from '@ashfox/internal-contracts';
 import {
   CURVE_KINDS,
-  GAIT_DEFAULT_FOOT_ANCHORS,
   GAIT_FOOT_ROLES,
   GAIT_JOINT_ROLES,
   LAYER_MODES,
@@ -135,8 +134,8 @@ const checkTimeWindow = (
   message: string,
 ): boolean => withinDuration(start, end, m.duration.value) || (badKey(m, span, message), false);
 
-const hasAnchorOrJoint = (rig: TypedRigContract, id: string): boolean =>
-  Boolean(rig.anchors[id] || rig.joints[id]);
+const uniqueCueTarget = (rig: TypedRigContract, id: string): boolean =>
+  [rig.anchors, rig.sockets, rig.joints].filter((group) => Object.hasOwn(group, id)).length === 1;
 
 const checkIkLimb = (
   s: LowerScope,
@@ -344,13 +343,17 @@ const readGaitCueFields = (
     }
     const text = prop !== undefined ? readGaitCueText(m.s, prop) : undefined;
     if (text === null) continue;
-    if (text !== undefined) out[GAIT_INPUT_FIELDS[propKey]] = text;
-    if (side === null) continue;
-    const id = text ?? GAIT_DEFAULT_FOOT_ANCHORS[side];
-    if (!hasAnchorOrJoint(m.rig, id))
+    if (side === null) {
+      if (text !== undefined) out[GAIT_INPUT_FIELDS[propKey]] = text;
+      continue;
+    }
+    const limb = baseSpec.feet[side === 'left' ? 'foot_l' : 'foot_r'];
+    const id = text ?? m.rig.ikLimbs[limb!]!.endEffector;
+    out[GAIT_INPUT_FIELDS[propKey]] = id;
+    if (!uniqueCueTarget(m.rig, id))
       m.s.badProp(
         prop?.span ?? gait.span,
-        `Gait ${side}_foot_anchor "${id}" is not a rig anchor or joint.`,
+        `Gait ${side}_foot_anchor "${id}" must resolve to one anchor, socket or joint.`,
       );
   }
   return out;
@@ -515,11 +518,15 @@ const buildSingleCue = (m: MotionScope, cue: AssetCueDecl): CueEvent | null => {
       end.value,
       `Cue "${cue.name}" times must satisfy 0s <= start <= end <= duration.`,
     );
-  if (cue.anchor !== null && !hasAnchorOrJoint(m.rig, cue.anchor)) {
-    const cands = [...Object.keys(m.rig.anchors), ...Object.keys(m.rig.joints)].sort(compareText);
+  if (cue.anchor !== null && !uniqueCueTarget(m.rig, cue.anchor)) {
+    const cands = [
+      ...Object.keys(m.rig.anchors),
+      ...Object.keys(m.rig.sockets),
+      ...Object.keys(m.rig.joints),
+    ].sort(compareText);
     m.s.badProp(
       cue.span,
-      `Unknown cue anchor or joint "${cue.anchor}".`,
+      `Unknown or ambiguous cue anchor, socket or joint "${cue.anchor}".`,
       choices(cue.anchor, cands, 'reference', 3),
     );
   }
@@ -537,6 +544,8 @@ const buildSingleCue = (m: MotionScope, cue: AssetCueDecl): CueEvent | null => {
   return valid
     ? {
         kind: cue.cueKind,
+        ...(cue.semantic && { semantic: cue.semantic }),
+        ...(cue.semantic === 'contact' && cue.anchor && { foot: cue.anchor }),
         time: toFloat(start),
         ...(cue.endTime ? { endTime: toFloat(end) } : {}),
         name: cue.name,

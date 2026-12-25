@@ -106,6 +106,7 @@ export motion harvest : HeroRig {
  }
 }
 export motion idle : HeroRig {
+ purpose=rest;
  duration=3s;fps=24;loop=loop;
  expression gaze {
    at 1.62s..1.665s = shut via (lowered, half, slit) close lids.QuickLids.close reopen lids.QuickLids.reopen stagger 0s;

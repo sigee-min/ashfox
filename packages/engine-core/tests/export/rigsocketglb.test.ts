@@ -95,6 +95,7 @@ registerTest(
       id: 'left_hand',
       parentId: 'left_forearm',
       role: 'end_limb',
+      layer: 'upper',
       limb: 'arm',
       side: 'left',
     });
