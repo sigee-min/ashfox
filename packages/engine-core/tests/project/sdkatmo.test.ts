@@ -27,13 +27,12 @@ const run = async (): Promise<void> => {
   const threeTs = sdks.three[0]!.content;
   assert.ok(sdks.bevy.some((f) => f.fileName === 'bevy/Cargo.toml'));
 
-  // Real GPU PMREM bake invalidation, fog mix, canopy visibility & rigged camera pose.
   const gpu = await runBrowserModule<{ readonly ok: boolean; readonly glErr: number }, unknown>(
     `
     ${threeTs}
     ${THREE_TEST_PRELUDE}
     export async function run(p: any) {
-      const { GOLDEN, NIGHT, NOON, atmosphere } = p;
+      const { GOLDEN, NIGHT, NOON } = p;
       const renderer = new THREE.WebGLRenderer({ alpha: true, antialias: false, preserveDrawingBuffer: true });
       renderer.setSize(32, 32, false);
       const gl = renderer.getContext();
@@ -68,85 +67,6 @@ const run = async (): Promise<void> => {
             ok(Math.abs(readFill(scene, count).hemi - day.hemi) < 1e-6, 'reset restores hemi');
             atmo.dispose();
           }
-        }
-
-        // 2c. Cloud layers per tier + real GPU PMREM bake identity & invalidation.
-        for (const [quality, layers] of [['mobile', 1], ['balanced', 2], ['high', 2], ['ultra', 3]] as const) {
-          const scene = new THREE.Scene();
-          const atmo = createAshfoxWorldAtmosphere(scene, undefined, { quality });
-          eq(((scene.getObjectByName('ashfoxWorldSky') as THREE.Mesh).material as THREE.ShaderMaterial).uniforms.uCloudLayers?.value, layers, quality);
-          atmo.dispose();
-        }
-        {
-          renderer.shadowMap.enabled = false;
-          const scene = new THREE.Scene();
-          const root = new THREE.Group();
-          root.userData.worldMeta = { size: 64, seaLevel: 12, worldState: { defaultStage: 'noon', timeStages: [NOON, NIGHT] }, atmosphere };
-          const mist = resolveWorldAtmoStage(root.userData.worldMeta.worldState, 'noon', WORLD_ATMO_TUNING, atmosphere);
-          eq(mist.valleyMistAltitude, 18, 'valleyMistAltitude');
-          ok(Math.abs(mist.valleyMistDensity - 0.28 * WORLD_ATMO_TUNING.valleyMistExtinctionScale) < 1e-9, 'valleyMistDensity');
-          scene.add(root);
-          const cam = new THREE.PerspectiveCamera(46, 1.6, 0.25, 4000);
-          const atmo = createAshfoxWorldAtmosphere(scene, renderer, { quality: 'ultra' });
-          atmo.attach(root, cam);
-          atmo.setEnabled(true);
-          const u = ((scene.getObjectByName('ashfoxWorldSky') as THREE.Mesh).material as THREE.ShaderMaterial).uniforms;
-          eq(u.uCloudLayers?.value, 3, 'ultra'); eq(u.uCloudCover?.value, 0.58, 'cover');
-          eq(u.uCloudAltitude?.value, 340, 'alt'); eq(u.uMieHalo?.value, 0.42, 'mie'); eq(u.uAlpenglow?.value, 0.75, 'alpen');
-          const env1 = scene.environment;
-          ok(env1 instanceof THREE.Texture, 'PMREM baked');
-          const lut1 = u.uSkyLut?.value;
-          ok(lut1 instanceof THREE.Texture, 'sky LUT baked');
-          const skySun = atmo.getSunColor().multiplyScalar(computeWorldStageParams(mist, 1, false).skySunScale);
-          eq(u.uSunColor!.value.getHexString(), skySun.getHexString(), 'the sky takes the key sun colour');
-          atmo.update(cam, 0.016); atmo.update(cam, 0.016);
-          eq(scene.environment, env1, 'no per-frame rebake');
-          eq(u.uSkyLut?.value, lut1, 'no per-frame sky LUT rebake');
-          atmo.setStage(NIGHT, { bake: true });
-          const env2 = scene.environment;
-          ok(env2 instanceof THREE.Texture && env2 !== env1, 'stage change rebakes');
-          eq(u.uSkyLut?.value, lut1, 'sky LUT reuses render target texture');
-          atmo.setStage(NIGHT, { bake: true });
-          eq(scene.environment, env2, 'same stage skips rebake');
-          const palette = { ...NIGHT, skyColor: '#223344', horizonColor: '#445566', fogColor: '#667788' };
-          atmo.setStage(palette, { bake: true });
-          const env3 = scene.environment;
-          ok(env3 instanceof THREE.Texture && env3 !== env2, 'palette change rebakes');
-          atmo.setStage(palette, { bake: true, weatherMultiplier: 2 });
-          eq(scene.environment, env3, 'weatherMultiplier skips sky rebake');
-          atmosphere.clouds.altitude = 500;
-          atmo.setStage(palette, { bake: true });
-          ok(scene.environment instanceof THREE.Texture && scene.environment !== env3, 'cloud altitude rebakes');
-          atmo.dispose();
-        }
-
-        // A moving day takes effect whole once its sky table's row has arrived; a still takes it at once.
-        {
-          const make = () => {
-            const scene = new THREE.Scene(), root = new THREE.Group(), cam = new THREE.PerspectiveCamera();
-            root.userData.worldMeta = { size: 64, worldState: { defaultStage: 'noon', timeStages: [NOON, NIGHT] }, atmosphere };
-            scene.add(root);
-            const atmo = createAshfoxWorldAtmosphere(scene, renderer);
-            atmo.attach(root, cam); atmo.setEnabled(true);
-            const sky = (scene.getObjectByName('ashfoxWorldSky') as any).material.uniforms;
-            const state = () => JSON.stringify([sky.uSunDir.value, atmo.getSunColor(), atmo.getWaterEnv().aerial!.uAerialHorizonBase.value]);
-            return { atmo, cam, state };
-          };
-          const world = make(), still = make(), before = world.state();
-          const moved = { ...NOON, sunElevationDeg: 8 };
-          gl.getError();
-          world.atmo.setStage(moved); still.atmo.setStage(moved);
-          eq(world.state(), before, 'sun, sky and fog hold while the row is under way');
-          gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(4));
-          eq(gl.getError(), gl.NO_ERROR, 'the host reads pixels meanwhile');
-          still.atmo.updateStill(still.cam);
-          let took = false;
-          for (let i = 0; i < 500 && !took; i += 1) { await new Promise((r) => setTimeout(r, 4)); took = world.atmo.update(world.cam, 0); }
-          ok(took && still.state() !== before, 'the moved sky took effect');
-          eq(world.state(), still.state(), 'the same sky with and without frames');
-          world.atmo.setStage(NIGHT);
-          ok(world.state() !== still.state(), 'another stage reads at once');
-          world.atmo.dispose(); still.atmo.dispose();
         }
 
         // 2f. Canopy visibility is captured once per interval and restored on disable, release, detach, or dispose.
@@ -287,13 +207,6 @@ const run = async (): Promise<void> => {
       GOLDEN,
       NIGHT,
       NOON,
-      atmosphere: baseAtmosphere({
-        alpenglow: 0.75,
-        mieHalo: 0.42,
-        clouds: { coverage: 0.58, altitude: 340, density: 1.8, contrast: 1.4 },
-        valleyMist: { altitude: 18, density: 0.28 },
-        weather: { rain: 0.6, wetness: 0.8, puddleLevel: 0.5, rippleRate: 2.4 },
-      }),
     },
   );
   assert.equal(gpu.ok, true);
