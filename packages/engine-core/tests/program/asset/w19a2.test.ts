@@ -20,6 +20,9 @@ import {
 } from '../../../src/compiler/program/asset/value';
 import type { ProgramExpr } from '../../../src/project/program/syntax/contract';
 import { workspaceFixture } from '../../project/workspace/fixtures';
+import { resolveWorkspaceEntryCompilation } from '../../../src/project/workspace/graph';
+import { buildAssetHir } from '../../../src/compiler/program/asset/hir';
+import { resolveMotionActions } from '../../../src/compiler/program/asset/rig';
 import { VALID_ASSET_SOURCE } from './fixture';
 
 const F = 'frame { x_axis = (1, 0, 0); y_axis = (0, 1, 0); z_axis = (0, 0, 1); }';
@@ -34,9 +37,7 @@ const compile = (name: string, source: string) =>
   );
 
 // Valid asset exercising forward design field, forward rig parent, and reversed skeleton bind order.
-const forwardValid = compile(
-  'fwd',
-  `ashfox 1
+const forwardSource = `ashfox 1
 model fwd {
   design dims {
     total: unit = dims.half + dims.half;
@@ -88,9 +89,64 @@ model fwd {
   skeleton = S;
   motions = [idle];
   use body : Body { skeleton = R; s = skin; }
-}`,
-);
-assert.equal(forwardValid.ok, true);
+}`;
+assert.equal(compile('fwd', forwardSource).ok, true);
+
+{
+  const source = forwardSource
+    .replace('model fwd', 'model main')
+    .replace('purpose = rest;', 'purpose = stride;')
+    .replace(
+      'motions = [idle];',
+      `export motion dash : R {
+        purpose = stride; duration = 1s; fps = 10; loop = loop; rest_relative = true;
+        track root.rotation { key 0s = (0deg, 25deg, 0deg) linear; }
+      }
+      motions = [idle, dash];`,
+    );
+  const workspace = workspaceFixture([{ path: 'dragon/main.ashfox', source }]);
+  const entry = resolveWorkspaceEntryCompilation(workspace, {
+    packageName: 'dragon',
+    entryName: 'main',
+  });
+  assert.ok(entry.ok);
+  const result = buildAssetHir(entry.value.closure);
+  assert.ok(result.ok);
+  const { motions, assets } = result.hir;
+  const [slow, fast] = Object.values(assets)[0]!.motions;
+  const rig = motions[slow!.key]!.rig.key;
+  const walk = { purpose: 'stride', binding: slow!.key } as const;
+  const run = { ...walk, binding: fast!.key };
+  const single = { [walk.binding]: motions[walk.binding]! };
+  const unique = resolveMotionActions(rig, { patrol: { purpose: 'stride' } }, single);
+  const selected = resolveMotionActions(rig, { run, walk, patrol: walk }, motions);
+  assert.ok(selected.ok && unique.ok);
+  assert.equal(unique.actions.patrol, selected.actions.walk);
+  const compiled = compileWorkspaceCandidate(workspace);
+  assert.ok(compiled.ok);
+  assert.deepEqual(selected.clipIds, Object.keys(compiled.products[0]!.model.animations).sort());
+  assert.equal(selected.actions.walk, selected.actions.patrol);
+  assert.notEqual(selected.actions.walk, selected.actions.run);
+  for (const requirement of [walk, run]) {
+    const one = resolveMotionActions(rig, { move: requirement }, motions);
+    assert.ok(one.ok);
+    assert.deepEqual(one.clipIds, [one.actions.move]);
+    assert.equal(one.motions[0], motions[requirement.binding]);
+  }
+  const fixed = resolveMotionActions(rig, 'static', motions);
+  assert.ok(fixed.ok && !fixed.clipIds.length && fixed.rig === rig);
+  assert.ok(!resolveMotionActions(rig, {}, motions).ok);
+  for (const [host, action, reason] of [
+    [rig, { purpose: 'stride' }, 'ambiguous'],
+    [rig, { purpose: 'rest' }, 'missing'],
+    [rig, { ...walk, binding: 'idle' }, 'missing'],
+    [rig, { ...walk, purpose: 'rest' }, 'incompatible'],
+    ['other', walk, 'incompatible'],
+  ] as const) {
+    const failure = resolveMotionActions(host, { idle: action }, motions);
+    assert.ok(!failure.ok && failure.code === `asset.${reason}-action`);
+  }
+}
 
 const INVALID_CASES: readonly (readonly [string, string, readonly string[]])[] = [
   [
