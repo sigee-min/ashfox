@@ -1,20 +1,42 @@
 //! The mesh section of a tile as Bevy meshes. The pack already holds every attribute: this moves
-//! each one into the slot the materials read and computes nothing but the value behind a light byte.
+//! ground codes into integer vertex inputs. Water uses native mesh attributes.
 
 use super::closing::cut;
 use ashfox_bevy_foundation::regional::{RegionalClosing, RegionalDecoration};
 use ashfox_bevy_foundation::{GlbDecodeLimits, normalize_glb};
 use bevy::asset::RenderAssetUsages;
+use bevy::camera::primitives::Aabb;
 use bevy::math::{DVec3, Vec3};
-use bevy::mesh::{Indices, Mesh, PrimitiveTopology};
+use bevy::mesh::{
+    Indices, Mesh, MeshTag, MeshVertexAttribute as Attribute, PrimitiveTopology,
+    VertexAttributeValues as Values,
+};
+use bevy::render::render_resource::VertexFormat;
 use serde_json::Value;
 
 const TERRAIN: &str = "world_voxel_terrain_pbr";
 const WATER: &str = "world_water";
-/// Bounce tint of one step of a tint index.
-const TINT_STEP: f32 = 0.175;
-/// Half steps of a block light level.
-const LIGHT_STEPS: f32 = 30.0;
+// In attribute ID order, 8 + 4 + 4 + 2 + 2 bytes. Integer fetch keeps the delivered codes.
+pub(super) const GRID: Attribute = Attribute::new("Grid", 100, VertexFormat::Sint16x4);
+pub(super) const FACE: Attribute = Attribute::new("Face", 101, VertexFormat::Sint8x4);
+pub(super) const SURFACE: Attribute = Attribute::new("Surface", 102, VertexFormat::Uint16x2);
+pub(super) const SKY: Attribute = Attribute::new("Sky", 103, VertexFormat::Uint8x2);
+pub(super) const LIGHT: Attribute = Attribute::new("Light", 104, VertexFormat::Uint8x2);
+
+/// Native culling needs the shader's local bounds, separately for every cut.
+pub(super) fn bounds(mesh: &Mesh, scale: Vec3) -> (MeshTag, Aabb) {
+    let Some(Values::Sint16x4(grid)) = mesh.attribute(GRID) else {
+        unreachable!()
+    };
+    let points = grid.iter().map(|&[x, y, z, _]| {
+        let p = Vec3::new(f32::from(x), f32::from(y), f32::from(z));
+        (p / 32767.0).max(Vec3::NEG_ONE) * scale
+    });
+    (
+        MeshTag::new(scale.y.to_bits()),
+        Aabb::enclosing(points).unwrap_or_default(),
+    )
+}
 
 /// The closing walls of each side that has some, with the step along X and Z to its neighbour.
 pub(crate) type Walls = Vec<([i32; 2], Mesh)>;
@@ -23,6 +45,7 @@ pub(crate) type Walls = Vec<([i32; 2], Mesh)>;
 pub(crate) struct TileMeshes {
     /// Where the vertices are measured from, in metres.
     pub(crate) origin: DVec3,
+    pub(super) scale: Vec3,
     /// The ground that is always drawn.
     pub(crate) terrain: Option<Mesh>,
     pub(crate) closing: Walls,
@@ -118,19 +141,10 @@ impl Glb {
             .collect()
     }
 
-    /// Positions, normals and indices of a primitive as a mesh without the material's own inputs.
-    fn mesh(&self, primitive: &Value, scale: Vec3) -> Option<(Mesh, usize)> {
+    fn mesh(&self, primitive: &Value, scale: Vec3, ground: Option<u32>) -> Option<Mesh> {
         let attributes = &primitive["attributes"];
-        let positions: Vec<[f32; 3]> = self
-            .read(&attributes["POSITION"])?
-            .into_iter()
-            .map(|p| (Vec3::new(p[0], p[1], p[2]) * scale).to_array())
-            .collect();
-        let normals: Vec<[f32; 3]> = self
-            .read(&attributes["NORMAL"])?
-            .into_iter()
-            .map(|n| [n[0], n[1], n[2]])
-            .collect();
+        let positions = self.read(&attributes["POSITION"])?;
+        let normals = self.read(&attributes["NORMAL"])?;
         let count = positions.len();
         let indices = self.read(&primitive["indices"])?;
         let indices: Vec<u32> = indices.into_iter().map(|i| i[0] as u32).collect();
@@ -141,37 +155,67 @@ impl Glb {
             PrimitiveTopology::TriangleList,
             RenderAssetUsages::RENDER_WORLD,
         );
-        mesh.insert_attribute(Mesh::ATTRIBUTE_POSITION, positions);
-        mesh.insert_attribute(Mesh::ATTRIBUTE_NORMAL, normals);
         mesh.insert_indices(Indices::U32(indices));
-        Some((mesh, count))
-    }
-
-    /// UV 0 is sky access and exposure, UV 1 occlusion and texture layer, the colour the bounce
-    /// tint and, in alpha, the baked lamp light. Parents carry no light of their own.
-    fn light(&self, mesh: &mut Mesh, primitive: &Value, count: usize, lamps: bool) -> Option<()> {
-        let attributes = &primitive["attributes"];
+        let Some(level) = ground else {
+            let positions: Vec<_> = positions
+                .into_iter()
+                .map(|p| (Vec3::new(p[0], p[1], p[2]) * scale).to_array())
+                .collect();
+            let normals: Vec<_> = normals.into_iter().map(|n| [n[0], n[1], n[2]]).collect();
+            mesh.insert_attribute(Mesh::ATTRIBUTE_POSITION, positions);
+            mesh.insert_attribute(Mesh::ATTRIBUTE_NORMAL, normals);
+            return Some(mesh);
+        };
+        // The writer uses a half block vertically and a half column horizontally.
+        let across = scale.y * (1u32.checked_shl(level)? as f32);
+        if scale.x != across || scale.z != across {
+            return None;
+        }
+        // normalize_glb has already expanded the signed normalized accessors.
+        // Recover the writer's codes before narrowing, including negative positions.
+        let position = |x: f32| (x * 32767.0).round() as i16;
+        let normal = |x: f32| (x * 127.0).round() as i8;
+        let grid = positions
+            .into_iter()
+            .map(|p| [position(p[0]), position(p[1]), position(p[2]), level as i16])
+            .collect();
+        let face = normals
+            .into_iter()
+            .map(|n| [normal(n[0]), normal(n[1]), normal(n[2]), 0])
+            .collect();
+        mesh.insert_attribute(GRID, Values::Sint16x4(grid));
+        mesh.insert_attribute(FACE, Values::Sint8x4(face));
         let optional = |name: &str, absent: [f32; 4]| match attributes.get(name) {
             Some(accessor) => self.read(accessor).filter(|v| v.len() == count),
             None => Some(vec![absent; count]),
         };
-        let sky = optional("_SKY_EDGE", [1.0, 1.0, 0.0, 0.0])?;
-        let surface = optional("TEXCOORD_1", [1.0, 0.0, 0.0, 0.0])?;
+        let sky = optional("_SKY_EDGE", [1., 1., 0., 0.])?;
+        let surface = optional("TEXCOORD_1", [1., 0., 0., 0.])?;
         let light = optional("_LIGHT_ST", [0.0; 4])?;
-        let colors: Vec<[f32; 4]> = light
-            .into_iter()
-            .map(|l| {
-                let tint = l[0] as u32;
-                let step = |at: u32| 1.0 + ((tint >> at) & 3) as f32 * TINT_STEP;
-                let block = if lamps { l[1] / LIGHT_STEPS } else { 0.0 };
-                [step(0), step(2), step(4), block.min(1.0)]
-            })
-            .collect();
-        let pair = |v: Vec<[f32; 4]>| v.into_iter().map(|v| [v[0], v[1]]).collect::<Vec<_>>();
-        mesh.insert_attribute(Mesh::ATTRIBUTE_UV_0, pair(sky));
-        mesh.insert_attribute(Mesh::ATTRIBUTE_UV_1, pair(surface));
-        mesh.insert_attribute(Mesh::ATTRIBUTE_COLOR, colors);
-        Some(())
+        let pair = |v: Vec<[f32; 4]>, unit: f32| {
+            Values::Uint8x2(
+                v.into_iter()
+                    .map(|p| [(p[0] * unit).round() as u8, (p[1] * unit).round() as u8])
+                    .collect(),
+            )
+        };
+        mesh.insert_attribute(
+            SURFACE,
+            Values::Uint16x2(
+                surface
+                    .into_iter()
+                    .map(|p| {
+                        [
+                            (p[0] * 65535.).round() as u16,
+                            (p[1] * 65535.).round() as u16,
+                        ]
+                    })
+                    .collect(),
+            ),
+        );
+        mesh.insert_attribute(SKY, pair(sky, 255.));
+        mesh.insert_attribute(LIGHT, pair(light, 1.));
+        Some(mesh)
     }
 }
 
@@ -207,10 +251,10 @@ fn split(mesh: Mesh, closing: &RegionalClosing) -> Result<(Mesh, Walls), String>
     Ok((ground, sides))
 }
 
-/// Reads the mesh section. `lamps` keeps the baked lamp light, for tiles no point light reaches.
+/// Reads the mesh section. The level gives the horizontal grid step.
 pub(crate) fn read_meshes(
     bytes: &[u8],
-    lamps: bool,
+    level: u32,
     closing: &RegionalClosing,
 ) -> Result<TileMeshes, String> {
     let glb = Glb::open(bytes)?;
@@ -219,6 +263,7 @@ pub(crate) fn read_meshes(
     let scale = vector(&node["scale"], 1.0).as_vec3();
     let mut meshes = TileMeshes {
         origin: vector(&node["translation"], 0.0),
+        scale,
         terrain: None,
         closing: Vec::new(),
         water: None,
@@ -229,16 +274,15 @@ pub(crate) fn read_meshes(
         let material = primitive["material"].as_u64().unwrap_or(u64::MAX) as usize;
         let material = &glb.doc["materials"][material];
         let broken = || bad("a primitive is incomplete");
-        let (mut mesh, count) = glb.mesh(primitive, scale).ok_or_else(broken)?;
+        let mesh = |ground| glb.mesh(primitive, scale, ground).ok_or_else(broken);
         match material["name"].as_str() {
             Some(TERRAIN) => {
-                glb.light(&mut mesh, primitive, count, lamps)
-                    .ok_or_else(broken)?;
+                let mesh = mesh(Some(level))?;
                 let (ground, sides) = split(mesh, closing)?;
                 meshes.terrain = Some(ground);
                 meshes.closing = sides;
             }
-            Some(WATER) => meshes.water = Some(mesh),
+            Some(WATER) => meshes.water = Some(mesh(None)?),
             _ => return Err(bad("a material no tile has")),
         }
     }

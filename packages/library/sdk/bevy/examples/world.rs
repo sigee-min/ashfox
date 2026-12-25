@@ -46,7 +46,7 @@ fn pump(apps: &mut SubApps) {
 }
 
 /// Frames until `done`, then those the screen needs to follow.
-fn pump_until(apps: &mut SubApps, what: &str, done: impl Fn(&SubApps) -> bool) {
+fn pump_until(apps: &mut SubApps, what: &str, mut done: impl FnMut(&SubApps) -> bool) {
     let until = Instant::now() + Duration::from_secs(120);
     while !done(apps) {
         assert!(Instant::now() < until, "timed out waiting for {what}");
@@ -64,14 +64,9 @@ fn settled(apps: &SubApps) -> bool {
     stats.is_some_and(|s| s.shown > 0 && s.loading == 0 && s.uploads == 0)
 }
 
-fn main() {
+fn harbor() -> (SubApps, Handle<Image>, bevy::ecs::entity::Entity) {
     let export_dir = std::env::var("ASHFOX_REAL_EXPORT_DIR")
         .expect("ASHFOX_REAL_EXPORT_DIR must point at a CLI-exported game-assets pack");
-    let out_dir = PathBuf::from(
-        std::env::var("ASHFOX_CAPTURE_DIR").unwrap_or_else(|_| "/tmp/ashfox-captures".into()),
-    );
-    std::fs::create_dir_all(&out_dir).expect("create capture dir");
-
     let mut app = App::new();
     app.add_plugins((
         MinimalPlugins.build().disable::<ScheduleRunnerPlugin>(),
@@ -147,6 +142,16 @@ fn main() {
         .map(|(id, entry)| AshfoxRegionalWorld::of(id.clone(), entry))
         .expect("a world in manifest.json");
     world.insert_resource(regional);
+    (apps, target, camera)
+}
+
+fn main() {
+    let out_dir = PathBuf::from(
+        std::env::var("ASHFOX_CAPTURE_DIR").unwrap_or_else(|_| "/tmp/ashfox-captures".into()),
+    );
+    std::fs::create_dir_all(&out_dir).expect("create capture dir");
+
+    let (mut apps, target, camera) = harbor();
     pump_until(&mut apps, "the index", |apps| {
         let state = apps.main.world().resource::<AshfoxRegionalState>();
         state.index().is_some()
@@ -192,5 +197,88 @@ fn main() {
             .observe(save_to_disk(path));
         (0..8).for_each(|_| pump(&mut apps));
     }
+    #[cfg(test)]
+    {
+        use ashfox_bevy_foundation::regional::{RegionalRoots, select_regional_tiles};
+        let world = apps.main.world();
+        let state = world.resource::<AshfoxRegionalState>();
+        let index = state.index().unwrap();
+        let h = &index.header;
+        let roots = RegionalRoots {
+            tile_blocks: h.tile_blocks,
+            root_level: h.root_level,
+            roots: &h.roots,
+        };
+        let node = |k| index.tiles.get(&k).map(|r| (r.children, r.error_ticks));
+        let at = [eye.x, eye.z].map(|x| (f64::from(x) / h.block_meters).floor() as i64);
+        let reach = world.resource::<ashfox_bevy::AshfoxRegionalConfig>().reach;
+        let mut target = select_regional_tiles(roots, node, at, reach);
+        // GPU readiness may lag a frame with no reads or uploads.
+        let mut shown = state.shown_tiles();
+        for _ in 0..240 {
+            if shown.len() == target.len() {
+                break;
+            }
+            pump(&mut apps);
+            let state = apps.main.world().resource::<AshfoxRegionalState>();
+            shown = state.shown_tiles();
+        }
+        target.sort();
+        shown.sort();
+        assert_eq!(shown, target);
+    }
     println!("Captured four stages to {}", out_dir.display());
+}
+
+#[test]
+#[ignore = "requires a GPU, ASHFOX_REAL_EXPORT_DIR for the harbor pack and ASHFOX_CAPTURE_DIR"]
+fn harbor_reaches_the_selected_tiles() {
+    main();
+}
+
+#[test]
+#[ignore = "requires a GPU and ASHFOX_REAL_EXPORT_DIR for the harbor pack"]
+fn actor_waits_for_the_root_across_cancellation() {
+    use bevy::prelude::*;
+    use bevy::world_serialization::WorldAssetRoot;
+    #[derive(Resource)]
+    struct Held(AssetId<Gltf>, Gltf);
+    let (mut apps, _, _) = harbor();
+    let server = apps.main.world().resource::<AssetServer>().clone();
+    let reader = server.get_source("embedded").unwrap().reader();
+    let mut left = 2;
+    let delay = move |mut files: ResMut<Assets<Gltf>>, mut commands: Commands| {
+        let gull = |(id, g): (_, &Gltf)| g.named_animations.contains_key("flap").then_some(id);
+        let id = files.iter().find_map(gull);
+        if let Some(id) = id.filter(|_| left > 0) {
+            left -= 1;
+            commands.insert_resource(Held(id, files.remove_untracked(id).unwrap()));
+        }
+    };
+    apps.main
+        .add_systems(Update, delay.before(ashfox_bevy::AshfoxSet::SpawnBudget));
+    for cancel in [true, false] {
+        let held = |a: &SubApps| a.main.world().contains_resource::<Held>();
+        pump_until(&mut apps, "gull root", held);
+        let w = apps.main.world_mut();
+        let Held(id, file) = w.remove_resource::<Held>().unwrap();
+        let path = server.get_path(id).unwrap();
+        let present = || bevy::tasks::block_on(reader.read(path.path())).is_ok();
+        let scene = file.scenes[0].clone();
+        let mut roots = w.query::<&WorldAssetRoot>();
+        let mut spawned = |w: &World| roots.iter(w).any(|r| r.0 == scene);
+        assert!(!spawned(w));
+        assert!(present());
+        if cancel {
+            let request = w.remove_resource::<AshfoxRegionalWorld>().unwrap();
+            pump(&mut apps);
+            assert!(!present());
+            apps.main.world_mut().insert_resource(request);
+        } else {
+            assert!(file.named_animations.contains_key("glide"));
+            w.resource_mut::<Assets<Gltf>>().insert(id, file).unwrap();
+            pump_until(&mut apps, "gull scene", |a| spawned(a.main.world()));
+            assert!(!present());
+        }
+    }
 }

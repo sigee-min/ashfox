@@ -259,18 +259,26 @@ fn follow(
             materials: Vec::new(),
         };
         if let Some(mesh) = picture.terrain {
+            let bounds = super::mesh::bounds(&mesh, picture.scale);
             let mesh = meshes.add(mesh);
             assets.meshes.push(mesh.id());
             assets.materials.push(surfaces.terrain.id().untyped());
             let material = MeshMaterial3d(surfaces.terrain.clone());
-            commands.spawn((Mesh3d(mesh), material, ChildOf(root)));
+            commands.spawn((Mesh3d(mesh), bounds, material, ChildOf(root)));
         }
         for ([dx, dz], mesh) in picture.closing {
+            let bounds = super::mesh::bounds(&mesh, picture.scale);
             let mesh = meshes.add(mesh);
             assets.meshes.push(mesh.id());
             let material = MeshMaterial3d(surfaces.terrain.clone());
             let against = Closing(TileKey::new(key.level, key.x + dx, key.z + dz));
-            let walls = (Mesh3d(mesh), material, against, Visibility::Inherited);
+            let walls = (
+                Mesh3d(mesh),
+                bounds,
+                material,
+                against,
+                Visibility::Inherited,
+            );
             commands.spawn((walls, ChildOf(root)));
         }
         if let Some(mesh) = picture.water {
