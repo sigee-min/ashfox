@@ -1,0 +1,19 @@
+ashfox 1
+// A narrow check-in counter for the salt barges.
+structure dock_kiosk {
+  import "std/structure/block/solids" as solids;
+  import "std/structure/orbital/crust" as crust;
+  traits { tags = [prop, coastal_station]; }
+  size = (3b, 4b, 1b);
+  palette {
+    beam = crust.cobalt_beam;
+    roof = crust.pearl_panel(type = bottom);
+    counter = crust.pearl_panel(type = double);
+    lamp = solids.block_sea_lantern;
+  }
+  box { from = (0b, 0b, 0b); to = (0b, 2b, 0b); block = beam; }
+  box { from = (2b, 0b, 0b); to = (2b, 2b, 0b); block = beam; }
+  set { at = (1b, 0b, 0b); block = counter; }
+  set { at = (1b, 2b, 0b); block = lamp; }
+  box { from = (0b, 3b, 0b); to = (2b, 3b, 0b); block = roof; }
+}

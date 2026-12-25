@@ -1,0 +1,25 @@
+ashfox 1
+model dock_rail {
+  import "std/model/rig/rigid" as rigid;
+  import "std/model/prop/rail" as fence;
+  import "hull/enamel" as ink;
+
+  traits { tags = [coastal_station, fence]; contact = metal; }
+  surface enamel : fence.RailFinish {
+    material opaque { edge_wear = 0.08; }
+    texture shell {
+      density = 2; background = carbon; background_alpha = 255;
+      palette {
+        carbon = ramp(#223447, metal); pearl = ramp(#e6ebe4, warm);
+        plasma = ramp(#4cd7d0, metal);
+      }
+      chart upright : ink.rail {}
+      chart cap : ink.casing {}
+      chart strap : ink.diode {}
+      chart beam : ink.rail {}
+    }
+  }
+  settings { density = 16; forward = north; profile = prop; }
+  skeleton = rigid.RigidRoot;
+  use guard : fence.Rail { frame = rigid.RigidRig; paint = enamel; }
+}

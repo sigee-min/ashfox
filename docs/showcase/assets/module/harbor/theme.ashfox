@@ -10,6 +10,7 @@ module harbor {
   import "std/world/prop/edges" as edges;
   import "std/asset/civil/bridge_arch" as masonry;
 
+  export prop bollard = "std/asset/street/mooring_bollard";
   export prop wall_block = masonry.abutment;
   export prop sailing_boat = "std/asset/prop/sailing_boat";
   export prop freight_cart = "std/asset/prop/freight_cart";
@@ -42,6 +43,11 @@ module harbor {
     item flowers { use = garden.bed; weight = 6; }
     item bench { use = country.bench; weight = 1; }
   }
+  export edge pier_lights {
+    at = [curb]; side = water; spacing = (9b, 11b);
+    order = even; attach = ground; clear = 1b;
+    item lamp { use = country.lantern; weight = 1; }
+  }
   export edge unloading {
     at = [curb]; side = water; spacing = (7b, 10b);
     order = even; attach = ground; clear = 1b;
@@ -53,8 +59,8 @@ module harbor {
     ring walk { width = 2b; surface = paving.flags; edges = promenade; opening = 3b; }
   }
   export square market {
-    field = paths.stone_quay; outside = [edges.seats, edges.beds, unloading];
-    ring stalls { width = 1b; surface = paving.flags; edges = [promenade, edges.cargo]; opening = 3b; }
+    field = paths.stone_quay; outside = [edges.seats, unloading];
+    ring stalls { width = 1b; surface = paving.flags; edges = [edges.seats, edges.cargo]; opening = 3b; }
   }
   export street quayside {
     width = 5b; bend = 5b; grade = 0.25; headroom = 4b;
@@ -62,7 +68,7 @@ module harbor {
     junction = paths.stone_quay; crossing = paving.flags;
     stair = paving.flags; bridge = paving.deck; threshold = paving.flags;
     sidewalk { width = 2b; surface = paths.paved_street; curb = paving.kerb; rise = 0b; }
-    edges = [edges.quay_lights, unloading, edges.waterfront, quay_wall, edges.vines, stoops];
+    edges = [edges.quay_lights, pier_lights, unloading, edges.waterfront, quay_wall, edges.vines, stoops];
     lot_edge = front_gardens;
     steps { landing = (4b, 7b); jag = 0b; bank = paving.foundation; }
     end { square = landing; size = (7b, 7b); }
@@ -102,6 +108,7 @@ module harbor {
   export prop skiff = "../../structures/harbor/sea_skiff.ashfox";
   export prop brig = "../../structures/harbor/trade_brig.ashfox";
   export prop jetty = "../../structures/harbor/harbor_pier.ashfox";
+  export prop parapet = "../../structures/harbor/quay_parapet.ashfox";
   export prop orchard = "../../structures/harbor/harbor_orchard_tree.ashfox";
   export prop maple = "../../structures/harbor/harbor_blossom_maple.ashfox";
 

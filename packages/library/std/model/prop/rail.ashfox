@@ -1,0 +1,29 @@
+ashfox 1
+module rail {
+  import "std/model/rig/rigid" as rigid;
+
+  export resource RailFinish : surface_contract {
+    chart upright { layout = box; coverage = opaque; }
+    chart cap { layout = box; coverage = opaque; }
+    chart strap { layout = box; coverage = opaque; }
+    chart beam { layout = box; coverage = opaque; }
+    material = opaque;
+  }
+
+  export component Rail {
+    requires rig frame : rigid.RigidRig;
+    requires surface paint : RailFinish;
+    bind bone root to frame.root;
+    geometry {
+      bone root {
+        cube post { at = (-2u, 0u, -2u); size = (4u, 14u, 4u); surface = paint.upright; }
+        cube cap { at = (-2u, 14u, -2u); size = (4u, 1u, 4u); surface = paint.cap; }
+        cube strap { at = (-2u, 11u, -3u); size = (4u, 2u, 1u); surface = paint.strap; }
+        cube lower_left { at = (-8u, 4u, -1u); size = (6u, 3u, 2u); surface = paint.beam; }
+        cube upper_left { at = (-8u, 10u, -1u); size = (6u, 3u, 2u); surface = paint.beam; }
+        cube lower_right { at = (2u, 4u, -1u); size = (6u, 3u, 2u); surface = paint.beam; }
+        cube upper_right { at = (2u, 10u, -1u); size = (6u, 3u, 2u); surface = paint.beam; }
+      }
+    }
+  }
+}

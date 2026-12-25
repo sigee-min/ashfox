@@ -41,7 +41,6 @@ world fantasy_harbor {
 
   populate piers { along = quay; use = harbor.jetty; count = 1; support = shore; }
   populate sail { along = quay; use = harbor.sailing_boat; count = 1; support = water; }
-  populate wharf_skiff { along = quay; use = harbor.skiff; count = 1; support = water; }
   populate freight { along = quay; use = harbor.freight_cart; count = 2; }
   populate banners { along = market; use = harbor.shop_banner; count = 3; }
   populate signal { along = cape; use = harbor.mast_flag; count = 1; }
@@ -60,6 +59,8 @@ world fantasy_harbor {
   // Small boats ride in deep water off the pier head; the brig is at anchor in the bay.
   zone west_bay { on = ground; scale = small; density = paths.woodland; size = (16b, 16b); at = (-43b, 62b); frame = terrain; }
   populate west_bay_skiff { in = west_bay; use = harbor.skiff; count = 1; support = water; }
+  zone wharf { on = ground; scale = small; density = paths.woodland; size = (16b, 16b); at = (-24b, 53b); frame = terrain; }
+  populate wharf_skiff { in = wharf; use = harbor.skiff; count = 1; support = water; }
   zone east_bay { on = ground; scale = small; density = paths.woodland; size = (16b, 16b); at = (11b, 58b); frame = terrain; }
   populate east_bay_skiff { in = east_bay; use = harbor.skiff; count = 1; support = water; }
   zone bay { on = ground; scale = small; density = paths.woodland; size = (32b, 16b); at = (-8b, 92b); frame = terrain; }

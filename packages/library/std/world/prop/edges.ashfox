@@ -11,14 +11,12 @@ module edges {
   export edge rails {
     at = [drop, stair]; side = both; density = 1;
     order = even; attach = ground; clear = 0b;
-    post = garden.post;
     item rail { use = garden.rail; weight = 1; }
   }
 
   export edge waterfront {
     at = [drop, curb]; side = water; density = 1;
-    order = even; attach = ground; clear = 1b;
-    post = garden.post;
+    order = even; attach = ground; clear = 0b;
     item rail { use = garden.rail; weight = 1; }
   }
 
@@ -99,6 +97,12 @@ module edges {
 
   export edge city_lights {
     at = [curb]; side = alternate; spacing = (18b, 18b);
+    order = even; attach = ground; clear = 1b;
+    item light { use = light; weight = 1; }
+  }
+
+  export edge hill_lights {
+    at = [verge]; side = alternate; spacing = (18b, 18b);
     order = even; attach = ground; clear = 1b;
     item light { use = light; weight = 1; }
   }

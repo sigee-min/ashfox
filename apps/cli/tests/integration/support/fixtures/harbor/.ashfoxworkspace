@@ -21,7 +21,11 @@
           { "name": "cot_couch", "path": "cot_couch.ashfox" },
           { "name": "gull_drone", "path": "gull_drone.ashfox" }
         ],
-        "modules": [{ "subpath": "./salt_sprig", "path": "salt_sprig.ashfox" }],
+        "modules": [
+          { "subpath": "./salt_sprig", "path": "salt_sprig.ashfox" },
+          { "subpath": "./salt_planter", "path": "salt_planter.ashfox" },
+          { "subpath": "./dock_rail", "path": "dock_rail.ashfox" }
+        ],
         "dependencies": [{ "name": "hull" }]
       }
     },
@@ -43,6 +47,7 @@
           { "subpath": "./salt_loader", "path": "salt_loader.ashfox" },
           { "subpath": "./salt_pan", "path": "salt_pan.ashfox" },
           { "subpath": "./salt_store", "path": "salt_store.ashfox" },
+          { "subpath": "./dock_kiosk", "path": "dock_kiosk.ashfox" },
           { "subpath": "./yard_lamp", "path": "yard_lamp.ashfox" }
         ],
         "dependencies": []

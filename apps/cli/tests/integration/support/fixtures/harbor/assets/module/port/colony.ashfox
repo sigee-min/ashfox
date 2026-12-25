@@ -1,7 +1,6 @@
 ashfox 1
 module colony {
   import "std/world/prop/edges" as edges;
-  import "std/world/prop/countryside" as country;
   import "std/structure/orbital/crust" as ground;
   import "./basin.ashfox" as rock;
   import "./drift.ashfox" as drift;
@@ -61,6 +60,33 @@ module colony {
   export curve station { distance = [0b, 32b, 72b]; cover = [1, 0.92, 0.58]; between = linear; }
   export curve outskirts { distance = [0b, 48b]; cover = [0.3, 0.1]; between = linear; }
 
+  export edge queue {
+    at = [curb]; side = both; density = 1; order = even; attach = ground; clear = 0b;
+    item bench { use = seat; weight = 1; }
+    item tank { use = tank; weight = 2; }
+    item bollard { use = edges.marker; weight = 1; }
+  }
+  export edge canisters {
+    at = [curb]; side = water; density = 0.3; group = (2, 3); order = even; attach = ground; clear = 0b;
+    item bollard { use = edges.marker; weight = 1; }
+    item tank { use = tank; weight = 2; }
+  }
+  export edge guard {
+    at = [curb]; side = water; density = 1; order = even; attach = ground; clear = 1b;
+    item panel { use = panel; weight = 1; }
+  }
+  export edge dock_lights {
+    at = [curb]; side = land; spacing = (12b, 16b); order = even; attach = ground; clear = 1b;
+    item light { use = lamp; weight = 1; }
+  }
+  export edge path_lights {
+    at = [verge]; side = alternate; spacing = (17b, 21b); order = even; attach = ground; clear = 1b;
+    item marker { use = post; weight = 1; }
+  }
+  export edge troughs {
+    at = [verge]; side = alternate; spacing = (15b, 19b); order = even; attach = ground; clear = 1b;
+    item aloe { use = planter; weight = 1; }
+  }
   export edge signals {
     at = [curb]; side = water; spacing = (8b, 10b); order = even; attach = ground; clear = 1b;
     item marker { use = post; weight = 1; }
@@ -75,12 +101,16 @@ module colony {
   }
   export edge rest {
     at = [curb]; side = both; spacing = (3b, 5b); order = even; attach = ground; clear = 0b;
-    item seat { use = country.bench; weight = 1; }
+    item seat { use = seat; weight = 1; }
     item sprout { use = sprig; weight = 2; }
   }
   export edge stockpiles {
     at = [curb]; side = both; spacing = (3b, 5b); order = mixed; attach = ground; clear = 1b;
     item salt { use = heap; weight = 1; }
+  }
+  export square terminal {
+    field = deck;
+    ring rim { width = 1b; surface = track; edges = queue; opening = 3b; }
   }
   export square pad { field = deck; }
   export square apron {
@@ -96,7 +126,7 @@ module colony {
     setback = (1b, 3b); shore_limit = 0b; shore_wish = 2b; turn_cost = 6b; span = 24b;
     junction = deck; crossing = deck; stair = deck; bridge = track; threshold = deck;
     sidewalk { width = 1b; surface = deck; curb = track; rise = 0b; }
-    edges = [signals, edges.waterfront, edges.quay_lights];
+    edges = [signals, dock_lights, canisters, guard];
     lot_edge = salt_gardens;
     steps { landing = (4b, 8b); jag = 0b; bank = cliffs; }
     end { square = pad; size = (7b, 7b); }
@@ -106,7 +136,7 @@ module colony {
     setback = (1b, 2b); shore_limit = 1b; shore_wish = 4b; turn_cost = 2b; span = 24b;
     junction = deck; crossing = deck; stair = deck; bridge = track; threshold = deck;
     verge { width = 1b; surface = flats; }
-    edges = edges.lane_lights;
+    edges = path_lights;
     lot_edge = salt_gardens;
     steps { landing = (2b, 4b); jag = 1b; bank = cliffs; }
     end { square = pad; size = (5b, 5b); }
@@ -116,8 +146,8 @@ module colony {
     setback = (1b, 3b); shore_limit = 1b; shore_wish = 6b; turn_cost = 4b; span = 24b;
     junction = deck; crossing = deck; stair = deck; bridge = track; threshold = deck;
     verge { width = 2b; surface = salt_shore; }
-    edges = [lights, edges.avenue];
-    lot_edge = edges.trim;
+    edges = [lights, troughs];
+    lot_edge = salt_gardens;
     steps { landing = (3b, 6b); jag = 0b; bank = cliffs; }
     end { square = pad; size = (5b, 5b); }
   }
@@ -149,6 +179,10 @@ module colony {
     plinth = 2b; foundation = cliffs; vines = [];
   }
 
+  export prop seat = "std/asset/street/modern_bench";
+  export prop panel = "../../models/dock_rail.ashfox";
+  export prop planter = "../../models/salt_planter.ashfox";
+  export prop kiosk = "../../structures/dock_kiosk.ashfox";
   export prop post = "../../models/signal_post.ashfox";
   export prop lamp = "../../structures/yard_lamp.ashfox";
   export prop heap = "../../structures/salt_heap.ashfox";

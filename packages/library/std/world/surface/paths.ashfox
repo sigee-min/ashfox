@@ -98,7 +98,7 @@ module paths {
     junction = paving.worn_lane; crossing = paving.flags;
     stair = paving.warm_steps; bridge = paving.deck; threshold = paving.flags;
     verge { width = 1b; surface = land.meadow; }
-    edges = [edge.lane_lights, edge.rails, edge.shrubs, edge.undergrowth];
+    edges = [edge.lane_lights, edge.rails, edge.beds, edge.undergrowth];
     lot_edge = edge.trim;
     steps { landing = (2b, 4b); jag = 2b; bank = paving.retaining; }
     end { square = yard; size = (9b, 9b); }
@@ -110,9 +110,9 @@ module paths {
     setback = (0b, 2b); shore_limit = 1b; shore_wish = 4b; turn_cost = 2b; span = 16b;
     junction = paving.brick_field; crossing = paving.flags;
     stair = paving.brick_field; bridge = paving.deck; threshold = paving.flags;
-    sidewalk { width = 1b; surface = paving.flags; curb = paving.kerb; rise = 0b; }
+    shoulder { width = 1b; surface = paving.flags; }
     verge { width = 1b; surface = land.meadow; }
-    edges = [edge.city_lights, edge.avenue, edge.pendants, edge.rails, edge.vines, edge.beds];
+    edges = [edge.hill_lights, edge.avenue, edge.pendants, edge.rails, edge.vines, edge.beds];
     lot_edge = edge.trim;
     steps { landing = (2b, 4b); jag = 1b; bank = paving.retaining; }
     end { square = flower_square; size = (11b, 11b); }
@@ -126,7 +126,7 @@ module paths {
     verge { width = 2b; surface = land.meadow; }
     edges = [edge.lane_lights, edge.crowns, edge.undergrowth, edge.shrubs, edge.pendants];
     lot_edge = edge.trim;
-    steps { landing = (2b, 5b); jag = 1b; bank = paving.retaining; }
+    steps { landing = (2b, 5b); jag = 1b; bank = paving.moss_walk; }
     end { square = clearing; size = (7b, 7b); }
   }
 }
