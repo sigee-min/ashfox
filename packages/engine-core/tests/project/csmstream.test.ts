@@ -19,143 +19,14 @@ import {
 } from '../../../../packages/library/sdk/three/core/lodTransition';
 import { updateChunkLodByBounds } from '../../../../packages/library/sdk/three/core/worldQuery';
 import * as THREE from 'three';
-import { runBrowserModule, THREE_TEST_PRELUDE } from '../support/chromeHarness';
+import { runBrowserModule } from '../support/chromeHarness';
 import { registerTest } from '../support/pending';
-import { NOON, baseAtmosphere, makeStreetLamps, testCamera } from '../support/worldatmo';
-import { regionalFixture, REGIONAL_PAGE } from '../support/regionalworld';
+import { CSM_PAGE, CSM_RENDERER, worldState } from '../support/csm';
 
-const noon = { ...NOON };
-const golden = { ...NOON, stage: 'golden_hour', sunElevationDeg: 16 };
-const night = { ...NOON, stage: 'night', sunElevationDeg: -14 };
-const worldState = {
-  defaultStage: 'golden_hour' as const,
-  timeStages: [noon, golden, night],
-  weatherPresets: [],
-  nightLights: makeStreetLamps(40),
-  urbanStageLighting: true,
-  maxPointLights: 32,
-};
-const atmosphere = baseAtmosphere({
-  preset: 'golden_hour',
-  sunElevationDeg: 16,
-  sunKeyRgb: [1.08, 0.837, 0.449],
-  groundBounceRgb: [138, 111, 79],
-  exposureEv: -0.5,
-});
-
-// Real Chrome WebGL2 execution: exposure persistence across stages + all 4 tiers shadow/post lifecycle.
-const BROWSER_CSM_STREAM = `
-import * as THREE from 'three';
-import { LOOK_QUALITY_TIERS, type LookQualityTier } from './packages/library/sdk/spec/look';
-import {
-  createAshfoxRuntime,
-  createAshfoxWorldAtmosphere,
-  createWorldLighting,
-} from './packages/library/sdk/three/adapters/v185';
-import {
-  SunVisibilityPass,
-  getWorldSunVisibilityPass,
-} from './packages/library/sdk/three/core/sunVisibility/index';
-
-${THREE_TEST_PRELUDE}
-${REGIONAL_PAGE}
-export async function run(arg: { fixture: any; worldState: any; atmosphere: any; cameraSpawn: any }) {
-  const { fetchFn, transcoder } = await regionalPage(arg.fixture);
-  const renderer = new THREE.WebGLRenderer({ antialias: false, preserveDrawingBuffer: true });
-  renderer.setSize(64, 48);
-  renderer.shadowMap.enabled = true;
-  failOnShaderError(renderer);
-  const gl = renderer.getContext();
-
-  const expScene = new THREE.Scene();
-  const expCam = new THREE.PerspectiveCamera(46, 64 / 48, 0.25, 500);
-  expCam.position.set(48, 30, 60); expCam.lookAt(0, 10, 0); expCam.updateMatrixWorld(true);
-  // A world of its own runtime, its root meta overridden before the atmosphere reads it.
-  const mount = async (scene: THREE.Scene, over: Record<string, unknown>, device = renderer) => {
-    const rt = createAshfoxRuntime({ scene, camera: expCam, fetchFn });
-    const world = await rt.loadWorld('current.json', { renderer: device, transcoder, enableAtmosphere: false, lighting: { maxLights: 2, shadowLights: 0 } });
-    await world.streamAround(expCam);
-    Object.assign(world.root.userData.worldMeta, over);
-    return { rt, world };
-  };
-  // The uniforms a compiled material of the world holds for its sun visibility.
-  const mirrorOf = (world: { root: THREE.Object3D }, device = renderer) => {
-    let found: Record<string, { value: any }> | null = null;
-    world.root.traverse((o) => {
-      const material = (o as THREE.Mesh).material as THREE.MeshStandardMaterial | undefined;
-      if (!material?.isMeshStandardMaterial || !o.visible) return;
-      const uniforms = (device.properties.get(material) as any).uniforms;
-      if (uniforms?.uAshfoxSunVisDir) found ??= uniforms;
-    });
-    return found as Record<string, { value: any }> | null;
-  };
-  const exposed = await mount(expScene, { cameraSpawn: arg.cameraSpawn });
-  const world = exposed.world;
-  world.attachAtmosphere(renderer, expCam);
-  const stageExposures: number[] = [];
-  for (const stage of ['golden_hour', 'noon', 'night'] as const) {
-    world.setTimeStage(stage);
-    world.render(expCam);
-    stageExposures.push(renderer.toneMappingExposure);
-  }
-  world.dispose();
-  const restoredExposure = renderer.toneMappingExposure;
-  exposed.rt.dispose();
-
-  const readSun = (s: THREE.Scene, p: SunVisibilityPass, m: Record<string, { value: any }> | null, wind: number) => {
-    const skyU = (s.getObjectByName('ashfoxWorldSky') as THREE.Mesh & { material: THREE.ShaderMaterial }).material.uniforms;
-    const dl = s.getObjectByName('ashfoxWorldAtmosphere')!.children.find((o): o is THREE.DirectionalLight => o instanceof THREE.DirectionalLight)!;
-    const c = dl.color.clone().multiplyScalar(dl.intensity);
-    const pack = (u: Record<string, { value: any }>) => [
-      ...u.uAshfoxCloudShadow!.value.toArray(), ...u.uAshfoxCloudWind!.value.toArray(),
-      ...u.uAshfoxSunVisDir!.value.toArray().slice(0, 3), ...u.uAshfoxSunVisSunColor!.value.toArray(),
-    ];
-    return {
-      pass: pack(p.uniforms), mirror: m ? pack(m) : null,
-      sky: [
-        skyU.uCloudAltitude!.value, skyU.uCloudCover!.value, skyU.uCloudDensity!.value, skyU.uTime!.value,
-        wind, wind, skyU.uRainHaze!.value, p.tierSpec.cloudLayers, ...skyU.uSunDir!.value.toArray(), c.r, c.g, c.b,
-      ],
-    };
-  };
-  const atmo = arg.atmosphere, ws = arg.worldState;
-  const sceneA = new THREE.Scene(), sceneB = new THREE.Scene(), sceneC = new THREE.Scene();
-  const a = await mount(sceneA, {
-    worldState: { ...ws, weatherPresets: [{ preset: 'rain', fogMultiplier: 2, precipKind: 'rain', precipIntensity: 0.35, windSpeed: 4 }] },
-    atmosphere: { ...atmo, clouds: { altitude: 420, coverage: 0.6 } },
-  });
-  const worldA = a.world;
-  worldA.attachAtmosphere(renderer, expCam);
-  worldA.setWeather('rain'); worldA.setWetness({ rainIntensity: 1, surfaceWetness: 0.5 });
-  worldA.update(0.75, expCam); worldA.updateFlora(3.5); worldA.update(0.5, expCam); renderer.render(sceneA, expCam);
-  const passA = worldA.producers!.sunVisibility as SunVisibilityPass;
-  const afterUpdate = readSun(sceneA, passA, mirrorOf(worldA), 3);
-  worldA.updateStill(expCam, 2.25);
-  const afterStill = readSun(sceneA, passA, mirrorOf(worldA), 3);
-  worldA.setQuality('high'); worldA.update(0.25, expCam); renderer.render(sceneA, expCam);
-  const passA2 = worldA.producers!.sunVisibility as SunVisibilityPass;
-  const afterTier = { ...readSun(sceneA, passA2, mirrorOf(worldA), 3), swapped: passA2 !== passA };
-  const b = await mount(sceneB, {
-    worldState: { ...ws, defaultStage: 'noon' },
-    atmosphere: { ...atmo, clouds: { altitude: 310, coverage: 0.25 } },
-  });
-  const worldB = b.world;
-  worldB.setTimeStage('noon');
-  worldB.attachAtmosphere(renderer, expCam); renderer.render(sceneB, expCam);
-  const passB = worldB.producers!.sunVisibility as SunVisibilityPass;
-  const lateAttach = readSun(sceneB, passB, mirrorOf(worldB), 1);
-  worldA.update(0.25, expCam);
-  const worldBAfterA = readSun(sceneB, passB, mirrorOf(worldB), 1);
-  worldA.dispose();
-  const disposedCleared = getWorldSunVisibilityPass(worldA.root) === undefined && passA2.isDisposed();
-  worldB.dispose(); a.rt.dispose(); b.rt.dispose();
-  const c = await mount(sceneC, {});
-  const worldC = c.world;
-  worldC.producers!.updateAtmosphere(null, new THREE.Vector3(0, 1, 0), new THREE.Color(1, 0.5, 0.25), 2.5, { altitudeM: 512, coverage: 0.4, density: 0.5, storm: 0.2, clockS: 9, windScaleX: 2, windScaleZ: 4, cloudLayers: 3 }, renderer);
-  const uC = (worldC.producers!.sunVisibility as SunVisibilityPass).uniforms;
-  const standalone = [...uC.uAshfoxCloudShadow.value.toArray(), ...uC.uAshfoxCloudWind.value.toArray(), ...uC.uAshfoxSunVisSunColor.value.toArray()];
-  worldC.dispose(); c.rt.dispose();
-
+const BROWSER_CSM_TIERS = `
+${CSM_PAGE}
+export function run(arg: { worldState: any }) {
+  ${CSM_RENDERER}
   {
     const warmScene = new THREE.Scene(), warmRoot = new THREE.Group();
     warmScene.add(warmRoot);
@@ -236,31 +107,14 @@ export async function run(arg: { fixture: any; worldState: any; atmosphere: any;
     };
   }
   renderer.dispose();
-  return {
-    stageExposures,
-    restoredExposure,
-    atmoSync: { afterUpdate, afterStill, afterTier, lateAttach, worldBAfterA, disposedCleared, standalone },
-    tierResults,
-  };
+  return tierResults;
 }
 `;
 
 registerTest(
   (async () => {
-    const cameraSpawn = testCamera(126.75, { preset: 'fixed_exposure', ev_compensation: 0.25 });
-    const res = await runBrowserModule<{
-      stageExposures: number[];
-      restoredExposure: number;
-      atmoSync: {
-        afterUpdate: { pass: number[]; mirror: number[] | null; sky: number[] };
-        afterStill: { pass: number[]; mirror: number[] | null; sky: number[] };
-        afterTier: { pass: number[]; mirror: number[] | null; sky: number[]; swapped: boolean };
-        lateAttach: { pass: number[]; mirror: number[] | null; sky: number[] };
-        worldBAfterA: { pass: number[]; mirror: number[] | null; sky: number[] };
-        disposedCleared: boolean;
-        standalone: number[];
-      };
-      tierResults: Record<
+    const results = await runBrowserModule<
+      Record<
         LookQualityTier,
         {
           glErr: number;
@@ -272,45 +126,13 @@ registerTest(
           leakedTextures: number;
           sunVisOk: boolean;
         }
-      >;
-    }>(BROWSER_CSM_STREAM, {
-      fixture: await regionalFixture(),
-      worldState,
-      atmosphere,
-      cameraSpawn,
-    });
-    assert.deepEqual(res.stageExposures, [2 ** 127, 2 ** 127, 2 ** 127]);
-    assert.equal(res.restoredExposure, 1);
-    const { atmoSync: a } = res;
-    const eqVec = (got: number[] | null, exp: number[], label: string) => {
-      assert.ok(got && got.length === exp.length, `${label} missing`);
-      for (let i = 0; i < exp.length; i++)
-        assert.ok(Math.abs(got[i]! - exp[i]!) < 1e-4, `${label}[${i}]: ${got[i]} vs ${exp[i]}`);
-    };
-    for (const [k, s] of [
-      ['afterUpdate', a.afterUpdate],
-      ['afterStill', a.afterStill],
-      ['afterTier', a.afterTier],
-      ['lateAttach', a.lateAttach],
-      ['worldBAfterA', a.worldBAfterA],
-    ] as const) {
-      eqVec(s.pass, s.sky, `${k}.pass`);
-      eqVec(s.mirror, s.sky, `${k}.mirror`);
-    }
-    assert.equal(a.afterUpdate.sky[0], 420);
-    assert.equal(a.afterUpdate.sky[4], 3);
-    assert.equal(a.afterStill.sky[3], a.afterUpdate.sky[3]);
-    assert.equal(a.afterTier.swapped, true);
-    assert.equal(a.afterTier.sky[7], LOOK_QUALITY_TIERS.high.cloudLayers);
-    assert.equal(a.lateAttach.sky[0], 310);
-    assert.deepEqual(a.worldBAfterA.pass, a.lateAttach.pass);
-    assert.equal(a.disposedCleared, true);
-    eqVec(a.standalone, [512, 0.4, 0.5, 9, 2, 4, 0.2, 3, 2.5, 1.25, 0.625], 'standalone');
+      >
+    >(BROWSER_CSM_TIERS, { worldState });
     for (const [tier, spec] of Object.entries(LOOK_QUALITY_TIERS) as [
       LookQualityTier,
       (typeof LOOK_QUALITY_TIERS)[LookQualityTier],
     ][]) {
-      const r = res.tierResults[tier];
+      const r = results[tier];
       assert.deepEqual(
         [
           r.glErr,
