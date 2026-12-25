@@ -693,12 +693,6 @@ bool ashfoxInLampRoom(int i, vec3 p) {
   return all(greaterThan(p, lo)) && all(lessThan(p, hi));
 }
 
-float ashfoxLampTransmission(int i, int room, vec3 p, vec3 delta) {
-  if (!ashfoxInLampRoom(i, p)) return 0.0;
-  delta = mat3(uAshfoxLampFrame) * (delta * mat3(viewMatrix));
-  bool street = uAshfoxLampRooms[2*i].x == uAshfoxLampRooms[2*i+1].x;
-  return street ? ashfoxRoomRay(room,p,delta) : float(!ashfoxRoomBlocked(room,p,delta));
-}
 #endif
 uniform sampler2D uAshfoxShoreMap;
 uniform vec4 uAshfoxShoreBounds;
@@ -861,9 +855,14 @@ void ashfoxApplyWetnessPbr(inout vec3 albedo, inout float roughness, inout vec3 
 // @section wetness_body
 vec3 ashfoxRoomN = normalize(mat3(uAshfoxLampFrame) * vAshfoxWetNorm) * (gl_FrontFacing ? 1.0 : -1.0);
 vec3 ashfoxReceiver = (uAshfoxLampFrame * vec4(vAshfoxWetPos, 1.0)).xyz + ashfoxRoomN * (uAshfoxRoomCell * 0.00025);
+#ifdef ASHFOX_OPEN_AIR
+int ashfoxRoom = 0;
+#else
 int ashfoxRoom = ashfoxReceiverRoom(ashfoxReceiver);
+#endif
 float ashfoxSkyAtten = vAshfoxSkyAccess;
-vec2 ashfoxRoomReturn = vec2(0.0);
+vec4 ashfoxRoomReturn = vec4(0.0);
+uint ashfoxVisible = 0u, ashfoxPane = 0u;
 vec3 ashfoxIndirect = vec3(0.0);
 vec3 ashfoxSunRay = vec3(0.0);
 vec3 ashfoxKey = vec3(0.0);
@@ -873,7 +872,15 @@ ashfoxKey = directionalLights[0].color;
 ashfoxSunRay = mat3(uAshfoxLampFrame) * transformDirectionByInverseViewMatrix(directionalLights[0].direction, viewMatrix);
 #endif
 if (ashfoxRoom != 0) {
-  ashfoxRoomReturn = ashfoxRoomData(ashfoxRoom + 2).xy;
+  ashfoxRoomReturn = ashfoxRoomData(ashfoxRoom + 2);
+  int start = int(ashfoxRoomReturn.z);
+  vec3 lower = ashfoxRoomData(ashfoxRoom).xyz;
+  vec3 extent = ashfoxRoomData(ashfoxRoom + 1).xyz - lower;
+  ivec3 grid = ivec3(ashfoxRoomData(start).xyz);
+  ivec3 idx = min(grid - 1,ivec3((ashfoxReceiver - lower)/extent*vec3(grid)));
+  uvec4 mask = uvec4(ashfoxRoomData(start + 1 + idx.x + grid.x*(idx.y+grid.y*idx.z)));
+  ashfoxVisible = mask.x | (mask.y << 16u);
+  ashfoxPane = mask.z | (mask.w << 16u);
   ashfoxIndirect = ashfoxRoomSky(ashfoxRoom,ashfoxReceiver,ashfoxRoomN,ashfoxRoomReturn.y/ashfoxRoomReturn.x,ashfoxSunRay,ashfoxKey);
   ashfoxSkyAtten = clamp(dot(ashfoxIndirect,vec3(0.2126,0.7152,0.0722)),0.0,1.0);
   #if NUM_DIR_LIGHTS > 0

@@ -525,7 +525,7 @@ export function createWorldLighting(
     ineligibleShadow.length = eligibleShadow.length = 0;
     initial = true;
   };
-  const rooms = createRoomLight();
+  const rooms = createRoomLight(() => slots);
   const controller = {
     rooms,
     addInteriorLights(lights: Parameters<typeof index.addInteriorLights>[0]) {

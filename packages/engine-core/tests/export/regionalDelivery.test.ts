@@ -313,7 +313,7 @@ const buried = (): void => {
 const banked = (): void => {
   const waterMeshes = new Set<THREE.Mesh>();
   const deps = { waterMeshes, adoptWaterConfig: () => undefined } as object;
-  const header = {} as spec.RegionalHeader;
+  const header = { archetypes: [] as spec.RegionalHeader['archetypes'] } as spec.RegionalHeader;
   const draw = createRegionalDraw(
     deps as Parameters<typeof createRegionalDraw>[0],
     header,

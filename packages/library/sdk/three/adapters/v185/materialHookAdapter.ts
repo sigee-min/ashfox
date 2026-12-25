@@ -291,9 +291,8 @@ const POINT_SHADOW =
 const POINT_GUARD = `
 #ifdef ASHFOX_LAMP_ROOMS
   if (ashfoxRoom != 0) {
-    float transmission = ashfoxLampTransmission(slot, ashfoxRoom, ashfoxReceiver, pointLight.position - geometryPosition);
-    if (transmission <= 0.0) continue;
-    directLight.color *= transmission;
+    if ((ashfoxVisible & (1u << slot)) == 0u || !ashfoxInLampRoom(slot, ashfoxReceiver)) continue;
+    if ((ashfoxPane & (1u << slot)) != 0u) directLight.color *= ashfoxRoomReturn.w;
     ashfoxLampMask |= 1u << slot;
     vec3 ray = pointLight.position - geometryPosition;
     float d2 = dot(ray,ray);
@@ -337,7 +336,7 @@ function patchTerrainSun(chunk: string, sites: number): string {
 // WebGL2 needs constant sampler indices only for shadow maps. Unroll just
 // those lookups, keeping one BRDF and one aperture test for the whole pool.
 function patchPointLightGuard(chunk: string): string {
-  if (chunk.includes('ashfoxLampTransmission')) return chunk;
+  if (chunk.includes('ashfoxVisible')) return chunk;
   return replaceAnchor(chunk, POINT_LOOP, 1, 'point light guard', (loop) => {
     const body = loop
       .slice(loop.indexOf('{') + 1, loop.lastIndexOf('}'))

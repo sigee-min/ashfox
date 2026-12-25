@@ -46,6 +46,7 @@ import { createAshfoxWorldAtmosphere } from './worldAtmo';
 import { bindChunkFloraMeshes, releaseFloraDepthMaterials } from './worldFlora';
 import { resolveCameraWorldPosition, WorldFrameClock } from './worldFrame';
 import { applyWorldLens, readWorldQuality, setWorldCamera } from './worldIntent';
+import type { RoomPlacement } from './worldInteriorLighting';
 import { createWorldLighting } from './worldLights';
 import {
   createWorldParticleBudget,
@@ -654,23 +655,25 @@ class RegionalWorld {
   }
 
   /** Follows the eye with the interiors; of the shown tiles exactly one has each placement. */
-  private furnish(): void {
+  private furnish(still = true): void {
     const ground = this.stream.shown().map((tile) => {
       const key = regionalTileKey(tile.level, tile.x, tile.z);
       return { tile, placements: this.stream.mountedOf(key)!.placements };
     });
-    const standing = this.interiors.update(ground, this.eyePoint, this.events);
-    if (!standing) return;
     const { header } = this.source.index;
     const bm = header.blockMeters;
-    this.lighting.rooms.setRooms(
-      standing.map((at) => ({
-        interior: header.archetypes[at.archetype]!.interior!,
-        matrix: regionalPlacementMatrix(header, { pivot: [0, 0] }, at, new THREE.Matrix4()).scale(
-          new THREE.Vector3(bm, bm, bm),
-        ),
-      })),
-      bm,
+    this.interiors.update(ground, this.eyePoint, this.events, (standing) =>
+      this.lighting.rooms.setRooms(
+        standing.map((at): RoomPlacement => ({
+          id: at.id,
+          interior: header.archetypes[at.archetype]!.interior!,
+          matrix: regionalPlacementMatrix(header, { pivot: [0, 0] }, at, new THREE.Matrix4()).scale(
+            new THREE.Vector3(bm, bm, bm),
+          ),
+        })),
+        bm,
+        still,
+      ),
     );
   }
 
@@ -794,7 +797,7 @@ class RegionalWorld {
     if (camera) this.lookFrom(camera);
     this.stream.retarget(this.eye, REACH[this.quality]);
     this.stream.step(this.rank, still);
-    this.furnish();
+    this.furnish(still);
     this.afterSwap();
     if (dt > 0) {
       this.water.advanceTime(dt);

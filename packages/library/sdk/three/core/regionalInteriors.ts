@@ -205,17 +205,17 @@ const createReports = () => {
  * Furnishes the rooms that have arrived, when they are others than before. A room whose own file
  * cannot be had does not stand: its building keeps the backings of its windows.
  */
+type BindRooms = (placements: readonly RegionalPlacement[]) => boolean;
 const createStanding = (header: RegionalHeader, { draw }: RegionalInteriorsDeps) => {
   let furnished = '';
-  return (ready: readonly Near[]) => {
+  return (ready: readonly Near[], bind?: BindRooms) => {
     const stated = ready
       .map(({ at }) => at.id)
       .sort()
       .join();
-    if (stated === furnished) return;
+    if (stated === furnished || (bind && !bind(ready.map(({ at }) => at)))) return;
     furnished = stated;
     draw.furnish(spotsOf(header, ready), new Set(ready.map(({ at }) => at.id)));
-    return ready.map(({ at }) => at);
   };
 };
 
@@ -289,12 +289,15 @@ export const createRegionalInteriors = (header: RegionalHeader, deps: RegionalIn
 
   return {
     /** Follows the eye, in the frame of the world root; failures join `events`. */
-    update(ground: RegionalShown, eye: THREE.Vector3, events: AshfoxTileEvent[]) {
+    update(ground: RegionalShown, eye: THREE.Vector3, events: AshfoxTileEvent[], bind?: BindRooms) {
       const near = nearOf(ground, eye);
       giveWay(near);
       for (const room of near) take(room, near, events);
       if (reports.issues.size) releaseUnused(near);
-      return stand(near.filter(({ at }) => rooms.has(at.id) && held.arrived(at.archetype)));
+      stand(
+        near.filter(({ at }) => rooms.has(at.id) && held.arrived(at.archetype)),
+        bind,
+      );
     },
     /** Resolves once what is loading has arrived; `null` when nothing is. */
     loading: held.loading,
