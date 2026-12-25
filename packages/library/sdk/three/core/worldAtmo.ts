@@ -1023,11 +1023,11 @@ const applySkyFrameUniforms = (f: SkyFrameState, rain: number, daylight: number)
 };
 
 const updateStageHemiAndSun = (
+  lamps: ReturnType<typeof createLampHazeUniforms>,
   hemi: THREE.HemisphereLight,
   skyZenith: THREE.Color,
   skyHaze: THREE.Color,
   skyBounceColor: THREE.Color,
-  groundBounceColor: THREE.Color,
   neutralFill: THREE.Color,
   nightSkyFill: THREE.Color,
   nightBounceFill: THREE.Color,
@@ -1057,7 +1057,7 @@ const updateStageHemiAndSun = (
     .lerp(nightSkyFill, p.nightness * tuning.nightHemiSkyMix);
   normalizeByLuma(hemi.color, p.sun.daylight);
   hemi.groundColor
-    .copy(groundBounceColor)
+    .copy(lamps.uAshfoxRoomAlbedo.value)
     .lerp(
       fillColor.copy(skyHaze).multiplyScalar(SKY_GROUND_SCALE),
       tuning.hemiGroundFogMix * (1 - p.sun.daylight * (1 - p.rainHaze)),
@@ -1068,6 +1068,7 @@ const updateStageHemiAndSun = (
     )
     .lerp(nightBounceFill, p.nightness * tuning.nightHemiBounceMix);
   hemi.intensity = p.hemiIntensity;
+  lamps.uAshfoxRoomSky.value.copy(hemi.color).multiplyScalar(hemi.intensity);
 };
 
 const syncRainMistAerial = (
@@ -1496,7 +1497,7 @@ export function createAshfoxWorldAtmosphere(
   const waterHorizonColor = new THREE.Color(tuning.fallbackHorizonColor);
   const gradeMie = new THREE.Vector3(1, 1, 1);
   const skyBounceColor = new THREE.Color('#70a0ff');
-  const groundBounceColor = new THREE.Color('#7a8a52');
+  const groundBounceColor = lampHazeUniforms.uAshfoxRoomAlbedo.value;
   let stageDaylight = 1;
   let applied: { readonly stage: string | undefined; readonly weatherMult: number } | null = null;
   const fillColor = new THREE.Color();
@@ -1697,11 +1698,11 @@ export function createAshfoxWorldAtmosphere(
     sunIntensity = sun.sunIntensity;
     lightBake.uAshfoxStageLightScale.value = sun.stageLightScale;
     updateStageHemiAndSun(
+      lampHazeUniforms,
       hemi,
       skyU.uZenith.value,
       skyU.uHaze.value,
       skyBounceColor,
-      groundBounceColor,
       neutralFill,
       nightSkyFill,
       nightBounceFill,

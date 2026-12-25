@@ -21,6 +21,7 @@ export function run(arg: { worldState: any }) {
   ${CSM_RENDERER}
   {
     const warmScene = new THREE.Scene(), warmRoot = new THREE.Group();
+    warmRoot.userData.worldMeta = { worldState: arg.worldState };
     warmScene.add(warmRoot);
     const warmBox = new THREE.Mesh(new THREE.BoxGeometry(), new THREE.MeshStandardMaterial());
     warmRoot.add(warmBox);
@@ -30,16 +31,23 @@ export function run(arg: { worldState: any }) {
     warmAtmo.attach(warmRoot, expCam); warmAtmo.setEnabled(true); warmAtmo.update(expCam, 0.1);
     renderer.render(warmScene, expCam);
     // Keep the eye outside. Only the enclosure of the same lamp changes around the receiver.
+    const linear = new THREE.WebGLRenderTarget(64,48,{ type: THREE.FloatType });
+    renderer.setRenderTarget(linear);
     const red = (wall?: number) => {
       const lamp = { ...arg.worldState.nightLights[0], position: [0, 0, 2], intensity: 80,
         enclosure: { min: [-2, -2, wall], max: [2, 2, 3] } };
       pool.setLights(wall === undefined ? {} : { interiorLights: [lamp] });
       warmAtmo.updateStill(expCam);
       renderer.render(warmScene, expCam);
-      const pixel = new Uint8Array(4);
-      gl.readPixels(32, 24, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, pixel);
+      const pixel = new Float32Array(4);
+      renderer.readRenderTargetPixels(linear,32,24,1,1,pixel);
       return pixel[0]!;
     };
+    for (const [sunElevationDeg,scale] of [[-2,1],[4,1.34538241],[12,112.155008],[48,996.76294]]) {
+      warmAtmo.setStage({ ...arg.worldState.timeStages[0], sunElevationDeg }); red(-1);
+      let power = 0; pool.forEachPointLight(light => power = light.intensity);
+      ok(Math.abs(power * scale - 80) < 1e-4, 'candela ' + [sunElevationDeg, power]);
+    }
     const outside = red(1), inside = red(-1);
     ok(inside > outside, 'enclosed lamp leaked through wall: ' + [inside, outside]);
     const room = { id: 'hall', clear: [-32,-32,-32,32,32,48], occluders: [] };
@@ -60,6 +68,7 @@ export function run(arg: { worldState: any }) {
     const stairs = measure([stair], upper);
     const cut = measure([{ ...stair, blockers: [[0,32,0,16,48,32]], clearArea: 512 }], upper);
     ok(stairs > cut && cut > 0 && measure([], upper) === 0, 'stair light ' + [stairs,cut]);
+    renderer.setRenderTarget(null); linear.dispose();
     pool.dispose();
     warmAtmo.dispose(); warmBox.geometry.dispose(); warmBox.material.dispose();
   }

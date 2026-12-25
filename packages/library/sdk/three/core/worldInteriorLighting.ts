@@ -1,9 +1,15 @@
 /** Regional aperture geometry in the root frame, shared by the native light loops. */
 import * as THREE from 'three';
+import { getArtDirectionMaterial } from '../../spec/artDirection';
 import type { LampHazeUniforms } from './lampHaze';
 import type { Box16, RegionalInterior, RoomOpeningRecord } from '../../spec/regionalIndex';
 
+// Both interfaces of the clear pane, as in the glTF material.
+const { ior } = getArtDirectionMaterial('glass_clear');
+const pane = (1 - ((ior - 1) / (ior + 1)) ** 2) ** 2;
+
 interface Portal {
+  transmission: number;
   box: THREE.Box3;
   normal: THREE.Vector3;
   area: number;
@@ -16,6 +22,7 @@ interface Room {
   solids: THREE.Box3[];
   offset: number;
   sky: number;
+  surface: number;
 }
 
 // Project frame and slab blockers onto the opening. Keep disjoint rectangles, so a
@@ -72,6 +79,7 @@ const place = ({ rooms, origin }: RegionalInterior, matrix: THREE.Matrix4) => {
       portals: [],
       offset: 0,
       sky: 0,
+      surface: 0,
     });
   for (const r of rooms) {
     const room = byId.get(r.id)!;
@@ -85,6 +93,7 @@ const place = ({ rooms, origin }: RegionalInterior, matrix: THREE.Matrix4) => {
       for (const box of parts) {
         const portal = {
           box,
+          transmission: op.kind === 'window' ? pane : 1,
           normal,
           area: area(box, normal) * transmission,
           next,
@@ -99,8 +108,12 @@ const place = ({ rooms, origin }: RegionalInterior, matrix: THREE.Matrix4) => {
       }
     }
     const { x, y, z } = room.box.getSize(new THREE.Vector3());
-    const outside = room.portals.reduce((sum, p) => sum + (p.next ? 0 : p.area), 0);
-    room.sky = outside / (2 * (x * y + y * z + x * z));
+    const outside = room.portals.reduce(
+      (sum, p) => sum + (p.next ? 0 : p.area * p.transmission),
+      0,
+    );
+    room.surface = 2 * (x * y + y * z + x * z);
+    room.sky = outside / room.surface;
   }
   return [...byId.values()];
 };
@@ -125,7 +138,7 @@ const pack = (rooms: Room[], cell: number) => {
     push(r.box.max, end + 2 * r.solids.length);
     for (const p of r.portals) {
       push(p.box.min, p.next?.offset ?? 0);
-      push(p.box.max, p.next?.sky ?? 1);
+      push(p.box.max, p.next?.sky ?? p.transmission);
       push(p.normal, p.area);
     }
     for (const b of r.solids) {
@@ -144,6 +157,20 @@ const pack = (rooms: Room[], cell: number) => {
   const texture = new THREE.DataTexture(data, 256, rows, THREE.RGBAFormat, THREE.FloatType);
   texture.needsUpdate = true;
   return texture;
+};
+
+type Sources = readonly { light: THREE.PointLight }[];
+const luma = (c: THREE.Color) => 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b;
+
+// Average flux per wall area, metered before exposure. A still samples the
+// settled value. A moving eye adapts more slowly to the dark than to the sun.
+const meter = (room: Room | undefined, sky: THREE.Color | undefined, slots: Sources) => {
+  if (!room) return 0;
+  let energy = sky ? room.sky * luma(sky) : 0;
+  for (const { light } of slots)
+    if (light.visible && room.box.containsPoint(light.position))
+      energy += (4 * Math.PI * light.intensity * luma(light.color)) / room.surface;
+  return THREE.MathUtils.clamp(-Math.log2(energy), 0, 3);
 };
 
 export const createRoomLight = () => {
@@ -171,8 +198,8 @@ export const createRoomLight = () => {
       root: THREE.Object3D,
       eye: THREE.Vector3,
       dt: number,
-      still: boolean,
-      lamps?: LampHazeUniforms,
+      lamps: LampHazeUniforms | undefined,
+      slots: Sources,
     ) {
       if (lamps) {
         lamps.uAshfoxLampFrame.value.copy(root.matrixWorld).invert();
@@ -180,9 +207,9 @@ export const createRoomLight = () => {
         lamps.uAshfoxRoomCell.value = cell;
       }
       const room = rooms.find((r) => r.box.containsPoint(eye));
-      const target = room ? Math.max(0, 0.55 - 2 * room.sky) : 0;
+      const target = meter(room, lamps?.uAshfoxRoomSky.value, slots);
       if (dt > 0) ev = THREE.MathUtils.damp(ev, target, target > ev ? 2 : 4, dt);
-      else if (still) ev = target;
+      else if (dt === 0) ev = target;
       if (Math.abs(ev - target) < 1e-4) ev = target;
     },
     dispose() {

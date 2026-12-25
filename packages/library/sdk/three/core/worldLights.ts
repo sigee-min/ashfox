@@ -236,10 +236,10 @@ function assignPointSlot(
 
 function updatePointSlot(
   slot: PointSlot,
-  distance: number | undefined,
   outdoorLevel: number,
   elapsed: number,
   blend: number,
+  schedule: ResolvedLightSchedule | undefined,
   slotMap: LightKeyTable<PointSlot>,
 ) {
   const entry = slot.entry;
@@ -247,6 +247,7 @@ function updatePointSlot(
     clearPointSlot(slot, slotMap);
     return;
   }
+  const distance = slot.ranked?.distance;
   const source = entry.source;
   const { data } = source;
   const fade =
@@ -262,7 +263,7 @@ function updatePointSlot(
   const phase = elapsed * 3.3 + source.phase;
   const flicker = 1 + (data.flicker ?? 0) * (Math.sin(phase) * 0.7 + Math.sin(phase * 2.63) * 0.3);
   slot.light.color.set(data.color);
-  slot.light.intensity = data.intensity * slot.power * flicker;
+  slot.light.intensity = (data.intensity * slot.power * flicker) / (schedule?.luxPerUnit ?? 1);
 }
 
 function readWindowGlow(material: THREE.Material): readonly [number, number, number] | undefined {
@@ -569,10 +570,9 @@ export function createWorldLighting(
       camera.getWorldPosition(location);
       camera.getWorldDirection(ahead).add(location);
       root.worldToLocal(location);
-      rooms.update(root, location, dt, initial, lamps);
       if (!index.hasLights() || count === 0) {
         clearSlots();
-        return;
+        return rooms.update(root, location, dt, lamps, slots);
       }
       root.worldToLocal(ahead).sub(location);
       const outdoor = activeOutdoorLevel(resolvedSchedule, stage, state?.urbanStageLighting);
@@ -688,9 +688,8 @@ export function createWorldLighting(
       initial = false;
       pointShadows.advance();
       syncLampRooms(slots, lamps);
-      for (let i = 0; i < slots.length; i += 1) {
-        const slot = slots[i]!;
-        updatePointSlot(slot, slot.ranked?.distance, outdoor, lightTime.value, blend, slotMap);
+      for (const slot of slots) {
+        updatePointSlot(slot, outdoor, lightTime.value, blend, resolvedSchedule, slotMap);
         if (slot.shadowSlot) {
           pointShadows.select(
             slot.light,
@@ -698,6 +697,7 @@ export function createWorldLighting(
           );
         }
       }
+      rooms.update(root, location, dt, lamps, slots);
     },
     bindWindows(part: THREE.Object3D, meshes?: readonly THREE.Mesh[]): () => void {
       if (chunks.has(part)) return () => controller.unbindWindows(part);

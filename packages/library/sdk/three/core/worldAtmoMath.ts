@@ -83,6 +83,8 @@ export interface ComputedWorldSunParams {
 }
 
 export interface ResolvedLightSchedule {
+  /** Adapted photometric scale at this daylight, shared with Bevy's EV100 9.7 reference. */
+  readonly luxPerUnit: number;
   /** Normalized emission schedule in [0, 1] driving lamps and windows (0 at noon, 1 at night). */
   readonly emissionLevel: number;
   /** Outdoor point-light level in [0, 1] (continuous across dusk, capped per stage policy). */
@@ -246,6 +248,7 @@ export function computeStageEmissionSchedule(
   const emissionLevel = isNight ? 1 : stage === 'noon' && daylight >= 1 ? 0 : clamp01(1 - daylight);
   const outdoorCap = urbanStageLighting ? tuning.outdoorUrbanNightLevel : tuning.outdoorNightLevel;
   return {
+    luxPerUnit: 996.76294 ** smooth01(1 / 3, 1, daylight),
     emissionLevel,
     outdoorLightLevel: emissionLevel * outdoorCap,
   };
