@@ -142,12 +142,13 @@ export type GrainTone =
     };
 
 /** Height field behind normals and roughness variation. */
-export interface GrainRelief {
-  readonly kernel: 'fbm' | 'voronoi' | 'strata' | 'fibers';
+export type GrainRelief = {
   readonly scale: number;
-  readonly octaves: number;
   readonly axis: 'u' | 'v' | 'both';
-}
+} & (
+  | { readonly kernel: 'fbm'; readonly octaves?: number }
+  | { readonly kernel: 'voronoi' | 'strata' | 'fibers' }
+);
 
 /** The one model surface representation every authored grain resource lowers into. */
 export interface GrainRecipe {

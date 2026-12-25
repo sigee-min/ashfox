@@ -84,6 +84,19 @@ const rig = <const F extends DeclSchema['fields']>(id: string, fields: F) =>
   schema(id, fields, 'rig');
 const surface = <const F extends DeclSchema['fields']>(id: string, fields: F) =>
   schema(id, fields, 'surface');
+const relief = surface('relief', {
+  scale: { ...amount(1, 64, true), optional: true },
+  axis: choices(['u', 'v', 'both'], 'invalid-grain'),
+});
+const grainReliefs = {
+  fbm: surface('fbm relief', {
+    ...relief.fields,
+    octaves: { ...amount(1, 4, true), optional: true },
+  }),
+  voronoi: relief,
+  strata: relief,
+  fibers: relief,
+};
 const motion = <const F extends DeclSchema['fields']>(id: string, fields: F) =>
   schema(id, fields, 'animation');
 export const geometrySchemas = deepFreeze(
@@ -241,13 +254,9 @@ export const modelSchemas = deepFreeze({
     }),
   },
   grainRelief: surface('grain relief', {
-    algorithm: choices(['fbm', 'voronoi', 'strata', 'fibers'], 'invalid-grain'),
+    algorithm: choices(Object.keys(grainReliefs) as (keyof typeof grainReliefs)[], 'invalid-grain'),
   }),
-  grainReliefFields: surface('relief field', {
-    scale: { ...amount(1, 64, true), optional: true },
-    octaves: { ...amount(1, 4, true), optional: true },
-    axis: choices(['u', 'v', 'both'], 'invalid-grain'),
-  }),
+  grainReliefs,
   tone: surface('tone', {
     mode: choices(['voxel', 'painterly'], 'invalid-tone'),
   }),

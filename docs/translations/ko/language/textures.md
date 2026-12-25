@@ -61,7 +61,7 @@ module finishes {
 | `tone cluster` | `cell`, `mid_cell`: 1–64 texel `vec3`; `mid_cell`은 중간 톤 texel의 덩어리 크기 |
 | `tone blur` | `radius`(0–2 texel `vec3`), `salt`, `cut`(0–1); 긴 축 방향으로 노이즈가 늘어남 |
 | `tone bands` | `cell`(1–64 texel `vec3`), `salt`, `cut`(0–0.5), 선택 `checker`; 축 크기가 다르면 방향이 생김 |
-| `relief fbm`, `voronoi`, `strata`, `fibers` | 선택 `scale`(1–64, 기본 1), `octaves`(1–4, 기본 3), `axis`(`u`, `v`, `both`, 기본 `u`) |
+| `relief fbm`, `voronoi`, `strata`, `fibers` | 선택 `scale`(1–64, 기본 1), `axis`(`u`, `v`, `both`, 기본 `u`). `octaves`(1–4, 기본 3)는 `fbm`에서만 지정할 수 있습니다. |
 | `normal_strength` | 0–1, 기본 0; 차트나 material 값이 우선 |
 
 각 부분은 선택이며 `salt`는 노이즈 흐름을 고릅니다. tone이 없으면 램프 단계가 바뀌지

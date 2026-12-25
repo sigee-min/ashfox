@@ -104,9 +104,14 @@ const readGrainTone = (reader: AssetReader): GrainTone => {
 const readGrainRelief = (reader: AssetReader): GrainRelief => {
   const { start, operation, values } = readGrainOperation(reader);
   const kernel = choice(reader, schemas.grainRelief, 'algorithm', operation);
-  const fields = readFields(reader, schemas.grainReliefFields, values, start.span, 'invalid-grain');
-  const { scale = 1, octaves = 3, axis = 'u' } = fields;
-  return { kernel, scale, octaves, axis };
+  const fields = readFields(
+    reader,
+    schemas.grainReliefs[kernel],
+    values,
+    start.span,
+    'invalid-grain',
+  );
+  return { kernel, scale: 1, axis: 'u', ...fields };
 };
 
 export const parseGrain = (reader: AssetReader, exported: boolean): AssetGrainDecl => {
