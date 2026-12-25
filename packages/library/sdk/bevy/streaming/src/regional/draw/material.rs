@@ -39,7 +39,7 @@ pub(crate) fn vertex_shader() -> Shader {
     )
 }
 
-const CREVICE: &str = include_str!("../../terrain_crevice.wgsl");
+const CREVICE: &str = include_str!("terrain_crevice.wgsl");
 
 pub(crate) fn terrain_shader() -> Shader {
     let wet = build_wet_kernel_wgsl();

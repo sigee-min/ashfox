@@ -57,8 +57,7 @@ use bevy::light::{
     GlobalAmbientLight, NotShadowCaster, PointLight,
 };
 use bevy::material::AlphaMode;
-use bevy::math::{Mat4, Quat, Vec3, Vec4};
-use bevy::mesh::{Indices, Mesh, Mesh3d, VertexAttributeValues};
+use bevy::math::{Quat, Vec3, Vec4};
 use bevy::pbr::gltf::standard_material_from_gltf_material;
 use bevy::pbr::{
     DistanceFog, Material, MaterialPlugin, MeshMaterial3d, ScreenSpaceTransmission,
@@ -153,100 +152,6 @@ pub enum AshfoxSurfaceClass {
     Standard,
 }
 
-/// Optional playable-region XZ cutout applied to `world_horizon` and horizon water meshes
-/// (matching Three.js `bindHorizonTiles` so coarse horizon proxy boxes never overlap loaded chunks).
-#[derive(Resource, Clone, Copy, Debug, PartialEq)]
-pub struct AshfoxHorizonClipBounds {
-    /// Minimum playable world X (m).
-    pub min_x: f32,
-    /// Maximum playable world X (m).
-    pub max_x: f32,
-    /// Minimum playable world Z (m).
-    pub min_z: f32,
-    /// Maximum playable world Z (m).
-    pub max_z: f32,
-}
-
-impl AshfoxHorizonClipBounds {
-    /// Builds symmetric playable bounds from world edge size in meters (`[-size/2, +size/2]`).
-    pub fn from_world_size(size_m: f32) -> Self {
-        let h = size_m.max(0.0) * 0.5;
-        Self {
-            min_x: -h,
-            max_x: h,
-            min_z: -h,
-            max_z: h,
-        }
-    }
-
-    fn contains_xz(&self, x: f32, z: f32) -> bool {
-        x > self.min_x && x < self.max_x && z > self.min_z && z < self.max_z
-    }
-}
-
-fn clip_horizon_mesh_in_place(
-    mesh: &mut Mesh,
-    world_xf: Mat4,
-    bounds: AshfoxHorizonClipBounds,
-) -> usize {
-    let Some(VertexAttributeValues::Float32x3(positions)) =
-        mesh.attribute(Mesh::ATTRIBUTE_POSITION)
-    else {
-        return 0;
-    };
-    let world_xz = |idx: usize| -> Option<(f32, f32)> {
-        let p = positions.get(idx)?;
-        let wp = world_xf.transform_point3(Vec3::from_array(*p));
-        Some((wp.x, wp.z))
-    };
-    let mut removed = 0usize;
-    let new_indices = match mesh.indices() {
-        Some(Indices::U32(idx)) => {
-            let mut kept = Vec::with_capacity(idx.len());
-            for tri in idx.as_chunks::<3>().0 {
-                let (Some((x0, z0)), Some((x1, z1)), Some((x2, z2))) = (
-                    world_xz(tri[0] as usize),
-                    world_xz(tri[1] as usize),
-                    world_xz(tri[2] as usize),
-                ) else {
-                    continue;
-                };
-                if bounds.contains_xz((x0 + x1 + x2) / 3.0, (z0 + z1 + z2) / 3.0) {
-                    removed += 1;
-                } else {
-                    kept.extend_from_slice(tri);
-                }
-            }
-            Some(Indices::U32(kept))
-        }
-        Some(Indices::U16(idx)) => {
-            let mut kept = Vec::with_capacity(idx.len());
-            for tri in idx.as_chunks::<3>().0 {
-                let (Some((x0, z0)), Some((x1, z1)), Some((x2, z2))) = (
-                    world_xz(tri[0] as usize),
-                    world_xz(tri[1] as usize),
-                    world_xz(tri[2] as usize),
-                ) else {
-                    continue;
-                };
-                if bounds.contains_xz((x0 + x1 + x2) / 3.0, (z0 + z1 + z2) / 3.0) {
-                    removed += 1;
-                } else {
-                    kept.extend_from_slice(tri);
-                }
-            }
-            Some(Indices::U16(kept))
-        }
-        None => None,
-    };
-    if removed > 0
-        && let Some(idx) = new_indices
-    {
-        mesh.insert_indices(idx);
-    }
-    removed
-}
-
 /// Classifies a glTF material name and alpha mode into its canonical Bevy material extension class.
 pub fn classify_surface_class(name: &str, alpha_mode: AlphaMode) -> AshfoxSurfaceClass {
     if name == "world_water" || name == "world_water_cascade" {
@@ -259,7 +164,6 @@ pub fn classify_surface_class(name: &str, alpha_mode: AlphaMode) -> AshfoxSurfac
         && alpha_mode == AlphaMode::Opaque
         && name != "world_voxel_terrain_pbr"
         && name != "world_leaf_block"
-        && name != "world_horizon"
         && !name.starts_with("world_scatter")
     {
         return AshfoxSurfaceClass::WetSolid;
@@ -308,21 +212,13 @@ impl AshfoxLookDiagnostics {
     }
 }
 
-const NO_SHADOW_ROLES: &[&str] = &[
-    "water",
-    "flora_ground",
-    "horizon",
-    "sky",
-    "vfx",
-    "canopy_mist",
-];
+const NO_SHADOW_ROLES: &[&str] = &["water", "flora_ground", "sky", "vfx", "canopy_mist"];
 const NO_SHADOW_MATERIALS: &[&str] = &[
     "world_water",
     "world_water_cascade",
     "world_flora_mask",
     "world_sky",
     "world_canopy",
-    "world_horizon",
 ];
 
 fn parse_node_extras_flags(
@@ -401,7 +297,7 @@ impl MaterialCacheKey {
     }
 }
 
-/// A water material belongs to one body of one world, not to the chunk file that drew it.
+/// A water material belongs to one body of one world.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 struct WaterCacheKey {
     world: AssetKey,
@@ -1424,7 +1320,6 @@ fn on_world_instance_ready(
     ready: On<WorldInstanceReady>,
     registry: Res<AshfoxLookRegistry>,
     wetness: Option<Res<AshfoxWetnessState>>,
-    horizon_clip: Option<Res<AshfoxHorizonClipBounds>>,
     roots: Query<(&AshfoxLookSceneRoot, Option<&AshfoxLayerArrays>), With<WorldAssetRoot>>,
     nodes: Query<(
         Option<&Children>,
@@ -1434,10 +1329,7 @@ fn on_world_instance_ready(
         Option<&GltfMaterialName>,
         Option<&MeshMaterial3d<StandardMaterial>>,
         Option<&GltfMaterialExtras>,
-        Option<&Mesh3d>,
-        Option<&Transform>,
     )>,
-    mut meshes: Option<ResMut<Assets<Mesh>>>,
     gltf_materials: Res<Assets<GltfMaterial>>,
     mut std_materials: ResMut<Assets<StandardMaterial>>,
     mut water_materials: ResMut<Assets<AshfoxWaterMaterial>>,
@@ -1457,12 +1349,8 @@ fn on_world_instance_ready(
     stats.readiness_events += 1;
     let gain = plan.emissive.stage_gain;
     let wet = wetness.map_or_else(AshfoxWetnessState::default, |w| *w);
-    // Stack carries (entity, inherited_cast_shadow, inherited_tier, inherited_no_shadow_role, inherited_is_horizon, parent_world_mat).
-    let mut stack: Vec<(Entity, Option<bool>, Option<u64>, bool, bool, Mat4)> =
-        vec![(ready.entity, None, None, false, false, Mat4::IDENTITY)];
-    while let Some((entity, parent_cast, parent_tier, parent_no_role, parent_horizon, parent_mat)) =
-        stack.pop()
-    {
+    let mut stack = vec![(ready.entity, None, None, false)];
+    while let Some((entity, parent_cast, parent_tier, parent_no_role)) = stack.pop() {
         let Ok((
             children,
             name_opt,
@@ -1471,19 +1359,14 @@ fn on_world_instance_ready(
             mat_name_opt,
             mat_comp_opt,
             mat_extra_opt,
-            mesh_opt,
-            xf_opt,
         )) = nodes.get(entity)
         else {
             continue;
         };
-        let world_mat = parent_mat * xf_opt.map_or(Mat4::IDENTITY, Transform::to_matrix);
         let name = name_opt.map(|n| n.as_str()).unwrap_or("");
         let (own_tier, own_cast, own_role) = parse_node_extras_flags(node_extra_opt);
         let eff_tier = own_tier.or(parent_tier);
         let eff_cast = own_cast.or(parent_cast);
-        let is_horizon =
-            parent_horizon || own_role.as_deref() == Some("horizon") || name.contains("_horizon");
         let eff_no_role = parent_no_role
             || own_role
                 .as_deref()
@@ -1497,18 +1380,6 @@ fn on_world_instance_ready(
             continue;
         }
         let mat_name = mat_name_opt.map(|n| n.0.as_str()).unwrap_or("");
-        if (is_horizon || mat_name == "world_horizon")
-            && let Some(bounds) = horizon_clip.as_deref()
-            && let Some(mesh3d) = mesh_opt
-            && let Some(ref mut mesh_assets) = meshes
-            && let Some(src_mesh) = mesh_assets.get(&mesh3d.0)
-        {
-            let mut cloned = src_mesh.clone();
-            if clip_horizon_mesh_in_place(&mut cloned, world_mat, *bounds) > 0 {
-                let new_handle = mesh_assets.add(cloned);
-                commands.entity(entity).insert(Mesh3d(new_handle));
-            }
-        }
         let alpha_for_shadow = if let Some(src) = gltf_src_opt {
             gltf_materials
                 .get(&src.0)
@@ -1522,7 +1393,6 @@ fn on_world_instance_ready(
         };
         let suppress_shadow = eff_cast == Some(false)
             || eff_no_role
-            || eff_tier == Some(2)
             || NO_SHADOW_MATERIALS.contains(&mat_name)
             || matches!(
                 alpha_for_shadow,
@@ -1745,14 +1615,7 @@ fn on_world_instance_ready(
         }
         if let Some(children) = children {
             for &child in children.iter() {
-                stack.push((
-                    child,
-                    eff_cast,
-                    eff_tier,
-                    eff_no_role,
-                    is_horizon,
-                    world_mat,
-                ));
+                stack.push((child, eff_cast, eff_tier, eff_no_role));
             }
         }
     }
