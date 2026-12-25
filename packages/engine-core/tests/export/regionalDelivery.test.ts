@@ -44,6 +44,7 @@ import {
   NEAR,
   deliveryWorld,
   ready,
+  MAST_LAMPS,
 } from '../support/regionaldelivery';
 
 /** What a regional world delivers, and how the runtime reads and streams it (#3720). */
@@ -593,6 +594,19 @@ const run = async (): Promise<void> => {
   const { pack, input, plan, scene, world } = deliveryWorld();
   // One module may hold records beside forwarded exports.
   assert.equal(createRecordScope(['a/kit.ashfox'], () => KIT).records.all('surface').length, 1);
+  // A lamp out of doors stays where it burns, however many share its bin.
+  const masts = (file: string) => gridOf(file === 'a/kiln.ashfox' ? 'a/mast.ashfox' : file);
+  const mast = delivery.resolveRegionalScene(input, plan, {
+    scope,
+    read: access.read,
+    gridOf: masts,
+  });
+  const heights = mast.designs.get('kit.hall')!.lights!.map(({ position }) => position[1]);
+  assert.deepEqual(
+    heights.sort((a, b) => a - b),
+    MAST_LAMPS.map((y) => y + 0.5),
+    'outside lamps',
+  );
   // A stated water setting overrides the preset of the body; an unstated one leaves it.
   const clear = { ...input, water: { clarity: 0.2, flowSpeed: 2 } };
   const resolved = delivery.resolveRegionalScene(clear, plan, { scope, read: access.read, gridOf });

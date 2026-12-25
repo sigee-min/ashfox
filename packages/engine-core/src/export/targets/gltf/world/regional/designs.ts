@@ -33,8 +33,9 @@ type Point = readonly [number, number, number];
 const LAMP_COLOUR = '#ffd28a';
 
 /**
- * Lights of a grid as its own frame has them, merged where many glow close together. A lamp in
- * an enclosed room keeps that room; one in no room, or on a porch, is an outside lamp.
+ * Lights of a grid as its own frame has them. A lamp in an enclosed room keeps that room and is
+ * merged where many glow close together in it; one in no room, or on a porch, is an outside lamp
+ * and stays where it burns.
  */
 const gridLights = (grid: StructureGrid, found: readonly PlayableLight[]): RegionalLight[] => {
   if (found.length === 0) return [];
@@ -49,7 +50,10 @@ const gridLights = (grid: StructureGrid, found: readonly PlayableLight[]): Regio
     const shared = { id, sourceKind: 'building' as const, fixture, position, color };
     return { ...shared, intensity, radius, ...effects, ...(room ? { enclosure: room } : {}) };
   });
-  return clusterWorldLights(lights).map((light) => ({
+  const rooms = clusterWorldLights(lights.filter((light) => light.enclosure));
+  const outside = lights.filter((light) => !light.enclosure);
+  // A pass that merges nothing puts both into the one canonical order.
+  return clusterWorldLights([...rooms, ...outside], { maxPerGroup: Infinity }).map((light) => ({
     ...light,
     sourceKind: 'building',
     when: !light.enclosure ? 'night' : light.position[1] < 0 ? 'basement' : 'interior',
