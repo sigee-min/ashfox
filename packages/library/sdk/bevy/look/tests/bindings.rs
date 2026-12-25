@@ -33,6 +33,26 @@ fn plan_math_stages_zero_vs_missing_and_invalid() {
         "room":"hall","color":"#ffffff","intensity":1,"radius":4}]}}"##;
     let error = pr("w", bad, Some(Noon)).unwrap_err();
     assert!(error.to_string().contains("orphan"));
+    let cube = |side: f64, intensity: f64, count| {
+        let lamps: Vec<_> = (0..count).map(|i| serde_json::json!({
+            "id":format!("lamp-{i}"),"position":[0,0,0],"room":"hall","color":"#ffffff",
+            "intensity":intensity,"radius":4,"enclosure":{"min":[0,0,0],"max":[side,side,side]}
+        })).collect();
+        let mut scene: Value = serde_json::from_str(ATMO).unwrap();
+        scene["worldState"]["interiorLights"] = lamps.into();
+        pr("w", scene.to_string().as_bytes(), Some(Noon))
+    };
+    for side in [1e39, 1e20, 1e-25, 1e-20] {
+        assert!(
+            matches!(cube(side, 1., 1), Err(LookError::UnresolvedRoom(id)) if id == "lamp-0"),
+            "{side}"
+        );
+    }
+    assert_eq!(cube(2., 1., 1).unwrap().lights.len(), 1);
+    // Positive subnormal area still meters darkness, but unit power overflows.
+    assert!(cube(1e-20, 0., 1).is_ok());
+    assert!(cube(2., 1e37, 1).is_ok());
+    assert!(matches!(cube(2., 1e37, 3), Err(LookError::UnresolvedRoom(id)) if id == "lamp-1"));
     let sx = (sun_direction_from_angles(90.0, 0.0) - DVec3::X).length();
     let sy = (sun_direction_from_angles(0.0, 90.0) - DVec3::Y).length();
     let [l0, l1, l2] = [0, 128, 255].map(srgb_byte_to_linear);
@@ -637,6 +657,16 @@ fn water_attenuates_the_bed_once_per_channel() {
     );
 
     a.world_mut().despawn(room);
+    use bevy::camera::Exposure;
+    let meter = a
+        .world_mut()
+        .spawn((
+            ashfox_bevy_look::render::AshfoxLookCamera { key: key.clone() },
+            GlobalTransform::from_xyz(0., 1., 0.),
+            Exposure::default(),
+            Msaa::Off,
+        ))
+        .id();
     let [off, steady, flicker, pair] = [(0, 0., 1), (1800, 0., 1), (1800, 1., 1), (1800, 0., 2)]
         .map(|(intensity, flicker, count)| {
             let mut scene: Value = serde_json::from_str(ATMO).unwrap();
@@ -650,6 +680,14 @@ fn water_attenuates_the_bed_once_per_channel() {
                 })
                 .collect();
             scene["worldState"]["interiorLights"] = lamps.into();
+            if count == 2 {
+                let mut invalid = scene.clone();
+                invalid["worldState"]["interiorLights"][1]["enclosure"]["max"][0] = 1e39.into();
+                assert!(
+                    matches!(pr("room", invalid.to_string().as_bytes(), Some(Noon)),
+                    Err(LookError::UnresolvedRoom(id)) if id == "1")
+                );
+            }
             let plan = pr("room", scene.to_string().as_bytes(), Some(Noon)).unwrap();
             a.world_mut().resource_mut::<AshfoxLookRegistry>().set(plan);
             shot(&mut a).z
@@ -662,16 +700,6 @@ fn water_attenuates_the_bed_once_per_channel() {
         "{off} {steady} {flicker} {pair}"
     );
 
-    use bevy::camera::Exposure;
-    let meter = a
-        .world_mut()
-        .spawn((
-            ashfox_bevy_look::render::AshfoxLookCamera { key: key.clone() },
-            GlobalTransform::from_xyz(0., 1., 0.),
-            Exposure::default(),
-            Msaa::Off,
-        ))
-        .id();
     a.insert_resource(ManualDuration(std::time::Duration::from_millis(200)));
     (0..20).for_each(|_| a.update());
     let w = a.world();

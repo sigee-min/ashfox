@@ -2,8 +2,8 @@
 //! placement and floating origin have been resolved by Bevy.
 
 use crate::{
-    AshfoxLookPlan, AshfoxLookRegistry, BASE_EXPOSURE_LINEAR_SCALE, linear_rgb_to_luma,
-    parse_hex_srgb, render::AshfoxLookCamera, srgb_bytes_to_linear,
+    AshfoxLookPlan, AshfoxLookRegistry, BASE_EXPOSURE_LINEAR_SCALE, RoomSurfaces, parse_hex_srgb,
+    render::AshfoxLookCamera, srgb_bytes_to_linear,
 };
 use ashfox_bevy_foundation::{
     AssetKey,
@@ -144,6 +144,9 @@ impl RoomLighting {
         for room in &self.rooms {
             let [min, max] = self.bounds(at, room.clear);
             let mut receiver = Receiver::new(rows, min, max);
+            let mut surfaces = RoomSurfaces::new(max - min);
+            let mut incoming = Vec3::ZERO;
+            let mut flux = Vec3::ZERO;
             for &b in &room.occluders {
                 rows.extend(self.bounds(at, b).map(|p| p.extend(0.)));
             }
@@ -163,9 +166,9 @@ impl RoomLighting {
                     let normal = if reverse { -dir } else { dir };
                     let area = o.clear_area as f32 * self.scale * self.scale / 256.;
                     if normal.y < 0. {
-                        receiver.floor -= area;
+                        surfaces.floor -= area;
                     } else {
-                        receiver.enclosure -= area;
+                        surfaces.enclosure -= area;
                     }
                     let outside = other == "exterior";
                     let tr = transmission(&o.kind);
@@ -173,9 +176,9 @@ impl RoomLighting {
                         // Flux at the aperture plane. The direct beam also has to
                         // pass the wall reveal and the native shadow map.
                         let cos = normal.dot(plan.sun.direction_to_sun.as_vec3()).max(0.);
-                        receiver.incoming += Vec3::from_array(plan.sun.linear_rgb)
+                        incoming += Vec3::from_array(plan.sun.linear_rgb)
                             * (plan.sun.illuminance_lux * tr * cos * area);
-                        receiver.flux += sky(plan) * (tr * PI * area);
+                        flux += sky(plan) * (tr * PI * area);
                         sky(plan) * tr
                     } else {
                         let Some(next) = self.rooms.iter().find(|r| &r.id == other) else {
@@ -183,7 +186,7 @@ impl RoomLighting {
                         };
                         self.incident(next, at, (a + b) * 0.5, plan)
                     };
-                    receiver.incoming += radiance * (area * PI);
+                    incoming += radiance * (area * PI);
                     rows.extend([
                         a.extend(area),
                         b.extend(o.blockers.len() as f32),
@@ -195,10 +198,13 @@ impl RoomLighting {
                     }
                 }
             }
-            let lamps = self
-                .lamps(room, plan, at)
-                .map(|(point, power, l)| (point.extend(l.radius), power.extend(l.flicker)));
-            receiver.finish(rows, plan, lamps);
+            let first = rows.len();
+            for (point, power, l) in self.lamps(room, plan, at) {
+                flux += power * (4. * PI);
+                rows.extend([point.extend(l.radius), power.extend(l.flicker)]);
+            }
+            let indirect = incoming / (surfaces.area * PI);
+            receiver.finish(rows, plan, first, surfaces.diffuse(flux), indirect);
         }
     }
 }
@@ -208,51 +214,27 @@ impl RoomLighting {
 struct Receiver {
     start: usize,
     portals: usize,
-    surfaces: f32,
-    floor: f32,
-    enclosure: f32,
-    incoming: Vec3,
-    flux: Vec3,
 }
 
 impl Receiver {
     fn new(rows: &mut Vec<Vec4>, min: Vec3, max: Vec3) -> Self {
-        let size = max - min;
-        let surfaces = 2. * (size.x * size.y + size.z * (size.x + size.y));
-        let floor = size.x * size.z;
         let start = rows.len();
         rows.extend([min.extend(0.), max.extend(0.), Vec4::ZERO, Vec4::ZERO]);
         Self {
             start,
             portals: rows.len(),
-            surfaces,
-            floor,
-            enclosure: surfaces - floor,
-            incoming: Vec3::ZERO,
-            flux: Vec3::ZERO,
         }
     }
 
     fn finish(
-        mut self,
-        rows: &mut Vec<Vec4>,
+        self,
+        rows: &mut [Vec4],
         plan: &AshfoxLookPlan,
-        lamps: impl Iterator<Item = (Vec4, Vec4)>,
+        first: usize,
+        (gain, illuminance): (f32, f32),
+        indirect: Vec3,
     ) {
-        let first = rows.len();
-        // Meter diffuse sky and switched lights, excluding the sun patch.
-        for (lamp, power) in lamps {
-            self.flux += power.truncate() * (4. * PI);
-            rows.extend([lamp, power]);
-        }
-        // Openings let flux escape. Sum repeated diffuse returns using
-        // plaster walls/ceilings and a timber floor.
-        let reflectance =
-            (0.45 * self.enclosure.max(0.) + 0.30 * self.floor.max(0.)) / self.surfaces;
-        let gain = (1. - reflectance).recip();
         let albedo = Vec3::from_array(plan.environment.ground_bounce_linear) * gain;
-        let illuminance = linear_rgb_to_luma(self.flux.to_array()) * gain / self.surfaces;
-        let indirect = self.incoming / (self.surfaces * PI);
         rows[self.start].w = rows.len() as f32;
         rows[self.start + 1].w = self.portals as f32;
         rows[self.start + 2] = albedo.extend(first as f32);
@@ -284,30 +266,6 @@ struct Field {
 }
 
 impl Field {
-    // A manifest can put several lamps in the same sealed volume. Keep a
-    // single record even while the stage has all of its sources switched off.
-    fn enclosures(&mut self, plan: &AshfoxLookPlan) {
-        for (index, lamp) in plan.lights.iter().enumerate() {
-            let Some(b) = lamp.enclosure else { continue };
-            if plan.lights[..index].iter().any(|l| l.enclosure == Some(b)) {
-                continue;
-            }
-            let [min, max] = [b.min, b.max].map(|v| Vec3::from_array(v.map(|x| x as f32)));
-            let receiver = Receiver::new(&mut self.rows, min, max);
-            let lamps = plan.lights[index..]
-                .iter()
-                .filter(|l| l.enclosure == Some(b) && l.intensity_lumens > 0. && l.range_m > 0.)
-                .map(|l| {
-                    let power = Vec3::from_array(l.color_linear) * (l.intensity_lumens / (4. * PI));
-                    (
-                        Vec3::from_array(l.position).extend(l.range_m),
-                        power.extend(l.flicker),
-                    )
-                });
-            receiver.finish(&mut self.rows, plan, lamps);
-        }
-    }
-
     fn upload(&mut self, images: &mut Assets<Image>) {
         if self.rows.is_empty() {
             self.image = None;
@@ -394,7 +352,18 @@ impl RoomBindings<'_, '_> {
                 for (rooms, at) in placed {
                     rooms.write(&at, plan, &mut field.rows);
                 }
-                field.enclosures(plan);
+                for room in &plan.sealed_rooms {
+                    let receiver = Receiver::new(&mut field.rows, room.min, room.max);
+                    let first = field.rows.len();
+                    field.rows.extend_from_slice(&room.lamps);
+                    receiver.finish(
+                        &mut field.rows,
+                        plan,
+                        first,
+                        (room.gain, room.illuminance),
+                        Vec3::ZERO,
+                    );
+                }
                 field.revision = plan.revision;
                 field.placements = count;
                 field.upload(&mut self.images);

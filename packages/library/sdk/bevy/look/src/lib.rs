@@ -75,7 +75,7 @@ use ashfox_bevy_foundation::{AssetKey, configure_ashfox_sets};
 use bevy::app::{App, Plugin};
 use bevy::ecs::component::Component;
 use bevy::ecs::resource::Resource;
-use bevy::math::{DVec3, Vec3};
+use bevy::math::{DVec3, Vec3, Vec4};
 use bevy::platform::collections::HashMap;
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
@@ -1043,6 +1043,88 @@ impl Default for BloomPlan {
     }
 }
 
+struct RoomSurfaces {
+    area: f32,
+    floor: f32,
+    enclosure: f32,
+}
+
+impl RoomSurfaces {
+    fn new(size: Vec3) -> Self {
+        let area = 2. * (size.x * size.y + size.z * (size.x + size.y));
+        let floor = size.x * size.z;
+        Self {
+            area,
+            floor,
+            enclosure: area - floor,
+        }
+    }
+
+    // Openings let flux escape. Sum repeated diffuse returns using
+    // plaster walls/ceilings and a timber floor.
+    fn diffuse(&self, flux: Vec3) -> (f32, f32) {
+        let reflectance = (0.45 * self.enclosure.max(0.) + 0.30 * self.floor.max(0.)) / self.area;
+        let gain = (1. - reflectance).recip();
+        (gain, linear_rgb_to_luma(flux.to_array()) * gain / self.area)
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+struct SealedRoom {
+    min: Vec3,
+    max: Vec3,
+    gain: f32,
+    illuminance: f32,
+    lamps: Vec<Vec4>,
+}
+
+fn sealed_rooms(lights: &[LookLightPlan]) -> Result<Vec<SealedRoom>, LookError> {
+    use std::f32::consts::PI;
+    let mut rooms = Vec::new();
+    for (index, lamp) in lights.iter().enumerate() {
+        let Some(b) = lamp.enclosure else { continue };
+        if lights[..index].iter().any(|l| l.enclosure == Some(b)) {
+            continue;
+        }
+        let [min, max] = [b.min, b.max].map(|v| Vec3::from_array(v.map(|x| x as f32)));
+        let surfaces = RoomSurfaces::new(max - min);
+        if !min.is_finite()
+            || !max.is_finite()
+            || !min.cmplt(max).all()
+            || !surfaces.area.is_finite()
+            || surfaces.area <= 0.
+        {
+            return Err(LookError::UnresolvedRoom(lamp.id.clone()));
+        }
+        // Keep the receiver even when every lamp is switched off.
+        let mut flux = Vec3::ZERO;
+        let mut lamps = Vec::new();
+        let (mut gain, mut illuminance) = surfaces.diffuse(flux);
+        for l in lights[index..].iter().filter(|l| l.enclosure == Some(b)) {
+            if l.intensity_lumens > 0. && l.range_m > 0. {
+                let power = Vec3::from_array(l.color_linear) * (l.intensity_lumens / (4. * PI));
+                flux += power * (4. * PI);
+                lamps.extend([
+                    Vec3::from_array(l.position).extend(l.range_m),
+                    power.extend(l.flicker),
+                ]);
+                (gain, illuminance) = surfaces.diffuse(flux);
+            }
+            if !illuminance.is_finite() || illuminance < 0. {
+                return Err(LookError::UnresolvedRoom(l.id.clone()));
+            }
+        }
+        rooms.push(SealedRoom {
+            min,
+            max,
+            gain,
+            illuminance,
+            lamps,
+        });
+    }
+    Ok(rooms)
+}
+
 /// Default active point-light budget matching `LOOK_QUALITY_TIERS.balanced.maxPointLights`.
 pub const BALANCED_MAX_POINT_LIGHTS: usize = 16;
 /// Default shadow-casting point-light budget matching `LOOK_QUALITY_TIERS.balanced.shadowedPointLights`.
@@ -1082,6 +1164,7 @@ pub struct AshfoxLookPlan {
     pub sky_reflection: [[f32; 3]; 2],
     /// Resolved local point lights for the active stage schedule.
     pub lights: Vec<LookLightPlan>,
+    sealed_rooms: Vec<SealedRoom>,
     /// Active point-light budget from `LOOK_QUALITY_TIERS` (`spec/look.ts`).
     pub max_point_lights: usize,
     /// Shadow-casting point-light budget from `LOOK_QUALITY_TIERS` (`spec/look.ts`).
@@ -1729,9 +1812,6 @@ fn build_plan(
             // Regional emitters belong to their placement. A standalone room
             // name cannot identify one, even if a placement is currently loaded.
             match l.enclosure {
-                Some(b) if (0..3).any(|i| b.min[i] as f32 >= b.max[i] as f32) => {
-                    return Err(LookError::UnresolvedRoom(l.id.clone()));
-                }
                 None if level <= 0. || l.intensity <= 0. || l.radius <= 0. => continue,
                 None if l.room.is_some() => return Err(LookError::UnresolvedRoom(l.id.clone())),
                 _ => {}
@@ -1803,6 +1883,7 @@ fn build_plan(
         grade: inputs.grade,
         sky_reflection: [[0.0, 0.08, -1.0], [0.0, 1.0, 0.0]].map(|d| eval_physical_sky(d, &sky)),
         sky,
+        sealed_rooms: sealed_rooms(&lights)?,
         lights,
         max_point_lights: BALANCED_MAX_POINT_LIGHTS,
         shadowed_point_lights: BALANCED_SHADOWED_POINT_LIGHTS,
