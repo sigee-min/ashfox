@@ -103,28 +103,28 @@ module fixtures {
     roughness = { base = 0.43; from_height = -0.1; };
   }
   export design block_copper_block : surface_texture {
-    contrast = 1; size = 32px; seed = 384; relief = 0.02125; metallic = 0.9;
+    contrast = 1; size = 32px; seed = 384; relief = 0.004; metallic = 0.9;
     ramp = [#904324, #a45738, #b86b4c];
     layers = [{ kernel = fibers; scale = 8; amount = 0.6; }];
-    roughness = { base = 0.218; from_height = -0.1; };
+    roughness = { base = 0.82; from_height = -0.04; };
   }
   export design block_oxidized_copper : surface_texture {
-    contrast = 1; size = 32px; seed = 385; relief = 0.0225; metallic = 0.2;
+    contrast = 1; size = 32px; seed = 385; relief = 0.012; metallic = 0.2;
     ramp = [#2d6e5d, #418271, #559685];
     layers = [{ kernel = fibers; scale = 8; amount = 0.6; }];
-    roughness = { base = 0.699; from_height = -0.1; };
+    roughness = { base = 0.85; from_height = -0.04; };
   }
   export design block_exposed_copper : surface_texture {
-    contrast = 1; size = 32px; seed = 386; relief = 0.02125; metallic = 0.78;
+    contrast = 1; size = 32px; seed = 386; relief = 0.006; metallic = 0.78;
     ramp = [#79452b, #8d593f, #a16d53];
     layers = [{ kernel = fibers; scale = 8; amount = 0.6; }];
-    roughness = { base = 0.377; from_height = -0.1; };
+    roughness = { base = 0.83; from_height = -0.04; };
   }
   export design block_weathered_copper : surface_texture {
-    contrast = 1; size = 32px; seed = 387; relief = 0.0225; metallic = 0.45;
+    contrast = 1; size = 32px; seed = 387; relief = 0.009; metallic = 0.45;
     ramp = [#476e58, #5b826c, #6f9680];
     layers = [{ kernel = fibers; scale = 8; amount = 0.6; }];
-    roughness = { base = 0.559; from_height = -0.1; };
+    roughness = { base = 0.84; from_height = -0.04; };
   }
   export design block_iron_flue : surface_texture {
     contrast = 1; size = 32px; seed = 388; relief = 0.02375; metallic = 0.74;
