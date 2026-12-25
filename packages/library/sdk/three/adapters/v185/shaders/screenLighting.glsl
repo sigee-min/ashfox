@@ -263,6 +263,10 @@ void main() {
           resolvedRays += 1.0;
         } else if (hSt == 2) {
           vec3 rad = ashfoxShadeVoxelRayHit(hAlb, hEm, hN, sunWorldDir, uAshfoxRaySunColor);
+          // A hit inside the receiver's 1 m footprint can be the next cell of the
+          // same stair. Keep occlusion and emission, but only gather reflected light
+          // as the two cells separate along the receiver normal.
+          rad = mix(hEm, rad, smoothstep(0.5, 1.0, hDist * cosT));
           float att = 1.0 / (1.0 + hDist * hDist * 0.16);
           float reachFade = 1.0 - smoothstep(giReach * 0.55, giReach, hDist);
           // Cosine-weighted PDF: misses contribute 0, so normalize by total resolved rays.
