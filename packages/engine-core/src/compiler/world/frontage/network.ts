@@ -52,6 +52,7 @@ import type {
   PathInput,
   PathRank,
   StreetClass,
+  UsableGrid,
   WalkCell,
 } from './types';
 
@@ -87,6 +88,8 @@ export interface Network {
   readonly plazas: readonly PlacedPlaza[];
   readonly streets: readonly Street[];
   readonly mainId: string | null;
+  /** The stretches the author wrote; the others were grown off them. */
+  readonly authored: readonly Street[];
 }
 
 /** A lot that stands: whose it is and the ground it takes. */
@@ -112,6 +115,8 @@ interface Ctx {
   ground: Ground;
   readonly places: Places;
   claims: Claims;
+  /** Ground of lots that no street grown from now on may take. */
+  reserved: readonly Bounds2[];
   /** Routes found before, by path and ends; dropped where a new street comes near. */
   readonly routes: Map<string, Tried>;
   readonly streets: Street[];
@@ -127,13 +132,22 @@ const unusable = (pathId: string): FrontageError =>
 const span = (a: Cell2, b: Cell2) => Math.abs(a.x - b.x) + Math.abs(a.z - b.z);
 const reachOfZone = ({ comp }: Ctx) => comp.maxX - comp.minX + comp.maxZ - comp.minZ;
 
-/** Marks what of `b` lies in the grid as held. */
-const hold = (ctx: Ctx, b: Bounds2): void => {
-  const { grid } = ctx.input;
+/** Writes `value` to the cells of `b` that lie in the grid. */
+const mark = (grid: UsableGrid, mask: Uint8Array, b: Bounds2, value: number): void => {
   const [x0, x1] = [Math.max(b.minX, grid.minX), Math.min(b.maxX, grid.minX + grid.sizeX - 1)];
   const last = Math.min(b.maxZ, grid.minZ + grid.sizeZ - 1);
   for (let z = Math.max(b.minZ, grid.minZ); z <= last && x0 <= x1; z += 1)
-    ctx.claims.held.fill(1, gridIndex(grid, x0, z), gridIndex(grid, x1, z) + 1);
+    mask.fill(value, gridIndex(grid, x0, z), gridIndex(grid, x1, z) + 1);
+};
+
+const hold = (ctx: Ctx, b: Bounds2): void => mark(ctx.input.grid, ctx.claims.held, b, 1);
+
+/** The ground with no way over `boxes`. */
+const barred = (grid: UsableGrid, boxes: readonly Bounds2[]): UsableGrid => {
+  if (boxes.length === 0) return grid;
+  const usable = Uint8Array.from(grid.usable);
+  for (const box of boxes) mark(grid, usable, box, 0);
+  return { ...grid, usable };
 };
 
 /** Takes the ground of counted houses, and counts them as found. */
@@ -183,7 +197,7 @@ const recount = (ctx: Ctx): void => {
 const restamp = (ctx: Ctx): void => {
   const bends = ctx.paths.map((path) => path.street.bend);
   const margin = Math.max(0, ...ctx.paths.map((path) => sideOf(path.street)));
-  const grid = streetGround(ctx.input.grid, ctx.placed, margin);
+  const grid = barred(streetGround(ctx.input.grid, ctx.placed, margin), ctx.reserved);
   ctx.spent.routes += ctx.ws.spent.routes;
   ctx.spent.expansions += ctx.ws.spent.expansions;
   ctx.ws = createRouterWorkspace(grid, ctx.cutFill, ctx.spacing, Math.max(1, ...bends));
@@ -677,6 +691,11 @@ export interface Builder {
     standing: readonly Standing[],
     unplaced?: string,
   ) => boolean;
+  /**
+   * Bars streets grown from now on from the ground of these lots, and from the bands beside their
+   * houses.
+   */
+  readonly reserve: (lots: readonly Standing[]) => void;
   /** Takes the last grown stretch back for good; false when there is none left to take. */
   readonly retreat: () => boolean;
   /** Joins the zone's share of dead ends to other streets; returns how to undo it. */
@@ -725,6 +744,7 @@ export const solveNetwork = (
     grown: [],
     places,
     routes: new Map(),
+    reserved: [],
     banned: new Set<string>(),
     spent: { routes: 0, expansions: 0 },
     spacing,
@@ -744,6 +764,15 @@ export const solveNetwork = (
     const length = lengthFor(ctx, path);
     const best = bestStretch(ctx, path, stations(ctx, path.street), length, false);
     return best !== null && keep(ctx, path.id, path, best.cells, [best.cells], true, best.key);
+  };
+  const reserve = (lots: readonly Standing[]): void => {
+    if (lots.length === 0) return;
+    const margin = Math.max(0, ...paths.map((path) => sideOf(path.street)));
+    ctx.reserved = lots.flatMap(({ bounds, footprintBounds: f }) => {
+      const beside = { minX: f.minX - margin, minZ: f.minZ - margin };
+      return [bounds, { ...beside, maxX: f.maxX + margin, maxZ: f.maxZ + margin }];
+    });
+    restamp(ctx);
   };
   const retreat = (): boolean => {
     if (ctx.streets.length <= declared) return false;
@@ -767,13 +796,14 @@ export const solveNetwork = (
     plazas: plazaRes.placed,
     streets: ctx.streets.slice(),
     mainId: main?.id ?? null,
+    authored: ctx.streets.slice(0, declared),
   });
   const spent = () => ({
     routes: ctx.spent.routes + ctx.ws.spent.routes,
     expansions: ctx.spent.expansions + ctx.ws.spent.expansions,
     stretches: ctx.streets.length,
   });
-  return { ok: true, builder: { network, spent, grow, retreat, close } };
+  return { ok: true, builder: { network, spent, grow, reserve, retreat, close } };
 };
 
 /** Cardinal walking distance over public ground from the first cell of the first street. */

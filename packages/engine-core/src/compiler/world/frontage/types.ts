@@ -305,6 +305,11 @@ export type FrontageResult =
         readonly expansions: number;
         readonly stretches: number;
       };
+      /**
+       * The lots that name a front and stand on an extension of it, since what the author wrote of
+       * it is full; else absent.
+       */
+      readonly extended?: readonly { readonly sourceId: string; readonly count: number }[];
       /** Plazas that stand off their declared center, by how much, in ID order; else absent. */
       readonly movedPlazas?: readonly {
         readonly id: string;

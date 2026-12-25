@@ -250,6 +250,20 @@ const frontageFailure = (
   });
 };
 
+/** What the author hears of the houses that name a front and stand on an extension of it. */
+export const extensionNotes = (
+  blocks: readonly WorldBlockIntent<'place'>[],
+  { extended = [] }: LotPlan['frontage'],
+): string[] =>
+  blocks.flatMap(({ symbol, front, count }) => {
+    const off = extended.reduce(
+      (sum, entry) => sum + (placeOf(entry.sourceId).symbol === symbol ? entry.count : 0),
+      0,
+    );
+    if (off === 0) return [];
+    return `${off} of ${count} houses of "${symbol}" stand on an extension of "${front}": what is written of it is full`;
+  });
+
 const porchesOf = (sites: readonly SitedLot[]): LotPlan['porches'] =>
   sites.flatMap((site) =>
     site.doors.flatMap((port) =>

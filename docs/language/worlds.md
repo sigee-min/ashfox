@@ -110,7 +110,9 @@ Structures.
 - `in`: the zone.
 - `use`: one structure, or a list that takes turns.
 - `count`: an exact number. The plan fails if they do not all fit.
-- `front`: the path or plaza the doors face.
+- `front`: the path or plaza the doors face. These structures take their places on the path as you
+  wrote it, from one end to the other, before the planner lengthens it. Only when that is full do
+  they stand on an added stretch, and the build warns you how many do.
 - `support`: `land`, `shore` or `water`. A `shore` structure stands partly over water.
 
 Every outside door gets a walk to the street; a structure without one is only placed.

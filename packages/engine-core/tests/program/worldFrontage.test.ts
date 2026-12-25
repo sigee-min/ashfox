@@ -568,6 +568,28 @@ for (const [grid, input, barred] of [
   const layout = r.ok ? undefined : r.error.layout;
   assert.ok(layout && layout.stand < layout.asked && layout[barred] > 0, barred);
 }
+/**
+ * A house that names a front takes the stretch the author wrote before any other house does, and
+ * keeps it while the street grows; how many stand on extensions is told.
+ */
+const fronted = (count: number) => {
+  const big = { ...lots(2, undefined, 7, 5)[0]!, sourceId: 'big' };
+  const paths = [path('m', 'central', 'pW', 'pE')];
+  const input = of('medium', { ...ends, paths, placements: [...lots(count, 'm'), big] });
+  const r = F.solveFrontage({ ...input, grid: wide });
+  assert.ok(r.ok, r.ok ? '' : r.error.constraint);
+  const own = houses(r).filter((l) => l.sourceId === 'u');
+  const off = r.extended?.find((e) => e.sourceId === 'u')?.count ?? 0;
+  const written = own.filter((l) => Math.abs(l.entryCell.x) <= 14 && Math.abs(l.entryCell.z) <= 12);
+  return { off, written: written.map((l) => box(l.bounds)) };
+};
+const [few, many] = [fronted(2), fronted(10)];
+assert.equal(few.off, 0);
+assert.ok(many.off > 0 && many.written.length === 10 - many.off, 'the rest is told');
+assert.ok(
+  few.written.every((b) => many.written.includes(b)),
+  'growth leaves them standing',
+);
 /** Every dead end joins another street when the zone says so. */
 const looped = of('medium', { ...town, paths: branches });
 const stretches = [0, 1].map((loops) => {

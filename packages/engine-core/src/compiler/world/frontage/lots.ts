@@ -18,6 +18,7 @@ import {
   coverAt,
   crossOffsets,
   fail,
+  forEachStreetCell,
   gridIndex,
   inGrid,
   isCardinal,
@@ -617,19 +618,33 @@ const recordLot = (v: Candidate, slot: Slot, seed: number, sourceId: string): So
     : { ...v, ...named, frontageId: slot.anchor.id!, frontPathId: slot.owner! };
 };
 
+/** Whether a slot is on what the author wrote: a square, or a stretch that was not grown. */
+const writtenBy = ({ authored, plazas }: Network): ((slot: Slot) => boolean) => {
+  const wrote = new Set<string>();
+  for (const { pathId, width, pieces } of authored) {
+    const { lo, hi } = crossOffsets(width);
+    for (const piece of pieces)
+      forEachStreetCell(piece, lo, hi, (x, z) => void wrote.add(`${pathId} ${x},${z}`));
+  }
+  const squares = new Set(plazas.map((plaza) => plaza.id));
+  return ({ anchor, owner }) =>
+    squares.has(owner!) || wrote.has(`${owner} ${anchor.x},${anchor.z}`);
+};
+
 /**
  * Outwards from the root: on land one house beside the last, gaps kept by the curve; a shore or
  * water lot with a free cell between houses. Rows stand beside straight frontage, and across a
- * bend only when that is not enough.
+ * bend only when that is not enough. `stood` are lots of the request that stand already.
  */
 const placeRequest = (
   ctx: LotCtx,
   input: FrontageInput,
   req: LotRequest,
   slots: readonly Slot[],
+  stood: readonly SolvedLot[],
 ): { ok: true; lots: SolvedLot[] } | { ok: false; error: FrontageError; lots: SolvedLot[] } => {
   const { seed } = input;
-  const lots: SolvedLot[] = [];
+  const lots = stood.slice();
   const needGap = !onLand(req);
   const shape = shapeKey(req);
   const failed = ctx.failed.get(shape) ?? new Map<Slot, number>();
@@ -697,9 +712,49 @@ const inPlacingOrder = (
     );
 };
 
+/** What is wrong with the requests themselves, the first in placing order. */
+const badRequest = (
+  input: FrontageInput,
+  requests: readonly LotRequest[],
+  fronts: ReadonlySet<string>,
+): FrontageError | null => {
+  const seen = new Set<string>();
+  for (const req of requests) {
+    const ids = { requestId: req.sourceId };
+    if (seen.has(req.sourceId)) return fail('invalid_input', 'duplicate_request', ids).error;
+    seen.add(req.sourceId);
+    const reqErr = validateReq(req, input.seed);
+    if (reqErr) return reqErr;
+    if (req.front !== undefined && !fronts.has(req.front)) {
+      const lotId = `lot:${input.seed}:${req.sourceId}:0`;
+      const named = { ...ids, lotId, pathId: req.front };
+      return fail('no_frontage', 'missing_front_path', named).error;
+    }
+  }
+  return null;
+};
+
+export type SolvedLots =
+  | {
+      readonly ok: true;
+      readonly lots: SolvedLot[];
+      readonly held: HeldWalks;
+      /** The lots that took the front the author wrote, before any other. */
+      readonly written: readonly SolvedLot[];
+      /** How many lots of a request stand on extensions of the street it names. */
+      readonly extended: readonly { readonly sourceId: string; readonly count: number }[];
+    }
+  | {
+      readonly ok: false;
+      readonly error: FrontageError;
+      readonly lots?: SolvedLot[];
+      readonly written?: readonly SolvedLot[];
+    };
+
 /**
- * Places every request; a request with `front` stays on that path or plaza. The lots are listed by
- * request ID; a failure carries those that stood before it.
+ * Places every request; a request with `front` stays on that path or plaza, and takes what the
+ * author wrote of it before any lot takes anything else. The lots are listed by request ID; a
+ * failure carries those that stood before it.
  */
 export const solveLots = (
   input: FrontageInput,
@@ -709,11 +764,14 @@ export const solveLots = (
   doorLog: DoorLog,
   /** Go on past a request that finds no place, to count what does stand. */
   every = false,
-):
-  | { ok: true; lots: SolvedLot[]; held: HeldWalks }
-  | { ok: false; error: FrontageError; lots?: SolvedLot[] } => {
-  const requests = (input.placements ?? []).slice();
-  if (requests.length === 0) return { ok: true, lots: [], held: new Map() };
+): SolvedLots => {
+  const squares = new Set(net.plazas.map((p) => p.id));
+  const requests = inPlacingOrder(input.placements ?? [], squares);
+  if (requests.length === 0)
+    return { ok: true, lots: [], held: new Map(), written: [], extended: [] };
+  const fronts = new Set([...net.streets.map((s) => s.pathId), ...squares]);
+  const bad = badRequest(input, requests, fronts);
+  if (bad) return { ok: false, error: bad };
   const occ = initOcc(input.grid, built);
   const walks = walkSite(input, maxCutFill, built, occ);
   const { publicMap } = built;
@@ -721,37 +779,35 @@ export const solveLots = (
   const ctx: LotCtx = { g: input.grid, occ, maxCutFill, walks, publicMap, failed, doorLog };
   const classes = new Map(net.streets.map((s) => [s.pathId, s.street]));
   const slots = slotsOf(built.publicCells, net, (owner) => classes.get(owner));
-  const fronts = new Set([...net.streets.map((s) => s.pathId), ...net.plazas.map((p) => p.id)]);
-  const lots: SolvedLot[] = [];
-  let short: FrontageError | undefined;
   let sea: Slot[] | undefined; // the water slots, one list for every water request
-  const seen = new Set<string>();
-  const squares = new Set(net.plazas.map((p) => p.id));
-  for (const req of inPlacingOrder(requests, squares)) {
-    if (seen.has(req.sourceId)) {
-      return fail('invalid_input', 'duplicate_request', { requestId: req.sourceId });
-    }
-    seen.add(req.sourceId);
-    const reqErr = validateReq(req, input.seed);
-    if (reqErr) return { ok: false, error: reqErr };
-    if (req.front !== undefined && !fronts.has(req.front)) {
-      return fail('no_frontage', 'missing_front_path', {
-        lotId: `lot:${input.seed}:${req.sourceId}:0`,
-        requestId: req.sourceId,
-        pathId: req.front,
-      });
-    }
-    const wet = req.support === 'water' && (sea ??= waterSlots(ctx.g, built.rootCell, BANK_REACH));
-    const own = wet || slots.filter((s) => req.front === undefined || s.owner === req.front);
-    const res = placeRequest(ctx, input, req, own);
-    lots.push(...res.lots);
+  const slotsFor = ({ support, front }: LotRequest): Slot[] => {
+    if (support === 'water') return (sea ??= waterSlots(ctx.g, built.rootCell, BANK_REACH));
+    return front === undefined ? slots : slots.filter((s) => s.owner === front);
+  };
+  const onWritten = writtenBy(net);
+  const first = new Map<string, readonly SolvedLot[]>();
+  for (const req of requests) {
+    if (req.front === undefined || req.support === 'water') continue;
+    const own = slotsFor(req).filter(onWritten);
+    first.set(req.sourceId, placeRequest(ctx, input, req, own, []).lots);
+  }
+  const written = [...first.values()].flat();
+  const lots = written.slice();
+  const extended: { sourceId: string; count: number }[] = [];
+  let short: FrontageError | undefined;
+  for (const req of requests) {
+    const stood = first.get(req.sourceId);
+    const res = placeRequest(ctx, input, req, slotsFor(req), stood ?? []);
+    lots.push(...res.lots.slice(stood?.length ?? 0));
+    const count = stood ? res.lots.length - stood.length : 0;
+    if (count > 0) extended.push({ sourceId: req.sourceId, count });
     if (!res.ok) {
       short ??= res.error;
       if (!every) break;
     }
   }
-  if (short) return { ok: false, error: short, lots };
+  if (short) return { ok: false, error: short, lots, written };
   // A stable sort: the lots of one request stay in the order they were taken.
   lots.sort((a, b) => compareText(a.sourceId, b.sourceId));
-  return { ok: true, lots, held: walks.held };
+  return { ok: true, lots, held: walks.held, written, extended };
 };

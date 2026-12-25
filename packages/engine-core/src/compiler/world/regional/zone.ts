@@ -9,7 +9,7 @@ import { CARDINAL_DIRS } from '../access';
 import type { Bounds2, FrontageInput, PathInput, PlazaInput, StreetClass } from '../frontage';
 import { contentOf } from './lookup';
 import { groundCells } from './paving';
-import { solveLotsAndDoors, type LotPlan, type LotStats } from './lots';
+import { extensionNotes, solveLotsAndDoors, type LotPlan, type LotStats } from './lots';
 import { measureHull, measureObject, turnHull, type Hull } from './measure';
 import { populateZone } from './populate';
 import { claimedBy, reserveZone } from './reserve';
@@ -17,7 +17,13 @@ import type { PopulateItem } from './spots';
 import type { Flyer } from './flights';
 import { plazaView } from './startView';
 import { sampleZone, type WorldTerrain, type ZoneGround } from './terrain';
-import { RegionalFailure, type GroundCell, type RegionalInput, type ZonePlan } from './types';
+import {
+  RegionalFailure,
+  type GroundCell,
+  type RegionalInput,
+  type RegionalPlan,
+  type ZonePlan,
+} from './types';
 
 type Zone = WorldBlockIntent<'zone'>;
 
@@ -165,6 +171,7 @@ interface PlannedZone {
   readonly zone: ZonePlan;
   /** Solved after every zone, over all of them. */
   readonly flyers: readonly Flyer[];
+  readonly warnings: RegionalPlan['warnings'];
 }
 
 export const planZone = (
@@ -241,5 +248,11 @@ export const planZone = (
   return {
     zone: { ...solved, ...(view && { view }) },
     flyers,
+    warnings: extensionNotes(places, lots.frontage).map((message) => ({
+      severity: 'warning' as const,
+      code: 'place.front_extended',
+      file: intent.sourcePath,
+      message,
+    })),
   };
 };
