@@ -39,6 +39,17 @@ fn plan_math_stages_zero_vs_missing_and_invalid() {
     assert!((vis - (-0.05_f32.ln() / 0.0024)).abs() < 1e-3);
     let [d, n, g, t] =
         [Dawn, Noon, GoldenHour, Night].map(|s| pr("w", ATMO.as_bytes(), Some(s)).unwrap());
+    use ashfox_bevy_foundation::regional::RegionalLightWhen::Interior;
+    let dusk = pr(
+        "w",
+        ATMO.replace("Deg\":12", "Deg\":4").as_bytes(),
+        Some(GoldenHour),
+    )
+    .unwrap();
+    for (plan, units) in [(&n, 0.01842), (&g, 0.16370), (&dusk, 13.64668), (&t, 18.36)] {
+        let cd = plan.emissive.candela(Interior) * BASE_EXPOSURE_LINEAR_SCALE * 18.36;
+        assert!((cd - units).abs() < 0.0001);
+    }
     let [nl, gl, tl] = [&n, &g, &t].map(|p| p.sun.illuminance_lux);
     let [dg, gg, tg] = [&d, &g, &t].map(|p| p.emissive.stage_gain);
     assert!((n.sun.light_forward + n.sun.direction_to_sun).length() < 1e-12);
@@ -557,4 +568,65 @@ fn water_attenuates_the_bed_once_per_channel() {
     a.world_mut().entity_mut(top).insert(Visibility::Hidden);
     let dry = shot(&mut a);
     assert!((clear - dry * 0.98).abs().max_element() < 0.01 && no_input == dry);
+
+    // Same offscreen eye and linear readback. An unshadowed street point must
+    // not illuminate a sealed floor, even when no local shadow slot is free.
+    use ashfox_bevy_look::{interiors::RoomLighting, render::AshfoxLookSceneRoot};
+    use bevy::{
+        gltf::GltfMaterialName,
+        world_serialization::{WorldAsset, WorldAssetRoot},
+    };
+    let w = a.world_mut();
+    let mut plan = pr("room", ATMO.as_bytes(), Some(Noon)).unwrap();
+    plan.shadowed_point_lights = 0;
+    let key = plan.source_key.clone();
+    w.resource_mut::<AshfoxLookRegistry>().set(plan);
+    let root = w.add_asset(WorldAsset { world: default() });
+    let owner = w
+        .spawn((
+            WorldAssetRoot(root),
+            AshfoxLookSceneRoot { key: key.clone() },
+        ))
+        .id();
+    let wall: Handle<StandardMaterial> = w.add_asset(StandardMaterial::default());
+    w.entity_mut(top).remove::<MeshMaterial3d<Water>>().insert((
+        ChildOf(owner),
+        Visibility::Inherited,
+        MeshMaterial3d(wall),
+        GltfMaterialName("wall".into()),
+    ));
+    w.spawn((
+        PointLight {
+            intensity: 100000.,
+            ..default()
+        },
+        Transform::from_xyz(0., 4., 0.),
+    ));
+    let room = w.spawn(Transform::default()).id();
+    let [sealed, partial, open] = [0, 512, 1024].map(|area| {
+        let blocks = if area == 512 {
+            vec![[32, 8, -16, 48, 24, 0], [32, 24, -16, 48, 40, 0]]
+        } else {
+            vec![]
+        };
+        let inside = serde_json::from_value(serde_json::json!({
+            "origin":[0,0,0],"props":[],"shell":true,"rooms":[{
+                "id":"hall","acousticSpace":"stone_hall","clear":[-32,0,-32,32,48,32],
+                "slab":{"owner":"hall","box":[-32,-16,-32,32,0,32]},
+                "walls":[],"ceiling":[],"occluders":[],"adjacent":[],"emitters":[],"supports":[],
+                "openings":[{"id":"glass","side":"east","outward":[1,0,0],"kind":"window",
+                "rect":[32,8,-16,48,40,16],"clearArea":area,"beyond":"exterior",
+                "transmits":area>0,"blockers":blocks}]
+            }]
+        }))
+        .unwrap();
+        a.world_mut()
+            .entity_mut(room)
+            .insert(RoomLighting::new(key.clone(), &inside, &[], 1.));
+        shot(&mut a).z
+    });
+    assert!(
+        sealed == 0. && partial > sealed && open > partial,
+        "{sealed} {partial} {open}"
+    );
 }

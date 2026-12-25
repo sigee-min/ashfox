@@ -47,6 +47,8 @@ export const BEVY_WORKSPACE_FILES: readonly string[] = Object.freeze([
   'look/src/atmosphere.wgsl',
   'look/src/glass.wgsl',
   'look/src/glass_material.rs',
+  'look/src/interiors.rs',
+  'look/src/interiors.wgsl',
   'look/src/layers.rs',
   'look/src/lib.rs',
   'look/src/materials.rs',

@@ -37,7 +37,7 @@ use bevy::asset::{AssetApp, AssetId, Assets, Handle};
 use bevy::camera::{Camera, ClearColorConfig, Exposure, visibility::Visibility};
 use bevy::color::{Color, LinearRgba};
 use bevy::core_pipeline::prepass::DepthPrepass;
-use bevy::core_pipeline::tonemapping::Tonemapping;
+use bevy::core_pipeline::tonemapping::{DebandDither, Tonemapping};
 use bevy::ecs::{
     component::Component,
     entity::Entity,
@@ -785,6 +785,13 @@ pub fn resolve_gltf_materials(
 
 pub(crate) fn install_render_plugin(app: &mut App, manage_global_ambient: bool) {
     install_post_plugin(app);
+    app.add_observer(
+        |added: On<bevy::ecs::lifecycle::Add<AshfoxLookCamera>>, mut commands: Commands| {
+            commands
+                .entity(added.entity)
+                .insert((Tonemapping::None, DebandDither::Disabled));
+        },
+    );
     if !app.world().contains_resource::<Assets<StandardMaterial>>() {
         app.init_asset::<StandardMaterial>();
     }
@@ -839,10 +846,13 @@ pub(crate) fn install_render_plugin(app: &mut App, manage_global_ambient: bool) 
                 sync_material_emissive,
                 sync_water_materials,
                 sync_glass_materials,
-                sync_wet_materials,
                 sync_sky_time.after(sync_look_cameras),
             )
                 .in_set(AshfoxSet::LookBind),
+        )
+        .add_systems(
+            bevy::app::PostUpdate,
+            sync_wet_materials.after(bevy::transform::TransformSystems::Propagate),
         )
         .add_observer(on_world_instance_ready)
         .add_observer(on_look_root_removed)
@@ -1152,7 +1162,7 @@ fn sync_look_point_lights(
         let mut ranked: Vec<_> = plan
             .lights
             .iter()
-            .filter(|l| l.intensity_lumens > 0.0)
+            .filter(|l| l.intensity_lumens > 0.0 && l.room.is_none() && l.enclosure.is_none())
             .map(|l| {
                 let d2 = Vec3::from_array(l.position).distance_squared(cam_pos);
                 (!l.outdoor, d2, l)
@@ -1296,14 +1306,16 @@ fn sync_glass_materials(
 }
 
 fn sync_wet_materials(
+    mut rooms: crate::interiors::RoomBindings,
     registry: Res<AshfoxLookRegistry>,
     time: Option<Res<Time>>,
     wetness: Option<Res<AshfoxWetnessState>>,
     mut wet_materials: ResMut<Assets<AshfoxWetMaterial>>,
     cache: Res<AshfoxMaterialCache>,
 ) {
-    let t = time.map_or(0.0, |t| t.elapsed_secs());
+    let t = time.as_ref().map_or(0.0, |t| t.elapsed_secs());
     let wet = wetness.map_or_else(AshfoxWetnessState::default, |w| *w);
+    rooms.sync(&registry, time.as_deref());
     for (ck, handle) in &cache.wet_materials {
         let Some(plan) = registry.get(ck.key()) else {
             continue;
@@ -1311,6 +1323,7 @@ fn sync_wet_materials(
         if let Some(mut mat) = wet_materials.get_mut(handle) {
             mat.extension.params.apply_state(plan, wet, t);
             mat.extension.layers.glow_gain = plan.emissive.stage_gain;
+            (mat.extension.layers.room_end, mat.extension.rooms) = rooms.binding(ck.key());
         }
     }
 }
@@ -1643,10 +1656,14 @@ fn on_look_root_removed(
 
 fn on_look_camera_removed(
     removed: On<Remove<AshfoxLookCamera>>,
+    previous: Query<&crate::interiors::PreviousMsaa>,
     cameras: Query<(Entity, &AshfoxLookCamera)>,
     mut cache: ResMut<AshfoxMaterialCache>,
     mut commands: Commands,
 ) {
+    if let Ok(old) = previous.get(removed.entity) {
+        old.restore(&mut commands, removed.entity);
+    }
     // Applied binding state belongs to one continuous marker attachment.
     commands
         .entity(removed.entity)

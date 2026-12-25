@@ -130,7 +130,7 @@ pub fn schlick_fresnel(cos_theta: f64, f0: f64, f90: f64) -> f64 {
     f0 + (f90 - f0) * m2 * m2 * m
 }
 
-fn smoothstep(edge0: f64, edge1: f64, x: f64) -> f64 {
+pub(crate) fn smoothstep(edge0: f64, edge1: f64, x: f64) -> f64 {
     let t = ((x - edge0) / (edge1 - edge0)).clamp(0.0, 1.0);
     t * t * (3.0 - 2.0 * t)
 }
