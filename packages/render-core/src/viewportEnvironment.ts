@@ -70,15 +70,17 @@ export interface StudioEnvironment {
 
 // worldAtmoMaterials clones materials via Three's clone() and immediately overwrites clone.userData;
 // skip serializing userData textures (e.g. 4096x4608 __ashfoxNormalTex) through toDataURL during clone.
-const withoutUserDataClone = (root: THREE.Object3D, run: () => void): void => {
+const prepareStudioMaterials = (root: THREE.Object3D, run: () => void) => {
   const restore: Array<() => void> = [];
   const seen = new Set<THREE.Material>();
+  let hasEffects = false;
   root.traverse((node) => {
     const raw = (node as THREE.Mesh).material;
     const mats = Array.isArray(raw) ? raw : raw ? [raw] : [];
     for (const mat of mats) {
       if (!mat || seen.has(mat)) continue;
       seen.add(mat);
+      hasEffects ||= Boolean(mat.userData.ashfoxEffect);
       const hadOwn = Object.prototype.hasOwnProperty.call(mat, 'clone');
       const prevDesc = hadOwn ? Object.getOwnPropertyDescriptor(mat, 'clone') : undefined;
       const origClone = mat.clone;
@@ -99,6 +101,7 @@ const withoutUserDataClone = (root: THREE.Object3D, run: () => void): void => {
   });
   try {
     run();
+    return { hasEffects };
   } finally {
     for (let i = restore.length - 1; i >= 0; i -= 1) restore[i]!();
   }
@@ -286,6 +289,22 @@ const muteGlow = (materials: readonly THREE.Material[], override: Override): voi
   }
 };
 
+// Put the look's diffuse sky on the dome during probe capture only. A cosine-weighted
+// hemisphere integrates to 2π/3, so 1.5 preserves the studio's π * skyRgb irradiance.
+const probeSkyBounce = (material: THREE.ShaderMaterial, look: ResolvedLook) => {
+  const bounce = new THREE.Color(0);
+  if (look.anchorStage === 'night') {
+    material.uniforms.uProbeSky = { value: bounce };
+    material.fragmentShader =
+      'uniform vec3 uProbeSky;\n' +
+      material.fragmentShader.replace(
+        '#include <tonemapping_fragment>',
+        'gl_FragColor.rgb += uProbeSky * max(dir.y, 0.0) * (1.0 - cloud.a);\n$&',
+      );
+  }
+  return (active: boolean) => bounce.setRGB(...look.bounce.skyRgb).multiplyScalar(active ? 1.5 : 0);
+};
+
 /**
  * Lights a model only through real openings and emitters: shadowed sun and lamps, sky and bounce
  * from a probe bake of the actual geometry, and no unoccluded fill, environment map or haze.
@@ -300,8 +319,7 @@ const createEnclosedRig = (
 ) => {
   if (!(sky.material instanceof THREE.ShaderMaterial)) throw new Error('Missing sky shader');
   const cloudEye: THREE.Vector3 = sky.material.uniforms.uCloudCamPos!.value;
-  const output = new LookPostOutput(renderer, scene, quality);
-  const filmGrade = atmosphereFromLook(look).grade;
+  const setProbeSky = probeSkyBounce(sky.material, look);
   const shadowMaps = Math.max(1, renderer.capabilities.maxTextures - RESERVED_SAMPLERS);
   const budget = Math.min(LAMPS_PER_PASS, shadowMaps);
   const linear = { type: THREE.HalfFloatType };
@@ -321,7 +339,7 @@ const createEnclosedRig = (
     baked = undefined;
   };
 
-  const bake = (subject: EnclosedSubject, key: string): void => {
+  const bake = (subject: EnclosedSubject, key: string, moonlit: boolean): void => {
     discardProbes();
     const origin = subject.root.userData.ashfoxBlockOrigin ?? [0, 0, 0];
     const grid = createProbeGrid(subject.bounds, new THREE.Vector3(...origin));
@@ -345,11 +363,13 @@ const createEnclosedRig = (
     sky.visible = true;
     scene.background = null;
     add.visible = false;
+    setProbeSky(moonlit);
     try {
       withDiffuseStandIns(subject.root, () =>
         grid.bake(renderer, scene, { cubemapSize: 8, near: 0.05, far: 5000, bounces: 0 }),
       );
     } finally {
+      setProbeSky(false);
       sky.onBeforeRender = beforeSky;
       sky.position.copy(skyPosition);
       sky.updateMatrixWorld();
@@ -411,10 +431,18 @@ const createEnclosedRig = (
     prepare(root: THREE.Object3D): void {
       subjects.set(root, readEnclosedSubject(root));
     },
-    render(view: THREE.PerspectiveCamera, exposureEv: number): void {
+    prepareFrame(view: THREE.PerspectiveCamera, fixed: boolean): boolean {
       const subject = subjects.get(scene.children.find((child) => subjects.has(child))!);
       const sun = atmosphere.getObjectByName('ashfoxWorldSunLight') as THREE.DirectionalLight;
       if (!subject) throw new Error('Enclosed rendering needs a prepared subject in the scene');
+      const inside = subject.bounds.containsPoint(view.position);
+      const moonlit = !inside && look.anchorStage === 'night';
+      // The atmosphere positions the lunar key but its zero night fill also mutes it.
+      // Restore the authored linear key before both the diffuse bake and the shadowed draw.
+      if (moonlit) {
+        sun.color.setRGB(...look.sun.keyRgb);
+        sun.intensity = 1;
+      }
       fitSunShadow(sun, subject.bounds, LOOK_QUALITY_TIERS[quality].csmMapSize);
       atmosphere.getObjectByName('ashfoxWorldSkyFill')!.visible = false;
       scene.environment = null;
@@ -422,19 +450,10 @@ const createEnclosedRig = (
       aerial.uAerialFogDensity.value = aerial.uAerialMistDensity.value = 0;
       // A build replay moves its cut; the occluders are baked again every four blocks of it.
       const plane = subject.materials[0]?.clippingPlanes?.[0];
-      const key = plane ? String(Math.floor(plane.constant / 4)) : '';
-      if (baked?.subject !== subject || baked.key !== key) bake(subject, key);
+      const key = `${moonlit}:${plane ? Math.floor(plane.constant / 4) : ''}`;
+      if (baked?.subject !== subject || baked.key !== key) bake(subject, key, moonlit);
       addOverflow(subject, sun, view);
-      output.render(view, {
-        exposureEv,
-        // An eye inside the walls adapts within the post graph's bounds around the look's exposure.
-        exposureMode: subject.bounds.containsPoint(view.position) ? 'auto' : 'manual',
-        transparent: !sky.visible && !scene.background,
-        filmGrade,
-        cameraCut: true,
-        // SSR misses answer with a constant sky, and the G-buffer ignores clip planes.
-        passes: { ssr: false, taa: false, gtao: !renderer.localClippingEnabled },
-      });
+      return inside || (moonlit && !fixed);
     },
     dispose(): void {
       discardProbes();
@@ -444,10 +463,30 @@ const createEnclosedRig = (
       batch.dispose();
       sum.dispose();
       unlit.dispose();
-      output.dispose();
     },
   };
 };
+
+const setStudioFill = (group: THREE.Object3D, look: ResolvedLook) => {
+  // Lambert diffuse divides incident irradiance by pi; keep ground radiance sky-independent.
+  const fill = group.children.find((child) => child instanceof THREE.HemisphereLight);
+  if (!fill) throw new Error('Missing SDK sky fill');
+  // Angle the studio fill so vertical faces retain shape at night.
+  fill.position.set(1, 1, 0);
+  const [r, g, b] = look.bounce.skyRgb;
+  const peak = Math.max(r, g, b);
+  if (peak <= 0) {
+    fill.color.setRGB(0, 0, 0);
+  } else {
+    const intensity = Math.PI * peak;
+    fill.groundColor.multiplyScalar(fill.intensity / intensity);
+    fill.intensity = intensity;
+    fill.color.setRGB(r / peak, g / peak, b / peak);
+  }
+};
+
+const hasFixedExposure = (camera?: ResolvedCamera) =>
+  camera?.preset === 'fixed_exposure' || Boolean(camera?.exposure.evCompensation);
 
 /** One atmosphere bake per mounted look, shared across poses and sheet tiles. */
 export const createStudioEnvironment = (
@@ -485,6 +524,7 @@ export const createStudioEnvironment = (
     throw new Error('Missing SDK sky');
   }
   let rig: ReturnType<typeof createEnclosedRig> | undefined;
+  let output: LookPostOutput | undefined;
   const clearBackdrop = () => {
     if (!sky.visible) renderer.setClearColor(0, 0);
   };
@@ -498,6 +538,7 @@ export const createStudioEnvironment = (
     if (disposed) return;
     disposed = true;
     rig?.dispose();
+    output?.dispose();
     atmosphere.dispose();
     releaseSkyBake();
   };
@@ -509,36 +550,40 @@ export const createStudioEnvironment = (
     setCamera(camera, resolvedCamera);
     withSingleSun(() => atmosphere.attach(studioRoot(look), camera));
     atmosphere.setEnabled(true);
-    // Lambert diffuse divides incident irradiance by pi; keep ground radiance sky-independent.
-    const fill = group.children.find((child) => child instanceof THREE.HemisphereLight);
-    if (!fill) throw new Error('Missing SDK sky fill');
-    // Angle the studio fill so vertical faces retain shape at night.
-    fill.position.set(1, 1, 0);
-    const [r, g, b] = look.bounce.skyRgb;
-    const peak = Math.max(r, g, b);
-    if (peak <= 0) {
-      fill.color.setRGB(0, 0, 0);
-    } else {
-      const intensity = Math.PI * peak;
-      fill.groundColor.multiplyScalar(fill.intensity / intensity);
-      fill.intensity = intensity;
-      fill.color.setRGB(r / peak, g / peak, b / peak);
-    }
     setBackdrop(backdrop);
     if (enclosed) rig = createEnclosedRig(renderer, scene, group, sky, quality, look);
+    else setStudioFill(group, look);
     const prepared = new WeakSet<THREE.Object3D>();
     return {
       prepare(object) {
         if (prepared.has(object)) return;
-        withoutUserDataClone(object, () => atmosphere.prepareRoot(object));
+        const { hasEffects } = prepareStudioMaterials(object, () => atmosphere.prepareRoot(object));
         rig?.prepare(object);
+        // Unlit effect layers take their look from the film grade, independent of scene lights.
+        if (rig || hasEffects) output ??= new LookPostOutput(renderer, scene, quality);
         prepared.add(object);
       },
       setCamera,
       render(view, delta = 0) {
         withSingleSun(() => atmosphere.update(view, delta));
         const ev = resolvedCamera?.exposure.targetEv ?? look.exposureEv ?? 0;
-        if (rig) return rig.render(view as THREE.PerspectiveCamera, ev);
+        if (output) {
+          const camera = view as THREE.PerspectiveCamera;
+          const autoExposure = rig?.prepareFrame(camera, hasFixedExposure(resolvedCamera));
+          return output.render(camera, {
+            exposureEv: ev,
+            autoExposure,
+            filmGrade: look.grade,
+            transparent: !sky.visible && !scene.background,
+            cameraCut: true,
+            // SSR misses answer with a constant sky, and the G-buffer ignores clip planes.
+            passes: {
+              gtao: Boolean(rig) && !renderer.localClippingEnabled,
+              ssr: false,
+              taa: false,
+            },
+          });
+        }
         const prevExposure = renderer.toneMappingExposure;
         renderer.toneMappingExposure = 2 ** ev;
         try {
