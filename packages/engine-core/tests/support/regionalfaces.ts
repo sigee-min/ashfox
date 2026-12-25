@@ -8,23 +8,32 @@ import * as regional from '../../src/compiler/world/regional';
 import { decodePrimitive, parseGlb, readAccessor } from './glb';
 import { built, ready } from './regionaldelivery';
 
-/** The half metres a face covers on one axis. */
-const spanOf = (face: number[][], axis: number) => {
-  const low = Math.round(Math.min(...face[axis]!) * 2);
-  const high = Math.round(Math.max(...face[axis]!) * 2);
-  return { low, high };
-};
-const covers = (face: number[][], axis: number, at: number) => {
-  const { low, high } = spanOf(face, axis);
+// Each axis is queried on several borders. Keep its extent and the first corner.
+type Face = { min: number; max: number; low: number; high: number; first: number }[];
+const covers = (face: Face, axis: number, at: number) => {
+  const { low, high } = face[axis]!;
   return low <= at && at < high;
 };
-const range = (face: number[][], axis: number): number[] => {
-  const { low, high } = spanOf(face, axis);
+const range = (face: Face, axis: number): number[] => {
+  const { low, high } = face[axis]!;
   return Array.from({ length: high - low }, (_, i) => low + i);
 };
+// Both ground queries address block columns, including every column of each coarse cell.
+const addGround = (set: Set<string>, faces: Face[], wide: number) => {
+  const step = 2 * wide;
+  const start = (low: number) => Math.ceil(low / step) * step;
+  for (const face of faces) {
+    const x = face[0]!,
+      y = face[1]!,
+      z = face[2]!;
+    if (y.low !== y.high) continue;
+    for (let u = start(x.low); u < x.high; u += step)
+      for (let v = start(z.low); v < z.high; v += step) set.add(`${u}/${v}/${y.first}`);
+  }
+};
 /** The half-metre cells of an upright face across `axis`, by their place in the world. */
-const cellsOf = (face: number[][], axis: number): string[] => {
-  const at = `${axis}/${Math.round(face[axis]![0]! * 2)}`;
+const cellsOf = (face: Face, axis: number): string[] => {
+  const at = `${axis}/${face[axis]!.first}`;
   return range(face, 2 - axis).flatMap((u) => range(face, 1).map((y) => `${at}/${u}/${y}`));
 };
 /**
@@ -87,15 +96,28 @@ export const checkDelivery = (directory: string, plan: regional.RegionalPlan) =>
     byTile.set(key, placed);
     // Six indices to a face of the voxel grid, in the order the index list holds them.
     const faces = Array.from({ length: indices.length / 6 }, (_, i) => {
-      const corners = [...indices.subarray(i * 6, i * 6 + 6)];
-      return [0, 1, 2].map((axis) => corners.map((c) => positions[c * 3 + axis]!));
+      return [0, 1, 2].map((axis) => {
+        const at = (j: number) => positions[indices[i * 6 + j]! * 3 + axis]!;
+        let min = at(0),
+          max = min;
+        for (let j = 1; j < 6; j++) {
+          const value = at(j);
+          min = Math.min(min, value);
+          max = Math.max(max, value);
+        }
+        return {
+          min,
+          max,
+          low: Math.round(min * 2),
+          high: Math.round(max * 2),
+          first: Math.round(at(0) * 2),
+        };
+      });
     });
     // Feet by the meshes a runtime draws: ground and cellar floors lie on a level face.
     if (tile.sections.height) {
-      for (const face of faces.filter((f) => !range(f, 1).length)) {
-        const y = Math.round(face[1]![0]! * 2);
-        for (const x of range(face, 0)) for (const z of range(face, 2)) level.add(`${x}/${z}/${y}`);
-      }
+      addGround(level, faces, 1);
+      const height = cut('height');
       const side = header.tileBlocks;
       const column = (cell: number) =>
         [tile.x * side + (cell % side), tile.z * side + Math.floor(cell / side)] as const;
@@ -116,7 +138,7 @@ export const checkDelivery = (directory: string, plan: regional.RegionalPlan) =>
         dug.add(cell);
       }
       for (let cell = 0; cell < side * side; cell += 1) {
-        const y = cut('height').readInt16LE(cell * 2);
+        const y = height.readInt16LE(cell * 2);
         const planned = land.get(String(column(cell)));
         assert.ok(dug.has(cell) || y === planned, `other ground in ${key} at ${cell}`);
         assert.ok(dug.has(cell) || on(column(cell), y), `no ground in ${key} at ${cell}`);
@@ -129,16 +151,8 @@ export const checkDelivery = (directory: string, plan: regional.RegionalPlan) =>
     const overlaps = (at: number, min: number, max: number) =>
       at * wide < max && (at + 1) * wide > min;
     if (tile.level && overlaps(tile.x, minTx, maxTx) && overlaps(tile.z, minTz, maxTz)) {
-      const flat = new Set(
-        faces
-          .filter((f) => !range(f, 1).length)
-          .flatMap((f) => {
-            const zs = range(f, 2).filter((z) => !out(z / 2, minTz, maxTz));
-            const xs = range(f, 0).filter((x) => !out(x / 2, minTx, maxTx));
-            return xs.flatMap((x) => zs.map((z) => [x, z, f] as const));
-          })
-          .map(([x, z, f]) => `${x},${z},${Math.round(f[1]![0]! * 2)}`),
-      );
+      const flat = new Set<string>();
+      addGround(flat, faces, wide);
       for (let cell = 0; cell < side * side; cell += 1) {
         const u = (tile.x * side + (cell % side)) * wide;
         const v = (tile.z * side + Math.floor(cell / side)) * wide;
@@ -150,7 +164,7 @@ export const checkDelivery = (directory: string, plan: regional.RegionalPlan) =>
         const under = columns.flatMap((at) => land.get(at) ?? []);
         const low = Math.min(...under);
         const stands = Array.from({ length: Math.max(...under) - low + 1 }, (_, i) => low + i);
-        const drawn = !under.length || stands.some((y) => flat.has(`${2 * u},${2 * v},${y}`));
+        const drawn = !under.length || stands.some((y) => flat.has(`${2 * u}/${2 * v}/${y}`));
         assert.ok(drawn, `no planned ground in ${key} at ${u}, ${v}`);
       }
     }
@@ -159,7 +173,10 @@ export const checkDelivery = (directory: string, plan: regional.RegionalPlan) =>
     spec.REGIONAL_SIDES.forEach((name, side) => {
       const [axis, end] = [side & 2, 1 - (side & 1)];
       const plane = (axis ? tile.z : tile.x) * span + end * span;
-      const onPlane = (f: number[][]) => f[axis]!.every((v) => Math.abs(v - plane) < 0.1);
+      const onPlane = (f: Face) => {
+        const { min, max } = f[axis]!;
+        return Math.abs(min - plane) < 0.1 && Math.abs(max - plane) < 0.1;
+      };
       const { first, count } = tile.closing[name];
       const held = faces.slice(first / 6, (first + count) / 6);
       const placed = first === drawn && held.every(onPlane) && (!count || !tile.level);

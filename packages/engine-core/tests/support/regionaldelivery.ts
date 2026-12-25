@@ -60,8 +60,12 @@ export const WORLD = `ashfox 1 world w { import "./kit.ashfox" as k; seed = 3; b
   place homes { in = core; use = k.hall; count = 4; front = main; }
   populate lamps { along = main; use = k.post; spacing = 10b; }
   preview gate { at = (48m, 30m, 60m); target = (0m, 10m, 0m); } }`;
+const hallPath = 'a/kiln.ashfox';
+const kilnStructure = compileDirectoryStructure(files, hallPath, evaluateStructureQuality, []);
 const compiled = (path: string) =>
-  compileDirectoryStructure(files, path, evaluateStructureQuality, []);
+  path === hallPath
+    ? kilnStructure
+    : compileDirectoryStructure(files, path, evaluateStructureQuality, []);
 const solveStructure = (path: string) => compiled(path).structure.grid;
 export const structureOf = (path: string) => {
   const { structure, modelSources } = compiled(path);
@@ -75,7 +79,7 @@ export const load = (
 ): ReturnType<typeof wi.readWorldPack<ReturnType<typeof solveStructure>>> =>
   wi.readWorldPack(text, path, access);
 /** A lamp post of two cells, one voxel file beside the hall. */
-const { states } = solveStructure('a/kiln.ashfox');
+const { states } = solveStructure(hallPath);
 const lamp = states.findIndex((state) => state?.descriptor.light);
 const voxels = new Uint16Array([lamp, lamp]);
 const cells = { size: [1, 2, 1], originY: 0, voxels, states, rooms: [], customTags: [] };
@@ -83,7 +87,7 @@ export const post = cells as unknown as ReturnType<typeof solveStructure>;
 export const gridOf = (file: string) => (file === 'a/post.ashfox' ? post : solveStructure(file));
 export const scope = createRecordScope(files.keys(), access.read);
 const skin = { records: scope.records, bridge: 'oak_planks', lamp: 'glowstone' };
-export const built = structureOf('a/kiln.ashfox');
+export const built = structureOf(hallPath);
 /** No test reads a texel: the KTX2 header of the image, which a loader checks. */
 const encode = async ({ layers, width }: delivery.RegionalImage) => {
   const head = [0x58544bab, 0xbb303220, 0x0a1a0a0d, 0, 0, width, width, 0, layers.length, 1];
