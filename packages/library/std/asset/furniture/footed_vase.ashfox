@@ -1,24 +1,13 @@
 ashfox 1
 model footed_vase {
   import "std/model/rig/rigid" as rigid;
+  import "std/model/prop/vessel" as vessel;
   import "std/asset/furniture/frame" as frame;
   import "std/asset/furniture/decor_finishes" as finishes;
 
   traits { tags = [ceramic_vase, vase]; access = [north]; activities = [pour]; contact = stone; mount = surface; }
   anchor inspect : frame.Examine { at = (0u, 5u, 0u); action = "pour"; }
-  component FootedVase {
-    requires rig rigging : rigid.RigidRig;
-    requires surface skin : finishes.BoundTomesFinish;
-    bind bone root to rigging.root;
-    geometry {
-      bone root {
-        cube foot { at = (-1u, 0u, -1u); size = (2u, 1u, 2u); surface = skin.spruce1; }
-        cube body { at = (-2u, 1u, -2u); size = (4u, 4u, 4u); surface = skin.birch1; }
-        cube lip { at = (-1u, 5u, -1u); size = (2u, 1u, 2u); surface = skin.crimson1; }
-      }
-    }
-  }
   settings { density = 16; forward = north; profile = prop; }
   skeleton = rigid.RigidRoot;
-  use body : FootedVase { rigging = rigid.RigidRig; skin = finishes.BoundTomesFinish; }
+  use body : vessel.Vessel { height = 4u; frame = rigid.RigidRig; skin = finishes.FootedVaseFinish; }
 }

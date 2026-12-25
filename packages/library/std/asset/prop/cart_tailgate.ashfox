@@ -1,0 +1,22 @@
+ashfox 1
+model cart_tailgate {
+  import "std/model/rig/rigid" as rigid;
+  import "std/model/prop/joinery" as shop;
+  traits { tags = [tailgate]; }
+  component Tailgate {
+    requires rig frame : rigid.RigidRig;
+    requires surface skin : shop.TailgateFinish;
+    bind bone root to frame.root;
+    geometry {
+      bone root {
+        cube lower { at = (-6u, 0u, -1u); size = (12u, 3u, 2u); surface = skin.board; }
+        cube upper { at = (-6u, 3u, -1u); size = (12u, 3u, 2u); surface = skin.board; }
+        cube cap { at = (-6u, 6u, -1u); size = (12u, 1u, 2u); surface = skin.cap; }
+        cube pull { at = (-2u, 7u, -1u); size = (4u, 1u, 2u); surface = skin.pull; }
+      }
+    }
+  }
+  settings { density = 16; forward = north; profile = prop; }
+  skeleton = rigid.RigidRoot;
+  use body : Tailgate { frame = rigid.RigidRig; skin = shop.TailgateFinish; }
+}

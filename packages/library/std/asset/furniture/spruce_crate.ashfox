@@ -1,23 +1,13 @@
 ashfox 1
 model spruce_crate {
+  import "std/model/prop/containers" as containers;
   import "std/model/rig/rigid" as rigid;
   import "std/asset/furniture/finishes" as finishes;
 
   traits { tags = [crate, storage]; access = [north]; activities = [store]; contact = wood; }
   anchor use_point : std.station { at = (0u, 12u, 0u); facing = north; station_kind = "store"; }
-  component SpruceCrate {
-    requires rig rigging : rigid.RigidRig;
-    requires surface skin : finishes.WallShelfFinish;
-    bind bone root to rigging.root;
-    geometry {
-      bone root {
-        cube box { at = (-6u, 0u, -6u); size = (12u, 12u, 12u); surface = skin.oak1; }
-        cube left { at = (-8u, 0u, -7u); size = (2u, 12u, 14u); surface = skin.spruce1; }
-        cube right { at = (6u, 0u, -7u); size = (2u, 12u, 14u); surface = skin.spruce1; }
-      }
-    }
-  }
   settings { density = 16; forward = north; profile = prop; }
   skeleton = rigid.RigidRoot;
-  use body : SpruceCrate { rigging = rigid.RigidRig; skin = finishes.WallShelfFinish; }
+  use body : containers.SpruceCrate { rigging = rigid.RigidRig; skin = finishes.CrateFinish; }
+  use lid : containers.BoardLid { width = 12u; level = 11u; rigging = rigid.RigidRig; skin = finishes.CrateLidFinish; }
 }

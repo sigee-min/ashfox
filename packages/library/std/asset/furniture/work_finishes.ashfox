@@ -1,5 +1,7 @@
 ashfox 1
 module work_finishes {
+  import "std/model/prop/vessel" as vessel;
+  import "std/model/prop/containers" as containers;
   import "std/core/material/wood" as wood;
   import "std/core/material/metal" { brass, worn_steel };
   import "std/core/material/fabric" { linen };
@@ -32,13 +34,20 @@ module work_finishes {
       chart spruce2 : spruce {}
     }
   }
+  export surface WaterFinish : vessel.WaterSurface {
+    material = double;
+    texture atlas {
+      density = 2; background = base; background_alpha = 255;
+      palette { base = wood.WoodParams.oak_shadow; }
+      chart water : glaze { layout = flat; }
+    }
+  }
   export surface QuenchTroughFinish {
     material opaque { edge_wear = 0.15; }
     texture atlas {
       density = 2; background = base; background_alpha = 255;
       palette { base = wood.WoodParams.oak_shadow; }
       chart birch1 : birch {}
-      chart glaze1 : glaze {}
       chart oak1 : oak {}
       chart spruce1 : spruce {}
       chart worn_steel1 : worn_steel {}
@@ -51,7 +60,6 @@ module work_finishes {
       palette { base = wood.WoodParams.oak_shadow; }
       chart birch1 : birch {}
       chart brass1 : brass {}
-      chart glaze1 : glaze {}
       chart oak1 : oak {}
       chart spruce1 : spruce {}
       chart worn_steel1 : worn_steel {}
@@ -78,6 +86,10 @@ module work_finishes {
       chart brass1 : brass {}
       chart oak1 : oak {}
       chart worn_steel1 : worn_steel {}
+      chart side : brass {}
+      chart end : brass {}
+      chart link : worn_steel {}
+      chart hook : worn_steel {}
     }
   }
   export surface SpiceShelfFinish {
@@ -147,17 +159,18 @@ module work_finishes {
       chart linen2 : linen {}
     }
   }
-  export surface LinenBasketFinish {
+  export surface LinenBasketFinish : containers.LinenBasketSurface {
     material opaque { edge_wear = 0.15; }
     texture atlas {
       density = 2; background = base; background_alpha = 255;
       palette { base = wood.WoodParams.oak_shadow; }
-      chart linen1 : linen {}
       chart oak1 : oak {}
       chart spruce1 : spruce {}
       chart birch1 : birch {}
       chart hide1 : hide {}
-      chart linen2 : linen {}
+      chart wall : oak {}
+      chart end : oak {}
+      chart rimEnd : spruce {}
     }
   }
   export surface CandleFinish {
@@ -256,6 +269,16 @@ module work_finishes {
       chart basalt5 : basalt {}
       chart oak1 : oak {}
       chart worn_steel1 : worn_steel {}
+    }
+  }
+  export surface LaundryFinish : containers.LinenStackSurface {
+    material opaque { edge_wear = 0.15; }
+    texture atlas {
+      density = 2; background = base; background_alpha = 255;
+      palette { base = wood.WoodParams.oak_shadow; }
+      chart bottom : linen {}
+      chart cloth : linen {}
+      chart top : linen {}
     }
   }
 }

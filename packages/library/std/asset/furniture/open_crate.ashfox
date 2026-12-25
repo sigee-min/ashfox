@@ -1,0 +1,26 @@
+ashfox 1
+model open_crate {
+  import "std/model/prop/containers" as containers;
+  import "std/model/rig/rigid" as rigid;
+  import "std/asset/furniture/finishes" as finishes;
+
+  traits { tags = [open_crate]; access = [north]; activities = [store]; contact = wood; }
+  anchor use_point : std.station { at = (0u, 12u, 0u); facing = north; station_kind = "store"; }
+  component Opening {
+    requires rig rigging : rigid.RigidRig;
+    bind bone root to rigging.root;
+    geometry {
+      bone root {
+        locator bin {
+          role = "cargo"; at = (0u, 2u, 0u);
+          capacity = (12u, 10u, 10u); load = (4u, 3u, 4u);
+          entry = (0u, 16u, 0u); exit = (0u, 16u, 0u);
+        }
+      }
+    }
+  }
+  settings { density = 16; forward = north; profile = prop; }
+  skeleton = rigid.RigidRoot;
+  use body : containers.SpruceCrate { rigging = rigid.RigidRig; skin = finishes.CrateFinish; }
+  use opening : Opening { rigging = rigid.RigidRig; }
+}

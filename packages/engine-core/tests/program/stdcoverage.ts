@@ -151,12 +151,27 @@ const audit = ({ name, path, source }: (typeof furniture)[number]) => {
   const profile = product.assetProfile;
   assert.ok(profile?.sockets.length, name);
   assert.ok(profile.tags.length, name);
+  if (name === 'empty_basket' || name === 'spruce_chest') {
+    const bay = product.telemetry?.spaces?.find((s) => s.role === 'cargo');
+    assert.deepEqual(bay?.load, [4 / 16, 3 / 16, 4 / 16], name);
+    if (name === 'spruce_chest') assert.deepEqual([bay?.clip, bay?.time], ['lid_open', 0.5]);
+  }
   const control = controls.get(name);
   if (control) {
     const [motion, socket, bone] = control;
     assert.equal(profile.sockets.find((s) => s.id === socket)?.bone, bone, name);
     const clip = Object.values(product.model.animations).find((c) => c.name === motion);
     assert.ok(clip, name);
+    if (motion === 'drive' || motion === 'trim') {
+      const carrier = motion === 'drive' ? 'body' : 'root';
+      const spaces = product.telemetry?.spaces ?? [];
+      const seat = spaces.find((s) => s.role === 'seat');
+      const bay = spaces.find((s) => s.role === 'cargo' && s.clip);
+      assert.equal(seat?.bone, carrier, name);
+      assert.equal(bay?.bone, carrier, name);
+      assert.deepEqual(bay?.load, [4 / 16, 3 / 16, 4 / 16]);
+      assert.equal(bay?.origin[1], 3 / 16);
+    }
     if (motion === 'drive') {
       const tracks = Object.values(clip.channels);
       const travel = tracks.find((c) => c.property === 'position')!.keys.at(-1)!.value[2];

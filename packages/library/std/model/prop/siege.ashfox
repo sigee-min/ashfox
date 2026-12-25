@@ -31,9 +31,16 @@ chart rail { layout = box;}
 chart lashing { layout = box;}
 material=double;
 }
-export resource ArrowBundleSurface : surface_contract{
+export resource ArrowBasketSurface : surface_contract{
 chart basket { layout = box;}
+chart side { layout = box;}
+chart end { layout = box;}
 chart band { layout = box;}
+chart strap { layout = box;}
+material=double;
+}
+export resource ArrowBundleSurface : surface_contract{
+chart binding { layout = box;}
 chart shaft { layout = box;}
 chart fletch { layout = box;}
 material=double;
@@ -111,25 +118,45 @@ cube lashing_high{at=(-15u*span_scale,16.5u*height_scale,-4.4u);size=(30u*span_s
 }
 }
 }
+export component ArrowBasket{
+requires rig skeleton:rigid.RigidRig;
+requires surface skin:ArrowBasketSurface;
+bind bone root to skeleton.root;
+geometry{
+bone root{
+cube bottom { at = (-3u, 0u, -3u); size = (6u, 1u, 6u); surface = skin.basket; }
+cube wallFront { at = (-3u, 1u, -3u); size = (6u, 9u, 1u); surface = skin.side; }
+cube wallBack { at = (-3u, 1u, 2u); size = (6u, 9u, 1u); surface = skin.side; }
+cube wallLeft { at = (-3u, 1u, -2u); size = (1u, 9u, 4u); mirror_x = wallRight; surface = skin.end; }
+cube lowFront { at = (-4u, 2u, -4u); size = (8u, 1u, 1u); surface = skin.band; }
+cube lowBack { at = (-4u, 2u, 3u); size = (8u, 1u, 1u); surface = skin.band; }
+cube lowLeft { at = (-4u, 2u, -3u); size = (1u, 1u, 6u); mirror_x = lowRight; surface = skin.strap; }
+cube highFront { at = (-4u, 8u, -4u); size = (8u, 1u, 1u); surface = skin.band; }
+cube highBack { at = (-4u, 8u, 3u); size = (8u, 1u, 1u); surface = skin.band; }
+cube highLeft { at = (-4u, 8u, -3u); size = (1u, 1u, 6u); mirror_x = highRight; surface = skin.strap; }
+locator arrows {
+  role = "cargo"; at = (0u, 1u, 0u);
+  capacity = (4u, 24u, 4u); load = (4u, 23u, 4u);
+  entry = (0u, 26u, 0u); exit = (0u, 26u, 0u);
+}
+}
+}
+}
 export component ArrowBundle { param bundle_scale:ratio=1.0;
 requires rig skeleton:rigid.RigidRig;
 requires surface skin:ArrowBundleSurface;
 bind bone root to skeleton.root;
 geometry{
 bone root{
-cylinder basket{at=(0,0,0);radius=3.4u;radius_top=3.8u;height=10u;sides=12;axis=y;surface=skin.basket;}
-cylinder band_low{at=(0,2u,0);radius=3.6u;radius_top=3.6u;height=1u;sides=12;axis=y;surface=skin.band;}
-cylinder band_high{at=(0,7.5u,0);radius=3.9u;radius_top=3.9u;height=1u;sides=12;axis=y;surface=skin.band;}
-cube shaft_0{at=(-1.2u,9u,-0.8u);size=(1u,13u*bundle_scale,1u);pivot=(-1.2u,9u,-0.8u);rotate=(-6deg,0,8deg);surface=skin.shaft;}
-cube fletch_0{at=(-1.8u,9u+11u*bundle_scale,-0.9u);size=(2u,3u,1u);pivot=(-1.2u,9u,-0.8u);rotate=(-6deg,0,8deg);surface=skin.fletch;}
-cube shaft_1{at=(0.6u,9u,-1u);size=(1u,13u*bundle_scale,1u);pivot=(0.6u,9u,-1u);rotate=(-4deg,0,-6deg);surface=skin.shaft;}
-cube fletch_1{at=(0,9u+11u*bundle_scale,-1.1u);size=(2u,3u,1u);pivot=(0.6u,9u,-1u);rotate=(-4deg,0,-6deg);surface=skin.fletch;}
-cube shaft_2{at=(1.4u,9u,0.6u);size=(1u,13u*bundle_scale,1u);pivot=(1.4u,9u,0.6u);rotate=(5deg,0,-10deg);surface=skin.shaft;}
-cube fletch_2{at=(0.8u,9u+11u*bundle_scale,0.5u);size=(2u,3u,1u);pivot=(1.4u,9u,0.6u);rotate=(5deg,0,-10deg);surface=skin.fletch;}
-cube shaft_3{at=(-0.8u,9u,1.2u);size=(1u,13u*bundle_scale,1u);pivot=(-0.8u,9u,1.2u);rotate=(8deg,0,6deg);surface=skin.shaft;}
-cube fletch_3{at=(-1.4u,9u+11u*bundle_scale,1.1u);size=(2u,3u,1u);pivot=(-0.8u,9u,1.2u);rotate=(8deg,0,6deg);surface=skin.fletch;}
-cube shaft_4{at=(0.1u,9u,0.1u);size=(1u,13u*bundle_scale,1u);pivot=(0.1u,9u,0.1u);rotate=(0,0,2deg);surface=skin.shaft;}
-cube fletch_4{at=(-0.5u,9u+11u*bundle_scale,0);size=(2u,3u,1u);pivot=(0.1u,9u,0.1u);rotate=(0,0,2deg);surface=skin.fletch;}
+cube binding { at = (-2u, 0u, -2u); size = (4u, 1u, 4u); surface = skin.binding; }
+cube shaft_0{at=(-1.5u,1u,-1.5u);size=(1u,19u*bundle_scale,1u);surface=skin.shaft;}
+cube fletch_0{at=(-2.0u,1u+19u*bundle_scale,-1.5u);size=(2u,3u,1u);surface=skin.fletch;}
+cube shaft_1{at=(0.5u,1u,-1.5u);size=(1u,19u*bundle_scale,1u);surface=skin.shaft;}
+cube fletch_1{at=(0.0u,1u+19u*bundle_scale,-1.5u);size=(2u,3u,1u);surface=skin.fletch;}
+cube shaft_2{at=(-1.5u,1u,0.5u);size=(1u,19u*bundle_scale,1u);surface=skin.shaft;}
+cube fletch_2{at=(-2.0u,1u+19u*bundle_scale,0.5u);size=(2u,3u,1u);surface=skin.fletch;}
+cube shaft_3{at=(0.5u,1u,0.5u);size=(1u,19u*bundle_scale,1u);surface=skin.shaft;}
+cube fletch_3{at=(0.0u,1u+19u*bundle_scale,0.5u);size=(2u,3u,1u);surface=skin.fletch;}
 }
 }
 }

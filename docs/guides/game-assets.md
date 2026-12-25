@@ -162,6 +162,68 @@ Read `actor.colliders?.spaces` in Three.js or `GameAssetEntry::Model`’s
 rest only. Socket coordinates are metres. Reflect X when `mirror` is set,
 rotate by XYZ degrees, translate by `origin`, then apply the bone transform.
 
+### Build and load a hollow model
+
+Start with a floor. Fit separate boards around its edges and give the rim
+its own thickness. Each box has a textured inner face. Leave the centre
+empty all the way to the opening. A solid lid needs a clear pose before
+you can lift cargo through it. For example, the standard `spruce_chest`
+admits its load at 0.5 s in `lid_open`. The latch limits the route near
+the hinge, so the loading point sits toward the front.
+
+Save this as `travel_flask.ashfox`. It reuses the standard vessel’s foot,
+floor, walls, neck and cargo frame. The body has a 2u × 2u interior,
+but only a 1u × 1u load can pass through the neck.
+
+```ashfox
+ashfox 1
+model travel_flask {
+  import "std/model/rig/rigid" as rigid;
+  import "std/model/prop/vessel" as vessel;
+  import "std/asset/furniture/decor_finishes" as finishes;
+  settings { density = 16; forward = north; profile = prop; }
+  skeleton = rigid.RigidRoot;
+  use flask : vessel.Vessel {
+    height = 5u;
+    frame = rigid.RigidRig;
+    skin = finishes.HandledJugFinish;
+  }
+}
+```
+
+To try the standard vehicles, export `std/asset/folk/villager` and
+`std/asset/furniture/linen_stack` alongside the vehicle. Use the full
+space ID in the manifest. Attach each model to the named bone and apply
+its local frame every time the pose changes. One authoring unit is 1/16 m.
+
+| Model | Space | Placement |
+| --- | --- | --- |
+| `freight_cart` | `body/body/tailgate` | Lift `std/asset/prop/cart_tailgate` by 12u and detach it before using the rear opening. |
+| `freight_cart` | `body/body/bed` | Slide the 4u × 3u × 4u linen stack from +20u on local Z to the floor centre. Refit the gate after loading. |
+| `sailing_boat` | `body/root/well` | Approach from +14u on local Z at 8.5u above the floor, then lower the stack between the ribs. |
+| `freight_cart` and `sailing_boat` | `body/body/driver` and `body/root/bow_seat` | Play the villager’s `sit` clip. Move the model root down 8.6165u from the seat frame and approach from +18u on local X. The boat frame already turns the rider toward the bow. |
+
+The seat load describes the supported part of the rider. The villager’s
+hips are 11u above its root. With the legs bent 80°, the thighs touch the
+front edge of the 4u-deep board when the hips are 2.3835u above it.
+Check the projecting feet, head and arms against the moving geometry too.
+
+Use the same bottom-centred placement for stationary containers. To remove
+a load, reverse its approach. Choose the asset that matches the scene.
+
+| Ready for use | Loadable shell | Separate load |
+| --- | --- | --- |
+| `linen_basket` | `empty_basket` | `linen_stack` |
+| `fruit_bowl` | `empty_bowl` | `fruit` |
+| `hammer_tray` | `empty_tray` | `smiths_hammer` |
+| `barrel` | `open_barrel` | `linen_stack` |
+| `spruce_crate` | `open_crate` | `linen_stack` |
+
+Only the loadable shells expose cargo frames. The ready-made assets include
+their contents or lids. The water in `quench_trough`, `washstand` and
+`yard_farm.Trough` is a plane with no collision volume. Their cargo frames
+remain usable below the waterline.
+
 ### Sprite atlas
 
 When a pack holds two or more sprites and `packAtlases` is not `false`, the pack also

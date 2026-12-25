@@ -26,6 +26,9 @@ chart panel { layout = box;}
 material=opaque;
 }
 export resource MarketBasketSurface : surface_contract{
+chart wall { layout = box;}
+chart end { layout = box;}
+chart lip { layout = box;}
 chart body { layout = box;}
 chart rim { layout = box;}
 material=opaque;
@@ -48,8 +51,18 @@ requires surface skin:MarketBasketSurface;
 bind bone root to skeleton.root;
 geometry{
 bone root{
-taper body{at=(-4u,0,-4u);size=(8u,6u,8u);top_scale=(1.15,1.15);axis=y;surface=skin.body;}
-cube rim{at=(-4u,6u,-4u);size=(9u,2u,9u);surface=skin.rim;}
+cube base { at = (-4u, 0u, -4u); size = (8u, 1u, 8u); surface = skin.body; }
+cube weaveFront { at = (-4u, 1u, -4u); size = (8u, 5u, 1u); surface = skin.wall; }
+cube weaveBack { at = (-4u, 1u, 3u); size = (8u, 5u, 1u); surface = skin.wall; }
+cube weaveLeft { at = (-4u, 1u, -3u); size = (1u, 5u, 6u); mirror_x = weaveRight; surface = skin.end; }
+cube rimFront { at = (-5u, 6u, -5u); size = (10u, 2u, 2u); surface = skin.rim; }
+cube rimBack { at = (-5u, 6u, 3u); size = (10u, 2u, 2u); surface = skin.rim; }
+cube rimLeft { at = (-5u, 6u, -3u); size = (2u, 2u, 6u); mirror_x = rimRight; surface = skin.lip; }
+locator goods {
+  role = "cargo"; at = (0u, 1u, 0u);
+  capacity = (6u, 7u, 6u); load = (4u, 3u, 4u);
+  entry = (0u, 16u, 0u); exit = (0u, 16u, 0u);
+}
 }
 }
 }
@@ -144,6 +157,11 @@ taper herb_c{at=(-1u,3u,-1u);size=(2u,6u,2u);top_scale=(1.6,1.6);axis=y;surface=
 }
 }
 export resource WheelbarrowSurface : surface_contract{
+chart edge { layout = box;}
+chart rail { layout = box;}
+chart upper { layout = box;}
+chart lower { layout = box;}
+chart fork { layout = box;}
 chart tray { layout = box;}
 chart wheel { layout = box;}
 chart handle { layout = box;}
@@ -157,9 +175,21 @@ requires surface skin:WheelbarrowSurface;
 bind bone root to skeleton.root;
 geometry{
 bone root{
-taper tray{at=(-4u,4u,-6u);size=(8u,5u,12u);top_scale=(1.25,1.15);axis=y;surface=skin.tray;}
+cube floor { at = (-4u, 4u, -6u); size = (8u, 1u, 12u); surface = skin.tray; }
+cube trayFront { at = (-4u, 5u, -6u); size = (8u, 2u, 1u); surface = skin.edge; }
+cube trayBack { at = (-4u, 5u, 5u); size = (8u, 2u, 1u); surface = skin.edge; }
+cube trayLeft { at = (-4u, 5u, -5u); size = (1u, 2u, 10u); mirror_x = trayRight; surface = skin.rail; }
+cube rimFront { at = (-5u, 7u, -7u); size = (10u, 2u, 2u); surface = skin.upper; }
+cube rimBack { at = (-5u, 7u, 5u); size = (10u, 2u, 2u); surface = skin.upper; }
+cube rimLeft { at = (-5u, 7u, -5u); size = (2u, 2u, 10u); mirror_x = rimRight; surface = skin.lower; }
+locator load {
+  role = "cargo"; at = (0u, 5u, 0u);
+  capacity = (6u, 4u, 10u); load = (4u, 3u, 4u);
+  entry = (0u, 16u, 0u); exit = (0u, 16u, 0u);
+}
+cube fork { at = (-4u, 3u, -10u); size = (3u, 1u, 6u); mirror_x = farFork; surface = skin.fork; }
 cylinder wheel{at=(-1u,3u,-9u);radius=3u;radius_top=3u;height=2u;sides=8;axis=x;surface=skin.wheel;}
-cube handle_l{at=(-4.5u,6u,-9u);size=(1u,1u,20u);mirror_x=handle_r;surface=skin.handle;}
+cube handle_l{at=(-5u,6u,-9u);size=(1u,1u,20u);mirror_x=handle_r;surface=skin.handle;}
 cube leg_l{at=(-4u,0,4u);size=(1u,4u,1u);mirror_x=leg_r;surface=skin.leg;}
 }
 }

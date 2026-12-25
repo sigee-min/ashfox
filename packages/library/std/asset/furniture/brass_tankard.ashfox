@@ -13,8 +13,19 @@ model brass_tankard {
     geometry {
       bone root {
         cube foot { at = (-1u, 0u, -1u); size = (2u, 1u, 2u); surface = skin.spruce1; }
-        cube cup { at = (-1u, 1u, -1u); size = (2u, 2u, 2u); surface = skin.oak1; }
-        cube rim { at = (-1u, 3u, -1u); size = (2u, 1u, 2u); surface = skin.brass1; }
+        cube cupFront { at = (-2u, 1u, -1.5u); size = (3u, 2u, 1u); surface = skin.oak1; }
+        cube cupBack { at = (-2u, 1u, 0.5u); size = (3u, 2u, 1u); surface = skin.oak1; }
+        cube cupLeft { at = (-2u, 1u, -0.5u); size = (1u, 2u, 1u); surface = skin.side; }
+        cube cupRight { at = (0u, 1u, -0.5u); size = (1u, 2u, 1u); surface = skin.side; }
+        cube rimFront { at = (-2u, 3u, -1.5u); size = (3u, 1u, 1u); surface = skin.brass1; }
+        cube rimBack { at = (-2u, 3u, 0.5u); size = (3u, 1u, 1u); surface = skin.brass1; }
+        cube rimLeft { at = (-2u, 3u, -0.5u); size = (1u, 1u, 1u); surface = skin.lip; }
+        cube rimRight { at = (0u, 3u, -0.5u); size = (1u, 1u, 1u); surface = skin.lip; }
+        locator drink {
+          role = "cargo"; at = (-0.5u, 1u, 0u);
+          capacity = (1u, 3u, 1u); load = (1u, 2u, 1u);
+          entry = (0u, 5u, 0u); exit = (0u, 5u, 0u);
+        }
         cube loop { at = (1u, 1u, 0u); size = (1u, 2u, 1u); surface = skin.brass2; }
       }
     }

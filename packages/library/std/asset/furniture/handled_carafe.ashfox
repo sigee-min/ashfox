@@ -1,25 +1,14 @@
 ashfox 1
 model handled_carafe {
   import "std/model/rig/rigid" as rigid;
+  import "std/model/prop/vessel" as vessel;
   import "std/asset/furniture/frame" as frame;
   import "std/asset/furniture/decor_finishes" as finishes;
 
   traits { tags = [coffee_carafe, pot]; access = [north]; activities = [pour]; contact = metal; mount = surface; }
   anchor inspect : frame.Examine { at = (0u, 5u, 0u); action = "pour"; }
-  component HandledCarafe {
-    requires rig rigging : rigid.RigidRig;
-    requires surface skin : finishes.HandledCarafeFinish;
-    bind bone root to rigging.root;
-    geometry {
-      bone root {
-        cube foot { at = (-1u, 0u, -1u); size = (2u, 1u, 2u); surface = skin.spruce1; }
-        cube body { at = (-2u, 1u, -2u); size = (4u, 4u, 4u); surface = skin.basalt1; }
-        cube lip { at = (-1u, 5u, -1u); size = (2u, 1u, 2u); surface = skin.worn_steel1; }
-        cube handle { at = (2u, 1u, -1u); size = (1u, 3u, 2u); surface = skin.brass1; }
-      }
-    }
-  }
   settings { density = 16; forward = north; profile = prop; }
   skeleton = rigid.RigidRoot;
-  use body : HandledCarafe { rigging = rigid.RigidRig; skin = finishes.HandledCarafeFinish; }
+  use body : vessel.Vessel { height = 4u; frame = rigid.RigidRig; skin = finishes.HandledCarafeFinish; }
+  use handle : vessel.Handle { height = 4u; frame = rigid.RigidRig; skin = vessel.GripFinish; }
 }

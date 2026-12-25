@@ -14,12 +14,42 @@ model pot_rack {
         cube chain_l { at = (-11u, 11u, -1u); size = (2u, 5u, 2u); surface = skin.worn_steel1; }
         cube chain_r { at = (9u, 11u, -1u); size = (2u, 5u, 2u); surface = skin.worn_steel1; }
         cube beam { at = (-12u, 9u, -1u); size = (24u, 2u, 2u); surface = skin.oak1; }
-        cube worn_steel0 { at = (-9u, 4u, -1u); size = (2u, 5u, 2u); surface = skin.worn_steel1; }
-        cube brass0 { at = (-11u, 0u, -3u); size = (6u, 4u, 6u); surface = skin.brass1; }
-        cube worn_steel8 { at = (-1u, 4u, -1u); size = (2u, 5u, 2u); surface = skin.worn_steel1; }
-        cube brass8 { at = (-3u, 0u, -3u); size = (6u, 4u, 6u); surface = skin.brass1; }
-        cube worn_steel16 { at = (7u, 4u, -1u); size = (2u, 5u, 2u); surface = skin.worn_steel1; }
-        cube brass16 { at = (5u, 0u, -3u); size = (6u, 4u, 6u); surface = skin.brass1; }
+        cube hook0 { at = (-9u, 4u, 2u); size = (2u, 5u, 1u); surface = skin.hook; }
+        cube arm0 { at = (-9u, 8u, 1u); size = (2u, 1u, 1u); surface = skin.link; }
+        cube pan0 { at = (-11u, 0u, -3u); size = (6u, 1u, 6u); surface = skin.brass1; }
+        cube rim0Front { at = (-11u, 1u, -3u); size = (6u, 3u, 1u); surface = skin.side; }
+        cube rim0Back { at = (-11u, 1u, 2u); size = (6u, 3u, 1u); surface = skin.side; }
+        cube rim0Left { at = (-11u, 1u, -2u); size = (1u, 3u, 4u); surface = skin.end; }
+        cube rim0Right { at = (-6u, 1u, -2u); size = (1u, 3u, 4u); surface = skin.end; }
+        locator pot0 {
+          role = "cargo"; at = (-8u, 1u, 0u);
+          capacity = (4u, 3u, 4u); load = (2u, 2u, 2u);
+          lift = 3u; entry = (0u, 0u, -6u); exit = (0u, 0u, -6u);
+        }
+        cube hook1 { at = (-1u, 4u, 2u); size = (2u, 5u, 1u); surface = skin.hook; }
+        cube arm1 { at = (-1u, 8u, 1u); size = (2u, 1u, 1u); surface = skin.link; }
+        cube pan1 { at = (-3u, 0u, -3u); size = (6u, 1u, 6u); surface = skin.brass1; }
+        cube rim1Front { at = (-3u, 1u, -3u); size = (6u, 3u, 1u); surface = skin.side; }
+        cube rim1Back { at = (-3u, 1u, 2u); size = (6u, 3u, 1u); surface = skin.side; }
+        cube rim1Left { at = (-3u, 1u, -2u); size = (1u, 3u, 4u); surface = skin.end; }
+        cube rim1Right { at = (2u, 1u, -2u); size = (1u, 3u, 4u); surface = skin.end; }
+        locator pot1 {
+          role = "cargo"; at = (0u, 1u, 0u);
+          capacity = (4u, 3u, 4u); load = (2u, 2u, 2u);
+          lift = 3u; entry = (0u, 0u, -6u); exit = (0u, 0u, -6u);
+        }
+        cube hook2 { at = (7u, 4u, 2u); size = (2u, 5u, 1u); surface = skin.hook; }
+        cube arm2 { at = (7u, 8u, 1u); size = (2u, 1u, 1u); surface = skin.link; }
+        cube pan2 { at = (5u, 0u, -3u); size = (6u, 1u, 6u); surface = skin.brass1; }
+        cube rim2Front { at = (5u, 1u, -3u); size = (6u, 3u, 1u); surface = skin.side; }
+        cube rim2Back { at = (5u, 1u, 2u); size = (6u, 3u, 1u); surface = skin.side; }
+        cube rim2Left { at = (5u, 1u, -2u); size = (1u, 3u, 4u); surface = skin.end; }
+        cube rim2Right { at = (10u, 1u, -2u); size = (1u, 3u, 4u); surface = skin.end; }
+        locator pot2 {
+          role = "cargo"; at = (8u, 1u, 0u);
+          capacity = (4u, 3u, 4u); load = (2u, 2u, 2u);
+          lift = 3u; entry = (0u, 0u, -6u); exit = (0u, 0u, -6u);
+        }
       }
     }
   }

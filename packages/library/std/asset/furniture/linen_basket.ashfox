@@ -1,29 +1,13 @@
 ashfox 1
 model linen_basket {
+  import "std/model/prop/containers" as containers;
   import "std/model/rig/rigid" as rigid;
   import "std/asset/furniture/work_finishes" as finishes;
 
   traits { tags = [linen_basket, laundry]; access = [north]; activities = [wash]; contact = wood; }
-  anchor use_point : std.station { at = (0u, 10u, 0u); facing = north; station_kind = "wash"; }
-  component LinenBasket {
-    requires rig rigging : rigid.RigidRig;
-    requires surface skin : finishes.LinenBasketFinish;
-    bind bone root to rigging.root;
-    geometry {
-      bone root {
-        cube body { at = (-6u, 0u, -5u); size = (12u, 7u, 10u); surface = skin.oak1; }
-        cube lip { at = (-7u, 7u, -6u); size = (14u, 2u, 12u); surface = skin.spruce1; }
-        cube cloth { at = (-5u, 9u, -4u); size = (10u, 2u, 8u); surface = skin.linen1; }
-        cube weaveLow { at = (-6u, 1u, -6u); size = (12u, 1u, 1u); surface = skin.birch1; }
-        cube weaveMid { at = (-6u, 3u, -6u); size = (12u, 1u, 1u); surface = skin.birch1; }
-        cube weaveHigh { at = (-6u, 5u, -6u); size = (12u, 1u, 1u); surface = skin.birch1; }
-        cube earLeft { at = (-8u, 6u, -2u); size = (1u, 4u, 4u); surface = skin.hide1; }
-        cube earRight { at = (7u, 6u, -2u); size = (1u, 4u, 4u); surface = skin.hide1; }
-        cube fold { at = (0u, 11u, -4u); size = (5u, 1u, 8u); surface = skin.linen2; }
-      }
-    }
-  }
+  anchor use_point : std.station { at = (0u, 9u, 0u); facing = north; station_kind = "wash"; }
   settings { density = 16; forward = north; profile = prop; }
   skeleton = rigid.RigidRoot;
-  use body : LinenBasket { rigging = rigid.RigidRig; skin = finishes.LinenBasketFinish; }
+  use body : containers.LinenBasket { rigging = rigid.RigidRig; skin = finishes.LinenBasketFinish; }
+  use laundry : containers.LinenStack { width = 10u; depth = 8u; level = 1u; height = 8u; fold = 5u; inset = 0u; rigging = rigid.RigidRig; skin = finishes.LaundryFinish; }
 }
