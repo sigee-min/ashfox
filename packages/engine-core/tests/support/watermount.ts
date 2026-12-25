@@ -16,7 +16,6 @@ export const mountWater = (root: THREE.Object3D) => {
     water.meshes.clear();
     for (const mesh of found) water.meshes.add(mesh);
     water.syncBinding();
-    if (found.size === 0 && seen) water.updateUnderwater(seen);
   };
   bind();
   return {
@@ -29,7 +28,7 @@ export const mountWater = (root: THREE.Object3D) => {
     prepareCamera(scene: THREE.Scene, camera: THREE.Camera): void {
       seen = scene;
       bind();
-      if (water.meshes.size > 0) water.updateUnderwater(scene, camera, true, false, advance);
+      water.updateUnderwater(scene, camera, true, false, advance);
       advance = false;
     },
     dispose(): void {

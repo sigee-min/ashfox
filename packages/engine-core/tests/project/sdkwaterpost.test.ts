@@ -219,12 +219,12 @@ for (const origFog of [null, new THREE.FogExp2('#88aacc', 0.002)]) {
     );
     assert.equal(ms.userData.__ashfoxUnderwater, on ? 1 : 0);
   };
-  const step = (c = true) => (m.update(0.016), c && m.prepareCamera(ms, mc));
+  const step = () => (m.update(0.016), m.prepareCamera(ms, mc));
   (step(), okWet(true), (wm = 0), step(), assert.equal(wm, 0));
   (mr.remove(hi), step(), okWet(false));
   (mr.remove(lo), mr.add(rep), step(), okWet(true), (wm = 0), step(), assert.equal(wm, 0));
   const repMat = rep.material;
-  (mr.remove(rep), step(false), okWet(false));
+  (mr.remove(rep), step(), okWet(false));
   (mr.add(rep), step(), okWet(true), assert.equal(rep.material, repMat));
   (m.dispose(), m.dispose(), okWet(false));
   ([hi, lo, rep].forEach((x) => x.geometry.dispose()), origMats.forEach((mat) => mat.dispose()));
