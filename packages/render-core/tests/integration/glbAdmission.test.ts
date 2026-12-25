@@ -1,3 +1,4 @@
+import { setImmediate as turn } from 'node:timers/promises';
 import assert from 'node:assert/strict';
 import { acquireGlbBuffer } from '../../src/glbBuffers';
 
@@ -120,6 +121,15 @@ const run = async () => {
     fc[k] = (fc[k] ?? 0) + 1;
     const onC = () => (cc[k] = (cc[k] ?? 0) + 1);
     if (k === 'j') return (await gJ.wait, sr([64 * MIB], [], cl(64 * MIB), onC));
+    if (k === 'error' || (k.startsWith('pending') && fc[k] === 1)) {
+      const cancel = () => {
+        onC();
+        throw boom;
+      };
+      return k === 'error'
+        ? new Response(new ReadableStream({ cancel }), { status: 503 })
+        : sr([1, 1], [Promise.resolve(), gF.wait], {}, cancel);
+    }
     if (k === 'e') return sr([64 * MIB], [], cl(64 * MIB), onC);
     if (k === 's') return sr([1, 1], [gS.wait, gS.wait], cl(2), onC);
     if (k === 'f') {
@@ -155,12 +165,84 @@ const run = async () => {
     ]);
     const lS0 = (gS.open(), await cS, await pS0);
     (assert.deepEqual([lS0.buffer.byteLength, fc.s, cc.s ?? 0], [2, 1, 0]), lS0.release());
+    // Unknown length blocks admission until the final waiter leaves, without EOF.
+    for (const shared of [false, true]) {
+      const [reading, first, last] = [gate(), new AbortController(), new AbortController()];
+      const [key, nextKey] = ['pending' + shared, 'next' + shared];
+      const fetchFn = shared ? undefined : globalThis.fetch;
+      const one = aq(key, { fetchFn, signal: first.signal, onProgress: reading.open });
+      await reading.wait;
+      const peer = shared && aq(key, { signal: last.signal });
+      const next = aq(nextKey);
+      assert.equal(fc[nextKey], undefined);
+      first.abort();
+      await assert.rejects(one, AE);
+      if (peer) {
+        assert.deepEqual([fc[nextKey], cc[key]], [undefined, undefined]);
+        last.abort();
+        await assert.rejects(peer, AE);
+      }
+      await turn();
+      assert.deepEqual([cc[key], fc[nextKey]], [1, 1]);
+      (await next).release();
+      (await aq(key, { fetchFn })).release();
+      assert.equal(fc[key], 2);
+    }
     await assert.rejects(aq('f', { onProgress: on(0.5) }), isBoom);
     assert.ok(fc.f === 1 && (cc.f ?? 0) >= 1);
     await assert.rejects(aq('e', { onProgress: on(1, () => (re[1] = aq('e2'))) }), isBoom);
     ((await re[1]!).release(), assert.deepEqual([fc.e, fc.e2], [1, 1]));
+    for (let i = 1; i <= 3; i++) {
+      await assert.rejects(aq('error'), /503/);
+      assert.equal(cc.error, i);
+    }
+    const stop = new AbortController();
+    let joined!: ReturnType<typeof aq>;
+    const original = aq('finish');
+    await Promise.all([
+      assert.rejects(aq('finish', { onProgress: on(1, () => (joined = aq('finish'))) }), isBoom),
+      assert.rejects(
+        aq('finish', { signal: stop.signal, onProgress: (p: number) => p === 1 && stop.abort() }),
+        AE,
+      ),
+    ]);
+    const [a, b] = await Promise.all([original, joined]);
+    assert.deepEqual([fc.finish, a.buffer === b.buffer], [1, true]);
+    a.release();
+    const full = aq('j');
+    await turn();
+    assert.equal(cc.j, 1);
+    b.release();
+    await turn();
+    assert.equal(fc.j, 3);
+    (await full).release();
   } finally {
     (clearTimeout(tm), (globalThis.fetch = saved));
+  }
+  // A covered declaration unblocks FIFO both initially and after unknown-size deferral.
+  for (const retry of [false, true]) {
+    const [deferred, reading, end] = [gate(), gate(), gate()];
+    const held = retry && (await sc('held', nr(b40.length)));
+    let starts = 0;
+    const pending = sc(
+      'covered',
+      async () => {
+        if (++starts === 1 && retry)
+          return sr([b40.length, 1], [Promise.resolve(), end.wait], {}, deferred.open);
+        return sr([1, 0], [Promise.resolve(), end.wait], cl(1));
+      },
+      { onProgress: reading.open },
+    );
+    if (held) {
+      await deferred.wait;
+      held.release();
+    }
+    await reading.wait;
+    const next = sc('next', async () => (++starts, sr([1])));
+    assert.equal(starts, retry ? 3 : 2);
+    (await next).release();
+    end.open();
+    (await pending).release();
   }
   // 7. Unbound fetch receiver (no request-record `this`), abort forwarding & scoped control.
   const seen: string[] = [];
