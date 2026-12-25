@@ -6,9 +6,9 @@ module landscape {
 
   export terrain harbor_coast {
     base = 6m; relief = 1m; sea = 4m;
-    top = coast.meadow; soil = coast.earth; soil_depth = 1.5m;
-    rock = coast.rock; rock_slope = 1.2;
-    shore = coast.beach; shore_width = 3b; bed = coast.pebble_bed;
+    top = coast.meadow; soil = coast.earth; soil_depth = 0.5m;
+    rock = coast.rock; rock_slope = 1;
+    shore = coast.rock; shore_width = 5b; bed = coast.pebble_bed;
     landform bay { kind = basin; at = (0m, 170m); radius = 180m; delta = 16m; }
     // A dredged channel along the north shore: deep enough for a boat one block off the bank.
     landform dredge_west { kind = basin; at = (-12m, 28m); radius = 9m; delta = 2.5m; }
@@ -16,10 +16,16 @@ module landscape {
     landform dredge_middle { kind = basin; at = (4m, 28m); radius = 9m; delta = 2.5m; }
     landform dredge_outer { kind = basin; at = (12m, 28m); radius = 9m; delta = 2.5m; }
     landform dredge_east { kind = basin; at = (20m, 28m); radius = 9m; delta = 2.5m; }
+    landform pier_pool { kind = basin; at = (-9m, 41m); radius = 10m; delta = 2m; }
+    landform anchorage { kind = basin; at = (11m, 51m); radius = 15m; delta = 3m; }
+    landform west_pool { kind = basin; at = (-31m, 52m); radius = 17m; delta = 2m; }
     landform west_hill { kind = ridge; at = (-56m, -104m); radius = 80m; delta = 10m; }
     landform east_hill { kind = ridge; at = (48m, -104m); radius = 56m; delta = 8m; }
     landform point { kind = ridge; at = (58m, 46m); radius = 40m; delta = 9m; }
     landform head { kind = ridge; at = (48m, 70m); radius = 26m; delta = 9m; }
+    // The channel cuts into the western face of the lighthouse point.
+    landform cape_cut { kind = basin; at = (34m, 60m); radius = 13m; delta = 6m; }
+    landform cape_inlet { kind = basin; at = (41m, 71m); radius = 11m; delta = 5m; }
     landform crag { kind = ridge; at = (-104m, -84m); radius = 20m; delta = 16m; }
     // A low hill behind the shore, for a street that climbs.
     landform rise { kind = ridge; at = (-4m, -52m); radius = 56m; delta = 6m; }

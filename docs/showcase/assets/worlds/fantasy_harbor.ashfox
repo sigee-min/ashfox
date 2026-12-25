@@ -61,9 +61,13 @@ world fantasy_harbor {
   populate gulls { in = town; use = harbor.gull; count = 8; }
 
   // Small boats ride in deep water off the pier head; the brig is at anchor in the bay.
-  zone wharf { on = ground; scale = small; density = 0.4; size = (40b, 20b); at = (-4b, 66b); frame = terrain; }
-  populate wharf_skiff { in = wharf; use = harbor.skiff; count = 3; support = water; }
-  zone bay { on = ground; scale = small; density = 0.4; size = (32b, 16b); at = (-16b, 88b); frame = terrain; }
+  zone west_bay { on = ground; scale = small; density = 0.4; size = (16b, 16b); at = (-43b, 62b); frame = terrain; }
+  populate west_bay_skiff { in = west_bay; use = harbor.skiff; count = 1; support = water; }
+  zone wharf { on = ground; scale = small; density = 0.4; size = (16b, 16b); at = (-15b, 51b); frame = terrain; }
+  populate wharf_skiff { in = wharf; use = harbor.skiff; count = 1; support = water; }
+  zone east_bay { on = ground; scale = small; density = 0.4; size = (16b, 16b); at = (11b, 58b); frame = terrain; }
+  populate east_bay_skiff { in = east_bay; use = harbor.skiff; count = 1; support = water; }
+  zone bay { on = ground; scale = small; density = 0.4; size = (32b, 16b); at = (-8b, 92b); frame = terrain; }
   populate brigs { in = bay; use = harbor.brig; count = 1; support = water; }
 
   zone north_woods { on = ground; scale = small; density = 0.4; size = (240b, 52b); at = (0b, -100b); frame = terrain; }
