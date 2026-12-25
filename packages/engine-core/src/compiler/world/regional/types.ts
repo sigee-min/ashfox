@@ -22,7 +22,6 @@ import type {
   CatchmentSummary,
   RegionGround,
   RegionTerrainSpec,
-  RegionTile,
   SignedTile,
   WaterKind,
 } from '../regions';
@@ -101,7 +100,7 @@ export interface PlacedStructure {
   readonly bottomTick: number;
   /** Upper face of its highest block. */
   readonly topTick: number;
-  /** One per entrance; none with `connect = none`. */
+  /** One per entrance; none afloat. */
   readonly doors: readonly PlacedDoor[];
 }
 

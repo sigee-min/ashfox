@@ -24,7 +24,7 @@
   "guides/vfx.md": "9889ff6982f80fe760e324f31876c73110c35f6cf6dfe4e9504939fdd491c04d",
   "guides/web-game.md": "226844208907dd4f273b6ef09efe5906b19076a6acf8216034089f0cc08d032e",
   "guides/workspace.md": "136a4a9c8d2794e7098ff8bfbc6a3d7f60e2731f2aba5169bdce88c7e4c402b5",
-  "language/README.md": "7232c7c255f4ba5e11a4753f7e5c0288a1db80c6a8eb0fc05a805c0d13442dd4",
+  "language/README.md": "0438238c3ff298902f237c72fa84198fdd6c7c8fa22628c35b0131190d7ebbde",
   "language/components.md": "eeb6bf18ee294c914c457df479f28259c4a60402dd29f9f74106b2c667035653",
   "language/hooks.md": "0117a5132d062df891583f0d592476bd05371dbeb06a0397cba9bf993db13b28",
   "language/model.md": "271b11b644bd4e9730952149e505140be6c3b267aa98d67aaa8861f7042449fb",
@@ -34,5 +34,5 @@
   "language/textures.md": "9a988070c42174bfbf9aed866ecc796199206a1bd2d327e8dca0cdf03885e167",
   "language/values.md": "e061e20ff4cef5f092ba82237b66de8f50c1c4782ff99c740e7eb57b6bcb8b06",
   "language/vfx.md": "4fa768ef7e1b4d08a99eae2a4ff58fe64f8bf37a116b019ae2a4cc35b16c5771",
-  "language/worlds.md": "c8f28402613702ac5d559b80dfab9fbe8e33c28a93b64797bd120da159fb9fd9"
+  "language/worlds.md": "fa06d48dabebbf1b14ed8631de4954aeab4704e40424e328b8663d107885916a"
 }

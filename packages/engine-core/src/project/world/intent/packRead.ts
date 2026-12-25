@@ -456,13 +456,41 @@ const designKind = (schema: string): WorldPackKind | undefined =>
     WORLD_PACK_KINDS[kind].designs?.includes(schema),
   );
 
+/**
+ * `alias.design` where the alias imports a structure file: the object key of that named design.
+ * Undefined when the written name is not one of a file; null when the file has no such design.
+ */
+const fileDesign = <G extends WorldSolvedStructure>(
+  state: ReadState<G>,
+  imports: Readonly<Record<string, string>>,
+  ref: string,
+  span: SourceSpan,
+): string | null | undefined => {
+  const [alias, name] = ref.split('.');
+  const file = name === undefined ? undefined : imports[alias!];
+  const source = file === undefined ? undefined : state.host.read(file);
+  if (source === undefined || programTopKind(source) !== 'structure') return undefined;
+  const opened = parseModule(source, file!, state.diags, createDiagSink(file!, state.diags));
+  const declared = opened?.top.block.statements.some(
+    (stmt) =>
+      stmt.kind === 'export' &&
+      stmt.declaration.name === name &&
+      stmt.declaration.blockKind === 'design' &&
+      !stmt.declaration.typedDesign,
+  );
+  if (declared) return `${file}#${name}`;
+  const msg = `"${file}" has no design "${name}".`;
+  state.fail('world.pack-missing-export', msg, span, `Export design ${name} { } there.`);
+  return null;
+};
+
 /** The export of one of `kinds` that a written name names, followed through forwarded exports. */
 const followExport = <G extends WorldSolvedStructure>(
   state: ReadState<G>,
   ref: ParsedWorldRef,
   kinds: readonly WorldPackKind[],
   seen = new Set<string>(),
-): (WorldContentRef & { readonly file?: string }) | null => {
+): (WorldContentRef & { readonly file?: string; readonly object?: string }) | null => {
   const opened = openRef(state, ref);
   if (!opened) return null;
   const { path, name, written, own, top } = opened;
@@ -485,6 +513,8 @@ const followExport = <G extends WorldSolvedStructure>(
     state.fail('world.wrong-export-kind', msg, span, `Name a ${kinds.join(' or ')} export.`);
   } else if (entry?.ref === undefined) {
     return { path, name, file: entry?.file };
+  } else if (kind === 'prop' && fileDesign(state, importsOf(path, top), entry.ref, span)) {
+    return { path, name, object: fileDesign(state, importsOf(path, top), entry.ref, span)! };
   } else if (seen.has(`${path} ${name}`)) {
     const msg = `"${written}" forwards back to itself in a cycle.`;
     state.fail('world.pack-cyclic-export', msg, span, `Point "${name}" to a concrete export.`);
@@ -513,10 +543,13 @@ const followRefs = <G extends WorldSolvedStructure>(
     if (known !== undefined) return known;
     const found = followExport(state, ref, packRefs!);
     const at = found && { ...state, path: found.path };
-    const source = at && files ? readTarget(at, found.file!, files, ref.span) : undefined;
+    const source =
+      at && files ? (found.object ?? readTarget(at, found.file!, files, ref.span)) : undefined;
     const kept = !found || source === null ? null : { path: found.path, name: found.name };
     const result = kept && { ...kept, ...(source && { source }) };
-    if (result) for (const path of [result.path, source]) if (path) sources.add(path);
+    // A named design is read from its file.
+    if (result)
+      for (const path of [result.path, source?.split('#')[0]]) if (path) sources.add(path);
     followed.set(ref, result);
     return result;
   };
@@ -603,15 +636,24 @@ const KIT_CHECKS: Readonly<
       return 'has distances that do not rise';
     return undefined;
   },
-  street: ({ shore_limit, shore_wish }) =>
-    (shore_wish as number) < (shore_limit as number)
-      ? 'wishes to be nearer to the shore than its limit'
-      : undefined,
-  edge: ({ spacing, density }) =>
-    (spacing === undefined) === (density === undefined)
-      ? 'needs spacing or density, one of them'
-      : undefined,
-  square: () => undefined,
+  street: ({ shore_limit, shore_wish, sidewalk }) => {
+    if ((shore_wish as number) < (shore_limit as number))
+      return 'wishes to be nearer to the shore than its limit';
+    const { rise = 0 } = (sidewalk ?? {}) as { rise?: number };
+    return rise % 0.5 === 0 ? undefined : 'raises its sidewalk by neither 0b nor 0.5b';
+  },
+  edge: ({ spacing, density, attach, from, reach }) => {
+    if ((spacing === undefined) === (density === undefined))
+      return 'needs spacing or density, one of them';
+    const onWall = attach === 'wall';
+    return (from !== undefined) === onWall && (reach !== undefined) === onWall
+      ? undefined
+      : 'states from and reach exactly when attach = wall';
+  },
+  square: ({ center, bypass }) =>
+    (center === undefined) === (bypass === undefined)
+      ? undefined
+      : 'states bypass exactly when it has a center',
 };
 
 /** A curve, street, edge or square: its fields and blocks, with the references followed. */
@@ -626,11 +668,6 @@ const addKit = <G extends WorldSolvedStructure>(
     return { ...values, ...followRefs(state, table, values, used) };
   };
   const values: Record<string, unknown> = record(kind, body);
-  const fault = KIT_CHECKS[kind](values);
-  if (fault) {
-    const msg = `The ${kind} "${body.name}" ${fault}.`;
-    state.fail(`world.invalid-${kind}`, msg, body.span, 'Make the values of the block agree.');
-  }
   for (const [word, many] of Object.entries(BODIES[kind]!)) {
     const found = body.children.filter((child) => child.word === word);
     const records = found.map((child) => ({
@@ -639,6 +676,11 @@ const addKit = <G extends WorldSolvedStructure>(
     }));
     if (isNamed(many)) values[`${word}s`] = records;
     else if (records[0]) values[word] = records[0];
+  }
+  const fault = KIT_CHECKS[kind](values);
+  if (fault) {
+    const msg = `The ${kind} "${body.name}" ${fault}.`;
+    state.fail(`world.invalid-${kind}`, msg, body.span, 'Make the values of the block agree.');
   }
   if (kind === 'edge') values.over_walk = values.over_walk === 'true';
   const content = { kind, sources: [...used], ...values } as unknown as WorldPackContent<G>;
@@ -664,6 +706,13 @@ const readOwn = <G extends WorldSolvedStructure>(state: ReadState<G>, own: OwnEx
   } else if (body && file === undefined) {
     addKit(state, kind as KitKind, body);
   } else if (ref !== undefined) {
+    const object = kind === 'prop' ? fileDesign(state, state.imports, ref, span) : undefined;
+    if (object === null) return;
+    if (object !== undefined) {
+      const sources = [object.slice(0, object.indexOf('#'))];
+      addExport(state, kind, name, span, { kind: 'prop', sources, object });
+      return;
+    }
     const [alias, target] = ref.split('.');
     const path = target === undefined ? undefined : state.imports[alias!];
     if (path !== undefined) state.refers.add(path);
@@ -676,15 +725,23 @@ const readOwn = <G extends WorldSolvedStructure>(state: ReadState<G>, own: OwnEx
     if (!target) return;
     const sources = [target];
     if (kind !== 'structure') {
-      addExport(state, kind, name, span, { kind: kind as 'prop' | 'actor', sources });
+      const content = { kind: kind as 'prop' | 'actor', sources, object: target };
+      addExport(state, kind, name, span, content);
       return;
     }
     const facts = readTableFields(state, 'structure', body ?? { fields: {}, span });
+    const { plinth, vines } = facts as { plinth: number; vines: readonly string[] };
+    if (plinth > 0 && facts.foundation === undefined) {
+      const msg = `Structure "${name}" takes a plinth and states no foundation.`;
+      state.fail('world.missing-field', msg, span, 'Add foundation = <surface>;.');
+    }
+    const used = new Set(sources);
+    const faced = followRefs(state, 'structure', facts, used) as { foundation?: WorldContentRef };
     const grid = solve(state, target, span);
     if (grid) {
       const ports = doorPorts(grid);
-      const { plinth, vines } = facts as { plinth: number; vines: readonly string[] };
-      addExport(state, kind, name, span, { kind, sources, grid, plinth, vines }, { ports });
+      const content = { kind, sources: [...used], grid, plinth, vines, ...faced };
+      addExport(state, kind, name, span, content, { ports });
     }
   }
 };
@@ -749,7 +806,7 @@ const readBlockExport = <G extends WorldSolvedStructure>(
     if (!target) return;
     const flightClearance = readFlight(state, behaviour, span);
     if (flightClearance === null) return;
-    const content = { kind, sources: [target, state.path], behaviour };
+    const content = { kind, sources: [target, state.path], object: target, behaviour };
     addExport(state, kind, name, span, content, flightClearance && { flightClearance });
   }
 };

@@ -7,7 +7,7 @@
  * the build fails with the house, the door and the obstacle.
  */
 import type { SourceSpan } from '../../../project/source/contract';
-import type { WorldBlockIntent } from '../../../project/world/intent';
+import { hasValidExteriorPort, type WorldBlockIntent } from '../../../project/world/intent';
 import { resolveAccessBatch, type AccessBatchResult, type WalkCell } from '../access';
 import {
   solveFrontage,
@@ -120,13 +120,14 @@ const memberOf = (context: LotContext, block: WorldBlockIntent<'place'>): BlockS
   const members = block.use.map((ref): Member => {
     const content = contentOf(context.packs, ref, 'structure', block.span);
     const shape = shapeOf(content.grid, ref.ports ?? []);
-    const closed = block.connect === 'none';
-    if (!closed && block.support !== 'water' && shape.shut.length > 0) {
+    // Every door gets a walk; a house with none, or one afloat, is only placed.
+    const walked = block.support !== 'water' && hasValidExteriorPort(ref.ports);
+    if (walked && shape.shut.length > 0) {
       const [portId] = shape.shut;
       const message = `The door ${portId} of "${ref.id}" has no walk from its doorway outwards.`;
       throw new RegionalFailure({ code: 'world.unreachable-door', message, span: block.span });
     }
-    const ports = closed && shape.ports.length === 0 ? [closedPort(content.grid)] : shape.ports;
+    const ports = !walked && shape.ports.length === 0 ? [closedPort(content.grid)] : shape.ports;
     if (ports.length === 0) {
       const message = `"${ref.id}" has no exterior port with a walk from its doorway outwards.`;
       throw new RegionalFailure({ code: 'world.no-front-port', message, span: block.span });
@@ -203,7 +204,7 @@ const connectDoors = (
   sites: readonly SitedLot[],
   contacts: readonly ContactCell[],
 ) => {
-  const open = sites.filter((site) => site.state.block.connect === 'nearest');
+  const open = sites.filter((site) => site.state.block.support !== 'water');
   if (open.length === 0) return null;
   context.stats.accessBatches += 1;
   const { terrain, volumes } = walkGround(context.ground, frontage, sites, contacts);

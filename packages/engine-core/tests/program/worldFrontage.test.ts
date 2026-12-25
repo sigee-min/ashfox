@@ -239,7 +239,7 @@ const lane2 = { ...ends, paths: [main, path('l', 'access', 'pW', 'pE')] };
 const hills = { paths: [main], plazas: [sq('pW', -8), sq('pE', 3)] };
 const cliff = g((x) => [1, x >= 0 ? 12 : 0]);
 const ramp = g((_, z) => [1, Math.abs(z) * 3]);
-const trench = g((_, z) => [1, z >= -2 && z <= 1 ? 0 : 16]);
+const trench = g((_, z) => [1, z === -1 || z === 0 ? 0 : 16]);
 const one = of('small', { paths: lane, placements: lots(1) });
 type Case = [string, F.UsableGrid, In, RegExp | ((r: Ok, input: In) => boolean)];
 const cases: Case[] = [
@@ -356,8 +356,8 @@ const cases: Case[] = [
   // Ground too steep for what is asked of it.
   ['no way up between squares', cliff, of('medium', ends), /^reachability pW$/],
   ['a way up a cliff', cliff, of('medium', way), /^no_legal_route l$/],
-  ['a lot across a steep ramp', ramp, one, /^no_non_overlapping_lot lot:7:u:0 1 0$/],
-  ['a lot far over its street', trench, one, /^no_non_overlapping_lot lot:7:u:0 1 0$/],
+  ['a lot across a steep ramp', ramp, one, /^uneven_footprint lot:7:u:0 1 0$/],
+  ['a lot far over its street', trench, one, /^approach_slope_exceeded lot:7:u:0 1 0$/],
 ];
 
 for (const [name, grid, input, expect] of cases) {
@@ -386,7 +386,7 @@ const looped = of('medium', { ...town, paths: branches });
 const stretches = [0, 1].map((loops) => {
   const r = F.solveFrontage({ ...looped, zone: { ...looped.zone, loops }, grid: wide });
   assert.ok(r.ok);
-  sound(r, looped);
+  sound(r, looped, wide);
   return r.effort.stretches;
 });
 assert.ok(stretches[1]! > stretches[0]!, 'loops close');

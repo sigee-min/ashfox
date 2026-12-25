@@ -113,7 +113,7 @@ const plazaInput = (
 const populateItem = (input: RegionalInput, block: WorldBlockIntent<'populate'>): PopulateItem => {
   const kind = block.use.kind === 'actor' ? 'actor' : 'prop';
   const content = contentOf(input.packs, block.use, kind, block.span);
-  const source = input.objectOf(content.sources[0]!);
+  const source = input.objectOf(content.object);
   const size = measureObject(source, input.intent.block / 1000);
   const behaviour = content.kind === 'actor' ? content.behaviour : undefined;
   const flightTicks = block.use.flightClearanceTicks;

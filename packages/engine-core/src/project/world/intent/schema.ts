@@ -9,7 +9,6 @@ import { WORLD_TIME_STAGES } from '../../../../../library/sdk/spec/timeStages';
 import { deepFreeze } from '../../../immutable';
 import { WORLD_BACKGROUNDS, type RawDeclaredPreview } from '../../directory/previewDecl';
 import type { SourceSpan } from '../../source/contract';
-import { hasValidExteriorPort } from './packs';
 import type {
   DiagSink,
   ParsedWorldField,
@@ -149,6 +148,7 @@ const WORLD_FIELD_TABLE = deepFreeze({
     links: localList(['path', 'plaza'], 'Optional connected paths or plazas, written as [a, b].'),
     street: packRef(['street'], 'Pack street class: width, section, steps, ends and edges.', true),
     surface: packRef(['surface'], 'Pack surface of the travel way.', true),
+    pier: packRef(['surface'], 'Surface of a supported pier; without it the path builds none.'),
   },
   plaza: {
     in: localRef(['zone'], 'Local zone block that contains this plaza.', true),
@@ -193,10 +193,6 @@ const WORLD_FIELD_TABLE = deepFreeze({
       'Exact whole number of structures to place, from 1 to 10000.',
     ),
     front: localRef(['path', 'plaza'], 'Optional local path or plaza that lots should face.'),
-    connect: field(
-      { valueKind: 'enum', enumValues: ['nearest', 'none'], defaultText: 'nearest' },
-      'nearest requires a valid exterior port; none skips connection.',
-    ),
     support: supportField(
       'land stands on dry ground; shore stands across the bank, entry and approach dry and the rest over water; water stands on the water surface.',
     ),
@@ -413,35 +409,6 @@ const zoneStates = (
   },
 });
 
-const placeNeedsPort: WorldBlockRule = {
-  kind: 'place',
-  help: 'With connect = nearest, every structure in use needs an exterior door.',
-  check: ({ name, fields, resolved, fail }) => {
-    const use = resolved.use as readonly WorldResolvedRef[] | undefined;
-    if (!use || resolved.connect !== 'nearest') return;
-    const value = fields.use!.value;
-    use.forEach((ref, index) => {
-      if (hasValidExteriorPort(ref.ports)) return;
-      const msg = `Place "${name}" uses connect = nearest, but "${ref.id}" has no exterior door.`;
-      const span = value.kind === 'list' ? value.items[index]!.span : value.span;
-      const hint = 'Add a door to the structure or set connect = none;.';
-      fail('world.missing-exterior-port', msg, span, hint);
-    });
-  },
-};
-
-const placeOnWater: WorldBlockRule = {
-  kind: 'place',
-  help: 'support = water needs connect = none, because nobody walks across bare water.',
-  check: ({ name, fields, resolved, fail }) => {
-    if (resolved.support !== 'water' || resolved.connect !== 'nearest') return;
-    const msg = `Place "${name}" stands on water and still asks for connect = nearest.`;
-    const hint =
-      'Use support = shore; to keep the entry dry, or connect = none; if nobody walks in.';
-    fail('world.water-without-walk', msg, fields.support!.span, hint);
-  },
-};
-
 const flyerHasNoSupport: WorldBlockRule = {
   kind: 'populate',
   help: 'An actor with flight_clearance flies: leave support out.',
@@ -530,8 +497,6 @@ export const WORLD_BLOCK_RULES: readonly WorldBlockRule[] = deepFreeze([
     'A zone that places structures states walk_width and walk_surface.',
   ),
   zoneStates('path', ['loops'], 'A zone with paths states loops.'),
-  placeNeedsPort,
-  placeOnWater,
   populateTargets,
   flyerHasNoSupport,
   previewLooksSomewhere,

@@ -819,7 +819,7 @@ const run = async (root: string): Promise<void> => {
   banked();
   buried();
   const { pack, input, plan, scene, world } = deliveryWorld();
-  // One module may hold records beside forwarded exports.
+  // One module may hold records beside exports of files, with or without a body.
   assert.equal(createRecordScope(['a/kit.ashfox'], () => KIT).records.all('surface').length, 1);
   // A lamp out of doors stays where it burns, however many share its bin.
   const masts = (file: string) => gridOf(file === 'a/kiln.ashfox' ? 'a/mast.ashfox' : file);

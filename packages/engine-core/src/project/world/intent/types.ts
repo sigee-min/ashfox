@@ -229,6 +229,8 @@ export interface WorldStreet {
     readonly width: number;
     readonly surface: WorldContentRef;
     readonly curb?: WorldContentRef;
+    /** 0 or half a block. */
+    readonly rise: number;
   };
   readonly steps: {
     readonly landing: WorldRange;
@@ -250,7 +252,7 @@ export interface WorldEdge {
   readonly at: readonly (
     'drop' | 'stair' | 'terrace' | 'verge' | 'curb' | 'stair_foot' | 'wall_foot' | 'corner' | 'lot'
   )[];
-  readonly side: 'both' | 'alternate';
+  readonly side: 'both' | 'alternate' | 'water' | 'land';
   readonly spacing?: WorldRange;
   readonly density?: number;
   readonly group: WorldRange;
@@ -264,6 +266,11 @@ export interface WorldEdge {
   readonly attach: 'ground' | 'wall' | 'overhead';
   readonly clear: number;
   readonly over_walk: boolean;
+  /** Of a run: the post at both ends. */
+  readonly post?: WorldPropRef;
+  /** Of a wall item: where it starts and how far it grows. */
+  readonly from?: 'foot' | 'top';
+  readonly reach?: WorldRange;
 }
 
 /** The frame of a square: its field, its rings from outside to inside, its centre, what borders it. */
@@ -272,10 +279,14 @@ export interface WorldSquare {
   readonly field: WorldContentRef;
   readonly center?: WorldPropRef;
   readonly outside?: readonly WorldContentRef[];
+  /** Cells kept free round the centre. */
+  readonly bypass?: number;
   readonly rings: readonly {
     readonly name: string;
     readonly width: number;
     readonly surface: WorldContentRef;
+    readonly edges?: readonly WorldContentRef[];
+    readonly opening?: number;
   }[];
 }
 
@@ -290,6 +301,8 @@ export type WorldPackContent<G extends WorldSolvedStructure = WorldSolvedStructu
       readonly plinth: number;
       /** Outer faces that may carry vines. */
       readonly vines: readonly string[];
+      /** What faces the plinth and the cut or fill edge of the lot. */
+      readonly foundation?: WorldContentRef;
     }
   | {
       readonly kind: 'terrain';
@@ -305,9 +318,14 @@ export type WorldPackContent<G extends WorldSolvedStructure = WorldSolvedStructu
       readonly decoration?: WorldDecoration;
     }
   | { readonly kind: 'look'; readonly look: LookBlockSpec }
-  | { readonly kind: 'actor'; readonly behaviour?: WorldActorBehaviour }
+  /** `object` is what the compiler opens: a file, or `file#design` for a named design. */
+  | {
+      readonly kind: 'actor';
+      readonly object: string;
+      readonly behaviour?: WorldActorBehaviour;
+    }
   | { readonly kind: 'audio'; readonly rules: readonly WorldAmbienceRule[] }
-  | { readonly kind: 'prop' }
+  | { readonly kind: 'prop'; readonly object: string }
   | WorldCurve
   | WorldStreet
   | WorldEdge

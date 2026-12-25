@@ -46,13 +46,20 @@ const rejectRecord: Reject = (file, span, expected, actual) => {
     },
   ]);
 };
-/** The tokens of a module without its forwarded exports, which the block grammar does not read. */
+/**
+ * The tokens of a module without its exports written with `=`, forwarded names and pack files,
+ * which the block grammar does not read. A pack file may carry a body instead of ending at `;`.
+ */
 const withoutForwards = (lexical: ReturnType<typeof lexProgramSource>) => {
   let forward = false;
+  let depth = 0;
   const tokens = lexical.tokens.filter((token, at) => {
     forward ||= startsForwardExport(lexical.tokens, at);
     if (!forward) return true;
-    forward = token.value !== ';';
+    const symbol = token.kind === 'symbol' ? token.value : '';
+    if (symbol === '{') depth += 1;
+    if (symbol === '}') depth -= 1;
+    forward = depth > 0 || (symbol !== ';' && symbol !== '}');
     return false;
   });
   return { ...lexical, tokens };

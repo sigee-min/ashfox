@@ -53,7 +53,7 @@ const at = (grid: UsableGrid, cells: Drafts, x: number, z: number): Draft | unde
   inGrid(grid, x, z) ? cells.get(gridIndex(grid, x, z)) : undefined;
 
 /** A centerline cell with every heading a street leaves it by. */
-export interface Meeting extends WalkCell {
+interface Meeting extends WalkCell {
   readonly headings: ReadonlySet<string>;
   readonly streets: readonly Street[];
 }

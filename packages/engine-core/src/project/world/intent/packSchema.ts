@@ -35,13 +35,15 @@ export const WORLD_PACK_KINDS: Readonly<Record<WorldPackKind, WorldPackKindRule>
   },
   structure: {
     files: ['structure'],
-    forms: ['export structure <name> = "./house.ashfox" { plinth = 2b; vines = [east, west]; }'],
+    forms: [
+      'export structure <name> = "./house.ashfox" { plinth = 2b; foundation = stone; vines = [east, west]; }',
+    ],
     help: 'Building for place.use. Its doors become the entrances.',
   },
   prop: {
     files: ['model', 'structure'],
-    forms: ['export prop <name> = "./lamp.ashfox";'],
-    help: 'Still object for populate.use.',
+    forms: ['export prop <name> = "./lamp.ashfox";', 'export prop <name> = alias.design;'],
+    help: 'Still object for populate.use: a file, or a named design of a structure file.',
   },
   actor: {
     files: ['model'],
@@ -245,6 +247,11 @@ export const WORLD_PACK_TABLE = deepFreeze({
   },
   structure: {
     plinth: count(0, 16, 'Deepest plinth under the floor; 0b stands on level ground only.'),
+    foundation: linked(
+      'surface',
+      'Faces the plinth and the cut or fill edge of its lot; a plinth above 0b needs it.',
+      false,
+    ),
     vines: {
       valueKind: 'enumList',
       enumValues: ['north', 'south', 'east', 'west'],
@@ -274,7 +281,7 @@ export const WORLD_PACK_TABLE = deepFreeze({
   },
   street: {
     width: count(1, 64, 'Width of the travel way.'),
-    bend: count(1, 64, 'Shortest straight run between two turns.'),
+    bend: count(1, 64, 'Radius of the tightest turn.'),
     grade: {
       ...ratio(0, 1, 'Steepest climb, rise over run: 0.5 is a half step in each block, 1 a stair.'),
       minExclusive: true,
@@ -316,6 +323,14 @@ export const WORLD_PACK_TABLE = deepFreeze({
     width: count(1, 16, 'Width of the sidewalk on each side.'),
     surface: paved('Surface of the sidewalk.'),
     curb: linked('surface', 'Surface of a curb, a line of its own beside the travel way.', false),
+    rise: {
+      valueKind: 'height',
+      units: ['block'],
+      min: 0,
+      max: 0.5,
+      required: true,
+      help: 'How high curb and sidewalk stand over the way: 0b or 0.5b.',
+    },
   },
   steps: {
     landing: span(1, 64, 'Length of a landing between steps.'),
@@ -353,7 +368,10 @@ export const WORLD_PACK_TABLE = deepFreeze({
       required: true,
       help: 'Slots that take one: drop side, stairs, planted steps of a slope, verge, curb, foot of stairs or walls, corners of squares and junctions, lots.',
     },
-    side: choice(['both', 'alternate'], 'Both sides at once, or left and right in turn.'),
+    side: choice(
+      ['both', 'alternate', 'water', 'land'],
+      'Both sides at once, left and right in turn, or only the side nearer to or farther from water.',
+    ),
     spacing: {
       ...span(1, 256, 'Distance from one to the next; write this or density.'),
       required: false,
@@ -379,6 +397,21 @@ export const WORLD_PACK_TABLE = deepFreeze({
       defaultText: 'false',
       help: 'true lets it reach over the way, above headroom.',
     },
+    post: {
+      valueKind: 'ref',
+      packRefs: ['prop'],
+      files: ['model', 'structure'],
+      help: 'Makes a run along the slot, with this post at both ends.',
+    },
+    from: {
+      valueKind: 'enum',
+      enumValues: ['foot', 'top'],
+      help: 'Of attach = wall: where on the wall it starts.',
+    },
+    reach: {
+      ...span(0, 64, 'Of attach = wall: how far it grows from its start.'),
+      required: false,
+    },
   },
   item: {
     use: {
@@ -402,10 +435,20 @@ export const WORLD_PACK_TABLE = deepFreeze({
       help: 'One object in the middle.',
     },
     outside: { valueKind: 'refOrList', packRefs: ['edge'], help: 'What borders the square.' },
+    bypass: {
+      ...count(1, 16, 'Width kept free round the centre; a square with a centre states it.'),
+      required: false,
+    },
   },
   ring: {
     width: count(1, 16, 'Width of the ring; rings are written from outside to inside.'),
     surface: paved('Surface of the ring.'),
+    edges: { valueKind: 'refOrList', packRefs: ['edge'], help: 'What the ring carries.' },
+    opening: {
+      ...count(1, 16, 'Least width of the gaps where streets and doors cross what it carries.'),
+      required: false,
+      needs: ['edges'],
+    },
   },
   audio: {},
   rule: {

@@ -74,7 +74,9 @@ A part of the terrain that is built on.
 
 - `on`: the terrain.
 - `scale`: `small`, `medium` or `large`.
-- `density`: the share of a lot that the structure covers. `0.35` leaves a garden. `1` gives row houses.
+- `density`: a `curve` from a pack: how much of the frontage along the streets is built on, by distance
+  from the centre.
+- `loops`: the share of dead ends that join another street, from 0 to 1.
 - `walk_width`, `walk_surface`: the walk to each door. A zone with a `place` block needs both.
 - `size`, `at`, `frame`: leave them out to cover the whole terrain.
 
@@ -86,7 +88,9 @@ A path is a street.
 - `rank`: `access`, `local` or `central`. A `small` zone has no `central` path.
 - `from`, `to`: a path or plaza of the zone. Without them the planner chooses the ends.
 - `links`: paths or plazas that must connect. The street of a link takes this `surface`.
-- `surface`: a surface from a pack.
+- `street`: a `street` class from a pack: widths, bends, climb, steps and ends.
+- `surface`: a surface from a pack, for the travel way.
+- `pier`: a surface from a pack. Only a path with it builds piers.
 
 ### plaza
 
@@ -96,7 +100,8 @@ A square. It needs level dry ground.
 - `size`: width and depth.
 - `at`, `frame`: where it should be.
 - `tolerance`: how far it may move from `at` to fit the ground. See [Tolerance](#tolerance).
-- `links`, `surface`: as for a path.
+- `links`: as for a path.
+- `style`: a `square` from a pack: its field, rings and centre.
 
 ### place
 
@@ -106,10 +111,11 @@ Structures.
 - `use`: one structure, or a list that takes turns.
 - `count`: an exact number. The plan fails if they do not all fit.
 - `front`: the path or plaza the doors face.
-- `connect`: `nearest` needs an outside door. `none` needs no door.
 - `support`: `land`, `shore` or `water`. A `shore` structure stands partly over water.
 
+Every outside door gets a walk to the street; a structure without one is only placed.
 A door needs ground in front of it. Give the structure a floor or a step outside the door.
+A structure on water gets no walk.
 
 ### populate
 
@@ -146,15 +152,19 @@ A pack is a module with one named export per definition.
 A world writes a reference as `alias.name`.
 Inside a pack, `alias.name` is from an import and a bare name is from the same pack: `top = lawn;`.
 
-| Export      | What it is                                        | Used by                |
-| ----------- | ------------------------------------------------- | ---------------------- |
-| `terrain`   | ground height, sea, landforms and ground surfaces | `terrain.preset`       |
-| `surface`   | a mix of blocks for paving or ground              | paths, plazas, terrain |
-| `structure` | a voxel building                                  | `place.use`            |
-| `prop`      | a still object: a lamp, a boat, a tree            | `populate.use`         |
-| `actor`     | a moving thing: a person, an animal, a vehicle    | `populate.use`         |
-| `look`      | sky, sun, fog, clouds and weather                 | `world.look`           |
-| `audio`     | ambient sound rules                               | `world.audio`          |
+| Export      | What it is                                        | Used by                 |
+| ----------- | ------------------------------------------------- | ----------------------- |
+| `terrain`   | ground height, sea, landforms and ground surfaces | `terrain.preset`        |
+| `surface`   | a mix of blocks for paving or ground              | paths, streets, terrain |
+| `curve`     | built frontage by distance from the centre        | `zone.density`          |
+| `street`    | a class of streets: section, climb, steps, ends   | `path.street`           |
+| `edge`      | what stands along a street or a square            | streets, squares        |
+| `square`    | the field, rings and centre of a square           | `plaza.style`, streets  |
+| `structure` | a voxel building                                  | `place.use`             |
+| `prop`      | a still object: a lamp, a boat, a tree            | `populate.use`          |
+| `actor`     | a moving thing: a person, an animal, a vehicle    | `populate.use`          |
+| `look`      | sky, sun, fog, clouds and weather                 | `world.look`            |
+| `audio`     | ambient sound rules                               | `world.audio`           |
 
 A pack can pass on an export of another pack: `export <kind> <name> = alias.name;`.
 
@@ -172,6 +182,8 @@ The std packs are under `std/world/`.
 ## World props and kits
 
 A `structure` export is a building for `place`. Its doors become the entrances.
+It states its deepest `plinth`, the `foundation` surface of a plinth above `0b`, and its `vines`.
+A `prop` can also be a named design of a structure file: `export prop maple = trees.maple_autumn;`.
 A `prop` export names a `model` file or a `structure` file, and `populate` places it.
 
 ```text
@@ -287,7 +299,8 @@ A pack exports it. This is `assets/module/kit.ashfox`.
 ```text
 ashfox 1
 module kit {
-  export structure house = "../structures/house.ashfox";
+  export structure house = "../structures/house.ashfox" { plinth = 0b; vines = []; }
+  export curve built { distance = [0b]; cover = [0.6]; between = step; }
 }
 ```
 
@@ -296,7 +309,7 @@ To build six houses in `hamlet`, import the pack, give the zone its walks and ad
 ```text
   import "../module/kit.ashfox" as kit;
 
-  zone core { on = ground; scale = small; density = 0.6; walk_width = 2; walk_surface = paths.country_lane; }
+  zone core { on = ground; scale = small; density = kit.built; loops = 0; walk_width = 2; walk_surface = paths.country_lane; }
   place homes { in = core; use = kit.house; count = 6; front = spine; }
 ```
 
@@ -318,10 +331,10 @@ world landing {
   projection_scale = 1273;
 
   terrain ground { preset = boats.coast; size = (256m, 256m); }
-  zone town { on = ground; scale = medium; density = 0.5; size = (80b, 48b); at = (4b, 14b); frame = terrain; }
-  plaza west { in = town; size = (7b, 7b); at = (-18b, 22b); frame = terrain; tolerance = 8b; surface = paths.stone_quay; }
-  plaza east { in = town; size = (7b, 7b); at = (26b, 22b); frame = terrain; tolerance = 8b; surface = paths.stone_quay; }
-  path quay { in = town; rank = central; from = west; to = east; surface = paths.stone_quay; }
+  zone town { on = ground; scale = medium; density = boats.built; loops = 0; size = (80b, 48b); at = (4b, 14b); frame = terrain; }
+  plaza west { in = town; size = (7b, 7b); at = (-18b, 22b); frame = terrain; tolerance = 8b; style = boats.landing; }
+  plaza east { in = town; size = (7b, 7b); at = (26b, 22b); frame = terrain; tolerance = 8b; style = boats.landing; }
+  path quay { in = town; rank = central; from = west; to = east; street = boats.quayside; surface = paths.stone_quay; }
   populate pier { along = quay; use = boats.pier; count = 1; support = shore; }
   populate rafts { along = quay; use = boats.raft; spacing = 9b; support = water; }
 
@@ -346,6 +359,15 @@ module boats {
   }
   export surface sand {
     layer sand { block = natural.BeachSandSurface; weight = 1; }
+  }
+  export curve built { distance = [0b, 40b]; cover = [0.8, 0.4]; between = linear; }
+  export square landing { field = sand; }
+  export street quayside {
+    width = 3b; bend = 5b; grade = 0.5; headroom = 3b; setback = (0b, 2b);
+    shore_limit = 1b; shore_wish = 3b; turn_cost = 4b;
+    junction = sand; crossing = sand; stair = sand; bridge = sand; threshold = sand;
+    steps { landing = (3b, 7b); jag = 1b; bank = sand; }
+    end { square = landing; size = (5b, 5b); }
   }
   export terrain coast {
     base = 6m; relief = 1m; sea = 4m;
@@ -464,11 +486,11 @@ The prop needs a model file, and it must fit into one cell without a crown.
 and its buildings, boats and pier from a pack of its own.
 
 ```text
-  plaza market { in = town; size = (15b, 11b); at = (22b, 12b); frame = terrain; tolerance = 6b; surface = paths.stone_quay; links = [quay]; }
-  path quay { in = town; rank = central; from = west_end; to = east_end; surface = paths.stone_quay; }
+  plaza market { in = town; size = (15b, 11b); at = (22b, 12b); frame = terrain; tolerance = 6b; style = harbor.market; links = [quay]; }
+  path quay { in = town; rank = central; from = west_end; to = east_end; street = harbor.quayside; surface = paths.stone_quay; }
   place hill_homes { in = town; use = [harbor.red, harbor.blue, harbor.terra]; count = 8; front = hill_street; }
   populate piers { along = quay; use = harbor.jetty; count = 1; support = shore; }
-  zone wharf { on = ground; scale = small; density = 0.4; size = (40b, 20b); at = (-4b, 66b); frame = terrain; }
+  zone wharf { on = ground; scale = small; density = harbor.quiet; loops = 0; size = (40b, 20b); at = (-4b, 66b); frame = terrain; }
   populate wharf_skiff { in = wharf; use = harbor.skiff; count = 3; support = water; }
 ```
 
@@ -479,8 +501,8 @@ The world imports one pack of its own and nothing else: std is a set of packs, n
 
 ```text
   path pan_road { in = station; rank = local; from = yard; to = pan_end; surface = colony.track; }
-  place pans { in = station; use = [colony.brine_pan, colony.salt_pan]; count = 3; front = pan_road; connect = none; }
-  place pump { in = station; use = colony.pump; count = 1; front = quay; support = shore; connect = none; }
+  place pans { in = station; use = [colony.brine_pan, colony.salt_pan]; count = 3; front = pan_road; }
+  place pump { in = station; use = colony.pump; count = 1; front = quay; support = shore; }
   populate moored { along = quay; use = colony.boat; spacing = 8b; support = water; }
 ```
 

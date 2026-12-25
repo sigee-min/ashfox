@@ -416,6 +416,15 @@ Physical linear emission
 | `color` | `{"kind":"vec3","unit":"none","min":0}` | false | — | Linear nonnegative RGB emission colour. |
 | `radius` | `{"kind":"number","unit":"metre","min":0}` | false | — | Emission radius in metres. |
 
+### `end`
+
+end { } in an export street.
+
+| Field | Type and constraints | Optional | Default | Meaning |
+| --- | --- | --- | --- | --- |
+| `square` | `{"kind":"ref","target":"export"}` | false | — | Square in which the street ends. |
+| `size` | `{"kind":"vec2","unit":"block","min":1,"max":256}` | false | — | Width and depth of the square. |
+
 ### `export_actor`
 
 export actor name = "./bird.ashfox"; or export design name : resident|vehicle|animal { model = import alias; ... }. Moving thing for populate.use; a design adds behaviour, and flight_clearance = 4b; (b or m) makes it fly.
@@ -430,6 +439,35 @@ export audio name { rule name { preset = alias.name; near_water = 12m; } }. Ambi
 | Field | Type and constraints | Optional | Default | Meaning |
 | --- | --- | --- | --- | --- |
 
+### `export_curve`
+
+Share of street frontage that is built on by distance, for zone.density.
+
+| Field | Type and constraints | Optional | Default | Meaning |
+| --- | --- | --- | --- | --- |
+| `distance` | `{"kind":"list","of":{"kind":"number","unit":"block","min":0,"max":65536},"maxItems":9007199254740991}` | false | — | Distances along the streets from their centre, rising from the first. |
+| `cover` | `{"kind":"list","of":{"kind":"number","unit":"plain","min":0,"max":1},"maxItems":9007199254740991}` | false | — | Share of the frontage built on at each distance, above 0 up to 1. |
+| `between` | `{"kind":"enum","values":["linear","step"]}` | false | — | How the cover runs from one distance to the next. |
+
+### `export_edge`
+
+What stands along a street: slots, spacing, clearance and props.
+
+| Field | Type and constraints | Optional | Default | Meaning |
+| --- | --- | --- | --- | --- |
+| `at` | `{"kind":"list","of":{"kind":"enum","values":["drop","stair","terrace","verge","curb","stair_foot","wall_foot","corner","lot"]},"maxItems":9}` | false | — | Slots that take one: drop side, stairs, planted steps of a slope, verge, curb, foot of stairs or walls, corners of squares and junctions, lots. |
+| `side` | `{"kind":"enum","values":["both","alternate","water","land"]}` | false | — | Both sides at once, left and right in turn, or only the side nearer to or farther from water. |
+| `spacing` | `{"kind":"vec2","unit":"block","min":1,"max":256}` | true | — | Distance from one to the next; write this or density. |
+| `density` | `{"kind":"number","unit":"plain","min":0,"max":1}` | true | — | Share of the slot cells that carry one. |
+| `group` | `{"kind":"vec2","unit":"plain","min":1,"max":64}` | true | `"(1, 1)"` | How many stand together. |
+| `order` | `{"kind":"enum","values":["even","mixed"]}` | false | — | even keeps the shares in one repeating order, mixed draws each from the seed of its place. |
+| `attach` | `{"kind":"enum","values":["ground","wall","overhead"]}` | false | — | What holds it. |
+| `clear` | `{"kind":"number","integer":true,"unit":"block","min":0,"max":16}` | false | — | Free distance to doors, windows and other things along the edge. |
+| `over_walk` | `{"kind":"enum","values":["true","false"]}` | true | `"false"` | true lets it reach over the way, above headroom. |
+| `post` | `{"kind":"ref","target":"export"}` | true | — | Makes a run along the slot, with this post at both ends. |
+| `from` | `{"kind":"enum","values":["foot","top"]}` | true | — | Of attach = wall: where on the wall it starts. |
+| `reach` | `{"kind":"vec2","unit":"block","min":0,"max":64}` | true | — | Of attach = wall: how far it grows from its start. |
+
 ### `export_look`
 
 export look name { preset = sunlit_voxel; ... }. A look block (preset, sun, fog, clouds, weather) for world look.
@@ -439,21 +477,58 @@ export look name { preset = sunlit_voxel; ... }. A look block (preset, sun, fog,
 
 ### `export_prop`
 
-export prop name = "./lamp.ashfox";. Still object for populate.use.
+export prop name = "./lamp.ashfox"; or export prop name = alias.design;. Still object for populate.use: a file, or a named design of a structure file.
 
 | Field | Type and constraints | Optional | Default | Meaning |
 | --- | --- | --- | --- | --- |
+
+### `export_square`
+
+The frame of a square for plaza.style and for the ends and junctions of streets.
+
+| Field | Type and constraints | Optional | Default | Meaning |
+| --- | --- | --- | --- | --- |
+| `field` | `{"kind":"ref","target":"export"}` | false | — | Surface inside the rings. |
+| `center` | `{"kind":"ref","target":"export"}` | true | — | One object in the middle. |
+| `outside` | `{"kind":"ref","target":"export"}` | true | — | What borders the square. |
+| `bypass` | `{"kind":"number","integer":true,"unit":"block","min":1,"max":16}` | true | — | Width kept free round the centre; a square with a centre states it. |
+
+### `export_street`
+
+A class of streets for path.street: widths, section, steps, ends and edges.
+
+| Field | Type and constraints | Optional | Default | Meaning |
+| --- | --- | --- | --- | --- |
+| `width` | `{"kind":"number","integer":true,"unit":"block","min":1,"max":64}` | false | — | Width of the travel way. |
+| `bend` | `{"kind":"number","integer":true,"unit":"block","min":1,"max":64}` | false | — | Radius of the tightest turn. |
+| `grade` | `{"kind":"number","unit":"plain","min":0,"max":1}` | false | — | Steepest climb, rise over run: 0.5 is a half step in each block, 1 a stair. |
+| `headroom` | `{"kind":"number","integer":true,"unit":"block","min":2,"max":32}` | false | — | Height kept free over the way. |
+| `setback` | `{"kind":"vec2","unit":"block","min":0,"max":64}` | false | — | Distance from the edge of the street to a facade. |
+| `shore_limit` | `{"kind":"number","integer":true,"unit":"block","min":0,"max":64}` | false | — | Nearest the street may come to water; never given up. |
+| `shore_wish` | `{"kind":"number","integer":true,"unit":"block","min":0,"max":256}` | false | — | Distance to water the street seeks; being off it costs length. |
+| `turn_cost` | `{"kind":"number","integer":true,"unit":"block","min":0,"max":256}` | false | — | Length of street that one turn counts as when routes are compared. |
+| `crossing_every` | `{"kind":"number","integer":true,"unit":"block","min":1,"max":4096}` | true | — | Distance between crossings; crossings stand at junctions only without it. |
+| `junction` | `{"kind":"ref","target":"export"}` | false | — | Surface where streets meet. |
+| `crossing` | `{"kind":"ref","target":"export"}` | false | — | Surface of crossings. |
+| `stair` | `{"kind":"ref","target":"export"}` | false | — | Surface of stairs and half steps. |
+| `bridge` | `{"kind":"ref","target":"export"}` | false | — | Surface of bridge decks. |
+| `threshold` | `{"kind":"ref","target":"export"}` | false | — | Surface of the cell before a door. |
+| `edges` | `{"kind":"ref","target":"export"}` | true | — | What stands along the street. |
+| `lot_edge` | `{"kind":"ref","target":"export"}` | true | — | What closes the front of a lot, such as a hedge or a wall. |
 
 ### `export_structure`
 
-export structure name = "./house.ashfox";. Building for place.use. Its doors become the entrances.
+export structure name = "./house.ashfox" { plinth = 2b; foundation = stone; vines = [east, west]; }. Building for place.use. Its doors become the entrances.
 
 | Field | Type and constraints | Optional | Default | Meaning |
 | --- | --- | --- | --- | --- |
+| `plinth` | `{"kind":"number","integer":true,"unit":"block","min":0,"max":16}` | false | — | Deepest plinth under the floor; 0b stands on level ground only. |
+| `foundation` | `{"kind":"ref","target":"export"}` | true | — | Faces the plinth and the cut or fill edge of its lot; a plinth above 0b needs it. |
+| `vines` | `{"kind":"list","of":{"kind":"enum","values":["north","south","east","west"]},"maxItems":4}` | false | — | Outer faces that may carry vines; [] for none. |
 
 ### `export_surface`
 
-Ground of a terrain or paving of path.surface and plaza.surface: one material, or a mix.
+Ground of a terrain, or paving of a path, street or square: one material, or a mix.
 
 | Field | Type and constraints | Optional | Default | Meaning |
 | --- | --- | --- | --- | --- |
@@ -542,6 +617,26 @@ Interior profile
 | `open` | `{"kind":"bool"}` | true | `false` | The ceiling shows the slab above and the truss of the style. |
 | `block` | `{"kind":"tag"}` | true | — | Block default role for block exports. |
 | `audio` | `{"kind":"record","schema":"vignette_audio"}` | true | — | Sound at the profile. |
+
+### `item`
+
+item name { } in an export edge.
+
+| Field | Type and constraints | Optional | Default | Meaning |
+| --- | --- | --- | --- | --- |
+| `use` | `{"kind":"ref","target":"export"}` | false | — | The prop to set. |
+| `weight` | `{"kind":"number","unit":"plain","min":0,"max":1000}` | false | — | Relative share among the items of the edge rule. |
+
+### `junction_square`
+
+junction_square { } in an export street.
+
+| Field | Type and constraints | Optional | Default | Meaning |
+| --- | --- | --- | --- | --- |
+| `square` | `{"kind":"ref","target":"export"}` | false | — | Square that a great junction becomes. |
+| `size` | `{"kind":"vec2","unit":"block","min":1,"max":256}` | false | — | Width and depth of the square. |
+| `rank` | `{"kind":"enum","values":["access","local","central"]}` | false | — | Lowest rank one of the streets must have. |
+| `arms` | `{"kind":"number","integer":true,"unit":"plain","min":3,"max":8}` | false | — | Fewest arms that make the junction a square. |
 
 ### `landform`
 
@@ -650,7 +745,7 @@ Emitter anchors
 
 ### `path`
 
-A street or track through a zone. Paths with rank central are allowed only in medium or large zones.
+A street or track through a zone. Paths with rank central are allowed only in medium or large zones. A zone with paths states loops.
 
 | Field | Type and constraints | Optional | Default | Meaning |
 | --- | --- | --- | --- | --- |
@@ -659,11 +754,13 @@ A street or track through a zone. Paths with rank central are allowed only in me
 | `from` | `{"kind":"ref","target":"local"}` | true | — | Optional local path or plaza where this path starts. |
 | `to` | `{"kind":"ref","target":"local"}` | true | — | Optional local path or plaza where this path ends. |
 | `links` | `{"kind":"list","of":{"kind":"ref","target":"local"},"maxItems":9007199254740991}` | true | `"[]"` | Optional connected paths or plazas, written as [a, b]. |
-| `surface` | `{"kind":"ref","target":"export"}` | true | — | Optional pack export defining path paving material. |
+| `street` | `{"kind":"ref","target":"export"}` | false | — | Pack street class: width, section, steps, ends and edges. |
+| `surface` | `{"kind":"ref","target":"export"}` | false | — | Pack surface of the travel way. |
+| `pier` | `{"kind":"ref","target":"export"}` | true | — | Surface of a supported pier; without it the path builds none. |
 
 ### `place`
 
-Buildings on the lots of a zone. A zone that places structures states walk_width and walk_surface. With connect = nearest, every structure in use needs an exterior door. support = water needs connect = none, because nobody walks across bare water.
+Buildings on the lots of a zone. A zone that places structures states walk_width and walk_surface.
 
 | Field | Type and constraints | Optional | Default | Meaning |
 | --- | --- | --- | --- | --- |
@@ -671,7 +768,6 @@ Buildings on the lots of a zone. A zone that places structures states walk_width
 | `use` | `{"kind":"ref","target":"export"}` | false | — | Structure to place, or [a, b, ...] with at least two that alternate in that order. |
 | `count` | `{"kind":"number","integer":true,"unit":"plain","min":1,"max":10000}` | false | — | Exact whole number of structures to place, from 1 to 10000. |
 | `front` | `{"kind":"ref","target":"local"}` | true | — | Optional local path or plaza that lots should face. |
-| `connect` | `{"kind":"enum","values":["nearest","none"]}` | true | `"nearest"` | nearest requires a valid exterior port; none skips connection. |
 | `support` | `{"kind":"enum","values":["land","shore","water"]}` | true | `"land"` | land stands on dry ground; shore stands across the bank, entry and approach dry and the rest over water; water stands on the water surface. |
 
 ### `plaza`
@@ -686,7 +782,7 @@ An open paved square in a zone. Set at and frame together so the plaza origin ha
 | `frame` | `{"kind":"enum","values":["zone","terrain","world"]}` | true | — | Coordinate space for plaza at. |
 | `tolerance` | `{"kind":"number","unit":"block","min":0,"max":4096}` | true | `"0b"` | How far from at the plaza may be moved to fit the ground. When written, needs at and frame. |
 | `links` | `{"kind":"list","of":{"kind":"ref","target":"local"},"maxItems":9007199254740991}` | true | `"[]"` | Optional connected paths or plazas, written as [a, b]. |
-| `surface` | `{"kind":"ref","target":"export"}` | true | — | Optional pack export defining plaza paving material. |
+| `style` | `{"kind":"ref","target":"export"}` | false | — | Pack square: its field, rings, centre and surroundings. |
 
 ### `populate`
 
@@ -769,6 +865,17 @@ NPC
 | `share` | `{"kind":"number","unit":"none","min":0.000001,"max":1}` | true | `1` | Relative model weight. |
 | `flight_clearance` | `{"kind":"expression"}` | true | — | Present only for a flyer: height above the highest obstacle on its way, a positive length in b or m. |
 
+### `ring`
+
+ring name { } in an export square.
+
+| Field | Type and constraints | Optional | Default | Meaning |
+| --- | --- | --- | --- | --- |
+| `width` | `{"kind":"number","integer":true,"unit":"block","min":1,"max":16}` | false | — | Width of the ring; rings are written from outside to inside. |
+| `surface` | `{"kind":"ref","target":"export"}` | false | — | Surface of the ring. |
+| `edges` | `{"kind":"ref","target":"export"}` | true | — | What the ring carries. |
+| `opening` | `{"kind":"number","integer":true,"unit":"block","min":1,"max":16}` | true | — | Least width of the gaps where streets and doors cross what it carries. When written, needs edges. |
+
 ### `room_finish`
 
 Surface selectors
@@ -825,6 +932,36 @@ Related search terms
 | Field | Type and constraints | Optional | Default | Meaning |
 | --- | --- | --- | --- | --- |
 | `groups` | `{"kind":"list","of":{"kind":"list","of":{"kind":"tag"},"maxItems":128},"maxItems":1024}` | false | — | Each group starts with the query followed by its related terms. |
+
+### `shoulder`
+
+shoulder { } in an export street.
+
+| Field | Type and constraints | Optional | Default | Meaning |
+| --- | --- | --- | --- | --- |
+| `width` | `{"kind":"number","integer":true,"unit":"block","min":1,"max":8}` | false | — | Width of the shoulder on each side of the travel way. |
+| `surface` | `{"kind":"ref","target":"export"}` | false | — | Surface of the shoulder. |
+
+### `sidewalk`
+
+sidewalk { } in an export street.
+
+| Field | Type and constraints | Optional | Default | Meaning |
+| --- | --- | --- | --- | --- |
+| `width` | `{"kind":"number","integer":true,"unit":"block","min":1,"max":16}` | false | — | Width of the sidewalk on each side. |
+| `surface` | `{"kind":"ref","target":"export"}` | false | — | Surface of the sidewalk. |
+| `curb` | `{"kind":"ref","target":"export"}` | true | — | Surface of a curb, a line of its own beside the travel way. |
+| `rise` | `{"kind":"number","unit":"block","min":0,"max":0.5}` | false | — | How high curb and sidewalk stand over the way: 0b or 0.5b. |
+
+### `steps`
+
+steps { } in an export street.
+
+| Field | Type and constraints | Optional | Default | Meaning |
+| --- | --- | --- | --- | --- |
+| `landing` | `{"kind":"vec2","unit":"block","min":1,"max":64}` | false | — | Length of a landing between steps. |
+| `jag` | `{"kind":"number","integer":true,"unit":"block","min":0,"max":16}` | false | — | How far the edge of a step runs forward and back across the way. |
+| `bank` | `{"kind":"ref","target":"export"}` | false | — | Surface of the bank or low wall beside a step. |
 
 ### `structure_audit`
 
@@ -1131,6 +1268,15 @@ Car
 | `share` | `{"kind":"number","integer":true,"unit":"none","min":1,"max":256}` | true | `1` | Consecutive slots in the lane cycle. |
 | `flight_clearance` | `{"kind":"expression"}` | true | — | Present only for a flyer: height above the highest obstacle on its way, a positive length in b or m. |
 
+### `verge`
+
+verge { } in an export street.
+
+| Field | Type and constraints | Optional | Default | Meaning |
+| --- | --- | --- | --- | --- |
+| `width` | `{"kind":"number","integer":true,"unit":"block","min":1,"max":16}` | false | — | Width of the planted strip on each side. |
+| `surface` | `{"kind":"ref","target":"export"}` | false | — | Surface of the strip. |
+
 ### `vfx_palette`
 
 Colors
@@ -1279,7 +1425,8 @@ A district of a terrain. Set at and frame together so the zone origin has an exp
 | --- | --- | --- | --- | --- |
 | `on` | `{"kind":"ref","target":"local"}` | false | — | Local terrain block that hosts this zone. |
 | `scale` | `{"kind":"enum","values":["small","medium","large"]}` | false | — | Zone size class; central needs medium+. |
-| `density` | `{"kind":"number","unit":"plain","min":0,"max":1}` | false | — | Share of each lot that the building covers, above 0 up to 1; 0.35 leaves a garden, 1 gives row houses. |
+| `density` | `{"kind":"ref","target":"export"}` | false | — | Pack curve of the share of street frontage that is built on, by distance along the streets. |
+| `loops` | `{"kind":"number","unit":"plain","min":0,"max":1}` | true | — | Share of street ends that join another street, 0 for none; required with a path block in the zone. |
 | `walk_width` | `{"kind":"number","integer":true,"unit":"plain","min":1,"max":16}` | true | — | Width in whole blocks of the walk to each door; required with a place block in the zone. |
 | `walk_surface` | `{"kind":"ref","target":"export"}` | true | — | Pack surface of the walk to each door; required with a place block in the zone. |
 | `size` | `{"kind":"vec2","unit":"block","min":0,"max":65536}` | true | — | Optional width and depth (w, d); omit size and at to cover the terrain. |

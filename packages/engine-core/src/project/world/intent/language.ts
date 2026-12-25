@@ -3,7 +3,7 @@
  * the reader checks, so the card and the schema JSON say what a world accepts.
  */
 import type { FieldType, RegisteredSchema } from '@ashfox/internal-contracts';
-import { WORLD_PACK_KINDS, WORLD_PACK_TABLE } from './packSchema';
+import { WORLD_PACK_BODIES, WORLD_PACK_KINDS, WORLD_PACK_TABLE } from './packSchema';
 import {
   WORLD_BLOCK_KINDS,
   WORLD_BLOCK_RULES,
@@ -37,7 +37,10 @@ const typeOf = (spec: WorldFieldSpec, inPack: boolean): FieldType => {
       return { kind: 'number', ...range };
     case 'size2':
     case 'coord2':
+    case 'range':
       return { kind: 'vec2', ...range };
+    case 'numberList':
+      return { kind: 'list', of: { kind: 'number', ...range }, maxItems: Number.MAX_SAFE_INTEGER };
     case 'coord3':
       return { kind: 'vec3', ...range };
     case 'enum':
@@ -117,8 +120,20 @@ export const worldDeclarations = (): readonly RegisteredSchema[] => {
   const exports = (['structure', 'prop', 'actor', 'look', 'audio'] as const).map((kind) => {
     const { forms, help } = WORLD_PACK_KINDS[kind];
     // Without angle brackets, which a Markdown page would read as tags.
-    const written = forms.join(' or ').replaceAll(/<([^<>]+)>/gu, '$1');
-    return declaration(`export_${kind}`, `${written}. ${help}`, {}, forms[0]!);
+    const form = forms.join(' or ').replaceAll(/<([^<>]+)>/gu, '$1');
+    const table = kind === 'structure' ? WORLD_PACK_TABLE.structure : {};
+    return declaration(`export_${kind}`, `${form}. ${help}`, table, forms[0]!, true);
+  });
+  // A street kit: each export with the blocks its body takes.
+  const kit = (['curve', 'street', 'edge', 'square'] as const).flatMap((kind) => {
+    const { help } = WORLD_PACK_KINDS[kind];
+    const own = pack(`export_${kind}`, help, WORLD_PACK_TABLE[kind], `export ${kind} name`);
+    const children = Object.entries(WORLD_PACK_BODIES[kind]).map(([word, many]) => {
+      const head = many === 'any' || many === 'some' ? `${word} name` : word;
+      const doc = `${head} { } in an export ${kind}.`;
+      return pack(word, doc, WORLD_PACK_TABLE[word as keyof typeof WORLD_PACK_TABLE], head);
+    });
+    return [own, ...children];
   });
   return [
     ...blocks,
@@ -134,6 +149,7 @@ export const worldDeclarations = (): readonly RegisteredSchema[] => {
       'decoration',
     ),
     ...exports,
+    ...kit,
     pack('audio_rule', 'rule name { } in an export audio.', rule, 'rule name'),
   ];
 };

@@ -13,7 +13,7 @@ module ${id} {
   import "std/structure/block/solids" as solids;
   import "./gull.ashfox" as gull; import "std/structure/block/shapes" as shapes;
   import "std/world/surface/terrain" as ground; import "./flora.ashfox" as flora;
-  import "std/core/ambience/presets" as beds;
+  import "std/core/ambience/presets" as beds; import "std/asset/tree/blossom_maple" as trees;
   export terrain surface {
     base = 8m; relief = 6m; sea = 4m; top = flora.moss; soil_depth = 2m; shore_width = 3b;
     rock = ground.AlpineRockSurface; rock_slope = 1; bed = lawn; shore = ground.BeachSandSurface;
@@ -31,9 +31,9 @@ module ${id} {
   export surface lane { layer plate { block = solids.block_gravel; weight = 1; } }
   export surface lawn { layer turf { block = solids.block_grass_block; weight = 1; }
     decoration { use = flora.tuft; density = 0.15; } }
-  export structure unit = "./house.ashfox" { plinth = 2b; vines = [east]; }
+  export structure unit = "./house.ashfox" { plinth = 2b; foundation = lawn; vines = [east]; }
   export structure annex = "./house.ashfox" { plinth = 0b; vines = []; }
-  export prop light = "./gull.ashfox"; export prop prop = light;
+  export prop light = "./gull.ashfox"; export prop prop = light; export prop maple = trees.maple_autumn;
   export design flyer : animal {
     model = gull; habitat = dock; herd = 3; dwell = 2; speed = 1; flight_clearance = 4b; }
   export look look { preset = sunlit_voxel; }  export audio audio { rule shore { preset = beds.OceanSurf;
@@ -42,15 +42,18 @@ module ${id} {
   export street village_lane { width = 3b; bend = 5b; grade = 0.5; headroom = 3b; setback = (0b, 2b);
     shore_limit = 1b; shore_wish = 6b; turn_cost = 7b; crossing_every = 40b; shoulder { width = 1b; surface = lane; }
     junction = lane; crossing = lane; stair = lane; bridge = lane; threshold = lane; lot_edge = hedge;
-    edges = [lamps, hedge]; verge { width = 1b; surface = lawn; } sidewalk { width = 1b; surface = paving; }
+    edges = [lamps, hedge]; verge { width = 1b; surface = lawn; } sidewalk { width = 1b; surface = paving; rise = 0.5b; }
     steps { landing = (3b, 7b); jag = 2b; bank = lawn; } end { square = nook; size = (7b, 7b); }
     junction_square { square = nook; size = (9b, 9b); rank = central; arms = 3; } }
   export edge lamps { at = [curb]; side = alternate; spacing = (5b, 9b); order = even; attach = ground;
-    clear = 1b; item lamp { use = light; weight = 1; } }
+    clear = 1b; post = maple; item lamp { use = light; weight = 1; } }
   export edge hedge { at = [lot]; side = both; density = 1; group = (2, 4); order = mixed;
     attach = ground; clear = 0b; over_walk = true; item a { use = light; weight = 3; }
     item b { use = prop; weight = 1; } }
-  export square nook { field = boards; center = light; outside = hedge; ring curb { width = 1b; surface = paving; } }
+  export edge ivy { at = [wall_foot]; side = water; density = 0.2; order = even; attach = wall;
+    from = top; reach = (1b, 4b); clear = 0b; item leaf { use = light; weight = 1; } }
+  export square nook { field = boards; center = light; bypass = 3b; outside = hedge;
+    ring curb { width = 1b; surface = paving; edges = hedge; opening = 2b; } }
 }`;
 const files = new Map<string, { path: string; source: string }>();
 const put = (path: string, source: string) => files.set(path, { path, source });
@@ -108,6 +111,12 @@ const PACK_BAD: [string, string, string][] = [
   ['cover = [1, 0.3]', 'cover = [1]', 'world.invalid-curve'],
   ['distance = [0b, 40b]', 'distance = [40b, 0b]', 'world.invalid-curve'],
   ['setback = (0b, 2b)', 'setback = (2b, 0b)', 'world.out-of-range'],
+  ['foundation = lawn; ', '', 'world.missing-field'],
+  ['rise = 0.5b', 'rise = 0.25b', 'world.invalid-street'],
+  ['bypass = 3b; ', '', 'world.invalid-square'],
+  ['edges = hedge; opening', 'opening', 'world.missing-field'],
+  ['from = top; ', '', 'world.invalid-edge'],
+  ['= trees.maple_autumn', '= trees.maple_winter', 'world.pack-missing-export'],
   ['shore_wish = 6b', 'shore_wish = 0b', 'world.invalid-street'],
   ['spacing = (5b, 9b);', '', 'world.invalid-edge'],
   ['steps { landing = (3b, 7b); jag = 2b; bank = lawn; }', '', 'world.missing-block'],
@@ -120,7 +129,6 @@ const PLACED_BAD: [string, string, string][] = [
   ['kit.unit', '[kit.unit]', 'world.invalid-list'],
   ['kit.unit', '[]', 'world.invalid-list'],
   ['kit.unit', '[kit.unit, kit.light]', 'world.wrong-export-kind'],
-  ['count = 8;', 'count = 8; support = water;', 'world.water-without-walk'],
   ['use = kit.light;', 'use = kit.flyer; support = land;', 'world.support-on-flyer'],
   ['spacing = 12b;', 'spacing = 12b; count = 3;', 'world.invalid-populate'],
   ['preview map', 'preview street', 'world.duplicate-block'],
@@ -129,7 +137,7 @@ const PLACED_BAD: [string, string, string][] = [
   ['target = (0m, 10m, 0m);', 'target = (48m, 30m, 60m);', 'world.view-without-direction'],
   ['target = (0m, 10m, 0m);', '', 'declaration.contract'],
 ];
-const B = `ashfox 1\nworld w { import "./kit.ashfox" as k; import "./alt.ashfox" as a; seed = 1; block = 1m; eye_above = 8m; travel = (128m, 128m); projection_scale = 425;\n look = k.look; audio = k.audio;\n terrain g { preset = k.surface; size = (128m, 128m); datum = 0m; at = (0m, 0m, 0m); frame = world; } terrain g2 { preset = k.surface; size = (128m, 128m); }\n zone z { on = g; scale = medium; density = k.bands; loops = 0.5; walk_width = 2; walk_surface = k.paving; size = (64m, 64m); at = (0b, 0b); frame = terrain; } zone z2 { on = g; scale = medium; density = k.bands; loops = 1; walk_width = 1; walk_surface = k.paving; }\n plaza q { in = z; size = (16b, 16b); at = (0b, 0b); frame = zone; tolerance = 6b; links = [p]; style = k.nook; } plaza q2 { in = z; size = (16b, 16b); style = k.nook; }\n path p { in = z; rank = local; from = q; to = q; links = [q]; street = k.village_lane; surface = k.paving; } path p2 { in = z; rank = local; street = k.village_lane; surface = k.paving; }\n preview v { camera = front; at = (48m, 30m, 60m); target = (0b, 10b, 0b); size = (640, 360); stage = noon; weather = rain; rain = 0.5; wetness = 0.5; look = golden_hour; quality = mobile; background = transparent; camera { fov = 60; ev_compensation = -1; } }\n place h { in = z; use = k.unit; count = 2; front = p; connect = nearest; support = land; }\n populate d { along = p; use = k.prop; spacing = 8b; support = land; } populate d2 { in = z; use = k.prop; density = 0.2; } populate d3 { in = z; use = k.flyer; count = 4; } }`;
+const B = `ashfox 1\nworld w { import "./kit.ashfox" as k; import "./alt.ashfox" as a; seed = 1; block = 1m; eye_above = 8m; travel = (128m, 128m); projection_scale = 425;\n look = k.look; audio = k.audio;\n terrain g { preset = k.surface; size = (128m, 128m); datum = 0m; at = (0m, 0m, 0m); frame = world; } terrain g2 { preset = k.surface; size = (128m, 128m); }\n zone z { on = g; scale = medium; density = k.bands; loops = 0.5; walk_width = 2; walk_surface = k.paving; size = (64m, 64m); at = (0b, 0b); frame = terrain; } zone z2 { on = g; scale = medium; density = k.bands; loops = 1; walk_width = 1; walk_surface = k.paving; }\n plaza q { in = z; size = (16b, 16b); at = (0b, 0b); frame = zone; tolerance = 6b; links = [p]; style = k.nook; } plaza q2 { in = z; size = (16b, 16b); style = k.nook; }\n path p { in = z; rank = local; from = q; to = q; links = [q]; street = k.village_lane; surface = k.paving; pier = k.paving; } path p2 { in = z; rank = local; street = k.village_lane; surface = k.paving; }\n preview v { camera = front; at = (48m, 30m, 60m); target = (0b, 10b, 0b); size = (640, 360); stage = noon; weather = rain; rain = 0.5; wetness = 0.5; look = golden_hour; quality = mobile; background = transparent; camera { fov = 60; ev_compensation = -1; } }\n place h { in = z; use = k.unit; count = 2; front = p; support = land; }\n populate d { along = p; use = k.prop; spacing = 8b; support = land; } populate d2 { in = z; use = k.prop; density = 0.2; } populate d3 { in = z; use = k.flyer; count = 4; } }`;
 const S = `ashfox 1
 world delta {
   import "./kit.ashfox" as kit;
@@ -139,7 +147,7 @@ world delta {
   zone core { on = ground; scale = small; density = kit.bands; loops = 0.25; walk_width = 2; walk_surface = kit.lane; }
   path spine { in = core; rank = local; street = kit.village_lane; surface = kit.lane; }
   plaza market { in = core; size = (9b, 9b); style = kit.nook; }
-  place homes { in = core; use = kit.unit; count = 8; front = spine; connect = nearest; }
+  place homes { in = core; use = kit.unit; count = 8; front = spine; }
   populate lights { along = spine; use = kit.light; spacing = 12b; }
   preview street { camera = perspective; at = (48m, 30m, 60m); target = (0m, 10m, 0m); }
   preview map { camera = top; size = (1024, 1024); }
@@ -178,10 +186,12 @@ const run = async (): Promise<void> => {
   // The guide's own pack with a world that uses it; the guide gate compiles each block alone.
   const page = readFileSync(require.resolve('../../../../docs/language/worlds.md'), 'utf8');
   const shore = pack('shore.ashfox', /^ashfox 1\nmodule shore [^`]+/m.exec(page)![0]);
-  const uses = `ashfox 1 world w { import "./shore.ashfox" as s; seed = 1; block = 1m; look = s.sky; audio = s.tide;
-    terrain g { preset = s.cove; size = (256m, 256m); } zone z { on = g; scale = small; density = 0.5; } path p { in = z; rank = local; }
+  const uses = `ashfox 1 world w { import "./shore.ashfox" as s; import "./kit.ashfox" as k; seed = 1; block = 1m;
+    look = s.sky; audio = s.tide; terrain g { preset = s.cove; size = (256m, 256m); }
+    zone z { on = g; scale = small; density = k.bands; loops = 0; }
+    path p { in = z; rank = local; street = k.village_lane; surface = s.lawn; }
     populate l { along = p; use = s.lantern; spacing = 9b; } populate h { in = z; use = s.grazer; count = 2; } }`;
-  assert.deepEqual(go(uses, [shore]).diagnostics, []);
+  assert.deepEqual(go(uses, [shore, P]).diagnostics, []);
   const door = '{"id":"hall_south_door_0","cell":[6,2,8],"outward":{"dx":0,"dz":1},';
   const ports = JSON.parse(`[${door}"widthBlocks":2,"heightTicks":4,"exterior":true}]`);
   assert.deepEqual(P.exports.find((e) => e.name === 'unit')!.ports, ports);
@@ -211,6 +221,10 @@ const run = async (): Promise<void> => {
     hedge.items.map((item) => item.weight),
   ];
   assert.equal(framed.join(), 'curb,hedge,2,4,true,3,1');
+  const { side, from, reach } = content.ivy as Kit<'edge'>;
+  const { post } = content.lamps as Kit<'edge'>;
+  const stated = [side, from, reach, post!.source.split('/').pop(), rings[0]!.opening];
+  assert.equal(stated.join(), 'water,top,1,4,blossom_maple.ashfox#maple_autumn,2');
   const tuft = { path: 'flora.ashfox', name: 'tuft' };
   assert.deepEqual(lawn!.decoration, { use: tuft, source: 'gull.ashfox', density: 0.15 });
   const mixed = go(S.replace('kit.unit', '[kit.unit, kit.annex, kit.annex]'), [P]).intent!;
@@ -262,8 +276,6 @@ const run = async (): Promise<void> => {
     }
   }
   assert.ok(go(S.replace('seed', 'sead'), [P]).diagnostics.some((d) => d.hint?.includes('seed')));
-  const np = [changed('./house.ashfox', 'std/asset/tree/orchard_tree')];
-  assert.ok(!go(S.replace('nearest', 'none'), np).diagnostics.length);
   const cy = [forward('kit.ashfox', './b.ashfox'), forward('b.ashfox', './kit.ashfox')];
   const bad: [string, string, readonly wi.WorldPackModule[]][] = [
     ...[...BAD, ...PLACED_BAD].map(
@@ -273,7 +285,6 @@ const run = async (): Promise<void> => {
     [B.replace('frame = zone;', ''), 'world.missing-frame', [P, A]],
     [B.replace('at = (0b, 0b); frame = zone;', 'frame = zone;'), 'world.orphan-frame', [P, A]],
     [B.replace('at = (0b, 0b); frame = zone;', ''), 'world.missing-field', [P, A]],
-    [S, 'world.missing-exterior-port', np],
     [S, 'world.pack-cyclic-export', cy],
     [S, 'world.pack-conflicting-export', [P, pack('alt.ashfox', kit('s'))]],
     [flown, 'world.unaligned-ticks', [changed('= 4b', '= 0.3m')]],
