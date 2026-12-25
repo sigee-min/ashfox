@@ -1,15 +1,13 @@
 ashfox 1
 model floor_lamp {
+  import "std/model/rig/rigid" as rigid;
   import "std/asset/furniture/frame" as frame;
   import "std/asset/furniture/work_finishes" as finishes;
 
   traits { tags = [floor_lamp, lamp, light]; access = [north]; activities = [illuminate]; contact = metal; }
   anchor glow : std.toggle_light { at = (0u, 26u, 0u); emission = lantern; intensity = 34; radius = 11; default_on = true; }
-  export skeleton FloorLampFrame : frame.FurnitureRig {
-    bind root { parent_origin = (0u, 0u, 0u); }
-  }
   component FloorLamp {
-    requires rig rigging : frame.FurnitureRig;
+    requires rig rigging : rigid.RigidRig;
     requires surface skin : finishes.FloorLampFinish;
     requires surface glow : frame.Lamplight;
     bind bone root to rigging.root;
@@ -23,6 +21,6 @@ model floor_lamp {
     }
   }
   settings { density = 16; forward = north; profile = prop; }
-  skeleton = FloorLampFrame;
-  use body : FloorLamp { rigging = frame.FurnitureRig; skin = finishes.FloorLampFinish; glow = frame.Lamplight; }
+  skeleton = rigid.RigidRoot;
+  use body : FloorLamp { rigging = rigid.RigidRig; skin = finishes.FloorLampFinish; glow = frame.Lamplight; }
 }

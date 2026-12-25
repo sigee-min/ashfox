@@ -1,15 +1,13 @@
 ashfox 1
 model ingot_stack {
+  import "std/model/rig/rigid" as rigid;
   import "std/asset/furniture/frame" as frame;
   import "std/asset/furniture/decor_finishes" as finishes;
 
   traits { tags = [iron_ingots, ingots]; access = [north]; activities = [inspect]; contact = metal; mount = surface; }
   anchor inspect : frame.Examine { at = (0u, 1u, 0u); action = "inspect"; }
-  export skeleton IngotStackFrame : frame.FurnitureRig {
-    bind root { parent_origin = (0u, 0u, 0u); }
-  }
   component IngotStack {
-    requires rig rigging : frame.FurnitureRig;
+    requires rig rigging : rigid.RigidRig;
     requires surface skin : finishes.IngotStackFinish;
     bind bone root to rigging.root;
     geometry {
@@ -21,6 +19,6 @@ model ingot_stack {
     }
   }
   settings { density = 16; forward = north; profile = prop; }
-  skeleton = IngotStackFrame;
-  use body : IngotStack { rigging = frame.FurnitureRig; skin = finishes.IngotStackFinish; }
+  skeleton = rigid.RigidRoot;
+  use body : IngotStack { rigging = rigid.RigidRig; skin = finishes.IngotStackFinish; }
 }

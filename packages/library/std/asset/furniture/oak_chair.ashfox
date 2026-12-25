@@ -1,15 +1,12 @@
 ashfox 1
 model oak_chair {
-  import "std/asset/furniture/frame" as frame;
+  import "std/model/rig/rigid" as rigid;
   import "std/asset/furniture/finishes" as finishes;
 
   traits { tags = [chair, seat, rustic]; access = [east]; activities = [sit]; contact = wood; }
   anchor seat_0 : std.sit { at = (0u, 8u, 0u); facing = north; pose = chair; }
-  export skeleton OakChairFrame : frame.FurnitureRig {
-    bind root { parent_origin = (0u, 0u, 0u); }
-  }
   component OakChair {
-    requires rig rigging : frame.FurnitureRig;
+    requires rig rigging : rigid.RigidRig;
     requires surface skin : finishes.OakChairFinish;
     bind bone root to rigging.root;
     geometry {
@@ -26,6 +23,6 @@ model oak_chair {
     }
   }
   settings { density = 16; forward = north; profile = prop; }
-  skeleton = OakChairFrame;
-  use body : OakChair { rigging = frame.FurnitureRig; skin = finishes.OakChairFinish; }
+  skeleton = rigid.RigidRoot;
+  use body : OakChair { rigging = rigid.RigidRig; skin = finishes.OakChairFinish; }
 }

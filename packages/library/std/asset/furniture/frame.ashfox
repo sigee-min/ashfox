@@ -7,10 +7,6 @@ module frame {
   import "std/model/grain" as grains;
 
   export schema Examine : anchor { field action : string; }
-  export resource FurnitureRig : rig_contract {
-    handedness = right;
-    joint root { parent = none; role = root; channels = rotation; }
-  }
   export style oak {
     fill = (wood.WoodParams.oak_shadow, wood.WoodParams.oak_base, wood.WoodParams.oak_light);
     grain = grains.wood; roughness = wood.WoodParams.roughness;

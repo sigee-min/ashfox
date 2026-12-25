@@ -117,7 +117,9 @@ structure hall {
       .sort();
   const probePaths = [
     ...unused.map((item) => item.path),
-    ...[boardSpec, 'std/model/grain', cameraSpec, lookSpec].map(virtualLibraryLogicalPath),
+    ...[boardSpec, 'std/model/grain', 'std/model/rig/rigid', cameraSpec, lookSpec].map(
+      virtualLibraryLogicalPath,
+    ),
   ];
   assert.deepEqual(closurePaths(probe), probePaths.sort());
   assert.deepEqual(

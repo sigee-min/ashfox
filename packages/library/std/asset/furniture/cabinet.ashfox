@@ -1,6 +1,6 @@
 ashfox 1
 model cabinet {
-  import "std/asset/furniture/frame" as frame;
+  import "std/model/rig/rigid" as rigid;
   import "std/asset/furniture/frame" { birch, oak, spruce };
   import "std/core/material/wood" as wood;
   import "std/core/material/metal" { brass, worn_steel };
@@ -29,11 +29,8 @@ model cabinet {
       chart worn_steel_1 : worn_steel {}
     }
   }
-  export skeleton CabinetFrame : frame.FurnitureRig {
-    bind root { parent_origin = (0u, 0u, 0u); }
-  }
   component Cabinet {
-    requires rig rigging : frame.FurnitureRig;
+    requires rig rigging : rigid.RigidRig;
     requires surface skin : CabinetSkin;
     bind bone root to rigging.root;
     geometry {
@@ -71,6 +68,6 @@ model cabinet {
     }
   }
   settings { density = 16; forward = north; profile = prop; }
-  skeleton = CabinetFrame;
-  use body : Cabinet { rigging = frame.FurnitureRig; skin = CabinetSkin; }
+  skeleton = rigid.RigidRoot;
+  use body : Cabinet { rigging = rigid.RigidRig; skin = CabinetSkin; }
 }

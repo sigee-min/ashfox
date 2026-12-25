@@ -1,5 +1,6 @@
 ashfox 1
 model cbd_streetlamp {
+  import "std/model/rig/rigid" as rigid;
   import "std/model/prop/modern_urban" as urban;
   import "std/model/prop/street_finish" as finish;
   import "std/model/grain" as grains;
@@ -33,7 +34,7 @@ model cbd_streetlamp {
     }
   }
   component Fixture {
-    requires rig frame : urban.UrbanPropRig;
+    requires rig frame : rigid.RigidRig;
     requires surface skin : CbdStreetlampFrame;
     requires surface glow : urban.UrbanLedSurface;
     bind bone root to frame.root;
@@ -50,9 +51,9 @@ model cbd_streetlamp {
     }
   }
   settings { density = 16; forward = north; profile = prop; }
-  skeleton = urban.UrbanPropSkeleton;
+  skeleton = rigid.RigidRoot;
   use body : Fixture {
-    frame = urban.UrbanPropRig;
+    frame = rigid.RigidRig;
     skin = frame_skin;
     glow = finish.urban_led_glow;
   }

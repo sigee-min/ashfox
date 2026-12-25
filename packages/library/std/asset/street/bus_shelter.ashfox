@@ -1,6 +1,7 @@
 ashfox 1
 // Glazed steel bus shelter with enamel roof, bench and emissive advertising panel from std/model/prop/modern_urban.
 model bus_shelter {
+  import "std/model/rig/rigid" as rigid;
   import "std/model/prop/modern_urban" as prop;
   import "std/model/prop/street_finish" as glow_kit;
   import "std/model/grain" as grains;
@@ -64,7 +65,7 @@ model bus_shelter {
   }
 
   component BusShelter {
-    requires rig skeleton: prop.UrbanPropRig;
+    requires rig skeleton: rigid.RigidRig;
     requires surface skin: ShelterFrame;
     requires surface glow: prop.UrbanLedSurface;
     bind bone root to skeleton.root;
@@ -84,8 +85,8 @@ model bus_shelter {
   }
 
   settings { density = 16; forward = north; profile = prop; }
-  skeleton = prop.UrbanPropSkeleton;
-  use body : BusShelter { skeleton = prop.UrbanPropRig; skin = frame_skin; glow = glow_kit.urban_led_glow; }
+  skeleton = rigid.RigidRoot;
+  use body : BusShelter { skeleton = rigid.RigidRig; skin = frame_skin; glow = glow_kit.urban_led_glow; }
 
   preview default { azimuth = 35; elevation = 18; size = (720, 720); }
 }

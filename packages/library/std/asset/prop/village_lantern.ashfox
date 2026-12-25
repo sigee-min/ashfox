@@ -1,13 +1,8 @@
 ashfox 1
 model village_lantern{
+import "std/model/rig/rigid" as rigid;
 import "std/core/material/metal"{buoy_dark,buoy_flame,buoy_patina};
 traits{tags=[lantern,lighting,metal];}
-resource BuoyStand : rig_contract{
- joint root{parent=none;role=root;channels=(position,rotation,scale);}
-}
-skeleton BuoyPole : BuoyStand{
- bind root{parent_origin=(0,0,0);}
-}
  surface verdigris{
   material=opaque;
   texture metalwork{
@@ -43,7 +38,7 @@ skeleton BuoyPole : BuoyStand{
   }
  }
  component Buoy{
-  requires rig frame:BuoyStand;
+  requires rig frame:rigid.RigidRig;
   requires surface metal:verdigris;
   requires surface glow:amber_glow;
   bind bone root to frame.root;
@@ -102,6 +97,6 @@ skeleton BuoyPole : BuoyStand{
   }
  }
 settings{density=16;forward=north;profile=prop;}
-skeleton=BuoyPole;
-use lamp : Buoy{frame=BuoyStand;metal=verdigris;glow=amber_glow;}
+skeleton=rigid.RigidRoot;
+use lamp : Buoy{frame=rigid.RigidRig;metal=verdigris;glow=amber_glow;}
 }

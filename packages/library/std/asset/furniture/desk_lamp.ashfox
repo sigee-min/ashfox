@@ -1,15 +1,13 @@
 ashfox 1
 model desk_lamp {
+  import "std/model/rig/rigid" as rigid;
   import "std/asset/furniture/frame" as frame;
   import "std/asset/furniture/work_finishes" as finishes;
 
   traits { tags = [desk_lamp, lamp, table_lamp, light]; access = [north]; activities = [illuminate]; contact = metal; mount = surface; }
   anchor glow : std.toggle_light { at = (0u, 10u, 0u); default_on = true; }
-  export skeleton DeskLampFrame : frame.FurnitureRig {
-    bind root { parent_origin = (0u, 0u, 0u); }
-  }
   component DeskLamp {
-    requires rig rigging : frame.FurnitureRig;
+    requires rig rigging : rigid.RigidRig;
     requires surface skin : finishes.FloorLampFinish;
     requires surface glow : frame.Lamplight;
     bind bone root to rigging.root;
@@ -23,6 +21,6 @@ model desk_lamp {
     }
   }
   settings { density = 16; forward = north; profile = prop; }
-  skeleton = DeskLampFrame;
-  use body : DeskLamp { rigging = frame.FurnitureRig; skin = finishes.FloorLampFinish; glow = frame.Lamplight; }
+  skeleton = rigid.RigidRoot;
+  use body : DeskLamp { rigging = rigid.RigidRig; skin = finishes.FloorLampFinish; glow = frame.Lamplight; }
 }

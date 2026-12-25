@@ -1,15 +1,13 @@
 ashfox 1
 model brass_tankard {
+  import "std/model/rig/rigid" as rigid;
   import "std/asset/furniture/frame" as frame;
   import "std/asset/furniture/decor_finishes" as finishes;
 
   traits { tags = [tankard, cup]; access = [north]; activities = [drink]; contact = wood; mount = surface; }
   anchor inspect : frame.Examine { at = (0u, 3u, 0u); action = "drink"; }
-  export skeleton BrassTankardFrame : frame.FurnitureRig {
-    bind root { parent_origin = (0u, 0u, 0u); }
-  }
   component BrassTankard {
-    requires rig rigging : frame.FurnitureRig;
+    requires rig rigging : rigid.RigidRig;
     requires surface skin : finishes.BrassTankardFinish;
     bind bone root to rigging.root;
     geometry {
@@ -22,6 +20,6 @@ model brass_tankard {
     }
   }
   settings { density = 16; forward = north; profile = prop; }
-  skeleton = BrassTankardFrame;
-  use body : BrassTankard { rigging = frame.FurnitureRig; skin = finishes.BrassTankardFinish; }
+  skeleton = rigid.RigidRoot;
+  use body : BrassTankard { rigging = rigid.RigidRig; skin = finishes.BrassTankardFinish; }
 }

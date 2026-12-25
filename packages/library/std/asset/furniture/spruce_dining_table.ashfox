@@ -1,6 +1,6 @@
 ashfox 1
 model spruce_dining_table {
-  import "std/asset/furniture/frame" as frame;
+  import "std/model/rig/rigid" as rigid;
   import "std/asset/furniture/frame" { birch, oak, spruce };
   import "std/core/material/wood" as wood;
 
@@ -23,11 +23,8 @@ model spruce_dining_table {
       chart birch_3 : birch {}
     }
   }
-  export skeleton SpruceDiningTableFrame : frame.FurnitureRig {
-    bind root { parent_origin = (0u, 0u, 0u); }
-  }
   component SpruceDiningTable {
-    requires rig rigging : frame.FurnitureRig;
+    requires rig rigging : rigid.RigidRig;
     requires surface skin : SpruceDiningTableSkin;
     bind bone root to rigging.root;
     geometry {
@@ -57,6 +54,6 @@ model spruce_dining_table {
     }
   }
   settings { density = 16; forward = north; profile = prop; }
-  skeleton = SpruceDiningTableFrame;
-  use body : SpruceDiningTable { rigging = frame.FurnitureRig; skin = SpruceDiningTableSkin; }
+  skeleton = rigid.RigidRoot;
+  use body : SpruceDiningTable { rigging = rigid.RigidRig; skin = SpruceDiningTableSkin; }
 }

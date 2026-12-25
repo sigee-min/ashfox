@@ -1,6 +1,7 @@
 ashfox 1
 // Steel pedestrian bollard with rubber base, enamel cap and emissive LED strip from std/model/prop/modern_urban.
 model modern_bollard {
+  import "std/model/rig/rigid" as rigid;
   import "std/model/prop/modern_urban" as prop;
   import "std/model/prop/street_finish" as glow_kit;
   import "std/model/grain" as grains;
@@ -43,7 +44,7 @@ model modern_bollard {
   }
 
   component LitBollard {
-    requires rig skeleton: prop.UrbanPropRig;
+    requires rig skeleton: rigid.RigidRig;
     requires surface skin: LitBollardFrame;
     requires surface glow: prop.UrbanLedSurface;
     bind bone root to skeleton.root;
@@ -58,8 +59,8 @@ model modern_bollard {
   }
 
   settings { density = 16; forward = north; profile = prop; }
-  skeleton = prop.UrbanPropSkeleton;
-  use body : LitBollard { skeleton = prop.UrbanPropRig; skin = frame_skin; glow = glow_kit.urban_led_glow; }
+  skeleton = rigid.RigidRoot;
+  use body : LitBollard { skeleton = rigid.RigidRig; skin = frame_skin; glow = glow_kit.urban_led_glow; }
 
   preview default { azimuth = 35; elevation = 18; size = (720, 720); }
 }

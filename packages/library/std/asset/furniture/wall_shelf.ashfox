@@ -1,15 +1,12 @@
 ashfox 1
 model wall_shelf {
-  import "std/asset/furniture/frame" as frame;
+  import "std/model/rig/rigid" as rigid;
   import "std/asset/furniture/finishes" as finishes;
 
   traits { tags = [wall_shelf, shelf]; access = [north]; activities = [store]; contact = wood; mount = wall; }
   anchor use_point : std.station { at = (0u, 7u, 0u); facing = north; station_kind = "store"; }
-  export skeleton WallShelfFrame : frame.FurnitureRig {
-    bind root { parent_origin = (0u, 0u, 0u); }
-  }
   component WallShelf {
-    requires rig rigging : frame.FurnitureRig;
+    requires rig rigging : rigid.RigidRig;
     requires surface skin : finishes.WallShelfFinish;
     bind bone root to rigging.root;
     geometry {
@@ -21,6 +18,6 @@ model wall_shelf {
     }
   }
   settings { density = 16; forward = north; profile = prop; }
-  skeleton = WallShelfFrame;
-  use body : WallShelf { rigging = frame.FurnitureRig; skin = finishes.WallShelfFinish; }
+  skeleton = rigid.RigidRoot;
+  use body : WallShelf { rigging = rigid.RigidRig; skin = finishes.WallShelfFinish; }
 }

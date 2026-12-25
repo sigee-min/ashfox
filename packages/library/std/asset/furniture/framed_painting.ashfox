@@ -1,15 +1,13 @@
 ashfox 1
 model framed_painting {
+  import "std/model/rig/rigid" as rigid;
   import "std/asset/furniture/frame" as frame;
   import "std/asset/furniture/decor_finishes" as finishes;
 
   traits { tags = [painting, art]; access = [north]; activities = [inspect]; contact = wood; mount = wall; }
   anchor inspect : frame.Examine { at = (0u, 13u, 0u); action = "inspect"; }
-  export skeleton FramedPaintingFrame : frame.FurnitureRig {
-    bind root { parent_origin = (0u, 0u, 0u); }
-  }
   component FramedPainting {
-    requires rig rigging : frame.FurnitureRig;
+    requires rig rigging : rigid.RigidRig;
     requires surface skin : finishes.HandledAmphoraFinish;
     bind bone root to rigging.root;
     geometry {
@@ -22,6 +20,6 @@ model framed_painting {
     }
   }
   settings { density = 16; forward = north; profile = prop; }
-  skeleton = FramedPaintingFrame;
-  use body : FramedPainting { rigging = frame.FurnitureRig; skin = finishes.HandledAmphoraFinish; }
+  skeleton = rigid.RigidRoot;
+  use body : FramedPainting { rigging = rigid.RigidRig; skin = finishes.HandledAmphoraFinish; }
 }

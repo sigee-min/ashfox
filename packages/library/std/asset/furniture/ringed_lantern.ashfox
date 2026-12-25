@@ -1,13 +1,11 @@
 ashfox 1
 model ringed_lantern {
+  import "std/model/rig/rigid" as rigid;
   import "std/asset/furniture/frame" as frame;
   import "std/core/material/metal" { worn_steel };
 
   traits { tags = [paper_lantern, lantern, light]; access = [north]; activities = [illuminate]; contact = wood; mount = surface; }
   anchor glow : std.toggle_light { at = (0u, 3u, 0u); emission = lantern; intensity = 34; radius = 11; default_on = true; }
-  export skeleton RingedLanternFrame : frame.FurnitureRig {
-    bind root { parent_origin = (0u, 0u, 0u); }
-  }
   surface RingedCage {
     material = opaque;
     texture cage {
@@ -25,7 +23,7 @@ model ringed_lantern {
     }
   }
   component RingedLantern {
-    requires rig rigging : frame.FurnitureRig;
+    requires rig rigging : rigid.RigidRig;
     requires surface skin : RingedCage;
     requires surface glow : frame.Lamplight;
     bind bone root to rigging.root;
@@ -58,6 +56,6 @@ model ringed_lantern {
     }
   }
   settings { density = 16; forward = north; profile = prop; }
-  skeleton = RingedLanternFrame;
-  use body : RingedLantern { rigging = frame.FurnitureRig; skin = RingedCage; glow = frame.Lamplight; }
+  skeleton = rigid.RigidRoot;
+  use body : RingedLantern { rigging = rigid.RigidRig; skin = RingedCage; glow = frame.Lamplight; }
 }

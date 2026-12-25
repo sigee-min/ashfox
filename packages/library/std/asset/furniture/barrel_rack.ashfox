@@ -1,6 +1,6 @@
 ashfox 1
 model barrel_rack {
-  import "std/asset/furniture/frame" as frame;
+  import "std/model/rig/rigid" as rigid;
   import "std/asset/furniture/frame" { birch, oak, spruce };
   import "std/core/material/wood" as wood;
   import "std/core/material/metal" { brass, worn_steel };
@@ -25,11 +25,8 @@ model barrel_rack {
       chart brass_1 : brass {}
     }
   }
-  export skeleton BarrelRackFrame : frame.FurnitureRig {
-    bind root { parent_origin = (0u, 0u, 0u); }
-  }
   component BarrelRack {
-    requires rig rigging : frame.FurnitureRig;
+    requires rig rigging : rigid.RigidRig;
     requires surface skin : BarrelRackSkin;
     bind bone root to rigging.root;
     geometry {
@@ -68,6 +65,6 @@ model barrel_rack {
     }
   }
   settings { density = 16; forward = north; profile = prop; }
-  skeleton = BarrelRackFrame;
-  use body : BarrelRack { rigging = frame.FurnitureRig; skin = BarrelRackSkin; }
+  skeleton = rigid.RigidRoot;
+  use body : BarrelRack { rigging = rigid.RigidRig; skin = BarrelRackSkin; }
 }

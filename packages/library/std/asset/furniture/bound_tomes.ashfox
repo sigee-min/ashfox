@@ -1,15 +1,13 @@
 ashfox 1
 model bound_tomes {
+  import "std/model/rig/rigid" as rigid;
   import "std/asset/furniture/frame" as frame;
   import "std/asset/furniture/decor_finishes" as finishes;
 
   traits { tags = [stacked_tomes, book, books]; access = [north]; activities = [read]; contact = wood; mount = surface; }
   anchor inspect : frame.Examine { at = (0u, 2u, 0u); action = "read"; }
-  export skeleton BoundTomesFrame : frame.FurnitureRig {
-    bind root { parent_origin = (0u, 0u, 0u); }
-  }
   component BoundTomes {
-    requires rig rigging : frame.FurnitureRig;
+    requires rig rigging : rigid.RigidRig;
     requires surface skin : finishes.BoundTomesFinish;
     bind bone root to rigging.root;
     geometry {
@@ -21,6 +19,6 @@ model bound_tomes {
     }
   }
   settings { density = 16; forward = north; profile = prop; }
-  skeleton = BoundTomesFrame;
-  use body : BoundTomes { rigging = frame.FurnitureRig; skin = finishes.BoundTomesFinish; }
+  skeleton = rigid.RigidRoot;
+  use body : BoundTomes { rigging = rigid.RigidRig; skin = finishes.BoundTomesFinish; }
 }

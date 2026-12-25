@@ -1,6 +1,7 @@
 ashfox 1
 // 4m mast-arm traffic signal with black housing and emissive red, amber and green lenses from std/model/prop/modern_urban.
 model traffic_signal {
+  import "std/model/rig/rigid" as rigid;
   import "std/model/prop/modern_urban" as prop;
   import "std/model/grain" as grains;
 
@@ -81,7 +82,7 @@ model traffic_signal {
   }
 
   component TrafficSignal {
-    requires rig skeleton: prop.UrbanPropRig;
+    requires rig skeleton: rigid.RigidRig;
     requires surface skin: SignalFrame;
     requires surface glow: SignalFrameGlow;
     bind bone root to skeleton.root;
@@ -100,8 +101,8 @@ model traffic_signal {
   }
 
   settings { density = 16; forward = north; profile = prop; }
-  skeleton = prop.UrbanPropSkeleton;
-  use body : TrafficSignal { skeleton = prop.UrbanPropRig; skin = frame_skin; glow = glow_skin; }
+  skeleton = rigid.RigidRoot;
+  use body : TrafficSignal { skeleton = rigid.RigidRig; skin = frame_skin; glow = glow_skin; }
 
   preview default { azimuth = 35; elevation = 18; size = (720, 720); }
 }

@@ -1,6 +1,6 @@
 ashfox 1
 model brazier {
-  import "std/model/motion/brazier_flame" as fire;
+  import "std/model/rig/flame" as fire;
   import "std/core/palette/element" as element;
   import "std/asset/furniture/work_finishes" as finishes;
 
@@ -29,7 +29,7 @@ model brazier {
     }
   }
   component Brazier {
-    requires rig rigging : fire.BrazierRig;
+    requires rig rigging : fire.TongueRig;
     requires surface skin : finishes.ChandelierFinish;
     requires surface glow : FlameGlow;
     bind bone root to rigging.root;
@@ -60,8 +60,15 @@ model brazier {
       }
     }
   }
+  motion burn : fire.TongueRig {
+    duration = 0.8s; fps = 10; loop = loop;
+    track tongue_l.scale { key 0s = (1, 1, 1) linear; key 0.2s = (0.9, 1.3, 1) linear; key 0.5s = (1.05, 0.75, 1) linear; key 0.8s = (1, 1, 1) linear; }
+    track tongue_c.scale { key 0s = (1, 1, 1) linear; key 0.3s = (1.05, 0.8, 1) linear; key 0.6s = (0.9, 1.15, 1) linear; key 0.8s = (1, 1, 1) linear; }
+    track tongue_r.scale { key 0s = (1, 1, 1) linear; key 0.1s = (1, 0.8, 1) linear; key 0.4s = (0.9, 1.35, 1) linear; key 0.8s = (1, 1, 1) linear; }
+    track tongue_c.position { key 0s = (0u, 0u, 0u) linear; key 0.4s = (-0.5u, 0u, 0u) linear; key 0.8s = (0u, 0u, 0u) linear; }
+  }
   settings { density = 16; forward = north; profile = prop; }
-  motions = [fire.burn];
+  motions = [burn];
   skeleton = fire.BrazierFrame;
-  use body : Brazier { rigging = fire.BrazierRig; skin = finishes.ChandelierFinish; glow = FlameGlow; }
+  use body : Brazier { rigging = fire.TongueRig; skin = finishes.ChandelierFinish; glow = FlameGlow; }
 }

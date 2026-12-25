@@ -1,12 +1,7 @@
 ashfox 1
 // Battle-camp and fortification props: war banner, brazier, siege ladder, palisade section, arrow bundle
 module siege{
-export resource SiegePropRig : rig_contract{
-joint root{parent=none;role=root;channels=(rotation,scale);}
-}
-export skeleton SiegePropSkeleton : SiegePropRig{
-bind root{parent_origin=(0,0,0);}
-}
+import "std/model/rig/rigid" as rigid;
 export resource WarBannerSurface : surface_contract{
 chart stake { layout = box;}
 chart pole { layout = box;}
@@ -44,7 +39,7 @@ chart fletch { layout = box;}
 material=double;
 }
 export component WarBanner { param height_scale:ratio=1.0;
-requires rig skeleton:SiegePropRig;
+requires rig skeleton:rigid.RigidRig;
 requires surface skin:WarBannerSurface;
 bind bone root to skeleton.root;
 geometry{
@@ -60,7 +55,7 @@ taper finial{at=(-1.5u,37u*height_scale,-1.5u);size=(3u,4u,3u);top_scale=(0.1,0.
 }
 }
 export component Brazier { param bowl_scale:ratio=1.0;
-requires rig skeleton:SiegePropRig;
+requires rig skeleton:rigid.RigidRig;
 requires surface skin:BrazierSurface;
 bind bone root to skeleton.root;
 geometry{
@@ -75,7 +70,7 @@ cylinder coals{at=(0,14u,0);radius=5.6u*bowl_scale;radius_top=4.2u*bowl_scale;he
 }
 }
 export component SiegeLadder { param height_scale:ratio=1.0; param width_scale:ratio=1.0;
-requires rig skeleton:SiegePropRig;
+requires rig skeleton:rigid.RigidRig;
 requires surface skin:SiegeLadderSurface;
 bind bone root to skeleton.root;
 geometry{
@@ -94,7 +89,7 @@ wedge hook_r{at=(4u*width_scale,34u*height_scale,-1u);size=(2u,3u,4u);slope=nort
 }
 }
 export component PalisadeSection { param height_scale:ratio=1.0; param span_scale:ratio=1.0;
-requires rig skeleton:SiegePropRig;
+requires rig skeleton:rigid.RigidRig;
 requires surface skin:PalisadeSurface;
 bind bone root to skeleton.root;
 geometry{
@@ -117,7 +112,7 @@ cube lashing_high{at=(-15u*span_scale,16.5u*height_scale,-4.4u);size=(30u*span_s
 }
 }
 export component ArrowBundle { param bundle_scale:ratio=1.0;
-requires rig skeleton:SiegePropRig;
+requires rig skeleton:rigid.RigidRig;
 requires surface skin:ArrowBundleSurface;
 bind bone root to skeleton.root;
 geometry{

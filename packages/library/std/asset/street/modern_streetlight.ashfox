@@ -1,6 +1,7 @@
 ashfox 1
 // 5.16m modern LED streetlight with galvanized pole, enamel arm and emissive LED head from std/model/prop/modern_urban.
 model modern_streetlight {
+  import "std/model/rig/rigid" as rigid;
   import "std/model/prop/modern_urban" as prop;
   import "std/model/prop/street_finish" as glow_kit;
   import "std/model/grain" as grains;
@@ -48,7 +49,7 @@ model modern_streetlight {
   }
 
   component Streetlight {
-    requires rig skeleton: prop.UrbanPropRig;
+    requires rig skeleton: rigid.RigidRig;
     requires surface skin: StreetlightFrame;
     requires surface glow: prop.UrbanLedSurface;
     bind bone root to skeleton.root;
@@ -64,8 +65,8 @@ model modern_streetlight {
   }
 
   settings { density = 16; forward = north; profile = prop; }
-  skeleton = prop.UrbanPropSkeleton;
-  use body : Streetlight { skeleton = prop.UrbanPropRig; skin = frame_skin; glow = glow_kit.urban_led_glow; }
+  skeleton = rigid.RigidRoot;
+  use body : Streetlight { skeleton = rigid.RigidRig; skin = frame_skin; glow = glow_kit.urban_led_glow; }
 
   preview default { azimuth = 35; elevation = 18; size = (720, 720); }
 }

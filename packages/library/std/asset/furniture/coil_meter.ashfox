@@ -1,15 +1,13 @@
 ashfox 1
 model coil_meter {
+  import "std/model/rig/rigid" as rigid;
   import "std/asset/furniture/frame" as frame;
   import "std/asset/furniture/decor_finishes" as finishes;
 
   traits { tags = [coiled_gauges, instrument]; access = [north]; activities = [inspect]; contact = metal; mount = surface; }
   anchor inspect : frame.Examine { at = (0u, 3u, 0u); action = "inspect"; }
-  export skeleton CoilMeterFrame : frame.FurnitureRig {
-    bind root { parent_origin = (0u, 0u, 0u); }
-  }
   component CoilMeter {
-    requires rig rigging : frame.FurnitureRig;
+    requires rig rigging : rigid.RigidRig;
     requires surface skin : finishes.CoilMeterFinish;
     bind bone root to rigging.root;
     geometry {
@@ -21,6 +19,6 @@ model coil_meter {
     }
   }
   settings { density = 16; forward = north; profile = prop; }
-  skeleton = CoilMeterFrame;
-  use body : CoilMeter { rigging = frame.FurnitureRig; skin = finishes.CoilMeterFinish; }
+  skeleton = rigid.RigidRoot;
+  use body : CoilMeter { rigging = rigid.RigidRig; skin = finishes.CoilMeterFinish; }
 }

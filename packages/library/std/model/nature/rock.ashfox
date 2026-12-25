@@ -1,11 +1,6 @@
 ashfox 1
 module rock{
-export resource RockRig : rig_contract{
-joint root{parent=none;role=root;channels=(rotation,scale);}
-}
-export skeleton RockSkeleton : RockRig{
-bind root{parent_origin=(0,0,0);}
-}
+import "std/model/rig/rigid" as rigid;
 export resource RockSurface : surface_contract{
 chart base { layout = box;}
 chart facet { layout = box;}
@@ -29,7 +24,7 @@ chart ore_sub_tip { layout = box;}
 material=opaque;
 }
 export component BoulderCluster { param rock_scale:ratio=1.0;
-requires rig skeleton:RockRig;
+requires rig skeleton:rigid.RigidRig;
 requires surface skin:RockSurface;
 bind bone root to skeleton.root;
 geometry{
@@ -54,7 +49,7 @@ cube scree_nw{at=(-7u*rock_scale,0,-8.8u*rock_scale);size=(3u,2u,3u);surface=ski
 }
 }
 export component CliffSlab { param slab_scale:ratio=1.0;
-requires rig skeleton:RockRig;
+requires rig skeleton:rigid.RigidRig;
 requires surface skin:RockSurface;
 bind bone root to skeleton.root;
 geometry{
@@ -78,7 +73,7 @@ cube talus_sw{at=(-11u*slab_scale,0,6.2u*slab_scale);size=(3u,2u,3u);surface=ski
 }
 }
 export component OreOutcrop { param vein_scale:ratio=1.0;
-requires rig skeleton:RockRig;
+requires rig skeleton:rigid.RigidRig;
 requires surface skin:OreSurface;
 bind bone root to skeleton.root;
 geometry{

@@ -1,15 +1,13 @@
 ashfox 1
 model balance_scales {
+  import "std/model/rig/rigid" as rigid;
   import "std/asset/furniture/frame" as frame;
   import "std/asset/furniture/decor_finishes" as finishes;
 
   traits { tags = [brass_scales, scales]; access = [north]; activities = [weigh]; contact = metal; mount = surface; }
   anchor inspect : frame.Examine { at = (0u, 5u, 0u); action = "weigh"; }
-  export skeleton BalanceScalesFrame : frame.FurnitureRig {
-    bind root { parent_origin = (0u, 0u, 0u); }
-  }
   component BalanceScales {
-    requires rig rigging : frame.FurnitureRig;
+    requires rig rigging : rigid.RigidRig;
     requires surface skin : finishes.BalanceScalesFinish;
     bind bone root to rigging.root;
     geometry {
@@ -25,6 +23,6 @@ model balance_scales {
     }
   }
   settings { density = 16; forward = north; profile = prop; }
-  skeleton = BalanceScalesFrame;
-  use body : BalanceScales { rigging = frame.FurnitureRig; skin = finishes.BalanceScalesFinish; }
+  skeleton = rigid.RigidRoot;
+  use body : BalanceScales { rigging = rigid.RigidRig; skin = finishes.BalanceScalesFinish; }
 }

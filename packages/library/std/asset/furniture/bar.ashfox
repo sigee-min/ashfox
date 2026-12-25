@@ -1,15 +1,12 @@
 ashfox 1
 model bar {
-  import "std/asset/furniture/frame" as frame;
+  import "std/model/rig/rigid" as rigid;
   import "std/asset/furniture/finishes" as finishes;
 
   traits { tags = [bar, counter]; access = [north]; activities = [serve]; contact = wood; join = run; }
   anchor use_point : std.station { at = (0u, 18u, 0u); facing = north; station_kind = "serve"; }
-  export skeleton BarFrame : frame.FurnitureRig {
-    bind root { parent_origin = (0u, 0u, 0u); }
-  }
   component Bar {
-    requires rig rigging : frame.FurnitureRig;
+    requires rig rigging : rigid.RigidRig;
     requires surface skin : finishes.BarFinish;
     bind bone root to rigging.root;
     geometry {
@@ -24,6 +21,6 @@ model bar {
     }
   }
   settings { density = 16; forward = north; profile = prop; }
-  skeleton = BarFrame;
-  use body : Bar { rigging = frame.FurnitureRig; skin = finishes.BarFinish; }
+  skeleton = rigid.RigidRoot;
+  use body : Bar { rigging = rigid.RigidRig; skin = finishes.BarFinish; }
 }

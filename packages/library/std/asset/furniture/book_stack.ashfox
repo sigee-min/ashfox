@@ -1,15 +1,13 @@
 ashfox 1
 model book_stack {
+  import "std/model/rig/rigid" as rigid;
   import "std/asset/furniture/frame" as frame;
   import "std/asset/furniture/decor_finishes" as finishes;
 
   traits { tags = [minimal_books, book, books]; access = [north]; activities = [read]; contact = wood; mount = surface; }
   anchor inspect : frame.Examine { at = (0u, 4u, 0u); action = "read"; }
-  export skeleton BookStackFrame : frame.FurnitureRig {
-    bind root { parent_origin = (0u, 0u, 0u); }
-  }
   component BookStack {
-    requires rig rigging : frame.FurnitureRig;
+    requires rig rigging : rigid.RigidRig;
     requires surface skin : finishes.BookStackFinish;
     bind bone root to rigging.root;
     geometry {
@@ -21,6 +19,6 @@ model book_stack {
     }
   }
   settings { density = 16; forward = north; profile = prop; }
-  skeleton = BookStackFrame;
-  use body : BookStack { rigging = frame.FurnitureRig; skin = finishes.BookStackFinish; }
+  skeleton = rigid.RigidRoot;
+  use body : BookStack { rigging = rigid.RigidRig; skin = finishes.BookStackFinish; }
 }

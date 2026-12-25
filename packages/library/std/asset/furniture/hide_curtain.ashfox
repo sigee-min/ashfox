@@ -1,15 +1,13 @@
 ashfox 1
 model hide_curtain {
+  import "std/model/rig/rigid" as rigid;
   import "std/asset/furniture/frame" as frame;
   import "std/asset/furniture/decor_finishes" as finishes;
 
   traits { tags = [curtain, drapery]; access = [north]; activities = [inspect]; contact = wood; mount = wall; }
   anchor inspect : frame.Examine { at = (0u, 28u, 0u); action = "inspect"; }
-  export skeleton HideCurtainFrame : frame.FurnitureRig {
-    bind root { parent_origin = (0u, 0u, 0u); }
-  }
   component HideCurtain {
-    requires rig rigging : frame.FurnitureRig;
+    requires rig rigging : rigid.RigidRig;
     requires surface skin : finishes.HideCurtainFinish;
     bind bone root to rigging.root;
     geometry {
@@ -23,6 +21,6 @@ model hide_curtain {
     }
   }
   settings { density = 16; forward = north; profile = prop; }
-  skeleton = HideCurtainFrame;
-  use body : HideCurtain { rigging = frame.FurnitureRig; skin = finishes.HideCurtainFinish; }
+  skeleton = rigid.RigidRoot;
+  use body : HideCurtain { rigging = rigid.RigidRig; skin = finishes.HideCurtainFinish; }
 }

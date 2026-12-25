@@ -1,6 +1,7 @@
 ashfox 1
 // Shared market and craft prop surfaces (canvas awning, woven basket, bakery, herb, signboard) and awning/signboard parts.
 module market_craft{
+import "std/model/rig/rigid" as rigid;
 export design MarketCraftParams{
 canvas_shadow:color=#8c2d23;
 canvas_base:color=#bf4336;
@@ -18,12 +19,6 @@ sign_shadow:color=#473220;
 sign_base:color=#735134;
 sign_highlight:color=#9c724d;
 }
-export resource MarketPropRig : rig_contract{
-joint root{parent=none;role=root;channels=(rotation,scale);}
-}
-export skeleton MarketPropSkeleton : MarketPropRig{
-bind root{parent_origin=(0,0,0);}
-}
 export resource MarketSignSurface : surface_contract{
 chart post { layout = box;}
 chart arm { layout = box;}
@@ -36,7 +31,7 @@ chart rim { layout = box;}
 material=opaque;
 }
 export component HangingSignboard{
-requires rig skeleton:MarketPropRig;
+requires rig skeleton:rigid.RigidRig;
 requires surface skin:MarketSignSurface;
 bind bone root to skeleton.root;
 geometry{
@@ -48,7 +43,7 @@ cube panel{at=(2u,11u,-1u);size=(8u,7u,2u);surface=skin.panel;}
 }
 }
 export component WovenBasket{
-requires rig skeleton:MarketPropRig;
+requires rig skeleton:rigid.RigidRig;
 requires surface skin:MarketBasketSurface;
 bind bone root to skeleton.root;
 geometry{
@@ -68,7 +63,7 @@ material=opaque;
 }
 // Market stall: counter, four posts, sloped awning with valance and three piles of goods.
 export component MarketStall{
-requires rig skeleton:MarketPropRig;
+requires rig skeleton:rigid.RigidRig;
 requires surface skin:MarketStallSurface;
 bind bone root to skeleton.root;
 geometry{
@@ -93,7 +88,7 @@ material=opaque;
 }
 // Wall-bracket trade sign: plate, arm, chains and a hanging panel with a raised emblem.
 export component WallSign{
-requires rig skeleton:MarketPropRig;
+requires rig skeleton:rigid.RigidRig;
 requires surface skin:WallSignSurface;
 bind bone root to skeleton.root;
 geometry{
@@ -116,7 +111,7 @@ material=opaque;
 }
 // Two-post roofed board of any width and height with three pinned notes.
 export component NoticeBoard { param w:unit; param top:unit; param board_h:unit;
-requires rig skeleton:MarketPropRig;
+requires rig skeleton:rigid.RigidRig;
 requires surface skin:NoticeBoardSurface;
 bind bone root to skeleton.root;
 geometry{
@@ -136,7 +131,7 @@ material=opaque;
 }
 // Row of three clay pots with bushy herbs.
 export component HerbPots{
-requires rig skeleton:MarketPropRig;
+requires rig skeleton:rigid.RigidRig;
 requires surface skin:HerbPotSurface;
 bind bone root to skeleton.root;
 geometry{
@@ -157,7 +152,7 @@ material=opaque;
 }
 // Single-wheel barrow: flared tray, wheel, paired handles and rest legs.
 export component Wheelbarrow{
-requires rig skeleton:MarketPropRig;
+requires rig skeleton:rigid.RigidRig;
 requires surface skin:WheelbarrowSurface;
 bind bone root to skeleton.root;
 geometry{
@@ -177,7 +172,7 @@ material=opaque;
 }
 // Two-post hitching rail with iron tether rings.
 export component HitchingRail{
-requires rig skeleton:MarketPropRig;
+requires rig skeleton:rigid.RigidRig;
 requires surface skin:HitchingRailSurface;
 bind bone root to skeleton.root;
 geometry{

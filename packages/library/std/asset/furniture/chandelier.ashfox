@@ -1,15 +1,13 @@
 ashfox 1
 model chandelier {
+  import "std/model/rig/rigid" as rigid;
   import "std/asset/furniture/frame" as frame;
   import "std/asset/furniture/work_finishes" as finishes;
 
   traits { tags = [chandelier, light]; activities = [illuminate]; contact = metal; mount = ceiling; }
   anchor glow : std.toggle_light { at = (0u, 4u, 0u); emission = lantern; intensity = 34; radius = 11; default_on = true; }
-  export skeleton ChandelierFrame : frame.FurnitureRig {
-    bind root { parent_origin = (0u, 0u, 0u); }
-  }
   component Chandelier {
-    requires rig rigging : frame.FurnitureRig;
+    requires rig rigging : rigid.RigidRig;
     requires surface skin : finishes.ChandelierFinish;
     requires surface glow : frame.Lamplight;
     bind bone root to rigging.root;
@@ -23,6 +21,6 @@ model chandelier {
     }
   }
   settings { density = 16; forward = north; profile = prop; }
-  skeleton = ChandelierFrame;
-  use body : Chandelier { rigging = frame.FurnitureRig; skin = finishes.ChandelierFinish; glow = frame.Lamplight; }
+  skeleton = rigid.RigidRoot;
+  use body : Chandelier { rigging = rigid.RigidRig; skin = finishes.ChandelierFinish; glow = frame.Lamplight; }
 }

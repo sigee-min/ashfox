@@ -1,15 +1,13 @@
 ashfox 1
 model handled_carafe {
+  import "std/model/rig/rigid" as rigid;
   import "std/asset/furniture/frame" as frame;
   import "std/asset/furniture/decor_finishes" as finishes;
 
   traits { tags = [coffee_carafe, pot]; access = [north]; activities = [pour]; contact = metal; mount = surface; }
   anchor inspect : frame.Examine { at = (0u, 5u, 0u); action = "pour"; }
-  export skeleton HandledCarafeFrame : frame.FurnitureRig {
-    bind root { parent_origin = (0u, 0u, 0u); }
-  }
   component HandledCarafe {
-    requires rig rigging : frame.FurnitureRig;
+    requires rig rigging : rigid.RigidRig;
     requires surface skin : finishes.HandledCarafeFinish;
     bind bone root to rigging.root;
     geometry {
@@ -22,6 +20,6 @@ model handled_carafe {
     }
   }
   settings { density = 16; forward = north; profile = prop; }
-  skeleton = HandledCarafeFrame;
-  use body : HandledCarafe { rigging = frame.FurnitureRig; skin = finishes.HandledCarafeFinish; }
+  skeleton = rigid.RigidRoot;
+  use body : HandledCarafe { rigging = rigid.RigidRig; skin = finishes.HandledCarafeFinish; }
 }

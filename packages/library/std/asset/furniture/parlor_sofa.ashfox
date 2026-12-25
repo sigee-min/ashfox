@@ -1,16 +1,13 @@
 ashfox 1
 model parlor_sofa {
-  import "std/asset/furniture/frame" as frame;
+  import "std/model/rig/rigid" as rigid;
   import "std/asset/furniture/finishes" as finishes;
 
   traits { tags = [sofa, upholstered, seat]; access = [north]; activities = [sit]; contact = wood; }
   anchor seat_0 : std.sit { at = (-7u, 8u, 0u); facing = north; pose = bench; }
   anchor seat_1 : std.sit { at = (7u, 8u, 0u); facing = north; pose = bench; }
-  export skeleton ParlorSofaFrame : frame.FurnitureRig {
-    bind root { parent_origin = (0u, 0u, 0u); }
-  }
   component ParlorSofa {
-    requires rig rigging : frame.FurnitureRig;
+    requires rig rigging : rigid.RigidRig;
     requires surface skin : finishes.ParlorSofaFinish;
     bind bone root to rigging.root;
     geometry {
@@ -29,6 +26,6 @@ model parlor_sofa {
     }
   }
   settings { density = 16; forward = north; profile = prop; }
-  skeleton = ParlorSofaFrame;
-  use body : ParlorSofa { rigging = frame.FurnitureRig; skin = finishes.ParlorSofaFinish; }
+  skeleton = rigid.RigidRoot;
+  use body : ParlorSofa { rigging = rigid.RigidRig; skin = finishes.ParlorSofaFinish; }
 }

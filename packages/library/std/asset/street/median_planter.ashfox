@@ -1,6 +1,6 @@
 ashfox 1
 model median_planter {
-  import "std/model/prop/modern_urban" as urban;
+  import "std/model/rig/rigid" as rigid;
   import "std/model/grain" as grains;
 
   traits { tags = [median_planter, street]; contact = metal; }
@@ -35,7 +35,7 @@ model median_planter {
     }
   }
   component Fixture {
-    requires rig frame : urban.UrbanPropRig;
+    requires rig frame : rigid.RigidRig;
     requires surface skin : MedianPlanterFrame;
     bind bone root to frame.root;
     geometry {
@@ -51,9 +51,9 @@ model median_planter {
     }
   }
   settings { density = 16; forward = north; profile = prop; }
-  skeleton = urban.UrbanPropSkeleton;
+  skeleton = rigid.RigidRoot;
   use body : Fixture {
-    frame = urban.UrbanPropRig;
+    frame = rigid.RigidRig;
     skin = frame_skin;
   }
 }

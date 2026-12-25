@@ -1,15 +1,13 @@
 ashfox 1
 model potted_bonsai {
+  import "std/model/rig/rigid" as rigid;
   import "std/asset/furniture/frame" as frame;
   import "std/asset/furniture/decor_finishes" as finishes;
 
   traits { tags = [bonsai_dish, plant]; access = [north]; activities = [inspect]; contact = foliage; mount = surface; }
   anchor inspect : frame.Examine { at = (0u, 6u, 0u); action = "inspect"; }
-  export skeleton PottedBonsaiFrame : frame.FurnitureRig {
-    bind root { parent_origin = (0u, 0u, 0u); }
-  }
   component PottedBonsai {
-    requires rig rigging : frame.FurnitureRig;
+    requires rig rigging : rigid.RigidRig;
     requires surface skin : finishes.PottedBonsaiFinish;
     bind bone root to rigging.root;
     geometry {
@@ -22,6 +20,6 @@ model potted_bonsai {
     }
   }
   settings { density = 16; forward = north; profile = prop; }
-  skeleton = PottedBonsaiFrame;
-  use body : PottedBonsai { rigging = frame.FurnitureRig; skin = finishes.PottedBonsaiFinish; }
+  skeleton = rigid.RigidRoot;
+  use body : PottedBonsai { rigging = rigid.RigidRig; skin = finishes.PottedBonsaiFinish; }
 }

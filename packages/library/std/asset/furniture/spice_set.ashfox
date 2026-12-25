@@ -1,15 +1,13 @@
 ashfox 1
 model spice_set {
+  import "std/model/rig/rigid" as rigid;
   import "std/asset/furniture/frame" as frame;
   import "std/asset/furniture/decor_finishes" as finishes;
 
   traits { tags = [spice_jars, spice]; access = [north]; activities = [inspect]; contact = wood; mount = surface; }
   anchor inspect : frame.Examine { at = (0u, 3u, 0u); action = "inspect"; }
-  export skeleton SpiceSetFrame : frame.FurnitureRig {
-    bind root { parent_origin = (0u, 0u, 0u); }
-  }
   component SpiceSet {
-    requires rig rigging : frame.FurnitureRig;
+    requires rig rigging : rigid.RigidRig;
     requires surface skin : finishes.SpiceSetFinish;
     bind bone root to rigging.root;
     geometry {
@@ -22,6 +20,6 @@ model spice_set {
     }
   }
   settings { density = 16; forward = north; profile = prop; }
-  skeleton = SpiceSetFrame;
-  use body : SpiceSet { rigging = frame.FurnitureRig; skin = finishes.SpiceSetFinish; }
+  skeleton = rigid.RigidRoot;
+  use body : SpiceSet { rigging = rigid.RigidRig; skin = finishes.SpiceSetFinish; }
 }

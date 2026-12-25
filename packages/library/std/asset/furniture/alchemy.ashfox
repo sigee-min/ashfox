@@ -1,15 +1,12 @@
 ashfox 1
 model alchemy {
-  import "std/asset/furniture/frame" as frame;
+  import "std/model/rig/rigid" as rigid;
   import "std/asset/furniture/work_finishes" as finishes;
 
   traits { tags = [alchemy, laboratory]; access = [north]; activities = [brew]; contact = wood; }
   anchor use_point : std.station { at = (0u, 17u, 0u); facing = north; station_kind = "brew"; }
-  export skeleton AlchemyFrame : frame.FurnitureRig {
-    bind root { parent_origin = (0u, 0u, 0u); }
-  }
   component Alchemy {
-    requires rig rigging : frame.FurnitureRig;
+    requires rig rigging : rigid.RigidRig;
     requires surface skin : finishes.AlchemyFinish;
     bind bone root to rigging.root;
     geometry {
@@ -26,6 +23,6 @@ model alchemy {
     }
   }
   settings { density = 16; forward = north; profile = prop; }
-  skeleton = AlchemyFrame;
-  use body : Alchemy { rigging = frame.FurnitureRig; skin = finishes.AlchemyFinish; }
+  skeleton = rigid.RigidRoot;
+  use body : Alchemy { rigging = rigid.RigidRig; skin = finishes.AlchemyFinish; }
 }
