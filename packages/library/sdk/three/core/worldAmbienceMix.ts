@@ -2,6 +2,7 @@ import {
   ambienceBedContains,
   ambienceDistanceGain,
   ambienceVoicePriority,
+  ambienceWeatherRegion,
   crossEnclosureOcclusion,
   outdoorBedOcclusion,
   projectPointToPolyline,
@@ -12,9 +13,10 @@ import {
   type WorldAmbienceLayerWire,
   type WorldAmbienceEnclosure,
 } from '../../spec/ambience';
-import { AMBIENCE_RAIN_REGION } from '../../spec/ambienceWire';
+import { AMBIENT_RAIN_CONDITION } from '../../spec/ambient';
 import { WORLD_TIME_STAGES } from '../../spec/timeStages';
 
+const RAIN_REGION = ambienceWeatherRegion(AMBIENT_RAIN_CONDITION);
 type AmbienceSource = WorldAmbienceEmitter | WorldAmbienceBed;
 interface AmbienceTrack {
   readonly source: AmbienceSource;
@@ -102,7 +104,7 @@ function scoreAmbience(track: AmbienceTrack, frame: AmbienceFrame, wire: WorldAm
   const p = ambiencePosition(source, point);
   const distanceM = Math.hypot(point[0] - p[0], point[1] - p[1], point[2] - p[2]);
   const weather = rain * layer.rainCoupling + wind * layer.windCoupling;
-  const wet = bed && source.region === AMBIENCE_RAIN_REGION ? rain : 1;
+  const wet = bed && source.region === RAIN_REGION ? rain : 1;
   const gain =
     source.gainScale *
     layer.gain *

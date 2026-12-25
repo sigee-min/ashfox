@@ -2,7 +2,6 @@ ashfox 1
 // Pruned street trees: 12 m tall, a single tapered stem inside a 1.4 m grate pit and a
 // compact crown clearing 2.4 m for pedestrians and vehicles.
 structure urban_street_tree {
-  import "std/world/tree/species" as species;
   import "std/structure/tree/palette" as tree;
 
   density = 1;
@@ -26,7 +25,7 @@ structure urban_street_tree {
   export design urban_oak_pruned { plane: int = 0; oak_form: int = 1; }
 
   palette {
-    oak_bark = species.urban_street_tree.block;
+    oak_bark = oak_log;
     linden = tree.Street.leaves;
     birch_bark = tree.Birch.bark;
     ginkgo = tree.Birch.autumn;

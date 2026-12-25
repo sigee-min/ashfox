@@ -1,7 +1,6 @@
 ashfox 1
 // Weeping willow: broad buttressed bank trunk, arching boughs, long hanging branchlets and narrow weeping curtains.
 structure weeping_willow {
-  import "std/world/tree/species" as species;
   import "std/structure/tree/palette" as pal;
 
   density = 1;
@@ -23,7 +22,7 @@ structure weeping_willow {
   export design gnarled_bank { use_wide: int = 0; use_bank: int = 1; }
 
   palette {
-    bark = species.weeping_willow.block;
+    bark = willow_log;
     leaves = pal.Willow.leaves;
   }
 

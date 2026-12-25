@@ -1,4 +1,3 @@
-import { WORLD_DISTRICTS, YARD_KITS } from '../../../../library/sdk/language/world';
 import type { RegisteredSchema } from '@ashfox/internal-contracts';
 import { assetQuery, tagQueryFields } from '../program/syntax/tagQuery';
 import {
@@ -20,8 +19,6 @@ import {
 } from '../program/syntax/schemaDsl';
 import { surface } from '../world/surfaceSchema';
 import { PROFILE_LAYERS, PROFILE_ROLES, SURFACE_SLOTS, HANGING_FORMS } from './interiorDef';
-
-const MAX_WALL_GAP = 2;
 
 const optFlag = (doc: string) => opt(T_BOOL, doc);
 const choice = <const T extends readonly string[]>(values: T, doc: string) => opt(enm(values), doc);
@@ -169,37 +166,13 @@ export const roomSchemas = {
       display_tile: tile('Shelf ornament.'),
     },
   ),
-  building_site: modSchema(
-    'building_site',
-    'Lot preferences',
-    'districts = []; side_yard_m = 1; back_yard_m = 1; setback_m = 1; yard = none;',
-    {
-      districts: req(
-        lst(enm(WORLD_DISTRICTS.map((d) => d.role)), 32),
-        'Districts in preference order.',
-      ),
-      infill: flag('Repeat on vacant lots.'),
-      party_wall: flag('Allow shared side walls.'),
-      side_yard_m: distance('Side clearance in metres.', MAX_WALL_GAP),
-      back_yard_m: distance('Rear clearance in metres.'),
-      setback_m: distance('Front clearance in metres.'),
-      plaza_rank: opt({ ...num(0), integer: true }, 'Lower ranks get plaza frontage first.'),
-      yard: req(enm(YARD_KITS), 'Yard dressing kit.'),
-    },
-  ),
   structure_audit: modSchema(
     'structure_audit',
     'Building checks',
-    'query = { all = [spire]; }; site = { districts = []; side_yard_m = 1; back_yard_m = 1; setback_m = 1; yard = none; };',
+    'query = { all = [spire]; }; stamp = tree;',
     {
       query: req(rec('asset_query'), 'Matching structure tags.'),
-      site: req(rec('building_site'), 'Base lot.'),
-      urban: opt(rec('building_site'), 'Urban lot override.'),
       stamp: choice(['tree', 'prop'], 'Stamp and audit mechanism.'),
-      guard_post: flag('Guard station.'),
-      gather: flag('Social destination.'),
-      nonresident: flag('Exclude from resident homes.'),
-      residential: flag('Household without a trade.'),
     },
   ),
   asset_query: assetQuery,

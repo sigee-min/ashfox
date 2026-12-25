@@ -1,12 +1,5 @@
 ashfox 1
 // Default terrain PBR surface ramps calibrated in linear light for restrained, lifelike ground tones.
-// To override a terrain or road surface, import a project module and select a `surface_texture`
-// via `biome.surfaces` or `settlement_theme.road` -> `road_profile` -> `surface.texture`:
-//   import "../module/palette.ashfox" as pal;
-//   // my_surface : surface { tiles = [my_cobble]; texture = my_cobble_tex; }
-//   // my_road : road_profile { lanes = [{ use = walk; width = 4m; surface = my_surface; }]; }
-//   // my_theme : settlement_theme { road = my_road; ... }
-//   settlement town { theme = pal.my_theme; ... }
 module textures {
   export design grass_top_texture : surface_texture {
     size = 32px; seed = 7; relief = 0.024;

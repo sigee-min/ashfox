@@ -1,7 +1,6 @@
 ashfox 1
 // English oak: broad buttressed roots, gnarled tapered trunk, sweeping boughs and sub-metre twigs.
 structure english_oak {
-  import "std/world/tree/species" as species;
   import "std/structure/tree/palette" as pal;
 
   density = 1;
@@ -27,7 +26,7 @@ structure english_oak {
   export design grand_oak { use_mature: int = 0; use_grand: int = 1; }
 
   palette {
-    bark = species.english_oak.block;
+    bark = oak_log;
     leaves = pal.Oak.leaves;
   }
 

@@ -7,7 +7,6 @@ import {
   ASHFOX_WORKSPACE_COMPILER_FINGERPRINT,
   SPRITE_POLICY,
   hasSettingsOverride,
-  standardFloraAssetPaths,
   type AshfoxSettingsOverride,
   type SdkTarget,
 } from '@ashfox/engine-core/exports/nonWorld';
@@ -70,10 +69,6 @@ const hashCompilerSources = (assetBuildNodeDir: string): string => {
   ];
   const files: string[] = [];
   for (const root of roots) collectTsFiles(root, files);
-  // Source builds load these std flora atlas inputs separately from the TypeScript compiler.
-  for (const logicalPath of standardFloraAssetPaths()) {
-    files.push(path.join(packagesRoot, logicalPath));
-  }
   const hash = crypto.createHash('sha256');
   for (const file of files) {
     hash.update(path.relative(packagesRoot, file));

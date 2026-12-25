@@ -41,7 +41,6 @@ export * from './workspaceCore';
 export * from './exportCore';
 export * from './domainsCore';
 export type { NonWorldExportProduct, NonWorldDirectoryCompilation } from '../export/directoryCore';
-export { standardFloraAssetPaths } from '../project/directory/worldFlora';
 
 export const compileNonWorldDirectory = (
   configuration: string,

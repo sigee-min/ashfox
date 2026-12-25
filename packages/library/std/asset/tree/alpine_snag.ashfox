@@ -1,7 +1,6 @@
 ashfox 1
 // Alpine snag: golden alpine larch and valid leafless weathered deadwood snags.
 structure alpine_snag {
-  import "std/world/tree/species" as species;
   import "std/structure/tree/palette" as pal;
 
   density = 1;
@@ -23,7 +22,7 @@ structure alpine_snag {
   export design leaning_deadwood { use_larch: int = 0; use_leaning: int = 1; }
 
   palette {
-    bark = species.alpine_snag.block;
+    bark = deadwood_log;
     larch = pal.Accent.larch;
   }
 

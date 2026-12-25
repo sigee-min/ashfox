@@ -1,7 +1,6 @@
 ashfox 1
 // Blossom & maple courtyard trees: 12..14 m tall, graceful vase boughs with cherry or autumn maple crowns.
 structure blossom_maple {
-  import "std/world/tree/species" as species;
   import "std/structure/tree/palette" as pal;
 
   density = 1;
@@ -25,7 +24,7 @@ structure blossom_maple {
   export design maple_park { use_sakura_wide: int = 0; use_maple_park: int = 1; }
 
   palette {
-    cherry_bark = species.blossom_maple.block;
+    cherry_bark = cherry_log;
     oak_bark = pal.Oak.bark;
     sakura = pal.Blossom.leaves;
     autumn = pal.Blossom.autumn;

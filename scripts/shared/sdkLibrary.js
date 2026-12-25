@@ -4,8 +4,6 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { collectDirectoryFiles } = require('./index');
 
-const STANDARD_FLORA_CATALOG = 'library/std/sprite/flora/catalog.ashfox';
-const STD_IMPORT_RE = /\bimport\s+"(std\/[a-z][a-z0-9_]*(?:\/[a-z][a-z0-9_]*){1,3})"/gu;
 const BEVY_EMITTER_PATH = 'packages/engine-core/src/sdk/bevy/index.ts';
 
 const SDK_TEXT_EXTENSIONS = Object.freeze(['.glsl']);
@@ -53,25 +51,10 @@ const addBevyAllowlist = (repoRoot, entries) => {
   }
 };
 
-const addStdClosure = (repoRoot, entries, initialKey) => {
-  const queue = [initialKey];
-  while (queue.length > 0) {
-    const key = queue.pop();
-    if (Object.hasOwn(entries, key)) continue;
-    const text = readText(path.join(repoRoot, 'packages', key));
-    entries[key] = text;
-    for (const [, spec] of text.matchAll(STD_IMPORT_RE)) {
-      const target = `library/${spec}.ashfox`;
-      if (!Object.hasOwn(entries, target)) queue.push(target);
-    }
-  }
-};
-
-/** Distribution bundle for CLI and runtime packages: public SDKs, allowlisted Bevy workspace, and std flora. */
+/** Distribution bundle for CLI and runtime packages: public SDKs and the allowlisted Bevy workspace. */
 const loadPublishedLibraryBundle = (repoRoot) => {
   const entries = loadSdkLibraryBundle(repoRoot);
   addBevyAllowlist(repoRoot, entries);
-  addStdClosure(repoRoot, entries, STANDARD_FLORA_CATALOG);
   return entries;
 };
 

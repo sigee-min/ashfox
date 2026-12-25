@@ -25,7 +25,7 @@ import type { StructureGrid } from '../../../../../compiler/structure/contract';
 import type { WalkCell } from '../../../../../compiler/world/access';
 import type { RegionalInput, RegionalPlan } from '../../../../../compiler/world/regional';
 import { WATER_LAKE, WATER_OCEAN, WATER_STREAM } from '../../../../../compiler/world/regions';
-import { resolveFixtures } from '../../../../../compiler/world/village/propCatalog';
+import { resolveFixtures } from '../../../../../compiler/world/fixtureLights';
 import { contentOf } from '../../../../../compiler/world/regional/lookup';
 import { resolveWorldWaterModule } from '../../../../../compiler/world/waterLibrary';
 import { applyBodyWaterSettings } from '../../../../../compiler/world/waterLook';
@@ -80,7 +80,7 @@ const waterOf = (input: RegionalInput, plan: RegionalPlan, sources: RegionalSour
   const clock = speed === 1 ? {} : { waveClock: speed };
   return plan.waterKinds.map((column) => {
     const kind = BODY_KINDS[column as keyof typeof BODY_KINDS];
-    const preset = water.rules.get(`${kind}__any__any`)!;
+    const preset = water.rules.get(kind)!;
     const body = applyBodyWaterSettings({ id: kind, kind, ...water.presets[preset]! }, stated);
     return { ...body, flowSpeedMps: body.flowSpeedMps * speed, ...clock };
   });

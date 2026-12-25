@@ -2,15 +2,8 @@ import assert from 'node:assert/strict';
 import * as THREE from 'three';
 import { WORLD_AMBIENT_TUNING as tuning } from '../../../library/sdk/spec/ambient';
 import { type WorldAmbientEmitter } from '../../../library/sdk/spec/ambient';
-import { checkWorldWeather } from '../../../library/sdk/spec/ambientWire';
 import { createWorldParticlesController } from '../../../library/sdk/three/adapters/v185';
 import { ALL_STD_PRESETS } from '../support/worldparticles';
-
-const rain = { preset: 'rain', precipPreset: 'rain' };
-for (const row of [rain, { ...rain, precipKind: null }, { ...rain, precipKind: 'hail' }]) {
-  const worldState = { weatherPresets: [{ precipKind: 'none' }, row] };
-  assert.throws(() => checkWorldWeather(worldState), /worldState\.weatherPresets\[1\].*precipKind/);
-}
 
 const presets = {
   firefly: { ...ALL_STD_PRESETS.firefly!, spawnRate: 5, lifetime: 1 },

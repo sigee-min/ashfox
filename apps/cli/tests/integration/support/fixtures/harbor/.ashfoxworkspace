@@ -49,20 +49,6 @@
       }
     },
     {
-      "name": "sprites",
-      "root": "assets/sprites",
-      "manifest": {
-        "format": "ashfox-package",
-        "version": 1,
-        "entries": [],
-        "modules": [
-          { "subpath": "./catalog", "path": "flora/catalog.ashfox" },
-          { "subpath": "./kelp_fan", "path": "flora/kelp_fan.ashfox" }
-        ],
-        "dependencies": []
-      }
-    },
-    {
       "name": "worlds",
       "root": "assets/worlds",
       "manifest": {

@@ -38,7 +38,6 @@ export interface AmbientEffects {
   readonly presets: Readonly<Record<AmbientPresetId, AmbientPresetSpec>>;
   readonly propRules: Readonly<Record<string, readonly AmbientPropRule[]>>;
   readonly structureChimneyPreset: AmbientPresetId;
-  readonly layout: RecordEntry<'particle_layout'>['value'];
   readonly weather: ReturnType<typeof resolveWeather>;
 }
 
@@ -98,7 +97,6 @@ const parseAmbientEffects = (scope: RecordScope, modulePath: string): AmbientEff
   return Object.freeze({
     presets: Object.freeze(presets),
     propRules: attachments.propAttachments(scope.records, rules(layout.props), modulePath, presets),
-    layout,
     structureChimneyPreset: chimneyPreset as AmbientPresetId,
     weather: resolveWeather(scope, presets, modulePath),
   });

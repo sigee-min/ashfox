@@ -303,7 +303,7 @@ test('repo audit is deterministic and keeps workstream buckets consistent', () =
   assert.equal(first.summary.generatedMismatchCount, 0);
   assert.equal(first.unresolvedPaths.length, 0);
   assert.equal(first.uncoveredPaths.length, 0);
-  assert.equal(first.summary.nonLookCount, 4);
+  assert.equal(first.summary.nonLookCount, 0);
   assert.ok(first.scannedFileCount >= 1000);
   const byWs = {};
   for (const f of first.findings) byWs[f.workstream] = (byWs[f.workstream] ?? 0) + 1;

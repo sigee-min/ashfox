@@ -1,6 +1,5 @@
 /** The water presets of the std world and the rules that derive one for a body of water. */
 import {
-  WATER_BODY_KINDS,
   type WaterBodyKind,
   type WaterFoamStyle,
   type WaterPresetId,
@@ -39,13 +38,8 @@ export interface WaterPresetFields {
 interface ResolvedWorldWaterLibrary {
   readonly select: (id: string, file: string) => WaterPresetFields;
   readonly presets: Readonly<Record<WaterPresetId, WaterPresetFields>>;
-  readonly rules: ReadonlyMap<string, WaterPresetId>;
+  readonly rules: ReadonlyMap<WaterBodyKind, WaterPresetId>;
 }
-
-const isBodyKind = (v: string): v is WaterBodyKind =>
-  (WATER_BODY_KINDS as readonly string[]).includes(v);
-
-const VALID_SETTINGS = new Set<string>(['settlement', 'wild', 'any']);
 
 const projectWater = ({ id: design, value: v }: RecordEntry<'water_preset'>): WaterPresetFields => {
   const id = presetLabel(design);
@@ -89,42 +83,24 @@ const projectWater = ({ id: design, value: v }: RecordEntry<'water_preset'>): Wa
 };
 
 const bindWaterRules = (
-  valid: ReadonlySet<string>,
-  rules: Map<string, WaterPresetId>,
+  rules: Map<WaterBodyKind, WaterPresetId>,
   entry: RecordEntry<'water_preset'>,
   preset: WaterPresetId,
 ) => {
-  for (const key of entry.value.derive) {
-    const [kind, biome, setting, extra] = key.split('__');
-    if (
-      !kind ||
-      !isBodyKind(kind) ||
-      !biome ||
-      !valid.has(biome) ||
-      !setting ||
-      !VALID_SETTINGS.has(setting) ||
-      extra !== undefined
-    ) {
-      failWorld(entry.file, ZERO_SPAN, 'water rule <kind>__<biome|climate|any>__<setting>', key);
-    }
-    if (rules.has(key)) failWorld(entry.file, ZERO_SPAN, 'unique water rule', key);
-    rules.set(key, preset);
+  for (const kind of entry.value.derive) {
+    if (rules.has(kind)) failWorld(entry.file, ZERO_SPAN, 'one preset for a water body', kind);
+    rules.set(kind, preset);
   }
 };
 
 const parseWaterModule = (scope: RecordScope, modulePath: string): ResolvedWorldWaterLibrary => {
   const entries = scope.records;
-  const valid = new Set([
-    'any',
-    ...entries.all('biome').map((b) => b.id),
-    ...entries.all('climate_profile').map((c) => c.value.label),
-  ]);
-  const rules = new Map<string, WaterPresetId>();
+  const rules = new Map<WaterBodyKind, WaterPresetId>();
   const presets = Object.create(null) as Record<string, WaterPresetFields>;
   for (const entry of entries.all('water_preset')) {
     const row = projectWater(entry);
     presets[row.preset] = row;
-    if (entry.file === modulePath) bindWaterRules(valid, rules, entry, row.preset);
+    if (entry.file === modulePath) bindWaterRules(rules, entry, row.preset);
   }
   if (!rules.size)
     return failWorld(modulePath, ZERO_SPAN, 'exported water derivation rules', 'missing');

@@ -1,12 +1,9 @@
-import { readRecordModule } from '../stdlib/records';
 import { defaultImportsByKind, INDEX_PATH } from '../stdlib/defaults';
 import { implicitStdModules, sourceEdges, isStdLibraryLogicalPath } from '../stdlib/resolve';
 import { parseSoundUnit } from '@ashfox/audio-core';
 import type { ClosureMetadata } from './closure';
 import { type RawDeclaredOutput } from './declarations';
 import { parseAssetSource } from '../program/asset/parse';
-import type { AssetSourceUnit } from '../program/asset/contract';
-import { modelVariantId } from '../program/asset/variants';
 import { parseAshfoxProgram } from '../program/syntax/blockParser';
 import { programTopKind } from '../program/syntax/lex';
 import { lowerSpriteSource, parseSpriteSource } from '../sprite/source';
@@ -134,17 +131,6 @@ const inspectFixedKind = (
   return null;
 };
 
-const withModelVariants = (
-  base: NativeSourceMetadata,
-  unit: AssetSourceUnit,
-): NativeSourceMetadata => {
-  if (unit.kind !== 'asset') return base;
-  const variants = unit.declarations.find((decl) => decl.kind === 'asset')?.variants;
-  if (!variants?.length) return base;
-  const variantIds = Object.freeze(variants.map((variant) => modelVariantId(unit.id, variant.id)));
-  return Object.freeze({ ...base, variantIds });
-};
-
 // World imports already include the world presets in both projections.
 export const inspectLayoutSource = (
   source: string,
@@ -158,36 +144,17 @@ export const inspectLayoutSource = (
   if (fixed) return fixed;
   const model = read(input, parseAssetSource, cache?.assetUnits);
   if (model.unit && !model.diagnostics.length) {
-    const base = freezeMeta(model.unit.kind === 'asset' ? 'model' : 'module', {
+    return freezeMeta(model.unit.kind === 'asset' ? 'model' : 'module', {
       id: model.unit.id,
       imports: model.unit.imports,
       outputs: model.unit.kind === 'asset' ? model.unit.outputs : [],
     });
-    return withModelVariants(base, model.unit);
   }
   const mod = kind === 'module' ? (parsePackModule(input) ?? parseAnyModule(input)) : null;
   if (mod) return mod;
   throw parseFailureError(file, model.diagnostics);
 };
 
-const inspectWorldRecords = (meta: NativeSourceMetadata, file: string, source: string) => {
-  const fixtureIds: string[] = [];
-  const growthRecords: Array<NonNullable<NativeSourceMetadata['growthRecords']>[number]> = [];
-  for (const [id, d] of readRecordModule(file, source).typedDesigns) {
-    if (d.schema === 'world_fixture') fixtureIds.push(d.value.asset, ...(d.value.paints ?? []));
-    if (d.schema === 'tree_species' || d.schema === 'natural_family')
-      growthRecords.push({
-        kind: d.schema === 'tree_species' ? 'trees' : 'natural',
-        id,
-        tags: d.value.tags,
-      });
-  }
-  return Object.freeze({
-    ...meta,
-    ...(fixtureIds.length && { fixtureIds }),
-    ...(growthRecords.length && { growthRecords }),
-  });
-};
 /** Project discovery also follows implicit standard-library dependencies. */
 export const inspectNativeSource = (
   source: string,
@@ -195,8 +162,6 @@ export const inspectNativeSource = (
   cache?: NativeSourceCache,
 ): NativeSourceMetadata => {
   const meta = inspectLayoutSource(source, file, cache);
-  if (meta.kind === 'module' && /\b(?:world_fixture|tree_species|natural_family)\b/.test(source))
-    return inspectWorldRecords(meta, file, source);
   if (file === INDEX_PATH)
     return Object.freeze({ ...meta, defaultImports: defaultImportsByKind(source) });
   if (meta.kind === 'module' && isStdLibraryLogicalPath(file)) {

@@ -31,21 +31,20 @@ Declare open tags and activities with `traits { tags = [workshop, forge]; activi
 
 `traits { tags = [tree]; }` marks a tapered subvoxel tree structure. Living trees compile `limb` and `canopy` ops into one deterministic `TreeHierarchy` carrying continuous centerlines, positive radius taper, parent-child limb attachments (`root`, `trunk`, `bough`, `branch`, `twig`), and branch-attached crown lobes. Blocks are rasterized only inside the Minecraft `.nbt` exporter and never feed back into live rendering. Trees use the `tree` audit profile instead of the building profile: blank wall and gable, enclosure, interior, watertightness and facade checks never run. Its hard gates are `visible_geometry`, `tree_grounded` (bark reaching the authored ground plane `y = 0`, even when `origin_y` buries roots below it), `tree_trunk_mass`, `tree_canopy` (only an all-`deadwood_log` snag may be leafless), `tree_species_states` (only species bark logs, species leaves and `vine`) and `tree_connected` (limbs trace to grounded roots and every canopy lobe attaches to a connected branch). The `architecture` pillar scores positive taper, multi-order branching with sub-metre twigs, and stature; `craft` scores crown/twig attachment and tapered silhouette proportion.
 
-Species bark logs are `oak_log`, `spruce_log`, `dark_oak_log`, `birch_log`, `palm_log`, `pine_log`, `willow_log`, `cherry_log` and `deadwood_log`. Cutout leaves are `<species>_leaves` for every leaf species (`oak`, `birch`, `conifer`, `palm`, `shrub`, `berry`, `willow`, `sakura`, `maple_autumn`, `spruce_snow`, `larch_gold`, `linden_urban`, `cypress`, `acacia`, `moss_vine`, `ginkgo_gold`) plus `spruce_leaves`. Leaves sample the same 16x16 pixels as the world `leaf_base.png` atlas, so a standalone tree GLB matches in-world foliage. Default Java `.nbt` output rasterizes the hierarchy and writes the closest vanilla block for Ashfox-only species (for example `willow_log` as `minecraft:mangrove_log`, `palm_leaves` as `minecraft:jungle_leaves`) while keeping authored non-tree blocks and carved/protected air intact.
+Species bark logs are `oak_log`, `spruce_log`, `dark_oak_log`, `birch_log`, `palm_log`, `pine_log`, `willow_log`, `cherry_log` and `deadwood_log`. Cutout leaves are `<species>_leaves` for every leaf species (`oak`, `birch`, `conifer`, `palm`, `shrub`, `berry`, `willow`, `sakura`, `maple_autumn`, `spruce_snow`, `larch_gold`, `linden_urban`, `cypress`, `acacia`, `moss_vine`, `ginkgo_gold`) plus `spruce_leaves`. Default Java `.nbt` output rasterizes the hierarchy and writes the closest vanilla block for Ashfox-only species (for example `willow_log` as `minecraft:mangrove_log`, `palm_leaves` as `minecraft:jungle_leaves`) while keeping authored non-tree blocks and carved/protected air intact.
 
 Every own `export design` of a structure is a variant: its fields (including imported `alias.Design.field` values) override params of the same name, and derived params are recomputed in order. Workspace compilation exposes each design (for example `young` and `mature` growth stages) as its own deterministic structure product under `variants.<design>`.
 
-Canonical tree species live under `std/asset/tree/<species>` (plus `std/asset/street/urban_street_tree`) and reference `std/world/tree/species` once for their canonical species data. The engine `TreeSpeciesMeta` registry owns each species' design names and scale bounds within its `TREE_SCALE_TIERS` tier. Street trees (`urban_street_tree`) keep a clean upright stem inside a 1.4 m grate pit with height 6.2–7.5 m, crown spread 3–4 m and clearance of at least 2.4 m. Courtyard trees (`orchard_tree` and `blossom_maple`) stand 5–8 m tall with crown spread at most 6 m and clearance of at least 2.2 m. Forest species retain their larger envelopes and buttressed slope-conforming root flares. Trees whose designs switch bark, leaf, or leafless deadwood forms (`alpine_snag`, `blossom_maple`, `savanna_cypress`, `urban_street_tree`) wrap each form's operations in a `repeat` with a design-controlled `count` (`1` runs the selected form; `0` omits it cleanly).
+Canonical tree species live under `std/asset/tree/<species>` (plus `std/asset/street/urban_street_tree`). Street trees (`urban_street_tree`) keep a clean upright stem inside a 1.4 m grate pit with height 6.2–7.5 m, crown spread 3–4 m and clearance of at least 2.4 m. Courtyard trees (`orchard_tree` and `blossom_maple`) stand 5–8 m tall with crown spread at most 6 m and clearance of at least 2.2 m. Forest species retain their larger envelopes and buttressed slope-conforming root flares. Trees whose designs switch bark, leaf, or leafless deadwood forms (`alpine_snag`, `blossom_maple`, `savanna_cypress`, `urban_street_tree`) wrap each form's operations in a `repeat` with a design-controlled `count` (`1` runs the selected form; `0` omits it cleanly).
 
 ```text
 structure oak_sapling {
-  import "std/world/tree/species" as species;
   import "std/structure/tree/anatomy" as anatomy;
   import "std/structure/tree/palette" as tree;
   traits { tags = [tree]; } origin_y = -2; density = 1; seed = 4127; size = (15b, 15b, 15b);
   params { trunk_h = 7; crown_r = 3.5; crown_y = trunk_h + 1; }
   export design young { trunk_h: int = 5; crown_r: float = 2.6; }
-  palette { bark = species.english_oak.block; leaves = tree.Oak.leaves; }
+  palette { bark = oak_log; leaves = tree.Oak.leaves; }
   limb { from = (7b, -1.6b, 7b); to = (7b, trunk_h, 7b); radius = 0.52; end_radius = 0.16; block = bark; }
   limb { from = (7b, 4.5b, 7b); to = (9.8b, trunk_h + 0.6, 7.6b); mid = (8.5b, 5.8b, 7.3b); radius = 0.22; end_radius = 0.06; block = bark; }
   place anatomy.RootFlare { at = (7b, 0b, 7b); rotate = 0; }
@@ -53,11 +52,9 @@ structure oak_sapling {
 }
 ```
 
-### World props and civil kits
+### World props
 
-Use `traits { tags = [prop]; }` to author block grids for props and kit pieces placed in worlds. A project can group these under `assets/structures/nature/`, including boulders (`natural_boulder`), fallen timber and stumps (`deadfall`), and shrubs and hedges (`shrub_hedge`). Each structure's `export design` names a placeable world asset. Migrate the former fallen-log structure ID, filename, and world import alias to `deadfall`. Keep the design names `oak_log`, `spruce_log`, and `mossy_stump`.
-
-In `assets/structures/civil/`, `fort_bastion_tower` and `fort_gatehouse` stamp as whole structures. The `bridge_arch`, `bridge_timber`, `bridge_girder`, and `bridge_ford` kits expose named slices such as `deck_slice`, `abutment`, and `pier_shaft` as designs. The world compiler stamps the imported structure grids at the planned positions and orientations. See [world props and kits](worlds.md#world-props-and-kits) for imports and placement.
+Use `traits { tags = [prop]; }` to author block grids for props placed in worlds. See [world props and kits](worlds.md#world-props-and-kits) for imports and placement.
 
 ## Palette, material mixes, and custom models
 

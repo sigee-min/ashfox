@@ -18,14 +18,13 @@ import {
 import { describeBlockState } from '../../../../../compiler/structure/tiles';
 import type { AmbientEffects } from '../../../../../compiler/world/ambientEffects';
 import { buildingLightEffects, clusterWorldLights } from '../../../../../compiler/world/emission';
-import { resolveUrbanNightLightProfile } from '../../../../../compiler/world/fixtureLights';
+import {
+  resolveFixtureLight,
+  type FixtureCatalog,
+} from '../../../../../compiler/world/fixtureLights';
 import { indexLightEnclosures } from '../../../../../compiler/world/lightEnclosure';
 import { modelFrame, lightAnchorPoint } from '../../../../../compiler/assets/modelFrame';
 import type { RegionalInput, RegionalPlan } from '../../../../../compiler/world/regional';
-import {
-  fixtureSpecOf,
-  type FixtureCatalog,
-} from '../../../../../compiler/world/village/propCatalog';
 import { sourcesOf, type PlacedSource } from './context';
 
 type Point = readonly [number, number, number];
@@ -95,15 +94,13 @@ const modelLamps = (
   asset: string,
   heads: readonly Point[],
 ): readonly ModelLamp[] => {
-  const spec = fixtureSpecOf(fixtures, asset);
-  if (!spec?.light) {
+  const spec = Object.hasOwn(fixtures, asset) ? fixtures[asset] : undefined;
+  const declared = spec && resolveFixtureLight(spec, asset, heads);
+  if (!declared) {
     const fixture = worldLightFixtures.require('accent').id;
     const faint = { fixture, color: LAMP_COLOUR, radius: 10, intensity: 1.1 };
     return heads.map((position) => ({ position, ...faint }));
   }
-  // One record stands for every place of the file, so a fixture of several colours takes one.
-  const fitted = { [asset]: { ...spec, lightSockets: heads } };
-  const declared = resolveUrbanNightLightProfile(fitted, asset, [0, 0, 0], asset)!;
   const { offsets, fixture, color, radius, intensity, shadow } = declared;
   return offsets.map((position) => ({ position, fixture, color, radius, intensity, shadow }));
 };

@@ -1,8 +1,6 @@
 import { parseHexRgbBytes } from '../../../../textures/color';
 import { SourceFailureError } from '../../../../project/source/failure';
 import {
-  isLeafSurface,
-  leafBindings,
   surfaceIndex,
   surfaceOf,
   type SurfaceCatalog,
@@ -10,22 +8,12 @@ import {
 } from '../../../../compiler/surface/surfaceLookup';
 import { compareText } from '@ashfox/internal-contracts';
 import { layerMetadata, resolveLayer } from '../../../../compiler/surface/layer';
-import {
-  classifyMaterialSymmetry,
-  hasMasonryCapSurface,
-  masonryCapTileId,
-} from '../../../../textures/surface/materials/shared';
 export { surfaceOf };
 
 import { MAX_SURFACE_TILE_PX } from '../../../../../../../packages/library/sdk/spec/surface';
 import type { TerrainTilePx } from '../../../../settings';
 import { terrainAtlasSpec } from './worldAtlasSpec';
 
-type Catalog = SurfaceCatalog & {
-  readonly heightfield?: {
-    readonly biomeProfiles: readonly { readonly strata?: readonly string[] }[];
-  };
-};
 type Surface = WorldSurface;
 const projectMetadata = (records: readonly Surface[], indices: ReadonlyMap<string, number>) => {
   const layers = Object.freeze(
@@ -48,11 +36,6 @@ const projectMetadata = (records: readonly Surface[], indices: ReadonlyMap<strin
     ),
   };
 };
-
-// A stamped block is solid through both depths. Terrain caps replace those layers
-// with their geological profile, resolved once against this world's source slots.
-const resolveStrata = (indices: ReadonlyMap<string, number>, strata: readonly string[]) =>
-  [resolveLayer(indices, strata[0]!), resolveLayer(indices, strata[1] ?? strata[0]!)] as const;
 
 const expandChoices = (record: Surface): Surface[] =>
   Array.from({ length: record.value.variants }, (_, index) => {
@@ -84,66 +67,17 @@ const expandChoices = (record: Surface): Surface[] =>
         ...record.value,
         variants: 1,
         tiles: [],
-        leaf_blocks: [],
         side: undefined,
-        opaque: undefined,
       },
     };
   });
-const makeCapRecord = (record: Surface): Surface => ({
-  ...record,
-  id: masonryCapTileId(record.id),
-  value: {
-    ...record.value,
-    variants: 1,
-    tiles: record.value.tiles.map(masonryCapTileId),
-    leaf_blocks: [],
-    side: undefined,
-    opaque: undefined,
-  },
-});
-
-const traitsOf = ({ id, value, recipe }: Surface, indices: ReadonlyMap<string, number>) => {
-  const ref = (name: string | undefined) => (name ? resolveLayer(indices, name) : undefined);
-  const symmetry =
-    recipe.schema === 'leaf_cluster'
-      ? ('directional' as const)
-      : classifyMaterialSymmetry(recipe.value.layers, value.material);
-  return {
-    side: ref(value.side),
-    cap: indices.get(masonryCapTileId(id)),
-    opaque: ref(value.opaque),
-    paneLod: ref(value.pane_lod),
-    flipV: symmetry === 'directional' && value.flip_v,
-    symmetry,
-    hosts: value.hosts,
-    verge: value.verge,
-    emitsLight: value.emits_light,
-    local: value.tiling === 'local',
-    variants: value.variants,
-    seed: recipe.schema === 'leaf_cluster' ? recipe.value.seed : (recipe.value.seed ?? 0),
-  };
-};
-
-const leafSlots = (records: readonly Surface[], surfaces: Catalog['surfaces']) => {
-  const slots: number[] = [];
-  const codes = new Map<string, number>();
-  for (const [slot, record] of records.entries()) {
-    if (!isLeafSurface(record)) continue;
-    const code = slots.push(slot);
-    for (const name of [record.id, ...record.value.tiles]) codes.set(name, code);
-  }
-  for (const [block, id] of leafBindings(surfaces)) codes.set(block, codes.get(id)!);
-  return { slots, codes };
-};
-const sourceTables = new WeakMap<Catalog, ReturnType<typeof buildSourceTable>>();
-const buildSourceTable = (world: Catalog) => {
+const sourceTables = new WeakMap<SurfaceCatalog, ReturnType<typeof buildSourceTable>>();
+const buildSourceTable = (world: SurfaceCatalog) => {
   // Keep source slots grouped by declaring module. Packed chunks still sort visible IDs globally.
   surfaceIndex(world);
-  const baseRecords = [...world.surfaces]
+  const records = [...world.surfaces]
     .sort((a, b) => compareText(a.file, b.file) || compareText(a.id, b.id))
     .flatMap(expandChoices);
-  const records = [...baseRecords, ...baseRecords.filter(hasMasonryCapSurface).map(makeCapRecord)];
   if (records.length > 65535)
     throw new SourceFailureError([
       {
@@ -159,18 +93,6 @@ const buildSourceTable = (world: Catalog) => {
   }
   return {
     records,
-    traits: records.map((r) => traitsOf(r, indices)),
-    leaves: leafSlots(records, world.surfaces),
-    bark: new Set(records.flatMap((r, i) => (r.value.bark ? [i] : []))),
-    horizon: new Set(records.flatMap((r, i) => (r.value.horizon ? [i] : []))),
-    biomeStrata: world.heightfield?.biomeProfiles.map(({ strata }) =>
-      strata?.length ? resolveStrata(indices, strata) : undefined,
-    ),
-    strata: Object.freeze(
-      records.map(({ value }, slot) =>
-        value.strata?.length ? resolveStrata(indices, value.strata) : ([slot, slot] as const),
-      ),
-    ),
     // Draft source-slot grid only needs cols/rows; packed atlases still enforce MAX_SURFACE_ATLAS_PX.
     draftSpec: (() => {
       const { cols, rows } = terrainAtlasSpec(16, records.length);
@@ -194,10 +116,9 @@ const buildSourceTable = (world: Catalog) => {
       const hex = ramp[Math.floor(ramp.length / 2)]!;
       return parseHexRgbBytes(hex)!;
     }),
-    flags: Object.freeze(records.map((r) => Object.freeze({ ...r.value.flags }))),
   };
 };
-export const sourceTable = (world: Catalog) => {
+export const sourceTable = (world: SurfaceCatalog) => {
   const cached = sourceTables.get(world);
   if (cached) return cached;
   const table = buildSourceTable(world);
@@ -206,7 +127,7 @@ export const sourceTable = (world: Catalog) => {
 };
 
 export const buildSurfaceRegistry = (
-  world: Catalog,
+  world: SurfaceCatalog,
   used: Iterable<string>,
   tilePx: TerrainTilePx,
 ) => {
@@ -234,11 +155,7 @@ export const buildSurfaceRegistry = (
 
   const spec = terrainAtlasSpec(tilePx, ids.length);
   return {
-    ids,
     records,
-    draftSpec: table.draftSpec,
-    sourceSlots: () => ids.map(table.index),
-    spec,
     remap: (slot: number) => resolveLayer(indices, table.id(slot)),
     metadata: {
       cols: spec.cols,

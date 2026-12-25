@@ -20,59 +20,25 @@ import {
   modSchema,
   num,
   opt,
-  rec,
   req,
 } from '../program/syntax/schemaDsl';
 
 const nonNeg = num(0);
 const labels = (doc: string) => req(lst(T_TAG, 128), doc);
-const placements = {
-  props: req(T_ASSET, 'Local design with point attachments.'),
-  structures: req(T_ASSET, 'Local design with building attachments.'),
-  areas: req(T_ASSET, 'Local design with regional attachments.'),
-};
-const selector = req(rec('asset_query'), 'Building tag query.');
-
 export const environmentSchemas = {
-  building_sound: modSchema(
-    'building_sound',
-    'Building audio',
-    'query = { all = [tower]; }; preset = bells;',
-    {
-      query: selector,
-      preset: req(T_TAG, 'Sound preset label.'),
-      exclusive: flag('Suppress light sounds.'),
-    },
-    { mod: 'layout', name: 'Bell' },
-  ),
-  sound_layout: modSchema(
-    'sound_layout',
-    'Audio anchors',
-    'props = Objects; structures = Buildings; areas = Regions; water = Streams; plazas = [stall]; broad = [urban]; buildings = [];',
-    {
-      ...placements,
-      water: req(T_ASSET, 'Local design with water attachments.'),
-      plazas: labels('Props marking a plaza.'),
-      broad: labels('Settlement regimes covering the full district.'),
-      buildings: req(lst(rec('building_sound'), 128), 'First matching building sound.'),
-    },
-    { mod: 'layout', name: 'Sound' },
-  ),
   particle_layout: modSchema(
     'particle_layout',
     'Emitter anchors',
-    'props = Objects; structures = Buildings; areas = Regions; terrain = [[plain,grass]]; dry = [grass]; flowers = [tree]; light = flame; boosted = { any = [mill]; }; rate = 1.2;',
+    'props = Objects; structures = Buildings;',
     {
-      ...placements,
-      terrain: req(lst(lst(T_TAG, 2), 128), 'Pairs of biome and area tags.'),
-      dry: labels('Area tags restricted to dry ground.'),
-      flowers: labels('Assets that emit petals.'),
-      light: req(T_TAG, 'Light type that produces smoke.'),
-      boosted: selector,
-      rate: req(T_POS, 'Multiplier for increased smoke.'),
+      props: req(T_ASSET, 'Local design with point attachments.'),
+      structures: req(T_ASSET, 'Local design with building attachments.'),
     },
     { mod: 'layout', name: 'Particles' },
   ),
+  climate_profile: modSchema('climate_profile', 'Weather climate', 'label = mild;', {
+    label: req(T_TAG, 'Climate name that weather presets list.'),
+  }),
   ambient_effect: {
     id: 'ambient_effect',
     since: 1,

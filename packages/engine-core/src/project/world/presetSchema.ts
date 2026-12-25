@@ -1,9 +1,9 @@
 import type { RegisteredSchema } from '@ashfox/internal-contracts';
-import { WATER_FOAM_STYLES } from '../../../../library/sdk/spec/water';
+import { WATER_BODY_KINDS, WATER_FOAM_STYLES } from '../../../../library/sdk/spec/water';
 import { LOOK_ANCHOR_STAGES } from '../../../../library/sdk/spec/look';
 import { CAMERA_FOCUS_MODES } from '../../../../library/sdk/spec/camera';
 import { DEFAULT_POST_FILM_GRADE, POST_FILM_GRADE_LIMITS } from '../../../../library/sdk/spec/post';
-import { T_COLOR, T_TAG, def, enm, flag, lst, num, opt, req } from '../program/syntax/schemaDsl';
+import { T_COLOR, def, enm, flag, lst, num, opt, req } from '../program/syntax/schemaDsl';
 
 const ratio = num(undefined, undefined, 'ratio');
 const deg = num(undefined, undefined, 'degree');
@@ -163,9 +163,9 @@ export const presetSchemas = {
   } }`,
     fields: {
       derive: def(
-        lst(T_TAG, 128),
+        lst(enm(WATER_BODY_KINDS), WATER_BODY_KINDS.length),
         [] as const,
-        'Standard selection keys in kind__biome_or_climate__setting form. Use any for wildcards.',
+        'Kinds of water body that take this preset when the world names none.',
       ),
       extinction_r: rf('Extinction r.'),
       extinction_g: rf('Extinction g.'),

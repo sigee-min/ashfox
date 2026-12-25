@@ -378,7 +378,7 @@ pub struct LookGradeInput {
     pub contrast: Option<f64>,
 }
 
-/// Closed `atmosphere` input matching `WORLD_ATMOSPHERE_WIRE` (`spec/lookWire.ts`).
+/// Closed `atmosphere` input matching `WorldAtmosphereWire` (`spec/lookWire.ts`).
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct LookAtmosphereInput {

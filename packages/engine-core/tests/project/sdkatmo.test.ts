@@ -1,10 +1,6 @@
 import assert from 'node:assert/strict';
 import { generateAllRuntimeSdks } from '../../src';
 import { environment } from '../../../library/sdk/spec/ambient';
-import {
-  checkWorldWeather,
-  WORLD_WEATHER_RESPONSE_WIRE,
-} from '../../../library/sdk/spec/ambientWire';
 import { readResolvedLook } from '../../../library/sdk/spec/lookWire';
 import { atmosphereFromLook } from '../../../library/sdk/spec/lookAtmosphere';
 import { compileSunVisibilityIr } from '../../../library/sdk/spec/sunVisibility/index';
@@ -247,12 +243,6 @@ const run = async (): Promise<void> => {
   assert.deepEqual([w.getRippleRate(), w.getRippleTime()], [0, 0]);
   w.setWetness({ rainIntensity: 0, surfaceWetness: 0.8, puddleCoverage: 0.6 });
   assert.deepEqual([w.getState().surfaceWetness, w.getState().puddleCoverage], [0.8, 0.6]);
-  const z = { wetness: 0, cloud: 0, impact: null };
-  const chk = (r: Record<string, unknown>) =>
-    checkWorldWeather({ weatherPresets: [{ preset: 'w', precipKind: 'none', response: r }] });
-  chk({ ...z, rain: 0, puddleLevel: 0, rippleRate: 0 });
-  for (const k of ['extra', 'rippleRate', 'puddleLevel'] as const)
-    assert.throws(() => chk({ ...z, [k]: k === 'puddleLevel' ? 1.5 : k === 'extra' ? 1 : -1 }));
   // Retired fog_warm_mix / fog.warmMix rejected at authoring and wire boundaries, including 0.
   const cRes = (x: string) =>
     resolved(

@@ -130,11 +130,10 @@ export const hasMasonryCapSurface = (record: {
         readonly schema: 'surface_texture';
         readonly value: { readonly layers: readonly PolicyLayerInput[] };
       };
-  readonly value: { readonly side?: string; readonly opaque?: string; readonly material?: string };
+  readonly value: { readonly side?: string; readonly material?: string };
 }): boolean =>
   record.recipe.schema !== 'leaf_cluster' &&
   !record.value.side &&
-  !record.value.opaque &&
   classifyMaterialSymmetry(record.recipe.value.layers, record.value.material) === 'masonry' &&
   record.recipe.value.layers.some((l) => l.amount > 0 && l.kernel === 'masonry_bevel');
 
