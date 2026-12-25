@@ -107,6 +107,13 @@ export async function run() {
   const restoreOk = drawOk();
   cam.fov = 70; cam.updateProjectionMatrix();
   const fovOk = drawOk();
+  renderer.setSize(2880, 1800, false);
+  pGraph.setTier('balanced'); pGraph.render(scene, cam);
+  const cap = pGraph.getStats();
+  if (cap.transientBytes > cap.budgetBytes || cap.temporalBytes > cap.temporalBudgetBytes || cap.width !== gl.drawingBufferWidth || cap.height !== gl.drawingBufferHeight)
+    throw new Error('Post targets exceeded tier budgets or resized the output');
+  renderer.setSize(32, 24, false); pGraph.render(scene, cam);
+  if (pGraph.getStats().tier !== 'balanced') throw new Error('Resize did not restore the requested tier');
   cam.fov = 50; cam.updateProjectionMatrix(); pGraph.dispose();
   const projCheck = { coldMsgs, warmMsgs, cam2Msg, resetDelta, restoreOk, fovOk };
   (box.material as THREE.MeshBasicMaterial).color.setRGB(4, 4, 4);

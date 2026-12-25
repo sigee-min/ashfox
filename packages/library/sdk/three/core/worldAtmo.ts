@@ -77,6 +77,7 @@ const LUT_UNIFORMS = [
   'uniform vec3 uSunDir;',
   'uniform vec3 uSunColor;',
   'uniform vec3 uZenith;',
+  'uniform float uDayTint;',
   'uniform vec3 uHorizon;',
   'uniform float uMieHalo;',
   'uniform float uAlpenglow;',
@@ -85,10 +86,16 @@ const LUT_UNIFORMS = [
 // The fourth column: the four fog vectors (horizon base with its alpenglow, horizon Rayleigh,
 // horizon Mie, upper Rayleigh) and the sky light on clouds.
 const LUT_STAGE = `mat3 stageTerms(float mu) {
-  return ashfoxSkyTerms(mu, uSunDir.y, uSunColor, uZenith, uHorizon, uMieHalo, ${SKY_SAMPLES.view}, ${SKY_SAMPLES.sun});
+  mat3 terms = ashfoxSkyTerms(mu, uSunDir.y, uSunColor, uZenith, uHorizon, uMieHalo, ${SKY_SAMPLES.view}, ${SKY_SAMPLES.sun});
+  // Use the authored zenith hue for clear-air scattering. Leave forward Mie and the sun neutral.
+  float peak = max(uZenith.r, max(uZenith.g, uZenith.b));
+  vec3 tint = mix(vec3(1.0), sqrt(uZenith / max(peak, 0.001)), uDayTint);
+  terms[0] *= tint;
+  terms[2] *= tint;
+  return terms;
 }
 vec3 stageSky(vec3 dir) {
-  return ashfoxEvalPhysicalSky(dir, uSunDir, uSunColor, uZenith, uHorizon, uMieHalo, uAlpenglow, ${SKY_SAMPLES.view}, ${SKY_SAMPLES.sun});
+  return ashfoxSkyFromTerms(dir, uSunDir, uSunColor, uAlpenglow, stageTerms(dir.y));
 }
 vec3 stageValue(int which) {
   if (which == 4) {
@@ -417,12 +424,23 @@ const canReuseEnvBake = (
 
 /** The inputs the sky table is made from. */
 interface SkyLutInputs {
+  readonly uDayTint: { value: number };
   readonly uSunDir: { value: THREE.Vector3 };
   readonly uSunColor: { value: THREE.Color };
   readonly uZenith: { value: THREE.Color };
   readonly uHorizon: { value: THREE.Color };
   readonly uMieHalo: { value: number };
   readonly uAlpenglow: { value: number };
+}
+
+function copySkyInputs(inputs: SkyLutInputs, source: SkyLutInputs): void {
+  inputs.uDayTint.value = source.uDayTint.value;
+  inputs.uSunDir.value.copy(source.uSunDir.value);
+  inputs.uSunColor.value.copy(source.uSunColor.value);
+  inputs.uZenith.value.copy(source.uZenith.value);
+  inputs.uHorizon.value.copy(source.uHorizon.value);
+  inputs.uMieHalo.value = source.uMieHalo.value;
+  inputs.uAlpenglow.value = source.uAlpenglow.value;
 }
 
 interface SkyLutUniformSource extends SkyLutInputs {
@@ -434,7 +452,7 @@ function skyLutOpticalKey(u: SkyLutInputs): string {
   const sc = u.uSunColor.value;
   const z = u.uZenith.value;
   const h = u.uHorizon.value;
-  return `${s.x},${s.y},${s.z}|${sc.r},${sc.g},${sc.b}|${z.r},${z.g},${z.b}|${h.r},${h.g},${h.b}|${u.uMieHalo.value}|${u.uAlpenglow.value}`;
+  return `${u.uDayTint.value}|${s.x},${s.y},${s.z}|${sc.r},${sc.g},${sc.b}|${z.r},${z.g},${z.b}|${h.r},${h.g},${h.b}|${u.uMieHalo.value}|${u.uAlpenglow.value}`;
 }
 
 /** Writes the four fog vectors read from the last column of the sky table. */
@@ -479,6 +497,7 @@ function createSkyLutPass(onLost: () => void, onDetach: () => void) {
   let boundGen = 0;
   // The pass's own inputs: the sky's are copied in, so a back set never changes what is shown.
   const inputs: SkyLutInputs = {
+    uDayTint: uVal(0),
     uSunDir: uVal(new THREE.Vector3()),
     uSunColor: uVal(new THREE.Color()),
     uZenith: uVal(new THREE.Color()),
@@ -533,12 +552,7 @@ function createSkyLutPass(onLost: () => void, onDetach: () => void) {
     },
     draw(renderer: THREE.WebGLRenderer, source: SkyLutInputs, set: number): void {
       ensure(renderer);
-      inputs.uSunDir.value.copy(source.uSunDir.value);
-      inputs.uSunColor.value.copy(source.uSunColor.value);
-      inputs.uZenith.value.copy(source.uZenith.value);
-      inputs.uHorizon.value.copy(source.uHorizon.value);
-      inputs.uMieHalo.value = source.uMieHalo.value;
-      inputs.uAlpenglow.value = source.uAlpenglow.value;
+      copySkyInputs(inputs, source);
       withRenderState(renderer, () => {
         renderer.autoClear = false;
         renderer.setRenderTarget(targets[set]!);
@@ -1312,6 +1326,7 @@ export const sceneExposure = (root: THREE.Object3D | null) => {
 };
 
 const createSkyPrecomputedUniforms = () => ({
+  uDayTint: uVal(0),
   uSkyLut: uVal<THREE.Texture | null>(null),
   uCloudSunLo: uVal(new THREE.Vector3()),
   uCloudSunMid: uVal(new THREE.Vector3()),
@@ -1365,7 +1380,11 @@ const resolveStageLook = (
     tintedSun.lerp(nightSkyFill, p.nightness * tuning.nightKeyTintMix);
   // The key light and the sky take this one colour.
   normalizeByLuma(tintedSun, p.sun.daylight);
+  // A clear world has a quarter of the wet air extinction. Keep valley mist and night haze.
+  const clearDay = meta?.cameraSpawn ? p.horizonDaylight * (1 - p.rainHaze) : 0;
+  p.fogDensity *= 1 - 0.75 * clearDay;
   const sky: SkyLutInputs = {
+    uDayTint: uVal(clearDay),
     uSunDir: uVal(new THREE.Vector3(...p.sun.sunDir).normalize()),
     uSunColor: uVal(tintedSun.clone().multiplyScalar(p.skySunScale)),
     uZenith: uVal(new THREE.Color(resolved.skyColor).multiplyScalar(SKY_ZENITH_SCALE)),
@@ -1684,15 +1703,12 @@ export function createAshfoxWorldAtmosphere(
     applied = { stage: resolved.stage, weatherMult: at.weatherMult };
     sunDir.copy(sky.uSunDir.value);
     lightDir.set(sun.lightDir[0], sun.lightDir[1], sun.lightDir[2]).normalize();
-    skyU.uZenith.value.copy(sky.uZenith.value);
-    skyU.uHorizon.value.copy(sky.uHorizon.value);
+    copySkyInputs(skyU, sky);
     skyU.uHaze.value.set(resolved.fogColor);
     skyU.uCloudCover.value = resolved.cloudCoverage;
     skyU.uCloudAltitude.value = resolved.cloudAltitude;
     skyU.uCloudDensity.value = resolved.cloudDensity;
     skyU.uCloudContrast.value = resolved.cloudContrast;
-    skyU.uMieHalo.value = sky.uMieHalo.value;
-    skyU.uAlpenglow.value = sky.uAlpenglow.value;
     aerial.uAerialSunDir.value.copy(sunDir);
     stageDaylight = p.horizonDaylight;
     skyBounceColor.setRGB(...p.skyBounceNorm);
@@ -1731,8 +1747,6 @@ export function createAshfoxWorldAtmosphere(
       .copy(skyU.uHaze.value)
       .multiplyScalar(SKY_GROUND_SCALE)
       .lerp(groundBounceColor, p.groundBounceMix);
-    skyU.uSunDir.value.copy(sunDir);
-    skyU.uSunColor.value.copy(sky.uSunColor.value);
     skyU.uRainHaze.value = p.rainHaze;
     skyU.uAerialFogDensity.value = resolveDryFogDensity(resolved, metaProfile);
     syncSkyPrecomputed(skyU);
@@ -1924,6 +1938,7 @@ export function createAshfoxWorldAtmosphere(
     updateStill(camera) {
       if (!attached || !enabled) return;
       skyLut.flush();
+      skyU.uTime.value = 0;
       if (worldRoot) getWorldLighting(worldRoot)?.reset();
       if (csm) {
         setStillCamera(csm, camera, csmProjection);

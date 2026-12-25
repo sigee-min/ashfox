@@ -40,7 +40,7 @@ export const glbLook = (gltf: {
 
 export const configureStudioRenderer = (renderer: THREE.WebGLRenderer): void => {
   renderer.outputColorSpace = THREE.SRGBColorSpace;
-  renderer.toneMapping = THREE.NoToneMapping;
+  renderer.toneMapping = THREE.NeutralToneMapping;
   renderer.toneMappingExposure = 1;
   renderer.shadowMap.enabled = true;
   // The SDK installs the tier's PCSS filter on top of Three's standard shadow maps.
@@ -296,7 +296,10 @@ const createEnclosedRig = (
   atmosphere: THREE.Object3D,
   sky: THREE.Object3D,
   quality: LookQualityTier,
+  look: ResolvedLook,
 ) => {
+  const output = new LookPostOutput(renderer, scene, quality);
+  const filmGrade = atmosphereFromLook(look).grade;
   const shadowMaps = Math.max(1, renderer.capabilities.maxTextures - RESERVED_SAMPLERS);
   const budget = Math.min(LAMPS_PER_PASS, shadowMaps);
   const linear = { type: THREE.HalfFloatType };
@@ -391,7 +394,7 @@ const createEnclosedRig = (
     prepare(root: THREE.Object3D): void {
       subjects.set(root, readEnclosedSubject(root));
     },
-    prepareFrame(view: THREE.PerspectiveCamera) {
+    render(view: THREE.PerspectiveCamera, exposureEv: number): void {
       const subject = subjects.get(scene.children.find((child) => subjects.has(child))!);
       const sun = atmosphere.getObjectByName('ashfoxWorldSunLight') as THREE.DirectionalLight;
       if (!subject) throw new Error('Enclosed rendering needs a prepared subject in the scene');
@@ -405,8 +408,16 @@ const createEnclosedRig = (
       const key = plane ? String(Math.floor(plane.constant / 4)) : '';
       if (baked?.subject !== subject || baked.key !== key) bake(subject, key);
       addOverflow(subject, sun, view);
-      // An eye inside the walls adapts within the post graph's bounds around the look's exposure.
-      return subject.bounds.containsPoint(view.position) ? 'auto' : 'manual';
+      output.render(view, {
+        exposureEv,
+        // An eye inside the walls adapts within the post graph's bounds around the look's exposure.
+        exposureMode: subject.bounds.containsPoint(view.position) ? 'auto' : 'manual',
+        transparent: !sky.visible && !scene.background,
+        filmGrade,
+        cameraCut: true,
+        // SSR misses answer with a constant sky, and the G-buffer ignores clip planes.
+        passes: { ssr: false, taa: false, gtao: !renderer.localClippingEnabled },
+      });
     },
     dispose(): void {
       discardProbes();
@@ -416,6 +427,7 @@ const createEnclosedRig = (
       batch.dispose();
       sum.dispose();
       unlit.dispose();
+      output.dispose();
     },
   };
 };
@@ -455,8 +467,6 @@ export const createStudioEnvironment = (
     releaseSkyBake();
     throw new Error('Missing SDK sky');
   }
-  const output = new LookPostOutput(renderer, scene, quality);
-  const filmGrade = atmosphereFromLook(look).grade;
   let rig: ReturnType<typeof createEnclosedRig> | undefined;
   const clearBackdrop = () => {
     if (!sky.visible) renderer.setClearColor(0, 0);
@@ -471,7 +481,6 @@ export const createStudioEnvironment = (
     if (disposed) return;
     disposed = true;
     rig?.dispose();
-    output.dispose();
     atmosphere.dispose();
     releaseSkyBake();
   };
@@ -499,7 +508,7 @@ export const createStudioEnvironment = (
       fill.color.setRGB(r / peak, g / peak, b / peak);
     }
     setBackdrop(backdrop);
-    if (enclosed) rig = createEnclosedRig(renderer, scene, group, sky, quality);
+    if (enclosed) rig = createEnclosedRig(renderer, scene, group, sky, quality, look);
     const prepared = new WeakSet<THREE.Object3D>();
     return {
       prepare(object) {
@@ -512,18 +521,14 @@ export const createStudioEnvironment = (
       render(view, delta = 0) {
         withSingleSun(() => atmosphere.update(view, delta));
         const ev = resolvedCamera?.exposure.targetEv ?? look.exposureEv ?? 0;
-        if (!(view instanceof THREE.PerspectiveCamera))
-          throw new Error('Studio needs a perspective camera');
-        const exposureMode = rig?.prepareFrame(view);
-        output.render(view, {
-          exposureMode,
-          exposureEv: ev,
-          filmGrade,
-          transparent: !sky.visible && !scene.background,
-          cameraCut: true,
-          // SSR misses have no world to reflect, and the G-buffer ignores clip planes.
-          passes: { taa: false, ssr: false, gtao: !renderer.localClippingEnabled },
-        });
+        if (rig) return rig.render(view as THREE.PerspectiveCamera, ev);
+        const prevExposure = renderer.toneMappingExposure;
+        renderer.toneMappingExposure = 2 ** ev;
+        try {
+          renderer.render(scene, view);
+        } finally {
+          renderer.toneMappingExposure = prevExposure;
+        }
       },
       setBackdrop,
       rebake: () => {

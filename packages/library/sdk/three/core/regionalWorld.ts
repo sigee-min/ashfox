@@ -189,6 +189,8 @@ class RegionalWorld {
   private renderer: THREE.WebGLRenderer;
   private post?: AshfoxPostGraph;
   private frameDelta = 0;
+  private slowFrames = 0;
+  private readonly previousView = new THREE.Matrix4();
   private attachedCamera: THREE.Camera | undefined;
   private activeCamera: ResolvedCamera | undefined;
   private disposed = false;
@@ -806,6 +808,17 @@ class RegionalWorld {
   private frame(dt: number, camera: THREE.Camera | undefined, still: boolean): void {
     if (this.activeCamera) applyWorldLens(camera, this.activeCamera);
     this.frameDelta = still ? 0 : dt;
+    // Leave headroom for input and composition during motion. Stay at the sustainable
+    // tier across pauses so the image never switches effects when the camera stops.
+    if (still) {
+      this.slowFrames = 0;
+      this.post?.setTier(this.quality);
+    } else if (this.quality === 'balanced' && dt > 0 && camera && this.post) {
+      const moving = !this.previousView.equals(camera.matrixWorld);
+      this.previousView.copy(camera.matrixWorld);
+      this.slowFrames = moving && dt > 1 / 120 ? this.slowFrames + 1 : 0;
+      if (this.slowFrames === 6) this.post.setTier('mobile');
+    }
     if (camera) this.lookFrom(camera);
     this.stream.retarget(this.eye, REACH[this.quality]);
     this.furnish(still);
@@ -901,6 +914,7 @@ class RegionalWorld {
     this.atmosphere = undefined;
     this.water.setQuality(quality);
     this.producers?.setTier(quality);
+    this.slowFrames = 0;
     this.post?.setTier(quality);
     if (attached) this.attachAtmosphere(this.renderer, this.attachedCamera, enabled);
   }
@@ -1016,6 +1030,8 @@ class RegionalWorld {
     this.actors.reset();
     this.particles?.reset();
     this.frame(time, camera, true);
+    // A still needs fresh cascades even when the host throttles shadow updates.
+    if (this.renderer?.shadowMap) this.renderer.shadowMap.needsUpdate = true;
   }
 
   private dispose(): void {
