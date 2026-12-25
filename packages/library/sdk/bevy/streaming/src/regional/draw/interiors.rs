@@ -2,7 +2,7 @@
 //! eye gets its `interior.glb` and its props under its tile, and keeps them until it is past the
 //! hysteresis or the tile leaves. The files of an `interior.glb` and of a prop model are counted
 //! once per archetype in the resident bytes of the world while a furnished placement needs them,
-//! and released with the last one. Where tiles need the room, the farthest interiors give way.
+//! and released with the last one.
 //! What cannot be stood is told once, with its reason; the exterior stays.
 
 use super::models::{Dress, Models, Scenes};
@@ -200,13 +200,6 @@ fn furnish_world(
     inside.crowded.retain(|id| ids.contains(id.as_str()));
     let (stream, models) = (&mut open.stream, &mut open.picture.models);
     inside.release(header, stream, models, &scenes.memory);
-    for (.., p) in near.iter().rev() {
-        if !stream.squeezed() {
-            break;
-        }
-        inside.empty(&p.id, commands);
-        inside.release(header, stream, models, &scenes.memory);
-    }
     let mut failed = Vec::new();
     for (_, key, root, origin, p) in near {
         let at = p.archetype;

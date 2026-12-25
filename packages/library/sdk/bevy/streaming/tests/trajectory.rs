@@ -101,16 +101,36 @@ fn regional_vectors_take_memory_in_one_order() {
     // The case ends every read before the next step. One read a step, a child of each root in
     // turn, holds parts of both sets unless the later ones give way. A child whose read fails
     // leaves its root in place.
-    for (one_a_step, broken) in [(false, false), (true, false), (false, true)] {
+    for (one_a_step, broken, rooms) in [
+        (false, false, false),
+        (true, false, false),
+        (false, true, false),
+        (false, false, true),
+    ] {
         let mut stream = RegionalStream::new(index.clone(), budget);
-        // Tiles never wait for an interior; it is the interior that has to give way.
-        assert!(stream.hold(room));
         stream.retarget(eye, case["reach"].as_u64().unwrap() as u32);
         let mut reads: Vec<(TileKey, u64)> = Vec::new();
         let mut uploads = Vec::new();
         for frame in 0..100 {
             let now = std::time::Duration::from_millis(frame);
             let step = stream.step(now, false, |_| bytes, |tile| f64::from(tile.z));
+            if rooms {
+                // One room before refinement and another after three children have uploaded.
+                if frame == 0 || frame == 10 {
+                    assert!(stream.hold(bytes));
+                }
+                if frame == 11 {
+                    assert_eq!(step.release, [TileKey::new(0, 0, 1)]);
+                }
+                if (11..=20).contains(&frame) {
+                    assert!(step.request.is_empty() && step.upload.is_empty());
+                    assert_eq!(stream.stats().resident_bytes, room);
+                    assert_eq!(stream.shown().count(), 2);
+                }
+                if frame == 20 {
+                    stream.free(2 * bytes);
+                }
+            }
             reads.extend(step.request);
             for key in step.upload {
                 stream.ready(key);
@@ -124,12 +144,14 @@ fn regional_vectors_take_memory_in_one_order() {
                 stream.loaded(now, read, result);
             }
         }
-        assert!(stream.squeezed());
         let finest = stream.shown().filter(|key| key.level == 0).count();
         assert_eq!(finest, 4);
         let root = stream.shown().any(|key| (key.level, key.x) == (1, 0));
         assert!(!broken || root, "the root of the broken child is gone");
         if !one_a_step && !broken {
+            if rooms {
+                assert_eq!(uploads.remove(4), "0/0/1");
+            }
             assert_eq!(serde_json::json!(uploads), case["uploads"]);
         }
     }

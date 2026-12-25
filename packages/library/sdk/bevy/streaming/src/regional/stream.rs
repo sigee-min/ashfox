@@ -30,8 +30,7 @@ pub struct RegionalBudget {
     /// Bytes uploaded in one step, checked before each tile.
     pub upload_bytes: u64,
     /// Bytes of uploaded tiles and interiors. A refinement leaves a quarter of it free, so that
-    /// moving away never runs out of room. Tiles never wait for an interior: interiors fit into
-    /// what the tiles leave below that quarter and give way when the tiles grow.
+    /// moving away never runs out of room. Nearby interiors take priority over refinements.
     pub resident_bytes: u64,
 }
 
@@ -75,6 +74,10 @@ pub struct RegionalStep {
 enum Phase {
     #[default]
     Idle,
+    /// A released refinement waits for space before it is read again.
+    Evicted {
+        resident: u64,
+    },
     Loading {
         bytes: u64,
     },
@@ -110,10 +113,10 @@ pub struct RegionalStream {
     clock: u64,
     in_bytes: u64,
     loading: usize,
-    /// Bytes of uploaded tiles.
+    /// Uploaded tiles and held interiors share one account.
     resident: u64,
-    /// Bytes [`Self::hold`] gave out.
-    held: u64,
+    /// A room can evict a hidden tile between steps.
+    release: Vec<TileKey>,
     uploads: usize,
     last_error: Option<String>,
 }
@@ -136,7 +139,7 @@ impl RegionalStream {
             in_bytes: 0,
             loading: 0,
             resident: 0,
-            held: 0,
+            release: Vec::new(),
             uploads: 0,
             last_error: None,
         }
@@ -267,21 +270,23 @@ impl RegionalStream {
     }
 
     /// Forgets the read, result or upload of a tile; a failed one is remembered for its retry.
-    fn drop_tile(&mut self, key: TileKey, step: &mut RegionalStep) {
+    fn drop_tile(&mut self, key: TileKey) {
         let Some(node) = self.nodes.get_mut(&key) else {
             return;
         };
         match std::mem::take(&mut node.phase) {
-            Phase::Idle => {}
+            Phase::Idle | Phase::Evicted { .. } => {}
             Phase::Loading { bytes } => {
                 self.in_bytes -= bytes;
                 self.loading -= 1;
-                step.release.push(key);
+                self.release.push(key);
             }
-            Phase::Loaded { .. } => step.release.push(key),
+            Phase::Loaded { .. } => self.release.push(key),
             Phase::Uploaded { resident, .. } => {
                 self.resident -= resident;
-                step.release.push(key);
+                self.release.push(key);
+                node.phase = Phase::Evicted { resident };
+                return;
             }
         }
         if node.failures == 0 {
@@ -320,12 +325,7 @@ impl RegionalStream {
 
     /// Releases one hidden tile: the unwanted one shown least recently, else the last of the
     /// wanted ones `behind` the tile that needs the room. False when there is none.
-    fn evict(
-        &mut self,
-        keep: &HashSet<TileKey>,
-        behind: &[(bool, TileKey)],
-        step: &mut RegionalStep,
-    ) -> bool {
+    fn evict(&mut self, keep: &HashSet<TileKey>, behind: &[(bool, TileKey)]) -> bool {
         let root = self.index.header.root_level;
         let spare = |key: &TileKey| {
             key.level != root
@@ -343,9 +343,28 @@ impl RegionalStream {
             .map(|(key, _)| *key)
             .or_else(|| behind.iter().rev().map(|&(_, key)| key).find(spare));
         if let Some(key) = victim {
-            self.drop_tile(key, step);
+            self.drop_tile(key);
         }
         victim.is_some()
+    }
+
+    fn make_room(
+        &mut self,
+        bytes: u64,
+        refines: bool,
+        keep: &HashSet<TileKey>,
+        behind: &[(bool, TileKey)],
+    ) -> bool {
+        let limit = self.budget.resident_bytes / 4 * if refines { 3 } else { 4 };
+        if bytes > limit {
+            return false;
+        }
+        while self.resident > limit - bytes {
+            if !self.evict(keep, behind) {
+                return false;
+            }
+        }
+        true
     }
 
     fn upload(&mut self, keep: &HashSet<TileKey>, flush: bool, step: &mut RegionalStep) {
@@ -353,19 +372,20 @@ impl RegionalStream {
         self.uploads = 0;
         let order = self.upload_order();
         for (at, &(refines, key)) in order.iter().enumerate() {
-            let Some(&Phase::Loaded { resident }) = self.nodes.get(&key).map(|n| &n.phase) else {
+            let phase = self.nodes.get(&key).map(|n| n.phase);
+            let Some(Phase::Loaded { resident } | Phase::Evicted { resident }) = phase else {
                 continue;
             };
             let full = self.uploads >= self.budget.uploads || bytes >= self.budget.upload_bytes;
             if !flush && full {
                 break;
             }
-            let share = if refines { 3 } else { 4 };
-            let limit = self.budget.resident_bytes / 4 * share;
-            while self.resident + resident > limit {
-                if !self.evict(keep, &order[at + 1..], step) {
-                    return;
-                }
+            if !self.make_room(resident, refines, keep, &order[at + 1..]) {
+                return;
+            }
+            if matches!(phase, Some(Phase::Evicted { .. })) {
+                self.nodes.remove(&key);
+                return;
             }
             self.clock += 1;
             let used = self.clock;
@@ -406,7 +426,7 @@ impl RegionalStream {
             .map(|(key, _)| *key)
             .collect();
         for key in stale {
-            self.drop_tile(key, &mut step);
+            self.drop_tile(key);
         }
         self.upload(&keep, flush, &mut step);
         self.swap(&mut step);
@@ -429,6 +449,7 @@ impl RegionalStream {
             self.in_bytes += size;
             step.request.push((key, ticket));
         }
+        step.release = std::mem::take(&mut self.release);
         step
     }
 
@@ -472,25 +493,21 @@ impl RegionalStream {
         }
     }
 
-    /// Takes `bytes` of the resident bytes for something that is not a tile, as long as that
-    /// leaves the quarter a refinement leaves. False when there is no such room.
+    /// Reserves an interior before hidden refinements, without touching the visible cover.
     pub fn hold(&mut self, bytes: u64) -> bool {
-        let fits = self.resident + self.held + bytes <= self.budget.resident_bytes / 4 * 3;
-        if fits {
-            self.held += bytes;
+        let order = self.upload_order();
+        let keep = self.wanted.iter().copied().collect();
+        let first = order.partition_point(|&(refines, _)| !refines);
+        if !self.make_room(bytes, true, &keep, &order[first..]) {
+            return false;
         }
-        fits
+        self.resident += bytes;
+        true
     }
 
     /// Gives back what [`Self::hold`] took.
     pub fn free(&mut self, bytes: u64) {
-        self.held -= bytes;
-    }
-
-    /// Whether tiles have since taken room that [`Self::hold`] gave, so that something held has
-    /// to go.
-    pub fn squeezed(&self) -> bool {
-        self.held > 0 && self.resident + self.held > self.budget.resident_bytes / 4 * 3
+        self.resident -= bytes;
     }
 
     /// The tiles on screen, in order.
@@ -513,7 +530,7 @@ impl RegionalStream {
             failed: self.wanted.iter().filter(|&&k| self.has_failed(k)).count(),
             last_error: self.last_error.clone(),
             request_bytes: self.in_bytes,
-            resident_bytes: self.resident + self.held,
+            resident_bytes: self.resident,
             uploads: self.uploads,
         }
     }
