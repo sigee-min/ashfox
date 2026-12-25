@@ -14,6 +14,10 @@ module harbor {
   export prop shop_banner = "std/asset/prop/shop_banner";
   export prop mast_flag = "std/asset/prop/mast_flag";
 
+  export curve waterfront {
+    distance = [0b, 48b, 80b]; cover = [1, 1, 0.56]; between = linear;
+  }
+
   export edge quay_wall {
     at = [drop]; side = water; density = 1; order = even;
     attach = wall; from = top; reach = (1b, 3b); clear = 1b;
