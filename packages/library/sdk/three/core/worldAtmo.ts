@@ -1923,7 +1923,6 @@ export function createAshfoxWorldAtmosphere(
     updateStill(camera) {
       if (!attached || !enabled) return;
       skyLut.flush();
-      skyU.uTime.value = 0;
       if (worldRoot) getWorldLighting(worldRoot)?.reset();
       if (csm) {
         setStillCamera(csm, camera, csmProjection);
