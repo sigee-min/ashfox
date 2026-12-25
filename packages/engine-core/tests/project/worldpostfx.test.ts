@@ -32,6 +32,7 @@ import { registerTest } from '../support/pending';
 // 2. Real Chrome WebGL2 execution: direct Three.js sky + AshfoxPostGraph auto-exposure/TAA/UI.
 const BROWSER_SKY = `
 import * as THREE from 'three';
+import { POST_QUALITY_TIERS, TEMPORAL_CAMERA_TIERS } from '../../../library/sdk/spec/post';
 import { renderSky, skyModes } from './skypixels';
 import { ThreeWaterSnapshotPool } from '../../../library/sdk/three/core/depthSurface';
 import { AshfoxPostGraph, createWorldLighting, createWorldWeatherController, withRenderState } from '../../../library/sdk/three/adapters/v185';
@@ -107,13 +108,24 @@ export async function run() {
   const restoreOk = drawOk();
   cam.fov = 70; cam.updateProjectionMatrix();
   const fovOk = drawOk();
-  renderer.setSize(2880, 1800, false);
-  pGraph.setTier('balanced'); pGraph.render(scene, cam);
-  const cap = pGraph.getStats();
-  if (cap.transientBytes > cap.budgetBytes || cap.temporalBytes > cap.temporalBudgetBytes || cap.width !== gl.drawingBufferWidth || cap.height !== gl.drawingBufferHeight)
-    throw new Error('Post targets exceeded tier budgets or resized the output');
-  renderer.setSize(32, 24, false); pGraph.render(scene, cam);
-  if (pGraph.getStats().tier !== 'balanced') throw new Error('Resize did not restore the requested tier');
+  pGraph.setTier('balanced');
+  for (const [w,h,scale] of [[32,24,1],[1920,1080,1],[2880,1800,2.5],[32,24,1]]) {
+    renderer.setSize(w,h,false); pGraph.render(scene,cam);
+    const cap = pGraph.getStats();
+    if (cap.tier !== 'balanced' || cap.width !== w || cap.height !== h || w !== gl.drawingBufferWidth || h !== gl.drawingBufferHeight ||
+        cap.budgetBytes !== POST_QUALITY_TIERS.balanced.transientBudgetMb * 2**20 * scale ||
+        cap.temporalBudgetBytes !== TEMPORAL_CAMERA_TIERS.balanced.extraBudgetMb * 2**20 * scale ||
+        cap.transientBytes > cap.budgetBytes || cap.temporalBytes > cap.temporalBudgetBytes ||
+        !cap.taaActive || (scale > 1 && cap.passesExecuted !== 24))
+      throw new Error('Missing full-size balanced passes or invalid budgets: ' + JSON.stringify(cap));
+  }
+  const limit = renderer.capabilities.maxTextureSize, allocations = gl.createTexture;
+  let attempted = false;
+  gl.createTexture = () => { attempted = true; return allocations.call(gl); };
+  renderer.setSize(33,24,false); renderer.capabilities.maxTextureSize = 32;
+  const unsupported = catchProj(cam);
+  renderer.capabilities.maxTextureSize = limit; gl.createTexture = allocations; renderer.setSize(32,24,false);
+  if (!unsupported || attempted) throw new Error('Unsupported frame must fail before allocation');
   cam.fov = 50; cam.updateProjectionMatrix(); pGraph.dispose();
   const projCheck = { coldMsgs, warmMsgs, cam2Msg, resetDelta, restoreOk, fovOk };
   (box.material as THREE.MeshBasicMaterial).color.setRGB(4, 4, 4);

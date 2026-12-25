@@ -721,6 +721,14 @@ export class PostPipeline {
       this.targets.taaHistoryA!,
       this.targets.taaHistoryB!,
     );
+    // Lighting has finished reading the scene. Reuse its color for this frame’s
+    // TAA output. With lighting disabled, preserve the unlit input separately.
+    if (useTaa && sceneColorTex === writeTaa.texture) {
+      const copy = this.targets.sceneLit!;
+      this.renderer.initRenderTarget(copy);
+      this.renderer.copyTextureToTexture(sceneColorTex, copy.texture);
+      sceneColorTex = copy.texture;
+    }
     const [cu, tu] = [uniformsOf(this.mats.composite), uniformsOf(this.mats.taa)];
     cu.uSceneColorTex!.value = sceneColorTex;
     cu.uDepthNormalTex!.value = dnTex!;
@@ -741,6 +749,7 @@ export class PostPipeline {
       tu.uBaseAlpha!.value = camSpec.taaBaseAlpha;
       this.drawQuad(this.mats.taa, writeTaa);
       this.taaHistoryRead = 1 - this.taaHistoryRead;
+      this.targets.scene = readTaa;
       this.taaHistoryHasData = true;
       this.frameIndex = (this.frameIndex + 1) % Math.max(1, camSpec.jitterFrames);
       passes += 1;
@@ -966,6 +975,7 @@ export class PostPipeline {
     this.prevWindTime = windTime;
     this.prevWaveTime = waveTime;
     return makePostStats(
+      this.targets.memory,
       tier,
       width,
       height,

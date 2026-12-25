@@ -9,8 +9,6 @@ import {
   POST_PROJECTION_ERROR,
   POST_QUALITY_TIERS,
   TEMPORAL_CAMERA_TIERS,
-  estimatePostTransientBytes,
-  estimateTemporalCameraBytes,
   isFiniteMatrix16,
   jitterOffsetPx,
   shouldResetPostHistory,
@@ -84,7 +82,6 @@ const resetPrewarmSlot = (slot: PrewarmSlot): void => {
 export class AshfoxPostGraph {
   private readonly pipe: PostPipeline;
   private tier: LookQualityTier;
-  private requestedTier: LookQualityTier;
   private historyResets = 0;
   private targetAllocations = 0;
   private lastScene?: THREE.Scene;
@@ -139,8 +136,10 @@ export class AshfoxPostGraph {
     private readonly renderer: THREE.WebGLRenderer,
     tier: LookQualityTier = 'high',
   ) {
-    this.requestedTier = this.tier = tier;
+    this.tier = tier;
+    this.pipe = new PostPipeline(renderer);
     this.stats = makePostStats(
+      this.pipe.targets.memory,
       tier,
       0,
       0,
@@ -152,7 +151,6 @@ export class AshfoxPostGraph {
       0,
       TEMPORAL_CAMERA_TIERS[tier].jitterFrames,
     );
-    this.pipe = new PostPipeline(renderer);
     this.syncPrewarmContext();
   }
 
@@ -161,12 +159,6 @@ export class AshfoxPostGraph {
   }
 
   setTier(tier: LookQualityTier): void {
-    if (this.requestedTier === tier) return;
-    this.requestedTier = tier;
-    this.targetSize();
-  }
-
-  private selectTier(tier: LookQualityTier): void {
     if (this.tier === tier) return;
     this.tier = tier;
     this.invalidatePrewarm(false);
@@ -429,24 +421,18 @@ export class AshfoxPostGraph {
     this.lastPuddleCoverage = options?.puddleCoverage ?? 0;
   }
 
-  /** Keep voxel edges at native resolution. Drop the auxiliary passes together if either
-   * target pool would overflow. A smaller viewport can use the requested tier again. */
-  private targetSize(): THREE.Vector2 {
-    const size = this.renderer.getDrawingBufferSize(this.pipe.texelTmp);
-    const { x, y } = size;
-    const tier = this.requestedTier;
-    const spec = POST_QUALITY_TIERS[tier];
-    const fits =
-      estimatePostTransientBytes(x, y, tier) <= spec.transientBudgetMb * 1024 * 1024 &&
-      estimateTemporalCameraBytes(x, y, tier, spec.ssrScale) <=
-        TEMPORAL_CAMERA_TIERS[tier].extraBudgetMb * 1024 * 1024;
-    this.selectTier(fits ? tier : 'mobile');
-    return size;
-  }
-
   private ensureTargets(width: number, height: number): void {
+    const gl = this.renderer.getContext();
+    if (
+      width > this.renderer.capabilities.maxTextureSize ||
+      height > this.renderer.capabilities.maxTextureSize ||
+      width !== gl.drawingBufferWidth ||
+      height !== gl.drawingBufferHeight
+    )
+      throw new RangeError('Post targets exceed the available drawing buffer');
     if (this.pipe.targets.ensure(width, height, this.tier)) {
       uniformsOf(this.pipe.mats.composite).uEmissiveTex!.value = this.pipe.emptyEmissiveTex;
+      this.pipe.taaHistoryRead = 0;
       this.pipe.historyHasData = this.pipe.taaHistoryHasData = this.pipe.exposureHasData = false;
       this.pipe.invalidateTemporal();
       this.historyResets += 1;
@@ -475,7 +461,7 @@ export class AshfoxPostGraph {
     camera: THREE.PerspectiveCamera,
     options?: PostRenderOptions,
   ): void {
-    const size = this.targetSize();
+    const size = this.renderer.getDrawingBufferSize(this.pipe.texelTmp);
     const [width, height, ev] = [
       Math.max(1, Math.floor(size.x)),
       Math.max(1, Math.floor(size.y)),
@@ -644,6 +630,7 @@ export class AshfoxPostGraph {
         } else {
           this.renderBypassComposite(ev, options);
           this.stats = makePostStats(
+            this.pipe.targets.memory,
             this.tier,
             width,
             height,
@@ -767,7 +754,7 @@ export class AshfoxPostGraph {
     options?: PostRenderOptions,
   ): Promise<void> {
     if (this.disposed || this.syncPrewarmContext()) return Promise.resolve();
-    const size = this.targetSize();
+    const size = this.renderer.getDrawingBufferSize(this.pipe.texelTmp);
     const w = Math.max(1, Math.floor(size.x));
     const h = Math.max(1, Math.floor(size.y));
     const producers =
