@@ -1,3 +1,4 @@
+import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 
@@ -35,4 +36,17 @@ export const writeProbeWorld = (root: string): string => {
   const second = 'preview second_map { camera = top; size = (96, 64); }\n  preview top_map {';
   fs.writeFileSync(world, UNSEEN.replace('preview top_map {', second));
   return world;
+};
+
+export const parseLastErrorJson = (text: string) => {
+  const line = text
+    .trim()
+    .split('\n')
+    .reverse()
+    .find((e) => e.startsWith('{'));
+  assert.ok(line, `expected JSON diagnostic line in:\n${text}`);
+  return JSON.parse(line) as {
+    readonly ok: boolean;
+    readonly error: { readonly code: string; readonly message: string };
+  };
 };
