@@ -1,6 +1,6 @@
 /**
  * The squares of a zone, and the one object in the middle of each that states one. It is set before
- * anything is scattered, and keeps its bypass free inside the rings.
+ * anything is scattered, and keeps its bypass free.
  */
 import type { SourceSpan } from '../../../project/source/contract';
 import type { WorldBlockIntent } from '../../../project/world/intent';
@@ -61,15 +61,19 @@ export const squaresOf = (context: SquareContext) => {
 type Square = ReturnType<typeof squaresOf>[number];
 
 /**
- * The places in a square that keep the bypass inside its rings, the nearest to the middle first.
- * A square declared too small for its centre is a fault of the source; one that ways cut into
+ * The places in a square that keep the bypass free round its centre, the nearest to the middle
+ * first. A ring that carries nothing is free ground and counts for it. A square declared too small for its centre is a fault of the source; one that ways cut into
  * has no such place.
  */
 const middles = (
   { id, frame, box, size, span }: Square,
   { sizeX, sizeZ }: { readonly sizeX: number; readonly sizeZ: number },
 ) => {
-  const inset = frame.bypass + frame.rings.reduce((sum, ring) => sum + ring.width, 0);
+  const carrying = frame.rings.slice(
+    0,
+    frame.rings.map((ring) => ring.edges.length > 0).lastIndexOf(true) + 1,
+  );
+  const inset = frame.bypass + carrying.reduce((sum, ring) => sum + ring.width, 0);
   if (size[0] < 2 * inset + sizeX || size[1] < 2 * inset + sizeZ) {
     const message = `Square "${id}" is too small for its centre with ${frame.bypass} blocks round it.`;
     throw new RegionalFailure({ code: 'world.no-room', message, span });
