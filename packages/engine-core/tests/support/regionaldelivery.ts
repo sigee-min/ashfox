@@ -141,9 +141,13 @@ export const hosted = async (root: string): Promise<void> => {
   const renderer = { initTexture() {}, properties: { get: () => ({}) } } as object;
   const scene = new THREE.Scene();
   const broken = new Set<string>();
+  let stopped = 0;
   const load = (cancel?: AbortController) => {
     const fetchFn = (async (url: string) => {
-      if (url.includes('tiles/')) cancel?.abort();
+      if (cancel && url.includes('tiles/')) {
+        setImmediate(() => cancel.abort());
+        return new Response(new ReadableStream({ cancel: () => void stopped++ }));
+      }
       // The first part of a file comes broken once.
       if (url.endsWith('.part-000.bin') && !broken.has(url)) {
         broken.add(url);
@@ -171,6 +175,7 @@ export const hosted = async (root: string): Promise<void> => {
   world.dispose();
   assert.equal(held.size, 0, 'a released tile or its world holds on');
   await assert.rejects(load(new AbortController()), { name: 'AbortError' });
+  assert.ok(stopped > 0);
   const left = [scene.children.length, scene.userData.__ashfoxBeforeRender.length, held.size];
   assert.deepEqual(left, [0, 0, 0], 'a cancelled load leaves something behind');
 };

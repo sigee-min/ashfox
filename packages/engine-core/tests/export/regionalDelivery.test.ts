@@ -90,7 +90,19 @@ assert.deepEqual(
 const readBack = async (root: string): Promise<void> => {
   let flip = false;
   for (const ranges of [true, false]) {
+    let stall = 0;
+    let cancelled = 0;
+    let rejectCleanup!: () => void;
+    const cleanup = new Promise<void>((_, reject) => (rejectCleanup = reject));
     const fetchFn = (async (url: string, init?: RequestInit) => {
+      if (stall)
+        return new Response(
+          new ReadableStream({
+            start: (c) => c.enqueue(Uint8Array.of(1)),
+            cancel: () => (++cancelled === 1 ? Promise.reject() : cleanup),
+          }),
+          { status: stall },
+        );
       const file = readFileSync(join(root, url));
       const range = new Headers(init?.headers).get('Range')?.match(/(\d+)-(\d+)/);
       const body = range && ranges ? file.subarray(Number(range[1]), Number(range[2]) + 1) : file;
@@ -98,7 +110,47 @@ const readBack = async (root: string): Promise<void> => {
       return new Response(body, { status: body === file ? 200 : 206 });
     }) as typeof fetch;
     const source = await openRegionalSource('current.json', { fetchFn });
-    if (ranges) await streamed(source.index);
+    if (ranges) {
+      const { host, bounds } = await streamed(source.index);
+      stall = 503;
+      await assert.rejects(openRegionalSource('current.json', { fetchFn }), /HTTP 503/);
+      assert.equal(cancelled, 1);
+      stall = 0;
+      const load = async (tile: spec.RegionalTileRecord, signal: AbortSignal) =>
+        source.sections(tile, ['mesh'], signal);
+      const single = createRegionalStream(
+        source.index,
+        { ...host, load },
+        { ...bounds, requests: 1 },
+      );
+      const rank = () => 0;
+      await single.settle(rank);
+      const roots = single.shown();
+      for (const dispose of [false, true]) {
+        stall = 206;
+        single.retarget([0, 0], 999);
+        single.step(rank);
+        await new Promise((done) => setImmediate(done));
+        assert.equal(single.stats().loading, 1);
+        if (dispose) single.dispose();
+        else {
+          single.retarget([5000, 0], 3);
+          single.step(rank);
+        }
+        await new Promise((done) => setImmediate(done));
+        const { loading, requestBytes } = single.stats();
+        assert.deepEqual([loading, requestBytes], [0, 0]);
+        stall = 0;
+        if (!dispose) {
+          assert.deepEqual(single.shown(), roots);
+          single.retarget([0, 0], 3);
+          await single.settle(rank);
+          assert.ok(single.shown().length > roots.length);
+        }
+      }
+      rejectCleanup();
+      assert.equal(cancelled, 3);
+    }
     const hall = source.index.header.archetypes.find((a) => a.id === 'kit.hall')!;
     const shell = hall.files.find((f) => f.role === 'interior.glb')!;
     assert.deepEqual(hall.interior!.rooms, gridOf('a/kiln.ashfox').roomRecords);
@@ -125,7 +177,7 @@ const readBack = async (root: string): Promise<void> => {
     flip = false;
   }
 };
-const streamed = async (index: spec.RegionalIndex): Promise<void> => {
+const streamed = async (index: spec.RegionalIndex) => {
   const drawn = new Set<spec.RegionalTileRecord>();
   let [loads, clock] = [0, 0];
   const asked: string[] = [];
@@ -172,6 +224,7 @@ const streamed = async (index: spec.RegionalIndex): Promise<void> => {
     assert.deepEqual([...lit].sort(), gi, `bricks at ${x}`);
   }
   assert.ok(asked.indexOf('bricks') >= index.header.roots.length, 'bricks went before tiles');
+  return { host: { ...host, behind: undefined, show: () => {}, release: () => {} }, bounds };
 };
 /** The inside of a hall is a file and a list of models, and one model is stored once. */
 /** A visitor starts at an authored view, else on a street into the first plaza, else nowhere. */

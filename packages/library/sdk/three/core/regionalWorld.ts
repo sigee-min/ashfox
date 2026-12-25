@@ -125,6 +125,7 @@ const createStream = (
   models: ReturnType<typeof createRegionalModels>,
   draw: ReturnType<typeof createRegionalDraw>,
   reader: () => ReturnType<typeof createRegionalTileReader>,
+  lifetime: AbortSignal,
   residentBytes: number,
   events: AshfoxTileEvent[],
   behind: ReturnType<typeof createRegionalBricks>['next'],
@@ -134,7 +135,8 @@ const createStream = (
     source.index,
     {
       requestBytes: regionalTileBytes,
-      load: async (tile, loading) => {
+      load: async (tile, request) => {
+        const loading = AbortSignal.any([request, lifetime]);
         const data = await reader().read(tile, loading);
         const placed = [...data.placements, ...data.plants];
         await Promise.all(placed.map(({ archetype }) => models.load(archetype, loading)));
@@ -319,6 +321,7 @@ class RegionalWorld {
       this.models,
       this.draw,
       () => this.reader!,
+      life.signal,
       RESIDENT_MB[quality] << 20,
       this.events,
       this.bricks.next,
@@ -1098,10 +1101,12 @@ export async function loadRegionalWorld(
   const fetchFn = options.fetchFn ?? fetch;
   const life = new AbortController();
   const stop = (): void => life.abort();
-  signal?.addEventListener('abort', stop, { once: true });
   const { url, sha256 } = options;
   const source = await openRegionalSource(url, { fetchFn, signal, sha256 });
   const sceneFile = await source.file(source.index.header.scene, signal);
   const world = JSON.parse(new TextDecoder().decode(sceneFile)) as RegionalScene;
-  return new RegionalWorld(options, quality, source, world, life, stop).open();
+  signal?.throwIfAborted();
+  const regional = new RegionalWorld(options, quality, source, world, life, stop);
+  signal?.addEventListener('abort', stop, { once: true });
+  return regional.open();
 }

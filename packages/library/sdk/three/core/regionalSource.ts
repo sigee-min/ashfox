@@ -82,6 +82,40 @@ const runsOf = (tile: RegionalTileRecord, names: readonly string[]): Run[] => {
   return runs;
 };
 
+/** A custom fetch may leave the body running after the request signal fires. */
+const readBody = async (response: Response, from: string, signal?: AbortSignal): Promise<Bytes> => {
+  if (!response.ok || signal?.aborted) {
+    void response.body?.cancel().catch(() => {});
+    signal?.throwIfAborted();
+    failSource(`HTTP ${response.status} for ${from}`);
+  }
+  if (!signal || !response.body) return new Uint8Array(await response.arrayBuffer());
+  const reader = response.body.getReader();
+  const cancel = () => void reader.cancel().catch(() => {});
+  signal.addEventListener('abort', cancel, { once: true });
+  const chunks: Uint8Array[] = [];
+  let length = 0;
+  try {
+    for (;;) {
+      const { value, done } = await reader.read();
+      signal.throwIfAborted();
+      if (done) break;
+      chunks.push(value);
+      length += value.length;
+    }
+  } finally {
+    signal.removeEventListener('abort', cancel);
+    reader.releaseLock();
+  }
+  const bytes = new Uint8Array(length);
+  let offset = 0;
+  for (const chunk of chunks) {
+    bytes.set(chunk, offset);
+    offset += chunk.length;
+  }
+  return bytes;
+};
+
 /** `url` is the `current.json` of the published world, `sha256` what a manifest records of it. */
 export const openRegionalSource = async (
   url: string,
@@ -102,9 +136,7 @@ export const openRegionalSource = async (
       Range: `bytes=${range.offset}-${range.offset + range.length - 1}`,
     };
     const response = await fetchFn(from, { signal, headers, cache });
-    if (!response.ok) failSource(`HTTP ${response.status} for ${from}`);
-    const body = new Uint8Array(await response.arrayBuffer());
-    signal?.throwIfAborted();
+    const body = await readBody(response, from, signal);
     // A server that ignores `Range` answers 200 with the whole file.
     if (!range || response.status === 206) return body;
     return body.subarray(range.offset, range.offset + range.length);
