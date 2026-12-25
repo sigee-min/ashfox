@@ -16,14 +16,15 @@ interface Cell {
   readonly at: number;
 }
 
-const median = (values: readonly number[]): number =>
-  [...values].sort((a, b) => a - b)[values.length >> 1]!;
+const median = (values: number[]): number => values.sort((a, b) => a - b)[values.length >> 1]!;
 
 const mostCommon = (values: readonly number[]): number => {
   let best = values[0]!;
   let count = 0;
   for (const value of values) {
-    const found = values.filter((other) => other === value).length;
+    let found = 0;
+    for (const other of values) if (other === value) found += 1;
+    if (found * 2 > values.length) return value;
     if (found > count) [best, count] = [value, found];
   }
   return best;

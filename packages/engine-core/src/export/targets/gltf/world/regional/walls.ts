@@ -132,6 +132,8 @@ const sideOf = (mesh: TileMesh, columns: Columns, x: number, z: number, side: Si
   // Only a finest tile holds the columns past its border.
   if ((inside || contact) && !(columns.flags[next]! & COLUMN_FLAG.empty)) {
     const ground = columns.ground[next]!;
+    // An interior neighbour hides the whole side of a lower, uncovered column.
+    if (inside && !columns.cover[at] && ground >= columns.ground[at]!) return { shown, under };
     // Past the world there is only the floor, which no wall stands on.
     if (inside || ground > floorTick) foot = ground;
     beside.push({ low: floorTick, high: ground });
@@ -215,7 +217,7 @@ const meshLine = (mesh: TileMesh, columns: Columns, side: Side, line: number): v
     waterKeys(mesh, columns, ...cellOf(position), side).map((key) => key * CLASSES + 1);
   solid('shown');
   runs(mesh.side, maxRun, wet, emit('water'));
-  solid('under');
+  if (mesh.spec.contact && (plane === 0 || plane === mesh.side)) solid('under');
 };
 
 export const meshWalls = (mesh: TileMesh, columns: Columns): void => {

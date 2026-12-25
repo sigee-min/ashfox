@@ -218,7 +218,9 @@ const openWall = ({ walls }: Faces, solids: Span[][], side: number): string | nu
   const closed = (acrossZ: boolean, border: number, row: number): boolean => {
     const before = acrossZ ? at(row, border - 1) : at(border - 1, row);
     const after = acrossZ ? at(row, border) : at(border, row);
-    const [along, against] = walls.get(borderOf(side, acrossZ, border, row)) ?? [[], []];
+    const wall = walls.get(borderOf(side, acrossZ, border, row));
+    if (!wall && equal(before, after)) return true;
+    const [along, against] = wall ?? [[], []];
     return (
       equal(joined(outside(before, after)), joined(along)) &&
       equal(joined(outside(after, before)), joined(against))
