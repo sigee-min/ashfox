@@ -1,25 +1,29 @@
 ashfox 1
 structure blue_rowhouse {
+  import "std/structure/block/bluebed" as bluebed;
   import "std/structure/block/lighting" as lighting;
   import "std/structure/block/shapes" as shapes;
   import "std/structure/block/solids" as solids;
   import "std/structure/block/trees" as trees;
   import "std/structure/style/interiors" as styles;
-  import "std/asset/furniture/barrel" as f_barrel;
-  import "std/asset/furniture/brass_tankard" as f_tankard;
+  import "std/asset/furniture/linen_basket" as f_basket;
   import "std/asset/furniture/candle" as f_candle;
-  import "std/asset/furniture/oak_sconce" as f_sconce;
+  import "std/asset/furniture/spruce_chest" as f_chest;
+  import "std/asset/furniture/writing_desk" as f_desk;
+  import "std/asset/furniture/fireplace" as f_fireplace;
+  import "std/asset/furniture/loom" as f_loom;
   import "std/asset/furniture/pendant" as f_pendant;
-  import "std/asset/furniture/side_table" as f_side_table;
-  import "std/asset/furniture/spruce_crate" as f_crate;
-  import "std/asset/furniture/wall_shelf" as f_wall_shelf;
+  import "std/asset/furniture/oak_sconce" as f_sconce;
+  import "std/asset/furniture/tap_stool" as f_stool;
+  import "std/asset/furniture/tool_rack" as f_tool_rack;
   import "std/structure/room/programs" as rooms;
-  import "../../module/quay/quay.ashfox" as quay;
   seed = 1404; density = 2; traits { tags = [row_house, coastal]; }
   style = styles.NordicInterior;
   size = (9b, 22b, 10b);
   outputs = [java_structure, glb];
   palette {
+    stair_wood = shapes.block_dark_oak_stairs;
+    flue = solids.block_cobblestone;
     base = mix(solids.block_stone_bricks * 80%, solids.block_cobblestone * 20%);
     wall = solids.block_calcite;
     boards = solids.block_spruce_planks;
@@ -27,7 +31,9 @@ structure blue_rowhouse {
     beam = trees.block_spruce_log(axis = x);
     pane = shapes.block_glass_pane;
     ledge = shapes.block_spruce_slab(type = top);
-    rail = shapes.block_spruce_fence;
+    rail = shapes.block_dark_oak_fence;
+    bed_head = bluebed.block_blue_bed(facing = west, occupied = false, part = head);
+    bed_foot = bluebed.block_blue_bed(facing = west, occupied = false, part = foot);
     door = shapes.block_spruce_door(facing = north, half = lower, hinge = left, open = false);
     roof_blue = shapes.block_polished_deepslate_stairs;
     trim = solids.block_cyan_concrete;
@@ -36,26 +42,22 @@ structure blue_rowhouse {
     lamp_hang = lighting.block_lantern(hanging = true);
     step = shapes.block_cobblestone_stairs(facing = north, half = bottom);
   }
-  place quay.QuayBeacon { at = (2b, 0b, 8b); rotate = 0; }
-  place quay.QuayBeacon { at = (6b, 0b, 8b); rotate = 0; }
   floor ground {
-    at = 0b; height = 10b;
+    at = 0b; height = 4b;
     room home {
-      from = (2b, 2b); size = (5b, 5b); kind = row_house;
+      from = (1b, 1b); size = (7b, 6b); kind = workshop;
       plinth = base; wall = wall; floor = boards; ceiling = boards; frame = post;
-      program = rooms.Storage;
+      program = rooms.Workroom;
       interior {
         dna { arch = nordic; mood = warm_hearth; }
-        architecture { ceiling = open_truss; baseboard = trim; }
-        place crate_nw { asset = f_crate; at = (3, 1, 3); facing = south; }
-        place cask_ne { asset = f_barrel; at = (5, 1, 3); facing = south; }
-        place cask_sw { asset = f_barrel; at = (3, 1, 5); facing = north; }
-        place table { asset = f_side_table; at = (5, 1, 5); facing = north; }
-        scatter light_table { query = { all = [candle]; }; on = table; count = 1; }
-        scatter mug { query = { all = [tankard]; }; on = table; count = 1; }
-        place loft_shelf { asset = f_wall_shelf; at = (3, 4, 3); facing = south; }
-        place wall_lamp { asset = f_sconce; at = (3, 3, 5); facing = north; }
-        place light { asset = f_pendant; }
+        architecture { ceiling = beamed; baseboard = trim; }
+        place loom { asset = f_loom; at = (5, 1, 5); facing = north; against = wall; }
+        place nets { asset = f_basket; at = (3, 1, 2); facing = south; }
+        place desk { asset = f_desk; at = (6, 1, 2); facing = west; }
+        place stool { asset = f_stool; at = (5, 1, 3); facing = east; }
+        place tools { asset = f_tool_rack; at = (6, 3, 4); facing = west; }
+        scatter light_table { query = { all = [candle]; }; on = desk; count = 1; }
+        place wall_lamp { asset = f_sconce; at = (2, 3, 5); facing = east; }
         lighting { contact_ao_strength = 0.42; }
       }
     }
@@ -65,17 +67,54 @@ structure blue_rowhouse {
         frame = post; lintel = beam;
         porch { depth = 1; floor = base; pillars = post; lamps = lamp; steps = step; }
       }
-      window { at = center; size = (3b, 2b); y_offset = 5b; glass = pane; sill = ledge; lintel = beam; }
     }
-    facade home_win {
-      on = [home.north, home.east, home.west];
+    facade home.north {
+      window { at = 3b; size = (2b, 2b); y_offset = 1b; glass = pane; sill = ledge; lintel = beam; }
+    }
+    facade home.east {
       window { at = center; size = (1b, 2b); y_offset = 1b; glass = pane; sill = ledge; lintel = beam; }
-      window { at = center; size = (3b, 2b); y_offset = 5b; glass = pane; sill = ledge; lintel = beam; }
     }
   }
+  floor upper {
+    at = 4b; height = 6b;
+    room loft {
+      from = (1b, 1b); size = (7b, 6b); kind = living;
+      wall = wall; floor = boards; ceiling = boards; frame = post;
+      program = rooms.Living;
+      interior {
+        dna { arch = nordic; mood = warm_hearth; }
+        architecture { ceiling = open_truss; baseboard = trim; }
+        place hearth { asset = f_fireplace; at = (6, 5, 4); facing = west; against = wall; }
+        place hearth_stool { asset = f_stool; at = (6, 5, 3); facing = south; }
+        place chest { asset = f_chest; at = (5, 5, 2); facing = south; against = wall; }
+        place light { asset = f_pendant; }
+        lighting { contact_ao_strength = 0.42; }
+      }
+    }
+    facade loft.south {
+      door { at = center; size = (1b, 2b); block = door; hinge = left; lintel = beam; }
+      window { at = 1b; size = (1b, 2b); y_offset = 0b; glass = pane; lintel = beam; }
+      window { at = 3b; size = (1b, 2b); y_offset = 0b; glass = pane; lintel = beam; }
+    }
+    facade loft_win {
+      on = [loft.north, loft.east, loft.west];
+      window { at = center; size = (3b, 2b); y_offset = 1b; glass = pane; sill = ledge; lintel = beam; }
+    }
+  }
+  staircase {
+    in_room = home; style = spiral; at = (3b, 3b); facing = north; y_from = 0b; y_to = 4b;
+    width = 1b; stair = stair_wood; rail = rail; headroom = 3b;
+  }
+  set { at = (2b, 5b, 4b); block = rail; }
+  set { at = (3b, 5b, 4b); block = rail; }
+  set { at = (3b, 5b, 3b); block = rail; }
+  set { at = (2b, 5b, 5b); block = bed_head; }
+  set { at = (3b, 5b, 5b); block = bed_foot; }
   roof {
-    on = home; style = gable; axis = z; pitch = steep; overhang = 1b;
+    on = loft; style = gable; axis = z; pitch = steep; overhang = 1b;
     stair = roof_blue; trim = trim; ridge = ridge; gable = wall; under_eave = true;
+    chimney { room = home; corner = nw; offset = (5b, 2b); width = 1b; rise = 2b; block = flue; cap = true; }
+    chimney { room = home; corner = nw; offset = (5b, 3b); width = 1b; rise = 2b; block = flue; cap = true; }
   }
   box { from = (2b, 4b, 7b); to = (6b, 4b, 8b); block = boards; }
   box { from = (2b, 5b, 8b); to = (6b, 5b, 8b); block = rail; }

@@ -15,10 +15,10 @@ for (const [spec, source] of loadStdLibsCached()) put(virtualLibraryLogicalPath(
 const showcase = (path: string) =>
   readFileSync(require.resolve(`../../../../docs/showcase/assets/${path}.ashfox`), 'utf8');
 // The inn also has a back door, with a step down to the ground.
-const back = `facade hall.north { door { at = center; size = (1b, 2b); block = door; hinge = left;
-  porch { depth = 1; floor = base; steps = step; } } } facade windows {`;
-const inn = showcase('structures/harbor/harbor_inn').replace('facade windows {', back);
-put('a/inn.ashfox', inn.replace('hall.east, hall.north]', 'hall.east]'));
+const back = `door { at = center; size = (1b, 2b); block = door; hinge = left;
+  porch { depth = 1; floor = base; steps = step; } }`;
+const inn = showcase('structures/harbor/harbor_inn');
+put('a/inn.ashfox', inn.replace(/(facade hall\.north \{\s*)window \{[^}]*\}/u, `$1${back}`));
 // The hall has a cellar; walled is the same hall with a block before its only door.
 const cellar = `floor vault { at = -3b; height = 3b;
   room pit { from = (2b, 2b); size = (13b, 9b); kind = storage; } }

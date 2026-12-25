@@ -1,27 +1,48 @@
 ashfox 1
 model candle {
-  import "std/asset/furniture/frame" as frame;
+  import "std/model/motion/candle_flame" as fire;
+  import "std/core/palette/element" as element;
   import "std/asset/furniture/work_finishes" as finishes;
 
   traits { tags = [candle, candle_stub, light]; access = [north]; activities = [illuminate]; contact = metal; mount = surface; }
-  anchor glow : std.toggle_light { at = (0u, 6u, 0u); default_on = true; }
-  export skeleton CandleFrame : frame.FurnitureRig {
-    bind root { parent_origin = (0u, 0u, 0u); }
+  // 2200 K, linear (1, 0.314, 0.028); 1 cd: one candle
+  anchor glow : std.toggle_light { at = (0u, 6u, 0u); emission = lantern; color = "#ff982f"; intensity = 1; radius = 5; default_on = true; }
+  surface FlameGlow {
+    material = opaque;
+    texture flame {
+      render_mode = emissive;
+      density = 2; background = edge; background_alpha = 255;
+      palette {
+        core = ramp(element.FlamePalette.ember_core, emissive);
+        mid = ramp(element.FlamePalette.flame_mid, emissive);
+        edge = ramp(element.FlamePalette.flame_edge, emissive);
+      }
+      chart flame_body { layout = box; fill = core; pattern gradient { to = mid; axis = y; space = local; soft = 0.5; } }
+      chart flame_tip { layout = box; fill = mid; pattern gradient { to = edge; axis = y; space = local; soft = 0.5; } }
+    }
   }
   component Candle {
-    requires rig rigging : frame.FurnitureRig;
+    requires rig rigging : fire.CandleRig;
     requires surface skin : finishes.CandleFinish;
-    requires surface glow : frame.Lamplight;
+    requires surface glow : FlameGlow;
     bind bone root to rigging.root;
+    bind bone flame to rigging.flame;
+    bind bone tip to rigging.tip;
     geometry {
       bone root {
         cube dish { at = (-2u, 0u, -2u); size = (4u, 1u, 4u); surface = skin.brass1; }
         cube wax { at = (-1u, 1u, -1u); size = (2u, 4u, 2u); surface = skin.birch1; }
-        cube wick { at = (0u, 5u, 0u); size = (1u, 2u, 1u); surface = glow.core; }
+      }
+      bone flame {
+        cube flame_base { at = (-0.5u, 5u, -0.5u); size = (1u, 2u, 1u); surface = glow.flame_body; }
+      }
+      bone tip {
+        cube flame_top { at = (-0.5u, 7u, -0.5u); size = (1u, 1u, 1u); surface = glow.flame_tip; }
       }
     }
   }
   settings { density = 16; forward = north; profile = prop; }
-  skeleton = CandleFrame;
-  use body : Candle { rigging = frame.FurnitureRig; skin = finishes.CandleFinish; glow = frame.Lamplight; }
+  motions = [fire.burn];
+  skeleton = fire.CandleFrame;
+  use body : Candle { rigging = fire.CandleRig; skin = finishes.CandleFinish; glow = FlameGlow; }
 }

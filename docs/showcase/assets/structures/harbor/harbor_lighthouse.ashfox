@@ -6,6 +6,7 @@ structure harbor_lighthouse {
   import "std/structure/block/solids" as solids;
   import "std/structure/block/trees" as trees;
   import "std/structure/style/interiors" as styles;
+  import "std/asset/furniture/single_bed" as f_bunk;
   import "std/asset/furniture/barrel" as f_barrel;
   import "std/asset/furniture/candle" as f_candle;
   import "std/asset/furniture/mounted_astrolabe" as f_astrolabe;
@@ -15,7 +16,6 @@ structure harbor_lighthouse {
   import "std/asset/furniture/pendant" as f_pendant;
   import "std/asset/furniture/side_table" as f_side_table;
   import "std/asset/furniture/spruce_crate" as f_crate;
-  import "../../module/quay/quay.ashfox" as quay;
   seed = 1409; density = 2; traits { tags = [watchtower, coastal]; }
   style = styles.NordicInterior;
   size = (9b, 26b, 9b);
@@ -38,8 +38,6 @@ structure harbor_lighthouse {
     post = trees.block_spruce_log(axis = y);
     lamp = lighting.block_lantern(hanging = false);
   }
-  place quay.QuayBeacon { at = (2b, 0b, 7b); rotate = 0; }
-  place quay.QuayBeacon { at = (6b, 0b, 7b); rotate = 0; }
   floor ground {
     at = 0b; height = 5b;
     room base_room {
@@ -78,8 +76,9 @@ structure harbor_lighthouse {
       interior {
         dna { arch = nordic; mood = warm_hearth; }
         architecture { ceiling = vault; baseboard = trim; }
-        place seat { asset = f_chair; at = (5, 6, 3); facing = south; }
-        place table { asset = f_side_table; at = (5, 6, 5); facing = north; }
+        place bunk { asset = f_bunk; at = (5, 6, 4); facing = north; against = wall; }
+        place seat { asset = f_chair; at = (4, 6, 5); facing = west; }
+        place table { asset = f_side_table; at = (3, 6, 5); facing = north; }
         scatter taper { query = { all = [candle]; }; on = table; count = 1; }
         place sconce { asset = f_sconce; at = (3, 8, 5); facing = north; }
         place light { asset = f_pendant; }

@@ -8,6 +8,8 @@ ashfox 1 module programs {
       { activity = eat; query = { all = [table]; }; required = true; }
     ];
   }
+  // A hood stands where framed art would hang, so hearth rooms leave their walls to the fire.
+  export design bare_hearth_wall : wall_decor { focal_art = false; wall_hooks = true; }
   export design Tavern : room_program {
     tags = [tavern];
     slots = [
@@ -15,6 +17,7 @@ ashfox 1 module programs {
       { activity = hearth; query = { all = [fireplace]; }; required = true; },
       { activity = dining; query = { all = [dining]; }; required = true; }
     ];
+    finish = { wall_decor = bare_hearth_wall; };
   }
   export design Smithy : room_program {
     tags = [smithy];
@@ -57,6 +60,7 @@ ashfox 1 module programs {
       { activity = hearth; query = { all = [fireplace]; }; required = true; },
       { activity = store; query = { all = [storage]; }; required = true; }
     ];
+    finish = { wall_decor = bare_hearth_wall; };
   }
   export design Barracks : room_program {
     tags = [barracks];
@@ -71,6 +75,31 @@ ashfox 1 module programs {
     slots = [
       { activity = work_desk; query = { all = [desk]; }; required = true; },
       { activity = seating; query = { all = [seat]; }; required = true; },
+      { activity = light; query = { all = [light]; }; required = true; }
+    ];
+  }
+  export design Hearthroom : room_program {
+    tags = [living, hearth];
+    slots = [
+      { activity = hearth; query = { any = [stove, fireplace]; }; required = true; },
+      { activity = eat; query = { all = [table]; }; required = true; },
+      { activity = seating; query = { all = [seat]; }; required = true; }
+    ];
+    finish = { wall_decor = bare_hearth_wall; };
+  }
+  export design Shop : room_program {
+    tags = [shop];
+    slots = [
+      { activity = serve; query = { all = [counter]; }; required = true; },
+      { activity = display; query = { any = [display_case, shelves]; }; required = true; },
+      { activity = light; query = { all = [light]; }; required = true; }
+    ];
+  }
+  export design Workroom : room_program {
+    tags = [workshop];
+    slots = [
+      { activity = work; query = { any = [desk, table, counter, loom]; }; required = true; },
+      { activity = tool_storage; query = { any = [tool_rack, shelves, storage]; }; required = true; },
       { activity = light; query = { all = [light]; }; required = true; }
     ];
   }

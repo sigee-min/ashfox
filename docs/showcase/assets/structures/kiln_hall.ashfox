@@ -9,8 +9,15 @@ structure kiln_hall {
   import "std/asset/furniture/cabinet" as f_cabinet;
   import "std/asset/furniture/counter" as f_counter;
   import "std/asset/furniture/fireplace" as f_fireplace;
+  import "std/asset/furniture/footed_vase" as f_footed_vase;
+  import "std/asset/furniture/handled_amphora" as f_handled_amphora;
+  import "std/asset/furniture/handled_jug" as f_handled_jug;
   import "std/asset/furniture/pendant" as f_pendant;
   import "std/asset/furniture/shelving" as f_shelving;
+  import "std/asset/furniture/spruce_crate" as f_spruce_crate;
+  import "std/asset/furniture/spruce_dining_table" as f_spruce_dining_table;
+  import "std/asset/furniture/tap_stool" as f_tap_stool;
+  import "std/asset/furniture/woodpile" as f_woodpile;
   import "std/structure/room/programs" as rooms;
   import "../module/quay/quay.ashfox" as quay;
   seed = 607; density = 2; traits { tags = [forge]; }
@@ -27,6 +34,7 @@ structure kiln_hall {
     base = mix(solids.block_stone_bricks * 82%, solids.block_cobblestone * 18%);
     wall = solids.block_bricks;
     boards = solids.block_dark_oak_planks;
+    flags = solids.block_polished_andesite;
     post = trees.block_dark_oak_log(axis = y);
     beam = trees.block_dark_oak_log(axis = x);
     pane = shapes.block_glass_pane;
@@ -46,16 +54,26 @@ structure kiln_hall {
     at = 0b; height = 5b;
     room gallery {
       from = (2b, 2b); size = (13b, 9b); kind = forge;
-      plinth = base; wall = wall; floor = boards; ceiling = boards; frame = post;
+      plinth = base; wall = wall; floor = flags; ceiling = boards; frame = post;
       program = rooms.Kiln;
       interior {
         dna { arch = industrial; mood = warm_hearth; }
-        architecture { ceiling = open_truss; baseboard = trim; }
-        place kiln { asset = f_fireplace; at = (3, 1, 7); facing = east; }
+        architecture { ceiling = open_truss; baseboard = trim; floor_pattern = tile; }
+        place kiln { asset = f_fireplace; at = (3, 1, 8); facing = east; against = wall; }
         place clay { asset = f_barrel_rack; at = (12, 1, 3); facing = south; }
         place glazing { asset = f_counter; at = (13, 1, 7); facing = west; }
         place glazes { asset = f_cabinet; at = (5, 1, 3); facing = south; }
         place molds { asset = f_shelving; at = (10, 1, 3); facing = south; }
+        place fuel { asset = f_woodpile; at = (3, 1, 6); facing = east; against = wall; }
+        place wheel_bench { asset = f_spruce_dining_table; at = (8, 1, 3); facing = south; }
+        place potter_stool { asset = f_tap_stool; at = (8, 1, 4); facing = north; }
+        place drying { asset = f_spruce_dining_table; at = (6, 1, 6); facing = north; }
+        place firing_table { asset = f_spruce_dining_table; at = (11, 1, 6); facing = north; }
+        place sorter_stool { asset = f_tap_stool; at = (11, 1, 7); facing = north; }
+        place clay_crate { asset = f_spruce_crate; at = (13, 1, 9); facing = west; against = wall; }
+        scatter green_ware { query = { all = [vase]; }; on = drying; count = 2; }
+        scatter fired_ware { query = { all = [amphora]; }; on = firing_table; count = 2; }
+        scatter slip_jug { query = { all = [jug]; }; on = wheel_bench; count = 1; }
         place light { asset = f_pendant; }
         lighting { contact_ao_strength = 0.41; }
       }
@@ -76,7 +94,8 @@ structure kiln_hall {
   roof {
     on = gallery; style = gable; axis = x; pitch = standard; overhang = 1b;
     stair = tiles; trim = lip; ridge = crown; gable = wall; under_eave = true;
-    chimney { room = gallery; corner = nw; offset = (0b, 0b); width = 2b; rise = 3b; block = wall; cap = true; }
+    chimney { room = gallery; corner = nw; offset = (-1b, 5b); width = 1b; rise = 3b; block = wall; cap = true; }
+    chimney { room = gallery; corner = nw; offset = (-1b, 6b); width = 1b; rise = 3b; block = wall; cap = true; }
   }
 
   box { from = (3b, 0b, 12b); to = (5b, 0b, 12b); block = base; }
