@@ -25,16 +25,21 @@
     const { stage, abort, controller, viewer, replay } = open;
     open = null;
     window.clearTimeout(replay);
+    openStoreys(stage)?.remove();
     abort.abort();
     controller?.dispose();
     viewer?.disposeWorldSessions();
     setPhase(stage, phase);
   };
 
+  const openStoreys = (stage) => stage.querySelector('[data-storeys]');
   const applySection = (stage) => {
     if (open?.stage !== stage || !open.controller) return;
     const interior = stage.querySelector('[data-stage-section="interior"][aria-pressed="true"]');
-    open.controller.setSection(interior ? 0.2 : null);
+    const menu = openStoreys(stage);
+    if (menu) menu.hidden = !interior;
+    const { storeys } = open.controller.getState();
+    open.controller.setStorey(interior ? (storeys[menu?.selectedIndex ?? 0]?.id ?? null) : null);
   };
 
   const syncPlayback = (view, { playing, progress }) => {
@@ -91,6 +96,16 @@
     const pose = window.matchMedia('(max-width: 720px)').matches ? stagePhonePose : stagePose;
     if (pose) controller.setPose(...JSON.parse(pose));
     setPhase(stage, 'ready');
+    const interior = stage.querySelector('[data-stage-section="interior"]');
+    const { storeys } = controller.getState();
+    if (interior && storeys.length > 1) {
+      const menu = document.createElement('select');
+      menu.dataset.storeys = '';
+      menu.setAttribute('aria-label', interior.textContent);
+      for (const { id } of storeys) menu.add(new Option(`Y = ${id}`));
+      menu.addEventListener('change', () => applySection(stage));
+      interior.after(menu);
+    }
     applySection(stage);
     syncPlayback(view, controller.getState());
   };
