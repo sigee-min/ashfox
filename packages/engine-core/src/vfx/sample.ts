@@ -98,7 +98,7 @@ const assemble = (program: VfxSampleProgram, palette: VfxPalette) => {
     const [yes, no] = [branch(then!), branch(otherwise!)];
     code = outer;
     code.push(() => {
-      const taken = r[test] ? yes : no;
+      const taken = finite(r[test]!, 'select') !== 0 ? yes : no;
       run(taken.code);
       move(taken.slot);
     });

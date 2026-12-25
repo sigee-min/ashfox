@@ -69,7 +69,13 @@ const flat = 'resource radial_flare : texture { color = core; alpha = 1; }';
 const local = build('once', ['radial_flare {}'], renamed, flat).frames[0]![0]!;
 assert.ok(local.every((byte) => byte > 0));
 const own = 'ashfox 1 module looks { export resource radial_flare : texture {';
+const small = 'k.radial_flare { size = (8, 8); }';
+const invalid = 'pow(0.5 - u, 0.5)';
+const lazy = `color = select(0, select(${invalid}, mid, edge), core);
+  alpha = select(-1, 1, select(exp(1000), 0, 1));`;
+assert.deepEqual(build('once', ['k.radial_flare {}'], `${own} ${lazy} } }`).frames[0]![0], local);
 
+const halfway = /VFX texture "radial_flare" at texel \(4, 0\).*not a finite number/;
 for (const [use, record, message] of [
   ['nothing {}', '', /known texture name/],
   ['k.radial_flare { bristles = 1; }', 'color = core; alpha = 1;', /bristles/],
@@ -83,6 +89,14 @@ for (const [use, record, message] of [
     /at most 512 texture operations/,
   ],
   ['k.radial_flare {}', 'color = core; alpha = pow(u - 2, 0.5);', /texel \(0, 0\).*finite/],
+  [small, `color = core; alpha = select(${invalid}, 1, 0);`, halfway],
+  [small, `x = ${invalid}; color = core; alpha = select(x, 1, 0);`, halfway],
+  [small, `color = select(${invalid}, core, mid); alpha = 1;`, halfway],
+  [
+    'k.radial_flare {}',
+    'color = core; alpha = select(exp(1000), 1, 0);',
+    /VFX texture "radial_flare" at texel \(0, 0\).*not a finite number/,
+  ],
   ['k.again {}', '} export resource again : again {', /bounded texture base chain/],
 ] as const) {
   assert.throws(() => build('once', [use], `${own} ${record} } }`), message, use);
