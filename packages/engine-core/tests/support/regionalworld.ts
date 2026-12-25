@@ -48,7 +48,7 @@ const source = (lanterns = ''): Parameters<typeof openRegionalWorld>[0] => {
       export terrain coast { base = 7m; relief = 10m; sea = 4m; top = ground.GrassTopSurface;
         landform bay { kind = basin; at = (90m, 0m); radius = 100m; delta = 16m; } }
       export surface gravel { layer a { block = ground.GrassTopSurface; weight = 1; } }
-      export structure hall = "./kiln.ashfox" { plinth = 0b; vines = []; } ${STREETS} }`,
+      export structure hall = "./kiln.ashfox" { plinth = 2b; foundation = gravel; vines = []; } ${STREETS} }`,
     'a/w.ashfox': `ashfox 1 world w { import "./kit.ashfox" as k; seed = 3; block = 1m;
       eye_above = 32m; travel = (192m, 192m); projection_scale = 16;
       terrain ground { preset = k.coast; size = (192m, 192m); }

@@ -212,10 +212,11 @@ export const envelopeOf = (
   shape: StructureShape,
   front: ShapePort | undefined,
   walked: boolean,
+  plinth: number,
   waterline?: Waterline,
 ): FootprintEnvelope => {
   const doors = walked && front ? [front, ...shape.ports.filter((port) => port !== front)] : [];
   const { sizeX, sizeZ } = shape;
   const face: CardinalDir = front?.outward ?? { dx: 0, dz: 1 };
-  return { sizeX, sizeZ, face, doors: doors.map(socketOf), waterline };
+  return { sizeX, sizeZ, face, doors: doors.map(socketOf), plinth, waterline };
 };

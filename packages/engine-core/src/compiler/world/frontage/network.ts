@@ -6,9 +6,10 @@
  * 3. Paths with `from`/`to` follow, each after the paths it names.
  * 4. Every other path opens one stretch where it is worth most, then `links` join whatever is
  *    still unconnected.
- * 5. While lots are missing, `grow` adds the best next stretch: the one opening the most street
- *    front for houses still wanted, less its own price in blocks. `retreat` takes the last one
- *    back and never tries its ends again.
+ * 5. While lots are missing, `grow` adds the best next stretch: one that opens a place for the
+ *    house that found none before any other, then the one opening the most street front for
+ *    houses still wanted, less its own price in blocks. `retreat` takes the last one back and
+ *    never tries its ends again.
  * 6. `close` joins the zone's share of dead ends to another street.
  */
 import { endsFrom, straightCells, type Ground } from './growth';
@@ -141,7 +142,7 @@ const take = (ctx: Ctx, opened: readonly Opening[]): void => {
     wanted[house]! -= 1;
     hold(ctx, at);
   }
-  ctx.claims = { held: ctx.claims.held, wanted };
+  ctx.claims = { ...ctx.claims, wanted };
 };
 
 /** The streets as held ground, with every house still wanted. */
@@ -151,11 +152,11 @@ const unclaimed = (ctx: Ctx): Claims => ({
 });
 
 /** Claims as the lots that stand have them, so a stretch is worth what is missing. */
-const claimLots = (ctx: Ctx, standing: readonly Standing[]): void => {
-  ctx.claims = unclaimed(ctx);
+const claimLots = (ctx: Ctx, standing: readonly Standing[], unplaced?: string): void => {
   const index = new Map(
     ctx.places.houses.flatMap((house, n) => house.requestIds.map((id) => [id, n] as const)),
   );
+  ctx.claims = { ...unclaimed(ctx), missing: index.get(unplaced ?? '') };
   for (const { sourceId, bounds, footprintBounds, entryNormal } of standing) {
     const n = index.get(sourceId);
     if (n === undefined) continue;
@@ -320,6 +321,8 @@ const freshPart = (ctx: Ctx, cells: readonly WalkCell[]): readonly WalkCell[] =>
 };
 
 interface Worth {
+  /** It opens a place for the house that found none. */
+  readonly met: boolean;
   /** Houses the stretch opens. */
   readonly lots: number;
   /** Their street front, less the price of the stretch, in blocks. */
@@ -349,12 +352,16 @@ const worthOf = (ctx: Ctx, path: PathInput, cells: readonly (Cell2 & { y?: numbe
     const deck = grid.water[gridIndex(grid, b.x, b.z)] !== 0 ? 2 : 0;
     price += Math.hypot(b.x - a.x, b.z - a.z) + (bent ? street.turnCost / 2 : 0) + climb + deck;
   }
-  return { lots: opened.length, value: frontOf(ctx, opened) - price };
+  const met = opened.some(({ house }) => house === ctx.claims.missing);
+  return { met, lots: opened.length, value: frontOf(ctx, opened) - price };
 };
 
-/** Any stretch that opens a house before one that opens none, then the worthier. */
+/**
+ * A stretch that opens the missing house before any that does not, then one that opens a house
+ * before one that opens none, then the worthier.
+ */
 const worthier = (a: Worth, b: Worth): number =>
-  Number(b.lots > 0) - Number(a.lots > 0) || b.value - a.value;
+  Number(b.met) - Number(a.met) || Number(b.lots > 0) - Number(a.lots > 0) || b.value - a.value;
 
 const nearestTo = (cells: readonly Cell2[], from: Cell2): number =>
   cells.reduce((least, cell) => Math.min(least, span(cell, from)), Infinity);
@@ -396,6 +403,13 @@ const endsOf = (
   });
 };
 
+/** Where a street may head: free places for the missing house, else for any still wanted. */
+const placesFor = ({ places, claims }: Ctx, street: StreetClass): Cell2[] => {
+  const only = claims.wanted.map((count, n) => (n === claims.missing ? count : 0));
+  const own = places.fronts({ ...claims, wanted: only }, street);
+  return own.length > 0 ? own : places.fronts(claims, street);
+};
+
 /**
  * The stretch from one of `starts` that is worth most. Straight lines rank the ends; only the best
  * ranked are routed. A stretch that opens no house counts only as a way to a place for one, and
@@ -410,7 +424,7 @@ const bestStretch = (
   facing?: (from: Cell2, to: Cell2) => boolean,
 ): Stretch | null => {
   const { street } = path;
-  const free = ctx.places.fronts(ctx.claims, street);
+  const free = placesFor(ctx, street);
   const gap = Math.min(...starts.map((from) => nearestTo(free, from)));
   // A way that opens no house counts only as a way to a place for one, unless it is declared.
   const useless = (worth: Worth, end: Cell2) =>
@@ -645,7 +659,11 @@ export interface Builder {
   readonly network: () => Network;
   readonly spent: () => { routes: number; expansions: number; stretches: number };
   /** One more stretch of `front`'s path, or of the lowest rank; false when none gains. */
-  readonly grow: (front: string | undefined, standing: readonly Standing[]) => boolean;
+  readonly grow: (
+    front: string | undefined,
+    standing: readonly Standing[],
+    unplaced?: string,
+  ) => boolean;
   /** Takes the last grown stretch back for good; false when there is none left to take. */
   readonly retreat: () => boolean;
   /** Joins the zone's share of dead ends to other streets; returns how to undo it. */
@@ -673,7 +691,7 @@ export const solveNetwork = (
   const width = Math.max(1, ...paths.map((p) => p.street.width));
   const cover = coverAt(input.zone.cover, 0);
   const houses = housesOf(input.placements ?? [], width, input.walkWidth ?? 0, cover);
-  const places = createPlaces(input.grid, cutFill, houses);
+  const places = createPlaces(input.grid, houses);
   const ctx = {
     input,
     demand,
@@ -697,8 +715,8 @@ export const solveNetwork = (
   if (err) return { ok: false, error: err };
   const declared = ctx.streets.length;
 
-  const grow = (front: string | undefined, standing: readonly Standing[]): boolean => {
-    claimLots(ctx, standing);
+  const grow: Builder['grow'] = (front, standing, unplaced) => {
+    claimLots(ctx, standing, unplaced);
     const named = paths.find((path) => path.id === front);
     const lowest = byRank[byRank.length - 1];
     const path = named ?? lowest;

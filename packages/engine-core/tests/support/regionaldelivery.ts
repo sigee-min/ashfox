@@ -71,7 +71,7 @@ export const KIT = `ashfox 1 module kit { import "std/world/surface/terrain" as 
   export design ink : surface_texture { size = 16px; seed = 7; ramp = [#602942, #d9855a];
     layers = [{ kernel = fbm; scale = 4; }]; roughness = { base = 0.9; }; }
   export design grit : surface { tiles = [grit]; texture = ink; flags = { natural = true; }; }
-  export structure hall = "./kiln.ashfox" { plinth = 0b; vines = []; }
+  export structure hall = "./kiln.ashfox" { plinth = 2b; foundation = gravel; vines = []; }
   export prop post = "./post.ashfox"; ${STREETS} }`;
 export const WORLD = `ashfox 1 world w { import "./kit.ashfox" as k; seed = 3; block = 1m;
   eye_above = 32m; travel = (192m, 192m); projection_scale = 107;

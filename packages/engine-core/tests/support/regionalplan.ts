@@ -65,10 +65,10 @@ put(
   export surface paving {
     layer cobble { block = solids.block_cobblestone; weight = 6; edge = 1; }
     layer gravel { block = solids.block_gravel; weight = 1; edge = 6; } } ${STREETS}
-  export structure unit = "./inn.ashfox" { plinth = 0b; vines = []; }
-  export structure hall = "./kiln.ashfox" { plinth = 0b; vines = []; }
-  export structure walled = "./walled.ashfox" { plinth = 0b; vines = []; }
-  export structure attic = "./attic.ashfox" { plinth = 0b; vines = []; }
+  export structure unit = "./inn.ashfox" { plinth = 2b; foundation = paving; vines = []; }
+  export structure hall = "./kiln.ashfox" { plinth = 2b; foundation = paving; vines = []; }
+  export structure walled = "./walled.ashfox" { plinth = 2b; foundation = paving; vines = []; }
+  export structure attic = "./attic.ashfox" { plinth = 2b; foundation = paving; vines = []; }
   export prop pier = "./pier.ashfox";
   export prop post = "./post.ashfox"; export prop spare = "./spare.ashfox";
   export prop tree = "./tree.ashfox"; export prop lowtree = "./lowtree.ashfox";
@@ -89,7 +89,9 @@ const read = (path: string) => files.get(path)?.source;
 const load = (path: string) => wi.readWorldPack(read(path)!, path, { read, solveStructure }).pack!;
 put(
   'a/more.ashfox',
-  'ashfox 1 module more { export structure unit = "./kiln.ashfox" { plinth = 0b; vines = []; } }',
+  `ashfox 1 module more { import "std/structure/block/solids" as solids;
+  export surface rubble { layer a { block = solids.block_cobblestone; weight = 1; } }
+  export structure unit = "./kiln.ashfox" { plinth = 2b; foundation = rubble; vines = []; } }`,
 );
 const packs = [load('a/kit.ashfox'), load('a/more.ashfox')];
 const modules = packs.map((pack) => pack.module);

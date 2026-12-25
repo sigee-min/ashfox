@@ -190,7 +190,7 @@ const gate = (sizeX: number, sizeZ: number, back = false): F.DoorSocket => ({
   swings: true,
 });
 const lots = (count: number, front?: string, sizeX = 4, sizeZ = 3) => {
-  const footprint = { sizeX, sizeZ, face: south, doors: [gate(sizeX, sizeZ)] };
+  const footprint = { sizeX, sizeZ, face: south, doors: [gate(sizeX, sizeZ)], plinth: 2 };
   return [{ sourceId: 'u', count, front, footprint }];
 };
 const main = path('m', 'central');
@@ -324,6 +324,12 @@ const cliff = g((x) => [1, x >= 0 ? 12 : 0]);
 const ramp = g((_, z) => [1, Math.abs(z) * 3]);
 const trench = g((_, z) => [1, z === -1 || z === 0 ? 0 : 16]);
 const one = of('small', { paths: lane, placements: lots(1) });
+/** One tick up per cell away from the lane: a house three deep spans two ticks. */
+const tilt = g((_, z) => [1, Math.abs(z)]);
+const plinthed = (plinth: number): In => {
+  const [ask] = lots(1);
+  return { ...one, placements: [{ ...ask!, footprint: { ...ask!.footprint, plinth } }] };
+};
 type Case = [string, F.UsableGrid, In, RegExp | ((r: Ok, input: In) => boolean)];
 const cases: Case[] = [
   ['access lane', g0, of('small', { paths: lane }), widthIs(2)],
@@ -441,6 +447,9 @@ const cases: Case[] = [
   ['a way up a cliff', cliff, of('medium', way), /^no_legal_route l$/],
   ['a lot across a steep ramp', ramp, one, /^uneven_footprint lot:7:u:0 1 0$/],
   ['a lot far over its street', trench, one, /^approach_slope_exceeded lot:7:u:0 1 0$/],
+  ['a deep plinth takes a steep ramp', ramp, plinthed(6), Boolean],
+  ['a door up its plinth', tilt, plinthed(2), (r) => houses(r)[0]!.doors[0]!.climb !== 0],
+  ['no plinth, level ground only', tilt, plinthed(0), /^uneven_footprint lot:7:u:0 1 0$/],
 ];
 
 for (const [name, grid, input, expect] of cases) {

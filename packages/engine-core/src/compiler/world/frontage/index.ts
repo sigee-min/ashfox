@@ -207,7 +207,7 @@ const growUntilPlaced = (
     if (onSquare(input, solved.error)) break;
     const { requestId } = solved.error;
     const front = input.placements!.find((request) => request.sourceId === requestId)!.front;
-    if (grown < limit && builder.grow(front, solved.lots ?? [])) {
+    if (grown < limit && builder.grow(front, solved.lots ?? [], requestId)) {
       grown += 1;
       const next = attempt();
       if (next.ok || wantsStreet(input, next.error)) solved = next;

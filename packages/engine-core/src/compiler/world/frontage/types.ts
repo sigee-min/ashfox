@@ -119,6 +119,11 @@ export interface FootprintEnvelope {
   readonly face: Cardinal;
   /** Every door that gets a walk; the first is on the side `face` and lines up with the street. */
   readonly doors: readonly DoorSocket[];
+  /**
+   * Half-block ticks its plinth takes: the ground under it may stand that far above or below the
+   * pad, and its walks may cut or fill that far.
+   */
+  readonly plinth: number;
   /** What lies at the water line, read for `shore` and `water` support (#3719). */
   readonly waterline?: Waterline;
 }

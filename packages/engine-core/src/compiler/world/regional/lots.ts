@@ -117,7 +117,9 @@ const memberOf = (context: LotContext, block: WorldBlockIntent<'place'>): BlockS
     const hull = block.support === 'water' ? gridWaterline(content.grid) : undefined;
     const waterline = hull?.draftTicks ? hull : undefined;
     const fronts = shape.ports.length > 0 ? shape.ports : [undefined];
-    const footprints = fronts.map((front) => envelopeOf(shape, front, walked, waterline));
+    // The plinth is stated in blocks; the ground under it is read in half blocks.
+    const plinth = (content.plinth ?? 0) * 2;
+    const footprints = fronts.map((front) => envelopeOf(shape, front, walked, plinth, waterline));
     return { packId: ref.id, shape, footprints };
   });
   return { block, members, port: members.map(() => 0) };

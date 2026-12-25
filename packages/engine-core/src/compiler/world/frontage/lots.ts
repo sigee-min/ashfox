@@ -185,7 +185,7 @@ const validateReq = (req: LotRequest, seed: number): FrontageError | null => {
   const sizes = [fp.sizeX, fp.sizeZ, hull?.sizeX ?? 1, hull?.sizeZ ?? 1];
   sizes.push(...fp.doors.map((door) => door.width));
   const offsets = hull ? [hull.minX, hull.minZ, hull.draftTicks] : [];
-  offsets.push(...fp.doors.flatMap((door) => [door.x, door.z]));
+  offsets.push(fp.plinth, ...fp.doors.flatMap((door) => [door.x, door.z]));
   const ok =
     sizes.every((v) => Number.isInteger(v) && v > 0) &&
     offsets.every((v) => Number.isInteger(v) && v >= 0) &&
@@ -253,7 +253,10 @@ const padUnder = (
   lines: readonly number[],
   hull?: Bounds2,
 ): Res<number> => {
-  const { support } = req;
+  const {
+    support,
+    footprint: { plinth },
+  } = req;
   const water = support === 'water';
   const ticks: number[] = [];
   const surfaces: number[] = [];
@@ -268,12 +271,17 @@ const padUnder = (
     }
   }
   const top = Math.max(...surfaces);
+  // On land the pad is the middle of the ground, as far as the plinth reaches both ways.
+  const middle = () => {
+    const [low, high] = [Math.max(...ticks) - plinth, Math.min(...ticks) + plinth];
+    return Math.min(high, Math.max(low, lowerMedianBuf(ticks, ticks.length)));
+  };
   const padTick = water
     ? top
     : support === 'shore'
       ? Math.max(ctx.g.heightTicks[gridIndex(ctx.g, ...cell(0, 0))]!, top + 1)
-      : lowerMedianBuf(ticks, ticks.length);
-  const rough = ticks.some((ty) => Math.abs(ty - padTick) > ctx.maxCutFill);
+      : middle();
+  const rough = ticks.some((ty) => Math.abs(ty - padTick) > plinth);
   const tilted = water && (overhung > top || surfaces.some((ty) => ty !== top));
   if (rough || tilted) return { ok: false, r: R_UNEVEN };
   return { ok: true, v: padTick };
@@ -368,7 +376,8 @@ const walkLot = (
   const front = frontOf(ctx, cell, lines, reach, slot.owner!);
   const doors = placedDoors(req.footprint, seat.rotation, fpB, padTick);
   if (doors.length === 0) return { front, walks: undefined };
-  return { front, walks: walkDoors(ctx.walks, req.sourceId, doors, front, fpB) };
+  const site = { ...ctx.walks, maxCutFill: Math.max(ctx.walks.maxCutFill, req.footprint.plinth) };
+  return { front, walks: walkDoors(site, req.sourceId, doors, front, fpB) };
 };
 
 /**

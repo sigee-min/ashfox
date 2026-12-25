@@ -12,6 +12,8 @@ export interface House {
   /** Cells along the street and away from it, with the walks round it. */
   readonly span: number;
   readonly depth: number;
+  /** Half-block ticks the ground under it may differ from its pad. */
+  readonly plinth: number;
   /** Least cells between the street and the house that its walk takes. */
   readonly yard: number;
   /** Cells kept clear beside it, as the zone's cover asks. */
@@ -25,6 +27,8 @@ export interface House {
 /** Ground that is spoken for, and how many of each house are still to be found a place. */
 export interface Claims {
   readonly wanted: number[];
+  /** The house that found no place at the last solve: a street takes it before any other. */
+  readonly missing?: number;
   /** Cells of streets and of counted houses. */
   readonly held: Uint8Array;
 }
@@ -70,12 +74,14 @@ export const housesOf = (
     const round = fp.doors.some((door) => turned(door.outward)) ? walkWidth : 0;
     const [span, depth] = [fp.sizeX + fp.sizeZ - deep + round, deep + round];
     const gap = Math.round((span - round) * (1 / cover - 1));
-    const key = `${span} ${depth} ${yard} ${gap} ${support} ${front ?? ''}`;
+    const { plinth } = fp;
+    const key = `${span} ${depth} ${plinth} ${yard} ${gap} ${support} ${front ?? ''}`;
     const known = shapes.get(key);
     shapes.set(key, {
       requestIds: [...(known?.requestIds ?? []), sourceId],
       span,
       depth,
+      plinth,
       yard,
       gap,
       count: (known?.count ?? 0) + count,
@@ -85,7 +91,8 @@ export const housesOf = (
   }
   // With no house asked, a street is worth the ground as deep as itself that it opens.
   if (shapes.size === 0) {
-    const ground = { requestIds: [], span: width, depth: width, yard: 0, gap: 0 };
+    const open = { plinth: 0, yard: 0, gap: 0 };
+    const ground = { requestIds: [], span: width, depth: width, ...open };
     return [{ ...ground, count: Infinity, shore: false }];
   }
   // The largest find a place first: the small fit where they cannot.
@@ -126,9 +133,9 @@ const widest = (grid: UsableGrid, values: Int32Array, size: number, step: number
 
 /**
  * Whether a footprint of `w` by `h` cells with its least corner on a cell can stand there: dry
- * and usable ground that one level pad can take within the cut and fill.
+ * and usable ground that one level pad can take within the plinth.
  */
-const standing = (grid: UsableGrid, maxCutFill: number, w: number, h: number): Uint8Array => {
+const standing = (grid: UsableGrid, plinth: number, w: number, h: number): Uint8Array => {
   const box = (values: Int32Array) => widest(grid, widest(grid, values, w, 1), h, grid.sizeX);
   const high = box(grid.heightTicks);
   const low = box(grid.heightTicks.map((v) => -v));
@@ -137,7 +144,7 @@ const standing = (grid: UsableGrid, maxCutFill: number, w: number, h: number): U
   for (let i = 0; i < out.length; i += 1) {
     const [minX, minZ] = [grid.minX + (i % grid.sizeX), grid.minZ + Math.floor(i / grid.sizeX)];
     const at = { minX, minZ, maxX: minX + w - 1, maxZ: minZ + h - 1 };
-    const flat = high[i]! + low[i]! <= 2 * maxCutFill;
+    const flat = high[i]! + low[i]! <= 2 * plinth;
     out[i] = inside(grid, at) && dry(at) === w * h && flat ? 1 : 0;
   }
   return out;
@@ -201,14 +208,15 @@ const overlaps = (a: Bounds2, b: Bounds2): boolean =>
 type Free = (claims: Claims, house: House, at: Bounds2, dir: Cardinal) => boolean;
 
 /** The ground is marked once for each footprint; what is held is summed once for each claims. */
-const freeOn = (grid: UsableGrid, maxCutFill: number): Free => {
+const freeOn = (grid: UsableGrid): Free => {
   const marks = new Map<string, Uint8Array>();
   const stands = (house: House, at: Bounds2, dir: Cardinal): boolean => {
     if (!inside(grid, at)) return false;
     if (house.shore) return banked(grid, at, dir);
     const [w, h] = [at.maxX - at.minX + 1, at.maxZ - at.minZ + 1];
-    let map = marks.get(`${w}x${h}`);
-    if (!map) marks.set(`${w}x${h}`, (map = standing(grid, maxCutFill, w, h)));
+    const key = `${w}x${h}p${house.plinth}`;
+    let map = marks.get(key);
+    if (!map) marks.set(key, (map = standing(grid, house.plinth, w, h)));
     return map[gridIndex(grid, at.minX, at.minZ)] === 1;
   };
   const heldIn = new WeakMap<Claims, (b: Bounds2) => number>();
@@ -239,8 +247,11 @@ const openAlong = (
 ): Opening[] => {
   const wanted = claims.wanted.slice();
   const out: Opening[] = [];
+  const order = houses.map((_, n) => n);
+  const { missing } = claims;
+  if (missing !== undefined) order.sort((a, b) => Number(b === missing) - Number(a === missing));
   const take = (from: Cell2, dir: Cardinal): void => {
-    for (let n = 0; n < houses.length; n += 1) {
+    for (const n of order) {
       const house = houses[n]!;
       if (wanted[n]! < 1 || (house.front !== undefined && house.front !== pathId)) continue;
       const at = standingAt(from, dir, startOf(street, dir, house), house);
@@ -285,12 +296,8 @@ const frontsOf = (
   return found.map((f) => f.front);
 };
 
-export const createPlaces = (
-  grid: UsableGrid,
-  maxCutFill: number,
-  houses: readonly House[],
-): Places => {
-  const free = freeOn(grid, maxCutFill);
+export const createPlaces = (grid: UsableGrid, houses: readonly House[]): Places => {
+  const free = freeOn(grid);
   return {
     houses,
     open: (...asked) => openAlong(houses, free, ...asked),
