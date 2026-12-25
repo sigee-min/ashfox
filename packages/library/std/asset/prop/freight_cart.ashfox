@@ -17,7 +17,10 @@ model freight_cart {
         cube reach { at = (-2u, 10u, -9u); size = (4u, 2u, 18u); surface = skin.keel; }
       }
       bone body {
-        cube bed { at = (-8u, 13u, -16u); size = (16u, 3u, 32u); surface = skin.bed; }
+        cube plank0 { at = (-8u, 13u, -16u); size = (4u, 3u, 32u); surface = skin.bed; }
+        cube plank1 { at = (-4u, 13u, -16u); size = (4u, 3u, 32u); surface = skin.edge; }
+        cube plank2 { at = (0u, 13u, -16u); size = (4u, 3u, 32u); surface = skin.bed; }
+        cube plank3 { at = (4u, 13u, -16u); size = (4u, 3u, 32u); surface = skin.edge; }
         cube slat00 { at = (-8u, 16u, -16u); size = (2u, 3u, 32u); surface = skin.slat00; }
         cube slat01 { at = (-8u, 19u, -16u); size = (2u, 3u, 32u); surface = skin.slat00; }
         cube slat02 { at = (-8u, 22u, -16u); size = (2u, 3u, 32u); surface = skin.slat02; }
@@ -30,8 +33,28 @@ model freight_cart {
         cube post10 { at = (8u, 16u, -16u); size = (1u, 10u, 2u); surface = skin.post00; }
         cube post11 { at = (8u, 16u, -1u); size = (1u, 10u, 2u); surface = skin.post00; }
         cube post12 { at = (8u, 16u, 14u); size = (1u, 10u, 2u); surface = skin.post00; }
-        cube gate0 { at = (-6u, 16u, -16u); size = (12u, 6u, 2u); surface = skin.gate0; }
-        cube gate1 { at = (-6u, 16u, 14u); size = (12u, 6u, 2u); surface = skin.gate0; }
+        cube headboard { at = (-6u, 16u, -16u); size = (12u, 6u, 2u); surface = skin.gate0; }
+        cube left_stop { at = (-6u, 16u, 13u); size = (1u, 8u, 1u); surface = skin.iron; }
+        cube left_riser { at = (-6u, 16u, -13u); size = (1u, 9u, 4u); surface = skin.riser; }
+        cube right_stop { at = (5u, 16u, 13u); size = (1u, 8u, 1u); surface = skin.iron; }
+        cube right_riser { at = (5u, 16u, -13u); size = (1u, 9u, 4u); surface = skin.riser; }
+        cube driver_board { at = (-8u, 25u, -13u); size = (16u, 2u, 4u); surface = skin.seat; }
+        locator driver {
+          role = "seat"; at = (0u, 14u, -11u);
+          capacity = (14u, 23u, 8u); load = (14u, 23u, 4u);
+          entry = (18u, 0u, 0u); exit = (18u, 0u, 0u);
+        }
+        locator bed {
+          role = "cargo"; frame = "cargo";
+          capacity = (12u, 9u, 18u); load = (4u, 3u, 4u);
+          entry = (0u, 0u, 20u); exit = (0u, 0u, 20u);
+          clip = "suspension"; time = 0.25s;
+        }
+        locator tailgate {
+          role = "cargo"; at = (0u, 3u, 15u);
+          capacity = (12u, 8u, 2u); load = (12u, 8u, 2u);
+          entry = (0u, 12u, 0u); exit = (0u, 12u, 0u);
+        }
       }
       bone drawbar {
         cube shaft { at = (-1u, 4u, -28u); size = (2u, 2u, 16u); surface = skin.shaft; }

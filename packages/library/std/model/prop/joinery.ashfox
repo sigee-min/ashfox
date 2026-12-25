@@ -80,11 +80,21 @@ module joinery {
     texture atlas {
       density = 2; background = dark; background_alpha = 255;
       palette { dark = #342520; }
-      chart strake0 : spruce {}
-      chart strake1 : oak {}
-      chart strake2 : teal {}
-      chart strake3 : oak {}
-      chart strake4 : birch {}
+      chart keel : spruce {}
+      chart floor : oak {}
+      chart middle : birch {}
+      chart foot : spruce {}
+      chart knee : teal {}
+      chart rib : spruce {}
+      chart course0 : oak {}
+      chart bow0 : oak {}
+      chart stern0 : oak {}
+      chart course1 : teal {}
+      chart bow1 : teal {}
+      chart stern1 : teal {}
+      chart course2 : oak {}
+      chart bow2 : oak {}
+      chart stern2 : oak {}
       chart rail0 : spruce {}
       chart pin00 : brass {}
       chart thwart0 : oak {}
@@ -106,6 +116,10 @@ module joinery {
       chart fore_beam : spruce {}
       chart aft_beam : spruce {}
       chart keel : worn_steel {}
+      chart edge : spruce {}
+      chart iron : worn_steel {}
+      chart seat : oak {}
+      chart riser : spruce {}
       chart bed : oak {}
       chart slat00 : teal {}
       chart slat02 : birch {}
@@ -113,6 +127,16 @@ module joinery {
       chart gate0 : teal {}
       chart shaft : oak {}
       chart grip : worn_steel {}
+    }
+  }
+  export surface TailgateFinish {
+    material opaque { edge_wear = 0.16; }
+    texture atlas {
+      density = 2; background = dark; background_alpha = 255;
+      palette { dark = #342520; }
+      chart board : teal {}
+      chart cap : birch {}
+      chart pull : brass {}
     }
   }
 }

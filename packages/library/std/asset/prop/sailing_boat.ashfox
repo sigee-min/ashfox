@@ -12,11 +12,45 @@ model sailing_boat {
     bind bone rudder to frame.rudder;
     geometry {
       bone root {
-        cube strake0 { at = (-16u, 0u, -4u); size = (34u, 2u, 8u); surface = skin.strake0; }
-        cube strake1 { at = (-19u, 2u, -6u); size = (39u, 2u, 12u); surface = skin.strake1; }
-        cube strake2 { at = (-22u, 4u, -8u); size = (44u, 2u, 16u); surface = skin.strake2; }
-        cube strake3 { at = (-24u, 6u, -9u); size = (48u, 2u, 18u); surface = skin.strake3; }
-        cube strake4 { at = (-24u, 8u, -9u); size = (48u, 1u, 18u); surface = skin.strake4; }
+        cube keel { at = (-16u, 0u, -4u); size = (34u, 2u, 8u); surface = skin.keel; }
+        cube floor0 { at = (-16u, 2u, -3u); size = (34u, 1u, 2u); surface = skin.floor; }
+        cube floor1 { at = (-16u, 2u, -1u); size = (34u, 1u, 2u); surface = skin.middle; }
+        cube floor2 { at = (-16u, 2u, 1u); size = (34u, 1u, 2u); surface = skin.floor; }
+        cube port0 { at = (-19u, 2u, -6u); size = (39u, 2u, 3u); surface = skin.course0; }
+        cube starboard0 { at = (-19u, 2u, 3u); size = (39u, 2u, 3u); surface = skin.course0; }
+        cube bow0 { at = (-19u, 2u, -3u); size = (3u, 2u, 6u); surface = skin.bow0; }
+        cube stern0 { at = (18u, 2u, -3u); size = (2u, 2u, 6u); surface = skin.stern0; }
+        cube port1 { at = (-22u, 4u, -8u); size = (44u, 2u, 3u); surface = skin.course1; }
+        cube starboard1 { at = (-22u, 4u, 5u); size = (44u, 2u, 3u); surface = skin.course1; }
+        cube bow1 { at = (-22u, 4u, -5u); size = (4u, 2u, 10u); surface = skin.bow1; }
+        cube stern1 { at = (19u, 4u, -5u); size = (3u, 2u, 10u); surface = skin.stern1; }
+        cube port2 { at = (-24u, 6u, -9u); size = (48u, 3u, 2u); surface = skin.course2; }
+        cube starboard2 { at = (-24u, 6u, 7u); size = (48u, 3u, 2u); surface = skin.course2; }
+        cube bow2 { at = (-24u, 6u, -7u); size = (3u, 3u, 14u); surface = skin.bow2; }
+        cube stern2 { at = (21u, 6u, -7u); size = (3u, 3u, 14u); surface = skin.stern2; }
+        cube north_rib0 { at = (-14u, 6u, -7u); size = (1u, 3u, 2u); surface = skin.rib; }
+        cube south_rib0 { at = (-14u, 6u, 5u); size = (1u, 3u, 2u); surface = skin.rib; }
+        cube north_rib1 { at = (-5u, 6u, -7u); size = (1u, 3u, 2u); surface = skin.rib; }
+        cube south_rib1 { at = (-5u, 6u, 5u); size = (1u, 3u, 2u); surface = skin.rib; }
+        cube north_rib2 { at = (8u, 6u, -7u); size = (1u, 3u, 2u); surface = skin.rib; }
+        cube south_rib2 { at = (8u, 6u, 5u); size = (1u, 3u, 2u); surface = skin.rib; }
+        cube north_rib3 { at = (16u, 6u, -7u); size = (1u, 3u, 2u); surface = skin.rib; }
+        cube south_rib3 { at = (16u, 6u, 5u); size = (1u, 3u, 2u); surface = skin.rib; }
+        cube mast_foot { at = (-12u, 3u, -2u); size = (4u, 6u, 4u); surface = skin.foot; }
+        cube near_knee { at = (-18u, 11u, -7u); size = (4u, 4u, 2u); surface = skin.knee; }
+        cube far_knee { at = (-18u, 11u, 5u); size = (4u, 4u, 2u); surface = skin.knee; }
+        cube seat { at = (-18u, 15u, -7u); size = (4u, 2u, 14u); surface = skin.thwart0; }
+        locator bow_seat {
+          role = "seat"; at = (-16u, 17u, 0u); rotate = (0deg, 90deg, 0deg);
+          capacity = (14u, 23u, 8u); load = (14u, 23u, 4u);
+          entry = (18u, 0u, 0u); exit = (18u, 0u, 0u);
+        }
+        locator well {
+          role = "cargo"; at = (3u, 3u, 0u);
+          capacity = (6u, 10u, 6u); load = (4u, 3u, 4u);
+          entry = (0u, 0u, 14u); exit = (0u, 0u, 14u);
+          lift = 8.5u; clip = "tack"; time = 2s;
+        }
         cube rail0 { at = (-24u, 9u, -9u); size = (48u, 2u, 2u); surface = skin.rail0; }
         cube pin00 { at = (-20u, 11u, -9u); size = (2u, 2u, 2u); surface = skin.pin00; }
         cube pin01 { at = (-2u, 11u, -9u); size = (2u, 2u, 2u); surface = skin.pin00; }
@@ -35,8 +69,8 @@ model sailing_boat {
         cube finial { at = (-12u, 48u, -2u); size = (4u, 2u, 4u); surface = skin.finial; }
       }
       bone rudder {
-        cube blade { at = (24u, 1u, -1u); size = (5u, 8u, 2u); surface = skin.blade; }
-        cube stock { at = (24u, 9u, -1u); size = (2u, 5u, 2u); surface = skin.stock; }
+        cube blade { at = (25u, 1u, -1u); size = (4u, 8u, 2u); surface = skin.blade; }
+        cube stock { at = (23u, 9u, -1u); size = (3u, 5u, 2u); surface = skin.stock; }
         cube tiller { at = (18u, 14u, -1u); size = (8u, 2u, 2u); surface = skin.tiller; }
       }
     }
