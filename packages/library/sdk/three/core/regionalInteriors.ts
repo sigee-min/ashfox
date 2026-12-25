@@ -149,7 +149,9 @@ const createHeldModels = (
     keysOf,
     /** Whether all of a room has arrived, or cannot be had. */
     arrived: (archetype: number): boolean =>
-      keysOf(archetype).every((key) => models.models.has(key) || models.errors.has(key)),
+      keysOf(archetype).every(
+        (key) => models.models.has(key) || typeof models.errors.get(key) === 'string',
+      ),
     /** Whether the room of a placement fits, taking its models if so. */
     enter(archetype: number): boolean {
       const wanted = [...partsOf(archetypes, archetype)].filter(([key]) => !held.has(key));
@@ -242,7 +244,7 @@ export const createRegionalInteriors = (header: RegionalHeader, deps: RegionalIn
     }
     for (const key of held.keysOf(archetype)) {
       const why = models.errors.get(key);
-      if (why !== undefined) reports.tell(room, why, events);
+      if (why !== undefined) reports.tell(room, String(why), events);
     }
   };
 

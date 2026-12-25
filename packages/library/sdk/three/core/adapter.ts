@@ -52,7 +52,7 @@ export interface ThreePointShadowRenderer {
     light: THREE.PointLight,
     casters: readonly ThreePointShadowCaster[],
     camera: THREE.Camera,
-  ): void;
+  ): Set<THREE.Material> | undefined;
   renderStaticFace(
     renderer: THREE.WebGLRenderer,
     light: THREE.PointLight,

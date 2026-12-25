@@ -454,10 +454,12 @@ export function createPointShadowRenderer(): ThreePointShadowRenderer {
     compileCasters(renderer, light, casters, view) {
       const cube = pool.get(light)?.composite;
       if (!cube) return;
+      let materials: Set<THREE.Material> | undefined;
       casterPass.run(renderer, light, 0, casters, view, (scene, camera) => {
         renderer.setRenderTarget(cube, 0);
-        renderer.compile(scene, camera);
+        materials = renderer.compile(scene, camera);
       });
+      return materials;
     },
     renderStaticFace(renderer, light, face, casters, view) {
       const entry = pool.get(light);

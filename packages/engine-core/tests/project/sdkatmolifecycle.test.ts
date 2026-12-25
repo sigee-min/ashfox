@@ -104,6 +104,45 @@ const run = async (): Promise<void> => {
           const f2 = readFrame(rtScene, lens);
           ok(samePixels(f1.px, f2.px), 'remounted world renders deterministic frame');
           remounted.dispose();
+          renderer.shadowMap.enabled = true;
+          const cast = await mount({ quality: 'mobile' });
+          cast.update(0.016, lens);
+          const started = renderer.info.programs!.length;
+          readFrame(rtScene, lens);
+          eq(renderer.info.programs!.length, started, 'the first frame of a loaded world starts no program');
+          cast.dispose();
+          const host = new THREE.Mesh(new THREE.BoxGeometry(), new THREE.MeshNormalMaterial());
+          rtScene.add(host);
+          renderer.compile(rtScene, lens);
+          const foreign = renderer.properties.get(host.material).currentProgram.program;
+          const has = renderer.extensions.has.bind(renderer.extensions);
+          renderer.extensions.has = (name) => name === 'KHR_parallel_shader_compile' || has(name);
+          const get = gl.getProgramParameter.bind(gl);
+          const cancel = new AbortController();
+          let held = 0, failed = false, aborting = false;
+          gl.getProgramParameter = (program, key) => {
+            if (key === 0x91b1) {
+              if (program === foreign) return ++held > 1;
+              if (aborting && !cancel.signal.aborted) { cancel.abort(); return false; }
+              return true;
+            }
+            return key === gl.LINK_STATUS && failed ? false : get(program, key);
+          };
+          const options = { camera: lens, transcoder, enableAtmosphere: false };
+          const loading = await rt.loadWorld('current.json', options);
+          const cover = JSON.stringify(loading.shownTiles());
+          const reasons: string[] = [];
+          loading.onTile(e => { if (e.type === 'failed') reasons.push(e.reason); });
+          failed = true;
+          const stats = await loading.streamAround(lens);
+          ok(stats.failed && reasons.some(r => /link/i.test(r)), 'link failure reported');
+          eq(JSON.stringify(loading.shownTiles()), cover, 'failed children keep the parent');
+          eq(held, 0, 'no wait for host programs');
+          loading.dispose();
+          failed = false; aborting = true;
+          await rt.loadWorld('current.json', { ...options, signal: cancel.signal }).then(
+            () => ok(false, 'cancelled world appeared'), e => eq(e.name, 'AbortError', 'cancelled link'));
+          host.removeFromParent(); host.geometry.dispose(); host.material.dispose();
           rt.dispose();
           eq(rtScene.children.length, 0, 'remount dispose empties scene');
           eq(renderer.info.memory.textures - baseTex, 0, 'zero leaked textures');

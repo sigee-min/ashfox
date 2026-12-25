@@ -138,6 +138,7 @@ const THREE_CORE_MODULES: readonly string[] = [
   'regionalTile.ts',
   'regionalTextures.ts',
   'regionalRelief.ts',
+  'regionalPrograms.ts',
   'regionalDraw.ts',
   'regionalActors.ts',
   'regionalFixtures.ts',

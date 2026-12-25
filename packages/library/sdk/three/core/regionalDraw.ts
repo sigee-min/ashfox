@@ -22,6 +22,7 @@ import {
   type RegionalRelief,
   type RegionalUniformsOf,
 } from './regionalRelief';
+import { RegionalLinkError } from './regionalPrograms';
 import type { RegionalSource } from './regionalSource';
 import type { RegionalTextures } from './regionalTextures';
 import { separateAttributes, type RegionalTileData } from './regionalTile';
@@ -352,6 +353,34 @@ const releaseModel = (model: RegionalArchetypeModel, textures: RegionalTextures)
   textures.release(model.own);
 };
 
+/** A model can be shared by several pending tiles. Only the last departure cancels it. */
+const createModelLoads = (
+  read: (key: number, current: () => boolean) => Promise<void>,
+  fail: (key: number, error: unknown) => void,
+) => {
+  const loads = new Map<number, { task: Promise<void>; users: Set<AbortSignal> }>();
+  const get = (key: number, signal: AbortSignal): Promise<void> => {
+    const prior = loads.get(key);
+    if (prior) {
+      prior.users.add(signal);
+      return prior.task;
+    }
+    const users = new Set([signal]);
+    const current = (): boolean =>
+      loads.get(key)?.users === users && [...users].some((user) => !user.aborted);
+    const task = read(key, current)
+      .catch((error: unknown) => {
+        if (current()) fail(key, error);
+      })
+      .finally(() => {
+        if (loads.get(key)?.users === users) loads.delete(key);
+      });
+    loads.set(key, { task, users });
+    return task;
+  };
+  return { get, loads };
+};
+
 /**
  * The files of the archetypes, each loaded once. A file that cannot be read leaves its placements
  * empty and is reported, so that the ground under it still streams. What only stood in buildings
@@ -363,51 +392,56 @@ export const createRegionalModels = (
   onError: (archetype: RegionalArchetype, error: unknown) => void,
   signal: AbortSignal,
   upload: (texture: THREE.Texture) => void,
+  /** Readies a model before anything can stand it; it arrives once that resolves. */
+  arrive: (
+    key: number,
+    model: RegionalArchetypeModel,
+    current: () => boolean,
+  ) => Promise<void> | undefined,
 ) => {
   const bridge = threeAdapter().loader;
   const loader = bridge.createGltfLoader();
   bridge.attachMeshopt(loader);
-  const loading = new Map<number, Promise<void>>();
   const models = new Map<number, RegionalArchetypeModel>();
   /** Why a key has no model. */
-  const errors = new Map<number, string>();
+  const errors = new Map<number, string | RegionalLinkError>();
   /** Keys of what stands outdoors, whose models stay. */
   const placed = new Set<number>();
   const { blockMeters } = source.index.header;
 
-  const read = async (key: number): Promise<RegionalArchetypeModel> => {
+  const read = async (key: number, current: () => boolean): Promise<void> => {
     const archetype = source.index.header.archetypes[archetypeOf(key)]!;
-    const model = await readModel(source, textures, loader, archetype, signal, key < 0);
-    await uploadInTurns(model, signal, upload);
-    return { ...model, bounds: boundsOf(archetype, blockMeters) };
+    const parts = await readModel(source, textures, loader, archetype, signal, key < 0);
+    const model = { ...parts, bounds: boundsOf(archetype, blockMeters) };
+    try {
+      await uploadInTurns(model, signal, upload);
+      if (current()) await arrive(key, model, current);
+      if (current()) models.set(key, model);
+    } finally {
+      if (models.get(key) !== model) releaseModel(model, textures);
+    }
   };
 
-  /** The model of something that stands in a building, until `drop`. */
-  const loadInside = (key: number): Promise<void> => {
-    let pending = loading.get(key);
-    if (!pending) {
-      const wanted: Promise<void> = read(key).then(
-        (model) => {
-          if (loading.get(key) === wanted) models.set(key, model);
-          else releaseModel(model, textures);
-        },
-        (error: unknown) => {
-          errors.set(key, error instanceof Error ? error.message : String(error));
-          onError(source.index.header.archetypes[archetypeOf(key)]!, error);
-        },
-      );
-      loading.set(key, (pending = wanted));
-    }
-    return pending;
+  const fail = (key: number, error: unknown): void => {
+    errors.set(key, error instanceof RegionalLinkError ? error : String(error));
+    // A tile reports its own link failure through the stream.
+    if (error instanceof RegionalLinkError && placed.has(key)) return;
+    onError(source.index.header.archetypes[archetypeOf(key)]!, error);
   };
+
+  const { get, loads } = createModelLoads(read, fail);
+  const load = (key: number, user: AbortSignal): Promise<void> =>
+    models.has(key) || errors.has(key) ? Promise.resolve() : get(key, user);
 
   return {
     models,
     errors,
-    loadInside,
-    load(key: number): Promise<void> {
+    loadInside: (key: number) => load(key, signal),
+    async load(key: number, user = signal): Promise<void> {
       placed.add(key);
-      return loadInside(key);
+      await load(key, user);
+      const error = errors.get(key);
+      if (error instanceof RegionalLinkError) throw error;
     },
     /** Frees a model that only stood in buildings; answers whether it did. */
     drop(key: number): boolean {
@@ -415,14 +449,14 @@ export const createRegionalModels = (
       const model = models.get(key);
       if (model) releaseModel(model, textures);
       models.delete(key);
-      loading.delete(key);
+      loads.delete(key);
       errors.delete(key);
       return true;
     },
     dispose(): void {
       for (const model of models.values()) disposeModel(model);
       models.clear();
-      loading.clear();
+      loads.clear();
     },
   };
 };
@@ -549,10 +583,23 @@ class RegionalDraw {
     this.deps.compile(data.root);
   }
 
-  /** Readies an archetype while its tile loads, before the frame that first shows it. */
-  prepare(archetype: number): void {
-    const model = this.models.get(archetype);
-    if (model && !model.crowd) this.setFor(archetype, model, 1);
+  /** Readies an archetype as its model arrives, before the frame that first shows it. */
+  async prepare(
+    key: number,
+    model: RegionalArchetypeModel,
+    current: () => boolean,
+    linked: (current: () => boolean) => Promise<void> | undefined,
+  ): Promise<void> {
+    if (model.crowd) return;
+    const set = this.setFor(key, model, 1);
+    let ready = false;
+    try {
+      this.deps.compile(set.holder);
+      await linked(current);
+      ready = current();
+    } finally {
+      if (!ready && this.sets.get(key) === set) this.forget(key);
+    }
   }
 
   show(data: RegionalTileData, shown: boolean): void {
@@ -727,7 +774,7 @@ class RegionalDraw {
     return set;
   }
 
-  /** Makes, binds and compiles the instanced meshes of a set. */
+  /** Makes and binds the instanced meshes of a set. */
   private meshSet(model: RegionalArchetypeModel, set: InstanceSet): void {
     const { deps, relief } = this;
     const make = (geometry: THREE.BufferGeometry, material: THREE.Material) => {
@@ -769,7 +816,6 @@ class RegionalDraw {
         if (!part.castShadow) mesh.userData.ashfoxCastShadow = false;
       }
     }
-    deps.compile(set.holder);
   }
 
   private rebuild(key: number): void {
