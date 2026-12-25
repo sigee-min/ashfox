@@ -180,6 +180,7 @@ const EMPTY: LotPlan = {
   structures: [],
   porches: [],
   contacts: [],
+  houses: new Map(),
 };
 
 interface PlannedZone {

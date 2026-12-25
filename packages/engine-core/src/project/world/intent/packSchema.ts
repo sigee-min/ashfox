@@ -257,7 +257,7 @@ export const WORLD_PACK_TABLE = deepFreeze({
       valueKind: 'enumList',
       enumValues: ['north', 'south', 'east', 'west'],
       required: true,
-      help: 'Outer faces that may carry vines; [] for none.',
+      help: 'Faces that what grows from the top of a wall may drape; [] for none.',
     },
   },
   curve: {

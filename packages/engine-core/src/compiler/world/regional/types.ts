@@ -32,6 +32,11 @@ export type StructureShapeGrid = Pick<
   'size' | 'originY' | 'states' | 'voxels' | 'openings'
 >;
 export type RegionalPack = WorldPack<StructureShapeGrid>;
+export interface House {
+  readonly grid: StructureShapeGrid;
+  /** Faces that may carry vines, in the structure's own directions. */
+  readonly vines: readonly string[];
+}
 /** A prop or actor file as the build compiles it. */
 export type ObjectSource =
   | (CompiledModel & {

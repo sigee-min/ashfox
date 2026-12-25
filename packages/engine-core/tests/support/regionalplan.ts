@@ -52,6 +52,7 @@ for (const name of [
   'arm',
   'cat',
   'rail',
+  'stone',
 ])
   put(`a/${name}.ashfox`, `ashfox 1 model ${name} {}`);
 /** What a kit states for the density of its zones, its streets and its squares. */
@@ -72,9 +73,15 @@ const STREETS = `
     attach = ground; clear = 0b; item post { use = post; weight = 1; } }
   export edge railing { at = [verge]; side = both; density = 1; order = even; attach = ground;
     clear = 0b; post = post; item rail { use = rail; weight = 1; } }
+  export edge course { at = [drop]; side = both; density = 1; order = even; attach = wall;
+    from = top; reach = (1b, 2b); clear = 0b; item stone { use = stone; weight = 1; } }
+  export edge mounted { at = [wall_foot]; side = both; density = 1; order = even; attach = wall;
+    from = foot; reach = (1b, 1b); clear = 1b; item stone { use = stone; weight = 1; } }
+  export edge draped { at = [wall_foot]; side = both; density = 1; order = even; attach = wall;
+    from = top; reach = (2b, 2b); clear = 1b; item stone { use = stone; weight = 1; } }
   export street dressed { width = 3b; bend = 5b; grade = 0.5; headroom = 3b; setback = (0b, 4b);
     shore_limit = 1b; shore_wish = 4b; turn_cost = 4b; span = 24b; junction = paving;
-    crossing = paving; stair = flight; bridge = paving; threshold = paving; edges = railing;
+    crossing = paving; stair = flight; bridge = paving; threshold = paving; edges = [railing, course, mounted, draped];
     verge { width = 1b; surface = sward; }
     waterfront { surface = quayed; wall = faced; coping = coped; reach = 24b; }
     steps { landing = (3b, 7b); jag = 2b; bank = wall; } end { square = yard; size = (7b, 7b); } }
@@ -104,6 +111,7 @@ put(
   export prop post = "./post.ashfox"; export prop spare = "./spare.ashfox";
   export prop tree = "./tree.ashfox"; export prop lowtree = "./lowtree.ashfox";
   export prop arm = "./arm.ashfox"; export prop rail = "./rail.ashfox";
+  export prop stone = "./stone.ashfox";
   export design cats : animal { model = cat; habitat = settlement; herd = 1; dwell = 2; speed = 1; }
   export audio calm {
     rule shore { preset = beds.OceanSurf; near_water = 12m; space = outside; }
@@ -126,7 +134,11 @@ put(
 );
 const packs = [load('a/kit.ashfox'), load('a/more.ashfox')];
 const modules = packs.map((pack) => pack.module);
-const sizes: Record<string, number[]> = { spare: [3, 2, 3, -1], pier: [3, 3, 8, -2] };
+const sizes: Record<string, number[]> = {
+  spare: [3, 2, 3, -1],
+  pier: [3, 3, 8, -2],
+  stone: [1, 1, 1],
+};
 const grid = ([w = 1, h = 2, d = 1, originY = 0]: number[]) =>
   ({ size: [w, h, d], originY, voxels: new Uint16Array(w * h * d).fill(1), states: [] }) as never;
 // A trunk of one block under a top of five: it stands on one cell and its crown reaches two more,

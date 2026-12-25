@@ -33,6 +33,7 @@ import type { ZoneGround } from './terrain';
 import {
   RegionalFailure,
   type ContactCell,
+  type House,
   type PlacedStructure,
   type RegionalPack,
 } from './types';
@@ -57,6 +58,7 @@ const placeOf = (sourceId: string) => {
 
 interface Member {
   readonly packId: string;
+  readonly house: House;
   readonly shape: StructureShape;
   /** The ways to set the house to its street, in the order to try them. */
   readonly footprints: readonly FootprintEnvelope[];
@@ -80,6 +82,8 @@ export interface LotPlan {
   /** Under the eaves, from each footprint edge to its doorway. */
   readonly porches: readonly WalkCell[];
   readonly contacts: readonly ContactCell[];
+  /** The shape of each house that may stand, by its pack id. */
+  readonly houses: ReadonlyMap<string, House>;
 }
 
 interface LotContext {
@@ -120,7 +124,8 @@ const memberOf = (context: LotContext, block: WorldBlockIntent<'place'>): BlockS
     // The plinth is stated in blocks; the ground under it is read in half blocks.
     const plinth = (content.plinth ?? 0) * 2;
     const footprints = fronts.map((front) => envelopeOf(shape, front, walked, plinth, waterline));
-    return { packId: ref.id, shape, footprints };
+    const house = { grid: content.grid, vines: content.vines };
+    return { packId: ref.id, house, shape, footprints };
   });
   return { block, members, port: members.map(() => 0) };
 };
@@ -290,6 +295,8 @@ export const solveLotsAndDoors = (context: LotContext): LotPlan => {
     });
     const contacts = contactCells(context.ground, sites);
     const structures = sites.map((site) => site.structure);
-    return { frontage, structures, porches: porchesOf(sites), contacts };
+    const members = states.flatMap((state) => state.members);
+    const houses = new Map(members.map(({ packId, house }) => [packId, house]));
+    return { frontage, structures, porches: porchesOf(sites), contacts, houses };
   }
 };

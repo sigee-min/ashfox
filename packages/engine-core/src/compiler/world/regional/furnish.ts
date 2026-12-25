@@ -2,8 +2,8 @@
  * What the edge rules of a zone set along its streets, lots and squares, after whatever the world
  * itself places. A rule walks each line it takes, station by station, at its spacing or density.
  * A prop stands only on free ground, never on a walk or in front of a door, and keeps the rule's
- * clearance from both and from what other rules set. Rules that hang on walls or overhead are not
- * set yet.
+ * clearance from both and from what other rules set. A rule of a wall hangs its things on the face
+ * of a drop or a house wall (see mounts), stacked from the top or the foot as far as it reaches.
  */
 import type { SourceSpan } from '../../../project/source/contract';
 import type { WorldBlockIntent, WorldContentRef } from '../../../project/world/intent';
@@ -12,11 +12,12 @@ import type { Bounds2, StreetLot } from '../frontage';
 import { edgeOf, propOf, sectionOf, squareOf } from './lookup';
 import type { LotPlan } from './lots';
 import type { Quay } from './quay';
-import { measureObject, type ObjectSize } from './measure';
+import { measureObject, turned, type ObjectSize } from './measure';
 import { blockSalt } from './populate';
 import { RESERVED, type Reservations } from './reserve';
 import { lotLines, ringLines, rowBeyond, streetLines, type Line, type Slot } from './slots';
-import { beside, objectAt, take, type Setting } from './spots';
+import { wallsOf, type Walls } from './mounts';
+import { beside, objectAt, placed, take, type Setting } from './spots';
 import { cellKey } from './surfaceMix';
 import { RegionalFailure, type PlacedObject, type RegionalInput } from './types';
 
@@ -61,14 +62,21 @@ interface Setter {
   readonly own: Set<string>;
   readonly objects: PlacedObject[];
   readonly kit: Map<string, string>;
+  readonly walls: Walls;
   /** Items set so far, which an even order counts on. */
   set: number;
 }
 
 const BESIDE = RESERVED.side | RESERVED.hedge;
 
-/** Rules that set single things come first, then runs, then what is scattered. */
-const rankOf = ({ spacing, density = 0 }: Rule): number => (spacing ? 0 : density >= 0.9 ? 1 : 2);
+/**
+ * Rules that set single things come first, then runs, then what is scattered. What hangs on a face
+ * comes last: it is below the edge and in the way of nothing that stands on it.
+ */
+const rankOf = ({ attach, spacing, density = 0 }: Rule): number => {
+  if (attach === 'wall') return 3;
+  return spacing ? 0 : density >= 0.9 ? 1 : 2;
+};
 
 const streetJobs = (context: FurnishContext, sections: ReadonlyMap<string, Section>): Job[] => {
   const { input, lots, reserved, span } = context;
@@ -208,17 +216,19 @@ const isFree = (
   return true;
 };
 
+/** A prop as a thing of this block symbol. */
+const settingOf = (symbol: string, { id, size }: Kit): Setting => ({
+  block: { symbol, use: { id } },
+  kind: 'prop',
+  support: 'land',
+  size,
+  behaviour: undefined,
+});
+
 /** A prop of the rule at a slot, facing the way it borders, if it may stand there. */
 const fitted = (setter: Setter, ref: WorldContentRef, slot: Slot): PlacedObject | null => {
   const { context, job, prop } = setter;
-  const { id, size } = prop(ref);
-  const item: Setting = {
-    block: { symbol: `edge:${job.rule.name}`, use: { id } },
-    kind: 'prop',
-    support: 'land',
-    size,
-    behaviour: undefined,
-  };
+  const item = settingOf(`edge:${job.rule.name}`, prop(ref));
   const { x, z, away } = slot;
   const spot = beside(item, x - away.dx, z - away.dz, away);
   const object = objectAt(context.reserved, item, spot, job.open);
@@ -269,6 +279,92 @@ const picked = (setter: Setter, { stations }: Line): number[] => {
 const around = ({ spacing }: Rule, at: number): number[] => {
   const loose = spacing ? Math.round(spacing[1] - spacing[0]) : 0;
   return [at, ...Array.from({ length: loose }, (_, k) => [at + k + 1, at - k - 1]).flat()];
+};
+
+/** Whether a walk, a door or another thing is within the rule's clearance along a face. */
+const freeAlong = ({ context, job, own }: Setter, { x, z, away }: Slot): boolean => {
+  const { mask, index } = context.reserved;
+  const { clear } = job.rule;
+  for (let k = -clear; k <= clear; k += 1) {
+    const [atX, atZ] = [x - k * away.dz, z + k * away.dx];
+    const cell = index(atX + away.dx, atZ + away.dz);
+    const flags = cell < 0 ? 0 : mask[cell]!;
+    if (flags & (RESERVED.walk | RESERVED.sight)) return false;
+    if (flags & RESERVED.taken && !own.has(cellKey(atX, atZ))) return false;
+  }
+  return true;
+};
+
+/** A thing outside one anchor, with the face that every cell of its footprint finds there. */
+const faced = (setter: Setter, ref: WorldContentRef, anchor: Slot, onHouse: boolean) => {
+  const { context, job, prop, walls } = setter;
+  const { from, clear } = job.rule;
+  const found = prop(ref);
+  const item = settingOf(`edge:${job.rule.name}`, found);
+  const spot = beside(item, anchor.x, anchor.z, anchor.away);
+  const object = placed(item, spot, 0, turned(found.size, spot.facing));
+  const { minX, minZ, maxX, maxZ } = object.footprint;
+  const { mask, index } = context.reserved;
+  let [low, high] = [-Infinity, Infinity];
+  for (let z = minZ; z <= maxZ; z += 1) {
+    for (let x = minX; x <= maxX; x += 1) {
+      const at = index(x, z);
+      if (at < 0 || mask[at]! & RESERVED.taken) return null;
+      const face = walls.face({ x, z }, anchor.away, onHouse, from === 'top', clear);
+      if (!face) return null;
+      [low, high] = [Math.max(low, face.low), Math.min(high, face.high)];
+    }
+  }
+  return { object, low, high, heightTicks: found.size.heightTicks };
+};
+
+/**
+ * The things that hang at a slot: the prop, stacked as often as the drawn reach and the height of
+ * the face take it. Empty where no face is, or something is within the clearance along it.
+ */
+const hung = (
+  setter: Setter,
+  ref: WorldContentRef,
+  slot: Slot,
+  onHouse: boolean,
+): PlacedObject[] => {
+  const { from, reach } = setter.job.rule;
+  for (const anchor of setter.walls.anchors(slot, onHouse)) {
+    const face = faced(setter, ref, anchor, onHouse);
+    if (!face) continue;
+    if (!freeAlong(setter, anchor)) return [];
+    const { object, low, high, heightTicks } = face;
+    const [least, most] = reach!;
+    const drawn = 2 * least + (hashAt(setter, slot, 5) % (Math.round(2 * (most - least)) + 1));
+    const count = Math.min(Math.floor((high - low) / heightTicks), Math.ceil(drawn / heightTicks));
+    return Array.from({ length: Math.max(0, count) }, (_, k) => {
+      const y = from === 'top' ? high - (k + 1) * heightTicks : low + k * heightTicks;
+      return { ...object, id: `${object.id}:${k}`, origin: { ...object.origin, y } };
+    });
+  }
+  return [];
+};
+
+/** Hangs at the first slot of a station whose face takes a thing. */
+const hangAt = (setter: Setter, station: readonly Slot[], onHouse: boolean): boolean => {
+  for (const slot of station) {
+    const ref = itemAt(setter, slot);
+    const [first, ...rest] = hung(setter, ref, slot, onHouse);
+    if (!first) continue;
+    place(setter, ref, first);
+    setter.objects.push(...rest);
+    // The rule's own things along the face are no hindrance to the next.
+    setter.own.add(cellKey(slot.x, slot.z));
+    return true;
+  }
+  return false;
+};
+
+/** Hangs a rule of a wall at the picked stations of a line. */
+const hangLine = (setter: Setter, line: Line, numbers: readonly number[]): void => {
+  const onHouse = line.at === 'wall_foot';
+  for (const due of numbers)
+    around(setter.job.rule, due).some((at) => hangAt(setter, line.stations[at] ?? [], onHouse));
 };
 
 /** Sets the rule at the stations of a line; a run ends in a post at both ends when it has one. */
@@ -350,14 +446,9 @@ const setCentres = (
   return squaresOf(context, sections).flatMap(({ id, frame, box, span }) => {
     const { center, bypass, rings } = frame;
     if (!center) return [];
-    const { id: use, size } = prop(center);
-    const item: Setting = {
-      block: { symbol: 'edge:center', use: { id: use } },
-      kind: 'prop',
-      support: 'land',
-      size,
-      behaviour: undefined,
-    };
+    const found = prop(center);
+    const { size } = found;
+    const item = settingOf('edge:center', found);
     const inset = bypass + rings.reduce((sum, ring) => sum + ring.width, 0);
     const spare = {
       x: box.maxX - box.minX + 1 - 2 * inset - size.sizeX,
@@ -380,12 +471,18 @@ const setCentres = (
 };
 
 export const furnishZone = (context: FurnishContext): Furnishing => {
-  const { input, reserved, paths, span } = context;
+  const { input, lots, reserved, paths, span } = context;
   const sections = new Map(
     paths.map((path) => [path.symbol, sectionOf(input.packs, path.street, path.span)]),
   );
   const jobs = [...streetJobs(context, sections), ...squareJobs(context, sections)]
-    .filter(({ rule }) => rule.attach === 'ground')
+    // A face is where the ground drops and where a house stands behind its wall foot.
+    .map((job) => {
+      if (job.rule.attach !== 'wall') return job;
+      const lines = job.lines.filter((line) => line.at === 'drop' || line.at === 'wall_foot');
+      return { ...job, lines };
+    })
+    .filter(({ rule }) => rule.attach !== 'overhead')
     .sort((a, b) => rankOf(a.rule) - rankOf(b.rule) || (a.rule.name < b.rule.name ? -1 : 1));
   const kits = new Map<string, Kit>();
   const prop = (ref: WorldContentRef): Kit => {
@@ -398,6 +495,7 @@ export const furnishZone = (context: FurnishContext): Furnishing => {
     return found;
   };
   const steps = waterSteps(reserved);
+  const walls = wallsOf(reserved, lots.structures, lots.houses);
   const wetness = ({ stations }: Line): number => {
     const sum = stations.reduce((total, [slot]) => {
       const at = reserved.index(slot!.x, slot!.z);
@@ -410,8 +508,9 @@ export const furnishZone = (context: FurnishContext): Furnishing => {
   for (const job of jobs) {
     const salt = blockSalt(job.rule.name, input.intent.seed);
     const own = new Set<string>();
-    const setter: Setter = { context, job, salt, prop, own, objects, kit, set: 0 };
-    for (const { line, numbers } of turns(setter, wetness)) setLine(setter, line, numbers);
+    const setter: Setter = { context, job, salt, prop, own, objects, kit, walls, set: 0 };
+    const set = job.rule.attach === 'wall' ? hangLine : setLine;
+    for (const { line, numbers } of turns(setter, wetness)) set(setter, line, numbers);
   }
   return { objects, kit };
 };

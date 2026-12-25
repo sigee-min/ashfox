@@ -513,7 +513,7 @@ export structure name = "./house.ashfox" { plinth = 2b; foundation = stone; vine
 | --- | --- | --- | --- | --- |
 | `plinth` | `{"kind":"number","integer":true,"unit":"block","min":0,"max":16}` | false | — | Deepest plinth under the floor; 0b stands on level ground only. |
 | `foundation` | `{"kind":"ref","target":"export"}` | true | — | Faces the plinth and the cut or fill edge of its lot; a plinth above 0b needs it. |
-| `vines` | `{"kind":"list","of":{"kind":"enum","values":["north","south","east","west"]},"maxItems":4}` | false | — | Outer faces that may carry vines; [] for none. |
+| `vines` | `{"kind":"list","of":{"kind":"enum","values":["north","south","east","west"]},"maxItems":4}` | false | — | Faces that what grows from the top of a wall may drape; [] for none. |
 
 ### `export_surface`
 

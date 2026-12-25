@@ -53,7 +53,7 @@ export const beside = (item: Setting, x: number, z: number, away: CardinalDir): 
 };
 
 /** The record of an item with its footprint from a spot on, at height `y`. */
-const placed = (item: Setting, spot: Spot, y: number, size: Sides): PlacedObject => {
+export const placed = (item: Setting, spot: Spot, y: number, size: Sides): PlacedObject => {
   const { x, z, facing } = spot;
   const hanging = item.hulls ? [] : hangingOf(item.size, facing, size);
   return {

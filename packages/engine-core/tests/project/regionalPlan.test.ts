@@ -130,6 +130,32 @@ const run = async (): Promise<void> => {
       `${id} at ${origin.y} off its quay at ${near.map((cell) => cell.y)}`,
     );
   }
+  // A rule of a wall hangs its things under the edge of a drop, against its face.
+  const hangs = wharfs
+    .flatMap((tile) => tile.objects)
+    .filter(({ id }) => id.startsWith('edge:course:'));
+  assert.ok(hangs.length > 0, 'nothing on the face of the quay');
+  for (const { id, origin, facing } of hangs) {
+    const [x, z] = [origin.x + facing.dx, origin.z + facing.dz];
+    const over = laid.find((cell) => cell.x === x && cell.z === z);
+    assert.ok(over && origin.y < over.y, `${id} hangs on nothing`);
+  }
+  // On a house it hangs from the foot on any wall, clear of the doors; with no face listed for
+  // vines nothing drapes from the top.
+  const [mounted, draped] = ['mounted', 'draped'].map((rule) =>
+    wharfs.flatMap((tile) => tile.objects).filter(({ id }) => id.startsWith(`edge:${rule}:`)),
+  );
+  assert.ok(mounted!.length > 0 && draped!.length === 0, `${mounted!.length} on the walls`);
+  const houses = wharfs.flatMap((tile) => tile.structures);
+  for (const { id, origin, facing } of mounted!) {
+    const [x, z] = [origin.x + facing.dx, origin.z + facing.dz];
+    const house = houses.find(
+      ({ footprint: f }) => x >= f.minX && x <= f.maxX && z >= f.minZ && z <= f.maxZ,
+    );
+    assert.equal(house?.origin.y, origin.y, `${id} is on no wall`);
+    for (const { threshold } of house!.doors)
+      assert.ok(Math.abs(threshold.x - x) + Math.abs(threshold.z - z) > 1, `${id} by a door`);
+  }
   const crowd = `populate woodtrees { in = core; use = k.tree; density = 0.2; }
   populate zlowtrees { in = core; use = k.lowtree; density = 0.2; }
   populate cats { in = core; use = k.cats; density = 0.05; }
