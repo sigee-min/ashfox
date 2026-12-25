@@ -407,9 +407,94 @@ pub struct RegionalInterior {
     pub props: Vec<RegionalProp>,
 }
 
+/// One isolated pattern per layer, with a complete mip chain.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct RegionalPropPage {
+    /// Colour array.
+    pub base: RegionalFileRef,
+    /// Packed surface values.
+    pub mr: RegionalFileRef,
+    /// Tangent normals.
+    pub normal: RegionalFileRef,
+    /// Physical edge in texels.
+    pub tile_px: u32,
+    /// Number of patterns.
+    pub layers: u32,
+}
+
+/// Region occupied by one repeat of an authored map.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RegionalPropLayer {
+    /// Array number.
+    pub page: usize,
+    /// Slice within the array.
+    pub layer: u32,
+    /// Width in texels.
+    pub width: u32,
+    /// Height in texels.
+    pub height: u32,
+}
+
+/// A range of triangles rigidly attached to one driver.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RegionalClusterRun {
+    /// GLB node carrying the mesh.
+    pub node: usize,
+    /// Primitive within the mesh.
+    pub primitive: usize,
+    /// First corner.
+    pub first: u32,
+    /// Number of corners.
+    pub count: u32,
+    /// Animated ancestor if this range moves.
+    pub driver: Option<usize>,
+}
+
+/// Exterior prop geometry shared by placements.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RegionalBatch {
+    /// Runs of the shared index buffer.
+    pub runs: Vec<RegionalClusterRun>,
+    /// One pattern per material, empty for structure surfaces.
+    pub surfaces: Vec<RegionalPropLayer>,
+}
+
+impl RegionalBatch {
+    fn check(&self, pages: &[RegionalPropPage]) -> Result<(), RegionalError> {
+        if self.runs.is_empty()
+            || self.runs.iter().any(|r| {
+                r.count == 0
+                    || r.first % 3 != 0
+                    || r.count % 3 != 0
+                    || r.first.checked_add(r.count).is_none()
+            })
+        {
+            return fail("invalid prop runs");
+        }
+        for surface in &self.surfaces {
+            if !pages.get(surface.page).is_some_and(|p| {
+                surface.layer < p.layers
+                    && surface.width > 0
+                    && surface.height > 0
+                    && p.tile_px % surface.width == 0
+                    && p.tile_px % surface.height == 0
+            }) {
+                return fail("prop surface does not fit its page");
+            }
+        }
+        Ok(())
+    }
+}
+
 /// What placements and flights share.
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 pub struct RegionalArchetype {
+    /// Shared exterior geometry if eligible.
+    pub batch: Option<RegionalBatch>,
     /// Stable id of the pack entry.
     pub id: String,
     /// Point of the files, in blocks of X and Z, that lands on the anchor of a placement.
@@ -511,6 +596,9 @@ pub struct RegionalHeader {
     pub scene: RegionalFileRef,
     /// The texture arrays of the ground, buildings and trees.
     pub arrays: RegionalArrays,
+    /// Repeat-safe prop texture pages.
+    #[serde(default)]
+    pub prop_pages: Vec<RegionalPropPage>,
     /// What can be placed.
     pub archetypes: Vec<RegionalArchetype>,
     /// Flocks over the world.
@@ -698,6 +786,14 @@ fn read_header(line: &str) -> Result<RegionalHeader, RegionalError> {
     }
     check_path(&header.scene.path)?;
     header.arrays.check()?;
+    for page in &header.prop_pages {
+        if !page.tile_px.is_power_of_two() || !(1..=255).contains(&page.layers) {
+            return fail("invalid prop page size");
+        }
+        for file in [&page.base, &page.mr, &page.normal] {
+            check_path(&file.path)?;
+        }
+    }
     for file in header.archetypes.iter().flat_map(|a| &a.files) {
         check_path(&file.path)?;
     }
@@ -712,6 +808,9 @@ fn read_header(line: &str) -> Result<RegionalHeader, RegionalError> {
     }
     for kind in &header.archetypes {
         kind.check_interior()?;
+        if let Some(batch) = &kind.batch {
+            batch.check(&header.prop_pages)?;
+        }
     }
     let insides = header.archetypes.iter().filter_map(|a| a.interior.as_ref());
     if insides.flat_map(|i| &i.props).any(|p| p.archetype >= kinds) {

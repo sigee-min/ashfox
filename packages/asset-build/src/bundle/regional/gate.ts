@@ -4,7 +4,11 @@
  */
 import { readFileSync } from 'node:fs';
 import { parseGlbContainer } from '@ashfox/engine-core/exports/atlas';
-import { checkRegionalGround, waitForMeshoptEncoder } from '@ashfox/engine-core/exports/regional';
+import {
+  checkRegionalGround,
+  regionalModelDraws,
+  waitForMeshoptEncoder,
+} from '@ashfox/engine-core/exports/regional';
 import type {
   RegionalDecoration,
   RegionalHeader,
@@ -109,17 +113,58 @@ const checkHeights = (name: string, section: Uint8Array, header: RegionalHeader)
   }
 };
 
-/**
- * Checks every model at once and returns the check of one tile. A tile draws its terrain and each
- * model part once, instanced; the buildings of `place` and residents are counted apart.
- */
+const modelDraws = (
+  { files, batch, behaviour, interior }: RegionalHeader['archetypes'][number],
+  read: (path: string) => Uint8Array,
+) => {
+  for (const { role, path } of files) {
+    if (role.endsWith('.glb') && role !== 'exterior.glb') readGlb(path, read(path));
+  }
+  const { path } = files.find(({ role }) => role === 'exterior.glb')!;
+  const bytes = read(path);
+  readGlb(path, bytes);
+  if (batch && (behaviour || interior?.rooms.length || interior?.shell || interior?.props.length))
+    return refuseWorld(`${path} cannot be batched`);
+  try {
+    const draws = regionalModelDraws(bytes, batch);
+    if (draws) return draws;
+  } catch {
+    return refuseWorld(`${path} has invalid model geometry`);
+  }
+  return refuseWorld(`${path} has inconsistent prop runs`);
+};
+
+const propDraws = (
+  parts: readonly ReturnType<typeof modelDraws>[],
+  entries: readonly (RegionalPlacement | RegionalDecoration)[],
+) => {
+  const groups = new Set<string>();
+  const split = new Set<string>();
+  const seen = new Set<number>();
+  let native = 0;
+  let web = 0;
+  for (const entry of entries) {
+    const { archetype } = entry;
+    const count = 'cells' in entry ? entry.cells.length : 1;
+    if (!count) continue;
+    const { instances, flat, groups: keys, relief } = parts[archetype]!;
+    for (const key of keys) {
+      if (relief.has(key) && (count > 1 || groups.has(key))) split.add(key);
+      groups.add(key);
+    }
+    // Native gathers the cells of each decoration. WebGL gathers all placements
+    // of a model across the tile but can split the relief parts by distance.
+    native += instances;
+    web += instances * Math.min(count, 2) - (seen.has(archetype) ? flat : 0);
+    seen.add(archetype);
+  }
+  return groups.size + Math.max(native, web + split.size);
+};
+
+/** Bound color submissions even without indirect or multi draw. Shared geometry
+ * bins draw once. Independent scenes can split per placement and per joint. */
 export const createWorldGate = (header: RegionalHeader, read: (path: string) => Uint8Array) => {
-  const parts = header.archetypes.map(({ files }) => {
-    const counts = files.map(({ role, path }) =>
-      role.endsWith('.glb') ? readGlb(path, read(path)).primitives.length : 0,
-    );
-    return counts[files.findIndex(({ role }) => role === 'exterior.glb')]!;
-  });
+  const parts = header.archetypes.map((model) => modelDraws(model, read));
   const reaches = header.archetypes.map(({ bounds: { min, max } }) =>
     Math.max(...[min[0], min[2], max[0], max[2]].map(Math.abs)),
   );
@@ -140,10 +185,10 @@ export const createWorldGate = (header: RegionalHeader, read: (path: string) => 
     const scatter = placements.filter(
       ({ id, archetype }) => !id.startsWith('lot:') && !header.archetypes[archetype]!.behaviour,
     );
-    const models = new Set(
-      [...scatter, ...list<RegionalDecoration>('decoration')].map(({ archetype }) => archetype),
-    );
-    const draws = [...models].reduce((sum, model) => sum + parts[model]!, terrain);
+    const closing = Number(Object.values(tile.closing).some((side) => side.count > 0));
+    const draws =
+      terrain + closing + propDraws(parts, [...scatter, ...list<RegionalDecoration>('decoration')]);
+
     if (draws > MAX_TILE_DRAWS) {
       refuseWorld(`${name} draws ${draws} times without buildings and residents`);
     }

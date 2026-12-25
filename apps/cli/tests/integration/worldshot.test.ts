@@ -126,20 +126,17 @@ const run = async (root: string): Promise<void> => {
 
   // A limit passed by, here the draws of one tile: exit 3, and no pointer is named or moved. The
   // workspace is what the showcase build compiles, the file is what an author builds.
-  const names = [...Array(17).keys()];
-  const crowded: Record<string, string> = {
-    '.ashfoxworkspace': workspace('kit', ...names.map((n) => `p${n}`)),
-    'assets/worlds/kit.ashfox': `${KIT.slice(0, -1)} ${names
-      .map((n) => `export prop p${n} = "./p${n}.ashfox";`)
-      .join(' ')} }`,
+  // Fourteen ordered glass placements plus ground, water and the open sides make 17 draws.
+  const crowded = {
+    '.ashfoxworkspace': workspace('kit', 'pane'),
+    'assets/worlds/kit.ashfox': `${KIT.slice(0, -1)} export prop pane = "./pane.ashfox"; }`,
+    'assets/worlds/pane.ashfox': `ashfox 1 structure pane {
+      import "std/structure/block/solids" as solids; size = (1b, 1b, 1b);
+      palette { one = solids.block_glass; } set { at = (0b, 0b, 0b); block = one; } }`,
     'assets/worlds/coves.ashfox': `${UNSEEN.slice(0, -1)} zone camp { on = ground; scale = small;
       density = 0.4; size = (24b, 24b); at = (16b, 16b); frame = terrain; }
-      ${names.map((n) => `populate p${n} { in = camp; use = k.p${n}; count = 1; }`).join(' ')} }`,
+      populate panes { in = camp; use = k.pane; count = 14; } }`,
   };
-  for (const n of names)
-    crowded[`assets/worlds/p${n}.ashfox`] = `ashfox 1 structure p${n} {
-      import "std/structure/block/solids" as solids; size = (1b, 1b, 1b);
-      palette { one = solids.block_oak_planks; } set { at = (0b, 0b, 0b); block = one; } }`;
   const build = async (target: string) => {
     const out = await runCliAsync(['build', target, '--json']);
     return { status: out.status, ...JSON.parse(String(out.stdout)) };

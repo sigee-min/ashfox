@@ -2,7 +2,7 @@
 //! and all are sampled as blocks are, repeated and nearest when magnified.
 
 use crate::regional::source::RegionalSource;
-use ashfox_bevy_foundation::regional::{RegionalArrays, RegionalTextureArray};
+use ashfox_bevy_foundation::regional::{RegionalArrays, RegionalPropPage, RegionalTextureArray};
 use ashfox_bevy_look::layers::AshfoxLayerArrays;
 use bevy::asset::{Assets, Handle, RenderAssetUsages};
 use bevy::image::{
@@ -18,6 +18,7 @@ pub(crate) type ArrayFiles = Vec<Vec<Vec<u8>>>;
 pub(crate) async fn read_arrays(
     source: RegionalSource,
     arrays: RegionalArrays,
+    pages: Vec<RegionalPropPage>,
 ) -> Result<ArrayFiles, String> {
     let mut read = Vec::with_capacity(2);
     for array in std::iter::once(&arrays.terrain).chain(&arrays.archetype) {
@@ -26,6 +27,16 @@ pub(crate) async fn read_arrays(
             let bytes = source.file(file).await?;
             array
                 .check_file(&bytes)
+                .map_err(|e| format!("{}: {e}", file.path))?;
+            files.push(bytes);
+        }
+        read.push(files);
+    }
+    for page in pages {
+        let mut files = Vec::new();
+        for file in [&page.base, &page.mr, &page.normal] {
+            let bytes = source.file(file).await?;
+            page.check_file(&bytes)
                 .map_err(|e| format!("{}: {e}", file.path))?;
             files.push(bytes);
         }

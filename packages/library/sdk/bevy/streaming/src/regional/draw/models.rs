@@ -7,6 +7,8 @@
 //! entity each: one hidden template per kind is dressed once, and a tile gathers its plants of a
 //! kind into one mesh for each part the template shows.
 
+use super::cluster_shape::{self, Shape};
+use super::clusters::ClusterAssets;
 use super::look::AshfoxRegionalLook;
 use super::maps::{MapAssets, MapFiles, read_maps};
 use super::playback::{Clip, Timing};
@@ -37,7 +39,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
 /// The bytes of a model and of its textures.
-type ModelFiles = (Vec<u8>, Vec<MapFiles>, Option<Timing>);
+type ModelFiles = (Vec<u8>, Vec<MapFiles>, Option<Timing>, Option<Shape>);
 
 enum Model {
     /// The files on their way and the path they will be handed to Bevy under.
@@ -76,6 +78,7 @@ impl Dress {
 #[derive(Default)]
 pub(crate) struct Models {
     models: HashMap<usize, Model>,
+    shapes: HashMap<usize, Shape>,
     /// The `interior.glb` of the buildings near the eye, by archetype.
     insides: HashMap<usize, Model>,
     templates: HashMap<usize, Template>,
@@ -100,6 +103,7 @@ async fn read_model(
     source: RegionalSource,
     file: RegionalFileRef,
     maps: Vec<RegionalMaps>,
+    batch: Option<ashfox_bevy_foundation::regional::RegionalBatch>,
 ) -> Result<ModelFiles, String> {
     let bytes = source.file(&file).await?;
     let maps = read_maps(source, maps).await?;
@@ -110,7 +114,10 @@ async fn read_model(
         })
         .await?;
     let timing = Timing::read(&glb.bytes);
-    Ok((glb.bytes, maps, timing))
+    let shape = batch
+        .map(|b| cluster_shape::decode(&glb.bytes, &b).ok_or("invalid prop cluster ranges"))
+        .transpose()?;
+    Ok((glb.bytes, maps, timing, shape))
 }
 
 /// Starts on one GLB of an archetype, to be handed to Bevy under `name`.
@@ -130,7 +137,10 @@ fn start(
         bytes: file.bytes,
         sha256: file.sha256.clone(),
     };
-    let read = read_model(source.clone(), file, maps.to_vec());
+    let batch = archetype
+        .filter(|_| role == "exterior.glb")
+        .and_then(|a| a.batch.clone());
+    let read = read_model(source.clone(), file, maps.to_vec(), batch);
     // Bevy can reuse an in-flight request by path even after its last handle was dropped.
     static NEXT: AtomicU64 = AtomicU64::new(0);
     let owner = NEXT.fetch_add(1, Ordering::Relaxed);
@@ -261,7 +271,10 @@ impl Models {
         for (&at, model) in self.models.iter_mut().chain(&mut self.insides) {
             match model {
                 Model::Reading(task, path) => match block_on(poll_once(task)) {
-                    Some(Ok((bytes, maps, timing))) => {
+                    Some(Ok((bytes, maps, timing, shape))) => {
+                        if let Some(shape) = shape {
+                            self.shapes.insert(at, shape);
+                        }
                         let path = std::mem::take(path);
                         memory.insert_asset(PathBuf::from(&path), Path::new(&path), bytes);
                         let file = server.load(format!("embedded://{path}"));
@@ -445,7 +458,7 @@ pub(crate) fn raise_models(
     mut state: ResMut<AshfoxRegionalState>,
     uploads: Res<Uploads>,
     mut shapes: ResMut<Assets<Mesh>>,
-    mut maps: MapAssets,
+    (mut maps, mut cluster_assets): (MapAssets, ClusterAssets),
     mut graphs: Option<ResMut<Assets<AnimationGraph>>>,
 ) {
     let state = &mut *state;
@@ -463,11 +476,23 @@ pub(crate) fn raise_models(
         if picture.surfaces().is_none() {
             continue;
         }
+        for (at, shape) in picture.models.shapes.drain() {
+            picture
+                .clusters
+                .add(at, shape, &mut cluster_assets, &mut shapes);
+        }
         let look = Dress {
             key: scenes.look.key.clone(),
             arrays: picture.arrays.clone(),
         };
-        for (key, tile) in raise(picture, &mut commands, &scenes, &look, &mut shapes) {
+        for (key, tile) in raise(
+            picture,
+            &mut commands,
+            &scenes,
+            &look,
+            &mut shapes,
+            &mut cluster_assets,
+        ) {
             uploads.wait((serial, key), tile);
         }
     }
@@ -480,6 +505,7 @@ fn raise(
     scenes: &Scenes,
     look: &Dress,
     shapes: &mut Assets<Mesh>,
+    assets: &mut ClusterAssets,
 ) -> Vec<(TileKey, Waiting)> {
     let mut complete: Vec<TileKey> = Vec::new();
     for (&key, tile) in &mut picture.raising {
@@ -496,11 +522,15 @@ fn raise(
         }
         let mut grown = true;
         for &(at, _) in &tile.plants {
-            grown &= picture.models.template(at, commands, scenes, look);
+            grown &= picture.clusters.contains(at)
+                || picture.models.template(at, commands, scenes, look);
         }
         if !grown {
             continue;
         }
+        picture
+            .clusters
+            .prepare(key, tile, assets, picture.arrays.as_ref());
         for (at, place, id) in tile.wanted.drain(..) {
             let Some(Some(model)) = picture.models.get(at) else {
                 continue;

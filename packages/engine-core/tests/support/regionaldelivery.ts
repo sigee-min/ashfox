@@ -116,7 +116,12 @@ export const cube = (side: number) => {
 };
 /** The hearth of a hall is one model and the rest of its furniture another. */
 const propOf = async (file: string) => cube(file.includes('fireplace') ? 2 : 1);
-const kinds = { encode, propOf, archetypeOf: async () => ({ structure: built }) };
+const beacon = structureOf('a/beacon.ashfox');
+const kinds = {
+  encode,
+  propOf,
+  archetypeOf: async (id: string) => ({ structure: id.startsWith('kit.post') ? beacon : built }),
+};
 /** Four workers whose results arrive out of order; they die after `jobs`. */
 export const poolOf = (jobs: number) => (context: delivery.RegionalContext) => {
   let taken = 0;

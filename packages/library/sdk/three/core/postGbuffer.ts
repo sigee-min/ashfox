@@ -92,6 +92,17 @@ const isGridAtlas = (meta: TerrainArrayMeta | undefined): meta is GridAtlasMeta 
     isPositiveFinite(meta.layerCount),
   );
 
+/** Geometry supplied by the source material has to deform the depth and
+ * velocity proxy as well. The binding lives as long as that material. */
+const geometryPrograms = new WeakMap<THREE.Material, (proxy: THREE.ShaderMaterial) => void>();
+
+export const bindGbufferProgram = (
+  source: THREE.Material,
+  apply: (proxy: THREE.ShaderMaterial) => void,
+): void => {
+  geometryPrograms.set(source, apply);
+};
+
 /** Layer mode: 0 = none, 1 = ashfoxAtlasLayer, 2 = scatter grid, 3 = uv1.y * 255, 4 = ashfoxLayer. */
 const resolveLayerMode = (
   geometry: THREE.BufferGeometry,
@@ -665,6 +676,7 @@ export class PostGbufferPass {
       if (ref) mat.uniforms.uEntityWetExposure!.value = ref.value;
       mat.uniformsNeedUpdate = true;
     };
+    geometryPrograms.get(source)?.(mat);
     variants.byKey.set(key, mat);
     return mat;
   }

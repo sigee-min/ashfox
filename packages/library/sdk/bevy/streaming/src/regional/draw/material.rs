@@ -181,9 +181,9 @@ pub(crate) fn water_material() -> AshfoxWaterMaterial {
 pub(crate) fn sync_surfaces(
     registry: Option<Res<AshfoxLookRegistry>>,
     look: Res<AshfoxRegionalLook>,
-    weather: Option<Res<AshfoxWetnessState>>,
-    time: Option<Res<Time>>,
+    (weather, time): (Option<Res<AshfoxWetnessState>>, Option<Res<Time>>),
     terrain: Option<ResMut<Assets<RegionalTerrainMaterial>>>,
+    clusters: Option<ResMut<Assets<super::clusters::ClusterMaterial>>>,
     water: Option<ResMut<Assets<AshfoxWaterMaterial>>>,
     state: Res<crate::regional::plugin::AshfoxRegionalState>,
 ) {
@@ -194,6 +194,16 @@ pub(crate) fn sync_surfaces(
     };
     let seconds = time.map_or(0.0, |t| t.elapsed_secs());
     let weather = weather.map_or_else(AshfoxWetnessState::default, |w| *w);
+    if let Some(mut materials) = clusters {
+        for (_, material) in materials.iter_mut() {
+            material.base.extension.layers.glow_gain = plan.emissive.stage_gain;
+            material
+                .base
+                .extension
+                .params
+                .apply_state(plan, weather, seconds);
+        }
+    }
     if let Some(mut materials) = terrain
         && let Some(mut material) = materials.get_mut(&surfaces.terrain)
     {

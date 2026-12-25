@@ -12,6 +12,7 @@ import {
   type RegionalArrayName,
   type RegionalFileRef,
   type RegionalMaps,
+  type RegionalPropPage,
   type RegionalTextureArray,
 } from '../../spec/regionalIndex';
 import type { ThreeKtx2Reader, ThreeKtx2Transcoder } from './adapter';
@@ -90,14 +91,17 @@ export const createRegionalTextures = (
   const read = async (
     ref: RegionalFileRef,
     srgb: boolean,
-    array?: RegionalTextureArray,
+    array?: RegionalTextureArray | RegionalPropPage,
     lifetime = signal,
     own?: THREE.Texture[],
   ) => {
     const bytes = await source.file(ref, lifetime);
     lifetime.throwIfAborted();
     if (array) checkRegionalArrayFile(bytes, array, ref.path);
-    const texture = await reader.read(bytes, { srgb, layers: array?.layers.length });
+    const texture = await reader.read(bytes, {
+      srgb,
+      layers: typeof array?.layers === 'number' ? array.layers : array?.layers.length,
+    });
     if (lifetime.aborted) {
       texture.dispose();
       lifetime.throwIfAborted();
@@ -107,7 +111,24 @@ export const createRegionalTextures = (
     return texture;
   };
 
+  const pages = new Map<number, Promise<PropTextures>>();
+  const loadPage = async (index: number): Promise<PropTextures> => {
+    const page = source.index.header.propPages![index]!;
+    const [base, mr, normal] = await Promise.all(
+      [page.base, page.mr, page.normal].map((ref, i) => read(ref, i === 0, page)),
+    );
+    return { base: base!, mr: mr!, normal: normal!, layers: page.layers, size: page.tilePx };
+  };
+
   return {
+    page(index: number) {
+      let page = pages.get(index);
+      if (!page) {
+        page = loadPage(index);
+        pages.set(index, page);
+      }
+      return page;
+    },
     /** Readies the arrays of the header for the materials that are bound against `root`. */
     async arrays(root: THREE.Object3D): Promise<void> {
       const entries = Object.entries(source.index.header.arrays) as [
@@ -145,5 +166,13 @@ export const createRegionalTextures = (
     },
   };
 };
+
+export interface PropTextures {
+  readonly base: THREE.Texture;
+  readonly mr: THREE.Texture;
+  readonly normal: THREE.Texture;
+  readonly size: number;
+  readonly layers: number;
+}
 
 export type RegionalTextures = ReturnType<typeof createRegionalTextures>;

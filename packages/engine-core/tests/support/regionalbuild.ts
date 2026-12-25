@@ -85,7 +85,9 @@ export const workspace = (check: 'inputs' | 'files') =>
         assert.deepEqual([uv.componentType, uv.normalized], [5123, true], `${id} has float UVs`);
       }
     }
-    assert.ok(header.arrays.archetype && header.archetypes.some((a) => a.maps?.length), 'maps');
+    const lamp = header.archetypes.find((a) => a.id === 'kit.lamp')!;
+    assert.ok(header.arrays.archetype && lamp.batch?.surfaces.length && !lamp.maps);
+    for (const { page } of lamp.batch.surfaces) assert.ok(header.propPages?.[page]);
     // Every placed tree is drawn by an archetype that still has its leaves.
     const kind = header.archetypes.findIndex(({ id }) => id === 'kit.tree');
     const standing = [...tiles.values()]

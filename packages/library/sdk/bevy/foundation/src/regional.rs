@@ -12,10 +12,11 @@ pub use arrays::{RegionalArrays, RegionalGlow, RegionalLayer, RegionalMaps, Regi
 pub use index::{
     Box16, OpeningKind, REGIONAL_INDEX_FILE, REGIONAL_INDEX_FORMAT,
     REGIONAL_INTERIOR_HYSTERESIS_METERS, REGIONAL_INTERIOR_LOAD_METERS, RegionalArchetype,
-    RegionalArchetypeFile, RegionalBounds, RegionalBox, RegionalClosing, RegionalDecoration,
-    RegionalDrawRange, RegionalError, RegionalExtent, RegionalFileRef, RegionalFlight,
-    RegionalHeader, RegionalIndex, RegionalInterior, RegionalLight, RegionalLightWhen,
-    RegionalPlacement, RegionalPoint, RegionalProp, RegionalRange, RegionalTileRecord, RoomEmitter,
+    RegionalArchetypeFile, RegionalBatch, RegionalBounds, RegionalBox, RegionalClosing,
+    RegionalClusterRun, RegionalDecoration, RegionalDrawRange, RegionalError, RegionalExtent,
+    RegionalFileRef, RegionalFlight, RegionalHeader, RegionalIndex, RegionalInterior,
+    RegionalLight, RegionalLightWhen, RegionalPlacement, RegionalPoint, RegionalProp,
+    RegionalPropLayer, RegionalPropPage, RegionalRange, RegionalTileRecord, RoomEmitter,
     RoomOpeningRecord, RoomSupport, RoomSurface, RoomWall, StructureRoomRecord, TileKey,
     read_regional_index,
 };

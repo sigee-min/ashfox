@@ -39,7 +39,7 @@ pub(super) fn bounds(mesh: &Mesh, scale: Vec3) -> (MeshTag, Aabb) {
 }
 
 /// The closing walls of each side that has some, with the step along X and Z to its neighbour.
-pub(crate) type Walls = Vec<([i32; 2], Mesh)>;
+pub(crate) type Walls = Option<(Vec<([i32; 2], usize)>, Mesh)>;
 
 /// The meshes of one tile.
 pub(crate) struct TileMeshes {
@@ -234,21 +234,23 @@ fn split(mesh: Mesh, closing: &RegionalClosing) -> Result<(Mesh, Walls), String>
     let body = (all.len() as u64).checked_sub(walls);
     let mut at = body.ok_or_else(|| bad("closing walls outgrow the ground"))? as usize;
     if walls == 0 {
-        return Ok((mesh, Vec::new()));
+        return Ok((mesh, None));
     }
     let part = |run: &[u32]| cut(&mesh, run).ok_or_else(|| bad("the ground cannot be split"));
     let ground = part(&all[..at])?;
     let mut sides = Vec::new();
+    let mut walls = part(&all[at..])?;
+    walls.asset_usage |= RenderAssetUsages::MAIN_WORLD;
     for (range, step) in closing.sides() {
         if range.count > 0 {
             if range.first as usize != at {
                 return Err(bad("closing walls do not end the ground"));
             }
-            sides.push((step, part(&all[at..at + range.count as usize])?));
+            sides.push((step, range.count as usize));
             at += range.count as usize;
         }
     }
-    Ok((ground, sides))
+    Ok((ground, Some((sides, walls))))
 }
 
 /// Reads the mesh section. The level gives the horizontal grid step.
@@ -265,7 +267,7 @@ pub(crate) fn read_meshes(
         origin: vector(&node["translation"], 0.0),
         scale,
         terrain: None,
-        closing: Vec::new(),
+        closing: None,
         water: None,
         plants: Vec::new(),
     };

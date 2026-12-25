@@ -52,6 +52,7 @@ pub(crate) struct WorldPicture {
     /// Tiles on screen.
     pub(crate) shown: HashSet<TileKey>,
     pub(crate) models: Models,
+    pub(super) clusters: super::clusters::Clusters,
     pub(crate) raising: HashMap<TileKey, Raising>,
     /// Who moves on the shown tiles.
     pub(crate) actors: Actors,
@@ -96,7 +97,11 @@ pub(crate) fn open_surfaces(
                 water: assets.water.add(water_material()),
             });
             let arrays = open.index.header.arrays.clone();
-            let read = read_arrays(open.source.clone(), arrays);
+            let read = read_arrays(
+                open.source.clone(),
+                arrays,
+                open.index.header.prop_pages.clone(),
+            );
             picture.reading = Some(IoTaskPool::get().spawn(read));
         }
         let reading = picture.reading.as_mut();
@@ -124,10 +129,23 @@ fn dress(
         .iter()
         .map(|f| decode_array(f, supported, &mut assets.images));
     let ground = arrays.next().ok_or("a world has a ground array")??;
-    picture.arrays = match (&header.arrays.archetype, arrays.next()) {
-        (Some(record), Some(images)) => Some(layer_arrays(record, images?)),
-        _ => None,
-    };
+    if let Some(record) = &header.arrays.archetype {
+        picture.arrays = Some(layer_arrays(
+            record,
+            arrays.next().ok_or("missing archetype textures")??,
+        ));
+    }
+    for page in &header.prop_pages {
+        let [base, mr, normal] = arrays.next().ok_or("missing prop textures")??;
+        picture.clusters.pages.push(AshfoxLayerArrays {
+            base,
+            mr,
+            normal,
+            uv_scale: 1. / page.tile_px as f32,
+            glow_from: 0,
+            dry: Default::default(),
+        });
+    }
     let terrain = terrain_material(&header.arrays.terrain, header.block_meters, ground);
     if let Some(surfaces) = &picture.surfaces {
         let _ = assets.terrain.insert(surfaces.terrain.id(), terrain);
@@ -202,6 +220,7 @@ pub(crate) fn draw_tiles(
     uploads: Res<Uploads>,
     mut state: ResMut<AshfoxRegionalState>,
     mut meshes: ResMut<Assets<Mesh>>,
+    mut buffers: ResMut<Assets<bevy::render::storage::ShaderBuffer>>,
 ) {
     let anchor = origin.anchor_cell();
     let state = &mut *state;
@@ -213,6 +232,7 @@ pub(crate) fn draw_tiles(
             anchor,
             &uploads,
             &mut meshes,
+            &mut buffers,
         );
     }
     for (serial, key) in uploads.take() {
@@ -232,12 +252,14 @@ fn follow(
     anchor: GridCell,
     uploads: &Uploads,
     meshes: &mut Assets<Mesh>,
+    buffers: &mut Assets<bevy::render::storage::ShaderBuffer>,
 ) {
     let draw = &mut open.picture;
     for key in &open.step.release {
         uploads.forget((open.serial, *key));
         draw.shown.remove(key);
         draw.raising.remove(key);
+        draw.clusters.release(key);
         draw.origins.remove(key);
     }
     for &key in &open.step.upload {
@@ -266,12 +288,12 @@ fn follow(
             let material = MeshMaterial3d(surfaces.terrain.clone());
             commands.spawn((Mesh3d(mesh), bounds, material, ChildOf(root)));
         }
-        for ([dx, dz], mesh) in picture.closing {
+        if let Some((sides, mesh)) = picture.closing {
+            let against = Closing::new(key, sides, &mesh);
             let bounds = super::mesh::bounds(&mesh, picture.scale);
             let mesh = meshes.add(mesh);
             assets.meshes.push(mesh.id());
             let material = MeshMaterial3d(surfaces.terrain.clone());
-            let against = Closing(TileKey::new(key.level, key.x + dx, key.z + dz));
             let walls = (
                 Mesh3d(mesh),
                 bounds,
@@ -299,10 +321,13 @@ fn follow(
             draw.models
                 .request(&open.source, &header.archetypes, p.archetype);
             let anchor = anchor_of(header, p, picture.origin);
-            let id = header.archetypes[p.archetype]
-                .interior
-                .as_ref()
-                .map(|_| p.id.clone());
+            let model = &header.archetypes[p.archetype];
+            let id = (model.interior.is_some()
+                || model
+                    .batch
+                    .as_ref()
+                    .is_some_and(|b| b.runs.iter().any(|r| r.driver.is_some())))
+            .then(|| p.id.clone());
             (p.archetype, stand(header, p.archetype, anchor, p.turn), id)
         });
         let wanted = wanted.collect();
@@ -340,6 +365,10 @@ fn follow(
     }
     for key in &open.step.hide {
         draw.shown.remove(key);
+        draw.clusters.hide(key, commands);
+    }
+    for key in &open.step.show {
+        draw.clusters.show(key, commands, &draw.models, buffers);
     }
     draw.shown.extend(&open.step.show);
     for (keys, visibility) in [
