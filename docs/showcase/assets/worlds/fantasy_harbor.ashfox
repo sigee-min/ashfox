@@ -40,16 +40,14 @@ world fantasy_harbor {
   place beacon { in = town; use = harbor.lighthouse; count = 1; front = cape; }
 
   populate piers { along = quay; use = harbor.jetty; count = 1; support = shore; }
-  populate parapet { in = town; use = harbor.parapet; count = 1; support = shore; }
   populate sail { along = quay; use = harbor.sailing_boat; count = 1; support = water; }
+  populate wharf_skiff { along = quay; use = harbor.skiff; count = 1; support = water; }
   populate freight { along = quay; use = harbor.freight_cart; count = 2; }
   populate banners { along = market; use = harbor.shop_banner; count = 3; }
   populate signal { along = cape; use = harbor.mast_flag; count = 1; }
   populate beacon_lamps { along = cape; use = country.lantern; count = 2; }
   populate market_sacks { along = market; use = country.sacks; spacing = 7b; }
-  populate crates { in = town; use = country.crate; count = 10; support = shore; }
-  populate barrels { in = town; use = country.barrel; count = 10; }
-  populate sacks { in = town; use = country.sacks; count = 6; }
+  populate wharf_sacks { along = west_end; use = country.sacks; count = 2; }
   populate flowers { in = town; use = country.flowers; count = 40; }
   populate orchard { in = town; use = harbor.orchard; count = 5; }
   populate maples { in = town; use = harbor.maple; count = 3; }
@@ -62,8 +60,6 @@ world fantasy_harbor {
   // Small boats ride in deep water off the pier head; the brig is at anchor in the bay.
   zone west_bay { on = ground; scale = small; density = paths.woodland; size = (16b, 16b); at = (-43b, 62b); frame = terrain; }
   populate west_bay_skiff { in = west_bay; use = harbor.skiff; count = 1; support = water; }
-  zone wharf { on = ground; scale = small; density = paths.woodland; size = (16b, 16b); at = (-15b, 51b); frame = terrain; }
-  populate wharf_skiff { in = wharf; use = harbor.skiff; count = 1; support = water; }
   zone east_bay { on = ground; scale = small; density = paths.woodland; size = (16b, 16b); at = (11b, 58b); frame = terrain; }
   populate east_bay_skiff { in = east_bay; use = harbor.skiff; count = 1; support = water; }
   zone bay { on = ground; scale = small; density = paths.woodland; size = (32b, 16b); at = (-8b, 92b); frame = terrain; }

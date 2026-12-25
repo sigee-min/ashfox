@@ -103,6 +103,12 @@ module edges {
     item light { use = light; weight = 1; }
   }
 
+  export edge lane_lights {
+    at = [verge]; side = alternate; spacing = (20b, 24b);
+    order = even; attach = ground; clear = 1b;
+    item lantern { use = country.lantern; weight = 1; }
+  }
+
   export edge quay_lights {
     at = [curb]; side = land; spacing = (12b, 16b);
     order = even; attach = ground; clear = 1b;

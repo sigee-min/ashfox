@@ -5,6 +5,8 @@ module harbor {
 
   import "std/world/surface/paths" as paths;
   import "std/world/surface/masonry" as paving;
+  import "std/world/prop/garden" as garden;
+  import "std/world/prop/countryside" as country;
   import "std/world/prop/edges" as edges;
   import "std/asset/civil/bridge_arch" as masonry;
 
@@ -23,13 +25,36 @@ module harbor {
     attach = wall; from = top; reach = (1b, 3b); clear = 1b;
     item stone { use = wall_block; weight = 1; }
   }
+  export edge front_gardens {
+    at = [lot]; side = both; density = 1; order = even; attach = ground; clear = 1b;
+    post = wall_block;
+    item hedge { use = garden.hedge; weight = 3; }
+    item flowers { use = garden.bed; weight = 1; }
+  }
+  export edge promenade {
+    at = [curb]; side = both; spacing = (3b, 4b); order = even; attach = ground; clear = 0b;
+    item bench { use = country.bench; weight = 1; }
+    item flowers { use = garden.bed; weight = 2; }
+  }
+  export edge stoops {
+    at = [wall_foot]; side = both; density = 0.32; group = (2, 3);
+    order = mixed; attach = ground; clear = 0b;
+    item flowers { use = garden.bed; weight = 6; }
+    item bench { use = country.bench; weight = 1; }
+  }
+  export edge unloading {
+    at = [curb]; side = water; spacing = (7b, 10b);
+    order = even; attach = ground; clear = 1b;
+    item barrel { use = country.barrel; weight = 1; }
+    item crate { use = country.crate; weight = 2; }
+  }
   export square landing {
-    field = paths.stone_quay;
-    ring promenade { width = 2b; surface = paving.flags; edges = edges.seats; opening = 3b; }
+    field = paths.stone_quay; outside = [unloading, edges.beds];
+    ring walk { width = 2b; surface = paving.flags; edges = promenade; opening = 3b; }
   }
   export square market {
-    field = paths.stone_quay; outside = edges.seats;
-    ring stalls { width = 1b; surface = paving.flags; edges = edges.cargo; opening = 3b; }
+    field = paths.stone_quay; outside = [edges.seats, edges.beds, unloading];
+    ring stalls { width = 1b; surface = paving.flags; edges = [promenade, edges.cargo]; opening = 3b; }
   }
   export street quayside {
     width = 5b; bend = 5b; grade = 0.25; headroom = 4b;
@@ -37,7 +62,8 @@ module harbor {
     junction = paths.stone_quay; crossing = paving.flags;
     stair = paving.flags; bridge = paving.deck; threshold = paving.flags;
     sidewalk { width = 2b; surface = paths.paved_street; curb = paving.kerb; rise = 0b; }
-    edges = [edges.quay_lights, edges.cargo, quay_wall, edges.vines];
+    edges = [edges.quay_lights, unloading, edges.waterfront, quay_wall, edges.vines, stoops];
+    lot_edge = front_gardens;
     steps { landing = (4b, 7b); jag = 0b; bank = paving.foundation; }
     end { square = landing; size = (7b, 7b); }
   }
@@ -76,7 +102,6 @@ module harbor {
   export prop skiff = "../../structures/harbor/sea_skiff.ashfox";
   export prop brig = "../../structures/harbor/trade_brig.ashfox";
   export prop jetty = "../../structures/harbor/harbor_pier.ashfox";
-  export prop parapet = "../../structures/harbor/quay_parapet.ashfox";
   export prop orchard = "../../structures/harbor/harbor_orchard_tree.ashfox";
   export prop maple = "../../structures/harbor/harbor_blossom_maple.ashfox";
 

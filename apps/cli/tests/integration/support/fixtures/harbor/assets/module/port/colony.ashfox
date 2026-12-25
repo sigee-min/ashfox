@@ -1,5 +1,7 @@
 ashfox 1
 module colony {
+  import "std/world/prop/edges" as edges;
+  import "std/world/prop/countryside" as country;
   import "std/structure/orbital/crust" as ground;
   import "./basin.ashfox" as rock;
   import "./drift.ashfox" as drift;
@@ -67,17 +69,26 @@ module colony {
     at = [verge, corner]; side = alternate; spacing = (8b, 10b); order = even; attach = ground; clear = 1b;
     item light { use = lamp; weight = 1; }
   }
+  export edge salt_gardens {
+    at = [lot]; side = both; spacing = (4b, 6b); order = even; attach = ground; clear = 1b;
+    item sprout { use = sprig; weight = 1; }
+  }
+  export edge rest {
+    at = [curb]; side = both; spacing = (3b, 5b); order = even; attach = ground; clear = 0b;
+    item seat { use = country.bench; weight = 1; }
+    item sprout { use = sprig; weight = 2; }
+  }
   export edge stockpiles {
-    at = [verge, corner]; side = alternate; spacing = (8b, 9b); order = mixed; attach = ground; clear = 1b;
+    at = [curb]; side = both; spacing = (3b, 5b); order = mixed; attach = ground; clear = 1b;
     item salt { use = heap; weight = 1; }
   }
   export square pad { field = deck; }
   export square apron {
-    field = deck; outside = lights;
-    ring rim { width = 1b; surface = track; }
+    field = deck; outside = [lights, edges.cargo];
+    ring rim { width = 1b; surface = track; edges = rest; opening = 3b; }
   }
   export square loading {
-    field = deck; outside = lights;
+    field = deck; outside = [lights, edges.cargo];
     ring rim { width = 1b; surface = track; edges = stockpiles; opening = 4b; }
   }
   export street dock {
@@ -85,7 +96,8 @@ module colony {
     setback = (1b, 3b); shore_limit = 0b; shore_wish = 2b; turn_cost = 6b; span = 24b;
     junction = deck; crossing = deck; stair = deck; bridge = track; threshold = deck;
     sidewalk { width = 1b; surface = deck; curb = track; rise = 0b; }
-    edges = signals;
+    edges = [signals, edges.waterfront, edges.quay_lights];
+    lot_edge = salt_gardens;
     steps { landing = (4b, 8b); jag = 0b; bank = cliffs; }
     end { square = pad; size = (7b, 7b); }
   }
@@ -94,7 +106,8 @@ module colony {
     setback = (1b, 2b); shore_limit = 1b; shore_wish = 4b; turn_cost = 2b; span = 24b;
     junction = deck; crossing = deck; stair = deck; bridge = track; threshold = deck;
     verge { width = 1b; surface = flats; }
-    edges = lights;
+    edges = edges.lane_lights;
+    lot_edge = salt_gardens;
     steps { landing = (2b, 4b); jag = 1b; bank = cliffs; }
     end { square = pad; size = (5b, 5b); }
   }
@@ -103,7 +116,8 @@ module colony {
     setback = (1b, 3b); shore_limit = 1b; shore_wish = 6b; turn_cost = 4b; span = 24b;
     junction = deck; crossing = deck; stair = deck; bridge = track; threshold = deck;
     verge { width = 2b; surface = salt_shore; }
-    edges = [lights, stockpiles];
+    edges = [lights, edges.avenue];
+    lot_edge = edges.trim;
     steps { landing = (3b, 6b); jag = 0b; bank = cliffs; }
     end { square = pad; size = (5b, 5b); }
   }
