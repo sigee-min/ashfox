@@ -14,7 +14,7 @@ import {
   applySoundDefaults,
   bindVoiceBank,
   checkSoundSequenceCount,
-  findBank,
+  localBanks,
   sharedBanks,
   type BankLookup,
   isSoundDecimal,
@@ -38,10 +38,17 @@ const relativePath = assetImportResolver(
 );
 
 const indexSoundUnit = (unit: SoundSourceUnit) => ({
+  banks: localBanks(unit.banks),
   imports: new Map(unit.imports.map((item) => [item.alias, item])),
   voice: new Map(unit.voices.map((item) => [item.id, item])),
   sequence: new Map(unit.sequences.map((item) => [item.id, item])),
 });
+
+export interface SoundModuleCache {
+  readonly soundUnits: Map<string, SoundSourceUnit>;
+  readonly soundIndexes: Map<string, ReturnType<typeof indexSoundUnit>>;
+  readonly defaultBanks: Map<string, BankLookup>;
+}
 
 interface SoundGraphState {
   readonly indexes: Map<string, ReturnType<typeof indexSoundUnit>>;
@@ -56,7 +63,7 @@ interface SoundGraphState {
   readonly usedDecls: Set<string>;
   readonly collectedVoices: Map<string, Record<string, unknown>>;
   readonly usedVoiceIds: Set<string>;
-  shared: BankLookup;
+  shared?: BankLookup;
 }
 
 const visitSoundUnit = (state: SoundGraphState, filePath: string): void => {
@@ -70,7 +77,7 @@ const visitSoundUnit = (state: SoundGraphState, filePath: string): void => {
     }
     for (const dep of unit.imports) visitSoundUnit(state, relativePath(filePath, dep, state.files));
     state.units.set(filePath, unit);
-    state.indexes.set(filePath, indexSoundUnit(unit));
+    if (!state.indexes.has(filePath)) state.indexes.set(filePath, indexSoundUnit(unit));
     // A bank any declared voice names keeps its import, whether or not this entry plays it.
     for (const { value } of unit.voices) {
       const source = value.source as { readonly material?: unknown; readonly texture?: unknown };
@@ -88,20 +95,27 @@ const bankLookup =
     const [alias, id, extra] = name.split('.', 3);
     if (extra !== undefined) return undefined;
     if (id === undefined)
-      return findBank(state.units.get(owner)!.banks, kind, name)?.value ?? state.shared(kind, name);
+      return state.indexes.get(owner)!.banks(kind, name) ?? state.shared?.(kind, name);
     const imp = state.indexes.get(owner)!.imports.get(alias!);
     if (!imp) throw new Error(`${owner}: sound.unknown-import: Unknown import ref "${name}"`);
     recordImportUse(state.usedImports, owner, imp.alias);
-    const target = state.units.get(relativePath(owner, imp, state.files))!;
-    return findBank(target.banks, kind, id)?.value;
+    const target = state.indexes.get(relativePath(owner, imp, state.files))!;
+    return target.banks(kind, id);
   };
 
 /** The sound bank modules the standard index hands to every sound. */
-const visitDefaultBanks = (state: SoundGraphState): void => {
+const visitDefaultBanks = (state: SoundGraphState, cache?: SoundModuleCache): void => {
   if (!state.files.has(INDEX_PATH)) return;
   const paths = defaultPaths((path) => state.files.get(path)?.source, 'sound');
   for (const path of paths) visitSoundUnit(state, path);
-  state.shared = sharedBanks(paths.map((file) => ({ file, banks: state.units.get(file)!.banks })));
+  const key = JSON.stringify(paths);
+  state.shared = cache?.defaultBanks.get(key);
+  if (!state.shared) {
+    state.shared = sharedBanks(
+      paths.map((file) => ({ file, banks: state.units.get(file)!.banks })),
+    );
+    cache?.defaultBanks.set(key, state.shared);
+  }
 };
 
 const isRefValue = (v: unknown): v is { readonly $ref: string } =>
@@ -388,17 +402,17 @@ const checkSoundHygiene = (state: SoundGraphState): void => {
   }
 };
 
-export const prepareSoundGraph = (
-  parsed: SoundGraphState['parsed'],
+export const prepareDirectorySound = (
   files: SoundGraphState['files'],
   entryPath: string,
+  cache?: SoundModuleCache,
 ) => {
   const state: SoundGraphState = {
     files,
-    parsed,
+    parsed: cache?.soundUnits,
     entryPath,
     units: new Map(),
-    indexes: new Map(),
+    indexes: cache?.soundIndexes ?? new Map(),
     scopes: new Map(),
     resolvedDesigns: new Map(),
     depth: new ImportDepth(
@@ -409,10 +423,9 @@ export const prepareSoundGraph = (
     usedDecls: new Set(),
     collectedVoices: new Map(),
     usedVoiceIds: new Set(),
-    shared: sharedBanks([]),
   };
   visitSoundUnit(state, entryPath);
-  visitDefaultBanks(state);
+  visitDefaultBanks(state, cache);
   state.resolvedDesigns = resolveCrossModuleSoundDesigns(
     state.units,
     relativePath,
@@ -439,8 +452,6 @@ export const prepareSoundGraph = (
     soundPaths: [...state.units.keys()],
   };
 };
-
-export const prepareDirectorySound = prepareSoundGraph.bind(null, undefined);
 
 export const compilePreparedSound = (
   prepared: Pick<ReturnType<typeof prepareDirectorySound>, 'unit' | 'recipe' | 'soundPaths'>,

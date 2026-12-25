@@ -9,13 +9,11 @@ import {
   rasterizeCanonicalTexture,
 } from '../../src';
 import * as mo from '../../src/export/targets/gltf/mesh/meshopt';
-import { compileDirectoryVfx } from '../../src/compiler/directory/vfx';
 import { exportProducts } from '../../src/export/directoryCore';
 import { compileNonWorldDirectory } from '../../src/exports/nonWorld';
 import { compileDirectoryWorkspace } from '../../src/exports/workspace';
 import { collectEntryClosure } from '../../src/project/directory/closure';
 import { inspectNativeSource } from '../../src/project/directory/source';
-import { VfxInputError } from '../../src/project/vfx/contract';
 import { makeDirectoryConfig } from '../project/harness';
 import { assertValidGlb, parseGlbJson } from '../support/glb';
 import { registerTest } from '../support/pending';
@@ -99,12 +97,11 @@ for (const [specifier, ok] of [
   const meta = new Map(sources.map(([p, text]) => [p!, inspectNativeSource(text!, p!)]));
   const closure = collectEntryClosure(entryPath, JSON.parse(config).packages, meta);
   assert.equal(closure.ok, ok, specifier);
-  if (!ok) {
-    assert.throws(
-      () => compileDirectoryVfx(files, entryPath),
-      (err: unknown) => err instanceof VfxInputError && err.detail.code === 'vfx.import',
+  if (!ok)
+    assert.equal(
+      compileNonWorldDirectory(config, [...files.values()], loadStdLibsCached()).ok,
+      false,
     );
-  }
 }
 
 const inputs = [

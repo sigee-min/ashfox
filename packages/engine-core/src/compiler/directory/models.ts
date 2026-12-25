@@ -26,6 +26,7 @@ import {
   workspaceFailures,
   type SourceFailure,
 } from '../../project/source/failure';
+import { parseAssetSource } from '../../project/program/asset/parse';
 import { isStdLibraryLogicalPath } from '../../project/stdlib/resolve';
 import type { AuthoredAssetWorkspace, WorkspaceEntrySelector } from '../../project/workspace';
 import {
@@ -42,7 +43,11 @@ import { createLookDesignReader, createPresetLookResolver, resolveLook } from '.
 import { compileWorkspaceCandidate } from '../program/asset/compile';
 import { previewCamera, type ModelResources } from './cameraLookup';
 import {
+  readTopKind,
+  readUnit,
   buildModuleAliasMap,
+  type PreparedAssetModules,
+  type StructureCache,
   collectHookModuleClosure,
   entryKey,
   resolveCachedImport,
@@ -341,6 +346,18 @@ const prepareModelWorkspace = (
   };
 };
 
+export const prepareAssetModules = (
+  files: readonly DirectoryFile[],
+  cache: StructureCache,
+): PreparedAssetModules =>
+  files.flatMap(({ source, path }) => {
+    // Metadata may already be on disk. Leave unrelated modules cold on a partial rebuild.
+    if (!source.includes('grain') || readTopKind(path, source, cache.topKinds) !== 'module')
+      return [];
+    const parsed = readUnit(cache.assetUnits, parseAssetSource, source, path);
+    return parsed.unit?.declarations.some((d) => d.kind === 'grain') ? [parsed] : [];
+  });
+
 export const prepareDirectoryModelGraph = (
   config: DirectoryWorkspace,
   files: readonly DirectoryFile[],
@@ -390,7 +407,9 @@ export const compileModels = (
     filesByPath,
     output,
   );
-  const checked = compileWorkspaceCandidate(workspace);
+  const checked = compileWorkspaceCandidate(workspace, (source, path) =>
+    readUnit(resources.cache?.assetUnits, parseAssetSource, source, path),
+  );
   if (!checked.ok) return { ok: false, diagnostics: workspaceFailures(checked.diagnostics) };
   const { filesByPath: expFiles, originPaths, damageStates } = expanded;
   const modelSources = new Map(expanded.modelEntries.map((e) => [entryKey(e.entry), e.path]));

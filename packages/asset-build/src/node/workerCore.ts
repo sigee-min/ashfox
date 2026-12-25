@@ -3,6 +3,8 @@ import { compileSoundRecipe, type SoundProduct } from '@ashfox/audio-core';
 import type {
   AshfoxSettingsOverride,
   DirectoryFile,
+  PreparedVfxEntry,
+  PreparedAssetModules,
   GlbPerformanceMetrics,
   ModelDamageStateMeta,
   StructureAuditReport,
@@ -42,6 +44,7 @@ export type BuildSoundTaskInput = {
 
 interface SnapshotTaskBase {
   readonly configuration: string;
+  readonly assetModules?: PreparedAssetModules;
   readonly files: readonly DirectoryFile[];
 }
 
@@ -61,7 +64,11 @@ export type NonWorldWorkerTaskInput =
       readonly settings?: AshfoxSettingsOverride;
     })
   | (TargetTaskBase & { readonly kind: 'build-model'; readonly damageState?: ModelDamageStateMeta })
-  | (TargetTaskBase & { readonly kind: 'build-vfx' });
+  | {
+      readonly kind: 'build-vfx';
+      readonly prepared: PreparedVfxEntry;
+      readonly targets: readonly TargetExportSpec[];
+    };
 
 export interface BuildWorldTaskInput extends TargetTaskBase {
   readonly kind: 'build-world';

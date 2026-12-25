@@ -14,6 +14,7 @@ import { parseHooksSource } from '../../hooks/parse';
 import { collectUsedHookAliases } from '../../hooks/resolve';
 import type {
   AshfoxAssignStmt,
+  AshfoxTopDecl,
   AshfoxBlock,
   AshfoxExpr,
   AshfoxNamedBlock,
@@ -334,6 +335,14 @@ const buildStructureUnit = (
 
 export const parseStructureSource = (source: string, file: string): StructureSourceUnit => {
   const top = parseAshfoxTop(source, file, ['structure', 'module'], failAst);
+  return lowerStructureSource(source, file, top);
+};
+
+export const lowerStructureSource = (
+  source: string,
+  file: string,
+  top: AshfoxTopDecl & { readonly kind: 'structure' | 'module' },
+): StructureSourceUnit => {
   const draft = createStructureDraft(file, top.kind);
   SourceFailureError.readStatements(top.block.statements, (stmt) => readTopMember(stmt, draft));
   collectStructureDesigns(top.block.statements, draft);

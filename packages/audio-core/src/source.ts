@@ -21,9 +21,9 @@ import { readRecipe } from './read';
 import {
   bindVoiceBank,
   findBank,
+  localBanks,
   isBankKind,
   parseBank,
-  sharedBanks,
   type BankLookup,
   type SoundBankDecl,
 } from './banks';
@@ -492,11 +492,7 @@ export const checkSoundSequenceCount = (unit: SoundSourceUnit): void => {
   }
 };
 
-export const parseSoundDocument = (
-  source: string,
-  file = 'sound.ashfox',
-  shared: BankLookup = sharedBanks([]),
-) => {
+export const parseSoundDocument = (source: string, file = 'sound.ashfox', shared?: BankLookup) => {
   const unit = parseSoundUnit(source, file);
   if (unit.kind !== 'sound') throw new Error(`${file}: expected sound declaration`);
   checkSoundSequenceCount(unit);
@@ -511,8 +507,7 @@ export const parseSoundDocument = (
         throw new Error(m);
       },
     );
-    const lookup: BankLookup = (kind, name) =>
-      findBank(unit.banks, kind, name)?.value ?? shared(kind, name);
+    const lookup = localBanks(unit.banks, shared);
     const { raw } = input;
     const bound = (raw.voices as Record<string, unknown>[]).map((v) => bindVoiceBank(v, lookup));
     const scoring = lookup('scoring', String(raw.profile));

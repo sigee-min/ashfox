@@ -17,6 +17,7 @@ import {
 import { withWorkspaceLimits, type WorkspaceLimits, type WorkspaceLimitsOverride } from './limits';
 import {
   createWorkspaceSourceParseCache,
+  type AssetSourceReader,
   makeIndexes,
   parseWorkspaceSource,
   parseWorkspaceSources,
@@ -43,6 +44,7 @@ const failure = <T>(diagnostics: readonly WorkspaceDiagnostic[]): WorkspaceReadR
 export const prepareCompilationSnapshot = (
   input: unknown,
   options: ResolveWorkspaceEntryOptions = {},
+  readAsset?: AssetSourceReader,
 ): WorkspaceReadResult<WorkspaceCompilationSnapshot> => {
   let limits: WorkspaceLimits;
   try {
@@ -58,7 +60,7 @@ export const prepareCompilationSnapshot = (
   try {
     const workspace = localWorkspace(input, limits);
     const indexes = makeIndexes(workspace);
-    const cache = createWorkspaceSourceParseCache();
+    const cache = createWorkspaceSourceParseCache(readAsset);
     const workspaceHash = computeWorkspaceHash(workspace);
     return { ok: true, value: Object.freeze({ workspace, workspaceHash, limits, indexes, cache }) };
   } catch (error) {

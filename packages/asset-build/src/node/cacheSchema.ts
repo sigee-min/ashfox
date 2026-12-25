@@ -64,6 +64,10 @@ const sourceMetadata = record({
   outputs: array(cacheShape.output),
   defaultImports: optional(recordOf(array(text))),
   surfaceImports: optional(array(text)),
+  fixtureIds: optional(array(text)),
+  growthRecords: optional(
+    array(record({ kind: literal('trees', 'natural'), id: text, tags: array(text) })),
+  ),
   needsStructureDesigns: optional(boolean),
   variantIds: optional(array(text)),
 });
@@ -72,7 +76,8 @@ const validSourceMetadata = (value: unknown): value is NativeSourceMetadata => {
   if (!sourceMetadata(value)) return false;
   if (value.variantIds !== undefined && value.kind !== 'model') return false;
   if (value.needsStructureDesigns !== undefined && value.kind !== 'structure') return false;
-  if (value.surfaceImports && value.kind !== 'module') return false;
+  if ((value.surfaceImports || value.fixtureIds || value.growthRecords) && value.kind !== 'module')
+    return false;
   if (value.kind === 'module') return value.outputs.length === 0;
   validateAssetDeclarations(value.kind, value.outputs, [], value.id);
   return true;

@@ -25,10 +25,12 @@ import {
   readTopKind,
   readUnit,
   type FilesByPath,
+  type PreparedAssetModules,
 } from './units';
 
 export interface WorkspaceModuleSource {
   readonly configuration: string;
+  readonly assetModules?: PreparedAssetModules;
   readonly files: readonly DirectoryFile[];
   readonly virtualLibraries: ReadonlyMap<string, string>;
   readonly evaluateStructureAudit: StructureAuditEvaluator;
@@ -59,7 +61,7 @@ const compilerOf = (source: WorkspaceModuleSource, filesByPath: FilesByPath) => 
   const config = readDirectoryWorkspace(source.configuration);
   const packages = withStandardAssets(config.packages, filesByPath.keys());
   const { blocks } = resolveSettings(config.settings, source.settings);
-  const cache = createStructureCache();
+  const cache = createStructureCache(source.assetModules);
   const kindOf = (path: string) =>
     readTopKind(path, filesByPath.get(path)?.source ?? '', cache.topKinds);
   const modules = new Map<string, PropModule>();

@@ -16,6 +16,7 @@ import { lowerOutputsStmt, type RawDeclaredOutput } from '../directory/declarati
 import { lowerPreviewFromBlock, type RawDeclaredPreview } from '../directory/previewDecl';
 import type {
   AshfoxAssignStmt,
+  AshfoxTopDecl,
   AshfoxBareStmt,
   AshfoxExpr,
   AshfoxNamedBlock,
@@ -403,6 +404,13 @@ const needsDirectoryGraph = (acc: CollectedVfx, paletteRef: string | null): bool
 
 const readVfxSource = (source: string, file: string): VfxSourceUnit => {
   const top = parseAshfoxTop(source, file, ['vfx', 'module'], failVfx, 'vfx or module top block');
+  return lowerVfxSource(file, top);
+};
+
+export const lowerVfxSource = (
+  file: string,
+  top: AshfoxTopDecl & { readonly kind: 'vfx' | 'module' },
+): VfxSourceUnit => {
   const acc = collectVfxStatements(top.block.statements, file);
   const env: VfxParamEnv = acc.params;
   let props = new Map<string, AshfoxExpr>();

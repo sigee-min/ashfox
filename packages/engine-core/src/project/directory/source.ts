@@ -7,10 +7,11 @@ import { type RawDeclaredOutput } from './declarations';
 import { parseAssetSource } from '../program/asset/parse';
 import type { AssetSourceUnit } from '../program/asset/contract';
 import { modelVariantId } from '../program/asset/variants';
+import { parseAshfoxProgram } from '../program/syntax/blockParser';
 import { programTopKind } from '../program/syntax/lex';
-import { parseSpriteSource } from '../sprite/source';
-import { parseStructureSource } from '../structure/parse';
-import { parseVfxSource } from '../vfx/source';
+import { lowerSpriteSource, parseSpriteSource } from '../sprite/source';
+import { lowerStructureSource, parseStructureSource } from '../structure/parse';
+import { lowerVfxSource, parseVfxSource } from '../vfx/source';
 import { parseWorldIntent, readWorldPackImports } from '../world/intent';
 import { assertWellFormedSourceText } from '../workspace/path';
 import { parseFailureError } from '../source/failure';
@@ -59,8 +60,6 @@ const structure = (input: SourceInput) =>
 const sound = (input: SourceInput) => read(input, parseSoundUnit, input.cache?.soundUnits);
 const vfx = (input: SourceInput) => read(input, parseVfxSource, input.cache?.vfxUnits);
 
-const moduleReaders = [sprite, structure, sound, vfx] as const;
-
 const parsePackModule = ({ source, file }: SourceInput): NativeSourceMetadata | null => {
   const pack = readWorldPackImports(source, file);
   if (!pack) return null;
@@ -70,10 +69,24 @@ const parsePackModule = ({ source, file }: SourceInput): NativeSourceMetadata | 
 };
 
 const parseAnyModule = (input: SourceInput): NativeSourceMetadata | null => {
-  for (const attempt of moduleReaders) {
+  const { source, file, cache } = input;
+  const parsed = parseAshfoxProgram(source, file);
+  const top =
+    !parsed.diagnostics.length && parsed.file?.top.kind === 'module'
+      ? { ...parsed.file.top, kind: 'module' as const }
+      : undefined;
+  const readers = top
+    ? [
+        () => read(input, () => lowerSpriteSource(source, file, top), cache?.spriteUnits),
+        () => read(input, () => lowerStructureSource(source, file, top), cache?.structureUnits),
+        () => sound(input),
+        () => read(input, () => lowerVfxSource(file, top), cache?.vfxUnits),
+      ]
+    : [() => sound(input)];
+  for (const attempt of readers) {
     let unit;
     try {
-      unit = attempt(input);
+      unit = attempt();
     } catch {
       // A module header alone does not identify its grammar.
       continue;
@@ -176,8 +189,12 @@ const inspectWorldRecords = (meta: NativeSourceMetadata, file: string, source: s
   });
 };
 /** Project discovery also follows implicit standard-library dependencies. */
-export const inspectNativeSource = (source: string, file: string): NativeSourceMetadata => {
-  const meta = inspectLayoutSource(source, file);
+export const inspectNativeSource = (
+  source: string,
+  file: string,
+  cache?: NativeSourceCache,
+): NativeSourceMetadata => {
+  const meta = inspectLayoutSource(source, file, cache);
   if (meta.kind === 'module' && /\b(?:world_fixture|tree_species|natural_family)\b/.test(source))
     return inspectWorldRecords(meta, file, source);
   if (file === INDEX_PATH)

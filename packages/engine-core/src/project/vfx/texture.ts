@@ -19,6 +19,7 @@ import { asNumber, asPaletteRole, asSize, failVfx, type VfxParamEnv } from './ex
 /** One `resource <name> : texture | <other texture>` declaration and its module params. */
 export interface VfxTextureSource {
   readonly block: AshfoxNamedBlock;
+  readonly resolved?: VfxTextureCache;
   readonly file: string;
   readonly params: Readonly<Record<string, AshfoxExpr>>;
 }
@@ -64,13 +65,21 @@ export const readVfxTextureBody = (decl: AshfoxNamedBlock, file: string) => {
     else if (stmt.blockKind === 'params' && !stmt.name && !params) params = stmt;
     else failVfx(file, stmt.span, 'one params block', stmt.blockKind);
   }
-  return {
+  const body = {
     params: uniqueAssigns(params?.block.statements ?? [], file),
     steps: uniqueAssigns(rest, file),
   };
+  bodies.set(decl, body);
+  return body;
 };
 
+// Parsing validates declarations even when unused. Keep that projection with the immutable AST.
+const bodies = new WeakMap<AshfoxNamedBlock, ReturnType<typeof readVfxTextureBody>>();
+export type VfxTextureCache = WeakMap<AshfoxNamedBlock, FlatTexture>;
+
 interface FlatTexture {
+  readonly depth: number;
+  readonly programs: Map<string, VfxSampleProgram>;
   readonly name: string;
   readonly params: ReadonlyMap<string, number>;
   readonly steps: readonly AshfoxAssignStmt[];
@@ -86,7 +95,9 @@ const flattenTexture = (
   if (found === 'deferred') return null;
   if (!found) return failVfx(site.file, site.span, 'known texture name', site.ref);
   const { block, file } = found;
-  const body = readVfxTextureBody(block, file);
+  const cached = found.resolved?.get(block);
+  if (cached && depth + cached.depth <= MAX_BASE_DEPTH) return cached;
+  const body = bodies.get(block)!;
   const env = new Map(Object.entries(found.params));
   let base: FlatTexture | null = null;
   if (block.typeRef !== 'texture') {
@@ -106,13 +117,17 @@ const flattenTexture = (
     }
     params.set(path, asNumber(value, file, env));
   }
-  return {
+  const result = {
+    depth: base ? base.depth + 1 : 0,
+    programs: new Map<string, VfxSampleProgram>(),
     name: block.name!,
     params,
     steps: base ? base.steps : body.steps,
     file: base ? base.file : file,
     span: base ? base.span : block.span,
   };
+  found.resolved?.set(block, result);
+  return result;
 };
 
 interface Lowering {
@@ -253,12 +268,19 @@ export const lowerVfxTexture = (
     }
   }
   const [width, height] = props.has('size') ? asSize(props.get('size')!, file, env) : [64, 64];
+  const tintRole = props.has('tint') ? asPaletteRole(props.get('tint')!, file, env) : undefined;
+  const key = [...values.values()].map((v) => (Object.is(v, -0) ? '-0' : String(v))).join(',');
+  let program = texture.programs.get(key);
+  if (!program) {
+    program = lowerProgram(texture, values);
+    texture.programs.set(key, program);
+  }
   return {
     name: texture.name,
     width,
     height,
     blendMode,
-    ...(props.has('tint') ? { tintRole: asPaletteRole(props.get('tint')!, file, env) } : {}),
-    program: lowerProgram(texture, values),
+    ...(tintRole && { tintRole }),
+    program,
   };
 };

@@ -19,6 +19,7 @@ export const runBuildWorldTask = async (
     settings: task.settings,
     configuration: task.configuration,
     files: task.files,
+    assetModules: task.assetModules,
     virtualLibraries: loadBundledStdLibrary(),
     entryPath,
     evaluateStructureAudit: evaluateStructureQuality,

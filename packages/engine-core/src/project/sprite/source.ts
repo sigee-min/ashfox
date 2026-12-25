@@ -8,6 +8,7 @@ import { lowerOutputsStmt, type RawDeclaredOutput } from '../directory/declarati
 import { lowerPreviewFromBlock, type RawDeclaredPreview } from '../directory/previewDecl';
 import type {
   AshfoxAssignStmt,
+  AshfoxTopDecl,
   AshfoxBlock,
   AshfoxExpr,
   AshfoxNamedBlock,
@@ -477,6 +478,14 @@ const collectSpriteDesigns = (
 /** Native `ashfox 1` syntax for sprites and reusable sprite modules. */
 export const parseSpriteSource = (source: string, file: string): SpriteSourceUnit => {
   const top = parseAshfoxTop(source, file, ['sprite', 'module'], failSyntax);
+  return lowerSpriteSource(source, file, top);
+};
+
+export const lowerSpriteSource = (
+  source: string,
+  file: string,
+  top: AshfoxTopDecl & { readonly kind: 'sprite' | 'module' },
+): SpriteSourceUnit => {
   const kind: 'sprite' | 'module' = top.kind === 'sprite' ? 'sprite' : 'module';
   const layers: Record<string, unknown>[] = [];
   const members: ParsedMembers = {

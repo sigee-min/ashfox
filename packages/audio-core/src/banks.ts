@@ -161,6 +161,11 @@ export const findBank = <K extends BankKind>(
   banks.find((bank) => bank.kind === kind && bank.id === name) as
     (SoundBankDecl & { readonly value: BankData[K] }) | undefined;
 
+export const localBanks =
+  (banks: readonly SoundBankDecl[], shared?: BankLookup): BankLookup =>
+  (kind, name) =>
+    findBank(banks, kind, name)?.value ?? shared?.(kind, name);
+
 const SOURCE_BANKS: Readonly<Record<string, readonly [string, BankKind]>> = {
   material: ['material', 'modal'],
   granular: ['texture', 'grain'],
