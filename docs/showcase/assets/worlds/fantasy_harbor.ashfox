@@ -19,28 +19,32 @@ world fantasy_harbor {
   terrain ground { preset = landscape.harbor_coast; size = (256m, 256m); }
 
   zone town { on = ground; walk_width = 2; walk_surface = paths.country_lane; scale = medium; density = paths.town; loops = 0; size = (156b, 144b); at = (-4b, -2b); frame = terrain; }
-  plaza market { in = town; size = (15b, 11b); at = (22b, 12b); frame = terrain; tolerance = 6b; style = harbor.market; links = [quay]; }
-  plaza west_end { in = town; size = (7b, 7b); at = (-18b, 22b); frame = terrain; tolerance = 8b; style = harbor.landing; }
-  plaza east_end { in = town; size = (7b, 7b); at = (34b, 22b); frame = terrain; tolerance = 8b; style = harbor.landing; }
+  plaza market { in = town; size = (15b, 11b); at = (35b, 16b); frame = terrain; tolerance = 6b; style = harbor.market; }
+  plaza west_end { in = town; size = (7b, 7b); at = (-30b, 16b); frame = terrain; tolerance = 8b; style = harbor.landing; }
   plaza hill_top { in = town; size = (9b, 9b); at = (-12b, -36b); frame = terrain; tolerance = 8b; style = paths.yard; }
   plaza mill_green { in = town; size = (7b, 7b); at = (-72b, 6b); frame = terrain; tolerance = 10b; style = paths.clearing; }
   plaza cape { in = town; size = (7b, 7b); at = (45b, 54b); frame = terrain; tolerance = 8b; style = paths.clearing; }
-  path quay { in = town; rank = central; from = west_end; to = east_end; street = harbor.quayside; surface = paths.stone_quay; }
+  path quay { in = town; rank = central; from = west_end; to = market; street = harbor.quayside; surface = paths.stone_quay; }
   path hill_street { in = town; rank = local; from = market; to = hill_top; street = paths.hill_alley; surface = paths.paved_street; }
   path mill_lane { in = town; rank = local; from = west_end; to = mill_green; street = paths.lane; surface = paths.country_lane; }
-  path cape_road { in = town; rank = access; from = east_end; to = cape; street = paths.forest_trail; surface = paths.country_lane; }
+  path cape_road { in = town; rank = access; from = market; to = cape; street = paths.forest_trail; surface = paths.country_lane; }
 
-  place inn { in = town; use = harbor.inn; count = 1; }
+  place inn { in = town; use = harbor.inn; count = 1; front = quay; }
   place chandler { in = town; use = harbor.chandler; count = 1; front = quay; }
+  place quay_homes { in = town; use = [harbor.red, harbor.blue, harbor.terra]; count = 5; front = quay; }
   place stalls { in = town; use = [harbor.stall_red, harbor.stall_gold]; count = 3; front = market; }
   place warehouses { in = town; use = harbor.warehouse; count = 2; }
   place watch { in = town; use = harbor.watchhall; count = 1; front = hill_top; }
-  place hill_homes { in = town; use = [harbor.red, harbor.blue, harbor.terra]; count = 8; front = hill_street; }
-  place mill_homes { in = town; use = [harbor.terra, harbor.red]; count = 4; front = mill_lane; }
+  place hill_homes { in = town; use = [harbor.red, harbor.blue, harbor.terra]; count = 9; front = hill_street; }
+  place mill_homes { in = town; use = [harbor.terra, harbor.red]; count = 5; front = mill_lane; }
   place beacon { in = town; use = harbor.lighthouse; count = 1; front = cape; }
 
   populate piers { along = quay; use = harbor.jetty; count = 1; support = shore; }
   populate parapet { in = town; use = harbor.parapet; count = 1; support = shore; }
+  populate sail { along = quay; use = harbor.sailing_boat; count = 1; support = water; }
+  populate freight { along = quay; use = harbor.freight_cart; count = 2; }
+  populate banners { along = market; use = harbor.shop_banner; count = 3; }
+  populate signal { along = cape; use = harbor.mast_flag; count = 1; }
   populate beacon_lamps { along = cape; use = country.lantern; count = 2; }
   populate market_sacks { along = market; use = country.sacks; spacing = 7b; }
   populate crates { in = town; use = country.crate; count = 10; support = shore; }

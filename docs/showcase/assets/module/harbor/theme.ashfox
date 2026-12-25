@@ -6,10 +6,22 @@ module harbor {
   import "std/world/surface/paths" as paths;
   import "std/world/surface/masonry" as paving;
   import "std/world/prop/edges" as edges;
+  import "std/asset/civil/bridge_arch" as masonry;
 
+  export prop wall_block = masonry.abutment;
+  export prop sailing_boat = "std/asset/prop/sailing_boat";
+  export prop freight_cart = "std/asset/prop/freight_cart";
+  export prop shop_banner = "std/asset/prop/shop_banner";
+  export prop mast_flag = "std/asset/prop/mast_flag";
+
+  export edge quay_wall {
+    at = [drop]; side = water; density = 1; order = even;
+    attach = wall; from = top; reach = (1b, 3b); clear = 1b;
+    item stone { use = wall_block; weight = 1; }
+  }
   export square landing {
     field = paths.stone_quay;
-    ring rim { width = 1b; surface = paving.kerb; }
+    ring promenade { width = 2b; surface = paving.flags; edges = edges.seats; opening = 3b; }
   }
   export square market {
     field = paths.stone_quay; outside = edges.seats;
@@ -17,11 +29,11 @@ module harbor {
   }
   export street quayside {
     width = 5b; bend = 5b; grade = 0.25; headroom = 4b;
-    setback = (1b, 3b); shore_limit = 1b; shore_wish = 3b; turn_cost = 6b; span = 24b;
+    setback = (1b, 3b); shore_limit = 1b; shore_wish = 2b; turn_cost = 6b; span = 24b;
     junction = paths.stone_quay; crossing = paving.flags;
     stair = paving.flags; bridge = paving.deck; threshold = paving.flags;
     sidewalk { width = 2b; surface = paths.paved_street; curb = paving.kerb; rise = 0b; }
-    edges = [edges.quay_lights, edges.cargo, edges.waterfront, edges.vines];
+    edges = [edges.quay_lights, edges.cargo, quay_wall, edges.vines];
     steps { landing = (4b, 7b); jag = 0b; bank = paving.foundation; }
     end { square = landing; size = (7b, 7b); }
   }
