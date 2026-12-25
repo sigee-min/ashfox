@@ -227,13 +227,17 @@ export function collectAnchors(
   root.traverse((obj) => {
     const hook = (obj.userData as { ashfox?: { hook?: { kind?: string; id?: string } } })?.ashfox
       ?.hook;
-    if (hook?.kind === 'anchor' && hook.id) anchors[hook.id] = obj;
-    else if (obj.name.startsWith('anchor_')) anchors[obj.name.slice(7)] = obj;
+    if (hook?.kind !== 'anchor' || !hook.id) return;
+    if (anchors[hook.id])
+      throw new Error(
+        `ashfox: ${root.name || 'asset'} has ambiguous anchor "${hook.id}" on "${obj.name}".`,
+      );
+    anchors[hook.id] = obj;
   });
   for (const decl of hooks?.anchors ?? []) {
     if (!Object.hasOwn(anchors, decl.id)) {
       throw new Error(
-        `ashfox: ${root.name || 'asset'} has no GLB node "anchor_${decl.id}"; anchors resolve only from the exported GLB nodes`,
+        `ashfox: ${root.name || 'asset'} has no GLB anchor "${decl.id}"; anchors resolve only from the exported GLB nodes`,
       );
     }
   }

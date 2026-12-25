@@ -1,4 +1,5 @@
 import type * as THREE from 'three';
+import type { MotionPurpose } from '../../language/motion';
 import type { AshfoxGltfLoaderLike } from './adapter';
 import type {
   AshfoxSprite,
@@ -29,7 +30,7 @@ export type AshfoxActorLayer = 'base' | 'upper' | 'full';
 
 export type AshfoxCueAuthority = 'incoming';
 
-export type AshfoxActorMotionPurpose = 'stride' | 'action' | 'aim_rest' | 'aim';
+export type AshfoxActorMotionPurpose = MotionPurpose;
 
 export interface AshfoxPlayOptions {
   readonly layer?: AshfoxActorLayer;
