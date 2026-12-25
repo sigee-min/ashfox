@@ -14,24 +14,24 @@ world beacon_cove {
   terrain ground { preset = colony.cove; size = (192m, 192m); }
 
   zone station { on = ground; walk_width = 2; walk_surface = colony.track; scale = medium; density = colony.station; loops = 0; size = (156b, 112b); at = (0b, -8b); frame = terrain; }
-  plaza deck { in = station; size = (13b, 9b); at = (17b, 8b); frame = terrain; tolerance = 8b; style = colony.apron; }
+  plaza deck { in = station; size = (13b, 9b); at = (24b, -10b); frame = terrain; tolerance = 8b; style = colony.apron; }
   plaza west_dock { in = station; size = (7b, 7b); at = (-30b, 15b); frame = terrain; tolerance = 8b; style = colony.pad; }
   plaza east_dock { in = station; size = (7b, 7b); at = (28b, 15b); frame = terrain; tolerance = 8b; style = colony.pad; }
   plaza lookout { in = station; size = (7b, 7b); at = (44b, 2b); frame = terrain; tolerance = 8b; style = colony.pad; }
   plaza yard { in = station; size = (15b, 11b); at = (-36b, -10b); frame = terrain; tolerance = 8b; style = colony.loading; }
   plaza pan_end { in = station; size = (5b, 5b); at = (-70b, -10b); frame = terrain; tolerance = 8b; style = colony.pad; }
   plaza field_end { in = station; size = (5b, 5b); at = (-36b, -52b); frame = terrain; tolerance = 8b; style = colony.pad; }
-  path quay { in = station; rank = central; from = west_dock; to = east_dock; street = colony.dock; surface = colony.track; links = [deck]; }
+  path quay { in = station; rank = local; from = west_dock; to = east_dock; street = colony.dock; surface = colony.track; links = [deck]; }
   path beacon_walk { in = station; rank = access; from = east_dock; to = lookout; street = colony.service; surface = colony.track; }
-  path salt_street { in = station; rank = local; from = deck; to = yard; street = colony.service; surface = colony.track; }
+  path salt_street { in = station; rank = central; from = deck; to = yard; street = colony.haul; surface = colony.track; }
   path pan_road { in = station; rank = local; from = yard; to = pan_end; street = colony.haul; surface = colony.track; }
-  path field_road { in = station; rank = local; from = yard; to = field_end; street = colony.haul; surface = colony.track; }
+  path field_road { in = station; rank = local; from = yard; to = field_end; street = colony.service; surface = colony.track; }
 
   place loader { in = station; use = colony.loader; count = 1; front = quay; }
   place stores { in = station; use = colony.store; count = 2; front = yard; }
   place pans { in = station; use = [colony.brine_pan, colony.salt_pan]; count = 3; front = pan_road; }
   place field_pans { in = station; use = [colony.salt_pan, colony.brine_pan]; count = 5; front = field_road; }
-  place halls { in = station; use = colony.hall; count = 2; }
+  place halls { in = station; use = colony.hall; count = 3; front = salt_street; }
   place pump { in = station; use = colony.pump; count = 1; front = quay; support = shore; }
   place silos { in = station; use = colony.silo; count = 3; front = quay; }
   place beacon { in = station; use = colony.beacon; count = 1; front = lookout; }
