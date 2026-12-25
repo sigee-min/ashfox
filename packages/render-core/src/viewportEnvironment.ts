@@ -294,10 +294,12 @@ const createEnclosedRig = (
   renderer: THREE.WebGLRenderer,
   scene: THREE.Scene,
   atmosphere: THREE.Object3D,
-  sky: THREE.Object3D,
+  sky: THREE.Mesh,
   quality: LookQualityTier,
   look: ResolvedLook,
 ) => {
+  if (!(sky.material instanceof THREE.ShaderMaterial)) throw new Error('Missing sky shader');
+  const cloudEye: THREE.Vector3 = sky.material.uniforms.uCloudCamPos!.value;
   const output = new LookPostOutput(renderer, scene, quality);
   const filmGrade = atmosphereFromLook(look).grade;
   const shadowMaps = Math.max(1, renderer.capabilities.maxTextures - RESERVED_SAMPLERS);
@@ -327,6 +329,17 @@ const createEnclosedRig = (
     scene.add(grid);
     // The probes' diffuse stand-ins leave room for every shadow map at once.
     showLamps(subject.lights, 0, shadowMaps);
+    // LightProbeGrid freezes scene transforms. Each cube face must draw the sky from
+    // its probe's eye, independently of the view that first requested this bake.
+    const beforeSky = sky.onBeforeRender;
+    const skyPosition = sky.position.clone();
+    const viewer = cloudEye.clone();
+    sky.onBeforeRender = (...args) => {
+      args[2].getWorldPosition(cloudEye);
+      atmosphere.worldToLocal(sky.position.copy(cloudEye));
+      sky.updateMatrixWorld();
+      beforeSky.apply(sky, args);
+    };
     const skyShown = sky.visible;
     const background = scene.background;
     sky.visible = true;
@@ -337,6 +350,10 @@ const createEnclosedRig = (
         grid.bake(renderer, scene, { cubemapSize: 8, near: 0.05, far: 5000, bounces: 0 }),
       );
     } finally {
+      sky.onBeforeRender = beforeSky;
+      sky.position.copy(skyPosition);
+      sky.updateMatrixWorld();
+      cloudEye.copy(viewer);
       sky.visible = skyShown;
       scene.background = background;
       showLamps(subject.lights, 0, budget);
