@@ -209,7 +209,6 @@ const AUDIO_BROWSER_SCRIPT = `
 import * as THREE from 'three';
 import { encodeWav } from '../../../audio-core/src/wav';
 import { LPV_COS_C0, VOXEL_GI_MAX_RADIANCE, createVoxelGiBrick, encodeVoxelGiPayload, voxelGiCellIndex } from '../../../library/sdk/spec/voxelGi';
-import { worldChunkFile } from '../../../library/sdk/spec/worldManifest';
 import { createPhase2FrameController } from '../../../library/sdk/three/core/temporalCamera/frameBindings';
 import { createThreeVoxelGiPass } from '../../../library/sdk/three/core/voxelGi';
 import { dryWorld } from './gamewire';
@@ -838,7 +837,7 @@ export async function run(manifest: Record<string, unknown>) {
   const giPass = createThreeVoxelGiPass(giRenderer, 'balanced');
   const giCtrl = createPhase2FrameController({ root: giScene, renderer: giRenderer, tier: 'balanced' });
   giCtrl.registerVoxelGi(giPass);
-  const giPath = worldChunkFile(0, 0, 'gi');
+  const giPath = 'chunks/c_0_0.gi.bin';
   const giBytes = encodeVoxelGiPayload(0, 0, [createVoxelGiBrick(0, 0, 0, 1)]);
   let giReads = 0;
   const giCases: readonly [string, string | undefined, number | undefined, boolean][] = [

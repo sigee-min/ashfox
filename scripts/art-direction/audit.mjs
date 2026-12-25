@@ -141,7 +141,7 @@ const WORKSTREAM_RULES = [
     owner: 'E',
     ownerIssue: '#3507',
     patterns: [
-      /^packages\/library\/sdk\/spec\/(gameManifest|gameNested|worldManifest|worldWire|atlasMips)\.ts$/,
+      /^packages\/library\/sdk\/spec\/(gameManifest|gameNested|worldWire|atlasMips)\.ts$/,
       /^packages\/engine-core\/src\/sdk\/gameManifest\.ts$/,
       /^packages\/engine-core\/src\/textures\/atlas\//,
       /^packages\/engine-core\/src\/export\/targets\/gltf\/material\/(atlasPack|megaAtlas|textures)\.ts$/,

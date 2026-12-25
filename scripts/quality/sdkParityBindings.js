@@ -31,7 +31,7 @@ const requireViaTsRegister = (absPath) => {
 
 const loadSpecContract = () => {
   const { WORLD_LIGHT_BAKE } = requireViaTsRegister(
-    path.join(REPO_ROOT, 'packages/library/sdk/spec/worldManifest.ts'),
+    path.join(REPO_ROOT, 'packages/library/sdk/spec/lightBake.ts'),
   );
   return {
     lightBake: {

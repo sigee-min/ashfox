@@ -9,7 +9,7 @@
  * 2. Re-projects the generated `environment` block in
  *    `packages/library/sdk/spec/ambient.ts` from live `std` imports.
  * 3. Verifies that every required portable manifest binding owned by
- *    `packages/library/sdk/spec/worldManifest.ts` and every retained public
+ *    `packages/library/sdk/spec/lightBake.ts` and every retained public
  *    interface binding is emitted by the supported SDKs (`three`, `bevy`).
  */
 
