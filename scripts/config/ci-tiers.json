@@ -259,7 +259,7 @@
     "packages/engine-core/tests/project/sdkatmoterrain.test.ts": 60,
     "packages/engine-core/tests/project/sdkcrowdshadow.test.ts": 2,
     "packages/engine-core/tests/project/sdkhotreload.test.ts": 4,
-    "packages/engine-core/tests/project/sdkparity.test.ts": 27,
+    "packages/engine-core/tests/project/sdkparity.test.ts": 44,
     "packages/engine-core/tests/project/sdkruntime.test.ts": 10,
     "packages/engine-core/tests/project/sdkshader5x.test.ts": 3,
     "packages/engine-core/tests/project/sdksurface.test.ts": 81,

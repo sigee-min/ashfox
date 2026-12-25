@@ -346,6 +346,8 @@ const producerSubsets: [string, string][] = [];
       return `TS${d.code} ${file}: ${ts.flattenDiagnosticMessageText(d.messageText, ' ')}`;
     });
   assert.deepEqual(sdkErrs, [], 'emitted ashfox-three.ts and consumer failed strict typecheck');
+  // Only the virtual producers change. Reuse the real source files across strict checks.
+  let previous: ts.Program | undefined;
   for (const [label, extra] of [
     ['empty', {}],
     ['voxelGi', fxGi],
@@ -373,12 +375,12 @@ const producerSubsets: [string, string][] = [];
           const text = vFiles[path.resolve(f)];
           return text !== undefined
             ? ts.createSourceFile(f, text, lang)
-            : baseHost.getSourceFile(f, lang);
+            : (previous?.getSourceFile(f) ?? baseHost.getSourceFile(f, lang));
         },
       };
-      const prog = ts.createProgram([framePath, prodPath], tcOpts, host);
+      previous = ts.createProgram([framePath, prodPath], tcOpts, host, previous);
       const errs = ts
-        .getPreEmitDiagnostics(prog)
+        .getPreEmitDiagnostics(previous)
         .map((d) => `TS${d.code}: ${ts.flattenDiagnosticMessageText(d.messageText, ' ')}`);
       assert.deepEqual(errs, [], `producers.ts subset "${label}" failed typecheck`);
     });
