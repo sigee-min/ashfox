@@ -106,7 +106,13 @@ const emitters = (grid: StructureGrid, room: string): StructureRoomRecord['emitt
     .flatMap((interior) => interior.playable_meta.hooks)
     .flatMap((hook) =>
       hook.kind === 'toggle_light'
-        ? [{ id: hook.light_id, at: sixteenths(hook.position.map((v) => v * 16)) }]
+        ? [
+            {
+              id: hook.light_id,
+              defaultOn: hook.default_on,
+              at: sixteenths(hook.position.map((v) => v * 16)),
+            },
+          ]
         : [],
     );
 
@@ -232,19 +238,82 @@ const clip = (
   return { ...op, from, to };
 };
 
+/** A turning flight has one aperture per pair of rooms. Cells outside the actual cut
+ * remain opaque even within its rectangle. */
+const stairOpening = (id: string, beyond: string, cut: readonly IntVec3[]): RoomOpeningRecord => {
+  const y = cut[0]![1];
+  const x = cut.map((p) => p[0]);
+  const z = cut.map((p) => p[2]);
+  const from: IntVec3 = [Math.min(...x), y, Math.min(...z)];
+  const to: IntVec3 = [Math.max(...x), y, Math.max(...z)];
+  const open = new Set(cut.map((cell) => cell.join()));
+  const blockers: Box16[] = [];
+  for (let u = from[0]; u <= to[0]; u++) {
+    for (let v = from[2]; v <= to[2]; v++) {
+      const cell: IntVec3 = [u, y, v];
+      if (!open.has(cell.join())) blockers.push(cells(cell, cell));
+    }
+  }
+  return {
+    id,
+    kind: 'stair',
+    side: 'up',
+    outward: [0, 1, 0],
+    rect: cells(from, to),
+    clearArea: open.size * 256,
+    beyond,
+    transmits: true,
+    blockers,
+  };
+};
+
+const stairOpenings = (
+  grid: StructureGrid,
+  room: StructureRoomMeta,
+  link: (peer: StructureRoomMeta) => string,
+): RoomOpeningRecord[] => {
+  const { holds } = roomGrid(grid);
+  const above = grid.rooms.filter((other) => stacked(room, other));
+  const used = new Set<string>();
+  const result: RoomOpeningRecord[] = [];
+  for (const stair of grid.stairs ?? []) {
+    if (stair.yTo !== room.to[1] || (stair.inRoom && stair.inRoom !== room.name)) continue;
+    const cuts = new Map<StructureRoomMeta, IntVec3[]>();
+    for (const cell of stair.slabCuts) {
+      const [x, y, z] = cell;
+      if (used.has(cell.join()) || !inside(room, x, z) || holds(x, y, z) || holds(x, y + 1, z))
+        continue;
+      const peer = ownerAt(above, x, z);
+      if (!peer) continue;
+      used.add(cell.join());
+      const cut = cuts.get(peer) ?? [];
+      cut.push(cell);
+      cuts.set(peer, cut);
+    }
+    for (const [peer, cut] of cuts)
+      result.push(stairOpening(`${stair.id}_${peer.name}`, link(peer), cut));
+  }
+  return result;
+};
+
 export const resolveRoomGeometry = (grid: StructureGrid) => {
   const idOf = (room: StructureRoomMeta): string => {
     const floor = grid.floors.find((f) => f.y === room.from[1])?.name ?? `y${room.from[1]}`;
     return `${grid.id}/${floor}/${room.name}`;
   };
   const { rooms } = grid;
+  const adjacent = new Map(rooms.map((room) => [room.name, new Set<string>()]));
   const boundaries = new Map(
     rooms.map((room) => [
       room.name,
       {
         room,
         walls: SIDES.flatMap((side) => wallSpans(room, rooms, side)),
-        openings: [] as RoomOpeningRecord[],
+        openings: stairOpenings(grid, room, (peer) => {
+          adjacent.get(peer.name)!.add(idOf(room));
+          adjacent.get(room.name)!.add(idOf(peer));
+          return idOf(peer);
+        }),
       },
     ]),
   );
@@ -277,15 +346,19 @@ export const resolveRoomGeometry = (grid: StructureGrid) => {
       box: cells(from, to),
       neighbor: peer ? idOf(peer) : EXTERIOR,
     }));
+    const neighbors = adjacent.get(room.name)!;
+    walls.forEach(({ neighbor }) => neighbors.add(neighbor));
+    neighbors.delete(EXTERIOR);
     return {
       id: idOf(room),
+      acousticSpace: room.acousticSpace,
       clear: cells([f[0] + 1, f[1] + 1, f[2] + 1], [t[0] - 1, t[1] - 1, t[2] - 1]),
       slab: { box: cells(f, [t[0], f[1], t[2]]), owner: idOf(room) },
       ceiling: ceilingSpans(grid, room, rooms, idOf),
       walls,
       openings: boundary.openings.sort((a, b) => compareText(a.id, b.id)),
       occluders: occluders(grid, room),
-      adjacent: [...new Set(walls.map((w) => w.neighbor).filter((id) => id !== EXTERIOR))].sort(),
+      adjacent: [...neighbors].sort(),
       emitters: emitters(grid, room.name),
       supports: supports(grid, room.name),
     };

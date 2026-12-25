@@ -43,9 +43,12 @@ enum Part {
 }
 
 fn parts(header: &RegionalHeader, at: usize) -> impl Iterator<Item = Part> {
-    let inside = header.archetypes[at].interior.iter();
-    let props = inside.flat_map(|i| &i.props);
-    std::iter::once(Part::Shell(at)).chain(props.map(|p| Part::Prop(p.archetype)))
+    let inside = header.archetypes[at].interior.as_ref().unwrap();
+    inside
+        .shell
+        .then_some(Part::Shell(at))
+        .into_iter()
+        .chain(inside.props.iter().map(|p| Part::Prop(p.archetype)))
 }
 
 /// Bytes of the files a part reads.
@@ -75,6 +78,7 @@ pub(crate) struct Interiors {
     held: HashMap<Part, u64>,
     /// Placements that were told to have no room in the budget.
     crowded: HashSet<String>,
+    failed: HashSet<String>,
 }
 
 impl Interiors {
@@ -176,7 +180,11 @@ fn furnish_world(
         };
         for p in &tile.ground.placements {
             let archetype = &header.archetypes[p.archetype];
-            if archetype.interior.is_none() {
+            if archetype
+                .interior
+                .as_ref()
+                .is_none_or(|i| !i.shell && i.props.is_empty())
+            {
                 continue;
             }
             let kept = inside.rooms.contains_key(&p.id);
@@ -197,6 +205,7 @@ fn furnish_world(
     for id in gone.cloned().collect::<Vec<_>>() {
         inside.empty(&id, commands);
     }
+    inside.failed.retain(|id| ids.contains(id.as_str()));
     inside.crowded.retain(|id| ids.contains(id.as_str()));
     let (stream, models) = (&mut open.stream, &mut open.picture.models);
     inside.release(header, stream, models, &scenes.memory);
@@ -206,6 +215,9 @@ fn furnish_world(
         let Some(interior) = &header.archetypes[at].interior else {
             continue;
         };
+        if inside.failed.contains(&p.id) {
+            continue;
+        }
         if !inside.rooms.contains_key(&p.id) {
             let need = parts(header, at).filter(|part| !inside.held.contains_key(part));
             let need: HashSet<Part> = need.collect();
@@ -231,7 +243,7 @@ fn furnish_world(
             continue;
         }
         // WorldAssetRoot spawns asynchronously. Reveal the room and retire its backing
-        // together only after the shell and the available props have spawned.
+        // together only after the shell and all props have spawned.
         if !room.entities.is_empty() {
             if room.entities.iter().all(|&e| scenes.stands(e)) {
                 room.backing = scenes.backing(root, &p.id);
@@ -245,44 +257,41 @@ fn furnish_world(
             }
             continue;
         }
-        models.request_inside(&open.source, &header.archetypes, at);
+        if interior.shell {
+            models.request_inside(&open.source, &header.archetypes, at);
+        }
         for prop in &interior.props {
             models.request_prop(&open.source, &header.archetypes, prop.archetype);
         }
         let anchor = anchor_of(header, p, origin);
-        let batches = models.settled_inside(at);
-        let shell = batches.map(|model| (model, stand(header, at, anchor, p.turn)));
+        let shell = interior.shell.then(|| {
+            models
+                .settled_inside(at)
+                .map(|m| (m, stand(header, at, anchor, p.turn)))
+        });
         let props = interior.props.iter().map(|prop| {
             let model = models.settled(prop.archetype);
             model.map(|model| (model, spot(header, prop, anchor, p.turn)))
         });
-        let Some(parts) = std::iter::once(shell)
-            .chain(props)
-            .collect::<Option<Vec<_>>>()
-        else {
-            continue;
-        };
-        if let Err(message) = parts[0].0 {
-            room.stood = true;
+        let parts = shell.into_iter().chain(props).collect::<Vec<_>>();
+        if let Some(message) = parts.iter().flatten().find_map(|(m, _)| m.err()) {
             failed.push((key, format!("interior of {}: {message}", p.id)));
+            inside.failed.insert(p.id.clone());
+            inside.empty(&p.id, commands);
             continue;
         }
-        let mut why = None;
-        for (model, place) in parts {
-            match model {
-                Ok(model) => {
-                    let held = WorldAssetRoot(model.clone());
-                    let mut entity =
-                        commands.spawn((held, place, ChildOf(root), Visibility::Hidden));
-                    look.apply(&mut entity);
-                    room.entities.push(entity.id());
-                }
-                Err(message) => why = Some(message),
-            }
+        if parts.iter().any(Option::is_none) {
+            continue;
         }
-        if let Some(why) = why {
-            failed.push((key, format!("interior of {}: {why}", p.id)));
+        for (model, place) in parts.into_iter().flatten() {
+            let held = WorldAssetRoot(model.unwrap().clone());
+            let mut entity = commands.spawn((held, place, ChildOf(root), Visibility::Hidden));
+            look.apply(&mut entity);
+            room.entities.push(entity.id());
         }
+    }
+    if !failed.is_empty() {
+        inside.release(header, stream, models, &scenes.memory);
     }
     failed
 }

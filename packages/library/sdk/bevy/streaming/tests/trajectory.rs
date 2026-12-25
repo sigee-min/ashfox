@@ -71,8 +71,8 @@ fn regional_vectors_take_memory_in_one_order() {
     let cut = index.header.arrays.terrain.check_file(&slots);
     assert!(cut.is_err(), "a mip chain cut short");
     // A building names what stands in it by the number of an archetype.
-    for (prop, held) in [(0, true), (1, false)] {
-        let inside = serde_json::json!({ "props": [{ "archetype": prop, "position": [1, 0, 1],
+    for (prop, shell, held) in [(0, false, true), (1, false, false), (0, true, false)] {
+        let inside = serde_json::json!({ "shell":shell,"origin":[0,0,0],"rooms":[], "props": [{ "archetype": prop, "position": [1, 0, 1],
             "rotation": 90 }] });
         let mut furnished = header.clone();
         furnished["archetypes"] = serde_json::json!([{ "id": "house", "pivot": [0, 0],
@@ -80,6 +80,31 @@ fn regional_vectors_take_memory_in_one_order() {
         let lines = [&[furnished.to_string()], &lines[1..]].concat();
         let read = read_regional_index(&lines.join("\n"));
         assert_eq!(read.is_ok(), held, "a prop of archetype {prop}");
+    }
+    let base = serde_json::json!({"id":"hall","acousticSpace":"stone_hall","clear":[0,16,0,32,48,32],
+        "slab":{"owner":"hall","box":[0,0,0,32,16,32]},"ceiling":[],"walls":[],"openings":[],
+        "adjacent":["loft"],"occluders":[],"emitters":[],"supports":[]});
+    let mut loft = base.clone();
+    loft["id"] = "loft".into();
+    loft["adjacent"] = serde_json::json!(["hall"]);
+    loft["slab"] = serde_json::json!({"owner":"loft","box":[0,48,0,32,64,32]});
+    loft["clear"] = serde_json::json!([0, 64, 0, 32, 96, 32]);
+    for (peer, area, valid) in [
+        ("loft", 0, true),
+        ("loft", 256, true),
+        ("loft", 512, false),
+        ("lost", 256, false),
+    ] {
+        let mut hall = base.clone();
+        if area > 0 {
+            hall["openings"] = serde_json::json!([{"id":"flight","kind":"stair","side":"up","outward":[0,1,0],
+                "rect":[0,48,0,32,64,16],"clearArea":area,"transmits":true,"beyond":peer,"blockers":[[0,48,0,16,64,16]]}]);
+        }
+        let mut furnished = header.clone();
+        furnished["archetypes"] = serde_json::json!([{"id":"house","pivot":[0,0],"files":[],
+            "bounds":{"min":[0,0,0],"max":[2,6,2]},"interior":{"shell":false,"origin":[-0.5,0,-0.5],"props":[],"rooms":[hall,loft]}}]);
+        let input = [&[furnished.to_string()], &lines[1..]].concat().join("\n");
+        assert_eq!(read_regional_index(&input).is_ok(), valid, "{peer} {area}");
     }
     let number = |name: &str| case["budget"][name].as_u64().unwrap();
     let budget = RegionalBudget {

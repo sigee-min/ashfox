@@ -20,7 +20,7 @@ import { normalizeTerrain, type TileRange } from '../../../../../compiler/world/
 import type { RegionalInput, RegionalPlan } from '../../../../../compiler/world/regional';
 import { sha256ByteDigest } from '../../../../../provenance/digest';
 import { parseGlbContainer } from '../../mesh/glb';
-import type { StructureArchetype, StructureProp } from '../../structure/structureArchetype';
+import type { StructureArchetype } from '../../structure/structureArchetype';
 import {
   archetypeArray,
   arrayReport,
@@ -216,11 +216,15 @@ const propKinds = async (write: RegionalWrite, planned: readonly Kind[]) => {
  * carries the pivot of the prop turned with it.
  */
 const insideOf = (
-  props: readonly StructureProp[],
+  { props, interior }: StructureArchetype,
+  geometry: Pick<RegionalInterior, 'rooms' | 'origin'>,
   [x, z]: readonly [number, number],
   numberOf: (file: string) => number,
   pivotAt: (archetype: number) => readonly [number, number],
 ): RegionalInterior => ({
+  rooms: geometry.rooms,
+  origin: [geometry.origin[0] - x, geometry.origin[1], geometry.origin[2] - z],
+  shell: !!interior,
   props: props
     .map(({ source, position, rotation }) => {
       const archetype = numberOf(source);
@@ -283,8 +287,14 @@ async function* writeArchetypes(
     const [x, z] = pivot;
     const { min, max } = bounds;
     const inside =
-      'structure' in model && (model.structure.interior || model.structure.props.length > 0)
-        ? insideOf(model.structure.props, pivot, props.numberOf, (kind) => kinds[kind]!.pivot)
+      'structure' in model
+        ? insideOf(
+            model.structure,
+            scene.designs.get(id)!.interior!,
+            pivot,
+            props.numberOf,
+            (kind) => kinds[kind]!.pivot,
+          )
         : undefined;
     archetypes.push({
       id,

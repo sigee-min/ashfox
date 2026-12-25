@@ -99,6 +99,16 @@ const readBack = async (root: string): Promise<void> => {
     }) as typeof fetch;
     const source = await openRegionalSource('current.json', { fetchFn });
     if (ranges) await streamed(source.index);
+    const hall = source.index.header.archetypes.find((a) => a.id === 'kit.hall')!;
+    const shell = hall.files.find((f) => f.role === 'interior.glb')!;
+    assert.deepEqual(hall.interior!.rooms, gridOf('a/kiln.ashfox').roomRecords);
+    assert.ok(
+      hall.lights!.some((l) => l.room && hall.interior!.rooms.some((r) => r.id === l.room)),
+    );
+    const cancel = new AbortController();
+    cancel.abort();
+    await assert.rejects(source.file(shell, cancel.signal), { name: 'AbortError' });
+    assert.equal((await source.file(shell)).length, shell.bytes);
     for (const tile of source.index.tiles.values()) {
       await source.sections(tile, Object.keys(tile.sections));
     }
@@ -109,6 +119,7 @@ const readBack = async (root: string): Promise<void> => {
         await read(tile, new AbortController().signal);
     }, /Regional tile_[0-9_-]+: water body 0, the scene has 0/);
     flip = true;
+    await assert.rejects(source.file(shell), /not the bytes/);
     const [first] = source.index.tiles.values();
     await assert.rejects(source.sections(first!, ['mesh']), /not the bytes/, 'a changed byte');
     flip = false;
@@ -396,7 +407,7 @@ const furnishing = async ({ header, tiles, budget }: typeof vectors.residency) =
   const world = {
     blockMeters: 1,
     archetypes: [
-      { ...hall, interior: { props: [chair] } },
+      { ...hall, interior: { shell: true, rooms: [], origin: [0, 0, 0], props: [chair] } },
       { id: 'chair', pivot: [1, 0], bounds, files: [file('exterior.glb', 5)] },
     ],
   } as unknown as spec.RegionalHeader;
@@ -426,7 +437,10 @@ const furnishing = async ({ header, tiles, budget }: typeof vectors.residency) =
         errors,
         loadInside: async (key) =>
           void (key === lost ? errors.set(key, 'lost') : present.set(key, null as never)),
-        drop: (key) => present.delete(key),
+        drop: (key) => {
+          if (errors.delete(key)) lost = undefined;
+          return present.delete(key);
+        },
       },
     });
     const events: Parameters<typeof interiors.update>[2] = [];
@@ -463,20 +477,18 @@ const furnishing = async ({ header, tiles, budget }: typeof vectors.residency) =
     events.map((event) => event.type === 'failed' && event.reason),
     ['interior of h: the memory budget has no room for it'],
   );
-  const broken = await run(1);
-  assert.deepEqual(
-    [await broken.see(10), await broken.see(10)],
-    [
-      [-1, 1],
-      [-1, 1],
-    ],
-  );
-  assert.equal(broken.events.length, 1, 'a failed file is told once');
-  assert.deepEqual(broken.standingNow(), ['h'], 'a lost chair leaves the room standing');
-  const shut = await run(-1);
-  await shut.see(10);
-  await shut.see(10);
-  assert.deepEqual(shut.standingNow(), [], 'an interior that fails keeps its backing');
+  for (const lost of [1, -1]) {
+    const broken = await run(lost);
+    assert.deepEqual([await broken.see(10), await broken.see(10)], [[], []]);
+    assert.deepEqual(broken.standingNow(), [], 'an incomplete room keeps its backing');
+    assert.equal(broken.stream.stats().residentBytes, 0);
+    assert.deepEqual(
+      broken.events.map((e) => e.type === 'failed' && e.reason),
+      ['interior of h: lost'],
+    );
+    await broken.see(100);
+    assert.deepEqual(await broken.see(10), [-1, 1]);
+  }
 };
 const ANCHOR = { x: 0, y: 0, z: 0, turn: 0 } as const;
 
@@ -559,6 +571,24 @@ const run = async (root: string): Promise<void> => {
   assert.match(refusal({ eye_above: 4000 })!, /Preview "gate" stands .* over eye_above = 4m/);
   const first = await publishRegional(root, delivery.writeRegional(world));
   const { header, tiles: kept } = checkDelivery(first.directory, plan);
+  const hall = header.archetypes.find((a) => a.id === 'kit.hall')!;
+  const inside = hall.interior!;
+  for (const interior of [
+    undefined,
+    { ...inside, rooms: [] },
+    { ...inside, rooms: [...inside.rooms, ...inside.rooms] },
+    { ...inside, shell: false },
+  ])
+    assert.throws(
+      () =>
+        spec.readRegionalHeader(
+          JSON.stringify({
+            ...header,
+            archetypes: header.archetypes.map((a) => (a === hall ? { ...hall, interior } : a)),
+          }),
+        ),
+      /kit.hall/,
+    );
   // The roots of the ring are too coarse to keep a roof: the extent tops out with the finest tiles.
   const { extent } = regionalFacts((path) => readFileSync(join(root, path)));
   const rootTick = Math.max(

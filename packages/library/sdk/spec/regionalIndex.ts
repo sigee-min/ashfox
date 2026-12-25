@@ -32,7 +32,11 @@
 import type { AmbientPresetId, WorldAmbientPresetMap } from './ambient.ts';
 import type { ResolvedCamera } from './camera.ts';
 import type { WorldTimeStage } from './timeStages.ts';
-import type { WorldAmbiencePresetWire } from './ambience.ts';
+import {
+  AMBIENCE_ACOUSTIC_SPACES,
+  type AmbienceAcousticSpace,
+  type WorldAmbiencePresetWire,
+} from './ambience.ts';
 import type { ResolvedWater } from './waterWire.ts';
 import { WATER_BODY_KINDS } from './water.ts';
 import {
@@ -252,6 +256,7 @@ export interface RegionalLight {
   readonly flicker?: number;
   readonly shadow?: boolean;
   /** The room of an indoor light: a light pool keeps it for a viewer inside. */
+  readonly room?: string;
   readonly enclosure?: { readonly min: RegionalPoint; readonly max: RegionalPoint };
   /** `night` is a lamp outdoors; the two others burn in the room of `enclosure`. */
   readonly when: 'night' | 'interior' | 'basement';
@@ -265,6 +270,7 @@ export interface RegionalEmitter {
 }
 
 export interface RegionalDesign {
+  readonly interior?: Pick<RegionalInterior, 'origin' | 'rooms'>;
   /** The fields of the actor design; `flightClearance` in half-block ticks for a flyer. */
   readonly behaviour?: Readonly<Record<string, unknown>> & { readonly actor: string };
   readonly lights?: readonly RegionalLight[];
@@ -373,8 +379,60 @@ export interface RegionalProp {
   readonly rotation: number;
 }
 
+/** Structure-local, in 1/16 block, +Y up and half-open. */
+export type Box16 = readonly [number, number, number, number, number, number];
+
+export interface RoomOpeningRecord {
+  readonly id: string;
+  readonly kind: 'door' | 'window' | 'arch' | 'bay_window' | 'arcade' | 'stair';
+  readonly side: 'north' | 'south' | 'east' | 'west' | 'up';
+  /** Unit direction from the room through the opening. */
+  readonly outward: RegionalPoint;
+  readonly rect: Box16;
+  /** Area left after every blocker, in 1/256 square block. */
+  readonly clearArea: number;
+  /** Room record id behind the opening, or `exterior`. */
+  readonly beyond: string;
+  readonly transmits: boolean;
+  readonly blockers: readonly Box16[];
+}
+
+export interface StructureRoomRecord {
+  /** `<structure>/<floor>/<room>` */
+  readonly id: string;
+  readonly acousticSpace: AmbienceAcousticSpace;
+  readonly clear: Box16;
+  readonly slab: { readonly box: Box16; readonly owner: string };
+  readonly ceiling: readonly { readonly box: Box16; readonly owner: string }[];
+  readonly walls: readonly {
+    readonly side: 'north' | 'south' | 'east' | 'west';
+    readonly box: Box16;
+    readonly neighbor: string;
+  }[];
+  readonly openings: readonly RoomOpeningRecord[];
+  /** Solid blocks standing inside the clear volume. */
+  readonly occluders: readonly Box16[];
+  readonly adjacent: readonly string[];
+  readonly emitters: readonly {
+    readonly id: string;
+    readonly defaultOn: boolean;
+    readonly at: RegionalPoint;
+  }[];
+  /** The surface each placed asset rests on or hangs from. */
+  readonly supports: readonly {
+    readonly id: string;
+    readonly on: 'floor' | 'wall' | 'ceiling' | 'counter_top' | 'alcove';
+    readonly at: RegionalPoint;
+  }[];
+}
+
 /** What is inside a building besides what its `interior.glb` draws. */
 export interface RegionalInterior {
+  /** Grid zero in blocks from the pivot. Add each room coordinate divided by 16 before turning. */
+  readonly origin: RegionalPoint;
+  readonly rooms: readonly StructureRoomRecord[];
+  /** Whether interior.glb is required. No shell and no props is intentionally empty. */
+  readonly shell: boolean;
   readonly props: readonly RegionalProp[];
 }
 
@@ -652,6 +710,181 @@ export const checkRegionalArrayFile = (
   }
 };
 
+const directions = {
+  north: [0, 0, -1],
+  south: [0, 0, 1],
+  east: [1, 0, 0],
+  west: [-1, 0, 0],
+  up: [0, 1, 0],
+};
+
+const validBox = (box: Box16) =>
+  Array.isArray(box) &&
+  box.length === 6 &&
+  box.every((v, i) => Number.isSafeInteger(v) && (i >= 3 || v < box[i + 3]!));
+
+const checkOpening = (
+  op: RoomOpeningRecord,
+  label: string,
+  room: StructureRoomRecord,
+  rooms: ReadonlyMap<string, StructureRoomRecord>,
+) => {
+  checked(
+    op,
+    {
+      id: wireRequired('text'),
+      kind: wireRequired('enum', ['stair', 'door', 'window', 'arch', 'arcade', 'bay_window']),
+      side: wireRequired('enum', Object.keys(directions)),
+      rect: wireRequired('list'),
+      outward: wireRequired('vec3'),
+      beyond: wireRequired('text'),
+      transmits: wireRequired('flag'),
+      blockers: wireRequired('list'),
+      clearArea: wireRequired('index'),
+    },
+    label,
+  );
+  if (
+    !validBox(op.rect) ||
+    !op.blockers.every(validBox) ||
+    op.outward.some((v, i) => directions[op.side][i] !== v)
+  )
+    fail(`${label} invalid aperture ${op.id}`);
+  const [x, y, z, u, v, w] = op.rect;
+  const area = ((u - x) * (v - y) * (w - z)) / 16;
+  if (
+    op.clearArea > area ||
+    op.transmits !== op.clearArea > 0 ||
+    (op.side === 'up') !== (op.kind === 'stair')
+  )
+    fail(`${label} invalid clear area for ${op.id}`);
+  const upper = rooms.get(op.beyond);
+  if (
+    op.kind === 'stair' &&
+    (!upper ||
+      !room.adjacent.includes(upper.id) ||
+      !upper.adjacent.includes(room.id) ||
+      y !== room.clear[4] ||
+      y !== upper.slab.box[1] ||
+      v - y !== 16 ||
+      !op.transmits ||
+      op.clearArea + op.blockers.length * 256 !== area)
+  )
+    fail(`${label} invalid stair ${op.id}`);
+};
+
+const checkRoom = (
+  room: StructureRoomRecord,
+  ids: ReadonlyMap<string, StructureRoomRecord>,
+  label: string,
+) => {
+  checked(
+    room,
+    {
+      id: wireRequired('text'),
+      acousticSpace: wireRequired('enum', AMBIENCE_ACOUSTIC_SPACES),
+      clear: wireRequired('list'),
+      slab: wireRequired('record'),
+      ceiling: wireRequired('list'),
+      walls: wireRequired('list'),
+      openings: wireRequired('list'),
+      occluders: wireRequired('list'),
+      adjacent: wireRequired('texts'),
+      emitters: wireRequired('list'),
+      supports: wireRequired('list'),
+    },
+    label,
+  );
+  const known = (id: string) => id === 'exterior' || ids.has(id);
+  if (
+    !validBox(room.clear) ||
+    room.slab.owner !== room.id ||
+    !validBox(room.slab.box) ||
+    !room.ceiling.every((s) => ids.has(s.owner) && validBox(s.box)) ||
+    !room.walls.every(
+      (w) =>
+        known(w.neighbor) &&
+        validBox(w.box) &&
+        Object.hasOwn(directions, w.side) &&
+        String(w.side) !== 'up',
+    ) ||
+    !room.occluders.every(validBox) ||
+    !room.adjacent.every((id) => ids.has(id))
+  )
+    fail(`${label} invalid boundary`);
+  const seen = new Set<string>();
+  for (const op of room.openings) {
+    checkOpening(op, label, room, ids);
+    if (!known(op.beyond) || op.beyond === room.id || seen.has(op.id))
+      fail(`${label} invalid link ${op.id}`);
+    seen.add(op.id);
+  }
+  for (const support of room.supports)
+    checked(
+      support,
+      {
+        id: wireRequired('text'),
+        at: wireRequired('vec3'),
+        on: wireRequired('enum', ['floor', 'wall', 'ceiling', 'counter_top', 'alcove']),
+      },
+      label,
+    );
+};
+
+const emitterMatches = (
+  lamp: RegionalLight,
+  room: string,
+  at: RegionalPoint,
+  origin: RegionalPoint,
+) =>
+  lamp.room === room &&
+  at.every((v, i) => Math.abs((lamp.position[i]! - origin[i]!) * 16 - v) <= 0.5);
+
+const checkInterior = ({ id, interior, files, lights = [] }: RegionalArchetype) => {
+  const shells = files.filter((f) => f.role === 'interior.glb');
+  if (interior !== undefined)
+    checked(
+      interior,
+      {
+        shell: wireRequired('flag'),
+        origin: wireRequired('vec3'),
+        rooms: wireRequired('list'),
+        props: wireRequired('list'),
+      },
+      `${id}.interior`,
+    );
+  if (shells.length !== Number(interior?.shell ?? false))
+    fail(`${id} invalid interior.glb binding`);
+  const rooms = interior?.rooms ?? [];
+  const ids = new Map(rooms.map((r) => [r.id, r]));
+  if (ids.size !== rooms.length) fail(`${id} duplicate room`);
+  const lamps = new Map(lights.map((l) => [l.id, l]));
+  if (lamps.size !== lights.length) fail(`${id} duplicate lamp`);
+  for (const lamp of lights) {
+    if ((lamp.enclosure && !lamp.room) || (lamp.room !== undefined && !ids.has(lamp.room)))
+      fail(`${id} invalid room of lamp ${lamp.id}`);
+  }
+  const seen = new Set<string>();
+  for (const room of rooms) {
+    const label = `${id} room ${room.id}`;
+    checkRoom(room, ids, label);
+    for (const emitter of room.emitters) {
+      checked(
+        emitter,
+        { id: wireRequired('text'), at: wireRequired('vec3'), defaultOn: wireRequired('flag') },
+        label,
+      );
+      const lamp = lamps.get(emitter.id);
+      if (
+        seen.has(emitter.id) ||
+        (lamp ? !emitterMatches(lamp, room.id, emitter.at, interior!.origin) : emitter.defaultOn)
+      )
+        fail(`${label} stale emitter ${emitter.id}`);
+      seen.add(emitter.id);
+    }
+  }
+};
+
 export const readRegionalHeader = (line: string): RegionalHeader => {
   const header = checked<RegionalHeader>(JSON.parse(line), HEADER_WIRE, 'header');
   checkFile(header.scene, 'scene');
@@ -663,6 +896,7 @@ export const readRegionalHeader = (line: string): RegionalHeader => {
   }
   for (const archetype of header.archetypes) {
     for (const file of archetype.files) checkFile(file, archetype.id, false);
+    checkInterior(archetype);
     for (const prop of archetype.interior?.props ?? []) {
       checked<RegionalProp>(prop, PROP_WIRE, `${archetype.id}.interior.props`);
       if (prop.archetype >= header.archetypes.length) {

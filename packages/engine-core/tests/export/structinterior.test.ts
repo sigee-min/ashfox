@@ -348,7 +348,28 @@ const testLoadsAndRecords = (): void => {
   const lower = compileFiles(interiorSource(STOVE, upstairs + low).replace(STOVE, ''));
   assert.equal(lower.ok ? '' : lower.diagnostics[0]!.code, 'structure.blocked-exhaust');
   const [hall, loft] = compileUser(interiorSource('', UPPER)).grid.roomRecords!;
-  assert.deepEqual([hall!.ceiling[0]!.owner, ...hall!.adjacent, ...loft!.adjacent], [loft!.id]);
+  assert.deepEqual(
+    [hall!.ceiling[0]!.owner, ...hall!.adjacent, ...loft!.adjacent],
+    [loft!.id, loft!.id, hall!.id],
+  );
+  for (const [ops, area] of [
+    [UPPER.split('staircase')[0]!, 0],
+    [UPPER, 768],
+    [UPPER + ' set { at = (5b, 5b, 5b); block = wall; }', 512],
+  ] as const) {
+    const cuts = compileUser(interiorSource('', ops))
+      .grid.roomRecords!.flatMap((r) => r.openings)
+      .filter((o) => o.kind === 'stair');
+    assert.deepEqual(
+      cuts.map((o) => o.clearArea),
+      area ? [area] : [],
+    );
+    for (const cut of cuts)
+      assert.deepEqual(
+        [cut.outward, cut.beyond, cut.rect[1], cut.rect[4]],
+        [[0, 1, 0], loft!.id, 80, 96],
+      );
+  }
   assert.deepEqual(
     hall!.ceiling.filter((c) => c.owner === hall!.id).map((c) => c.box),
     [[48, 80, 80, 96, 96, 96]],

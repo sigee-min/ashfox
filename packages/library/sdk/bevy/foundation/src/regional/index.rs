@@ -2,7 +2,7 @@
 
 use super::arrays::{RegionalArrays, RegionalMaps};
 use serde::Deserialize;
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use thiserror::Error;
 
 /// Value of the `format` field of a header.
@@ -108,6 +108,8 @@ pub struct RegionalLight {
     /// Whether it may cast shadows.
     #[serde(default)]
     pub shadow: Option<bool>,
+    /// The stable room id of an indoor lamp.
+    pub room: Option<String>,
     /// The room of an indoor lamp.
     #[serde(default)]
     pub enclosure: Option<RegionalBox>,
@@ -132,10 +134,275 @@ pub struct RegionalProp {
     pub rotation: f64,
 }
 
+/// Half-open grid box in sixteenths of a block.
+pub type Box16 = [i32; 6];
+
+/// A boundary and the room whose surface it is.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RoomSurface {
+    #[serde(rename = "box")]
+    /// Cells owned by the surface.
+    pub bounds: Box16,
+    /// Room responsible for this surface.
+    pub owner: String,
+}
+
+/// A horizontal boundary shared with a neighbor or facing outside.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RoomWall {
+    #[serde(rename = "box")]
+    /// Cells owned by the surface.
+    pub bounds: Box16,
+    /// Room across the wall or exterior.
+    pub neighbor: String,
+    /// Facing as seen from inside.
+    pub side: String,
+}
+
+/// How the opening was made.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum OpeningKind {
+    /// Doorway.
+    Door,
+    /// Open arch.
+    Arch,
+    /// Arcade bay.
+    Arcade,
+    /// Glazed opening.
+    Window,
+    /// Projecting window.
+    BayWindow,
+    /// Vertical slab cut.
+    Stair,
+}
+
+/// Stair rectangles appear only on the lower side. Both rooms list the adjacency.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct RoomOpeningRecord {
+    /// Stable source identifier.
+    pub id: String,
+    /// Type of opening.
+    pub kind: OpeningKind,
+    /// Facing as seen from inside.
+    pub side: String,
+    /// Unit normal pointing out of the room.
+    pub outward: [i32; 3],
+    /// Measured aperture bounds.
+    pub rect: Box16,
+    /// Clear area in square sixteenths of a block.
+    pub clear_area: u64,
+    /// Destination room or exterior.
+    pub beyond: String,
+    /// Whether any clear area remains.
+    pub transmits: bool,
+    /// Opaque cells in the opening.
+    pub blockers: Vec<Box16>,
+}
+
+/// A switchable source named by the lamp it controls.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct RoomEmitter {
+    /// Stable source identifier.
+    pub id: String,
+    /// Grid point in sixteenths of a block.
+    pub at: [i32; 3],
+    /// Whether the source starts lit.
+    pub default_on: bool,
+}
+
+/// The bearing surface of a mount.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RoomSupport {
+    /// Stable source identifier.
+    pub id: String,
+    /// Grid point in sixteenths of a block.
+    pub at: [i32; 3],
+    /// Mount surface.
+    pub on: String,
+}
+
+/// One room in structure grid coordinates, before the placement turn.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct StructureRoomRecord {
+    /// Stable source identifier.
+    pub id: String,
+    /// Acoustic preset.
+    pub acoustic_space: String,
+    /// Inner volume.
+    pub clear: Box16,
+    /// Floor bounds and ownership.
+    pub slab: RoomSurface,
+    /// Ceiling spans split by owner.
+    pub ceiling: Vec<RoomSurface>,
+    /// Wall spans split by neighbor.
+    pub walls: Vec<RoomWall>,
+    /// Apertures cut through boundaries.
+    pub openings: Vec<RoomOpeningRecord>,
+    /// Opaque runs inside the room.
+    pub occluders: Vec<Box16>,
+    /// Rooms sharing a wall or connected by stairs.
+    pub adjacent: Vec<String>,
+    /// Light switch bindings.
+    pub emitters: Vec<RoomEmitter>,
+    /// Mounted objects and their surfaces.
+    pub supports: Vec<RoomSupport>,
+}
+
+fn valid_box(b: &Box16) -> bool {
+    (0..3).all(|i| b[i] < b[i + 3])
+}
+
+fn direction(side: &str) -> Option<[i32; 3]> {
+    match side {
+        "north" => Some([0, 0, -1]),
+        "south" => Some([0, 0, 1]),
+        "west" => Some([-1, 0, 0]),
+        "east" => Some([1, 0, 0]),
+        "up" => Some([0, 1, 0]),
+        _ => None,
+    }
+}
+
+impl RoomOpeningRecord {
+    fn valid(
+        &self,
+        room: &StructureRoomRecord,
+        rooms: &HashMap<&str, &StructureRoomRecord>,
+    ) -> bool {
+        let [x, y, z, u, v, w] = self.rect.map(i128::from);
+        let area = (u - x) * (v - y) * (w - z) / 16;
+        let stair = self.kind == OpeningKind::Stair;
+        !self.id.is_empty()
+            && valid_box(&self.rect)
+            && self.blockers.iter().all(valid_box)
+            && direction(&self.side) == Some(self.outward)
+            && self.transmits == (self.clear_area > 0)
+            && i128::from(self.clear_area) <= area
+            && stair == (self.side == "up")
+            && (!stair
+                || (rooms.get(self.beyond.as_str()).is_some_and(|upper| {
+                    room.adjacent.contains(&self.beyond)
+                        && upper.adjacent.contains(&room.id)
+                        && room.clear[4] == self.rect[1]
+                        && upper.slab.bounds[1] == self.rect[1]
+                }) && v - y == 16
+                    && self.transmits
+                    && i128::from(self.clear_area) + self.blockers.len() as i128 * 256 == area))
+    }
+}
+
+impl StructureRoomRecord {
+    fn valid(&self, ids: &HashMap<&str, &StructureRoomRecord>) -> bool {
+        let known = |id: &str| id == "exterior" || ids.contains_key(id);
+        let mut seen = HashSet::new();
+        !self.id.is_empty()
+            && matches!(
+                self.acoustic_space.as_str(),
+                "stone_hall" | "timber_room" | "small_chamber" | "outdoor"
+            )
+            && valid_box(&self.clear)
+            && self.slab.owner == self.id
+            && valid_box(&self.slab.bounds)
+            && self
+                .ceiling
+                .iter()
+                .all(|s| ids.contains_key(s.owner.as_str()) && valid_box(&s.bounds))
+            && self.walls.iter().all(|w| {
+                known(&w.neighbor)
+                    && valid_box(&w.bounds)
+                    && w.side != "up"
+                    && direction(&w.side).is_some()
+            })
+            && self.occluders.iter().all(valid_box)
+            && self.adjacent.iter().all(|id| ids.contains_key(id.as_str()))
+            && self.openings.iter().all(|o| {
+                o.valid(self, ids) && known(&o.beyond) && o.beyond != self.id && seen.insert(&o.id)
+            })
+            && self.supports.iter().all(|s| {
+                !s.id.is_empty()
+                    && matches!(
+                        s.on.as_str(),
+                        "floor" | "wall" | "ceiling" | "counter_top" | "alcove"
+                    )
+            })
+    }
+}
+
+impl RoomEmitter {
+    fn matches(&self, lamp: &RegionalLight, room: &str, origin: [f64; 3]) -> bool {
+        lamp.room.as_deref() == Some(room)
+            && (0..3).all(|i| {
+                ((lamp.position[i] - origin[i]) * 16.0 - f64::from(self.at[i])).abs() <= 0.5
+            })
+    }
+}
+
+impl RegionalArchetype {
+    fn check_interior(&self) -> Result<(), RegionalError> {
+        let shells = self
+            .files
+            .iter()
+            .filter(|f| f.role == "interior.glb")
+            .count();
+        if shells != usize::from(self.interior.as_ref().is_some_and(|i| i.shell)) {
+            return fail(format!("{} invalid interior.glb binding", self.id));
+        }
+        let rooms = self
+            .interior
+            .as_ref()
+            .map_or(&[][..], |i| i.rooms.as_slice());
+        let ids: HashMap<_, _> = rooms.iter().map(|r| (r.id.as_str(), r)).collect();
+        let lamps: HashMap<_, _> = self.lights.iter().map(|l| (&l.id, l)).collect();
+        if ids.len() != rooms.len() || lamps.len() != self.lights.len() {
+            return fail(format!("{} duplicate room or lamp", self.id));
+        }
+        for lamp in &self.lights {
+            if lamp.room.as_ref().map_or(lamp.enclosure.is_some(), |id| {
+                !ids.contains_key(id.as_str())
+            }) {
+                return fail(format!("{} invalid room of lamp {}", self.id, lamp.id));
+            }
+        }
+        let mut seen = HashSet::new();
+        for room in rooms {
+            if !room.valid(&ids) {
+                return fail(format!("{} invalid room {}", self.id, room.id));
+            }
+            for e in &room.emitters {
+                if e.id.is_empty()
+                    || !seen.insert(&e.id)
+                    || lamps.get(&e.id).map_or(e.default_on, |l| {
+                        !e.matches(l, &room.id, self.interior.as_ref().unwrap().origin)
+                    })
+                {
+                    return fail(format!(
+                        "{} room {} stale emitter {}",
+                        self.id, room.id, e.id
+                    ));
+                }
+            }
+        }
+        Ok(())
+    }
+}
+
 /// What is inside a building besides the batches of its `interior.glb`.
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct RegionalInterior {
+    /// Grid zero, in blocks from the pivot. Add room coordinates divided by 16 before rotation.
+    pub origin: [f64; 3],
+    /// Rooms shared by placements of this archetype.
+    pub rooms: Vec<StructureRoomRecord>,
+    /// Whether interior.glb is required. No shell and no props is intentionally empty.
+    pub shell: bool,
     /// The models standing in it.
     pub props: Vec<RegionalProp>,
 }
@@ -442,6 +709,9 @@ fn read_header(line: &str) -> Result<RegionalHeader, RegionalError> {
     let kinds = header.archetypes.len();
     if header.flights.iter().any(|f| f.archetype >= kinds) {
         return fail("a flight names no archetype");
+    }
+    for kind in &header.archetypes {
+        kind.check_interior()?;
     }
     let insides = header.archetypes.iter().filter_map(|a| a.interior.as_ref());
     if insides.flat_map(|i| &i.props).any(|p| p.archetype >= kinds) {

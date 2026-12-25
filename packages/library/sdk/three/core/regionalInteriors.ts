@@ -59,8 +59,10 @@ const partsOf = (archetypes: Archetypes, archetype: number): Map<number, number>
       (sum, file) => sum + file.bytes,
       0,
     );
-  const parts = new Map([[insideKey(archetype), bytes(archetype, ['interior.glb'])]]);
-  for (const { archetype: prop } of archetypes[archetype]!.interior!.props) {
+  const parts = new Map<number, number>();
+  const { shell, props } = archetypes[archetype]!.interior!;
+  if (shell) parts.set(insideKey(archetype), bytes(archetype, ['interior.glb']));
+  for (const { archetype: prop } of props) {
     const maps = (archetypes[prop]!.maps ?? []).flatMap(({ base, mr, normal }) => [
       base,
       mr,
@@ -94,7 +96,8 @@ const createReach = (header: RegionalHeader, rooms: ReadonlySet<string>) => {
     const near: Near[] = [];
     for (const { tile, placements } of ground) {
       for (const at of placements) {
-        if (!archetypes[at.archetype]!.interior) continue;
+        const inside = archetypes[at.archetype]!.interior;
+        if (!inside?.shell && !inside?.props.length) continue;
         const away = awayFrom(at, eye);
         const past = rooms.has(at.id) ? REGIONAL_INTERIOR_HYSTERESIS_METERS : 0;
         if (away <= REGIONAL_INTERIOR_LOAD_METERS + past) near.push({ at, tile, away });
@@ -118,7 +121,7 @@ const spotsOf = (header: RegionalHeader, rooms: readonly Near[]) => {
   for (const { at } of rooms) {
     const building = archetypes[at.archetype]!;
     const shell = regionalPlacementMatrix(header, building, at, new THREE.Matrix4());
-    stand(insideKey(at.archetype), shell);
+    if (building.interior!.shell) stand(insideKey(at.archetype), shell);
     for (const { archetype, position, rotation } of building.interior!.props) {
       const [px, pz] = archetypes[archetype]!.pivot;
       const spot = new THREE.Matrix4()
@@ -147,11 +150,9 @@ const createHeldModels = (
   const keysOf = (archetype: number) => [...partsOf(archetypes, archetype).keys()];
   return {
     keysOf,
-    /** Whether all of a room has arrived, or cannot be had. */
+    /** Whether every part of a room has arrived. */
     arrived: (archetype: number): boolean =>
-      keysOf(archetype).every(
-        (key) => models.models.has(key) || typeof models.errors.get(key) === 'string',
-      ),
+      keysOf(archetype).every((key) => models.models.has(key)),
     /** Whether the room of a placement fits, taking its models if so. */
     enter(archetype: number, distance: number): boolean {
       const wanted = [...partsOf(archetypes, archetype)].filter(([key]) => !held.has(key));
@@ -185,16 +186,17 @@ const createHeldModels = (
 
 /** Tells what keeps a room from being had, once while it stays within reach. */
 const createReports = () => {
-  const told = new Set<string>();
+  const issues = new Map<string, { reason: string; retry: boolean }>();
   return {
-    tell({ at, tile }: Near, why: string, events: AshfoxTileEvent[]): void {
-      if (told.has(at.id)) return;
-      told.add(at.id);
-      events.push({ type: 'failed', tile, reason: `interior of ${at.id}: ${why}` });
+    issues,
+    tell({ at, tile }: Near, why: string, events: AshfoxTileEvent[], retry = false): void {
+      const reason = `interior of ${at.id}: ${why}`;
+      if (issues.get(at.id)?.reason === reason) return;
+      issues.set(at.id, { reason, retry });
+      events.push({ type: 'failed', tile, reason });
     },
-    /** Forgets the rooms out of reach, so they are told again on a return. */
     keep(within: ReadonlySet<string>): void {
-      for (const id of told) if (!within.has(id)) told.delete(id);
+      for (const id of issues.keys()) if (!within.has(id)) issues.delete(id);
     },
   };
 };
@@ -203,7 +205,7 @@ const createReports = () => {
  * Furnishes the rooms that have arrived, when they are others than before. A room whose own file
  * cannot be had does not stand: its building keeps the backings of its windows.
  */
-const createStanding = (header: RegionalHeader, { draw, models }: RegionalInteriorsDeps) => {
+const createStanding = (header: RegionalHeader, { draw }: RegionalInteriorsDeps) => {
   let furnished = '';
   return (ready: readonly Near[]): void => {
     const stated = ready
@@ -212,8 +214,7 @@ const createStanding = (header: RegionalHeader, { draw, models }: RegionalInteri
       .join();
     if (stated === furnished) return;
     furnished = stated;
-    const standing = ready.filter(({ at }) => models.models.has(insideKey(at.archetype)));
-    draw.furnish(spotsOf(header, ready), new Set(standing.map(({ at }) => at.id)));
+    draw.furnish(spotsOf(header, ready), new Set(ready.map(({ at }) => at.id)));
   };
 };
 
@@ -255,7 +256,7 @@ const createReservations = (
     rooms.add(room.at.id);
     return true;
   };
-  return { giveWay, enter };
+  return { giveWay, enter, releaseUnused };
 };
 
 export const createRegionalInteriors = (header: RegionalHeader, deps: RegionalInteriorsDeps) => {
@@ -267,16 +268,21 @@ export const createRegionalInteriors = (header: RegionalHeader, deps: RegionalIn
   const reports = createReports();
   const stand = createStanding(header, deps);
 
-  const { giveWay, enter } = createReservations(stream, held, rooms, reports);
+  const { giveWay, enter, releaseUnused } = createReservations(stream, held, rooms, reports);
 
   /** Takes the room of a placement if it fits, and tells what keeps it from being had. */
   const take = (room: Near, near: readonly Near[], events: AshfoxTileEvent[]): void => {
     const { id, archetype } = room.at;
+    if (reports.issues.get(id)?.retry === false) return;
     if (!rooms.has(id) && !enter(room, near))
-      return reports.tell(room, 'the memory budget has no room for it', events);
+      return reports.tell(room, 'the memory budget has no room for it', events, true);
+    reports.issues.delete(id);
     for (const key of held.keysOf(archetype)) {
       const why = models.errors.get(key);
-      if (why !== undefined) reports.tell(room, String(why), events);
+      if (why !== undefined) {
+        rooms.delete(id);
+        return reports.tell(room, String(why), events);
+      }
     }
   };
 
@@ -286,9 +292,11 @@ export const createRegionalInteriors = (header: RegionalHeader, deps: RegionalIn
       const near = nearOf(ground, eye);
       giveWay(near);
       for (const room of near) take(room, near, events);
+      if (reports.issues.size) releaseUnused(near);
       stand(near.filter(({ at }) => rooms.has(at.id) && held.arrived(at.archetype)));
     },
     /** Resolves once what is loading has arrived; `null` when nothing is. */
     loading: held.loading,
+    issues: reports.issues,
   };
 };

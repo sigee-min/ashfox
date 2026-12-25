@@ -178,8 +178,10 @@ const dress = async (
   gltf: ThreeGltf,
   maps: NonNullable<RegionalArchetype['maps']>,
   textures: RegionalTextures,
-): Promise<THREE.Texture[]> => {
-  const sets = await Promise.all(maps.map((held) => textures.maps(held)));
+  signal: AbortSignal,
+  own: THREE.Texture[],
+): Promise<void> => {
+  const sets = await Promise.all(maps.map((held) => textures.maps(held, signal, own)));
   for (const mesh of meshesOf(gltf.scene)) {
     for (const material of [mesh.material].flat() as THREE.MeshStandardMaterial[]) {
       const set = sets[gltf.parser.associations.get(material)?.materials ?? -1];
@@ -194,7 +196,6 @@ const dress = async (
       if (!mesh.geometry.getAttribute('tangent')) material.normalScale.y = -1;
     }
   }
-  return sets.flatMap(({ map, mr, normal }) => [map, mr, normal].filter((t) => t !== undefined));
 };
 
 /** The header box of an archetype, which is from its pivot, in the frame of its file. */
@@ -303,17 +304,32 @@ const readModel = async (
       return file && source.file(file, signal);
     }),
   );
-  if (!model) return { parts: [], own: [] };
+  if (!model) throw new Error(`${archetype.id} has no ${roles[0]}`);
+  signal.throwIfAborted();
   const gltf = await loader.parseAsync!(model.slice().buffer, '');
-  gltf.scene.updateMatrixWorld(true);
-  const own = !inside && archetype.maps ? await dress(gltf, archetype.maps, textures) : [];
-  if (!meta || !words) return { parts: meshesOf(gltf.scene).map(partOf), own };
-  const crowd = {
-    scene: gltf.scene,
-    meta: { ...JSON.parse(new TextDecoder().decode(meta)), texture: 'bat.bin' },
-    words: new Uint16Array(words.slice().buffer),
-  };
-  return { parts: [], crowd, own };
+  const own: THREE.Texture[] = [];
+  const pending = new AbortController();
+  try {
+    signal.throwIfAborted();
+    gltf.scene.updateMatrixWorld(true);
+    if (!inside && archetype.maps)
+      await dress(gltf, archetype.maps, textures, AbortSignal.any([signal, pending.signal]), own);
+    if (!meta || !words) return { parts: meshesOf(gltf.scene).map(partOf), own };
+    const crowd = {
+      scene: gltf.scene,
+      meta: { ...JSON.parse(new TextDecoder().decode(meta)), texture: 'bat.bin' },
+      words: new Uint16Array(words.slice().buffer),
+    };
+    return { parts: [], crowd, own };
+  } catch (error) {
+    pending.abort();
+    textures.release(own);
+    for (const mesh of meshesOf(gltf.scene)) {
+      mesh.geometry.dispose();
+      for (const material of [mesh.material].flat()) material.dispose();
+    }
+    throw error;
+  }
 };
 
 /** One texture at a turn, before the tile that needs them shows: not all at the first draw. */
@@ -355,10 +371,13 @@ const releaseModel = (model: RegionalArchetypeModel, textures: RegionalTextures)
 
 /** A model can be shared by several pending tiles. Only the last departure cancels it. */
 const createModelLoads = (
-  read: (key: number, current: () => boolean) => Promise<void>,
+  read: (key: number, current: () => boolean, cancel: AbortSignal) => Promise<void>,
   fail: (key: number, error: unknown) => void,
 ) => {
-  const loads = new Map<number, { task: Promise<void>; users: Set<AbortSignal> }>();
+  const loads = new Map<
+    number,
+    { task: Promise<void>; users: Set<AbortSignal>; controller: AbortController }
+  >();
   const get = (key: number, signal: AbortSignal): Promise<void> => {
     const prior = loads.get(key);
     if (prior) {
@@ -368,14 +387,15 @@ const createModelLoads = (
     const users = new Set([signal]);
     const current = (): boolean =>
       loads.get(key)?.users === users && [...users].some((user) => !user.aborted);
-    const task = read(key, current)
+    const controller = new AbortController();
+    const task = read(key, current, controller.signal)
       .catch((error: unknown) => {
         if (current()) fail(key, error);
       })
       .finally(() => {
         if (loads.get(key)?.users === users) loads.delete(key);
       });
-    loads.set(key, { task, users });
+    loads.set(key, { task, users, controller });
     return task;
   };
   return { get, loads };
@@ -409,12 +429,13 @@ export const createRegionalModels = (
   const placed = new Set<number>();
   const { blockMeters } = source.index.header;
 
-  const read = async (key: number, current: () => boolean): Promise<void> => {
+  const read = async (key: number, current: () => boolean, cancel: AbortSignal): Promise<void> => {
+    const lifetime = AbortSignal.any([signal, cancel]);
     const archetype = source.index.header.archetypes[archetypeOf(key)]!;
-    const parts = await readModel(source, textures, loader, archetype, signal, key < 0);
+    const parts = await readModel(source, textures, loader, archetype, lifetime, key < 0);
     const model = { ...parts, bounds: boundsOf(archetype, blockMeters) };
     try {
-      await uploadInTurns(model, signal, upload);
+      await uploadInTurns(model, lifetime, upload);
       if (current()) await arrive(key, model, current);
       if (current()) models.set(key, model);
     } finally {
@@ -424,8 +445,8 @@ export const createRegionalModels = (
 
   const fail = (key: number, error: unknown): void => {
     errors.set(key, error instanceof RegionalLinkError ? error : String(error));
-    // A tile reports its own link failure through the stream.
-    if (error instanceof RegionalLinkError && placed.has(key)) return;
+    // The room reports its own failures by placement. Tiles report link failures through the stream.
+    if (!placed.has(key) || error instanceof RegionalLinkError) return;
     onError(source.index.header.archetypes[archetypeOf(key)]!, error);
   };
 
@@ -449,6 +470,7 @@ export const createRegionalModels = (
       const model = models.get(key);
       if (model) releaseModel(model, textures);
       models.delete(key);
+      loads.get(key)?.controller.abort();
       loads.delete(key);
       errors.delete(key);
       return true;

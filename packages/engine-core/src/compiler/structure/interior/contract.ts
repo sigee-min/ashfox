@@ -215,6 +215,8 @@ export interface StructureStairMeta {
   readonly yTo: number;
   readonly facing: CardinalFacing;
   readonly exitFacing: CardinalFacing;
+  /** Headroom cells carved at the destination slab. */
+  readonly slabCuts: readonly IntVec3[];
   readonly stepCells: readonly IntVec3[];
   readonly entryCells: readonly IntVec3[];
   readonly exitCells: readonly IntVec3[];

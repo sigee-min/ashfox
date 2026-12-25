@@ -40,20 +40,30 @@ const LAMP_COLOUR = '#ffd28a';
 const gridLights = (grid: StructureGrid, found: readonly PlayableLight[]): RegionalLight[] => {
   if (found.length === 0) return [];
   const enclosure = indexLightEnclosures(grid);
-  // A point in no zone is answered with the whole shell, which is no room.
-  const shell = enclosure([Infinity, Infinity, Infinity]);
+  const switched = new Map(
+    grid.roomRecords?.flatMap((room) => room.emitters.map((e) => [e.id, room.id] as const)),
+  );
   const lights = found.map(({ id, position, color, intensity, radius, kind }) => {
     const box = enclosure(position);
     const effects = buildingLightEffects(kind, undefined);
-    const room = box && box !== shell ? { min: box.from, max: box.to } : undefined;
+    const room = box?.room ? { min: box.from, max: box.to } : undefined;
     const fixture = worldLightFixtures.require(room ? 'interior' : 'accent').id;
     const shared = { id, sourceKind: 'building' as const, fixture, position, color };
-    return { ...shared, intensity, radius, ...effects, ...(room ? { enclosure: room } : {}) };
+    return {
+      ...shared,
+      intensity,
+      radius,
+      ...effects,
+      room: switched.get(id) ?? box?.room,
+      ...(room ? { enclosure: room } : {}),
+    };
   });
-  const rooms = clusterWorldLights(lights.filter((light) => light.enclosure));
-  const outside = lights.filter((light) => !light.enclosure);
+  const rooms = clusterWorldLights(
+    lights.filter((light) => light.enclosure && !switched.has(light.id)),
+  );
+  const independent = lights.filter((light) => !light.enclosure || switched.has(light.id));
   // A pass that merges nothing puts both into the one canonical order.
-  return clusterWorldLights([...rooms, ...outside], { maxPerGroup: Infinity }).map((light) => ({
+  return clusterWorldLights([...rooms, ...independent], { maxPerGroup: Infinity }).map((light) => ({
     ...light,
     sourceKind: 'building',
     when: !light.enclosure ? 'night' : light.position[1] < 0 ? 'basement' : 'interior',
@@ -71,7 +81,9 @@ const gridDesign = (grid: StructureGrid, ambient: AmbientEffects): RegionalDesig
     position: [x + 0.5 + ox, y + 1.2 + oy, z + 0.5 + oz],
     radius: 0.35,
   }));
-  return { lights: gridLights(grid, found), emitters };
+  const rooms = grid.roomRecords ?? [];
+  if (rooms.length !== grid.rooms.length) throw new Error(`${grid.id} lacks compiled rooms`);
+  return { lights: gridLights(grid, found), emitters, interior: { origin: [ox, oy, oz], rooms } };
 };
 
 type ModelLamp = Pick<
@@ -161,7 +173,7 @@ export const resolveDesigns = (
 export const fromPivot = (
   { behaviour, lights = [], emitters = [] }: RegionalDesign,
   [px, pz]: readonly [number, number],
-): RegionalDesign => {
+): Omit<RegionalDesign, 'interior'> => {
   const moved = ([x, y, z]: Point): Point => [x - px, y, z - pz];
   return {
     ...(behaviour ? { behaviour } : {}),
