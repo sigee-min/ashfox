@@ -59,7 +59,7 @@ module lantern {
   export surface Mount {
     material = opaque;
     texture metal {
-      density = 2; background = base; background_alpha = 255;
+      density = 1; background = base; background_alpha = 255;
       palette { base = ramp(#31333a, cool); }
       chart foot : worn_steel {}
       chart back : worn_steel {}
