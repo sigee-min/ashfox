@@ -7,7 +7,7 @@ import {
 import type { CompiledAnchor, HooksDocument } from '../../../hooks/contract';
 import { emptyHooksDocument } from '../../../hooks/resolve';
 import { extractEulerDegrees, extractEulerDegreesFromMat } from '../../../hooks/transform';
-import type { RigSocketAuthoringTelemetry } from '../../../model/telemetry';
+import { rigSocketProps, type RigSocketAuthoringTelemetry } from '../../../model/telemetry';
 import { canonicalQuaternionFromEuler } from '../../../model/transform';
 import { quatFromMat4 } from '../../../animation/quat';
 import {
@@ -240,6 +240,7 @@ const collectRigSocketAnchors = (
           boneWorld,
         )
       : localPoseUnderBone(localPos, localQuat, ctx.offset, undefined);
+    const props = rigSocketProps(socket);
     const anchorName = `anchor_${socket.id}`;
     const expected = posedEmptyNode(
       anchorName,
@@ -249,7 +250,7 @@ const collectRigSocketAnchors = (
         schema: 'rig.socket',
         bone: socket.jointId,
         normal: [0, 1, 0],
-        props: { contract: socket.contract },
+        props,
       }),
     );
     const existingIdx = existingByName.get(anchorName);
@@ -280,7 +281,7 @@ const collectRigSocketAnchors = (
         space: '3d',
         parent: { kind: 'bone', id: socket.jointId },
         bone: socket.jointId,
-        props: { contract: socket.contract },
+        props,
       });
     }
   }

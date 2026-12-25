@@ -7,6 +7,7 @@ import {
   isCanonicalBoneFrame,
   isExpressionVariantNode,
 } from '../../../model';
+import { jointBinding } from '../../../model/joint';
 import { effectivelyVisibleSceneNodeIds } from '../../../sceneVisibility';
 import { compileOpaqueCubeFaceOcclusion } from '../../occlusion/cube';
 import { compileMergedModelGltf, compilePerPartModelGltf } from './mesh/rigid';
@@ -72,6 +73,9 @@ const createGltfNode = (
       : {}),
     extras: {
       ashfoxId: node.id,
+      ...(node.kind === 'bone' && {
+        ashfox: { id: node.id, parentId: node.parentId, ...jointBinding(node) },
+      }),
       ...(compactExtras
         ? !node.visible
           ? { visible: false }

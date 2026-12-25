@@ -1,3 +1,4 @@
+import { MOTION_PURPOSES } from '../../../../library/sdk/language/motion';
 import {
   closedRecord,
   expectArray,
@@ -182,6 +183,7 @@ export const validateAnimations = (value: unknown, context: ContractContext): vo
         'blendWeight',
         'overridePreviousAnimation',
         'cues',
+        'purpose',
       ],
       context,
     );
@@ -190,6 +192,8 @@ export const validateAnimations = (value: unknown, context: ContractContext): vo
     expectString(record.name, `${path}.name`, context);
     expectFiniteNumber(record.durationSeconds, `${path}.durationSeconds`, context);
     expectFiniteNumber(record.fps, `${path}.fps`, context);
+    if (hasOwn(record, 'purpose'))
+      expectLiteral(record.purpose, MOTION_PURPOSES, `${path}.purpose`, context);
     expectLiteral(record.loop, ['once', 'loop', 'hold_on_last_frame'], `${path}.loop`, context);
     for (const key of ['startDelay', 'loopDelay', 'animationTimeUpdate'] as const) {
       if (hasOwn(record, key)) validateMolang(record[key], `${path}.${key}`, context);
