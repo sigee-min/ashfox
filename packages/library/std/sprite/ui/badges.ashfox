@@ -1,5 +1,21 @@
 ashfox 1
 module badges {
+  export design shield {
+    contour = [
+      (9.36px, 8px), (86.64px, 8px), (86.27px, 14px),
+      (85.84px, 20px), (85.29px, 26px), (84.57px, 32px),
+      (83.61px, 38px), (82.35px, 44px), (80.74px, 50px),
+      (78.71px, 56px), (76.22px, 62px), (73.19px, 68px),
+      (69.57px, 74px), (65.3px, 80px), (60.32px, 86px),
+      (54.57px, 92px), (48px, 98px), (41.43px, 92px),
+      (35.68px, 86px), (30.7px, 80px), (26.43px, 74px),
+      (22.81px, 68px), (19.78px, 62px), (17.29px, 56px),
+      (15.26px, 50px), (13.65px, 44px), (12.39px, 38px),
+      (11.43px, 32px), (10.71px, 26px), (10.16px, 20px),
+      (9.73px, 14px)
+    ];
+  }
+
   export resource bezel : mask {
     size = (40px, 40px);
     circle rim { at = (20px, 20px); radius = 20px; }
