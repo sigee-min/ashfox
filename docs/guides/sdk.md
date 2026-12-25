@@ -68,7 +68,7 @@ runtime.update(dt);
 ```
 
 - `actor.anchors` and `actor.getAnchor(id)` resolve the GLB `anchor_<id>` nodes (see [Engine contract](#engine-contract)).
-- `actor.colliders` exposes the fitted `capsule` or `box` collider set from `.hooks.json` or `manifest.json`.
+- `actor.colliders` reads the model’s solid parts and optional `spaces` from [the game manifest](game-assets.md).
 - `actor.getHitZone(collider)` resolves the matching `hitzone` metadata (`id`, `bone`, `multiplier`, `tag`).
 - `actor.setDamageState(state)` (`"intact" | "damaged" | "destroyed"`) swaps damage-state variants and emits the `"damage_state"` event cue.
 - `actor.equip(socket, assetId)` (`null` to unequip) attaches or replaces gear on a declared socket anchor.

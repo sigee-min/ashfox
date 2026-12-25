@@ -3,6 +3,9 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { compileNodeBundle, readGameAssetManifest, readSnapshot } from '../../../asset-build/src';
+import { buildStandaloneWorkspace } from '../../src/project/directory/slice';
+import { compileDirectoryWorkspace } from './camera';
+import { loadStdLibsCached } from './stdlibs';
 import type { ManifestCase } from './gamecases';
 
 const REPO = path.resolve(__dirname, '../../../..');
@@ -14,7 +17,60 @@ const copySources = (root: string) => {
     fs.copyFileSync(path.join(REPO, 'docs/showcase', rel), dest);
     return { kind, name, format, id };
   };
+  const holds = ['bed', 'hull', 'box'].map((name) => {
+    const moving = name === 'bed',
+      lid = name === 'box';
+    const dest = path.join(root, 'assets/models', name + '.ashfox');
+    fs.mkdirSync(path.dirname(dest), { recursive: true });
+    const model = `ashfox 1 model ${name} {
+      import "std/model/rig/door" as rig;
+      import "std/asset/furniture/finishes" as shop;
+      component Hold {
+        requires rig frame : rig.DoorRig; requires surface skin : shop.${lid ? 'WritingDeskFinish' : 'SpruceChestFinish'};
+        ${moving ? '' : 'bind bone root to frame.root;'} bind bone left to frame.left; bind bone right to frame.right;
+        geometry { bone ${moving ? 'left' : 'root'} {
+          cube floor { at = (-4u,1u,-3u); size = (8u,1u,6u); surface = skin.oak1; }
+          cube wall { at = (-4u,2u,-3u); size = (1u,3u,6u); surface = skin.brass1; mirror_x = other; }
+          ${name === 'hull' ? 'cube rail { at = (-5u,4u,-3u); size = (1u,1u,6u); surface = skin.spruce1; mirror_x = starboard; }' : 'cube runner { at = (-3u,0u,-3u); size = (1u,1u,6u); surface = skin.spruce1; mirror_x = right_runner; }'}
+          ${lid ? 'cube front { at = (-3u,2u,-3u); size = (6u,3u,1u); surface = skin.spruce2; } cube back { at = (-3u,2u,2u); size = (6u,3u,1u); surface = skin.spruce2; }' : ''}
+          locator load { role = "${moving ? 'seat' : 'cargo'}"; at = (${moving ? '8u,2u,1u' : '0u,2u,0u'}); rotate = (0deg,90deg,0deg);
+            capacity = (${lid ? '4u' : '6u'},3u,6u); load = (4u,3u,4u);
+            ${moving ? 'entry = (6u,0u,0u); exit = (-6u,0u,0u);' : 'entry = (0u,6u,0u); exit = (0u,6u,0u);'}
+            clip = "${moving ? 'swing_open' : 'slide_open'}"; time = 1s; }
+        } bone right { cube skid { at = (1u,0u,-3u); size = (1u,1u,6u); surface = skin.spruce1; } }
+        ${name === 'hull' ? 'bone left { cube keel { at = (-2u,0u,-3u); size = (1u,1u,6u); surface = skin.spruce1; } }' : ''}
+        ${lid ? 'bone left { cube cover { at = (-5u,5u,-4u); size = (10u,1u,8u); surface = skin.birch1; } }' : ''} }
+      }
+      settings { density = 16; forward = north; profile = prop; }
+      skeleton = rig.RailFrame; motions = [rig.${moving ? 'swing_open' : 'slide_open'}];
+      use body : Hold { frame = rig.DoorRig; skin = shop.${lid ? 'WritingDeskFinish' : 'SpruceChestFinish'}; }
+    }`;
+    fs.writeFileSync(dest, model);
+    const file = 'assets/' + name + '.ashfox';
+    const { configJson } = buildStandaloneWorkspace({
+      entries: [{ name, path: file }],
+      filePaths: [file],
+    });
+    for (const [target, before, after, error] of [
+      ['box', 'time = 1s', 'time = 0s', /Obstructed/],
+      ['hull', 'load = (4u', 'load = (7u', /fit capacity/],
+      ['bed', '8u,2u,1u', '8u,3u,1u', /Unsupported/],
+      ['bed', 'role =', 'frame = "pull_left"; role =', /one anchor/],
+      ['bed', '(6u,3u,6u)', '(6u,3u,8u)', /Occupied interior/],
+    ] as const) {
+      if (target !== name) continue;
+      const bad = compileDirectoryWorkspace(
+        configJson,
+        [{ path: file, source: model.replace(before, after) }],
+        loadStdLibsCached(),
+      );
+      assert.ok(!bad.ok);
+      assert.match(bad.diagnostics[0]!.message, error);
+    }
+    return { kind: 'models', name, format: 'glb', id: name };
+  });
   return [
+    ...holds,
     source('models', 'tideline_heron', 'glb', 'bird.heron'),
     source('sprites', 'stitched_panel', 'png', 'ui.panel'),
     source('structures', 'kiln_hall', 'glb', 'structure.kiln'),
@@ -95,12 +151,44 @@ export const compiledManifests = async (): Promise<readonly ManifestCase[]> => {
         (a) => a.path === `assets/wire_${audio}/game-assets/manifest.json`,
       );
       assert.ok(file, `Compiler did not produce ${audio} manifest.json`);
+      for (const a of bundle.artifacts.filter((a) => a.path.endsWith('/bed.glb'))) {
+        const bed = Buffer.from(a.bytes);
+        const gltf = bed.subarray(20, 20 + bed.readUInt32LE(12)).toString();
+        assert.ok(!gltf.includes('"colliders"'));
+      }
       const json = new TextDecoder().decode(file.bytes);
       const manifest = readGameAssetManifest(JSON.parse(json));
       assert.deepEqual(
         new Set(manifest.assets.map((asset) => asset.id)),
         new Set(sources.map((s) => s.id)),
       );
+      for (const id of ['bed', 'hull', 'box']) {
+        const asset = manifest.assets.find((a) => a.id === id);
+        assert.ok(asset?.kind === 'model' && asset.colliders);
+        const space = asset.colliders.spaces?.[0];
+        assert.ok(space);
+        assert.equal(space.bone, id === 'bed' ? 'left' : 'root');
+        assert.deepEqual(space.rotation, [0, 90, 0]);
+        assert.deepEqual(space.origin, id === 'bed' ? [0.5, 0.125, 0.0625] : [0, 0.125, 0]);
+        for (let x = -5; x < 5; x++)
+          for (let y = 0; y < 5; y++)
+            for (let z = -3; z < 3; z++) {
+              const sample = [x + 0.5, y - 1.5, z + 0.5].map((v, i) => space.origin[i]! + v / 16);
+              const solid: boolean = asset.colliders.colliders.some(
+                (b) =>
+                  b.bone === space.bone &&
+                  b.shape === 'box' &&
+                  sample.every((v, i) => v > b.min[i]! && v < b.max[i]!),
+              );
+              const side = Math.max(x, -x - 1);
+              const end = id === 'box' && side < 3 && (z === -3 || z === 2);
+              const wall = side === 3 || end || (side === 4 && y === 4 && id === 'hull');
+              assert.equal(
+                solid,
+                y === 0 ? id !== 'hull' && side === 2 : y === 1 ? side < 4 : wall,
+              );
+            }
+      }
       const wind = manifest.assets.find((asset) => asset.id === 'sfx.wind');
       assert.ok(wind?.kind === 'sound' && wind.variants.length > 0);
       assert.ok(

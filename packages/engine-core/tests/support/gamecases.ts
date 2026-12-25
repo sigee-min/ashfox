@@ -31,11 +31,19 @@ const MODEL = {
     profile: 'creature',
     aabb: { min: [-0.5, 0, -0.5], max: [0.5, 1.8, 0.5] },
     colliders: [
-      { shape: 'capsule', axis: 'y', center: [0, 0.9, 0], radius: 0.4, height: 1.8 },
+      {
+        shape: 'convex',
+        bone: 'head',
+        vertices: [
+          [0, 0, 0],
+          [1, 0, 0],
+          [0, 1, 0],
+          [0, 0, 1],
+        ],
+      },
       {
         shape: 'box',
-        center: [0, 0.5, 0],
-        size: [1, 1, 1],
+        bone: 'root',
         min: [-0.5, 0, -0.5],
         max: [0.5, 1, 0.5],
       },
@@ -208,7 +216,7 @@ const nestedKindCases = (): readonly (readonly [string, Doc, RegExp])[] => [
     withAsset(1, {
       colliders: { ...(MODEL.colliders as Doc), colliders: [{ shape: 'mesh' }] },
     }),
-    /shape must be 'capsule' or 'box'/,
+    /shape must be 'convex' or 'box'/,
   ],
   [
     'model rig duplicate slot',

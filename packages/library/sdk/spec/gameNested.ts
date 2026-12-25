@@ -21,6 +21,55 @@ export const GAME_WIRE_LIMITS = {
   crowdBatMaxBytes: 64 * 1024 * 1024,
 } as const;
 
+type GamePoint = readonly [number, number, number];
+
+/** Solid vertices and socket origins are in parent bone space, in metres. */
+export type GameSolid =
+  | {
+      readonly shape: 'box';
+      readonly bone: string;
+      readonly min: GamePoint;
+      readonly max: GamePoint;
+    }
+  | { readonly shape: 'convex'; readonly bone: string; readonly vertices: readonly GamePoint[] };
+
+/** Bottom-centred socket. Rotate by XYZ degrees before applying the bone pose.
+ * Entry and exit are outward displacements in socket axes from the lifted load. */
+export interface GameSpace {
+  readonly id: string;
+  readonly bone: string;
+  readonly role: 'cargo' | 'seat';
+  readonly origin: GamePoint;
+  readonly rotation: GamePoint;
+  readonly mirror: boolean;
+  readonly capacity: GamePoint;
+  readonly load: GamePoint;
+  readonly lift: number;
+  readonly entry: GamePoint;
+  readonly exit: GamePoint;
+  readonly clip?: string;
+  readonly time: number;
+}
+
+/** A route lifts vertically then moves on one signed socket axis. */
+export const spaceFitError = (space: GameSpace): string | null => {
+  const { capacity, load, lift, entry, exit } = space;
+  if (lift < 0 || space.time < 0) return 'lift and time must be nonnegative';
+  if (!load.every((v, i) => v > 0 && v <= capacity[i]!))
+    return 'load must be positive and fit capacity';
+  for (const offset of [entry, exit]) {
+    const axis = offset.findIndex((v) => v !== 0);
+    if (axis < 0 || offset.filter((v) => v !== 0).length !== 1 || offset[1] < 0)
+      return 'port must follow one outward axis';
+    const outside =
+      axis === 1
+        ? lift + offset[1] >= capacity[1]
+        : Math.abs(offset[axis]!) >= (capacity[axis]! + load[axis]!) / 2;
+    if (!outside) return 'port must clear the interior';
+  }
+  return null;
+};
+
 export interface GameCrowdClip {
   readonly id: number;
   readonly startRow: number;
@@ -55,21 +104,34 @@ export const GAME_NESTED_WIRES = {
     profile: wireRequired('enum', ['creature', 'prop', 'block']),
     aabb: wireRequired('record'),
     colliders: wireRequired('list'),
+    spaces: wireOptional('list'),
     hitzones: wireOptional('list'),
   },
-  GameColliderCapsule: {
-    shape: wireRequired('const', 'capsule'),
-    axis: wireRequired('const', 'y'),
-    center: wireRequired('vec3'),
-    radius: wireRequired('positive'),
-    height: wireRequired('positive'),
+  GameColliderConvex: {
+    shape: wireRequired('const', 'convex'),
+    bone: wireRequired('text'),
+    vertices: wireRequired('list'),
   },
   GameColliderBox: {
     shape: wireRequired('const', 'box'),
-    center: wireRequired('vec3'),
-    size: wireRequired('vec3'),
+    bone: wireRequired('text'),
     min: wireRequired('vec3'),
     max: wireRequired('vec3'),
+  },
+  GameSpace: {
+    id: wireRequired('text'),
+    bone: wireRequired('text'),
+    role: wireRequired('enum', ['cargo', 'seat']),
+    origin: wireRequired('vec3'),
+    rotation: wireRequired('vec3'),
+    mirror: wireRequired('flag'),
+    capacity: wireRequired('vec3'),
+    load: wireRequired('vec3'),
+    lift: wireRequired('nonneg'),
+    entry: wireRequired('vec3'),
+    exit: wireRequired('vec3'),
+    clip: wireOptional('text'),
+    time: wireRequired('nonneg'),
   },
   GameHitZone: {
     id: wireRequired('text'),

@@ -17,7 +17,13 @@ import {
 } from './wire.ts';
 import { bakedPlaybackError, type SoundPlayback } from './playback.ts';
 
-import { GAME_NESTED_WIRES, GAME_WIRE_LIMITS } from './gameNested.ts';
+import {
+  GAME_NESTED_WIRES,
+  GAME_WIRE_LIMITS,
+  spaceFitError,
+  type GameSpace,
+  type GameSolid,
+} from './gameNested.ts';
 export { GAME_NESTED_WIRES, GAME_WIRE_LIMITS } from './gameNested.ts';
 
 export const GAME_ASSETS_FORMAT = 'ashfox-game-assets';
@@ -191,7 +197,54 @@ const gameListError = (
   return null;
 };
 
-const gameCollidersError = (raw: unknown, label: string): string | null => {
+const spaceListError = (raw: unknown, label: string, clips: readonly unknown[]): string | null => {
+  if (!Array.isArray(raw)) return label + ' must be a list';
+  const err = gameListError(raw, GAME_NESTED_WIRES.GameSpace, label);
+  if (err) return err;
+  const ids = new Set<string>();
+  for (const space of raw as GameSpace[]) {
+    if (ids.has(space.id)) return label + ' repeats a socket';
+    ids.add(space.id);
+    const issue = spaceFitError(space);
+    if (issue) return label + ' ' + issue;
+    if (
+      space.clip === undefined
+        ? space.time !== 0
+        : !clips.some(
+            (c) =>
+              isWireRecord(c) && c.name === space.clip && Number(c.durationSeconds) >= space.time,
+          )
+    )
+      return label + ' invalid access pose';
+  }
+  return null;
+};
+
+const solidError = (item: unknown, label: string): string | null => {
+  if (!isWireRecord(item)) return label + ' must be an object';
+  const schema =
+    item.shape === 'convex'
+      ? GAME_NESTED_WIRES.GameColliderConvex
+      : item.shape === 'box'
+        ? GAME_NESTED_WIRES.GameColliderBox
+        : null;
+  if (!schema) return label + ".shape must be 'convex' or 'box'";
+  const err = wireRecordError(item, schema, label, true);
+  if (err) return err;
+  const solid: GameSolid = item as GameSolid;
+  if (solid.shape === 'box')
+    return solid.min.every((v, i) => v < solid.max[i]!) ? null : label + ' invalid bounds';
+  return solid.vertices.length >= 4 &&
+    solid.vertices.every((v) => Array.isArray(v) && v.length === 3 && v.every(Number.isFinite))
+    ? null
+    : label + ' invalid convex vertices';
+};
+
+const gameCollidersError = (
+  raw: unknown,
+  label: string,
+  clips: readonly unknown[],
+): string | null => {
   const err = wireRecordError(raw, GAME_NESTED_WIRES.GameColliderSet, label, true);
   if (err !== null || !isWireRecord(raw)) return err;
   const aabbErr = wireRecordError(raw.aabb, GAME_NESTED_WIRES.GameAabb, `${label}.aabb`, true);
@@ -200,14 +253,12 @@ const gameCollidersError = (raw: unknown, label: string): string | null => {
   for (let i = 0; i < colliders.length; i += 1) {
     const item = colliders[i];
     const itemLabel = `${label}.colliders[${i}]`;
-    const itemErr = !isWireRecord(item)
-      ? `${itemLabel} must be an object`
-      : item.shape === 'capsule'
-        ? wireRecordError(item, GAME_NESTED_WIRES.GameColliderCapsule, itemLabel, true)
-        : item.shape === 'box'
-          ? wireRecordError(item, GAME_NESTED_WIRES.GameColliderBox, itemLabel, true)
-          : `${itemLabel}.shape must be 'capsule' or 'box'`;
+    const itemErr = solidError(item, itemLabel);
     if (itemErr !== null) return itemErr;
+  }
+  if (Object.hasOwn(raw, 'spaces')) {
+    const issue = spaceListError(raw.spaces, label + '.spaces', clips);
+    if (issue) return issue;
   }
   return Object.hasOwn(raw, 'hitzones')
     ? gameListError(
@@ -276,7 +327,7 @@ const gameModelPayloadError = (
     `${label}.clips`,
   ) ??
   (Object.hasOwn(asset, 'colliders')
-    ? gameCollidersError(asset.colliders, `${label}.colliders`)
+    ? gameCollidersError(asset.colliders, `${label}.colliders`, asset.clips as readonly unknown[])
     : null) ??
   (Object.hasOwn(asset, 'damageState')
     ? wireRecordError(

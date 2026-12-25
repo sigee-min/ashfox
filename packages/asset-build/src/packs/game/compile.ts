@@ -227,6 +227,7 @@ const compileModelGameAsset = (
   const data = builder.bytes(filePath);
   const { colliders, damageState } = readCatalogHooksMeta(
     sourceFiles.hooksPath,
+    source.metadata.clips,
     builder.maybeBytes,
   );
   const crowd = readCatalogCrowdMeta(

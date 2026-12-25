@@ -36,7 +36,23 @@ const axis: GeometryOption = { name: 'axis', allowed: ['x', 'y', 'z'] };
 
 const descriptors = {
   bone: { role: 'node', fields: pivoted, required: [], option: null },
-  locator: { role: 'node', fields: transform, required: [], option: null },
+  locator: {
+    role: 'node',
+    fields: {
+      ...transform,
+      role: 'string',
+      frame: 'string',
+      capacity: 'vec3<unit>',
+      load: 'vec3<unit>',
+      entry: 'vec3<unit>',
+      exit: 'vec3<unit>',
+      lift: 'unit',
+      clip: 'string',
+      time: 'second',
+    },
+    required: [],
+    option: null,
+  },
   face: {
     role: 'node',
     fields: { enabled: 'bool', rotate: 'integer' },

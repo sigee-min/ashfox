@@ -29,8 +29,11 @@ import {
   type InstantiatedGeometryNode,
   type InstantiatedSocketConnection,
   type RootLocation,
+  type TypedRigContract,
 } from './ir';
 import type { AssetTexturePlan } from './textureRaster';
+import type { GameSpace } from '../../../../../library/sdk/spec/gameNested';
+import { lowerSpace } from './spaces';
 import { addExact } from './value';
 
 export { geometrySizeMessage, positiveIntegral } from './geometryPrimitives';
@@ -51,6 +54,8 @@ interface Layout {
 }
 
 interface GeometryIndex {
+  readonly rig: TypedRigContract;
+  readonly spaces: GameSpace[];
   readonly boneLayouts: ReadonlyMap<string, AssetExactFrame>;
   readonly geomBones: ReadonlyMap<string, InstantiatedGeometryNode>;
   readonly connections: ReadonlyMap<string, InstantiatedSocketConnection>;
@@ -161,7 +166,9 @@ const lowerAndRecord = (
     conn?.span ?? null,
     parentBounds,
   )) {
-    state.output.push(item);
+    state.output.push(
+      item.kind === 'locator' ? lowerSpace(idx.context, node, item, idx.rig, idx.spaces) : item,
+    );
     if (item.kind === 'cube' || item.kind === 'taper' || item.kind === 'wedge')
       state.loweredSolids.set(item.id, item);
   }
@@ -216,8 +223,12 @@ const emitNodes = (
 export const lowerIndexedAssetGeometry = (
   ir: InstantiatedAssetIr,
   plans: readonly AssetTexturePlan[],
+  rig: TypedRigContract,
   issue: AssetIssue,
-): Readonly<{ readonly nodes: readonly SceneNode[] }> | null => {
+): Readonly<{
+  readonly nodes: readonly SceneNode[];
+  readonly spaces: readonly GameSpace[];
+}> | null => {
   const context: GeometryContext = {
     props: new Map(),
     failed: false,
@@ -252,6 +263,8 @@ export const lowerIndexedAssetGeometry = (
     for (const inst of [...ir.instances].sort((l, r) => compareText(l.id, r.id)))
       walk(inst.geometry);
     const idx: GeometryIndex = {
+      rig,
+      spaces: [],
       boneLayouts: ir.boneLayouts,
       geomBones,
       connections,
@@ -286,7 +299,7 @@ export const lowerIndexedAssetGeometry = (
     const output = emitNodes(nodes, ir, idx, new Map(plans.map((p) => [p.surfaceSymbol.key, p])));
     return context.failed
       ? null
-      : deepFreeze({ nodes: output.sort((l, r) => compareText(l.id, r.id)) });
+      : deepFreeze({ spaces: idx.spaces, nodes: output.sort((l, r) => compareText(l.id, r.id)) });
   } catch {
     const span =
       ir.instances[0]?.span ??

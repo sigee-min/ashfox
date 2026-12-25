@@ -61,5 +61,6 @@ export interface AssetAuthoringTelemetry {
   readonly sockets?: readonly SocketAuthoringTelemetry[];
   readonly anchors?: readonly AnchorAuthoringTelemetry[];
   readonly rigSockets?: readonly RigSocketAuthoringTelemetry[];
+  readonly spaces?: readonly import('../../../library/sdk/spec/gameNested').GameSpace[];
   readonly grip?: GripFrameTelemetry;
 }
