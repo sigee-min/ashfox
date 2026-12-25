@@ -190,12 +190,12 @@ structure cut_cap_stack {
   size = (6b, 8b, 6b);
   palette {
     base = red_terracotta;
-    cap = gold_block;
+    cap = hay_block;
     top = cyan_concrete;
     lamp = lantern(hanging = false);
   }
-  box { from = (0b, 0b, 0b); to = (5b, 2b, 5b); block = base; }
-  box { from = (0b, 3b, 0b); to = (5b, 3b, 5b); block = cap; }
+  box { from = (0b, 0b, 0b); to = (5b, 3b, 5b); block = base; }
+  box { from = (0b, 3b, 1b); to = (5b, 3b, 4b); block = cap; }
   box { from = (0b, 4b, 0b); to = (5b, 7b, 5b); block = top; }
   set { at = (2b, 6b, 2b); block = lamp; }
   preview slice {
