@@ -51,7 +51,7 @@ export interface RegionalInput {
   readonly blocks?: AshfoxSettings['blocks'];
 }
 
-export type GroundKind = SurfaceKind | Band | 'walk';
+export type GroundKind = SurfaceKind | Band | 'walk' | 'quay';
 
 /** A cell whose ground the plan sets; `y` is its upper face. */
 export interface GroundCell extends WalkCell {
@@ -62,6 +62,8 @@ export interface GroundCell extends WalkCell {
   readonly paving?: string;
   /** Layer of that paving, in source order. */
   readonly material?: number;
+  /** Of a quay: the surface and layer that the sides of its column show under the paving. */
+  readonly face?: { readonly paving: string; readonly material: number };
 }
 
 /** A cell whose ground a building sets: a `bearing` one carries it, the others are cut back. */

@@ -14,6 +14,7 @@ import type { WorldBlockIntent, WorldResolvedRef } from '../../../project/world/
 import { CARDINAL_DIRS } from '../access';
 import { contentOf, sectionOf, squareOf } from './lookup';
 import type { LotPlan } from './lots';
+import type { Quay } from './quay';
 import { cellKey, mixLayer, routeOf, type SurfaceMix } from './surfaceMix';
 import type { GroundCell, RegionalInput } from './types';
 
@@ -98,6 +99,57 @@ const climbing = ({ publicCells }: LotPlan['frontage']): ReadonlySet<string> => 
   return new Set(steps.map(({ x, z }) => cellKey(x, z)));
 };
 
+const level = (y: number) => ({
+  shape: (y & 1 ? 'slab' : 'block') as GroundCell['shape'],
+  facing: null,
+});
+
+/** A cell with the paving of a mix, if it has one; a shoulder is a border and takes `edge`. */
+const paver =
+  (seed: number) =>
+  (cell: GroundCell, mix: SurfaceMix | undefined, border = false): GroundCell => {
+    if (!mix) return cell;
+    const material = mixLayer(seed, mix, cell.x, cell.z, border ? 1 : 0);
+    return { ...cell, paving: mix.id, material };
+  };
+
+interface Laying {
+  readonly seed: number;
+  readonly paved: ReturnType<typeof paver>;
+  readonly sections: ReadonlyMap<string, Section>;
+}
+
+/** The cells of the bands beside the ways; the verge along a flight is its bank. */
+const bandCells = (
+  { paved, sections }: Laying,
+  sides: LotPlan['frontage']['sides'],
+  flights: ReadonlySet<string>,
+): GroundCell[] =>
+  sides.map(({ x, z, y, routeId, band }) => {
+    const { surfaces } = sections.get(routeId)!;
+    const banked =
+      band === 'verge' && CARDINAL_DIRS.some(({ dx, dz }) => flights.has(cellKey(x + dx, z + dz)));
+    const cell = { x, z, y, surface: band, ...level(y) };
+    return paved(cell, surfaces[banked ? 'bank' : band], band === 'shoulder');
+  });
+
+/** At the water a way or quay ends in its coping, and its column shows the wall face. */
+const moor = (
+  { seed, paved, sections }: Laying,
+  cells: Map<string, GroundCell>,
+  quay: Quay,
+): void => {
+  for (const [key, { pathId }] of quay.edge)
+    cells.set(key, paved(cells.get(key)!, sections.get(pathId)!.surfaces.coping));
+  for (const [key, cell] of cells) {
+    const owner = quay.cells.get(key)?.pathId ?? quay.edge.get(key)?.pathId;
+    const face = owner && sections.get(owner)!.surfaces.face;
+    if (!face) continue;
+    const material = mixLayer(seed, face, cell.x, cell.z, 0);
+    cells.set(key, { ...cell, face: { paving: face.id, material } });
+  }
+};
+
 const clear = (cells: Map<string, GroundCell>, structures: LotPlan['structures']): void => {
   for (const { footprint } of structures) {
     for (let z = footprint.minZ; z <= footprint.maxZ; z += 1) {
@@ -111,6 +163,7 @@ export const groundCells = (
   zone: WorldBlockIntent<'zone'>,
   { paths, plazas }: { readonly paths: readonly Path[]; readonly plazas: readonly Plaza[] },
   lots: LotPlan,
+  quay: Quay,
 ): GroundCell[] => {
   const { publicCells, sides, edges } = lots.frontage;
   const ways = withLinks(mixesOf(input, paths, plazas), [...plazas, ...paths]);
@@ -121,23 +174,14 @@ export const groundCells = (
   const frames = framesOf(input, plazas, lots.frontage, sections);
   const routes = routeOf(publicCells, edges);
   const flights = climbing(lots.frontage);
-  const paved = (cell: GroundCell, mix: SurfaceMix | undefined, border = false): GroundCell => {
-    if (!mix) return cell;
-    const material = mixLayer(input.intent.seed, mix, cell.x, cell.z, border ? 1 : 0);
-    return { ...cell, paving: mix.id, material };
-  };
-  const level = (y: number) => ({
-    shape: (y & 1 ? 'slab' : 'block') as GroundCell['shape'],
-    facing: null,
-  });
+  const paved = paver(input.intent.seed);
+  const laying = { seed: input.intent.seed, paved, sections };
   const cells = new Map<string, GroundCell>();
   const put = (cell: GroundCell) => cells.set(cellKey(cell.x, cell.z), cell);
-  for (const { x, z, y, routeId, band } of sides) {
-    const { surfaces } = sections.get(routeId)!;
-    const banked =
-      band === 'verge' && CARDINAL_DIRS.some(({ dx, dz }) => flights.has(cellKey(x + dx, z + dz)));
-    const cell = { x, z, y, surface: band, ...level(y) };
-    put(paved(cell, surfaces[banked ? 'bank' : band], band === 'shoulder'));
+  bandCells(laying, sides, flights).forEach(put);
+  for (const { x, z, y, pathId } of quay.cells.values()) {
+    const cell = { x, z, y, surface: 'quay' as const, ...level(y) };
+    put(paved(cell, sections.get(pathId)!.surfaces.quay));
   }
   // Only a zone that places structures has walks, and it states their surface.
   const paving = lots.frontage.walk.length > 0 && mixOf(input, zone.walk_surface!, zone.span);
@@ -161,6 +205,7 @@ export const groundCells = (
       put(paved(cell, sections.get(route)!.surfaces[surface]));
     }
   }
+  moor(laying, cells, quay);
   // A threshold inside a footprint belongs to its structure.
   clear(cells, lots.structures);
   // But its porch is open ground, and the walk goes on over it to the doorway.

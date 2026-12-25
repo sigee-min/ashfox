@@ -22,6 +22,7 @@ import { groundFor } from './places';
 import type { FrontageError, FrontageInput, FrontageResult, UsableGrid } from './types';
 
 export { coverAt, crossOffsets, sideOf } from './grid';
+export { toWater } from './waterfront';
 export type {
   Band,
   Bounds2,

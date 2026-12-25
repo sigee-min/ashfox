@@ -5,6 +5,7 @@
  */
 import type { Bounds2 } from '../frontage';
 import type { LotPlan } from './lots';
+import type { Quay } from './quay';
 import type { ZoneGround } from './terrain';
 import type { GroundCell, GroundKind, PlacedObject, Support, ZonePlan } from './types';
 
@@ -137,6 +138,7 @@ const CLAIMED_AS: Partial<Record<GroundKind, number>> = {
   shoulder: RESERVED.side,
   sidewalk: RESERVED.side,
   verge: RESERVED.side,
+  quay: RESERVED.side,
 };
 
 /**
@@ -182,6 +184,7 @@ export const reserveZone = (
   ground: ZoneGround,
   lots: LotPlan,
   earlier: readonly ZonePlan[],
+  quay: Quay['cells'],
 ): Reservations => {
   const { minX, minZ, sizeX, sizeZ } = ground.grid;
   const mask = new Uint8Array(sizeX * sizeZ);
@@ -205,6 +208,7 @@ export const reserveZone = (
   });
   for (const { x, z, y } of lots.contacts) claim(x, z, 0, y);
   claimStreets(lots, claim);
+  for (const cell of quay.values()) claim(cell.x, cell.z, RESERVED.side, cell.y);
   claimDoorSights(lots.structures, claim);
   const reserved = { ground, mask, level, overhead, yard, index };
   for (const object of earlier.flatMap((zone) => zone.objects)) hang(reserved, object);

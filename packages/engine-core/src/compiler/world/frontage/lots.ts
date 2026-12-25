@@ -34,6 +34,7 @@ import type { HeldWalks } from '../access';
 import type { Assembly } from './assemble';
 import { walkDoors, type PlacedDoor, type Walked, type WalkSite } from './doors';
 import type { Network } from './network';
+import { toWater } from './waterfront';
 import type {
   Bounds2,
   Cardinal,
@@ -252,7 +253,7 @@ const padUnder = (
   cell: (d: number, t: number) => [number, number],
   depth: number,
   lines: readonly number[],
-  hull?: Bounds2,
+  { hull, quay }: { readonly hull?: Bounds2; readonly quay?: number },
 ): Res<number> => {
   const {
     support,
@@ -272,7 +273,8 @@ const padUnder = (
     }
   }
   const top = Math.max(...surfaces);
-  // On land the pad is the middle of the ground, as far as the plinth reaches both ways.
+  // On land the pad is the level of a quay, else the middle of the ground, as far as the plinth
+  // reaches both ways.
   const middle = () => {
     const [low, high] = [Math.max(...ticks) - plinth, Math.min(...ticks) + plinth];
     return Math.min(high, Math.max(low, lowerMedianBuf(ticks, ticks.length)));
@@ -281,7 +283,7 @@ const padUnder = (
     ? top
     : support === 'shore'
       ? Math.max(ctx.g.heightTicks[gridIndex(ctx.g, ...cell(0, 0))]!, top + 1)
-      : middle();
+      : (quay ?? middle());
   const rough = ticks.some((ty) => Math.abs(ty - padTick) > plinth);
   const tilted = water && (overhung > top || surfaces.some((ty) => ty !== top));
   if (rough || tilted) return { ok: false, r: R_UNEVEN };
@@ -406,6 +408,17 @@ const reachOf = (ctx: LotCtx, slot: Slot, req: LotRequest, setback: number): num
   return covered > limit ? null : Math.max(covered + setback, req.footprint.doors.length ? 1 : 0);
 };
 
+/** The level of the quay a house on land stands on: that of its way, where water lies beyond it. */
+const quayAt = (ctx: LotCtx, { anchor, dir, street }: Slot, req: LotRequest) => {
+  if (!street?.waterfront || req.support === 'water' || req.support === 'shore') return undefined;
+  const isWay = (x: number, z: number) => {
+    const at = ctx.occ[gridIndex(ctx.g, x, z)];
+    return at === OCC.public || at === OCC.shoulder;
+  };
+  const line = toWater(ctx.g, anchor, dir, street.waterfront, isWay);
+  return line ? anchor.y : undefined;
+};
+
 /** The footprint `reach` cells off a slot's frontage, with the tick of its level pad. */
 const padAt = (ctx: LotCtx, slot: Slot, req: LotRequest, reach: number) => {
   const fp = req.footprint;
@@ -429,7 +442,7 @@ const padAt = (ctx: LotCtx, slot: Slot, req: LotRequest, reach: number) => {
   };
   const part = onLand(req) ? undefined : fp.waterline;
   const hull = part && turnedPart(fp, part, rotation, fpB);
-  const pad = padUnder(ctx, req, cell, depth, lines, hull);
+  const pad = padUnder(ctx, req, cell, depth, lines, { hull, quay: quayAt(ctx, slot, req) });
   if (!pad.ok) return pad;
   return {
     ok: true,

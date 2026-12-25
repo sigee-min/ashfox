@@ -11,6 +11,7 @@ import { worldBlockHash } from '../../../math/blockHash';
 import type { Bounds2, StreetLot } from '../frontage';
 import { edgeOf, propOf, sectionOf, squareOf } from './lookup';
 import type { LotPlan } from './lots';
+import type { Quay } from './quay';
 import { measureObject, type ObjectSize } from './measure';
 import { blockSalt } from './populate';
 import { RESERVED, type Reservations } from './reserve';
@@ -32,6 +33,7 @@ export interface FurnishContext {
   readonly input: RegionalInput;
   readonly lots: LotPlan;
   readonly reserved: Reservations;
+  readonly quay: Quay;
   readonly paths: readonly WorldBlockIntent<'path'>[];
   readonly plazas: readonly WorldBlockIntent<'plaza'>[];
   readonly span: SourceSpan;
@@ -70,7 +72,7 @@ const rankOf = ({ spacing, density = 0 }: Rule): number => (spacing ? 0 : densit
 
 const streetJobs = (context: FurnishContext, sections: ReadonlyMap<string, Section>): Job[] => {
   const { input, lots, reserved, span } = context;
-  const streets = streetLines(reserved.ground, lots.frontage);
+  const streets = streetLines(reserved.ground, lots.frontage, context.quay);
   const fronted = lots.frontage.lots.filter(
     (lot): lot is StreetLot => lot.support !== 'water' && sections.has(lot.frontPathId),
   );

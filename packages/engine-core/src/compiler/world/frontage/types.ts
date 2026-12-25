@@ -64,6 +64,8 @@ export interface StreetClass {
   readonly setback: readonly [number, number];
   readonly shoreLimit: number;
   readonly shoreWish: number;
+  /** A quay: how far water may lie, and the most ticks a block of shore may step. */
+  readonly waterfront?: { readonly reach: number; readonly steep: number };
   readonly turnCost: number;
   /** Longest deck of one bridge, and the room kept between two; 0 lays none. */
   readonly span: number;

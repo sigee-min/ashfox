@@ -4,7 +4,7 @@
  * one; only zones that overlap can influence each other. The symbol holds the zone name, so
  * renaming one of two overlapping zones may move houses.
  */
-import type { WorldBlockIntent } from '../../../project/world/intent';
+import type { WorldBlockIntent, WorldStreet } from '../../../project/world/intent';
 import { CARDINAL_DIRS } from '../access';
 import type { Bounds2, FrontageInput, PathInput, PlazaInput, StreetClass } from '../frontage';
 import { contentOf } from './lookup';
@@ -13,6 +13,7 @@ import { furnishZone } from './furnish';
 import { extensionNotes, solveLotsAndDoors, type LotPlan, type LotStats } from './lots';
 import { measureHull, measureObject, turnHull, type Hull } from './measure';
 import { populateZone } from './populate';
+import { quayOf } from './quay';
 import { claimedBy, reserveZone } from './reserve';
 import type { PopulateItem } from './spots';
 import type { Flyer } from './flights';
@@ -74,6 +75,18 @@ const keepOff = (ground: ZoneGround, earlier: readonly ZonePlan[]): ZoneGround['
   return { ...ground.grid, usable, water };
 };
 
+/** The quay a street builds. A shore steeper than what the terrain lets build on stays. */
+const waterfrontOf = ({ intent, packs }: RegionalInput, { waterfront }: WorldStreet) => {
+  if (!waterfront) return {};
+  const { preset, span } = intent.terrains[0]!;
+  const steep = contentOf(packs, preset, 'terrain', span).preset.maxBuildSlopeTicks;
+  return { waterfront: { reach: waterfront.reach, steep } };
+};
+
+/** The quay of each path's class, by path. */
+const waterfrontsOf = (input: RegionalInput, paths: readonly WorldBlockIntent<'path'>[]) =>
+  new Map(paths.map((path) => [path.symbol, streetClass(input, path).waterfront]));
+
 /** A path's street class, as far as the street solver reads it. */
 const streetClass = (input: RegionalInput, path: WorldBlockIntent<'path'>): StreetClass => {
   const street = contentOf(input.packs, path.street, 'street', path.span);
@@ -85,6 +98,7 @@ const streetClass = (input: RegionalInput, path: WorldBlockIntent<'path'>): Stre
     setback: street.setback,
     shoreLimit: street.shore_limit,
     shoreWish: street.shore_wish,
+    ...waterfrontOf(input, street),
     turnCost: street.turn_cost,
     span: street.span,
     crossingEvery: street.crossing_every,
@@ -228,15 +242,16 @@ export const planZone = (
   const items = intent.populates
     .filter((block) => block.in === zone.symbol || targets.has(block.along ?? ''))
     .map((block) => populateItem(input, block));
-  const reserved = reserveZone(ground, lots, earlier);
+  const streets = { paths: mine(intent.paths), plazas: mine(intent.plazas) };
+  const quay = quayOf(ground, lots.frontage, waterfrontsOf(input, streets.paths));
+  const reserved = reserveZone(ground, lots, earlier, quay.cells);
   const context = { seed: intent.seed, reserved, publicCells: lots.frontage.publicCells };
   const walking = items.filter((item) => item.flightTicks === undefined);
   const { objects: placed, skippedSpacings } = populateZone(context, walking);
   stats.skippedSpacings += skippedSpacings;
-  const streets = { paths: mine(intent.paths), plazas: mine(intent.plazas) };
-  const furnished = furnishZone({ input, lots, reserved, ...streets, span: zone.span });
+  const furnished = furnishZone({ input, lots, reserved, quay, ...streets, span: zone.span });
   const objects = [...placed, ...furnished.objects];
-  const cells = groundCells(input, zone, streets, lots);
+  const cells = groundCells(input, zone, streets, lots, quay);
   const over = builtBox(cells, lots) ?? bounds;
   const flyers = items
     .filter((item) => item.flightTicks !== undefined)

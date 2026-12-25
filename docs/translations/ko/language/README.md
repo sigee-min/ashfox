@@ -1363,6 +1363,17 @@ Water
 | `shore_extinction_g` | `{"kind":"number","unit":"ratio"}` | true | — | Shore extinction g. |
 | `shore_extinction_b` | `{"kind":"number","unit":"ratio"}` | true | — | Shore extinction b. |
 
+### `waterfront`
+
+waterfront { } in an export street.
+
+| 필드 | 타입과 제약 조건 | 선택 여부 | 기본값 | 설명 |
+| --- | --- | --- | --- | --- |
+| `surface` | `{"kind":"ref","target":"export"}` | false | — | Surface of the quay between the street and the water. |
+| `wall` | `{"kind":"ref","target":"export"}` | false | — | Surface of the wall face that goes down into the water. |
+| `coping` | `{"kind":"ref","target":"export"}` | false | — | Surface of the stones along the edge at the water. |
+| `reach` | `{"kind":"number","integer":true,"unit":"block","min":1,"max":64}` | false | — | Farthest water from the street that the quay is built out to. |
+
 ### `weather_preset`
 
 Climate response

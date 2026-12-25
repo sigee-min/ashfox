@@ -8,6 +8,7 @@ import type { WorldEdge } from '../../../project/world/intent';
 import { CARDINAL_DIRS, type CardinalDir } from '../access';
 import type { Bounds2, Cell2, PublicCell, PublicEdge, SideCell, StreetLot } from '../frontage';
 import type { LotPlan } from './lots';
+import type { Quay } from './quay';
 import { cellKey } from './surfaceMix';
 import type { ZoneGround } from './terrain';
 
@@ -38,6 +39,32 @@ const builtOf = (ground: ZoneGround, { publicCells, sides }: Frontage): Built =>
   ground,
   ways: new Map([...sides, ...publicCells].map((cell) => [cellKey(cell.x, cell.z), cell])),
 });
+
+const lineOf = (at: SlotKind, pair: string, slots: readonly Slot[]): Line => ({
+  at,
+  pair,
+  side: 0,
+  stations: slots.map((slot) => [slot]),
+});
+
+/** A quay is level ground to the street beside it: no drop lies between them. */
+const withQuay = ({ ground, ways }: Built, quay: Quay): Built => {
+  const cells = [...quay.cells].map(([key, { x, z, y, pathId }]) => {
+    const cell = { x, z, y, routeId: pathId, id: key, band: 'sidewalk' as const };
+    return [key, cell] as const;
+  });
+  return { ground, ways: new Map([...ways, ...cells]) };
+};
+
+/** The drops of a quay towards the water, a line for each side they face, in order along it. */
+const quayLines = ({ cells, edge }: Quay, pathIds: ReadonlySet<string>): Line[] =>
+  CARDINAL_DIRS.flatMap((away, at) => {
+    const own = [...edge.values()]
+      .filter((c) => pathIds.has(c.pathId) && c.away === away && cells.has(cellKey(c.x, c.z)))
+      .sort((a, b) => (away.dx === 0 ? a.x - b.x || a.z - b.z : a.z - b.z || a.x - b.x));
+    const slots = own.map(({ x, z }) => ({ x, z, away }));
+    return slots.length > 0 ? [lineOf('drop', `quay:${at}`, slots)] : [];
+  });
 
 const indexOf = ({ grid }: ZoneGround, x: number, z: number): number => {
   const [dx, dz] = [x - grid.minX, z - grid.minZ];
@@ -198,8 +225,9 @@ const cornerLines = (built: Built, { sides }: Frontage): Line[] => {
 export const streetLines = (
   ground: ZoneGround,
   frontage: Frontage,
+  quay: Quay,
 ): ReadonlyMap<string, readonly Line[]> => {
-  const built = builtOf(ground, frontage);
+  const built = withQuay(builtOf(ground, frontage), quay);
   const classes = new Set(frontage.edges.map((edge) => edge.classPathId));
   return new Map(
     [...classes].map((classPathId) => {
@@ -207,7 +235,8 @@ export const streetLines = (
       const paths = new Set(edges.map((edge) => edge.pathId));
       const sides = frontage.sides.filter((cell) => paths.has(cell.routeId));
       const own = { ...frontage, sides };
-      return [classPathId, [...sideLines(built, own, edges), ...cornerLines(built, own)]] as const;
+      const lines = [...sideLines(built, own, edges), ...cornerLines(built, own)];
+      return [classPathId, [...lines, ...quayLines(quay, paths)]] as const;
     }),
   );
 };
@@ -222,13 +251,6 @@ export const rowBeyond = (b: Bounds2, away: CardinalDir, gap: number): Slot[] =>
     along ? { x: from + i, z: out, away } : { x: out, z: from + i, away },
   );
 };
-
-const lineOf = (at: SlotKind, pair: string, slots: readonly Slot[]): Line => ({
-  at,
-  pair,
-  side: 0,
-  stations: slots.map((slot) => [slot]),
-});
 
 /**
  * The lines of one lot: its front, the last row before the street that its house is set back

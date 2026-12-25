@@ -93,6 +93,7 @@ export const WORLD_PACK_BODIES = deepFreeze({
     shoulder: 'optional',
     verge: 'optional',
     sidewalk: 'optional',
+    waterfront: 'optional',
     steps: 'one',
     end: 'one',
     junction_square: 'optional',
@@ -332,6 +333,12 @@ export const WORLD_PACK_TABLE = deepFreeze({
       required: true,
       help: 'How high curb and sidewalk stand over the way: 0b or 0.5b.',
     },
+  },
+  waterfront: {
+    surface: paved('Surface of the quay between the street and the water.'),
+    wall: paved('Surface of the wall face that goes down into the water.'),
+    coping: paved('Surface of the stones along the edge at the water.'),
+    reach: count(1, 64, 'Farthest water from the street that the quay is built out to.'),
   },
   steps: {
     landing: span(1, 64, 'Length of a landing between steps.'),

@@ -65,6 +65,9 @@ const STREETS = `
     layer off { block = solids.block_gravel; weight = 0; edge = 1; } }
   export surface flight { layer a { block = solids.block_cobblestone; weight = 1; } }
   export surface wall { layer a { block = solids.block_cobblestone; weight = 1; } }
+  export surface quayed { layer a { block = solids.block_cobblestone; weight = 1; } }
+  export surface faced { layer a { block = solids.block_cobblestone; weight = 1; } }
+  export surface coped { layer a { block = solids.block_cobblestone; weight = 1; } }
   export edge lamp_row { at = [verge]; side = both; spacing = (4b, 6b); order = even;
     attach = ground; clear = 0b; item post { use = post; weight = 1; } }
   export edge railing { at = [verge]; side = both; density = 1; order = even; attach = ground;
@@ -73,6 +76,7 @@ const STREETS = `
     shore_limit = 1b; shore_wish = 4b; turn_cost = 4b; span = 24b; junction = paving;
     crossing = paving; stair = flight; bridge = paving; threshold = paving; edges = railing;
     verge { width = 1b; surface = sward; }
+    waterfront { surface = quayed; wall = faced; coping = coped; reach = 24b; }
     steps { landing = (3b, 7b); jag = 2b; bank = wall; } end { square = yard; size = (7b, 7b); } }
   export square court { field = paving;
     ring rim { width = 1b; surface = paving; edges = lamp_row; opening = 3b; } }`;
@@ -142,12 +146,12 @@ const cellsOf = ({ minX, minZ, maxX, maxZ }: regional.PlacedObject['footprint'],
     [...Array(maxZ - minZ + 1 + 2 * r).keys()].map((z) => [x + minX - r, z + minZ - r] as const),
   );
 
-const inputOf = (seed: number, blocks: string): regional.RegionalInput => {
+const inputOf = (seed: number, blocks: string, main = 'k.lane'): regional.RegionalInput => {
   const source = `ashfox 1 world w {
   import "./kit.ashfox" as k; import "./more.ashfox" as m; seed = ${seed}; block = 1m;
   terrain ground { preset = k.coast; size = (192m, 192m); }
   zone core { on = ground; scale = medium; density = k.inner; loops = 0; walk_width = 2; walk_surface = k.paving; }
-  path main { in = core; rank = local; street = k.lane; surface = k.paving; }
+  path main { in = core; rank = local; street = ${main}; surface = k.paving; }
   preview gate { at = (0m, 30m, 90m); target = (0m, 8m, 0m); } ${blocks} }`;
   put('a/world.ashfox', source);
   const { draft } = wi.parseWorldIntent(source, 'a/world.ashfox');

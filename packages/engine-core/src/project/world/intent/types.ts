@@ -233,6 +233,12 @@ export interface WorldStreet {
     /** 0 or half a block. */
     readonly rise: number;
   };
+  readonly waterfront?: {
+    readonly surface: WorldContentRef;
+    readonly wall: WorldContentRef;
+    readonly coping: WorldContentRef;
+    readonly reach: number;
+  };
   readonly steps: {
     readonly landing: WorldRange;
     readonly jag: number;

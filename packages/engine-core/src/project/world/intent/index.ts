@@ -27,6 +27,7 @@ export type {
   WorldBlockRef,
   WorldContentRef,
   WorldEdge,
+  WorldStreet,
   WorldDecoration,
   WorldGround,
   WorldSurfaceLayer,

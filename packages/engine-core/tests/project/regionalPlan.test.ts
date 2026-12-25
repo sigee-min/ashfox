@@ -71,6 +71,40 @@ const run = async (): Promise<void> => {
     banks.every((c) => beside(c).some((n) => paved(n, 'flight'))),
     'a bank alone',
   );
+  // A waterfront street builds the land to the water out: paved, faced, coped at the water, and
+  // the houses on it stand at its level.
+  const shore = regional.planRegionalWorld(inputOf(1, TOWN, 'k.dressed'));
+  assert.ok(shore.ok, shore.ok ? '' : shore.error.message);
+  const wharfs = tilesOf(shore.plan);
+  const wet = new Set(
+    wharfs.flatMap(({ terrain: { minX, minZ, tileBlocks, waterKind } }) =>
+      [...waterKind.keys()].flatMap((at) =>
+        waterKind[at] ? `${minX + (at % tileBlocks)},${minZ + Math.floor(at / tileBlocks)}` : [],
+      ),
+    ),
+  );
+  const laid = wharfs.flatMap((tile) => tile.ground);
+  const quay = laid.filter((cell) => cell.surface === 'quay');
+  assert.ok(quay.length > 0 && quay.every((cell) => cell.face?.paving.endsWith('faced')));
+  const coped = new Set(
+    laid.filter((c) => c.paving?.endsWith('coped')).map((c) => `${c.x},${c.z}`),
+  );
+  const atWater = ({ x, z }: { x: number; z: number }) =>
+    [`${x + 1},${z}`, `${x - 1},${z}`, `${x},${z + 1}`, `${x},${z - 1}`].some((c) => wet.has(c));
+  assert.ok(coped.size > 0 && quay.filter(atWater).every((c) => coped.has(`${c.x},${c.z}`)));
+  for (const { id, origin, footprint } of wharfs.flatMap((tile) => tile.structures)) {
+    const near = quay.filter(
+      ({ x, z }) =>
+        x >= footprint.minX - 1 &&
+        x <= footprint.maxX + 1 &&
+        z >= footprint.minZ - 1 &&
+        z <= footprint.maxZ + 1,
+    );
+    assert.ok(
+      near.every((cell) => Math.abs(cell.y - origin.y) <= 1),
+      `${id} at ${origin.y} off its quay at ${near.map((cell) => cell.y)}`,
+    );
+  }
   const crowd = `populate woodtrees { in = core; use = k.tree; density = 0.2; }
   populate zlowtrees { in = core; use = k.lowtree; density = 0.2; }
   populate cats { in = core; use = k.cats; density = 0.05; }

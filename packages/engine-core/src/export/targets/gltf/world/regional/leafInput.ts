@@ -83,6 +83,11 @@ const build = (columns: Columns, tile: RegionalTile, context: RegionalContext): 
   const { skins, ids } = context.ground;
   for (const cell of tile.ground) {
     const at = columnAt(columns, cell.x - minX, cell.z - minZ);
+    if (cell.face) {
+      const side = skins[ids.indexOf(cell.face.paving)]![cell.face.material]!.side;
+      columns.soil[at] = side;
+      columns.rock[at] = side;
+    }
     if (cell.surface !== 'bridge') {
       const walk = cell.surface === 'walk' ? COLUMN_FLAG.walk : 0;
       columns.flags[at] = columns.flags[at]! | COLUMN_FLAG.paved | walk;

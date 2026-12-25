@@ -537,6 +537,15 @@ const cases: Case[] = [
   ['no plinth, level ground only', tilt, plinthed(0), /^uneven_footprint lot:7:u:0 1 0$/],
 ];
 
+/** A street on higher ground than its shore: its quay seats the houses on the street. */
+const wharf = g((_, z) => (z > 14 ? [0, 0, 1] : [z >= -4 ? 1 : 0, z > 3 ? 6 : 8]), 96);
+const quayed = cls(5, { waterfront: { reach: 24, steep: 4 } });
+const moored = of('medium', {
+  ...ends,
+  paths: [{ ...path('m', 'central', 'pW', 'pE'), street: quayed }],
+  placements: lots(2, 'm'),
+});
+cases.push(['a quay seats houses', wharf, moored, (r) => houses(r).every((l) => l.padTick === 8)]);
 for (const [name, grid, input, expect] of cases) {
   const r = F.solveFrontage({ ...input, grid });
   if (expect instanceof RegExp) {

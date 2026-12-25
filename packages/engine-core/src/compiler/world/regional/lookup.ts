@@ -94,7 +94,7 @@ export const sectionOf = (
   span: SourceSpan,
 ) => {
   const street = contentOf(packs, ref, 'street', span);
-  const { shoulder, sidewalk, verge, end, junction_square: hub } = street;
+  const { shoulder, sidewalk, verge, waterfront, end, junction_square: hub } = street;
   const surface = (at?: WorldContentRef) => at && surfaceOf(packs, at, span);
   return {
     surfaces: {
@@ -107,6 +107,9 @@ export const sectionOf = (
       verge: surface(verge?.surface),
       stair: surface(street.stair),
       bank: surface(street.steps.bank),
+      quay: surface(waterfront?.surface),
+      face: surface(waterfront?.wall),
+      coping: surface(waterfront?.coping),
     },
     end: squareOf(packs, end.square, span),
     junction: hub && squareOf(packs, hub.square, span),
