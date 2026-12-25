@@ -96,6 +96,9 @@ fn regional_vectors_take_memory_in_one_order() {
         ("lost", 256, false),
     ] {
         let mut hall = base.clone();
+        hall["ceiling"] = serde_json::json!([loft["slab"]]);
+        hall["walls"] =
+            serde_json::json!([{"box":[0,16,0,32,48,1],"neighbor":"exterior","side":"north"}]);
         if area > 0 {
             hall["openings"] = serde_json::json!([{"id":"flight","kind":"stair","side":"up","outward":[0,1,0],
                 "rect":[0,48,0,32,64,16],"clearArea":area,"transmits":true,"beyond":peer,"blockers":[[0,48,0,16,64,16]]}]);
@@ -105,6 +108,28 @@ fn regional_vectors_take_memory_in_one_order() {
             "bounds":{"min":[0,0,0],"max":[2,6,2]},"interior":{"shell":false,"origin":[-0.5,0,-0.5],"props":[],"rooms":[hall,loft]}}]);
         let input = [&[furnished.to_string()], &lines[1..]].concat().join("\n");
         assert_eq!(read_regional_index(&input).is_ok(), valid, "{peer} {area}");
+        if valid && area > 0 {
+            for (path, key) in [
+                ("1/slab", "owner"),
+                ("0/ceiling/0", "owner"),
+                ("0/walls/0", "side"),
+            ] {
+                let at = format!("/archetypes/0/interior/rooms/{path}");
+                let original = furnished.pointer(&at).unwrap();
+                let mut missing = original.clone();
+                missing.as_object_mut().unwrap().remove(key);
+                let mut extra = original.clone();
+                extra["extra"] = true.into();
+                let mut short = original.clone();
+                short["box"] = serde_json::json!([0]);
+                for wrong in [missing, extra, short, serde_json::Value::Null] {
+                    let mut copy = furnished.clone();
+                    *copy.pointer_mut(&at).unwrap() = wrong;
+                    let input = [&[copy.to_string()], &lines[1..]].concat().join("\n");
+                    assert!(read_regional_index(&input).is_err(), "{path}");
+                }
+            }
+        }
     }
     let number = |name: &str| case["budget"][name].as_u64().unwrap();
     let budget = RegionalBudget {
