@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
+import { getEventListeners } from 'node:events';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { publishRegional } from '../../../asset-build/src/bundle/regional/publish';
@@ -94,30 +95,62 @@ const readBack = async (root: string): Promise<void> => {
     let cancelled = 0;
     let rejectCleanup!: () => void;
     const cleanup = new Promise<void>((_, reject) => (rejectCleanup = reject));
+    const replies: (Response | Promise<Response>)[] = [];
+    let reload = false;
+    const stalled = (status: number) =>
+      new Response(
+        new ReadableStream({
+          start: (c) => c.enqueue(Uint8Array.of(1)),
+          cancel: () => (++cancelled === 1 ? Promise.reject() : cleanup),
+        }),
+        { status },
+      );
     const fetchFn = (async (url: string, init?: RequestInit) => {
-      if (stall)
-        return new Response(
-          new ReadableStream({
-            start: (c) => c.enqueue(Uint8Array.of(1)),
-            cancel: () => (++cancelled === 1 ? Promise.reject() : cleanup),
-          }),
-          { status: stall },
-        );
+      if (replies.length) return replies.shift()!;
+      if (stall) return stalled(stall);
       const file = readFileSync(join(root, url));
       const range = new Headers(init?.headers).get('Range')?.match(/(\d+)-(\d+)/);
       const body = range && ranges ? file.subarray(Number(range[1]), Number(range[2]) + 1) : file;
-      if (flip) body[0]! ^= 1;
+      if (init?.cache === 'reload') reload = false;
+      if (flip || reload) body[0]! ^= 1;
       return new Response(body, { status: body === file ? 200 : 206 });
     }) as typeof fetch;
     const source = await openRegionalSource('current.json', { fetchFn });
+    const hall = source.index.header.archetypes.find((a) => a.id === 'kit.hall')!;
+    const shell = hall.files.find((f) => f.role === 'interior.glb')!;
     if (ranges) {
+      const [tile] = source.index.tiles.values();
+      const disjoint = ({ sections }: spec.RegionalTileRecord) => {
+        const names = Object.keys(sections).sort(
+          (a, b) => sections[a]!.offset - sections[b]!.offset,
+        );
+        return [names[0]!, names.at(-1)!];
+      };
+      const split = { ...shell, parts: [shell.sha256, shell.sha256] };
+      for (const signal of [undefined, new AbortController().signal]) {
+        for (const parts of [true, false]) {
+          const sibling = stalled(206);
+          replies.push(sibling, new Response(null, { status: 503 }));
+          const failed = parts
+            ? source.file(split, signal)
+            : source.sections(tile!, disjoint(tile!), signal);
+          reload = true;
+          const unrelated = source.file(shell, signal);
+          await assert.rejects(failed, /HTTP 503/);
+          assert.equal((await unrelated).length, shell.bytes);
+          assert.ok(!reload);
+          assert.deepEqual([cancelled, sibling.body!.locked], [1, false]);
+          if (signal) assert.equal(getEventListeners(signal, 'abort').length, 0);
+          cancelled = 0;
+        }
+      }
       const { host, bounds } = await streamed(source.index);
       stall = 503;
       await assert.rejects(openRegionalSource('current.json', { fetchFn }), /HTTP 503/);
       assert.equal(cancelled, 1);
       stall = 0;
       const load = async (tile: spec.RegionalTileRecord, signal: AbortSignal) =>
-        source.sections(tile, ['mesh'], signal);
+        source.sections(tile, replies.length ? disjoint(tile) : ['mesh'], signal);
       const single = createRegionalStream(
         source.index,
         { ...host, load },
@@ -126,12 +159,30 @@ const readBack = async (root: string): Promise<void> => {
       const rank = () => 0;
       await single.settle(rank);
       const roots = single.shown();
+      let deliver!: (response: Response) => void;
+      replies.push(
+        new Promise<Response>((resolve) => (deliver = resolve)),
+        new Response(null, { status: 503 }),
+      );
+      single.retarget([0, 0], 999);
+      single.step(rank);
+      await new Promise((done) => setImmediate(done));
+      assert.equal(single.stats().failed, 1);
       for (const dispose of [false, true]) {
         stall = 206;
         single.retarget([0, 0], 999);
         single.step(rank);
         await new Promise((done) => setImmediate(done));
-        assert.equal(single.stats().loading, 1);
+        if (!dispose) {
+          deliver(stalled(206));
+          await new Promise((done) => setImmediate(done));
+          assert.equal(cancelled, 2);
+          assert.deepEqual(single.shown(), roots);
+        }
+        assert.deepEqual(
+          [single.stats().loading, single.stats().requestBytes],
+          [1, bounds.requestBytes],
+        );
         if (dispose) single.dispose();
         else {
           single.retarget([5000, 0], 3);
@@ -149,10 +200,8 @@ const readBack = async (root: string): Promise<void> => {
         }
       }
       rejectCleanup();
-      assert.equal(cancelled, 3);
+      assert.equal(cancelled, 4);
     }
-    const hall = source.index.header.archetypes.find((a) => a.id === 'kit.hall')!;
-    const shell = hall.files.find((f) => f.role === 'interior.glb')!;
     assert.deepEqual(hall.interior!.rooms, gridOf('a/kiln.ashfox').roomRecords);
     assert.ok(
       hall.lights!.some((l) => l.room && hall.interior!.rooms.some((r) => r.id === l.room)),
