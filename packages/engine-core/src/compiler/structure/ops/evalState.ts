@@ -1,3 +1,4 @@
+import type { ChimneyShaft } from '../roof/roofDeck';
 import { type FrameTransform } from './transform';
 import {
   StructureInputError,
@@ -312,7 +313,7 @@ export interface EvalState extends RoomIndex {
   readonly openingPlan: ReturnType<typeof createOpeningPlan>;
   readonly sockets: StructureSocketMeta[];
   readonly socketIds: Set<string>;
-  readonly chimneyTops: IntVec3[];
+  readonly shafts: ChimneyShaft[];
   readonly intentionalBreaches: IntVec3[];
   readonly interiorSpecs: {
     readonly ownerPath: string;
@@ -323,7 +324,6 @@ export interface EvalState extends RoomIndex {
   hasRoofTrim: boolean;
   roofCount: number;
   dormerCount: number;
-  chimneyCount: number;
   opCount: number;
   prefabUses: number;
   readonly stats: {
@@ -387,14 +387,13 @@ export const createEvalState = (
     openingPlan: createOpeningPlan(size),
     sockets: [],
     socketIds: new Set(),
-    chimneyTops: [],
+    shafts: [],
     intentionalBreaches: [],
     interiorSpecs: [],
     currentFloor: null,
     hasRoofTrim: false,
     roofCount: 0,
     dormerCount: 0,
-    chimneyCount: 0,
     opCount: 0,
     prefabUses: 0,
     stats: { roomCount: 0, facadeCount: 0, stairCount: 0, weatheringCount: 0, rawSetCount: 0 },
@@ -593,7 +592,7 @@ export const finalizeEvaluatedGrid = (
   hasRoofTrim: state.hasRoofTrim,
   roofCount: state.roofCount,
   dormerCount: state.dormerCount,
-  chimneyCount: state.chimneyCount,
+  chimneyCount: state.shafts.length,
   semanticStats: Object.freeze({ ...state.stats }),
   ...(interiors && interiors.length > 0 ? { interiors } : {}),
 });

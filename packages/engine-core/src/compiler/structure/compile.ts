@@ -38,7 +38,7 @@ import {
   type ResolvedStructureDesigns,
 } from './designResolve';
 import { compileEvaluatedInteriors } from './interior/compile';
-import { roomRecords } from './interior/roomRecords';
+import { resolveRoomGeometry } from './interior/roomRecords';
 import { structureFault, type StructureFault } from './interior/bearing';
 import { buildStructureBakedMesh } from './mesh/greedyMesh';
 import { collectEmissiveAliases, computeStructureLighting } from './mesh/lighting';
@@ -49,7 +49,7 @@ import { CORE_OP_HANDLERS, createOpContext, type StructureOpHandler } from './op
 import { createEvalState, finalizeEvaluatedGrid, type EvalState } from './ops/evalState';
 import { verifyReachableHygiene } from './ops/hygiene';
 import { IDENTITY_FRAME } from './ops/transform';
-import { isRoomEnclosed, solveBlockConnections, resolveOpeningConnections } from './solver';
+import { isRoomEnclosed, solveBlockConnections } from './solver';
 import {
   failEval,
   classifyFootprintCell,
@@ -131,7 +131,7 @@ const attachGridExtras = (
   ...(state.intentionalBreaches.length > 0
     ? { intentionalBreaches: state.intentionalBreaches }
     : {}),
-  ...(state.chimneyTops.length > 0 ? { chimneyTops: state.chimneyTops } : {}),
+  ...(state.shafts.length > 0 ? { chimneyTops: state.shafts.map((s) => s.top) } : {}),
 });
 
 const finalizeEvalResult = (
@@ -152,7 +152,7 @@ const finalizeEvalResult = (
     ...r,
     enclosed: isRoomEnclosed(r, state.voxels, state.size),
   }));
-  const openings = resolveOpeningConnections(state.openingPlan.committed, rooms);
+  const openings = state.openingPlan.committed;
   const stairs = getStairMetas(state);
   for (const stair of stairs) {
     const upperRooms = rooms.filter((r) => r.from[1] <= stair.yTo && r.to[1] > stair.yTo);
@@ -173,11 +173,11 @@ const finalizeEvalResult = (
     interiors.length > 0 ? interiors : undefined,
   );
   const grid = attachGridExtras(baseGrid, stairs, state, originY, root);
-  const fault = grid.rooms.length ? structureFault(grid, state.catalog) : undefined;
+  const fault = grid.rooms.length ? structureFault(grid, state.catalog, state.shafts) : undefined;
   if (fault) fail(fault);
   return {
     unit: root,
-    grid: grid.rooms.length ? { ...grid, roomRecords: roomRecords(grid) } : grid,
+    grid: grid.rooms.length ? { ...grid, ...resolveRoomGeometry(grid) } : grid,
     prefabUses: state.prefabUses,
   };
 };

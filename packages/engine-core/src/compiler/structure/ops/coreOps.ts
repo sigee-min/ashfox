@@ -293,7 +293,7 @@ export const handleWeatherOp = (
       states: state.states,
       blocks: state.catalog.blocks,
       rooms: state.rooms,
-      chimneyTops: state.chimneyTops,
+      chimneyTops: state.shafts.map((s) => s.top),
       openings: state.openingPlan.committed,
       protectedAir: state.protectedAir,
       customTags: state.customTags,

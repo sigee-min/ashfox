@@ -65,13 +65,19 @@ export interface RoofOpInput {
   readonly chimneys?: readonly RoofChimneySpec[];
 }
 
+/** Opposite corners, with the optional cap over the top anchor. */
+export interface ChimneyShaft {
+  readonly base: IntVec3;
+  readonly top: IntVec3;
+  readonly capped: boolean;
+}
+
 export interface RoofEmitResult {
   readonly min: IntVec3;
   readonly max: IntVec3;
   readonly hasTrim: boolean;
   readonly dormerCount: number;
-  readonly chimneyCount: number;
-  readonly chimneyTops: readonly IntVec3[];
+  readonly shafts: readonly ChimneyShaft[];
   readonly peakY: number;
 }
 

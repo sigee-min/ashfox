@@ -2,7 +2,8 @@
  * Per-room geometry that light, audio and camera read, derived from the finished grid.
  * Boxes are structure-local, in 1/16 block, +Y up and half-open.
  */
-import { classifyRoomCell, OPPOSITE, OUTWARD } from '../spatial';
+import { compareText } from '@ashfox/internal-contracts';
+import { classifyFootprintCell, octagonWallRange, OPPOSITE, OUTWARD } from '../spatial';
 import { roomGrid } from './roomGrid';
 import type { CardinalFacing, IntVec3 } from '../../../project/structure/contract';
 import type {
@@ -76,16 +77,6 @@ const openingRecord = (
   };
 };
 
-/** The room on the far side of an opening, read from geometry for doors and glass alike. */
-const roomBehind = (op: StructureOpeningMeta, rooms: readonly StructureRoomMeta[]) => {
-  const [dx, dz] = OUTWARD[op.wall];
-  const x = Math.floor((op.from[0] + op.to[0]) / 2) + dx;
-  const z = Math.floor((op.from[2] + op.to[2]) / 2) + dz;
-  return rooms.find(
-    (room) => room.name !== op.room && classifyRoomCell(room, x, op.from[1], z) !== 'outside',
-  );
-};
-
 /** Full blocks inside the clear volume, one box per vertical run. */
 const occluders = (grid: StructureGrid, room: StructureRoomMeta): readonly Box16[] => {
   const solid = roomGrid(grid).backs;
@@ -124,58 +115,180 @@ const supports = (grid: StructureGrid, room: string): StructureRoomRecord['suppo
     .flatMap((interior) => interior.custom_mounts)
     .map(({ id, mount_on, at_16 }) => ({ id, on: mount_on, at: sixteenths(at_16) }));
 
-/** One record for every room of every floor. */
-export const roomRecords = (grid: StructureGrid): readonly StructureRoomRecord[] => {
+interface Span {
+  readonly start: number;
+  readonly end: number;
+  readonly low: number;
+  high: number;
+  readonly peer: StructureRoomMeta | null;
+}
+
+/** Merge equal runs across consecutive rows. Undefined skips cells outside the footprint. */
+const spans = (
+  start: number,
+  end: number,
+  low: number,
+  high: number,
+  owner: (u: number, v: number) => StructureRoomMeta | null | undefined,
+) => {
+  const result: Span[] = [];
+  let previous = new Map<number, Span>();
+  for (let v = low; v <= high; v++) {
+    const row = new Map<number, Span>();
+    for (let u = start; u <= end;) {
+      const first = u;
+      const peer = owner(u++, v);
+      while (u <= end && owner(u, v) === peer) u++;
+      if (peer === undefined) continue;
+      let span = previous.get(first);
+      if (span && span.end === u - 1 && span.peer === peer) span.high = v;
+      else {
+        span = { start: first, end: u - 1, low: v, high: v, peer };
+        result.push(span);
+      }
+      row.set(first, span);
+    }
+    previous = row;
+  }
+  return result;
+};
+
+const inside = (room: StructureRoomMeta, x: number, z: number) =>
+  classifyFootprintCell(x, z, room.from, room.to, room.shape) !== 'outside';
+
+/** At a shared edge, the footprint starting there owns the voxel. */
+const ownerAt = (peers: readonly StructureRoomMeta[], x: number, z: number, y?: number) => {
+  let owner: StructureRoomMeta | null = null;
+  for (const peer of peers) {
+    if (y !== undefined && (y <= peer.from[1] || y >= peer.to[1])) continue;
+    if (!inside(peer, x, z)) continue;
+    if (
+      !owner ||
+      peer.from[0] > owner.from[0] ||
+      (peer.from[0] === owner.from[0] && peer.from[2] > owner.from[2])
+    )
+      owner = peer;
+  }
+  return owner;
+};
+
+const wallSpans = (
+  room: StructureRoomMeta,
+  rooms: readonly StructureRoomMeta[],
+  side: CardinalFacing,
+) => {
+  const { from: f, to: t } = room;
+  const axis = side === 'north' || side === 'south' ? 0 : 2;
+  const fixed = axis === 0 ? 2 : 0;
+  const plane = side === 'north' || side === 'west' ? f[fixed] : t[fixed];
+  const point = (u: number, y: number): IntVec3 => (axis === 0 ? [u, y, plane] : [plane, y, u]);
+  const [first, last] =
+    room.shape === 'octagon' ? octagonWallRange(f, t, side) : [f[axis], t[axis]];
+  const peers = rooms.filter((other) => beside(room, other, side));
+  return spans(first, last, f[1] + 1, t[1] - 1, (u, y) => {
+    const [x, , z] = point(u, y);
+    return ownerAt(peers, x, z, y);
+  }).map(({ start, end, low, high, peer }) => ({
+    side,
+    peer,
+    from: point(start, low),
+    to: point(end, high),
+  }));
+};
+
+const ceilingSpans = (
+  grid: StructureGrid,
+  room: StructureRoomMeta,
+  rooms: readonly StructureRoomMeta[],
+  idOf: (r: StructureRoomMeta) => string,
+) => {
+  const { from: f, to: t } = room;
+  const above = rooms.filter((p) => stacked(room, p));
+  const { holds } = roomGrid(grid);
+  return spans(f[0], t[0], f[2], t[2], (x, z) => {
+    if (!inside(room, x, z)) return undefined;
+    return holds(x, t[1], z) ? ownerAt(above, x, z) : null;
+  }).map(({ start, end, low, high, peer }) => ({
+    box: cells([start, t[1], low], [end, t[1], high]),
+    owner: idOf(peer ?? room),
+  }));
+};
+
+const clip = (
+  op: StructureOpeningMeta,
+  wall: ReturnType<typeof wallSpans>[number],
+): StructureOpeningMeta | undefined => {
+  const from: IntVec3 = [
+    Math.max(op.from[0], wall.from[0]),
+    Math.max(op.from[1], wall.from[1]),
+    Math.max(op.from[2], wall.from[2]),
+  ];
+  const to: IntVec3 = [
+    Math.min(op.to[0], wall.to[0]),
+    Math.min(op.to[1], wall.to[1]),
+    Math.min(op.to[2], wall.to[2]),
+  ];
+  if (from.some((n, i) => n > to[i]!)) return;
+  return { ...op, from, to };
+};
+
+export const resolveRoomGeometry = (grid: StructureGrid) => {
   const idOf = (room: StructureRoomMeta): string => {
     const floor = grid.floors.find((f) => f.y === room.from[1])?.name ?? `y${room.from[1]}`;
     return `${grid.id}/${floor}/${room.name}`;
   };
-  return grid.rooms.map((room) => {
+  const { rooms } = grid;
+  const boundaries = new Map(
+    rooms.map((room) => [
+      room.name,
+      {
+        room,
+        walls: SIDES.flatMap((side) => wallSpans(room, rooms, side)),
+        openings: [] as RoomOpeningRecord[],
+      },
+    ]),
+  );
+  const openings: StructureOpeningMeta[] = [];
+  for (const op of grid.openings) {
+    const owner = boundaries.get(op.room)!;
+    for (const wall of owner.walls) {
+      if (wall.side !== op.wall) continue;
+      const part = clip(op, wall);
+      if (!part) continue;
+      const { peer } = wall;
+      const record = openingRecord(grid, part, op.wall, peer ? idOf(peer) : EXTERIOR);
+      owner.openings.push(record);
+      openings.push(
+        peer && record.transmits && op.kind !== 'window' && op.kind !== 'bay_window'
+          ? { ...part, connectsRooms: [op.room, peer.name] }
+          : part,
+      );
+      if (peer)
+        boundaries
+          .get(peer.name)!
+          .openings.push(openingRecord(grid, part, OPPOSITE[op.wall], idOf(owner.room)));
+    }
+  }
+  const roomRecords = grid.rooms.map((room): StructureRoomRecord => {
     const [f, t] = [room.from, room.to];
-    const others = grid.rooms.filter((other) => other !== room);
-    const sides: Record<CardinalFacing, readonly [IntVec3, IntVec3]> = {
-      north: [
-        [f[0], f[1] + 1, f[2]],
-        [t[0], t[1] - 1, f[2]],
-      ],
-      south: [
-        [f[0], f[1] + 1, t[2]],
-        [t[0], t[1] - 1, t[2]],
-      ],
-      west: [
-        [f[0], f[1] + 1, f[2]],
-        [f[0], t[1] - 1, t[2]],
-      ],
-      east: [
-        [t[0], f[1] + 1, f[2]],
-        [t[0], t[1] - 1, t[2]],
-      ],
-    };
-    const openings = grid.openings.flatMap((op) => {
-      const behind = roomBehind(op, grid.rooms);
-      if (op.room === room.name)
-        return [openingRecord(grid, op, op.wall, behind ? idOf(behind) : EXTERIOR)];
-      if (behind?.name !== room.name) return [];
-      const owner = others.find((other) => other.name === op.room)!;
-      return [openingRecord(grid, op, OPPOSITE[op.wall], idOf(owner))];
-    });
-    const walls = SIDES.map((side) => {
-      const peer = others.find((other) => beside(room, other, side));
-      return { side, box: cells(...sides[side]), neighbor: peer ? idOf(peer) : EXTERIOR };
-    });
-    const above = others.find((other) => stacked(room, other));
-    const adjacent = others.filter((other) => SIDES.some((side) => beside(room, other, side)));
+    const boundary = boundaries.get(room.name)!;
+    const walls = boundary.walls.map(({ side, peer, from, to }) => ({
+      side,
+      box: cells(from, to),
+      neighbor: peer ? idOf(peer) : EXTERIOR,
+    }));
     return {
       id: idOf(room),
       clear: cells([f[0] + 1, f[1] + 1, f[2] + 1], [t[0] - 1, t[1] - 1, t[2] - 1]),
       slab: { box: cells(f, [t[0], f[1], t[2]]), owner: idOf(room) },
-      ceiling: { box: cells([f[0], t[1], f[2]], t), owner: idOf(above ?? room) },
+      ceiling: ceilingSpans(grid, room, rooms, idOf),
       walls,
-      openings,
+      openings: boundary.openings.sort((a, b) => compareText(a.id, b.id)),
       occluders: occluders(grid, room),
-      adjacent: adjacent.map(idOf),
+      adjacent: [...new Set(walls.map((w) => w.neighbor).filter((id) => id !== EXTERIOR))].sort(),
       emitters: emitters(grid, room.name),
       supports: supports(grid, room.name),
     };
   });
+  return { roomRecords, openings };
 };

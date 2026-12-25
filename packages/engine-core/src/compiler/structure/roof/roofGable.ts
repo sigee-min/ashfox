@@ -365,7 +365,7 @@ const emitChimney = (
   c: RoofChimneySpec,
   [cx, cz, baseY]: IntVec3,
   peakY: number,
-): IntVec3 => {
+): RoofEmitResult['shafts'][number] => {
   const topY = peakY + c.rise;
   for (let y = baseY; y <= topY; y += 1)
     for (let dx = 0; dx < c.width; dx += 1)
@@ -378,7 +378,11 @@ const emitChimney = (
       { ...defaultBlock(env.op.blocks, 'chimney_cap'), properties: { type: 'bottom' } },
       null,
     );
-  return [cx, topY, cz];
+  return {
+    base: [cx + c.width - 1, baseY, cz + c.width - 1],
+    top: [cx, topY, cz],
+    capped: Boolean(c.cap),
+  };
 };
 
 const chimneyBounds = (
@@ -506,15 +510,13 @@ export const emitRoof = (
   emitUnderEaves(baseEnv, soffitPut);
   emitGableRakeSoffits(baseEnv, soffitPut, abut);
   for (const d of op.dormers ?? []) emitDormer(baseEnv, d, carve, valley.sealDormerCell);
-  const chimneyTops =
-    chimneys?.map(({ c, bounds }) => emitChimney(baseEnv, c, bounds, peakY)) ?? [];
+  const shafts = chimneys?.map(({ c, bounds }) => emitChimney(baseEnv, c, bounds, peakY)) ?? [];
   return {
     min,
     max,
     hasTrim: Boolean(op.trim),
     dormerCount: op.dormers?.length ?? 0,
-    chimneyCount: chimneyTops.length,
-    chimneyTops,
+    shafts,
     peakY,
   };
 };
