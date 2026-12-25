@@ -11,7 +11,7 @@ language or couple the source compiler to a particular game engine.
 
 ## Color, material, and host capability requirements
 
-Ordinary game-pack assets (models, structures, sprites, tiles, and sounds) are standard glTF 2.0/GLB, PNG, and WAV/OGG files indexed by `manifest.json`. Any compatible glTF 2.0, PNG, or WAV/OGG reader can open them without the Ashfox SDK. Streamed worlds (`*.world.json` plus chunk GLBs) use the retained SDK runtime harness.
+Ordinary game-pack assets (models, structures, sprites, tiles, and sounds) are standard glTF 2.0/GLB, PNG, and WAV/OGG files indexed by `manifest.json`. Any compatible glTF 2.0, PNG, or WAV/OGG reader can open them without the Ashfox SDK. Streamed worlds (a `current.json` and the generation it names) use the retained SDK runtime harness.
 
 Author albedo in sRGB and preserve nearest-neighbor filtering on pixel-art albedo textures. Cubic geometry, PBR metallic-roughness/occlusion/emissive channels, alpha cutout/blend modes, skins, and animation clips are preserved in standard glTF 2.0 form. Host engines own tone mapping, display transfer (single sRGB output), and any optional post-processing:
 
@@ -21,7 +21,7 @@ Author albedo in sRGB and preserve nearest-neighbor filtering on pixel-art albed
 
 ### Required glTF extensions and host capability limits
 
-Every model, structure, VFX, and world-chunk GLB declares its required extensions in `extensionsRequired` and in the `manifest.json` `requiredExtensions` array:
+Every model, structure, and VFX GLB declares its required extensions in `extensionsRequired` and in the `manifest.json` `requiredExtensions` array:
 
 - `KHR_mesh_quantization`: vertex positions, normals, and UVs are quantized to compact integer types (`SHORT`/`UNSIGNED_SHORT`/`BYTE`). Hosts must support quantized accessors (supported by Three.js `GLTFLoader`, the Bevy 0.20.1 SDK via `register_ashfox_glb_source`, and other glTF 2.0 importers that implement `KHR_mesh_quantization`).
 - `EXT_meshopt_compression`: geometry buffers are Meshopt-compressed. Hosts must enable a Meshopt decoder (e.g. `MeshoptDecoder` in Three.js, `register_ashfox_glb_source` in the Bevy 0.20.1 SDK, or a `meshoptimizer` decoder in other glTF 2.0 importers).
@@ -138,7 +138,7 @@ inside the game folder. Build receipts remain in the canonical build bundle.
 | `sprite`    | `image` file path, width, height, pixels per unit, filter and, for `ui_9slice` sprites, `nineSlice` margins (`left`, `right`, `top`, `bottom` in texels)                                                                                                                                                                                                                                                              |
 | `sound`     | codec and named variants with file paths, `frames`, `durationSeconds`, `sampleRate`, `channels`, `playback`, gapless OGG loop bounds (`loopStartSample`, `loopEndSample`), and `stream` (loops and variants of 6 s or longer stream; short one-shots preload into memory). In a `wav` pack built with a Vorbis encoder available, streamed variants are transcoded to `.ogg` and carry a variant-level `codec: "ogg"` |
 | `vfx`       | `model` file path, `vfxSpec` (`.vfx.json`), required extensions, `loop` (`once` or `loop`) and `durationSeconds` copied from the compiled spec, so runtimes retire `once` effects at their end and keep `loop` effects until stopped                                                                                                                                                                                  |
-| `world`     | `meta` (`.world.json`), `size`, `chunkSize` and `chunkCount`; the horizon, canopy and chunk sidecars ship beside it at the relative paths the `.world.json` names                                                                                                                                                                                                                                                     |
+| `world`     | `meta` (`current.json`); the generation it names stands beside it under `generations/`, and its index lists every other file with its digest                                                                                                                                                                                                                                                                          |
 
 ### Sprite atlas
 
