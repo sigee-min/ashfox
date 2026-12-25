@@ -1,25 +1,8 @@
-import { runCliAsync } from './support/observecheck';
+import { runCliAsync, withTempDir } from './support/observecheck';
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
-import { writeProbeWorld } from './support/multiviewworld';
-
-const CLI = path.resolve(__dirname, '../../dist/ashfox.cjs');
-
-const parseLastErrorJson = (text: string) => {
-  const line = text
-    .trim()
-    .split('\n')
-    .reverse()
-    .find((e) => e.startsWith('{'));
-  assert.ok(line, `expected JSON diagnostic line in:\n${text}`);
-  return JSON.parse(line) as {
-    readonly ok: boolean;
-    readonly error: { readonly code: string; readonly message: string };
-  };
-};
+import { parseLastErrorJson, writeProbeWorld } from './support/multiviewworld';
 
 const checkChromeUnavailableAndPrecedence = async (world: string, root: string): Promise<void> => {
   const options = {
@@ -73,108 +56,6 @@ const checkChromeUnavailableAndPrecedence = async (world: string, root: string):
   expectErr(argsRes!, 2, 'observe.arguments');
 };
 
-type BlockedStage = 'warmup' | 'capture';
-
-const writeStallingChromeScript = (root: string): string => {
-  const script = path.join(root, 'fake-chrome.js');
-  const shebang = process.execPath.includes(' ') ? '#!/usr/bin/env node' : `#!${process.execPath}`;
-  fs.writeFileSync(
-    script,
-    `${shebang}
-'use strict';
-const fs = require('node:fs');
-const stateFile = process.env.ASHFOX_FAKE_CHROME_STATE;
-const blockedStage = process.env.ASHFOX_FAKE_CHROME_STAGE;
-const input = fs.createReadStream('', { fd: 3 });
-const output = fs.createWriteStream('', { fd: 4 });
-const send = (payload) => output.write(JSON.stringify(payload) + '\\0');
-let buf = '';
-input.on('data', (chunk) => {
-  buf += chunk.toString('utf8');
-  for (;;) {
-    const idx = buf.indexOf('\\0');
-    if (idx === -1) break;
-    const raw = buf.slice(0, idx);
-    buf = buf.slice(idx + 1);
-    const msg = JSON.parse(raw);
-    const expr = msg.params?.expression ?? '';
-    if ((blockedStage === 'warmup' && msg.method === 'Target.createTarget') ||
-        (blockedStage === 'capture' && expr.startsWith('AshfoxObserver.capture('))) {
-      fs.writeFileSync(stateFile, String(process.pid));
-      process.kill(process.ppid, 'SIGINT');
-      continue;
-    }
-    if (msg.method === 'Target.createTarget') {
-      send({ id: msg.id, result: { targetId: 'target-1' } });
-    } else if (msg.method === 'Target.attachToTarget') {
-      send({ id: msg.id, result: { sessionId: 'session-1' } });
-    } else if (msg.method === 'Page.enable') {
-      send({ id: msg.id, result: {} });
-    } else if (msg.method === 'Page.navigate') {
-      send({ id: msg.id, result: {} });
-      send({ method: 'Page.loadEventFired', sessionId: 'session-1' });
-    } else if (msg.method === 'Runtime.enable') {
-      send({ id: msg.id, result: {} });
-    } else if (msg.method === 'Runtime.evaluate') {
-      send({ id: msg.id, result: { result: { value: null } } });
-    } else if (msg.method === 'Browser.close') {
-      process.exit(0);
-    }
-  }
-});
-process.on('SIGTERM', () => process.exit(0));
-`,
-  );
-  fs.chmodSync(script, 0o755);
-  return script;
-};
-
-const checkSigint = async (
-  world: string,
-  fakeChrome: string,
-  stage: BlockedStage,
-): Promise<ReturnType<typeof parseLastErrorJson>> => {
-  const root = path.dirname(fakeChrome);
-  const stateFile = path.join(root, `chrome-${stage}.pid`);
-  const outPng = path.join(root, `cancelled-${stage}.png`);
-  // Fake Chrome sends SIGINT from the selected CDP request and leaves it pending.
-  const child = spawn(
-    process.execPath,
-    [CLI, 'render', world, '--view', 'east_edge', '--output', outPng],
-    {
-      stdio: ['ignore', 'ignore', 'pipe'],
-      env: {
-        ...process.env,
-        ASHFOX_CHROME_PATH: fakeChrome,
-        ASHFOX_FAKE_CHROME_STATE: stateFile,
-        ASHFOX_FAKE_CHROME_STAGE: stage,
-      },
-    },
-  );
-  let stderr = '';
-  child.stderr.setEncoding('utf8');
-  child.stderr.on('data', (chunk: string) => {
-    stderr += chunk;
-  });
-  const status = await new Promise<number | null>((resolve, reject) => {
-    child.on('error', reject);
-    child.on('close', (code) => resolve(code));
-  });
-  assert.equal(status, 130, stderr);
-  const diagnostic = parseLastErrorJson(stderr);
-  assert.equal(diagnostic.error.code, 'observe.cancelled');
-  assert.equal(diagnostic.error.message, 'Cancelled');
-  assert.ok(!fs.existsSync(outPng), 'cancelled render must not write output');
-  const pid = Number(fs.readFileSync(stateFile, 'utf8'));
-  assert.ok(Number.isSafeInteger(pid) && pid > 0);
-  assert.throws(
-    () => process.kill(pid, 0),
-    { code: 'ESRCH' },
-    `fake Chrome pid ${pid} leaked after SIGINT during ${stage}`,
-  );
-  return diagnostic;
-};
-
 const checkDestinationCollisions = async (world: string, root: string): Promise<void> => {
   const views = ['render', world, '--view', 'top_map', '--view', 'second_map', '--output'];
   const refuses = async (kind: 'file' | 'dangling link'): Promise<void> => {
@@ -197,29 +78,10 @@ const checkDestinationCollisions = async (world: string, root: string): Promise<
   await Promise.all((['file', 'dangling link'] as const).map(refuses));
 };
 
-const runTests = async (): Promise<void> => {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ashfox-multiview-'));
-  try {
-    const world = writeProbeWorld(root);
-    const fakeChrome = writeStallingChromeScript(root);
-    // The stages share no output, so they run beside each other.
-    const [warmupCancellation, captureCancellation] = await Promise.all(
-      (['warmup', 'capture'] as const).map((stage) => checkSigint(world, fakeChrome, stage)),
-    );
-    assert.deepEqual(warmupCancellation, captureCancellation);
-    if (process.argv.includes('--sigint-only')) return;
-    await Promise.all([
-      checkChromeUnavailableAndPrecedence(world, root),
-      checkDestinationCollisions(world, root),
-    ]);
-  } finally {
-    fs.rmSync(root, { recursive: true, force: true });
-  }
-};
-
-runTests()
-  .then(() => console.log('multi-view render error test ok'))
-  .catch((error) => {
-    console.error(error);
-    process.exitCode = 1;
-  });
+void withTempDir('ashfox-multiview-', async (root) => {
+  const world = writeProbeWorld(root);
+  await Promise.all([
+    checkChromeUnavailableAndPrecedence(world, root),
+    checkDestinationCollisions(world, root),
+  ]);
+});

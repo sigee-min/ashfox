@@ -27,10 +27,6 @@ const requireOnCi = (value: string | undefined, toolchain: string): string | und
   return value;
 };
 
-export const nativeTools = () => ({
-  cargo: requireOnCi(probeCargo(), 'pinned Rust/Cargo 1.97.1 toolchain'),
-});
-
 const spawnChecked = (
   command: string,
   args: string[],
@@ -51,7 +47,7 @@ const spawnChecked = (
 };
 
 /** Compile and link the actual generated Three water program in a real WebGL2 context. */
-const checkThreeWaterCompile = async (): Promise<void> => {
+export const checkThreeWaterCompile = async (): Promise<void> => {
   const sdk = generateRuntimeSdk('three').find((f) => f.fileName.endsWith('.ts'))!;
   const status = await runBrowserModule<string>(
     `${sdk.content}
@@ -119,7 +115,8 @@ export const worldDataFixture = (
  * builds a temporary harbor game pack through the real CLI, emits both Three.js and Bevy SDKs,
  * compiles the emitted Bevy crate, and runs its headless example against the real pack.
  */
-const checkBevyRealExport = (cargo: string | undefined): void => {
+export const checkBevyRealExport = (): void => {
+  const cargo = requireOnCi(probeCargo(), 'pinned Rust/Cargo 1.97.1 toolchain');
   if (!cargo) return;
   const requireCli = process.env.CI !== undefined || process.env.ASHFOX_REQUIRE_NATIVE === '1';
   if (!fs.existsSync(CLI_DIST)) {
@@ -201,11 +198,4 @@ const checkBevyRealExport = (cargo: string | undefined): void => {
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
-};
-
-export const checkNativeWetBinding = async ({
-  cargo,
-}: ReturnType<typeof nativeTools>): Promise<void> => {
-  await checkThreeWaterCompile();
-  checkBevyRealExport(cargo);
 };

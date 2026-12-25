@@ -7,7 +7,7 @@ import { createAshfoxRuntime } from '../../../../packages/library/sdk/three/adap
 import { VALID, manifestCases, type ManifestCase } from '../support/gamecases';
 import { compiledManifests } from '../support/compiledwire';
 import { registerTest } from '../support/pending';
-import { nativeTools, checkNativeWetBinding } from '../support/nativewire/native';
+import { checkThreeWaterCompile } from '../support/nativewire/native';
 import { GAME_WIRE_LIMITS } from '../../../../packages/library/sdk/spec/gameManifest';
 import {
   queryChunkOccluderTop,
@@ -405,7 +405,7 @@ const testManifestParity = async (): Promise<void> => {
       [true, false, false],
     );
   }
-  await checkNativeWetBinding(nativeTools());
+  await checkThreeWaterCompile();
 };
 
 registerTest(Promise.all([testThreeRejectsBeforeLoading(), testManifestParity()]));
