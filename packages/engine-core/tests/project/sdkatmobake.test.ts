@@ -66,7 +66,6 @@ const run = async () => {
           atmo.dispose();
         }
 
-        // A moving day takes effect whole once its sky table's row has arrived; a still takes it at once.
         {
           const make = () => {
             const scene = new THREE.Scene(), root = new THREE.Group(), cam = new THREE.PerspectiveCamera();
@@ -76,8 +75,48 @@ const run = async () => {
             atmo.attach(root, cam); atmo.setEnabled(true);
             const sky = (scene.getObjectByName('ashfoxWorldSky') as any).material.uniforms;
             const state = () => JSON.stringify([sky.uSunDir.value, atmo.getSunColor(), atmo.getWaterEnv().aerial!.uAerialHorizonBase.value]);
-            return { atmo, cam, state };
+            return { atmo, cam, state, scene, sky };
           };
+          let night;
+          for (const order of [[-8000, 8000], [8000, -8000]]) {
+            const { scene, sky, cam, atmo } = make();
+            const eye = sky.uCloudCamPos.value;
+            const live = () => ok(sky.uCloudCamPos.value === eye && eye.equals(cam.position), 'live cloud eye');
+            ok(sky.uCloudSteps.value > 0 && sky.uCloudCover.value > 0 && sky.uCloudDensity.value > 0, 'active clouds');
+            const reflection = () => {
+              const target = scene.environment!.renderTarget!;
+              const pixels = new Uint16Array(target.width * target.height * 4);
+              renderer.readRenderTargetPixels(target, 0, 0, target.width, target.height, pixels);
+              return pixels;
+            };
+            const clean = reflection();
+            ok(clean.some((v, i) => i % 4 === 0 && v !== clean[0]), 'nonuniform probe radiance');
+            for (const x of order) {
+              const previous = scene.environment;
+              cam.position.set(x, 40, -x);
+              atmo.update(cam, 0);
+              eq(scene.environment, previous, 'moving the viewer reuses the probe');
+              atmo.rebake();
+              live();
+              ok(scene.environment !== previous, 'forced bake');
+              const moved = reflection();
+              ok(clean.every((v, i) => v === moved[i]), 'reflection independent of viewer at ' + x);
+            }
+            atmo.setStage(NIGHT, { bake: true });
+            live();
+            const staged = reflection();
+            if (night) ok(night.every((v, i) => v === staged[i]), 'stage bake independent of viewer');
+            night = staged;
+            const pmrem = THREE.PMREMGenerator.prototype, fromCube = pmrem.fromCubemap;
+            const fault = new Error('cube failure');
+            pmrem.fromCubemap = () => { throw fault; };
+            try { atmo.rebake(); throw new Error('expected cube failure'); }
+            catch (e) { if (e !== fault) throw e; }
+            finally { pmrem.fromCubemap = fromCube; }
+            live();
+            atmo.dispose();
+          }
+          // A moving day takes effect whole once its sky table's row has arrived; a still takes it at once.
           const world = make(), still = make(), before = world.state();
           const moved = { ...NOON, sunElevationDeg: 8 };
           gl.getError();
