@@ -197,7 +197,10 @@ registerTest(
     const first = await publishRegional(root, delivery.writeRegional(world));
     // The order in which a structure names its models does not reach the index.
     const turned = { structure: { ...built, props: [...built.props].reverse() } };
-    const reversed = delivery.writeRegional({ ...world, archetypeOf: async () => turned });
+    const reversed = delivery.writeRegional({
+      ...world,
+      archetypeOf: async (id) => (id === 'kit.hall' ? turned : world.archetypeOf(id)),
+    });
     assert.equal((await publishRegional(root, reversed)).generation, first.generation);
     // Stated block settings reach the ground array, which the header names before any tile.
     const groundOf = async (blocks: typeof DEFAULT_ASHFOX_SETTINGS.blocks) => {

@@ -77,6 +77,18 @@ const limits = async (published: string, root: string): Promise<void> => {
     header.archetypes.find(({ id }) => id === kind)!.files.find((file) => file.role === role)!.path;
   const model = fileOf('kit.post', 'exterior.glb');
   const tile = 'tiles/0_0_0.pack';
+  const placed = 'tiles/0_-2_-2.pack';
+  const cubes =
+    (count: number): Edit =>
+    (bytes) => {
+      const archetype = header.archetypes.findIndex((a) => !a.interior && !a.batch);
+      const [placement] = JSON.parse(bytes.toString());
+      return Buffer.from(
+        JSON.stringify(
+          Array.from({ length: count }, (_, i) => ({ ...placement, id: `prop:${i}`, archetype })),
+        ),
+      );
+    };
   const rows: readonly (readonly [RegExp, string, string, Edit])[] = [
     [
       /wall|level faces|without a top/,
@@ -116,10 +128,16 @@ const limits = async (published: string, root: string): Promise<void> => {
           inGlb((g, p) => (g.accessors[p.attributes.TEXCOORD_0].componentType = 5126)),
         ] as const,
     ),
+    [/draws 17 times/, placed, 'placements', cubes(14)],
     [/spike/, tile, 'height', heights((at) => (at === 0 ? 1000 : 0))],
     [/feet stand off/, tile, 'height', heights(() => 1)],
     [/over 2097152 bytes/, tile, 'nav', (b) => Buffer.concat([b, Buffer.alloc(2 ** 21)])],
-    [/draws \d+ times/, model, '', inGlb((g, p) => (g.meshes[0].primitives = Array(17).fill(p)))],
+    [
+      /inconsistent prop runs/,
+      model,
+      '',
+      inGlb((g, p) => (g.meshes[0].primitives = Array(17).fill(p))),
+    ],
   ];
   const changed = (path: string, section: string, edit: Edit): string => {
     const copy = mkdtempSync(join(root, 'limit-'));
@@ -129,6 +147,8 @@ const limits = async (published: string, root: string): Promise<void> => {
   };
   const nameOf = (directory: string) =>
     named(readFileSync(join(directory, spec.REGIONAL_INDEX_FILE))).sha256.slice('sha256:'.length);
+  const edge = changed(placed, 'placements', cubes(13));
+  await verifyGeneration(edge, { generation: nameOf(edge) });
   for (const [message, path, section, edit] of rows) {
     const copy = changed(path, section, edit);
     const refused = { code: 'quality.gate', message };

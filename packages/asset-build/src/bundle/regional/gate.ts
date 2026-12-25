@@ -4,7 +4,11 @@
  */
 import { readFileSync } from 'node:fs';
 import { parseGlbContainer } from '@ashfox/engine-core/exports/atlas';
-import { checkRegionalGround, waitForMeshoptEncoder } from '@ashfox/engine-core/exports/regional';
+import {
+  checkRegionalGround,
+  regionalModelDraws,
+  waitForMeshoptEncoder,
+} from '@ashfox/engine-core/exports/regional';
 import type {
   RegionalDecoration,
   RegionalHeader,
@@ -109,17 +113,31 @@ const checkHeights = (name: string, section: Uint8Array, header: RegionalHeader)
   }
 };
 
-/**
- * Checks every model at once and returns the check of one tile. A tile draws its terrain and each
- * model part once, instanced; the buildings of `place` and residents are counted apart.
- */
+const modelDraws = (
+  { files, batch, behaviour, interior }: RegionalHeader['archetypes'][number],
+  read: (path: string) => Uint8Array,
+) => {
+  for (const { role, path } of files) {
+    if (role.endsWith('.glb') && role !== 'exterior.glb') readGlb(path, read(path));
+  }
+  const { path } = files.find(({ role }) => role === 'exterior.glb')!;
+  const bytes = read(path);
+  readGlb(path, bytes);
+  if (batch && (behaviour || interior?.rooms.length || interior?.shell || interior?.props.length))
+    return refuseWorld(`${path} cannot be batched`);
+  try {
+    const draws = regionalModelDraws(bytes, batch);
+    if (draws) return draws;
+  } catch {
+    return refuseWorld(`${path} has invalid model geometry`);
+  }
+  return refuseWorld(`${path} has inconsistent prop runs`);
+};
+
+/** Bound color submissions even without indirect or multi draw. Shared geometry
+ * bins draw once. Independent scenes can split per placement and per joint. */
 export const createWorldGate = (header: RegionalHeader, read: (path: string) => Uint8Array) => {
-  const parts = header.archetypes.map(({ files }) => {
-    const counts = files.map(({ role, path }) =>
-      role.endsWith('.glb') ? readGlb(path, read(path)).primitives.length : 0,
-    );
-    return counts[files.findIndex(({ role }) => role === 'exterior.glb')]!;
-  });
+  const parts = header.archetypes.map((model) => modelDraws(model, read));
   const reaches = header.archetypes.map(({ bounds: { min, max } }) =>
     Math.max(...[min[0], min[2], max[0], max[2]].map(Math.abs)),
   );
@@ -140,10 +158,16 @@ export const createWorldGate = (header: RegionalHeader, read: (path: string) => 
     const scatter = placements.filter(
       ({ id, archetype }) => !id.startsWith('lot:') && !header.archetypes[archetype]!.behaviour,
     );
-    const models = new Set(
-      [...scatter, ...list<RegionalDecoration>('decoration')].map(({ archetype }) => archetype),
-    );
-    const draws = [...models].reduce((sum, model) => sum + parts[model]!, terrain);
+    const groups = new Set<string>();
+    let draws = terrain + Number(Object.values(tile.closing).some((side) => side.count > 0));
+    for (const entry of [...scatter, ...list<RegionalDecoration>('decoration')]) {
+      const { instances, groups: keys } = parts[entry.archetype]!;
+      for (const key of keys) groups.add(key);
+      // Bevy gathers each plant part once. Three may partition its cells into near and far.
+      draws += instances * ('cells' in entry ? Math.min(entry.cells.length, 2) : 1);
+    }
+    draws += groups.size;
+
     if (draws > MAX_TILE_DRAWS) {
       refuseWorld(`${name} draws ${draws} times without buildings and residents`);
     }

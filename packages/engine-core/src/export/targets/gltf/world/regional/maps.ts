@@ -5,7 +5,10 @@
 import { MeshoptDecoder } from 'meshoptimizer';
 import { decodePngBytesRgba } from '../../../../../audit/raster/pngDecode';
 import { multiplyMat4, transformPointMat4, trsMat4, type Mat4 } from '../../../../../math/affine';
-import type { RegionalClusterRun } from '../../../../../../../library/sdk/spec/regionalIndex';
+import type {
+  RegionalBatch,
+  RegionalClusterRun,
+} from '../../../../../../../library/sdk/spec/regionalIndex';
 import type { GltfAnimation, GltfMaterial, GltfNode, GltfSampler } from '../../contract';
 import { encodeGlbContainer, parseGlbContainer } from '../../mesh/glb';
 import type { RegionalImage } from './arrays';
@@ -188,6 +191,7 @@ const elements = (document: ModelDocument, binary: Uint8Array, index: number): n
 const worldsOf = (document: ModelDocument): ReadonlyMap<number, Mat4> => {
   const worlds = new Map<number, Mat4>();
   const place = (index: number, parent: Mat4 | null): void => {
+    if (worlds.has(index)) throw new Error('Repeated model node');
     const node = document.nodes![index]!;
     const local = trsMat4(
       node.translation ?? [0, 0, 0],
@@ -315,6 +319,106 @@ const primitiveRuns = (
   return runs;
 };
 
+/** Drivers of the first clip, in the same order as the glTF skin. */
+const driverOf = (doc: ModelDocument) => {
+  const targets = new Set(doc.animations?.[0]?.channels.map((c) => c.target.node));
+  const parents = new Map<number, number>();
+  doc.nodes?.forEach((n, i) => n.children?.forEach((c) => parents.set(c, i)));
+  return (node: number) => {
+    for (let i: number | undefined = node; i !== undefined; i = parents.get(i))
+      if (targets.has(i)) return i;
+    return undefined;
+  };
+};
+
+/** Uncombined skins in Three split at every animated ancestor, including a
+ * separate rest group. Bevy uses the scene per placement. */
+function uncombined(
+  doc: ModelDocument,
+  bin: Uint8Array,
+  p: Primitive,
+  skin: number | undefined,
+  driver: ReturnType<typeof driverOf>,
+) {
+  if (skin === undefined || !doc.animations?.length || p.attributes.JOINTS_0 === undefined)
+    return 1;
+  const drivers = doc.skins![skin]!.joints.map(driver);
+  const by = elements(doc, bin, p.attributes.JOINTS_0).map(([first]) => drivers[first!]);
+  const used = p.indices === undefined ? by : elements(doc, bin, p.indices).map(([v]) => by[v!]);
+  return Math.max(1, new Set(used).size);
+}
+
+/** The common refinement of both renderers' material keys. A single group
+ * is one WebGL instanced draw and one native storage-buffer mesh bin. */
+function drawGroup(p: Primitive, m: GltfMaterial, page: number | undefined, cast: boolean) {
+  const material = m.pbrMetallicRoughness;
+  return JSON.stringify([
+    page,
+    cast,
+    m.doubleSided ?? false,
+    m.alphaMode ?? 'OPAQUE',
+    m.alphaCutoff ?? 0.5,
+    m.emissiveFactor ?? [0, 0, 0],
+    material?.metallicFactor ?? 1,
+    material?.roughnessFactor ?? 1,
+    m.extras?.ashfoxFlora,
+    m.extras?.ashfoxSss,
+    m.extras?.ashfoxLampGlow,
+    '_SKY_EDGE' in p.attributes,
+  ]);
+}
+
+function matchesRuns(actual: readonly RegionalClusterRun[] | undefined, batch: RegionalBatch) {
+  return (
+    actual?.length === batch.runs.length &&
+    actual.every((r, i) => {
+      const b = batch.runs[i]!;
+      return (
+        r.node === b.node &&
+        r.primitive === b.primitive &&
+        r.first === b.first &&
+        r.count === b.count &&
+        r.driver === b.driver
+      );
+    })
+  );
+}
+
+const colorPasses = (m?: GltfMaterial) => (m?.doubleSided && m.alphaMode === 'BLEND' ? 2 : 1);
+
+export const regionalModelDraws = (bytes: Uint8Array, batch?: RegionalBatch) => {
+  const parsed = parseGlbContainer<ModelDocument>(bytes);
+  if (!parsed) return;
+  const { gltf: doc, binChunk: bin } = parsed;
+  if (batch && !matchesRuns(batchRuns(doc, bin), batch)) return;
+  const groups = new Set<string>();
+  const driver = driverOf(doc);
+  const shadows = new Map<number, boolean>();
+  let instances = 0;
+  for (const index of worldsOf(doc).keys()) {
+    const node = doc.nodes![index]!;
+    const cast = shadows.get(index) !== false && node.extras?.ashfoxCastShadow !== false;
+    for (const child of node.children ?? []) shadows.set(child, cast);
+    if (node.mesh === undefined) continue;
+    for (const p of doc.meshes![node.mesh]!.primitives) {
+      const m = doc.materials?.[p.material!];
+      if (!batch) {
+        const passes = colorPasses(m);
+        instances += passes * uncombined(doc, bin, p, node.skin, driver);
+        continue;
+      }
+      const surface = batch.surfaces[p.material!];
+      if (
+        !m ||
+        (surface ? m.extras?.ashfoxArray !== undefined : m.extras?.ashfoxArray !== 'archetype')
+      )
+        return;
+      groups.add(drawGroup(p, m, surface?.page, cast));
+    }
+  }
+  return { groups, instances };
+};
+
 const batchRuns = (
   document: ModelDocument,
   binary: Uint8Array,
@@ -334,14 +438,7 @@ const batchRuns = (
     )
   )
     return;
-  const targets = new Set(channels.map((c) => c.target.node));
-  const parents = new Map<number, number>();
-  nodes.forEach((n, i) => n.children?.forEach((c) => parents.set(c, i)));
-  const driver = (node: number): number | undefined => {
-    for (let at: number | undefined = node; at !== undefined; at = parents.get(at))
-      if (targets.has(at)) return at;
-    return undefined;
-  };
+  const driver = driverOf(document);
   const runs: RegionalClusterRun[] = [];
   for (const node of worldsOf(document).keys()) {
     const mesh = nodes[node]!.mesh;
