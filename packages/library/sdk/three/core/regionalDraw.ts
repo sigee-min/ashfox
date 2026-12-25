@@ -16,7 +16,7 @@ import {
   type RegionalMaterialExtras,
   type RegionalPlacement,
 } from '../../spec/regionalIndex';
-import { ClusterDraw, type ClusterSource, type ClusterSurface } from './regionalClusters';
+import { ClusterDraw, type ClusterSource, type RegionalArchetypePart } from './regionalClusters';
 import { threeAdapter, type ThreeGltf } from './adapter';
 import { getArrayCutout, patchArrayCutout, type ArraySurface } from './arraySurface';
 import {
@@ -153,21 +153,6 @@ const createTileBinder = (deps: RegionalDrawDeps, relief: RegionalRelief) => {
 const disposeGeometries = (meshes: readonly THREE.Mesh[]): void => {
   for (const mesh of meshes) mesh.geometry.dispose();
 };
-
-export interface RegionalArchetypePart {
-  surface?: ClusterSurface;
-  readonly joint?: { driver: THREE.Object3D; local: THREE.Matrix4 };
-  readonly geometry: THREE.BufferGeometry;
-  /** Replaced by the bound material when the part is first drawn. */
-  material: THREE.Material;
-  /** Draws the part past the reach of its relief, if it has any. */
-  far?: THREE.Material;
-  /** Placement of the part in its file. */
-  readonly matrix: THREE.Matrix4;
-  readonly castShadow: boolean;
-  /** Stands behind the glass of a room that does not stand. */
-  readonly backing: boolean;
-}
 
 export interface RegionalArchetypeModel {
   readonly motion?: ReturnType<typeof propMotion>;
@@ -888,6 +873,7 @@ class RegionalDraw {
   /** Writes depth only for what relief can show on, seen from an eye in world space. */
   reach(from: THREE.Vector3): void {
     this.relief.look(from);
+    for (const cluster of this.clusters) cluster.reach(this.relief, this.deps.root.matrixWorld);
     for (const data of this.shownTiles) {
       for (const [near, far] of this.pairsOf.get(data) ?? []) {
         near.updateWorldMatrix(true, false);
@@ -1110,13 +1096,23 @@ class RegionalDraw {
     const { deps } = this;
     this.clusters.push(cluster);
     deps.root.add(holder);
+    const spare = this.relief.copy(mesh.material as THREE.Material);
     bindWorldRootPom(holder, deps.root, deps.pomOptions(), [mesh]);
-    deps.bindFlora(holder, [mesh]);
-    cluster.release = deps.bindWindows(holder, [mesh]) ?? undefined;
-    this.shadows.cut(mesh);
-    lit(deps, holder, [mesh], false);
-    mesh.castShadow = sources[0]!.part.castShadow;
-    cluster.bind();
+    const meshes = [mesh];
+    if (this.relief.writesDepth(mesh.material as THREE.Material)) {
+      const far = cluster.split(spare);
+      bindWorldRootPom(holder, deps.root, deps.pomOptions(), [far]);
+      this.relief.drop(far.material as THREE.Material);
+      meshes.push(far);
+    }
+    deps.bindFlora(holder, meshes);
+    cluster.release = deps.bindWindows(holder, meshes) ?? undefined;
+    for (const part of meshes) this.shadows.cut(part);
+    lit(deps, holder, meshes, false);
+    for (const part of meshes) {
+      part.castShadow = sources[0]!.part.castShadow;
+      cluster.bind(part);
+    }
     deps.compile(holder);
   }
 

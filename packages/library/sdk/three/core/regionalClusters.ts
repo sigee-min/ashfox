@@ -2,17 +2,35 @@
  * The visible rows change by camera. Only moving drivers rewrite their poses. */
 import * as THREE from 'three';
 import { REGIONAL_CLUSTER_INDICES, type RegionalPropLayer } from '../../spec/regionalIndex';
-import type { RegionalArchetypeModel, RegionalArchetypePart } from './regionalDraw';
+import type { RegionalRelief } from './regionalRelief';
 import type { PropTextures } from './regionalTextures';
 import { bindCluster, type ClusterTables } from './regionalClusterProgram';
 import { threeAdapter } from './adapter';
 
-export interface ClusterSurface {
+interface ClusterSurface {
   readonly layer: RegionalPropLayer;
   readonly page: PropTextures;
 }
+export interface RegionalArchetypePart {
+  surface?: ClusterSurface;
+  readonly joint?: { driver: THREE.Object3D; local: THREE.Matrix4 };
+  readonly geometry: THREE.BufferGeometry;
+  /** Replaced by the bound material when the part is first drawn. */
+  material: THREE.Material;
+  /** Draws the part past the reach of its relief, if it has any. */
+  far?: THREE.Material;
+  /** Placement of the part in its file. */
+  readonly matrix: THREE.Matrix4;
+  readonly castShadow: boolean;
+  /** Stands behind the glass of a room that does not stand. */
+  readonly backing: boolean;
+}
+
 export interface ClusterSource {
-  readonly model: RegionalArchetypeModel;
+  readonly model: {
+    readonly bounds: THREE.Box3;
+    readonly motion?: { pose(spot: THREE.Matrix4, time: number): void };
+  };
   readonly part: RegionalArchetypePart;
   readonly spots: readonly THREE.Matrix4[];
 }
@@ -70,11 +88,10 @@ interface Span {
   first: number;
   end: number;
   bounds: THREE.Box3;
+  near: boolean;
 }
-interface Pose {
+interface Pose extends Pick<ClusterSource, 'model' | 'part'> {
   offset: number;
-  model: RegionalArchetypeModel;
-  part: RegionalArchetypePart;
   live?: boolean;
 }
 
@@ -115,6 +132,7 @@ const buffers = (sources: ClusterSource[]) => {
       }
       spans.push({
         first: begin,
+        near: true,
         end: rows.length / 4,
         bounds: model.bounds.clone().applyMatrix4(spot),
       });
@@ -154,6 +172,12 @@ const caster = (material: THREE.Material | undefined) => {
   return copy;
 };
 
+interface ClusterView {
+  texture: THREE.DataTexture;
+  matrix: THREE.Matrix4;
+  count: number;
+  used: boolean;
+}
 export class ClusterDraw {
   readonly holder = new THREE.Group();
   readonly mesh: THREE.Mesh<THREE.InstancedBufferGeometry>;
@@ -161,15 +185,11 @@ export class ClusterDraw {
   private uploaded = false;
   private readonly pending = new Set<number>();
   // The main camera and each shadow view keep their own compact index list.
-  private readonly views = new Map<
-    THREE.Camera,
-    {
-      texture: THREE.DataTexture;
-      matrix: THREE.Matrix4;
-      count: number;
-      used: boolean;
-    }
-  >();
+  private readonly views = [
+    new Map<THREE.Camera, ClusterView>(),
+    new Map<THREE.Camera, ClusterView>(),
+  ];
+  private far?: THREE.Mesh<THREE.InstancedBufferGeometry>;
   private readonly matrix = new THREE.Matrix4();
   private readonly frustum = new THREE.Frustum();
   private readonly box = new THREE.Box3();
@@ -207,24 +227,44 @@ export class ClusterDraw {
     }
     this.mesh = new THREE.Mesh(geometry, material);
     this.mesh.name = 'regional props';
-    this.mesh.onBeforeRender = (_renderer, _scene, camera) => this.select(camera);
-    this.mesh.onBeforeShadow = (_renderer, _object, _camera, shadow) => this.select(shadow);
     this.holder.add(this.mesh);
   }
 
-  bind() {
-    const { mesh } = this;
+  split(material: THREE.Material) {
+    this.far = new THREE.Mesh(this.mesh.geometry, material);
+    this.far.name = this.mesh.name;
+    this.holder.add(this.far);
+    return this.far;
+  }
+
+  reach(relief: RegionalRelief, world: THREE.Matrix4) {
+    if (!this.far) return;
+    let changed = false;
+    for (const span of this.data.spans) {
+      const near = relief.near(this.box.copy(span.bounds).applyMatrix4(world));
+      if (span.near === near) continue;
+      span.near = near;
+      changed = true;
+    }
+    if (changed) for (const views of this.views) for (const view of views.values()) view.count = -1;
+  }
+
+  bind(mesh: THREE.Mesh) {
+    const near = mesh === this.mesh;
+    mesh.onBeforeRender = (_renderer, _scene, camera) => this.select(camera, near);
+    mesh.onBeforeShadow = (_renderer, _object, _camera, shadow) => this.select(shadow, near);
     mesh.customDepthMaterial = caster(mesh.customDepthMaterial);
     mesh.customDistanceMaterial = caster(mesh.customDistanceMaterial);
     bindCluster(mesh, this.data.tables, this.page);
   }
 
-  private select(camera: THREE.Camera) {
+  private select(camera: THREE.Camera, near: boolean) {
     const { mesh, matrix, frustum } = this;
+    const views = this.views[near ? 0 : 1]!;
     matrix
       .multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse)
       .multiply(mesh.matrixWorld);
-    let view = this.views.get(camera);
+    let view = views.get(camera);
     if (!view) {
       view = {
         texture: table(new Array<number>(this.data.count).fill(0)),
@@ -232,7 +272,7 @@ export class ClusterDraw {
         count: -1,
         used: true,
       };
-      this.views.set(camera, view);
+      views.set(camera, view);
     }
     view.used = true;
     const visible = (this.data.tables.visible.value = view.texture);
@@ -245,7 +285,8 @@ export class ClusterDraw {
     const data = visible.image.data!;
     let count = 0,
       changed = false;
-    for (const { first, end, bounds } of this.data.spans) {
+    for (const { first, end, bounds, near: reached } of this.data.spans) {
+      if (near !== reached) continue;
       if (!frustum.intersectsBox(bounds)) continue;
       for (let i = first; i < end; i++) {
         if (data[count] !== i) {
@@ -260,13 +301,14 @@ export class ClusterDraw {
   }
 
   animate(time: number | null, eye: THREE.Vector3) {
-    for (const [camera, view] of this.views) {
-      if (!view.used) {
-        view.texture.dispose();
-        this.views.delete(camera);
+    for (const views of this.views)
+      for (const [camera, view] of views) {
+        if (!view.used) {
+          view.texture.dispose();
+          views.delete(camera);
+        }
+        view.used = false;
       }
-      view.used = false;
-    }
     const poses = this.data.tables.poses;
     const data = poses.image.data!;
     let changed = false;
@@ -302,11 +344,13 @@ export class ClusterDraw {
     this.release?.();
     this.holder.removeFromParent();
     this.mesh.geometry.dispose();
-    for (const material of [this.mesh.material].flat()) material.dispose();
-    this.mesh.customDepthMaterial?.dispose();
-    this.mesh.customDistanceMaterial?.dispose();
-    for (const view of this.views.values()) view.texture.dispose();
-    this.views.clear();
+    for (const mesh of [this.mesh, this.far]) {
+      if (!mesh) continue;
+      for (const material of [mesh.material].flat()) material.dispose();
+      mesh.customDepthMaterial?.dispose();
+      mesh.customDistanceMaterial?.dispose();
+    }
+    for (const views of this.views) for (const view of views.values()) view.texture.dispose();
     const { points, indices, rows, poses } = this.data.tables;
     for (const texture of [points, indices, rows, poses]) texture.dispose();
   }

@@ -159,14 +159,27 @@ export const createWorldGate = (header: RegionalHeader, read: (path: string) => 
       ({ id, archetype }) => !id.startsWith('lot:') && !header.archetypes[archetype]!.behaviour,
     );
     const groups = new Set<string>();
-    let draws = terrain + Number(Object.values(tile.closing).some((side) => side.count > 0));
+    const split = new Set<string>();
+    const seen = new Set<number>();
+    let native = 0;
+    let web = 0;
     for (const entry of [...scatter, ...list<RegionalDecoration>('decoration')]) {
-      const { instances, groups: keys } = parts[entry.archetype]!;
-      for (const key of keys) groups.add(key);
-      // Bevy gathers each plant part once. Three may partition its cells into near and far.
-      draws += instances * ('cells' in entry ? Math.min(entry.cells.length, 2) : 1);
+      const { archetype } = entry;
+      const count = 'cells' in entry ? entry.cells.length : 1;
+      if (!count) continue;
+      const { instances, flat, groups: keys, relief } = parts[archetype]!;
+      for (const key of keys) {
+        if (relief.has(key) && (count > 1 || groups.has(key))) split.add(key);
+        groups.add(key);
+      }
+      // Native gathers the cells of each decoration. WebGL gathers all placements
+      // of a model across the tile but can split the relief parts by distance.
+      native += instances;
+      web += instances * Math.min(count, 2) - (seen.has(archetype) ? flat : 0);
+      seen.add(archetype);
     }
-    draws += groups.size;
+    const closing = Number(Object.values(tile.closing).some((side) => side.count > 0));
+    const draws = terrain + closing + groups.size + Math.max(native, web + split.size);
 
     if (draws > MAX_TILE_DRAWS) {
       refuseWorld(`${name} draws ${draws} times without buildings and residents`);

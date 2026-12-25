@@ -349,7 +349,7 @@ function uncombined(
 }
 
 /** The common refinement of both renderers' material keys. A single group
- * is one WebGL instanced draw and one native storage-buffer mesh bin. */
+ * is one native mesh bin. WebGL partitions relief groups by distance. */
 function drawGroup(p: Primitive, m: GltfMaterial, page: number | undefined, cast: boolean) {
   return JSON.stringify([
     page,
@@ -391,6 +391,8 @@ export const regionalModelDraws = (bytes: Uint8Array, batch?: RegionalBatch) => 
   const driver = driverOf(doc);
   const shadows = new Map<number, boolean>();
   let instances = 0;
+  let flat = 0;
+  const relief = new Set<string>();
   for (const index of worldsOf(doc).keys()) {
     const node = doc.nodes![index]!;
     const cast = shadows.get(index) !== false && node.extras?.ashfoxCastShadow !== false;
@@ -398,7 +400,11 @@ export const regionalModelDraws = (bytes: Uint8Array, batch?: RegionalBatch) => 
     if (node.mesh === undefined) continue;
     for (const p of doc.meshes![node.mesh]!.primitives) {
       const m = doc.materials?.[p.material!];
+      const extras = m?.extras;
+      const depth = extras?.ashfoxArray || extras?.ashfoxTerrainArray || extras?.pomDepthM;
       if (!batch) {
+        // One flat primitive always shares at least one pass across placements on WebGL.
+        if (!depth) flat++;
         const passes = colorPasses(m);
         instances += passes * uncombined(doc, bin, p, node.skin, driver);
         continue;
@@ -409,10 +415,12 @@ export const regionalModelDraws = (bytes: Uint8Array, batch?: RegionalBatch) => 
         (surface ? m.extras?.ashfoxArray !== undefined : m.extras?.ashfoxArray !== 'archetype')
       )
         return;
-      groups.add(drawGroup(p, m, surface?.page, cast));
+      const group = drawGroup(p, m, surface?.page, cast);
+      groups.add(group);
+      if (depth) relief.add(group);
     }
   }
-  return { groups, instances };
+  return { groups, instances, flat, relief };
 };
 
 const batchRuns = (
