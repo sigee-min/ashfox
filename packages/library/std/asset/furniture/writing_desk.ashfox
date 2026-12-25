@@ -18,8 +18,15 @@ model writing_desk {
         cube rightRear { at = (12u, 0u, 4u); size = (2u, 14u, 2u); surface = skin.spruce1; }
         cube top { at = (-16u, 14u, -8u); size = (32u, 2u, 16u); surface = skin.oak1; }
         cube apron { at = (-12u, 11u, -6u); size = (24u, 3u, 2u); surface = skin.birch1; }
-        cube drawer { at = (4u, 7u, -6u); size = (8u, 4u, 12u); surface = skin.spruce2; }
-        cube pull { at = (7u, 9u, -7u); size = (2u, 1u, 1u); surface = skin.brass1; }
+        bone drawer {
+          pivot = (8u, 7u, 0u);
+          cube bottom { at = (4u, 7u, -6u); size = (8u, 1u, 12u); surface = skin.spruce2; }
+          cube face { at = (4u, 8u, -6u); size = (8u, 3u, 1u); surface = skin.panel; }
+          cube drawerBack { at = (4u, 8u, 5u); size = (8u, 3u, 1u); surface = skin.panel; }
+          cube drawerLeft { at = (4u, 8u, -5u); size = (1u, 3u, 10u); surface = skin.runner; }
+          cube drawerRight { at = (11u, 8u, -5u); size = (1u, 3u, 10u); surface = skin.runner; }
+          cube pull { at = (7u, 9u, -7u); size = (2u, 1u, 1u); surface = skin.brass1; }
+        }
       }
     }
   }

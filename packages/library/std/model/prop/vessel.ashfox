@@ -1,0 +1,81 @@
+ashfox 1
+module vessel {
+  import "std/model/rig/rigid" as rigid;
+  import "std/core/material/metal" { brass };
+
+  export resource VesselSurface : surface_contract {
+    material = opaque;
+    chart foot { layout = box; }
+    chart bottom { layout = box; }
+    chart side { layout = box; }
+    chart end { layout = box; }
+    chart rim { layout = box; }
+    chart lip { layout = box; }
+  }
+  export component Vessel {
+    param height : unit = 4u;
+    requires rig frame : rigid.RigidRig;
+    requires surface skin : VesselSurface;
+    bind bone root to frame.root;
+    geometry {
+      bone root {
+        cube foot { at = (-1u, 0u, -1u); size = (2u, 1u, 2u); surface = skin.foot; }
+        cube bottom { at = (-2u, 1u, -2u); size = (4u, 1u, 4u); surface = skin.bottom; }
+        cube front { at = (-2u, 2u, -2u); size = (4u, height - 1u, 1u); surface = skin.side; }
+        cube back { at = (-2u, 2u, 1u); size = (4u, height - 1u, 1u); surface = skin.side; }
+        cube left { at = (-2u, 2u, -1u); size = (1u, height - 1u, 2u); mirror_x = right; surface = skin.end; }
+        cube north { at = (-1.5u, height + 1u, -1.5u); size = (3u, 1u, 1u); surface = skin.rim; }
+        cube south { at = (-1.5u, height + 1u, 0.5u); size = (3u, 1u, 1u); surface = skin.rim; }
+        cube west { at = (-1.5u, height + 1u, -0.5u); size = (1u, 1u, 1u); mirror_x = east; surface = skin.lip; }
+        locator neck {
+          role = "cargo"; at = (0u, 2u, 0u);
+          capacity = (2u, height - 1u, 2u); load = (1u, 2u, 1u);
+          entry = (0u, height + 1u, 0u); exit = (0u, height + 1u, 0u);
+        }
+      }
+    }
+  }
+  export resource VesselGrip : surface_contract {
+    material = opaque;
+    chart grip { layout = box; }
+  }
+  export surface GripFinish : VesselGrip {
+    material opaque { edge_wear = 0.15; }
+    texture atlas {
+      density = 2; background = dark; background_alpha = 255;
+      palette { dark = #342520; }
+      chart grip : brass {}
+    }
+  }
+  export component Handle {
+    param height : unit = 4u;
+    requires rig frame : rigid.RigidRig;
+    requires surface skin : VesselGrip;
+    bind bone root to frame.root;
+    geometry {
+      bone root {
+        cube grip { at = (2u, 1u, -1u); size = (1u, height - 1u, 2u); surface = skin.grip; }
+      }
+    }
+  }
+  // Use in a separate model at the desired waterline. Planes add no solid volume.
+  export resource WaterSurface : surface_contract {
+    material = double;
+    chart water { layout = flat; }
+  }
+  export component WaterLevel {
+    param width : unit = 10u;
+    param depth : unit = 10u;
+    requires rig frame : rigid.RigidRig;
+    requires surface skin : WaterSurface;
+    bind bone root to frame.root;
+    geometry {
+      bone root {
+        plane water {
+          at = (-width / 2, 0u, depth / 2); size = (width, depth);
+          u_axis = (1, 0, 0); v_axis = (0, 0, -1); surface = skin.water;
+        }
+      }
+    }
+  }
+}

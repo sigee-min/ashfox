@@ -4,22 +4,32 @@ model linen_basket {
   import "std/asset/furniture/work_finishes" as finishes;
 
   traits { tags = [linen_basket, laundry]; access = [north]; activities = [wash]; contact = wood; }
-  anchor use_point : std.station { at = (0u, 10u, 0u); facing = north; station_kind = "wash"; }
+  anchor use_point : std.station { at = (0u, 9u, 0u); facing = north; station_kind = "wash"; }
   component LinenBasket {
     requires rig rigging : rigid.RigidRig;
     requires surface skin : finishes.LinenBasketFinish;
     bind bone root to rigging.root;
     geometry {
       bone root {
-        cube body { at = (-6u, 0u, -5u); size = (12u, 7u, 10u); surface = skin.oak1; }
-        cube lip { at = (-7u, 7u, -6u); size = (14u, 2u, 12u); surface = skin.spruce1; }
-        cube cloth { at = (-5u, 9u, -4u); size = (10u, 2u, 8u); surface = skin.linen1; }
+        cube bottom { at = (-6u, 0u, -5u); size = (12u, 1u, 10u); surface = skin.oak1; }
+        cube wickerFront { at = (-6u, 1u, -5u); size = (12u, 6u, 1u); surface = skin.wall; }
+        cube wickerBack { at = (-6u, 1u, 4u); size = (12u, 6u, 1u); surface = skin.wall; }
+        cube wickerLeft { at = (-6u, 1u, -4u); size = (1u, 6u, 8u); surface = skin.end; }
+        cube wickerRight { at = (5u, 1u, -4u); size = (1u, 6u, 8u); surface = skin.end; }
+        cube lipFront { at = (-7u, 7u, -6u); size = (14u, 2u, 2u); surface = skin.spruce1; }
+        cube lipBack { at = (-7u, 7u, 4u); size = (14u, 2u, 2u); surface = skin.spruce1; }
+        cube lipLeft { at = (-7u, 7u, -4u); size = (2u, 2u, 8u); surface = skin.rimEnd; }
+        cube lipRight { at = (5u, 7u, -4u); size = (2u, 2u, 8u); surface = skin.rimEnd; }
+        locator laundry {
+          role = "cargo"; at = (0u, 1u, 0u);
+          capacity = (10u, 8u, 8u); load = (4u, 3u, 4u);
+          entry = (0u, 16u, 0u); exit = (0u, 16u, 0u);
+        }
         cube weaveLow { at = (-6u, 1u, -6u); size = (12u, 1u, 1u); surface = skin.birch1; }
         cube weaveMid { at = (-6u, 3u, -6u); size = (12u, 1u, 1u); surface = skin.birch1; }
         cube weaveHigh { at = (-6u, 5u, -6u); size = (12u, 1u, 1u); surface = skin.birch1; }
         cube earLeft { at = (-8u, 6u, -2u); size = (1u, 4u, 4u); surface = skin.hide1; }
         cube earRight { at = (7u, 6u, -2u); size = (1u, 4u, 4u); surface = skin.hide1; }
-        cube fold { at = (0u, 11u, -4u); size = (5u, 1u, 8u); surface = skin.linen2; }
       }
     }
   }

@@ -7,11 +7,18 @@ model spruce_crate {
   anchor use_point : std.station { at = (0u, 12u, 0u); facing = north; station_kind = "store"; }
   component SpruceCrate {
     requires rig rigging : rigid.RigidRig;
-    requires surface skin : finishes.WallShelfFinish;
+    requires surface skin : finishes.CrateFinish;
     bind bone root to rigging.root;
     geometry {
       bone root {
-        cube box { at = (-6u, 0u, -6u); size = (12u, 12u, 12u); surface = skin.oak1; }
+        cube bottom { at = (-6u, 0u, -6u); size = (12u, 2u, 12u); surface = skin.oak1; }
+        cube front { at = (-6u, 2u, -6u); size = (12u, 10u, 1u); surface = skin.plank; }
+        cube back { at = (-6u, 2u, 5u); size = (12u, 10u, 1u); surface = skin.plank; }
+        locator bin {
+          role = "cargo"; at = (0u, 2u, 0u);
+          capacity = (12u, 10u, 10u); load = (4u, 3u, 4u);
+          entry = (0u, 16u, 0u); exit = (0u, 16u, 0u);
+        }
         cube left { at = (-8u, 0u, -7u); size = (2u, 12u, 14u); surface = skin.spruce1; }
         cube right { at = (6u, 0u, -7u); size = (2u, 12u, 14u); surface = skin.spruce1; }
       }
@@ -19,5 +26,5 @@ model spruce_crate {
   }
   settings { density = 16; forward = north; profile = prop; }
   skeleton = rigid.RigidRoot;
-  use body : SpruceCrate { rigging = rigid.RigidRig; skin = finishes.WallShelfFinish; }
+  use body : SpruceCrate { rigging = rigid.RigidRig; skin = finishes.CrateFinish; }
 }

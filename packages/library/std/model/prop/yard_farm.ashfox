@@ -147,7 +147,6 @@ chart brace { layout = box;}
 chart floor { layout = box;}
 chart body { layout = box;}
 chart end { layout = box;}
-chart water { layout = box;}
 material=opaque;
 }
 // Hollow plank water trough on two braced skids.
@@ -163,7 +162,11 @@ cube floor{at=(-10u,4u,-4u);size=(20u,1u,8u);surface=skin.floor;}
 cube wall_n{at=(-10u,5u,-4.5u);size=(20u,4u,1u);surface=skin.body;}
 cube wall_s{at=(-10u,5u,3.5u);size=(20u,4u,1u);surface=skin.body;}
 cube wall_w{at=(-11u,5u,-4.5u);size=(1u,4u,9u);mirror_x=wall_e;surface=skin.end;}
-cube water{at=(-10u,7.8u,-3.5u);size=(20u,1u,7u);surface=skin.water;}
+locator basin {
+  role = "cargo"; at = (0u, 5u, 0u);
+  capacity = (20u, 4u, 7u); load = (4u, 3u, 4u);
+  entry = (0u, 16u, 0u); exit = (0u, 16u, 0u);
+}
 }
 }
 }
@@ -193,6 +196,8 @@ chart stump { layout = box;}
 chart waist { layout = box;}
 chart face { layout = box;}
 chart horn { layout = box;}
+chart stave { layout = box;}
+chart edge { layout = box;}
 chart bucket { layout = box;}
 material=opaque;
 }
@@ -207,7 +212,16 @@ cylinder stump{at=(-4u,0,0);radius=4u;radius_top=3.6u;height=7u;sides=8;axis=y;s
 cube waist{at=(-5.5u,7u,-1.5u);size=(3u,3u,3u);surface=skin.waist;}
 cube face{at=(-8.5u,10u,-2u);size=(9u,3u,4u);surface=skin.face;}
 taper horn{at=(0.5u,10.5u,-1.5u);size=(4u,2u,3u);top_scale=(0.3,0.3);axis=x;surface=skin.horn;}
-cylinder bucket{at=(2.5u,0,0);radius=2.5u;radius_top=2.8u;height=5u;sides=8;axis=y;surface=skin.bucket;}
+cube bucket { at = (0u, 0u, -2.5u); size = (5u, 1u, 5u); surface = skin.bucket; }
+cube pailFront { at = (0u, 1u, -2.5u); size = (5u, 4u, 1u); surface = skin.stave; }
+cube pailBack { at = (0u, 1u, 1.5u); size = (5u, 4u, 1u); surface = skin.stave; }
+cube pailLeft { at = (0u, 1u, -1.5u); size = (1u, 4u, 3u); surface = skin.edge; }
+cube pailRight { at = (4u, 1u, -1.5u); size = (1u, 4u, 3u); surface = skin.edge; }
+locator water {
+  role = "cargo"; at = (2.5u, 1u, 0u);
+  capacity = (3u, 4u, 3u); load = (2u, 3u, 2u);
+  lift = 4u; entry = (5u, 0u, 0u); exit = (5u, 0u, 0u);
+}
 }
 }
 }
@@ -295,6 +309,11 @@ cylinder wheel_n{at=(0,6u,-9.5u);radius=6u;radius_top=6u;height=1.5u;sides=8;axi
 cylinder wheel_s{at=(0,6u,8u);radius=6u;radius_top=6u;height=1.5u;sides=8;axis=z;surface=skin.wheel;}
 cube axle{at=(-1u,5u,-8u);size=(2u,2u,16u);surface=skin.axle;}
 cube bed{at=(-12u,7u,-7.5u);size=(24u,2u,15u);surface=skin.bed;}
+locator load {
+  role = "cargo"; at = (0u, 9u, 0u);
+  capacity = (24u, 3u, 13u); load = (4u, 3u, 4u);
+  entry = (0u, 16u, 0u); exit = (0u, 16u, 0u);
+}
 cube side_n{at=(-12u,9u,-7.5u);size=(24u,3u,1u);surface=skin.side;}
 cube side_s{at=(-12u,9u,6.5u);size=(24u,3u,1u);surface=skin.side;}
 cube shaft_n{at=(12u,7.5u,-5u);size=(7u,1u,1u);surface=skin.shaft;}

@@ -4,17 +4,27 @@ model barrel {
   import "std/asset/furniture/finishes" as finishes;
 
   traits { tags = [barrel, storage]; access = [north]; activities = [store]; contact = wood; }
-  anchor use_point : std.station { at = (0u, 15u, 0u); facing = north; station_kind = "store"; }
+  anchor use_point : std.station { at = (0u, 14u, 0u); facing = north; station_kind = "store"; }
   component Barrel {
     requires rig rigging : rigid.RigidRig;
     requires surface skin : finishes.BarrelFinish;
     bind bone root to rigging.root;
     geometry {
       bone root {
-        cube staves { at = (-6u, 2u, -6u); size = (12u, 10u, 12u); surface = skin.oak1; }
-        cube lid { at = (-5u, 14u, -5u); size = (10u, 1u, 10u); surface = skin.birch1; }
+        cube staveFront { at = (-6u, 2u, -6u); size = (12u, 10u, 1u); surface = skin.oak1; }
+        cube staveBack { at = (-6u, 2u, 5u); size = (12u, 10u, 1u); surface = skin.oak1; }
+        cube staveLeft { at = (-6u, 2u, -5u); size = (1u, 10u, 10u); surface = skin.side; }
+        cube staveRight { at = (5u, 2u, -5u); size = (1u, 10u, 10u); surface = skin.side; }
+        locator cask {
+          role = "cargo"; at = (0u, 2u, 0u);
+          capacity = (10u, 12u, 10u); load = (4u, 3u, 4u);
+          entry = (0u, 16u, 0u); exit = (0u, 16u, 0u);
+        }
         cube foot { at = (-7u, 0u, -7u); size = (14u, 2u, 14u); surface = skin.worn_steel1; }
-        cube rim { at = (-7u, 12u, -7u); size = (14u, 2u, 14u); surface = skin.worn_steel1; }
+        cube hoopFront { at = (-7u, 12u, -7u); size = (14u, 2u, 2u); surface = skin.band; }
+        cube hoopBack { at = (-7u, 12u, 5u); size = (14u, 2u, 2u); surface = skin.band; }
+        cube hoopLeft { at = (-7u, 12u, -5u); size = (2u, 2u, 10u); surface = skin.bandEnd; }
+        cube hoopRight { at = (5u, 12u, -5u); size = (2u, 2u, 10u); surface = skin.bandEnd; }
       }
     }
   }

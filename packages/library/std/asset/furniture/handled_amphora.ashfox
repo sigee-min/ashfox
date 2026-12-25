@@ -1,25 +1,14 @@
 ashfox 1
 model handled_amphora {
   import "std/model/rig/rigid" as rigid;
+  import "std/model/prop/vessel" as vessel;
   import "std/asset/furniture/frame" as frame;
   import "std/asset/furniture/decor_finishes" as finishes;
 
   traits { tags = [terracotta_amphora, amphora]; access = [north]; activities = [pour]; contact = stone; mount = surface; }
   anchor inspect : frame.Examine { at = (0u, 6u, 0u); action = "pour"; }
-  component HandledAmphora {
-    requires rig rigging : rigid.RigidRig;
-    requires surface skin : finishes.HandledAmphoraFinish;
-    bind bone root to rigging.root;
-    geometry {
-      bone root {
-        cube foot { at = (-1u, 0u, -1u); size = (2u, 1u, 2u); surface = skin.spruce1; }
-        cube body { at = (-2u, 1u, -2u); size = (4u, 5u, 4u); surface = skin.hide1; }
-        cube lip { at = (-1u, 6u, -1u); size = (2u, 1u, 2u); surface = skin.birch1; }
-        cube handle { at = (2u, 1u, -1u); size = (1u, 4u, 2u); surface = skin.brass1; }
-      }
-    }
-  }
   settings { density = 16; forward = north; profile = prop; }
   skeleton = rigid.RigidRoot;
-  use body : HandledAmphora { rigging = rigid.RigidRig; skin = finishes.HandledAmphoraFinish; }
+  use body : vessel.Vessel { height = 5u; frame = rigid.RigidRig; skin = finishes.TerracottaFinish; }
+  use handle : vessel.Handle { height = 5u; frame = rigid.RigidRig; skin = vessel.GripFinish; }
 }

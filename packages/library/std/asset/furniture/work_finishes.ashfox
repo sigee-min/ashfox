@@ -38,7 +38,6 @@ module work_finishes {
       density = 2; background = base; background_alpha = 255;
       palette { base = wood.WoodParams.oak_shadow; }
       chart birch1 : birch {}
-      chart glaze1 : glaze {}
       chart oak1 : oak {}
       chart spruce1 : spruce {}
       chart worn_steel1 : worn_steel {}
@@ -51,7 +50,6 @@ module work_finishes {
       palette { base = wood.WoodParams.oak_shadow; }
       chart birch1 : birch {}
       chart brass1 : brass {}
-      chart glaze1 : glaze {}
       chart oak1 : oak {}
       chart spruce1 : spruce {}
       chart worn_steel1 : worn_steel {}
@@ -78,6 +76,10 @@ module work_finishes {
       chart brass1 : brass {}
       chart oak1 : oak {}
       chart worn_steel1 : worn_steel {}
+      chart side : brass {}
+      chart end : brass {}
+      chart link : worn_steel {}
+      chart hook : worn_steel {}
     }
   }
   export surface SpiceShelfFinish {
@@ -152,12 +154,13 @@ module work_finishes {
     texture atlas {
       density = 2; background = base; background_alpha = 255;
       palette { base = wood.WoodParams.oak_shadow; }
-      chart linen1 : linen {}
       chart oak1 : oak {}
       chart spruce1 : spruce {}
       chart birch1 : birch {}
       chart hide1 : hide {}
-      chart linen2 : linen {}
+      chart wall : oak {}
+      chart end : oak {}
+      chart rimEnd : spruce {}
     }
   }
   export surface CandleFinish {

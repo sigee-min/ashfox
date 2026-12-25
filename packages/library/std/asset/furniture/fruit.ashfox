@@ -1,0 +1,24 @@
+ashfox 1
+model fruit {
+  import "std/model/rig/rigid" as rigid;
+  import "std/asset/furniture/frame" as frame;
+  import "std/asset/furniture/decor_finishes" as finishes;
+
+  traits { tags = [fruit, food]; access = [north]; activities = [eat]; contact = wood; mount = surface; }
+  anchor inspect : frame.Examine { at = (0u, 1u, 0u); action = "eat"; }
+  component Fruit {
+    requires rig rigging : rigid.RigidRig;
+    requires surface skin : finishes.FruitFinish;
+    bind bone root to rigging.root;
+    geometry {
+      bone root {
+        cube fruit { at = (-1u, 0u, -1u); size = (2u, 2u, 2u); surface = skin.fruit; }
+        cube stem { at = (-1u, 2u, 0u); size = (1u, 1u, 1u); surface = skin.stem; }
+        cube leaf { at = (0u, 2u, 0u); size = (1u, 1u, 1u); surface = skin.leaf; }
+      }
+    }
+  }
+  settings { density = 16; forward = north; profile = prop; }
+  skeleton = rigid.RigidRoot;
+  use body : Fruit { rigging = rigid.RigidRig; skin = finishes.FruitFinish; }
+}
