@@ -95,7 +95,8 @@ Use `format: glb` in `exports` for a general engine (runtime performance budgets
 [Game assets](game-assets.md) for unit hints and runtime IDs.
 
 For Minecraft, configure `namespace` and `modelPath` on a supported model export.
-Java block is static; GeckoLib and Bedrock actor delivery require an idle clip.
+Java block rejects animation. For GeckoLib and Bedrock actors, declare
+`purpose = rest;` or `purpose = aim_rest;` on a looping motion.
 Target-incompatible features fail rather than being silently dropped.
 See [Output formats](choose-a-format.md).
 

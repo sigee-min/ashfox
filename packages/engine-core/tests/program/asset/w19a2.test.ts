@@ -76,10 +76,12 @@ model fwd {
     }
   }
   export motion idle : R {
+    purpose = rest;
     duration = 1s; fps = 10; loop = loop; rest_relative = true;
     track root.rotation {
       key 0s = (0deg, 0deg, 0deg) linear;
-      key 1s = (0deg, 10deg, 0deg) smooth;
+      key 0.5s = (0deg, 10deg, 0deg) smooth;
+      key 1s = (0deg, 0deg, 0deg) linear;
     }
   }
   settings { density = 16; forward = north; }

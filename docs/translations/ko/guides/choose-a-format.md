@@ -25,6 +25,6 @@
 | GeckoLib 엔티티 | `geckolib5` | 모드·엔티티 등록 |
 | Bedrock 엔티티 | `bedrock` | 애드온 매니페스트·동작·등록 |
 
-Portable GLB는 필수 압축 확장 없이 텍스처·애니메이션을 포함합니다. 워크스페이스 GLB는 `optimized`를 선택할 수 있지만 먼저 임포터가 `requiredExtensions`를 지원하는지 확인하세요. 일반 정적 모델에는 idle 클립이 필요 없습니다. Java block은 애니메이션을 거부하며 GeckoLib·Bedrock 액터 출력에는 idle이 필요합니다. 대상과 맞지 않는 내용은 조용히 빠지지 않고 출력에 실패합니다.
+Portable GLB는 필수 압축 확장 없이 텍스처·애니메이션을 포함합니다. 워크스페이스 GLB는 `optimized`를 선택할 수 있지만 먼저 임포터가 `requiredExtensions`를 지원하는지 확인하세요. 일반 정적 모델에는 idle 클립이 필요 없습니다. Java block은 애니메이션을 거부하며 GeckoLib·Bedrock 액터 출력에는 `purpose = rest;` 또는 `purpose = aim_rest;`를 선언한 반복 동작이 필요합니다. 대상과 맞지 않는 내용은 조용히 빠지지 않고 출력에 실패합니다.
 
 동작하는 예제는 [웹 게임](web-game.md), [일반 번들](game-assets.md), [Minecraft 팩](minecraft-packs.md)을 사용하세요.

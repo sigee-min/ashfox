@@ -70,6 +70,7 @@ model bedrock_actor {
     }
   }
   motion idle : ActorRig {
+    purpose = rest;
     duration = 2s; fps = 24; loop = loop; rest_relative = true;
     track head.rotation { key 0s = (0deg, 0deg, 0deg) linear; key 1s = (0deg, 8deg, 0deg) linear; key 2s = (0deg, 0deg, 0deg) linear; }
   }

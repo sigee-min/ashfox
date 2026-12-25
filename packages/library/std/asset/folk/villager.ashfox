@@ -64,6 +64,7 @@ model villager {
   }
   settings { density = 16; forward = north; profile = prop; crowd = true; crowd_fps = 15; }
   motion idle : VillagerRig {
+    purpose = rest;
     duration = 2.4s; fps = 15; loop = loop;
     track head.rotation { key 0s = (0deg,-8deg,0deg) linear; key 1.2s = (0deg,8deg,0deg) linear; key 2.4s = (0deg,-8deg,0deg) linear; }
   }

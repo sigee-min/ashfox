@@ -37,6 +37,7 @@ declare optional `limits`, `chain`, `ik_limb`, and `anchor` metadata.
 
 ```text
 export motion idle : CreatureRig {
+  purpose = rest;
   duration = 2s;
   fps = 20;
   loop = loop;
@@ -47,6 +48,8 @@ export motion idle : CreatureRig {
   }
 }
 ```
+
+For a model that requires a resting pose, declare `purpose = rest;` on its looping motion. Use `aim_rest` for a resting pose that also checks grip alignment.
 
 `duration` must be positive. `fps` is an integer from `1` through `240`.
 Reusable rig motions are rest-space relative by default (`rest_relative = true`). Key times must be

@@ -20,7 +20,8 @@ interface AnimationReadiness {
 const missingIdleFinding = (): ProductionReadinessFinding => ({
   code: 'production.idle_missing',
   severity: 'error',
-  message: 'No animation clip declares a rest purpose.',
+  message:
+    'No animation clip declares a rest purpose. Add `purpose = rest;` to the resting motion.',
   path: 'animations',
   fix: RECOMPILE_FIX,
 });

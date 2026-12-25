@@ -78,6 +78,7 @@ model box_demo {
     geometry { bone root { cube body { at = (-4u, 0u, -4u); size = (8u, 8u, 8u); surface = skin.body; } } }
   }
   motion idle : Rig {
+    purpose = rest;
     duration = 10s; fps = 30; loop = loop; rest_relative = true;
     track root.rotation { key 0s = (0deg, 0deg, 0deg) smooth; key 5s = (0deg, 180deg, 0deg) linear; key 10s = (0deg, 360deg, 0deg) linear; }
   }
