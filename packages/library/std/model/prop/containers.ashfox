@@ -1,0 +1,197 @@
+ashfox 1
+module containers {
+  import "std/model/rig/rigid" as rigid;
+
+  export resource BarrelSurface : surface_contract {
+    material = opaque;
+    chart oak1 { layout = box; }
+    chart side { layout = box; }
+    chart worn_steel1 { layout = box; }
+    chart band { layout = box; }
+    chart bandEnd { layout = box; }
+  }
+  export component Barrel {
+    requires rig rigging : rigid.RigidRig;
+    requires surface skin : BarrelSurface;
+    bind bone root to rigging.root;
+    geometry {
+      bone root {
+        cube staveFront { at = (-6u, 2u, -6u); size = (12u, 10u, 1u); surface = skin.oak1; }
+        cube staveBack { at = (-6u, 2u, 5u); size = (12u, 10u, 1u); surface = skin.oak1; }
+        cube staveLeft { at = (-6u, 2u, -5u); size = (1u, 10u, 10u); surface = skin.side; }
+        cube staveRight { at = (5u, 2u, -5u); size = (1u, 10u, 10u); surface = skin.side; }
+        cube foot { at = (-7u, 0u, -7u); size = (14u, 2u, 14u); surface = skin.worn_steel1; }
+        cube hoopFront { at = (-7u, 12u, -7u); size = (14u, 2u, 2u); surface = skin.band; }
+        cube hoopBack { at = (-7u, 12u, 5u); size = (14u, 2u, 2u); surface = skin.band; }
+        cube hoopLeft { at = (-7u, 12u, -5u); size = (2u, 2u, 10u); surface = skin.bandEnd; }
+        cube hoopRight { at = (5u, 12u, -5u); size = (2u, 2u, 10u); surface = skin.bandEnd; }
+      }
+    }
+  }
+
+  export resource BoardLidSurface : surface_contract {
+    material = opaque;
+    chart board { layout = box; }
+  }
+  export component BoardLid {
+    param width : unit = 10u;
+    param level : unit = 14u;
+    requires rig rigging : rigid.RigidRig;
+    requires surface skin : BoardLidSurface;
+    bind bone root to rigging.root;
+    geometry {
+      bone root {
+        cube lid { at = (-width / 2, level, -5u); size = (width, 1u, 10u); surface = skin.board; }
+      }
+    }
+  }
+
+  export resource SpruceCrateSurface : surface_contract {
+    material = opaque;
+    chart oak1 { layout = box; }
+    chart plank { layout = box; }
+    chart spruce1 { layout = box; }
+  }
+  export component SpruceCrate {
+    requires rig rigging : rigid.RigidRig;
+    requires surface skin : SpruceCrateSurface;
+    bind bone root to rigging.root;
+    geometry {
+      bone root {
+        cube bottom { at = (-6u, 0u, -6u); size = (12u, 2u, 12u); surface = skin.oak1; }
+        cube front { at = (-6u, 2u, -6u); size = (12u, 10u, 1u); surface = skin.plank; }
+        cube back { at = (-6u, 2u, 5u); size = (12u, 10u, 1u); surface = skin.plank; }
+        cube left { at = (-8u, 0u, -7u); size = (2u, 12u, 14u); surface = skin.spruce1; }
+        cube right { at = (6u, 0u, -7u); size = (2u, 12u, 14u); surface = skin.spruce1; }
+      }
+    }
+  }
+
+  export resource LinenBasketSurface : surface_contract {
+    material = opaque;
+    chart oak1 { layout = box; }
+    chart wall { layout = box; }
+    chart end { layout = box; }
+    chart spruce1 { layout = box; }
+    chart rimEnd { layout = box; }
+    chart birch1 { layout = box; }
+    chart hide1 { layout = box; }
+  }
+  export component LinenBasket {
+    requires rig rigging : rigid.RigidRig;
+    requires surface skin : LinenBasketSurface;
+    bind bone root to rigging.root;
+    geometry {
+      bone root {
+        cube bottom { at = (-6u, 0u, -5u); size = (12u, 1u, 10u); surface = skin.oak1; }
+        cube wickerFront { at = (-6u, 1u, -5u); size = (12u, 6u, 1u); surface = skin.wall; }
+        cube wickerBack { at = (-6u, 1u, 4u); size = (12u, 6u, 1u); surface = skin.wall; }
+        cube wickerLeft { at = (-6u, 1u, -4u); size = (1u, 6u, 8u); surface = skin.end; }
+        cube wickerRight { at = (5u, 1u, -4u); size = (1u, 6u, 8u); surface = skin.end; }
+        cube lipFront { at = (-7u, 7u, -6u); size = (14u, 2u, 2u); surface = skin.spruce1; }
+        cube lipBack { at = (-7u, 7u, 4u); size = (14u, 2u, 2u); surface = skin.spruce1; }
+        cube lipLeft { at = (-7u, 7u, -4u); size = (2u, 2u, 8u); surface = skin.rimEnd; }
+        cube lipRight { at = (5u, 7u, -4u); size = (2u, 2u, 8u); surface = skin.rimEnd; }
+        cube weaveLow { at = (-6u, 1u, -6u); size = (12u, 1u, 1u); surface = skin.birch1; }
+        cube weaveMid { at = (-6u, 3u, -6u); size = (12u, 1u, 1u); surface = skin.birch1; }
+        cube weaveHigh { at = (-6u, 5u, -6u); size = (12u, 1u, 1u); surface = skin.birch1; }
+        cube earLeft { at = (-8u, 6u, -2u); size = (1u, 4u, 4u); surface = skin.hide1; }
+        cube earRight { at = (7u, 6u, -2u); size = (1u, 4u, 4u); surface = skin.hide1; }
+      }
+    }
+  }
+
+  export resource FruitBowlSurface : surface_contract {
+    material = opaque;
+    chart spruce1 { layout = box; }
+    chart oak1 { layout = box; }
+  }
+  export component FruitBowl {
+    requires rig rigging : rigid.RigidRig;
+    requires surface skin : FruitBowlSurface;
+    bind bone root to rigging.root;
+    geometry {
+      bone root {
+        cube foot { at = (-1u, 0u, -1u); size = (2u, 1u, 2u); surface = skin.spruce1; }
+        cube bowl { at = (-2u, 1u, -2u); size = (4u, 1u, 4u); surface = skin.oak1; }
+      }
+    }
+  }
+
+  export resource HammerTraySurface : surface_contract {
+    material = opaque;
+    chart worn_steel1 { layout = box; }
+  }
+  export component HammerTray {
+    requires rig rigging : rigid.RigidRig;
+    requires surface skin : HammerTraySurface;
+    bind bone root to rigging.root;
+    geometry {
+      bone root {
+        cube base { at = (-3u, 0u, -2u); size = (6u, 1u, 4u); surface = skin.worn_steel1; }
+      }
+    }
+  }
+
+  export resource FruitSurface : surface_contract {
+    material = opaque;
+    chart fruit { layout = box; }
+  }
+  export component Fruit {
+    param height : unit = 2u;
+    param level : unit = 0u;
+    requires rig rigging : rigid.RigidRig;
+    requires surface skin : FruitSurface;
+    bind bone root to rigging.root;
+    geometry {
+      bone root {
+        cube fruit { at = (-1u, level, -1u); size = (2u, height, 2u); surface = skin.fruit; }
+      }
+    }
+  }
+
+  export resource SmithsHammerSurface : surface_contract {
+    material = opaque;
+    chart birch1 { layout = box; }
+    chart brass1 { layout = box; }
+  }
+  export component SmithsHammer {
+    param level : unit = 0u;
+    param offset : unit = 0u;
+    requires rig rigging : rigid.RigidRig;
+    requires surface skin : SmithsHammerSurface;
+    bind bone root to rigging.root;
+    geometry {
+      bone root {
+        cube haft { at = (-2u, level, offset - 0.5u); size = (4u, 1u, 1u); surface = skin.birch1; }
+        cube head { at = (1u, level, offset - 1.5u); size = (1u, 1u, 1u); surface = skin.brass1; }
+        cube poll { at = (1u, level, offset + 0.5u); size = (1u, 1u, 1u); surface = skin.brass1; }
+      }
+    }
+  }
+
+  export resource LinenStackSurface : surface_contract {
+    material = opaque;
+    chart bottom { layout = box; }
+    chart cloth { layout = box; }
+    chart top { layout = box; }
+  }
+  export component LinenStack {
+    param level : unit = 0u;
+    param width : unit = 4u;
+    param depth : unit = 4u;
+    param height : unit = 1u;
+    param fold : unit = 4u;
+    param inset : unit = 1u;
+    requires rig rigging : rigid.RigidRig;
+    requires surface skin : LinenStackSurface;
+    bind bone root to rigging.root;
+    geometry {
+      bone root {
+        cube bottom { at = (-width / 2, level, -depth / 2); size = (width, height, depth); surface = skin.bottom; }
+        cube cloth { at = (-width / 2, level + height, -depth / 2); size = (width, 2u - inset, depth); surface = skin.cloth; }
+        cube top { at = (width / 2 - fold, level + height + 2u - inset, inset - depth / 2); size = (fold, 1u, depth - inset); surface = skin.top; }
+      }
+    }
+  }
+}

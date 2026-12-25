@@ -1,0 +1,30 @@
+ashfox 1
+model empty_tray {
+  import "std/model/prop/containers" as containers;
+  import "std/model/rig/rigid" as rigid;
+  import "std/asset/furniture/frame" as frame;
+  import "std/asset/furniture/decor_finishes" as finishes;
+
+  traits { tags = [empty_tray]; access = [north]; activities = [inspect]; contact = metal; mount = surface; }
+  anchor inspect : frame.Examine { at = (0u, 1u, 0u); action = "inspect"; }
+  component Opening {
+    requires rig rigging : rigid.RigidRig;
+    requires surface skin : finishes.HammerTrayRim;
+    bind bone root to rigging.root;
+    geometry {
+      bone root {
+        cube left { at = (-3u, 1u, -2u); size = (1u, 1u, 4u); surface = skin.birch1; }
+        cube right { at = (2u, 1u, -2u); size = (1u, 1u, 4u); surface = skin.birch1; }
+        locator tray {
+          role = "cargo"; at = (0u, 1u, 0u);
+          capacity = (4u, 1u, 4u); load = (4u, 1u, 3u);
+          entry = (0u, 3u, 0u); exit = (0u, 3u, 0u);
+        }
+      }
+    }
+  }
+  settings { density = 16; forward = north; profile = prop; }
+  skeleton = rigid.RigidRoot;
+  use body : containers.HammerTray { rigging = rigid.RigidRig; skin = finishes.HammerTrayFinish; }
+  use opening : Opening { rigging = rigid.RigidRig; skin = finishes.HammerTrayRim; }
+}

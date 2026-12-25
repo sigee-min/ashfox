@@ -9,6 +9,7 @@ model writing_desk {
   component WritingDesk {
     requires rig rigging : rigid.RigidRig;
     requires surface skin : finishes.WritingDeskFinish;
+    requires surface joinery : finishes.DrawerFinish;
     bind bone root to rigging.root;
     geometry {
       bone root {
@@ -21,10 +22,10 @@ model writing_desk {
         bone drawer {
           pivot = (8u, 7u, 0u);
           cube bottom { at = (4u, 7u, -6u); size = (8u, 1u, 12u); surface = skin.spruce2; }
-          cube face { at = (4u, 8u, -6u); size = (8u, 3u, 1u); surface = skin.panel; }
-          cube drawerBack { at = (4u, 8u, 5u); size = (8u, 3u, 1u); surface = skin.panel; }
-          cube drawerLeft { at = (4u, 8u, -5u); size = (1u, 3u, 10u); surface = skin.runner; }
-          cube drawerRight { at = (11u, 8u, -5u); size = (1u, 3u, 10u); surface = skin.runner; }
+          cube face { at = (4u, 8u, -6u); size = (8u, 3u, 1u); surface = joinery.panel; }
+          cube drawerBack { at = (4u, 8u, 5u); size = (8u, 3u, 1u); surface = joinery.panel; }
+          cube drawerLeft { at = (4u, 8u, -5u); size = (1u, 3u, 10u); surface = joinery.runner; }
+          cube drawerRight { at = (11u, 8u, -5u); size = (1u, 3u, 10u); surface = joinery.runner; }
           cube pull { at = (7u, 9u, -7u); size = (2u, 1u, 1u); surface = skin.brass1; }
         }
       }
@@ -32,5 +33,5 @@ model writing_desk {
   }
   settings { density = 16; forward = north; profile = prop; }
   skeleton = rigid.RigidRoot;
-  use body : WritingDesk { rigging = rigid.RigidRig; skin = finishes.WritingDeskFinish; }
+  use body : WritingDesk { rigging = rigid.RigidRig; skin = finishes.WritingDeskFinish; joinery = finishes.DrawerFinish; }
 }

@@ -207,14 +207,22 @@ The seat load describes the supported part of the rider. The villager’s
 hips are 11u above its root. With the legs bent 80°, the thighs touch the
 front edge of the 4u-deep board when the hips are 2.3835u above it.
 Check the projecting feet, head and arms against the moving geometry too.
-For a stationary container, use the same bottom-centred placement with
-`linen_basket` and `linen_stack`, `fruit_bowl` and `fruit`, or `hammer_tray`
-and `smiths_hammer`. Remove the contents by reversing the approach.
 
-For a water surface, build a separate `vessel.WaterLevel` with a flat
-`water` chart on a double-sided `vessel.WaterSurface`. Centre a 22u × 10u
-plane at Y = 10u in `quench_trough`, or a 10u × 10u plane at Y = 12u
-in `washstand`. Remove the plane to drain the basin. It adds no solid.
+Use the same bottom-centred placement for stationary containers. To remove
+a load, reverse its approach. Choose the asset that matches the scene.
+
+| Ready for use | Loadable shell | Separate load |
+| --- | --- | --- |
+| `linen_basket` | `empty_basket` | `linen_stack` |
+| `fruit_bowl` | `empty_bowl` | `fruit` |
+| `hammer_tray` | `empty_tray` | `smiths_hammer` |
+| `barrel` | `open_barrel` | `linen_stack` |
+| `spruce_crate` | `open_crate` | `linen_stack` |
+
+Only the loadable shells expose cargo frames. The ready-made assets include
+their contents or lids. The water in `quench_trough`, `washstand` and
+`yard_farm.Trough` is a plane with no collision volume. Their cargo frames
+remain usable below the waterline.
 
 ### Sprite atlas
 

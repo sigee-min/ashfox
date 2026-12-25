@@ -1,24 +1,13 @@
 ashfox 1
 model smiths_hammer {
+  import "std/model/prop/containers" as containers;
   import "std/model/rig/rigid" as rigid;
   import "std/asset/furniture/frame" as frame;
   import "std/asset/furniture/decor_finishes" as finishes;
 
   traits { tags = [smithy_tools, tools]; access = [north]; activities = [inspect]; contact = metal; mount = surface; }
   anchor inspect : frame.Examine { at = (0u, 1u, 0u); action = "inspect"; }
-  component SmithsHammer {
-    requires rig rigging : rigid.RigidRig;
-    requires surface skin : finishes.SmithsHammerFinish;
-    bind bone root to rigging.root;
-    geometry {
-      bone root {
-        cube haft { at = (-2u, 0u, -0.5u); size = (4u, 1u, 1u); surface = skin.birch1; }
-        cube head { at = (1u, 0u, -1.5u); size = (1u, 1u, 1u); surface = skin.brass1; }
-        cube poll { at = (1u, 0u, 0.5u); size = (1u, 1u, 1u); surface = skin.brass1; }
-      }
-    }
-  }
   settings { density = 16; forward = north; profile = prop; }
   skeleton = rigid.RigidRoot;
-  use body : SmithsHammer { rigging = rigid.RigidRig; skin = finishes.SmithsHammerFinish; }
+  use body : containers.SmithsHammer { rigging = rigid.RigidRig; skin = finishes.SmithsHammerFinish; }
 }

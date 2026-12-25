@@ -2,6 +2,7 @@ ashfox 1
 model quench_trough {
   import "std/model/rig/rigid" as rigid;
   import "std/asset/furniture/work_finishes" as finishes;
+  import "std/model/prop/vessel" as vessel;
 
   traits { tags = [quench_trough, smithy]; access = [north]; activities = [quench]; contact = wood; }
   anchor use_point : std.station { at = (0u, 10u, 0u); facing = north; station_kind = "quench"; }
@@ -29,4 +30,5 @@ model quench_trough {
   settings { density = 16; forward = north; profile = prop; }
   skeleton = rigid.RigidRoot;
   use body : QuenchTrough { rigging = rigid.RigidRig; skin = finishes.QuenchTroughFinish; }
+  use water : vessel.WaterLevel { width = 22u; level = 10u; frame = rigid.RigidRig; skin = finishes.WaterFinish; }
 }

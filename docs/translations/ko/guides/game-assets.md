@@ -104,9 +104,19 @@ model travel_flask {
 | `sailing_boat` | `body/root/well` | 바닥보다 8.5u 높은 위치에서 로컬 Z축 +14u 지점부터 접근해 늑재 사이로 짐을 내립니다. |
 | `freight_cart`와 `sailing_boat` | `body/body/driver`와 `body/root/bow_seat` | 주민의 `sit` 클립을 재생합니다. 좌석 프레임에서 모델 루트를 8.6165u 내리고 로컬 X축 +18u 지점에서 접근합니다. 배의 프레임은 이미 뱃머리를 향합니다. |
 
-좌석의 하중은 탑승자가 지지되는 부분을 나타냅니다. 주민의 엉덩이는 루트보다 11u 높습니다. 다리를 80° 굽힌 상태에서 엉덩이를 좌석 위 2.3835u에 두면 허벅지가 깊이 4u인 좌판의 앞쪽 모서리에 닿습니다. 바깥으로 뻗은 발과 머리, 팔도 움직이는 물체와 충돌하는지 확인하세요. 고정된 용기도 바닥 중심에 맞춰 배치합니다. `linen_basket`과 `linen_stack`, `fruit_bowl`과 `fruit`, `hammer_tray`와 `smiths_hammer`를 함께 써 보세요. 진입 경로를 거꾸로 따라가면 내용물을 꺼낼 수 있습니다.
+좌석의 하중은 탑승자가 지지되는 부분을 나타냅니다. 주민의 엉덩이는 루트보다 11u 높습니다. 다리를 80° 굽힌 상태에서 엉덩이를 좌석 위 2.3835u에 두면 허벅지가 깊이 4u인 좌판의 앞쪽 모서리에 닿습니다. 바깥으로 뻗은 발과 머리, 팔도 움직이는 물체와 충돌하는지 확인하세요.
 
-수면은 양면 `vessel.WaterSurface`의 평면 `water` 차트를 사용하는 별도의 `vessel.WaterLevel`로 만드세요. `quench_trough`에는 22u × 10u 평면을 Y = 10u에, `washstand`에는 10u × 10u 평면을 Y = 12u에 중앙 정렬합니다. 평면은 충돌 부피를 만들지 않으며 물을 빼면 제거합니다.
+고정된 용기도 바닥 중심에 맞춰 배치합니다. 내용물을 꺼내려면 진입 경로를 거꾸로 따라갑니다. 장면에 맞는 에셋을 고르세요.
+
+| 내용물이나 뚜껑이 있는 에셋 | 적재 가능한 빈 용기 | 따로 넣을 물건 |
+| --- | --- | --- |
+| `linen_basket` | `empty_basket` | `linen_stack` |
+| `fruit_bowl` | `empty_bowl` | `fruit` |
+| `hammer_tray` | `empty_tray` | `smiths_hammer` |
+| `barrel` | `open_barrel` | `linen_stack` |
+| `spruce_crate` | `open_crate` | `linen_stack` |
+
+표에서 적재 프레임을 제공하는 에셋은 빈 용기뿐입니다. `quench_trough`, `washstand`, `yard_farm.Trough`의 수면은 충돌 부피가 없는 평면이므로 물속에서도 적재 프레임을 사용할 수 있습니다.
 
 ### 스프라이트 아틀라스
 

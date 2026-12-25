@@ -1,32 +1,14 @@
 ashfox 1
 model fruit_bowl {
+  import "std/model/prop/containers" as containers;
   import "std/model/rig/rigid" as rigid;
   import "std/asset/furniture/frame" as frame;
   import "std/asset/furniture/decor_finishes" as finishes;
 
   traits { tags = [wooden_bowl, bowl]; access = [north]; activities = [eat]; contact = wood; mount = surface; }
   anchor inspect : frame.Examine { at = (0u, 2u, 0u); action = "eat"; }
-  component FruitBowl {
-    requires rig rigging : rigid.RigidRig;
-    requires surface skin : finishes.FruitBowlFinish;
-    bind bone root to rigging.root;
-    geometry {
-      bone root {
-        cube foot { at = (-1u, 0u, -1u); size = (2u, 1u, 2u); surface = skin.spruce1; }
-        cube bowl { at = (-2u, 1u, -2u); size = (4u, 1u, 4u); surface = skin.oak1; }
-        cube rimFront { at = (-2u, 2u, -2u); size = (4u, 1u, 1u); surface = skin.rim; }
-        cube rimBack { at = (-2u, 2u, 1u); size = (4u, 1u, 1u); surface = skin.rim; }
-        cube rimLeft { at = (-2u, 2u, -1u); size = (1u, 1u, 2u); surface = skin.edge; }
-        cube rimRight { at = (1u, 2u, -1u); size = (1u, 1u, 2u); surface = skin.edge; }
-        locator fruit {
-          role = "cargo"; at = (0u, 2u, 0u);
-          capacity = (2u, 3u, 2u); load = (2u, 3u, 2u);
-          entry = (0u, 4u, 0u); exit = (0u, 4u, 0u);
-        }
-      }
-    }
-  }
   settings { density = 16; forward = north; profile = prop; }
   skeleton = rigid.RigidRoot;
-  use body : FruitBowl { rigging = rigid.RigidRig; skin = finishes.FruitBowlFinish; }
+  use body : containers.FruitBowl { rigging = rigid.RigidRig; skin = finishes.FruitBowlFinish; }
+  use contents : containers.Fruit { level = 2u; height = 1u; rigging = rigid.RigidRig; skin = finishes.FruitFinish; }
 }

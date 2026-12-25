@@ -151,7 +151,7 @@ const audit = ({ name, path, source }: (typeof furniture)[number]) => {
   const profile = product.assetProfile;
   assert.ok(profile?.sockets.length, name);
   assert.ok(profile.tags.length, name);
-  if (name === 'linen_basket' || name === 'spruce_chest') {
+  if (name === 'empty_basket' || name === 'spruce_chest') {
     const bay = product.telemetry?.spaces?.find((s) => s.role === 'cargo');
     assert.deepEqual(bay?.load, [4 / 16, 3 / 16, 4 / 16], name);
     if (name === 'spruce_chest') assert.deepEqual([bay?.clip, bay?.time], ['lid_open', 0.5]);

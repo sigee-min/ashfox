@@ -8,6 +8,7 @@ model spruce_chest {
   component SpruceChest {
     requires rig rigging : chest.ChestRig;
     requires surface skin : finishes.SpruceChestFinish;
+    requires surface joinery : finishes.ChestLidFinish;
     bind bone root to rigging.root;
     bind bone lid to rigging.lid;
     geometry {
@@ -15,8 +16,8 @@ model spruce_chest {
         cube base { at = (-9u, 0u, -5u); size = (18u, 2u, 10u); surface = skin.spruce1; }
         cube boxFront { at = (-8u, 2u, -5u); size = (16u, 5u, 1u); surface = skin.oak1; }
         cube boxBack { at = (-8u, 2u, 3u); size = (16u, 5u, 1u); surface = skin.oak1; }
-        cube boxLeft { at = (-8u, 2u, -4u); size = (1u, 5u, 7u); surface = skin.end; }
-        cube boxRight { at = (7u, 2u, -4u); size = (1u, 5u, 7u); surface = skin.end; }
+        cube boxLeft { at = (-8u, 2u, -4u); size = (1u, 5u, 7u); surface = joinery.end; }
+        cube boxRight { at = (7u, 2u, -4u); size = (1u, 5u, 7u); surface = joinery.end; }
         locator store {
           role = "cargo"; at = (0u, 2u, -2u);
           capacity = (14u, 5u, 4u); load = (4u, 3u, 4u);
@@ -25,11 +26,11 @@ model spruce_chest {
         }
       }
       bone lid {
-        cube skirtFront { at = (-8u, 7u, -5u); size = (16u, 2u, 1u); surface = skin.trim; }
-        cube skirtBack { at = (-8u, 7u, 3u); size = (16u, 2u, 1u); surface = skin.trim; }
-        cube skirtLeft { at = (-8u, 7u, -4u); size = (1u, 2u, 7u); surface = skin.trimEnd; }
-        cube skirtRight { at = (7u, 7u, -4u); size = (1u, 2u, 7u); surface = skin.trimEnd; }
-        cube lid { at = (-9u, 9u, -5u); size = (18u, 2u, 9u); surface = skin.top; }
+        cube skirtFront { at = (-8u, 7u, -5u); size = (16u, 2u, 1u); surface = joinery.trim; }
+        cube skirtBack { at = (-8u, 7u, 3u); size = (16u, 2u, 1u); surface = joinery.trim; }
+        cube skirtLeft { at = (-8u, 7u, -4u); size = (1u, 2u, 7u); surface = joinery.trimEnd; }
+        cube skirtRight { at = (7u, 7u, -4u); size = (1u, 2u, 7u); surface = joinery.trimEnd; }
+        cube lid { at = (-9u, 9u, -5u); size = (18u, 2u, 9u); surface = joinery.top; }
         cube lock { at = (-1u, 7u, -6u); size = (2u, 3u, 1u); surface = skin.brass1; }
       }
     }
@@ -37,5 +38,5 @@ model spruce_chest {
   settings { density = 16; forward = north; profile = prop; }
   skeleton = chest.ChestSkeleton;
   motions = [chest.lid_open];
-  use body : SpruceChest { rigging = chest.ChestRig; skin = finishes.SpruceChestFinish; }
+  use body : SpruceChest { rigging = chest.ChestRig; skin = finishes.SpruceChestFinish; joinery = finishes.ChestLidFinish; }
 }

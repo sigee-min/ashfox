@@ -1,0 +1,26 @@
+ashfox 1
+model empty_basket {
+  import "std/model/prop/containers" as containers;
+  import "std/model/rig/rigid" as rigid;
+  import "std/asset/furniture/work_finishes" as finishes;
+
+  traits { tags = [empty_basket]; access = [north]; activities = [wash]; contact = wood; }
+  anchor use_point : std.station { at = (0u, 9u, 0u); facing = north; station_kind = "wash"; }
+  component Opening {
+    requires rig rigging : rigid.RigidRig;
+    bind bone root to rigging.root;
+    geometry {
+      bone root {
+        locator laundry {
+          role = "cargo"; at = (0u, 1u, 0u);
+          capacity = (10u, 8u, 8u); load = (4u, 3u, 4u);
+          entry = (0u, 16u, 0u); exit = (0u, 16u, 0u);
+        }
+      }
+    }
+  }
+  settings { density = 16; forward = north; profile = prop; }
+  skeleton = rigid.RigidRoot;
+  use body : containers.LinenBasket { rigging = rigid.RigidRig; skin = finishes.LinenBasketFinish; }
+  use opening : Opening { rigging = rigid.RigidRig; }
+}

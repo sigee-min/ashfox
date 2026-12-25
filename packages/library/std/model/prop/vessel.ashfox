@@ -58,12 +58,12 @@ module vessel {
       }
     }
   }
-  // Use in a separate model at the desired waterline. Planes add no solid volume.
   export resource WaterSurface : surface_contract {
     material = double;
     chart water { layout = flat; }
   }
   export component WaterLevel {
+    param level : unit = 0u;
     param width : unit = 10u;
     param depth : unit = 10u;
     requires rig frame : rigid.RigidRig;
@@ -72,7 +72,7 @@ module vessel {
     geometry {
       bone root {
         plane water {
-          at = (-width / 2, 0u, depth / 2); size = (width, depth);
+          at = (-width / 2, level, depth / 2); size = (width, depth);
           u_axis = (1, 0, 0); v_axis = (0, 0, -1); surface = skin.water;
         }
       }

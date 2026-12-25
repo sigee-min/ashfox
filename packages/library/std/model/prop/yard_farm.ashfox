@@ -147,6 +147,7 @@ chart brace { layout = box;}
 chart floor { layout = box;}
 chart body { layout = box;}
 chart end { layout = box;}
+chart water { layout = flat;}
 material=opaque;
 }
 // Hollow plank water trough on two braced skids.
@@ -162,6 +163,7 @@ cube floor{at=(-10u,4u,-4u);size=(20u,1u,8u);surface=skin.floor;}
 cube wall_n{at=(-10u,5u,-4.5u);size=(20u,4u,1u);surface=skin.body;}
 cube wall_s{at=(-10u,5u,3.5u);size=(20u,4u,1u);surface=skin.body;}
 cube wall_w{at=(-11u,5u,-4.5u);size=(1u,4u,9u);mirror_x=wall_e;surface=skin.end;}
+plane water { at = (-10u, 8.8u, 3.5u); size = (20u, 7u); u_axis = (1, 0, 0); v_axis = (0, 0, -1); surface = skin.water; }
 locator basin {
   role = "cargo"; at = (0u, 5u, 0u);
   capacity = (20u, 4u, 7u); load = (4u, 3u, 4u);
