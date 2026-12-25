@@ -449,9 +449,8 @@ What stands along a street: slots, spacing, clearance and props.
 | `density` | `{"kind":"number","unit":"plain","min":0,"max":1}` | true | — | Share of the slot cells that carry one. |
 | `group` | `{"kind":"vec2","unit":"plain","min":1,"max":64}` | true | `"(1, 1)"` | How many stand together. |
 | `order` | `{"kind":"enum","values":["even","mixed"]}` | false | — | even keeps the shares in one repeating order, mixed draws each from the seed of its place. |
-| `attach` | `{"kind":"enum","values":["ground","wall","overhead"]}` | false | — | What holds it. |
+| `attach` | `{"kind":"enum","values":["ground","wall"]}` | false | — | What holds it. |
 | `clear` | `{"kind":"number","integer":true,"unit":"block","min":0,"max":16}` | false | — | Free distance to doors, windows and other things along the edge. |
-| `over_walk` | `{"kind":"enum","values":["true","false"]}` | true | `"false"` | true lets it reach over the way, above headroom. |
 | `post` | `{"kind":"ref","target":"export"}` | true | — | Makes a run along the slot, with this post at both ends. |
 | `from` | `{"kind":"enum","values":["foot","top"]}` | true | — | Of attach = wall: where on the wall it starts. |
 | `reach` | `{"kind":"vec2","unit":"block","min":0,"max":64}` | true | — | Of attach = wall: how far it grows from its start. |

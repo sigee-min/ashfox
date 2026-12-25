@@ -48,7 +48,7 @@ module ${id} {
   export edge lamps { at = [curb]; side = alternate; spacing = (5b, 9b); order = even; attach = ground;
     clear = 1b; post = maple; item lamp { use = light; weight = 1; } }
   export edge hedge { at = [lot]; side = both; density = 1; group = (2, 4); order = mixed;
-    attach = ground; clear = 0b; over_walk = true; item a { use = light; weight = 3; }
+    attach = ground; clear = 0b; item a { use = light; weight = 3; }
     item b { use = prop; weight = 1; } }
   export edge ivy { at = [wall_foot]; side = water; density = 0.2; order = even; attach = wall;
     from = top; reach = (1b, 4b); clear = 0b; item leaf { use = light; weight = 1; } }
@@ -217,10 +217,9 @@ const run = async (): Promise<void> => {
     rings[0]!.name,
     outside![0]!.name,
     hedge.group,
-    hedge.over_walk,
     hedge.items.map((item) => item.weight),
   ];
-  assert.equal(framed.join(), 'curb,hedge,2,4,true,3,1');
+  assert.equal(framed.join(), 'curb,hedge,2,4,3,1');
   const { side, from, reach } = content.ivy as Kit<'edge'>;
   const { post } = content.lamps as Kit<'edge'>;
   const stated = [side, from, reach, post!.source.split('/').pop(), rings[0]!.opening];

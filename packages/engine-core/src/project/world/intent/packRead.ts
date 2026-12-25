@@ -691,7 +691,6 @@ const addKit = <G extends WorldSolvedStructure>(
     const msg = `The ${kind} "${body.name}" ${fault}.`;
     state.fail(`world.invalid-${kind}`, msg, body.span, 'Make the values of the block agree.');
   }
-  if (kind === 'edge') values.over_walk = values.over_walk === 'true';
   const sources: readonly string[] = [...used];
   const content = { kind, sources, ...values } as WorldPackContent<G>;
   addExport(state, kind, body.name, body.span, content);

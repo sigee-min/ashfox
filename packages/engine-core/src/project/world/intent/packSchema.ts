@@ -401,14 +401,8 @@ export const WORLD_PACK_TABLE = deepFreeze({
       ['even', 'mixed'],
       'even keeps the shares in one repeating order, mixed draws each from the seed of its place.',
     ),
-    attach: choice(['ground', 'wall', 'overhead'], 'What holds it.'),
+    attach: choice(['ground', 'wall'], 'What holds it.'),
     clear: count(0, 16, 'Free distance to doors, windows and other things along the edge.'),
-    over_walk: {
-      valueKind: 'enum',
-      enumValues: ['true', 'false'],
-      defaultText: 'false',
-      help: 'true lets it reach over the way, above headroom.',
-    },
     post: {
       valueKind: 'ref',
       packRefs: ['prop'],

@@ -272,9 +272,8 @@ export interface WorldEdge {
     readonly use: WorldPropRef;
     readonly weight: number;
   }[];
-  readonly attach: 'ground' | 'wall' | 'overhead';
+  readonly attach: 'ground' | 'wall';
   readonly clear: number;
-  readonly over_walk: boolean;
   /** Of a run: the post at both ends. */
   readonly post?: WorldPropRef;
   /** Of a wall item: where it starts and how far it grows. */

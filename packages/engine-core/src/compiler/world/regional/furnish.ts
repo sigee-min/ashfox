@@ -482,7 +482,6 @@ export const furnishZone = (context: FurnishContext): Furnishing => {
       const lines = job.lines.filter((line) => line.at === 'drop' || line.at === 'wall_foot');
       return { ...job, lines };
     })
-    .filter(({ rule }) => rule.attach !== 'overhead')
     .sort((a, b) => rankOf(a.rule) - rankOf(b.rule) || (a.rule.name < b.rule.name ? -1 : 1));
   const kits = new Map<string, Kit>();
   const prop = (ref: WorldContentRef): Kit => {
