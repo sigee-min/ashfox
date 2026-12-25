@@ -24,7 +24,7 @@ world fantasy_harbor {
   plaza east_end { in = town; size = (7b, 7b); at = (34b, 22b); frame = terrain; tolerance = 8b; surface = paths.stone_quay; }
   plaza hill_top { in = town; size = (9b, 9b); at = (-12b, -36b); frame = terrain; tolerance = 8b; surface = paths.paved_street; }
   plaza mill_green { in = town; size = (7b, 7b); at = (-72b, 6b); frame = terrain; tolerance = 10b; surface = paths.country_lane; }
-  plaza cape { in = town; size = (7b, 7b); at = (54b, 46b); frame = terrain; tolerance = 8b; surface = paths.country_lane; }
+  plaza cape { in = town; size = (7b, 7b); at = (45b, 54b); frame = terrain; tolerance = 8b; surface = paths.country_lane; }
   path quay { in = town; rank = central; from = west_end; to = east_end; surface = paths.stone_quay; }
   path hill_street { in = town; rank = local; from = market; to = hill_top; surface = paths.paved_street; }
   path mill_lane { in = town; rank = local; from = west_end; to = mill_green; surface = paths.country_lane; }
@@ -45,6 +45,7 @@ world fantasy_harbor {
   populate quay_lamps { along = quay; use = country.lantern; spacing = 11b; }
   populate hill_lamps { along = hill_street; use = country.lantern; spacing = 12b; }
   populate cape_lamps { along = cape_road; use = country.lantern; spacing = 12b; }
+  populate beacon_lamps { along = cape; use = country.lantern; count = 2; }
   populate market_crates { along = market; use = country.crate; spacing = 7b; }
   populate market_sacks { along = market; use = country.sacks; spacing = 7b; }
   populate benches { along = market; use = country.bench; spacing = 9b; }
