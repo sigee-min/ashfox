@@ -10,12 +10,14 @@ mod select;
 
 pub use arrays::{RegionalArrays, RegionalGlow, RegionalLayer, RegionalMaps, RegionalTextureArray};
 pub use index::{
-    REGIONAL_INDEX_FILE, REGIONAL_INDEX_FORMAT, REGIONAL_INTERIOR_HYSTERESIS_METERS,
-    REGIONAL_INTERIOR_LOAD_METERS, RegionalArchetype, RegionalArchetypeFile, RegionalBounds,
-    RegionalBox, RegionalClosing, RegionalDecoration, RegionalDrawRange, RegionalError,
-    RegionalExtent, RegionalFileRef, RegionalFlight, RegionalHeader, RegionalIndex,
-    RegionalInterior, RegionalLight, RegionalLightWhen, RegionalPlacement, RegionalPoint,
-    RegionalProp, RegionalRange, RegionalTileRecord, TileKey, read_regional_index,
+    Box16, OpeningKind, REGIONAL_INDEX_FILE, REGIONAL_INDEX_FORMAT,
+    REGIONAL_INTERIOR_HYSTERESIS_METERS, REGIONAL_INTERIOR_LOAD_METERS, RegionalArchetype,
+    RegionalArchetypeFile, RegionalBounds, RegionalBox, RegionalClosing, RegionalDecoration,
+    RegionalDrawRange, RegionalError, RegionalExtent, RegionalFileRef, RegionalFlight,
+    RegionalHeader, RegionalIndex, RegionalInterior, RegionalLight, RegionalLightWhen,
+    RegionalPlacement, RegionalPoint, RegionalProp, RegionalRange, RegionalTileRecord, RoomEmitter,
+    RoomOpeningRecord, RoomSupport, RoomSurface, RoomWall, StructureRoomRecord, TileKey,
+    read_regional_index,
 };
 pub use movement::{
     REGIONAL_WALK_RADIUS, RegionalCell, RegionalFlightPose, RegionalGroundFn, RegionalPose,
