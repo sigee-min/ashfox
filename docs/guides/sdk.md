@@ -29,7 +29,7 @@ Generated files are written deterministically to `<build.directory>/sdk/`:
 
 ### Three.js
 
-Import `ashfox-three.ts` from `<build.directory>/sdk/`. It has no external runtime dependency beyond `three`. Serve `basis_transcoder.js` and `basis_transcoder.wasm` beside your app when loading KTX2 terrain arrays.
+Import `ashfox-three.ts` from `<build.directory>/sdk/`. It has no external runtime dependency beyond `three`. Serve `basis_transcoder.js` and `basis_transcoder.wasm` beside your app when loading a world with KTX2 textures.
 
 ### Bevy 0.20.1
 
@@ -151,10 +151,10 @@ let entity = spawn_gltf_instance(
 
 ### Three.js
 
-- `runtime.loadWorld(idOrUrl)` mounts `world_horizon.glb` and optional `world_canopy.glb`.
-- `world.streamAround(cameraOrPos, viewRadius?)`, `world.loadChunk(cx, cz)`, and `world.unloadChunk(cx, cz)` stream `chunks/c_x_z.glb` plus `.nav.bin` and `.height.bin` sidecars.
-- Query `world.findPath`, `world.isWalkableAt`, `world.heightAt`, `world.sampleVerticalSpanAt`, `world.zonesAt`, and `world.rollEncounter`.
-- `world.dispose()` unloads streamed chunks and releases GPU resources.
+- `runtime.loadWorld(idOrUrl)` loads a published world by its manifest id or the URL of its `current.json`, and resolves once the view from its start stands.
+- Tiles load and leave with the camera given to `world.update(dt, camera)`. `world.streamAround(cameraOrPos)` resolves once the view from there stands; `world.shownTiles()`, `world.onTile(listener)` and `world.stats()` report what is drawn.
+- Query `world.findPath`, `world.isWalkableAt`, `world.heightAt` and `world.sampleVerticalSpanAt` over the loaded finest ground.
+- `world.dispose()` unloads every tile and releases GPU resources.
 
 ### Bevy 0.20.1
 

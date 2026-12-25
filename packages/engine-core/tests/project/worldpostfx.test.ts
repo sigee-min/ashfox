@@ -38,7 +38,6 @@ import { AshfoxPostGraph, createWorldLighting, createWorldWeatherController, wit
 import { createWorldPointShadows } from '../../../library/sdk/three/core/worldPointShadows';
 import { WetnessController } from '../../../library/sdk/spec/wetness';
 import { PostGbufferPass } from '../../../library/sdk/three/core/postGbuffer';
-import { registerExternalTerrainArrays } from '../../../library/sdk/three/core/worldWaterPom';
 import {
   createPhase2FrameController,
   type Phase2VoxelGiBrick,
@@ -618,6 +617,7 @@ export async function run() {
     g.setAttribute('_sky_edge', new THREE.BufferAttribute(new Float32Array(g.getAttribute('position').count * 4).fill(sky), 4));
     const mesh = new THREE.Mesh(g, m);
     mesh.position.set(wgPos[i]!, 0, 0);
+    if (i === 3) mesh.userData.ashfoxRole = 'flora_ground';
     return mesh;
   });
   wgSc.add(...wgMeshes);
@@ -675,23 +675,6 @@ export async function run() {
   const bWatM = new THREE.Mesh(new THREE.PlaneGeometry(4, 4).rotateX(-Math.PI / 2), bWatMat); bWatM.userData.ashfoxRole = 'water';
   const bWat = bReadMat(bWatM, 0.9, 0.9)[0]!;
   const bOrd = bReadMat(new THREE.Mesh(new THREE.PlaneGeometry(4, 4).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ roughness: 0.9, normalMap: bNorm })), 0.9, 0)[0]!;
-  // #3456: compacted reordered external KTX2 arrays match uncompacted 2D atlas in G-buffer.
-  const rmPx = (l: number) => ({ n: [128, 128, 255, l === 3 ? 0 : 255], o: [255, [240, 210, 120, 50][l]!, 0, 25], c: [[10, 20, 250, 255], [20, 240, 40, 255], [240, 220, 20, 255], [255, 40, 20, 255]][l]! });
-  const rmT = (k: 'n' | 'o' | 'c', ls?: number[]) => { const d = new Uint8Array(ls ? ls.flatMap((l) => [0, 1, 2, 3].flatMap(() => rmPx(l)[k])) : [0, 1, 2, 3].flatMap((r) => [0, 1, 2, 3].flatMap((c) => rmPx((r >> 1) * 2 + (c >> 1))[k]))); const t = ls ? new THREE.DataArrayTexture(d, 2, 2, ls.length) : mkT(d, 4, 4); t.minFilter = t.magFilter = THREE.NearestFilter; t.colorSpace = k === 'c' ? THREE.SRGBColorSpace : THREE.NoColorSpace; t.needsUpdate = true; return t; };
-  const [rmA2N, rmA2O, rmA2C, rmEB, rmEO, rmEN] = [rmT('n'), rmT('o'), rmT('c'), rmT('c', [3, 1]), rmT('o', [3, 1]), rmT('n', [3, 1])];
-  const rmMeta = { cols: 2, rows: 2, tilePx: 2, layerCount: 4, uvScale: 1, atlasVersion: 2, hasBasinPotential: true, layers: [0, 1, 2, 3].map(() => ({ wet: true, porosity: 0.25, puddleAffinity: 1, hasBasinPotential: true })) };
-  const rmRd = (mat: THREE.Material, u0: number, v0: number, root?: THREE.Group) => {
-    const g = bGeo(3, 1); const uv = g.getAttribute('uv') as THREE.BufferAttribute; for (let i = 0; i < uv.count; i++) uv.setXY(i, u0, v0);
-    const sc = new THREE.Scene(), m = new THREE.Mesh(g, mat); sc.add(root ? root.add(m) : m);
-    bPass.render(bRt, sc, bCam, 0.9, 0.9, 0, 0, 0, 0, true);
-    const r1 = (att: number) => { const b = new Uint8Array(256); gl.bindFramebuffer(gl.FRAMEBUFFER, renderer.properties.get(bRt).__webglFramebuffer); gl.readBuffer(att); gl.readPixels(0, 0, 16, 4, gl.RGBA, gl.UNSIGNED_BYTE, b); gl.readBuffer(gl.COLOR_ATTACHMENT0); gl.bindFramebuffer(gl.FRAMEBUFFER, null); return [...b.slice(160, 164)]; };
-    g.dispose(); return [...r1(gl.COLOR_ATTACHMENT1), ...r1(gl.COLOR_ATTACHMENT2)];
-  };
-  const rmM2 = new THREE.MeshStandardMaterial({ roughness: 1, metalness: 0, normalMap: rmA2N, roughnessMap: rmA2O, emissiveMap: rmA2C, emissive: 0xffffff, emissiveIntensity: 1, userData: { ashfoxTerrainArray: rmMeta } });
-  const rmMe = new THREE.MeshStandardMaterial({ roughness: 1, metalness: 0, emissive: 0xffffff, emissiveIntensity: 1, userData: { ashfoxTerrainArray: rmMeta, __ashfoxEmissiveArrGrid: [2, 2] } });
-  const rmG = new THREE.Group(); registerExternalTerrainArrays(rmG, { base: rmEB, mr: rmEO, normal: rmEN, cols: 2, rows: 2, layerCount: 2, tilePx: 2, layerMap: [3, 1] });
-  const rmRes = { ref3: rmRd(rmM2, 0.75, 0.75), ref1: rmRd(rmM2, 0.75, 0.25), sparseA: rmRd(rmMe, 0.75, 0.75, rmG) };
-  [rmA2N, rmA2O, rmA2C, rmEB, rmEO, rmEN].forEach((t) => t.dispose()); rmM2.dispose(); rmMe.dispose();
   // N3: film grade luminance chroma, two-world isolation, wet floor via shared bPass/bRt.
   const fmSc = new THREE.Scene(), fmGeo = new THREE.PlaneGeometry(1, 4), fmCam = new THREE.OrthographicCamera(-2, 2, 1, -1, 0.1, 10); fmCam.position.z = 5;
   const fmMats = [[0, 0, 0], [0.05, 0.022, 0.006], [0.45, 0.2, 0.05], [4.5, 2, 0.5]].map((c, i) => {
@@ -714,7 +697,7 @@ export async function run() {
   const bTexBeforeDisp = renderer.info.memory.textures;
   bPass.dispose();
   const bTexAfterDisp = renderer.info.memory.textures;
-  const basinRes = { wet: bWet, dry: bDry, sh: bSh, off: bOff, vert: bVert, arr: bArr, wat: bWat, ord: bOrd, borrowedDisp: bBorrowedDisp, ownedReleased: bTexBeforeDisp - bTexAfterDisp, rmRes };
+  const basinRes = { wet: bWet, dry: bDry, sh: bSh, off: bOff, vert: bVert, arr: bArr, wat: bWat, ord: bOrd, borrowedDisp: bBorrowedDisp, ownedReleased: bTexBeforeDisp - bTexAfterDisp };
   [bM0, bMS, bM1, bMV, bWatM].forEach((m) => m.geometry.dispose()); bMat.dispose(); bOwnerMat.dispose(); bWatMat.dispose(); bNorm.dispose(); bOrm.dispose(); bArrN.dispose(); bArrO.dispose(); bRt.dispose();
   const slGlsl = postGlsl.split('// @section compositeFrag')[1]!;
   const maxSamplers = gl.getParameter(gl.MAX_TEXTURE_IMAGE_UNITS) as number;
@@ -945,7 +928,6 @@ const runSkyWebgl = async (): Promise<void> => {
       ord: number[];
       borrowedDisp: number;
       ownedReleased: number;
-      rmRes: { ref3: number[]; ref1: number[]; sparseA: number[] };
     };
     filmRes: Record<'def' | 'auth' | 'rst' | 'isoA' | 'isoB' | 'isoA2', number[][]>;
     wetFloors: [number, number][];
@@ -1306,8 +1288,6 @@ const runSkyWebgl = async (): Promise<void> => {
     br.ord[1] === 0 && br.borrowedDisp === 0 && br.ownedReleased >= 1,
     `ord/disp=${JSON.stringify(br)}`,
   );
-  assert.deepEqual(br.rmRes.sparseA, br.rmRes.ref3, 'sparse G-buffer matches PNG atlas slot 3');
-  assert.notDeepEqual(br.rmRes.sparseA, br.rmRes.ref1, 'sparse slot 3 must not clamp to slot 1');
   const b = createVoxelGiBrick(0, 0, 0, 1, true);
   const wall = voxelGiCellIndex(5, 4, 4);
   const src = voxelGiCellIndex(4, 4, 4);

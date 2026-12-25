@@ -9,7 +9,8 @@ import { collectRootMeshes } from './helpers';
 import { WorldFrameClock } from './worldFrame';
 import { createWorldPointShadows } from './worldPointShadows';
 import type { ResolvedLightSchedule } from './worldAtmoMath';
-import type { AshfoxWorldLoadOptions, AshfoxWorldStateMeta } from './worldTypes';
+import type { AshfoxRegionalWorldLoadOptions } from './regionalTypes';
+import type { AshfoxWorldStateMeta } from './worldTypes';
 
 import {
   type ScheduledLight,
@@ -325,7 +326,7 @@ function stageMaterial(material: THREE.MeshStandardMaterial): StagedMaterial | u
   };
 }
 
-type WorldLightingOptions = NonNullable<AshfoxWorldLoadOptions['lighting']> & {
+type WorldLightingOptions = NonNullable<AshfoxRegionalWorldLoadOptions['lighting']> & {
   readonly quality?: LookQualityTier;
   /** Keeps the whole pool of the tier: lights that arrive later must not recompile a shader. */
   readonly reserve?: boolean;

@@ -277,7 +277,6 @@ export function createAshfoxWaterMaterial(
       uMotionSpeed: { value: d.flowSpeed },
       uWaveAmplitude: { value: d.waveAmplitude },
       uRippleSlope: { value: WORLD_WATER_TUNING.defaultRippleSlope },
-      uHasBodyIndex: { value: 0 },
       uWaterCausticOctaves: { value: causticOctaves },
       uHasEnvMap: { value: 0 },
       uEnvMap: { value: null },

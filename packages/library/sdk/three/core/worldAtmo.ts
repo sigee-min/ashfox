@@ -8,6 +8,7 @@ import {
   WetnessController,
   type WetnessTuningSpec,
 } from '../../spec/wetness';
+import type { ResolvedCamera } from '../../spec/camera';
 import type { WorldAtmosphereWire } from '../../spec/lookWire';
 import {
   threeAdapter,
@@ -41,7 +42,6 @@ import {
 import type {
   AshfoxWetnessUniforms,
   AshfoxWorldAtmosphere,
-  AshfoxWorldCameraSpawn,
   AshfoxWorldStateMeta,
   AshfoxWorldTimeStage,
 } from './worldTypes';
@@ -1282,7 +1282,7 @@ const createWaterCloudEnvSync = (
 interface WorldAtmoMeta {
   readonly seaLevel?: number;
   readonly atmosphere?: WorldAtmosphereWire;
-  readonly cameraSpawn?: AshfoxWorldCameraSpawn;
+  readonly cameraSpawn?: { readonly camera?: ResolvedCamera };
   readonly worldState?: AshfoxWorldStateMeta;
 }
 

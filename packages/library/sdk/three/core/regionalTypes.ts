@@ -8,10 +8,18 @@ import type * as THREE from 'three';
 import type { LookQualityTier } from '../../spec/look';
 import type { RegionalScene, RegionalTileRecord } from '../../spec/regionalIndex';
 import type { RegionalStreamStats } from './regionalStream';
+import type { ResolvedCamera } from '../../spec/camera';
+import type { AshfoxWetnessState } from '../../spec/wetness';
+import type { ThreeKtx2Transcoder } from './adapter';
+import type { Phase2ProducerBundle } from './temporalCamera/frame/contracts';
 import type {
-  AshfoxWorldHandle,
-  AshfoxWorldLoadOptions,
+  AshfoxWorldAtmosphere,
+  AshfoxWorldNightLight,
   AshfoxWorldPathResult,
+  AshfoxWorldTimeStage,
+  AshfoxWorldVerticalSpan,
+  AshfoxWorldWeatherController,
+  AshfoxWorldWeatherPreset,
 } from './worldTypes';
 
 /** A host's own choices for a world. */
@@ -20,7 +28,7 @@ export interface AshfoxRegionalWorldLoadOptions {
   /** Picks the compressed format of the textures and takes their upload. */
   readonly renderer?: THREE.WebGLRenderer;
   /** Where the Basis transcoder stands when it is not beside the SDK module. */
-  readonly transcoder?: AshfoxWorldLoadOptions['transcoder'];
+  readonly transcoder?: ThreeKtx2Transcoder;
   readonly camera?: THREE.Camera;
   readonly quality?: LookQualityTier;
   readonly signal?: AbortSignal;
@@ -40,21 +48,38 @@ export type RegionalPathResult = AshfoxWorldPathResult & {
   readonly status: 'found' | 'no-path' | 'unavailable';
 };
 
-export interface AshfoxRegionalWorldHandle extends Omit<
-  AshfoxWorldHandle,
-  | 'manifest'
-  | 'horizon'
-  | 'canopy'
-  | 'loadChunk'
-  | 'unloadChunk'
-  | 'streamAround'
-  | 'getLoadedChunks'
-  | 'findPath'
-  | 'zonesAt'
-  | 'rollEncounter'
-> {
+export interface AshfoxRegionalWorldHandle {
   /** What holds for the whole world, from the scene file. */
   readonly world: RegionalScene;
+  setCamera(camera: ResolvedCamera): void;
+  setQuality(tier: LookQualityTier): void;
+  readonly id: string;
+  readonly root: THREE.Group;
+  readonly activeTimeStage: string;
+  readonly activeWeather: string;
+  readonly atmosphere?: AshfoxWorldAtmosphere;
+  readonly weather?: AshfoxWorldWeatherController;
+  readonly producers?: Phase2ProducerBundle;
+  setTimeStage(stage: string): AshfoxWorldTimeStage | undefined;
+  setWeather(preset: string): AshfoxWorldWeatherPreset | undefined;
+  setWetness(partial: Partial<AshfoxWetnessState>): AshfoxWetnessState;
+  getWetness(): AshfoxWetnessState;
+  queryWetExposureAt(wx: number, wy: number, wz: number): number;
+  bindDynamicEntity(entityRoot: THREE.Object3D): () => void;
+  getActiveNightLights(): readonly AshfoxWorldNightLight[];
+  getActiveSubterraneanLights(): readonly AshfoxWorldNightLight[];
+  setWaterMaterial(material: THREE.Material): void;
+  updateWater(dt: number): void;
+  updateFlora(dt: number): void;
+  attachAtmosphere(renderer?: THREE.WebGLRenderer, camera?: THREE.Camera): AshfoxWorldAtmosphere;
+  render(camera: THREE.Camera): boolean;
+  update(dt: number, camera?: THREE.Camera): void;
+  /** Reset world clocks and step to a deterministic still instant for capture. */
+  updateStill(camera: THREE.Camera, time?: number): void;
+  heightAt(wx: number, wz: number, refY?: number): number | undefined;
+  sampleVerticalSpanAt(wx: number, wz: number, refY: number): AshfoxWorldVerticalSpan | undefined;
+  isWalkableAt(wx: number, wz: number, refY?: number): boolean | undefined;
+  dispose(): void;
   /** Loads until the view from the target stands. */
   streamAround(
     target: THREE.Camera | readonly [number, number, number],
@@ -65,7 +90,7 @@ export interface AshfoxRegionalWorldHandle extends Omit<
   onTile(listener: (event: AshfoxTileEvent) => void): () => void;
   /** Over the loaded finest ground; `unavailable` where it does not tell. */
   findPath(
-    from: Parameters<AshfoxWorldHandle['findPath']>[0],
-    to: Parameters<AshfoxWorldHandle['findPath']>[1],
+    fromPt: readonly [number, number] | readonly [number, number, number],
+    toPt: readonly [number, number] | readonly [number, number, number],
   ): RegionalPathResult;
 }

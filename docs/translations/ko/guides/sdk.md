@@ -21,7 +21,7 @@ Ashfox는 컴파일된 빌드 산출물과 함께 Three.js와 Bevy 0.20.1 런타
 
 ### Three.js
 
-`<build.directory>/sdk/`의 `ashfox-three.ts`를 임포트하세요. 외부 런타임 의존성은 `three`뿐입니다. KTX2 지형 배열을 불러올 때는 `basis_transcoder.js`와 `basis_transcoder.wasm`을 앱 옆에서 함께 제공하세요.
+`<build.directory>/sdk/`의 `ashfox-three.ts`를 임포트하세요. 외부 런타임 의존성은 `three`뿐입니다. KTX2 텍스처를 쓰는 월드를 불러올 때는 `basis_transcoder.js`와 `basis_transcoder.wasm`을 앱 옆에서 함께 제공하세요.
 
 ### Bevy 0.20.1
 
@@ -86,10 +86,10 @@ Ashfox는 컴파일된 빌드 산출물과 함께 Three.js와 Bevy 0.20.1 런타
 
 ### Three.js
 
-- `runtime.loadWorld(idOrUrl)`는 `world_horizon.glb`와 선택적 `world_canopy.glb`를 마운트합니다.
-- `world.streamAround(cameraOrPos, viewRadius?)`, `world.loadChunk(cx, cz)`, `world.unloadChunk(cx, cz)`로 `chunks/c_x_z.glb`와 `.nav.bin`, `.height.bin` 사이드카를 스트리밍합니다.
-- `world.findPath`, `world.isWalkableAt`, `world.heightAt`, `world.sampleVerticalSpanAt`, `world.zonesAt`, `world.rollEncounter`로 월드를 조회합니다.
-- `world.dispose()`는 스트리밍된 청크를 언로드하고 GPU 리소스를 해제합니다.
+- `runtime.loadWorld(idOrUrl)`는 게시된 월드를 매니페스트 id나 `current.json` URL로 불러오고, 시작 지점의 화면이 갖춰지면 완료됩니다.
+- 타일은 `world.update(dt, camera)`에 넘긴 카메라를 따라 로드되고 해제됩니다. `world.streamAround(cameraOrPos)`는 그 위치의 화면이 갖춰지면 완료되며, `world.shownTiles()`, `world.onTile(listener)`, `world.stats()`로 그려지는 상태를 확인합니다.
+- `world.findPath`, `world.isWalkableAt`, `world.heightAt`, `world.sampleVerticalSpanAt`은 로드된 가장 세밀한 지형을 대상으로 조회합니다.
+- `world.dispose()`는 모든 타일을 해제하고 GPU 리소스를 반환합니다.
 
 ### Bevy 0.20.1
 

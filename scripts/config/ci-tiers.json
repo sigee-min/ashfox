@@ -58,9 +58,6 @@
     "packages/engine-core/tests/program/streetwallscale.test.ts": [
       "packages/engine-core/tests/program/streetwall.test.ts"
     ],
-    "packages/engine-core/tests/program/worldgltfscale.test.ts": [
-      "packages/engine-core/tests/program/worldchunkbounds.test.ts"
-    ],
     "packages/engine-core/tests/program/worldlifecities.test.ts": [
       "packages/engine-core/tests/program/worldlife.test.ts"
     ]
@@ -69,7 +66,6 @@
     "packages/engine-core/tests/export/gamewire.test.ts",
     "packages/engine-core/tests/export/gamewireBevy.test.ts",
     "packages/engine-core/tests/program/worldlife.test.ts",
-    "packages/engine-core/tests/program/worldwaterbind.test.ts",
     "packages/engine-core/tests/project/csmworld.test.ts",
     "packages/engine-core/tests/project/sdkatmo.test.ts",
     "packages/engine-core/tests/project/sdkatmobake.test.ts",
@@ -99,7 +95,6 @@
       "packages/engine-core/tests/program/particlepass.test.ts",
       "packages/engine-core/tests/program/perfhardcut.test.ts",
       "packages/engine-core/tests/program/worldparticleview.test.ts",
-      "packages/engine-core/tests/program/worldwaterbind.test.ts",
       "packages/engine-core/tests/project/csmstream.test.ts",
       "packages/engine-core/tests/project/csmworld.test.ts",
       "packages/engine-core/tests/project/csmexposure.test.ts",
@@ -225,7 +220,6 @@
     "packages/engine-core/tests/program/glbbudget.test.ts": 9,
     "packages/engine-core/tests/program/lodstructures.test.ts": 14,
     "packages/engine-core/tests/program/metrogrid.test.ts": 73,
-    "packages/engine-core/tests/program/pcgartifacts.test.ts": 3,
     "packages/engine-core/tests/program/pcgcoverage.test.ts": 4,
     "packages/engine-core/tests/program/pcgregion.test.ts": 2,
     "packages/engine-core/tests/program/perfhardcut.test.ts": 29,
@@ -238,10 +232,8 @@
     "packages/engine-core/tests/program/treeheight.test.ts": 39,
     "packages/engine-core/tests/program/treeplacement.test.ts": 2,
     "packages/engine-core/tests/program/villagetrees.test.ts": 37,
-    "packages/engine-core/tests/program/worldchunkbounds.test.ts": 39,
     "packages/engine-core/tests/program/worldlife.test.ts": 74,
     "packages/engine-core/tests/program/worldparticleview.test.ts": 2,
-    "packages/engine-core/tests/program/worldwaterbind.test.ts": 29,
     "packages/engine-core/tests/project/cloudRadiance.test.ts": 20,
     "packages/engine-core/tests/project/csmexposure.test.ts": 19,
     "packages/engine-core/tests/project/csmstream.test.ts": 25,
