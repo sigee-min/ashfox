@@ -23,7 +23,7 @@ use bevy::camera::visibility::Visibility;
 use bevy::ecs::entity::Entity;
 use bevy::ecs::hierarchy::{ChildOf, Children};
 use bevy::ecs::system::{Commands, EntityCommands, Query, Res, ResMut, SystemParam};
-use bevy::gltf::{Gltf, GltfAssetLabel};
+use bevy::gltf::Gltf;
 use bevy::log::error;
 use bevy::mesh::{Mesh, Mesh3d};
 use bevy::state::state_scoped::DespawnOnExit;
@@ -32,6 +32,7 @@ use bevy::transform::components::Transform;
 use bevy::world_serialization::{WorldAsset, WorldAssetRoot, WorldInstance, WorldInstanceSpawner};
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 
 /// The bytes of a model and of its textures.
 type ModelFiles = (Vec<u8>, Vec<MapFiles>);
@@ -39,7 +40,7 @@ type ModelFiles = (Vec<u8>, Vec<MapFiles>);
 enum Model {
     /// The files on their way and the path they will be handed to Bevy under.
     Reading(Task<Result<ModelFiles, String>>, String),
-    Loading(Handle<WorldAsset>, Handle<Gltf>, String, Vec<MapFiles>),
+    Loading(Handle<Gltf>, String, Vec<MapFiles>),
     /// The scene that is placed and the file it came from, which names its clips.
     Ready(Handle<WorldAsset>, Handle<Gltf>),
     /// Failed for good, and why; its placements stay empty.
@@ -127,13 +128,16 @@ fn start(
         sha256: file.sha256.clone(),
     };
     let read = read_model(source.clone(), file, maps.to_vec());
-    let path = format!("ashfox/regional/{}/{name}.glb", source.generation);
+    // Bevy can reuse an in-flight request by path even after its last handle was dropped.
+    static NEXT: AtomicU64 = AtomicU64::new(0);
+    let owner = NEXT.fetch_add(1, Ordering::Relaxed);
+    let path = format!("ashfox/regional/{}/{owner}-{name}.glb", source.generation);
     Model::Reading(IoTaskPool::get().spawn(read), path)
 }
 
 /// Takes the bytes of a model that will not be loaded out of memory.
 fn forget(model: Option<Model>, memory: &EmbeddedAssetRegistry) {
-    if let Some(Model::Loading(_, _, path, _)) = model {
+    if let Some(Model::Loading(_, path, _)) = model {
         memory.remove_asset(Path::new(&path));
     }
 }
@@ -202,6 +206,16 @@ impl Models {
         for template in self.templates.values() {
             commands.entity(template.scene).try_despawn();
         }
+        for model in self.models.values().chain(self.insides.values()) {
+            if let Model::Loading(_, path, _) = model {
+                let path = PathBuf::from(path);
+                commands.queue(move |world: &mut bevy::ecs::world::World| {
+                    world
+                        .resource::<EmbeddedAssetRegistry>()
+                        .remove_asset(&path);
+                });
+            }
+        }
         *self = Self::default();
     }
 
@@ -237,6 +251,7 @@ impl Models {
         &mut self,
         server: &AssetServer,
         memory: &EmbeddedAssetRegistry,
+        files: &Assets<Gltf>,
         assets: &mut MapAssets,
     ) {
         for (&at, model) in self.models.iter_mut().chain(&mut self.insides) {
@@ -245,10 +260,8 @@ impl Models {
                     Some(Ok((bytes, maps))) => {
                         let path = std::mem::take(path);
                         memory.insert_asset(PathBuf::from(&path), Path::new(&path), bytes);
-                        let scene = GltfAssetLabel::Scene(0);
-                        let handle = server.load(scene.from_asset(format!("embedded://{path}")));
                         let file = server.load(format!("embedded://{path}"));
-                        *model = Model::Loading(handle, file, path, maps);
+                        *model = Model::Loading(file, path, maps);
                     }
                     Some(Err(message)) => {
                         error!("[ashfox-bevy] regional model {at}: {message}");
@@ -256,23 +269,40 @@ impl Models {
                     }
                     None => {}
                 },
-                Model::Loading(handle, file, path, maps) => {
-                    let failed = matches!(server.load_state(handle.id()), LoadState::Failed(_));
-                    if failed || server.is_loaded_with_dependencies(handle.id()) {
-                        memory.remove_asset(Path::new(path));
-                        let bound = if failed {
-                            Err("Bevy cannot load it".to_owned())
-                        } else {
-                            assets.bind(server, &format!("embedded://{path}"), maps)
-                        };
-                        *model = match bound {
-                            Ok(()) => Model::Ready(handle.clone(), file.clone()),
-                            Err(message) => {
-                                error!("[ashfox-bevy] regional model {at}: {message}");
-                                Model::Missing(message)
+                Model::Loading(file, path, maps) => {
+                    let scene = match server.load_state(file.id()) {
+                        LoadState::Failed(error) => Err(error.to_string()),
+                        LoadState::Loaded => {
+                            let Some(root) = files.get(file.id()) else {
+                                continue;
+                            };
+                            root.scenes
+                                .first()
+                                .ok_or_else(|| "the model has no scene".to_owned())
+                        }
+                        _ => continue,
+                    };
+                    memory.remove_asset(Path::new(path));
+                    let result = match scene {
+                        Err(message) => Err(message),
+                        Ok(scene) if server.is_loaded_with_dependencies(scene.id()) => assets
+                            .bind(server, &format!("embedded://{path}"), maps)
+                            .map(|()| Model::Ready(scene.clone(), file.clone())),
+                        Ok(scene) => {
+                            let Some((state, direct, deps)) = server.get_load_states(scene.id())
+                            else {
+                                continue;
+                            };
+                            if !state.is_failed() && !direct.is_failed() && !deps.is_failed() {
+                                continue;
                             }
-                        };
-                    }
+                            Err("Bevy cannot load the scene or its dependencies".to_owned())
+                        }
+                    };
+                    *model = result.unwrap_or_else(|message| {
+                        error!("[ashfox-bevy] regional model {at}: {message}");
+                        Model::Missing(message)
+                    });
                 }
                 Model::Ready(..) | Model::Missing(_) => {}
             }
@@ -371,6 +401,7 @@ pub(crate) fn raise_models(
     mut state: ResMut<AshfoxRegionalState>,
     uploads: Res<Uploads>,
     mut shapes: ResMut<Assets<Mesh>>,
+    files: Res<Assets<Gltf>>,
     mut maps: MapAssets,
 ) {
     let state = &mut *state;
@@ -379,7 +410,7 @@ pub(crate) fn raise_models(
         let picture = &mut open.picture;
         picture
             .models
-            .advance(&scenes.server, &scenes.memory, &mut maps);
+            .advance(&scenes.server, &scenes.memory, &files, &mut maps);
         // A scene is dressed once, so it waits for the arrays.
         if picture.surfaces().is_none() {
             continue;
