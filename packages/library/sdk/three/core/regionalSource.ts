@@ -82,6 +82,29 @@ const runsOf = (tile: RegionalTileRecord, names: readonly string[]): Run[] => {
   return runs;
 };
 
+/** A failed part or range ends only the reads that belong to the same request. */
+const readTogether = async <T, R>(
+  items: readonly T[],
+  caller: AbortSignal | undefined,
+  read: (item: T, signal: AbortSignal, index: number) => Promise<R>,
+): Promise<R[]> => {
+  caller?.throwIfAborted();
+  const scope = new AbortController();
+  const abort = () => scope.abort(caller?.reason);
+  caller?.addEventListener('abort', abort, { once: true });
+  try {
+    const results = await Promise.all(items.map((item, index) => read(item, scope.signal, index)));
+    scope.signal.throwIfAborted();
+    return results;
+  } catch (error) {
+    scope.signal.throwIfAborted();
+    scope.abort(error);
+    throw error;
+  } finally {
+    caller?.removeEventListener('abort', abort);
+  }
+};
+
 /** A custom fetch may leave the body running after the request signal fires. */
 const readBody = async (response: Response, from: string, signal?: AbortSignal): Promise<Bytes> => {
   if (!response.ok || signal?.aborted) {
@@ -135,6 +158,7 @@ export const openRegionalSource = async (
     const headers = range && {
       Range: `bytes=${range.offset}-${range.offset + range.length - 1}`,
     };
+    signal?.throwIfAborted();
     const response = await fetchFn(from, { signal, headers, cache });
     const body = await readBody(response, from, signal);
     // A server that ignores `Range` answers 200 with the whole file.
@@ -162,10 +186,8 @@ export const openRegionalSource = async (
     file: Pick<RegionalFileRef, 'path' | 'sha256' | 'parts'>,
     signal?: AbortSignal,
   ): Promise<Bytes> => {
-    const pieces = await Promise.all(
-      regionalPartPaths(file).map((path, part) =>
-        stored(path, file.parts?.[part] ?? file.sha256, signal),
-      ),
+    const pieces = await readTogether(regionalPartPaths(file), signal, (path, scope, part) =>
+      stored(path, file.parts?.[part] ?? file.sha256, scope),
     );
     if (!file.parts) return pieces[0]!;
     const joined = joinRegionalFile(file, (_, part) => pieces[part]!) as Bytes;
@@ -181,15 +203,13 @@ export const openRegionalSource = async (
     file: whole,
     sections: async (tile, names, signal) => {
       const found = new Map<string, Bytes>();
-      await Promise.all(
-        runsOf(tile, names).map(async (run) => {
-          const body = await get(at(tile.pack.path), signal, run);
-          for (const [name, { offset, length, sha256 }] of run.parts) {
-            const part = body.subarray(offset - run.offset, offset - run.offset + length);
-            found.set(name, await verified(part, sha256, `${tile.pack.path} ${name}`));
-          }
-        }),
-      );
+      await readTogether(runsOf(tile, names), signal, async (run, scope) => {
+        const body = await get(at(tile.pack.path), scope, run);
+        for (const [name, { offset, length, sha256 }] of run.parts) {
+          const part = body.subarray(offset - run.offset, offset - run.offset + length);
+          found.set(name, await verified(part, sha256, `${tile.pack.path} ${name}`));
+        }
+      });
       return found;
     },
   };
