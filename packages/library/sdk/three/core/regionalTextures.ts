@@ -95,6 +95,7 @@ export const createRegionalTextures = (
     own?: THREE.Texture[],
   ) => {
     const bytes = await source.file(ref, lifetime);
+    lifetime.throwIfAborted();
     if (array) checkRegionalArrayFile(bytes, array, ref.path);
     const texture = await reader.read(bytes, { srgb, layers: array?.layers.length });
     if (lifetime.aborted) {
