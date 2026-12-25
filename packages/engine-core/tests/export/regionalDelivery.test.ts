@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { publishRegional } from '../../../asset-build/src/bundle/regional/publish';
 import * as spec from '../../../library/sdk/spec/regionalIndex';
-import { decodeVoxelRayPayload } from '../../../library/sdk/spec/voxelGi';
+import { decodeVoxelRayPayload, VOXEL_RAY_TIERS } from '../../../library/sdk/spec/voxelGi';
 import { answerRegionalCase } from '../../../library/sdk/spec/regionalMovement';
 import vectors from '../../../library/sdk/spec/regionalVectors.json';
 import { createRegionalBricks } from '../../../library/sdk/three/core/regionalBricks';
@@ -14,6 +14,7 @@ import { createRegionalShore } from '../../../library/sdk/three/core/regionalSho
 import { openRegionalSource } from '../../../library/sdk/three/core/regionalSource';
 import { createRegionalTileReader } from '../../../library/sdk/three/core/regionalTile';
 import { createRegionalStream } from '../../../library/sdk/three/core/regionalStream';
+import { VoxelRayGridResidency } from '../../../library/sdk/three/core/voxelGi/rayGrid';
 import { regionalFacts } from '../../src/export/regionalFacts';
 import * as regional from '../../src/compiler/world/regional';
 import { exteriorSampler, normalizeTerrain } from '../../src/compiler/world/regions';
@@ -294,6 +295,72 @@ const banked = (): void => {
   shore.sync(draw.banks);
   assert.deepEqual([waterMeshes.size, 1 / shore.map.bounds.z], [2, 32], 'coarse water is banked');
 };
+/**
+ * Light bricks: only those inside the window at the eye take a place, the nearest first,
+ * whatever order their tiles arrive in.
+ */
+const bricksInWindow = (): void => {
+  const cfg = {
+    ...VOXEL_RAY_TIERS.balanced,
+    indirectionBricks: [4, 2, 4] as const,
+    poolBricks: [2, 2, 1] as const,
+    maxBricks: 4,
+    dirtyBricksPerFrame: 2,
+  };
+  // Three tiles of 16 m in a row; each brick is filled with its own number.
+  const tiles = [
+    [1, 2],
+    [3, 4],
+    [5, 6, 7],
+  ].map((ids, cx) => ({
+    owner: `${cx}`,
+    originX: cx * 16,
+    payload: {
+      cx,
+      cz: 0,
+      minBy: 0,
+      maxBy: 0,
+      bricks: ids.map((id) => ({
+        bx: id === 7 ? 5 : id - 1,
+        by: 0,
+        bz: id === 7 ? 1 : 0,
+        flags: 0,
+        albedoOcc: new Uint8Array(2048).fill(id),
+        emissiveRad: new Uint8Array(2048),
+      })),
+    },
+  }));
+  /** The number each brick cell of the window shows; 0 is missing, -1 is empty. */
+  const shown = (grid: VoxelRayGridResidency) =>
+    Array.from({ length: 32 }, (_, cell) => {
+      const [low, high, , state] = grid.indirectionData.subarray(cell * 4, cell * 4 + 4);
+      const slot = low! + high! * 256;
+      const at = (Math.floor(slot / 2) % 2) * 8 * 16 + (slot % 2) * 8;
+      return state === 255 ? grid.geomData[at * 4]! : state === 128 ? -1 : 0;
+    });
+  const after = (order: readonly number[], eye: number) => {
+    const grid = new VoxelRayGridResidency('balanced', cfg);
+    for (const i of order) {
+      // A negative entry takes the tile away again.
+      const { owner, payload, originX } = tiles[Math.abs(i) - 1]!;
+      if (i < 0) grid.unloadChunk(owner);
+      else grid.commitChunk(owner, payload, 16, originX, 0);
+      grid.flush({ x: eye, y: 4, z: 4 });
+    }
+    while (grid.flush({ x: eye, y: 4, z: 4 }) > 0);
+    return { grid, cells: shown(grid) };
+  };
+  const numbers = (cells: number[]) => cells.filter((id) => id > 0).sort();
+  const first = after([1, 2, 3], 44);
+  assert.deepEqual(numbers(first.cells), [4, 5, 6, 7], 'the nearest four inside the window');
+  const { outsideBricks, unplacedBricks } = first.grid.getDiagnostics();
+  assert.deepEqual([outsideBricks, unplacedBricks], [2, 1]);
+  assert.deepEqual(after([3, 2, -3, 1, 3], 44).cells, first.cells, 'another order of arrival');
+  // The eye walks to the other end: the window follows, and all inside it have a place.
+  while (first.grid.flush({ x: 4, y: 4, z: 4 }) > 0);
+  assert.deepEqual(numbers(shown(first.grid)), [1, 2, 3, 4]);
+  assert.deepEqual(shown(first.grid), after([2, 3, 1], 4).cells, 'the path of the eye');
+};
 /** A hall with one chair in it, held against the budget of a real stream of the vector tiles. */
 const furnishing = async ({ header, tiles, budget }: typeof vectors.residency) => {
   const file = (role: string, bytes: number) => ({ role, path: role, bytes, sha256: '' });
@@ -486,6 +553,7 @@ const run = async (root: string): Promise<void> => {
   assert.deepEqual(relief, [true, false], 'octaves of a coarse ring tile');
   for (const { files: own, lights } of insides(first.directory))
     assert.deepEqual([own.map(({ role }) => role), lights], [['exterior.glb'], undefined]);
+  bricksInWindow();
   await readBack(root);
   await hosted(root);
 };

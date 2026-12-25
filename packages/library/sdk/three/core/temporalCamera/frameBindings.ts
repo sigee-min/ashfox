@@ -22,6 +22,7 @@ import {
   type Phase2SunUniforms,
   type Phase2VoxelGiChunkInput,
   type Phase2VoxelGiProducer,
+  type VoxelRayEye,
 } from './frame/contracts';
 import {
   GiAtlasPacker,
@@ -325,23 +326,22 @@ interface ReadyRayChunk {
 const compareReadyRay = (a: ReadyRayChunk, b: ReadyRayChunk): number =>
   a.key < b.key ? -1 : a.key > b.key ? 1 : 0;
 
-const flushReadyRayEntries = (
+/** Hands the decoded tiles to the grid; true when it took one. */
+const commitReadyRayEntries = (
   ready: Map<string, ReadyRayChunk>,
   gi: Phase2VoxelGiProducer,
   isCurrent: (item: ReadyRayChunk) => boolean,
-): { hadReady: boolean; written: number } => {
-  if (ready.size === 0) return { hadReady: false, written: 0 };
+): boolean => {
+  if (ready.size === 0) return false;
   const entries = ready.size > 1 ? [...ready.values()].sort(compareReadyRay) : [...ready.values()];
   ready.clear();
-  let written = 0;
-  let hadReady = false;
+  let took = false;
   for (const item of entries) {
     if (item.gi !== gi || !isCurrent(item)) continue;
-    written +=
-      gi.commitRayChunk?.(item.key, item.payload, item.spanM, item.originX, item.originZ) ?? 0;
-    hadReady = true;
+    gi.commitRayChunk?.(item.key, item.payload, item.spanM, item.originX, item.originZ);
+    took = true;
   }
-  return { hadReady, written };
+  return took;
 };
 
 const flushRayFrame = (
@@ -350,15 +350,14 @@ const flushRayFrame = (
   rayUniforms: Phase2RayUniforms,
   isCurrent: (item: ReadyRayChunk) => boolean,
   onNeedsBind: () => void,
+  eye?: VoxelRayEye,
 ): number => {
-  const flushed = gi.flushRayBricks?.() ?? 0;
-  const { hadReady, written } = flushReadyRayEntries(ready, gi, isCurrent);
-  const total = flushed + written;
-  if (total > 0 || hadReady) {
-    gi.syncRayUniforms?.(rayUniforms);
-    onNeedsBind();
-  }
-  return total;
+  const took = commitReadyRayEntries(ready, gi, isCurrent);
+  const written = gi.flushRayBricks?.(eye) ?? 0;
+  // Every frame: the window moves with the eye also where no brick is written.
+  gi.syncRayUniforms?.(rayUniforms);
+  if (written > 0 || took) onNeedsBind();
+  return written;
 };
 
 const createRayTracker = (
@@ -430,8 +429,8 @@ const createRayTracker = (
       inFlight.add(task);
       void task.finally(() => inFlight.delete(task));
     },
-    flushFrame: (gi: Phase2VoxelGiProducer): number =>
-      flushRayFrame(gi, ready, rayUniforms, isEntryCurrent, onNeedsBind),
+    flushFrame: (gi: Phase2VoxelGiProducer, eye?: VoxelRayEye): number =>
+      flushRayFrame(gi, ready, rayUniforms, isEntryCurrent, onNeedsBind, eye),
     drainAll: (gi: Phase2VoxelGiProducer): void => {
       while (flushRayFrame(gi, ready, rayUniforms, isEntryCurrent, onNeedsBind) > 0) {
         /* advance one budgeted frame window until drained or capacity-blocked */
@@ -582,7 +581,7 @@ export function createPhase2FrameController(
     syncActiveGiChange(gi);
     if (currentTier !== 'mobile' && residency.flush(gi, GI_DIRTY_BRICKS_PER_FRAME[currentTier]))
       giDirty = true;
-    rayTracker.flushFrame(gi);
+    rayTracker.flushFrame(gi, ctx.eye);
     const count = gi.activeBrickCount();
     if (count !== lastBrickCount) {
       lastBrickCount = count;

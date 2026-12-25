@@ -536,6 +536,7 @@ class RegionalWorld {
       renderer: this.renderer,
       tier: this.quality,
       getResidentChunks: this.bricks.resident,
+      eye: this.eyePoint,
     });
     this.sceneData().__ashfoxPhase2Producers = this.producers;
     this.bricks.sync(this.stream.shown());
@@ -922,8 +923,8 @@ class RegionalWorld {
       const { scene } = this.options;
       this.beforeRender(this.renderer, scene, camera);
       if (this.producers && !this.producers.isDisposed()) {
-        this.syncRayState();
         this.producers.syncGi(scene);
+        this.syncRayState();
         this.producers.syncSun(this.renderer, scene, null);
       }
     }

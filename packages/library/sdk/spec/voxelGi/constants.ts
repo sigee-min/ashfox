@@ -177,7 +177,7 @@ const rayTierCfg = (
 export const VOXEL_RAY_TIERS: Readonly<Record<VoxelRayTier, VoxelRayTierConfig>> = Object.freeze({
   mobile: rayTierCfg(0, 0, 0, 0, [0, 0, 0], [0, 0, 0], 0),
   balanced: rayTierCfg(32, 28, 2, 2, [16, 8, 16], [16, 4, 8], 16),
-  high: rayTierCfg(64, 56, 4, 4, [32, 12, 32], [16, 8, 16], 32),
+  high: rayTierCfg(64, 56, 4, 4, [32, 12, 32], [16, 9, 16], 32),
   ultra: rayTierCfg(96, 80, 6, 6, [32, 16, 32], [16, 16, 16], 64),
 });
 
