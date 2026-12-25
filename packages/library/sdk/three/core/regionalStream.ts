@@ -216,7 +216,7 @@ class RegionalStream<Loaded, Mounted> {
         .filter((node) => this.spare(node) && node.key !== this.replacement)
         .sort((a, b) => this.rank(b.tile) - this.rank(a.tile) || a.used - b.used);
       if (spares.reduce((sum, node) => sum + node.mounted!.bytes, 0) < over) {
-        this.reclaim(-Infinity);
+        this.reclaim();
         return this.replacement ? 'pending' : false;
       }
       for (const node of spares) {
@@ -275,8 +275,10 @@ class RegionalStream<Loaded, Mounted> {
   }
 
   /** Exchange the farthest complete group for its parent, using the coarsening reserve. */
-  private reclaim(distance: number): void {
+  private reclaim(refinement?: RegionalTileRecord): void {
     if (this.replacement) return;
+    let distance = refinement ? this.groupRank(refinement) : -Infinity;
+    const cover = refinement && parentKey(refinement);
     for (const key of this.visible) {
       const tile = this.index.tiles.get(key)!;
       if (tile.level === this.index.header.rootLevel) continue;
@@ -284,6 +286,8 @@ class RegionalStream<Loaded, Mounted> {
       if (this.nodes.get(parent)?.failures) continue;
       const children = childKeys(this.index.tiles.get(parent)!);
       if (children[0] !== key || !children.every((child) => this.visible.has(child))) continue;
+      // Removing the parent being refined would cancel this swap and request its cover again.
+      if (cover && children.includes(cover)) continue;
       const away = this.groupRank(tile);
       if (away <= distance) continue;
       distance = away;
@@ -461,7 +465,7 @@ class RegionalStream<Loaded, Mounted> {
     const limit = this.budget.residentBytes * (refines ? REFINE_SHARE : 1);
     while (this.resident + bytes > limit) {
       if (this.evict(keep, behind)) continue;
-      if (refines) this.reclaim(this.groupRank(node.tile));
+      if (refines) this.reclaim(node.tile);
       return null;
     }
     let mounted = this.host.mount(node.tile, loaded);

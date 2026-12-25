@@ -347,6 +347,33 @@ const residency = async (
     await near.settle(() => 0);
     assert.equal(near.shown().filter((t) => !t.level).length, 4);
     near.dispose();
+
+    // The grandchildren rank nearer than their own cover, but only the cover fits.
+    const root = { ...tiles[0]!, key: '2/0/0', level: 2, children: 3 };
+    keyed.set(root.key, root);
+    let reads = 0;
+    const nested = createRegionalStream(
+      { ...index, header: { ...index.header, rootLevel: root.level, roots: [[0, 0]] } },
+      { ...host, load: (tile) => (++reads, host.load(tile)) },
+      given.budget,
+    );
+    const held = room - tileBytes;
+    assert.equal(nested.hold(held), true);
+    nested.retarget([given.eye[0]!, given.eye[1]!], given.reach);
+    const rank = (tile: spec.RegionalTileRecord) => tile.level;
+    await nested.settle(rank, () => assert.ok(reads <= keyed.size, 'cover requested again'));
+    assert.deepEqual(nested.shown().map(rank), [1, 1]);
+    assert.equal(nested.stats().loading, 0);
+    assert.equal(nested.stats().requestBytes, 0);
+    assert.equal(nested.stats().residentBytes, held + (header.roots.length + 1) * tileBytes);
+    const settled = reads;
+    await nested.settle(rank);
+    assert.equal(reads, settled);
+    nested.retarget([5000, 0], given.reach);
+    await nested.settle(rank);
+    assert.deepEqual(nested.shown().map(rank), [root.level]);
+    nested.free(held);
+    nested.dispose();
   } else {
     // The other set of children gets the room that the set of the lost tile cannot use.
     const others = ['0/2/0', '0/3/0', '0/2/1', '0/3/1'].filter((key) => !uploads.includes(key));
