@@ -308,20 +308,40 @@ function anchorMainSkyProgram(
   geometry: THREE.BufferGeometry,
   uniforms: SkyUniformMap,
   scene: THREE.Scene,
-): null {
+): void {
   if (renderer && camera) {
     anchorSkyProgram(renderer, 'skyMat', geometry, uniforms, createSkyDomeMaterial, scene, camera);
-    // The cloud pass draws a scene of its own into targets of its own, and a program is made for both.
-    const into = new THREE.WebGLRenderTarget(1, 1, { count: 2, type: THREE.HalfFloatType });
-    const [bare, flat] = [new THREE.Scene(), new THREE.OrthographicCamera()];
-    withRenderState(renderer, () => {
-      renderer.setRenderTarget(into);
-      anchorSkyProgram(renderer, 'rayMat', geometry, uniforms, createRayMaterial, bare, flat);
-      anchorSkyProgram(renderer, 'blockMat', geometry, uniforms, createBlockMaterial, bare, flat);
-    });
-    into.dispose();
   }
-  return null;
+}
+
+/**
+ * The cloud pass is drawn from inside the sky, into targets of its own: its programs start with the
+ * mount, so no frame waits for them, and stay for the next one.
+ */
+function anchorCloudPrograms(
+  renderer: THREE.WebGLRenderer | undefined,
+  sky: THREE.Mesh,
+  uniforms: SkyUniformMap,
+  start?: (sky: THREE.Mesh, clouds: THREE.Material[]) => void,
+): void {
+  if (!renderer) return;
+  const { geometry } = sky;
+  const into = new THREE.WebGLRenderTarget(1, 1, {
+    count: 2,
+    type: THREE.HalfFloatType,
+  });
+  const [bare, flat] = [new THREE.Scene(), new THREE.OrthographicCamera()];
+  withRenderState(renderer, () => {
+    renderer.setRenderTarget(into);
+    anchorSkyProgram(renderer, 'rayMat', geometry, uniforms, createRayMaterial, bare, flat);
+    anchorSkyProgram(renderer, 'blockMat', geometry, uniforms, createBlockMaterial, bare, flat);
+  });
+  into.dispose();
+  const pool = LIVE_SKY_BAKE_POOLS.get(renderer);
+  start?.(
+    sky,
+    [pool?.rayMat, pool?.blockMat].filter((m) => m != null),
+  );
 }
 
 const bindSkyMainCamTracker = (
@@ -1365,6 +1385,7 @@ export function createAshfoxWorldAtmosphere(
     readonly waterTuning?: WaterTuningSpec;
     readonly wetnessTuning?: WetnessTuningSpec;
     readonly wetnessController?: WetnessController;
+    readonly startSky?: (sky: THREE.Mesh, clouds: THREE.Material[]) => void;
     readonly quality?: LookQualityTier;
   },
 ): AshfoxWorldAtmosphere {
@@ -1839,6 +1860,7 @@ export function createAshfoxWorldAtmosphere(
       prepareMeshes(root);
       attached = true;
       if (enabled) applyEnabled();
+      anchorCloudPrograms(renderer, sky, skyMat.uniforms, options?.startSky);
     },
     prepareRoot: (root, meshes) => {
       if (attached) prepareMeshes(root, meshes);
@@ -1968,13 +1990,7 @@ export function createAshfoxWorldAtmosphere(
     getSunDirection: () => sunDir.clone(),
     getSunColor: () => sunColor.clone(),
     dispose() {
-      lastMainCam = anchorMainSkyProgram(
-        renderer,
-        lastMainCam,
-        sky.geometry,
-        skyMat.uniforms,
-        scene,
-      );
+      anchorMainSkyProgram(renderer, lastMainCam, sky.geometry, skyMat.uniforms, scene);
       this.detach();
       shore.dispose();
       group.removeFromParent();

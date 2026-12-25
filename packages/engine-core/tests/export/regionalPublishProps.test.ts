@@ -63,7 +63,8 @@ const boxesOfProps = async (root: string) => {
     typeof createRegionalModels
   >[1];
   const signal = new AbortController().signal;
-  const models = createRegionalModels(source, textures, assert.fail, signal, () => undefined);
+  const skip = () => undefined;
+  const models = createRegionalModels(source, textures, assert.fail, signal, skip, skip);
   const inside = source.index.header.archetypes.find((held) => held.interior)!.interior!;
   const [{ archetype }] = inside.props as [spec.RegionalProp];
   await models.load(archetype);

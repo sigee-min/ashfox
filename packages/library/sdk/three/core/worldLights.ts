@@ -523,7 +523,7 @@ export function createWorldLighting(
       pointShadows.renderShadows(...args);
     },
     compilePointShadows(...args: Parameters<typeof pointShadows.compile>) {
-      pointShadows.compile(...args);
+      return pointShadows.compile(...args);
     },
     setQuality(quality: LookQualityTier, scene: THREE.Scene) {
       rebuildPool(quality, scene);

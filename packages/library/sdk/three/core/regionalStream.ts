@@ -13,6 +13,7 @@
  * - What is held beside the tiles takes the room of hidden tiles that no swap waits for, the
  *   farthest and longest unseen first, before it is refused.
  */
+import { RegionalLinkError } from './regionalPrograms';
 import {
   regionalTileKey,
   selectRegionalTiles,
@@ -39,6 +40,8 @@ interface RegionalHost<Loaded, Mounted> {
   readonly failed?: (tile: RegionalTileRecord, reason: string) => void;
   /** The next read that waits behind the tiles. */
   readonly behind?: () => RegionalRead | undefined;
+  /** Resolves once what has been mounted can be drawn at once; `undefined` when it can now. */
+  readonly linked?: (current: () => boolean) => Promise<void> | undefined;
 }
 
 interface RegionalBudget {
@@ -72,7 +75,7 @@ interface Node<Loaded, Mounted> {
   readonly tile: RegionalTileRecord;
   abort?: AbortController;
   loaded?: { readonly value: Loaded };
-  mounted?: { readonly value: Mounted; readonly bytes: number };
+  mounted?: { readonly value: Mounted; readonly bytes: number; linking: boolean };
   failures: number;
   retryAt: number;
   used: number;
@@ -105,6 +108,8 @@ class RegionalStream<Loaded, Mounted> {
   private readonly nodes = new Map<string, Node<Loaded, Mounted>>();
   private readonly visible = new Set<string>();
   private readonly pending = new Set<Promise<void>>();
+  /** Mounted tiles that no swap takes yet. */
+  private readonly linking = new Set<Promise<void>>();
   private target: Set<string>;
   /** Keys of every tile with a target below it. */
   private above = new Set<string>();
@@ -162,7 +167,8 @@ class RegionalStream<Loaded, Mounted> {
       const before = this.clock;
       this.step(rank, true);
       if (this.disposed) return;
-      if (this.pending.size > 0) await Promise.race(this.pending);
+      const waited = [...this.pending, ...this.linking];
+      if (waited.length > 0) await Promise.race(waited);
       else if (this.clock === before) return;
     }
   }
@@ -178,12 +184,12 @@ class RegionalStream<Loaded, Mounted> {
 
   stats(): RegionalStreamStats {
     let [ready, failed] = [0, 0];
-    for (const node of this.nodes.values()) if (node.mounted) ready += 1;
+    for (const node of this.nodes.values()) if (node.mounted?.linking === false) ready += 1;
     for (const node of this.wanted) if (hasFailed(node)) failed += 1;
     return {
       shown: this.visible.size,
       ready,
-      loading: this.pending.size,
+      loading: this.pending.size + this.linking.size,
       failed,
       lastError: this.lastError,
       requestBytes: this.inBytes,
@@ -283,7 +289,7 @@ class RegionalStream<Loaded, Mounted> {
   }
 
   private swap(): void {
-    const ready = (key: string) => Boolean(this.nodes.get(key)?.mounted);
+    const ready = (key: string) => this.nodes.get(key)?.mounted?.linking === false;
     if (this.visible.size === 0) {
       if (this.roots.every(ready)) for (const key of this.roots) this.show(key, true);
       return;
@@ -325,7 +331,7 @@ class RegionalStream<Loaded, Mounted> {
   /** Drops the requests and loads of tiles that are no longer wanted. */
   private forget(keys: ReadonlySet<string>): void {
     for (const node of this.nodes.values()) {
-      if (keys.has(node.key) || node.mounted) continue;
+      if (keys.has(node.key) || node.mounted?.linking === false) continue;
       this.drop(node);
       if (node.failures === 0) this.nodes.delete(node.key);
     }
@@ -412,10 +418,33 @@ class RegionalStream<Loaded, Mounted> {
       mounted = this.host.mount(node.tile, loaded);
     }
     node.loaded = undefined;
-    node.mounted = { value: mounted, bytes };
+    node.mounted = { value: mounted, bytes, linking: false };
+    this.link(node);
     node.used = ++this.clock;
     this.resident += bytes;
     return bytes;
+  }
+
+  /** Holds a mounted tile back from the swaps until the host can draw it at once. */
+  private link(node: Node<Loaded, Mounted>): void {
+    const mounted = node.mounted!;
+    const current = () => node.mounted === mounted;
+    const linked = this.host.linked?.(current);
+    if (!linked) return;
+    mounted.linking = true;
+    const task: Promise<void> = linked
+      .then(
+        () => {
+          mounted.linking = false;
+        },
+        (error: unknown) => {
+          if (!current()) return;
+          this.drop(node);
+          this.fail(node, error);
+        },
+      )
+      .finally(() => this.linking.delete(task));
+    this.linking.add(task);
   }
 
   /** Starts the reads that the bounds allow: the most wanted tiles first, then what waits. */
@@ -470,7 +499,10 @@ class RegionalStream<Loaded, Mounted> {
   private fail(node: Node<Loaded, Mounted>, error: unknown): void {
     node.abort = undefined;
     node.failures += 1;
-    node.retryAt = this.now() + Math.min(RETRY_MAX_MS, RETRY_BASE_MS * 2 ** (node.failures - 1));
+    node.retryAt =
+      error instanceof RegionalLinkError
+        ? Infinity
+        : this.now() + Math.min(RETRY_MAX_MS, RETRY_BASE_MS * 2 ** (node.failures - 1));
     this.lastError = error instanceof Error ? error.message : String(error);
     this.host.failed?.(node.tile, this.lastError);
   }

@@ -479,7 +479,7 @@ const compileNewCasters = (
   renderer: THREE.WebGLRenderer,
   root: THREE.Object3D,
   camera: THREE.Camera,
-): void => {
+): Set<THREE.Material> | undefined => {
   if (!light || !renderer.shadowMap.enabled) return;
   const casters: ThreePointShadowCaster[] = [];
   root.traverse((object) => {
@@ -487,7 +487,7 @@ const compileNewCasters = (
   });
   if (casters.length === 0) return;
   if (!light.shadow.map) faceRenderer.prepareCube(renderer, light);
-  faceRenderer.compileCasters(renderer, light, casters, camera);
+  return faceRenderer.compileCasters(renderer, light, casters, camera);
 };
 
 export function createWorldPointShadows(budget: number) {
@@ -653,8 +653,9 @@ export function createWorldPointShadows(budget: number) {
       retire(light);
     },
     renderShadows,
-    compile(renderer: THREE.WebGLRenderer, root: THREE.Object3D, camera: THREE.Camera): void {
-      compileNewCasters(faceRenderer, pooledSlots.values().next().value, renderer, root, camera);
+    compile(renderer: THREE.WebGLRenderer, root: THREE.Object3D, camera: THREE.Camera) {
+      const light = pooledSlots.values().next().value;
+      return compileNewCasters(faceRenderer, light, renderer, root, camera);
     },
     attach(scene: THREE.Scene) {
       if (attachedScene === scene) return;
