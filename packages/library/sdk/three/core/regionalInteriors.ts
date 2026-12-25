@@ -197,9 +197,11 @@ const createStanding = (header: RegionalHeader, { draw }: RegionalInteriorsDeps)
       .map(({ at }) => at.id)
       .sort()
       .join();
-    if (stated === furnished || (bind && !bind(ready.map(({ at }) => at)))) return;
+    if (stated === furnished) return true;
+    if (bind && !bind(ready.map(({ at }) => at))) return false;
     furnished = stated;
     draw.furnish(spotsOf(header, ready), new Set(ready.map(({ at }) => at.id)));
+    return true;
   };
 };
 
@@ -252,21 +254,23 @@ export const createRegionalInteriors = (header: RegionalHeader, deps: RegionalIn
     update(ground: RegionalShown, eye: THREE.Vector3, events: AshfoxTileEvent[], bind?: BindRooms) {
       const near = nearOf(ground, eye);
       reports.keep(new Set(near.map(({ at }) => at.id)));
-      rooms.clear();
       const { selected, needed } = select(near, events);
+      const ready = selected.filter(({ at }) =>
+        [...parts[at.archetype]!.keys()].every(held.arrived),
+      );
+      // Keep the published models charged until lighting accepts their replacement and
+      // furnish restores the departing windows' backings.
+      if (!stand(ready, bind)) return;
       const reserved = held.reserve(needed);
-      const ready = selected.filter((room) => {
-        const { id, archetype } = room.at;
-        const arrived = [...parts[archetype]!.keys()].every(held.arrived);
-        if (!arrived && reserved === false) {
+      rooms.clear();
+      for (const { at } of ready) rooms.add(at.id);
+      for (const room of selected) {
+        const { id } = room.at;
+        if (reserved === true) rooms.add(id);
+        if (reserved === false && !rooms.has(id)) {
           reports.tell(room, 'the memory budget has no room for it', events, true);
-          return false;
-        }
-        reports.issues.delete(id);
-        if (arrived || reserved === true) rooms.add(id);
-        return arrived;
-      });
-      stand(ready, bind);
+        } else reports.issues.delete(id);
+      }
     },
     /** Resolves once what is loading has arrived; `null` when nothing is. */
     loading: held.loading,
