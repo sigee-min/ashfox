@@ -474,12 +474,20 @@ const furnishing = async ({ header, tiles, budget }: typeof vectors.residency) =
   const bounds = { min: [-1, 0, -1], max: [1, 2, 1] };
   const room = budget.residentBytes * 0.75;
   const chair = { archetype: 1, position: [1, 1, 0], rotation: 90 };
-  const hall = { id: 'hall', pivot: [2, 0], bounds, files: [file('interior.glb', room - 5)] };
+  const chairFile = file('exterior.glb', 5);
+  const house = {
+    id: 'hall',
+    pivot: [2, 0],
+    bounds,
+    files: [file('interior.glb', room - chairFile.bytes)],
+    interior: { shell: true, rooms: [], origin: [0, 0, 0], props: [chair] },
+  };
   const world = {
     blockMeters: 1,
     archetypes: [
-      { ...hall, interior: { shell: true, rooms: [], origin: [0, 0, 0], props: [chair] } },
-      { id: 'chair', pivot: [1, 0], bounds, files: [file('exterior.glb', 5)] },
+      house,
+      { id: 'chair', pivot: [1, 0], bounds, files: [chairFile] },
+      { ...house, id: 'other' },
     ],
   } as unknown as spec.RegionalHeader;
   const index = { header, tiles: new Map(tiles.map((tile) => [tile.key, tile])) };
@@ -491,43 +499,82 @@ const furnishing = async ({ header, tiles, budget }: typeof vectors.residency) =
     show: () => undefined,
     release: () => undefined,
   };
-  const run = async (lost?: number, shared = false) => {
-    const stream = createRegionalStream(index as unknown as spec.RegionalIndex, host, budget);
+  const run = async (lost?: number, pair?: 'shared' | 'swap') => {
+    const swap = pair === 'swap';
+    const drops: number[] = [];
+    const stream = createRegionalStream(
+      index as unknown as spec.RegionalIndex,
+      host,
+      swap ? { ...budget, residentBytes: budget.residentBytes * 2 } : budget,
+    );
     const present = new Map<number, never>();
     const errors = new Map<number, string>();
     let spots: ReadonlyMap<number, readonly { elements: number[] }[]> = new Map();
     let standing: readonly string[] = [];
+    let lit: string[] = [];
     const interiors = createRegionalInteriors(world, {
       stream,
       draw: {
         furnish: (next, rooms) => ((spots = next), (standing = [...rooms])),
-        forget: () => undefined,
+        forget: (key) => {
+          assert.ok(!spots.has(key), 'backing before release');
+        },
       },
       models: {
         models: present,
         errors,
-        loadInside: async (key) =>
-          void (key === lost ? errors.set(key, 'lost') : present.set(key, null as never)),
+        loadInside: async (key) => {
+          await Promise.resolve();
+          if (key === lost) errors.set(key, 'lost');
+          else present.set(key, null as never);
+        },
         drop: (key) => {
+          drops.push(key);
           if (errors.delete(key)) lost = undefined;
           return present.delete(key);
         },
       },
     });
     const events: Parameters<typeof interiors.update>[2] = [];
-    const placements = [{ id: 'h', archetype: 0, ...ANCHOR }];
-    if (shared) placements.push({ ...placements[0]!, id: 'second' });
+    const placements: spec.RegionalPlacement[] = [{ id: 'h', archetype: 0, ...ANCHOR }];
+    if (pair)
+      placements.push({ ...placements[0]!, id: 'second', ...(swap && { x: 150, archetype: 2 }) });
     const ground = [{ tile: tiles[0] as unknown as spec.RegionalTileRecord, placements }];
     const eye = (x: number) => ({ x, y: 0, z: 0 }) as Parameters<typeof interiors.update>[1];
-    const see = async (x: number) => {
-      interiors.update(ground, eye(x), events);
+    const see = async (x: number, accept = true) => {
+      interiors.update(ground, eye(x), events, (next) => {
+        if (accept) lit = next.map(({ id }) => id);
+        return accept;
+      });
+      assert.deepEqual(standing, lit);
       await interiors.loading();
       return [...spots.keys()].sort();
     };
     const standingNow = () => standing;
-    return { stream, see, events, standingNow, spot: () => spots.get(1)![0]!.elements };
+    return { drops, stream, see, events, standingNow, spot: () => spots.get(1)![0]!.elements };
   };
-  const pair = await run(undefined, true);
+
+  const swap = await run(undefined, 'swap');
+  const both = room * 2 - chairFile.bytes;
+  for (const [x, accept, shell, bytes] of [
+    [0, true, 0, room],
+    [0, true, -1, room],
+    [88, true, -1, both],
+    [90, false, -1, both],
+    [90, false, -1, both],
+    [0, true, -1, room],
+    [88, true, -1, both],
+    [90, false, -1, both],
+    [90, true, -3, room],
+    [250, true, 0, 0],
+  ] as const) {
+    assert.deepEqual(await swap.see(x, accept), shell ? [shell, 1] : []);
+    assert.deepEqual(swap.standingNow(), shell ? [shell === -1 ? 'h' : 'second'] : []);
+    assert.equal(swap.stream.stats().residentBytes, bytes);
+  }
+  assert.deepEqual(swap.events, []);
+  assert.deepEqual(swap.drops.sort(), [-1, -3, -3, 1]);
+  const pair = await run(undefined, 'shared');
   await Promise.all([pair.see(10), pair.see(100)]);
   assert.equal(pair.stream.stats().residentBytes, 0);
   await pair.see(10);
@@ -538,6 +585,7 @@ const furnishing = async ({ header, tiles, budget }: typeof vectors.residency) =
   assert.equal(pair.stream.stats().residentBytes, 0);
   const { stream, see, events, standingNow, spot } = await run();
   assert.deepEqual(await see(73.5), [], 'loads past 72 m');
+  assert.deepEqual(await see(73), []);
   assert.deepEqual(await see(73), [-1, 1]);
   assert.deepEqual(standingNow(), ['h'], 'its windows lose their backing');
   // Turned a quarter, a point a block toward +Z from the pivot of the chair stands toward +X.
@@ -568,6 +616,7 @@ const furnishing = async ({ header, tiles, budget }: typeof vectors.residency) =
       ['interior of h: lost'],
     );
     await broken.see(100);
+    assert.deepEqual(await broken.see(10), []);
     assert.deepEqual(await broken.see(10), [-1, 1]);
   }
 };
