@@ -1,3 +1,4 @@
+import assert from 'node:assert/strict';
 import { NOON, makeStreetLamps } from './worldatmo';
 import { THREE_TEST_PRELUDE } from './chromeHarness';
 
@@ -39,3 +40,20 @@ export const CSM_RENDERER = `
   const expCam = new THREE.PerspectiveCamera(46, 64 / 48, 0.25, 500);
   expCam.position.set(48, 30, 60); expCam.lookAt(0, 10, 0); expCam.updateMatrixWorld(true);
 `;
+
+export const CSM_MOUNT = `
+  // A world of its own runtime, its root meta overridden before the atmosphere reads it.
+  const mount = async (scene: THREE.Scene, over: Record<string, unknown>, device = renderer) => {
+    const rt = createAshfoxRuntime({ scene, camera: expCam, fetchFn });
+    const world = await rt.loadWorld('current.json', { renderer: device, transcoder, enableAtmosphere: false, lighting: { maxLights: 2, shadowLights: 0 } });
+    await world.streamAround(expCam);
+    Object.assign(world.root.userData.worldMeta, over);
+    return { rt, world };
+  };
+`;
+
+export const eqVec = (got: number[] | null, exp: number[], label: string) => {
+  assert.ok(got && got.length === exp.length, `${label} missing`);
+  for (let i = 0; i < exp.length; i++)
+    assert.ok(Math.abs(got[i]! - exp[i]!) < 1e-4, `${label}[${i}]: ${got[i]} vs ${exp[i]}`);
+};
