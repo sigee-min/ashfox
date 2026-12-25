@@ -41,8 +41,8 @@ export const beside = (item: PopulateItem, x: number, z: number, away: CardinalD
   const facing = { dx: -away.dx as -1 | 0 | 1, dz: -away.dz as -1 | 0 | 1 };
   const size = turned(item.size, facing);
   return {
-    x: x + (away.dx < 0 ? 1 - size.sizeX : away.dx),
-    z: z + (away.dz < 0 ? 1 - size.sizeZ : away.dz),
+    x: x + (away.dx < 0 ? -size.sizeX : away.dx),
+    z: z + (away.dz < 0 ? -size.sizeZ : away.dz),
     facing,
   };
 };

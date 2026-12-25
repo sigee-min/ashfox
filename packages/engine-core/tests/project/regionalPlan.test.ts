@@ -49,6 +49,10 @@ const run = async (): Promise<void> => {
   assert.ok(full.ok);
   const dense = tilesOf(full.plan);
   room(dense);
+  // Things along a street stand on either side of it, looking back at it.
+  const lamps = dense.flatMap((t) => t.objects).filter(({ id }) => id.includes('lamps'));
+  const beyond = lamps.filter(({ facing }) => facing.dx === 1 || facing.dz === 1);
+  assert.ok(beyond.length > 0, 'no lamp stands west or north of its street');
   // A crown high enough stays over a street, also across the border of its tile.
   const open = new Set(dense.flatMap((t) => t.ground).map((c) => `${c.x},${c.z}`));
   const tileOf = (x: number, z: number) => `${Math.floor(x / 32)},${Math.floor(z / 32)}`;
