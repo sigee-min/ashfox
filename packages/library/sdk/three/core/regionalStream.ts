@@ -10,7 +10,7 @@
  * - A budget too small for all that is wanted completes one swap after another.
  * - Requests, bytes in flight, uploads per step and resident bytes are bounded.
  * - What the host reads beside the tiles waits behind every tile, within the same bounds.
- * - A finer group or a room near the eye can displace a farther one. A visible group
+ * - Rooms take precedence over refinement. Within each, nearer comes first. A visible group
  *   gives way only after its parent can cover it.
  */
 import { RegionalLinkError } from './regionalPrograms';
@@ -115,7 +115,6 @@ class RegionalStream<Loaded, Mounted> {
   private above = new Set<string>();
   private wanted: Node<Loaded, Mounted>[] = [];
   private clock = 0;
-  private blocked?: { distance: number; bytes: number };
   private replacement?: string;
   private inBytes = 0;
   private resident = 0;
@@ -157,7 +156,6 @@ class RegionalStream<Loaded, Mounted> {
           rank(a) - rank(b) || a.level - b.level || a.x - b.x || a.z - b.z,
       );
     this.forget(keys);
-    if (!this.replacement) this.blocked = undefined;
     this.upload(keys, flush);
     this.swap();
     this.ask();
@@ -201,12 +199,35 @@ class RegionalStream<Loaded, Mounted> {
     };
   }
 
-  /** Takes bytes for something that is not a tile, if that leaves what a refinement leaves. */
-  hold(bytes: number, distance: number): boolean {
+  /** Roots stay mounted through every swap. All other terrain can yield to rooms. */
+  roomBytes(): number {
+    return (
+      this.budget.residentBytes * REFINE_SHARE -
+      this.roots.reduce((sum, key) => sum + (this.nodes.get(key)?.mounted?.bytes ?? 0), 0)
+    );
+  }
+
+  /** Hold the new models together, or wait for a complete covering swap. */
+  hold(bytes: number): boolean | 'pending' {
     if (!bytes) return true;
-    const fits = this.makeRoom(bytes, distance);
-    if (fits) this.resident += bytes;
-    return fits;
+    let over = this.resident + bytes - this.budget.residentBytes * REFINE_SHARE;
+    if (over > 0) {
+      const spares = [...this.nodes.values()]
+        .filter((node) => this.spare(node) && node.key !== this.replacement)
+        .sort((a, b) => this.rank(b.tile) - this.rank(a.tile) || a.used - b.used);
+      if (spares.reduce((sum, node) => sum + node.mounted!.bytes, 0) < over) {
+        this.reclaim(-Infinity);
+        return this.replacement ? 'pending' : false;
+      }
+      for (const node of spares) {
+        over -= node.mounted!.bytes;
+        this.drop(node);
+        if (!this.wanted.includes(node)) this.nodes.delete(node.key);
+        if (over <= 0) break;
+      }
+    }
+    this.resident += bytes;
+    return true;
   }
 
   /** Gives back what `hold` took. */
@@ -214,42 +235,9 @@ class RegionalStream<Loaded, Mounted> {
     this.resident -= bytes;
   }
 
-  /** Whether tiles have since taken room that `hold` gave, so that something held has to go. */
-  squeezed(distance: number): boolean {
-    return !this.makeRoom(0, distance);
-  }
-
   /** A mounted tile that nothing on screen needs. */
   private spare({ key, tile, mounted }: Node<Loaded, Mounted>): boolean {
     return Boolean(mounted) && !this.visible.has(key) && tile.level !== this.index.header.rootLevel;
-  }
-
-  /** Whether `bytes` more can be held, once enough hidden tiles are released for them. */
-  private makeRoom(bytes: number, distance: number): boolean {
-    // Leave room for the next upload only if its sibling group outranks this room.
-    const ahead = this.blocked && this.blocked.distance <= distance ? this.blocked.bytes : 0;
-    let over = this.resident + bytes + ahead - this.budget.residentBytes * REFINE_SHARE;
-    if (over <= 0) return true;
-    const wanted = new Set(this.wanted.map((node) => node.key));
-    const spares = [...this.nodes.values()]
-      .filter(
-        (node) =>
-          this.spare(node) &&
-          (!wanted.has(node.key) ||
-            (this.visible.has(parentKey(node.tile)) && this.groupRank(node.tile) > distance)),
-      )
-      .sort((a, b) => this.rank(b.tile) - this.rank(a.tile) || a.used - b.used);
-    if (spares.reduce((sum, node) => sum + node.mounted!.bytes, 0) < over) {
-      if (bytes && !ahead) this.reclaim(distance);
-      return false;
-    }
-    for (const node of spares) {
-      if (over <= 0) break;
-      over -= node.mounted!.bytes;
-      this.drop(node);
-      if (!wanted.has(node.key)) this.nodes.delete(node.key);
-    }
-    return true;
   }
 
   dispose(): void {
@@ -422,8 +410,16 @@ class RegionalStream<Loaded, Mounted> {
     let bytes = 0;
     this.uploads = 0;
     const order = this.uploadOrder();
+    // A swap exposes new, possibly nearer children. Rank those before spending bytes
+    // on the next group, even if its reads happened to finish first.
+    let refining: string | undefined;
     for (const [at, upload] of order.entries()) {
       if (this.replacement && upload.node.key !== this.replacement) continue;
+      if (upload.refines) {
+        const parent = parentKey(upload.node.tile);
+        refining ??= parent;
+        if (parent !== refining) break;
+      }
       if (!upload.node.loaded) continue;
       const full = this.uploads >= this.budget.uploads || bytes >= this.budget.uploadBytes;
       if (!flush && full) break;
@@ -465,10 +461,7 @@ class RegionalStream<Loaded, Mounted> {
     const limit = this.budget.residentBytes * (refines ? REFINE_SHARE : 1);
     while (this.resident + bytes > limit) {
       if (this.evict(keep, behind)) continue;
-      if (refines) {
-        this.blocked = { distance: this.groupRank(node.tile), bytes };
-        this.reclaim(this.blocked.distance);
-      }
+      if (refines) this.reclaim(this.groupRank(node.tile));
       return null;
     }
     let mounted = this.host.mount(node.tile, loaded);

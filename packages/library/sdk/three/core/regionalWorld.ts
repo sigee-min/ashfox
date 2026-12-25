@@ -639,6 +639,7 @@ class RegionalWorld {
     if (this.disposed) return this.stats();
     this.lookFrom(target);
     this.stream.retarget(this.eye, REACH[this.quality]);
+    this.furnish();
     await this.stream.settle(this.rank, () => this.furnish());
     while (!this.disposed) {
       this.furnish();
@@ -799,8 +800,8 @@ class RegionalWorld {
     if (this.activeCamera) applyWorldLens(camera, this.activeCamera);
     if (camera) this.lookFrom(camera);
     this.stream.retarget(this.eye, REACH[this.quality]);
-    this.stream.step(this.rank, still);
     this.furnish(still);
+    this.stream.step(this.rank, still);
     this.afterSwap();
     if (dt > 0) {
       this.water.advanceTime(dt);

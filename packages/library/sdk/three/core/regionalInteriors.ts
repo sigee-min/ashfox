@@ -3,7 +3,7 @@
  * placement of it comes within reach, stay a little past it, and count against the budget the
  * tiles share.
  *
- * Owner: three/core. Guarantees: tiles never wait for an interior, the farthest give way to them,
+ * Owner: three/core. Guarantees: coverage comes first, then rooms nearest first,
  * and one that cannot be had is one event while the building keeps its outside.
  */
 import * as THREE from 'three';
@@ -26,9 +26,9 @@ type RegionalShown = readonly {
 
 interface RegionalInteriorsDeps {
   readonly stream: {
-    hold(bytes: number, distance: number): boolean;
+    roomBytes(): number;
+    hold(bytes: number): boolean | 'pending';
     free(bytes: number): void;
-    squeezed(distance: number): boolean;
   };
   readonly models: Pick<
     ReturnType<typeof createRegionalModels>,
@@ -140,29 +140,22 @@ const spotsOf = (header: RegionalHeader, rooms: readonly Near[]) => {
 };
 
 /** The models the rooms hold: loaded once, counted against the budget, given back together. */
-const createHeldModels = (
-  archetypes: Archetypes,
-  { stream, models, draw }: RegionalInteriorsDeps,
-) => {
+const createHeldModels = ({ stream, models, draw }: RegionalInteriorsDeps) => {
   /** Bytes taken for each model the rooms need, by model key. */
   const held = new Map<number, number>();
   const loading = new Set<Promise<void>>();
-  const keysOf = (archetype: number) => [...partsOf(archetypes, archetype).keys()];
   return {
-    keysOf,
-    /** Whether every part of a room has arrived. */
-    arrived: (archetype: number): boolean =>
-      keysOf(archetype).every((key) => models.models.has(key)),
-    /** Whether the room of a placement fits, taking its models if so. */
-    enter(archetype: number, distance: number): boolean {
-      const wanted = [...partsOf(archetypes, archetype)].filter(([key]) => !held.has(key));
-      if (
-        !stream.hold(
-          wanted.reduce((sum, [, bytes]) => sum + bytes, 0),
-          distance,
-        )
-      )
-        return false;
+    /** Release unused models before charging the difference for the new view. */
+    reserve(needed: ReadonlyMap<number, number>) {
+      for (const [key, bytes] of held) {
+        if (needed.has(key)) continue;
+        held.delete(key);
+        stream.free(bytes);
+        if (models.drop(key)) draw.forget(key);
+      }
+      const wanted = [...needed].filter(([key]) => !held.has(key));
+      const result = stream.hold(wanted.reduce((sum, [, bytes]) => sum + bytes, 0));
+      if (result !== true) return result;
       for (const [key, bytes] of wanted) {
         held.set(key, bytes);
         const load = models.loadInside(key).finally(() => loading.delete(load));
@@ -170,16 +163,7 @@ const createHeldModels = (
       }
       return true;
     },
-    /** Gives back the models none of these archetypes needs. */
-    keep(used: readonly number[]): void {
-      const needed = new Set(used.flatMap(keysOf));
-      for (const [key, bytes] of held) {
-        if (needed.has(key)) continue;
-        held.delete(key);
-        stream.free(bytes);
-        if (models.drop(key)) draw.forget(key);
-      }
-    },
+    arrived: (key: number) => held.has(key) && models.models.has(key),
     loading: (): Promise<unknown> | null => (loading.size > 0 ? Promise.all(loading) : null),
   };
 };
@@ -219,85 +203,70 @@ const createStanding = (header: RegionalHeader, { draw }: RegionalInteriorsDeps)
   };
 };
 
-// The closest room follows the ground underfoot. The others compete by distance.
-const priority = (near: readonly Near[], room: Near) => (room === near[0] ? 0 : room.away);
-
-const createReservations = (
-  stream: RegionalInteriorsDeps['stream'],
-  held: ReturnType<typeof createHeldModels>,
-  rooms: Set<string>,
+/** Decide the whole view before releasing anything, counting common models only once. */
+const createRoomPlan = (
+  header: RegionalHeader,
+  { stream, models }: RegionalInteriorsDeps,
   reports: ReturnType<typeof createReports>,
 ) => {
-  const releaseUnused = (near: readonly Near[]): void =>
-    held.keep(near.filter(({ at }) => rooms.has(at.id)).map(({ at }) => at.archetype));
-
-  /** Leaves the rooms out of reach, then the farthest ones while the tiles lack room. */
-  const giveWay = (near: readonly Near[]): void => {
-    const within = new Set(near.map(({ at }) => at.id));
-    for (const id of rooms) if (!within.has(id)) rooms.delete(id);
-    reports.keep(within);
-    releaseUnused(near);
-    for (let last = near.length - 1; last >= 0; last -= 1) {
-      const room = near[last]!;
-      if (!rooms.has(room.at.id)) continue;
-      if (!stream.squeezed(priority(near, room))) break;
-      rooms.delete(room.at.id);
-      releaseUnused(near);
-    }
+  const parts = header.archetypes.map((a, i) => a.interior && partsOf(header.archetypes, i));
+  const select = (near: readonly Near[], events: AshfoxTileEvent[]) => {
+    const needed = new Map<number, number>();
+    let left = stream.roomBytes();
+    const selected = near.filter((room) => {
+      const { id, archetype } = room.at;
+      if (reports.issues.get(id)?.retry === false) return false;
+      const files = [...parts[archetype]!];
+      for (const [key] of files) {
+        const why = models.errors.get(key);
+        if (why === undefined) continue;
+        reports.tell(room, String(why), events);
+        return false;
+      }
+      const extra = files.reduce((sum, [key, bytes]) => sum + (needed.has(key) ? 0 : bytes), 0);
+      if (extra > left) {
+        reports.tell(room, 'the memory budget has no room for it', events, true);
+        return false;
+      }
+      left -= extra;
+      for (const [key, bytes] of files) needed.set(key, bytes);
+      return true;
+    });
+    return { selected, needed };
   };
-
-  /** A newly reached room takes precedence over farther rooms still held. */
-  const enter = (room: Near, near: readonly Near[]) => {
-    const distance = priority(near, room);
-    for (let last = near.length - 1; !held.enter(room.at.archetype, distance); last -= 1) {
-      const far = near[last]!;
-      if (priority(near, far) <= distance) return false;
-      if (rooms.delete(far.at.id)) releaseUnused(near);
-    }
-    rooms.add(room.at.id);
-    return true;
-  };
-  return { giveWay, enter, releaseUnused };
+  return { select, parts };
 };
 
 export const createRegionalInteriors = (header: RegionalHeader, deps: RegionalInteriorsDeps) => {
-  const { stream, models } = deps;
   /** Placements whose interior is held, by id. */
   const rooms = new Set<string>();
   const nearOf = createReach(header, rooms);
-  const held = createHeldModels(header.archetypes, deps);
+  const held = createHeldModels(deps);
   const reports = createReports();
   const stand = createStanding(header, deps);
 
-  const { giveWay, enter, releaseUnused } = createReservations(stream, held, rooms, reports);
-
-  /** Takes the room of a placement if it fits, and tells what keeps it from being had. */
-  const take = (room: Near, near: readonly Near[], events: AshfoxTileEvent[]): void => {
-    const { id, archetype } = room.at;
-    if (reports.issues.get(id)?.retry === false) return;
-    if (!rooms.has(id) && !enter(room, near))
-      return reports.tell(room, 'the memory budget has no room for it', events, true);
-    reports.issues.delete(id);
-    for (const key of held.keysOf(archetype)) {
-      const why = models.errors.get(key);
-      if (why !== undefined) {
-        rooms.delete(id);
-        return reports.tell(room, String(why), events);
-      }
-    }
-  };
+  const { select, parts } = createRoomPlan(header, deps, reports);
 
   return {
     /** Follows the eye, in the frame of the world root; failures join `events`. */
     update(ground: RegionalShown, eye: THREE.Vector3, events: AshfoxTileEvent[], bind?: BindRooms) {
       const near = nearOf(ground, eye);
-      giveWay(near);
-      for (const room of near) take(room, near, events);
-      if (reports.issues.size) releaseUnused(near);
-      stand(
-        near.filter(({ at }) => rooms.has(at.id) && held.arrived(at.archetype)),
-        bind,
-      );
+      reports.keep(new Set(near.map(({ at }) => at.id)));
+      rooms.clear();
+      const { selected, needed } = select(near, events);
+      const reserved = held.reserve(needed);
+      const ready = selected.filter((room) => {
+        const { id, archetype } = room.at;
+        const arrived = [...parts[archetype]!.keys()].every(held.arrived);
+        if (!arrived && reserved === false) {
+          reports.tell(room, 'the memory budget has no room for it', events, true);
+          return false;
+        }
+        reports.issues.delete(id);
+        if (arrived || reserved === true) rooms.add(id);
+        return arrived;
+      });
+      stand(ready, bind);
     },
     /** Resolves once what is loading has arrived; `null` when nothing is. */
     loading: held.loading,
