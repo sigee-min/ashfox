@@ -1,0 +1,110 @@
+ashfox 1
+// Loft cottage: the hearth warms the west gable; the stair climbs the east wall to a parents' chamber.
+module loft_cottage {
+  import "std/structure/block/shapes" as shapes;
+  import "std/structure/block/solids" as solids;
+  import "std/structure/block/trees" as trees;
+  import "std/asset/furniture/double_bed" as f_double_bed;
+  import "std/asset/furniture/fireplace" as f_fireplace;
+  import "std/asset/furniture/handled_jug" as f_handled_jug;
+  import "std/asset/furniture/linen_grain_sacks" as f_linen_grain_sacks;
+  import "std/asset/furniture/oak_chair" as f_oak_chair;
+  import "std/asset/furniture/oak_sconce" as f_oak_sconce;
+  import "std/asset/furniture/pendant" as f_pendant;
+  import "std/asset/furniture/spruce_dining_table" as f_spruce_dining_table;
+  import "std/asset/furniture/wardrobe" as f_wardrobe;
+  import "std/structure/block/lighting" as lighting;
+  import "std/structure/room/programs" as rooms;
+  palette {
+    stair_wood = shapes.block_birch_stairs; rail = shapes.block_birch_fence;
+    flue = solids.block_cobblestone;
+    base = mix(solids.block_cobblestone * 70%, solids.block_stone_bricks * 30%);
+    wall = solids.block_smooth_sandstone;
+    boards = solids.block_oak_planks;
+    post = trees.block_oak_log(axis = y);
+    beam = trees.block_oak_log(axis = x);
+    pane = shapes.block_glass_pane;
+    ledge = shapes.block_oak_slab(type = top);
+    door = shapes.block_oak_door(facing = north, half = lower, hinge = left, open = false);
+    shingle = shapes.block_spruce_stairs;
+    trim = shapes.block_dark_oak_stairs;
+    ridge = shapes.block_spruce_slab(type = bottom);
+    lamp = lighting.block_lantern(hanging = false);
+    step = shapes.block_cobblestone_stairs(facing = north, half = bottom);
+  }
+
+  // 10 x 21 x 10 blocks, street door on the south wall.
+  export prefab LoftCottage {
+    floor ground {
+      at = 0b; height = 4b;
+      room kitchen {
+        from = (1b, 1b); size = (7b, 6b); kind = living;
+        plinth = base; wall = wall; floor = boards; ceiling = boards; frame = post;
+        program = rooms.Hearthroom;
+        interior {
+          dna { arch = rustic; mood = warm_hearth; }
+          architecture { baseboard = trim; }
+          place hearth { asset = f_fireplace; at = (2, 1, 4); facing = east; against = wall; }
+          place hearth_chair { asset = f_oak_chair; at = (3, 1, 5); facing = north; }
+          place table { asset = f_spruce_dining_table; at = (5, 1, 5); facing = north; }
+          place chair { asset = f_oak_chair; at = (5, 1, 4); facing = south; }
+          scatter table_jug { query = { all = [jug]; }; on = table; count = 1; }
+          place crate { asset = f_linen_grain_sacks; at = (2, 1, 2); facing = east; }
+          place wall_lamp { asset = f_oak_sconce; at = (4, 3, 5); facing = north; }
+          lighting { contact_ao_strength = 0.42; }
+        }
+      }
+      facade kitchen.south {
+        door {
+          at = center; size = (1b, 2b); block = door; hinge = left; frame = post; lintel = beam;
+          porch { depth = 1; floor = base; pillars = post; lamps = lamp; steps = step; }
+        }
+        window { at = 0b; size = (1b, 1b); y_offset = 1b; glass = pane; sill = ledge; }
+      }
+      facade kitchen.north {
+        window { at = center; size = (1b, 1b); y_offset = 1b; glass = pane; sill = ledge; }
+      }
+      facade kitchen.west {
+        window { at = 0b; size = (1b, 1b); y_offset = 1b; glass = pane; sill = ledge; }
+      }
+    }
+    floor upper {
+      at = 4b; height = 4b;
+      room chamber {
+        from = (1b, 1b); size = (7b, 6b); kind = bedroom;
+        wall = wall; floor = boards; ceiling = boards; frame = post;
+        program = rooms.Bedroom;
+        interior {
+          dna { arch = rustic; mood = warm_hearth; }
+          architecture { ceiling = open_truss; baseboard = trim; }
+          place bed { asset = f_double_bed; at = (2, 5, 4); facing = east; against = wall; }
+          place press { asset = f_wardrobe; at = (4, 5, 5); facing = north; against = wall; }
+          place light { asset = f_pendant; }
+          lighting { contact_ao_strength = 0.42; }
+        }
+      }
+      facade chamber.south {
+        window { at = 0b; size = (1b, 1b); y_offset = 1b; glass = pane; sill = ledge; }
+        window { at = 4b; size = (1b, 1b); y_offset = 1b; glass = pane; sill = ledge; }
+      }
+      facade chamber_win {
+        on = [chamber.east, chamber.west];
+        window { at = center; size = (1b, 1b); y_offset = 1b; glass = pane; sill = ledge; }
+      }
+    }
+    staircase {
+      in_room = kitchen; style = spiral; at = (5b, 3b); facing = east; y_from = 0b; y_to = 4b;
+      width = 1b; stair = stair_wood; rail = rail; headroom = 3b;
+    }
+    set { at = (4b, 5b, 2b); block = rail; }
+    set { at = (4b, 5b, 3b); block = rail; }
+    set { at = (5b, 5b, 3b); block = rail; }
+    roof {
+      on = chamber; style = gable; axis = x; pitch = standard; overhang = 1b;
+      stair = shingle; trim = trim; ridge = ridge; gable = wall; under_eave = true;
+      chimney { room = kitchen; corner = nw; offset = (-1b, 1b); width = 1b; rise = 1b; block = flue; cap = true; }
+      chimney { room = kitchen; corner = nw; offset = (-1b, 2b); width = 1b; rise = 1b; block = flue; cap = true; }
+    }
+    anchor entrance : std.entry { room = kitchen; wall = south; normal = south; pool = "ashfox:streets"; target = "road_join"; }
+  }
+}

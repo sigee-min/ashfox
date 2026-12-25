@@ -145,6 +145,31 @@ const audit = ({ name, path, source }: (typeof furniture)[number]) => {
     .hardGates.filter((g) => !g.passed)
     .map((g) => name + ' ' + g.message);
 };
+// A std building is what a user's structure places: compiling it runs the stair, support,
+// clearance and seating gates, and every building keeps two floors joined by one stair.
+const checkBuilding = (spec: string) => {
+  const kit = spec
+    .split('/')
+    .at(-1)!
+    .replace(/(^|_)([a-z])/gu, (_, __, letter: string) => letter.toUpperCase());
+  const path = 'assets/structures/plot.ashfox';
+  const source = `ashfox 1 structure plot {
+  import "${spec}" as kit;
+  size = (13b, 26b, 12b);
+  place kit.${kit} { at = (0b, 0b, 0b); }
+}`;
+  const config = buildStandaloneWorkspace({
+    entries: [{ name: 'plot', path }],
+    filePaths: [path],
+  });
+  const result = compileDirectoryWorkspace(config.configJson, [{ path, source }], library);
+  assert.ok(result.ok, result.ok ? '' : spec + JSON.stringify(result.diagnostics));
+  const product = result.products[0];
+  assert.ok(product?.kind === 'structure');
+  const { rooms, stairs } = product.structure.grid;
+  assert.equal(new Set(rooms.map((room) => room.from[1])).size, 2, spec);
+  assert.equal(stairs?.length, 1, spec);
+};
 export const checkLibrary = (full: boolean) => {
   const specs = full
     ? [...modules.keys()]
@@ -156,6 +181,11 @@ export const checkLibrary = (full: boolean) => {
       ];
   for (const spec of specs) checkClosure(spec);
   if (!full) checkHall();
+  const buildings = [...library.keys()].filter((spec) =>
+    spec.startsWith('std/structure/buildings/'),
+  );
+  assert.equal(buildings.length, 9);
+  for (const spec of full ? buildings : buildings.slice(0, 1)) checkBuilding(spec);
   const models = full ? furniture : [furniture[0]!, furniture.at(-1)!];
   assert.ok(new Set(models).size >= 2);
   assert.deepEqual(models.flatMap(audit), []);

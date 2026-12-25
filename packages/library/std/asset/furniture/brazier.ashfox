@@ -1,19 +1,41 @@
 ashfox 1
 model brazier {
-  import "std/asset/furniture/frame" as frame;
+  import "std/model/motion/brazier_flame" as fire;
+  import "std/core/palette/element" as element;
   import "std/asset/furniture/work_finishes" as finishes;
 
-  traits { tags = [brazier, hearth]; access = [north]; activities = [warm]; contact = metal; }
+  traits { tags = [brazier, hearth]; access = [north]; activities = [warm]; contact = metal; exhaust = true; }
   anchor use_point : std.station { at = (0u, 10u, 0u); facing = north; station_kind = "warm"; }
-  anchor glow : std.toggle_light { at = (0u, 10u, 0u); emission = hearth; intensity = 68; radius = 15; default_on = true; }
-  export skeleton BrazierFrame : frame.FurnitureRig {
-    bind root { parent_origin = (0u, 0u, 0u); }
+  // 2200 K, linear (1, 0.314, 0.028); 60 cd: coal and wood fire in a pan
+  anchor glow : std.toggle_light { at = (0u, 11u, 0u); emission = hearth; color = "#ff982f"; intensity = 60; radius = 12; default_on = true; }
+  surface FlameGlow {
+    material = opaque;
+    texture flame {
+      render_mode = emissive;
+      density = 2; background = edge; background_alpha = 255;
+      palette {
+        core = ramp(element.FlamePalette.ember_core, emissive);
+        mid = ramp(element.FlamePalette.flame_mid, emissive);
+        edge = ramp(element.FlamePalette.flame_edge, emissive);
+      }
+      chart ember { layout = box; fill = edge; pattern blotch { paint = mid; scale = (2, 2, 2); density = 0.4; } }
+      chart tall_base { layout = box; fill = core; pattern gradient { to = mid; axis = y; space = local; soft = 0.5; } }
+      chart tall_mid { layout = box; fill = mid; pattern gradient { to = edge; axis = y; space = local; soft = 0.5; } }
+      chart tall_tip { layout = box; fill = mid; pattern gradient { to = edge; axis = y; space = local; soft = 0.5; } }
+      chart left_base { layout = box; fill = core; pattern gradient { to = mid; axis = y; space = local; soft = 0.5; } }
+      chart left_tip { layout = box; fill = mid; pattern gradient { to = edge; axis = y; space = local; soft = 0.5; } }
+      chart right_base { layout = box; fill = core; pattern gradient { to = mid; axis = y; space = local; soft = 0.5; } }
+      chart right_tip { layout = box; fill = mid; pattern gradient { to = edge; axis = y; space = local; soft = 0.5; } }
+    }
   }
   component Brazier {
-    requires rig rigging : frame.FurnitureRig;
+    requires rig rigging : fire.BrazierRig;
     requires surface skin : finishes.ChandelierFinish;
-    requires surface glow : frame.Lamplight;
+    requires surface glow : FlameGlow;
     bind bone root to rigging.root;
+    bind bone tongue_l to rigging.tongue_l;
+    bind bone tongue_c to rigging.tongue_c;
+    bind bone tongue_r to rigging.tongue_r;
     geometry {
       bone root {
         cube leftFront { at = (-5u, 0u, -5u); size = (2u, 6u, 2u); surface = skin.worn_steel1; }
@@ -21,11 +43,25 @@ model brazier {
         cube rightFront { at = (3u, 0u, -5u); size = (2u, 6u, 2u); surface = skin.worn_steel1; }
         cube rightRear { at = (3u, 0u, 3u); size = (2u, 6u, 2u); surface = skin.worn_steel1; }
         cube pan { at = (-6u, 6u, -6u); size = (12u, 2u, 12u); surface = skin.brass1; }
-        cube fire { at = (-4u, 8u, -4u); size = (8u, 4u, 8u); surface = glow.core; }
+        cube embers { at = (-5u, 8u, -5u); size = (10u, 1u, 10u); surface = glow.ember; }
+      }
+      bone tongue_l {
+        cube l_base { at = (-4u, 9u, -1u); size = (2u, 3u, 3u); surface = glow.left_base; }
+        cube l_tip { at = (-4u, 12u, 0u); size = (1u, 1u, 1u); surface = glow.left_tip; }
+      }
+      bone tongue_c {
+        cube c_base { at = (-2u, 9u, -2u); size = (4u, 4u, 4u); surface = glow.tall_base; }
+        cube c_mid { at = (-1u, 13u, -1u); size = (3u, 3u, 2u); surface = glow.tall_mid; }
+        cube c_tip { at = (0u, 16u, -1u); size = (1u, 2u, 1u); surface = glow.tall_tip; }
+      }
+      bone tongue_r {
+        cube r_base { at = (2u, 9u, -2u); size = (2u, 2u, 3u); surface = glow.right_base; }
+        cube r_tip { at = (3u, 11u, -1u); size = (1u, 1u, 1u); surface = glow.right_tip; }
       }
     }
   }
   settings { density = 16; forward = north; profile = prop; }
-  skeleton = BrazierFrame;
-  use body : Brazier { rigging = frame.FurnitureRig; skin = finishes.ChandelierFinish; glow = frame.Lamplight; }
+  motions = [fire.burn];
+  skeleton = fire.BrazierFrame;
+  use body : Brazier { rigging = fire.BrazierRig; skin = finishes.ChandelierFinish; glow = FlameGlow; }
 }

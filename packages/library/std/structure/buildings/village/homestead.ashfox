@@ -1,0 +1,128 @@
+ashfox 1
+// Homestead: one wide farm kitchen under a family sleeping floor.
+module homestead {
+  import "std/structure/block/shapes" as shapes;
+  import "std/structure/block/solids" as solids;
+  import "std/structure/block/trees" as trees;
+  import "std/asset/furniture/barrel" as f_barrel;
+  import "std/asset/furniture/candle" as f_candle;
+  import "std/asset/furniture/double_bed" as f_double_bed;
+  import "std/asset/furniture/fireplace" as f_fireplace;
+  import "std/asset/furniture/linen_grain_sacks" as f_linen_grain_sacks;
+  import "std/asset/furniture/oak_chair" as f_oak_chair;
+  import "std/asset/furniture/oak_sconce" as f_oak_sconce;
+  import "std/asset/furniture/oak_trencher" as f_oak_trencher;
+  import "std/asset/furniture/pendant" as f_pendant;
+  import "std/asset/furniture/scored_loaf" as f_scored_loaf;
+  import "std/asset/furniture/single_bed" as f_single_bed;
+  import "std/asset/furniture/spice_shelf" as f_spice_shelf;
+  import "std/asset/furniture/spruce_dining_table" as f_spruce_dining_table;
+  import "std/asset/furniture/wardrobe" as f_wardrobe;
+  import "std/asset/furniture/washstand" as f_washstand;
+  import "std/asset/furniture/woodpile" as f_woodpile;
+  import "std/structure/block/lighting" as lighting;
+  import "std/structure/room/programs" as rooms;
+  palette {
+    stair_wood = shapes.block_spruce_stairs; rail = shapes.block_spruce_fence;
+    flue = solids.block_cobblestone;
+    base = mix(solids.block_cobblestone * 75%, solids.block_mossy_cobblestone * 25%);
+    wall = solids.block_white_terracotta;
+    boards = solids.block_oak_planks;
+    post = trees.block_dark_oak_log(axis = y);
+    beam = trees.block_dark_oak_log(axis = x);
+    pane = shapes.block_glass_pane;
+    ledge = shapes.block_spruce_slab(type = top);
+    door = shapes.block_spruce_door(facing = north, half = lower, hinge = left, open = false);
+    thatch = shapes.block_birch_stairs;
+    thatch_ridge = solids.block_hay_block;
+    trim = shapes.block_oak_stairs;
+    lamp = lighting.block_lantern(hanging = false);
+    step = shapes.block_cobblestone_stairs(facing = north, half = bottom);
+  }
+
+  // 13 x 24 x 12 blocks, street door on the south wall.
+  export prefab Homestead {
+    floor ground {
+      at = 0b; height = 5b;
+      room farm_kitchen {
+        from = (2b, 2b); size = (9b, 7b); kind = living;
+        plinth = base; wall = wall; floor = boards; ceiling = boards; frame = post;
+        program = rooms.Hearthroom;
+        interior {
+          dna { arch = rustic; mood = warm_hearth; }
+          architecture { baseboard = trim; }
+          place hearth { asset = f_fireplace; at = (9, 1, 6); facing = west; against = wall; }
+          place fireside { asset = f_oak_chair; at = (9, 1, 4); facing = south; }
+          place table { asset = f_spruce_dining_table; at = (6, 1, 6); facing = north; }
+          place head { asset = f_oak_chair; at = (7, 1, 5); facing = north; }
+          scatter loaf { query = { all = [bread]; }; on = table; count = 1; }
+          scatter trencher { query = { all = [plate]; }; on = table; count = 1; }
+          scatter table_candle { query = { all = [candle]; }; on = table; count = 1; }
+          place sacks { asset = f_linen_grain_sacks; at = (4, 1, 7); facing = north; }
+          place cask { asset = f_barrel; at = (9, 1, 3); facing = west; }
+          place wood { asset = f_woodpile; at = (9, 1, 7); facing = west; }
+          place spices { asset = f_spice_shelf; at = (3, 3, 6); facing = east; }
+          place wall_lamp { asset = f_oak_sconce; at = (4, 3, 7); facing = north; }
+          place light { asset = f_pendant; }
+          lighting { contact_ao_strength = 0.42; }
+        }
+      }
+      facade farm_kitchen.south {
+        door {
+          at = center; size = (1b, 2b); block = door; hinge = left; frame = post; lintel = beam;
+          porch { depth = 1; floor = base; pillars = post; lamps = lamp; steps = step; }
+        }
+        window { at = 0b; size = (1b, 2b); y_offset = 1b; glass = pane; sill = ledge; }
+        window { at = 6b; size = (1b, 2b); y_offset = 1b; glass = pane; sill = ledge; }
+      }
+      facade farm_kitchen.north {
+        window { at = 4b; size = (3b, 2b); y_offset = 1b; glass = pane; sill = ledge; }
+      }
+      facade farm_kitchen.east {
+        window { at = 0b; size = (2b, 2b); y_offset = 1b; glass = pane; sill = ledge; }
+      }
+    }
+    floor upper {
+      at = 5b; height = 4b;
+      room family {
+        from = (2b, 2b); size = (9b, 7b); kind = bedroom;
+        wall = wall; floor = boards; ceiling = boards; frame = post;
+        program = rooms.Bedroom;
+        interior {
+          dna { arch = rustic; mood = warm_hearth; }
+          architecture { ceiling = open_truss; baseboard = trim; }
+          place parents { asset = f_double_bed; at = (5, 6, 6); facing = north; against = wall; }
+          place child { asset = f_single_bed; at = (9, 6, 6); facing = north; against = wall; }
+          place press { asset = f_wardrobe; at = (7, 6, 7); facing = north; against = wall; }
+          place wash { asset = f_washstand; at = (9, 6, 3); facing = south; }
+          place light { asset = f_pendant; }
+          place night_lamp { asset = f_oak_sconce; at = (9, 8, 4); facing = west; }
+          lighting { contact_ao_strength = 0.42; }
+        }
+      }
+      facade family.south {
+        window { at = 0b; size = (1b, 2b); y_offset = 1b; glass = pane; sill = ledge; }
+        window { at = 6b; size = (1b, 2b); y_offset = 1b; glass = pane; sill = ledge; }
+      }
+      facade family_win {
+        on = [family.east, family.north, family.west];
+        window { at = center; size = (1b, 1b); y_offset = 1b; glass = pane; sill = ledge; }
+      }
+    }
+    staircase {
+      in_room = farm_kitchen; style = l_turn; at = (3b, 5b); facing = north; y_from = 0b; y_to = 5b;
+      width = 1b; stair = stair_wood; landing = boards; rail = rail; headroom = 3b;
+    }
+    set { at = (3b, 6b, 5b); block = rail; }
+    set { at = (4b, 6b, 4b); block = rail; }
+    set { at = (5b, 6b, 4b); block = rail; }
+    set { at = (6b, 6b, 4b); block = rail; }
+    roof {
+      on = family; style = gable; axis = z; pitch = standard; overhang = 1b;
+      stair = thatch; trim = trim; ridge = thatch_ridge; gable = wall; under_eave = true;
+      chimney { room = farm_kitchen; corner = nw; offset = (7b, 3b); width = 1b; rise = 1b; block = flue; cap = true; }
+      chimney { room = farm_kitchen; corner = nw; offset = (7b, 4b); width = 1b; rise = 1b; block = flue; cap = true; }
+    }
+    anchor entrance : std.entry { room = farm_kitchen; wall = south; normal = south; pool = "ashfox:streets"; target = "road_join"; }
+  }
+}

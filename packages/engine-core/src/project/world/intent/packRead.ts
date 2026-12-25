@@ -115,10 +115,10 @@ const OUTWARD: Readonly<Record<string, CardinalDir>> = deepFreeze({
   west: { dx: -1, dz: 0 },
 });
 
-const doorPorts = ({ openings }: WorldSolvedStructure): WorldExteriorPort[] =>
-  openings
+const doorPorts = ({ openings }: WorldSolvedStructure): WorldExteriorPort[] => {
+  const doors = openings
     .filter((opening) => opening.kind === 'door')
-    .map(({ room, wall, from, to, connectsRooms }, index) => {
+    .map<WorldExteriorPort>(({ room, wall, from, to, connectsRooms }, index) => {
       const outward = OUTWARD[wall]!;
       // The width runs along (-dz, dx), so the cell is the end where that run starts.
       const x = outward.dz > 0 ? to[0] : from[0];
@@ -132,6 +132,11 @@ const doorPorts = ({ openings }: WorldSolvedStructure): WorldExteriorPort[] =>
         exterior: !connectsRooms,
       };
     });
+  // Keep the entrance storey, including stepped thresholds. The regional walk still
+  // has to reach the ground even when the lowest door is itself above the street.
+  const lintel = Math.min(...doors.filter((d) => d.exterior).map((d) => d.cell[1] + d.heightTicks));
+  return doors.filter((door) => !door.exterior || door.cell[1] < lintel);
+};
 
 /** "export surface name : type" is a design of an asset module, not an export of a pack. */
 const startsOwnExport = (tokens: readonly ProgramToken[], at: number): boolean =>

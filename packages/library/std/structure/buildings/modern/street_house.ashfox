@@ -1,0 +1,100 @@
+ashfox 1
+// Modern street house: an open lounge behind glass, one quiet bedroom above.
+module street_house {
+  import "std/structure/block/shapes" as shapes;
+  import "std/structure/block/solids" as solids;
+  import "std/structure/block/trees" as trees;
+  import "std/asset/furniture/birch_planter" as f_birch_planter;
+  import "std/asset/furniture/counter" as f_counter;
+  import "std/asset/furniture/potted_bonsai" as f_potted_bonsai;
+  import "std/asset/furniture/tap_stool" as f_tap_stool;
+  import "std/asset/furniture/double_bed" as f_double_bed;
+  import "std/asset/furniture/oak_sconce" as f_oak_sconce;
+  import "std/asset/furniture/parlor_sofa" as f_parlor_sofa;
+  import "std/asset/furniture/pendant" as f_pendant;
+  import "std/asset/furniture/wardrobe" as f_wardrobe;
+  import "std/structure/room/programs" as rooms;
+  palette {
+    stair_wood = shapes.block_birch_stairs; rail = shapes.block_birch_fence;
+    accent = solids.block_cyan_concrete;
+    greenery = trees.block_shrub_leaves;
+    base = solids.block_gray_concrete;
+    wall = solids.block_white_concrete;
+    boards = solids.block_birch_planks;
+    post = solids.block_light_gray_concrete;
+    pane = shapes.block_glass_pane;
+    ledge = shapes.block_smooth_stone_slab(type = top);
+    door = shapes.block_iron_door(facing = north, half = lower, hinge = left, open = false);
+    coping = shapes.block_smooth_stone_slab(type = bottom);
+    trim = solids.block_gray_concrete;
+  }
+
+  // 9 x 14 x 9 blocks, street door on the south wall.
+  export prefab StreetHouse {
+    floor ground {
+      at = 0b; height = 4b;
+      room lounge {
+        from = (1b, 1b); size = (7b, 6b); kind = living;
+        plinth = base; wall = wall; floor = boards; ceiling = boards; frame = post;
+        interior {
+          dna { arch = modern; mood = minimal_bright; }
+          architecture { baseboard = trim; molding = none; }
+          place counter { asset = f_counter; at = (3, 1, 3); facing = west; }
+          place stool { asset = f_tap_stool; at = (3, 1, 5); facing = north; }
+          scatter counter_plant { query = { all = [desk_planter]; }; on = counter; count = 1; }
+          place sofa { asset = f_parlor_sofa; at = (5, 1, 5); facing = north; }
+          scatter bonsai { query = { all = [bonsai_dish]; }; on = counter; count = 1; }
+          place wall_lamp { asset = f_oak_sconce; at = (2, 3, 2); facing = east; }
+          place ceiling_light { asset = f_pendant; }
+          lighting { contact_ao_strength = 0.42; }
+        }
+      }
+      facade lounge.south {
+        door {
+          at = center; size = (1b, 2b); block = door; hinge = left; }
+        window { at = 0b; size = (2b, 2b); y_offset = 1b; glass = pane; sill = ledge; }
+        window { at = 3b; size = (2b, 2b); y_offset = 1b; glass = pane; sill = ledge; }
+      }
+      facade lounge_back {
+        on = [lounge.north];
+        window { at = center; size = (3b, 2b); y_offset = 1b; glass = pane; sill = ledge; }
+      }
+    }
+    floor upper {
+      at = 4b; height = 4b;
+      room bedroom {
+        from = (1b, 1b); size = (7b, 6b); kind = bedroom;
+        wall = wall; floor = boards; ceiling = boards; frame = post;
+        program = rooms.Bedroom;
+        interior {
+          dna { arch = modern; mood = minimal_bright; }
+          architecture { ceiling = open_truss; baseboard = trim; molding = none; }
+          place bed { asset = f_double_bed; at = (2, 5, 2); facing = south; against = wall; }
+          place press { asset = f_wardrobe; at = (2, 5, 4); facing = east; against = wall; }
+          place light { asset = f_pendant; }
+          lighting { contact_ao_strength = 0.42; }
+        }
+      }
+      facade bedroom.south {
+        window { at = 0b; size = (5b, 3b); y_offset = 0b; glass = pane; }
+      }
+      facade bedroom_side {
+        on = [bedroom.north, bedroom.east];
+        window { at = center; size = (1b, 2b); y_offset = 1b; glass = pane; sill = ledge; }
+      }
+    }
+    staircase {
+      in_room = lounge; style = spiral; at = (5b, 3b); facing = east; y_from = 0b; y_to = 4b;
+      width = 1b; stair = stair_wood; rail = rail; headroom = 3b;
+    }
+    set { at = (4b, 5b, 2b); block = rail; }
+    set { at = (4b, 5b, 3b); block = rail; }
+    set { at = (5b, 5b, 3b); block = rail; }
+    // The street face carries the colour: a floor band and two planters by the door.
+    box { from = (1b, 4b, 6b); to = (7b, 4b, 6b); block = accent; }
+    set { at = (2b, 1b, 7b); block = greenery; }
+    set { at = (6b, 1b, 7b); block = greenery; }
+    roof { on = bedroom; style = flat_parapet; axis = x; overhang = 0b; stair = coping; trim = trim; ridge = coping; gable = wall; }
+    anchor entrance : std.entry { room = lounge; wall = south; normal = south; pool = "ashfox:streets"; target = "road_join"; }
+  }
+}

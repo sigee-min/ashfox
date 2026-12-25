@@ -1,0 +1,106 @@
+ashfox 1
+// Slate row house: a scribe's desk by the north window, the hearth beside it, the bedchamber above.
+module slate_row_house {
+  import "std/structure/block/shapes" as shapes;
+  import "std/structure/block/solids" as solids;
+  import "std/structure/block/trees" as trees;
+  import "std/asset/furniture/double_bed" as f_double_bed;
+  import "std/asset/furniture/fireplace" as f_fireplace;
+  import "std/asset/furniture/framed_painting" as f_framed_painting;
+  import "std/asset/furniture/oak_sconce" as f_oak_sconce;
+  import "std/asset/furniture/open_ledger" as f_open_ledger;
+  import "std/asset/furniture/pendant" as f_pendant;
+  import "std/asset/furniture/quill_and_ink" as f_quill_and_ink;
+  import "std/asset/furniture/tap_stool" as f_tap_stool;
+  import "std/asset/furniture/wardrobe" as f_wardrobe;
+  import "std/asset/furniture/washstand" as f_washstand;
+  import "std/asset/furniture/writing_desk" as f_writing_desk;
+  import "std/structure/room/programs" as rooms;
+  palette {
+    stair_wood = shapes.block_spruce_stairs; rail = shapes.block_spruce_fence;
+    flue = solids.block_cobblestone;
+    base = mix(solids.block_cobblestone * 60%, solids.block_andesite * 40%);
+    wall = solids.block_calcite;
+    boards = solids.block_oak_planks;
+    post = trees.block_spruce_log(axis = y);
+    pane = shapes.block_glass_pane;
+    ledge = shapes.block_spruce_slab(type = top);
+    door = shapes.block_spruce_door(facing = north, half = lower, hinge = right, open = false);
+    slate = shapes.block_deepslate_tile_stairs;
+    trim = shapes.block_spruce_stairs;
+    ridge = shapes.block_deepslate_tile_slab(type = bottom);
+  }
+
+  // 9 x 21 x 9 blocks, street door on the south wall.
+  export prefab SlateRowHouse {
+    floor ground {
+      at = 0b; height = 4b;
+      room study {
+        from = (1b, 1b); size = (7b, 6b); kind = living;
+        plinth = base; wall = wall; floor = boards; ceiling = boards; frame = post;
+        interior {
+          dna { arch = nordic; mood = warm_hearth; }
+          architecture { ceiling = beamed; baseboard = trim; }
+          place hearth { asset = f_fireplace; at = (6, 1, 4); facing = west; against = wall; }
+          place desk { asset = f_writing_desk; at = (5, 1, 2); facing = west; }
+          place stool { asset = f_tap_stool; at = (4, 1, 2); facing = east; }
+          scatter quill { query = { all = [parchment]; }; on = desk; count = 1; }
+          scatter ledger { query = { all = [ledger_coins]; }; on = desk; count = 1; }
+          place picture { asset = f_framed_painting; at = (4, 3, 2); facing = south; }
+          place wall_lamp { asset = f_oak_sconce; at = (4, 3, 5); facing = north; }
+          lighting { contact_ao_strength = 0.42; }
+        }
+      }
+      facade study.south {
+        door {
+          at = center; size = (1b, 2b); block = door; hinge = right; frame = post; }
+        window { at = 0b; size = (1b, 2b); y_offset = 1b; glass = pane; sill = ledge; }
+      }
+      facade study_back {
+        on = [study.north];
+        window { at = center; size = (3b, 1b); y_offset = 1b; glass = pane; sill = ledge; }
+      }
+    }
+    floor upper {
+      at = 4b; height = 4b;
+      room chamber {
+        from = (1b, 1b); size = (7b, 6b); kind = bedroom;
+        wall = wall; floor = boards; ceiling = boards; frame = post;
+        program = rooms.Bedroom;
+        interior {
+          dna { arch = nordic; mood = warm_hearth; }
+          architecture { ceiling = open_truss; baseboard = trim; }
+          place bed { asset = f_double_bed; at = (5, 5, 4); facing = north; against = wall; }
+          place press { asset = f_wardrobe; at = (5, 5, 2); facing = south; against = wall; }
+          place wash { asset = f_washstand; at = (6, 5, 3); facing = west; }
+          place light { asset = f_pendant; }
+          lighting { contact_ao_strength = 0.42; }
+        }
+      }
+      facade chamber.south {
+        window { at = 0b; size = (2b, 2b); y_offset = 1b; glass = pane; sill = ledge; }
+        window { at = 3b; size = (2b, 2b); y_offset = 1b; glass = pane; sill = ledge; }
+      }
+      facade chamber_back {
+        on = [chamber.north];
+        window { at = center; size = (1b, 2b); y_offset = 1b; glass = pane; sill = ledge; }
+      }
+    }
+    staircase {
+      in_room = study; style = spiral; at = (3b, 3b); facing = west; y_from = 0b; y_to = 4b;
+      width = 1b; stair = stair_wood; rail = rail; headroom = 3b;
+    }
+    set { at = (2b, 5b, 5b); block = rail; }
+    set { at = (3b, 5b, 5b); block = rail; }
+    set { at = (4b, 5b, 5b); block = rail; }
+    set { at = (4b, 5b, 4b); block = rail; }
+    set { at = (3b, 5b, 3b); block = rail; }
+    roof {
+      on = chamber; style = gable; axis = x; pitch = standard; overhang = 0b;
+      stair = slate; trim = trim; ridge = ridge; gable = wall; under_eave = true;
+      chimney { room = study; corner = nw; offset = (5b, 2b); width = 1b; rise = 1b; block = flue; cap = true; }
+      chimney { room = study; corner = nw; offset = (5b, 3b); width = 1b; rise = 1b; block = flue; cap = true; }
+    }
+    anchor entrance : std.entry { room = study; wall = south; normal = south; pool = "ashfox:streets"; target = "road_join"; }
+  }
+}

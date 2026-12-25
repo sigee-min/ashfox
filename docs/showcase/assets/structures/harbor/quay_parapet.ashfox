@@ -5,9 +5,11 @@ structure quay_parapet {
   import "std/structure/block/solids" as solids;
   import "std/structure/block/trees" as trees;
   import "std/structure/surface/materials" as styles;
-  import "std/asset/furniture/cabinet" as f_cabinet;
+  import "std/asset/furniture/balance_scales" as f_scales;
+  import "std/asset/furniture/open_ledger" as f_ledger;
   import "std/asset/furniture/pendant" as f_pendant;
-  import "std/asset/furniture/shelving" as f_shelving;
+  import "std/asset/furniture/tap_stool" as f_stool;
+  import "std/asset/furniture/writing_desk" as f_desk;
   import "std/structure/room/programs" as rooms;
   seed = 1416; density = 2; traits { tags = [quay, coastal]; }
   style = styles.RusticInterior;
@@ -37,11 +39,13 @@ structure quay_parapet {
     room booth {
       from = (1b, 1b); size = (5b, 5b); kind = quay;
       plinth = base; wall = brick; floor = boards; ceiling = boards; frame = post;
-      program = rooms.Storage;
+      program = rooms.CommandPost;
       interior {
         dna { arch = rustic; mood = warm_hearth; }
-        place rack { asset = f_cabinet; at = (2, 1, 2); facing = east; }
-        place logs { asset = f_shelving; at = (4, 1, 2); facing = west; }
+        place desk { asset = f_desk; at = (2, 1, 2); facing = south; }
+        place stool { asset = f_stool; at = (2, 1, 3); facing = north; }
+        scatter ledger { query = { all = [ledger]; }; on = desk; count = 1; }
+        scatter scales { query = { all = [scales]; }; on = desk; count = 1; }
         place light { asset = f_pendant; }
         lighting { contact_ao_strength = 0.42; }
       }

@@ -1,28 +1,49 @@
 ashfox 1
 model oak_sconce {
-  import "std/asset/furniture/frame" as frame;
+  import "std/model/motion/lamp_flame" as fire;
+  import "std/core/palette/element" as element;
   import "std/asset/furniture/work_finishes" as finishes;
 
   traits { tags = [sconce, light]; access = [north]; activities = [illuminate]; contact = metal; mount = wall; }
-  anchor glow : std.toggle_light { at = (0u, 5u, 0u); default_on = true; }
-  export skeleton OakSconceFrame : frame.FurnitureRig {
-    bind root { parent_origin = (0u, 0u, 0u); }
+  // 2700 K, linear (1, 0.423, 0.100); 10 cd: oil wall lamp
+  anchor glow : std.toggle_light { at = (0u, 5u, 0u); emission = lantern; color = "#ffae59"; intensity = 10; radius = 9; default_on = true; }
+  surface FlameGlow {
+    material = opaque;
+    texture flame {
+      render_mode = emissive;
+      density = 2; background = edge; background_alpha = 255;
+      palette {
+        core = ramp(element.FlamePalette.ember_core, emissive);
+        mid = ramp(element.FlamePalette.flame_mid, emissive);
+        edge = ramp(element.FlamePalette.flame_edge, emissive);
+      }
+      chart flame_body { layout = box; fill = core; pattern gradient { to = mid; axis = y; space = local; soft = 0.5; } }
+      chart flame_tip { layout = box; fill = mid; pattern gradient { to = edge; axis = y; space = local; soft = 0.5; } }
+    }
   }
   component OakSconce {
-    requires rig rigging : frame.FurnitureRig;
+    requires rig rigging : fire.LampRig;
     requires surface skin : finishes.OakSconceFinish;
-    requires surface glow : frame.Lamplight;
+    requires surface glow : FlameGlow;
     bind bone root to rigging.root;
+    bind bone flame to rigging.flame;
+    bind bone tip to rigging.tip;
     geometry {
       bone root {
         cube base { at = (-3u, 0u, -3u); size = (6u, 2u, 6u); surface = skin.brass1; }
-        cube light { at = (-2u, 2u, -2u); size = (4u, 6u, 4u); surface = glow.core; }
         cube hood { at = (-3u, 8u, -3u); size = (6u, 2u, 6u); surface = skin.basalt1; }
         cube plate { at = (-2u, 0u, 3u); size = (4u, 10u, 2u); surface = skin.oak1; }
+      }
+      bone flame {
+        cube flame_base { at = (-2u, 2u, -2u); size = (3u, 3u, 3u); surface = glow.flame_body; }
+      }
+      bone tip {
+        cube flame_top { at = (-1u, 5u, -1u); size = (1u, 2u, 1u); surface = glow.flame_tip; }
       }
     }
   }
   settings { density = 16; forward = north; profile = prop; }
-  skeleton = OakSconceFrame;
-  use body : OakSconce { rigging = frame.FurnitureRig; skin = finishes.OakSconceFinish; glow = frame.Lamplight; }
+  motions = [fire.burn];
+  skeleton = fire.LampFrame;
+  use body : OakSconce { rigging = fire.LampRig; skin = finishes.OakSconceFinish; glow = FlameGlow; }
 }

@@ -1,27 +1,50 @@
 ashfox 1
 model coal_brazier {
-  import "std/asset/furniture/frame" as frame;
+  import "std/model/motion/coal_brazier_flame" as fire;
+  import "std/core/palette/element" as element;
   import "std/asset/furniture/decor_finishes" as finishes;
 
   traits { tags = [incense_brazier, brazier, light]; access = [north]; activities = [illuminate]; contact = metal; mount = surface; }
-  anchor glow : std.toggle_light { at = (0u, 3u, 0u); emission = hearth; intensity = 68; radius = 15; default_on = true; }
-  export skeleton CoalBrazierFrame : frame.FurnitureRig {
-    bind root { parent_origin = (0u, 0u, 0u); }
+  // 2200 K, linear (1, 0.314, 0.028); 1 cd: a few coals in a hand-sized burner
+  anchor glow : std.toggle_light { at = (0u, 4u, 0u); emission = hearth; color = "#ff982f"; intensity = 1; radius = 4; default_on = true; }
+  surface FlameGlow {
+    material = opaque;
+    texture flame {
+      render_mode = emissive;
+      density = 2; background = edge; background_alpha = 255;
+      palette {
+        core = ramp(element.FlamePalette.ember_core, emissive);
+        mid = ramp(element.FlamePalette.flame_mid, emissive);
+        edge = ramp(element.FlamePalette.flame_edge, emissive);
+      }
+      chart flame_body { layout = box; fill = core; pattern gradient { to = mid; axis = y; space = local; soft = 0.5; } }
+      chart flame_tip { layout = box; fill = mid; pattern gradient { to = edge; axis = y; space = local; soft = 0.5; } }
+      chart ember { layout = box; fill = edge; pattern blotch { paint = mid; scale = (2, 2, 2); density = 0.4; } }
+    }
   }
   component CoalBrazier {
-    requires rig rigging : frame.FurnitureRig;
+    requires rig rigging : fire.CoalBrazierRig;
     requires surface skin : finishes.CoalBrazierFinish;
-    requires surface glow : frame.Lamplight;
+    requires surface glow : FlameGlow;
     bind bone root to rigging.root;
+    bind bone flame to rigging.flame;
+    bind bone tip to rigging.tip;
     geometry {
       bone root {
         cube leg { at = (-1u, 0u, -1u); size = (2u, 1u, 2u); surface = skin.brass1; }
         cube pot { at = (-2u, 1u, -2u); size = (4u, 2u, 4u); surface = skin.basalt1; }
-        cube coal { at = (-1u, 3u, -1u); size = (2u, 1u, 2u); surface = glow.core; }
+        cube coal { at = (-1.5u, 3u, -1.5u); size = (3u, 1u, 3u); surface = glow.ember; }
+      }
+      bone flame {
+        cube flame_base { at = (-1u, 4u, -1u); size = (2u, 1u, 2u); surface = glow.flame_body; }
+      }
+      bone tip {
+        cube flame_top { at = (-1u, 5u, 0u); size = (1u, 1u, 1u); surface = glow.flame_tip; }
       }
     }
   }
   settings { density = 16; forward = north; profile = prop; }
-  skeleton = CoalBrazierFrame;
-  use body : CoalBrazier { rigging = frame.FurnitureRig; skin = finishes.CoalBrazierFinish; glow = frame.Lamplight; }
+  motions = [fire.burn];
+  skeleton = fire.CoalBrazierFrame;
+  use body : CoalBrazier { rigging = fire.CoalBrazierRig; skin = finishes.CoalBrazierFinish; glow = FlameGlow; }
 }
