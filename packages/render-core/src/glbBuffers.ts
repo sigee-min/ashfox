@@ -43,7 +43,6 @@ interface InflightEntry {
   readonly waiters: Set<Waiter>;
   reservedBytes: number;
   sizeKnown: boolean;
-  released: boolean;
   finalizing: boolean;
 }
 
@@ -60,12 +59,6 @@ let inflightCount = 0;
 let unknownInflightCount = 0;
 let pumping = false;
 let pumpPending = false;
-
-class CapacityDeferredError extends Error {
-  constructor() {
-    super('GLB buffer capacity deferred');
-  }
-}
 
 const abortError = (): DOMException => new DOMException('Aborted', 'AbortError');
 const accountedBytes = (): number => totalCacheBytes + transientBytes + stagingBytes;
@@ -141,18 +134,6 @@ const tryReserveInflight = (
   return true;
 };
 
-const releaseReservation = (req: InflightEntry): void => {
-  if (req.released) return;
-  req.released = true;
-  stagingBytes -= req.reservedBytes;
-  req.reservedBytes = 0;
-  inflightCount -= 1;
-  if (!req.sizeKnown) {
-    req.sizeKnown = true;
-    unknownInflightCount -= 1;
-  }
-};
-
 const detachWaiter = (waiter: Waiter): void => {
   if (!waiter.onAbort) return;
   waiter.signal?.removeEventListener('abort', waiter.onAbort);
@@ -175,6 +156,12 @@ const settleResolve = (waiter: Waiter, lease: GlbBufferLease): void => {
 
 const removeSharedInflight = (req: InflightEntry): void => {
   if (req.shared && inflightFetches.get(req.key) === req) inflightFetches.delete(req.key);
+};
+
+const releaseInflight = (req: InflightEntry): void => {
+  removeSharedInflight(req);
+  setReservation(req, 0, true);
+  inflightCount -= 1;
 };
 
 const abortIfIdle = (req: InflightEntry): void => {
@@ -238,13 +225,6 @@ const attachWaiter = (
 };
 
 const storeEntry = (key: string, buffer: ArrayBuffer): CacheEntry => {
-  const prev = bufferCache.get(key);
-  if (prev) {
-    if (prev.holders > 0) return prev;
-    prev.cached = false;
-    totalCacheBytes -= prev.bytes;
-    bufferCache.delete(key);
-  }
   const bytes = buffer.byteLength;
   evictUnpinned(bytes, 1);
   if (bytes <= MAX_GLB_CACHE_BYTES && hasCapacity(bytes, 1)) {
@@ -278,62 +258,73 @@ const claimEntry = (entry: CacheEntry): GlbBufferLease => {
   return { buffer: entry.buffer, release };
 };
 
-const readWithProgress = async (
+const readResponse = async (
+  req: InflightEntry,
   response: Response,
-  declaredTotal: number,
-  signal: AbortSignal,
-  onProgress?: (p: number) => void,
-  onChunk?: (loaded: number, exact: boolean) => void,
-): Promise<ArrayBuffer> => {
-  if (!response.body) {
-    onProgress?.(0.5);
-    if (signal.aborted) throw abortError();
-    const buffer = await response.arrayBuffer();
-    if (signal.aborted) throw abortError();
-    onChunk?.(buffer.byteLength, true);
-    return buffer;
-  }
-  const reader = response.body.getReader();
-  const chunks: Uint8Array[] = [];
-  let loaded = 0;
-  let doneReading = false;
+): Promise<ArrayBuffer | void> => {
+  const { signal } = req.controller;
+  const reader = response.body?.getReader();
+  let unread = reader;
+  const cancel = (): void => {
+    void unread?.cancel().catch(() => {});
+    unread = undefined;
+  };
+  signal.addEventListener('abort', cancel, { once: true });
   try {
+    signal.throwIfAborted();
+    if (!response.ok) throw new Error(`Failed to fetch GLB (${response.status}): ${req.key}`);
+    const declared = parseContentLength(response);
+    if (declared > 0) {
+      if (!tryReserveInflight(req, declared, true)) return requeueRequest(req, declared, true);
+      pumpQueue();
+    }
+    if (!reader) {
+      notifyWaiters(req, 0.5);
+      signal.throwIfAborted();
+      return await response.arrayBuffer();
+    }
+    const chunks: Uint8Array[] = [];
+    let loaded = 0;
     while (true) {
       const { done, value } = await reader.read();
-      if (done) {
-        doneReading = true;
-        break;
-      }
-      if (signal.aborted) throw abortError();
+      signal.throwIfAborted();
+      if (done) break;
       loaded += value.byteLength;
-      onChunk?.(loaded, false);
-      chunks.push(value);
-      onProgress?.(declaredTotal > 0 ? Math.min(0.95, loaded / declaredTotal) : 0.5);
-      if (signal.aborted) throw abortError();
-    }
-    if (chunks.length === 1) {
-      const only = chunks[0]!;
-      if (
-        only.byteOffset === 0 &&
-        only.byteLength === only.buffer.byteLength &&
-        only.buffer instanceof ArrayBuffer
-      ) {
-        return only.buffer;
+      if (loaded > req.reservedBytes && !tryReserveInflight(req, loaded, req.sizeKnown)) {
+        return requeueRequest(req, loaded, false);
       }
+      chunks.push(value);
+      notifyWaiters(req, declared > 0 ? Math.min(0.95, loaded / declared) : 0.5);
     }
-    const merged = new Uint8Array(loaded);
-    let offset = 0;
-    for (let i = 0; i < chunks.length; i += 1) {
-      const chunk = chunks[i]!;
-      merged.set(chunk, offset);
-      offset += chunk.byteLength;
-      chunks[i] = new Uint8Array(0);
-    }
-    return merged.buffer;
+    unread = undefined;
+    return mergeChunks(chunks, loaded);
   } finally {
-    chunks.length = 0;
-    if (!doneReading) void reader.cancel().catch(() => {});
+    signal.removeEventListener('abort', cancel);
+    cancel();
+    reader?.releaseLock();
   }
+};
+
+const mergeChunks = (chunks: Uint8Array[], loaded: number): ArrayBuffer => {
+  if (chunks.length === 1) {
+    const only = chunks[0]!;
+    if (
+      only.byteOffset === 0 &&
+      only.byteLength === only.buffer.byteLength &&
+      only.buffer instanceof ArrayBuffer
+    ) {
+      return only.buffer;
+    }
+  }
+  const merged = new Uint8Array(loaded);
+  let offset = 0;
+  for (let i = 0; i < chunks.length; i += 1) {
+    const chunk = chunks[i]!;
+    merged.set(chunk, offset);
+    offset += chunk.byteLength;
+    chunks[i] = new Uint8Array(0);
+  }
+  return merged.buffer;
 };
 
 const drainLiveWaiters = (waiters: Set<Waiter>): Waiter[] => {
@@ -350,8 +341,7 @@ const drainLiveWaiters = (waiters: Set<Waiter>): Waiter[] => {
 };
 
 const requeueRequest = (req: InflightEntry, neededBytes: number, sizeKnown: boolean): void => {
-  removeSharedInflight(req);
-  releaseReservation(req);
+  releaseInflight(req);
   const live = drainLiveWaiters(req.waiters);
   req.waiters.clear();
   if (live.length === 0) return;
@@ -381,17 +371,13 @@ const requeueRequest = (req: InflightEntry, neededBytes: number, sizeKnown: bool
 };
 
 const finalizeSuccess = (req: InflightEntry, buffer: ArrayBuffer): void => {
-  const existing = req.shared ? bufferCache.get(req.key) : undefined;
-  if (!existing || existing.holders === 0) {
-    if (!tryReserveInflight(req, buffer.byteLength, true)) {
-      requeueRequest(req, buffer.byteLength, true);
-      return;
-    }
+  if (!tryReserveInflight(req, buffer.byteLength, true)) {
+    return requeueRequest(req, buffer.byteLength, true);
   }
   req.finalizing = true;
-  removeSharedInflight(req);
-  notifyWaiters(req, 1);
-  releaseReservation(req);
+  // Keep the request visible to same-key acquisitions during completion.
+  for (const waiter of req.waiters) notifyWaiter(waiter, 1);
+  releaseInflight(req);
   const live = drainLiveWaiters(req.waiters);
   req.waiters.clear();
   if (live.length === 0) return;
@@ -403,59 +389,23 @@ const finalizeSuccess = (req: InflightEntry, buffer: ArrayBuffer): void => {
 
 const finalizeFailure = (req: InflightEntry, err: unknown): void => {
   req.finalizing = true;
-  removeSharedInflight(req);
-  releaseReservation(req);
+  releaseInflight(req);
   const waiters = [...req.waiters];
   req.waiters.clear();
   for (const w of waiters) settleReject(w, w.signal?.aborted ? abortError() : err);
-};
-
-const negotiateResponseSize = (req: InflightEntry, response: Response): number | null => {
-  const declared = parseContentLength(response);
-  if (declared <= 0 || declared <= req.reservedBytes) return declared;
-  if (!tryReserveInflight(req, declared, true)) return null;
-  pumpQueue();
-  return declared;
 };
 
 const runInflight = async (req: InflightEntry): Promise<void> => {
   try {
     const { fetchFn } = req;
     const response = await fetchFn(req.key, { signal: req.controller.signal });
-    if (req.controller.signal.aborted || req.waiters.size === 0) {
-      void response.body?.cancel().catch(() => {});
-      throw abortError();
-    }
-    if (!response.ok) throw new Error(`Failed to fetch GLB (${response.status}): ${req.key}`);
-    const declared = negotiateResponseSize(req, response);
-    if (declared === null) {
-      void response.body?.cancel().catch(() => {});
-      requeueRequest(req, parseContentLength(response), true);
-      return;
-    }
-    const progress = (p: number): void => notifyWaiters(req, p);
-    const onChunk = (loaded: number, exact: boolean): void => {
-      if (loaded <= req.reservedBytes) return;
-      if (!tryReserveInflight(req, loaded, exact || req.sizeKnown)) {
-        requeueRequest(req, loaded, exact);
-        throw new CapacityDeferredError();
-      }
-    };
-    const buffer = await readWithProgress(
-      response,
-      declared,
-      req.controller.signal,
-      progress,
-      onChunk,
-    );
-    if (req.controller.signal.aborted || req.waiters.size === 0) throw abortError();
+    const buffer = await readResponse(req, response);
+    if (!buffer) return;
+    req.controller.signal.throwIfAborted();
     finalizeSuccess(req, buffer);
   } catch (err) {
-    if (err instanceof CapacityDeferredError) return;
-    if (!req.released) finalizeFailure(req, err);
+    finalizeFailure(req, err);
   } finally {
-    removeSharedInflight(req);
-    releaseReservation(req);
     pumpQueue();
   }
 };
@@ -482,7 +432,6 @@ const startQueuedEntry = (qe: QueueEntry): void => {
     waiters: qe.waiters,
     reservedBytes: initialBytes,
     sizeKnown: initialKnown,
-    released: false,
     finalizing: false,
   };
   for (const w of req.waiters) w.owner = req;
