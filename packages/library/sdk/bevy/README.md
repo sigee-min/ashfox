@@ -7,13 +7,12 @@ dependency graph with a renderer-free server profile and an optional native clie
 
 `AshfoxPlugins` registers each domain exactly once (no empty plugins):
 
-1. `AshfoxAssetsPlugin` — async `AssetLoader`s for `manifest.json`, `.world.json`, `.meta.json`
+1. `AshfoxAssetsPlugin` — async `AssetLoader`s for `manifest.json`, `current.json`
 2. `AshfoxOriginPlugin` — `GridCell` + `f64` `CellLocalOffset` floating-origin rebasing
-3. `AshfoxStreamingPlugin` — tiered `Horizon -> Coarse -> Full` chunk streaming with hysteresis
-4. `AshfoxCollisionPlugin` — neutral cell-local height/nav/sub and box-collider queries
-5. `AshfoxLookPlugin::new()` — validated diurnal look plans (`render` feature binds native Bevy lighting/materials)
-6. `AshfoxAnimationPlugin` — shared `AnimationGraph` cache, masked layers, deterministic cues, and socket sync
-7. `AshfoxRuntimePlugin` — `PostUpdate` pose/transform ordering, `AshfoxInstanceMap`, deduplicated `AshfoxChangeQueue`, and state-exit cleanup
+3. `AshfoxRegionalPlugin` — streams tiles around the floating origin observer and exposes ground queries through `AshfoxRegionalGround`
+4. `AshfoxLookPlugin::new()` — validated diurnal look plans (`render` feature binds native Bevy lighting/materials)
+5. `AshfoxAnimationPlugin` — shared `AnimationGraph` cache, masked layers, deterministic cues, and socket sync
+6. `AshfoxRuntimePlugin` — `PostUpdate` pose/transform ordering, `AshfoxInstanceMap`, deduplicated `AshfoxChangeQueue`, and state-exit cleanup
 
 | Profile | Features | Includes `bevy_render`/`bevy_pbr`/`meshopt-pure`? |
 | --- | --- | --- |
@@ -43,7 +42,7 @@ Consumers reading posed bone `GlobalTransform`s or socket attachments should sch
 
 ## Host Lifecycle & GLB Instantiation
 
-- Enter `AshfoxWorldPhase::Active` before spawning world instances or streaming chunks.
+- Enter `AshfoxWorldPhase::Active` before spawning world instances or streaming tiles.
 - Under `client`, `spawn_gltf_instance` loads `GltfAssetLabel::Scene(index).from_asset(path)` via
   `AssetServer` into `WorldAssetRoot`, tracks the authored `AssetKey -> Entity` mapping in
   `AshfoxInstanceMap` (never persisting raw `Entity` IDs), and observes `WorldInstanceReady` to
@@ -58,9 +57,7 @@ Consumers reading posed bone `GlobalTransform`s or socket attachments should sch
 
 ## Budgets & Supported Channels
 
-- **Streaming (`AshfoxStreamingConfig`)**: `max_in_flight_jobs` (4), `max_in_flight_bytes` (32 MiB),
-  `max_cached_handles` (64), `max_spawns_per_frame` (2), `max_despawns_per_frame` (4),
-  `max_child_ops_per_frame` (8), `frame_cpu_budget_us` (2500 us), `max_starvation_frames` (16).
+- **Streaming (`AshfoxRegionalConfig::budget`)**: up to six concurrent reads (8 MiB), two uploads per step (2 MiB), and 128 MiB for resident tiles and interiors.
 - **Look channels**: directional sun/moon (`DirectionalLight`), planetary atmosphere
   (`Atmosphere` / `ScatteringMedium`), exponential fog (`DistanceFog`), camera exposure
   (`Exposure`), `Tonemapping::AcesFitted`, emissive scaling on owned `StandardMaterial`s, and

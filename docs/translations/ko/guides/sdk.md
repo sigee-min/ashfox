@@ -25,7 +25,7 @@ Ashfox는 컴파일된 빌드 산출물과 함께 Three.js와 Bevy 0.20.1 런타
 
 ### Bevy 0.20.1
 
-생성된 `bevy/` 디렉터리는 Rust `1.97.1`과 `bevy = "=0.20.1"`을 대상으로 하는 독립 Cargo 워크스페이스입니다. `AshfoxPlugins`는 `AshfoxAssetsPlugin`, `AshfoxOriginPlugin`, `AshfoxStreamingPlugin`, `AshfoxCollisionPlugin`, `AshfoxLookPlugin::new()`, `AshfoxAnimationPlugin`, `AshfoxRuntimePlugin` 일곱 개를 한 번씩 등록합니다.
+생성된 `bevy/` 디렉터리는 Rust `1.97.1`과 `bevy = "=0.20.1"`을 대상으로 하는 독립 Cargo 워크스페이스입니다. `AshfoxPlugins`는 `AshfoxAssetsPlugin`, `AshfoxOriginPlugin`, `AshfoxRegionalPlugin`, `AshfoxLookPlugin::new()`, `AshfoxAnimationPlugin`, `AshfoxRuntimePlugin` 여섯 개를 한 번씩 등록합니다.
 
 | 프로필 | 기능                           | `bevy_render` / `bevy_pbr` / `bevy_gltf` / `meshopt` 포함 여부                                     |
 | ------ | ------------------------------ | -------------------------------------------------------------------------------------------------- |
@@ -77,7 +77,7 @@ Ashfox는 컴파일된 빌드 산출물과 함께 Three.js와 Bevy 0.20.1 런타
 
 ### Bevy 0.20.1
 
-- `plan_world_look_from_json`은 `.world.json` 바이트에서 지정한 `LookStage`(`Dawn`, `Noon`, `GoldenHour`, `Night`)의 검증된 `AshfoxLookPlan`을 만듭니다. 활성 플랜은 `AshfoxLookRegistry`에 저장합니다.
+- `plan_world_look_from_json`은 리전 장면 파일의 바이트에서 지정한 `LookStage`(`Dawn`, `Noon`, `GoldenHour`, `Night`)의 검증된 `AshfoxLookPlan`을 만듭니다. 활성 플랜은 `AshfoxLookRegistry`에 저장합니다.
 - 관리할 엔티티에는 `AshfoxLookCamera`, `AshfoxLookSun`, `AshfoxLookSceneRoot`, 그리고 선택적으로 `AshfoxLookEnvironmentMaps`를 붙입니다.
 - `render` 기능(`client`에 포함)을 켜면 `AshfoxLookPlugin`이 `DirectionalLight`, 물리 하늘/구름 및 40m 청정 대기 고도 안개, 공유 AgX 디스플레이 변환, 가산 HDR 블룸, `Exposure`, Ashfox가 소유한 재질의 발광 배율, 젖음/물웅덩이/물/유리 확장, 전용 카메라 IBL(`AtmosphereIbl` 또는 호출자 제공 큐브맵)을 바인딩합니다.
 - 물은 Bevy의 화면 공간 투과로 뒤쪽 장면을 읽으므로 카메라에 `DepthPrepass`와 `ScreenSpaceTransmission`이 필요합니다. 플러그인은 모든 `AshfoxLookCamera`에 둘 다 추가하며, 직접 설정한 `ScreenSpaceTransmission`은 유지합니다. 둘 중 하나라도 없는 카메라는 물을 그리지 않습니다. 태그가 붙은 카메라는 `AshfoxLookDiagnostics`에 `MissingWaterInput`으로 보고됩니다. 물의 광학값은 각 물 메시가 `bodyIndex`로 가리키는 월드의 `water[]` 레코드에서 옵니다. 레코드가 없는 메시는 그리지 않으며 같은 방식으로 보고됩니다.
@@ -93,10 +93,9 @@ Ashfox는 컴파일된 빌드 산출물과 함께 Three.js와 Bevy 0.20.1 런타
 
 ### Bevy 0.20.1
 
-- `AshfoxAssetsPlugin`은 `manifest.json`, `.world.json`, `.meta.json`용 비동기 `AssetLoader`를 등록하고 `AshfoxAssetTracker`로 상태(`Pending`, `Ready`, `Failed`, `Cancelled`)를 추적합니다.
+- `AshfoxAssetsPlugin`은 `manifest.json`과 `current.json`용 비동기 `AssetLoader`를 등록하고 `AshfoxAssetTracker`로 상태(`Pending`, `Ready`, `Failed`, `Cancelled`)를 추적합니다.
 - `AshfoxOriginPlugin`은 `GridCell`과 `f64` `CellLocalOffset`으로 부동 원점을 보정합니다.
-- `AshfoxStreamingPlugin`은 `WorldGrid::from_world_manifest`로 `WorldGrid`를 만들고 `AshfoxStreamingAnchor` 주변에서 `TierRadii` 히스테리시스를 사용해 `Horizon -> Coarse -> Full` 단계를 스트리밍합니다.
-- `AshfoxCollisionPlugin`은 엔진 중립적인 셀 로컬 조회(`query_height_at`, `query_walkable_at`, `query_box_colliders_at`, `query_subterranean_factor`)를 제공합니다.
+- `AshfoxRegionalPlugin`은 관찰자 주변의 타일을 스트리밍합니다. 가장 세밀한 타일이 표시되면 `AshfoxRegionalGround`로 높이, 보행 가능 여부, 지하 구간을 조회할 수 있습니다.
 - `AshfoxWorldPhase::Active`를 벗어나면 `DespawnOnExit(AshfoxWorldPhase::Active)` 엔티티를 디스폰하고, `AshfoxInstanceMap`을 비우며, `AshfoxChangeQueue` 세대를 올려 대기 중인 스트리밍 작업을 정리합니다.
 
 ## 제한
@@ -118,19 +117,7 @@ Ashfox는 컴파일된 빌드 산출물과 함께 Three.js와 Bevy 0.20.1 런타
 
 ### Bevy 0.20.1
 
-`AshfoxStreamingConfig` 기본 제한은 다음과 같습니다.
-
-| 필드                    | 기본값                                               |
-| ----------------------- | ---------------------------------------------------- |
-| `tier_radii`            | `[512/640 m, 256/320 m, 128/160 m]` (진입/이탈)      |
-| `max_in_flight_jobs`    | `4`                                                  |
-| `max_in_flight_bytes`   | `32 MiB`                                             |
-| `max_cached_handles`    | `64`                                                 |
-| `max_spawns_per_frame`  | `2`                                                  |
-| `max_despawns_per_frame`| `4`                                                  |
-| `max_child_ops_per_frame`| `8`                                                 |
-| `frame_cpu_budget_us`   | `2,500 us`                                           |
-| `max_starvation_frames` | `16`                                                 |
+`AshfoxRegionalConfig`의 기본 예산은 동시 읽기 6개(8 MiB), 단계별 업로드 2개(2 MiB), 상주 타일과 실내 데이터 128 MiB입니다.
 
 `GlbDecodeLimits` 기본 한도는 원본 GLB 입력 `64 MiB`, JSON 청크 `32 MiB`, 단일 버퍼 뷰 `64 MiB`, 전체 디코딩 `256 MiB`, bufferView `65,536`개, accessor `65,536`개입니다.
 

@@ -81,7 +81,7 @@ struct TrackedEntry {
     reload_queued: bool,
 }
 
-/// Event-driven tracker for async manifest/chunk requests with serialized concurrent reloads.
+/// Event-driven tracker for async manifest and regional generation requests with serialized concurrent reloads.
 ///
 /// Reloads are coalesced behind any in-flight load on the same key so an older response can
 /// never overwrite or settle a newer generation. Cached handles settle immediately on request

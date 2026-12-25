@@ -1,17 +1,14 @@
-//! Asynchronous, fail-closed Bevy `AssetLoader`s for Ashfox manifests and chunk metadata.
+//! Asynchronous, fail-closed Bevy `AssetLoader`s for Ashfox manifests and regional generations.
 //!
-//! Mirrors the canonical wire contracts in `packages/library/sdk/spec/gameManifest.ts`,
-//! `packages/library/sdk/spec/worldManifest.ts`, and `worldChunk.ts` (`WorldChunkMeta`).
 //! All I/O and JSON decoding run inside `AssetLoader::load` off the main thread.
 //! No bare `.json` extension is registered so unrelated JSON assets are never captured.
 
-mod chunk;
 mod game;
 mod regional;
+mod sha256;
 mod tracker;
-mod world;
+pub use sha256::sha256_hex;
 
-pub use chunk::{AshfoxChunkMeta, AshfoxChunkMetaLoader};
 pub use game::{
     AshfoxGameManifest, AshfoxGameManifestLoader, AshfoxWorldEntry, GAME_ASSETS_FORMAT,
     GAME_ASSETS_VERSION, GameAssetEntry, GameFileRecord,
@@ -22,10 +19,6 @@ pub use regional::{
 };
 pub use tracker::{
     AshfoxAssetRequest, AshfoxAssetState, AshfoxAssetStatusEvent, AshfoxAssetTracker,
-};
-pub use world::{
-    AshfoxWorldManifest, AshfoxWorldManifestLoader, WORLD_HEIGHT_BIN_LAYOUT,
-    WORLD_MANIFEST_SCHEMA_VERSION, WORLD_TIME_STAGES, WorldChunkRef, WorldHeightBinFormat,
 };
 
 use crate::{AshfoxSet, AshfoxWorldPhase, configure_ashfox_sets};
@@ -122,14 +115,7 @@ pub(crate) fn check_positive_finite(v: f64, label: &str) -> Result<(), AshfoxMan
     Ok(())
 }
 
-pub(crate) fn check_nonneg_finite(v: f64, label: &str) -> Result<(), AshfoxManifestError> {
-    if !v.is_finite() || v < 0.0 {
-        return Err(invalid(format!("{label} must be finite and >= 0, got {v}")));
-    }
-    Ok(())
-}
-
-/// Registers Ashfox manifest/chunk asset types, async loaders, state cleanup, and event sync.
+/// Registers Ashfox manifest and regional asset types, async loaders, state cleanup, and event sync.
 ///
 /// Requires `MinimalPlugins` and `AssetPlugin` (or `DefaultPlugins`).
 #[derive(Default)]
@@ -142,13 +128,9 @@ impl Plugin for AshfoxAssetsPlugin {
         }
         app.init_state::<AshfoxWorldPhase>();
         app.init_asset::<AshfoxGameManifest>()
-            .init_asset::<AshfoxWorldManifest>()
-            .init_asset::<AshfoxChunkMeta>()
             .init_asset::<AshfoxRegionalGeneration>()
             .register_asset_loader(AshfoxRegionalGenerationLoader)
             .register_asset_loader(AshfoxGameManifestLoader)
-            .register_asset_loader(AshfoxWorldManifestLoader)
-            .register_asset_loader(AshfoxChunkMetaLoader)
             .init_resource::<AshfoxAssetTracker>();
         configure_ashfox_sets(app);
         app.add_systems(
@@ -156,16 +138,12 @@ impl Plugin for AshfoxAssetsPlugin {
             (
                 tracker::flush_deferred_events,
                 tracker::sync_asset_events::<AshfoxGameManifest>,
-                tracker::sync_asset_events::<AshfoxWorldManifest>,
-                tracker::sync_asset_events::<AshfoxChunkMeta>,
                 tracker::sync_asset_events::<AshfoxRegionalGeneration>,
                 tracker::sync_untyped_failures,
             )
                 .in_set(AshfoxSet::AssetSync),
         );
         app.add_observer(tracker::on_request_removed::<AshfoxGameManifest>)
-            .add_observer(tracker::on_request_removed::<AshfoxWorldManifest>)
-            .add_observer(tracker::on_request_removed::<AshfoxChunkMeta>)
             .add_observer(tracker::on_request_removed::<AshfoxRegionalGeneration>);
     }
 }
