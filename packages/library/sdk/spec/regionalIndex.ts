@@ -436,9 +436,9 @@ export interface StructureRoomRecord {
   readonly acousticSpace: AmbienceAcousticSpace;
   readonly clear: Box16;
   readonly slab: { readonly box: Box16; readonly owner: string };
-  readonly ceiling: readonly { readonly box: Box16; readonly owner: string }[];
+  readonly ceiling: readonly StructureRoomRecord['slab'][];
   readonly walls: readonly {
-    readonly side: 'north' | 'south' | 'east' | 'west';
+    readonly side: RegionalSide;
     readonly box: Box16;
     readonly neighbor: string;
   }[];
@@ -810,11 +810,14 @@ const checkOpening = (
     fail(`${label} invalid stair ${op.id}`);
 };
 
-const checkRoom = (
-  room: StructureRoomRecord,
-  ids: ReadonlyMap<string, StructureRoomRecord>,
-  label: string,
-) => {
+const SURFACE_WIRE = { box: wireRequired('list'), owner: wireRequired('text') };
+const WALL_WIRE = {
+  box: wireRequired('list'),
+  neighbor: wireRequired('text'),
+  side: wireRequired('enum', REGIONAL_SIDES),
+};
+
+const checkRoomShape = (room: StructureRoomRecord, label: string) => {
   checked(
     room,
     {
@@ -832,19 +835,29 @@ const checkRoom = (
     },
     label,
   );
+  checked(room.slab, SURFACE_WIRE, `${label}.slab`);
+  if (room.slab.owner !== room.id || !validBox(room.slab.box))
+    fail(`${label}.slab invalid boundary`);
+};
+
+const checkRoom = (
+  room: StructureRoomRecord,
+  ids: ReadonlyMap<string, StructureRoomRecord>,
+  label: string,
+) => {
   const known = (id: string) => id === 'exterior' || ids.has(id);
+  for (const [i, surface] of room.ceiling.entries()) {
+    const path = `${label}.ceiling[${i}]`;
+    checked(surface, SURFACE_WIRE, path);
+    if (!ids.has(surface.owner) || !validBox(surface.box)) fail(`${path} invalid boundary`);
+  }
+  for (const [i, wall] of room.walls.entries()) {
+    const path = `${label}.walls[${i}]`;
+    checked(wall, WALL_WIRE, path);
+    if (!known(wall.neighbor) || !validBox(wall.box)) fail(`${path} invalid boundary`);
+  }
   if (
     !validBox(room.clear) ||
-    room.slab.owner !== room.id ||
-    !validBox(room.slab.box) ||
-    !room.ceiling.every((s) => ids.has(s.owner) && validBox(s.box)) ||
-    !room.walls.every(
-      (w) =>
-        known(w.neighbor) &&
-        validBox(w.box) &&
-        Object.hasOwn(directions, w.side) &&
-        String(w.side) !== 'up',
-    ) ||
     !room.occluders.every(validBox) ||
     !room.adjacent.every((id) => ids.has(id))
   )
@@ -893,7 +906,11 @@ const checkInterior = ({ id, interior, files, lights = [] }: RegionalArchetype) 
   if (shells.length !== Number(interior?.shell ?? false))
     fail(`${id} invalid interior.glb binding`);
   const rooms = interior?.rooms ?? [];
-  const ids = new Map(rooms.map((r) => [r.id, r]));
+  const ids = new Map<string, StructureRoomRecord>();
+  for (const [i, room] of rooms.entries()) {
+    checkRoomShape(room, `${id}.interior.rooms[${i}]`);
+    ids.set(room.id, room);
+  }
   if (ids.size !== rooms.length) fail(`${id} duplicate room`);
   const lamps = new Map(lights.map((l) => [l.id, l]));
   if (lamps.size !== lights.length) fail(`${id} duplicate lamp`);
@@ -902,8 +919,8 @@ const checkInterior = ({ id, interior, files, lights = [] }: RegionalArchetype) 
       fail(`${id} invalid room of lamp ${lamp.id}`);
   }
   const seen = new Set<string>();
-  for (const room of rooms) {
-    const label = `${id} room ${room.id}`;
+  for (const [i, room] of rooms.entries()) {
+    const label = `${id}.interior.rooms[${i}]`;
     checkRoom(room, ids, label);
     for (const emitter of room.emitters) {
       checked(

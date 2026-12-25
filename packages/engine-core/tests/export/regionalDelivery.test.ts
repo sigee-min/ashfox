@@ -779,22 +779,28 @@ const run = async (root: string): Promise<void> => {
   const { header, tiles: kept } = checkDelivery(first.directory, plan);
   const hall = header.archetypes.find((a) => a.id === 'kit.hall')!;
   const inside = hall.interior!;
+  const reject = (record: object, wrong: unknown, path: RegExp) => {
+    const line = JSON.stringify(header, (_, value) => (value === record ? wrong : value));
+    assert.throws(() => spec.readRegionalHeader(line), path);
+  };
   for (const interior of [
     undefined,
     { ...inside, rooms: [] },
     { ...inside, rooms: [...inside.rooms, ...inside.rooms] },
     { ...inside, shell: false },
   ])
-    assert.throws(
-      () =>
-        spec.readRegionalHeader(
-          JSON.stringify({
-            ...header,
-            archetypes: header.archetypes.map((a) => (a === hall ? { ...hall, interior } : a)),
-          }),
-        ),
-      /kit.hall/,
-    );
+    reject(inside, interior, /kit.hall/);
+  const [lower, upper] = inside.rooms;
+  for (const [record, key, path] of [
+    [upper!.slab, 'owner', /^Error: Regional index: .*\.slab/],
+    [lower!.ceiling[0]!, 'owner', /^Error: Regional index: .*\.ceiling\[0\]/],
+    [lower!.walls[0]!, 'side', /^Error: Regional index: .*\.walls\[0\]/],
+  ] as const) {
+    reject(record, null, path);
+    reject(record, { ...record, extra: true }, path);
+    reject(record, { ...record, [key]: undefined }, path);
+    reject(record, { ...record, box: [0] }, path);
+  }
   // The roots of the ring are too coarse to keep a roof: the extent tops out with the finest tiles.
   const { extent } = regionalFacts((path) => readFileSync(join(root, path)));
   const rootTick = Math.max(
