@@ -25,6 +25,7 @@ traits{tags=[lantern,lighting,metal];}
    chart bar_x:buoy_dark{paint_key=verdigris_a1e3d0724313__bar_x;roughness=0.62;metallic=0.42;}
    chart bar_z:buoy_dark{paint_key=verdigris_a1e3d0724313__bar_z;roughness=0.62;metallic=0.42;}
    chart hood_top:buoy_patina{paint_key=verdigris_a1e3d0724313__hood_top;roughness=0.44;metallic=0.62;}
+   chart burner_stem:buoy_dark{roughness=0.58;metallic=0.45;}
    chart finial:buoy_dark{paint_key=verdigris_a1e3d0724313__finial;roughness=0.58;metallic=0.45;}
    chart mast:buoy_dark{paint_key=verdigris_a1e3d0724313__mast;roughness=0.58;metallic=0.45;}
   }
@@ -85,6 +86,8 @@ traits{tags=[lantern,lighting,metal];}
     cube mul_e_lo{at=(4u,57u,-0.5u);size=(1u,2u,1u);surface=metal.stile_short;}
     cube mul_e_md{at=(4u,60u,-0.5u);size=(1u,5u,1u);surface=metal.stile_mid;}
     cube mul_e_hi{at=(4u,66u,-0.5u);size=(1u,2u,1u);surface=metal.stile_short;}
+    cube burner_stem{at=(-1u,56u,-1u);size=(2u,2u,2u);surface=metal.burner_stem;}
+    cube globe_seat{at=(-2u,58u,-2u);size=(4u,1u,4u);surface=metal.hood_top;}
     cube globe{at=(-2u,59u,-2u);size=(4u,7u,4u);surface=glow.lens;}
     cube cornice_n{at=(-5u,68u,-5u);size=(10u,1u,1u);surface=metal.rim_x;}
     cube cornice_s{at=(-5u,68u,4u);size=(10u,1u,1u);surface=metal.rim_x;}

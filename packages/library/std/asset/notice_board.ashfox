@@ -5,6 +5,8 @@ model notice_board {
   resource NoticeSkin : surface_contract {
     chart post { layout = box; coverage = opaque; }
     chart board { layout = box; coverage = opaque; }
+    chart rail { layout = box; coverage = opaque; }
+    chart bracket { layout = box; coverage = opaque; }
     material = opaque;
   }
   surface masonry : NoticeSkin {
@@ -15,6 +17,8 @@ model notice_board {
       palette { base = #483124; timber = (#483124, #855535, #c99659); }
       chart post { layout = box; fill = timber; }
       chart board { layout = box; fill = timber; }
+      chart rail { layout = box; fill = timber; }
+      chart bracket { layout = box; fill = timber; }
       grain grains.clustered { seed = 17; }
     }
   }
@@ -24,7 +28,11 @@ model notice_board {
     bind bone root to frame.root;
     geometry {
       bone root {
-        cube board { at = (-14u, 12u, -2u); size = (28u, 16u, 4u); surface = skin.board; }
+        cube board { at = (-12u, 14u, -1u); size = (24u, 12u, 2u); surface = skin.board; }
+        cube mounting_rail { at = (-14u, 12u, -2u); size = (28u, 2u, 4u); surface = skin.rail; }
+        cube bracket_w { at = (-14u, 14u, -2u); size = (2u, 12u, 4u); surface = skin.bracket; }
+        cube bracket_e { at = (12u, 14u, -2u); size = (2u, 12u, 4u); surface = skin.bracket; }
+        cube cap { at = (-14u, 26u, -2u); size = (28u, 2u, 4u); surface = skin.rail; }
         cube post { at = (-2u, 0u, -1u); size = (4u, 12u, 2u); surface = skin.post; }
       }
     }
