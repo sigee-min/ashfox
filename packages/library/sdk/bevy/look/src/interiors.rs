@@ -209,6 +209,37 @@ struct Field {
 }
 
 impl Field {
+    // A manifest can put several lamps in the same sealed volume. Keep a
+    // single record even while the stage has all of its sources switched off.
+    fn enclosures(&mut self, plan: &AshfoxLookPlan) {
+        for (index, lamp) in plan.lights.iter().enumerate() {
+            let Some(b) = lamp.enclosure else { continue };
+            if plan.lights[..index].iter().any(|l| l.enclosure == Some(b)) {
+                continue;
+            }
+            let [min, max] = [b.min, b.max].map(|v| Vec3::from_array(v.map(|x| x as f32)));
+            let start = self.rows.len();
+            let first = (start + 3) as f32;
+            self.rows.extend([
+                min.extend(0.),
+                max.extend(first),
+                Vec3::from_array(plan.environment.ground_bounce_linear).extend(first),
+            ]);
+            for light in plan.lights[index..]
+                .iter()
+                .filter(|l| l.enclosure == Some(b) && l.intensity_lumens > 0.)
+            {
+                let power = Vec3::from_array(light.color_linear)
+                    * (light.intensity_lumens / (4. * std::f32::consts::PI));
+                self.rows.extend([
+                    Vec3::from_array(light.position).extend(light.range_m),
+                    power.extend(0.),
+                ]);
+            }
+            self.rows[start].w = self.rows.len() as f32;
+        }
+    }
+
     fn upload(&mut self, images: &mut Assets<Image>) {
         if self.rows.is_empty() {
             self.image = None;
@@ -295,23 +326,7 @@ impl RoomBindings<'_, '_> {
                 for (rooms, at) in placed {
                     rooms.write(&at, plan, &mut field.rows);
                 }
-                // A manifest enclosure without a regional structure is a sealed volume.
-                for lamp in &plan.lights {
-                    if let Some(b) = lamp.enclosure {
-                        let [min, max] =
-                            [b.min, b.max].map(|v| Vec3::from_array(v.map(|x| x as f32)));
-                        let i = field.rows.len() as f32;
-                        let power = Vec3::from_array(lamp.color_linear)
-                            * (lamp.intensity_lumens / (4. * std::f32::consts::PI));
-                        field.rows.extend([
-                            min.extend(i + 5.),
-                            max.extend(i + 3.),
-                            Vec3::from_array(plan.environment.ground_bounce_linear).extend(i + 3.),
-                            Vec3::from_array(lamp.position).extend(lamp.range_m),
-                            power.extend(0.),
-                        ]);
-                    }
-                }
+                field.enclosures(plan);
                 field.revision = plan.revision;
                 field.placements = count;
                 field.upload(&mut self.images);

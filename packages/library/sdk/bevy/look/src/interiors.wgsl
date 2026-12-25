@@ -78,7 +78,9 @@ fn room_light(i: u32, surface: PbrInput) -> vec4<f32> {
         let upper = min(b.xyz,mix(p,b.xyz,ratio));
         let span = max(upper-inner,vec3(0.0));
         let visible = dot(span.yzx*span.zxy,axis)/max(ratio*ratio,0.000001);
-        let projected = min(visible,a.w);
+        let full = b.xyz-a.xyz;
+        let fraction = a.w / dot(full.yzx*full.zxy,axis);
+        let projected = min(visible*fraction,a.w);
         let sample_ray = mix((inner+upper)*0.5-p,ray,axis);
         let d = normalize(sample_ray);
         let area = projected*max(dot(outward.xyz,d),0.0);
@@ -95,13 +97,17 @@ fn room_light(i: u32, surface: PbrInput) -> vec4<f32> {
                 let far = p+l*((dist+depth)/cos);
                 let extent = (b.xyz-a.xyz)*0.5+vec3(0.0001);
                 if all(max(abs(near-center),abs(far-center)) <= extent)
-                    && !blocked(blockers,j,p,far-p) && !blocked(i+3u,u32(hi.w),p,far-p) {sunlit = true;}
+                    && !blocked(blockers,j,p,far-p+l*(2.0*depth/cos)) && !blocked(i+3u,u32(hi.w),p,far-p) {sunlit = true;}
             }
         }
     }
     if sunlit {
-        let z = (view.view_from_world * surface.world_position).z;
-        let shade = shadows::fetch_directional_shadow(0u,surface.world_position,surface.world_normal,z,surface.frag_coord.xy);
+        var shade = 1.0;
+        if (surface.flags & MESH_FLAGS_SHADOW_RECEIVER_BIT) != 0u
+            && (lights.directional_lights[0].flags & DIRECTIONAL_LIGHT_FLAGS_SHADOWS_ENABLED_BIT) != 0u {
+            let z = (view.view_from_world * surface.world_position).z;
+            shade = shadows::fetch_directional_shadow(0u,surface.world_position,surface.world_normal,z,surface.frag_coord.xy);
+        }
         direct += lighting::directional_light(0u,&brdf,true)*shade;
     }
     for (var k = u32(bounce.w); k < u32(lo.w); k += 2u) {

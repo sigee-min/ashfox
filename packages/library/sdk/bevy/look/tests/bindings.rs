@@ -593,6 +593,11 @@ fn water_attenuates_the_bed_once_per_channel() {
     ));
     let room = w.spawn(Transform::default()).id();
     let [sealed, partial, open] = [0, 512, 1024].map(|area| {
+        let blocks = if area == 512 {
+            vec![[32, 8, -16, 48, 24, 0], [32, 24, -16, 48, 40, 0]]
+        } else {
+            vec![]
+        };
         let inside = serde_json::from_value(serde_json::json!({
             "origin":[0,0,0],"props":[],"shell":true,"rooms":[{
                 "id":"hall","acousticSpace":"stone_hall","clear":[-32,0,-32,32,48,32],
@@ -600,7 +605,7 @@ fn water_attenuates_the_bed_once_per_channel() {
                 "walls":[],"ceiling":[],"occluders":[],"adjacent":[],"emitters":[],"supports":[],
                 "openings":[{"id":"glass","side":"east","outward":[1,0,0],"kind":"window",
                 "rect":[32,8,-16,48,40,16],"clearArea":area,"beyond":"exterior",
-                "transmits":area>0,"blockers":[]}]
+                "transmits":area>0,"blockers":blocks}]
             }]
         }))
         .unwrap();

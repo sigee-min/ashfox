@@ -1305,7 +1305,6 @@ fn sync_glass_materials(
     }
 }
 
-#[allow(clippy::too_many_arguments)]
 fn sync_wet_materials(
     mut rooms: crate::interiors::RoomBindings,
     registry: Res<AshfoxLookRegistry>,

@@ -302,6 +302,8 @@ import bevy_pbr::render::{
     forward_io::{VertexOutput, FragmentOutput},
     mesh_functions::get_tag,
     mesh_view_bindings::{view, lights, globals},
+    mesh_view_types::DIRECTIONAL_LIGHT_FLAGS_SHADOWS_ENABLED_BIT,
+    mesh_types::MESH_FLAGS_SHADOW_RECEIVER_BIT,
     pbr_lighting as lighting,
     shadows,
     pbr_types::PbrInput,
@@ -323,6 +325,7 @@ fn fragment(
 ) -> FragmentOutput {
     let in = vertex_output;
     var pbr_input = pbr_input_from_standard_material(in, is_front);
+    let room = room_at(in.world_position.xyz + in.world_normal*0.002);
     var here = wet;
     let tag = get_tag(in.instance_index);
     if (tag >> 31u) != 0u {
@@ -343,7 +346,8 @@ fn fragment(
             pbr_input.material.base_color = vec4<f32>(base.rgb * factor, base.a);
             pbr_input.material.perceptual_roughness *= mr.g;
             pbr_input.material.metallic *= mr.b;
-            pbr_input.diffuse_occlusion = min(pbr_input.diffuse_occlusion,vec3(mr.r));
+            let ao = pbr_input.diffuse_occlusion;
+            pbr_input.diffuse_occlusion = select(ao * mr.r, min(ao, vec3(mr.r)), room < layers.room_end);
             let wn = pbr_input.world_normal;
             let t = normalize(in.world_tangent.xyz);
             pbr_input.N = normalize(t * n.x + cross(wn, t) * in.world_tangent.w * n.y + wn * n.z);
@@ -392,7 +396,6 @@ fn fragment(
 
     var out: FragmentOutput;
     if (pbr_input.material.flags & STANDARD_MATERIAL_FLAGS_UNLIT_BIT) == 0u {
-        let room = room_at(in.world_position.xyz + in.world_normal*0.002);
         if room < layers.room_end {
             out.color = room_light(room,pbr_input);
         } else {
@@ -401,7 +404,7 @@ fn fragment(
     } else {
         out.color = pbr_input.material.base_color;
     }
-    if (wet_res.pool_mask > 0.001) {
+    if room == layers.room_end && wet_res.pool_mask > 0.001 {
         let v = normalize(view.world_position - in.world_position.xyz);
         let refl = reflect(-v, wet_res.normal);
         let sky_miss = ashfox_wet_storm_env_radiance(

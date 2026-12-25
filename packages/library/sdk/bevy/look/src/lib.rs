@@ -1712,11 +1712,9 @@ fn build_plan(
         } else {
             emission_level
         };
-        if level <= 0.0 {
-            continue;
-        }
         for l in src {
-            if l.intensity <= 0.0 || l.radius <= 0.0 {
+            // Off lamps still delimit their sealed enclosure.
+            if (level <= 0.0 && l.enclosure.is_none()) || l.intensity <= 0.0 || l.radius <= 0.0 {
                 continue;
             }
             let Ok(bytes) = parse_hex_srgb(&l.color, "light.color") else {
