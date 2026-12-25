@@ -215,6 +215,7 @@ export interface WorldStreet {
   readonly shore_limit: number;
   readonly shore_wish: number;
   readonly turn_cost: number;
+  readonly span: number;
   readonly crossing_every?: number;
   readonly junction: WorldContentRef;
   readonly crossing: WorldContentRef;

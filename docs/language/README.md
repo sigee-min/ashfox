@@ -507,6 +507,7 @@ A class of streets for path.street: widths, section, steps, ends and edges.
 | `shore_limit` | `{"kind":"number","integer":true,"unit":"block","min":0,"max":64}` | false | — | Nearest the street may come to water; never given up. |
 | `shore_wish` | `{"kind":"number","integer":true,"unit":"block","min":0,"max":256}` | false | — | Distance to water the street seeks; being off it costs length. |
 | `turn_cost` | `{"kind":"number","integer":true,"unit":"block","min":0,"max":256}` | false | — | Length of street that one turn counts as when routes are compared. |
+| `span` | `{"kind":"number","integer":true,"unit":"block","min":0,"max":256}` | false | — | Longest deck of one bridge; no two bridges come closer. 0b lays none. |
 | `crossing_every` | `{"kind":"number","integer":true,"unit":"block","min":1,"max":4096}` | true | — | Distance between crossings; crossings stand at junctions only without it. |
 | `junction` | `{"kind":"ref","target":"export"}` | false | — | Surface where streets meet. |
 | `crossing` | `{"kind":"ref","target":"export"}` | false | — | Surface of crossings. |

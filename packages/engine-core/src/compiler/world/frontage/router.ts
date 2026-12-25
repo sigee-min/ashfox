@@ -74,6 +74,8 @@ export interface RouterWorkspace {
   readonly spacing: number;
   /** Cardinal steps from each cell to water, 0 on water. */
   readonly shore: Int32Array;
+  /** Cardinal steps from each cell to the nearest deck laid. */
+  decks: Int32Array;
   /** The ticks of ground not yet public: above water, none below a neighbour's, near streets. */
   readonly lowest: Int32Array;
   readonly highest: Int32Array;
@@ -114,12 +116,12 @@ const cellAt = (grid: UsableGrid, idx: number): Cell2 => ({
   x: grid.minX + (idx % grid.sizeX),
   z: grid.minZ + Math.floor(idx / grid.sizeX),
 });
-/** Cardinal steps from every cell to the nearest water; far beyond the grid without any. */
-export const shoreDistance = (grid: UsableGrid): Int32Array => {
+/** Cardinal steps from every cell to the nearest marked one; far beyond the grid without any. */
+const distanceFrom = (grid: UsableGrid, marked: Uint8Array): Int32Array => {
   const out = new Int32Array(grid.sizeX * grid.sizeZ).fill(BRIDGE_LIMIT);
   const queue: number[] = [];
-  grid.water.forEach((wet, i) => {
-    if (wet === 0) return;
+  marked.forEach((mark, i) => {
+    if (mark === 0) return;
     out[i] = 0;
     queue.push(i);
   });
@@ -136,6 +138,7 @@ export const shoreDistance = (grid: UsableGrid): Int32Array => {
   }
   return out;
 };
+export const shoreDistance = (grid: UsableGrid): Int32Array => distanceFrom(grid, grid.water);
 /** Cells of a run before it may turn an eighth: an eighth of a circle of radius `bend`. */
 const turnRun = (bend: number): number => Math.max(1, Math.ceil((bend * Math.PI) / 4));
 
@@ -156,6 +159,7 @@ export const createRouterWorkspace = (
     maxCutFill,
     spacing,
     shore: shoreDistance(grid),
+    decks: new Int32Array(total).fill(BRIDGE_LIMIT),
     lowest: new Int32Array(total).map((_, i) => {
       const { x, z } = cellAt(grid, i);
       const deck = grid.water[i] !== 0 ? grid.waterLevelTicks[i]! + 1 : -BRIDGE_LIMIT;
@@ -299,9 +303,18 @@ export const stampStreet = (
     }
   });
   if (!usable) return false;
+  let decked = false;
   forEachStreetCell(line, lo, hi, (x, z, at) => {
-    if (pubState[gridIndex(grid, x, z)] === 0) publish(ws, x, z, 1, at.y);
+    const i = gridIndex(grid, x, z);
+    if (pubState[i] !== 0) return;
+    decked ||= grid.water[i] !== 0;
+    publish(ws, x, z, 1, at.y);
   });
+  if (decked)
+    ws.decks = distanceFrom(
+      grid,
+      grid.water.map((wet, i) => (pubState[i] ? wet : 0)),
+    );
   for (const c of line) marks[gridIndex(grid, c.x, c.z)]! |= CENTRE;
   markRuns(ws, line, width);
   return true;
@@ -495,9 +508,32 @@ const stepCost = (
   // A deck is a block of building over the way itself, and its piers reach the bed.
   if (bed !== undefined) return step(2 * BLOCK + (Math.max(0, deck - bed) * BLOCK) / 2);
   const earth = (Math.abs(deck - ws.grid.heightTicks[ni]!) * BLOCK) / 2;
-  const near = street.shoreWish + 1 - ws.shore[ni]!;
-  const coast = near > 0 ? (BLOCK * near) / (street.shoreWish + 1) : 0;
+  // Near water the class seeks its wished distance, from either side of it.
+  const d = ws.shore[ni]!;
+  const off = d <= 2 * street.shoreWish ? Math.abs(d - street.shoreWish) : 0;
+  const coast = (BLOCK * off) / (street.shoreWish + 1);
   return step(BLOCK + earth + coast);
+};
+/**
+ * Whether the class may step onto the deck cell `from`: it is already on the deck behind, or a
+ * deck starts here and goes straight on, no longer than the span and no closer than that to a
+ * deck already laid.
+ */
+const crossable = (s: Seg, from: Cell2, heading: number): boolean => {
+  const { ws, cache, street } = s;
+  const { dx, dz } = HEADINGS[heading]!;
+  const step = heading % 2 === 0 ? 1 : DIAGONAL;
+  const deck = (x: number, z: number) =>
+    cache.state[ensureStep(ws, cache, x, z, lieOf(heading))] === STEP_BRIDGE;
+  let { x, z } = from;
+  if (deck(x - dx, z - dz)) return true;
+  for (let length = step; inGrid(ws.grid, x, z); length += step, x += dx, z += dz) {
+    if (!deck(x, z)) return true;
+    const i = gridIndex(ws.grid, x, z);
+    const beside = ws.grid.water[i] !== 0 && ws.pubState[i] === 0 && ws.decks[i]! <= street.span;
+    if (length > street.span || beside) return false;
+  }
+  return false;
 };
 const tryDir = (s: Seg, cur: readonly number[], cx: number, cz: number, nd: number): void => {
   const { ws, cache } = s;
@@ -523,7 +559,8 @@ const tryDir = (s: Seg, cur: readonly number[], cx: number, cz: number, nd: numb
   const ni = gridIndex(ws.grid, nx, nz);
   const ns = ensureStep(ws, cache, nx, nz, lie);
   const br = cache.state[ns] === STEP_BRIDGE;
-  if (cache.state[ns] !== STEP_OK && !(br && ni !== s.goalIdx && !turn)) return;
+  const onDeck = br && ni !== s.goalIdx && !turn && crossable(s, { x: nx, z: nz }, nd);
+  if (cache.state[ns] !== STEP_OK && !onDeck) return;
   const near = tooNear(ws.grid, ws.shore, s.street, { x: nx, z: nz }, lie);
   if (ws.pubState[ni] === 0 && near && !bridging(s, nx, nz, nd)) return;
   let nLo = Math.max(cache.lo[ns]!, rLo - 1);

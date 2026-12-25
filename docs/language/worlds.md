@@ -23,9 +23,9 @@ world hamlet {
   projection_scale = 1273;
 
   terrain ground { preset = land.open_plain; size = (128m, 128m); }
-  zone core { on = ground; scale = small; density = 0.6; }
-  path spine { in = core; rank = local; surface = paths.country_lane; }
-  plaza green { in = core; size = (9b, 9b); surface = paths.stone_quay; links = [spine]; }
+  zone core { on = ground; scale = small; density = paths.village; loops = 0; walk_width = 2; walk_surface = paths.country_lane; }
+  path spine { in = core; rank = local; street = paths.lane; surface = paths.country_lane; }
+  plaza green { in = core; size = (9b, 9b); style = paths.clearing; links = [spine]; }
   populate lamps { along = spine; use = plants.lantern; spacing = 12b; }
   populate trees { in = core; use = plants.oak; count = 12; }
   populate villagers { in = core; use = folk.villager; count = 6; }
@@ -364,7 +364,7 @@ module boats {
   export square landing { field = sand; }
   export street quayside {
     width = 3b; bend = 5b; grade = 0.5; headroom = 3b; setback = (0b, 2b);
-    shore_limit = 1b; shore_wish = 3b; turn_cost = 4b;
+    shore_limit = 1b; shore_wish = 3b; turn_cost = 4b; span = 24b;
     junction = sand; crossing = sand; stair = sand; bridge = sand; threshold = sand;
     steps { landing = (3b, 7b); jag = 1b; bank = sand; }
     end { square = landing; size = (5b, 5b); }

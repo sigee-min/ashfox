@@ -320,6 +320,10 @@ const freshPart = (ctx: Ctx, cells: readonly WalkCell[]): readonly WalkCell[] =>
   return part;
 };
 
+/** Whether a cell `shore` cells off the water is on the bank the class seeks. */
+const beside = (shore: number, { shoreWish }: StreetClass): boolean =>
+  shoreWish > 0 && Math.abs(shore - shoreWish) <= 1;
+
 interface Worth {
   /** It opens a place for the house that found none. */
   readonly met: boolean;
@@ -349,8 +353,13 @@ const worthOf = (ctx: Ctx, path: PathInput, cells: readonly (Cell2 & { y?: numbe
     const [a, b] = [cells[i - 1]!, cells[i]!];
     const bent = i > 1 && headingOf(cells[i - 2]!, a) !== headingOf(a, b);
     const climb = Math.abs((b.y ?? 0) - (a.y ?? 0)) / (2 * street.grade);
-    const deck = grid.water[gridIndex(grid, b.x, b.z)] !== 0 ? 2 : 0;
-    price += Math.hypot(b.x - a.x, b.z - a.z) + (bent ? street.turnCost / 2 : 0) + climb + deck;
+    // A deck is a block of building over the way itself, and its piers reach the bed.
+    const on = gridIndex(grid, b.x, b.z);
+    const piers = Math.max(0, grid.waterLevelTicks[on]! + 1 - grid.heightTicks[on]!) / 2;
+    const deck = grid.water[on] !== 0 ? 1 + piers : 0;
+    // The bank at the wished distance is what the class seeks: length there is a gain, not a price.
+    const length = Math.hypot(b.x - a.x, b.z - a.z) * (beside(ctx.ws.shore[on]!, street) ? -1 : 1);
+    price += length + (bent ? street.turnCost / 2 : 0) + climb + deck;
   }
   const met = opened.some(({ house }) => house === ctx.claims.missing);
   return { met, lots: opened.length, value: frontOf(ctx, opened) - price };
@@ -493,7 +502,11 @@ const layMain = (ctx: Ctx, path: PathInput): FrontageError | null => {
     // Where the streets start, the whole width keeps the class's distance from water.
     const inner = street.shoreLimit + crossOffsets(street.width).hi;
     const usable = ws.grid.usable.map((free, i) => (ws.shore[i]! > inner ? free : 0));
-    const site = findSite({ ...ws.grid, usable }, comp, [1, 1], mean, ws.maxCutFill, [], 0);
+    // A zone with a bank starts on it; one without starts in the middle of its land.
+    const bank = usable.map((free, i) => (beside(ws.shore[i]!, street) ? free : 0));
+    const start = (mask: Uint8Array) =>
+      findSite({ ...ws.grid, usable: mask }, comp, [1, 1], mean, ws.maxCutFill, [], 0);
+    const site = start(bank) ?? start(usable);
     if (!site) return noRoom;
     starts = [{ ...site.center, y: site.y }];
   } else {

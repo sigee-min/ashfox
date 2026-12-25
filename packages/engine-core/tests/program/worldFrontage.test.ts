@@ -11,6 +11,7 @@ const cls = (width: number, more: Partial<F.StreetClass> = {}): F.StreetClass =>
     grade: 0.5,
     setback: [1, 1] as const,
     turnCost: 2,
+    span: 32,
     end: [3, 3] as const,
   };
   const bands = { curb: 0, shoulder: width > 2 ? 1 : 0, sidewalk: 0, verge: 0 };
@@ -330,6 +331,25 @@ const plinthed = (plinth: number): In => {
   const [ask] = lots(1);
   return { ...one, placements: [{ ...ask!, footprint: { ...ask!.footprint, plinth } }] };
 };
+/** Both squares across the river, for a class whose deck reaches `span`. */
+const spanning = (span: number) =>
+  of('medium', { ...ends, paths: [{ ...main, street: spanned(main.street, span) }] });
+const spanned = (street: F.StreetClass, span: number) => ({ ...street, span });
+/** The widest break between the rows of bridge cells: the room between two decks. */
+const apartDecks = (r: Ok) => {
+  const rows = r.publicCells.filter((c) => c.surface === 'bridge').map((c) => c.z);
+  const at = [...new Set(rows)].sort((a, b) => a - b);
+  return Math.max(0, ...at.slice(1).map((z, i) => z - at[i]!));
+};
+/** Straight water south of z = 12, and a lane that wishes to run five cells off it. */
+const quay = g((_, z) => (z > 12 ? [0, 0, 1] : [1, 0]), 64);
+const front = of('small', {
+  paths: [{ ...lane[0]!, street: cls(3, { shoreLimit: 1, shoreWish: 5 }) }],
+  placements: lots(8, 's', 5, 5),
+});
+/** Houses north of a lane by the water, looking south over it. */
+const facing = (r: Ok) =>
+  houses(r).filter((l) => l.entryNormal.dz === 1 && l.footprintBounds.maxZ > -2).length;
 type Case = [string, F.UsableGrid, In, RegExp | ((r: Ok, input: In) => boolean)];
 const cases: Case[] = [
   ['access lane', g0, of('small', { paths: lane }), widthIs(2)],
@@ -395,6 +415,18 @@ const cases: Case[] = [
     /^no_room_for_branch b/,
   ],
   ['bridge', river, of('medium', ends), bridged],
+  ['a bridge as long as its span', river, spanning(4), bridged],
+  ['no bridge longer than its span', river, spanning(3), /^reachability pW$/],
+  [
+    'no two decks side by side',
+    river,
+    of('medium', {
+      ...ends,
+      paths: way.paths.map((p) => ({ ...p, street: spanned(p.street, 12) })),
+    }),
+    (r) => apartDecks(r) >= 12,
+  ],
+  ['a row faces the water across its street', quay, front, (r) => facing(r) >= 4],
   ['deck above deep water', deep, of('medium', ends), above],
   ['dry way', ford, of('medium', ends), (r) => !bridged(r)],
   ['dry way round a bay', bay, of('small', { paths: lane }), (r) => !bridged(r)],

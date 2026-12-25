@@ -63,7 +63,7 @@ module paths {
 
   export street boulevard {
     width = 7b; bend = 16b; grade = 0.25; headroom = 5b;
-    setback = (2b, 4b); shore_limit = 3b; shore_wish = 9b; turn_cost = 12b;
+    setback = (2b, 4b); shore_limit = 3b; shore_wish = 9b; turn_cost = 12b; span = 32b;
     junction = paved_street; crossing = paving.crosswalk;
     stair = paving.flags; bridge = paving.flags; threshold = paving.flags;
     crossing_every = 24b;
@@ -78,7 +78,7 @@ module paths {
 
   export street coast_road {
     width = 10b; bend = 22b; grade = 0.2; headroom = 5b;
-    setback = (3b, 6b); shore_limit = 4b; shore_wish = 9b; turn_cost = 16b;
+    setback = (3b, 6b); shore_limit = 4b; shore_wish = 9b; turn_cost = 16b; span = 32b;
     junction = paving.asphalt; crossing = paving.crosswalk;
     stair = paving.flags; bridge = paving.flags; threshold = paving.flags;
     crossing_every = 24b;
@@ -94,7 +94,7 @@ module paths {
 
   export street lane {
     width = 5b; bend = 3b; grade = 0.5; headroom = 3b;
-    setback = (1b, 3b); shore_limit = 1b; shore_wish = 5b; turn_cost = 4b;
+    setback = (1b, 3b); shore_limit = 1b; shore_wish = 5b; turn_cost = 4b; span = 24b;
     junction = paving.worn_lane; crossing = paving.flags;
     stair = paving.warm_steps; bridge = paving.deck; threshold = paving.flags;
     verge { width = 1b; surface = land.meadow; }
@@ -107,7 +107,7 @@ module paths {
 
   export street hill_alley {
     width = 4b; bend = 3b; grade = 1; headroom = 3b;
-    setback = (0b, 2b); shore_limit = 1b; shore_wish = 4b; turn_cost = 2b;
+    setback = (0b, 2b); shore_limit = 1b; shore_wish = 4b; turn_cost = 2b; span = 16b;
     junction = paving.brick_field; crossing = paving.flags;
     stair = paving.brick_field; bridge = paving.deck; threshold = paving.flags;
     shoulder { width = 1b; surface = paving.flags; }
@@ -120,7 +120,7 @@ module paths {
 
   export street forest_trail {
     width = 3b; bend = 3b; grade = 0.5; headroom = 3b;
-    setback = (2b, 6b); shore_limit = 1b; shore_wish = 5b; turn_cost = 2b;
+    setback = (2b, 6b); shore_limit = 1b; shore_wish = 5b; turn_cost = 2b; span = 16b;
     junction = country_lane; crossing = paving.flags;
     stair = paving.retaining; bridge = paving.deck; threshold = paving.flags;
     verge { width = 2b; surface = land.meadow; }

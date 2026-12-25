@@ -17,7 +17,7 @@ module harbor {
   }
   export street quayside {
     width = 5b; bend = 5b; grade = 0.25; headroom = 4b;
-    setback = (1b, 3b); shore_limit = 1b; shore_wish = 3b; turn_cost = 6b;
+    setback = (1b, 3b); shore_limit = 1b; shore_wish = 3b; turn_cost = 6b; span = 24b;
     junction = paths.stone_quay; crossing = paving.flags;
     stair = paving.flags; bridge = paving.deck; threshold = paving.flags;
     sidewalk { width = 2b; surface = paths.paved_street; curb = paving.kerb; rise = 0b; }

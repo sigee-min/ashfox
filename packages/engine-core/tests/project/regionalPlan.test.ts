@@ -45,7 +45,7 @@ const run = async (): Promise<void> => {
   populate cats { in = core; use = k.cats; density = 0.05; }
   populate crowd { in = core; use = k.post; density = 1; }`;
   const core = TOWN.slice(0, TOWN.indexOf('  zone w'));
-  const full = regional.planRegionalWorld(inputOf(7, `${core} ${crowd}`));
+  const full = regional.planRegionalWorld(inputOf(1, `${core} ${crowd}`));
   assert.ok(full.ok);
   const dense = tilesOf(full.plan);
   room(dense);

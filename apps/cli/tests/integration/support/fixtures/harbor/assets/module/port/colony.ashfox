@@ -82,7 +82,7 @@ module colony {
   }
   export street dock {
     width = 5b; bend = 4b; grade = 0.25; headroom = 5b;
-    setback = (1b, 3b); shore_limit = 0b; shore_wish = 2b; turn_cost = 6b;
+    setback = (1b, 3b); shore_limit = 0b; shore_wish = 2b; turn_cost = 6b; span = 24b;
     junction = deck; crossing = deck; stair = deck; bridge = track; threshold = deck;
     sidewalk { width = 1b; surface = deck; curb = track; rise = 0b; }
     edges = signals;
@@ -91,7 +91,7 @@ module colony {
   }
   export street service {
     width = 3b; bend = 2b; grade = 0.5; headroom = 3b;
-    setback = (1b, 2b); shore_limit = 1b; shore_wish = 4b; turn_cost = 2b;
+    setback = (1b, 2b); shore_limit = 1b; shore_wish = 4b; turn_cost = 2b; span = 24b;
     junction = deck; crossing = deck; stair = deck; bridge = track; threshold = deck;
     verge { width = 1b; surface = flats; }
     edges = lights;
@@ -100,7 +100,7 @@ module colony {
   }
   export street haul {
     width = 4b; bend = 3b; grade = 0.5; headroom = 5b;
-    setback = (1b, 3b); shore_limit = 1b; shore_wish = 6b; turn_cost = 4b;
+    setback = (1b, 3b); shore_limit = 1b; shore_wish = 6b; turn_cost = 4b; span = 24b;
     junction = deck; crossing = deck; stair = deck; bridge = track; threshold = deck;
     verge { width = 2b; surface = salt_shore; }
     edges = [lights, stockpiles];

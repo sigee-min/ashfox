@@ -65,6 +65,8 @@ export interface StreetClass {
   readonly shoreLimit: number;
   readonly shoreWish: number;
   readonly turnCost: number;
+  /** Longest deck of one bridge, and the room kept between two; 0 lays none. */
+  readonly span: number;
   readonly crossingEvery?: number;
   /** Cells of each band beside the way, from the way outwards; 0 where the class has none. */
   readonly curb: number;
