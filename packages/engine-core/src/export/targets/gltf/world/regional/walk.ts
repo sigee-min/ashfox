@@ -1,7 +1,9 @@
 /**
- * Walks the tile tree of a world: finest tiles in Morton order with one job per worker in work,
- * and each parent as soon as its four children are built. Held at any time: the tiles in work, the
- * finished siblings along one path to a root, and a fixed number of slices for their halos.
+ * Walks the tile tree of a world and gives each tile out after its children. Tiles are asked of the
+ * pool in that order, ahead of the one given out by no more than one per worker; a parent is asked
+ * of it once its four children are built, while others are built. Held at any time: the tiles asked
+ * and not given out, the built siblings along one path to a root, and a fixed number of slices for
+ * their halos.
  */
 import { regionalTile, type RegionalPlan } from '../../../../../compiler/world/regional';
 import type { TileRange } from '../../../../../compiler/world/regions';
@@ -23,8 +25,13 @@ export interface RegionalPool {
 /** The largest amounts held at once. */
 export interface RegionalMarks {
   slices: number;
+  /** Tiles asked of the walk's pool and not built yet. */
   inWork: number;
-  /** Built tiles whose columns wait for their parent, with those in work. */
+  /** Built tiles that wait to be given out. */
+  ready?: number;
+  /** Tiles given out whose columns wait for their parent. */
+  kept?: number;
+  /** The three together. */
   tiles: number;
 }
 
@@ -55,23 +62,6 @@ const childAt = (x: number, z: number, child: number): readonly [number, number]
   2 * z + (child >> 1),
 ];
 
-/** Finest tiles under `(level, x, z)` in the order the walk takes them. */
-function* mortonLeaves(
-  exterior: Exterior,
-  level: number,
-  x: number,
-  z: number,
-): Generator<readonly [number, number]> {
-  if (level === 0) {
-    yield [x, z];
-    return;
-  }
-  if (!exterior.split(level, x, z)) return;
-  for (let child = 0; child < 4; child += 1) {
-    yield* mortonLeaves(exterior, level - 1, ...childAt(x, z, child));
-  }
-}
-
 const leafCutter = ({ plan, context, bounds, exterior, marks }: WalkInput) => {
   const flights = new Set(plan.flights.map((flight) => flight.id));
   const kept = new Map<string, TileSlice>();
@@ -95,24 +85,127 @@ const leafCutter = ({ plan, context, bounds, exterior, marks }: WalkInput) => {
   };
 };
 
-/** What a parent takes from a child. */
-type Visited = Pick<WalkedTile, 'built' | 'placements'>;
-
-/** What a parent is built from and holds: every placement of its children, by id. */
-const gathered = (visited: readonly Visited[]) => ({
-  children: visited.map(({ built }) => ({
-    columns: built.columns,
-    lights: built.lights,
-    errorTicks: built.errorTicks,
-  })),
-  placements: visited
-    .flatMap((child) => child.placements)
-    .sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)),
-});
-
-type Pending = Pick<WalkedTile, 'placements' | 'decorations'> & {
+/** A tile asked of the pool. */
+type Asked = Omit<WalkedTile, 'built'> & {
   readonly built: Promise<BuiltTile>;
+  /** It has been given out. */
+  given: boolean;
+  /** Its parent is built. */
+  used: boolean;
 };
+
+/** Counts what the walk holds: asked, built and not given out, given out and kept for a parent. */
+const holdings = (marks: RegionalMarks) => {
+  let inWork = 0;
+  let ready = 0;
+  let kept = 0;
+  const mark = (): void => {
+    marks.inWork = Math.max(marks.inWork, inWork);
+    marks.ready = Math.max(marks.ready ?? 0, ready);
+    marks.kept = Math.max(marks.kept ?? 0, kept);
+    marks.tiles = Math.max(marks.tiles, inWork + ready + kept);
+  };
+  return {
+    asked: (): void => {
+      inWork += 1;
+      mark();
+    },
+    built: (below: readonly Asked[]): void => {
+      inWork -= 1;
+      ready += 1;
+      for (const child of below) {
+        child.used = true;
+        if (child.given) kept -= 1;
+      }
+      mark();
+    },
+    given: (tile: Asked, root: boolean): void => {
+      ready -= 1;
+      tile.given = true;
+      if (!root && !tile.used) kept += 1;
+      mark();
+    },
+  };
+};
+
+/** What the tiles of one walk are asked with. */
+interface Asking {
+  readonly input: WalkInput;
+  readonly cut: ReturnType<typeof leafCutter>;
+  readonly held: ReturnType<typeof holdings>;
+  /** The walk gives out no more. */
+  over: boolean;
+}
+
+const ask = (
+  { held }: Asking,
+  tile: Omit<WalkedTile, 'built'>,
+  job: Promise<BuiltTile>,
+  below: readonly Asked[] = [],
+): Asked => {
+  held.asked();
+  const built = job.then((done) => {
+    held.built(below);
+    return done;
+  });
+  // A later tile may fail while an earlier one is awaited; it is awaited in its turn.
+  built.catch(() => undefined);
+  return { ...tile, built, given: false, used: false };
+};
+
+const askLeaf = (asking: Asking, x: number, z: number): Asked => {
+  const leaf = asking.cut([x, z]);
+  const owned = new Set(leaf.owned);
+  const placements = leaf.placements.filter(({ id }) => owned.has(id));
+  const { decorations } = leaf;
+  const tile = { level: 0, x, z, children: 0, placements, decorations };
+  return ask(asking, tile, asking.input.pool.run({ kind: 'leaf', input: leaf }));
+};
+
+/** A parent holds every placement of its children, by id, and is built from what they were. */
+const askParent = (
+  asking: Asking,
+  { level, x, z }: Pick<WalkedTile, 'level' | 'x' | 'z'>,
+  below: readonly Asked[],
+): Asked => {
+  const { pool, signal } = asking.input;
+  const placements = below
+    .flatMap((child) => child.placements)
+    .sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+  const job = Promise.all(below.map((child) => child.built)).then((built) => {
+    // The walk may have ended or been cancelled while the children were built.
+    signal?.throwIfAborted();
+    if (asking.over) throw new Error('The walk has ended');
+    const children = built.map(({ columns, lights, errorTicks }) => ({
+      columns,
+      lights,
+      errorTicks,
+    }));
+    return pool.run({ kind: 'parent', level, x, z, children });
+  });
+  const tile = { level, x, z, children: 15, placements, decorations: [] };
+  return ask(asking, tile, job, below);
+};
+
+/** The tiles under `(level, x, z)` and that one, each asked as the walk comes to it. */
+function* under(asking: Asking, level: number, x: number, z: number): Generator<Asked, Asked> {
+  const { exterior, pool } = asking.input;
+  let asked: Asked;
+  if (level > 0 && !exterior.split(level, x, z)) {
+    const tile = { level, x, z, children: 0, placements: [], decorations: [] };
+    asked = ask(asking, tile, pool.run(exterior.jobOf(level, x, z)));
+  } else if (level === 0) {
+    asked = askLeaf(asking, x, z);
+  } else {
+    const below: Asked[] = [];
+    for (let child = 0; child < 4; child += 1) {
+      below.push(yield* under(asking, level - 1, ...childAt(x, z, child)));
+    }
+    asked = askParent(asking, { level, x, z }, below);
+  }
+  yield asked;
+  return asked;
+}
 
 /** Every tile under the roots, each after its children. */
 export async function* walkTiles(
@@ -120,57 +213,33 @@ export async function* walkTiles(
   rootLevel: number,
   roots: readonly (readonly [number, number])[],
 ): AsyncGenerator<WalkedTile, void> {
-  const { pool, exterior, signal, marks } = input;
-  const cut = leafCutter(input);
-  const leaves = (function* () {
-    for (const [x, z] of roots) yield* mortonLeaves(exterior, rootLevel, x, z);
+  const { pool, signal, marks } = input;
+  const asking: Asking = { input, cut: leafCutter(input), held: holdings(marks), over: false };
+  const all = (function* () {
+    for (const [x, z] of roots) yield* under(asking, rootLevel, x, z);
   })();
-  const inWork: Pending[] = [];
-  let waiting = 0;
-  const submit = (): void => {
-    while (inWork.length < pool.size) {
-      const next = leaves.next();
+  /** Asked and not given out, in the order of the output. */
+  const ahead: Asked[] = [];
+  const fill = (): void => {
+    while (!signal?.aborted && ahead.length < pool.size) {
+      const next = all.next();
       if (next.done) return;
-      const leaf = cut(next.value);
-      const built = pool.run({ kind: 'leaf', input: leaf });
-      // A later tile may fail while an earlier one is awaited; it is awaited in its turn.
-      built.catch(() => undefined);
-      const owned = new Set(leaf.owned);
-      inWork.push({
-        built,
-        placements: leaf.placements.filter(({ id }) => owned.has(id)),
-        decorations: leaf.decorations,
-      });
-      marks.inWork = Math.max(marks.inWork, inWork.length);
-      marks.tiles = Math.max(marks.tiles, inWork.length + waiting);
+      ahead.push(next.value);
     }
   };
-  async function* visit(level: number, x: number, z: number): AsyncGenerator<WalkedTile, Visited> {
-    signal?.throwIfAborted();
-    if (level > 0 && !exterior.split(level, x, z)) {
-      const built = await pool.run(exterior.jobOf(level, x, z));
-      yield { level, x, z, built, children: 0, placements: [], decorations: [] };
-      return { built, placements: [] };
+  try {
+    fill();
+    for (;;) {
+      signal?.throwIfAborted();
+      const tile = ahead.shift();
+      if (!tile) return;
+      const built = await tile.built;
+      fill();
+      const { level, x, z, children, placements, decorations } = tile;
+      asking.held.given(tile, level === rootLevel);
+      yield { level, x, z, built, children, placements, decorations };
     }
-    if (level === 0) {
-      submit();
-      const next = inWork.shift()!;
-      const built = await next.built;
-      submit();
-      const { placements, decorations } = next;
-      yield { level, x, z, built, children: 0, placements, decorations };
-      return { built, placements };
-    }
-    const visited: Visited[] = [];
-    for (let child = 0; child < 4; child += 1) {
-      visited.push(yield* visit(level - 1, ...childAt(x, z, child)));
-      waiting += 1;
-    }
-    const { children, placements } = gathered(visited);
-    const built = await pool.run({ kind: 'parent', level, x, z, children });
-    waiting -= visited.length;
-    yield { level, x, z, built, children: 15, placements, decorations: [] };
-    return { built, placements };
+  } finally {
+    asking.over = true;
   }
-  for (const [x, z] of roots) yield* visit(rootLevel, x, z);
 }
