@@ -585,6 +585,19 @@ uniform float uAshfoxSnowIntensity;
 uniform float uAshfoxPuddleCoverage;
 uniform float uAshfoxRippleTime;
 uniform vec4 uAshfoxLampHazeParams;
+#if NUM_POINT_LIGHTS > 0
+#define ASHFOX_LAMP_ROOMS
+uniform mat4 uAshfoxLampFrame;
+uniform vec3 uAshfoxLampRooms[2 * NUM_POINT_LIGHTS];
+// A receiver in the room stays lit even when seen through a window from outside.
+bool ashfoxInLampRoom(int i) {
+  vec3 lo = uAshfoxLampRooms[2 * i];
+  vec3 hi = uAshfoxLampRooms[2 * i + 1];
+  if (lo.x == hi.x) return true;
+  vec3 p = (uAshfoxLampFrame * vec4(vAshfoxWetPos, 1.0)).xyz;
+  return all(greaterThan(p, lo)) && all(lessThan(p, hi));
+}
+#endif
 uniform sampler2D uAshfoxShoreMap;
 uniform vec4 uAshfoxShoreBounds;
 uniform vec4 uAshfoxShoreRange;
@@ -901,7 +914,7 @@ reflectedLight.indirectSpecular *= ashfoxSkyAtten;
         float t0 = clamp(dot(toL, ashfoxRayDir), 0.0, ashfoxFragDist);
         vec3 perp = toL - ashfoxRayDir * t0;
         float d2 = dot(perp, perp);
-        if (d2 >= localR * localR) continue;
+        if (d2 >= localR * localR || !ashfoxInLampRoom(i)) continue;
         float dPerp = sqrt(d2);
         // Integrate only across the chord intersecting this lamp's local scattering sphere.
         float rChord = sqrt(max(localR * localR - d2, 0.0));

@@ -6,6 +6,7 @@ import { POINT_SHADOW_MAP_SIZE } from '../../spec/pointShadows';
 import { LOOK_QUALITY_TIERS, type LookQualitySpec, type LookQualityTier } from '../../spec/look';
 import { threeAdapter } from './adapter';
 import { collectRootMeshes } from './helpers';
+import type { LampHazeUniforms } from './lampHaze';
 import { WorldFrameClock } from './worldFrame';
 import { createWorldPointShadows } from './worldPointShadows';
 import type { ResolvedLightSchedule } from './worldAtmoMath';
@@ -370,6 +371,26 @@ function buildSlots(
   });
 }
 
+/** Shadow slots lead, as in Three. A pair of zero corners leaves an outdoor lamp unrestricted. */
+function syncLampRooms(
+  root: THREE.Object3D,
+  slots: readonly PointSlot[],
+  lamps?: LampHazeUniforms,
+) {
+  if (!lamps) return;
+  lamps.uAshfoxLampFrame.value.copy(root.matrixWorld).invert();
+  const rooms = lamps.uAshfoxLampRooms;
+  if (rooms.value.length !== slots.length * 6) rooms.value = new Float32Array(slots.length * 6);
+  for (const { index, entry } of slots) {
+    const box = entry?.source.data.enclosure;
+    const at = index * 6;
+    if (box) {
+      rooms.value.set(box.min, at);
+      rooms.value.set(box.max, at + 3);
+    } else rooms.value.fill(0, at, at + 6);
+  }
+}
+
 const emitAreaLights = (
   slots: readonly PointSlot[],
   visitor: (
@@ -538,7 +559,7 @@ export function createWorldLighting(
       lightTime.value = 0;
       clearSlots();
     },
-    update(camera: THREE.Camera | undefined, dt: number) {
+    update(camera: THREE.Camera | undefined, dt: number, lamps?: LampHazeUniforms) {
       if (!camera) return;
       if (dt > 0) lightTime.advance(dt);
       if (!index.hasLights() || count === 0) {
@@ -661,10 +682,10 @@ export function createWorldLighting(
       const blend = initial ? 1 : 1 - Math.exp(-Math.max(0, dt) * 8);
       initial = false;
       pointShadows.advance();
-      const elapsed = lightTime.value;
+      syncLampRooms(root, slots, lamps);
       for (let i = 0; i < slots.length; i += 1) {
         const slot = slots[i]!;
-        updatePointSlot(slot, slot.ranked?.distance, outdoor, elapsed, blend, slotMap);
+        updatePointSlot(slot, slot.ranked?.distance, outdoor, lightTime.value, blend, slotMap);
         if (slot.shadowSlot) {
           pointShadows.select(
             slot.light,
