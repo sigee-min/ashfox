@@ -73,6 +73,21 @@ export const disposeRegionalMaterial = (material: THREE.Material): void => {
   material.dispose();
 };
 
+// Only a batch made entirely of closed exteriors can skip the room lookup.
+// A shared prop or facade returns to the room program as soon as one instance enters.
+const openAir = (mesh: THREE.Mesh, outdoor: boolean) => {
+  const { material } = mesh;
+  if (
+    !(material instanceof THREE.MeshStandardMaterial) ||
+    !!material.defines?.ASHFOX_OPEN_AIR === outdoor
+  )
+    return;
+  material.defines = { ...material.defines };
+  if (outdoor) material.defines.ASHFOX_OPEN_AIR = 1;
+  else delete material.defines.ASHFOX_OPEN_AIR;
+  material.needsUpdate = true;
+};
+
 const lit = (
   deps: RegionalDrawDeps,
   holder: THREE.Object3D,
@@ -81,8 +96,7 @@ const lit = (
 ): void => {
   for (const mesh of meshes) {
     mesh.castShadow = mesh.receiveShadow = true;
-    if (outdoor && mesh.material instanceof THREE.MeshStandardMaterial)
-      mesh.material.defines = { ...mesh.material.defines, ASHFOX_OPEN_AIR: 1 };
+    if (outdoor) openAir(mesh, true);
   }
   deps.atmosphere()?.prepareRoot(holder, meshes);
 };
@@ -674,7 +688,6 @@ class RegionalDraw {
   private readonly worldPlaced = new THREE.Matrix4();
   private readonly dirty = new Set<number>();
   private readonly instance = new THREE.Matrix4();
-  private readonly roomModels = new Set<number>();
 
   constructor(
     private readonly deps: RegionalDrawDeps,
@@ -683,11 +696,6 @@ class RegionalDraw {
   ) {
     this.relief = createRegionalRelief(deps.uniformsOf);
     this.binder = createTileBinder(deps, this.relief);
-    header.archetypes.forEach(({ interior }, key) => {
-      if (!interior) return;
-      this.roomModels.add(key);
-      for (const prop of interior.props) this.roomModels.add(prop.archetype);
-    });
   }
 
   mount(data: RegionalTileData): void {
@@ -864,22 +872,27 @@ class RegionalDraw {
 
   /** Puts the instances of a model on its meshes, or on their stand-ins when far. */
   private place(model: RegionalArchetypeModel, set: InstanceSet): void {
-    for (const spot of set.spots) this.reached.set(spot, this.reaches(model, spot));
-    const fill = (mesh: THREE.InstancedMesh, at: number, list: readonly THREE.Matrix4[]) =>
+    const near: THREE.Matrix4[] = [],
+      far: THREE.Matrix4[] = [];
+    for (const spot of set.spots) {
+      const reached = this.reaches(model, spot);
+      this.reached.set(spot, reached);
+      (reached ? near : far).push(spot);
+    }
+    const closed = new Set(set.closed);
+    const fill = (mesh: THREE.InstancedMesh, at: number, list: readonly THREE.Matrix4[]) => {
+      if (list.length)
+        openAir(
+          mesh,
+          list.every((spot) => closed.has(spot)),
+        );
       this.fill(mesh, model.parts[at]!.matrix, list);
+    };
     set.meshes.forEach((mesh, at) => {
-      const far = set.far[at];
-      if (!far) return fill(mesh, at, model.parts[at]!.backing ? set.closed : set.spots);
-      fill(
-        mesh,
-        at,
-        set.spots.filter((spot) => this.reached.get(spot)),
-      );
-      fill(
-        far,
-        at,
-        set.spots.filter((spot) => !this.reached.get(spot)),
-      );
+      const distant = set.far[at];
+      if (!distant) return fill(mesh, at, model.parts[at]!.backing ? set.closed : set.spots);
+      fill(mesh, at, near);
+      fill(distant, at, far);
     });
   }
 
@@ -915,10 +928,6 @@ class RegionalDraw {
     if (!set) {
       set = { holder: new THREE.Group(), meshes: [], far: [], capacity: 0, spots: [], closed: [] };
       const { id } = this.header.archetypes[archetypeOf(key)]!;
-      // Fill depth from props to shell to facade before shading the street behind them.
-      if (key < 0) set.holder.renderOrder = -2;
-      else if (this.roomModels.has(key))
-        set.holder.renderOrder = this.header.archetypes[key]!.interior ? -1 : -3;
       set.holder.name = key < 0 ? `${id}:interior` : id;
       this.deps.root.add(set.holder);
       this.sets.set(key, set);
@@ -926,12 +935,12 @@ class RegionalDraw {
     if (count <= set.capacity) return set;
     this.clearSet(set);
     set.capacity = THREE.MathUtils.ceilPowerOfTwo(count);
-    this.meshSet(model, set, key >= 0 && !this.roomModels.has(key));
+    this.meshSet(model, set);
     return set;
   }
 
   /** Makes and binds the instanced meshes of a set. */
-  private meshSet(model: RegionalArchetypeModel, set: InstanceSet, outdoor: boolean): void {
+  private meshSet(model: RegionalArchetypeModel, set: InstanceSet): void {
     const { deps, relief } = this;
     const make = (geometry: THREE.BufferGeometry, material: THREE.Material) => {
       const mesh = new THREE.InstancedMesh(geometry, material, set.capacity);
@@ -963,7 +972,7 @@ class RegionalDraw {
     set.releaseWindows = deps.bindWindows(set.holder, all);
     for (const mesh of far) relief.drop(mesh.material as THREE.Material);
     for (const mesh of all) this.shadows.cut(mesh);
-    lit(deps, set.holder, all, outdoor);
+    lit(deps, set.holder, all, false);
     for (const [at, part] of model.parts.entries()) {
       for (const mesh of [set.meshes[at], set.far[at]]) {
         if (!mesh) continue;
@@ -986,6 +995,8 @@ class RegionalDraw {
     );
     const spots = outside.concat(this.furnished.get(key) ?? []);
     const set = this.setFor(key, model, spots.length);
+    // Fill depth from props to shell to facade before shading the street behind them.
+    set.holder.renderOrder = key < 0 ? -2 : design.interior ? -1 : this.furnished.has(key) ? -3 : 0;
     set.spots = spots;
     set.closed = outside.filter((_, at) => !this.standing.has(placed[at]!.id));
     this.place(model, set);
