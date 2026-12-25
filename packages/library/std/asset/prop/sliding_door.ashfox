@@ -1,0 +1,52 @@
+ashfox 1
+model sliding_door {
+  import "std/model/rig/door" as rig;
+  import "std/model/prop/joinery" as shop;
+  traits { tags = [sliding_door]; }
+  component SlidingDoor {
+    requires rig frame : rig.DoorRig;
+    requires surface skin : shop.SlidingDoorFinish;
+    bind bone root to frame.root;
+    bind bone left to frame.left;
+    bind bone right to frame.right;
+    geometry {
+      bone root {
+        cube post_left { at = (-19u, 0u, 2u); size = (3u, 28u, 3u); surface = skin.post_left; }
+        cube post_right { at = (16u, 0u, 2u); size = (3u, 28u, 3u); surface = skin.post_left; }
+        cube lintel { at = (-20u, 28u, -2u); size = (40u, 3u, 7u); surface = skin.lintel; }
+        cube cap { at = (-21u, 31u, -3u); size = (42u, 1u, 9u); surface = skin.cap; }
+        cube pocket0 { at = (-16u, 0u, 1u); size = (8u, 28u, 3u); surface = skin.pocket0; }
+        cube pocket1 { at = (8u, 0u, 1u); size = (8u, 28u, 3u); surface = skin.pocket0; }
+        cube track { at = (-17u, 28u, -3u); size = (34u, 1u, 1u); surface = skin.track; }
+      }
+      bone left {
+        cube board_00 { at = (-8u, 0u, -1u); size = (4u, 28u, 2u); surface = skin.board_00; }
+        cube board_01 { at = (-4u, 0u, -1u); size = (4u, 28u, 2u); surface = skin.board_01; }
+        cube strap_00 { at = (-8u, 2u, -2u); size = (8u, 3u, 1u); surface = skin.strap_00; }
+        cube stud_00_1 { at = (-7u, 3u, -3u); size = (1u, 1u, 1u); surface = skin.stud_00_1; }
+        cube stud_00_6 { at = (-2u, 3u, -3u); size = (1u, 1u, 1u); surface = skin.stud_00_1; }
+        cube strap_01 { at = (-8u, 23u, -2u); size = (8u, 3u, 1u); surface = skin.strap_00; }
+        cube stud_01_1 { at = (-7u, 24u, -3u); size = (1u, 1u, 1u); surface = skin.stud_00_1; }
+        cube stud_01_6 { at = (-2u, 24u, -3u); size = (1u, 1u, 1u); surface = skin.stud_00_1; }
+        cube escutcheon_left { at = (-3u, 12u, -2u); size = (2u, 4u, 1u); surface = skin.escutcheon_left; }
+        cube pull_left { at = (-3u, 13u, -3u); size = (2u, 2u, 1u); surface = skin.pull_left; }
+      }
+      bone right {
+        cube board_10 { at = (0u, 0u, -1u); size = (4u, 28u, 2u); surface = skin.board_00; }
+        cube board_11 { at = (4u, 0u, -1u); size = (4u, 28u, 2u); surface = skin.board_01; }
+        cube strap_10 { at = (0u, 2u, -2u); size = (8u, 3u, 1u); surface = skin.strap_00; }
+        cube stud_10_1 { at = (1u, 3u, -3u); size = (1u, 1u, 1u); surface = skin.stud_00_1; }
+        cube stud_10_6 { at = (6u, 3u, -3u); size = (1u, 1u, 1u); surface = skin.stud_00_1; }
+        cube strap_11 { at = (0u, 23u, -2u); size = (8u, 3u, 1u); surface = skin.strap_00; }
+        cube stud_11_1 { at = (1u, 24u, -3u); size = (1u, 1u, 1u); surface = skin.stud_00_1; }
+        cube stud_11_6 { at = (6u, 24u, -3u); size = (1u, 1u, 1u); surface = skin.stud_00_1; }
+        cube escutcheon_right { at = (1u, 12u, -2u); size = (2u, 4u, 1u); surface = skin.escutcheon_left; }
+        cube pull_right { at = (1u, 13u, -3u); size = (2u, 2u, 1u); surface = skin.pull_left; }
+      }
+    }
+  }
+  settings { density = 16; forward = north; profile = prop; }
+  skeleton = rig.RailFrame;
+  motions = [rig.slide_open, rig.slide_shut];
+  use body : SlidingDoor { frame = rig.DoorRig; skin = shop.SlidingDoorFinish; }
+}

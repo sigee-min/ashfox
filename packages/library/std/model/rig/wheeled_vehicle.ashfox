@@ -1,0 +1,102 @@
+ashfox 1
+module wheeled_vehicle {
+  export design Drive {
+    half_base: unit = 11u;
+    radius: unit = 6u;
+    travel: unit = 18u;
+    // Positive X rolling follows +Z. Convert travel / radius from radians to degrees.
+    roll: degree = 57.29578deg * (Drive.travel / Drive.radius);
+  }
+  export resource WheeledVehicleMount : socket_contract {}
+  export resource WheeledVehicleRig : rig_contract {
+    joint root { parent = none; role = root; channels = (position, rotation); }
+    joint body { parent = root; role = prop; channels = (position, rotation); }
+    joint steer { parent = root; role = prop; channels = rotation; limits { yaw = -30deg..30deg; } }
+    joint front { parent = steer; role = prop; channels = position; }
+    joint rear { parent = root; role = prop; channels = position; }
+    joint front_wheels { parent = front; role = prop; channels = rotation; }
+    joint rear_wheels { parent = rear; role = prop; channels = rotation; }
+    joint drawbar { parent = steer; role = prop; channels = rotation; limits { pitch = -30deg..30deg; } }
+    socket cargo : WheeledVehicleMount {
+      joint = body; capacity = one;
+      frame { at = (0u, 3u, 0u); x_axis = (1, 0, 0); y_axis = (0, 1, 0); z_axis = (0, 0, 1); }
+    }
+    socket hitch : WheeledVehicleMount {
+      joint = drawbar; capacity = one;
+      frame { at = (0u, 0u, -15u); x_axis = (1, 0, 0); y_axis = (0, 1, 0); z_axis = (0, 0, 1); }
+    }
+  }
+  export skeleton FreightFrame : WheeledVehicleRig {
+    bind root { parent_origin = (0u, 0u, 0u); }
+    bind body { parent_origin = (0u, 10u, 0u); }
+    bind steer { parent_origin = (0u, Drive.radius, -Drive.half_base); }
+    bind front { parent_origin = (0u, 0u, 0u); }
+    bind rear { parent_origin = (0u, Drive.radius, Drive.half_base); }
+    bind front_wheels { parent_origin = (0u, 0u, 0u); }
+    bind rear_wheels { parent_origin = (0u, 0u, 0u); }
+    bind drawbar { parent_origin = (0u, 0u, -2u); }
+  }
+  export motion drive : WheeledVehicleRig {
+    duration = 2s; fps = 24; loop = hold_on_last_frame;
+    track root.position {
+      key 0s = (0u, 0u, 0u) linear;
+      key 2s = (0u, 0u, Drive.travel) linear;
+    }
+    track front_wheels.rotation {
+      key 0s = (0deg, 0deg, 0deg) linear;
+      key 2s = (Drive.roll, 0deg, 0deg) linear;
+    }
+    track rear_wheels.rotation {
+      key 0s = (0deg, 0deg, 0deg) linear;
+      key 2s = (Drive.roll, 0deg, 0deg) linear;
+    }
+  }
+  export motion steer : WheeledVehicleRig {
+    duration = 4s; fps = 24; loop = loop;
+    track steer.rotation {
+      key 0s = (0deg, 0deg, 0deg) linear;
+      key 1s = (0deg, -28deg, 0deg) linear;
+      key 2s = (0deg, 0deg, 0deg) linear;
+      key 3s = (0deg, 28deg, 0deg) linear;
+      key 4s = (0deg, 0deg, 0deg) linear;
+    }
+    track drawbar.rotation {
+      key 0s = (0deg, 0deg, 0deg) linear;
+      key 1s = (16deg, 0deg, 0deg) linear;
+      key 2s = (0deg, 0deg, 0deg) linear;
+      key 3s = (16deg, 0deg, 0deg) linear;
+      key 4s = (0deg, 0deg, 0deg) linear;
+    }
+  }
+  export motion suspension : WheeledVehicleRig {
+    duration = 1s; fps = 24; loop = loop;
+    track body.position {
+      key 0s = (0u, 0u, 0u) linear;
+      key 0.25s = (0u, 0.5u, 0u) linear;
+      key 0.5s = (0u, 0u, 0u) linear;
+      key 0.75s = (0u, -0.5u, 0u) linear;
+      key 1s = (0u, 0u, 0u) linear;
+    }
+    track body.rotation {
+      key 0s = (0deg, 0deg, 0deg) linear;
+      key 0.25s = (2deg, 0deg, 0deg) linear;
+      key 0.5s = (0deg, 0deg, 0deg) linear;
+      key 0.75s = (-2deg, 0deg, 0deg) linear;
+      key 1s = (0deg, 0deg, 0deg) linear;
+    }
+    track front.position {
+      key 0s = (0u, 0u, 0u) linear;
+      key 0.25s = (0u, 1u, 0u) linear;
+      key 0.5s = (0u, 0u, 0u) linear;
+      key 0.75s = (0u, 0u, 0u) linear;
+      key 1s = (0u, 0u, 0u) linear;
+    }
+    track rear.position {
+      key 0s = (0u, 0u, 0u) linear;
+      key 0.25s = (0u, 0u, 0u) linear;
+      key 0.5s = (0u, 0u, 0u) linear;
+      key 0.75s = (0u, 1u, 0u) linear;
+      key 1s = (0u, 0u, 0u) linear;
+    }
+  }
+}

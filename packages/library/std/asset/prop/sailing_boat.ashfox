@@ -1,0 +1,49 @@
+ashfox 1
+model sailing_boat {
+  import "std/model/rig/watercraft" as rig;
+  import "std/model/prop/joinery" as shop;
+  import "std/model/prop/sail" as kit;
+  import "std/model/rig/sail" as sail;
+  traits { tags = [sailing_boat]; }
+  component SailingBoat {
+    requires rig frame : rig.WatercraftRig;
+    requires surface skin : shop.SailingBoatFinish;
+    bind bone root to frame.root;
+    bind bone rudder to frame.rudder;
+    geometry {
+      bone root {
+        cube strake0 { at = (-16u, 0u, -4u); size = (34u, 2u, 8u); surface = skin.strake0; }
+        cube strake1 { at = (-19u, 2u, -6u); size = (39u, 2u, 12u); surface = skin.strake1; }
+        cube strake2 { at = (-22u, 4u, -8u); size = (44u, 2u, 16u); surface = skin.strake2; }
+        cube strake3 { at = (-24u, 6u, -9u); size = (48u, 2u, 18u); surface = skin.strake3; }
+        cube strake4 { at = (-24u, 8u, -9u); size = (48u, 1u, 18u); surface = skin.strake4; }
+        cube rail0 { at = (-24u, 9u, -9u); size = (48u, 2u, 2u); surface = skin.rail0; }
+        cube pin00 { at = (-20u, 11u, -9u); size = (2u, 2u, 2u); surface = skin.pin00; }
+        cube pin01 { at = (-2u, 11u, -9u); size = (2u, 2u, 2u); surface = skin.pin00; }
+        cube pin02 { at = (18u, 11u, -9u); size = (2u, 2u, 2u); surface = skin.pin00; }
+        cube rail1 { at = (-24u, 9u, 7u); size = (48u, 2u, 2u); surface = skin.rail0; }
+        cube pin10 { at = (-20u, 11u, 7u); size = (2u, 2u, 2u); surface = skin.pin00; }
+        cube pin11 { at = (-2u, 11u, 7u); size = (2u, 2u, 2u); surface = skin.pin00; }
+        cube pin12 { at = (18u, 11u, 7u); size = (2u, 2u, 2u); surface = skin.pin00; }
+        cube thwart0 { at = (-18u, 9u, -7u); size = (4u, 2u, 14u); surface = skin.thwart0; }
+        cube thwart1 { at = (6u, 9u, -7u); size = (4u, 2u, 14u); surface = skin.thwart0; }
+        cube thwart2 { at = (14u, 9u, -7u); size = (4u, 2u, 14u); surface = skin.thwart0; }
+        cube prow { at = (-26u, 7u, -4u); size = (2u, 6u, 8u); surface = skin.prow; }
+        cube stem { at = (-28u, 11u, -2u); size = (2u, 4u, 4u); surface = skin.stem; }
+        cube step { at = (-12u, 9u, -2u); size = (4u, 4u, 4u); surface = skin.step; }
+        cube staff { at = (-11u, 13u, -1u); size = (2u, 35u, 2u); surface = skin.staff; }
+        cube finial { at = (-12u, 48u, -2u); size = (4u, 2u, 4u); surface = skin.finial; }
+      }
+      bone rudder {
+        cube blade { at = (24u, 1u, -1u); size = (5u, 8u, 2u); surface = skin.blade; }
+        cube stock { at = (24u, 9u, -1u); size = (2u, 5u, 2u); surface = skin.stock; }
+        cube tiller { at = (18u, 14u, -1u); size = (8u, 2u, 2u); surface = skin.tiller; }
+      }
+    }
+  }
+  settings { density = 16; forward = north; profile = prop; }
+  skeleton = sail.SailRig;
+  motions = [rig.tack, sail.trim, sail.furl, sail.wind];
+  use body : SailingBoat { frame = rig.WatercraftRig; skin = shop.SailingBoatFinish; }
+  use gear : kit.GaffSail { frame = rig.WatercraftRig; skin = kit.GaffSailFinish; }
+}

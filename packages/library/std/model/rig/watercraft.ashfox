@@ -1,0 +1,48 @@
+ashfox 1
+module watercraft {
+  export resource WatercraftMount : socket_contract {}
+  export resource WatercraftRig : rig_contract {
+    joint root { parent = none; role = root; channels = (position, rotation); }
+    joint rudder { parent = root; role = prop; channels = rotation; limits { yaw = -35deg..35deg; } }
+    joint boom { parent = root; role = prop; channels = rotation; limits { yaw = -50deg..50deg; } }
+    joint luff { parent = boom; role = prop; channels = (rotation, scale); }
+    joint belly { parent = luff; role = prop; channels = rotation; }
+    joint fly { parent = belly; role = prop; channels = rotation; }
+    socket helm : WatercraftMount {
+      joint = rudder; capacity = one;
+      frame { at = (0u, 7u, 0u); x_axis = (1, 0, 0); y_axis = (0, 1, 0); z_axis = (0, 0, 1); }
+    }
+    socket mast : WatercraftMount {
+      joint = root; capacity = one;
+      frame { at = (-10u, 10u, 0u); x_axis = (1, 0, 0); y_axis = (0, 1, 0); z_axis = (0, 0, 1); }
+    }
+    socket sail : WatercraftMount {
+      joint = boom; capacity = one;
+      frame { at = (1u, 1u, 0u); x_axis = (1, 0, 0); y_axis = (0, 1, 0); z_axis = (0, 0, 1); }
+    }
+  }
+  export motion tack : WatercraftRig {
+    duration = 4s; fps = 24; loop = loop;
+    track root.rotation {
+      key 0s = (0deg, 0deg, 0deg) linear;
+      key 1s = (4deg, 12deg, -3deg) linear;
+      key 2s = (-5deg, 26deg, 4deg) linear;
+      key 3s = (3deg, 12deg, 2deg) linear;
+      key 4s = (0deg, 0deg, 0deg) linear;
+    }
+    track root.position {
+      key 0s = (0u, 0u, 0u) linear;
+      key 1s = (0u, 1u, 0u) linear;
+      key 2s = (0u, 0u, 0u) linear;
+      key 3s = (0u, -1u, 0u) linear;
+      key 4s = (0u, 0u, 0u) linear;
+    }
+    track rudder.rotation {
+      key 0s = (0deg, 0deg, 0deg) linear;
+      key 1s = (0deg, -32deg, 0deg) linear;
+      key 2s = (0deg, 0deg, 0deg) linear;
+      key 3s = (0deg, 32deg, 0deg) linear;
+      key 4s = (0deg, 0deg, 0deg) linear;
+    }
+  }
+}

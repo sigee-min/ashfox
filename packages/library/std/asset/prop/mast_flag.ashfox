@@ -1,0 +1,52 @@
+ashfox 1
+model mast_flag {
+  import "std/model/rig/banner" as rig;
+  import "std/model/prop/joinery" as shop;
+  traits { tags = [mast_flag]; }
+  component MastFlag {
+    requires rig frame : rig.BannerRig;
+    requires surface skin : shop.MastFlagFinish;
+    bind bone root to frame.root;
+    bind bone luff to frame.luff;
+    bind bone belly to frame.belly;
+    bind bone fly to frame.fly;
+    geometry {
+      bone root {
+        cube shoe { at = (-16.0u, 0u, -4.0u); size = (8u, 2u, 8u); surface = skin.shoe; }
+        cube socket { at = (-14.0u, 2u, -2.0u); size = (4u, 4u, 4u); surface = skin.socket; }
+        cube staff { at = (-13.0u, 6u, -1.0u); size = (2u, 39u, 2u); surface = skin.staff; }
+        cube cap { at = (-14.0u, 45u, -2.0u); size = (4u, 2u, 4u); surface = skin.cap; }
+        cube tip { at = (-13.0u, 47u, -1.0u); size = (2u, 2u, 2u); surface = skin.tip; }
+        cube hoop0 { at = (-13.5u, 30u, -1.5u); size = (3u, 2u, 3u); surface = skin.hoop0; }
+        cube hoop1 { at = (-13.5u, 44u, -1.5u); size = (3u, 2u, 3u); surface = skin.hoop0; }
+      }
+      bone luff {
+        cube stripe00 { at = (-11u, 31u, -0.5u); size = (8u, 2u, 1u); surface = skin.stripe00; }
+        cube stripe01 { at = (-11u, 33u, -0.5u); size = (8u, 10u, 1u); surface = skin.stripe01; }
+        cube stripe02 { at = (-11u, 43u, -0.5u); size = (8u, 2u, 1u); surface = skin.stripe00; }
+      }
+      bone belly {
+        cube stripe10 { at = (-3u, 31u, -0.5u); size = (8u, 2u, 1u); surface = skin.stripe00; }
+        cube stripe11 { at = (-3u, 33u, -0.5u); size = (8u, 10u, 1u); surface = skin.stripe01; }
+        cube stripe12 { at = (-3u, 43u, -0.5u); size = (8u, 2u, 1u); surface = skin.stripe00; }
+        cube star_front { at = (-2u, 37u, -1.5u); size = (6u, 2u, 1u); surface = skin.star_front; }
+        cube ray_front35 { at = (0u, 35u, -1.5u); size = (2u, 2u, 1u); surface = skin.ray_front35; }
+        cube ray_front39 { at = (0u, 39u, -1.5u); size = (2u, 2u, 1u); surface = skin.ray_front35; }
+        cube star_back { at = (-2u, 37u, 0.5u); size = (6u, 2u, 1u); surface = skin.star_front; }
+        cube ray_back35 { at = (0u, 35u, 0.5u); size = (2u, 2u, 1u); surface = skin.ray_front35; }
+        cube ray_back39 { at = (0u, 39u, 0.5u); size = (2u, 2u, 1u); surface = skin.ray_front35; }
+      }
+      bone fly {
+        cube stripe20 { at = (5u, 31u, -0.5u); size = (8u, 2u, 1u); surface = skin.stripe00; }
+        cube stripe21 { at = (5u, 33u, -0.5u); size = (8u, 10u, 1u); surface = skin.stripe01; }
+        cube stripe22 { at = (5u, 43u, -0.5u); size = (8u, 2u, 1u); surface = skin.stripe00; }
+        cube tail31 { at = (13u, 31u, -0.5u); size = (3u, 4u, 1u); surface = skin.tail31; }
+        cube tail41 { at = (13u, 41u, -0.5u); size = (3u, 4u, 1u); surface = skin.tail31; }
+      }
+    }
+  }
+  settings { density = 16; forward = north; profile = prop; }
+  skeleton = rig.SignalFrame;
+  motions = [rig.flutter];
+  use body : MastFlag { frame = rig.BannerRig; skin = shop.MastFlagFinish; }
+}
