@@ -192,8 +192,9 @@ const runsOf = (line: readonly Cell2[]): { first: number; last: number; heading:
 };
 
 /**
- * Visits the cells of a street in the order of its line, each with the line cell abreast of it:
- * every run as wide as `lo..hi` says on its heading, and a round corner where the line turns.
+ * Visits the cells of a street once each, in the order of its line, each with the line cell
+ * nearest it: every run as wide as `lo..hi` says on its heading, and a round corner where the
+ * line turns.
  */
 export const forEachStreetCell = (
   line: readonly WalkCell[],
@@ -207,20 +208,25 @@ export const forEachStreetCell = (
   }
   const half = (hi - lo + 1) / 2;
   const shift = (lo + hi) / 2;
+  const cells = new Map<string, { x: number; z: number; at: number; lie: number; off: number }>();
   runsOf(line).forEach(({ first, last, heading }, run) => {
-    const cells: [number, number, number][] = [];
-    forEachRunCell(line[first]!, heading, last - first, lo, hi, (x, z, step) => {
-      cells.push([first + step, x, z]);
-    });
-    if (run > 0) {
-      const { x, z } = line[first]!;
-      forEachCrossCell(x, z, 0, true, lo, hi, (cx, cz) => {
-        if (Math.hypot(cx - x - shift, cz - z - shift) < half) cells.push([first, cx, cz]);
-      });
-    }
     const lie = lieOf(heading);
-    for (const [at, x, z] of cells.sort((a, b) => a[0] - b[0])) visit(x, z, line[at]!, lie);
+    const add = (x: number, z: number, at: number) => {
+      const off = (x - line[at]!.x) ** 2 + (z - line[at]!.z) ** 2;
+      const key = `${x},${z}`;
+      if (off < (cells.get(key)?.off ?? Infinity)) cells.set(key, { x, z, at, lie, off });
+    };
+    forEachRunCell(line[first]!, heading, last - first, lo, hi, (x, z, step) =>
+      add(x, z, first + step),
+    );
+    if (run === 0) return;
+    const { x, z } = line[first]!;
+    forEachCrossCell(x, z, 0, true, lo, hi, (cx, cz) => {
+      if (Math.hypot(cx - x - shift, cz - z - shift) < half) add(cx, cz, first);
+    });
   });
+  for (const { x, z, at, lie } of [...cells.values()].sort((a, b) => a.at - b.at))
+    visit(x, z, line[at]!, lie);
 };
 
 /** A straight stretch of a centerline: `lat` says which parallel it is on, `from..to` how far. */
