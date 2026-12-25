@@ -131,7 +131,7 @@ const buffers = (sources: ClusterSource[]) => {
   return { tables, spans, moving, count };
 };
 
-const layout = (source: THREE.BufferGeometry) => {
+const clusterLayout = (source: THREE.BufferGeometry) => {
   const geometry = new THREE.InstancedBufferGeometry();
   for (const [name, a] of Object.entries(source.attributes)) {
     if (name === 'skinIndex' || name === 'skinWeight') continue;
@@ -186,7 +186,7 @@ export class ClusterDraw {
       this.uploaded = true;
       this.pending.clear();
     };
-    const geometry = layout(part.geometry);
+    const geometry = clusterLayout(part.geometry);
     geometry.instanceCount = this.data.count;
     geometry.boundingBox = new THREE.Box3();
     for (const span of this.data.spans) geometry.boundingBox.union(span.bounds);
