@@ -1,0 +1,35 @@
+ashfox 1
+module sail {
+  import "std/model/rig/watercraft" as boat;
+  import "std/model/rig/banner" as air;
+
+  // Hull and canvas share one joint graph. Trim moves the boom and its pinned luff together.
+  export skeleton SailRig : boat.WatercraftRig {
+    bind root { parent_origin = (0u, 0u, 0u); }
+    bind rudder { parent_origin = (24u, 6u, 0u); }
+    bind boom { parent_origin = (-10u, 16u, 0u); }
+    bind luff { parent_origin = (1u, 1u, 0u); }
+    bind belly { parent_origin = (air.Cloth.strip, 0u, 0u); }
+    bind fly { parent_origin = (air.Cloth.strip, 0u, 0u); }
+  }
+  export motion wind : boat.WatercraftRig {
+    duration = air.Wind.period; fps = 24; loop = loop;
+    wave luff.rotation.y = breath(period = air.Wind.period, inhale = air.Cloth.lead) * air.Wind.luff;
+    wave belly.rotation.y = breath(period = air.Wind.period, inhale = air.Cloth.middle) * air.Wind.belly;
+    wave fly.rotation.y = breath(period = air.Wind.period, inhale = air.Cloth.tail) * air.Wind.fly;
+  }
+  export motion trim : boat.WatercraftRig {
+    duration = 1s; fps = 24; loop = hold_on_last_frame;
+    track boom.rotation {
+      key 0s = (0deg, 0deg, 0deg) linear;
+      key 1s = (0deg, 40deg, 0deg) linear;
+    }
+  }
+  export motion furl : boat.WatercraftRig {
+    duration = 1s; fps = 24; loop = hold_on_last_frame;
+    track luff.scale {
+      key 0s = (1, 1, 1) linear;
+      key 1s = (0.125, 1, 1) linear;
+    }
+  }
+}

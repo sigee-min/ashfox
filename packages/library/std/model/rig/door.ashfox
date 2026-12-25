@@ -1,0 +1,74 @@
+ashfox 1
+module door {
+  export design Rail {
+    travel: unit = 8u;
+  }
+  export resource DoorMount : socket_contract {}
+  export resource DoorRig : rig_contract {
+    joint root { parent = none; role = root; channels = (position, rotation); }
+    joint left { parent = root; role = prop; channels = (rotation, position); limits { yaw = 0deg..90deg; } }
+    joint right { parent = root; role = prop; channels = (rotation, position); limits { yaw = -90deg..0deg; } }
+    socket pull_left : DoorMount {
+      joint = left; capacity = one;
+      frame { at = (6u, 14u, -2u); x_axis = (1, 0, 0); y_axis = (0, 1, 0); z_axis = (0, 0, 1); }
+    }
+    socket pull_right : DoorMount {
+      joint = right; capacity = one;
+      frame { at = (-6u, 14u, -2u); x_axis = (1, 0, 0); y_axis = (0, 1, 0); z_axis = (0, 0, 1); }
+    }
+  }
+  export skeleton BarnFrame : DoorRig {
+    bind root { parent_origin = (0u, 0u, 0u); }
+    bind left { parent_origin = (-16u, 0u, -1u); }
+    bind right { parent_origin = (16u, 0u, -1u); }
+  }
+  export skeleton RailFrame : DoorRig {
+    bind root { parent_origin = (0u, 0u, 0u); }
+    bind left { parent_origin = (-Rail.travel, 0u, -1u); }
+    bind right { parent_origin = (Rail.travel, 0u, -1u); }
+  }
+  export motion swing_open : DoorRig {
+    duration = 1s; fps = 24; loop = hold_on_last_frame;
+    track left.rotation {
+      key 0s = (0deg, 0deg, 0deg) linear;
+      key 1s = (0deg, 90deg, 0deg) linear;
+    }
+    track right.rotation {
+      key 0s = (0deg, 0deg, 0deg) linear;
+      key 1s = (0deg, -90deg, 0deg) linear;
+    }
+  }
+  export motion swing_shut : DoorRig {
+    duration = 1s; fps = 24; loop = hold_on_last_frame;
+    track left.rotation {
+      key 0s = (0deg, 90deg, 0deg) linear;
+      key 1s = (0deg, 0deg, 0deg) linear;
+    }
+    track right.rotation {
+      key 0s = (0deg, -90deg, 0deg) linear;
+      key 1s = (0deg, 0deg, 0deg) linear;
+    }
+  }
+  export motion slide_open : DoorRig {
+    duration = 1s; fps = 24; loop = hold_on_last_frame;
+    track left.position {
+      key 0s = (0u, 0u, 0u) linear;
+      key 1s = (-Rail.travel, 0u, 0u) linear;
+    }
+    track right.position {
+      key 0s = (0u, 0u, 0u) linear;
+      key 1s = (Rail.travel, 0u, 0u) linear;
+    }
+  }
+  export motion slide_shut : DoorRig {
+    duration = 1s; fps = 24; loop = hold_on_last_frame;
+    track left.position {
+      key 0s = (-Rail.travel, 0u, 0u) linear;
+      key 1s = (0u, 0u, 0u) linear;
+    }
+    track right.position {
+      key 0s = (Rail.travel, 0u, 0u) linear;
+      key 1s = (0u, 0u, 0u) linear;
+    }
+  }
+}

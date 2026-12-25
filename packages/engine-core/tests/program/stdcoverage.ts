@@ -132,6 +132,14 @@ const furniture = [...library].flatMap(([spec, source]) => {
   const name = spec.split('/').at(-1)!;
   return [{ name, path: 'assets/models/' + name + '.ashfox', source }];
 });
+const controls = new Map([
+  ['barn_door', ['swing_open', 'pull_left', 'left']],
+  ['sliding_door', ['slide_shut', 'pull_right', 'right']],
+  ['mast_flag', ['flutter', 'tassel', 'fly']],
+  ['shop_banner', ['sway', 'tassel', 'fly']],
+  ['sailing_boat', ['trim', 'sail', 'boom']],
+  ['freight_cart', ['drive', 'hitch', 'drawbar']],
+]);
 // Each model is a standalone entry. Also exercise the public collection imports in customimports.
 const audit = ({ name, path, source }: (typeof furniture)[number]) => {
   const suite = buildStandaloneWorkspace({ entries: [{ name, path }], filePaths: [path] });
@@ -143,6 +151,27 @@ const audit = ({ name, path, source }: (typeof furniture)[number]) => {
   const profile = product.assetProfile;
   assert.ok(profile?.sockets.length, name);
   assert.ok(profile.tags.length, name);
+  const control = controls.get(name);
+  if (control) {
+    const [motion, socket, bone] = control;
+    assert.equal(profile.sockets.find((s) => s.id === socket)?.bone, bone, name);
+    const clip = Object.values(product.model.animations).find((c) => c.name === motion);
+    assert.ok(clip, name);
+    if (motion === 'drive') {
+      const tracks = Object.values(clip.channels);
+      const travel = tracks.find((c) => c.property === 'position')!.keys.at(-1)!.value[2];
+      for (const [axle, radius] of [
+        ['front_wheels', 5],
+        ['rear_wheels', 6],
+      ] as const) {
+        for (const key of tracks.find((c) => c.targetNodeId === axle)!.keys) {
+          const distance = Number(travel) * (key.timeSeconds / clip.durationSeconds);
+          const degrees = (Number(key.value[0]) + 360) % 360;
+          assert.ok(Math.abs((degrees * Math.PI * radius) / 180 - distance) < 0.001, axle);
+        }
+      }
+    }
+  }
   return evaluateAssetQuality(product)
     .hardGates.filter((g) => !g.passed)
     .map((g) => name + ' ' + g.message);
@@ -188,8 +217,13 @@ export const checkLibrary = (full: boolean) => {
   );
   assert.equal(buildings.length, 9);
   for (const spec of full ? buildings : buildings.slice(0, 1)) checkBuilding(spec);
-  const models = full ? furniture : [furniture[0]!, furniture.at(-1)!];
+  const models = full ? [...furniture] : [furniture[0]!, furniture.at(-1)!];
+  for (const name of controls.keys()) {
+    const source = library.get('std/asset/prop/' + name);
+    assert.ok(source, name);
+    models.push({ name, path: 'assets/models/' + name + '.ashfox', source });
+  }
   assert.ok(new Set(models).size >= 2);
   assert.deepEqual(models.flatMap(audit), []);
-  console.log('Verified', specs.length, 'import closures and', models.length, 'furniture models');
+  console.log('Verified', specs.length, 'import closures and', models.length, 'models');
 };

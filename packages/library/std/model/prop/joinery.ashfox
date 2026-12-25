@@ -1,0 +1,118 @@
+ashfox 1
+module joinery {
+  import "std/asset/furniture/frame" { oak, spruce, birch, crimson };
+  import "std/core/material/metal" { brass, worn_steel };
+  import "std/core/material/fabric" { linen };
+  import "std/model/grain" as grain;
+  export style teal { fill = (#123946, #197578, #4ca69a); grain = grain.wood; }
+  export surface BarnDoorFinish {
+    material opaque { edge_wear = 0.16; }
+    texture atlas {
+      density = 2; background = dark; background_alpha = 255;
+      palette { dark = #342520; }
+      chart post_left : spruce {}
+      chart board_00 : oak {}
+      chart board_01 : spruce {}
+      chart strap_00 : worn_steel {}
+      chart stud_00_1 : brass {}
+      chart escutcheon_left : worn_steel {}
+      chart pull_left : brass {}
+      chart brace_00 : birch {}
+      chart lintel : spruce {}
+      chart cap : birch {}
+    }
+  }
+  export surface SlidingDoorFinish {
+    material opaque { edge_wear = 0.16; }
+    texture atlas {
+      density = 2; background = dark; background_alpha = 255;
+      palette { dark = #342520; }
+      chart post_left : spruce {}
+      chart board_00 : teal {}
+      chart board_01 : birch {}
+      chart strap_00 : worn_steel {}
+      chart stud_00_1 : brass {}
+      chart escutcheon_left : worn_steel {}
+      chart pull_left : brass {}
+      chart lintel : spruce {}
+      chart cap : birch {}
+      chart pocket0 : oak {}
+      chart track : worn_steel {}
+    }
+  }
+  export surface MastFlagFinish {
+    material opaque { edge_wear = 0.16; }
+    texture atlas {
+      density = 2; background = dark; background_alpha = 255;
+      palette { dark = #342520; }
+      chart shoe : spruce {}
+      chart socket : worn_steel {}
+      chart staff : oak {}
+      chart cap : brass {}
+      chart tip : brass {}
+      chart hoop0 : brass {}
+      chart stripe00 : brass {}
+      chart stripe01 : crimson {}
+      chart star_front : linen {}
+      chart ray_front35 : linen {}
+      chart tail31 : crimson {}
+    }
+  }
+  export surface ShopBannerFinish {
+    material opaque { edge_wear = 0.16; }
+    texture atlas {
+      density = 2; background = dark; background_alpha = 255;
+      palette { dark = #342520; }
+      chart rod : spruce {}
+      chart knob0 : brass {}
+      chart field0 : crimson {}
+      chart selvage00 : brass {}
+      chart crown : linen {}
+      chart loaf : birch {}
+      chart score0 : linen {}
+      chart plate : brass {}
+      chart fringe0 : crimson {}
+      chart fringe1 : crimson {}
+    }
+  }
+  export surface SailingBoatFinish {
+    material opaque { edge_wear = 0.16; }
+    texture atlas {
+      density = 2; background = dark; background_alpha = 255;
+      palette { dark = #342520; }
+      chart strake0 : spruce {}
+      chart strake1 : oak {}
+      chart strake2 : teal {}
+      chart strake3 : oak {}
+      chart strake4 : birch {}
+      chart rail0 : spruce {}
+      chart pin00 : brass {}
+      chart thwart0 : oak {}
+      chart prow : spruce {}
+      chart stem : brass {}
+      chart step : worn_steel {}
+      chart staff : spruce {}
+      chart finial : brass {}
+      chart blade : teal {}
+      chart stock : worn_steel {}
+      chart tiller : spruce {}
+    }
+  }
+  export surface FreightCartFinish {
+    material opaque { edge_wear = 0.16; }
+    texture atlas {
+      density = 2; background = dark; background_alpha = 255;
+      palette { dark = #342520; }
+      chart fore_beam : spruce {}
+      chart aft_beam : spruce {}
+      chart keel : worn_steel {}
+      chart bed : oak {}
+      chart slat00 : teal {}
+      chart slat02 : birch {}
+      chart post00 : spruce {}
+      chart gate0 : teal {}
+      chart shaft : oak {}
+      chart grip : worn_steel {}
+    }
+  }
+}

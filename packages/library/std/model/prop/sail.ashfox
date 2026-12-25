@@ -1,0 +1,64 @@
+ashfox 1
+module sail {
+  import "std/model/rig/watercraft" as rig;
+  import "std/asset/furniture/frame" { oak, crimson };
+  import "std/core/material/metal" { brass };
+  import "std/core/material/fabric" { linen };
+  import "std/model/prop/joinery" { teal };
+  export resource GaffSailSurface : surface_contract {
+    material = opaque;
+    chart spar { layout = box; }
+    chart foot0 { layout = box; }
+    chart panel0 { layout = box; }
+    chart head0 { layout = box; }
+    chart panel1 { layout = box; }
+    chart mark { layout = box; }
+    chart coin { layout = box; }
+    chart panel2 { layout = box; }
+  }
+  export surface GaffSailFinish : GaffSailSurface {
+    material opaque { edge_wear = 0.16; }
+    texture atlas {
+      density = 2; background = dark; background_alpha = 255;
+      palette { dark = #342520; }
+      chart spar : oak {}
+      chart foot0 : crimson {}
+      chart panel0 : linen {}
+      chart head0 : crimson {}
+      chart panel1 : linen {}
+      chart mark : teal {}
+      chart coin : brass {}
+      chart panel2 : linen {}
+    }
+  }
+  export component GaffSail {
+    requires rig frame : rig.WatercraftRig;
+    requires surface skin : GaffSailSurface;
+    bind bone boom to frame.boom;
+    bind bone luff to frame.luff;
+    bind bone belly to frame.belly;
+    bind bone fly to frame.fly;
+    geometry {
+      bone boom {
+        cube spar { at = (-9u, 15u, -1u); size = (26u, 2u, 2u); surface = skin.spar; }
+      }
+      bone luff {
+        cube foot0 { at = (-9u, 17u, -0.5u); size = (8u, 3u, 1u); surface = skin.foot0; }
+        cube panel0 { at = (-9u, 20u, -0.5u); size = (8u, 24u, 1u); surface = skin.panel0; }
+        cube head0 { at = (-9u, 44u, -0.5u); size = (8u, 2u, 1u); surface = skin.head0; }
+      }
+      bone belly {
+        cube foot1 { at = (-1u, 17u, -0.5u); size = (8u, 3u, 1u); surface = skin.foot0; }
+        cube panel1 { at = (-1u, 20u, -0.5u); size = (8u, 18u, 1u); surface = skin.panel1; }
+        cube head1 { at = (-1u, 38u, -0.5u); size = (8u, 2u, 1u); surface = skin.head0; }
+        cube mark { at = (0u, 25u, -1.5u); size = (6u, 6u, 1u); surface = skin.mark; }
+        cube coin { at = (2u, 27u, -2.5u); size = (2u, 2u, 1u); surface = skin.coin; }
+      }
+      bone fly {
+        cube foot2 { at = (7u, 17u, -0.5u); size = (8u, 3u, 1u); surface = skin.foot0; }
+        cube panel2 { at = (7u, 20u, -0.5u); size = (8u, 12u, 1u); surface = skin.panel2; }
+        cube head2 { at = (7u, 32u, -0.5u); size = (8u, 2u, 1u); surface = skin.head0; }
+      }
+    }
+  }
+}

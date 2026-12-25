@@ -1,0 +1,51 @@
+ashfox 1
+module banner {
+  // Strip width and phase are shared by the horizontal and hanging binds and the sail.
+  export design Cloth {
+    strip: unit = 8u;
+    lead: ratio = 0.25;
+    middle: ratio = 0.45;
+    tail: ratio = 0.65;
+  }
+  export design Wind {
+    period: second = 2s;
+    luff: degree = 20deg;
+    belly: degree = 24deg;
+    fly: degree = 32deg;
+  }
+  export resource BannerMount : socket_contract {}
+  export resource BannerRig : rig_contract {
+    joint root { parent = none; role = root; channels = (position, rotation); }
+    joint luff { parent = root; role = prop; channels = rotation; }
+    joint belly { parent = luff; role = prop; channels = rotation; }
+    joint fly { parent = belly; role = prop; channels = rotation; }
+    socket tassel : BannerMount {
+      joint = fly; capacity = one;
+      frame { at = (0u, 0u, 0u); x_axis = (1, 0, 0); y_axis = (0, 1, 0); z_axis = (0, 0, 1); }
+    }
+  }
+  export skeleton SignalFrame : BannerRig {
+    bind root { parent_origin = (0u, 0u, 0u); }
+    bind luff { parent_origin = (-11u, 38u, 0u); }
+    bind belly { parent_origin = (Cloth.strip, 0u, 0u); }
+    bind fly { parent_origin = (Cloth.strip, 0u, 0u); }
+  }
+  export skeleton ShopFrame : BannerRig {
+    bind root { parent_origin = (0u, 0u, 0u); }
+    bind luff { parent_origin = (0u, 28u, 0u); }
+    bind belly { parent_origin = (0u, -Cloth.strip, 0u); }
+    bind fly { parent_origin = (0u, -Cloth.strip, 0u); }
+  }
+  export motion flutter : BannerRig {
+    duration = Wind.period; fps = 24; loop = loop;
+    wave luff.rotation.y = breath(period = Wind.period, inhale = Cloth.lead) * Wind.luff;
+    wave belly.rotation.y = breath(period = Wind.period, inhale = Cloth.middle) * Wind.belly;
+    wave fly.rotation.y = breath(period = Wind.period, inhale = Cloth.tail) * Wind.fly;
+  }
+  export motion sway : BannerRig {
+    duration = Wind.period; fps = 24; loop = loop;
+    wave luff.rotation.x = breath(period = Wind.period, inhale = Cloth.lead) * Wind.luff;
+    wave belly.rotation.x = breath(period = Wind.period, inhale = Cloth.middle) * Wind.belly;
+    wave fly.rotation.x = breath(period = Wind.period, inhale = Cloth.tail) * Wind.fly;
+  }
+}
