@@ -146,9 +146,10 @@ impl RoomLighting {
             let size = max - min;
             let surfaces = 2. * (size.x * size.y + size.z * (size.x + size.y));
             // Room records give boundary areas but no material IDs. Use diffuse
-            // reflectance estimates for plaster walls and timber floors/ceilings.
-            let mut horizontal = 2. * size.x * size.z;
-            let mut vertical = surfaces - horizontal;
+            // reflectance estimates for plaster walls/ceilings and timber floors.
+            let mut floor = size.x * size.z;
+            let mut enclosure = surfaces - floor;
+            let mut flux = Vec3::ZERO;
             let mut incoming = Vec3::ZERO;
             let start = rows.len();
             rows.extend([min.extend(0.), max.extend(0.), Vec4::ZERO, Vec4::ZERO]);
@@ -170,10 +171,10 @@ impl RoomLighting {
                     let dir = at.rotation() * Vec3::from_array(o.outward.map(|x| x as f32));
                     let normal = if reverse { -dir } else { dir };
                     let area = o.clear_area as f32 * self.scale * self.scale / 256.;
-                    if o.outward[1] == 0 {
-                        vertical -= area;
+                    if normal.y < 0. {
+                        floor -= area;
                     } else {
-                        horizontal -= area;
+                        enclosure -= area;
                     }
                     let outside = other == "exterior";
                     let tr = transmission(&o.kind);
@@ -183,6 +184,7 @@ impl RoomLighting {
                         let cos = normal.dot(plan.sun.direction_to_sun.as_vec3()).max(0.);
                         incoming += Vec3::from_array(plan.sun.linear_rgb)
                             * (plan.sun.illuminance_lux * tr * cos * area);
+                        flux += sky(plan) * (tr * PI * area);
                         sky(plan) * tr
                     } else {
                         let Some(next) = self.rooms.iter().find(|r| &r.id == other) else {
@@ -203,17 +205,18 @@ impl RoomLighting {
                 }
             }
             let indirect = incoming / (surfaces * PI);
+            // Meter diffuse sky and switched lights, excluding the sun patch.
             let lamps = rows.len();
             for (point, power, l) in self.lamps(room, plan, at) {
-                incoming += power * (4. * PI);
+                flux += power * (4. * PI);
                 rows.extend([point.extend(l.radius), power.extend(l.flicker)]);
             }
             // Openings let flux escape. Sum repeated diffuse returns without
             // multiplying the receiving fragment's colour more than once.
-            let reflectance = (0.5 * vertical.max(0.) + 0.3 * horizontal.max(0.)) / surfaces;
-            let albedo =
-                Vec3::from_array(plan.environment.ground_bounce_linear) / (1. - reflectance);
-            let illuminance = linear_rgb_to_luma((incoming * albedo).to_array()) / surfaces;
+            let reflectance = (0.45 * enclosure.max(0.) + 0.30 * floor.max(0.)) / surfaces;
+            let gain = (1. - reflectance).recip();
+            let albedo = Vec3::from_array(plan.environment.ground_bounce_linear) * gain;
+            let illuminance = linear_rgb_to_luma(flux.to_array()) * gain / surfaces;
             rows[start].w = rows.len() as f32;
 
             rows[start + 3] = indirect.extend(illuminance);
@@ -383,15 +386,14 @@ impl RoomBindings<'_, '_> {
             let Some(plan) = registry.get(&cam.key) else {
                 continue;
             };
-            // A Lambertian grey card returns albedo * illuminance / PI.
-            // Cancel Bevy’s 1.2 exposure divisor to meter that grey, with
-            // a six-stop shoulder for the view through the glass.
-            let ev_out = plan.exposure.ev100;
+            // Lambertian irradiance is PI times radiance. Keep four stops
+            // of latitude for the outdoor detail seen through the glass.
             let shift = meter.map_or(0., |lux| {
-                let ratio = lux / (PI * 1.2 * ev_out.exp2());
-                -(ratio + (1. - ratio).max(0.) / 64.).min(1.).log2()
+                -(lux * BASE_EXPOSURE_LINEAR_SCALE / PI)
+                    .log2()
+                    .clamp(-4., 0.)
             });
-            let target = ev_out - shift * plan.sky.daylight;
+            let target = plan.exposure.ev100 - shift;
             let dt = time.map_or(0., Time::delta_secs);
             if ev.ev100 != target {
                 ev.ev100 += (target - ev.ev100) * (1. - (-dt * 4.).exp());
