@@ -641,7 +641,7 @@ float ashfoxRoomRay(int at, vec3 p, vec3 d) {
     if (ashfoxRoomBlocked(at,p,d)) return 0.0;
     int end = int(ashfoxRoomData(at).w);
     int nextRoom = -1;
-    for (int i = at + 2; i < end; i += 3) {
+    for (int i = at + 3; i < end; i += 3) {
       vec4 n = ashfoxRoomData(i+2);
       float cosine = dot(n.xyz,d);
       if (cosine <= 0.0) continue;
@@ -660,10 +660,10 @@ float ashfoxRoomRay(int at, vec3 p, vec3 d) {
 
 // Projected solid angle of each clear rectangle. Skylight strikes the
 // receiver directly and returns diffusely from opposing walls and ground.
-vec3 ashfoxRoomSky(int at, vec3 p, vec3 normal, float walls, vec3 sun, vec3 key) {
+vec3 ashfoxRoomSky(int at, vec3 p, vec3 normal, float inverseArea, vec3 sun, vec3 key) {
   vec3 flux = vec3(0.0);
   int end = int(ashfoxRoomData(at).w);
-  for (int i = at + 2; i < end; i += 3) {
+  for (int i = at + 3; i < end; i += 3) {
     vec4 lo = ashfoxRoomData(i), hi = ashfoxRoomData(i+1), n = ashfoxRoomData(i+2);
     vec3 d = (lo.xyz + hi.xyz)*0.5 - p;
     float r2 = max(dot(d,d), 1e-6);
@@ -677,7 +677,7 @@ vec3 ashfoxRoomSky(int at, vec3 p, vec3 normal, float walls, vec3 sun, vec3 key)
       if (lo.w == 0.0) transmitted += hi.w * key * max(dot(n.xyz,sun),0.0);
     #endif
     flux += source * (omega * max(dot(normal,l),0.0))
-         + transmitted * uAshfoxRoomAlbedo * (n.w / walls);
+         + transmitted * uAshfoxRoomAlbedo * (n.w * inverseArea);
   }
   return flux;
 }
@@ -863,7 +863,7 @@ vec3 ashfoxRoomN = normalize(mat3(uAshfoxLampFrame) * vAshfoxWetNorm) * (gl_Fron
 vec3 ashfoxReceiver = (uAshfoxLampFrame * vec4(vAshfoxWetPos, 1.0)).xyz + ashfoxRoomN * (uAshfoxRoomCell * 0.00025);
 int ashfoxRoom = ashfoxReceiverRoom(ashfoxReceiver);
 float ashfoxSkyAtten = vAshfoxSkyAccess;
-float ashfoxWallArea = 0.0;
+vec2 ashfoxRoomReturn = vec2(0.0);
 vec3 ashfoxIndirect = vec3(0.0);
 vec3 ashfoxSunRay = vec3(0.0);
 vec3 ashfoxKey = vec3(0.0);
@@ -873,9 +873,8 @@ ashfoxKey = directionalLights[0].color;
 ashfoxSunRay = mat3(uAshfoxLampFrame) * transformDirectionByInverseViewMatrix(directionalLights[0].direction, viewMatrix);
 #endif
 if (ashfoxRoom != 0) {
-  vec3 extent = ashfoxRoomData(ashfoxRoom + 1).xyz - ashfoxRoomData(ashfoxRoom).xyz;
-  ashfoxWallArea = 2.0 * dot(extent,extent.yzx);
-  ashfoxIndirect = ashfoxRoomSky(ashfoxRoom,ashfoxReceiver,ashfoxRoomN,ashfoxWallArea,ashfoxSunRay,ashfoxKey);
+  ashfoxRoomReturn = ashfoxRoomData(ashfoxRoom + 2).xy;
+  ashfoxIndirect = ashfoxRoomSky(ashfoxRoom,ashfoxReceiver,ashfoxRoomN,ashfoxRoomReturn.y/ashfoxRoomReturn.x,ashfoxSunRay,ashfoxKey);
   ashfoxSkyAtten = clamp(dot(ashfoxIndirect,vec3(0.2126,0.7152,0.0722)),0.0,1.0);
   #if NUM_DIR_LIGHTS > 0
     ashfoxRoomSun = ashfoxRoomRay(ashfoxRoom,ashfoxReceiver,ashfoxSunRay*10000.0);
