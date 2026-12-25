@@ -383,14 +383,17 @@ const cases: Case[] = [
   ['level pads', slope, of('small', { paths: lane, placements: lots(4) }), level],
   ...(
     [
-      [0.35, 9],
-      [0.5, 5],
-      [1, 0],
+      [0.35, 9, 1],
+      [0.5, 5, 1],
+      [1, 0, 2],
     ] as const
-  ).map(([cover, gap]): Case => {
-    const row = of('small', { paths: lane, placements: lots(6, 's', 5, 3) }, cover);
-    return [`gap between houses at cover ${cover}`, wide, row, (r) => apart(r) === gap];
-  }),
+  )
+    // No branch is left that no house stands on.
+    .map(([cover, gap, ways]): Case => {
+      const row = of('small', { paths: lane, placements: lots(6, 's', 5, 3) }, cover);
+      const kept = (r: Ok) => apart(r) === gap && r.edges.length === ways;
+      return [`gap between houses at cover ${cover}`, wide, row, kept];
+    }),
   [
     'setback',
     g0,

@@ -42,6 +42,25 @@ const alongside = (lot: TakenLot, c: Cell2, s: Street): boolean => {
   return Math.min(dx, dz) <= 0 && Math.max(dx, dz) <= reach;
 };
 
+/** Whether a house stands on the line cell `c` of `s`: the frontage of a lot, or a lot beside it. */
+const housed = (lots: readonly TakenLot[], s: Street): ((c: Cell2) => boolean) => {
+  // The frontage of a lot stays, with the cells its walks arrive on, whichever stretch it names.
+  const reach = crossOffsets(s.width).hi + 1;
+  const fronts = lots.flatMap((lot) => lot.front);
+  const own = lots.filter((lot) => lot.frontPathId === s.pathId);
+  return (c) =>
+    fronts.some((front) => apart(front, c) <= reach) || own.some((lot) => alongside(lot, c, s));
+};
+
+/** Whether a square or another stretch is joined to the line cell `c` of `s`. */
+const joinedTo = (net: Network, s: Street): ((c: Cell2) => boolean) => {
+  const reach = crossOffsets(s.width).hi + 1;
+  const others = net.streets.filter((other) => other !== s);
+  return (c) =>
+    net.plazas.some(({ bounds }) => within(bounds, c, 1)) ||
+    others.some((o) => o.line.some((n) => apart(n, c) <= reach));
+};
+
 /**
  * Cuts each open stretch behind the last cell a house or another street needs, on the side where
  * it ends in nothing; half the end square stays beyond it. No end stays out on a crossing that
@@ -57,19 +76,8 @@ const cut = (
   if (!s.open) return s;
   const { grid } = input;
   const others = net.streets.filter((other) => other !== s);
-  const reach = crossOffsets(s.width).hi + 1;
-  const joined = (c: Cell2) =>
-    net.plazas.some(({ bounds }) => within(bounds, c, 1)) ||
-    others.some((o) => o.line.some((n) => apart(n, c) <= reach));
-  // The frontage of a lot stays, with the cells its walks arrive on, whichever stretch it names.
-  const fronts = lots.flatMap((lot) => lot.front);
-  const own = lots.filter((lot) => lot.frontPathId === s.pathId);
-  const used = s.line.map(
-    (c) =>
-      joined(c) ||
-      fronts.some((front) => apart(front, c) <= reach) ||
-      own.some((lot) => alongside(lot, c, s)),
-  );
+  const [joined, stood] = [joinedTo(net, s), housed(lots, s)];
+  const used = s.line.map((c) => joined(c) || stood(c));
   const first = used.indexOf(true);
   const last = used.lastIndexOf(true);
   if (first < 0) return s;
@@ -94,6 +102,22 @@ const cut = (
   const line = s.line.slice(from, to + 1);
   if (line.length > 1) return { ...s, line, pieces: [line] };
   return others.some((o) => o.pathId === s.pathId) ? null : s;
+};
+
+/**
+ * What is left of a stretch without one of its sections between two houses or junctions, for each
+ * that is longer than an end square at both ends and between them.
+ */
+const withoutSection = (net: Network, lots: readonly TakenLot[], s: Street): Street[][] => {
+  const [joined, stood] = [joinedTo(net, s), housed(lots, s)];
+  const margin = Math.ceil(Math.max(...s.street.end) / 2);
+  const at = s.line.flatMap((c, i) => (joined(c) || stood(c) ? [i] : []));
+  return at.slice(1).flatMap((to, k) => {
+    const from = at[k]!;
+    if (to - from <= 4 * margin) return [];
+    const ends = [s.line.slice(0, from + margin + 1), s.line.slice(to - margin)];
+    return [ends.map((line) => ({ ...s, line, pieces: [line] }))];
+  });
 };
 
 /**
@@ -210,6 +234,105 @@ const squaresOf = (
   return out;
 };
 
+/** The grid cells of `b`. */
+const cellsOf = (grid: FrontageInput['grid'], b: Bounds2): number[] => {
+  const out: number[] = [];
+  for (let z = b.minZ; z <= b.maxZ; z += 1)
+    for (let x = b.minX; x <= b.maxX; x += 1)
+      if (inGrid(grid, x, z)) out.push(gridIndex(grid, x, z));
+  return out;
+};
+
+/** How many separate pieces the heights of `cells` are, walked a half step at a time. */
+const partsOf = (grid: FrontageInput['grid'], cells: ReadonlyMap<number, number>): number => {
+  const seen = new Set<number>();
+  const step = (from: number, x: number, z: number): number[] => {
+    if (!inGrid(grid, x, z)) return [];
+    const n = gridIndex(grid, x, z);
+    const next = cells.get(n);
+    if (next === undefined || seen.has(n) || Math.abs(cells.get(from)! - next) > 1) return [];
+    seen.add(n);
+    return [n];
+  };
+  let found = 0;
+  for (const first of cells.keys()) {
+    if (seen.has(first)) continue;
+    found += 1;
+    const queue = [first];
+    seen.add(first);
+    for (const i of queue) {
+      const x = grid.minX + (i % grid.sizeX);
+      const z = grid.minZ + Math.floor(i / grid.sizeX);
+      for (const { dx, dz } of CARDINALS) queue.push(...step(i, x + dx, z + dz));
+    }
+  }
+  return found;
+};
+
+/** Counts the separate pieces the streets and squares of a network are. */
+const pieceCounter = ({ grid }: FrontageInput) => {
+  // The cells of a stretch, read once: index and height in turn.
+  const known = new Map<Street, number[]>();
+  const pavedBy = (s: Street): number[] => {
+    let cells = known.get(s);
+    if (cells) return cells;
+    const out: number[] = [];
+    const { lo, hi } = crossOffsets(s.width);
+    for (const piece of s.pieces)
+      forEachStreetCell(piece, lo, hi, (x, z, at) => {
+        if (inGrid(grid, x, z)) out.push(gridIndex(grid, x, z), at.y);
+      });
+    known.set(s, out);
+    return out;
+  };
+  return (net: Network): number => {
+    const cells = new Map<number, number>();
+    const pave = (i: number, y: number) => {
+      if (!cells.has(i)) cells.set(i, y);
+    };
+    for (const { bounds, y } of net.plazas) for (const i of cellsOf(grid, bounds)) pave(i, y);
+    for (const s of net.streets) {
+      const paved = pavedBy(s);
+      for (let k = 0; k < paved.length; k += 2) pave(paved[k]!, paved[k + 1]!);
+    }
+    return partsOf(grid, cells);
+  };
+};
+
+/**
+ * The network without what no lot stands on and no street or square needs to be reached: whole
+ * open stretches, then middle sections of them, then the ends. A ring stays only where houses
+ * stand on it. A path keeps a stretch, and nothing that goes may part the network.
+ */
+const needed = (input: FrontageInput, net: Network, lots: readonly TakenLot[]): Network => {
+  const pieces = pieceCounter(input);
+  const shore = shoreDistance(input.grid);
+  let kept = net;
+  let count = pieces(kept);
+  const take = (s: Street, left: readonly Street[]): boolean => {
+    const streets = kept.streets.flatMap((other) => (other === s ? left : other));
+    if (!streets.some((other) => other.pathId === s.pathId)) return false;
+    const parts = pieces({ ...kept, streets });
+    if (parts > count) return false;
+    [kept, count] = [{ ...kept, streets }, parts];
+    return true;
+  };
+  const bare = (s: Street) => !s.line.some(housed(lots, s));
+  const lighten = (s: Street): boolean =>
+    s.open &&
+    ((bare(s) && take(s, [])) || withoutSection(kept, lots, s).some((left) => take(s, left)));
+  // Newest first; what leaned on a stretch may be bare once it is gone.
+  for (let again = true; again;) {
+    again = false;
+    for (const s of kept.streets.slice().reverse()) again = lighten(s) || again;
+  }
+  for (const s of kept.streets) {
+    const short = cut(input, shore, kept, lots, s);
+    if (short !== s) take(s, short ? [short] : []);
+  }
+  return kept;
+};
+
 /** The network with its open stretches cut back, and its squares. */
 export const endStreets = (
   input: FrontageInput,
@@ -219,8 +342,7 @@ export const endStreets = (
   held: HeldWalks,
 ): { net: Network; squares: StreetSquare[] } => {
   const walked = lots.filter((lot): lot is TakenLot => lot.support !== 'water');
+  const cutNet = needed(input, net, walked);
   const shore = shoreDistance(input.grid);
-  const streets = net.streets.flatMap((s) => cut(input, shore, net, walked, s) ?? []);
-  const cutNet = { ...net, streets };
   return { net: cutNet, squares: squaresOf(input, built, shore, cutNet, lots, held) };
 };
