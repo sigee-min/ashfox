@@ -219,6 +219,7 @@ export function binWorldLights(
   const buildingFixtures = new Set<string>();
   const buildingIds = new Set<string>();
   const seenIds = new Set<string>();
+  const fixtures = new Map<string, AshfoxWorldNightLight>();
   const insert = ({ data, fixture, key }: PreparedFixture, outdoor: boolean) => {
     if (seenIds.has(data.id)) return;
     if (key !== undefined) {
@@ -227,6 +228,7 @@ export function binWorldLights(
       buildingIds.add(data.id);
     }
     seenIds.add(data.id);
+    if (data.room) fixtures.set(data.id, data);
     const [x, , z] = data.position;
     const bx = Math.floor(x / LIGHT_BIN_METRES);
     const bz = Math.floor(z / LIGHT_BIN_METRES);
@@ -237,7 +239,7 @@ export function binWorldLights(
         outdoor,
         weight: fixture.weight,
         halo: fixture.halo,
-        phase: binCount * 1.61 + data.position[1],
+        phase: data.room ? data.position[1] : binCount * 1.61 + data.position[1],
       },
       distance: 0,
       score: 0,
@@ -268,6 +270,7 @@ export function binWorldLights(
   add(state?.subterraneanLights ?? [], 'subterraneanLights');
   return {
     bins,
+    fixtures,
     hasLights: () => binCount > 0,
     totalLights: () => insertedCount,
     eligibleShadowLights: () => shadowEligibleCount,
