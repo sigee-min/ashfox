@@ -284,12 +284,12 @@ fn follow(
             let material = MeshMaterial3d(surfaces.terrain.clone());
             commands.spawn((Mesh3d(mesh), bounds, material, ChildOf(root)));
         }
-        for ([dx, dz], mesh) in picture.closing {
+        if let Some((sides, mesh)) = picture.closing {
+            let against = Closing::new(key, sides, &mesh);
             let bounds = super::mesh::bounds(&mesh, picture.scale);
             let mesh = meshes.add(mesh);
             assets.meshes.push(mesh.id());
             let material = MeshMaterial3d(surfaces.terrain.clone());
-            let against = Closing(TileKey::new(key.level, key.x + dx, key.z + dz));
             let walls = (
                 Mesh3d(mesh),
                 bounds,
