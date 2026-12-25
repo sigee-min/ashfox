@@ -379,7 +379,7 @@ class RegionalWorld {
       this.lookFrom(options.camera ?? [0, 0, 0]);
       // The coarsest tiles first: without them there is no world to hand out.
       this.stream.retarget(this.eye, 0);
-      await this.stream.settle(this.rank);
+      await this.stream.settle(this.rank, () => this.furnish());
       signal?.throwIfAborted();
       if (this.stream.shown().length < header.roots.length) {
         throw new Error(`Regional world did not load: ${this.stream.stats().lastError}`);
@@ -627,7 +627,7 @@ class RegionalWorld {
     if (this.disposed) return this.stats();
     this.lookFrom(target);
     this.stream.retarget(this.eye, REACH[this.quality]);
-    await this.stream.settle(this.rank);
+    await this.stream.settle(this.rank, () => this.furnish());
     while (!this.disposed) {
       this.furnish();
       const loading = this.interiors.loading();
@@ -637,7 +637,7 @@ class RegionalWorld {
     if (this.disposed) return this.stats();
     this.afterSwap();
     // A still of this view has its light only once the bricks of the shown tiles are in.
-    await this.stream.settle(this.rank);
+    await this.stream.settle(this.rank, () => this.furnish());
     if (this.disposed) return this.stats();
     this.afterSwap();
     this.actors.update(0, this.activeTime);

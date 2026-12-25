@@ -10,8 +10,8 @@
  * - A budget too small for all that is wanted completes one swap after another.
  * - Requests, bytes in flight, uploads per step and resident bytes are bounded.
  * - What the host reads beside the tiles waits behind every tile, within the same bounds.
- * - What is held beside the tiles takes the room of hidden tiles that no swap waits for, the
- *   farthest and longest unseen first, before it is refused.
+ * - Rooms take precedence over hidden refinements, giving up the tiles that are
+ *   farthest and longest unseen first.
  */
 import { RegionalLinkError } from './regionalPrograms';
 import {
@@ -52,7 +52,7 @@ interface RegionalBudget {
   readonly uploadBytes: number;
   /**
    * Bytes of uploaded tiles and of what else is held. A refinement leaves a quarter of it free, so
-   * that moving away never runs out of room; tiles never wait for what is held.
+   * that moving away has room for the coarser replacement.
    */
   readonly residentBytes: number;
 }
@@ -117,7 +117,6 @@ class RegionalStream<Loaded, Mounted> {
   private clock = 0;
   private inBytes = 0;
   private resident = 0;
-  private held = 0;
   private uploads = 0;
   private lastError: string | null = null;
   private disposed = false;
@@ -162,11 +161,12 @@ class RegionalStream<Loaded, Mounted> {
   }
 
   /** Steps until nothing more can happen without time passing or the eye moving. */
-  async settle(rank: (tile: RegionalTileRecord) => number): Promise<void> {
+  async settle(rank: (tile: RegionalTileRecord) => number, afterSwap?: () => void): Promise<void> {
     for (;;) {
       const before = this.clock;
       this.step(rank, true);
       if (this.disposed) return;
+      if (before !== this.clock) afterSwap?.();
       const waited = [...this.pending, ...this.linking];
       if (waited.length > 0) await Promise.race(waited);
       else if (this.clock === before) return;
@@ -193,7 +193,7 @@ class RegionalStream<Loaded, Mounted> {
       failed,
       lastError: this.lastError,
       requestBytes: this.inBytes,
-      residentBytes: this.resident + this.held,
+      residentBytes: this.resident,
       uploads: this.uploads,
     };
   }
@@ -201,18 +201,18 @@ class RegionalStream<Loaded, Mounted> {
   /** Takes bytes for something that is not a tile, if that leaves what a refinement leaves. */
   hold(bytes: number): boolean {
     const fits = this.makeRoom(bytes);
-    if (fits) this.held += bytes;
+    if (fits) this.resident += bytes;
     return fits;
   }
 
   /** Gives back what `hold` took. */
   free(bytes: number): void {
-    this.held -= bytes;
+    this.resident -= bytes;
   }
 
   /** Whether tiles have since taken room that `hold` gave, so that something held has to go. */
   squeezed(): boolean {
-    return this.held > 0 && !this.makeRoom(0);
+    return !this.makeRoom(0);
   }
 
   /** A mounted tile that nothing on screen needs. */
@@ -222,18 +222,22 @@ class RegionalStream<Loaded, Mounted> {
 
   /** Whether `bytes` more can be held, once enough hidden tiles are released for them. */
   private makeRoom(bytes: number): boolean {
-    let over = this.resident + this.held + bytes - this.budget.residentBytes * REFINE_SHARE;
+    let over = this.resident + bytes - this.budget.residentBytes * REFINE_SHARE;
     if (over <= 0) return true;
     const wanted = new Set(this.wanted.map((node) => node.key));
     const spares = [...this.nodes.values()]
-      .filter((node) => !wanted.has(node.key) && this.spare(node))
+      .filter(
+        (node) =>
+          this.spare(node) &&
+          (!wanted.has(node.key) || this.ancestorOf(node.key, (up) => this.visible.has(up))),
+      )
       .sort((a, b) => this.rank(b.tile) - this.rank(a.tile) || a.used - b.used);
     if (spares.reduce((sum, node) => sum + node.mounted!.bytes, 0) < over) return false;
     for (const node of spares) {
       if (over <= 0) break;
       over -= node.mounted!.bytes;
       this.drop(node);
-      this.nodes.delete(node.key);
+      if (!wanted.has(node.key)) this.nodes.delete(node.key);
     }
     return true;
   }

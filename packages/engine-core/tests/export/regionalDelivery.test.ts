@@ -239,8 +239,24 @@ const residency = async (
   late.dispose();
   await new Promise((done) => setImmediate(done));
   assert.equal(uploads.length, gone.length, 'a load that ends after dispose is mounted');
-  if (!lost) assert.deepEqual(uploads, given.uploads, 'tiles take memory in another order');
-  else {
+  if (!lost) {
+    assert.deepEqual(uploads, given.uploads, 'tiles take memory in another order');
+    const near = createRegionalStream(index, host, given.budget);
+    await near.settle(() => 0);
+    near.retarget([given.eye[0]!, given.eye[1]!], given.reach);
+    near.step(() => 0);
+    await new Promise((done) => setImmediate(done));
+    near.step(() => 0);
+    const room = given.budget.residentBytes * 0.75 - header.roots.length * tileBytes;
+    assert.ok(near.hold(room), 'a pending refinement must yield to the room');
+    await near.settle(() => 0);
+    assert.equal(near.stats().residentBytes, room + header.roots.length * tileBytes);
+    assert.equal(near.shown().length, header.roots.length);
+    near.free(room);
+    await near.settle(() => 0);
+    assert.ok(near.shown().some((tile) => tile.level === 0));
+    near.dispose();
+  } else {
     // The other set of children gets the room that the set of the lost tile cannot use.
     const others = ['0/2/0', '0/3/0', '0/2/1', '0/3/1'].filter((key) => !uploads.includes(key));
     assert.deepEqual(others, [], `a lost tile keeps room from the others: ${uploads}`);
