@@ -319,6 +319,7 @@ supported channel: `position`, `rotation`, or `scale`.
 
 ```text
 export motion idle : CreatureRig {
+  purpose = rest;
   duration = 1s;
   fps = 20;
   loop = loop;
@@ -495,6 +496,7 @@ model sample {
     }
   }
   export motion idle : SampleRig {
+    purpose = rest;
     duration = 1s;
     fps = 20;
     loop = loop;

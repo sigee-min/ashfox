@@ -44,6 +44,7 @@ model sheep {
   }
   settings { density = 16; forward = north; profile = prop; crowd = true; crowd_fps = 15; }
   motion idle : SheepRig {
+    purpose = rest;
     duration = 2.0s; fps = 15; loop = loop;
     track head.rotation { key 0s = (0deg,0deg,0deg) linear; key 1.0s = (6deg,0deg,0deg) linear; key 2.0s = (0deg,0deg,0deg) linear; }
   }

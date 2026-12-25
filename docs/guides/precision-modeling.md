@@ -134,6 +134,7 @@ model study {
     }
   }
   export motion idle : HeadRig {
+    purpose = rest;
     duration = 2s; fps = 20; loop = loop;
     track root.rotation {
       key 0s = (0deg, 0deg, 0deg) linear;

@@ -10,7 +10,6 @@ import {
 } from '../../animation/worldPose';
 import type { CompiledModel } from '../../model/compiled';
 import type { Vec3 } from '../../model/identity';
-import type { AnimationClip } from '../../model/motion';
 import { transformObb, type BonePoseSampler, type PosedTransform } from './poseObb';
 import type { AuditObb } from './geometry';
 
@@ -116,13 +115,6 @@ export const minSkinY = (
   return minY;
 };
 
-/** Find matching source AnimationClip for a baked clip. */
-export const findMatchingAnimClip = (
-  model: CompiledModel,
-  clip: BakedClip,
-): AnimationClip | undefined =>
-  model.animations[clip.id] ?? Object.values(model.animations).find((a) => a.name === clip.name);
-
 export const motionBones = (ctx: MotionGateContext) =>
   ctx.model
     ? Object.values(ctx.model.scene.nodes).filter((b) => b.kind === 'bone')
@@ -131,7 +123,7 @@ export const motionBones = (ctx: MotionGateContext) =>
 const maxPelvisRelY = (clip: BakedClip, ctx: MotionGateContext): number => {
   const hips = ctx.joints?.find((j) => j.role === 'hips');
   const hipId = motionBones(ctx).find((b) => b.role === 'hips')?.id ?? hips?.id;
-  const animClip = ctx.model ? findMatchingAnimClip(ctx.model, clip) : undefined;
+  const animClip = ctx.model?.animations[clip.id];
   if (animClip) {
     const ch = Object.values(animClip.channels).find(
       (c) => c.targetNodeId === hipId && c.property === 'position',

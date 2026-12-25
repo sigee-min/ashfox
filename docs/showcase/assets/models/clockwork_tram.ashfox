@@ -90,6 +90,7 @@ export motion collect : HeroRig {
  }
 }
 export motion idle : HeroRig {
+ purpose=rest;
  duration=3s;fps=24;loop=loop;
  track forward.rotation{
   key 0s=(0,0,0)linear;

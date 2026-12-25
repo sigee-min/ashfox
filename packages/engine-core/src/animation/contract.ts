@@ -114,9 +114,6 @@ export const GAIT_FOOT_ROLES = ['foot_l', 'foot_r'] as const;
 
 export type GaitFootRole = (typeof GAIT_FOOT_ROLES)[number];
 
-/** Conventional footstep cue anchors when the gait names none. */
-export const GAIT_DEFAULT_FOOT_ANCHORS = { left: 'foot_l', right: 'foot_r' } as const;
-
 export interface GaitSpec {
   readonly kind: GaitKind;
   /** A null binding explicitly disables the track. */

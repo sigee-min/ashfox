@@ -11,24 +11,24 @@ const ROWS = [
   'finish|0.6|0|collapse|pivot,chest|collapse_end@0.5',
   'bad_upper|0.5|0|action|left_leg|',
   'unbound|0.5|0|action|root|',
-  'dup_seam|1|1|stride|pivot|footstep_l@0,footstep_l@1',
-  'rep|0.7|0|action|chest|echo@0.42,echo@0.42',
+  'dup_seam|1|1|stride|pivot|pulse@0,pulse@1',
+  'rep|0.7|0|action|chest|impact@0.42,impact@0.42',
   'full_a|1|1|action|pivot,chest|',
   'full_b|1|1|action|pivot,chest|',
 ] as const;
-const mk = (p: THREE.Object3D, name: string, y: number, role?: string, limb?: string) => {
+const mk = (p: THREE.Object3D, name: string, y: number, layer?: string) => {
   const g = new THREE.Group();
   g.name = name;
-  g.userData.ashfox = { id: 'joint_' + name, role, limb };
+  g.userData.ashfox = { id: 'joint_' + name, layer };
   g.position.set(0, y, 0);
   return p.add(g).children[p.children.length - 1]!;
 };
 const root = mk(new THREE.Scene(), 'root', 0);
-const pivot = mk(root, 'pivot', 1, 'hips');
-mk(pivot, 'left_leg', -0.5, 'upper_limb', 'leg');
-const chest = mk(pivot, 'chest', 0.5, 'chest');
-const arm = mk(chest, 'right_arm', 0.2, 'upper_limb', 'arm');
-const w = mk(arm, 'weapon', 0.3, 'prop');
+const pivot = mk(root, 'pivot', 1, 'base');
+mk(pivot, 'left_leg', -0.5, 'base');
+const chest = mk(pivot, 'chest', 0.5, 'upper');
+const arm = mk(chest, 'right_arm', 0.2, 'upper');
+const w = mk(arm, 'weapon', 0.3, 'upper');
 const hand = mk(w, 'mount', 0.1);
 hand.userData.ashfox = { hook: { kind: 'anchor', id: 'grasp' } };
 const q = (k: string, d: number) =>
@@ -40,12 +40,19 @@ const clips = ROWS.map((row) => {
     ? cS.split(',').map((s) => {
         const [nm, t] = s.split('@');
         const anchor = nm === 'footstep_l' ? 'joint_pivot' : 'grasp';
-        return { kind: 'event' as const, name: nm!, time: Number(t), anchor };
+        return {
+          kind: 'event' as const,
+          dedup: name === 'dup_seam' ? 0 : undefined,
+          name: nm!,
+          time: Number(t),
+          anchor,
+        };
       })
     : [];
   const tr = jS!.split(',').map((k) => q(k, d));
-  const clip = new THREE.AnimationClip(name!, d, tr);
+  const clip = new THREE.AnimationClip(name!, name === 'dup_seam' ? 1.0000001 : d, tr);
   clip.userData = {
+    ashfoxDurationSeconds: d,
     ashfoxLoop: lp === '1' ? 'loop' : 'once',
     ashfoxPurpose: purpose,
     ashfoxCues: cues,
@@ -96,7 +103,7 @@ const l7 = [0, 1, 2, 3].flatMap((c) => [
 ]);
 assert.deepEqual(tick(2.5), l7);
 actor.play('dup_seam', { layer: 'base', phaseMatch: false });
-assert.deepEqual(tick(1), ['base:0:footstep_l@0', 'base:0:footstep_l@1']);
+assert.deepEqual(tick(1), ['base:0:pulse@0', 'base:0:pulse@1']);
 assert.deepEqual(tick(0.5), []);
 const hit = ['upper:0:hitstop@0.42', 'upper:0:melee_slash@0.42'];
 const sp = 0.4199999995;
@@ -105,8 +112,8 @@ for (const [n, l, lp, sc, dts, exp] of [
   ['slash', 'upper', false, 1, [sp, 0.43 - sp], hit],
   ['slash', 'upper', true, 1, [sp, 0.43 - sp], hit],
   ['slash', 'upper', true, 2, [sp / 2, (0.43 - sp) / 2], hit],
-  ['rep', 'upper', false, 1, [sp, 0.43 - sp], ['upper:0:echo@0.42', 'upper:0:echo@0.42']],
-  ['dup_seam', 'base', true, 1, [0.4, 0.6], ['base:0:footstep_l@0', 'base:0:footstep_l@1']],
+  ['rep', 'upper', false, 1, [sp, 0.43 - sp], ['upper:0:impact@0.42', 'upper:0:impact@0.42']],
+  ['dup_seam', 'base', true, 1, [0.4, 0.6], ['base:0:pulse@0', 'base:0:pulse@1']],
 ] as const) {
   actor.stop();
   actor.play(n, { layer: l, loop: lp, timeScale: sc, phaseMatch: false });

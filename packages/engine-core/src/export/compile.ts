@@ -36,7 +36,7 @@ class ProductionExportError extends Error {
     const finding = report.firstBlockingFinding;
     super(
       finding
-        ? `Project is not production ready: ${finding.code} at ${finding.path}.`
+        ? `Project is not production ready: ${finding.code} at ${finding.path}. ${finding.message}`
         : 'Project is not production ready.',
     );
     this.name = 'ProductionExportError';

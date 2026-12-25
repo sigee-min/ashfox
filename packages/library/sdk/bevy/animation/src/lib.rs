@@ -18,7 +18,7 @@ use bevy::animation::{
     AnimationClip, AnimationPlayer, AnimationPlugin, AnimationTargetId, RepeatAnimation,
     graph::{AnimationGraph, AnimationGraphHandle, AnimationNodeIndex},
 };
-use bevy::app::{App, Plugin, Update};
+use bevy::app::{App, Plugin, PostUpdate, Update};
 use bevy::asset::{Assets, Handle};
 use bevy::ecs::{
     component::Component,
@@ -31,9 +31,11 @@ use bevy::ecs::{
     schedule::IntoScheduleConfigs,
     system::{Commands, Query, Res, ResMut},
 };
+use bevy::math::Vec3;
 use bevy::platform::collections::{HashMap, HashSet};
 use bevy::time::Time;
 use bevy::transform::components::Transform;
+use bevy::transform::{TransformSystems, components::GlobalTransform};
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
@@ -46,7 +48,6 @@ pub const MASK_EXCLUDE_LOWER: u64 = 1 << MASK_GROUP_LOWER;
 /// Exclusion bitmask applied to lower-body clip nodes (masks out upper-body bones).
 pub const MASK_EXCLUDE_UPPER: u64 = 1 << MASK_GROUP_UPPER;
 
-const CUE_DEDUP_EPS: f32 = 1e-5;
 const BOUNDARY_EPS: f32 = 1e-6;
 const MAX_LOOP_WRAPS: u64 = 1_000_000;
 
@@ -158,6 +159,8 @@ pub enum LimbKind {
 #[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct JointBinding {
+    /// Resolved partial-body membership. Unclassified joints play on Full only.
+    pub layer: Option<ActorLayer>,
     /// Stable rig identifier.
     pub id: String,
     /// Authored parent, absent on the root.
@@ -187,13 +190,19 @@ pub struct JointDef {
 
 impl JointDef {
     /// Creates a validated joint definition deriving [`AnimationTargetId`] from its name.
-    pub fn new(id: impl Into<String>, role: JointRole, limb: Option<LimbKind>) -> Self {
+    pub fn new(
+        id: impl Into<String>,
+        role: JointRole,
+        limb: Option<LimbKind>,
+        layer: ActorLayer,
+    ) -> Self {
         let id = id.into();
         let target_id = AnimationTargetId::from_iter([id.as_str()]);
         Self {
             binding: JointBinding {
                 id,
                 role: Some(role),
+                layer: Some(layer),
                 limb,
                 ..Default::default()
             },
@@ -229,10 +238,7 @@ impl SkeletonSchema {
                     joint: joint.id.clone(),
                 });
             }
-            match joint
-                .role
-                .and_then(|role| classify_joint_role(role, joint.limb))
-            {
+            match joint.layer {
                 Some(ActorLayer::Base) => {
                     base.insert(joint.id.clone());
                 }
@@ -327,35 +333,6 @@ impl SkeletonSchema {
     }
 }
 
-fn classify_joint_role(role: JointRole, limb: Option<LimbKind>) -> Option<ActorLayer> {
-    match role {
-        JointRole::Root | JointRole::Hips | JointRole::Tail => Some(ActorLayer::Base),
-        JointRole::Spine
-        | JointRole::Chest
-        | JointRole::Neck
-        | JointRole::Head
-        | JointRole::Digit
-        | JointRole::Wing
-        | JointRole::Prop => Some(ActorLayer::Upper),
-        JointRole::UpperLimb | JointRole::LowerLimb | JointRole::EndLimb => match limb {
-            Some(LimbKind::Leg) => Some(ActorLayer::Base),
-            Some(LimbKind::Arm | LimbKind::Wing) => Some(ActorLayer::Upper),
-            Some(LimbKind::Tentacle) | None => None,
-        },
-    }
-}
-
-/// Returns whether a cue name belongs to the deduplicated contact/hitstop class.
-pub fn is_dedup_cue(name: &str) -> bool {
-    name == "hitstop"
-        || name.starts_with("footstep")
-        || name.starts_with("contact")
-        || name.starts_with("impact")
-        || name.ends_with("_hitstop")
-        || name.ends_with("_contact")
-        || name.ends_with("_impact")
-}
-
 /// Fail-closed validation errors returned before mutating any actor state.
 #[derive(Debug, Error, Clone, PartialEq)]
 pub enum AnimationError {
@@ -446,9 +423,23 @@ pub enum AnimationError {
     },
 }
 
+/// Authored event meaning, independent of delivery resource.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CueSemantic {
+    /// A limb touches down.
+    Contact,
+    /// A collision or strike.
+    Impact,
+    /// An authored hit pause.
+    Hitstop,
+}
+
 /// Deterministic cue record carried by a clip definition.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct CueRecord {
+    /// Compiler-provided simultaneous event key.
+    pub dedup: Option<u32>,
     /// Cue category.
     pub kind: CueKind,
     /// Clip-local fire timestamp in seconds.
@@ -458,6 +449,10 @@ pub struct CueRecord {
     pub end_time: Option<f32>,
     /// Cue identifier.
     pub name: String,
+    /// Authored event meaning.
+    pub semantic: Option<CueSemantic>,
+    /// Foot identity from the compiler's contact schedule.
+    pub foot: Option<String>,
     /// Optional anchor/socket name.
     #[serde(default)]
     pub anchor: Option<String>,
@@ -544,7 +539,7 @@ pub mod gltf {
         let mut sockets = AshfoxSocketMap::new();
         let mut joints = Vec::new();
         let mut targets = HashMap::new();
-        let mut expressions = Vec::new();
+
         for (entity, extras, target) in nodes {
             let invalid = |e| AnimationError::Binding(format!("node {entity} extras: {e}"));
             let mut node: serde_json::Value =
@@ -554,7 +549,7 @@ pub mod gltf {
                 let id = data["hook"]["id"].as_str().unwrap_or_default();
                 let socket = SocketId::new(id)
                     .map_err(|e| AnimationError::Binding(format!("node {entity} socket: {e}")))?;
-                if sockets.sockets.insert(socket, entity).is_some() {
+                if sockets.sockets.insert(socket.into(), entity).is_some() {
                     return Err(AnimationError::Binding(format!(
                         "ambiguous socket '{id}' at node {entity}"
                     )));
@@ -569,27 +564,25 @@ pub mod gltf {
                 .is_some_and(|tags| tags.iter().any(|tag| tag == "expression-variant"))
             {
                 let id = node["ashfoxId"].as_str().unwrap_or_default().to_owned();
-                expressions.push(id.clone());
+
                 JointBinding {
                     id,
+                    layer: Some(ActorLayer::Upper),
                     ..Default::default()
                 }
             } else {
                 continue;
             };
-            if targets
-                .insert(target_id, (binding.id.clone(), entity))
-                .is_some()
-            {
+            if targets.insert(target_id, binding.id.clone()).is_some() {
                 return Err(AnimationError::Binding(format!(
                     "ambiguous target for '{}' at node {entity}",
                     binding.id
                 )));
             }
+            sockets.joints.insert(binding.id.clone(), entity);
             joints.push(JointDef { binding, target_id });
         }
-        let mut schema = SkeletonSchema::new(joints)?;
-        schema.upper.extend(expressions);
+        let schema = SkeletonSchema::new(joints)?;
         let mut clips = Vec::new();
         for animation in source.animations() {
             let index = animation.index();
@@ -616,33 +609,15 @@ pub mod gltf {
                 .map(|target| {
                     targets
                         .get(target)
-                        .map(|(id, _)| id.clone())
+                        .cloned()
                         .ok_or_else(|| error(&format!("unbound target {target:?}")))
                 })
                 .collect::<Result<_, _>>()?;
             for cue in &extras.cues {
                 let Some(anchor) = &cue.anchor else { continue };
-                let id = SocketId::new(anchor).map_err(|e| error(&e.to_string()))?;
-                let joint = targets
-                    .values()
-                    .find(|(name, _)| name == anchor)
-                    .map(|(_, e)| *e);
-                match (sockets.sockets.get(&id), joint) {
-                    (None, Some(entity)) => sockets.insert(id, entity),
-                    (None, None) => {
-                        return Err(error(&format!(
-                            "cue '{}' has no target '{anchor}'",
-                            cue.name
-                        )));
-                    }
-                    (Some(hook), Some(entity)) if *hook != entity => {
-                        return Err(error(&format!(
-                            "cue '{}' has ambiguous target '{anchor}'",
-                            cue.name
-                        )));
-                    }
-                    _ => {}
-                }
+                sockets
+                    .cue_target(anchor)
+                    .map_err(|e| error(&format!("cue '{}': {e}", cue.name)))?;
             }
             clips.push(ClipSpec {
                 name: name.to_owned(),
@@ -929,6 +904,10 @@ pub struct LayerState {
 /// Observer event emitted deterministically from an actor's active layer clocks.
 #[derive(EntityEvent, Clone, Debug, PartialEq)]
 pub struct AshfoxAnimationCue {
+    /// World position after pose propagation, populated for ECS observers.
+    pub world_position: Option<Vec3>,
+    /// Actor-local joint or socket entity, or the actor for unanchored cues.
+    pub target: Option<Entity>,
     /// Target actor entity carrying [`AshfoxAnimationActor`].
     pub entity: Entity,
     /// Layer whose incoming clip emitted this cue.
@@ -941,6 +920,10 @@ pub struct AshfoxAnimationCue {
     pub time: f32,
     /// Cue name.
     pub name: String,
+    /// Authored event meaning.
+    pub semantic: Option<CueSemantic>,
+    /// Foot identity from the compiler's contact schedule.
+    pub foot: Option<String>,
     /// Optional anchor/socket name.
     pub anchor: Option<String>,
 }
@@ -974,7 +957,7 @@ struct LayerSlot {
     out_scale: f32,
     out_scale_from: f32,
     stop_when_weight_zero: bool,
-    last_dedup_at: HashMap<(CueKind, String, String), f32>,
+    last_dedup_at: HashMap<u32, u64>,
 }
 
 impl LayerSlot {
@@ -1124,10 +1107,10 @@ impl LayerSlot {
 
 /// Per-entity masked actor animation controller paired with a shared `AnimationGraphHandle`.
 #[derive(Component, Debug)]
+#[require(Transform)]
 pub struct AshfoxAnimationActor {
     graph_key: GraphCacheKey,
     lifecycle: ActorLifecycleState,
-    actor_time: f32,
     base: LayerSlot,
     upper: LayerSlot,
     full: LayerSlot,
@@ -1141,7 +1124,6 @@ impl AshfoxAnimationActor {
         Self {
             graph_key,
             lifecycle: ActorLifecycleState::Alive,
-            actor_time: 0.0,
             base: LayerSlot::new(ActorLayer::Base),
             upper: LayerSlot::new(ActorLayer::Upper),
             full: LayerSlot::new(ActorLayer::Full),
@@ -1332,7 +1314,8 @@ impl AshfoxAnimationActor {
         slot.looping = looping;
         slot.time_scale = opts.time_scale;
         slot.purpose = purpose;
-        slot.first_tick = next_time == 0.0;
+        slot.first_tick = !should_phase_match;
+        slot.last_dedup_at.clear();
         slot.weight = opts.weight;
         slot.weight_from = opts.weight;
         slot.weight_to = opts.weight;
@@ -1482,44 +1465,21 @@ impl AshfoxAnimationActor {
                 self.lifecycle,
                 ActorLifecycleState::Dead | ActorLifecycleState::Disposed
             )
-            || !(self.actor_time + dt).is_finite()
             || !can_advance_slot(&self.full, dt)
             || !can_advance_slot(&self.base, dt)
             || !can_advance_slot(&self.upper, dt)
         {
             return Vec::new();
         }
-        self.actor_time += dt;
         self.base.advance_fade(dt, player);
         self.upper.advance_fade(dt, player);
         self.full.advance_fade(dt, player);
 
         let full_owns_cues = self.full.active_node.is_some() && self.full.weight > 0.0;
         let mut out = Vec::new();
-        collect_slot_cues(
-            &mut self.full,
-            entity,
-            dt,
-            self.actor_time,
-            full_owns_cues,
-            &mut out,
-        );
-        collect_slot_cues(
-            &mut self.base,
-            entity,
-            dt,
-            self.actor_time,
-            !full_owns_cues,
-            &mut out,
-        );
-        collect_slot_cues(
-            &mut self.upper,
-            entity,
-            dt,
-            self.actor_time,
-            !full_owns_cues,
-            &mut out,
-        );
+        collect_slot_cues(&mut self.full, entity, dt, full_owns_cues, &mut out);
+        collect_slot_cues(&mut self.base, entity, dt, !full_owns_cues, &mut out);
+        collect_slot_cues(&mut self.upper, entity, dt, !full_owns_cues, &mut out);
         self.sync_player_weights(player);
 
         if self.lifecycle == ActorLifecycleState::Dying
@@ -1584,7 +1544,6 @@ fn collect_slot_cues(
     slot: &mut LayerSlot,
     entity: Entity,
     dt: f32,
-    actor_time: f32,
     allow_emit: bool,
     out: &mut Vec<AshfoxAnimationCue>,
 ) {
@@ -1594,7 +1553,6 @@ fn collect_slot_cues(
     let dur = slot.duration.max(0.0);
     let delta = dt * slot.time_scale;
     let prev = slot.time;
-    let tick_start = actor_time - dt;
 
     if slot.looping && dur > 0.0 {
         let Some((wraps, next_local)) = compute_loop_advance(prev, delta, dur, slot.cycle) else {
@@ -1614,15 +1572,13 @@ fn collect_slot_cues(
                     if k == wraps && t > next_local {
                         continue;
                     }
-                    let rel = (k as f32) * dur + t - prev;
-                    let ev_time = tick_start + rel / slot.time_scale;
                     push_if_not_dedup(
                         &mut slot.last_dedup_at,
                         slot.layer,
                         entity,
                         cue,
                         cycle,
-                        ev_time,
+                        dur,
                         out,
                     );
                 }
@@ -1648,14 +1604,13 @@ fn collect_slot_cues(
                 };
                 let in_window = if slot.first_tick { t >= prev } else { t > prev };
                 if in_window && t <= clamped {
-                    let ev_time = tick_start + (t - prev) / slot.time_scale;
                     push_if_not_dedup(
                         &mut slot.last_dedup_at,
                         slot.layer,
                         entity,
                         cue,
                         slot.cycle,
-                        ev_time,
+                        dur,
                         out,
                     );
                 }
@@ -1667,26 +1622,19 @@ fn collect_slot_cues(
 }
 
 fn push_if_not_dedup(
-    last_dedup_at: &mut HashMap<(CueKind, String, String), f32>,
+    last_dedup_at: &mut HashMap<u32, u64>,
     layer: ActorLayer,
     entity: Entity,
     cue: &CueRecord,
     cycle: u64,
-    event_time: f32,
+    duration: f32,
     out: &mut Vec<AshfoxAnimationCue>,
 ) {
-    if is_dedup_cue(&cue.name) {
-        let key = (
-            cue.kind,
-            cue.name.clone(),
-            cue.anchor.clone().unwrap_or_default(),
-        );
-        if let Some(last) = last_dedup_at.get(&key)
-            && (event_time - *last).abs() <= CUE_DEDUP_EPS
-        {
+    if let Some(key) = cue.dedup {
+        let edge = cycle.saturating_add(u64::from(cue.time == duration));
+        if last_dedup_at.insert(key, edge) == Some(edge) {
             return;
         }
-        last_dedup_at.insert(key, event_time);
     }
     out.push(AshfoxAnimationCue {
         entity,
@@ -1696,13 +1644,18 @@ fn push_if_not_dedup(
         time: cue.time,
         name: cue.name.clone(),
         anchor: cue.anchor.clone(),
+        foot: cue.foot.clone(),
+        semantic: cue.semantic,
+        target: None,
+        world_position: None,
     });
 }
 
 /// Mapping from validated [`SocketId`] names to bone entities on an actor rig.
 #[derive(Component, Debug, Default, Clone)]
 pub struct AshfoxSocketMap {
-    sockets: HashMap<SocketId, Entity>,
+    sockets: HashMap<String, Entity>,
+    joints: HashMap<String, Entity>,
 }
 
 impl AshfoxSocketMap {
@@ -1713,13 +1666,26 @@ impl AshfoxSocketMap {
 
     /// Registers a bone entity for a typed [`SocketId`].
     pub fn insert(&mut self, socket: SocketId, bone_entity: Entity) {
-        self.sockets.insert(socket, bone_entity);
+        self.sockets.insert(socket.into(), bone_entity);
+    }
+
+    fn cue_target(&self, anchor: &str) -> Result<Entity, AnimationError> {
+        let socket = self.sockets.get(anchor);
+        match (self.joints.get(anchor), socket) {
+            (Some(e), None) | (None, Some(e)) => Ok(*e),
+            (None, None) => Err(AnimationError::Binding(format!(
+                "missing cue target '{anchor}'"
+            ))),
+            _ => Err(AnimationError::Binding(format!(
+                "ambiguous cue target '{anchor}'"
+            ))),
+        }
     }
 
     /// Resolves the bone entity for `socket`.
     pub fn resolve(&self, socket: &SocketId) -> Result<Entity, AnimationError> {
         self.sockets
-            .get(socket)
+            .get(socket.as_str())
             .copied()
             .ok_or_else(|| AnimationError::UnknownSocket {
                 socket: socket.as_str().to_owned(),
@@ -1738,18 +1704,37 @@ pub struct AshfoxSocketAttachment {
     pub local_transform: Transform,
 }
 
+#[derive(Resource, Default)]
+struct PendingCues(Vec<AshfoxAnimationCue>);
+
 fn sync_actor_animations(
     time: Res<Time>,
-    mut commands: Commands,
+    mut pending: ResMut<PendingCues>,
     mut actors: Query<(Entity, &mut AshfoxAnimationActor, &mut AnimationPlayer)>,
 ) {
-    let dt = time.delta_secs();
     for (entity, mut actor, mut player) in &mut actors {
-        let cues = actor.advance(entity, dt, &mut player);
-        for cue in cues {
-            commands.trigger(cue);
-        }
+        pending
+            .0
+            .extend(actor.advance(entity, time.delta_secs(), &mut player));
     }
+}
+
+fn dispatch_cues(
+    mut commands: Commands,
+    mut pending: ResMut<PendingCues>,
+    maps: Query<&AshfoxSocketMap>,
+    poses: Query<&GlobalTransform>,
+) -> bevy::ecs::error::Result {
+    for mut cue in pending.0.drain(..) {
+        let target = match &cue.anchor {
+            Some(anchor) => maps.get(cue.entity)?.cue_target(anchor)?,
+            None => cue.entity,
+        };
+        cue.target = Some(target);
+        cue.world_position = Some(poses.get(target)?.translation());
+        commands.trigger(cue);
+    }
+    Ok(())
 }
 
 fn sync_actor_sockets(
@@ -1794,6 +1779,8 @@ impl Plugin for AshfoxAnimationPlugin {
             app.add_plugins(AnimationPlugin);
         }
         app.init_resource::<AshfoxGraphCache>()
+            .init_resource::<PendingCues>()
+            .add_systems(PostUpdate, dispatch_cues.after(TransformSystems::Propagate))
             .add_systems(
                 Update,
                 sync_actor_animations.in_set(AshfoxSet::AnimationSync),

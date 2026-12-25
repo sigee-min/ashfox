@@ -17,6 +17,7 @@ model harbor_pilot {
   settings { density = 16; forward = north; profile = prop; crowd = true; crowd_fps = 15; }
   
   motion idle : ink.PolarFrame {
+    purpose = rest;
     duration = 0.8s; fps = 15; loop = loop;
     track root.rotation { key 0s = (0deg,0deg,0deg) linear; key 0.4s = (4deg,0deg,0deg) linear; key 0.8s = (0deg,0deg,0deg) linear; }
   }

@@ -43,7 +43,7 @@ export {
   type ProjectSignedView,
 } from '../project/frame';
 export { validateProjectDocument } from '../validation/project/validate';
-export { CANONICAL_IDLE_CLIP_NAME } from '../../../library/sdk/language/motion';
+export { isRestPurpose } from '../../../library/sdk/language/motion';
 export { inspectNativeSource, type NativeSourceMetadata } from '../project/directory/source';
 export {
   canonicalSourceNewlines,

@@ -1,4 +1,4 @@
-import { MOTION_PURPOSES } from '../../../../library/sdk/language/motion';
+import { MOTION_PURPOSES, CUE_SEMANTICS } from '../../../../library/sdk/language/motion';
 import {
   closedRecord,
   expectArray,
@@ -148,7 +148,7 @@ const validateCue = (
     cueEntry,
     cp,
     ['kind', 'time', 'name'],
-    ['endTime', 'anchor', 'payload'],
+    ['endTime', 'anchor', 'payload', 'semantic', 'dedup', 'foot'],
     context,
   );
   if (!cue) return;
@@ -156,7 +156,11 @@ const validateCue = (
   expectFiniteNumber(cue.time, `${cp}.time`, context);
   expectString(cue.name, `${cp}.name`, context);
   if (hasOwn(cue, 'endTime')) expectFiniteNumber(cue.endTime, `${cp}.endTime`, context);
-  if (hasOwn(cue, 'anchor')) expectString(cue.anchor, `${cp}.anchor`, context);
+  if (hasOwn(cue, 'semantic'))
+    expectLiteral(cue.semantic, CUE_SEMANTICS, `${cp}.semantic`, context);
+  if (hasOwn(cue, 'dedup')) expectFiniteNumber(cue.dedup, `${cp}.dedup`, context);
+  for (const key of ['anchor', 'foot'])
+    if (hasOwn(cue, key)) expectString(cue[key], `${cp}.${key}`, context);
   if (typeof cue.time === 'number' && typeof durationSeconds === 'number') {
     const end = typeof cue.endTime === 'number' ? cue.endTime : cue.time;
     if (cue.time < 0 || end < cue.time || end > durationSeconds) {

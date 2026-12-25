@@ -1,5 +1,5 @@
 import type * as THREE from 'three';
-import type { MotionPurpose } from '../../language/motion';
+import type { MotionPurpose, CueSemantic } from '../../language/motion';
 import type { AshfoxGltfLoaderLike } from './adapter';
 import type {
   AshfoxSprite,
@@ -18,6 +18,9 @@ import type { LookQualityTier } from '../../spec/look';
 type AshfoxCueKind = 'vfx' | 'sound' | 'event';
 
 export interface AshfoxCueRecord {
+  readonly semantic?: CueSemantic;
+  readonly dedup?: number;
+  readonly foot?: string;
   readonly kind: AshfoxCueKind;
   readonly time: number;
   readonly endTime?: number;
@@ -60,6 +63,8 @@ export interface AshfoxActorLayerState {
 }
 
 export interface AshfoxCueEvent {
+  readonly semantic?: CueSemantic;
+  readonly foot?: string;
   readonly name: string;
   readonly kind: AshfoxCueKind;
   readonly time: number;

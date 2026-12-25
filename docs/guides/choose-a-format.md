@@ -30,7 +30,8 @@ See [render and check](observe.md) and [workspace settings](workspace.md).
 Portable GLB embeds textures and animations without required compression
 extensions. Workspace GLB can opt into `optimized`; check importer support for
 its `requiredExtensions` first. Static general models need no idle clip.
-Java block rejects animation. GeckoLib and Bedrock actor exports require idle.
+Java block rejects animation. For GeckoLib and Bedrock actors, declare
+`purpose = rest;` or `purpose = aim_rest;` on a looping motion.
 Target-incompatible content fails export rather than being silently dropped.
 
 For working examples, use [the web game](web-game.md),

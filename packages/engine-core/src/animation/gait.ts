@@ -5,7 +5,6 @@ import {
   type GaitPreset,
 } from '../../../library/sdk/language/gait';
 import {
-  GAIT_DEFAULT_FOOT_ANCHORS,
   type CueEvent,
   type FootLockWindow,
   type GaitFootRole,
@@ -39,7 +38,7 @@ export interface GaitRigMetrics {
 interface GaitContact {
   readonly time: number;
   readonly foot: GaitFootRole;
-  readonly anchor: string;
+  readonly anchor: string | undefined;
 }
 
 interface GaitContactSchedule {
@@ -407,21 +406,28 @@ export const resolveGaitContactSchedule = (
   const contactsOf = (
     foot: GaitFootRole,
     footWindows: readonly FootLockWindow[],
-    anchor: string,
+    anchor: string | undefined,
   ) =>
     base.avian || spec.feet[foot] === null
       ? []
-      : touchdownTimes(footWindows, safeDur, loop).map((time) => ({ time, foot, anchor }));
+      : touchdownTimes(footWindows, safeDur, loop).map((time) => ({
+          time,
+          foot,
+          anchor,
+        }));
   const contacts = [
-    ...contactsOf('foot_l', leftW, spec.leftFootAnchor ?? GAIT_DEFAULT_FOOT_ANCHORS.left),
-    ...contactsOf('foot_r', rightW, spec.rightFootAnchor ?? GAIT_DEFAULT_FOOT_ANCHORS.right),
+    ...contactsOf('foot_l', leftW, spec.leftFootAnchor),
+    ...contactsOf('foot_r', rightW, spec.rightFootAnchor),
   ].sort((a, b) => a.time - b.time);
   assertGaitCueInputs(spec, contacts);
-  const name = spec.footstepSound;
-  const cues: CueEvent[] =
-    name === undefined
-      ? []
-      : contacts.map(({ time, anchor }) => ({ kind: 'sound', time, name, anchor }));
+  const cues: CueEvent[] = contacts.map(({ time, foot, anchor }) => ({
+    time,
+    foot,
+    anchor,
+    semantic: 'contact',
+    kind: spec.footstepSound === undefined ? 'event' : 'sound',
+    name: spec.footstepSound ?? 'contact',
+  }));
 
   return {
     windows,

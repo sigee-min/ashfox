@@ -41,7 +41,8 @@ Apply edits from the highest offset down in each unchanged file and rerun
 ## A model target rejects the asset
 
 `check` validates source, but `build` also validates the receiving format.
-Java block rejects animation. Actor targets require their production idle clip.
+Java block rejects animation. For GeckoLib and Bedrock actors, declare
+`purpose = rest;` or `purpose = aim_rest;` on a looping motion.
 General GLB scene assets can be static. Read the target message; do not assume
 unsupported features will be removed automatically. [Choose output](choose-a-format.md).
 
