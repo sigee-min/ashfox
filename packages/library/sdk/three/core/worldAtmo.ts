@@ -39,6 +39,7 @@ import {
   type ResolvedLightSchedule,
   type ResolvedWorldAtmoStage,
 } from './worldAtmoMath';
+import { roomSchedule } from './worldInteriorLighting';
 import type {
   AshfoxWetnessUniforms,
   AshfoxWorldAtmosphere,
@@ -1771,13 +1772,7 @@ export function createAshfoxWorldAtmosphere(
     }
     if (worldRoot) syncWorldFloraSunDir(worldRoot, sunDir);
     syncSunVisibility();
-    const room = {
-      sky: lampHazeUniforms.uAshfoxRoomSky.value.toArray(),
-      sun: sunColor.clone().multiplyScalar(sunIntensity).toArray(),
-      direction: sunDir.toArray(),
-      bounce: groundBounceColor.toArray(),
-    };
-    return { resolved, schedule: { ...p.schedule, room } };
+    return { resolved, schedule: roomSchedule(p, lampHazeUniforms, sunColor, sunDir) };
   };
 
   const applyEnabled = (): void => {

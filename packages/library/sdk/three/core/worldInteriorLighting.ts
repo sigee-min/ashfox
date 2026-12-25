@@ -1,7 +1,7 @@
 /** Regional aperture geometry in the root frame, shared by the native light loops. */
 import * as THREE from 'three';
 import type { AshfoxWorldNightLight } from './worldTypes';
-import type { ResolvedLightSchedule } from './worldAtmoMath';
+import type { computeWorldStageParams, ResolvedLightSchedule } from './worldAtmoMath';
 import type { RankedLight } from './worldLightRank';
 import type { LampHazeUniforms } from './lampHaze';
 import type {
@@ -444,6 +444,22 @@ const bind = (
 
   return true;
 };
+
+/** Capture the resident room's incident light for windows without a receiver. */
+export const roomSchedule = (
+  { schedule, sun }: ReturnType<typeof computeWorldStageParams>,
+  lamps: LampHazeUniforms,
+  color: THREE.Color,
+  direction: THREE.Vector3,
+): ResolvedLightSchedule => ({
+  ...schedule,
+  room: {
+    sky: lamps.uAshfoxRoomSky.value.toArray(),
+    sun: color.clone().multiplyScalar(sun.sunIntensity).toArray(),
+    direction: direction.toArray(),
+    bounce: lamps.uAshfoxRoomAlbedo.value.toArray(),
+  },
+});
 
 export interface WindowLighting {
   fixtures: Fixtures;
