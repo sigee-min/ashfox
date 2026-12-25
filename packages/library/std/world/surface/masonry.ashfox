@@ -1,0 +1,86 @@
+ashfox 1
+module masonry {
+  import "std/world/surface/terrain" as ground;
+  import "std/world/surface/structure" as stone;
+  import "std/structure/block/solids" as solids;
+
+  export surface foundation {
+    patch = 4b;
+    layer stone_bricks { block = solids.block_stone_bricks; weight = 8; }
+    layer andesite { block = solids.block_andesite; weight = 3; }
+    layer tuff { block = solids.block_tuff; weight = 1; }
+  }
+
+  export surface retaining {
+    patch = 3b;
+    layer cobblestone { block = solids.block_cobblestone; weight = 6; }
+    layer stone_bricks { block = solids.block_stone_bricks; weight = 3; }
+    layer mossy_cobblestone { block = solids.block_mossy_cobblestone; weight = 2; }
+    layer tuff { block = solids.block_tuff; weight = 1; }
+  }
+
+  export surface worn_lane {
+    patch = 2b;
+    layer packed { block = ground.DirtPathSurface; weight = 8; edge = 1; }
+    layer gravel { block = solids.block_gravel; weight = 3; edge = 3; }
+    layer cobble { block = ground.CobbleRoadSurface; weight = 2; edge = 3; }
+    layer grass { block = ground.GrassTopSurface; weight = 0; edge = 6; }
+  }
+
+  export surface warm_steps {
+    patch = 2b;
+    layer terracotta { block = solids.block_terracotta; weight = 5; edge = 2; }
+    layer bricks { block = solids.block_bricks; weight = 3; edge = 4; }
+    layer gravel { block = solids.block_gravel; weight = 1; edge = 3; }
+    layer grass { block = ground.GrassTopSurface; weight = 0; edge = 2; }
+  }
+
+  export surface brick_field {
+    patch = 3b;
+    layer bricks { block = solids.block_bricks; weight = 7; edge = 4; }
+    layer red_terracotta { block = solids.block_red_terracotta; weight = 2; edge = 1; }
+    layer terracotta { block = solids.block_terracotta; weight = 3; edge = 2; }
+    layer archflagstone { block = stone.ArchFlagstoneSurface; weight = 1; edge = 4; }
+  }
+
+  export surface red_walk {
+    patch = 4b;
+    layer red_terracotta { block = solids.block_red_terracotta; weight = 9; }
+    layer bricks { block = solids.block_bricks; weight = 2; }
+    layer terracotta { block = solids.block_terracotta; weight = 1; }
+  }
+
+  export surface moss_walk {
+    patch = 2b;
+    layer moss { block = ground.MossSurface; weight = 4; edge = 2; }
+    layer grasstop { block = ground.GrassTopSurface; weight = 1; edge = 7; }
+    layer mossy_cobblestone { block = solids.block_mossy_cobblestone; weight = 4; edge = 1; }
+    layer dirt { block = ground.DirtSurface; weight = 2; edge = 2; }
+  }
+
+  export surface asphalt {
+    patch = 3b;
+    layer asphaltroad { block = ground.AsphaltRoadSurface; weight = 24; edge = 15; }
+    layer gray_concrete { block = solids.block_gray_concrete; weight = 2; edge = 2; }
+    layer andesite { block = solids.block_andesite; weight = 1; edge = 2; }
+  }
+
+  export surface flags {
+    patch = 3b;
+    layer archflagstone { block = stone.ArchFlagstoneSurface; weight = 8; }
+    layer smooth_stone { block = solids.block_smooth_stone; weight = 3; }
+    layer andesite { block = solids.block_andesite; weight = 1; }
+  }
+
+  export surface kerb {
+    layer curbstone { block = solids.block_smooth_stone; weight = 1; }
+  }
+
+  export surface deck {
+    layer bridgetimber { block = ground.BridgeTimberSurface; weight = 1; }
+  }
+
+  export surface crosswalk {
+    layer asphaltcrosswalk { block = ground.AsphaltCrosswalkSurface; weight = 1; }
+  }
+}

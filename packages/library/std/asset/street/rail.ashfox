@@ -1,0 +1,43 @@
+ashfox 1
+model rail {
+  import "std/model/rig/rigid" as rigid;
+  import "std/model/grain" as grains;
+  traits { tags = [timber, fence]; }
+  style oak { fill = oak; grain = grains.soft; roughness = 0.8; surface_role = prop_fabric; pattern ao { strength = 0.3; radius = 1u; } }
+  style end { fill = end; grain = grains.soft; roughness = 0.8; surface_role = prop_fabric; pattern ao { strength = 0.3; radius = 1u; } }
+  style iron { fill = iron; grain = grains.soft; roughness = 0.8; surface_role = prop_fabric; pattern ao { strength = 0.3; radius = 1u; } }
+  surface Paint {
+    material opaque { edge_wear = 0; }
+    texture tones {
+      density = 2; background = oak; background_alpha = 255;
+      palette {
+        oak = ramp(#865433, warm);
+        end = ramp(#bc8954, warm);
+        iron = ramp(#463934, warm);
+      }
+      chart oak_4x14x4 : oak {}
+      chart end_4x1x4 : end {}
+      chart iron_4x2x1 : iron {}
+      chart oak_6x3x2 : oak {}
+    }
+  }
+  component Body {
+    requires rig frame : rigid.RigidRig;
+    requires surface paint : Paint;
+    bind bone root to frame.root;
+    geometry {
+      bone root {
+        cube oak_0 { at = (-2u, 0u, -2u); size = (4u, 14u, 4u); surface = paint.oak_4x14x4; }
+        cube end_1 { at = (-2u, 14u, -2u); size = (4u, 1u, 4u); surface = paint.end_4x1x4; }
+        cube iron_2 { at = (-2u, 11u, -3u); size = (4u, 2u, 1u); surface = paint.iron_4x2x1; }
+        cube oak_3 { at = (-8u, 4u, -1u); size = (6u, 3u, 2u); surface = paint.oak_6x3x2; }
+        cube oak_4 { at = (-8u, 10u, -1u); size = (6u, 3u, 2u); surface = paint.oak_6x3x2; }
+        cube oak_5 { at = (2u, 4u, -1u); size = (6u, 3u, 2u); surface = paint.oak_6x3x2; }
+        cube oak_6 { at = (2u, 10u, -1u); size = (6u, 3u, 2u); surface = paint.oak_6x3x2; }
+      }
+    }
+  }
+  settings { density = 16; forward = north; profile = prop; }
+  skeleton = rigid.RigidRoot;
+  use body : Body { frame = rigid.RigidRig; paint = Paint; }
+}

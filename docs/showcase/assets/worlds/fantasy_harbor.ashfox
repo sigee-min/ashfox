@@ -18,21 +18,21 @@ world fantasy_harbor {
 
   terrain ground { preset = landscape.harbor_coast; size = (256m, 256m); }
 
-  zone town { on = ground; walk_width = 2; walk_surface = paths.country_lane; scale = medium; density = 0.65; size = (156b, 144b); at = (-4b, -2b); frame = terrain; }
-  plaza market { in = town; size = (15b, 11b); at = (22b, 12b); frame = terrain; tolerance = 6b; surface = paths.stone_quay; links = [quay]; }
-  plaza west_end { in = town; size = (7b, 7b); at = (-18b, 22b); frame = terrain; tolerance = 8b; surface = paths.stone_quay; }
-  plaza east_end { in = town; size = (7b, 7b); at = (34b, 22b); frame = terrain; tolerance = 8b; surface = paths.stone_quay; }
-  plaza hill_top { in = town; size = (9b, 9b); at = (-12b, -36b); frame = terrain; tolerance = 8b; surface = paths.paved_street; }
-  plaza mill_green { in = town; size = (7b, 7b); at = (-72b, 6b); frame = terrain; tolerance = 10b; surface = paths.country_lane; }
-  plaza cape { in = town; size = (7b, 7b); at = (45b, 54b); frame = terrain; tolerance = 8b; surface = paths.country_lane; }
-  path quay { in = town; rank = central; from = west_end; to = east_end; surface = paths.stone_quay; }
-  path hill_street { in = town; rank = local; from = market; to = hill_top; surface = paths.paved_street; }
-  path mill_lane { in = town; rank = local; from = west_end; to = mill_green; surface = paths.country_lane; }
-  path cape_road { in = town; rank = access; from = east_end; to = cape; surface = paths.country_lane; }
+  zone town { on = ground; walk_width = 2; walk_surface = paths.country_lane; scale = medium; density = paths.town; loops = 0; size = (156b, 144b); at = (-4b, -2b); frame = terrain; }
+  plaza market { in = town; size = (15b, 11b); at = (22b, 12b); frame = terrain; tolerance = 6b; style = harbor.market; links = [quay]; }
+  plaza west_end { in = town; size = (7b, 7b); at = (-18b, 22b); frame = terrain; tolerance = 8b; style = harbor.landing; }
+  plaza east_end { in = town; size = (7b, 7b); at = (34b, 22b); frame = terrain; tolerance = 8b; style = harbor.landing; }
+  plaza hill_top { in = town; size = (9b, 9b); at = (-12b, -36b); frame = terrain; tolerance = 8b; style = paths.yard; }
+  plaza mill_green { in = town; size = (7b, 7b); at = (-72b, 6b); frame = terrain; tolerance = 10b; style = paths.clearing; }
+  plaza cape { in = town; size = (7b, 7b); at = (45b, 54b); frame = terrain; tolerance = 8b; style = paths.clearing; }
+  path quay { in = town; rank = central; from = west_end; to = east_end; street = harbor.quayside; surface = paths.stone_quay; }
+  path hill_street { in = town; rank = local; from = market; to = hill_top; street = paths.hill_alley; surface = paths.paved_street; }
+  path mill_lane { in = town; rank = local; from = west_end; to = mill_green; street = paths.lane; surface = paths.country_lane; }
+  path cape_road { in = town; rank = access; from = east_end; to = cape; street = paths.forest_trail; surface = paths.country_lane; }
 
   place inn { in = town; use = harbor.inn; count = 1; }
   place chandler { in = town; use = harbor.chandler; count = 1; front = quay; }
-  place stalls { in = town; use = [harbor.stall_red, harbor.stall_gold]; count = 3; front = market; connect = none; }
+  place stalls { in = town; use = [harbor.stall_red, harbor.stall_gold]; count = 3; front = market; }
   place warehouses { in = town; use = harbor.warehouse; count = 2; }
   place watch { in = town; use = harbor.watchhall; count = 1; front = hill_top; }
   place hill_homes { in = town; use = [harbor.red, harbor.blue, harbor.terra]; count = 8; front = hill_street; }
@@ -41,14 +41,8 @@ world fantasy_harbor {
 
   populate piers { along = quay; use = harbor.jetty; count = 1; support = shore; }
   populate parapet { in = town; use = harbor.parapet; count = 1; support = shore; }
-  populate quay_cargo { along = quay; use = country.crate; spacing = 13b; }
-  populate quay_lamps { along = quay; use = country.lantern; spacing = 11b; }
-  populate hill_lamps { along = hill_street; use = country.lantern; spacing = 12b; }
-  populate cape_lamps { along = cape_road; use = country.lantern; spacing = 12b; }
   populate beacon_lamps { along = cape; use = country.lantern; count = 2; }
-  populate market_crates { along = market; use = country.crate; spacing = 7b; }
   populate market_sacks { along = market; use = country.sacks; spacing = 7b; }
-  populate benches { along = market; use = country.bench; spacing = 9b; }
   populate crates { in = town; use = country.crate; count = 10; support = shore; }
   populate barrels { in = town; use = country.barrel; count = 10; }
   populate sacks { in = town; use = country.sacks; count = 6; }
@@ -62,33 +56,33 @@ world fantasy_harbor {
   populate gulls { in = town; use = harbor.gull; count = 8; }
 
   // Small boats ride in deep water off the pier head; the brig is at anchor in the bay.
-  zone west_bay { on = ground; scale = small; density = 0.4; size = (16b, 16b); at = (-43b, 62b); frame = terrain; }
+  zone west_bay { on = ground; scale = small; density = paths.woodland; size = (16b, 16b); at = (-43b, 62b); frame = terrain; }
   populate west_bay_skiff { in = west_bay; use = harbor.skiff; count = 1; support = water; }
-  zone wharf { on = ground; scale = small; density = 0.4; size = (16b, 16b); at = (-15b, 51b); frame = terrain; }
+  zone wharf { on = ground; scale = small; density = paths.woodland; size = (16b, 16b); at = (-15b, 51b); frame = terrain; }
   populate wharf_skiff { in = wharf; use = harbor.skiff; count = 1; support = water; }
-  zone east_bay { on = ground; scale = small; density = 0.4; size = (16b, 16b); at = (11b, 58b); frame = terrain; }
+  zone east_bay { on = ground; scale = small; density = paths.woodland; size = (16b, 16b); at = (11b, 58b); frame = terrain; }
   populate east_bay_skiff { in = east_bay; use = harbor.skiff; count = 1; support = water; }
-  zone bay { on = ground; scale = small; density = 0.4; size = (32b, 16b); at = (-8b, 92b); frame = terrain; }
+  zone bay { on = ground; scale = small; density = paths.woodland; size = (32b, 16b); at = (-8b, 92b); frame = terrain; }
   populate brigs { in = bay; use = harbor.brig; count = 1; support = water; }
 
-  zone north_woods { on = ground; scale = small; density = 0.4; size = (240b, 52b); at = (0b, -100b); frame = terrain; }
+  zone north_woods { on = ground; scale = small; density = paths.woodland; size = (240b, 52b); at = (0b, -100b); frame = terrain; }
   populate oaks { in = north_woods; use = country.oak; count = 26; }
   populate birches { in = north_woods; use = country.birch; count = 20; }
   populate pines { in = north_woods; use = country.pine; count = 34; }
   populate spruces { in = north_woods; use = country.spruce; count = 24; }
 
-  zone west_grove { on = ground; scale = small; density = 0.4; size = (44b, 90b); at = (-100b, -26b); frame = terrain; }
+  zone west_grove { on = ground; scale = small; density = paths.woodland; size = (44b, 90b); at = (-100b, -26b); frame = terrain; }
   populate west_oaks { in = west_grove; use = country.oak; count = 12; }
   populate west_birches { in = west_grove; use = country.birch; count = 8; }
 
-  zone east_grove { on = ground; scale = small; density = 0.4; size = (56b, 72b); at = (90b, -30b); frame = terrain; }
+  zone east_grove { on = ground; scale = small; density = paths.woodland; size = (56b, 72b); at = (90b, -30b); frame = terrain; }
   populate east_pines { in = east_grove; use = country.pine; count = 14; }
   populate east_birches { in = east_grove; use = country.birch; count = 8; }
 
-  zone apple_ground { on = ground; scale = small; density = 0.4; size = (40b, 30b); at = (-48b, -52b); frame = terrain; }
+  zone apple_ground { on = ground; scale = small; density = paths.woodland; size = (40b, 30b); at = (-48b, -52b); frame = terrain; }
   populate apples { in = apple_ground; use = country.fruit_tree; count = 14; }
 
-  zone pasture { on = ground; scale = small; density = 0.4; size = (40b, 28b); at = (-84b, 36b); frame = terrain; }
+  zone pasture { on = ground; scale = small; density = paths.woodland; size = (40b, 28b); at = (-84b, 36b); frame = terrain; }
   populate flock { in = pasture; use = folk.sheep; count = 8; }
 
   preview harbor_panorama {

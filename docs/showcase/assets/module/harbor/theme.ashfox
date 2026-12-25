@@ -3,18 +3,60 @@ module harbor {
   import "../../models/harbor/port_sailor.ashfox" as port_sailor;
   import "../../models/harbor/harbor_gull.ashfox" as harbor_gull;
 
-  // The furnished standard houses of std/structure/buildings go in here in place of these.
-  export structure inn = "../../structures/harbor/harbor_inn.ashfox";
-  export structure chandler = "../../structures/harbor/chandler_hall.ashfox";
-  export structure red = "../../structures/harbor/red_rowhouse.ashfox";
-  export structure blue = "../../structures/harbor/blue_rowhouse.ashfox";
-  export structure terra = "../../structures/harbor/terra_house.ashfox";
-  export structure warehouse = "../../structures/harbor/harbor_warehouse.ashfox";
-  export structure watchhall = "../../structures/harbor/port_watchhall.ashfox";
-  export structure lighthouse = "../../structures/harbor/harbor_lighthouse.ashfox";
+  import "std/world/surface/paths" as paths;
+  import "std/world/surface/masonry" as paving;
+  import "std/world/prop/edges" as edges;
 
-  export structure stall_red = "../../structures/market_stall_red.ashfox";
-  export structure stall_gold = "../../structures/market_stall_gold.ashfox";
+  export square landing {
+    field = paths.stone_quay;
+    ring rim { width = 1b; surface = paving.kerb; }
+  }
+  export square market {
+    field = paths.stone_quay; outside = edges.seats;
+    ring stalls { width = 1b; surface = paving.flags; edges = edges.cargo; opening = 3b; }
+  }
+  export street quayside {
+    width = 5b; bend = 5b; grade = 0.25; headroom = 4b;
+    setback = (1b, 3b); shore_limit = 1b; shore_wish = 3b; turn_cost = 6b;
+    junction = paths.stone_quay; crossing = paving.flags;
+    stair = paving.flags; bridge = paving.deck; threshold = paving.flags;
+    sidewalk { width = 2b; surface = paths.paved_street; curb = paving.kerb; rise = 0b; }
+    edges = [edges.quay_lights, edges.cargo, edges.waterfront, edges.vines];
+    steps { landing = (4b, 7b); jag = 0b; bank = paving.foundation; }
+    end { square = landing; size = (7b, 7b); }
+  }
+
+  export structure inn = "../../structures/harbor/harbor_inn.ashfox" {
+    plinth = 3b; foundation = paving.foundation; vines = [east, west];
+  }
+  export structure chandler = "../../structures/harbor/chandler_hall.ashfox" {
+    plinth = 3b; foundation = paving.foundation; vines = [east, west];
+  }
+  export structure red = "../../structures/harbor/red_rowhouse.ashfox" {
+    plinth = 3b; foundation = paving.foundation; vines = [east, west];
+  }
+  export structure blue = "../../structures/harbor/blue_rowhouse.ashfox" {
+    plinth = 3b; foundation = paving.foundation; vines = [east, west];
+  }
+  export structure terra = "../../structures/harbor/terra_house.ashfox" {
+    plinth = 3b; foundation = paving.foundation; vines = [east, west];
+  }
+  export structure warehouse = "../../structures/harbor/harbor_warehouse.ashfox" {
+    plinth = 3b; foundation = paving.foundation; vines = [];
+  }
+  export structure watchhall = "../../structures/harbor/port_watchhall.ashfox" {
+    plinth = 3b; foundation = paving.foundation; vines = [east, west];
+  }
+  export structure lighthouse = "../../structures/harbor/harbor_lighthouse.ashfox" {
+    plinth = 3b; foundation = paving.foundation; vines = [];
+  }
+
+  export structure stall_red = "../../structures/market_stall_red.ashfox" {
+    plinth = 1b; foundation = paving.foundation; vines = [];
+  }
+  export structure stall_gold = "../../structures/market_stall_gold.ashfox" {
+    plinth = 1b; foundation = paving.foundation; vines = [];
+  }
   export prop skiff = "../../structures/harbor/sea_skiff.ashfox";
   export prop brig = "../../structures/harbor/trade_brig.ashfox";
   export prop jetty = "../../structures/harbor/harbor_pier.ashfox";

@@ -1,0 +1,40 @@
+ashfox 1
+module buildings {
+  import "std/world/surface/masonry" as paving;
+
+  export structure corner_cafe = "std/asset/building/corner_cafe" {
+    plinth = 1b; foundation = paving.foundation; vines = [east, west];
+  }
+
+  export structure street_house = "std/asset/building/street_house" {
+    plinth = 1b; foundation = paving.foundation; vines = [east, west];
+  }
+
+  export structure artisan_shop = "std/asset/building/artisan_shop" {
+    plinth = 2b; foundation = paving.foundation; vines = [east, west];
+  }
+
+  export structure brick_row_house = "std/asset/building/brick_row_house" {
+    plinth = 2b; foundation = paving.foundation; vines = [east, west];
+  }
+
+  export structure inn = "std/asset/building/inn" {
+    plinth = 2b; foundation = paving.foundation; vines = [east, west];
+  }
+
+  export structure slate_row_house = "std/asset/building/slate_row_house" {
+    plinth = 2b; foundation = paving.foundation; vines = [east, west];
+  }
+
+  export structure homestead = "std/asset/building/homestead" {
+    plinth = 3b; foundation = paving.retaining; vines = [east, west];
+  }
+
+  export structure loft_cottage = "std/asset/building/loft_cottage" {
+    plinth = 3b; foundation = paving.retaining; vines = [east, west];
+  }
+
+  export structure narrow_cottage = "std/asset/building/narrow_cottage" {
+    plinth = 3b; foundation = paving.retaining; vines = [east, west];
+  }
+}

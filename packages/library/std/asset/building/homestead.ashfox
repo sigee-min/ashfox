@@ -1,0 +1,6 @@
+ashfox 1
+structure homestead {
+  import "std/structure/buildings/village/homestead" as building;
+  size = (13b, 24b, 12b);
+  place building.Homestead { at = (0b, 0b, 0b); }
+}

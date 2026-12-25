@@ -1,0 +1,7 @@
+ashfox 1
+structure tall_shrub {
+  import "std/structure/hedgerow" as hedge;
+  traits { tags = [prop, foliage]; }
+  size = (2b, 2b, 1b);
+  place hedge.TallShrub { at = (0b, 0b, 0b); }
+}

@@ -1,0 +1,7 @@
+ashfox 1
+structure ivy {
+  import "std/structure/hedgerow" as hedge;
+  traits { tags = [prop, foliage]; }
+  size = (2b, 5b, 1b);
+  place hedge.DrapedVine { at = (0b, 0b, 0b); }
+}

@@ -1,0 +1,6 @@
+ashfox 1
+structure inn {
+  import "std/structure/buildings/town/inn" as building;
+  size = (13b, 24b, 12b);
+  place building.Inn { at = (0b, 0b, 0b); }
+}

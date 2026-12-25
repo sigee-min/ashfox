@@ -1,6 +1,10 @@
 ashfox 1
-// Paving for path.surface and plaza.surface. Weight is the share in the middle, edge at the border.
+// Street sections, squares and paving. Layer weights run from the middle to the edge.
 module paths {
+  import "std/world/prop/garden" as garden;
+  import "std/world/prop/edges" as edge;
+  import "std/world/surface/masonry" as paving;
+  import "std/world/terrain/landscapes" as land;
   import "std/world/surface/terrain" as natural;
   import "std/world/surface/structure" as masonry;
   import "std/structure/block/solids" as solids;
@@ -26,5 +30,102 @@ module paths {
     layer flag { block = masonry.ArchFlagstoneSurface; weight = 7; edge = 1; }
     layer setts { block = natural.CobbleRoadSurface; weight = 2; edge = 0; }
     layer rim { block = solids.block_stone_bricks; weight = 0; edge = 7; }
+  }
+
+  export curve town { distance = [0b, 24b, 64b]; cover = [0.94, 0.8, 0.56]; between = linear; }
+  export curve village { distance = [0b, 20b, 60b]; cover = [0.8, 0.55, 0.28]; between = linear; }
+  export curve woodland { distance = [0b, 16b, 40b]; cover = [0.2, 0.1, 0.03]; between = linear; }
+
+  export square flower_square {
+    field = paving.brick_field;
+    center = garden.cross_lamp; bypass = 2b;
+    outside = edge.corners;
+    ring rim { width = 1b; surface = paving.kerb; edges = edge.border; opening = 3b; }
+    ring path { width = 2b; surface = paving.flags; }
+  }
+  export square quay_square {
+    field = stone_quay;
+    center = edge.board; bypass = 2b;
+    outside = edge.seats;
+    ring rim { width = 1b; surface = paving.kerb; edges = edge.border; opening = 3b; }
+    ring walk { width = 2b; surface = paving.red_walk; }
+  }
+  export square yard {
+    field = paved_street;
+    center = garden.post; bypass = 2b;
+    outside = [edge.cargo, edge.beds];
+    ring border { width = 1b; surface = paving.warm_steps; }
+  }
+  export square clearing {
+    field = country_lane;
+    outside = edge.undergrowth;
+  }
+
+  export street boulevard {
+    width = 7b; bend = 16b; grade = 0.25; headroom = 5b;
+    setback = (2b, 4b); shore_limit = 3b; shore_wish = 9b; turn_cost = 12b;
+    junction = paved_street; crossing = paving.crosswalk;
+    stair = paving.flags; bridge = paving.flags; threshold = paving.flags;
+    crossing_every = 24b;
+    sidewalk { width = 3b; surface = paving.flags; curb = paving.kerb; rise = 0.5b; }
+    verge { width = 2b; surface = land.meadow; }
+    edges = [edge.city_lights, edge.avenue, edge.beds, edge.corners];
+    lot_edge = edge.trim;
+    steps { landing = (6b, 10b); jag = 0b; bank = paving.retaining; }
+    end { square = flower_square; size = (15b, 15b); }
+    junction_square { square = flower_square; size = (19b, 19b); rank = central; arms = 3; }
+  }
+
+  export street coast_road {
+    width = 10b; bend = 22b; grade = 0.2; headroom = 5b;
+    setback = (3b, 6b); shore_limit = 4b; shore_wish = 9b; turn_cost = 16b;
+    junction = paving.asphalt; crossing = paving.crosswalk;
+    stair = paving.flags; bridge = paving.flags; threshold = paving.flags;
+    crossing_every = 24b;
+    shoulder { width = 1b; surface = paving.flags; }
+    sidewalk { width = 3b; surface = paving.red_walk; curb = paving.kerb; rise = 0.5b; }
+    verge { width = 3b; surface = land.meadow; }
+    edges = [edge.quay_lights, edge.avenue, edge.corners, edge.shrubs, edge.waterfront];
+    lot_edge = edge.trim;
+    steps { landing = (8b, 14b); jag = 0b; bank = paving.retaining; }
+    end { square = quay_square; size = (17b, 17b); }
+    junction_square { square = quay_square; size = (21b, 21b); rank = central; arms = 3; }
+  }
+
+  export street lane {
+    width = 5b; bend = 3b; grade = 0.5; headroom = 3b;
+    setback = (1b, 3b); shore_limit = 1b; shore_wish = 5b; turn_cost = 4b;
+    junction = paving.worn_lane; crossing = paving.flags;
+    stair = paving.warm_steps; bridge = paving.deck; threshold = paving.flags;
+    verge { width = 1b; surface = land.meadow; }
+    edges = [edge.low_posts, edge.rails, edge.cargo, edge.undergrowth];
+    lot_edge = edge.fence;
+    steps { landing = (2b, 4b); jag = 2b; bank = paving.retaining; }
+    end { square = yard; size = (9b, 9b); }
+    junction_square { square = yard; size = (11b, 11b); rank = central; arms = 3; }
+  }
+
+  export street hill_alley {
+    width = 4b; bend = 3b; grade = 1; headroom = 3b;
+    setback = (0b, 2b); shore_limit = 1b; shore_wish = 4b; turn_cost = 2b;
+    junction = paving.brick_field; crossing = paving.flags;
+    stair = paving.brick_field; bridge = paving.deck; threshold = paving.flags;
+    shoulder { width = 1b; surface = paving.flags; }
+    verge { width = 1b; surface = land.meadow; }
+    edges = [edge.low_posts, edge.pendants, edge.rails, edge.vines, edge.beds, edge.shrubs, edge.crowns];
+    lot_edge = edge.trim;
+    steps { landing = (2b, 4b); jag = 1b; bank = paving.retaining; }
+    end { square = flower_square; size = (11b, 11b); }
+  }
+
+  export street forest_trail {
+    width = 3b; bend = 3b; grade = 0.5; headroom = 3b;
+    setback = (2b, 6b); shore_limit = 1b; shore_wish = 5b; turn_cost = 2b;
+    junction = country_lane; crossing = paving.flags;
+    stair = paving.retaining; bridge = paving.deck; threshold = paving.flags;
+    verge { width = 2b; surface = land.meadow; }
+    edges = [edge.crowns, edge.undergrowth, edge.shrubs, edge.pendants];
+    steps { landing = (2b, 5b); jag = 1b; bank = paving.retaining; }
+    end { square = clearing; size = (7b, 7b); }
   }
 }

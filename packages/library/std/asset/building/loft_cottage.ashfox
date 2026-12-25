@@ -1,0 +1,6 @@
+ashfox 1
+structure loft_cottage {
+  import "std/structure/buildings/village/loft_cottage" as building;
+  size = (10b, 21b, 10b);
+  place building.LoftCottage { at = (0b, 0b, 0b); }
+}

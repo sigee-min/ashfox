@@ -1,0 +1,6 @@
+ashfox 1
+structure narrow_cottage {
+  import "std/structure/buildings/village/narrow_cottage" as building;
+  size = (9b, 21b, 10b);
+  place building.NarrowCottage { at = (0b, 0b, 0b); }
+}

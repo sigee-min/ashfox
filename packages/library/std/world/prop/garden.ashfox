@@ -1,0 +1,20 @@
+ashfox 1
+module garden {
+  import "std/asset/tree/blossom_maple" as trees;
+
+  export prop bed = "std/asset/street/border_flowers";
+  export prop hedge = "std/asset/nature/hedge";
+  export prop wild_hedge = "std/asset/nature/wild_hedge";
+  export prop shrub = "std/asset/nature/shrub";
+  export prop twin_shrub = "std/asset/nature/twin_shrub";
+  export prop tall_shrub = "std/asset/nature/tall_shrub";
+  export prop ivy = "std/asset/nature/ivy";
+  export prop flowering_ivy = "std/asset/nature/flowering_ivy";
+  export prop maple_autumn = trees.maple_autumn;
+  export prop maple_park = trees.maple_park;
+  export prop sakura_graceful = trees.sakura_graceful;
+  export prop cross_lamp = "std/asset/street/cross_lamp";
+  export prop post = "std/asset/street/post";
+  export prop rail = "std/asset/street/rail";
+  export prop street_tree = "std/asset/street/urban_street_tree";
+}
