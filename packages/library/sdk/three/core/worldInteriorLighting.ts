@@ -366,16 +366,16 @@ const writeFixtures = (
     room.flux = 0;
     for (const id of room.fixtures) {
       const source = fixtures.get(id);
-      if (!source || slots.some((slot) => slot.entry?.source.data.id === id)) continue;
+      if (!source) continue;
+      // Meter nominal power once, independent of flicker and point-slot ownership.
+      power.set(source.color).multiplyScalar(source.intensity);
+      room.flux += 4 * Math.PI * luma(power);
+      if (slots.some((slot) => slot.entry?.source.data.id === id)) continue;
       const at = (room.start - 2 * ++count) * 4;
       data.set(source.position, at);
       data[at + 3] = source.radius;
-      power
-        .set(source.color)
-        .multiplyScalar(source.intensity)
-        .toArray(data, at + 4);
+      power.toArray(data, at + 4);
       data[at + 7] = source.flicker ?? 0;
-      room.flux += 4 * Math.PI * luma(power);
     }
     data[room.start * 4 + 3] = count;
   }
@@ -390,8 +390,8 @@ const meter = (room: Room | undefined, lamps: LampHazeUniforms | undefined, slot
   let energy =
     room.flux / (room.surface * (lamps?.uAshfoxRoomLight.value.x ?? 1)) +
     (sky ? room.sky * luma(sky) : 0);
-  for (const { light } of slots)
-    if (light.visible && room.box.containsPoint(light.position))
+  for (const { light, entry } of slots)
+    if (!entry?.source.data.room && light.visible && room.box.containsPoint(light.position))
       energy += (4 * Math.PI * light.intensity * luma(light.color)) / room.surface;
   // A Lambertian mid-grey card reflects irradiance divided by pi.
   return THREE.MathUtils.clamp(Math.log2(Math.PI / (energy * room.returnGain)), 0, 4);
