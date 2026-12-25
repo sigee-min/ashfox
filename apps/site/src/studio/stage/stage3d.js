@@ -128,8 +128,8 @@ export const createStage3dController = (els, hud, syncHud) => {
         const copy = JSON.parse(document.body.dataset.siteCopy);
         storeys.setAttribute('aria-label', copy.stageInterior);
         storeys.replaceChildren(new Option(copy.stageExterior, ''));
-        for (const { id } of floors)
-          storeys.add(new Option(`${copy.stageInterior} · Y = ${id}`, id));
+        for (const { id, label } of floors)
+          storeys.add(new Option(`${copy.stageInterior} ${label}`, id));
         els.viewSelect.parentElement.after(storeyField);
       }
       mounted.setSpeed(initialSpeed);

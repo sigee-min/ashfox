@@ -38,8 +38,8 @@
     const interior = stage.querySelector('[data-stage-section="interior"][aria-pressed="true"]');
     const menu = openStoreys(stage);
     if (menu) menu.hidden = !interior;
-    const { storeys } = open.controller.getState();
-    open.controller.setStorey(interior ? (storeys[menu?.selectedIndex ?? 0]?.id ?? null) : null);
+    const id = menu ? Number(menu.value) : open.controller.getState().storeys[0]?.id;
+    open.controller.setStorey(interior ? (id ?? null) : null);
   };
 
   const syncPlayback = (view, { playing, progress }) => {
@@ -102,7 +102,7 @@
       const menu = document.createElement('select');
       menu.dataset.storeys = '';
       menu.setAttribute('aria-label', interior.textContent);
-      for (const { id } of storeys) menu.add(new Option(`Y = ${id}`));
+      for (const { id, label } of storeys) menu.add(new Option(label, id));
       menu.addEventListener('change', () => applySection(stage));
       interior.after(menu);
     }

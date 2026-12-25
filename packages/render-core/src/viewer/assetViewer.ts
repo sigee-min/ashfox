@@ -68,13 +68,18 @@ export const loadStructureMeta = async (
 /** Navigation identifies slabs by elevation in the same block coordinates as the mesh. */
 const structureStoreys = (meta?: StructureMeta) => {
   if (!meta) return [];
-  return meta.navigation.floorLevels.flatMap((id) => {
+  const storeys = meta.navigation.floorLevels.flatMap((id) => {
     const rooms = meta.zones.filter(({ from }) => from[1] === id);
     if (!rooms.length) return [];
     // Keep a slab and two clear blocks above it, stopping below the lowest ceiling.
     const cutY = Math.min(id + 3, ...rooms.map(({ to }) => to[1] - 1));
     return cutY > id ? [{ id, cutY }] : [];
   });
+  const ground = storeys.filter(({ id }) => id < 0).length;
+  return storeys.map((storey, index) => ({
+    ...storey,
+    label: index < ground ? `B${ground - index}` : String(index - ground + 1),
+  }));
 };
 
 export interface CommitAssetSpec {
