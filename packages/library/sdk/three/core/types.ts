@@ -12,7 +12,7 @@ import type { AshfoxRegionalWorldHandle, AshfoxRegionalWorldLoadOptions } from '
 import type { AshfoxCameraTarget } from './worldTypes';
 export type { AshfoxCameraTarget };
 import type { GameAssetsWire, GameFileWire, GameSoundVariant } from '../../spec/gameManifest';
-import type { GameCrowdClip, GameCrowdMeta } from '../../spec/gameNested';
+import type { GameCrowdClip, GameCrowdMeta, GameSolid, GameSpace } from '../../spec/gameNested';
 import type { LookQualityTier } from '../../spec/look';
 
 type AshfoxCueKind = 'vfx' | 'sound' | 'event';
@@ -73,21 +73,7 @@ export interface AshfoxCueEvent {
 
 export type AshfoxCueCallback = (cue: AshfoxCueEvent) => void;
 
-export type AshfoxCollider =
-  | {
-      readonly shape: 'capsule';
-      readonly axis: 'y';
-      readonly center: readonly [number, number, number];
-      readonly radius: number;
-      readonly height: number;
-    }
-  | {
-      readonly shape: 'box';
-      readonly center: readonly [number, number, number];
-      readonly size: readonly [number, number, number];
-      readonly min: readonly [number, number, number];
-      readonly max: readonly [number, number, number];
-    };
+export type AshfoxCollider = GameSolid;
 
 type AshfoxHitZoneShape = 'box' | 'capsule' | 'sphere';
 export type AshfoxDamageStateKind = 'intact' | 'damaged' | 'destroyed';
@@ -122,6 +108,7 @@ export interface AshfoxColliderSet {
     readonly max: readonly [number, number, number];
   };
   readonly colliders: readonly AshfoxCollider[];
+  readonly spaces?: readonly GameSpace[];
   readonly hitzones?: readonly AshfoxHitZone[];
 }
 
@@ -139,7 +126,6 @@ export interface AshfoxHooksDoc {
   readonly schemaVersion: number;
   readonly assetId: string;
   readonly anchors: readonly AshfoxHookAnchor[];
-  readonly colliders?: AshfoxColliderSet;
   readonly damageState?: AshfoxDamageStateMeta;
 }
 
@@ -170,6 +156,7 @@ export interface AshfoxManifestAsset {
   readonly files: readonly GameFileWire[];
   readonly meta?: string;
   readonly model?: string;
+  readonly unitsPerMeter?: number;
   readonly image?: string;
   readonly vfxSpec?: string;
   readonly loop?: 'once' | 'loop';

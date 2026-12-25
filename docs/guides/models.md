@@ -52,7 +52,7 @@ each surface's colon. Contract coverage defaults to `opaque`.
 | `surface`          | Choose palette, PBR `roughness`/`metallic`, raster detail and material behavior                              |
 | `component`        | Create `cube`, `plane`, `taper`, `wedge`, `cylinder`, and `expression_slot` geometry bound to bones/surfaces |
 | `motion`           | Animate supported joint channels and facial `expression` schedules                                           |
-| `model` assembly   | Select the skeleton, components and assigned motions; auto-fit physics `colliders` from `settings.profile`   |
+| `model` assembly   | Select the skeleton, components and assigned motions; derive solid parts from visible geometry   |
 
 Every source begins with `ashfox 1`. File extensions are `.ashfox`.
 Model lengths use `u`, pixel dimensions use `px`, times use `s`, and angles use

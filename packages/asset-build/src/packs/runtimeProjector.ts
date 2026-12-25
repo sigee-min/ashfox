@@ -48,6 +48,7 @@ const validateModelMeta = (
 
 export const readCatalogHooksMeta = (
   hooksPath: string | undefined,
+  clips: CatalogAsset<'model'>['metadata']['clips'],
   readBytes: (path: string) => Uint8Array | undefined,
 ): { readonly colliders?: ModelColliderSet; readonly damageState?: ModelDamageStateMeta } => {
   if (!hooksPath) return {};
@@ -68,7 +69,7 @@ export const readCatalogHooksMeta = (
     ...(Object.hasOwn(record, 'damageState') ? { damageState: record.damageState } : {}),
   };
   if (Object.hasOwn(hooks, 'colliders') || Object.hasOwn(hooks, 'damageState')) {
-    validateModelMeta(hooksPath, hooksPath, bytes.byteLength, hooks);
+    validateModelMeta(hooksPath, hooksPath, bytes.byteLength, { ...hooks, clips });
   }
   return hooks as {
     readonly colliders?: ModelColliderSet;

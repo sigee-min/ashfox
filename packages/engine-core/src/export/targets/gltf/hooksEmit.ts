@@ -288,6 +288,13 @@ const collectRigSocketAnchors = (
   return added;
 };
 
+// Game collision lives in the manifest. GLB keeps its anchors and hit-zone nodes.
+const visualHooks = (hooks: HooksDocument | undefined) => {
+  if (!hooks) return undefined;
+  const { colliders: _colliders, ...visual } = hooks;
+  return visual;
+};
+
 const mergeAshfoxExtras = (
   base: object | undefined,
   patch: RootAshfoxExtras,
@@ -442,12 +449,13 @@ export const appendHooksToGltfDocument = <T extends GltfDocument>(
     : [];
   const armor = resolveArmorExtras(hooks);
   autoAnchors.push(...ensureArmorMount(ctx, armor));
-  const finalHooks =
+  const combined =
     autoAnchors.length === 0
       ? hooks
       : hooks
         ? { ...hooks, anchors: [...hooks.anchors, ...autoAnchors] }
         : { ...emptyHooksDocument('asset'), anchors: autoAnchors };
+  const finalHooks = visualHooks(combined);
   const weaponMeta = finalHooks?.meta.find(
     (m) => m.schema.endsWith('WeaponMeta') || m.id === 'weapon',
   );

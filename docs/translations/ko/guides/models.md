@@ -32,7 +32,7 @@ GLB는 엔진용 모델이고 PNG는 그 모델의 관찰 이미지입니다. �
 | `surface`          | 팔레트, PBR `roughness`/`metallic`, 래스터 상세, 재질 동작                                 |
 | `component`        | `cube`, `plane`, `taper`, `wedge`, `cylinder`, `expression_slot` 생성과 본·표면 바인딩     |
 | `motion`           | 지원되는 관절 채널 및 표정 `expression` 타임라인 애니메이션                                |
-| `model` 조립       | 스켈레톤, 컴포넌트, 할당된 동작 선택 및 `settings.profile` 기반 물리 `colliders` 자동 생성 |
+| `model` 조립       | 스켈레톤, 컴포넌트, 할당된 동작 선택 및 보이는 형상에서 충돌 부품 생성 |
 
 모든 원본은 `ashfox 1`로 시작하고 확장자는 `.ashfox`입니다. 모델 길이는 `u`, 픽셀 크기는 `px`, 시간은 `s`, 각도는 `deg`를 씁니다. 완전한 원본과 유효값은 [모델 언어 문법](../language/model.md), 공용 설계 변수와 정확한 크기 관계는 [치수와 픽셀 상세](precision-modeling.md)를 참고하세요.
 

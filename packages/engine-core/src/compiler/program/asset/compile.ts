@@ -44,6 +44,7 @@ import type {
 } from '../../../project/workspace/graph/visit';
 import { joinLogicalPath } from '../../../project/workspace/path';
 import { sha256Digest } from '../../../provenance/digest';
+import { spaceIssue } from './spaces';
 import { finalizeCompiledModel, lowerIndexedAssetGeometry } from './geometry';
 import { buildAssetHir } from './hir';
 import { instantiateAsset } from './instantiate';
@@ -51,6 +52,7 @@ import {
   directNames,
   failWithDiagnostics,
   fractionToFloat,
+  rootDiagnostic,
   geometryFailureDiagnostic,
   mapWorkspaceDiagnostics,
   rootLocationOf,
@@ -633,6 +635,7 @@ const lowerClosure = (closure: WorkspaceEntryCompilation['closure']): LoweringRe
   const geometry = lowerIndexedAssetGeometry(
     instantiated.ir,
     textures.plans,
+    hir.hir.rigs[instantiated.ir.rig.key]!,
     (path, span, code, message, hint, details) =>
       geometryIssues.push({
         ...declFailure(code, message, span, details),
@@ -671,15 +674,24 @@ const lowerClosure = (closure: WorkspaceEntryCompilation['closure']): LoweringRe
     expressions.plans,
   );
   if (!finalized.ok) return { ok: false, result: failWithDiagnostics(finalized.diagnostics) };
+  const issue = spaceIssue(finalized.model.scene, animations, geometry.spaces);
+  if (issue)
+    return {
+      ok: false,
+      result: failWithDiagnostics([rootDiagnostic(location, 'asset.invalid-space', issue)]),
+    };
   return {
     ok: true,
     model: finalized.model,
-    telemetry: collectAuthoringTelemetry(
-      textures.plans,
-      instantiated.ir,
-      hir.hir.rigs[instantiated.ir.rig.key]!,
-      closure.root.unit,
-    ),
+    telemetry: {
+      ...(geometry.spaces.length ? { spaces: geometry.spaces } : {}),
+      ...collectAuthoringTelemetry(
+        textures.plans,
+        instantiated.ir,
+        hir.hir.rigs[instantiated.ir.rig.key]!,
+        closure.root.unit,
+      ),
+    },
   };
 };
 

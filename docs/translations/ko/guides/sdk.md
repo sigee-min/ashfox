@@ -41,7 +41,7 @@ Ashfox는 컴파일된 빌드 산출물과 함께 Three.js와 Bevy 0.20.1 런타
 {{source-code:2}}
 
 - `actor.anchors`와 `actor.getAnchor(id)`는 GLB의 `anchor_<id>` 노드를 반환합니다([엔진 계약](#engine-contract) 참고).
-- `actor.colliders`는 `.hooks.json` 또는 `manifest.json`의 `capsule` / `box` 콜라이더 세트를 노출합니다.
+- `actor.colliders`는 [게임 매니페스트](game-assets.md)에서 모델의 충돌 부품과 선택적 `spaces`를 읽습니다.
 - `actor.getHitZone(collider)`는 해당하는 `hitzone` 메타데이터(`id`, `bone`, `multiplier`, `tag`)를 반환합니다.
 - `actor.setDamageState(state)`(`"intact" | "damaged" | "destroyed"`)는 손상 상태 변형을 전환하고 `"damage_state"` 이벤트 큐를 발생시킵니다.
 - `actor.equip(socket, assetId)`(`null` 지정 시 해제)는 선언된 소켓 앵커에 장비를 착탈합니다.

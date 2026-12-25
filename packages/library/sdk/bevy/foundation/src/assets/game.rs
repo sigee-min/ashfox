@@ -69,6 +69,221 @@ enum GameSoundPlaybackWire {
     },
 }
 
+/// Enclosing bounds at rest in model metres, for broad rejection only.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct GameBounds {
+    /// Lower corner.
+    pub min: [f64; 3],
+    /// Upper corner.
+    pub max: [f64; 3],
+}
+
+/// Physical material in the named bone's local metres.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(tag = "shape", rename_all = "lowercase", deny_unknown_fields)]
+pub enum GameSolid {
+    /// Axis-aligned box.
+    Box {
+        /// Owning bone.
+        bone: String,
+        /// Lower corner.
+        min: [f64; 3],
+        /// Upper corner.
+        max: [f64; 3],
+    },
+    /// Convex hull of a rotated box or faceted primitive.
+    Convex {
+        /// Owning bone.
+        bone: String,
+        /// Hull points.
+        vertices: Vec<[f64; 3]>,
+    },
+}
+
+/// Meaning of an attachment.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum SpaceRole {
+    /// Seated rider.
+    Seat,
+    /// Removable cargo.
+    Cargo,
+}
+
+/// Verified floor and route at a particular authored pose.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct GameSpace {
+    /// Stable component locator path.
+    pub id: String,
+    /// Parent bone.
+    pub bone: String,
+    /// Occupant category.
+    pub role: SpaceRole,
+    /// Bottom centre in bone-local metres.
+    pub origin: [f64; 3],
+    /// Local XYZ degrees.
+    pub rotation: [f64; 3],
+    /// Reflect local X before rotation.
+    pub mirror: bool,
+    /// Empty dimensions in socket metres.
+    pub capacity: [f64; 3],
+    /// Supported occupied dimensions.
+    pub load: [f64; 3],
+    /// Vertical clearance before moving to a port.
+    pub lift: f64,
+    /// Boarding point relative to the lifted socket in socket axes.
+    pub entry: [f64; 3],
+    /// Dismount point relative to the lifted socket in socket axes.
+    pub exit: [f64; 3],
+    /// Access clip. Absence denotes rest.
+    pub clip: Option<String>,
+    /// Access time in seconds.
+    pub time: f64,
+}
+
+impl GameSpace {
+    fn port_valid(&self, v: [f64; 3]) -> bool {
+        let Some(i) = v.iter().position(|x| *x != 0.) else {
+            return false;
+        };
+        if v.iter().filter(|x| **x != 0.).count() != 1 || v[1] < 0. {
+            return false;
+        }
+        if i == 1 {
+            self.lift + v[i] >= self.capacity[i]
+        } else {
+            v[i].abs() >= (self.capacity[i] + self.load[i]) * 0.5
+        }
+    }
+
+    fn valid(&self, clips: &[GameModelClip]) -> bool {
+        !self.id.is_empty()
+            && !self.bone.is_empty()
+            && self.lift >= 0.
+            && self.time >= 0.
+            && self
+                .load
+                .iter()
+                .zip(self.capacity)
+                .all(|(&l, c)| l > 0. && l <= c)
+            && self.port_valid(self.entry)
+            && self.port_valid(self.exit)
+            && match &self.clip {
+                None => self.time == 0.,
+                Some(name) => clips
+                    .iter()
+                    .any(|c| c.name == *name && self.time <= c.duration_seconds),
+            }
+    }
+}
+
+/// Animation available for access.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct GameModelClip {
+    /// Clip name.
+    pub name: String,
+    /// Length in seconds.
+    pub duration_seconds: f64,
+}
+
+/// Shape of a damage region, independent of solid material.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum HitShape {
+    /// Rectangular damage region.
+    Box,
+    /// Capsule damage region.
+    Capsule,
+    /// Spherical damage region.
+    Sphere,
+}
+
+/// Damage target.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct GameHitZone {
+    /// Stable zone ID.
+    pub id: String,
+    /// Owning bone.
+    pub bone: String,
+    /// Damage geometry.
+    pub shape: HitShape,
+    /// Damage multiplier.
+    pub multiplier: f64,
+    /// Category.
+    pub tag: String,
+    /// Model centre.
+    pub center: [f64; 3],
+    /// Bone-local centre.
+    pub local_center: [f64; 3],
+    /// Box size.
+    pub size: Option<[f64; 3]>,
+    /// Box lower corner.
+    pub min: Option<[f64; 3]>,
+    /// Box upper corner.
+    pub max: Option<[f64; 3]>,
+    /// Capsule or sphere radius.
+    pub radius: Option<f64>,
+    /// Capsule height.
+    pub height: Option<f64>,
+}
+
+/// Model category.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ColliderProfile {
+    /// Creature model.
+    Creature,
+    /// Prop model.
+    Prop,
+    /// Block model.
+    Block,
+}
+
+/// Model collision and verified access.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct GameColliderSet {
+    /// Model category.
+    pub profile: ColliderProfile,
+    /// Broad rejection at rest.
+    pub aabb: GameBounds,
+    /// Exact occupied parts.
+    pub colliders: Vec<GameSolid>,
+    /// Verified attachment frames.
+    #[serde(default)]
+    pub spaces: Vec<GameSpace>,
+    /// Damage regions.
+    #[serde(default)]
+    pub hitzones: Vec<GameHitZone>,
+}
+
+impl GameColliderSet {
+    fn valid(&self, clips: &[GameModelClip]) -> bool {
+        let mut ids = HashSet::new();
+        self.colliders.iter().all(|part| match part {
+            GameSolid::Box { bone, min, max } => {
+                !bone.is_empty() && min.iter().zip(max).all(|(a, b)| a < b)
+            }
+            GameSolid::Convex { bone, vertices } => !bone.is_empty() && vertices.len() >= 4,
+        }) && self
+            .spaces
+            .iter()
+            .all(|s| ids.insert(&s.id) && s.valid(clips))
+            && self.hitzones.iter().all(|z| {
+                !z.id.is_empty()
+                    && !z.bone.is_empty()
+                    && !z.tag.is_empty()
+                    && z.multiplier > 0.
+                    && z.radius.is_none_or(|v| v > 0.)
+                    && z.height.is_none_or(|v| v > 0.)
+            })
+    }
+}
+
 /// Closed per-kind entry inside `manifest.json` (`GAME_ASSET_WIRES`).
 #[derive(Debug, Clone, Deserialize)]
 #[serde(tag = "kind", rename_all = "lowercase", deny_unknown_fields)]
@@ -87,12 +302,12 @@ pub enum GameAssetEntry {
         /// Must be finite and `> 0`.
         units_per_meter: f64,
         /// Baked clip descriptors.
-        clips: Vec<Value>,
+        clips: Vec<GameModelClip>,
         /// Required glTF extension names.
         required_extensions: Vec<String>,
         /// Optional collider payload.
         #[serde(default)]
-        colliders: Option<Value>,
+        colliders: Option<Box<GameColliderSet>>,
         /// Optional damage state payload.
         #[serde(default)]
         damage_state: Option<Value>,
@@ -412,6 +627,8 @@ fn validate_entry(
             coordinate_system,
             units_per_meter,
             required_extensions,
+            clips,
+            colliders,
             crowd,
             ..
         } => {
@@ -419,6 +636,15 @@ fn validate_entry(
                 return Err(invalid(format!("{label}.coordinateSystem must be 'gltf2'")));
             }
             check_positive_finite(*units_per_meter, &format!("{label}.unitsPerMeter"))?;
+            if clips
+                .iter()
+                .any(|c| c.name.is_empty() || c.duration_seconds < 0.)
+                || colliders.as_ref().is_some_and(|set| !set.valid(clips))
+            {
+                return Err(invalid(format!(
+                    "{label} invalid clip or collision geometry"
+                )));
+            }
             resolve_manifest_relative(owner, model)?;
             for ext in required_extensions {
                 check_non_empty(ext, &format!("{label}.requiredExtensions[]"))?;
@@ -517,7 +743,8 @@ fn validate_entry(
     Ok(())
 }
 
-fn parse_game_manifest(
+/// Decode and validate a game product relative to its manifest path.
+pub fn parse_game_manifest(
     bytes: &[u8],
     owner: &AssetPath<'_>,
 ) -> Result<AshfoxGameManifest, AshfoxManifestError> {

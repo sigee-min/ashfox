@@ -133,12 +133,34 @@ inside the game folder. Build receipts remain in the canonical build bundle.
 
 | Asset kind  | Runtime fields                                                                                                                                                                                                                                                                                                                                                                                                        |
 | ----------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `model`     | `model` file path, glTF coordinate convention, `unitsPerMeter`, required extensions, clip names and durations, fitted physics `colliders` (`capsule` / `box` + root `aabb`), and optional `crowd` (`settings { crowd = true; }` `.bat.bin`/`.bat.json` paths + clip row metadata)                                                                                                                                     |
+| `model`     | `model` file path, glTF coordinate convention, `unitsPerMeter`, required extensions, clip names and durations, model `colliders` (solid parts, rest bounds and usable spaces), and optional `crowd` (`settings { crowd = true; }` `.bat.bin`/`.bat.json` paths + clip row metadata)                                                                                                                                     |
 | `structure` | `model` file path, `meta` (`.structure.json`), `unitsPerBlock`, required extensions, `size`, zone/light/interactable counts                                                                                                                                                                                                                                                                                           |
 | `sprite`    | `image` file path, width, height, pixels per unit, filter and, for `ui_9slice` sprites, `nineSlice` margins (`left`, `right`, `top`, `bottom` in texels)                                                                                                                                                                                                                                                              |
 | `sound`     | codec and named variants with file paths, `frames`, `durationSeconds`, `sampleRate`, `channels`, `playback`, gapless OGG loop bounds (`loopStartSample`, `loopEndSample`), and `stream` (loops and variants of 6 s or longer stream; short one-shots preload into memory). In a `wav` pack built with a Vorbis encoder available, streamed variants are transcoded to `.ogg` and carry a variant-level `codec: "ogg"` |
 | `vfx`       | `model` file path, `vfxSpec` (`.vfx.json`), required extensions, `loop` (`once` or `loop`) and `durationSeconds` copied from the compiled spec, so runtimes retire `once` effects at their end and keep `loop` effects until stopped                                                                                                                                                                                  |
 | `world`     | `meta` (`current.json`); the generation it names stands beside it under `generations/`, and its index lists every other file with its digest                                                                                                                                                                                                                                                                          |
+
+For a seat or cargo bay, put a locator inside the component bone that carries its floor.
+For example, on the wheeled vehicle’s `body` bone, use
+`locator bay { role = "cargo"; frame = "cargo"; capacity = (10u, 8u, 12u); load = (8u, 6u, 8u); entry = (0u, 12u, 0u); exit = (0u, 12u, 0u); }`.
+Use one rig socket or anchor on that joint, or give the floor centre with bone-local
+`at` and optional `rotate`. The compiler checks the empty capacity and every point
+under the load footprint. Interior walls are the solid faces bordering this empty
+space, with normals pointing into it. A space adds no material.
+
+For `role = "seat"`, entry and exit give boarding and dismount candidates. Both
+roles use outward offsets along one socket axis. The route rises by optional
+`lift`, then follows the offset through the opening. Entry reverses that route.
+The full load must clear the model along each approach. For a lid or gate,
+specify the verified pose with e.g. `clip = "slide_open"; time = 1s;`.
+Without a clip the compiler checks rest. Recheck access against the current
+pose and surroundings before boarding or unloading.
+
+Read `actor.colliders?.spaces` in Three.js or `GameAssetEntry::Model`’s
+`colliders` in Bevy. Apply the current `bone` transform to each local
+`box` (min/max) or `convex` (vertex hull). Use `aabb` for broad rejection at
+rest only. Socket coordinates are metres. Reflect X when `mirror` is set,
+rotate by XYZ degrees, translate by `origin`, then apply the bone transform.
 
 ### Sprite atlas
 

@@ -3,7 +3,7 @@
 //! All I/O and JSON decoding run inside `AssetLoader::load` off the main thread.
 //! No bare `.json` extension is registered so unrelated JSON assets are never captured.
 
-mod game;
+pub mod game;
 mod regional;
 mod sha256;
 mod tracker;

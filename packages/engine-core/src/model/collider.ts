@@ -1,8 +1,8 @@
 import { freeze } from '../immutable';
-import { add3, mul3, sub3 } from '../math/vec3';
+import { scale3, sub3 } from '../math/vec3';
 import { effectivelyVisibleGraphNodeIds } from '../sceneVisibility';
 import { compareText } from '@ashfox/internal-contracts';
-import { runGreedyMergePass, type GreedyCluster } from './colliderHeap';
+import type { GameSolid, GameSpace } from '../../../library/sdk/spec/gameNested';
 import type { CompiledModel } from './compiled';
 import { isExpressionVariantNode } from './expression';
 import {
@@ -12,311 +12,111 @@ import {
   type VisiblePartBox,
 } from './hitzone';
 import type { Vec3 } from './identity';
-import type { AnimationClip } from './motion';
-import { localCorners } from './measurement/geometry';
+import { localCorners, restPoint } from './measurement/geometry';
 import { nodeOrigin, type SceneGraph, type SceneNode } from './scene';
 import type { AssetAuthoringTelemetry } from './telemetry';
-import { canonicalRotatePoint } from './transform';
 
 export interface ModelAabb {
   readonly min: Vec3;
   readonly max: Vec3;
 }
 
-interface ModelCapsuleCollider {
-  readonly shape: 'capsule';
-  readonly axis: 'y';
-  readonly center: Vec3;
-  readonly radius: number;
-  readonly height: number;
-}
-
-interface ModelBoxCollider {
-  readonly shape: 'box';
-  readonly center: Vec3;
-  readonly size: Vec3;
-  readonly min: Vec3;
-  readonly max: Vec3;
-}
-
-export type ModelCollider = ModelCapsuleCollider | ModelBoxCollider;
-
+export type ModelCollider = GameSolid;
 export interface ModelColliderSet {
   readonly profile: 'creature' | 'prop' | 'block';
   readonly aabb: ModelAabb;
   readonly colliders: readonly ModelCollider[];
+  readonly spaces?: readonly GameSpace[];
   readonly hitzones?: readonly ModelHitZone[];
 }
 
-const UNIT_SCALE = 1 / 16;
-const roundMetric = (v: number): number => Math.round(v * 10000) / 10000;
-
+export const MODEL_UNIT_METERS = 1 / 16;
 export interface MeasuredPart extends VisiblePartBox {
   readonly vertices: readonly Vec3[];
+  readonly local: readonly Vec3[];
 }
+
+export const partBounds = (points: readonly Vec3[]): ModelAabb => {
+  const min: [number, number, number] = [Infinity, Infinity, Infinity],
+    max: [number, number, number] = [-Infinity, -Infinity, -Infinity];
+  for (const p of points)
+    for (const a of [0, 1, 2] as const) {
+      min[a] = Math.min(min[a], p[a]);
+      max[a] = Math.max(max[a], p[a]);
+    }
+  return points.length ? { min, max } : { min: [0, 0, 0], max: [0, 0, 0] };
+};
 const measurePart = (
   node: SceneNode,
   nodes: Readonly<Record<string, SceneNode>>,
   unitScale: number,
 ): MeasuredPart | null => {
-  const verts = localCorners(node, true);
-  if (verts.length === 0) return null;
+  const verts = localCorners(node);
+  if (!verts.length) return null;
   const chain: SceneNode[] = [];
-  for (let cur: SceneNode | undefined = node; cur && chain.length < 128;) {
-    chain.push(cur);
-    cur = cur.parentId ? nodes[cur.parentId] : undefined;
+  for (let owner = node.parentId; owner && chain.length < 128;) {
+    const parent = nodes[owner];
+    if (!parent) break;
+    chain.push(parent);
+    owner = parent.parentId;
   }
-  const min: [number, number, number] = [Infinity, Infinity, Infinity];
-  const max: [number, number, number] = [-Infinity, -Infinity, -Infinity];
-  const vertices: Vec3[] = [];
-  for (const local of verts) {
-    let pt = local;
-    for (let i = 0; i < chain.length; i += 1) {
-      const owner = chain[i]!;
-      const parent = chain[i + 1];
-      const tr = sub3(nodeOrigin(owner), parent ? nodeOrigin(parent) : [0, 0, 0]);
-      pt = add3(
-        canonicalRotatePoint(mul3(pt, owner.transform.scale), owner.transform.rotation),
-        tr,
-      );
-    }
-    vertices.push([pt[0] * unitScale, pt[1] * unitScale, pt[2] * unitScale]);
-    for (let a = 0; a < 3; a += 1) {
-      min[a] = Math.min(min[a]!, pt[a]! * unitScale);
-      max[a] = Math.max(max[a]!, pt[a]! * unitScale);
-    }
-  }
-  return {
-    node,
-    vertices,
-    box: {
-      min: [roundMetric(min[0]), roundMetric(min[1]), roundMetric(min[2])],
-      max: [roundMetric(max[0]), roundMetric(max[1]), roundMetric(max[2])],
-    },
-  };
+  const origin: Vec3 = chain[0] ? nodeOrigin(chain[0]) : [0, 0, 0];
+  const local = verts.map((v) => sub3(restPoint(v, [node]), origin));
+  const vertices = local.map((v) => scale3(restPoint(v, chain), unitScale));
+  return { node, vertices, local, box: partBounds(vertices) };
 };
 
-const unionAabbs = (boxes: readonly ModelAabb[]): ModelAabb => {
-  if (boxes.length === 0) {
-    return freeze({ min: freeze([0, 0, 0] as Vec3), max: freeze([0, 0, 0] as Vec3) });
-  }
-  const min: [number, number, number] = [Infinity, Infinity, Infinity];
-  const max: [number, number, number] = [-Infinity, -Infinity, -Infinity];
-  for (const box of boxes) {
-    for (let i = 0; i < 3; i += 1) {
-      min[i] = Math.min(min[i]!, box.min[i]!);
-      max[i] = Math.max(max[i]!, box.max[i]!);
-    }
-  }
-  return freeze({
-    min: freeze([roundMetric(min[0]), roundMetric(min[1]), roundMetric(min[2])] as Vec3),
-    max: freeze([roundMetric(max[0]), roundMetric(max[1]), roundMetric(max[2])] as Vec3),
-  });
-};
+type Box = Extract<ModelCollider, { shape: 'box' }>;
+const axes = [0, 1, 2] as const;
 
-const boxColliderFromAabb = (box: ModelAabb): ModelBoxCollider => {
-  const sx = roundMetric(Math.max(0.01, box.max[0] - box.min[0]));
-  const sy = roundMetric(Math.max(0.01, box.max[1] - box.min[1]));
-  const sz = roundMetric(Math.max(0.01, box.max[2] - box.min[2]));
-  const cx = roundMetric((box.min[0] + box.max[0]) * 0.5);
-  const cy = roundMetric((box.min[1] + box.max[1]) * 0.5);
-  const cz = roundMetric((box.min[2] + box.max[2]) * 0.5);
-  return freeze({
-    shape: 'box' as const,
-    center: freeze([cx, cy, cz] as Vec3),
-    size: freeze([sx, sy, sz] as Vec3),
-    min: box.min,
-    max: box.max,
-  });
-};
-
-const pointInAabb = (p: Vec3, box: ModelAabb, pad = 0): boolean =>
-  p[0] >= box.min[0] - pad &&
-  p[0] <= box.max[0] + pad &&
-  p[1] >= box.min[1] - pad &&
-  p[1] <= box.max[1] + pad &&
-  p[2] >= box.min[2] - pad &&
-  p[2] <= box.max[2] + pad;
-
-const transformJointLocalPoint = (
-  jointId: string,
-  localPt: Vec3,
-  nodes: Readonly<Record<string, SceneNode>>,
-  unitScale: number,
-): Vec3 | null => {
-  const start = nodes[jointId];
-  if (!start) return null;
-  let pt = localPt;
-  for (let cur: SceneNode | undefined = start, steps = 0; cur && steps < 128; steps += 1) {
-    const parent: SceneNode | undefined = cur.parentId ? nodes[cur.parentId] : undefined;
-    const tr = sub3(nodeOrigin(cur), parent ? nodeOrigin(parent) : [0, 0, 0]);
-    pt = add3(canonicalRotatePoint(mul3(pt, cur.transform.scale), cur.transform.rotation), tr);
-    cur = parent;
-  }
-  return [pt[0] * unitScale, pt[1] * unitScale, pt[2] * unitScale];
-};
-
-const collectSeatCavityProbes = (
-  nodes: Readonly<Record<string, SceneNode>>,
-  unitScale: number,
-  telemetry?: AssetAuthoringTelemetry,
-): Vec3[] => {
-  const probes: Vec3[] = [];
-  if (!telemetry) return probes;
-  const pushSeat = (jointId: string, origin: Vec3, upAxis: Vec3): void => {
-    for (const dy of [2.5, 4.5, 6.5]) {
-      const world = transformJointLocalPoint(
-        jointId,
-        [origin[0] + upAxis[0] * dy, origin[1] + upAxis[1] * dy, origin[2] + upAxis[2] * dy],
-        nodes,
-        unitScale,
-      );
-      if (world) probes.push(world);
-    }
-  };
-  for (const a of telemetry.anchors ?? []) {
-    if (a.id.startsWith('seat_')) pushSeat(a.jointId, a.offset, [0, 1, 0]);
-  }
-  for (const s of telemetry.rigSockets ?? []) {
-    if (s.contract === 'SeatMount') pushSeat(s.jointId, s.origin, s.upAxis ?? [0, 1, 0]);
-  }
-  return probes;
-};
-
-const inAxisSlab = (p: Vec3, b: ModelAabb, skipAxis: 0 | 1 | 2): boolean => {
-  for (let k = 0; k < 3; k += 1) {
-    if (k !== skipAxis && (p[k]! < b.min[k]! || p[k]! > b.max[k]!)) return false;
-  }
-  return true;
-};
-
-const updateBoxAxisHits = (
-  p: Vec3,
-  b: ModelAabb,
-  hits: [boolean, boolean, boolean, boolean, boolean, boolean],
-): void => {
-  for (const ax of [0, 1, 2] as const) {
-    if (!inAxisSlab(p, b, ax)) continue;
-    if (b.max[ax] <= p[ax]) hits[ax * 2] = true;
-    if (b.min[ax] >= p[ax]) hits[ax * 2 + 1] = true;
-  }
-};
-
-const isPointHollowEnclosed = (p: Vec3, boxes: readonly ModelAabb[]): boolean => {
-  const hits: [boolean, boolean, boolean, boolean, boolean, boolean] = [
-    false,
-    false,
-    false,
-    false,
-    false,
-    false,
-  ];
+// Only join intersecting intervals with identical cross sections on the same bone.
+const mergeRows = (boxes: readonly Box[], axis: 0 | 1 | 2): Box[] => {
+  const rows = new Map<string, Box[]>();
   for (const b of boxes) {
-    if (pointInAabb(p, b, 1e-4)) return false;
-    updateBoxAxisHits(p, b, hits);
+    const key = JSON.stringify([
+      b.bone,
+      ...axes.filter((i) => i !== axis).flatMap((i) => [b.min[i], b.max[i]]),
+    ]);
+    const row = rows.get(key);
+    if (row) row.push(b);
+    else rows.set(key, [b]);
   }
-  const walls = Number(hits[0]) + Number(hits[1]) + Number(hits[4]) + Number(hits[5]);
-  return (hits[2] && hits[3] && walls >= 3) || (hits[2] && walls === 4);
-};
-
-const collectGeometricHollowProbes = (boxes: readonly ModelAabb[], aabb: ModelAabb): Vec3[] => {
-  if (boxes.length < 4) return [];
-  const probes: Vec3[] = [];
-  const steps = 7;
-  for (let ix = 1; ix <= steps; ix += 1) {
-    const x = aabb.min[0] + ((aabb.max[0] - aabb.min[0]) * ix) / (steps + 1);
-    for (let iy = 1; iy <= steps; iy += 1) {
-      const y = aabb.min[1] + ((aabb.max[1] - aabb.min[1]) * iy) / (steps + 1);
-      for (let iz = 1; iz <= steps; iz += 1) {
-        const z = aabb.min[2] + ((aabb.max[2] - aabb.min[2]) * iz) / (steps + 1);
-        const pt: Vec3 = [x, y, z];
-        if (isPointHollowEnclosed(pt, boxes)) probes.push(pt);
-      }
+  const result: Box[] = [];
+  for (const row of rows.values()) {
+    row.sort((a, b) => a.min[axis] - b.min[axis]);
+    let last = row[0]!;
+    for (const next of row.slice(1)) {
+      if (next.min[axis] > last.max[axis]) {
+        result.push(last);
+        last = next;
+      } else if (next.max[axis] > last.max[axis]) last = { ...last, max: next.max };
     }
+    result.push(last);
   }
-  return probes;
+  return result;
 };
 
-const sealsCavityProbe = (
-  union: ModelAabb,
-  a: ModelAabb,
-  b: ModelAabb,
-  probes: readonly Vec3[],
-): boolean => {
-  for (const p of probes) {
-    if (pointInAabb(p, union, 1e-4) && !pointInAabb(p, a, 1e-4) && !pointInAabb(p, b, 1e-4)) {
-      return true;
-    }
+const solids = (parts: readonly MeasuredPart[]): ModelCollider[] => {
+  let boxes: Box[] = [];
+  const hulls: ModelCollider[] = [];
+  for (const { node, local } of parts) {
+    if (node.kind === 'plane') continue;
+    const bone = node.parentId ?? node.id;
+    const vertices = local.map((v) => scale3(v, MODEL_UNIT_METERS));
+    const bounds = partBounds(vertices);
+    if (
+      node.kind === 'cube' &&
+      vertices.every((v) => axes.every((i) => v[i] === bounds.min[i] || v[i] === bounds.max[i]))
+    )
+      boxes.push({ shape: 'box', bone, ...bounds });
+    else hulls.push({ shape: 'convex', bone, vertices });
   }
-  return false;
-};
-
-const animatedBoneSet = (
-  animations?: Readonly<Record<string, AnimationClip>>,
-): ReadonlySet<string> =>
-  new Set(
-    Object.values(animations ?? {}).flatMap((clip) =>
-      Object.values(clip.channels).map((ch) => ch.targetNodeId),
-    ),
-  );
-
-const boneGroupForNode = (
-  node: SceneNode,
-  nodes: Readonly<Record<string, SceneNode>>,
-  animBones: ReadonlySet<string>,
-): string => {
-  for (let cur: SceneNode | undefined = node, steps = 0; cur && steps < 128; steps += 1) {
-    if (cur.kind === 'bone' && animBones.has(cur.id)) return cur.id;
-    cur = cur.parentId ? nodes[cur.parentId] : undefined;
-  }
-  return '__static__';
-};
-
-const mergeTwoAabbs = (a: ModelAabb, b: ModelAabb): ModelAabb => unionAabbs([a, b]);
-
-const mergeCompoundAabbs = (
-  entries: readonly VisiblePartBox[],
-  nodes: Readonly<Record<string, SceneNode>>,
-  animBones: ReadonlySet<string>,
-  probes: readonly Vec3[],
-): readonly ModelAabb[] => {
-  let work: GreedyCluster[] = entries.map((e) => ({
-    box: e.box,
-    boneGroup: boneGroupForNode(e.node, nodes, animBones),
-  }));
-  work = runGreedyMergePass(work, probes, 0.02, 1.35, 1, sealsCavityProbe, mergeTwoAabbs);
-  if (work.length > 8) {
-    work = runGreedyMergePass(work, probes, 0.05, 2.2, 8, sealsCavityProbe, mergeTwoAabbs);
-  }
-  return work.map((c) => c.box);
-};
-
-const buildCapsuleFromAabb = (aabb: ModelAabb): ModelCapsuleCollider => {
-  const dx = Math.max(0.01, aabb.max[0] - aabb.min[0]);
-  const dy = Math.max(0.01, aabb.max[1] - aabb.min[1]);
-  const dz = Math.max(0.01, aabb.max[2] - aabb.min[2]);
-  const radius = roundMetric(Math.max(0.01, Math.min(Math.max(dx, dz) * 0.5, dy * 0.5)));
-  const height = roundMetric(Math.max(dy, radius * 2));
-  const center: Vec3 = [
-    roundMetric((aabb.min[0] + aabb.max[0]) * 0.5),
-    roundMetric((aabb.min[1] + aabb.max[1]) * 0.5),
-    roundMetric((aabb.min[2] + aabb.max[2]) * 0.5),
-  ];
-  return freeze({
-    shape: 'capsule' as const,
-    axis: 'y' as const,
-    center: freeze(center),
-    radius,
-    height,
-  });
-};
-
-const normalizeColliderProfile = (
-  profile: CompiledModel['profile'],
-): 'creature' | 'prop' | 'block' => {
-  if (profile === 'creature') return 'creature';
-  if (profile === 'block') return 'block';
-  return 'prop';
+  let count;
+  do {
+    count = boxes.length;
+    for (const axis of axes) boxes = mergeRows(boxes, axis);
+  } while (boxes.length < count);
+  return [...boxes, ...hulls];
 };
 
 export const measureModelParts = (scene: SceneGraph): readonly MeasuredPart[] => {
@@ -329,16 +129,12 @@ export const measureModelParts = (scene: SceneGraph): readonly MeasuredPart[] =>
       continue;
     }
     if (!visible.has(node.id)) continue;
-    const part = measurePart(node, scene.nodes, UNIT_SCALE);
+    const part = measurePart(node, scene.nodes, MODEL_UNIT_METERS);
     if (part) partEntries.push(part);
   }
   return partEntries;
 };
 
-/**
- * Fit deterministic physics colliders to compiled model geometry in meters
- * (`capsule` + root AABB for creatures; tight `box` collider(s) + root AABB for props/blocks).
- */
 export const computeModelColliders = (
   model: ColliderInput,
   telemetry?: AssetAuthoringTelemetry,
@@ -348,49 +144,32 @@ type ColliderInput = Readonly<{
   scene: SceneGraph;
   profile?: CompiledModel['profile'];
   hitzones?: readonly CompiledHitZone[];
-  animations?: Readonly<Record<string, AnimationClip>>;
 }>;
 
 export const measureModelPhysics = (model: ColliderInput, telemetry?: AssetAuthoringTelemetry) => {
   const parts = measureModelParts(model.scene);
-  return { parts, colliders: fitColliders(model, parts, telemetry) };
+  return { parts, colliders: fitColliders(model, parts, telemetry?.spaces) };
 };
 
 const fitColliders = (
   model: ColliderInput,
   partEntries: readonly MeasuredPart[],
-  telemetry?: AssetAuthoringTelemetry,
+  spaces: readonly GameSpace[] = [],
 ): ModelColliderSet => {
-  const physicalEntries = partEntries.filter((entry) => entry.node.kind !== 'plane');
-  const colliderEntries = physicalEntries.length > 0 ? physicalEntries : partEntries;
-  const colliderBoxes = colliderEntries.map((entry) => entry.box);
-  const aabb = unionAabbs(colliderBoxes);
-  const profile = normalizeColliderProfile(model.profile);
-  const probes = [
-    ...collectSeatCavityProbes(model.scene.nodes, UNIT_SCALE, telemetry),
-    ...collectGeometricHollowProbes(colliderBoxes, aabb),
-  ];
-  const colliders: readonly ModelCollider[] =
-    profile === 'creature'
-      ? freeze([buildCapsuleFromAabb(aabb)])
-      : freeze(
-          mergeCompoundAabbs(
-            colliderEntries,
-            model.scene.nodes,
-            animatedBoneSet(model.animations),
-            probes,
-          ).map(boxColliderFromAabb),
-        );
+  const colliders = solids(partEntries);
+  const aabb = partBounds(partEntries.flatMap((p) => p.vertices));
+  const profile = model.profile ?? 'prop';
   const hitzones = evaluateModelHitZones(
     model.hitzones,
     model.scene.nodes,
     partEntries,
-    UNIT_SCALE,
+    MODEL_UNIT_METERS,
   );
   return freeze({
     profile,
     aabb,
     colliders,
+    ...(spaces.length ? { spaces } : {}),
     ...(hitzones.length > 0 ? { hitzones } : {}),
   });
 };

@@ -1,0 +1,236 @@
+import { spaceFitError, type GameSpace } from '../../../../../library/sdk/spec/gameNested';
+import { buildChannelLookup, poseBonesAt } from '../../../audit/model/poseObb';
+import { conjugateQuat, quatFromEulerXyzDeg, rotateVec3ByQuat } from '../../../animation/quat';
+import { invertMat3, mulMat3Vec3, worldPointOf } from '../../../animation/worldPose';
+import { add3, cross3, dot3, scale3, sub3 } from '../../../math/vec3';
+import {
+  MODEL_UNIT_METERS,
+  measureModelParts,
+  partBounds,
+  type ModelAabb,
+} from '../../../model/collider';
+import { cubeFaceCorners } from '../../../model/faceTexel';
+import type { Vec3 } from '../../../model/identity';
+import type { AnimationClip } from '../../../model/motion';
+import type { LocatorNode, SceneGraph } from '../../../model/scene';
+import { nodeReader, type GeometryContext } from './geometryPrimitives';
+import {
+  lowerAssetFrameToBoneTransform,
+  type InstantiatedGeometryNode,
+  type TypedRigContract,
+} from './ir';
+import { NUMBER_BOUNDARY } from './value';
+
+const meters = (v: Vec3) => scale3(v, MODEL_UNIT_METERS);
+
+export const lowerSpace = (
+  ctx: GeometryContext,
+  node: InstantiatedGeometryNode,
+  locator: LocatorNode,
+  rig: TypedRigContract,
+  spaces: GameSpace[],
+): LocatorNode => {
+  const r = nodeReader(ctx, node);
+  if (![...r.props.keys()].some((k) => !['at', 'rotate', 'visible'].includes(k))) return locator;
+  const fail = (msg: string) => {
+    ctx.fail(node, 'asset.invalid-space', msg);
+    return locator;
+  };
+  const text = (key: string) => {
+    const value = r.props.get(key)?.value;
+    return value?.kind === 'string' ? value.value : undefined;
+  };
+  const role = text('role'),
+    bone = locator.parentId;
+  if (!bone || (role !== 'cargo' && role !== 'seat'))
+    return fail('A usable locator requires a bone and role "seat" or "cargo".');
+  const frame = text('frame');
+  let transform = locator.transform;
+  if (frame !== undefined) {
+    const socket = rig.sockets[frame],
+      anchor = rig.anchors[frame];
+    if (
+      Boolean(socket) === Boolean(anchor) ||
+      r.props.has('at') ||
+      r.props.has('rotate') ||
+      (socket ?? anchor)?.joint !== bone
+    )
+      return fail('Use one anchor or socket on the parent joint without another transform.');
+    const placed = socket && lowerAssetFrameToBoneTransform(socket.frame);
+    if (socket && !placed) return fail('Invalid socket frame.');
+    transform = {
+      ...transform,
+      position: placed?.pivot ?? anchor!.offset,
+      rotation: placed?.rotation ?? transform.rotation,
+      scale: placed?.scale ?? transform.scale,
+    };
+  } else if (!r.props.has('at')) return fail('Supply the floor centre with at or a rig frame.');
+  const vector = (key: string) => meters(r.optVec3(key, 'vec3<unit>', null) ?? [0, 0, 0]);
+  const number = (key: string, unit: 'unit' | 'second') =>
+    r.props.has(key) ? (r.num(r.props.get(key), unit, NUMBER_BOUNDARY) ?? 0) : 0;
+  const clip = text('clip');
+  const space: GameSpace = {
+    id: locator.id,
+    bone,
+    role,
+    origin: meters(transform.position),
+    rotation: transform.rotation,
+    mirror: transform.scale[0] < 0,
+    capacity: vector('capacity'),
+    load: vector('load'),
+    lift: number('lift', 'unit') * MODEL_UNIT_METERS,
+    entry: vector('entry'),
+    exit: vector('exit'),
+    ...(clip !== undefined ? { clip } : {}),
+    time: number('time', 'second'),
+  };
+  const issue = spaceFitError(space);
+  if (issue) return fail(issue);
+  spaces.push(space);
+  return { ...locator, transform };
+};
+
+const zero: Vec3 = [0, 0, 0];
+const EPS = 1e-9;
+const axes: readonly Vec3[] = [
+  [1, 0, 0],
+  [0, 1, 0],
+  [0, 0, 1],
+];
+const corners = ({ min, max }: ModelAabb) => [
+  ...cubeFaceCorners('north', min, max),
+  ...cubeFaceCorners('south', min, max),
+];
+const occupied = ([x, y, z]: Vec3, from: Vec3, to: Vec3): ModelAabb => {
+  const { min, max } = partBounds([from, to]);
+  return { min: add3(min, [-x / 2, 0, -z / 2]), max: add3(max, [x / 2, y, z / 2]) };
+};
+
+// Separating axes of a convex solid and a swept axis-aligned box. The vertex
+// pairs include every edge, triples include every face, and extra axes are safe.
+const intersects = (points: readonly Vec3[], box: ModelAabb, outward: Vec3 = zero) => {
+  const other = corners(box);
+  const separated = (axis: Vec3) => {
+    const length = Math.hypot(...axis);
+    if (length < EPS * EPS) return false;
+    const project = (v: Vec3) => dot3(v, axis) / length;
+    const a = points.map(project),
+      b = other.map(project);
+    const travel = dot3(outward, axis) / length;
+    return (
+      (travel >= -EPS && Math.max(...a) <= Math.min(...b) + EPS) ||
+      (travel <= EPS && Math.max(...b) <= Math.min(...a) + EPS)
+    );
+  };
+  if (axes.some(separated)) return false;
+  for (const [i, p] of points.entries()) {
+    for (let j = i + 1; j < points.length; j++) {
+      const edge = sub3(points[j]!, p);
+      if (axes.some((axis) => separated(cross3(axis, edge)))) return false;
+      for (let k = j + 1; k < points.length; k++) {
+        if (separated(cross3(edge, sub3(points[k]!, p)))) return false;
+      }
+    }
+  }
+  return true;
+};
+
+// Remove each convex support face from the still-uncovered footprint. Seams
+// between boards are allowed, but even an off-centre hole leaves a polygon.
+type Polygon = readonly Vec3[];
+const subtractFace = (polygon: Polygon, face: Polygon): Polygon[] => {
+  const remaining: Polygon[] = [];
+  let inside = polygon;
+  for (const [i, a] of face.entries()) {
+    if (!inside.length) break;
+    const b = face[(i + 1) % face.length]!;
+    const delta = sub3(b, a);
+    const distance = (p: Vec3) => delta[0] * (p[2] - a[2]) - delta[2] * (p[0] - a[0]);
+    const keep: Vec3[] = [],
+      outside: Vec3[] = [];
+    let prev = inside[inside.length - 1]!;
+    for (const p of inside) {
+      const from = distance(prev),
+        to = distance(p);
+      if (from * to < 0) {
+        const hit = add3(prev, scale3(sub3(p, prev), from / (from - to)));
+        keep.push(hit);
+        outside.push(hit);
+      }
+      if (to >= 0) keep.push(p);
+      else outside.push(p);
+      prev = p;
+    }
+    if (outside.some((p) => distance(p) < -EPS * Math.hypot(...delta))) remaining.push(outside);
+    inside = keep;
+  }
+  return remaining;
+};
+
+const uncover = (gaps: Polygon[], points: readonly Vec3[]) => {
+  if (!gaps.length || points.some((p) => p[1] > EPS)) return gaps;
+  const top = points.filter((p) => Math.abs(p[1]) <= EPS);
+  if (top.length < 3) return gaps;
+  const center = scale3(top.reduce(add3), 1 / top.length);
+  const angle = (p: Vec3) => Math.atan2(p[2] - center[2], p[0] - center[0]);
+  top.sort((a, b) => angle(a) - angle(b));
+  return gaps.flatMap((gap) => subtractFace(gap, top));
+};
+
+const checkSpace = (
+  space: GameSpace,
+  scene: SceneGraph,
+  clips: Readonly<Record<string, AnimationClip>>,
+  parts: ReturnType<typeof measureModelParts>,
+): string | null => {
+  const clip = Object.values(clips).find((c) => c.name === space.clip);
+  if ((space.clip !== undefined && !clip) || space.time > (clip?.durationSeconds ?? 0))
+    return 'Invalid access clip or time';
+  const poses = poseBonesAt(scene.nodes, buildChannelLookup(clip ?? null), space.time);
+  const parent = poses.get(space.bone);
+  const inverse = parent && invertMat3(parent.linear);
+  if (!parent || !inverse) return 'Missing or singular parent frame';
+  const rotate = conjugateQuat(quatFromEulerXyzDeg(space.rotation));
+  const lifted: Vec3 = [0, space.lift, 0];
+  const interior = occupied(space.capacity, zero, zero);
+  // A port must lead outside even when the named endpoint is still under a lid.
+  const rise = occupied(space.load, zero, lifted);
+  const routes = [space.entry, space.exit].map((offset) => ({
+    box: occupied(space.load, lifted, add3(lifted, offset)),
+    outward: offset.map(Math.sign) as [number, number, number],
+  }));
+  const base = occupied(space.load, zero, zero);
+  let gaps: Polygon[] = [cubeFaceCorners('down', base.min, base.max)];
+  for (const part of parts) {
+    if (part.node.kind === 'plane') continue;
+    const pose = poses.get(part.node.parentId!);
+    if (!pose) return 'Missing solid parent';
+    const points = part.local.map((p) => {
+      const local = mulMat3Vec3(inverse, sub3(worldPointOf(pose, p), parent.pos));
+      const v = rotateVec3ByQuat(sub3(meters(local), space.origin), rotate);
+      return space.mirror ? ([-v[0], v[1], v[2]] as Vec3) : v;
+    });
+    if (intersects(points, interior)) return 'Occupied interior at ' + part.node.id;
+    if (
+      intersects(points, rise) ||
+      routes.some(({ box, outward }) => intersects(points, box, outward))
+    )
+      return 'Obstructed access at ' + part.node.id;
+    gaps = uncover(gaps, points);
+  }
+  return gaps.length ? 'Unsupported floor' : null;
+};
+
+export const spaceIssue = (
+  scene: SceneGraph,
+  clips: Readonly<Record<string, AnimationClip>>,
+  spaces: readonly GameSpace[],
+) => {
+  if (!spaces.length) return null;
+  const parts = measureModelParts(scene);
+  for (const space of spaces) {
+    const issue = checkSpace(space, scene, clips, parts);
+    if (issue) return space.id + ': ' + issue;
+  }
+  return null;
+};

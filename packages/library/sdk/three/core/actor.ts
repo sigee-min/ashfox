@@ -970,7 +970,7 @@ export function createActorInstance(
     bumpMotionEpoch(root);
   };
 
-  const colliders = hooks?.colliders ?? asset.colliders;
+  const { colliders } = asset;
   const actor: AshfoxActor = {
     id,
     root,
