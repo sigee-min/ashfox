@@ -1,6 +1,6 @@
 ashfox 1
 model oak_sconce {
-  import "std/model/motion/lamp_flame" as fire;
+  import "std/model/rig/flame" as fire;
   import "std/core/palette/element" as element;
   import "std/asset/furniture/work_finishes" as finishes;
 
@@ -22,7 +22,7 @@ model oak_sconce {
     }
   }
   component OakSconce {
-    requires rig rigging : fire.LampRig;
+    requires rig rigging : fire.FlameRig;
     requires surface skin : finishes.OakSconceFinish;
     requires surface glow : FlameGlow;
     bind bone root to rigging.root;
@@ -45,5 +45,5 @@ model oak_sconce {
   settings { density = 16; forward = north; profile = prop; }
   motions = [fire.burn];
   skeleton = fire.LampFrame;
-  use body : OakSconce { rigging = fire.LampRig; skin = finishes.OakSconceFinish; glow = FlameGlow; }
+  use body : OakSconce { rigging = fire.FlameRig; skin = finishes.OakSconceFinish; glow = FlameGlow; }
 }

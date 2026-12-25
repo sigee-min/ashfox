@@ -1,6 +1,6 @@
 ashfox 1
 model coal_brazier {
-  import "std/model/motion/coal_brazier_flame" as fire;
+  import "std/model/rig/flame" as fire;
   import "std/core/palette/element" as element;
   import "std/asset/furniture/decor_finishes" as finishes;
 
@@ -23,7 +23,7 @@ model coal_brazier {
     }
   }
   component CoalBrazier {
-    requires rig rigging : fire.CoalBrazierRig;
+    requires rig rigging : fire.FlameRig;
     requires surface skin : finishes.CoalBrazierFinish;
     requires surface glow : FlameGlow;
     bind bone root to rigging.root;
@@ -43,8 +43,14 @@ model coal_brazier {
       }
     }
   }
+  motion burn : fire.FlameRig {
+    duration = 0.8s; fps = 10; loop = loop;
+    track flame.scale { key 0s = (1, 1, 1) linear; key 0.2s = (0.9, 1.15, 0.9) linear; key 0.5s = (1.05, 0.85, 1.05) linear; key 0.8s = (1, 1, 1) linear; }
+    track tip.scale { key 0s = (1, 1, 1) linear; key 0.3s = (1, 0.6, 1) linear; key 0.6s = (1, 1.4, 1) linear; key 0.8s = (1, 1, 1) linear; }
+    track tip.position { key 0s = (0u, 0u, 0u) linear; key 0.2s = (0.3u, 0.15u, 0u) linear; key 0.5s = (-0.3u, -0.15u, 0u) linear; key 0.8s = (0u, 0u, 0u) linear; }
+  }
   settings { density = 16; forward = north; profile = prop; }
-  motions = [fire.burn];
+  motions = [burn];
   skeleton = fire.CoalBrazierFrame;
-  use body : CoalBrazier { rigging = fire.CoalBrazierRig; skin = finishes.CoalBrazierFinish; glow = FlameGlow; }
+  use body : CoalBrazier { rigging = fire.FlameRig; skin = finishes.CoalBrazierFinish; glow = FlameGlow; }
 }

@@ -1,6 +1,6 @@
 ashfox 1
 model candle {
-  import "std/model/motion/candle_flame" as fire;
+  import "std/model/rig/flame" as fire;
   import "std/core/palette/element" as element;
   import "std/asset/furniture/work_finishes" as finishes;
 
@@ -22,7 +22,7 @@ model candle {
     }
   }
   component Candle {
-    requires rig rigging : fire.CandleRig;
+    requires rig rigging : fire.FlameRig;
     requires surface skin : finishes.CandleFinish;
     requires surface glow : FlameGlow;
     bind bone root to rigging.root;
@@ -41,8 +41,14 @@ model candle {
       }
     }
   }
+  motion burn : fire.FlameRig {
+    duration = 0.8s; fps = 10; loop = loop;
+    track flame.scale { key 0s = (1, 1, 1) linear; key 0.2s = (0.9, 1.15, 0.9) linear; key 0.5s = (1.05, 0.85, 1.05) linear; key 0.8s = (1, 1, 1) linear; }
+    track tip.scale { key 0s = (1, 1, 1) linear; key 0.3s = (1, 0.6, 1) linear; key 0.6s = (1, 1.4, 1) linear; key 0.8s = (1, 1, 1) linear; }
+    track tip.position { key 0s = (0u, 0u, 0u) linear; key 0.2s = (0.3u, 0.3u, 0u) linear; key 0.5s = (-0.3u, -0.3u, 0u) linear; key 0.8s = (0u, 0u, 0u) linear; }
+  }
   settings { density = 16; forward = north; profile = prop; }
-  motions = [fire.burn];
+  motions = [burn];
   skeleton = fire.CandleFrame;
-  use body : Candle { rigging = fire.CandleRig; skin = finishes.CandleFinish; glow = FlameGlow; }
+  use body : Candle { rigging = fire.FlameRig; skin = finishes.CandleFinish; glow = FlameGlow; }
 }

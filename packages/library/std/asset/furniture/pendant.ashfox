@@ -1,6 +1,6 @@
 ashfox 1
 model pendant {
-  import "std/model/motion/lamp_flame" as fire;
+  import "std/model/rig/flame" as fire;
   import "std/asset/furniture/frame" { basalt };
   import "std/core/material/wood" as wood;
   import "std/core/palette/element" as element;
@@ -39,7 +39,7 @@ model pendant {
     }
   }
   component Pendant {
-    requires rig rigging : fire.LampRig;
+    requires rig rigging : fire.FlameRig;
     requires surface skin : PendantSkin;
     requires surface glow : FlameGlow;
     bind bone root to rigging.root;
@@ -72,5 +72,5 @@ model pendant {
   settings { density = 16; forward = north; profile = prop; }
   motions = [fire.burn];
   skeleton = fire.LampFrame;
-  use body : Pendant { rigging = fire.LampRig; skin = PendantSkin; glow = FlameGlow; }
+  use body : Pendant { rigging = fire.FlameRig; skin = PendantSkin; glow = FlameGlow; }
 }
