@@ -6,6 +6,7 @@ use bevy::animation::{AnimatedBy, AnimationPlayer, AnimationTargetId};
 use bevy::asset::{AssetId, Assets, Handle};
 use bevy::ecs::system::EntityCommands;
 use bevy::gltf::{Gltf, GltfAssetLabel, GltfExtras};
+use bevy::mesh::skinning::SkinnedMesh;
 use bevy::prelude::*;
 use bevy::world_serialization::WorldAssetRoot;
 use serde_json::Value;
@@ -111,9 +112,26 @@ pub(crate) fn structures(
     mut graphs: ResMut<Assets<AnimationGraph>>,
     added: Query<(Entity, &GltfExtras, &Transform), Added<GltfExtras>>,
     (parents, children): (Query<&ChildOf>, Query<&Children>),
-    scenes: Query<&WorldAssetRoot>,
-    existing: Query<&Placed>,
+    skins: Query<(&ChildOf, &SkinnedMesh), Added<SkinnedMesh>>,
+    (scenes, existing): (Query<&WorldAssetRoot>, Query<&Placed>),
 ) {
+    // glTF puts skins at scene level. Recover occurrence visibility through the first joint.
+    for (node, skin) in &skins {
+        let Some(&joint) = skin.joints.first() else {
+            continue;
+        };
+        let mut owner = joint;
+        for ancestor in parents.iter_ancestors(joint) {
+            if added.get(ancestor).is_ok_and(|(_, extra, _)| {
+                serde_json::from_str::<Value>(&extra.value)
+                    .is_ok_and(|v| v["ashfoxRole"] == "interior_props")
+            }) {
+                commands.entity(node.parent()).insert(ChildOf(owner));
+                break;
+            }
+            owner = ancestor;
+        }
+    }
     let mut shared: Option<HashMap<_, _>> = None;
     for (root, extra, place) in &added {
         if !extra.value.contains("\"ashfoxProp\"") {

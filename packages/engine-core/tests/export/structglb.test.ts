@@ -642,6 +642,15 @@ structure mini_oak {
       {
         const { doc, bin, binBytes } = parseGlb(glb);
         if (family === 'motion') {
+          const skins = doc.nodes.flatMap((node, i) => ('skin' in node ? [i] : []));
+          assert.ok(
+            skins.length &&
+              skins.every(
+                (i) =>
+                  doc.scenes?.[0]?.nodes?.includes(i) &&
+                  !doc.nodes.some((n) => n.children?.includes(i)),
+              ),
+          );
           assert.equal(doc.animations?.length, 1);
           const clip = doc.animations[0]!;
           assert.equal(clip.channels.length, 2 * clip.samplers.length);

@@ -443,10 +443,7 @@ const appendMotion = (
       extras: { ashfoxId: name, ...playback },
       translation: [...inst.translation],
       rotation: canonicalQuaternionFromEuler([0, inst.rotation, 0]),
-      children: [
-        ...roots.map((r) => offset + r),
-        ...merged.meshNodes.map((_, j) => offset + templates.length + j),
-      ],
+      children: roots.map((r) => offset + r),
     });
     templates.forEach((n, j) =>
       nodes.push({

@@ -63,6 +63,13 @@ function prepareNode(obj: THREE.Object3D, isRoot: boolean, isInsideTier: boolean
 
 /** One-time template preparation shared by every clone: material flags, initial LOD0 visibility, and InstancedMesh bounds. */
 export function prepareAshfoxTemplate(root: THREE.Object3D): void {
+  // glTF skins are scene roots. Restore occurrence visibility and LOD ownership from the joint.
+  for (const node of [...root.children]) {
+    const mesh = (node as THREE.SkinnedMesh).isSkinnedMesh ? node : node.children[0];
+    let owner = (mesh as THREE.SkinnedMesh | undefined)?.skeleton?.bones[0]?.parent;
+    while (owner && owner.parent?.userData.ashfoxRole !== 'interior_props') owner = owner.parent;
+    if (owner && owner !== node) owner.add(node);
+  }
   prepareNode(root, true, false);
 }
 

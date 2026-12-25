@@ -187,6 +187,10 @@ const finalizeBuiltStructureGltf = (
           deferVertexCache: ctx.writer.deferVertexCache,
         })
       : { ...base, additionalTextures: new Map<number, TextureAsset>() };
+  // Only joints inherit placement in glTF. Keep skinned meshes outside the LOD hierarchy.
+  withLod.document.nodes.forEach((node, i) => {
+    if (node.skin !== undefined) withLod.document.scenes[0]!.nodes.push(i);
+  });
   return {
     ...withLod,
     // Structure hooks are already in the centred structure frame (compiler/structure/meta/frame).
