@@ -6,6 +6,7 @@
 import { classifyRoomCell, voxelAt } from '../spatial';
 import type { IntVec3 } from '../../../project/structure/contract';
 import type { GridState, StructureGrid } from '../contract';
+import type { ChimneyShaft } from '../roof/roofDeck';
 import type { StructureCatalog } from '../tiles';
 
 export interface StructureFault {
@@ -131,31 +132,39 @@ const unsupported = (
   return undefined;
 };
 
-/** Open air straight up, or a chimney stack beside the source that is whole up to its top. */
-const hasExhaust = (grid: StructureGrid, [sx, sy, sz]: IntVec3): boolean => {
-  const filled = (x: number, y: number, z: number) => voxelAt(grid, x, y, z) > 0;
-  let open = true;
-  for (let y = sy + 1; y < grid.size[1]; y += 1) open &&= !filled(sx, y, sz);
-  if (open) return true;
-  return (grid.chimneyTops ?? []).some(([cx, top, cz]) =>
-    [-1, 0, 1].some((dx) =>
-      [-1, 0, 1].some((dz) => {
-        if (Math.abs(sx + dx - cx) > 1 || Math.abs(sz + dz - cz) > 1) return false;
-        let whole = true;
-        for (let y = sy; y <= top; y += 1) whole &&= filled(sx + dx, y, sz + dz);
-        return whole;
-      }),
-    ),
-  );
+const openSky = (grid: StructureGrid, x: number, y: number, z: number): boolean => {
+  for (let h = y + 1; h < grid.size[1]; h++) if (blockAt(grid, x, h, z)) return false;
+  return true;
 };
 
-const blockedExhaust = (grid: StructureGrid): StructureFault | undefined => {
+const hasExhaust = (
+  grid: StructureGrid,
+  shafts: readonly ChimneyShaft[],
+  [sx, sy, sz]: IntVec3,
+): boolean =>
+  openSky(grid, sx, sy, sz) ||
+  shafts.some(({ base: [bx, by, bz], top: [tx, ty, tz], capped }) => {
+    if (by > sy || ty <= sy) return false;
+    // A wide stack can meet the source on any face of its transformed footprint.
+    const x = Math.max(Math.min(bx, tx), Math.min(sx, Math.max(bx, tx)));
+    const z = Math.max(Math.min(bz, tz), Math.min(sz, Math.max(bz, tz)));
+    if (Math.abs(sx - x) + Math.abs(sz - z) > 1) return false;
+    for (let y = sy; y <= ty; y++) if (!isFull(blockAt(grid, x, y, z))) return false;
+    const cap = capped && x === tx && z === tz;
+    if (cap && blockAt(grid, x, ty + 1, z)?.descriptor.shape !== 'slab') return false;
+    return openSky(grid, x, ty + Number(cap), z);
+  });
+
+const blockedExhaust = (
+  grid: StructureGrid,
+  shafts: readonly ChimneyShaft[],
+): StructureFault | undefined => {
   for (const interior of grid.interiors ?? []) {
     for (const mount of interior.custom_mounts) {
       const spec = interior.input.props?.find((prop) => prop.id === mount.id);
       if (!spec?.profile?.exhaust) continue;
       const cell = mount.at_16.map((v) => Math.floor(v / 16)) as never as IntVec3;
-      if (!hasExhaust(grid, cell))
+      if (!hasExhaust(grid, shafts, cell))
         return fault('structure.blocked-exhaust', cell, `${mount.id} has no exhaust to the sky`);
     }
   }
@@ -165,5 +174,9 @@ const blockedExhaust = (grid: StructureGrid): StructureFault | undefined => {
 export const structureFault = (
   grid: StructureGrid,
   catalog: Pick<StructureCatalog, 'supportReach'>,
+  shafts: readonly ChimneyShaft[],
 ): StructureFault | undefined =>
-  blockedStair(grid) ?? wallIntrusion(grid) ?? unsupported(grid, catalog) ?? blockedExhaust(grid);
+  blockedStair(grid) ??
+  wallIntrusion(grid) ??
+  blockedExhaust(grid, shafts) ??
+  unsupported(grid, catalog);

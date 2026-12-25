@@ -285,6 +285,10 @@ const INTRUSION = 'set { at = (2b, 2b, 4b); block = wall; }';
 const BLOCKER = 'set { at = (5b, 4b, 5b); block = wall; }';
 const STOVE = 'place stove { asset = stove; at = (3, 1, 2); }';
 
+const CUT = 'carve { from = (4b, 4b, 3b); to = (4b, 4b, 3b); }';
+const WIDE = `prefab vent { ${FLUE.replace('on = hall;', 'from = (1b, 5b, 1b); to = (7b, 5b, 7b);').replace('width = 1b', 'width = 2b').replace('(2b, 1b)', '(1b, 1b)')} }
+  place vent { at = (8b, 0b, 0b); rotate = 90; }`;
+
 /** Interior item, added operations, the fault they raise and the operation it blames. */
 const LOADS: readonly (readonly [string, string, string?, string?])[] = [
   ['architecture { wainscot = ledge; }', '', 'structure.invalid-profile'],
@@ -299,7 +303,16 @@ const LOADS: readonly (readonly [string, string, string?, string?])[] = [
   ['place shelf { asset = stove; at = (4, 3, 4); }', '', 'structure.interior-prop-collision'],
   [STOVE, FLUE],
   [STOVE, '', 'structure.blocked-exhaust'],
-  [STOVE, `${FLUE} carve { from = (4b, 4b, 3b); to = (4b, 4b, 3b); }`, 'structure.blocked-exhaust'],
+  [STOVE, CUT.replaceAll('4b, 4b, 3b', '4b, 5b, 2b')],
+  [STOVE, WIDE],
+  [STOVE, WIDE + CUT, 'structure.blocked-exhaust'],
+  [STOVE, FLUE + CUT, 'structure.blocked-exhaust'],
+  [
+    STOVE,
+    FLUE + CUT + 'box { from = (5b, 1b, 3b); to = (5b, 10b, 3b); block = wall; }',
+    'structure.blocked-exhaust',
+  ],
+  [STOVE, FLUE + CUT.replaceAll('4b, 4b', '4b, 10b'), 'structure.blocked-exhaust'],
 ];
 
 const GLAZED = `mirror { axis = z; at = 4; facade hall.north {
@@ -314,6 +327,8 @@ const testLoadsAndRecords = (): void => {
     const issue = result.ok ? undefined : result.diagnostics[0]!;
     assert.equal(issue?.code, code, `${ops}: ${issue?.message}`);
     const span = issue?.location?.span;
+    if (code === 'structure.blocked-exhaust')
+      assert.ok(source.slice(span!.start.offset, span!.end.offset).includes(STOVE));
     if (blamed) assert.equal(source.slice(span!.start.offset, span!.end.offset), blamed);
     if (code) continue;
     const moved = `// moved\n\n${source}`;
@@ -322,8 +337,22 @@ const testLoadsAndRecords = (): void => {
       buildStructureGlbBytes(compileUser(source)),
     );
   }
+  const low = FLUE.replace('on = hall;', 'from = (1b, 0b, 1b); to = (7b, 0b, 7b);').replace(
+    'rise = 2b',
+    'rise = 1b',
+  );
+  const upstairs = UPPER.split('staircase')[0]!.replace(
+    'arch = rustic; }',
+    `arch = rustic; } ${STOVE.replace('3, 1', '3, 6')}`,
+  );
+  const lower = compileFiles(interiorSource(STOVE, upstairs + low).replace(STOVE, ''));
+  assert.equal(lower.ok ? '' : lower.diagnostics[0]!.code, 'structure.blocked-exhaust');
   const [hall, loft] = compileUser(interiorSource('', UPPER)).grid.roomRecords!;
-  assert.deepEqual([hall!.ceiling.owner, ...hall!.adjacent, ...loft!.adjacent], [loft!.id]);
+  assert.deepEqual([hall!.ceiling[0]!.owner, ...hall!.adjacent, ...loft!.adjacent], [loft!.id]);
+  assert.deepEqual(
+    hall!.ceiling.filter((c) => c.owner === hall!.id).map((c) => c.box),
+    [[48, 80, 80, 96, 96, 96]],
+  );
   const [fired] = compileUser(interiorSource(STOVE, FLUE)).grid.roomRecords!;
   assert.equal(fired!.supports[0]!.on, 'floor');
   const glazed = compileUser(interiorSource('', GLAZED)).grid.roomRecords![0]!;
@@ -335,6 +364,60 @@ const testLoadsAndRecords = (): void => {
     [left!.adjacent, right!.openings.map((o) => [o.outward, o.beyond])],
     [[right!.id], [[[-1, 0, 0], 'target_room/ground/hall']]],
   );
+  const door = compileUser(
+    split
+      .replace('facade hall.east', SIDE)
+      .replace('hall.east', 'hall.south')
+      .replace('hall.south { door', 'hall.east { door'),
+  ).grid;
+  assert.deepEqual(door.openings.find((o) => o.kind === 'door')!.connectsRooms, ['hall', 'side']);
+  assert.deepEqual(
+    left!.walls.filter((w) => w.side === 'east').map((w) => w.box),
+    [[64, 16, 16, 80, 80, 128]],
+  );
+  assert.deepEqual(glazed.ceiling, [{ box: [16, 80, 16, 128, 96, 128], owner: glazed.id }]);
+  for (const upper of [false, true]) {
+    const layout = (order: number[]) => {
+      const peers = order
+        .map(
+          (n) =>
+            `room side${n} { from = (${upper ? n : 4}b, ${upper ? 1 : n}b); size = (4b, ${upper ? 7 : 4}b); kind = living; wall = wall; floor = floor; ceiling = wall; }`,
+        )
+        .join(' ');
+      const grid = compileUser(
+        upper
+          ? interiorSource('', `floor upper { at = 5b; height = 4b; ${peers} }`)
+          : split.replace('facade hall.east', peers + ' facade hall.east'),
+      ).grid;
+      assert.ok(grid.openings.every((o) => !o.connectsRooms));
+      return [...grid.roomRecords!].sort((a, b) => a.id.localeCompare(b.id));
+    };
+    const full = layout([1, 4]);
+    assert.deepEqual(layout([4, 1]), full);
+    for (const records of [full, layout([1])]) {
+      const [base, first, second] = records;
+      const edge = second ? 64 : 80;
+      const spans = upper
+        ? base!.ceiling.map((c) => [c.box, c.owner])
+        : base!.walls.filter((w) => w.side === 'east').map((w) => [w.box, w.neighbor]);
+      assert.deepEqual(spans, [
+        [upper ? [16, 80, 16, edge, 96, 128] : [64, 16, 16, 80, 80, edge], first!.id],
+        [
+          upper ? [edge, 80, 16, 128, 96, 128] : [64, 16, edge, 80, 80, 128],
+          second?.id ?? (upper ? base!.id : 'exterior'),
+        ],
+      ]);
+      assert.deepEqual(base!.adjacent, upper ? [] : records.slice(1).map((r) => r.id));
+      for (const peer of records.slice(1)) {
+        const links = peer.openings.filter((o) => o.beyond === base!.id);
+        assert.equal(links.length, upper ? 0 : 1);
+        assert.deepEqual(
+          links.map((o) => o.rect),
+          base!.openings.filter((o) => o.beyond === peer.id).map((o) => o.rect),
+        );
+      }
+    }
+  }
 };
 
 const testOpenTrussFramingAndMountLighting = (): void => {

@@ -1,15 +1,8 @@
 import { CUBE_FACE_FRAMES } from '../../model/scene';
 import { stateParts, toBlockState, type BlockState } from '../../project/structure/block';
 import type { CardinalFacing, IntVec3 } from '../../project/structure/contract';
-import type { StructureOpeningMeta, StructureRoomMeta } from './contract';
-import {
-  classifyFootprintCell,
-  classifyRoomCell,
-  OPPOSITE,
-  readFacing,
-  TURN_LEFT,
-  TURN_RIGHT,
-} from './spatial';
+import type { StructureRoomMeta } from './contract';
+import { classifyFootprintCell, OPPOSITE, readFacing, TURN_LEFT, TURN_RIGHT } from './spatial';
 import {
   describeBlockState,
   internGridState,
@@ -214,25 +207,6 @@ export const solveBlockConnections = (
     voxels[idx] = internGridState(blocks, states, stateToIdx, next);
   }
 };
-
-export const resolveOpeningConnections = (
-  openings: readonly StructureOpeningMeta[],
-  rooms: readonly StructureRoomMeta[],
-): readonly StructureOpeningMeta[] =>
-  openings.map((opening) => {
-    if (opening.kind === 'window' || opening.kind === 'bay_window' || opening.connectsRooms)
-      return opening;
-    const [dx, , dz] = CUBE_FACE_FRAMES[opening.wall].normal;
-    const [px, py, pz] = [
-      Math.floor((opening.from[0] + opening.to[0]) / 2) + dx,
-      opening.from[1],
-      Math.floor((opening.from[2] + opening.to[2]) / 2) + dz,
-    ];
-    const other = rooms.find(
-      (room) => room.name !== opening.room && classifyRoomCell(room, px, py, pz) !== 'outside',
-    );
-    return other ? { ...opening, connectsRooms: [opening.room, other.name] } : opening;
-  });
 
 export const isRoomEnclosed = (
   room: StructureRoomMeta,

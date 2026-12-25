@@ -123,7 +123,7 @@ export interface StructureRoomRecord {
   readonly id: string;
   readonly clear: Box16;
   readonly slab: { readonly box: Box16; readonly owner: string };
-  readonly ceiling: { readonly box: Box16; readonly owner: string };
+  readonly ceiling: readonly { readonly box: Box16; readonly owner: string }[];
   readonly walls: readonly {
     readonly side: CardinalFacing;
     readonly box: Box16;

@@ -430,8 +430,8 @@ const handleRoofOp = (ctx: StructureOpContext, op: Extract<StructureOp, { op: 'r
   state.roofCount += 1;
   if (res.hasTrim) state.hasRoofTrim = true;
   state.dormerCount += res.dormerCount;
-  state.chimneyCount += res.chimneyCount;
-  state.chimneyTops.push(...res.chimneyTops.map(toW));
+  for (const { base, top, capped } of res.shafts)
+    state.shafts.push({ base: toW(base), top: toW(top), capped });
 };
 
 const handleFacadeOp = (
