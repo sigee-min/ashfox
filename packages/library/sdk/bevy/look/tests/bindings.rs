@@ -29,6 +29,10 @@ fn sub(t: &str) -> String {
 
 #[test]
 fn plan_math_stages_zero_vs_missing_and_invalid() {
+    let bad = br##"{"worldState":{"interiorLights":[{"id":"orphan","position":[0,1,0],
+        "room":"hall","color":"#ffffff","intensity":1,"radius":4}]}}"##;
+    let error = pr("w", bad, Some(Noon)).unwrap_err();
+    assert!(error.to_string().contains("orphan"));
     let sx = (sun_direction_from_angles(90.0, 0.0) - DVec3::X).length();
     let sy = (sun_direction_from_angles(0.0, 90.0) - DVec3::Y).length();
     let [l0, l1, l2] = [0, 128, 255].map(srgb_byte_to_linear);
@@ -524,6 +528,8 @@ fn water_attenuates_the_bed_once_per_channel() {
     use bevy::{camera::RenderTarget, core_pipeline::prepass::DepthPrepass, prelude::*};
     use bevy::{core_pipeline::tonemapping::Tonemapping, pbr::ScreenSpaceTransmission as Sst};
     let (mut a, mut render) = (App::new(), RenderPlugin::default());
+    use bevy::time::TimeUpdateStrategy::ManualDuration;
+    a.insert_resource(ManualDuration(default()));
     render.synchronous_pipeline_compilation = true;
     a.add_plugins((DefaultPlugins.set(render), AshfoxLookPlugin::new()));
     a.finish();
@@ -629,4 +635,50 @@ fn water_attenuates_the_bed_once_per_channel() {
         sealed == 0. && partial > sealed && open > partial,
         "{sealed} {partial} {open}"
     );
+
+    a.world_mut().despawn(room);
+    let [off, steady, flicker, pair] = [(0, 0., 1), (1800, 0., 1), (1800, 1., 1), (1800, 0., 2)]
+        .map(|(intensity, flicker, count)| {
+            let mut scene: Value = serde_json::from_str(ATMO).unwrap();
+            let lamps: Vec<_> = (0..count)
+                .map(|id| {
+                    serde_json::json!({
+                        "id":id.to_string(),"room":"hall","position":[0,2,0],"color":"#ffffff",
+                        "radius":8,"intensity":intensity,"flicker":flicker,
+                        "enclosure":{"min":[-2,0,-2],"max":[2,3,2]}
+                    })
+                })
+                .collect();
+            scene["worldState"]["interiorLights"] = lamps.into();
+            let plan = pr("room", scene.to_string().as_bytes(), Some(Noon)).unwrap();
+            a.world_mut().resource_mut::<AshfoxLookRegistry>().set(plan);
+            shot(&mut a).z
+        });
+    assert!(
+        off == 0.
+            && steady > 0.
+            && (flicker / steady - 0.5).abs() < 0.04
+            && (pair / steady - 2.).abs() < 0.06,
+        "{off} {steady} {flicker} {pair}"
+    );
+
+    use bevy::camera::Exposure;
+    let meter = a
+        .world_mut()
+        .spawn((
+            ashfox_bevy_look::render::AshfoxLookCamera { key: key.clone() },
+            GlobalTransform::from_xyz(0., 1., 0.),
+            Exposure::default(),
+            Msaa::Off,
+        ))
+        .id();
+    a.insert_resource(ManualDuration(std::time::Duration::from_millis(200)));
+    (0..20).for_each(|_| a.update());
+    let w = a.world();
+    let registry = w.resource::<AshfoxLookRegistry>();
+    let base = registry.get(&key).unwrap().exposure.ev100;
+    // 80 m² total, 16 m² floor. Both lamps contribute to one diffuse field.
+    let lux = 3600. * 4. * std::f32::consts::PI / (80. - 64. * 0.45 - 16. * 0.30);
+    let shift = (lux * BASE_EXPOSURE_LINEAR_SCALE / std::f32::consts::PI).log2();
+    assert!((w.get::<Exposure>(meter).unwrap().ev100 - base - shift).abs() < 0.001);
 }
