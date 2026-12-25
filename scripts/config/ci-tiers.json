@@ -67,6 +67,7 @@
   },
   "heavy": [
     "packages/engine-core/tests/export/gamewire.test.ts",
+    "packages/engine-core/tests/export/gamewireBevy.test.ts",
     "packages/engine-core/tests/program/worldlife.test.ts",
     "packages/engine-core/tests/program/worldwaterbind.test.ts",
     "packages/engine-core/tests/project/sdkatmo.test.ts",
@@ -153,7 +154,7 @@
       "#tree"
     ],
     "headless": [],
-    "native": ["packages/engine-core/tests/export/gamewire.test.ts"]
+    "native": ["packages/engine-core/tests/export/gamewireBevy.test.ts"]
   },
   "weights": {
     "apps/cli/tests/integration/build.test.ts": 8,
@@ -186,7 +187,8 @@
     "packages/engine-core/tests/audit/threshold.test.ts": 46,
     "packages/engine-core/tests/export/atlasbounds.test.ts": 21,
     "packages/engine-core/tests/export/contactLighting.test.ts": 14,
-    "packages/engine-core/tests/export/gamewire.test.ts": 63,
+    "packages/engine-core/tests/export/gamewire.test.ts": 7,
+    "packages/engine-core/tests/export/gamewireBevy.test.ts": 61,
     "packages/engine-core/tests/export/interiortavern.test.ts": 9,
     "packages/engine-core/tests/export/meshopt.test.ts": 2,
     "packages/engine-core/tests/export/regionalDelivery.test.ts": 22,
