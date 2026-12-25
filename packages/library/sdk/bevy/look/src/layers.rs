@@ -83,6 +83,7 @@ pub(crate) fn layered_material(
         base,
         extension: AshfoxWetExtension {
             params,
+            rooms: None,
             layer_base: Some(arrays.base.clone()),
             layer_mr: Some(arrays.mr.clone()),
             layer_normal: Some(arrays.normal.clone()),
@@ -90,6 +91,7 @@ pub(crate) fn layered_material(
                 uv_scale: arrays.uv_scale,
                 glow_from: arrays.glow_from,
                 glow_gain,
+                room_end: 0,
                 dry: arrays.dry,
             },
         },

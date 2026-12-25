@@ -253,6 +253,18 @@ fn furnish_world(
                 for &entity in &room.entities {
                     commands.entity(entity).insert(Visibility::Inherited);
                 }
+                if !interior.rooms.is_empty() {
+                    let anchor = anchor_of(header, p, origin);
+                    let light = ashfox_bevy_look::interiors::RoomLighting::new(
+                        look.key.clone(),
+                        interior,
+                        &header.archetypes[at].lights,
+                        header.block_meters as f32,
+                    );
+                    let place = Transform::from_translation(anchor).with_rotation(quarter(p.turn));
+                    room.entities
+                        .push(commands.spawn((light, place, ChildOf(root))).id());
+                }
                 room.stood = true;
             }
             continue;

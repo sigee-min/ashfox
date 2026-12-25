@@ -22,6 +22,8 @@ pub mod atmosphere;
 #[cfg(feature = "render")]
 pub mod glass_material;
 #[cfg(feature = "render")]
+pub mod interiors;
+#[cfg(feature = "render")]
 pub mod layers;
 pub mod materials;
 #[cfg(feature = "render")]
@@ -468,7 +470,9 @@ pub struct LookLightInput {
     pub flicker: Option<f64>,
     /// Optional enclosure bounds for interior lights.
     #[serde(default)]
-    pub enclosure: Option<serde_json::Value>,
+    pub enclosure: Option<ashfox_bevy_foundation::regional::RegionalBox>,
+    /// Stable room identifier within the placement.
+    pub room: Option<String>,
     /// Optional source category (`poi`, `building`, etc.).
     #[serde(default)]
     pub source_kind: Option<String>,
@@ -491,6 +495,10 @@ pub struct LookLightPlan {
     pub shadows_enabled: bool,
     /// Whether this light follows the outdoor schedule (street lamps, lanterns).
     pub outdoor: bool,
+    /// World-space enclosure of a local source.
+    pub enclosure: Option<ashfox_bevy_foundation::regional::RegionalBox>,
+    /// Stable room identifier.
+    pub room: Option<String>,
 }
 
 /// Look-relevant subset of the regional scene's `worldState`.
@@ -976,6 +984,21 @@ pub struct EmissivePlan {
     pub stage_gain: f32,
     /// Normalized emission schedule in `[0, 1]` matching `worldAtmoMath.ts: emissionLevel`.
     pub emission_level: f32,
+    /// Street lamp schedule relative to one authored candela.
+    pub outdoor_level: f32,
+}
+
+impl EmissivePlan {
+    /// Physical candela per authored unit, shared by clustered lights and room samples.
+    pub fn candela(&self, when: ashfox_bevy_foundation::regional::RegionalLightWhen) -> f32 {
+        use ashfox_bevy_foundation::regional::RegionalLightWhen;
+        let level = match when {
+            RegionalLightWhen::Basement => 1.,
+            RegionalLightWhen::Night => self.outdoor_level,
+            RegionalLightWhen::Interior => self.emission_level,
+        };
+        level / BASE_EXPOSURE_LINEAR_SCALE
+    }
 }
 
 /// Shared scene HDR bloom configuration matching `packages/library/sdk/spec/post.ts`.
@@ -1711,6 +1734,8 @@ fn build_plan(
                 range_m: l.radius as f32,
                 shadows_enabled: l.shadow.unwrap_or(true),
                 outdoor,
+                enclosure: l.enclosure,
+                room: l.room.clone(),
             });
         }
     }
@@ -1763,6 +1788,7 @@ fn build_plan(
             night_emissive_gain: inputs.night_emissive_gain as f32,
             stage_gain,
             emission_level: emission_level as f32,
+            outdoor_level: outdoor_level as f32,
         },
         bloom: BloomPlan::default(),
         grade: inputs.grade,

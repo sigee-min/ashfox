@@ -162,6 +162,9 @@ pub struct AshfoxWetExtension {
     /// What the arrays are.
     #[uniform(105)]
     pub layers: AshfoxLayerParams,
+    /// Shared world-space room records, read by integer address without a sampler.
+    #[texture(106, filterable = false, visibility(fragment))]
+    pub rooms: Option<Handle<Image>>,
 }
 
 /// What a material knows of the arrays it samples.
@@ -173,6 +176,8 @@ pub struct AshfoxLayerParams {
     pub glow_from: u32,
     /// Gain of what they give off, by the stage.
     pub glow_gain: f32,
+    /// End of the resident light records.
+    pub room_end: u32,
     /// A bit per layer that rain does not wet.
     pub dry: [UVec4; 2],
 }
@@ -236,6 +241,7 @@ struct AshfoxLayerParams {
     uv_scale: f32,
     glow_from: u32,
     glow_gain: f32,
+    room_end: u32,
     dry: array<vec4<u32>, 2>,
 }
 
@@ -295,7 +301,11 @@ const WET_EXT_HEADER: &str = r#"
 import bevy_pbr::render::{
     forward_io::{VertexOutput, FragmentOutput},
     mesh_functions::get_tag,
-    mesh_view_bindings::view,
+    mesh_view_bindings::{view, lights, globals},
+    pbr_lighting as lighting,
+    shadows,
+    pbr_types::PbrInput,
+    pbr_functions::{calculate_diffuse_color,calculate_F0_dielectric},
     pbr_fragment::pbr_input_from_standard_material,
     pbr_functions::{alpha_discard, apply_pbr_lighting, main_pass_post_lighting_processing},
     pbr_types::STANDARD_MATERIAL_FLAGS_UNLIT_BIT,
@@ -333,7 +343,7 @@ fn fragment(
             pbr_input.material.base_color = vec4<f32>(base.rgb * factor, base.a);
             pbr_input.material.perceptual_roughness *= mr.g;
             pbr_input.material.metallic *= mr.b;
-            pbr_input.diffuse_occlusion *= mr.r;
+            pbr_input.diffuse_occlusion = min(pbr_input.diffuse_occlusion,vec3(mr.r));
             let wn = pbr_input.world_normal;
             let t = normalize(in.world_tangent.xyz);
             pbr_input.N = normalize(t * n.x + cross(wn, t) * in.world_tangent.w * n.y + wn * n.z);
@@ -382,7 +392,12 @@ fn fragment(
 
     var out: FragmentOutput;
     if (pbr_input.material.flags & STANDARD_MATERIAL_FLAGS_UNLIT_BIT) == 0u {
-        out.color = apply_pbr_lighting(pbr_input);
+        let room = room_at(in.world_position.xyz + in.world_normal*0.002);
+        if room < layers.room_end {
+            out.color = room_light(room,pbr_input);
+        } else {
+            out.color = apply_pbr_lighting(pbr_input);
+        }
     } else {
         out.color = pbr_input.material.base_color;
     }
@@ -421,8 +436,9 @@ pub fn build_wet_kernel_wgsl() -> String {
 /// Builds the Bevy 0.20.1 WESL shader asset wrapping `wet.wgsl` as the single kernel source.
 pub fn build_wet_extension_shader() -> Shader {
     let source = format!(
-        "{WET_EXT_HEADER}\n{LAYER_BINDINGS}\n{}\n{WET_EXT_ENTRY}",
-        build_wet_kernel_wgsl()
+        "{WET_EXT_HEADER}\n{LAYER_BINDINGS}\n{}\n{}\n{WET_EXT_ENTRY}",
+        build_wet_kernel_wgsl(),
+        include_str!("interiors.wgsl")
     );
     Shader::from_wesl(source, "ashfox://look/wet.wgsl")
 }
