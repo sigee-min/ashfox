@@ -146,7 +146,7 @@ export const createUnlitMaterial = (
   extras: { ashfoxBlendMode: blendMode },
 });
 
-export const foliageMotion = (swayAmplitude: number, swayFrequency: number) => ({
+const foliageMotion = (swayAmplitude: number, swayFrequency: number) => ({
   windSway: true,
   swayAmplitude,
   swayFrequency,

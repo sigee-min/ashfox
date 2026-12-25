@@ -39,8 +39,6 @@ import {
   hookSourceFailure,
   readTopKind,
   readUnit,
-  resolveCachedImport,
-  walkFileClosure,
   type DirectoryFailure,
   type FilesByPath,
   type StructureCache,
@@ -108,7 +106,7 @@ export const entryTopKind = (
   cache?: Pick<DirectoryWorkspaceCache, 'topKinds'>,
 ): string | undefined => readTopKind(filePath, filesByPath.get(filePath)!.source, cache?.topKinds);
 
-export const inspectCachedSource = (
+const inspectCachedSource = (
   source: string,
   filePath: string,
   cache?: DirectoryWorkspaceCache,
@@ -128,7 +126,6 @@ export const createDirectoryWorkspaceCache = (): DirectoryWorkspaceCache => ({
   inspected: new Map(),
   soundUnits: new Map(),
   vfxUnits: new Map(),
-  worldUnits: new Map(),
   ...createSpriteWorkspaceCache(),
   ...createStructureCache(),
 });
@@ -140,18 +137,6 @@ export const sortDirectoryProducts = <
 >(
   products: T[],
 ): T[] => products.sort((a, b) => compareText(entryKey(a.entry), entryKey(b.entry)));
-
-export const collectImportDependencyPaths = (
-  filesByPath: FilesByPath,
-  roots: readonly string[],
-  packages: DirectoryWorkspace['packages'],
-  cache?: DirectoryWorkspaceCache,
-): Set<string> =>
-  walkFileClosure(filesByPath, roots, (cur, file) =>
-    inspectCachedSource(file.source, cur, cache).imports.map((spec) =>
-      resolveCachedImport(packages, cur, spec, true),
-    ),
-  );
 
 // --- Budgets, exports, hooks and failure normalization ---
 

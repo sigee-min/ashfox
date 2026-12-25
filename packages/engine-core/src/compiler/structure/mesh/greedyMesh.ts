@@ -525,13 +525,6 @@ const draftWithCaps = (
   };
 };
 
-export const buildStructureDraft = (
-  grid: StructureGrid,
-  lighting: StructureLightingField,
-  customModels: Readonly<Record<string, CompiledModel>>,
-  options?: StructureDraftOptions,
-) => draftWithCaps(grid, lighting, customModels, options);
-
 export const buildStructureBakedMesh = (
   catalog: SurfaceCatalog,
   grid: StructureGrid,

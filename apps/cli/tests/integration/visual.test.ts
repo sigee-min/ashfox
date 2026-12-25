@@ -1,6 +1,5 @@
 import assert from 'node:assert/strict';
 import { encodeRgbaBufferPng } from '@ashfox/engine-core';
-import { foliage, frameStats } from './support/treeframes';
 import {
   countDiffPixels,
   verifyCrossRigNegatives,
@@ -20,15 +19,6 @@ const png = (width: number, height: number, color: (x: number, y: number) => Col
   return Buffer.from(encodeRgbaBufferPng(bytes, width, height));
 };
 
-const colors: readonly Color[] = [
-  [10, 90, 20],
-  [10, 90, 85],
-  [200, 50, 160],
-  [180, 60, 30],
-];
-const canopy = png(24, 36, (x, y) => (y < 12 ? [10, 50, 200] : colors[Math.floor(x / 6)]!));
-const stats = frameStats(canopy);
-assert.equal(foliage(stats), 288);
 const plain = png(24, 36, () => [0, 0, 0]);
 const striped = png(24, 36, (x) => [x % 2 ? 24 : 23, 0, 0]);
 assert.equal(countDiffPixels(striped, plain), 432);

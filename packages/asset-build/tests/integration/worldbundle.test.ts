@@ -1,15 +1,68 @@
-import { ok, throws } from 'node:assert/strict';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
 import os from 'node:os';
-import * as a from '@ashfox/asset-build';
-const GP = '40b303eba8c8b7884c4bb368238cfe7a4eb0fb13bf92ba1f6a8e2ed16993f53f';
-const GH = '633196f2d08ec7181da268f1f12240e91f036208c1642b884993caf12ccdcc7b';
-const run = async () => {
-  const [z, d] = ['0'.repeat(64), Buffer.alloc(40, 42)];
-  const mk = (layout: a.WorldDeliveryLayout) =>
-    a.buildWorldDeliveryArtifacts('w', [{ path: 'a.bin', bytes: d }], { layout, maxPartBytes: 16 });
-  const [bP, bH] = [mk('portable'), mk('hosted')];
-  ok(bP.manifest.generation === GP && bH.manifest.generation === GH && bP.files.length === 2);
-  ok(bP.manifest.files[0]!.sha256 === bH.manifest.files[0]!.sha256 && bH.files.length === 4);
-  throws(() => a.verifyBundle(os.tmpdir(), z));
+import path from 'node:path';
+import { verifyBundle } from '@ashfox/asset-build';
+import { assertHostedBudget } from '../../src/bundle/budget';
+import type { CatalogAsset, CompiledBundle } from '../../src/bundle/contract';
+import { BUNDLE_CATALOG, BUNDLE_RECEIPT, bundleHashOf } from '../../src/bundle/receipt';
+import { digest, json } from '../../src/shared/digest';
+
+/** The public host takes no file over 25 MiB. A world is published in small parts of its own. */
+const LIMIT = 25 * 1024 * 1024;
+
+const asset = (kind: 'world' | 'sound', size: number): CompiledBundle => {
+  const file = { path: 'assets/a/a.bin', sha256: '0'.repeat(64), byteLength: size };
+  return {
+    catalog: {
+      ...BUNDLE_CATALOG,
+      assets: [{ id: 'a', kind, directory: 'a', files: [file] } as unknown as CatalogAsset],
+    },
+    artifacts: [{ path: file.path, bytes: new Uint8Array(size) }],
+  } as unknown as CompiledBundle;
 };
-run().catch((e) => (console.error(e), (process.exitCode = 1)));
+
+assert.doesNotThrow(() => assertHostedBudget(asset('sound', LIMIT)));
+assert.doesNotThrow(() => assertHostedBudget(asset('world', LIMIT + 1)));
+assert.throws(() => assertHostedBudget(asset('sound', LIMIT + 1)), { code: 'output.budget' });
+assert.throws(
+  () =>
+    assertHostedBudget({
+      ...asset('sound', 1),
+      artifacts: [{ path: 'catalog.json', bytes: new Uint8Array(LIMIT + 1) }],
+    }),
+  { code: 'output.budget' },
+);
+
+// A published bundle is held to the same limit when its verifier is told that it is hosted.
+const temp = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), 'ashfox-hosted-'));
+try {
+  for (const size of [LIMIT, LIMIT + 1]) {
+    const directory = path.join(temp, String(size));
+    const written = [
+      ['catalog.json', Buffer.from(json({ ...BUNDLE_CATALOG, assets: [] }))],
+      ['large.bin', Buffer.alloc(size)],
+    ] as const;
+    fs.mkdirSync(directory);
+    for (const [name, bytes] of written) fs.writeFileSync(path.join(directory, name), bytes);
+    const receipt = {
+      ...BUNDLE_RECEIPT,
+      sourceHash: '1'.repeat(64),
+      requestKey: '0'.repeat(64),
+      toolchain: 'hosted-limit',
+      catalogHash: digest(written[0][1]),
+      files: written.map(([name, bytes]) => ({
+        path: name,
+        sha256: digest(bytes),
+        byteLength: bytes.length,
+      })),
+    };
+    fs.writeFileSync(path.join(directory, 'receipt.json'), json(receipt));
+    const verify = (hosted: boolean) => verifyBundle(directory, bundleHashOf(receipt), { hosted });
+    // The file that no asset names fails the coverage check, which only a file in limits reaches.
+    assert.throws(() => verify(false), /Catalog coverage/);
+    assert.throws(() => verify(true), size > LIMIT ? /Pages cap/ : /Catalog coverage/);
+  }
+} finally {
+  fs.rmSync(temp, { recursive: true, force: true });
+}

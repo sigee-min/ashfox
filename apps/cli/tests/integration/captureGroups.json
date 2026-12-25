@@ -5,7 +5,5 @@
   "horse": "capture.test.ts",
   "horse-flipbook": "capture.test.ts",
   "model-sheet-encodes": "capture.test.ts",
-  "tree": "treecapture.test.ts",
-  "forest": "forestcapture.test.ts",
   "world-harbor": "capture.test.ts"
 }

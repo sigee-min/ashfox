@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
 import { LOOK_QUALITY_TIERS } from '../../../../packages/library/sdk/spec/look';
-import type { WorldAmbientEmitter } from '../../../../packages/library/sdk/spec/worldManifest';
+import type { WorldAmbientEmitter } from '../../../../packages/library/sdk/spec/ambient';
 import { createWorldParticlesController } from '../../../../packages/library/sdk/three/adapters/v185';
 import { runBrowserModule } from '../support/chromeHarness';
 import { registerTest } from '../support/pending';
@@ -78,7 +78,7 @@ registerTest(
     >(
       `
       import * as THREE from 'three';
-      import type { WorldAmbientEmitter } from './packages/library/sdk/spec/worldManifest';
+      import type { WorldAmbientEmitter } from './packages/library/sdk/spec/ambient';
       import { createWorldParticlesController } from './packages/library/sdk/three/adapters/v185';
       export async function run(presets: any) {
         const renderer = new THREE.WebGLRenderer({ antialias: false, preserveDrawingBuffer: true });

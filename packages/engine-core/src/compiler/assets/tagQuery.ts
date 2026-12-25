@@ -3,7 +3,7 @@ import type { AssetProfile } from './contract';
 
 import type { TagQuery } from '../../project/program/syntax/tagQuery';
 export type { TagQuery } from '../../project/program/syntax/tagQuery';
-export interface AssetCandidate {
+interface AssetCandidate {
   readonly profile: AssetProfile;
   readonly weight: number;
 }

@@ -94,7 +94,7 @@ export interface RecordScope {
   readonly module: (file: string) => RecordModule | undefined;
 }
 
-export const floraKey = (file: string, id: string) => file + '#' + id;
+const floraKey = (file: string, id: string) => file + '#' + id;
 const collect = (bySchema: Entries, file: string, unit: RecordModule) => {
   for (const [id, design] of unit.typedDesigns) {
     const entries = bySchema.get(design.schema) ?? new Map<string, RecordEntry<SchemaId>>();

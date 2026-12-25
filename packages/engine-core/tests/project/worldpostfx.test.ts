@@ -50,7 +50,6 @@ import {
   VOXEL_GI_BRICK_HALO,
   encodeVoxelGiPayload,
 } from '../../../library/sdk/spec/voxelGi';
-import { worldChunkFile } from '../../../library/sdk/spec/worldManifest';
 import postGlsl from '../../../library/sdk/three/adapters/v185/shaders/post.glsl';
 
 ${THREE_TEST_PRELUDE}
@@ -412,7 +411,7 @@ export async function run() {
   rCtrl.registerVoxelGi(rPass);
   for (let i = 0; i < 65; i += 1) {
     const buf = encodeVoxelGiPayload(i, 0, [{ cx: i, cy: 0, cz: 0, cellScaleM: 1, boundsMin: [i * 8, 0, 0], boundsMax: [i * 8 + 8, 8, 8], valid: true, staticBounceExcluded: false, opacity: z1, transmittance: z1, skyVisibility: o1, albedo: z3, shR: o4, shG: o4, shB: o4 }]);
-    rCtrl.onChunkCommit({ ...mkChunk(i, giScene), giBinPath: worldChunkFile(i, 0, 'gi'), readBytes: async () => buf });
+    rCtrl.onChunkCommit({ ...mkChunk(i, giScene), giBinPath: 'chunks/c_' + i + '_0.gi.bin', readBytes: async () => buf });
   }
   await rCtrl.whenGiSettled(giScene);
   const rFull = [rPass.activeBrickCount(), rCtrl.giUniforms.uAshfoxGiOrigin.value.w, keyCoords(rCtrl, 64).includes(64)];
@@ -434,9 +433,9 @@ export async function run() {
   const mSh = (cx: number, px: number) => { const o = mPass.getVolumeDiagnostics().originBrick; mMat3.uniforms.uT!.value = mPass.getTextures().shR; mMat3.uniforms.uP!.value.set((cx - o[0]!) * VOXEL_GI_BRICK_CORE + px - VOXEL_GI_BRICK_HALO, -o[1]! * VOXEL_GI_BRICK_CORE + 5 - VOXEL_GI_BRICK_HALO, -o[2]! * VOXEL_GI_BRICK_CORE + 5 - VOXEL_GI_BRICK_HALO); const p = mReadTap(mQSc3); return [p[0]!, p[1]!, p[2]!]; };
   const mLitSc = new THREE.Scene(), mLitMesh = new THREE.Mesh(new THREE.PlaneGeometry(8, 8), new THREE.MeshStandardMaterial({ color: 0x808080, roughness: 1, metalness: 0 }));
   mLitSc.add(mLitMesh, new THREE.DirectionalLight(0xffffff, 0.5).translateZ(5));
-  const mCommit = (cx: number, ex: boolean) => { const buf = encodeVoxelGiPayload(cx, 0, [{ cx, cy: 0, cz: 0, cellScaleM: 1, boundsMin: [cx * 8, 0, 0], boundsMax: [cx * 8 + 8, 8, 8], valid: true, staticBounceExcluded: ex, opacity: mOp, transmittance: mTr, skyVisibility: mSky, albedo: mAlb, shR: mShR, shG: mShG, shB: mShB }]); mCtrl.onChunkCommit({ ...mkChunk(cx, giScene), giBinPath: worldChunkFile(cx, 0, 'gi'), readBytes: async () => buf }); return buf; };
+  const mCommit = (cx: number, ex: boolean) => { const buf = encodeVoxelGiPayload(cx, 0, [{ cx, cy: 0, cz: 0, cellScaleM: 1, boundsMin: [cx * 8, 0, 0], boundsMax: [cx * 8 + 8, 8, 8], valid: true, staticBounceExcluded: ex, opacity: mOp, transmittance: mTr, skyVisibility: mSky, albedo: mAlb, shR: mShR, shG: mShG, shB: mShB }]); mCtrl.onChunkCommit({ ...mkChunk(cx, giScene), giBinPath: 'chunks/c_' + cx + '_0.gi.bin', readBytes: async () => buf }); return buf; };
   const mLit = (cx: number, rdy: number) => { mLitMesh.position.set(cx * 8 + 4.5, 4.5, 4.5); cam.position.set(cx * 8 + 4.5, 4.5, 8); cam.lookAt(cx * 8 + 4.5, 4.5, 4.5); cam.updateMatrixWorld(true); const p = mCtrl.giUniforms.uAshfoxGiReady.value; mCtrl.giUniforms.uAshfoxGiReady.value = rdy; renderer.setRenderTarget(null); origRender(mLitSc, cam); mCtrl.giUniforms.uAshfoxGiReady.value = p; return mRead(16, 12); };
-  const mDec = async (cx: number, ex: boolean) => { const buf = mCommit(cx, ex); return ((await mPass.decodeChunk({ ...mkChunk(cx, giScene), giBinPath: worldChunkFile(cx, 0, 'gi'), readBytes: async () => buf })) as { bricks: { staticBounceExcluded: boolean }[] }).bricks[0]!.staticBounceExcluded; };
+  const mDec = async (cx: number, ex: boolean) => { const buf = mCommit(cx, ex); return ((await mPass.decodeChunk({ ...mkChunk(cx, giScene), giBinPath: 'chunks/c_' + cx + '_0.gi.bin', readBytes: async () => buf })) as { bricks: { staticBounceExcluded: boolean }[] }).bricks[0]!.staticBounceExcluded; };
   mCtrl.registerVoxelGi(mPass);
   const d0 = await mDec(0, true); await mCtrl.whenGiSettled(mLitSc);
   const [cP, nP, cS, nS, lD, lT] = [mPack(0, 5), mPack(0, 4), mSh(0, 5), mSh(0, 4), mLit(0, 0), mLit(0, 1)];

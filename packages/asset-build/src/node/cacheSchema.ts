@@ -52,13 +52,10 @@ const {
   boolean,
 } = cacheShape;
 
-export const recordOf =
+const recordOf =
   <T>(check: Guard<T>): Guard<Readonly<Record<string, T>>> =>
   (value): value is Readonly<Record<string, T>> =>
     cacheShape.object(value) && Object.values(value).every(check);
-
-/** Byte slice descriptor for packed typed-array buffers. */
-export const bufferSlice = record({ offset: count, length: count });
 
 const sourceMetadata = record({
   kind: union(cacheShape.kind, literal('module')),

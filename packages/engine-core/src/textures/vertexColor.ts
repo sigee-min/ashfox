@@ -1,5 +1,3 @@
-import type { LinearRgb } from './colorSpace';
-
 /**
  * The only producer of vertex color streams that reach glTF `COLOR_0`.
  *
@@ -41,26 +39,3 @@ export const optionalLinearVertexColors = (
   stride: 3 | 4,
 ): LinearVertexColors | undefined =>
   values === undefined || values.length === 0 ? undefined : linearVertexColors(values, stride);
-
-export interface VertexColorWriter {
-  /** Appends one vertex: `albedo x ao` (ao is a linear brightness factor) and alpha. */
-  corner(albedo: LinearRgb, ao?: number, alpha?: number): void;
-  /** Appends `count` copies of one vertex. */
-  repeat(count: number, albedo: LinearRgb, ao?: number, alpha?: number): void;
-  finish(): LinearVertexColors;
-}
-
-export const createVertexColorWriter = (stride: 3 | 4): VertexColorWriter => {
-  const values: number[] = [];
-  const corner = (albedo: LinearRgb, ao = 1, alpha = 1): void => {
-    values.push(albedo[0] * ao, albedo[1] * ao, albedo[2] * ao);
-    if (stride === 4) values.push(alpha);
-  };
-  return {
-    corner,
-    repeat: (count, albedo, ao, alpha) => {
-      for (let i = 0; i < count; i += 1) corner(albedo, ao, alpha);
-    },
-    finish: () => linearVertexColors(values, stride),
-  };
-};

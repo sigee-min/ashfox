@@ -146,7 +146,7 @@ export const resolveCachedImport = (
   return resolved;
 };
 
-export const walkFileClosure = (
+const walkFileClosure = (
   filesByPath: FilesByPath,
   roots: readonly string[],
   edgesOf: (path: string, file: DirectoryFile) => Iterable<string | null | undefined>,

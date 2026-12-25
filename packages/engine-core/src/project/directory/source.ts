@@ -11,7 +11,6 @@ import { programTopKind } from '../program/syntax/lex';
 import { parseSpriteSource } from '../sprite/source';
 import { parseStructureSource } from '../structure/parse';
 import { parseVfxSource } from '../vfx/source';
-import { parseWorldSource } from '../world/parse';
 import { parseWorldIntent, readWorldPackImports } from '../world/intent';
 import { assertWellFormedSourceText } from '../workspace/path';
 import { parseFailureError } from '../source/failure';
@@ -29,7 +28,6 @@ export interface NativeSourceCache {
   readonly spriteUnits: Map<string, ReturnType<typeof parseSpriteSource>>;
   readonly structureUnits: Map<string, ReturnType<typeof parseStructureSource>>;
   readonly vfxUnits: Map<string, ReturnType<typeof parseVfxSource>>;
-  readonly worldUnits: Map<string, ReturnType<typeof parseWorldSource>>;
   readonly readUnit: <T extends object>(
     units: Map<string, T> | undefined,
     parse: Parser<T>,

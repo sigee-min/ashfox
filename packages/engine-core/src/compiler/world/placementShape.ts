@@ -1,5 +1,3 @@
-import type { StructureGrid } from '../structure/contract';
-import { structureFrameOffset } from '../structure/spatial';
 import type { Vec3 } from '../../model/identity';
 
 type Point = Vec3;
@@ -18,34 +16,6 @@ export interface PlacementGeometry {
   /** Vertical runs relative to the model origin. Only runs starting at pivot Y need support. */
   readonly parts?: readonly PlacementPart[];
 }
-
-export const measureFixture = (grid: StructureGrid): PlacementGeometry => {
-  const [w, h, d] = grid.size;
-  const [ox, oy, oz] = structureFrameOffset(grid);
-  const parts: PlacementPart[] = [];
-  let bottom = Infinity,
-    top = -Infinity;
-  for (let i = 0; i < w * d; i++) {
-    const x = i % w,
-      z = Math.floor(i / w);
-
-    let start = 0;
-    for (let y = 0; y <= h; y++) {
-      if (y < h && grid.voxels[(y * d + z) * w + x]! > 0) continue;
-      if (y > start) {
-        parts.push({
-          center: [x + ox + 0.5, start + oy, z + oz + 0.5],
-          footprint: [1, 1],
-          height: y - start,
-        });
-        bottom = Math.min(bottom, start + oy);
-        top = Math.max(top, y + oy);
-      }
-      start = y + 1;
-    }
-  }
-  return contactBounds(parts, bottom, top);
-};
 
 export const contactBounds = (
   parts: readonly PlacementPart[],
@@ -71,29 +41,5 @@ export const contactBounds = (
     pivot: [(x0 + x1) / 2, bottom, (z0 + z1) / 2],
     height: top - bottom,
     parts,
-  };
-};
-
-export const scaleGeometry = (g: PlacementGeometry, s: number): PlacementGeometry => {
-  if (s === 1) return g;
-  const point = ([x, y, z]: Point): Point => [x * s, y * s, z * s];
-  const footprint = ([w, d]: readonly [number, number]): readonly [number, number] => [
-    w * s,
-    d * s,
-  ];
-  return {
-    footprint: footprint(g.footprint),
-    ...(g.clearance ? { clearance: g.clearance * s } : {}),
-    pivot: point(g.pivot),
-    height: g.height * s,
-    ...(g.parts
-      ? {
-          parts: g.parts.map((p) => ({
-            center: point(p.center),
-            footprint: footprint(p.footprint),
-            height: p.height * s,
-          })),
-        }
-      : {}),
   };
 };

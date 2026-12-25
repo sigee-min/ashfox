@@ -31,9 +31,6 @@
     "apps/cli/src/observe/viewValidation.ts::resolveValidatedPreviewView": {
       "cognitive": 33
     },
-    "packages/asset-build/src/node/worldShared.ts::unpackWorldFromBuffer": {
-      "cognitive": 28
-    },
     "packages/asset-build/src/packs/game/worldRewrite.ts::remapPropUvs": {
       "cognitive": 31
     },
@@ -93,18 +90,6 @@
     },
     "packages/engine-core/src/compiler/directory/vfx.ts::buildVfxModuleIndex": {
       "cognitive": 27
-    },
-    "packages/engine-core/src/compiler/directory/world.ts::classifyWorldAssets": {
-      "cognitive": 28
-    },
-    "packages/engine-core/src/compiler/directory/world.ts::resolveWorldStructures": {
-      "cognitive": 34
-    },
-    "packages/engine-core/src/compiler/directory/world.ts::worldStructureRef": {
-      "cognitive": 32
-    },
-    "packages/engine-core/src/compiler/directory/worldModels.ts::resolveWorldModelImports": {
-      "cognitive": 31
     },
     "packages/engine-core/src/compiler/program/asset/compile.ts::checkAssemblyArmor": {
       "cognitive": 28
@@ -325,15 +310,6 @@
     "packages/engine-core/src/compiler/world/spatialBins.ts::WorldSpatialBins/visit": {
       "cognitive": 26
     },
-    "packages/engine-core/src/compiler/world/village/ambientAudio.ts::collectAudioAmbience": {
-      "cognitive": 32
-    },
-    "packages/engine-core/src/compiler/world/village/ambientEnclosures.ts::collectAmbienceEnclosures": {
-      "cognitive": 32
-    },
-    "packages/engine-core/src/compiler/world/village/ambientVisual.ts::collectVisualAmbientEmitters": {
-      "cognitive": 34
-    },
     "packages/engine-core/src/compiler/world/weather.ts::response": {
       "cognitive": 28
     },
@@ -366,18 +342,6 @@
     },
     "packages/engine-core/src/export/targets/gltf/mesh/vertexCache.ts::tipsifyTriangles": {
       "cognitive": 31
-    },
-    "packages/engine-core/src/export/targets/gltf/world/worldArchTrims.ts::emitChunkArchFace": {
-      "cognitive": 34
-    },
-    "packages/engine-core/src/export/targets/gltf/world/worldLeafVolume.ts::buildCoarseLeafCache": {
-      "cognitive": 30
-    },
-    "packages/engine-core/src/export/targets/gltf/world/worldLeafVolume.ts::sampleCoarseLeaf": {
-      "cognitive": 32
-    },
-    "packages/engine-core/src/export/targets/gltf/world/worldWater.ts::emitSubterraneanWater": {
-      "cognitive": 32
     },
     "packages/engine-core/src/project/directory/closure.ts::collectEntryClosure": {
       "cognitive": 33
@@ -453,9 +417,6 @@
     },
     "packages/library/sdk/spec/wetness.ts::getShelterColumnGrid": {
       "cognitive": 31
-    },
-    "packages/library/sdk/spec/worldManifest.ts::assertWorldManifest": {
-      "cognitive": 83
     },
     "packages/library/sdk/three/core/actor.ts::createActorInstance": {
       "lines": 484,

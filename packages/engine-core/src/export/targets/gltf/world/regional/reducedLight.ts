@@ -4,7 +4,7 @@
  * finest tiles sample it, from the cells of one block around a corner.
  */
 import { createCornerPacking } from '../../../../../lighting/cornerPacking';
-import { WORLD_LIGHT_BAKE } from '../../../../../../../library/sdk/spec/worldManifest';
+import { WORLD_LIGHT_BAKE } from '../../../../../../../library/sdk/spec/lightBake';
 import { createBake, type Bake } from './bake';
 import type { MeshSpec } from './faces';
 import { standing, type Stack } from './spans';

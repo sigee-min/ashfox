@@ -1,5 +1,5 @@
 import { clamp01 } from '@ashfox/internal-contracts';
-import type { ResolvedWater } from '../../../../../../../packages/library/sdk/spec/worldManifest';
+import type { ResolvedWater } from '../../../../../../../packages/library/sdk/spec/waterWire';
 import { WORLD_WATER_TUNING } from '../../../../settings';
 import { WORLD_WATER_DEFAULT_SETTINGS } from '../../../../../../../packages/library/sdk/spec/water';
 import type { GltfMaterial, GltfPrimitive } from '../contract';
@@ -32,7 +32,7 @@ const attenuatedWaterStream = (
   stream && stream.length === vCount && stream.some((v) => v < 0.999) ? stream : undefined;
 
 /** Wave length (m), amplitude (m), steepness and ripple slope of the water at a world point. */
-export type WaterMotion = (
+type WaterMotion = (
   x: number,
   y: number,
   z: number,
@@ -92,22 +92,15 @@ const compileWaterPrimitive = (
 };
 
 /** One water body's share of a water buffer: a surface or a cascade primitive. */
-export interface WaterBodySlice {
+interface WaterBodySlice {
   readonly motion?: WaterMotion | undefined;
   readonly bodyIndex: number;
   readonly isCascade: boolean;
   readonly buf: GreedyMeshBuffers;
 }
 
-/** Per-body material presence summary for material slot allocation. */
-export interface WaterBodyMaterialPlan {
-  readonly bodyIndex: number;
-  readonly hasSurface: boolean;
-  readonly hasCascade: boolean;
-}
-
 /** Allocated glTF material indices for one water body (`-1` when absent). */
-export interface WaterBodyMaterialIndices {
+interface WaterBodyMaterialIndices {
   readonly surface: number;
   readonly cascade: number;
 }
@@ -168,66 +161,4 @@ export const buildWaterMaterial = (
       },
     },
   };
-};
-
-/** Glb document slots for the water material(s), appended after a document's own slots. */
-interface WaterMaterialSlots {
-  readonly materials: readonly {
-    readonly bodyIndex: number;
-    readonly surface?: GltfMaterial;
-    readonly cascade?: GltfMaterial;
-  }[];
-}
-
-/** Returns per-body analytic water material slots without any baked ripple texture. */
-export const buildWaterMaterialSlots = (
-  flowSpeed: number | undefined,
-  useBodyClarityAlpha: boolean,
-  resolvedBodies: readonly ResolvedWater[],
-  bodies: readonly WaterBodyMaterialPlan[],
-): WaterMaterialSlots => ({
-  materials: bodies.map((b) => {
-    const body = resolvedBodies[b.bodyIndex];
-    return {
-      bodyIndex: b.bodyIndex,
-      ...(b.hasSurface
-        ? {
-            surface: buildWaterMaterial(
-              body,
-              flowSpeed,
-              useBodyClarityAlpha,
-              true,
-              'world_water',
-              b.bodyIndex,
-            ),
-          }
-        : {}),
-      ...(b.hasCascade
-        ? {
-            cascade: buildWaterMaterial(
-              body,
-              flowSpeed,
-              useBodyClarityAlpha,
-              false,
-              'world_water_cascade',
-              b.bodyIndex,
-            ),
-          }
-        : {}),
-    };
-  }),
-});
-
-/** Appends the shared water slots to a document and records its primitive material indices. */
-export const appendWaterMaterialIndices = (
-  materials: GltfMaterial[],
-  water: WaterMaterialSlots | null,
-): ReadonlyMap<number, WaterBodyMaterialIndices> => {
-  const indices = new Map<number, WaterBodyMaterialIndices>();
-  for (const entry of water?.materials ?? []) {
-    const surface = entry.surface ? materials.push(entry.surface) - 1 : -1;
-    const cascade = entry.cascade ? materials.push(entry.cascade) - 1 : -1;
-    indices.set(entry.bodyIndex, { surface, cascade });
-  }
-  return indices;
 };

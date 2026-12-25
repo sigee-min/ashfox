@@ -45,7 +45,7 @@ interface WorldViewSource {
   readonly camera?: CameraOverrides;
 }
 
-export interface CameraViews {
+interface CameraViews {
   readonly camera: ResolvedCamera;
   readonly previews: readonly PreviewCamera[];
 }

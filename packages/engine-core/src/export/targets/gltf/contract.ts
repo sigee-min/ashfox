@@ -4,7 +4,7 @@ import { POM_BOUNDS_ATTRIBUTE } from '../../../../../../packages/library/sdk/spe
 import {
   WORLD_LIGHT_ST_ATTRIBUTE,
   WORLD_SKY_EDGE_ATTRIBUTE,
-} from '../../../../../../packages/library/sdk/spec/worldManifest';
+} from '../../../../../../packages/library/sdk/spec/lightBake';
 import type { HooksDocument } from '../../../hooks/contract';
 import type { ModelArmorMeta, ModelRigMeta } from '../../../hooks/armor/contract';
 import type { BoneNode, MotionCue, AssetId } from '../../../model';

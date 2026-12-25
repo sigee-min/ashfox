@@ -276,7 +276,7 @@ const structureEvalMatches = (
     : catalog.profiles !== undefined && mapEntriesMatch(proof.profiles, catalog.profiles)) &&
   mapEntriesMatch(proof.units, units);
 
-export const evaluateStructure = (
+const evaluateStructure = (
   catalog: StructureCatalog,
   rootPath: string,
   units: ReadonlyMap<string, StructureSourceUnit>,
@@ -554,18 +554,6 @@ export const compileStructureDesignVariants = (
     );
   }
   return out;
-};
-
-export const evaluateStructureDesigns = (
-  catalog: StructureCatalog,
-  rootPath: string,
-  units: ReadonlyMap<string, StructureSourceUnit>,
-  relative: (owner: string, specifier: string) => string,
-): ReadonlyMap<string, EvaluatedStructureResult> => {
-  const results = new Map<string, EvaluatedStructureResult>();
-  for (const [name, variant] of designVariants(rootPath, units, relative))
-    results.set(name, evaluateResolvedStructure(catalog, rootPath, variant, relative));
-  return results;
 };
 
 export const collectStructureCutBands = (

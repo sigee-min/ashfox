@@ -10,7 +10,7 @@ type CaptureStages = Pick<
 export function captureWorldState<T extends CaptureStages>(
   state: T,
   look: WorldObservationPayload['resolvedLook'],
-) {
+): T & CaptureStages {
   return {
     ...state,
     defaultStage: look.anchorStage,

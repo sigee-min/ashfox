@@ -1,12 +1,3 @@
-import {
-  assertFloraCanvas,
-  assertFloraCapacity,
-  FLORA_CATALOG_PATH,
-  floraSourcePaths,
-  standardFloraCellIds,
-  standardFloraPathMap,
-  type FloraCellId,
-} from '../../project/directory/worldFlora';
 import { lowerDesignValue } from '../../project/program/syntax/designBuiltins';
 import { resolveCrossModuleDesignGraph } from '../../project/program/syntax/designResolve';
 import {
@@ -17,12 +8,9 @@ import {
 import { inputFailures, SourceFailureError } from '../../project/source/failure';
 import { copySourceSpans } from '../../project/source/spans';
 import { SpriteInputError } from '../../project/sprite/contract';
-import { readCanvasDims } from '../../project/sprite/readLayer';
 import { parseSpriteSource, type SpriteSourceUnit } from '../../project/sprite/source';
-import { resolveImportPath } from '../../project/stdlib/resolve';
 import { sha256Digest } from '../../provenance/digest';
 import { compileSpriteDocument } from '../sprite/compile';
-import type { SpriteProduct } from '../sprite/contract';
 import {
   assetImportResolver,
   findUnusedImport,
@@ -31,7 +19,6 @@ import {
   substituteDesignRefs,
 } from './imports';
 import {
-  createSpriteWorkspaceCache,
   type DirectoryWorkspaceCache,
   type SpriteModuleLookup,
   type SpriteWorkspaceCache,
@@ -367,81 +354,4 @@ export const compileExportedModuleTile = (
   if (!result.ok) throw new SourceFailureError(result.diagnostics.flatMap(inputFailures));
   const { roughness, metallic, normalStrength } = exportedTile(parsed.get(modulePath)!, tileId)!;
   return { product: result.products[0]!, roughness, metallic, normalStrength };
-};
-
-const projectFloraCells = (files: FilesByPath, spriteUnits: Map<string, SpriteSourceUnit>) => {
-  const cells = new Map<FloraCellId, string>();
-  const file = files.get(FLORA_CATALOG_PATH);
-  if (!file) return cells;
-  const catalog = readUnit(spriteUnits, parseSpriteSource, file.source, file.path);
-  const invalid =
-    catalog.kind !== 'module' ||
-    catalog.materials.length > 0 ||
-    catalog.masks.length > 0 ||
-    catalog.finishes.length > 0 ||
-    Boolean(
-      catalog.tiles ||
-      catalog.designs ||
-      catalog.rawDesigns ||
-      catalog.hookAliases ||
-      catalog.designChecks,
-    ) ||
-    catalog.outputs.length > 0 ||
-    catalog.previews.length > 0;
-  if (invalid) throw new Error(`${file.path} must be an import-only flora module`);
-  for (const { alias, path } of catalog.imports) {
-    const target = resolveImportPath(file.path, path);
-    if (!target || !files.has(target)) {
-      throw new Error(`Unresolved flora sprite ${path} in ${file.path}`);
-    }
-    if (standardFloraCellIds().includes(alias)) {
-      throw new Error(`Duplicate flora cell ${alias} in ${file.path}`);
-    }
-    cells.set(alias, target);
-  }
-  return cells;
-};
-
-export const resolveWorldFloraSprites = (
-  filesByPath: FilesByPath,
-  cache: SpriteWorkspaceCache = createSpriteWorkspaceCache(),
-): {
-  readonly floraSprites: ReadonlyMap<FloraCellId, SpriteProduct>;
-  readonly paths: readonly string[];
-} => {
-  const sources = floraSourcePaths(projectFloraCells(filesByPath, cache.spriteUnits));
-  assertFloraCapacity(sources.size);
-  const stdPaths = standardFloraPathMap();
-  const paths: string[] = filesByPath.has(FLORA_CATALOG_PATH) ? [FLORA_CATALOG_PATH] : [];
-  const seenKeys = new Set<string>();
-  const floraSprites = new Map<FloraCellId, SpriteProduct>();
-  for (const [id, spritePath] of sources) {
-    const stdPath = stdPaths.get(id);
-    const target: readonly [string, string | undefined] | null = filesByPath.has(spritePath)
-      ? [spritePath, undefined]
-      : stdPath && filesByPath.has(stdPath)
-        ? [stdPath, id]
-        : null;
-    if (!target) continue;
-    const [path, tileId] = target;
-    const key = tileId ? `${path}#${tileId}` : path;
-    const { result, paths: usedPaths } = compileWorkspaceSprite(
-      filesByPath,
-      path,
-      cache,
-      tileId,
-      (canvas) => assertFloraCanvas(path, ...readCanvasDims(path, canvas)),
-    );
-    if (!seenKeys.has(key)) {
-      seenKeys.add(key);
-      paths.push(...usedPaths);
-    }
-    if (!result.ok) {
-      throw new Error(
-        `Failed to compile flora sprite ${path}: ${result.diagnostics[0]?.actual ?? 'invalid sprite'}`,
-      );
-    }
-    floraSprites.set(id, result.products[0]!);
-  }
-  return { floraSprites, paths };
 };

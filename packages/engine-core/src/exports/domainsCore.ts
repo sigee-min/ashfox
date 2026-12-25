@@ -95,5 +95,4 @@ export { emitVfxRuntimeSpec } from '../vfx/specEmit';
 export { VfxInputError } from '../project/vfx/contract';
 export { parseVfxSource } from '../project/vfx/source';
 export { vfxExportWarnings } from '../compiler/directory/vfx';
-export { parseWorldSource } from '../project/world';
 export { WorldInputError } from '../project/world/failure';

@@ -194,7 +194,7 @@ const worldRoots = (packages: Packages, metaByPath: Metadata): readonly ClosureS
   return roots;
 };
 
-export const growthPath = (kind: GrowthKind, id: string) =>
+const growthPath = (kind: GrowthKind, id: string) =>
   '../structures/' + (kind === 'trees' ? 'trees' : 'nature') + '/' + id + '.ashfox';
 
 export const collectEntryClosure = (

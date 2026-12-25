@@ -60,10 +60,7 @@ import {
   type StructureCache,
 } from './units';
 
-export const resolveStructureImportPath = assetImportResolver(
-  'structure.import',
-  StructureInputError,
-);
+const resolveStructureImportPath = assetImportResolver('structure.import', StructureInputError);
 
 const packagesKeyCache = new WeakMap<DirectoryWorkspace['packages'], string>();
 
@@ -157,7 +154,7 @@ const compileImportedModel = (
   );
 };
 
-export interface StructureGraphOptions {
+interface StructureGraphOptions {
   readonly rootUnit?: StructureSourceUnit;
   readonly cache?: Partial<
     Pick<StructureCache, 'structureUnits' | 'topKinds' | 'assetUnits' | 'customModels'>
@@ -167,7 +164,7 @@ export interface StructureGraphOptions {
   readonly onMissing?: (owner: string, imp: SourceImport) => never;
 }
 
-export const collectStructureGraph = (
+const collectStructureGraph = (
   entryPath: string,
   readSource: (path: string) => string | undefined,
   packages: DirectoryWorkspace['packages'],

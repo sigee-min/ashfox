@@ -76,12 +76,12 @@ const encodeTerrainAtlasPng = (width: number, height: number, rgba: Uint8Array):
 };
 
 /** Ownership of atlas PNG backing bytes after one world bundle build. */
-export interface WorldAtlasPng {
+interface WorldAtlasPng {
   readonly bytes: Uint8Array;
   readonly ownership: 'retained' | 'disposable';
 }
 
-export interface TerrainPbrAtlas {
+interface TerrainPbrAtlas {
   readonly baseColorPng: WorldAtlasPng;
   /** ORMH texture packing: R = AO, G = Roughness, B = Metallic, A = Height (linear [0, 1]). */
   readonly metallicRoughnessPng: WorldAtlasPng;

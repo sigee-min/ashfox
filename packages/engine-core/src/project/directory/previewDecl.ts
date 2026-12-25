@@ -17,8 +17,13 @@ import type { SourceSpan } from '../source/contract';
 import { parseFailureError } from '../source/failure';
 import { failDecl } from './declTokens';
 import { choices } from '@ashfox/internal-contracts';
+import { validateModelBuildPreview } from './buildPreview';
+import {
+  isWorldTimeStage,
+  type WorldTimeStage,
+} from '../../../../../packages/library/sdk/spec/timeStages';
 
-export const lowerCameraFromBlock = (
+const lowerCameraFromBlock = (
   stmt: AshfoxNamedBlock,
   file: string,
   previous?: CameraOverrides,
@@ -40,11 +45,6 @@ export const lowerCameraFromBlock = (
   if (stmt.block.error) throw stmt.block.error;
   return readCameraOverrides(fields);
 };
-import { validateModelBuildPreview } from './buildPreview';
-import {
-  isWorldTimeStage,
-  type WorldTimeStage,
-} from '../../../../../packages/library/sdk/spec/timeStages';
 
 import {
   exactDecimalParts,

@@ -9,7 +9,6 @@ import type {
   WorkspaceCueModelTarget,
   WorkspaceEntrySelector,
 } from '@ashfox/engine-core/exports/nonWorld';
-import type { BuildWorldSidecarReply, BuildWorldNpcSidecarTaskInput } from './worldImports';
 import {
   BuildFailure,
   type Artifact,
@@ -73,8 +72,7 @@ export interface BuildWorldTaskInput extends TargetTaskBase {
   readonly tileWorkers: number;
 }
 
-export type EntryWorkerTaskInput =
-  NonWorldWorkerTaskInput | BuildWorldTaskInput | BuildWorldNpcSidecarTaskInput;
+export type EntryWorkerTaskInput = NonWorldWorkerTaskInput | BuildWorldTaskInput;
 
 type WorkerBuildKind = Exclude<ProductKind, 'sound'>;
 
@@ -106,11 +104,9 @@ export type NonWorldWorkerTaskResult =
     }
   | BuildEntryReply;
 
-export type EntryWorkerTaskResult = NonWorldWorkerTaskResult | BuildWorldSidecarReply;
-
 export interface DomainBuildExecutor {
   readonly workerModulePath: string;
-  readonly executeWorkerTask: (task: EntryWorkerTaskInput) => Promise<EntryWorkerTaskResult>;
+  readonly executeWorkerTask: (task: EntryWorkerTaskInput) => Promise<NonWorldWorkerTaskResult>;
 }
 
 const fullExecutorBox: { current: DomainBuildExecutor | null } = { current: null };

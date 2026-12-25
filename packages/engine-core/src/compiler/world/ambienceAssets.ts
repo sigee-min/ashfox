@@ -27,10 +27,6 @@ interface LayerSoundTarget {
 const isReverbSpace = (value: string): value is AmbienceReverbSpace =>
   (AMBIENCE_REVERB_SPACES as readonly string[]).includes(value);
 
-/** Canonical game-manifest asset id for a compiled enclosure reverb impulse response. */
-export const ambienceReverbAssetId = (space: AmbienceReverbSpace): string =>
-  `ambience/reverb/${space}`;
-
 const collectLayerTargets = (
   ambience: WorldAmbienceWire,
   resolved: ResolvedWorldAmbience,

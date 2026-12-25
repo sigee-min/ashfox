@@ -5,13 +5,12 @@ import {
   computeStructureLighting,
 } from '../../src/compiler/structure/mesh/lighting';
 import {
-  doorBoxes,
+  shapeBoxSpecs,
   doorHingeCorner,
   isRecessedOpeningShape,
   openingRecessDepth,
 } from '../../src/compiler/structure/mesh/subvoxel';
 import { describeBlockState } from '../../src/compiler/structure/tiles';
-import { buildWorldWindowMaterial } from '../../src/export/targets/gltf/world/worldWindowLod';
 import { publishReadonly } from '../../src/readonlyBuffer';
 import { registerTest } from '../support/pending';
 import { showcaseEntryNames, sliceShowcaseWorkspaceCached } from '../support/showcasecache';
@@ -198,7 +197,9 @@ const assertRecessedDoorAndWindowLodContracts = (): void => {
     ['south', 'right', 'lower', true],
   ] as const;
   for (const [facing, hinge, half, open] of cases) {
-    const boxes = doorBoxes({ ...doorBase, doorOpen: open }, { hinge, half }, facing, 'oak_planks');
+    const state = { name: 'oak_door', properties: { hinge, half } };
+    const desc = { ...doorBase, doorOpen: open };
+    const boxes = shapeBoxSpecs(desc, state, facing, false, 'oak_planks');
     assert.ok(boxes.length >= 4, `${facing}/${hinge}/${half}/${open} emits multi-part door`);
     const corner = doorHingeCorner(facing, hinge);
     if (!open) {
@@ -218,12 +219,6 @@ const assertRecessedDoorAndWindowLodContracts = (): void => {
         'upper door keeps window cutout',
       );
     }
-  }
-  for (const tone of ['amber', 'cool', 'warm', 'cyan', 'unlit'] as const) {
-    const mat = buildWorldWindowMaterial(false, 0, tone);
-    assert.equal(mat.alphaMode, 'BLEND', `distant ${tone} window must blend`);
-    assert.equal(mat.doubleSided, true, `distant ${tone} window must be doubleSided`);
-    assert.ok((mat.pbrMetallicRoughness?.baseColorFactor?.[3] ?? 1) < 1, `${tone} translucent`);
   }
 };
 

@@ -10,7 +10,10 @@ import type {
   ModelRigMeta,
   SpriteNineSlice,
 } from '@ashfox/engine-core/exports/nonWorld';
-import type { compileAmbienceSoundAssets, resolveWorldAmbience } from '@ashfox/engine-core';
+import type {
+  compileAmbienceSoundAssets,
+  resolveWorldAmbience,
+} from '@ashfox/engine-core/exports/regional';
 import type { Artifact, FileRecord } from '../../bundle/contract';
 interface RuntimeAssetBase {
   readonly id: string;

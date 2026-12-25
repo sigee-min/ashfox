@@ -26,7 +26,7 @@ import {
 import type {
   DomainBuildExecutor,
   EntryWorkerTaskInput,
-  EntryWorkerTaskResult,
+  NonWorldWorkerTaskResult,
   TargetExportSpec,
 } from './workerCore';
 
@@ -163,7 +163,7 @@ const buildEntryTask = (
 };
 
 type CompleteReply = Exclude<
-  EntryWorkerTaskResult,
+  NonWorldWorkerTaskResult,
   { kind: 'build-world-sidecar' | 'build-sound' }
 >;
 type CompleteEntryReply = Extract<CompleteReply, { kind: 'build-entry' }>;

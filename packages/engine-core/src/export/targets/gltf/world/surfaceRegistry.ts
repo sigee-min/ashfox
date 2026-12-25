@@ -8,7 +8,6 @@ import {
   type SurfaceCatalog,
   type WorldSurface,
 } from '../../../../compiler/surface/surfaceLookup';
-export { surfaceOf };
 import { compareText } from '@ashfox/internal-contracts';
 import { layerMetadata, resolveLayer } from '../../../../compiler/surface/layer';
 import {
@@ -16,6 +15,7 @@ import {
   hasMasonryCapSurface,
   masonryCapTileId,
 } from '../../../../textures/surface/materials/shared';
+export { surfaceOf };
 
 import { MAX_SURFACE_TILE_PX } from '../../../../../../../packages/library/sdk/spec/surface';
 import type { TerrainTilePx } from '../../../../settings';
@@ -27,8 +27,6 @@ type Catalog = SurfaceCatalog & {
   };
 };
 type Surface = WorldSurface;
-export const trimSurfaceLayer = (world: Catalog, id: string) => sourceTable(world).index(id);
-
 const projectMetadata = (records: readonly Surface[], indices: ReadonlyMap<string, number>) => {
   const layers = Object.freeze(
     records.map((record) => Object.freeze(layerMetadata(record, indices))),

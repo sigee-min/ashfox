@@ -21,7 +21,7 @@ import {
 import { surface } from '../world/surfaceSchema';
 import { PROFILE_LAYERS, PROFILE_ROLES, SURFACE_SLOTS, HANGING_FORMS } from './interiorDef';
 
-export const MAX_WALL_GAP = 2;
+const MAX_WALL_GAP = 2;
 
 const optFlag = (doc: string) => opt(T_BOOL, doc);
 const choice = <const T extends readonly string[]>(values: T, doc: string) => opt(enm(values), doc);

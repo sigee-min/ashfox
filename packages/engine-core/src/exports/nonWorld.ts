@@ -12,18 +12,6 @@ export * from './workspaceCore';
 export * from './exportCore';
 export * from './domainsCore';
 export type { NonWorldExportProduct, NonWorldDirectoryCompilation } from '../export/directoryCore';
-export {
-  readWorldManifest,
-  worldChunkFile,
-  worldNpcFile,
-  type WorldManifestWire,
-  type WorldNpcFileKind,
-} from '../../../../packages/library/sdk/spec/worldManifest';
-export {
-  worldModelBindings,
-  type WorldModelBinding,
-  worldModelFiles,
-} from '../../../../packages/library/sdk/spec/lifeModels';
 export { standardFloraAssetPaths } from '../project/directory/worldFlora';
 
 export const compileNonWorldDirectory = (
