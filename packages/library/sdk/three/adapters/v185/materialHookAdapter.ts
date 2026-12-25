@@ -285,7 +285,18 @@ const DIRECT_CALL = /RE_Direct\s*\(\s*directLight\b[^;]*;/g;
 const DIR_SECTION =
   /#if\s*\(\s*NUM_DIR_LIGHTS\s*>\s*0\s*\)[\s\S]*?(?=#if\s*\(\s*NUM_RECT_AREA_LIGHTS\b)/g;
 const POINT_LOOP = /\bi\s*<\s*NUM_POINT_LIGHTS\b[\s\S]*?#pragma\s+unroll_loop_end/g;
-const POINT_GUARD = 'if ( directLight.visible ) ';
+// Only a completed shadow cube can show that a ray escaped a room through an opening.
+const POINT_GUARD = `
+#ifdef ASHFOX_LAMP_ROOMS
+  if ( directLight.visible && !ashfoxInLampRoom( UNROLLED_LOOP_INDEX ) ) {
+    #if defined( USE_SHADOWMAP ) && ( UNROLLED_LOOP_INDEX < NUM_POINT_LIGHT_SHADOWS ) && ( defined( SHADOWMAP_TYPE_PCF ) || defined( SHADOWMAP_TYPE_BASIC ) )
+      directLight.visible = receiveShadow && pointLightShadow.shadowIntensity >= 1.0;
+    #else
+      directLight.visible = false;
+    #endif
+  }
+#endif
+if ( directLight.visible ) `;
 
 // Keep the lighting include available to wetness and bake hooks. Only the sun
 // (first directional light or its cascades) receives relief. Capping radiance

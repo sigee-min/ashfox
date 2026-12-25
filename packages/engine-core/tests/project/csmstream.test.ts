@@ -24,9 +24,25 @@ export function run(arg: { worldState: any }) {
     warmScene.add(warmRoot);
     const warmBox = new THREE.Mesh(new THREE.BoxGeometry(), new THREE.MeshStandardMaterial());
     warmRoot.add(warmBox);
+    const pool = createWorldLighting(warmRoot, arg.worldState, { maxLights: 1, shadowLights: 0 });
+    expCam.position.set(0, 0, 5); expCam.lookAt(0, 0, 0);
     const warmAtmo = createAshfoxWorldAtmosphere(warmScene, renderer, { quality: 'mobile' });
     warmAtmo.attach(warmRoot, expCam); warmAtmo.setEnabled(true); warmAtmo.update(expCam, 0.1);
     renderer.render(warmScene, expCam);
+    // Keep the eye outside. Only the enclosure of the same lamp changes around the receiver.
+    const red = (wall: number) => {
+      const lamp = { ...arg.worldState.nightLights[0], position: [0, 0, 2], intensity: 80,
+        enclosure: { min: [-2, -2, wall], max: [2, 2, 3] } };
+      pool.setLights({ interiorLights: [lamp] });
+      warmAtmo.updateStill(expCam);
+      renderer.render(warmScene, expCam);
+      const pixel = new Uint8Array(4);
+      gl.readPixels(32, 24, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, pixel);
+      return pixel[0]!;
+    };
+    const outside = red(1), inside = red(-1);
+    ok(inside > outside, 'enclosed lamp leaked through wall: ' + [inside, outside]);
+    pool.dispose();
     warmAtmo.dispose(); warmBox.geometry.dispose(); warmBox.material.dispose();
   }
 

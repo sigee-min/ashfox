@@ -227,8 +227,8 @@ const residency = async (
     // From afar the finest tiles are hidden: they give way to what is held, the farthest first.
     stream.retarget([5000, 0], given.reach);
     stream.step((tile) => tile.z);
-    assert.ok(stream.hold(2 * tileBytes), 'hidden tiles keep room from what is held');
-    assert.ok(!stream.hold(3 * tileBytes), 'shown tiles gave way');
+    assert.ok(stream.hold(2 * tileBytes, 0), 'hidden tiles keep room from what is held');
+    assert.ok(!stream.hold(3 * tileBytes, 0), 'shown tiles gave way');
     assert.deepEqual(gone, ['0/0/1', '0/1/1']);
   }
   stream.dispose();
@@ -239,8 +239,33 @@ const residency = async (
   late.dispose();
   await new Promise((done) => setImmediate(done));
   assert.equal(uploads.length, gone.length, 'a load that ends after dispose is mounted');
-  if (!lost) assert.deepEqual(uploads, given.uploads, 'tiles take memory in another order');
-  else {
+  if (!lost) {
+    assert.deepEqual(uploads, given.uploads, 'tiles take memory in another order');
+    const near = createRegionalStream(index, host, given.budget);
+    await near.settle(() => 0);
+    near.retarget([given.eye[0]!, given.eye[1]!], given.reach);
+    near.step(() => 1);
+    await new Promise((done) => setImmediate(done));
+    near.step(() => 1);
+    const room = given.budget.residentBytes * 0.75 - header.roots.length * tileBytes;
+    assert.ok(!near.hold(room, 2), 'a farther room took the near ground');
+    assert.ok(near.hold(room, 0), 'a pending refinement must yield to the room');
+    await near.settle(() => 0);
+    assert.equal(near.stats().residentBytes, room + header.roots.length * tileBytes);
+    assert.equal(near.shown().length, header.roots.length);
+    near.free(room);
+    await near.settle(() => 0);
+    for (const side of [1, 0]) {
+      await near.settle((tile) => Math.abs(Math.floor(tile.x / 2) - side));
+      const fine = near.shown().filter((tile) => tile.level === 0);
+      assert.equal(fine.length, 4);
+      assert.ok(
+        fine.every((tile) => Math.floor(tile.x / 2) === side),
+        'far ground kept the slot',
+      );
+    }
+    near.dispose();
+  } else {
     // The other set of children gets the room that the set of the lost tile cannot use.
     const others = ['0/2/0', '0/3/0', '0/2/1', '0/3/1'].filter((key) => !uploads.includes(key));
     assert.deepEqual(others, [], `a lost tile keeps room from the others: ${uploads}`);

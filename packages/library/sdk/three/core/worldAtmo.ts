@@ -1916,7 +1916,7 @@ export function createAshfoxWorldAtmosphere(
       skyU.uTime.advance(delta);
       if (ownsWetness && delta > 0) wetness.update(delta);
       syncWetnessUniforms(wetnessUniforms, wetness);
-      if (worldRoot) getWorldLighting(worldRoot)?.update(camera, delta);
+      if (worldRoot) getWorldLighting(worldRoot)?.update(camera, delta, lampHazeUniforms);
       if (!camera) return took;
       resolveCameraWorldPosition(camera, skyFrame.cam);
       applySkyFrameUniforms(skyFrame, wetness.getState().rainIntensity, stageDaylight);

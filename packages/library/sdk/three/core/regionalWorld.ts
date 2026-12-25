@@ -524,6 +524,8 @@ class RegionalWorld {
     const box = this.boxScratch;
     box.min.set(tile.x * span, tile.minTick * 0.5 * bm, tile.z * span);
     box.max.set((tile.x + 1) * span, tile.maxTick * 0.5 * bm, (tile.z + 1) * span);
+    const { x, z } = this.eyePoint;
+    if (x >= box.min.x && x < box.max.x && z >= box.min.z && z < box.max.z) return 0;
     const away = box.distanceToPoint(this.eyePoint);
     box.applyMatrix4(this.root.matrixWorld);
     return this.viewed && !this.frustum.intersectsBox(box) ? away * 2 + side : away;
@@ -627,7 +629,7 @@ class RegionalWorld {
     if (this.disposed) return this.stats();
     this.lookFrom(target);
     this.stream.retarget(this.eye, REACH[this.quality]);
-    await this.stream.settle(this.rank);
+    await this.stream.settle(this.rank, () => this.furnish());
     while (!this.disposed) {
       this.furnish();
       const loading = this.interiors.loading();
@@ -637,7 +639,7 @@ class RegionalWorld {
     if (this.disposed) return this.stats();
     this.afterSwap();
     // A still of this view has its light only once the bricks of the shown tiles are in.
-    await this.stream.settle(this.rank);
+    await this.stream.settle(this.rank, () => this.furnish());
     if (this.disposed) return this.stats();
     this.afterSwap();
     this.actors.update(0, this.activeTime);
