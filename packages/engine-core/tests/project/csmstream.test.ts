@@ -42,6 +42,30 @@ export function run(arg: { worldState: any }) {
     };
     const outside = red(1), inside = red(-1);
     ok(inside > outside, 'enclosed lamp leaked through wall: ' + [inside, outside]);
+    const room = { id: 'hall', clear: [-32,-32,-32,32,32,48], occluders: [] };
+    const window = { outward: [0,0,1], rect: [-16,-16,48,16,16,64], beyond: 'exterior',
+      blockers: [], transmits: true, clearArea: 1024 };
+    const measure = (openings, upper = [], on = false) => {
+      const interior = { origin: [0,0,0], rooms: [{ ...room, openings }, ...upper] };
+      pool.rooms.setRooms([{ interior, matrix: new THREE.Matrix4() }], 1);
+      if (on) return red(-1);
+      pool.setLights({});
+      warmAtmo.updateStill(expCam);
+      renderer.render(warmScene, expCam);
+      const pixel = new Uint8Array(4);
+      gl.readPixels(32, 24, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, pixel);
+      return pixel[0];
+    };
+    const sealed = measure([]), lit = measure([], [], true);
+    const open = measure([window]);
+    const half = measure([{ ...window, blockers: [[0,-16,48,16,16,64]], clearArea: 512 }]);
+    ok(sealed === 0 && lit > 0 && open > half && half > 0, 'room light ' + [sealed,lit,open,half]);
+    const upper = [{ ...room, id: 'loft', clear: [-32,48,-32,32,96,48],
+      openings: [{ ...window, rect: [-16,48,48,16,80,64] }] }];
+    const stair = { ...window, kind: 'stair', outward: [0,1,0], beyond: 'loft', rect: [-16,32,0,16,48,32] };
+    const stairs = measure([stair], upper);
+    const cut = measure([{ ...stair, blockers: [[0,32,0,16,48,32]], clearArea: 512 }], upper);
+    ok(stairs > cut && cut > 0 && measure([], upper) === 0, 'stair light ' + [stairs,cut]);
     pool.dispose();
     warmAtmo.dispose(); warmBox.geometry.dispose(); warmBox.material.dispose();
   }

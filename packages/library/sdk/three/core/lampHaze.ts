@@ -1,6 +1,8 @@
 import * as THREE from 'three';
 
 export interface LampHazeUniforms {
+  readonly uAshfoxRooms: { value: THREE.DataTexture | null };
+  readonly uAshfoxRoomCell: { value: number };
   readonly uAshfoxLampFrame: { value: THREE.Matrix4 };
   readonly uAshfoxLampRooms: { value: Float32Array };
   readonly uAshfoxLampHazeParams: { value: THREE.Vector4 };
@@ -22,6 +24,8 @@ const LAMP_HAZE_CONFIG = Object.freeze({
 /** Allocates reusable lamp haze uniforms once per atmosphere instance (zero per-frame allocations). */
 export function createLampHazeUniforms(): LampHazeUniforms {
   return {
+    uAshfoxRooms: { value: null },
+    uAshfoxRoomCell: { value: 0 },
     uAshfoxLampFrame: { value: new THREE.Matrix4() },
     // An open box for scenes with point lights but no world pool. Three reads the first component.
     uAshfoxLampRooms: { value: new Float32Array(6) },

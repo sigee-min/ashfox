@@ -272,8 +272,7 @@ function replaceAnchor(
  * - CSM owns the `lights_fragment_begin` ShaderChunk expansion itself.
  * - Baked `_LIGHT_ST` binds through this adapter's `install()` chain at one anchor directly
  *   before `#include <lights_fragment_begin>` (`worldAtmo.ts` + `shaders/worldShadowBake.glsl`),
- *   so bounce tint applies to direct and indirect lights, and baked block irradiance adds
- *   albedo-weighted radiance to `reflectedLight.indirectDiffuse`.
+ *   so the tint modulates the material without adding light.
  */
 function patchCsmLightsChunkForPcss(chunk: string): string {
   if (chunk.includes('ASHFOX_CSM_PCSS')) return chunk;
@@ -288,7 +287,9 @@ const POINT_LOOP = /\bi\s*<\s*NUM_POINT_LIGHTS\b[\s\S]*?#pragma\s+unroll_loop_en
 // Only a completed shadow cube can show that a ray escaped a room through an opening.
 const POINT_GUARD = `
 #ifdef ASHFOX_LAMP_ROOMS
-  if ( directLight.visible && !ashfoxInLampRoom( UNROLLED_LOOP_INDEX ) ) {
+  if ( ashfoxRoom != 0 ) {
+    directLight.visible = directLight.visible && (ashfoxLampMask & (1u << UNROLLED_LOOP_INDEX)) != 0u;
+  } else if ( directLight.visible && !ashfoxInLampRoom( UNROLLED_LOOP_INDEX ) ) {
     #if defined( USE_SHADOWMAP ) && ( UNROLLED_LOOP_INDEX < NUM_POINT_LIGHT_SHADOWS ) && ( defined( SHADOWMAP_TYPE_PCF ) || defined( SHADOWMAP_TYPE_BASIC ) )
       directLight.visible = receiveShadow && pointLightShadow.shadowIntensity >= 1.0;
     #else
@@ -310,6 +311,9 @@ function patchTerrainSun(chunk: string, sites: number): string {
       sites,
       'terrain sun',
       (call) => `{
+#ifdef ASHFOX_ROOM_LIGHT
+  if (!ashfoxSunVisible) directLight.color = vec3(0.0);
+#endif
 #if defined(ASHFOX_POM_SHADOW_STEPS) && ASHFOX_POM_SHADOW_STEPS > 0
   if (dot(directLight.direction, directionalLights[0].direction) > 0.99999) {
     directLight.color = min(directLight.color, directionalLights[0].color * ashfoxSunTransmission);

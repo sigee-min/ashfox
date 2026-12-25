@@ -207,7 +207,7 @@ const createReports = () => {
  */
 const createStanding = (header: RegionalHeader, { draw }: RegionalInteriorsDeps) => {
   let furnished = '';
-  return (ready: readonly Near[]): void => {
+  return (ready: readonly Near[]) => {
     const stated = ready
       .map(({ at }) => at.id)
       .sort()
@@ -215,6 +215,7 @@ const createStanding = (header: RegionalHeader, { draw }: RegionalInteriorsDeps)
     if (stated === furnished) return;
     furnished = stated;
     draw.furnish(spotsOf(header, ready), new Set(ready.map(({ at }) => at.id)));
+    return ready.map(({ at }) => at);
   };
 };
 
@@ -288,12 +289,12 @@ export const createRegionalInteriors = (header: RegionalHeader, deps: RegionalIn
 
   return {
     /** Follows the eye, in the frame of the world root; failures join `events`. */
-    update(ground: RegionalShown, eye: THREE.Vector3, events: AshfoxTileEvent[]): void {
+    update(ground: RegionalShown, eye: THREE.Vector3, events: AshfoxTileEvent[]) {
       const near = nearOf(ground, eye);
       giveWay(near);
       for (const room of near) take(room, near, events);
       if (reports.issues.size) releaseUnused(near);
-      stand(near.filter(({ at }) => rooms.has(at.id) && held.arrived(at.archetype)));
+      return stand(near.filter(({ at }) => rooms.has(at.id) && held.arrived(at.archetype)));
     },
     /** Resolves once what is loading has arrived; `null` when nothing is. */
     loading: held.loading,

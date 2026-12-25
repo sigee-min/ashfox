@@ -653,7 +653,19 @@ class RegionalWorld {
       const key = regionalTileKey(tile.level, tile.x, tile.z);
       return { tile, placements: this.stream.mountedOf(key)!.placements };
     });
-    this.interiors.update(ground, this.eyePoint, this.events);
+    const standing = this.interiors.update(ground, this.eyePoint, this.events);
+    if (!standing) return;
+    const { header } = this.source.index;
+    const bm = header.blockMeters;
+    this.lighting.rooms.setRooms(
+      standing.map((at) => ({
+        interior: header.archetypes[at.archetype]!.interior!,
+        matrix: regionalPlacementMatrix(header, { pivot: [0, 0] }, at, new THREE.Matrix4()).scale(
+          new THREE.Vector3(bm, bm, bm),
+        ),
+      })),
+      bm,
+    );
   }
 
   private stats(): RegionalStreamStats {
