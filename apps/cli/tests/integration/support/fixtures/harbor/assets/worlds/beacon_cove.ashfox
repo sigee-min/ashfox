@@ -16,7 +16,7 @@ world beacon_cove {
   zone station { on = ground; walk_width = 2; walk_surface = colony.track; scale = medium; density = colony.station; loops = 0; size = (156b, 112b); at = (0b, -8b); frame = terrain; }
   plaza deck { in = station; size = (13b, 9b); at = (24b, -10b); frame = terrain; tolerance = 8b; style = colony.apron; }
   plaza west_dock { in = station; size = (7b, 7b); at = (-30b, 15b); frame = terrain; tolerance = 8b; style = colony.pad; }
-  plaza east_dock { in = station; size = (7b, 7b); at = (28b, 15b); frame = terrain; tolerance = 8b; style = colony.terminal; }
+  plaza east_dock { in = station; size = (9b, 7b); at = (28b, 15b); frame = terrain; tolerance = 8b; style = colony.terminal; }
   plaza lookout { in = station; size = (7b, 7b); at = (44b, 2b); frame = terrain; tolerance = 8b; style = colony.pad; }
   plaza yard { in = station; size = (15b, 11b); at = (-36b, -10b); frame = terrain; tolerance = 8b; style = colony.loading; }
   plaza pan_end { in = station; size = (5b, 5b); at = (-70b, -10b); frame = terrain; tolerance = 8b; style = colony.pad; }
@@ -37,7 +37,6 @@ world beacon_cove {
   place beacon { in = station; use = colony.beacon; count = 1; front = lookout; }
 
   populate waiting { along = quay; use = colony.seat; count = 3; }
-  populate counter { along = quay; use = colony.kiosk; support = shore; count = 1; }
   populate moored { along = quay; use = colony.boat; spacing = 8b; support = water; }
   populate tanks { in = station; use = colony.tank; count = 8; }
   populate rakers { in = station; use = colony.raker; count = 6; }

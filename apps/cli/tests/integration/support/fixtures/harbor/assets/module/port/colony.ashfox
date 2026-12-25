@@ -60,6 +60,11 @@ module colony {
   export curve station { distance = [0b, 32b, 72b]; cover = [1, 0.92, 0.58]; between = linear; }
   export curve outskirts { distance = [0b, 48b]; cover = [0.3, 0.1]; between = linear; }
 
+  export edge shipments {
+    at = [curb]; side = both; density = 0.65; group = (2, 3); order = even; attach = ground; clear = 0b;
+    item crate { use = crate; weight = 2; }
+    item cylinder { use = tank; weight = 1; }
+  }
   export edge queue {
     at = [curb]; side = both; density = 1; order = even; attach = ground; clear = 0b;
     item bench { use = seat; weight = 1; }
@@ -109,8 +114,9 @@ module colony {
     item salt { use = heap; weight = 1; }
   }
   export square terminal {
-    field = deck;
+    field = deck; center = kiosk; bypass = 1b;
     ring rim { width = 1b; surface = track; edges = queue; opening = 3b; }
+    ring stalls { width = 1b; surface = deck; edges = shipments; opening = 3b; }
   }
   export square pad { field = deck; }
   export square apron {
@@ -126,6 +132,7 @@ module colony {
     setback = (1b, 3b); shore_limit = 0b; shore_wish = 2b; turn_cost = 6b; span = 24b;
     junction = deck; crossing = deck; stair = deck; bridge = track; threshold = deck;
     sidewalk { width = 1b; surface = deck; curb = track; rise = 0b; }
+    waterfront { surface = track; wall = track; coping = deck; reach = 8b; }
     edges = [signals, dock_lights, canisters, guard];
     lot_edge = salt_gardens;
     steps { landing = (4b, 8b); jag = 0b; bank = cliffs; }
@@ -179,6 +186,7 @@ module colony {
     plinth = 2b; foundation = cliffs; vines = [];
   }
 
+  export prop crate = "std/asset/furniture/spruce_crate";
   export prop seat = "std/asset/street/modern_bench";
   export prop panel = "../../models/dock_rail.ashfox";
   export prop planter = "../../models/salt_planter.ashfox";
