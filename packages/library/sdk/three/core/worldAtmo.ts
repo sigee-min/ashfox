@@ -344,11 +344,17 @@ function anchorCloudPrograms(
   );
 }
 
-const bindSkyMainCamTracker = (
-  sky: THREE.Mesh,
+const bindSkyCameras = (
+  { sky, envMaterial }: ReturnType<typeof createSkyDome>,
   scene: THREE.Scene,
   setCam: (cam: THREE.Camera) => void,
 ): void => {
+  // Share the atmosphere, but keep the probe's cloud rays independent of the live viewer.
+  const probeEye = new THREE.Vector3();
+  envMaterial.uniforms = { ...envMaterial.uniforms, uCloudCamPos: uVal(probeEye) };
+  envMaterial.onBeforeRender = (_renderer, _scene, camera) => {
+    camera.getWorldPosition(probeEye);
+  };
   sky.onAfterRender = (r, s, c) => {
     if (s === scene && r.getRenderTarget() === null) setCam(c);
   };
@@ -1465,7 +1471,7 @@ export function createAshfoxWorldAtmosphere(
   const dome = createSkyDome(skyU, tuning.skyRadius, (drawing) => skyLut.ensureBaked(drawing));
   const { sky, material: skyMat, envMaterial: envSkyMat } = dome;
   let lastMainCam: THREE.Camera | null = null;
-  bindSkyMainCamTracker(sky, scene, (cam) => (lastMainCam = cam));
+  bindSkyCameras(dome, scene, (cam) => (lastMainCam = cam));
   skyVisibleRef = sky;
   const skyFrame = createSkyFrame(sky, cloudVolumeUniforms, lampHazeUniforms, aerial);
   const hemi = new THREE.HemisphereLight('#bcd6f5', tuning.hemiGroundCoolHex, tuning.hemiDayBase);
