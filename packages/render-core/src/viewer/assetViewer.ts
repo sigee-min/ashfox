@@ -244,10 +244,10 @@ export class AssetViewer {
     camera.updateMatrix();
     this.idleTime = camera.matrix.equals(this.lastView) ? this.idleTime + Math.min(delta, 0.05) : 0;
     this.lastView.copy(camera.matrix);
-    // Let the post transition finish, then redraw live water, clouds and fire
-    // at most four times per second. Input and explicit draws remain immediate.
+    // After the post transition, animate the full graph at 20 Hz (every third
+    // 60 Hz refresh). Allow 1 ms of rAF jitter so a short tick costs no frame.
     this.deferredTime += delta;
-    if (this.idleTime > 0.3 && this.deferredTime < 0.25) return false;
+    if (this.idleTime > 0.3 && this.deferredTime + 0.001 < 1 / 20) return false;
     const elapsed = this.deferredTime;
     this.deferredTime = 0;
     return elapsed;
