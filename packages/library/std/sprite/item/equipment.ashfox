@@ -1,6 +1,7 @@
 ashfox 1
 module equipment {
   import "std/sprite/ui/badges" as badges;
+
   export resource plate_steel : material {
     ramp { mode = auto; base = #8b9bad; preset = metal; }
   }
@@ -25,12 +26,15 @@ module equipment {
 
   export resource heater_shield : mask {
     size = (96px, 104px);
-    badge shield_shape { variant = badges.shield_shape.variant; at = (badges.shield_shape.cx, badges.shield_shape.cy); rx = badges.shield_shape.rx; ry = badges.shield_shape.ry; }
+    polygon plate { points = badges.shield.contour; }
   }
 
   export resource crest_shield : mask {
     size = (96px, 104px);
-    badge crest_shape { variant = badges.crest_shape.variant; at = (badges.crest_shape.cx, badges.crest_shape.cy); rx = badges.crest_shape.rx; ry = badges.crest_shape.ry; }
+    polygon plate { points = badges.shield.contour; }
+    polygon peak { points = [(30px, 8px), (48px, 4px), (66px, 8px), (48px, 14px)]; }
+    ellipse left_notch { mode = subtract; at = (9px, 23px); rx = 9px; ry = 10px; }
+    ellipse right_notch { mode = subtract; at = (87px, 23px); rx = 9px; ry = 10px; }
   }
 
   export resource helm_dome : mask {

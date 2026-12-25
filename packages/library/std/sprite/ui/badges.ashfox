@@ -1,61 +1,42 @@
 ashfox 1
 module badges {
-  export design lozenge {
-    variant: string = "diamond";
-    cx: number = 24;
-    cy: number = 24;
-    rx: number = 20;
-    ry: number = 22;
+  export design shield {
+    contour = [
+      (9.36px, 8px), (86.64px, 8px), (86.27px, 14px),
+      (85.84px, 20px), (85.29px, 26px), (84.57px, 32px),
+      (83.61px, 38px), (82.35px, 44px), (80.74px, 50px),
+      (78.71px, 56px), (76.22px, 62px), (73.19px, 68px),
+      (69.57px, 74px), (65.3px, 80px), (60.32px, 86px),
+      (54.57px, 92px), (48px, 98px), (41.43px, 92px),
+      (35.68px, 86px), (30.7px, 80px), (26.43px, 74px),
+      (22.81px, 68px), (19.78px, 62px), (17.29px, 56px),
+      (15.26px, 50px), (13.65px, 44px), (12.39px, 38px),
+      (11.43px, 32px), (10.71px, 26px), (10.16px, 20px),
+      (9.73px, 14px)
+    ];
   }
-  export design shield_shape {
-    variant: string = "shield";
-    cx: number = 48;
-    cy: number = 52;
-    rx: number = 42;
-    ry: number = 48;
+
+  export resource bezel : mask {
+    size = (40px, 40px);
+    circle rim { at = (20px, 20px); radius = 20px; }
+    circle socket { mode = subtract; at = (20px, 20px); radius = 13px; }
   }
-  export design crest_shape {
-    variant: string = "crest";
-    cx: number = 48;
-    cy: number = 52;
-    rx: number = 42;
-    ry: number = 48;
-  }
-  export design drop_shape {
-    variant: string = "drop";
-    cx: number = 16;
-    cy: number = 16;
-    rx: number = 12;
-    ry: number = 14;
-  }
-  export design damage_digit {
-    variant: string = "glyph";
-    cx: number = 16;
-    cy: number = 20;
-    rx: number = 12;
-    ry: number = 16;
-    stroke: number = 3.2;
-  }
-  export design pin {
-    variant: string = "diamond";
-    cx: number = 16;
-    cy: number = 16;
-    rx: number = 13;
-    ry: number = 14;
-  }
-  export design chev {
-    variant: string = "chevron";
-    cx: number = 16;
-    cy: number = 12;
-    rx: number = 12;
-    ry: number = 8;
-    stroke: number = 3;
-  }
-  export design speech_heart {
-    variant: string = "heart";
-    cx: number = 16;
-    cy: number = 16;
-    rx: number = 12;
-    ry: number = 12;
+
+  export resource glint : mask {
+    size = (9px, 9px);
+    patch spark {
+      at = (0px, 0px);
+      rows = [
+        "....0....",
+        "....0....",
+        "...000...",
+        "..00000..",
+        "000000000",
+        "..00000..",
+        "...000...",
+        "....0....",
+        "....0...."
+      ];
+    }
   }
 }

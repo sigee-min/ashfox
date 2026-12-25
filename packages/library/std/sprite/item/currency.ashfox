@@ -1,6 +1,5 @@
 ashfox 1
 module currency {
-  import "std/sprite/ui/badges" as badges;
   export resource gold_coin : material {
     ramp { mode = auto; base = #eab63e; preset = warm; }
   }
@@ -30,7 +29,7 @@ module currency {
 
   export resource gem_lozenge : mask {
     size = (48px, 48px);
-    badge lozenge { variant = badges.lozenge.variant; at = (badges.lozenge.cx, badges.lozenge.cy); rx = badges.lozenge.rx; ry = badges.lozenge.ry; }
+    polygon lozenge { points = [(24px, 3px), (43px, 24px), (24px, 45px), (5px, 24px)]; }
   }
 
   export resource star_token : mask {

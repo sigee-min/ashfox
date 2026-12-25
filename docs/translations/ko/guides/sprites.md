@@ -14,7 +14,7 @@
 
 ## OKLCH 램프, 도형, 패턴, 아웃라인
 
-- **직접 SDF 도형과 `part`**: 4×4 슈퍼샘플링 `rect`(선택 `radius` 또는 `chamfer`), `ellipse`, `circle`, `capsule`, `polygon`, `line`, `blade`, `arc`, `ring`, `star`, `bezier`, `badge` 도형 블록이나 재사용 합성 `part` 마스크로 실루엣을 구성하고 `flat`, `round`, `bevel`, `cylinder`, `facet` 명암을 적용하고, 선택 `finish`(예: `std/sprite/finish`의 `metal`, `blade`, `glass`, `gem`, `emboss`, `gold`, `panel`)를 더합니다.
+- **직접 SDF 도형과 `part`**: 4×4 슈퍼샘플링 `rect`(선택 `radius` 또는 `chamfer`), `ellipse`, `circle`, `capsule`, `polygon`, `line`, `blade`, `arc`, `ring`, `star`, `bezier`, `patch` 도형 블록이나 재사용 합성 `part` 마스크로 실루엣을 구성하고 `flat`, `round`, `bevel`, `cylinder`, `facet` 명암을 적용하고, 선택 `finish`(예: `std/sprite/finish`의 `metal`, `blade`, `glass`, `gem`, `emboss`, `gold`, `panel`)를 더합니다.
 - **내부 클리핑 (`clip_to`)**: 앞서 그린 레이어의 실루엣 안에 액체, 문장 무늬, 미니맵 경로 등을 그릴 수 있습니다. 필요하면 `inset`으로 클리핑 경계를 조절하세요.
 - **OKLCH 램프**: `ramp { mode = auto; base = #...; preset = ...; }`는 10개 프리셋(`warm`, `cool`, `metal`, `gem`, `wood`, `stone`, `organic`, `cloth`, `emissive`, `vivid`)을 사용해 기본색은 그대로 유지하면서 하이라이트는 따뜻하게, 그림자는 차갑게 색조가 연속적으로 변하는 램프를 자동으로 만듭니다.
 - **`sel_out` & `inner_rim`**: `outline` 레이어가 검은 단색 테두리 대신 거리장에 기반한 부드러운 선택적 외곽선(`strength = 1..3`)과 왼쪽 위 안쪽 가장자리의 은은한 하이라이트를 그립니다.

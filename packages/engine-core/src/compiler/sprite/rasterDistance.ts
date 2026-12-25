@@ -2,7 +2,6 @@ import { clamp01, smoothstep01 } from '@ashfox/internal-contracts';
 import { MAX_PART_SCALE, type MirrorMode, type Point } from '../../project/sprite/contract';
 import type { ShapeSpec } from '../../textures/shape/contract';
 import { withClipField, type SdfSample } from '../../textures/shape/sdf';
-import { badgeHalfExtents } from '../../textures/shape/sdfBadge';
 import {
   clampBounds,
   clearRect,
@@ -14,7 +13,6 @@ import {
 import { SDF_EDGE_BAND } from './contract';
 
 const COVERAGE_SLOPE = 4;
-const RETAINED_SDF_CUTOFF = 0.5 / COVERAGE_SLOPE;
 const GRADIENT_PROBE_OFFSET = 0.5;
 const CLIP_FIELD_MARGIN = Math.ceil(GRADIENT_PROBE_OFFSET * MAX_PART_SCALE) + 1;
 export const CONTACT_SHADOW_BAND = 3;
@@ -120,9 +118,15 @@ const rawShapeBounds = (shape: ShapeSpec, w: number, h: number): Bounds => {
     const pad = (shape.rotation ? Math.max(shape.rx, shape.ry) : 0) + 3;
     return centered(shape.cx, shape.cy, shape.rx + pad, shape.ry + pad);
   }
-  if (shape.kind === 'badge') {
-    const [rx, ry] = badgeHalfExtents(shape, RETAINED_SDF_CUTOFF);
-    return centered(shape.cx, shape.cy, rx + 2, ry + 2);
+  if (shape.kind === 'patch') {
+    return rawBox(
+      shape.x,
+      shape.y,
+      shape.x + shape.cells[0]!.length,
+      shape.y + shape.cells.length,
+      w,
+      h,
+    );
   }
   if (shape.kind === 'ring' || shape.kind === 'arc') {
     const r = shape.radius + shape.thickness * 0.5 + 3;

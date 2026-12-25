@@ -23,11 +23,11 @@
 | 레이어                                                                                                 | 필드                                                                                                                                                | 의미                                                                                                  |
 | ------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------- |
 | `fill name`                                                                                            | `material`, `pattern`, 선택 `grain`, `alpha`                                                                                                        | 전체 캔버스를 심리스 래핑 패턴으로 채움 (`tile` 용도)                                                 |
-| `rect`/`ellipse`/`circle`/`capsule`/`polygon`/`line`/`blade`/`arc`/`ring`/`star`/`bezier`/`badge name` | 도형 필드(`radius`, `from`/`to`, `rx`/`ry`), `material`, `shade`, 선택 `grain`, `mirror`, `pattern`, `clip`, `clip_to`, `inset`, `feather`, `alpha` | 4×4 슈퍼샘플링 해석적 SDF 도형을 직접 선언해 래스터화                                                 |
+| `rect`/`ellipse`/`circle`/`capsule`/`polygon`/`line`/`blade`/`arc`/`ring`/`star`/`bezier`/`patch name` | 도형 필드(`radius`, `from`/`to`, `rx`/`ry`), `material`, `shade`, 선택 `grain`, `mirror`, `pattern`, `clip`, `clip_to`, `inset`, `feather`, `alpha` | 4×4 슈퍼샘플링 해석적 SDF 도형을 직접 선언해 래스터화                                                 |
 | `part name`                                                                                            | `mask`, `material`, `at`, `shade`, 선택 `grain`, `mirror`, `pattern`, `clip_to`, `inset`, `alpha`                                                   | 재사용 합성 SDF 마스크 명암 처리                                                                      |
 | `pattern name`                                                                                         | `material`, `pattern`, 선택 `clip`, `clip_to`, `inset`, `alpha`                                                                                     | 2D 표면 패턴(`solid`, `gradient`, `blotch`, `stripe`, `brick`, `plank`, `voronoi`, `dither`, `crack`) |
 | `outline name`                                                                                         | `mode` (`sel_out`, `dark`), `strength` (`1..3`), `inner_rim`                                                                                        | 거리장 기반 부드러운 실루엣 아웃라인과 좌상단 내측 림 하이라이트                                      |
-| `erase name`                                                                                           | `shape` (`rect`, `ellipse`, `capsule`, `polygon`, `line`, `blade`, `arc`, `ring`, `star`, `bezier`, `badge`)                                        | 해석적 SDF로 내부 노치나 구멍 지우기                                                                  |
+| `erase name`                                                                                           | `shape` (`rect`, `ellipse`, `capsule`, `polygon`, `line`, `blade`, `arc`, `ring`, `star`, `bezier`, `patch`)                                        | 해석적 SDF로 내부 노치나 구멍 지우기                                                                  |
 
 도형과 패턴 레이어에서는 `clip`을 명시했든 기본값을 사용하든 `clip_to`가 우선합니다. `clip_to`가 없으면 `clip = canvas;`는 투명한 픽셀에도 칠할 수 있고, `clip = occupied;`는 현재 캔버스의 알파에 비례해 적용 범위를 조절합니다. 도형의 기본값은 `canvas`, 패턴의 기본값은 `occupied`입니다.
 
@@ -59,7 +59,9 @@
 
 ## 완전한 재사용 스프라이트
 
-공유 도형 매개변수는 `"std/sprite/ui/badges" as badges`로 가져옵니다. 마스크에서 `badge mark { variant = badges.pin.variant; at = (badges.pin.cx, badges.pin.cy); rx = badges.pin.rx; ry = badges.pin.ry; }`처럼 사용하세요. 크기 값은 직접 지정해도 됩니다. `damage_digit` 디자인은 틀을 제공하며 글자는 마스크에서 지정합니다.
+`patch mark { at = (2px, 3px); rows = [".0.", "010", ".0."]; }`처럼 마스크에 픽셀을 그립니다. 정수 좌표는 왼쪽 위 모서리입니다. 행 수와 각 행의 너비는 1~256이며 모든 행의 너비가 같아야 합니다. `.`은 투명하고 `0`부터 `9`까지는 팔레트 인덱스입니다. `index = 0;`을 지정하면 해당 셀만 선택하며 생략하면 모든 불투명 셀을 선택합니다. 색상은 레이어의 재질로 정합니다.
+
+`import "std/sprite/ui/badges" as badges;`로 가져온 뒤 `part`에서 `mask = badges.bezel;`로 속이 빈 테두리를 사용하세요. `std/sprite/ui/damage_font`를 `font`로 가져오면 `font.digit_7` 등의 마스크를 사용할 수 있습니다. `font.metrics.baseline`은 위에서 기준선까지의 거리이고 `font.metrics.advance`는 다음 글자까지의 가로 거리입니다. 단위는 픽셀입니다.
 
 `badge.ashfox`로 저장하세요:
 

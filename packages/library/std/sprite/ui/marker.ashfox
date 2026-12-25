@@ -1,6 +1,5 @@
 ashfox 1
 module marker {
-  import "std/sprite/ui/badges" as badges;
   export resource quest_gold : material {
     ramp { mode = auto; base = #e8b642; preset = warm; }
   }
@@ -19,11 +18,11 @@ module marker {
 
   export resource diamond_pin : mask {
     size = (32px, 32px);
-    badge pin { variant = badges.pin.variant; at = (badges.pin.cx, badges.pin.cy); rx = badges.pin.rx; ry = badges.pin.ry; }
+    polygon pin { points = [(16px, 2px), (29px, 16px), (16px, 30px), (3px, 16px)]; }
   }
 
   export resource chevron_down : mask {
     size = (32px, 24px);
-    badge chev { variant = badges.chev.variant; at = (badges.chev.cx, badges.chev.cy); rx = badges.chev.rx; ry = badges.chev.ry; stroke = badges.chev.stroke; }
+    polygon chev { points = [(3px, 9px), (7px, 5px), (16px, 12px), (25px, 5px), (29px, 9px), (16px, 20px)]; }
   }
 }

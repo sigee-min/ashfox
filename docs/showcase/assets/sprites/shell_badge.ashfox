@@ -1,5 +1,6 @@
 ashfox 1
 sprite shell_badge {
+  import "std/sprite/ui/badges" as badges;
   import "std/sprite/finish" as finishes;
   export resource tint_a : material { ramp { mode = auto; base = #7e4152; preset = organic; } }
   export resource tint_b : material { ramp { mode = auto; base = #cc7d62; preset = organic; } }
@@ -7,6 +8,7 @@ sprite shell_badge {
   export resource tint_d : material { ramp { mode = auto; base = #37586b; preset = metal; } }
   export resource tint_e : material { ramp { mode = auto; base = #e0d9c6; preset = warm; } }
 
+  export resource gleam : material { ramp { mode = auto; base = #fffefa; preset = warm; } }
   profile = icon;
   canvas = (128px, 128px);
   preview inspect { sheet = inspect; }
@@ -106,13 +108,17 @@ sprite shell_badge {
     from = (64px, 92px); to = (106.6px, 59.56px); radius = 2.4px;
     material = tint_c; shade { form = flat; }
   }
-  ellipse setting {
-    at = (64px, 92px); rx = 20px; ry = 20px;
+  part setting {
+    mask = badges.bezel; at = (44px, 72px);
     material = tint_d; shade { form = round; finish = finishes.emboss; bevel_width = 3px; light = top_left; contrast = 2; specular = 1; }
   }
   ellipse pearl {
     at = (64px, 92px); rx = 14px; ry = 14px;
     material = tint_e; shade { form = round; light = top_left; contrast = 2; specular = 1; }
+  }
+  part highlight {
+    mask = badges.glint; at = (54px, 82px);
+    material = gleam; shade { form = flat; }
   }
   outline edge { mode = sel_out; strength = 2; inner_rim = false; }
 }

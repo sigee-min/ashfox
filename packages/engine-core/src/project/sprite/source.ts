@@ -240,6 +240,9 @@ const lowerAssign = (
   }
   record[stmt.path] = exprToValue(stmt.value, file, PIXEL_KEYS.has(stmt.path));
   noteSourceSpan(record, stmt.path, file, stmt.span);
+  if (stmt.path === 'rows' && (stmt.value.kind === 'list' || stmt.value.kind === 'tuple')) {
+    stmt.value.elements.forEach((row, i) => noteSourceSpan(record, 'rows/' + i, file, row.span));
+  }
 };
 
 const lowerBlock = (
@@ -347,7 +350,7 @@ const addShapeLayer = (
     failSyntax(file, stmt.span, 'declaration-owned layer id and op', 'id/op');
   }
   const shapeKeys = new Set(SHAPE_KEYS_BY_KIND[stmt.blockKind] ?? []);
-  const shapeInput: Record<string, unknown> = {};
+  const shapeInput: Record<string, unknown> = copySourceSpans(body, {});
   const layerBody: Record<string, unknown> = {};
   for (const [k, v] of Object.entries(body)) {
     if (shapeKeys.has(k)) shapeInput[k] = v;

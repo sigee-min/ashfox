@@ -24,7 +24,9 @@ const STD = 'std/sprite/finish';
 const std = { path: virtualLibraryLogicalPath(STD), source: loadStdLibsCached().get(STD)! };
 const cache = createSpriteWorkspaceCache();
 const build = (profile: string, layers: string, edited: Partial<typeof packs> = {}) => {
-  const used = new Set([...layers.matchAll(/finish = (\w+)\./g)].map(([, alias]) => alias!));
+  const used = new Set(
+    [...layers.matchAll(/(?:finish|mask) = (\w+)\./g)].map(([, alias]) => alias!),
+  );
   const source = `ashfox 1 sprite sheet {
     ${[...used].map((a) => `import "${a === 'std' ? STD : `./${a}.ashfox`}" as ${a};`).join(' ')}
     export resource ink : material { ramp { mode = auto; base = #7f9bb8; preset = metal; } }
@@ -152,4 +154,30 @@ for (const [edited, finish, expected] of [
   const result = build('item', blade(finish), edited);
   assert.ok(!result.ok);
   assert.match(JSON.stringify(result.diagnostics[0]), expected);
+}
+
+const motif = `ashfox 1 module signs {
+  export resource seal : mask { size = (3px,3px);
+    patch face { at = (0px,0px); rows = ["012",
+      "1.1", "210"]; }
+    dot hole { at = (0px,2px); mode = subtract; }
+  }
+}`;
+const stamp =
+  'part mark { mask = kiln.seal; at = (61px,61px); material = ink; shade { form = flat; } }';
+const seal = pixels('icon', stamp, { kiln: motif });
+const renamed = stamp.replace('kiln.seal', 'frost.coin');
+assert.deepEqual(seal, pixels('icon', renamed, { frost: motif.replace('seal', 'coin') }));
+const corner = (rgba: Uint8Array) => [
+  ...alphaOf(rgba).filter((_, i) => i >= 61 * 64 && i % 64 >= 61),
+];
+assert.deepEqual(corner(seal), [255, 255, 255, 255, 0, 255, 0, 255, 255]);
+const selected =
+  'patch mark { at = (61px,61px); index = 0; rows = ["012","1.1","210"]; material = ink; shade { form = flat; } }';
+assert.deepEqual(corner(pixels('icon', selected)), [255, 0, 0, 0, 0, 0, 0, 0, 255]);
+for (const row of ['11', '1?1']) {
+  const invalid = build('icon', stamp, { kiln: motif.replace('1.1', row) });
+  assert.ok(!invalid.ok);
+  assert.equal(invalid.diagnostics[0]?.file, 'assets/kiln.ashfox');
+  assert.equal(invalid.diagnostics[0]?.span?.start.line, 4);
 }
