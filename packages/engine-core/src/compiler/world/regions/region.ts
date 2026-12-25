@@ -194,6 +194,33 @@ const anchor = (s: CatchmentSummary, gx: number, gz: number): [number, number] =
   ];
 };
 
+/**
+ * Whether cells `a` to `b` of one axis, `half` wide to each side, all lie off a buffer `size`
+ * across: such a segment stamps nothing and is not walked.
+ */
+const misses = (a: number, b: number, half: number, size: number): boolean =>
+  Math.max(a, b) < -half || Math.min(a, b) >= size + half;
+
+/** Takes the cells within `half` of `(x, z)` down to `level`, the larger flow winning a tie. */
+const stampSquare = (
+  buffer: StreamBuffer,
+  x: number,
+  z: number,
+  half: number,
+  level: number,
+  flowM2: number,
+): void => {
+  for (let bz = Math.max(0, z - half); bz <= Math.min(buffer.size - 1, z + half); bz += 1) {
+    for (let bx = Math.max(0, x - half); bx <= Math.min(buffer.size - 1, x + half); bx += 1) {
+      const i = bz * buffer.size + bx;
+      if (level < buffer.level[i]! || (level === buffer.level[i]! && flowM2 > buffer.flow[i]!)) {
+        buffer.level[i] = level;
+        buffer.flow[i] = flowM2;
+      }
+    }
+  }
+};
+
 export const stampLine = (
   buffer: StreamBuffer,
   from: readonly [number, number, number],
@@ -215,19 +242,12 @@ export const stampLine = (
     z0 < z1 ? 1 : -1,
     Math.floor(streamHalfWidth(flowM2) / stride),
   ];
+  if (misses(x0, x1, hw, buffer.size) || misses(z0, z1, hw, buffer.size)) return;
   const total = dx + dz;
   let [x, z, err, step] = [x0, z0, dx - dz, 0];
   while (true) {
     const lv = total > 0 ? l0 - Math.floor(((l0 - l1) * step) / total) : l1;
-    for (let bz = Math.max(0, z - hw); bz <= Math.min(buffer.size - 1, z + hw); bz += 1) {
-      for (let bx = Math.max(0, x - hw); bx <= Math.min(buffer.size - 1, x + hw); bx += 1) {
-        const i = bz * buffer.size + bx;
-        if (lv < buffer.level[i]! || (lv === buffer.level[i]! && flowM2 > buffer.flow[i]!)) {
-          buffer.level[i] = lv;
-          buffer.flow[i] = flowM2;
-        }
-      }
-    }
+    stampSquare(buffer, x, z, hw, lv, flowM2);
     if (x === x1 && z === z1) break;
     const e2 = err * 2;
     if (e2 > -dz && (e2 >= dx || dx >= dz)) {

@@ -5,7 +5,7 @@ import path from 'node:path';
 import type { AshfoxSettingsOverride } from '@ashfox/engine-core';
 import type { RegionalScene } from '../../../../../packages/library/sdk/spec/regionalIndex';
 import { prepareObservation, sealObservation } from '../../../src/observe/prepare';
-import { CLI_BIN, commandOutput } from './observecheck';
+import { CLI_BIN, commandOutput, runCliAsync } from './observecheck';
 
 // Nothing here reads a pixel: the views state no size and the world covers little, so that the
 // builds of these tests spend their time on the bounds and not on the ground around them.
@@ -73,7 +73,33 @@ export const createWaterFixture = (temp: string) => {
     ) as RegionalScene;
     return { directory, generation, water: scene.water };
   };
-  return { waterSourcePath, writeWaterCfg, buildWater, readWaterOut };
+  return { waterSourcePath, waterCfgPath, writeWaterCfg, buildWater, readWaterOut };
+};
+
+/**
+ * Water builds under `temp`, each with its own directory and CLI process, so that they run at once;
+ * `commandOutput` runs one command after another.
+ */
+export const waterBuilds = (temp: string) => {
+  const run = async (
+    args: readonly string[],
+    settings?: Record<string, unknown>,
+    env: Record<string, string> = {},
+  ) => {
+    const made = createWaterFixture(fs.mkdtempSync(path.join(temp, 'build-')));
+    made.writeWaterCfg(settings);
+    const res = await runCliAsync(['build', made.waterCfgPath, '--json', ...args], {
+      env: { ...process.env, ...env },
+    });
+    const report = JSON.parse(String(res.stdout));
+    return { status: res.status, report, read: () => made.readWaterOut(report) };
+  };
+  const built = async (...request: Parameters<typeof run>) => {
+    const res = await run(...request);
+    assert.equal(res.status, 0, JSON.stringify(res.report));
+    return res.read();
+  };
+  return { run, built };
 };
 
 interface ObservationParityCase {
