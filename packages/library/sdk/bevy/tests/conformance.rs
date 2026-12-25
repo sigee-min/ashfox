@@ -177,7 +177,8 @@ fn client_gltf_label_helper_and_exit_cleanup() {
             if planned {
                 let plan =
                     plan_world_look_from_json(k(x), b"{}", None, Default::default()).unwrap();
-                a.world_mut().resource_mut::<AshfoxLookRegistry>().set(plan);
+                let w = a.world_mut();
+                w.resource_mut::<AshfoxLookRegistry>().set(plan).unwrap();
             }
             sp(a, x);
         }

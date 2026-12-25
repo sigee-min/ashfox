@@ -185,6 +185,9 @@ pub enum LookError {
     /// A standalone source has no usable bounds for its required room.
     #[error("light '{0}' requires a valid enclosure to resolve its room")]
     UnresolvedRoom(String),
+    /// A light cannot be represented in rendering precision.
+    #[error("light '{0}' has non-finite rendering parameters")]
+    NonFiniteLight(String),
     /// Strict JSON decode or closed-schema violation.
     #[error("invalid look JSON schema: {0}")]
     InvalidJson(#[from] serde_json::Error),
@@ -1080,6 +1083,18 @@ struct SealedRoom {
 
 fn sealed_rooms(lights: &[LookLightPlan]) -> Result<Vec<SealedRoom>, LookError> {
     use std::f32::consts::PI;
+    let power =
+        |l: &LookLightPlan| Vec3::from_array(l.color_linear) * (l.intensity_lumens / (4. * PI));
+    for lamp in lights {
+        if !Vec3::from_array(lamp.position).is_finite()
+            || !lamp.range_m.is_finite()
+            || !lamp.intensity_lumens.is_finite()
+            || !power(lamp).is_finite()
+            || !lamp.flicker.is_finite()
+        {
+            return Err(LookError::NonFiniteLight(lamp.id.clone()));
+        }
+    }
     let mut rooms = Vec::new();
     for (index, lamp) in lights.iter().enumerate() {
         let Some(b) = lamp.enclosure else { continue };
@@ -1102,7 +1117,7 @@ fn sealed_rooms(lights: &[LookLightPlan]) -> Result<Vec<SealedRoom>, LookError> 
         let (mut gain, mut illuminance) = surfaces.diffuse(flux);
         for l in lights[index..].iter().filter(|l| l.enclosure == Some(b)) {
             if l.intensity_lumens > 0. && l.range_m > 0. {
-                let power = Vec3::from_array(l.color_linear) * (l.intensity_lumens / (4. * PI));
+                let power = power(l);
                 flux += power * (4. * PI);
                 lamps.extend([
                     Vec3::from_array(l.position).extend(l.range_m),
@@ -1164,7 +1179,6 @@ pub struct AshfoxLookPlan {
     pub sky_reflection: [[f32; 3]; 2],
     /// Resolved local point lights for the active stage schedule.
     pub lights: Vec<LookLightPlan>,
-    sealed_rooms: Vec<SealedRoom>,
     /// Active point-light budget from `LOOK_QUALITY_TIERS` (`spec/look.ts`).
     pub max_point_lights: usize,
     /// Shadow-casting point-light budget from `LOOK_QUALITY_TIERS` (`spec/look.ts`).
@@ -1181,32 +1195,33 @@ pub struct AshfoxLookPlan {
 #[derive(Resource, Default)]
 pub struct AshfoxLookRegistry {
     next_revision: u64,
-    plans: HashMap<AssetKey, AshfoxLookPlan>,
+    plans: HashMap<AssetKey, (AshfoxLookPlan, Vec<SealedRoom>)>,
 }
 
 impl AshfoxLookRegistry {
     /// Inserts or updates a plan, bumping its monotonic revision for change-only binding.
-    pub fn set(&mut self, mut plan: AshfoxLookPlan) -> u64 {
+    /// Invalid lights leave the registered plan and revision unchanged.
+    pub fn set(&mut self, mut plan: AshfoxLookPlan) -> Result<u64, LookError> {
+        let rooms = sealed_rooms(&plan.lights)?;
         self.next_revision = self.next_revision.wrapping_add(1).max(1);
         plan.revision = self.next_revision;
-        let rev = plan.revision;
-        self.plans.insert(plan.source_key.clone(), plan);
-        rev
+        self.plans.insert(plan.source_key.clone(), (plan, rooms));
+        Ok(self.next_revision)
     }
 
     /// Returns the active plan for `key`, if registered.
     pub fn get(&self, key: &AssetKey) -> Option<&AshfoxLookPlan> {
-        self.plans.get(key)
+        self.plans.get(key).map(|(plan, _)| plan)
     }
 
     /// Iterates over all active registered look plans.
     pub fn values(&self) -> impl Iterator<Item = &AshfoxLookPlan> {
-        self.plans.values()
+        self.plans.values().map(|(plan, _)| plan)
     }
 
     /// Removes a plan for `key`, returning it if present.
     pub fn remove(&mut self, key: &AssetKey) -> Option<AshfoxLookPlan> {
-        self.plans.remove(key)
+        self.plans.remove(key).map(|(plan, _)| plan)
     }
 }
 
@@ -1835,6 +1850,7 @@ fn build_plan(
         }
     }
 
+    sealed_rooms(&lights)?;
     Ok(AshfoxLookPlan {
         source_key,
         revision: 0,
@@ -1883,7 +1899,6 @@ fn build_plan(
         grade: inputs.grade,
         sky_reflection: [[0.0, 0.08, -1.0], [0.0, 1.0, 0.0]].map(|d| eval_physical_sky(d, &sky)),
         sky,
-        sealed_rooms: sealed_rooms(&lights)?,
         lights,
         max_point_lights: BALANCED_MAX_POINT_LIGHTS,
         shadowed_point_lights: BALANCED_SHADOWED_POINT_LIGHTS,
