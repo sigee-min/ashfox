@@ -14,6 +14,7 @@
  */
 import { endsFrom, straightCells, type Ground } from './growth';
 import { createPlaces, housesOf, spaced, type Claims, type Opening, type Places } from './places';
+import { seatSquare, sidesOf, squareFace, streetGround } from './squares';
 import {
   CARDINALS,
   RANK_ORDER,
@@ -171,30 +172,20 @@ const recount = (ctx: Ctx): void => {
   for (const { opened } of ctx.grown) take(ctx, opened);
   const main = ctx.paths.find((path) => path.rank === 'central') ?? ctx.paths[0];
   if (!main) return;
-  // A square fronts its houses as the main street does, without its bands.
-  const none = { curb: 0, shoulder: 0, sidewalk: 0, verge: 0 };
-  const face: StreetClass = { ...main.street, ...none, width: 1 };
-  for (const { id, bounds: b } of ctx.placed) {
-    const xs = Array.from({ length: b.maxX - b.minX + 1 }, (_, k) => b.minX + k);
-    const zs = Array.from({ length: b.maxZ - b.minZ + 1 }, (_, k) => b.minZ + k);
-    const sides = [
-      xs.map((x) => ({ x, z: b.minZ })),
-      xs.map((x) => ({ x, z: b.maxZ })),
-      zs.map((z) => ({ x: b.minX, z })),
-      zs.map((z) => ({ x: b.maxX, z })),
-    ];
-    for (const side of sides) take(ctx, ctx.places.open(ctx.claims, side, face, id));
+  const face = squareFace(main.street);
+  for (const { id, bounds, fronted } of ctx.placed) {
+    take(ctx, fronted);
+    for (const { line } of sidesOf(bounds)) take(ctx, ctx.places.open(ctx.claims, line, face, id));
   }
 };
 
 /** A fresh workspace with the plazas and every kept stretch stamped. */
 const restamp = (ctx: Ctx): void => {
   const bends = ctx.paths.map((path) => path.street.bend);
-  const { grid } = ctx.input;
-  if (ctx.ws) {
-    ctx.spent.routes += ctx.ws.spent.routes;
-    ctx.spent.expansions += ctx.ws.spent.expansions;
-  }
+  const margin = Math.max(0, ...ctx.paths.map((path) => sideOf(path.street)));
+  const grid = streetGround(ctx.input.grid, ctx.placed, margin);
+  ctx.spent.routes += ctx.ws.spent.routes;
+  ctx.spent.expansions += ctx.ws.spent.expansions;
   ctx.ws = createRouterWorkspace(grid, ctx.cutFill, ctx.spacing, Math.max(1, ...bends));
   for (const pl of ctx.placed) stampPlaza(ctx.ws, pl.bounds, pl.y);
   for (const s of ctx.streets) for (const piece of s.pieces) stampStreet(ctx.ws, piece, s.width);
@@ -266,6 +257,12 @@ const cellsOf = (ctx: Ctx, id: string): readonly WalkCell[] => {
   for (let z = minZ + 1; z < maxZ; z += 1)
     out.push({ x: minX, z, y: pl.y }, { x: maxX, z, y: pl.y });
   return out;
+};
+
+/** Where a street leads to: the middle of a square, or any cell of a street. */
+const endsAt = (ctx: Ctx, id: string): readonly WalkCell[] => {
+  const pl = ctx.placed.find((plaza) => plaza.id === id);
+  return pl ? [{ ...pl.center, y: pl.y }] : cellsOf(ctx, id);
 };
 
 /** Where a stretch may start: along the streets one house front apart, and at the plazas. */
@@ -559,7 +556,7 @@ const routeBetween = (
 /** Joins the two named ends; a path with one end leads from it as a stretch of its own. */
 const layExplicit = (ctx: Ctx, path: PathInput): FrontageError | null => {
   if (path.from && path.to) {
-    return routeBetween(ctx, path.id, path, cellsOf(ctx, path.from), cellsOf(ctx, path.to));
+    return routeBetween(ctx, path.id, path, endsAt(ctx, path.from), endsAt(ctx, path.to));
   }
   const line = cellsOf(ctx, (path.from ?? path.to)!);
   const best = bestStretch(ctx, path, line, lengthFor(ctx, path), true);
@@ -605,13 +602,13 @@ const applyLinks = (ctx: Ctx, main: PathInput | undefined): FrontageError | null
   for (const path of ctx.paths) add(path.id, path.links);
   for (const key of [...pairs.keys()].sort(compareText)) {
     const [a, b] = pairs.get(key)!;
-    const [from, to] = [cellsOf(ctx, a), cellsOf(ctx, b)];
-    if (connected(ctx.ws, from, to)) continue;
+    if (connected(ctx.ws, cellsOf(ctx, a), cellsOf(ctx, b))) continue;
     const named = ctx.paths.filter((path) => path.id === a || path.id === b);
     const path = named.sort((x, y) => RANK_ORDER[x.rank] - RANK_ORDER[y.rank])[0] ?? main;
     // A street between two squares needs a class, and only a path states one.
     if (!path) return fail('invalid_input', 'link_without_path', { pathId: a }).error;
-    const err = routeBetween(ctx, `link:${a}:${b}`, path, from, to);
+    const ends = [endsAt(ctx, a), endsAt(ctx, b)] as const;
+    const err = routeBetween(ctx, `link:${a}:${b}`, path, ...ends);
     if (err) return err;
   }
   return null;
@@ -696,21 +693,31 @@ export const solveNetwork = (
   const reqW = Math.max(1, ...paths.map((p) => p.street.width));
   const comp = findMainComponent(input.grid, reqW, cutFill);
   if (!comp) return fail('no_frontage', 'no_room_for_width', { required: reqW });
-  const plazaRes = placePlazas(input.grid, comp, plazasIn, cutFill);
-  if (!plazaRes.ok) return plazaRes;
-  // Streets side by side keep their bands and setbacks, and room for a house if any is asked.
-  const sides = Math.max(0, ...paths.map((p) => sideOf(p.street) + p.street.setback[0]));
-  const spacing = 2 * sides + (demand.length > 0 ? demand.depth : 0);
+  // The main path is the highest rank; `paths` is in ID order, which breaks ties.
+  const byRank = paths.slice().sort((a, b) => RANK_ORDER[a.rank] - RANK_ORDER[b.rank]);
+  const main = byRank[0];
   const width = Math.max(1, ...paths.map((p) => p.street.width));
   const cover = coverAt(input.zone.cover, 0);
   const houses = housesOf(input.placements ?? [], width, input.walkWidth ?? 0, cover);
+  // Streets side by side keep their bands and setbacks, and room for a house if any is asked.
+  const sides = Math.max(0, ...paths.map((p) => sideOf(p.street) + p.street.setback[0]));
+  const spacing = 2 * sides + (demand.length > 0 ? demand.depth : 0);
   const places = createPlaces(input.grid, houses);
-  const ctx = {
+  const zone = { grid: input.grid, places, main, paths, cutFill, spacing };
+  const plazaRes = placePlazas(input.grid, comp, plazasIn, cutFill, (site, placed) =>
+    seatSquare(zone, site, placed),
+  );
+  if (!plazaRes.ok) return plazaRes;
+  const ws = createRouterWorkspace(input.grid, cutFill, spacing, 1);
+  const ctx: Ctx = {
     input,
     demand,
     comp,
     placed: plazaRes.placed,
     paths,
+    ws,
+    ground: { ws, comp },
+    claims: { wanted: [], held: new Uint8Array(0) },
     streets: [],
     grown: [],
     places,
@@ -719,11 +726,8 @@ export const solveNetwork = (
     spent: { routes: 0, expansions: 0 },
     spacing,
     cutFill,
-  } as unknown as Ctx;
+  };
   restamp(ctx);
-  // The main path is the highest rank; `paths` is in ID order, which breaks ties.
-  const byRank = paths.slice().sort((a, b) => RANK_ORDER[a.rank] - RANK_ORDER[b.rank]);
-  const main = byRank[0];
   const err = main ? layDeclared(ctx, main) : applyLinks(ctx, undefined);
   if (err) return { ok: false, error: err };
   const declared = ctx.streets.length;

@@ -669,9 +669,18 @@ const walkSite = (
 };
 
 /** The largest footprint takes its place first, so the small fill what it leaves; then by ID. */
-const inPlacingOrder = (requests: readonly LotRequest[]): LotRequest[] => {
+const inPlacingOrder = (
+  requests: readonly LotRequest[],
+  squares: ReadonlySet<string>,
+): LotRequest[] => {
   const area = ({ footprint: fp }: LotRequest) => fp.sizeX * fp.sizeZ;
-  return requests.slice().sort((a, b) => area(b) - area(a) || compareText(a.sourceId, b.sourceId));
+  const onSquare = ({ front }: LotRequest) => Number(front !== undefined && squares.has(front));
+  return requests
+    .slice()
+    .sort(
+      (a, b) =>
+        onSquare(b) - onSquare(a) || area(b) - area(a) || compareText(a.sourceId, b.sourceId),
+    );
 };
 
 /**
@@ -700,7 +709,8 @@ export const solveLots = (
   const lots: SolvedLot[] = [];
   let sea: Slot[] | undefined; // the water slots, one list for every water request
   const seen = new Set<string>();
-  for (const req of inPlacingOrder(requests)) {
+  const squares = new Set(net.plazas.map((p) => p.id));
+  for (const req of inPlacingOrder(requests, squares)) {
     if (seen.has(req.sourceId)) {
       return fail('invalid_input', 'duplicate_request', { requestId: req.sourceId });
     }

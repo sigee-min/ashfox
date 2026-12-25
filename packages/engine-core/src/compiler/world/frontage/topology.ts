@@ -16,17 +16,28 @@ import {
   plazaBoundsOf,
   waterBeside,
 } from './grid';
+import type { Opening } from './places';
 import { canStep, type RouterWorkspace } from './router';
 import type { Bounds2, Cardinal, Cell2, FrontageError, PlazaInput, UsableGrid } from './types';
 
-export interface PlacedPlaza {
-  readonly id: string;
+/** Where a square may lie. */
+export interface Site {
   readonly center: Cell2;
   readonly bounds: Bounds2;
   readonly y: number;
+}
+export interface PlacedPlaza extends Site {
+  readonly id: string;
   readonly links: readonly string[];
   readonly auto: boolean;
+  /** Ground kept on its sides for the houses asked to front it. */
+  readonly fronted: readonly Opening[];
 }
+/** The ground for a square's front houses at a site; null when the square cannot lie there. */
+type Seating = (
+  site: Site & { readonly id: string },
+  placed: readonly PlacedPlaza[],
+) => readonly Opening[] | null;
 export interface MainComp {
   readonly comp: Int32Array;
   readonly cid: number;
@@ -202,6 +213,73 @@ export const findSite = (
   }
   return best;
 };
+/** Which dry ground a cell lies on, water apart, usable or not: -1 on water. */
+const landOf = (g: UsableGrid): Int32Array => {
+  const carry = Uint8Array.from(g.water, (wet) => (wet === 0 ? 1 : 0));
+  const [out, q] = [new Int32Array(carry.length).fill(-1), new Int32Array(carry.length)];
+  for (let i = 0, cid = 0; i < carry.length; i += 1)
+    if (carry[i] === 1 && out[i] === -1) floodComp(g, carry, out, q, i, cid++);
+  return out;
+};
+
+/**
+ * Every fitting site within the tolerance of the asked one: those on the side of the water where
+ * it was asked before the others, each nearest first.
+ */
+const sitesNear = (
+  g: UsableGrid,
+  reach: MainComp | null,
+  pl: PlazaInput & { readonly center: Cell2 },
+  cf: number,
+  placed: readonly PlacedPlaza[],
+): Site[] => {
+  const { x: tx, z: tz } = pl.center;
+  const radius = pl.tolerance ?? 0;
+  const land = landOf(g);
+  const asked = inGrid(g, tx, tz) ? land[gridIndex(g, tx, tz)]! : -1;
+  const found: (Site & { readonly far: number; readonly d: number })[] = [];
+  for (let z = Math.max(g.minZ, tz - radius); z <= Math.min(g.minZ + g.sizeZ - 1, tz + radius); z++)
+    for (
+      let x = Math.max(g.minX, tx - radius);
+      x <= Math.min(g.minX + g.sizeX - 1, tx + radius);
+      x++
+    ) {
+      const d = (x - tx) ** 2 + (z - tz) ** 2;
+      const i = gridIndex(g, x, z);
+      if (d > radius * radius || (reach && reach.comp[i] !== reach.cid)) continue;
+      const bounds = plazaBoundsOf({ x, z }, pl.size);
+      const y = plazaFits(g, bounds, cf, placed, 0);
+      if (y === null || (radius && placed.some((p) => outOfStep(p, bounds, y)))) continue;
+      const far = asked >= 0 && land[i] !== asked ? 1 : 0;
+      found.push({ center: { x, z }, bounds, y, far, d });
+    }
+  return found.sort((a, b) => a.far - b.far || a.d - b.d || a.center.z - b.center.z);
+};
+
+/**
+ * The first of `sites` that can be seated, else the first of all with nothing kept: the lot
+ * solver then says what is short. A site beside a refused one is not asked again.
+ */
+const seated = (
+  id: string,
+  sites: readonly Site[],
+  size: readonly [number, number],
+  placed: readonly PlacedPlaza[],
+  seating: Seating,
+): (Site & { readonly fronted: readonly Opening[] }) | null => {
+  const step = Math.max(1, Math.floor(Math.min(...size) / 2));
+  const refused: Cell2[] = [];
+  const beside = ({ center: c }: Site) =>
+    refused.some((r) => Math.max(Math.abs(r.x - c.x), Math.abs(r.z - c.z)) < step);
+  for (const site of sites) {
+    if (beside(site)) continue;
+    const fronted = seating({ ...site, id }, placed);
+    if (fronted) return { ...site, fronted };
+    refused.push(site.center);
+  }
+  return sites[0] ? { ...sites[0], fronted: [] } : null;
+};
+
 /** What land and water connect to a fixed plaza, else to the largest component. */
 const reachOf = (g: UsableGrid, main: MainComp, fixed: readonly PlacedPlaza[]): MainComp => {
   const { comp, cid } = main;
@@ -230,14 +308,18 @@ export const placePlazas = (
   comp: MainComp,
   plazas: readonly PlazaInput[],
   cf: number,
+  seating: Seating,
 ): { ok: true; placed: PlacedPlaza[] } | { ok: false; error: FrontageError } => {
   const placed: PlacedPlaza[] = [];
   const auto: PlazaInput[] = [];
   const add = (
     pl: PlazaInput,
-    { center, bounds, y }: Pick<PlacedPlaza, 'center' | 'bounds' | 'y'>,
+    site: Site & { readonly fronted: readonly Opening[] },
     auto = false,
-  ) => placed.push({ id: pl.id, center, bounds, y, links: pl.links ?? [], auto });
+  ) => {
+    const { center, bounds, y, fronted } = site;
+    placed.push({ id: pl.id, center, bounds, y, fronted, links: pl.links ?? [], auto });
+  };
   const loose = (pl: PlazaInput) => (pl.center && pl.tolerance ? 1 : 0);
   let reach: MainComp | null = null;
   const order = (a: PlazaInput, b: PlazaInput) => loose(a) - loose(b) || compareText(a.id, b.id);
@@ -249,8 +331,8 @@ export const placePlazas = (
     }
     // Fixed plazas come first and search with no reach: their center is the only site.
     if (pl.tolerance) reach ??= reachOf(g, comp, placed);
-    const near = { ...center, radius: pl.tolerance ?? 0 };
-    const site = findSite(g, reach, pl.size, near, cf, placed, 0);
+    const sites = sitesNear(g, pl.tolerance ? reach : null, { ...pl, center }, cf, placed);
+    const site = seated(pl.id, sites, pl.size, placed, seating);
     if (!site) return unplaced(g, reach, { ...pl, center }, cf, placed);
     add(pl, site);
   }
@@ -265,7 +347,7 @@ export const placePlazas = (
       findSite(g, null, pl.size, tgt, cf, placed, 2) ??
       findSite(g, null, pl.size, tgt, cf, placed, 0);
     if (!site) return fail('no_frontage', 'plaza_no_room', { pathId: pl.id });
-    add(pl, site, true);
+    add(pl, seated(pl.id, [site], pl.size, placed, seating)!, true);
   }
   return { ok: true, placed: placed.sort((a, b) => compareText(a.id, b.id)) };
 };

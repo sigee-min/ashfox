@@ -350,6 +350,29 @@ const front = of('small', {
 /** Houses north of a lane by the water, looking south over it. */
 const facing = (r: Ok) =>
   houses(r).filter((l) => l.entryNormal.dz === 1 && l.footprintBounds.maxZ > -2).length;
+/** A strip as wide as a square in the west, open land in the east. */
+const spit = g((x, z) => [x > 3 || Math.abs(z) <= 3 ? 1 : 0, 0]);
+const hosting = of('small', {
+  paths: lane,
+  plazas: [{ ...sq('h', -12), tolerance: 32 }],
+  placements: lots(1, 'h', 9, 9),
+});
+/** Water wider than any deck of the class, and a square asked across it. */
+const sea = g((x) => (x >= 2 && x <= 7 ? [0, 0, 1] : [1, 0]));
+const overWide = of('medium', {
+  paths: [{ ...main, street: spanned(main.street, 4) }],
+  plazas: [sq('pW', -14, 5), { ...sq('pE', 6, 5), tolerance: 24 }],
+});
+/** A stream, and ground east of it where the asked square cannot lie. */
+const beck = g((x, z) =>
+  x === 0 || x === 1 ? [0, 0, 1] : [x >= 2 && x <= 9 && Math.abs(z) <= 8 ? 0 : 1, 0],
+);
+const asked = of('medium', {
+  paths: [main],
+  plazas: [sq('pW', -14, 5), { ...sq('pE', 4, 5), tolerance: 24 }],
+});
+/** A stream that runs slantwise between two squares. */
+const slant = g((x, z) => (Math.abs(x + z) <= 1 ? [0, 0, 1] : [1, 0]));
 type Case = [string, F.UsableGrid, In, RegExp | ((r: Ok, input: In) => boolean)];
 const cases: Case[] = [
   ['access lane', g0, of('small', { paths: lane }), widthIs(2)],
@@ -427,6 +450,10 @@ const cases: Case[] = [
     (r) => apartDecks(r) >= 12,
   ],
   ['a row faces the water across its street', quay, front, (r) => facing(r) >= 4],
+  ['a square moves to where its house fits', spit, hosting, (r) => r.movedPlazas?.[0]!.dx! > 8],
+  ['a square stays where a street reaches', sea, overWide, (r) => !bridged(r)],
+  ['a square keeps to its side of the water', beck, asked, (r) => r.movedPlazas?.[0]!.dx! > 0],
+  ['a bridge over a slanting stream', slant, of('medium', ends), bridged],
   ['deck above deep water', deep, of('medium', ends), above],
   ['dry way', ford, of('medium', ends), (r) => !bridged(r)],
   ['dry way round a bay', bay, of('small', { paths: lane }), (r) => !bridged(r)],
