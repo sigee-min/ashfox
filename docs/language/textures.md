@@ -75,7 +75,7 @@ module finishes {
 | `tone cluster` | `cell` and `mid_cell`, `vec3` of 1–64 texels; `mid_cell` sizes the patches on middle-tone texels |
 | `tone blur` | `radius` (`vec3` of 0–2 texels), `salt`, `cut` (0–1); a longer axis streaks the noise along it |
 | `tone bands` | `cell` (`vec3` of 1–64 texels), `salt`, `cut` (0–0.5), optional `checker`; unequal axes give direction |
-| `relief fbm`, `voronoi`, `strata`, `fibers` | optional `scale` (1–64, default 1), `octaves` (1–4, default 3), `axis` (`u`, `v` or `both`, default `u`) |
+| `relief fbm`, `voronoi`, `strata`, `fibers` | optional `scale` (1–64, default 1) and `axis` (`u`, `v` or `both`, default `u`). Only `fbm` accepts `octaves` (1–4, default 3). |
 | `normal_strength` | 0–1, default 0; a chart or material value overrides it |
 
 Each part is optional and `salt` picks the noise stream. Without a tone no ramp step

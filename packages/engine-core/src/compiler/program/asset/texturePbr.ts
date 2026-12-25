@@ -46,8 +46,8 @@ export interface ChartPbrGridEntry {
 
 const AO_BYTES = [255, 196, 140] as const;
 
-const reliefField = ({ kernel, scale, octaves, axis }: GrainRelief, seed: number) => {
-  const layer = { scale, octaves, phase: 0, pattern: 'vertical', joint_depth: 0.5 } as const;
+const reliefField = ({ kernel, axis, ...fields }: GrainRelief, seed: number) => {
+  const layer = { octaves: 3, ...fields, phase: 0, pattern: 'vertical', joint_depth: 0.5 } as const;
   const field = surfaceKernels[kernel](layer, seed, 0);
   if (axis === 'u') return field;
   if (axis === 'v') return (u: number, v: number) => field(v, u);

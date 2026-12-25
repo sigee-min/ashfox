@@ -222,6 +222,22 @@ const pixels = (source: string) => {
   return res.products[0]!.model.textures;
 };
 const local = pixels(PRIVATE_GRAIN);
+const [standard, three, low, high] = ['', 'octaves = 3;', 'octaves = 1;', 'octaves = 4;'].map(
+  (field) => {
+    const relief = `relief fbm { scale = 4; axis = v; ${field} } normal_strength = 0.7;`;
+    const normal = Object.values(pixels(PRIVATE_GRAIN.replace(TONE, relief)))[0]?.pbr?.normal;
+    assert.ok(normal);
+    return normal.rgba;
+  },
+);
+assert.deepEqual(standard, three);
+assert.notDeepEqual(low, high);
+for (const kernel of ['voronoi', 'strata', 'fibers']) {
+  const source = PRIVATE_GRAIN.replace(TONE, `relief ${kernel} { frequency = 1; }`);
+  const res = compileGrain(source);
+  assert.ok(!res.ok, kernel);
+  assert.deepEqual(res.diagnostics[0]?.expected?.fields, ['scale', 'axis'], kernel);
+}
 for (const source of [
   byChart(PRIVATE_GRAIN, 'speckle'),
   importing('{ speckle }', 'speckle'),
