@@ -382,7 +382,7 @@ pub struct AshfoxLookRenderStats {
 struct CachedMaterial {
     handle: Handle<StandardMaterial>,
     base_emissive: LinearRgba,
-    stage_gains: Option<[f32; 4]>,
+    night_gain: Option<f32>,
     last_gain: f32,
 }
 
@@ -497,7 +497,7 @@ impl AshfoxMaterialCache {
             CachedMaterial {
                 handle: handle.clone(),
                 base_emissive,
-                stage_gains: None,
+                night_gain: None,
                 last_gain: gain,
             },
         );
@@ -721,6 +721,31 @@ impl AshfoxMaterialCache {
         )
     }
 
+    fn schedule(
+        &mut self,
+        key: &MaterialCacheKey,
+        window: Option<LinearRgba>,
+        extras: Option<&GltfMaterialExtras>,
+        plan: &AshfoxLookPlan,
+        materials: &mut Assets<StandardMaterial>,
+        stats: &mut AshfoxLookRenderStats,
+    ) {
+        let Some(entry) = self.materials.get_mut(key) else {
+            return;
+        };
+        if let Some(glow) = window {
+            entry.base_emissive = glow;
+            entry.night_gain = Some(1.0);
+        } else if let Some(level) = parse_lamp_glow_extras(extras) {
+            entry.night_gain = Some(level);
+        } else {
+            return;
+        }
+        entry.last_gain = f32::NAN;
+        let gain = material_gain_for_plan(entry.night_gain, plan);
+        apply_gain_if_changed(entry, gain, materials, stats);
+    }
+
     fn release_materials_for_key(&mut self, key: &AssetKey, stats: &mut AshfoxLookRenderStats) {
         let mut removed = 0;
         self.materials.retain(|ck, entry| {
@@ -798,21 +823,15 @@ fn parse_window_glow_extras(extras: Option<&GltfMaterialExtras>) -> Option<Linea
     Some(LinearRgba::new(r, g, b, 0.0))
 }
 
-fn parse_lamp_glow_extras(extras: Option<&GltfMaterialExtras>) -> Option<[f32; 4]> {
+fn parse_lamp_glow_extras(extras: Option<&GltfMaterialExtras>) -> Option<f32> {
     let v: serde_json::Value = serde_json::from_str(extras?.value.as_str()).ok()?;
-    let g = v.get("ashfoxLampGlow")?;
-    Some([
-        g.get("noon")?.as_f64()? as f32,
-        g.get("dawn")?.as_f64()? as f32,
-        g.get("golden_hour")?.as_f64()? as f32,
-        g.get("night")?.as_f64()? as f32,
-    ])
+    Some(v.get("ashfoxLampGlow")?.get("night")?.as_f64()? as f32)
 }
 
-fn material_gain_for_plan(stage_gains: Option<[f32; 4]>, plan: &AshfoxLookPlan) -> f32 {
-    match stage_gains {
+fn material_gain_for_plan(night_gain: Option<f32>, plan: &AshfoxLookPlan) -> f32 {
+    match night_gain {
         // Match Three.js `worldLights.ts`: `lamp.night * schedule.emissionLevel`.
-        Some(gains) => gains[3] * plan.emissive.emission_level,
+        Some(gain) => gain * plan.emissive.emission_level,
         None => plan.emissive.stage_gain,
     }
 }
@@ -1320,7 +1339,7 @@ fn sync_material_emissive(
 ) {
     for (ck, entry) in &mut cache.materials {
         if let Some(plan) = registry.get(ck.key()) {
-            let gain = material_gain_for_plan(entry.stage_gains, plan);
+            let gain = material_gain_for_plan(entry.night_gain, plan);
             apply_gain_if_changed(entry, gain, &mut std_materials, &mut stats);
         }
     }
@@ -1512,6 +1531,8 @@ fn on_world_instance_ready(
         if suppress_shadow {
             commands.entity(entity).insert(NotShadowCaster);
         }
+        // Window backings are opaque, but follow the lamp schedule even on a dry wall.
+        let window_glow = parse_window_glow_extras(mat_extra_opt);
         if let Some(arrays) = arrays.filter(|_| samples_arrays(mat_extra_opt)) {
             let source = match gltf_src_opt {
                 Some(src) => gltf_materials
@@ -1539,7 +1560,11 @@ fn on_world_instance_ready(
             }
         } else if let Some(src) = gltf_src_opt {
             let alpha = alpha_for_shadow;
-            let cls = classify_surface_class(mat_name, alpha);
+            let cls = if window_glow.is_some() {
+                AshfoxSurfaceClass::Standard
+            } else {
+                classify_surface_class(mat_name, alpha)
+            };
             let ck = MaterialCacheKey::Gltf(root.key.clone(), src.0.id());
             let build = || {
                 gltf_materials
@@ -1613,6 +1638,14 @@ fn on_world_instance_ready(
                         &mut stats,
                         mat_name,
                     ) {
+                        cache.schedule(
+                            &ck,
+                            window_glow,
+                            mat_extra_opt,
+                            plan,
+                            &mut std_materials,
+                            &mut stats,
+                        );
                         commands
                             .entity(entity)
                             .insert((MeshMaterial3d(h), AshfoxBoundMaterial));
@@ -1621,11 +1654,13 @@ fn on_world_instance_ready(
             }
         } else if let Some(mat_comp) = mat_comp_opt {
             let alpha = alpha_for_shadow;
-            let cls = classify_surface_class(mat_name, alpha);
+            let cls = if window_glow.is_some() {
+                AshfoxSurfaceClass::Standard
+            } else {
+                classify_surface_class(mat_name, alpha)
+            };
             let ck = MaterialCacheKey::Standard(root.key.clone(), mat_comp.0.id());
             let build = || std_materials.get(&mat_comp.0).cloned();
-            let window_glow = parse_window_glow_extras(mat_extra_opt);
-            let lamp_glow = parse_lamp_glow_extras(mat_extra_opt);
             match cls {
                 AshfoxSurfaceClass::Water => cache.bind_water(
                     WaterMesh {
@@ -1650,17 +1685,6 @@ fn on_world_instance_ready(
                         &mut stats,
                         build,
                     ) {
-                        if let Some(glow) = window_glow
-                            && let Some(entry) = cache.glass_materials.get_mut(&ck)
-                            && !entry.unlit
-                            && let Some(mut mat) = glass_materials.get_mut(&entry.handle)
-                        {
-                            entry.base_emissive = glow;
-                            let em = scale_emissive(glow, gain);
-                            mat.base.emissive = em;
-                            mat.extension.params.emissive_linear =
-                                Vec3::new(em.red, em.green, em.blue);
-                        }
                         commands
                             .entity(entity)
                             .remove::<MeshMaterial3d<StandardMaterial>>()
@@ -1702,22 +1726,14 @@ fn on_world_instance_ready(
                         gain,
                         &mut stats,
                     ) {
-                        if (window_glow.is_some() || lamp_glow.is_some())
-                            && let Some(entry) = cache
-                                .materials
-                                .values_mut()
-                                .find(|e| e.handle.id() == h.id())
-                        {
-                            if let Some(glow) = window_glow {
-                                entry.base_emissive = glow;
-                            }
-                            if lamp_glow.is_some() {
-                                entry.stage_gains = lamp_glow;
-                            }
-                            entry.last_gain = f32::NAN;
-                            let mat_gain = material_gain_for_plan(entry.stage_gains, plan);
-                            apply_gain_if_changed(entry, mat_gain, &mut std_materials, &mut stats);
-                        }
+                        cache.schedule(
+                            &ck,
+                            window_glow,
+                            mat_extra_opt,
+                            plan,
+                            &mut std_materials,
+                            &mut stats,
+                        );
                         if h.id() != mat_comp.0.id() {
                             commands
                                 .entity(entity)

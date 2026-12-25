@@ -320,6 +320,10 @@
           {
             "subpath": "./market_stall",
             "path": "market_stall.ashfox"
+          },
+          {
+            "subpath": "./landscape",
+            "path": "landscape.ashfox"
           }
         ],
         "dependencies": []

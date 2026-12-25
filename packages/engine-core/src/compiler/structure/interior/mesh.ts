@@ -325,6 +325,9 @@ const buildFaceBuffers = (
   const { corners: tbl, normal: nrm } = CUBE_FACE_FRAMES[dir];
   const [rnx, rny, rnz] = rotateBoxCorner(nrm[0], nrm[1], nrm[2], [0, 0, 0], cos, sin);
   const [tr, tg, tb] = tint ?? [1, 1, 1];
+  // A pane that does not emit shows its stated tint alone: no contact or sky shade, no warm bake.
+  const clean = box.layer === 'translucent' && box.fixture === 'pane' && !box.lightSource;
+  const warm = clean ? undefined : warm24;
   const pos12 = new Array<number>(12);
   const col12 = new Array<number>(12);
   for (let c = 0; c < 4; c += 1) {
@@ -336,11 +339,11 @@ const buildFaceBuffers = (
     pos12[k] = rx / SUBVOXEL_UNITS_PER_BLOCK - hw;
     pos12[k + 1] = ry / SUBVOXEL_UNITS_PER_BLOCK;
     pos12[k + 2] = rz / SUBVOXEL_UNITS_PER_BLOCK - hd;
-    const baseVis = box.lightSource ? 1 : ao24[f * 4 + c]! * sky24[f * 4 + c]!;
+    const baseVis = box.lightSource || clean ? 1 : ao24[f * 4 + c]! * sky24[f * 4 + c]!;
     const wo = (f * 4 + c) * 3;
-    const wr = warm24 ? warm24[wo]! : 0;
-    const wg = warm24 ? warm24[wo + 1]! : 0;
-    const wb = warm24 ? warm24[wo + 2]! : 0;
+    const wr = warm ? warm[wo]! : 0;
+    const wg = warm ? warm[wo + 1]! : 0;
+    const wb = warm ? warm[wo + 2]! : 0;
     col12[k] = clamp01((baseVis + wr) * tr);
     col12[k + 1] = clamp01((baseVis + wg) * tg);
     col12[k + 2] = clamp01((baseVis + wb) * tb);

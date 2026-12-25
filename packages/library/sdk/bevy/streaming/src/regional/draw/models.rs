@@ -23,7 +23,7 @@ use bevy::camera::visibility::Visibility;
 use bevy::ecs::entity::Entity;
 use bevy::ecs::hierarchy::{ChildOf, Children};
 use bevy::ecs::system::{Commands, EntityCommands, Query, Res, ResMut, SystemParam};
-use bevy::gltf::Gltf;
+use bevy::gltf::{Gltf, GltfExtras};
 use bevy::log::error;
 use bevy::mesh::{Mesh, Mesh3d};
 use bevy::state::state_scoped::DespawnOnExit;
@@ -86,7 +86,7 @@ pub(crate) struct Raising {
     pub(crate) root: Entity,
     pub(crate) assets: Waiting,
     /// Archetype and place of each model, from the root.
-    pub(crate) wanted: Vec<(usize, Transform)>,
+    pub(crate) wanted: Vec<(usize, Transform, Option<String>)>,
     /// Archetype of each kind of small plant and the places of its plants, from the root.
     pub(crate) plants: Vec<(usize, Vec<Transform>)>,
     pub(crate) raised: Vec<Entity>,
@@ -335,12 +335,17 @@ fn outcome(model: &Model) -> Option<Result<&Handle<WorldAsset>, &str>> {
     }
 }
 
+#[derive(bevy::ecs::component::Component)]
+struct Exterior(String);
+
 #[derive(SystemParam)]
 pub(crate) struct Scenes<'w, 's> {
     server: Res<'w, AssetServer>,
     pub(crate) memory: Res<'w, EmbeddedAssetRegistry>,
     spawner: Res<'w, WorldInstanceSpawner>,
     pub(crate) look: Res<'w, AshfoxRegionalLook>,
+    exteriors: Query<'w, 's, &'static Exterior>,
+    extras: Query<'w, 's, &'static GltfExtras>,
     instances: Query<'w, 's, &'static WorldInstance>,
     children: Query<'w, 's, &'static Children>,
     meshes: Query<'w, 's, &'static Mesh3d>,
@@ -348,6 +353,29 @@ pub(crate) struct Scenes<'w, 's> {
 }
 
 impl Scenes<'_, '_> {
+    /// Resolve once when an interior stands. A tile may own several copies of the same model.
+    pub(crate) fn backing(&self, tile: Entity, id: &str) -> Option<Entity> {
+        let root = self
+            .children
+            .get(tile)
+            .ok()?
+            .iter()
+            .copied()
+            .find(|&child| {
+                self.exteriors
+                    .get(child)
+                    .is_ok_and(|building| building.0 == id)
+            })?;
+        self.children
+            .iter_descendants::<Children>(root)
+            .find(|&node| {
+                self.extras.get(node).is_ok_and(|extra| {
+                    serde_json::from_str::<serde_json::Value>(&extra.value)
+                        .is_ok_and(|v| v["ashfoxRole"] == "window_backing")
+                })
+            })
+    }
+
     fn meshes_under(&self, root: Entity, waiting: &mut Waiting) {
         let held = self.parts_under(root).into_iter();
         waiting
@@ -355,7 +383,7 @@ impl Scenes<'_, '_> {
             .extend(held.filter_map(|(e, _)| self.meshes.get(e).ok().map(|m| m.id())));
     }
 
-    fn stands(&self, entity: Entity) -> bool {
+    pub(crate) fn stands(&self, entity: Entity) -> bool {
         self.instances
             .get(entity)
             .is_ok_and(|instance| self.spawner.instance_is_ready(**instance))
@@ -453,13 +481,16 @@ fn raise(
         if !grown {
             continue;
         }
-        for (at, place) in tile.wanted.drain(..) {
+        for (at, place, id) in tile.wanted.drain(..) {
             let Some(Some(model)) = picture.models.get(at) else {
                 continue;
             };
             let model = WorldAssetRoot(model.clone());
             let mut entity = commands.spawn((model, place, ChildOf(tile.root)));
             look.apply(&mut entity);
+            if let Some(id) = id {
+                entity.insert(Exterior(id));
+            }
             tile.raised.push(entity.id());
         }
         for (at, places) in tile.plants.drain(..) {

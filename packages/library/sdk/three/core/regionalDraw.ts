@@ -135,6 +135,8 @@ export interface RegionalArchetypePart {
   /** Placement of the part in its file. */
   readonly matrix: THREE.Matrix4;
   readonly castShadow: boolean;
+  /** Stands behind the glass of a room that does not stand. */
+  readonly backing: boolean;
 }
 
 export interface RegionalArchetypeModel {
@@ -208,12 +210,17 @@ const boundsOf = (
 const partOf = (mesh: THREE.Mesh): RegionalArchetypePart => {
   const material = mesh.material as THREE.Material;
   separateAttributes(mesh.geometry);
-  if ((material.userData as RegionalMaterialExtras).ashfoxArray) separateLayer(mesh.geometry);
-  let castShadow = true;
+  const array = (material.userData as RegionalMaterialExtras).ashfoxArray;
+  if (array) separateLayer(mesh.geometry);
+  // A pane of glass blends by its material alone and casts no shadow, whatever its node says.
+  let castShadow = !material.userData.ashfoxPane;
+  let backing = false;
   for (let at: THREE.Object3D | null = mesh; at; at = at.parent) {
     if (at.userData.ashfoxCastShadow === false) castShadow = false;
+    if (at.userData.ashfoxRole === 'window_backing') backing = true;
   }
-  return { castShadow, geometry: mesh.geometry, material, matrix: mesh.matrixWorld.clone() };
+  const { geometry, matrixWorld } = mesh;
+  return { backing, castShadow, geometry, material, matrix: matrixWorld.clone() };
 };
 
 /** The parts of an archetype, or the scene and clips of one that moves. */
@@ -365,6 +372,8 @@ interface InstanceSet {
   capacity: number;
   /** Where each instance stands, from the world root. */
   spots: readonly THREE.Matrix4[];
+  /** The spots of `spots` whose room does not stand: there the backings show. */
+  closed: readonly THREE.Matrix4[];
   releaseWindows?: (() => void) | void;
 }
 
@@ -454,6 +463,8 @@ class RegionalDraw {
   private readonly reached = new WeakMap<THREE.Matrix4, boolean>();
   /** What stands inside the buildings, by model key. */
   private furnished: ReadonlyMap<number, readonly THREE.Matrix4[]> = new Map();
+  /** The placements whose interior stands. */
+  private standing: ReadonlySet<string> = new Set();
   private readonly box = new THREE.Box3();
   private readonly worldPlaced = new THREE.Matrix4();
   private readonly dirty = new Set<number>();
@@ -549,10 +560,18 @@ class RegionalDraw {
     }
   }
 
-  /** Stands what is inside buildings, in place of what stood there before. */
-  furnish(spots: ReadonlyMap<number, readonly THREE.Matrix4[]>): void {
+  /**
+   * Stands what is inside buildings, in place of what stood there before; in the same call the
+   * buildings of `standing` lose their window backings and the others have them.
+   */
+  furnish(
+    spots: ReadonlyMap<number, readonly THREE.Matrix4[]>,
+    standing: ReadonlySet<string>,
+  ): void {
     const keys = new Set([...this.furnished.keys(), ...spots.keys()]);
+    for (const key of [...keys]) keys.add(archetypeOf(key));
     this.furnished = spots;
+    this.standing = standing;
     for (const key of keys) this.rebuild(key);
   }
 
@@ -588,7 +607,7 @@ class RegionalDraw {
       this.fill(mesh, model.parts[at]!.matrix, list);
     set.meshes.forEach((mesh, at) => {
       const far = set.far[at];
-      if (!far) return fill(mesh, at, set.spots);
+      if (!far) return fill(mesh, at, model.parts[at]!.backing ? set.closed : set.spots);
       fill(
         mesh,
         at,
@@ -632,7 +651,7 @@ class RegionalDraw {
   private setFor(key: number, model: RegionalArchetypeModel, count: number): InstanceSet {
     let set = this.sets.get(key);
     if (!set) {
-      set = { holder: new THREE.Group(), meshes: [], far: [], capacity: 0, spots: [] };
+      set = { holder: new THREE.Group(), meshes: [], far: [], capacity: 0, spots: [], closed: [] };
       const { id } = this.header.archetypes[archetypeOf(key)]!;
       set.holder.name = key < 0 ? `${id}:interior` : id;
       this.deps.root.add(set.holder);
@@ -681,7 +700,10 @@ class RegionalDraw {
     lit(deps, set.holder, all);
     for (const [at, part] of model.parts.entries()) {
       for (const mesh of [set.meshes[at], set.far[at]]) {
-        if (mesh) mesh.castShadow = part.castShadow;
+        if (!mesh) continue;
+        mesh.castShadow = part.castShadow;
+        // Said on the mesh too: an atmosphere that comes later reads it there.
+        if (!part.castShadow) mesh.userData.ashfoxCastShadow = false;
       }
     }
     deps.compile(set.holder);
@@ -691,13 +713,16 @@ class RegionalDraw {
     const model = this.models.get(key);
     if (!model || model.crowd) return;
     const design = this.header.archetypes[archetypeOf(key)]!;
-    const spots = [...this.shownTiles]
+    const placed = [...this.shownTiles]
       .flatMap((data) => [...data.placements, ...data.plants])
-      .filter((placement) => placement.archetype === key)
-      .map((at) => regionalPlacementMatrix(this.header, design, at, new THREE.Matrix4()))
-      .concat(this.furnished.get(key) ?? []);
+      .filter((placement) => placement.archetype === key);
+    const outside = placed.map((at) =>
+      regionalPlacementMatrix(this.header, design, at, new THREE.Matrix4()),
+    );
+    const spots = outside.concat(this.furnished.get(key) ?? []);
     const set = this.setFor(key, model, spots.length);
     set.spots = spots;
+    set.closed = outside.filter((_, at) => !this.standing.has(placed[at]!.id));
     this.place(model, set);
   }
 }

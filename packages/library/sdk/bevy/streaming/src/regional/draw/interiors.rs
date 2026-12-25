@@ -15,6 +15,7 @@ use ashfox_bevy_foundation::regional::{
     RegionalHeader, RegionalPlacement, RegionalProp, TileKey,
 };
 use bevy::asset::io::embedded::EmbeddedAssetRegistry;
+use bevy::camera::visibility::Visibility;
 use bevy::ecs::entity::Entity;
 use bevy::ecs::hierarchy::ChildOf;
 use bevy::ecs::system::{Commands, ResMut};
@@ -29,6 +30,7 @@ struct Room {
     /// Empty while its models are on their way.
     entities: Vec<Entity>,
     stood: bool,
+    backing: Option<Entity>,
 }
 
 /// Something of an interior that takes bytes.
@@ -77,7 +79,13 @@ pub(crate) struct Interiors {
 
 impl Interiors {
     fn empty(&mut self, id: &str, commands: &mut Commands) {
-        for entity in self.rooms.remove(id).into_iter().flat_map(|r| r.entities) {
+        let Some(room) = self.rooms.remove(id) else {
+            return;
+        };
+        if let Some(backing) = room.backing {
+            commands.entity(backing).try_insert(Visibility::Inherited);
+        }
+        for entity in room.entities {
             commands.entity(entity).try_despawn();
         }
     }
@@ -224,8 +232,24 @@ fn furnish_world(
             archetype: at,
             entities: Vec::new(),
             stood: false,
+            backing: None,
         });
         if room.stood {
+            continue;
+        }
+        // WorldAssetRoot spawns asynchronously. Reveal the room and retire its backing
+        // together only after the shell and the available props have spawned.
+        if !room.entities.is_empty() {
+            if room.entities.iter().all(|&e| scenes.stands(e)) {
+                room.backing = scenes.backing(root, &p.id);
+                if let Some(backing) = room.backing {
+                    commands.entity(backing).insert(Visibility::Hidden);
+                }
+                for &entity in &room.entities {
+                    commands.entity(entity).insert(Visibility::Inherited);
+                }
+                room.stood = true;
+            }
             continue;
         }
         models.request_inside(&open.source, &header.archetypes, at);
@@ -245,19 +269,24 @@ fn furnish_world(
         else {
             continue;
         };
+        if let Err(message) = parts[0].0 {
+            room.stood = true;
+            failed.push((key, format!("interior of {}: {message}", p.id)));
+            continue;
+        }
         let mut why = None;
         for (model, place) in parts {
             match model {
                 Ok(model) => {
                     let held = WorldAssetRoot(model.clone());
-                    let mut entity = commands.spawn((held, place, ChildOf(root)));
+                    let mut entity =
+                        commands.spawn((held, place, ChildOf(root), Visibility::Hidden));
                     look.apply(&mut entity);
                     room.entities.push(entity.id());
                 }
                 Err(message) => why = Some(message),
             }
         }
-        room.stood = true;
         if let Some(why) = why {
             failed.push((key, format!("interior of {}: {why}", p.id)));
         }

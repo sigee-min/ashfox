@@ -13,14 +13,21 @@ import type {
   StructureProduct,
 } from '../../../../compiler/structure/contract';
 import { appendRepeatBounds } from '../../../../compiler/structure/mesh/atlasTiles';
-import { structureFaceSampler } from '../../../../compiler/structure/mesh/lighting';
+import {
+  collectStructureLights,
+  structureFaceSampler,
+} from '../../../../compiler/structure/mesh/lighting';
 import { prepareStructureLightBake } from '../../../../compiler/structure/mesh/lightBake';
+import { OUTWARD, structureFrameOffset } from '../../../../compiler/structure/spatial';
+import { describeBlockState } from '../../../../compiler/structure/tiles';
+import { indexLightEnclosures, zoneFrameBox } from '../../../../compiler/world/lightEnclosure';
 import type { MaterialPolicy } from '../../../../model/materialPolicy';
 import type { SurfaceTile, TextureAsset } from '../../../../model/texture';
+import { hexToLinearRgb } from '../../../../project/program/syntax/emission';
 import { linearVertexColors } from '../../../../textures/vertexColor';
 import type { GltfMaterial, GltfMesh, GltfNode } from '../contract';
 import { appendHooksToGltfDocument } from '../hooksEmit';
-import { buildTreeLeafBlockMaterial } from '../material/material';
+import { buildGltfMaterial, buildTreeLeafBlockMaterial } from '../material/material';
 import {
   computePositionsBounds,
   GltfBinaryWriter,
@@ -92,13 +99,15 @@ interface MaterialFaces {
   readonly uv1: number[];
   readonly colors: number[];
   readonly indices: number[];
-  /** The tile of each vertex. */
+  /** The tile of each vertex; a pane shows none, which is -1. */
   readonly tiles: number[];
   readonly exposure: number[];
   readonly light: number[];
   readonly bounds: number[];
   readonly faceEdge: number[];
   readonly faceSt: number[];
+  /** The first vertex of the second sides of two-sided faces, which come last. */
+  back?: number;
 }
 
 const append = (out: number[], values: ArrayLike<number> | undefined): void => {
@@ -284,13 +293,22 @@ const lookOf = (batch: StructureBakedBatch, texture: TextureAsset) => {
   return { policy, look };
 };
 
+/** The tile a face shows, or -1 for a pane, which shows none. */
+const faceTile = (
+  tiles: ReturnType<typeof createTiles>,
+  texture: TextureAsset,
+  at: number,
+  look: ReturnType<typeof lookOf>['look'],
+  { color }: MaterialPolicy,
+): number => (color ? -1 : tiles.tileOf(texture, at, look));
+
 /** The faces that share the material of a policy. */
 const facesOf = (
   materials: Map<string, MaterialFaces>,
   policy: MaterialPolicy,
   foliage: boolean,
 ): MaterialFaces => {
-  const key = [foliage, policy.alphaMode, policy.doubleSided, policy.opacity].join();
+  const key = [foliage, policy.alphaMode, policy.doubleSided, policy.opacity, policy.color].join();
   let faces = materials.get(key);
   if (!faces) {
     faces = {
@@ -318,10 +336,15 @@ const facesOf = (
 /**
  * Whether a quad of an interior batch shows only from within a room: the block that owns it lies in
  * one. A lamp in a yard or on a post carries the same tag and stays outside, and so does every block
- * that glows, for its light is seen from afar.
+ * that glows, for its light is seen from afar. A pane of glass stands outside too, at every
+ * distance.
  */
-const withinRooms = ({ grid }: StructureProduct, batch: StructureBakedBatch) => {
-  const inside = batch.role === 'interior' && batch.layer !== 'emissive';
+const withinRooms = (
+  { grid }: StructureProduct,
+  batch: StructureBakedBatch,
+  { color }: MaterialPolicy,
+) => {
+  const inside = batch.role === 'interior' && batch.layer !== 'emissive' && !color;
   const [hw, hd] = [grid.size[0] / 2, grid.size[2] / 2];
   const origin = [hw, -(grid.originY ?? 0), hd];
   return (quad: number): boolean => {
@@ -338,6 +361,71 @@ const withinRooms = ({ grid }: StructureProduct, batch: StructureBakedBatch) => 
   };
 };
 
+/** Whether every texel of a tile, and of its frame, passes an alpha test. */
+const solid = ({ base, border }: ArrayTile, threshold: number): boolean =>
+  base.every((value, at) => at % 4 !== 3 || value >= threshold) &&
+  (!border || solid(border, threshold));
+
+/** One stream of two sets of faces in one; a set without it gets zeros where the other has it. */
+const join = (into: MaterialFaces, from: MaterialFaces, stream: 'uv1' | 'bounds', size: number) => {
+  const [had, adds] = [into.positions.length / 3, from.positions.length / 3];
+  if (!into[stream].length && !from[stream].length) return;
+  for (let i = into[stream].length; i < had * size; i += 1) into[stream].push(0);
+  if (from[stream].length) append(into[stream], from[stream]);
+  else for (let i = 0; i < adds * size; i += 1) into[stream].push(0);
+};
+
+/** Adds faces to faces; `turned` adds their other side, wound and facing the other way. */
+const addFaces = (into: MaterialFaces, from: MaterialFaces, turned = false): void => {
+  const base = into.positions.length / 3;
+  join(into, from, 'uv1', 2);
+  join(into, from, 'bounds', 4);
+  for (let i = 0; i < from.indices.length; i += 3) {
+    const b = from.indices[i + 1]! + base;
+    const c = from.indices[i + 2]! + base;
+    into.indices.push(from.indices[i]! + base, turned ? c : b, turned ? b : c);
+  }
+  for (const normal of from.normals) into.normals.push(turned ? -normal : normal);
+  const streams = ['positions', 'uvs', 'colors', 'tiles', 'exposure', 'light'] as const;
+  for (const stream of [...streams, 'faceEdge', 'faceSt'] as const)
+    append(into[stream], from[stream]);
+  into.glows ||= from.glows;
+};
+
+/**
+ * One draw for the cut-out and the solid blocks of a model. A solid tile passes the alpha test at
+ * every mip, for a mip averages its texels, so the test changes nothing there. A two-sided face
+ * is written a second time, turned, and the material draws one side.
+ */
+const joinCutouts = (
+  materials: readonly MaterialFaces[],
+  tiles: readonly ArrayTile[],
+): MaterialFaces[] => {
+  const blocks = materials.filter(({ foliage, policy }) => !foliage && !policy.color);
+  const cut = blocks.find(({ policy }) => policy.alphaMode === 'MASK');
+  const whole = blocks.find(({ policy }) => policy.alphaMode === 'OPAQUE');
+  if (!cut || !whole || whole.policy.doubleSided) return [...materials];
+  const threshold = Math.ceil(cut.policy.alphaCutoff! * 255);
+  if (![...new Set(whole.tiles)].every((tile) => solid(tiles[tile]!, threshold)))
+    return [...materials];
+  const joined = facesOf(new Map(), { ...cut.policy, doubleSided: false }, false);
+  addFaces(joined, whole);
+  addFaces(joined, cut);
+  if (cut.policy.doubleSided) {
+    joined.back = joined.positions.length / 3;
+    addFaces(joined, cut, true);
+  }
+  return materials.flatMap((faces) => (faces === whole ? [joined] : faces === cut ? [] : [faces]));
+};
+
+/** The second side of a face reads its normal map as the back of a two-sided face does. */
+const tangentsOf = ({ positions, normals, uvs, indices, back }: MaterialFaces): number[] => {
+  const tangents = computeOrthogonalTangents(positions, normals, uvs, indices);
+  for (let at = (back ?? tangents.length / 4) * 4; at < tangents.length; at += 4)
+    for (let axis = 0; axis < 3; axis += 1) tangents[at + axis] = -tangents[at + axis]!;
+  return tangents;
+};
+
 const collectFaces = (product: StructureProduct) => {
   const { textures } = collectUsedTextures(product);
   const tiles = createTiles();
@@ -351,7 +439,7 @@ const collectFaces = (product: StructureProduct) => {
     if (!texture) throw new Error(`Missing structure texture ${batch.textureId}`);
     const { policy, look } = lookOf(batch, texture);
     const { foliage } = look;
-    const hidden = withinRooms(product, batch);
+    const hidden = withinRooms(product, batch, policy);
     const { uvs, byTile } = quadsByTile(batch, texture);
     const parts = [...byTile].flatMap(([at, quads]) =>
       [outside, within].flatMap((materials) => {
@@ -360,12 +448,12 @@ const collectFaces = (product: StructureProduct) => {
       }),
     );
     for (const { at, materials, part } of parts) {
-      const tile = tiles.tileOf(texture, at, look);
+      const tile = faceTile(tiles, texture, at, look, policy);
       const faces = facesOf(materials, policy, foliage);
       faces.glows ||= look.glows;
       const uvs = fromZero(part.uvs);
       // Relief may not leave its face, however many times the face repeats the tile.
-      if (tiles.tiles[tile]!.layer.reliefDepthM) appendRepeatBounds(faces.bounds, uvs);
+      if (tiles.tiles[tile]?.layer.reliefDepthM) appendRepeatBounds(faces.bounds, uvs);
       const base = faces.positions.length / 3;
       for (const index of part.indices) faces.indices.push(index + base);
       append(faces.positions, part.positions);
@@ -382,10 +470,96 @@ const collectFaces = (product: StructureProduct) => {
       append(faces.faceSt, data.faceSt);
     }
   }
-  return { tiles: tiles.tiles, materials: [...outside.values()], inside: [...within.values()] };
+  return {
+    tiles: tiles.tiles,
+    materials: joinCutouts([...outside.values()], tiles.tiles),
+    inside: joinCutouts([...within.values()], tiles.tiles),
+  };
 };
 
+/** The openings of one room that show the same thing while its inside does not stand. */
+interface Backing {
+  readonly room: string;
+  /** Colour of the strongest lamp of the room; a room without one stays dark. */
+  readonly lamp?: string;
+  readonly positions: number[];
+  readonly normals: number[];
+  readonly indices: number[];
+}
+
+/** Linear colour of an unlit room behind its glass. */
+const DARK_ROOM = [0.02, 0.018, 0.016] as const;
+
+const strongestLamps = (grid: StructureProduct['grid']) => {
+  const enclosure = indexLightEnclosures(grid);
+  const lamps = collectStructureLights(grid, grid.states.map(describeBlockState), {})
+    .map((lamp) => ({ ...lamp, box: enclosure(lamp.position) }))
+    .sort((a, b) => b.intensity - a.intensity || b.radius - a.radius);
+  return new Map(
+    grid.rooms.map((room) => {
+      const { from, to } = zoneFrameBox(grid, room);
+      const own = lamps.find(
+        ({ box }) => box && from.every((v, i) => box.from[i] === v && box.to[i] === to[i]),
+      );
+      return [room.name, own?.color];
+    }),
+  );
+};
+
+/**
+ * A quad facing outward on the inner side of each window opening, one batch a room: two rooms
+ * switch their lamps apart, so they share no batch even in one colour.
+ */
+const backingsOf = ({ grid }: StructureProduct): readonly Backing[] => {
+  const origin = structureFrameOffset(grid);
+  const lamps = strongestLamps(grid);
+  const rooms = new Map<string, Backing>();
+  for (const { kind, room, wall, from, to, connectsRooms } of grid.openings) {
+    if ((kind !== 'window' && kind !== 'bay_window') || connectsRooms) continue;
+    let backing = rooms.get(room);
+    if (!backing) {
+      const lamp = lamps.get(room);
+      backing = { room, ...(lamp ? { lamp } : {}), positions: [], normals: [], indices: [] };
+      rooms.set(room, backing);
+    }
+    const [nx, nz] = OUTWARD[wall];
+    const axis = nx ? 0 : 2;
+    const across = 2 - axis;
+    const plane = from[axis] + (nx + nz > 0 ? 0 : 1) + origin[axis];
+    // Counterclockwise seen from outside: along the wall as a viewer there reads it.
+    const ends = [from[across] + origin[across], to[across] + 1 + origin[across]];
+    if ((nx ? -nx : nz) < 0) ends.reverse();
+    const base = backing.positions.length / 3;
+    for (const [end, y] of [
+      [0, from[1]],
+      [1, from[1]],
+      [1, to[1] + 1],
+      [0, to[1] + 1],
+    ] as const) {
+      const corner = [0, y + origin[1], 0];
+      corner[axis] = plane;
+      corner[across] = ends[end]!;
+      backing.positions.push(...corner);
+      backing.normals.push(nx, 0, nz);
+    }
+    backing.indices.push(...[0, 1, 2, 0, 2, 3].map((i) => base + i));
+  }
+  return [...rooms.values()];
+};
+
+const backingMaterial = (name: string, { room, lamp }: Backing): GltfMaterial => ({
+  name: `${name}_backing_${room}`,
+  pbrMetallicRoughness: {
+    baseColorFactor: [...DARK_ROOM, 1],
+    metallicFactor: 0,
+    roughnessFactor: 1,
+  },
+  // A runtime schedules the glow by the stage; without one the room is dark.
+  ...(lamp ? { extras: { ashfoxWindowGlow: [...hexToLinearRgb(lamp)] } } : {}),
+});
+
 const materialOf = (name: string, faces: MaterialFaces): GltfMaterial => {
+  if (faces.policy.color) return buildGltfMaterial(faces.policy, `${name}_pane`, { base: 0 });
   const extras = { ashfoxArray: 'archetype' } satisfies RegionalMaterialExtras;
   const factors = { metallicFactor: 1, roughnessFactor: 1 };
   if (faces.foliage) {
@@ -407,6 +581,39 @@ const materialOf = (name: string, faces: MaterialFaces): GltfMaterial => {
   };
 };
 
+/** The node of the backings of a model, which a runtime hides while its inside stands. */
+const addBackings = (
+  writer: GltfBinaryWriter,
+  id: string,
+  backings: readonly Backing[],
+  out: { nodes: GltfNode[]; meshes: GltfMesh[]; materials: GltfMaterial[] },
+): number[] => {
+  if (backings.length === 0) return [];
+  const name = `${id}_backing`;
+  const extras = { ashfoxRole: 'window_backing' as const, ashfoxCastShadow: false };
+  const bounds = computePositionsBounds(backings.map(({ positions }) => positions));
+  const primitives = backings.map((backing) =>
+    compileGltfPrimitive(
+      writer,
+      normalizePositionsWithBounds(backing.positions, bounds),
+      backing.normals,
+      undefined,
+      undefined,
+      out.materials.push(backingMaterial(id, backing)) - 1,
+      backing.indices,
+    ),
+  );
+  const mesh = out.meshes.push({ name, primitives, extras }) - 1;
+  const node: GltfNode = {
+    name,
+    mesh,
+    translation: [...bounds.center],
+    scale: [...bounds.halfExtent],
+    extras,
+  };
+  return [out.nodes.push(node) - 1];
+};
+
 /** Tile counts as the fractions of `ARCHETYPE_UV_UNIT_SCALE` that the writer quantizes. */
 const inUvUnits = (id: string, counts: readonly number[]): number[] =>
   counts.map((count) => {
@@ -419,6 +626,7 @@ const writeGlb = async (
   { id, hooks }: Pick<StructureProduct, 'id' | 'hooks'>,
   materials: readonly MaterialFaces[],
   layers: readonly number[],
+  backings: readonly Backing[] = [],
 ): Promise<Uint8Array> => {
   await waitForMeshoptEncoder();
   const writer = new GltfBinaryWriter({ deferVertexCache: true, repeatingBounds: true });
@@ -440,7 +648,7 @@ const writeGlb = async (
       const colors: number[] = [];
       for (const [vertex, tile] of faces.tiles.entries()) {
         const [r, g, b] = [0, 1, 2].map((axis) => faces.colors[vertex * 3 + axis]!);
-        colors.push(r!, g!, b!, layers[tile]! / 255);
+        colors.push(r!, g!, b!, tile < 0 ? 1 : layers[tile]! / 255);
       }
       return compileGltfPrimitive(
         writer,
@@ -451,7 +659,7 @@ const writeGlb = async (
         material,
         faces.indices,
         linearVertexColors(colors, 4),
-        computeOrthogonalTangents(faces.positions, faces.normals, faces.uvs, faces.indices),
+        tangentsOf(faces),
         faces.uv1.length ? faces.uv1 : undefined,
         undefined,
         undefined,
@@ -474,6 +682,7 @@ const writeGlb = async (
       }) - 1,
     );
   }
+  children.push(...addBackings(writer, id, backings, { nodes, meshes, materials: gltfMaterials }));
   nodes[0]!.children = children;
   const compiled = writer.assembleDocument({
     name: id,
@@ -505,13 +714,15 @@ export const structureArchetype = (
 ): StructureArchetype => {
   const { tiles, materials, inside } = collectFaces(product);
   const { center, halfExtent } = computePositionsBounds(materials.map((faces) => faces.positions));
+  // Only a room whose inside is streamed has anything to stand in for.
+  const backings = inside.length ? backingsOf(product) : [];
   return {
     tiles,
     bounds: {
       min: [center[0] - halfExtent[0], center[1] - halfExtent[1], center[2] - halfExtent[2]],
       max: [center[0] + halfExtent[0], center[1] + halfExtent[1], center[2] + halfExtent[2]],
     },
-    glb: (layers) => writeGlb(product, materials, layers),
+    glb: (layers) => writeGlb(product, materials, layers, backings),
     ...(inside.length
       ? { interior: (layers) => writeGlb({ id: `${product.id}_interior` }, inside, layers) }
       : {}),

@@ -5,7 +5,12 @@ import {
   propagateHooksTransforms,
 } from '../../hooks/transform';
 import type { Vec3 } from '../../model/identity';
-import { resolveMaterialPolicy, type MaterialPolicy } from '../../model/materialPolicy';
+import {
+  resolveMaterialPolicy,
+  resolvePaneMaterialPolicy,
+  type MaterialPolicy,
+} from '../../model/materialPolicy';
+import { hexToLinearRgb } from '../../project/program/syntax/emission';
 import { CUBE_FACE_DIRECTIONS, CUBE_FACE_FRAMES } from '../../model/scene';
 import type { TextureAsset } from '../../model/texture';
 import {
@@ -146,6 +151,9 @@ export const resolveStructureLayerMaterial = (
   layer: StructureBakedBatch['layer'],
   texture: TextureAsset,
 ): MaterialPolicy => {
+  const pane = texture.metadata?.ashfoxPane;
+  if (layer !== 'emissive' && typeof pane === 'string')
+    return resolvePaneMaterialPolicy(hexToLinearRgb(pane));
   const masked = layer === 'cutout' || (layer === 'emissive' && texture.renderSides === 'double');
   const opacity = BLENDED_LAYER_OPACITY[layer];
   const base = resolveMaterialPolicy(texture, {

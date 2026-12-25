@@ -83,10 +83,12 @@ const testWeatherFixGpu = async (): Promise<void> => {
         {
           const scene = new THREE.Scene();
           const rt = createAshfoxRuntime({ scene, renderer, fetchFn });
-          const world = await mount(rt, { camera: cam, quality: 'high' });
+          // The atmosphere comes after the buildings stand, as a still of a world does it.
+          const world = await mount(rt, { camera: cam, quality: 'high', enableAtmosphere: false });
           const hall = hallBox(world.root), mid = hall.getCenter(new THREE.Vector3()), top = hall.max.y;
           cam.position.set(mid.x + 10, top + 4, mid.z + 10); cam.lookAt(mid.x, top, mid.z);
           await world.streamAround(cam);
+          world.attachAtmosphere(renderer, cam);
           world.setWeather('rain');
           world.update(10, cam);
           const u = ((world.weather!.group.getObjectByName('ashfoxWorldWeather_precip') as THREE.Mesh).material as THREE.ShaderMaterial).uniforms;
@@ -101,6 +103,9 @@ const testWeatherFixGpu = async (): Promise<void> => {
           eq(world.weather!.isOccludedAt(mid.x, top - 1, mid.z), true, 'roof occluded');
           eq(world.weather!.isOccludedAt(mid.x, top + 1, mid.z), false, 'above the roof wet');
           ok(renderSum(scene, cam).lit > 0, 'occluded world rendered');
+          const glass: THREE.Mesh[] = [];
+          world.root.traverse((o) => { if (/_(pane|backing_)/.test(((o as THREE.Mesh).material as THREE.Material | undefined)?.name ?? '')) glass.push(o as THREE.Mesh); });
+          ok(glass.length >= 2 && glass.every((m) => !m.castShadow), 'neither pane nor backing casts: ' + glass.map((m) => +m.castShadow));
           world.dispose(); rt.dispose();
         }
 
