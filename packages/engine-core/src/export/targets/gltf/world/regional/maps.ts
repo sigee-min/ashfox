@@ -5,7 +5,8 @@
 import { MeshoptDecoder } from 'meshoptimizer';
 import { decodePngBytesRgba } from '../../../../../audit/raster/pngDecode';
 import { multiplyMat4, transformPointMat4, trsMat4, type Mat4 } from '../../../../../math/affine';
-import type { GltfMaterial, GltfNode } from '../../contract';
+import type { RegionalClusterRun } from '../../../../../../../library/sdk/spec/regionalIndex';
+import type { GltfAnimation, GltfMaterial, GltfNode, GltfSampler } from '../../contract';
 import { encodeGlbContainer, parseGlbContainer } from '../../mesh/glb';
 import type { RegionalImage } from './arrays';
 
@@ -44,10 +45,23 @@ interface ModelDocument {
   accessors?: Accessor[];
   images?: { bufferView?: number }[];
   textures?: { source?: number }[];
-  samplers?: unknown[];
+  samplers?: GltfSampler[];
+  animations?: GltfAnimation[];
   materials?: GltfMaterial[];
   meshes?: {
-    primitives: { attributes: { POSITION: number; JOINTS_0?: number; WEIGHTS_0?: number } }[];
+    primitives: {
+      mode?: number;
+      material?: number;
+      targets?: unknown[];
+      indices?: number;
+      attributes: {
+        POSITION: number;
+        NORMAL?: number;
+        TEXCOORD_0?: number;
+        JOINTS_0?: number;
+        WEIGHTS_0?: number;
+      };
+    }[];
   }[];
   nodes?: GltfNode[];
   skins?: { joints: number[]; inverseBindMatrices: number }[];
@@ -62,7 +76,8 @@ interface MaterialMaps {
   readonly normal?: number;
 }
 
-interface ExternalModel {
+export interface ExternalModel {
+  readonly runs?: readonly RegionalClusterRun[];
   readonly glb: Uint8Array;
   readonly images: readonly RegionalImage[];
   /** Entry `i` belongs to material `i` of `glb`. */
@@ -131,13 +146,14 @@ const compact = (document: ModelDocument, binary: Uint8Array, dropped: ReadonlyS
   return { out, bufferViews, numbers };
 };
 
-const COMPONENTS: Readonly<Record<string, number>> = { VEC3: 3, VEC4: 4, MAT4: 16 };
+const COMPONENTS: Readonly<Record<string, number>> = { SCALAR: 1, VEC3: 3, VEC4: 4, MAT4: 16 };
 const UNIT: Readonly<Record<number, number>> = { 5120: 127, 5121: 255, 5122: 32767, 5123: 65535 };
 const READERS: Readonly<Record<number, [number, (view: DataView, at: number) => number]>> = {
   5120: [1, (view, at) => view.getInt8(at)],
   5121: [1, (view, at) => view.getUint8(at)],
   5122: [2, (view, at) => view.getInt16(at, true)],
   5123: [2, (view, at) => view.getUint16(at, true)],
+  5125: [4, (view, at) => view.getUint32(at, true)],
   5126: [4, (view, at) => view.getFloat32(at, true)],
 };
 
@@ -256,7 +272,96 @@ const boundsOf = (document: ModelDocument, binary: Uint8Array): ExternalModel['b
   return { min, max };
 };
 
-export const externalModel = async (bytes: Uint8Array): Promise<ExternalModel> => {
+type Primitive = NonNullable<ModelDocument['meshes']>[number]['primitives'][number];
+
+/** Only one driver may act on an entire triangle. An unanimated ancestor is
+ * folded into bind space. Splitting by contiguous runs keeps the GLB's shared index buffer. */
+const primitiveRuns = (
+  document: ModelDocument,
+  binary: Uint8Array,
+  node: number,
+  primitive: number,
+  part: Primitive,
+  driver: (node: number) => number | undefined,
+): RegionalClusterRun[] | undefined => {
+  const { attributes, indices, mode = 4 } = part;
+  if (
+    mode !== 4 ||
+    indices === undefined ||
+    part.targets?.length ||
+    attributes.NORMAL === undefined ||
+    attributes.TEXCOORD_0 === undefined
+  )
+    return;
+  const count = document.accessors![indices]!.count;
+  if (!count || count % 3) return;
+  const skinned = document.nodes![node]!.skin;
+  if (skinned === undefined) return [{ node, primitive, first: 0, count, driver: driver(node) }];
+  if (attributes.JOINTS_0 === undefined || attributes.WEIGHTS_0 === undefined) return;
+  const weights = elements(document, binary, attributes.WEIGHTS_0);
+  if (weights.some(([first, ...other]) => first !== 1 || other.some((value) => value !== 0)))
+    return;
+  const joints = document.skins![skinned]!.joints.map(driver);
+  const vertices = elements(document, binary, attributes.JOINTS_0).map(([joint]) => joints[joint!]);
+  const by = elements(document, binary, indices).map(([index]) => vertices[index!]);
+  const runs: RegionalClusterRun[] = [];
+  for (let first = 0; first < count;) {
+    let end = first + 1;
+    while (end < count && by[end] === by[first]) end++;
+    if (end % 3) return;
+    runs.push({ node, primitive, first, count: end - first, driver: by[first] });
+    first = end;
+  }
+  return runs;
+};
+
+const batchRuns = (
+  document: ModelDocument,
+  binary: Uint8Array,
+): RegionalClusterRun[] | undefined => {
+  const nodes = document.nodes ?? [];
+  const channels = document.animations?.flatMap((a) => a.channels) ?? [];
+  if (channels.some((c) => !['rotation', 'translation'].includes(c.target.path))) return;
+  if (document.samplers?.some((s) => s.wrapS !== 10497 || s.wrapT !== 10497)) return;
+  if (
+    document.materials?.some(
+      (m) =>
+        m.alphaMode === 'BLEND' ||
+        m.extensions?.KHR_materials_unlit ||
+        m.extras?.ashfoxPane ||
+        m.extras?.ashfoxWindowGlow,
+    )
+  )
+    return;
+  const targets = new Set(channels.map((c) => c.target.node));
+  const parents = new Map<number, number>();
+  nodes.forEach((n, i) => n.children?.forEach((c) => parents.set(c, i)));
+  const driver = (node: number): number | undefined => {
+    for (let at: number | undefined = node; at !== undefined; at = parents.get(at))
+      if (targets.has(at)) return at;
+    return undefined;
+  };
+  const runs: RegionalClusterRun[] = [];
+  for (const node of worldsOf(document).keys()) {
+    const mesh = nodes[node]!.mesh;
+    if (mesh === undefined) continue;
+    const parts = document.meshes![mesh]!.primitives;
+    for (const [primitive, part] of parts.entries()) {
+      const held = primitiveRuns(document, binary, node, primitive, part, driver);
+      if (!held) return;
+      runs.push(...held);
+    }
+  }
+  return runs.length ? runs : undefined;
+};
+
+/** Recompute from the actual buffers, also when validating a delivered exterior. */
+export const regionalClusterRuns = (bytes: Uint8Array): RegionalClusterRun[] | undefined => {
+  const parsed = parseGlbContainer<ModelDocument>(bytes);
+  return parsed ? batchRuns(parsed.gltf, parsed.binChunk) : undefined;
+};
+
+export const externalModel = async (bytes: Uint8Array, batch = false): Promise<ExternalModel> => {
   await MeshoptDecoder.ready;
   const parsed = parseGlbContainer<ModelDocument>(bytes);
   if (!parsed) throw new Error('Not a GLB');
@@ -309,6 +414,7 @@ export const externalModel = async (bytes: Uint8Array): Promise<ExternalModel> =
     ),
   };
   return {
+    runs: batch ? batchRuns(document, parsed.binChunk) : undefined,
     glb: encodeGlbContainer(stripped, out),
     images,
     maps,

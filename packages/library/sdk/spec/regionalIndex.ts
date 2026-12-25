@@ -217,6 +217,39 @@ export interface RegionalTextureArray {
   readonly layers: readonly RegionalLayer[];
 }
 
+/** Index runs in one exterior GLB primitive. The final cluster may be short. */
+export const REGIONAL_CLUSTER_INDICES = 48;
+export interface RegionalClusterRun {
+  readonly node: number;
+  readonly primitive: number;
+  readonly first: number;
+  readonly count: number;
+  /** Node whose motion from bind pose applies to this run. Absent at rest. */
+  readonly driver?: number;
+}
+
+/** A layer repeats the original map to its edges, including every mip. */
+export interface RegionalPropLayer {
+  readonly page: number;
+  readonly layer: number;
+  readonly width: number;
+  readonly height: number;
+}
+
+export interface RegionalPropPage {
+  readonly base: RegionalFileRef;
+  readonly mr: RegionalFileRef;
+  readonly normal: RegionalFileRef;
+  readonly tilePx: number;
+  readonly layers: number;
+}
+
+export interface RegionalBatch {
+  readonly runs: readonly RegionalClusterRun[];
+  /** Material order. Empty for surfaces already in the structure array. */
+  readonly surfaces: readonly RegionalPropLayer[];
+}
+
 export interface RegionalArrays {
   readonly terrain: RegionalTextureArray;
   /** Absent in a world without buildings and trees. */
@@ -437,6 +470,7 @@ export interface RegionalInterior {
 }
 
 export interface RegionalArchetype extends RegionalDesign {
+  readonly batch?: RegionalBatch;
   readonly id: string;
   /** Point of the files, in blocks of X and Z, that lands on the anchor of a placement. */
   readonly pivot: readonly [number, number];
@@ -485,6 +519,7 @@ export interface RegionalHeader {
   readonly roots: readonly (readonly [number, number])[];
   readonly scene: RegionalFileRef;
   readonly arrays: RegionalArrays;
+  readonly propPages?: readonly RegionalPropPage[];
   readonly archetypes: readonly RegionalArchetype[];
   readonly flights: readonly RegionalFlight[];
 }
@@ -579,6 +614,7 @@ const HEADER_WIRE: WireTable = {
   roots: wireRequired('list'),
   scene: wireRequired('record'),
   arrays: wireRequired('record'),
+  propPages: wireOptional('list'),
   archetypes: wireRequired('list'),
   flights: wireRequired('list'),
 };
@@ -885,6 +921,60 @@ const checkInterior = ({ id, interior, files, lights = [] }: RegionalArchetype) 
   }
 };
 
+const checkPage = (page: RegionalPropPage): void => {
+  checked(
+    page,
+    {
+      base: wireRequired('record'),
+      mr: wireRequired('record'),
+      normal: wireRequired('record'),
+      tilePx: wireRequired('count'),
+      layers: wireRequired('count'),
+    },
+    'prop page',
+  );
+  for (const file of [page.base, page.mr, page.normal]) checkFile(file, 'prop page');
+  if (page.tilePx & (page.tilePx - 1) || page.layers > 255) fail('invalid prop page size');
+};
+
+const checkBatch = (batch: RegionalBatch, pages: readonly RegionalPropPage[]): void => {
+  checked(batch, { runs: wireRequired('list'), surfaces: wireRequired('list') }, 'prop batch');
+  if (!batch.runs.length) fail('empty prop batch');
+  for (const run of batch.runs) {
+    checked(
+      run,
+      {
+        ...DRAW_WIRE,
+        node: wireRequired('index'),
+        primitive: wireRequired('index'),
+        driver: wireOptional('index'),
+      },
+      'prop run',
+    );
+    if (run.first % 3 || run.count % 3) fail('prop run divides a triangle');
+  }
+  for (const surface of batch.surfaces) {
+    checked(
+      surface,
+      {
+        page: wireRequired('index'),
+        layer: wireRequired('index'),
+        width: wireRequired('count'),
+        height: wireRequired('count'),
+      },
+      'prop surface',
+    );
+    const page = pages[surface.page];
+    if (
+      !page ||
+      surface.layer >= page.layers ||
+      page.tilePx % surface.width ||
+      page.tilePx % surface.height
+    )
+      fail('prop surface does not fit its page');
+  }
+};
+
 export const readRegionalHeader = (line: string): RegionalHeader => {
   const header = checked<RegionalHeader>(JSON.parse(line), HEADER_WIRE, 'header');
   checkFile(header.scene, 'scene');
@@ -894,7 +984,9 @@ export const readRegionalHeader = (line: string): RegionalHeader => {
     checkArray(shared, { glowFrom: wireRequired('index') }, 'archetype array');
     if (shared.glowFrom > shared.layers.length) fail('archetype array.glowFrom is past its layers');
   }
+  header.propPages?.forEach(checkPage);
   for (const archetype of header.archetypes) {
+    if (archetype.batch) checkBatch(archetype.batch, header.propPages ?? []);
     for (const file of archetype.files) checkFile(file, archetype.id, false);
     checkInterior(archetype);
     for (const prop of archetype.interior?.props ?? []) {
@@ -973,11 +1065,16 @@ export const readRegionalIndex = (text: string): RegionalIndex => {
 export const regionalHeaderFiles = ({
   scene,
   arrays,
+  propPages = [],
   archetypes,
 }: RegionalHeader): readonly RegionalFileRef[] => {
   const refs = [
     scene,
-    ...Object.values(arrays).flatMap(({ base, mr, normal }) => [base, mr, normal]),
+    ...[...Object.values(arrays), ...propPages].flatMap(({ base, mr, normal }) => [
+      base,
+      mr,
+      normal,
+    ]),
     ...archetypes.flatMap(({ files, maps = [] }) => [
       ...files,
       ...maps.flatMap((map) => Object.values(map) as RegionalFileRef[]),
