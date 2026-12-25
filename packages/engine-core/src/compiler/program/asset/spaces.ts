@@ -142,26 +142,37 @@ const subtractFace = (polygon: Polygon, face: Polygon): Polygon[] => {
   const remaining: Polygon[] = [];
   let inside = polygon;
   for (const [i, a] of face.entries()) {
-    if (!inside.length) break;
     const b = face[(i + 1) % face.length]!;
     const delta = sub3(b, a);
-    const distance = (p: Vec3) => delta[0] * (p[2] - a[2]) - delta[2] * (p[0] - a[0]);
+    const tolerance = EPS * Math.hypot(...delta);
+    const distance = (p: Vec3) => {
+      const d = delta[0] * (p[2] - a[2]) - delta[2] * (p[0] - a[0]);
+      return Math.abs(d) <= tolerance ? 0 : d;
+    };
     const keep: Vec3[] = [],
       outside: Vec3[] = [];
     let prev = inside[inside.length - 1]!;
+    let from = distance(prev);
+    let hasInside = false,
+      hasOutside = false;
     for (const p of inside) {
-      const from = distance(prev),
-        to = distance(p);
+      const to = distance(p);
       if (from * to < 0) {
         const hit = add3(prev, scale3(sub3(p, prev), from / (from - to)));
         keep.push(hit);
         outside.push(hit);
       }
+      // Both halves need the endpoints of the cut, including existing vertices.
       if (to >= 0) keep.push(p);
-      else outside.push(p);
+      if (to <= 0) outside.push(p);
+      hasInside ||= to > 0;
+      hasOutside ||= to < 0;
       prev = p;
+      from = to;
     }
-    if (outside.some((p) => distance(p) < -EPS * Math.hypot(...delta))) remaining.push(outside);
+    if (!hasOutside) continue;
+    remaining.push(outside);
+    if (!hasInside) break;
     inside = keep;
   }
   return remaining;
