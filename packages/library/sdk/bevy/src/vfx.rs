@@ -2,10 +2,7 @@
 
 mod draw;
 
-use crate::{
-    AshfoxAnimationCue, AshfoxGameManifest, AshfoxPostSet, AshfoxSocketMap, AshfoxWorldPhase,
-    CueKind, SocketId,
-};
+use crate::{AshfoxAnimationCue, AshfoxGameManifest, AshfoxPostSet, AshfoxWorldPhase, CueKind};
 use ashfox_bevy_foundation::{GameAssetEntry, resolve_manifest_relative};
 use bevy::{
     asset::{DependencyLoadState, LoadState, RecursiveDependencyLoadState},
@@ -31,10 +28,9 @@ pub struct AshfoxEffects(pub Handle<AshfoxGameManifest>);
 /// `ChildOf` anchor. Despawn that entity to cancel, including during load.
 /// One-shots and failures despawn automatically. Names accept the manifest ID or cue name.
 ///
-/// Socket cues create the same child as explicit playback. Either is cancelled
-/// with its anchor, even if loading has not finished. The following example
-/// inspects requests without starting a renderer.
-///
+/// Joint and socket cues attach to the target resolved by the animation player.
+/// A cued effect ends with either the actor or the target, even during loading.
+/// The following example inspects requests without starting a renderer.
 /// ```
 /// use ashfox_bevy::*;
 /// use bevy::prelude::*;
@@ -45,20 +41,23 @@ pub struct AshfoxEffects(pub Handle<AshfoxGameManifest>);
 /// let pack = world.resource::<AssetServer>().load("pack://manifest.json");
 /// world.insert_resource(AshfoxEffects(pack));
 /// let socket = world.spawn(Transform::default()).id();
-/// let mut sockets = AshfoxSocketMap::new();
-/// sockets.insert(SocketId::new("tip").unwrap(), socket);
-/// let actor = world.spawn(sockets).id();
+/// let actor = world.spawn_empty().id();
 /// let direct = world.spawn((AshfoxEffect("flash".into()), ChildOf(socket))).id();
+/// let cue = |entity, kind| AshfoxAnimationCue {
+///     entity,
+///     target: Some(socket),
+///     world_position: Some(Vec3::ZERO),
+///     semantic: None,
+///     foot: None,
+///     layer: ActorLayer::Base,
+///     cycle: 0,
+///     time: 0.0,
+///     name: "flash".into(),
+///     anchor: Some("tip".into()),
+///     kind,
+/// };
 /// for kind in [CueKind::Sound, CueKind::Vfx] {
-///     world.trigger(AshfoxAnimationCue {
-///         entity: actor,
-///         layer: ActorLayer::Base,
-///         cycle: 0,
-///         time: 0.0,
-///         name: "flash".into(),
-///         anchor: Some("tip".into()),
-///         kind,
-///     });
+///     world.trigger(cue(actor, kind));
 /// }
 /// world.flush();
 /// let mut effects = world.query::<(&AshfoxEffect, &ChildOf)>();
@@ -67,7 +66,12 @@ pub struct AshfoxEffects(pub Handle<AshfoxGameManifest>);
 /// world.despawn(actor);
 /// assert!(world.get_entity(direct).is_ok());
 /// assert_eq!(effects.iter(world).count(), 1);
+/// let other = world.spawn_empty().id();
+/// world.trigger(cue(other, CueKind::Vfx));
+/// world.flush();
+/// assert_eq!(effects.iter(world).count(), 2);
 /// world.despawn(socket);
+/// assert!(world.get_entity(other).is_ok());
 /// assert_eq!(effects.iter(world).count(), 0);
 /// ```
 #[derive(Component)]
@@ -79,7 +83,7 @@ pub struct AshfoxEffect(pub String);
 pub struct AshfoxEffectFailed {
     /// Requested ID.
     pub name: String,
-    /// Manifest, socket, glTF or recipe error.
+    /// Manifest, cue target, glTF or recipe error.
     pub reason: String,
 }
 
@@ -101,7 +105,7 @@ impl Plugin for EffectsPlugin {
     }
 }
 
-// The socket map may point outside the actor hierarchy. Either lifetime
+// The resolved target may be outside the actor hierarchy. Either lifetime
 // ending cancels playback, including while the model is still loading.
 #[derive(Component)]
 #[relationship(relationship_target = CuedEffects)]
@@ -111,29 +115,16 @@ struct CuedBy(Entity);
 #[relationship_target(relationship = CuedBy, linked_spawn)]
 struct CuedEffects(Vec<Entity>);
 
-fn cue(
-    event: On<AshfoxAnimationCue>,
-    catalog: Option<Res<AshfoxEffects>>,
-    sockets: Query<&AshfoxSocketMap>,
-    mut commands: Commands,
-) {
+fn cue(event: On<AshfoxAnimationCue>, catalog: Option<Res<AshfoxEffects>>, mut commands: Commands) {
     if event.kind != CueKind::Vfx || catalog.is_none() {
         return;
     }
-    let anchor = if let Some(name) = &event.anchor {
-        let Some(entity) = SocketId::new(name.clone())
-            .ok()
-            .and_then(|id| sockets.get(event.entity).ok()?.resolve(&id).ok())
-        else {
-            commands.trigger(AshfoxEffectFailed {
-                name: event.name.clone(),
-                reason: format!("Unresolved socket {name}"),
-            });
-            return;
-        };
-        entity
-    } else {
-        event.entity
+    let Some(anchor) = event.target else {
+        commands.trigger(AshfoxEffectFailed {
+            name: event.name.clone(),
+            reason: "Missing resolved animation cue target".into(),
+        });
+        return;
     };
     let mut effect = commands.spawn((AshfoxEffect(event.name.clone()), ChildOf(anchor)));
     if anchor != event.entity {
