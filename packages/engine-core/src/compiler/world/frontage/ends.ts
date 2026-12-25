@@ -8,9 +8,12 @@ import {
   CARDINALS,
   RANK_ORDER,
   crossOffsets,
+  forEachStreetCell,
   gridIndex,
+  headingOf,
   inGrid,
   isLandCell,
+  lieOf,
   plazaBoundsOf,
   sideOf,
   stableId,
@@ -75,8 +78,8 @@ const cut = (
   let to = Math.min(s.line.length - 1, last + margin);
   const loose = (i: number, next: number) => {
     const c = s.line[i]!;
-    const alongX = c.x !== s.line[next]!.x;
-    return grid.water[gridIndex(grid, c.x, c.z)] !== 0 || tooNear(grid, shore, s.street, c, alongX);
+    const lie = lieOf(headingOf(c, s.line[next]!));
+    return grid.water[gridIndex(grid, c.x, c.z)] !== 0 || tooNear(grid, shore, s.street, c, lie);
   };
   // Another line or a plaza may hold the end; nothing else keeps it out there.
   const held = (i: number) => {
@@ -155,13 +158,16 @@ const squaresOf = (
   held: HeldWalks,
 ): StreetSquare[] => {
   // A square takes no lot and no cell of a walk or of a frontage. A street is paved outwards from
-  // its line, so the line cells abreast of a frontage stay out of it too.
+  // its line, so the line cells that pave a frontage stay out of it too.
   const fronts = lots.flatMap((lot) => ('front' in lot ? lot.front : []));
-  const abreast = net.streets.flatMap((s) => {
-    const reach = crossOffsets(s.width).hi + 1;
-    const paves = (c: Cell2, f: Cell2) => (c.x === f.x || c.z === f.z) && apart(c, f) <= reach;
-    return s.line.filter((c) => fronts.some((f) => paves(c, f)));
-  });
+  const onFront = new Set(fronts.map(({ x, z }) => gridIndex(input.grid, x, z)));
+  const abreast: Cell2[] = [];
+  for (const s of net.streets) {
+    const { lo, hi } = crossOffsets(s.width);
+    forEachStreetCell(s.line, lo, hi, (x, z, at) => {
+      if (inGrid(input.grid, x, z) && onFront.has(gridIndex(input.grid, x, z))) abreast.push(at);
+    });
+  }
   const taken: Bounds2[] = [
     ...lots.map((lot) => lot.bounds),
     ...net.plazas.map((p) => p.bounds),

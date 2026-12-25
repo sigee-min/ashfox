@@ -4,20 +4,24 @@
  * 2. The main path (highest rank, tie ID) runs through the plazas and leaves them both ways,
  *    led by the ground, as far as the frontage in demand asks.
  * 3. Paths with `from`/`to` follow, each after the paths it names.
- * 4. Every other path opens one stretch where it gains the most frontage for its cost, then
- *    `links` join whatever is still unconnected.
- * 5. While lots are missing, `grow` adds the best next stretch; `retreat` takes the last one back
- *    and never tries its ends again.
+ * 4. Every other path opens one stretch where it is worth most, then `links` join whatever is
+ *    still unconnected.
+ * 5. While lots are missing, `grow` adds the best next stretch: the one opening the most street
+ *    front for houses still wanted, less its own price in blocks. `retreat` takes the last one
+ *    back and never tries its ends again.
  * 6. `close` joins the zone's share of dead ends to another street.
  */
-import { awayFromStreets, endsFrom, frontageOf, straightCells, type Ground } from './growth';
+import { endsFrom, straightCells, type Ground } from './growth';
+import { createPlaces, housesOf, spaced, type Claims, type Opening, type Places } from './places';
 import {
   CARDINALS,
   RANK_ORDER,
   compareText,
+  coverAt,
   crossOffsets,
   fail,
   gridIndex,
+  headingOf,
   inGrid,
   sideOf,
 } from './grid';
@@ -38,6 +42,8 @@ import {
   type PlacedPlaza,
 } from './topology';
 import type {
+  Bounds2,
+  Cardinal,
   Cell2,
   FrontageError,
   FrontageInput,
@@ -47,8 +53,9 @@ import type {
   WalkCell,
 } from './types';
 
-/** Routes compared before one stretch is chosen. */
+/** Routes compared before one stretch is chosen, and the most searched for them. */
 const COMPARED = 3;
+const SEARCHED = 4 * COMPARED;
 /** Cells of a target tried when two streets or plazas are joined. */
 const JOIN_TRIES = 8;
 
@@ -80,9 +87,18 @@ export interface Network {
   readonly mainId: string | null;
 }
 
+/** A lot that stands: whose it is and the ground it takes. */
+interface Standing {
+  readonly sourceId: string;
+  readonly bounds: Bounds2;
+  readonly footprintBounds: Bounds2;
+  /** None for a lot afloat. */
+  readonly entryNormal?: Cardinal;
+}
 interface Grown {
   readonly key: string;
-  readonly claims: readonly number[];
+  /** The houses this stretch was counted for. */
+  readonly opened: readonly Opening[];
 }
 interface Ctx {
   readonly input: FrontageInput;
@@ -92,6 +108,10 @@ interface Ctx {
   readonly paths: readonly PathInput[];
   ws: RouterWorkspace;
   ground: Ground;
+  readonly places: Places;
+  claims: Claims;
+  /** Routes found before, by path and ends; dropped where a new street comes near. */
+  readonly routes: Map<string, Tried>;
   readonly streets: Street[];
   readonly grown: Grown[];
   readonly banned: Set<string>;
@@ -105,6 +125,67 @@ const unusable = (pathId: string): FrontageError =>
 const span = (a: Cell2, b: Cell2) => Math.abs(a.x - b.x) + Math.abs(a.z - b.z);
 const reachOfZone = ({ comp }: Ctx) => comp.maxX - comp.minX + comp.maxZ - comp.minZ;
 
+/** Marks what of `b` lies in the grid as held. */
+const hold = (ctx: Ctx, b: Bounds2): void => {
+  const { grid } = ctx.input;
+  const [x0, x1] = [Math.max(b.minX, grid.minX), Math.min(b.maxX, grid.minX + grid.sizeX - 1)];
+  const last = Math.min(b.maxZ, grid.minZ + grid.sizeZ - 1);
+  for (let z = Math.max(b.minZ, grid.minZ); z <= last && x0 <= x1; z += 1)
+    ctx.claims.held.fill(1, gridIndex(grid, x0, z), gridIndex(grid, x1, z) + 1);
+};
+
+/** Takes the ground of counted houses, and counts them as found. */
+const take = (ctx: Ctx, opened: readonly Opening[]): void => {
+  const wanted = ctx.claims.wanted.slice();
+  for (const { house, at } of opened) {
+    wanted[house]! -= 1;
+    hold(ctx, at);
+  }
+  ctx.claims = { held: ctx.claims.held, wanted };
+};
+
+/** The streets as held ground, with every house still wanted. */
+const unclaimed = (ctx: Ctx): Claims => ({
+  held: Uint8Array.from(ctx.ws.pubState, (state) => (state === 0 ? 0 : 1)),
+  wanted: ctx.places.houses.map((house) => house.count),
+});
+
+/** Claims as the lots that stand have them, so a stretch is worth what is missing. */
+const claimLots = (ctx: Ctx, standing: readonly Standing[]): void => {
+  ctx.claims = unclaimed(ctx);
+  const index = new Map(
+    ctx.places.houses.flatMap((house, n) => house.requestIds.map((id) => [id, n] as const)),
+  );
+  for (const { sourceId, bounds, footprintBounds, entryNormal } of standing) {
+    const n = index.get(sourceId);
+    if (n === undefined) continue;
+    take(ctx, [{ house: n, at: bounds }]);
+    if (entryNormal) hold(ctx, spaced(footprintBounds, ctx.places.houses[n]!.gap, entryNormal));
+  }
+};
+
+/** What the streets and plazas count for, before any lot is taken. */
+const recount = (ctx: Ctx): void => {
+  ctx.claims = unclaimed(ctx);
+  for (const { opened } of ctx.grown) take(ctx, opened);
+  const main = ctx.paths.find((path) => path.rank === 'central') ?? ctx.paths[0];
+  if (!main) return;
+  // A square fronts its houses as the main street does, without its bands.
+  const none = { curb: 0, shoulder: 0, sidewalk: 0, verge: 0 };
+  const face: StreetClass = { ...main.street, ...none, width: 1 };
+  for (const { id, bounds: b } of ctx.placed) {
+    const xs = Array.from({ length: b.maxX - b.minX + 1 }, (_, k) => b.minX + k);
+    const zs = Array.from({ length: b.maxZ - b.minZ + 1 }, (_, k) => b.minZ + k);
+    const sides = [
+      xs.map((x) => ({ x, z: b.minZ })),
+      xs.map((x) => ({ x, z: b.maxZ })),
+      zs.map((z) => ({ x: b.minX, z })),
+      zs.map((z) => ({ x: b.maxX, z })),
+    ];
+    for (const side of sides) take(ctx, ctx.places.open(ctx.claims, side, face, id));
+  }
+};
+
 /** A fresh workspace with the plazas and every kept stretch stamped. */
 const restamp = (ctx: Ctx): void => {
   const bends = ctx.paths.map((path) => path.street.bend);
@@ -116,13 +197,30 @@ const restamp = (ctx: Ctx): void => {
   ctx.ws = createRouterWorkspace(grid, ctx.cutFill, ctx.spacing, Math.max(1, ...bends));
   for (const pl of ctx.placed) stampPlaza(ctx.ws, pl.bounds, pl.y);
   for (const s of ctx.streets) for (const piece of s.pieces) stampStreet(ctx.ws, piece, s.width);
-  const claimed = new Uint8Array(grid.sizeX * grid.sizeZ);
-  for (const { claims } of ctx.grown) for (const i of claims) claimed[i] = 1;
-  ctx.ground = { ws: ctx.ws, comp: ctx.comp, depth: ctx.demand.depth, claimed };
+  ctx.ground = { ws: ctx.ws, comp: ctx.comp };
+  ctx.routes.clear();
+  recount(ctx);
 };
 
-const claimsOf = (ctx: Ctx, line: readonly Cell2[], street: StreetClass): number[] =>
-  frontageOf(ctx.ground, line, street).flat();
+interface Tried {
+  readonly cells: readonly WalkCell[];
+  readonly bounds: Bounds2;
+}
+
+const boundsOf = (cells: readonly Cell2[], margin: number): Bounds2 => ({
+  minX: Math.min(...cells.map((c) => c.x)) - margin,
+  minZ: Math.min(...cells.map((c) => c.z)) - margin,
+  maxX: Math.max(...cells.map((c) => c.x)) + margin,
+  maxZ: Math.max(...cells.map((c) => c.z)) + margin,
+});
+
+/** Drops the routes a street laid within `near` may have changed. */
+const forget = (ctx: Ctx, near: Bounds2): void => {
+  for (const [key, { bounds: b }] of ctx.routes) {
+    const apart = b.minX > near.maxX || b.maxX < near.minX;
+    if (!apart && b.minZ <= near.maxZ && b.maxZ >= near.minZ) ctx.routes.delete(key);
+  }
+};
 
 /** Keeps routed pieces as one street; false on unusable ground. */
 const keep = (
@@ -134,7 +232,6 @@ const keep = (
   open = false,
   key = '',
 ): boolean => {
-  const claims = claimsOf(ctx, line, path.street);
   if (!pieces.every((piece) => stampStreet(ctx.ws, piece, path.street.width))) return false;
   const { id: classPathId, rank, street } = path;
   ctx.streets.push({
@@ -147,8 +244,14 @@ const keep = (
     pieces,
     open,
   });
-  ctx.grown.push({ key, claims });
-  for (const i of claims) ctx.ground.claimed[i] = 1;
+  ctx.ws.pubState.forEach((state, i) => {
+    if (state !== 0) ctx.claims.held[i] = 1;
+  });
+  ctx.claims = { ...ctx.claims };
+  const opened = ctx.places.open(ctx.claims, line, street, id);
+  ctx.grown.push({ key, opened });
+  take(ctx, opened);
+  forget(ctx, boundsOf(line, street.width + ctx.spacing));
   return true;
 };
 
@@ -216,54 +319,128 @@ const freshPart = (ctx: Ctx, cells: readonly WalkCell[]): readonly WalkCell[] =>
   return part;
 };
 
+interface Worth {
+  /** Houses the stretch opens. */
+  readonly lots: number;
+  /** Their street front, less the price of the stretch, in blocks. */
+  readonly value: number;
+}
+
+/** The street front the opened houses take, the room beside them included. */
+const frontOf = (ctx: Ctx, opened: readonly Opening[]): number =>
+  opened.reduce((sum, { house }) => {
+    const { span, gap } = ctx.places.houses[house]!;
+    return sum + span + gap;
+  }, 0);
+
 /**
- * The stretch from one of `starts` that gains the most frontage for its length. Straight lines
- * rank the ends; only the best ranked are routed.
+ * What a street along `cells` is worth: the front of the houses it opens, less its length, turns,
+ * climb and the deck it lays over water, each in blocks.
+ */
+const worthOf = (ctx: Ctx, path: PathInput, cells: readonly (Cell2 & { y?: number })[]): Worth => {
+  const { street } = path;
+  const { grid } = ctx.input;
+  const opened = ctx.places.open(ctx.claims, cells, street, path.id);
+  let price = 0;
+  for (let i = 1; i < cells.length; i += 1) {
+    const [a, b] = [cells[i - 1]!, cells[i]!];
+    const bent = i > 1 && headingOf(cells[i - 2]!, a) !== headingOf(a, b);
+    const climb = Math.abs((b.y ?? 0) - (a.y ?? 0)) / (2 * street.grade);
+    const deck = grid.water[gridIndex(grid, b.x, b.z)] !== 0 ? 2 : 0;
+    price += Math.hypot(b.x - a.x, b.z - a.z) + (bent ? street.turnCost / 2 : 0) + climb + deck;
+  }
+  return { lots: opened.length, value: frontOf(ctx, opened) - price };
+};
+
+/** Any stretch that opens a house before one that opens none, then the worthier. */
+const worthier = (a: Worth, b: Worth): number =>
+  Number(b.lots > 0) - Number(a.lots > 0) || b.value - a.value;
+
+const nearestTo = (cells: readonly Cell2[], from: Cell2): number =>
+  cells.reduce((least, cell) => Math.min(least, span(cell, from)), Infinity);
+
+/** The new street of a route between two cells, remembered until a street comes near. */
+const tried = (ctx: Ctx, path: PathInput, from: WalkCell, to: Cell2): readonly WalkCell[] => {
+  const key = `${path.id} ${from.x},${from.z}>${to.x},${to.z}`;
+  const known = ctx.routes.get(key);
+  if (known) return known.cells;
+  const r = routeSegment(ctx.ws, path.id, from, to, path.street, { startY: from.y });
+  const cells = r.ok ? freshPart(ctx, r.cells) : [];
+  ctx.routes.set(key, { cells, bounds: boundsOf(r.ok ? r.cells : [from, to], 0) });
+  return cells;
+};
+
+/** The ends worth routing from `starts`, each with what a straight line to it would be worth. */
+const endsOf = (
+  ctx: Ctx,
+  path: PathInput,
+  starts: readonly WalkCell[],
+  length: number,
+  free: readonly Cell2[],
+  useless: (worth: Worth, end: Cell2) => boolean,
+  facing?: (from: Cell2, to: Cell2) => boolean,
+) => {
+  const { street } = path;
+  const root = ctx.placed[0]?.center ?? { x: ctx.comp.meanX, z: ctx.comp.meanZ };
+  return starts.flatMap((from) => {
+    const places = free.slice().sort((a, b) => span(from, a) - span(from, b));
+    const to = [...endsFrom(ctx.ground, from, length, street), ...places.slice(0, COMPARED)];
+    return to.flatMap((end) => {
+      const key = `${from.x},${from.z}>${end.x},${end.z}`;
+      if (ctx.banned.has(key) || span(from, end) < street.bend) return [];
+      if (facing && !facing(from, end)) return [];
+      const worth = worthOf(ctx, path, straightCells(from, end));
+      if (useless(worth, end)) return [];
+      return [{ key, from, to: end, ...worth, near: span(from, root) }];
+    });
+  });
+};
+
+/**
+ * The stretch from one of `starts` that is worth most. Straight lines rank the ends; only the best
+ * ranked are routed. A stretch that opens no house counts only as a way to a place for one, and
+ * `declared` streets are laid whatever they open.
  */
 const bestStretch = (
   ctx: Ctx,
   path: PathInput,
   starts: readonly WalkCell[],
   length: number,
+  declared: boolean,
   facing?: (from: Cell2, to: Cell2) => boolean,
 ): Stretch | null => {
   const { street } = path;
-  const away = awayFromStreets(ctx.ground);
-  const root = ctx.placed[0]?.center ?? { x: ctx.comp.meanX, z: ctx.comp.meanZ };
-  const ends = starts.flatMap((from) =>
-    endsFrom(ctx.ground, from, length, street, away).flatMap((to) => {
-      const key = `${from.x},${from.z}>${to.x},${to.z}`;
-      if (ctx.banned.has(key) || span(from, to) < street.bend) return [];
-      if (facing && !facing(from, to)) return [];
-      const gain = frontageOf(ctx.ground, straightCells(from, to), street).length;
-      return [{ key, from, to, gain, rate: gain / span(from, to), near: span(from, root) }];
-    }),
-  );
-  ends.sort(
-    (a, b) => b.rate - a.rate || b.gain - a.gain || a.near - b.near || compareText(a.key, b.key),
-  );
-  let best: (Stretch & { rate: number }) | null = null;
+  const free = ctx.places.fronts(ctx.claims, street);
+  const gap = Math.min(...starts.map((from) => nearestTo(free, from)));
+  // A way that opens no house counts only as a way to a place for one, unless it is declared.
+  const useless = (worth: Worth, end: Cell2) =>
+    worth.lots === 0 && !declared && nearestTo(free, end) >= gap;
+  const ends = endsOf(ctx, path, starts, length, free, useless, facing);
+  ends.sort((a, b) => worthier(a, b) || a.near - b.near || compareText(a.key, b.key));
+  let best: (Stretch & Worth) | null = null;
   let compared = 0;
+  let searched = 0;
   for (const { key, from, to } of ends) {
-    if (compared === COMPARED) break;
-    const routed = routeSegment(ctx.ws, path.id, from, to, street, { startY: from.y });
-    if (!routed.ok || routed.cells.length <= street.bend) continue;
-    const cells = freshPart(ctx, routed.cells);
+    if (compared === COMPARED || (best && searched >= SEARCHED)) break;
+    searched += 1;
+    const cells = tried(ctx, path, from, to);
     if (cells.length <= street.bend) continue;
-    const gain = frontageOf(ctx.ground, cells, street).length;
-    if (gain === 0 && ctx.demand.length > 0) continue;
+    const worth = worthOf(ctx, path, cells);
+    if (useless(worth, cells[cells.length - 1]!)) continue;
     compared += 1;
-    const rate = (gain + 1) / cells.length;
-    if (!best || rate > best.rate) best = { key, from, to, cells, rate };
+    if (!best || worthier(worth, best) < 0) best = { key, from, to, cells, ...worth };
   }
   return best;
 };
 
-/** How far one stretch reaches: what the demand needs of both its sides, else the whole zone. */
-const lengthFor = (ctx: Ctx, path: PathInput, stretches: number): number => {
+/**
+ * How far one stretch reaches: far enough to carry all the frontage asked on both its sides, else
+ * the whole zone. What it is worth keeps it no longer than the houses it opens.
+ */
+const lengthFor = (ctx: Ctx, path: PathInput): number => {
   const whole = reachOfZone(ctx);
   if (ctx.demand.length === 0) return whole;
-  const need = Math.ceil(ctx.demand.length / (2 * stretches));
+  const need = Math.ceil(ctx.demand.length / 2);
   return Math.min(whole, Math.max(need, 2 * path.street.bend, ctx.demand.front));
 };
 
@@ -292,7 +469,7 @@ const layMain = (ctx: Ctx, path: PathInput): FrontageError | null => {
     pathId: path.id,
     required: street.width,
   }).error;
-  const length = lengthFor(ctx, path, 2);
+  const length = lengthFor(ctx, path);
   const chain = ctx.placed.length > 1 ? chainPlazas(ctx, path) : null;
   if (chain && !keep(ctx, path.id, path, chain, [chain])) return unusable(path.id);
   const { comp, ws } = ctx;
@@ -310,7 +487,7 @@ const layMain = (ctx: Ctx, path: PathInput): FrontageError | null => {
       CARDINALS.map((dir) => ({ ...plazaBorderCell(ws, pl, dir, street.width), y: pl.y })),
     );
   }
-  const first = bestStretch(ctx, path, starts, length);
+  const first = bestStretch(ctx, path, starts, length, true);
   if (!first && !chain) return noRoom;
   if (!first) return null;
   if (!keep(ctx, path.id, path, first.cells, [first.cells], true, first.key))
@@ -320,7 +497,7 @@ const layMain = (ctx: Ctx, path: PathInput): FrontageError | null => {
   const opposite = (from: Cell2, to: Cell2) =>
     (to.x - from.x) * out.x + (to.z - from.z) * out.z < 0;
   const others = ctx.placed.length === 0 ? [first.from] : starts;
-  const second = bestStretch(ctx, path, others, length, opposite);
+  const second = bestStretch(ctx, path, others, length, true, opposite);
   if (second) keep(ctx, path.id, path, second.cells, [second.cells], true, second.key);
   return null;
 };
@@ -358,7 +535,7 @@ const layExplicit = (ctx: Ctx, path: PathInput): FrontageError | null => {
     return routeBetween(ctx, path.id, path, cellsOf(ctx, path.from), cellsOf(ctx, path.to));
   }
   const line = cellsOf(ctx, (path.from ?? path.to)!);
-  const best = bestStretch(ctx, path, line, lengthFor(ctx, path, 1));
+  const best = bestStretch(ctx, path, line, lengthFor(ctx, path), true);
   if (!best) return fail('no_frontage', 'no_room_for_branch', { pathId: path.id }).error;
   return keep(ctx, path.id, path, best.cells, [best.cells], true) ? null : unusable(path.id);
 };
@@ -427,8 +604,8 @@ const layDeclared = (ctx: Ctx, main: PathInput): FrontageError | null => {
   }
   const branches = ctx.paths.filter((p) => p.id !== main.id && !p.from && !p.to);
   for (const path of branches) {
-    const length = lengthFor(ctx, path, ctx.paths.length);
-    const best = bestStretch(ctx, path, stations(ctx, path.street), length);
+    const length = lengthFor(ctx, path);
+    const best = bestStretch(ctx, path, stations(ctx, path.street), length, true);
     if (!best) return fail('no_frontage', 'no_room_for_branch', { pathId: path.id }).error;
     if (!keep(ctx, path.id, path, best.cells, [best.cells], true, best.key))
       return unusable(path.id);
@@ -468,7 +645,7 @@ export interface Builder {
   readonly network: () => Network;
   readonly spent: () => { routes: number; expansions: number; stretches: number };
   /** One more stretch of `front`'s path, or of the lowest rank; false when none gains. */
-  readonly grow: (front: string | undefined) => boolean;
+  readonly grow: (front: string | undefined, standing: readonly Standing[]) => boolean;
   /** Takes the last grown stretch back for good; false when there is none left to take. */
   readonly retreat: () => boolean;
   /** Joins the zone's share of dead ends to other streets; returns how to undo it. */
@@ -493,6 +670,10 @@ export const solveNetwork = (
   // Streets side by side keep their bands and setbacks, and room for a house if any is asked.
   const sides = Math.max(0, ...paths.map((p) => sideOf(p.street) + p.street.setback[0]));
   const spacing = 2 * sides + (demand.length > 0 ? demand.depth : 0);
+  const width = Math.max(1, ...paths.map((p) => p.street.width));
+  const cover = coverAt(input.zone.cover, 0);
+  const houses = housesOf(input.placements ?? [], width, input.walkWidth ?? 0, cover);
+  const places = createPlaces(input.grid, cutFill, houses);
   const ctx = {
     input,
     demand,
@@ -501,6 +682,8 @@ export const solveNetwork = (
     paths,
     streets: [],
     grown: [],
+    places,
+    routes: new Map(),
     banned: new Set<string>(),
     spent: { routes: 0, expansions: 0 },
     spacing,
@@ -514,13 +697,14 @@ export const solveNetwork = (
   if (err) return { ok: false, error: err };
   const declared = ctx.streets.length;
 
-  const grow = (front: string | undefined): boolean => {
+  const grow = (front: string | undefined, standing: readonly Standing[]): boolean => {
+    claimLots(ctx, standing);
     const named = paths.find((path) => path.id === front);
     const lowest = byRank[byRank.length - 1];
     const path = named ?? lowest;
     if (!path) return false;
-    const length = lengthFor(ctx, path, ctx.streets.length + 1);
-    const best = bestStretch(ctx, path, stations(ctx, path.street), length);
+    const length = lengthFor(ctx, path);
+    const best = bestStretch(ctx, path, stations(ctx, path.street), length, false);
     return best !== null && keep(ctx, path.id, path, best.cells, [best.cells], true, best.key);
   };
   const retreat = (): boolean => {
@@ -606,7 +790,7 @@ const closeLoops = (ctx: Ctx): void => {
     if (wanted === 0) return;
     const path = ctx.paths.find((p) => p.id === s.classPathId)!;
     const far = walkDistance(ctx.ws, tip);
-    const reach = lengthFor(ctx, path, 1);
+    const reach = lengthFor(ctx, path);
     // A join is worth the frontage it opens and the way round it shortens.
     const targets = ctx.streets
       .filter((other) => other !== s)
@@ -615,7 +799,8 @@ const closeLoops = (ctx: Ctx): void => {
         const length = span(tip, cell);
         if (length > reach || length <= ctx.spacing) return [];
         const saved = far[gridIndex(grid, cell.x, cell.z)]! - length;
-        const gain = frontageOf(ctx.ground, straightCells(tip, cell), path.street).length;
+        const opened = ctx.places.open(ctx.claims, straightCells(tip, cell), path.street, path.id);
+        const gain = frontOf(ctx, opened);
         const worth = gain + Math.max(0, saved);
         return worth > 0 ? [{ cell, rate: worth / length, length }] : [];
       })

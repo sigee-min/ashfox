@@ -20,6 +20,7 @@ import {
 } from './grid';
 import type { Network, Street } from './network';
 import type {
+  Bounds2,
   Band,
   Cell2,
   FrontageError,
@@ -77,6 +78,22 @@ export const meetingsOf = (
   return out;
 };
 
+/** Lays the cells of the plazas and squares. */
+const pave = (
+  grid: UsableGrid,
+  cells: Drafts,
+  plazas: readonly { readonly id: string; readonly bounds: Bounds2; readonly y: number }[],
+): void => {
+  for (const { id, bounds, y } of plazas) {
+    for (let z = bounds.minZ; z <= bounds.maxZ; z += 1) {
+      for (let x = bounds.minX; x <= bounds.maxX; x += 1) {
+        const cell: Draft = { x, z, y, surface: 'plaza', routeIds: [id], networkDistance: -1 };
+        cells.set(gridIndex(grid, x, z), cell);
+      }
+    }
+  }
+};
+
 const rasterize = (
   grid: UsableGrid,
   net: Network,
@@ -84,22 +101,16 @@ const rasterize = (
   streets: readonly Street[],
 ): Drafts => {
   const cells: Drafts = new Map();
-  for (const pl of [...net.plazas, ...squares]) {
-    for (let z = pl.bounds.minZ; z <= pl.bounds.maxZ; z += 1) {
-      for (let x = pl.bounds.minX; x <= pl.bounds.maxX; x += 1) {
-        const routeIds = [pl.id];
-        const cell: Draft = { x, z, y: pl.y, surface: 'plaza', routeIds, networkDistance: -1 };
-        cells.set(gridIndex(grid, x, z), cell);
-      }
-    }
-  }
+  pave(grid, cells, [...net.plazas, ...squares]);
+  const onPlaza = (c: WalkCell) => at(grid, cells, c.x, c.z)?.surface === 'plaza';
   for (const s of streets) {
     const { lo, hi } = crossOffsets(s.width);
-    // Inside a plaza a street adds no ground: its width must not stick out past the border.
-    const put = (x: number, z: number, from: WalkCell) => {
+    // Inside a plaza a street adds no ground: its width must not stick out past the border. A
+    // slanting run keeps its mouth, or its band would leave the square corner to corner only.
+    const put = (x: number, z: number, from: WalkCell, lie: number) => {
       const i = gridIndex(grid, x, z);
       const cur = cells.get(i);
-      if (!cur && at(grid, cells, from.x, from.z)?.surface !== 'plaza') {
+      if (!cur && (lie % 2 === 1 || !onPlaza(from))) {
         const surface = grid.water[i] !== 0 ? 'bridge' : 'street';
         const routeIds = [s.pathId];
         cells.set(i, { x, z, y: from.y, surface, rank: s.rank, routeIds, networkDistance: -1 });
@@ -133,6 +144,8 @@ const markCrossings = (grid: UsableGrid, cells: Drafts, s: Street): Cell2[] => {
   s.line.forEach((c, i) => {
     const prev = s.line[i - 1];
     const next = s.line[i + 1];
+    // Stripes lie square to the grid, so only a street running along it takes them.
+    if ([prev, next].some((n) => n !== undefined && n.x !== c.x && n.z !== c.z)) return;
     const spaced = every !== undefined && i > 0 && i % every === 0;
     if (at(grid, cells, c.x, c.z)?.surface !== 'street') return;
     if (!spaced && !meeting(prev) && !meeting(next)) return;

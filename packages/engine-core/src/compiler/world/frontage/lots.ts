@@ -61,7 +61,7 @@ const R_OVERLAP = 0;
 const R_SLOPE = 1;
 const R_UNEVEN = 2;
 const R_UNUSABLE = 3;
-const R_BANK = 4; // the spot does not stand across a bank; never outvotes another reason
+const R_BANK = 4; // no spot at all, off the bank or inside a bend; never outvotes another reason
 const R_DOOR = 5; // a door has no walk to the frontage of the lot
 const WITH_GAP = 8; // added to a known failure that was seen with a gap asked
 const REASONS: readonly { code: FrontageErrorCode; constraint: string }[] = [
@@ -371,6 +371,31 @@ const walkLot = (
   return { front, walks: walkDoors(ctx.walks, req.sourceId, doors, front, fpB) };
 };
 
+/**
+ * How far off a slot its house stands: `setback` past the bands, and where the edge of the street
+ * slants or bulges across the front, `setback` past its nearest approach. A front follows that
+ * edge no further than the class bends; null where it runs further into the ground.
+ */
+const reachOf = (ctx: LotCtx, slot: Slot, req: LotRequest, setback: number): number | null => {
+  const { street } = slot;
+  const bands = street ? sideOf(street) : 0;
+  const limit = bands + (street?.bend ?? 0);
+  const { span, loSpan } = seatOf(req, slot.dir);
+  let covered = bands;
+  for (let t = loSpan; t < loSpan + span; t += 1) {
+    let d = 1;
+    for (; d <= limit + 1; d += 1) {
+      const [x, z] = stepAt(slot.anchor, slot.dir, d, t);
+      if (!inGrid(ctx.g, x, z)) break;
+      const v = ctx.occ[gridIndex(ctx.g, x, z)];
+      if (v !== OCC.public && v !== OCC.shoulder) break;
+    }
+    covered = Math.max(covered, d - 1);
+  }
+  // A door needs at least the cell it opens onto.
+  return covered > limit ? null : Math.max(covered + setback, req.footprint.doors.length ? 1 : 0);
+};
+
 /** The footprint `reach` cells off a slot's frontage, with the tick of its level pad. */
 const padAt = (ctx: LotCtx, slot: Slot, req: LotRequest, reach: number) => {
   const fp = req.footprint;
@@ -425,9 +450,8 @@ const buildBase = (
 ): Res<Candidate & { readonly held?: HeldWalks; readonly walkCells?: readonly Cell2[] }> => {
   const fp = req.footprint;
   const water = req.support === 'water';
-  const bands = slot.street ? sideOf(slot.street) : 0;
-  // A door needs at least the cell it opens onto.
-  const reach = water ? 0 : Math.max(bands + setback, fp.doors.length > 0 ? 1 : 0);
+  const reach = water ? 0 : reachOf(ctx, slot, req, setback);
+  if (reach === null) return { ok: false, r: R_BANK };
   const spot = padAt(ctx, slot, req, reach);
   if (!spot.ok) return spot;
   const { seat, entry, cell, fpB, padTick } = spot.v;
@@ -635,14 +659,25 @@ const walkSite = (
   return { grid, seed, walkWidth, maxCutFill, heights, taken, held: new Map() };
 };
 
-/** Places every request in ID order; a request with `front` stays on that path or plaza. */
+/** The largest footprint takes its place first, so the small fill what it leaves; then by ID. */
+const inPlacingOrder = (requests: readonly LotRequest[]): LotRequest[] => {
+  const area = ({ footprint: fp }: LotRequest) => fp.sizeX * fp.sizeZ;
+  return requests.slice().sort((a, b) => area(b) - area(a) || compareText(a.sourceId, b.sourceId));
+};
+
+/**
+ * Places every request; a request with `front` stays on that path or plaza. The lots are listed by
+ * request ID; a failure carries those that stood before it.
+ */
 export const solveLots = (
   input: FrontageInput,
   maxCutFill: number,
   net: Network,
   built: Assembly,
   doorLog: DoorLog,
-): { ok: true; lots: SolvedLot[]; held: HeldWalks } | { ok: false; error: FrontageError } => {
+):
+  | { ok: true; lots: SolvedLot[]; held: HeldWalks }
+  | { ok: false; error: FrontageError; lots?: SolvedLot[] } => {
   const requests = (input.placements ?? []).slice();
   if (requests.length === 0) return { ok: true, lots: [], held: new Map() };
   const occ = initOcc(input.grid, built);
@@ -656,7 +691,7 @@ export const solveLots = (
   const lots: SolvedLot[] = [];
   let sea: Slot[] | undefined; // the water slots, one list for every water request
   const seen = new Set<string>();
-  for (const req of requests.sort((a, b) => compareText(a.sourceId, b.sourceId))) {
+  for (const req of inPlacingOrder(requests)) {
     if (seen.has(req.sourceId)) {
       return fail('invalid_input', 'duplicate_request', { requestId: req.sourceId });
     }
@@ -673,8 +708,10 @@ export const solveLots = (
     const wet = req.support === 'water' && (sea ??= waterSlots(ctx.g, built.rootCell, BANK_REACH));
     const own = wet || slots.filter((s) => req.front === undefined || s.owner === req.front);
     const res = placeRequest(ctx, input, req, own);
-    if (!res.ok) return res;
+    if (!res.ok) return { ...res, lots };
     lots.push(...res.lots);
   }
+  // A stable sort: the lots of one request stay in the order they were taken.
+  lots.sort((a, b) => compareText(a.sourceId, b.sourceId));
   return { ok: true, lots, held: walks.held };
 };

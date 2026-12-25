@@ -159,7 +159,13 @@ type Solved =
       readonly lots: SolvedLot[];
       readonly held: HeldWalks;
     }
-  | { readonly ok: false; readonly error: FrontageError; readonly roomy?: boolean };
+  | {
+      readonly ok: false;
+      readonly error: FrontageError;
+      readonly roomy?: boolean;
+      /** The lots that stood before the one that found no place. */
+      readonly lots?: SolvedLot[];
+    };
 
 const solveOnce = (input: FrontageInput, builder: Builder, doorLog: DoorLog): Solved => {
   const net = builder.network();
@@ -201,7 +207,7 @@ const growUntilPlaced = (
     if (onSquare(input, solved.error)) break;
     const { requestId } = solved.error;
     const front = input.placements!.find((request) => request.sourceId === requestId)!.front;
-    if (grown < limit && builder.grow(front)) {
+    if (grown < limit && builder.grow(front, solved.lots ?? [])) {
       grown += 1;
       const next = attempt();
       if (next.ok || wantsStreet(input, next.error)) solved = next;

@@ -1,0 +1,299 @@
+/**
+ * Where houses can stand, and which of those still wanted a stretch of street would open. The
+ * ground is marked once for each footprint; what streets and counted houses take of it is kept up
+ * as the network grows. This ranks stretches only: the lot solver decides what stands.
+ */
+import { CARDINALS, crossOffsets, gridIndex, inGrid, sideOf } from './grid';
+import type { Bounds2, Cardinal, Cell2, LotRequest, StreetClass, UsableGrid } from './types';
+
+/** The footprints of one shape still wanted beside a street, as they stand to it. */
+export interface House {
+  readonly requestIds: readonly string[];
+  /** Cells along the street and away from it, with the walks round it. */
+  readonly span: number;
+  readonly depth: number;
+  /** Least cells between the street and the house that its walk takes. */
+  readonly yard: number;
+  /** Cells kept clear beside it, as the zone's cover asks. */
+  readonly gap: number;
+  readonly count: number;
+  readonly front?: string;
+  /** It stands across the bank: partly on water. */
+  readonly shore: boolean;
+}
+
+/** Ground that is spoken for, and how many of each house are still to be found a place. */
+export interface Claims {
+  readonly wanted: number[];
+  /** Cells of streets and of counted houses. */
+  readonly held: Uint8Array;
+}
+
+export interface Opening {
+  /** Which house, by index, and the ground it would keep from others. */
+  readonly house: number;
+  readonly at: Bounds2;
+}
+
+/** A footprint with `gap` cells more at both its sides, seen from a street towards `dir`. */
+export const spaced = (at: Bounds2, gap: number, dir: Cardinal): Bounds2 =>
+  dir.dx !== 0
+    ? { ...at, minZ: at.minZ - gap, maxZ: at.maxZ + gap }
+    : { ...at, minX: at.minX - gap, maxX: at.maxX + gap };
+
+export interface Places {
+  readonly houses: readonly House[];
+  /** The houses a street of this class along `line` would open for `pathId`, none twice. */
+  readonly open: (
+    claims: Claims,
+    line: readonly Cell2[],
+    street: StreetClass,
+    pathId: string,
+  ) => Opening[];
+  /** Street cells before the free places, from which a house on each could be reached. */
+  readonly fronts: (claims: Claims, street: StreetClass) => Cell2[];
+}
+
+export const housesOf = (
+  placements: readonly LotRequest[],
+  width: number,
+  walkWidth: number,
+  cover: number,
+): House[] => {
+  const shapes = new Map<string, House>();
+  for (const { sourceId, count, front, footprint: fp, support = 'land' } of placements) {
+    if (support === 'water') continue;
+    const deep = fp.face.dz !== 0 ? fp.sizeZ : fp.sizeX;
+    const yard = fp.doors.length > 0 ? walkWidth : 0;
+    // A door elsewhere than the front walks round the house, down one side and behind it.
+    const turned = (d: Cardinal) => d.dx !== fp.face.dx || d.dz !== fp.face.dz;
+    const round = fp.doors.some((door) => turned(door.outward)) ? walkWidth : 0;
+    const [span, depth] = [fp.sizeX + fp.sizeZ - deep + round, deep + round];
+    const gap = Math.round((span - round) * (1 / cover - 1));
+    const key = `${span} ${depth} ${yard} ${gap} ${support} ${front ?? ''}`;
+    const known = shapes.get(key);
+    shapes.set(key, {
+      requestIds: [...(known?.requestIds ?? []), sourceId],
+      span,
+      depth,
+      yard,
+      gap,
+      count: (known?.count ?? 0) + count,
+      shore: support === 'shore',
+      ...(front ? { front } : {}),
+    });
+  }
+  // With no house asked, a street is worth the ground as deep as itself that it opens.
+  if (shapes.size === 0) {
+    const ground = { requestIds: [], span: width, depth: width, yard: 0, gap: 0 };
+    return [{ ...ground, count: Infinity, shore: false }];
+  }
+  // The largest find a place first: the small fit where they cannot.
+  return [...shapes.values()].sort((a, b) => b.span * b.depth - a.span * a.depth);
+};
+
+/** Sums over every rectangle of a grid in constant time. */
+const summed = (grid: UsableGrid, value: (i: number) => number) => {
+  const row = grid.sizeX + 1;
+  const sum = new Int32Array(row * (grid.sizeZ + 1));
+  for (let z = 0; z < grid.sizeZ; z += 1) {
+    for (let x = 0, run = 0; x < grid.sizeX; x += 1) {
+      run += value(z * grid.sizeX + x);
+      sum[(z + 1) * row + x + 1] = sum[z * row + x + 1]! + run;
+    }
+  }
+  return (b: Bounds2): number => {
+    const [x0, z0] = [b.minX - grid.minX, b.minZ - grid.minZ];
+    const [x1, z1] = [b.maxX - grid.minX + 1, b.maxZ - grid.minZ + 1];
+    return sum[z1 * row + x1]! - sum[z0 * row + x1]! - sum[z1 * row + x0]! + sum[z0 * row + x0]!;
+  };
+};
+
+const inside = (grid: UsableGrid, b: Bounds2): boolean =>
+  inGrid(grid, b.minX, b.minZ) && inGrid(grid, b.maxX, b.maxZ);
+
+/** The greatest of each window of `size` cells along one axis. */
+const widest = (grid: UsableGrid, values: Int32Array, size: number, step: number): Int32Array => {
+  const out = Int32Array.from(values);
+  const along = step === 1 ? grid.sizeX : grid.sizeZ;
+  for (let i = 0; i < values.length; i += 1) {
+    const at = step === 1 ? i % grid.sizeX : Math.floor(i / grid.sizeX);
+    for (let k = 1; k < size && at + k < along; k += 1)
+      out[i] = Math.max(out[i]!, values[i + k * step]!);
+  }
+  return out;
+};
+
+/**
+ * Whether a footprint of `w` by `h` cells with its least corner on a cell can stand there: dry
+ * and usable ground that one level pad can take within the cut and fill.
+ */
+const standing = (grid: UsableGrid, maxCutFill: number, w: number, h: number): Uint8Array => {
+  const box = (values: Int32Array) => widest(grid, widest(grid, values, w, 1), h, grid.sizeX);
+  const high = box(grid.heightTicks);
+  const low = box(grid.heightTicks.map((v) => -v));
+  const dry = summed(grid, (i) => (grid.water[i] === 0 && grid.usable[i] === 1 ? 1 : 0));
+  const out = new Uint8Array(high.length);
+  for (let i = 0; i < out.length; i += 1) {
+    const [minX, minZ] = [grid.minX + (i % grid.sizeX), grid.minZ + Math.floor(i / grid.sizeX)];
+    const at = { minX, minZ, maxX: minX + w - 1, maxZ: minZ + h - 1 };
+    const flat = high[i]! + low[i]! <= 2 * maxCutFill;
+    out[i] = inside(grid, at) && dry(at) === w * h && flat ? 1 : 0;
+  }
+  return out;
+};
+
+/** Whether a footprint lies across a bank seen along `dir`: dry in front, water behind. */
+const banked = (grid: UsableGrid, at: Bounds2, dir: Cardinal): boolean => {
+  const [w, h] = [at.maxX - at.minX + 1, at.maxZ - at.minZ + 1];
+  const [span, depth] = dir.dx !== 0 ? [h, w] : [w, h];
+  const front = {
+    x: dir.dx < 0 ? at.maxX : at.minX,
+    z: dir.dz < 0 ? at.maxZ : at.minZ,
+  };
+  for (let t = 0; t < span; t += 1) {
+    let wet = false;
+    for (let d = 0; d < depth; d += 1) {
+      const x = front.x + dir.dx * d + (dir.dx === 0 ? t : 0);
+      const z = front.z + dir.dz * d + (dir.dz === 0 ? t : 0);
+      const here = grid.water[gridIndex(grid, x, z)] !== 0;
+      if (wet && !here) return false;
+      if (d === 0 && here) return false;
+      wet = here;
+    }
+    if (!wet) return false;
+  }
+  return true;
+};
+
+/** The footprint of a house that stands `start` cells off `from` towards `dir`. */
+const standingAt = (from: Cell2, dir: Cardinal, start: number, { span, depth }: House): Bounds2 => {
+  const lo = -Math.floor((span - 1) / 2);
+  const near = { x: from.x + dir.dx * start, z: from.z + dir.dz * start };
+  const far = { x: near.x + dir.dx * (depth - 1), z: near.z + dir.dz * (depth - 1) };
+  if (dir.dx !== 0) {
+    return {
+      minX: Math.min(near.x, far.x),
+      maxX: Math.max(near.x, far.x),
+      minZ: from.z + lo,
+      maxZ: from.z + lo + span - 1,
+    };
+  }
+  return {
+    minX: from.x + lo,
+    maxX: from.x + lo + span - 1,
+    minZ: Math.min(near.z, far.z),
+    maxZ: Math.max(near.z, far.z),
+  };
+};
+
+/** Cells from a centerline cell to the first cell of a house beside a straight street. */
+const startOf = (street: StreetClass, dir: Cardinal, { yard }: House): number => {
+  const { lo, hi } = crossOffsets(street.width);
+  const front = Math.max(sideOf(street) + street.setback[0], yard);
+  return (dir.dx + dir.dz > 0 ? hi : -lo) + front + 1;
+};
+
+const overlaps = (a: Bounds2, b: Bounds2): boolean =>
+  a.minX <= b.maxX && a.maxX >= b.minX && a.minZ <= b.maxZ && a.maxZ >= b.minZ;
+
+/** Whether a house may take `at`, facing `dir`: the ground bears it and nothing holds it. */
+type Free = (claims: Claims, house: House, at: Bounds2, dir: Cardinal) => boolean;
+
+/** The ground is marked once for each footprint; what is held is summed once for each claims. */
+const freeOn = (grid: UsableGrid, maxCutFill: number): Free => {
+  const marks = new Map<string, Uint8Array>();
+  const stands = (house: House, at: Bounds2, dir: Cardinal): boolean => {
+    if (!inside(grid, at)) return false;
+    if (house.shore) return banked(grid, at, dir);
+    const [w, h] = [at.maxX - at.minX + 1, at.maxZ - at.minZ + 1];
+    let map = marks.get(`${w}x${h}`);
+    if (!map) marks.set(`${w}x${h}`, (map = standing(grid, maxCutFill, w, h)));
+    return map[gridIndex(grid, at.minX, at.minZ)] === 1;
+  };
+  const heldIn = new WeakMap<Claims, (b: Bounds2) => number>();
+  return (claims, house, at, dir) => {
+    if (!stands(house, at, dir)) return false;
+    let held = heldIn.get(claims);
+    if (!held) heldIn.set(claims, (held = summed(grid, (i) => claims.held[i]!)));
+    return held(at) === 0;
+  };
+};
+
+/** Whether the street along `line` itself turns back into `at`. */
+const runsInto = (line: readonly Cell2[], street: StreetClass, at: Bounds2): boolean => {
+  const margin = Math.floor(street.width / 2) + sideOf(street);
+  return line.some(
+    ({ x, z }) =>
+      x >= at.minX - margin &&
+      x <= at.maxX + margin &&
+      z >= at.minZ - margin &&
+      z <= at.maxZ + margin,
+  );
+};
+
+const openAlong = (
+  houses: readonly House[],
+  free: Free,
+  ...[claims, line, street, pathId]: Parameters<Places['open']>
+): Opening[] => {
+  const wanted = claims.wanted.slice();
+  const out: Opening[] = [];
+  const take = (from: Cell2, dir: Cardinal): void => {
+    for (let n = 0; n < houses.length; n += 1) {
+      const house = houses[n]!;
+      if (wanted[n]! < 1 || (house.front !== undefined && house.front !== pathId)) continue;
+      const at = standingAt(from, dir, startOf(street, dir, house), house);
+      if (out.some((o) => overlaps(o.at, at)) || !free(claims, house, at, dir)) continue;
+      if (runsInto(line, street, at)) continue;
+      out.push({ house: n, at: spaced(at, house.gap, dir) });
+      wanted[n]! -= 1;
+      return;
+    }
+  };
+  line.forEach((cell, i) => {
+    const [a, b] = line[i + 1] ? [cell, line[i + 1]!] : [line[i - 1] ?? cell, cell];
+    // A slanting step is a bend: rows of houses stand beside straight runs.
+    if ((a.x === b.x) === (a.z === b.z)) return;
+    for (const dir of CARDINALS) if ((a.x === b.x) === (dir.dz === 0)) take(cell, dir);
+  });
+  return out;
+};
+
+const frontsOf = (
+  grid: UsableGrid,
+  houses: readonly House[],
+  free: Free,
+  ...[claims, street]: Parameters<Places['fronts']>
+): Cell2[] => {
+  const found: { at: Bounds2; front: Cell2 }[] = [];
+  const place = (house: House, from: Cell2): void => {
+    for (const dir of CARDINALS) {
+      const at = standingAt(from, dir, startOf(street, dir, house), house);
+      if (found.some((f) => overlaps(f.at, at)) || !free(claims, house, at, dir)) continue;
+      found.push({ at, front: from });
+      return;
+    }
+  };
+  for (let n = 0; n < houses.length; n += 1) {
+    if (claims.wanted[n]! < 1) continue;
+    claims.held.forEach((held, i) => {
+      const from = { x: grid.minX + (i % grid.sizeX), z: grid.minZ + Math.floor(i / grid.sizeX) };
+      if (held === 0) place(houses[n]!, from);
+    });
+  }
+  return found.map((f) => f.front);
+};
+
+export const createPlaces = (
+  grid: UsableGrid,
+  maxCutFill: number,
+  houses: readonly House[],
+): Places => {
+  const free = freeOn(grid, maxCutFill);
+  return {
+    houses,
+    open: (...asked) => openAlong(houses, free, ...asked),
+    fronts: (...asked) => frontsOf(grid, houses, free, ...asked),
+  };
+};

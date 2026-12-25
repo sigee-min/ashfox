@@ -44,14 +44,21 @@ const sound = (r: Ok, input: In, { water, minX, minZ, sizeX }: F.UsableGrid) => 
   const paved = r.publicCells.filter((c) => c.surface === 'plaza').flatMap((c) => c.routeIds);
   const placed = (input.plazas ?? []).every((p) => paved.includes(p.id));
   assert.ok(edged && placed, 'every path is an edge and every plaza is paved');
-  // Straight stretches longer than the street is wide; `t` runs along, `lat` stays.
+  // Straight stretches along the grid longer than the street is wide; `t` runs along, `lat` stays.
+  const headings = ({ centerline }: F.PublicEdge) =>
+    centerline.slice(1).map((c, i) => [c.x - centerline[i]!.x, c.z - centerline[i]!.z] as const);
+  const turnsOf = (e: F.PublicEdge) => {
+    const way = headings(e);
+    return [...way.keys()].filter((i) => i > 0 && String(way[i]) !== String(way[i - 1]));
+  };
   const runs = r.edges.flatMap((e) => {
-    const x = (i: number) => e.centerline[i]!.x !== e.centerline[i - 1]!.x;
+    const way = headings(e);
     const last = e.centerline.length - 1;
-    const turns = [...Array(last).keys()].filter((i) => i > 0 && x(i) !== x(i + 1));
-    return [...turns, last].flatMap((to, k, ends) => {
+    return [...turnsOf(e), last].flatMap((to, k, ends) => {
       const cells = e.centerline.slice(ends[k - 1] ?? 0, to + 1);
-      const along = x(to);
+      const [dx, dz] = way[to - 1]!;
+      if (dx !== 0 && dz !== 0) return [];
+      const along = dx !== 0;
       const lat = along ? cells[0]!.z : cells[0]!.x;
       const t = cells.map((c) => (along ? c.x : c.z));
       const cell = (u: number, k = 0) => at.get(along ? `${u},${lat + k}` : `${lat + k},${u}`);
@@ -64,6 +71,11 @@ const sound = (r: Ok, input: In, { water, minX, minZ, sizeX }: F.UsableGrid) => 
     for (const t of a.t.slice(a.e.width, -a.e.width).filter(a.open)) {
       const strip = Array.from({ length: a.e.width + 2 }, (_, k) => a.cell(t, a.lo - 1 + k));
       if (strip.some((s) => s?.surface === 'junction' || s?.surface === 'plaza')) continue;
+      // A stretch that forks off shares ground for a few cells.
+      const [px, pz] = a.along ? [t, a.lat] : [a.lat, t];
+      const forked = (c: F.WalkCell) =>
+        Math.max(Math.abs(c.x - px), Math.abs(c.z - pz)) <= a.e.width;
+      if (r.edges.some((o) => o !== a.e && o.centerline.some(forked))) continue;
       const wide = strip.filter((s) => s?.routeIds.includes(a.e.pathId));
       assert.equal(wide.length, a.e.width, `width ${a.e.pathId}`);
     }
@@ -76,14 +88,16 @@ const sound = (r: Ok, input: In, { water, minX, minZ, sizeX }: F.UsableGrid) => 
       assert.ok(beside.length < 2, `side by side ${a.e.pathId} ${b.e.pathId}`);
     }
   }
+  // An eighth at a time, and never tighter than the radius of the class.
   for (const e of r.edges) {
     const { bend } = input.paths.find((p) => p.id === e.classPathId)!.street;
-    const heading = e.centerline
-      .slice(1)
-      .map((c, i) => `${c.x - e.centerline[i]!.x},${c.z - e.centerline[i]!.z}`);
-    const turns = [...heading.keys()].filter((i) => i > 0 && heading[i] !== heading[i - 1]);
-    for (let k = 1; k < turns.length; k += 1)
-      assert.ok(turns[k]! - turns[k - 1]! >= bend, `bend ${e.pathId}`);
+    const way = headings(e);
+    const turns = turnsOf(e);
+    for (const [k, i] of turns.entries()) {
+      const [[ax, az], [bx, bz]] = [way[i - 1]!, way[i]!];
+      assert.ok(Math.max(Math.abs(ax - bx), Math.abs(az - bz)) === 1, `eighth ${e.pathId}`);
+      assert.ok(k === 0 || i - turns[k - 1]! >= (bend * Math.PI) / 4, `bend ${e.pathId}`);
+    }
   }
   for (const a of r.edges)
     for (const b of r.edges.filter((e) => e !== a)) {
@@ -215,9 +229,12 @@ const apart = (r: Ok) => {
       if (a.frontPathId !== b.frontPathId || dx !== b.entryNormal.dx || dz !== b.entryNormal.dz)
         return [];
       const [p, q] = [a.footprintBounds, b.footprintBounds];
-      const gap =
-        dz !== 0 ? [p.minX - q.maxX, q.minX - p.maxX] : [p.minZ - q.maxZ, q.minZ - p.maxZ];
-      return [Math.max(...gap) - 1];
+      const [along, deep] = dz !== 0 ? (['X', 'Z'] as const) : (['Z', 'X'] as const);
+      // Houses of one row: those of another arm stand at another depth.
+      if (p[`min${deep}`] > q[`max${deep}`] || q[`min${deep}`] > p[`max${deep}`]) return [];
+      return [
+        Math.max(p[`min${along}`] - q[`max${along}`], q[`min${along}`] - p[`max${along}`]) - 1,
+      ];
     }),
   );
   return Math.min(...gaps);

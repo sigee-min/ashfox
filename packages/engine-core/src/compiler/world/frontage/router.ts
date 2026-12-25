@@ -1,22 +1,27 @@
 /**
- * Bounded typed-array A* over one zone's cells. A state is a cell, a heading and how far the run
- * has come, so no two turns lie closer than the bend of the street class. Cost, in eighths of a
- * block: the length of a step, halved on ground already public; a turn as the class counts it; the
- * climb as the length the steepest grade would need for it; the cut or fill under the step, which
- * over water is the whole height of the deck; and nearness to water within the wished distance.
- * Water within the limit is never taken, except straight on to a bridge. Bridges are straight,
- * only over water cells. A step along a street's axis within the spacing of it is blocked, so
- * routes cross and join streets but never run beside them; a route that would double back beside
- * itself is searched again with that stretch blocked.
+ * Bounded typed-array A* over one zone's cells. A street runs on eight headings and turns an
+ * eighth at a time, after a run long enough to keep the radius of its class. A state is a cell, a
+ * heading and how far the run has come. Cost, in eighths of a block: the length of a step, halved
+ * on ground already public; half the class's turn cost for an eighth; the climb as the length the
+ * steepest grade would need for it; the cut or fill under the step, which over water is the whole
+ * height of the deck; and nearness to water within the wished distance. Water within the limit is
+ * never taken, except straight on to a bridge. Bridges are straight, only over water cells. A step
+ * along a run's line within the spacing of it is blocked, so routes cross and join streets but
+ * never run beside them; a route that would double back beside itself is searched again with that
+ * stretch blocked.
  */
 import {
   CARDINALS,
+  HEADINGS,
+  crossCells,
   crossOffsets,
   fail,
   forEachCrossCell,
   forEachStreetCell,
   gridIndex,
+  headingOf,
   inGrid,
+  lieOf,
   lowerMedianBuf,
   relaxBoundedTicks,
   straightRuns,
@@ -33,7 +38,12 @@ const STEP_UNSET = 0;
 const STEP_OK = 1;
 const STEP_BRIDGE = 2;
 const STEP_BAD = 3;
-const CENTRE = 4; // beside the two run bits: 1 << axis
+const CENTRE = 16; // beside the four run bits: 1 << lie
+/** A step check for each lie of a run, and one for the square it turns on. */
+const TURN = 4;
+const MODES = 5;
+/** A step along a diagonal, in blocks. */
+const DIAGONAL = Math.SQRT2;
 
 export interface RouteEnds {
   readonly startY?: number;
@@ -51,14 +61,14 @@ export interface StepCache {
   readonly target: Int32Array;
   /** The deepest bed under a step over water. */
   readonly bed: Int32Array;
-  /** A bit per axis along which a step here comes closer than the spacing to a parallel street. */
+  /** A bit per lie along which a step here comes closer than the spacing to a parallel street. */
   readonly crowded: Uint8Array;
 }
 export interface RouterWorkspace {
   readonly grid: UsableGrid;
   readonly pubState: Uint8Array; // 0 free, 1 street, 2 plaza
   readonly pubHeight: Int32Array;
-  readonly marks: Uint8Array; // a bit per axis a street runs along here, and CENTRE
+  readonly marks: Uint8Array; // a bit per lie a street runs along here, and CENTRE
   readonly maxCutFill: number;
   /** Clear cells between two streets that run side by side. */
   readonly spacing: number;
@@ -67,7 +77,7 @@ export interface RouterWorkspace {
   /** The ticks of ground not yet public: above water, none below a neighbour's, near streets. */
   readonly lowest: Int32Array;
   readonly highest: Int32Array;
-  /** The longest straight run a search counts: the longest bend of any class. */
+  /** The longest run a search counts: the longest run before a turn of any class. */
   readonly runs: number;
   readonly stamp: Uint32Array;
   curStamp: number;
@@ -126,14 +136,18 @@ export const shoreDistance = (grid: UsableGrid): Int32Array => {
   }
   return out;
 };
+/** Cells of a run before it may turn an eighth: an eighth of a circle of radius `bend`. */
+const turnRun = (bend: number): number => Math.max(1, Math.ceil((bend * Math.PI) / 4));
+
 export const createRouterWorkspace = (
   grid: UsableGrid,
   maxCutFill: number,
   spacing: number,
-  runs: number,
+  bend: number,
 ): RouterWorkspace => {
   const total = grid.sizeX * grid.sizeZ;
-  const count = total * 4 * runs;
+  const runs = turnRun(bend);
+  const count = total * 8 * runs;
   return {
     grid,
     pubState: new Uint8Array(total),
@@ -162,12 +176,11 @@ export const createRouterWorkspace = (
   };
 };
 /** Spreads the street mark of cell `i` over every cell whose cross-section comes too close. */
-const widen = (ws: RouterWorkspace, c: StepCache, i: number, axis: number): void => {
+const widen = (ws: RouterWorkspace, c: StepCache, i: number, lie: number): void => {
   const { x, z } = cellAt(ws.grid, i);
-  for (let k = c.loOff - ws.spacing; k <= c.hiOff + ws.spacing; k += 1) {
-    const cx = axis === 0 ? x : x - k;
-    const cz = axis === 0 ? z - k : z;
-    if (inGrid(ws.grid, cx, cz)) c.crowded[gridIndex(ws.grid, cx, cz)]! |= 1 << axis;
+  for (const side of crossCells(c.hiOff - c.loOff + 1 + 2 * ws.spacing, lie)) {
+    const [cx, cz] = [x - side.x, z - side.z];
+    if (inGrid(ws.grid, cx, cz)) c.crowded[gridIndex(ws.grid, cx, cz)]! |= 1 << lie;
   }
 };
 const getStepCache = (ws: RouterWorkspace, width: number): StepCache => {
@@ -175,11 +188,11 @@ const getStepCache = (ws: RouterWorkspace, width: number): StepCache => {
   if (hit) return hit;
   const { lo: loOff, hi: hiOff } = crossOffsets(width);
   if (width * width > ws.scratch.length) ws.scratch = new Int32Array(width * width);
-  const n = ws.grid.sizeX * ws.grid.sizeZ * 3;
+  const n = ws.grid.sizeX * ws.grid.sizeZ * MODES;
   const c: StepCache = {
     loOff,
     hiOff,
-    radius: Math.max(Math.abs(loOff), hiOff) + 1,
+    radius: width + 1,
     state: new Uint8Array(n),
     lo: new Int32Array(n),
     hi: new Int32Array(n),
@@ -188,8 +201,7 @@ const getStepCache = (ws: RouterWorkspace, width: number): StepCache => {
     crowded: new Uint8Array(ws.marks.length),
   };
   ws.marks.forEach((mark, i) => {
-    if ((mark & 1) !== 0) widen(ws, c, i, 0);
-    if ((mark & 2) !== 0) widen(ws, c, i, 1);
+    for (let lie = 0; lie < 4; lie += 1) if ((mark & (1 << lie)) !== 0) widen(ws, c, i, lie);
   });
   ws.caches.set(width, c);
   return c;
@@ -201,9 +213,7 @@ const invalidateStepCaches = (ws: RouterWorkspace, x: number, z: number): void =
     const x0 = Math.max(0, x - minX - c.radius);
     const x1 = Math.min(sizeX - 1, x - minX + c.radius);
     for (let rz = Math.max(0, z - minZ - c.radius); rz <= z1; rz += 1) {
-      for (let b = (rz * sizeX + x0) * 3, rx = x0; rx <= x1; rx += 1, b += 3) {
-        c.state[b] = c.state[b + 1] = c.state[b + 2] = 0;
-      }
+      c.state.fill(STEP_UNSET, (rz * sizeX + x0) * MODES, (rz * sizeX + x1 + 1) * MODES);
     }
   }
 };
@@ -257,6 +267,21 @@ const publish = (ws: RouterWorkspace, x: number, z: number, state: 1 | 2, y: num
   }
   invalidateStepCaches(ws, x, z);
 };
+/** Marks the ground along the straight runs of a street, so no other runs beside it. */
+const markRuns = (ws: RouterWorkspace, line: readonly WalkCell[], width: number): void => {
+  const { grid, pubState, marks } = ws;
+  for (const r of straightRuns(line, width)) {
+    for (const c of line.slice(r.first, r.last + 1)) {
+      for (const side of crossCells(width, r.lie)) {
+        if (!inGrid(grid, c.x + side.x, c.z + side.z)) continue;
+        const i = gridIndex(grid, c.x + side.x, c.z + side.z);
+        if (pubState[i] === 2 || (marks[i]! & (1 << r.lie)) !== 0) continue;
+        marks[i]! |= 1 << r.lie;
+        for (const cache of ws.caches.values()) widen(ws, cache, i, r.lie);
+      }
+    }
+  }
+};
 /** Publishes a routed piece to later searches; false (and nothing stamped) on unusable ground. */
 export const stampStreet = (
   ws: RouterWorkspace,
@@ -278,16 +303,7 @@ export const stampStreet = (
     if (pubState[gridIndex(grid, x, z)] === 0) publish(ws, x, z, 1, at.y);
   });
   for (const c of line) marks[gridIndex(grid, c.x, c.z)]! |= CENTRE;
-  for (const r of straightRuns(line, width)) {
-    for (const c of line.slice(r.first, r.last + 1)) {
-      forEachCrossCell(c.x, c.z, r.axis, false, lo, hi, (x, z) => {
-        const i = gridIndex(grid, x, z);
-        if (pubState[i] === 2 || (marks[i]! & (1 << r.axis)) !== 0) return;
-        marks[i]! |= 1 << r.axis;
-        for (const cache of ws.caches.values()) widen(ws, cache, i, r.axis);
-      });
-    }
-  }
+  markRuns(ws, line, width);
   return true;
 };
 export const stampPlaza = (ws: RouterWorkspace, bounds: Bounds2, y: number): void => {
@@ -296,29 +312,32 @@ export const stampPlaza = (ws: RouterWorkspace, bounds: Bounds2, y: number): voi
   }
 };
 /** A centerline is shared only for one street width next to the start or the goal. */
-const blocked = (s: Seg, x: number, z: number, axis: number): boolean => {
+const blocked = (s: Seg, x: number, z: number, lie: number): boolean => {
   const i = gridIndex(s.ws.grid, x, z);
   if (s.banned.has(i)) return true;
   const near = (p: Cell2) => Math.max(Math.abs(x - p.x), Math.abs(z - p.z)) < s.width;
   if ((s.ws.marks[i]! & CENTRE) !== 0 && (near(s.start) || near(s.goal))) return false;
-  return (s.cache.crowded[i]! & (1 << axis)) !== 0;
+  return (s.cache.crowded[i]! & (1 << lie)) !== 0;
 };
 /** Cells of the later of two stretches of one route that run side by side. */
 const doublingBack = (s: Seg, cells: readonly WalkCell[]): number[] => {
   const runs = straightRuns(cells, s.width);
   for (let j = 1; j < runs.length; j += 1) {
     const b = runs[j]!;
-    for (const a of runs.slice(0, j)) {
-      if (a.axis !== b.axis || Math.abs(a.lat - b.lat) - s.width >= s.ws.spacing) continue;
-      const from = Math.max(a.from, b.from);
-      const to = Math.min(a.to, b.to);
-      if (to - from < 1) continue;
-      return cells
-        .slice(b.first, b.last + 1)
-        .filter((c) => (b.axis === 0 ? c.x : c.z) >= from && (b.axis === 0 ? c.x : c.z) <= to)
-        .map((c) => gridIndex(s.ws.grid, c.x, c.z))
-        .filter((i) => i !== s.goalIdx && i !== gridIndex(s.ws.grid, s.start.x, s.start.z));
-    }
+    // Parallels a diagonal apart are closer than their difference says.
+    const unit = b.lie % 2 === 0 ? 1 : DIAGONAL;
+    const beside = runs.slice(0, j).some((a) => {
+      const apart = Math.abs(a.lat - b.lat) / unit - s.width;
+      return (
+        a.lie === b.lie && apart < s.ws.spacing && Math.min(a.to, b.to) > Math.max(a.from, b.from)
+      );
+    });
+    if (!beside) continue;
+    const ends = [s.goalIdx, gridIndex(s.ws.grid, s.start.x, s.start.z)];
+    return cells
+      .slice(b.first, b.last + 1)
+      .map((c) => gridIndex(s.ws.grid, c.x, c.z))
+      .filter((i) => !ends.includes(i));
   }
   return [];
 };
@@ -359,7 +378,7 @@ const evalCell = (ws: RouterWorkspace, x: number, z: number, acc: Acc): boolean 
   return clamp(acc, gy - maxCutFill, gy + maxCutFill);
 };
 const ensureStep = (ws: RouterWorkspace, c: StepCache, cx: number, cz: number, mode: number) => {
-  const slot = gridIndex(ws.grid, cx, cz) * 3 + mode;
+  const slot = gridIndex(ws.grid, cx, cz) * MODES + mode;
   if (c.state[slot] !== STEP_UNSET) return slot;
   const acc: Acc = {
     lo: -BRIDGE_LIMIT,
@@ -368,10 +387,13 @@ const ensureStep = (ws: RouterWorkspace, c: StepCache, cx: number, cz: number, m
     bed: BRIDGE_LIMIT,
     n: 0,
   };
-  const ok = forEachCrossCell(cx, cz, mode, mode === 2, c.loOff, c.hiOff, (x, z) =>
-    evalCell(ws, x, z, acc),
-  );
-  if (!ok || (acc.bridge && mode === 2)) {
+  const ok =
+    mode === TURN
+      ? forEachCrossCell(cx, cz, 0, true, c.loOff, c.hiOff, (x, z) => evalCell(ws, x, z, acc))
+      : crossCells(c.hiOff - c.loOff + 1, mode).every((side) =>
+          evalCell(ws, cx + side.x, cz + side.z, acc),
+        );
+  if (!ok || (acc.bridge && mode === TURN)) {
     c.state[slot] = STEP_BAD;
     return slot;
   }
@@ -383,22 +405,27 @@ const ensureStep = (ws: RouterWorkspace, c: StepCache, cx: number, cz: number, m
   c.bed[slot] = acc.bed;
   return slot;
 };
-export const canStep = (ws: RouterWorkspace, width: number, c: Cell2, axis: number): boolean => {
+export const canStep = (ws: RouterWorkspace, width: number, c: Cell2, lie: number): boolean => {
   const cache = getStepCache(ws, width);
-  return cache.state[ensureStep(ws, cache, c.x, c.z, axis)] === STEP_OK;
+  return cache.state[ensureStep(ws, cache, c.x, c.z, lie)] === STEP_OK;
 };
 const push = (ws: RouterWorkspace, nst: number, rLo: number, rHi: number, h: number): void => {
   ws.pushBuf.set([ws.bestDist[nst]! + h, ws.bestDist[nst]!, nst, rLo, rHi]);
   hPush(ws);
 };
-/** A state is `cell * 4 * runs + heading * runs + run - 1`. */
-const cellOf = (ws: RouterWorkspace, st: number): number => Math.floor(st / (4 * ws.runs));
-const headingOf = (ws: RouterWorkspace, st: number): number => Math.floor(st / ws.runs) & 3;
+/** A state is `cell * 8 * runs + heading * runs + run - 1`. */
+const cellOf = (ws: RouterWorkspace, st: number): number => Math.floor(st / (8 * ws.runs));
+const headingAt = (ws: RouterWorkspace, st: number): number => Math.floor(st / ws.runs) % 8;
 const stateOf = (ws: RouterWorkspace, cell: number, heading: number, run: number): number =>
-  (cell * 4 + heading) * ws.runs + run - 1;
+  (cell * 8 + heading) * ws.runs + run - 1;
+/** Blocks from `a` to `b` over eight headings. */
+const distance = (a: Cell2, b: Cell2): number => {
+  const [dx, dz] = [Math.abs(a.x - b.x), Math.abs(a.z - b.z)];
+  return Math.max(dx, dz) + (DIAGONAL - 1) * Math.min(dx, dz);
+};
 /** Water straight on or straight back within the limit: the step belongs to a crossing. */
 const bridging = (s: Seg, x: number, z: number, heading: number): boolean => {
-  const { dx, dz } = CARDINALS[heading]!;
+  const { dx, dz } = HEADINGS[heading]!;
   const { grid } = s.ws;
   for (let k = -s.street.shoreLimit; k <= s.street.shoreLimit; k += 1) {
     const [cx, cz] = [x + dx * k, z + dz * k];
@@ -412,17 +439,16 @@ export const tooNear = (
   shore: Int32Array,
   { width, shoreLimit }: StreetClass,
   { x, z }: Cell2,
-  alongX: boolean,
-): boolean => {
-  const { lo, hi } = crossOffsets(width);
-  for (let k = lo; k <= hi; k += 1) {
-    const [cx, cz] = alongX ? [x, z + k] : [x + k, z];
-    if (!inGrid(grid, cx, cz)) continue;
+  lie: number,
+): boolean =>
+  // No cell of the cross section lies further from the line than the width.
+  shore[gridIndex(grid, x, z)]! <= shoreLimit + width + 1 &&
+  crossCells(width, lie).some((side) => {
+    const [cx, cz] = [x + side.x, z + side.z];
+    if (!inGrid(grid, cx, cz)) return false;
     const i = gridIndex(grid, cx, cz);
-    if (grid.water[i] === 0 && shore[i]! <= shoreLimit) return true;
-  }
-  return false;
-};
+    return grid.water[i] === 0 && shore[i]! <= shoreLimit;
+  });
 /**
  * Cells of a route that come near water without crossing it: the clearance is given up only on
  * the straight way onto a bridge and off it.
@@ -430,10 +456,9 @@ export const tooNear = (
 const coasting = (s: Seg, cells: readonly WalkCell[]): number[] => {
   const { grid, pubState, shore } = s.ws;
   const tight = cells.map((c, i) => {
-    const a = cells[i - 1] ?? c;
-    const b = cells[i + 1] ?? c;
+    const heading = i > 0 ? headingOf(cells[i - 1]!, c) : headingOf(c, cells[i + 1] ?? c);
     const own = pubState[gridIndex(grid, c.x, c.z)] === 0;
-    return own && tooNear(grid, shore, s.street, c, a.x !== b.x);
+    return own && tooNear(grid, shore, s.street, c, lieOf(Math.max(0, heading)));
   });
   const wet = (i: number) => {
     const c = cells[i];
@@ -448,28 +473,31 @@ const coasting = (s: Seg, cells: readonly WalkCell[]): number[] => {
     tight[i] && !wet(i) && !crosses(i, -1) && !crosses(i, 1) ? [gridIndex(grid, c.x, c.z)] : [],
   );
 };
-/** What one step costs, in eighths of a block of street; `bed` is given for a step on a deck. */
+/**
+ * What one step of `length` blocks costs, in eighths of a block of street; `eighths` is the turn
+ * before it and `bed` is given for a step on a deck.
+ */
 const stepCost = (
   s: Seg,
   ni: number,
+  length: number,
   deck: number,
   rise: number,
-  turn: boolean,
+  eighths: number,
   bed: number | undefined,
 ): number => {
   const { ws, street } = s;
-  const turning = turn ? BLOCK * street.turnCost : 0;
+  const turning = (eighths * BLOCK * street.turnCost) / 2;
   // A tick is half a block: its climb costs 0.5 / grade blocks, its earth half a block.
-  const climbing = Math.round((rise * BLOCK) / (2 * street.grade));
-  if (ws.pubState[ni] !== 0) return BLOCK / 2 + turning + climbing;
-  if (bed !== undefined) {
-    // A deck is a block of building over the way itself, and its piers reach the bed.
-    return BLOCK + turning + climbing + BLOCK + (Math.max(0, deck - bed) * BLOCK) / 2;
-  }
+  const climbing = (rise * BLOCK) / (2 * street.grade);
+  const step = (cost: number) => Math.round(cost * length + turning + climbing);
+  if (ws.pubState[ni] !== 0) return step(BLOCK / 2);
+  // A deck is a block of building over the way itself, and its piers reach the bed.
+  if (bed !== undefined) return step(2 * BLOCK + (Math.max(0, deck - bed) * BLOCK) / 2);
   const earth = (Math.abs(deck - ws.grid.heightTicks[ni]!) * BLOCK) / 2;
   const near = street.shoreWish + 1 - ws.shore[ni]!;
-  const coast = near > 0 ? Math.round((BLOCK * near) / (street.shoreWish + 1)) : 0;
-  return BLOCK + turning + climbing + earth + coast;
+  const coast = near > 0 ? (BLOCK * near) / (street.shoreWish + 1) : 0;
+  return step(BLOCK + earth + coast);
 };
 const tryDir = (s: Seg, cur: readonly number[], cx: number, cz: number, nd: number): void => {
   const { ws, cache } = s;
@@ -478,22 +506,23 @@ const tryDir = (s: Seg, cur: readonly number[], cx: number, cz: number, nd: numb
   const rLo = cur[3]!;
   const rHi = cur[4]!;
   const run = (st % ws.runs) + 1;
-  const turn = nd !== headingOf(ws, st);
+  const turn = nd !== headingAt(ws, st);
+  const lie = lieOf(nd);
   if (turn) {
-    if (run < s.street.bend) return;
-    const cs = ensureStep(ws, cache, cx, cz, 2);
+    if (run < turnRun(s.street.bend)) return;
+    const cs = ensureStep(ws, cache, cx, cz, TURN);
     if (cache.state[cs] !== STEP_OK || cache.hi[cs]! < rLo || cache.lo[cs]! > rHi) return;
   }
-  const nx = cx + CARDINALS[nd]!.dx;
-  const nz = cz + CARDINALS[nd]!.dz;
+  const { dx, dz } = HEADINGS[nd]!;
+  const nx = cx + dx;
+  const nz = cz + dz;
   if (!inGrid(ws.grid, nx, nz)) return;
-  if (blocked(s, nx, nz, nd & 1) || (turn && blocked(s, cx, cz, nd & 1))) return;
+  if (blocked(s, nx, nz, lie) || (turn && blocked(s, cx, cz, lie))) return;
   const ni = gridIndex(ws.grid, nx, nz);
-  const ns = ensureStep(ws, cache, nx, nz, nd & 1);
+  const ns = ensureStep(ws, cache, nx, nz, lie);
   const br = cache.state[ns] === STEP_BRIDGE;
   if (cache.state[ns] !== STEP_OK && !(br && ni !== s.goalIdx && !turn)) return;
-  const alongX = CARDINALS[nd]!.dx !== 0;
-  const near = tooNear(ws.grid, ws.shore, s.street, { x: nx, z: nz }, alongX);
+  const near = tooNear(ws.grid, ws.shore, s.street, { x: nx, z: nz }, lie);
   if (ws.pubState[ni] === 0 && near && !bridging(s, nx, nz, nd)) return;
   let nLo = Math.max(cache.lo[ns]!, rLo - 1);
   let nHi = Math.min(cache.hi[ns]!, rHi + 1);
@@ -504,13 +533,15 @@ const tryDir = (s: Seg, cur: readonly number[], cx: number, cz: number, nd: numb
   if (nLo > nHi) return;
   const rise = Math.max(0, cache.lo[ns]! - rHi, rLo - cache.hi[ns]!);
   const deck = Math.min(nHi, Math.max(nLo, cache.target[ns]!));
-  const ng = g + stepCost(s, ni, deck, rise, turn, br ? cache.bed[ns]! : undefined);
+  const length = nd % 2 === 0 ? 1 : DIAGONAL;
+  const bed = br ? cache.bed[ns]! : undefined;
+  const ng = g + stepCost(s, ni, length, deck, rise, turn ? 1 : 0, bed);
   const next = stateOf(ws, ni, nd, turn ? 1 : Math.min(run + 1, ws.runs));
   if (ws.stamp[next] === ws.curStamp && ng >= ws.bestDist[next]!) return;
   ws.stamp[next] = ws.curStamp;
   ws.bestDist[next] = ng;
   ws.parent[next] = st;
-  push(ws, next, nLo, nHi, (Math.abs(nx - s.goal.x) + Math.abs(nz - s.goal.z)) * (BLOCK / 2));
+  push(ws, next, nLo, nHi, Math.floor(distance({ x: nx, z: nz }, s.goal) * (BLOCK / 2)));
 };
 /**
  * Keeps overlapping cross-sections near a turn within a 1-tick band to prevent 2-tick cliffs.
@@ -567,10 +598,10 @@ const rebuild = (
   const tgt: number[] = [];
   const pts: Cell2[] = [];
   for (let i = 0; i < rev.length; i += 1) {
-    const dir = headingOf(ws, rev[i]!);
+    const dir = headingAt(ws, rev[i]!);
     const { x, z } = cellAt(ws.grid, cellOf(ws, rev[i]!));
-    const turns = i > 0 && i + 1 < rev.length && dir !== headingOf(ws, rev[i + 1]!);
-    const mode = turns ? 2 : dir & 1;
+    const turns = i > 0 && i + 1 < rev.length && dir !== headingAt(ws, rev[i + 1]!);
+    const mode = turns ? TURN : lieOf(dir);
     const slot = ensureStep(ws, cache, x, z, mode);
     let lo = cache.lo[slot]!;
     let hi = cache.hi[slot]!;
@@ -584,8 +615,9 @@ const rebuild = (
     tgt.push(cache.target[slot]!);
     pts.push({ x, z });
   }
-  const headings = rev.map((st) => headingOf(ws, st));
-  const rad = Math.max(Math.abs(cache.loOff), cache.hiOff) + 1;
+  const headings = rev.map((st) => headingAt(ws, st));
+  // An eighth turns the inner edge by less than the half width, so that much level is enough.
+  const rad = Math.max(Math.abs(cache.loOff), cache.hiOff);
   const laid = clampCornerBand(headings, los, his, tgt, rad);
   const ticks = laid ? relaxBoundedTicks(los, his, tgt) : null;
   if (ticks) return { cells: pts.map((p, i) => ({ x: p.x, z: p.z, y: ticks[i]! })) };
@@ -598,9 +630,9 @@ const search = (s: Seg, startY?: number): number => {
   ws.heapSize = 0;
   ws.spent.routes += 1;
   const sIdx = gridIndex(ws.grid, start.x, start.z);
-  const h0 = (Math.abs(start.x - s.goal.x) + Math.abs(start.z - s.goal.z)) * (BLOCK / 2);
-  for (let d = 0; d < 4; d += 1) {
-    const slot = ensureStep(ws, cache, start.x, start.z, d & 1);
+  const h0 = Math.floor(distance(start, s.goal) * (BLOCK / 2));
+  for (let d = 0; d < 8; d += 1) {
+    const slot = ensureStep(ws, cache, start.x, start.z, lieOf(d));
     if (cache.state[slot] !== STEP_OK) continue;
     const sLo = startY !== undefined ? Math.max(cache.lo[slot]!, startY) : cache.lo[slot]!;
     const sHi = startY !== undefined ? Math.min(cache.hi[slot]!, startY) : cache.hi[slot]!;
@@ -621,10 +653,10 @@ const search = (s: Seg, startY?: number): number => {
     const idx = cellOf(ws, st);
     if (idx === s.goalIdx) return st;
     const { x: cx, z: cz } = cellAt(ws.grid, idx);
-    const heading = headingOf(ws, st);
-    const onBr = cache.state[ensureStep(ws, cache, cx, cz, heading & 1)] === STEP_BRIDGE;
-    for (let nd = 0; nd < 4; nd += 1)
-      if ((nd ^ 2) !== heading && (!onBr || nd === heading)) tryDir(s, cur, cx, cz, nd);
+    const heading = headingAt(ws, st);
+    const onBr = cache.state[ensureStep(ws, cache, cx, cz, lieOf(heading))] === STEP_BRIDGE;
+    // Straight on, or an eighth to either side; a deck goes straight.
+    for (const eighth of onBr ? [0] : [0, 1, 7]) tryDir(s, cur, cx, cz, (heading + eighth) % 8);
   }
   return -1;
 };

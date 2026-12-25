@@ -204,7 +204,7 @@ export interface FrontInterval {
   readonly edgeId: string;
   /** Which side of the edge the lot is on, seen along `tangent`: 1 right, -1 left. */
   readonly side: -1 | 1;
-  /** The way the frontage runs at the lot. */
+  /** The way the frontage runs at the lot, one of the eight headings of a street. */
   readonly tangent: Cardinal;
   /** First and last station along the edge, in cells. */
   readonly from: number;

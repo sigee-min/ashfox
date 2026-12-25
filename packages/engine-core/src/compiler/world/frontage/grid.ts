@@ -105,30 +105,127 @@ export const forEachCrossCell = (
   return true;
 };
 export const axisOf = (a: Cell2, b: Cell2): 0 | 1 => (a.x !== b.x ? 0 : 1);
-/** Visits the cells of a street: every cross section, then the square at each bend. */
+
+/** The eight ways a street runs, turning from +x towards +z; the even ones are CARDINALS. */
+export const HEADINGS: readonly Cardinal[] = Object.freeze(
+  (
+    [
+      [1, 0],
+      [1, 1],
+      [0, 1],
+      [-1, 1],
+      [-1, 0],
+      [-1, -1],
+      [0, -1],
+      [1, -1],
+    ] as const
+  ).map(([dx, dz]) => Object.freeze({ dx, dz })),
+);
+export const headingOf = (a: Cell2, b: Cell2): number => {
+  const [dx, dz] = [Math.sign(b.x - a.x), Math.sign(b.z - a.z)];
+  return HEADINGS.findIndex((h) => h.dx === dx && h.dz === dz);
+};
+/**
+ * How a run lies, whichever way it is walked: 0 along x, 1 along x = z, 2 along z, 3 along
+ * x = -z. `across` steps one cell to the side of a run, towards the side that takes the extra
+ * cell of an even width.
+ */
+export const lieOf = (heading: number): number => heading % 4;
+const ACROSS: readonly Cardinal[] = [HEADINGS[2]!, HEADINGS[3]!, HEADINGS[0]!, HEADINGS[1]!];
+
+/**
+ * The cells of a straight run of `steps` steps that lie within half the width `lo..hi` of its
+ * line, each with the step of the run abreast of it.
+ */
+const forEachRunCell = (
+  from: Cell2,
+  heading: number,
+  steps: number,
+  lo: number,
+  hi: number,
+  visit: (x: number, z: number, step: number) => void,
+): void => {
+  const { dx, dz } = HEADINGS[heading]!;
+  const side = ACROSS[lieOf(heading)]!;
+  const [one, unit] = [Math.hypot(dx, dz), Math.hypot(side.dx, side.dz)];
+  const half = (hi - lo + 1) / 2;
+  const shift = (lo + hi) / 2;
+  const end = { x: from.x + dx * steps, z: from.z + dz * steps };
+  const reach = Math.ceil(half) + 1;
+  for (let z = Math.min(from.z, end.z) - reach; z <= Math.max(from.z, end.z) + reach; z += 1) {
+    for (let x = Math.min(from.x, end.x) - reach; x <= Math.max(from.x, end.x) + reach; x += 1) {
+      const along = ((x - from.x) * dx + (z - from.z) * dz) / one;
+      const out = ((x - from.x) * side.dx + (z - from.z) * side.dz) / unit;
+      if (along < -0.5 || along > steps * one + 0.5 || Math.abs(out - shift) >= half) continue;
+      visit(x, z, Math.max(0, Math.min(steps, Math.round(along / one))));
+    }
+  }
+};
+
+const crossCache = new Map<number, readonly Cell2[]>();
+/** The offsets from a centerline cell to the cells of its cross section, for a run lying `lie`. */
+export const crossCells = (width: number, lie: number): readonly Cell2[] => {
+  const key = width * 4 + lie;
+  let cells = crossCache.get(key);
+  if (!cells) {
+    const { lo, hi } = crossOffsets(width);
+    const found: Cell2[] = [];
+    forEachRunCell({ x: 0, z: 0 }, lie, 1, lo, hi, (x, z, step) => {
+      if (step === 0) found.push({ x, z });
+    });
+    crossCache.set(key, (cells = found));
+  }
+  return cells;
+};
+
+/** The pieces of a centerline that keep one heading, as indices of their first and last cell. */
+const runsOf = (line: readonly Cell2[]): { first: number; last: number; heading: number }[] => {
+  const out: { first: number; last: number; heading: number }[] = [];
+  let first = 0;
+  for (let i = 1; i < line.length; i += 1) {
+    const heading = headingOf(line[i - 1]!, line[i]!);
+    if (i + 1 < line.length && headingOf(line[i]!, line[i + 1]!) === heading) continue;
+    out.push({ first, last: i, heading });
+    first = i;
+  }
+  return out;
+};
+
+/**
+ * Visits the cells of a street in the order of its line, each with the line cell abreast of it:
+ * every run as wide as `lo..hi` says on its heading, and a round corner where the line turns.
+ */
 export const forEachStreetCell = (
   line: readonly WalkCell[],
   lo: number,
   hi: number,
-  visit: (x: number, z: number, at: WalkCell) => void,
+  visit: (x: number, z: number, at: WalkCell, lie: number) => void,
 ): void => {
-  const bends: WalkCell[] = [];
-  line.forEach((c, i) => {
-    const into = i > 0 ? axisOf(line[i - 1]!, c) : -1;
-    const out = i + 1 < line.length ? axisOf(c, line[i + 1]!) : -1;
-    const across = (axis: number) =>
-      forEachCrossCell(c.x, c.z, axis, false, lo, hi, (x, z) => visit(x, z, c));
-    across(into >= 0 ? into : Math.max(0, out));
-    if (into >= 0 && out >= 0 && into !== out) {
-      across(out);
-      bends.push(c);
+  if (line.length === 1) {
+    forEachCrossCell(line[0]!.x, line[0]!.z, 0, true, lo, hi, (x, z) => visit(x, z, line[0]!, 0));
+    return;
+  }
+  const half = (hi - lo + 1) / 2;
+  const shift = (lo + hi) / 2;
+  runsOf(line).forEach(({ first, last, heading }, run) => {
+    const cells: [number, number, number][] = [];
+    forEachRunCell(line[first]!, heading, last - first, lo, hi, (x, z, step) => {
+      cells.push([first + step, x, z]);
+    });
+    if (run > 0) {
+      const { x, z } = line[first]!;
+      forEachCrossCell(x, z, 0, true, lo, hi, (cx, cz) => {
+        if (Math.hypot(cx - x - shift, cz - z - shift) < half) cells.push([first, cx, cz]);
+      });
     }
+    const lie = lieOf(heading);
+    for (const [at, x, z] of cells.sort((a, b) => a[0] - b[0])) visit(x, z, line[at]!, lie);
   });
-  for (const c of bends) forEachCrossCell(c.x, c.z, 0, true, lo, hi, (x, z) => visit(x, z, c));
 };
-/** A straight stretch of a centerline: `lat` is the fixed coordinate, `from..to` the other. */
+
+/** A straight stretch of a centerline: `lat` says which parallel it is on, `from..to` how far. */
 interface Run {
-  readonly axis: 0 | 1;
+  readonly lie: number;
   readonly lat: number;
   readonly from: number;
   readonly to: number;
@@ -136,22 +233,16 @@ interface Run {
   readonly last: number;
 }
 /** Straight stretches longer than `width` cells; anything shorter is a bend, not a run. */
-export const straightRuns = (line: readonly Cell2[], width: number): Run[] => {
-  const out: Run[] = [];
-  let first = 0;
-  for (let i = 1; i < line.length; i += 1) {
-    const axis = axisOf(line[i - 1]!, line[i]!);
-    if (i + 1 < line.length && axisOf(line[i]!, line[i + 1]!) === axis) continue;
-    if (i - first + 1 > width) {
-      const a = axis === 0 ? line[first]!.x : line[first]!.z;
-      const b = axis === 0 ? line[i]!.x : line[i]!.z;
-      const lat = axis === 0 ? line[i]!.z : line[i]!.x;
-      out.push({ axis, lat, from: Math.min(a, b), to: Math.max(a, b), first, last: i });
-    }
-    first = i;
-  }
-  return out;
-};
+export const straightRuns = (line: readonly Cell2[], width: number): Run[] =>
+  runsOf(line).flatMap(({ first, last, heading }) => {
+    if (last - first + 1 <= width) return [];
+    const lie = lieOf(heading);
+    const lat = ({ x, z }: Cell2) => [z, z - x, x, z + x][lie]!;
+    const along = ({ x, z }: Cell2) => [x, x + z, z, x - z][lie]!;
+    const [a, b] = [along(line[first]!), along(line[last]!)];
+    const span = { from: Math.min(a, b), to: Math.max(a, b) };
+    return [{ lie, lat: lat(line[first]!), ...span, first, last }];
+  });
 export const inGrid = (g: UsableGrid, x: number, z: number): boolean =>
   x >= g.minX && x < g.minX + g.sizeX && z >= g.minZ && z < g.minZ + g.sizeZ;
 export const gridIndex = (g: UsableGrid, x: number, z: number): number =>

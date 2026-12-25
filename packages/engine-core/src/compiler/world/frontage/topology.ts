@@ -284,5 +284,5 @@ export const plazaBorderCell = (
   }
   const d = (c: Cell2) => Math.abs(c.x - pl.center.x) + Math.abs(c.z - pl.center.z);
   cells.sort((a, c) => d(a) - d(c));
-  return cells.find((c) => canStep(ws, w, c, dir.dx !== 0 ? 0 : 1)) ?? cells[0]!;
+  return cells.find((c) => canStep(ws, w, c, dir.dx !== 0 ? 0 : 2)) ?? cells[0]!;
 };
