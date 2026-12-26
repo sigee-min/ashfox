@@ -6,6 +6,7 @@
 mod arrays;
 mod index;
 mod movement;
+mod ray;
 mod select;
 
 pub use arrays::{RegionalArrays, RegionalGlow, RegionalLayer, RegionalMaps, RegionalTextureArray};
@@ -25,4 +26,5 @@ pub use movement::{
     RegionalWay, find_regional_way, plan_regional_walk, regional_flight_at, regional_life_share,
     regional_pose_at,
 };
+pub use ray::{RayBrick, RaySection, read_ray_section};
 pub use select::{RegionalRoots, select_regional_tiles};

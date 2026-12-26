@@ -1360,6 +1360,8 @@ const readTile = (value: unknown): RegionalTileRecord => {
   }
   for (const [name, section] of Object.entries(tile.sections)) {
     const range = checked<RegionalRange>(section, RANGE_WIRE, `${label}.${name}`);
+    if (name === 'ray' && range.length > WORLD_PART_MAX_BYTES)
+      fail(`${label}.ray exceeds one delivery part`);
     if (range.offset + range.length > pack.bytes) fail(`${label}.${name} runs past its pack`);
   }
   return tile;

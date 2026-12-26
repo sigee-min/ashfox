@@ -172,55 +172,6 @@ const writeRayCell = (
   brick.flags |= 2;
 };
 
-/** Cells of an axis that a brick or the face against it reaches: -1 to the brick size. */
-const REACH = Array.from({ length: VOXEL_RAY_BRICK_SIZE + 2 }, (_, i) => i - 1);
-
-/** Whether a block is matter from floor to ceiling; below the volume is rock, above it is air. */
-const isShut = (volume: LocalVolume, context: RegionalContext, column: number, y: number) =>
-  y < 0 ||
-  [0, 1].every((half) => {
-    const code = y < volume.height / ROWS ? volume.codes[column + ROWS * y + half]! : 0;
-    return (context.cells.flags[code]! & (CELL_FLAG.opaque | CELL_FLAG.solid)) !== 0;
-  });
-
-/**
- * Whether no ray can enter a brick: it and the cells against its six faces are matter throughout.
- * A ray steps one cell along one axis, so it meets such a face before it would step in. A reader
- * takes an unsent brick of a loaded tile for air, so no other brick may be left out; the half rows
- * count because a ray may start in the open half of a cell that reads as solid.
- */
-const isBuried = (
-  volume: LocalVolume,
-  input: LeafInput,
-  context: RegionalContext,
-  { bx, by, bz }: VoxelRayBrick,
-): boolean => {
-  const { side } = input.columns;
-  const blocks = (brick: number, at: number, from: number): number[] => {
-    const metre = brick * VOXEL_RAY_BRICK_SIZE + at;
-    const first = Math.floor(metre / context.blockMeters);
-    const end = Math.ceil((metre + 1) / context.blockMeters);
-    return Array.from({ length: end - first }, (_, i) => first + i - from);
-  };
-  const outside = (at: number) => Number(at < 0 || at >= VOXEL_RAY_BRICK_SIZE);
-  return REACH.every((z) =>
-    REACH.every((x) =>
-      REACH.every(
-        (y) =>
-          outside(x) + outside(y) + outside(z) > 1 ||
-          blocks(bz, z, input.tz * side).every((lz) =>
-            blocks(bx, x, input.tx * side).every((lx) => {
-              const column = ((lz + volume.pad) * volume.size + lx + volume.pad) * volume.height;
-              return blocks(by, y, volume.y0 / ROWS).every((ly) =>
-                isShut(volume, context, column, ly),
-              );
-            }),
-          ),
-      ),
-    ),
-  );
-};
-
 export const buildRayPayload = (
   volume: LocalVolume,
   input: LeafInput,
@@ -255,7 +206,7 @@ export const buildRayPayload = (
     }
   }
   const ordered = [...bricks.values()]
-    .filter((brick) => brick.flags !== 0 && !isBuried(volume, input, context, brick))
+    .filter((brick) => brick.flags !== 0)
     .sort((a, b) => a.by - b.by || a.bz - b.bz || a.bx - b.bx);
   return encodeVoxelRayPayload(
     input.tx,

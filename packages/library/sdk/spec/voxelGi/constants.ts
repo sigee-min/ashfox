@@ -125,13 +125,6 @@ export const VOXEL_RAY_CELL_COUNT =
   VOXEL_RAY_BRICK_SIZE * VOXEL_RAY_BRICK_SIZE * VOXEL_RAY_BRICK_SIZE;
 export const VOXEL_RAY_EMISSIVE_SCALE = 16;
 export const VOXEL_RAY_EMITTER_MAX_RADIUS_M = 2;
-export const VOXEL_RAY_PAYLOAD_MAGIC = Object.freeze([65, 82, 65, 89] as const);
-export const VOXEL_RAY_PAYLOAD_VERSION = 1;
-export const VOXEL_RAY_PAYLOAD_HEADER_BYTES = 32;
-export const VOXEL_RAY_PAYLOAD_BRICK_HEADER_BYTES = 16;
-export const VOXEL_RAY_PAYLOAD_BRICK_BYTES =
-  VOXEL_RAY_PAYLOAD_BRICK_HEADER_BYTES + VOXEL_RAY_CELL_COUNT * 8;
-
 export type VoxelRayTier = 'mobile' | VoxelGiTier;
 
 export interface VoxelRayTierConfig {
