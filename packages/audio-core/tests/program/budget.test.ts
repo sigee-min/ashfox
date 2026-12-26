@@ -15,6 +15,20 @@ assert.deepEqual(soundRecipeBudget(base), {
   outputFrames: 96000,
 });
 
+for (const count of [1, 2, 8]) {
+  const seq = base.sequences[0]!;
+  const steps = Array.from({ length: count }, (_, i) => ({ ...seq.steps[0]!, id: 'n' + i }));
+  const recipe = { ...base, sequences: [{ ...seq, steps }] };
+  const body = { rate: 48000, left: [1, 0.5], wet: 1 };
+  const voices = [{ ...base.voices[0]!, body }];
+  const budget = soundRecipeBudget({ ...recipe, voices });
+  assert.equal(budget.eventFrames, count * 2 * 48001);
+  assert.equal(
+    budget.weightedFrames - soundRecipeBudget(recipe).weightedFrames,
+    count * 2 * 48001 * 12,
+  );
+}
+
 for (const [key, value] of [
   ['duration', 31],
   ['sample_rate', 44100],

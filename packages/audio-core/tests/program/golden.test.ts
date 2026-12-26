@@ -155,6 +155,47 @@ for (const preset of SPACE_PRESETS) {
   assert.ok(compileSoundRecipe({ ...short, space: { preset, mix: 0.3 } })[0]!.rms > 0, preset);
 }
 
+{
+  const body = { rate: 24000, left: [0, 1, -1], right: [0, -1, 1], wet: 1 };
+  const impulse: SoundVoice = {
+    id: 'tone',
+    source: { kind: 'osc', waveform: 'sine', pitch: 12000 },
+    gain: 1,
+    body,
+    excitation: {
+      domain: 'linear',
+      interpolation: 'linear',
+      points: [
+        { at: 0, value: 0, easing: 'snap' },
+        { at: 1, value: 1 },
+      ],
+    },
+  };
+  const step = { id: 'hit', voice: 'tone', at: 0, duration: 48001 / 48000 };
+  const hit = (voice: SoundVoice) =>
+    render({
+      ...base,
+      duration: 1.1,
+      channels: 2,
+      voices: [voice],
+      sequences: [{ id: 's', start: 0, steps: [step] }],
+      playback: { kind: 'loop', start: 0.1, end: 0.9, crossfade: 0.02 },
+    });
+  const a = Math.SQRT1_2;
+  assert.deepEqual([...hit(impulse).slice(96000, 96008)], [a, -a, 0, 0, -a, a, 0, 0]);
+  assert.ok(hit({ ...impulse, excitation: 0 }).every((x) => x === 0));
+  const shaped = hit({
+    ...impulse,
+    excitation: 2,
+    body: { ...body, wet: 0, attack: 1, sustain: -1 },
+  });
+  assert.ok(shaped[0]! > 2 && shaped.every((x) => Math.abs(x) <= 4));
+  assert.ok(Math.abs(shaped[48000]!) < 0.1);
+  assert.throws(() => hit({ ...impulse, body: { ...body, left: [0], right: [0] } }), /silent/);
+  for (const left of [[0], Array(65).fill(1)])
+    assert.throws(() => hit({ ...impulse, body: { ...body, left } }), /body/);
+}
+
 process.stdout.write(
   'golden: all 10 source kinds, preset/texture catalogs, and stereo loop PCM deterministic\n',
 );

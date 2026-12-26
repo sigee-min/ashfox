@@ -374,6 +374,14 @@ export interface SoundVoice {
   readonly eq?: VoiceEqSpec;
   readonly drive?: VoiceDriveSpec;
   readonly exciter?: VoiceExciterSpec;
+  readonly body?: {
+    readonly rate: number;
+    readonly left: readonly number[];
+    readonly right?: readonly number[];
+    readonly wet: number;
+    readonly attack?: number;
+    readonly sustain?: number;
+  };
   readonly fx?: readonly VoiceFxItem[];
   readonly pan?: Control;
   readonly duck?: VoiceDuckSpec;

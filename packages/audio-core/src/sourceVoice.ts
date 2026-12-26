@@ -24,7 +24,7 @@ const parseVowels = (cursor: SoundParser): string | ParamValue => {
 
 const parseBracketList = (
   cursor: SoundParser,
-  key: 'formants' | 'bandwidths',
+  key: 'formants' | 'bandwidths' | 'left' | 'right',
   curvePath: string | undefined,
 ): unknown[] => {
   cursor.take('[');
@@ -33,7 +33,7 @@ const parseBracketList = (
     items.push(
       key === 'formants' && curvePath
         ? parseCurveOrScalar(cursor, 'hz', `${curvePath}[${items.length}]`)
-        : parseUnitScalar(cursor, 'hz'),
+        : parseUnitScalar(cursor, key === 'left' || key === 'right' ? 'raw' : 'hz'),
     );
     if (!cursor.tryTake(',')) break;
   }
@@ -63,7 +63,8 @@ const parseAttrVal = (
   extraDims: Record<string, UnitDim>,
 ): unknown => {
   if (key === 'vowels') return parseVowels(cursor);
-  if (key === 'formants' || key === 'bandwidths') return parseBracketList(cursor, key, curvePath);
+  if (key === 'formants' || key === 'bandwidths' || key === 'left' || key === 'right')
+    return parseBracketList(cursor, key, curvePath);
   if (IDENT_FIELDS.has(key)) return parseEnumIdent(cursor);
   if (key === 'pingPong') return parseBool(cursor);
   if (key === 'by') {
@@ -212,6 +213,13 @@ const parseVoiceStmt = (cursor: SoundParser, rawKey: string, d: VoiceDraft): voi
   else if (rawKey === 'drive' && !(d.source.kind === 'shockwave' && cursor.symbol === '='))
     parseDriveStmt(cursor, d);
   else if (rawKey === 'exciter') parseExciterStmt(cursor, d);
+  else if (rawKey === 'body')
+    setOnce(
+      cursor,
+      d.voice,
+      rawKey,
+      parseSubBlock(cursor, rawKey, { attack: 'raw' }, d.path + '.body'),
+    );
   else if (rawKey === 'fx')
     d.fxList.push(
       parseSubBlock(cursor, 'fx', { damping: 'hz' }, `${d.path}.fx[${d.fxList.length}]`),

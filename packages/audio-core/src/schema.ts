@@ -22,6 +22,7 @@ export const soundSchemas = Object.freeze({
   high: blockSchema('sound.high', ['hz', 'db']),
   drive: blockSchema('sound.drive', ['amount', 'mode']),
   exciter: blockSchema('sound.exciter', ['amount'], ['freq', 'air']),
+  body: blockSchema('sound.body', ['rate', 'left', 'wet'], ['right', 'attack', 'sustain']),
   duck: blockSchema('sound.duck', ['by', 'amount', 'releaseMs']),
   drift: blockSchema('sound.drift', ['depth', 'target'], ['rate', 'seed']),
   voice: blockSchema(
@@ -35,6 +36,7 @@ export const soundSchemas = Object.freeze({
       'eq',
       'drive',
       'exciter',
+      'body',
       'fx',
       'pan',
       'duck',
