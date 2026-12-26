@@ -1,6 +1,14 @@
 import type * as THREE from 'three';
 import type { SpriteNineSlice } from '../../spec/gameManifest';
-import type { SpriteAtlasClip, SpriteAtlasWire, SpritePoint } from '../../spec/spriteAtlas';
+import type {
+  SpriteAtlasClip,
+  SpriteAtlasWire,
+  SpritePoint,
+  SpriteInput,
+  SpriteRect,
+  SpriteState,
+  resolveSpriteInput,
+} from '../../spec/spriteAtlas';
 
 export type AshfoxSpriteFilter = 'nearest' | 'linear';
 
@@ -25,6 +33,7 @@ export interface AshfoxSpriteAtlas {
   readonly texture: THREE.Texture;
   /** The envelope validated by `readSpriteAtlas` (`spec/spriteAtlas.ts`). */
   readonly doc: SpriteAtlasWire;
+  createScreen(capacity: number): AshfoxSpriteScreen;
   createBatch(capacity: number): AshfoxSpriteBatch;
   pixelsPerUnit(sprite: string): number | undefined;
   /** Original source edges relative to the exact pivot, in Y-up world units. */
@@ -58,5 +67,40 @@ export interface AshfoxSpriteBatch {
   seek(slot: number, tick: number): AshfoxSpriteSample;
   /** Clear one slot. */
   stop(slot: number): void;
+  dispose(): void;
+}
+
+/** Logical pixels from the viewport top left. Scale multiplies origin, size and clip. */
+export interface AshfoxSpritePlacement extends SpriteRect {
+  readonly scale?: number;
+  readonly clip?: SpriteRect;
+}
+
+export interface AshfoxSpriteControl {
+  /** Absolute device pixels, before clipping. */
+  readonly content: SpriteRect;
+  hit(x: number, y: number): boolean;
+  /** Full host snapshot. Defaults to enabled with all flags clear and value zero.
+   * Forward lost capture, pointer cancellation and blur as cancel. */
+  input(
+    flags: Partial<SpriteInput>,
+    edge?: Parameters<typeof resolveSpriteInput>[2],
+  ): ReturnType<typeof resolveSpriteInput>;
+  place(box: AshfoxSpritePlacement): void;
+  /** Cancel capture and suspend until placed again. */
+  hide(): void;
+  frame(state: SpriteState): string | undefined;
+  seek(state: SpriteState, tick: number): void;
+  /** Visual markers only. Use input().action for gameplay. */
+  onMarker?: (state: SpriteState, name: string) => void;
+}
+
+/** Render in a HUD pass. Higher slots paint last. No timers or input listeners. */
+export interface AshfoxSpriteScreen {
+  readonly mesh: THREE.Mesh<THREE.InstancedBufferGeometry, THREE.ShaderMaterial>;
+  /** Bind a sprite owner or display a single packed frame. */
+  put(slot: number, sprite: string, box: AshfoxSpritePlacement): AshfoxSpriteControl;
+  advance(seconds: number, speed?: number): void;
+  remove(slot: number): void;
   dispose(): void;
 }

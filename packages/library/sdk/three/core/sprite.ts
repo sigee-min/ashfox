@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import type { GameFileWire } from '../../spec/gameManifest';
-import { createSpriteBatch } from './spritePlayback';
+import { createSpriteBatch, createSpriteScreen } from './spritePlayback';
 import { threeAdapter } from './adapter';
 import { resolveRelUrl } from './helpers';
 import { readSpriteAtlas, type SpriteAtlasWire } from '../../spec/spriteAtlas';
@@ -158,6 +158,9 @@ function spriteAtlasView(
   return {
     texture,
     doc,
+    createScreen(capacity) {
+      return createSpriteScreen(this, capacity);
+    },
     createBatch(capacity) {
       return createSpriteBatch(this, capacity);
     },

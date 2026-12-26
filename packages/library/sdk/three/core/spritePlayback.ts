@@ -1,6 +1,23 @@
 import * as THREE from 'three';
-import type { AshfoxSpriteAtlas, AshfoxSpriteBatch, AshfoxSpriteSample } from './spriteTypes';
-import type { SpriteAtlasClip, SpriteAtlasWire } from '../../spec/spriteAtlas';
+import type {
+  AshfoxSpriteAtlas,
+  AshfoxSpriteBatch,
+  AshfoxSpriteSample,
+  AshfoxSpriteControl,
+  AshfoxSpritePlacement,
+  AshfoxSpriteScreen,
+} from './spriteTypes';
+import {
+  resolveSpriteLayout,
+  resolveSpriteInput,
+  spriteBindings,
+  type SpriteAtlasClip,
+  type SpriteAtlasWire,
+  type SpriteAtlasFrame,
+  type SpriteInput,
+  type SpriteRect,
+  type SpriteState,
+} from '../../spec/spriteAtlas';
 
 function after(offsets: readonly number[], tick: number) {
   let lo = 0;
@@ -51,29 +68,47 @@ function spriteClock({ clip, duration, ends, offsets, loop }: ReturnType<typeof 
   let correction = 0;
   let starting = true;
 
+  let previous = -1,
+    loops = 0;
+  let frame = clip.frames[0]!.frame;
   function sample(target: number, seek: boolean) {
     if (!Number.isFinite(target) || target > Number.MAX_SAFE_INTEGER)
       throw new RangeError('Sprite tick overflow');
-    const previous = starting ? -1 : tick;
+    previous = starting ? -1 : tick;
     starting = false;
-    const loops = loop ? Math.floor(target / duration) : 0;
+    loops = loop ? Math.floor(target / duration) : 0;
     tick = loop ? target % duration : Math.min(target, duration);
     const stopped = tick === duration;
     const index = stopped ? ends.length - 1 : after(ends, tick);
-    const frame = clip.frames[index]!.frame;
-    return {
-      tick,
-      stopped,
-      frame,
-      events: crossed(clip.events, offsets, seek ? tick : previous, seek ? 0 : loops, tick),
-    };
+    frame = clip.frames[index]!.frame;
+    if (seek) {
+      previous = tick;
+      loops = 0;
+    }
   }
 
   return {
+    get frame() {
+      return frame;
+    },
+    get stopped() {
+      return tick === duration;
+    },
+    get remaining() {
+      return (duration - tick) / clip.ticksPerSecond;
+    },
+    get hasEvents() {
+      return offsets.length > 0 && (loops > 0 || after(offsets, previous) !== after(offsets, tick));
+    },
+    events() {
+      return crossed(clip.events, offsets, previous, loops, tick);
+    },
+    snapshot() {
+      return { tick, stopped: this.stopped, frame, events: this.events() };
+    },
     seek(toTick: number) {
-      const result = sample(nonnegative(toTick), true);
+      sample(nonnegative(toTick), true);
       correction = 0;
-      return result;
     },
     advance(seconds: number, speed = 1) {
       const delta = nonnegative(seconds) * nonnegative(speed) * clip.ticksPerSecond;
@@ -82,11 +117,22 @@ function spriteClock({ clip, duration, ends, offsets, loop }: ReturnType<typeof 
       const increment = delta - correction;
       const target = tick + increment;
       const error = target - tick - increment;
-      const result = sample(target, false);
+      sample(target, false);
       // A rounded seam already emitted tick zero. Never step back across it.
       correction = Math.min(tick, error);
-      return result;
     },
+  };
+}
+
+function spriteClocks(doc: SpriteAtlasWire) {
+  const timelines = new Map<string, ReturnType<typeof spriteTimeline>>();
+  return (id: string) => {
+    let timeline = timelines.get(id);
+    if (!timeline) {
+      timeline = spriteTimeline(doc, id);
+      timelines.set(id, timeline);
+    }
+    return spriteClock(timeline);
   };
 }
 
@@ -143,7 +189,7 @@ export function createSpriteBatch(atlas: AshfoxSpriteAtlas, capacity: number): A
   const mesh = new THREE.InstancedMesh(geometry, material, capacity);
   // The source pivot can lie outside the unit plane used by Three's bounds.
   mesh.frustumCulled = false;
-  const timelines = new Map<string, ReturnType<typeof spriteTimeline>>();
+  const clockFor = spriteClocks(atlas.doc);
   const poses = new Map<string, ReturnType<typeof spritePose>>();
   const slots = new Map<number, ReturnType<typeof spriteClock>>();
   const shown: (string | undefined)[] = [];
@@ -187,20 +233,20 @@ export function createSpriteBatch(atlas: AshfoxSpriteAtlas, capacity: number): A
     play(slot, id) {
       if (disposed || !Number.isInteger(slot) || slot < 0 || slot >= capacity)
         throw new RangeError('Unavailable sprite slot');
-      let timeline = timelines.get(id);
-      if (!timeline) {
-        timeline = spriteTimeline(atlas.doc, id);
-        timelines.set(id, timeline);
-      }
-      const clock = spriteClock(timeline);
+      const clock = clockFor(id);
       slots.set(slot, clock);
-      return show(slot, clock.advance(0));
+      clock.advance(0);
+      return show(slot, clock.snapshot());
     },
     advance(slot, seconds, speed) {
-      return show(slot, player(slot).advance(seconds, speed));
+      const clock = player(slot);
+      clock.advance(seconds, speed);
+      return show(slot, clock.snapshot());
     },
     seek(slot, tick) {
-      return show(slot, player(slot).seek(tick));
+      const clock = player(slot);
+      clock.seek(tick);
+      return show(slot, clock.snapshot());
     },
     stop(slot) {
       if (!slots.delete(slot)) return;
@@ -214,9 +260,436 @@ export function createSpriteBatch(atlas: AshfoxSpriteAtlas, capacity: number): A
       material.dispose();
       slots.clear();
       poses.clear();
-      timelines.clear();
+
       pending.clear();
       shown.length = 0;
+    },
+  };
+}
+
+// Base, value, selected, checked, focused and one transient action.
+const spriteLayers = 6;
+const spriteStride = 24;
+function screenSurface(atlas: AshfoxSpriteAtlas, capacity: number) {
+  const geometry = new THREE.InstancedBufferGeometry();
+  const quad = new THREE.PlaneGeometry();
+  geometry.setIndex(quad.index);
+  geometry.setAttribute('position', quad.getAttribute('position'));
+  geometry.setAttribute('uv', quad.getAttribute('uv'));
+  const buffer = new THREE.InstancedInterleavedBuffer(
+    new Float32Array(capacity * spriteLayers * spriteStride),
+    spriteStride,
+  ).setUsage(THREE.DynamicDrawUsage);
+  for (const [i, name] of [
+    'bounds',
+    'origin',
+    'middle',
+    'sourceBand',
+    'crop',
+    'offsetTile',
+  ].entries())
+    geometry.setAttribute(name, new THREE.InterleavedBufferAttribute(buffer, 4, i * 4));
+  const viewport = new THREE.Vector4();
+  const material = new THREE.ShaderMaterial({
+    uniforms: {
+      atlasMap: { value: atlas.texture },
+      viewport: { value: viewport },
+    },
+    transparent: true,
+    premultipliedAlpha: true,
+    depthTest: false,
+    depthWrite: false,
+    toneMapped: false,
+    vertexShader: `
+    uniform vec4 viewport;
+    attribute vec4 bounds, origin, middle, sourceBand, crop, offsetTile;
+    flat varying vec4 base, band, src, trimRect, tile;
+    void main(){
+      vec2 p=mix(bounds.xy,bounds.zw,vec2(uv.x,1.-uv.y));
+      gl_Position=vec4((p/viewport.zw*2.-1.)*vec2(1.,-1.),0.,1.);
+      base=origin;
+      band=middle;
+      src=sourceBand;
+      trimRect=crop;
+      tile=offsetTile;
+    }`,
+    fragmentShader: `
+    uniform vec4 viewport;
+    uniform sampler2D atlasMap;
+    flat varying vec4 base, band, src, trimRect, tile;
+    // The middle patch defines all nine spans. Sample the logical pixel
+    // centre once across its entire device block, even on an odd stretch.
+    float cell(float p,float start,float span,float at,float size,float period){
+      if(p<start) return floor(p);
+      if(p>=start+span) return at+size+floor(p-start-span);
+      return at+floor(mod(p-start,period)*size/period);
+    }
+    void main(){
+      vec2 p=gl_FragCoord.xy-viewport.xy;
+      p.y=viewport.w-p.y;
+      p=floor((p-base.xy)/base.z)+.5;
+      vec2 q=vec2(cell(p.x,band.x,band.z,src.x,src.z,tile.z),
+                  cell(p.y,band.y,band.w,src.y,src.w,tile.w))-trimRect.xy;
+      if(any(lessThan(q,vec2(0.)))||any(greaterThanEqual(q,trimRect.zw))) discard;
+      ivec2 texel=ivec2(tile.xy+q);
+      texel.y=textureSize(atlasMap,0).y-1-texel.y;
+      gl_FragColor=texelFetch(atlasMap,texel,0);
+      #include <colorspace_fragment>
+      #include <premultiplied_alpha_fragment>
+    }`,
+  });
+  const mesh = new THREE.Mesh(geometry, material);
+  mesh.frustumCulled = false;
+  mesh.onBeforeRender = (renderer) => {
+    renderer.getCurrentViewport(viewport);
+  };
+  geometry.instanceCount = 0;
+  const shown: (string | undefined)[] = [];
+  const ranges = Array.from({ length: capacity * spriteLayers }, (_, i) => ({
+    start: i * spriteStride,
+    count: 0,
+    epoch: -1,
+  }));
+  let epoch = 0;
+  buffer.onUpload(() => {
+    epoch++;
+    buffer.clearUpdateRanges();
+  });
+  function write(i: number, id?: string, layout?: ReturnType<typeof screenLayout>, force = false) {
+    const frame = id ? atlas.doc.sprites[id] : undefined;
+    if (!frame?.packed) id = undefined;
+    if (shown[i] === id && (!id || !force)) return;
+    shown[i] = id;
+    geometry.instanceCount = Math.max(geometry.instanceCount, i + 1);
+    while (geometry.instanceCount && !shown[geometry.instanceCount - 1]) geometry.instanceCount--;
+    const range = ranges[i]!,
+      n = range.start;
+    const data = buffer.array;
+    if (layout && frame?.packed && frame.trim) {
+      data.set(layout.data, n);
+      const { x, y, w, h } = frame.trim;
+      data[n + 16] = x;
+      data[n + 17] = y;
+      data[n + 18] = w;
+      data[n + 19] = h;
+      data[n + 20] = frame.packed.x;
+      data[n + 21] = frame.packed.y;
+    } else data.fill(0, n, n + 4);
+    if (range.epoch === epoch) return;
+    range.epoch = epoch;
+    range.count = spriteStride;
+    buffer.updateRanges.push(range);
+    buffer.needsUpdate = true;
+  }
+  return { mesh, write };
+}
+
+function screenLayout(frame: SpriteAtlasFrame, box: AshfoxSpritePlacement) {
+  const { x, y, w, h, scale = 1, clip = box } = box;
+  if (
+    ![x, y, w, h, scale, clip.x, clip.y, clip.w, clip.h].every(Number.isSafeInteger) ||
+    Math.min(w, h, scale) < 1 ||
+    Math.min(clip.w, clip.h) < 0
+  )
+    throw new RangeError('Invalid screen rectangle');
+  const s = frame.nineSlice;
+  const layout = s ? resolveSpriteLayout(frame, w, h, scale) : undefined;
+  const center = layout?.patches.find((p) => p.source.x === s!.left && p.source.y === s!.top);
+  const source = center?.source ?? {
+    x: 0,
+    y: 0,
+    w: frame.width,
+    h: frame.height,
+  };
+  const target = center?.target ?? { x: 0, y: 0, w: w * scale, h: h * scale };
+  const tile = center?.tile ?? target;
+  const left = Math.max(x, clip.x) * scale,
+    top = Math.max(y, clip.y) * scale;
+  const right = Math.max(left, Math.min(x + w, clip.x + clip.w) * scale);
+  const bottom = Math.max(top, Math.min(y + h, clip.y + clip.h) * scale);
+  const data = new Float32Array([
+    left,
+    top,
+    right,
+    bottom,
+    x * scale,
+    y * scale,
+    scale,
+    0,
+    target.x / scale,
+    target.y / scale,
+    target.w / scale,
+    target.h / scale,
+    source.x,
+    source.y,
+    source.w,
+    source.h,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    tile.w / scale,
+    tile.h / scale,
+  ]);
+  const absolute = (r: SpriteRect) => ({
+    x: x * scale + r.x,
+    y: y * scale + r.y,
+    w: r.w,
+    h: r.h,
+  });
+  const content = absolute(layout?.content ?? target);
+  const hitBox = (layout ?? frame).hitboxes.find((b) => b.kind === 'hit');
+  const horizontal = (v: number) => Math.round((v * w) / frame.width) * scale;
+  const vertical = (v: number) => Math.round((v * h) / frame.height) * scale;
+  let hit = { x: x * scale, y: y * scale, w: w * scale, h: h * scale };
+  if (hitBox) {
+    hit = absolute(
+      layout
+        ? hitBox
+        : {
+            x: horizontal(hitBox.x),
+            y: vertical(hitBox.y),
+            w: horizontal(hitBox.x + hitBox.w) - horizontal(hitBox.x),
+            h: vertical(hitBox.y + hitBox.h) - vertical(hitBox.y),
+          },
+    );
+  }
+  return {
+    data,
+    content,
+    hit: (px: number, py: number) =>
+      px >= left &&
+      px < right &&
+      py >= top &&
+      py < bottom &&
+      px >= hit.x &&
+      px < hit.x + hit.w &&
+      py >= hit.y &&
+      py < hit.y + hit.h,
+  };
+}
+
+type ScreenTrack = {
+  state: SpriteState;
+  clock: ReturnType<typeof spriteClock>;
+  next?: ReturnType<typeof spriteClock>;
+  transient: boolean;
+};
+type SpriteScreenResources = {
+  write: ReturnType<typeof screenSurface>['write'];
+  active: Set<(seconds: number) => void>;
+  clock: ReturnType<typeof spriteClocks>;
+};
+
+class ScreenControl implements AshfoxSpriteControl {
+  private readonly tracks: ScreenTrack[] = [];
+  private readonly bind: ReturnType<typeof spriteBindings>;
+  private readonly source: SpriteAtlasFrame;
+  private readonly still?: string;
+  private layout: ReturnType<typeof screenLayout>;
+  private visible = true;
+  private last?: SpriteInput;
+  private result?: ReturnType<typeof resolveSpriteInput>;
+  onMarker?: AshfoxSpriteControl['onMarker'];
+  constructor(
+    atlas: AshfoxSpriteAtlas,
+    private readonly slot: number,
+    id: string,
+    box: AshfoxSpritePlacement,
+    private screen: SpriteScreenResources | undefined,
+  ) {
+    const frame = Object.hasOwn(atlas.doc.sprites, id)
+      ? atlas.doc.sprites[id]
+      : Object.values(atlas.doc.sprites).find((f) => f.sprite === id);
+    if (!frame) throw new Error('Unknown screen sprite: ' + id);
+    this.source = frame;
+    this.layout = screenLayout(frame, box);
+    this.bind = spriteBindings(atlas.doc, id);
+    this.still = Object.hasOwn(atlas.doc.sprites, id) ? id : undefined;
+    this.input({});
+  }
+  private paint(force = false) {
+    if (!this.screen) return;
+    let moving = false;
+    for (let i = 0; i < spriteLayers; i++) {
+      const t = this.tracks[i];
+      if (t && t.state !== 'value' && !t.clock.stopped) moving = true;
+      const pose = t?.clock.frame ?? (i === 0 && !this.tracks.length ? this.still : undefined);
+      this.screen.write(
+        this.slot * spriteLayers + i,
+        this.visible ? pose : undefined,
+        this.layout,
+        force,
+      );
+    }
+    if (this.visible && moving) this.screen.active.add(this.advance);
+    else this.screen.active.delete(this.advance);
+  }
+  private step(t: ScreenTrack, seconds: number) {
+    const remaining = t.clock.remaining;
+    t.clock.advance(seconds);
+    if (this.onMarker && t.clock.hasEvents)
+      for (const e of t.clock.events()) this.onMarker(t.state, e.name);
+    if (t.next && t.clock.stopped) {
+      t.clock = t.next;
+      t.next = undefined;
+      this.step(t, Math.max(0, seconds - remaining));
+    }
+  }
+  private advance = (seconds: number) => {
+    let dirty = false;
+    for (let i = this.tracks.length - 1; i >= 0; i--) {
+      const t = this.tracks[i]!;
+      if (t.state === 'value' || t.clock.stopped) continue;
+      const before = t.clock.frame;
+      this.step(t, seconds);
+      if (t.clock.stopped && t.transient) this.tracks.pop();
+      if (t.clock.stopped || before !== t.clock.frame) dirty = true;
+    }
+    if (dirty) this.paint();
+  };
+  private update(input: SpriteInput, edge?: Parameters<typeof resolveSpriteInput>[2]) {
+    const resolved = resolveSpriteInput(input, this.result?.captured ?? false, edge);
+    this.result = resolved;
+    this.last = input;
+    const previous = this.tracks.slice();
+    this.tracks.length = 0;
+    for (const b of this.bind(resolved)) {
+      let t = b.start ? undefined : previous.find((p) => p.state === b.state);
+      if (!t) {
+        t = {
+          state: b.state,
+          clock: this.screen!.clock(b.enter ?? b.clip),
+          next: b.enter ? this.screen!.clock(b.clip) : undefined,
+          transient: b.state === resolved.action,
+        };
+        if (b.seek === undefined) this.step(t, 0);
+      }
+      if (b.seek !== undefined) t.clock.seek(b.seek);
+      this.tracks.push(t);
+    }
+    const cue = previous.find((t) => t.transient);
+    if (cue && input.enabled && !resolved.action) this.tracks.push(cue);
+    this.paint();
+    return resolved;
+  }
+  get content() {
+    return this.layout.content;
+  }
+  hit(x: number, y: number) {
+    return this.visible && this.layout.hit(x, y);
+  }
+  input(
+    {
+      enabled = true,
+      hover = false,
+      inside = hover,
+      selected = false,
+      checked = false,
+      focused = false,
+      value = 0,
+    }: Partial<SpriteInput>,
+    edge?: Parameters<typeof resolveSpriteInput>[2],
+  ) {
+    if (!this.visible) throw new Error('Inactive sprite control');
+    if (
+      !edge &&
+      !this.result?.action &&
+      this.last &&
+      this.last.enabled === enabled &&
+      this.last.hover === hover &&
+      this.last.inside === inside &&
+      this.last.selected === selected &&
+      this.last.checked === checked &&
+      this.last.focused === focused &&
+      this.last.value === value
+    )
+      return this.result!;
+    return this.update({ enabled, hover, inside, selected, checked, focused, value }, edge);
+  }
+  place(next: AshfoxSpritePlacement) {
+    if (!this.screen) throw new Error('Removed sprite control');
+    this.layout = screenLayout(this.source, next);
+    if (!this.visible) {
+      this.visible = true;
+      this.input({});
+    }
+    this.paint(true);
+  }
+  hide() {
+    if (!this.visible) return;
+    this.visible = false;
+    this.tracks.length = 0;
+    this.last = undefined;
+    this.result = resolveSpriteInput(
+      {
+        enabled: false,
+        hover: false,
+        checked: false,
+        selected: false,
+        focused: false,
+        value: 0,
+      },
+      this.result!.captured,
+      'cancel',
+    );
+    this.bind(this.result);
+    this.paint();
+  }
+  frame(state: SpriteState) {
+    return this.tracks.find((t) => t.state === state)?.clock.frame;
+  }
+  seek(state: SpriteState, tick: number) {
+    const t = this.tracks.find((t) => t.state === state);
+    if (!t) throw new Error('Inactive sprite state');
+    t.clock.seek(tick);
+    this.paint();
+  }
+
+  remove() {
+    this.hide();
+    this.screen = undefined;
+    delete this.onMarker;
+  }
+}
+
+export function createSpriteScreen(atlas: AshfoxSpriteAtlas, capacity: number): AshfoxSpriteScreen {
+  if (!Number.isSafeInteger(capacity) || capacity < 1)
+    throw new RangeError('Invalid screen capacity');
+  const { mesh, write } = screenSurface(atlas, capacity);
+  const active = new Set<(seconds: number) => void>();
+  const slots = new Map<number, ScreenControl>();
+  const resources = { write, active, clock: spriteClocks(atlas.doc) };
+  let disposed = false;
+  let delta = 0;
+  const tick = (advance: (seconds: number) => void) => advance(delta);
+  function remove(slot: number) {
+    slots.get(slot)?.remove();
+    slots.delete(slot);
+  }
+  return {
+    mesh,
+    put(slot, id, box) {
+      if (disposed || !Number.isInteger(slot) || slot < 0 || slot >= capacity)
+        throw new RangeError('Unavailable screen slot');
+      remove(slot);
+      const entry = new ScreenControl(atlas, slot, id, box, resources);
+      slots.set(slot, entry);
+      return entry;
+    },
+    advance(seconds, speed = 1) {
+      delta = nonnegative(seconds) * nonnegative(speed);
+      if (delta && active.size) active.forEach(tick);
+    },
+    remove,
+    dispose() {
+      disposed = true;
+      for (const slot of slots.keys()) remove(slot);
+      mesh.removeFromParent();
+      mesh.geometry.dispose();
+      mesh.material.dispose();
     },
   };
 }
