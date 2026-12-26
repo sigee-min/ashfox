@@ -108,4 +108,58 @@ bind back_right_thigh{parent_origin=(2.8u,-0.7u,0);}
 bind back_right_hock{parent_origin=(0,-4.3u,1.3u);}
 bind back_right_paw{parent_origin=(0,-3.5u,-1.3u);}
 }
+
+  export skeleton Grazer : QuadrupedRig {
+    bind root { parent_origin = (0u, 0u, 0u); }
+    bind pelvis { parent_origin = (0u, 6u, 4.5u); }
+    bind spine { parent_origin = (0u, 0u, -4.5u); }
+    bind chest { parent_origin = (0u, 0u, -4.5u); }
+    bind neck { parent_origin = (0u, 3u, -1.5u); }
+    bind head { parent_origin = (0u, 2u, -1u); }
+    bind jaw { parent_origin = (0u, -1.5u, -2.5u); }
+    bind ear_l { parent_origin = (-2.5u, 3u, 1u); }
+    bind ear_r { parent_origin = (2.5u, 3u, 1u); }
+    bind tail_base { parent_origin = (0u, 4u, 2.5u); }
+    bind tail_mid { parent_origin = (0u, 0u, 1u); }
+    bind tail_tip { parent_origin = (0u, 0u, 1u); }
+    bind front_left_upper { parent_origin = (-2.5u, 0u, 0u); }
+    bind front_left_lower { parent_origin = (0u, -2.5u, 0.3u); }
+    bind front_left_paw { parent_origin = (0u, -2.5u, -0.3u); }
+    bind front_right_upper { parent_origin = (2.5u, 0u, 0u); }
+    bind front_right_lower { parent_origin = (0u, -2.5u, 0.3u); }
+    bind front_right_paw { parent_origin = (0u, -2.5u, -0.3u); }
+    bind back_left_thigh { parent_origin = (-2.5u, 0u, 0u); }
+    bind back_left_hock { parent_origin = (0u, -2.5u, 0.3u); }
+    bind back_left_paw { parent_origin = (0u, -2.5u, -0.3u); }
+    bind back_right_thigh { parent_origin = (2.5u, 0u, 0u); }
+    bind back_right_hock { parent_origin = (0u, -2.5u, 0.3u); }
+    bind back_right_paw { parent_origin = (0u, -2.5u, -0.3u); }
+  }
+
+  export skeleton Crawler : QuadrupedRig {
+    bind root { parent_origin = (0u, 0u, 0u); }
+    bind pelvis { parent_origin = (0u, 2u, 4u); }
+    bind spine { parent_origin = (0u, 0u, -4u); }
+    bind chest { parent_origin = (0u, 0u, -4u); }
+    bind neck { parent_origin = (0u, 0.5u, -0.5u); }
+    bind head { parent_origin = (0u, 0.5u, -0.5u); }
+    bind jaw { parent_origin = (0u, -1.5u, -2.5u); }
+    bind ear_l { parent_origin = (-2.5u, 3u, 1u); }
+    bind ear_r { parent_origin = (2.5u, 3u, 1u); }
+    bind tail_base { parent_origin = (0u, 1u, 2u); }
+    bind tail_mid { parent_origin = (0u, -1u, 6u); }
+    bind tail_tip { parent_origin = (0u, 0u, 5u); }
+    bind front_left_upper { parent_origin = (-2u, 0u, 0u); }
+    bind front_left_lower { parent_origin = (-4u, 0.5u, 0u); }
+    bind front_left_paw { parent_origin = (0u, -1.5u, -4u); }
+    bind front_right_upper { parent_origin = (2u, 0u, 0u); }
+    bind front_right_lower { parent_origin = (4u, 0.5u, 0u); }
+    bind front_right_paw { parent_origin = (0u, -1.5u, -4u); }
+    bind back_left_thigh { parent_origin = (-2u, 0u, 0u); }
+    bind back_left_hock { parent_origin = (-4u, 0.5u, 0u); }
+    bind back_left_paw { parent_origin = (0u, -1.5u, 4u); }
+    bind back_right_thigh { parent_origin = (2u, 0u, 0u); }
+    bind back_right_hock { parent_origin = (4u, 0.5u, 0u); }
+    bind back_right_paw { parent_origin = (0u, -1.5u, 4u); }
+  }
 }

@@ -1,0 +1,19 @@
+ashfox 1
+module grazing {
+  import "std/model/rig/quadruped" as rig;
+
+  export motion nod : rig.QuadrupedRig {
+    purpose = rest;
+    duration = 2s; fps = 15; loop = loop;
+    track head.rotation {
+      key 0s = (0, 0, 0) linear;
+      key 1s = (6deg, 0, 0) linear;
+      key 2s = (0, 0, 0) linear;
+    }
+  }
+
+  export motion graze : rig.QuadrupedRig { purpose = action;
+    duration = 2.4s; fps = 15; loop = loop;
+    track head.rotation { key 0s = (0deg,0deg,0deg) linear; key 0.8s = (38deg,0deg,0deg) linear; key 1.8s = (38deg,0deg,0deg) linear; key 2.4s = (0deg,0deg,0deg) linear; }
+  }
+}

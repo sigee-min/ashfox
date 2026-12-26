@@ -1,26 +1,14 @@
 ashfox 1
 model clockwork_tram {
+  import "std/model/rig/wheeled_vehicle" as rig;
+  import "std/model/motion/collector" as moves;
 import "./finishes/clockwork_tram.ashfox" as inks;
-export resource HeroRig : rig_contract{
- joint root{parent=none;role=root;channels=rotation;}
- joint forward{parent=root;role=prop;channels=rotation;}
- joint rear{parent=root;role=prop;channels=rotation;}
- joint pickup{parent=root;role=prop;channels=rotation;}
- joint return_arm{parent=pickup;role=prop;channels=rotation;}
-}
-export skeleton HeroFrame : HeroRig{
- bind root{parent_origin=(0,0,0);}
- bind forward{parent_origin=(0,2u,-7u);}
- bind rear{parent_origin=(0,2u,7u);}
- bind pickup{parent_origin=(0,18u,-4u);}
- bind return_arm{parent_origin=(0,3.5u,9u);}
-}
 export component HeroForm{
- requires rig rigging:HeroRig;
+ requires rig rigging:rig.WheeledVehicleRig;
  requires surface finish:inks.hero_paint;
- bind bone root to rigging.root;
- bind bone forward to rigging.forward;
- bind bone rear to rigging.rear;
+ bind bone root to rigging.body;
+ bind bone forward to rigging.front_wheels;
+ bind bone rear to rigging.rear_wheels;
  bind bone pickup to rigging.pickup;
  bind bone return_arm to rigging.return_arm;
  geometry{
@@ -58,65 +46,10 @@ export component HeroForm{
   }
  }
 }
-export motion collect : HeroRig { purpose = action;
- duration=2s;fps=24;loop=loop;
- track forward.rotation{
-  key 0s=(0,0,0)linear;
-  key 0.5s=(24deg,0,0)linear;
-  key 1s=(0,0,0)linear;
-  key 1.5s=(-24deg,0,0)linear;
-  key 2s=(0,0,0)linear;
- }
- track rear.rotation{
-  key 0s=(0,0,0)linear;
-  key 0.5s=(24deg,0,0)linear;
-  key 1s=(0,0,0)linear;
-  key 1.5s=(-24deg,0,0)linear;
-  key 2s=(0,0,0)linear;
- }
- track pickup.rotation{
-  key 0s=(0,0,0)linear;
-  key 0.5s=(12deg,0,0)linear;
-  key 1s=(0,0,0)linear;
-  key 1.5s=(-12deg,0,0)linear;
-  key 2s=(0,0,0)linear;
- }
- track return_arm.rotation{
-  key 0s=(0,0,0)linear;
-  key 0.5s=(-24deg,0,0)linear;
-  key 1s=(0,0,0)linear;
-  key 1.5s=(24deg,0,0)linear;
-  key 2s=(0,0,0)linear;
- }
-}
-export motion idle : HeroRig {
- purpose=rest;
- duration=3s;fps=24;loop=loop;
- track forward.rotation{
-  key 0s=(0,0,0)linear;
-  key 1.5s=(8deg,0,0)linear;
-  key 3s=(0,0,0)linear;
- }
- track rear.rotation{
-  key 0s=(0,0,0)linear;
-  key 1.5s=(8deg,0,0)linear;
-  key 3s=(0,0,0)linear;
- }
- track pickup.rotation{
-  key 0s=(0,0,0)linear;
-  key 1.5s=(4deg,0,0)linear;
-  key 3s=(0,0,0)linear;
- }
- track return_arm.rotation{
-  key 0s=(0,0,0)linear;
-  key 1.5s=(-8deg,0,0)linear;
-  key 3s=(0,0,0)linear;
- }
-}
   settings { density = 16; forward = north; profile = prop; crowd = true; }
-skeleton=HeroFrame;
-motions = [idle = idle, collect = collect];
-use body : HeroForm{rigging=HeroRig;finish=inks.hero_paint;}
+skeleton=rig.RailFrame;
+motions = [idle = moves.standby, collect = moves.collect];
+use body : HeroForm{rigging=rig.WheeledVehicleRig;finish=inks.hero_paint;}
 preview portrait{clip="collect";time=0.5;azimuth=36;elevation=18;}
 preview movement{kind=gif;clip="collect";}
 }

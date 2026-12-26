@@ -1,38 +1,20 @@
 ashfox 1
 model climbing_gecko {
-import "std/model/face/expressions" as lids;
+  import "std/model/rig/quadruped" as rig;
+  import "std/model/motion/climbing" as moves;
+
 import "./finishes/climbing_gecko.ashfox" as inks;
-export resource HeroRig : rig_contract{
- joint root{parent=none;role=root;channels=rotation;}
- joint head{parent=root;role=head;channels=rotation;}
- joint left_fore{parent=root;role=upper_limb;limb=leg;side=left;pair=front;channels=rotation;}
- joint left_hind{parent=root;role=upper_limb;limb=leg;side=left;pair=back;channels=rotation;}
- joint right_fore{parent=root;role=upper_limb;limb=leg;side=right;pair=front;channels=rotation;}
- joint right_hind{parent=root;role=upper_limb;limb=leg;side=right;pair=back;channels=rotation;}
- joint tail_base{parent=root;role=tail;channels=rotation;}
- joint curl{parent=tail_base;role=tail;channels=rotation;}
-}
-export skeleton HeroFrame : HeroRig{
- bind root{parent_origin=(0,0,0);}
- bind head{parent_origin=(0,3u,-5u);}
- bind left_fore{parent_origin=(-2u,2u,-4u);}
- bind left_hind{parent_origin=(-2u,2u,4u);}
- bind right_fore{parent_origin=(2u,2u,-4u);}
- bind right_hind{parent_origin=(2u,2u,4u);}
- bind tail_base{parent_origin=(0,3u,6u);}
- bind curl{parent_origin=(0,-1u,6u);}
-}
 export component HeroForm{
- requires rig rigging:HeroRig;
+ requires rig rigging:rig.QuadrupedRig;
  requires surface finish:inks.hero_paint;
- bind bone root to rigging.root;
+ bind bone root to rigging.spine;
  bind bone head to rigging.head;
- bind bone left_fore to rigging.left_fore;
- bind bone left_hind to rigging.left_hind;
- bind bone right_fore to rigging.right_fore;
- bind bone right_hind to rigging.right_hind;
+ bind bone left_fore to rigging.front_left_upper;
+ bind bone left_hind to rigging.back_left_thigh;
+ bind bone right_fore to rigging.front_right_upper;
+ bind bone right_hind to rigging.back_right_thigh;
  bind bone tail_base to rigging.tail_base;
- bind bone curl to rigging.curl;
+ bind bone curl to rigging.tail_mid;
  geometry{
   bone root{
    cube belly{at=(-3u,0,-6u);size=(6u,2u,12u);surface=finish.belly;}
@@ -84,108 +66,10 @@ export component HeroForm{
   }
  }
 }
-export motion climb : HeroRig { purpose = action;
- duration=2s;fps=24;loop=loop;
- expression gaze {
-   at 1.37s..1.42s = shut via (lowered, half, slit) close lids.SoftLids.close reopen lids.SoftLids.reopen stagger 0.014s;
- }
- track head.rotation{
-  key 0s=(0,0,0)linear;
-  key 0.5s=(8deg,14deg,0)linear;
-  key 1s=(0,0,0)linear;
-  key 1.5s=(-8deg,-14deg,0)linear;
-  key 2s=(0,0,0)linear;
- }
- track left_fore.rotation{
-  key 0s=(0,0,0)linear;
-  key 0.5s=(0,22deg,0)linear;
-  key 1s=(0,0,0)linear;
-  key 1.5s=(0,-22deg,0)linear;
-  key 2s=(0,0,0)linear;
- }
- track left_hind.rotation{
-  key 0s=(0,0,0)linear;
-  key 0.5s=(0,-22deg,0)linear;
-  key 1s=(0,0,0)linear;
-  key 1.5s=(0,22deg,0)linear;
-  key 2s=(0,0,0)linear;
- }
- track right_fore.rotation{
-  key 0s=(0,0,0)linear;
-  key 0.5s=(0,-22deg,0)linear;
-  key 1s=(0,0,0)linear;
-  key 1.5s=(0,22deg,0)linear;
-  key 2s=(0,0,0)linear;
- }
- track right_hind.rotation{
-  key 0s=(0,0,0)linear;
-  key 0.5s=(0,22deg,0)linear;
-  key 1s=(0,0,0)linear;
-  key 1.5s=(0,-22deg,0)linear;
-  key 2s=(0,0,0)linear;
- }
- track tail_base.rotation{
-  key 0s=(0,0,0)linear;
-  key 0.5s=(0,-16deg,0)linear;
-  key 1s=(0,0,0)linear;
-  key 1.5s=(0,16deg,0)linear;
-  key 2s=(0,0,0)linear;
- }
- track curl.rotation{
-  key 0s=(0,0,0)linear;
-  key 0.5s=(0,-25deg,0)linear;
-  key 1s=(0,0,0)linear;
-  key 1.5s=(0,25deg,0)linear;
-  key 2s=(0,0,0)linear;
- }
-}
-export motion idle : HeroRig {
- purpose=rest;
- duration=3s;fps=24;loop=loop;
- expression gaze {
-   at 0.84s..0.887s = shut via (lowered, half, slit) close lids.SoftLids.close reopen lids.SoftLids.reopen stagger 0.014s;
-   at 1.27s..1.304s = shut via (lowered, half, slit) close lids.SoftLids.close reopen lids.SoftLids.reopen stagger 0.014s;
- }
- track head.rotation{
-  key 0s=(0,0,0)linear;
-  key 1.5s=(3deg,5deg,0)linear;
-  key 3s=(0,0,0)linear;
- }
- track left_fore.rotation{
-  key 0s=(0,0,0)linear;
-  key 1.5s=(0,7deg,0)linear;
-  key 3s=(0,0,0)linear;
- }
- track left_hind.rotation{
-  key 0s=(0,0,0)linear;
-  key 1.5s=(0,-7deg,0)linear;
-  key 3s=(0,0,0)linear;
- }
- track right_fore.rotation{
-  key 0s=(0,0,0)linear;
-  key 1.5s=(0,-7deg,0)linear;
-  key 3s=(0,0,0)linear;
- }
- track right_hind.rotation{
-  key 0s=(0,0,0)linear;
-  key 1.5s=(0,7deg,0)linear;
-  key 3s=(0,0,0)linear;
- }
- track tail_base.rotation{
-  key 0s=(0,0,0)linear;
-  key 1.5s=(0,-5deg,0)linear;
-  key 3s=(0,0,0)linear;
- }
- track curl.rotation{
-  key 0s=(0,0,0)linear;
-  key 1.5s=(0,-8deg,0)linear;
-  key 3s=(0,0,0)linear;
- }
-}
   settings { density = 16; forward = north; profile = creature; crowd = true; crowd_fps = 60; }
-skeleton=HeroFrame;
-motions = [idle = idle, climb = climb];
-use body : HeroForm{rigging=HeroRig;finish=inks.hero_paint;}
+skeleton=rig.Crawler;
+motions = [idle = moves.watch, climb = moves.climb];
+use body : HeroForm{rigging=rig.QuadrupedRig;finish=inks.hero_paint;}
 preview portrait{clip="climb";time=0.5;azimuth=36;elevation=18;}
 preview movement{kind=gif;clip="climb";}
 }

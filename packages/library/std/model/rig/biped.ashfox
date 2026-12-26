@@ -237,4 +237,26 @@ bind right_leg{parent_origin=(6u,0,0);}
 bind right_shin{parent_origin=(0.5u,-11u,-1u);}
 bind right_foot{parent_origin=(0,-8u,1u);}
 }
+
+  export skeleton CompactBiped : BipedRig {
+    bind root { parent_origin = (0u, 0u, 0u); }
+    bind pelvis { parent_origin = (0u, 11u, 0u); }
+    bind spine { parent_origin = (0u, 2u, 0u); }
+    bind chest { parent_origin = (0u, 3u, 0u); }
+    bind neck { parent_origin = (0u, 5u, 0u); }
+    bind head { parent_origin = (0u, 1u, 0u); }
+    bind left_arm { parent_origin = (-5u, 5u, 0u); }
+    bind left_forearm { parent_origin = (0u, -5.5u, 0u); }
+    bind left_hand { parent_origin = (0u, -4.5u, 0u); }
+    bind right_arm { parent_origin = (5u, 5u, 0u); }
+    bind right_forearm { parent_origin = (0u, -5.5u, 0u); }
+    bind right_hand { parent_origin = (0u, -4.5u, 0u); }
+    bind weapon { parent_origin = (0u, -1.5u, -0.5u); }
+    bind left_leg { parent_origin = (-2u, 0u, 0u); }
+    bind left_shin { parent_origin = (0u, -1u, -1.5u); }
+    bind left_foot { parent_origin = (0u, -8.5u, 1.5u); }
+    bind right_leg { parent_origin = (2u, 0u, 0u); }
+    bind right_shin { parent_origin = (0u, -1u, -1.5u); }
+    bind right_foot { parent_origin = (0u, -8.5u, 1.5u); }
+  }
 }

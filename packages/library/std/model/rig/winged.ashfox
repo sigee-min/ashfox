@@ -3,25 +3,99 @@ module winged{
 export resource WingedRig : rig_contract{
 joint root{parent=none;role=root;channels=(rotation,scale);}
 joint torso{parent=root;role=chest;channels=(position,rotation);}
-joint head{parent=torso;role=head;channels=rotation;}
+joint neck{parent=torso;role=neck;channels=rotation;}
+joint head{parent=neck;role=head;channels=rotation;}
+joint bill{parent=head;role=digit;channels=rotation;}
 joint left_wing{parent=torso;role=wing;limb=wing;side=left;channels=rotation;}
 joint left_wing_tip{parent=left_wing;role=wing;limb=wing;side=left;channels=rotation;}
 joint right_wing{parent=torso;role=wing;limb=wing;side=right;channels=rotation;}
 joint right_wing_tip{parent=right_wing;role=wing;limb=wing;side=right;channels=rotation;}
 joint tail{parent=torso;role=tail;channels=rotation;}
+joint tail_tip{parent=tail;role=tail;channels=rotation;}
 joint left_leg{parent=torso;role=upper_limb;limb=leg;side=left;channels=rotation;}
 joint right_leg{parent=torso;role=upper_limb;limb=leg;side=right;channels=rotation;}
+chain reach=[neck,head,bill];
+chain tail_chain=[tail,tail_tip];
+chain span_l=[left_wing,left_wing_tip];
+chain span_r=[right_wing,right_wing_tip];
 }
 export skeleton WingedSkeleton : WingedRig{
 bind root{parent_origin=(0,0,0);}
 bind torso{parent_origin=(0,12u,0);}
-bind head{parent_origin=(0,5u,-5u);}
+bind neck{parent_origin=(0,3u,-3u);}
+bind head{parent_origin=(0,2u,-2u);}
+bind bill{parent_origin=(0,0,-3u);}
 bind left_wing{parent_origin=(-4u,4u,-1u);}
 bind left_wing_tip{parent_origin=(-8u,0,1u);}
 bind right_wing{parent_origin=(4u,4u,-1u);}
 bind right_wing_tip{parent_origin=(8u,0,1u);}
 bind tail{parent_origin=(0,-1u,8u);}
+bind tail_tip{parent_origin=(0,0,3u);}
 bind left_leg{parent_origin=(-2.5u,-4u,0);}
 bind right_leg{parent_origin=(2.5u,-4u,0);}
 }
+
+  export skeleton ShortWing : WingedRig {
+    bind root { parent_origin = (0u, 0u, 0u); }
+    bind torso { parent_origin = (0u, 2u, 0u); }
+    bind neck { parent_origin = (0u, 0u, -2u); }
+    bind head { parent_origin = (0u, 0u, -1u); }
+    bind bill { parent_origin = (0u, 0u, -1u); }
+    bind left_wing { parent_origin = (-2u, 0u, 0u); }
+    bind left_wing_tip { parent_origin = (-5u, 0u, 0u); }
+    bind right_wing { parent_origin = (2u, 0u, 0u); }
+    bind right_wing_tip { parent_origin = (5u, 0u, 0u); }
+    bind tail { parent_origin = (0u, 0u, 3u); }
+    bind tail_tip { parent_origin = (0u, 0u, 2u); }
+    bind left_leg { parent_origin = (-1u, -1u, 0u); }
+    bind right_leg { parent_origin = (1u, -1u, 0u); }
+  }
+
+  export skeleton LongWing : WingedRig {
+    bind root { parent_origin = (0u, 0u, 0u); }
+    bind torso { parent_origin = (0u, 1u, 0u); }
+    bind neck { parent_origin = (0u, 0u, -2u); }
+    bind head { parent_origin = (0u, 0u, -1u); }
+    bind bill { parent_origin = (0u, 0u, -1u); }
+    bind left_wing { parent_origin = (-2u, 0u, 0u); }
+    bind left_wing_tip { parent_origin = (-7u, 0u, 0u); }
+    bind right_wing { parent_origin = (2u, 0u, 0u); }
+    bind right_wing_tip { parent_origin = (7u, 0u, 0u); }
+    bind tail { parent_origin = (0u, 0u, 3u); }
+    bind tail_tip { parent_origin = (0u, 0u, 2u); }
+    bind left_leg { parent_origin = (-1u, -1u, 0u); }
+    bind right_leg { parent_origin = (1u, -1u, 0u); }
+  }
+
+  export skeleton Fin : WingedRig {
+    bind root { parent_origin = (0u, 0u, 0u); }
+    bind torso { parent_origin = (0u, 3u, 0u); }
+    bind neck { parent_origin = (0u, 0u, -2u); }
+    bind head { parent_origin = (0u, 0u, -1u); }
+    bind bill { parent_origin = (0u, 0u, -1u); }
+    bind left_wing { parent_origin = (-4u, 0u, 0u); }
+    bind left_wing_tip { parent_origin = (-8u, 0u, 0u); }
+    bind right_wing { parent_origin = (4u, 0u, 0u); }
+    bind right_wing_tip { parent_origin = (8u, 0u, 0u); }
+    bind tail { parent_origin = (0u, 0u, 7u); }
+    bind tail_tip { parent_origin = (0u, 0u, 8u); }
+    bind left_leg { parent_origin = (-1u, -1u, 0u); }
+    bind right_leg { parent_origin = (1u, -1u, 0u); }
+  }
+
+  export skeleton Wader : WingedRig {
+    bind root { parent_origin = (0u, 0u, 0u); }
+    bind torso { parent_origin = (0u, 14u, 0u); }
+    bind neck { parent_origin = (0u, 1u, -4u); }
+    bind head { parent_origin = (0u, 9u, 1u); }
+    bind bill { parent_origin = (0u, 1u, -4u); }
+    bind left_wing { parent_origin = (-4u, 0u, -3u); }
+    bind left_wing_tip { parent_origin = (-3u, 0u, 0u); }
+    bind right_wing { parent_origin = (4u, 0u, -3u); }
+    bind right_wing_tip { parent_origin = (3u, 0u, 0u); }
+    bind tail { parent_origin = (0u, 0u, 5u); }
+    bind tail_tip { parent_origin = (0u, 0u, 2u); }
+    bind left_leg { parent_origin = (-2u, -3u, 0u); }
+    bind right_leg { parent_origin = (2u, -3u, 0u); }
+  }
 }

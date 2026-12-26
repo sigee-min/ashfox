@@ -246,7 +246,7 @@ To build a smaller set, import only the motion modules you need in a model with 
 
 ## Two clips on one heron
 
-In the [showcase project](/downloads/showcase.zip), open `assets/models/tideline_heron.ashfox` and find `motions = [idle = idle, fish = fish]`. The three-second idle and two-second fishing cycle share a skeleton. Follow the rotations of `neck` and `head` to see how they combine at the tip of the bill. Render `portrait` for the pose at 0.5 seconds or `movement` for a full cycle.
+In the [showcase project](/downloads/showcase.zip), open `assets/models/tideline_heron.ashfox` and find `motions = [idle = moves.watch, fish = moves.fish]`. The three-second idle and two-second fishing cycle in `std/model/motion/wading` share the Winged rig. Follow the rotations of `neck` and `head` to see how they combine at the tip of the bill. Render `portrait` for the pose at 0.5 seconds or `movement` for a full cycle.
 
 ## Review every motion
 

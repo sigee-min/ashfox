@@ -1,0 +1,87 @@
+ashfox 1
+module encounters {
+  import "std/model/rig/slime" as slime;
+  import "std/model/rig/boss_multi" as boss;
+  import "std/model/rig/winged_quadruped" as beast;
+
+  export motion pulse : slime.SlimeRig {
+    purpose = action;
+    duration = 1.2s; fps = 24; loop = loop;
+    track root.position {
+      key 0s = (0, 0, 0) smooth;
+      key 0.3s = (0, 2u, 0) smooth;
+      key 0.6s = (0, 0, 0) smooth;
+      key 1.2s = (0, 0, 0) smooth;
+    }
+    track core.position {
+      key 0s = (0, 0, 0) smooth;
+      key 0.3s = (0, 0.75u, 0) smooth;
+      key 0.66s = (0, -0.75u, 0) smooth;
+      key 1.2s = (0, 0, 0) smooth;
+    }
+    track crest.rotation {
+      key 0s = (0, 0, 0) smooth;
+      key 0.38s = (0, 0, 18deg) smooth;
+      key 0.7s = (0, 0, -12deg) smooth;
+      key 1.2s = (0, 0, 0) smooth;
+    }
+  }
+
+  export motion display : beast.WingedQuadrupedRig {
+    purpose = action;
+    duration = 1.6s; fps = 24; loop = loop;
+    pose rest {
+      wing_l.rotation = (0, 0, 0);
+      wing_r.rotation = (0, 0, 0);
+      wing_tip_l.rotation = (0, 0, 0);
+      wing_tip_r.rotation = (0, 0, 0);
+      neck.rotation = (0, 0, 0);
+      tail.rotation = (0, 0, 0);
+    }
+    pose flare {
+      wing_l.rotation = (0, 0, -48deg);
+      wing_r.rotation = (0, 0, 48deg);
+      wing_tip_l.rotation = (0, 0, 18deg);
+      wing_tip_r.rotation = (0, 0, -18deg);
+      neck.rotation = (12deg, 0, 0);
+      tail.rotation = (-14deg, 18deg, 0);
+    }
+    layer upper : override {
+      mask = [wing_l, wing_r, wing_tip_l, wing_tip_r, neck, tail];
+      at 0s pose rest smooth;
+      at 0.45s pose flare ease_out;
+      at 0.8s pose flare smooth;
+      at 1.6s pose rest smooth;
+    }
+  }
+
+  export motion rally : boss.BossMultiRig {
+    purpose = action;
+    duration = 1.8s; fps = 24; loop = loop;
+    pose ready {
+      arm_upper_l.rotation = (0, 0, 0);
+      arm_upper_r.rotation = (0, 0, 0);
+      arm_lower_l.rotation = (0, 0, 0);
+      arm_lower_r.rotation = (0, 0, 0);
+      sub_arm_l.rotation = (0, 0, 0);
+      sub_arm_r.rotation = (0, 0, 0);
+      head.rotation = (0, 0, 0);
+    }
+    pose signal {
+      arm_upper_l.rotation = (72deg, 0, -48deg);
+      arm_upper_r.rotation = (72deg, 0, 48deg);
+      arm_lower_l.rotation = (60deg, 0, 0);
+      arm_lower_r.rotation = (60deg, 0, 0);
+      sub_arm_l.rotation = (30deg, 0, -68deg);
+      sub_arm_r.rotation = (30deg, 0, 68deg);
+      head.rotation = (10deg, 0, 0);
+    }
+    layer upper : override {
+      mask = [arm_upper_l, arm_upper_r, arm_lower_l, arm_lower_r, sub_arm_l, sub_arm_r, head];
+      at 0s pose ready smooth;
+      at 0.6s pose signal ease_out;
+      at 1s pose signal smooth;
+      at 1.8s pose ready smooth;
+    }
+  }
+}
