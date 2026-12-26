@@ -275,7 +275,7 @@ const on = (support: F.LotRequest['support'], ask: In['placements'] = lots(3, un
 const banked = (r: Ok) =>
   houses(r).every(({ bounds: b, footprintBounds: f, entryCell: e, padTick }) => {
     const size = (b.maxX - b.minX + 1) * (b.maxZ - b.minZ + 1);
-    return e.z <= 3 && f.maxZ >= 4 && padTick === 1 && size === 28; // footprint and walk, no yard
+    return e.z <= 3 && f.maxZ >= 4 && padTick === 1 && size === 24; // footprint and walk, no yard
   });
 const wet = (l: F.LotBoundary) => l.support === 'water' && !l.padTick && l.footprintBounds.minZ > 3;
 const box = ({ minX, maxX, minZ, maxZ }: F.Bounds2) => `${minX},${maxX},${minZ},${maxZ}`;

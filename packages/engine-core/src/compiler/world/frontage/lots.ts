@@ -125,17 +125,14 @@ export const doorOf = ({ blocked, housed }: DoorLog, req: LotRequest): DoorBlock
   return housed.has(shape) ? undefined : blocked.get(shape);
 };
 /**
- * The cells a footprint is moved back from its street, the first to try first: the same for all of
- * one side of a street, so its facades stand in line.
+ * The cells a footprint is moved back from its street, the first to try first: the same for all
+ * that face one way, so the facades of one side of a street stand in line. No name takes part.
  */
-const setbacks = (seed: number, { owner = '', dir, street }: Slot): number[] => {
+const setbacks = (seed: number, { dir, street }: Slot): number[] => {
   if (!street) return [0];
   const [least, most] = street.setback;
   const count = most - least + 1;
-  let mixed = seed ^ Math.imul(dir.dx + 2 * dir.dz + 3, 19349663);
-  for (let i = 0; i < owner.length; i += 1)
-    mixed = Math.imul(mixed ^ owner.charCodeAt(i), 16777619);
-  const first = (mixed >>> 0) % count;
+  const first = ((seed ^ Math.imul(dir.dx + 2 * dir.dz + 3, 19349663)) >>> 0) % count;
   return Array.from({ length: count }, (_, i) => least + ((first + i) % count));
 };
 const isMarked = (g: UsableGrid, mask: Uint8Array, x: number, z: number): boolean =>
