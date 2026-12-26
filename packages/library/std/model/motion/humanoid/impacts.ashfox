@@ -34,6 +34,7 @@ module impacts {
       at 0.2s pose echo linear;
       at 0.5s pose ready linear;
     }
+    cue 0.1s sound "mob_hurt" at chest;
     cue 0.1s event "flinch" at spine as impact;
   }
 
@@ -66,6 +67,7 @@ module impacts {
       at 0.166667s pose echo linear;
       at 0.466667s pose ready linear;
     }
+    cue 0.066667s sound "mob_hurt" at chest;
     cue 0.066667s event "flinch" at chest as impact;
   }
 
@@ -101,6 +103,7 @@ module impacts {
       at 0.2s pose echo linear;
       at 0.533333s pose ready linear;
     }
+    cue 0.1s sound "mob_hurt" at chest;
     cue 0.1s event "flinch" at spine as impact;
   }
 
@@ -130,6 +133,7 @@ module impacts {
       at 0.166667s pose echo linear;
       at 0.4s pose ready linear;
     }
+    cue 0.066667s sound "mob_hurt" at chest;
     cue 0.066667s event "flinch" at neck as impact;
   }
 
@@ -162,6 +166,7 @@ module impacts {
       at 0.2s pose echo linear;
       at 0.466667s pose ready linear;
     }
+    cue 0.1s sound "mob_hurt" at chest;
     cue 0.1s event "flinch" at right_arm as impact;
   }
 
@@ -194,6 +199,7 @@ module impacts {
       at 0.2s pose echo linear;
       at 0.566667s pose ready linear;
     }
+    cue 0.1s sound "mob_hurt" at chest;
     cue 0.1s event "flinch" at spine as impact;
   }
 
@@ -298,6 +304,7 @@ module impacts {
       at 0.666667s pose down linear;
       at 0.8s pose down linear;
     }
+    cue 0.1s sound "mob_hurt" at chest;
     cue 0.466667s event "ground" at pelvis as impact;
     cue 0.666667s..0.8s event "getup" as cancel_window;
   }

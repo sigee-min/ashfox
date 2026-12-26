@@ -427,6 +427,8 @@ actor.play('walk', { layer: 'base' });
 
 Expect one opening each of `cut`, `return_cut` and `cleave`. Waiting 18 frames before the first press misses the link. Start `thrust` alone for `pierce`. For each hit window, test the swept weapon against targets and record each victim once per generation and event ID. Use the current equipment length. The fencer's point is 14 units from the grip.
 
+The clips carry the sounds of the movement itself, such as the swing, a cry, a footstep or a pickup. Declare those sounds from `std/sound` in the workspace to hear them. The host plays the contact sound when its own test reports a hit or a parry.
+
 ### Grip a heavy weapon
 
 ```js

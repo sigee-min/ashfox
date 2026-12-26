@@ -99,6 +99,9 @@ module short_blades {
       at 0.9s pose point linear;
       at 1.133333s pose open linear;
     }
+    cue 0.183333s sound "melee_whoosh" at weapon;
+    cue 0.45s sound "melee_whoosh" at left_hand;
+    cue 0.75s sound "melee_whoosh" at weapon;
     cue 0.233333s..0.3s event "right_cut" at weapon as hit_window;
     cue 0.5s..0.566667s event "left_cut" at left_hand as hit_window;
     cue 0.8s..0.9s event "right_point" at weapon as hit_window;
@@ -164,6 +167,7 @@ module short_blades {
       at 0.566667s pose cross linear;
       at 0.833333s pose open linear;
     }
+    cue 0.283333s sound "melee_whoosh" at weapon;
     cue 0.333333s..0.4s event "scissors" as hit_window;
     cue 0.6s..0.8s event "dodge" as cancel_window;
   }
@@ -275,6 +279,7 @@ module short_blades {
       at 0.7s pose twist linear;
       at 0.966667s pose low linear;
     }
+    cue 0.35s sound "melee_whoosh" at weapon;
     cue 0.4s..0.566667s event "stab" at weapon as hit_window;
     cue 0.733333s..0.933333s event "dodge" as cancel_window;
   }

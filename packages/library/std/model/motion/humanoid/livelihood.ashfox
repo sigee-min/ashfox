@@ -79,6 +79,7 @@ module livelihood {
       at 0.666667s pose pry linear;
       at 1s pose ready linear;
     }
+    cue 0.35s sound "melee_whoosh" at weapon;
     cue 0.4s..0.533333s event "chip" as hit_window;
     cue 0.766667s..0.966667s event "stop" as cancel_window;
   }
@@ -160,6 +161,7 @@ module livelihood {
       at 0.8s pose pull linear;
       at 1s pose ready linear;
     }
+    cue 0.35s sound "melee_whoosh" at weapon;
     cue 0.4s..0.533333s event "chop" as hit_window;
     cue 0.666667s..0.966667s event "stop" as cancel_window;
   }
@@ -230,6 +232,7 @@ module livelihood {
       at 0.7s pose send linear;
       at 1s pose low linear;
     }
+    cue 0.416667s sound "melee_whoosh" at weapon;
     cue 0.466667s event "release" at weapon as impact;
     cue 0.7s..0.966667s event "stop" as cancel_window;
   }

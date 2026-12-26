@@ -68,6 +68,7 @@ module polearm_melee {
       at 0.6s pose hook linear;
       at 0.866667s pose brace linear;
     }
+    cue 0.316667s sound "melee_whoosh" at weapon;
     cue 0.366667s..0.5s event "spear_point" as hit_window;
     cue 0.6s..0.8s event "dodge" as cancel_window;
   }
@@ -138,6 +139,7 @@ module polearm_melee {
       at 0.633333s pose carry linear;
       at 0.966667s pose brace linear;
     }
+    cue 0.383333s sound "melee_whoosh" at weapon;
     cue 0.433333s..0.5s event "reap" as hit_window;
     cue 0.666667s..0.933333s event "dodge" as cancel_window;
   }
@@ -208,6 +210,7 @@ module polearm_melee {
       at 0.7s pose wrench linear;
       at 1.033333s pose ready linear;
     }
+    cue 0.35s sound "melee_whoosh" at weapon;
     cue 0.4s..0.533333s event "axe_edge" as hit_window;
     cue 0.733333s..1s event "dodge" as cancel_window;
   }
@@ -289,6 +292,7 @@ module polearm_melee {
       at 1.033333s pose bounce linear;
       at 1.366667s pose ready linear;
     }
+    cue 0.65s sound "melee_whoosh" at weapon;
     cue 0.7s..0.866667s event "hammer_face" as hit_window;
     cue 1.066667s..1.333333s event "dodge" as cancel_window;
   }

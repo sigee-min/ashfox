@@ -134,6 +134,7 @@ module shield {
       at 0.5s pose recoil linear;
       at 0.733333s pose guard linear;
     }
+    cue 0.216667s sound "shove_whoosh" at left_hand;
     cue 0.266667s..0.366667s event "shield_impact" at left_hand as hit_window;
     cue 0.5s..0.7s event "dodge" as cancel_window;
   }

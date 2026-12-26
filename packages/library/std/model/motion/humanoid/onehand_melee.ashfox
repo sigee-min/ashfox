@@ -133,6 +133,7 @@ module onehand_melee {
       at 0.666667s pose recover linear;
       at 0.8s pose ready linear;
     }
+    cue 0.25s sound "melee_whoosh" at weapon_tip;
     cue 0.3s..0.396667s event "cut" at weapon_tip as hit_window;
     cue 0.5s..0.566667s event "combo_slash_2" as cancel_window;
     cue 0.566667s..0.766667s event "dodge" as cancel_window;
@@ -225,6 +226,7 @@ module onehand_melee {
       at 0.6s pose high linear;
       at 0.833333s pose ready linear;
     }
+    cue 0.18s sound "melee_whoosh" at weapon_tip;
     cue 0.23s..0.31s event "return_cut" at weapon_tip as hit_window;
     cue 0.5s..0.6s event "attack_heavy" as cancel_window;
     cue 0.6s..0.8s event "dodge" as cancel_window;
@@ -316,6 +318,7 @@ module onehand_melee {
       at 0.7s pose recover linear;
       at 1s pose ready linear;
     }
+    cue 0.28s sound "melee_whoosh" at weapon_tip;
     cue 0.33s..0.453333s event "cleave" at weapon_tip as hit_window;
     cue 0.7s..0.966667s event "dodge" as cancel_window;
   }
@@ -396,6 +399,7 @@ module onehand_melee {
       at 0.6s pose withdraw linear;
       at 0.8s pose ready linear;
     }
+    cue 0.266667s sound "melee_whoosh" at weapon_tip;
     cue 0.316667s..0.466667s event "pierce" at weapon_tip as hit_window;
     cue 0.566667s..0.766667s event "dodge" as cancel_window;
   }
@@ -465,6 +469,7 @@ module onehand_melee {
       at 0.4s pose cover linear;
       at 0.6s pose ready linear;
     }
+    cue 0.08s sound "melee_whoosh" at weapon_tip;
     cue 0.12s..0.21s event "parry" at weapon_tip;
     cue 0.266667s..0.4s event "shield_bash" as cancel_window;
     cue 0.4s..0.566667s event "dodge" as cancel_window;

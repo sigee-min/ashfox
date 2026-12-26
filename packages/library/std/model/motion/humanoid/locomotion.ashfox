@@ -216,6 +216,8 @@ export motion biped_dodge_roll : biped.BipedRig {
   loop = once;
   rest_relative = true;
   travel = flight((0,0,0,0,0), (0.2,0,0,0,0), (0.8,0,0,-24u,0), (1,0,0,-24u,0));
+  cue 0.2s sound "footstep_default" at foot_l;
+  cue 0.8s sound "footstep_default" at foot_r;
   cue 0.2s..0.7s event "evade" as i_frame;
   cue 0.82s..0.96s event "recover" as cancel_window;
    track pelvis.position {

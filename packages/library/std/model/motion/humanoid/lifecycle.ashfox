@@ -4,8 +4,8 @@ module lifecycle {
  import "std/model/face/expressions" as lids;
 
  export motion biped_hit_light : biped.BipedRig {
-  purpose = action;
-  duration = 0.4s;
+  purpose=action;
+  duration=0.4s;
   fps=30; loop=once;
   rest_relative=true;
   pose ready {
@@ -23,19 +23,20 @@ module lifecycle {
    right_arm.rotation=(14deg,3deg,18deg);
   }
   layer response {
-   mode = additive;
-   mask = [chest,head,right_arm];
+   mode=additive;
+   mask=[chest,head,right_arm];
    at 0s pose ready linear;
    at 0.066667s pose impact linear;
    at 0.166667s pose echo linear;
    at 0.4s pose ready linear;
   }
+  cue 0.066667s sound "mob_hurt" at chest;
   cue 0.066667s event "flinch" at chest as impact;
  }
 
  export motion biped_hit_heavy : biped.BipedRig {
-  purpose = action;
-  duration = 0.8s;
+  purpose=action;
+  duration=0.8s;
   fps=30; loop=once;
   rest_relative=true;
   pose stand {
@@ -75,6 +76,7 @@ module lifecycle {
    at 0.433333s pose fold linear;
    at 0.8s pose stand linear;
   }
+  cue 0.1s sound "mob_hurt" at chest;
   cue 0.1s event "stagger" at chest as impact;
   cue 0.566667s..0.766667s event "dodge" as cancel_window;
   ik leg_l { foot_lock = 0s..0.8s; }
@@ -82,8 +84,8 @@ module lifecycle {
  }
 
  export motion biped_guard_break : biped.BipedRig {
-  purpose = action;
-  duration = 0.933333s;
+  purpose=action;
+  duration=0.933333s;
   fps=30; loop=once;
   rest_relative=true;
   pose guard {
@@ -142,7 +144,7 @@ module lifecycle {
    left_hand.rotation=(-2.17deg,-16.47deg,-37.45deg);
   }
   layer upper : override {
-   mask = [spine,chest,head,right_arm,right_forearm,weapon,left_arm,left_forearm,left_hand];
+   mask=[spine,chest,head,right_arm,right_forearm,weapon,left_arm,left_forearm,left_hand];
    at 0s pose guard linear;
    at 0.1s pose fold linear;
    at 0.233333s pose open linear;
@@ -155,9 +157,9 @@ module lifecycle {
  }
 
  export motion biped_stun_loop : biped.BipedRig { purpose = action;
-  duration = 1.6s;
-  fps = 24;
-  loop = loop;
+  duration=1.6s;
+  fps=24;
+  loop=loop;
   rest_relative=true;
   pose sway_l {
    chest.rotation=(-18deg,-6deg,-6deg);
@@ -174,20 +176,20 @@ module lifecycle {
    right_arm.rotation=(14deg,0,10deg);
   }
   layer action : override {
-   mask = [chest,head,left_arm,left_forearm,right_arm];
+   mask=[chest,head,left_arm,left_forearm,right_arm];
    at 0s pose sway_l smooth;
    at 0.8s pose sway_r smooth;
    at 1.6s pose sway_l smooth;
   }
   expression face {
-   at 0s = hurt;
-   at 0.68s..0.8s = blink via (lowered,half,slit) close lids.QuickLids.close reopen lids.QuickLids.reopen stagger 0s;
+   at 0s=hurt;
+   at 0.68s..0.8s=blink via (lowered,half,slit) close lids.QuickLids.close reopen lids.QuickLids.reopen stagger 0s;
   }
  }
 
  export motion biped_death_front : biped.BipedRig {
-  purpose = collapse;
-  duration = 1s;
+  purpose=collapse;
+  duration=1s;
   fps=30; loop=hold_on_last_frame;
   rest_relative=true;
   pose upright {
@@ -257,14 +259,14 @@ module lifecycle {
    at 1s pose settled ease_out;
   }
   expression face {
-   at 0s = hurt;
-   at 0.65s = blink;
+   at 0s=hurt;
+   at 0.65s=blink;
   }
  }
 
  export motion biped_death_back : biped.BipedRig {
-  purpose = collapse;
-  duration = 1s;
+  purpose=collapse;
+  duration=1s;
   fps=30; loop=hold_on_last_frame;
   rest_relative=true;
   pose upright {
@@ -333,28 +335,28 @@ module lifecycle {
    at 1s pose settled ease_out;
   }
   expression face {
-   at 0s = hurt;
-   at 0.65s = blink;
+   at 0s=hurt;
+   at 0.65s=blink;
   }
  }
 
  export motion biped_getup : biped.BipedRig {
-  purpose = action;
-  duration = 1.2s;
+  purpose=action;
+  duration=1.2s;
   fps=30; loop=once;
   rest_relative=true;
   track pelvis.position {
-   key 0s = (0, -9.83u, 3u) linear;
-   key 0.233333s = (0, -9.7u, 3u) linear;
-   key 0.333333s = (0, -10u, 2.4u) linear;
-   key 0.4s = (0, -9.65u, 2u) linear;
-   key 0.466667s = (0, -5.43u, 1.5u) linear;
-   key 0.533333s = (0, -2.95u, 0.9u) linear;
-   key 0.6s = (0, -3.12u, 0.3u) linear;
-   key 0.633333s = (0, -3.38u, 0u) linear;
-   key 0.733333s = (0, -3.38u, 0u) linear;
-   key 0.966667s = (0, -1.3u, 0u) linear;
-   key 1.2s = (0, 0u, 0u) linear;
+   key 0s=(0, -9.83u, 3u) linear;
+   key 0.233333s=(0, -9.7u, 3u) linear;
+   key 0.333333s=(0, -10u, 2.4u) linear;
+   key 0.4s=(0, -9.65u, 2u) linear;
+   key 0.466667s=(0, -5.43u, 1.5u) linear;
+   key 0.533333s=(0, -2.95u, 0.9u) linear;
+   key 0.6s=(0, -3.12u, 0.3u) linear;
+   key 0.633333s=(0, -3.38u, 0u) linear;
+   key 0.733333s=(0, -3.38u, 0u) linear;
+   key 0.966667s=(0, -1.3u, 0u) linear;
+   key 1.2s=(0, 0u, 0u) linear;
   }
   pose down {
    pelvis.rotation=(79deg,0,0);
@@ -445,7 +447,7 @@ module lifecycle {
  }
 
  export motion biped_spawn : biped.BipedRig { purpose = action;
-  duration = 0.9s;
+  duration=0.9s;
   fps=30; loop=once;
   rest_relative=true;
   pose drop {
@@ -463,19 +465,19 @@ module lifecycle {
    right_arm.rotation=(0,0,0);
   }
   layer action : override {
-   mask = [spine,left_arm,right_arm];
+   mask=[spine,left_arm,right_arm];
    at 0s pose drop ease_in;
    at 0.3s pose brace ease_out;
    at 0.9s pose stand smooth;
   }
   expression face {
-   at 0s = neutral;
+   at 0s=neutral;
   }
  }
 
  export motion biped_interact_use : biped.BipedRig {
-  purpose = action;
-  duration = 0.8s;
+  purpose=action;
+  duration=0.8s;
   fps=30; loop=once;
   rest_relative=true;
   pose ready {
@@ -499,7 +501,7 @@ module lifecycle {
    right_forearm.rotation=(74deg,0,0);
   }
   layer upper : override {
-   mask = [chest,right_arm,right_forearm];
+   mask=[chest,right_arm,right_forearm];
    at 0s pose ready linear;
    at 0.166667s pose draw linear;
    at 0.3s pose push linear;
@@ -512,8 +514,8 @@ module lifecycle {
  }
 
  export motion biped_pickup : biped.BipedRig {
-  purpose = action;
-  duration = 1s;
+  purpose=action;
+  duration=1s;
   fps=30; loop=once;
   rest_relative=true;
   pose ready {
@@ -552,6 +554,7 @@ module lifecycle {
    at 0.7s pose secure linear;
    at 1s pose ready linear;
   }
+  cue 0.4s sound "item_pickup" at right_hand;
   cue 0.4s event "take" at right_hand as impact;
   cue 0.7s..0.966667s event "stop" as cancel_window;
   ik leg_l { foot_lock = 0s..1s; }
@@ -559,8 +562,8 @@ module lifecycle {
  }
 
  export motion biped_consume_item : biped.BipedRig {
-  purpose = action;
-  duration = 1.2s;
+  purpose=action;
+  duration=1.2s;
   fps=30; loop=once;
   rest_relative=true;
   pose carry {
@@ -599,7 +602,7 @@ module lifecycle {
    weapon.rotation=(96.95deg,79.66deg,-54.53deg);
   }
   layer upper : override {
-   mask = [chest,head,right_arm,right_forearm,weapon];
+   mask=[chest,head,right_arm,right_forearm,weapon];
    at 0s pose carry linear;
    at 0.266667s pose look linear;
    at 0.433333s pose sip linear;
@@ -608,12 +611,13 @@ module lifecycle {
    at 0.866667s pose swallow linear;
    at 1.2s pose carry linear;
   }
+  cue 0.6s sound "potion_drink" at head;
   cue 0.6s event "drink" at head as impact;
   cue 0.866667s..1.166667s event "stop" as cancel_window;
  }
 
  export motion biped_victory : biped.BipedRig { purpose = action;
-  duration = 1.4s;
+  duration=1.4s;
   fps=30; loop=once;
   rest_relative=true;
   pose ready {
@@ -633,7 +637,7 @@ module lifecycle {
    left_arm.rotation=(136deg,0,-24deg);
   }
   layer action : override {
-   mask = [chest,right_arm,right_forearm,left_arm];
+   mask=[chest,right_arm,right_forearm,left_arm];
    at 0s pose ready ease_in;
    at 0.25s pose dip ease_out;
    at 0.6s pose cheer ease_out;
@@ -641,8 +645,8 @@ module lifecycle {
   }
   cue 0.6s sound "level_up_fanfare" at head;
   expression face {
-   at 0s = neutral;
-   at 0.28s..1.25s = happy;
+   at 0s=neutral;
+   at 0.28s..1.25s=happy;
   }
  }
 }
