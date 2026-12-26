@@ -425,12 +425,14 @@ const applyUncompressedOverrides = (source: CompiledGltf, overrides: Overrides):
   return { ...source, binary };
 };
 
-/** Encodes eligible buffer views with EXT_meshopt_compression when net GLB size shrinks. */
+/** Encodes eligible buffer views with EXT_meshopt_compression when beneficial or required for delivery. */
 const encodeMeshoptBufferViews = (
   optimized: CompiledGltf,
   index: DocumentViewIndex,
   overrides: Overrides,
+  required = false,
 ): CompiledGltf => {
+  let best: { id: number; saving: number; view: EncodedBufferView } | undefined;
   const encoded = new Map<number, EncodedBufferView>();
   for (const [i, layout] of index.layouts) {
     const source = overrides.get(i) ?? index.sliceView(i);
@@ -441,9 +443,13 @@ const encodeMeshoptBufferViews = (
       layout.byteStride,
       layout.mode,
     );
-    if (source.byteLength - bytes.byteLength > EXTENSION_JSON_COST)
-      encoded.set(i, { layout, bytes });
+    const saving = source.byteLength - bytes.byteLength;
+    if (saving > EXTENSION_JSON_COST) encoded.set(i, { layout, bytes });
+    else if (required && (!best || saving > best.saving))
+      best = { id: i, saving, view: { layout, bytes } };
   }
+  if (!encoded.size && best) encoded.set(best.id, best.view);
+  if (!encoded.size && required) throw new Error('No encodable view in regional mesh');
   if (!encoded.size) return applyUncompressedOverrides(optimized, overrides);
   const { document, chunker } = planMeshoptLayout(optimized, index, encoded, overrides);
   const physical = document.buffers?.[0];
@@ -459,9 +465,15 @@ const encodeMeshoptBufferViews = (
       { byteLength: optimized.binary.byteLength },
     ],
   };
-  return isSmaller(optimized, candidate, chunker.byteLength)
+  return required || isSmaller(optimized, candidate, chunker.byteLength)
     ? { ...optimized, document: candidate, binary: chunker.assemble() }
     : applyUncompressedOverrides(optimized, overrides);
+};
+
+/** Pack an already optimized model without reordering its vertices or placement runs. */
+export const requireMeshopt = (compiled: CompiledGltf): CompiledGltf => {
+  assertMeshoptEncoderReady();
+  return encodeMeshoptBufferViews(compiled, analyzeDocumentViews(compiled), new Map(), true);
 };
 
 const reorderPrimitive = (

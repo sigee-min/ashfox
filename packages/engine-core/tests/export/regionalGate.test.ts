@@ -15,9 +15,9 @@ import { encodeGlbContainer, parseGlbContainer } from '../../src/export/targets/
 import { checkRegionalGround } from '../../src/export/targets/gltf/world/regional/check';
 import { exteriorOf } from '../../src/export/targets/gltf/world/regional/exterior';
 import * as delivery from '../../src/export/targets/gltf/world/regional';
-import { decodePrimitive, parseGlb } from '../support/glb';
+import { decodePrimitive, parseGlb, readAccessor } from '../support/glb';
 import { registerTest } from '../support/pending';
-import { poolOf, NEAR, deliveryWorld, ready } from '../support/regionaldelivery';
+import { cube, poolOf, NEAR, deliveryWorld, ready } from '../support/regionaldelivery';
 
 /** Each hard limit of a finished regional world refuses bytes that pass it by (#3720). */
 type Edit = (bytes: Buffer) => Uint8Array;
@@ -230,8 +230,39 @@ const run = async (): Promise<void> => {
   try {
     let context: delivery.RegionalContext | undefined;
     const counted = (given: delivery.RegionalContext) => poolOf(Infinity)((context = given));
-    const published = delivery.writeRegional({ ...world, poolOf: counted });
+    const sizes = new Map<string, number>();
+    const binary = new Uint8Array(new Int16Array([0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0]).buffer);
+    const propOf = async (file: string) => {
+      if (sizes.size === 3) return world.propOf(file);
+      const size = [2044, 2048, 2052][sizes.size]!;
+      sizes.set(file, size);
+      const model = cube(1);
+      const { gltf } = parseGlbContainer<any>(model.files[0]!.bytes)!;
+      gltf.materials = [];
+      gltf.buffers = [{ byteLength: binary.length }];
+      gltf.bufferViews = [
+        { buffer: 0, byteOffset: 0, byteLength: binary.length, byteStride: 8, target: 34962 },
+      ];
+      Object.assign(gltf.accessors[0], { count: 3, bufferView: 0, max: [1, 1, 0] });
+      gltf.nodes[0].name = '';
+      gltf.nodes[0].name = 'é'.repeat((size - encodeGlbContainer(gltf, binary).length) / 2);
+      model.files[0]!.bytes = encodeGlbContainer(gltf, binary);
+      assert.equal(model.files[0]!.bytes.length, size);
+      return model;
+    };
+    const published = delivery.writeRegional({ ...world, propOf, poolOf: counted });
     const first = await publishRegional(root, published);
+    assert.equal(sizes.size, 3);
+    const { header } = spec.readRegionalIndex(
+      readFileSync(join(first.directory, spec.REGIONAL_INDEX_FILE), 'utf8'),
+    );
+    for (const [id, size] of sizes) {
+      const file = header.archetypes.find((a) => a.id === id)!.files[0]!;
+      const { doc, bin } = parseGlb(readFileSync(join(first.directory, file.path)));
+      assert.equal(!!doc.extensionsRequired?.includes('EXT_meshopt_compression'), size >= 2048);
+      assert.equal(!!doc.bufferViews[0]!.extensions?.EXT_meshopt_compression, size >= 2048);
+      assert.deepEqual([...readAccessor(doc, bin, 0)], [0, 0, 0, 1, 0, 0, 0, 1, 0]);
+    }
     await limits(first.directory, root);
     wideTile(plan, context!);
   } finally {

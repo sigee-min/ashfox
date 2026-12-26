@@ -3,8 +3,9 @@
  * exact on the grid of half columns across and half blocks in height. It names the arrays of the
  * header and holds no image.
  */
+import { compressGltfWithMeshoptSync } from '../../mesh/meshopt';
 import { GltfBinaryWriter } from '../../mesh/binary';
-import { finalizeGlbSync } from '../../mesh/glb';
+import { encodeRegionalGlb } from '../../mesh/glb';
 import { compileQuantizedGltfPrimitive } from '../../mesh/primitive';
 import type { GltfPrimitive } from '../../contract';
 import type { RegionalTileRecord } from '../../../../../../../library/sdk/spec/regionalIndex';
@@ -87,7 +88,7 @@ export const tileGlb = (name: string, mesh: TileMesh, context: RegionalContext):
     usesTextureTransform: false,
   });
   return {
-    glb: finalizeGlbSync(document),
+    glb: encodeRegionalGlb(compressGltfWithMeshoptSync(document)),
     closing,
     triangles: (terrain.indices.length + water.indices.length) / 3,
   };

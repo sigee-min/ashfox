@@ -33,8 +33,8 @@ import {
   GltfBinaryWriter,
   normalizePositionsWithBounds,
 } from '../mesh/binary';
-import { finalizeGlbSync } from '../mesh/glb';
-import { compressGltfWithMeshopt, waitForMeshoptEncoder } from '../mesh/meshopt';
+import { encodeRegionalGlb } from '../mesh/glb';
+import { compressGltfWithMeshoptSync, waitForMeshoptEncoder } from '../mesh/meshopt';
 import { compileGltfPrimitive } from '../mesh/primitive';
 import { computeOrthogonalTangents } from '../mesh/tangent';
 import { collectUsedTextures } from './structureMat';
@@ -693,7 +693,7 @@ const writeGlb = async (
     usesGpuInstancing: false,
   });
   const document = appendHooksToGltfDocument(compiled.document, hooks, { unitScale: 1 });
-  return finalizeGlbSync(await compressGltfWithMeshopt({ ...compiled, document }));
+  return encodeRegionalGlb(compressGltfWithMeshoptSync({ ...compiled, document }));
 };
 
 /** The models the structure places, each by the file it comes from. */
