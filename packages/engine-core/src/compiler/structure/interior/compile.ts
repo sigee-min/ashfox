@@ -21,7 +21,7 @@ import {
 import { evaluateInteriorAudit } from './audit';
 import { resolveStructuralOccupancy } from './occupancy';
 import { solveInteriorLayout } from './solver';
-import { generateInteriorSunShafts, resolveRoomGlazing } from './glazing';
+import { generateInteriorSunShafts } from './glazing';
 import { buildInteriorShell } from './shell';
 import { cutRoomGrid, resolveAlcoveThickWalls, roomGrid, type RoomGrid } from './roomGrid';
 import { gridOccupancyQuery, type GridOccupancyQuery } from '../meta/physics';
@@ -183,7 +183,6 @@ const finalizeInteriorRoom = (
   occ: number,
 ): CompiledInteriorRoom => {
   const { ownerPath, room, ctx, volumes } = prepared;
-  resolveRoomGlazing(state, ctx.roomInput);
   const roomInput =
     ctx.roomInput.props?.length || room.program
       ? { ...ctx.roomInput, props: prepared.resolve(ctx.roomInput) }
@@ -270,7 +269,6 @@ const finalizeInteriorRoom = (
       ctx.contactAoStrength,
     ),
     sun_shafts: sunShafts,
-    window_panes: solved.window_panes,
     nbt_lowering: nbtLowering,
     playable_meta: finalPlayableMeta,
     custom_mounts: solved.custom_mounts,

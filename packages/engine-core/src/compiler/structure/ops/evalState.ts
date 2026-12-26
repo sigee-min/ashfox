@@ -18,7 +18,6 @@ import {
 import type { InteriorRoomOp } from '../../../project/structure/interiorDef';
 import { publishReadonly } from '../../../readonlyBuffer';
 import type {
-  BayGlazingFootprint,
   NbtSuspension,
   StructureCustomPlacement,
   StructureFloorMeta,
@@ -232,9 +231,9 @@ const stageOpeningWrites = (existing: OpeningCells, fail: FailFn) => {
         if (cells.get(key) === meta) writes.push(write);
         else trim.set(key, write);
       },
-      finish: (bayGlazingFootprint: readonly BayGlazingFootprint[]) => {
+      finish: (glazingFootprint: StructureOpeningMeta['glazingFootprint']) => {
         mergeOpeningTrim(existing, fail, cells, meta, trim, writes);
-        added.push(bayGlazingFootprint.length ? { ...meta, bayGlazingFootprint } : meta);
+        added.push(glazingFootprint ? { ...meta, glazingFootprint } : meta);
       },
     };
   };

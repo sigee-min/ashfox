@@ -4,6 +4,8 @@
  */
 import { compareText } from '@ashfox/internal-contracts';
 import { classifyFootprintCell, octagonWallRange, OPPOSITE, OUTWARD } from '../spatial';
+import { resolveRoomGlazing } from './glazing';
+import type { StructureCatalog } from '../tiles';
 import { roomGrid } from './roomGrid';
 import type { CardinalFacing, IntVec3 } from '../../../project/structure/contract';
 import type {
@@ -296,7 +298,7 @@ const stairOpenings = (
   return result;
 };
 
-export const resolveRoomGeometry = (grid: StructureGrid) => {
+export const resolveRoomGeometry = (grid: StructureGrid, catalog: StructureCatalog) => {
   const idOf = (room: StructureRoomMeta): string => {
     const floor = grid.floors.find((f) => f.y === room.from[1])?.name ?? `y${room.from[1]}`;
     return `${grid.id}/${floor}/${room.name}`;
@@ -330,7 +332,7 @@ export const resolveRoomGeometry = (grid: StructureGrid) => {
       openings.push(
         peer && record.transmits && op.kind !== 'window' && op.kind !== 'bay_window'
           ? { ...part, connectsRooms: [op.room, peer.name] }
-          : part,
+          : resolveRoomGlazing(catalog, grid, owner.room, part, record, record.beyond === EXTERIOR),
       );
       if (peer)
         boundaries

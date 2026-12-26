@@ -15,7 +15,7 @@ import type { PorchSpec, FacadeOpeningSpec, IntVec3 } from '../../../project/str
 import { type BlockState } from '../../../project/structure/block';
 import { mirrorHinge, withBlockProperties } from '../../../project/structure/state';
 import { OPPOSITE } from '../spatial';
-import { defaultBlock } from '../tiles';
+import { defaultBlock, resolveGridState } from '../tiles';
 import type { OpeningDelta, PaletteResolution } from './evalState';
 
 // --- Facade openings ---
@@ -301,7 +301,7 @@ const placeOpeningCell = (
   y0: number,
   col: number,
   spec: FacadeOpeningSpec,
-): void => {
+): boolean => {
   ctx.carve(wx, y, wz);
   if (spec.kind === 'door') {
     const res = spec.block
@@ -324,7 +324,12 @@ const placeOpeningCell = (
       ? ctx.resolve(spec.glass, ctx.ownerPath, [wx, y, wz])
       : { state: defaultBlock(ctx.blocks, 'glazing'), assetAlias: null };
     ctx.put(wx, y, wz, res.state, res.assetAlias);
+    // The glass slot can include partial infill. It stays in the mesh alongside
+    // the pane, while an opaque block closes the opening completely.
+    const { descriptor } = resolveGridState(ctx.blocks, res.state);
+    return res.assetAlias === null && descriptor.shape !== 'air' && !descriptor.solidOpaque;
   }
+  return false;
 };
 
 const emitSingleOpening = (
@@ -333,23 +338,26 @@ const emitSingleOpening = (
   u0: number,
   y0: number,
   spec: FacadeOpeningSpec,
-): readonly BayGlazingFootprint[] => {
+): StructureOpeningMeta['glazingFootprint'] => {
   const y1 = y0 + spec.height - 1;
   if (spec.kind === 'bay_window' || spec.kind === 'arcade') {
-    const glazing = spec.kind === 'bay_window' ? emitBayWindow(ctx, frame, u0, y0, y1, spec) : [];
+    const glazing =
+      spec.kind === 'bay_window' ? emitBayWindow(ctx, frame, u0, y0, y1, spec) : undefined;
     if (spec.kind === 'arcade') emitArcadeOpening(ctx, frame, u0, y0, y1, spec);
     emitShuttersAndFrame(ctx, frame, u0, y0, y1, spec);
     return glazing;
   }
+  let glazed = false;
   for (let col = 0; col < spec.width; col += 1) {
     const [wx, wz] = frame.cellAt(u0 + col, 0);
-    for (let y = y0; y <= y1; y += 1) placeOpeningCell(ctx, wx, y, wz, y0, col, spec);
+    for (let y = y0; y <= y1; y += 1)
+      if (placeOpeningCell(ctx, wx, y, wz, y0, col, spec)) glazed = true;
   }
   emitSillAndLintel(ctx, frame, u0, y0, y1, spec);
   emitShuttersAndFrame(ctx, frame, u0, y0, y1, spec);
   if (spec.kind === 'door' && spec.porch)
     emitPorchStructure(ctx, frame, u0, y0, y1, spec.width, spec.porch);
-  return [];
+  return glazed ? 'flat' : undefined;
 };
 
 const resolveUOffsets = (ctx: FacadeTarget, frame: WallFrame, spec: FacadeOpeningSpec) => {

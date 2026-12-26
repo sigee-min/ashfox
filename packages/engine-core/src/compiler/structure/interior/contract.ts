@@ -203,7 +203,12 @@ export interface StructureOpeningMeta {
   readonly to: IntVec3;
   readonly hinge?: 'left' | 'right';
   readonly stainedGlassColor?: string;
-  readonly bayGlazingFootprint?: readonly BayGlazingFootprint[];
+  readonly glazing?: {
+    readonly exterior: boolean;
+    readonly floorY: number;
+    readonly boxes: readonly SubVoxelBoxIR[];
+  };
+  readonly glazingFootprint?: 'flat' | readonly BayGlazingFootprint[];
   readonly connectsRooms?: readonly [string, string];
 }
 
@@ -428,16 +433,6 @@ export interface InteriorAuditReport {
   readonly metrics: InteriorAuditMetrics;
 }
 
-export interface TranslucentWindowPane {
-  readonly id: string;
-  readonly opening_id: string;
-  readonly role?: 'front' | 'side';
-  readonly double_sided: true;
-  readonly alpha: number;
-  readonly color: string;
-  readonly box: SubVoxelBoxIR;
-}
-
 export interface JoinEdges {
   readonly left: boolean;
   readonly right: boolean;
@@ -464,7 +459,6 @@ export interface CompiledInteriorRoom {
   /** Resolved contact AO strength (style mood default or `lighting { contact_ao_strength }`). */
   readonly contact_ao_strength: number;
   readonly sun_shafts: readonly InteriorSunShaftQuad[];
-  readonly window_panes: readonly TranslucentWindowPane[];
   readonly nbt_lowering: VanillaNbtLoweringIR;
   readonly playable_meta: PlayableInteriorMeta;
   readonly audit: InteriorAuditReport;
