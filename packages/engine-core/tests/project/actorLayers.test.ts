@@ -85,9 +85,8 @@ const trace: string[] = [];
 actor.onCue('*', (e: AshfoxCueEvent) => {
   if (e.cue?.clip === 'track_timeline') {
     assert.ok(e.instance === root.uuid && e.generation > 0);
-    trace.push(
-      [e.cue.cycle, e.eventId, e.cue.edge, e.reason].filter((v) => v !== undefined).join(':'),
-    );
+    const key = `${e.cue.cycle}:${e.eventId}:${e.cue.edge}`;
+    trace.push(e.reason ? `${key}:${e.reason}` : key);
     return;
   }
   const target = e.name === 'footstep_l' ? pivot : hand;

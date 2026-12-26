@@ -56,13 +56,17 @@ pub enum AshfoxAttach {
 /// world.flush();
 /// world.get_mut::<Transform>(socket).unwrap().translation = Vec3::X;
 /// let cue = |entity, kind| AshfoxAnimationCue {
-///     entity,
+///     instance: entity,
 ///     target: Some(socket),
 ///     world_position: Some(Vec3::ZERO),
-///     semantic: None,
+///     semantic: CueSemantic::VfxTrigger,
+///     generation: 1,
+///     event_id: "flash".into(),
+///     reason: None,
+///     payload: Default::default(),
 ///     foot: None,
 ///     layer: ActorLayer::Base,
-///     cycle: 0,
+///     cue: CuePosition { clip: "cast".into(), cycle: 0, edge: CueEdge::Point },
 ///     time: 0.0,
 ///     name: "flash".into(),
 ///     anchor: Some("tip".into()),
@@ -225,8 +229,8 @@ fn cue(event: On<AshfoxAnimationCue>, catalog: Option<Res<AshfoxEffects>>, mut c
         return;
     };
     let mut effect = commands.spawn(AshfoxEffect::new(event.name.clone(), anchor));
-    if anchor != event.entity {
-        effect.insert(CuedBy(event.entity));
+    if anchor != event.instance {
+        effect.insert(CuedBy(event.instance));
     }
 }
 

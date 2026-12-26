@@ -85,11 +85,7 @@ model test_piece {
 registerTest(
   (async () => {
     for (const fps of [24, 60]) {
-      const [strike] = compileActors({
-        strike: bipedSource(
-          'BipedSkeleton',
-          'strike',
-          `
+      const motion = `
         motion swing : biped.BipedRig { purpose = action; duration = 2s; fps = ${fps}; loop = loop;
           layer l : biped_walk {}
           cue 0.5s..1s event "blade" at weapon_tip as hit_window id strike { power = 3; }
@@ -97,9 +93,8 @@ registerTest(
           cue 1s vfx "slash" at weapon_tip;
           cue 1s..1.5s event "dodge" as cancel_window;
           cue 2s event "bolt" as reload_insert;
-        } motions = [strike = swing];`,
-        ),
-      });
+        } motions = [strike = swing];`;
+      const [strike] = compileActors({ strike: bipedSource('BipedSkeleton', 'strike', motion) });
       const { gltf } = await exportModelProductToGlb(strike!);
       const cues = gltf.animations![0]!.extras!.ashfoxCues!;
       assert.equal(

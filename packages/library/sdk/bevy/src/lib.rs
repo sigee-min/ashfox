@@ -42,8 +42,9 @@ pub use ashfox_bevy_streaming as streaming;
 pub use ashfox_bevy_animation::{
     ActorLayer, ActorLifecycleState, AshfoxAnimationActor, AshfoxAnimationCue,
     AshfoxAnimationPlugin, AshfoxGraphCache, AshfoxSocketAttachment, AshfoxSocketMap, ClipSpec,
-    CueAuthority, CueKind, CueRecord, GraphCacheKey, JointDef, JointRole, LimbKind, MotionPurpose,
-    PlayOptions, SharedActorGraph, SkeletonSchema, shared_actor_graph_handle,
+    CueAuthority, CueEdge, CueKind, CuePayload, CuePosition, CueReason, CueRecord, CueSemantic,
+    CueValue, GraphCacheKey, JointDef, JointRole, LimbKind, MotionPurpose, PlayOptions,
+    SharedActorGraph, SkeletonSchema, shared_actor_graph_handle,
 };
 #[cfg(feature = "client")]
 pub use ashfox_bevy_streaming::regional::AshfoxRegionalLook;

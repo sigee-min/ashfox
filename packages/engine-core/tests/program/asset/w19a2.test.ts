@@ -1159,13 +1159,9 @@ for (const invalid of [
 ]) {
   const cues = `cue 0s event "start" id shot; cue ${invalid};`;
   const { src, res } = compileGaitDsl('biped_walk', '', 'loop', cues);
-  const start = src.indexOf('cue ' + invalid);
-  assert.ok(
-    !res.ok &&
-      res.diagnostics.some(
-        (d) => d.code === 'asset.invalid-property' && d.location?.span?.start.offset === start,
-      ),
-  );
+  assert.ok(!res.ok);
+  const issue = res.diagnostics.find((d) => d.code === 'asset.invalid-property');
+  assert.equal(issue?.location?.span?.start.offset, src.indexOf('cue ' + invalid));
 }
 const bound = 'footstep_sound = soft_step;';
 for (const [binding, sounds, expected] of [

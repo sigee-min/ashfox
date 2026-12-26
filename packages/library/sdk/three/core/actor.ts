@@ -635,6 +635,17 @@ const seekLayer = (eng: LayerEngine, slot: LayerSlot, seconds: number) => {
   slot.cycle = cycle;
 };
 
+const transitionLayer = (name: string, transitionDuration: number) => {
+  const layer = assertLayerName(name);
+  assertFiniteNonNegative(
+    transitionDuration,
+    'layer.invalid-duration',
+    'transitionDuration',
+    layer,
+  );
+  return layer;
+};
+
 const validatePlayInputs = (
   clip: THREE.AnimationClip,
   opts: AshfoxPlayOptions | undefined,
@@ -645,16 +656,10 @@ const validatePlayInputs = (
   readonly timeScale: number;
   readonly weight: number;
 } => {
-  const layer = assertLayerName(opts?.layer ?? 'full');
   const transitionDuration = opts?.transitionDuration ?? 0;
+  const layer = transitionLayer(opts?.layer ?? 'full', transitionDuration);
   const timeScale = opts?.timeScale ?? 1;
   const weight = opts?.weight ?? 1;
-  assertFiniteNonNegative(
-    transitionDuration,
-    'layer.invalid-duration',
-    'transitionDuration',
-    layer,
-  );
   if (!Number.isFinite(timeScale) || timeScale <= 0) {
     throw new AshfoxActorLayerError(
       'layer.invalid-time-scale',
@@ -1214,25 +1219,13 @@ export function createActorInstance(
       return action;
     },
     setLayerWeight(layer, weight, transitionDuration = 0) {
-      const validLayer = assertLayerName(layer);
-      assertFiniteNonNegative(
-        transitionDuration,
-        'layer.invalid-duration',
-        'transitionDuration',
-        validLayer,
-      );
+      const validLayer = transitionLayer(layer, transitionDuration);
       assertValidWeight(weight, validLayer);
       setWeightTarget(eng.layers[validLayer], weight, transitionDuration, false);
       syncAllLayerWeights(eng);
     },
     stopLayer(layer, transitionDuration = 0) {
-      const validLayer = assertLayerName(layer);
-      assertFiniteNonNegative(
-        transitionDuration,
-        'layer.invalid-duration',
-        'transitionDuration',
-        validLayer,
-      );
+      const validLayer = transitionLayer(layer, transitionDuration);
       const slot = eng.layers[validLayer];
       if (transitionDuration === 0) clearLayerSlot(eng, slot);
       else setWeightTarget(slot, 0, transitionDuration, true);

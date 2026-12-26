@@ -119,8 +119,8 @@ fn cue(event: On<AshfoxAnimationCue>, sounds: Option<ResMut<AshfoxSounds>>) {
     scene.seed = seed.wrapping_add(1);
     let tick = scene.tick;
     scene.play(Sound {
-        emitter: event.entity,
-        target: Some(event.target.unwrap_or(event.entity)),
+        emitter: event.instance,
+        target: Some(event.target.unwrap_or(event.instance)),
         point: event.world_position.unwrap_or_default(),
         layer,
         intensity: 1.,

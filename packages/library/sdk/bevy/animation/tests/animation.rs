@@ -16,6 +16,11 @@ struct Log(Vec<String>);
 type AQ<'w, 's> = Query<'w, 's, (&'static mut A, &'static mut AnimationPlayer)>;
 use ashfox_bevy_animation::AshfoxAnimationActor as A;
 
+#[derive(serde::Deserialize)]
+struct Trace {
+    cues: Vec<CueRecord>,
+    steps: Vec<(String, f32, String)>,
+}
 fn clip(ca: &mut Assets<AnimationClip>, row: &str) -> ClipSpec {
     let p: Vec<&str> = row.split('|').collect();
     let (duration, mut raw) = (p[1].parse().unwrap(), AnimationClip::default());
@@ -33,14 +38,19 @@ fn clip(ca: &mut Assets<AnimationClip>, row: &str) -> ClipSpec {
         tid,
         AnimatableCurve::new(animated_field!(Transform::translation), kf),
     );
-    let cues = p[5].split(',').filter(|s| !s.is_empty()).map(|c| {
-        let (n, t) = c.split_once('@').unwrap();
-        let key = if p[0] == "dup_seam" { "0" } else { "null" };
-        serde_json::from_str(&format!(
-            r#"{{"dedup":{key},"kind":"event","time":{t},"name":"{n}"}}"#
-        ))
-        .unwrap()
-    });
+    let cues = p[5]
+        .split(',')
+        .filter(|s| !s.is_empty())
+        .enumerate()
+        .map(|(i, c)| {
+            let (n, t) = c.split_once('@').unwrap();
+            let phase = t.parse::<f64>().unwrap() / f64::from(duration);
+            serde_json::from_value(serde_json::json!({
+                "eventId": i.to_string(), "name": n, "semantic": "event",
+                "kind": "event", "phase": phase, "edge": "point"
+            }))
+            .unwrap()
+        });
     let purpose = Some(serde_json::from_value(serde_json::json!(p[3])).unwrap());
     let (name, looping, handle) = (p[0].into(), p[2] == "1", ca.add(raw));
     let target_joints = p[4].split(',').map(Into::into).collect();
@@ -69,8 +79,16 @@ fn parity_layers_cues_rejection_sockets_and_1000_handles() {
     app.init_resource::<Time>().init_resource::<Log>();
     app.add_plugins((AssetPlugin::default(), AshfoxAnimationPlugin));
     app.add_observer(|e: On<AshfoxAnimationCue>, mut l: ResMut<Log>| {
+        if e.cue.clip == "track_timeline" {
+            assert!(e.generation > 0 && e.instance != Entity::PLACEHOLDER);
+            let reason = e.reason.map(|r| format!(":{r:?}")).unwrap_or_default();
+            l.0.push(
+                format!("{}:{}:{:?}{reason}", e.cue.cycle, e.event_id, e.cue.edge).to_lowercase(),
+            );
+            return;
+        }
         let s = ["base", "upper", "full"][e.layer as usize];
-        l.0.push(format!("{s}:{}:{}@{}", e.cycle, e.name, e.time));
+        l.0.push(format!("{s}:{}:{}@{}", e.cue.cycle, e.name, e.time));
     });
     let bi = SkeletonSchema::new(vec![
         JointDef::new("root", Root, None, Base),
@@ -90,11 +108,16 @@ fn parity_layers_cues_rejection_sockets_and_1000_handles() {
     );
     assert!(bi.role_mask(Full).contains("tip"));
     // Shared rows (mirrored in packages/engine-core/tests/project/actorLayers.test.ts).
-    let rows = "walk|1|1|stride|pelvis,left_leg|footstep_l@0.4,footstep_r@0.9;run|0.8|1|symmetric_stride|pelvis,left_leg|footstep_l@0.32,footstep_r@0.72;slash|0.7|0|action|chest,right_arm,weapon|hitstop@0.42,melee_slash@0.42;finish|0.6|0|collapse|pelvis,chest|collapse_end@0.5;bad_upper|0.5|0|action|left_leg|;dup_seam|1|1|stride|pelvis|pulse@0,pulse@1;rep|0.7|0|action|chest|impact@0.42,impact@0.42;full_a|1|1|action|pelvis,chest|;full_b|1|1|action|pelvis,chest|";
-    let sp: Vec<_> = rows
+    let rows = "walk|1|1|stride|pelvis,left_leg|footstep_l@0.4,footstep_r@0.9;run|0.8|1|symmetric_stride|pelvis,left_leg|footstep_l@0.32,footstep_r@0.72;slash|0.7|0|action|chest,right_arm,weapon|hitstop@0.42,melee_slash@0.42;finish|0.6|0|collapse|pelvis,chest|collapse_end@0.5;bad_upper|0.5|0|action|left_leg|;timeline|1|1|stride|pelvis|;rep|0.7|0|action|chest|impact@0.42,impact@0.42;full_a|1|1|action|pelvis,chest|;full_b|1|1|action|pelvis,chest|";
+    let fixture: Trace = serde_json::from_str(include_str!("../../../spec/timeline.json")).unwrap();
+    let mut sp: Vec<_> = rows
         .split(';')
         .map(|r| clip(&mut app.world_mut().resource_mut(), r))
         .collect();
+    sp.iter_mut()
+        .find(|c| c.id == "track_timeline")
+        .unwrap()
+        .cues = fixture.cues;
     let w = app.world_mut();
     let k = w.resource_scope(|wd, mut c: Mut<AshfoxGraphCache>| {
         c.register_archetype(AssetKey::new("b").unwrap(), bi, sp, &mut wd.resource_mut())
@@ -154,6 +177,9 @@ fn parity_layers_cues_rejection_sockets_and_1000_handles() {
         };
         let sys = move |mut q: AQ, c: Res<AshfoxGraphCache>| {
             let (mut x, mut p) = q.get_mut(a).unwrap();
+            if nm == "seek" {
+                return x.seek_layer(l, td, &mut p);
+            }
             if td < -9.0 {
                 return x.stop_layer(l, 0.0, &mut p);
             }
@@ -188,19 +214,24 @@ fn parity_layers_cues_rejection_sockets_and_1000_handles() {
     assert!(st(&app).outgoing_clip.is_none() && step(&mut app, 2.5) == l7);
     pl(&mut app, "walk", Base, 0.0, false, 1.0).unwrap();
     assert_eq!(st(&app).time, 0.0);
-    pl(&mut app, "dup_seam", Base, 0.0, false, 1.0).unwrap();
-    assert_eq!(step(&mut app, 1.0), "base:0:pulse@0,base:0:pulse@1");
-    assert!(step(&mut app, 0.5).is_empty());
+    pl(&mut app, "timeline", Base, 0., false, 1.).unwrap();
+    for (op, value, expected) in fixture.steps {
+        match op.as_str() {
+            "seek" => pl(&mut app, "seek", Base, value, false, 1.).unwrap(),
+            "stop" => stop(&mut app),
+            _ => {}
+        }
+        let dt = if op == "advance" { value } else { 0. };
+        assert_eq!(step(&mut app, dt).replace(',', " "), expected);
+    }
     let pf = f32::from_bits(0.42_f32.to_bits() - 1);
-    for row in "slash|0|h;slash|1|h;slash+|1|h;rep|1|e;dup_seam+|2|d".split(';') {
+    for row in "slash|0|h;slash|1|h;slash+|1|h;rep|1|e".split(';') {
         let f: Vec<&str> = row.split('|').collect();
-        let l = if f[0].starts_with("dup") { Base } else { Upper };
         stop(&mut app);
-        pl(&mut app, f[0], l, 0.0, false, 1.0).unwrap();
-        let (d1, d2) = [(0.43, 0.0), (pf, 0.43 - pf), (0.4, 0.6)][f[1].parse::<usize>().unwrap()];
+        pl(&mut app, f[0], Upper, 0.0, false, 1.0).unwrap();
+        let (d1, d2) = [(0.43, 0.0), (pf, 0.43 - pf)][f[1].parse::<usize>().unwrap()];
         let exp = match f[2] {
             "e" => "upper:0:impact@0.42,upper:0:impact@0.42",
-            "d" => "base:0:pulse@0base:0:pulse@1",
             _ => "upper:0:hitstop@0.42,upper:0:melee_slash@0.42",
         };
         assert_eq!(step(&mut app, d1) + &step(&mut app, d2), exp);

@@ -89,7 +89,7 @@ fn plugin_group_schedule_lifecycle_actors_origin() {
         looping: true,
         purpose: Some(MotionPurpose::Stride),
         target_joints: vec!["p".into(), "l".into()],
-        cues: vec![serde_json::from_str(r#"{"kind":"event","time":0.25,"name":"step"}"#).unwrap()],
+        cues: vec![serde_json::from_str(r#"{"kind":"event","phase":0.25,"eventId":"step","name":"step","edge":"point","semantic":"event"}"#).unwrap()],
         handle,
     };
     let sc = SkeletonSchema::new(jts).unwrap();
