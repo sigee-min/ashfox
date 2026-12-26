@@ -17,7 +17,12 @@ import { createRegionalBricks } from '../../../library/sdk/three/core/regionalBr
 import { createRegionalInteriors } from '../../../library/sdk/three/core/regionalInteriors';
 import { createRegionalDraw } from '../../../library/sdk/three/core/regionalDraw';
 import { createRegionalShore } from '../../../library/sdk/three/core/regionalShore';
-import { CapsuleMotor, EntitySimulation } from '../../../library/sdk/three/adapters/v185';
+import {
+  CapsuleMotor,
+  EntitySimulation,
+  GameplayView,
+  PlayerInput,
+} from '../../../library/sdk/three/adapters/v185';
 import { SpatialWorld } from '../../../library/sdk/three/core/spatial/world';
 import { RegionalSpatial } from '../../../library/sdk/three/core/spatial/regional';
 import { openRegionalSource } from '../../../library/sdk/three/core/regionalSource';
@@ -907,6 +912,42 @@ const run = async (root: string): Promise<void> => {
     assert.ok(Math.abs(actor.actual[0] + actor.rejected[0] - dx) < 1e-9);
     assert.equal(actor.status, dx === 100 ? 'unknown' : 'ok');
     if (!dx) assert.equal(lane.stats.calls, 0);
+  }
+  const controls = new PlayerInput();
+  controls.bind([{ control: 'KeyW', action: 'jump' }], [{ control: 'KeyW', action: 'run' }]);
+  controls.sample('KeyW', 1);
+  controls.sample('KeyW', 1);
+  assert.deepEqual(controls.drain(), [{ action: 'jump', pressed: true }]);
+  assert.deepEqual(controls.drain(), []);
+  controls.clear();
+  assert.equal(controls.axis('jump'), 0);
+  const rig = new GameplayView('scout', {
+    minPitch: -1.5,
+    maxPitch: 1.5,
+    minDistance: 1,
+    maxDistance: 8,
+    headRadius: 0.5,
+  });
+  const lens = new THREE.PerspectiveCamera(60, 2, 0.1);
+  for (const cut of [true, false]) {
+    const pose = rig.update(
+      lane,
+      lens,
+      {
+        mode: 'shoulder',
+        pivot: [1, 1, 0.5],
+        yaw: Math.PI / 2,
+        pitch: 0,
+        distance: 4,
+        shoulder: 0,
+        aim: 0,
+        fov: 60,
+        aimFov: 40,
+      },
+      0.02,
+    );
+    assert.equal(pose?.cameraCut, cut);
+    assert.ok(lens.position.x > 2.8 && lens.position.x < 2.84);
   }
   sim.dispose();
   assert.equal(motor.motion, undefined);
