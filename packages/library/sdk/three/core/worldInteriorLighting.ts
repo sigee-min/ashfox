@@ -31,6 +31,7 @@ interface Room {
   box: THREE.Box3;
   portals: Portal[];
   solids: THREE.Box3[];
+  runs: { box: THREE.Box3; skip: number }[];
   partials: THREE.Box3[];
   recesses: THREE.Box3[];
   treadStart: number;
@@ -136,6 +137,7 @@ const place = (
       fixtures: [],
       flux: 0,
       solids,
+      runs: [],
       partials: solids.filter((_, i) => r.occluders[i]!.some((n) => n % 16 !== 0)),
       recesses: [],
       treadStart: r.occluders.length,
@@ -187,12 +189,39 @@ const place = (
   const placed = [...byId.values()];
   for (const room of placed) {
     measureRoom(room);
+    indexSolids(room);
     // Rasterized edges can interpolate just past the adjoining wall. Allow
     // sub-texel error at seams without changing the measured surface or grid.
     room.box.expandByScalar(blockMeters / 16384);
     room.slabBottom = Math.min(room.slabBottom, room.box.min.y);
   }
   return placed;
+};
+
+// The shader walks consecutive subtrees without a stack. Balance the number
+// of groups and leaves per group, preserving the original order in each run.
+const indexSolids = ({ solids, treadStart, runs }: Room) => {
+  const group = (first: number, end: number) => {
+    const box = new THREE.Box3();
+    for (let i = first; i < end; i++) box.union(solids[i]!);
+    const node = { box, skip: 0 };
+    runs.push(node);
+    return node;
+  };
+  const append = (first: number, end: number) => {
+    const size = Math.ceil(Math.sqrt(end - first));
+    for (let i = first; i < end; i += size) {
+      const limit = Math.min(i + size, end);
+      if (size < end - first && limit - i > 1) group(i, limit).skip = limit - i;
+      for (let j = i; j < limit; j++) runs.push({ box: solids[j]!, skip: 0 });
+    }
+  };
+  append(0, treadStart);
+  if (treadStart === solids.length) return;
+  const flight = group(treadStart, solids.length);
+  const start = runs.length;
+  append(treadStart, solids.length);
+  flight.skip = start - runs.length;
 };
 
 const measureRoom = (room: Room) => {
@@ -213,12 +242,11 @@ const measureRoom = (room: Room) => {
 // Each texel is a vec4. The first row indexes eight-block ground cells by
 // hash. Exact bounds reject collisions and distinguish the floors of a house.
 const pack = (rooms: Room[], cell: number) => {
-  const groupSize = (r: Room) => (r.treadStart < r.solids.length ? 2 : 0);
   const buckets = Array.from({ length: 256 }, () => new Set<Room>());
   let at = 256;
   for (const r of rooms) {
     r.offset = at;
-    at += 3 + 3 * r.portals.length + groupSize(r) + 2 * (r.solids.length + r.recesses.length);
+    at += 3 + 3 * r.portals.length + 2 * (r.runs.length + r.recesses.length);
     for (let x = Math.floor(r.box.min.x / cell); x <= Math.floor(r.box.max.x / cell); x++)
       for (let z = Math.floor(r.box.min.z / cell); z <= Math.floor(r.box.max.z / cell); z++)
         buckets[(x + 31 * z) & 255]!.add(r);
@@ -228,25 +256,16 @@ const pack = (rooms: Room[], cell: number) => {
   for (const r of rooms) {
     const end = r.offset + 3 + 3 * r.portals.length;
     push(r.box.min, end);
-    // A negative end marks a flight header after the solids.
-    const last = end + groupSize(r) + 2 * r.solids.length;
-    push(r.box.max, groupSize(r) ? -last : last);
+    push(r.box.max, end + 2 * r.runs.length);
     values.push(r.surface, r.returnGain, 0, pane);
     for (const p of r.portals) {
       push(p.box.min, p.next?.offset ?? 0);
       push(p.box.max, p.next?.sky ?? p.transmission);
       push(p.normal, p.area);
     }
-    for (const b of r.solids) {
-      push(b.min, 0);
-      push(b.max, 0);
-    }
-    if (groupSize(r)) {
-      const bounds = r.solids
-        .slice(r.treadStart)
-        .reduce((box, t) => box.union(t), new THREE.Box3());
-      push(bounds.min, end + 2 * r.treadStart);
-      push(bounds.max, 0);
+    for (const { box, skip } of r.runs) {
+      push(box.min, 2 * skip);
+      push(box.max, 0);
     }
     for (const b of r.recesses) {
       push(b.min, 0);
