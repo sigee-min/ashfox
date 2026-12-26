@@ -1,5 +1,5 @@
 import { isTravelCurve, type TravelCurve } from '../../language/motion';
-import { localDelta } from './travel';
+import { createTravelScratch, localDelta } from './travel';
 import * as THREE from 'three';
 import { alignWeaponGripToMount, createOffhandIk } from './armIk';
 import {
@@ -114,6 +114,7 @@ interface SkeletonMasks {
 }
 
 interface LayerEngine {
+  readonly travelScratch: ReturnType<typeof createTravelScratch>;
   readonly root: THREE.Object3D;
   readonly services: AshfoxServices;
   readonly listeners: Map<string, Set<AshfoxCueCallback>>;
@@ -641,7 +642,9 @@ const fireSlotCues = (eng: LayerEngine, slot: LayerSlot, dt: number, allowEmit: 
     ownsLayer(eng, slot) &&
     (next.wraps || time !== slot.time)
   ) {
-    slot.travel.consume(localDelta(slot.curve, time / duration, next.wraps, slot.time / duration));
+    slot.travel.consume(
+      localDelta(slot.curve, time / duration, next.wraps, slot.time / duration, eng.travelScratch),
+    );
   }
 };
 
@@ -958,6 +961,7 @@ export function createActorInstance(
   const root = instance.root;
   let lod = buildLodGroup(root);
   const eng: LayerEngine = {
+    travelScratch: createTravelScratch(),
     root,
     services,
     listeners: new Map(),
@@ -1213,11 +1217,19 @@ export function createActorInstance(
       const isSetCurrent = (): boolean =>
         entries.every(([s]) => equipGen.isCurrent(s, tokens.get(s)!)) &&
         armorEpoch === armorUnequipSeq;
-      const staged: { socket: string; mount: THREE.Object3D; child: AshfoxActor | null }[] = [];
+      const staged: {
+        socket: string;
+        mount: THREE.Object3D;
+        child: AshfoxActor | null;
+      }[] = [];
       try {
         for (const [socket, assetId] of entries) {
           if (assetId === null) {
-            staged.push({ socket, mount: resolveSocketMount(eng.anchors, socket), child: null });
+            staged.push({
+              socket,
+              mount: resolveSocketMount(eng.anchors, socket),
+              child: null,
+            });
             continue;
           }
           const child = await spawnChild(assetId);
