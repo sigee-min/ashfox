@@ -824,7 +824,79 @@ interface PlacementSlot {
   draws: ClusterDraw[];
 }
 
+// The native sphere expands by the largest axis of a quantized tile. Intersect
+// its box in local space with the actual camera of each draw, including jitter.
+class RegionalVisibility {
+  private readonly matrix = new THREE.Matrix4();
+  private readonly pose = new THREE.Matrix4();
+  private readonly box = new THREE.Box3();
+  private readonly frustum = new THREE.Frustum();
+  private readonly empty = { start: 0, count: 0 };
+
+  private select(camera: THREE.Camera, mesh: THREE.Mesh) {
+    this.matrix
+      .multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse)
+      .multiply(mesh.matrixWorld);
+    this.frustum.setFromProjectionMatrix(
+      this.matrix,
+      camera.coordinateSystem,
+      camera.reversedDepth,
+    );
+  }
+
+  // Never renumber placements. Emission, point light exclusions and motion
+  // refer to their original slots, so only a wholly invisible suffix can go.
+  private prefix(mesh: THREE.InstancedMesh, bounds: THREE.Box3) {
+    let end = mesh.count;
+    while (end) {
+      mesh.getMatrixAt(end - 1, this.pose);
+      if (this.frustum.intersectsBox(this.box.copy(bounds).applyMatrix4(this.pose))) break;
+      end--;
+    }
+    return end;
+  }
+
+  bind(mesh: THREE.Mesh, part?: RegionalArchetypePart) {
+    const material = mesh.material as THREE.Material;
+    if (
+      part?.joint ||
+      material.transparent ||
+      material.userData.ashfoxFlora ||
+      material.name === 'world_water'
+    )
+      return;
+    const geometry = mesh.geometry;
+    if (!geometry.boundingBox) geometry.computeBoundingBox();
+    const bounds = geometry.boundingBox;
+    if (!bounds || bounds.isEmpty()) return;
+    let saved: typeof geometry.drawRange | undefined;
+    let count: number | undefined;
+    const before = (camera: THREE.Camera) => {
+      this.select(camera, mesh);
+      if (mesh instanceof THREE.InstancedMesh) {
+        count = mesh.count;
+        mesh.count = this.prefix(mesh, bounds);
+      } else if (!this.frustum.intersectsBox(bounds)) {
+        saved = geometry.drawRange;
+        geometry.drawRange = this.empty;
+      }
+    };
+    const after = () => {
+      if (saved) geometry.drawRange = saved;
+      if (count !== undefined && mesh instanceof THREE.InstancedMesh) mesh.count = count;
+      saved = count = undefined;
+    };
+    mesh.onBeforeRender = (_r, _s, camera) => before(camera);
+    mesh.onAfterRender = after;
+    // Placement-qualified caster runs own their slot and element selection.
+    if (part?.cuts) return;
+    mesh.onBeforeShadow = (_r, _o, _c, shadow) => before(shadow);
+    mesh.onAfterShadow = after;
+  }
+}
+
 class RegionalDraw {
+  private readonly visibility = new RegionalVisibility();
   readonly slots: RegionalSlots;
   private readonly shownTiles = new Map<string, RegionalTileData>();
   /** Water the damp ground follows: banks are of block columns, which only a finest tile has. */
@@ -873,6 +945,8 @@ class RegionalDraw {
     data.root.visible = false;
     this.deps.root.add(data.root);
     this.pairsOf.set(data, this.binder.bind(data.root, data.meshes));
+    for (const mesh of data.root.children)
+      if (mesh instanceof THREE.Mesh) this.visibility.bind(mesh);
     this.deps.compile(data.root);
   }
 
@@ -1281,6 +1355,7 @@ class RegionalDraw {
     for (const [at, part] of model.parts.entries()) {
       for (const mesh of [set.meshes[at], set.far[at]]) {
         if (!mesh) continue;
+        this.visibility.bind(mesh, part);
         mesh.castShadow = part.castShadow;
         // Said on the mesh too: an atmosphere that comes later reads it there.
         if (!part.castShadow) mesh.userData.ashfoxCastShadow = false;
