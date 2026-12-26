@@ -228,11 +228,12 @@ fn furnish_world(
     let mut near = Vec::new();
     // Only the finest tiles own placements a room can be entered at.
     for &key in open.picture.shown.iter().filter(|key| key.level == 0) {
-        let (Some(tile), Some(&root), Some(&origin)) = (
-            open.tiles.get(&key),
-            open.entities.get(&key),
-            open.picture.origins.get(&key),
-        ) else {
+        let (Some(tile), Some(resident)) = (open.tiles.get(&key), open.picture.resident.get(&key))
+        else {
+            continue;
+        };
+        let origin = resident.origin;
+        let Some(root) = resident.root else {
             continue;
         };
         for p in &tile.ground.placements {

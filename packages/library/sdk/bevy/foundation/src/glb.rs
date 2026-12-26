@@ -952,18 +952,12 @@ fn build_glb(
     Ok(out)
 }
 
-/// Validates and normalizes an original Ashfox GLB into stock Bevy 0.20.1-compatible GLB bytes.
-///
-/// Plain GLBs without meshopt compression, Bevy-incompatible quantized vertex attributes,
-/// or unmapped `KHR_texture_transform` slots pass through unchanged.
-pub fn normalize_glb(
-    bytes: &[u8],
+fn checked_document<'a>(
+    bytes: &'a [u8],
     path: &str,
     limits: &GlbDecodeLimits,
-) -> Result<GlbNormalizeStats, GlbNormalizeError> {
-    let start = Instant::now();
-    let mut peak = PeakTracker::default();
-    let (mut doc, orig_bin) = parse_glb(bytes, path, limits)?;
+) -> Result<(Value, &'a [u8], Vec<String>), GlbNormalizeError> {
+    let (doc, orig_bin) = parse_glb(bytes, path, limits)?;
 
     let bv_count = doc
         .get("bufferViews")
@@ -994,7 +988,6 @@ pub fn normalize_glb(
         ));
     }
 
-    let extensions_used = read_string_list(&doc, "extensionsUsed");
     let extensions_required = read_string_list(&doc, "extensionsRequired");
     for ext in &extensions_required {
         if ext != EXT_MESHOPT
@@ -1009,6 +1002,72 @@ pub fn normalize_glb(
         }
     }
 
+    if !mesh::has_meshopt_views(&doc) {
+        check_embedded_bin_limits(&doc, orig_bin, path, limits)?;
+    }
+    Ok((doc, orig_bin, extensions_required))
+}
+
+/// Validated meshopt views retaining the original integer accessor codes.
+pub struct QuantizedGlb {
+    doc: Value,
+    bin: Vec<u8>,
+}
+
+impl QuantizedGlb {
+    /// Decode the embedded buffer without a float conversion or GLB rewrite.
+    pub fn open(
+        bytes: &[u8],
+        path: &str,
+        limits: &GlbDecodeLimits,
+    ) -> Result<Self, GlbNormalizeError> {
+        let (mut doc, source, _) = checked_document(bytes, path, limits)?;
+        let (bin, _) =
+            mesh::decompress_views(&mut doc, source, path, limits, &mut PeakTracker::default())?;
+        mesh::validate_primitive_indices(&doc, &bin, path)?;
+        Ok(Self { doc, bin })
+    }
+
+    /// Metadata for the decoded views.
+    pub fn document(&self) -> &Value {
+        &self.doc
+    }
+
+    /// Checked accessor elements in their original component format, excluding stride padding.
+    pub fn elements(
+        &self,
+        index: &Value,
+        kind: u64,
+        components: usize,
+        normalized: bool,
+    ) -> Option<impl ExactSizeIterator<Item = &[u8]>> {
+        let i = usize::try_from(index.as_u64()?).ok()?;
+        let layout = accessor_layout(&self.doc, &self.bin, i, "mesh", "GLB", "attribute").ok()?;
+        if (layout.component_type, layout.components, layout.normalized)
+            != (kind, components, normalized)
+        {
+            return None;
+        }
+        Some((0..layout.count).map(move |i| {
+            let start = layout.offset + i * layout.stride;
+            &self.bin[start..start + layout.elem_size]
+        }))
+    }
+}
+
+/// Validates and normalizes an original Ashfox GLB into stock Bevy 0.20.1-compatible GLB bytes.
+///
+/// Plain GLBs without meshopt compression, Bevy-incompatible quantized vertex attributes,
+/// or unmapped `KHR_texture_transform` slots pass through unchanged.
+pub fn normalize_glb(
+    bytes: &[u8],
+    path: &str,
+    limits: &GlbDecodeLimits,
+) -> Result<GlbNormalizeStats, GlbNormalizeError> {
+    let start = Instant::now();
+    let mut peak = PeakTracker::default();
+    let (mut doc, orig_bin, extensions_required) = checked_document(bytes, path, limits)?;
+    let extensions_used = read_string_list(&doc, "extensionsUsed");
     let has_meshopt = mesh::has_meshopt_views(&doc);
     let needs_dequant = mesh::needs_vertex_dequantization(&doc);
     let needs_uv_bake = material::needs_uv_bake(&doc, path)?;
@@ -1019,10 +1078,6 @@ pub fn normalize_glb(
         || extensions_required.iter().any(|e| e == EXT_QUANTIZATION);
     let strip_inst_decl = extensions_used.iter().any(|e| e == EXT_GPU_INSTANCING)
         || extensions_required.iter().any(|e| e == EXT_GPU_INSTANCING);
-
-    if !has_meshopt {
-        check_embedded_bin_limits(&doc, orig_bin, path, limits)?;
-    }
 
     if !has_meshopt
         && !needs_dequant

@@ -48,7 +48,7 @@ pub(crate) fn terrain_shader() -> Shader {
 #[derive(Clone, Copy, Debug, ShaderType)]
 pub(crate) struct TerrainParams {
     lamp: Vec4,
-    /// x: weight of the bounce tint, y: gain of what layers give off, z: tiles per metre.
+    /// x: weight of the bounce tint, y: gain of what layers give off, z: tiles per metre, w: tile side in metres.
     tint: Vec4,
     layers: [UVec4; 64],
     /// What a layer gives off per texel.
@@ -89,13 +89,11 @@ impl MaterialExtension for RegionalTerrain {
         layout: &MeshVertexBufferLayoutRef,
         _key: MaterialExtensionKey<Self>,
     ) -> Result<(), SpecializedMeshPipelineError> {
-        use super::mesh::{FACE, GRID, LIGHT, SKY, SURFACE};
+        use super::mesh::{GRID, LIGHT, SURFACE};
         descriptor.vertex.buffers = vec![layout.0.get_layout(&[
             GRID.at_shader_location(0),
-            FACE.at_shader_location(1),
-            SURFACE.at_shader_location(2),
-            SKY.at_shader_location(3),
-            LIGHT.at_shader_location(4),
+            SURFACE.at_shader_location(1),
+            LIGHT.at_shader_location(2),
         ])?];
         // Native forward and prepass varyings for the decoded values.
         for flag in [
@@ -141,6 +139,7 @@ fn layer_table(layers: &[RegionalLayer]) -> ([UVec4; 64], [Vec4; 256]) {
 pub(crate) fn terrain_material(
     array: &RegionalTextureArray,
     block_meters: f64,
+    tile_blocks: u32,
     [base, mr, normal]: [Handle<Image>; 3],
 ) -> RegionalTerrainMaterial {
     let (layers, glow) = layer_table(&array.layers);
@@ -154,7 +153,12 @@ pub(crate) fn terrain_material(
         extension: RegionalTerrain {
             params: TerrainParams {
                 lamp: Vec4::ZERO,
-                tint: Vec4::new(0.0, 0.0, block_meters.recip() as f32, 0.0),
+                tint: Vec4::new(
+                    0.0,
+                    0.0,
+                    block_meters.recip() as f32,
+                    (block_meters * f64::from(tile_blocks)) as f32,
+                ),
                 layers,
                 glow,
             },

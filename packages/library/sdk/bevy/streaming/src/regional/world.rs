@@ -2,7 +2,7 @@
 //! Guarantees: a tile has an entity, marked [`AshfoxTile`], exactly while it is uploaded, and
 //! closing the world takes every one of them with it.
 
-use super::source::{RegionalSource, prefix_bytes};
+use super::source::{RegionalSections, RegionalSource, prefix_bytes};
 use super::stream::{RegionalBudget, RegionalStep, RegionalStream};
 use super::tile::{QUERY_SECTIONS, RegionalTile, read_tile};
 use ashfox_bevy_foundation::regional::{
@@ -107,8 +107,12 @@ pub(crate) struct Drive {
 
 pub(crate) struct OpenWorld {
     /// Tells the tiles of this world from those of the one it replaces.
-    #[cfg(feature = "render")]
     pub(crate) serial: u64,
+    pub(super) world: String,
+    pub(super) pending: Option<super::edits::Pending>,
+    pub(super) preparing: Option<Task<Result<super::edits::Pending, String>>>,
+    pub(super) edit_error: Option<String>,
+    pub(super) replaced: Vec<TileKey>,
     pub(crate) source: RegionalSource,
     pub(crate) index: Arc<RegionalIndex>,
     pub(crate) scene: Arc<[u8]>,
@@ -125,12 +129,12 @@ pub(crate) struct OpenWorld {
     /// What a renderer holds of the world.
     #[cfg(feature = "render")]
     pub(crate) picture: super::draw::WorldPicture,
-    reads: HashMap<TileKey, (u64, Task<Result<RegionalTile, String>>)>,
+    pub(super) reads: HashMap<TileKey, (u64, Task<Result<RegionalTile, String>>)>,
     since: Instant,
 }
 
 /// What is read of a tile; `draw` adds what only a renderer needs.
-fn wanted_sections(draw: bool) -> Vec<&'static str> {
+pub(super) fn wanted_sections(draw: bool) -> Vec<&'static str> {
     #[cfg(feature = "render")]
     if draw {
         return [&QUERY_SECTIONS[..], &super::draw::PICTURE_SECTIONS].concat();
@@ -140,16 +144,37 @@ fn wanted_sections(draw: bool) -> Vec<&'static str> {
     QUERY_SECTIONS.to_vec()
 }
 
+pub(super) fn decode(
+    header: &RegionalHeader,
+    record: &RegionalTileRecord,
+    sections: RegionalSections,
+    draw: bool,
+) -> Result<RegionalTile, String> {
+    let tile = read_tile(header, record, &sections)?;
+    #[cfg(feature = "render")]
+    if draw {
+        return super::draw::with_picture(header, record, &sections, tile);
+    }
+    #[cfg(not(feature = "render"))]
+    let _ = draw;
+    Ok(tile)
+}
+
 impl OpenWorld {
     pub(crate) fn new(
-        #[cfg(feature = "render")] serial: u64,
+        serial: u64,
+        world: String,
         source: RegionalSource,
         generation: &AshfoxRegionalGeneration,
         budget: RegionalBudget,
     ) -> Self {
         Self {
-            #[cfg(feature = "render")]
             serial,
+            world,
+            pending: None,
+            preparing: None,
+            edit_error: None,
+            replaced: Vec::new(),
             source,
             index: generation.index.clone(),
             scene: generation.scene.clone(),
@@ -175,18 +200,28 @@ impl OpenWorld {
 
     fn read(&self, key: TileKey, draw: bool) -> Task<Result<RegionalTile, String>> {
         let (source, index) = (self.source.clone(), self.index.clone());
+        let names = wanted_sections(draw);
+        let changed = self.stream.edits.as_ref().and_then(|edits| {
+            let bytes = edits.payload(&key.chunk_key(&self.world))?;
+            let record = self.stream.record(key);
+            Some((
+                record.clone(),
+                RegionalSections::committed(record, bytes, &names),
+            ))
+        });
         IoTaskPool::get().spawn(async move {
-            let record = &index.tiles[&key];
-            let sections = source.sections(record, &wanted_sections(draw)).await?;
+            let (record, sections) = match changed {
+                Some((record, sections)) => (Some(record), sections),
+                None => (None, source.sections(&index.tiles[&key], &names).await?),
+            };
             AsyncComputeTaskPool::get()
                 .spawn(async move {
-                    let record = &index.tiles[&key];
-                    let tile = read_tile(&index.header, record, &sections)?;
-                    #[cfg(feature = "render")]
-                    if draw {
-                        return super::draw::with_picture(&index.header, record, &sections, tile);
-                    }
-                    Ok(tile)
+                    decode(
+                        &index.header,
+                        record.as_ref().unwrap_or_else(|| &index.tiles[&key]),
+                        sections,
+                        draw,
+                    )
                 })
                 .await
         })
@@ -195,6 +230,11 @@ impl OpenWorld {
     /// Takes in finished reads, then carries one step of the stream out. Answers the tiles whose
     /// read failed, each with why.
     pub(crate) fn drive(&mut self, commands: &mut Commands, by: Drive) -> Vec<(TileKey, String)> {
+        self.collect_revision();
+        if self.pending.is_some() {
+            self.publish();
+            return Vec::new();
+        }
         let now = self.since.elapsed();
         let done: Vec<_> = self
             .reads

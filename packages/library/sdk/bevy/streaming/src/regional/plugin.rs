@@ -132,7 +132,6 @@ pub struct AshfoxRegionalState {
     pub(crate) open: Option<OpenWorld>,
     /// A replacement that does not cover its ground yet.
     pub(crate) next: Option<OpenWorld>,
-    #[cfg(feature = "render")]
     serial: u64,
     error: Option<String>,
 }
@@ -308,13 +307,10 @@ fn follow_request(
             }
             let server = AssetServer::clone(&server);
             let source = RegionalSource::new(server, current.clone(), found.name.clone());
-            #[cfg(feature = "render")]
-            {
-                state.serial += 1;
-            }
+            state.serial += 1;
             let new = OpenWorld::new(
-                #[cfg(feature = "render")]
                 state.serial,
+                world.key.as_str().to_owned(),
                 source,
                 found,
                 config.budget,
@@ -383,6 +379,7 @@ fn drive_regional_world(
     let state = &mut *state;
     for world in state.open.iter_mut().chain(&mut state.next) {
         world.step = Default::default();
+        world.replaced.clear();
     }
     let Some(observer) = host.observer.iter().next() else {
         return;
@@ -445,6 +442,11 @@ fn drive_regional_world(
     for &key in &open.step.hide {
         ground.hide(key);
         commands.trigger(AshfoxTileLeft { key });
+    }
+    for &key in &open.replaced {
+        if open.stream.is_shown(key) {
+            ground.show(key, open.tiles[&key].ground.clone());
+        }
     }
     for &key in &open.step.show {
         if let Some(tile) = open.tiles.get(&key) {

@@ -3,7 +3,6 @@
 //! release or its world. Who moves is drawn where it is, not with its tile.
 
 mod actors;
-mod closing;
 mod cluster_shape;
 mod clusters;
 mod interiors;
@@ -14,6 +13,7 @@ mod material;
 mod mesh;
 mod models;
 mod playback;
+mod pool;
 mod ready;
 mod spawn;
 mod textures;
@@ -53,7 +53,7 @@ pub(crate) fn with_picture(
 ) -> Result<RegionalTile, String> {
     let bytes = sections.get("mesh").ok_or("a tile needs a mesh")?;
     // Point lights reach the finest tiles; the baked lamp light stands in for them beyond.
-    let mut picture = mesh::read_meshes(bytes, record.level, &record.closing)?;
+    let mut picture = mesh::read_meshes(bytes, record.key(), &record.closing)?;
     picture.plants = read_list(sections.get("decoration"))?;
     let cells = (header.tile_blocks as usize).pow(2);
     let held = |p: &RegionalDecoration| {
@@ -64,10 +64,10 @@ pub(crate) fn with_picture(
     if !picture.plants.iter().all(held) || (record.level > 0 && !picture.plants.is_empty()) {
         return Err("a plant stands nowhere".to_owned());
     }
-    let walls = picture.closing.iter().map(|side| &side.1);
-    let meshes = picture.terrain.iter().chain(&picture.water).chain(walls);
-    let held = meshes
-        .map(|m| m.get_vertex_buffer_size() + m.get_index_buffer_bytes().map_or(0, <[u8]>::len));
+    let meshes = picture.terrain.iter().chain(&picture.water);
+    let held = meshes.map(|m| {
+        m.get_vertex_buffer_size() + 2 * m.get_index_buffer_bytes().map_or(0, <[u8]>::len)
+    });
     tile.bytes += held.sum::<usize>() as u64;
     tile.picture = Some(picture);
     Ok(tile)
@@ -109,6 +109,9 @@ impl Plugin for RegionalDrawPlugin {
         let uploads = ready::Uploads::default();
         app.sub_app_mut(RenderApp)
             .insert_resource(uploads.clone())
+            .init_resource::<pool::Pending>()
+            .add_systems(bevy::render::ExtractSchedule, pool::extract)
+            .add_systems(Render, pool::write.in_set(RenderSystems::PrepareResources))
             .add_systems(Render, ready::confirm.in_set(RenderSystems::Cleanup))
             .add_systems(
                 Render,
@@ -145,6 +148,7 @@ impl Plugin for RegionalDrawPlugin {
                 models::remember_switches.before(AshfoxSet::StreamDiff),
             )
             .insert_resource(RegionalRenderer)
+            .init_resource::<pool::Changes>()
             .insert_resource(uploads)
             .init_resource::<AshfoxRegionalLook>()
             .add_systems(
@@ -160,7 +164,7 @@ impl Plugin for RegionalDrawPlugin {
                         playback::switch_joints,
                         playback::animate,
                         actors::move_actors,
-                        closing::close_sides,
+                        spawn::marker_visibility,
                     )
                         .chain()
                         .in_set(AshfoxSet::SpawnBudget),

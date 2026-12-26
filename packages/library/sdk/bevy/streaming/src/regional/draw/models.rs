@@ -635,9 +635,18 @@ fn raise(
         if !grown {
             continue;
         }
-        picture
-            .clusters
-            .prepare(key, tile, assets, picture.arrays.as_ref());
+        let resident = picture
+            .staged
+            .get_mut(&key)
+            .or_else(|| picture.resident.get_mut(&key))
+            .unwrap();
+        resident.rows = picture.clusters.prepare(
+            tile,
+            commands,
+            resident.origin,
+            assets,
+            picture.arrays.as_ref(),
+        );
         for (at, place, id) in tile.wanted.drain(..) {
             let design = &header.archetypes[at];
             let model = match picture.models.settled(at) {
@@ -706,13 +715,24 @@ fn raise(
                     error!("[ashfox-bevy] regional model {at}: its plants cannot be gathered");
                     continue;
                 };
-                let mesh = shapes.add(mesh);
-                tile.assets.meshes.push(mesh.id());
-                // The copy keeps the material and the shadow rule the look gave the part.
-                let mut original = commands.entity(part);
-                let mut copy = original.clone_and_spawn();
-                let held = (Mesh3d(mesh), Transform::IDENTITY, Visibility::Inherited);
-                copy.insert((held, ChildOf(tile.root)));
+                let mut batch = super::pool::Batch {
+                    commands,
+                    meshes: shapes,
+                    device: &assets.device,
+                    changes: &assets.changes,
+                    config: assets.origin.config(),
+                    anchor: assets.origin.anchor_cell(),
+                };
+                let (slot, id) = picture.pool.upload(
+                    &mut batch,
+                    key,
+                    resident.origin,
+                    mesh,
+                    super::pool::Surface::Plant(part),
+                    (bevy::math::Vec3::ONE, &[]),
+                );
+                resident.plants.push(slot);
+                tile.assets.meshes.push(id);
             }
         }
         tile.stood = true;
