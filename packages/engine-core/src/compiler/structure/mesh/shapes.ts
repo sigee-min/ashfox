@@ -12,6 +12,7 @@ export interface LocalBoxSpec {
   readonly emissive?: boolean;
   readonly layer?: BlockRenderLayer;
   readonly tileOverride?: string;
+  readonly exclude?: boolean;
   readonly skipMask?: number;
 }
 
@@ -311,6 +312,7 @@ export const declaredBoxes: ShapeBuilder = (desc, _parsed, facing, _glow, trimTi
         layer: box.layer,
         role: box.role,
         tileOverride: box.trim ? trimTile : box.surface,
+        exclude: box.exclude,
         skipMask: box.skip_mask,
       },
       facing,

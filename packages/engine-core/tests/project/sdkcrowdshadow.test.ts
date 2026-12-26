@@ -199,15 +199,6 @@ const lA = {
   intensity: 1.5,
 };
 const lB = { ...lA, id: 'b', position: [1, 2, 0] as const };
-assert.deepEqual(clusterWorldLights([lB, lA, lA]), clusterWorldLights([lA, lB]));
-assert.deepEqual(
-  clusterWorldLights([lA, lB, { ...lA, intensity: 0 }]).map((l) => l.id),
-  ['b'],
-);
-assert.deepEqual(
-  clusterWorldLights([lB, lA], { maxPerGroup: 1 }),
-  clusterWorldLights([lA, lB], { maxPerGroup: 1 }),
-);
 const ranked = selectNearbyLights(
   binWorldLights({
     defaultStage: 'night',

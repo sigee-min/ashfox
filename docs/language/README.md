@@ -402,6 +402,7 @@ Box in 1/16 blocks
 | `trim` | `{"kind":"bool"}` | true | `false` | Use the surrounding trim surface. |
 | `role` | `{"kind":"enum","values":["top","bottom","side","front"]}` | true | — | Face material override. |
 | `layer` | `{"kind":"enum","values":["opaque","cutout","emissive"]}` | true | — | Render pass. |
+| `exclude` | `{"kind":"bool"}` | true | `false` | Exclude this box from its own point light shadow. |
 | `skip_mask` | `{"kind":"number","unit":"none","integer":true,"min":0,"max":63}` | true | `0` | Hidden faces. |
 
 ### `bridge_profile`

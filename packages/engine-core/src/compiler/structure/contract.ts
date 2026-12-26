@@ -168,6 +168,7 @@ export interface AtlasRepeat {
 export type BatchLayer = StructureBakedBatch['layer'];
 
 export interface StructureBakedBatch {
+  readonly owners?: Readonly<Record<number, string>>;
   /** Half-open quad ranges retaining tile-local UVs separately for export subdivision. */
   readonly repeats?: readonly AtlasRepeat[];
   /** Per-vertex atlas UV rectangles, empty on untextured meshes. */
@@ -191,6 +192,7 @@ export interface StructureBakedBatch {
 }
 
 export interface StructurePropInstance {
+  readonly occurrence?: string;
   readonly assetKey: string;
   readonly translation: Vec3;
   readonly rotation: BlockRotation;
@@ -200,6 +202,7 @@ export interface StructurePropInstance {
 export type GableCellKey = `${CardinalFacing}:${number}:${number}:${number}`;
 
 export interface StructureBakedMesh {
+  readonly buriedLights?: readonly string[];
   readonly batches: readonly StructureBakedBatch[];
   readonly textures: Readonly<Record<string, TextureAsset>>;
   readonly instances: readonly StructurePropInstance[];

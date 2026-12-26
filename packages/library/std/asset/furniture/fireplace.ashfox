@@ -9,7 +9,7 @@ model fireplace {
   traits { tags = [fireplace, hearth]; access = [north]; activities = [warm]; contact = stone; exhaust = true; }
   anchor use_point : std.station { at = (0u, 7u, 0u); facing = north; station_kind = "warm"; }
   // 2200 K, linear (1, 0.314, 0.028); 120 cd: open wood fire about a metre wide
-  anchor glow : std.toggle_light { at = (0u, 13u, -8u); emission = hearth; color = "#ff982f"; intensity = 120; radius = 15; default_on = true; }
+  anchor glow : std.toggle_light { at = (0u, 13u, -8u); emission = hearth; color = "#ff982f"; intensity = 120; radius = 15; default_on = true; emits = "body/root/ember_core body/tongue_l/l_foot body/tongue_l/l_body body/tongue_l/l_upper body/tongue_l/l_tip body/tongue_c/c_foot body/tongue_c/c_body body/tongue_c/c_upper body/tongue_c/c_tip body/tongue_r/r_foot body/tongue_r/r_body body/tongue_r/r_upper body/tongue_r/r_tip"; }
   style coursed : basalt {
     pattern stripe { paint = fill.shadow; axis = y; period = 4px; width = 1px; }
     pattern blotch { paint = fill.light; scale = (3, 2, 3); density = 0.2; }

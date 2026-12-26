@@ -9,6 +9,7 @@
 import * as THREE from 'three';
 
 import {
+  checkRegionalGeometry,
   regionalTileKey,
   type RegionalArchetype,
   type RegionalClusterRun,
@@ -458,6 +459,7 @@ const readModel = async (
   const gltf = await loader.parseAsync!(model.slice().buffer, '');
   try {
     signal.throwIfAborted();
+    checkRegionalGeometry(archetype, inside, gltf.parser.json);
     gltf.scene.updateMatrixWorld(true);
     if (!inside && archetype.maps) await dress(gltf, archetype.maps, textures, signal, own);
     if (!meta || !words) {

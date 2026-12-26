@@ -20,7 +20,7 @@ import type { AmbientEffects } from '../../../../../compiler/world/ambientEffect
 import { buildingLightEffects, clusterWorldLights } from '../../../../../compiler/world/emission';
 import { resolveUrbanNightLightProfile } from '../../../../../compiler/world/fixtureLights';
 import { indexLightEnclosures } from '../../../../../compiler/world/lightEnclosure';
-import { modelFrame } from '../../../../../compiler/world/modelFrame';
+import { modelFrame, lightAnchorPoint } from '../../../../../compiler/assets/modelFrame';
 import type { RegionalInput, RegionalPlan } from '../../../../../compiler/world/regional';
 import {
   fixtureSpecOf,
@@ -58,12 +58,7 @@ const gridLights = (grid: StructureGrid, found: readonly PlayableLight[]): Regio
       ...(room ? { enclosure: room } : {}),
     };
   });
-  const rooms = clusterWorldLights(
-    lights.filter((light) => light.enclosure && !switched.has(light.id)),
-  );
-  const independent = lights.filter((light) => !light.enclosure || switched.has(light.id));
-  // A pass that merges nothing puts both into the one canonical order.
-  return clusterWorldLights([...rooms, ...independent], { maxPerGroup: Infinity }).map((light) => ({
+  return clusterWorldLights(lights, { switches: switched }).map((light) => ({
     ...light,
     sourceKind: 'building',
     when: !light.enclosure ? 'night' : light.position[1] < 0 ? 'basement' : 'interior',
@@ -121,10 +116,20 @@ const modelDesign = (
 ): RegionalDesign => {
   const asset = source.file.slice(source.file.lastIndexOf('/') + 1).replace('.ashfox', '');
   const scaled = ([x, y, z]: Point): Point => [x / blockMeters, y / blockMeters, z / blockMeters];
-  const sockets = 'voxels' in source.object ? [] : modelFrame(source.object).lightSockets;
+  const model = source.object;
+  if ('voxels' in model) throw new Error('A fixture needs a model');
+  const frame = modelFrame(model);
+  const anchors = model.lightAnchors;
+  const sockets = anchors?.map((a) => lightAnchorPoint(model, a.position)) ?? frame.lightSockets;
   const lights = modelLamps(fixtures, asset, sockets).map((lamp, at): RegionalLight => {
-    const shared = { id: `lamp${at}`, sourceKind: 'poi' as const, when: 'night' as const };
-    return { ...shared, ...lamp, position: scaled(lamp.position) };
+    const id = anchors?.[at]?.id ?? frame.lightParts[at]?.[0] ?? `lamp${at}`;
+    const shared = { id, sourceKind: 'poi' as const, when: 'night' as const };
+    return {
+      ...shared,
+      members: [{ id: shared.id, target: at }],
+      ...lamp,
+      position: scaled(lamp.position),
+    };
   });
   const emitters = (ambient.propRules[asset] ?? []).map(({ preset, offset }) => ({
     preset,

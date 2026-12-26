@@ -25,7 +25,9 @@ import type { MaterialPolicy } from '../../../../model/materialPolicy';
 import type { SurfaceTile, TextureAsset } from '../../../../model/texture';
 import { hexToLinearRgb } from '../../../../project/program/syntax/emission';
 import { linearVertexColors } from '../../../../textures/vertexColor';
-import type { GltfMaterial, GltfMesh, GltfNode } from '../contract';
+import type { RegionalTarget } from '../../../../../../library/sdk/spec/regionalIndex';
+import { packedTargets } from '../ownership';
+import type { GltfMaterial, GltfMesh, GltfNode, TriangleOwners } from '../contract';
 import { appendHooksToGltfDocument } from '../hooksEmit';
 import { buildGltfMaterial, buildTreeLeafBlockMaterial } from '../material/material';
 import {
@@ -66,6 +68,7 @@ export interface ArrayTile {
 
 /** A model standing in a structure, in the frame of the structure's own files. */
 export interface StructureProp {
+  readonly occurrence?: string;
   /** The file of the model. */
   readonly source: string;
   /** Where its origin stands, in blocks. */
@@ -82,14 +85,18 @@ export interface StructureArchetype {
     readonly max: readonly [number, number, number];
   };
   /** The exterior model with tile `i` of `tiles` on layer `layers[i]` of the array. */
-  readonly glb: (layers: readonly number[]) => Promise<Uint8Array>;
+  readonly glb: (layers: readonly number[], targets?: RegionalTarget[]) => Promise<Uint8Array>;
   /** What only shows from within its rooms, over the same tiles; absent when nothing does. */
-  readonly interior?: (layers: readonly number[]) => Promise<Uint8Array>;
+  readonly interior?: (
+    layers: readonly number[],
+    targets?: RegionalTarget[],
+  ) => Promise<Uint8Array>;
   readonly props: readonly StructureProp[];
 }
 
 /** The faces of one material, as parallel streams. */
 interface MaterialFaces {
+  owners?: TriangleOwners;
   readonly policy: MaterialPolicy;
   readonly foliage: boolean;
   glows: boolean;
@@ -381,6 +388,8 @@ const addFaces = (into: MaterialFaces, from: MaterialFaces, turned = false): voi
   join(into, from, 'uv1', 2);
   join(into, from, 'bounds', 4);
   for (let i = 0; i < from.indices.length; i += 3) {
+    const owner = from.owners?.[i / 3];
+    if (owner) (into.owners ??= [])[into.indices.length / 3] = owner;
     const b = from.indices[i + 1]! + base;
     const c = from.indices[i + 2]! + base;
     into.indices.push(from.indices[i]! + base, turned ? c : b, turned ? b : c);
@@ -426,6 +435,18 @@ const tangentsOf = ({ positions, normals, uvs, indices, back }: MaterialFaces): 
   return tangents;
 };
 
+const trackQuads = (faces: MaterialFaces, batch: StructureBakedBatch, quads: readonly number[]) => {
+  if (!batch.owners) return;
+  for (const [offset, quad] of quads.entries()) {
+    const key = batch.owners[quad];
+    if (!key) continue;
+    const owner = { key, emits: batch.layer === 'emissive', exclude: true };
+    const t = faces.indices.length / 3 + 2 * offset;
+    (faces.owners ??= [])[t] = owner;
+    faces.owners[t + 1] = owner;
+  }
+};
+
 const collectFaces = (product: StructureProduct) => {
   const { textures } = collectUsedTextures(product);
   const tiles = createTiles();
@@ -444,12 +465,13 @@ const collectFaces = (product: StructureProduct) => {
     const parts = [...byTile].flatMap(([at, quads]) =>
       [outside, within].flatMap((materials) => {
         const own = quads.filter((quad) => hidden(quad) === (materials === within));
-        return own.length ? [{ at, materials, part: select(batch, uvs, own) }] : [];
+        return own.length ? [{ at, materials, own, part: select(batch, uvs, own) }] : [];
       }),
     );
-    for (const { at, materials, part } of parts) {
+    for (const { at, materials, part, own } of parts) {
       const tile = faceTile(tiles, texture, at, look, policy);
       const faces = facesOf(materials, policy, foliage);
+      trackQuads(faces, batch, own);
       faces.glows ||= look.glows;
       const uvs = fromZero(part.uvs);
       // Relief may not leave its face, however many times the face repeats the tile.
@@ -626,7 +648,10 @@ const writeGlb = async (
   { id, hooks }: Pick<StructureProduct, 'id' | 'hooks'>,
   materials: readonly MaterialFaces[],
   layers: readonly number[],
+  targets: RegionalTarget[] | undefined,
+  role: RegionalTarget['role'],
   backings: readonly Backing[] = [],
+  buriedLights?: readonly string[],
 ): Promise<Uint8Array> => {
   await waitForMeshoptEncoder();
   const writer = new GltfBinaryWriter({ deferVertexCache: true, repeatingBounds: true });
@@ -657,7 +682,7 @@ const writeGlb = async (
         inUvUnits(id, faces.uvs),
         undefined,
         material,
-        faces.indices,
+        { indices: faces.indices, owners: faces.owners?.slice() },
         linearVertexColors(colors, 4),
         tangentsOf(faces),
         faces.uv1.length ? faces.uv1 : undefined,
@@ -693,7 +718,9 @@ const writeGlb = async (
     usesGpuInstancing: false,
   });
   const document = appendHooksToGltfDocument(compiled.document, hooks, { unitScale: 1 });
-  return encodeRegionalGlb(compressGltfWithMeshoptSync({ ...compiled, document }));
+  const packed = compressGltfWithMeshoptSync({ ...compiled, document });
+  targets?.push(...packedTargets(packed.document, role, buriedLights));
+  return encodeRegionalGlb(packed);
 };
 
 /** The models the structure places, each by the file it comes from. */
@@ -701,10 +728,10 @@ const propsOf = (
   { grid, bakedMesh }: StructureProduct,
   sources: Readonly<Record<string, string>>,
 ): readonly StructureProp[] =>
-  bakedMesh.instances.map(({ assetKey, translation: [x, y, z], rotation }) => {
+  bakedMesh.instances.map(({ assetKey, occurrence, translation: [x, y, z], rotation }) => {
     const source = sources[assetKey];
     if (!source) throw new Error(`Structure places "${assetKey}" from no file`);
-    return { source, position: [x, y + (grid.originY ?? 0), z], rotation };
+    return { source, occurrence, position: [x, y + (grid.originY ?? 0), z], rotation };
   });
 
 /** A structure's blocks and models, and the surface tiles its blocks show. */
@@ -721,9 +748,21 @@ export const structureArchetype = (
       min: [center[0] - halfExtent[0], center[1] - halfExtent[1], center[2] - halfExtent[2]],
       max: [center[0] + halfExtent[0], center[1] + halfExtent[1], center[2] + halfExtent[2]],
     },
-    glb: (layers) => writeGlb(product, materials, layers, backings),
+    glb: (layers, targets) =>
+      writeGlb(
+        product,
+        materials,
+        layers,
+        targets,
+        'exterior',
+        backings,
+        product.bakedMesh.buriedLights,
+      ),
     ...(inside.length
-      ? { interior: (layers) => writeGlb({ id: `${product.id}_interior` }, inside, layers) }
+      ? {
+          interior: (layers, targets) =>
+            writeGlb({ id: `${product.id}_interior` }, inside, layers, targets, 'interior'),
+        }
       : {}),
     props: propsOf(product, sources),
   };

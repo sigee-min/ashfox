@@ -337,9 +337,6 @@
     "packages/engine-core/src/export/targets/gltf/mesh/rigid.ts::buildMergedGroups": {
       "cognitive": 26
     },
-    "packages/engine-core/src/export/targets/gltf/mesh/rigid.ts::compileMergedModelGltf": {
-      "cognitive": 29
-    },
     "packages/engine-core/src/export/targets/gltf/mesh/vertexCache.ts::tipsifyTriangles": {
       "cognitive": 31
     },

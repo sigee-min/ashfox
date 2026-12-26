@@ -8,6 +8,7 @@ import {
 import { HEARTH_LIGHT_KIND } from '../structure/mesh/lighting';
 
 interface WorldNightLight {
+  readonly room?: string;
   readonly id: string;
   readonly sourceKind: 'building' | 'poi' | 'landmark' | 'cave';
   readonly fixture: WorldLightFixture;
@@ -66,13 +67,6 @@ const compareByBinEnergyId = (a: WorldNightLight, b: WorldNightLight): number =>
   return compareText(a.id, b.id);
 };
 
-const buildingMountKey = (light: Pick<WorldNightLight, 'id' | 'position'>): string => {
-  const sep = light.id.lastIndexOf('/');
-  const placement = sep >= 0 ? light.id.slice(0, sep) : light.id;
-  const q = WORLD_POINT_LIGHT.mountPrecision;
-  return `${placement}:${Math.round(light.position[0] * q)},${Math.round(light.position[1] * q)},${Math.round(light.position[2] * q)}`;
-};
-
 const inferLightShadow = (light: WorldNightLight): boolean => {
   if (typeof light.shadow === 'boolean') return light.shadow;
   if (light.enclosure !== undefined) return true;
@@ -82,8 +76,8 @@ const inferLightShadow = (light: WorldNightLight): boolean => {
 
 /**
  * Merges overrides by explicit source identity (later non-positive entries suppress the emitter),
- * resolves unspecified shadow eligibility from physical emitter and enclosure data, deduplicates
- * quantized building mount keys, and returns a deterministic order invariant to input ordering.
+ * resolves unspecified shadow eligibility from physical emitter and enclosure data, retains
+ * distinct authored sources even at coincident mounts, and returns a deterministic order invariant to input ordering.
  */
 const canonicalizeWorldLights = (
   lights: readonly WorldNightLight[],
@@ -96,18 +90,11 @@ const canonicalizeWorldLights = (
       byId.set(light.id, light.shadow === shadow ? light : { ...light, shadow });
     }
   }
-  const mounted = new Map<string, WorldNightLight>();
-  const unique: WorldNightLight[] = [];
-  const ordered = [...byId.values()].sort(compareByBinEnergyId);
-  for (const light of ordered) {
-    if (light.sourceKind === 'building') {
-      const key = buildingMountKey(light);
-      if (mounted.has(key)) continue;
-      mounted.set(key, light);
-    }
-    unique.push(light);
-  }
-  return unique;
+  return [...byId.values()].sort(compareByBinEnergyId);
+};
+
+type Cluster = WorldNightLight & {
+  readonly members: readonly { id: string; target: number }[];
 };
 
 const enclosureKey = (light: WorldNightLight): string =>
@@ -119,10 +106,13 @@ const clusterGroupKey = (light: WorldNightLight, binMetres: number): string =>
     light.sourceKind,
     light.fixture,
     light.shadow === true ? 's1' : 's0',
+    light.room,
+    light.flicker,
+    light.position[1] < 0,
     enclosureKey(light),
   ].join('|');
 
-const mergeClusterMembers = (members: readonly WorldNightLight[]): WorldNightLight => {
+const mergeClusterMembers = (members: readonly Cluster[]): Cluster => {
   if (members.length === 1) return members[0]!;
   let totalEnergy = 0;
   let totalIntensity = 0;
@@ -160,6 +150,7 @@ const mergeClusterMembers = (members: readonly WorldNightLight[]): WorldNightLig
   }
   return {
     ...lead,
+    members: members.flatMap((m) => m.members).sort((a, b) => compareText(a.id, b.id)),
     position: [cx, cy, cz],
     color: linearRgbToHex([lr * inv, lg * inv, lb * inv]),
     intensity: round2(totalIntensity),
@@ -174,13 +165,23 @@ const mergeClusterMembers = (members: readonly WorldNightLight[]): WorldNightLig
  */
 export const clusterWorldLights = (
   lights: readonly WorldNightLight[],
-  options?: { readonly binMetres?: number; readonly maxPerGroup?: number },
-): readonly WorldNightLight[] => {
+  options?: {
+    readonly switches?: ReadonlyMap<string, string>;
+    readonly binMetres?: number;
+    readonly maxPerGroup?: number;
+  },
+): readonly Cluster[] => {
   const binMetres = options?.binMetres ?? WORLD_POINT_LIGHT.binMetres;
   const maxPerGroup = Math.max(1, options?.maxPerGroup ?? 8);
   const canonical = canonicalizeWorldLights(lights);
-  const groups = new Map<string, WorldNightLight[]>();
-  for (const light of canonical) {
+  const groups = new Map<string, Cluster[]>();
+  const out: Cluster[] = [];
+  for (const [target, source] of canonical.entries()) {
+    const light = { ...source, members: [{ id: source.id, target }] };
+    if (!light.enclosure || options?.switches?.has(light.id)) {
+      out.push(light);
+      continue;
+    }
     const key = clusterGroupKey(light, binMetres);
     let bucket = groups.get(key);
     if (!bucket) {
@@ -189,7 +190,7 @@ export const clusterWorldLights = (
     }
     bucket.push(light);
   }
-  const out: WorldNightLight[] = [];
+
   for (const key of [...groups.keys()].sort(compareText)) {
     const bucket = groups.get(key)!;
     if (bucket.length <= maxPerGroup) {

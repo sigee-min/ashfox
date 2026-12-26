@@ -33,7 +33,11 @@ export type StructureShapeGrid = Pick<
 >;
 export type RegionalPack = WorldPack<StructureShapeGrid>;
 /** A prop or actor file as the build compiles it. */
-export type ObjectSource = CompiledModel | StructureShapeGrid;
+export type ObjectSource =
+  | (CompiledModel & {
+      readonly lightAnchors?: readonly import('../../../hooks/contract').CompiledAnchor[];
+    })
+  | StructureShapeGrid;
 export type Support = WorldBlockIntent<'place'>['support'];
 
 export interface RegionalInput {

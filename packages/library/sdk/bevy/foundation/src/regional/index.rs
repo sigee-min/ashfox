@@ -84,10 +84,196 @@ pub struct RegionalBox {
     pub max: [f64; 3],
 }
 
+/// A source local to the design or one occurrence of a furnishing.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RegionalLightMember {
+    /// Qualified within the building.
+    pub id: String,
+    /// Ordinal in the owning interior.
+    pub prop: Option<usize>,
+    /// Index in the local or mounted archetype.
+    pub target: usize,
+}
+
+/// Final element ranges in one GLB, in mesh, primitive, first, count order.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RegionalTarget {
+    /// Local cell or anchor.
+    pub key: String,
+    /// Exterior or interior model.
+    pub role: String,
+    /// Controlled radiance.
+    pub faces: Vec<[u32; 4]>,
+    /// Casters ignored by this light only.
+    pub exclude: Vec<[u32; 4]>,
+    /// Animated node indices.
+    pub joints: Vec<u32>,
+}
+
+impl RegionalArchetype {
+    fn check_targets(&self, kinds: &[Self]) -> Result<(), RegionalError> {
+        let mut keys = HashSet::new();
+        let mut joints = HashSet::new();
+        let mut owned = BTreeMap::new();
+        for t in &self.targets {
+            if t.key.is_empty()
+                || !keys.insert(&t.key)
+                || !matches!(t.role.as_str(), "exterior" | "interior")
+                || !self
+                    .files
+                    .iter()
+                    .any(|f| f.role == format!("{}.glb", t.role))
+                || !t.joints.iter().all(|j| joints.insert((&t.role, j)))
+            {
+                return fail(format!("{} invalid target {}", self.id, t.key));
+            }
+            for ranges in [&t.faces, &t.exclude] {
+                let mut previous = (0, 0, 0);
+                for &[m, p, start, count] in ranges {
+                    let Some(end) = start.checked_add(count) else {
+                        return fail("element overflow");
+                    };
+                    if count == 0 || start % 3 != 0 || count % 3 != 0 || (m, p, start) < previous {
+                        return fail("invalid triangle range");
+                    }
+                    previous = (m, p, end);
+                    owned
+                        .entry((&t.role, m, p))
+                        .or_insert_with(Vec::new)
+                        .push((start, end, &t.key));
+                }
+            }
+        }
+        for ranges in owned.values_mut() {
+            ranges.sort_unstable();
+            let mut last = None;
+            let mut end = 0;
+            for &(start, stop, key) in ranges.iter() {
+                if start < end && last != Some(key) {
+                    return fail("overlapping light targets");
+                }
+                end = end.max(stop);
+                last = Some(key);
+            }
+        }
+        let mut seen = HashSet::new();
+        let mut mounts = HashSet::new();
+        if self
+            .interior
+            .iter()
+            .flat_map(|i| &i.props)
+            .filter_map(|p| p.occurrence.as_ref())
+            .any(|o| o.is_empty() || !mounts.insert(o))
+        {
+            return fail("duplicate prop occurrence");
+        }
+        let switched: HashSet<_> = self
+            .interior
+            .iter()
+            .flat_map(|i| &i.rooms)
+            .flat_map(|r| &r.emitters)
+            .map(|e| &e.id)
+            .collect();
+        for l in &self.lights {
+            if l.members.first().is_none_or(|m| m.id != l.id) {
+                return fail("invalid light lead");
+            }
+            let mut previous = "";
+            for m in &l.members {
+                let valid = match m.prop {
+                    None => self.targets.get(m.target).is_some_and(|t| m.id == t.key),
+                    Some(i) => self
+                        .interior
+                        .as_ref()
+                        .and_then(|a| a.props.get(i))
+                        .is_some_and(|p| {
+                            p.occurrence
+                                .as_ref()
+                                .zip(kinds.get(p.archetype).and_then(|k| k.targets.get(m.target)))
+                                .is_some_and(|(o, t)| m.id == format!("{o}:{}", t.key))
+                        }),
+                };
+                if !valid
+                    || m.id.as_str() <= previous
+                    || !seen.insert(&m.id)
+                    || (switched.contains(&m.id) && l.members.len() != 1)
+                {
+                    return fail(format!("{} invalid member {}", self.id, m.id));
+                }
+                previous = &m.id;
+            }
+        }
+        for id in switched.difference(&seen) {
+            let mounted = self.interior.iter().flat_map(|i| &i.props).any(|p| {
+                p.occurrence
+                    .as_ref()
+                    .zip(kinds.get(p.archetype))
+                    .is_some_and(|(o, k)| {
+                        k.targets.iter().any(|t| **id == format!("{o}:{}", t.key))
+                    })
+            });
+            if !mounted && !keys.contains(*id) {
+                return fail(format!("{} missing switched emitter {}", self.id, id));
+            }
+        }
+        Ok(())
+    }
+}
+
+impl RegionalTarget {
+    /// Resolve geometry against the normalized file before handing it to the renderer.
+    pub fn check_geometry(&self, doc: &serde_json::Value) -> bool {
+        self.faces
+            .iter()
+            .chain(&self.exclude)
+            .all(|&[m, p, start, count]| {
+                let part = &doc["meshes"][m as usize]["primitives"][p as usize];
+                part["mode"].as_u64().unwrap_or(4) == 4
+                    && part["indices"].as_u64().is_some_and(|index| {
+                        doc["accessors"][index as usize]["count"]
+                            .as_u64()
+                            .is_some_and(|n| u64::from(start) + u64::from(count) <= n)
+                    })
+            })
+            && self.joints.iter().all(|&joint| {
+                doc["nodes"][joint as usize].is_object()
+                    && doc["nodes"].as_array().is_some_and(|nodes| {
+                        nodes.iter().any(|node| {
+                            node["mesh"].as_u64().is_some_and(|mesh| {
+                                self.faces
+                                    .iter()
+                                    .chain(&self.exclude)
+                                    .any(|r| u64::from(r[0]) == mesh)
+                            }) && node["skin"].as_u64().is_some_and(|s| {
+                                doc["skins"][s as usize]["joints"]
+                                    .as_array()
+                                    .is_some_and(|js| {
+                                        js.iter().any(|j| j.as_u64() == Some(u64::from(joint)))
+                                    })
+                            })
+                        })
+                    })
+                    && doc["animations"].as_array().is_some_and(|animations| {
+                        animations.iter().any(|a| {
+                            a["channels"].as_array().is_some_and(|channels| {
+                                channels
+                                    .iter()
+                                    .any(|c| c["target"]["node"].as_u64() == Some(u64::from(joint)))
+                            })
+                        })
+                    })
+            })
+    }
+}
+
 /// A lamp of a design. The light of a world is this moved by one placement.
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct RegionalLight {
+    /// Every source contributing power, including a singleton.
+    pub members: Vec<RegionalLightMember>,
     /// Id inside the design.
     pub id: String,
     /// `building` or `poi`.
@@ -126,6 +312,8 @@ pub const REGIONAL_INTERIOR_HYSTERESIS_METERS: f64 = 16.0;
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct RegionalProp {
+    /// Identity of a controlled mount.
+    pub occurrence: Option<String>,
     /// Number of its archetype in the header.
     pub archetype: usize,
     /// Where its pivot stands, in blocks from the pivot of the building.
@@ -493,6 +681,9 @@ impl RegionalBatch {
 /// What placements and flights share.
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 pub struct RegionalArchetype {
+    /// Shared emitter geometry.
+    #[serde(default)]
+    pub targets: Vec<RegionalTarget>,
     /// Shared exterior geometry if eligible.
     pub batch: Option<RegionalBatch>,
     /// Stable id of the pack entry.
@@ -808,6 +999,7 @@ fn read_header(line: &str) -> Result<RegionalHeader, RegionalError> {
     }
     for kind in &header.archetypes {
         kind.check_interior()?;
+        kind.check_targets(&header.archetypes)?;
         if let Some(batch) = &kind.batch {
             batch.check(&header.prop_pages)?;
         }

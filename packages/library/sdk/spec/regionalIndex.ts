@@ -278,7 +278,31 @@ export interface RegionalMaps {
  * A lamp of a design, in blocks from the pivot. The light of a world is this moved by one
  * placement, and its id the placement id and this id.
  */
+export interface RegionalLightMember {
+  /** Local cell or qualified occurrence and anchor, scoped by placement when instantiated. */
+  readonly id: string;
+  /** Index in this design's interior.props, omitted for a local source. */
+  readonly prop?: number;
+  /** Index in the selected archetype's targets. */
+  readonly target: number;
+}
+
+/** Mesh, primitive, first element, element count in the delivered index buffer. */
+export type EmitterRange = readonly [number, number, number, number];
+
+export interface RegionalTarget {
+  readonly key: string;
+  readonly role: 'exterior' | 'interior';
+  /** Only surfaces whose emission follows this source. */
+  readonly faces: readonly EmitterRange[];
+  /** Casters omitted from this source's own point shadow, including any declared cage. */
+  readonly exclude: readonly EmitterRange[];
+  /** Animated GLB node indices exclusive to this source. */
+  readonly joints: readonly number[];
+}
+
 export interface RegionalLight {
+  readonly members: readonly RegionalLightMember[];
   readonly id: string;
   readonly sourceKind: 'building' | 'poi';
   readonly fixture: string;
@@ -404,6 +428,7 @@ export const REGIONAL_INTERIOR_HYSTERESIS_METERS = 16;
 
 /** A model standing in a building, drawn as the `exterior.glb` of its archetype. */
 export interface RegionalProp {
+  readonly occurrence?: string;
   /** Number of its archetype in the header. */
   readonly archetype: number;
   /** Where its pivot stands, in blocks from the pivot of the building. */
@@ -470,6 +495,7 @@ export interface RegionalInterior {
 }
 
 export interface RegionalArchetype extends RegionalDesign {
+  readonly targets?: readonly RegionalTarget[];
   readonly batch?: RegionalBatch;
   readonly id: string;
   /** Point of the files, in blocks of X and Z, that lands on the anchor of a placement. */
@@ -637,6 +663,7 @@ const TILE_WIRE: WireTable = {
 };
 
 const PROP_WIRE: WireTable = {
+  occurrence: wireOptional('text'),
   archetype: wireRequired('index'),
   position: wireRequired('vec3'),
   rotation: wireRequired('finite'),
@@ -993,6 +1020,199 @@ const checkBatch = (batch: RegionalBatch, pages: readonly RegionalPropPage[]): v
   }
 };
 
+const validIndex = (i: number) => Number.isInteger(i) && i >= 0 && i <= 0xffffffff;
+
+const checkRanges = (
+  id: string,
+  target: RegionalTarget,
+  owned: Map<string, [number, number, string][]>,
+) => {
+  const { role, key } = target;
+  for (const ranges of [target.faces, target.exclude]) {
+    let previous: EmitterRange | undefined;
+    for (const range of ranges) {
+      if (!Array.isArray(range) || range.length !== 4 || !range.every(validIndex))
+        fail(id + ' invalid element range');
+      const [mesh, primitive, start, count] = range;
+      if (!count || start % 3 || count % 3 || !validIndex(start + count))
+        fail(id + ' invalid triangle range');
+      if (
+        previous &&
+        (mesh < previous[0] ||
+          (mesh === previous[0] &&
+            (primitive < previous[1] ||
+              (primitive === previous[1] && start < previous[2] + previous[3]))))
+      )
+        fail(id + ' unordered element ranges');
+      previous = range;
+      const ref = [role, mesh, primitive].join('/');
+      const bucket = owned.get(ref) ?? [];
+      bucket.push([start, start + count, key]);
+      owned.set(ref, bucket);
+    }
+  }
+};
+
+const checkTargets = ({ id, targets = [], files }: RegionalArchetype) => {
+  if (!Array.isArray(targets)) fail(id + ' invalid targets');
+  const keys = new Set<string>();
+  const joints = new Set<string>();
+  const owned = new Map<string, [number, number, string][]>();
+  for (const target of targets) {
+    checked(
+      target,
+      {
+        key: wireRequired('text'),
+        role: wireRequired('enum', ['exterior', 'interior']),
+        faces: wireRequired('list'),
+        exclude: wireRequired('list'),
+        joints: wireRequired('list'),
+      },
+      id,
+    );
+    const { role, key } = target;
+    if (keys.has(key) || !files.some((file) => file.role === role + '.glb'))
+      fail(id + ' invalid target ' + key);
+    keys.add(key);
+    for (const joint of target.joints) {
+      const ref = role + joint;
+      if (!validIndex(joint) || joints.has(ref)) fail(id + ' invalid driven joint');
+      joints.add(ref);
+    }
+    checkRanges(id, target, owned);
+  }
+  for (const ranges of owned.values()) {
+    let end = 0,
+      owner = '';
+    for (const [start, stop, key] of ranges.sort((a, b) => a[0] - b[0])) {
+      if (start < end && owner !== key) fail(id + ' overlapping targets');
+      end = Math.max(end, stop);
+      owner = key;
+    }
+  }
+};
+
+const memberKey = (
+  kind: RegionalArchetype,
+  kinds: readonly RegionalArchetype[],
+  { prop, target }: RegionalLightMember,
+) => {
+  const props = kind.interior?.props ?? [];
+  const mount = prop === undefined ? undefined : props[prop];
+  const owner = prop === undefined ? kind : mount?.occurrence ? kinds[mount.archetype] : undefined;
+  const binding = owner?.targets?.[target];
+  return binding && (mount ? mount.occurrence + ':' + binding.key : binding.key);
+};
+
+// A switch can start off, in which case no lamp contributes power yet.
+const hasBinding = (kind: RegionalArchetype, kinds: readonly RegionalArchetype[], id: string) =>
+  kind.targets?.some((t) => t.key === id) ||
+  kind.interior?.props.some(
+    (p) =>
+      p.occurrence && kinds[p.archetype]?.targets?.some((t) => id === p.occurrence + ':' + t.key),
+  );
+
+const checkMembers = (kind: RegionalArchetype, kinds: readonly RegionalArchetype[]) => {
+  const seen = new Set<string>();
+  const props = kind.interior?.props ?? [];
+  const occurrences = props.flatMap((p) => (p.occurrence ? [p.occurrence] : []));
+  if (new Set(occurrences).size !== occurrences.length)
+    fail(kind.id + ' duplicate prop occurrence');
+  const switches = new Set(kind.interior?.rooms.flatMap((room) => room.emitters.map((e) => e.id)));
+  for (const lamp of kind.lights ?? []) {
+    checked(
+      lamp,
+      {
+        id: wireRequired('text'),
+        members: wireRequired('list'),
+        sourceKind: wireRequired('enum', ['building', 'poi']),
+        fixture: wireRequired('text'),
+        position: wireRequired('vec3'),
+        color: wireRequired('text'),
+        radius: wireRequired('positive'),
+        intensity: wireRequired('positive'),
+        flicker: wireOptional('nonneg'),
+        shadow: wireOptional('flag'),
+        room: wireOptional('text'),
+        enclosure: wireOptional('record'),
+        when: wireRequired('enum', ['night', 'interior', 'basement']),
+      },
+      kind.id,
+    );
+    let last = '';
+    for (const member of lamp.members) {
+      checked(
+        member,
+        {
+          id: wireRequired('text'),
+          target: wireRequired('index'),
+          prop: wireOptional('index'),
+        },
+        kind.id,
+      );
+      const { id } = member;
+      if (
+        id !== memberKey(kind, kinds, member) ||
+        id <= last ||
+        seen.has(id) ||
+        (switches.has(id) && lamp.members.length !== 1)
+      )
+        fail(kind.id + ' invalid light member ' + id);
+      seen.add(id);
+      last = id;
+    }
+    if (lamp.members[0]?.id !== lamp.id) fail(kind.id + ' invalid light lead');
+  }
+  for (const id of switches)
+    if (!seen.has(id) && !hasBinding(kind, kinds, id))
+      fail(kind.id + ' missing switched emitter ' + id);
+};
+
+interface TargetDocument {
+  readonly meshes?: readonly {
+    primitives: readonly { indices?: number; mode?: number }[];
+  }[];
+  readonly accessors?: readonly { count: number }[];
+  readonly nodes?: readonly { mesh?: number; skin?: number }[];
+  readonly skins?: readonly { joints: readonly number[] }[];
+  readonly animations?: readonly {
+    channels: readonly { target: { node?: number } }[];
+  }[];
+}
+
+/** Resolve only against the delivered GLB of this role, before any mesh is exposed. */
+export const checkRegionalGeometry = (
+  kind: RegionalArchetype,
+  inside: boolean,
+  doc: TargetDocument,
+) => {
+  const role = inside ? 'interior' : 'exterior';
+  for (const t of kind.targets ?? []) {
+    if (t.role !== role) continue;
+    for (const [mesh, primitive, start, count] of [...t.faces, ...t.exclude]) {
+      const part = doc.meshes?.[mesh]?.primitives[primitive];
+      if (
+        part?.indices === undefined ||
+        (part.mode ?? 4) !== 4 ||
+        start + count > (doc.accessors?.[part.indices]?.count ?? 0)
+      )
+        fail(kind.id + ' invalid emitter geometry ' + t.key);
+    }
+    for (const joint of t.joints)
+      if (
+        !doc.nodes?.[joint] ||
+        !doc.nodes.some(
+          ({ mesh, skin }) =>
+            skin !== undefined &&
+            doc.skins?.[skin]?.joints.includes(joint) &&
+            [...t.faces, ...t.exclude].some(([m]) => m === mesh),
+        ) ||
+        !doc.animations?.some((a) => a.channels.some((c) => c.target.node === joint))
+      )
+        fail(kind.id + ' invalid emitter joint ' + t.key);
+  }
+};
+
 export const readRegionalHeader = (line: string): RegionalHeader => {
   const header = checked<RegionalHeader>(JSON.parse(line), HEADER_WIRE, 'header');
   checkFile(header.scene, 'scene');
@@ -1007,6 +1227,7 @@ export const readRegionalHeader = (line: string): RegionalHeader => {
     if (archetype.batch) checkBatch(archetype.batch, header.propPages ?? []);
     for (const file of archetype.files) checkFile(file, archetype.id, false);
     checkInterior(archetype);
+    checkTargets(archetype);
     for (const prop of archetype.interior?.props ?? []) {
       checked<RegionalProp>(prop, PROP_WIRE, `${archetype.id}.interior.props`);
       if (prop.archetype >= header.archetypes.length) {
@@ -1017,6 +1238,7 @@ export const readRegionalHeader = (line: string): RegionalHeader => {
       for (const file of [base, mr, normal]) if (file) checkFile(file, `${archetype.id} map`);
     }
   }
+  header.archetypes.forEach((archetype) => checkMembers(archetype, header.archetypes));
   return header;
 };
 

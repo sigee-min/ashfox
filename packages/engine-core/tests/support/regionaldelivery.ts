@@ -35,7 +35,11 @@ const kiln = require.resolve('../../../../docs/showcase/assets/structures/kiln_h
 const cellar = `floor vault { at = -3b; height = 3b;
   room pit { from = (2b, 2b); size = (13b, 9b); kind = storage; } } floor ground {`;
 export const hall = readFileSync(kiln, 'utf8').replace('"../module/', '"./');
-put('a/kiln.ashfox', hall.replace('floor ground {', cellar));
+const lanterns = 'box { from = (5b, 1b, 4b); to = (7b, 3b, 5b); block = lamp; }';
+put(
+  'a/kiln.ashfox',
+  hall.replace('floor ground {', cellar).replace('  roof {', lanterns + ' roof {'),
+);
 put('a/quay/quay.ashfox', readFileSync(join(kiln, '../../module/quay/quay.ashfox'), 'utf8'));
 put('a/post.ashfox', 'ashfox 1 model post {}');
 put(
@@ -88,11 +92,7 @@ export const load = (
 ): ReturnType<typeof wi.readWorldPack<ReturnType<typeof solveStructure>>> =>
   wi.readWorldPack(text, path, access);
 /** A lamp post of two cells, one voxel file beside the hall. */
-const { states } = solveStructure(hallPath);
-const lamp = states.findIndex((state) => state?.descriptor.light);
-const voxels = new Uint16Array([lamp, lamp]);
-const cells = { size: [1, 2, 1], originY: 0, voxels, states, rooms: [], customTags: [] };
-export const post = cells as unknown as ReturnType<typeof solveStructure>;
+export const post = solveStructure('a/beacon.ashfox');
 export const gridOf = (file: string) => (file === 'a/post.ashfox' ? post : solveStructure(file));
 export const scope = createRecordScope(files.keys(), access.read);
 const skin = { records: scope.records, bridge: 'oak_planks', lamp: 'glowstone' };
@@ -112,7 +112,9 @@ export const cube = (side: number) => {
   const asset = { version: '2.0' };
   const quantized = { asset, extensionsUsed: ['KHR_mesh_quantization'], ...scene };
   const bytes = encodeGlbContainer(quantized, new Uint8Array(0));
-  return { files: [{ role: 'exterior.glb', bytes }] };
+  const target = { role: 'exterior' as const, faces: [], joints: [], exclude: [] };
+  const targets = ['glow', 'light_0_1_0'].map((key) => ({ ...target, key }));
+  return { targets, files: [{ role: 'exterior.glb', bytes }] };
 };
 /** The hearth of a hall is one model and the rest of its furniture another. */
 const propOf = async (file: string) => cube(file.includes('fireplace') ? 2 : 1);

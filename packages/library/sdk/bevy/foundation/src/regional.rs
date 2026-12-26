@@ -15,10 +15,10 @@ pub use index::{
     RegionalArchetypeFile, RegionalBatch, RegionalBounds, RegionalBox, RegionalClosing,
     RegionalClusterRun, RegionalDecoration, RegionalDrawRange, RegionalError, RegionalExtent,
     RegionalFileRef, RegionalFlight, RegionalHeader, RegionalIndex, RegionalInterior,
-    RegionalLight, RegionalLightWhen, RegionalPlacement, RegionalPoint, RegionalProp,
-    RegionalPropLayer, RegionalPropPage, RegionalRange, RegionalTileRecord, RoomEmitter,
-    RoomOpeningRecord, RoomSupport, RoomSurface, RoomWall, StructureRoomRecord, TileKey,
-    read_regional_index,
+    RegionalLight, RegionalLightMember, RegionalLightWhen, RegionalPlacement, RegionalPoint,
+    RegionalProp, RegionalPropLayer, RegionalPropPage, RegionalRange, RegionalTarget,
+    RegionalTileRecord, RoomEmitter, RoomOpeningRecord, RoomSupport, RoomSurface, RoomWall,
+    StructureRoomRecord, TileKey, read_regional_index,
 };
 pub use movement::{
     REGIONAL_WALK_RADIUS, RegionalCell, RegionalFlightPose, RegionalGroundFn, RegionalPose,

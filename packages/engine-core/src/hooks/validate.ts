@@ -1,6 +1,7 @@
 import { compareText, rootDiagnostics } from '@ashfox/internal-contracts';
 import type { Vec3 } from '../model/identity';
 import {
+  LIGHT_PARTS,
   HOOKS_DOCUMENT_SCHEMA_VERSION,
   type CompiledAnchor,
   type CompiledCue,
@@ -88,6 +89,18 @@ const checkMcBlock = (
   }
 };
 
+const anchorProperties = (
+  schema: string,
+  values: CompiledAnchor['props'],
+  span: HookSourceSpan,
+) => {
+  if (schema !== 'std.toggle_light') return { props: values };
+  const { emits, exclude, ...props } = values;
+  const paths = (v: unknown) =>
+    typeof v === 'string' ? v.trim().split(/\s+/).filter(Boolean) : undefined;
+  return { props, [LIGHT_PARTS]: { span, emits: paths(emits), exclude: paths(exclude) } };
+};
+
 const compileAnchor = (
   ctx: ValidationContext,
   a: HookAnchorDecl,
@@ -112,7 +125,7 @@ const compileAnchor = (
     ...(a.parent ? { parent: a.parent } : {}),
     ...parentTags(a.parent),
     ...(mcBlock ? { mcBlock } : {}),
-    props: compiled.props,
+    ...anchorProperties(compiled.canonicalSchema, compiled.props, a.span),
   });
 };
 

@@ -218,7 +218,11 @@ export interface CompiledVolumeObb {
   readonly rotation: Vec3;
 }
 
+/** Compile-time part references. Only final element ranges belong in the delivered asset. */
+export const LIGHT_PARTS = Symbol('light parts');
+
 export interface CompiledAnchor {
+  readonly [LIGHT_PARTS]?: { span: HookSourceSpan; emits?: string[]; exclude?: string[] };
   readonly id: string;
   readonly schema: string;
   readonly position: Vec3;

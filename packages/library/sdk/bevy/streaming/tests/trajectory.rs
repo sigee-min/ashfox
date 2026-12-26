@@ -70,6 +70,25 @@ fn regional_vectors_take_memory_in_one_order() {
     slots[40] = 2;
     let cut = index.header.arrays.terrain.check_file(&slots);
     assert!(cut.is_err(), "a mip chain cut short");
+    for (key, member, first, valid) in [
+        ("w", "w", 0, true),
+        ("w", "e", 0, false),
+        ("w", "w", 1, false),
+    ] {
+        let mut test = header.clone();
+        test["archetypes"] = serde_json::json!([{"id":"lamp","pivot":[0,0],
+          "files":[{"role":"exterior.glb","path":"lamp.glb","bytes":1,"sha256":"sha256:0"}],
+          "bounds":{"min":[0,0,0],"max":[1,1,1]},
+          "targets":[{"key":key,"role":"exterior","faces":[[0,0,first,3]],"exclude":[],"joints":[2]}],
+          "lights":[{"id":member,"members":[{"id":member,"target":0}],"when":"night","sourceKind":"poi",
+            "fixture":"accent","position":[0,0,0],"radius":1,"intensity":1,"color":"#ffffff"}]}]);
+        let input = [&[test.to_string()], &lines[1..]].concat().join("\n");
+        let result = read_regional_index(&input);
+        assert_eq!(result.is_ok(), valid);
+        if let Ok(index) = result {
+            assert!(!index.header.archetypes[0].targets[0].check_geometry(&serde_json::json!({"meshes":[{"primitives":[{"indices":0}]}],"accessors":[{"count":3}]})));
+        }
+    }
     // A building names what stands in it by the number of an archetype.
     for (prop, shell, held) in [(0, false, true), (1, false, false), (0, true, false)] {
         let inside = serde_json::json!({ "shell":shell,"origin":[0,0,0],"rooms":[], "props": [{ "archetype": prop, "position": [1, 0, 1],

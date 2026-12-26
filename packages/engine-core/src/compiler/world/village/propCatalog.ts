@@ -1,4 +1,4 @@
-import type { PlacementGeometry } from '../placementShape';
+import type { PlacementGeometry } from '../../assets/placementShape';
 import { type ResidentPursuit } from './lifeTypes';
 import type { Vec3 } from '../../../model/identity';
 import type { RecordRegistry, RecordEntry } from '../../../project/stdlib/records';

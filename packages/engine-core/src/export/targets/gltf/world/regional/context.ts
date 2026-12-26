@@ -4,7 +4,7 @@
  */
 import type { StructureGrid } from '../../../../../compiler/structure/contract';
 import { closedHalves } from '../../../../../compiler/structure/mesh/occluder';
-import { modelFrame } from '../../../../../compiler/world/modelFrame';
+import { modelFrame } from '../../../../../compiler/assets/modelFrame';
 import { normalizeTerrain, type RegionTerrainSpec } from '../../../../../compiler/world/regions';
 import type { RegionalPlan } from '../../../../../compiler/world/regional';
 import type { ObjectSource, RegionalInput } from '../../../../../compiler/world/regional';

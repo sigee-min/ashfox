@@ -466,6 +466,7 @@ const emitRoomMounts = (
       );
     if (m.at_16[1] / SUBVOXEL_UNITS_PER_BLOCK >= maxY) continue;
     out.push({
+      occurrence: room.lightScope + ':' + m.id,
       assetKey: m.asset_alias,
       translation: [
         m.at_16[0] / SUBVOXEL_UNITS_PER_BLOCK - hw,
@@ -507,7 +508,12 @@ export const emitInteriorBakedMeshes = (
     };
     for (const box of room.ir.boxes) {
       const layer = box.layer as StructureBakedBatch['layer'];
-      emitBoxQuads(batches.get(layer, box.tile_id), box, roomCtx);
+      const batch = batches.get(layer, box.tile_id);
+      const start = batch.indices.length / 6;
+      emitBoxQuads(batch, box, roomCtx);
+      if (layer === 'emissive')
+        for (let q = start; q < batch.indices.length / 6; q++)
+          (batch.owners ??= {})[q] = room.lightScope + ':' + box.id;
     }
     emitRoomMounts(room, customModels, hw, hd, maxY, extraInstances);
   }

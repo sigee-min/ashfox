@@ -77,7 +77,18 @@ export interface GltfAccessor {
   max?: number[];
 }
 
+/** Compiler-only provenance. Symbol keys cannot become glTF properties. */
+export const TRIANGLE_OWNERS = Symbol('triangleOwners');
+export interface FaceOwner {
+  readonly key: string;
+  readonly emits: boolean;
+  readonly exclude: boolean;
+  readonly joints?: readonly number[];
+}
+export type TriangleOwners = (FaceOwner | undefined)[];
+
 export interface GltfPrimitive {
+  [TRIANGLE_OWNERS]?: TriangleOwners;
   attributes: {
     POSITION: number;
     NORMAL?: number;
@@ -322,10 +333,12 @@ export interface GltfPrimitiveData {
   joints?: ArrayLike<number>;
   material?: number;
   indices: ArrayLike<number>;
+  owner?: FaceOwner;
   sourceNodeId?: string;
 }
 
 export interface GltfBuildOptions {
+  readonly owners?: ReadonlyMap<string, FaceOwner>;
   readonly preservePartNodes?: boolean;
   readonly deferVertexCache?: boolean;
   resolvedTextures?: ReadonlyMap<AssetId, ResolvedBlob>;

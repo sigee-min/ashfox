@@ -29,6 +29,8 @@ import {
 } from './material/textures';
 import { compressGltfWithMeshopt, waitForMeshoptEncoder } from './mesh/meshopt';
 
+import { modelOwners, packedTargets } from './ownership';
+
 const exportMetadata = (options: GltfResolvedExportOptions): GltfExportMetadata => {
   const product = options.compiledModel;
   if (product === undefined) return options;
@@ -64,7 +66,12 @@ export const exportValidatedGltf = async (
   await waitForMeshoptEncoder();
   const deferVertexCache = true;
   const resolvedTextures = await resolveGltfTextures(validatedDocument, options.resolveBlob);
+  const bindings =
+    options.regionalTargets && options.compiledModel
+      ? modelOwners(options.compiledModel)
+      : undefined;
   const plain = buildGltf(validatedDocument, {
+    owners: bindings?.owners,
     resolvedTextures,
     preservePartNodes: options.preservePartNodes,
     deferVertexCache,
@@ -94,6 +101,15 @@ export const exportValidatedGltf = async (
     options.requiredClips?.length ? { requiredClips: options.requiredClips } : undefined,
   );
   const compiled = await compressGltfWithMeshopt(withHooks);
+  if (bindings) {
+    const targets = packedTargets(compiled.document, 'exterior', bindings.keys);
+    for (const owner of bindings.owners.values()) {
+      const t = targets.find((t) => t.key === owner.key)!;
+      if ((owner.emits && !t.faces.length) || (owner.exclude && !t.exclude.length))
+        throw new Error(validatedDocument.name + ' missing emitter geometry ' + t.key);
+    }
+    options.regionalTargets!.push(...targets);
+  }
   return createGltfBundle(
     validatedDocument,
     build,

@@ -5,6 +5,7 @@ import { clamp01 } from '@ashfox/internal-contracts';
 import type { UvRemapRect } from '../contract';
 
 export interface MeshBatchBuffers<Float = ArrayLike<number>, Index = Float> {
+  owners?: Record<number, string>;
   readonly positions: Float;
   readonly normals: Float;
   readonly uvs: Float;
@@ -28,6 +29,7 @@ export const createMeshBatchBuffers = (): DemotableBatch => ({
 });
 
 export const readableMeshBatch = (batch: DemotableBatch): ReadableMeshBatch => ({
+  owners: batch.owners,
   positions: batch.positions.subarray(),
   normals: batch.normals.subarray(),
   uvs: batch.uvs.subarray(),
@@ -42,6 +44,7 @@ export const finalizeMeshBatchBuffers = (batch: DemotableBatch, originY = 0) => 
     for (let i = 1; i < positions.length; i += 3) positions[i] = positions[i]! + originY;
   }
   return {
+    ...(batch.owners ? { owners: batch.owners } : {}),
     positions,
     normals: batch.normals.toArray(),
     uvs: batch.uvs.toArray(),
@@ -155,6 +158,8 @@ export const appendPackedBatch = (
   dst.uvs.ensure(src.uvs.length);
   for (let i = 0; i < src.uvs.length; i += 2)
     pushRemappedUv(dst.uvs, src.uvs[i]!, src.uvs[i + 1]!, rect);
+  for (const [q, id] of Object.entries(src.owners ?? {}))
+    (dst.owners ??= {})[base / 4 + Number(q)] = id;
   dst.indices.pushOffset(src.indices, base);
 };
 
@@ -205,6 +210,9 @@ const pushSubdividedGrid = <T extends { readonly count: number }>(
   dst.colors.ensure(cells * 12);
   dst.uvs.ensure(cells * 8);
   dst.indices.ensure(cells * 6);
+  const owner = src.owners?.[idxStart / 6];
+  if (owner)
+    for (let i = 0; i < cells; i++) (dst.owners ??= {})[dst.indices.length / 6 + i] = owner;
   for (let ib = 0; ib < plan.beta.count; ib += 1) {
     const [b0, b1, lb0, lb1] = segment(plan.beta, ib);
     for (let ia = 0; ia < plan.alpha.count; ia += 1) {
@@ -267,6 +275,8 @@ const pushUnitDemotedQuad = (
     const v = clamp01(src.uvs[uOff + k + 1]! - tileV);
     pushRemappedUv(dst.uvs, u, v, rect);
   }
+  const owner = src.owners?.[q];
+  if (owner) (dst.owners ??= {})[dst.indices.length / 6] = owner;
   dst.indices.push6(
     outBase + src.indices[idxStart]! - vBase,
     outBase + src.indices[idxStart + 1]! - vBase,

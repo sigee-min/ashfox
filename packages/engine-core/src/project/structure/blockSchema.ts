@@ -32,6 +32,7 @@ export const blockSchemas = {
       trim: flag('Use the surrounding trim surface.'),
       role: opt(enm(['top', 'bottom', 'side', 'front']), 'Face material override.'),
       layer: opt(layer, 'Render pass.'),
+      exclude: flag('Exclude this box from its own point light shadow.'),
       skip_mask: def(num(0, 63, 'none', true), 0, 'Hidden faces.'),
     },
     { name: 'foot' },

@@ -5,7 +5,7 @@ import { currentOf } from '../../../asset-build/src/bundle/regional/publish';
 import { buildRegionalWorld } from '../../../asset-build/src/node/regionalBuild';
 import { readSnapshot } from '../../../asset-build/src/node/snapshot';
 import * as spec from '../../../library/sdk/spec/regionalIndex';
-import { parseGlb } from '../support/glb';
+import { decodePrimitive, parseGlb } from '../support/glb';
 import { withDelivery } from './regionalfaces';
 import { placementsOf } from './regionaldelivery';
 
@@ -86,6 +86,24 @@ export const workspace = (check: 'inputs' | 'files') =>
       }
     }
     const lamp = header.archetypes.find((a) => a.id === 'kit.lamp')!;
+    const [member] = lamp.lights![0]!.members;
+    const target = lamp.targets![member!.target]!;
+    assert.equal(target.key, member!.id);
+    const elements = (ranges: readonly spec.EmitterRange[]) => ranges.reduce((n, r) => n + r[3], 0);
+    assert.equal(elements(target.faces), 36);
+    const { doc, bin } = parseGlb(read(lamp.files[0]!.path));
+    const [mesh, part, firstIndex, count] = target.faces[0]!;
+    const globe = decodePrimitive(
+      doc,
+      bin,
+      doc.nodes.find((n) => n.mesh === mesh)!,
+      part,
+    );
+    const ys = globe.indices
+      .slice(firstIndex, firstIndex + count)
+      .map((i) => Math.round(globe.positions[3 * i + 1]! * 16));
+    assert.deepEqual([...new Set(ys)].sort(), [59, 66]);
+    assert.ok(elements(target.exclude) > elements(target.faces));
     assert.ok(header.arrays.archetype && lamp.batch?.surfaces.length && !lamp.maps);
     for (const { page } of lamp.batch.surfaces) assert.ok(header.propPages?.[page]);
     // Every placed tree is drawn by an archetype that still has its leaves.
@@ -130,4 +148,39 @@ export const workspace = (check: 'inputs' | 'files') =>
     setImmediate(() => cancel.abort());
     await assert.rejects(build(cancel.signal), { code: 'build.cancelled' });
     unmoved('a cancelled build');
+    const lampText = readFileSync(require.resolve(std), 'utf8');
+    const second = 'anchor second : std.toggle_light { at = (0u, 0u, 0u); } ';
+    for (const [source, reason] of [
+      [lampText.replace('anchor glow', second + 'anchor glow'), /ambiguous luminous parts/],
+      [lampText.replace('lamp/root/globe', 'lamp/root/renamed'), /invalid emitter part/],
+      [lampText.replace('lamp/root/globe', 'lamp/root/globe lamp/root/globe'), /repeats a part/],
+    ] as const) {
+      write('a/lamp.ashfox', source);
+      await assert.rejects(build(), reason);
+    }
+    const twin = lampText
+      .replace('exclude =', 'emits = "lamp/root/globe"; exclude =')
+      .replace(
+        'anchor glow',
+        'anchor peer : std.toggle_light { at = (0u, 62.5u, 0u); emits = "lamp/root/peer"; } anchor glow',
+      )
+      .replace(
+        'cube globe{',
+        `cube peer{at=(7u,59u,-2u);size=(4u,7u,4u);surface=glow.lens;}
+        cube decor{at=(-11u,59u,-2u);size=(4u,7u,4u);surface=glow.lens;} cube globe{`,
+      );
+    write('a/lamp.ashfox', twin);
+    const { directory } = await build();
+    const text = readFileSync(join(directory, spec.REGIONAL_INDEX_FILE), 'utf8');
+    const pair = spec.readRegionalIndex(text).header.archetypes.find((a) => a.id === 'kit.lamp')!;
+    const faces = pair.lights!.map(({ id, members }) => [
+      id,
+      elements(pair.targets![members[0]!.target]!.faces),
+    ]);
+    assert.deepEqual(faces, [
+      ['glow', 36],
+      ['peer', 36],
+    ]);
+    write('a/lamp.ashfox', twin.replace('lamp/root/peer', 'lamp/root/globe'));
+    await assert.rejects(build(), /conflicting emitter part/);
   });

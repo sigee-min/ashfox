@@ -54,10 +54,10 @@ module lighting {
       { from = (4.5,0,4.5); to = (11.5,1,11.5); surface = iron_flue; layer = opaque; },
       { from = (4.5,7,4.5); to = (11.5,8.5,11.5); surface = iron_flue; layer = opaque; },
       { from = (6,8.5,6); to = (10,10,10); surface = iron_flue; layer = opaque; skip_mask = 32; },
-      { from = (4.5,1,4.5); to = (5.5,7,5.5); surface = iron_flue; layer = opaque; skip_mask = 48; },
-      { from = (10.5,1,4.5); to = (11.5,7,5.5); surface = iron_flue; layer = opaque; skip_mask = 48; },
-      { from = (4.5,1,10.5); to = (5.5,7,11.5); surface = iron_flue; layer = opaque; skip_mask = 48; },
-      { from = (10.5,1,10.5); to = (11.5,7,11.5); surface = iron_flue; layer = opaque; skip_mask = 48; }
+      { from = (4.5,1,4.5); to = (5.5,7,5.5); surface = iron_flue; layer = opaque; exclude = true; skip_mask = 48; },
+      { from = (10.5,1,4.5); to = (11.5,7,5.5); surface = iron_flue; layer = opaque; exclude = true; skip_mask = 48; },
+      { from = (4.5,1,10.5); to = (5.5,7,11.5); surface = iron_flue; layer = opaque; exclude = true; skip_mask = 48; },
+      { from = (10.5,1,10.5); to = (11.5,7,11.5); surface = iron_flue; layer = opaque; exclude = true; skip_mask = 48; }
     ];
     alternate = hanging;
     alternate_boxes = [
@@ -65,10 +65,10 @@ module lighting {
       { from = (4.5,2,4.5); to = (11.5,3,11.5); surface = iron_flue; layer = opaque; },
       { from = (4.5,9,4.5); to = (11.5,10.5,11.5); surface = iron_flue; layer = opaque; },
       { from = (6,10.5,6); to = (10,12,10); surface = iron_flue; layer = opaque; skip_mask = 32; },
-      { from = (4.5,3,4.5); to = (5.5,9,5.5); surface = iron_flue; layer = opaque; skip_mask = 48; },
-      { from = (10.5,3,4.5); to = (11.5,9,5.5); surface = iron_flue; layer = opaque; skip_mask = 48; },
-      { from = (4.5,3,10.5); to = (5.5,9,11.5); surface = iron_flue; layer = opaque; skip_mask = 48; },
-      { from = (10.5,3,10.5); to = (11.5,9,11.5); surface = iron_flue; layer = opaque; skip_mask = 48; },
+      { from = (4.5,3,4.5); to = (5.5,9,5.5); surface = iron_flue; layer = opaque; exclude = true; skip_mask = 48; },
+      { from = (10.5,3,4.5); to = (11.5,9,5.5); surface = iron_flue; layer = opaque; exclude = true; skip_mask = 48; },
+      { from = (4.5,3,10.5); to = (5.5,9,11.5); surface = iron_flue; layer = opaque; exclude = true; skip_mask = 48; },
+      { from = (10.5,3,10.5); to = (11.5,9,11.5); surface = iron_flue; layer = opaque; exclude = true; skip_mask = 48; },
       { from = (7.25,12,7.25); to = (8.75,16,8.75); surface = iron_flue; layer = opaque; skip_mask = 32; }
     ];
   }
@@ -86,10 +86,10 @@ module lighting {
       { from = (4.5,0,4.5); to = (11.5,1,11.5); surface = iron_flue; layer = opaque; },
       { from = (4.5,7,4.5); to = (11.5,8.5,11.5); surface = iron_flue; layer = opaque; },
       { from = (6,8.5,6); to = (10,10,10); surface = iron_flue; layer = opaque; skip_mask = 32; },
-      { from = (4.5,1,4.5); to = (5.5,7,5.5); surface = iron_flue; layer = opaque; skip_mask = 48; },
-      { from = (10.5,1,4.5); to = (11.5,7,5.5); surface = iron_flue; layer = opaque; skip_mask = 48; },
-      { from = (4.5,1,10.5); to = (5.5,7,11.5); surface = iron_flue; layer = opaque; skip_mask = 48; },
-      { from = (10.5,1,10.5); to = (11.5,7,11.5); surface = iron_flue; layer = opaque; skip_mask = 48; }
+      { from = (4.5,1,4.5); to = (5.5,7,5.5); surface = iron_flue; layer = opaque; exclude = true; skip_mask = 48; },
+      { from = (10.5,1,4.5); to = (11.5,7,5.5); surface = iron_flue; layer = opaque; exclude = true; skip_mask = 48; },
+      { from = (4.5,1,10.5); to = (5.5,7,11.5); surface = iron_flue; layer = opaque; exclude = true; skip_mask = 48; },
+      { from = (10.5,1,10.5); to = (11.5,7,11.5); surface = iron_flue; layer = opaque; exclude = true; skip_mask = 48; }
     ];
     alternate = hanging;
     alternate_boxes = [
@@ -97,10 +97,10 @@ module lighting {
       { from = (4.5,2,4.5); to = (11.5,3,11.5); surface = iron_flue; layer = opaque; },
       { from = (4.5,9,4.5); to = (11.5,10.5,11.5); surface = iron_flue; layer = opaque; },
       { from = (6,10.5,6); to = (10,12,10); surface = iron_flue; layer = opaque; skip_mask = 32; },
-      { from = (4.5,3,4.5); to = (5.5,9,5.5); surface = iron_flue; layer = opaque; skip_mask = 48; },
-      { from = (10.5,3,4.5); to = (11.5,9,5.5); surface = iron_flue; layer = opaque; skip_mask = 48; },
-      { from = (4.5,3,10.5); to = (5.5,9,11.5); surface = iron_flue; layer = opaque; skip_mask = 48; },
-      { from = (10.5,3,10.5); to = (11.5,9,11.5); surface = iron_flue; layer = opaque; skip_mask = 48; },
+      { from = (4.5,3,4.5); to = (5.5,9,5.5); surface = iron_flue; layer = opaque; exclude = true; skip_mask = 48; },
+      { from = (10.5,3,4.5); to = (11.5,9,5.5); surface = iron_flue; layer = opaque; exclude = true; skip_mask = 48; },
+      { from = (4.5,3,10.5); to = (5.5,9,11.5); surface = iron_flue; layer = opaque; exclude = true; skip_mask = 48; },
+      { from = (10.5,3,10.5); to = (11.5,9,11.5); surface = iron_flue; layer = opaque; exclude = true; skip_mask = 48; },
       { from = (7.25,12,7.25); to = (8.75,16,8.75); surface = iron_flue; layer = opaque; skip_mask = 32; }
     ];
   }
