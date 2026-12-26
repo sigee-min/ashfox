@@ -1,6 +1,6 @@
 import { evaluateSpriteQuality, type SpriteAuditReport } from './evaluate';
 import type { SpriteProduct } from '../../compiler/sprite/contract';
-import { blendPixelOver, createCanonicalRaster } from '../../compiler/sprite/raster';
+import { createCanonicalRaster } from '../../compiler/sprite/raster';
 import { relativeLuminance } from '../../textures/oklch';
 import {
   drawBadgeRgba,
@@ -46,19 +46,6 @@ const diagnosticPixel = (
   return [v, v, v, 255];
 };
 
-const blendColorPixel = (
-  buf: Uint8Array,
-  di: number,
-  src: Uint8Array,
-  i: number,
-  pixel: Float32Array,
-): void => {
-  // Use the sprite compiler's source-over rule with a reusable one-pixel buffer.
-  for (let c = 0; c < 4; c += 1) pixel[c] = buf[di + c]!;
-  blendPixelOver(pixel, 0, src[i]!, src[i + 1]!, src[i + 2]!, src[i + 3]! / 255);
-  for (let c = 0; c < 4; c += 1) buf[di + c] = Math.round(pixel[c]!);
-};
-
 const blitScaled = (
   buf: Uint8Array,
   src: Uint8Array,
@@ -69,16 +56,20 @@ const blitScaled = (
   targetSize: number,
   mode: 'color' | 'silhouette' | 'luma',
 ): void => {
-  const pixel = new Float32Array(4);
-  for (let py = 0; py < targetSize; py += 1) {
-    const sy = Math.min(sh - 1, Math.floor((py * sh) / targetSize));
-    for (let px = 0; px < targetSize; px += 1) {
-      const sx = Math.min(sw - 1, Math.floor((px * sw) / targetSize));
+  const scale = targetSize / Math.max(sw, sh);
+  const tw = Math.max(1, Math.round(sw * scale)),
+    th = Math.max(1, Math.round(sh * scale));
+  dx += Math.floor((targetSize - tw) / 2);
+  dy += Math.floor((targetSize - th) / 2);
+  for (let py = 0; py < th; py += 1) {
+    const sy = Math.min(sh - 1, Math.floor((py * sh) / th));
+    for (let px = 0; px < tw; px += 1) {
+      const sx = Math.min(sw - 1, Math.floor((px * sw) / tw));
       const i = (sy * sw + sx) * 4;
       if (src[i + 3] === 0) continue;
       const di = ((dy + py) * SHEET_SIZE + (dx + px)) * 4;
       if (mode === 'color') {
-        blendColorPixel(buf, di, src, i, pixel);
+        buf.set(src.subarray(i, i + 4), di);
       } else {
         buf.set(diagnosticPixel(src[i]!, src[i + 1]!, src[i + 2]!, mode), di);
       }
@@ -89,12 +80,13 @@ const blitScaled = (
 const extractUniqueSwatches = (src: Uint8Array, count: number): readonly RgbaColor[] => {
   const seen = new Map<number, RgbaColor>();
   for (let i = 0; i < count; i += 1) {
-    if (src[i * 4 + 3]! < 180) continue;
+    const a = src[i * 4 + 3]!;
+    if (!a) continue;
     const r = src[i * 4]!;
     const g = src[i * 4 + 1]!;
     const b = src[i * 4 + 2]!;
-    const key = ((r >> 4) << 8) | ((g >> 4) << 4) | (b >> 4);
-    if (!seen.has(key)) seen.set(key, [r, g, b, 255]);
+    const key = ((r << 16) | (g << 8) | b) * 256 + a;
+    if (!seen.has(key)) seen.set(key, [r, g, b, a]);
   }
   return [...seen.values()].sort(
     (a, b) => a[0] * 299 + a[1] * 587 + a[2] * 114 - (b[0] * 299 + b[1] * 587 + b[2] * 114),
@@ -138,7 +130,13 @@ const drawSwatchesAndScore = (
     buf,
     SHEET_SIZE,
     SHEET_SIZE,
-    `${w}X${h} ${audit.profile}`,
+    audit.diagnostics.length
+      ? audit.diagnostics[0]!.reason.toUpperCase() +
+          ' ' +
+          audit.diagnostics[0]!.x +
+          ',' +
+          audit.diagnostics[0]!.y
+      : `${w}X${h} ${audit.profile}`,
     PANEL_SIZE + 20,
     PANEL_SIZE + 216,
     [190, 200, 215, 255],
@@ -161,7 +159,7 @@ const drawItemPanels = (
   blitScaled(buf, src, w, h, 10, PANEL_SIZE - 54, 48, 'color');
   blitScaled(buf, src, w, h, PANEL_SIZE + ox1, oy1, box, 'silhouette');
   blitScaled(buf, src, w, h, ox1, PANEL_SIZE + oy1, box, 'luma');
-  drawSwatchesAndScore(buf, src, w, h, audit, `SCORE ${audit.score} ${audit.grade.toUpperCase()}`);
+  drawSwatchesAndScore(buf, src, w, h, audit, `COLORS ${audit.colors}/${audit.budget}`);
 };
 
 const drawTilePanels = (
@@ -192,13 +190,13 @@ const drawTilePanels = (
       );
     }
   }
-  drawSwatchesAndScore(buf, src, w, h, audit, `TILE ${audit.score} ${audit.grade.toUpperCase()}`);
+  drawSwatchesAndScore(buf, src, w, h, audit, `COLORS ${audit.colors}/${audit.budget}`);
 };
 
 export const encodeRgbaBufferPng = (buf: Uint8Array, width: number, height: number): Uint8Array =>
   encodeCanonicalPng(createCanonicalRaster(width, height, buf));
 
-/** Pure-CPU 4-panel 512x512 inspection sheet for Sprite v3 items and seamless tiles. */
+/** Pure-CPU 4-panel 512x512 inspection sheet for indexed items and seamless tiles. */
 export function spriteInspectSheetPng(
   sprite: SpriteSheetInput,
   audit: SpriteAuditReport,
@@ -222,7 +220,7 @@ export function spriteInspectSheetPng(
     drawBadgeRgba(buf, SHEET_SIZE, SHEET_SIZE, PANEL_SIZE + 6, PANEL_SIZE + 6, 'PALETTE + AUDIT');
   } else {
     drawItemPanels(buf, src, w, h, report);
-    drawBadgeRgba(buf, SHEET_SIZE, SHEET_SIZE, 6, 6, `SDF ${w}X${h}`);
+    drawBadgeRgba(buf, SHEET_SIZE, SHEET_SIZE, 6, 6, `PIXEL ${w}X${h}`);
     drawBadgeRgba(buf, SHEET_SIZE, SHEET_SIZE, PANEL_SIZE + 6, 6, 'SILHOUETTE');
     drawBadgeRgba(buf, SHEET_SIZE, SHEET_SIZE, 6, PANEL_SIZE + 6, 'VALUE (LUMA)');
     drawBadgeRgba(buf, SHEET_SIZE, SHEET_SIZE, PANEL_SIZE + 6, PANEL_SIZE + 6, 'PALETTE + AUDIT');

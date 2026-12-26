@@ -117,10 +117,7 @@ Three.js 월드 지형에서 `balanced`, `high`, `ultra` 등급은 모서리 하
 | `ASHFOX_WATER_CAUSTICS_STRENGTH` | `water.causticsStrength` | `number in [0, 2]` |
 | `ASHFOX_WATER_GOD_RAY_STRENGTH` | `water.godRayStrength` | `number in [0, 2]` |
 | `ASHFOX_WATER_UNDERWATER_CLARITY` | `water.underwaterClarity` | `number in [0, 1]` |
-| `ASHFOX_AUDIT_MAX_BLOCK_COLORS` | `audit.maxBlockColors` | `integer in [2, 32]` |
-| `ASHFOX_AUDIT_MAX_CONFETTI_RATIO` | `audit.maxConfettiRatio` | `number in [0, 1]` |
-| `ASHFOX_AUDIT_MAX_GROUND_LUMINANCE_SPREAD` | `audit.maxGroundLuminanceSpread` | `number in [1, 5]` |
-| `ASHFOX_AUDIT_MAX_TILE_NOISE_RATE` | `audit.maxTileNoiseRate` | `number in [0, 1]` |
+| `ASHFOX_AUDIT_SPRITE_COLOR_LIMIT` | `audit.spriteColorLimit` | `integer in [1, 512]` |
 | `ASHFOX_WORLD_FLORA_DENSITY` | `world.floraDensity` | `number in [0, 2]` |
 
 `integer`는 정수, `number`는 수를 뜻하며 각 수치 범위는 양 끝값을 포함합니다.

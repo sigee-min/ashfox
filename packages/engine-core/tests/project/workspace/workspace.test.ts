@@ -465,7 +465,7 @@ const sel = (entryName = 'main', packageName = 'dragon') => ({ packageName, entr
   });
   const sWater = compileStruct(undefined, { water: { flowSpeed: 2 } });
   const sWorld = compileStruct(undefined, { world: { floraDensity: 0.2 } });
-  const sAudit = compileStruct(undefined, { audit: { maxConfettiRatio: 0 } });
+  const sAudit = compileStruct(undefined, { audit: { spriteColorLimit: 4 } });
   assert.deepEqual(sARepeat, sA);
   assert.deepEqual(sDefault, sA);
   assert.deepEqual(sFewEquiv, sFew);
@@ -521,7 +521,7 @@ preview gate { at = (20m, 20m, 20m); target = (0m, 8m, 0m); } }`,
     blocks: { maxColors: 6 },
     world: { floraDensity: DEFAULT_ASHFOX_SETTINGS.world.floraDensity },
   });
-  const wAudit = compileWet({ audit: { maxConfettiRatio: 0 } });
+  const wAudit = compileWet({ audit: { spriteColorLimit: 4 } });
   const wClarity = compileWet({ water: { clarity: 0.2 } });
   const wFlow = compileWet({ water: { flowSpeed: 2 } });
   const wColors = compileWet({ blocks: { maxColors: 4 } });

@@ -1,34 +1,37 @@
 ashfox 1
 module resource {
   export resource iron_ingot : material {
-    ramp { mode = auto; base = #8b98a6; preset = metal; }
+    ramp = [#102729, #375260, #6f8398, #b3bbc9, #e9ebf2];
   }
   export resource gold_ingot : material {
-    ramp { mode = auto; base = #e0a838; preset = warm; }
+    ramp = [#311f18, #72471f, #ab7d22, #d2bb6b, #f1edc6];
   }
   export resource copper_ore : material {
-    ramp { mode = auto; base = #c96f44; preset = warm; }
+    ramp = [#351c1f, #863f33, #c77147, #e5b28a, #f9e9d3];
   }
   export resource amethyst_gem : material {
-    ramp { mode = auto; base = #8a4ec4; preset = gem; }
+    ramp = [#232039, #5c4194, #a66bdf, #dca9fb, #f9e5ff];
   }
   export resource crystal_core : material {
-    ramp { mode = auto; base = #42c6dc; preset = gem; }
+    ramp = [#0f2821, #0c5f5c, #2398ab, #80c8e0, #d6effe];
   }
   export resource oak_plank : material {
-    ramp { mode = auto; base = #a67246; preset = wood; }
+    ramp = [#351d1c, #7e422b, #b37744, #d8b689, #f5ebd4];
   }
 
   export resource ingot_bar : mask {
     size = (96px, 64px);
-    polygon bar_shape {
-      points = [(8px, 38px), (26px, 16px), (80px, 16px), (88px, 38px), (72px, 54px), (16px, 54px)];
-      radius = 3px;
-    }
+    polygon bar { points = [(8px, 38px), (26px, 16px), (80px, 16px), (88px, 38px), (72px, 54px), (16px, 54px)]; }
+    polygon face { tone = 3; points = [(8px, 38px), (26px, 16px), (80px, 16px), (66px, 38px)]; }
+    polygon edge { tone = 4; points = [(8px, 38px), (66px, 38px), (80px, 16px), (69px, 41px), (10px, 41px)]; }
+    polygon end { tone = 1; points = [(66px, 38px), (80px, 16px), (88px, 38px), (72px, 54px)]; }
+    polygon shine { tone = 4; points = [(22px, 36px), (36px, 18px), (47px, 18px), (33px, 36px)]; }
   }
 
   export resource facet_spark : mask {
     size = (32px, 32px);
-    star glint { at = (16px, 16px); outer_r = 14px; inner_r = 3px; points = 4; }
+    polygon flash { points = [(15px, 2px), (17px, 2px), (20px, 12px), (30px, 15px), (30px, 17px), (20px, 20px), (17px, 30px), (15px, 30px), (12px, 20px), (2px, 17px), (2px, 15px), (12px, 12px)]; }
+    polygon flare { tone = 3; points = [(16px, 6px), (19px, 16px), (16px, 25px), (13px, 16px)]; }
+    rect heart { at = (14px, 14px); size = (4px, 4px); tone = 4; }
   }
 }

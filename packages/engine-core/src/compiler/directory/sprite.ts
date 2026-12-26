@@ -21,13 +21,6 @@ import { type SpriteModuleLookup, type SpriteWorkspaceCache } from './workspace'
 import { countNonEmptySourceLines, readUnit, type FilesByPath } from './units';
 
 const spriteRelative = assetImportResolver('sprite.resolve', SpriteInputError);
-const PATTERN_MAT_KEYS = [
-  'to_material',
-  'mortar_material',
-  'edge_material',
-  'crack_material',
-] as const;
-
 type SpriteLookupCache = Pick<SpriteWorkspaceCache, 'spriteLookups' | 'spriteSymbols'>;
 type SpriteDeclKind = 'masks' | 'materials' | 'finishes';
 
@@ -225,39 +218,33 @@ const buildRawSpriteDocument = (graph: SpriteGraph) => {
   const layers = (resolved.layers as readonly Record<string, unknown>[]).map((l) => {
     const next: Record<string, unknown> = { ...l };
     if ('material' in l) next.material = resolveSpriteRef(graph, entry, l.material, 'materials');
-    if ('pattern' in l && l.pattern && typeof l.pattern === 'object' && !Array.isArray(l.pattern)) {
-      const pat: Record<string, unknown> = { ...(l.pattern as Record<string, unknown>) };
-      for (const key of PATTERN_MAT_KEYS) {
-        if (key in pat) pat[key] = resolveSpriteRef(graph, entry, pat[key], 'materials');
-      }
-      next.pattern = copySourceSpans(l.pattern, pat);
-    }
-    const shade = l.shade as Readonly<Record<string, unknown>> | undefined;
-    if (shade && 'finish' in shade) {
-      const finish = resolveSpriteRef(graph, entry, shade.finish, 'finishes');
-      next.shade = copySourceSpans(shade, { ...shade, finish });
-    }
+    if ('finish' in l) next.finish = resolveSpriteRef(graph, entry, l.finish, 'finishes');
     if (l.op === 'part') next.mask = resolveSpriteRef(graph, entry, l.mask, 'masks');
-    return next;
+    return copySourceSpans(l, next);
   });
-  const masks: Record<string, unknown>[] = [];
-  const materials: Record<string, unknown>[] = [];
-  const finishes: Record<string, unknown>[] = [];
+  const selected = {
+    masks: new Set(layers.map((l) => l.mask)),
+    materials: new Set(layers.map((l) => l.material)),
+    finishes: new Set(layers.map((l) => l.finish)),
+  };
+  const resources: Record<SpriteDeclKind, Record<string, unknown>[]> = {
+    masks: [],
+    materials: [],
+    finishes: [],
+  };
   for (const p of graph.units.keys()) {
     const exp = graph.spriteLookups.get(p)!.exported;
-    for (const item of exp.masks) {
-      masks.push(resolveSpriteDesigns(graph, p, item) as Record<string, unknown>);
-    }
-    for (const item of exp.materials) {
-      materials.push(resolveSpriteDesigns(graph, p, item) as Record<string, unknown>);
-    }
-    for (const item of exp.finishes) {
-      finishes.push(resolveSpriteDesigns(graph, p, item) as Record<string, unknown>);
+    for (const kind of ['masks', 'materials', 'finishes'] as const) {
+      for (const item of exp[kind]) {
+        // Resolve references for module-wide import hygiene, but only materialize used resources.
+        const resolved = resolveSpriteDesigns(graph, p, item) as Record<string, unknown>;
+        if (selected[kind].has(item.id)) resources[kind].push(resolved);
+      }
     }
   }
   checkSpriteHygiene(graph);
   const item = { ...resolved, layers } as Record<string, unknown>;
-  return { masks, materials, finishes, item };
+  return { ...resources, item };
 };
 
 export const compileWorkspaceSprite = (

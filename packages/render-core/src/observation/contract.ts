@@ -30,7 +30,7 @@ export interface ViewOptions {
   readonly skeleton: boolean;
   readonly textures: boolean;
   readonly scale: number;
-  readonly stage: 'final' | 'silhouette' | 'shade' | 'grain' | WorldTimeStage;
+  readonly stage: 'final' | WorldTimeStage;
   readonly variant?: string;
   readonly texture?: string;
   readonly position?: readonly [number, number, number];

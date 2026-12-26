@@ -1,14 +1,7 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import {
-  bumpHexColor,
-  editSource,
-  readDevState,
-  replaceText,
-  waitForRevision,
-  withDevSession,
-} from './support/dev';
+import { readDevState, replaceText, waitForRevision, withDevSession } from './support/dev';
 import {
   exportSpec,
   pkgSpec,
@@ -32,7 +25,7 @@ const writeLoopWorkspace = (dir: string) => {
     files: {
       [spriteRel]: showcaseSource('sprites/seed_pouch.ashfox')
         .replace('sprite seed_pouch {', '$&\n  import "std/sprite/item/resource" as resource;')
-        .replace('material = tint_c;', 'material = resource.gold_ingot;'),
+        .replace('material = ink.brass;', 'material = resource.gold_ingot;'),
       [vfxRel]: showcaseSource('vfx/prismatic_ripple.ashfox')
         .replace('vfx prismatic_ripple {', '$&\n  import "std/vfx/element/arcane" as arcane;')
         .replace(/palette \{.*\}/, 'palette = arcane.RuneCyan;'),
@@ -73,7 +66,7 @@ void withTempDir('ashfox-devloop-', async (temp) => {
     assert.equal((await readDevState(session.url)).revision, revBeforeIgnore);
 
     const beforeSprite = session.stats().bundleCompiles;
-    editSource(files.sprite, bumpHexColor);
+    replaceText(files.sprite, 'tone = 2;', 'tone = 1;');
     state = await waitForRevision(
       session.url,
       state.revision,

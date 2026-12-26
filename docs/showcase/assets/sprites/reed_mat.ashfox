@@ -1,20 +1,91 @@
 ashfox 1
 sprite reed_mat {
-  export resource tint_a : material { ramp { mode = auto; base = #d9b86a; preset = wood; } }
-  export resource tint_b : material { ramp { mode = auto; base = #85552c; preset = wood; } }
-  export resource tint_c : material { ramp { mode = auto; base = #956737; preset = wood; } }
+  import "std/sprite/palette" as ink;
+  import "std/sprite/finish" as fx;
 
   profile = tile;
   canvas = (128px, 128px);
   preview inspect { sheet = inspect; }
 
-  fill ground {
-    material = tint_a;
-    pattern plank { height = 8px; joint = 2px; seed = 102; mortar_material = tint_b; }
-    grain clustered { amount = 1; seed = 227; }
-  }
-  pattern vein {
-    material = tint_c; alpha = 0.68;
-    pattern stripe { axis = diag_neg; period = 32px; width = 6px; }
-  }
+  fill base { material = ink.linen; tone = 1; outline = off; }
+  rect reed_0 { at = (0px, 1px); size = (128px, 6px); material = ink.linen; tone = 2; finish = fx.cloth; }
+  rect weave_0_0 { at = (4px, 0px); size = (8px, 8px); material = ink.mud; tone = 2; finish = fx.cloth; }
+  rect weave_0_1 { at = (36px, 0px); size = (8px, 8px); material = ink.mud; tone = 2; finish = fx.cloth; }
+  rect weave_0_2 { at = (68px, 0px); size = (8px, 8px); material = ink.mud; tone = 2; finish = fx.cloth; }
+  rect weave_0_3 { at = (100px, 0px); size = (8px, 8px); material = ink.mud; tone = 2; finish = fx.cloth; }
+  rect reed_1 { at = (0px, 9px); size = (128px, 6px); material = ink.linen; tone = 3; finish = fx.cloth; }
+  rect weave_1_0 { at = (20px, 8px); size = (8px, 8px); material = ink.mud; tone = 2; finish = fx.cloth; }
+  rect weave_1_1 { at = (52px, 8px); size = (8px, 8px); material = ink.mud; tone = 2; finish = fx.cloth; }
+  rect weave_1_2 { at = (84px, 8px); size = (8px, 8px); material = ink.mud; tone = 2; finish = fx.cloth; }
+  rect weave_1_3 { at = (116px, 8px); size = (8px, 8px); material = ink.mud; tone = 2; finish = fx.cloth; }
+  rect reed_2 { at = (0px, 17px); size = (128px, 6px); material = ink.linen; tone = 2; finish = fx.cloth; }
+  rect weave_2_0 { at = (4px, 16px); size = (8px, 8px); material = ink.mud; tone = 2; finish = fx.cloth; }
+  rect weave_2_1 { at = (36px, 16px); size = (8px, 8px); material = ink.mud; tone = 2; finish = fx.cloth; }
+  rect weave_2_2 { at = (68px, 16px); size = (8px, 8px); material = ink.mud; tone = 2; finish = fx.cloth; }
+  rect weave_2_3 { at = (100px, 16px); size = (8px, 8px); material = ink.mud; tone = 2; finish = fx.cloth; }
+  rect reed_3 { at = (0px, 25px); size = (128px, 6px); material = ink.linen; tone = 3; finish = fx.cloth; }
+  rect weave_3_0 { at = (20px, 24px); size = (8px, 8px); material = ink.mud; tone = 2; finish = fx.cloth; }
+  rect weave_3_1 { at = (52px, 24px); size = (8px, 8px); material = ink.mud; tone = 2; finish = fx.cloth; }
+  rect weave_3_2 { at = (84px, 24px); size = (8px, 8px); material = ink.mud; tone = 2; finish = fx.cloth; }
+  rect weave_3_3 { at = (116px, 24px); size = (8px, 8px); material = ink.mud; tone = 2; finish = fx.cloth; }
+  rect reed_4 { at = (0px, 33px); size = (128px, 6px); material = ink.linen; tone = 2; finish = fx.cloth; }
+  rect weave_4_0 { at = (4px, 32px); size = (8px, 8px); material = ink.mud; tone = 2; finish = fx.cloth; }
+  rect weave_4_1 { at = (36px, 32px); size = (8px, 8px); material = ink.mud; tone = 2; finish = fx.cloth; }
+  rect weave_4_2 { at = (68px, 32px); size = (8px, 8px); material = ink.mud; tone = 2; finish = fx.cloth; }
+  rect weave_4_3 { at = (100px, 32px); size = (8px, 8px); material = ink.mud; tone = 2; finish = fx.cloth; }
+  rect reed_5 { at = (0px, 41px); size = (128px, 6px); material = ink.linen; tone = 3; finish = fx.cloth; }
+  rect weave_5_0 { at = (20px, 40px); size = (8px, 8px); material = ink.mud; tone = 2; finish = fx.cloth; }
+  rect weave_5_1 { at = (52px, 40px); size = (8px, 8px); material = ink.mud; tone = 2; finish = fx.cloth; }
+  rect weave_5_2 { at = (84px, 40px); size = (8px, 8px); material = ink.mud; tone = 2; finish = fx.cloth; }
+  rect weave_5_3 { at = (116px, 40px); size = (8px, 8px); material = ink.mud; tone = 2; finish = fx.cloth; }
+  rect reed_6 { at = (0px, 49px); size = (128px, 6px); material = ink.linen; tone = 2; finish = fx.cloth; }
+  rect weave_6_0 { at = (4px, 48px); size = (8px, 8px); material = ink.mud; tone = 2; finish = fx.cloth; }
+  rect weave_6_1 { at = (36px, 48px); size = (8px, 8px); material = ink.mud; tone = 2; finish = fx.cloth; }
+  rect weave_6_2 { at = (68px, 48px); size = (8px, 8px); material = ink.mud; tone = 2; finish = fx.cloth; }
+  rect weave_6_3 { at = (100px, 48px); size = (8px, 8px); material = ink.mud; tone = 2; finish = fx.cloth; }
+  rect reed_7 { at = (0px, 57px); size = (128px, 6px); material = ink.linen; tone = 3; finish = fx.cloth; }
+  rect weave_7_0 { at = (20px, 56px); size = (8px, 8px); material = ink.mud; tone = 2; finish = fx.cloth; }
+  rect weave_7_1 { at = (52px, 56px); size = (8px, 8px); material = ink.mud; tone = 2; finish = fx.cloth; }
+  rect weave_7_2 { at = (84px, 56px); size = (8px, 8px); material = ink.mud; tone = 2; finish = fx.cloth; }
+  rect weave_7_3 { at = (116px, 56px); size = (8px, 8px); material = ink.mud; tone = 2; finish = fx.cloth; }
+  rect reed_8 { at = (0px, 65px); size = (128px, 6px); material = ink.linen; tone = 2; finish = fx.cloth; }
+  rect weave_8_0 { at = (4px, 64px); size = (8px, 8px); material = ink.mud; tone = 2; finish = fx.cloth; }
+  rect weave_8_1 { at = (36px, 64px); size = (8px, 8px); material = ink.mud; tone = 2; finish = fx.cloth; }
+  rect weave_8_2 { at = (68px, 64px); size = (8px, 8px); material = ink.mud; tone = 2; finish = fx.cloth; }
+  rect weave_8_3 { at = (100px, 64px); size = (8px, 8px); material = ink.mud; tone = 2; finish = fx.cloth; }
+  rect reed_9 { at = (0px, 73px); size = (128px, 6px); material = ink.linen; tone = 3; finish = fx.cloth; }
+  rect weave_9_0 { at = (20px, 72px); size = (8px, 8px); material = ink.mud; tone = 2; finish = fx.cloth; }
+  rect weave_9_1 { at = (52px, 72px); size = (8px, 8px); material = ink.mud; tone = 2; finish = fx.cloth; }
+  rect weave_9_2 { at = (84px, 72px); size = (8px, 8px); material = ink.mud; tone = 2; finish = fx.cloth; }
+  rect weave_9_3 { at = (116px, 72px); size = (8px, 8px); material = ink.mud; tone = 2; finish = fx.cloth; }
+  rect reed_10 { at = (0px, 81px); size = (128px, 6px); material = ink.linen; tone = 2; finish = fx.cloth; }
+  rect weave_10_0 { at = (4px, 80px); size = (8px, 8px); material = ink.mud; tone = 2; finish = fx.cloth; }
+  rect weave_10_1 { at = (36px, 80px); size = (8px, 8px); material = ink.mud; tone = 2; finish = fx.cloth; }
+  rect weave_10_2 { at = (68px, 80px); size = (8px, 8px); material = ink.mud; tone = 2; finish = fx.cloth; }
+  rect weave_10_3 { at = (100px, 80px); size = (8px, 8px); material = ink.mud; tone = 2; finish = fx.cloth; }
+  rect reed_11 { at = (0px, 89px); size = (128px, 6px); material = ink.linen; tone = 3; finish = fx.cloth; }
+  rect weave_11_0 { at = (20px, 88px); size = (8px, 8px); material = ink.mud; tone = 2; finish = fx.cloth; }
+  rect weave_11_1 { at = (52px, 88px); size = (8px, 8px); material = ink.mud; tone = 2; finish = fx.cloth; }
+  rect weave_11_2 { at = (84px, 88px); size = (8px, 8px); material = ink.mud; tone = 2; finish = fx.cloth; }
+  rect weave_11_3 { at = (116px, 88px); size = (8px, 8px); material = ink.mud; tone = 2; finish = fx.cloth; }
+  rect reed_12 { at = (0px, 97px); size = (128px, 6px); material = ink.linen; tone = 2; finish = fx.cloth; }
+  rect weave_12_0 { at = (4px, 96px); size = (8px, 8px); material = ink.mud; tone = 2; finish = fx.cloth; }
+  rect weave_12_1 { at = (36px, 96px); size = (8px, 8px); material = ink.mud; tone = 2; finish = fx.cloth; }
+  rect weave_12_2 { at = (68px, 96px); size = (8px, 8px); material = ink.mud; tone = 2; finish = fx.cloth; }
+  rect weave_12_3 { at = (100px, 96px); size = (8px, 8px); material = ink.mud; tone = 2; finish = fx.cloth; }
+  rect reed_13 { at = (0px, 105px); size = (128px, 6px); material = ink.linen; tone = 3; finish = fx.cloth; }
+  rect weave_13_0 { at = (20px, 104px); size = (8px, 8px); material = ink.mud; tone = 2; finish = fx.cloth; }
+  rect weave_13_1 { at = (52px, 104px); size = (8px, 8px); material = ink.mud; tone = 2; finish = fx.cloth; }
+  rect weave_13_2 { at = (84px, 104px); size = (8px, 8px); material = ink.mud; tone = 2; finish = fx.cloth; }
+  rect weave_13_3 { at = (116px, 104px); size = (8px, 8px); material = ink.mud; tone = 2; finish = fx.cloth; }
+  rect reed_14 { at = (0px, 113px); size = (128px, 6px); material = ink.linen; tone = 2; finish = fx.cloth; }
+  rect weave_14_0 { at = (4px, 112px); size = (8px, 8px); material = ink.mud; tone = 2; finish = fx.cloth; }
+  rect weave_14_1 { at = (36px, 112px); size = (8px, 8px); material = ink.mud; tone = 2; finish = fx.cloth; }
+  rect weave_14_2 { at = (68px, 112px); size = (8px, 8px); material = ink.mud; tone = 2; finish = fx.cloth; }
+  rect weave_14_3 { at = (100px, 112px); size = (8px, 8px); material = ink.mud; tone = 2; finish = fx.cloth; }
+  rect reed_15 { at = (0px, 121px); size = (128px, 6px); material = ink.linen; tone = 3; finish = fx.cloth; }
+  rect weave_15_0 { at = (20px, 120px); size = (8px, 8px); material = ink.mud; tone = 2; finish = fx.cloth; }
+  rect weave_15_1 { at = (52px, 120px); size = (8px, 8px); material = ink.mud; tone = 2; finish = fx.cloth; }
+  rect weave_15_2 { at = (84px, 120px); size = (8px, 8px); material = ink.mud; tone = 2; finish = fx.cloth; }
+  rect weave_15_3 { at = (116px, 120px); size = (8px, 8px); material = ink.mud; tone = 2; finish = fx.cloth; }
 }

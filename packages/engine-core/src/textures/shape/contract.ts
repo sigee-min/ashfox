@@ -96,19 +96,6 @@ export type ShapeSpec =
       readonly index?: number;
     };
 
-interface MaskShapeEntry {
-  readonly shape: ShapeSpec;
-  readonly mode: 'add' | 'subtract';
-}
-
-export interface SpriteMask {
-  readonly id: string;
-  readonly width: number;
-  readonly height: number;
-  readonly shapes: readonly MaskShapeEntry[];
-  readonly mirror: MirrorMode;
-}
-
 export interface MaskPrimitive {
   readonly id: string;
   readonly shape: ShapeSpec;

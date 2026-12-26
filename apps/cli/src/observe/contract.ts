@@ -49,13 +49,13 @@ type SpritePrepared =
   | {
       readonly kind: 'evidence';
       readonly receipt: SpriteProduct['receipt'];
-      readonly evidence: SpriteProduct['evidence'];
+
       readonly audit: SpriteAudit;
     }
   | { readonly kind: 'dev'; readonly png: Uint8Array; readonly audit: SpriteAudit }
   | {
       readonly kind: 'stage';
-      readonly stage: 'final' | keyof SpriteProduct['stages'];
+      readonly stage: 'final';
       readonly png: Uint8Array;
     }
   | {

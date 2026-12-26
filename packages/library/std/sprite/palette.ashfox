@@ -1,0 +1,11 @@
+ashfox 1
+module palette {
+  export resource brass : material { ramp = [#291c32, #844033, #d88938, #f4bd54, #fff1b2]; }
+  export resource leaf : material { ramp = [#1c2532, #294a3c, #51844a, #9bc45c, #f2ed9b]; }
+  export resource linen : material { ramp = [#301e30, #75423a, #bd8150, #e7b87b, #fff0bd]; }
+  export resource mud : material { ramp = [#211729, #493038, #81554b, #b57d5c, #edc784]; }
+  export resource plum : material { ramp = [#211729, #432035, #733446, #a55755, #ee9d70]; }
+  export resource rose : material { ramp = [#24162b, #692c44, #b74d53, #f38361, #ffd6a1]; }
+  export resource steel : material { ramp = [#16162a, #32324d, #50587b, #91a7bc, #e4eee2]; }
+  export resource teal : material { ramp = [#162138, #20475a, #297a80, #52b9aa, #b3f1d5]; }
+}

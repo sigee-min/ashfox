@@ -2,7 +2,7 @@ import { diagnosticDetails } from '@ashfox/internal-contracts';
 import {
   isDeliveryPath,
   SPRITE_PROFILES,
-  SPRITE_SIZES,
+  SPRITE_CANVAS_MAX,
   validateDirectoryCueLinks,
   type DirectoryWorkspace,
   type WorkspaceCueModelTarget,
@@ -221,19 +221,18 @@ const verifyWorldMetadata = (value: unknown): MetadataByKind['world'] => {
   return {};
 };
 
+const isSpriteAxis = (value: unknown): value is number =>
+  cacheShape.count(value) && value > 0 && value <= SPRITE_CANVAS_MAX;
+
 const verifySpriteMetadata = (value: unknown): MetadataByKind['sprite'] => {
   const r = record(value, ['width', 'height', 'profile']);
-  if (!cacheShape.number(r.width) || !SPRITE_SIZES.has(r.width) || r.width !== r.height) {
+  if (!isSpriteAxis(r.width) || !isSpriteAxis(r.height)) {
     return fail('Invalid sprite dimensions');
   }
   if (!isSpriteProfile(r.profile)) {
     return fail('Invalid sprite profile');
   }
-  return {
-    width: r.width,
-    height: r.width,
-    profile: r.profile,
-  };
+  return { width: r.width, height: r.height, profile: r.profile };
 };
 
 const verifySoundMetadata = (value: unknown): MetadataByKind['sound'] => {

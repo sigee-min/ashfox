@@ -1,37 +1,45 @@
 ashfox 1
 module potion {
   export resource bottle_glass : material {
-    ramp { mode = auto; base = #689dc2; preset = gem; }
+    ramp = [#0e2727, #205869, #5289af, #a0bedf, #e3ecfd];
   }
   export resource cork_wood : material {
-    ramp { mode = auto; base = #b8814d; preset = wood; }
+    ramp = [#341d1b, #7c4229, #b27842, #d7b787, #f4ebd3];
   }
   export resource health_ruby : material {
-    ramp { mode = auto; base = #db3269; preset = emissive; }
+    ramp = [#341b2e, #8b3862, #e8608d, #ffa6b9, #ffe5e7];
   }
   export resource mana_azure : material {
-    ramp { mode = auto; base = #3984d8; preset = emissive; }
+    ramp = [#102629, #205673, #4888d0, #98bdfd, #e5ebff];
   }
   export resource stamina_amber : material {
-    ramp { mode = auto; base = #eb9828; preset = emissive; }
+    ramp = [#331e1a, #774524, #b3792a, #dcb86a, #f4ecc4];
   }
   export resource elixir_emerald : material {
-    ramp { mode = auto; base = #48ba6d; preset = emissive; }
+    ramp = [#12280f, #11641d, #299f50, #7bcfa0, #d1f4e5];
   }
   export resource silver_collar : material {
-    ramp { mode = auto; base = #b8c4d4; preset = metal; }
+    ramp = [#11262a, #3a5160, #738297, #b4bac6, #eaebf1];
   }
 
   export resource flask_round : mask {
     size = (96px, 96px);
-    ellipse bulb { at = (48px, 60px); rx = 34px; ry = 32px; }
-    rect neck { at = (36px, 16px); size = (24px, 22px); radius = 4px; }
-    capsule lip { from = (32px, 16px); to = (64px, 16px); radius = 5px; }
+    disc globe { at = (14px, 24px); size = (68px, 68px); }
+    rect stem { at = (36px, 16px); size = (24px, 16px); }
+    rect collar { at = (30px, 10px); size = (36px, 10px); tone = 3; }
+    rect neck { at = (36px, 20px); size = (24px, 4px); tone = 1; }
+    rect reflection { at = (39px, 24px); size = (5px, 7px); tone = 3; }
+    disc liquid { at = (19px, 29px); size = (58px, 58px); tone = 1; }
+    polygon air { points = [(18px, 54px), (21px, 44px), (29px, 34px), (40px, 28px), (56px, 28px), (67px, 34px), (75px, 44px), (78px, 50px), (56px, 54px), (35px, 50px)]; tone = 2; }
+    polygon meniscus { points = [(19px, 52px), (35px, 49px), (56px, 53px), (76px, 49px), (77px, 52px), (56px, 57px), (35px, 53px), (19px, 56px)]; tone = 3; }
+    polygon streak { points = [(21px, 53px), (23px, 46px), (28px, 39px), (34px, 35px), (39px, 34px), (38px, 38px), (32px, 42px), (26px, 49px), (24px, 54px)]; tone = 4; }
+    disc glint { at = (23px, 63px); size = (5px, 5px); tone = 4; }
   }
 
   export resource droplet_core : mask {
     size = (32px, 32px);
-    polygon tip { points = [(16px, 2px), (24px, 17px), (8px, 17px)]; }
-    ellipse bead { at = (16px, 20px); rx = 9px; ry = 10px; }
+    polygon drop { points = [(16px, 2px), (25px, 19px), (24px, 25px), (19px, 30px), (13px, 30px), (8px, 25px), (7px, 19px)]; }
+    polygon light { tone = 3; points = [(16px, 8px), (16px, 26px), (10px, 23px), (10px, 19px)]; }
+    rect gleam { at = (11px, 18px); size = (3px, 4px); tone = 4; }
   }
 }

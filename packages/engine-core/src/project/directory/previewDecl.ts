@@ -81,7 +81,7 @@ export interface DeclaredPreviewSpec {
   readonly textures?: boolean;
   readonly texture?: string;
   readonly scale?: number;
-  readonly stage?: 'final' | 'silhouette' | 'shade' | 'grain' | WorldTimeStage;
+  readonly stage?: 'final' | WorldTimeStage;
   readonly variant?: string;
   readonly cutaway?: number;
   readonly position?: readonly [number, number, number];
@@ -109,8 +109,6 @@ export const previewCameraAliases = (previews: readonly RawDeclaredPreview[]) =>
   }
   return aliases;
 };
-
-const SPRITE_PREVIEW_STAGES = ['final', 'silhouette', 'shade', 'grain'] as const;
 
 /** The backgrounds that a world can be captured on. */
 export const WORLD_BACKGROUNDS = ['environment', 'transparent'] as const;
@@ -276,10 +274,7 @@ const validatePreviewField = (
     if (kind !== 'sprite' && kind !== 'world') {
       failDecl(file, 'stage requires sprite or world asset', span);
     }
-    const valid =
-      kind === 'sprite'
-        ? typeof val === 'string' && (SPRITE_PREVIEW_STAGES as readonly string[]).includes(val)
-        : isWorldTimeStage(val);
+    const valid = kind === 'sprite' ? val === 'final' : isWorldTimeStage(val);
     if (!valid) failDecl(file, `Invalid stage "${String(val)}"`, span);
     return val;
   }

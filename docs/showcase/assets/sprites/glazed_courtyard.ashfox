@@ -1,65 +1,27 @@
 ashfox 1
 sprite glazed_courtyard {
-  import "std/sprite/finish" as finishes;
-  export resource tint_a : material { ramp { mode = auto; base = #349d9f; preset = gem; } }
-  export resource tint_b : material { ramp { mode = auto; base = #397078; preset = gem; } }
-  export resource tint_c : material { ramp { mode = auto; base = #ffcb73; preset = gem; } }
+  import "std/sprite/palette" as ink;
+  import "std/sprite/finish" as fx;
 
   profile = tile;
   canvas = (128px, 128px);
   preview inspect { sheet = inspect; }
 
-  fill grout { material = tint_b; pattern voronoi { cells = 8; jitter = 0.2; edge_width = 2px; seed = 54; edge_material = tint_a; } }
-  rect block_0_0 {
-    at = (2px, 2px); size = (60px, 60px); radius = 4px;
-    material = tint_a; shade { form = round; finish = finishes.emboss; bevel_width = 6px; light = top_left; contrast = 2; specular = 1; }
-  }
-  rect block_1_0 {
-    at = (66px, 2px); size = (60px, 60px); radius = 4px;
-    material = tint_a; shade { form = round; finish = finishes.emboss; bevel_width = 6px; light = top_left; contrast = 2; specular = 1; }
-  }
-  rect block_0_1 {
-    at = (2px, 66px); size = (60px, 60px); radius = 4px;
-    material = tint_a; shade { form = round; finish = finishes.emboss; bevel_width = 6px; light = top_left; contrast = 2; specular = 1; }
-  }
-  rect block_1_1 {
-    at = (66px, 66px); size = (60px, 60px); radius = 4px;
-    material = tint_a; shade { form = round; finish = finishes.emboss; bevel_width = 6px; light = top_left; contrast = 2; specular = 1; }
-  }
-  pattern vein {
-    material = tint_c; alpha = 0.4;
-    pattern blotch { scale = 16px; density = 0.65; seed = 229; to_material = tint_a; }
-  }
-  polygon inlay_16_16 {
-    points = [(10px, 32px), (32px, 10px), (54px, 32px), (32px, 54px)];
-    material = tint_c; shade { form = flat; }
-  }
-  ellipse pool_16_16 {
-    at = (32px, 32px); rx = 10px; ry = 10px;
-    material = tint_b; shade { form = round; finish = finishes.emboss; bevel_width = 6px; light = top_left; contrast = 2; specular = 1; }
-  }
-  polygon inlay_16_48 {
-    points = [(10px, 96px), (32px, 74px), (54px, 96px), (32px, 118px)];
-    material = tint_c; shade { form = flat; }
-  }
-  ellipse pool_16_48 {
-    at = (32px, 96px); rx = 10px; ry = 10px;
-    material = tint_b; shade { form = round; finish = finishes.emboss; bevel_width = 6px; light = top_left; contrast = 2; specular = 1; }
-  }
-  polygon inlay_48_16 {
-    points = [(74px, 32px), (96px, 10px), (118px, 32px), (96px, 54px)];
-    material = tint_c; shade { form = flat; }
-  }
-  ellipse pool_48_16 {
-    at = (96px, 32px); rx = 10px; ry = 10px;
-    material = tint_b; shade { form = round; finish = finishes.emboss; bevel_width = 6px; light = top_left; contrast = 2; specular = 1; }
-  }
-  polygon inlay_48_48 {
-    points = [(74px, 96px), (96px, 74px), (118px, 96px), (96px, 118px)];
-    material = tint_c; shade { form = flat; }
-  }
-  ellipse pool_48_48 {
-    at = (96px, 96px); rx = 10px; ry = 10px;
-    material = tint_b; shade { form = round; finish = finishes.emboss; bevel_width = 6px; light = top_left; contrast = 2; specular = 1; }
-  }
+  fill base { material = ink.teal; tone = 1; outline = off; }
+  polygon tile_0 { points = [(8px, 2px), (56px, 2px), (62px, 8px), (62px, 56px), (56px, 62px), (8px, 62px), (2px, 56px), (2px, 8px)]; material = ink.teal; tone = 2; finish = fx.metal; }
+  polygon inlay_0_0 { points = [(32px, 9px), (55px, 32px), (32px, 55px), (9px, 32px)]; material = ink.brass; tone = 2; finish = fx.cloth; }
+  polygon inlay_0_1 { points = [(32px, 14px), (50px, 32px), (32px, 50px), (14px, 32px)]; material = ink.teal; tone = 2; finish = fx.cloth; }
+  polygon inlay_0_2 { points = [(32px, 22px), (42px, 32px), (32px, 42px), (22px, 32px)]; material = ink.brass; tone = 3; finish = fx.cloth; }
+  polygon tile_1 { points = [(72px, 2px), (120px, 2px), (126px, 8px), (126px, 56px), (120px, 62px), (72px, 62px), (66px, 56px), (66px, 8px)]; material = ink.teal; tone = 2; finish = fx.metal; }
+  polygon inlay_1_0 { points = [(96px, 9px), (119px, 32px), (96px, 55px), (73px, 32px)]; material = ink.brass; tone = 2; finish = fx.cloth; }
+  polygon inlay_1_1 { points = [(96px, 14px), (114px, 32px), (96px, 50px), (78px, 32px)]; material = ink.teal; tone = 2; finish = fx.cloth; }
+  polygon inlay_1_2 { points = [(96px, 22px), (106px, 32px), (96px, 42px), (86px, 32px)]; material = ink.brass; tone = 3; finish = fx.cloth; }
+  polygon tile_2 { points = [(8px, 66px), (56px, 66px), (62px, 72px), (62px, 120px), (56px, 126px), (8px, 126px), (2px, 120px), (2px, 72px)]; material = ink.teal; tone = 2; finish = fx.metal; }
+  polygon inlay_2_0 { points = [(32px, 73px), (55px, 96px), (32px, 119px), (9px, 96px)]; material = ink.brass; tone = 2; finish = fx.cloth; }
+  polygon inlay_2_1 { points = [(32px, 78px), (50px, 96px), (32px, 114px), (14px, 96px)]; material = ink.teal; tone = 2; finish = fx.cloth; }
+  polygon inlay_2_2 { points = [(32px, 86px), (42px, 96px), (32px, 106px), (22px, 96px)]; material = ink.brass; tone = 3; finish = fx.cloth; }
+  polygon tile_3 { points = [(72px, 66px), (120px, 66px), (126px, 72px), (126px, 120px), (120px, 126px), (72px, 126px), (66px, 120px), (66px, 72px)]; material = ink.teal; tone = 2; finish = fx.metal; }
+  polygon inlay_3_0 { points = [(96px, 73px), (119px, 96px), (96px, 119px), (73px, 96px)]; material = ink.brass; tone = 2; finish = fx.cloth; }
+  polygon inlay_3_1 { points = [(96px, 78px), (114px, 96px), (96px, 114px), (78px, 96px)]; material = ink.teal; tone = 2; finish = fx.cloth; }
+  polygon inlay_3_2 { points = [(96px, 86px), (106px, 96px), (96px, 106px), (86px, 96px)]; material = ink.brass; tone = 3; finish = fx.cloth; }
 }

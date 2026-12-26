@@ -1,19 +1,19 @@
 ashfox 1
 module marker {
   export resource quest_gold : material {
-    ramp { mode = auto; base = #e8b642; preset = warm; }
+    ramp = [#311f18, #70481d, #a87e1f, #cfbc6d, #efedc6];
   }
   export resource waypoint_cyan : material {
-    ramp { mode = auto; base = #47d4eb; preset = emissive; }
+    ramp = [#0f2821, #0c5f5c, #2298ab, #80c7df, #d6effe];
   }
   export resource danger_crimson : material {
-    ramp { mode = auto; base = #db4452; preset = vivid; }
+    ramp = [#351c29, #8d3a50, #e96370, #ffa7a7, #ffe6e2];
   }
   export resource ally_emerald : material {
-    ramp { mode = auto; base = #4ec473; preset = organic; }
+    ramp = [#12280f, #11641c, #2a9e4e, #7dcf9f, #d1f4e5];
   }
   export resource iron_bezel : material {
-    ramp { mode = auto; base = #5b6573; preset = metal; }
+    ramp = [#11262a, #365264, #6f829e, #b2bace, #e9ebf5];
   }
 
   export resource diamond_pin : mask {

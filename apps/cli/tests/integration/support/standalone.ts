@@ -55,7 +55,7 @@ world salt_pan_fixture {
           'glb',
           'dist/worlds/salt_pan_fixture',
         ),
-      ],
+      ].filter(({ entry }) => !settings?.audit || entry.packageName === 'sprites'),
     });
   const cliBuild = (extraArgs: readonly string[] = [], extraEnv: Record<string, string> = {}) => {
     const res = runCliBin(['build', wsPath, '--json', ...extraArgs], {

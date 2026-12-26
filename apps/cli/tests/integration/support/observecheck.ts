@@ -152,12 +152,12 @@ export const exportSpec = (
 
 export const APPLE_SHARED_MODULE = `ashfox 1
 module shared {
-  export resource red_skin : material { ramp { mode = auto; base = #c94040; preset = organic; } }
-  export resource bark_wood : material { ramp { mode = auto; base = #734b34; preset = wood; } }
-  export resource glint_gold : material { ramp { mode = auto; base = #fff5e6; preset = warm; } }
+  export resource red_skin : material { ramp = [#271933,#863045,#d74444,#ff9973]; }
+  export resource bark_wood : material { ramp = [#241431,#644438,#a96245,#efc67c]; }
+  export resource glint_gold : material { ramp = [#241431,#644438,#d8994c,#fff5e6]; }
   export resource stem : mask {
     size = (16px, 20px);
-    capsule body { from = (8px, 16px); to = (11px, 3px); radius = 3.2px; r2 = 2.5px; }
+    polygon stem { points = [(4px,20px),(9px,1px),(14px,1px),(10px,20px)]; }
   }
 }
 `;
@@ -168,15 +168,9 @@ sprite apple {
   import "std/sprite/finish" as finishes;
   profile = item;
   canvas = (128px, 128px);
-  ellipse body {
-    at = (64px, 72px); rx = 38px; ry = 34px;
-    material = shared.red_skin;
-    shade { form = round; finish = finishes.glass; light = top_left; contrast = 2; specular = 2; }
-    grain soft { amount = 1; seed = 23; }
-  }
-  part stem_top { mask = shared.stem; material = shared.bark_wood; at = (56px, 24px); shade { form = cylinder; light = top_left; contrast = 2; axis = [(4px, 0px), (12px, 20px)]; } }
-  star shine { at = (48px, 54px); outer_r = 10px; inner_r = 3px; points = 4; material = shared.glint_gold; shade { form = flat; } }
-  outline rim { mode = sel_out; strength = 2; inner_rim = true; }
+  polygon body { points = [(26px,53px),(46px,38px),(64px,43px),(82px,38px),(102px,53px),(96px,86px),(80px,106px),(48px,106px),(32px,86px)]; material = shared.red_skin; tone = 2; finish = finishes.cloth; }
+  part stem_top { mask = shared.stem; material = shared.bark_wood; at = (56px,24px); tone = 2; }
+  rect shine { at = (44px,52px); size = (8px,4px); material = shared.glint_gold; tone = 3; outline = off; }
 }
 `;
 

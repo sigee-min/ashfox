@@ -34,8 +34,6 @@ export interface AuditGateResult extends AuditGateBase<AuditGateId> {
   readonly waivedReason?: string;
 }
 
-export type AuditSubmetric = AuditSubmetricShape;
-
 export type AuditPillarReport = AuditPillarReportShape<AuditPillarId>;
 
 export interface AuditDeductionBase<
@@ -166,7 +164,7 @@ export const scoreStructureSpecs = <P extends string>(
 
 export const makePillarDeduction = (
   pillar: AuditPillarId,
-  metric: AuditSubmetric,
+  metric: AuditSubmetricShape,
   summary: string,
   fix: string,
   targets: readonly string[] = [],

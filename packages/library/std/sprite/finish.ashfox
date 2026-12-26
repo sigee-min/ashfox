@@ -1,33 +1,6 @@
 ashfox 1
 module finish {
-  export resource metal : finish {
-    highlight { power = 28; strength = 0.34; tint = 0.85; }
-    spine { spread = 0.3; tilt = 0.76; glint = 0.48; rim = 0.82; }
-  }
-  export resource blade : finish {
-    highlight { power = 32; strength = 0.36; tint = 0.9; }
-    spine { spread = 0.3; tilt = 0.76; glint = 0.48; rim = 0.82; }
-  }
-  export resource glass : finish {
-    highlight { power = 40; strength = 0.28; tint = 0; }
-    transmission = 0.34;
-  }
-  export resource gem : finish {
-    highlight { power = 48; strength = 0.32; tint = 0; }
-    transmission = 0.24;
-    facet = 0.32;
-  }
-  export resource emboss : finish {
-    highlight { power = 22; strength = 0.2; tint = 0.25; }
-    bevel { profile = round; depth = 0.85; }
-  }
-  export resource gold : finish {
-    highlight { power = 26; strength = 0.34; tint = 0.88; }
-    bevel { profile = round; depth = 0.85; }
-  }
-  export resource panel : finish {
-    highlight { power = 20; strength = 0.16; tint = 0; }
-    bevel { profile = linear; depth = 0.82; }
-    band { groove = 0.82; spread = 0.14; tone = -0.5; }
-  }
+  export resource metal : finish { top = 4; shadow = 1; }
+  export resource cloth : finish { top = 3; shadow = 1; }
+  export resource panel : finish { top = 4; shadow = 2; }
 }

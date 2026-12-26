@@ -1,23 +1,24 @@
 ashfox 1
 module wood {
   export resource oak_timber : material {
-    ramp { mode = auto; base = #a67246; preset = wood; }
+    ramp = [#351d1c, #7e422b, #b37744, #d8b689, #f5ebd4];
   }
   export resource oak_joint : material {
-    ramp { mode = auto; base = #5e3d28; preset = wood; }
+    ramp = [#361d1e, #82402f, #b5764d, #dcb58d, #f6ead5];
   }
   export resource spruce_timber : material {
-    ramp { mode = auto; base = #734c33; preset = wood; }
+    ramp = [#361d1e, #82402f, #b4754d, #dbb58f, #f5ead5];
   }
   export resource birch_timber : material {
-    ramp { mode = auto; base = #cbb288; preset = warm; }
+    ramp = [#311e18, #68482d, #987e52, #c6ba99, #eeecdb];
   }
   export resource bark_dark : material {
-    ramp { mode = auto; base = #4d3527; preset = wood; }
+    ramp = [#361d1f, #7f4133, #af7655, #d8b595, #f5ead9];
   }
 
   export resource plank_seam : mask {
     size = (32px, 8px);
-    rect seam { at = (0px, 0px); size = (32px, 2px); }
+    rect seam { at = (0px, 0px); size = (32px, 3px); tone = 1; }
+    rect grain { at = (0px, 0px); size = (32px, 1px); tone = 3; }
   }
 }

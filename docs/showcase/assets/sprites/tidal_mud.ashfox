@@ -1,20 +1,35 @@
 ashfox 1
 sprite tidal_mud {
-  export resource tint_a : material { ramp { mode = auto; base = #987460; preset = stone; } }
-  export resource tint_b : material { ramp { mode = auto; base = #594345; preset = stone; } }
-  export resource tint_c : material { ramp { mode = auto; base = #6d9393; preset = stone; } }
+  import "std/sprite/palette" as ink;
+  import "std/sprite/finish" as fx;
 
   profile = tile;
   canvas = (128px, 128px);
   preview inspect { sheet = inspect; }
 
-  fill ground {
-    material = tint_a;
-    pattern voronoi { cells = 8; jitter = 0.93; edge_width = 2px; seed = 773; edge_material = tint_b; }
-    grain clustered { amount = 1; seed = 227; }
-  }
-  pattern vein {
-    material = tint_c; alpha = 0.68;
-    pattern blotch { scale = 32px; density = 0.35; seed = 89; to_material = tint_b; }
-  }
+  fill base { material = ink.mud; tone = 1; outline = off; }
+  polygon shoal_0 { points = [(-1px, 8px), (13px, 4px), (24px, 6px), (20px, 14px), (3px, 13px)]; material = ink.teal; tone = 2; finish = fx.cloth; }
+  rect ripple_0 { at = (5px, 8px); size = (6px, 2px); material = ink.teal; tone = 3; outline = off; }
+  polygon shoal_1 { points = [(63px, 14px), (78px, 9px), (90px, 12px), (85px, 21px), (68px, 19px)]; material = ink.mud; tone = 2; finish = fx.cloth; }
+  rect ripple_1 { at = (70px, 14px); size = (7px, 2px); material = ink.mud; tone = 3; outline = off; }
+  polygon shoal_2 { points = [(26px, 33px), (42px, 27px), (55px, 31px), (49px, 41px), (32px, 38px)]; material = ink.mud; tone = 2; finish = fx.cloth; }
+  rect ripple_2 { at = (34px, 33px); size = (8px, 2px); material = ink.mud; tone = 3; outline = off; }
+  polygon shoal_3 { points = [(80px, 41px), (97px, 37px), (111px, 39px), (104px, 47px), (87px, 46px)]; material = ink.teal; tone = 2; finish = fx.cloth; }
+  rect ripple_3 { at = (89px, 41px); size = (9px, 2px); material = ink.teal; tone = 3; outline = off; }
+  polygon shoal_4 { points = [(-6px, 55px), (8px, 50px), (23px, 53px), (15px, 62px), (-2px, 60px)]; material = ink.mud; tone = 2; finish = fx.cloth; }
+  rect ripple_4 { at = (0px, 55px); size = (10px, 2px); material = ink.mud; tone = 3; outline = off; }
+  polygon shoal_5 { points = [(42px, 69px), (57px, 63px), (68px, 67px), (64px, 77px), (47px, 74px)]; material = ink.mud; tone = 2; finish = fx.cloth; }
+  rect ripple_5 { at = (49px, 69px); size = (6px, 2px); material = ink.mud; tone = 3; outline = off; }
+  polygon shoal_6 { points = [(98px, 74px), (114px, 70px), (126px, 72px), (121px, 80px), (104px, 79px)]; material = ink.teal; tone = 2; finish = fx.cloth; }
+  rect ripple_6 { at = (106px, 74px); size = (7px, 2px); material = ink.teal; tone = 3; outline = off; }
+  polygon shoal_7 { points = [(9px, 96px), (26px, 91px), (39px, 94px), (33px, 103px), (16px, 101px)]; material = ink.mud; tone = 2; finish = fx.cloth; }
+  rect ripple_7 { at = (18px, 96px); size = (8px, 2px); material = ink.mud; tone = 3; outline = off; }
+  polygon shoal_8 { points = [(91px, 112px), (105px, 106px), (119px, 110px), (112px, 120px), (95px, 117px)]; material = ink.mud; tone = 2; finish = fx.cloth; }
+  rect ripple_8 { at = (97px, 112px); size = (9px, 2px); material = ink.mud; tone = 3; outline = off; }
+  polygon shoal_9 { points = [(49px, 105px), (64px, 101px), (79px, 103px), (71px, 111px), (54px, 110px)]; material = ink.teal; tone = 2; finish = fx.cloth; }
+  rect ripple_9 { at = (56px, 105px); size = (10px, 2px); material = ink.teal; tone = 3; outline = off; }
+  polygon shoal_10 { points = [(60px, 84px), (76px, 79px), (87px, 82px), (83px, 91px), (66px, 89px)]; material = ink.mud; tone = 2; finish = fx.cloth; }
+  rect ripple_10 { at = (68px, 84px); size = (6px, 2px); material = ink.mud; tone = 3; outline = off; }
+  polygon shoal_11 { points = [(109px, 25px), (126px, 19px), (138px, 23px), (133px, 33px), (116px, 30px)]; material = ink.mud; tone = 2; finish = fx.cloth; }
+  rect ripple_11 { at = (118px, 25px); size = (7px, 2px); material = ink.mud; tone = 3; outline = off; }
 }

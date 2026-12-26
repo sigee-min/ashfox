@@ -1,55 +1,22 @@
 ashfox 1
 sprite seed_pouch {
-  import "std/sprite/finish" as finishes;
-  export resource tint_a : material { ramp { mode = auto; base = #783f2d; preset = wood; } }
-  export resource tint_b : material { ramp { mode = auto; base = #b6764c; preset = cloth; } }
-  export resource tint_c : material { ramp { mode = auto; base = #cba45b; preset = cloth; } }
-  export resource tint_d : material { ramp { mode = auto; base = #3d5940; preset = organic; } }
-  export resource tint_e : material { ramp { mode = auto; base = #799c52; preset = organic; } }
-  export resource tint_f : material { ramp { mode = auto; base = #ddd09e; preset = warm; } }
+  import "std/sprite/palette" as ink;
+  import "std/sprite/finish" as fx;
 
   profile = item;
   canvas = (128px, 128px);
   preview inspect { sheet = inspect; }
 
-  polygon pleats {
-    points = [(24px, 18px), (50px, 24px), (62px, 12px), (80px, 22px), (102px, 16px), (82px, 48px), (42px, 48px)];
-    material = tint_b; shade { form = round; light = top_left; contrast = 1; specular = 0; }
-    grain directional { axis = vertical; amount = 1; seed = 5; }
-  }
-  ellipse bag {
-    at = (64px, 78px); rx = 46px; ry = 38px;
-    material = tint_b; shade { form = round; light = top_left; contrast = 2; specular = 0; }
-    grain clustered { amount = 1; seed = 11; }
-  }
-  ellipse patch {
-    at = (64px, 78px); rx = 28px; ry = 28px;
-    material = tint_a; shade { form = round; finish = finishes.emboss; bevel_width = 3px; light = top_left; contrast = 1; specular = 0; }
-  }
-  capsule sprout {
-    from = (64px, 96px); to = (64px, 74px); radius = 2px;
-    material = tint_f; shade { form = flat; }
-  }
-  polygon bud {
-    points = [(64px, 84px), (44px, 76px), (42px, 64px), (56px, 68px)];
-    material = tint_e; shade { form = round; light = top_left; contrast = 1; specular = 0; }
-  }
-  polygon leaf {
-    points = [(64px, 82px), (68px, 64px), (88px, 58px), (82px, 72px)];
-    material = tint_e; shade { form = round; light = top_left; contrast = 2; specular = 0; }
-  }
-  capsule rope {
-    from = (38px, 42px); to = (90px, 42px); radius = 6px;
-    material = tint_c; shade { form = round; light = top_left; contrast = 2; specular = 0; }
-    grain directional { axis = diagonal; amount = 1; seed = 13; }
-  }
-  capsule loose {
-    from = (86px, 44px); to = (106px, 64px); radius = 4px;
-    material = tint_d; shade { form = round; light = top_left; contrast = 1; specular = 0; }
-  }
-  ellipse knot {
-    at = (90px, 44px); rx = 8px; ry = 8px;
-    material = tint_c; shade { form = round; light = top_left; contrast = 2; specular = 0; }
-  }
-  outline edge { mode = sel_out; strength = 2; inner_rim = false; }
+  polygon pleat { points = [(24px, 18px), (50px, 24px), (62px, 12px), (80px, 22px), (102px, 16px), (82px, 48px), (42px, 48px)]; material = ink.linen; tone = 2; finish = fx.cloth; }
+  polygon fold { points = [(48px, 24px), (62px, 13px), (57px, 44px)]; material = ink.linen; tone = 3; outline = off; }
+  polygon sack { points = [(40px, 42px), (88px, 42px), (106px, 57px), (111px, 82px), (105px, 102px), (91px, 114px), (37px, 114px), (22px, 103px), (17px, 80px), (22px, 58px)]; material = ink.linen; tone = 2; finish = fx.cloth; }
+  polygon light { points = [(22px, 56px), (46px, 42px), (34px, 71px), (32px, 114px), (16px, 96px)]; material = ink.linen; tone = 3; clip_to = sack; outline = off; }
+  polygon shade { points = [(80px, 42px), (94px, 79px), (89px, 99px), (37px, 114px), (111px, 116px), (115px, 64px)]; material = ink.linen; tone = 1; clip_to = sack; outline = off; }
+  disc patch { at = (38px, 53px); size = (52px, 52px); material = ink.mud; tone = 1; finish = fx.metal; }
+  rect stem { at = (62px, 74px); size = (4px, 21px); material = ink.leaf; tone = 3; outline = off; }
+  polygon left_leaf { points = [(64px, 84px), (45px, 77px), (42px, 64px), (56px, 68px)]; material = ink.leaf; tone = 3; finish = fx.cloth; }
+  polygon right_leaf { points = [(64px, 82px), (68px, 64px), (88px, 58px), (82px, 72px)]; material = ink.leaf; tone = 2; finish = fx.cloth; }
+  polygon rope { points = [(38px, 37px), (90px, 37px), (94px, 41px), (94px, 45px), (90px, 49px), (38px, 49px), (34px, 45px), (34px, 41px)]; material = ink.brass; tone = 3; finish = fx.metal; }
+  polygon tail { points = [(84px, 43px), (91px, 39px), (109px, 63px), (101px, 68px)]; material = ink.brass; tone = 2; finish = fx.cloth; }
+  disc knot { at = (83px, 35px); size = (16px, 16px); material = ink.linen; tone = 3; finish = fx.metal; }
 }

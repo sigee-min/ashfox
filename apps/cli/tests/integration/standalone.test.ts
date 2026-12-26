@@ -114,6 +114,6 @@ withTempDir('ashfox-standalone-', async (temp) => {
 
   const { writeWs, cliBuild } = settingsBuild(temp);
   // Layered audit precedence: workspace (fail) < env (pass) < --set (fail).
-  writeWs({ audit: { maxGroundLuminanceSpread: 1.8 } });
+  writeWs({ audit: { spriteColorLimit: 1 } });
   assert.equal(cliBuild().status, 3);
 });

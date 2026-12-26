@@ -1,80 +1,65 @@
 ashfox 1
 sprite stitched_panel {
-  import "std/sprite/finish" as finishes;
-  export resource tint_a : material { ramp { mode = auto; base = #3e2835; preset = cloth; } }
-  export resource tint_b : material { ramp { mode = auto; base = #7d3e4b; preset = cloth; } }
-  export resource tint_c : material { ramp { mode = auto; base = #ba8562; preset = wood; } }
-  export resource tint_d : material { ramp { mode = auto; base = #223846; preset = cool; } }
-  export resource tint_e : material { ramp { mode = auto; base = #dfd3b2; preset = warm; } }
-  export resource tint_f : material { ramp { mode = auto; base = #bd8d4b; preset = metal; } }
+  import "std/sprite/palette" as ink;
+  import "std/sprite/finish" as fx;
 
   profile = ui_9slice;
   canvas = (128px, 128px);
   preview inspect { sheet = inspect; }
-
   slice = (36px, 36px, 36px, 36px);
-  rect welt_0 {
-    at = (2px, 2px); size = (124px, 124px); radius = 14px;
-    material = tint_a; shade { form = bevel; finish = finishes.panel; bevel_width = 4px; light = top_left; contrast = 2; specular = 0; axis = [(2px, 2px), (126px, 126px)]; }
-  }
-  rect welt_1 {
-    at = (6px, 6px); size = (116px, 116px); radius = 12px;
-    material = tint_b; shade { form = bevel; finish = finishes.panel; bevel_width = 6px; light = top_left; contrast = 2; specular = 0; axis = [(6px, 6px), (122px, 122px)]; }
-  }
-  rect welt_2 {
-    at = (16px, 16px); size = (96px, 96px); radius = 8px;
-    material = tint_c; shade { form = flat; }
-  }
-  rect welt_3 {
-    at = (20px, 20px); size = (88px, 88px); radius = 6px;
-    material = tint_d; shade { form = flat; }
-  }
-  capsule hem_6_13 {
-    from = (12px, 21px); to = (12px, 31px); radius = 1.5px;
-    material = tint_e; shade { form = flat; }
-  }
-  capsule seam_6_13 {
-    from = (21px, 12px); to = (31px, 12px); radius = 1.5px;
-    material = tint_e; shade { form = flat; }
-  }
-  capsule hem_6_51 {
-    from = (12px, 97px); to = (12px, 107px); radius = 1.5px;
-    material = tint_e; shade { form = flat; }
-  }
-  capsule seam_6_51 {
-    from = (97px, 12px); to = (107px, 12px); radius = 1.5px;
-    material = tint_e; shade { form = flat; }
-  }
-  capsule hem_58_13 {
-    from = (116px, 21px); to = (116px, 31px); radius = 1.5px;
-    material = tint_e; shade { form = flat; }
-  }
-  capsule seam_58_13 {
-    from = (21px, 116px); to = (31px, 116px); radius = 1.5px;
-    material = tint_e; shade { form = flat; }
-  }
-  capsule hem_58_51 {
-    from = (116px, 97px); to = (116px, 107px); radius = 1.5px;
-    material = tint_e; shade { form = flat; }
-  }
-  capsule seam_58_51 {
-    from = (97px, 116px); to = (107px, 116px); radius = 1.5px;
-    material = tint_e; shade { form = flat; }
-  }
-  ellipse stud_7_7 {
-    at = (14px, 14px); rx = 4px; ry = 4px;
-    material = tint_f; shade { form = round; finish = finishes.gold; bevel_width = 2px; light = top_left; contrast = 2; specular = 1; }
-  }
-  ellipse stud_7_57 {
-    at = (14px, 114px); rx = 4px; ry = 4px;
-    material = tint_f; shade { form = round; finish = finishes.gold; bevel_width = 2px; light = top_left; contrast = 2; specular = 1; }
-  }
-  ellipse stud_57_7 {
-    at = (114px, 14px); rx = 4px; ry = 4px;
-    material = tint_f; shade { form = round; finish = finishes.gold; bevel_width = 2px; light = top_left; contrast = 2; specular = 1; }
-  }
-  ellipse stud_57_57 {
-    at = (114px, 114px); rx = 4px; ry = 4px;
-    material = tint_f; shade { form = round; finish = finishes.gold; bevel_width = 2px; light = top_left; contrast = 2; specular = 1; }
-  }
+
+  polygon frame { points = [(14px, 2px), (114px, 2px), (126px, 14px), (126px, 114px), (114px, 126px), (14px, 126px), (2px, 114px), (2px, 14px)]; material = ink.plum; tone = 2; finish = fx.metal; }
+  fill welt_0 { clip_to = frame; inset = 3px; material = ink.plum; tone = 3; outline = off; top = 4; shadow = 1; }
+  fill welt_1 { clip_to = frame; inset = 7px; material = ink.plum; tone = 2; outline = off; top = 4; shadow = 1; }
+  fill welt_2 { clip_to = frame; inset = 13px; material = ink.brass; tone = 2; outline = off; top = 4; shadow = 1; }
+  fill welt_3 { clip_to = frame; inset = 16px; material = ink.steel; tone = 1; outline = off; top = 4; shadow = 1; }
+  fill welt_4 { clip_to = frame; inset = 20px; material = ink.steel; tone = 2; outline = off; top = 4; shadow = 1; }
+  disc stud_0 { at = (7px, 7px); size = (10px, 10px); material = ink.brass; tone = 3; finish = fx.metal; }
+  disc stud_1 { at = (111px, 7px); size = (10px, 10px); material = ink.brass; tone = 3; finish = fx.metal; }
+  disc stud_2 { at = (7px, 111px); size = (10px, 10px); material = ink.brass; tone = 3; finish = fx.metal; }
+  disc stud_3 { at = (111px, 111px); size = (10px, 10px); material = ink.brass; tone = 3; finish = fx.metal; }
+  rect stitch_h_0_0 { at = (21px, 10px); size = (5px, 2px); material = ink.linen; tone = 3; outline = off; }
+  rect stitch_v_0_0 { at = (10px, 21px); size = (2px, 5px); material = ink.linen; tone = 3; outline = off; }
+  rect stitch_h_0_1 { at = (21px, 116px); size = (5px, 2px); material = ink.linen; tone = 3; outline = off; }
+  rect stitch_v_0_1 { at = (116px, 21px); size = (2px, 5px); material = ink.linen; tone = 3; outline = off; }
+  rect stitch_h_1_0 { at = (29px, 10px); size = (5px, 2px); material = ink.linen; tone = 3; outline = off; }
+  rect stitch_v_1_0 { at = (10px, 29px); size = (2px, 5px); material = ink.linen; tone = 3; outline = off; }
+  rect stitch_h_1_1 { at = (29px, 116px); size = (5px, 2px); material = ink.linen; tone = 3; outline = off; }
+  rect stitch_v_1_1 { at = (116px, 29px); size = (2px, 5px); material = ink.linen; tone = 3; outline = off; }
+  rect stitch_h_2_0 { at = (37px, 10px); size = (5px, 2px); material = ink.linen; tone = 3; outline = off; }
+  rect stitch_v_2_0 { at = (10px, 37px); size = (2px, 5px); material = ink.linen; tone = 3; outline = off; }
+  rect stitch_h_2_1 { at = (37px, 116px); size = (5px, 2px); material = ink.linen; tone = 3; outline = off; }
+  rect stitch_v_2_1 { at = (116px, 37px); size = (2px, 5px); material = ink.linen; tone = 3; outline = off; }
+  rect stitch_h_3_0 { at = (45px, 10px); size = (5px, 2px); material = ink.linen; tone = 3; outline = off; }
+  rect stitch_v_3_0 { at = (10px, 45px); size = (2px, 5px); material = ink.linen; tone = 3; outline = off; }
+  rect stitch_h_3_1 { at = (45px, 116px); size = (5px, 2px); material = ink.linen; tone = 3; outline = off; }
+  rect stitch_v_3_1 { at = (116px, 45px); size = (2px, 5px); material = ink.linen; tone = 3; outline = off; }
+  rect stitch_h_4_0 { at = (53px, 10px); size = (5px, 2px); material = ink.linen; tone = 3; outline = off; }
+  rect stitch_v_4_0 { at = (10px, 53px); size = (2px, 5px); material = ink.linen; tone = 3; outline = off; }
+  rect stitch_h_4_1 { at = (53px, 116px); size = (5px, 2px); material = ink.linen; tone = 3; outline = off; }
+  rect stitch_v_4_1 { at = (116px, 53px); size = (2px, 5px); material = ink.linen; tone = 3; outline = off; }
+  rect stitch_h_5_0 { at = (61px, 10px); size = (5px, 2px); material = ink.linen; tone = 3; outline = off; }
+  rect stitch_v_5_0 { at = (10px, 61px); size = (2px, 5px); material = ink.linen; tone = 3; outline = off; }
+  rect stitch_h_5_1 { at = (61px, 116px); size = (5px, 2px); material = ink.linen; tone = 3; outline = off; }
+  rect stitch_v_5_1 { at = (116px, 61px); size = (2px, 5px); material = ink.linen; tone = 3; outline = off; }
+  rect stitch_h_6_0 { at = (69px, 10px); size = (5px, 2px); material = ink.linen; tone = 3; outline = off; }
+  rect stitch_v_6_0 { at = (10px, 69px); size = (2px, 5px); material = ink.linen; tone = 3; outline = off; }
+  rect stitch_h_6_1 { at = (69px, 116px); size = (5px, 2px); material = ink.linen; tone = 3; outline = off; }
+  rect stitch_v_6_1 { at = (116px, 69px); size = (2px, 5px); material = ink.linen; tone = 3; outline = off; }
+  rect stitch_h_7_0 { at = (77px, 10px); size = (5px, 2px); material = ink.linen; tone = 3; outline = off; }
+  rect stitch_v_7_0 { at = (10px, 77px); size = (2px, 5px); material = ink.linen; tone = 3; outline = off; }
+  rect stitch_h_7_1 { at = (77px, 116px); size = (5px, 2px); material = ink.linen; tone = 3; outline = off; }
+  rect stitch_v_7_1 { at = (116px, 77px); size = (2px, 5px); material = ink.linen; tone = 3; outline = off; }
+  rect stitch_h_8_0 { at = (85px, 10px); size = (5px, 2px); material = ink.linen; tone = 3; outline = off; }
+  rect stitch_v_8_0 { at = (10px, 85px); size = (2px, 5px); material = ink.linen; tone = 3; outline = off; }
+  rect stitch_h_8_1 { at = (85px, 116px); size = (5px, 2px); material = ink.linen; tone = 3; outline = off; }
+  rect stitch_v_8_1 { at = (116px, 85px); size = (2px, 5px); material = ink.linen; tone = 3; outline = off; }
+  rect stitch_h_9_0 { at = (93px, 10px); size = (5px, 2px); material = ink.linen; tone = 3; outline = off; }
+  rect stitch_v_9_0 { at = (10px, 93px); size = (2px, 5px); material = ink.linen; tone = 3; outline = off; }
+  rect stitch_h_9_1 { at = (93px, 116px); size = (5px, 2px); material = ink.linen; tone = 3; outline = off; }
+  rect stitch_v_9_1 { at = (116px, 93px); size = (2px, 5px); material = ink.linen; tone = 3; outline = off; }
+  rect stitch_h_10_0 { at = (101px, 10px); size = (5px, 2px); material = ink.linen; tone = 3; outline = off; }
+  rect stitch_v_10_0 { at = (10px, 101px); size = (2px, 5px); material = ink.linen; tone = 3; outline = off; }
+  rect stitch_h_10_1 { at = (101px, 116px); size = (5px, 2px); material = ink.linen; tone = 3; outline = off; }
+  rect stitch_v_10_1 { at = (116px, 101px); size = (2px, 5px); material = ink.linen; tone = 3; outline = off; }
 }
