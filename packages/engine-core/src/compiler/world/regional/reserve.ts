@@ -244,6 +244,7 @@ export const reserveZone = (
   for (const { x, z, y } of lots.contacts) claim(x, z, 0, y);
   claimStreets(lots, claim);
   for (const cell of quay.values()) claim(cell.x, cell.z, RESERVED.side, cell.y);
+  for (const { x, z, y } of lots.porches) claim(x, z, RESERVED.walk, y);
   claimDoorSights(lots.structures, claim);
   const room = new Uint8Array(mask.length);
   for (const { x, z, ticks } of [headroom, ...earlier.map((zone) => zone.headroom)].flat()) {
