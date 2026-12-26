@@ -1848,6 +1848,12 @@ void main() {
   lit += max(bloom, vec3(0.0)) * max(uBloomIntensity, 0.0);
   vec3 lin;
   if (uUseAgx != 0) {
+    // Roll off only the gain above diffuse white. Keep the original HDR range at
+    // unity exposure and scale RGB together before the AgX log ceiling loses hue.
+    float peak = max(lit.r, max(lit.g, lit.b));
+    float knee = max(1.0, peak);
+    float excess = peak * expMul - knee;
+    if (excess > 0.0) expMul = (knee + log(1.0 + excess)) / peak;
     vec3 c = ashfoxPostAgxLinear(lit, expMul);
     c = ashfoxFilmGrade(
       c, uGradeSaturation, uGradeShadowFade, uGradeHighlightFade, uGradeContrast
