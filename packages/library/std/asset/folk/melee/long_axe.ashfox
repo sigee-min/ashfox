@@ -1,0 +1,48 @@
+ashfox 1
+model long_axe {
+  import "std/model/prop/weapon" as arms;
+  import "std/core/hook/combat" as combat;
+  import "std/core/material/finish" as finish;
+
+  surface Tempered {
+    material opaque { edge_wear = 0; }
+    texture forged {
+      density = 2;
+      atlas = (128px, 128px);
+      background = iron;
+      background_alpha = 255;
+      palette {
+        iron = ramp(#47515a, warm);
+        blade = ramp(#d3edfa, cool);
+        gold = ramp(#f6b84e, warm);
+        wood = ramp(#703c2e, warm);
+      }
+      chart long_axe_shaft : finish.shaded_leather { fill = wood; }
+      chart long_axe_collar : finish.shaded_leather { fill = gold; }
+      chart long_axe_poll : finish.shaded_leather { fill = iron; }
+      chart long_axe_beard : finish.shaded_leather { fill = iron; }
+      chart long_axe_edge : finish.shaded_leather { fill = blade; }
+    }
+  }
+
+  component LongAxe {
+    requires rig frame : arms.TwoHandRig;
+    requires surface skin : Tempered;
+    bind bone root to frame.root;
+    geometry {
+      bone root {
+        cube shaft { at = (-0.5u, 0u, -0.5u); size = (1u, 19u, 1u); surface = skin.long_axe_shaft; }
+        cube collar { at = (-1u, 12u, -1u); size = (2u, 2u, 2u); surface = skin.long_axe_collar; }
+        cube poll { at = (-2u, 14u, -1u); size = (4u, 4u, 2u); surface = skin.long_axe_poll; }
+        cube beard { at = (-2u, 13u, -3u); size = (4u, 6u, 2u); surface = skin.long_axe_beard; }
+        cube edge { at = (-2u, 12u, -4u); size = (4u, 7u, 1u); surface = skin.long_axe_edge; }
+      }
+    }
+  }
+
+
+  settings { density = 16; forward = north; profile = prop; }
+  skeleton = arms.GreatswordSkeleton;
+  use item : LongAxe { frame = arms.TwoHandRig; skin = Tempered; }
+  meta weapon : combat.WeaponMeta { weapon_id = "long_axe"; kind = twohand_melee; hands = 2; motion_set = "twohand_melee"; }
+}

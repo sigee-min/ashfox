@@ -1,131 +1,269 @@
 ashfox 1
 module twohand_melee {
   import "std/model/rig/biped" as biped;
-  import "std/model/face/expressions" as lids;
 
   export motion twohand_idle : biped.BipedRig {
     purpose = aim_rest;
-    duration = 2.0s;
-    fps = 24;
+    duration = 2s;
+    fps = 30;
     loop = loop;
     rest_relative = true;
-    pose hold_rest {
-      spine.rotation = (-4deg, 14deg, 0deg);
-      chest.rotation = (-4deg, 12deg, 0deg);
-      neck.rotation = (4deg, -16deg, 0deg);
-      head.rotation = (2deg, -10deg, 0deg);
-      right_arm.rotation = (10deg, 16deg, -3deg);
-      right_forearm.rotation = (88deg, -2deg, -20deg);
-      left_arm.rotation = (50deg, -9deg, 17deg);
-      left_forearm.rotation = (40deg, 0deg, 2deg);
-      weapon.rotation = (-86deg, 15deg, 0deg);
+    pose ready {
+      spine.rotation = (-1.6deg, 4.8deg, 0);
+      chest.rotation = (-2.4deg, 7.2deg, 0);
+      head.rotation = (4deg, -12deg, 0);
+      right_arm.rotation = (16.7deg, 0.45deg, 3.05deg);
+      right_forearm.rotation = (29.54deg, -30.98deg, -76.54deg);
+      left_arm.rotation = (41.3deg, 7.05deg, 18.55deg);
+      left_forearm.rotation = (21deg, 14.04deg, 51.64deg);
+      weapon.rotation = (-34.69deg, 0.72deg, 72.08deg);
     }
-    pose hold_inhale {
-      spine.rotation = (-2.8deg, 15.8deg, 0deg);
-      chest.rotation = (-2.2deg, 13.8deg, 0deg);
-      neck.rotation = (3deg, -17.2deg, 0deg);
-      head.rotation = (1.2deg, -11.4deg, 0deg);
-      right_arm.rotation = (12deg, 16deg, -3deg);
-      right_forearm.rotation = (88deg, -2deg, -20deg);
-      left_arm.rotation = (52deg, -9deg, 17deg);
-      left_forearm.rotation = (40deg, 0deg, 2deg);
-      weapon.rotation = (-86deg, 15deg, 0deg);
+    pose inhale {
+      spine.rotation = (-0.8deg, 4.4deg, 0);
+      chest.rotation = (-1.2deg, 6.6deg, 0);
+      head.rotation = (2deg, -11deg, 0);
+      right_arm.rotation = (18.04deg, 0.39deg, 2.44deg);
+      right_forearm.rotation = (29.01deg, -32.99deg, -79.64deg);
+      left_arm.rotation = (42.81deg, 7.42deg, 18.79deg);
+      left_forearm.rotation = (21.38deg, 16.35deg, 55.06deg);
+      weapon.rotation = (-37.07deg, 1.57deg, 74.64deg);
     }
     layer upper : override {
-      mask = [spine, chest, neck, head, right_arm, right_forearm, left_arm, left_forearm, weapon];
-      at 0s pose hold_rest smooth;
-      at 1.08s pose hold_inhale ease_in_out;
-      at 2.0s pose hold_rest smooth;
-    }
-    expression face {
-      at 0s = neutral;
-      at 1.42s..1.52s = blink via (lowered, half, slit) close lids.QuickLids.close reopen lids.QuickLids.reopen stagger 0s;
+      mask = [spine, chest, head, right_arm, right_forearm, left_arm, left_forearm, weapon];
+      at 0s pose ready linear;
+      at 1.033333s pose inhale linear;
+      at 2s pose ready linear;
     }
   }
 
-  export motion twohand_slash : biped.BipedRig { purpose = action;
-    duration = 0.85s;
+  export motion twohand_slash : biped.BipedRig {
+    purpose = action;
+    duration = 1.133333s;
     fps = 30;
     loop = once;
     rest_relative = true;
     pose ready {
-      spine.rotation = (-4deg, 14deg, 0deg);
-      chest.rotation = (-4deg, 12deg, 0deg);
-      right_arm.rotation = (12deg, 16deg, -3deg);
-      right_forearm.rotation = (88deg, -2deg, -20deg);
-      left_arm.rotation = (52deg, -9deg, 17deg);
-      left_forearm.rotation = (40deg, 0deg, 2deg);
-      weapon.rotation = (-86deg, 15deg, 0deg);
+      spine.rotation = (-1.6deg, 4.8deg, 0);
+      chest.rotation = (-2.4deg, 7.2deg, 0);
+      head.rotation = (4deg, -12deg, 0);
+      right_arm.rotation = (16.7deg, 0.45deg, 3.05deg);
+      right_forearm.rotation = (29.54deg, -30.98deg, -76.54deg);
+      left_arm.rotation = (41.3deg, 7.05deg, 18.55deg);
+      left_forearm.rotation = (21deg, 14.04deg, 51.64deg);
+      weapon.rotation = (-34.69deg, 0.72deg, 72.08deg);
     }
-    pose windup {
-      spine.rotation = (8deg, 28deg, 0deg);
-      chest.rotation = (10deg, 26deg, 0deg);
-      right_arm.rotation = (58deg, 16deg, -3deg);
-      right_forearm.rotation = (88deg, -2deg, -20deg);
-      left_arm.rotation = (98deg, -9deg, 17deg);
-      left_forearm.rotation = (40deg, 0deg, 2deg);
-      weapon.rotation = (-86deg, 15deg, 0deg);
+    pose lift {
+      spine.rotation = (4deg, -12deg, 0);
+      chest.rotation = (6deg, -18deg, 0);
+      head.rotation = (-10deg, 30deg, 0);
+      right_arm.rotation = (58.34deg, -11.43deg, -20.32deg);
+      right_forearm.rotation = (-53.87deg, -1.36deg, -133.14deg);
+      left_arm.rotation = (60.05deg, 33.5deg, 55.02deg);
+      left_forearm.rotation = (-20.81deg, 21.39deg, 76.38deg);
+      weapon.rotation = (-83.64deg, 26.6deg, 172.07deg);
     }
-    pose contact {
-      spine.rotation = (-14deg, -24deg, 0deg);
-      chest.rotation = (-14deg, -22deg, 0deg);
-      right_arm.rotation = (-16deg, 16deg, -3deg);
-      right_forearm.rotation = (88deg, -2deg, -20deg);
-      left_arm.rotation = (24deg, -9deg, 17deg);
-      left_forearm.rotation = (40deg, 0deg, 2deg);
-      weapon.rotation = (-86deg, 15deg, 0deg);
+    pose chamber {
+      spine.rotation = (2.4deg, -9.6deg, 0);
+      chest.rotation = (3.6deg, -14.4deg, 0);
+      head.rotation = (-6deg, 24deg, 0);
+      right_arm.rotation = (67.35deg, -18.34deg, -27.24deg);
+      right_forearm.rotation = (-43.69deg, -26.02deg, -111.25deg);
+      left_arm.rotation = (95.7deg, 30.94deg, 28.12deg);
+      left_forearm.rotation = (-76.45deg, 21.8deg, 109.34deg);
+      weapon.rotation = (-92.89deg, 36.82deg, 160.1deg);
     }
-    layer action : override {
-      mask = [spine, chest, right_arm, right_forearm, left_arm, left_forearm, weapon];
-      at 0s pose ready smooth;
-      at 0.25s pose windup ease_in;
-      at 0.45s pose contact snap;
-      at 0.85s pose ready smooth;
+    pose edge {
+      spine.rotation = (-5.6deg, 3.6deg, 0);
+      chest.rotation = (-8.4deg, 5.4deg, 0);
+      head.rotation = (14deg, -9deg, 0);
+      right_arm.rotation = (32.69deg, -5.46deg, -18.48deg);
+      right_forearm.rotation = (21.74deg, -18.3deg, -56.28deg);
+      left_arm.rotation = (54.14deg, 9.16deg, 17.83deg);
+      left_forearm.rotation = (10.7deg, 6.24deg, 27.21deg);
+      weapon.rotation = (-22.59deg, -38.74deg, 84.28deg);
     }
-    hitstop { at = 0.45s; hold = 0.05s; shake = 0u; }
-    recoil chest { at = 0.45s; impulse = (-8deg, -6deg, 0deg); decay = 0.14s; }
-    cue 0.45s sound "melee_whoosh" at weapon_tip;
-    cue 0.45s vfx "melee_slash" at weapon_tip;
-    expression face {
-      at 0s = neutral;
-      at 0.15s..0.68s = angry;
+    pose low {
+      spine.rotation = (-7.2deg, 11.2deg, 0);
+      chest.rotation = (-10.8deg, 16.8deg, 0);
+      head.rotation = (18deg, -28deg, 0);
+      right_arm.rotation = (21.64deg, -4.78deg, -24.64deg);
+      right_forearm.rotation = (17.1deg, -6.73deg, -47deg);
+      left_arm.rotation = (29.64deg, -1.41deg, -5.32deg);
+      left_forearm.rotation = (26.14deg, 16.45deg, 40.33deg);
+      weapon.rotation = (-54.94deg, -35.71deg, 57.49deg);
     }
+    pose haul {
+      spine.rotation = (-3.6deg, 7.6deg, 0);
+      chest.rotation = (-5.4deg, 11.4deg, 0);
+      head.rotation = (9deg, -19deg, 0);
+      right_arm.rotation = (16.99deg, -0.92deg, -6.13deg);
+      right_forearm.rotation = (23.58deg, -15.06deg, -57.33deg);
+      left_arm.rotation = (33.72deg, 1.52deg, 5.02deg);
+      left_forearm.rotation = (21.63deg, 12.15deg, 41.53deg);
+      weapon.rotation = (-46.74deg, -2.75deg, 54.91deg);
+    }
+    layer upper : override {
+      mask = [spine, chest, head, right_arm, right_forearm, left_arm, left_forearm, weapon];
+      at 0s pose ready linear;
+      at 0.2s pose lift linear;
+      at 0.333333s pose chamber linear;
+      at 0.433333s pose edge linear;
+      at 0.533333s pose edge linear;
+      at 0.666667s pose low linear;
+      at 0.866667s pose haul linear;
+      at 1.133333s pose ready linear;
+    }
+    cue 0.433333s..0.533333s event "great_cut" as hit_window;
+    cue 0.766667s..1.066667s event "dodge" as cancel_window;
+  }
+
+  export motion greatsword_spin : biped.BipedRig {
+    purpose = action;
+    duration = 1.1s;
+    fps = 30;
+    loop = once;
+    rest_relative = true;
+    pose ready {
+      spine.rotation = (-1.6deg, 4.8deg, 0);
+      chest.rotation = (-2.4deg, 7.2deg, 0);
+      head.rotation = (4deg, -12deg, 0);
+      right_arm.rotation = (16.7deg, 0.45deg, 3.05deg);
+      right_forearm.rotation = (29.54deg, -30.98deg, -76.54deg);
+      left_arm.rotation = (41.3deg, 7.05deg, 18.55deg);
+      left_forearm.rotation = (21deg, 14.04deg, 51.64deg);
+      weapon.rotation = (-34.69deg, 0.72deg, 72.08deg);
+    }
+    pose wind {
+      spine.rotation = (-2.8deg, -12.8deg, 0);
+      chest.rotation = (-4.2deg, -19.2deg, 0);
+      head.rotation = (7deg, 32deg, 0);
+      right_arm.rotation = (11.25deg, -0.26deg, -2.64deg);
+      right_forearm.rotation = (26.11deg, -19.94deg, -73.8deg);
+      left_arm.rotation = (31.24deg, 7.67deg, 26.95deg);
+      left_forearm.rotation = (7.91deg, -1.09deg, 28.07deg);
+      weapon.rotation = (9.8deg, -45.2deg, 96.61deg);
+    }
+    pose tuck {
+      spine.rotation = (-2.4deg, -4.8deg, 0);
+      chest.rotation = (-3.6deg, -7.2deg, 0);
+      head.rotation = (6deg, 12deg, 0);
+      right_arm.rotation = (17.23deg, -0.04deg, -0.24deg);
+      right_forearm.rotation = (24.12deg, -36.31deg, -98.24deg);
+      left_arm.rotation = (40.27deg, 12.19deg, 32.49deg);
+      left_forearm.rotation = (19.61deg, 11.24deg, 57.84deg);
+      weapon.rotation = (-17.87deg, -2.28deg, 113.62deg);
+    }
+    pose extend {
+      spine.rotation = (-2.8deg, 3.6deg, 0);
+      chest.rotation = (-4.2deg, 5.4deg, 0);
+      head.rotation = (7deg, -9deg, 0);
+      right_arm.rotation = (32.18deg, -3.02deg, -10.44deg);
+      right_forearm.rotation = (23.38deg, -29.77deg, -72.66deg);
+      left_arm.rotation = (54.66deg, 12.22deg, 23.41deg);
+      left_forearm.rotation = (10.6deg, 5.99deg, 29.84deg);
+      weapon.rotation = (-25.21deg, -44.13deg, 94.27deg);
+    }
+    pose slice {
+      spine.rotation = (-1.6deg, 6.4deg, 0);
+      chest.rotation = (-2.4deg, 9.6deg, 0);
+      head.rotation = (4deg, -16deg, 0);
+      right_arm.rotation = (39.95deg, -7.63deg, -20.78deg);
+      right_forearm.rotation = (20.05deg, -19.6deg, -53.76deg);
+      left_arm.rotation = (62.9deg, 14.7deg, 23.82deg);
+      left_forearm.rotation = (1.67deg, 1.09deg, 14.68deg);
+      weapon.rotation = (-22.11deg, -46.12deg, 88.38deg);
+    }
+    pose brake {
+      spine.rotation = (-3.6deg, 17.2deg, 0);
+      chest.rotation = (-5.4deg, 25.8deg, 0);
+      head.rotation = (9deg, -35deg, 0);
+      right_arm.rotation = (22.43deg, -4.9deg, -24.34deg);
+      right_forearm.rotation = (19.74deg, -10.15deg, -54.82deg);
+      left_arm.rotation = (26.96deg, -3.01deg, -12.5deg);
+      left_forearm.rotation = (36.09deg, 28.14deg, 48.11deg);
+      weapon.rotation = (-65.42deg, -32deg, 60.23deg);
+    }
+    layer upper : override {
+      mask = [spine, chest, head, right_arm, right_forearm, left_arm, left_forearm, weapon];
+      at 0s pose ready linear;
+      at 0.166667s pose wind linear;
+      at 0.366667s pose tuck linear;
+      at 0.5s pose extend linear;
+      at 0.6s pose slice linear;
+      at 0.7s pose slice linear;
+      at 0.8s pose brake linear;
+      at 1.1s pose ready linear;
+    }
+    cue 0.6s..0.7s event "whirl" as hit_window;
+    cue 0.866667s..1.066667s event "dodge" as cancel_window;
+  }
+
+  export motion greatsword_guard : biped.BipedRig {
+    purpose = aim;
+    duration = 1.2s;
+    fps = 30;
+    loop = loop;
+    rest_relative = true;
+    pose cover {
+      spine.rotation = (-3.2deg, 4.8deg, 0);
+      chest.rotation = (-4.8deg, 7.2deg, 0);
+      head.rotation = (8deg, -12deg, 0);
+      right_arm.rotation = (23.53deg, 0.1deg, 0.5deg);
+      right_forearm.rotation = (29.35deg, -29.57deg, -66.7deg);
+      left_arm.rotation = (44.01deg, 7.63deg, 18.74deg);
+      left_forearm.rotation = (21.15deg, 16.98deg, 55.22deg);
+      weapon.rotation = (-28.85deg, 24.3deg, 141.52deg);
+    }
+    pose resist {
+      spine.rotation = (-4deg, 3.2deg, 0);
+      chest.rotation = (-6deg, 4.8deg, 0);
+      head.rotation = (10deg, -8deg, 0);
+      right_arm.rotation = (22.41deg, 0.2deg, 1.02deg);
+      right_forearm.rotation = (28.96deg, -32.88deg, -74.32deg);
+      left_arm.rotation = (42.88deg, 7.48deg, 18.91deg);
+      left_forearm.rotation = (21.9deg, 20.79deg, 64deg);
+      weapon.rotation = (-34.09deg, 27.09deg, 143.1deg);
+    }
+    layer upper : override {
+      mask = [spine, chest, head, right_arm, right_forearm, left_arm, left_forearm, weapon];
+      at 0s pose cover linear;
+      at 0.6s pose resist linear;
+      at 1.2s pose cover linear;
+    }
+    cue 0s..1.2s event "block";
   }
 
   export motion spear_brace : biped.BipedRig {
     purpose = aim;
-    duration = 1.6s;
-    fps = 24;
+    duration = 1.5s;
+    fps = 30;
     loop = loop;
     rest_relative = true;
-    pose brace_a {
-      spine.rotation = (-16deg, 18deg, 0deg);
-      chest.rotation = (-10deg, 14deg, 0deg);
-      neck.rotation = (12deg, -18deg, 0deg);
-      left_arm.rotation = (47deg, -8deg, 18deg);
-      left_forearm.rotation = (23deg, -1deg, 1deg);
-      right_arm.rotation = (3deg, 20deg, 3deg);
-      right_forearm.rotation = (78deg, -11deg, -30deg);
-      weapon.rotation = (-78deg, -7deg, 0deg);
+    pose brace {
+      spine.rotation = (-2.4deg, -5.6deg, 0);
+      chest.rotation = (-3.6deg, -8.4deg, 0);
+      head.rotation = (6deg, 14deg, 0);
+      right_arm.rotation = (-1.31deg, -0.11deg, 9.97deg);
+      right_forearm.rotation = (26.77deg, -24.95deg, -101.47deg);
+      left_arm.rotation = (36.92deg, -0.9deg, -2.68deg);
+      left_forearm.rotation = (28.14deg, 38.62deg, 76.01deg);
+      weapon.rotation = (-47.37deg, 0.97deg, 76.77deg);
     }
-    pose brace_b {
-      spine.rotation = (-17deg, 17deg, 0deg);
-      chest.rotation = (-11deg, 13deg, 0deg);
-      neck.rotation = (13deg, -17deg, 0deg);
-      left_arm.rotation = (49deg, -8deg, 18deg);
-      left_forearm.rotation = (23deg, -1deg, 1deg);
-      right_arm.rotation = (5deg, 20deg, 3deg);
-      right_forearm.rotation = (78deg, -11deg, -30deg);
-      weapon.rotation = (-78deg, -7deg, 0deg);
+    pose level {
+      spine.rotation = (-2deg, -5.2deg, 0);
+      chest.rotation = (-3deg, -7.8deg, 0);
+      head.rotation = (5deg, 13deg, 0);
+      right_arm.rotation = (-0.61deg, -0.05deg, 8.53deg);
+      right_forearm.rotation = (26.95deg, -26.62deg, -104.57deg);
+      left_arm.rotation = (39.25deg, -1.05deg, -2.94deg);
+      left_forearm.rotation = (25.74deg, 40.59deg, 78.93deg);
+      weapon.rotation = (-50.64deg, -3.82deg, 78.74deg);
     }
     layer upper : override {
-      mask = [spine, chest, neck, left_arm, left_forearm, right_arm, right_forearm, weapon];
-      at 0s pose brace_a smooth;
-      at 0.8s pose brace_b smooth;
-      at 1.6s pose brace_a smooth;
-    }
-    expression face {
-      at 0s = angry;
+      mask = [spine, chest, head, right_arm, right_forearm, left_arm, left_forearm, weapon];
+      at 0s pose brace linear;
+      at 0.733333s pose level linear;
+      at 1.5s pose brace linear;
     }
   }
 }

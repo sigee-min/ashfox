@@ -1,0 +1,48 @@
+ashfox 1
+model maul {
+  import "std/model/prop/weapon" as arms;
+  import "std/core/hook/combat" as combat;
+  import "std/core/material/finish" as finish;
+
+  surface Tempered {
+    material opaque { edge_wear = 0; }
+    texture forged {
+      density = 2;
+      atlas = (128px, 128px);
+      background = iron;
+      background_alpha = 255;
+      palette {
+        iron = ramp(#253143, warm);
+        blade = ramp(#d3edfa, cool);
+        gold = ramp(#d38542, warm);
+        wood = ramp(#5f3520, warm);
+      }
+      chart maul_haft : finish.shaded_leather { fill = wood; }
+      chart maul_ferrule : finish.shaded_leather { fill = gold; }
+      chart maul_block : finish.shaded_leather { fill = iron; }
+      chart maul_face : finish.shaded_leather { fill = blade; }
+      chart maul_heel : finish.shaded_leather { fill = gold; }
+    }
+  }
+
+  component Maul {
+    requires rig frame : arms.TwoHandRig;
+    requires surface skin : Tempered;
+    bind bone root to frame.root;
+    geometry {
+      bone root {
+        cube haft { at = (-0.5u, 0u, -0.5u); size = (1u, 15u, 1u); surface = skin.maul_haft; }
+        cube ferrule { at = (-1u, 12u, -1u); size = (2u, 2u, 2u); surface = skin.maul_ferrule; }
+        cube block { at = (-2u, 14u, -4u); size = (4u, 5u, 8u); surface = skin.maul_block; }
+        cube face { at = (-2.5u, 14u, -5u); size = (5u, 5u, 1u); surface = skin.maul_face; }
+        cube heel { at = (-2u, 14u, 4u); size = (4u, 5u, 1u); surface = skin.maul_heel; }
+      }
+    }
+  }
+
+
+  settings { density = 16; forward = north; profile = prop; }
+  skeleton = arms.GreatswordSkeleton;
+  use item : Maul { frame = arms.TwoHandRig; skin = Tempered; }
+  meta weapon : combat.WeaponMeta { weapon_id = "maul"; kind = twohand_melee; hands = 2; motion_set = "twohand_melee"; }
+}
