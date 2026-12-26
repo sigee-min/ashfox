@@ -321,6 +321,8 @@ const partOf = (mesh: THREE.Mesh): RegionalArchetypePart => {
         transparent: true,
         depthWrite: false,
         vertexColors: true,
+        // Composite with the pane in the continuation pass, outside the water snapshot.
+        userData: { ashfoxPane: true },
       })
     : material;
   return { backing, castShadow, geometry, material: surface, matrix: mesh.matrixWorld.clone() };
