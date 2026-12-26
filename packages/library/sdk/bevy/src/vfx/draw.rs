@@ -56,6 +56,8 @@ struct EffectMaterial {
 #[derive(Clone, Copy, Debug, Hash, PartialEq, Eq)]
 struct EffectPipeline {
     soft: bool,
+    flipbook: bool,
+    erosion: bool,
     solid: bool,
 }
 
@@ -92,17 +94,20 @@ impl Material for EffectMaterial {
         _: &MeshVertexBufferLayoutRef,
         key: MaterialPipelineKey<Self>,
     ) -> Result<(), SpecializedMeshPipelineError> {
+        let fragment = descriptor.fragment.as_mut().unwrap();
+        if key.bind_group_data.flipbook {
+            descriptor.vertex.shader_defs.push("FLIPBOOK".into());
+            fragment.shader_defs.push("FLIPBOOK".into());
+        }
+        if key.bind_group_data.erosion {
+            fragment.shader_defs.push("EROSION".into());
+        }
         if key.bind_group_data.soft {
             if key
                 .mesh_key
                 .contains(bevy::pbr::MeshPipelineKey::DEPTH_PREPASS)
             {
-                descriptor
-                    .fragment
-                    .as_mut()
-                    .unwrap()
-                    .shader_defs
-                    .push("FLASH_DEPTH".into());
+                fragment.shader_defs.push("FLASH_DEPTH".into());
             } else {
                 bevy::log::warn_once!(
                     "Effect rendered without soft intersections because this view has no DepthPrepass"
@@ -267,6 +272,8 @@ impl Products<'_> {
                 order,
                 pipeline: EffectPipeline {
                     soft: keys[5] == 1.,
+                    flipbook: keys[3] > 0. && keys[5] == 1.,
+                    erosion: keys[4] > 0.,
                     solid: keys[6] < 0.,
                 },
                 image,

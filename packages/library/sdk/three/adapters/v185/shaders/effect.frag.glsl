@@ -13,6 +13,7 @@ varying vec3 vNormal;
 uniform sampler2D uMap;
 varying vec2 vRadiance;
 varying vec2 vUv;
+varying vec4 vFrames;
 varying vec4 vTint;
 varying float vAge;
 // @ashfox:generated-start erosion
@@ -86,15 +87,7 @@ float ashfoxContact(float raw, float ndc, vec4 zw, float depth, float nearDepth)
 void main(){
   vec4 texel;
   if(uBurst && uControls.y>0.5){
-    vec2 size=vec2(textureSize(uMap,0));
-    vec2 stride=size*0.5;
-    vec2 cell=vec2(1.5)+vUv*(stride-3.0);
-    float frame=vAge*3.0;
-    float i=floor(frame), j=min(3.0,i+1.0);
-    vec2 a=vec2(mod(i,2.0),floor(i*0.5));
-    vec2 b=vec2(mod(j,2.0),floor(j*0.5));
-    texel=mix(textureLod(uMap,(cell+a*stride)/size,0.0),textureLod(uMap,(cell+b*stride)/size,0.0),fract(frame));
-    texel.a*=1.0-smoothstep(0.35,1.0,vAge);
+    texel=mix(textureLod(uMap,vFrames.xy,0.0),textureLod(uMap,vFrames.zw,0.0),vAge);
   }else texel=texture2D(uMap,vUv);
   if(uControls.x>0.0){
     ivec2 size=textureSize(uMap,0);

@@ -4,6 +4,8 @@ uniform vec3 uControls;
 varying vec3 vView;
 varying vec3 vNormal;
 uniform int uCount;
+uniform sampler2D uMap;
+varying vec4 vFrames;
 attribute mat4 aEffect;
 varying vec2 vRadiance;
 uniform highp sampler2D uKeys;
@@ -118,6 +120,10 @@ void main(){
   mat4 model = modelMatrix * pose;
   mat4 mv = modelViewMatrix * pose;
   vTint = ashfoxEffect(aEffect[0].w, gl_InstanceID % uCount, center, extent, velocity, vAge, roll, q);
+  if (vTint.a <= 0.0) {
+    gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+    return;
+  }
   vec4 mvPosition = mv * vec4(uBurst ? center : position, 1.0);
   vUv = uv;
   vec3 n = normal;
@@ -131,6 +137,15 @@ void main(){
   } else if (uBurst) {
     mvPosition.xy += ashfoxStreak((mat3(mv)*velocity).xy, position.xy*extent.xy, roll) * length(model[1].xyz);
     vUv = position.xy*0.5+0.5;
+    if (uControls.y > 0.5) {
+      vec2 size = vec2(textureSize(uMap, 0));
+      vec2 cell = (vec2(1.5) + vUv * (size * 0.5 - 3.0)) / size;
+      float frame = vAge * 3.0;
+      float i = floor(frame), j = min(3.0, i + 1.0);
+      vFrames = cell.xyxy + 0.5 * vec4(mod(i, 2.0), floor(i * 0.5), mod(j, 2.0), floor(j * 0.5));
+      vTint.a *= 1.0 - smoothstep(0.35, 1.0, vAge);
+      vAge = fract(frame);
+    }
   }
   if (!uBurst && uControls.y > 0.5) {
     mvPosition = mv[3];

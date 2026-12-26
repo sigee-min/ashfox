@@ -21,6 +21,7 @@ struct Varyings {
     @location(4) eye: vec3f,
     @location(5) normal: vec3f,
     @location(3) hue: f32,
+    @if(FLIPBOOK) @location(6) next_uv: vec2f,
 }
 
 fn fraction(t: f32, start: f32, end: f32) -> f32 {
@@ -156,6 +157,17 @@ fn vertex(input: Vertex) -> Varyings {
     out.age = elapsed/lifetime;
     out.position = view.clip_from_view*point;
     out.uv = v.position.xy*0.5+0.5;
+    @if(FLIPBOOK) {
+        let size = vec2f(textureDimensions(atlas));
+        let cell = (vec2f(1.5)+out.uv*(size*0.5-3.0))/size;
+        let frame = saturate(out.age)*3.0;
+        let i = u32(frame);
+        let j = min(3u,i+1u);
+        out.uv = cell+vec2f(vec2u(i%2u,i/2u))*0.5;
+        out.next_uv = cell+vec2f(vec2u(j%2u,j/2u))*0.5;
+        out.color.a *= 1.0-smoothstep(0.35,1.0,out.age);
+        out.age = fract(frame);
+    }
     return out;
 }
 
@@ -230,33 +242,28 @@ fn ashfoxContact(raw: f32, ndc: f32, zw: vec4<f32>, depth: f32, nearDepth: f32) 
 
 @fragment
 fn fragment(v: Varyings) -> @location(0) vec4f {
-    let controls = keys[1];
     var color:vec4f;
-    if keys[0].w > 0.0 && controls.y > 0.5 {
-        let size = vec2f(textureDimensions(atlas));
-        let stride = size*0.5;
-        let cell = vec2f(1.5)+v.uv*(stride-3.0);
-        let frame = saturate(v.age)*3.0;
-        let i = u32(frame);
-        let j = min(3u,i+1u);
-        let a = vec2f(vec2u(i%2u,i/2u));
-        let b = vec2f(vec2u(j%2u,j/2u));
-        color = mix(textureSampleLevel(atlas,linear_sampler,(cell+a*stride)/size,0.0),
-                    textureSampleLevel(atlas,linear_sampler,(cell+b*stride)/size,0.0),fract(frame));
-        color.a *= 1.0-smoothstep(0.35,1.0,v.age);
-    } else {
+    @if(FLIPBOOK) {
+        color = mix(textureSampleLevel(atlas,linear_sampler,v.uv,0.0),
+                    textureSampleLevel(atlas,linear_sampler,v.next_uv,0.0),v.age);
+    }
+    @if(!FLIPBOOK && !EROSION) {
         color = textureSampleLevel(atlas,linear_sampler,v.uv,0.0);
     }
-    if controls.x > 0.0 {
+    @if(EROSION) {
+        let controls = keys[1];
         let size = vec2i(textureDimensions(atlas));
         let cell = clamp(vec2i(v.uv*vec2f(size)),vec2i(0),size-1);
+        let texel = textureLoad(atlas,cell,0);
+        if texel.a == 0.0 { return vec4f(0.0); }
         let uv = (vec2f(cell)+0.5)/vec2f(size);
         let disk = uv*2.0-1.0;
         let facing = select(dot(normalize(v.normal),normalize(v.eye)),sqrt(max(0.0,1.0-dot(disk,disk))),controls.y>0.5);
         let tail = 2u+u32(keys[0].z)+u32(controls.w);
-        color = ashfoxErode(textureLoad(atlas,cell,0),uv,v.age,controls.xyz,keys[tail],keys[tail+1u],facing);
+        color = ashfoxErode(texel,uv,v.age,controls.xyz,keys[tail],keys[tail+1u],facing);
     }
     @if(FLASH_DEPTH) {
+        if color.a == 0.0 { return vec4f(0.0); }
         let zw = vec4f(view.view_from_clip[2].zw,view.view_from_clip[3].zw);
         let near_depth = -(zw.x+zw.z)/(zw.y+zw.w);
         var raw = prepass_depth(v.position,0u);

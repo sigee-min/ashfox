@@ -202,8 +202,20 @@ impl Plugin for EffectsPlugin {
         draw::install(app);
         app.init_resource::<Playback>()
             .add_observer(release)
-            .add_systems(Update, (advance, load).chain())
-            .add_systems(PostUpdate, publish.in_set(AshfoxPostSet::SocketConsumers));
+            .add_systems(
+                Update,
+                (
+                    advance.run_if(any_with_component::<Playing>),
+                    load.run_if(any_match_filter::<(With<AshfoxEffect>, Without<Playing>)>),
+                )
+                    .chain(),
+            )
+            .add_systems(
+                PostUpdate,
+                publish
+                    .run_if(resource_changed::<Playback>)
+                    .in_set(AshfoxPostSet::SocketConsumers),
+            );
     }
 }
 
@@ -309,6 +321,9 @@ fn advance(
             effect.elapsed %= duration;
         }
         let t = effect.elapsed as f32;
+        if clocks.values[effect.slot].x == t {
+            continue;
+        }
         clocks.values[effect.slot].x = t;
         if let Some((_, node)) = &effect.product.graph {
             player.play(*node).pause().set_seek_time(t);
