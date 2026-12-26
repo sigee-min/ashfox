@@ -1,0 +1,20 @@
+ashfox 1
+sprite loss {
+  import "std/sprite/ui/meters" as kit;
+  profile = hud_bar;
+  canvas = (37px, 4px);
+  part art { use = kit.loss; }
+
+  frame hold {}
+  frame left_25 { override { target = "art"; move = (-11px, 0px); } }
+  frame left_16 { override { target = "art"; move = (-20px, 0px); } }
+  frame left_9 { override { target = "art"; move = (-27px, 0px); } }
+  frame left_4 { override { target = "art"; move = (-32px, 0px); } }
+  frame left_1 { override { target = "art"; move = (-35px, 0px); } }
+  frame clear { override { target = "art"; hide = true; } }
+  clip ease {
+    ticks_per_second = 24; loop = once;
+    steps = [(hold, 3), (left_25, 1), (left_16, 1), (left_9, 1), (left_4, 1), (left_1, 1), (clear, 1)];
+    bind { state = loss; }
+  }
+}

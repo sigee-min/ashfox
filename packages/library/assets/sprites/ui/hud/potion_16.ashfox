@@ -1,0 +1,7 @@
+ashfox 1
+sprite potion_16 {
+  import "std/sprite/item/potion" as a;
+  profile = icon;
+  canvas = (16px, 16px);
+  part artwork { use = a.potion_16; }
+}

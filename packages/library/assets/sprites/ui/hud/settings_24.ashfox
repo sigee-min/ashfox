@@ -1,0 +1,7 @@
+ashfox 1
+sprite settings_24 {
+  import "std/sprite/ui/icons/tools" as a;
+  profile = icon;
+  canvas = (24px, 24px);
+  part artwork { use = a.settings_24; }
+}

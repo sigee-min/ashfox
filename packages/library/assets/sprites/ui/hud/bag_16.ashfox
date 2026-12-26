@@ -1,0 +1,7 @@
+ashfox 1
+sprite bag_16 {
+  import "std/sprite/item/equipment" as a;
+  profile = icon;
+  canvas = (16px, 16px);
+  part artwork { use = a.bag_16; }
+}

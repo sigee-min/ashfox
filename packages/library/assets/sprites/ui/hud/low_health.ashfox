@@ -1,0 +1,15 @@
+ashfox 1
+sprite low_health {
+  import "std/sprite/ui/meters" as kit;
+  profile = hud_bar;
+  canvas = kit.health_layout.canvas;
+  part art { use = kit.warning; }
+
+  frame quiet { override { target = "art.lit"; hide = true; } }
+  frame pulse { override { target = "art.lit"; hide = false; } }
+  clip warning {
+    ticks_per_second = 24; loop = loop;
+    steps = [(quiet, 16), (pulse, 16), (quiet, 16)];
+    bind { state = warning; }
+  }
+}

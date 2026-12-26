@@ -1,0 +1,7 @@
+ashfox 1
+sprite key_16 {
+  import "std/sprite/item/currency" as a;
+  profile = icon;
+  canvas = (16px, 16px);
+  part artwork { use = a.key_16; }
+}

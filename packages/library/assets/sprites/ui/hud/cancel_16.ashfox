@@ -1,0 +1,7 @@
+ashfox 1
+sprite cancel_16 {
+  import "std/sprite/ui/icons/actions" as a;
+  profile = icon;
+  canvas = (16px, 16px);
+  part artwork { use = a.cancel_16; }
+}

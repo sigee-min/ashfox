@@ -1,0 +1,48 @@
+ashfox 1
+sprite hotbar_slot {
+  import "std/sprite/ui/meters" as kit;
+  import "std/sprite/ui/panel" as p;
+  profile = icon;
+  canvas = kit.hotbar_layout.slot_canvas;
+  hit = kit.hotbar_layout.hit;
+  part base { use = kit.socket; }
+  part light { use = kit.selection; }
+
+  frame rest { override { target = "light"; hide = true; } }
+  frame chosen {}
+  frame kindle {
+    override { target = "light.pointer"; hide = true; }
+    override { target = "light.glow"; hide = true; }
+    override { target = "light.edge"; hide = true; }
+    override { target = "light.face"; hide = true; }
+  }
+  frame soft {
+    override { target = "light.edge"; material = p.stone; }
+    override { target = "light.pointer"; move = (0px, 1px); }
+  }
+  frame dim {
+    override { target = "light.edge"; hide = true; }
+    override { target = "light.face"; hide = true; }
+    override { target = "light.pointer"; hide = true; }
+    override { target = "light.light"; hide = true; }
+  }
+  clip normal {
+    ticks_per_second = 24; loop = once;
+    steps = [(rest, 1)];
+    bind { state = idle; }
+  }
+  clip inward {
+    ticks_per_second = 24; loop = once;
+    steps = [(kindle, 1), (soft, 1)];
+  }
+  clip select {
+    ticks_per_second = 24; loop = once;
+    steps = [(chosen, 1)];
+    bind { state = selected; enter = inward; }
+  }
+  clip outward {
+    ticks_per_second = 40; loop = once;
+    steps = [(soft, 1), (dim, 1), (rest, 1)];
+    bind { state = disabled; }
+  }
+}

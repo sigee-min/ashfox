@@ -4,9 +4,10 @@ module tabs {
 
   export design layout {
     canvas = (40px, 24px);
-    slice = (6px, 6px, 6px, 4px);
+    slice = (9px, 9px, 6px, 4px);
     minimum = (24px, 20px);
-    content = (6px, 6px, 28px, 12px);
+    content = (8px, 6px, 24px, 12px);
+    hit = (0px, 0px, 40px, 20px);
     overlap = 4px;
   }
 

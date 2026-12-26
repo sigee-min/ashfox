@@ -1,0 +1,7 @@
+ashfox 1
+sprite question_24 {
+  import "std/sprite/ui/icons/quests" as a;
+  profile = icon;
+  canvas = (24px, 24px);
+  part artwork { use = a.question_24; }
+}

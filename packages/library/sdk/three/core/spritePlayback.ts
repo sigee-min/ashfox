@@ -11,6 +11,7 @@ import {
   resolveSpriteLayout,
   resolveSpriteInput,
   spriteBindings,
+  spriteGauge,
   type SpriteAtlasClip,
   type SpriteAtlasWire,
   type SpriteAtlasFrame,
@@ -508,7 +509,12 @@ class ScreenControl implements AshfoxSpriteControl {
     this.layout = screenLayout(frame, box);
     this.bind = spriteBindings(atlas.doc, id);
     this.still = Object.hasOwn(atlas.doc.sprites, id) ? id : undefined;
+    this.mount();
+  }
+  private mount() {
+    // Paint the default pose without treating it as a host input.
     this.input({});
+    this.last = undefined;
   }
   private paint(force = false) {
     if (!this.screen) return;
@@ -524,7 +530,7 @@ class ScreenControl implements AshfoxSpriteControl {
         force,
       );
     }
-    if (this.visible && moving) this.screen.active.add(this.advance);
+    if (this.visible && moving && !this.last?.reducedMotion) this.screen.active.add(this.advance);
     else this.screen.active.delete(this.advance);
   }
   private step(t: ScreenTrack, seconds: number) {
@@ -552,11 +558,12 @@ class ScreenControl implements AshfoxSpriteControl {
   };
   private update(input: SpriteInput, edge?: Parameters<typeof resolveSpriteInput>[2]) {
     const resolved = resolveSpriteInput(input, this.result?.captured ?? false, edge);
+    const bindings = this.bind(resolved, !this.last);
     this.result = resolved;
     this.last = input;
     const previous = this.tracks.slice();
     this.tracks.length = 0;
-    for (const b of this.bind(resolved)) {
+    for (const b of bindings) {
       let t = b.start ? undefined : previous.find((p) => p.state === b.state);
       if (!t) {
         t = {
@@ -567,11 +574,16 @@ class ScreenControl implements AshfoxSpriteControl {
         };
         if (b.seek === undefined) this.step(t, 0);
       }
-      if (b.seek !== undefined) t.clock.seek(b.seek);
+      if (b.seek !== undefined) {
+        t.clock = t.next ?? t.clock;
+        t.next = undefined;
+        t.clock.seek(b.seek);
+      }
       this.tracks.push(t);
     }
     const cue = previous.find((t) => t.transient);
-    if (cue && input.enabled && !resolved.action) this.tracks.push(cue);
+    if (cue && input.enabled && !input.reducedMotion && !resolved.action && !resolved.cut)
+      this.tracks.push(cue);
     this.paint();
     return resolved;
   }
@@ -584,6 +596,7 @@ class ScreenControl implements AshfoxSpriteControl {
   input(
     {
       enabled = true,
+      reducedMotion = false,
       hover = false,
       inside = hover,
       selected = false,
@@ -599,6 +612,7 @@ class ScreenControl implements AshfoxSpriteControl {
       !this.result?.action &&
       this.last &&
       this.last.enabled === enabled &&
+      this.last.reducedMotion === reducedMotion &&
       this.last.hover === hover &&
       this.last.inside === inside &&
       this.last.selected === selected &&
@@ -607,14 +621,17 @@ class ScreenControl implements AshfoxSpriteControl {
       this.last.value === value
     )
       return this.result!;
-    return this.update({ enabled, hover, inside, selected, checked, focused, value }, edge);
+    return this.update(
+      { enabled, reducedMotion, hover, inside, selected, checked, focused, value },
+      edge,
+    );
   }
   place(next: AshfoxSpritePlacement) {
     if (!this.screen) throw new Error('Removed sprite control');
     this.layout = screenLayout(this.source, next);
     if (!this.visible) {
       this.visible = true;
-      this.input({});
+      this.mount();
     }
     this.paint(true);
   }
@@ -623,19 +640,7 @@ class ScreenControl implements AshfoxSpriteControl {
     this.visible = false;
     this.tracks.length = 0;
     this.last = undefined;
-    this.result = resolveSpriteInput(
-      {
-        enabled: false,
-        hover: false,
-        checked: false,
-        selected: false,
-        focused: false,
-        value: 0,
-      },
-      this.result!.captured,
-      'cancel',
-    );
-    this.bind(this.result);
+    this.result = undefined;
     this.paint();
   }
   frame(state: SpriteState) {
@@ -655,12 +660,133 @@ class ScreenControl implements AshfoxSpriteControl {
   }
 }
 
+function gaugeWriter(
+  atlas: SpriteAtlasWire,
+  base: number,
+  box: AshfoxSpritePlacement,
+  rail: SpriteRect,
+  screen: SpriteScreenResources,
+) {
+  const prior: { frame?: string; pixels?: number; offset?: number }[] = [];
+  return function write(index: number, frame?: string, pixels?: number, offset?: number) {
+    const last = prior[index];
+    if (last && frame === last.frame && pixels === last.pixels && offset === last.offset) return;
+    prior[index] = { frame, pixels, offset };
+    if (!frame || pixels === 0) return screen.write(base + index);
+    const source = atlas.sprites[frame]!;
+    const clip = box.clip ?? box;
+    const left = box.x + rail.x,
+      top = box.y + rail.y;
+    const x = Math.max(left, clip.x),
+      y = Math.max(top, clip.y);
+    const layout = screenLayout(source, {
+      x: offset !== undefined ? left + offset : box.x,
+      y: offset !== undefined ? top : box.y,
+      w: source.width,
+      h: source.height,
+      scale: box.scale,
+      clip:
+        pixels === undefined
+          ? clip
+          : {
+              x,
+              y,
+              w: Math.max(0, Math.min(left + pixels, clip.x + clip.w) - x),
+              h: Math.max(0, Math.min(top + rail.h, clip.y + clip.h) - y),
+            },
+    });
+    screen.write(base + index, frame, layout, true);
+  };
+}
+
+class ScreenGauge {
+  private readonly gauge: ReturnType<typeof spriteGauge>;
+  private readonly fill: ReturnType<typeof spriteClock>;
+  private write!: ReturnType<typeof gaugeWriter>;
+  private motion?: ReturnType<typeof spriteClock>;
+  private pulse?: ReturnType<typeof spriteClock>;
+  private warningId?: string;
+  private losing = false;
+  private reduced = false;
+  private removed = false;
+  live = 0;
+  trail = 0;
+
+  constructor(
+    private readonly atlas: SpriteAtlasWire,
+    private readonly base: number,
+    id: string,
+    box: AshfoxSpritePlacement,
+    private readonly screen: SpriteScreenResources,
+  ) {
+    this.gauge = spriteGauge(atlas, id);
+    this.fill = screen.clock(this.gauge.value.clip);
+    this.place(box);
+  }
+
+  private paint() {
+    const { rail, empty, value, trail } = this.gauge;
+    const pose = this.motion?.frame;
+    const counts = this.gauge.sample(this.losing ? pose : undefined);
+    this.live = counts.live;
+    this.trail = counts.trail;
+    this.fill.seek((this.live / rail.w) * value.end);
+    this.write(0, empty);
+    this.write(1, this.trail > this.live ? trail : undefined, this.trail);
+    this.write(2, this.fill.frame, this.live);
+    this.write(3, this.pulse?.frame);
+    this.write(4, !this.losing && this.live < rail.w ? pose : undefined, rail.w, this.live);
+    if (!this.reduced && (this.motion || this.pulse)) this.screen.active.add(this.advance);
+    else this.screen.active.delete(this.advance);
+  }
+
+  private advance = (seconds: number) => {
+    const before = this.motion?.frame,
+      pulse = this.pulse?.frame;
+    this.motion?.advance(seconds);
+    this.pulse?.advance(seconds);
+    if (this.motion?.stopped) this.motion = undefined;
+    if (before !== this.motion?.frame || pulse !== this.pulse?.frame) this.paint();
+  };
+
+  place(box: AshfoxSpritePlacement) {
+    const f = this.atlas.sprites[this.gauge.empty]!;
+    if (this.removed || box.w !== f.width || box.h !== f.height)
+      throw new RangeError('Invalid gauge placement');
+    this.write = gaugeWriter(this.atlas, this.base, box, this.gauge.rail, this.screen);
+    this.paint();
+  }
+
+  update(current: number, maximum: number, warning = false, reducedMotion = false) {
+    if (this.removed) throw new Error('Removed sprite gauge');
+    const cue = this.gauge.update(current, maximum, reducedMotion);
+    this.reduced = reducedMotion;
+    if (reducedMotion) this.motion = undefined;
+    if (cue) {
+      this.losing = cue === this.gauge.loss;
+      this.motion = this.screen.clock(cue);
+    }
+    if (!warning) this.pulse = undefined;
+    else {
+      this.warningId ??= this.gauge.warning();
+      this.pulse ??= this.screen.clock(this.warningId);
+      if (reducedMotion) this.pulse.seek(0);
+    }
+    this.paint();
+  }
+  remove() {
+    this.removed = true;
+    this.screen.active.delete(this.advance);
+    for (let i = 0; i < spriteLayers; i++) this.screen.write(this.base + i);
+  }
+}
+
 export function createSpriteScreen(atlas: AshfoxSpriteAtlas, capacity: number): AshfoxSpriteScreen {
   if (!Number.isSafeInteger(capacity) || capacity < 1)
     throw new RangeError('Invalid screen capacity');
   const { mesh, write } = screenSurface(atlas, capacity);
   const active = new Set<(seconds: number) => void>();
-  const slots = new Map<number, ScreenControl>();
+  const slots = new Map<number, { remove(): void }>();
   const resources = { write, active, clock: spriteClocks(atlas.doc) };
   let disposed = false;
   let delta = 0;
@@ -669,12 +795,21 @@ export function createSpriteScreen(atlas: AshfoxSpriteAtlas, capacity: number): 
     slots.get(slot)?.remove();
     slots.delete(slot);
   }
+  function reserve(slot: number) {
+    if (disposed || !Number.isInteger(slot) || slot < 0 || slot >= capacity)
+      throw new RangeError('Unavailable screen slot');
+    remove(slot);
+  }
   return {
     mesh,
+    gauge(slot, id, box) {
+      reserve(slot);
+      const entry = new ScreenGauge(atlas.doc, slot * spriteLayers, id, box, resources);
+      slots.set(slot, entry);
+      return entry;
+    },
     put(slot, id, box) {
-      if (disposed || !Number.isInteger(slot) || slot < 0 || slot >= capacity)
-        throw new RangeError('Unavailable screen slot');
-      remove(slot);
+      reserve(slot);
       const entry = new ScreenControl(atlas, slot, id, box, resources);
       slots.set(slot, entry);
       return entry;

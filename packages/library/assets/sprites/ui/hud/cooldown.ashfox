@@ -1,0 +1,50 @@
+ashfox 1
+sprite cooldown {
+  import "std/sprite/ui/meters" as kit;
+  profile = hud_bar;
+  canvas = kit.health_layout.canvas;
+  part art { use = kit.cooldown; }
+
+  // Paint empty once. Clip trail and the value layer from start to the live column.
+  // Each value pose covers the entire interval up to the next threshold.
+  frame full { override { target = "art.gauge.trail"; hide = true; } }
+  frame empty {
+    from = full;
+    override { target = "art.gauge.fill"; hide = true; }
+    override { target = "art.gauge.highlight"; hide = true; }
+  }
+  frame trail {
+    from = empty;
+    override { target = "art.gauge.trail"; hide = false; }
+  }
+  frame lit_1 {
+    from = full;
+    override { target = "art.gauge.fill"; move = (-115px, 0px); }
+    override { target = "art.gauge.highlight"; move = (-115px, 0px); }
+  }
+  frame lit_29 {
+    from = full;
+    override { target = "art.gauge.fill"; move = (-87px, 0px); }
+    override { target = "art.gauge.highlight"; move = (-87px, 0px); }
+  }
+  frame lit_58 {
+    from = full;
+    override { target = "art.gauge.fill"; move = (-58px, 0px); }
+    override { target = "art.gauge.highlight"; move = (-58px, 0px); }
+  }
+  frame lit_87 {
+    from = full;
+    override { target = "art.gauge.fill"; move = (-29px, 0px); }
+    override { target = "art.gauge.highlight"; move = (-29px, 0px); }
+  }
+  clip amount {
+    ticks_per_second = 24; loop = once;
+    steps = [(empty, 1), (lit_1, 2), (lit_29, 56), (lit_58, 58), (lit_87, 58), (full, 57)];
+    bind { state = value; }
+  }
+  clip lost {
+    ticks_per_second = 24; loop = once;
+    steps = [(trail, 1)];
+    bind { state = trail; }
+  }
+}

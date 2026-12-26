@@ -1,0 +1,92 @@
+ashfox 1
+sprite slider_vertical {
+  import "std/sprite/ui/sliders" as kit;
+
+  profile = icon;
+  canvas = kit.vertical.canvas;
+  hit = kit.vertical.hit;
+
+  // Place the interactive handle at art.handle:content on the sampled frame.
+  part art {
+    use = kit.vertical;
+    override { target = "handle.idle"; hide = true; }
+  }
+
+  frame step_0 {}
+  frame step_1 {
+    override { target = "art.handle"; move = (0px, -8px); }
+    override { target = "art.fill"; move = (0px, -8px); }
+  }
+  frame step_2 {
+    override { target = "art.handle"; move = (0px, -16px); }
+    override { target = "art.fill"; move = (0px, -16px); }
+  }
+  frame step_3 {
+    override { target = "art.handle"; move = (0px, -24px); }
+    override { target = "art.fill"; move = (0px, -24px); }
+  }
+  frame step_4 {
+    override { target = "art.handle"; move = (0px, -32px); }
+    override { target = "art.fill"; move = (0px, -32px); }
+  }
+  frame step_5 {
+    override { target = "art.handle"; move = (0px, -40px); }
+    override { target = "art.fill"; move = (0px, -40px); }
+  }
+  frame step_6 {
+    override { target = "art.handle"; move = (0px, -48px); }
+    override { target = "art.fill"; move = (0px, -48px); }
+  }
+  frame step_7 {
+    override { target = "art.handle"; move = (0px, -56px); }
+    override { target = "art.fill"; move = (0px, -56px); }
+  }
+  frame step_8 {
+    override { target = "art.handle"; move = (0px, -64px); }
+    override { target = "art.fill"; move = (0px, -64px); }
+  }
+  frame step_9 {
+    override { target = "art.handle"; move = (0px, -72px); }
+    override { target = "art.fill"; move = (0px, -72px); }
+  }
+  frame step_10 {
+    override { target = "art.handle"; move = (0px, -80px); }
+    override { target = "art.fill"; move = (0px, -80px); }
+  }
+  frame step_11 {
+    override { target = "art.handle"; move = (0px, -88px); }
+    override { target = "art.fill"; move = (0px, -88px); }
+  }
+  frame step_12 {
+    override { target = "art.handle"; move = (0px, -96px); }
+    override { target = "art.fill"; move = (0px, -96px); }
+  }
+  frame step_13 {
+    override { target = "art.handle"; move = (0px, -104px); }
+    override { target = "art.fill"; move = (0px, -104px); }
+  }
+  frame step_14 {
+    override { target = "art.handle"; move = (0px, -112px); }
+    override { target = "art.fill"; move = (0px, -112px); }
+  }
+  frame step_15 {
+    override { target = "art.handle"; move = (0px, -120px); }
+    override { target = "art.fill"; move = (0px, -120px); }
+  }
+  frame step_16 {
+    override { target = "art.handle"; move = (0px, -128px); }
+    override { target = "art.fill"; move = (0px, -128px); }
+  }
+
+  clip amount {
+    ticks_per_second = 30; loop = once;
+    steps = [
+      (step_0, 1), (step_1, 2), (step_2, 2), (step_3, 2),
+      (step_4, 2), (step_5, 2), (step_6, 2), (step_7, 2),
+      (step_8, 2), (step_9, 2), (step_10, 2), (step_11, 2),
+      (step_12, 2), (step_13, 2), (step_14, 2), (step_15, 2),
+      (step_16, 1)
+    ];
+    bind { state = value; }
+  }
+}

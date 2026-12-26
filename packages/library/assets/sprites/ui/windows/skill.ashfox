@@ -1,0 +1,22 @@
+ashfox 1
+sprite skill {
+  import "std/sprite/ui/skill_slot" as ui;
+  profile = icon;
+  canvas = ui.hotkey.canvas;
+  hit = ui.layout.hit;
+  part surface { use = ui.skill; }
+  frame rest {}
+  frame down {
+    override { target = "surface.key"; move = (0px, 1px); }
+  }
+  clip normal {
+    ticks_per_second = 30; loop = once;
+    steps = [(rest, 1)];
+    bind { state = idle; }
+  }
+  clip press {
+    ticks_per_second = 30; loop = once;
+    steps = [(down, 1)];
+    bind { state = pressed; }
+  }
+}

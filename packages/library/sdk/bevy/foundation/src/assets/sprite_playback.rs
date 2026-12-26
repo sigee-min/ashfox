@@ -120,7 +120,7 @@ impl SpritePlayer {
             ..Default::default()
         }
     }
-    pub(super) fn select(&mut self, id: &str) {
+    fn select(&mut self, id: &str) {
         self.clip.clear();
         self.clip.push_str(id);
     }
@@ -130,6 +130,18 @@ impl SpritePlayer {
     pub(super) fn remaining(&self, atlas: &SpriteAtlas) -> Result<f64> {
         let c = timeline(atlas, &self.clip)?;
         Ok((c.duration() - self.tick) / c.ticks_per_second as f64)
+    }
+    // Sampling the full duration lands on the last hold or wraps to the loop start.
+    pub(super) fn sample_at<'a>(
+        &mut self,
+        atlas: &'a SpriteAtlas,
+        id: &str,
+        fraction: f64,
+    ) -> Result<SpriteSample<'a>> {
+        let clip = timeline(atlas, id)?;
+        self.select(id);
+        self.correction = 0.;
+        Ok(self.sample(atlas, clip, fraction * clip.duration(), None))
     }
     /// Start or replace a clip and emit its initial markers once.
     pub fn play<'a>(&mut self, atlas: &'a SpriteAtlas, id: &str) -> Result<SpriteSample<'a>> {

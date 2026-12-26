@@ -1,0 +1,17 @@
+ashfox 1
+sprite damage_arc {
+  import "std/sprite/ui/hit_indicator" as a;
+  import "std/sprite/ui/panel" as p;
+  profile = icon;
+  canvas = (48px, 16px);
+  part artwork { use = a.damage_arc; }
+
+  frame show {}
+  frame dim { override { target = "artwork.arc"; material = p.leather; } }
+  frame clear { override { target = "artwork"; hide = true; } }
+  clip impact {
+    ticks_per_second = 24; loop = once;
+    steps = [(show, 3), (dim, 2), (clear, 1)];
+    bind { state = idle; }
+  }
+}

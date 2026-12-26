@@ -1,0 +1,128 @@
+ashfox 1
+sprite check {
+  import "std/sprite/ui/choices" as kit;
+  import "std/sprite/ui/panel" as panel;
+
+  profile = icon;
+  canvas = kit.check.canvas;
+  hit = kit.check.hit;
+
+  part art { use = kit.check; }
+  part effects {
+    at = (2px, 2px);
+    part glint { use = panel.edge_glint; at = (7px, 1px); }
+    override { target = "glint"; hide = true; }
+  }
+
+  frame rest {}
+  frame down {
+    override { target = "art.idle"; hide = true; }
+    override { target = "art.pressed"; hide = false; }
+  }
+  frame muted {
+    override { target = "art.idle"; hide = true; }
+    override { target = "art.disabled"; hide = false; }
+  }
+  frame lit { override { target = "art.hover"; hide = false; } }
+  frame kindle { override { target = "effects.glint"; hide = false; } }
+  frame spread {
+    from = lit;
+    override { target = "art.hover.highlight"; hide = true; }
+  }
+  frame dim {
+    from = lit;
+    override { target = "art.hover.rim"; material = panel.stone; }
+    override { target = "art.hover.highlight"; hide = true; }
+  }
+  frame marked {
+    override { target = "art.idle"; hide = true; }
+    override { target = "art.selected"; hide = false; }
+  }
+  frame partial {
+    override { target = "art.idle"; hide = true; }
+    override { target = "art.mixed"; hide = false; }
+  }
+  frame ring {
+    override { target = "art.idle"; hide = true; }
+    override { target = "art.focus"; hide = false; }
+  }
+  frame outer {
+    from = ring;
+    override { target = "art.focus.top"; move = (0px, -2px); }
+    override { target = "art.focus.bottom"; move = (0px, 2px); }
+    override { target = "art.focus.left"; move = (-2px, 0px); }
+    override { target = "art.focus.right"; move = (2px, 0px); }
+  }
+  frame near {
+    from = ring;
+    override { target = "art.focus.top"; move = (0px, -1px); }
+    override { target = "art.focus.bottom"; move = (0px, 1px); }
+    override { target = "art.focus.left"; move = (-1px, 0px); }
+    override { target = "art.focus.right"; move = (1px, 0px); }
+  }
+  frame spark {
+    override { target = "art.idle"; hide = true; }
+    override { target = "effects.glint"; hide = false; }
+  }
+  frame spark_1 {
+    from = spark;
+    override { target = "effects.glint"; move = (1px, 0px); }
+  }
+  frame spark_2 {
+    from = spark;
+    override { target = "effects.glint"; move = (2px, 0px); }
+  }
+
+  clip cool {
+    ticks_per_second = 40; loop = once;
+    steps = [(dim, 1), (rest, 1)];
+  }
+  clip normal {
+    ticks_per_second = 30; loop = once;
+    steps = [(rest, 1)];
+    bind { state = idle; enter = cool; }
+  }
+  clip warm {
+    ticks_per_second = 30; loop = once;
+    steps = [(kindle, 1), (spread, 1), (lit, 1)];
+  }
+  clip over {
+    ticks_per_second = 30; loop = once;
+    steps = [(lit, 1)];
+    bind { state = hover; enter = warm; }
+  }
+  clip push {
+    ticks_per_second = 30; loop = once;
+    steps = [(down, 1)];
+    bind { state = pressed; }
+  }
+  clip off {
+    ticks_per_second = 30; loop = once;
+    steps = [(muted, 1)];
+    bind { state = disabled; }
+  }
+  clip mark {
+    ticks_per_second = 30; loop = once;
+    steps = [(marked, 1)];
+    bind { state = checked; }
+  }
+  clip mixed {
+    ticks_per_second = 30; loop = once;
+    steps = [(partial, 1)];
+    bind { state = selected; }
+  }
+  clip close {
+    ticks_per_second = 30; loop = once;
+    steps = [(outer, 1), (near, 1), (ring, 1)];
+  }
+  clip focus {
+    ticks_per_second = 30; loop = once;
+    steps = [(ring, 1)];
+    bind { state = focused; enter = close; }
+  }
+  clip release {
+    ticks_per_second = 30; loop = once;
+    steps = [(spark, 1), (spark_1, 1), (spark_2, 1)];
+    bind { state = activate; }
+  }
+}

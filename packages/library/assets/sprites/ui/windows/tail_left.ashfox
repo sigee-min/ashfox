@@ -1,0 +1,7 @@
+ashfox 1
+sprite tail_left {
+  import "std/sprite/ui/speech_bubble" as ui;
+  profile = icon;
+  canvas = ui.tail.canvas;
+  part surface { use = ui.tail_left; }
+}

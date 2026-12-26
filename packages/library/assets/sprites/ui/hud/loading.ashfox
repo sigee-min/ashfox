@@ -1,0 +1,56 @@
+ashfox 1
+sprite loading {
+  import "std/sprite/ui/spinner" as kit;
+  profile = icon;
+  canvas = kit.layout.canvas;
+  part art { use = kit.loading; }
+
+  frame north {}
+  frame step_1 {
+    override { target = "art.tail"; mask = kit.segment_6; }
+    override { target = "art.middle"; mask = kit.segment_7; }
+    override { target = "art.near"; mask = kit.segment_0; }
+    override { target = "art.head"; mask = kit.segment_1; }
+  }
+  frame step_2 {
+    override { target = "art.tail"; mask = kit.segment_7; }
+    override { target = "art.middle"; mask = kit.segment_0; }
+    override { target = "art.near"; mask = kit.segment_1; }
+    override { target = "art.head"; mask = kit.segment_2; }
+  }
+  frame step_3 {
+    override { target = "art.tail"; mask = kit.segment_0; }
+    override { target = "art.middle"; mask = kit.segment_1; }
+    override { target = "art.near"; mask = kit.segment_2; }
+    override { target = "art.head"; mask = kit.segment_3; }
+  }
+  frame step_4 {
+    override { target = "art.tail"; mask = kit.segment_1; }
+    override { target = "art.middle"; mask = kit.segment_2; }
+    override { target = "art.near"; mask = kit.segment_3; }
+    override { target = "art.head"; mask = kit.segment_4; }
+  }
+  frame step_5 {
+    override { target = "art.tail"; mask = kit.segment_2; }
+    override { target = "art.middle"; mask = kit.segment_3; }
+    override { target = "art.near"; mask = kit.segment_4; }
+    override { target = "art.head"; mask = kit.segment_5; }
+  }
+  frame step_6 {
+    override { target = "art.tail"; mask = kit.segment_3; }
+    override { target = "art.middle"; mask = kit.segment_4; }
+    override { target = "art.near"; mask = kit.segment_5; }
+    override { target = "art.head"; mask = kit.segment_6; }
+  }
+  frame step_7 {
+    override { target = "art.tail"; mask = kit.segment_4; }
+    override { target = "art.middle"; mask = kit.segment_5; }
+    override { target = "art.near"; mask = kit.segment_6; }
+    override { target = "art.head"; mask = kit.segment_7; }
+  }
+  clip turn {
+    ticks_per_second = 12; loop = loop;
+    steps = [(north, 1), (step_1, 1), (step_2, 1), (step_3, 1), (step_4, 1), (step_5, 1), (step_6, 1), (step_7, 1)];
+    bind { state = idle; }
+  }
+}

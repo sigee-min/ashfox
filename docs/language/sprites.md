@@ -233,13 +233,14 @@ Use atlas delivery for controls and layout guides.
    poses in that order where bound. Disabled takes priority over pressed,
    hover and idle. Missing base bindings use idle if present. Disabling drops
    focus and transient effects while keeping selection, check and value.
-3. Keep each player by state. On `start`, play its entry clip if present,
-   then the bound clip. Carry unused elapsed time across completion using
-   each clip's own tick rate. Keep unchanged players through resize or
-   repeated input. Stop departed states immediately. The `activate` and
-   `cancel` bindings are once-only visual cues on action edges. Let them
-   finish or interrupt on a new action, disable or disposal. Use the same
-   player for pause, seek and skipped ticks. Never feed cue events into input.
+3. Keep one player per active state. On the first host snapshot, skip
+   `enter` and sample the bound clip silently at its last pose for `once`
+   or first pose for `loop`. Only a state change plays an entry. Carry any
+   remaining time into the bound clip at its own tick rate. Repeated input
+   and resizing keep the current player. Drop departed states immediately.
+   Cancel to rest settles silently. Re-enabling skips entry effects, but a
+   directly bound idle clip can play when changing from disabled to idle.
+   Visual action cues run once and stop on a new action, disable or disposal.
 4. For `bind { state = value; }`, use a `once` clip. Seek silently to the
    returned tick, the finite input in [0, 1] times clip duration. Zero
    shows the first pose and one holds the last. For a slider, move the
@@ -247,6 +248,67 @@ Use atlas delivery for controls and layout guides.
    highlight at zero and move both under a track mask at other values.
    For a cooldown, reverse the authored order. Value and action clips take
    no entry clip.
+
+### Reduced motion and window content
+
+Set `reducedMotion` in the control input snapshot (Three.js
+`control.input({ hover: true, reducedMotion: true })`, Bevy
+`SpriteInput { hover: true, reduced_motion: true, ..Default::default() }`).
+The shared input name is `reducedMotion`. It defaults to false. You can
+change it during playback. The same update finishes one-shots, removes
+transient cues and holds loops on their first frame. Values and gameplay
+actions still follow input. Skipped ticks emit no markers. Clearing the
+flag resumes loops from zero without replaying completed effects.
+
+A window with `idle` bound to open and `disabled` bound to close mounts
+fully open by default. To animate opening, mount it with `enabled` false,
+then set `enabled` true. Read the idle frame after each update with
+`control.frame('idle')` or Bevy's `control.layers()`. Reveal content once
+when that frame first reaches the open clip's final pose, such as
+`panel_base#ready`. This also works when the `content` marker is skipped.
+Use this single readiness check for both modes and clear it on close.
+
+### Horizontal gauges
+
+Create a gauge once at its native canvas size. The game owns the value,
+positive maximum and warning condition. In Three.js use
+`const hp = screen.gauge(0, 'health', { x: 36, y: 16, w: 128, h: 12 })`.
+Call `hp.update(value, maximum, warning, reducedMotion)` before the usual
+`screen.advance(seconds)`. Use `hp.place(box)` to move it and
+`screen.remove(0)` to retire it. In Bevy use
+`let mut hp = atlas.gauge("health")?;`, then
+`hp.update(&atlas, value, maximum, warning, reduced_motion, seconds)?;`.
+Draw each result of `view.draw_gauge(&atlas, &hp)?` like a normal
+`SpriteDraw`. Reserve five successive layers. Both players use the host clock.
+
+The first reading settles immediately. The player clamps the fraction to
+[0, 1] and rounds to whole columns, including when the maximum changes.
+A hit starts the trail at its current displayed position, preserving
+subpixel progress until drawing. Healing clears the trail and lights the
+leading edge. Reduced motion clears both effects and freezes the warning
+on its first pose. Read the live and trailing column counts from
+`hp.live` and `hp.trail` (methods in Bevy).
+
+- Bind the gauge's `value` clip with the empty frame first. Each pose must
+  cover its interval. Bind a single trail pose with `bind { state = trail; }`.
+  Place `start` and `end` anchors at the first and last pixels of the top
+  rail row, with equal top and bottom margins. The part path is arbitrary.
+- Bind `loss` and `gain` to one-shots and `warning` to a loop without entry
+  clips. Each role uses the owner's binding or a single shared binding in
+  the atlas. Only gauges using a warning need that role. The loss clip's
+  `edge` anchor gives the remaining distance in whole columns relative to
+  its initial positive X. Hide it at zero. Gain starts just beyond the live
+  columns and clips to the rail. The warning overlays the gauge at its origin.
+
+### HUD color
+
+For Bevy, draw the HUD in a separate non-HDR `Camera2d` pass with
+`Tonemapping::None` over the tone-mapped scene. A shared HDR pass applies
+the scene's tone curve to text and panels too. The atlas loader preserves
+RGB and converts partial coverage once using `1 - sRGB_to_linear(1 - alpha)`
+to approximate the density of dark panels on the browser canvas. Alpha
+209 becomes 248. Transparent and opaque pixels stay unchanged. Colored
+translucent art and very dark backgrounds can still differ between engines.
 
 ## Geometry
 

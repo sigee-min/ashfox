@@ -1,0 +1,74 @@
+ashfox 1
+sprite cooldown_ring {
+  import "std/sprite/ui/spinner" as kit;
+  profile = icon;
+  canvas = kit.layout.canvas;
+  part art { use = kit.cooldown; }
+
+  frame empty {
+    override { target = "art.glint"; hide = true; }
+    override { target = "art.head"; hide = true; }
+    override { target = "art.step_0"; hide = true; }
+    override { target = "art.step_1"; hide = true; }
+    override { target = "art.step_2"; hide = true; }
+    override { target = "art.step_3"; hide = true; }
+    override { target = "art.step_4"; hide = true; }
+    override { target = "art.step_5"; hide = true; }
+    override { target = "art.step_6"; hide = true; }
+    override { target = "art.step_7"; hide = true; }
+  }
+  frame step_0 {
+    from = empty;
+    override { target = "art.step_0"; hide = false; }
+    override { target = "art.head"; hide = false; }
+  }
+  frame step_1 {
+    from = step_0;
+    override { target = "art.step_1"; hide = false; }
+    override { target = "art.head"; mask = kit.segment_1; }
+  }
+  frame step_2 {
+    from = step_1;
+    override { target = "art.step_2"; hide = false; }
+    override { target = "art.head"; mask = kit.segment_2; }
+  }
+  frame step_3 {
+    from = step_2;
+    override { target = "art.step_3"; hide = false; }
+    override { target = "art.head"; mask = kit.segment_3; }
+  }
+  frame step_4 {
+    from = step_3;
+    override { target = "art.step_4"; hide = false; }
+    override { target = "art.head"; mask = kit.segment_4; }
+  }
+  frame step_5 {
+    from = step_4;
+    override { target = "art.step_5"; hide = false; }
+    override { target = "art.head"; mask = kit.segment_5; }
+  }
+  frame step_6 {
+    from = step_5;
+    override { target = "art.step_6"; hide = false; }
+    override { target = "art.head"; mask = kit.segment_6; }
+  }
+  frame step_7 {
+    from = step_6;
+    override { target = "art.step_7"; hide = false; }
+    override { target = "art.head"; mask = kit.segment_7; }
+  }
+  frame spark {
+    from = empty;
+    override { target = "art.glint"; hide = false; }
+  }
+  clip remaining {
+    ticks_per_second = 24; loop = once;
+    steps = [(step_7, 1), (step_6, 2), (step_5, 2), (step_4, 2), (step_3, 2), (step_2, 2), (step_1, 2), (step_0, 2), (empty, 1)];
+    bind { state = value; }
+  }
+  clip ready {
+    ticks_per_second = 24; loop = once;
+    steps = [(spark, 2)];
+    bind { state = activate; }
+  }
+}

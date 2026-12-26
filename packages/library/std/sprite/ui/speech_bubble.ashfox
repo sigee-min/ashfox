@@ -76,4 +76,27 @@ module speech_bubble {
   export resource tail_right : part {
     part pointer { use = tail_left; mirror = x; at = (11px, 0px); }
   }
+
+  export resource corner : part {
+    patch cut {
+      at = (0px, 0px);
+      rows = ["....0", "...0.", "..0..", ".0...", "0...."];
+      material = panel.line; tone = 1; outline = off; intent = glyph;
+    }
+  }
+
+  export resource rails : part {
+    part corners {
+      part nw { use = corner; }
+      part ne { use = corner; at = (63px, 0px); turn = 1; }
+      part se { use = corner; at = (63px, 23px); turn = 2; }
+      part sw { use = corner; at = (0px, 23px); turn = 3; }
+    }
+    part spans {
+      rect top { at = (5px, 0px); size = (54px, 1px); material = panel.line; tone = 2; outline = off; }
+      rect bottom { at = (5px, 23px); size = (54px, 1px); material = panel.line; tone = 1; outline = off; }
+      rect left { at = (0px, 5px); size = (1px, 14px); material = panel.line; tone = 1; outline = off; }
+      rect right { at = (63px, 5px); size = (1px, 14px); material = panel.line; tone = 1; outline = off; }
+    }
+  }
 }

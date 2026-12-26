@@ -1,0 +1,44 @@
+ashfox 1
+sprite scrollbar {
+  import "std/sprite/ui/scrollbars" as kit;
+
+  profile = icon;
+  canvas = kit.scrollbar.canvas;
+  hit = kit.scrollbar.hit;
+
+  // Place the interactive thumb at art.thumb:content on the sampled frame.
+  part art {
+    use = kit.scrollbar;
+    override { target = "thumb.idle"; hide = true; }
+  }
+
+  frame step_0 {}
+  frame step_1 { override { target = "art.thumb"; move = (0px, 6px); } }
+  frame step_2 { override { target = "art.thumb"; move = (0px, 12px); } }
+  frame step_3 { override { target = "art.thumb"; move = (0px, 18px); } }
+  frame step_4 { override { target = "art.thumb"; move = (0px, 24px); } }
+  frame step_5 { override { target = "art.thumb"; move = (0px, 30px); } }
+  frame step_6 { override { target = "art.thumb"; move = (0px, 36px); } }
+  frame step_7 { override { target = "art.thumb"; move = (0px, 42px); } }
+  frame step_8 { override { target = "art.thumb"; move = (0px, 48px); } }
+  frame step_9 { override { target = "art.thumb"; move = (0px, 54px); } }
+  frame step_10 { override { target = "art.thumb"; move = (0px, 60px); } }
+  frame step_11 { override { target = "art.thumb"; move = (0px, 66px); } }
+  frame step_12 { override { target = "art.thumb"; move = (0px, 72px); } }
+  frame step_13 { override { target = "art.thumb"; move = (0px, 78px); } }
+  frame step_14 { override { target = "art.thumb"; move = (0px, 84px); } }
+  frame step_15 { override { target = "art.thumb"; move = (0px, 90px); } }
+  frame step_16 { override { target = "art.thumb"; move = (0px, 96px); } }
+
+  clip amount {
+    ticks_per_second = 30; loop = once;
+    steps = [
+      (step_0, 1), (step_1, 2), (step_2, 2), (step_3, 2),
+      (step_4, 2), (step_5, 2), (step_6, 2), (step_7, 2),
+      (step_8, 2), (step_9, 2), (step_10, 2), (step_11, 2),
+      (step_12, 2), (step_13, 2), (step_14, 2), (step_15, 2),
+      (step_16, 1)
+    ];
+    bind { state = value; }
+  }
+}

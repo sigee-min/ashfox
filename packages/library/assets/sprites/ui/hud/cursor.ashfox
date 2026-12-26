@@ -1,0 +1,15 @@
+ashfox 1
+sprite cursor {
+  import "std/sprite/ui/minimap" as a;
+  profile = icon;
+  canvas = (16px, 18px);
+  part artwork { use = a.cursor; at = (0px, 2px); }
+
+  frame rest {}
+  frame lift { override { target = "artwork"; move = (0px, -1px); } }
+  clip settle {
+    ticks_per_second = 24; loop = once;
+    steps = [(lift, 2), (rest, 1)];
+    bind { state = idle; }
+  }
+}

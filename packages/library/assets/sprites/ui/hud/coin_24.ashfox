@@ -1,0 +1,15 @@
+ashfox 1
+sprite coin_24 {
+  import "std/sprite/item/currency" as a;
+  profile = icon;
+  canvas = (24px, 24px);
+  part artwork { use = a.coin_24; }
+
+  frame rest {}
+  frame inset { override { target = "artwork"; move = (0px, -1px); } }
+  clip equip {
+    ticks_per_second = 24; loop = once;
+    steps = [(inset, 2), (rest, 1)];
+    bind { state = idle; }
+  }
+}

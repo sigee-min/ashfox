@@ -98,6 +98,17 @@ export interface AshfoxSpriteControl {
 /** Render in a HUD pass. Higher slots paint last. No timers or input listeners. */
 export interface AshfoxSpriteScreen {
   readonly mesh: THREE.Mesh<THREE.InstancedBufferGeometry, THREE.ShaderMaterial>;
+  /** One slot, at native logical size. Counts are whole rail pixels. */
+  gauge(
+    slot: number,
+    sprite: string,
+    box: AshfoxSpritePlacement,
+  ): {
+    readonly live: number;
+    readonly trail: number;
+    update(value: number, maximum: number, warning?: boolean, reducedMotion?: boolean): void;
+    place(box: AshfoxSpritePlacement): void;
+  };
   /** Bind a sprite owner or display a single packed frame. */
   put(slot: number, sprite: string, box: AshfoxSpritePlacement): AshfoxSpriteControl;
   advance(seconds: number, speed?: number): void;

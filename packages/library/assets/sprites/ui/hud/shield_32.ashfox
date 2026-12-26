@@ -1,0 +1,7 @@
+ashfox 1
+sprite shield_32 {
+  import "std/sprite/item/equipment" as a;
+  profile = icon;
+  canvas = (32px, 32px);
+  part artwork { use = a.shield; }
+}

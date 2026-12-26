@@ -1,0 +1,41 @@
+ashfox 1
+sprite speech {
+  import "std/sprite/ui/speech_bubble" as ui;
+  import "std/sprite/ui/panel" as panel;
+  profile = ui_9slice;
+  slice = ui.layout.slice;
+  canvas = ui.layout.canvas;
+  layout { minimum = ui.layout.minimum; content = ui.layout.content; }
+  part surface { use = ui.strip; }
+  part stroke { use = ui.rails; }
+
+  frame ready {
+    override { target = "stroke"; hide = true; }
+  }
+  frame outline {
+    override { target = "surface"; hide = true; }
+  }
+  frame corners {
+    from = outline;
+    override { target = "stroke.spans"; hide = true; }
+  }
+  frame veil {
+    from = ready;
+    override { target = "surface.face"; material = panel.mist; }
+  }
+  frame closed {
+    from = outline;
+    override { target = "stroke"; hide = true; }
+  }
+  clip open {
+    ticks_per_second = 21; loop = once;
+    steps = [(corners, 1), (outline, 1), (veil, 1), (ready, 1)];
+    events = [(3, content)];
+    bind { state = idle; }
+  }
+  clip close {
+    ticks_per_second = 25; loop = once;
+    steps = [(veil, 1), (corners, 1), (closed, 1)];
+    bind { state = disabled; }
+  }
+}

@@ -1,0 +1,7 @@
+ashfox 1
+sprite mute_16 {
+  import "std/sprite/ui/icons/tools" as a;
+  profile = icon;
+  canvas = (16px, 16px);
+  part artwork { use = a.mute_16; }
+}

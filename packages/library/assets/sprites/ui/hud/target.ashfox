@@ -1,0 +1,50 @@
+ashfox 1
+sprite target {
+  import "std/sprite/ui/meters" as kit;
+  profile = hud_bar;
+  canvas = kit.target_layout.canvas;
+  part art { use = kit.target; }
+
+  // Paint empty once. Clip trail and the value layer from start to the live column.
+  // Each value pose covers the entire interval up to the next threshold.
+  frame full { override { target = "art.trail"; hide = true; } }
+  frame empty {
+    from = full;
+    override { target = "art.fill"; hide = true; }
+    override { target = "art.highlight"; hide = true; }
+  }
+  frame trail {
+    from = empty;
+    override { target = "art.trail"; hide = false; }
+  }
+  frame lit_1 {
+    from = full;
+    override { target = "art.fill"; move = (-163px, 0px); }
+    override { target = "art.highlight"; move = (-163px, 0px); }
+  }
+  frame lit_41 {
+    from = full;
+    override { target = "art.fill"; move = (-123px, 0px); }
+    override { target = "art.highlight"; move = (-123px, 0px); }
+  }
+  frame lit_82 {
+    from = full;
+    override { target = "art.fill"; move = (-82px, 0px); }
+    override { target = "art.highlight"; move = (-82px, 0px); }
+  }
+  frame lit_123 {
+    from = full;
+    override { target = "art.fill"; move = (-41px, 0px); }
+    override { target = "art.highlight"; move = (-41px, 0px); }
+  }
+  clip amount {
+    ticks_per_second = 24; loop = once;
+    steps = [(empty, 1), (lit_1, 2), (lit_41, 80), (lit_82, 82), (lit_123, 82), (full, 81)];
+    bind { state = value; }
+  }
+  clip lost {
+    ticks_per_second = 24; loop = once;
+    steps = [(trail, 1)];
+    bind { state = trail; }
+  }
+}

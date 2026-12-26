@@ -1,0 +1,127 @@
+ashfox 1
+sprite recharge {
+  import "std/sprite/ui/meters" as kit;
+  import "std/sprite/ui/panel" as p;
+  profile = icon;
+  canvas = kit.hotbar_layout.slot_canvas;
+  part timer { use = kit.recharge; }
+  part spark { use = p.edge_glint; at = (25px, 27px); }
+
+  frame full { override { target = "spark"; hide = true; } }
+  frame clear {
+    override { target = "timer"; hide = true; }
+    override { target = "spark"; hide = true; }
+  }
+  frame left_1 {
+    from = full;
+    override { target = "timer.fill"; move = (-23px, 0px); }
+  }
+  frame left_2 {
+    from = full;
+    override { target = "timer.fill"; move = (-22px, 0px); }
+  }
+  frame left_3 {
+    from = full;
+    override { target = "timer.fill"; move = (-21px, 0px); }
+  }
+  frame left_4 {
+    from = full;
+    override { target = "timer.fill"; move = (-20px, 0px); }
+  }
+  frame left_5 {
+    from = full;
+    override { target = "timer.fill"; move = (-19px, 0px); }
+  }
+  frame left_6 {
+    from = full;
+    override { target = "timer.fill"; move = (-18px, 0px); }
+  }
+  frame left_7 {
+    from = full;
+    override { target = "timer.fill"; move = (-17px, 0px); }
+  }
+  frame left_8 {
+    from = full;
+    override { target = "timer.fill"; move = (-16px, 0px); }
+  }
+  frame left_9 {
+    from = full;
+    override { target = "timer.fill"; move = (-15px, 0px); }
+  }
+  frame left_10 {
+    from = full;
+    override { target = "timer.fill"; move = (-14px, 0px); }
+  }
+  frame left_11 {
+    from = full;
+    override { target = "timer.fill"; move = (-13px, 0px); }
+  }
+  frame left_12 {
+    from = full;
+    override { target = "timer.fill"; move = (-12px, 0px); }
+  }
+  frame left_13 {
+    from = full;
+    override { target = "timer.fill"; move = (-11px, 0px); }
+  }
+  frame left_14 {
+    from = full;
+    override { target = "timer.fill"; move = (-10px, 0px); }
+  }
+  frame left_15 {
+    from = full;
+    override { target = "timer.fill"; move = (-9px, 0px); }
+  }
+  frame left_16 {
+    from = full;
+    override { target = "timer.fill"; move = (-8px, 0px); }
+  }
+  frame left_17 {
+    from = full;
+    override { target = "timer.fill"; move = (-7px, 0px); }
+  }
+  frame left_18 {
+    from = full;
+    override { target = "timer.fill"; move = (-6px, 0px); }
+  }
+  frame left_19 {
+    from = full;
+    override { target = "timer.fill"; move = (-5px, 0px); }
+  }
+  frame left_20 {
+    from = full;
+    override { target = "timer.fill"; move = (-4px, 0px); }
+  }
+  frame left_21 {
+    from = full;
+    override { target = "timer.fill"; move = (-3px, 0px); }
+  }
+  frame left_22 {
+    from = full;
+    override { target = "timer.fill"; move = (-2px, 0px); }
+  }
+  frame left_23 {
+    from = full;
+    override { target = "timer.fill"; move = (-1px, 0px); }
+  }
+  frame glint { override { target = "timer"; hide = true; } }
+  frame tip {
+    from = glint;
+    override { target = "spark"; move = (1px, 0px); }
+  }
+  frame end {
+    from = glint;
+    override { target = "spark"; move = (2px, 0px); }
+  }
+  clip remaining {
+    ticks_per_second = 24; loop = once;
+    steps = [(full, 1), (left_23, 2), (left_22, 2), (left_21, 2), (left_20, 2), (left_19, 2), (left_18, 2), (left_17, 2), (left_16, 2), (left_15, 2), (left_14, 2), (left_13, 2), (left_12, 2), (left_11, 2), (left_10, 2), (left_9, 2), (left_8, 2), (left_7, 2), (left_6, 2), (left_5, 2), (left_4, 2), (left_3, 2), (left_2, 2), (left_1, 2), (clear, 1)];
+    bind { state = value; }
+  }
+  clip ready {
+    ticks_per_second = 30; loop = once;
+    steps = [(glint, 1), (tip, 1), (end, 1), (clear, 1)];
+    events = [(0, ready)];
+    bind { state = activate; }
+  }
+}
