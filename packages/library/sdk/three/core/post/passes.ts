@@ -12,7 +12,6 @@ import {
   TEMPORAL_CAMERA_TIERS,
   type AutoExposureConfig,
 } from '../../../spec/post';
-import { regionalNormal } from '../regionalNormal';
 import postGlsl from '../../adapters/v185/shaders/post.glsl';
 import ddaGlsl from '../../adapters/v185/shaders/voxelDda.glsl';
 import { parseGlslSections } from '../glslSections';
@@ -271,7 +270,7 @@ export class PostPipeline {
     const sections = parseGlslSections(postGlsl);
     this.gbuffer = new PostGbufferPass(
       renderer,
-      regionalNormal + sections.gbufferVert!,
+      sections.gbufferVert!,
       `${sections.postCore!}\n${sections.gbufferFrag!}`,
       this.fallbackTex,
       this.currUnjitteredViewProj,
