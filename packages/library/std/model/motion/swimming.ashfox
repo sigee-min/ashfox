@@ -1,0 +1,92 @@
+ashfox 1
+module swimming {
+  import "std/model/rig/winged" as rig;
+  import "std/model/face/expressions" as lids;
+
+  export motion fin_glide : rig.WingedRig { purpose = action;
+   duration=2s;fps=24;loop=loop;
+   expression gaze {
+     at 1.12s..1.18s = shut via (lowered, half, slit) close lids.SoftLids.close reopen lids.SoftLids.reopen stagger 0.018s;
+   }
+   track left_wing.rotation{
+    key 0s=(0,0,0)linear;
+    key 0.5s=(0,0,-18deg)linear;
+    key 1s=(0,0,0)linear;
+    key 1.5s=(0,0,18deg)linear;
+    key 2s=(0,0,0)linear;
+   }
+   track left_wing_tip.rotation{
+    key 0s=(0,0,0)linear;
+    key 0.5s=(6deg,0,-23deg)linear;
+    key 1s=(0,0,0)linear;
+    key 1.5s=(-6deg,0,23deg)linear;
+    key 2s=(0,0,0)linear;
+   }
+   track right_wing.rotation{
+    key 0s=(0,0,0)linear;
+    key 0.5s=(0,0,18deg)linear;
+    key 1s=(0,0,0)linear;
+    key 1.5s=(0,0,-18deg)linear;
+    key 2s=(0,0,0)linear;
+   }
+   track right_wing_tip.rotation{
+    key 0s=(0,0,0)linear;
+    key 0.5s=(6deg,0,23deg)linear;
+    key 1s=(0,0,0)linear;
+    key 1.5s=(-6deg,0,-23deg)linear;
+    key 2s=(0,0,0)linear;
+   }
+   track tail.rotation{
+    key 0s=(0,0,0)linear;
+    key 0.5s=(8deg,14deg,0)linear;
+    key 1s=(0,0,0)linear;
+    key 1.5s=(-8deg,-14deg,0)linear;
+    key 2s=(0,0,0)linear;
+   }
+   track tail_tip.rotation{
+    key 0s=(0,0,0)linear;
+    key 0.5s=(-12deg,13deg,0)linear;
+    key 1s=(0,0,0)linear;
+    key 1.5s=(12deg,-13deg,0)linear;
+    key 2s=(0,0,0)linear;
+   }
+  }
+
+  export motion hover : rig.WingedRig {
+   purpose=rest;
+   duration=3s;fps=24;loop=loop;
+   expression gaze {
+     at 2.04s..2.1s = shut via (lowered, half, slit) close lids.SoftLids.close reopen lids.SoftLids.reopen stagger 0.018s;
+   }
+   track left_wing.rotation{
+    key 0s=(0,0,0)linear;
+    key 1.5s=(0,0,-6deg)linear;
+    key 3s=(0,0,0)linear;
+   }
+   track left_wing_tip.rotation{
+    key 0s=(0,0,0)linear;
+    key 1.5s=(2deg,0,-8deg)linear;
+    key 3s=(0,0,0)linear;
+   }
+   track right_wing.rotation{
+    key 0s=(0,0,0)linear;
+    key 1.5s=(0,0,6deg)linear;
+    key 3s=(0,0,0)linear;
+   }
+   track right_wing_tip.rotation{
+    key 0s=(0,0,0)linear;
+    key 1.5s=(2deg,0,8deg)linear;
+    key 3s=(0,0,0)linear;
+   }
+   track tail.rotation{
+    key 0s=(0,0,0)linear;
+    key 1.5s=(3deg,5deg,0)linear;
+    key 3s=(0,0,0)linear;
+   }
+   track tail_tip.rotation{
+    key 0s=(0,0,0)linear;
+    key 1.5s=(-4deg,4deg,0)linear;
+    key 3s=(0,0,0)linear;
+   }
+  }
+}

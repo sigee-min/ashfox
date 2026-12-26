@@ -24,7 +24,7 @@ export const WORKBENCH = [
       ['cube shank', 1],
       ['cube fold', 1],
       ['cube beak', 1],
-      ['export motion fish', 2],
+      ['fish = moves.fish', 1],
     ],
     marks: [
       { line: 'cube beak', at: [57, 28] },

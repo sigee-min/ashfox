@@ -1,0 +1,61 @@
+ashfox 1
+module collector {
+  import "std/model/rig/wheeled_vehicle" as rig;
+
+  export motion collect : rig.WheeledVehicleRig { purpose = action;
+   duration=2s;fps=24;loop=loop;
+   track front_wheels.rotation{
+    key 0s=(0,0,0)linear;
+    key 0.5s=(24deg,0,0)linear;
+    key 1s=(0,0,0)linear;
+    key 1.5s=(-24deg,0,0)linear;
+    key 2s=(0,0,0)linear;
+   }
+   track rear_wheels.rotation{
+    key 0s=(0,0,0)linear;
+    key 0.5s=(24deg,0,0)linear;
+    key 1s=(0,0,0)linear;
+    key 1.5s=(-24deg,0,0)linear;
+    key 2s=(0,0,0)linear;
+   }
+   track pickup.rotation{
+    key 0s=(0,0,0)linear;
+    key 0.5s=(12deg,0,0)linear;
+    key 1s=(0,0,0)linear;
+    key 1.5s=(-12deg,0,0)linear;
+    key 2s=(0,0,0)linear;
+   }
+   track return_arm.rotation{
+    key 0s=(0,0,0)linear;
+    key 0.5s=(-24deg,0,0)linear;
+    key 1s=(0,0,0)linear;
+    key 1.5s=(24deg,0,0)linear;
+    key 2s=(0,0,0)linear;
+   }
+  }
+
+  export motion standby : rig.WheeledVehicleRig {
+   purpose=rest;
+   duration=3s;fps=24;loop=loop;
+   track front_wheels.rotation{
+    key 0s=(0,0,0)linear;
+    key 1.5s=(8deg,0,0)linear;
+    key 3s=(0,0,0)linear;
+   }
+   track rear_wheels.rotation{
+    key 0s=(0,0,0)linear;
+    key 1.5s=(8deg,0,0)linear;
+    key 3s=(0,0,0)linear;
+   }
+   track pickup.rotation{
+    key 0s=(0,0,0)linear;
+    key 1.5s=(4deg,0,0)linear;
+    key 3s=(0,0,0)linear;
+   }
+   track return_arm.rotation{
+    key 0s=(0,0,0)linear;
+    key 1.5s=(-8deg,0,0)linear;
+    key 3s=(0,0,0)linear;
+   }
+  }
+}

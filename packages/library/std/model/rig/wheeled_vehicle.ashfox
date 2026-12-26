@@ -19,6 +19,9 @@ module wheeled_vehicle {
     joint front_wheels { parent = front; role = prop; channels = rotation; }
     joint rear_wheels { parent = rear; role = prop; channels = rotation; }
     joint drawbar { parent = steer; role = prop; channels = rotation; limits { pitch = -30deg..30deg; } }
+    joint pickup { parent = body; role = prop; channels = rotation; }
+    joint return_arm { parent = pickup; role = prop; channels = rotation; }
+    chain collector = [pickup, return_arm];
     socket cargo : WheeledVehicleMount {
       joint = body; capacity = one;
       frame { at = (0u, 3u, 0u); x_axis = (1, 0, 0); y_axis = (0, 1, 0); z_axis = (0, 0, 1); }
@@ -36,6 +39,8 @@ module wheeled_vehicle {
     bind rear { parent_origin = (0u, Drive.rear_radius, Drive.half_base); }
     bind front_wheels { parent_origin = (0u, 0u, 0u); }
     bind rear_wheels { parent_origin = (0u, 0u, 0u); }
+    bind pickup { parent_origin = (0u, 5u, -4u); }
+    bind return_arm { parent_origin = (0u, 3.5u, 9u); }
     bind drawbar { parent_origin = (0u, 0u, -2u); }
   }
   export motion drive : WheeledVehicleRig { purpose = action;
@@ -101,5 +106,18 @@ module wheeled_vehicle {
       key 0.75s = (0u, 1u, 0u) linear;
       key 1s = (0u, 0u, 0u) linear;
     }
+  }
+
+  export skeleton RailFrame : WheeledVehicleRig {
+    bind root { parent_origin = (0u, 0u, 0u); }
+    bind body { parent_origin = (0u, 5u, 0u); }
+    bind steer { parent_origin = (0u, 2u, -7u); }
+    bind front { parent_origin = (0u, 0u, 0u); }
+    bind rear { parent_origin = (0u, 2u, 7u); }
+    bind front_wheels { parent_origin = (0u, 0u, 0u); }
+    bind rear_wheels { parent_origin = (0u, 0u, 0u); }
+    bind pickup { parent_origin = (0u, 13u, -4u); }
+    bind return_arm { parent_origin = (0u, 3.5u, 9u); }
+    bind drawbar { parent_origin = (0u, 0u, -2u); }
   }
 }

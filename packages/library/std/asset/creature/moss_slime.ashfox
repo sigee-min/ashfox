@@ -1,0 +1,54 @@
+ashfox 1
+model moss_slime {
+  import "std/model/rig/slime" as rig;
+  import "std/model/motion/encounters" as moves;
+  import "std/core/material/finish" as finish;
+
+  surface Paint {
+    material opaque { edge_wear = 0; }
+    texture atlas {
+      density = 2; background = dark; background_alpha = 255;
+      palette { dark = ramp(#182e30, warm); mint = ramp(#a1e897, warm); fern = ramp(#105445, warm); gold = ramp(#ffcc5d, warm); }
+      chart fern_12x3x10 : finish.shaded_leather { fill = fern; }
+      chart mint_10x6x8 : finish.shaded_leather { fill = mint; }
+      chart dark_1x2x1 : finish.shaded_leather { fill = dark; }
+      chart fern_2x1x1 : finish.shaded_leather { fill = fern; }
+      chart fern_8x3x6 : finish.shaded_leather { fill = fern; }
+      chart gold_2x2x2 : finish.shaded_leather { fill = gold; }
+      chart mint_4x1x2 : finish.shaded_leather { fill = mint; }
+      chart fern_2x2x2 : finish.shaded_leather { fill = fern; }
+      chart mint_3x2x4 : finish.shaded_leather { fill = mint; }
+    }
+  }
+  component Body {
+    requires rig frame : rig.SlimeRig;
+    requires surface skin : Paint;
+    bind bone body to frame.body;
+    bind bone core to frame.core;
+    bind bone crest to frame.crest;
+    geometry {
+      bone body {
+        cube base { at = (-6u, 0u, -5u); size = (12u, 3u, 10u); surface = skin.fern_12x3x10; }
+        cube mass { at = (-5u, 3u, -4u); size = (10u, 6u, 8u); surface = skin.mint_10x6x8; }
+        cube crown { at = (-4u, 9u, -3u); size = (8u, 3u, 6u); surface = skin.fern_8x3x6; }
+        cube drop_l { at = (-9u, 0u, -2u); size = (3u, 2u, 4u); surface = skin.mint_3x2x4; }
+        cube drop_r { at = (6u, 0u, -2u); size = (3u, 2u, 4u); surface = skin.mint_3x2x4; }
+      }
+      bone core {
+        cube eye_l { at = (-3u, 5u, -4.5u); size = (1u, 2u, 1u); surface = skin.dark_1x2x1; }
+        cube eye_r { at = (2u, 5u, -4.5u); size = (1u, 2u, 1u); surface = skin.dark_1x2x1; }
+        cube smile { at = (-1u, 4u, -4.5u); size = (2u, 1u, 1u); surface = skin.fern_2x1x1; }
+      }
+      bone crest {
+        cube bud { at = (-1u, 12u, -1u); size = (2u, 2u, 2u); surface = skin.gold_2x2x2; }
+        cube leaf { at = (1u, 12u, -1u); size = (4u, 1u, 2u); surface = skin.mint_4x1x2; }
+        cube sprout { at = (-3u, 13u, -1u); size = (2u, 2u, 2u); surface = skin.fern_2x2x2; }
+      }
+    }
+  }
+
+  settings { density = 16; forward = north; profile = creature; }
+  skeleton = rig.SlimeSkeleton;
+  motions = [pulse = moves.pulse];
+  use body : Body { frame = rig.SlimeRig; skin = Paint; }
+}

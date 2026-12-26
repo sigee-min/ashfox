@@ -1,0 +1,80 @@
+ashfox 1
+module manipulation {
+  import "std/model/rig/boss_multi" as rig;
+  import "std/model/face/expressions" as lids;
+
+  export motion harvest : rig.BossMultiRig { purpose = action;
+   duration=2s;fps=24;loop=loop;
+   expression gaze {
+     at 0.76s..0.802s = shut via (lowered, half, slit) close lids.QuickLids.close reopen lids.QuickLids.reopen stagger 0s;
+   }
+   track torso.rotation{
+    key 0s=(0,0,0)linear;
+    key 0.5s=(-5deg,12deg,0)linear;
+    key 1s=(0,0,0)linear;
+    key 1.5s=(5deg,-12deg,0)linear;
+    key 2s=(0,0,0)linear;
+   }
+   track head.rotation{
+    key 0s=(0,0,0)linear;
+    key 0.5s=(12deg,-22deg,0)linear;
+    key 1s=(0,0,0)linear;
+    key 1.5s=(-12deg,22deg,0)linear;
+    key 2s=(0,0,0)linear;
+   }
+   track arm_upper_l.rotation{
+    key 0s=(0,0,0)linear;
+    key 0.5s=(39deg,0,-18deg)linear;
+    key 1s=(0,0,0)linear;
+    key 1.5s=(-39deg,0,18deg)linear;
+    key 2s=(0,0,0)linear;
+   }
+   track arm_lower_l.rotation{
+    key 0s=(0,0,0)linear;
+    key 0.5s=(22deg,0,0)linear;
+    key 1s=(0,0,0)linear;
+    key 1.5s=(-22deg,0,0)linear;
+    key 2s=(0,0,0)linear;
+   }
+   track arm_upper_r.rotation{
+    key 0s=(0,0,0)linear;
+    key 0.5s=(-15deg,0,12deg)linear;
+    key 1s=(0,0,0)linear;
+    key 1.5s=(15deg,0,-12deg)linear;
+    key 2s=(0,0,0)linear;
+   }
+  }
+
+  export motion survey : rig.BossMultiRig {
+   purpose=rest;
+   duration=3s;fps=24;loop=loop;
+   expression gaze {
+     at 1.62s..1.665s = shut via (lowered, half, slit) close lids.QuickLids.close reopen lids.QuickLids.reopen stagger 0s;
+   }
+   track torso.rotation{
+    key 0s=(0,0,0)linear;
+    key 1.5s=(-2deg,4deg,0)linear;
+    key 3s=(0,0,0)linear;
+   }
+   track head.rotation{
+    key 0s=(0,0,0)linear;
+    key 1.5s=(4deg,-7deg,0)linear;
+    key 3s=(0,0,0)linear;
+   }
+   track arm_upper_l.rotation{
+    key 0s=(0,0,0)linear;
+    key 1.5s=(13deg,0,-6deg)linear;
+    key 3s=(0,0,0)linear;
+   }
+   track arm_lower_l.rotation{
+    key 0s=(0,0,0)linear;
+    key 1.5s=(7deg,0,0)linear;
+    key 3s=(0,0,0)linear;
+   }
+   track arm_upper_r.rotation{
+    key 0s=(0,0,0)linear;
+    key 1.5s=(-5deg,0,4deg)linear;
+    key 3s=(0,0,0)linear;
+   }
+  }
+}

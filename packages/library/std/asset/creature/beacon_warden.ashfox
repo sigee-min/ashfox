@@ -1,0 +1,95 @@
+ashfox 1
+model beacon_warden {
+  import "std/model/rig/boss_multi" as rig;
+  import "std/model/motion/encounters" as moves;
+  import "std/core/material/finish" as finish;
+
+  surface Paint {
+    material opaque { edge_wear = 0; }
+    texture atlas {
+      density = 2; background = dark; background_alpha = 255;
+      palette { dark = ramp(#263249, warm); stone = ramp(#758fa4, warm); copper = ramp(#d78745, warm); gold = ramp(#ffd879, warm); teal = ramp(#287578, warm); }
+      chart copper_16x5x8 : finish.shaded_leather { fill = copper; }
+      chart teal_18x14x10 : finish.shaded_leather { fill = teal; }
+      chart dark_10x9x1 : finish.shaded_leather { fill = dark; }
+      chart gold_6x5x1 : finish.shaded_leather { fill = gold; }
+      chart stone_12x8x9 : finish.shaded_leather { fill = stone; }
+      chart dark_10x3x1 : finish.shaded_leather { fill = dark; }
+      chart gold_6x1x1 : finish.shaded_leather { fill = gold; }
+      chart copper_4x3x7 : finish.shaded_leather { fill = copper; }
+      chart stone_6x13x7 : finish.shaded_leather { fill = stone; }
+      chart copper_6x12x7 : finish.shaded_leather { fill = copper; }
+      chart dark_4x11x4 : finish.shaded_leather { fill = dark; }
+      chart gold_4x3x4 : finish.shaded_leather { fill = gold; }
+      chart stone_6x12x6 : finish.shaded_leather { fill = stone; }
+      chart dark_8x4x10 : finish.shaded_leather { fill = dark; }
+    }
+  }
+  component Body {
+    requires rig frame : rig.BossMultiRig;
+    requires surface skin : Paint;
+    bind bone pelvis to frame.pelvis;
+    bind bone torso to frame.torso;
+    bind bone chest_core to frame.chest_core;
+    bind bone head to frame.head;
+    bind bone arm_upper_l to frame.arm_upper_l;
+    bind bone arm_upper_r to frame.arm_upper_r;
+    bind bone arm_lower_l to frame.arm_lower_l;
+    bind bone arm_lower_r to frame.arm_lower_r;
+    bind bone sub_arm_l to frame.sub_arm_l;
+    bind bone sub_arm_r to frame.sub_arm_r;
+    bind bone leg_l to frame.leg_l;
+    bind bone leg_r to frame.leg_r;
+    geometry {
+      bone pelvis {
+        cube belt { at = (-8u, 16u, -4u); size = (16u, 5u, 8u); surface = skin.copper_16x5x8; }
+      }
+      bone torso {
+        cube chassis { at = (-9u, 21u, -5u); size = (18u, 14u, 10u); surface = skin.teal_18x14x10; }
+      }
+      bone chest_core {
+        cube housing { at = (-5u, 25u, -6u); size = (10u, 9u, 1u); surface = skin.dark_10x9x1; }
+        cube lamp { at = (-3u, 27u, -7u); size = (6u, 5u, 1u); surface = skin.gold_6x5x1; }
+      }
+      bone head {
+        cube helm { at = (-6u, 35u, -5u); size = (12u, 8u, 9u); surface = skin.stone_12x8x9; }
+        cube visor { at = (-5u, 37u, -6u); size = (10u, 3u, 1u); surface = skin.dark_10x3x1; }
+        cube eye { at = (-3u, 38u, -7u); size = (6u, 1u, 1u); surface = skin.gold_6x1x1; }
+        cube crest { at = (-2u, 43u, -4u); size = (4u, 3u, 7u); surface = skin.copper_4x3x7; }
+      }
+      bone arm_upper_l {
+        cube plate_l { at = (-15u, 24u, -4u); size = (6u, 13u, 7u); surface = skin.stone_6x13x7; }
+      }
+      bone arm_upper_r {
+        cube plate_r { at = (9u, 24u, -4u); size = (6u, 13u, 7u); surface = skin.stone_6x13x7; }
+      }
+      bone arm_lower_l {
+        cube fist_l { at = (-16u, 12u, -5u); size = (6u, 12u, 7u); surface = skin.copper_6x12x7; }
+      }
+      bone arm_lower_r {
+        cube fist_r { at = (10u, 12u, -5u); size = (6u, 12u, 7u); surface = skin.copper_6x12x7; }
+      }
+      bone sub_arm_l {
+        cube servo_l { at = (-13u, 18u, 3u); size = (4u, 11u, 4u); surface = skin.dark_4x11x4; }
+        cube grip_l { at = (-13u, 15u, 3u); size = (4u, 3u, 4u); surface = skin.gold_4x3x4; }
+      }
+      bone sub_arm_r {
+        cube servo_r { at = (9u, 18u, 3u); size = (4u, 11u, 4u); surface = skin.dark_4x11x4; }
+        cube grip_r { at = (9u, 15u, 3u); size = (4u, 3u, 4u); surface = skin.gold_4x3x4; }
+      }
+      bone leg_l {
+        cube pillar_l { at = (-8u, 4u, -3u); size = (6u, 12u, 6u); surface = skin.stone_6x12x6; }
+        cube boot_l { at = (-9u, 0u, -6u); size = (8u, 4u, 10u); surface = skin.dark_8x4x10; }
+      }
+      bone leg_r {
+        cube pillar_r { at = (2u, 4u, -3u); size = (6u, 12u, 6u); surface = skin.stone_6x12x6; }
+        cube boot_r { at = (1u, 0u, -6u); size = (8u, 4u, 10u); surface = skin.dark_8x4x10; }
+      }
+    }
+  }
+
+  settings { density = 16; forward = north; profile = creature; }
+  skeleton = rig.BossMultiSkeleton;
+  motions = [rally = moves.rally];
+  use body : Body { frame = rig.BossMultiRig; skin = Paint; }
+}

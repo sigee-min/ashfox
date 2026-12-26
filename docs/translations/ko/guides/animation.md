@@ -112,7 +112,7 @@ Ashfox는 **`+X` 오른쪽**, **`+Y` 위**, **`-Z` 북쪽(앞)**(`+Z` 뒤)의 �
 
 ## 왜가리의 두 클립
 
-[쇼케이스 프로젝트](/downloads/showcase.zip)의 `assets/models/tideline_heron.ashfox`에서 `motions = [idle = idle, fish = fish]`를 찾으세요. 3초짜리 대기 동작과 2초짜리 사냥 동작은 같은 골격을 사용합니다. `neck`과 `head`의 회전이 합쳐져 부리 끝이 어떻게 움직이는지 살펴보세요. `portrait`는 0.5초 시점, `movement`는 한 주기 전체를 보여줍니다.
+[쇼케이스 프로젝트](/downloads/showcase.zip)의 `assets/models/tideline_heron.ashfox`에서 `motions = [idle = moves.watch, fish = moves.fish]`를 찾으세요. `std/model/motion/wading`의 3초짜리 대기 동작과 2초짜리 사냥 동작은 같은 Winged 리그를 사용합니다. `neck`과 `head`의 회전이 합쳐져 부리 끝이 어떻게 움직이는지 살펴보세요. `portrait`는 0.5초 시점, `movement`는 한 주기 전체를 보여줍니다.
 
 ## 모든 동작 리뷰하기
 

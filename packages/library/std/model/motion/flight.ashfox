@@ -1,0 +1,10 @@
+ashfox 1
+module flight {
+  import "std/model/rig/winged" as rig;
+
+  export motion flap : rig.WingedRig { purpose = action;
+    duration = 0.6s; fps = 15; loop = loop;
+    track left_wing.rotation { key 0s = (0deg,0deg,-28deg) linear; key 0.3s = (0deg,0deg,32deg) linear; key 0.6s = (0deg,0deg,-28deg) linear; }
+    track right_wing.rotation { key 0s = (0deg,0deg,28deg) linear; key 0.3s = (0deg,0deg,-32deg) linear; key 0.6s = (0deg,0deg,28deg) linear; }
+  }
+}

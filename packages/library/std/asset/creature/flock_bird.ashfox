@@ -1,17 +1,10 @@
 ashfox 1
 // A small voxel seabird that flies in flocks.
 model flock_bird {
+  import "std/model/rig/winged" as rig;
+  import "std/model/motion/flight" as moves;
+  import "std/model/motion/winged" as soar;
   import "std/model/grain" as grains;
-  resource BirdRig : rig_contract {
-    joint root { parent = none; role = root; channels = rotation; }
-    joint wing_l { parent = root; role = wing; channels = rotation; }
-    joint wing_r { parent = root; role = wing; channels = rotation; }
-  }
-  skeleton BirdSkel : BirdRig {
-    bind root { parent_origin = (0u, 0u, 0u); }
-    bind wing_l { parent_origin = (-2u, 2u, 0u); }
-    bind wing_r { parent_origin = (2u, 2u, 0u); }
-  }
   style feather { fill = white; grain = grains.soft; roughness = 0.72; surface_role = prop_fabric; pattern ao { strength = 0.3; radius = 1u; } }
   style tip { fill = slate; grain = grains.soft; roughness = 0.75; surface_role = prop_fabric; pattern ao { strength = 0.35; radius = 1u; } }
   style bill { fill = amber; grain = grains.soft; roughness = 0.55; surface_role = prop_wood; pattern ao { strength = 0.3; radius = 1u; } }
@@ -28,11 +21,13 @@ model flock_bird {
     }
   }
   component BirdBody {
-    requires rig bird : BirdRig;
+    requires rig bird : rig.WingedRig;
     requires surface paint : BirdPaint;
-    bind bone root to bird.root;
-    bind bone wing_l to bird.wing_l;
-    bind bone wing_r to bird.wing_r;
+    bind bone root to bird.torso;
+    bind bone wing_l to bird.left_wing;
+    bind bone wing_r to bird.right_wing;
+    bind bone tip_l to bird.left_wing_tip;
+    bind bone tip_r to bird.right_wing_tip;
     geometry {
       bone root {
         cube torso { at = (-2u, 0u, -4u); size = (4u, 3u, 7u); surface = paint.feather_4x3x7; }
@@ -41,26 +36,20 @@ model flock_bird {
       }
       bone wing_l {
         cube inner_l { at = (-7u, 2u, -2u); size = (5u, 1u, 4u); surface = paint.feather_5x1x4; }
+      }
+      bone tip_l {
         cube outer_l { at = (-11u, 2u, -1u); size = (4u, 1u, 2u); surface = paint.tip_4x1x2; }
       }
       bone wing_r {
         cube inner_r { at = (2u, 2u, -2u); size = (5u, 1u, 4u); surface = paint.feather_5x1x4; }
+      }
+      bone tip_r {
         cube outer_r { at = (7u, 2u, -1u); size = (4u, 1u, 2u); surface = paint.tip_4x1x2; }
       }
     }
   }
   settings { density = 16; forward = north; profile = prop; crowd = true; crowd_fps = 15; }
-  motion glide : BirdRig { purpose = action;
-    duration = 1.0s; fps = 15; loop = loop;
-    track wing_l.rotation { key 0s = (0deg,0deg,8deg) linear; key 0.5s = (0deg,0deg,4deg) linear; key 1.0s = (0deg,0deg,8deg) linear; }
-    track wing_r.rotation { key 0s = (0deg,0deg,-8deg) linear; key 0.5s = (0deg,0deg,-4deg) linear; key 1.0s = (0deg,0deg,-8deg) linear; }
-  }
-  motion flap : BirdRig { purpose = action;
-    duration = 0.6s; fps = 15; loop = loop;
-    track wing_l.rotation { key 0s = (0deg,0deg,-28deg) linear; key 0.3s = (0deg,0deg,32deg) linear; key 0.6s = (0deg,0deg,-28deg) linear; }
-    track wing_r.rotation { key 0s = (0deg,0deg,28deg) linear; key 0.3s = (0deg,0deg,-32deg) linear; key 0.6s = (0deg,0deg,28deg) linear; }
-  }
-  motions = [glide = glide, flap = flap];
-  skeleton = BirdSkel;
-  use shape : BirdBody { bird = BirdRig; paint = BirdPaint; }
+  motions = [glide = soar.wing_glide, flap = moves.flap];
+  skeleton = rig.ShortWing;
+  use shape : BirdBody { bird = rig.WingedRig; paint = BirdPaint; }
 }

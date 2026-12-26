@@ -1,0 +1,105 @@
+ashfox 1
+module climbing {
+  import "std/model/rig/quadruped" as rig;
+  import "std/model/face/expressions" as lids;
+
+  export motion climb : rig.QuadrupedRig { purpose = action;
+   duration=2s;fps=24;loop=loop;
+   expression gaze {
+     at 1.37s..1.42s = shut via (lowered, half, slit) close lids.SoftLids.close reopen lids.SoftLids.reopen stagger 0.014s;
+   }
+   track head.rotation{
+    key 0s=(0,0,0)linear;
+    key 0.5s=(8deg,14deg,0)linear;
+    key 1s=(0,0,0)linear;
+    key 1.5s=(-8deg,-14deg,0)linear;
+    key 2s=(0,0,0)linear;
+   }
+   track front_left_upper.rotation{
+    key 0s=(0,0,0)linear;
+    key 0.5s=(0,22deg,0)linear;
+    key 1s=(0,0,0)linear;
+    key 1.5s=(0,-22deg,0)linear;
+    key 2s=(0,0,0)linear;
+   }
+   track back_left_thigh.rotation{
+    key 0s=(0,0,0)linear;
+    key 0.5s=(0,-22deg,0)linear;
+    key 1s=(0,0,0)linear;
+    key 1.5s=(0,22deg,0)linear;
+    key 2s=(0,0,0)linear;
+   }
+   track front_right_upper.rotation{
+    key 0s=(0,0,0)linear;
+    key 0.5s=(0,-22deg,0)linear;
+    key 1s=(0,0,0)linear;
+    key 1.5s=(0,22deg,0)linear;
+    key 2s=(0,0,0)linear;
+   }
+   track back_right_thigh.rotation{
+    key 0s=(0,0,0)linear;
+    key 0.5s=(0,22deg,0)linear;
+    key 1s=(0,0,0)linear;
+    key 1.5s=(0,-22deg,0)linear;
+    key 2s=(0,0,0)linear;
+   }
+   track tail_base.rotation{
+    key 0s=(0,0,0)linear;
+    key 0.5s=(0,-16deg,0)linear;
+    key 1s=(0,0,0)linear;
+    key 1.5s=(0,16deg,0)linear;
+    key 2s=(0,0,0)linear;
+   }
+   track tail_mid.rotation{
+    key 0s=(0,0,0)linear;
+    key 0.5s=(0,-25deg,0)linear;
+    key 1s=(0,0,0)linear;
+    key 1.5s=(0,25deg,0)linear;
+    key 2s=(0,0,0)linear;
+   }
+  }
+
+  export motion watch : rig.QuadrupedRig {
+   purpose=rest;
+   duration=3s;fps=24;loop=loop;
+   expression gaze {
+     at 0.84s..0.887s = shut via (lowered, half, slit) close lids.SoftLids.close reopen lids.SoftLids.reopen stagger 0.014s;
+     at 1.27s..1.304s = shut via (lowered, half, slit) close lids.SoftLids.close reopen lids.SoftLids.reopen stagger 0.014s;
+   }
+   track head.rotation{
+    key 0s=(0,0,0)linear;
+    key 1.5s=(3deg,5deg,0)linear;
+    key 3s=(0,0,0)linear;
+   }
+   track front_left_upper.rotation{
+    key 0s=(0,0,0)linear;
+    key 1.5s=(0,7deg,0)linear;
+    key 3s=(0,0,0)linear;
+   }
+   track back_left_thigh.rotation{
+    key 0s=(0,0,0)linear;
+    key 1.5s=(0,-7deg,0)linear;
+    key 3s=(0,0,0)linear;
+   }
+   track front_right_upper.rotation{
+    key 0s=(0,0,0)linear;
+    key 1.5s=(0,-7deg,0)linear;
+    key 3s=(0,0,0)linear;
+   }
+   track back_right_thigh.rotation{
+    key 0s=(0,0,0)linear;
+    key 1.5s=(0,7deg,0)linear;
+    key 3s=(0,0,0)linear;
+   }
+   track tail_base.rotation{
+    key 0s=(0,0,0)linear;
+    key 1.5s=(0,-5deg,0)linear;
+    key 3s=(0,0,0)linear;
+   }
+   track tail_mid.rotation{
+    key 0s=(0,0,0)linear;
+    key 1.5s=(0,-8deg,0)linear;
+    key 3s=(0,0,0)linear;
+   }
+  }
+}

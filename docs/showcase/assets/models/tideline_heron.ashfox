@@ -1,6 +1,8 @@
 ashfox 1
 model tideline_heron {
-  import "std/model/face/expressions" as lids;
+  import "std/model/rig/winged" as rig;
+  import "std/model/motion/wading" as moves;
+
   import "std/core/material/natural"{natural_coat,natural_ink,natural_light,natural_shade,natural_signal,natural_trim};
   import "std/model/grain" as grains;
   export surface hero_paint{
@@ -73,30 +75,15 @@ model tideline_heron {
     grain grains.soft{seed=43;}
    }
   }
-  export resource HeroRig : rig_contract {
-    joint root { parent = none; role = root; channels = rotation; }
-    joint fan { parent = root; role = tail; channels = rotation; }
-    joint wings { parent = root; role = wing; channels = rotation; }
-    joint neck { parent = root; role = neck; channels = rotation; }
-    joint head { parent = neck; role = head; channels = rotation; }
-    joint bill { parent = head; role = head; channels = rotation; }
-  }
 
-  export skeleton HeroFrame : HeroRig {
-    bind root { parent_origin = (0u, 0u, 0u); }
-    bind fan { parent_origin = (0u, 14u, 5u); }
-    bind wings { parent_origin = (0u, 14u, -3u); }
-    bind neck { parent_origin = (0u, 15u, -4u); }
-    bind head { parent_origin = (0u, 9u, 1u); }
-    bind bill { parent_origin = (0u, 1u, -4u); }
-  }
 
   export component HeroForm {
-    requires rig rigging: HeroRig;
+    requires rig rigging: rig.WingedRig;
     requires surface finish: hero_paint;
     bind bone root to rigging.root;
-    bind bone fan to rigging.fan;
-    bind bone wings to rigging.wings;
+    bind bone fan to rigging.tail;
+    bind bone folded_l to rigging.left_wing;
+    bind bone folded_r to rigging.right_wing;
     bind bone neck to rigging.neck;
     bind bone head to rigging.head;
     bind bone bill to rigging.bill;
@@ -110,9 +97,13 @@ model tideline_heron {
         bone fan {
           cube tailfan { at = (-2u, 13u, 5u); size = (4u, 2u, 5u); surface = finish.tailfan; pivot = (0.0u, 14.0u, 7.5u); rotate = (-10deg, 0deg, 0deg); }
         }
-        bone wings {
-          cube fold { at = (-5u, 12u, -3u); size = (2u, 4u, 10u); surface = finish.fold; mirror_x = other_fold; pivot = (-4.0u, 14.0u, 2.0u); rotate = (-10deg, 0deg, 0deg); }
-          cube quill { at = (-5.5u, 14u, -2u); size = (1u, 2u, 7u); surface = finish.quill; mirror_x = other_quill; pivot = (-5.0u, 15.0u, 1.5u); rotate = (-13deg, 0deg, 0deg); }
+        bone folded_l {
+          cube fold { at = (-5u, 12u, -3u); size = (2u, 4u, 10u); surface = finish.fold; pivot = (-4.0u, 14.0u, 2.0u); rotate = (-10deg, 0deg, 0deg); }
+          cube quill { at = (-5.5u, 14u, -2u); size = (1u, 2u, 7u); surface = finish.quill; pivot = (-5.0u, 15.0u, 1.5u); rotate = (-13deg, 0deg, 0deg); }
+        }
+        bone folded_r {
+          cube other_fold { at = (3u, 12u, -3u); size = (2u, 4u, 10u); surface = finish.fold; mirror = true; pivot = (4.0u, 14.0u, 2.0u); rotate = (-10deg, 0deg, 0deg); }
+          cube other_quill { at = (4.5u, 14u, -2u); size = (1u, 2u, 7u); surface = finish.quill; mirror = true; pivot = (5.0u, 15.0u, 1.5u); rotate = (-13deg, 0deg, 0deg); }
         }
         bone neck {
           cube rise { at = (-1.5u, 14u, -6u); size = (3u, 6u, 3u); surface = finish.rise; pivot = (0.0u, 17.0u, -4.5u); rotate = (12deg, 0deg, 0deg); }
@@ -133,85 +124,12 @@ model tideline_heron {
     }
   }
 
-  export motion fish : HeroRig { purpose = action;
-    duration = 2s; fps = 24; loop = loop;
-    expression gaze {
-      at 0.56s..0.598s = shut via (lowered, half, slit) close lids.QuickLids.close reopen lids.QuickLids.reopen stagger 0.009s;
-    }
-    track fan.rotation {
-      key 0s = (0deg, 0deg, 0deg) linear;
-      key 0.5s = (8deg, 0deg, 0deg) linear;
-      key 1s = (0deg, 0deg, 0deg) linear;
-      key 1.5s = (-8deg, 0deg, 0deg) linear;
-      key 2s = (0deg, 0deg, 0deg) linear;
-    }
-    track wings.rotation {
-      key 0s = (0deg, 0deg, 0deg) linear;
-      key 0.5s = (-5deg, 0deg, 0deg) linear;
-      key 1s = (0deg, 0deg, 0deg) linear;
-      key 1.5s = (5deg, 0deg, 0deg) linear;
-      key 2s = (0deg, 0deg, 0deg) linear;
-    }
-    track neck.rotation {
-      key 0s = (0deg, 0deg, 0deg) linear;
-      key 0.5s = (-14deg, 0deg, 0deg) linear;
-      key 1s = (0deg, 0deg, 0deg) linear;
-      key 1.5s = (14deg, 0deg, 0deg) linear;
-      key 2s = (0deg, 0deg, 0deg) linear;
-    }
-    track head.rotation {
-      key 0s = (0deg, 0deg, 0deg) linear;
-      key 0.5s = (19deg, 12deg, 0deg) linear;
-      key 1s = (0deg, 0deg, 0deg) linear;
-      key 1.5s = (-19deg, -12deg, 0deg) linear;
-      key 2s = (0deg, 0deg, 0deg) linear;
-    }
-    track bill.rotation {
-      key 0s = (0deg, 0deg, 0deg) linear;
-      key 0.5s = (5deg, 0deg, 0deg) linear;
-      key 1s = (0deg, 0deg, 0deg) linear;
-      key 1.5s = (-5deg, 0deg, 0deg) linear;
-      key 2s = (0deg, 0deg, 0deg) linear;
-    }
-  }
 
-  export motion idle : HeroRig {
-    purpose = rest;
-    duration = 3s; fps = 24; loop = loop;
-    expression gaze {
-      at 1.28s..1.315s = shut via (lowered, half, slit) close lids.QuickLids.close reopen lids.QuickLids.reopen stagger 0.009s;
-    }
-    track fan.rotation {
-      key 0s = (0deg, 0deg, 0deg) linear;
-      key 1.5s = (3deg, 0deg, 0deg) linear;
-      key 3s = (0deg, 0deg, 0deg) linear;
-    }
-    track wings.rotation {
-      key 0s = (0deg, 0deg, 0deg) linear;
-      key 1.5s = (-2deg, 0deg, 0deg) linear;
-      key 3s = (0deg, 0deg, 0deg) linear;
-    }
-    track neck.rotation {
-      key 0s = (0deg, 0deg, 0deg) linear;
-      key 1.5s = (-5deg, 0deg, 0deg) linear;
-      key 3s = (0deg, 0deg, 0deg) linear;
-    }
-    track head.rotation {
-      key 0s = (0deg, 0deg, 0deg) linear;
-      key 1.5s = (6deg, 4deg, 0deg) linear;
-      key 3s = (0deg, 0deg, 0deg) linear;
-    }
-    track bill.rotation {
-      key 0s = (0deg, 0deg, 0deg) linear;
-      key 1.5s = (2deg, 0deg, 0deg) linear;
-      key 3s = (0deg, 0deg, 0deg) linear;
-    }
-  }
 
   settings { density = 16; forward = north; profile = creature; crowd = true; crowd_fps = 60; }
-  skeleton = HeroFrame;
-  motions = [idle = idle, fish = fish];
-  use body : HeroForm { rigging = HeroRig; finish = hero_paint; }
+  skeleton = rig.Wader;
+  motions = [idle = moves.watch, fish = moves.fish];
+  use body : HeroForm { rigging = rig.WingedRig; finish = hero_paint; }
   preview portrait { clip = "fish"; time = 0.5; azimuth = 36; elevation = 18; }
   preview movement { kind = gif; clip = "fish"; }
 }
