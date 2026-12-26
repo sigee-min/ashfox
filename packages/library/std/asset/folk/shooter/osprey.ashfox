@@ -1,0 +1,67 @@
+ashfox 1
+model osprey {
+  import "std/model/weapon/firearms/receiver" as gun;
+  import "std/model/weapon/firearms/metal" as metal;
+  import "std/core/material/finish" as finish;
+  import "std/model/weapon/firearms/mechanism" as action;
+  import "std/core/hook/combat" as combat;
+
+  surface FurnitureSkin {
+    material opaque { edge_wear = 0; }
+    texture enamel {
+      density = 2;
+      atlas = (128px, 128px);
+      background = black;
+      background_alpha = 255;
+      palette {
+        black = ramp(#192331, cool);
+        casework = ramp(#568681, cool);
+        grip = ramp(#723c32, cool);
+        mark = ramp(#ffae32, cool);
+        steel = ramp(#36495a, cool);
+      }
+      chart bore : finish.shaded_leather { fill = black; }
+      chart bead : finish.shaded_leather { fill = mark; }
+      chart stock : finish.shaded_leather { fill = grip; }
+      chart pad : finish.shaded_leather { fill = black; }
+      chart jacket : finish.shaded_leather { fill = casework; }
+      chart brake : finish.shaded_leather { fill = steel; }
+      chart vent_0 : finish.shaded_leather { fill = black; }
+      chart vent_1 : finish.shaded_leather { fill = black; }
+      chart vent_2 : finish.shaded_leather { fill = black; }
+      chart box : finish.shaded_leather { fill = steel; }
+      chart heel : finish.shaded_leather { fill = mark; }
+    }
+  }
+
+  component Furniture {
+    requires rig frame : gun.ActionRig;
+    requires surface skin : FurnitureSkin;
+    bind bone root to frame.root;
+    bind bone feed to frame.feed;
+    geometry {
+      bone root {
+        cube bore { at = (-0.5u, 5.375u, -13u); size = (1u, 1u, 9u); surface = skin.bore; }
+        cube bead { at = (-0.5u, 6.375u, -13u); size = (1u, 1u, 1u); surface = skin.bead; }
+        cube stock { at = (-1u, 2u, 1u); size = (2u, 2u, 3u); surface = skin.stock; }
+        cube pad { at = (-1u, 1u, 4u); size = (2u, 3u, 1u); surface = skin.pad; }
+        cube jacket { at = (-1u, 4.375u, -10u); size = (2u, 1u, 6u); surface = skin.jacket; }
+        cube brake { at = (-1u, 5u, -12u); size = (2u, 2u, 1u); surface = skin.brake; }
+        cube vent_0 { at = (-1.5u, 5u, -9.5u); size = (3u, 1u, 1u); surface = skin.vent_0; }
+        cube vent_1 { at = (-1.5u, 5u, -7.5u); size = (3u, 1u, 1u); surface = skin.vent_1; }
+        cube vent_2 { at = (-1.5u, 5u, -5.5u); size = (3u, 1u, 1u); surface = skin.vent_2; }
+      }
+      bone feed {
+        cube box { at = (-1u, 1u, -3.5u); size = (2u, 2u, 2u); surface = skin.box; }
+        cube heel { at = (-1u, 0u, -3.5u); size = (2u, 1u, 2u); surface = skin.heel; }
+      }
+    }
+  }
+
+  settings { density = 16; forward = north; profile = prop; }
+  skeleton = gun.Osprey;
+  motions = [cycle = action.cycle, reload = action.reload, chamber = action.chamber];
+  use body : gun.Receiver { frame = gun.ActionRig; skin = metal.blued; }
+  use detail : Furniture { frame = gun.ActionRig; skin = FurnitureSkin; }
+  meta weapon : combat.WeaponMeta { weapon_id = "osprey"; kind = rifle; hands = 2; motion_set = "osprey"; }
+}

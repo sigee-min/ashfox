@@ -212,6 +212,22 @@ registerTest(
       roll?.ashfoxCues?.filter((c) => c.semantic === 'i_frame').map((c) => c.phase),
       [0.2, 0.7],
     );
+    for (const [name, action, frame] of [
+      ['ranger', 'reload', 30],
+      ['breacher', 'insert_shell', 12],
+    ] as const) {
+      const [actor] = compileActors({
+        [name]: loadStdLibsCached().get(`std/asset/folk/shooter/${name}`)!,
+      });
+      const clip = (await exportModelProductToGlb(actor!)).gltf.animations?.find((a) =>
+        a.extras?.ashfoxActions?.includes(action),
+      )?.extras;
+      const inserts = clip!.ashfoxCues!.filter((c) => c.semantic === 'reload_insert');
+      assert.deepEqual(
+        inserts.map((c) => Math.round(c.phase * clip!.ashfoxDurationSeconds! * 30)),
+        [frame],
+      );
+    }
     const wave =
       'tail_chain,1.5,35deg,1,false,(tail_base,0,1,1),(tail_mid,0,0.5,1),(tail_tip,0.5,1,1)';
     for (const [source, moving] of [

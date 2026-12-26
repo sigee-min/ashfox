@@ -1,0 +1,55 @@
+ashfox 1
+model kestrel {
+  import "std/model/weapon/firearms/receiver" as gun;
+  import "std/model/weapon/firearms/metal" as metal;
+  import "std/core/material/finish" as finish;
+  import "std/model/weapon/firearms/mechanism" as action;
+  import "std/core/hook/combat" as combat;
+
+  surface FurnitureSkin {
+    material opaque { edge_wear = 0; }
+    texture enamel {
+      density = 2;
+      atlas = (128px, 128px);
+      background = black;
+      background_alpha = 255;
+      palette {
+        black = ramp(#192331, cool);
+        casework = ramp(#568681, cool);
+        mark = ramp(#ffae32, cool);
+      }
+      chart bore : finish.shaded_leather { fill = black; }
+      chart bead : finish.shaded_leather { fill = mark; }
+      chart shroud : finish.shaded_leather { fill = casework; }
+      chart spur : finish.shaded_leather { fill = black; }
+      chart cell : finish.shaded_leather { fill = casework; }
+      chart heel : finish.shaded_leather { fill = mark; }
+    }
+  }
+
+  component Furniture {
+    requires rig frame : gun.ActionRig;
+    requires surface skin : FurnitureSkin;
+    bind bone root to frame.root;
+    bind bone feed to frame.feed;
+    geometry {
+      bone root {
+        cube bore { at = (-0.5u, 5.375u, -6u); size = (1u, 1u, 1u); surface = skin.bore; }
+        cube bead { at = (-0.5u, 6.375u, -6u); size = (1u, 1u, 1u); surface = skin.bead; }
+        cube shroud { at = (-1u, 5u, -5u); size = (2u, 2u, 1u); surface = skin.shroud; }
+        cube spur { at = (-0.5u, 6u, 1u); size = (1u, 1u, 1u); surface = skin.spur; }
+      }
+      bone feed {
+        cube cell { at = (-1u, 2u, -3.5u); size = (2u, 1u, 2u); surface = skin.cell; }
+        cube heel { at = (-1u, 1u, -3.5u); size = (2u, 1u, 2u); surface = skin.heel; }
+      }
+    }
+  }
+
+  settings { density = 16; forward = north; profile = prop; }
+  skeleton = gun.Kestrel;
+  motions = [cycle = action.cycle, reload = action.reload, chamber = action.chamber];
+  use body : gun.Receiver { frame = gun.ActionRig; skin = metal.blued; }
+  use detail : Furniture { frame = gun.ActionRig; skin = FurnitureSkin; }
+  meta weapon : combat.WeaponMeta { weapon_id = "kestrel"; kind = pistol; hands = 2; motion_set = "kestrel"; }
+}

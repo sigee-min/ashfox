@@ -1,0 +1,237 @@
+ashfox 1
+module manual {
+  import "std/model/rig/biped" as biped;
+
+  export motion insert_shell : biped.BipedRig {
+    purpose = action;
+    duration = 0.7s;
+    fps = 30;
+    loop = once;
+    rest_relative = true;
+    pose f0 {
+      spine.rotation = (0, -1.8deg, 0);
+      chest.rotation = (0, -2.2deg, 0);
+      head.rotation = (0, 4deg, 0);
+      right_arm.rotation = (57.8437deg, -28.8445deg, -55.3037deg);
+      right_forearm.rotation = (28.5978deg, -21.5006deg, -40.6107deg);
+      right_hand.rotation = (-58.6563deg, -66.1328deg, 98.4159deg);
+      left_arm.rotation = (66.807deg, 30.5455deg, 40.0619deg);
+      left_forearm.rotation = (25.015deg, 21.882deg, 36.472deg);
+      left_hand.rotation = (-63.9685deg, 36.7084deg, -86.3172deg);
+    }
+    pose f3 {
+      spine.rotation = (-3.15deg, 1.35deg, 0);
+      chest.rotation = (-3.8463deg, 1.653deg, -0.0907deg);
+      head.rotation = (7.0095deg, -2.9776deg, 0.3659deg);
+      right_arm.rotation = (24.8147deg, -4.8646deg, -12.3956deg);
+      right_forearm.rotation = (57.7954deg, -47.8451deg, -71.5452deg);
+      right_hand.rotation = (-57.0447deg, -50.4528deg, 32.1535deg);
+      left_arm.rotation = (42.8144deg, 11.3274deg, 41.8934deg);
+      left_forearm.rotation = (34.7921deg, 12.5955deg, 38.4675deg);
+      left_hand.rotation = (-51.2044deg, 20.2595deg, -75.0215deg);
+    }
+    pose f6 {
+      spine.rotation = (-3.15deg, 1.35deg, 0);
+      chest.rotation = (-3.8463deg, 1.653deg, -0.0907deg);
+      head.rotation = (7.0095deg, -2.9776deg, 0.3659deg);
+      right_arm.rotation = (24.8147deg, -4.8646deg, -12.3956deg);
+      right_forearm.rotation = (57.7954deg, -47.8451deg, -71.5452deg);
+      right_hand.rotation = (-57.0447deg, -50.4528deg, 32.1535deg);
+      left_arm.rotation = (39.2764deg, -3.083deg, -0.7308deg);
+      left_forearm.rotation = (51.2313deg, 31.0635deg, 32.7075deg);
+      left_hand.rotation = (-62.2773deg, 13.8189deg, -39.5247deg);
+    }
+    pose f9 {
+      spine.rotation = (-3.15deg, 1.35deg, 0);
+      chest.rotation = (-3.8463deg, 1.653deg, -0.0907deg);
+      head.rotation = (7.0095deg, -2.9776deg, 0.3659deg);
+      right_arm.rotation = (24.8147deg, -4.8646deg, -12.3956deg);
+      right_forearm.rotation = (57.7954deg, -47.8451deg, -71.5452deg);
+      right_hand.rotation = (-57.0447deg, -50.4528deg, 32.1535deg);
+      left_arm.rotation = (41.889deg, 0.9109deg, 11.9641deg);
+      left_forearm.rotation = (46.8953deg, 30.5748deg, 41.8517deg);
+      left_hand.rotation = (-61.1347deg, 19.9469deg, -56.6539deg);
+    }
+    pose f12 {
+      spine.rotation = (-3.15deg, 1.35deg, 0);
+      chest.rotation = (-3.8463deg, 1.653deg, -0.0907deg);
+      head.rotation = (7.0095deg, -2.9776deg, 0.3659deg);
+      right_arm.rotation = (24.8147deg, -4.8646deg, -12.3956deg);
+      right_forearm.rotation = (57.7954deg, -47.8451deg, -71.5452deg);
+      right_hand.rotation = (-57.0447deg, -50.4528deg, 32.1535deg);
+      left_arm.rotation = (43.2399deg, 6.4994deg, 27.9902deg);
+      left_forearm.rotation = (41.0064deg, 22.4495deg, 43.5315deg);
+      left_hand.rotation = (-56.6048deg, 22.084deg, -69.1729deg);
+    }
+    pose f15 {
+      spine.rotation = (-3.15deg, 1.35deg, 0);
+      chest.rotation = (-3.8463deg, 1.653deg, -0.0907deg);
+      head.rotation = (7.0095deg, -2.9776deg, 0.3659deg);
+      right_arm.rotation = (24.8147deg, -4.8646deg, -12.3956deg);
+      right_forearm.rotation = (57.7954deg, -47.8451deg, -71.5452deg);
+      right_hand.rotation = (-57.0447deg, -50.4528deg, 32.1535deg);
+      left_arm.rotation = (43.06deg, 9.659deg, 37.0642deg);
+      left_forearm.rotation = (37.2774deg, 16.1288deg, 40.8538deg);
+      left_hand.rotation = (-53.2723deg, 21.2616deg, -73.3927deg);
+    }
+    layer upper : override {
+      mask = [spine, chest, head, right_arm, right_forearm, right_hand, left_arm, left_forearm, left_hand];
+      at 0s pose f0 linear;
+      at 0.1s pose f3 linear;
+      at 0.2s pose f6 linear;
+      at 0.3s pose f9 linear;
+      at 0.4s pose f12 linear;
+      at 0.5s pose f15 linear;
+      at 0.566667s pose f3 linear;
+      at 0.7s pose f0 linear;
+    }
+    cue 0s..0.1s event "support" as grip_window;
+    cue 0.1s event "release_grip" at weapon;
+    cue 0.133333s..0.333333s event "cancel" as cancel_window;
+    cue 0.4s event "shell" at weapon as reload_insert;
+    cue 0.4s sound "mag_insert" at weapon;
+    cue 0.566667s..0.7s event "support" as grip_window;
+    cue 0.533333s..0.7s event "cancel" as cancel_window;
+  }
+
+  export motion pump : biped.BipedRig {
+    purpose = action;
+    duration = 0.7s;
+    fps = 30;
+    loop = once;
+    rest_relative = true;
+    pose f0 {
+      spine.rotation = (0, -1.8deg, 0);
+      chest.rotation = (0, -2.2deg, 0);
+      head.rotation = (0, 4deg, 0);
+      right_arm.rotation = (57.8437deg, -28.8445deg, -55.3037deg);
+      right_forearm.rotation = (28.5978deg, -21.5006deg, -40.6107deg);
+      right_hand.rotation = (-58.6563deg, -66.1328deg, 98.4159deg);
+      left_arm.rotation = (66.807deg, 30.5455deg, 40.0619deg);
+      left_forearm.rotation = (25.015deg, 21.882deg, 36.472deg);
+      left_hand.rotation = (-63.9685deg, 36.7084deg, -86.3172deg);
+    }
+    pose f3 {
+      spine.rotation = (-1.35deg, 2.25deg, 0);
+      chest.rotation = (-1.6456deg, 2.7509deg, -0.0648deg);
+      head.rotation = (3.0114deg, -4.9931deg, 0.2623deg);
+      right_arm.rotation = (9.9101deg, -7.4332deg, -39.3856deg);
+      right_forearm.rotation = (76.2927deg, -25.0925deg, -65.8685deg);
+      right_hand.rotation = (-70.9192deg, -57.3201deg, 82.4421deg);
+      left_arm.rotation = (33.5351deg, 5.2291deg, 35.9017deg);
+      left_forearm.rotation = (47.9781deg, 26.2236deg, 54.2821deg);
+      left_hand.rotation = (-59.4377deg, 30.5964deg, -82.8648deg);
+    }
+    pose f5 {
+      spine.rotation = (-1.35deg, 2.25deg, 0);
+      chest.rotation = (-1.6456deg, 2.7509deg, -0.0648deg);
+      head.rotation = (3.0114deg, -4.9931deg, 0.2623deg);
+      right_arm.rotation = (9.9101deg, -7.4332deg, -39.3856deg);
+      right_forearm.rotation = (76.2927deg, -25.0925deg, -65.8685deg);
+      right_hand.rotation = (-70.9192deg, -57.3201deg, 82.4421deg);
+      left_arm.rotation = (56.8799deg, 14.2597deg, 36.2848deg);
+      left_forearm.rotation = (26.2937deg, 12.9822deg, 27.1332deg);
+      left_hand.rotation = (-58.3376deg, 19.9099deg, -60.7566deg);
+    }
+    pose f9 {
+      spine.rotation = (-1.35deg, 2.25deg, 0);
+      chest.rotation = (-1.6456deg, 2.7509deg, -0.0648deg);
+      head.rotation = (3.0114deg, -4.9931deg, 0.2623deg);
+      right_arm.rotation = (9.9101deg, -7.4332deg, -39.3856deg);
+      right_forearm.rotation = (76.2927deg, -25.0925deg, -65.8685deg);
+      right_hand.rotation = (-70.9192deg, -57.3201deg, 82.4421deg);
+      left_arm.rotation = (38.0504deg, 6.713deg, 35.5473deg);
+      left_forearm.rotation = (44.3648deg, 25.0165deg, 50.256deg);
+      left_hand.rotation = (-59.5142deg, 29.1083deg, -79.7755deg);
+    }
+    layer upper : override {
+      mask = [spine, chest, head, right_arm, right_forearm, right_hand, left_arm, left_forearm, left_hand];
+      at 0s pose f0 linear;
+      at 0.1s pose f3 linear;
+      at 0.166667s pose f5 linear;
+      at 0.3s pose f9 linear;
+      at 0.366667s pose f9 linear;
+      at 0.466667s pose f5 linear;
+      at 0.566667s pose f3 linear;
+      at 0.7s pose f0 linear;
+    }
+    cue 0s..0.1s event "support" as grip_window;
+    cue 0.1s event "release_grip" at weapon;
+    cue 0.3s event "eject" at weapon;
+    cue 0.3s sound "bolt_rack" at weapon;
+    cue 0.466667s event "chambered" at weapon;
+    cue 0.566667s..0.7s event "support" as grip_window;
+    cue 0.5s..0.7s event "cancel" as cancel_window;
+  }
+
+  export motion bolt_cycle : biped.BipedRig {
+    purpose = action;
+    duration = 1s;
+    fps = 30;
+    loop = once;
+    rest_relative = true;
+    pose f0 {
+      spine.rotation = (0, -1.8deg, 0);
+      chest.rotation = (0, -2.2deg, 0);
+      head.rotation = (0, 4deg, 0);
+      right_arm.rotation = (57.8437deg, -28.8445deg, -55.3037deg);
+      right_forearm.rotation = (28.5978deg, -21.5006deg, -40.6107deg);
+      right_hand.rotation = (-58.6563deg, -66.1328deg, 98.4159deg);
+      left_arm.rotation = (66.807deg, 30.5455deg, 40.0619deg);
+      left_forearm.rotation = (25.015deg, 21.882deg, 36.472deg);
+      left_hand.rotation = (-63.9685deg, 36.7084deg, -86.3172deg);
+    }
+    pose f5 {
+      spine.rotation = (-2.7deg, 1.8deg, 0);
+      chest.rotation = (-3.2944deg, 2.203deg, -0.1037deg);
+      head.rotation = (6.0145deg, -3.9781deg, 0.4188deg);
+      right_arm.rotation = (29.3297deg, -6.8362deg, -14.2646deg);
+      right_forearm.rotation = (53.0611deg, -50.7741deg, -76.092deg);
+      right_hand.rotation = (-81.6703deg, -56.9208deg, 21.4749deg);
+      left_arm.rotation = (42.9295deg, 9.1816deg, 37.5136deg);
+      left_forearm.rotation = (40.5903deg, 20.2691deg, 45.1899deg);
+      left_hand.rotation = (-57.3268deg, 26.0113deg, -77.1035deg);
+    }
+    pose f9 {
+      spine.rotation = (-2.7deg, 1.8deg, 0);
+      chest.rotation = (-3.2944deg, 2.203deg, -0.1037deg);
+      head.rotation = (6.0145deg, -3.9781deg, 0.4188deg);
+      right_arm.rotation = (29.3297deg, -6.8362deg, -14.2646deg);
+      right_forearm.rotation = (53.0611deg, -50.7741deg, -76.092deg);
+      right_hand.rotation = (-81.6703deg, -56.9208deg, 21.4749deg);
+      left_arm.rotation = (42.4825deg, 14.795deg, 52.4615deg);
+      left_forearm.rotation = (44.1722deg, 15.6114deg, 47.0621deg);
+      left_hand.rotation = (-61.6492deg, 34.7608deg, -86.7653deg);
+    }
+    pose f13 {
+      spine.rotation = (-2.7deg, 1.8deg, 0);
+      chest.rotation = (-3.2944deg, 2.203deg, -0.1037deg);
+      head.rotation = (6.0145deg, -3.9781deg, 0.4188deg);
+      right_arm.rotation = (29.3297deg, -6.8362deg, -14.2646deg);
+      right_forearm.rotation = (53.0611deg, -50.7741deg, -76.092deg);
+      right_hand.rotation = (-81.6703deg, -56.9208deg, 21.4749deg);
+      left_arm.rotation = (20.5615deg, 4.5729deg, 60.1616deg);
+      left_forearm.rotation = (68.673deg, 7.278deg, 57.5665deg);
+      left_hand.rotation = (-67.5764deg, 39.1779deg, -84.8113deg);
+    }
+    layer upper : override {
+      mask = [spine, chest, head, right_arm, right_forearm, right_hand, left_arm, left_forearm, left_hand];
+      at 0s pose f0 linear;
+      at 0.166667s pose f5 linear;
+      at 0.3s pose f9 linear;
+      at 0.433333s pose f13 linear;
+      at 0.533333s pose f13 linear;
+      at 0.666667s pose f9 linear;
+      at 0.8s pose f5 linear;
+      at 1s pose f0 linear;
+    }
+    cue 0s..0.166667s event "support" as grip_window;
+    cue 0.166667s event "release_grip" at weapon;
+    cue 0.3s sound "bolt_rack" at weapon;
+    cue 0.433333s event "eject" at weapon;
+    cue 0.666667s event "chambered" at weapon;
+    cue 0.666667s sound "crisp_tick" at weapon;
+    cue 0.8s..1s event "support" as grip_window;
+    cue 0.733333s..1s event "cancel" as cancel_window;
+  }
+}

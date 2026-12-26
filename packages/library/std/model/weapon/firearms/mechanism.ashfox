@@ -1,0 +1,103 @@
+ashfox 1
+module mechanism {
+  import "std/model/weapon/firearms/receiver" as gun;
+
+  export motion reload : gun.ActionRig {
+    purpose = action;
+    duration = 1.4s;
+    fps = 30;
+    loop = once;
+    rest_relative = true;
+    track feed.position {
+      key 0s = (0u, 0u, 0u) linear;
+      key 0.333333s = (0u, 0u, 0u) linear;
+      key 0.533333s = (0u, -4u, 0u) linear;
+      key 0.7s = (0u, -5u, 0u) linear;
+      key 0.866667s = (0u, -4u, 0u) linear;
+      key 1s = (0u, 0u, 0u) linear;
+      key 1.4s = (0u, 0u, 0u) linear;
+    }
+  }
+
+  export motion insert_shell : gun.ActionRig {
+    purpose = action;
+    duration = 0.7s;
+    fps = 30;
+    loop = once;
+    rest_relative = true;
+    track feed.position {
+      key 0s = (0u, 1.5u, 0u) linear;
+      key 0.1s = (0u, 1.5u, 0u) linear;
+      key 0.133333s = (0.527u, -0.402u, -0.128u) linear;
+      key 0.166667s = (0.516u, -2.287u, -0.12u) linear;
+      key 0.2s = (0u, -4u, 0u) linear;
+      key 0.4s = (0u, 0u, 0u) linear;
+      key 0.5s = (0u, 1u, 0u) linear;
+      key 0.7s = (0u, 1u, 0u) linear;
+    }
+  }
+
+  export motion pump : gun.ActionRig {
+    purpose = action;
+    duration = 0.7s;
+    fps = 30;
+    loop = once;
+    rest_relative = true;
+    track slide.position {
+      key 0s = (0u, 0u, 0u) linear;
+      key 0.166667s = (0u, 0u, 0u) linear;
+      key 0.3s = (0u, 0u, 2u) linear;
+      key 0.366667s = (0u, 0u, 2u) linear;
+      key 0.466667s = (0u, 0u, 0u) linear;
+      key 0.7s = (0u, 0u, 0u) linear;
+    }
+  }
+
+  export motion chamber : gun.ActionRig {
+    purpose = action;
+    duration = 0.7s;
+    fps = 30;
+    loop = once;
+    rest_relative = true;
+    track slide.position {
+      key 0s = (0u, 0u, 0u) linear;
+      key 0.266667s = (0u, 0u, 0u) linear;
+      key 0.366667s = (0u, 0u, 1.5u) linear;
+      key 0.433333s = (0u, 0u, 0u) linear;
+      key 0.7s = (0u, 0u, 0u) linear;
+    }
+  }
+
+  export motion bolt_cycle : gun.ActionRig {
+    purpose = action;
+    duration = 1s;
+    fps = 30;
+    loop = once;
+    rest_relative = true;
+    track slide.position {
+      key 0s = (0u, 0u, 0u) linear;
+      key 0.3s = (0u, 0u, 0u) linear;
+      key 0.433333s = (0u, 0u, 2u) linear;
+      key 0.533333s = (0u, 0u, 2u) linear;
+      key 0.666667s = (0u, 0u, 0u) linear;
+      key 1s = (0u, 0u, 0u) linear;
+    }
+  }
+
+  // Self-loading actions alone eject at discharge. Manual actions eject on cycling.
+  export motion cycle : gun.ActionRig {
+    purpose = action;
+    duration = 0.2s;
+    fps = 30;
+    loop = once;
+    rest_relative = true;
+    track slide.position {
+      key 0s = (0, 0, 0) linear;
+      key 0.033333s = (0, 0, 0) linear;
+      key 0.066667s = (0, 0, 1u) linear;
+      key 0.133333s = (0, 0, 0) linear;
+      key 0.2s = (0, 0, 0) linear;
+    }
+    cue 0.066667s event "eject" at port;
+  }
+}

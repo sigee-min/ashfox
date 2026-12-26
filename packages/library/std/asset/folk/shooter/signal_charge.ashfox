@@ -1,0 +1,33 @@
+ashfox 1
+model signal_charge {
+  import "std/model/weapon/throwable" as thrown;
+  import "std/model/prop/weapon" as arms;
+  import "std/core/hook/combat" as combat;
+  import "std/core/material/finish" as finish;
+
+  surface Signal : thrown.PipeBombSurface {
+    material = double;
+    texture enamel {
+      density = 2;
+      atlas = (64px, 64px);
+      background = steel;
+      background_alpha = 255;
+      palette {
+        steel = ramp(#303747, cool);
+        pin = ramp(#fbc449, warm);
+        body = ramp(#21746f, cool);
+        hot = ramp(#fa512e, warm);
+      }
+      chart casing : finish.shaded_leather { fill = body; }
+      chart endcap : finish.shaded_leather { fill = steel; }
+      chart timer : finish.shaded_leather { fill = steel; }
+      chart beacon : finish.shaded_leather { fill = hot; }
+      chart fuse : finish.shaded_leather { fill = pin; }
+    }
+  }
+
+  settings { density = 16; forward = north; profile = prop; }
+  skeleton = arms.GripPropSkeleton;
+  use item : thrown.SignalCharge { frame = arms.GripPropRig; skin = Signal; }
+  meta weapon : combat.WeaponMeta { weapon_id = "signal_charge"; kind = throwable; hands = 1; motion_set = "responder"; }
+}
