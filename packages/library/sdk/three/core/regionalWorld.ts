@@ -562,7 +562,10 @@ class RegionalWorld {
             this.floraEnvironment,
             meshes,
           ),
-        compile: (holder) => this.compile(holder),
+        compile: (holder) => {
+          water.prepare(holder);
+          this.compile(holder);
+        },
         uniformsOf: (material) =>
           (
             options.renderer.properties?.get(material) as {
