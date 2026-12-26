@@ -14,6 +14,12 @@ import {
   put,
 } from '../support/regionalplan';
 
+// A few houses give a street to dress and a quay; the whole town is checked once.
+const FEW = `place homes { in = core; use = [k.unit, k.hall]; count = 2; front = main; }
+  place wharf { in = core; use = m.unit; count = 1; support = shore; }
+  populate lamps { along = main; use = k.post; spacing = 10b; }
+  ${TOWN.slice(TOWN.indexOf('  zone w'))}`;
+
 const run = async (): Promise<void> => {
   checkTown(4);
   // A way that has to cross water needs the pier its path permits; the deck shows that surface.
@@ -26,7 +32,7 @@ const run = async (): Promise<void> => {
   const deck = laidOver.filter((cell) => cell.surface === 'bridge');
   assert.ok(deck.length > 0 && deck.every((cell) => cell.paving?.endsWith('coped')), 'no deck');
   // What a street and a square carry stands beside them, and a run ends in a post.
-  const dressed = TOWN.replace(
+  const dressed = FEW.replace(
     'rank = access; street = k.lane; surface = k.paving',
     'rank = access; street = k.dressed; surface = k.trod',
   ).replace('links = [b]; style = k.yard', 'links = [b]; style = k.court');
@@ -52,16 +58,12 @@ const run = async (): Promise<void> => {
   assert.ok(middle && more.length === 0, 'one thing in the middle');
   const off = ({ origin: { x, z } }: (typeof things)[number]) =>
     Math.max(Math.abs(x - middle.origin.x), Math.abs(z - middle.origin.z));
-  assert.ok(
-    things.every((thing) => thing === middle || off(thing) > 1),
-    'the bypass is taken',
-  );
+  const clear = things.every((thing) => thing === middle || off(thing) > 1);
+  assert.ok(clear, 'the bypass is taken');
   assert.equal(Math.min(...ring.map(off)), 2, 'off the middle');
   const tight = dressed.replace('style = k.court', 'style = k.crowded');
-  assert.ok(
-    hung.plan.zones.some((zone) => zone.kit.size === 2),
-    'the files of what was set',
-  );
+  const sized = hung.plan.zones.some((zone) => zone.kit.size === 2);
+  assert.ok(sized, 'the files of what was set');
   // A house on a slope shows its foundation: under its floor and against the cut.
   const faced = tilesOf(hung.plan).flatMap(({ contacts }) => contacts.filter((cell) => cell.face));
   assert.deepEqual([...new Set(faced.map(({ bearing }) => bearing))].sort(), [false, true]);
@@ -93,7 +95,8 @@ const run = async (): Promise<void> => {
   assert.ok(banks.length > 0 && banked, 'no bank by the steps');
   // A waterfront street builds the land to the water out: paved, faced, coped at the water, and
   // the houses on it stand at its level.
-  const moored = `${TOWN} populate skiffs { along = main; use = k.spare; count = 1;
+  const core = TOWN.slice(0, TOWN.indexOf('  zone w'));
+  const moored = `${core} populate skiffs { along = main; use = k.spare; count = 1;
     support = water; }`;
   const shore = regional.planRegionalWorld(inputOf(1, moored, 'k.dressed'));
   assert.ok(shore.ok, shore.ok ? '' : shore.error.message);
@@ -108,9 +111,7 @@ const run = async (): Promise<void> => {
   const laid = wharfs.flatMap((tile) => tile.ground);
   const quay = laid.filter((cell) => cell.surface === 'quay');
   assert.ok(quay.length > 0 && quay.every((cell) => cell.face?.paving.endsWith('faced')));
-  const coped = new Set(
-    laid.filter((c) => c.paving?.endsWith('coped')).map((c) => `${c.x},${c.z}`),
-  );
+  const coped = new Set(laid.filter((c) => paved(c, 'coped')).map((c) => `${c.x},${c.z}`));
   const atWater = (cell: { x: number; z: number }) => around(cell).some((c) => wet.has(c));
   const kerb = quay.filter((cell) => atWater(cell) && !paved(cell, 'flight'));
   assert.ok(coped.size > 0 && kerb.every((c) => coped.has(`${c.x},${c.z}`)));
@@ -151,14 +152,13 @@ const run = async (): Promise<void> => {
       around(cell).some((key) => (level.get(key) ?? -Infinity) > cell.y),
   );
   assert.ok(stairs(laid).length >= 2 && free, 'no steps to the water');
-  const bare = regional.planRegionalWorld(inputOf(1, TOWN, 'k.dressed'));
+  const bare = regional.planRegionalWorld(inputOf(1, core, 'k.dressed'));
   assert.ok(bare.ok);
   assert.equal(stairs(tilesOf(bare.plan).flatMap((tile) => tile.ground)).length, 0);
   const crowd = `populate woodtrees { in = core; use = k.tree; density = 0.2; }
   populate zlowtrees { in = core; use = k.lowtree; density = 0.2; }
   populate cats { in = core; use = k.cats; density = 0.05; }
   populate crowd { in = core; use = k.post; density = 1; }`;
-  const core = TOWN.slice(0, TOWN.indexOf('  zone w'));
   const full = regional.planRegionalWorld(inputOf(1, `${core} ${crowd}`));
   assert.ok(full.ok);
   const dense = tilesOf(full.plan);
@@ -242,7 +242,7 @@ const run = async (): Promise<void> => {
     return result.plan.warnings.map((warning) => warning.message);
   };
   const shelf = 'shelf matches no height in w';
-  assert.deepEqual(heard(TOWN), [shelf], 'water and houses are there');
+  assert.deepEqual(heard(FEW), [shelf], 'water and houses are there');
   assert.deepEqual(heard(''), ['hearth matches no building in w', shelf]);
   const wide = regional.planRegionalWorld({ ...inputOf(1, ''), objectOf: () => grid([3, 1, 1]) });
   assert.equal(wide.ok || wide.error.code, 'world.decoration-too-large');

@@ -52,11 +52,9 @@ const STREETS = `
   export square yard { field = paving; }
   export surface trod { layer on { block = solids.block_cobblestone; weight = 1; }
     layer off { block = solids.block_gravel; weight = 0; edge = 1; } }
-  export surface flight { layer a { block = solids.block_cobblestone; weight = 1; } }
-  export surface wall { layer a { block = solids.block_cobblestone; weight = 1; } }
-  export surface quayed { layer a { block = solids.block_cobblestone; weight = 1; } }
-  export surface faced { layer a { block = solids.block_cobblestone; weight = 1; } }
-  export surface coped { layer a { block = solids.block_cobblestone; weight = 1; } }
+  ${['flight', 'wall', 'quayed', 'faced', 'coped']
+    .map((n) => `export surface ${n} { layer a { block = solids.block_cobblestone; weight = 1; } }`)
+    .join(' ')}
   export edge lamp_row { at = [verge]; side = both; spacing = (4b, 6b); order = even;
     attach = ground; clear = 0b; item post { use = post; weight = 1; } }
   export edge railing { at = [verge]; side = both; density = 1; order = even; attach = ground;
