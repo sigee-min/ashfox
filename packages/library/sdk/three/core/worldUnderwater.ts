@@ -97,7 +97,9 @@ function rasterizeMeshTriangles(
   const uv1 = mesh.geometry.getAttribute('uv1');
   const mw = mesh.matrixWorld;
   const idx = mesh.geometry.index;
-  const triCount = Math.floor((idx ? idx.count : pos.count) / 3);
+  const triCount = Math.floor(
+    Math.min(mesh.geometry.drawRange.count, idx ? idx.count : pos.count) / 3,
+  );
   const gMaxX = grid.minX + grid.cols * grid.cellSize;
   const gMaxZ = grid.minZ + grid.rows * grid.cellSize;
   let skirt = DRY;

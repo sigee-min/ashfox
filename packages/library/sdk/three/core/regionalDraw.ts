@@ -38,6 +38,7 @@ import { placementPhase } from './assets';
 import { isAshfoxLoopClip } from './glbPrepare';
 import type { RegionalSource } from './regionalSource';
 import type { RegionalTextures } from './regionalTextures';
+import { RegionalSlots } from './regionalSlots';
 import { regionalGeometry } from './regionalGeometry';
 import type { RegionalTileData } from './regionalTile';
 import type { AshfoxCrowdMeta } from './types';
@@ -48,6 +49,7 @@ import type { BindWorldPomOptions } from './worldPomTier';
 import { bindWorldRootPom } from './worldWaterPom';
 
 interface RegionalDrawDeps {
+  readonly context?: () => WebGL2RenderingContext | undefined;
   /** The world root; tiles and archetypes hang below it. */
   readonly root: THREE.Group;
   readonly waterMeshes: Set<THREE.Mesh>;
@@ -168,10 +170,6 @@ const createTileBinder = (deps: RegionalDrawDeps, relief: RegionalRelief) => {
     materials: (): THREE.Material[] =>
       [...bound.values()].flatMap(({ near, far }) => (far ? [near, far] : [near])),
   };
-};
-
-const disposeGeometries = (meshes: readonly THREE.Mesh[]): void => {
-  for (const mesh of meshes) mesh.geometry.dispose();
 };
 
 export interface RegionalArchetypeModel {
@@ -765,10 +763,8 @@ export const regionalPlacementMatrix = (
 };
 
 /** The side of a tile is open to a wall while its neighbour is not shown at the same level. */
-const closeSides = (shown: ReadonlySet<RegionalTileData>): void => {
-  const held = new Set<string>();
-  for (const { tile } of shown) held.add(regionalTileKey(tile.level, tile.x, tile.z));
-  for (const data of shown) {
+const closeSides = (held: ReadonlyMap<string, RegionalTileData>): void => {
+  for (const data of held.values()) {
     const { level, x, z } = data.tile;
     // East, west, south and north, as `REGIONAL_SIDES` lists them.
     const beside = [
@@ -815,13 +811,31 @@ const createCutShadows = () => {
   };
 };
 
+interface PlacementPage {
+  active: number;
+  slots: Map<THREE.Matrix4, PlacementSlot>;
+  draws: ClusterDraw[];
+}
+
+interface PlacementSlot {
+  page: PlacementPage;
+  free: Set<PlacementSlot>;
+  spot: THREE.Matrix4;
+  draws: ClusterDraw[];
+}
+
 class RegionalDraw {
-  private readonly shownTiles = new Set<RegionalTileData>();
+  readonly slots: RegionalSlots;
+  private readonly shownTiles = new Map<string, RegionalTileData>();
   /** Water the damp ground follows: banks are of block columns, which only a finest tile has. */
   readonly banks = new Set<THREE.Mesh>();
   /** Set by a swap: the closing walls of the shown tiles may stand elsewhere now. */
   private moved = false;
   private readonly sets = new Map<number, InstanceSet>();
+  private readonly additions = new Set<RegionalPlacement>();
+  private readonly removals = new Set<RegionalPlacement>();
+  private readonly poses = new Map<RegionalPlacement, PlacementSlot>();
+  private readonly vacant = new Map<string, Set<PlacementSlot>>();
   private readonly clusters: ClusterDraw[] = [];
   private readonly relief: RegionalRelief;
   private readonly binder: ReturnType<typeof createTileBinder>;
@@ -845,11 +859,17 @@ class RegionalDraw {
     private readonly header: RegionalHeader,
     private readonly models: ReadonlyMap<number, RegionalArchetypeModel>,
   ) {
+    this.slots = new RegionalSlots(() => deps.context?.());
     this.relief = createRegionalRelief(deps.uniformsOf);
     this.binder = createTileBinder(deps, this.relief);
   }
 
   mount(data: RegionalTileData): void {
+    this.stage(data);
+    this.slots.mount(data);
+  }
+
+  stage(data: RegionalTileData) {
     data.root.visible = false;
     this.deps.root.add(data.root);
     this.pairsOf.set(data, this.binder.bind(data.root, data.meshes));
@@ -875,7 +895,7 @@ class RegionalDraw {
     }
   }
 
-  show(data: RegionalTileData, shown: boolean): void {
+  show(data: RegionalTileData, shown: boolean, other?: RegionalTileData): void {
     data.root.visible = shown;
     const water = bindWaterMeshes(
       data.root,
@@ -886,25 +906,47 @@ class RegionalDraw {
     );
     if (!shown) for (const mesh of water) this.deps.waterMeshes.delete(mesh);
     for (const mesh of data.tile.level ? [] : water) this.banks[shown ? 'add' : 'delete'](mesh);
-    if (shown) this.shownTiles.add(data);
-    else this.shownTiles.delete(data);
+    const { level, x, z } = data.tile;
+    const key = regionalTileKey(level, x, z);
+    if (shown) this.shownTiles.set(key, data);
+    else if (!other) this.shownTiles.delete(key);
     this.moved = true;
-    for (const { archetype } of data.placements) this.dirty.add(archetype);
-    for (const { archetype } of data.plants) this.dirty.add(archetype);
+    if (data.placements !== other?.placements) this.changeSpots(data.placements, shown);
+    if (data.plants !== other?.plants) this.changeSpots(data.plants, shown);
   }
 
-  release(data: RegionalTileData): void {
+  private changeSpots(list: readonly RegionalPlacement[], shown: boolean) {
+    const include = shown ? this.additions : this.removals;
+    const exclude = shown ? this.removals : this.additions;
+    for (const p of list) if (!exclude.delete(p)) include.add(p);
+  }
+
+  replace(old: RegionalTileData, next: RegionalTileData) {
+    const shown = old.root.visible;
+    if (shown) this.show(old, false, next);
+    if (old.root === next.root) this.pairsOf.set(next, this.pairsOf.get(old)!);
+    else this.detach(old);
+    this.slots.replace(old, next);
+    if (shown) this.show(next, true, old);
+  }
+
+  detach(data: RegionalTileData) {
     this.deps.atmosphere()?.releaseRoot(data.root);
     data.root.removeFromParent();
-    disposeGeometries(data.meshes);
+  }
+
+  release(data: RegionalTileData) {
+    this.detach(data);
+    this.slots.retire(data);
   }
 
   /** Applies what the last swaps changed to the walls and instances; answers if any was made. */
   flush(): boolean {
+    this.slots.collect();
     if (!this.moved) return false;
     this.moved = false;
     closeSides(this.shownTiles);
-    if ([...this.dirty].some((k) => this.header.archetypes[k]?.batch)) this.rebuildClusters();
+    this.updateClusters();
     for (const archetype of this.dirty) this.rebuild(archetype);
     this.dirty.clear();
     return true;
@@ -920,7 +962,7 @@ class RegionalDraw {
 
   /** What is placed on the shown tiles, plants aside. */
   placements(): readonly RegionalPlacement[] {
-    return [...this.shownTiles].flatMap((data) => data.placements);
+    return [...this.shownTiles.values()].flatMap((data) => data.placements);
   }
 
   /** Update only the moving instances. The far bucket always holds the rest pose. */
@@ -975,7 +1017,7 @@ class RegionalDraw {
   reach(from: THREE.Vector3): void {
     this.relief.look(from);
     for (const cluster of this.clusters) cluster.reach(this.relief, this.deps.root.matrixWorld);
-    for (const data of this.shownTiles) {
+    for (const data of this.shownTiles.values()) {
       for (const [near, far] of this.pairsOf.get(data) ?? []) {
         near.updateWorldMatrix(true, false);
         near.geometry.boundingBox ?? near.geometry.computeBoundingBox();
@@ -1003,7 +1045,7 @@ class RegionalDraw {
   ): void {
     const keys = new Set([...this.furnished.keys(), ...spots.keys()]);
     // An empty room can have windows without a shell or a prop model.
-    for (const data of this.shownTiles) {
+    for (const data of this.shownTiles.values()) {
       for (const { id, archetype } of data.placements) {
         if (this.standing.has(id) !== standing.has(id)) keys.add(archetype);
       }
@@ -1080,7 +1122,10 @@ class RegionalDraw {
       this.clearSet(set);
       set.holder.removeFromParent();
     }
+    this.slots.dispose();
     this.clearClusters();
+    this.poses.clear();
+    this.vacant.clear();
     this.sets.clear();
     this.shownTiles.clear();
     for (const material of this.binder.materials()) disposeRegionalMaterial(material);
@@ -1251,23 +1296,81 @@ class RegionalDraw {
     this.clusters.length = 0;
   }
 
-  private rebuildClusters(): void {
-    const byModel = new Map<number, THREE.Matrix4[]>();
-    for (const tile of this.shownTiles) {
-      for (const p of [...tile.placements, ...tile.plants]) {
-        const design = this.header.archetypes[p.archetype]!;
-        if (!design.batch) continue;
-        const spots = byModel.get(p.archetype) ?? [];
-        spots.push(
-          casterSpot(
-            regionalPlacementMatrix(this.header, design, p, new THREE.Matrix4()),
-            design,
-            p,
-          ),
-        );
-        byModel.set(p.archetype, spots);
+  private vacancy(p: RegionalPlacement) {
+    // Caster runs identify their source by placement id. Only that source can
+    // take its rows back. Ordinary vegetation can reuse any slot of its model.
+    const key =
+      p.archetype + '/' + (this.header.archetypes[p.archetype]!.lights?.length ? p.id : '');
+    let slots = this.vacant.get(key);
+    if (!slots) this.vacant.set(key, (slots = new Set()));
+    return slots;
+  }
+
+  private retirePlacements() {
+    const retired: PlacementSlot[] = [];
+    for (const p of this.removals) {
+      const slot = this.poses.get(p);
+      if (!slot) {
+        this.dirty.add(p.archetype);
+        continue;
       }
+      this.poses.delete(p);
+      for (const draw of slot.draws) draw.place(slot.spot, false);
+      retired.push(slot);
     }
+    this.removals.clear();
+    if (retired.length)
+      this.slots.defer((reusable) => {
+        for (const slot of retired) {
+          const { page, free } = slot;
+          if (reusable) free.add(slot);
+          if (--page.active) continue;
+          for (const row of page.slots.values()) row.free.delete(row);
+          for (const draw of page.draws) {
+            this.clusters.splice(this.clusters.indexOf(draw), 1);
+            this.deps.atmosphere()?.releaseRoot(draw.holder);
+            draw.dispose();
+          }
+        }
+      });
+  }
+
+  private updateClusters(): void {
+    this.retirePlacements();
+    if (!this.additions.size) return;
+    const byModel = new Map<number, THREE.Matrix4[]>();
+    const page: PlacementPage = { active: 0, slots: new Map(), draws: [] };
+    for (const p of this.additions) {
+      const design = this.header.archetypes[p.archetype]!;
+      if (!design.batch) {
+        this.dirty.add(p.archetype);
+        continue;
+      }
+      const free = this.vacancy(p);
+      const spare = free.values().next().value;
+      const spot = casterSpot(
+        regionalPlacementMatrix(this.header, design, p, spare?.spot ?? new THREE.Matrix4()),
+        design,
+        p,
+      );
+      const slot = spare ?? { spot, draws: [], page, free };
+      slot.page.active++;
+      this.poses.set(p, slot);
+      if (spare) {
+        free.delete(spare);
+        for (const draw of slot.draws) draw.place(spot, true);
+        continue;
+      }
+      page.slots.set(spot, slot);
+      const spots = byModel.get(p.archetype) ?? [];
+      spots.push(spot);
+      byModel.set(p.archetype, spots);
+    }
+    this.additions.clear();
+    this.batch(byModel, page);
+  }
+
+  private batch(byModel: Map<number, THREE.Matrix4[]>, page: PlacementPage) {
     const groups = new Map<string, ClusterSource[]>();
     for (const [key, spots] of byModel) {
       const model = this.models.get(key);
@@ -1289,11 +1392,14 @@ class RegionalDraw {
         groups.set(id, group);
       }
     }
-    this.clearClusters();
-    for (const sources of groups.values()) this.addCluster(sources);
+    for (const sources of groups.values()) {
+      const draw = this.addCluster(sources);
+      page.draws.push(draw);
+      for (const spot of draw.data.slots.keys()) page.slots.get(spot)!.draws.push(draw);
+    }
   }
 
-  private addCluster(sources: ClusterSource[]): void {
+  private addCluster(sources: ClusterSource[]) {
     const cluster = new ClusterDraw(sources);
     const { holder, mesh } = cluster;
     const { deps } = this;
@@ -1317,6 +1423,7 @@ class RegionalDraw {
       cluster.bind(part);
     }
     deps.compile(holder);
+    return cluster;
   }
 
   private rebuild(key: number): void {
@@ -1326,7 +1433,7 @@ class RegionalDraw {
     const placed =
       key >= 0 && design.batch
         ? []
-        : [...this.shownTiles]
+        : [...this.shownTiles.values()]
             .flatMap((data) => [...data.placements, ...data.plants])
             .filter((placement) => placement.archetype === key);
     const outside = placed.map((at) =>

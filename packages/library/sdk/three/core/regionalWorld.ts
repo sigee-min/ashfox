@@ -9,7 +9,9 @@
 import * as THREE from 'three';
 
 import {
+  regionalChunkKey,
   regionalTileKey,
+  type RegionalEdits,
   regionalTopTick,
   type RegionalScene,
   type RegionalTileRecord,
@@ -31,7 +33,7 @@ import { RegionalSpatial } from './spatial/regional';
 import { createRegionalBricks } from './regionalBricks';
 import { createRegionalShore } from './regionalShore';
 import { createRegionalSound } from './regionalSound';
-import { openRegionalSource, type RegionalSource } from './regionalSource';
+import { openRegionalSource, regionalSections, type RegionalSource } from './regionalSource';
 import { createRegionalTextures } from './regionalTextures';
 import { createRegionalStream, type RegionalStreamStats } from './regionalStream';
 import { createRegionalTileReader, regionalTileBytes, type RegionalTileData } from './regionalTile';
@@ -161,6 +163,8 @@ const createStream = (
   );
 
 class RegionalWorld {
+  private edit?: AbortController;
+  private edits?: Promise<RegionalEdits>;
   private readonly extent: ReturnType<typeof extentOf>;
   private readonly root = new THREE.Group();
   private readonly worldState: AshfoxWorldStateMeta;
@@ -427,6 +431,7 @@ class RegionalWorld {
     return createRegionalDraw(
       {
         root: this.root,
+        context: () => this.renderer.getContext?.() as WebGL2RenderingContext | undefined,
         waterMeshes: water.meshes,
         adoptWaterConfig: water.adoptExportedConfig,
         atmosphere: () => this.atmosphere,
@@ -1188,6 +1193,122 @@ class RegionalWorld {
     this.root.removeFromParent();
   }
 
+  private async stageTile(
+    tile: RegionalTileRecord,
+    bytes: Uint8Array<ArrayBuffer>,
+    scope: AbortSignal,
+  ) {
+    const key = regionalTileKey(tile.level, tile.x, tile.z);
+    const old = this.stream.residentOf(key);
+    const current = old ? this.draw.slots.capture(old) : () => !this.stream.residentOf(key);
+    const sections = regionalSections(tile, bytes);
+    if (!old) return { key, tile, current };
+    const decoded = await this.reader!.decode(tile, sections, scope, old);
+    const next = this.draw.slots.prepare(old, decoded);
+    const changed = (name: string) =>
+      tile.sections[name]?.sha256 !== old.tile.sections[name]?.sha256;
+    const bricks =
+      this.producers &&
+      tile.sections.gi &&
+      (changed('gi') ||
+        changed('ray') ||
+        tile.minTick !== old.tile.minTick ||
+        tile.maxTick !== old.tile.maxTick)
+        ? await this.bricks.prepare(tile, sections, this.producers)
+        : undefined;
+    const models = new Set([...next.placements, ...next.plants].map((p) => p.archetype));
+    await Promise.all([...models].map((k) => this.models.load(k, scope)));
+    for (const k of models)
+      if (!this.models.models.has(k))
+        throw new Error('Regional edit references an unavailable model');
+    scope.throwIfAborted();
+    const drop = () => {
+      this.draw.detach(next);
+      for (const mesh of next.meshes) mesh.geometry.dispose();
+    };
+    if (next.root !== old.root) {
+      scope.addEventListener('abort', drop, { once: true });
+      this.draw.stage(next);
+      await this.programs.linked(() => !scope.aborted && current());
+    }
+    return {
+      key,
+      tile,
+      next,
+      current: () => current() && (!bricks || bricks.current()),
+      publish: () => {
+        scope.removeEventListener('abort', drop);
+        this.draw.replace(old, next);
+        bricks?.publish();
+      },
+    };
+  }
+
+  private async prepareEdit(...change: Parameters<RegionalEdits['prepare']>) {
+    const { source, life, spatial } = this;
+    const { revision } = spatial;
+    life.signal.throwIfAborted();
+    const limit = RESIDENT_MB[this.quality] << 20;
+    if (change[3].reduce((sum, c) => sum + c.bytes.length, 0) > limit)
+      throw new Error('Regional edit exceeds memory budget');
+    const [ticket, columns, records] = structuredClone([change[0], change[1], change[2]] as const);
+    const completed = change[3].map(({ key, ticket, bytes }) => ({
+      key,
+      ticket: { ...ticket },
+      bytes: new Uint8Array(bytes),
+    }));
+    this.edit?.abort();
+    const edit = (this.edit = new AbortController());
+    const scope = AbortSignal.any([life.signal, edit.signal]);
+    try {
+      const edits = await (this.edits ??= source
+        .edits(revision.world, revision.generation, limit, life.signal)
+        .catch((error) => {
+          this.edits = undefined;
+          throw error;
+        }));
+      scope.throwIfAborted();
+      const swap = await edits.prepare(ticket, columns, records, completed);
+      scope.throwIfAborted();
+      const packs = new Map(completed.map((c) => [c.key, c.bytes]));
+      const staged: Awaited<ReturnType<RegionalWorld['stageTile']>>[] = [];
+      const deltas = new Map<string, number>();
+      for (const tile of records) {
+        const key = regionalTileKey(tile.level, tile.x, tile.z);
+        if (JSON.stringify(source.index.tiles.get(key)) === JSON.stringify(tile)) continue;
+        const bytes = packs.get(regionalChunkKey(revision.world, tile))!;
+        const item = await this.stageTile(tile, bytes, scope);
+        scope.throwIfAborted();
+        if (item.next) deltas.set(key, item.next.bytes);
+        staged.push(item);
+      }
+      return () => {
+        scope.throwIfAborted();
+        try {
+          if (spatial.revision !== revision || staged.some((item) => !item.current()))
+            throw new Error('Regional edit outlived its slot');
+          this.stream.checkEdit(deltas);
+          const dirty = spatial.commit(edits, swap);
+          for (const { key, tile, next, publish } of staged) {
+            source.publish(tile);
+            publish?.();
+            this.stream.revise(key, tile, next && { value: next, bytes: next.bytes });
+          }
+          this.producers?.flushChanges();
+          this.furnish();
+          this.afterSwap();
+          this.post?.resetHistory();
+          return dirty;
+        } finally {
+          edit.abort();
+        }
+      };
+    } catch (error) {
+      edit.abort();
+      throw error;
+    }
+  }
+
   private createHandle(): AshfoxRegionalWorldHandle {
     const { world, root, queries, water, weather, clock } = this;
     const state = {
@@ -1221,6 +1342,10 @@ class RegionalWorld {
         return state.post();
       },
       prepareView: (camera, size) => this.prepareView(camera, size),
+      get revision() {
+        return this.spatial.revision;
+      },
+      prepareEdit: (...change) => this.prepareEdit(...change),
       stats: () => this.stats(),
       shownTiles: () => this.stream.shown(),
       onTile: (listener) => {

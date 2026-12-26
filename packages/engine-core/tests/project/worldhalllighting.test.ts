@@ -18,6 +18,34 @@ registerTest(
           const hall = hallBox(world.root), mid = hall.getCenter(new THREE.Vector3()), top = hall.max.y;
           cam.position.set(mid.x + 10, top + 4, mid.z + 10); cam.lookAt(mid.x, top, mid.z);
           await world.streamAround(cam);
+          // A change to a resident column is invisible until its frame, even when replies arrive out of order.
+          const { RegionalEdits } = await import('./packages/library/sdk/spec/regionalIndex');
+          const ticket = { ...world.revision, revision: 1 }, prefix = 'generations/' + ticket.baseDigest + '/';
+          const text = new TextDecoder().decode(files.get(prefix + 'index.jsonl'));
+          const source = await RegionalEdits.open(ticket.world, ticket.generation, text, files.size, Array.from(files.values()).reduce((n,b)=>n+b.length,0));
+          const leaf = world.shownTiles().find(t => !t.level && t.sections.nav)!;
+          const side = Math.sqrt(leaf.sections.height!.length / 2), midCell = side / 2;
+          const x = leaf.x * side + midCell, z = leaf.z * side + midCell, cols = [[x,z] as const];
+          const keys = source.dependencies(cols), records = keys.map(k => source.tile(k)!);
+          const replies = records.map((t,i) => ({ key: keys[i]!, ticket, bytes: files.get(prefix+t.pack.path)!.slice() }));
+          const owner = records.findIndex(t => !t.level), nav = records[owner]!.sections.nav!, bytes = replies[owner]!.bytes;
+          const hash = async (data: Uint8Array) => 'sha256:' + Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',data)), b => b.toString(16).padStart(2,'0')).join('');
+          const cell = midCell * side + midCell, before = world.isWalkableAt(x,z);
+          bytes[nav.offset + (cell >> 3)] ^= 1 << (cell & 7);
+          Object.assign(nav, {sha256: await hash(bytes.subarray(nav.offset, nav.offset + nav.length))});
+          Object.assign(records[owner]!.pack, {sha256: await hash(bytes)});
+          const prepare = () => world.prepareEdit(ticket, cols, records, replies.reverse());
+          const stale = await prepare(), publish = await prepare();
+          let refused = false;
+          try { stale(); } catch { refused = true; }
+          ok(refused && world.isWalkableAt(x,z) === before, 'superseded frame leaves walkability unchanged');
+          refused = false;
+          try { world.spatial.batch(publish); } catch { refused = true; }
+          ok(refused && world.revision.revision === 0, 'a pinned query rejects publication');
+          (await prepare())();
+          eq(world.spatial.revision, world.revision, 'contacts and draws share a revision');
+          eq(world.isWalkableAt(x,z), !before, 'resident navigation changed at frame boundary');
+          eq(world.revision.revision, 1, 'exactly one frame published');
           world.attachAtmosphere(renderer, cam);
           world.setWeather('rain');
           world.update(10, cam);

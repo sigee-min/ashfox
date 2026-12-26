@@ -194,7 +194,7 @@ class RegionalShore {
   private stamp(data: Uint8Array, mesh: THREE.Mesh, within: Area): void {
     const position = mesh.geometry.getAttribute('position');
     const index = mesh.geometry.index;
-    const count = index ? index.count : position.count;
+    const count = Math.min(mesh.geometry.drawRange.count, index ? index.count : position.count);
     for (let first = 0; first + 2 < count; first += 3) {
       this.corners.forEach((corner, i) => {
         corner

@@ -182,7 +182,7 @@ export function getOrBuildPomTiles(
     pomTilesByGeo.set(geo, null);
     return null;
   }
-  const srcArr = index.array as Uint16Array | Uint32Array;
+  const srcArr = index.array.subarray(0, geo.drawRange.count) as Uint16Array | Uint32Array;
   const buckets = bucketTriangles(pos, srcArr, bb, worldSpanX, worldSpanZ);
   if (buckets.size <= 1) {
     pomTilesByGeo.set(geo, null);

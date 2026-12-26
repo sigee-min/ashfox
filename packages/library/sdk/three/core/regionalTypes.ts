@@ -10,6 +10,7 @@ import type { LookQualityTier } from '../../spec/look';
 import type {
   RegionalDirty,
   RegionalEdits,
+  RegionalRevision,
   RegionalScene,
   RegionalTileRecord,
 } from '../../spec/regionalIndex';
@@ -93,7 +94,6 @@ export interface AshfoxRegionalSpatial extends Pick<
   | 'blockMeters'
 > {
   load(x: number, z: number, signal?: AbortSignal): Promise<void>;
-  commit(edits: RegionalEdits, dirty: readonly RegionalDirty[]): void;
 }
 
 export interface AshfoxRegionalWorldHandle {
@@ -142,6 +142,12 @@ export interface AshfoxRegionalWorldHandle {
   ): Promise<RegionalStreamStats>;
   /** Effective tier and measured layout of the last completed frame. */
   readonly postStats?: PostFrameStats;
+  /** The visible revision. Supply the next ticket and all dependency packs to prepareEdit. */
+  readonly revision: RegionalRevision;
+  /** Resolve to a one-shot frame boundary commit. A stale or evicted dependency rejects the swap. */
+  prepareEdit(
+    ...change: Parameters<RegionalEdits['prepare']>
+  ): Promise<() => readonly RegionalDirty[]>;
   stats(): RegionalStreamStats;
   shownTiles(): readonly RegionalTileRecord[];
   /** Told after each swap, of what happens from now on; answers how to stop. */

@@ -6,6 +6,7 @@ import {
   VOXEL_GI_DEFAULT_ATLAS_LAYOUT,
   giBrickKey,
   type Phase2GiUniforms,
+  type PreparedBricks,
   type Phase2VoxelGiAtlasLayout,
   type Phase2VoxelGiBrick,
   type Phase2VoxelGiChunkBricks,
@@ -234,6 +235,7 @@ export class GiResidencyStore {
     getActiveGi: () => Phase2VoxelGiProducer | undefined,
     onBrickDirty: () => void,
     recovering: boolean,
+    prepared?: PreparedBricks,
   ): void {
     if (!gi.decodeChunk) {
       this.pruneChunkGen(chunk.key);
@@ -273,6 +275,7 @@ export class GiResidencyStore {
       this.recoverBlocked(gi, getActiveGi, onBrickDirty);
       this.wake();
     };
+    if (prepared) return succeed(prepared.light);
     this.inFlight.set(chunk.key, entry);
     try {
       void gi.decodeChunk(chunk).then(succeed, fail);
@@ -297,10 +300,11 @@ export class GiResidencyStore {
     gi: Phase2VoxelGiProducer | undefined,
     getActiveGi: () => Phase2VoxelGiProducer | undefined,
     onBrickDirty: () => void,
+    prepared?: PreparedBricks,
   ): boolean {
     const { changed } = this.clearChunk(chunk.key);
     if (!gi?.decodeChunk || !gi.uploadBrick) return changed;
-    this.startDecode(chunk, (this.nextGen += 1), gi, getActiveGi, onBrickDirty, false);
+    this.startDecode(chunk, (this.nextGen += 1), gi, getActiveGi, onBrickDirty, false, prepared);
     return changed;
   }
 

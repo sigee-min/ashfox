@@ -9,6 +9,9 @@
 import {
   joinRegionalFile,
   readRegionalIndex,
+  regionalChunkKey,
+  regionalTileKey,
+  RegionalEdits,
   REGIONAL_INDEX_FILE,
   regionalPartPaths,
   type RegionalFileRef,
@@ -22,6 +25,13 @@ import { resolveRelUrl } from './helpers';
 type Bytes = Uint8Array<ArrayBuffer>;
 
 export interface RegionalSource {
+  readonly edits: (
+    world: string,
+    epoch: number,
+    limit: number,
+    signal: AbortSignal,
+  ) => Promise<RegionalEdits>;
+  readonly publish: (tile: RegionalTileRecord) => void;
   readonly index: RegionalIndex;
   /** The bytes of `current.json`, the generation it names and the parts of its index. */
   readonly pointer: Bytes;
@@ -139,6 +149,20 @@ const readBody = async (response: Response, from: string, signal?: AbortSignal):
   return bytes;
 };
 
+/** The stage A pack and each of its ranges have already passed digest checks. */
+export function regionalSections(
+  tile: RegionalTileRecord,
+  bytes: Bytes,
+  names = Object.keys(tile.sections) as readonly string[],
+) {
+  const result = new Map<string, Bytes>();
+  for (const name of names) {
+    const range = tile.sections[name];
+    if (range) result.set(name, bytes.subarray(range.offset, range.offset + range.length));
+  }
+  return result;
+}
+
 /** `url` is the `current.json` of the published world, `sha256` what a manifest records of it. */
 export const openRegionalSource = async (
   url: string,
@@ -194,14 +218,27 @@ export const openRegionalSource = async (
     return verified(joined, file.sha256, file.path);
   };
   const listed = { path: REGIONAL_INDEX_FILE, sha256: `sha256:${generation}`, parts: indexParts };
+  const text = async (signal?: AbortSignal) =>
+    new TextDecoder().decode(await whole(listed, signal));
+  const index = readRegionalIndex(await text(options.signal));
+  const tiles = new Map(index.tiles);
+  let edits: RegionalEdits | undefined;
   return {
-    index: readRegionalIndex(new TextDecoder().decode(await whole(listed, options.signal))),
+    index: { header: index.header, tiles },
+    edits: async (world, epoch, limit, signal) =>
+      (edits ??= await RegionalEdits.open(world, epoch, await text(signal), tiles.size, limit)),
+    publish: (tile) => {
+      tiles.set(regionalTileKey(tile.level, tile.x, tile.z), tile);
+    },
     pointer,
     generation: generation as string,
     indexParts,
     stored,
     file: whole,
     sections: async (tile, names, signal) => {
+      signal?.throwIfAborted();
+      const changed = edits?.payload(regionalChunkKey(edits.revision.world, tile));
+      if (changed) return regionalSections(tile, changed, names);
       const found = new Map<string, Bytes>();
       await readTogether(runsOf(tile, names), signal, async (run, scope) => {
         const body = await get(at(tile.pack.path), scope, run);

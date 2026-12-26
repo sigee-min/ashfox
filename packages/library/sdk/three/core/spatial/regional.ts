@@ -132,10 +132,13 @@ export class RegionalSpatial extends SpatialWorld {
 
   /** Commit the exact ranges returned by RegionalEdits at the same frame boundary.
    * An edited leaf stays unknown until load has verified all its dependencies. */
-  commit(edits: RegionalEdits, dirty: readonly RegionalDirty[]) {
+  commit(edits: RegionalEdits, swap: () => readonly RegionalDirty[]) {
+    this.writable();
+    const dirty = swap();
     this.advance(edits.revision, dirty);
     this.edits = edits;
     for (const controller of this.pending.values()) controller.abort();
+    return dirty;
   }
 
   override dispose() {

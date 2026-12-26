@@ -338,6 +338,11 @@ export interface Phase2AreaLightInput {
   readonly shadow: boolean;
 }
 
+export interface PreparedBricks {
+  readonly light: Awaited<ReturnType<Phase2VoxelGiChunkDecoder>>;
+  readonly ray: VoxelRayChunkPayload | null | undefined;
+}
+
 export interface Phase2ProducerBundle {
   readonly roomField?: Phase2ProducerFactoryContext['roomField'];
   readonly ids: readonly string[];
@@ -354,7 +359,8 @@ export interface Phase2ProducerBundle {
   readonly isDisposed: () => boolean;
   readonly setTier: (tier: LookQualityTier) => void;
   readonly onInvalidate: () => void;
-  readonly onChunkCommit: (chunk: Phase2VoxelGiChunkInput) => void;
+  readonly onChunkCommit: (chunk: Phase2VoxelGiChunkInput, prepared?: PreparedBricks) => void;
+  readonly flushChanges: () => void;
   readonly onChunkUnload: (key: string) => void;
   readonly registerVoxelGi: (pass: Phase2VoxelGiProducer | undefined) => void;
   readonly resolveGiAtlasTexel: (

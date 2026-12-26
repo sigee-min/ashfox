@@ -31,16 +31,17 @@ export const regionalTileBytes = (tile: RegionalTileRecord): number =>
  * draw those of the open ones only, a bit per side in the order of `REGIONAL_SIDES`; all are open
  * as loaded.
  */
-const closingWalls = (ground: THREE.BufferGeometry, closing: RegionalTileRecord['closing']) => {
+const closingWalls = (mesh: THREE.Mesh, closing: RegionalTileRecord['closing']) => {
   if (REGIONAL_SIDES.every((side) => closing[side].count === 0)) return undefined;
-  const index = ground.getIndex()!;
-  const list = index.array;
   const runs = REGIONAL_SIDES.map((side, bit) => ({ count: closing[side].count, bit }));
   const from = closing.east.first;
   let drawn = 15;
   return (open: number): void => {
     if (open === drawn) return;
     drawn = open;
+    const ground = mesh.geometry;
+    const index = ground.getIndex()!;
+    const list = index.array;
     let end = from;
     let next = 0;
     // Rotate visible runs into canonical order. The unused suffix holds the closed
@@ -60,8 +61,10 @@ const closingWalls = (ground: THREE.BufferGeometry, closing: RegionalTileRecord[
       next++;
       end += run.count;
     }
-    if (end > from) index.addUpdateRange(from, end - from);
-    index.needsUpdate = true;
+    if (end > from) {
+      index.addUpdateRange(from, end - from);
+      index.needsUpdate = true;
+    }
     ground.setDrawRange(0, end);
   };
 };
@@ -85,7 +88,7 @@ export interface RegionalTileData {
   readonly bytes: number;
 }
 
-const geometryBytes = (geometry: THREE.BufferGeometry): number => {
+export const geometryBytes = (geometry: THREE.BufferGeometry): number => {
   const arrays = new Set<ArrayBufferView>();
   for (const attribute of Object.values(geometry.attributes)) {
     arrays.add('data' in attribute ? attribute.data.array : attribute.array);
@@ -127,12 +130,71 @@ const checkWaterBodies = (mesh: THREE.Mesh, bodies: number, tile: string): void 
   }
 };
 
+function placements(old: readonly RegionalPlacement[] | undefined, values: RegionalPlacement[]) {
+  if (!old) return values;
+  const known = new Map(old.map((p) => [p.id, p]));
+  const next = values.map((p) => {
+    const before = known.get(p.id);
+    return before && JSON.stringify(before) === JSON.stringify(p) ? before : p;
+  });
+  return old.length === next.length && next.every((p, i) => p === old[i]) ? old : next;
+}
+
+function contents(
+  header: RegionalHeader,
+  tile: RegionalTileRecord,
+  sections: ReadonlyMap<string, Uint8Array<ArrayBuffer>>,
+  {
+    root,
+    meshes,
+    closeSides,
+    bytes,
+  }: Pick<RegionalTileData, 'root' | 'meshes' | 'closeSides' | 'bytes'>,
+  old: RegionalTileData | undefined,
+  same: (name: string) => boolean,
+): RegionalTileData {
+  const height = sections.get('height')?.slice();
+  const nav = sections.get('nav')?.slice();
+  const sub = sections.get('sub');
+  const heights = height && new Int16Array(height.buffer);
+  const decoration = decoded<RegionalDecoration>(sections.get('decoration'));
+
+  return {
+    tile,
+    root,
+    meshes,
+    ...(closeSides ? { closeSides } : {}),
+    ...(heights ? { height: heights } : {}),
+    ...(nav ? { nav } : {}),
+    ...(sub ? { sub: decodeAshfoxSubSpans(sub) } : {}),
+    placements:
+      old && same('placements')
+        ? old.placements
+        : placements(old?.placements, decoded<RegionalPlacement>(sections.get('placements'))),
+    plants:
+      old &&
+      same('decoration') &&
+      decoration.every(({ cells }) => cells.every((cell) => old.height?.[cell] === heights?.[cell]))
+        ? old.plants
+        : placements(old?.plants, heights ? plantsOf(header, tile, decoration, heights) : []),
+    bytes: bytes + (height?.length ?? 0) + (nav?.length ?? 0) + (sub?.length ?? 0),
+  };
+}
+
 export const createRegionalTileReader = (source: RegionalSource, waterBodies: number) => {
   const materials = new Map<string, THREE.Material>();
   const loader = regionalGeometry(source.index.header.arrays);
 
   const read = async (tile: RegionalTileRecord, signal: AbortSignal): Promise<RegionalTileData> => {
     const sections = await source.sections(tile, regionalTileSections(tile), signal);
+    return decode(tile, sections, signal);
+  };
+
+  const geometry = async (
+    tile: RegionalTileRecord,
+    sections: ReadonlyMap<string, Uint8Array<ArrayBuffer>>,
+    signal: AbortSignal,
+  ) => {
     const { meshes } = await loader.read(sections.get('mesh')!, signal);
     signal.throwIfAborted();
     const root = new THREE.Group();
@@ -149,25 +211,29 @@ export const createRegionalTileReader = (source: RegionalSource, waterBodies: nu
       bytes += geometryBytes(part.geometry);
       root.add(part);
     }
-    const height = sections.get('height')?.slice();
-    const nav = sections.get('nav')?.slice();
-    const sub = sections.get('sub');
-    const heights = height && new Int16Array(height.buffer);
-    const decoration = decoded<RegionalDecoration>(sections.get('decoration'));
-    const closeSides = closingWalls(meshes[0]!.geometry, tile.closing);
-    return {
+    return { root, meshes, closeSides: closingWalls(meshes[0]!, tile.closing), bytes };
+  };
+  const decode = async (
+    tile: RegionalTileRecord,
+    sections: ReadonlyMap<string, Uint8Array<ArrayBuffer>>,
+    signal: AbortSignal,
+    old?: RegionalTileData,
+  ): Promise<RegionalTileData> => {
+    const same = (name: string) => old?.tile.sections[name]?.sha256 === tile.sections[name]?.sha256;
+    const shared =
+      old && same('mesh') && JSON.stringify(old.tile.closing) === JSON.stringify(tile.closing);
+    const { root, meshes, closeSides, bytes } = shared
+      ? { ...old, bytes: old.meshes.reduce((sum, m) => sum + geometryBytes(m.geometry), 0) }
+      : await geometry(tile, sections, signal);
+    return contents(
+      source.index.header,
       tile,
-      root,
-      meshes,
-      ...(closeSides ? { closeSides } : {}),
-      ...(heights ? { height: heights } : {}),
-      ...(nav ? { nav } : {}),
-      ...(sub ? { sub: decodeAshfoxSubSpans(sub) } : {}),
-      placements: decoded<RegionalPlacement>(sections.get('placements')),
-      plants: heights ? plantsOf(source.index.header, tile, decoration, heights) : [],
-      bytes: bytes + (height?.length ?? 0) + (nav?.length ?? 0) + (sub?.length ?? 0),
-    };
+      sections,
+      { root, meshes, closeSides, bytes },
+      old,
+      same,
+    );
   };
 
-  return { read, materials, dispose: loader.dispose };
+  return { read, decode, materials, dispose: loader.dispose };
 };
