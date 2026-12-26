@@ -1414,7 +1414,11 @@ fn on_world_instance_ready(
         }
         if let Some(pane) = building.and_then(|b| b.backing(mat_name, ready.entity)) {
             let handle = std_materials.add(StandardMaterial {
+                // Bevy multiplies emissive light by base alpha in the PBR pass.
+                // Composite that result once, before the glass.
                 base_color: Color::BLACK,
+                alpha_mode: AlphaMode::Premultiplied,
+                depth_bias: -1.,
                 reflectance: 0.,
                 emissive_exposure_weight: 1.,
                 ..Default::default()

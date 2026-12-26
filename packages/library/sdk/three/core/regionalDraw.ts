@@ -305,6 +305,8 @@ const partOf = (mesh: THREE.Mesh): RegionalArchetypePart => {
   const array = (material.userData as RegionalMaterialExtras).ashfoxArray;
   if (array) separateLayer(geometry);
   // A pane of glass blends by its material alone and casts no shadow, whatever its node says.
+  // Post effects need the same front depth on either side of the exchange.
+  if (material.userData.ashfoxPane) material.depthWrite = true;
   let castShadow = !material.userData.ashfoxPane;
   let backing = false;
   for (let at: THREE.Object3D | null = mesh; at; at = at.parent) {
@@ -313,7 +315,15 @@ const partOf = (mesh: THREE.Mesh): RegionalArchetypePart => {
   }
   // The backing represents outgoing radiance. Do not light it again as an exterior wall.
   const surface = backing
-    ? new THREE.MeshBasicMaterial({ name: material.name, side: material.side })
+    ? new THREE.MeshBasicMaterial({
+        name: material.name,
+        side: material.side,
+        transparent: true,
+        depthWrite: false,
+        vertexColors: true,
+        // Composite with the pane in the continuation pass, outside the water snapshot.
+        userData: { ashfoxPane: true },
+      })
     : material;
   return { backing, castShadow, geometry, material: surface, matrix: mesh.matrixWorld.clone() };
 };
@@ -686,8 +696,12 @@ const lightBacking = (
   );
   if (!room || !closed.length) return;
   const radiance = windowRadiance(design, room, scale, lighting);
-  closed.forEach(({ id, turn }, i) => mesh.setColorAt(i, radiance(id, turn)));
-  mesh.instanceColor!.needsUpdate = true;
+  const color = mesh.geometry.getAttribute('color');
+  closed.forEach(({ id, turn }, i) => {
+    const { r, g, b } = radiance(id, turn);
+    color.setXYZ(i, r, g, b);
+  });
+  color.needsUpdate = true;
 };
 
 interface InstanceSet {
@@ -793,6 +807,7 @@ class RegionalDraw {
   private furnished: ReadonlyMap<number, readonly THREE.Matrix4[]> = new Map();
   /** The placements whose interior stands. */
   private standing: ReadonlySet<string> = new Set();
+  private opacity: ReadonlyMap<string, number> = new Map();
   private readonly box = new THREE.Box3();
   private readonly worldPlaced = new THREE.Matrix4();
   private windows?: WindowLighting;
@@ -957,10 +972,39 @@ class RegionalDraw {
     standing: ReadonlySet<string>,
   ): void {
     const keys = new Set([...this.furnished.keys(), ...spots.keys()]);
+    // An empty room can have windows without a shell or a prop model.
+    for (const data of this.shownTiles) {
+      for (const { id, archetype } of data.placements) {
+        if (this.standing.has(id) !== standing.has(id)) keys.add(archetype);
+      }
+    }
     for (const key of [...keys]) keys.add(archetypeOf(key));
     this.furnished = spots;
     this.standing = standing;
     for (const key of keys) this.rebuild(key);
+  }
+
+  /** Source-over blends the two radiances before the pane, including when the
+   * resident view is sky. Only the weights change while crossing the band. */
+  cover(opacity: ReadonlyMap<string, number>): void {
+    const changed = this.opacity.size || opacity.size;
+    this.opacity = opacity;
+    if (!changed) return;
+    for (const set of this.sets.values()) this.coverWindows(set);
+  }
+
+  private coverWindows(set: InstanceSet): void {
+    if (!set.closedPlacements.length) return;
+    for (const mesh of set.meshes) {
+      const color = mesh.geometry.getAttribute('color');
+      if (!(color instanceof THREE.InstancedBufferAttribute)) continue;
+      set.closedPlacements.forEach(({ id }, i) => {
+        const alpha = Math.fround(this.opacity.get(id) ?? 1);
+        if (color.getW(i) === alpha) return;
+        color.setW(i, alpha);
+        color.needsUpdate = true;
+      });
+    }
   }
 
   /** Keep the same slot order as the visible backings after every swap. */
@@ -1025,7 +1069,11 @@ class RegionalDraw {
       (reached ? near : far).push(spot);
     }
     resolveEmission(set.spots, this.windows);
-    const closed = new Set(set.closed);
+    const closed = new Set(
+      set.closed.filter(
+        (_, i) => !set.closedPlacements[i] || !this.opacity.has(set.closedPlacements[i].id),
+      ),
+    );
     const fill = (mesh: THREE.InstancedMesh, at: number, list: readonly THREE.Matrix4[]) => {
       if (list.length)
         openAir(
@@ -1125,12 +1173,15 @@ class RegionalDraw {
         regionalPoses.set(mesh, new RegionalPoses(mesh.instanceMatrix.array as Float32Array));
       else mesh.userData.ashfoxStillInstances = true;
       if (set.far[at]) set.far[at]!.userData.ashfoxStillInstances = true;
-      // Warm the instance-colour variant even before a closed window occupies a slot.
-      if (part.backing)
-        mesh.instanceColor = new THREE.InstancedBufferAttribute(
-          new Float32Array(set.capacity * 3),
-          3,
+      if (part.backing) {
+        // One native per-instance RGBA attribute for radiance and coverage.
+        mesh.renderOrder = -1;
+        if (mesh.geometry.hasAttribute('color')) mesh.geometry.dispose();
+        mesh.geometry.setAttribute(
+          'color',
+          new THREE.InstancedBufferAttribute(new Float32Array(set.capacity * 4).fill(1), 4),
         );
+      }
       part.material = mesh.material as THREE.Material;
       part.far = set.far[at]?.material as THREE.Material | undefined;
     });
@@ -1257,6 +1308,7 @@ class RegionalDraw {
       return true;
     });
     set.closedPlacements = closed;
+    this.coverWindows(set);
     if (closed.length) this.windows = undefined;
     this.place(model, set);
   }

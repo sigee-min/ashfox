@@ -14,7 +14,7 @@ use ashfox_bevy_foundation::regional::{
     REGIONAL_INTERIOR_HYSTERESIS_METERS, REGIONAL_INTERIOR_LOAD_METERS, RegionalArchetype,
     RegionalHeader, RegionalPlacement, RegionalProp, TileKey,
 };
-use ashfox_bevy_look::interiors::RoomLighting;
+use ashfox_bevy_look::interiors::{RoomLighting, WindowOpacity};
 use bevy::asset::io::embedded::EmbeddedAssetRegistry;
 use bevy::camera::visibility::Visibility;
 use bevy::ecs::entity::Entity;
@@ -30,8 +30,54 @@ struct Room {
     archetype: usize,
     /// A room carried by the exterior needs no additional entities.
     entities: Vec<Entity>,
-    stood: bool,
+    progress: Option<f64>,
     backing: Option<(Entity, Option<Entity>)>,
+}
+
+impl Room {
+    fn reveal(
+        &mut self,
+        commands: &mut Commands,
+        building: Entity,
+        pane: Option<Entity>,
+        metres: f64,
+    ) {
+        // The outer hysteresis band holds files only. Inside the admission radius
+        // use the same smooth curve in both directions, before pane transmission.
+        let target = ((REGIONAL_INTERIOR_LOAD_METERS - metres)
+            / REGIONAL_INTERIOR_HYSTERESIS_METERS)
+            .clamp(0., 1.);
+        // Limit catch-up on a late arrival. A camera starting inside needs no fade.
+        let start = self.progress.unwrap_or(if target == 1. { 1. } else { 0. });
+        let t = if pane.is_some() {
+            target.min(start + 0.5 / REGIONAL_INTERIOR_HYSTERESIS_METERS)
+        } else {
+            1.
+        };
+        if self.progress == Some(t) {
+            return;
+        }
+        let previous = self.progress.replace(t).unwrap_or(0.);
+        let visibility = |hidden| {
+            if hidden {
+                Visibility::Hidden
+            } else {
+                Visibility::Inherited
+            }
+        };
+        if let Some(backing) = pane {
+            let opacity = (1. - t * t * (3. - 2. * t)) as f32;
+            commands.entity(building).insert(WindowOpacity(opacity));
+            if (previous == 1.) != (t == 1.) {
+                commands.entity(backing).insert(visibility(t == 1.));
+            }
+        }
+        if (previous == 0.) != (t == 0.) {
+            for &entity in &self.entities {
+                commands.entity(entity).insert(visibility(t == 0.));
+            }
+        }
+    }
 }
 
 /// Something of an interior that takes bytes.
@@ -96,6 +142,7 @@ impl Interiors {
                     }
                 });
             if let Some(backing) = pane {
+                commands.entity(building).try_insert(WindowOpacity(1.));
                 commands.entity(backing).try_insert(Visibility::Inherited);
             }
         }
@@ -197,6 +244,11 @@ fn furnish_world(
             {
                 continue;
             }
+            // No exterior entity will ever arrive. Excluding this placement before
+            // release also returns any parts that no surviving room still needs.
+            if matches!(open.picture.models.settled(p.archetype), Some(Err(_))) {
+                continue;
+            }
             let kept = inside.rooms.contains_key(&p.id);
             let slack = if kept {
                 REGIONAL_INTERIOR_HYSTERESIS_METERS
@@ -220,7 +272,7 @@ fn furnish_world(
     let (stream, models) = (&mut open.stream, &mut open.picture.models);
     inside.release(header, stream, models, &scenes.memory);
     let mut failed = Vec::new();
-    for (_, key, root, origin, p) in near {
+    for (metres, key, root, origin, p) in near {
         let at = p.archetype;
         let Some(interior) = &header.archetypes[at].interior else {
             continue;
@@ -246,23 +298,13 @@ fn furnish_world(
         let room = inside.rooms.entry(p.id.clone()).or_insert(Room {
             archetype: at,
             entities: Vec::new(),
-            stood: false,
+            progress: None,
             backing: None,
         });
-        if room.stood {
-            continue;
-        }
-        // WorldAssetRoot spawns asynchronously. Reveal the room and retire its backing
-        // together only after the shell and all props have spawned.
-        if let Some((_, pane)) = room.backing {
-            if room.entities.iter().all(|&e| scenes.stands(e)) {
-                if let Some(backing) = pane {
-                    commands.entity(backing).insert(Visibility::Hidden);
-                }
-                for &entity in &room.entities {
-                    commands.entity(entity).insert(Visibility::Inherited);
-                }
-                room.stood = true;
+        // Until every scene is ready the backing alone covers the opening.
+        if let Some((building, pane)) = room.backing {
+            if room.progress.is_some() || room.entities.iter().all(|&e| scenes.stands(e)) {
+                room.reveal(commands, building, pane, metres);
             }
             continue;
         }

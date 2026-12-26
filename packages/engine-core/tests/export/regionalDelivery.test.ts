@@ -578,6 +578,7 @@ const furnishing = async ({ header, tiles, budget }: typeof vectors.residency) =
     show: () => undefined,
     release: () => undefined,
   };
+  let opacity: ReadonlyMap<string, number> = new Map();
   const run = async (lost?: number, pair?: 'shared' | 'swap' | 'empty') => {
     const swap = pair === 'swap';
     const drops: number[] = [];
@@ -594,6 +595,7 @@ const furnishing = async ({ header, tiles, budget }: typeof vectors.residency) =
     const interiors = createRegionalInteriors(world, {
       stream,
       draw: {
+        cover: (next) => (opacity = next),
         furnish: (next, rooms) => ((spots = next), (standing = [...rooms])),
         forget: (key) => {
           assert.ok(!spots.has(key), 'backing before release');
@@ -636,7 +638,7 @@ const furnishing = async ({ header, tiles, budget }: typeof vectors.residency) =
         if (accept) lit = next.map(({ id }) => id);
         return accept;
       });
-      assert.deepEqual(standing, lit);
+      assert.deepEqual([...standing, ...opacity.keys()].sort(), [...lit].sort());
       await interiors.loading();
       return [...spots.keys()].sort();
     };
@@ -651,6 +653,13 @@ const furnishing = async ({ header, tiles, budget }: typeof vectors.residency) =
     assert.equal(empty.stream.stats().residentBytes, 0);
   }
   assert.deepEqual(empty.drops, []);
+  for (const x of [62, 65, 68, 65, 65, 62]) {
+    await empty.see(x);
+    const fade = opacity;
+    assert.ok(fade.get('h')! > 0 && fade.get('h')! < 1);
+    assert.ok((fade.get('second') ?? 0) < fade.get('h')!);
+    assert.equal(empty.stream.stats().residentBytes, 0);
+  }
   const swap = await run(undefined, 'swap');
   const both = room * 2 - chairFile.bytes;
   for (const [x, accept, shell, bytes] of [

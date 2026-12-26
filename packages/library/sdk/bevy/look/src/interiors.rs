@@ -32,7 +32,7 @@ use bevy::{
     transform::components::GlobalTransform,
 };
 use bevy::{
-    color::LinearRgba,
+    color::{Alpha, LinearRgba},
     pbr::{MeshMaterial3d, StandardMaterial},
 };
 use std::f32::consts::PI;
@@ -482,6 +482,11 @@ type RoomCamera = (
     Option<&'static PreviousMsaa>,
 );
 
+/// Weight of the distant radiance over the resident view. Kept separate
+/// from RoomLighting so camera motion does not invalidate the receiver field.
+#[derive(Component)]
+pub struct WindowOpacity(pub f32);
+
 #[derive(Component)]
 pub(crate) struct Backing {
     building: Entity,
@@ -491,6 +496,7 @@ pub(crate) struct Backing {
 
 #[derive(SystemParam)]
 pub(crate) struct RoomBindings<'w, 's> {
+    opacity: Query<'w, 's, Ref<'static, WindowOpacity>>,
     panes: Query<
         'w,
         's,
@@ -523,11 +529,19 @@ impl RoomBindings<'_, '_> {
             let Some(plan) = registry.get(&building.key) else {
                 continue;
             };
-            if pane.revision == Some(plan.revision) && !building.is_changed() && !at.is_changed() {
+            let opacity = self.opacity.get(pane.building).ok();
+            let relight =
+                pane.revision != Some(plan.revision) || building.is_changed() || at.is_changed();
+            if !relight && !opacity.as_ref().is_some_and(|alpha| alpha.is_changed()) {
                 continue;
             }
-            let rgb = building.radiance(&building.rooms[pane.room], &at, plan);
             if let Some(mut mat) = self.materials.get_mut(&material.0) {
+                mat.base_color
+                    .set_alpha(opacity.map_or(1., |alpha| alpha.0));
+                if !relight {
+                    continue;
+                }
+                let rgb = building.radiance(&building.rooms[pane.room], &at, plan);
                 mat.emissive = LinearRgba::new(rgb.x, rgb.y, rgb.z, 1.);
                 pane.revision = Some(plan.revision);
             }

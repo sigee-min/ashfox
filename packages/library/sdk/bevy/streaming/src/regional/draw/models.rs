@@ -14,7 +14,7 @@ use super::maps::{MapAssets, MapFiles, read_maps};
 use super::playback::{Clip, Timing};
 use super::ready::{Uploads, Waiting};
 use super::spawn::WorldPicture;
-use crate::regional::plugin::AshfoxRegionalState;
+use crate::regional::plugin::{AshfoxRegionalState, AshfoxTileFailed};
 use crate::regional::source::RegionalSource;
 use ashfox_bevy_foundation::regional::{RegionalArchetype, RegionalFileRef, RegionalMaps, TileKey};
 use ashfox_bevy_foundation::{AshfoxWorldPhase, AssetKey, GlbDecodeLimits, normalize_glb};
@@ -86,6 +86,8 @@ pub(crate) struct Models {
     templates: HashMap<usize, Template>,
     /// Archetypes that stand outdoors, whose models stay.
     placed: HashSet<usize>,
+    /// A cached exterior failure outlives the tiles that reference it.
+    reported: HashSet<String>,
 }
 
 /// A tile whose meshes exist and whose models are still on their way.
@@ -258,7 +260,7 @@ impl Models {
         scenes: &Scenes,
         look: &Dress,
     ) -> bool {
-        let Some(Some(model)) = self.get(at) else {
+        let Some(Ok(model)) = self.settled(at) else {
             return true;
         };
         let model = WorldAssetRoot(model.clone());
@@ -383,14 +385,6 @@ impl Models {
     pub(crate) fn play(&self, at: usize, entity: &mut EntityCommands, id: &str, slot: usize) {
         if let Some(Model::Ready(_, _, Some(clip))) = self.models.get(&at) {
             clip.place(entity, id, slot);
-        }
-    }
-
-    fn get(&self, at: usize) -> Option<Option<&Handle<WorldAsset>>> {
-        match self.models.get(&at)? {
-            Model::Ready(handle, ..) => Some(Some(handle)),
-            Model::Missing(_) => Some(None),
-            Model::Reading(..) | Model::Loading(..) => None,
         }
     }
 }
@@ -561,7 +555,7 @@ fn raise(
         }
         let placed = tile.wanted.iter().map(|w| w.0);
         let mut kinds = placed.chain(tile.plants.iter().map(|p| p.0));
-        if kinds.any(|at| picture.models.get(at).is_none()) {
+        if kinds.any(|at| picture.models.settled(at).is_none()) {
             continue;
         }
         let mut grown = true;
@@ -576,8 +570,18 @@ fn raise(
             .clusters
             .prepare(key, tile, assets, picture.arrays.as_ref());
         for (at, place, id) in tile.wanted.drain(..) {
-            let Some(Some(model)) = picture.models.get(at) else {
-                continue;
+            let model = match picture.models.settled(at) {
+                Some(Ok(model)) => model,
+                Some(Err(why)) => {
+                    if let Some(id) = id {
+                        let message = format!("exterior of {id}: {why}");
+                        if picture.models.reported.insert(id) {
+                            commands.trigger(AshfoxTileFailed { key, message });
+                        }
+                    }
+                    continue;
+                }
+                None => unreachable!("all requested models have settled"),
             };
             let model = WorldAssetRoot(model.clone());
             let mut entity = commands.spawn((model, place, ChildOf(tile.root)));

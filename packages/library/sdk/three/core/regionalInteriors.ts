@@ -40,6 +40,7 @@ interface RegionalInteriorsDeps {
       spots: ReadonlyMap<number, readonly THREE.Matrix4[]>,
       standing: ReadonlySet<string>,
     ): void;
+    cover(opacity: ReadonlyMap<string, number>): void;
     forget(key: number): void;
   };
 }
@@ -193,15 +194,41 @@ const createReports = () => {
 type BindRooms = (placements: readonly RegionalPlacement[]) => boolean;
 const createStanding = (header: RegionalHeader, { draw }: RegionalInteriorsDeps) => {
   let furnished = '';
+  let open = '';
+  let progress = new Map<string, number>();
+  const glazed = header.archetypes.map((a) => a.interior?.rooms.length);
   return (ready: readonly Near[], bind?: BindRooms) => {
-    const stated = ready
+    // Hysteresis holds the files, not a second draw. Fade on the loaded side of the
+    // admission radius so approach and retreat follow the same curve.
+    const active = ready.filter(
+      ({ at, away }) => !glazed[at.archetype] || away < REGIONAL_INTERIOR_LOAD_METERS,
+    );
+    const stated = active
       .map(({ at }) => at.id)
       .sort()
       .join();
-    if (stated === furnished) return true;
-    if (bind && !bind(ready.map(({ at }) => at))) return false;
-    furnished = stated;
-    draw.furnish(spotsOf(header, ready), new Set(ready.map(({ at }) => at.id)));
+    if (stated !== furnished && bind && !bind(active.map(({ at }) => at))) return false;
+    const previous = progress;
+    progress = new Map();
+    const standing = new Set<string>();
+    const opacity = new Map<string, number>();
+    for (const { at, away } of active) {
+      const target = (REGIONAL_INTERIOR_LOAD_METERS - away) / REGIONAL_INTERIOR_HYSTERESIS_METERS;
+      // A late load can miss the beginning of the band. Limit catch-up to half
+      // a metre per frame, without delaying a view opened inside the building.
+      const start = previous.get(at.id) ?? (target >= 1 ? 1 : 0);
+      const t = Math.min(target, start + 0.5 / REGIONAL_INTERIOR_HYSTERESIS_METERS, 1);
+      progress.set(at.id, t);
+      if (!glazed[at.archetype] || t === 1) standing.add(at.id);
+      else opacity.set(at.id, 1 - t * t * (3 - 2 * t));
+    }
+    draw.cover(opacity);
+    const next = [...standing].sort().join();
+    if (stated !== furnished || next !== open) {
+      furnished = stated;
+      open = next;
+      draw.furnish(spotsOf(header, active), standing);
+    }
     return true;
   };
 };
