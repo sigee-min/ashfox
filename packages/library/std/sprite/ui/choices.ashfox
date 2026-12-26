@@ -1,0 +1,417 @@
+ashfox 1
+module choices {
+  import "std/sprite/ui/panel" as panel;
+
+  export resource pointer : mask {
+    size = (5px, 5px);
+    patch pixels {
+      at = (0px, 0px);
+      rows = [
+        "..0..",
+        ".000.",
+        "00000",
+        ".000.",
+        "..0.."
+      ];
+    }
+  }
+
+  export resource left_arrow : mask {
+    size = (4px, 7px);
+    patch pixels {
+      at = (0px, 0px);
+      rows = [
+        "...0",
+        "..0.",
+        ".0..",
+        "0...",
+        ".0..",
+        "..0.",
+        "...0"
+      ];
+    }
+  }
+
+  export resource right_arrow : mask {
+    size = (4px, 7px);
+    patch pixels {
+      at = (0px, 0px);
+      rows = [
+        "0...",
+        ".0..",
+        "..0.",
+        "...0",
+        "..0.",
+        ".0..",
+        "0..."
+      ];
+    }
+  }
+
+  export resource diamond_rim : mask {
+    size = (11px, 11px);
+    patch pixels {
+      at = (0px, 0px);
+      rows = [
+        ".....0.....",
+        "....0.0....",
+        "...0...0...",
+        "..0.....0..",
+        ".0.......0.",
+        "0.........0",
+        ".0.......0.",
+        "..0.....0..",
+        "...0...0...",
+        "....0.0....",
+        ".....0....."
+      ];
+    }
+  }
+
+  export resource radio_rim : mask {
+    size = (11px, 11px);
+    patch pixels {
+      at = (0px, 0px);
+      rows = [
+        "...00000...",
+        "..0.....0..",
+        ".0.......0.",
+        "0.........0",
+        "0.........0",
+        "0.........0",
+        "0.........0",
+        "0.........0",
+        ".0.......0.",
+        "..0.....0..",
+        "...00000..."
+      ];
+    }
+  }
+
+  // Repeat a segment for each option. The selected underline survives focus and hover.
+
+  // The two-pixel focus gutter lies outside the hit rectangle.
+  export design segment {
+    canvas = (52px, 24px);
+    hit = (2px, 2px, 48px, 20px);
+    content = (7px, 7px, 38px, 10px);
+    anchor = (26px, 15px);
+  }
+
+  export resource segment : part {
+    origin = (-2px, -2px);
+    anchor content { at = (24px, 13px); }
+    part idle {
+      rect face {
+        at = (1px, 2px); size = (46px, 16px); material = panel.stone; tone = 1; outline = off;
+      }
+      rect rule {
+        at = (1px, 17px); size = (46px, 1px); material = panel.stone; tone = 3; outline = off;
+      }
+    }
+    part pressed {
+      rect face {
+        at = (1px, 3px); size = (46px, 16px); material = panel.ink; tone = 0; outline = off;
+      }
+      rect rule {
+        at = (1px, 18px); size = (46px, 1px); material = panel.gold; tone = 2; outline = off;
+      }
+    }
+    part hover {
+      rect light {
+        at = (1px, 15px); size = (46px, 2px); material = panel.gold; tone = 1; outline = off;
+      }
+      rect highlight {
+        at = (5px, 17px); size = (38px, 1px); material = panel.gold; tone = 3; outline = off;
+      }
+    }
+    part selected {
+      rect edge {
+        at = (1px, 17px); size = (46px, 1px); material = panel.gold; tone = 4; outline = off;
+      }
+      part pointer {
+        mask = pointer; at = (22px, 15px); material = panel.gold; tone = 4; outline = off;
+        intent = glyph;
+      }
+    }
+    part disabled {
+      rect rule {
+        at = (1px, 17px); size = (46px, 1px); material = panel.line; tone = 0; outline = off;
+      }
+    }
+    part focus {
+      rect top {
+        at = (3px, 0px); size = (42px, 1px); material = panel.line; tone = 4; outline = off;
+        intent = highlight;
+      }
+      rect bottom {
+        at = (3px, 19px); size = (42px, 1px); material = panel.line; tone = 4; outline = off;
+        intent = highlight;
+      }
+      rect left {
+        at = (0px, 3px); size = (1px, 14px); material = panel.gold; tone = 3; outline = off;
+        intent = highlight;
+      }
+      rect right {
+        at = (47px, 3px); size = (1px, 14px); material = panel.gold; tone = 3; outline = off;
+        intent = highlight;
+      }
+    }
+    override { target = "pressed"; hide = true; }
+    override { target = "hover"; hide = true; }
+    override { target = "selected"; hide = true; }
+    override { target = "disabled"; hide = true; }
+    override { target = "focus"; hide = true; }
+  }
+
+  export design segments {
+    canvas = (144px, 20px);
+    content = (5px, 5px, 38px, 10px);
+    anchor = (24px, 13px);
+    step = (48px, 0px);
+  }
+
+  export resource segments : part {
+    part option { use = segment; origin = (0px, 0px); repeat { count = 3; step = (48px, 0px); } }
+  }
+
+  export design value_choice {
+    canvas = (148px, 24px);
+    hit = (2px, 2px, 144px, 20px);
+    content = (18px, 7px, 112px, 10px);
+    anchor = (74px, 15px);
+    slice = (14px, 14px, 8px, 8px);
+    minimum = (37px, 21px);
+  }
+
+  export resource value_choice : part {
+    origin = (-2px, -2px);
+    anchor content { at = (72px, 13px); }
+    part idle {
+      part left {
+        mask = left_arrow; at = (5px, 6px); material = panel.line; tone = 2; outline = off;
+        intent = glyph;
+      }
+      part right {
+        mask = right_arrow; at = (135px, 6px); material = panel.line; tone = 2; outline = off;
+        intent = glyph;
+      }
+    }
+    part pressed {
+      part left {
+        mask = left_arrow; at = (5px, 7px); material = panel.gold; tone = 2; outline = off;
+        intent = glyph;
+      }
+      part right {
+        mask = right_arrow; at = (135px, 7px); material = panel.gold; tone = 2; outline = off;
+        intent = glyph;
+      }
+    }
+    part hover {
+      part left {
+        mask = left_arrow; at = (5px, 6px); material = panel.gold; tone = 3; outline = off;
+        intent = glyph;
+      }
+      part right {
+        mask = right_arrow; at = (135px, 6px); material = panel.gold; tone = 3; outline = off;
+        intent = glyph;
+      }
+      rect edge {
+        at = (16px, 17px); size = (112px, 1px); material = panel.gold; tone = 2; outline = off;
+      }
+    }
+    part disabled {
+      part left {
+        mask = left_arrow; at = (5px, 6px); material = panel.line; tone = 1; outline = off;
+        intent = glyph;
+      }
+      part right {
+        mask = right_arrow; at = (135px, 6px); material = panel.line; tone = 1; outline = off;
+        intent = glyph;
+      }
+    }
+    part selected {
+      rect rule {
+        at = (56px, 17px); size = (32px, 1px); material = panel.gold; tone = 3; outline = off;
+      }
+    }
+    part focus {
+      rect top {
+        at = (3px, 0px); size = (138px, 1px); material = panel.line; tone = 4; outline = off;
+        intent = highlight;
+      }
+      rect bottom {
+        at = (3px, 19px); size = (138px, 1px); material = panel.line; tone = 4; outline = off;
+        intent = highlight;
+      }
+      rect left {
+        at = (0px, 3px); size = (1px, 14px); material = panel.gold; tone = 3; outline = off;
+        intent = highlight;
+      }
+      rect right {
+        at = (143px, 3px); size = (1px, 14px); material = panel.gold; tone = 3; outline = off;
+        intent = highlight;
+      }
+    }
+    override { target = "pressed"; hide = true; }
+    override { target = "hover"; hide = true; }
+    override { target = "selected"; hide = true; }
+    override { target = "disabled"; hide = true; }
+    override { target = "focus"; hide = true; }
+  }
+
+  // Show selected or mixed independently of the frame state. Move the mark by (0,1) on press.
+
+  export design check {
+    canvas = (21px, 21px);
+    hit = (2px, 2px, 17px, 17px);
+    content = (8px, 8px, 5px, 5px);
+    anchor = (10px, 10px);
+  }
+
+  export resource check : part {
+    origin = (-2px, -2px);
+    anchor content { at = (8px, 8px); }
+    part idle {
+      part rim {
+        mask = diamond_rim; at = (3px, 3px); material = panel.line; tone = 2; outline = off;
+        intent = glyph;
+      }
+    }
+    part pressed {
+      part rim {
+        mask = diamond_rim; at = (3px, 4px); material = panel.gold; tone = 2; outline = off;
+        intent = glyph;
+      }
+    }
+    part hover {
+      part rim {
+        mask = diamond_rim; at = (3px, 3px); material = panel.gold; tone = 3; outline = off;
+        intent = glyph;
+      }
+      rect highlight {
+        at = (7px, 1px); size = (3px, 1px); material = panel.gold; tone = 4; outline = off;
+      }
+    }
+    part disabled {
+      part rim {
+        mask = diamond_rim; at = (3px, 3px); material = panel.line; tone = 1; outline = off;
+        intent = glyph;
+      }
+    }
+    part selected {
+      part content {
+        mask = pointer; at = (6px, 6px); material = panel.gold; tone = 3; outline = off;
+        intent = glyph;
+      }
+    }
+    part mixed {
+      patch content {
+        at = (6px, 8px);
+        rows = [
+          "00000",
+          ".000.",
+          "..0.."
+        ]; material = panel.gold; tone = 3; outline = off; intent = glyph;
+      }
+    }
+    part focus {
+      rect top {
+        at = (3px, 0px); size = (11px, 1px); material = panel.line; tone = 4; outline = off;
+        intent = highlight;
+      }
+      rect bottom {
+        at = (3px, 16px); size = (11px, 1px); material = panel.line; tone = 4; outline = off;
+        intent = highlight;
+      }
+      rect left {
+        at = (0px, 3px); size = (1px, 11px); material = panel.gold; tone = 3; outline = off;
+        intent = highlight;
+      }
+      rect right {
+        at = (16px, 3px); size = (1px, 11px); material = panel.gold; tone = 3; outline = off;
+        intent = highlight;
+      }
+    }
+    override { target = "pressed"; hide = true; }
+    override { target = "hover"; hide = true; }
+    override { target = "selected"; hide = true; }
+    override { target = "disabled"; hide = true; }
+    override { target = "focus"; hide = true; }
+    override { target = "mixed"; hide = true; }
+  }
+
+  export design radio {
+    canvas = (21px, 21px);
+    hit = (2px, 2px, 17px, 17px);
+    content = (8px, 8px, 5px, 5px);
+    anchor = (10px, 10px);
+  }
+
+  export resource radio : part {
+    origin = (-2px, -2px);
+    anchor content { at = (8px, 8px); }
+    part idle {
+      part rim {
+        mask = radio_rim; at = (3px, 3px); material = panel.line; tone = 2; outline = off;
+        intent = glyph;
+      }
+    }
+    part pressed {
+      part rim {
+        mask = radio_rim; at = (3px, 4px); material = panel.gold; tone = 2; outline = off;
+        intent = glyph;
+      }
+    }
+    part hover {
+      part rim {
+        mask = radio_rim; at = (3px, 3px); material = panel.gold; tone = 3; outline = off;
+        intent = glyph;
+      }
+      rect highlight {
+        at = (7px, 1px); size = (3px, 1px); material = panel.gold; tone = 4; outline = off;
+      }
+    }
+    part disabled {
+      part rim {
+        mask = radio_rim; at = (3px, 3px); material = panel.line; tone = 1; outline = off;
+        intent = glyph;
+      }
+    }
+    part selected {
+      patch content {
+        at = (6px, 6px);
+        rows = [
+          ".000.",
+          "00000",
+          "00000",
+          "00000",
+          ".000."
+        ]; material = panel.gold; tone = 3; outline = off; intent = glyph;
+      }
+    }
+    part focus {
+      rect top {
+        at = (3px, 0px); size = (11px, 1px); material = panel.line; tone = 4; outline = off;
+        intent = highlight;
+      }
+      rect bottom {
+        at = (3px, 16px); size = (11px, 1px); material = panel.line; tone = 4; outline = off;
+        intent = highlight;
+      }
+      rect left {
+        at = (0px, 3px); size = (1px, 11px); material = panel.gold; tone = 3; outline = off;
+        intent = highlight;
+      }
+      rect right {
+        at = (16px, 3px); size = (1px, 11px); material = panel.gold; tone = 3; outline = off;
+        intent = highlight;
+      }
+    }
+    override { target = "pressed"; hide = true; }
+    override { target = "hover"; hide = true; }
+    override { target = "selected"; hide = true; }
+    override { target = "disabled"; hide = true; }
+    override { target = "focus"; hide = true; }
+  }
+}
