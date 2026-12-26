@@ -380,10 +380,12 @@ const testLoadsAndRecords = async (): Promise<void> => {
   );
   const [floor, run] = UPPER.split('staircase');
   const wide = floor!.replace('(7b, 7b)', '(13b, 13b)');
-  const splitFloor = wide.replace('(13b, 13b)', '(7b, 13b)').replace(
-    /room loft .*?\n.*? } } }/,
-    (left) => left + left.replace('loft', 'right').replace('(1b, 1b)', '(7b, 1b)'),
-  );
+  const splitFloor = wide
+    .replace('(13b, 13b)', '(7b, 13b)')
+    .replace(
+      /room loft .*?\n.*? } } }/,
+      (left) => left + left.replace('loft', 'right').replace('(1b, 1b)', '(7b, 1b)'),
+    );
   const straight = run!.replace('spiral', 'straight').replace('south', 'east');
   const turn = run!
     .replace('spiral', 'l_turn')
@@ -397,9 +399,19 @@ const testLoadsAndRecords = async (): Promise<void> => {
       .replace('(9b, 12b, 9b)', '(15b, 12b, 15b)')
       .replace('(7b, 7b)', '(13b, 13b)');
     const cuts = compileUser(src).grid.roomRecords![0]!.openings.filter((o) => o.kind === 'stair');
-    assert.deepEqual(cuts.map((o) => o.clearArea), areas);
-    assert.deepEqual(cuts.map((o) => o.recesses!.length), level === wide ? [3, 3] : [0, 3]);
-    if (level === wide) assert.deepEqual(cuts.map((o) => o.recesses![0]![0]), [96, 132]);
+    assert.deepEqual(
+      cuts.map((o) => o.clearArea),
+      areas,
+    );
+    assert.deepEqual(
+      cuts.map((o) => o.recesses!.length),
+      level === wide ? [3, 3] : [0, 3],
+    );
+    if (level === wide)
+      assert.deepEqual(
+        cuts.map((o) => o.recesses![0]![0]),
+        [96, 132],
+      );
   }
   const [fired] = compileUser(interiorSource(STOVE, FLUE)).grid.roomRecords!;
   assert.equal(fired!.supports[0]!.on, 'floor');
