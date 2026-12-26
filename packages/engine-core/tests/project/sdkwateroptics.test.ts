@@ -185,6 +185,7 @@ vec4 ashfoxTestWaveSurface() {
     }>(
       `
       import * as THREE from 'three';
+      import { ASHFOX_WATER_COMPOSITE_LAYER } from './packages/library/sdk/spec/water';
       import { mountWater } from './packages/engine-core/tests/support/watermount';
       import { createAshfoxRuntime, createAshfoxWaterMaterial, waterMaterialForGeometry } from './packages/library/sdk/three/adapters/v185';
       ${REGIONAL_PAGE}
@@ -243,6 +244,8 @@ vec4 ashfoxTestWaveSurface() {
         const runtime = createAshfoxRuntime({ scene: wScene, renderer, camera: wCam, fetchFn });
         const world = await runtime.loadWorld('current.json', { quality: 'high', transcoder, enableAtmosphere: false });
         await world.streamAround(wCam);
+        // Measure the water pass alone. A foreground draw can mask both the cut and the reflection.
+        wCam.layers.set(ASHFOX_WATER_COMPOSITE_LAYER);
         const waterOf = (root: THREE.Object3D) => {
           const found = new Set<any>();
           root.traverse((o: any) => { if (o.material?.uniforms?.uReflTemporalValid) found.add(o.material.uniforms); });
@@ -478,7 +481,10 @@ vec4 ashfoxTestWaveSurface() {
     assert.deepEqual(pixels.soloValid, [0, 0.35, 1, 0], `solo valid: ${pixels.soloValid}`);
     assert.deepEqual(pixels.ssrCut, pixels.ssrFallback, 'cut frame matches env fallback');
     assert.deepEqual(pixels.ssrCut2, pixels.ssrFallback, 'repeated draw matches env fallback');
-    assert.ok(pixels.ssrSettled[0]! > pixels.ssrCut[0]! + 0.05, 'temporal SSR gated on cut');
+    assert.ok(
+      pixels.ssrSettled[0]! > pixels.ssrCut[0]! + 0.05,
+      `temporal SSR gated on cut: cut=${pixels.ssrCut} settled=${pixels.ssrSettled}`,
+    );
     assert.ok(pixels.ssrDepth.every(Number.isFinite), 'current-depth path renders finite pixels');
     assert.ok(
       pixels.envValid[0] > 0.9 && pixels.envValid[1] < 0.2 && pixels.envValid[2] > 0.9,
