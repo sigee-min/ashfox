@@ -97,17 +97,17 @@ export const WORKBENCH = [
     request: 'requestSprite',
     id: 'wayfinder_dial',
     excerpt: [
-      ['ellipse rim', 3],
-      ['capsule hour_4', 3],
-      ['polygon north', 3],
-      ['ellipse pivot', 2],
+      ['disc rim', 1],
+      ['polygon tick_4', 1],
+      ['polygon north', 2],
+      ['disc pivot', 1],
     ],
     // The canvas is 128 px wide, so these are the coordinates of the source.
     marks: [
-      { line: 'ellipse rim', at: [(24 / 128) * 100, (25 / 128) * 100] },
-      { line: 'capsule hour_4', at: [(64 / 128) * 100, (103 / 128) * 100] },
-      { line: 'polygon north', at: [(77 / 128) * 100, (45 / 128) * 100] },
-      { line: 'ellipse pivot', at: [(64 / 128) * 100, (64 / 128) * 100] },
+      { line: 'disc rim', at: [(115 / 128) * 100, (64 / 128) * 100] },
+      { line: 'polygon tick_4', at: [(64 / 128) * 100, (100.5 / 128) * 100] },
+      { line: 'polygon north', at: [(80 / 128) * 100, (44 / 128) * 100] },
+      { line: 'disc pivot', at: [(64 / 128) * 100, (64 / 128) * 100] },
     ],
   },
   {

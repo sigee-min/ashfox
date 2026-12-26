@@ -4,8 +4,11 @@ import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
+import { ASSET_CATALOG } from '../../../scripts/landing/catalog.js';
 import { loadAllDocumentation } from '../src/docs.mjs';
 import { renderDocumentationPage } from '../src/templates/docs.mjs';
+import { renderLandingPage } from '../src/templates/landing.mjs';
+import { WORKBENCH } from '../src/templates/landingData.mjs';
 import { checkHtmlPages } from './check/htmlPages.mjs';
 
 const sha = (s) => createHash('sha256').update(s).digest('hex');
@@ -99,3 +102,11 @@ for (const doc of published) {
     doc.studioDomain ? [`${doc.locale.prefix}/assets/?domain=${doc.studioDomain}`] : [],
   );
 }
+
+// Render every workbench excerpt against the published sources without compiling the media.
+const landing = renderLandingPage({
+  assets: { social: { landing: '/og.png' }, css: '/s.css', js: '/s.js' },
+  config: { siteOrigin: 'https://ashfox.io' },
+  catalog: ASSET_CATALOG.map((entry) => ({ ...entry, outputHref: '/media', meta: {}, peaks: [] })),
+});
+for (const { kind } of WORKBENCH) assert.ok(landing.includes(`id="scene-${kind}"`), kind);
