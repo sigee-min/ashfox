@@ -41,7 +41,7 @@
 
 {{source-code:0}}
 
-스프라이트 `module` 안의 `export resource name : tile`은 `canvas`(기본 `64×64`), 단일 값 `roughness`, `metallic`, `normal_strength`를 받습니다. 월드 블록 지형 텍스처는 월드 아틀라스에서 `128×128` PBR(`BaseColor`, `Normal`, `ORM`, `Height`)로 수학적 합성됩니다.
+블록 면의 물리적 재질은 팩에서 `surface_texture` 레시피를 `surface`에 연결해 정의합니다. 반복되는 2D 그림에는 `profile = tile`을 사용합니다.
 
 ## 재사용 선언과 OKLCH 램프
 

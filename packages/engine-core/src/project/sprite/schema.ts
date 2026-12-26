@@ -1,10 +1,4 @@
 import { blockSchema } from '@ashfox/internal-contracts';
-const tileNumber = (max: number, defaultValue?: number) => ({
-  type: { kind: 'number' as const, unit: 'none' as const, min: 0, max },
-  optional: true,
-  doc: 'tile',
-  ...(defaultValue === undefined ? {} : { default: defaultValue }),
-});
 export const spriteSchemas = {
   finish: blockSchema(
     'sprite.finish',
@@ -15,16 +9,6 @@ export const spriteSchemas = {
   bevel: blockSchema('sprite.bevel', ['profile', 'depth']),
   spine: blockSchema('sprite.spine', ['spread', 'tilt', 'glint', 'rim']),
   band: blockSchema('sprite.band', ['groove', 'spread', 'tone']),
-  tile: {
-    id: 'sprite.tile',
-    since: 1 as const,
-    doc: 'sprite',
-    fields: {
-      roughness: tileNumber(1, 0.85),
-      metallic: tileNumber(1, 0),
-      normal_strength: tileNumber(4),
-    },
-  },
   part: blockSchema(
     'sprite.part',
     ['id', 'op', 'mask', 'material', 'at', 'shade'],

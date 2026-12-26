@@ -15,7 +15,6 @@ export {
   hasSettingsOverride,
   mergeSettingsOverrides,
   resolveSettings,
-  resolveSettingsValue,
   validateSettingsLayer,
   type SettingsDescriptor,
 } from './resolve';

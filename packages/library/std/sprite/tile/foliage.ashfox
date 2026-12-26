@@ -31,32 +31,4 @@ module foliage {
     circle right_lobe { at = (16px, 8px); radius = 6.5px; }
     circle top_lobe { at = (12px, 5px); radius = 5px; }
   }
-
-  export resource meadow_canopy : tile {
-    roughness = 0.88;
-    metallic = 0.0;
-    normal_strength = 0.35;
-    fill canopy_base {
-      material = deep_fern;
-      pattern blotch { scale = 11px; density = 0.62; seed = 19; to_material = canopy_green; }
-      grain clustered { amount = 1; seed = 31; }
-    }
-    pattern sunlit_crown {
-      material = canopy_green;
-      pattern blotch { scale = 8px; density = 0.38; seed = 47; to_material = meadow_grass; }
-      clip = canvas;
-    }
-    pattern blossom_flecks {
-      material = meadow_grass;
-      pattern dither { mode = cluster; density = 0.08; seed = 83; to_material = blossom_pink; }
-      clip = canvas;
-    }
-    part center_cluster {
-      mask = leaf_cluster;
-      material = meadow_grass;
-      at = (20px, 24px);
-      shade { form = round; light = top_left; contrast = 2; specular = 1; }
-      grain none { amount = 0; seed = 1; }
-    }
-  }
 }

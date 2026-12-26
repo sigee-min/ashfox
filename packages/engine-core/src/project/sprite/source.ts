@@ -29,13 +29,6 @@ import { collectUsedHookAliases } from '../../hooks/resolve';
 import { copySourceSpans, noteSourceSpan } from '../source/spans';
 import { ASHFOX_UNITS } from '../source/suggest';
 import { SpriteInputError } from './contract';
-import {
-  PIXEL_KEYS,
-  deriveCylinderAxis,
-  lowerSpriteTileDecl,
-  type SpriteTileDecl,
-  type SpriteTileDraft,
-} from './sourceTile';
 
 export interface SpriteSourceUnit {
   readonly kind: 'sprite' | 'module';
@@ -47,7 +40,6 @@ export interface SpriteSourceUnit {
   readonly masks: readonly Record<string, unknown>[];
   readonly materials: readonly Record<string, unknown>[];
   readonly finishes: readonly Record<string, unknown>[];
-  readonly tiles?: Readonly<Record<string, SpriteTileDecl>>;
   readonly designs?: Readonly<Record<string, Readonly<Record<string, unknown>>>>;
   readonly rawDesigns?: Readonly<Record<string, Readonly<Record<string, AshfoxExpr>>>>;
   readonly designChecks?: Readonly<Record<string, readonly DesignCheck[]>>;
@@ -64,7 +56,6 @@ interface ParsedMembers {
   readonly masks: Record<string, unknown>[];
   readonly materials: Record<string, unknown>[];
   readonly finishes: Record<string, unknown>[];
-  readonly tiles: Record<string, SpriteTileDecl>;
   readonly designs: Record<string, Record<string, unknown>>;
   readonly rawDesigns: Record<string, Record<string, AshfoxExpr>>;
   readonly layers: Record<string, unknown>[];
@@ -73,7 +64,44 @@ interface ParsedMembers {
 
 const LAYER_OPS = new Set(['fill', 'part', 'erase', 'outline', 'pattern']);
 const DECL_KINDS = new Set(['mask', 'material', 'finish']);
-const TILE_OWNED_FIELDS = new Set(['id', 'profile', 'layers']);
+
+const PIXEL_KEYS = new Set([
+  'at',
+  'from',
+  'to',
+  'canvas',
+  'slice',
+  'feather',
+  'inset',
+  'bevel_width',
+  'axis',
+  'size',
+  'width',
+  'height',
+  'rx',
+  'ry',
+  'r2',
+  'radius',
+  'chamfer',
+  'thickness',
+  'end_thickness',
+  'base_width',
+  'tip_width',
+  'belly',
+  'curve',
+  'outer_r',
+  'inner_r',
+  'roundness',
+  'stroke',
+  'points',
+  'period',
+  'scale',
+  'edge_width',
+  'mortar',
+  'joint',
+  'stagger',
+  'offset',
+]);
 
 const SPRITE_PLAIN_UNITS: ReadonlySet<AshfoxUnit> = new Set(['plain', 'ratio']);
 const SPRITE_PIXEL_UNITS: ReadonlySet<AshfoxUnit> = new Set(['plain', 'texel']);
@@ -107,29 +135,6 @@ const signedExprNumber = (expr: AshfoxExpr, file: string, pixels: boolean): numb
   expr.kind === 'unary' && expr.operand.kind === 'number'
     ? exprNumber(expr.operand, file, pixels, expr.operator === '-' ? -1 : 1)
     : exprNumber(expr, file, pixels, 1);
-
-const parseTileCanvas = (expr: AshfoxExpr, file: string): readonly [number, number] => {
-  if (expr.kind !== 'tuple' && expr.kind !== 'list') {
-    return failSyntax(file, expr.span, 'two positive integer pixel dimensions', expr.kind);
-  }
-  if (expr.elements.length !== 2) {
-    const count = expr.elements.length;
-    return failSyntax(
-      file,
-      expr.span,
-      'two positive integer pixel dimensions',
-      `${count} element${count === 1 ? '' : 's'}`,
-    );
-  }
-  const dim = (elem: AshfoxExpr): number => {
-    const value = signedExprNumber(elem, file, true);
-    if (!Number.isSafeInteger(value) || value <= 0) {
-      return failSyntax(file, elem.span, 'positive integer pixel dimension', String(value));
-    }
-    return value;
-  };
-  return [dim(expr.elements[0]!), dim(expr.elements[1]!)];
-};
 
 const exprToValue = (expr: AshfoxExpr, file: string, pixels: boolean, depth = 0): unknown => {
   if (depth > 16) failSyntax(file, expr.span, 'nesting <= 16', 'deep expression');
@@ -262,71 +267,12 @@ const lowerBlock = (
   return record;
 };
 
-const lowerTileStmt = (file: string, stmt: AshfoxStatement, draft: SpriteTileDraft): void => {
-  if (stmt.kind === 'assign') {
-    assertSimpleAssign(stmt, file, failSyntax);
-    if (TILE_OWNED_FIELDS.has(stmt.path)) {
-      failSyntax(file, stmt.span, `declaration-owned ${stmt.path}`, stmt.path);
-    }
-    if (stmt.path === 'canvas') {
-      if (draft.canvas !== undefined) {
-        failSyntax(file, stmt.span, 'unique property canvas', 'canvas');
-      }
-      draft.canvas = parseTileCanvas(stmt.value, file);
-      return;
-    }
-    lowerAssign(stmt, draft.properties, file);
-    return;
-  }
-  if (stmt.kind === 'named-block') {
-    if (TILE_OWNED_FIELDS.has(stmt.blockKind) || stmt.blockKind === 'canvas') {
-      failSyntax(
-        file,
-        stmt.span,
-        stmt.blockKind === 'canvas'
-          ? 'canvas = (width, height);'
-          : `declaration-owned ${stmt.blockKind}`,
-        stmt.blockKind,
-      );
-    }
-    if (SHAPE_KINDS.has(stmt.blockKind)) {
-      addShapeLayer(file, draft.layers, stmt);
-      return;
-    }
-    if (LAYER_OPS.has(stmt.blockKind)) {
-      addLayerBlock(file, draft.layers, stmt);
-      return;
-    }
-    failSyntax(file, stmt.span, 'tile layer or property', stmt.blockKind, [
-      ...SHAPE_KINDS,
-      ...LAYER_OPS,
-      'canvas',
-      ...Object.keys(spriteSchemas.tile.fields),
-    ]);
-    return;
-  }
-  failSyntax(file, stmt.span, 'tile layer or property', stmt.kind);
-};
-
 const addExportedDecl = (members: ParsedMembers, decl: AshfoxNamedBlock): void => {
   if (decl.blockKind !== 'resource')
     failSyntax(members.file, decl.span, 'resource', decl.blockKind);
   const type = decl.typeRef ?? '';
-  if (type === 'tile') {
-    const name = decl.name;
-    if (!name) {
-      return failSyntax(members.file, decl.span, 'named tile declaration', decl.blockKind);
-    }
-    if (Object.hasOwn(members.tiles, name)) {
-      return failSyntax(members.file, decl.span, 'unique tile declaration', name);
-    }
-    members.tiles[name] = lowerSpriteTileDecl(members.file, decl, (stmt, draft) =>
-      lowerTileStmt(members.file, stmt, draft),
-    );
-    return;
-  }
   if (!DECL_KINDS.has(type) || !decl.name) {
-    failSyntax(members.file, decl.span, 'mask, material, finish, or tile', decl.blockKind);
+    failSyntax(members.file, decl.span, 'mask, material, or finish', type);
   }
   const record = lowerBlock(decl.block, members.file, 0, type === 'mask');
   if (Object.hasOwn(record, 'id')) {
@@ -337,6 +283,23 @@ const addExportedDecl = (members: ParsedMembers, decl: AshfoxNamedBlock): void =
   if (type === 'mask') members.masks.push(entry);
   else if (type === 'finish') members.finishes.push(entry);
   else members.materials.push(entry);
+};
+
+const deriveCylinderAxis = (
+  shape: Readonly<Record<string, unknown>>,
+  layerBody: Record<string, unknown>,
+): void => {
+  const shade = layerBody.shade;
+  if (!shade || typeof shade !== 'object' || Array.isArray(shade)) return;
+  const shadeRec = shade as Record<string, unknown>;
+  if ((shadeRec.form !== 'cylinder' && shadeRec.form !== 'bevel') || 'axis' in shadeRec) return;
+  if (
+    (shape.kind === 'capsule' || shape.kind === 'line' || shape.kind === 'blade') &&
+    Array.isArray(shape.from) &&
+    Array.isArray(shape.to)
+  ) {
+    shadeRec.axis = [shape.from, shape.to];
+  }
 };
 
 const addShapeLayer = (
@@ -501,7 +464,6 @@ export const lowerSpriteSource = (
     masks: [],
     materials: [],
     finishes: [],
-    tiles: Object.create(null),
     designs: {},
     rawDesigns: {},
     layers,
@@ -525,7 +487,6 @@ export const lowerSpriteSource = (
     masks: members.masks,
     materials: members.materials,
     finishes: members.finishes,
-    ...(Object.keys(members.tiles).length > 0 ? { tiles: members.tiles } : {}),
     ...(Object.keys(members.designs).length > 0 ? { designs: members.designs } : {}),
     ...(Object.keys(members.rawDesigns).length > 0 ? { rawDesigns: members.rawDesigns } : {}),
     ...(Object.keys(designChecks).length > 0 ? { designChecks } : {}),

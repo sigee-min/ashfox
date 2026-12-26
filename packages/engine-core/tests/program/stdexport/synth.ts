@@ -12,10 +12,9 @@ import {
 
 /**
  * Synthesizes one minimal workspace entry per gated std export so every recipe, prefab,
- * component, motion and seq is compiled, not just parsed. Tiles compile through the
- * exported-tile compiler directly.
+ * component, motion and seq is compiled.
  */
-export const GATED_KINDS = ['component', 'motion', 'prefab', 'recipe', 'seq', 'tile'] as const;
+export const GATED_KINDS = ['component', 'motion', 'prefab', 'recipe', 'seq'] as const;
 export type GatedKind = (typeof GATED_KINDS)[number];
 
 export interface SynthEntry {
@@ -295,7 +294,7 @@ export const seqEntry = (decl: StdExport, name: string, loop = false): string =>
   return `ashfox 1\nsound ${name} {\n  import "${decl.spec}" as k;\n  ${playback}\n  seq play = k.${decl.name};\n  variants { main = 1; }\n  master { gain = 0db; peak = -1.5db; limit = true; }\n}`;
 };
 
-const DIRS: Record<Exclude<GatedKind, 'tile'>, string> = {
+const DIRS: Record<GatedKind, string> = {
   component: 'models',
   motion: 'models',
   prefab: 'structures',
@@ -303,14 +302,9 @@ const DIRS: Record<Exclude<GatedKind, 'tile'>, string> = {
   seq: 'sounds',
 };
 
-/** Returns the synthesized entry for one gated export (tiles are compiled separately). */
-export const synthesizeEntry = (
-  modules: Modules,
-  decl: StdExport,
-  index: number,
-): SynthEntry | null => {
-  if (decl.kind === 'tile' || !(decl.kind in DIRS)) return null;
-  const kind = decl.kind as Exclude<GatedKind, 'tile'>;
+/** Returns the synthesized entry for one gated export. */
+export const synthesizeEntry = (modules: Modules, decl: StdExport, index: number): SynthEntry => {
+  const kind = decl.kind as GatedKind;
   const name = `e${index}`;
   const source =
     kind === 'component'

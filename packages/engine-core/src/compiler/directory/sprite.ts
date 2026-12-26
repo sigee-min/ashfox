@@ -5,7 +5,6 @@ import {
   sourcesMatch,
   writeProvenanceEntry,
 } from '../../project/source/cache';
-import { inputFailures, SourceFailureError } from '../../project/source/failure';
 import { copySourceSpans } from '../../project/source/spans';
 import { SpriteInputError } from '../../project/sprite/contract';
 import { parseSpriteSource, type SpriteSourceUnit } from '../../project/sprite/source';
@@ -18,11 +17,7 @@ import {
   recordImportUse,
   substituteDesignRefs,
 } from './imports';
-import {
-  type DirectoryWorkspaceCache,
-  type SpriteModuleLookup,
-  type SpriteWorkspaceCache,
-} from './workspace';
+import { type SpriteModuleLookup, type SpriteWorkspaceCache } from './workspace';
 import { countNonEmptySourceLines, readUnit, type FilesByPath } from './units';
 
 const spriteRelative = assetImportResolver('sprite.resolve', SpriteInputError);
@@ -33,7 +28,7 @@ const PATTERN_MAT_KEYS = [
   'crack_material',
 ] as const;
 
-type SpriteLookupCache = Pick<DirectoryWorkspaceCache, 'spriteLookups' | 'spriteSymbols'>;
+type SpriteLookupCache = Pick<SpriteWorkspaceCache, 'spriteLookups' | 'spriteSymbols'>;
 type SpriteDeclKind = 'masks' | 'materials' | 'finishes';
 
 interface SpriteGraph extends SpriteLookupCache {
@@ -175,14 +170,13 @@ const checkSpriteHygiene = (graph: SpriteGraph): void => {
 const resolveSpriteGraph = (
   files: FilesByPath,
   entry: string,
-  parsed: Map<string, SpriteSourceUnit>,
-  cache: SpriteLookupCache = { spriteLookups: new Map(), spriteSymbols: new Map() },
-  units: Map<string, SpriteSourceUnit> = new Map(),
+  cache: SpriteWorkspaceCache,
+  units: Map<string, SpriteSourceUnit>,
 ): SpriteGraph => {
   const graph: SpriteGraph = {
     files,
     entry,
-    parsed,
+    parsed: cache.spriteUnits,
     units,
     designsByUnit: new Map(),
     spriteLookups: cache.spriteLookups,
@@ -223,12 +217,10 @@ const resolveSpriteGraph = (
   return graph;
 };
 
-const buildRawSpriteDocument = (
-  graph: SpriteGraph,
-  entry: string,
-  baseItem: Readonly<Record<string, unknown>>,
-  checkHygiene: boolean,
-) => {
+const buildRawSpriteDocument = (graph: SpriteGraph) => {
+  const { entry } = graph;
+  const { item: baseItem } = graph.units.get(entry)!;
+  if (!baseItem) throw new Error('Entry must declare sprite');
   const resolved = resolveSpriteDesigns(graph, entry, baseItem) as Record<string, unknown>;
   const layers = (resolved.layers as readonly Record<string, unknown>[]).map((l) => {
     const next: Record<string, unknown> = { ...l };
@@ -263,57 +255,32 @@ const buildRawSpriteDocument = (
       finishes.push(resolveSpriteDesigns(graph, p, item) as Record<string, unknown>);
     }
   }
-  if (checkHygiene) checkSpriteHygiene(graph);
+  checkSpriteHygiene(graph);
   const item = { ...resolved, layers } as Record<string, unknown>;
   return { masks, materials, finishes, item };
 };
-
-const exportedTile = (unit: SpriteSourceUnit, tileId: string) =>
-  unit.tiles && Object.hasOwn(unit.tiles, tileId) ? unit.tiles[tileId] : undefined;
 
 export const compileWorkspaceSprite = (
   files: FilesByPath,
   path: string,
   cache: SpriteWorkspaceCache,
-  tileId?: string,
-  onCanvas?: (canvas: unknown) => void,
 ) => {
-  const { spriteProducts, spriteUnits } = cache;
-  const key = tileId === undefined ? path : `${path}#${tileId}`;
+  const { spriteProducts } = cache;
   const readSource = (filePath: string) => files.get(filePath)?.source;
   const cached = readProvenanceEntry<
     NonNullable<ReturnType<typeof spriteProducts.get>>,
     ReadonlyMap<string, string | undefined>
-  >(spriteProducts, key, (sources) => sourcesMatch(sources, readSource));
-  if (cached.hit) {
-    onCanvas?.(cached.value.canvas);
-    return { result: cached.value.result, paths: cached.value.paths };
-  }
+  >(spriteProducts, path, (sources) => sourcesMatch(sources, readSource));
+  if (cached.hit) return { result: cached.value.result, paths: cached.value.paths };
   const units = new Map<string, SpriteSourceUnit>();
   try {
-    const graph = resolveSpriteGraph(files, path, spriteUnits, cache, units);
-    const root = graph.units.get(path)!;
-    let baseItem: Readonly<Record<string, unknown>>;
-    if (tileId === undefined) {
-      if (!root.item) throw new Error('Entry must declare sprite');
-      baseItem = root.item;
-    } else {
-      const tile = exportedTile(root, tileId);
-      if (!tile) throw new Error(`Missing exported tile "${tileId}" in ${path}`);
-      baseItem = { id: tile.id, profile: tile.profile, canvas: tile.canvas, layers: tile.layers };
-    }
-    const raw = buildRawSpriteDocument(graph, path, baseItem, tileId === undefined);
-    onCanvas?.(raw.item.canvas);
+    const graph = resolveSpriteGraph(files, path, cache, units);
+    const raw = buildRawSpriteDocument(graph);
     const paths = [...units.keys()].sort();
     const result = compileSpriteDocument(raw, path);
     if (result.ok) {
       const sources = new Map<string, string | undefined>(paths.map((p) => [p, readSource(p)]));
-      writeProvenanceEntry(
-        spriteProducts,
-        key,
-        { result, paths, canvas: raw.item.canvas },
-        sources,
-      );
+      writeProvenanceEntry(spriteProducts, path, { result, paths }, sources);
     }
     return { result, paths };
   } catch (error) {
@@ -331,27 +298,4 @@ export const compileWorkspaceSprite = (
       paths: [...units.keys()].sort(),
     };
   }
-};
-
-export const compileExportedModuleTile = (
-  files: FilesByPath,
-  modulePath: string,
-  tileId: string,
-  parsed: Map<string, SpriteSourceUnit> = new Map(),
-  cache?: SpriteLookupCache,
-) => {
-  const { result } = compileWorkspaceSprite(
-    files,
-    modulePath,
-    {
-      spriteUnits: parsed,
-      spriteLookups: cache?.spriteLookups ?? new Map(),
-      spriteSymbols: cache?.spriteSymbols ?? new Map(),
-      spriteProducts: new Map(),
-    },
-    tileId,
-  );
-  if (!result.ok) throw new SourceFailureError(result.diagnostics.flatMap(inputFailures));
-  const { roughness, metallic, normalStrength } = exportedTile(parsed.get(modulePath)!, tileId)!;
-  return { product: result.products[0]!, roughness, metallic, normalStrength };
 };

@@ -1,6 +1,5 @@
 import assert from 'node:assert/strict';
-import { compileDirectoryWorkspace, type DirectoryFile, type DirectoryProduct } from '../../../src';
-import { compileExportedModuleTile } from '../../../src/compiler/directory/sprite';
+import { compileDirectoryWorkspace, type DirectoryProduct } from '../../../src';
 import { makeDirectoryConfig } from '../../project/harness';
 import { motionCueIds, scanStdLibrary, type StdExport } from './scan';
 import {
@@ -13,7 +12,7 @@ import {
 } from './synth';
 import { checkStdCues, type CompiledClipCues } from './cues';
 
-// Gate: every exported std recipe, prefab, component, motion, seq and tile compiles
+// Gate: every exported std recipe, prefab, component, motion and seq compiles
 // (the product oracle only parses std sources), and std motions cue only std-declared ids.
 // A synthesized minimal entry compiles each export. When it fails, the synthesizer adapts
 // once to what the diagnostics ask for (a part family that
@@ -22,10 +21,6 @@ import { checkStdCues, type CompiledClipCues } from './cues';
 const modules = scanStdLibrary();
 
 const virtualLibs = new Map([...modules].map(([spec, m]) => [spec, m.source]));
-const stdFiles = new Map<string, DirectoryFile>(
-  [...modules.values()].map((m) => [m.logicalPath, { path: m.logicalPath, source: m.source }]),
-);
-
 const workspace = (entries: readonly SynthEntry[]) =>
   makeDirectoryConfig({
     name: 'std_export_gate',
@@ -108,19 +103,8 @@ export const checkExports = (full: boolean) => {
         const cues = motionCueIds(decl).map(([kind, name]) => ({ kind, name }));
         clips.push({ owner: `${label(decl)} source`, cues });
       }
-      if (decl.kind === 'tile') {
-        try {
-          compileExportedModuleTile(stdFiles, module.logicalPath, decl.name);
-        } catch (error) {
-          failures.push(
-            `${label(decl)}: ${error instanceof Error ? error.message : String(error)}`,
-          );
-        }
-        continue;
-      }
       try {
-        const entry = synthesizeEntry(modules, decl, index++);
-        if (entry) entries.push(entry);
+        entries.push(synthesizeEntry(modules, decl, index++));
       } catch (error) {
         failures.push(`${label(decl)}: ${error instanceof Error ? error.message : String(error)}`);
       }
