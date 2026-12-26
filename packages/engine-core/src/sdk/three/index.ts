@@ -60,6 +60,8 @@ const THREE_SPEC_MODULES: readonly string[] = [
   'gameNested.ts',
   'gameManifest.ts',
   'spriteAtlas.ts',
+  'ux/contract.ts',
+  'ux/session.ts',
   'regionalIndex.ts',
   'regionalMovement.ts',
 ];
