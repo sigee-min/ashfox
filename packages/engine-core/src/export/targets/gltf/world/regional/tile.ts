@@ -94,10 +94,7 @@ const buildParent = (
 ): BuiltTile => {
   const { level, x, z, children } = job;
   const cell = 2 ** level;
-  const { columns, drift } = reduceColumns(
-    children.map((child) => child.columns),
-    level,
-  );
+  const { columns, drift } = reduceColumns(children.map((child) => child.columns));
   const side = columns.side;
   const [originX, originZ] = [x * side * cell, z * side * cell];
   const reach = blockReach(context.blockMeters);

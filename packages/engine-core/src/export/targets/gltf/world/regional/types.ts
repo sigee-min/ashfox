@@ -107,7 +107,7 @@ export const COLUMN_FLAG = {
   paved: 1,
   bridge: 4,
   empty: 8,
-  walk: 16,
+  way: 16,
 } as const;
 
 /** What a cell of the local volume does: stops light, carries feet, gives light. */

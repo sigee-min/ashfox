@@ -61,7 +61,7 @@ fn settled(apps: &SubApps) -> bool {
     let state = apps.main.world().resource::<AshfoxRegionalState>();
     assert!(state.error().is_none(), "{:?}", state.error());
     let stats = state.stats();
-    stats.is_some_and(|s| s.shown > 0 && s.loading == 0 && s.uploads == 0)
+    stats.is_some_and(|s| s.ready_for_view && s.settled && s.loading == 0 && s.uploads == 0)
 }
 
 fn harbor() -> (SubApps, Handle<Image>, bevy::ecs::entity::Entity) {
@@ -145,32 +145,6 @@ fn harbor() -> (SubApps, Handle<Image>, bevy::ecs::entity::Entity) {
     (apps, target, camera)
 }
 
-#[cfg(test)]
-fn wait_for_tiles(apps: &mut SubApps, eye: Vec3) {
-    use ashfox_bevy_foundation::regional::{RegionalRoots, select_regional_tiles};
-    let world = apps.main.world();
-    let state = world.resource::<AshfoxRegionalState>();
-    let index = state.index().unwrap();
-    let h = &index.header;
-    let roots = RegionalRoots {
-        tile_blocks: h.tile_blocks,
-        root_level: h.root_level,
-        roots: &h.roots,
-    };
-    let node = |k| index.tiles.get(&k).map(|r| (r.children, r.error_ticks));
-    let at = [eye.x, eye.z].map(|x| (f64::from(x) / h.block_meters).floor() as i64);
-    let reach = world.resource::<ashfox_bevy::AshfoxRegionalConfig>().reach;
-    let mut target = select_regional_tiles(roots, node, at, reach);
-    target.sort();
-    // GPU readiness may lag a frame with no reads or uploads.
-    pump_until(apps, "selected tiles", |a| {
-        let state = a.main.world().resource::<AshfoxRegionalState>();
-        let mut shown = state.shown_tiles();
-        shown.sort();
-        shown == target
-    });
-}
-
 fn main() {
     let out_dir = PathBuf::from(
         std::env::var("ASHFOX_CAPTURE_DIR").unwrap_or_else(|_| "/tmp/ashfox-captures".into()),
@@ -225,8 +199,6 @@ fn main() {
     }
     #[cfg(test)]
     {
-        wait_for_tiles(&mut apps, eye);
-
         // Approach an exterior in the export, including one with no interior models.
         use ashfox_bevy::look::interiors::RoomLighting;
         use bevy::transform::components::GlobalTransform;
@@ -364,7 +336,6 @@ fn failed_exterior_leaves_the_shared_furnishings_with_the_neighbor() {
         pump(&mut apps);
         let mut lit = |a: &SubApps| lights.iter(a.main.world()).any(|l| l.furnished);
         pump_until(&mut apps, "houses", |a| settled(a) && lit(a) == (y != 256.));
-        wait_for_tiles(&mut apps, at);
         let w = apps.main.world();
         assert_eq!(w.resource::<Failures>().0, 1);
         let state = w.resource::<AshfoxRegionalState>();

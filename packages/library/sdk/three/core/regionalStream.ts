@@ -59,6 +59,13 @@ interface RegionalBudget {
 
 export interface RegionalStreamStats {
   readonly shown: number;
+  /** Largest projected displacement of a shown way edge in physical pixels. */
+  readonly wayErrorPixels: number | null;
+  readonly prepared: boolean;
+  readonly budgetBlocked: boolean;
+  readonly wayTilesOverLimit: number;
+  /** The displayed cover meets the requested projection now, independent of prefetch. */
+  readonly readyForView: boolean;
   readonly ready: number;
   readonly loading: number;
   /** Wanted tiles whose last load failed. */
@@ -104,7 +111,12 @@ const hasFailed = <Loaded, Mounted>(node: Node<Loaded, Mounted>): boolean =>
   node.failures > 0 && !node.mounted;
 
 class RegionalStream<Loaded, Mounted> {
-  private readonly roots: readonly string[];
+  private preparation?: Set<string>;
+  private budgetBlocked = false;
+  private margin = true;
+  private roots: readonly string[];
+  private readonly pixels = new Map<string, number>();
+  private scale?: (tile: RegionalTileRecord) => number;
   private readonly nodes = new Map<string, Node<Loaded, Mounted>>();
   private readonly visible = new Set<string>();
   private readonly pending = new Set<Promise<void>>();
@@ -129,13 +141,75 @@ class RegionalStream<Loaded, Mounted> {
     private readonly budget: RegionalBudget,
     private readonly now: () => number,
   ) {
-    const { roots, rootLevel } = index.header;
-    this.roots = roots.map(([x, z]) => regionalTileKey(rootLevel, x, z));
+    // Without a view there is no proof for any displaced edge.
+    this.roots = selectRegionalTiles(index, [0, 0], 0);
     this.target = new Set(this.roots);
   }
 
-  retarget(eye: readonly [number, number], reach: number): void {
-    const next = selectRegionalTiles(this.index, eye, reach);
+  /** The preparation belongs to this generation. It is never an authorization for
+   * a different camera: the host checks the view and retarget rechecks the cover. */
+  prepare(
+    scale?: (tile: RegionalTileRecord) => number,
+    eye: readonly [number, number] = [0, 0],
+    reach = 0,
+  ): void {
+    this.preparation =
+      scale &&
+      new Set(
+        selectRegionalTiles(this.index, eye, reach, (key) => scale(this.index.tiles.get(key)!)),
+      );
+    this.replacement = undefined;
+    this.budgetBlocked = false;
+  }
+
+  private ready = (key: string) => this.nodes.get(key)?.mounted?.linking === false;
+
+  private error(key: string): number {
+    const tile = this.index.tiles.get(key)!;
+    if (!tile.wayEdgeErrorBlocks) return 0;
+    const known = this.pixels.get(key);
+    if (known !== undefined) return known;
+    const value =
+      tile.wayEdgeErrorBlocks > 0
+        ? tile.wayEdgeErrorBlocks * (this.scale?.(tile) ?? Infinity)
+        : Infinity;
+    const bound = Number.isFinite(value) ? value : Infinity;
+    this.pixels.set(key, bound);
+    return bound;
+  }
+
+  private recovering(): boolean {
+    for (const key of this.visible) if (this.error(key) > 1) return true;
+    return false;
+  }
+
+  private applyPrepared(): void {
+    const cover = this.preparation;
+    this.preparation = undefined;
+    if (!cover || ![...cover].every((k) => this.error(k) <= 1 && this.ready(k))) return;
+    for (const key of this.visible) if (!cover.has(key)) this.show(key, false);
+    for (const key of cover) if (!this.visible.has(key)) this.show(key, true);
+  }
+
+  retarget(
+    eye: readonly [number, number],
+    reach: number,
+    scale?: (tile: RegionalTileRecord) => number,
+    apply = false,
+  ): void {
+    // Prepare for a doubling of focal length. Statistics always use the actual view.
+    this.scale = scale;
+    const pixels = (key: string) => scale?.(this.index.tiles.get(key)!) ?? Infinity;
+    this.roots = selectRegionalTiles(this.index, eye, 0, pixels);
+    this.pixels.clear();
+    if (apply) this.applyPrepared();
+    const recovering = this.recovering();
+    if (recovering || (this.replacement && this.error(this.replacement) > 1))
+      this.replacement = undefined;
+    const ahead = this.margin && !recovering && !this.preparation;
+    const next = reach
+      ? selectRegionalTiles(this.index, eye, reach, (key) => pixels(key) * (ahead ? 2 : 1))
+      : this.roots;
     this.target = new Set(next);
     this.above = new Set();
     for (const key of next) {
@@ -147,6 +221,9 @@ class RegionalStream<Loaded, Mounted> {
   step(rank: (tile: RegionalTileRecord) => number, flush = false): void {
     if (this.disposed) return;
     this.rank = rank;
+    // A host can move its camera before reads complete. Keep the old cover
+    // intact, request the required children first and expose the pending transition.
+    this.budgetBlocked = false;
     const keys = this.wants();
     // Equal ranks go by level, x and z, so that both loaders decide alike.
     this.wanted = [...keys]
@@ -187,8 +264,25 @@ class RegionalStream<Loaded, Mounted> {
     let [ready, failed] = [0, 0];
     for (const node of this.nodes.values()) if (node.mounted?.linking === false) ready += 1;
     for (const node of this.wanted) if (hasFailed(node)) failed += 1;
+    let wayErrorPixels = 0;
+    let wayTilesOverLimit = 0;
+    for (const key of this.visible) {
+      const error = this.error(key);
+      wayErrorPixels = Math.max(wayErrorPixels, error);
+      if (error > 1) wayTilesOverLimit += 1;
+    }
     return {
       shown: this.visible.size,
+      wayErrorPixels: this.scale && Number.isFinite(wayErrorPixels) ? wayErrorPixels : null,
+      prepared: !!this.preparation && [...this.preparation].every(this.ready),
+      budgetBlocked: this.budgetBlocked,
+      wayTilesOverLimit,
+      readyForView:
+        this.visible.size > 0 &&
+        !wayTilesOverLimit &&
+        !failed &&
+        !this.budgetBlocked &&
+        !!this.scale,
       ready,
       loading: this.pending.size + this.linking.size,
       failed,
@@ -236,8 +330,13 @@ class RegionalStream<Loaded, Mounted> {
   }
 
   /** A mounted tile that nothing on screen needs. */
-  private spare({ key, tile, mounted }: Node<Loaded, Mounted>): boolean {
-    return Boolean(mounted) && !this.visible.has(key) && tile.level !== this.index.header.rootLevel;
+  private spare({ key, mounted }: Node<Loaded, Mounted>): boolean {
+    return (
+      Boolean(mounted) &&
+      !this.visible.has(key) &&
+      !this.preparation?.has(key) &&
+      !this.roots.includes(key)
+    );
   }
 
   dispose(): void {
@@ -276,14 +375,14 @@ class RegionalStream<Loaded, Mounted> {
 
   /** Exchange the farthest complete group for its parent, using the coarsening reserve. */
   private reclaim(refinement?: RegionalTileRecord): void {
-    if (this.replacement) return;
+    if (this.replacement || this.preparation || this.recovering()) return;
     let distance = refinement ? this.groupRank(refinement) : -Infinity;
     const cover = refinement && parentKey(refinement);
     for (const key of this.visible) {
       const tile = this.index.tiles.get(key)!;
       if (tile.level === this.index.header.rootLevel) continue;
       const parent = parentKey(tile);
-      if (this.nodes.get(parent)?.failures) continue;
+      if (this.error(parent) > 1 || this.nodes.get(parent)?.failures) continue;
       const children = childKeys(this.index.tiles.get(parent)!);
       if (children[0] !== key || !children.every((child) => this.visible.has(child))) continue;
       // Removing the parent being refined would cancel this swap and request its cover again.
@@ -296,13 +395,23 @@ class RegionalStream<Loaded, Mounted> {
     if (this.replacement) this.clock += 1;
   }
 
+  /** Skip intermediate levels which the new projection cannot show. */
+  private refinement(key: string): string[] {
+    return childKeys(this.index.tiles.get(key)!).flatMap((child) =>
+      this.error(child) > 1 ? this.refinement(child) : [child],
+    );
+  }
+
   /** The tiles whose readiness allows the next swap. */
   private wants(): Set<string> {
     if (this.visible.size === 0) return new Set(this.roots);
+    const recovering = this.recovering();
+    if (this.preparation && !recovering) return new Set(this.preparation);
     const keys = new Set<string>();
     for (const key of this.visible) {
-      if (this.above.has(key)) {
-        for (const child of childKeys(this.index.tiles.get(key)!)) keys.add(child);
+      if (recovering && this.error(key) <= 1) continue;
+      if (recovering || this.above.has(key)) {
+        for (const child of this.refinement(key)) keys.add(child);
       } else if (!this.target.has(key)) {
         keys.add(this.ancestorOf(key, (up) => this.target.has(up))!);
       }
@@ -320,25 +429,17 @@ class RegionalStream<Loaded, Mounted> {
   }
 
   private swap(): void {
-    const ready = (key: string) => this.nodes.get(key)?.mounted?.linking === false;
+    const ready = this.ready;
     if (this.visible.size === 0) {
       if (this.roots.every(ready)) for (const key of this.roots) this.show(key, true);
       return;
     }
-    if (this.replacement) {
-      const to = this.replacement;
-      if (!ready(to)) {
-        if (this.nodes.get(to)?.failures) this.replacement = undefined;
-        return;
-      }
-      this.coarsen(to);
-      for (const key of childKeys(this.index.tiles.get(to)!)) this.drop(this.nodes.get(key)!);
-      this.replacement = undefined;
-      return;
-    }
+    const recovering = this.recovering();
+    if (this.preparation && !recovering) return;
+    if (this.replacement) return this.replace(this.replacement);
     for (const key of [...this.visible]) {
-      if (!this.visible.has(key)) continue;
-      if (this.above.has(key)) this.refine(key, ready);
+      if (!this.visible.has(key) || (recovering && this.error(key) <= 1)) continue;
+      if (recovering || this.above.has(key)) this.refine(key, ready);
       else if (!this.target.has(key)) {
         const to = this.ancestorOf(key, (up) => this.target.has(up))!;
         if (ready(to)) this.coarsen(to);
@@ -346,8 +447,18 @@ class RegionalStream<Loaded, Mounted> {
     }
   }
 
+  private replace(to: string): void {
+    if (!this.ready(to)) {
+      if (this.nodes.get(to)?.failures) this.replacement = undefined;
+      return;
+    }
+    this.coarsen(to);
+    for (const key of childKeys(this.index.tiles.get(to)!)) this.drop(this.nodes.get(key)!);
+    this.replacement = undefined;
+  }
+
   private refine(key: string, ready: (key: string) => boolean): void {
-    const children = childKeys(this.index.tiles.get(key)!);
+    const children = this.refinement(key);
     if (!children.every(ready)) return;
     this.show(key, false);
     for (const child of children) this.show(child, true);
@@ -388,18 +499,20 @@ class RegionalStream<Loaded, Mounted> {
    */
   private uploadOrder(): Upload<Loaded, Mounted>[] {
     const { rootLevel } = this.index.header;
-    const groupOf = ({ tile }: Node<Loaded, Mounted>): string =>
-      tile.level < rootLevel ? parentKey(tile) : '';
+    const groupOf = ({ key, tile }: Node<Loaded, Mounted>): string =>
+      this.ancestorOf(key, (up) => this.visible.has(up)) ??
+      (tile.level < rootLevel ? parentKey(tile) : '');
     const nearest = new Map<string, number>();
     const blocked = new Set<string>();
     this.wanted.forEach((node, at) => {
       if (!nearest.has(groupOf(node))) nearest.set(groupOf(node), at);
       if (hasFailed(node)) blocked.add(groupOf(node));
     });
+    const ordinary = !this.preparation && !this.recovering();
     return this.wanted
       .map((node) => ({
         node,
-        refines: this.ancestorOf(node.key, (up) => this.visible.has(up)) !== undefined,
+        refines: ordinary && this.ancestorOf(node.key, (up) => this.visible.has(up)) !== undefined,
       }))
       .sort(
         (a, b) =>
@@ -420,7 +533,7 @@ class RegionalStream<Loaded, Mounted> {
     for (const [at, upload] of order.entries()) {
       if (this.replacement && upload.node.key !== this.replacement) continue;
       if (upload.refines) {
-        const parent = parentKey(upload.node.tile);
+        const parent = this.ancestorOf(upload.node.key, (up) => this.visible.has(up))!;
         refining ??= parent;
         if (parent !== refining) break;
       }
@@ -465,7 +578,14 @@ class RegionalStream<Loaded, Mounted> {
     const limit = this.budget.residentBytes * (refines ? REFINE_SHARE : 1);
     while (this.resident + bytes > limit) {
       if (this.evict(keep, behind)) continue;
-      if (refines) this.reclaim(node.tile);
+      if (refines && this.margin && this.scale) {
+        this.margin = false;
+        this.clock += 1;
+      } else if (refines) this.reclaim(node.tile);
+      else {
+        this.budgetBlocked = true;
+        this.lastError = 'The minimum regional cover exceeds the resident budget';
+      }
       return null;
     }
     let mounted = this.host.mount(node.tile, loaded);

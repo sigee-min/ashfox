@@ -267,12 +267,15 @@ fn regional_vectors_select_and_walk_alike() {
     let node = |key: TileKey| {
         let tiles = list(&set["tiles"]);
         let tile = tiles.iter().find(|t| t["key"] == key.to_string())?;
-        let [children, error] = ["children", "errorTicks"].map(|k| number(&tile[k]));
-        Some((children as u8, error as u32))
+        let [children, error, way] =
+            ["children", "errorTicks", "wayEdgeErrorBlocks"].map(|k| number(&tile[k]));
+        Some((children as u8, error as u32, way as i32))
     };
     for case in list(&set["cases"]) {
         let reach = number(&case["reach"]) as u32;
-        let found = select_regional_tiles(start, node, pair(&case["eye"]), reach);
+        let found = select_regional_tiles(start, node, pair(&case["eye"]), reach, |_| {
+            case["pixels"].as_f64().unwrap_or(1.0)
+        });
         let found: Vec<_> = found.iter().map(ToString::to_string).collect();
         assert_eq!(json!(found), case["shown"], "{}", case["name"]);
     }

@@ -10,11 +10,11 @@
       ]
     },
     "tiles": [
-      { "key": "1/0/0", "children": 7, "errorTicks": 4 },
-      { "key": "0/0/0", "children": 0, "errorTicks": 0 },
-      { "key": "0/1/0", "children": 0, "errorTicks": 0 },
-      { "key": "0/0/1", "children": 0, "errorTicks": 0 },
-      { "key": "1/1/0", "children": 0, "errorTicks": 4 }
+      { "key": "1/0/0", "children": 7, "errorTicks": 4, "wayEdgeErrorBlocks": 1 },
+      { "key": "0/0/0", "children": 0, "errorTicks": 0, "wayEdgeErrorBlocks": 0 },
+      { "key": "0/1/0", "children": 0, "errorTicks": 0, "wayEdgeErrorBlocks": 0 },
+      { "key": "0/0/1", "children": 0, "errorTicks": 0, "wayEdgeErrorBlocks": 0 },
+      { "key": "1/1/0", "children": 0, "errorTicks": 4, "wayEdgeErrorBlocks": 0 }
     ],
     "cases": [
       {
@@ -30,6 +30,8 @@
         "shown": ["0/0/0", "0/1/0", "0/0/1", "1/1/0"]
       },
       { "name": "at the reach", "eye": [-32, 0], "reach": 8, "shown": ["1/0/0", "1/1/0"] },
+      { "name": "subpixel way", "pixels": 0.99, "eye": [0, 160], "reach": 8, "shown": ["1/0/0", "1/1/0"] },
+      { "name": "way over one pixel", "pixels": 1.01, "eye": [-15, 32], "reach": 0, "shown": ["0/0/0", "0/1/0", "0/0/1", "1/1/0"] },
       { "name": "far", "eye": [0, 160], "reach": 8, "shown": ["1/0/0", "1/1/0"] },
       { "name": "no reach", "eye": [32, 32], "reach": 0, "shown": ["1/0/0", "1/1/0"] },
       {
@@ -207,16 +209,16 @@
       ]
     },
     "tiles": [
-      { "key": "1/0/0", "level": 1, "x": 0, "z": 0, "children": 15, "errorTicks": 4 },
-      { "key": "1/1/0", "level": 1, "x": 1, "z": 0, "children": 15, "errorTicks": 4 },
-      { "key": "0/0/0", "level": 0, "x": 0, "z": 0, "children": 0, "errorTicks": 0 },
-      { "key": "0/1/0", "level": 0, "x": 1, "z": 0, "children": 0, "errorTicks": 0 },
-      { "key": "0/2/0", "level": 0, "x": 2, "z": 0, "children": 0, "errorTicks": 0 },
-      { "key": "0/3/0", "level": 0, "x": 3, "z": 0, "children": 0, "errorTicks": 0 },
-      { "key": "0/0/1", "level": 0, "x": 0, "z": 1, "children": 0, "errorTicks": 0 },
-      { "key": "0/1/1", "level": 0, "x": 1, "z": 1, "children": 0, "errorTicks": 0 },
-      { "key": "0/2/1", "level": 0, "x": 2, "z": 1, "children": 0, "errorTicks": 0 },
-      { "key": "0/3/1", "level": 0, "x": 3, "z": 1, "children": 0, "errorTicks": 0 }
+      { "key": "1/0/0", "level": 1, "x": 0, "z": 0, "children": 15, "errorTicks": 4, "wayEdgeErrorBlocks": 0 },
+      { "key": "1/1/0", "level": 1, "x": 1, "z": 0, "children": 15, "errorTicks": 4, "wayEdgeErrorBlocks": 0 },
+      { "key": "0/0/0", "level": 0, "x": 0, "z": 0, "children": 0, "errorTicks": 0, "wayEdgeErrorBlocks": 0 },
+      { "key": "0/1/0", "level": 0, "x": 1, "z": 0, "children": 0, "errorTicks": 0, "wayEdgeErrorBlocks": 0 },
+      { "key": "0/2/0", "level": 0, "x": 2, "z": 0, "children": 0, "errorTicks": 0, "wayEdgeErrorBlocks": 0 },
+      { "key": "0/3/0", "level": 0, "x": 3, "z": 0, "children": 0, "errorTicks": 0, "wayEdgeErrorBlocks": 0 },
+      { "key": "0/0/1", "level": 0, "x": 0, "z": 1, "children": 0, "errorTicks": 0, "wayEdgeErrorBlocks": 0 },
+      { "key": "0/1/1", "level": 0, "x": 1, "z": 1, "children": 0, "errorTicks": 0, "wayEdgeErrorBlocks": 0 },
+      { "key": "0/2/1", "level": 0, "x": 2, "z": 1, "children": 0, "errorTicks": 0, "wayEdgeErrorBlocks": 0 },
+      { "key": "0/3/1", "level": 0, "x": 3, "z": 1, "children": 0, "errorTicks": 0, "wayEdgeErrorBlocks": 0 }
     ],
     "eye": [128, 64],
     "reach": 100,

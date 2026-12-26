@@ -610,6 +610,8 @@ export interface RegionalTileRecord {
    * those take what the meshes and the placed models cover.
    */
   readonly errorTicks: number;
+  /** Maximum way edge displacement from the plan in blocks. -1 requires finer coverage. */
+  readonly wayEdgeErrorBlocks: number;
   /** Water levels in the tile, ascending. */
   readonly water: readonly number[];
   readonly triangles: number;
@@ -659,6 +661,7 @@ const TILE_WIRE: WireTable = {
   minTick: wireRequired('finite'),
   maxTick: wireRequired('finite'),
   errorTicks: wireRequired('index'),
+  wayEdgeErrorBlocks: wireRequired('finite'),
   water: wireRequired('list'),
   triangles: wireRequired('index'),
   closing: wireRequired('record'),
@@ -1340,6 +1343,15 @@ export const readRegionalHeader = (line: string): RegionalHeader => {
 
 const readTile = (value: unknown): RegionalTileRecord => {
   const tile = checked<RegionalTileRecord>(value, TILE_WIRE, 'tile');
+  const error = tile.wayEdgeErrorBlocks;
+  if (
+    !Number.isSafeInteger(error) ||
+    error < -1 ||
+    error > Math.min(2 ** tile.level, 0x7fff_ffff) ||
+    ((!tile.level || !tile.children) && error !== 0)
+  ) {
+    fail('invalid way edge error');
+  }
   const pack = checkFile(tile.pack, 'pack');
   if (pack.parts) fail(`${pack.path} is read by ranges and cannot lie in parts`);
   const label = `tile ${tile.level}/${tile.x}/${tile.z}`;
@@ -1389,7 +1401,14 @@ export const readRegionalIndex = (text: string): RegionalIndex => {
     if (tiles.has(key)) fail(`holds tile ${key} twice`);
     for (let child = 0; child < 4; child += 1) {
       const name = regionalTileKey(level - 1, 2 * x + (child & 1), 2 * z + (child >> 1));
-      if (children & (1 << child) && !tiles.has(name)) fail(`misses ${name} under ${key}`);
+      if (!(children & (1 << child))) continue;
+      const below = tiles.get(name) ?? fail(`misses ${name} under ${key}`);
+      if (
+        record.tile.wayEdgeErrorBlocks !== -1 &&
+        (below.wayEdgeErrorBlocks === -1 ||
+          below.wayEdgeErrorBlocks > record.tile.wayEdgeErrorBlocks)
+      )
+        fail(`lost way refinement under ${key}`);
     }
     tiles.set(key, record.tile);
   }
@@ -1461,23 +1480,30 @@ const gap = (
 
 /**
  * The tiles to show from `eye`, in whole blocks: a tile gives way to its children while it stands
- * closer than `reach` blocks for each tick of its error estimate. All in whole numbers, so that every
- * host picks the same tiles.
+ * closer than `reach` blocks per tick or if its way edges cannot be shown within one physical pixel.
  */
 export const selectRegionalTiles = (
   index: {
     readonly header: Pick<RegionalHeader, 'tileBlocks' | 'rootLevel' | 'roots'>;
-    readonly tiles: ReadonlyMap<string, Pick<RegionalTileRecord, 'children' | 'errorTicks'>>;
+    readonly tiles: ReadonlyMap<
+      string,
+      Pick<RegionalTileRecord, 'children' | 'errorTicks' | 'wayEdgeErrorBlocks'>
+    >;
   },
   eye: readonly [number, number],
   reach: number,
+  pixelsPerBlock?: (key: string) => number,
 ): string[] => {
   const { header, tiles } = index;
   const shown: string[] = [];
   const visit = (level: number, x: number, z: number): void => {
     const key = regionalTileKey(level, x, z);
     const tile = tiles.get(key) ?? fail(`misses ${key}`);
-    const near = gap(header.tileBlocks, level, x, z, eye) < tile.errorTicks * reach;
+    const error = tile.wayEdgeErrorBlocks;
+    const near =
+      gap(header.tileBlocks, level, x, z, eye) < tile.errorTicks * reach ||
+      error < 0 ||
+      (error > 0 && !(error * (pixelsPerBlock?.(key) ?? Infinity) <= 1));
     if (level === 0 || tile.children === 0 || !near) {
       shown.push(key);
       return;

@@ -138,6 +138,47 @@ pub struct AshfoxRegionalState {
 }
 
 impl AshfoxRegionalState {
+    /// Stage a future host camera in metres and physical pixels on this generation.
+    /// Apply it after `stats().prepared`. A new request supersedes the previous one.
+    #[cfg(feature = "render")]
+    pub fn prepare_view(
+        &mut self,
+        at: bevy::math::DVec3,
+        rotation: bevy::math::Quat,
+        projection: &bevy::camera::Projection,
+        viewport: bevy::math::UVec2,
+    ) -> bool {
+        let Some(world) = self.open.as_mut() else {
+            return false;
+        };
+        world.stream.cancel_preparation();
+        world.prospective = None;
+        if viewport.min_element() == 0 || !at.is_finite() {
+            return false;
+        }
+        let view = Eye {
+            at: at / world.index.header.block_meters,
+            view: None,
+            screen: Some(screen_of(projection, rotation, viewport)),
+        };
+        world.stream.prepare(
+            [view.at.x.floor() as i64, view.at.z.floor() as i64],
+            world.reach,
+            |tile| view.way_scale(&world.index.header, tile),
+        );
+        world.prospective = Some(view);
+        true
+    }
+
+    /// Release the reserved cover without moving the host camera.
+    #[cfg(feature = "render")]
+    pub fn cancel_preparation(&mut self) {
+        if let Some(world) = &mut self.open {
+            world.prospective = None;
+            world.stream.cancel_preparation();
+        }
+    }
+
     /// What the stream holds; `None` before the index is read.
     pub fn stats(&self) -> Option<RegionalStreamStats> {
         self.open.as_ref().map(|o| o.stream.stats())
@@ -307,6 +348,8 @@ struct Observer {
     transform: &'static Transform,
     #[cfg(feature = "render")]
     projection: Option<&'static bevy::camera::Projection>,
+    #[cfg(feature = "render")]
+    camera: Option<&'static bevy::camera::Camera>,
 }
 
 /// What the host sets and the stream only reads.
@@ -316,6 +359,19 @@ struct Host<'w, 's> {
     origin: Res<'w, AshfoxOriginConfig>,
     renderer: Option<Res<'w, RegionalRenderer>>,
     observer: Query<'w, 's, Observer, With<FloatingOriginObserver>>,
+}
+
+#[cfg(feature = "render")]
+fn screen_of(
+    projection: &bevy::camera::Projection,
+    rotation: bevy::math::Quat,
+    size: bevy::math::UVec2,
+) -> (bevy::math::DMat4, bevy::math::DVec2) {
+    let view = bevy::math::Mat4::from_quat(rotation.inverse());
+    (
+        (projection.get_clip_from_view() * view).as_dmat4(),
+        size.as_dvec2() * 0.5,
+    )
 }
 
 fn drive_regional_world(
@@ -340,10 +396,21 @@ fn drive_regional_world(
     });
     #[cfg(not(feature = "render"))]
     let view = None;
+    #[cfg(feature = "render")]
+    let screen = observer.camera.and_then(|camera| {
+        Some(screen_of(
+            observer.projection?,
+            observer.transform.rotation,
+            camera.physical_viewport_size()?,
+        ))
+    });
+    #[cfg(not(feature = "render"))]
+    let screen = None;
     let by = |index: &RegionalIndex| Drive {
         eye: Eye {
             at: metres / index.header.block_meters,
             view,
+            screen,
         },
         reach: host.config.reach,
         still: host.config.still,

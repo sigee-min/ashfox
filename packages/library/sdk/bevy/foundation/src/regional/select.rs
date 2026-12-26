@@ -24,13 +24,14 @@ fn gap(tile_blocks: u32, key: TileKey, eye: [i64; 2]) -> i64 {
 }
 
 /// The tiles to show from `eye`, in whole blocks: a tile gives way to its children while it stands
-/// closer than `reach` blocks for each tick it may be off. `node` answers the child mask and the
-/// error in ticks of a tile; a tile it does not know is shown as it stands.
+/// closer than `reach` blocks per tick or when its way error cannot be proven within a pixel.
+/// `node` answers child mask, error ticks and way edge error in blocks.
 pub fn select_regional_tiles(
     start: RegionalRoots<'_>,
-    node: impl Fn(TileKey) -> Option<(u8, u32)>,
+    node: impl Fn(TileKey) -> Option<(u8, u32, i32)>,
     eye: [i64; 2],
     reach: u32,
+    pixels_per_block: impl Fn(TileKey) -> f64,
 ) -> Vec<TileKey> {
     let mut shown = Vec::new();
     let mut open: Vec<TileKey> = start
@@ -40,8 +41,11 @@ pub fn select_regional_tiles(
         .map(|[x, z]| TileKey::new(start.root_level, *x, *z))
         .collect();
     while let Some(key) = open.pop() {
-        let (children, error) = node(key).unwrap_or_default();
-        let near = gap(start.tile_blocks, key, eye) < i64::from(error) * i64::from(reach);
+        let (children, error, way_edge_error_blocks) = node(key).unwrap_or_default();
+        let exact = way_edge_error_blocks == 0
+            || (way_edge_error_blocks > 0
+                && f64::from(way_edge_error_blocks) * pixels_per_block(key) <= 1.0);
+        let near = !exact || gap(start.tile_blocks, key, eye) < i64::from(error) * i64::from(reach);
         let finer = key.children(children).collect::<Vec<_>>();
         if finer.is_empty() || !near {
             shown.push(key);

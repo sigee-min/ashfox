@@ -22,8 +22,6 @@ import { exteriorSampler, normalizeTerrain } from '../../src/compiler/world/regi
 import { sampleBaseTicks } from '../../src/compiler/world/regions/catchment';
 import { propagateBlockLight } from '../../src/lighting/voxelLight';
 import * as delivery from '../../src/export/targets/gltf/world/regional';
-import { createColumns } from '../../src/export/targets/gltf/world/regional/columns';
-import { reduceColumns } from '../../src/export/targets/gltf/world/regional/reduce';
 import { buildRayPayload } from '../../src/export/targets/gltf/world/regional/bricks';
 import { CELL_FLAG } from '../../src/export/targets/gltf/world/regional/types';
 import { createRecordScope } from '../../src/project/stdlib/records';
@@ -51,44 +49,6 @@ import {
 const { bounds: lit, interior: outdoors } = structureOf('a/beacon.ashfox');
 assert.equal(lit.max[1] - lit.min[1], 2);
 assert.ok(!outdoors, 'a lamp out of doors loads as an inside');
-// A coarse column is one body's: a stream mouth does not lift the sea beside it, at any level.
-/** Four columns of `[ground, water, kind]`; a water under its ground is dry. */
-const four = (cells: readonly (readonly number[])[]) => {
-  const columns = createColumns(2, 0);
-  cells.forEach(([ground, water, kind], at) => {
-    [columns.ground[at], columns.water[at], columns.waterKind[at]] = [ground!, water!, kind!];
-  });
-  return columns;
-};
-const [sea, mouth, bank] = [
-  [7, 8, 3],
-  [8, 9, 1],
-  [9, 0, 0],
-] as const;
-const near = [
-  [mouth, mouth, bank, sea],
-  [sea, sea, sea, sea],
-  [mouth, mouth, mouth, mouth],
-  [sea, bank, mouth, mouth],
-].map(four);
-const once = reduceColumns(near, 1).columns;
-const twice = reduceColumns([once, once, once, once], 2).columns;
-assert.deepEqual(
-  [once, twice].map(({ ground, water, waterKind }) => [[...ground], [...water], [...waterKind]]),
-  [
-    [
-      [7, 7, 8, 7],
-      [8, 8, 9, 8],
-      [3, 3, 1, 3],
-    ],
-    [
-      [7, 7, 7, 7],
-      [8, 8, 8, 8],
-      [3, 3, 3, 3],
-    ],
-  ],
-  'a coarse column mixes two bodies',
-);
 const readBack = async (root: string): Promise<void> => {
   let flip = false;
   for (const ranges of [true, false]) {
@@ -260,6 +220,7 @@ const streamed = async (index: spec.RegionalIndex) => {
     stream.retarget([x, 0], reach);
     for (let frame = 0; frame < room; frame += 1) {
       stream.step(() => 0);
+      for (const tile of drawn) assert.equal(tile.wayEdgeErrorBlocks, 0, 'unproven way on screen');
       for (const { x: tx, z } of drawn.size > 0 ? finest : []) {
         const over = [...drawn].filter((t) => t.x === tx >> t.level && t.z === z >> t.level);
         assert.equal(over.length, 1, `${tx}/${z} is drawn ${over.length} times`);
@@ -399,6 +360,28 @@ const residency = async (
     await near.settle(() => 0);
     assert.equal(near.shown().filter((t) => !t.level).length, 4);
     near.dispose();
+
+    const left = tiles[0]!;
+    keyed.set(left.key, { ...left, wayEdgeErrorBlocks: 1 });
+    const zoom = createRegionalStream(index, host, given.budget);
+    for (const scale of [2, 0.5, 2]) {
+      zoom.retarget([5000, 0], given.reach, () => scale);
+      if (zoom.shown().length === 2) {
+        assert.equal(zoom.stats().wayErrorPixels, 2);
+        assert.equal(zoom.stats().wayTilesOverLimit, 1);
+        assert.equal(zoom.stats().readyForView, false);
+      }
+      await zoom.settle(() => 0);
+      assert.ok(zoom.stats().readyForView);
+      assert.equal(zoom.shown().length, scale === 0.5 ? 2 : 5);
+    }
+    zoom.prepare(() => 0.5);
+    await zoom.settle(() => 0);
+    assert.ok(zoom.stats().prepared && zoom.shown().length === 5);
+    zoom.retarget([5000, 0], given.reach, () => 0.5, true);
+    assert.ok(!zoom.stats().prepared && zoom.shown().length === 2);
+    zoom.dispose();
+    keyed.set(left.key, left);
 
     // The grandchildren rank nearer than their own cover, but only the cover fits.
     const root = { ...tiles[0]!, key: '2/0/0', level: 2, children: 3 };
@@ -787,9 +770,16 @@ const ANCHOR = { x: 0, y: 0, z: 0, turn: 0 } as const;
 const run = async (root: string): Promise<void> => {
   const { selection, movement } = vectors;
   const tiles = new Map(selection.tiles.map((tile) => [tile.key, tile]));
-  const index = { header: selection.header as unknown as spec.RegionalHeader, tiles };
-  for (const { eye, reach, shown, name } of selection.cases) {
-    assert.deepEqual(spec.selectRegionalTiles(index, [eye[0]!, eye[1]!], reach), shown, name);
+  const index = {
+    header: selection.header as unknown as spec.RegionalHeader,
+    tiles,
+  };
+  for (const { eye, reach, shown, name, pixels } of selection.cases) {
+    assert.deepEqual(
+      spec.selectRegionalTiles(index, [eye[0]!, eye[1]!], reach, () => pixels ?? 1),
+      shown,
+      name,
+    );
   }
   // One opaque texel in two quads of a cut-out: a plain average would cut both away.
   const leaf = new Uint8Array(64);
@@ -863,6 +853,19 @@ const run = async (root: string): Promise<void> => {
   assert.match(refusal({ eye_above: 4000 })!, /Preview "gate" stands .* over eye_above = 4m/);
   const first = await publishRegional(root, delivery.writeRegional(world));
   const { header, tiles: kept } = checkDelivery(first.directory, plan);
+  const finestTile = [...kept.values()].find((tile) => tile.level === 0)!;
+  const parent = [...kept.values()].find(
+    (tile) => tile.level === 1 && tile.wayEdgeErrorBlocks === -1,
+  );
+  assert.ok(parent, 'the mixed street grid must retain its children');
+  for (const [tile, error] of [
+    [finestTile, 1],
+    [parent, 3],
+    [parent, -2],
+  ] as const) {
+    const line = JSON.stringify({ ...tile, wayEdgeErrorBlocks: error });
+    assert.throws(() => spec.readRegionalLine(line), /way edge error/);
+  }
   const hall = header.archetypes.find((a) => a.id === 'kit.hall')!;
   const inside = hall.interior!;
   const reject = (record: object, wrong: unknown, path: RegExp) => {

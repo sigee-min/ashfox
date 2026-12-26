@@ -205,15 +205,33 @@ fn regional_vectors_take_memory_in_one_order() {
         (false, false, false),
         (true, false, false),
         (false, true, false),
+        (true, true, false),
         (false, false, true),
     ] {
-        let mut stream = RegionalStream::new(index.clone(), budget);
-        stream.retarget(eye, case["reach"].as_u64().unwrap() as u32);
+        let mut source = index.clone();
+        let required = one_a_step && broken;
+        if required {
+            std::sync::Arc::make_mut(&mut source)
+                .tiles
+                .get_mut(&TileKey::new(1, 0, 0))
+                .unwrap()
+                .way_edge_error_blocks = -1;
+        }
+        let mut stream = RegionalStream::new(source, budget);
+        stream.retarget(eye, case["reach"].as_u64().unwrap() as u32, |_| {
+            f64::INFINITY
+        });
         let mut reads: Vec<(TileKey, u64)> = Vec::new();
         let mut uploads = Vec::new();
         for frame in 0..100 {
             let now = std::time::Duration::from_millis(frame);
             let step = stream.step(now, false, |_| bytes, |tile| f64::from(tile.z));
+            if required {
+                assert!(
+                    step.show.is_empty(),
+                    "a failed required child exposed its parent"
+                );
+            }
             if rooms {
                 // One room before refinement and another after three children have uploaded.
                 if frame == 0 || frame == 10 {
@@ -243,6 +261,10 @@ fn regional_vectors_take_memory_in_one_order() {
                 let result = (!failed).then_some(bytes).ok_or_else(String::new);
                 stream.loaded(now, read, result);
             }
+        }
+        if required {
+            assert!(stream.stats().failed > 0);
+            continue;
         }
         let finest = stream.shown().filter(|key| key.level == 0).count();
         assert_eq!(finest, 4);

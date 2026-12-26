@@ -1,6 +1,6 @@
 /**
  * The columns of a parent from the columns of its four children: two by two columns become one.
- * Water and paving win by share, a narrow stream stays connected, ground heights are the upper
+ * Water and roadside paving win by share, a narrow stream stays connected, ground heights are the upper
  * median, and what stands over the ground keeps its spans with the share of each.
  */
 import { createColumns } from './columns';
@@ -8,7 +8,7 @@ import { combine, FULL } from './spans';
 import { COLUMN_FLAG, NO_WATER } from './types';
 import type { Columns, Light } from './types';
 
-const { paved, bridge, empty, walk } = COLUMN_FLAG;
+const { paved, bridge, empty, way } = COLUMN_FLAG;
 
 /** One child column seen from the parent: its columns and its index in them. */
 interface Cell {
@@ -58,7 +58,9 @@ const bodyOf = (wet: readonly Cell[]): Cell[] => {
 };
 
 /** The children that decide the ground of a parent column. */
-const groundOf = (cells: readonly Cell[], level: number) => {
+const groundOf = (cells: readonly Cell[]) => {
+  const ways = flagged(cells, way);
+  if (ways.length) return { pick: ways, wet: [], flags: paved | way };
   const wet = cells.filter(isWet);
   if (wet.length >= 2 || wet.some(turnsThrough)) {
     // The column is one body's: its kind, its height and its bed come from that body's cells.
@@ -68,14 +70,12 @@ const groundOf = (cells: readonly Cell[], level: number) => {
   const dry = cells.filter((cell) => !wet.includes(cell));
   const pick = dry.length > 0 ? dry : [...cells];
   const streets = flagged(pick, paved);
-  // A walk from a door to its street is one column wide; it stays one level up.
-  const walks = level === 1 ? flagged(pick, walk) : [];
-  if (streets.length < 2 && walks.length === 0) return { pick, wet: [], flags: 0 };
+  if (streets.length < 2) return { pick, wet: [], flags: 0 };
   return { pick: streets, wet: [], flags: paved };
 };
 
-const reduceGround = (cells: readonly Cell[], level: number, out: Columns, at: number): number => {
-  const { pick, wet, flags } = groundOf(cells, level);
+const reduceGround = (cells: readonly Cell[], out: Columns, at: number): number => {
+  const { pick, wet, flags } = groundOf(cells);
   const ground = median(pick.map((cell) => cell.from.ground[cell.at]!));
   out.ground[at] = ground;
   for (const skin of ['surface', 'lip', 'soil', 'rock'] as const) {
@@ -89,7 +89,7 @@ const reduceGround = (cells: readonly Cell[], level: number, out: Columns, at: n
   return Math.max(...cells.map((cell) => Math.abs(cell.from.ground[cell.at]! - ground)));
 };
 
-/** Two decks of the four make a whole deck; a bridge is not thinned by the water beside it. */
+/** A deck stays a deck; a bridge is not thinned by the water beside it. */
 const reduceDeck = (decks: readonly Cell[], out: Columns, at: number): void => {
   const base = Math.min(...decks.map((cell) => cell.from.base[cell.at]!));
   const top = median(decks.map((cell) => cell.from.top[cell.at]!));
@@ -107,7 +107,7 @@ const reduceCover = (cells: readonly Cell[], out: Columns, at: number): number =
   const covered = cells.filter(({ from, at: index }) => from.cover[index]! > 0);
   if (covered.length === 0) return 0;
   const decks = flagged(covered, bridge);
-  if (decks.length >= 2) reduceDeck(decks, out, at);
+  if (decks.length) reduceDeck(decks, out, at);
   else {
     const stacks = covered.map(({ from, at: index }) => from.spans[index]!);
     out.spans[at] = combine(stacks, 4);
@@ -125,7 +125,7 @@ interface Reduced {
 }
 
 /** `children` row by row, `(0,0) (1,0) (0,1) (1,1)`. */
-export const reduceColumns = (children: readonly Columns[], level: number): Reduced => {
+export const reduceColumns = (children: readonly Columns[]): Reduced => {
   const side = children[0]!.side;
   const half = side / 2;
   const columns = createColumns(side, 0);
@@ -143,7 +143,7 @@ export const reduceColumns = (children: readonly Columns[], level: number): Redu
         columns.water[at] = NO_WATER;
         continue;
       }
-      drift = Math.max(drift, reduceGround(cells, level, columns, at));
+      drift = Math.max(drift, reduceGround(cells, columns, at));
       drift = Math.max(drift, reduceCover(cells, columns, at));
     }
   }
