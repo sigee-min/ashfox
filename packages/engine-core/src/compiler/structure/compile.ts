@@ -177,7 +177,7 @@ const finalizeEvalResult = (
   if (fault) fail(fault);
   return {
     unit: root,
-    grid: grid.rooms.length ? { ...grid, ...resolveRoomGeometry(grid, state.catalog) } : grid,
+    grid,
     prefabUses: state.prefabUses,
   };
 };
@@ -385,7 +385,7 @@ const compileEvaluatedStructure = (
   catalog: StructureCatalog,
   rootPath: string,
   root: StructureSourceUnit,
-  { grid, prefabUses }: EvaluatedStructureResult,
+  { grid: evaluated, prefabUses }: EvaluatedStructureResult,
   customModels: Readonly<Record<string, CompiledModel>>,
   evaluateAudit: StructureAuditEvaluator,
   resolveHooks: ((grid: StructureGrid) => HooksDocument | undefined) | undefined,
@@ -394,6 +394,9 @@ const compileEvaluatedStructure = (
   measureProp: ReturnType<typeof createPropMeasure>,
   blockSettings: AshfoxBlockSettings,
 ): StructureProduct => {
+  const grid = evaluated.rooms.length
+    ? { ...evaluated, ...resolveRoomGeometry(evaluated, catalog, customModels) }
+    : evaluated;
   const gridHooks = resolveSocketAnchors(grid, mergeInteriorHooks(grid, resolveHooks?.(grid)));
   const hooks = toStructureFrame(grid, gridHooks);
   const descriptors = grid.states.map(describeBlockState);

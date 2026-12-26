@@ -30,6 +30,8 @@ export const testShowcaseInteriorsInGlb = async (
       (p) => p.kind === 'structure' && p.entry.entryName === name,
     );
     assert.ok(entry?.kind === 'structure', `missing showcase structure ${name}`);
+    if (name === 'trim_room')
+      assert.deepEqual(entry.structure.grid.roomRecords![0]!.occluders, [[82, 16, 66, 94, 20, 78]]);
     const glb = buildStructureGlbBytes(entry.structure);
     const doc = parseGlbJson(glb);
     const intGroup = doc.nodes.find((n) => n.name === `${name}_interior_props`);
@@ -74,5 +76,36 @@ export const testInteriorLayoutsInGlb = async (): Promise<number> => {
   for (let i = 0; i < names.length; i += BATCH) {
     await testShowcaseInteriorsInGlb(names.slice(i, i + BATCH), input);
   }
+  // Two separated rails turned east between runs of solid wall.
+  const slice = loadSlicedShowcaseWorkspace({ structures: ['trim_room'] }, {}, input);
+  const split = slice.files.map(({ path, source }) => ({
+    path,
+    source: path.endsWith('/test_plinth.ashfox')
+      ? source
+          .replace('12u, 4u, 12u', '2u, 4u, 12u')
+          .replace(
+            'cube slab',
+            'cube rail { at = (4u, 0u, -6u); size = (2u, 4u, 12u); surface = stone.slab; } cube slab',
+          )
+      : path.endsWith('/trim_room.ashfox')
+        ? source
+            .replace('solids.block_stone', 'solids.block_barrel(facing = east, open = false)')
+            .replace(
+              'set {',
+              'box { from = (5b, 1b, 4b); to = (5b, 4b, 4b); block = boards; } set {',
+            )
+            .replace('5b, 1b, 4b); block = plinth', '5b, 3b, 4b); block = plinth')
+        : source,
+  }));
+  const room = compileDirectoryDiskCached(slice.cfg, split).products.find(
+    (p) => p.kind === 'structure',
+  );
+  assert.ok(room?.kind === 'structure');
+  assert.deepEqual(room.structure.grid.roomRecords![0]!.occluders, [
+    [80, 16, 64, 96, 48, 80],
+    [82, 48, 76, 94, 52, 78],
+    [82, 48, 66, 94, 52, 68],
+    [80, 64, 64, 96, 80, 80],
+  ]);
   return names.length;
 };

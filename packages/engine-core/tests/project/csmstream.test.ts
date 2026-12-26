@@ -57,12 +57,20 @@ export function run(arg: { worldState: any }) {
     const room = { id: 'hall', clear: [-32,-32,-32,32,32,48], occluders: [], emitters: [] };
     const window = { outward: [0,0,1], rect: [-16,-16,48,16,16,64], beyond: 'exterior',
       blockers: [], transmits: true, clearArea: 1024 };
-    const measure = (openings, upper = [], on = false) => {
-      const interior = { origin: [0,0,0], rooms: [{ ...room, openings }, ...upper] };
+    const measure = (openings, upper = [], on = false, overrides = {}) => {
+      const interior = { origin: [0,0,0], rooms: [{ ...room, openings, ...overrides }, ...upper] };
       pool.rooms.setRooms([{ interior, matrix: new THREE.Matrix4() }], 1);
       return red(on ? -1 : undefined);
     };
     const lit = measure([], [], true), sealed = measure([]);
+    for (const width of [32,256]) {
+      const lamp = (...occluders) => measure([], [], true, { occluders, clear: [-width,-32,-32,width,32,48] });
+      // The sample is behind stone but the visible face misses it. A second stone covers the face.
+      const edge = [2,2,11,10,6,13];
+      ok(lamp(edge) > 0 && lamp(edge, [0,0,11,2,2,13]) === 0, 'partial blocker ' + width);
+      // Moving the stone one cell away leaves this receiver on its cached centre ray.
+      ok(lamp([2,2,17,10,6,19]) === 0, 'adjacent mask ' + width);
+    }
     const open = measure([window]);
     const half = measure([{ ...window, blockers: [[0,-16,48,16,16,64]], clearArea: 512 }]);
     ok(sealed === 0 && lit > 0 && open > half && half > 0, 'room light ' + [sealed,lit,open,half]);
