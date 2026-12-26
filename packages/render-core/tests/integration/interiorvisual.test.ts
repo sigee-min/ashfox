@@ -208,6 +208,7 @@ test('a kiln lights its own room by day and night with no shadow slots', async (
     `
     ${CSM_PAGE}
     ${REGIONAL_PAGE}
+    import { openRegionalSource } from './packages/library/sdk/three/core/regionalSource';
     import { captureLinear } from './packages/render-core/tests/integration/support/interiordetect';
     export async function run(fixture) {
       const { fetchFn, transcoder } = await regionalPage(fixture);
@@ -217,19 +218,34 @@ test('a kiln lights its own room by day and night with no shadow slots', async (
       const world = await rt.loadWorld('current.json', {
         camera: expCam, transcoder, lighting: { maxLights: 1, shadowLights: 0 }
       });
-      expCam.position.set(-1, 11.6, -76.5);
-      expCam.lookAt(-5, 10.7, -76);
+      const source = await openRegionalSource('current.json', { fetchFn });
+      const lots = [];
+      for (const tile of source.index.tiles.values()) {
+        if (tile.level || !tile.sections.placements) continue;
+        const sections = await source.sections(tile, ['placements']);
+        lots.push(...JSON.parse(new TextDecoder().decode(sections.get('placements'))));
+      }
+      const homes = lots.filter(p => source.index.header.archetypes[p.archetype].id === 'kit.hall');
+      eq(homes.length, 2, 'published kiln placements');
+      const [here, other] = homes;
+      const pose = new THREE.Matrix4().makeRotationY(here.turn * Math.PI / 2);
+      pose.setPosition(here.x, here.y / 2, here.z);
+      expCam.position.set(7.5, 2.6, 8).applyMatrix4(pose);
+      expCam.lookAt(new THREE.Vector3(3.5, 1.7, 8.5).applyMatrix4(pose));
       expCam.updateMatrixWorld();
-      await world.streamAround(expCam);
+      const stats = await world.streamAround(expCam);
+      ok(stats.shown && !stats.failed && !stats.loading && !stats.uploads, JSON.stringify(stats));
       const draw = (stage, lot, on) => {
         world.setTimeStage(stage);
-        world.setLightEnabled('lot:3:w:3:w/place:homes:' + lot, 'gallery:kiln:glow', on);
+        world.setLightEnabled(lot.id, 'gallery:kiln:glow', on);
         world.updateStill(expCam, 1);
-        return captureLinear(renderer, 64, 48, () => renderer.render(scene, expCam));
+        const frame = captureLinear(renderer, 64, 48, () => renderer.render(scene, expCam));
+        eq(gl.getError(), gl.NO_ERROR, 'kiln readback');
+        return frame;
       };
       const frames = ['night', 'noon'].map(stage => [
-        draw(stage, '-9:-64', true), draw(stage, '-9:-64', false),
-        draw(stage, '-9:-85', false), draw(stage, '-9:-85', true),
+        draw(stage, other, true), draw(stage, other, false),
+        draw(stage, here, false), draw(stage, here, true),
       ]);
       rt.dispose();
       renderer.dispose();
@@ -239,9 +255,12 @@ test('a kiln lights its own room by day and night with no shadow slots', async (
   );
   // The same patch below the hearth, before bloom and tone mapping.
   for (const frames of pairs) {
-    const [both, local, off, repeat] = frames.map((frame) =>
-      see.patch(see.decodeFrame(frame), [32, 8]),
+    const decoded = frames.map(see.decodeFrame);
+    assert.ok(
+      decoded[0]!.data.some((v, i) => i % 4 === 3 && v > 0),
+      'no kiln geometry drawn',
     );
+    const [both, local, off, repeat] = decoded.map((frame) => see.patch(frame, [32, 8]));
     const noise = Math.abs(local! - repeat!);
     assert.ok(Math.abs(both! - local!) <= noise, 'switching the other placement changes this room');
     assert.ok(local! - off! > noise, `kiln on ${local}, off ${off}, noise ${noise}`);
