@@ -13,15 +13,27 @@ const ROOM_EDGE: f32 = 0.002;
 fn room_at(position: vec3<f32>, normal: vec3<f32>) -> u32 {
     let p = position + normal * ROOM_EDGE;
     let edge = (vec3(1.0) - abs(normal)) * ROOM_EDGE;
-    var i = 0u;
-    while i < layers.room_end {
-        let lo = record_at(i);
-        if all(p >= lo.xyz-edge) && all(p < record_at(i+1u).xyz+edge) { return i; }
-        let next = u32(lo.w);
-        if next <= i { break; }
-        i = next;
+    if layers.room_end == 0u { return 0u; }
+    var reveal = layers.room_end;
+    // Each bounds pair addresses a placement's [first,end) range. The
+    // first range starts immediately after this dense index.
+    let count = u32(record_at(0u).w);
+    for (var k = 0u; k < count; k += 2u) {
+        let low = record_at(k);
+        let high = record_at(k+1u);
+        if any(p < low.xyz-edge) || any(p >= high.xyz+edge) { continue; }
+        var i = u32(low.w);
+        while i < u32(high.w) {
+            let lo = record_at(i);
+            let hi = record_at(i+1u);
+            if all(p >= lo.xyz-edge) && all(p < hi.xyz+edge) { return i; }
+            if opening_at(i,lo,hi,p,normal) { reveal = i; }
+            let next = u32(lo.w);
+            if next <= i { break; }
+            i = next;
+        }
     }
-    return layers.room_end;
+    return reveal;
 }
 
 // Segment against opaque sixteenth-block runs, with the end points excluded.
@@ -33,6 +45,35 @@ fn blocked(start: u32, end: u32, p: vec3<f32>, ray: vec3<f32>) -> bool {
         let lo = min(a,b);
         let hi = max(a,b);
         if max(max(lo.x,lo.y),max(lo.z,0.001)) < min(min(hi.x,hi.y),min(hi.z,0.999)) { return true; }
+    }
+    return false;
+}
+
+// Accept the room-facing surfaces of leaves, frames and treads, or a
+// reveal facing across the clear span. Never claim an outward face.
+fn opening_at(i: u32, lo: vec4<f32>, hi: vec4<f32>, p: vec3<f32>, normal: vec3<f32>) -> bool {
+    var j = u32(hi.w);
+    let end = u32(record_at(i+2u).w);
+    while j < end {
+        let a = record_at(j);
+        let b = record_at(j+1u);
+        let outward = record_at(j+2u);
+        let blockers = j+4u;
+        j = blockers+2u*u32(b.w);
+        if a.w <= 0.0 || any(p < a.xyz) || any(p >= b.xyz) { continue; }
+        let axis = outward.xyz;
+        let facing = dot(axis,normal);
+        if facing > 0.001 { continue; }
+        let middle = (a.xyz+b.xyz)*0.5;
+        if facing >= -0.001 {
+            if dot(middle-p,normal) <= 0.0 { continue; }
+            // Linked reveals split at the midpoint, positive half inclusive.
+            if outward.w == 0.0 && (dot(p-middle,abs(axis)) >= 0.0) == (dot(axis,vec3(1.0)) > 0.0) { continue; }
+        }
+        let mouth = middle - axis*(b.xyz-a.xyz)*0.5;
+        let into_room = p+axis*(dot(mouth-p,axis)-ROOM_EDGE);
+        if any(into_room < lo.xyz) || any(into_room >= hi.xyz) { continue; }
+        if !blocked(blockers,j,p,into_room-p) && !blocked(i+4u,u32(hi.w),p,into_room-p) { return true; }
     }
     return false;
 }

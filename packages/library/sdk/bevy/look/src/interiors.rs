@@ -218,9 +218,20 @@ impl RoomLighting {
             * (rho / ((1. - rho) * surfaces.area))
     }
 
-    fn write(&self, at: &GlobalTransform, plan: &AshfoxLookPlan, rows: &mut Vec<Vec4>) {
+    fn write(
+        &self,
+        at: &GlobalTransform,
+        plan: &AshfoxLookPlan,
+        rows: &mut Vec<Vec4>,
+    ) -> [Vec4; 2] {
+        // One skip range per placement. These bounds only cull candidates.
+        let start = rows.len();
+        let mut low = Vec3::INFINITY;
+        let mut high = Vec3::NEG_INFINITY;
         for room in self.rooms.iter() {
             let [min, max] = self.bounds(at, room.clear);
+            low = low.min(min);
+            high = high.max(max);
             let mut receiver = Receiver::new(rows, min, max);
             let mut surfaces = RoomSurfaces::new(max - min);
             let mut incoming = Vec3::ZERO;
@@ -264,6 +275,8 @@ impl RoomLighting {
                         };
                         self.incident(next, at, (a + b) * 0.5, plan)
                     };
+                    low = low.min(a);
+                    high = high.max(b);
                     incoming += radiance * (area * PI);
                     rows.extend([
                         a.extend(area),
@@ -284,6 +297,7 @@ impl RoomLighting {
             let indirect = incoming / (surfaces.area * PI);
             receiver.finish(rows, plan, first, surfaces.diffuse(flux), indirect);
         }
+        [low.extend(start as f32), high.extend(rows.len() as f32)]
     }
 }
 
@@ -375,7 +389,7 @@ impl Field {
     }
 
     fn meter(&self, eye: Vec3) -> Option<f32> {
-        let mut row = 0;
+        let mut row = self.rows.first()?.w as usize;
         while row < self.rows.len() {
             let min = self.rows[row];
             if eye.cmpge(min.truncate()).all() && eye.cmplt(self.rows[row + 1].truncate()).all() {
@@ -461,10 +475,16 @@ impl RoomBindings<'_, '_> {
                     .any(|(r, t)| r.is_changed() || t.is_changed())
             {
                 field.rows.clear();
-                for (rooms, at) in placed {
-                    rooms.write(&at, plan, &mut field.rows);
+                // Contiguous bounds let the GPU reject a placement without
+                // following dependent offsets through the room records.
+                field.rows.resize(2 * (count + rooms.len()), Vec4::ZERO);
+                for (index, (rooms, at)) in placed.enumerate() {
+                    let bounds = rooms.write(&at, plan, &mut field.rows);
+                    field.rows[index * 2..index * 2 + 2].copy_from_slice(&bounds);
                 }
-                for room in rooms {
+                for (index, room) in rooms.iter().enumerate() {
+                    let index = (count + index) * 2;
+                    field.rows[index] = room.min.extend(field.rows.len() as f32);
                     let receiver = Receiver::new(&mut field.rows, room.min, room.max);
                     let first = field.rows.len();
                     field.rows.extend_from_slice(&room.lamps);
@@ -475,6 +495,7 @@ impl RoomBindings<'_, '_> {
                         (room.gain, room.illuminance),
                         Vec3::ZERO,
                     );
+                    field.rows[index + 1] = room.max.extend(field.rows.len() as f32);
                 }
                 field.revision = plan.revision;
                 field.placements = count;

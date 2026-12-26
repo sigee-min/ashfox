@@ -732,6 +732,61 @@ fn water_attenuates_the_bed_once_per_channel() {
             assert!(bounce > 0. && bounce < one, "{bounce} {one}");
             a.world_mut().entity_mut(owner).insert(RoomLighting::new(key.clone(), &inside, &[], 1.));
         }
+        if area == 1024 {
+            // The sampled floor lies on the sill between two clear boxes.
+            let mut left = inside.rooms[0].clone();
+            left.clear = [-64,0,-32,-16,48,32];
+            let mut right = left.clone();
+            right.id = "other".into();
+            right.clear = [16,0,-32,64,48,32];
+            let door = &mut left.openings[0];
+            door.rect = [-16,-2,-24,16,32,24];
+            door.beyond = right.id.clone();
+            let back = &mut right.openings[0];
+            back.rect = door.rect;
+            back.outward = [-1,0,0];
+            back.beyond = left.id.clone();
+            let lamp = serde_json::from_value(serde_json::json!({
+                "id":"bulb","sourceKind":"building","fixture":"interior","position":[-2,2,0],
+                "color":"#ffffff","room":"hall","intensity":1800,"radius":8,"when":"interior"
+            })).unwrap();
+            let mut pair = inside.clone();
+            pair.rooms = vec![left,right];
+            // The same lit design above and next door must not own this opening.
+            let adjacent = [(0.,3.), (8.,0.)].map(|(x,y)| a.world_mut().spawn((
+                RoomLighting::new(key.clone(), &pair, std::slice::from_ref(&lamp), 1.),
+                Transform::from_xyz(x,y,0.),
+            )).id());
+            let [dark, lit, reversed, blocked, outside] = [0,1,2,3,4].map(|step| {
+                if step == 2 { pair.rooms.reverse(); }
+                if step == 3 { pair.rooms[1].openings[0].blockers.push([-16,0,-24,16,16,24]); }
+                if step == 4 { pair.rooms.iter_mut().for_each(|r| r.openings.clear()); }
+                let lamps = if (1..=3).contains(&step) { std::slice::from_ref(&lamp) } else { &[] };
+                a.world_mut().entity_mut(owner).insert(RoomLighting::new(key.clone(), &pair, lamps, 1.));
+                shot(&mut a).z
+            });
+            for id in adjacent { a.world_mut().despawn(id); }
+            assert!(dark == 0. && lit > dark && lit == reversed && blocked == outside && outside > 0.,
+                "{dark} {lit} {reversed} {blocked} {outside}");
+            // The upward-facing lip in a stair cut belongs to the upper room.
+            pair.rooms[0].clear = [-32,-48,-32,32,-16,32];
+            pair.rooms[1].clear = [-32,16,-32,32,48,32];
+            let mut stair = inside.rooms[0].openings[0].clone();
+            stair.kind = ashfox_bevy_foundation::regional::OpeningKind::Stair;
+            stair.outward = [0,1,0];
+            stair.beyond = pair.rooms[1].id.clone();
+            stair.rect = [-24,-16,-24,24,16,24];
+            pair.rooms[0].openings.push(stair);
+            let mut above = lamp;
+            above.position = [0.,2.,0.];
+            let [off,on] = [false,true].map(|on| {
+                let lamps = if on { std::slice::from_ref(&above) } else { &[] };
+                a.world_mut().entity_mut(owner).insert(RoomLighting::new(key.clone(), &pair, lamps, 1.));
+                shot(&mut a).z
+            });
+            assert!(off == 0. && on > off, "{off} {on}");
+            a.world_mut().entity_mut(owner).insert(RoomLighting::new(key.clone(), &inside, &[], 1.));
+        }
         let floor = shot(&mut a).z;
         let w = a.world();
         let handle = &w.get::<MeshMaterial3d<StandardMaterial>>(pane).unwrap().0;
