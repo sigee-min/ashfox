@@ -917,10 +917,13 @@ registerTest(
           const cam = new THREE.PerspectiveCamera(50, 1, 0.25, 4000); cam.position.set(48, 30, 60); cam.lookAt(0, 10, 0); cam.updateMatrixWorld(true);
           const world = await rt.loadWorld('current.json', { camera: cam, transcoder, enableAtmosphere: false });
           const { spatial } = world;
-          const probe = { origin: [48, 30, 60], probe: { kind: 'point' }, limit: 1 };
-          const contact = (path) => spatial.query({ ...probe, path }).status;
-          if (contact({ kind: 'ground', travel: 100 }) !== 'hit' ||
-              contact({ kind: 'cast', direction: [1, 0, 0], travel: 0.01 }) !== 'miss')
+          const origin = [48, 30, 60];
+          const motion = new mod.CapsuleMotion(origin);
+          const control = new mod.CapsuleControl({ height: 1.75, radius: 0.25, stepHeight: 0.5, minGroundY: 0.7, gravity: 10, jumpSpeed: 4, waterDrag: 2, buoyancy: 1.5 });
+          const travel = { kind: 'host', velocity: [0.6, 0, 0] };
+          spatial.batch(lane => control.step(lane, lane.epoch, motion, {}, travel, 1 / 60));
+          if (motion.status !== 'ok' || !(motion.actual[0] > 0) ||
+              spatial.query({ origin, probe: { kind: 'point' }, path: { kind: 'ground', travel: 100 }, limit: 4 }).status !== 'hit')
             throw new Error('Spawn must accept input on verified ground before capture');
           const entry = world.shownTiles().length;
           const settled = await world.streamAround(cam);
