@@ -174,10 +174,11 @@ export const workspace = (check: 'inputs' | 'files') =>
       .replace('emission =', 'emits = "body/tip/flame_top"; emission =')
       .replace(
         'cube wax',
-        `cube peer { at = (3u, 5u, 0u); size = (1u, 1u, 1u); surface = glow.flame_tip; }
-         cube decor { at = (-3u, 5u, 0u); size = (1u, 1u, 1u); surface = glow.flame_tip; } cube wax`,
+        'cube peer { at = (3u, 5u, 0u); size = (1u, 1u, 1u); surface = glow.flame_tip; } cube wax',
       )
-      .replace(/.*cube flame_base.*\n|.*chart flame_body.*\n|.*track tip\..*\n/g, '')
+      // Keep the body as unclaimed decoration on the root, leaving the flame joint unweighted.
+      .replace(/(}\s*bone flame \{)(\s*cube flame_base[^}]*})/, '$2$1')
+      .replace(/.*track tip\..*\n/g, '')
       .replace(
         'track flame.scale',
         'track root.rotation { key 0s = (0deg,0deg,0deg) linear; key 0.4s = (0deg,20deg,0deg) linear; key 0.8s = (0deg,0deg,0deg) linear; } track flame.scale',
