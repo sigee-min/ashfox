@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import {
+  IMPACT_VOICE_LIMITS,
   impactAdmission,
   impactVariant,
   type ImpactBag,
@@ -11,13 +12,6 @@ import { WORLD_AMBIENCE_TUNING } from '../../spec/ambience';
 import type { AshfoxSoundVariant } from './types';
 
 const soundLimit = LOOK_QUALITY_TIERS.ultra.ambientVoicesMax;
-const soundLimits = {
-  SFX: 24,
-  Impact: 24,
-  Foley: 12,
-  UI: 8,
-  Ambience: soundLimit,
-};
 type SoundCategory = ImpactSound['category'];
 interface SoundHistory {
   tick?: number;
@@ -250,7 +244,7 @@ export class SoundMixer {
       voices,
       history?.tick,
       soundLimit,
-      soundLimits[layer.category],
+      IMPACT_VOICE_LIMITS[layer.category],
     );
     if (decision === 'refused' || decision === 'cooldown') {
       this.counts[decision]++;

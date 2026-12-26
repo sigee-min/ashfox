@@ -13,9 +13,11 @@ const bands = v.bands.map(([speed, sound]) => ({
   shake: null,
 }));
 type Hit = [number, number, string, number, number, unknown];
+export const impactEventFixture = (change: Partial<api.PlayImpact>) =>
+  ({ ...v.source, ...change }) as api.PlayImpact;
 const resolve = (change: Partial<api.PlayImpact>, missing = '') =>
   api.resolveImpact(
-    { ...v.source, ...change } as api.PlayImpact,
+    impactEventFixture(change),
     [{ weapon, surface, bands }],
     (_, id) => id !== missing,
   );

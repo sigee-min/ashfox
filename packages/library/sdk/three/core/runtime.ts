@@ -3,8 +3,15 @@ import { createActorInstance } from './actor';
 import { threeAdapter, type AshfoxGltfLoaderLike } from './adapter';
 import { createInstancedGroup, createTemplateCache } from './assets';
 import { createCrowdGroup } from './crowd';
-import { applySpawnTransform, CAM_SCRATCH, resolveRelUrl, resolveWorldPos } from './helpers';
+import {
+  verifyGameBytes,
+  applySpawnTransform,
+  CAM_SCRATCH,
+  resolveRelUrl,
+  resolveWorldPos,
+} from './helpers';
 import { createHotReloadHandle } from './hotReload';
+import { readImpactMatrix, type ImpactMatrix } from '../../spec/impact';
 import { createSpriteHandlers } from './sprite';
 import { registerSkyBakeOwner } from './worldAtmo';
 import type {
@@ -96,16 +103,11 @@ function createRuntimeWorldLoader(
   };
 }
 
-export function createAshfoxRuntime(opts: AshfoxRuntimeOptions): AshfoxRuntime {
-  const loaderBridge = threeAdapter().loader;
-  const gltfLoader: AshfoxGltfLoaderLike = opts.loader ?? loaderBridge.createGltfLoader();
-  loaderBridge.attachMeshopt(gltfLoader);
-  const fetchFn =
-    opts.fetchFn ??
-    (typeof fetch === 'function' &&
-    Boolean(opts.manifestUrl || opts.manifest?.baseUrl || typeof location !== 'undefined')
-      ? fetch
-      : undefined);
+function createManifestLoader(
+  opts: AshfoxRuntimeOptions,
+  fetchFn: RuntimeWorldDeps['fetchFn'],
+  isDisposed: () => boolean,
+) {
   let manifestPromise: Promise<AshfoxManifest> | null = null;
   // A supplied manifest wins until hot reload invalidates it in favour of `manifestUrl`.
   let readSupplied = true;
@@ -125,6 +127,77 @@ export function createAshfoxRuntime(opts: AshfoxRuntimeOptions): AshfoxRuntime {
     });
     return manifestPromise;
   };
+  const { loadImpacts, clearImpacts } = createImpactLoader(opts, getManifest, fetchFn, isDisposed);
+  const invalidateManifest = () => {
+    if (opts.manifestUrl && fetchFn) {
+      manifestPromise = null;
+      readSupplied = false;
+    }
+    clearImpacts();
+  };
+  return { getManifest, loadImpacts, clearImpacts, invalidateManifest };
+}
+function createImpactLoader(
+  opts: AshfoxRuntimeOptions,
+  getManifest: RuntimeWorldDeps['getManifest'],
+  fetchFn: RuntimeWorldDeps['fetchFn'],
+  isDisposed: () => boolean,
+) {
+  let impactLoad: Promise<ImpactMatrix> | undefined;
+  let impactRequest: AbortController | undefined;
+  const clearImpacts = () => {
+    impactRequest?.abort();
+    impactLoad = undefined;
+    impactRequest = undefined;
+  };
+  const loadImpacts = () => {
+    if (isDisposed()) return Promise.reject(new Error('Ashfox runtime disposed'));
+    if (impactLoad) return impactLoad;
+    const request = (impactRequest = new AbortController());
+    const { signal } = request;
+    impactLoad = getManifest()
+      .then(async (manifest) => {
+        signal.throwIfAborted();
+        if (!manifest.impacts || !fetchFn) throw new Error('Missing impact file or fetchFn');
+        const file = manifest.impacts;
+        const res = await fetchFn(resolveRelUrl(file.path, manifest.baseUrl ?? opts.manifestUrl), {
+          signal,
+        });
+        if (!res.ok) throw new Error('HTTP ' + res.status);
+        const bytes = await res.arrayBuffer();
+        await verifyGameBytes(bytes, file);
+        signal.throwIfAborted();
+        return readImpactMatrix(
+          JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes)),
+          manifest.assets,
+        );
+      })
+      .catch((error) => {
+        if (impactRequest === request) clearImpacts();
+        throw error;
+      });
+    return impactLoad;
+  };
+
+  return { loadImpacts, clearImpacts };
+}
+
+export function createAshfoxRuntime(opts: AshfoxRuntimeOptions): AshfoxRuntime {
+  const loaderBridge = threeAdapter().loader;
+  const gltfLoader: AshfoxGltfLoaderLike = opts.loader ?? loaderBridge.createGltfLoader();
+  loaderBridge.attachMeshopt(gltfLoader);
+  const fetchFn =
+    opts.fetchFn ??
+    (typeof fetch === 'function' &&
+    Boolean(opts.manifestUrl || opts.manifest?.baseUrl || typeof location !== 'undefined')
+      ? fetch
+      : undefined);
+  let disposed = false;
+  const { getManifest, loadImpacts, clearImpacts, invalidateManifest } = createManifestLoader(
+    opts,
+    fetchFn,
+    () => disposed,
+  );
   const templates = createTemplateCache(gltfLoader);
   const releaseSkyBake = registerSkyBakeOwner(opts.renderer);
   const services = createServices(opts, getManifest, templates, fetchFn);
@@ -137,8 +210,6 @@ export function createAshfoxRuntime(opts: AshfoxRuntimeOptions): AshfoxRuntime {
     { world: AshfoxEntityWorld; unbind: () => void }
   >();
   const hotReloadHandles = new Set<AshfoxHotReloadHandle>();
-  let disposed = false;
-
   const bindEntity = (root: THREE.Object3D, world: AshfoxEntityWorld): void => {
     entityBindings.set(root, { world, unbind: world.bindDynamicEntity(root) });
   };
@@ -258,10 +329,7 @@ export function createAshfoxRuntime(opts: AshfoxRuntimeOptions): AshfoxRuntime {
         fetchFn,
         handles: hotReloadHandles,
         onInvalidate: () => {
-          if (opts.manifestUrl && fetchFn) {
-            manifestPromise = null;
-            readSupplied = false;
-          }
+          invalidateManifest();
           templates.invalidate();
           services.invalidateSounds();
           services.invalidateVfx();
@@ -348,6 +416,7 @@ export function createAshfoxRuntime(opts: AshfoxRuntimeOptions): AshfoxRuntime {
     spawnVfx: (id, anchor, spawn) => services.spawnVfx(id, anchor, null, spawn),
     loadSprite,
     loadSpriteAtlas,
+    loadImpacts,
     update(dt, cameraOrPos) {
       const camPos = cameraOrPos ? resolveWorldPos(cameraOrPos, CAM_SCRATCH) : undefined;
       for (const actor of actors) actor.update(dt, camPos);
@@ -362,6 +431,7 @@ export function createAshfoxRuntime(opts: AshfoxRuntimeOptions): AshfoxRuntime {
     enableHotReload,
     dispose() {
       disposed = true;
+      clearImpacts();
       for (const h of [...hotReloadHandles]) h.close();
       hotReloadHandles.clear();
       for (const w of [...worlds]) w.dispose();

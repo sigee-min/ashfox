@@ -34,7 +34,7 @@ export type WireKind =
 export interface WireRule {
   readonly kind: WireKind;
   readonly required: boolean;
-  readonly value?: number | string | readonly (number | string)[];
+  readonly value?: null | number | string | readonly (number | string)[];
 }
 
 /** One closed (or open) record schema: field key to its rule. */
@@ -42,12 +42,12 @@ export type WireTable = Readonly<Record<string, WireRule>>;
 
 export const wireRequired = (
   kind: WireKind,
-  value?: number | string | readonly (number | string)[],
+  value?: null | number | string | readonly (number | string)[],
 ): WireRule => (value === undefined ? { kind, required: true } : { kind, required: true, value });
 
 export const wireOptional = (
   kind: WireKind,
-  value?: number | string | readonly (number | string)[],
+  value?: null | number | string | readonly (number | string)[],
 ): WireRule => (value === undefined ? { kind, required: false } : { kind, required: false, value });
 
 export const isWireRecord = (value: unknown): value is Readonly<Record<string, unknown>> => {

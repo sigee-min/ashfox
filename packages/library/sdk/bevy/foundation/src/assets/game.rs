@@ -1,5 +1,7 @@
 //! Game asset catalog (`manifest.json`) schema, validation, and async `AssetLoader`.
 
+#[path = "impact.rs"]
+pub mod impact;
 #[path = "sprite.rs"]
 pub mod sprite;
 use super::{
@@ -460,6 +462,8 @@ struct GameAssetsWire {
     shared_textures: Option<Vec<GameFileRecord>>,
     #[serde(default)]
     sprite_atlas: Option<GameSpriteAtlasWire>,
+    #[serde(default, deserialize_with = "sprite::present")]
+    impacts: Option<GameFileRecord>,
     assets: Vec<GameAssetEntry>,
 }
 
@@ -481,6 +485,8 @@ pub struct AshfoxGameManifest {
     pub version: u32,
     /// Validated asset entries.
     pub assets: Vec<GameAssetEntry>,
+    /// Optional lazy response table relative to this manifest.
+    pub impacts: Option<GameFileRecord>,
     /// Atlas files relative to this manifest.
     pub sprite_atlas: Option<GameSpriteAtlasWire>,
     /// Shared texture dependency paths resolved relative to the owning manifest.
@@ -808,6 +814,24 @@ pub fn parse_game_manifest(
         resolve_manifest_relative(owner, &atlas.image.path)?;
         resolve_manifest_relative(owner, &atlas.manifest.path)?;
     }
+    if let Some(file) = &wire.impacts {
+        if file.path != "impacts.json"
+            || file.sha256.len() != 64
+            || !file
+                .sha256
+                .bytes()
+                .all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase())
+            || wire
+                .assets
+                .iter()
+                .flat_map(GameAssetEntry::files)
+                .chain(wire.shared_textures.iter().flatten())
+                .any(|f| f.path.eq_ignore_ascii_case(&file.path))
+        {
+            return Err(invalid("invalid or conflicting impact file"));
+        }
+        resolve_manifest_relative(owner, &file.path)?;
+    }
     if wire.assets.is_empty() {
         return Err(invalid("manifest.assets must be non-empty"));
     }
@@ -841,6 +865,7 @@ pub fn parse_game_manifest(
         format: wire.format,
         version: wire.version,
         assets: wire.assets,
+        impacts: wire.impacts,
         sprite_atlas: wire.sprite_atlas,
         shared_texture_paths,
         resolved_dependencies,

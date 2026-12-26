@@ -1,6 +1,6 @@
 import type { DirectoryExport } from './contract';
 import type { GameAssetPack } from './pack';
-import { failWorkspaceConfig, readClosedRecord } from './validate';
+import { failWorkspaceConfig, readClosedRecord, readConfigText } from './validate';
 
 const GAME_PACK_KEYS = [
   'name',
@@ -67,7 +67,13 @@ export const readGamePack = (
   exports: readonly DirectoryExport[],
   pointer: string,
 ): GameAssetPack => {
-  const record = readClosedRecord(value, GAME_PACK_KEYS, pointer);
+  const impacts = value && typeof value === 'object' && 'impacts' in value;
+  const record = readClosedRecord(
+    value,
+    impacts ? [...GAME_PACK_KEYS, 'impacts'] : GAME_PACK_KEYS,
+    pointer,
+  );
+  if (impacts) readConfigText(record.impacts, pointer + '/impacts');
   if (record.format !== 'game_assets') {
     failWorkspaceConfig(`${pointer}/format`, 'game_assets', record.format);
   }

@@ -152,6 +152,7 @@ const verifyGameManifestAssets = (
   );
   const references = [
     ...manifest.assets.flatMap((a) => a.files),
+    ...(manifest.impacts ? [manifest.impacts] : []),
     ...(manifest.sharedTextures ?? []),
     ...(manifest.spriteAtlas ? [manifest.spriteAtlas.image, manifest.spriteAtlas.manifest] : []),
   ]

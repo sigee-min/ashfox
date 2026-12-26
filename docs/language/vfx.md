@@ -37,3 +37,44 @@ Common properties inside `element`: `time = <start>..<end>;`, `blend = additive 
 Inside `emitter`: `time = <start>..<end>;`, `seed`, `count`, `shape` (`point`, `cone(angle, radius)`, `sphere(radius)`, `ring(radius[, inner])`, `box(x, y, z)`, `arc(sweep, radius)`; angles take `deg`, lengths take `u`, and omitted arguments use the same defaults as the bare name), `particle = voxel_cube | shard | puff | cross_card;`, `speed = min..max;`, `life = min..max;`, `gravity`, `drag`, `turbulence = curl(freq, amp);`, `vortex { axis; at; strength; radial_pull; }`, `ground { at; bounce; friction; }`, `size_over_life`, `color_over_life`, `velocity_stretch`, `spin_speed`, and `blend = additive | blend;`. `time` is the emission window: particle `i` of `count` is born in the i-th equal slice of `start..end` (seeded jitter), so emission is continuous across the window; `start..start` is a single burst. The window must lie inside `0..duration` (the build rejects one that does not). Each particle lives its full authored `life` and `size_over_life` / `color_over_life` follow that life: with `loop = once` a life that runs past the clip end is cut there, and with `loop = loop` the overflow wraps to `t = 0` so the seam is continuous (a looping emitter's maximum `life` must not exceed `duration`). `size_over_life` is exported as a linear scale track, so shrink and grow curves survive in the `.glb`.
 
 See [VFX creation and review](../guides/vfx.md) for authoring workflow, flipbook capture, and delivery details.
+
+## Impact responses
+
+Set `"impacts": "combat/hits"` on a `game_assets` pack to select the declared module
+`./hits` of package `combat`. Bind `sfx.tap` and `fx.spark` in the same pack’s `assets`
+as sound and VFX IDs. The host supplies the weapon and surface keys.
+
+```ashfox impacts
+ashfox 1 module hits {
+  budget { impact = 4; }
+  layer tap {
+    sound = "sfx.tap"; category = Impact; gain = 0.6; pitch = -10cents;
+    cooldown_ticks = 2; priority = 1; concurrency = 2;
+  }
+  response quiet { sounds = silent; }
+  response knock { sounds = [tap]; }
+  response spark {
+    sounds = [tap]; effect = "fx.spark"; hitstop_ticks = 2;
+    flash = ((1, 0.6, 0.2), 50, 2); shake = (0.2, 3);
+  }
+  impact blade { surface = stone; speeds_mps = [(0..2, quiet, knock), (2..6, knock, spark)]; }
+  impact blade { surface = wood; speeds_mps = [(0..6, quiet, knock)]; }
+}
+```
+
+Each tuple gives a speed interval in metres per second and its two endpoint responses.
+Intervals must meet at the same speed and response. Speeds outside the table clamp
+to the nearest endpoint. Gain blends linearly. The closer endpoint supplies the effect,
+flash (linear RGB, lumens, ticks), hitstop and shake (amplitude, ticks). Ties use the
+higher speed. At 4 m/s a blade on stone produces a spark. Wood never sparks.
+
+Use `silent` for deliberate silence. List layers in playback order and budget both
+ends of a blend per category (`sfx`, `impact`, `foley`, `ui`, `ambience`). Set
+`variant = "name";` inside a layer for a fixed pick. Omit it for seeded variation.
+To share a layer or response, export it and refer to it as `alias.name` after importing
+its module. A row can require a model socket with `socket = ("model.hero", "tip");`.
+The pack checks the socket against that model. The event supplies the attachment.
+
+Three.js loads the table with `await runtime.loadImpacts()`. In Bevy request
+`ImpactMatrix` by the pack’s `manifest.json` path. Reading the catalog alone fetches
+neither the table nor the referenced media.

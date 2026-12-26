@@ -1,4 +1,5 @@
 import type {
+  compileImpactModule,
   CrowdBatMetadata,
   DirectoryFile,
   GAME_ASSETS_FORMAT,
@@ -96,6 +97,7 @@ export interface WorldAmbienceAdapter {
 }
 
 export interface GamePackOptions {
+  readonly impacts?: ReturnType<typeof compileImpactModule>;
   readonly deduplicateTextures?: boolean;
   readonly packAtlases?: boolean;
   readonly transformGlbs?: GameGlbStageTransform;
@@ -111,6 +113,7 @@ export interface GameAssetManifest {
   readonly format: typeof GAME_ASSETS_FORMAT;
   readonly version: typeof GAME_ASSETS_VERSION;
   readonly sharedTextures?: readonly FileRecord[];
+  readonly impacts?: FileRecord;
   readonly spriteAtlas?: GameSpriteAtlasRecord;
   readonly assets: readonly RuntimeAsset[];
 }

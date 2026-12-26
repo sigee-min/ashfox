@@ -441,6 +441,7 @@ const compileNodePacks = async (
       getEncoder,
       hasVorbis,
       worldsByExport,
+      plan.impacts.get(pack.name),
       worldAmbience,
     );
     assets.push({

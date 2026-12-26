@@ -5,6 +5,8 @@ import { readGameAssetsManifest, readSpriteAtlas } from '../../src/sdk/gameManif
 import { readGameAssetManifest, packGameSpriteAtlas } from '@ashfox/asset-build';
 import { encodePackPng } from '../../../asset-build/src/packs/game/raster';
 import { createAshfoxRuntime } from '../../../../packages/library/sdk/three/adapters/v185';
+import { resolveImpact } from '../../../library/sdk/spec/impact';
+import { impactEventFixture } from '../support/impact/replay';
 import { VALID, manifestCases, type ManifestCase } from '../support/gamecases';
 import { compiledManifests } from '../support/compiledwire';
 import { registerTest } from '../support/pending';
@@ -135,16 +137,19 @@ const checkManifestCase = async ({
     assert.equal(readGameAssetsManifest(doc), doc, `spec: ${label}`);
     assert.equal(readGameAssetManifest(doc), doc, `pack: ${label}`);
   }
+  let impactReads = 0;
   let textureLoads = 0;
   const runtime = createAshfoxRuntime({
     scene: new THREE.Scene(),
     manifestUrl: MANIFEST_URL,
-    fetchFn: async (url) =>
-      new Response(
+    fetchFn: async (url) => {
+      if (String(url).endsWith('impacts.json')) impactReads++;
+      return new Response(
         read && String(url) !== MANIFEST_URL
           ? new Uint8Array(read(new URL(String(url)).pathname.slice(1)))
           : json,
-      ),
+      );
+    },
     textureLoader: {
       loadAsync: async () => {
         textureLoads++;
@@ -156,6 +161,28 @@ const checkManifestCase = async ({
     if (diagnostic)
       await assert.rejects(runtime.loadSprite('ui.panel'), diagnostic, `three: ${label}`);
     else if (read) {
+      const manifest = await runtime.getManifest();
+      assert.equal(impactReads, 0);
+      assert.equal(Boolean(manifest.impacts), label.includes('wav'));
+      if (manifest.impacts) {
+        const matrix = await runtime.loadImpacts();
+        assert.equal(await runtime.loadImpacts(), matrix);
+        assert.equal(impactReads, 1);
+        for (const [surface, speed, gain] of [
+          ['stone', 0, 0],
+          ['stone', 2, 0.25],
+          ['stone', 4, 0.5],
+          ['wood', 7, 0],
+        ] as const) {
+          const { response } = resolveImpact(
+            impactEventFixture({ surface, speed }),
+            matrix.bindings,
+            () => true,
+          );
+          assert.equal(response.sounds?.[0]?.gain ?? 0, gain);
+          assert.equal(response.effect, gain ? 'fx.pulse' : null);
+        }
+      }
       const atlas = await runtime.loadSpriteAtlas();
       const batch = atlas.createBatch(1);
       const start = batch.play(0, 'ui.panel#pulse');

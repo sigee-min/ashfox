@@ -393,8 +393,8 @@
       "cognitive": 33
     },
     "packages/library/sdk/three/core/runtime.ts::createAshfoxRuntime": {
-      "lines": 281,
-      "cognitive": 100
+      "lines": 265,
+      "cognitive": 85
     },
     "packages/library/sdk/three/core/shadowCasters.ts::createPointCasterIndex": {
       "cognitive": 50

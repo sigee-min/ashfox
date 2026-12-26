@@ -50,6 +50,7 @@ export interface GameAssetPack {
   readonly audio: 'wav' | 'ogg';
   readonly unitsPerMeter: number;
   readonly pixelsPerUnit: number;
+  readonly impacts?: string;
   readonly spriteFilter: 'nearest' | 'linear';
   readonly assets: readonly Readonly<{ id: string; source: string; path: string }>[];
 }

@@ -117,6 +117,7 @@ const copySources = (root: string) => {
     source('models', 'tideline_heron', 'glb', 'bird.heron'),
     { kind: 'sprites', name: 'stitched_panel', format: 'png', id: 'ui.panel' },
     source('structures', 'kiln_hall', 'glb', 'structure.kiln'),
+    source('vfx', 'aurora_pulse', 'glb', 'fx.pulse'),
     source('sounds', 'leaf_steps', 'wav', 'sfx.steps'),
     source('sounds', 'wind_tunnel', 'wav', 'sfx.wind'),
   ];
@@ -134,7 +135,10 @@ const configuration = (sources: ReturnType<typeof copySources>) => ({
         format: 'ashfox-package',
         version: 1,
         entries: [],
-        modules: [{ subpath: './quay', path: 'quay.ashfox' }],
+        modules: ['quay', 'hits', 'layers'].map((id) => ({
+          subpath: './' + id,
+          path: id + '.ashfox',
+        })),
         dependencies: [],
       },
     },
@@ -166,6 +170,7 @@ const configuration = (sources: ReturnType<typeof copySources>) => ({
   })),
   packs: ['wav', 'ogg'].map((audio) => ({
     name: `wire_${audio}`,
+    ...(audio === 'wav' ? { impacts: 'quay/hits' } : {}),
     format: 'game_assets',
     directory: `dist/${audio}`,
     archive: false,
@@ -184,11 +189,53 @@ export const compiledManifests = async (): Promise<readonly ManifestCase[]> => {
     const module = 'assets/module/quay/quay.ashfox';
     fs.cpSync(path.join(REPO, 'docs/showcase', module), path.join(root, module));
     const sources = copySources(root);
+    const write = (name: string, body: string) =>
+      fs.writeFileSync(
+        path.join(root, 'assets/module/quay', name + '.ashfox'),
+        `ashfox 1 module ${name} { ${body} }`,
+      );
+    const layer =
+      'export layer tap { sound = "sfx.steps"; category = Impact; gain = 1; pitch = -10cents; concurrency = 2; }';
+    write('layers', layer);
+    const hits = `import "./layers.ashfox" as fx;
+      budget { impact = 2; }
+      response mute { sounds = silent; }
+      response hit { sounds = [fx.tap]; effect = "fx.pulse"; hitstop_ticks = 2; flash = ((1,0.5,0),50,2); shake = (0.2,3); }
+      impact blade { surface = stone; speeds_mps = [(0..4,mute,hit)]; }
+      impact blade { surface = wood; speeds_mps = [(0..4,hit,mute)]; }`;
     const config = path.join(root, '.ashfoxworkspace');
     fs.writeFileSync(config, JSON.stringify(configuration(sources)));
-    const bundle = await compileNodeBundle(readSnapshot(config), 'game-wire-test', undefined, {
-      noCache: true,
-    });
+    const build = () => compileNodeBundle(readSnapshot(config), 'game-wire-test');
+    for (const [before, after, error] of [
+      ['0..4', '0..2,mute,mute),(3..4', /contiguous/],
+      ['0..4', '0..0', /increasing/],
+      ['0..4', '0..4s', /plain/],
+      ['fx.pulse', 'sfx.steps', /effect/],
+      ['impact = 2', 'impact = 1', /budget/],
+      ['impact = 2', 'impact = 25', /budget/],
+      ['[fx.tap]', '[]', /silence/],
+      ['surface = wood', 'surface = stone', /Duplicate/],
+      ['surface = wood', 'surface = wood; socket = (bed,foreign)', /Foreign rig socket/],
+    ] as const) {
+      write('hits', hits.replace(before, after));
+      await assert.rejects(build(), error);
+    }
+    write('hits', hits);
+    const bundle = await build();
+    write('layers', layer.replace('gain = 1', 'gain = 0.5'));
+    const changed = await build();
+    const original = new Map(bundle.artifacts.map((a) => [a.path, a.bytes]));
+    assert.deepEqual(
+      changed.artifacts
+        .filter(
+          (a) =>
+            a.path.startsWith('assets/wire_') &&
+            !Buffer.from(a.bytes).equals(original.get(a.path)!),
+        )
+        .map((a) => a.path)
+        .sort(),
+      ['impacts', 'manifest'].map((id) => 'assets/wire_wav/game-assets/' + id + '.json'),
+    );
     return ['wav', 'ogg'].map((audio) => {
       const file = bundle.artifacts.find(
         (a) => a.path === `assets/wire_${audio}/game-assets/manifest.json`,

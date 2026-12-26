@@ -37,3 +37,44 @@
 `emitter` 내부(`time`은 방출 구간: `count`개 중 `i`번째 파티클은 `start..end`를 균등 분할한 `i`번째 구간에서 시드 지터로 태어나 구간 전체에 걸쳐 연속 방출되며, `start..start`는 단일 버스트. 구간은 `0..duration` 안에 있어야 하며 벗어나면 빌드가 거부. 각 파티클은 작성한 `life`를 그대로 살고 `size_over_life`/`color_over_life`도 그 수명을 따름: `loop = once`에서는 클립 끝을 넘는 수명이 끝에서 잘리고, `loop = loop`에서는 넘친 부분이 `t = 0`으로 이어져 이음매가 끊이지 않음(반복 이미터의 최대 `life`는 `duration` 이하). `size_over_life`는 선형 스케일 트랙으로 `.glb`에 그대로 보존): `time = <start>..<end>;`, `seed`, `count`, `shape` (`point`, `cone(angle, radius)`, `sphere(radius)`, `ring(radius[, inner])`, `box(x, y, z)`, `arc(sweep, radius)`; 각도는 `deg`, 길이는 `u`를 쓰며 생략한 인수는 이름만 쓴 형태와 같은 기본값을 씁니다), `particle = voxel_cube | shard | puff | cross_card;`, `speed = min..max;`, `life = min..max;`, `gravity`, `drag`, `turbulence = curl(freq, amp);`, `vortex { axis; at; strength; radial_pull; }`, `ground { at; bounce; friction; }`, `size_over_life`, `color_over_life`, `velocity_stretch`, `spin_speed`, `blend = additive | blend;`.
 
 작성 워크플로·플립북 캡처·전달 규칙은 [스타일라이즈드 VFX 제작과 검토](../guides/vfx.md)를 참고하세요.
+
+## 충돌 반응
+
+`game_assets` 팩에 `"impacts": "combat/hits"`를 지정하면 `combat` 패키지에 선언한
+`./hits` 모듈을 사용합니다. 같은 팩의 `assets`에 `sfx.tap`을 사운드 ID로,
+`fx.spark`를 VFX ID로 연결합니다. 무기와 표면 키는 호스트가 전달합니다.
+
+```ashfox impacts
+ashfox 1 module hits {
+  budget { impact = 4; }
+  layer tap {
+    sound = "sfx.tap"; category = Impact; gain = 0.6; pitch = -10cents;
+    cooldown_ticks = 2; priority = 1; concurrency = 2;
+  }
+  response quiet { sounds = silent; }
+  response knock { sounds = [tap]; }
+  response spark {
+    sounds = [tap]; effect = "fx.spark"; hitstop_ticks = 2;
+    flash = ((1, 0.6, 0.2), 50, 2); shake = (0.2, 3);
+  }
+  impact blade { surface = stone; speeds_mps = [(0..2, quiet, knock), (2..6, knock, spark)]; }
+  impact blade { surface = wood; speeds_mps = [(0..6, quiet, knock)]; }
+}
+```
+
+각 튜플에는 속도 구간(m/s)과 양 끝의 반응을 적습니다. 이웃한 구간은 같은 속도와
+반응에서 만나야 합니다. 범위를 벗어나면 가장 가까운 끝점의 값을 사용합니다.
+게인은 선형으로 섞고 이펙트, 섬광(선형 RGB, 루멘, 틱), 히트스톱, 흔들림(진폭, 틱)은
+더 가까운 끝점에서 가져옵니다. 거리가 같으면 높은 속도를 선택합니다.
+예를 들어 칼이 4 m/s로 돌에 부딪히면 불꽃이 튀지만 나무에서는 불꽃이 튀지 않습니다.
+
+의도적으로 소리를 내지 않으려면 `silent`를 씁니다. 레이어는 재생 순서대로 나열하고
+범주별로(`sfx`, `impact`, `foley`, `ui`, `ambience`) 양 끝의 레이어를 함께 재생할 수
+있도록 예산을 정합니다. 레이어에 `variant = "name";`을 쓰면 해당 변형으로 고정하고
+생략하면 시드에 따라 선택합니다. 다른 모듈에서 내보낸 레이어나 반응은 모듈을
+가져온 뒤 `alias.name`으로 참조합니다. 행에 `socket = ("model.hero", "tip");`을
+쓰면 팩을 만들 때 해당 모델에 소켓이 있는지 검사합니다. 부착 위치는 이벤트가 전달합니다.
+
+Three.js에서는 `await runtime.loadImpacts()`로 표를 읽습니다. Bevy에서는 팩의
+`manifest.json` 경로로 `ImpactMatrix`를 요청합니다. 카탈로그만 읽을 때는 표와
+참조된 미디어를 불러오지 않습니다.

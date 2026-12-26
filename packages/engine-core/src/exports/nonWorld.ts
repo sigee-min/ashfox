@@ -14,6 +14,8 @@ import { prepareAssetModules } from '../compiler/directory/models';
 import type { DirectoryEntry, FilesByPath } from '../compiler/directory/units';
 import { inspectNativeSource } from '../project/directory/source';
 
+export { compileImpactModule } from '../compiler/directory/impact';
+export { readImpactMatrix } from '../../../library/sdk/spec/impact';
 export { compileFailure } from '../compiler/directory/workspace';
 export type { PreparedVfxEntry } from '../compiler/directory/compile';
 export { exportPreparedVfx } from '../export/directoryCore';
