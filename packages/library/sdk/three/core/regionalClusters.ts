@@ -6,6 +6,7 @@ import type { RegionalRelief } from './regionalRelief';
 import type { PropTextures } from './regionalTextures';
 import { bindCluster, type ClusterTables } from './regionalClusterProgram';
 import { RegionalPoses, regionalPoses } from './post/motion';
+import { casterRuns, pointSources, type CasterCut } from './regionalCasters';
 import { threeAdapter } from './adapter';
 
 interface ClusterSurface {
@@ -14,6 +15,7 @@ interface ClusterSurface {
 }
 export interface RegionalArchetypePart {
   surface?: ClusterSurface;
+  cuts?: readonly CasterCut[];
   readonly joint?: { driver: THREE.Object3D; local: THREE.Matrix4 };
   readonly geometry: THREE.BufferGeometry;
   /** Replaced by the bound material when the part is first drawn. */
@@ -86,6 +88,7 @@ const addPoints = (part: RegionalArchetypePart, points: number[]) => {
 };
 
 interface Span {
+  source?: string;
   first: number;
   end: number;
   bounds: THREE.Box3;
@@ -93,6 +96,36 @@ interface Span {
 }
 interface Pose extends Pick<ClusterSource, 'model' | 'part'> {
   offset: number;
+}
+
+function addSpans(
+  rows: number[],
+  spans: Span[],
+  part: RegionalArchetypePart,
+  box: THREE.Box3,
+  spot: THREE.Matrix4,
+  offset: number,
+  first: number,
+) {
+  const bounds = box.clone().applyMatrix4(spot);
+  for (const run of casterRuns(part.geometry, part.cuts, spot)) {
+    const begin = rows.length / 4;
+    for (let at = first + run.first; at < first + run.end; at += REGIONAL_CLUSTER_INDICES) {
+      rows.push(
+        at,
+        Math.min(first + run.end - at, REGIONAL_CLUSTER_INDICES),
+        offset / 4,
+        part.joint ? offset / 16 : -1,
+      );
+    }
+    spans.push({
+      first: begin,
+      near: true,
+      end: rows.length / 4,
+      bounds,
+      source: run.source,
+    });
+  }
 }
 
 const buffers = (sources: ClusterSource[]) => {
@@ -116,7 +149,6 @@ const buffers = (sources: ClusterSource[]) => {
     const first = indices.length;
     for (let i = 0; i < index!.count; i++) indices.push(base + index!.getX(i));
     for (const spot of spots) {
-      const begin = rows.length / 4;
       const offset = part.joint ? nextJoint++ * 16 : poses.length;
       matrix.multiplyMatrices(spot, part.matrix);
       matrix.toArray(poses, offset);
@@ -125,20 +157,7 @@ const buffers = (sources: ClusterSource[]) => {
         parts.push({ offset, model, part });
         moving.set(spot, parts);
       }
-      for (let at = first; at < indices.length; at += REGIONAL_CLUSTER_INDICES) {
-        rows.push(
-          at,
-          Math.min(indices.length - at, REGIONAL_CLUSTER_INDICES),
-          offset / 4,
-          part.joint ? offset / 16 : -1,
-        );
-      }
-      spans.push({
-        first: begin,
-        near: true,
-        end: rows.length / 4,
-        bounds: model.bounds.clone().applyMatrix4(spot),
-      });
+      addSpans(rows, spans, part, model.bounds, spot, offset, first);
     }
   }
   const count = rows.length / 4;
@@ -179,6 +198,7 @@ const caster = (material: THREE.Material | undefined) => {
 };
 
 interface ClusterView {
+  source?: string;
   texture: THREE.DataTexture;
   matrix: THREE.Matrix4;
   count: number;
@@ -282,16 +302,19 @@ export class ClusterDraw {
     }
     view.used = true;
     const visible = (this.data.tables.visible.value = view.texture);
-    if (view.count >= 0 && view.matrix.equals(matrix)) {
+    const source = pointSources.get(camera);
+    if (view.count >= 0 && view.source === source && view.matrix.equals(matrix)) {
       mesh.geometry.instanceCount = view.count;
       return;
     }
+    view.source = source;
     view.matrix.copy(matrix);
     frustum.setFromProjectionMatrix(matrix, camera.coordinateSystem, camera.reversedDepth);
     const data = visible.image.data!;
     let count = 0,
       changed = false;
-    for (const { first, end, bounds, near: reached } of this.data.spans) {
+    for (const { first, end, bounds, near: reached, source: owner } of this.data.spans) {
+      if (owner && owner === source) continue;
       if (near !== reached) continue;
       if (!frustum.intersectsBox(bounds)) continue;
       for (let i = first; i < end; i++) {

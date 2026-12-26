@@ -84,7 +84,7 @@ const testWeatherFixGpu = async (): Promise<void> => {
           const scene = new THREE.Scene();
           const rt = createAshfoxRuntime({ scene, renderer, fetchFn });
           // The atmosphere comes after the buildings stand, as a still of a world does it.
-          const world = await mount(rt, { camera: cam, quality: 'high', enableAtmosphere: false });
+          const world = await mount(rt, { camera: cam, quality: 'high', enableAtmosphere: false, lighting: {maxLights:2, shadowLights:2} });
           const hall = hallBox(world.root), mid = hall.getCenter(new THREE.Vector3()), top = hall.max.y;
           cam.position.set(mid.x + 10, top + 4, mid.z + 10); cam.lookAt(mid.x, top, mid.z);
           await world.streamAround(cam);
@@ -106,6 +106,35 @@ const testWeatherFixGpu = async (): Promise<void> => {
           const glass: THREE.Mesh[] = [];
           world.root.traverse((o) => { if (/_(pane|backing_)/.test(((o as THREE.Mesh).material as THREE.Material | undefined)?.name ?? '')) glass.push(o as THREE.Mesh); });
           ok(glass.length >= 2 && glass.every((m) => !m.castShadow), 'neither pane nor backing casts: ' + glass.map((m) => +m.castShadow));
+          // Two halls share a pendant batch. The porch sees both complete pendants.
+          // The indoor source sees the other copy and its own hood, without the cage or flames.
+          renderer.shadowMap.enabled = true;
+          world.setTimeStage('night');
+          cam.position.set(mid.x, hall.min.y + 6, mid.z); cam.lookAt(mid.x, hall.min.y, mid.z - 2);
+          await world.streamAround(cam);
+          const pendants = world.root.getObjectByName('library/std/asset/furniture/pendant.ashfox')!.children;
+          const casts = new Map<string, Set<string>>();
+          const pose = new THREE.Matrix4(), direct = renderer.renderBufferDirect;
+          renderer.renderBufferDirect = function(camera, scene, geometry, material, object, group) {
+            if (material.isMeshDistanceMaterial && pendants.some(m => m.geometry === geometry)) {
+              const { start, count } = geometry.drawRange;
+              for (let i = 0; i < (object.count ?? 1); i++) {
+                pose.identity();
+                if (object.isInstancedMesh) object.getMatrixAt(i, pose);
+                const origin = pose.premultiply(object.matrixWorld).elements;
+                const copy = [camera.position.toArray(), Math.floor(origin[12]), Math.floor(origin[14])].join('/');
+                if (!casts.has(copy)) casts.set(copy, new Set());
+                for (let j = start; j < Math.min(geometry.index.count, start + count); j++)
+                  casts.get(copy).add(geometry.id + '/' + j);
+              }
+            }
+            direct.call(this, camera, scene, geometry, material, object, group);
+          };
+          for (let i = 0; i < 8; i++) { world.update(0.1, cam); renderSum(scene, cam); }
+          renderer.renderBufferDirect = direct;
+          renderer.shadowMap.enabled = false;
+          // 366 housing indices and two 36-index flames. Only one pair loses 96 cage indices and both flames.
+          eq([...casts.values()].map(s => s.size).sort().join(','), '270,438,438,438', 'pendant shadow coverage');
           // The same distant pane sees changing daylight and a warm, subdued lamp at night.
           cam.position.set(mid.x, top, mid.z + 114); await world.streamAround(cam);
           const pane = glass.find(m => m.material.name.endsWith('_backing_gallery')) as THREE.InstancedMesh;

@@ -329,6 +329,7 @@ function createCasterPass() {
     view: THREE.Camera,
   ): () => void {
     const { material, children, frustumCulled, onBeforeRender, onAfterRender } = mesh;
+    const original = mesh.geometry.drawRange;
     const sources = Array.isArray(material) ? material : [material];
     const depths = sources.map((m) => {
       if (!m.visible) return hidden;
@@ -350,9 +351,11 @@ function createCasterPass() {
       Reflect.apply(mesh.onBeforeShadow, mesh, [r, mesh, view, c, g, m, group]);
     };
     mesh.onAfterRender = (r, _s, c, g, m, group) => {
+      g.drawRange = original;
       Reflect.apply(mesh.onAfterShadow, mesh, [r, mesh, view, c, g, m, group]);
     };
     return () => {
+      mesh.geometry.drawRange = original;
       mesh.material = material;
       mesh.children = children;
       mesh.frustumCulled = frustumCulled;

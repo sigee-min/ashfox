@@ -6,6 +6,7 @@ import {
 } from '../../spec/pointShadows';
 import { threeAdapter, type ThreePointShadowCaster } from './adapter';
 import { resolveTargetFramebuffer, withRenderPassState } from './depthSurface/index';
+import { appendPointCaster, pointSources } from './regionalCasters';
 import { createPointCasterIndex, isPointCaster } from './shadowCasters';
 
 interface MutablePointShadowLight {
@@ -600,10 +601,11 @@ export function createWorldPointShadows(budget: number) {
       const faceBit = 1 << job.face;
       staticCasters.length = 0;
       dynamicCasters.length = 0;
+      const source = pointSources.get(light.shadow.camera);
       for (const entry of casters) {
         if (!(pointShadowFaceMask(shape, entry.bounds) & faceBit)) continue;
-        if (entry.dynamic) dynamicCasters.push(entry.caster);
-        else staticCasters.push(entry.caster);
+        if (entry.dynamic) appendPointCaster(dynamicCasters, entry.caster, source);
+        else appendPointCaster(staticCasters, entry.caster, source);
       }
       if (job.staticDirty) {
         faceRenderer.renderStaticFace(renderer, light, job.face, staticCasters, camera);
