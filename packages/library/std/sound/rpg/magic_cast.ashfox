@@ -60,7 +60,8 @@ module magic_cast {
     stereo_width = 0.82;
     highpass = 520hz;
     lowpass = 11500hz;
-    gain { env = ad; attack = 0ms; peak = 0.76; curve = exp; }
+    eq { mid = (3600hz, -8db, 1.5); }
+    gain { env = ad; attack = 0ms; peak = 1.12; curve = exp; }
   }
 
   export voice frost_shatter : material {

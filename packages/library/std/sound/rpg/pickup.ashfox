@@ -49,6 +49,7 @@ module pickup {
     crispness = 0.9;
     stereo_width = 0.64;
     highpass = 280hz;
+    eq { mid = (3600hz, -8db, 1.5); }
     gain { env = adsr; attack = 0ms; decay = 95ms; sustain = 0.5; release = 85ms; peak = 0.94; }
   }
 

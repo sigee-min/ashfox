@@ -33,6 +33,7 @@ module zombie {
     crispness = 0.92;
     stereo_width = 0.36;
     highpass = 140hz;
+    lowpass = 2300hz;
     drive : grit { amount = 1.8; }
     gain { env = ad; attack = 0ms; peak = 0.94; curve = exp; }
   }

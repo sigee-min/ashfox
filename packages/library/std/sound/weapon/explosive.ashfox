@@ -46,6 +46,7 @@ module explosive {
     stereo_width = 0.88;
     highpass = 320hz;
     lowpass = 11200hz;
+    eq { mid = (3600hz, -8db, 1.5); }
     gain { env = ad; attack = 0ms; peak = 0.86; curve = exp; }
   }
 

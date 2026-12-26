@@ -46,7 +46,8 @@ module hit {
     stereo_width = 0.7;
     highpass = 420hz;
     lowpass = 10800hz;
-    gain { env = ad; attack = 0ms; peak = 0.78; curve = exp; }
+    eq { mid = (3600hz, -8db, 1.5); }
+    gain { env = ad; attack = 0ms; peak = 1.2; curve = exp; }
   }
 
   export seq shield_impact {
