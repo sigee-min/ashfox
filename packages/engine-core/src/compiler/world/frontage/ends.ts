@@ -20,7 +20,7 @@ import {
 } from './grid';
 import type { SolvedLot, TakenLot } from './lots';
 import type { Network, Street } from './network';
-import { shoreDistance, tooNear } from './router';
+import { tooNear } from './router';
 import type { Bounds2, Cell2, FrontageInput, StreetSquare, WalkCell } from './types';
 
 const overlaps = (a: Bounds2, b: Bounds2): boolean =>
@@ -306,7 +306,7 @@ const pieceCounter = ({ grid }: FrontageInput) => {
  */
 const needed = (input: FrontageInput, net: Network, lots: readonly TakenLot[]): Network => {
   const pieces = pieceCounter(input);
-  const shore = shoreDistance(input.grid);
+  const { shore } = net;
   let kept = net;
   let count = pieces(kept);
   const take = (s: Street, left: readonly Street[]): boolean => {
@@ -343,6 +343,6 @@ export const endStreets = (
 ): { net: Network; squares: StreetSquare[] } => {
   const walked = lots.filter((lot): lot is TakenLot => lot.support !== 'water');
   const cutNet = needed(input, net, walked);
-  const shore = shoreDistance(input.grid);
+  const { shore } = net;
   return { net: cutNet, squares: squaresOf(input, built, shore, cutNet, lots, held) };
 };

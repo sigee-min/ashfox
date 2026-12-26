@@ -86,6 +86,7 @@ export interface Demand {
   readonly depth: number;
 }
 export interface Network {
+  readonly shore: Int32Array;
   readonly plazas: readonly PlacedPlaza[];
   readonly streets: readonly Street[];
   readonly mainId: string | null;
@@ -258,9 +259,7 @@ const keep = (
     pieces,
     open,
   });
-  ctx.ws.pubState.forEach((state, i) => {
-    if (state !== 0) ctx.claims.held[i] = 1;
-  });
+  for (const i of ctx.ws.opened) ctx.claims.held[i] = 1;
   ctx.claims = { ...ctx.claims };
   const opened = ctx.places.open(ctx.claims, line, street, id);
   ctx.grown.push({ key, opened });
@@ -289,8 +288,8 @@ const endsAt = (ctx: Ctx, id: string): readonly WalkCell[] => {
 
 /** Where a stretch may start: along the streets one house front apart, and at the plazas. */
 const stations = (ctx: Ctx, street: StreetClass): WalkCell[] => {
-  const out = new Map<string, WalkCell>();
-  const add = (cell: WalkCell) => out.set(`${cell.x},${cell.z}`, cell);
+  const out = new Map<number, WalkCell>();
+  const add = (cell: WalkCell) => out.set(gridIndex(ctx.ws.grid, cell.x, cell.z), cell);
   for (const s of ctx.streets) {
     const step = Math.max(ctx.demand.front, s.width);
     for (let i = 0; i < s.line.length; i += step) add(s.line[i]!);
@@ -729,7 +728,7 @@ export interface Builder {
   /** Takes the last grown stretch back for good; false when there is none left to take. */
   readonly retreat: () => boolean;
   /** Joins the zone's share of dead ends to other streets; returns how to undo it. */
-  readonly close: () => () => void;
+  readonly close: () => (() => void) | undefined;
 }
 
 /** Builds the declared network of a zone; `clear` are the cells kept between parallel streets. */
@@ -748,9 +747,8 @@ export const solveNetwork = (
   // The main path is the highest rank; `paths` is in ID order, which breaks ties.
   const byRank = paths.slice().sort((a, b) => RANK_ORDER[a.rank] - RANK_ORDER[b.rank]);
   const main = byRank[0];
-  const width = Math.max(1, ...paths.map((p) => p.street.width));
   const cover = coverAt(input.zone.cover, 0);
-  const houses = housesOf(input.placements ?? [], width, input.walkWidth ?? 0, cover);
+  const houses = housesOf(input.placements ?? [], reqW, input.walkWidth ?? 0, cover);
   // Streets side by side keep their bands and setbacks, and room for a house if any is asked.
   const sides = Math.max(0, ...paths.map((p) => sideOf(p.street) + p.street.setback[0]));
   const spacing = 2 * sides + (demand.length > 0 ? demand.depth : 0);
@@ -818,9 +816,10 @@ export const solveNetwork = (
     restamp(ctx);
     return true;
   };
-  const close = (): (() => void) => {
+  const close: Builder['close'] = () => {
     const before = ctx.streets.length;
     closeLoops(ctx);
+    if (ctx.streets.length === before) return undefined;
     return () => {
       ctx.streets.length = before;
       ctx.grown.length = before;
@@ -828,6 +827,7 @@ export const solveNetwork = (
     };
   };
   const network = (): Network => ({
+    shore: terrain.shore,
     plazas: placed,
     streets: ctx.streets.slice(),
     mainId: main?.id ?? null,

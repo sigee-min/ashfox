@@ -30,7 +30,6 @@ import {
   stableId,
   turnedPart,
 } from './grid';
-import { shoreDistance } from './router';
 import type { HeldWalks } from '../access';
 import type { Assembly } from './assemble';
 import { walkDoors, type PlacedDoor, type Walked, type WalkSite, type WalkMemo } from './doors';
@@ -524,12 +523,12 @@ const buildBase = (
 
 /** Every way off the street and plaza cells, nearest the root first. */
 const slotsOf = (
-  cells: readonly PublicCell[],
+  grid: UsableGrid,
+  { publicCells: cells, publicMap }: Assembly,
   net: Network,
   classOf: (owner: string) => StreetClass | undefined,
 ): Slot[] => {
   const out: Slot[] = [];
-  const taken = new Set(cells.map((cell) => `${cell.x},${cell.z}`));
   for (const anchor of cells) {
     if (anchor.surface !== 'street' && anchor.surface !== 'plaza') continue;
     const { x, z } = anchor;
@@ -540,8 +539,12 @@ const slotsOf = (
     const rule =
       plaza && street ? { ...street, curb: 0, shoulder: 0, sidewalk: 0, verge: 0 } : street;
     // A way off the street does not lead along it.
-    for (const dir of CARDINALS)
-      if (!taken.has(`${x + dir.dx},${z + dir.dz}`)) out.push({ anchor, owner, dir, street: rule });
+    for (const dir of CARDINALS) {
+      const nx = x + dir.dx,
+        nz = z + dir.dz;
+      if (!inGrid(grid, nx, nz) || !publicMap.has(gridIndex(grid, nx, nz)))
+        out.push({ anchor, owner, dir, street: rule });
+    }
   }
   return out;
 };
@@ -668,15 +671,19 @@ const onBank =
  * The slots a request may take: afloat, those on the water; else those of the street or square it
  * names, on the bank it names, or all.
  */
-const slotsAsked = ({ g, publicMap }: LotCtx, { rootCell }: Assembly, slots: readonly Slot[]) => {
+const slotsAsked = (
+  { g, publicMap }: LotCtx,
+  { rootCell }: Assembly,
+  slots: readonly Slot[],
+  shore: Int32Array,
+) => {
   let sea: Slot[] | undefined; // the water slots, one list for every water request
-  let shore: Int32Array | undefined;
   return ({ support, front, side }: LotRequest): readonly Slot[] => {
     if (support === 'water') return (sea ??= waterSlots(g, rootCell, BANK_REACH));
     if (front === undefined) return slots;
     const named = slots.filter((s) => s.owner === front);
     if (!side) return named;
-    return named.filter(onBank(g, (shore ??= shoreDistance(g)), publicMap, side));
+    return named.filter(onBank(g, shore, publicMap, side));
   };
 };
 
@@ -828,8 +835,8 @@ export const solveLots = (
   const failed = new Map();
   const ctx: LotCtx = { g: input.grid, occ, maxCutFill, walks, publicMap, failed, doorLog };
   const classes = new Map(net.streets.map((s) => [s.pathId, s.street]));
-  const slots = slotsOf(built.publicCells, net, (owner) => classes.get(owner));
-  const slotsFor = slotsAsked(ctx, built, slots);
+  const slots = slotsOf(input.grid, built, net, (owner) => classes.get(owner));
+  const slotsFor = slotsAsked(ctx, built, slots, net.shore);
   const onWritten = writtenBy(net);
   const first = new Map<string, readonly SolvedLot[]>();
   for (const req of requests) {

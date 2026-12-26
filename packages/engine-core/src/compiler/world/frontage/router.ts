@@ -145,13 +145,12 @@ const distanceFrom = (grid: UsableGrid, marked: Uint8Array): Int32Array => {
   }
   return out;
 };
-export const shoreDistance = (grid: UsableGrid): Int32Array => distanceFrom(grid, grid.water);
 /** Cells of a run before it may turn an eighth: an eighth of a circle of radius `bend`. */
 const turnRun = (bend: number): number => Math.max(1, Math.ceil((bend * Math.PI) / 4));
 
 /** Plazas and reserved lots change usability, never the water or heights of this zone. */
 export const routeTerrain = (grid: UsableGrid) => ({
-  shore: shoreDistance(grid),
+  shore: distanceFrom(grid, grid.water),
   lowest: new Int32Array(grid.water.length).map((_, i) => {
     const { x, z } = cellAt(grid, i);
     const deck = grid.water[i] !== 0 ? grid.waterLevelTicks[i]! + 1 : -BRIDGE_LIMIT;

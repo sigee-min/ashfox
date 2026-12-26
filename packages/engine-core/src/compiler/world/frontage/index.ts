@@ -301,9 +301,11 @@ export const solveFrontage = (input: FrontageInput): FrontageResult => {
   let solved = growUntilPlaced(input, builder, doorLog);
   if (!solved.ok) return solved;
   const undo = builder.close();
-  const closed = solveOnce(input, builder, doorLog);
-  if (closed.ok) solved = closed;
-  else undo();
+  if (undo) {
+    const closed = solveOnce(input, builder, doorLog);
+    if (closed.ok) solved = closed;
+    else undo();
+  }
   const { built, lots: taken, held, extended } = solved;
   const { net, squares } = endStreets(input, built, builder.network(), taken, held);
   const full = assemble(input, net, squares, net.streets);
