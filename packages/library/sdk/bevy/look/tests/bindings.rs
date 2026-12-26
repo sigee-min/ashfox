@@ -90,6 +90,9 @@ fn plan_math_stages_zero_vs_missing_and_invalid() {
         (0..6).all(|i| (both[i / 3][i % 3] / fine[i % 3] - 1.0).abs() < 0.005),
         "{both:?}"
     );
+    let dark = pr("w", sub("[0.36,0.4,0.46]|[0,0,0]").as_bytes(), Some(Night)).unwrap();
+    assert_eq!(dark.sky_reflection, [[0.; 3]; 2]);
+    assert!(t.sky_reflection.iter().flatten().all(|v| *v > 0.));
     let (dn, gp) = (
         GradePlan::default(),
         pr("w", sub(GR).as_bytes(), Some(Noon)).unwrap().grade,

@@ -393,18 +393,13 @@ fn ashfoxSolarDirectTrans(heightM: f32, sunDirY: f32, mieHalo: f32, sunSamples: 
 // everything that depends on the angle to the sun and are evaluated for each pixel.
 // Always finite for sun elevations from -10 deg to 90 deg and monotonic in sun elevation.
 
-// Columns: Rayleigh, Mie, and what takes no phase (multiple scattering and the night floor).
+// Columns: Rayleigh, Mie, and what takes no phase (multiple scattering and night radiance).
 fn ashfoxSkyTerms(elevationY: f32, sunDirY: f32, sunColor: vec3<f32>, zenithTint: vec3<f32>, horizonTint: vec3<f32>, mieHalo: f32, viewSamples: i32, sunSamples: i32) -> mat3x3<f32> {
   var mu: f32 = clamp(elevationY, 0.001, 1.0);
   var nightScale: f32 = 1.0 - smoothstep(-0.18, 0.06, sunDirY);
-  var nightFloor: vec3<f32> = vec3<f32>(0.0);
-  if (nightScale > 0.0) {
-    var nightBase: vec3<f32> = mix(vec3<f32>(0.0025, 0.0045, 0.0120), vec3<f32>(0.0008, 0.0016, 0.0055), 1.0 - exp(-mu * 2.8));
-    var nightGrad: vec3<f32> = mix(horizonTint, zenithTint, 1.0 - exp(-mu * 3.4));
-    nightFloor = (nightBase + nightGrad * 0.006) * nightScale;
-  }
+  var nightRadiance: vec3<f32> = mix(horizonTint, zenithTint, 1.0 - exp(-mu * 3.4)) * nightScale;
   if (ashfoxSolarDiskVis(60000.0, sunDirY) <= 0.0001) {
-    return mat3x3<f32>(vec3<f32>(0.0), vec3<f32>(0.0), nightFloor);
+    return mat3x3<f32>(vec3<f32>(0.0), vec3<f32>(0.0), nightRadiance);
   }
   var r0: f32 = ASHFOX_ATMO_PLANET_R_KM + 0.2;
   var tMax: f32 = ashfoxAtmoRayDist(r0, mu, ASHFOX_ATMO_TOP_R_KM);
@@ -470,7 +465,7 @@ fn ashfoxSkyTerms(elevationY: f32, sunDirY: f32, sunColor: vec3<f32>, zenithTint
   var trZ: vec3<f32> = exp(-min(betaR * odZ.x * 0.3 + vec3<f32>(betaMExt * odZ.y * 0.3), vec3<f32>(40.0)));
   var msTerm: vec3<f32> = (vec3<f32>(1.0) - exp(-min(betaR * odView.x, vec3<f32>(40.0))))
     * (betaR / 0.0331) * trZ * (sunLuma * (18.0 * 0.0596831 * 0.9 * 0.65) * msGate);
-  return mat3x3<f32>(rTerm, mTerm, msTerm + nightFloor);
+  return mat3x3<f32>(rTerm, mTerm, msTerm + nightRadiance);
 }
 
 fn ashfoxSkyFromTerms(dir: vec3<f32>, sunDir: vec3<f32>, sunColor: vec3<f32>, alpenglow: f32, terms: mat3x3<f32>) -> vec3<f32> {

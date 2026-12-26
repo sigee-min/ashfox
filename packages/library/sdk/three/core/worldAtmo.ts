@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { ART_DIRECTION_STAGES } from '../../spec/artDirection';
 import { WORLD_ATMO_TUNING, type AtmoTuningSpec } from '../../spec/atmo';
 import { LOOK_QUALITY_TIERS, type LookQualitySpec, type LookQualityTier } from '../../spec/look';
 import { WORLD_WATER_TUNING, type WaterTuningSpec } from '../../spec/water';
@@ -1083,6 +1084,18 @@ const updateStageHemiAndSun = (
       p.sun.daylight * tuning.hemiGroundDayMix,
     )
     .lerp(nightBounceFill, p.nightness * tuning.nightHemiBounceMix);
+  if (p.nightWeight > 0) {
+    const night = ART_DIRECTION_STAGES.night;
+    const sky = skyBounceColor.clone();
+    const ground = new THREE.Color(...night.groundIrradiance);
+    setSrgbBytes(fillColor, resolved.groundBounceRgb);
+    ground
+      .multiply(fillColor)
+      .multiplyScalar(1 / colorLuma(new THREE.Color(...night.skyIrradiance)));
+    normalizeByLuma(sky);
+    hemi.color.lerp(sky, p.nightWeight);
+    hemi.groundColor.lerp(ground, p.nightWeight);
+  }
   hemi.intensity = p.hemiIntensity;
   lamps.uAshfoxRoomSky.value.copy(hemi.color).multiplyScalar(hemi.intensity);
 };
@@ -1374,7 +1387,7 @@ const resolveStageLook = (
   const tintedSun = new THREE.Color(p.sun.sunHex);
   if (p.nightness > tuning.nightKeyTintThreshold)
     tintedSun.lerp(nightSkyFill, p.nightness * tuning.nightKeyTintMix);
-  // The key light and the sky take this one colour.
+  // The sky integrates the solar spectrum even while the moon lights surfaces.
   normalizeByLuma(tintedSun, p.sun.daylight);
   const sky: SkyLutInputs = {
     uSunDir: uVal(new THREE.Vector3(...p.sun.sunDir).normalize()),
@@ -1384,6 +1397,26 @@ const resolveStageLook = (
     uMieHalo: uVal(resolved.mieHalo),
     uAlpenglow: uVal(resolved.alpenglow),
   };
+  if (p.nightWeight > 0) {
+    const night = ART_DIRECTION_STAGES.night;
+    const bounce = new THREE.Color(...resolved.skyBounceRgb).multiplyScalar(
+      1 / tuning.refSkyBounceLuma,
+    );
+    sky.uZenith.value.lerp(
+      new THREE.Color(...night.skyZenithRadiance).multiply(bounce),
+      p.nightWeight,
+    );
+    sky.uHorizon.value.lerp(
+      new THREE.Color(...night.skyHorizonRadiance).multiply(bounce),
+      p.nightWeight,
+    );
+    if (resolved.sunElevationDeg < 0) {
+      tintedSun
+        .setRGB(...resolved.sunKeyRgb)
+        .multiply(new THREE.Color(...night.directSpectralRatio));
+      normalizeByLuma(tintedSun);
+    }
+  }
   return { meta, resolved, metaProfile, p, tintedSun, sky, weatherMult };
 };
 
@@ -1510,6 +1543,7 @@ export function createAshfoxWorldAtmosphere(
   const sunDir = new THREE.Vector3(0, 1, 0);
   const lightDir = new THREE.Vector3(0, 1, 0);
   const sunColor = new THREE.Color('#fff5e4');
+  const waterKey = new THREE.Color();
   const skyIrradiance = new THREE.Color('#91b9e4');
   const waterSkyColor = new THREE.Color(tuning.fallbackSkyColor);
   const waterHorizonColor = new THREE.Color(tuning.fallbackHorizonColor);
@@ -1557,7 +1591,7 @@ export function createAshfoxWorldAtmosphere(
     sunVis.updateFromAtmosphere(
       csm,
       cascades.getDirtyMask(),
-      sunDir,
+      lightDir,
       sunColor,
       sunIntensity,
       buildCloudInput(skyU, cloudVolumeUniforms, skyFrame.cam, windScale, sunVis),
@@ -1734,7 +1768,9 @@ export function createAshfoxWorldAtmosphere(
       cascades.invalidate();
     }
     if (sunLight) ensureUnshadowedSun();
-    scaleWaterSky(waterSkyColor, waterHorizonColor, skyIrradiance, skyU, p.horizonDaylight);
+    const waterScale = p.horizonDaylight + (1 - p.horizonDaylight) * p.nightWeight;
+    scaleWaterSky(waterSkyColor, waterHorizonColor, skyIrradiance, skyU, waterScale);
+    waterKey.copy(sunColor).multiplyScalar(p.waterKeyScale);
     skyU.uGround.value
       .copy(skyU.uHaze.value)
       .multiplyScalar(SKY_GROUND_SCALE)
@@ -1772,7 +1808,7 @@ export function createAshfoxWorldAtmosphere(
     }
     if (worldRoot) syncWorldFloraSunDir(worldRoot, sunDir);
     syncSunVisibility();
-    return { resolved, schedule: roomSchedule(p, lampHazeUniforms, sunColor, sunDir) };
+    return { resolved, schedule: roomSchedule(p, lampHazeUniforms, sunColor, lightDir) };
   };
 
   const applyEnabled = (): void => {
@@ -1970,8 +2006,8 @@ export function createAshfoxWorldAtmosphere(
     getWaterEnv: () => {
       const wet = wetness.getState();
       return {
-        sunDir,
-        sunColor,
+        sunDir: lightDir,
+        sunColor: waterKey,
         skyColor: waterSkyColor,
         horizonColor: waterHorizonColor,
         aerial: attached && enabled ? aerial : null,
