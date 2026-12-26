@@ -10,6 +10,7 @@ uniform vec4 uBodyMotion[ASHFOX_WATER_BODIES];
 // the flow.
 flat varying int vWaterBody;
 attribute vec4 _water_motion;
+uniform bool uHasMotion;
 uniform float uHasSkyAccess;
 uniform float uHasSkyExposure;
 varying vec3 vWorldPos;
@@ -143,16 +144,16 @@ void main() {
   vec2 flow = vec2(uv1.x, 0.0);
   float seconds = uTime * uBodyMotion[vWaterBody].x;
   float fade = waveFade(distance(cameraPosition, wp.xyz));
-  vec3 disp = vec3(0.0);
-  if (fade > 0.0) {
+  vWaveCrest = 0.0;
+  if (uHasMotion && fade > 0.0) {
     vec3 waveDisp;
     vec3 waveNormal;
     ashfoxWaterSurface(wp.xz, flow, _water_depth, _water_cascade.xy, _water_motion, seconds, wn, waveDisp, waveNormal);
-    disp = fade * waveDisp;
+    vec3 disp = fade * waveDisp;
     wn = normalize(mix(wn, waveNormal, fade));
     wp.xyz += disp;
+    vWaveCrest = clamp(disp.y / max(_water_motion.y, 0.001), 0.0, 1.0);
   }
-  vWaveCrest = clamp(disp.y / max(_water_motion.y, 0.001), 0.0, 1.0);
   vWorldPos = wp.xyz;
   vWorldNormal = wn;
   vUv = uv;
