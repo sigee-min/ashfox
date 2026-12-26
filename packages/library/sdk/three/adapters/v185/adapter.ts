@@ -6,7 +6,7 @@ import {
   type AshfoxGltfLoaderLike,
   type ThreeRuntimeAdapter,
 } from '../../core/adapter';
-import { THREE_V185_MATERIAL_HOOKS } from './materialHookAdapter';
+import { paneMaterialPlugin, THREE_V185_MATERIAL_HOOKS } from './materialHookAdapter';
 import { createPointShadowRenderer } from './pointShadowFace';
 import { THREE_V185_SHADERS } from './shaderAdapter';
 
@@ -38,6 +38,8 @@ export const THREE_V185_ADAPTER: ThreeRuntimeAdapter = Object.freeze({
   loader: Object.freeze({
     createGltfLoader: (): AshfoxGltfLoaderLike => new GLTFLoader(),
     attachMeshopt(loader: AshfoxGltfLoaderLike, allowWorkers = true): void {
+      // GLTFLoader deduplicates stable plugin factories when a host reuses its loader.
+      loader.register?.(paneMaterialPlugin);
       if (allowWorkers) initMeshoptWorkers();
       if (meshoptDecoder) loader.setMeshoptDecoder?.(meshoptDecoder);
     },

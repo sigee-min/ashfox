@@ -42,6 +42,33 @@ const run = async (): Promise<void> => {
           warmMesh.material.dispose();
         }
 
+        // A supplied loader must distinguish panes from otherwise identical BLEND props.
+        {
+          const loader = new GLTFLoader(), scene = new THREE.Scene();
+          const rt = createAshfoxRuntime({ scene, renderer, loader });
+          const glass = { alphaMode: 'BLEND', pbrMetallicRoughness: {
+            baseColorFactor: [0.2, 0.6, 1, 0.25], metallicFactor: 0, roughnessFactor: 0.3 } };
+          const { parser } = await loader.parseAsync(JSON.stringify({ asset: { version: '2.0' },
+            materials: [glass, { ...glass, extras: { ashfoxPane: true } }] }), '');
+          const [prop, pane] = await parser.getDependencies('material');
+          const cam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0.1, 4);
+          cam.position.z = 2;
+          const mesh = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), pane);
+          scene.background = new THREE.Color(0x808080);
+          scene.add(mesh);
+          const dark = readFrame(scene, cam);
+          scene.add(new THREE.AmbientLight(0xffffff, 4));
+          ok(samePixels(dark.px, readFrame(scene, cam).px), 'no diffuse veil');
+          ok(dark.mean[0] < dark.mean[2] && dark.mean[2] > 80 && dark.mean[2] < 128, 'tinted transmission');
+          mesh.material = prop;
+          ok(readFrame(scene, cam).mean[2] > dark.mean[2], 'ordinary glass stays lit');
+          mesh.material = pane;
+          const sun = new THREE.DirectionalLight(0xffffff, 2);
+          sun.position.z = 2; sun.position.y = 0; scene.add(sun);
+          ok(readFrame(scene, cam).mean[0] > dark.mean[0], 'dielectric glint');
+          mesh.geometry.dispose(); prop.dispose(); pane.dispose(); rt.dispose();
+        }
+
         // 2d. Runtime intent of a regional world, remount & GPU teardown.
         {
           renderer.shadowMap.enabled = false;
