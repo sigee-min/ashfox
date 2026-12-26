@@ -92,7 +92,8 @@ A path is a street.
 - `links`: paths or plazas that must connect. The street of a link takes this `surface`.
 - `street`: a `street` class from a pack: widths, bends, climb, steps and ends.
 - `surface`: a surface from a pack, for the travel way.
-- `pier`: a surface from a pack. Only a path with it builds piers.
+- `pier`: a surface from a pack. A path with it may cross water on a deck of that surface, on
+  piers that reach the bed; a path without it stays on land.
 
 ### plaza
 
@@ -372,7 +373,7 @@ module boats {
   export street quayside {
     width = 3b; bend = 5b; grade = 0.5; headroom = 3b; setback = (0b, 2b);
     shore_limit = 1b; shore_wish = 3b; turn_cost = 4b; span = 24b;
-    junction = sand; crossing = sand; stair = sand; bridge = sand;
+    junction = sand; crossing = sand; stair = sand;
     steps { landing = (3b, 7b); bank = sand; }
     end { square = landing; size = (5b, 5b); }
   }

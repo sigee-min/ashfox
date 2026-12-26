@@ -292,7 +292,11 @@ export const WORLD_PACK_TABLE = deepFreeze({
     shore_limit: count(0, 64, 'Nearest the street may come to water; never given up.'),
     shore_wish: count(0, 256, 'Distance to water the street seeks; being off it costs length.'),
     turn_cost: count(0, 256, 'Length of street that one turn counts as when routes are compared.'),
-    span: count(0, 256, 'Longest deck of one bridge; no two bridges come closer. 0b lays none.'),
+    span: count(
+      0,
+      256,
+      'Longest deck of one pier over water; no two piers come closer. 0b lays none.',
+    ),
     crossing_every: {
       ...count(
         1,
@@ -304,7 +308,6 @@ export const WORLD_PACK_TABLE = deepFreeze({
     junction: paved('Surface where streets meet.'),
     crossing: paved('Surface of crossings.'),
     stair: paved('Surface of stairs and half steps.'),
-    bridge: paved('Surface of bridge decks.'),
     edges: {
       valueKind: 'refOrList',
       packRefs: ['edge'],

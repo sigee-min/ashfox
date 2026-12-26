@@ -22,6 +22,21 @@ const run = async (): Promise<void> => {
   const emptyColumn = { ...mix, layers: [1, 0].map((weight) => ({ weight, edge: 0 })) };
   for (let x = -30; x < 30; x += 1) assert.equal(mixLayer(5, emptyColumn, x, 0, 0.5), 0);
   checkTown(4);
+  // A way that has to cross water needs the pier its path permits; the deck shows that surface.
+  const split = `zone w { on = ground; scale = small; density = k.outer; size = (56b, 56b);
+    at = (0b, 0b); frame = terrain; loops = 0; civic = a; }
+    plaza a { in = w; size = (5b, 5b); at = (-18b, 0b); frame = zone; links = [b]; style = k.yard; }
+    plaza b { in = w; size = (5b, 5b); at = (18b, 0b); frame = zone; tolerance = 12b; style = k.yard; }
+    path trail { in = w; rank = access; street = k.lane; surface = k.paving; from = a; to = b; PIER }`;
+  const cross = (pier: string) =>
+    regional.planRegionalWorld(inputOf(1, split.replace('PIER', pier), 'k.lane', 'strait'));
+  const barred = cross('');
+  assert.ok(!barred.ok && barred.error.message.includes('no_legal_route'), 'crossed without one');
+  const piered = cross('pier = k.coped;');
+  assert.ok(piered.ok);
+  const laidOver = tilesOf(piered.plan).flatMap((tile) => tile.ground);
+  const deck = laidOver.filter((cell) => cell.surface === 'bridge');
+  assert.ok(deck.length > 0 && deck.every((cell) => cell.paving?.endsWith('coped')), 'no deck');
   // What a street and a square carry stands beside them, and a run ends in a post.
   const dressed = TOWN.replace(
     'rank = access; street = k.lane; surface = k.paving',

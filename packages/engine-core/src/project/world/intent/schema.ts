@@ -152,7 +152,10 @@ const WORLD_FIELD_TABLE = deepFreeze({
     links: localList(['path', 'plaza'], 'Optional connected paths or plazas, written as [a, b].'),
     street: packRef(['street'], 'Pack street class: width, section, steps, ends and edges.', true),
     surface: packRef(['surface'], 'Pack surface of the travel way.', true),
-    pier: packRef(['surface'], 'Surface of a supported pier; without it the path builds none.'),
+    pier: packRef(
+      ['surface'],
+      'Deck surface of a supported pier over water; without it the path stays on land.',
+    ),
   },
   plaza: {
     in: localRef(['zone'], 'Local zone block that contains this plaza.', true),

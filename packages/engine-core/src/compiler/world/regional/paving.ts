@@ -176,9 +176,7 @@ export const groundCells = (
 ): GroundCell[] => {
   const { publicCells, sides, edges } = lots.frontage;
   const ways = withLinks(mixesOf(input, paths, plazas), [...plazas, ...paths]);
-  const classes = new Map(
-    paths.map(({ symbol, street, span }) => [symbol, sectionOf(input.packs, street, span)]),
-  );
+  const classes = new Map(paths.map((path) => [path.symbol, sectionOf(input.packs, path)]));
   const sections = new Map(edges.map((edge) => [edge.pathId, classes.get(edge.classPathId)!]));
   const frames = framesOf(input, plazas, lots.frontage, sections);
   const routes = routeOf(publicCells, edges);

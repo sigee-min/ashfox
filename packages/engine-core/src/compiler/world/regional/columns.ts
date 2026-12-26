@@ -71,8 +71,8 @@ export const planGround = (
   const squares = intent.plazas.map(({ style, span }) =>
     squareOf(packs, { path: style.packPath, name: style.name }, span),
   );
-  for (const { street, span } of intent.paths) {
-    const { surfaces: section, end, junction } = sectionOf(packs, street, span);
+  for (const path of intent.paths) {
+    const { surfaces: section, end, junction } = sectionOf(packs, path);
     for (const surface of Object.values(section)) if (surface) indexOf(surface);
     squares.push(end, ...(junction ? [junction] : []));
   }

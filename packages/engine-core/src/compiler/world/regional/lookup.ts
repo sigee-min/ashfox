@@ -1,6 +1,7 @@
 /** The content a resolved pack reference stands for. */
 import type { SourceSpan } from '../../../project/source/contract';
 import type {
+  WorldBlockIntent,
   WorldContentRef,
   WorldPackContent,
   WorldResolvedRef,
@@ -92,8 +93,7 @@ export const propOf = (
  */
 export const sectionOf = (
   packs: readonly RegionalPack[],
-  ref: WorldResolvedRef,
-  span: SourceSpan,
+  { street: ref, span, pier }: WorldBlockIntent<'path'>,
 ) => {
   const street = contentOf(packs, ref, 'street', span);
   const { shoulder, sidewalk, verge, waterfront, end, junction_square: hub } = street;
@@ -102,7 +102,7 @@ export const sectionOf = (
     surfaces: {
       junction: surface(street.junction),
       crossing: surface(street.crossing),
-      bridge: surface(street.bridge),
+      bridge: pier && surface({ path: pier.packPath, name: pier.name }),
       curb: surface(sidewalk?.curb),
       shoulder: surface(shoulder?.surface),
       sidewalk: surface(sidewalk?.surface),

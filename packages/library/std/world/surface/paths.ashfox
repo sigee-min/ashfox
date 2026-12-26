@@ -65,7 +65,7 @@ module paths {
     width = 7b; bend = 16b; grade = 0.25; headroom = 5b;
     setback = (2b, 4b); shore_limit = 3b; shore_wish = 9b; turn_cost = 12b; span = 32b;
     junction = paved_street; crossing = paving.crosswalk;
-    stair = paving.flags; bridge = paving.flags;
+    stair = paving.flags;
     crossing_every = 24b;
     sidewalk { width = 3b; surface = paving.flags; curb = paving.kerb; rise = 0.5b; }
     verge { width = 2b; surface = land.meadow; }
@@ -80,7 +80,7 @@ module paths {
     width = 10b; bend = 22b; grade = 0.2; headroom = 5b;
     setback = (3b, 6b); shore_limit = 4b; shore_wish = 9b; turn_cost = 16b; span = 32b;
     junction = paving.asphalt; crossing = paving.crosswalk;
-    stair = paving.flags; bridge = paving.flags;
+    stair = paving.flags;
     crossing_every = 24b;
     shoulder { width = 1b; surface = paving.flags; }
     sidewalk { width = 3b; surface = paving.red_walk; curb = paving.kerb; rise = 0.5b; }
@@ -96,7 +96,7 @@ module paths {
     width = 5b; bend = 3b; grade = 0.5; headroom = 3b;
     setback = (1b, 3b); shore_limit = 1b; shore_wish = 5b; turn_cost = 4b; span = 24b;
     junction = paving.worn_lane; crossing = paving.flags;
-    stair = paving.warm_steps; bridge = paving.deck;
+    stair = paving.warm_steps;
     verge { width = 1b; surface = land.meadow; }
     edges = [edge.lane_lights, edge.stair_lights, edge.corner_lights, edge.wall_lanterns, edge.rails, edge.beds, edge.undergrowth];
     lot_edge = edge.trim;
@@ -109,7 +109,7 @@ module paths {
     width = 4b; bend = 3b; grade = 1; headroom = 3b;
     setback = (0b, 2b); shore_limit = 1b; shore_wish = 4b; turn_cost = 2b; span = 16b;
     junction = paving.warm_steps; crossing = paving.flags;
-    stair = paving.warm_steps; bridge = paving.deck;
+    stair = paving.warm_steps;
     shoulder { width = 1b; surface = paved_street; }
     verge { width = 1b; surface = land.meadow; }
     edges = [edge.hill_lights, edge.avenue, edge.stair_lights, edge.corner_lights, edge.wall_lanterns, edge.rails, edge.vines, edge.beds];
@@ -122,7 +122,7 @@ module paths {
     width = 3b; bend = 3b; grade = 0.5; headroom = 3b;
     setback = (2b, 6b); shore_limit = 1b; shore_wish = 5b; turn_cost = 2b; span = 16b;
     junction = country_lane; crossing = paving.flags;
-    stair = paving.retaining; bridge = paving.deck;
+    stair = paving.retaining;
     verge { width = 2b; surface = land.meadow; }
     edges = [edge.lane_lights, edge.crowns, edge.undergrowth, edge.shrubs];
     lot_edge = edge.trim;

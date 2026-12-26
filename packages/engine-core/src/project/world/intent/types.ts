@@ -220,7 +220,6 @@ export interface WorldStreet {
   readonly junction: WorldContentRef;
   readonly crossing: WorldContentRef;
   readonly stair: WorldContentRef;
-  readonly bridge: WorldContentRef;
   readonly edges?: readonly WorldContentRef[];
   readonly lot_edge?: WorldContentRef;
   readonly shoulder?: { readonly width: number; readonly surface: WorldContentRef };

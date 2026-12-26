@@ -21,7 +21,7 @@ world beacon_cove {
   plaza yard { in = station; size = (15b, 11b); at = (-36b, -10b); frame = terrain; tolerance = 8b; style = colony.loading; }
   plaza pan_end { in = station; size = (5b, 5b); at = (-70b, -10b); frame = terrain; tolerance = 8b; style = colony.pad; }
   plaza field_end { in = station; size = (5b, 5b); at = (-36b, -52b); frame = terrain; tolerance = 8b; style = colony.pad; }
-  path quay { in = station; rank = local; from = west_dock; to = east_dock; street = colony.dock; surface = colony.track; links = [deck]; }
+  path quay { in = station; rank = local; from = west_dock; to = east_dock; street = colony.dock; surface = colony.track; pier = colony.track; links = [deck]; }
   path beacon_walk { in = station; rank = access; from = east_dock; to = lookout; street = colony.service; surface = colony.track; }
   path salt_street { in = station; rank = central; from = deck; to = yard; street = colony.haul; surface = colony.track; }
   path pan_road { in = station; rank = local; from = yard; to = pan_end; street = colony.haul; surface = colony.track; }

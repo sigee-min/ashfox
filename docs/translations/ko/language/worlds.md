@@ -64,7 +64,8 @@ path는 길입니다.
 - `links`: 반드시 이어져야 하는 path나 plaza입니다. 링크로 생긴 길은 이 `surface`를 씁니다.
 - `street`: 팩의 `street` 등급입니다. 너비, 굽이, 오르막, 계단, 길 끝을 정합니다.
 - `surface`: 팩의 surface입니다. 차도에 씁니다.
-- `pier`: 팩의 surface입니다. 이것이 있는 path만 잔교를 놓습니다.
+- `pier`: 팩의 surface입니다. 이것이 있는 path는 이 surface를 상판으로 삼아, 바닥까지 닿는 잔교로
+  물을 건널 수 있습니다. 없는 path는 육지에 머뭅니다.
 
 ### plaza
 

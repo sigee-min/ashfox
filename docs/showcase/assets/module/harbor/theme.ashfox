@@ -27,7 +27,7 @@ module harbor {
     width = 3b; bend = 3b; grade = 0.5; headroom = 3b;
     setback = (2b, 6b); shore_limit = 1b; shore_wish = 5b; turn_cost = 2b; span = 16b;
     junction = paths.country_lane; crossing = paving.flags;
-    stair = paving.flags; bridge = paving.deck;
+    stair = paving.flags;
     verge { width = 2b; surface = terrain.meadow; }
     edges = [edges.lane_lights, edges.undergrowth, edges.shrubs];
     lot_edge = edges.trim;
@@ -89,7 +89,7 @@ module harbor {
     width = 5b; bend = 5b; grade = 0.25; headroom = 4b;
     setback = (1b, 3b); shore_limit = 1b; shore_wish = 2b; turn_cost = 6b; span = 24b;
     junction = paths.stone_quay; crossing = paving.flags;
-    stair = paving.flags; bridge = paving.deck;
+    stair = paving.flags;
     shoulder { width = 1b; surface = paths.stone_quay; }
     sidewalk { width = 1b; surface = paths.paved_street; curb = paving.kerb; rise = 0b; }
     waterfront { surface = paths.stone_quay; wall = quay_face; coping = paving.kerb; reach = 20b; }

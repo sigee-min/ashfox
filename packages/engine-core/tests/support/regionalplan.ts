@@ -59,7 +59,7 @@ for (const name of [
 const STREETS = `
   export curve inner { distance = [0b]; cover = [0.6]; between = step; } export curve outer { distance = [0b]; cover = [0.4]; between = step; }
   export street lane { width = 3b; bend = 5b; grade = 0.5; headroom = 2b; setback = (0b, 4b);
-    shore_limit = 1b; shore_wish = 4b; turn_cost = 4b; span = 24b; shoulder { width = 1b; surface = paving; } junction = paving; crossing = paving; stair = paving; bridge = paving;
+    shore_limit = 1b; shore_wish = 4b; turn_cost = 4b; span = 24b; shoulder { width = 1b; surface = paving; } junction = paving; crossing = paving; stair = paving;
     steps { landing = (3b, 7b); bank = paving; } end { square = yard; size = (7b, 7b); } }
   export square yard { field = paving; }
   export surface trod { layer on { block = solids.block_cobblestone; weight = 1; }
@@ -81,7 +81,7 @@ const STREETS = `
     from = top; reach = (2b, 2b); clear = 1b; item stone { use = stone; weight = 1; } }
   export street dressed { width = 3b; bend = 5b; grade = 0.5; headroom = 3b; setback = (0b, 4b);
     shore_limit = 1b; shore_wish = 4b; turn_cost = 4b; span = 24b; junction = paving;
-    crossing = paving; stair = flight; bridge = paving; edges = [railing, course, mounted, draped];
+    crossing = paving; stair = flight; edges = [railing, course, mounted, draped];
     verge { width = 1b; surface = sward; }
     waterfront { surface = quayed; wall = faced; coping = coped; reach = 24b; steps = 2b; }
     steps { landing = (3b, 7b); bank = wall; } end { square = yard; size = (7b, 7b); } }
@@ -99,6 +99,10 @@ put(
   export terrain coast { base = 7m; relief = 10m; sea = 4m; top = sward; rock = sward;
     soil_depth = 1m; rock_slope = 0.4; shore_width = 3b;
     landform bay { kind = basin; at = (90m, 0m); radius = 100m; delta = 16m; } }
+  export terrain strait { base = 7m; relief = 1m; sea = 1m; top = sward;
+    ${[-32, -24, -16, -8, 0, 8, 16, 24, 32]
+      .map((z, i) => `landform l${i} { kind = basin; at = (0m, ${z}m); radius = 10m; delta = 1m; }`)
+      .join(' ')} }
   export surface sward { layer a { block = ground.GrassTopSurface; weight = 1; }
     decoration { use = post; density = 1; } }
   export surface paving {
@@ -160,10 +164,15 @@ const cellsOf = ({ minX, minZ, maxX, maxZ }: regional.PlacedObject['footprint'],
     [...Array(maxZ - minZ + 1 + 2 * r).keys()].map((z) => [x + minX - r, z + minZ - r] as const),
   );
 
-const inputOf = (seed: number, blocks: string, main = 'k.lane'): regional.RegionalInput => {
+const inputOf = (
+  seed: number,
+  blocks: string,
+  main = 'k.lane',
+  preset = 'coast',
+): regional.RegionalInput => {
   const source = `ashfox 1 world w {
   import "./kit.ashfox" as k; import "./more.ashfox" as m; seed = ${seed}; block = 1m;
-  terrain ground { preset = k.coast; size = (192m, 192m); }
+  terrain ground { preset = k.${preset}; size = (192m, 192m); }
   zone core { on = ground; scale = medium; density = k.inner; loops = 0; walk_width = 2; walk_surface = k.paving; }
   path main { in = core; rank = local; street = ${main}; surface = k.paving; }
   preview gate { at = (0m, 30m, 90m); target = (0m, 8m, 0m); } ${blocks} }`;

@@ -21,7 +21,7 @@ export interface SquareContext {
 
 /** The frame of each street class, by path. */
 export const sectionsOf = ({ input, paths }: SquareContext) =>
-  new Map(paths.map((path) => [path.symbol, sectionOf(input.packs, path.street, path.span)]));
+  new Map(paths.map((path) => [path.symbol, sectionOf(input.packs, path)]));
 
 /** Every plaza and street square with its frame and the box of its cells. */
 export const squaresOf = (context: SquareContext) => {

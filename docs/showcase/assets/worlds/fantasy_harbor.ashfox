@@ -3,6 +3,7 @@ ashfox 1
 // lighthouse.
 world fantasy_harbor {
   import "std/world/surface/paths" as paths;
+  import "std/world/surface/masonry" as masonry;
   import "std/world/prop/countryside" as country;
   import "std/world/actor/folk" as folk;
   import "std/world/audio/beds" as beds;
@@ -26,7 +27,7 @@ world fantasy_harbor {
   plaza cape { in = town; size = (7b, 7b); at = (45b, 54b); frame = terrain; tolerance = 8b; style = paths.clearing; }
   path quay { in = town; rank = central; from = west_end; to = market; street = harbor.quayside; surface = paths.stone_quay; }
   path hill_street { in = town; rank = local; from = market; to = hill_top; street = paths.hill_alley; surface = paths.paved_street; }
-  path mill_lane { in = town; rank = local; from = west_end; to = mill_green; street = paths.lane; surface = paths.country_lane; }
+  path mill_lane { in = town; rank = local; from = west_end; to = mill_green; street = paths.lane; surface = paths.country_lane; pier = masonry.deck; }
   path cape_road { in = town; rank = access; from = market; to = cape; street = harbor.cape_trail; surface = paths.country_lane; }
 
   place inn { in = town; use = harbor.inn; count = 1; front = quay; }

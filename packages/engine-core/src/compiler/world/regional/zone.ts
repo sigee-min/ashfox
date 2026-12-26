@@ -120,7 +120,7 @@ const streetClass = (input: RegionalInput, path: WorldBlockIntent<'path'>): Stre
     shoreWish: street.shore_wish,
     ...waterfrontOf(input, street),
     turnCost: street.turn_cost,
-    span: street.span,
+    span: path.pier ? street.span : 0,
     crossingEvery: street.crossing_every,
     curb: sidewalk?.curb ? 1 : 0,
     shoulder: street.shoulder?.width ?? 0,
