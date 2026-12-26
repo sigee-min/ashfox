@@ -87,9 +87,12 @@ registerTest(
           // The active lamps can raise both channels at night.
           cam.position.set(mid.x, top, mid.z + 114); await world.streamAround(cam);
           const pane = glass.find(m => m.material.name.endsWith('_backing_gallery')) as THREE.InstancedMesh;
-          const at = new THREE.Matrix4(); pane.getMatrixAt(0, at);
+          // By day the gallery that looks to -x is the cool one; the view ends before the other hall.
+          const at = new THREE.Matrix4();
+          for (let n = 0; n < pane.count && !(pane.getMatrixAt(n, at), at.elements[0]! < 0); n++);
           const view = new THREE.OrthographicCamera(-10,10,10,-10,0.1,80);
           view.position.set(3,0,0).applyMatrix4(at); view.lookAt(new THREE.Vector3(0,0,0).applyMatrix4(at));
+          view.far = 2 * view.position.distanceTo(new THREE.Vector3().applyMatrix4(at)); view.updateProjectionMatrix();
           const [day, night, again] = ['noon','night','noon'].map(stage => {
             world.setTimeStage(stage); world.updateStill(cam);
             const { px } = renderSum(pane, view);
