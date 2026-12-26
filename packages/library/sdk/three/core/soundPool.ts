@@ -50,10 +50,7 @@ function soundCache(opts: AshfoxRuntimeOptions, fetchFn: typeof fetch | undefine
   }
   return {
     load,
-    invalidate: (url?: string) => {
-      if (url === undefined) decoded.clear();
-      else decoded.delete(url);
-    },
+    invalidate: () => decoded.clear(),
   };
 }
 
@@ -138,9 +135,10 @@ function createAmbiencePool(
   live: () => boolean,
 ) {
   async function prepare(ids: Set<string>) {
+    const requested = mixer.generation;
     const manifest = await getManifest();
     const clips = new Map<string, SoundClip[]>();
-    if (!live()) return clips;
+    if (!live() || requested !== mixer.generation) return clips;
     await Promise.all(
       manifest.assets
         .filter((a) => ids.has(a.id))
@@ -153,9 +151,10 @@ function createAmbiencePool(
             }),
           );
           const available = loaded.filter((clip): clip is SoundClip => !!clip);
-          if (available.length && live()) clips.set(asset.id, available);
+          if (available.length) clips.set(asset.id, available);
         }),
     );
+    if (!live() || requested !== mixer.generation) clips.clear();
     return clips;
   }
   function start(
@@ -246,6 +245,7 @@ async function deliverSound(
   const { variant, v } = pick;
   try {
     const el = variant.stream ? (opts.createMediaElement ?? soundMedia)(url) : undefined;
+    if (!mixer.alive(v)) return;
     if (el) return playStream(mixer, listener, pick, el, anchor);
     const buffer = await cache.load(url, variant.stream);
     if (!mixer.alive(v)) return;
@@ -255,6 +255,7 @@ async function deliverSound(
     }
   } catch {
     // Device and fetch failures must release the reservation just like a missing response.
+    if (!mixer.alive(v)) return;
   }
   mixer.counts.failed++;
   mixer.release(v);
@@ -280,8 +281,9 @@ export function createSoundService(
     options: SoundOptions = {},
   ): Promise<void> {
     const room = mixer.room;
+    const requested = mixer.generation;
     const manifest = await getManifest();
-    if (disposed || room !== mixer.room) return;
+    if (disposed || requested !== mixer.generation || room !== mixer.room) return;
     const asset = manifest.assets.find((a) => a.id === id || a.id === `sfx.${id}`);
     if (!asset?.variants?.length) {
       mixer.counts.failed++;
@@ -349,7 +351,10 @@ export function createSoundService(
       retired.add(owner);
       mixer.retire(owner);
     },
-    invalidate: cache.invalidate,
+    invalidate: () => {
+      mixer.invalidate();
+      cache.invalidate();
+    },
     dispose: () => {
       disposed = true;
       mixer.dispose();
