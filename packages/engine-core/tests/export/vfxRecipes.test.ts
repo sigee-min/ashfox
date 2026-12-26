@@ -25,7 +25,7 @@ const build = (loop: string, textures: readonly string[], looks = renamed, inlin
       kind,
       i,
     ) => `element e${i} : ${kind} { time = 0s..0.6s; scale = 1; emissive = ${i ? 0.5 : 4}; alpha = 1 -> ${loop === 'loop' ? 1 : 0};
-      ${i ? '' : 'dissolve voronoi { frames = 4; }'} texture ${textures[i] ?? textures[0]} }`,
+      ${i ? '' : 'dissolve voronoi { }'} texture ${textures[i] ?? textures[0]} }`,
   );
   const source = `ashfox 1 vfx probe { import "../module/looks.ashfox" as k; ${inline}
     duration = 0.6s; loop = ${loop}; palette { core = #fff7d6; mid = #ff8a24; edge = #7a2d0e;
@@ -41,7 +41,7 @@ const build = (loop: string, textures: readonly string[], looks = renamed, inlin
   const product = result.products[0]!;
   assert.ok(product.kind === 'vfx');
   return {
-    frames: product.vfx.elements.map((e) => [e.texture.rgba, e.dissolveAtlas?.rgba]),
+    frames: product.vfx.elements.map((e) => e.texture.rgba),
     glb: product.glb,
     flipbook: product.vfx.flipbookManifest,
     bedrock: product.bedrock,
@@ -62,18 +62,18 @@ for (const [loop, ...uses] of [
     loop,
   );
 }
-const flare = build('once', ['radial_flare {}']).frames[0]![0];
-assert.notDeepEqual(build('once', ['radial_flare { spikes = 7; }']).frames[0]![0], flare);
+const flare = build('once', ['radial_flare {}']).frames[0];
+assert.notDeepEqual(build('once', ['radial_flare { spikes = 7; }']).frames[0], flare);
 // A record of the writing file wins over the standard record of the same name.
 const flat = 'resource radial_flare : texture { color = core; alpha = 1; }';
-const local = build('once', ['radial_flare {}'], renamed, flat).frames[0]![0]!;
+const local = build('once', ['radial_flare {}'], renamed, flat).frames[0]!;
 assert.ok(local.every((byte) => byte > 0));
 const own = 'ashfox 1 module looks { export resource radial_flare : texture {';
 const small = 'k.radial_flare { size = (8, 8); }';
 const invalid = 'pow(0.5 - u, 0.5)';
 const lazy = `color = select(0, select(${invalid}, mid, edge), core);
   alpha = select(-1, 1, select(exp(1000), 0, 1));`;
-assert.deepEqual(build('once', ['k.radial_flare {}'], `${own} ${lazy} } }`).frames[0]![0], local);
+assert.deepEqual(build('once', ['k.radial_flare {}'], `${own} ${lazy} } }`).frames[0], local);
 
 const halfway = /VFX texture "radial_flare" at texel \(4, 0\).*not a finite number/;
 for (const [use, record, message] of [

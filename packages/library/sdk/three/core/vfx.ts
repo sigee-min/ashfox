@@ -15,7 +15,42 @@ import * as THREE from 'three';
 import { particleQuad, particleMesh } from './worldParticlePass';
 import { threeAdapter } from './adapter';
 import { validateEffectLayer, type EffectLayer } from '../../spec/vfx';
-export function bindEffect(root: THREE.Object3D) {
+
+function flashDepthReporter(opts: AshfoxRuntimeOptions) {
+  let reportedDepth = false;
+  return () => {
+    if (reportedDepth) return;
+    reportedDepth = true;
+    const diagnostic = {
+      code: 'vfx.depth_missing',
+      message: 'Flash rendered without soft intersections because this view has no opaque depth.',
+    } as const;
+    if (opts.onDiagnostic) opts.onDiagnostic(diagnostic);
+    else THREE.warn(diagnostic.message);
+  };
+}
+
+function effectGeometry(source: THREE.BufferGeometry, effect: EffectLayer) {
+  const unit = effect.pixels[3]!;
+  const geometry = particleQuad();
+  if (effect.count) {
+    geometry.instanceCount = effect.count;
+    geometry.boundingBox = new THREE.Box3(
+      new THREE.Vector3().fromArray(effect.min!).multiplyScalar(unit),
+      new THREE.Vector3().fromArray(effect.max!).multiplyScalar(unit),
+    ).expandByScalar(unit);
+    geometry.boundingSphere = geometry.boundingBox.getBoundingSphere(new THREE.Sphere());
+  } else {
+    geometry.setIndex(source.index);
+    geometry.setAttribute('position', source.getAttribute('position'));
+    geometry.setAttribute('normal', source.getAttribute('normal'));
+    geometry.setAttribute('uv', source.getAttribute('uv'));
+    geometry.instanceCount = 1;
+  }
+  return geometry;
+}
+
+export function bindEffect(root: THREE.Object3D, onMissingDepth?: () => void) {
   const layers: THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>[] = [];
   root.traverse((obj) => {
     const mesh = obj as THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>;
@@ -30,20 +65,9 @@ export function bindEffect(root: THREE.Object3D) {
     const mat = source.material;
     const effect: EffectLayer = mat.userData.ashfoxEffect;
     const burst = effect.count > 0;
-    const unit = effect.pixels[3]!;
-    const geometry = particleQuad();
-    if (burst) {
-      geometry.instanceCount = effect.count;
-      geometry.boundingBox = new THREE.Box3(
-        new THREE.Vector3().fromArray(effect.min!).multiplyScalar(unit),
-        new THREE.Vector3().fromArray(effect.max!).multiplyScalar(unit),
-      ).expandByScalar(unit);
-    } else {
-      geometry.setIndex(source.geometry.index);
-      geometry.setAttribute('position', source.geometry.getAttribute('position'));
-      geometry.setAttribute('uv', source.geometry.getAttribute('uv'));
-      geometry.instanceCount = 1;
-    }
+    const geometry = effectGeometry(source.geometry, effect);
+    const controls = new THREE.Vector3().fromArray(effect.pixels, 4);
+    const tail = 4 * (2 + effect.pixels[2]! + effect.pixels[7]!);
     const keys = new THREE.DataTexture(
       new Float32Array(effect.pixels),
       effect.width,
@@ -70,15 +94,27 @@ export function bindEffect(root: THREE.Object3D) {
           uMap: { value: mat.map },
           uTint: { value: mat.color },
           uBurst: { value: burst },
-          uAtlas: { value: new THREE.Vector3().fromArray(effect.pixels, 4) },
+          uControls: { value: controls },
+          uGlow: {
+            value: controls.x
+              ? new THREE.Vector4().fromArray(effect.pixels, tail)
+              : new THREE.Vector4(),
+          },
+          uAxis: {
+            value: controls.x
+              ? new THREE.Vector4().fromArray(effect.pixels, tail + 4)
+              : new THREE.Vector4(),
+          },
         },
       },
     );
+    if (controls.y && onMissingDepth)
+      mesh.onBeforeRender = () => {
+        if (!mesh.material.uniforms.uHasSceneDepth!.value) onMissingDepth();
+      };
     mesh.material.userData = mat.userData;
     mesh.visible = true;
     mesh.frustumCulled = true;
-    if (burst)
-      geometry.boundingSphere = geometry.boundingBox!.getBoundingSphere(new THREE.Sphere());
     const group = new THREE.Group();
     const parent = source.parent!;
     if (!burst) {
@@ -226,6 +262,7 @@ function createVfxService(
   const activeVfx: VfxInstance[] = [];
   let generation = 0;
   let nextActivation = 0;
+  const missingDepth = flashDepthReporter(opts);
   const releaseVfxInst = (inst: VfxInstance): void => {
     inst.effect.dispose();
     inst.mixer.stopAllAction();
@@ -240,7 +277,7 @@ function createVfxService(
     const { template, root } = await templates.instantiate(resolveRelUrl(asset.model!, baseUrl));
     let effect: ReturnType<typeof bindEffect>;
     try {
-      effect = bindEffect(root);
+      effect = bindEffect(root, missingDepth);
     } catch (error) {
       templates.release(template);
       throw error;

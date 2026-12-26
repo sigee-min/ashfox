@@ -30,6 +30,7 @@ export type ShaderCoreModule =
   | 'particleQuad'
   | 'particleSurface'
   | 'effect'
+  | 'erosion'
   | 'particleMask'
   | 'weather'
   | 'weatherMask'
@@ -55,6 +56,7 @@ const DEPENDENCIES: Readonly<Record<ShaderCoreModule, readonly ShaderCoreModule[
   particleQuad: ['particleIds'],
   particleSurface: [],
   effect: [],
+  erosion: [],
   particleMask: ['particleIds'],
   weather: ['noise'],
   weatherMask: [],

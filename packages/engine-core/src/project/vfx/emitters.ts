@@ -160,6 +160,11 @@ export const readVfxPrimitive = (
   env?: VfxParamEnv,
 ): VfxPrimitiveSpec => {
   if (kindName === SLASH_ARC) return readSlashArc(props, file, env);
+  if (kindName === 'flash')
+    return {
+      kind: kindName,
+      radius: props.has('radius') ? asNumber(props.get('radius')!, file, env) : 10,
+    };
   if (kindName === 'ring') return readRingPrim(props, file, env);
   if (kindName === 'beam') return readBeamPrim(props, file, env);
   if (kindName === 'ribbon') return readRibbonPrim(props, file, env);

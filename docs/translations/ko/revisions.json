@@ -21,10 +21,10 @@
   "guides/sounds.md": "9a947d18aa7d8524c9956f4c3a98ea2081a555ed88aee94c824ea3523ff06067",
   "guides/sprites.md": "62460dec856c840def4c6b410ce64aa49e160dc1b83e725505daa41641714d4e",
   "guides/troubleshooting.md": "74aef2ca3fe700dfcaaaa4f1655fde0699deee5b74f9f1549b2566d7814d4b06",
-  "guides/vfx.md": "9889ff6982f80fe760e324f31876c73110c35f6cf6dfe4e9504939fdd491c04d",
+  "guides/vfx.md": "e35ec53c0c041c1e20dec3eb18f98ccc3c46866f1dbbe4d70a0209b7d4d88856",
   "guides/web-game.md": "226844208907dd4f273b6ef09efe5906b19076a6acf8216034089f0cc08d032e",
   "guides/workspace.md": "136a4a9c8d2794e7098ff8bfbc6a3d7f60e2731f2aba5169bdce88c7e4c402b5",
-  "language/README.md": "abc930f354ca94ad62aa1783c0b171f5e5d9147883772888cbb9d1ab417b2085",
+  "language/README.md": "4db74131a56c19b9cc3c84d861774acbf5d735fc3e487679061efa056a34fb73",
   "language/components.md": "eeb6bf18ee294c914c457df479f28259c4a60402dd29f9f74106b2c667035653",
   "language/hooks.md": "0117a5132d062df891583f0d592476bd05371dbeb06a0397cba9bf993db13b28",
   "language/model.md": "ce514f9799c8824e430b492f766494941caaf872e71b8972ff49eee7ff52526e",
@@ -33,6 +33,6 @@
   "language/structures.md": "13139686d21e3dec329afebafca949f9dcb0152f2822242eaf4349cef63a736f",
   "language/textures.md": "fd74a4afd89b7dd3b4aefcd28842ea92deccce87dbf7f54ccf4cf51451d2f9e0",
   "language/values.md": "e061e20ff4cef5f092ba82237b66de8f50c1c4782ff99c740e7eb57b6bcb8b06",
-  "language/vfx.md": "5fba0e4b3577506494d4c4c821f6ff64ca0752c1559ab8949065237a8556e4a7",
+  "language/vfx.md": "6bc6e43a066d8ba60b0b758d5bbe339f5133ace559f39a23bc39a89285e2cfba",
   "language/worlds.md": "ef821e8dd2650fec773fd4377de44e390924d487c1fd7ce7bec5ee66be5c5f7d"
 }

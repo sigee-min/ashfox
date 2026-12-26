@@ -231,15 +231,8 @@ const emitElement = (
   el: CompiledVfxElement,
   duration: number,
 ): void => {
-  const atlas = el.dissolveAtlas;
   const name = VFX_ELEMENT_MATERIAL_PREFIX + el.id;
-  const image = uploadImage(
-    state,
-    name,
-    atlas?.atlasWidth ?? el.texture.width,
-    atlas?.atlasHeight ?? el.texture.height,
-    atlas?.rgba ?? el.texture.rgba,
-  );
+  const image = uploadImage(state, name, el.texture.width, el.texture.height, el.texture.rgba);
   const [r, g, b] = toLinear(srgbFromHex(el.colorHex));
   const tint = toLinear(srgbFromHex(el.tintHex ?? '#ffffff'));
   const material = addUnlitMat(

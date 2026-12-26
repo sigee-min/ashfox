@@ -36,7 +36,7 @@ module slash {
     crossed = true;
     color = core;
     texture slash_streak { posterize = 4; bristles = 60%; seed = seed; }
-    dissolve directional_wipe { frames = 9; edge_glow = core; seed = seed; }
+    dissolve directional_wipe { edge_glow = core; seed = seed; }
     scale = 0.7 -> 1.15 ease_out -> 0;
     alpha = 0.4 -> 1.0 snap -> 0;
   }
@@ -72,7 +72,7 @@ module slash {
       crossed = true;
       color = core;
       texture slash_streak { posterize = 4; bristles = 60%; seed = seed; }
-      dissolve directional_wipe { frames = 9; edge_glow = core; seed = seed; }
+      dissolve directional_wipe { edge_glow = core; seed = seed; }
       scale = 0.7 -> 1.15 ease_out -> 0;
       alpha = 0.4 -> 1.0 snap -> 0;
     }

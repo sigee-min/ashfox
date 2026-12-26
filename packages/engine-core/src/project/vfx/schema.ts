@@ -20,6 +20,7 @@ export const vfxSchemas = {
   ),
   [SLASH_ARC]: expressions(SLASH_ARC, 'radius', 'arc', 'pitch', 'segments', 'tip_taper', 'crossed'),
   ribbon: expressions('ribbon', 'points', 'width_start', 'width_end', 'profile'),
+  flash: expressions('flash', 'radius'),
   ring: expressions('ring', 'radius', 'segments', 'bevel', 'ripple_amp', 'ripple_freq'),
   beam: expressions(
     'beam',
@@ -34,7 +35,7 @@ export const vfxSchemas = {
   ),
   dome: expressions('dome', 'shape', 'radius', 'inner_radius', 'height', 'subdiv'),
   texture: expressions('texture', 'size', 'seed', 'tint'),
-  dissolve: expressions('dissolve', 'frames', 'edge_width', 'edge_glow', 'seed', 'direction'),
+  dissolve: expressions('dissolve', 'edge_width', 'edge_glow', 'seed', 'direction'),
   emitter: expressions(
     'emitter',
     'time',

@@ -26,11 +26,12 @@
 - **프리미티브**:
   - `: slash_arc` — `radius = inner..outer;`, `arc = startDeg..endDeg;`, `pitch`, `segments`, `tip_taper`, `crossed`
   - `: ribbon` — `points = [(x, y, z), ...];`, `width_start`, `width_end`, `profile = crossed | tube;`
+  - `: flash` — `radius = 12u;` 카메라를 향하는 정사각형 섬광입니다. 지면 파동은 별도의 `ring` 요소로 만듭니다.
   - `: ring` — `radius = inner..outer;`, `segments`, `bevel`, `ripple_amp`, `ripple_freq`
   - `: beam` — `from = (x, y, z);`, `to = (x, y, z);`, `width`, `style = column | lightning;`, `jagged`, `forks`, `fork_depth`, `seed`
   - `: dome` — `shape = hemisphere | sphere | cone | torus;`, `radius`, `inner_radius`, `height`, `subdiv = 1 | 2;`
 - **텍스처 (`texture <name>`)**: 이름은 `resource <name> : texture { ... }` 레코드입니다. 접두어 없는 이름은 작성한 파일에서 먼저 찾고 그다음 표준 텍스처(`slash_streak`, `radial_flare`, `starburst`, `ring_wave`, `magic_circle`, `stylized_smoke`)에서 찾습니다. `alias.name`은 `import`를 따릅니다. 텍스처 블록이 없는 요소는 자기 프리미티브와 같은 이름의 레코드를 사용합니다. 사용하는 쪽에서는 `size = (width, height)`, `seed`, `tint`와 레코드의 params를 지정합니다. 레코드는 선택적 `params { ... }` 블록, `u`, `v`, `pi`와 앞선 단계를 읽는 텍셀 단위 단계, 그리고 `color`와 `alpha`로 이루어지며, `resource <name> : <texture> { params { ... } }`는 변형입니다. 스칼라 연산은 사칙 연산, 비교, `select`, `abs`, `min`, `max`, `clamp`, `pow`, `exp`, `sin`, `cos`, `atan2`, `hypot`, `smoothstep`, `quantize`, `noise`, `fbm`(최대 8 옥타브)이며 `color`는 팔레트 역할, `mix` 또는 `select`입니다. 레코드 하나는 연산 512개로 제한되고, 유한하지 않은 결과는 텍셀 위치를 알려 주는 진단이 됩니다.
-- **디졸브 스트립 (`dissolve <mode>`)**: `voronoi`, `simplex`, `directional_wipe`, `radial_noise` (`frames`, `edge_width`, `edge_glow = core | mid | edge | smoke;`, `direction`, `seed`).
+- **실시간 침식 (`dissolve <mode>`)**: `voronoi`, `simplex`, `directional_wipe`, `radial_noise` (`edge_width`, `edge_glow = core | mid | edge | smoke;`, `direction`, `seed`). 텍셀 격자에서 노이즈를 이동하며 HDR 경계와 프레넬 림을 계산합니다. 플립북 프레임 수와 무관합니다.
 
 ## 입자 방출기 (`emitter <id> : voxel_burst`)
 

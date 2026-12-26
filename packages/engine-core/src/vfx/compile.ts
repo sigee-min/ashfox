@@ -14,7 +14,6 @@ import {
   type VfxRecipe,
   type VfxRuntimeStats,
 } from './contract';
-import { bakeDissolveFlipbook } from './dissolve';
 import { planVfxFlipbook } from './flipbook';
 import { resolvePaletteHex } from './oklch';
 import { emissionStops } from './particleCurves';
@@ -233,9 +232,6 @@ const compileElement = (el: VfxElementSpec, palette: VfxPalette): CompiledVfxEle
     throw new RangeError('Expected an ordered element lifetime.');
   const mesh = buildVfxPrimitive(el.primitive);
   const texture = synthesizeVfxTexture(el.texture, palette);
-  const dissolveAtlas = el.dissolve
-    ? bakeDissolveFlipbook(texture, el.dissolve, palette)
-    : undefined;
   return Object.freeze({
     id: el.id,
     emission: emissionStops(el),
@@ -244,7 +240,14 @@ const compileElement = (el: VfxElementSpec, palette: VfxPalette): CompiledVfxEle
     blendMode: el.blendMode,
     mesh,
     texture,
-    ...(dissolveAtlas ? { dissolveAtlas } : {}),
+    ...(el.dissolve
+      ? {
+          dissolve: {
+            ...el.dissolve,
+            edgeHex: resolvePaletteHex(palette, el.dissolve.edgeGlowRole),
+          },
+        }
+      : {}),
     colorHex: resolvePaletteHex(palette, el.colorRole),
     ...(el.texture.tintRole ? { tintHex: palette[el.texture.tintRole] } : {}),
     ...(el.position ? { position: el.position } : {}),
@@ -270,7 +273,7 @@ const computeStats = (
     drawCalls += el.drawCalls;
     triangles += el.mesh.triangleCount;
     meshBytes += el.mesh.vertexCount * 20 + el.mesh.triangleCount * 6;
-    textureBytes += (el.dissolveAtlas ?? el.texture).rgba.byteLength;
+    textureBytes += el.texture.rgba.byteLength;
   }
   for (const burst of bursts) {
     drawCalls += burst.drawCalls;

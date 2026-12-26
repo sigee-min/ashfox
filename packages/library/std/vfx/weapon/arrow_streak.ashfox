@@ -38,7 +38,7 @@ module arrow_streak {
     profile = crossed;
     color = mid;
     texture slash_streak { bristles = 25%; seed = seed; posterize = 4; }
-    dissolve directional_wipe { frames = 6; edge_glow = core; seed = seed; }
+    dissolve directional_wipe { edge_glow = core; seed = seed; }
     scale = 0.9 -> 1.0 -> 0;
     alpha = 0.55 -> 0.8 -> 0;
   }
@@ -72,7 +72,7 @@ module arrow_streak {
       profile = crossed;
       color = mid;
       texture slash_streak { bristles = 25%; seed = seed; posterize = 4; }
-      dissolve directional_wipe { frames = 6; edge_glow = core; seed = seed; }
+      dissolve directional_wipe { edge_glow = core; seed = seed; }
       scale = 0.9 -> 1.0 -> 0;
       alpha = 0.55 -> 0.8 -> 0;
     }

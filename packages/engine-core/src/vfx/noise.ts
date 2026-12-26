@@ -2,24 +2,6 @@ import { lerp, smoothstep01 } from '@ashfox/internal-contracts';
 import { hash3d } from '../math/noise';
 import type { Vec3 } from '../model/identity';
 
-/** Deterministic 2D Voronoi normalized distance F1 in [0, 1]. */
-export const voronoi2D = (x: number, y: number, seed: number): number => {
-  const ix = Math.floor(x);
-  const iy = Math.floor(y);
-  let minDist = 4;
-  for (let dy = -1; dy <= 1; dy += 1) {
-    for (let dx = -1; dx <= 1; dx += 1) {
-      const cx = ix + dx;
-      const cy = iy + dy;
-      const px = cx + hash3d(cx, cy, 17, seed, true);
-      const py = cy + hash3d(cx, cy, 53, seed, true);
-      const dist = Math.hypot(px - x, py - y);
-      if (dist < minDist) minDist = dist;
-    }
-  }
-  return Math.min(1, minDist / 1.25);
-};
-
 /** Smooth 3D value noise in [-1, 1]. */
 const noise3D = (x: number, y: number, z: number, seed: number): number => {
   const ix = Math.floor(x);

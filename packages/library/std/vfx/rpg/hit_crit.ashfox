@@ -47,7 +47,7 @@ module hit_crit {
     crossed = true;
     color = mid;
     texture slash_streak { posterize = 4; bristles = 55%; seed = seed + 3; }
-    dissolve directional_wipe { frames = 8; edge_glow = core; seed = seed + 3; }
+    dissolve directional_wipe { edge_glow = core; seed = seed + 3; }
     scale = 0.6 -> 1.2 ease_out -> 0;
     alpha = 0.8 -> 1.0 snap -> 0;
   }
@@ -93,7 +93,7 @@ module hit_crit {
       crossed = true;
       color = mid;
       texture slash_streak { posterize = 4; bristles = 55%; seed = seed + 3; }
-      dissolve directional_wipe { frames = 8; edge_glow = core; seed = seed + 3; }
+      dissolve directional_wipe { edge_glow = core; seed = seed + 3; }
       scale = 0.6 -> 1.2 ease_out -> 0;
       alpha = 0.8 -> 1.0 snap -> 0;
     }

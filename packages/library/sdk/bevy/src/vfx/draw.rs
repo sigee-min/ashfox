@@ -37,7 +37,9 @@ pub(super) fn install(app: &mut App) {
 }
 
 #[derive(Asset, TypePath, AsBindGroup, Clone, Debug)]
+#[bind_group_data(Flash)]
 struct EffectMaterial {
+    flash: bool,
     #[texture(0)]
     #[sampler(1)]
     image: Handle<Image>,
@@ -48,6 +50,15 @@ struct EffectMaterial {
     #[uniform(4)]
     tint: Vec4,
     blend: AlphaMode,
+}
+
+#[derive(Clone, Copy, Hash, PartialEq, Eq)]
+struct Flash(bool);
+
+impl From<&EffectMaterial> for Flash {
+    fn from(material: &EffectMaterial) -> Self {
+        Self(material.flash)
+    }
 }
 
 impl Material for EffectMaterial {
@@ -70,8 +81,25 @@ impl Material for EffectMaterial {
         _: &MaterialPipeline,
         descriptor: &mut RenderPipelineDescriptor,
         _: &MeshVertexBufferLayoutRef,
-        _: MaterialPipelineKey<Self>,
+        key: MaterialPipelineKey<Self>,
     ) -> Result<(), SpecializedMeshPipelineError> {
+        if key.bind_group_data.0 {
+            if key
+                .mesh_key
+                .contains(bevy::pbr::MeshPipelineKey::DEPTH_PREPASS)
+            {
+                descriptor
+                    .fragment
+                    .as_mut()
+                    .unwrap()
+                    .shader_defs
+                    .push("FLASH_DEPTH".into());
+            } else {
+                bevy::log::warn_once!(
+                    "Flash rendered without soft intersections because this view has no DepthPrepass"
+                );
+            }
+        }
         descriptor.primitive.cull_mode = None;
         Ok(())
     }
@@ -188,6 +216,7 @@ impl Products<'_> {
                 }
                 let color = source.base_color.to_linear();
                 let material = self.effects.add(EffectMaterial {
+                    flash: keys[5] == 1.,
                     image: source
                         .base_color_texture
                         .clone()
@@ -244,10 +273,13 @@ fn packet(primitive: &GltfPrimitive) -> Result<(Vec<f32>, u32, Option<Aabb>, Alp
         || keys.iter().any(|v| !v.is_finite())
         || !(0.0..=rows as f32).contains(&keys[2])
         || keys[2].fract() != 0.0
-        || keys[4..7].iter().any(|&v| v < 1.0)
-        || keys[6] > keys[4] * keys[5]
+        || !(0.0..=4.0).contains(&keys[4])
+        || keys[4].fract() != 0.
+        || !matches!(keys[5], 0.0 | 1.0)
+        || (count > 0 && (keys[4] != 0. || keys[5] != 0.))
+        || (keys[4] != 0. && !(0.02..=0.4).contains(&keys[6]))
     {
-        return Err("Invalid effect header or atlas".into());
+        return Err("Invalid effect header".into());
     }
     if count == 0 && (keys[0] < 0. || keys[0] >= keys[1]) {
         return Err("Invalid effect lifetime".into());
@@ -258,7 +290,7 @@ fn packet(primitive: &GltfPrimitive) -> Result<(Vec<f32>, u32, Option<Aabb>, Alp
     }
     let first = gains + keys[7] as usize;
     let end = first + 2 * count as usize;
-    if end > rows || (count == 0) != (keys[3] == 0.0) {
+    if end + if keys[4] != 0. { 2 } else { 0 } > rows || (count == 0) != (keys[3] == 0.0) {
         return Err("Invalid effect capacity".into());
     }
     let mut last = -1.;

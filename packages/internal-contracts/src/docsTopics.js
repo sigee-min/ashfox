@@ -45,7 +45,7 @@ const DOCS_TOPICS = Object.freeze(
       topic: 'vfx',
       title: 'VFX Syntax',
       description:
-        'Geometric VFX primitives, procedural textures, dissolve strips, and voxel_burst emitters',
+        'Geometric VFX primitives, procedural textures, live erosion, and voxel_burst emitters',
       source: 'language/vfx.md',
     },
     {

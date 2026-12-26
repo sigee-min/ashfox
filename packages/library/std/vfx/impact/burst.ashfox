@@ -28,15 +28,17 @@ module burst {
     smoke = #253827;
   }
 
-  export element burst_star : ring {
+  export element burst_star : flash {
     time = 0s..(duration * 0.52);
     blend = additive;
-    radius = 2u..radius;
-    segments = 16;
+    radius = radius;
+    emissive = 5;
+    emissive_over_life = 1 -> 0.5 -> 0;
+    dissolve radial_noise { edge_glow = mid; seed = seed; }
     color = core;
     texture starburst { spikes = 8; seed = seed; posterize = 4; }
-    scale = 0.35 -> 1.2 ease_out -> 0;
-    alpha = 0.8 -> 1.0 snap -> 0;
+    scale = 0.78 -> 1.2 ease_out -> 0;
+    alpha = 1 -> 0.8 -> 0;
   }
 
   export emitter sparks : voxel_burst {
@@ -61,15 +63,17 @@ module burst {
     fps = 30;
     loop = once;
     palette = SparkBurst;
-    element burst_star : ring {
+    element burst_star : flash {
       time = 0s..(duration * 0.52);
       blend = additive;
-      radius = 2u..radius;
-      segments = 16;
+      radius = radius;
+      emissive = 5;
+      emissive_over_life = 1 -> 0.5 -> 0;
+      dissolve radial_noise { edge_glow = mid; seed = seed; }
       color = core;
       texture starburst { spikes = 8; seed = seed; posterize = 4; }
-      scale = 0.35 -> 1.2 ease_out -> 0;
-      alpha = 0.8 -> 1.0 snap -> 0;
+      scale = 0.78 -> 1.2 ease_out -> 0;
+      alpha = 1 -> 0.8 -> 0;
     }
     emitter sparks : voxel_burst {
       time = 0s..(duration * 0.58);

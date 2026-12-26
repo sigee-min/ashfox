@@ -42,12 +42,6 @@ export interface VfxRuntimeSpec {
     readonly blendMode: VfxBlendMode;
     readonly primitiveKind: string;
     readonly textureKind: string;
-    readonly dissolve?: {
-      readonly mode: string;
-      readonly frames: number;
-      readonly columns: number;
-      readonly rows: number;
-    };
     readonly colorHex: string;
     readonly effect: EffectLayer;
     readonly drawCalls: number;
@@ -92,16 +86,6 @@ export const emitVfxRuntimeSpec = (compiled: CompiledVfx): VfxRuntimeSpec => {
       blendMode: el.blendMode,
       primitiveKind: el.mesh.kind,
       textureKind: el.texture.name,
-      ...(el.dissolveAtlas
-        ? {
-            dissolve: {
-              mode: el.dissolveAtlas.mode,
-              frames: el.dissolveAtlas.frameCount,
-              columns: el.dissolveAtlas.columns,
-              rows: el.dissolveAtlas.rows,
-            },
-          }
-        : {}),
       colorHex: el.colorHex,
       effect: elementEffect(el),
       drawCalls: el.drawCalls,
@@ -140,19 +124,37 @@ function appendCurve(pixels: number[], curve: CompiledVfxElement['alphaCurve']) 
 }
 
 export function elementEffect(el: CompiledVfxElement): EffectLayer {
-  const atlas = el.dissolveAtlas;
+  const d = el.dissolve;
+  const modes = {
+    voronoi: 1,
+    simplex: 2,
+    directional_wipe: 3,
+    radial_noise: 4,
+  };
   const pixels = [
     el.startTime,
     el.endTime,
     el.alphaCurve.length,
     0,
-    atlas?.columns ?? 1,
-    atlas?.rows ?? 1,
-    atlas?.frameCount ?? 1,
+    d ? modes[d.mode] : 0,
+    el.mesh.kind === 'flash' ? 1 : 0,
+    d ? Math.min(0.4, Math.max(0.02, d.edgeWidth)) : 0,
     el.emission.length,
   ];
   appendCurve(pixels, el.alphaCurve);
   appendCurve(pixels, el.emission);
+  if (d) {
+    const angle = ((d.directionDeg ?? 0) * Math.PI) / 180;
+    const seed = (d.seed ?? 1337) >>> 0;
+    pixels.push(
+      ...toLinear(srgbFromHex(d.edgeHex)),
+      seed & 65535,
+      Math.cos(angle),
+      Math.sin(angle),
+      seed >>> 16,
+      0,
+    );
+  }
   return packet(0, pixels);
 }
 
@@ -162,9 +164,9 @@ export function burstEffect(burst: VfxBakedBurst, clip: CompiledVfx): EffectLaye
     clip.durationSeconds,
     burst.paletteColors.length,
     VFX_UNIT_SCALE,
-    1,
-    1,
-    1,
+    0,
+    0,
+    0,
     burst.emission.length,
   ];
   for (const hex of burst.paletteColors) pixels.push(...toLinear(srgbFromHex(hex)), 1);

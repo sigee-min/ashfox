@@ -35,7 +35,7 @@ module arcane {
     bevel = 0.4;
     color = mid;
     texture magic_circle { runes = 12; rings = 3; seed = seed; }
-    dissolve voronoi { frames = 10; edge_glow = core; seed = seed; }
+    dissolve voronoi { edge_glow = core; seed = seed; }
     scale = 0.25 -> 1.2 ease_out -> 0;
     alpha = 0.4 -> 1.0 -> 0;
   }
@@ -69,7 +69,7 @@ module arcane {
       bevel = 0.4;
       color = mid;
       texture magic_circle { runes = 12; rings = 3; seed = seed; }
-      dissolve voronoi { frames = 10; edge_glow = core; seed = seed; }
+      dissolve voronoi { edge_glow = core; seed = seed; }
       scale = 0.25 -> 1.2 ease_out -> 0;
       alpha = 0.4 -> 1.0 -> 0;
     }

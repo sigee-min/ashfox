@@ -16,7 +16,7 @@ vfx sand_eddy {
     time = 0.19s..1.42s; blend = additive; color = mid;
     radius = 3u..6u; arc = 0deg..225deg; pitch = -28deg; at = (0u, 5u, 0u);
     texture slash_streak { bristles = 55%; seed = 52; }
-    dissolve directional_wipe { frames = 7; edge_glow = core; }
+    dissolve directional_wipe { edge_glow = core; }
     spin = -470deg; scale = 0.4 -> 1 -> 1.6;
     alpha = 0 -> 0.88 ease_out -> 0 ease_in;
   }
