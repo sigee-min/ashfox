@@ -106,6 +106,7 @@ pub struct RegionalStream {
     budget: RegionalBudget,
     nodes: HashMap<TileKey, Node>,
     shown: BTreeSet<TileKey>,
+    roots: HashSet<TileKey>,
     target: HashSet<TileKey>,
     /// Every tile with a target below it.
     above: HashSet<TileKey>,
@@ -124,15 +125,17 @@ pub struct RegionalStream {
 impl RegionalStream {
     /// A stream that wants the roots until it is told where the eye is.
     pub fn new(index: Arc<RegionalIndex>, budget: RegionalBudget) -> Self {
-        let level = index.header.root_level;
-        let roots = index.header.roots.iter();
-        let target = roots.map(|[x, z]| TileKey::new(level, *x, *z)).collect();
+        // Pin the coarsest cover that is safe at every projection.
+        let roots: HashSet<_> = Self::select(&index, [0, 0], 0, |_| f64::INFINITY)
+            .into_iter()
+            .collect();
         Self {
             index,
             budget,
             nodes: HashMap::new(),
             shown: BTreeSet::new(),
-            target,
+            target: roots.clone(),
+            roots,
             above: HashSet::new(),
             wanted: Vec::new(),
             clock: 0,
@@ -145,24 +148,38 @@ impl RegionalStream {
         }
     }
 
-    /// Selects the tiles to reach from `eye`, in whole blocks.
-    pub fn retarget(&mut self, eye: [i64; 2], reach: u32) {
-        let header = &self.index.header;
+    fn select(
+        index: &RegionalIndex,
+        eye: [i64; 2],
+        reach: u32,
+        scale: impl Fn(&RegionalTileRecord) -> f64,
+    ) -> Vec<TileKey> {
+        let header = &index.header;
         let start = RegionalRoots {
             tile_blocks: header.tile_blocks,
             root_level: header.root_level,
             roots: &header.roots,
         };
         let node = |key| {
-            self.index
+            index
                 .tiles
                 .get(&key)
-                .map(|t| (t.children, t.error_ticks))
+                .map(|t| (t.children, t.error_ticks, t.way_edge_error_blocks))
         };
-        let next = select_regional_tiles(start, node, eye, reach);
+        select_regional_tiles(start, node, eye, reach, |key| scale(&index.tiles[&key]))
+    }
+
+    /// Selects the tiles to reach from `eye`, with physical pixels per block over a tile.
+    pub fn retarget(
+        &mut self,
+        eye: [i64; 2],
+        reach: u32,
+        scale: impl Fn(&RegionalTileRecord) -> f64,
+    ) {
+        let next = Self::select(&self.index, eye, reach, scale);
         self.above.clear();
         for mut key in next.iter().copied() {
-            while key.level < header.root_level {
+            while key.level < self.index.header.root_level {
                 key = key.parent();
                 self.above.insert(key);
             }
@@ -189,16 +206,10 @@ impl RegionalStream {
         None
     }
 
-    fn roots(&self) -> impl Iterator<Item = TileKey> + use<'_> {
-        let level = self.index.header.root_level;
-        let roots = self.index.header.roots.iter();
-        roots.map(move |[x, z]| TileKey::new(level, *x, *z))
-    }
-
     /// The tiles whose readiness allows the next swap.
     fn wants(&self) -> HashSet<TileKey> {
         if self.shown.is_empty() {
-            return self.roots().collect();
+            return self.roots.clone();
         }
         let mut keys = HashSet::new();
         for &key in &self.shown {
@@ -234,7 +245,7 @@ impl RegionalStream {
 
     fn swap(&mut self, step: &mut RegionalStep) {
         if self.shown.is_empty() {
-            let roots: Vec<_> = self.roots().collect();
+            let roots: Vec<_> = self.roots.iter().copied().collect();
             if roots.iter().all(|&key| self.is_ready(key)) {
                 roots
                     .into_iter()
@@ -326,9 +337,8 @@ impl RegionalStream {
     /// Releases one hidden tile: the unwanted one shown least recently, else the last of the
     /// wanted ones `behind` the tile that needs the room. False when there is none.
     fn evict(&mut self, keep: &HashSet<TileKey>, behind: &[(bool, TileKey)]) -> bool {
-        let root = self.index.header.root_level;
         let spare = |key: &TileKey| {
-            key.level != root
+            !self.roots.contains(key)
                 && !self.shown.contains(key)
                 && matches!(
                     self.nodes.get(key).map(|n| n.phase),
@@ -381,6 +391,10 @@ impl RegionalStream {
                 break;
             }
             if !self.make_room(resident, refines, keep, &order[at + 1..]) {
+                if self.shown.is_empty() {
+                    self.last_error =
+                        Some("The minimum regional cover exceeds the resident budget".into());
+                }
                 return;
             }
             if matches!(phase, Some(Phase::Evicted { .. })) {
@@ -413,6 +427,19 @@ impl RegionalStream {
         rank: impl Fn(&RegionalTileRecord) -> f64,
     ) -> RegionalStep {
         let mut step = RegionalStep::default();
+        for key in self.shown.clone() {
+            if self.record(key).way_edge_error_blocks != 0 && !self.target.contains(&key) {
+                self.set_shown(key, false, &mut step);
+                for root in self.roots.clone() {
+                    if self.ancestor(root, |up| up == key).is_some() {
+                        self.set_shown(root, true, &mut step);
+                    }
+                }
+            }
+        }
+        if !step.hide.is_empty() {
+            return step;
+        }
         let keep = self.wants();
         let mut wanted: Vec<_> = keep.iter().map(|&k| (rank(self.record(k)), k)).collect();
         wanted.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));

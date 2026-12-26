@@ -32,9 +32,48 @@ pub struct AshfoxTile {
 pub(crate) struct Eye {
     pub(crate) at: DVec3,
     pub(crate) view: Option<ViewFrustum>,
+    pub(crate) screen: Option<(bevy::math::DMat4, bevy::math::DVec2)>,
 }
 
 impl Eye {
+    /// Bound the clip quotient over the displaced box, including off-axis
+    /// perspective. The clip rows are linear, so extrema occur at corners.
+    fn way_scale(&self, header: &RegionalHeader, tile: &RegionalTileRecord) -> f64 {
+        let Some((m, size)) = self.screen else {
+            return f64::INFINITY;
+        };
+        if size.min_element() <= 0.0 {
+            return f64::INFINITY;
+        }
+        let span = f64::from(header.tile_blocks) * f64::from(1u32 << tile.level);
+        let d = f64::from(tile.way_edge_error_blocks);
+        let x = f64::from(tile.x) * span;
+        let z = f64::from(tile.z) * span;
+        let mut depth = f64::INFINITY;
+        let mut radius = 0.0_f64;
+        for x in [x - d, x + span + d] {
+            for z in [z - d, z + span + d] {
+                for y in [
+                    f64::from(tile.min_tick) * 0.5 - d,
+                    f64::from(tile.max_tick) * 0.5 + d,
+                ] {
+                    let p = (DVec3::new(x, y, z) - self.at) * header.block_meters;
+                    let q = m * p.extend(1.);
+                    if !q.is_finite() || q.z <= 0.0 || q.z >= q.w {
+                        return f64::INFINITY;
+                    }
+                    depth = depth.min(q.w);
+                    radius = radius.max((q.x * size.x).hypot(q.y * size.y) / q.w);
+                }
+            }
+        }
+        let a = m.row(0).truncate() * size.x;
+        let b = m.row(1).truncate() * size.y;
+        let (u, v) = (a.length_squared(), b.length_squared());
+        let norm = ((u + v + (u - v).hypot(2. * a.dot(b))) * 0.5).sqrt();
+        header.block_meters * (norm + radius * m.row(3).truncate().length()) / depth
+    }
+
     /// Rank the box in blocks. A plane must exclude the entire box to penalize it.
     fn rank(&self, header: &RegionalHeader, tile: &RegionalTileRecord) -> f64 {
         let finest = f64::from(header.tile_blocks);
@@ -178,7 +217,9 @@ impl OpenWorld {
         }
         let block = |v: f64| v.floor() as i64;
         self.stream
-            .retarget([block(by.eye.at.x), block(by.eye.at.z)], by.reach);
+            .retarget([block(by.eye.at.x), block(by.eye.at.z)], by.reach, |tile| {
+                by.eye.way_scale(&self.index.header, tile)
+            });
         let names = wanted_sections(by.draw);
         let step = self.stream.step(
             now,

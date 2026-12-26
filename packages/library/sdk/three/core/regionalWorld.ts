@@ -529,6 +529,40 @@ class RegionalWorld {
     this.eye[1] = Math.floor(this.eyePoint.z / this.extent.bm);
   }
 
+  /** Bound the derivative of clip.xy / clip.w over the displaced tile. Linear
+   * clip coordinates take their extrema at corners. Use the nearest w even
+   * for the farthest off-axis edge, including asymmetric and orthographic lenses.
+   */
+  private readonly wayScale = (tile: RegionalTileRecord): number => {
+    if (!this.viewed) return Infinity;
+    const { bm, side } = this.extent;
+    const span = side * 2 ** tile.level;
+    const d = tile.wayEdgeErrorBlocks * bm;
+    const m = this.projection.clone().multiply(this.root.matrixWorld);
+    const size = this.renderer.getDrawingBufferSize(new THREE.Vector2()).multiplyScalar(0.5);
+    if (!(size.x > 0 && size.y > 0)) return Infinity;
+    let depth = Infinity;
+    let radius = 0;
+    for (const x of [tile.x * span - d, (tile.x + 1) * span + d]) {
+      for (const z of [tile.z * span - d, (tile.z + 1) * span + d]) {
+        for (const y of [(tile.minTick * bm) / 2 - d, (tile.maxTick * bm) / 2 + d]) {
+          const q = new THREE.Vector4(x, y, z, 1).applyMatrix4(m);
+          if (!(q.w > 0 && Math.abs(q.z) < q.w)) return Infinity;
+          depth = Math.min(depth, q.w);
+          radius = Math.max(radius, Math.hypot(q.x * size.x, q.y * size.y) / q.w);
+        }
+      }
+    }
+    const row = (i: number) =>
+      new THREE.Vector3(m.elements[i]!, m.elements[i + 4]!, m.elements[i + 8]!);
+    const a = row(0).multiplyScalar(size.x);
+    const b = row(1).multiplyScalar(size.y);
+    const norm = Math.sqrt(
+      (a.lengthSq() + b.lengthSq() + Math.hypot(a.lengthSq() - b.lengthSq(), 2 * a.dot(b))) / 2,
+    );
+    return (bm * (norm + radius * row(3).length())) / depth;
+  };
+
   /** Nearer tiles first, those out of view half as urgent. */
   private readonly rank = (tile: RegionalTileRecord): number => {
     const { bm, side } = this.extent;
@@ -646,7 +680,7 @@ class RegionalWorld {
   ): Promise<RegionalStreamStats> {
     if (this.disposed) return this.stats();
     this.lookFrom(target);
-    this.stream.retarget(this.eye, REACH[this.quality]);
+    this.stream.retarget(this.eye, REACH[this.quality], this.wayScale);
     this.furnish();
     await this.stream.settle(this.rank, () => this.furnish());
     while (!this.disposed) {
@@ -812,7 +846,7 @@ class RegionalWorld {
     if (this.activeCamera) applyWorldLens(camera, this.activeCamera);
     this.frameDelta = still ? 0 : dt;
     if (camera) this.lookFrom(camera);
-    this.stream.retarget(this.eye, REACH[this.quality]);
+    this.stream.retarget(this.eye, REACH[this.quality], this.wayScale);
     this.furnish(still);
     this.stream.step(this.rank, still);
     this.afterSwap();

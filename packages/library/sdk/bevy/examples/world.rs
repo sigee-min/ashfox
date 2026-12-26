@@ -157,10 +157,15 @@ fn wait_for_tiles(apps: &mut SubApps, eye: Vec3) {
         root_level: h.root_level,
         roots: &h.roots,
     };
-    let node = |k| index.tiles.get(&k).map(|r| (r.children, r.error_ticks));
+    let node = |k| {
+        index
+            .tiles
+            .get(&k)
+            .map(|r| (r.children, r.error_ticks, r.way_edge_error_blocks))
+    };
     let at = [eye.x, eye.z].map(|x| (f64::from(x) / h.block_meters).floor() as i64);
     let reach = world.resource::<ashfox_bevy::AshfoxRegionalConfig>().reach;
-    let mut target = select_regional_tiles(roots, node, at, reach);
+    let mut target = select_regional_tiles(roots, node, at, reach, |_| f64::INFINITY);
     target.sort();
     // GPU readiness may lag a frame with no reads or uploads.
     pump_until(apps, "selected tiles", |a| {

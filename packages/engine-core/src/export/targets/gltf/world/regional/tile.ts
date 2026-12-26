@@ -76,6 +76,7 @@ const buildLeaf = (input: LeafInput, context: RegionalContext): BuiltTile => {
     columns: coreOf(stamped),
     lights,
     errorTicks: 0,
+    wayEdgeErrorBlocks: 0,
     sidecars: input.bare ? [] : buildSidecars(volume, input, context),
     ...tileGlb(`tile_0_${input.tx}_${input.tz}`, mesh, context),
   };
@@ -94,10 +95,7 @@ const buildParent = (
 ): BuiltTile => {
   const { level, x, z, children } = job;
   const cell = 2 ** level;
-  const { columns, drift } = reduceColumns(
-    children.map((child) => child.columns),
-    level,
-  );
+  const { columns, drift, wayEdgeErrorBlocks } = reduceColumns(children, level);
   const side = columns.side;
   const [originX, originZ] = [x * side * cell, z * side * cell];
   const reach = blockReach(context.blockMeters);
@@ -123,6 +121,7 @@ const buildParent = (
     columns,
     lights,
     sidecars: [],
+    wayEdgeErrorBlocks,
     errorTicks: Math.max(below + drift, 2 * cell),
     ...tileGlb(`tile_${level}_${x}_${z}`, mesh, context),
   };

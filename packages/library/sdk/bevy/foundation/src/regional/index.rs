@@ -1030,6 +1030,8 @@ pub struct RegionalTileRecord {
     pub max_tick: i32,
     /// Ticks the tile may stand off the finest tiles under it.
     pub error_ticks: u32,
+    /// Maximum way edge displacement from the plan in blocks. -1 requires finer coverage.
+    pub way_edge_error_blocks: i32,
     /// Water levels in the tile, ascending.
     pub water: Vec<i32>,
     /// Triangles of its mesh.
@@ -1117,6 +1119,13 @@ fn read_header(line: &str) -> Result<RegionalHeader, RegionalError> {
 
 fn read_tile(value: serde_json::Value) -> Result<RegionalTileRecord, RegionalError> {
     let tile: RegionalTileRecord = serde_json::from_value(value)?;
+    let error = tile.way_edge_error_blocks;
+    if error < -1
+        || i64::from(error) > 1_i64 << tile.level.min(31)
+        || (tile.children == 0 || tile.level == 0) && error != 0
+    {
+        return fail("invalid way edge error");
+    }
     check_path(&tile.pack.path)?;
     for (name, range) in &tile.sections {
         let end = range.offset.checked_add(range.length);
@@ -1134,7 +1143,7 @@ pub fn read_regional_index(text: &str) -> Result<RegionalIndex, RegionalError> {
         return fail("is empty");
     };
     let header = read_header(first)?;
-    let mut tiles = HashMap::new();
+    let mut tiles: HashMap<TileKey, RegionalTileRecord> = HashMap::new();
     let mut end = None;
     for line in lines {
         if end.is_some() {
@@ -1149,6 +1158,14 @@ pub fn read_regional_index(text: &str) -> Result<RegionalIndex, RegionalError> {
         let key = tile.key();
         if let Some(lost) = key.children(tile.children).find(|c| !tiles.contains_key(c)) {
             return fail(format!("misses {lost} under {key}"));
+        }
+        if tile.way_edge_error_blocks != -1
+            && key.children(tile.children).any(|k| {
+                let child = tiles[&k].way_edge_error_blocks;
+                child == -1 || child > tile.way_edge_error_blocks
+            })
+        {
+            return fail(format!("lost way refinement under {key}"));
         }
         if tiles.insert(key, tile).is_some() {
             return fail(format!("holds tile {key} twice"));

@@ -98,8 +98,10 @@ const build = (columns: Columns, tile: RegionalTile, context: RegionalContext): 
       columns.rock[at] = side;
     }
     if (cell.surface !== 'bridge') {
-      const walk = cell.surface === 'walk' ? COLUMN_FLAG.walk : 0;
-      columns.flags[at] = columns.flags[at]! | COLUMN_FLAG.paved | walk;
+      const way = ['street', 'plaza', 'crossing', 'junction', 'walk'].includes(cell.surface)
+        ? COLUMN_FLAG.way
+        : 0;
+      columns.flags[at] = columns.flags[at]! | COLUMN_FLAG.paved | way;
       continue;
     }
     const paved = cell.paving === undefined ? undefined : skins[ids.indexOf(cell.paving)];

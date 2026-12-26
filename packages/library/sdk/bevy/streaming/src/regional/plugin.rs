@@ -307,6 +307,8 @@ struct Observer {
     transform: &'static Transform,
     #[cfg(feature = "render")]
     projection: Option<&'static bevy::camera::Projection>,
+    #[cfg(feature = "render")]
+    camera: Option<&'static bevy::camera::Camera>,
 }
 
 /// What the host sets and the stream only reads.
@@ -340,10 +342,20 @@ fn drive_regional_world(
     });
     #[cfg(not(feature = "render"))]
     let view = None;
+    #[cfg(feature = "render")]
+    let screen = observer.camera.and_then(|camera| {
+        let size = camera.physical_viewport_size()?.as_dvec2();
+        let projection = observer.projection?.get_clip_from_view();
+        let rotation = bevy::math::Mat4::from_quat(observer.transform.rotation.inverse());
+        Some(((projection * rotation).as_dmat4(), size * 0.5))
+    });
+    #[cfg(not(feature = "render"))]
+    let screen = None;
     let by = |index: &RegionalIndex| Drive {
         eye: Eye {
             at: metres / index.header.block_meters,
             view,
+            screen,
         },
         reach: host.config.reach,
         still: host.config.still,

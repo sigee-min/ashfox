@@ -129,13 +129,22 @@ class RegionalStream<Loaded, Mounted> {
     private readonly budget: RegionalBudget,
     private readonly now: () => number,
   ) {
-    const { roots, rootLevel } = index.header;
-    this.roots = roots.map(([x, z]) => regionalTileKey(rootLevel, x, z));
+    // The first cover must also be safe after an arbitrary change of lens or viewport.
+    this.roots = selectRegionalTiles(index, [0, 0], 0);
     this.target = new Set(this.roots);
   }
 
-  retarget(eye: readonly [number, number], reach: number): void {
-    const next = selectRegionalTiles(this.index, eye, reach);
+  retarget(
+    eye: readonly [number, number],
+    reach: number,
+    scale?: (tile: RegionalTileRecord) => number,
+  ): void {
+    const next = selectRegionalTiles(
+      this.index,
+      eye,
+      reach,
+      (key) => scale?.(this.index.tiles.get(key)!) ?? Infinity,
+    );
     this.target = new Set(next);
     this.above = new Set();
     for (const key of next) {
@@ -147,6 +156,14 @@ class RegionalStream<Loaded, Mounted> {
   step(rank: (tile: RegionalTileRecord) => number, flush = false): void {
     if (this.disposed) return;
     this.rank = rank;
+    for (const key of this.visible) {
+      if (this.index.tiles.get(key)!.wayEdgeErrorBlocks && !this.target.has(key)) {
+        this.show(key, false);
+        for (const root of this.roots) {
+          if (this.ancestorOf(root, (up) => up === key)) this.show(root, true);
+        }
+      }
+    }
     const keys = this.wants();
     // Equal ranks go by level, x and z, so that both loaders decide alike.
     this.wanted = [...keys]
@@ -236,8 +253,8 @@ class RegionalStream<Loaded, Mounted> {
   }
 
   /** A mounted tile that nothing on screen needs. */
-  private spare({ key, tile, mounted }: Node<Loaded, Mounted>): boolean {
-    return Boolean(mounted) && !this.visible.has(key) && tile.level !== this.index.header.rootLevel;
+  private spare({ key, mounted }: Node<Loaded, Mounted>): boolean {
+    return Boolean(mounted) && !this.visible.has(key) && !this.roots.includes(key);
   }
 
   dispose(): void {
@@ -281,7 +298,7 @@ class RegionalStream<Loaded, Mounted> {
     const cover = refinement && parentKey(refinement);
     for (const key of this.visible) {
       const tile = this.index.tiles.get(key)!;
-      if (tile.level === this.index.header.rootLevel) continue;
+      if (tile.wayEdgeErrorBlocks || this.roots.includes(key)) continue;
       const parent = parentKey(tile);
       if (this.nodes.get(parent)?.failures) continue;
       const children = childKeys(this.index.tiles.get(parent)!);
@@ -466,6 +483,8 @@ class RegionalStream<Loaded, Mounted> {
     while (this.resident + bytes > limit) {
       if (this.evict(keep, behind)) continue;
       if (refines) this.reclaim(node.tile);
+      else if (!this.visible.size)
+        this.lastError = 'The minimum regional cover exceeds the resident budget';
       return null;
     }
     let mounted = this.host.mount(node.tile, loaded);

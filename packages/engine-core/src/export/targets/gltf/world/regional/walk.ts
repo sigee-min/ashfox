@@ -176,10 +176,11 @@ const askParent = (
     // The walk may have ended or been cancelled while the children were built.
     signal?.throwIfAborted();
     if (asking.over) throw new Error('The walk has ended');
-    const children = built.map(({ columns, lights, errorTicks }) => ({
+    const children = built.map(({ columns, lights, errorTicks, wayEdgeErrorBlocks }) => ({
       columns,
       lights,
       errorTicks,
+      wayEdgeErrorBlocks,
     }));
     return pool.run({ kind: 'parent', level, x, z, children });
   });
