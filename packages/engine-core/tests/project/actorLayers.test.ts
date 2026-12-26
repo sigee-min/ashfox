@@ -129,6 +129,18 @@ assert.equal(deltas.length, timeline.deltas.length);
 deltas.forEach((d, i) =>
   assert.ok(d.every((v, j) => Math.abs(v - timeline.deltas[i]![j + 3]!) < 1e-12)),
 );
+const replace = actor.onCue('blade', (e) => {
+  if (e.cue?.edge === 'open') actor.play('walk', { layer: 'base', phaseMatch: false });
+});
+actor.play('timeline', {
+  layer: 'base',
+  travel: { mode: 'extract', consume: (d) => deltas.push([...d.translation]) },
+});
+assert.deepEqual(tick(2.5), ['0:start:point', '0:a:close:interrupt']);
+assert.equal(deltas.length, timeline.deltas.length + 1);
+assert.equal(st().time, 0);
+replace();
+actor.stop();
 let distance = 0;
 actor.play('timeline', { layer: 'base', travel: { mode: 'host', distanceMeters: () => distance } });
 tick(1);
@@ -151,6 +163,22 @@ for (const [n, l, lp, sc, dts, exp] of [
   actor.play(n, { layer: l, loop: lp, timeScale: sc, phaseMatch: false });
   assert.deepEqual(dts.flatMap(tick), [...exp]);
 }
+actor.stop();
+actor.play('walk', { layer: 'base' });
+actor.play('slash', { layer: 'upper' });
+assert.deepEqual(tick(1), ['base:0:footstep_l@0.4', ...hit, 'base:0:footstep_r@0.9']);
+actor.stop();
+actor.play('full_a', { owner: { priority: 1, allow: ['hit'] } });
+assert.equal(actor.play('full_b'), null);
+const rotation = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), 1);
+const reaction = [{ joint: 'joint_chest', sample: { rotation } }];
+actor.setReaction('hit', reaction, 0.5);
+actor.setReaction('recoil', reaction);
+for (let i = 0; i < 2; i++) {
+  actor.seekLayer('full', 0);
+  assert.ok(Math.abs(chest.quaternion.x - Math.sin(0.25)) < 1e-6);
+}
+actor.stop();
 const keep = JSON.stringify(st());
 for (const dt of [0, -0.1, NaN, Infinity, -Infinity, 1e20])
   assert.ok(!tick(dt).length && JSON.stringify(st()) === keep);

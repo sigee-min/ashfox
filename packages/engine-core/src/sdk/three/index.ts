@@ -91,6 +91,7 @@ const THREE_CORE_MODULES: readonly string[] = [
   'helpers.ts',
   'worldFrame.ts',
   'glbPrepare.ts',
+  'actorPose.ts',
   'armIk.ts',
   'assets.ts',
   'soundMixer.ts',
@@ -385,6 +386,7 @@ export const emitThreeSdk = (options?: SdkGenerationOptions): readonly Generated
   const specFromPost = THREE_SPEC_MODULES.slice(postSpecIdx);
   const moduleSections = [
     readEmbeddedSource('language/motion.ts'),
+    strip(readEmbeddedSource('language/poseBindings.ts'), 'language/poseBindings.ts'),
     ...specBeforePost.map((file) => strip(readSdkSpecFile(file), `spec/${file}`)),
     ...discoveredSpecs.map((file) => strip(file.content, file.key)),
     ...specFromPost.map((file) => strip(readSdkSpecFile(file), `spec/${file}`)),
