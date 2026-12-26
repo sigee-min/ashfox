@@ -236,6 +236,28 @@ const startOf = (street: StreetClass, dir: Cardinal, { yard }: House): number =>
   return (dir.dx + dir.dz > 0 ? hi : -lo) + front + 1;
 };
 
+/** A straight proposal stays inside the box of its ends. Include every footprint it
+ * can test on either side when checking what changed since the last round. */
+export const unchangedAlong = (
+  grid: UsableGrid,
+  houses: readonly House[],
+  street: StreetClass,
+  before: Uint8Array,
+  after: Uint8Array,
+) => {
+  const changed = summed(grid, (i) => Number(before[i] !== after[i]));
+  const reach = Math.max(
+    ...houses.map((h) => Math.max(h.span, startOf(street, CARDINALS[0]!, h) + h.depth)),
+  );
+  return (from: Cell2, to: Cell2) =>
+    changed({
+      minX: Math.max(grid.minX, Math.min(from.x, to.x) - reach),
+      minZ: Math.max(grid.minZ, Math.min(from.z, to.z) - reach),
+      maxX: Math.min(grid.minX + grid.sizeX - 1, Math.max(from.x, to.x) + reach),
+      maxZ: Math.min(grid.minZ + grid.sizeZ - 1, Math.max(from.z, to.z) + reach),
+    }) === 0;
+};
+
 const overlaps = (a: Bounds2, b: Bounds2): boolean =>
   a.minX <= b.maxX && a.maxX >= b.minX && a.minZ <= b.maxZ && a.maxZ >= b.minZ;
 

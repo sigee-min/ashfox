@@ -13,7 +13,15 @@
  * 6. `close` joins the zone's share of dead ends to another street.
  */
 import { endsFrom, straightCells, type Ground } from './growth';
-import { createPlaces, housesOf, spaced, type Claims, type Opening, type Places } from './places';
+import {
+  unchangedAlong,
+  createPlaces,
+  housesOf,
+  spaced,
+  type Claims,
+  type Opening,
+  type Places,
+} from './places';
 import { seatSquare, sidesOf, squareFace, streetGround } from './squares';
 import {
   CARDINALS,
@@ -118,6 +126,7 @@ interface Ctx {
   ground: Ground;
   readonly places: Places;
   claims: Claims;
+  previous?: { path: PathInput; claims: Claims; scores: Map<string, Worth> };
   /** Ground of lots that no street grown from now on may take. */
   reserved: readonly Bounds2[];
   /** Routes found before, by path and ends; dropped where a new street comes near. */
@@ -426,6 +435,36 @@ const tried = (ctx: Ctx, path: PathInput, from: WalkCell, to: Cell2): readonly W
   return cells;
 };
 
+/** Only straight-line worth is reusable. Admission, order and actual routes still
+ * depend on the current public cells, free places, bans and other starts. */
+const scoresFor = (ctx: Ctx, path: PathInput) => {
+  const { previous, claims } = ctx;
+  const scores = new Map<string, Worth>();
+  const sameDemand =
+    previous?.path === path &&
+    previous.claims.missing === claims.missing &&
+    claims.wanted.every((count, i) => previous.claims.wanted[i] === count);
+  const unchanged =
+    sameDemand &&
+    unchangedAlong(
+      ctx.input.grid,
+      ctx.places.houses,
+      path.street,
+      previous.claims.held,
+      claims.held,
+    );
+  ctx.previous = { path, scores, claims: { ...claims, held: claims.held.slice() } };
+  return (key: string, from: WalkCell, end: Cell2) => {
+    const id = key + '/' + from.y;
+    const known = scores.get(id);
+    if (known) return known;
+    const old = unchanged && previous.scores.get(id);
+    const worth = old && unchanged(from, end) ? old : worthOf(ctx, path, straightCells(from, end));
+    scores.set(id, worth);
+    return worth;
+  };
+};
+
 /** The ends worth routing from `starts`, each with what a straight line to it would be worth. */
 const endsOf = (
   ctx: Ctx,
@@ -438,17 +477,16 @@ const endsOf = (
 ) => {
   const { street } = path;
   const root = ctx.placed[0]?.center ?? { x: ctx.comp.meanX, z: ctx.comp.meanZ };
+  const score = scoresFor(ctx, path);
   return starts.flatMap((from) => {
     const places = closest(free, from);
     const to = [...endsFrom(ctx.ground, from, length, street), ...places];
-    const scored = new Map<string, Worth>();
     return to.flatMap((end) => {
       const key = `${from.x},${from.z}>${end.x},${end.z}`;
       if (ctx.banned.has(key) || span(from, end) < street.bend) return [];
       if (facing && !facing(from, end)) return [];
       // A free place can also be a contour end. Keep both ranks and count both trials.
-      const worth = scored.get(key) ?? worthOf(ctx, path, straightCells(from, end));
-      scored.set(key, worth);
+      const worth = score(key, from, end);
       if (useless(worth, end)) return [];
       return [{ key, from, to: end, ...worth, near: span(from, root) }];
     });
