@@ -76,14 +76,15 @@ fn plugin_group_schedule_lifecycle_actors_origin() {
     let mut cl = AnimationClip::default();
     cl.set_duration(1.0);
     let handle = a.world_mut().resource_mut::<Assets<_>>().add(cl);
-    let (gk, j) = (GraphCacheKey::new(k("a"), "v1"), J::new);
+    let j = J::new;
     let jts = vec![
         j("r", Root, None, ActorLayer::Base),
         j("p", Hips, None, ActorLayer::Base),
         j("l", U, Some(Leg), ActorLayer::Base),
     ];
     let c = ClipSpec {
-        name: "w".into(),
+        id: "track".into(),
+        actions: vec!["w".into()],
         duration: 1.,
         looping: true,
         purpose: Some(MotionPurpose::Stride),
@@ -92,8 +93,8 @@ fn plugin_group_schedule_lifecycle_actors_origin() {
         handle,
     };
     let sc = SkeletonSchema::new(jts).unwrap();
-    a.world_mut().resource_scope(|w, mut gc: Mut<Gc>| {
-        gc.register_archetype(gk.clone(), sc, vec![c], &mut w.resource_mut())
+    let gk = a.world_mut().resource_scope(|w, mut gc: Mut<Gc>| {
+        gc.register_archetype(k("a"), sc, vec![c], &mut w.resource_mut())
             .unwrap()
     });
     let gid = rs::<Gc>(a).get(&gk).unwrap().handle.id();

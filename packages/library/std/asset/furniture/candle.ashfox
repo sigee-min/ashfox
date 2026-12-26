@@ -41,14 +41,14 @@ model candle {
       }
     }
   }
-  motion burn : fire.FlameRig {
+  motion burn : fire.FlameRig { purpose = action;
     duration = 0.8s; fps = 10; loop = loop;
     track flame.scale { key 0s = (1, 1, 1) linear; key 0.2s = (0.9, 1.15, 0.9) linear; key 0.5s = (1.05, 0.85, 1.05) linear; key 0.8s = (1, 1, 1) linear; }
     track tip.scale { key 0s = (1, 1, 1) linear; key 0.3s = (1, 0.6, 1) linear; key 0.6s = (1, 1.4, 1) linear; key 0.8s = (1, 1, 1) linear; }
     track tip.position { key 0s = (0u, 0u, 0u) linear; key 0.2s = (0.3u, 0.3u, 0u) linear; key 0.5s = (-0.3u, -0.3u, 0u) linear; key 0.8s = (0u, 0u, 0u) linear; }
   }
   settings { density = 16; forward = north; profile = prop; }
-  motions = [burn];
+  motions = [burn = burn];
   skeleton = fire.CandleFrame;
   use body : Candle { rigging = fire.FlameRig; skin = finishes.CandleFinish; glow = FlameGlow; }
 }

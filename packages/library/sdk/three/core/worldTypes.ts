@@ -56,7 +56,6 @@ export interface AshfoxWorldLifeMeta {
     readonly id: string;
     readonly species: string;
     readonly scale: number;
-    readonly feed: string;
     readonly speedMps: number;
     readonly loops: readonly AshfoxWorldLifeLoop[];
   }[];

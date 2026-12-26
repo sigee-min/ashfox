@@ -84,7 +84,7 @@ export component HeroForm{
   }
  }
 }
-export motion climb : HeroRig {
+export motion climb : HeroRig { purpose = action;
  duration=2s;fps=24;loop=loop;
  expression gaze {
    at 1.37s..1.42s = shut via (lowered, half, slit) close lids.SoftLids.close reopen lids.SoftLids.reopen stagger 0.014s;
@@ -184,7 +184,7 @@ export motion idle : HeroRig {
 }
   settings { density = 16; forward = north; profile = creature; crowd = true; crowd_fps = 60; }
 skeleton=HeroFrame;
-motions=[idle,climb];
+motions = [idle = idle, climb = climb];
 use body : HeroForm{rigging=HeroRig;finish=inks.hero_paint;}
 preview portrait{clip="climb";time=0.5;azimuth=36;elevation=18;}
 preview movement{kind=gif;clip="climb";}

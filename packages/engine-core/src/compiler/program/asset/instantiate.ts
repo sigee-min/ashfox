@@ -838,6 +838,7 @@ export const instantiateAsset = (hir: TypedAssetHir): AssetInstantiationResult =
       instances: placed.instances,
       surfaces: collectSelectedSurfaces(hir, asset),
       connections: placed.connections,
+      actions: asset.actions,
       motions: buildInstantiatedMotions(session, asset),
       ...(asset.hitzones?.length ? { hitzones: asset.hitzones } : {}),
       motionKeysUsed: session.ledger.used('motionKeys'),

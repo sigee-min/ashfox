@@ -43,6 +43,29 @@ const exportMetadata = (options: GltfResolvedExportOptions): GltfExportMetadata 
   };
 };
 
+const selectedDocument = (
+  document: ProjectDocument,
+  actions: GltfResolvedExportOptions['actions'],
+): ProjectDocument => {
+  if (!actions) return document;
+  const selected = new Map<string, string[]>();
+  for (const [action, id] of Object.entries(actions)) {
+    const clip = document.animations[id];
+    if (
+      !clip?.actions?.includes(action) ||
+      !Object.values(clip.channels).some((channel) => channel.keys.length)
+    )
+      throw new Error('Missing animated action ' + action);
+    const aliases = selected.get(id) ?? [];
+    aliases.push(action);
+    selected.set(id, aliases);
+  }
+  const animations = Object.fromEntries(
+    [...selected].map(([id, names]) => [id, { ...document.animations[id]!, actions: names }]),
+  );
+  return { ...document, animations };
+};
+
 export const exportGltfResolved = async (
   document: ProjectDocument,
   adapter: ExportAdapterInput,
@@ -50,7 +73,8 @@ export const exportGltfResolved = async (
   options: GltfResolvedExportOptions,
 ): Promise<ExportBundle> => {
   return exportValidatedGltf(
-    validateExportTarget(document, adapter, gltfValidationTarget).validation,
+    validateExportTarget(selectedDocument(document, options.actions), adapter, gltfValidationTarget)
+      .validation,
     build,
     options,
   );
@@ -95,11 +119,9 @@ export const exportValidatedGltf = async (
       metadata.look,
     ),
   };
-  const crowdBat = bakeModelCrowdBat(
-    validatedDocument,
-    withHooks,
-    options.requiredClips?.length ? { requiredClips: options.requiredClips } : undefined,
-  );
+  const crowdBat = bakeModelCrowdBat(validatedDocument, withHooks, { force: !!options.actions });
+  if (options.actions && Object.keys(options.actions).length && !crowdBat)
+    throw new Error('Animated world actor requires a skinned model.');
   const compiled = await compressGltfWithMeshopt(withHooks);
   if (bindings) {
     const targets = packedTargets(compiled.document, 'exterior', bindings.keys);

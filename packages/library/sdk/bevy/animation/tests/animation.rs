@@ -45,7 +45,8 @@ fn clip(ca: &mut Assets<AnimationClip>, row: &str) -> ClipSpec {
     let (name, looping, handle) = (p[0].into(), p[2] == "1", ca.add(raw));
     let target_joints = p[4].split(',').map(Into::into).collect();
     ClipSpec {
-        name,
+        id: format!("track_{}", p[0]),
+        actions: vec![name],
         duration,
         looping,
         purpose,
@@ -90,15 +91,14 @@ fn parity_layers_cues_rejection_sockets_and_1000_handles() {
     assert!(bi.role_mask(Full).contains("tip"));
     // Shared rows (mirrored in packages/engine-core/tests/project/actorLayers.test.ts).
     let rows = "walk|1|1|stride|pelvis,left_leg|footstep_l@0.4,footstep_r@0.9;run|0.8|1|symmetric_stride|pelvis,left_leg|footstep_l@0.32,footstep_r@0.72;slash|0.7|0|action|chest,right_arm,weapon|hitstop@0.42,melee_slash@0.42;finish|0.6|0|collapse|pelvis,chest|collapse_end@0.5;bad_upper|0.5|0|action|left_leg|;dup_seam|1|1|stride|pelvis|pulse@0,pulse@1;rep|0.7|0|action|chest|impact@0.42,impact@0.42;full_a|1|1|action|pelvis,chest|;full_b|1|1|action|pelvis,chest|";
-    let sp = rows
+    let sp: Vec<_> = rows
         .split(';')
         .map(|r| clip(&mut app.world_mut().resource_mut(), r))
         .collect();
-    let k = GraphCacheKey::new(AssetKey::new("b").unwrap(), "v1");
     let w = app.world_mut();
-    w.resource_scope(|wd, mut c: Mut<AshfoxGraphCache>| {
-        c.register_archetype(k.clone(), bi, sp, &mut wd.resource_mut())
-            .unwrap();
+    let k = w.resource_scope(|wd, mut c: Mut<AshfoxGraphCache>| {
+        c.register_archetype(AssetKey::new("b").unwrap(), bi, sp, &mut wd.resource_mut())
+            .unwrap()
     });
     let id = w
         .resource::<AshfoxGraphCache>()

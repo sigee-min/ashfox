@@ -124,9 +124,7 @@ export const inspectGlbSummary = (bytes: Uint8Array): GlbSummary => {
   if (!parsed) throw new Error('Invalid GLB container');
   const gltf = parsed.gltf;
   const nodes = gltf.nodes ?? [];
-  const clips = (gltf.animations ?? [])
-    .map((clip) => clip.name)
-    .filter((n): n is string => Boolean(n));
+  const clips = (gltf.animations ?? []).flatMap((clip) => clip.extras?.ashfoxActions ?? []);
   const explicitTiers = collectExplicitTiers(nodes);
   const { trianglesByTier, verticesByTier, hasTier } = traverseGlbNodes(gltf, nodes, explicitTiers);
   return {

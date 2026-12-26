@@ -271,8 +271,22 @@ fn actor_waits_for_the_root_across_cancellation() {
     let server = apps.main.world().resource::<AssetServer>().clone();
     let reader = server.get_source("embedded").unwrap().reader();
     let mut left = 2;
-    let delay = move |mut files: ResMut<Assets<Gltf>>, mut commands: Commands| {
-        let gull = |(id, g): (_, &Gltf)| g.named_animations.contains_key("flap").then_some(id);
+    let delay = move |mut files: ResMut<Assets<Gltf>>,
+                      mut commands: Commands,
+                      state: Res<AshfoxRegionalState>| {
+        let Some(index) = state.index() else { return };
+        let Some(flight) = index.header.flights.first() else {
+            return;
+        };
+        let actions = &index.header.archetypes[flight.archetype]
+            .behaviour
+            .as_ref()
+            .unwrap()["actions"];
+        let gull = |(id, g): (_, &Gltf)| {
+            g.named_animations
+                .contains_key(actions["flap"].as_str().unwrap())
+                .then_some(id)
+        };
         let id = files.iter().find_map(gull);
         if let Some(id) = id.filter(|_| left > 0) {
             left -= 1;
@@ -299,7 +313,13 @@ fn actor_waits_for_the_root_across_cancellation() {
             assert!(!present());
             apps.main.world_mut().insert_resource(request);
         } else {
-            assert!(file.named_animations.contains_key("glide"));
+            let index = w.resource::<AshfoxRegionalState>().index().unwrap();
+            let bird = &index.header.archetypes[index.header.flights[0].archetype];
+            let actions = &bird.behaviour.as_ref().unwrap()["actions"];
+            assert!(
+                file.named_animations
+                    .contains_key(actions["glide"].as_str().unwrap())
+            );
             w.resource_mut::<Assets<Gltf>>().insert(id, file).unwrap();
             pump_until(&mut apps, "gull scene", |a| spawned(a.main.world()));
             assert!(!present());

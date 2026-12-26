@@ -375,6 +375,12 @@ export const partitionStructureProps = (
   return { furniturePrims, bakedStaticPrims, bakedLod1Prims, propGroups };
 };
 
+const propExtras = (extras: GltfAnimation['extras'], prefix: string) =>
+  extras && {
+    ...extras,
+    ashfoxActions: extras.ashfoxActions?.map((action) => prefix + '_' + action),
+  };
+
 /** Each occurrence has local pivots. Only the channel bindings vary, never the samplers or geometry. */
 const appendMotion = (
   doc: ProjectDocument,
@@ -423,14 +429,14 @@ const appendMotion = (
   const merged = compileMergedModelGltf(doc, moving, worldMap, nodeIndexById, animated, opts);
   const meshOffset = meshes.length;
   meshes.push(...merged.meshes);
-  const first = clips[0];
+  const [single] = clips.length === 1 ? clips : [];
   const playback =
-    enabled && first?.extras
+    enabled && single?.extras
       ? {
           ashfoxProp: {
             clip: ctx.animations.length,
-            duration: first.extras.ashfoxDurationSeconds,
-            looping: first.extras.ashfoxLoop === 'loop',
+            duration: single.extras.ashfoxDurationSeconds,
+            looping: single.extras.ashfoxLoop === 'loop',
           },
         }
       : {};
@@ -472,6 +478,7 @@ const appendMotion = (
     ctx.animations.push({
       ...clip,
       name: prefix + '_' + clip.name,
+      extras: propExtras(clip.extras, prefix),
       channels: offsets.flatMap((offset) =>
         clip.channels.map(({ sampler, target }) => ({
           sampler,

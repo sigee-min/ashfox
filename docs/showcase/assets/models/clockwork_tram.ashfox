@@ -58,7 +58,7 @@ export component HeroForm{
   }
  }
 }
-export motion collect : HeroRig {
+export motion collect : HeroRig { purpose = action;
  duration=2s;fps=24;loop=loop;
  track forward.rotation{
   key 0s=(0,0,0)linear;
@@ -115,7 +115,7 @@ export motion idle : HeroRig {
 }
   settings { density = 16; forward = north; profile = prop; crowd = true; }
 skeleton=HeroFrame;
-motions=[idle,collect];
+motions = [idle = idle, collect = collect];
 use body : HeroForm{rigging=HeroRig;finish=inks.hero_paint;}
 preview portrait{clip="collect";time=0.5;azimuth=36;elevation=18;}
 preview movement{kind=gif;clip="collect";}

@@ -90,7 +90,7 @@ or import selected names directly with `import "std/core/material/metal" { worn_
 import "./animation.ashfox" as animation;
 
 skeleton = animation.GriffinSkeleton;
-motions = [animation.idle];
+motions = [idle = animation.idle];
 ```
 
 The path, alias, declaration name, and every required binding are explicit.
@@ -362,7 +362,7 @@ forward direction used by the model.
 model fox {
   settings { density = 16; forward = north; profile = creature; }
   skeleton = CreatureSkeleton;
-  motions = [idle, walk];
+  motions = [idle = idle, walk = walk];
   use body : CreatureBody {
     skeleton = CreatureRig;
     skin = warm_fur;
@@ -386,8 +386,13 @@ animated joints.
 A `use` creates a named component instance and binds every required
 port. The `skeleton` property names the concrete implementation.
 The `use` block's rig-port binding names the matching rig contract. A model may select
-multiple different motions in `motions = [...]`, but each selected motion must use the same rig as
-the skeleton and may appear only once.
+actions in `motions = [walk: stride = moves.step, patrol = moves.step, idle: rest]`.
+The left side is the gameplay action used by previews and players. A reference binds a motion on
+the skeleton's nominal rig and takes its declared purpose. An explicit purpose must match.
+A purpose alone selects exactly one eligible local motion or explicitly referenced export.
+Aliases such as `patrol` share one baked track with `walk`. Omit the assignment for a static model.
+GLB animation names are clip IDs. The animation extras list `ashfoxActions` and `ashfoxLabel`.
+Game manifest entries and crowd rows link each action to its `clipId`.
 
 For socket-anchored parts, declare explicit socket contracts and connect
 provider and required endpoints in the assembly. Connections are written
@@ -508,7 +513,7 @@ model sample {
   }
   settings { density = 16; forward = north; profile = block; }
   skeleton = SampleSkeleton;
-  motions = [idle];
+  motions = [idle = idle];
   use body : Body {
     dimensions = (4u, 4u, 4u);
     skeleton = SampleRig;

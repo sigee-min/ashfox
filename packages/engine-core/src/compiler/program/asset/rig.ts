@@ -39,6 +39,7 @@ import {
   TRANSFORM_CHANNELS,
   type AnimationClip,
   type AnimationLoopMode,
+  type MotionPurpose,
   type TransformChannel,
   type TransformChannelProperty,
   type TransformKeyframe,
@@ -51,6 +52,7 @@ import {
   compareDiagnostics,
   exactCompare,
   lowerAssetFrameToBoneTransform,
+  nullRecord,
   type AssetExactFrame,
   type InstantiatedAssetIr,
   type TypedAssetHir,
@@ -124,13 +126,69 @@ const canonicalNumber = (
     (code, msg) => addIssue(diagnostics, loc, code, msg),
   );
 
+type MotionIdKind = 'clip' | 'channel' | 'key';
+const motionId = (kind: MotionIdKind, owner: string) => `${kind}:${sha256Digest(owner)}`;
+
+export type ActionRequirement = Readonly<{
+  purpose: MotionPurpose;
+  /** Qualified motion symbol key resolved in the author's import scope. */
+  binding?: string;
+}>;
+
+/** Resolve before baking. Action aliases share one entry in the rig's sorted clip set. */
+export const resolveMotionActions = (
+  rig: string,
+  required: 'static' | Readonly<Record<string, ActionRequirement>>,
+  authored: TypedAssetHir['motions'],
+) => {
+  const actions = nullRecord<string>();
+  const selected = new Map<string, TypedMotion>();
+  const requests = required === 'static' ? [] : Object.entries(required);
+  if (required !== 'static' && !requests.length)
+    return {
+      ok: false,
+      code: 'asset.missing-action',
+      message: 'Specify actions or static.',
+    } as const;
+  let clips: TypedMotion[] | undefined;
+  for (const [action, { purpose, binding }] of requests) {
+    const candidates =
+      binding === undefined
+        ? (clips ??= Object.values(authored)).filter((clip) => clip.purpose === purpose)
+        : Object.hasOwn(authored, binding)
+          ? [authored[binding]!]
+          : [];
+    const matches = candidates.filter((clip) => clip.rig.key === rig && clip.purpose === purpose);
+    if (matches.length !== 1) {
+      const reason = matches.length ? 'ambiguous' : candidates.length ? 'incompatible' : 'missing';
+      return {
+        ok: false,
+        code: `asset.${reason}-action`,
+        message: `Action "${action}" (${purpose}) is ${reason} on rig "${rig}".`,
+      } as const;
+    }
+    const motion = matches[0]!;
+    const id = motionId('clip', motion.symbol.key);
+    actions[action] = id;
+    selected.set(id, motion);
+  }
+  const clipIds = [...selected.keys()].sort(compareText);
+  return deepFreeze({
+    ok: true,
+    rig,
+    actions,
+    clipIds,
+    motions: clipIds.map((id) => selected.get(id)!),
+  } as const);
+};
+
 const claimId = (
   c: RigMotionCtx,
-  kind: 'clip' | 'channel' | 'key',
+  kind: MotionIdKind,
   owner: string,
   loc: Location = c.loc,
 ): string | null => {
-  const id = `${kind}:${sha256Digest(owner)}`;
+  const id = motionId(kind, owner);
   const prev = c.seenIds.get(id);
   if (prev === undefined) {
     c.seenIds.set(id, owner);
@@ -941,6 +999,8 @@ export const lowerAssetRigAndMotions = (
     const plan = lowerBones(rig, skeleton, ir.boneLayouts, rigPath, diagnostics);
     const seenIds = new Map<string, string>();
     const clips: AnimationClip[] = [];
+    const byClip = nullRecord<string[]>();
+    for (const [action, id] of Object.entries(ir.actions)) (byClip[id] ??= []).push(action);
     const expressionSpecsByClipId: Record<string, readonly LocatedExpression[]> =
       Object.create(null);
     for (const motion of [...ir.motions].sort((a, b) => compareText(a.symbol.key, b.symbol.key))) {
@@ -956,7 +1016,7 @@ export const lowerAssetRigAndMotions = (
         expressionSpecsByClipId,
       );
       if (!clip) continue;
-      clips.push(clip);
+      clips.push({ ...clip, actions: byClip[clip.id]! });
     }
     if (diagnostics.length > 0) return failed();
     return deepFreeze({

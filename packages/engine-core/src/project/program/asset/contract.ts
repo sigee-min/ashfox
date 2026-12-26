@@ -278,6 +278,13 @@ export interface AssetHitzoneDecl {
   readonly span: SourceSpan;
 }
 
+export interface AssetMotionBinding {
+  readonly action: string;
+  readonly purpose?: import('../../../model/motion').MotionPurpose;
+  readonly binding?: AssetQualifiedName;
+  readonly span: SourceSpan;
+}
+
 export interface AssetAssemblyDecl {
   readonly kind: 'asset';
   readonly exported: boolean;
@@ -285,7 +292,7 @@ export interface AssetAssemblyDecl {
   readonly settings: AssetSettingsDecl | null;
   /** The concrete skeleton implementation selected for this assembly. */
   readonly skeleton: AssetQualifiedName | null;
-  readonly motions: readonly AssetQualifiedName[];
+  readonly motions: readonly AssetMotionBinding[];
   readonly uses: readonly AssetAssemblyUse[];
   readonly connections: readonly AssetAssemblyConnect[];
   readonly variants?: readonly AssetVariantDecl[];

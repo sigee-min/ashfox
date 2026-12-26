@@ -25,6 +25,7 @@ const MANIFEST: RuntimeManifestFixture = {
         clips: {
           idle: {
             id: 0,
+            clipId: 'clip0',
             startRow: 0,
             frameCount: 1,
             durationSeconds: 1,
@@ -267,7 +268,7 @@ export async function run(manifest: Record<string, unknown>) {
     scene.add(new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshStandardMaterial()));
     const mkClip = (name: string, sound: string) => {
       const clip = new THREE.AnimationClip(name, 1, []);
-      clip.userData = { ashfoxCues: [{ kind: 'sound', time: 0.02, name: sound }] };
+      clip.userData = { ashfoxActions:[name],ashfoxCues: [{ kind: 'sound', time: 0.02, name: sound }] };
       return clip;
     };
     return {
@@ -479,7 +480,7 @@ export async function run(manifest: Record<string, unknown>) {
   };
   const makeClip = (name: string, cues: readonly Record<string, unknown>[]) => {
     const clip = new THREE.AnimationClip(name, 1, []);
-    clip.userData = { ashfoxCues: cues };
+    clip.userData = { ashfoxActions:[name],ashfoxCues: cues };
     return clip;
   };
   let hrRev = 0;

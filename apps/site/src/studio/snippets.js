@@ -28,7 +28,7 @@ await world.streamAround(camera);
     const animationState = clip ? 'let mixer;\n' : '';
     const animationSetup = clip
       ? `
-  const clip = gltf.animations.find(c => c.name === ${JSON.stringify(clip)});
+  const clip = gltf.animations.find(c => c.userData.ashfoxActions.includes(${JSON.stringify(clip)}));
   if (clip) {
     mixer = new THREE.AnimationMixer(gltf.scene);
     mixer.clipAction(clip).play();

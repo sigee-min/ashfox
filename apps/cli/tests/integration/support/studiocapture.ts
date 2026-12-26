@@ -84,7 +84,7 @@ model box_demo {
   }
   settings { density = 16; forward = north; profile = prop; }
   skeleton = Skel;
-  motions = [idle];
+  motions = [idle = idle];
   use model : Box { skeleton = Rig; skin = coat; }
 }
 `;

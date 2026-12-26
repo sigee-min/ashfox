@@ -43,7 +43,7 @@ module twohand_melee {
     }
   }
 
-  export motion twohand_slash : biped.BipedRig {
+  export motion twohand_slash : biped.BipedRig { purpose = action;
     duration = 0.85s;
     fps = 30;
     loop = once;

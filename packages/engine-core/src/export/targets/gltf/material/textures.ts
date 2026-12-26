@@ -31,9 +31,9 @@ export interface GltfExportMetadata {
 export type GltfResolvedExportOptions = {
   readonly resolveBlob: BlobResolver;
   readonly includeLods?: boolean;
+  readonly actions?: Readonly<Record<string, string>>;
   readonly regionalTargets?: import('../../../../../../../packages/library/sdk/spec/regionalIndex').RegionalTarget[];
   readonly preservePartNodes?: boolean;
-  readonly requiredClips?: readonly string[];
 } & (
   | (GltfExportMetadata & { readonly compiledModel?: never })
   | ({

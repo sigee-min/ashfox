@@ -73,6 +73,17 @@ export function prepareAshfoxTemplate(root: THREE.Object3D): void {
   prepareNode(root, true, false);
 }
 
+export function animationActions(clips: readonly THREE.AnimationClip[]) {
+  const actions = new Map<string, THREE.AnimationClip>();
+  for (const clip of clips) {
+    for (const action of (clip.userData.ashfoxActions as readonly string[] | undefined) ?? []) {
+      if (actions.has(action)) throw new Error('Duplicate animation action ' + action);
+      actions.set(action, clip);
+    }
+  }
+  return actions;
+}
+
 /** Exported `ashfoxLoop`: only "loop" repeats; once and hold_on_last_frame stop on the last frame. */
 export function isAshfoxLoopClip(clip: THREE.AnimationClip): boolean {
   return (clip.userData as { ashfoxLoop?: string } | undefined)?.ashfoxLoop === 'loop';

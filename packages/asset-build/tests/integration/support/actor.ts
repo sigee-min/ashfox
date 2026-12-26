@@ -76,7 +76,7 @@ model bedrock_actor {
   }
   settings { density = 16; forward = north; profile = prop; }
   skeleton = ActorSkel;
-  motions = [idle];
+  motions = [idle = idle];
   use actor : Actor { skeleton = ActorRig; coat = ${prefix}skin; }
 }
 `;

@@ -231,7 +231,6 @@ Herd
 | --- | --- | --- | --- | --- |
 | `model` | `{"kind":"asset"}` | false | — | Animated model. |
 | `habitat` | `{"kind":"tag"}` | false | — | Yard class or crop. |
-| `feed` | `{"kind":"tag"}` | true | `"graze"` | Feeding animation clip. |
 | `scale` | `{"kind":"number","unit":"none","min":0.01,"max":100}` | true | `1` | Model scale. |
 | `herd` | `{"kind":"number","integer":true,"unit":"none","min":1,"max":256}` | false | — | Animals per group. |
 | `dwell` | `{"kind":"number","integer":true,"unit":"none","min":1,"max":256}` | false | — | Minimum feeding time in seconds. |

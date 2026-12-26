@@ -146,9 +146,22 @@ const publishWorld = async (
   const { input, plan, surfaces, scene, revision, objectOf, modelAt } = world.layOut();
   const built = new Map<string, ReturnType<typeof regionalModel>>();
   const encoder = createRegionalEncoder(cache, signal);
-  const modelOf = (file: string, object: () => ReturnType<typeof modelAt>) => {
-    let model = built.get(file);
-    if (!model) built.set(file, (model = regionalModel(object(), delivered.has(file))));
+  const modelOf = (
+    file: string,
+    object: ReturnType<typeof modelAt>,
+    actions?: Readonly<Record<string, string>>,
+  ) => {
+    const key =
+      actions && object.kind === 'model'
+        ? JSON.stringify([
+            file,
+            object.product.telemetry?.rigContract,
+            [...new Set(Object.values(actions))].sort(),
+            Object.entries(actions).sort(),
+          ])
+        : file;
+    let model = built.get(key);
+    if (!model) built.set(key, (model = regionalModel(object, delivered.has(file), actions)));
     return model;
   };
   const outputs = writeRegional({
@@ -158,10 +171,10 @@ const publishWorld = async (
     scene,
     revision,
     archetypeOf: async (id) => {
-      const { file, object } = objectOf(id);
-      return modelOf(file, () => object);
+      const { file, object, actions } = objectOf(id);
+      return modelOf(file, object, actions);
     },
-    propOf: async (file) => modelOf(file, () => modelAt(file)),
+    propOf: async (file) => modelOf(file, modelAt(file)),
     encode: encoder.encode,
     poolOf: jobs > 1 ? tilePool(jobs, signal) : undefined,
     signal,

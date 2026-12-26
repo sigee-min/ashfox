@@ -82,7 +82,7 @@ module crossbow {
     }
   }
 
-  export motion biped_crossbow_fire : biped.BipedRig {
+  export motion biped_crossbow_fire : biped.BipedRig { purpose = action;
     duration = 0.45s;
     fps = 60;
     loop = once;
@@ -126,7 +126,7 @@ module crossbow {
     }
   }
 
-  export motion biped_crossbow_reload : biped.BipedRig {
+  export motion biped_crossbow_reload : biped.BipedRig { purpose = action;
     duration = 1.5s;
     fps = 30;
     loop = once;

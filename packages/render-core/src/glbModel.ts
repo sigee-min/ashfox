@@ -65,7 +65,7 @@ export interface GlbModelHandle {
   readonly selectable: THREE.Object3D[];
   readonly objectsByAshfoxId: ReadonlyMap<string, THREE.Object3D>;
   readonly clips: readonly THREE.AnimationClip[];
-  poseAt(clipIdOrName: string | null, timeSeconds: number): void;
+  poseAt(clipId: string | null, timeSeconds: number): void;
   dispose(): void;
 }
 
@@ -184,10 +184,6 @@ const loadCompiledModelScene = async (
   });
   const clipsByKey = new Map<string, THREE.AnimationClip>();
   for (const clip of gltf.animations) if (clip.name) clipsByKey.set(clip.name, clip);
-  for (const anim of Object.values(document.animations)) {
-    const match = clipsByKey.get(anim.name) ?? clipsByKey.get(anim.id);
-    if (match) clipsByKey.set(anim.id, match);
-  }
   const mixer = new THREE.AnimationMixer(gltf.scene);
   root.updateMatrixWorld(true);
   return {
@@ -197,11 +193,11 @@ const loadCompiledModelScene = async (
     selectable: overlay.selectable,
     objectsByAshfoxId,
     clips: gltf.animations,
-    poseAt(clipIdOrName, timeSeconds) {
+    poseAt(clipId, timeSeconds) {
       mixer.stopAllAction();
       restoreNodeRests(rests);
       resetGltfExpressionVariants(variants);
-      const clip = clipIdOrName ? clipsByKey.get(clipIdOrName) : undefined;
+      const clip = clipId ? clipsByKey.get(clipId) : undefined;
       if (clip) {
         const action = mixer.clipAction(clip);
         const loop = isAshfoxLoopClip(clip);

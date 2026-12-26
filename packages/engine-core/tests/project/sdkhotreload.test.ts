@@ -40,13 +40,13 @@ const MANIFEST: RuntimeManifestFixture = {
 const compileLanternGlb = async (): Promise<Uint8Array> => {
   const src = VALID_ASSET_SOURCE.replace(
     'skeleton = Wolf;',
-    `motion cue : CreatureRig {
+    `motion cue : CreatureRig { purpose = action;
     duration = 1s; fps = 30; loop = loop; rest_relative = true;
     cue 0.05s sound "sfx.ping";
     track root.rotation { key 0s = (0deg, 0deg, 0deg) linear; key 1s = (0deg, 90deg, 0deg) linear; }
   }
   skeleton = Wolf;
-  motions = [cue];`,
+  motions = [cue = cue];`,
   );
   const project = exportProject(src, 'hotreload-lantern');
   const textures = new Map(

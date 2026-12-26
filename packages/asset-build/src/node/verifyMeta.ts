@@ -105,14 +105,15 @@ const verifyModelMetadata = (value: unknown): MetadataByKind['model'] => {
   if (!Array.isArray(r.clips)) return fail('Invalid clips');
   return {
     clips: r.clips.map((raw) => {
-      const clip = record(raw, ['name', 'durationSeconds']);
+      const clip = record(raw, ['name', 'clipId', 'durationSeconds']);
       if (
         !cacheShape.text(clip.name) ||
+        !cacheShape.text(clip.clipId) ||
         !cacheShape.number(clip.durationSeconds) ||
         clip.durationSeconds < 0
       )
         return fail('Invalid clip');
-      return { name: clip.name, durationSeconds: clip.durationSeconds };
+      return { name: clip.name, clipId: clip.clipId, durationSeconds: clip.durationSeconds };
     }),
     ...(hasPerf ? { performance: verifyPerformanceMetrics(r.performance) } : {}),
   };

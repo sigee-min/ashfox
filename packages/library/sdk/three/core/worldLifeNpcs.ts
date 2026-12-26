@@ -1,10 +1,5 @@
 import { crowdBindingError, GAME_WIRE_LIMITS } from '../../spec/gameManifest';
-import {
-  NPC_CLIPS,
-  worldNpcFile,
-  type WorldModelBinding,
-  type WorldNpcFileKind,
-} from '../../spec/lifeModels';
+import { worldNpcFile, type WorldModelBinding, type WorldNpcFileKind } from '../../spec/lifeModels';
 import * as THREE from 'three';
 import type { AshfoxTemplate } from './assets';
 import { collectHandGrips } from './armIk';
@@ -63,7 +58,7 @@ async function fetchNpcSidecar(
 async function loadNpcAsset(
   loader: AshfoxWorldNpcLoader,
   archetype: string,
-  clips: readonly string[],
+  actions: WorldModelBinding['actions'],
 ): Promise<AshfoxWorldNpcAsset & { readonly url: string }> {
   const [metaRes, batRes] = await Promise.all([
     fetchNpcSidecar(loader, archetype, 'batMeta'),
@@ -79,7 +74,9 @@ async function loadNpcAsset(
   };
   const error = crowdBindingError(crowd, archetype);
   if (error !== null) throw new Error(error);
-  const missing = clips.find((clip) => !Object.hasOwn(crowd.clips, clip));
+  const missing = Object.keys(actions).find(
+    (action) => crowd.clips[action]?.clipId !== actions[action],
+  );
   if (missing) throw new Error(`Ashfox world NPC ${archetype} BAT has no "${missing}" clip`);
   const batWords = new Uint16Array(await batRes.arrayBuffer());
   const expectedWords = crowd.width * crowd.height * (GAME_WIRE_LIMITS.crowdBatBytesPerTexel / 2);
@@ -90,7 +87,7 @@ async function loadNpcAsset(
 }
 
 /**
- * Loads animated models and vehicle templates selected by `worldModelBindings`. A missing sidecar or clip
+ * Loads animated models and vehicle templates selected by `worldModelBinding`. A missing sidecar or clip
  * fails the whole load closed, after returning whatever templates were already acquired.
  */
 export async function loadWorldNpcKit(
@@ -98,8 +95,8 @@ export async function loadWorldNpcKit(
   loader: AshfoxWorldNpcLoader,
 ): Promise<AshfoxWorldNpcKit> {
   const settled = await Promise.allSettled(
-    models.map(async ({ id, clips }) => {
-      if (clips.length) return { id, ...(await loadNpcAsset(loader, id, clips)) };
+    models.map(async ({ id, actions }) => {
+      if (Object.keys(actions).length) return { id, ...(await loadNpcAsset(loader, id, actions)) };
       const url = loader.resolve(worldNpcFile(id, 'glb'));
       return { id, template: await loader.acquire(url), url };
     }),
@@ -125,11 +122,10 @@ export async function loadWorldNpcKit(
   return { archetypes: animated, vehicles, release };
 }
 
-/** BAT clip code for what a resident is doing right now. */
-function npcClipOf(w: LifeWalker): number {
-  if (w.sit > 0.5) return 2;
-  if (w.activity === 'walk') return 1;
-  return NPC_WORK.has(w.activity) ? 3 : 0;
+function npcAction(w: LifeWalker): string {
+  if (w.sit > 0.5) return 'sit';
+  if (w.activity === 'walk') return 'walk';
+  return NPC_WORK.has(w.activity) ? 'work' : 'idle';
 }
 
 const NPC_SCRATCH = {
@@ -142,7 +138,7 @@ const NPC_SCRATCH = {
 /** All residents of one archetype share one BAT crowd: no per-resident clone or mixer. */
 class NpcTroupe {
   readonly handle: AshfoxCrowdHandle;
-  private readonly clips: Int8Array;
+  private readonly clips: string[];
   private readonly hidden: Uint8Array;
 
   constructor(
@@ -171,7 +167,7 @@ class NpcTroupe {
       this.handle.setInstanceColor(i, shade(3), shade(4), shade(5));
     });
     this.hidden = new Uint8Array(walkers.length);
-    this.clips = new Int8Array(walkers.length).fill(-1);
+    this.clips = new Array<string>(walkers.length);
   }
 
   /** Poses every resident; whoever is indoors or out of reach collapses to scale 0. */
@@ -181,11 +177,10 @@ class NpcTroupe {
     for (let i = 0; i < this.walkers.length; i += 1) {
       const w = this.walkers[i]!;
       const size = lifeWithinReach(w, viewer, reach) ? w.shown : 0;
-      const clip = npcClipOf(w);
+      const clip = npcAction(w);
       if (clip !== this.clips[i]) {
-        const clipName = NPC_CLIPS[clip]!;
-        if (!this.handle.play(i, clipName, { phase: lifeHash(w.id, 7) * 2 }))
-          throw new Error(`Ashfox world NPC ${this.archetype} is missing clip "${clipName}"`);
+        if (!this.handle.play(i, clip, { phase: lifeHash(w.id, 7) * 2 }))
+          throw new Error(`Ashfox world NPC ${this.archetype} is missing clip "${clip}"`);
         this.clips[i] = clip;
       }
       if (size === 0 && this.hidden[i]) continue;

@@ -26,7 +26,7 @@ const MODEL = {
     fileRec('models/hero.bat.json'),
   ],
   model: 'models/hero.glb',
-  clips: [{ name: 'idle', durationSeconds: 1 }],
+  clips: [{ name: 'idle', clipId: 'i', durationSeconds: 1 }],
   colliders: {
     profile: 'creature',
     aabb: { min: [-0.5, 0, -0.5], max: [0.5, 1.8, 0.5] },
@@ -76,11 +76,12 @@ const MODEL = {
     format: 'rgba16f',
     normalScale: [1, 1, 1],
     clips: {
-      idle: { id: 0, startRow: 0, frameCount: 8, durationSeconds: 0.25, loop: 'loop' },
+      idle: { id: 0, clipId: 'i', startRow: 0, frameCount: 8, durationSeconds: 0.25, loop: 'loop' },
     },
   },
 };
 
+const half = { ...MODEL.crowd.clips.idle, frameCount: 4 };
 const STRUCTURE = {
   id: 'keep.gate',
   kind: 'structure',
@@ -208,7 +209,7 @@ const nestedKindCases = (): readonly (readonly [string, Doc, RegExp])[] => [
   ...nestedSoundCases(),
   [
     'model clip negative duration',
-    withAsset(1, { clips: [{ name: 'idle', durationSeconds: -0.1 }] }),
+    withAsset(1, { clips: [{ name: 'idle', clipId: 'i', durationSeconds: -0.1 }] }),
     /durationSeconds is not a valid nonneg/,
   ],
   [
@@ -356,8 +357,8 @@ const boundaryFailures = (): readonly (readonly [string, Doc, RegExp])[] => [
     'crowd multi-clip second clip overrun',
     crowdWith({
       clips: {
-        idle: { id: 0, startRow: 0, frameCount: 4, durationSeconds: 0.25, loop: 'loop' },
-        walk: { id: 1, startRow: 5, frameCount: 4, durationSeconds: 0.25, loop: 'loop' },
+        idle: half,
+        walk: { ...half, id: 1, clipId: 'clip1', startRow: 5 },
       },
     }),
     /assets\[1\]\.crowd\.clips\.walk exceeds BAT texture height 8/,
@@ -450,8 +451,8 @@ export const manifestCases = (): readonly ManifestCase[] => [
         'crowd multi-clip exact fit',
         crowdWith({
           clips: {
-            idle: { id: 0, startRow: 0, frameCount: 4, durationSeconds: 0.25, loop: 'loop' },
-            walk: { id: 1, startRow: 4, frameCount: 4, durationSeconds: 0.25, loop: 'loop' },
+            idle: half,
+            walk: { ...half, id: 1, clipId: 'clip1', startRow: 4 },
           },
         }),
       ],

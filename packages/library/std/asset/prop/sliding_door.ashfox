@@ -47,6 +47,6 @@ model sliding_door {
   }
   settings { density = 16; forward = north; profile = prop; }
   skeleton = rig.RailFrame;
-  motions = [rig.slide_open, rig.slide_shut];
+  motions = [slide_open = rig.slide_open, slide_shut = rig.slide_shut];
   use body : SlidingDoor { frame = rig.DoorRig; skin = shop.SlidingDoorFinish; }
 }

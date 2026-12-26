@@ -1,66 +1,36 @@
 import { WORLD_LIFE_CATALOG } from '../content/worldLife.ts';
-import { isWireRecord } from './wire.ts';
 import { failWorldWire } from './worldWire.ts';
 
-export const NPC_CLIPS = WORLD_LIFE_CATALOG.motions.resident;
 export interface WorldModelBinding {
   readonly id: string;
-  readonly clips: readonly string[];
   readonly scale: number;
+  readonly actions: Readonly<Record<string, string>>;
 }
 
-export const worldModelFiles = (model: WorldModelBinding) =>
-  model.clips.length ? (['glb', 'bat', 'batMeta'] as const) : (['glb'] as const);
-
-export const isLifeName = (value: unknown): value is string =>
-  typeof value === 'string' && /^[A-Za-z_][A-Za-z0-9_]*$/.test(value);
-
-function animalBinding(animal: unknown): WorldModelBinding {
-  if (
-    !isWireRecord(animal) ||
-    !isLifeName(animal.species) ||
-    !isLifeName(animal.feed) ||
-    typeof animal.scale !== 'number' ||
-    !Number.isFinite(animal.scale) ||
-    animal.scale <= 0
-  )
-    return failWorldWire('Invalid livestock model');
-  return { id: animal.species, clips: ['walk', animal.feed], scale: animal.scale };
+/** Only the requested actions of a nominally resolved model enter world playback. */
+export function worldModelBinding(
+  id: string,
+  role: keyof typeof WORLD_LIFE_CATALOG.motions,
+  scale: number,
+  clips: readonly { readonly id: string; readonly actions?: readonly string[] }[],
+): WorldModelBinding {
+  if (!id || !Number.isFinite(scale) || scale <= 0)
+    return failWorldWire('Invalid world model ' + id);
+  const bindings = new Map<string, string>();
+  for (const clip of clips)
+    for (const action of clip.actions ?? []) {
+      if (bindings.has(action)) return failWorldWire(id + ' has ambiguous action ' + action);
+      bindings.set(action, clip.id);
+    }
+  const actions = Object.fromEntries(
+    WORLD_LIFE_CATALOG.motions[role].map((action) => {
+      const clip = bindings.get(action);
+      if (!clip) return failWorldWire(id + ' lacks required action ' + action);
+      return [action, clip];
+    }),
+  );
+  return { id, scale, actions };
 }
-
-/** Validate identities and sidecar requirements before constructing manifest-relative paths. */
-export function worldModelBindings(
-  life: unknown,
-  conflict: (id: string) => never = (id) => failWorldWire('Conflicting life model ' + id),
-): WorldModelBinding[] {
-  if (!isWireRecord(life)) return [];
-  const models = new Map<string, WorldModelBinding>();
-  const add = (model: WorldModelBinding) => {
-    const old = models.get(model.id);
-    if (old && (old.scale !== model.scale || old.clips.join() !== model.clips.join()))
-      conflict(model.id);
-    models.set(model.id, model);
-  };
-  for (const id of Array.isArray(life.residentModels) ? life.residentModels : []) {
-    if (!isLifeName(id)) return failWorldWire('Invalid resident model');
-    add({ id, clips: NPC_CLIPS, scale: 1 });
-  }
-  for (const animal of Array.isArray(life.animals) ? life.animals : []) add(animalBinding(animal));
-  for (const flock of Array.isArray(life.flocks) ? life.flocks : []) {
-    if (!isWireRecord(flock) || !isLifeName(flock.model))
-      return failWorldWire('Invalid flock model');
-    add({ id: flock.model, clips: WORLD_LIFE_CATALOG.motions.flight, scale: 0.42 });
-  }
-  for (const vehicle of Array.isArray(life.vehicles) ? life.vehicles : []) {
-    if (!isWireRecord(vehicle) || !isLifeName(vehicle.model) || !isLifeName(vehicle.kind))
-      return failWorldWire('Invalid vehicle model');
-    add({ id: vehicle.model, clips: [], scale: 1 });
-  }
-  return [...models.keys()].sort().map((id) => models.get(id)!);
-}
-
-export const worldLifeModels = (life: unknown): string[] =>
-  worldModelBindings(life).map((m) => m.id);
 
 /** Per-archetype NPC sidecars, each stored at `npcs/<archetype><suffix>` of a world. */
 const WORLD_NPC_FILES = {
@@ -71,5 +41,7 @@ const WORLD_NPC_FILES = {
 export type WorldNpcFileKind = keyof typeof WORLD_NPC_FILES;
 
 /** World-relative path of one NPC sidecar; the world build, server and readers resolve it here. */
-export const worldNpcFile = (archetype: string, file: WorldNpcFileKind): string =>
-  `npcs/${archetype}${WORLD_NPC_FILES[file]}`;
+export const worldNpcFile = (archetype: string, file: WorldNpcFileKind): string => {
+  if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(archetype)) return failWorldWire('Invalid NPC archetype');
+  return `npcs/${archetype}${WORLD_NPC_FILES[file]}`;
+};

@@ -15,7 +15,7 @@ export const checkHeroAndWorkspaces = async ({
   }
   const heroJson = JSON.parse(heroModel.subarray(20, 20 + heroModel.readUInt32LE(12)).toString());
   for (const name of ['idle', 'fish']) {
-    if (!heroJson.animations?.some((clip) => clip.name === name)) {
+    if (!heroJson.animations?.some((clip) => clip.extras?.ashfoxActions?.includes(name))) {
       failures.push(`Missing live motion: ${name}`);
     }
   }

@@ -159,6 +159,7 @@ pub(crate) fn move_actors(
             &mut commands,
             &mut picture.actors.clips,
             (&mut actor, &gltf),
+            header,
             &now,
         );
         stage.shelter(&mut commands, &mut actor, now.shelter);
@@ -204,6 +205,7 @@ impl Stage<'_, '_> {
         commands: &mut Commands,
         clips: &mut HashMap<usize, Clips>,
         (actor, gltf): (&mut Actor, &Handle<Gltf>),
+        header: &RegionalHeader,
         now: &Now,
     ) {
         if let std::collections::hash_map::Entry::Vacant(slot) = clips.entry(now.archetype) {
@@ -211,12 +213,28 @@ impl Stage<'_, '_> {
             let (Some(loaded), Some(graphs)) = (loaded, self.graphs.as_mut()) else {
                 return;
             };
-            let names: Vec<_> = loaded.named_animations.keys().cloned().collect();
-            let held = names.iter().map(|n| loaded.named_animations[n].clone());
-            let (graph, nodes) = AnimationGraph::from_clips(held);
+            let Some(bindings) = header.archetypes[now.archetype]
+                .behaviour
+                .as_ref()
+                .and_then(|b| b["actions"].as_object())
+            else {
+                return;
+            };
+            let (graph, nodes) = AnimationGraph::from_clips(loaded.animations.iter().cloned());
+            let by_handle: HashMap<_, _> = loaded.animations.iter().zip(nodes).collect();
+            let Some(nodes) = bindings
+                .iter()
+                .map(|(action, id)| {
+                    let handle = loaded.named_animations.get(id.as_str()?)?;
+                    Some((action.as_str().into(), *by_handle.get(handle)?))
+                })
+                .collect::<Option<HashMap<_, _>>>()
+            else {
+                return;
+            };
             slot.insert(Clips {
                 graph: graphs.add(graph),
-                nodes: names.into_iter().zip(nodes).collect(),
+                nodes,
             });
         }
         let Some(of) = clips.get(&now.archetype) else {
@@ -322,7 +340,20 @@ fn walker(
     });
     let (at, turn, clip) = match pose {
         Some(p) if p.walking => ([p.x, p.tick, p.z], p.turn, "walk"),
-        Some(p) => ([p.x, p.tick, p.z], placement.turn, "idle"),
+        Some(p) => (
+            [p.x, p.tick, p.z],
+            placement.turn,
+            if dwell > 0.0
+                && header.archetypes[placement.archetype]
+                    .behaviour
+                    .as_ref()
+                    .is_some_and(|b| b["actor"] == "animal")
+            {
+                "feed"
+            } else {
+                "idle"
+            },
+        ),
         None => (
             [placement.x, f64::from(placement.y), placement.z],
             placement.turn,

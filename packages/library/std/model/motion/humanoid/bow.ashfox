@@ -41,7 +41,7 @@ module bow {
     }
   }
 
-  export motion biped_bow_draw : biped.BipedRig {
+  export motion biped_bow_draw : biped.BipedRig { purpose = action;
     duration = 0.65s;
     fps = 30;
     loop = hold_on_last_frame;
@@ -136,7 +136,7 @@ module bow {
     }
   }
 
-  export motion biped_bow_release : biped.BipedRig {
+  export motion biped_bow_release : biped.BipedRig { purpose = action;
     duration = 0.45s;
     fps = 60;
     loop = once;

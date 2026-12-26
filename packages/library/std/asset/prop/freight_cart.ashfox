@@ -64,7 +64,7 @@ model freight_cart {
   }
   settings { density = 16; forward = north; profile = prop; }
   skeleton = rig.FreightFrame;
-  motions = [rig.drive, rig.steer, rig.suspension];
+  motions = [drive = rig.drive, steer = rig.steer, suspension = rig.suspension];
   use body : FreightCart { frame = rig.WheeledVehicleRig; skin = shop.FreightCartFinish; }
   use gear : kit.RunningGear { frame = rig.WheeledVehicleRig; skin = kit.RunningGearFinish; }
 }

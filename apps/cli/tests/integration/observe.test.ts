@@ -23,7 +23,7 @@ const input = {
 const bareBoxSource = (profileLine: string) =>
   inlineBoxSource
     .replace(/\s*motion idle : Rig \{[\s\S]*?\n  \}/, '')
-    .replace('  motions = [idle];\n', '')
+    .replace('  motions = [idle = idle];\n', '')
     .replace('profile = prop;', profileLine);
 
 void withTempDir('ashfox-observe-test-', async (temp) => {

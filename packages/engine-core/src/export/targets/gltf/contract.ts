@@ -279,6 +279,8 @@ export interface GltfAnimation {
   samplers: GltfAnimationSampler[];
   channels: GltfAnimationChannel[];
   extras?: {
+    ashfoxActions?: readonly string[];
+    ashfoxLabel?: string;
     ashfoxPurpose?: AnimationClip['purpose'];
     ashfoxLoop: 'once' | 'loop' | 'hold_on_last_frame';
     ashfoxDurationSeconds: number;

@@ -71,6 +71,7 @@ export const spaceFitError = (space: GameSpace): string | null => {
 };
 
 export interface GameCrowdClip {
+  readonly clipId: string;
   readonly id: number;
   readonly startRow: number;
   readonly frameCount: number;
@@ -93,6 +94,7 @@ export interface GameCrowdMeta {
 /** Closed nested record tables projected into every engine SDK validator. */
 export const GAME_NESTED_WIRES = {
   GameModelClip: {
+    clipId: wireRequired('text'),
     name: wireRequired('text'),
     durationSeconds: wireRequired('nonneg'),
   },
@@ -178,6 +180,7 @@ export const GAME_NESTED_WIRES = {
     normalScale: wireOptional('vec3'),
   },
   GameCrowdClip: {
+    clipId: wireRequired('text'),
     id: wireRequired('index'),
     startRow: wireRequired('index'),
     frameCount: wireRequired('count'),

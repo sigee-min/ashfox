@@ -64,7 +64,7 @@ export component HeroForm{
   }
  }
 }
-export motion harvest : HeroRig {
+export motion harvest : HeroRig { purpose = action;
  duration=2s;fps=24;loop=loop;
  expression gaze {
    at 0.76s..0.802s = shut via (lowered, half, slit) close lids.QuickLids.close reopen lids.QuickLids.reopen stagger 0s;
@@ -139,7 +139,7 @@ export motion idle : HeroRig {
 }
   settings { density = 16; forward = north; profile = prop; crowd = true; crowd_fps = 60; }
 skeleton=HeroFrame;
-motions=[idle,harvest];
+motions = [idle = idle, harvest = harvest];
 use body : HeroForm{rigging=HeroRig;finish=inks.hero_paint;}
 preview portrait{clip="harvest";time=0.5;azimuth=36;elevation=18;}
 preview movement{kind=gif;clip="harvest";}

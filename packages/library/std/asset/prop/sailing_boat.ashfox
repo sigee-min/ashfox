@@ -77,7 +77,7 @@ model sailing_boat {
   }
   settings { density = 16; forward = north; profile = prop; }
   skeleton = sail.SailRig;
-  motions = [rig.tack, sail.trim, sail.furl, sail.wind];
+  motions = [tack = rig.tack, trim = sail.trim, furl = sail.furl, wind = sail.wind];
   use body : SailingBoat { frame = rig.WatercraftRig; skin = shop.SailingBoatFinish; }
   use gear : kit.GaffSail { frame = rig.WatercraftRig; skin = kit.GaffSailFinish; }
 }

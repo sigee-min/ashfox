@@ -37,6 +37,6 @@ model spruce_chest {
   }
   settings { density = 16; forward = north; profile = prop; }
   skeleton = chest.ChestSkeleton;
-  motions = [chest.lid_open];
+  motions = [lid_open = chest.lid_open];
   use body : SpruceChest { rigging = chest.ChestRig; skin = finishes.SpruceChestFinish; joinery = finishes.ChestLidFinish; }
 }

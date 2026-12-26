@@ -27,7 +27,7 @@ module door {
     bind left { parent_origin = (-Rail.travel, 0u, -1u); }
     bind right { parent_origin = (Rail.travel, 0u, -1u); }
   }
-  export motion swing_open : DoorRig {
+  export motion swing_open : DoorRig { purpose = action;
     duration = 1s; fps = 24; loop = hold_on_last_frame;
     track left.rotation {
       key 0s = (0deg, 0deg, 0deg) linear;
@@ -38,7 +38,7 @@ module door {
       key 1s = (0deg, -90deg, 0deg) linear;
     }
   }
-  export motion swing_shut : DoorRig {
+  export motion swing_shut : DoorRig { purpose = action;
     duration = 1s; fps = 24; loop = hold_on_last_frame;
     track left.rotation {
       key 0s = (0deg, 90deg, 0deg) linear;
@@ -49,7 +49,7 @@ module door {
       key 1s = (0deg, 0deg, 0deg) linear;
     }
   }
-  export motion slide_open : DoorRig {
+  export motion slide_open : DoorRig { purpose = action;
     duration = 1s; fps = 24; loop = hold_on_last_frame;
     track left.position {
       key 0s = (0u, 0u, 0u) linear;
@@ -60,7 +60,7 @@ module door {
       key 1s = (Rail.travel, 0u, 0u) linear;
     }
   }
-  export motion slide_shut : DoorRig {
+  export motion slide_shut : DoorRig { purpose = action;
     duration = 1s; fps = 24; loop = hold_on_last_frame;
     track left.position {
       key 0s = (-Rail.travel, 0u, 0u) linear;

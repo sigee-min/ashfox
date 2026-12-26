@@ -34,9 +34,9 @@ export interface DeliveryCompileContext {
   readonly buildKey: string;
   readonly extractLineage?: boolean;
   readonly settings?: AshfoxSettingsOverride;
-  readonly requiredClips?: readonly string[];
   /** `false` delivers a GLB with its full detail only. */
   readonly includeLods?: boolean;
+  readonly actions?: Readonly<Record<string, string>>;
   readonly regionalTargets?: import('@ashfox/engine-core/exports/regional').RegionalTarget[];
   readonly resolveModelProject?: (product: NonWorldProductByKind['model']) => OpenedProject;
 }

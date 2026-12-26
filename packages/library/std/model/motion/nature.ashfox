@@ -10,7 +10,7 @@ bind root{parent_origin=(0,0,0);}
 bind trunk{parent_origin=(0,8u,0);}
 bind canopy{parent_origin=(0,16u,0);}
 }
-export motion wind_sway : FoliageRig{
+export motion wind_sway : FoliageRig{ purpose = action;
 duration=3s;fps=24;loop=loop;
 wave trunk.rotation.z=breath(period=3s,inhale=0.45)*1.8deg;
 wave canopy.rotation.z=breath(period=3s,inhale=0.5)*3.5deg;

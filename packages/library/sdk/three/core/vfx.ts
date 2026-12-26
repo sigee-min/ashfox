@@ -88,6 +88,7 @@ export function bindEffect(root: THREE.Object3D) {
       if (animations.length || !layers.length) return animations;
       const effect: EffectLayer = layers[0]!.material.userData.ashfoxEffect;
       const clip = new THREE.AnimationClip(root.name, effect.pixels[1]!, []);
+      clip.userData.ashfoxActions = [root.name];
       clip.userData.ashfoxLoop = effect.pixels[0] ? 'loop' : 'once';
       return [clip];
     },

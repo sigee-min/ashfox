@@ -34,9 +34,7 @@ const compile = (name: string, source: string) =>
   );
 
 // Valid asset exercising forward design field, forward rig parent, and reversed skeleton bind order.
-const forwardValid = compile(
-  'fwd',
-  `ashfox 1
+const forwardSource = `ashfox 1
 model fwd {
   design dims {
     total: unit = dims.half + dims.half;
@@ -86,11 +84,38 @@ model fwd {
   }
   settings { density = 16; forward = north; }
   skeleton = S;
-  motions = [idle];
+  motions = [idle = idle];
   use body : Body { skeleton = R; s = skin; }
-}`,
+}`;
+const selected = ['idle', 'step'].map((name) => {
+  const result = compile(
+    'fwd',
+    forwardSource.replace('motion idle', 'motion ' + name).replace('idle = idle', 'idle: rest'),
+  );
+  assert.ok(result.ok);
+  return Object.keys(result.products[0]!.model.animations);
+});
+assert.notDeepEqual(selected[0], selected[1]);
+const strides = forwardSource.replace('purpose = rest;', 'purpose = stride;').replace(
+  'motions = [idle = idle];',
+  `
+ motion dash : R { purpose = stride; duration = 1s; fps = 10; loop = loop; rest_relative = true;
+ track root.rotation { key 0s = (0deg, 25deg, 0deg) linear; } }
+ motions = [walk: stride = idle, patrol = idle, run = dash];`,
 );
-assert.equal(forwardValid.ok, true);
+const pair = compile('fwd', strides);
+assert.ok(pair.ok);
+const clips = Object.values(pair.products[0]!.model.animations);
+assert.equal(clips.length, 2);
+assert.deepEqual(clips.find((c) => c.name === 'idle')?.actions, ['walk', 'patrol']);
+for (const [action, code] of [
+  ['walk: stride', 'ambiguous'],
+  ['idle: rest', 'missing'],
+  ['idle: rest = dash', 'incompatible'],
+] as const) {
+  const bad = compile('fwd', strides.replace('walk: stride = idle', action));
+  assert.ok(!bad.ok && bad.diagnostics.some((d) => d.code === 'asset.' + code + '-action'));
+}
 
 const INVALID_CASES: readonly (readonly [string, string, readonly string[]])[] = [
   [
@@ -155,7 +180,7 @@ model diag_order {
     joint b { parent = root; role = head; ${F} channels = (position, rotation); mirror = a; }
   }
   export skeleton S : R { bind ghost { parent_origin = (0u, 0u, 0u); ${F} } }
-  export motion m : R {
+  export motion m : R { purpose = action;
     duration = 1s; fps = 10; loop = loop; rest_relative = false;
     track root.position { key 2s = (0u, 0u, 0u) linear; }
     track missing.rotation { key 0s = (0deg, 0deg, 0deg) linear; }
@@ -166,7 +191,7 @@ model diag_order {
   }
   settings { density = 16; forward = north; }
   skeleton = S;
-  motions = [m, m];
+  motions = [m = m, m = m];
 }`,
     [
       'asset.rig-root',
@@ -180,7 +205,7 @@ model diag_order {
       'asset.invalid-motion-key',
       'asset.motion-target',
       'asset.invalid-motion-key',
-      'asset.duplicate-motion',
+      'asset.duplicate-action',
     ],
   ],
 ];
@@ -297,13 +322,13 @@ model ${name} {
       }
     }
   }
-  export motion m : R {
+  export motion m : R { purpose = action;
     duration = 1s; fps = 10; loop = loop; rest_relative = true;
     ${waveLine}
   }
   settings { density = 16; forward = north; }
   skeleton = S;
-  motions = [m];
+  motions = [m = m];
   use body : Body { skeleton = R; s = skin; }
 }`;
 
@@ -418,13 +443,13 @@ ${joints
       }
     }
   }
-  export motion m : R {
+  export motion m : R { purpose = action;
     duration = 1s; fps = 20; loop = loop; rest_relative = true;
     ${motionBody}
   }
   settings { density = 16; forward = north; }
   skeleton = S;
-  motions = [m];
+  motions = [m = m];
   use body : Body { skeleton = R; s = skin; }
 }`;
 
@@ -1012,7 +1037,7 @@ const UPPER =
   'spine,chest,neck,head,left_arm,left_forearm,left_hand,right_arm,right_forearm,right_hand'.split(
     ',',
   );
-const gaitList = `import "std/model/motion/humanoid/locomotion" as m; motions = [${GAIT_CLIPS.map(([n]) => `m.biped_${n}`).join(',')}];`;
+const gaitList = `import "std/model/motion/humanoid/locomotion" as m; motions = [${GAIT_CLIPS.map(([n]) => `biped_${n} = m.biped_${n}`).join(',')}];`;
 for (const skel of 'Biped,GoblinBiped,DwarfBiped,WarlordBiped,TrollBiped'
   .split(',')
   .map((s) => `${s}Skeleton`)) {
@@ -1046,7 +1071,7 @@ const compileGaitDsl = (preset: string, extra: string, loop = 'loop') => {
   const src = bipedSource(
     'BipedSkeleton',
     'gm',
-    `motion m : biped.BipedRig { duration = 1s; fps = 24; loop = ${loop}; layer l : ${preset} { ${extra} } } motions = [m];`,
+    `motion m : biped.BipedRig { purpose = action; duration = 1s; fps = 24; loop = ${loop}; layer l : ${preset} { ${extra} } } motions = [m = m];`,
   );
   return {
     src,

@@ -50,8 +50,9 @@ const clips = ROWS.map((row) => {
       })
     : [];
   const tr = jS!.split(',').map((k) => q(k, d));
-  const clip = new THREE.AnimationClip(name!, name === 'dup_seam' ? 1.0000001 : d, tr);
+  const clip = new THREE.AnimationClip('track_' + name, name === 'dup_seam' ? 1.0000001 : d, tr);
   clip.userData = {
+    ashfoxActions: [name],
     ashfoxDurationSeconds: d,
     ashfoxLoop: lp === '1' ? 'loop' : 'once',
     ashfoxPurpose: purpose,

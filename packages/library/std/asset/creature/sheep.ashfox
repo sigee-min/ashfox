@@ -48,15 +48,15 @@ model sheep {
     duration = 2.0s; fps = 15; loop = loop;
     track head.rotation { key 0s = (0deg,0deg,0deg) linear; key 1.0s = (6deg,0deg,0deg) linear; key 2.0s = (0deg,0deg,0deg) linear; }
   }
-  motion walk : SheepRig {
+  motion walk : SheepRig { purpose = stride;
     duration = 1.0s; fps = 15; loop = loop;
     track root.rotation { key 0s = (0deg,0deg,2deg) linear; key 0.5s = (0deg,0deg,-2deg) linear; key 1.0s = (0deg,0deg,2deg) linear; }
   }
-  motion peck : SheepRig {
+  motion peck : SheepRig { purpose = action;
     duration = 2.4s; fps = 15; loop = loop;
     track head.rotation { key 0s = (0deg,0deg,0deg) linear; key 0.8s = (38deg,0deg,0deg) linear; key 1.8s = (38deg,0deg,0deg) linear; key 2.4s = (0deg,0deg,0deg) linear; }
   }
-  motions = [idle, walk, peck];
+  motions = [idle = idle, walk = walk, feed = peck];
   skeleton = SheepSkel;
   use shape : SheepBody { beast = SheepRig; paint = SheepPaint; }
 }

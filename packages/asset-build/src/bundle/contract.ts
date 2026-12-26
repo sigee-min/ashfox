@@ -55,7 +55,11 @@ export interface MetadataByKind {
     readonly performance?: GlbPerformanceMetrics;
   };
   readonly model: {
-    readonly clips: readonly { readonly name: string; readonly durationSeconds: number }[];
+    readonly clips: readonly {
+      readonly name: string;
+      readonly clipId: string;
+      readonly durationSeconds: number;
+    }[];
     readonly performance?: GlbPerformanceMetrics;
   };
   readonly vfx: {

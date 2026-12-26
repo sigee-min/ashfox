@@ -36,13 +36,13 @@ const copySources = (root: string) => {
           locator load { role = "${moving ? 'seat' : 'cargo'}"; at = (${moving ? '8u,2u,1u' : '0u,2u,0u'}); rotate = (0deg,90deg,0deg);
             capacity = (${lid ? '4u' : '6u'},3u,6u); load = (4u,3u,4u);
             ${moving ? 'entry = (6u,0u,0u); exit = (-6u,0u,0u);' : 'entry = (0u,6u,0u); exit = (0u,6u,0u);'}
-            clip = "${moving ? 'swing_open' : 'slide_open'}"; time = 1s; }
+            clip = "open"; time = 1s; }
         } bone right { cube skid { at = (1u,0u,-3u); size = (1u,1u,6u); surface = skin.spruce1; } }
         ${name === 'hull' ? 'bone left { cube keel { at = (-2u,0u,-3u); size = (1u,1u,6u); surface = skin.spruce1; } }' : ''}
         ${lid ? 'bone left { cube cover { at = (-5u,5u,-4u); size = (10u,1u,8u); surface = skin.birch1; } }' : ''} }
       }
       settings { density = 16; forward = north; profile = prop; }
-      skeleton = rig.RailFrame; motions = [rig.${moving ? 'swing_open' : 'slide_open'}];
+      skeleton = rig.RailFrame; motions = [open = rig.${moving ? 'swing_open' : 'slide_open'}];
       use body : Hold { frame = rig.DoorRig; skin = shop.${lid ? 'WritingDeskFinish' : 'SpruceChestFinish'}; }
     }`;
     fs.writeFileSync(dest, model);

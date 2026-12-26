@@ -21,7 +21,6 @@ import {
 import { canonicalQuaternionFromEuler } from '../../../../model/transform';
 import { effectivelyVisibleSceneNodeIds } from '../../../../sceneVisibility';
 import { canonicalJsonString } from '../../../../canonicalJson';
-import { ProjectExportError } from '../../../contract';
 import type { CompiledGltf } from '../contract';
 import {
   BYTES_PER_RGBA16F,
@@ -106,7 +105,6 @@ export interface BakedCrowdBat {
 interface BakeCrowdBatOptions {
   readonly fps?: number;
   readonly force?: boolean;
-  readonly requiredClips?: readonly string[];
 }
 
 interface CompiledGltfSkinSource {
@@ -469,47 +467,21 @@ const buildBatMetadata = (
   format: 'rgba16f',
   ...(normalScale ? { normalScale } : {}),
   clips: Object.fromEntries(
-    layout.clips.map(({ clip, id, startRow, frameCount }) => [
-      clip.name,
-      {
-        id,
-        startRow,
-        frameCount,
-        durationSeconds: clip.durationSeconds,
-        loop: clip.loop,
-      } satisfies GameCrowdClip,
-    ]),
+    layout.clips.flatMap(({ clip, id, startRow, frameCount }) =>
+      (clip.actions ?? []).map((action) => [
+        action,
+        {
+          id,
+          clipId: clip.id,
+          startRow,
+          frameCount,
+          durationSeconds: clip.durationSeconds,
+          loop: clip.loop,
+        } satisfies GameCrowdClip,
+      ]),
+    ),
   ),
 });
-
-const selectCrowdClips = (
-  document: ProjectDocument,
-  requiredClips?: readonly string[],
-): readonly AnimationClip[] => {
-  const animated = Object.values(document.animations)
-    .filter((clip) => Object.values(clip.channels).some((ch) => ch.keys.length > 0))
-    .sort((left, right) => compareText(left.name, right.name) || compareText(left.id, right.id));
-  if (!requiredClips?.length) return animated;
-  const required = [...new Set(requiredClips)].sort(compareText);
-  const byName = new Map<string, AnimationClip>();
-  for (const clip of animated) {
-    if (!byName.has(clip.name)) byName.set(clip.name, clip);
-  }
-  const missing = required.filter((name) => !byName.has(name));
-  if (missing.length > 0) {
-    const modelName = document.name || 'model';
-    throw new ProjectExportError('Crowd BAT export is missing required clip(s).', [
-      {
-        code: 'format.unsupported_data',
-        severity: 'error',
-        message: `Model "${modelName}" is missing required animated clip(s): ${missing.join(', ')}.`,
-        path: 'animations',
-        fix: 'Add the required animated motion clips before baking the crowd BAT.',
-      },
-    ]);
-  }
-  return required.map((name) => byName.get(name)!);
-};
 
 /**
  * Bakes animated clips of a crowd-enabled model into a deterministic 3x4 affine
@@ -524,7 +496,9 @@ export const bakeModelCrowdBat = (
   const rest = buildNodeRestMaps(document);
   const skin = resolveCrowdSkin(document, rest, compiledGltf);
   if (!skin) return null;
-  const clips = selectCrowdClips(document, options?.requiredClips);
+  const clips = Object.values(document.animations)
+    .filter((clip) => Object.values(clip.channels).some((ch) => ch.keys.length > 0))
+    .sort((a, b) => compareText(a.id, b.id));
   if (clips.length === 0) return null;
   const panels = panelGroups(skin.jointIds, rest.byId);
   const layout = planCrowdBatLayout(
