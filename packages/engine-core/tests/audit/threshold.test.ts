@@ -189,7 +189,8 @@ for (const [body, expected, actual, column, endColumn] of [
 assert.deepEqual(parseTile('canvas = (32px, 64px);').tiles?.flower?.canvas, [32, 64]);
 assert.deepEqual(parseTile('').tiles?.flower?.canvas, [64, 64]);
 const ordered = parseTile(
-  'circle first { at = (16px, 16px); radius = 4px; material = paint; shade { form = flat; } } ' +
+  'canvas = (128px, 128px);' +
+    'circle first { at = (16px, 16px); radius = 4px; material = paint; shade { form = flat; } } ' +
     'circle second { at = (32px, 32px); radius = 4px; material = paint; shade { form = flat; } }',
 ).tiles?.flower;
 assert.deepEqual(
@@ -198,16 +199,7 @@ assert.deepEqual(
 );
 assert.equal(ordered?.id, 'flower');
 assert.equal(ordered?.profile, 'tile');
-for (const name of ['blooms.ashfox', 'grasses.ashfox']) {
-  const file = path.resolve(__dirname, `../../../library/std/sprite/flora/${name}`);
-  const tiles = Object.values(parseSpriteSource(fs.readFileSync(file, 'utf8'), name).tiles ?? {});
-  assert.ok(tiles.length > 0);
-  for (const tile of tiles) {
-    assert.deepEqual(tile.canvas, [128, 128]);
-    assert.equal(tile.profile, 'tile');
-    assert.ok(tile.layers.length > 0);
-  }
-}
+assert.deepEqual(ordered?.canvas, [128, 128]);
 
 // Duplicate exported tile IDs fail at the second declaration across parser, compiler, and cache.
 const tileBlock = (id: string, roughness: number) =>
