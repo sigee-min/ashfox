@@ -254,6 +254,9 @@ struct Playing {
 // different activations batch without changing mesh tags or rebuilding materials.
 #[derive(Resource, Default)]
 struct Playback {
+    next_order: usize,
+    instances: usize,
+    key_bytes: usize,
     products: HashMap<AssetId<Gltf>, Weak<Product>>,
     values: Vec<Vec4>,
     free: Vec<usize>,
@@ -263,8 +266,10 @@ struct Playback {
 fn release(event: On<Remove<Playing>>, playing: Query<&Playing>, mut clocks: ResMut<Playback>) {
     if let Ok(effect) = playing.get(event.entity) {
         clocks.free.push(effect.slot);
+        clocks.instances -= effect.product.instances;
         if Arc::strong_count(&effect.product) == 1 {
             clocks.products.remove(&effect.source.model.id());
+            clocks.key_bytes -= effect.product.key_bytes;
         }
         if clocks.free.len() == clocks.values.len() {
             *clocks = default();
@@ -394,17 +399,14 @@ fn load(
             let product = if let Some(p) = clocks.products.get(&id).and_then(Weak::upgrade) {
                 p
             } else {
-                let buffer = clocks
-                    .buffer
-                    .clone()
-                    .unwrap_or_else(|| products.buffers.add(ShaderBuffer::from(vec![Vec4::ZERO])));
-                let p = Arc::new(products.prepare(&source.model, &buffer)?);
-                clocks.buffer = Some(buffer);
+                let p = Arc::new(products.prepare(&source.model, &mut clocks)?);
+                clocks.key_bytes += p.key_bytes;
                 clocks.products.insert(id, Arc::downgrade(&p));
                 p
             };
             let slot = clocks.free.last().copied().unwrap_or(clocks.values.len());
-            product.check_slot(slot)?;
+            product.check_capacity(clocks.instances)?;
+            clocks.instances += product.instances;
             clocks.free.pop();
             let state = Vec4::new(0., request.intensity, request.hue.rem_euclid(1.) * 3., 0.);
             if slot == clocks.values.len() {

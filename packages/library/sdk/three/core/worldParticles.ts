@@ -1,4 +1,4 @@
-import { particleAtlas, SPRITE_SIZE } from '../../spec/vfx';
+import { particleAtlas, AMBIENT_CELL_SIZE } from '../../spec/vfx';
 import { particleQuad, particleMesh } from './worldParticlePass';
 import * as THREE from 'three';
 import {
@@ -720,8 +720,8 @@ export function createWorldParticlesController(
   const fragmentShader = shaders.worldParticlesFrag;
   const atlas = new THREE.DataTexture(
     particleAtlas(),
-    SPRITE_SIZE,
-    SPRITE_SIZE * AMBIENT_SPRITE_SHAPES.length,
+    AMBIENT_CELL_SIZE,
+    AMBIENT_CELL_SIZE * AMBIENT_SPRITE_SHAPES.length,
   );
   atlas.minFilter = atlas.magFilter = THREE.LinearFilter;
   atlas.needsUpdate = true;

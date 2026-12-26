@@ -92,4 +92,19 @@ module textures {
   export resource dome : radial_flare {
     params { seed = 1; }
   }
+
+  export resource timber_grain : texture {
+    params { fibers = 16; }
+    grain = fbm(u * fibers, v * 2, seed, 3, 2, 0.5);
+    cut = noise(u * 38, v * 3, seed);
+    color = mix(edge, core, clamp(0.14 + grain * 0.68 + cut * 0.24, 0, 1));
+    alpha = 1;
+  }
+
+  export resource stone_grit : texture {
+    params { grit = 7; }
+    grain = fbm(u * grit, v * grit, seed, 3, 2, 0.5);
+    color = mix(edge, core, quantize(grain, 5));
+    alpha = 1;
+  }
 }

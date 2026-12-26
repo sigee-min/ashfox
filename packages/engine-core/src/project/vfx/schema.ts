@@ -43,6 +43,7 @@ export const vfxSchemas = {
     'count',
     'shape',
     'particle',
+    'frame_size',
     'speed',
     'life',
     'gravity',

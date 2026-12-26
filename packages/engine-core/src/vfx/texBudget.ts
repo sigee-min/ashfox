@@ -1,27 +1,48 @@
 import { LOOK_QUALITY_TIERS, type LookQualitySpec } from '../../../library/sdk/spec/look';
-import { SPRITE_SIZE } from '../../../library/sdk/spec/vfx';
+import { burstLayout } from './flipbook';
 import type { VfxRecipe } from './contract';
 import { planVfxRasterSize } from './textures';
+import { effectAtlasBytes } from '../../../library/sdk/spec/vfx';
+import { bakedParticleCount } from './particles';
 
-// The same allocation as the world emitter table (eight RGBA32F texels per row).
-export const effectAtlasBytes = (tier: LookQualitySpec) => tier.ambientParticlesMax * 8 * 16;
-export const burstSpriteBytes = SPRITE_SIZE * SPRITE_SIZE * 4;
-
-export class VfxTextureBudgetError extends RangeError {
+export class VfxBudgetError extends RangeError {
   constructor(readonly actual: string) {
-    super(`VFX texture budget: ${actual}.`);
+    super(`VFX resource budget: ${actual}.`);
   }
 }
 
-export const preflightVfxTextureBudget = (
+export const preflightVfxBudget = (
   { elements, emitters }: VfxRecipe,
   tier: LookQualitySpec = LOOK_QUALITY_TIERS.mobile,
 ): void => {
-  let bytes = emitters.length * burstSpriteBytes;
+  const draws = elements.length + emitters.length;
+  if (draws > tier.ambientDrawCallsMax)
+    throw new VfxBudgetError(`drawCalls ${draws} exceeds max ${tier.ambientDrawCallsMax}`);
+  let bytes = 0,
+    particles = 0;
+  for (const emitter of emitters) {
+    const { side } = burstLayout(emitter);
+    bytes += side * side * 4;
+    particles += bakedParticleCount(emitter);
+  }
+  if (!Number.isSafeInteger(particles) || particles > tier.ambientParticlesMax)
+    throw new VfxBudgetError(`particleCount ${particles} exceeds max ${tier.ambientParticlesMax}`);
   for (const el of elements) {
     const { width, height } = planVfxRasterSize(el.texture);
     bytes += width * height * 4;
   }
   const max = effectAtlasBytes(tier);
-  if (bytes > max) throw new VfxTextureBudgetError(`textureBytes ${bytes} exceeds max ${max}`);
+  if (bytes > max) throw new VfxBudgetError(`textureBytes ${bytes} exceeds max ${max}`);
 };
+
+/** Packet rows are RGBA32F. Charge the final partial row at its full upload width. */
+export function keyLayout(texels: number) {
+  const rows = Math.ceil(texels / 1024);
+  const width = Math.ceil(texels / rows);
+  return { width, bytes: rows * width * 16 };
+}
+
+export function checkKeyBytes(bytes: number) {
+  const max = effectAtlasBytes(LOOK_QUALITY_TIERS.mobile);
+  if (bytes > max) throw new VfxBudgetError(`keyBytes ${bytes} exceeds max ${max}`);
+}

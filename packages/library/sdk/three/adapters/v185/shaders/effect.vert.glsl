@@ -50,14 +50,15 @@ float ashfoxCurve(float age, int first, int count) {
   return a.y;
 }
 
-vec4 ashfoxEffect(float clockTime, int slot, out vec3 center, out vec2 extent, out vec3 velocity, out float phase, out float roll) {
+vec4 ashfoxEffect(float clockTime, int slot, out vec3 center, out vec3 extent, out vec3 velocity, out float phase, out float roll, out vec4 orientation) {
+  orientation = vec4(0.0,0.0,0.0,1.0);
   roll = 0.0;
   vec4 header = ashfoxKey(0);
   int count = int(header.z);
   int gains = int(ashfoxKey(1).w);
   if (header.w == 0.0) {
     center = vec3(0.0, 0.0, 0.0);
-    extent = vec2(0.0, 0.0);
+    extent = vec3(0.0, 0.0, 0.0);
     velocity = center;
     phase = clamp((clockTime - header.x) / max(1e-7, header.y - header.x), 0.0, 1.0);
     float alpha = clockTime >= header.x && clockTime <= header.y ? ashfoxCurve(phase, 2, count) : 0.0;
@@ -77,7 +78,24 @@ vec4 ashfoxEffect(float clockTime, int slot, out vec3 center, out vec2 extent, o
   vec3 rgb = mix(ashfoxKey(i + 2).rgb, ashfoxKey(min(i + 1, count - 1) + 2).rgb, fract(colorKey));
   vec3 unused;
   center = ashfoxTrack(int(row.x), int(row.y), t, velocity) * header.w;
-  extent = ashfoxTrack(int(row.y), int(row.z), t, unused).xy * (0.5 * header.w);
+  extent = ashfoxTrack(int(row.y), int(row.z), t, unused) * (0.5 * header.w);
+  if (ashfoxKey(1).z < 0.0) {
+    int start = int(row.z);
+    int lo = 0;
+    int hi = (int(ashfoxKey(index + 1).z) - start) / 2 - 1;
+    while (hi - lo > 1) {
+      int mid = (lo + hi) / 2;
+      if (ashfoxKey(start + mid * 2 + 1).x <= t) lo = mid;
+      else hi = mid;
+    }
+    int left = start + 2 * lo;
+    int right = start + 2 * hi;
+    float first = ashfoxKey(left + 1).x;
+    float f = clamp((t - first) / max(1e-7, ashfoxKey(right + 1).x - first), 0.0, 1.0);
+    vec4 a = ashfoxKey(left);
+    vec4 b = ashfoxKey(right);
+    orientation = normalize(mix(a, dot(a,b) < 0.0 ? -b : b, f));
+  }
   return vec4(rgb * ashfoxCurve(phase, 2 + count, gains), age >= 0.0 && age < life ? 1.0 : 0.0);
 }
 
@@ -89,21 +107,30 @@ vec2 ashfoxStreak(vec2 dir, vec2 p, float roll) {
 // @ashfox:generated-end effect
 void main(){
   vec3 center, velocity;
-  vec2 extent;
+  vec3 extent;
+  vec4 q;
   float roll;
-  vTint = ashfoxEffect(uTime, gl_InstanceID, center, extent, velocity, vAge, roll);
+  vTint = ashfoxEffect(uTime, gl_InstanceID, center, extent, velocity, vAge, roll, q);
   vec4 mvPosition = modelViewMatrix * vec4(uBurst ? center : position, 1.0);
   vUv = uv;
-  if (uBurst) {
-    mvPosition.xy += ashfoxStreak((mat3(modelViewMatrix)*velocity).xy, position.xy*extent, roll) * length(modelMatrix[1].xyz);
+  vec3 n = normal;
+  if (uBurst && uControls.z < 0.0) {
+    vec3 p = position * extent;
+    p += 2.0 * cross(q.xyz, cross(q.xyz,p) + q.w*p);
+    n = normal / max(extent, vec3(1e-7));
+    n += 2.0 * cross(q.xyz, cross(q.xyz,n) + q.w*n);
+    mvPosition = modelViewMatrix * vec4(center+p,1.0);
+    vTint.rgb *= 0.52 + 0.62 * max(0.0,dot(normalize(mat3(modelMatrix)*n),normalize(vec3(-0.4,0.9,0.35))));
+  } else if (uBurst) {
+    mvPosition.xy += ashfoxStreak((mat3(modelViewMatrix)*velocity).xy, position.xy*extent.xy, roll) * length(modelMatrix[1].xyz);
     vUv = position.xy*0.5+0.5;
   }
-  if (uControls.y > 0.5) {
+  if (!uBurst && uControls.y > 0.5) {
     mvPosition = modelViewMatrix[3];
     mvPosition.xy += position.xy * vec2(length(modelMatrix[0].xyz),length(modelMatrix[1].xyz));
   }
   vView = -mvPosition.xyz;
-  vNormal = normalMatrix * normal;
+  vNormal = normalMatrix * n;
   gl_Position=projectionMatrix*mvPosition;
   #include <fog_vertex>
 }

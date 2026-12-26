@@ -48,10 +48,9 @@ import {
   readVfxAssignments,
   readDissolveMode,
   readVfxBlock,
-  type AuthoredBlock,
   type VfxDeclaration,
 } from './declarations';
-import { lowerVfxTexture, readVfxTextureBody, type VfxTextureLookup } from './texture';
+import { readLayerTexture, readVfxTextureBody, type VfxTextureLookup } from './texture';
 
 const hasPathPaletteColor = (props: ReadonlyMap<string, AshfoxExpr>): boolean =>
   ['core', 'mid', 'edge', 'smoke'].some((k) => props.get(k)?.kind === 'path');
@@ -107,32 +106,6 @@ const readElementDissolve = (
   };
 };
 
-/** Lowers the authored texture, or the record named after the primitive when none is written. */
-const readElementTexture = (
-  primitive: string,
-  authored: readonly AuthoredBlock[],
-  blendMode: VfxBlendMode,
-  site: { readonly stmt: VfxDeclaration; readonly file: string },
-  scope: { readonly env?: VfxParamEnv; readonly textures: VfxTextureLookup },
-) => {
-  const owner = site.stmt.block.kind === 'inherited' ? site.stmt.block.ownerPath : site.file;
-  const lower = (block?: AuthoredBlock) =>
-    lowerVfxTexture(
-      {
-        ref: block ? (block.stmt.name ?? '') : primitive,
-        span: block?.stmt.span ?? site.stmt.span,
-        stmt: block?.stmt,
-        file: block?.file ?? owner,
-        env: scope.env,
-        lookup: scope.textures,
-      },
-      blendMode,
-    );
-  // A replaced texture never reaches the element. Lower it too, so its errors are reported.
-  for (const replaced of authored.slice(0, -1)) lower(replaced);
-  return lower(authored.at(-1));
-};
-
 /** `null` when the texture lookup deferred the element to the workspace compile. */
 export const readVfxElement = (
   stmt: VfxDeclaration,
@@ -164,7 +137,7 @@ export const readVfxElement = (
     : 'additive';
   const scaleExpr = props.get('scale');
   const alphaExpr = props.get('alpha');
-  const texture = readElementTexture(
+  const texture = readLayerTexture(
     primitive,
     blocks.get('texture') ?? [],
     blendMode,
@@ -433,8 +406,10 @@ export const lowerVfxSource = (
     standalone = top.kind === 'vfx' && !needsDirectoryGraph(acc, paletteRef);
     if (!standalone) return;
     SourceFailureError.readStatements([...acc.entryElements, ...acc.entryEmitters], (stmt) => {
-      if (stmt.blockKind !== 'element') emitters.push(readVfxEmitter(stmt, file, env));
-      else {
+      if (stmt.blockKind !== 'element') {
+        const emitter = readVfxEmitter(stmt, file, local, env);
+        if (emitter) emitters.push(emitter);
+      } else {
         const element = readVfxElement(stmt, file, local, env);
         if (element) elements.push(element);
       }
@@ -442,7 +417,11 @@ export const lowerVfxSource = (
   };
   SourceFailureError.readStatements([readRoot, readEntries], (read) => read());
   let recipe: VfxRecipe | null = null;
-  if (standalone && elements.length === acc.entryElements.length) {
+  if (
+    standalone &&
+    emitters.length === acc.entryEmitters.length &&
+    elements.length === acc.entryElements.length
+  ) {
     const palette = resolveVfxPalette(paletteRef, props, acc.palettes, file);
     recipe = buildVfxRecipe(top.name, props, palette, elements, emitters, file, env);
   }

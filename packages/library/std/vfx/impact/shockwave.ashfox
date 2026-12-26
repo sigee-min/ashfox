@@ -8,8 +8,8 @@ module shockwave {
 
   export resource KineticWave : palette {
     core = #fffbe8;
-    mid = #e0b858;
-    edge = #876829;
+    mid = #c89d5d;
+    edge = #504e49;
     smoke = #363538;
   }
 
@@ -48,13 +48,15 @@ module shockwave {
     count = 22;
     shape = ring(radius * 0.35);
     particle = voxel_cube;
+    texture stone_grit { seed = seed; }
+    spin_speed = 560deg;
     speed = 10u..22u;
-    life = 0.22s..0.4s;
+    life = 0.28s..0.45s;
     gravity = -28u;
     drag = 1.4;
     ground { at = 0u; bounce = 35%; friction = 75%; }
-    size_over_life = 1.0u -> 0u;
-    color_over_life = core -> mid -> edge;
+    size_over_life = 1.16u -> 0.92u -> 0u;
+    color_over_life = core -> core -> mid;
     blend = blend;
   }
 
@@ -77,19 +79,36 @@ module shockwave {
       scale = 0.25 -> 1.25 ease_out -> 0;
       alpha = 0.9 -> 0.5 -> 0;
     }
+    emitter fines : voxel_burst {
+      time = 0s..(duration * 0.22);
+      seed = seed;
+      count = 9;
+      shape = cone(78deg, 2u);
+      particle = puff;
+      frame_size = 64;
+      speed = 9u..15u;
+      life = 0.26s..0.43s;
+      gravity = -8u;
+      drag = 2.4;
+      size_over_life = 1u -> 4u -> 3u;
+      color_over_life = mid -> edge -> smoke;
+      blend = blend;
+    }
     emitter debris : voxel_burst {
       time = 0s..(duration * 0.52);
       seed = seed;
       count = 22;
       shape = ring(radius * 0.35);
       particle = voxel_cube;
+      texture stone_grit { seed = seed; }
+      spin_speed = 560deg;
       speed = 10u..22u;
-      life = 0.22s..0.4s;
+      life = 0.28s..0.45s;
       gravity = -28u;
       drag = 1.4;
       ground { at = 0u; bounce = 35%; friction = 75%; }
-      size_over_life = 1.0u -> 0u;
-      color_over_life = core -> mid -> edge;
+      size_over_life = 1.16u -> 0.92u -> 0u;
+      color_over_life = core -> core -> mid;
       blend = blend;
     }
   }

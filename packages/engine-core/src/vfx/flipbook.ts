@@ -1,4 +1,4 @@
-import type { VfxFlipbookManifest } from './contract';
+import type { VfxEmitterSpec, VfxParticleShape, VfxFlipbookManifest } from './contract';
 
 const MIN_FLIPBOOK_FRAMES = 4;
 const MAX_FLIPBOOK_FRAMES = 36;
@@ -26,3 +26,15 @@ export const planVfxFlipbook = (durationSeconds: number, fps: number): VfxFlipbo
 /** Clip time shown by flipbook cell `index`, on the time grid `planVfxFlipbook` declares. */
 export const vfxFlipbookFrameTime = (manifest: VfxFlipbookManifest, index: number): number =>
   ((index + 0.5) * manifest.durationSeconds) / manifest.frameCount;
+
+export const isFragment = (shape: VfxParticleShape) => shape === 'voxel_cube' || shape === 'chip';
+
+export function burstLayout({ particle, frameSize = 64, texture }: VfxEmitterSpec) {
+  if (!Number.isInteger(frameSize) || frameSize < 64 || frameSize > 128)
+    throw new RangeError('Expected frame_size in 64..128');
+  if (texture && !isFragment(particle))
+    throw new RangeError('An emitter texture needs a voxel_cube or chip');
+  const cells = particle === 'puff' ? 2 : 1;
+  const stride = frameSize + (cells === 2 ? 2 : 0);
+  return { frameSize, stride, side: stride * cells };
+}

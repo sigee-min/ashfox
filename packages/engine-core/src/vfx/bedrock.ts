@@ -1,4 +1,5 @@
-import { particleSprite, SPRITE_SIZE } from '../../../library/sdk/spec/vfx';
+import { burstLayout, isFragment } from './flipbook';
+import type { CompiledVfx } from './contract';
 import { BEDROCK_COMPONENT } from '../model/minecraftFormat';
 import { encodeCanonicalPng } from '../textures/textureRecipe/png';
 import { createCanonicalTextureRaster } from '../textures/textureRecipe/raster';
@@ -196,6 +197,14 @@ const lifetimeComponent = (recipe: VfxRecipe, emitter: VfxEmitterSpec): Record<s
 
 const collectLosses = (emitter: VfxEmitterSpec, out: BedrockParticleLoss[]): void => {
   const subject = `emitter ${emitter.id}`;
+  if (isFragment(emitter.particle))
+    out.push({
+      subject,
+      feature: 'fragment',
+      detail: 'Bedrock billboards drop mesh depth and 3D rotation',
+    });
+  if (emitter.particle === 'puff')
+    out.push({ subject, feature: 'flipbook', detail: 'Bedrock uses the first dust cell' });
   if (emitter.emissiveOverLife || (emitter.emissive ?? 1) !== 1) {
     out.push({
       subject,
@@ -250,16 +259,18 @@ const appearanceComponents = (
   emitter: VfxEmitterSpec,
 ): Record<string, unknown> => {
   // Particle meshes span one authored pixel per unit of size; billboard size is a half-extent.
+  const { side, frameSize } = burstLayout(emitter);
+  const inset = side === frameSize ? 0 : 1;
   const halfSize = scaleCurve(lifeCurveMolang(emitter.sizeOverLife), px(0.5));
   return {
     [BEDROCK_COMPONENT.particle_appearance_billboard]: {
       size: [halfSize, halfSize],
       facing_camera_mode: (emitter.velocityStretch ?? 0) > 0 ? 'direction_y' : 'lookat_xyz',
       uv: {
-        texture_width: SPRITE_SIZE,
-        texture_height: SPRITE_SIZE,
-        uv: [0, 0],
-        uv_size: [SPRITE_SIZE, SPRITE_SIZE],
+        texture_width: side,
+        texture_height: side,
+        uv: [inset, inset],
+        uv_size: [frameSize, frameSize],
       },
     },
     [BEDROCK_COMPONENT.particle_appearance_tinting]: {
@@ -297,7 +308,6 @@ const allocateEmitters = (emitters: readonly VfxEmitterSpec[]) => {
 const lowerEmitter = (
   recipe: VfxRecipe,
   emitter: VfxEmitterSpec,
-  safeName: string,
   particleName: string,
 ): BedrockParticleFile => {
   const count = bakedParticleCount(emitter);
@@ -308,7 +318,7 @@ const lowerEmitter = (
         identifier: `ashfox:${particleName}`,
         basic_render_parameters: {
           material: bedrockMaterial(emitter.blendMode),
-          texture: `textures/particle/${safeName}_${emitter.particle}`,
+          texture: `textures/particle/${particleName}`,
         },
       },
       components: {
@@ -327,7 +337,10 @@ const lowerEmitter = (
 };
 
 /** Deterministically lower a VFX recipe into a self-contained Bedrock resource-pack fragment. */
-export const lowerBedrockParticles = (recipe: VfxRecipe): BedrockParticlePack => {
+export const lowerBedrockParticles = (
+  recipe: VfxRecipe,
+  compiled: CompiledVfx,
+): BedrockParticlePack => {
   const losses: BedrockParticleLoss[] = [];
   for (const element of recipe.elements) {
     losses.push({
@@ -337,19 +350,18 @@ export const lowerBedrockParticles = (recipe: VfxRecipe): BedrockParticlePack =>
     });
   }
   const safeName = safeToken(recipe.name);
-  const particles = allocateEmitters(recipe.emitters).map(({ emitter, token }) => {
+  const entries = allocateEmitters(recipe.emitters);
+  const particles = entries.map(({ emitter, token }) => {
     collectLosses(emitter, losses);
-    return lowerEmitter(recipe, emitter, safeName, `${safeName}_${token}`);
+    return lowerEmitter(recipe, emitter, `${safeName}_${token}`);
   });
-  const shapes = [...new Set(recipe.emitters.map((e) => e.particle))].sort();
-  const textures = shapes.map((shape) =>
-    Object.freeze({
-      path: `textures/particle/${safeName}_${shape}.png`,
-      png: encodeCanonicalPng(
-        createCanonicalTextureRaster(SPRITE_SIZE, SPRITE_SIZE, particleSprite(shape)),
-      ),
-    }),
-  );
+  const textures = entries.map(({ token }, index) => {
+    const { width, height, rgba } = compiled.particleBursts[index]!.atlas;
+    return {
+      path: `textures/particle/${safeName}_${token}.png`,
+      png: encodeCanonicalPng(createCanonicalTextureRaster(width, height, rgba)),
+    };
+  });
   return Object.freeze({
     particles: Object.freeze(particles),
     textures: Object.freeze(textures),

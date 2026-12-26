@@ -138,7 +138,7 @@ export interface VfxPrimitiveMesh {
   readonly boundsMax: Vec3;
 }
 
-export type VfxParticleShape = 'voxel_cube' | 'shard' | 'puff' | 'cross_card';
+export type VfxParticleShape = 'voxel_cube' | 'chip' | 'shard' | 'puff' | 'cross_card';
 export type VfxEmitterShape = 'point' | 'cone' | 'sphere' | 'ring' | 'box' | 'arc';
 export type VfxCurveEasing = 'linear' | 'ease_out' | 'ease_in' | 'ease_in_out' | 'snap';
 
@@ -190,6 +190,8 @@ export interface VfxEmitterSpec extends VfxEmission {
   readonly shape: VfxEmitterShape;
   readonly shapeParams?: VfxEmitterShapeParams;
   readonly particle: VfxParticleShape;
+  readonly frameSize?: number;
+  readonly texture?: VfxTextureSpec;
   readonly speedMin: number;
   readonly speedMax: number;
   readonly lifeMin: number;
@@ -227,7 +229,7 @@ export interface VfxParticleTrack {
   /** Authored death (`birthTime + life`); may pass the clip end. See `vfxClipSpans`. */
   readonly deathTime: number;
   readonly position: VfxVec3Track;
-  readonly rotation: VfxQuatTrack;
+  readonly rotation: VfxQuatTrack | null;
   readonly scale: VfxVec3Track;
 }
 
@@ -235,6 +237,11 @@ export interface VfxBakedBurst {
   readonly emission: readonly VfxLifeStop<number>[];
   readonly id: string;
   readonly particleShape: VfxParticleShape;
+  readonly atlas: {
+    readonly width: number;
+    readonly height: number;
+    readonly rgba: Uint8Array;
+  };
   readonly blendMode: VfxBlendMode;
   readonly paletteColors: readonly string[];
   readonly particleCount: number;

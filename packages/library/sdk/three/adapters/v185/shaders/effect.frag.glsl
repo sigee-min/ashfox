@@ -1,5 +1,6 @@
 #include <fog_pars_fragment>
 uniform vec3 uTint;
+uniform bool uBurst;
 uniform vec3 uControls;
 uniform vec4 uGlow;
 uniform vec4 uAxis;
@@ -83,7 +84,18 @@ float ashfoxContact(float raw, float ndc, vec4 zw, float depth, float nearDepth)
 }
 // @ashfox:generated-end erosion
 void main(){
-  vec4 texel=texture2D(uMap,vUv);
+  vec4 texel;
+  if(uBurst && uControls.y>0.5){
+    vec2 size=vec2(textureSize(uMap,0));
+    vec2 stride=size*0.5;
+    vec2 cell=vec2(1.5)+vUv*(stride-3.0);
+    float frame=vAge*3.0;
+    float i=floor(frame), j=min(3.0,i+1.0);
+    vec2 a=vec2(mod(i,2.0),floor(i*0.5));
+    vec2 b=vec2(mod(j,2.0),floor(j*0.5));
+    texel=mix(textureLod(uMap,(cell+a*stride)/size,0.0),textureLod(uMap,(cell+b*stride)/size,0.0),fract(frame));
+    texel.a*=1.0-smoothstep(0.35,1.0,vAge);
+  }else texel=texture2D(uMap,vUv);
   if(uControls.x>0.0){
     ivec2 size=textureSize(uMap,0);
     ivec2 cell=clamp(ivec2(vUv*vec2(size)),ivec2(0),size-1);

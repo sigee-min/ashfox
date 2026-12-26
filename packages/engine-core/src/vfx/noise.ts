@@ -3,7 +3,7 @@ import { hash3d } from '../math/noise';
 import type { Vec3 } from '../model/identity';
 
 /** Smooth 3D value noise in [-1, 1]. */
-const noise3D = (x: number, y: number, z: number, seed: number): number => {
+export const noise3D = (x: number, y: number, z: number, seed: number): number => {
   const ix = Math.floor(x);
   const iy = Math.floor(y);
   const iz = Math.floor(z);

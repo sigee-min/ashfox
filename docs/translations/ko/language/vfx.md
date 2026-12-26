@@ -35,7 +35,11 @@
 
 ## 입자 방출기 (`emitter <id> : voxel_burst`)
 
-`emitter` 내부(`time`은 방출 구간: `count`개 중 `i`번째 파티클은 `start..end`를 균등 분할한 `i`번째 구간에서 시드 지터로 태어나 구간 전체에 걸쳐 연속 방출되며, `start..start`는 단일 버스트. 구간은 `0..duration` 안에 있어야 하며 벗어나면 빌드가 거부. 각 파티클은 작성한 `life`를 그대로 살고 `size_over_life`/`color_over_life`도 그 수명을 따름: `loop = once`에서는 클립 끝을 넘는 수명이 끝에서 잘리고, `loop = loop`에서는 넘친 부분이 `t = 0`으로 이어져 이음매가 끊이지 않음(반복 이미터의 최대 `life`는 `duration` 이하). `size_over_life`는 선형 스케일 트랙으로 `.glb`에 그대로 보존): `time = <start>..<end>;`, `seed`, `count`, `shape` (`point`, `cone(angle, radius)`, `sphere(radius)`, `ring(radius[, inner])`, `box(x, y, z)`, `arc(sweep, radius)`; 각도는 `deg`, 길이는 `u`를 쓰며 생략한 인수는 이름만 쓴 형태와 같은 기본값을 씁니다), `particle = voxel_cube | shard | puff | cross_card;`, `speed = min..max;`, `life = min..max;`, `gravity`, `drag`, `turbulence = curl(freq, amp);`, `vortex { axis; at; strength; radial_pull; }`, `ground { at; bounce; friction; }`, `size_over_life`, `color_over_life`, `velocity_stretch`, `spin_speed`, `blend = additive | blend;`.
+`emitter` 내부(`time`은 방출 구간: `count`개 중 `i`번째 파티클은 `start..end`를 균등 분할한 `i`번째 구간에서 시드 지터로 태어나 구간 전체에 걸쳐 연속 방출되며, `start..start`는 단일 버스트. 구간은 `0..duration` 안에 있어야 하며 벗어나면 빌드가 거부. 각 파티클은 작성한 `life`를 그대로 살고 `size_over_life`/`color_over_life`도 그 수명을 따름: `loop = once`에서는 클립 끝을 넘는 수명이 끝에서 잘리고, `loop = loop`에서는 넘친 부분이 `t = 0`으로 이어져 이음매가 끊이지 않음(반복 이미터의 최대 `life`는 `duration` 이하). `size_over_life`는 선형 스케일 트랙으로 `.glb`에 그대로 보존): `time = <start>..<end>;`, `seed`, `count`, `shape` (`point`, `cone(angle, radius)`, `sphere(radius)`, `ring(radius[, inner])`, `box(x, y, z)`, `arc(sweep, radius)`; 각도는 `deg`, 길이는 `u`를 쓰며 생략한 인수는 이름만 쓴 형태와 같은 기본값을 씁니다), `particle = voxel_cube | chip | shard | puff | cross_card;`, `speed = min..max;`, `life = min..max;`, `gravity`, `drag`, `turbulence = curl(freq, amp);`, `vortex { axis; at; strength; radial_pull; }`, `ground { at; bounce; friction; }`, `size_over_life`, `color_over_life`, `velocity_stretch`, `spin_speed`, `blend = additive | blend;`.
+
+끝이 가늘어지는 파편에는 `particle = chip;`을, 블록 조각에는 `particle = voxel_cube;`을 사용합니다. 둘 다 3D 회전 트랙을 따릅니다. 이미터 안에 `texture timber_grain { seed = 151; }` 또는 `texture stone_grit {}`을 넣으면 효과 팔레트로 팩 텍스처를 그립니다. 수명에 따른 색이 이 텍셀에 곱해집니다. `ground` 블록을 넣으면 조각이 한 번 튕긴 뒤 멈추며 크기 곡선은 계속 적용됩니다.
+
+`puff`는 수명에 따라 부드러운 네 프레임을 섞습니다. `shard`와 `cross_card`도 카메라를 향합니다. 가까이에서 볼 때는 `frame_size = 128;`로 설정합니다. 이미터마다 64부터 128까지의 정수를 쓰며 기본값은 64입니다. 각 연기 프레임의 네 변에는 한 텍셀씩 여백이 있어 2×2 시트에 `4 × (2 × (frame_size + 2))²`바이트가 필요합니다.
 
 작성 워크플로·플립북 캡처·전달 규칙은 [스타일라이즈드 VFX 제작과 검토](../guides/vfx.md)를 참고하세요.
 

@@ -21,33 +21,32 @@ module dust {
     smoke = #2d323b;
   }
 
-  export element dust_ring : ring {
+  export element dust_cloud : flash {
     time = 0s..(duration * 0.72);
     blend = blend;
-    radius = (radius * 0.2)..radius;
-    segments = 20;
-    ripple_amp = 0.35;
-    ripple_freq = 5;
+    radius = radius * 0.78;
     color = mid;
     texture stylized_smoke { curl_scale = 2.4; seed = seed; }
-    dissolve radial_noise { edge_glow = core; seed = seed; }
+    dissolve radial_noise { edge_glow = smoke; seed = seed; }
     scale = 0.35 -> 1.15 ease_out -> 0;
-    alpha = 0.85 -> 0.4 -> 0;
+    alpha = 0.52 -> 0.28 -> 0;
   }
 
   export emitter dust_puffs : voxel_burst {
     time = 0s..(duration * 0.45);
     seed = seed;
     count = count;
-    shape = ring(radius * 0.4);
+    shape = cone(82deg, radius * 0.18);
     particle = puff;
+    frame_size = 128;
+    spin_speed = 120deg;
     speed = 6u..14u;
     life = 0.28s..0.48s;
     gravity = 4u;
     drag = 2.8;
     turbulence = curl(1.4, 4u);
-    size_over_life = 0.8u -> 2.6u ease_out -> 0u;
-    color_over_life = core -> mid -> smoke;
+    size_over_life = 2u -> 6.8u ease_out -> 4u;
+    color_over_life = mid -> mid -> edge;
     blend = blend;
   }
 
@@ -56,32 +55,31 @@ module dust {
     fps = 30;
     loop = once;
     palette = DesertDust;
-    element dust_ring : ring {
+    element dust_cloud : flash {
       time = 0s..(duration * 0.72);
       blend = blend;
-      radius = (radius * 0.2)..radius;
-      segments = 20;
-      ripple_amp = 0.35;
-      ripple_freq = 5;
+      radius = radius * 0.78;
       color = mid;
       texture stylized_smoke { curl_scale = 2.4; seed = seed; }
-      dissolve radial_noise { edge_glow = core; seed = seed; }
+      dissolve radial_noise { edge_glow = smoke; seed = seed; }
       scale = 0.35 -> 1.15 ease_out -> 0;
-      alpha = 0.85 -> 0.4 -> 0;
+      alpha = 0.52 -> 0.28 -> 0;
     }
     emitter dust_puffs : voxel_burst {
       time = 0s..(duration * 0.45);
       seed = seed;
       count = count;
-      shape = ring(radius * 0.4);
+      shape = cone(82deg, radius * 0.18);
       particle = puff;
+      frame_size = 128;
+      spin_speed = 120deg;
       speed = 6u..14u;
       life = 0.28s..0.48s;
       gravity = 4u;
       drag = 2.8;
       turbulence = curl(1.4, 4u);
-      size_over_life = 0.8u -> 2.6u ease_out -> 0u;
-      color_over_life = core -> mid -> smoke;
+      size_over_life = 2u -> 6.8u ease_out -> 4u;
+      color_over_life = mid -> mid -> edge;
       blend = blend;
     }
   }
