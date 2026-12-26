@@ -593,7 +593,22 @@ int ashfoxReceiverRoom(vec3 p, vec3 normal) {
     vec4 hi = ashfoxRoomData(room.x + 1);
     if (any(lessThan(p.xz,lo.xz)) || any(greaterThan(p.xz,hi.xz))) continue;
     if (p.y >= lo.y && p.y <= hi.y) return room.x;
-    if (p.y >= lo.y || normal.y < -0.001) continue;
+    if (p.y >= lo.y || room.y == 0) continue;
+    // The adjoining throat already has disjoint panes with blockers removed.
+    // Axial faces choose a floor by normal, side walls split at mid-slab.
+    for (int j = room.x + 3; j < int(ashfoxRoomData(room.x).w); j += 3) {
+      if (ashfoxRoomData(j+2).y >= 0.0) continue;
+      vec4 a = ashfoxRoomData(j);
+      vec3 b = ashfoxRoomData(j+1).xyz;
+      if (any(lessThan(p,a.xyz)) || any(greaterThanEqual(p,b))) continue;
+      vec3 mid = (a.xyz+b)*0.5;
+      bool side = abs(normal.y) < 0.001;
+      if (side && dot(mid-p,normal) <= 0.0) continue;
+      int floorRoom = (side ? p.y >= mid.y : normal.y > 0.0) ? room.x : int(a.w);
+      if (all(greaterThanEqual(p.xz,ashfoxRoomData(floorRoom).xz)) &&
+          all(lessThan(p.xz,ashfoxRoomData(floorRoom+1).xz))) reveal = floorRoom;
+    }
+    if (normal.y < -0.001) continue;
     // Only the empty slices facing into the loft are receivers.
     for (int j = 0; j < room.y; ++j) {
       int k = int(hi.w) + 2*j;
