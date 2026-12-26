@@ -1,0 +1,60 @@
+ashfox 1
+model twin_blades {
+  import "std/core/material/finish" as finish;
+  import "std/model/rig/biped" as rig;
+  import "std/model/anatomy/human_body" as human;
+  import "std/model/anatomy/expedition" as kit;
+  import "std/model/motion/humanoid/locomotion" as travel;
+  import "std/model/motion/humanoid/short_blades" as blades;
+  import "std/model/motion/humanoid/melee_footwork" as stance;
+
+  surface Knives {
+    material opaque { edge_wear = 0; }
+    texture steel {
+      density = 2;
+      atlas = (128px, 128px);
+      background = grip;
+      background_alpha = 255;
+      palette {
+        grip = ramp(#3c2020, warm);
+        edge = ramp(#d7f9fc, cool);
+        guard = ramp(#eab257, warm);
+      }
+      chart wrap : finish.shaded_leather { fill = grip; }
+      chart bar : finish.shaded_leather { fill = guard; }
+      chart blade : finish.shaded_leather { fill = edge; }
+      chart left_wrap : finish.shaded_leather { fill = grip; }
+      chart left_bar : finish.shaded_leather { fill = guard; }
+      chart left_edge : finish.shaded_leather { fill = edge; }
+    }
+  }
+  component Blades {
+    requires rig frame : rig.BipedRig;
+    requires surface skin : Knives;
+    bind bone main to frame.weapon;
+    bind bone second to frame.left_hand;
+    geometry {
+      bone main {
+        cube handle { at = (5u, 10u, -2.5u); size = (1u, 1u, 5u); surface = skin.wrap; }
+        cube crossbar { at = (3.5u, 10u, -3.5u); size = (4u, 1u, 1u); surface = skin.bar; }
+        cube blade { at = (4.5u, 10u, -10.5u); size = (2u, 1u, 7u); surface = skin.blade; }
+      }
+      bone second {
+        cube grip { at = (-6u, 8u, -0.5u); size = (1u, 5u, 1u); surface = skin.left_wrap; }
+        cube guard { at = (-7.5u, 7u, -0.5u); size = (4u, 1u, 1u); surface = skin.left_bar; }
+        cube blade_l { at = (-6.5u, 0u, -0.5u); size = (2u, 7u, 1u); surface = skin.left_edge; }
+      }
+    }
+  }
+
+  settings { density = 16; forward = north; profile = creature; }
+  skeleton = rig.BipedSkeleton;
+  motions = [
+    walk = travel.biped_walk,
+    alternating_flurry = blades.alternating_flurry,
+    cross_cut = blades.cross_cut,
+    cut_pivot = stance.cut_pivot
+  ];
+  use body : human.HumanBody { skeleton = rig.BipedRig; skin = kit.uniform; face_surf = kit.eyes; }
+  use blades_kit : Blades { frame = rig.BipedRig; skin = Knives; }
+}

@@ -9,6 +9,8 @@ model fencer {
   import "std/model/motion/humanoid/melee_footwork" as stance;
   import "std/model/motion/humanoid/shield" as shield;
 
+  import "std/model/motion/humanoid/lifecycle" as life;
+
   surface Arms {
     material opaque { edge_wear = 0; }
     texture metal {
@@ -70,6 +72,9 @@ model fencer {
     attack_heavy = blade.heavy_slash,
     thrust = blade.thrust,
     parry_deflect = blade.parry_deflect,
+    shield_idle = shield.shield_idle,
+    shield_guard = shield.shield_block_hold,
+    guard_break = life.biped_guard_break,
     shield_bash = shield.shield_bash,
     cut_pivot = stance.cut_pivot,
     return_pivot = stance.return_pivot,
