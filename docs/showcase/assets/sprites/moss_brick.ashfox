@@ -1,56 +1,63 @@
 ashfox 1
 sprite moss_brick {
-  export resource tint_a : material { ramp { mode = auto; base = #ab7061; preset = stone; } }
-  export resource tint_b : material { ramp { mode = auto; base = #68514a; preset = stone; } }
-  export resource tint_c : material { ramp { mode = auto; base = #84aa53; preset = organic; } }
+  import "std/sprite/palette" as ink;
 
   profile = tile;
   canvas = (128px, 128px);
   preview inspect { sheet = inspect; }
 
-  fill grout { material = tint_b; pattern voronoi { cells = 8; jitter = 0.2; edge_width = 2px; seed = 54; edge_material = tint_a; } }
-  rect block_0_0 {
-    at = (2px, 2px); size = (60px, 28px); radius = 4px;
-    material = tint_a; shade { form = round; light = top_left; contrast = 2; specular = 1; }
-  }
-  rect block_1_0 {
-    at = (66px, 2px); size = (60px, 28px); radius = 4px;
-    material = tint_a; shade { form = round; light = top_left; contrast = 2; specular = 1; }
-  }
-  rect half_1_1 {
-    at = (2px, 34px); size = (28px, 28px); radius = 4px;
-    material = tint_a; shade { form = round; light = top_left; contrast = 2; specular = 1; }
-  }
-  rect half_17_1 {
-    at = (34px, 34px); size = (28px, 28px); radius = 4px;
-    material = tint_a; shade { form = round; light = top_left; contrast = 2; specular = 1; }
-  }
-  rect block_1_1 {
-    at = (66px, 34px); size = (60px, 28px); radius = 4px;
-    material = tint_a; shade { form = round; light = top_left; contrast = 2; specular = 1; }
-  }
-  rect block_0_2 {
-    at = (2px, 66px); size = (60px, 28px); radius = 4px;
-    material = tint_a; shade { form = round; light = top_left; contrast = 2; specular = 1; }
-  }
-  rect block_1_2 {
-    at = (66px, 66px); size = (60px, 28px); radius = 4px;
-    material = tint_a; shade { form = round; light = top_left; contrast = 2; specular = 1; }
-  }
-  rect half_1_3 {
-    at = (2px, 98px); size = (28px, 28px); radius = 4px;
-    material = tint_a; shade { form = round; light = top_left; contrast = 2; specular = 1; }
-  }
-  rect half_17_3 {
-    at = (34px, 98px); size = (28px, 28px); radius = 4px;
-    material = tint_a; shade { form = round; light = top_left; contrast = 2; specular = 1; }
-  }
-  rect block_1_3 {
-    at = (66px, 98px); size = (60px, 28px); radius = 4px;
-    material = tint_a; shade { form = round; light = top_left; contrast = 2; specular = 1; }
-  }
-  pattern vein {
-    material = tint_c; alpha = 0.68;
-    pattern blotch { scale = 16px; density = 0.4; seed = 505; to_material = tint_c; }
-  }
+  fill mortar { material = ink.mud; tone = 1; outline = off; }
+  polygon brick_0_0 { points = [(4px, 1px), (39px, 1px), (41px, 3px), (41px, 24px), (35px, 30px), (3px, 30px), (1px, 28px), (1px, 4px)]; material = ink.mud; tone = 2; top = 3; shadow = 1; }
+  polygon chip_0_0 { points = [(32px, 29px), (35px, 24px), (38px, 23px), (41px, 20px), (41px, 28px)]; material = ink.mud; tone = 1; outline = off; }
+  polygon brick_0_1 { points = [(49px, 1px), (85px, 1px), (88px, 4px), (88px, 28px), (86px, 30px), (47px, 30px), (43px, 26px), (43px, 7px)]; material = ink.mud; tone = 2; top = 3; shadow = 1; }
+  polygon flake_0_1 { points = [(44px, 7px), (49px, 1px), (54px, 1px), (51px, 4px), (46px, 5px), (45px, 10px)]; material = ink.mud; tone = 3; outline = off; }
+  polygon brick_0_2 { points = [(93px, 1px), (122px, 1px), (127px, 6px), (127px, 28px), (125px, 30px), (92px, 30px), (90px, 28px), (90px, 4px)]; material = ink.plum; tone = 3; top = 4; shadow = 2; }
+  polygon flake_0_2 { points = [(91px, 4px), (93px, 1px), (98px, 1px), (95px, 4px), (93px, 5px), (92px, 7px)]; material = ink.mud; tone = 3; outline = off; }
+  polygon brick_1_0 { points = [(-15px, 33px), (21px, 33px), (26px, 38px), (26px, 60px), (24px, 62px), (-16px, 62px), (-18px, 60px), (-18px, 36px)]; material = ink.plum; tone = 3; top = 4; shadow = 2; }
+  polygon flake_1_0 { points = [(-17px, 36px), (-15px, 33px), (-10px, 33px), (-13px, 36px), (-15px, 37px), (-16px, 39px)]; material = ink.mud; tone = 3; outline = off; }
+  polygon brick_1_1 { points = [(30px, 33px), (68px, 33px), (70px, 35px), (70px, 59px), (67px, 62px), (34px, 62px), (28px, 56px), (28px, 35px)]; material = ink.mud; tone = 2; top = 3; shadow = 1; }
+  polygon flake_1_1 { points = [(29px, 35px), (30px, 33px), (35px, 33px), (32px, 36px), (31px, 37px), (30px, 38px)]; material = ink.mud; tone = 3; outline = off; }
+  polygon brick_1_2 { points = [(76px, 33px), (105px, 33px), (108px, 36px), (108px, 59px), (105px, 62px), (74px, 62px), (72px, 60px), (72px, 37px)]; material = ink.mud; tone = 2; top = 3; shadow = 1; }
+  polygon chip_1_2 { points = [(99px, 61px), (102px, 56px), (105px, 55px), (108px, 52px), (108px, 60px)]; material = ink.mud; tone = 1; outline = off; }
+  polygon brick_2_0 { points = [(7px, 65px), (35px, 65px), (38px, 68px), (38px, 91px), (35px, 94px), (5px, 94px), (3px, 92px), (3px, 69px)]; material = ink.mud; tone = 2; top = 3; shadow = 1; }
+  polygon flake_2_0 { points = [(4px, 69px), (7px, 65px), (12px, 65px), (9px, 68px), (6px, 69px), (5px, 72px)]; material = ink.mud; tone = 3; outline = off; }
+  polygon brick_2_1 { points = [(43px, 65px), (81px, 65px), (83px, 67px), (83px, 88px), (77px, 94px), (42px, 94px), (40px, 92px), (40px, 68px)]; material = ink.plum; tone = 3; top = 4; shadow = 2; }
+  polygon chip_2_1 { points = [(74px, 93px), (77px, 88px), (80px, 87px), (83px, 84px), (83px, 92px)]; material = ink.mud; tone = 1; outline = off; }
+  polygon brick_2_2 { points = [(91px, 65px), (126px, 65px), (129px, 68px), (129px, 92px), (127px, 94px), (89px, 94px), (85px, 90px), (85px, 71px)]; material = ink.plum; tone = 3; top = 4; shadow = 2; }
+  polygon flake_2_2 { points = [(86px, 71px), (91px, 65px), (96px, 65px), (93px, 68px), (88px, 69px), (87px, 74px)]; material = ink.mud; tone = 3; outline = off; }
+  polygon brick_3_0 { points = [(-17px, 97px), (14px, 97px), (17px, 100px), (17px, 124px), (15px, 126px), (-19px, 126px), (-23px, 122px), (-23px, 103px)]; material = ink.mud; tone = 2; top = 3; shadow = 1; }
+  polygon chip_3_0 { points = [(8px, 125px), (11px, 120px), (14px, 119px), (17px, 116px), (17px, 124px)]; material = ink.mud; tone = 1; outline = off; }
+  polygon brick_3_1 { points = [(22px, 97px), (60px, 97px), (65px, 102px), (65px, 124px), (63px, 126px), (21px, 126px), (19px, 124px), (19px, 100px)]; material = ink.plum; tone = 3; top = 4; shadow = 2; }
+  polygon flake_3_1 { points = [(20px, 100px), (22px, 97px), (27px, 97px), (24px, 100px), (22px, 101px), (21px, 103px)]; material = ink.mud; tone = 3; outline = off; }
+  polygon brick_3_2 { points = [(69px, 97px), (101px, 97px), (103px, 99px), (103px, 123px), (100px, 126px), (73px, 126px), (67px, 120px), (67px, 99px)]; material = ink.mud; tone = 2; top = 3; shadow = 1; }
+  polygon flake_3_2 { points = [(68px, 99px), (69px, 97px), (74px, 97px), (71px, 100px), (70px, 101px), (69px, 102px)]; material = ink.mud; tone = 3; outline = off; }
+  polygon west { points = [(24px, -1px), (28px, -1px), (28px, -3px), (35px, -3px), (35px, -2px), (40px, -2px), (40px, -5px), (46px, -5px), (46px, -6px), (50px, -6px), (50px, -4px), (56px, -4px), (56px, -2px), (60px, -2px), (60px, 2px), (56px, 2px), (56px, 2px), (50px, 2px), (50px, 5px), (46px, 5px), (46px, 10px), (40px, 10px), (40px, 6px), (35px, 6px), (35px, 6px), (28px, 6px), (28px, 3px), (24px, 3px)]; material = ink.leaf; tone = 2; top = 3; shadow = 1; outline = off; }
+  polygon ivy { points = [(40px, 5px), (42px, 5px), (42px, 7px), (45px, 7px), (45px, 4px), (49px, 4px), (49px, 2px), (53px, 2px), (53px, 11px), (49px, 11px), (49px, 15px), (45px, 15px), (45px, 18px), (42px, 18px), (42px, 12px), (40px, 12px)]; material = ink.leaf; tone = 2; top = 3; shadow = 1; outline = off; }
+  polygon ledge { points = [(81px, -2px), (84px, -2px), (84px, -3px), (89px, -3px), (89px, -3px), (97px, -3px), (97px, -2px), (101px, -2px), (101px, 1px), (97px, 1px), (97px, 1px), (89px, 1px), (89px, 4px), (84px, 4px), (84px, 3px), (81px, 3px)]; material = ink.leaf; tone = 2; top = 3; shadow = 1; outline = off; }
+  polygon corner { points = [(-5px, 31px), (-1px, 31px), (-1px, 30px), (4px, 30px), (4px, 31px), (13px, 31px), (13px, 30px), (19px, 30px), (19px, 29px), (24px, 29px), (24px, 29px), (29px, 29px), (29px, 26px), (33px, 26px), (33px, 28px), (36px, 28px), (36px, 37px), (33px, 37px), (33px, 43px), (29px, 43px), (29px, 41px), (24px, 41px), (24px, 37px), (19px, 37px), (19px, 39px), (13px, 39px), (13px, 35px), (4px, 35px), (4px, 36px), (-1px, 36px), (-1px, 34px), (-5px, 34px)]; material = ink.leaf; tone = 2; top = 3; shadow = 1; outline = off; }
+  polygon trailing { points = [(21px, 38px), (24px, 38px), (24px, 39px), (27px, 39px), (27px, 39px), (31px, 39px), (31px, 43px), (27px, 43px), (27px, 50px), (24px, 50px), (24px, 46px), (21px, 46px)]; material = ink.leaf; tone = 2; top = 3; shadow = 1; outline = off; }
+  polygon bed { points = [(62px, 29px), (67px, 29px), (67px, 27px), (71px, 27px), (71px, 23px), (77px, 23px), (77px, 26px), (81px, 26px), (81px, 29px), (89px, 29px), (89px, 31px), (92px, 31px), (92px, 30px), (96px, 30px), (96px, 34px), (92px, 34px), (92px, 36px), (89px, 36px), (89px, 37px), (81px, 37px), (81px, 39px), (77px, 39px), (77px, 38px), (71px, 38px), (71px, 35px), (67px, 35px), (67px, 34px), (62px, 34px)]; material = ink.leaf; tone = 2; top = 3; shadow = 1; outline = off; }
+  polygon wall { points = [(85px, 15px), (88px, 15px), (88px, 9px), (92px, 9px), (92px, 12px), (96px, 12px), (96px, 20px), (92px, 20px), (92px, 22px), (88px, 22px), (88px, 24px), (85px, 24px)]; material = ink.leaf; tone = 2; top = 3; shadow = 1; outline = off; }
+  polygon tuft { points = [(99px, 30px), (102px, 30px), (102px, 28px), (107px, 28px), (107px, 30px), (111px, 30px), (111px, 34px), (107px, 34px), (107px, 37px), (102px, 37px), (102px, 36px), (99px, 36px)]; material = ink.leaf; tone = 2; top = 3; shadow = 1; outline = off; }
+  polygon edge { points = [(-6px, 61px), (-3px, 61px), (-3px, 60px), (1px, 60px), (1px, 56px), (7px, 56px), (7px, 61px), (14px, 61px), (14px, 63px), (18px, 63px), (18px, 66px), (14px, 66px), (14px, 68px), (7px, 68px), (7px, 68px), (1px, 68px), (1px, 70px), (-3px, 70px), (-3px, 68px), (-6px, 68px)]; material = ink.leaf; tone = 2; top = 3; shadow = 1; outline = off; }
+  polygon trail { points = [(34px, 62px), (39px, 62px), (39px, 61px), (43px, 61px), (43px, 59px), (46px, 59px), (46px, 61px), (50px, 61px), (50px, 62px), (57px, 62px), (57px, 62px), (61px, 62px), (61px, 62px), (67px, 62px), (67px, 65px), (61px, 65px), (61px, 68px), (57px, 68px), (57px, 67px), (50px, 67px), (50px, 70px), (46px, 70px), (46px, 73px), (43px, 73px), (43px, 70px), (39px, 70px), (39px, 67px), (34px, 67px)]; material = ink.leaf; tone = 2; top = 3; shadow = 1; outline = off; }
+  polygon mound { points = [(78px, 60px), (83px, 60px), (83px, 58px), (89px, 58px), (89px, 61px), (97px, 61px), (97px, 63px), (100px, 63px), (100px, 69px), (97px, 69px), (97px, 71px), (89px, 71px), (89px, 71px), (83px, 71px), (83px, 67px), (78px, 67px)]; material = ink.leaf; tone = 2; top = 3; shadow = 1; outline = off; }
+  polygon joint { points = [(80px, 71px), (83px, 71px), (83px, 69px), (87px, 69px), (87px, 70px), (93px, 70px), (93px, 76px), (87px, 76px), (87px, 79px), (83px, 79px), (83px, 81px), (80px, 81px)]; material = ink.leaf; tone = 2; top = 3; shadow = 1; outline = off; }
+  polygon sprig { points = [(114px, 63px), (118px, 63px), (118px, 61px), (121px, 61px), (121px, 70px), (118px, 70px), (118px, 69px), (114px, 69px)]; material = ink.leaf; tone = 2; top = 3; shadow = 1; outline = off; }
+  polygon base { points = [(9px, 95px), (15px, 95px), (15px, 90px), (19px, 90px), (19px, 87px), (26px, 87px), (26px, 91px), (31px, 91px), (31px, 94px), (36px, 94px), (36px, 95px), (40px, 95px), (40px, 97px), (36px, 97px), (36px, 100px), (31px, 100px), (31px, 102px), (26px, 102px), (26px, 99px), (19px, 99px), (19px, 100px), (15px, 100px), (15px, 99px), (9px, 99px)]; material = ink.leaf; tone = 2; top = 3; shadow = 1; outline = off; }
+  polygon tufts { points = [(54px, 94px), (58px, 94px), (58px, 92px), (64px, 92px), (64px, 94px), (69px, 94px), (69px, 92px), (73px, 92px), (73px, 94px), (79px, 94px), (79px, 95px), (84px, 95px), (84px, 95px), (93px, 95px), (93px, 98px), (84px, 98px), (84px, 101px), (79px, 101px), (79px, 103px), (73px, 103px), (73px, 108px), (69px, 108px), (69px, 105px), (64px, 105px), (64px, 100px), (58px, 100px), (58px, 99px), (54px, 99px)]; material = ink.leaf; tone = 2; top = 3; shadow = 1; outline = off; }
+  polygon tail { points = [(60px, 105px), (63px, 105px), (63px, 107px), (66px, 107px), (66px, 105px), (71px, 105px), (71px, 110px), (66px, 110px), (66px, 116px), (63px, 116px), (63px, 112px), (60px, 112px)]; material = ink.leaf; tone = 2; top = 3; shadow = 1; outline = off; }
+  polygon lip { points = [(96px, 94px), (101px, 94px), (101px, 93px), (106px, 93px), (106px, 91px), (114px, 91px), (114px, 92px), (119px, 92px), (119px, 95px), (123px, 95px), (123px, 99px), (119px, 99px), (119px, 102px), (114px, 102px), (114px, 99px), (106px, 99px), (106px, 100px), (101px, 100px), (101px, 98px), (96px, 98px)]; material = ink.leaf; tone = 2; top = 3; shadow = 1; outline = off; }
+  rect light_0 { at = (32px, 1px); size = (6px, 2px); material = ink.leaf; tone = 3; outline = off; }
+  rect light_1 { at = (43px, 5px); size = (4px, 2px); material = ink.leaf; tone = 3; outline = off; }
+  rect light_2 { at = (10px, 33px); size = (4px, 2px); material = ink.leaf; tone = 3; outline = off; }
+  rect light_3 { at = (21px, 31px); size = (6px, 2px); material = ink.leaf; tone = 3; outline = off; }
+  rect light_4 { at = (72px, 30px); size = (6px, 2px); material = ink.leaf; tone = 3; outline = off; }
+  rect light_5 { at = (88px, 16px); size = (3px, 2px); material = ink.leaf; tone = 3; outline = off; }
+  rect light_6 { at = (2px, 62px); size = (3px, 2px); material = ink.leaf; tone = 3; outline = off; }
+  rect light_7 { at = (40px, 65px); size = (5px, 2px); material = ink.leaf; tone = 3; outline = off; }
+  rect light_8 { at = (82px, 66px); size = (6px, 2px); material = ink.leaf; tone = 3; outline = off; }
+  rect light_9 { at = (17px, 93px); size = (5px, 2px); material = ink.leaf; tone = 3; outline = off; }
+  rect light_10 { at = (65px, 99px); size = (4px, 2px); material = ink.leaf; tone = 3; outline = off; }
+  rect light_11 { at = (109px, 95px); size = (6px, 2px); material = ink.leaf; tone = 3; outline = off; }
 }

@@ -1,85 +1,28 @@
 ashfox 1
 sprite enamel_meter {
-  import "std/sprite/finish" as finishes;
-  export resource tint_a : material { ramp { mode = auto; base = #2d3947; preset = metal; } }
-  export resource tint_b : material { ramp { mode = auto; base = #3a8a86; preset = cool; } }
-  export resource tint_c : material { ramp { mode = auto; base = #e2d8be; preset = warm; } }
-  export resource tint_d : material { ramp { mode = auto; base = #c9933e; preset = metal; } }
-  export resource tint_e : material { ramp { mode = auto; base = #c44b38; preset = warm; } }
+  import "std/sprite/palette" as ink;
+  import "std/sprite/finish" as fx;
 
   profile = icon;
   canvas = (128px, 128px);
   preview inspect { sheet = inspect; }
 
-  rect body {
-    at = (10px, 22px); size = (108px, 86px); radius = 20px;
-    material = tint_b; shade { form = round; finish = finishes.emboss; bevel_width = 7px; light = top_left; contrast = 2; specular = 1; }
-    grain soft { amount = 1; seed = 7; }
-  }
-  rect inset {
-    at = (18px, 30px); size = (92px, 64px); radius = 14px;
-    material = tint_a; shade { form = round; finish = finishes.emboss; bevel_width = 3px; light = top_left; contrast = 1; specular = 0; }
-  }
-  rect face {
-    at = (22px, 34px); size = (84px, 56px); radius = 12px;
-    material = tint_c; shade { form = flat; }
-    grain soft { amount = 1; seed = 13; }
-  }
-  capsule marker_0 {
-    from = (36.5px, 68.02px); to = (29.16px, 64.82px); radius = 2px;
-    material = tint_a; shade { form = flat; }
-  }
-  capsule marker_1 {
-    from = (41.08px, 60.66px); to = (34.96px, 55.5px); radius = 2px;
-    material = tint_a; shade { form = flat; }
-  }
-  capsule marker_2 {
-    from = (47.56px, 54.9px); to = (43.18px, 48.22px); radius = 2px;
-    material = tint_a; shade { form = flat; }
-  }
-  capsule marker_3 {
-    from = (55.42px, 51.26px); to = (53.14px, 43.58px); radius = 2px;
-    material = tint_a; shade { form = flat; }
-  }
-  capsule marker_4 {
-    from = (64px, 50px); to = (64px, 42px); radius = 2px;
-    material = tint_a; shade { form = flat; }
-  }
-  capsule marker_5 {
-    from = (72.58px, 51.26px); to = (74.86px, 43.58px); radius = 2px;
-    material = tint_a; shade { form = flat; }
-  }
-  capsule marker_6 {
-    from = (80.44px, 54.9px); to = (84.82px, 48.22px); radius = 2px;
-    material = tint_e; shade { form = flat; }
-  }
-  capsule marker_7 {
-    from = (86.92px, 60.66px); to = (93.04px, 55.5px); radius = 2px;
-    material = tint_e; shade { form = flat; }
-  }
-  capsule marker_8 {
-    from = (91.5px, 68.02px); to = (98.84px, 64.82px); radius = 2px;
-    material = tint_e; shade { form = flat; }
-  }
-  polygon pointer {
-    points = [(58px, 78px), (90px, 44px), (70px, 82px)];
-    material = tint_e; shade { form = flat; }
-  }
-  ellipse hub {
-    at = (64px, 80px); rx = 10px; ry = 10px;
-    material = tint_a; shade { form = round; light = top_left; contrast = 2; specular = 1; }
-  }
-  rect lamp_0 {
-    at = (46px, 98px); size = (8px, 4px); radius = 2px;
-    material = tint_d; shade { form = round; light = top_left; contrast = 2; specular = 0; }
-  }
-  rect lamp_1 {
-    at = (60px, 98px); size = (8px, 4px); radius = 2px;
-    material = tint_d; shade { form = round; light = top_left; contrast = 2; specular = 0; }
-  }
-  rect lamp_2 {
-    at = (74px, 98px); size = (8px, 4px); radius = 2px;
-    material = tint_d; shade { form = round; light = top_left; contrast = 2; specular = 0; }
-  }
-  outline edge { mode = sel_out; strength = 2; inner_rim = false; }
+  polygon case { points = [(24px, 22px), (104px, 22px), (118px, 36px), (118px, 94px), (104px, 108px), (24px, 108px), (10px, 94px), (10px, 36px)]; material = ink.teal; tone = 2; finish = fx.metal; }
+  fill lip { clip_to = case; inset = 4px; material = ink.teal; tone = 3; top = 4; shadow = 2; outline = off; }
+  polygon gasket { points = [(27px, 30px), (101px, 30px), (110px, 39px), (110px, 85px), (101px, 94px), (27px, 94px), (18px, 85px), (18px, 39px)]; material = ink.steel; tone = 1; finish = fx.cloth; }
+  fill face { clip_to = gasket; inset = 4px; material = ink.linen; tone = 4; outline = off; }
+  rect tick_0 { at = (30px, 62px); size = (4px, 7px); material = ink.steel; tone = 1; outline = off; }
+  rect tick_1 { at = (35px, 53px); size = (4px, 7px); material = ink.steel; tone = 1; outline = off; }
+  rect tick_2 { at = (43px, 47px); size = (4px, 7px); material = ink.steel; tone = 1; outline = off; }
+  rect tick_3 { at = (52px, 42px); size = (4px, 7px); material = ink.steel; tone = 1; outline = off; }
+  rect tick_4 { at = (62px, 41px); size = (4px, 7px); material = ink.steel; tone = 1; outline = off; }
+  rect tick_5 { at = (72px, 42px); size = (4px, 7px); material = ink.steel; tone = 1; outline = off; }
+  rect tick_6 { at = (81px, 47px); size = (4px, 7px); material = ink.rose; tone = 2; outline = off; }
+  rect tick_7 { at = (89px, 53px); size = (4px, 7px); material = ink.rose; tone = 2; outline = off; }
+  rect tick_8 { at = (94px, 62px); size = (4px, 7px); material = ink.rose; tone = 2; outline = off; }
+  polygon pointer { points = [(60px, 76px), (87px, 46px), (68px, 82px)]; material = ink.rose; tone = 2; finish = fx.cloth; }
+  disc hub { at = (57px, 71px); size = (14px, 14px); material = ink.brass; tone = 2; finish = fx.metal; }
+  rect lamp_0 { at = (40px, 97px); size = (12px, 5px); material = ink.rose; tone = 2; finish = fx.metal; }
+  rect lamp_1 { at = (58px, 97px); size = (12px, 5px); material = ink.brass; tone = 2; finish = fx.metal; }
+  rect lamp_2 { at = (76px, 97px); size = (12px, 5px); material = ink.teal; tone = 2; finish = fx.metal; }
 }

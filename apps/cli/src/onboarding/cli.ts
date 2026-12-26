@@ -7,7 +7,7 @@ import {
   ASHFOX_WORKSPACE_VERSION,
   SDK_TARGETS,
   SPRITE_PROFILES,
-  SPRITE_SIZES,
+  SPRITE_CANVAS_MAX,
 } from '@ashfox/engine-core';
 import { CLI_VERBS, commandList, formatVerbHelp, isCliVerb, usageSummary } from '../commands/usage';
 import { DEFAULT_VIEW } from '@ashfox/render-core/observation/contract';
@@ -163,7 +163,7 @@ const doctorPayload = (capture: boolean, chrome: string | null) => ({
   },
   sprite: {
     profiles: [...SPRITE_PROFILES],
-    sizes: [...SPRITE_SIZES],
+    sizes: Array.from({ length: SPRITE_CANVAS_MAX }, (_, index) => index + 1),
     features: [
       'oklch-ramps',
       'shapes',

@@ -11,7 +11,6 @@ import {
   modelPerformanceKind,
   rasterizeTexture,
   structurePerformanceKind,
-  type SpriteProduct,
 } from '@ashfox/engine-core';
 import type { Prepared } from './contract';
 
@@ -57,23 +56,6 @@ const inspectModelPerformance = async (asset: Prepared) => {
     throw new BuildFailure('observe.export', 'GLB export produced no model binary', 1);
   }
   return evaluateGlbPerformance(glb.data, modelPerformanceKind(asset.product.model.profile));
-};
-
-// Store each distinct ownership record once, in first-pixel order.
-const indexEvidence = (pixels: SpriteProduct['evidence']) => {
-  const indices = new Map<string, number>();
-  const evidenceRecords: NonNullable<(typeof pixels)[number]>[] = [];
-  const evidence = pixels.map((pixel) => {
-    if (pixel === null) return null;
-    const key = JSON.stringify(pixel);
-    const existing = indices.get(key);
-    if (existing !== undefined) return existing;
-    const index = evidenceRecords.length;
-    indices.set(key, index);
-    evidenceRecords.push(pixel);
-    return index;
-  });
-  return { evidence, evidenceRecords };
 };
 
 export const inspect = async (asset: Prepared): Promise<unknown> => {
@@ -163,7 +145,7 @@ export const inspect = async (asset: Prepared): Promise<unknown> => {
     return {
       ...base,
       receipt: asset.sprite.receipt,
-      ...indexEvidence(asset.sprite.evidence),
+
       audit: asset.sprite.audit,
     };
   }

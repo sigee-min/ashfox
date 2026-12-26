@@ -49,7 +49,7 @@ export const normalizeShapeBlock = (
   return { kind, ...body };
 };
 
-export const SHAPE_KINDS: ReadonlySet<string> = new Set(Object.keys(SHAPE_KEYS_BY_KIND));
+const SHAPE_KINDS: ReadonlySet<string> = new Set(Object.keys(SHAPE_KEYS_BY_KIND));
 
 // Chart paths use the same quadratic/cubic Bézier evaluator as sprite strokes.
 export const MASK_KINDS: ReadonlySet<string> = new Set([

@@ -119,12 +119,6 @@ export const readNum = (
   return value as number;
 };
 
-export const readBool = (file: string, value: unknown, pointer: string): boolean => {
-  if (!readLiteral({ kind: 'bool' }, literalExpression(value)).value)
-    return failSprite(file, pointer, 'boolean', value);
-  return value as boolean;
-};
-
 export const spriteEnum = <T extends string>(
   file: string,
   value: unknown,

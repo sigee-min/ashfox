@@ -1,110 +1,38 @@
 ashfox 1
 sprite wayfinder_dial {
-  import "std/sprite/finish" as finishes;
-  export resource tint_a : material { ramp { mode = auto; base = #263242; preset = cool; } }
-  export resource tint_b : material { ramp { mode = auto; base = #c99642; preset = metal; } }
-  export resource tint_c : material { ramp { mode = auto; base = #2c6e72; preset = cool; } }
-  export resource tint_d : material { ramp { mode = auto; base = #dfd3b4; preset = warm; } }
-  export resource tint_e : material { ramp { mode = auto; base = #c74f3b; preset = warm; } }
-  export resource tint_f : material { ramp { mode = auto; base = #7e96a3; preset = metal; } }
+  import "std/sprite/palette" as ink;
+  import "std/sprite/finish" as fx;
 
   profile = icon;
   canvas = (128px, 128px);
   preview inspect { sheet = inspect; }
 
-  ellipse rim {
-    at = (64px, 64px); rx = 56px; ry = 56px;
-    material = tint_b; shade { form = round; finish = finishes.gold; bevel_width = 7px; light = top_left; contrast = 2; specular = 1; }
-    grain soft { amount = 1; seed = 11; }
-  }
-  ellipse dial {
-    at = (64px, 64px); rx = 48px; ry = 48px;
-    material = tint_a; shade { form = flat; }
-    grain soft { amount = 1; seed = 17; }
-  }
-  ellipse lagoon {
-    at = (64px, 64px); rx = 32px; ry = 32px;
-    material = tint_c; shade { form = round; finish = finishes.glass; light = top_left; contrast = 2; specular = 1; }
-  }
-  capsule hour_0 {
-    from = (98px, 64px); to = (108px, 64px); radius = 2px;
-    material = tint_d; shade { form = flat; }
-  }
-  capsule hour_1 {
-    from = (100.96px, 79.3px); to = (104.66px, 80.84px); radius = 2px;
-    material = tint_d; shade { form = flat; }
-  }
-  capsule hour_2 {
-    from = (92.28px, 92.28px); to = (95.12px, 95.12px); radius = 2px;
-    material = tint_d; shade { form = flat; }
-  }
-  capsule hour_3 {
-    from = (79.3px, 100.96px); to = (80.84px, 104.66px); radius = 2px;
-    material = tint_d; shade { form = flat; }
-  }
-  capsule hour_4 {
-    from = (64px, 98px); to = (64px, 108px); radius = 2px;
-    material = tint_d; shade { form = flat; }
-  }
-  capsule hour_5 {
-    from = (48.7px, 100.96px); to = (47.16px, 104.66px); radius = 2px;
-    material = tint_d; shade { form = flat; }
-  }
-  capsule hour_6 {
-    from = (35.72px, 92.28px); to = (32.88px, 95.12px); radius = 2px;
-    material = tint_d; shade { form = flat; }
-  }
-  capsule hour_7 {
-    from = (27.04px, 79.3px); to = (23.34px, 80.84px); radius = 2px;
-    material = tint_d; shade { form = flat; }
-  }
-  capsule hour_8 {
-    from = (30px, 64px); to = (20px, 64px); radius = 2px;
-    material = tint_d; shade { form = flat; }
-  }
-  capsule hour_9 {
-    from = (27.04px, 48.7px); to = (23.34px, 47.16px); radius = 2px;
-    material = tint_d; shade { form = flat; }
-  }
-  capsule hour_10 {
-    from = (35.72px, 35.72px); to = (32.88px, 32.88px); radius = 2px;
-    material = tint_d; shade { form = flat; }
-  }
-  capsule hour_11 {
-    from = (48.7px, 27.04px); to = (47.16px, 23.34px); radius = 2px;
-    material = tint_d; shade { form = flat; }
-  }
-  capsule hour_12 {
-    from = (64px, 30px); to = (64px, 20px); radius = 2px;
-    material = tint_d; shade { form = flat; }
-  }
-  capsule hour_13 {
-    from = (79.3px, 27.04px); to = (80.84px, 23.34px); radius = 2px;
-    material = tint_d; shade { form = flat; }
-  }
-  capsule hour_14 {
-    from = (92.28px, 35.72px); to = (95.12px, 32.88px); radius = 2px;
-    material = tint_d; shade { form = flat; }
-  }
-  capsule hour_15 {
-    from = (100.96px, 48.7px); to = (104.66px, 47.16px); radius = 2px;
-    material = tint_d; shade { form = flat; }
-  }
-  polygon south {
-    points = [(38px, 102px), (52px, 56px), (76px, 72px)];
-    material = tint_f; shade { form = flat; }
-  }
-  polygon north {
-    points = [(90px, 26px), (52px, 56px), (76px, 72px)];
-    material = tint_e; shade { form = flat; }
-  }
-  polygon light {
-    points = [(90px, 26px), (64px, 64px), (52px, 56px)];
-    material = tint_d; shade { form = flat; }
-  }
-  ellipse pivot {
-    at = (64px, 64px); rx = 8px; ry = 8px;
-    material = tint_b; shade { form = round; finish = finishes.gold; bevel_width = 3px; light = top_left; contrast = 2; specular = 1; }
-  }
-  outline edge { mode = sel_out; strength = 2; inner_rim = false; }
+  disc bezel { at = (8px, 8px); size = (112px, 112px); material = ink.brass; tone = 1; }
+  polygon rim_light { points = [(0px, 0px), (128px, 0px), (0px, 128px)]; material = ink.brass; tone = 4; clip_to = bezel; outline = off; }
+  disc rim { at = (11px, 11px); size = (106px, 106px); material = ink.brass; tone = 2; outline = off; }
+  polygon rim_face { points = [(0px, 0px), (128px, 0px), (0px, 128px)]; material = ink.brass; tone = 3; clip_to = rim; outline = off; }
+  disc gasket { at = (15px, 15px); size = (98px, 98px); material = ink.steel; tone = 1; outline = off; }
+  disc dial { at = (19px, 19px); size = (90px, 90px); material = ink.teal; tone = 1; outline = off; }
+  disc face { at = (32px, 32px); size = (64px, 64px); material = ink.teal; tone = 2; outline = off; }
+  polygon tick_0 { points = [(105px, 62px), (105px, 66px), (96px, 66px), (96px, 62px)]; material = ink.linen; tone = 4; outline = off; }
+  polygon tick_1 { points = [(103px, 78px), (101px, 82px), (96px, 80px), (98px, 76px)]; material = ink.linen; tone = 4; outline = off; }
+  polygon tick_2 { points = [(94px, 92px), (92px, 94px), (88px, 91px), (91px, 88px)]; material = ink.linen; tone = 4; outline = off; }
+  polygon tick_3 { points = [(82px, 101px), (78px, 103px), (76px, 98px), (80px, 96px)]; material = ink.linen; tone = 4; outline = off; }
+  polygon tick_4 { points = [(66px, 105px), (62px, 105px), (62px, 96px), (66px, 96px)]; material = ink.linen; tone = 4; outline = off; }
+  polygon tick_5 { points = [(50px, 103px), (46px, 101px), (48px, 96px), (52px, 98px)]; material = ink.linen; tone = 4; outline = off; }
+  polygon tick_6 { points = [(36px, 94px), (34px, 92px), (37px, 88px), (40px, 91px)]; material = ink.linen; tone = 4; outline = off; }
+  polygon tick_7 { points = [(27px, 82px), (25px, 78px), (30px, 76px), (32px, 80px)]; material = ink.linen; tone = 4; outline = off; }
+  polygon tick_8 { points = [(23px, 66px), (23px, 62px), (32px, 62px), (32px, 66px)]; material = ink.linen; tone = 4; outline = off; }
+  polygon tick_9 { points = [(25px, 50px), (27px, 46px), (32px, 48px), (30px, 52px)]; material = ink.linen; tone = 4; outline = off; }
+  polygon tick_10 { points = [(34px, 36px), (36px, 34px), (40px, 37px), (37px, 40px)]; material = ink.linen; tone = 4; outline = off; }
+  polygon tick_11 { points = [(46px, 27px), (50px, 25px), (52px, 30px), (48px, 32px)]; material = ink.linen; tone = 4; outline = off; }
+  polygon tick_12 { points = [(62px, 23px), (66px, 23px), (66px, 32px), (62px, 32px)]; material = ink.linen; tone = 4; outline = off; }
+  polygon tick_13 { points = [(78px, 25px), (82px, 27px), (80px, 32px), (76px, 30px)]; material = ink.linen; tone = 4; outline = off; }
+  polygon tick_14 { points = [(92px, 34px), (94px, 36px), (91px, 40px), (88px, 37px)]; material = ink.linen; tone = 4; outline = off; }
+  polygon tick_15 { points = [(101px, 46px), (103px, 50px), (98px, 52px), (96px, 48px)]; material = ink.linen; tone = 4; outline = off; }
+  polygon south { points = [(38px, 102px), (52px, 56px), (76px, 72px)]; material = ink.steel; tone = 3; finish = fx.cloth; }
+  polygon north { points = [(90px, 26px), (52px, 56px), (76px, 72px)]; material = ink.rose; tone = 2; finish = fx.cloth; }
+  polygon facet { points = [(90px, 26px), (64px, 64px), (52px, 56px)]; material = ink.rose; tone = 4; outline = off; }
+  polygon shadow { points = [(38px, 102px), (64px, 64px), (76px, 72px)]; material = ink.steel; tone = 2; outline = off; }
+  disc pivot { at = (56px, 56px); size = (16px, 16px); material = ink.brass; tone = 3; finish = fx.metal; }
 }

@@ -15,10 +15,9 @@ const VALID_SPRITE = [
   'sprite dot {',
   '  profile = item;',
   '  canvas = (128px, 128px);',
-  '  export resource gold : material { ramp { mode = auto; base = #e2ac48; preset = warm; } }',
-  '  capsule gem { from = (40px, 64px); to = (88px, 64px); radius = 16px; material = gold; shade { form = round; light = top_left; contrast = 2; } }',
-  '  star sparkle { at = (56px, 52px); outer_r = 8px; inner_r = 2.5px; points = 4; material = gold; shade { form = flat; } }',
-  '  outline edge { mode = sel_out; strength = 2; inner_rim = true; }',
+  '  export resource gold : material { ramp = [#29172d,#844132,#e2ac48,#fff3ac]; }',
+  '  rect gem { at = (40px,48px); size = (48px,32px); material = gold; tone = 2; top = 3; shadow = 1; }',
+  '  dot sparkle { at = (56px,52px); material = gold; tone = 3; outline = off; intent = highlight; }',
   '}',
 ].join('\n');
 

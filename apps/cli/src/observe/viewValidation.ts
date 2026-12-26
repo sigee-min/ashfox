@@ -28,7 +28,7 @@ const MODEL_ONLY_VIEW_KEYS = [
 ] as const;
 const VFX_WORLD_VIEW_KEYS = new Set(['camera', 'azimuth', 'elevation', 'zoom', 'time']);
 const WORLD_SUPPORTED_BACKGROUNDS = new Set(['environment', 'transparent']);
-const SPRITE_STAGES = new Set<ViewOptions['stage']>(['final', 'silhouette', 'shade', 'grain']);
+
 const WORLD_STAGES = new Set<ViewOptions['stage']>(WORLD_TIME_STAGES);
 
 export const indexPreviews = ({ previews }: Prepared['declarations']): PreviewIndex => {
@@ -113,14 +113,8 @@ export const resolveValidatedPreviewView = (
   if (kind === 'world') assertWorldRenderOptions(v);
   if (kind !== 'model' && hasEquipment)
     throw new BuildFailure('observe.option', 'equipment requires a model source', 2);
-  if (kind === 'sprite' && !SPRITE_STAGES.has(v.stage))
-    throw new BuildFailure(
-      'observe.option',
-      `sprite preview does not support stage = "${v.stage}"`,
-      2,
-    );
-  if (kind !== 'sprite' && kind !== 'world' && v.stage !== 'final')
-    throw new BuildFailure('observe.option', 'stage requires a sprite or world source', 2);
+  if (kind !== 'world' && v.stage !== 'final')
+    throw new BuildFailure('observe.option', 'time stages require a world source', 2);
   if (kind !== 'world' && (v.position !== undefined || v.target !== undefined))
     throw new BuildFailure('observe.option', 'position and target require a world source', 2);
   assertWorldWeatherOptions(kind, v);

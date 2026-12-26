@@ -1,72 +1,45 @@
 # 스프라이트 문법 레퍼런스
 
-네이티브 스프라이트는 4×4 슈퍼샘플링 해석적 SDF와 OKLCH 재질 셰이더로 `64×64`, `128×128`, 또는 `256×256` 결정적 정사각형 PNG(기본 `128×128`)를 생성합니다. 지원 프로필은 `item`, `tile`, `icon`, `ui_9slice`, `crosshair`, `hud_bar`, `decal`입니다. CPU 오딧, `preview inspect`, 빌드 명령은 [스프라이트 제작](../guides/sprites.md)을 참고하세요.
+이름이 있는 면을 선언 순서대로 그려 PNG를 만듭니다. 각 셀은 램프에 지정한 색 하나를 그대로 사용합니다. 투명 인덱스가 따로 있어 검정도 불투명하게 그릴 수 있습니다. 검사와 출력 방법은 [아이템 스프라이트와 타일 만들기](../guides/sprites.md)를 참고하세요.
 
-## 루트와 리터럴 문법
+## 캔버스와 프로필
 
-`ashfox 1` 다음에 `sprite name { … }`를 씁니다. 루트 필수 속성은 `profile`, `canvas`이며 레이어는 원본 순서대로 이름 있는 선언입니다. `ui_9slice` 프로필은 `slice = (left, right, top, bottom);`(`px` 단위, 다른 프로필은 거부)가 필수이며, `{ nineSlice: { left, right, top, bottom } }` 메타데이터를 담은 `<target>.sprite.json`을 함께 출력합니다. `alpha`(`0..1`), 도형 `feather`(`px`), `clip_to` + `inset`은 내부 클리핑과 부드러운 알파 합성을 지원합니다.
+`ashfox 1` 다음에 `sprite` 블록을 선언합니다. `profile`은 `item`, `icon`, `tile`, `ui_9slice`, `crosshair`, `hud_bar`, `decal` 중 하나입니다. `canvas`의 가로와 세로는 각각 1~256의 정수입니다. 기본값은 128×128입니다. 왼쪽 위가 원점이며 오른쪽으로 X, 아래로 Y가 증가합니다.
 
-| 형태        | 예제                                                      |
-| ----------- | --------------------------------------------------------- |
-| 대입        | `canvas = (128px, 128px);`                                |
-| 중첩 레코드 | `shade { form = round; light = top_left; contrast = 2; }` |
-| 목록        | `points = [(32px, 44px), (64px, 88px), (104px, 38px)];`   |
-| 빈 목록     | `axis = [];`                                              |
-| 참조        | `material = shared.steel;`                                |
-
-좌표(`canvas`, `at`, `size`, `axis`, 도형 점·위치·반지름·두께)에는 부동소수점 `px` 값을 쓸 수 있습니다. `contrast`, `specular`, `amount`, `density`, `jitter`, `seed` 등 단위 없는 수치에는 `px`를 쓰지 않으며 백분율(`%`)은 비율 필드에 허용됩니다.
-
-## 레이어 선언
-
-레이어 ID는 고유(`[a-z][a-z0-9_]{0,47}`)하며 선언 순서대로 합성됩니다.
-
-| 레이어                                                                                                 | 필드                                                                                                                                                | 의미                                                                                                  |
-| ------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------- |
-| `fill name`                                                                                            | `material`, `pattern`, 선택 `grain`, `alpha`                                                                                                        | 전체 캔버스를 심리스 래핑 패턴으로 채움 (`tile` 용도)                                                 |
-| `rect`/`ellipse`/`circle`/`capsule`/`polygon`/`line`/`blade`/`arc`/`ring`/`star`/`bezier`/`patch name` | 도형 필드(`radius`, `from`/`to`, `rx`/`ry`), `material`, `shade`, 선택 `grain`, `mirror`, `pattern`, `clip`, `clip_to`, `inset`, `feather`, `alpha` | 4×4 슈퍼샘플링 해석적 SDF 도형을 직접 선언해 래스터화                                                 |
-| `part name`                                                                                            | `mask`, `material`, `at`, `shade`, 선택 `grain`, `mirror`, `pattern`, `clip_to`, `inset`, `alpha`                                                   | 재사용 합성 SDF 마스크 명암 처리                                                                      |
-| `pattern name`                                                                                         | `material`, `pattern`, 선택 `clip`, `clip_to`, `inset`, `alpha`                                                                                     | 2D 표면 패턴(`solid`, `gradient`, `blotch`, `stripe`, `brick`, `plank`, `voronoi`, `dither`, `crack`) |
-| `outline name`                                                                                         | `mode` (`sel_out`, `dark`), `strength` (`1..3`), `inner_rim`                                                                                        | 거리장 기반 부드러운 실루엣 아웃라인과 좌상단 내측 림 하이라이트                                      |
-| `erase name`                                                                                           | `shape` (`rect`, `ellipse`, `capsule`, `polygon`, `line`, `blade`, `arc`, `ring`, `star`, `bezier`, `patch`)                                        | 해석적 SDF로 내부 노치나 구멍 지우기                                                                  |
-
-도형과 패턴 레이어에서는 `clip`을 명시했든 기본값을 사용하든 `clip_to`가 우선합니다. `clip_to`가 없으면 `clip = canvas;`는 투명한 픽셀에도 칠할 수 있고, `clip = occupied;`는 현재 캔버스의 알파에 비례해 적용 범위를 조절합니다. 도형의 기본값은 `canvas`, 패턴의 기본값은 `occupied`입니다.
-
-`blotch` 패턴에서 `density = 0%;`이면 기본 재질이 그대로 보입니다. `density = 100%;`이면 노이즈 값이 가장 높은 지점을 포함해 레이어가 칠하는 모든 픽셀에 패턴이 적용됩니다.
-
-### 표면 채널 및 합성 마스크
-
-`export resource name : mask { size = (128px, 128px); capsule base { ... } }`로 SDF 도형들을 묶어 재사용 실루엣을 만듭니다. 모든 도형/패턴/파트 레이어는 `clip_to = layer_id;`와 선택적 `inset`으로 이전 레이어 내부에 100% 밀착 클리핑됩니다.
-
-차가운 색조의 슬레이트 위에서 줄눈이 잘 보이도록 보로노이 경계에 따뜻한 색조의 줄눈 재질을 사용합니다.
+`ui_9slice`에서만 `slice`를 지정하며 필수입니다. 왼쪽, 오른쪽, 위, 아래 순으로 여백을 입력하고 가운데에 최소 한 줄과 한 열을 남기세요. PNG와 함께 `nineSlice` 여백이 담긴 `<target>.sprite.json`이 생성됩니다.
 
 {{source-code:0}}
 
-블록 면의 물리적 재질은 팩에서 `surface_texture` 레시피를 `surface`에 연결해 정의합니다. 반복되는 2D 그림에는 `profile = tile`을 사용합니다.
+## 도형
 
-## 재사용 선언과 OKLCH 램프
+면마다 고유한 이름과 `material` 참조, 0부터 시작하는 `tone`을 지정합니다. 좌표는 정수 픽셀이며 면은 최대 96개입니다.
 
-`sprite` 또는 `module` 내부에 `export resource name : mask`, `export resource name : material`, `export resource name : finish`를 선언합니다. 상대 경로 `import "./shared.ashfox" as shared;`를 지원합니다.
+| 면 | 채우는 영역 |
+| --- | --- |
+| `fill` | 클리핑 전 캔버스 전체 |
+| `rect` | `at`부터 양수 `size`만큼. 위와 왼쪽 경계는 포함하고 아래와 오른쪽은 제외합니다. |
+| `disc` | `at`을 왼쪽 위로 하고 `size`를 가로와 세로로 하는 타원 안에 중심이 있는 셀을 채웁니다. 두 길이가 같으면 원입니다. 같은 마스크에서 작은 원을 빼면 고리가 됩니다. |
+| `dot` | `at`의 한 셀 |
+| `line` | `from`과 `to` 양 끝을 포함하며 `thickness = 1px;`를 사용합니다. |
+| `polygon` | `points`에 꼭짓점 3~32개. 셀 중심에서 홀짝 규칙을 적용하고 경계가 겹치면 위와 왼쪽을 포함합니다. |
+| `patch` | `at`과 너비가 같은 문자열 목록 `rows`. 최대 256×256이며 점은 빈칸입니다. `index`로 숫자 하나만 선택할 수 있습니다. |
+| `part` | `at`에 놓은 재사용 `mask` |
 
-- `mode = auto; base = #rrggbb; preset = <preset>;`는 OKLCH 색조 이동 5단 램프를 자동 생성합니다(`warm`, `cool`, `metal`, `gem`, `wood`, `stone`, `organic`, `cloth`, `emissive`, `vivid`).
-- `mode = explicit; colors = [#c0, #c1, #c2];` (또는 5색)은 sRGB 휘도가 감소하지 않아야 하며 양 끝 색이 달라야 합니다. 어두운 톤이 뭉개지지 않도록 상대 휘도 `0.14` 이상을 권장합니다.
-
-## 명암과 입자
-
-- `shade`: `form` (`flat`, `round`, `bevel`, `cylinder`, `facet`), 선택 `finish`(이 파일이나 가져온 모듈의 finish 이름). `finish`가 없는 조명 없는 `form = flat`은 `form`만 허용합니다. 조명이 적용되는 셰이드는 `light`(`top_left` 등 8방향)와 `contrast`(`0..3`)가 필수이며 선택 `specular`(`0..2`)를 받습니다. `bevel`/`cylinder`에는 `axis`(서로 다른 두 점)가 필수이고, `spine`이 있는 finish는 다른 폼에서도 `axis`를 받습니다. finish가 `spine`, `bevel`, `band` 중 하나를 선언하면 선택 `bevel_width`를 받습니다. 그 밖의 가장자리 폭은 finish가 있으면 `4px`, 평범한 `bevel`이면 `3px`입니다.
-- `finish`: 명암 수치의 묶음이며, 생략한 항목은 평범한 명암 그대로입니다. `highlight { power = 1..128; strength = 0..1; tint = 0..1; }`는 반짝임을 정합니다(`tint`는 반짝임을 표면 색에 가깝게 하며, 기본 명암은 `20`, `0.14`, `0`). `transmission`(`0..1`)은 스치는 가장자리를 밝힙니다. `facet`(`0..1`)은 `bevel`을 뺀 모든 폼에서 그 반지름의 평평한 중심 둘레를 여덟 면으로 깎습니다. `bevel { profile = linear | round; depth = 0..1; }`은 원통 폼이거나 면을 깎거나 능선을 세우는 경우가 아니면 가장자리를 기울입니다. `spine { spread = 0..1; tilt = 0..1; glint = 0..1; rim = 0..1; }`은 칼날의 척추선이나 `axis`를 따라 능선을 세웁니다. `spread`는 가장자리 폭에 대한 능선 반폭, `tilt`는 옆면 기울기, `glint`는 능선의 반짝임이며, `rim`은 둘 다 없는 `flat` 폼의 가장자리를 둥글립니다. `band { groove = 0..1; spread = 0.01..1; tone = -4..4; }`는 명암을 가장자리 폭 안에 두고 그 폭의 `groove` 위치에 선을 냅니다.
-- `std/sprite/finish`는 `metal`, `blade`, `glass`, `gem`, `emboss`, `gold`, `panel`을 내보냅니다.
-- `grain`: `mode` (`none`, `clustered`, `soft`, `directional`), `directional`일 때 `axis` (`horizontal`, `vertical`, `diagonal`), `amount` (`0..2`), `seed` (`0..4294967295`).
-
-## 완전한 재사용 스프라이트
-
-`patch mark { at = (2px, 3px); rows = [".0.", "010", ".0."]; }`처럼 마스크에 픽셀을 그립니다. 정수 좌표는 왼쪽 위 모서리입니다. 행 수와 각 행의 너비는 1~256이며 모든 행의 너비가 같아야 합니다. `.`은 투명하고 `0`부터 `9`까지는 팔레트 인덱스입니다. `index = 0;`을 지정하면 해당 셀만 선택하며 생략하면 모든 불투명 셀을 선택합니다. 색상은 레이어의 재질로 정합니다.
-
-`import "std/sprite/ui/badges" as badges;`로 가져온 뒤 `part`에서 `mask = badges.bezel;`로 속이 빈 테두리를 사용하세요. `std/sprite/ui/damage_font`를 `font`로 가져오면 `font.digit_7` 등의 마스크를 사용할 수 있습니다. `font.metrics.baseline`은 위에서 기준선까지의 거리이고 `font.metrics.advance`는 다음 글자까지의 가로 거리입니다. 단위는 픽셀입니다.
-
-`badge.ashfox`로 저장하세요:
+마스크에는 로컬 `size`와 이름이 있는 도형을 최대 32개 선언합니다. 더하는 도형은 면의 색을 따르며 별도 `tone`으로 각 면의 색을 지정할 수 있습니다. `mode = subtract;`로 구멍을 내고 그 뒤에 다시 채울 수 있습니다. 외곽선은 합친 마스크를 기준으로 그립니다.
 
 {{source-code:1}}
 
-{{source-code:2}}
+## 색과 클리핑
 
-추가 재질과 타일·아이템 예제는 `docs/showcase/assets/sprites/`(`wayfinder_dial.ashfox`, `seed_pouch.ashfox`, `reed_mat.ashfox`)와 내장 `"std/sprite/..."` 모듈(`ashfox library std list sprite`), 여러 개를 묶어 출력하려면 [워크스페이스 설정](../guides/workspace.md)을 참고하세요.
+- 재질의 `opacity`는 0.25~1이며 기본값은 1입니다. `opacity = 0.82;`를 지정하면 각 색의 RGB는 그대로이고 알파는 209입니다. 알파는 255를 곱해 가장 가까운 정수로 반올림합니다. 같은 셀에 다시 그리면 아래 색과 섞지 않고 RGBA 전체를 교체합니다. 빈 셀의 알파는 0입니다.
+- 어두운 색부터 밝은 색까지 `#RRGGBB` 색상 4~8개를 선언합니다. 인접한 두 색의 가중 sRGB 밝기 차이는 최소 8/255입니다. 색상 변화도 램프에 직접 지정합니다. 기본 한 셀 외곽선은 0번 색을 씁니다. `outline = off;`로 끄거나 `outline = 1;`처럼 색을 고릅니다. `outline = sel_out;`은 가장 어두운 인접 셀보다 한 단계 낮은 색을 쓰며 최솟값은 0입니다.
+- 위와 왼쪽 가장자리는 `top`, 아래와 오른쪽은 `shadow`로 정합니다. 겹치면 빛이 우선합니다. `finish`의 두 색보다 면에서 직접 지정한 값이 우선합니다. `std/sprite/finish`는 `metal`, `cloth`, `panel`을 제공합니다.
+- 앞선 면의 이름을 `clip_to`에 넣습니다. 숫자 선택, 순서에 따른 도형 빼기, 클리핑을 마친 셀만 사용하며 외곽선은 제외합니다. `inset`은 바깥 경계와 구멍에서 한 겹씩 셀을 걷어 냅니다. 안쪽 여백과 외곽선은 상하좌우를 검사합니다. 외곽선에도 같은 클립과 그리기 순서를 적용합니다.
+- 타일은 양축에서 반복합니다. 그 외의 면은 캔버스와 겹쳐야 합니다. 물리 블록에는 팩에서 `surface_texture` 레시피를 `surface`에 연결합니다.
+- `dither`를 1~15로 지정하면 4×4 베이어 패턴의 해당 개수만큼 한 단계 밝은 색을 씁니다. 의도한 가는 글자와 작은 반짝임은 `intent = glyph;` 또는 `intent = highlight;`로 표시합니다.
+
+## 가져오기
+
+사용하는 스프라이트가 도형과 램프 모듈을 각각 직접 가져옵니다. 별칭은 가져온 모듈 안에서만 유효합니다. 종류별 64개 제한은 선택한 리소스에만 적용됩니다. 표준 글꼴은 마스크와 픽셀 단위의 기준선 `font.metrics.baseline`, 글자 간격 `font.metrics.advance`를 제공합니다.
+
+{{source-code:2}}

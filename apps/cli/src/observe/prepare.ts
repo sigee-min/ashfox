@@ -17,7 +17,6 @@ import {
   openCompiledModelProject,
   SourceFailureError,
   workspaceFailures,
-  encodeCanonicalPng,
   evaluateSpriteQuality,
   inspectNativeSource,
   joinPackagePath,
@@ -268,7 +267,7 @@ export const prepare = (snapshot: Snapshot, options?: PrepareOptions): Prepared 
       payload = {
         kind: 'evidence',
         receipt: s.receipt,
-        evidence: s.evidence,
+
         audit: spriteAudit(s, snapshot, options),
       };
     } else if (options?.devView) {
@@ -290,16 +289,6 @@ export const prepare = (snapshot: Snapshot, options?: PrepareOptions): Prepared 
           };
         } else if (view.stage === 'final') {
           payload = { kind: 'stage', stage: 'final', png: s.png };
-        } else if (
-          view.stage === 'silhouette' ||
-          view.stage === 'shade' ||
-          view.stage === 'grain'
-        ) {
-          payload = {
-            kind: 'stage',
-            stage: view.stage,
-            png: encodeCanonicalPng(s.stages[view.stage]),
-          };
         }
       }
     }

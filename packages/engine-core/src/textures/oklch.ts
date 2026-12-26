@@ -86,7 +86,7 @@ const inGamut = (rgb: readonly [number, number, number]): boolean =>
   rgb[2] >= -1e-4 &&
   rgb[2] <= 1.0001;
 
-export const oklchToHex = (color: OklchColor): string => {
+const oklchToHex = (color: OklchColor): string => {
   const l = clamp01(color.l);
   let low = 0;
   let high = Math.max(0, color.c);
@@ -114,7 +114,7 @@ export const oklchToHex = (color: OklchColor): string => {
  * (target + 180) instead of flipping direction there: a 1-degree hue sweep
  * always yields a continuous result.
  */
-export const shiftHueToward = (hue: number, target: number, amount: number): number => {
+const shiftHueToward = (hue: number, target: number, amount: number): number => {
   const delta = ((((target - hue + 540) % 360) - 180) * Math.PI) / 180;
   return (hue + (amount * Math.sin(delta) * 180) / Math.PI + 360) % 360;
 };

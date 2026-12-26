@@ -12,13 +12,8 @@ import {
   type CanonicalTextureRaster,
 } from '../../textures/textureRecipe/raster';
 import type { SpriteBuild, SpriteProduct } from './contract';
-import * as raster from './raster';
-import {
-  bleedTransparentRgb,
-  buildMaterialRamps,
-  createCanonicalRaster,
-  isVisibleSpriteAlphaByte,
-} from './raster';
+import { rasterizeIndexed } from './rasterIndexed';
+import { bleedTransparentRgb, createCanonicalRaster, isVisibleSpriteAlphaByte } from './raster';
 
 const SPRITE_HASH_CHUNK_BYTES = 1024;
 
@@ -55,6 +50,7 @@ function* spriteProductJson(
 
 const summarizeReceiptCoverage = (bytes: Uint8Array, width: number, height: number) => {
   const colors = new Set<number>();
+  const samples = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   let visible = 0;
   let [minX, minY, maxX, maxY] = [width, height, -1, -1];
   for (let y = 0; y < height; y += 1) {
@@ -63,7 +59,7 @@ const summarizeReceiptCoverage = (bytes: Uint8Array, width: number, height: numb
       const o = row + x * 4;
       if (!isVisibleSpriteAlphaByte(bytes[o + 3]!)) continue;
       visible += 1;
-      colors.add((bytes[o]! << 16) | (bytes[o + 1]! << 8) | bytes[o + 2]!);
+      colors.add(samples.getUint32(o));
       minX = Math.min(minX, x);
       minY = Math.min(minY, y);
       maxX = Math.max(maxX, x);
@@ -84,8 +80,8 @@ export const compileSpriteDocument = (raw: unknown, file = 'sprite.ashfox'): Spr
     const doc = readSpriteDocument(raw, file);
     const [width, height] = doc.item.canvas;
     const sourceHash = digest(doc);
-    const painted = raster.paintSpriteStages(doc, buildMaterialRamps(doc.materials));
-    const final = { ...painted.final, raster: bleedTransparentRgb(painted.final.raster) };
+    const painted = rasterizeIndexed(doc, file);
+    const final = { ...painted, raster: bleedTransparentRgb(painted.raster) };
     const bytes = canonicalRgbaBackingBuffer(final.raster.rgba) ?? final.raster.rgba.copy();
     const summary = summarizeReceiptCoverage(bytes, width, height);
     if (summary.visible === 0) {
@@ -104,7 +100,7 @@ export const compileSpriteDocument = (raw: unknown, file = 'sprite.ashfox'): Spr
       ...(doc.item.slice ? { nineSlice: doc.item.slice } : {}),
       ...final,
       png,
-      stages: painted.stages,
+
       receipt: Object.freeze({
         id: doc.item.id,
         profile: doc.item.profile,

@@ -1,38 +1,25 @@
 # 아이템 스프라이트와 타일 만들기
 
-스프라이트 원본은 아이템, 심리스 타일, 아이콘, UI 9-슬라이스 패널(`ui_9slice`), 크로스헤어(`crosshair`), HUD 바(`hud_bar`), 소프트 알파 데칼(`decal`)용 정사각형 PNG(`64×64`, `128×128`, 또는 `256×256`, 기본 `128×128`)를 4×4 슈퍼샘플링 해석적 SDF와 OKLCH 재질 셰이더로 결정론적으로 생성하며, CPU 품질 오딧과 4분할 `preview inspect { sheet = inspect; }` 시트를 제공합니다.
+작은 캔버스와 어두운 외곽선부터 시작하세요. 하이라이트를 추가하기 전에 원래 크기에서 실루엣을 확인합니다. 컴파일러는 선택한 램프의 색만 사용합니다.
 
-## 완전한 스프라이트 빌드하기
+## 스프라이트 빌드하기
 
-상위 워크스페이스가 없는 폴더에 다음 완전한 원본을 `gem.ashfox`로 저장하세요:
+기존 워크스페이스 밖에 다음 내용을 `gem.ashfox`로 저장하세요.
 
 {{source-code:0}}
 
 {{source-code:1}}
 
-응답의 실제 export 디렉터리 안에 `gem.png`가 생성됩니다. `build` 전달 게이트는 `audit.passed === true` (`score >= 75`, 권장 `>= 85`)를 검증합니다.
+빌드 결과에 나온 출력 폴더에서 `gem.png`를 확인합니다. 세 번째 색을 바꾸면 몸체가, 다섯 번째 색을 바꾸면 가장 밝은 면이 달라집니다. 밝기가 증가하는 순서를 유지하세요.
 
-## OKLCH 램프, 도형, 패턴, 아웃라인
+## 빛 표현하기
 
-- **직접 SDF 도형과 `part`**: 4×4 슈퍼샘플링 `rect`(선택 `radius` 또는 `chamfer`), `ellipse`, `circle`, `capsule`, `polygon`, `line`, `blade`, `arc`, `ring`, `star`, `bezier`, `patch` 도형 블록이나 재사용 합성 `part` 마스크로 실루엣을 구성하고 `flat`, `round`, `bevel`, `cylinder`, `facet` 명암을 적용하고, 선택 `finish`(예: `std/sprite/finish`의 `metal`, `blade`, `glass`, `gem`, `emboss`, `gold`, `panel`)를 더합니다.
-- **내부 클리핑 (`clip_to`)**: 앞서 그린 레이어의 실루엣 안에 액체, 문장 무늬, 미니맵 경로 등을 그릴 수 있습니다. 필요하면 `inset`으로 클리핑 경계를 조절하세요.
-- **OKLCH 램프**: `ramp { mode = auto; base = #...; preset = ...; }`는 10개 프리셋(`warm`, `cool`, `metal`, `gem`, `wood`, `stone`, `organic`, `cloth`, `emissive`, `vivid`)을 사용해 기본색은 그대로 유지하면서 하이라이트는 따뜻하게, 그림자는 차갑게 색조가 연속적으로 변하는 램프를 자동으로 만듭니다.
-- **`sel_out` & `inner_rim`**: `outline` 레이어가 검은 단색 테두리 대신 거리장에 기반한 부드러운 선택적 외곽선(`strength = 1..3`)과 왼쪽 위 안쪽 가장자리의 은은한 하이라이트를 그립니다.
-- **심리스 타일 (`profile = tile`)**: `fill`·`pattern` 레이어(`brick`, `plank`, `voronoi`, `blotch`, `stripe`, `gradient`, `dither`, `crack`)는 캔버스 경계를 토로이달 래핑하여 이음새 없이 타일링됩니다. 줄무늬 축을 따라 잰 캔버스 길이는 줄무늬 주기의 배수여야 합니다(대각선은 두 축 모두). 캔버스 너비는 벽돌 너비의 배수여야 하며 캔버스 높이는 벽돌이나 판자 높이의 배수여야 합니다. 벽돌을 엇갈려 배치할 때는 행 수가 짝수여야 합니다. 선형 타일 그라디언트는 중앙까지 증가한 뒤 반대쪽 가장자리에서 시작값으로 돌아옵니다.
+면마다 기본색 하나를 사용합니다. 기본 외곽선은 가장 어두운 색을 씁니다. 어두운 배경에서도 윤곽이 보이도록 왼쪽 위 가장자리를 밝게 하세요. 천은 두세 개의 색 띠로 나누고 칼날은 한 마스크 안에 밝은 면, 어두운 면, 좁은 홈을 그립니다. [문법 레퍼런스](../language/sprites.md)에서 도형을 조합하고 안쪽 여백을 주는 방법을 확인하세요.
 
-`docs/showcase/assets/sprites/wayfinder_dial.ashfox`, `seed_pouch.ashfox`, `reed_mat.ashfox`, `stitched_panel.ashfox`(`ui_9slice` + `slice = (18px, 18px, 18px, 18px)`), `shell_badge.ashfox`(`icon`)와 내장 표준 라이브러리(`ashfox library std list sprite`: `std/sprite/ui/*`, `std/sprite/decal/*` 포함)에서 전체 예제를 확인할 수 있습니다. 워크스페이스에서 여러 스프라이트가 공유하는 프로젝트 모듈은 `assets/module/` 아래에 둡니다.
+`docs/showcase/assets/sprites/`의 `seed_pouch.ashfox`, `wayfinder_dial.ashfox`, `stitched_panel.ashfox`를 살펴보세요. 패널의 네 방향 여백은 각각 36픽셀입니다. 반복되는 2D 그림에는 `profile = tile;`을 사용하고 `reed_mat.ashfox`의 3×3 반복을 확인하세요. `std/sprite/palette`의 공용 색상과 `std/sprite/item`의 마스크도 참고하세요.
 
-`finish`가 없으면 `form = flat`은 조명 없이 중간색을 렌더링하며(이때는 `light`, `contrast`, `specular`를 생략해야 하고 지정하면 거부됩니다), 조명 폼의 `contrast = 0`도 중간색입니다. 조명이 적용되는 표면(`flat`이 아닌 폼, 또는 finish가 있는 모든 폼)에서는 `light`로 조명 방향을, `contrast`(0–3)로 명암 차이를, 선택 `specular`(0–2, 기본값 0)로 하이라이트 강도를 조절합니다. finish는 가장 낮은 설정에서도 고유의 반사를 유지하며, `form`이 그 위에 굴곡을 더하고 `flat`은 finish만 적용합니다.
+## 픽셀 검토하기
 
-`bevel`과 `cylinder`는 서로 다른 두 `axis` 점으로 굴곡 방향을 정하며 캡슐, 선, 칼날은 양 끝점에서 축을 얻을 수 있습니다. `spine`이 있는 finish는 다른 폼(`flat`, `round`, `facet`)에서도 `axis`를 받아 능선의 위치와 방향을 정합니다. finish가 `spine`, `bevel`, `band` 중 하나를 선언하면 선택 `bevel_width`로 가장자리나 능선 폭을 픽셀 단위로 조절합니다. 원하는 모양은 [스프라이트 문법 레퍼런스](../language/sprites.md#shading-and-grain)를 참고해 `export resource name : finish`를 직접 선언하세요.
+CPU 검사 시트에는 그림, 실루엣 또는 타일 반복, 밝기, 실제 색상표가 표시됩니다. 보고된 첫 좌표를 확대해서 확인하세요. 검사 결과에는 사유별 개수와 첫 셀 위치가 나옵니다. 고립된 색, 대각선의 겹친 계단, 돌출부, 낮은 대비, 구도, 축소 시 사라지는 윤곽을 검토하세요. 그림이 비어 있거나, 보이는 셀의 RGB와 알파 조합이 면에 사용한 재질에 없거나, 색상 수 제한을 넘으면 출력에 실패합니다. `audit.spriteColorLimit`으로 보이는 RGBA 값의 개수를 제한하세요. 같은 색도 알파 바이트가 다르면 두 가지로 셉니다.
 
-## 픽셀 리뷰하기
-
-{{source-code:2}}
-
-`preview inspect { sheet = inspect; }`는 브라우저 없이 CPU에서 512×512 4분할 리뷰 시트를 렌더링합니다:
-
-- **아이템 / 아이콘 / 데칼**: `1x + 확대 미리보기`, `실루엣`, `명도(휘도)`, `팔레트 + 오딧 점수`
-- **타일**: `1x 원본`, `3×3 심리스 타일링`, `명도(휘도)`, `팔레트 + 오딧 점수`
-
-`stage` (`final`, `silhouette`, `shade`, `grain`)와 `scale` 미리보기 필드는 [관찰 제어](observe.md), 게임 엔진 및 Minecraft 연결은 [게임 에셋](game-assets.md)과 [Minecraft 팩](minecraft-packs.md)을 참고하세요.
+[관찰 제어](observe.md), [Minecraft 팩](minecraft-packs.md), [게임 에셋](game-assets.md)도 참고하세요.

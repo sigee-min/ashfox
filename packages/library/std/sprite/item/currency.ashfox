@@ -1,44 +1,58 @@
 ashfox 1
 module currency {
   export resource gold_coin : material {
-    ramp { mode = auto; base = #eab63e; preset = warm; }
+    ramp = [#311f18, #70481d, #a87e1f, #cfbc6a, #efedc5];
   }
   export resource silver_coin : material {
-    ramp { mode = auto; base = #c2cedb; preset = metal; }
+    ramp = [#102729, #39515d, #718293, #b5bac4, #eaebf0];
   }
   export resource copper_coin : material {
-    ramp { mode = auto; base = #c97244; preset = warm; }
+    ramp = [#361d1f, #853f32, #c57245, #e4b389, #f8e9d2];
   }
   export resource prism_shard : material {
-    ramp { mode = auto; base = #4dd8e6; preset = gem; }
+    ramp = [#0f2820, #0c5f58, #2198a4, #7fc8da, #d6f0fc];
   }
   export resource vault_ruby : material {
-    ramp { mode = auto; base = #d9435f; preset = gem; }
+    ramp = [#351c2b, #8c3957, #e8627b, #ffa7ae, #ffe6e4];
   }
   export resource sun_crest : material {
-    ramp { mode = auto; base = #f7d660; preset = emissive; }
+    ramp = [#2f1f16, #6b4a18, #9c8121, #c7be73, #eeeecb];
   }
   export resource token_rim : material {
-    ramp { mode = auto; base = #8a642c; preset = warm; }
+    ramp = [#321e19, #764523, #ad7b30, #d4b977, #f2eccb];
   }
 
   export resource coin_disc : mask {
     size = (96px, 96px);
-    circle disc { at = (48px, 48px); radius = 44px; }
+    disc blank { at = (4px, 4px); size = (88px, 88px); }
+    disc lip { tone = 3; at = (8px, 8px); size = (80px, 80px); }
+    disc groove { tone = 1; at = (13px, 13px); size = (70px, 70px); }
+    disc face { tone = 2; at = (17px, 17px); size = (62px, 62px); }
+    polygon token { tone = 1; points = [(48px, 24px), (65px, 48px), (48px, 72px), (31px, 48px)]; }
+    polygon glow { tone = 4; points = [(48px, 24px), (48px, 65px), (31px, 48px)]; }
+    polygon facet { tone = 3; points = [(48px, 24px), (65px, 48px), (48px, 65px)]; }
   }
 
   export resource gem_lozenge : mask {
     size = (48px, 48px);
-    polygon lozenge { points = [(24px, 3px), (43px, 24px), (24px, 45px), (5px, 24px)]; }
+    polygon gem { points = [(24px, 3px), (43px, 24px), (24px, 45px), (5px, 24px)]; }
+    polygon light { tone = 4; points = [(24px, 3px), (24px, 24px), (5px, 24px)]; }
+    polygon shade { tone = 1; points = [(24px, 45px), (24px, 24px), (43px, 24px)]; }
+    polygon table { tone = 3; points = [(24px, 13px), (34px, 24px), (24px, 35px), (14px, 24px)]; }
   }
 
   export resource star_token : mask {
     size = (64px, 64px);
-    star emblem { at = (32px, 32px); outer_r = 28px; inner_r = 12px; points = 8; roundness = 1px; }
+    polygon rays { points = [(30px, 4px), (34px, 4px), (39px, 16px), (49px, 12px), (52px, 12px), (52px, 15px), (48px, 25px), (60px, 30px), (60px, 34px), (48px, 39px), (52px, 49px), (52px, 52px), (49px, 52px), (39px, 48px), (34px, 60px), (30px, 60px), (25px, 48px), (15px, 52px), (12px, 52px), (12px, 49px), (16px, 39px), (4px, 34px), (4px, 30px), (16px, 25px), (12px, 15px), (12px, 12px), (15px, 12px), (25px, 16px)]; }
+    polygon bevel { tone = 3; points = [(30px, 11px), (34px, 11px), (38px, 20px), (44px, 17px), (47px, 17px), (47px, 20px), (44px, 26px), (53px, 30px), (53px, 34px), (44px, 38px), (47px, 44px), (47px, 47px), (44px, 47px), (38px, 44px), (34px, 53px), (30px, 53px), (26px, 44px), (20px, 47px), (17px, 47px), (17px, 44px), (20px, 38px), (11px, 34px), (11px, 30px), (20px, 26px), (17px, 20px), (17px, 17px), (20px, 17px), (26px, 20px)]; }
+    disc center { tone = 4; at = (24px, 24px); size = (16px, 16px); }
   }
 
   export resource coin_ring : mask {
     size = (96px, 96px);
-    ring rim { at = (48px, 48px); radius = 40px; thickness = 8px; }
+    disc blank { at = (4px, 4px); size = (88px, 88px); }
+    disc rim { tone = 3; at = (7px, 7px); size = (82px, 82px); }
+    disc slot { tone = 1; at = (10px, 10px); size = (76px, 76px); }
+    disc hole { mode = subtract; at = (12px, 12px); size = (72px, 72px); }
   }
 }

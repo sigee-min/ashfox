@@ -3,48 +3,59 @@ module equipment {
   import "std/sprite/ui/badges" as badges;
 
   export resource plate_steel : material {
-    ramp { mode = auto; base = #8b9bad; preset = metal; }
+    ramp = [#102629, #345261, #6d839c, #b1bbcc, #e8ebf3];
   }
   export resource cobalt_alloy : material {
-    ramp { mode = auto; base = #5284c7; preset = metal; }
+    ramp = [#11262a, #235576, #5586c8, #a2bbf2, #e5ebff];
   }
   export resource boiled_leather : material {
-    ramp { mode = auto; base = #8c5438; preset = wood; }
+    ramp = [#351c1f, #863f33, #be734e, #e1b38f, #f7e9d5];
   }
   export resource arcane_cloth : material {
-    ramp { mode = auto; base = #6a4ca8; preset = cloth; }
+    ramp = [#1e2137, #514597, #9371da, #cfaef9, #f5e6ff];
   }
   export resource gilded_trim : material {
-    ramp { mode = auto; base = #e0ac3f; preset = warm; }
+    ramp = [#311f18, #71471e, #a97d20, #d0bb6e, #f0edc7];
   }
   export resource emerald_inlay : material {
-    ramp { mode = auto; base = #44bf70; preset = gem; }
+    ramp = [#122910, #11641f, #24a050, #78d0a1, #cff4e5];
   }
   export resource buckle_iron : material {
-    ramp { mode = auto; base = #545e6b; preset = metal; }
+    ramp = [#102629, #365264, #6e839e, #b1bace, #e9ebf5];
   }
 
   export resource heater_shield : mask {
     size = (96px, 104px);
     polygon plate { points = badges.shield.contour; }
+    polygon lip { tone = 3; points = [(13px, 12px), (83px, 12px), (78px, 47px), (66px, 75px), (48px, 93px), (28px, 72px), (18px, 49px)]; }
+    polygon field { tone = 2; points = [(17px, 16px), (79px, 16px), (74px, 46px), (62px, 72px), (48px, 87px), (31px, 70px), (22px, 48px)]; }
+    polygon shade { tone = 1; points = [(48px, 16px), (79px, 16px), (74px, 46px), (62px, 72px), (48px, 87px)]; }
   }
 
   export resource crest_shield : mask {
     size = (96px, 104px);
     polygon plate { points = badges.shield.contour; }
-    polygon peak { points = [(30px, 8px), (48px, 4px), (66px, 8px), (48px, 14px)]; }
-    ellipse left_notch { mode = subtract; at = (9px, 23px); rx = 9px; ry = 10px; }
-    ellipse right_notch { mode = subtract; at = (87px, 23px); rx = 9px; ry = 10px; }
+    polygon lip { tone = 3; points = [(13px, 12px), (83px, 12px), (78px, 47px), (66px, 75px), (48px, 93px), (28px, 72px), (18px, 49px)]; }
+    polygon field { tone = 2; points = [(17px, 16px), (79px, 16px), (74px, 46px), (62px, 72px), (48px, 87px), (31px, 70px), (22px, 48px)]; }
+    polygon shade { tone = 1; points = [(48px, 16px), (79px, 16px), (74px, 46px), (62px, 72px), (48px, 87px)]; }
+    polygon crest { tone = 4; points = [(48px, 27px), (54px, 39px), (68px, 41px), (57px, 51px), (59px, 65px), (48px, 58px), (37px, 65px), (39px, 51px), (28px, 41px), (42px, 39px)]; }
   }
 
   export resource helm_dome : mask {
     size = (80px, 80px);
-    ellipse dome { at = (40px, 36px); rx = 32px; ry = 30px; }
-    rect visor_cut { mode = subtract; at = (28px, 38px); size = (24px, 26px); radius = 4px; }
+    polygon dome { points = [(8px, 65px), (8px, 35px), (17px, 17px), (31px, 9px), (49px, 9px), (63px, 17px), (72px, 35px), (72px, 65px), (54px, 74px), (50px, 51px), (30px, 51px), (26px, 74px)]; }
+    polygon shade { tone = 1; points = [(44px, 10px), (62px, 18px), (71px, 35px), (71px, 65px), (54px, 73px), (50px, 50px)]; }
+    rect brow { at = (9px, 33px); size = (62px, 5px); tone = 3; }
+    rect eyes { at = (19px, 39px); size = (42px, 9px); mode = subtract; }
+    rect guard { at = (37px, 10px); size = (6px, 50px); tone = 3; }
+    rect gleam { at = (37px, 12px); size = (2px, 43px); tone = 4; }
   }
 
   export resource ring_band : mask {
     size = (64px, 64px);
-    ring band { at = (32px, 32px); radius = 24px; thickness = 8px; }
+    disc blank { at = (4px, 4px); size = (56px, 56px); }
+    disc rim { tone = 3; at = (7px, 7px); size = (50px, 50px); }
+    disc slot { tone = 1; at = (10px, 10px); size = (44px, 44px); }
+    disc hole { mode = subtract; at = (12px, 12px); size = (40px, 40px); }
   }
 }

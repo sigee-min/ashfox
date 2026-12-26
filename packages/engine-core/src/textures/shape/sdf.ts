@@ -1,4 +1,4 @@
-import type { MirrorMode, Point, ShapeSpec, SpriteMask } from './contract';
+import type { MirrorMode, Point, ShapeSpec } from './contract';
 import {
   prepareRotation,
   sdPolygon,
@@ -7,7 +7,7 @@ import {
   segmentProjectionT,
 } from './sdfPrimitives';
 
-export interface SdfSample {
+interface SdfSample {
   readonly dist: number;
   readonly spineT?: number;
   readonly spinePerp?: number;
@@ -337,77 +337,3 @@ export const evalShapeSdf = (
   height: number,
   mirror: MirrorMode,
 ): SdfSample => evalMirrored(getPreparedShape(shape), px, py, width, height, mirror);
-
-/** A part occupies its declared local canvas, even when mirrored shapes overhang it. */
-export const maskCanvasBounds = (mask: SpriteMask, x: number, y: number, scale: number) =>
-  [x, y, x + mask.width * scale, y + mask.height * scale] as const;
-
-/** Compose and intersect in local units before converting the distance to output pixels. */
-export const prepareMaskSdf = (
-  mask: SpriteMask,
-  atX: number,
-  atY: number,
-  scale: number,
-  mirror: MirrorMode,
-): PreparedShapeEval => {
-  const effectiveMirror = mirror === 'none' ? mask.mirror : mirror;
-  const entries = mask.shapes.map((entry) => ({
-    evalShape: getPreparedShape(entry.shape),
-    mode: entry.mode,
-  }));
-  const hx = mask.width * 0.5;
-  const hy = mask.height * 0.5;
-  return (px, py) => {
-    const lx = (px - atX) / scale;
-    const ly = (py - atY) / scale;
-    let acc = 1e9;
-    let bestSample: SdfSample = { dist: 1e9 };
-    for (const entry of entries) {
-      const sample = evalMirrored(
-        entry.evalShape,
-        lx,
-        ly,
-        mask.width,
-        mask.height,
-        effectiveMirror,
-      );
-      if (entry.mode === 'subtract') {
-        if (-sample.dist > acc) {
-          acc = -sample.dist;
-          bestSample = { dist: acc };
-        }
-      } else if (sample.dist < acc) {
-        acc = sample.dist;
-        bestSample = sample;
-      }
-    }
-    return { ...bestSample, dist: Math.max(acc, sdRoundedBox(lx - hx, ly - hy, hx, hy)) * scale };
-  };
-};
-
-export const withClipField = (
-  evalSdf: (px: number, py: number) => SdfSample,
-  width: number,
-  height: number,
-  clipField: Float32Array | null,
-  inset: number,
-): ((px: number, py: number) => SdfSample) => {
-  if (!clipField) return evalSdf;
-  return (px, py) => {
-    const s = evalSdf(px, py);
-    const fx = Math.max(0, Math.min(width - 1.0001, px - 0.5));
-    const fy = Math.max(0, Math.min(height - 1.0001, py - 0.5));
-    const x0 = Math.floor(fx);
-    const y0 = Math.floor(fy);
-    const tx = fx - x0;
-    const ty = fy - y0;
-    const x1 = Math.min(width - 1, x0 + 1);
-    const y1 = Math.min(height - 1, y0 + 1);
-    const a = clipField[y0 * width + x0]!;
-    const b = clipField[y0 * width + x1]!;
-    const c = clipField[y1 * width + x0]!;
-    const d = clipField[y1 * width + x1]!;
-    const cd = (a + (b - a) * tx) * (1 - ty) + (c + (d - c) * tx) * ty + inset;
-    return cd > s.dist ? { ...s, dist: cd } : s;
-  };
-};

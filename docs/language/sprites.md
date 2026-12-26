@@ -1,121 +1,77 @@
 # Sprite syntax reference
 
-A native sprite source produces a deterministic square PNG (`64×64`, `128×128`, or `256×256`, with `128×128` as the default) rasterized via 4×4 supersampled analytical signed distance fields (SDF) and OKLCH material shaders. Supported profiles are `item`, `tile`, `icon`, `ui_9slice`, `crosshair`, `hud_bar`, and `decal`. See the [sprite walkthrough](../guides/sprites.md) for CPU audit, `preview inspect`, and build commands.
+A sprite produces a PNG from named planes drawn in declaration order. Every occupied cell takes one exact color from an authored ramp. Transparency has its own index, so black ink stays opaque. See [Create item sprites and tiles](../guides/sprites.md) for review and delivery.
 
-## Root and literal syntax
+## Canvas and profile
 
-Write `ashfox 1` followed by `sprite name { … }`. Required root properties are `profile` and `canvas`; layers are named declarations in source order. Do not write generated `id`, `op`, `format`, or `layers` properties by hand. `ui_9slice` requires `slice = (left, right, top, bottom);` (in `px`; other profiles reject it), which emits a companion `<target>.sprite.json` with `{ nineSlice: { left, right, top, bottom } }`. Layer opacity `alpha` (`0..1`), shape edge `feather` (in `px`), and `clip_to` + `inset` enable interior clipping and soft compositing.
+Start with `ashfox 1` and a `sprite` block. Set `profile` to `item`, `icon`, `tile`, `ui_9slice`, `crosshair`, `hud_bar` or `decal`. The two `canvas` dimensions independently accept 1–256 whole pixels. Omitting the canvas selects 128×128. The origin is at the top left. X increases rightward and Y downward.
 
-| Form          | Example                                                   |
-| ------------- | --------------------------------------------------------- |
-| Assignment    | `canvas = (128px, 128px);`                                |
-| Nested record | `shade { form = round; light = top_left; contrast = 2; }` |
-| List          | `points = [(32px, 44px), (64px, 88px), (104px, 38px)];`   |
-| Empty list    | `axis = [];`                                              |
-| Reference     | `material = shared.steel;`                                |
-
-Coordinates and dimensions (`canvas`, `at`, `size`, `axis`, shape positions/radii/thickness) support subpixel floating-point `px` values. Unitless controls (`contrast`, `specular`, `amount`, `density`, `jitter`, `seed`) forbid `px` (percent `%` is supported for fractional ratios). Unquoted `snake_case` enum names and identifiers are standard.
-
-## Layer declarations
-
-Layer IDs are unique (`[a-z][a-z0-9_]{0,47}`) and render in source order:
-
-| Layer                                                                                                  | Fields                                                                                                                                                                                                                                                       | Semantics                                                                                                            |
-| ------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------- |
-| `fill name`                                                                                            | `material`, `pattern`, optional `grain`, `alpha`                                                                                                                                                                                                             | Fill entire canvas with wrapping seamless pattern (`tile` workflows)                                                 |
-| `rect`/`ellipse`/`circle`/`capsule`/`polygon`/`line`/`blade`/`arc`/`ring`/`star`/`bezier`/`patch name` | geometry fields (`radius` for `rect`/`polygon`/`capsule`/`circle`/`arc`/`ring`, `from`/`to` for `capsule`/`line`/`blade`, `rx`/`ry` for `ellipse`), `material`, `shade`, optional `grain`, `mirror`, `pattern`, `clip`, `clip_to`, `inset`, `feather`, `alpha` | Rasterize 4×4 supersampled analytical SDF primitive directly                                                         |
-| `part name`                                                                                            | `mask`, `material`, `at`, `shade`, optional `grain`, `mirror`, `pattern`, `clip_to`, `inset`, `alpha`                                                                                                                                                        | Shade a reusable analytical compound `export resource name : mask`                                                                   |
-| `pattern name`                                                                                         | `material`, `pattern`, optional `clip`, `clip_to`, `inset`, `alpha`                                                                                                                                                                                          | Overlay 2D surface pattern (`solid`, `gradient`, `blotch`, `stripe`, `brick`, `plank`, `voronoi`, `dither`, `crack`) |
-| `outline name`                                                                                         | `mode` (`sel_out`, `dark`), `strength` (`1..3`), `inner_rim`                                                                                                                                                                                                 | Smooth distance-field silhouette outline and top-left interior rim highlight                                         |
-| `erase name`                                                                                           | nested `shape` (`rect`, `ellipse`, `capsule`, `polygon`, `line`, `blade`, `arc`, `ring`, `star`, `bezier`, `patch`)                                                                                                                                          | Carve out smooth analytical interiors, notches, or holes                                                             |
-
-On shape and pattern layers, `clip_to` takes precedence over `clip`, whether `clip` is written explicitly or uses its default. Without `clip_to`, `clip = canvas;` allows painting on transparent pixels and `clip = occupied;` scales coverage by the current canvas alpha. Shapes default to `canvas` and patterns default to `occupied`.
-
-In a `blotch` pattern, `density = 0%;` leaves the base material visible. At `density = 100%;`, the blotch covers every pixel in the layer’s painted area, including the brightest parts of the noise field.
-
-### Surface channels and compound masks
-
-`export resource name : mask { size = (128px, 128px); capsule base { ... } }` builds reusable analytical silhouettes from any SDF primitive. Layers may clip cleanly inside any earlier layer's interior using `clip_to = layer_id;` and optional `inset = 3px;` without edge bleeding.
-
-Use warm grout for the Voronoi edges so the joints stand out against the cool slate.
+Only `ui_9slice` takes `slice`, and it requires four margins in left, right, top, bottom order. Leave at least one central row and column. PNG delivery includes a `<target>.sprite.json` sidecar with the `nineSlice` margins.
 
 ```ashfox
 ashfox 1
-sprite slab {
-  export resource slate : material { ramp { mode = auto; base = #6a7078; preset = stone; } }
-  export resource grout : material { ramp { mode = auto; base = #e2c795; preset = warm; } }
-  profile = tile;
-  canvas = (64px, 64px);
-  fill base {
-    material = slate;
-    pattern voronoi { cells = 5; jitter = 0.6; edge_width = 1px; seed = 7; edge_material = grout; }
-    grain { mode = clustered; amount = 1; seed = 3; }
-  }
+sprite plaque {
+  import "std/sprite/finish" as rim;
+  profile = ui_9slice;
+  canvas = (48px, 24px);
+  slice = (5px, 5px, 5px, 5px);
+  export resource brass : material { ramp = [#22172b, #804637, #d28c43, #ffe69e]; }
+  rect frame { at = (1px, 1px); size = (46px, 22px); material = brass; tone = 2; finish = rim.cloth; }
+  fill face { material = brass; tone = 1; clip_to = frame; inset = 3px; outline = off; }
 }
 ```
+## Geometry
 
-For physical block faces, bind a `surface_texture` recipe to a `surface` in your pack. Use `profile = tile` for repeating 2D artwork.
+Give each plane a unique name, a `material` reference and a zero-based `tone`. Use whole pixels for geometry. A sprite can have up to 96 planes.
 
-## Reusable declarations and OKLCH ramps
+| Plane | Coverage |
+| --- | --- |
+| `fill` | Entire canvas before clipping |
+| `rect` | `at` and positive `size`, including top and left edges, excluding bottom and right |
+| `disc` | Cells whose centers lie on or inside the ellipse bounded by `at` (top left) and `size`. Equal axes give a circle. Subtract a smaller disc in the same mask for a ring. |
+| `dot` | One cell at `at` |
+| `line` | Both `from` and `to` endpoints, with `thickness = 1px;` |
+| `polygon` | 3–32 `points`, even-odd fill at cell centers, top and left included on ties |
+| `patch` | `at` and equal-width `rows` of digits and dots, up to 256×256. Dots are empty. Optional `index` selects one digit. |
+| `part` | A reusable `mask` placed at `at` |
 
-Inside a sprite or imported sprite `module`, declare `export resource name : mask`, `export resource name : material` or `export resource name : finish`. Import relative modules with `import "./shared.ashfox" as shared;`.
-
-- `mode = auto; base = #rrggbb; preset = <preset>;` generates a 5-stop OKLCH hue-shifted ramp whose middle stop is exactly `base` (`warm`, `cool`, `metal`, `gem`, `wood`, `stone`, `organic`, `cloth`, `emissive`, `vivid`).
-- `mode = explicit; colors = [#c0, #c1, #c2];` (or 5 colors) requires non-decreasing sRGB luminance and distinct endpoints. Keep shadow stops above relative luminance `0.14` to avoid crushed blacks.
-
-## Shading and grain
-
-- `shade`: `form` (`flat`, `round`, `bevel`, `cylinder`, `facet`), optional `finish` naming a local or imported finish. Unlit `form = flat` without a `finish` accepts only `form`. Lit shades require `light` (8 cardinal/diagonal directions, e.g. `top_left`) and `contrast` (`0..3`), accept optional `specular` (`0..2`), require `axis` (2 distinct points) on `bevel`/`cylinder` (a finish with `spine` also accepts `axis` on other forms), and accept optional `bevel_width` when the finish declares `spine`, `bevel` or `band`. The edge width is otherwise `4px` with a finish and `3px` on a plain `bevel`.
-- `finish`: a list of shading numbers; anything left out stays plain. `highlight { power = 1..128; strength = 0..1; tint = 0..1; }` shapes the glint (`tint` takes it toward the surface color; plain is `20`, `0.14`, `0`). `transmission` (`0..1`) lights the grazing edge. `facet` (`0..1`) cuts the surface into eight flats around a level core of that radius on every form except `bevel`. `bevel { profile = linear | round; depth = 0..1; }` slopes the edge unless the form is a cylinder or the surface is faceted or ridged. `spine { spread = 0..1; tilt = 0..1; glint = 0..1; rim = 0..1; }` raises a ridge along a blade's spine, or along `axis`: `spread` is its half width as a fraction of the edge width, `tilt` the lean of its sides, `glint` its highlight, and `rim` rounds a `flat` form that has neither. `band { groove = 0..1; spread = 0.01..1; tone = -4..4; }` keeps shading inside the edge width and tones a line at `groove` of it.
-- `std/sprite/finish` exports `metal`, `blade`, `glass`, `gem`, `emboss`, `gold` and `panel`.
-- `grain`: `mode` (`none`, `clustered`, `soft`, `directional` with `axis = horizontal | vertical | diagonal`), `amount` (`0..2`), `seed` (`0..4294967295`).
-
-## Complete reusable sprite
-
-Draw a mask one pixel at a time with `patch mark { at = (2px, 3px); rows = [".0.", "010", ".0."]; }`. The integer origin is the top left. Supply 1–256 equal-width strings of 1–256 cells each. A dot is transparent. Digits `0` through `9` are palette indices. Set `index = 0;` to select only those cells, or omit it to select all painted cells. The layer material supplies the color.
-
-Use `import "std/sprite/ui/badges" as badges;` and set `mask = badges.bezel;` in a `part` for a hollow rim. Import `std/sprite/ui/damage_font` as `font` for masks such as `font.digit_7`. The pack exports `font.metrics.baseline` (distance from the top) and `font.metrics.advance` (horizontal step to the next digit), both in pixels.
-
-Save as `badge.ashfox`:
+A mask declares its local `size` and up to 32 named shapes. Additive shapes inherit the plane tone or set a local `tone` for a facet. Use `mode = subtract;` for a cutout. Later additions can fill a cutout. The outline surrounds the combined mask.
 
 ```ashfox
 ashfox 1
-sprite badge {
-  import "std/sprite/finish" as finishes;
-  preview inspect { sheet = inspect; }
-  export resource gold : material { ramp { mode = auto; base = #e2ac48; preset = warm; } }
-  export resource ruby : material { ramp { mode = auto; base = #d9467a; preset = emissive; } }
-  export resource bronze : material { ramp { mode = auto; base = #b47448; preset = wood; } }
-  profile = item;
-  canvas = (128px, 128px);
-  polygon shield {
-    points = [(28px, 20px), (100px, 20px), (104px, 68px), (64px, 112px), (24px, 68px)];
-    material = gold;
-    shade { form = bevel; finish = finishes.gold; light = top_left; contrast = 3; specular = 2; axis = [(32px, 32px), (96px, 96px)]; }
-    pattern gradient { axis = radial; to_material = bronze; dither = false; }
-    grain { mode = clustered; amount = 1; seed = 11; }
+sprite pennant {
+  profile = icon;
+  canvas = (24px, 24px);
+  export resource silk : material { ramp = [#271737, #71294d, #bc3951, #ff9367]; }
+  export resource cloth : mask {
+    size = (16px, 12px);
+    rect field { at = (0px, 0px); size = (16px, 12px); }
+    polygon fold { points = [(0px, 0px), (7px, 0px), (3px, 12px), (0px, 12px)]; tone = 3; }
+    rect notch { at = (14px, 5px); size = (2px, 2px); mode = subtract; }
   }
-  ellipse inlay_gem {
-    at = (64px, 60px); rx = 22px; ry = 26px;
-    clip_to = shield; inset = 6px;
-    material = ruby;
-    shade { form = facet; finish = finishes.gem; light = top_left; contrast = 3; specular = 2; }
-    grain { mode = soft; amount = 1; seed = 19; }
-  }
-  star glint_star {
-    at = (54px, 48px); outer_r = 12px; inner_r = 3.5px; points = 4;
-    material = ruby;
-    shade { form = flat; }
-    grain { mode = none; amount = 0; seed = 1; }
-  }
-  outline edge { mode = sel_out; strength = 2; inner_rim = true; }
+  part banner { mask = cloth; at = (4px, 6px); material = silk; tone = 2; }
 }
 ```
 
-```sh
-npx --no-install ashfox check badge.ashfox
-npx --no-install ashfox render badge.ashfox --view inspect --output badge-sheet.png
-npx --no-install ashfox build badge.ashfox --json
-```
+## Color and clipping
 
-See `docs/showcase/assets/sprites/` (`wayfinder_dial.ashfox`, `seed_pouch.ashfox`, `reed_mat.ashfox`), built-in `"std/sprite/..."` modules (`ashfox library std list sprite`), and [workspace configuration](../guides/workspace.md) to export a collection from one project.
+- A material accepts `opacity` from 0.25 to 1, defaulting to 1. For example, `opacity = 0.82;` keeps the exact ramp RGB and sets alpha to 209. The compiler rounds 255 times the opacity to the nearest byte. Each plane replaces the full RGBA value beneath it without blending. Empty cells have alpha zero.
+- Declare 4–8 exact `#RRGGBB` stops, dark to light. Adjacent weighted sRGB values must rise by at least 8/255. Shift hue in the ramp itself. The default one-cell outline uses stop zero. Set `outline = off;`, a fixed stop such as `outline = 1;`, or `outline = sel_out;` to use one stop below the darkest adjacent tone, clamped to zero.
+- Set `top` for the upper and left edges and `shadow` for the lower and right edges. Light wins ties. A `finish` supplies both stops. Direct settings override them. The `std/sprite/finish` module exports `metal`, `cloth` and `panel`.
+- Set `clip_to` to an earlier plane. The clip uses occupied cells after digit selection, ordered cutouts and clipping. It excludes the outline. Each pixel of `inset` removes a ring along the outer boundary and holes. Insets and outlines use four neighbors. The outline obeys the clip and paints at its plane's depth.
+- A non-tile plane must intersect the canvas. Tiles wrap both axes. For physical block faces, bind a `surface_texture` recipe to a `surface` in your pack.
+- Optional `dither = 1;` through `15` chooses the next brighter stop at that many positions of a 4×4 Bayer pattern. Use `intent = glyph;` or `intent = highlight;` for intentionally narrow or isolated marks.
+
+## Imports
+
+Import both the shape module and the ramp module directly in the consuming sprite. Imports are local to their module. Only selected resources count toward the 64-per-kind limit. The standard font provides masks and pixel metrics `font.metrics.baseline` and `font.metrics.advance`.
+
+```ashfox
+ashfox 1
+sprite number {
+  import "std/sprite/ui/damage_font" as font;
+  profile = icon;
+  canvas = (32px, 40px);
+  part numeral { mask = font.digit_8; at = (0px, 0px); material = font.digit_normal; tone = 4; intent = glyph; }
+}
+```

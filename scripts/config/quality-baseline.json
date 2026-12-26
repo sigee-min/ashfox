@@ -29,7 +29,7 @@
       "cognitive": 29
     },
     "apps/cli/src/observe/viewValidation.ts::resolveValidatedPreviewView": {
-      "cognitive": 33
+      "cognitive": 31
     },
     "packages/asset-build/src/packs/game/worldRewrite.ts::remapPropUvs": {
       "cognitive": 31
@@ -78,9 +78,6 @@
     },
     "packages/engine-core/src/audit/model/hardGates.ts::spatialGates": {
       "cognitive": 28
-    },
-    "packages/engine-core/src/audit/sprite/evaluate.ts::evaluateSignalGates": {
-      "cognitive": 26
     },
     "packages/engine-core/src/compiler/directory/structure.ts::collectStructureGraph": {
       "cognitive": 34
@@ -247,18 +244,6 @@
     "packages/engine-core/src/compiler/program/asset/valueEval.ts::evalBinary": {
       "cognitive": 26
     },
-    "packages/engine-core/src/compiler/sprite/raster.ts::applyLayer": {
-      "cognitive": 29
-    },
-    "packages/engine-core/src/compiler/sprite/raster.ts::applyOutlineCanvas": {
-      "cognitive": 29
-    },
-    "packages/engine-core/src/compiler/sprite/raster.ts::shadeContact": {
-      "cognitive": 26
-    },
-    "packages/engine-core/src/compiler/sprite/rasterDistance.ts::rasterizeSdfLayer": {
-      "cognitive": 27
-    },
     "packages/engine-core/src/compiler/structure/interior/audit.ts::checkSeatAlignment": {
       "cognitive": 30
     },
@@ -347,7 +332,7 @@
       "cognitive": 26
     },
     "packages/engine-core/src/project/directory/previewDecl.ts::validatePreviewField": {
-      "cognitive": 34
+      "cognitive": 33
     },
     "packages/engine-core/src/project/directory/previewDecl.ts::validateSinglePreview": {
       "cognitive": 26

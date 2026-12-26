@@ -59,14 +59,11 @@ export const SETTINGS_DESCRIPTORS: readonly SettingsDescriptor[] = Object.freeze
   descriptor('water.causticsStrength', 'ASHFOX_WATER_CAUSTICS_STRENGTH', numberField(0, 2)),
   descriptor('water.godRayStrength', 'ASHFOX_WATER_GOD_RAY_STRENGTH', numberField(0, 2)),
   descriptor('water.underwaterClarity', 'ASHFOX_WATER_UNDERWATER_CLARITY', numberField(0, 1)),
-  descriptor('audit.maxBlockColors', 'ASHFOX_AUDIT_MAX_BLOCK_COLORS', numberField(2, 32, true)),
-  descriptor('audit.maxConfettiRatio', 'ASHFOX_AUDIT_MAX_CONFETTI_RATIO', numberField(0, 1)),
   descriptor(
-    'audit.maxGroundLuminanceSpread',
-    'ASHFOX_AUDIT_MAX_GROUND_LUMINANCE_SPREAD',
-    numberField(1.0, 5.0),
+    'audit.spriteColorLimit',
+    'ASHFOX_AUDIT_SPRITE_COLOR_LIMIT',
+    numberField(1, 512, true),
   ),
-  descriptor('audit.maxTileNoiseRate', 'ASHFOX_AUDIT_MAX_TILE_NOISE_RATE', numberField(0, 1)),
   descriptor('world.floraDensity', 'ASHFOX_WORLD_FLORA_DENSITY', numberField(0, 2)),
 ]);
 

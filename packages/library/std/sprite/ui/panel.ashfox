@@ -1,38 +1,38 @@
 ashfox 1
 module panel {
-  export resource parchment_field : material {
-    ramp { mode = auto; base = #b99b6b; preset = warm; }
+  export resource ink : material {
+    ramp = [#07080c, #12151c, #1a1e27, #242a35, #323a47];
   }
-  export resource oak_frame : material {
-    ramp { mode = auto; base = #7c5134; preset = wood; }
+  export resource stone : material {
+    ramp = [#14161b, #22252c, #343840, #4b5059, #6b707a, #9599a0];
   }
-  export resource brass_trim : material {
-    ramp { mode = auto; base = #d4a13c; preset = metal; }
+  export resource line : material {
+    ramp = [#2a2f39, #4a505c, #7d838c, #b9b6a8, #e8e2cf];
   }
-  export resource scifi_slate : material {
-    ramp { mode = auto; base = #3d4d63; preset = cool; }
+  export resource gold : material {
+    ramp = [#1f1710, #46331d, #7a5a2e, #b08a48, #d9bd7a, #f4e6b8];
   }
-  export resource scifi_bezel : material {
-    ramp { mode = auto; base = #667c99; preset = metal; }
+  export resource crimson : material {
+    ramp = [#1a0a0f, #3f1119, #74202a, #a53a3a, #cf6a55, #efb18c];
   }
-  export resource hud_cyan : material {
-    ramp { mode = auto; base = #4ed3e8; preset = emissive; }
+  export resource teal : material {
+    ramp = [#07151a, #0e2e36, #1a5058, #2f7d80, #62aea5, #b4ddcb];
   }
-  export resource survival_plate : material {
-    ramp { mode = auto; base = #4f544c; preset = stone; }
+  export resource cobalt : material {
+    ramp = [#0b1020, #16254a, #27417a, #4068a8, #7d9fcf, #cbdcf0];
   }
-  export resource rust_border : material {
-    ramp { mode = auto; base = #8c533c; preset = warm; }
+  export resource violet : material {
+    ramp = [#140d1e, #2c1c45, #4c3272, #7a58a3, #ab90cb, #dccdea];
+  }
+  export resource steel : material {
+    ramp = [#11141a, #272d38, #465061, #717d8e, #a4aebb, #dde3e8];
+  }
+  export resource leather : material {
+    ramp = [#150e0b, #33211a, #59392a, #865c40, #b48a62, #dcbf95];
   }
 
-  export resource corner_bracket : mask {
-    size = (24px, 24px);
-    rect arm_h { at = (2px, 2px); size = (18px, 5px); radius = 1px; }
-    rect arm_v { at = (2px, 2px); size = (5px, 18px); radius = 1px; }
-  }
-
-  export resource center_plaque : mask {
-    size = (64px, 64px);
-    rect plaque { at = (2px, 2px); size = (60px, 60px); chamfer = 6px; }
-  }
+  // Outer rail, recessed rail and selected edge. Paint with outline = off.
+  export resource hairline : finish { top = 2; shadow = 1; }
+  export resource inset : finish { top = 0; shadow = 1; }
+  export resource glint : finish { top = 4; shadow = 2; }
 }

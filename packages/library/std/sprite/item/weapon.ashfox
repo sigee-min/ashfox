@@ -1,41 +1,41 @@
 ashfox 1
 module weapon {
   export resource steel : material {
-    ramp { mode = auto; base = #7f9bb8; preset = metal; }
+    ramp = [#102729, #2e5467, #6484a6, #acbcd6, #e6ebf8];
   }
   export resource steel_edge : material {
-    ramp { mode = auto; base = #c8dfef; preset = metal; }
+    ramp = [#0e2727, #33535c, #6b8496, #b1bcc7, #e8ebf1];
   }
   export resource iron_dark : material {
-    ramp { mode = auto; base = #505b66; preset = metal; }
+    ramp = [#102729, #335362, #6c839b, #b0bbcd, #e8ebf4];
   }
   export resource gold_hilt : material {
-    ramp { mode = auto; base = #e2a63b; preset = warm; }
+    ramp = [#311e18, #734620, #ad7c25, #d3ba6e, #f2edc8];
   }
   export resource leather_grip : material {
-    ramp { mode = auto; base = #784938; preset = wood; }
+    ramp = [#351c20, #883e37, #bb7258, #e0b297, #f8e9d9];
   }
   export resource ember_edge : material {
-    ramp { mode = auto; base = #eb7a38; preset = emissive; }
+    ramp = [#361d1f, #844031, #c8713f, #e8b280, #fae9ce];
   }
   export resource hilt_gem : material {
-    ramp { mode = auto; base = #4ed9f2; preset = gem; }
+    ramp = [#0f2821, #0c5f5d, #2597ab, #82c7df, #d7effe];
   }
 
   export resource blade_core : mask {
     size = (96px, 96px);
-    blade sword {
-      from = (16px, 80px);
-      to = (84px, 12px);
-      base_width = 16px;
-      tip_width = 1px;
-      belly = 2px;
-      curve = 0px;
-    }
+    polygon steel { points = [(9px, 74px), (67px, 16px), (86px, 10px), (80px, 29px), (22px, 87px)]; }
+    polygon sun { tone = 3; points = [(9px, 74px), (67px, 16px), (86px, 10px), (16px, 81px)]; }
+    polygon bevel { tone = 4; points = [(9px, 74px), (67px, 16px), (86px, 10px), (68px, 19px), (12px, 77px)]; }
+    polygon shade { tone = 1; points = [(19px, 84px), (77px, 26px), (86px, 10px), (80px, 29px), (22px, 87px)]; }
+    polygon fuller { tone = 1; points = [(20px, 73px), (66px, 27px), (72px, 24px), (69px, 30px), (23px, 76px)]; }
+    polygon ridge { tone = 4; points = [(18px, 71px), (64px, 25px), (72px, 24px), (66px, 27px), (20px, 73px)]; }
   }
 
   export resource blade_glint : mask {
     size = (32px, 32px);
-    star glint { at = (16px, 16px); outer_r = 14px; inner_r = 3px; points = 4; }
+    polygon flash { points = [(15px, 2px), (17px, 2px), (20px, 12px), (30px, 15px), (30px, 17px), (20px, 20px), (17px, 30px), (15px, 30px), (12px, 20px), (2px, 17px), (2px, 15px), (12px, 12px)]; }
+    polygon flare { tone = 3; points = [(16px, 6px), (19px, 16px), (16px, 25px), (13px, 16px)]; }
+    rect heart { at = (14px, 14px); size = (4px, 4px); tone = 4; }
   }
 }

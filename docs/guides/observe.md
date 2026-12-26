@@ -78,7 +78,7 @@ npx --no-install ashfox render fox.ashfox --view wag --output wag.gif
 
 Use new filenames when repeating these commands. Sound checking returns compiled variant metadata plus a quantitative `audit` report; declaring `preview inspect { sheet = inspect; }` renders a pure-CPU 800×520 4-panel sheet without Chrome, while single-variant `render` captures a peak-envelope waveform. Sprite checking returns the receipt, pixel ownership evidence, and a quantitative `audit` report; declaring `preview inspect { sheet = inspect; }` renders a pure-CPU 512×512 4-panel sheet without Chrome. Use `build` to produce playable WAV files and final PNG/GLB/NBT outputs.
 
-For sprite checks, `evidence[y * receipt.width + x]` is either `null` for an unowned pixel or a zero-based index into `evidenceRecords`. Pixels with identical ownership data share one record.
+Sprite checks report each reason, count, first cell coordinates and whether it blocks delivery in `audit.diagnostics`.
 
 | Preview field                       | Accepted values and asset compatibility                                                                                                                                                                   |
 | ----------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -94,7 +94,7 @@ For sprite checks, `evidence[y * receipt.width + x]` is either `null` for an uno
 | `wireframe`, `skeleton`, `textures` | Booleans controlling model overlays                                                                                                                                                                       |
 | `texture`                           | Render one model texture atlas as PNG                                                                                                                                                                     |
 | `scale`                             | Integer `1..32` nearest-neighbor scaling (sprites and texture atlases)                                                                                                                                    |
-| `stage`                             | Sprite `final`, `silhouette`, `shade`, `grain` or world `dawn`, `noon`, `golden_hour`, `night`                                                                                                            |
+| `stage`                             | Sprite `final` or world `dawn`, `noon`, `golden_hour`, `night`                                                                                                            |
 | `variant`                           | Sound variant ID (defaults to first compiled variant)                                                                                                                                                     |
 | `cutaway`                           | Structure horizontal slice height Y (`1..64`)                                                                                                                                                             |
 | `quality`                           | 3D views accept `ultra`, `high`, `balanced`, and `mobile`. World CPU top views reject both `look` and `quality`.                                                                                          |

@@ -52,7 +52,7 @@ Studio에서는 월드의 소스 패널을 열고 기본 미리보기 또는 이
 
 반복 실행에는 새 파일명을 사용하세요. 사운드 `check`는 변형 메타데이터와 정량 품질 `audit`를 반환하며, `preview inspect { sheet = inspect; }`를 선언하면 Chrome 없이 CPU에서 800×520 4분할 진단 시트를 렌더링합니다(단일 변형 `render`는 피크 포락선 파형). 스프라이트 `check`는 영수증·픽셀 소유권 증거와 정량 `audit`를 반환하며 `preview inspect { sheet = inspect; }`로 512×512 4분할 시트를 CPU에서 렌더링합니다. 재생 가능한 WAV와 최종 PNG/GLB/NBT는 `build`로 생성합니다.
 
-스프라이트 검사 결과에서 `evidence[y * receipt.width + x]`는 소유자가 없는 픽셀이면 `null`이고, 그 외에는 0부터 시작하는 `evidenceRecords` 인덱스입니다. 소유권 정보가 같은 픽셀은 하나의 레코드를 공유합니다.
+스프라이트 검사 결과의 `audit.diagnostics`에는 사유, 개수, 처음 발견한 셀의 좌표와 출력 차단 여부가 표시됩니다.
 
 | `preview` 필드                      | 허용값과 호환 에셋                                                                                                                             |
 | ----------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -68,7 +68,7 @@ Studio에서는 월드의 소스 패널을 열고 기본 미리보기 또는 이
 | `wireframe`, `skeleton`, `textures` | 모델 검사 오버레이 제어 불리언                                                                                                                 |
 | `texture`                           | 모델 텍스처 아틀라스 하나를 PNG로 렌더링                                                                                                       |
 | `scale`                             | 스프라이트·아틀라스 정수 `1..32` 최근접 확대                                                                                                   |
-| `stage`                             | 스프라이트 단계 `final`, `silhouette`, `shade`, `grain` 또는 월드 단계 `dawn`, `noon`, `golden_hour`, `night`                                  |
+| `stage`                             | 스프라이트 단계 `final` 또는 월드 단계 `dawn`, `noon`, `golden_hour`, `night`                                  |
 | `variant`                           | 사운드 변형 ID (기본은 첫 컴파일 변형)                                                                                                         |
 | `cutaway`                           | 구조물 수평 단면 높이 Y (`1..64`)                                                                                                              |
 | `quality`                           | 3D 뷰의 품질 등급은 `ultra`, `high`, `balanced`, `mobile`입니다. 월드 CPU 평면도는 `look`과 `quality`를 거부합니다.                            |

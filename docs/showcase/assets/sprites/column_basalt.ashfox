@@ -1,20 +1,43 @@
 ashfox 1
 sprite column_basalt {
-  export resource tint_a : material { ramp { mode = auto; base = #586880; preset = stone; } }
-  export resource tint_b : material { ramp { mode = auto; base = #263343; preset = stone; } }
-  export resource tint_c : material { ramp { mode = auto; base = #8a9bad; preset = stone; } }
+  import "std/sprite/palette" as ink;
+  import "std/sprite/finish" as fx;
 
   profile = tile;
   canvas = (128px, 128px);
   preview inspect { sheet = inspect; }
 
-  fill ground {
-    material = tint_a;
-    pattern voronoi { cells = 4; jitter = 0.38; edge_width = 4px; seed = 413; edge_material = tint_b; }
-    grain clustered { amount = 1; seed = 227; }
-  }
-  pattern vein {
-    material = tint_c; alpha = 0.68;
-    pattern dither { mode = cluster; density = 0.13; seed = 601; to_material = tint_a; }
-  }
+  fill base { material = ink.steel; tone = 1; outline = off; }
+  polygon block_0_0 { points = [(10px, 2px), (22px, 2px), (30px, 10px), (30px, 22px), (22px, 30px), (10px, 30px), (2px, 22px), (2px, 10px)]; material = ink.steel; tone = 2; finish = fx.cloth; }
+  fill face_0_0 { clip_to = block_0_0; inset = 3px; material = ink.steel; tone = 2; outline = off; top = 4; shadow = 1; }
+  polygon block_0_1 { points = [(42px, 2px), (54px, 2px), (62px, 10px), (62px, 22px), (54px, 30px), (42px, 30px), (34px, 22px), (34px, 10px)]; material = ink.steel; tone = 3; finish = fx.cloth; }
+  fill face_0_1 { clip_to = block_0_1; inset = 3px; material = ink.steel; tone = 2; outline = off; top = 4; shadow = 1; }
+  polygon block_0_2 { points = [(74px, 2px), (86px, 2px), (94px, 10px), (94px, 22px), (86px, 30px), (74px, 30px), (66px, 22px), (66px, 10px)]; material = ink.steel; tone = 2; finish = fx.cloth; }
+  fill face_0_2 { clip_to = block_0_2; inset = 3px; material = ink.steel; tone = 2; outline = off; top = 4; shadow = 1; }
+  polygon block_0_3 { points = [(106px, 2px), (118px, 2px), (126px, 10px), (126px, 22px), (118px, 30px), (106px, 30px), (98px, 22px), (98px, 10px)]; material = ink.steel; tone = 3; finish = fx.cloth; }
+  fill face_0_3 { clip_to = block_0_3; inset = 3px; material = ink.steel; tone = 2; outline = off; top = 4; shadow = 1; }
+  polygon block_1_0 { points = [(26px, 34px), (38px, 34px), (46px, 42px), (46px, 54px), (38px, 62px), (26px, 62px), (18px, 54px), (18px, 42px)]; material = ink.steel; tone = 3; finish = fx.cloth; }
+  fill face_1_0 { clip_to = block_1_0; inset = 3px; material = ink.steel; tone = 2; outline = off; top = 4; shadow = 1; }
+  polygon block_1_1 { points = [(58px, 34px), (70px, 34px), (78px, 42px), (78px, 54px), (70px, 62px), (58px, 62px), (50px, 54px), (50px, 42px)]; material = ink.steel; tone = 2; finish = fx.cloth; }
+  fill face_1_1 { clip_to = block_1_1; inset = 3px; material = ink.steel; tone = 2; outline = off; top = 4; shadow = 1; }
+  polygon block_1_2 { points = [(90px, 34px), (102px, 34px), (110px, 42px), (110px, 54px), (102px, 62px), (90px, 62px), (82px, 54px), (82px, 42px)]; material = ink.steel; tone = 3; finish = fx.cloth; }
+  fill face_1_2 { clip_to = block_1_2; inset = 3px; material = ink.steel; tone = 2; outline = off; top = 4; shadow = 1; }
+  polygon block_1_3 { points = [(122px, 34px), (134px, 34px), (142px, 42px), (142px, 54px), (134px, 62px), (122px, 62px), (114px, 54px), (114px, 42px)]; material = ink.steel; tone = 2; finish = fx.cloth; }
+  fill face_1_3 { clip_to = block_1_3; inset = 3px; material = ink.steel; tone = 2; outline = off; top = 4; shadow = 1; }
+  polygon block_2_0 { points = [(10px, 66px), (22px, 66px), (30px, 74px), (30px, 86px), (22px, 94px), (10px, 94px), (2px, 86px), (2px, 74px)]; material = ink.steel; tone = 2; finish = fx.cloth; }
+  fill face_2_0 { clip_to = block_2_0; inset = 3px; material = ink.steel; tone = 2; outline = off; top = 4; shadow = 1; }
+  polygon block_2_1 { points = [(42px, 66px), (54px, 66px), (62px, 74px), (62px, 86px), (54px, 94px), (42px, 94px), (34px, 86px), (34px, 74px)]; material = ink.steel; tone = 3; finish = fx.cloth; }
+  fill face_2_1 { clip_to = block_2_1; inset = 3px; material = ink.steel; tone = 2; outline = off; top = 4; shadow = 1; }
+  polygon block_2_2 { points = [(74px, 66px), (86px, 66px), (94px, 74px), (94px, 86px), (86px, 94px), (74px, 94px), (66px, 86px), (66px, 74px)]; material = ink.steel; tone = 2; finish = fx.cloth; }
+  fill face_2_2 { clip_to = block_2_2; inset = 3px; material = ink.steel; tone = 2; outline = off; top = 4; shadow = 1; }
+  polygon block_2_3 { points = [(106px, 66px), (118px, 66px), (126px, 74px), (126px, 86px), (118px, 94px), (106px, 94px), (98px, 86px), (98px, 74px)]; material = ink.steel; tone = 3; finish = fx.cloth; }
+  fill face_2_3 { clip_to = block_2_3; inset = 3px; material = ink.steel; tone = 2; outline = off; top = 4; shadow = 1; }
+  polygon block_3_0 { points = [(26px, 98px), (38px, 98px), (46px, 106px), (46px, 118px), (38px, 126px), (26px, 126px), (18px, 118px), (18px, 106px)]; material = ink.steel; tone = 3; finish = fx.cloth; }
+  fill face_3_0 { clip_to = block_3_0; inset = 3px; material = ink.steel; tone = 2; outline = off; top = 4; shadow = 1; }
+  polygon block_3_1 { points = [(58px, 98px), (70px, 98px), (78px, 106px), (78px, 118px), (70px, 126px), (58px, 126px), (50px, 118px), (50px, 106px)]; material = ink.steel; tone = 2; finish = fx.cloth; }
+  fill face_3_1 { clip_to = block_3_1; inset = 3px; material = ink.steel; tone = 2; outline = off; top = 4; shadow = 1; }
+  polygon block_3_2 { points = [(90px, 98px), (102px, 98px), (110px, 106px), (110px, 118px), (102px, 126px), (90px, 126px), (82px, 118px), (82px, 106px)]; material = ink.steel; tone = 3; finish = fx.cloth; }
+  fill face_3_2 { clip_to = block_3_2; inset = 3px; material = ink.steel; tone = 2; outline = off; top = 4; shadow = 1; }
+  polygon block_3_3 { points = [(122px, 98px), (134px, 98px), (142px, 106px), (142px, 118px), (134px, 126px), (122px, 126px), (114px, 118px), (114px, 106px)]; material = ink.steel; tone = 2; finish = fx.cloth; }
+  fill face_3_3 { clip_to = block_3_3; inset = 3px; material = ink.steel; tone = 2; outline = off; top = 4; shadow = 1; }
 }

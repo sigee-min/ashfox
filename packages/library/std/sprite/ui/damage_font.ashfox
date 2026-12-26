@@ -1,16 +1,16 @@
 ashfox 1
 module damage_font {
   export resource digit_normal : material {
-    ramp { mode = auto; base = #eef2f7; preset = cool; }
+    ramp = [#102629, #3f505a, #78818d, #b8babd, #eaebec];
   }
   export resource digit_crit : material {
-    ramp { mode = auto; base = #f5be42; preset = vivid; }
+    ramp = [#311f18, #70471d, #a87e1e, #d0bc6c, #efedc5];
   }
   export resource digit_heal : material {
-    ramp { mode = auto; base = #54d97b; preset = organic; }
+    ramp = [#13280f, #11641a, #27a04b, #7bcf9d, #d1f4e4];
   }
   export resource digit_shadow : material {
-    ramp { mode = auto; base = #353b47; preset = cool; }
+    ramp = [#13262c, #37516a, #6f81a3, #b2bad5, #e9eaf7];
   }
 
   export design metrics {

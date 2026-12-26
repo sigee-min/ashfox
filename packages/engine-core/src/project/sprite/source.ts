@@ -2,7 +2,7 @@ import { HOOK_PASS_KINDS } from '@ashfox/internal-contracts/program';
 import { SourceFailureError } from '../source/failure';
 import { spriteSchemas } from './schema';
 import type { SourceImport } from '../program/syntax/blockAst';
-import { SHAPE_KINDS, SHAPE_KEYS_BY_KIND, normalizeShapeBlock } from '../../textures/shape/source';
+import { SHAPE_KEYS_BY_KIND, normalizeShapeBlock } from '../../textures/shape/source';
 import { deepFreeze } from '../../immutable';
 import { lowerOutputsStmt, type RawDeclaredOutput } from '../directory/declarations';
 import { lowerPreviewFromBlock, type RawDeclaredPreview } from '../directory/previewDecl';
@@ -62,7 +62,8 @@ interface ParsedMembers {
   readonly item: Record<string, unknown>;
 }
 
-const LAYER_OPS = new Set(['fill', 'part', 'erase', 'outline', 'pattern']);
+const SHAPE_KINDS = new Set(['rect', 'disc', 'line', 'polygon', 'dot', 'patch']);
+const LAYER_OPS = new Set(['fill', 'part']);
 const DECL_KINDS = new Set(['mask', 'material', 'finish']);
 
 const PIXEL_KEYS = new Set([
@@ -71,38 +72,11 @@ const PIXEL_KEYS = new Set([
   'to',
   'canvas',
   'slice',
-  'feather',
   'inset',
-  'bevel_width',
-  'axis',
   'size',
-  'width',
-  'height',
-  'rx',
-  'ry',
-  'r2',
-  'radius',
-  'chamfer',
   'thickness',
-  'end_thickness',
-  'base_width',
-  'tip_width',
-  'belly',
-  'curve',
-  'outer_r',
-  'inner_r',
-  'roundness',
-  'stroke',
   'points',
-  'period',
-  'scale',
-  'edge_width',
-  'mortar',
-  'joint',
-  'stagger',
-  'offset',
 ]);
-
 const SPRITE_PLAIN_UNITS: ReadonlySet<AshfoxUnit> = new Set(['plain', 'ratio']);
 const SPRITE_PIXEL_UNITS: ReadonlySet<AshfoxUnit> = new Set(['plain', 'texel']);
 
@@ -158,27 +132,6 @@ const exprToValue = (expr: AshfoxExpr, file: string, pixels: boolean, depth = 0)
   return failSyntax(file, expr.span, 'literal value', expr.kind);
 };
 
-const addSubblockField = (
-  key: 'pattern' | 'grain',
-  stmt: AshfoxNamedBlock,
-  inner: Record<string, unknown>,
-  record: Record<string, unknown>,
-  file: string,
-): void => {
-  if (key === 'pattern' && !stmt.name) {
-    failSyntax(file, stmt.span, 'pattern <kind> { ... }', 'unnamed pattern');
-  }
-  if (key in record) failSyntax(file, stmt.span, `unique ${key}`, `duplicate ${key}`);
-  const tagged =
-    key === 'pattern'
-      ? { kind: stmt.name!, ...inner }
-      : stmt.name
-        ? { mode: stmt.name, ...inner }
-        : inner;
-  record[key] = key === 'pattern' ? copySourceSpans(inner, tagged) : tagged;
-  noteSourceSpan(record, key, file, stmt.span);
-};
-
 const appendMaskShape = (
   stmt: AshfoxNamedBlock,
   inner: Record<string, unknown>,
@@ -188,10 +141,16 @@ const appendMaskShape = (
   const mode = inner.mode;
   const body = { ...inner };
   delete body.mode;
+  delete body.tone;
   const shape = normalizeShapeBlock(stmt.blockKind, body, (expected, actual) =>
     failSyntax(file, stmt.span, expected, actual),
   );
-  const entry = mode !== undefined ? { shape, mode } : { shape };
+  copySourceSpans(inner, shape);
+  const entry = {
+    shape,
+    ...(mode !== undefined ? { mode } : {}),
+    ...(inner.tone !== undefined ? { tone: inner.tone } : {}),
+  };
   const list = Array.isArray(record.shapes) ? (record.shapes as unknown[]) : [];
   list.push(entry);
   record.shapes = list;
@@ -209,10 +168,6 @@ const lowerNamedSubblock = (
     failSyntax(file, stmt.span, 'plain block header', stmt.blockKind);
   }
   const inner = lowerBlock(stmt.block, file, depth + 1, false);
-  if (stmt.blockKind === 'pattern' || stmt.blockKind === 'grain') {
-    addSubblockField(stmt.blockKind, stmt, inner, record, file);
-    return;
-  }
   if (SHAPE_KINDS.has(stmt.blockKind)) {
     if (forMask) {
       appendMaskShape(stmt, inner, record, file);
@@ -285,23 +240,6 @@ const addExportedDecl = (members: ParsedMembers, decl: AshfoxNamedBlock): void =
   else members.materials.push(entry);
 };
 
-const deriveCylinderAxis = (
-  shape: Readonly<Record<string, unknown>>,
-  layerBody: Record<string, unknown>,
-): void => {
-  const shade = layerBody.shade;
-  if (!shade || typeof shade !== 'object' || Array.isArray(shade)) return;
-  const shadeRec = shade as Record<string, unknown>;
-  if ((shadeRec.form !== 'cylinder' && shadeRec.form !== 'bevel') || 'axis' in shadeRec) return;
-  if (
-    (shape.kind === 'capsule' || shape.kind === 'line' || shape.kind === 'blade') &&
-    Array.isArray(shape.from) &&
-    Array.isArray(shape.to)
-  ) {
-    shadeRec.axis = [shape.from, shape.to];
-  }
-};
-
 const addShapeLayer = (
   file: string,
   layers: Record<string, unknown>[],
@@ -312,7 +250,9 @@ const addShapeLayer = (
   if ('id' in body || 'op' in body) {
     failSyntax(file, stmt.span, 'declaration-owned layer id and op', 'id/op');
   }
-  const shapeKeys = new Set(SHAPE_KEYS_BY_KIND[stmt.blockKind] ?? []);
+  const shapeKeys = new Set(
+    stmt.blockKind === 'disc' ? ['at', 'size'] : (SHAPE_KEYS_BY_KIND[stmt.blockKind] ?? []),
+  );
   const shapeInput: Record<string, unknown> = copySourceSpans(body, {});
   const layerBody: Record<string, unknown> = {};
   for (const [k, v] of Object.entries(body)) {
@@ -322,7 +262,7 @@ const addShapeLayer = (
   const shape = normalizeShapeBlock(stmt.blockKind, shapeInput, (expected, actual) =>
     failSyntax(file, stmt.span, expected, actual),
   );
-  deriveCylinderAxis(shape, layerBody);
+
   const layer = copySourceSpans(body, { id: stmt.name, op: 'shape', shape, ...layerBody });
   noteSourceSpan(layer, '', file, stmt.span);
   noteSourceSpan(layer, 'shape', file, stmt.span);

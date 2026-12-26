@@ -1,124 +1,35 @@
 ashfox 1
 sprite shell_badge {
-  import "std/sprite/ui/badges" as badges;
-  import "std/sprite/finish" as finishes;
-  export resource tint_a : material { ramp { mode = auto; base = #7e4152; preset = organic; } }
-  export resource tint_b : material { ramp { mode = auto; base = #cc7d62; preset = organic; } }
-  export resource tint_c : material { ramp { mode = auto; base = #dfc296; preset = warm; } }
-  export resource tint_d : material { ramp { mode = auto; base = #37586b; preset = metal; } }
-  export resource tint_e : material { ramp { mode = auto; base = #e0d9c6; preset = warm; } }
+  import "std/sprite/palette" as ink;
+  import "std/sprite/finish" as fx;
 
-  export resource gleam : material { ramp { mode = auto; base = #fffefa; preset = warm; } }
   profile = icon;
   canvas = (128px, 128px);
   preview inspect { sheet = inspect; }
 
-  polygon foot {
-    points = [(32px, 108px), (64px, 66px), (96px, 108px)];
-    material = tint_d; shade { form = round; finish = finishes.emboss; bevel_width = 4px; light = top_left; contrast = 2; specular = 1; }
-  }
-  capsule valve_0 {
-    from = (64px, 92px); to = (21.4px, 59.56px); radius = 14px;
-    material = tint_a; shade { form = round; light = top_left; contrast = 2; specular = 0; }
-  }
-  capsule rib_0 {
-    from = (64px, 92px); to = (21.4px, 59.56px); radius = 11px;
-    material = tint_b; shade { form = round; light = top_left; contrast = 2; specular = 0; }
-    grain soft { amount = 1; seed = 19; }
-  }
-  capsule ray_0 {
-    from = (64px, 92px); to = (21.4px, 59.56px); radius = 2.4px;
-    material = tint_c; shade { form = flat; }
-  }
-  capsule valve_1 {
-    from = (64px, 92px); to = (32.56px, 43.8px); radius = 14px;
-    material = tint_a; shade { form = round; light = top_left; contrast = 2; specular = 0; }
-  }
-  capsule rib_1 {
-    from = (64px, 92px); to = (32.56px, 43.8px); radius = 11px;
-    material = tint_b; shade { form = round; light = top_left; contrast = 2; specular = 0; }
-    grain soft { amount = 1; seed = 19; }
-  }
-  capsule ray_1 {
-    from = (64px, 92px); to = (32.56px, 43.8px); radius = 2.4px;
-    material = tint_c; shade { form = flat; }
-  }
-  capsule valve_2 {
-    from = (64px, 92px); to = (47.32px, 33.54px); radius = 14px;
-    material = tint_a; shade { form = round; light = top_left; contrast = 2; specular = 0; }
-  }
-  capsule rib_2 {
-    from = (64px, 92px); to = (47.32px, 33.54px); radius = 11px;
-    material = tint_b; shade { form = round; light = top_left; contrast = 2; specular = 0; }
-    grain soft { amount = 1; seed = 19; }
-  }
-  capsule ray_2 {
-    from = (64px, 92px); to = (47.32px, 33.54px); radius = 2.4px;
-    material = tint_c; shade { form = flat; }
-  }
-  capsule valve_3 {
-    from = (64px, 92px); to = (64px, 30px); radius = 14px;
-    material = tint_a; shade { form = round; light = top_left; contrast = 2; specular = 0; }
-  }
-  capsule rib_3 {
-    from = (64px, 92px); to = (64px, 30px); radius = 11px;
-    material = tint_b; shade { form = round; light = top_left; contrast = 2; specular = 0; }
-    grain soft { amount = 1; seed = 19; }
-  }
-  capsule ray_3 {
-    from = (64px, 92px); to = (64px, 30px); radius = 2.4px;
-    material = tint_c; shade { form = flat; }
-  }
-  capsule valve_4 {
-    from = (64px, 92px); to = (80.68px, 33.54px); radius = 14px;
-    material = tint_a; shade { form = round; light = top_left; contrast = 2; specular = 0; }
-  }
-  capsule rib_4 {
-    from = (64px, 92px); to = (80.68px, 33.54px); radius = 11px;
-    material = tint_b; shade { form = round; light = top_left; contrast = 2; specular = 0; }
-    grain soft { amount = 1; seed = 19; }
-  }
-  capsule ray_4 {
-    from = (64px, 92px); to = (80.68px, 33.54px); radius = 2.4px;
-    material = tint_c; shade { form = flat; }
-  }
-  capsule valve_5 {
-    from = (64px, 92px); to = (95.44px, 43.8px); radius = 14px;
-    material = tint_a; shade { form = round; light = top_left; contrast = 2; specular = 0; }
-  }
-  capsule rib_5 {
-    from = (64px, 92px); to = (95.44px, 43.8px); radius = 11px;
-    material = tint_b; shade { form = round; light = top_left; contrast = 2; specular = 0; }
-    grain soft { amount = 1; seed = 19; }
-  }
-  capsule ray_5 {
-    from = (64px, 92px); to = (95.44px, 43.8px); radius = 2.4px;
-    material = tint_c; shade { form = flat; }
-  }
-  capsule valve_6 {
-    from = (64px, 92px); to = (106.6px, 59.56px); radius = 14px;
-    material = tint_a; shade { form = round; light = top_left; contrast = 2; specular = 0; }
-  }
-  capsule rib_6 {
-    from = (64px, 92px); to = (106.6px, 59.56px); radius = 11px;
-    material = tint_b; shade { form = round; light = top_left; contrast = 2; specular = 0; }
-    grain soft { amount = 1; seed = 19; }
-  }
-  capsule ray_6 {
-    from = (64px, 92px); to = (106.6px, 59.56px); radius = 2.4px;
-    material = tint_c; shade { form = flat; }
-  }
-  part setting {
-    mask = badges.bezel; at = (44px, 72px);
-    material = tint_d; shade { form = round; finish = finishes.emboss; bevel_width = 3px; light = top_left; contrast = 2; specular = 1; }
-  }
-  ellipse pearl {
-    at = (64px, 92px); rx = 14px; ry = 14px;
-    material = tint_e; shade { form = round; light = top_left; contrast = 2; specular = 1; }
-  }
-  part highlight {
-    mask = badges.glint; at = (54px, 82px);
-    material = gleam; shade { form = flat; }
-  }
-  outline edge { mode = sel_out; strength = 2; inner_rim = false; }
+  polygon foot { points = [(32px, 108px), (64px, 66px), (96px, 108px)]; material = ink.teal; tone = 2; finish = fx.cloth; }
+  polygon valve_0 { points = [(60px, 94px), (25px, 73px), (19px, 64px), (20px, 58px), (25px, 52px), (33px, 51px), (41px, 56px), (65px, 88px)]; material = ink.rose; tone = 2; finish = fx.cloth; }
+  polygon rib_0 { points = [(49px, 82px), (24px, 67px), (23px, 61px), (27px, 58px), (50px, 78px)]; material = ink.rose; tone = 3; outline = off; }
+  polygon ray_0 { points = [(35px, 71px), (26px, 66px), (25px, 62px), (28px, 63px)]; material = ink.linen; tone = 4; outline = off; }
+  polygon valve_6 { points = [(63px, 88px), (87px, 55px), (97px, 51px), (103px, 52px), (108px, 58px), (108px, 66px), (103px, 74px), (68px, 94px)]; material = ink.rose; tone = 2; finish = fx.cloth; }
+  polygon rib_6 { points = [(75px, 78px), (93px, 55px), (99px, 55px), (102px, 59px), (80px, 79px)]; material = ink.rose; tone = 3; outline = off; }
+  polygon ray_6 { points = [(88px, 65px), (94px, 57px), (98px, 56px), (97px, 60px)]; material = ink.linen; tone = 4; outline = off; }
+  polygon valve_1 { points = [(60px, 92px), (28px, 58px), (26px, 48px), (28px, 42px), (34px, 37px), (43px, 39px), (49px, 46px), (66px, 88px)]; material = ink.rose; tone = 2; finish = fx.cloth; }
+  polygon rib_1 { points = [(52px, 78px), (30px, 52px), (30px, 46px), (35px, 44px), (54px, 75px)]; material = ink.rose; tone = 3; outline = off; }
+  polygon ray_1 { points = [(41px, 64px), (31px, 51px), (31px, 48px), (35px, 49px)]; material = ink.linen; tone = 4; outline = off; }
+  polygon valve_5 { points = [(62px, 88px), (79px, 45px), (87px, 38px), (94px, 37px), (100px, 42px), (102px, 50px), (99px, 59px), (68px, 92px)]; material = ink.rose; tone = 2; finish = fx.cloth; }
+  polygon rib_5 { points = [(71px, 75px), (85px, 44px), (91px, 42px), (95px, 45px), (75px, 76px)]; material = ink.rose; tone = 3; outline = off; }
+  polygon ray_5 { points = [(80px, 59px), (87px, 45px), (90px, 43px), (90px, 47px)]; material = ink.linen; tone = 4; outline = off; }
+  polygon valve_2 { points = [(60px, 91px), (38px, 43px), (38px, 33px), (41px, 28px), (49px, 26px), (56px, 30px), (61px, 38px), (67px, 89px)]; material = ink.rose; tone = 2; finish = fx.cloth; }
+  polygon rib_2 { points = [(56px, 76px), (40px, 38px), (43px, 33px), (48px, 32px), (59px, 73px)]; material = ink.rose; tone = 3; outline = off; }
+  polygon ray_2 { points = [(50px, 59px), (42px, 38px), (43px, 34px), (46px, 37px)]; material = ink.linen; tone = 4; outline = off; }
+  polygon valve_4 { points = [(61px, 89px), (67px, 37px), (73px, 28px), (79px, 26px), (87px, 28px), (91px, 35px), (90px, 44px), (68px, 91px)]; material = ink.rose; tone = 2; finish = fx.cloth; }
+  polygon rib_4 { points = [(66px, 74px), (72px, 34px), (78px, 30px), (82px, 33px), (70px, 73px)]; material = ink.rose; tone = 3; outline = off; }
+  polygon ray_4 { points = [(70px, 56px), (74px, 35px), (77px, 32px), (78px, 36px)]; material = ink.linen; tone = 4; outline = off; }
+  polygon valve_3 { points = [(60px, 90px), (52px, 32px), (55px, 22px), (60px, 18px), (68px, 18px), (74px, 24px), (76px, 33px), (68px, 90px)]; material = ink.rose; tone = 2; finish = fx.cloth; }
+  polygon rib_3 { points = [(61px, 74px), (56px, 28px), (60px, 23px), (65px, 24px), (65px, 72px)]; material = ink.rose; tone = 3; outline = off; }
+  polygon ray_3 { points = [(60px, 56px), (58px, 28px), (60px, 25px), (62px, 28px)]; material = ink.linen; tone = 4; outline = off; }
+  disc setting { at = (45px, 67px); size = (38px, 38px); material = ink.brass; tone = 2; finish = fx.metal; }
+  disc pearl { at = (50px, 72px); size = (28px, 28px); material = ink.steel; tone = 3; finish = fx.metal; }
+  disc gloss { at = (52px, 73px); size = (18px, 18px); material = ink.linen; tone = 4; outline = off; }
 }

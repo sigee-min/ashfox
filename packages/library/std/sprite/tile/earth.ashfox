@@ -1,9 +1,9 @@
 ashfox 1
 module earth {
   export resource dirt_loam : material {
-    ramp { mode = auto; base = #855b3c; preset = wood; }
+    ramp = [#351d1c, #7f412d, #b2774b, #d8b58d, #f4ead5];
   }
   export resource dirt_pebble : material {
-    ramp { mode = auto; base = #7a6b5d; preset = stone; }
+    ramp = [#341d1b, #694738, #977c63, #c6b9a6, #eeebe1];
   }
 }

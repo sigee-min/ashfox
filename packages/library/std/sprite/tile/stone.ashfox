@@ -1,54 +1,54 @@
 ashfox 1
 module stone {
   export resource cobblestone : material {
-    ramp { mode = auto; base = #7b818c; preset = stone; }
+    ramp = [#13262c, #3d5061, #768197, #b6bac6, #eaebf1];
   }
   export resource mortar_dark : material {
-    ramp { mode = auto; base = #4a505a; preset = stone; }
+    ramp = [#12262b, #395164, #72819b, #b4bacc, #e9ebf3];
   }
   export resource slate_tile : material {
-    ramp { mode = auto; base = #5a6370; preset = cool; }
+    ramp = [#11262a, #375163, #70829c, #b2bacd, #e9ebf4];
   }
   export resource sandstone : material {
-    ramp { mode = auto; base = #bfa373; preset = warm; }
+    ramp = [#311e18, #6c482a, #9b7d49, #c8ba92, #efecd8];
   }
   export resource moss_patch : material {
-    ramp { mode = auto; base = #548c42; preset = organic; }
+    ramp = [#1e260d, #2f5d0d, #4b9732, #8ecc84, #d6f4d6];
   }
   export resource alpine_granite : material {
-    ramp { mode = auto; base = #7f8691; preset = stone; }
+    ramp = [#12262b, #3b5060, #748195, #b5bac6, #eaebf1];
   }
   export resource granite_light : material {
-    ramp { mode = auto; base = #9fa6b2; preset = cool; }
+    ramp = [#12262b, #3d5060, #768195, #b7bac5, #eaebf0];
   }
   export resource dark_basalt : material {
-    ramp { mode = auto; base = #434752; preset = cool; }
+    ramp = [#14252d, #3c4f67, #75809f, #b5b9ce, #eaeaf4];
   }
   export resource basalt_seam : material {
-    ramp { mode = auto; base = #292c34; preset = stone; }
+    ramp = [#13252c, #3b5069, #7480a1, #b4b9d1, #e9eaf5];
   }
   export resource volcanic_soot : material {
-    ramp { mode = auto; base = #36343d; preset = warm; }
+    ramp = [#1d2236, #4b4a71, #847c9f, #beb7cb, #eeeaf2];
   }
   export resource volcanic_ember : material {
-    ramp { mode = auto; base = #5c433c; preset = warm; }
+    ramp = [#351c21, #7b413e, #ab7667, #d4b4a5, #f4eae0];
   }
   export resource cave_shale : material {
-    ramp { mode = auto; base = #4d525e; preset = cool; }
+    ramp = [#13252c, #3b5066, #74809d, #b5bace, #eaebf4];
   }
   export resource river_pebble : material {
-    ramp { mode = auto; base = #5b6d72; preset = cool; }
+    ramp = [#0f2823, #2b5658, #638791, #abbdc6, #e6ecf1];
   }
   export resource ashlar_limestone : material {
-    ramp { mode = auto; base = #8e8d91; preset = warm; }
+    ramp = [#1d2236, #4c4b65, #827e8f, #bbb9bd, #ecebec];
   }
   export resource arch_mortar : material {
-    ramp { mode = auto; base = #59575c; preset = stone; }
+    ramp = [#1f2038, #504a67, #857d92, #bdb9c0, #eceaed];
   }
 
   export resource masonry_joint : mask {
     size = (32px, 16px);
-    rect outer { at = (0px, 0px); size = (32px, 16px); }
-    rect inner { mode = subtract; at = (2px, 2px); size = (28px, 12px); }
+    rect stone { at = (0px, 0px); size = (32px, 16px); tone = 2; }
+    rect joint { at = (2px, 2px); size = (28px, 12px); mode = subtract; }
   }
 }

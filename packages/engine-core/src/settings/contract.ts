@@ -22,10 +22,7 @@ export interface AshfoxWaterSettings {
 }
 
 export interface AshfoxAuditSettings {
-  readonly maxBlockColors: number;
-  readonly maxConfettiRatio: number;
-  readonly maxGroundLuminanceSpread: number;
-  readonly maxTileNoiseRate: number;
+  readonly spriteColorLimit: number;
 }
 
 export interface AshfoxWorldSettings {
@@ -87,10 +84,7 @@ export const DEFAULT_ASHFOX_SETTINGS: AshfoxSettings = deepFreeze({
   },
   water: {},
   audit: {
-    maxBlockColors: 6,
-    maxConfettiRatio: 0.04,
-    maxGroundLuminanceSpread: 1.55,
-    maxTileNoiseRate: 0.14,
+    spriteColorLimit: 512,
   },
   world: {
     floraDensity: 1.0,

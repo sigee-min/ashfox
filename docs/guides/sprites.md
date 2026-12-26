@@ -1,41 +1,27 @@
 # Create item sprites and tiles
 
-Sprite sources produce deterministic square PNGs (`64×64`, `128×128`, or `256×256`, default `128×128`) rasterized via 4×4 supersampled analytical SDFs for items, seamless tiles, icons, UI panels (`ui_9slice`), FPS reticles (`crosshair`), HUD bars (`hud_bar`), and soft-alpha decals (`decal`), with a pure-CPU quality audit and 4-panel `preview inspect { sheet = inspect; }` sheet.
+Start with a small canvas and a dark outline. Check the silhouette at native size before adding highlights. The compiler writes only the exact ramp colors you choose.
 
 ## Build a complete sprite
 
-Save this complete source as `gem.ashfox` outside an ancestor workspace:
+Save the following as `gem.ashfox` outside an existing workspace.
 
 ```ashfox
 ashfox 1
 sprite gem {
+  import "std/sprite/item/currency" as coins;
   import "std/sprite/finish" as finishes;
-  preview inspect { sheet = inspect; }
-  export resource amethyst : material { ramp { mode = auto; base = #9c60cc; preset = gem; } }
-  export resource prism : material { ramp { mode = auto; base = #df9cf8; preset = emissive; } }
-  export resource stone_base : material { ramp { mode = auto; base = #767c8a; preset = stone; } }
   profile = item;
-  canvas = (128px, 128px);
-  capsule base_rock {
-    from = (36px, 92px); to = (92px, 92px); radius = 14px;
-    material = stone_base;
-    shade { form = round; light = top_left; contrast = 2; }
-    grain { mode = clustered; amount = 1; seed = 7; }
-  }
-  polygon spire {
-    points = [(44px, 88px), (48px, 28px), (64px, 16px), (80px, 28px), (84px, 88px)];
+  canvas = (48px, 48px);
+  preview inspect { sheet = inspect; }
+  export resource amethyst : material { ramp = [#251b38, #52337a, #9351bd, #dd8ae4, #fff2dd]; }
+  part stone {
+    mask = coins.gem_lozenge;
+    at = (0px, 0px);
     material = amethyst;
-    shade { form = facet; finish = finishes.gem; light = top_left; contrast = 3; specular = 2; }
-    pattern gradient { axis = y; to_material = prism; dither = false; }
-    grain { mode = soft; amount = 1; seed = 13; }
+    tone = 2;
+    finish = finishes.metal;
   }
-  star glint_star {
-    at = (58px, 32px); outer_r = 10px; inner_r = 3px; points = 4;
-    material = prism;
-    shade { form = flat; }
-    grain { mode = none; amount = 0; seed = 1; }
-  }
-  outline edge { mode = sel_out; strength = 2; inner_rim = true; }
 }
 ```
 
@@ -45,32 +31,16 @@ npx --no-install ashfox render gem.ashfox --view inspect --output gem-sheet.png
 npx --no-install ashfox build gem.ashfox --json
 ```
 
-Use the export directory from the response containing `gem.png`. Delivery (`build`) verifies `audit.passed === true` (`score >= 75`, target `>= 85`).
+Open `gem.png` in the export directory reported by the build. Try changing the third color to change the body, then the fifth to change the brightest facets. Keep the stops in increasing brightness order.
 
-## Compose with OKLCH ramps, shapes, patterns, and outlines
+## Shape the light
 
-- **Direct SDF shapes & `part`**: Compose silhouettes directly with 4×4 supersampled `rect` (with optional `radius` or `chamfer`), `ellipse`, `circle`, `capsule`, `polygon`, `line`, `blade`, `arc`, `ring`, `star`, `bezier`, and `patch` blocks or reusable compound `part` masks, shaded with `flat`, `round`, `bevel`, `cylinder`, or `facet` light forms and an optional `finish`, such as `metal`, `blade`, `glass`, `gem`, `emboss`, `gold` or `panel` from `std/sprite/finish`.
-- **Interior clipping (`clip_to`)**: Clip liquid fills, heraldry, or minimap paths cleanly inside any prior layer silhouette with optional `inset`.
-- **OKLCH ramps**: `ramp { mode = auto; base = #...; preset = ...; }` automatically generates continuous hue-shifted ramps around the unchanged base (warmer highlights, cooler shadows) across 10 presets (`warm`, `cool`, `metal`, `gem`, `wood`, `stone`, `organic`, `cloth`, `emissive`, `vivid`).
-- **`sel_out` & `inner_rim`**: `outline` draws smooth distance-field selective outlines (`strength = 1..3`) and subtle top-left interior rim highlights without flat black borders.
-- **Seamless tiles (`profile = tile`)**: Use `fill` and `pattern` layers (`brick`, `plank`, `voronoi`, `blotch`, `stripe`, `gradient`, `dither`, `crack`) which wrap toroidally across canvas edges. Stripe periods must divide the canvas along the stripe axis (both dimensions for diagonals). Brick widths must divide the canvas width, and brick and plank heights must divide the canvas height. Staggered bricks require an even number of rows. Linear tile gradients rise toward the center and return to their starting value at the opposite edge.
+A plane uses one base tone. Its default outline takes the darkest stop. Keep a bright edge on the upper left so the silhouette remains readable on a dark background. For cloth, draw two or three bands. For a blade, place a lit face, a shadow face and a narrow fuller within one mask. The [syntax reference](../language/sprites.md) shows how a mask combines shapes and how to inset a plane.
 
-Start with `docs/showcase/assets/sprites/wayfinder_dial.ashfox`, `seed_pouch.ashfox`, `reed_mat.ashfox`, `stitched_panel.ashfox` (`ui_9slice` with `slice = (18px, 18px, 18px, 18px)`), `shell_badge.ashfox` (`icon`), and the built-in sprite standard library (`ashfox library std list sprite`, including `std/sprite/ui/*` and `std/sprite/decal/*`). Keep project-specific shared sprite modules under `assets/module/` when shared across multiple sprites in a workspace.
+Study `seed_pouch.ashfox`, `wayfinder_dial.ashfox` and `stitched_panel.ashfox` under `docs/showcase/assets/sprites/`. The panel leaves 36 pixels on each side. For seamless 2D art, use `profile = tile;` and view the 3×3 repeat of `reed_mat.ashfox`. Browse the shared colors in `std/sprite/palette` and the masks under `std/sprite/item`.
 
-Without a `finish`, `form = flat` renders an unlit midtone (omit `light`, `contrast`, and `specular`, which are rejected there), and so does `contrast = 0` on lit forms. On lit surfaces (a non-flat form, or any form with a finish), set `light` to aim the lighting, `contrast` (0–3) for tonal separation, and optional `specular` (0–2, default 0) for highlight strength. A finish keeps its own reflections at the lowest settings, and `form` adds relief on top of it, with `flat` using the finish alone.
+## Review pixels
 
-`bevel` and `cylinder` require two distinct `axis` points to orient the relief; capsules, lines, and blades can derive these points from their endpoints. A finish with `spine` also accepts `axis` on the other forms (`flat`, `round`, `facet`) to place and orient the ridge. Optional `bevel_width` adjusts the edge or ridge width in pixels when the finish declares `spine`, `bevel`, or `band`. To tune a look, declare your own `export resource name : finish` as described in the [sprite syntax reference](../language/sprites.md#shading-and-grain).
+The CPU inspection sheet shows the art, silhouette or tile repeat, brightness and exact swatches. Check the first reported coordinates in the enlarged view. The audit lists each reason, its count and the first affected cell. It flags isolated colors, extra diagonal steps, spikes, weak contrast, framing and silhouette detail lost at small size. These findings guide review. Delivery fails for empty output, a visible RGB and alpha combination outside the materials used by the planes, or a color budget overrun. Set `audit.spriteColorLimit` to cap distinct visible RGBA values. The same color at two opacities counts twice if the alpha bytes differ.
 
-## Review pixels and audit craft
-
-```sh
-npx --no-install ashfox render gem.ashfox --view inspect --output gem-sheet.png
-npx --no-install ashfox check gem.ashfox
-```
-
-Declaring `preview inspect { sheet = inspect; }` renders a 512×512 4-panel sheet on the CPU (no browser needed):
-
-- **Items / icons / decals**: `1x + scaled preview`, `silhouette`, `value (luminance)`, and `palette + audit score`.
-- **Tiles**: `1x tile`, `3×3 seamless repeat`, `value (luminance)`, and `palette + audit score`.
-
-See [observation controls](observe.md) for `stage` (`final`, `silhouette`, `shade`, `grain`) and `scale` previews, and [Minecraft packs](minecraft-packs.md) or [game assets](game-assets.md) for pack binding.
+See [observation controls](observe.md), [Minecraft packs](minecraft-packs.md) and [game assets](game-assets.md) for further use.

@@ -1,5 +1,5 @@
 'use strict';
-import { bumpHexColor, editSource } from './dev';
+import { editSource } from './dev';
 import { commandOutput, REPO_ROOT, writeFiles } from './observecheck';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -187,7 +187,11 @@ const checkEdits = async (
     }
     return { snap, fresh };
   };
-  const { snap, fresh } = await edit('sprites/seed_pouch', bumpHexColor, full ? 1800 : undefined);
+  const { snap, fresh } = await edit(
+    'sprites/seed_pouch',
+    (s) => s.replace('tone = 2;', 'tone = 1;'),
+    full ? 1800 : undefined,
+  );
   assert.notEqual(fresh.receipt.sourceHash, before.receipt.sourceHash);
   assert.notEqual(fresh.bundleHash, before.bundleHash);
   if (!full) return;
