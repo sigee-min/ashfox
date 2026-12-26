@@ -53,7 +53,13 @@ export const readCell = (
   w: number,
   h: number,
   at: string,
+  budget: { remaining: number },
 ): CellOperation => {
+  // Charge authored patch data before decoding rows, including rows supplied by designs.
+  if (raw && typeof raw === 'object' && 'rows' in raw && Array.isArray(raw.rows)) {
+    for (const row of raw.rows) if (typeof row === 'string') budget.remaining -= row.length;
+    if (budget.remaining < 0) failSprite(file, at, 'bounded patch cells', raw.rows.length);
+  }
   if (raw && typeof raw === 'object' && 'kind' in raw && raw.kind === 'disc') {
     const disc = spriteBlock(file, raw, at, schemas.disc);
     return {
@@ -128,7 +134,7 @@ export const readFinishes = (file: string, raw: unknown) =>
     top: readInt(file, r.top, at + '/top', 0, 7),
     shadow: readInt(file, r.shadow, at + '/shadow', 0, 7),
   }));
-export const readMasks = (file: string, raw: unknown) =>
+export const readMasks = (file: string, raw: unknown, budget: { remaining: number }) =>
   readDeclared(file, raw, '/masks', schemas.mask, (r, at) => {
     const [w, h] = readPixelSize(file, r.size, at + '/size', 1);
     const list = readList(file, r.shapes, at + '/shapes', 32);
@@ -141,7 +147,7 @@ export const readMasks = (file: string, raw: unknown) =>
         spriteEnum(file, rec.mode, ptr + '/mode', ['add', 'subtract']) === 'subtract';
       const tone =
         rec.tone === undefined ? undefined : readInt(file, rec.tone, ptr + '/tone', 0, 7);
-      return { ...readCell(file, rec.shape, w, h, ptr + '/shape'), subtract, tone };
+      return { ...readCell(file, rec.shape, w, h, ptr + '/shape', budget), subtract, tone };
     });
   });
 export const freezeSpriteDoc = <T>(value: T): T => {

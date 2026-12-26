@@ -1,13 +1,14 @@
 ashfox 1
 module potion {
+  import "std/sprite/ui/panel" as ui;
   export resource bottle_glass : material {
-    ramp = [#0e2727, #205869, #5289af, #a0bedf, #e3ecfd];
+    ramp = [#101c26, #1c3444, #315664, #568690, #9bc9bd, #eff3d9];
   }
   export resource cork_wood : material {
     ramp = [#341d1b, #7c4229, #b27842, #d7b787, #f4ebd3];
   }
   export resource health_ruby : material {
-    ramp = [#341b2e, #8b3862, #e8608d, #ffa6b9, #ffe5e7];
+    ramp = [#230f1c, #521428, #832035, #b84246, #e17763, #fcc495];
   }
   export resource mana_azure : material {
     ramp = [#102629, #205673, #4888d0, #98bdfd, #e5ebff];
@@ -41,5 +42,52 @@ module potion {
     polygon drop { points = [(16px, 2px), (25px, 19px), (24px, 25px), (19px, 30px), (13px, 30px), (8px, 25px), (7px, 19px)]; }
     polygon light { tone = 3; points = [(16px, 8px), (16px, 26px), (10px, 23px), (10px, 19px)]; }
     rect gleam { at = (11px, 18px); size = (3px, 4px); tone = 4; }
+  }
+
+  export resource vial : mask {
+    size = (18px, 25px);
+    disc bulb { at = (0px, 5px); size = (18px, 20px); }
+    rect throat { at = (6px, 0px); size = (6px, 8px); }
+  }
+
+  export resource potion : part {
+    anchor neck { at = (16px, 5px); }
+    rect stopper { at = (13px, 2px); size = (6px, 4px); material = ui.gold; tone = 3; outline = sel_out; }
+    part glass { mask = vial; at = (7px, 5px); material = bottle_glass; tone = 2; top = 3; outline = sel_out; }
+    rect collar { at = (12px, 5px); size = (8px, 3px); material = bottle_glass; tone = 2; top = 3; outline = sel_out; }
+    rect liquid { at = (7px, 19px); size = (18px, 12px); material = ui.crimson; tone = 2; clip_to = glass; inset = 2px; top = 4; outline = off; }
+    disc glow { at = (9px, 20px); size = (12px, 7px); material = ui.crimson; tone = 3; clip_to = liquid; outline = off; }
+    patch reflection { at = (9px, 15px); rows = ["..00",".00.","00..","0..."]; material = bottle_glass; tone = 5; outline = off; }
+    line bounce { from = (22px, 21px); to = (21px, 23px); thickness = 1px; material = bottle_glass; tone = 3; outline = off; }
+    dot glint { at = (10px, 22px); material = bottle_glass; tone = 5; intent = highlight; outline = off; }
+  }
+
+  export resource vial_24 : mask {
+    size = (14px, 17px);
+    disc bulb { at = (0px, 2px); size = (14px, 15px); }
+    rect throat { at = (4px, 0px); size = (6px, 5px); }
+  }
+
+  export resource potion_24 : part {
+    anchor neck { at = (12px, 5px); }
+    rect stopper { at = (9px, 2px); size = (6px, 4px); material = ui.gold; tone = 3; outline = sel_out; }
+    part glass { mask = vial_24; at = (5px, 5px); material = bottle_glass; tone = 2; top = 3; outline = sel_out; }
+    rect collar { at = (8px, 5px); size = (8px, 2px); material = bottle_glass; tone = 2; top = 3; outline = sel_out; }
+    rect liquid { at = (5px, 13px); size = (14px, 9px); material = ui.crimson; tone = 2; clip_to = glass; inset = 2px; top = 4; outline = off; }
+    disc glow { at = (7px, 14px); size = (8px, 4px); material = ui.crimson; tone = 3; clip_to = liquid; outline = off; }
+    patch reflection { at = (7px, 9px); rows = ["..00",".00.","00..","0..."]; material = bottle_glass; tone = 5; outline = off; }
+    line bounce { from = (16px, 15px); to = (15px, 17px); thickness = 1px; material = bottle_glass; tone = 3; outline = off; }
+    dot glint { at = (8px, 16px); material = bottle_glass; tone = 5; intent = highlight; outline = off; }
+  }
+
+  export resource flask : part {
+    part body { mask = flask_round; at = (0px, 0px); material = bottle_glass; tone = 2; outline = sel_out; }
+    polygon liquid { points = [(18px, 55px), (35px, 52px), (56px, 56px), (78px, 51px), (78px, 89px), (18px, 89px)]; material = ui.crimson; tone = 2; top = 4; shadow = 1; clip_to = body; inset = 5px; outline = off; }
+    disc glow { at = (20px, 39px); size = (51px, 43px); material = ui.crimson; tone = 3; clip_to = liquid; outline = off; }
+    disc glint { at = (23px, 63px); size = (5px, 5px); material = bottle_glass; tone = 5; outline = off; }
+  }
+
+  export resource drop : part {
+    part body { mask = droplet_core; at = (0px, 0px); material = health_ruby; tone = 2; outline = sel_out; }
   }
 }

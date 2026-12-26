@@ -1,7 +1,7 @@
 ashfox 1
 module resource {
   export resource iron_ingot : material {
-    ramp = [#102729, #375260, #6f8398, #b3bbc9, #e9ebf2];
+    ramp = [#171720, #312c39, #514959, #827985, #b6b2ae, #f4e7cf];
   }
   export resource gold_ingot : material {
     ramp = [#311f18, #72471f, #ab7d22, #d2bb6b, #f1edc6];
@@ -10,7 +10,7 @@ module resource {
     ramp = [#351c1f, #863f33, #c77147, #e5b28a, #f9e9d3];
   }
   export resource amethyst_gem : material {
-    ramp = [#232039, #5c4194, #a66bdf, #dca9fb, #f9e5ff];
+    ramp = [#1d1331, #342252, #593d7a, #8457a2, #c298c8, #f7e2e3];
   }
   export resource crystal_core : material {
     ramp = [#0f2821, #0c5f5c, #2398ab, #80c8e0, #d6effe];
@@ -33,5 +33,14 @@ module resource {
     polygon flash { points = [(15px, 2px), (17px, 2px), (20px, 12px), (30px, 15px), (30px, 17px), (20px, 20px), (17px, 30px), (15px, 30px), (12px, 20px), (2px, 17px), (2px, 15px), (12px, 12px)]; }
     polygon flare { tone = 3; points = [(16px, 6px), (19px, 16px), (16px, 25px), (13px, 16px)]; }
     rect heart { at = (14px, 14px); size = (4px, 4px); tone = 4; }
+  }
+
+  export resource ingot : part {
+    part body { mask = ingot_bar; at = (0px, 0px); material = iron_ingot; tone = 2; outline = sel_out; }
+    line gleam { from = (27px, 17px); to = (54px, 17px); thickness = 1px; material = iron_ingot; tone = 5; outline = off; }
+  }
+
+  export resource spark : part {
+    part body { mask = facet_spark; at = (0px, 0px); material = amethyst_gem; tone = 2; outline = sel_out; }
   }
 }

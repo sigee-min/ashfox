@@ -5,7 +5,7 @@ import {
   sourcesMatch,
   writeProvenanceEntry,
 } from '../../project/source/cache';
-import { copySourceSpans } from '../../project/source/spans';
+import { keySourceSpan } from '../../project/source/spans';
 import { SpriteInputError } from '../../project/sprite/contract';
 import { parseSpriteSource, type SpriteSourceUnit } from '../../project/sprite/source';
 import { sha256Digest } from '../../provenance/digest';
@@ -32,6 +32,7 @@ interface SpriteGraph extends SpriteLookupCache {
   readonly designsByUnit: Map<string, Readonly<Record<string, Readonly<Record<string, unknown>>>>>;
   readonly depth: ImportDepth;
   readonly usedImports: Map<string, Set<string>>;
+  readonly parts: Map<string, { owner: string; part: Record<string, unknown> }>;
   readonly usedDecls: Set<string>;
 }
 
@@ -58,6 +59,18 @@ const visitSpriteUnit = (graph: SpriteGraph, path: string): void => {
     }
     for (const dep of unit.imports) visitSpriteUnit(graph, spriteRelative(path, dep, graph.files));
     graph.units.set(path, unit);
+    for (const part of unit.parts) {
+      const id = spriteSymbol(path, part.id, graph.spriteSymbols);
+      if (graph.parts.has(id))
+        throw new SpriteInputError({
+          code: 'sprite.contract',
+          file: path,
+          ...keySourceSpan(part, ''),
+          expected: 'unique part',
+          actual: String(part.id),
+        });
+      graph.parts.set(id, { owner: path, part });
+    }
     const cachedLookup = readProvenanceEntry<SpriteModuleLookup, SpriteSourceUnit>(
       graph.spriteLookups,
       path,
@@ -89,7 +102,7 @@ const resolveSpriteRef = (
   graph: SpriteGraph,
   path: string,
   reference: unknown,
-  kind: SpriteDeclKind,
+  kind: SpriteDeclKind | 'parts',
 ): string => {
   if (typeof reference !== 'string') throw new Error('Expected source reference');
   const parts = reference.split('.');
@@ -104,11 +117,16 @@ const resolveSpriteRef = (
   } else if (parts.length !== 1) {
     throw new Error('Expected local or alias.name reference');
   }
-  if (!graph.spriteLookups.get(owner)!.declIds[kind].has(id)) {
+  const symbol = spriteSymbol(owner, id, graph.spriteSymbols);
+  if (
+    !(kind === 'parts'
+      ? graph.parts.has(symbol)
+      : graph.spriteLookups.get(owner)!.declIds[kind].has(id))
+  ) {
     throw new Error(`Missing ${kind} declaration ${reference}`);
   }
   graph.usedDecls.add(`${owner}\u0000${kind}\u0000${id}`);
-  return spriteSymbol(owner, id, graph.spriteSymbols);
+  return symbol;
 };
 
 const resolveSpriteDesigns = (graph: SpriteGraph, unitPath: string, value: unknown): unknown => {
@@ -134,7 +152,7 @@ const checkSpriteHygiene = (graph: SpriteGraph): void => {
     throw spriteSyntaxError('sprite.unused-import', dead.path, 'referenced import', dead.alias);
   }
   const root = graph.units.get(graph.entry)!;
-  for (const kind of ['masks', 'materials', 'finishes'] as const) {
+  for (const kind of ['masks', 'materials', 'finishes', 'parts'] as const) {
     const unused = root[kind].find(
       (decl) => !graph.usedDecls.has(`${graph.entry}\u0000${kind}\u0000${String(decl.id)}`),
     );
@@ -147,7 +165,8 @@ const checkSpriteHygiene = (graph: SpriteGraph): void => {
       );
     }
   }
-  const totalDecls = root.masks.length + root.materials.length + root.finishes.length;
+  const totalDecls =
+    root.masks.length + root.materials.length + root.finishes.length + root.parts.length;
   if (root.imports.length > 0 || totalDecls < 4) return;
   const nonEmptyLines = countNonEmptySourceLines(graph.files.get(graph.entry)!.source);
   if (nonEmptyLines > 120) {
@@ -179,6 +198,7 @@ const resolveSpriteGraph = (
       (_path, limit) => new Error(`Sprite import depth exceeds ${limit}`),
     ),
     usedImports: new Map(),
+    parts: new Map(),
     usedDecls: new Set(),
   };
   visitSpriteUnit(graph, entry);
@@ -214,19 +234,16 @@ const buildRawSpriteDocument = (graph: SpriteGraph) => {
   const { entry } = graph;
   const { item: baseItem } = graph.units.get(entry)!;
   if (!baseItem) throw new Error('Entry must declare sprite');
-  const resolved = resolveSpriteDesigns(graph, entry, baseItem) as Record<string, unknown>;
-  const layers = (resolved.layers as readonly Record<string, unknown>[]).map((l) => {
-    const next: Record<string, unknown> = { ...l };
-    if ('material' in l) next.material = resolveSpriteRef(graph, entry, l.material, 'materials');
-    if ('finish' in l) next.finish = resolveSpriteRef(graph, entry, l.finish, 'finishes');
-    if (l.op === 'part') next.mask = resolveSpriteRef(graph, entry, l.mask, 'masks');
-    return copySourceSpans(l, next);
-  });
-  const selected = {
-    masks: new Set(layers.map((l) => l.mask)),
-    materials: new Set(layers.map((l) => l.material)),
-    finishes: new Set(layers.map((l) => l.finish)),
-  };
+  const { selected, resolve } = spriteBindings(graph);
+  const item = resolve(entry, baseItem, true);
+  const parts: Record<string, unknown>[] = [];
+  for (const id of selected.parts) {
+    const { part, owner } = graph.parts.get(id)!;
+    parts.push({ ...resolve(owner, part, true), id });
+  }
+  // Imports used only in a sibling export still belong to this module.
+  for (const [id, { part, owner }] of graph.parts)
+    if (!selected.parts.has(id)) resolve(owner, part, false);
   const resources: Record<SpriteDeclKind, Record<string, unknown>[]> = {
     masks: [],
     materials: [],
@@ -243,8 +260,7 @@ const buildRawSpriteDocument = (graph: SpriteGraph) => {
     }
   }
   checkSpriteHygiene(graph);
-  const item = { ...resolved, layers } as Record<string, unknown>;
-  return { ...resources, item };
+  return { ...resources, parts, item };
 };
 
 export const compileWorkspaceSprite = (
@@ -285,4 +301,51 @@ export const compileWorkspaceSprite = (
       paths: [...units.keys()].sort(),
     };
   }
+};
+
+const spriteBindings = (graph: SpriteGraph) => {
+  const selected = {
+    masks: new Set<unknown>(),
+    materials: new Set<unknown>(),
+    finishes: new Set<unknown>(),
+    parts: new Set<string>(),
+  };
+  const bind = (
+    path: string,
+    record: Record<string, unknown>,
+    used: boolean,
+  ): Record<string, unknown> => {
+    const out = { ...record };
+    for (const [field, kind] of [
+      ['mask', 'masks'],
+      ['material', 'materials'],
+      ['finish', 'finishes'],
+      ['use', 'parts'],
+    ] as const) {
+      if (!(field in record)) continue;
+      try {
+        const id = resolveSpriteRef(graph, path, record[field], kind);
+        out[field] = id;
+        if (used) selected[kind].add(id);
+      } catch (error) {
+        throw new SpriteInputError({
+          code: 'sprite.resolve',
+          file: path,
+          ...keySourceSpan(record, field),
+          expected: 'declared ' + kind,
+          actual: String(record[field]),
+          hint: String(error),
+        });
+      }
+    }
+    for (const key of ['layers', 'overrides']) {
+      const list = record[key];
+      if (Array.isArray(list)) out[key] = list.map((child) => bind(path, child, used));
+    }
+    return out;
+  };
+  const resolve = (path: string, raw: unknown, used: boolean) =>
+    bind(path, resolveSpriteDesigns(graph, path, raw) as Record<string, unknown>, used);
+
+  return { selected, resolve };
 };

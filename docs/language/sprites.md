@@ -20,6 +20,82 @@ sprite plaque {
   fill face { material = brass; tone = 1; clip_to = frame; inset = 3px; outline = off; }
 }
 ```
+## Painted parts
+
+A part groups named planes in draw order. Give it children directly, or place a
+painted resource with `use`. A resource keeps the materials, masks and finishes
+from its defining module. The consumer imports only the module it places.
+Use `mask` with `material` and `tone` when you want to paint a single mask yourself.
+
+Place the standard 32×32 sword with a single import. For a 24×24 canvas, use `gear.sword_24`. The `std/sprite/item/potion` and `std/sprite/item/equipment` modules provide `potion` and `shield` in the same sizes.
+
+```ashfox
+ashfox 1 sprite inventory_slot {
+  import "std/sprite/item/weapon" as gear;
+  profile = item;
+  canvas = (32px, 32px);
+  part blade { use = gear.sword; }
+}
+```
+
+Define a stud locally, place two copies and attach a third to the second stud's tip. To share the stud, move both the metal and stud declarations into a module and qualify the stud name with the import alias.
+
+```ashfox
+ashfox 1 sprite clasp {
+  export resource metal : material { opacity = 0.82; ramp = [#151828,#405479,#7f9bb8,#ddfaff]; }
+  export resource stud : part {
+    origin = (1px,1px);
+    anchor tip { at = (2px,1px); }
+    patch face {
+      at = (0px,0px); rows = [".0.","000",".0."];
+      material = metal; tone = 2;
+    }
+    dot glint { at = (1px,0px); material = metal; tone = 3; outline = off; }
+  }
+  export resource brass : material { ramp = [#22142a,#804637,#d28c43,#ffe69e]; }
+  profile = icon; canvas = (24px,16px);
+  part row {
+    at = (5px,8px);
+    part rivet { use = stud; repeat { count = 2; step = (6px,0px); } }
+    part end { use = stud; relative = "rivet[1].tip"; at = (5px,0px); turn = 1; }
+    override { target = "rivet[1].glint"; hide = true; }
+    override { target = "end.face"; material = brass; move = (0px,1px); }
+  }
+}
+```
+
+### Placement and names
+
+- Coordinates name integer cell centers. Subtract `origin`, reflect the x coordinate
+  with `mirror = x`, rotate clockwise by `turn` quarter turns (0–3), then add `at`
+  and the repeat displacement. Apply the parent transform last. An instance can
+  replace its exported origin. Omitted coordinates default to zero. Edge light
+  stays at the upper left and dithering stays on the canvas grid.
+- Put `anchor name { at = (x,y); }` inside a part. A sibling can use
+  `relative = sibling.name;` even before that sibling is drawn. Quote paths
+  containing brackets. Each sibling name and each local anchor name must be
+  unique. References must resolve without cycles.
+- Each repeat draws the whole subtree in ascending index order, starting at zero.
+  Give a positive `count` and either `step` or `radius`. For example,
+  `repeat { count = 8; radius = 12px; }` places eight copies clockwise from
+  the right without rotating them. Round each offset component to the nearest
+  cell, with ties within 0.000000001 pixels rounded away from zero.
+- Addresses follow names, so inserting a sibling leaves `row.rivet[1].face`
+  and `row.rivet[1]:tip` unchanged. Each `override` targets one descendant
+  relative to its containing part. Combine `hide`, `move` (an offset in the
+  target's parent coordinates), and `material` (a plane's replacement ramp)
+  in one block per target. The outer caller wins for each supplied field.
+  Keep all referenced stops available on the new ramp.
+- A plane can `clip_to` an earlier, unrepeated plane in its own group. Repeat
+  the group to repeat the clip. Hiding a clip source hides its dependent paint.
+  A clipped fill covers the transformed mask, including across the local origin.
+
+The compiler checks up to 32 levels, 96 expanded planes, 16,384 instances,
+524,288 combined patch cells, other mask operations, anchors and overrides,
+and 1,048,576 UTF-16 units for qualified paths. Local offsets are within
+±256 pixels and transformed coordinates within ±8,192. Hidden parts count
+toward the limits. The compiler checks layout before emitting planes.
+
 ## Geometry
 
 Give each plane a unique name, a `material` reference and a zero-based `tone`. Use whole pixels for geometry. A sprite can have up to 96 planes.
@@ -33,7 +109,7 @@ Give each plane a unique name, a `material` reference and a zero-based `tone`. U
 | `line` | Both `from` and `to` endpoints, with `thickness = 1px;` |
 | `polygon` | 3–32 `points`, even-odd fill at cell centers, top and left included on ties |
 | `patch` | `at` and equal-width `rows` of digits and dots, up to 256×256. Dots are empty. Optional `index` selects one digit. |
-| `part` | A reusable `mask` placed at `at` |
+| `part` | A placed `mask`, a painted resource referenced by `use`, or a group of planes |
 
 A mask declares its local `size` and up to 32 named shapes. Additive shapes inherit the plane tone or set a local `tone` for a facet. Use `mode = subtract;` for a cutout. Later additions can fill a cutout. The outline surrounds the combined mask.
 
