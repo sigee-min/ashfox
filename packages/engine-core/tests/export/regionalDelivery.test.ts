@@ -558,12 +558,15 @@ const furnishing = async ({ header, tiles, budget }: typeof vectors.residency) =
     files: [file('interior.glb', room - chairFile.bytes)],
     interior: { shell: true, rooms: [], origin: [0, 0, 0], props: [chair] },
   };
+  const bare = { ...house.interior, shell: false, props: [] };
   const world = {
     blockMeters: 1,
     archetypes: [
       house,
       { id: 'chair', pivot: [1, 0], bounds, files: [chairFile] },
       { ...house, id: 'other' },
+      { ...house, files: [], interior: { ...bare, rooms: gridOf('a/kiln.ashfox').roomRecords } },
+      { ...house, files: [], interior: bare },
     ],
   } as unknown as spec.RegionalHeader;
   const index = { header, tiles: new Map(tiles.map((tile) => [tile.key, tile])) };
@@ -575,7 +578,7 @@ const furnishing = async ({ header, tiles, budget }: typeof vectors.residency) =
     show: () => undefined,
     release: () => undefined,
   };
-  const run = async (lost?: number, pair?: 'shared' | 'swap') => {
+  const run = async (lost?: number, pair?: 'shared' | 'swap' | 'empty') => {
     const swap = pair === 'swap';
     const drops: number[] = [];
     const stream = createRegionalStream(
@@ -612,9 +615,20 @@ const furnishing = async ({ header, tiles, budget }: typeof vectors.residency) =
       },
     });
     const events: Parameters<typeof interiors.update>[2] = [];
-    const placements: spec.RegionalPlacement[] = [{ id: 'h', archetype: 0, ...ANCHOR }];
-    if (pair)
-      placements.push({ ...placements[0]!, id: 'second', ...(swap && { x: 150, archetype: 2 }) });
+    const placements: spec.RegionalPlacement[] = [
+      { id: 'h', archetype: pair === 'empty' ? 3 : 0, ...ANCHOR },
+    ];
+    if (pair === 'empty') {
+      placements.push(
+        { ...placements[0]!, id: 'second', turn: 1, x: 8 },
+        { ...placements[0]!, id: 'outdoors', archetype: 4 },
+      );
+    } else if (pair)
+      placements.push({
+        ...placements[0]!,
+        id: 'second',
+        ...(swap && { x: 150, archetype: 2 }),
+      });
     const ground = [{ tile: tiles[0] as unknown as spec.RegionalTileRecord, placements }];
     const eye = (x: number) => ({ x, y: 0, z: 0 }) as Parameters<typeof interiors.update>[1];
     const see = async (x: number, accept = true) => {
@@ -630,6 +644,13 @@ const furnishing = async ({ header, tiles, budget }: typeof vectors.residency) =
     return { drops, stream, see, events, standingNow, spot: () => spots.get(1)![0]!.elements };
   };
 
+  const empty = await run(undefined, 'empty');
+  for (const x of [0, 150, 0]) {
+    assert.deepEqual(await empty.see(x), []);
+    assert.deepEqual(empty.standingNow(), x ? [] : ['h', 'second']);
+    assert.equal(empty.stream.stats().residentBytes, 0);
+  }
+  assert.deepEqual(empty.drops, []);
   const swap = await run(undefined, 'swap');
   const both = room * 2 - chairFile.bytes;
   for (const [x, accept, shell, bytes] of [

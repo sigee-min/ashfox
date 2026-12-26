@@ -28,7 +28,7 @@ use std::collections::{HashMap, HashSet};
 /// One furnished placement.
 struct Room {
     archetype: usize,
-    /// Empty while its models are on their way.
+    /// A room carried by the exterior needs no additional entities.
     entities: Vec<Entity>,
     stood: bool,
     backing: Option<(Entity, Option<Entity>)>,
@@ -193,7 +193,7 @@ fn furnish_world(
             if archetype
                 .interior
                 .as_ref()
-                .is_none_or(|i| !i.shell && i.props.is_empty())
+                .is_none_or(|i| i.rooms.is_empty() && !i.shell && i.props.is_empty())
             {
                 continue;
             }
@@ -232,7 +232,7 @@ fn furnish_world(
             let need = parts(header, at).filter(|part| !inside.held.contains_key(part));
             let need: HashSet<Part> = need.collect();
             let bytes = need.iter().map(|&part| weight(header, part)).sum();
-            if !stream.hold(bytes) {
+            if bytes > 0 && !stream.hold(bytes) {
                 if inside.crowded.insert(p.id.clone()) {
                     let why = "the memory budget has no room for it";
                     failed.push((key, format!("interior of {}: {why}", p.id)));
@@ -254,9 +254,9 @@ fn furnish_world(
         }
         // WorldAssetRoot spawns asynchronously. Reveal the room and retire its backing
         // together only after the shell and all props have spawned.
-        if !room.entities.is_empty() {
+        if let Some((_, pane)) = room.backing {
             if room.entities.iter().all(|&e| scenes.stands(e)) {
-                if let Some((_, Some(backing))) = room.backing {
+                if let Some(backing) = pane {
                     commands.entity(backing).insert(Visibility::Hidden);
                 }
                 for &entity in &room.entities {
@@ -294,13 +294,14 @@ fn furnish_world(
         }
         // Prepare receiver data while the hidden shell and props spawn. The backing stays
         // visible until their first lit frame.
-        room.backing = scenes.backing(root, &p.id);
-        if let Some((building, _)) = room.backing {
-            commands
-                .entity(building)
-                .entry::<RoomLighting>()
-                .and_modify(|mut light| light.furnished = true);
-        }
+        let Some((building, pane)) = scenes.backing(root, &p.id) else {
+            continue;
+        };
+        room.backing = Some((building, pane));
+        commands
+            .entity(building)
+            .entry::<RoomLighting>()
+            .and_modify(|mut light| light.furnished = true);
         for (slot, (model, place)) in parts.into_iter().flatten().enumerate() {
             let held = WorldAssetRoot(model.unwrap().clone());
             let mut entity = commands.spawn((held, place, ChildOf(root), Visibility::Hidden));

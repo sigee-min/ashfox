@@ -157,7 +157,12 @@ const place = (
   }
   // Reverse stair openings may have been added by a later room.
   const placed = [...byId.values()];
-  placed.forEach(measureRoom);
+  for (const room of placed) {
+    measureRoom(room);
+    // Rasterized edges can interpolate just past the adjoining wall. Allow
+    // sub-texel error at seams without changing the measured surface or grid.
+    room.box.expandByScalar(blockMeters / 16384);
+  }
   return placed;
 };
 
