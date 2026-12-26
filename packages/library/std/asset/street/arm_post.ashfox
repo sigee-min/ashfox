@@ -5,6 +5,8 @@ model arm_post {
   import "std/asset/furniture/frame" as frame;
 
   traits { tags = [lantern, light]; contact = metal; }
+  // The cage bars stand around the light and would shade what it lights.
+  anchor glow : std.toggle_light { at = (0u, 33u, -8u); exclude = "cage/root/light cage/root/post_nw cage/root/post_ne cage/root/post_sw cage/root/post_se cage/root/rail_n cage/root/rail_s cage/root/rail_w cage/root/rail_e"; }
   component Carrier {
     requires rig rigging : rigid.RigidRig;
     requires surface iron : lamp.Mount;
