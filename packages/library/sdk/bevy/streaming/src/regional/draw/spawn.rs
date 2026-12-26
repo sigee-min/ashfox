@@ -45,7 +45,8 @@ pub(super) struct Resident {
     // The host marker is a generational Bevy entity. Its index alone cannot
     // distinguish a late visibility update from a new occupant of this tile.
     generation: Entity,
-    pub slots: Vec<Slot>,
+    terrain: Vec<Slot>,
+    pub plants: Vec<Slot>,
     pub origin: DVec3,
     pub root: Option<Entity>,
     pub rows: Option<super::clusters::TileRows>,
@@ -56,6 +57,7 @@ pub(crate) struct WorldPicture {
     pub(super) pool: Pool,
     pub(super) resident: HashMap<TileKey, Resident>,
     pub(super) staged: HashMap<TileKey, Resident>,
+    terrain_updates: HashMap<TileKey, Vec<Slot>>,
     hidden: HashSet<TileKey>,
     visible: HashSet<TileKey>,
     reading: Option<Task<Result<ArrayFiles, String>>>,
@@ -279,12 +281,18 @@ pub(crate) fn draw_tiles(
 
 fn follow(open: &mut OpenWorld, batch: &mut Batch, uploads: &Uploads) {
     let draw = &mut open.picture;
-    for key in open.step.release.iter().chain(&open.replaced) {
-        if let Some(next) = draw.staged.remove(key) {
+    for key in &open.replaced {
+        if let Some(next) = draw.terrain_updates.remove(key) {
+            let tile = draw.resident.get_mut(key).unwrap();
+            for slot in std::mem::replace(&mut tile.terrain, next) {
+                draw.pool.retire(slot, batch);
+            }
+        } else if let Some(next) = draw.staged.remove(key) {
             let old = draw.resident.insert(*key, next).unwrap();
             draw.retire(old, batch);
-            continue;
         }
+    }
+    for key in &open.step.release {
         uploads.forget((open.serial, *key));
         draw.shown.remove(key);
         draw.raising.remove(key);
@@ -300,14 +308,16 @@ fn follow(open: &mut OpenWorld, batch: &mut Batch, uploads: &Uploads) {
         .flat_map(|p| p.waiting.iter().copied())
         .collect();
     for &key in open.step.upload.iter().chain(&staged) {
-        let next = open
-            .pending
-            .as_ref()
-            .is_some_and(|p| p.waiting.contains(&key));
-        let tile = if next {
-            open.pending.as_mut().unwrap().tiles.get_mut(&key).unwrap()
+        let pending = open.pending.as_mut().filter(|p| p.waiting.contains(&key));
+        let next = pending.is_some();
+        let (tile, previous) = if let Some(pending) = pending {
+            let before = pending
+                .same_models
+                .contains(&key)
+                .then(|| &open.tiles[&key].ground);
+            (pending.tiles.get_mut(&key).unwrap(), before)
         } else {
-            open.tiles.get_mut(&key).unwrap()
+            (open.tiles.get_mut(&key).unwrap(), None)
         };
         let (Some(picture), Some(surfaces)) = (tile.picture.take(), &draw.surfaces) else {
             continue;
@@ -342,6 +352,18 @@ fn follow(open: &mut OpenWorld, batch: &mut Batch, uploads: &Uploads) {
             slots.push(slot);
             assets.meshes.push(id);
             assets.materials.push(surfaces.water.id().untyped());
+        }
+        // A changed height affects only plants anchored on that cell. Keep every
+        // existing row and moving hierarchy if its placement inputs are unchanged.
+        if let Some(before) = previous
+            && draw.resident[&key].origin == picture.origin
+            && picture.plants.iter().flat_map(|p| &p.cells).all(|&cell| {
+                before.height.get(cell as usize) == tile.ground.height.get(cell as usize)
+            })
+        {
+            draw.terrain_updates.insert(key, slots);
+            uploads.wait((open.serial, key), assets);
+            continue;
         }
         let header = &open.index.header;
         let dynamic = tile.ground.placements.iter().any(|p| {
@@ -379,7 +401,8 @@ fn follow(open: &mut OpenWorld, batch: &mut Batch, uploads: &Uploads) {
                 generation: open.entities[&key],
                 origin: picture.origin,
                 root: (root != open.entities[&key]).then_some(root),
-                slots,
+                terrain: slots,
+                plants: Vec::new(),
                 rows: None,
             },
         );
@@ -452,7 +475,7 @@ impl WorldPicture {
         if let Some(root) = tile.root {
             batch.commands.entity(root).try_despawn();
         }
-        for slot in tile.slots {
+        for slot in tile.terrain.into_iter().chain(tile.plants) {
             self.pool.retire(slot, batch);
         }
     }
@@ -477,7 +500,7 @@ impl WorldPicture {
         for (x, z) in [(0, 0), (1, 0), (-1, 0), (0, 1), (0, -1)] {
             let k = TileKey::new(key.level, key.x.saturating_add(x), key.z.saturating_add(z));
             if let Some(tile) = self.resident.get_mut(&k) {
-                for slot in &mut tile.slots {
+                for slot in tile.terrain.iter_mut().chain(&mut tile.plants) {
                     self.pool.show(
                         slot,
                         self.visible.contains(&k),

@@ -731,7 +731,7 @@ fn raise(
                     super::pool::Surface::Plant(part),
                     (bevy::math::Vec3::ONE, &[]),
                 );
-                resident.slots.push(slot);
+                resident.plants.push(slot);
                 tile.assets.meshes.push(id);
             }
         }

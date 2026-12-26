@@ -14,6 +14,8 @@ use std::collections::{HashMap, HashSet};
 pub(super) struct Pending {
     overlay: RegionalEdits,
     dirty: Vec<TileKey>,
+    #[cfg(feature = "render")]
+    pub(super) same_models: HashSet<TileKey>,
     pub(super) tiles: HashMap<TileKey, RegionalTile>,
     pub(super) waiting: HashSet<TileKey>,
 }
@@ -100,6 +102,8 @@ impl AshfoxRegionalState {
             let names = wanted_sections(draw);
             let mut tiles = HashMap::new();
             let mut dirty = Vec::new();
+            #[cfg(feature = "render")]
+            let mut same_models = HashSet::new();
             for range in ranges {
                 let before = overlay.tile(&range.key).unwrap();
                 let key = before.key();
@@ -108,6 +112,13 @@ impl AshfoxRegionalState {
                     continue;
                 }
                 dirty.push(key);
+                #[cfg(feature = "render")]
+                if ["placements", "decoration"].iter().all(|&name| {
+                    range.before.get(name).map(|s| &s.sha256)
+                        == range.after.get(name).map(|s| &s.sha256)
+                }) {
+                    same_models.insert(key);
+                }
                 let sections = RegionalSections::committed(record, bytes, &names);
                 let tile = decode(&index.header, record, sections, draw)?;
                 tiles.insert(key, tile);
@@ -115,6 +126,8 @@ impl AshfoxRegionalState {
             Ok(Pending {
                 overlay,
                 dirty,
+                #[cfg(feature = "render")]
+                same_models,
                 tiles,
                 waiting: HashSet::new(),
             })
