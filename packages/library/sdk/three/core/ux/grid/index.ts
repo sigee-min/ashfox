@@ -1,4 +1,4 @@
-import { createUxSession, stepUxSession } from '../../../../spec/ux/session';
+import { createUxSession, stepUxSession, uxMutation } from '../../../../spec/ux/session';
 import type {
   UxControl,
   UxEndpoint,
@@ -85,7 +85,8 @@ function gridPlan(
       continue;
     const amount = swap ? quantity : Math.min(quantity, target.capacity - target.quantity);
     if (amount <= 0) continue;
-    legs.push({ endpoint: target.endpoint, operation, quantity: amount });
+    const { resource, generation, slot, revision } = target.endpoint;
+    legs.push({ endpoint: { resource, generation, slot, revision }, operation, quantity: amount });
     quantity -= amount;
     if (!quantity) break;
   }
@@ -192,15 +193,7 @@ class GridUpdate {
     this.held = null;
   }
   submit(s: GridSlot, command: GridCommand) {
-    const { revision, ...address } = s.endpoint;
-    const request = {
-      kind: 'commit' as const,
-      view: this.session.view,
-      requestId: this.session.nextId++,
-      ...address,
-      expectedRevision: revision,
-      command,
-    };
+    const request = uxMutation(this.session, s.endpoint, command);
     this.session.open = [{ request, reconciling: false }];
     this.requests.push(request);
   }

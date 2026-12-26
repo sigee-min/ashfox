@@ -5,9 +5,14 @@ const traces = require('../../../../bevy/src/ux/grid/traces.json');
 
 module.exports = function replayGrid({ createSlotGrid, stepSlotGrid }) {
   let grid = createSlotGrid('grid');
+  const extra = { requestId: 44, view: 'host', kind: 'host', metadata: true };
   for (const [tick, row] of traces.steps.entries()) {
-    const snapshot = traces.snapshots[row.snapshot].map((key) => traces.slots[key]);
-    const step = stepSlotGrid(grid, { ...traces.frame, ...row, tick, snapshot });
+    const snapshot = traces.snapshots[row.snapshot].map((key) => {
+      const slot = traces.slots[key];
+      return { ...slot, endpoint: { ...slot.endpoint, ...extra } };
+    });
+    const events = tick === 6 ? [...row.events, traces.steps[5].events[0]] : row.events;
+    const step = stepSlotGrid(grid, { ...traces.frame, ...row, tick, snapshot, events });
     grid = step.grid;
     const { controls, ghost, cards } = step.presentation;
     const held = ghost?.quantity ?? 0;
