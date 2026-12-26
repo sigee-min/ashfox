@@ -2,6 +2,11 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { after, test } from 'node:test';
 import * as chrome from '../../../../packages/engine-core/tests/support/chromeHarness';
+import { CSM_PAGE, CSM_RENDERER } from '../../../../packages/engine-core/tests/support/csm';
+import {
+  REGIONAL_PAGE,
+  regionalFixture,
+} from '../../../../packages/engine-core/tests/support/regionalworld';
 import * as see from './support/interiordetect';
 
 // A 6 x 6 x 3 room with a 2 x 1.2 window in the far wall. Camera (0, 1.6, 2.6) toward (0, 1, -3),
@@ -195,5 +200,69 @@ test('each detector accepts its good scene and rejects the one with its defect',
     assert.equal((value - limit) * side >= 0, i % 2 === 0, `${label} ${value}`);
     if (measure !== shimmer)
       for (const again of frames) assert.deepEqual(again.data, frames[0]!.data, label);
+  }
+});
+
+test('a kiln lights its own room by day and night with no shadow slots', async () => {
+  const pairs = await chrome.runBrowserModule<see.Frame<string>[][]>(
+    `
+    ${CSM_PAGE}
+    ${REGIONAL_PAGE}
+    import { openRegionalSource } from './packages/library/sdk/three/core/regionalSource';
+    import { captureLinear } from './packages/render-core/tests/integration/support/interiordetect';
+    export async function run(fixture) {
+      const { fetchFn, transcoder } = await regionalPage(fixture);
+      ${CSM_RENDERER}
+      const scene = new THREE.Scene();
+      const rt = createAshfoxRuntime({ scene, renderer, fetchFn });
+      const world = await rt.loadWorld('current.json', {
+        camera: expCam, transcoder, lighting: { maxLights: 1, shadowLights: 0 }
+      });
+      const source = await openRegionalSource('current.json', { fetchFn });
+      const lots = [];
+      for (const tile of source.index.tiles.values()) {
+        if (tile.level || !tile.sections.placements) continue;
+        const sections = await source.sections(tile, ['placements']);
+        lots.push(...JSON.parse(new TextDecoder().decode(sections.get('placements'))));
+      }
+      const homes = lots.filter(p => source.index.header.archetypes[p.archetype].id === 'kit.hall');
+      eq(homes.length, 2, 'published kiln placements');
+      const [here, other] = homes;
+      const pose = new THREE.Matrix4().makeRotationY(here.turn * Math.PI / 2);
+      pose.setPosition(here.x, here.y / 2, here.z);
+      expCam.position.set(7.5, 2.6, 8).applyMatrix4(pose);
+      expCam.lookAt(new THREE.Vector3(3.5, 1.7, 8.5).applyMatrix4(pose));
+      expCam.updateMatrixWorld();
+      const stats = await world.streamAround(expCam);
+      ok(stats.shown && !stats.failed && !stats.loading && !stats.uploads, JSON.stringify(stats));
+      const draw = (stage, lot, on) => {
+        world.setTimeStage(stage);
+        world.setLightEnabled(lot.id, 'gallery:kiln:glow', on);
+        world.updateStill(expCam, 1);
+        const frame = captureLinear(renderer, 64, 48, () => renderer.render(scene, expCam));
+        eq(gl.getError(), gl.NO_ERROR, 'kiln readback');
+        return frame;
+      };
+      const frames = ['night', 'noon'].map(stage => [
+        draw(stage, other, true), draw(stage, other, false),
+        draw(stage, here, false), draw(stage, here, true),
+      ]);
+      rt.dispose();
+      renderer.dispose();
+      return frames;
+    }`,
+    await regionalFixture(),
+  );
+  // The same patch below the hearth, before bloom and tone mapping.
+  for (const frames of pairs) {
+    const decoded = frames.map(see.decodeFrame);
+    assert.ok(
+      decoded[0]!.data.some((v, i) => i % 4 === 3 && v > 0),
+      'no kiln geometry drawn',
+    );
+    const [both, local, off, repeat] = decoded.map((frame) => see.patch(frame, [32, 8]));
+    const noise = Math.abs(local! - repeat!);
+    assert.ok(Math.abs(both! - local!) <= noise, 'switching the other placement changes this room');
+    assert.ok(local! - off! > noise, `kiln on ${local}, off ${off}, noise ${noise}`);
   }
 });
