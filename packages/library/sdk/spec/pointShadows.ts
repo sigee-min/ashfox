@@ -115,8 +115,8 @@ export function createPointShadowSchedule() {
     },
     /** New cubes win when doing so leaves enough slots to meet every dirty face's deadline. */
     plan(frame: number, budget: number): readonly PointShadowFaceJob[] {
-      const limit = Math.max(0, Math.floor(budget));
-      if (!limit) return [];
+      const limit = Math.min(cubes.size * POINT_SHADOW_FACE_COUNT, Math.floor(budget));
+      if (limit <= 0) return [];
       const pending: (PointShadowFaceJob & { activating: boolean })[] = [];
       for (const [light, cube] of cubes) {
         for (let face = 0; face < POINT_SHADOW_FACE_COUNT; face++) {

@@ -39,12 +39,13 @@ export function run(arg: { worldState: any }) {
       renderer.readRenderTargetPixels(linear,32,24,1,1,pixel);
       return pixel[0]!;
     };
-    const red = (wall?: number, room?: string) => {
+    const red = (wall?: number, room?: string, live = false) => {
       const lamp = { ...arg.worldState.nightLights[0], position: [0, 0, 2], intensity: 80,
         enclosure: { min: [-2, -2, wall], max: [2, 2, 3] } };
       const source = room ? { ...lamp, id: 'house/bulb', room, shadow: true, flicker: 0 } : lamp;
       pool.setLights(wall === undefined ? {} : { interiorLights: [source] });
-      warmAtmo.updateStill(expCam);
+      if (live) warmAtmo.update(expCam, 0);
+      else warmAtmo.updateStill(expCam);
       return sample();
     };
     for (const [sunElevationDeg,scale] of [[-2,1],[4,1.34538241],[12,112.155008],[48,996.76294]]) {
@@ -121,7 +122,11 @@ export function run(arg: { worldState: any }) {
     };
     ok(red() === 0, 'unpowered room received light');
     flip(); const bounce = red(-2, 'hall'); flip();
-    const cold = sample(), fade = [];
+    const still = sample();
+    ok(Math.abs(still - bounce) < bounce * .001, 'still shadow return ' + [bounce,still]);
+    // Switch the lamp off and back on in live playback to exercise the initial fade.
+    red();
+    const cold = red(-2, 'hall', true), fade = [];
     for (let i = 0; i < 10; i++) {
       warmAtmo.update(expCam, 0);
       pool.renderPointShadows(renderer, warmScene, expCam);
