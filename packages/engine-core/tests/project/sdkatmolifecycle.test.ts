@@ -53,7 +53,7 @@ const run = async (): Promise<void> => {
           const [prop, pane] = await parser.getDependencies('material');
           const cam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0.1, 4);
           cam.position.z = 2;
-          const mesh = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), pane);
+          const mesh = new THREE.Mesh(new THREE.PlaneGeometry(2, 2, 2).toNonIndexed(), pane);
           scene.background = new THREE.Color(0x808080);
           scene.add(mesh);
           const dark = readFrame(scene, cam);
@@ -66,6 +66,39 @@ const run = async (): Promise<void> => {
           const sun = new THREE.DirectionalLight(0xffffff, 2);
           sun.position.z = 2; sun.position.y = 0; scene.add(sun);
           ok(readFrame(scene, cam).mean[0] > dark.mean[0], 'dielectric glint');
+          scene.remove(sun);
+          const colors = new THREE.BufferAttribute(new Float32Array(12 * 4).fill(1), 4);
+          mesh.geometry.setAttribute('color', colors);
+          pane.vertexColors = true;
+          pane.needsUpdate = true;
+          ok(samePixels(dark.px, readFrame(scene, cam).px), 'white equals absent COLOR_0');
+          const blue = new THREE.Color(0x3366cc), white = new THREE.Color(0xffffff);
+          const lamp = new THREE.PointLight(0xffffff, 16);
+          lamp.position.set(4, 0, 1);
+          scene.add(lamp);
+          const lit = readFrame(scene, cam).px;
+          for (const left of [true, false]) {
+            for (let i = 0; i < colors.count; i++) {
+              const c = (i < 6) === left ? blue : white;
+              colors.setXYZ(i, c.r, c.g, c.b);
+            }
+            colors.needsUpdate = true;
+            const { px } = readFrame(scene, cam);
+            const stained = left ? 32 : 96, clear = 128 - stained;
+            ok(samePixels(px.slice(clear, clear + 4), lit.slice(clear, clear + 4)), 'clear region unchanged');
+            for (const [i, tint] of blue.toArray().entries()) {
+              const expected = 128 * 0.75 * (0.75 + 0.25 * pane.color.toArray()[i] * tint);
+              const glint = lit[stained + i] - dark.px[stained + i];
+              ok(glint <= 2, 'no point light diffuse veil');
+              ok(Math.abs(px[stained + i] - glint - expected) <= 1, 'vertex tint follows the pane');
+            }
+            scene.add(sun);
+            ok(readFrame(scene, cam).px[stained] > px[stained], 'stained dielectric glint');
+            scene.remove(sun);
+          }
+          scene.background = null;
+          const alpha = readFrame(scene, cam).px;
+          eq(alpha[35], alpha[99], 'stain preserves coverage');
           mesh.geometry.dispose(); prop.dispose(); pane.dispose(); rt.dispose();
         }
 
