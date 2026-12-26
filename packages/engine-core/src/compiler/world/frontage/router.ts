@@ -88,6 +88,11 @@ export interface RouterWorkspace {
   /** The longest run a search counts: the longest run before a turn of any class. */
   readonly runs: number;
   readonly stamp: Uint32Array;
+  /** Entry checks shared by all headings and run lengths visiting a cell in one search. */
+  readonly checked: Uint32Array;
+  readonly estimate: Int32Array;
+  readonly barred: Uint8Array;
+  readonly banks: Uint8Array;
   curStamp: number;
   readonly bestDist: Int32Array;
   readonly parent: Int32Array;
@@ -179,6 +184,10 @@ export const createRouterWorkspace = (
     highest: new Int32Array(total).fill(BRIDGE_LIMIT),
     runs,
     stamp: new Uint32Array(count),
+    checked: new Uint32Array(total),
+    estimate: new Int32Array(total),
+    barred: new Uint8Array(total),
+    banks: new Uint8Array(total),
     curStamp: 0,
     bestDist: new Int32Array(count),
     parent: new Int32Array(count),
@@ -347,13 +356,37 @@ export const stampPlaza = (ws: RouterWorkspace, bounds: Bounds2, y: number): voi
     for (let x = bounds.minX; x <= bounds.maxX; x += 1) publish(ws, x, z, 2, y);
   }
 };
-/** A centerline is shared only for one street width next to the start or the goal. */
-const blocked = (s: Seg, x: number, z: number, lie: number): boolean => {
-  const i = gridIndex(s.ws.grid, x, z);
-  if (s.banned.has(i)) return true;
+/** All four lines through this cell share the same detour bound and endpoint exceptions. */
+const checkEntry = (s: Seg, i: number, x: number, z: number) => {
+  const { ws } = s;
+  const cell = { x, z };
+  ws.checked[i] = ws.curStamp;
+  ws.banks[i] = 0;
+  ws.estimate[i] = leastCost(s, cell, i);
+  if (s.banned.has(i) || distance(s.start, cell) + distance(cell, s.goal) > s.longest) {
+    ws.barred[i] = 15;
+    return;
+  }
   const near = (p: Cell2) => Math.max(Math.abs(x - p.x), Math.abs(z - p.z)) < s.width;
-  if ((s.ws.marks[i]! & CENTRE) !== 0 && (near(s.start) || near(s.goal))) return false;
-  return (s.cache.crowded[i]! & (1 << lie)) !== 0;
+  const shared = (ws.marks[i]! & CENTRE) !== 0 && (near(s.start) || near(s.goal));
+  ws.barred[i] = shared ? 0 : s.cache.crowded[i]!;
+};
+
+/** Both directions of a line see the same bank and the same water along the crossing. */
+const bankBlocks = (s: Seg, i: number, x: number, z: number, nd: number): boolean => {
+  const { ws } = s;
+  const lie = lieOf(nd);
+  const bit = 1 << lie;
+  if (ws.banks[i]! & bit) return (ws.banks[i]! & (bit << 4)) !== 0;
+  ws.banks[i]! |= bit;
+  if (
+    ws.pubState[i] !== 0 ||
+    !tooNear(ws.grid, ws.shore, s.street, { x, z }, lie) ||
+    bridging(s, x, z, nd)
+  )
+    return false;
+  ws.banks[i]! |= bit << 4;
+  return true;
 };
 /** Cells of the later of two stretches of one route that run side by side. */
 const doublingBack = (s: Seg, cells: readonly WalkCell[]): number[] => {
@@ -572,16 +605,19 @@ const tryDir = (
   const nx = cx + dx;
   const nz = cz + dz;
   if (!inGrid(ws.grid, nx, nz)) return;
-  const there = { x: nx, z: nz };
-  if (distance(s.start, there) + distance(there, s.goal) > s.longest) return;
-  if (blocked(s, nx, nz, lie) || (turn && blocked(s, cx, cz, lie))) return;
   const ni = gridIndex(ws.grid, nx, nz);
+  if (ws.checked[ni] !== ws.curStamp) checkEntry(s, ni, nx, nz);
+  const bit = 1 << lie;
+  if (ws.barred[ni]! & bit || (turn && ws.barred[gridIndex(ws.grid, cx, cz)]! & bit)) return;
   const ns = ensureStep(ws, cache, nx, nz, lie);
   const br = cache.state[ns] === STEP_BRIDGE;
-  const onDeck = br && ni !== s.goalIdx && !turn && crossable(s, { x: nx, z: nz }, nd);
-  if (cache.state[ns] !== STEP_OK && !onDeck) return;
-  const near = tooNear(ws.grid, ws.shore, s.street, { x: nx, z: nz }, lie);
-  if (ws.pubState[ni] === 0 && near && !bridging(s, nx, nz, nd)) return;
+  if (
+    br
+      ? ni === s.goalIdx || turn || !crossable(s, { x: nx, z: nz }, nd)
+      : cache.state[ns] !== STEP_OK
+  )
+    return;
+  if (bankBlocks(s, ni, nx, nz, nd)) return;
   let nLo = Math.max(cache.lo[ns]!, rLo - 1);
   let nHi = Math.min(cache.hi[ns]!, rHi + 1);
   if (ni === s.goalIdx && s.goalY !== undefined) {
@@ -599,7 +635,7 @@ const tryDir = (
   ws.stamp[next] = ws.curStamp;
   ws.bestDist[next] = ng;
   ws.parent[next] = st;
-  push(ws, next, nLo, nHi, leastCost(s, there, ni));
+  push(ws, next, nLo, nHi, ws.estimate[ni]!);
 };
 /**
  * Keeps overlapping cross-sections near a turn within a 1-tick band to prevent 2-tick cliffs.
@@ -762,13 +798,13 @@ const leastCost = (s: Seg, from: Cell2, i: number): number => {
  */
 const enterable = (s: Seg): boolean => {
   const { ws, cache, goal, goalIdx, goalY } = s;
+  checkEntry(s, goalIdx, goal.x, goal.z);
   return HEADINGS.some((_, nd) => {
     const lie = lieOf(nd);
     const at = ensureStep(ws, cache, goal.x, goal.z, lie);
-    if (cache.state[at] !== STEP_OK || blocked(s, goal.x, goal.z, lie)) return false;
+    if (cache.state[at] !== STEP_OK || ws.barred[goalIdx]! & (1 << lie)) return false;
     if (goalY !== undefined && (cache.lo[at]! > goalY || cache.hi[at]! < goalY)) return false;
-    const near = tooNear(ws.grid, ws.shore, s.street, goal, lie);
-    return ws.pubState[goalIdx] !== 0 || !near || bridging(s, goal.x, goal.z, nd);
+    return !bankBlocks(s, goalIdx, goal.x, goal.z, nd);
   });
 };
 const search = (s: Seg, startY?: number): number => {
@@ -779,7 +815,8 @@ const search = (s: Seg, startY?: number): number => {
   settle(ws);
   const sIdx = gridIndex(ws.grid, start.x, start.z);
   if (sIdx !== s.goalIdx && !enterable(s)) return -1;
-  const h0 = leastCost(s, start, sIdx);
+  checkEntry(s, sIdx, start.x, start.z);
+  const h0 = ws.estimate[sIdx]!;
   for (let d = 0; d < 8; d += 1) {
     const slot = ensureStep(ws, cache, start.x, start.z, lieOf(d));
     if (cache.state[slot] !== STEP_OK) continue;
