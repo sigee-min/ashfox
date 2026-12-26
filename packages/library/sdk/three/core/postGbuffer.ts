@@ -3,6 +3,7 @@ import { POST_MATERIAL_DEFAULTS } from '../../spec/post';
 import { TERRAIN_ATLAS_VERSION } from '../../spec/surface';
 import { WETNESS_TUNING } from '../../spec/wetness';
 import { threeAdapter, withRenderState } from './adapter';
+import { bindProxyEmission } from './regionalEmission';
 import { regionalPoses } from './post/motion';
 import { isFoliage } from './worldFlora';
 import { getArraySurface, type ArraySurface } from './arraySurface';
@@ -670,6 +671,7 @@ export class PostGbufferPass {
     });
     const cacheTag = `ashfox_post_gbuffer_v3_${key}`;
     mat.customProgramCacheKey = () => cacheTag;
+    bindProxyEmission(source, mat);
     if (joints) {
       mat.defines.ASHFOX_JOINTS = 1;
       mat.uniforms.uPrevJoints = { value: null };

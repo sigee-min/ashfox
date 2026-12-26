@@ -8,7 +8,10 @@ import type {
 import type { ThreePointShadowCaster } from './adapter';
 
 export type CasterCut = { first: number; end: number; target: number };
-const owners = new WeakMap<THREE.Matrix4, Map<number, string>>();
+export const owners = new WeakMap<
+  THREE.Matrix4,
+  Map<number, { id: string; room?: string; off: boolean }>
+>();
 export const pointSources = new WeakMap<THREE.Camera, string>();
 
 export function casterSpot(
@@ -22,7 +25,11 @@ export function casterSpot(
       if (member.prop !== prop) continue;
       let claimed = owners.get(spot);
       if (!claimed) owners.set(spot, (claimed = new Map()));
-      claimed.set(member.target, at.id + '/' + light.id);
+      claimed.set(member.target, {
+        id: at.id + '/' + light.id,
+        room: light.room,
+        off: false,
+      });
     }
   }
   return spot;
@@ -35,12 +42,13 @@ export function casterRanges(
   inside: boolean,
   mesh: number,
   primitive: number,
+  field: 'exclude' | 'faces' = 'exclude',
 ) {
   if (!targets) return;
   const ranges: CasterCut[] = [];
   for (const [target, t] of targets.entries()) {
     if (t.role !== (inside ? 'interior' : 'exterior')) continue;
-    for (const [m, p, first, count] of t.exclude) {
+    for (const [m, p, first, count] of t[field]) {
       if (m === mesh && p === primitive) ranges.push({ first, end: first + count, target });
     }
   }
@@ -69,7 +77,7 @@ export function* casterRuns(
   const targets = owners.get(spot);
   if (targets)
     for (const cut of cuts ?? []) {
-      const source = targets.get(cut.target);
+      const source = targets.get(cut.target)?.id;
       if (!source) continue;
       if (first < cut.first) yield { first, end: cut.first };
       yield { first: cut.first, end: cut.end, source };

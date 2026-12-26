@@ -1,0 +1,125 @@
+/** Per-target state in the same instance order as the visible and bloom passes. */
+import * as THREE from 'three';
+import { threeAdapter } from './adapter';
+import { owners, type CasterCut } from './regionalCasters';
+import type { WindowLighting } from './worldInteriorLighting';
+
+export function resolveEmission(spots: readonly THREE.Matrix4[], lights?: WindowLighting) {
+  if (!lights) return;
+  for (const spot of spots) {
+    const targets = owners.get(spot);
+    if (!targets) continue;
+    for (const source of targets.values())
+      source.off = !!source.room && !lights.fixtures.has(source.id);
+  }
+}
+
+export const powered = (spot: THREE.Matrix4, target: number) => !owners.get(spot)?.get(target)?.off;
+
+// Resolve element ranges before joint partitioning. When a vertex straddles
+// two targets, split the shared corner without changing element order.
+export function indexEmission(geometry: THREE.BufferGeometry, ranges?: readonly CasterCut[]) {
+  if (!ranges) return;
+  const index = geometry.index!;
+  const corners = new Float32Array(index.count);
+  for (const { first, end, target } of ranges) corners.fill(target + 1, first, end);
+  const ids = new Float32Array(geometry.getAttribute('position').count).fill(-1);
+  for (let i = 0; i < index.count; i++) {
+    const vertex = index.getX(i);
+    if (ids[vertex] !== -1 && ids[vertex] !== corners[i]) {
+      const flat = geometry.toNonIndexed();
+      for (const [key, attr] of Object.entries(flat.attributes)) geometry.setAttribute(key, attr);
+      geometry.setIndex(Array.from(corners.keys()));
+      geometry.setAttribute('ashfoxEmitter', new THREE.BufferAttribute(corners, 1));
+      return;
+    }
+    ids[vertex] = corners[i]!;
+  }
+  geometry.setAttribute('ashfoxEmitter', new THREE.BufferAttribute(ids, 1));
+}
+
+interface Binding {
+  texture: THREE.DataTexture;
+  spots: readonly THREE.Matrix4[];
+}
+
+const bindings = new WeakMap<THREE.Material, Binding>();
+
+export const bindEmission = (mesh: THREE.InstancedMesh, width: number) => {
+  if (!mesh.geometry.hasAttribute('ashfoxEmitter')) return;
+  const material = mesh.material as THREE.Material;
+  const prior = bindings.get(material);
+  const height = mesh.instanceMatrix.count;
+  if (prior && prior.texture.image.height === height) return;
+  const texture = new THREE.DataTexture(
+    new Uint8Array(width * height),
+    width,
+    height,
+    THREE.RedFormat,
+  );
+  texture.needsUpdate = true;
+  if (prior) {
+    prior.texture.dispose();
+    prior.texture = texture;
+    return;
+  }
+  const binding: Binding = { texture, spots: [] };
+  bindings.set(material, binding);
+  material.addEventListener('dispose', () => binding.texture.dispose());
+  gateEmission(material, binding);
+};
+
+// The G-buffer reads emission separately for bloom. Both programs sample the
+// same instance order and texture, including after a capacity change.
+export function bindProxyEmission(source: THREE.Material, proxy: THREE.ShaderMaterial) {
+  const binding = bindings.get(source);
+  if (binding) gateEmission(proxy, binding, true);
+}
+
+function gateEmission(material: THREE.Material, binding: Binding, proxy = false) {
+  const hooks = threeAdapter().materialHooks;
+  const base = hooks.read(material);
+  hooks.install(material, {
+    cacheKey: () => base.cacheKey?.call(material) + '|fixture',
+    compile(shader, renderer) {
+      base.compile?.call(material, shader, renderer);
+      shader.uniforms.uAshfoxOff = {
+        get value() {
+          return binding.texture;
+        },
+      };
+      shader.vertexShader =
+        `attribute float ashfoxEmitter;
+uniform highp sampler2D uAshfoxOff;
+flat out float vAshfoxOff;
+` +
+        shader.vertexShader.replace(
+          'void main() {',
+          `void main() {
+vAshfoxOff = ashfoxEmitter > 0.0 ? texelFetch(uAshfoxOff, ivec2(int(ashfoxEmitter)-1,gl_InstanceID),0).r : 0.0;`,
+        );
+      const before = proxy ? 'float emLuma =' : '#include <lights_physical_fragment>';
+      const emission = proxy ? 'em' : 'totalEmissiveRadiance';
+      shader.fragmentShader =
+        'flat in float vAshfoxOff;\n' +
+        shader.fragmentShader.replace(before, emission + ' *= 1.0 - vAshfoxOff;\n' + before);
+    },
+  });
+}
+
+export const updateEmission = (mesh: THREE.InstancedMesh, spots?: readonly THREE.Matrix4[]) => {
+  const binding = bindings.get(mesh.material as THREE.Material);
+  if (!binding) return;
+  if (spots) binding.spots = spots;
+  const { texture } = binding;
+  const { width, data } = texture.image;
+  binding.spots.forEach((spot, i) => {
+    for (let j = 0; j < width; j++) {
+      const value = powered(spot, j) ? 0 : 255;
+      const offset = i * width + j;
+      if (data![offset] === value) continue;
+      data![offset] = value;
+      texture.needsUpdate = true;
+    }
+  });
+};

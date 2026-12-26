@@ -330,7 +330,6 @@ fn fragment(
     let in = vertex_output;
     var pbr_input = pbr_input_from_standard_material(in, is_front);
     let room = room_at(in.world_position.xyz, in.world_normal);
-    var fixture = false;
     var here = wet;
     let tag = get_tag(in.instance_index);
     @if(ASHFOX_INSTANCE_FACTORS) {
@@ -363,7 +362,7 @@ fn fragment(
             let wn = pbr_input.world_normal;
             let t = normalize(in.world_tangent.xyz);
             pbr_input.N = normalize(t * n.x + cross(wn, t) * in.world_tangent.w * n.y + wn * n.z);
-            fixture = layer >= layers.glow_from;
+            let fixture = layer >= layers.glow_from;
             let gain = select(0.0, layers.glow_gain, fixture && room == layers.room_end);
             let glow = pbr_input.material.emissive.rgb * base.rgb * gain;
             pbr_input.material.emissive = vec4<f32>(glow, 0.0);
@@ -371,6 +370,17 @@ fn fragment(
                 here.surface_wetness = 0.0;
                 here.puddle_coverage = 0.0;
                 here.rain_intensity = 0.0;
+            }
+        }
+    }
+    @if(VERTEX_UVS_B && !ASHFOX_INSTANCE_FACTORS) {
+        if tag >= layers.room_end && tag != 0u && (tag >> 31u) == 0u && in.uv_b.x > 0.5 {
+            let slot = u32(round(in.uv_b.x)) - 1u;
+            let state = record_at(tag + slot/4u)[slot%4u];
+            if state < 0.0 {
+                pbr_input.material.emissive = vec4(0.0);
+            } else if state > 0.0 && layers.uv_scale > 0.0 {
+                pbr_input.material.emissive = vec4(pbr_input.material.base_color.rgb * (view.exposure / BASE_EXPOSURE),0.0);
             }
         }
     }
@@ -410,7 +420,8 @@ fn fragment(
     var out: FragmentOutput;
     if (pbr_input.material.flags & STANDARD_MATERIAL_FLAGS_UNLIT_BIT) == 0u {
         if room < layers.room_end {
-            out.color = room_light(room,pbr_input,fixture);
+            let emission = pbr_input.material.emissive;
+            out.color = room_light(room,pbr_input,emission.rgb*mix(1.0,view.exposure,emission.a));
         } else {
             out.color = apply_pbr_lighting(pbr_input);
         }

@@ -311,6 +311,23 @@ fn furnish_world(
                 .get(slot.wrapping_sub(usize::from(interior.shell)))
             {
                 models.play(prop.archetype, &mut entity, &p.id, slot);
+                models.fixtures(
+                    &mut entity,
+                    &header.archetypes[prop.archetype],
+                    prop.archetype,
+                    building,
+                    Some(slot - usize::from(interior.shell)),
+                    false,
+                );
+            } else {
+                models.fixtures(
+                    &mut entity,
+                    &header.archetypes[at],
+                    at,
+                    building,
+                    None,
+                    true,
+                );
             }
             room.entities.push(entity.id());
         }

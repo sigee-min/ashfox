@@ -348,6 +348,29 @@ impl Models {
         }
     }
 
+    pub(super) fn fixtures(
+        &self,
+        entity: &mut EntityCommands,
+        design: &RegionalArchetype,
+        at: usize,
+        building: Entity,
+        prop: Option<usize>,
+        inside: bool,
+    ) {
+        let models = if inside { &self.insides } else { &self.models };
+        if !design.targets.is_empty()
+            && let Some(Model::Ready(_, file, _)) = models.get(&at)
+        {
+            entity.insert(super::playback::Fixtures {
+                file: file.clone(),
+                building,
+                prop,
+                inside,
+                targets: design.targets.clone(),
+            });
+        }
+    }
+
     /// The scene and the file of a model, once it is ready.
     pub(crate) fn scene_and_file(&self, at: usize) -> Option<(Handle<WorldAsset>, Handle<Gltf>)> {
         match self.models.get(&at)? {
@@ -573,6 +596,10 @@ fn raise(
                         .exterior(design.pivot)
                     });
                     entity.insert(light.clone());
+                    let building = entity.id();
+                    picture
+                        .models
+                        .fixtures(&mut entity, design, at, building, None, false);
                 }
                 entity.insert(Exterior(id));
             }

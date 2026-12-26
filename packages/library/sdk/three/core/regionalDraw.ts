@@ -18,6 +18,13 @@ import {
   type RegionalPlacement,
 } from '../../spec/regionalIndex';
 import { casterSpot, casterRanges, partitionCuts, bindCasterSlots } from './regionalCasters';
+import {
+  bindEmission,
+  indexEmission,
+  powered,
+  resolveEmission,
+  updateEmission,
+} from './regionalEmission';
 import { RegionalPoses, regionalPoses } from './post/motion';
 import { ClusterDraw, type ClusterSource, type RegionalArchetypePart } from './regionalClusters';
 import { threeAdapter, type ThreeGltf } from './adapter';
@@ -33,7 +40,7 @@ import { isAshfoxLoopClip } from './glbPrepare';
 import type { RegionalSource } from './regionalSource';
 import type { RegionalTextures } from './regionalTextures';
 import { separateAttributes, type RegionalTileData } from './regionalTile';
-import type { AshfoxCrowdMeta, AshfoxHooksDoc } from './types';
+import type { AshfoxCrowdMeta } from './types';
 import { windowRadiance, type WindowLighting } from './worldInteriorLighting';
 import type { AshfoxWorldAtmosphere } from './worldTypes';
 import { bindWaterMeshes } from './worldWaterMount';
@@ -311,17 +318,12 @@ const partOf = (mesh: THREE.Mesh): RegionalArchetypePart => {
   return { backing, castShadow, geometry, material: surface, matrix: mesh.matrixWorld.clone() };
 };
 
+const driven = new WeakMap<THREE.Object3D, number>();
+
 /** One native mixer per model. The pose is consumed immediately, never cloned per placement. */
 function propMotion({ scene, animations, parser }: ThreeGltf) {
   const clip = animations[0];
   if (!clip || !clip.duration) return;
-  let enabled = true;
-  scene.traverse((node) => {
-    const hooks = (node.userData.ashfox as { hooks?: AshfoxHooksDoc } | undefined)?.hooks;
-    if (hooks?.anchors.some((a) => a.schema === 'std.toggle_light' && a.props.default_on === false))
-      enabled = false;
-  });
-  if (!enabled) return;
   const source = parser.json.animations[0] as { channels: { target: { node: number } }[] };
   const targets = new Set(source.channels.map((c) => c.target.node));
   const mixer = new THREE.AnimationMixer(scene);
@@ -434,6 +436,10 @@ async function exteriorParts(
     const part = partOf(mesh);
     const ref = gltf.parser.associations.get(mesh) as { meshes: number; primitives: number };
     part.cuts = casterRanges(archetype.targets, inside, ref.meshes, ref.primitives);
+    indexEmission(
+      part.geometry,
+      casterRanges(archetype.targets, inside, ref.meshes, ref.primitives, 'faces'),
+    );
     if (surfaces.length) {
       const material = gltf.parser.associations.get(part.material)?.materials;
       if (material === undefined || !surfaces[material])
@@ -444,6 +450,14 @@ async function exteriorParts(
     const skin = mesh as THREE.SkinnedMesh;
     return motion && skin.isSkinnedMesh ? jointParts(skin, part, motion) : [part];
   });
+  for (const part of parts) {
+    if (!part.joint) continue;
+    const node = gltf.parser.associations.get(part.joint.driver)?.nodes;
+    const target = archetype.targets?.findIndex(
+      (t) => t.role === (inside ? 'interior' : 'exterior') && t.joints.includes(node!),
+    );
+    if (target !== undefined && target >= 0) driven.set(part.joint.driver, target);
+  }
   return { parts, motion };
 }
 
@@ -894,11 +908,13 @@ class RegionalDraw {
       for (const [i, part] of model.parts.entries()) {
         if (!part.joint || (set.far[i] && !reached)) continue;
         const { driver, local } = part.joint;
-        if (live) this.instance.multiplyMatrices(spot, driver.matrixWorld).multiply(local);
+        const target = driven.get(driver);
+        const moving = live && (target === undefined || powered(spot, target));
+        if (moving) this.instance.multiplyMatrices(spot, driver.matrixWorld).multiply(local);
         else this.instance.multiplyMatrices(spot, part.matrix);
         const mesh = set.meshes[i]!;
         const index = set.far[i] ? near : slot;
-        regionalPoses.get(mesh)!.update(index, live);
+        regionalPoses.get(mesh)!.update(index, moving);
         mesh.setMatrixAt(index, this.instance);
       }
       if (reached) near++;
@@ -951,8 +967,14 @@ class RegionalDraw {
   lightWindows(windows: WindowLighting): void {
     if (windows.fixtures === this.windows?.fixtures && windows.schedule === this.windows.schedule)
       return;
+    const changed = windows.fixtures !== this.windows?.fixtures;
     this.windows = { ...windows };
     for (const [key, set] of this.sets) {
+      if (changed) {
+        resolveEmission(set.spots, windows);
+        for (const mesh of set.meshes) updateEmission(mesh);
+        for (const mesh of set.far) if (mesh) updateEmission(mesh);
+      }
       if (key < 0 || !set.closedPlacements.length) continue;
       this.models.get(key)?.parts.forEach((part, i) => {
         if (part.backing)
@@ -1002,6 +1024,7 @@ class RegionalDraw {
       this.reached.set(spot, reached);
       (reached ? near : far).push(spot);
     }
+    resolveEmission(set.spots, this.windows);
     const closed = new Set(set.closed);
     const fill = (mesh: THREE.InstancedMesh, at: number, list: readonly THREE.Matrix4[]) => {
       if (list.length)
@@ -1011,6 +1034,7 @@ class RegionalDraw {
         );
       this.fill(mesh, model.parts[at]!.matrix, list);
       bindCasterSlots(mesh, model.parts[at]!.cuts, list);
+      updateEmission(mesh, list);
     };
     set.meshes.forEach((mesh, at) => {
       const distant = set.far[at];
@@ -1070,12 +1094,12 @@ class RegionalDraw {
     if (count <= set.capacity) return set;
     this.clearSet(set);
     set.capacity = THREE.MathUtils.ceilPowerOfTwo(count);
-    this.meshSet(model, set);
+    this.meshSet(key, model, set);
     return set;
   }
 
   /** Makes and binds the instanced meshes of a set. */
-  private meshSet(model: RegionalArchetypeModel, set: InstanceSet): void {
+  private meshSet(key: number, model: RegionalArchetypeModel, set: InstanceSet): void {
     const { deps, relief } = this;
     const make = (geometry: THREE.BufferGeometry, material: THREE.Material) => {
       const mesh = new THREE.InstancedMesh(geometry, material, set.capacity);
@@ -1115,7 +1139,10 @@ class RegionalDraw {
     // Atmosphere patches the window materials after the lighting has cloned them.
     set.releaseWindows = deps.bindWindows(set.holder, all);
     for (const mesh of far) relief.drop(mesh.material as THREE.Material);
-    for (const mesh of all) this.shadows.cut(mesh);
+    for (const mesh of all) {
+      this.shadows.cut(mesh);
+      bindEmission(mesh, this.header.archetypes[archetypeOf(key)]!.targets?.length ?? 0);
+    }
     lit(deps, set.holder, all, false);
     for (const [at, part] of model.parts.entries()) {
       for (const mesh of [set.meshes[at], set.far[at]]) {
