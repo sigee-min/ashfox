@@ -363,8 +363,13 @@ function createArrayTexture(size: number, layers: number, srgb: boolean): ThreeA
 const CSM_DIR_SHADOW_CALL =
   'getShadow( directionalShadowMap[ i ], directionalLightShadow.shadowMapSize, directionalLightShadow.shadowIntensity, directionalLightShadow.shadowBias, directionalLightShadow.shadowRadius, vDirectionalShadowCoord[ i ] )';
 
+// Physical direct light uses this clamped cosine for both lobes. Native clearcoat
+// can face the light with a separate normal, so it still needs the shadow.
 const CSM_DIR_SHADOW_PCSS_CALL = [
   '',
+  '#if defined(STANDARD) && !defined(USE_CLEARCOAT)',
+  'dot(geometryNormal, directLight.direction) <= 0.0 ? 1.0 :',
+  '#endif',
   '#ifdef ASHFOX_CSM_PCSS',
   'ashfoxGetCsmShadowPcss( directionalShadowMap[ i ], directionalLightShadow.shadowMapSize, directionalLightShadow.shadowIntensity, directionalLightShadow.shadowBias, directionalLightShadow.shadowRadius, vDirectionalShadowCoord[ i ] )',
   '#else',
