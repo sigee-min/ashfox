@@ -1,7 +1,0 @@
-ashfox 1
-module catalog {
-  import "std/sprite/flora/grasses" as grasses;
-  import "std/sprite/flora/blooms" as blooms;
-  export design Grasses : asset_ref { source = grasses; }
-  export design Blooms : asset_ref { source = blooms; }
-}

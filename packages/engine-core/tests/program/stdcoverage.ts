@@ -19,7 +19,7 @@ const sources = fs
     encoding: 'utf8',
   })
   .filter((file) => file.endsWith('.ashfox'));
-assert.ok(modules.has('std/sprite/tile/flora'));
+assert.ok(modules.has('std/sprite/tile/foliage'));
 assert.equal(modules.size, sources.length);
 
 // Probe each module independently. A direct import of every module at once would
@@ -226,7 +226,7 @@ export const checkLibrary = (full: boolean) => {
     ? [...modules.keys()]
     : [
         'std/asset/notice_board',
-        'std/sprite/tile/flora',
+        'std/sprite/tile/foliage',
         'std/asset/furniture/tables',
         'std/structure/arch/medieval',
       ];
