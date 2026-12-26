@@ -1,0 +1,16 @@
+[package]
+name = "quay-ui"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[[bin]]
+name = "quay-ui"
+path = "main.rs"
+
+[dependencies]
+ashfox-bevy-foundation = { path = "dist/sdk/bevy/foundation", features = ["client"] }
+bevy = { version = "=0.20.1", default-features = false, features = [
+  "bevy_sprite_render", "bevy_winit", "bevy_gilrs", "x11", "multi_threaded",
+] }
+serde_json = "1"

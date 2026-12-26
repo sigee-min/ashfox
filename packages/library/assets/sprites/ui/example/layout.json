@@ -1,0 +1,62 @@
+{
+  "field": [
+    ["terrain", "quay_map", 565, 21],
+    ["map", "frame_64", 560, 16],
+    ["north", "cursor", 584, 38],
+    ["quest", "diamond_pin", 570, 46],
+    ["aim", "crosshair", 304, 164],
+    ["heart", "heart_16", 16, 14],
+    ["drop", "mana_drop_16", 16, 30],
+    ["talk", "plate_button", 16, 316, 88, 28, "talk"],
+    ["bag", "plate_button", 108, 316, 108, 28, "bag"],
+    ["cast", "plate_button", 536, 316, 88, 28, "cast"],
+    ["skill", "hotbar_slot", 496, 312],
+    ["spell", "stamina_bolt_24", 500, 316],
+    ["ring", "cooldown_ring", 500, 316],
+    ["health", "health", 36, 16],
+    ["mana", "mana", 36, 32]
+  ],
+  "dialogue": [
+    ["panel", "dialogue", 148, 204, 344, 132],
+    ["name", "label_npc", 172, 224],
+    ["line", "label_greet", 172, 248],
+    ["choice", "label_detail", 172, 264],
+    ["back", "text_button", 168, 292, 96, 28, "back"],
+    ["bag", "plate_button", 348, 292, 124, 28, "bag"]
+  ],
+  "inventory": [
+    ["panel", "inventory", 124, 56, 392, 248],
+    ["title", "label_bag", 148, 76],
+    ["category", "label_supplies", 368, 76],
+    ["gear", "segment", 148, 100, 52, 24, "gear"],
+    ["items", "segment", 204, 100, 52, 24, "items"],
+    ["sword", "slot", 148, 140],
+    ["shield", "slot", 188, 140],
+    ["pack", "slot", 228, 140],
+    ["locked", "slot", 268, 140],
+    ["pick", "label_sword", 148, 188],
+    ["power", "label_power", 148, 216],
+    ["strength", "slider_horizontal", 144, 232],
+    ["scroll", "scrollbar", 484, 100],
+    ["auto", "check", 368, 232],
+    ["caption", "label_auto", 396, 238],
+    ["back", "text_button", 144, 260, 88, 28, "back"],
+    ["equip", "plate_button", 368, 260, 128, 28, "equip"]
+  ],
+  "wide": [
+    ["panel", "inventory", 82, 96, 476, 168],
+    ["title", "label_bag", 106, 116],
+    ["gear", "segment", 106, 144, 52, 24, "gear"],
+    ["items", "segment", 162, 144, 52, 24, "items"],
+    ["sword", "slot", 106, 188],
+    ["shield", "slot", 146, 188],
+    ["pack", "slot", 186, 188],
+    ["locked", "slot", 226, 188],
+    ["pick", "label_sword", 406, 148],
+    ["equip", "plate_button", 406, 192, 128, 28, "equip"]
+  ],
+  "minimum": [
+    ["panel", "inventory", 294, 154, 52, 52],
+    ["current", "slot", 302, 162]
+  ]
+}
