@@ -3,6 +3,7 @@ module winged{
 import "std/model/rig/winged" as winged;
 export motion wing_glide : winged.WingedRig{ purpose = action;
 duration=2s;
+    travel = flight((0,0,0,0,0), (1,0,0,-48u,0));
 fps=24;
 loop=loop;
 track torso.position{

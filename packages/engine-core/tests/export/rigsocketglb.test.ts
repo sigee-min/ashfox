@@ -15,7 +15,13 @@ import {
   exportModelProductToGlb as exportProductGlb,
   makeDirectoryConfig,
 } from '../project/harness';
-import { armorJoints, bipedSource, compileActors, rigImport } from '../support/actors';
+import {
+  armorJoints,
+  bipedSource,
+  compileActors,
+  quadrupedSource,
+  rigImport,
+} from '../support/actors';
 import { compileDirectoryWorkspace } from '../support/camera';
 import { registerTest } from '../support/pending';
 import { loadStdLibsCached } from '../support/stdlibs';
@@ -128,11 +134,29 @@ registerTest(
       side: 'left',
     });
     assert.equal(joint(footman.gltf, 'weapon')?.attachment, 'held');
-    assert.equal(
-      footman.gltf.animations?.find((a) => a.extras?.ashfoxActions?.includes('biped_walk'))?.extras
-        ?.ashfoxPurpose,
-      'stride',
-    );
+    const walk = footman.gltf.animations?.find((a) =>
+      a.extras?.ashfoxActions?.includes('biped_walk'),
+    )?.extras;
+    assert.equal(walk?.ashfoxPurpose, 'stride');
+    assert.ok(walk!.ashfoxTravel!.cycle.translation[2] < 0);
+    assert.ok(walk!.ashfoxTravel!.contacts.left_foot?.length);
+    const wave =
+      'tail_chain,1.5,35deg,1,false,(tail_base,0,1,1),(tail_mid,0,0.5,1),(tail_tip,0.5,1,1)';
+    for (const [source, moving] of [
+      ['patch(root,4u,2u,90deg,(0.25,0.75,4u,0))', true],
+      ['patch(root,4u,2u,90deg,(0.25,0.75,0,0))', false],
+      [`chain_wave(${wave})`, true],
+      [`chain_wave(${wave.replace('false', 'true')})`, false],
+    ] as const) {
+      const motion = `motion slide : rig.QuadrupedRig { purpose=action;duration=1s;fps=24;loop=loop;travel=${source};track head.rotation { key 0s=(0,0,0) linear; key 0.5s=(5deg,0,0) linear; key 1s=(0,0,0) linear;} } motions=[slide=slide];`;
+      const [p] = compileActors({
+        probe: quadrupedSource('probe', 'quadruped', 'CanineBody', motion),
+      });
+      const t = Object.values(p!.model.animations)[0]!.travel!;
+      assert.equal(t.speed > 0, moving);
+      if (source.startsWith('patch'))
+        assert.deepEqual(t.cycle.translation, [0, 0, moving ? -0.25 : 0]);
+    }
     const footmanRig = footman.gltf.scenes[0]?.extras?.ashfox?.rig;
     assert.equal(footmanRig?.contract, 'BipedRig');
     assert.deepEqual(readGlbAshfoxMeta(footman.bytes).rig, footmanRig);

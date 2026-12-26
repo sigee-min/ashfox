@@ -39,6 +39,7 @@ const optimizeGltfAnimationSamples = (
   channel: TransformChannel,
   samples: GltfAnimationSamples,
   context?: DecimationDiagnosticContext,
+  tolerance?: number,
 ): GltfAnimationSamples => {
   if (samples.times.length * samples.componentCount !== samples.values.length) {
     throw new Error('glTF animation sample arrays do not have matching sizes.');
@@ -77,7 +78,7 @@ const optimizeGltfAnimationSamples = (
                 )
               : [],
           },
-          undefined,
+          tolerance,
           context,
         );
   const times = retained.map((index) => samples.times[index]!);
@@ -394,6 +395,7 @@ const compileNativeRotationSamples = (
 };
 
 interface ClipContext {
+  readonly nodes: ProjectDocument['scene']['nodes'];
   readonly options: GltfAnimationCompileOptions;
   readonly caches: AccessorCaches;
   /** Scale the emitted glTF node carries at rest (the scene emits `transform.scale`). */
@@ -466,14 +468,20 @@ const appendGltfAnimationChannel = (
   clipId: string,
   prepared: PreparedChannel,
   context: ClipContext,
+  planted: boolean,
 ): void => {
   const { channel, node } = prepared;
   const { writer } = context.options;
-  const optimized = optimizeGltfAnimationSamples(channel, prepared.samples, {
-    path: `animations.${clipId}.channels.${channel.id}`,
-    clipId,
-    entityId: channel.targetNodeId,
-  });
+  const optimized = optimizeGltfAnimationSamples(
+    channel,
+    prepared.samples,
+    {
+      path: `animations.${clipId}.channels.${channel.id}`,
+      clipId,
+      entityId: channel.targetNodeId,
+    },
+    planted ? 1 / 32767 : undefined,
+  );
   const input = resolveCachedAccessor(context.caches.times, writer, optimized.times, 1, true);
   const output = resolveCachedAccessor(
     context.caches.outputs,
@@ -523,6 +531,7 @@ const compileGltfClip = (clip: AnimationClip, context: ClipContext): GltfAnimati
       ...(clip.purpose && { ashfoxPurpose: clip.purpose }),
       ashfoxDurationSeconds: clip.durationSeconds,
       ashfoxFps: clip.fps,
+      ...(clip.travel && { ashfoxTravel: clip.travel }),
       ...(clip.cues && clip.cues.length > 0 ? { ashfoxCues: compileTimeline(clip) } : {}),
     },
   };
@@ -533,8 +542,24 @@ const compileGltfClip = (clip: AnimationClip, context: ClipContext): GltfAnimati
     const entry = prepareChannel(channel, clip, context.options);
     return entry === null ? [] : [entry];
   });
+  // A second, independent simplification of each ancestor can move a sole.
+  // Keep its channels within one normalized-short quantum.
+  const planted = new Set<string>();
+  for (const joint of Object.keys(clip.travel?.contacts ?? {})) {
+    let id: string | null = joint;
+    while (id && !planted.has(id)) {
+      planted.add(id);
+      id = context.nodes[id]?.parentId ?? null;
+    }
+  }
   for (const entry of emittedChannels(prepared, context)) {
-    appendGltfAnimationChannel(animation, clip.id, entry, context);
+    appendGltfAnimationChannel(
+      animation,
+      clip.id,
+      entry,
+      context,
+      planted.has(entry.channel.targetNodeId),
+    );
   }
   return animation.channels.length > 0 ? animation : null;
 };
@@ -548,6 +573,7 @@ export const compileGltfAnimations = (
 ): GltfAnimation[] => {
   assertValidatedExportTargetDocument(document as ExportAdaptedDocument, ['glb']);
   const context: ClipContext = {
+    nodes: document.scene.nodes,
     options,
     caches: { times: new Map(), outputs: new Map() },
     nodeScaleById: emittedNodeScales(document),

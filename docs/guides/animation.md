@@ -213,6 +213,47 @@ In Three.js, register `actor.onCue('*', callback)` before `actor.play('strike')`
 In Bevy, observe `AshfoxAnimationCue`. Identify each delivery by `instance`, `generation`,
 `cue.clip`, `cue.cycle`, `eventId` and `cue.edge`. The host decides damage and cancellation.
 
+### Move a character
+
+A planted gait bakes an in-place pose and one `ashfoxTravel` curve in the animation
+extras. Its keys use phase 0 through 1, local metres (Y up) and signed yaw in radians.
+The curve includes contact intervals by joint, the initial travel axis, mean speed in
+metres per second and the cycle transform. Pelvis bounce stays in the pose.
+
+Choose one policy per play. In Three.js, use
+`actor.play('walk', { layer: 'full', travel: { mode: 'host', distanceMeters: () => distance } })`
+when your controller moves the actor. Supply the actual distance for this tick,
+including zero when blocked. Read `actor.getLayerState('full').travel?.speed` for the
+calibrated speed. Omit the distance callback for time-driven flight.
+
+For extraction, call
+`actor.play('walk', { layer: 'full', travel: { mode: 'extract', consume: move } })`.
+In `move({ translation, radians })`, rotate the delta by the previous facing, resolve
+collision and apply the result once. Only the incoming full or base owner contributes.
+Upper layers and clips without a resolved source cannot request extraction.
+Seeking and replacing a clip produce no extra delta. After teleporting, resume
+from the new transform and exclude the teleport distance from host input.
+
+In Bevy, deserialize `ashfoxTravel` as `ashfox_bevy::animation::TravelCurve`.
+Use `curve.delta(previous_phase, crossed_cycles, current_phase)` with the owning
+layer clock. Clamp a one-shot at phase 1. Reset the previous position on a seek,
+teleport, interruption or owner change. Resolve collision in the host as above.
+
+For motion without a walking gait, set one `travel` expression on the motion.
+
+- `flight((0,0,0,0,0), (0.5,0,3u,-5u,0), (1,0,0,-10u,15deg))` gives absolute
+  (phase, X, Y, Z, yaw) keys. Start at identity. Keep travel constant during
+  stance and leave the extracted movement out of joint tracks.
+- `patch(root,4u,2u,90deg,(0.25,0.75,4u,0))` uses a rectangular footprint
+  centred on the joint, with width, depth and local tangent yaw. Each ordered
+  interval gives start, end and signed total slip along the two rotated axes.
+  Zero slip plants the patch. `residualMeters` measures the largest remaining
+  horizontal error in one bake step.
+- `chain_wave(tail_chain,1.5,35deg,1,false,(tail_base,0,1,1),(tail_mid,0,1,1))`
+  sets wavelength in rest-chain lengths, bend amplitude, direction (1 or -1)
+  and whether the base is anchored. Each load gives joint, start, end and weight.
+  Mobile chains need distinct loaded points throughout the cycle to resolve yaw.
+
 ## Set loop and duration behavior
 
 Choose one of the three accepted loop values:

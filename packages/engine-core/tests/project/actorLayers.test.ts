@@ -59,6 +59,7 @@ const clips = ROWS.map((row) => {
     ashfoxDurationSeconds: d,
     ashfoxLoop: lp === '1' ? 'loop' : 'once',
     ashfoxPurpose: purpose,
+    ashfoxTravel: name === 'timeline' ? timeline.travel : undefined,
     ashfoxCues: name === 'timeline' ? timeline.cues : cues,
   };
   return clip;
@@ -112,13 +113,31 @@ const l7 = [0, 1, 2, 3].flatMap((c) => [
   ...(c < 3 ? [`base:${c}:footstep_r@0.72`] : []),
 ]);
 assert.deepEqual(tick(2.5), l7);
-actor.play('timeline', { layer: 'base', phaseMatch: false });
+const deltas: number[][] = [];
+actor.play('timeline', {
+  layer: 'base',
+  phaseMatch: false,
+  travel: { mode: 'extract', consume: (d) => deltas.push([...d.translation, d.radians]) },
+});
 for (const [op, value, expected] of timeline.steps) {
   if (op === 'seek') actor.seekLayer('base', Number(value));
   else if (op === 'stop') actor.stop();
   else actor.update(Number(value));
   assert.equal(trace.splice(0).join(' '), expected);
 }
+assert.equal(deltas.length, timeline.deltas.length);
+deltas.forEach((d, i) =>
+  assert.ok(d.every((v, j) => Math.abs(v - timeline.deltas[i]![j + 3]!) < 1e-12)),
+);
+let distance = 0;
+actor.play('timeline', { layer: 'base', travel: { mode: 'host', distanceMeters: () => distance } });
+tick(1);
+assert.equal(st().time, 0);
+distance = Math.SQRT1_2;
+tick(1);
+assert.ok(Math.abs(st().time - 0.5) < 1e-12);
+actor.stop();
+trace.length = 0;
 const hit = ['upper:0:hitstop@0.42', 'upper:0:melee_slash@0.42'];
 const sp = 0.4199999995;
 for (const [n, l, lp, sc, dts, exp] of [

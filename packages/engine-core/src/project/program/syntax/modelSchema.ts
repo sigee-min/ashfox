@@ -270,7 +270,7 @@ export const modelSchemas = deepFreeze({
   ),
   stamp: surface('stamp use', expressions(...STAMP_USE_KEYS)),
   motion: motion('motion', {
-    ...expressions('duration', 'fps', 'rest_relative'),
+    ...expressions('duration', 'fps', 'rest_relative', 'travel'),
     purpose: choices(MOTION_PURPOSES),
     loop: choices(['once', 'loop', 'hold_on_last_frame'], 'invalid-motion-loop'),
   }),

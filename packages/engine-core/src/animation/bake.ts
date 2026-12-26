@@ -1,3 +1,5 @@
+import { loadedTravel, bendChain } from './loadedTravel';
+import { bakeFlight, deriveContactTravel } from './contactTravel';
 import { compareText } from '@ashfox/internal-contracts';
 import { deepFreeze } from '../immutable';
 import { add3, mul3 } from '../math/vec3';
@@ -27,7 +29,7 @@ import {
   type EvaluatedJointTransform,
 } from './layers';
 import { prepareBakedQuatChannel } from './numericChannel';
-import { IDENTITY_QUAT, mulQuat } from './quat';
+import { IDENTITY_QUAT, mulQuat, quatFromAxisAngle } from './quat';
 import { buildRigJointIndex, computeWorldTransforms, type RigJointIndex } from './rigIndex';
 import { buildTransitionSchedule, type TransitionSchedule } from './schedule';
 import { solveSecondaryChain, type SecondaryJointInput } from './spring';
@@ -180,6 +182,32 @@ const bakeJointChannels = (
   return channels;
 };
 
+function resolveTravel(
+  evaluator: ReturnType<typeof prepareLayerEvaluator>,
+  entries: Parameters<typeof applyIkPass>[2],
+  frames: SampledFrame[],
+  rig: RigJointIndex,
+) {
+  const { clip, gaitRig } = evaluator;
+  const layers = evaluator.layers.filter((l) => l.gait && l.weight > 0);
+  const gait = layers.length === 1 && layers[0]!.weight === 1 ? layers[0]!.gait : null;
+  const supports = entries.filter((e) => e.constraints.some((c) => c.kind === 'gait'));
+  const contacts = Object.fromEntries(
+    supports.map(({ limb }) => [limb.endEffectorId, gait?.footContacts[limb.id] ?? []]),
+  );
+  const resolved =
+    gait && gaitRig && supports.length === Object.keys(gait.footContacts).length
+      ? deriveContactTravel(gait, gaitRig.restFeet, clip.duration, contacts)
+      : undefined;
+  const source = clip.source;
+  if (!source) return resolved;
+  if (resolved || (layers.length && (!gait || source.kind !== 'flight')))
+    throw new RangeError('Conflicting travel sources.');
+  if (source.kind === 'flight') return bakeFlight(source.keys, clip.duration, contacts);
+  if (source.kind === 'chain') bendChain(source, frames, rig, clip.duration);
+  return loadedTravel(source, frames, rig, clip.duration);
+}
+
 /**
  * Full 120Hz deterministic Animation pipeline:
  * Layer Stack -> Multi-limb IK & Foot-Lock -> RK4 Secondary Physics -> Combat Ops -> Quat RDP Bake + Cues.
@@ -190,19 +218,31 @@ export const bakeClip = (clip: ClipSpec): BakedClip => {
   const schedule = buildTransitionSchedule(clip, evaluator, rigIndex);
   const frames = sampleBaseFrames(clip, evaluator, schedule.sampleTimes);
 
-  const ikLocked = applyIkPass(
-    frames,
-    clip,
-    (clip.rig.ikLimbs ?? []).map((limb) => ({
-      limb,
-      constraints: resolveLimbConstraints(evaluator, limb),
-    })),
-    rigIndex,
-  );
+  const entries = (clip.rig.ikLimbs ?? []).map((limb) => ({
+    limb,
+    constraints: resolveLimbConstraints(evaluator, limb),
+  }));
+  const ikLocked = applyIkPass(frames, clip, entries, rigIndex);
+  // Turn the tucked pose around the hips only in free flight, after ground-space IK.
+  for (const layer of evaluator.layers) {
+    const roll = layer.gait?.roll;
+    if (!roll || layer.weight !== 1 || clip.source?.kind !== 'flight') continue;
+    for (const frame of frames) {
+      const phase = (frame.time / clip.duration - roll.start) / (roll.end - roll.start);
+      if (phase <= 0 || phase >= 1) continue;
+      const pose = frame.pose[roll.joint]!;
+      const angle = -2 * Math.PI * phase * phase * (3 - 2 * phase);
+      frame.pose[roll.joint] = {
+        ...pose,
+        rotation: mulQuat(quatFromAxisAngle([1, 0, 0], angle), pose.rotation),
+      };
+    }
+  }
   for (const sec of clip.secondaries ?? []) {
     applySecondaryPass(frames, clip, sec, rigIndex, schedule.uniformTimes);
   }
   applyCombatPass(frames, clip);
+  const travel = resolveTravel(evaluator, entries, frames, rigIndex);
 
   const sortedJoints = [...clip.rig.joints].sort((a, b) => compareText(a.id, b.id));
   const channels = sortedJoints.flatMap((j) =>
@@ -219,6 +259,7 @@ export const bakeClip = (clip: ClipSpec): BakedClip => {
     loopMode: clip.loopMode ?? clip.loop,
     channels,
     cues: normalizeMotionCues(clip.cues ?? [], evaluator.gaitCues),
+    ...(travel && { travel }),
     sampledFrames: frames.length,
   });
 };

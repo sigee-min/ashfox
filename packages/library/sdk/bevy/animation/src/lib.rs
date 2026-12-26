@@ -424,6 +424,8 @@ pub enum AnimationError {
 }
 
 mod timeline;
+mod travel;
+pub use travel::{TravelCurve, LocalTravel};
 pub use timeline::{CueEdge, CuePayload, CuePosition, CueReason, CueRecord, CueSemantic, CueValue};
 
 /// Clip registration metadata bound into a shared [`AnimationGraph`].

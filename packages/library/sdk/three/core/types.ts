@@ -1,5 +1,11 @@
 import type * as THREE from 'three';
-import type { MotionPurpose, TimelineSemantic, CueBoundary } from '../../language/motion';
+import type {
+  CueBoundary,
+  LocalTravel,
+  MotionPurpose,
+  TimelineSemantic,
+  TravelCurve,
+} from '../../language/motion';
 import type { AshfoxGltfLoaderLike } from './adapter';
 import type {
   AshfoxSprite,
@@ -25,6 +31,12 @@ export type AshfoxCueAuthority = 'incoming';
 export type AshfoxActorMotionPurpose = MotionPurpose;
 
 export interface AshfoxPlayOptions {
+  readonly travel?:
+    | { readonly mode: 'host'; readonly distanceMeters?: () => number }
+    | {
+        readonly mode: 'extract';
+        readonly consume: (delta: LocalTravel) => void;
+      };
   readonly layer?: AshfoxActorLayer;
   readonly mask?: readonly string[];
   readonly loop?: boolean;
@@ -49,6 +61,7 @@ export interface AshfoxActorLayerState {
   readonly fadeElapsed: number;
   readonly fadeDuration: number;
   readonly cueAuthority: AshfoxCueAuthority;
+  readonly travel?: TravelCurve;
 }
 
 export interface AshfoxCueEvent {
