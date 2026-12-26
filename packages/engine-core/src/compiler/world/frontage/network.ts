@@ -791,7 +791,7 @@ export const solveNetwork = (
   const sides = Math.max(0, ...paths.map((p) => sideOf(p.street) + p.street.setback[0]));
   const spacing = 2 * sides + (demand.length > 0 ? demand.depth : 0);
   const places = createPlaces(input.grid, houses);
-  const terrain = routeTerrain(input.grid);
+  const terrain = routeTerrain(input.grid, Math.max(1, ...paths.map((p) => p.street.bend)));
   const zone = { grid: input.grid, places, main, paths, cutFill, spacing, terrain };
   const plazaRes = placePlazas(input.grid, comp, plazasIn, cutFill, (site, placed) =>
     seatSquare(zone, site, placed),

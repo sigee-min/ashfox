@@ -87,17 +87,7 @@ export interface RouterWorkspace {
   readonly highest: Int32Array;
   /** The longest run a search counts: the longest run before a turn of any class. */
   readonly runs: number;
-  readonly stamp: Uint32Array;
-  /** Entry checks shared by all headings and run lengths visiting a cell in one search. */
-  readonly checked: Uint32Array;
-  readonly estimate: Int32Array;
-  readonly barred: Uint8Array;
-  readonly banks: Uint8Array;
-  curStamp: number;
-  readonly bestDist: Int32Array;
-  readonly parent: Int32Array;
-  heapData: Int32Array;
-  heapSize: number;
+  readonly search: ReturnType<typeof searchSpace>;
   readonly caches: Map<number, StepCache>;
   scratch: Int32Array;
   /** What the searches cost so far. */
@@ -148,8 +138,28 @@ const distanceFrom = (grid: UsableGrid, marked: Uint8Array): Int32Array => {
 /** Cells of a run before it may turn an eighth: an eighth of a circle of radius `bend`. */
 const turnRun = (bend: number): number => Math.max(1, Math.ceil((bend * Math.PI) / 4));
 
+/** Plaza trials and network rebuilds use the same zone grid, one search at a time.
+ * A new stamp isolates every search even when a different bend changes the state stride. */
+const searchSpace = (grid: UsableGrid, bend: number) => {
+  const total = grid.sizeX * grid.sizeZ;
+  const count = total * 8 * turnRun(bend);
+  return {
+    stamp: new Uint32Array(count),
+    checked: new Uint32Array(total),
+    estimate: new Int32Array(total),
+    barred: new Uint8Array(total),
+    banks: new Uint8Array(total),
+    curStamp: 0,
+    bestDist: new Int32Array(count),
+    parent: new Int32Array(count),
+    heapData: new Int32Array(Math.max(256, grid.sizeX * 4) * STRIDE),
+    heapSize: 0,
+  };
+};
+
 /** Plazas and reserved lots change usability, never the water or heights of this zone. */
-export const routeTerrain = (grid: UsableGrid) => ({
+export const routeTerrain = (grid: UsableGrid, bend: number) => ({
+  search: searchSpace(grid, bend),
   shore: distanceFrom(grid, grid.water),
   lowest: new Int32Array(grid.water.length).map((_, i) => {
     const { x, z } = cellAt(grid, i);
@@ -167,7 +177,6 @@ export const createRouterWorkspace = (
 ): RouterWorkspace => {
   const total = grid.sizeX * grid.sizeZ;
   const runs = turnRun(bend);
-  const count = total * 8 * runs;
   return {
     grid,
     pubState: new Uint8Array(total),
@@ -182,16 +191,7 @@ export const createRouterWorkspace = (
     lowest: terrain.lowest.slice(),
     highest: new Int32Array(total).fill(BRIDGE_LIMIT),
     runs,
-    stamp: new Uint32Array(count),
-    checked: new Uint32Array(total),
-    estimate: new Int32Array(total),
-    barred: new Uint8Array(total),
-    banks: new Uint8Array(total),
-    curStamp: 0,
-    bestDist: new Int32Array(count),
-    parent: new Int32Array(count),
-    heapData: new Int32Array(Math.max(256, grid.sizeX * 4) * STRIDE),
-    heapSize: 0,
+    search: terrain.search,
     caches: new Map(),
     scratch: new Int32Array(25),
     spent: { routes: 0, expansions: 0 },
@@ -247,16 +247,16 @@ const hCopy = (d: Int32Array, to: number, from: number): void => {
   d[to + 3] = d[from + 3]!;
   d[to + 4] = d[from + 4]!;
 };
-const push = (ws: RouterWorkspace, st: number, lo: number, hi: number, h: number): void => {
-  if ((ws.heapSize + 1) * STRIDE > ws.heapData.length) {
-    const next = new Int32Array(ws.heapData.length * 2);
-    next.set(ws.heapData);
-    ws.heapData = next;
+const push = ({ search }: RouterWorkspace, st: number, lo: number, hi: number, h: number): void => {
+  if ((search.heapSize + 1) * STRIDE > search.heapData.length) {
+    const next = new Int32Array(search.heapData.length * 2);
+    next.set(search.heapData);
+    search.heapData = next;
   }
-  const d = ws.heapData;
-  const g = ws.bestDist[st]!;
+  const d = search.heapData;
+  const g = search.bestDist[st]!;
   const f = (g + h) | 0;
-  let i = ws.heapSize++;
+  let i = search.heapSize++;
   while (i > 0) {
     const parent = (i - 1) >> 1;
     const at = parent * STRIDE;
@@ -272,10 +272,10 @@ const push = (ws: RouterWorkspace, st: number, lo: number, hi: number, h: number
   d[at + 4] = hi;
 };
 /** Drop the first entry, always comparing by estimated cost and then state. */
-const hPop = (ws: RouterWorkspace): void => {
-  const last = --ws.heapSize * STRIDE;
+const hPop = ({ search }: RouterWorkspace): void => {
+  const last = --search.heapSize * STRIDE;
   if (!last) return;
-  const d = ws.heapData;
+  const d = search.heapData;
   const f = d[last]!;
   const st = d[last + 2]!;
   let i = 0;
@@ -359,16 +359,16 @@ export const stampPlaza = (ws: RouterWorkspace, bounds: Bounds2, y: number): voi
 const checkEntry = (s: Seg, i: number, x: number, z: number) => {
   const { ws } = s;
   const cell = { x, z };
-  ws.checked[i] = ws.curStamp;
-  ws.banks[i] = 0;
-  ws.estimate[i] = leastCost(s, cell, i);
+  ws.search.checked[i] = ws.search.curStamp;
+  ws.search.banks[i] = 0;
+  ws.search.estimate[i] = leastCost(s, cell, i);
   if (s.banned.has(i) || distance(s.start, cell) + distance(cell, s.goal) > s.longest) {
-    ws.barred[i] = 15;
+    ws.search.barred[i] = 15;
     return;
   }
   const near = (p: Cell2) => Math.max(Math.abs(x - p.x), Math.abs(z - p.z)) < s.width;
   const shared = (ws.marks[i]! & CENTRE) !== 0 && (near(s.start) || near(s.goal));
-  ws.barred[i] = shared ? 0 : s.cache.crowded[i]!;
+  ws.search.barred[i] = shared ? 0 : s.cache.crowded[i]!;
 };
 
 /** Both directions of a line see the same bank and the same water along the crossing. */
@@ -376,15 +376,15 @@ const bankBlocks = (s: Seg, i: number, x: number, z: number, nd: number): boolea
   const { ws } = s;
   const lie = lieOf(nd);
   const bit = 1 << lie;
-  if (ws.banks[i]! & bit) return (ws.banks[i]! & (bit << 4)) !== 0;
-  ws.banks[i]! |= bit;
+  if (ws.search.banks[i]! & bit) return (ws.search.banks[i]! & (bit << 4)) !== 0;
+  ws.search.banks[i]! |= bit;
   if (
     ws.pubState[i] !== 0 ||
     !tooNear(ws.grid, ws.shore, s.street, { x, z }, lie) ||
     bridging(s, x, z, nd)
   )
     return false;
-  ws.banks[i]! |= bit << 4;
+  ws.search.banks[i]! |= bit << 4;
   return true;
 };
 /** Cells of the later of two stretches of one route that run side by side. */
@@ -605,9 +605,10 @@ const tryDir = (
   const nz = cz + dz;
   if (!inGrid(ws.grid, nx, nz)) return;
   const ni = gridIndex(ws.grid, nx, nz);
-  if (ws.checked[ni] !== ws.curStamp) checkEntry(s, ni, nx, nz);
+  if (ws.search.checked[ni] !== ws.search.curStamp) checkEntry(s, ni, nx, nz);
   const bit = 1 << lie;
-  if (ws.barred[ni]! & bit || (turn && ws.barred[gridIndex(ws.grid, cx, cz)]! & bit)) return;
+  if (ws.search.barred[ni]! & bit || (turn && ws.search.barred[gridIndex(ws.grid, cx, cz)]! & bit))
+    return;
   const ns = ensureStep(ws, cache, nx, nz, lie);
   const br = cache.state[ns] === STEP_BRIDGE;
   if (
@@ -630,11 +631,11 @@ const tryDir = (
   const bed = br ? cache.bed[ns]! : undefined;
   const ng = g + stepCost(s, ni, length, deck, rise, turn ? 1 : 0, bed);
   const next = stateOf(ws, ni, nd, run);
-  if (ws.stamp[next] === ws.curStamp && ng >= ws.bestDist[next]!) return;
-  ws.stamp[next] = ws.curStamp;
-  ws.bestDist[next] = ng;
-  ws.parent[next] = st;
-  push(ws, next, nLo, nHi, ws.estimate[ni]!);
+  if (ws.search.stamp[next] === ws.search.curStamp && ng >= ws.search.bestDist[next]!) return;
+  ws.search.stamp[next] = ws.search.curStamp;
+  ws.search.bestDist[next] = ng;
+  ws.search.parent[next] = st;
+  push(ws, next, nLo, nHi, ws.search.estimate[ni]!);
 };
 /**
  * Keeps overlapping cross-sections near a turn within a 1-tick band to prevent 2-tick cliffs.
@@ -728,7 +729,7 @@ const rebuild = (
 ): { cells: WalkCell[] } | { turns: number[] } => {
   const { ws, cache } = s;
   const rev: number[] = [];
-  for (let st = goalSt; st >= 0; st = ws.parent[st]!) rev.push(st);
+  for (let st = goalSt; st >= 0; st = ws.search.parent[st]!) rev.push(st);
   rev.reverse();
   const los: number[] = [];
   const his: number[] = [];
@@ -801,21 +802,21 @@ const enterable = (s: Seg): boolean => {
   return HEADINGS.some((_, nd) => {
     const lie = lieOf(nd);
     const at = ensureStep(ws, cache, goal.x, goal.z, lie);
-    if (cache.state[at] !== STEP_OK || ws.barred[goalIdx]! & (1 << lie)) return false;
+    if (cache.state[at] !== STEP_OK || ws.search.barred[goalIdx]! & (1 << lie)) return false;
     if (goalY !== undefined && (cache.lo[at]! > goalY || cache.hi[at]! < goalY)) return false;
     return !bankBlocks(s, goalIdx, goal.x, goal.z, nd);
   });
 };
 const search = (s: Seg, startY?: number): number => {
   const { ws, cache, start } = s;
-  ws.curStamp += 1;
-  ws.heapSize = 0;
+  ws.search.curStamp += 1;
+  ws.search.heapSize = 0;
   ws.spent.routes += 1;
   settle(ws);
   const sIdx = gridIndex(ws.grid, start.x, start.z);
   if (sIdx !== s.goalIdx && !enterable(s)) return -1;
   checkEntry(s, sIdx, start.x, start.z);
-  const h0 = ws.estimate[sIdx]!;
+  const h0 = ws.search.estimate[sIdx]!;
   for (let d = 0; d < 8; d += 1) {
     const slot = ensureStep(ws, cache, start.x, start.z, lieOf(d));
     if (cache.state[slot] !== STEP_OK) continue;
@@ -823,20 +824,20 @@ const search = (s: Seg, startY?: number): number => {
     const sHi = startY !== undefined ? Math.min(cache.hi[slot]!, startY) : cache.hi[slot]!;
     if (sLo > sHi) continue;
     const st = stateOf(ws, sIdx, d, turnRun(s.street.bend));
-    ws.stamp[st] = ws.curStamp;
-    ws.bestDist[st] = 0;
-    ws.parent[st] = -1;
+    ws.search.stamp[st] = ws.search.curStamp;
+    ws.search.bestDist[st] = 0;
+    ws.search.parent[st] = -1;
     push(ws, st, sLo, sHi, h0);
   }
   const enough = turnRun(s.street.bend);
-  while (ws.heapSize > 0) {
-    const d = ws.heapData;
+  while (ws.search.heapSize > 0) {
+    const d = ws.search.heapData;
     const g = d[1]!;
     const st = d[2]!;
     const lo = d[3]!;
     const hi = d[4]!;
     hPop(ws);
-    if (g !== ws.bestDist[st]) continue;
+    if (g !== ws.search.bestDist[st]) continue;
     ws.spent.expansions += 1;
     const idx = cellOf(ws, st);
     if (idx === s.goalIdx) return st;
