@@ -38,6 +38,15 @@ const checkSmall = (input: RegionalInput, decoration: WorldDecoration, span: Sou
   throw new RegionalFailure({ code: 'world.decoration-too-large', message, span });
 };
 
+/** The surfaces that face the plinths and cuts of the lots. */
+const foundationsOf = ({ intent, packs }: RegionalInput): PlanSurface[] =>
+  intent.places.flatMap(({ use, span }) =>
+    use.flatMap((ref) => {
+      const { foundation } = contentOf(packs, ref, 'structure', span);
+      return foundation ? [surfaceOf(packs, foundation, span)] : [];
+    }),
+  );
+
 /** The surfaces of a world, its ground roles first, then those of its paths, plazas and walks. */
 export const planGround = (
   input: RegionalInput,
@@ -71,6 +80,7 @@ export const planGround = (
     indexOf(field);
     for (const ring of rings) indexOf(ring.surface);
   }
+  for (const surface of foundationsOf(input)) indexOf(surface);
   const thresholds = block.preset.thresholds ?? {};
   return {
     surfaces: [...surfaces.values()],

@@ -156,6 +156,7 @@ std 팩은 `std/world/` 아래에 있습니다.
 
 `structure` 내보내기는 `place`로 짓는 건물입니다. 문이 출입구가 됩니다.
 가장 깊은 `plinth`, `0b`보다 깊은 plinth의 `foundation` surface, `vines`를 함께 적습니다.
+Foundation은 집 아래 column의 옆면과, 깎인 자리를 받치는 더 높은 column의 옆면에 보입니다.
 `prop`은 구조물 파일의 이름 있는 design일 수도 있습니다: `export prop maple = trees.maple_autumn;`.
 `prop` 내보내기는 `model` 파일이나 `structure` 파일을 지정하고, `populate`가 놓습니다.
 

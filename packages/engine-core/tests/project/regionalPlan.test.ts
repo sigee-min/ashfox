@@ -60,6 +60,9 @@ const run = async (): Promise<void> => {
     hung.plan.zones.some((zone) => zone.kit.size === 2),
     'the files of what was set',
   );
+  // A house on a slope shows its foundation: under its floor and against the cut.
+  const faced = tilesOf(hung.plan).flatMap(({ contacts }) => contacts.filter((cell) => cell.face));
+  assert.deepEqual([...new Set(faced.map(({ bearing }) => bearing))].sort(), [false, true]);
   // A way takes no `edge` share; where it climbs it is stair from side to side, banked.
   const trail = tilesOf(hung.plan).flatMap((tile) => tile.ground);
   const byCell = new Map(trail.map((cell) => [`${cell.x},${cell.z}`, cell]));

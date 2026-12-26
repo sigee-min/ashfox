@@ -19,7 +19,7 @@ import {
   type LotRequest,
 } from '../frontage';
 import { contactCells, type StandingLot } from './contact';
-import { contentOf } from './lookup';
+import { contentOf, surfaceOf } from './lookup';
 import { gridWaterline } from './measure';
 import {
   envelopeOf,
@@ -35,6 +35,7 @@ import {
   type ContactCell,
   type House,
   type PlacedStructure,
+  type PlanSurface,
   type RegionalPack,
 } from './types';
 
@@ -62,6 +63,7 @@ interface Member {
   readonly shape: StructureShape;
   /** The ways to set the house to its street, in the order to try them. */
   readonly footprints: readonly FootprintEnvelope[];
+  readonly foundation?: PlanSurface;
 }
 
 interface BlockState {
@@ -125,7 +127,9 @@ const memberOf = (context: LotContext, block: WorldBlockIntent<'place'>): BlockS
     const plinth = (content.plinth ?? 0) * 2;
     const footprints = fronts.map((front) => envelopeOf(shape, front, walked, plinth, waterline));
     const house = { grid: content.grid, vines: content.vines };
-    return { packId: ref.id, house, shape, footprints };
+    const foundation =
+      content.foundation && surfaceOf(context.packs, content.foundation, block.span);
+    return { packId: ref.id, house, shape, footprints, foundation };
   });
   return { block, members, port: members.map(() => 0) };
 };
@@ -163,7 +167,7 @@ const originOf = (shape: StructureShape, rotation: QuarterTurn, box: Bounds2) =>
 
 const siteLot = (seed: number, state: BlockState, place: number, lot: LotBoundary): SitedLot => {
   const member = memberAt(state, place);
-  const { shape, footprints, packId } = state.members[member]!;
+  const { shape, footprints, packId, foundation } = state.members[member]!;
   const asked = footprints[state.port[member]!]!.doors;
   const doors = asked.map((door) => shape.ports.find((port) => port.portId === door.portId)!);
   const box = lot.footprintBounds;
@@ -189,7 +193,7 @@ const siteLot = (seed: number, state: BlockState, place: number, lot: LotBoundar
             return { id, threshold, outward, width, targetId };
           }),
   };
-  return { state, doors, shape, lot, structure };
+  return { state, doors, shape, lot, structure, foundation };
 };
 
 /**
@@ -294,7 +298,7 @@ export const solveLotsAndDoors = (context: LotContext): LotPlan => {
       const state = states.find((entry) => entry.block.symbol === symbol)!;
       return siteLot(context.input.seed, state, place, lot);
     });
-    const contacts = contactCells(context.ground, sites);
+    const contacts = contactCells(context.ground, sites, context.input.seed);
     const structures = sites.map((site) => site.structure);
     const members = states.flatMap((state) => state.members);
     const houses = new Map(members.map(({ packId, house }) => [packId, house]));

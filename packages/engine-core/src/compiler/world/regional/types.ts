@@ -71,9 +71,14 @@ export interface GroundCell extends WalkCell {
   readonly face?: { readonly paving: string; readonly material: number };
 }
 
-/** A cell whose ground a building sets: a `bearing` one carries it, the others are cut back. */
+/**
+ * A cell whose ground a building sets or faces: a `bearing` one carries it, the others are cut
+ * back to it or hold back the cut.
+ */
 export interface ContactCell extends WalkCell {
   readonly bearing: boolean;
+  /** The foundation surface and layer that the sides of the column show. */
+  readonly face?: GroundCell['face'];
 }
 
 export interface PlacedDoor {
@@ -297,6 +302,7 @@ export interface RegionalTile {
   readonly columns: TileColumns;
   readonly decorations: readonly DecorationGroup[];
   readonly ground: readonly GroundCell[];
+  readonly contacts: readonly ContactCell[];
   /** Structures and objects whose origin lies in this tile. */
   readonly structures: readonly PlacedStructure[];
   readonly objects: readonly PlacedObject[];

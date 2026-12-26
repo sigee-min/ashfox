@@ -189,6 +189,7 @@ The std packs are under `std/world/`.
 
 A `structure` export is a building for `place`. Its doors become the entrances.
 It states its deepest `plinth`, the `foundation` surface of a plinth above `0b`, and its `vines`.
+The foundation faces the columns under the house and the higher ones that hold back its cut.
 A `prop` can also be a named design of a structure file: `export prop maple = trees.maple_autumn;`.
 A `prop` export names a `model` file or a `structure` file, and `populate` places it.
 
