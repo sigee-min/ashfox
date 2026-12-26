@@ -79,7 +79,12 @@ export function run(arg: { worldState: any }) {
       openings: [{ ...window, rect: [-16,48,48,16,80,64] }] }];
     const stair = { ...window, kind: 'stair', treads: [], recesses: [], outward: [0,1,0], beyond: 'loft', rect: [-16,32,0,16,48,32] };
     const stairs = measure([stair], upper);
-    const shadow = measure([{ ...stair, treads: [[-16,16,-16,16,20,32]] }], upper);
+    const tread = [-16,16,-16,16,20,32];
+    const shadow = measure([{ ...stair, treads: [tread] }], upper);
+    const side = [20,24,16,24,28,20];
+    for (const treads of [[side,side,side,side,tread], [tread,side,side,side,side]]) {
+      ok(measure([{ ...stair, treads }], upper) === shadow, 'stair shadow behind clear steps');
+    }
     const face = measure([{ ...stair, treads: [[-16,-16,-16,16,16,8]] }], upper, true);
     ok(face > stairs && stairs > shadow && shadow > 0, 'tread lighting ' + [face,shadow,stairs]);
     const cut = measure([{ ...stair, blockers: [[0,32,0,16,48,32]], clearArea: 512 }], upper);

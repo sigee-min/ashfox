@@ -586,16 +586,17 @@ int ashfoxReceiverRoom(vec3 p, vec3 normal) {
   if (uAshfoxRoomCell == 0.0) return 0;
   ivec2 cell = ivec2(floor(p.xz / uAshfoxRoomCell));
   int reveal = 0;
-  ivec2 range = ivec2(ashfoxRoomData((cell.x + 31 * cell.y) & 255).xy);
+  vec4 header = ashfoxRoomData((cell.x + 31 * cell.y) & 255);
+  if (p.y < header.z || p.y > header.w) return 0;
+  ivec2 range = ivec2(header.xy);
   for (int i = range.x; i < range.y; ++i) {
     vec4 entry = ashfoxRoomData(i);
-    if (p.y < entry.z) continue;
+    if (p.y < entry.z || p.y > entry.w) continue;
     ivec2 room = ivec2(entry.xy);
     vec3 lo = ashfoxRoomData(room.x).xyz;
     vec4 hi = ashfoxRoomData(room.x + 1);
     if (any(lessThan(p.xz,lo.xz)) || any(greaterThan(p.xz,hi.xz))) continue;
-    if (p.y >= lo.y && p.y <= hi.y) return room.x;
-    if (p.y >= lo.y) continue;
+    if (p.y >= lo.y) return room.x;
     // The adjoining throat already has disjoint panes with blockers removed.
     // Axial faces choose a floor by normal, side walls split at mid-slab.
     for (int j = room.x + 3; j < int(ashfoxRoomData(room.x).w); j += 3) {
@@ -613,7 +614,7 @@ int ashfoxReceiverRoom(vec3 p, vec3 normal) {
     if (normal.y < -0.001) continue;
     // Only the empty slices facing into the loft are receivers.
     for (int j = 0; j < room.y; ++j) {
-      int k = int(abs(hi.w)) + 2*j;
+      int k = int(hi.w) + 2*j;
       vec3 a = ashfoxRoomData(k).xyz, b = ashfoxRoomData(k+1).xyz;
       if (all(greaterThanEqual(p,a)) && all(lessThan(p,b)) &&
           dot((a+b)*0.5-p,normal) > 0.0) reveal = room.x;
@@ -664,22 +665,21 @@ const int ASHFOX_PARTITION = 2;
 int ashfoxRoomShadow(int at, vec3 p, vec3 d, bool direct) {
   int start = int(ashfoxRoomData(at).w);
   int end = int(ashfoxRoomData(at + 1).w);
-  int flight = end;
-  if (end < 0) {
-    end = -end - 2;
-    vec4 lo = ashfoxRoomData(end);
-    vec3 hi = ashfoxRoomData(end+1).xyz;
-    flight = int(lo.w);
-    // Most loft rays stay entirely above the flight.
-    if (!direct || min(p.y,p.y+d.y) >= hi.y) end = flight;
-    else {
-      vec2 hit = ashfoxRoomHit(p,d,lo.xyz,hi);
-      if (max(hit.x,0.0) >= min(hit.y,1.0)) end = flight;
-    }
-  }
+  int shade = ASHFOX_PARTITION;
   for (int i = start; i < end; i += 2) {
-    vec2 hit = ashfoxRoomHit(p,d,ashfoxRoomData(i).xyz,ashfoxRoomData(i+1).xyz);
-    if (max(hit.x,0.0) < min(hit.y,1.0)) return i < flight ? ASHFOX_PARTITION : 1;
+    vec4 lo = ashfoxRoomData(i);
+    vec3 hi = ashfoxRoomData(i+1).xyz;
+    // The last subtree contains every tread. Only direct rays need it.
+    if (lo.w < 0.0) {
+      if (!direct || min(p.y,p.y+d.y) >= hi.y) break;
+      shade = 1;
+    }
+    vec2 hit = ashfoxRoomHit(p,d,lo.xyz,hi);
+    if (max(hit.x,0.0) < min(hit.y,1.0)) {
+      if (lo.w == 0.0) return shade;
+    } else {
+      i += int(abs(lo.w));
+    }
   }
   return 0;
 }
