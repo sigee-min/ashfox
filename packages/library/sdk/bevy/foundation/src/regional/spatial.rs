@@ -376,6 +376,19 @@ fn better(best: &mut Option<Contact>, hit: Contact) {
     }
 }
 
+fn entry(off: V, vel: V, r: f64) -> Option<f64> {
+    let speed = vel.length_squared();
+    if speed == 0. {
+        return None;
+    }
+    let closest = off.dot(vel) / speed;
+    let gap = (off - vel * closest).length();
+    if closest < 0. || gap > r {
+        return None;
+    }
+    Some(closest - ((r - gap) * (r + gap) / speed).sqrt())
+}
+
 fn rounded(a: Vertex, b: Vertex, cast: &Cast) -> Option<Contact> {
     let edge = b.p - a.p;
     let project = |v: V| {
@@ -392,16 +405,7 @@ fn rounded(a: Vertex, b: Vertex, cast: &Cast) -> Option<Contact> {
     let distance = if off.length() <= r {
         0.
     } else {
-        let speed = vel.length_squared();
-        if speed == 0. {
-            return None;
-        }
-        let closest = off.dot(vel) / speed;
-        let gap = (off - vel * closest).length();
-        if closest < 0. || gap > r {
-            return None;
-        }
-        (closest - ((r - gap) * (r + gap) / speed).sqrt()).max(0.)
+        entry(off, vel, r)?.max(0.)
     };
     if distance > cast.travel {
         return None;
