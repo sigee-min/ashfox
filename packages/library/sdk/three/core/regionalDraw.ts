@@ -1078,6 +1078,12 @@ class RegionalDraw {
     bindWorldRootPom(set.holder, deps.root, deps.pomOptions(), far);
     set.meshes.forEach((mesh, at) => {
       const part = model.parts[at]!;
+      // Warm the instance-colour variant even before a closed window occupies a slot.
+      if (part.backing)
+        mesh.instanceColor = new THREE.InstancedBufferAttribute(
+          new Float32Array(set.capacity * 3),
+          3,
+        );
       part.material = mesh.material as THREE.Material;
       part.far = set.far[at]?.material as THREE.Material | undefined;
     });
