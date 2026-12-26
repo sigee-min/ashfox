@@ -472,7 +472,7 @@ fn capsule_travel() {
             head_radius: 0.5,
         },
     );
-    let frame = ViewFrame {
+    let mut frame = ViewFrame {
         mode: GameplayMode::Shoulder,
         pivot: DVec3::new(1., 1., 0.5),
         eye: None,
@@ -492,6 +492,9 @@ fn capsule_travel() {
         assert_eq!(pose.camera_cut, cut);
         assert!((2.8..2.84).contains(&pose.position.x));
     }
+    frame.mode = GameplayMode::Overhead;
+    let pose = view.update(&mut w, frame, 0.02, 0.1, 2.).unwrap();
+    assert!(pose.occluded && (pose.position.x - 5.).abs() < 1e-9);
     let mut app = build_server_app(AssetPlugin::default());
     app.insert_resource(w).update();
     let w = app.world_mut();

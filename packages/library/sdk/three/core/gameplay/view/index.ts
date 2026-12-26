@@ -19,6 +19,7 @@ const viewForward = (yaw: number, pitch: number) =>
  * camera.fov into that lens before world.update so ADS keeps its history. */
 export class GameplayView {
   private recovering = false;
+  private occluded = false;
   private previous?: THREE.Vector3;
   private mode?: ViewFrame['mode'];
   private zoom = 0;
@@ -96,6 +97,16 @@ export class GameplayView {
     return arm.add(this.pan);
   }
 
+  /** Overhead only its own position has to be clear. A lintel, a roof or a crown
+   * on the way down occludes the owner and does not pull the camera to the floor. */
+  private above(world: ViewSpace, end: THREE.Vector3, radius: number, span: number) {
+    if (!this.occluded || this.sweep(world, end, new THREE.Vector3(), radius) < 0) return;
+    this.arm = span;
+    this.hold = 0;
+    this.recovering = false;
+    return end;
+  }
+
   private place(
     world: ViewSpace,
     pivot: THREE.Vector3,
@@ -103,10 +114,14 @@ export class GameplayView {
     radius: number,
     dt: number,
     cut: boolean,
+    overhead: boolean,
   ) {
     const allowed = this.sweep(world, pivot, boom, radius);
     if (allowed < 0) return;
     const span = boom.length();
+    this.occluded = overhead && allowed < span;
+    const above = this.above(world, boom.clone().add(pivot), radius, span);
+    if (above) return above;
     let length = allowed;
     if (!cut && this.recovering && allowed > this.arm) {
       length = this.hold
@@ -168,6 +183,7 @@ export class GameplayView {
       radius,
       dt,
       cameraCut,
+      mode === 'overhead',
     );
     if (!position) {
       this.mode = undefined;
@@ -185,6 +201,8 @@ export class GameplayView {
     return {
       cameraCut,
       hideOwner: mode === 'first' || this.arm <= this.limits.headRadius + radius,
+      /** Overhead with something solid above the owner. Fade or cut it away. */
+      occluded: this.occluded,
     };
   }
 }

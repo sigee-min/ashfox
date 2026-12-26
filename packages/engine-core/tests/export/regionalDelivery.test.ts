@@ -929,12 +929,17 @@ const run = async (root: string): Promise<void> => {
     headRadius: 0.5,
   });
   const lens = new THREE.PerspectiveCamera(60, 2, 0.1);
-  for (const cut of [true, false]) {
+  // A wall on the arm stops the shoulder camera. Above, only its own place has to be clear.
+  for (const [mode, cut, x] of [
+    ['shoulder', true, 2.82],
+    ['shoulder', false, 2.82],
+    ['overhead', true, 5],
+  ] as const) {
     const pose = rig.update(
       lane,
       lens,
       {
-        mode: 'shoulder',
+        mode,
         pivot: [1, 1, 0.5],
         yaw: Math.PI / 2,
         pitch: 0,
@@ -947,7 +952,8 @@ const run = async (root: string): Promise<void> => {
       0.02,
     );
     assert.equal(pose?.cameraCut, cut);
-    assert.ok(lens.position.x > 2.8 && lens.position.x < 2.84);
+    assert.equal(pose?.occluded, mode === 'overhead');
+    assert.ok(Math.abs(lens.position.x - x) < 0.02);
   }
   sim.dispose();
   assert.equal(motor.motion, undefined);

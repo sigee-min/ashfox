@@ -73,6 +73,8 @@ pub struct ViewPose {
     pub camera_cut: bool,
     /// Mask owner and equipment on this view.
     pub hide_owner: bool,
+    /// Overhead with something solid above the owner. Fade or cut it away.
+    pub occluded: bool,
 }
 #[cfg(feature = "client")]
 impl ViewPose {
@@ -124,6 +126,7 @@ pub struct GameplayView {
     kick: f64,
     offset: DVec2,
     recovering: bool,
+    occluded: bool,
 }
 fn forward(yaw: f64, pitch: f64) -> V {
     V::new(
@@ -173,6 +176,7 @@ impl GameplayView {
             kick: 0.,
             offset: DVec2::ZERO,
             recovering: false,
+            occluded: false,
         }
     }
     /// Add a bounded pitch impulse.
@@ -230,9 +234,19 @@ impl GameplayView {
         self.zoom = d;
         arm + self.pan
     }
-    fn place(&mut self, w: &mut SpatialWorld, pivot: V, boom: V, dt: f64, cut: bool) -> Option<V> {
+    fn place(&mut self, w: &mut SpatialWorld, f: ViewFrame, boom: V, dt: f64) -> Option<V> {
+        let (pivot, cut) = (f.pivot, f.cut);
         let allowed = self.sweep(w, pivot, boom)?;
         let span = boom.length();
+        self.occluded = f.mode == GameplayMode::Overhead && allowed < span;
+        // Overhead only its own position has to be clear. A lintel, a roof or a crown
+        // on the way down occludes the owner and does not pull the camera to the floor.
+        if self.occluded && self.sweep(w, pivot + boom, V::ZERO).is_some() {
+            self.arm = span;
+            self.hold = 0.;
+            self.recovering = false;
+            return Some(pivot + boom);
+        }
         let mut length = allowed;
         if !cut && self.recovering && allowed > self.arm {
             length = if self.hold > 0. {
@@ -294,7 +308,7 @@ impl GameplayView {
             radius,
         };
         let boom = self.boom(f, forward(f.yaw, pitch), scale, aspect, cut);
-        let Some(position) = self.place(w, f.pivot, boom, dt, cut) else {
+        let Some(position) = self.place(w, ViewFrame { cut, ..f }, boom, dt) else {
             self.mode = None;
             return None;
         };
@@ -325,6 +339,7 @@ impl GameplayView {
             camera_cut: cut,
             hide_owner: f.mode == GameplayMode::First
                 || self.arm <= self.limits.head_radius + radius,
+            occluded: self.occluded,
         })
     }
 }
