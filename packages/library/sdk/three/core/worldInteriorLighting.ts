@@ -7,6 +7,7 @@ import type { LampHazeUniforms } from './lampHaze';
 import type {
   Box16,
   RegionalInterior,
+  RegionalLight,
   RoomOpeningRecord,
   StructureRoomRecord,
 } from '../../spec/regionalIndex';
@@ -88,9 +89,7 @@ const reflectance = (enclosure: number, floor: number, surface: number) =>
   (enclosure * WALL_CEILING_REFLECTANCE + floor * FLOOR_REFLECTANCE) / surface;
 
 const place = (
-  id: string,
-  { rooms, origin }: RegionalInterior,
-  matrix: THREE.Matrix4,
+  { id, interior: { rooms, origin }, lights, matrix }: RoomPlacement,
   blockMeters: number,
 ) => {
   const frame = matrix
@@ -113,7 +112,7 @@ const place = (
       .clampScalar(1, 32);
     byId.set(r.id, {
       box,
-      fixtures: r.emitters.map((e) => id + '/' + e.id),
+      fixtures: [],
       flux: 0,
       solids: r.occluders.map(moved),
       portals: [],
@@ -127,6 +126,9 @@ const place = (
       bound: [],
       paths: new Map(),
     });
+  }
+  for (const light of lights ?? []) {
+    if (light.room) byId.get(light.room)?.fixtures.push(id + '/' + light.id);
   }
   for (const r of rooms) {
     const room = byId.get(r.id)!;
@@ -366,7 +368,7 @@ const refresh = (
 const luma = (c: THREE.Color) => 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b;
 
 // Enclosed sources belong to the receiver, independent of the camera's point
-// budget. Two texels per switch immediately precede the receiver grid.
+// budget. Two texels per source immediately precede the receiver grid.
 type Fixtures = ReadonlyMap<string, AshfoxWorldNightLight>;
 const writeFixtures = (
   table: ReturnType<typeof pack>,
@@ -415,9 +417,10 @@ const meter = (room: Room | undefined, lamps: LampHazeUniforms | undefined, slot
 export interface RoomPlacement {
   id: string;
   interior: RegionalInterior;
+  lights?: readonly RegionalLight[];
   matrix: THREE.Matrix4;
 }
-type Resident = Map<string, { interior: RegionalInterior; rooms: Room[]; cursor: number }>;
+type Resident = Map<string, { placement: RoomPlacement; rooms: Room[]; cursor: number }>;
 const bind = (
   resident: Resident,
   placements: readonly RoomPlacement[],
@@ -429,10 +432,16 @@ const bind = (
   const keep = new Set(placements.map((p) => p.id));
   for (const id of resident.keys()) if (!keep.has(id)) resident.delete(id);
 
-  for (const { id, interior, matrix } of placements) {
+  for (const placement of placements) {
+    const { id, interior, matrix, lights } = placement;
     let binding = resident.get(id);
-    if (!binding || binding.interior !== interior) {
-      binding = { interior, rooms: place(id, interior, matrix, blockMeters), cursor: 0 };
+    if (
+      !binding ||
+      binding.placement.interior !== interior ||
+      binding.placement.lights !== lights ||
+      !binding.placement.matrix.equals(matrix)
+    ) {
+      binding = { placement, rooms: place(placement, blockMeters), cursor: 0 };
       resident.set(id, binding);
     }
     // Complete the receiver cells before the window backing comes off.
