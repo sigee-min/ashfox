@@ -1,0 +1,104 @@
+import { registerTest } from '../support/pending';
+import { runHallScene } from '../support/regionalworld';
+
+registerTest(
+  runHallScene(`
+    const decodeTexel = (tex: THREE.DataTexture, ox: number, oz: number, span: number, range: [number, number], wx: number, wz: number) => {
+      const res = tex.image.width as number, cell = span / res;
+      const base = (Math.floor((wz - oz) / cell) * res + Math.floor((wx - ox) / cell)) * 4;
+      const d = tex.image.data as Uint8Array;
+      return d[base + 3]! < 128 ? -Infinity : range[0] + ((d[base]! * 256 + d[base + 1]!) / 65535) * range[1];
+    };
+        // 2b. Placed buildings stay packed & occluded on GPU.
+        {
+          const scene = new THREE.Scene();
+          const rt = createAshfoxRuntime({ scene, renderer, fetchFn });
+          // The atmosphere comes after the buildings stand, as a still of a world does it.
+          const world = await mount(rt, { camera: cam, quality: 'high', enableAtmosphere: false, lighting: {maxLights:2, shadowLights:2} });
+          const hall = hallBox(world.root), mid = hall.getCenter(new THREE.Vector3()), top = hall.max.y;
+          cam.position.set(mid.x + 10, top + 4, mid.z + 10); cam.lookAt(mid.x, top, mid.z);
+          await world.streamAround(cam);
+          world.attachAtmosphere(renderer, cam);
+          world.setWeather('rain');
+          world.update(10, cam);
+          const u = ((world.weather!.group.getObjectByName('ashfoxWorldWeather_precip') as THREE.Mesh).material as THREE.ShaderMaterial).uniforms;
+          const ws = world.weather!.getStats();
+          eq(ws.splashesEnabled, true, 'rain splashes enabled');
+          ok(ws.visibleSplashes > 0 && ws.visibleParticles <= ws.maxParticles && ws.drawCalls === 2, 'splashes budgeted');
+          const range = u.uOcclusionRange!.value as THREE.Vector2;
+          const bounds = u.uOcclusionBounds!.value as THREE.Vector4;
+          const tex = u.uOcclusionMap!.value as THREE.DataTexture;
+          ok(range.x + range.y >= top, 'uOcclusionRange covers the roof');
+          ok(Math.abs(decodeTexel(tex, bounds.x, bounds.y, 1 / bounds.z, [range.x, range.y], mid.x, mid.z) - top) < 0.02, 'roof height');
+          eq(world.weather!.isOccludedAt(mid.x, top - 1, mid.z), true, 'roof occluded');
+          eq(world.weather!.isOccludedAt(mid.x, top + 1, mid.z), false, 'above the roof wet');
+          ok(renderSum(scene, cam).lit > 0, 'occluded world rendered');
+          const glass: THREE.Mesh[] = [];
+          world.root.traverse((o) => { if (/_(pane|backing_)/.test(((o as THREE.Mesh).material as THREE.Material | undefined)?.name ?? '')) glass.push(o as THREE.Mesh); });
+          ok(glass.length >= 2 && glass.every((m) => !m.castShadow), 'neither pane nor backing casts: ' + glass.map((m) => +m.castShadow));
+          // Two halls share a pendant batch. The clustered lanterns see both complete pendants.
+          // The indoor source sees the other copy and its own hood, without the cage or flames.
+          renderer.shadowMap.enabled = true;
+          world.setTimeStage('night');
+          cam.position.set(mid.x, hall.min.y + 6, mid.z); cam.lookAt(mid.x, hall.min.y, mid.z - 2);
+          await world.streamAround(cam);
+          const pendants = world.root.getObjectByName('library/std/asset/furniture/pendant.ashfox')!.children;
+          const shell = world.root.getObjectByName('kit.hall')!.children.find(m => m.castShadow) as THREE.InstancedMesh;
+          const shellSize = shell.geometry.index.count;
+          const runs = new Map<string, Set<number>>();
+          let sunlight = 0;
+          const casts = new Map<string, Set<string>>();
+          const pose = new THREE.Matrix4(), direct = renderer.renderBufferDirect;
+          renderer.renderBufferDirect = function(camera, scene, geometry, material, object, group) {
+            const wall = geometry.attributes.position === shell.geometry.attributes.position;
+            if (wall && material.isMeshDepthMaterial && object.count === 2)
+              sunlight = Math.min(geometry.drawRange.count, shellSize);
+            if (material.isMeshDistanceMaterial && (wall || pendants.some(m => m.geometry === geometry))) {
+              const { start, count } = geometry.drawRange;
+              for (let i = 0; i < (object.count ?? 1); i++) {
+                pose.identity();
+                if (object.isInstancedMesh) object.getMatrixAt(i, pose);
+                const origin = pose.premultiply(object.matrixWorld).elements;
+                const copy = [camera.position.toArray(), Math.floor(origin[12]), Math.floor(origin[14])].join('/');
+                const ranges = wall ? runs : casts;
+                if (!ranges.has(copy)) ranges.set(copy, new Set());
+                for (let j = start; j < Math.min(geometry.index.count, start + count); j++)
+                  ranges.get(copy).add(wall ? j : geometry.id + '/' + j);
+              }
+            }
+            direct.call(this, camera, scene, geometry, material, object, group);
+          };
+          for (const slot of [0, 1, 0]) {
+            const box = hallBox(world.root, slot), centre = box.getCenter(new THREE.Vector3());
+            cam.position.set(centre.x, box.min.y + 6, centre.z);
+            cam.lookAt(centre.x, box.min.y, centre.z - 2);
+            await world.streamAround(cam);
+            casts.clear(); runs.clear();
+            for (let i = 0; i < 8; i++) { world.update(0.1, cam); renderSum(scene, cam); }
+            // The other ten lanterns, the walls and the second placement still cast.
+            eq([...runs.values()].map(s => shellSize - s.size).sort().join(','), '0,0,0,120', 'lantern exclusions');
+            // 366 housing indices and two 36-index flames. Only one pair loses 96 cage indices and both flames.
+            eq([...casts.values()].map(s => s.size).sort().join(','), '270,438,438,438', 'pendant shadow coverage');
+          }
+          eq(sunlight, shellSize, 'sunlight keeps both complete halls');
+          renderer.renderBufferDirect = direct;
+          renderer.shadowMap.enabled = false;
+          // The gallery changes from cool daylight to warm lamplight, then back.
+          // The active lamps can raise both channels at night.
+          cam.position.set(mid.x, top, mid.z + 114); await world.streamAround(cam);
+          const pane = glass.find(m => m.material.name.endsWith('_backing_gallery')) as THREE.InstancedMesh;
+          const at = new THREE.Matrix4(); pane.getMatrixAt(0, at);
+          const view = new THREE.OrthographicCamera(-10,10,10,-10,0.1,80);
+          view.position.set(3,0,0).applyMatrix4(at); view.lookAt(new THREE.Vector3(0,0,0).applyMatrix4(at));
+          const [day, night, again] = ['noon','night','noon'].map(stage => {
+            world.setTimeStage(stage); world.updateStill(cam);
+            const { px } = renderSum(pane, view);
+            return [0,2].map(c => Math.max(...px.filter((_,i) => i%4===c)));
+          });
+          ok(day[1] > day[0] && night[0] > night[1] && night[0] > day[0] && night[0] < 200 &&
+            day[0] === again[0] && day[1] === again[1],
+            'distant pane ' + [day, night, again]);
+          world.dispose(); rt.dispose();
+        }
+`),
+);
