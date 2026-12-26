@@ -382,10 +382,14 @@ impl Pool {
             }
             Aabb::enclosing(points.iter().copied().map(Vec3::from)).unwrap_or_default()
         };
-        page.bounds = Aabb::from_min_max(
-            page.bounds.min().min(bounds.min()).into(),
-            page.bounds.max().max(bounds.max()).into(),
-        );
+        page.bounds = if page.occupied == 1 {
+            bounds
+        } else {
+            Aabb::from_min_max(
+                page.bounds.min().min(bounds.min()).into(),
+                page.bounds.max().max(bounds.max()).into(),
+            )
+        };
         batch.commands.entity(page.entity).insert(page.bounds);
         let indices = mesh
             .remove_indices()
@@ -445,8 +449,9 @@ impl Page {
         let vertices = mesh.count_vertices() as u32;
         let count = mesh.indices().map_or(vertices, |i| i.len() as u32);
         let narrow = width == 2;
-        // A regular page holds one full 16-bit vertex domain of quad geometry.
-        let n = vertices.max(1 << 16);
+        // Bevy submits the entire index allocation, even the cleared tail.
+        // Keep regular pages small and fit oversized chunks exactly.
+        let n = vertices.max(1 << 13);
         let m = count.max(n / 4 * 6);
         let mut empty = Mesh::new(mesh.primitive_topology(), RenderAssetUsages::RENDER_WORLD);
         let len = n as usize;

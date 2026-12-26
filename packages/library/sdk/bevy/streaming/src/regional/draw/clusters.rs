@@ -446,10 +446,14 @@ impl Clusters {
                 }
                 let bounds = Aabb::from_min_max(min, max);
                 if driver.is_none() {
-                    page.bounds = Aabb::from_min_max(
-                        page.bounds.min().min(min.into()).into(),
-                        page.bounds.max().max(max.into()).into(),
-                    );
+                    page.bounds = if page.entity.is_none() {
+                        bounds
+                    } else {
+                        Aabb::from_min_max(
+                            page.bounds.min().min(min.into()).into(),
+                            page.bounds.max().max(max.into()).into(),
+                        )
+                    };
                     let entity = page.entity.get_or_insert_with(|| {
                         let placed = place(
                             page.origin,
