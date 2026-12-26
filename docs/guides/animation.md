@@ -227,6 +227,23 @@ Use `walk: stride = animation.step` to check the purpose of a specific binding.
 Use the action name when you declare `preview` blocks (`kind = gif; clip = "NAME";`
 or `clip = "NAME"; time = SECONDS;`) and pass `--view <name>` to `render`.
 
+## Play a standard action set
+
+Export a model from the standard library and pass an action from its `motions` list to the actor’s `play` method. For example, `std/asset/actor/duelist` binds `attack_light` to `onehand_melee.slash`. The same action works in a preview. The sound, effect and event names belong to the motion and remain independent of the action.
+
+| Standard model under `std/asset/`                                    | Actions to try                                                                                              |
+| -------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
+| `actor/trail_scout`                                                  | `walk`, `run`, `crouch_walk`, `jump`, `point_command`, `war_cry`                                            |
+| `actor/vanguard`                                                     | `spawn`, `hit_light`, `death_front`, `death_back`, `getup`, `victory`                                       |
+| `actor/duelist`, `actor/lancer`                                      | Try `attack_light` and `shield_bash` on the duelist or `spear_brace` and `twohand_slash` on the lancer.     |
+| `actor/longbow_archer`, `prop/shortbow`                              | `draw` and `release` on each rig                                                                            |
+| `actor/arbalist`, `actor/arcanist`                                   | Use `aim`, `fire`, `reload` on the arbalist and `staff_cast`, `channel_loop`, `area_burst` on the arcanist. |
+| `actor/raider`                                                       | `sprint_frenzy`, `barricade_bash`                                                                           |
+| `creature/timber_wolf`, `creature/ember_cap`, `creature/ridge_eagle` | Try `pounce`, `hop` and `glide` respectively.                                                               |
+| `prop/marsh_reeds`, `furniture/spruce_chest`                         | `sway` and `lid_open` respectively                                                                          |
+
+To build a smaller set, import only the motion modules you need in a model with a compatible rig. Bind the required actions in `motions`. The exporter writes one track per selected motion, even when two actions share it.
+
 ## Two clips on one heron
 
 In the [showcase project](/downloads/showcase.zip), open `assets/models/tideline_heron.ashfox` and find `motions = [idle = idle, fish = fish]`. The three-second idle and two-second fishing cycle share a skeleton. Follow the rotations of `neck` and `head` to see how they combine at the tip of the bill. Render `portrait` for the pose at 0.5 seconds or `movement` for a full cycle.

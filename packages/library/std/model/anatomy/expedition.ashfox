@@ -1,0 +1,100 @@
+ashfox 1
+module expedition {
+  import "std/core/material/finish" as finish;
+  import "std/model/anatomy/human_body" as body;
+
+  export surface uniform : body.HumanBodySurface {
+    material = double;
+    texture atlas {
+      density = 2; atlas = (128px, 128px); background = void; background_alpha = 255;
+      palette {
+        void = #151e2c; coat = ramp(#236375, cool); canvas = ramp(#496473, cool);
+        hide = ramp(#744331, warm); gold = ramp(#db9e4a, warm); hair = ramp(#402930, warm);
+        skin = ramp(#bc7b58, warm); boot = ramp(#322830, cool);
+      }
+      chart pelvis : finish.shaded_cloth { fill = canvas; }
+      chart belt : finish.shaded_leather { fill = hide; }
+      chart waist : finish.shaded_cloth { fill = gold; }
+      chart chest : finish.shaded_cloth { fill = coat; }
+      chart chest_detail : finish.shaded_cloth { fill = gold; }
+      chart shoulder : finish.shaded_cloth { fill = coat; }
+      chart neck : finish.skin_finish { fill = skin; }
+      chart head : finish.skin_finish { fill = skin; }
+      chart jaw : finish.skin_finish { fill = skin; }
+      chart brow : finish.shaded_cloth { fill = hair; }
+      chart ear : finish.skin_finish { fill = skin; }
+      chart upper_arm : finish.shaded_cloth { fill = coat; }
+      chart forearm : finish.shaded_leather { fill = hide; }
+      chart hand : finish.skin_finish { fill = skin; }
+      chart thumb : finish.skin_finish { fill = skin; }
+      chart thigh : finish.shaded_cloth { fill = canvas; }
+      chart shin : finish.shaded_cloth { fill = canvas; }
+      chart boot_cuff : finish.shaded_leather { fill = hide; }
+      chart boot : finish.shaded_leather { fill = boot; }
+      chart sole : finish.shaded_leather { fill = boot; }
+    }
+  }
+  export surface eyes : body.HumanFaceSurface {
+    material = cutout;
+    texture atlas {
+      density = 2; atlas = (128px, 128px); background = void; background_alpha = 0;
+      palette { void = #000000; ink = ramp(#191923, cool); }
+      chart neutral {
+        layout = flat; paint_key = expedition__neutral; fill = ink;
+        mask {
+          rect left { at = (0px, 1px); size = (1px, 2px); }
+          rect right { at = (5px, 1px); size = (1px, 2px); }
+        }
+      }
+      chart lowered {
+        layout = flat; paint_key = expedition__lowered; fill = ink;
+        mask {
+          rect left { at = (0px, 2px); size = (1px, 2px); }
+          rect right { at = (5px, 2px); size = (1px, 2px); }
+        }
+      }
+      chart half {
+        layout = flat; paint_key = expedition__half; fill = ink;
+        mask {
+          rect left { at = (0px, 1px); size = (1px, 1px); }
+          rect right { at = (5px, 1px); size = (1px, 1px); }
+        }
+      }
+      chart slit {
+        layout = flat; paint_key = expedition__slit; fill = ink;
+        mask {
+          rect left { at = (0px, 1px); size = (1px, 1px); }
+          rect right { at = (5px, 1px); size = (1px, 1px); }
+        }
+      }
+      chart blink {
+        layout = flat; paint_key = expedition__blink; fill = ink;
+        mask {
+          rect left { at = (0px, 2px); size = (1px, 1px); }
+          rect right { at = (5px, 2px); size = (1px, 1px); }
+        }
+      }
+      chart happy {
+        layout = flat; paint_key = expedition__happy; fill = ink;
+        mask {
+          rect left { at = (0px, 0px); size = (1px, 1px); }
+          rect right { at = (5px, 0px); size = (1px, 1px); }
+        }
+      }
+      chart angry {
+        layout = flat; paint_key = expedition__angry; fill = ink;
+        mask {
+          rect left { at = (0px, 0px); size = (1px, 2px); }
+          rect right { at = (5px, 0px); size = (1px, 2px); }
+        }
+      }
+      chart hurt {
+        layout = flat; paint_key = expedition__hurt; fill = ink;
+        mask {
+          rect left { at = (0px, 2px); size = (1px, 1px); }
+          rect right { at = (5px, 2px); size = (1px, 1px); }
+        }
+      }
+    }
+  }
+}

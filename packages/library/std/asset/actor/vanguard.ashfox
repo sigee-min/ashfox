@@ -1,0 +1,28 @@
+ashfox 1
+model vanguard {
+  import "std/model/rig/biped" as rig;
+  import "std/model/anatomy/human_body" as human;
+  import "std/model/anatomy/expedition" as kit;
+  import "std/model/motion/humanoid/lifecycle" as lifecycle;
+  import "std/model/motion/humanoid/locomotion" as travel;
+
+  settings { density = 16; forward = north; profile = creature; }
+  skeleton = rig.BipedSkeleton;
+  motions = [
+    idle = travel.biped_idle,
+    walk = travel.biped_walk,
+    hit_light = lifecycle.biped_hit_light,
+    hit_heavy = lifecycle.biped_hit_heavy,
+    guard_break = lifecycle.biped_guard_break,
+    stun_loop = lifecycle.biped_stun_loop,
+    death_front = lifecycle.biped_death_front,
+    death_back = lifecycle.biped_death_back,
+    getup = lifecycle.biped_getup,
+    spawn = lifecycle.biped_spawn,
+    interact_use = lifecycle.biped_interact_use,
+    pickup = lifecycle.biped_pickup,
+    consume_item = lifecycle.biped_consume_item,
+    victory = lifecycle.biped_victory
+  ];
+  use body : human.HumanBody { skeleton = rig.BipedRig; skin = kit.uniform; face_surf = kit.eyes; }
+}

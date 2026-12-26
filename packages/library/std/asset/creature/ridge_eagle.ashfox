@@ -1,0 +1,83 @@
+ashfox 1
+model ridge_eagle {
+  import "std/model/grain" as grain;
+  import "std/model/rig/winged" as rig;
+  import "std/model/motion/winged" as moves;
+
+  style dark { fill = dark; grain = grain.soft; roughness = 0.72; surface_role = prop_fabric; pattern ao { strength = 0.4; radius = 2u; } }
+  style cream { fill = cream; grain = grain.soft; roughness = 0.72; surface_role = prop_fabric; pattern ao { strength = 0.4; radius = 2u; } }
+  style umber { fill = umber; grain = grain.soft; roughness = 0.72; surface_role = prop_fabric; pattern ao { strength = 0.4; radius = 2u; } }
+  style gold { fill = gold; grain = grain.soft; roughness = 0.72; surface_role = prop_fabric; pattern ao { strength = 0.4; radius = 2u; } }
+  surface Paint {
+    material opaque { edge_wear = 0; }
+    texture coat {
+      density = 2; background = dark; background_alpha = 255;
+      palette { dark = ramp(#302637, warm); cream = ramp(#f8ebcd, warm); umber = ramp(#845035, warm); gold = ramp(#e9a430, warm); }
+      chart umber_8x8x14 : umber {}
+      chart cream_6x4x1 : cream {}
+      chart cream_6x6x6 : cream {}
+      chart gold_4x2x3 : gold {}
+      chart dark_1x1x1 : dark {}
+      chart umber_8x2x10 : umber {}
+      chart dark_9x2x7 : dark {}
+      chart dark_6x1x2 : dark {}
+      chart cream_6x2x7 : cream {}
+      chart gold_2x8x4 : gold {}
+    }
+  }
+  component Body {
+    requires rig frame : rig.WingedRig;
+    requires surface skin : Paint;
+    bind bone torso to frame.torso;
+    bind bone head to frame.head;
+    bind bone left_wing to frame.left_wing;
+    bind bone right_wing to frame.right_wing;
+    bind bone left_wing_tip to frame.left_wing_tip;
+    bind bone right_wing_tip to frame.right_wing_tip;
+    bind bone tail to frame.tail;
+    bind bone left_leg to frame.left_leg;
+    bind bone right_leg to frame.right_leg;
+    geometry {
+      bone torso {
+        cube breast { at = (-4u, 8u, -6u); size = (8u, 8u, 14u); surface = skin.umber_8x8x14; }
+        cube bib { at = (-3u, 10u, -7u); size = (6u, 4u, 1u); surface = skin.cream_6x4x1; }
+      }
+      bone head {
+        cube skull { at = (-3u, 14u, -9u); size = (6u, 6u, 6u); surface = skin.cream_6x6x6; }
+        cube beak { at = (-2u, 15u, -12u); size = (4u, 2u, 3u); surface = skin.gold_4x2x3; }
+        cube eye_l { at = (-2.75u, 17u, -9.5u); size = (1u, 1u, 1u); surface = skin.dark_1x1x1; }
+        cube eye_r { at = (1.75u, 17u, -9.5u); size = (1u, 1u, 1u); surface = skin.dark_1x1x1; }
+      }
+      bone left_wing {
+        cube arm_l { at = (-12u, 15u, -4u); size = (8u, 2u, 10u); surface = skin.umber_8x2x10; }
+      }
+      bone right_wing {
+        cube arm_r { at = (4u, 15u, -4u); size = (8u, 2u, 10u); surface = skin.umber_8x2x10; }
+      }
+      bone left_wing_tip {
+        cube flight_l { at = (-21u, 15u, -3u); size = (9u, 2u, 7u); surface = skin.dark_9x2x7; }
+        cube quill_l { at = (-18u, 15u, 4u); size = (6u, 1u, 2u); surface = skin.dark_6x1x2; }
+      }
+      bone right_wing_tip {
+        cube flight_r { at = (12u, 15u, -3u); size = (9u, 2u, 7u); surface = skin.dark_9x2x7; }
+        cube quill_r { at = (12u, 15u, 4u); size = (6u, 1u, 2u); surface = skin.dark_6x1x2; }
+      }
+      bone tail {
+        cube rudder { at = (-3u, 10u, 8u); size = (6u, 2u, 7u); surface = skin.cream_6x2x7; }
+      }
+      bone left_leg {
+        cube talon_l { at = (-3.5u, 0u, 1u); size = (2u, 8u, 4u); surface = skin.gold_2x8x4; }
+      }
+      bone right_leg {
+        cube talon_r { at = (1.5u, 0u, 1u); size = (2u, 8u, 4u); surface = skin.gold_2x8x4; }
+      }
+    }
+  }
+
+  settings { density = 16; forward = north; profile = prop; }
+  skeleton = rig.WingedSkeleton;
+  motions = [
+    glide = moves.wing_glide
+  ];
+  use body : Body { frame = rig.WingedRig; skin = Paint; }
+}

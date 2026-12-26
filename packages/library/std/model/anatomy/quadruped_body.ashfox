@@ -237,18 +237,18 @@ taper right_ear{at=(1u,18.6u+0.3u*ear_height,-10.2u);size=(2u,3u,1u);top_scale=(
 }
 }
 bone front_left_upper{
-taper front_left_upper_seg{at=(-3.85u,4u,-7u);size=(2u,5u,2u);top_scale=(1.12,1.22);axis=y;pivot=(-2.85u,8.8u,-6u);rotate=(5deg,0,0);surface=skin.limb_upper;}
+taper front_left_upper_seg{at=(-3.85u,3.7u,-7u);size=(2u,5u,2u);top_scale=(1.12,1.22);axis=y;pivot=(-2.85u,8.8u,-6u);rotate=(5deg,0,0);surface=skin.limb_upper;}
 bone front_left_lower{
-taper front_left_lower_seg{at=(-3.6u,1.4u,-6.7u);size=(2u,3u,2u);top_scale=(1.06,1.06);axis=y;surface=skin.limb_lower;}
+taper front_left_lower_seg{at=(-3.6u,1.8u,-6.7u);size=(2u,3u,2u);top_scale=(1.06,1.06);axis=y;surface=skin.limb_lower;}
 bone front_left_paw{
 taper front_left_paw_seg{at=(-3.7u,0,-7.8u);size=(2u,2u,3u);top_scale=(0.88,0.85);axis=y;surface=skin.paw;}
 }
 }
 }
 bone front_right_upper{
-taper front_right_upper_seg{at=(1.85u,4u,-7u);size=(2u,5u,2u);top_scale=(1.12,1.22);axis=y;pivot=(2.85u,8.8u,-6u);rotate=(5deg,0,0);surface=skin.limb_upper;}
+taper front_right_upper_seg{at=(1.85u,3.7u,-7u);size=(2u,5u,2u);top_scale=(1.12,1.22);axis=y;pivot=(2.85u,8.8u,-6u);rotate=(5deg,0,0);surface=skin.limb_upper;}
 bone front_right_lower{
-taper front_right_lower_seg{at=(1.6u,1.4u,-6.7u);size=(2u,3u,2u);top_scale=(1.06,1.06);axis=y;surface=skin.limb_lower;}
+taper front_right_lower_seg{at=(1.6u,1.8u,-6.7u);size=(2u,3u,2u);top_scale=(1.06,1.06);axis=y;surface=skin.limb_lower;}
 bone front_right_paw{
 taper front_right_paw_seg{at=(1.7u,0,-7.8u);size=(2u,2u,3u);top_scale=(0.88,0.85);axis=y;surface=skin.paw;}
 }

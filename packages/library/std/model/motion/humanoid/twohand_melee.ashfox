@@ -14,22 +14,22 @@ module twohand_melee {
       chest.rotation = (-4deg, 12deg, 0deg);
       neck.rotation = (4deg, -16deg, 0deg);
       head.rotation = (2deg, -10deg, 0deg);
-      right_arm.rotation = (36deg, 16deg, -24deg);
-      right_forearm.rotation = (52deg, 0deg, 0deg);
-      left_arm.rotation = (44deg, -20deg, 14deg);
-      left_forearm.rotation = (42deg, 0deg, 0deg);
-      weapon.rotation = (-56deg, 58deg, 14deg);
+      right_arm.rotation = (10deg, 16deg, -3deg);
+      right_forearm.rotation = (88deg, -2deg, -20deg);
+      left_arm.rotation = (50deg, -9deg, 17deg);
+      left_forearm.rotation = (40deg, 0deg, 2deg);
+      weapon.rotation = (-86deg, 15deg, 0deg);
     }
     pose hold_inhale {
       spine.rotation = (-2.8deg, 15.8deg, 0deg);
       chest.rotation = (-2.2deg, 13.8deg, 0deg);
       neck.rotation = (3deg, -17.2deg, 0deg);
       head.rotation = (1.2deg, -11.4deg, 0deg);
-      right_arm.rotation = (38deg, 16deg, -24deg);
-      right_forearm.rotation = (54deg, 0deg, 0deg);
-      left_arm.rotation = (46deg, -20deg, 14deg);
-      left_forearm.rotation = (44deg, 0deg, 0deg);
-      weapon.rotation = (-54.5deg, 58deg, 14deg);
+      right_arm.rotation = (12deg, 16deg, -3deg);
+      right_forearm.rotation = (88deg, -2deg, -20deg);
+      left_arm.rotation = (52deg, -9deg, 17deg);
+      left_forearm.rotation = (40deg, 0deg, 2deg);
+      weapon.rotation = (-86deg, 15deg, 0deg);
     }
     layer upper : override {
       mask = [spine, chest, neck, head, right_arm, right_forearm, left_arm, left_forearm, weapon];
@@ -51,29 +51,29 @@ module twohand_melee {
     pose ready {
       spine.rotation = (-4deg, 14deg, 0deg);
       chest.rotation = (-4deg, 12deg, 0deg);
-      right_arm.rotation = (34deg, -28deg, 14deg);
-      right_forearm.rotation = (52deg, 0deg, 0deg);
-      left_arm.rotation = (44deg, 24deg, -10deg);
-      left_forearm.rotation = (42deg, 0deg, 0deg);
-      weapon.rotation = (-38deg, 0deg, 18deg);
+      right_arm.rotation = (12deg, 16deg, -3deg);
+      right_forearm.rotation = (88deg, -2deg, -20deg);
+      left_arm.rotation = (52deg, -9deg, 17deg);
+      left_forearm.rotation = (40deg, 0deg, 2deg);
+      weapon.rotation = (-86deg, 15deg, 0deg);
     }
     pose windup {
       spine.rotation = (8deg, 28deg, 0deg);
       chest.rotation = (10deg, 26deg, 0deg);
-      right_arm.rotation = (98deg, -20deg, 20deg);
-      right_forearm.rotation = (68deg, 0deg, 0deg);
-      left_arm.rotation = (84deg, 18deg, -14deg);
-      left_forearm.rotation = (58deg, 0deg, 0deg);
-      weapon.rotation = (-38deg, 0deg, 18deg);
+      right_arm.rotation = (58deg, 16deg, -3deg);
+      right_forearm.rotation = (88deg, -2deg, -20deg);
+      left_arm.rotation = (98deg, -9deg, 17deg);
+      left_forearm.rotation = (40deg, 0deg, 2deg);
+      weapon.rotation = (-86deg, 15deg, 0deg);
     }
     pose contact {
       spine.rotation = (-14deg, -24deg, 0deg);
       chest.rotation = (-14deg, -22deg, 0deg);
-      right_arm.rotation = (48deg, 28deg, 8deg);
-      right_forearm.rotation = (24deg, 0deg, 0deg);
-      left_arm.rotation = (44deg, 32deg, -6deg);
-      left_forearm.rotation = (28deg, 0deg, 0deg);
-      weapon.rotation = (-72deg, 0deg, 10deg);
+      right_arm.rotation = (-16deg, 16deg, -3deg);
+      right_forearm.rotation = (88deg, -2deg, -20deg);
+      left_arm.rotation = (24deg, -9deg, 17deg);
+      left_forearm.rotation = (40deg, 0deg, 2deg);
+      weapon.rotation = (-86deg, 15deg, 0deg);
     }
     layer action : override {
       mask = [spine, chest, right_arm, right_forearm, left_arm, left_forearm, weapon];
@@ -84,7 +84,6 @@ module twohand_melee {
     }
     hitstop { at = 0.45s; hold = 0.05s; shake = 0u; }
     recoil chest { at = 0.45s; impulse = (-8deg, -6deg, 0deg); decay = 0.14s; }
-    secondary weapon : joint { stiffness = 140; damping = 0.5; lag = 0.06s; }
     cue 0.45s sound "melee_whoosh" at weapon_tip;
     cue 0.45s vfx "melee_slash" at weapon_tip;
     expression face {
@@ -103,21 +102,21 @@ module twohand_melee {
       spine.rotation = (-16deg, 18deg, 0deg);
       chest.rotation = (-10deg, 14deg, 0deg);
       neck.rotation = (12deg, -18deg, 0deg);
-      left_arm.rotation = (58deg, 18deg, -14deg);
-      left_forearm.rotation = (36deg, 0deg, 0deg);
-      right_arm.rotation = (20deg, -24deg, 24deg);
-      right_forearm.rotation = (74deg, 0deg, 0deg);
-      weapon.rotation = (-70deg, 0deg, 0deg);
+      left_arm.rotation = (47deg, -8deg, 18deg);
+      left_forearm.rotation = (23deg, -1deg, 1deg);
+      right_arm.rotation = (3deg, 20deg, 3deg);
+      right_forearm.rotation = (78deg, -11deg, -30deg);
+      weapon.rotation = (-78deg, -7deg, 0deg);
     }
     pose brace_b {
       spine.rotation = (-17deg, 17deg, 0deg);
       chest.rotation = (-11deg, 13deg, 0deg);
       neck.rotation = (13deg, -17deg, 0deg);
-      left_arm.rotation = (60deg, 18deg, -14deg);
-      left_forearm.rotation = (38deg, 0deg, 0deg);
-      right_arm.rotation = (22deg, -24deg, 24deg);
-      right_forearm.rotation = (76deg, 0deg, 0deg);
-      weapon.rotation = (-70deg, 0deg, 0deg);
+      left_arm.rotation = (49deg, -8deg, 18deg);
+      left_forearm.rotation = (23deg, -1deg, 1deg);
+      right_arm.rotation = (5deg, 20deg, 3deg);
+      right_forearm.rotation = (78deg, -11deg, -30deg);
+      weapon.rotation = (-78deg, -7deg, 0deg);
     }
     layer upper : override {
       mask = [spine, chest, neck, left_arm, left_forearm, right_arm, right_forearm, weapon];

@@ -52,24 +52,24 @@ module crossbow {
       chest.rotation = (-2deg, -12deg, 0deg);
       neck.rotation = (2deg, 8deg, 0deg);
       head.rotation = (4deg, 12deg, 0deg);
-      right_arm.rotation = (36deg, 14deg, -26deg);
-      right_forearm.rotation = (46deg, 0deg, 0deg);
-      right_hand.rotation = (-78deg, 52deg, 8deg);
-      left_arm.rotation = (48deg, 8deg, 26deg);
-      left_forearm.rotation = (46deg, 4deg, 8deg);
-      left_hand.rotation = (-14deg, 0deg, 6deg);
+      right_arm.rotation = (54.3deg, 13.4deg, -31.2deg);
+      right_forearm.rotation = (94deg, 10.3deg, -37.6deg);
+      right_hand.rotation = (-150.2deg, -25.2deg, -29.1deg);
+      left_arm.rotation = (70.3deg, -13deg, 0.1deg);
+      left_forearm.rotation = (22.3deg, -5.8deg, 31.1deg);
+      left_hand.rotation = (-28.9deg, -0.1deg, 1.2deg);
     }
     pose aim_b {
       spine.rotation = (-2deg, -8.5deg, 0deg);
       chest.rotation = (-2deg, -12.5deg, 0deg);
       neck.rotation = (2deg, 8deg, 0deg);
       head.rotation = (4.5deg, 12.5deg, 0deg);
-      right_arm.rotation = (37deg, 14deg, -26deg);
-      right_forearm.rotation = (46deg, 0deg, 0deg);
-      right_hand.rotation = (-79deg, 52deg, 8deg);
-      left_arm.rotation = (49deg, 8deg, 26deg);
-      left_forearm.rotation = (46deg, 4deg, 8deg);
-      left_hand.rotation = (-14deg, 0deg, 6deg);
+      right_arm.rotation = (56.1deg, 12.7deg, -32deg);
+      right_forearm.rotation = (93.8deg, 10.4deg, -38.2deg);
+      right_hand.rotation = (-150.7deg, -24.4deg, -29.6deg);
+      left_arm.rotation = (69.9deg, -14.1deg, -2.4deg);
+      left_forearm.rotation = (26.3deg, -4.3deg, 32.9deg);
+      left_hand.rotation = (-25.8deg, -0.4deg, 1.5deg);
     }
     layer upper : override {
       mask = [spine, chest, neck, head, right_arm, right_forearm, right_hand, left_arm, left_forearm, left_hand];
@@ -92,24 +92,24 @@ module crossbow {
       chest.rotation = (-2deg, -12deg, 0deg);
       neck.rotation = (2deg, 8deg, 0deg);
       head.rotation = (4deg, 12deg, 0deg);
-      right_arm.rotation = (38deg, -2deg, -16deg);
-      right_forearm.rotation = (40deg, 0deg, 0deg);
-      right_hand.rotation = (-76deg, 18deg, 8deg);
-      left_arm.rotation = (48deg, 8deg, 26deg);
-      left_forearm.rotation = (46deg, 4deg, 8deg);
-      left_hand.rotation = (-14deg, 0deg, 6deg);
+      right_arm.rotation = (54.3deg, 13.4deg, -31.2deg);
+      right_forearm.rotation = (94deg, 10.3deg, -37.6deg);
+      right_hand.rotation = (-150.2deg, -25.2deg, -29.1deg);
+      left_arm.rotation = (70.3deg, -13deg, 0.1deg);
+      left_forearm.rotation = (22.3deg, -5.8deg, 31.1deg);
+      left_hand.rotation = (-28.9deg, -0.1deg, 1.2deg);
     }
     pose kick {
       spine.rotation = (1deg, -8deg, 0deg);
       chest.rotation = (3deg, -12deg, 0deg);
       neck.rotation = (2deg, 8deg, 0deg);
       head.rotation = (1deg, 12deg, 0deg);
-      right_arm.rotation = (44deg, -2deg, -16deg);
-      right_forearm.rotation = (46deg, 0deg, 0deg);
-      right_hand.rotation = (-86deg, 18deg, 8deg);
-      left_arm.rotation = (54deg, 8deg, 26deg);
-      left_forearm.rotation = (52deg, 4deg, 8deg);
-      left_hand.rotation = (-14deg, 0deg, 6deg);
+      right_arm.rotation = (52.9deg, 14.4deg, -30.9deg);
+      right_forearm.rotation = (101.9deg, 8.3deg, -38.3deg);
+      right_hand.rotation = (-152.9deg, -25.3deg, -29.1deg);
+      left_arm.rotation = (69.2deg, -15.3deg, -2.4deg);
+      left_forearm.rotation = (31.1deg, -2.3deg, 35.5deg);
+      left_hand.rotation = (-22.5deg, -0.9deg, 1.7deg);
     }
     layer action : override {
       mask = [spine, chest, neck, head, right_arm, right_forearm, right_hand, left_arm, left_forearm, left_hand];
