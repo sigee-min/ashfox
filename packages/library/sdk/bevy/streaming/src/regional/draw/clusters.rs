@@ -1,13 +1,17 @@
-//! A ready tile holds GPU assets. Only shown tiles have draw entities. Each native
-//! mesh instance addresses a block of rows with the same surface and parent joint.
-//! Bevy batches blocks, culls their bounds and keeps the previous joint transforms.
+//! Static placements share native instances by surface and shadow policy.
+//! Only joint-driven parts need entities attached to a moving hierarchy.
 use super::cluster_shape::{CLUSTER, Shape, Surface};
 use super::models::{Models, Raising};
-use ashfox_bevy_foundation::regional::TileKey;
+use super::{
+    pool::Changes,
+    spawn::{Origin, place},
+};
+use ashfox_bevy_foundation::FloatingOriginRoot;
 use ashfox_bevy_look::{
     layers::AshfoxLayerArrays,
     wet_material::{AshfoxLayerParams, AshfoxWetExtension, AshfoxWetMaterial},
 };
+use bevy::math::DVec3;
 use bevy::{
     asset::{RenderAssetUsages, uuid_handle},
     camera::primitives::Aabb,
@@ -24,6 +28,13 @@ use bevy::{
     shader::ShaderRef,
 };
 use std::collections::HashMap;
+use std::{
+    ops::Range,
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    },
+};
 
 const SHADER: Handle<Shader> = uuid_handle!("bc9982c1-d423-48c9-bfb1-f797103eda26");
 
@@ -93,6 +104,9 @@ impl MaterialExtension for ClusterExtension {
 
 #[derive(SystemParam)]
 pub(super) struct ClusterAssets<'w> {
+    pub changes: Res<'w, Changes>,
+    pub device: Res<'w, bevy::render::renderer::RenderDevice>,
+    pub origin: Origin<'w>,
     buffers: ResMut<'w, Assets<ShaderBuffer>>,
     materials: ResMut<'w, Assets<ClusterMaterial>>,
 }
@@ -104,9 +118,9 @@ pub(super) struct Clusters {
     corners: Option<Handle<ShaderBuffer>>,
     rows: Option<Handle<ShaderBuffer>>,
     materials: HashMap<Surface, Handle<ClusterMaterial>>,
-    free: Vec<usize>,
+    blocks: Vec<Block>,
+    retired: Vec<(Span, Arc<AtomicBool>)>,
     count: u32,
-    tiles: HashMap<TileKey, TileRows>,
     shapes: HashMap<usize, Shape>,
 }
 
@@ -168,44 +182,89 @@ impl Clusters {
                 .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, vertices),
             )
         });
-        let handle = self
+        let bytes = shape
             .corners
-            .get_or_insert_with(|| assets.buffers.add(ShaderBuffer::default()));
-        let mut buffer = assets.buffers.get_mut(&*handle).unwrap();
-        buffer.extend_from_slice(&shape.corners);
+            .into_iter()
+            .flatten()
+            .flatten()
+            .flat_map(f32::to_ne_bytes)
+            .collect::<Vec<u8>>();
+        let count = bytes.len() / 64;
+        let handle = storage(
+            &mut self.corners,
+            assets,
+            (self.count as u64) * 64 + bytes.len() as u64,
+        );
+        assets
+            .changes
+            .storage(&handle, u64::from(self.count) * 64, bytes);
         for row in &mut shape.rows {
             row.tag += self.count;
         }
-        self.count += shape.corners.len() as u32;
+        self.count += count as u32;
         shape.corners = Vec::new();
         self.shapes.insert(at, shape);
     }
     pub fn contains(&self, at: usize) -> bool {
         self.shapes.contains_key(&at)
     }
-    pub fn release(&mut self, key: &TileKey) {
-        if let Some(tile) = self.tiles.remove(key) {
-            self.free.extend(tile.blocks);
+    pub fn clear(self, commands: &mut Commands) {
+        for block in self.blocks {
+            if let Some(entity) = block.entity {
+                commands.entity(entity).try_despawn();
+            }
         }
     }
-    pub fn hide(&mut self, key: &TileKey, commands: &mut Commands) {
-        if let Some(tile) = self.tiles.get_mut(key)
-            && let Some(root) = tile.shown.take()
-        {
-            self.free.append(&mut tile.blocks);
-            commands.entity(root).despawn();
-        }
-    }
-    pub fn show(
-        &mut self,
-        key: &TileKey,
-        commands: &mut Commands,
-        models: &Models,
-        buffers: &mut Assets<ShaderBuffer>,
-    ) {
-        let Some(tile) = self.tiles.get_mut(key) else {
+
+    pub fn release(&mut self, tile: Option<TileRows>, changes: &Changes, commands: &mut Commands) {
+        let Some(tile) = tile else {
             return;
         };
+        for part in tile.draws {
+            if tile.visible {
+                self.blocks[part.span.block].visibility(false, commands);
+            }
+            changes.storage(
+                self.rows.as_ref().unwrap(),
+                part.span.offset(),
+                vec![0; part.span.range.len() * 32],
+            );
+            self.retired.push((part.span, changes.retire()));
+        }
+    }
+
+    pub fn visibility(
+        &mut self,
+        tile: Option<&mut TileRows>,
+        visible: bool,
+        commands: &mut Commands,
+        models: &Models,
+        changes: &Changes,
+    ) {
+        let Some(tile) = tile else {
+            return;
+        };
+        if tile.visible == visible {
+            return;
+        }
+        tile.visible = visible;
+        for part in &tile.draws {
+            self.blocks[part.span.block].visibility(visible, commands);
+            changes.storage(
+                self.rows.as_ref().unwrap(),
+                part.span.offset() + 24,
+                (if visible { 1f32 } else { 0. }).to_ne_bytes().to_vec(),
+            );
+        }
+        if !visible {
+            if let Some(root) = tile.shown.take() {
+                commands.entity(root).try_despawn();
+            }
+            return;
+        }
+        if tile.moving.is_empty() {
+            return;
+        }
         let parent = commands
             .spawn((
                 Transform::IDENTITY,
@@ -223,40 +282,66 @@ impl Clusters {
             let root = root.id();
             bones.push(self.shapes[at].rig.spawn(root, commands));
         }
-        let mut rows = buffers.get_mut(self.rows.as_ref().unwrap()).unwrap();
         for part in &tile.draws {
-            let offset = self.free.pop().unwrap_or_else(|| {
-                let start = rows.cast_slice::<Slot>().unwrap().len();
-                rows.extend_from_slice(&[[[0f32; 4]; 2]; BLOCK]);
-                start
-            });
-            tile.blocks.push(offset);
-            rows.cast_slice_mut::<Slot>().unwrap()[offset..offset + part.slots.len()]
-                .copy_from_slice(&part.slots);
-            // The low five bits encode the last row in this block.
-            let tag = ((offset as u32) << 5) | (part.slots.len() as u32 - 1);
-            let at = part.driver.map_or(parent, |(i, d)| bones[i][&d]);
+            let Some((i, d)) = part.driver else { continue };
+            let block = &self.blocks[part.span.block];
             let mut entity = commands.spawn((
                 Mesh3d(self.mesh.clone().unwrap()),
-                MeshMaterial3d(part.material.clone()),
-                MeshTag::new(tag),
+                MeshMaterial3d(block.material.clone()),
+                part.span.tag(),
                 bevy::camera::visibility::NoAutoAabb,
                 part.bounds,
-                ChildOf(at),
+                ChildOf(bones[i][&d]),
             ));
-            if !part.shadow {
+            if !block.shadow {
                 entity.insert(NotShadowCaster);
             }
         }
     }
 
+    fn allocate(
+        blocks: &mut Vec<Block>,
+        material: &Handle<ClusterMaterial>,
+        shadow: bool,
+        moving: bool,
+        n: usize,
+        origin: DVec3,
+    ) -> Span {
+        let found = blocks.iter().enumerate().find_map(|(i, b)| {
+            if b.material != *material || b.shadow != shadow || b.moving != moving {
+                return None;
+            }
+            let j = b.free.iter().position(|r| r.len() >= n)?;
+            Some((i, j))
+        });
+        let (block, index) = found.unwrap_or_else(|| {
+            let free = std::iter::once(0..BLOCK).collect();
+            blocks.push(Block {
+                material: material.clone(),
+                origin,
+                shadow,
+                moving,
+                entity: None,
+                visible: 0,
+                free,
+                bounds: Aabb::default(),
+            });
+            (blocks.len() - 1, 0)
+        });
+        let free = &mut blocks[block].free[index];
+        let range = free.start..free.start + n;
+        free.start += n;
+        Span { block, range }
+    }
+
     pub fn prepare(
         &mut self,
-        key: TileKey,
         tile: &mut Raising,
+        commands: &mut Commands,
+        origin: DVec3,
         assets: &mut ClusterAssets,
         trees: Option<&AshfoxLayerArrays>,
-    ) {
+    ) -> Option<TileRows> {
         let mut groups = Groups::default();
         tile.wanted.retain_mut(|(at, place, id)| {
             let Some(shape) = self.shapes.get(at) else {
@@ -275,17 +360,28 @@ impl Clusters {
             false
         });
         if groups.rows.is_empty() {
-            return;
+            return None;
         }
 
         let mut draws = Vec::new();
-        let rows = self.rows.get_or_insert_with(|| {
-            self.free.push(0);
-            assets.buffers.add(ShaderBuffer::new(
-                vec![[[0f32; 4]; 2]; BLOCK],
-                RenderAssetUsages::default(),
-            ))
+        self.retired.retain(|(span, done)| {
+            if !done.load(Ordering::Acquire) {
+                return true;
+            }
+            let free = &mut self.blocks[span.block].free;
+            free.push(span.range.clone());
+            free.sort_unstable_by_key(|r| r.start);
+            free.dedup_by(|b, a| {
+                if a.end == b.start {
+                    a.end = b.end;
+                    true
+                } else {
+                    false
+                }
+            });
+            false
         });
+        let rows = storage(&mut self.rows, assets, 32 * BLOCK as u64);
         for ((surface, shadow, driver), entries) in groups.rows {
             let handle = self.materials.entry(surface).or_insert_with(|| {
                 let arrays = surface.page.map(|i| &self.pages[i]).or(trees).unwrap();
@@ -297,60 +393,166 @@ impl Clusters {
                 ))
             });
             tile.assets.materials.push(handle.id().untyped());
-            for block in entries.chunks(BLOCK) {
-                let mut slots = Vec::with_capacity(block.len());
+            let material = handle.clone();
+            for block in entries.chunks(BLOCK - 1) {
+                let span = Self::allocate(
+                    &mut self.blocks,
+                    &material,
+                    shadow,
+                    driver.is_some(),
+                    block.len() + 1,
+                    origin,
+                );
+                let page = &mut self.blocks[span.block];
+                let delta = if driver.is_some() {
+                    Vec3::ZERO
+                } else {
+                    (origin - page.origin).as_vec3()
+                };
+                // The first row of a span holds its origin and visibility. Keep the
+                // original local translation to preserve the order of float additions.
+                let mut slots = Vec::<Slot>::with_capacity(block.len() + 1);
+                slots.push([delta.extend(0.).to_array(), [0.; 4]]);
                 let mut min = Vec3::splat(f32::INFINITY);
                 let mut max = Vec3::splat(f32::NEG_INFINITY);
                 for &(place, row) in block {
                     let axis = place.rotation * Vec3::X;
-                    let center = place.transform_point(row.bounds.center.into());
+                    let center = place.transform_point(row.bounds.center.into()) + delta;
                     let half =
                         Mat3::from_quat(place.rotation).abs() * Vec3::from(row.bounds.half_extents);
                     min = min.min(center - half);
                     max = max.max(center + half);
                     slots.push([
                         place.translation.extend(f32::from_bits(row.tag)).to_array(),
-                        [axis.x, axis.z, 0., 0.],
+                        [
+                            axis.x,
+                            axis.z,
+                            0.,
+                            f32::from_bits((span.offset() / 32 + 1) as u32),
+                        ],
                     ]);
                 }
+                let bounds = Aabb::from_min_max(min, max);
+                if driver.is_none() {
+                    page.bounds = Aabb::from_min_max(
+                        page.bounds.min().min(min.into()).into(),
+                        page.bounds.max().max(max.into()).into(),
+                    );
+                    let entity = page.entity.get_or_insert_with(|| {
+                        let placed = place(
+                            page.origin,
+                            assets.origin.config(),
+                            assets.origin.anchor_cell(),
+                        )
+                        .unwrap();
+                        let mut entity = commands.spawn((
+                            Mesh3d(self.mesh.clone().unwrap()),
+                            MeshMaterial3d(material.clone()),
+                            MeshTag::new(((span.block * BLOCK) as u32) << 7 | (BLOCK as u32 - 1)),
+                            bevy::camera::visibility::NoAutoAabb,
+                            placed,
+                            Visibility::Hidden,
+                            FloatingOriginRoot,
+                        ));
+                        if !shadow {
+                            entity.insert(NotShadowCaster);
+                        }
+                        entity.id()
+                    });
+                    commands.entity(*entity).insert(page.bounds);
+                }
+                let bytes = slots
+                    .into_iter()
+                    .flatten()
+                    .flatten()
+                    .flat_map(f32::to_ne_bytes)
+                    .collect();
+                assets.changes.storage(&rows, span.offset(), bytes);
                 draws.push(Draw {
                     driver,
-                    slots,
-                    material: handle.clone(),
-                    bounds: Aabb::from_min_max(min, max),
-                    shadow,
+                    span,
+                    bounds,
                 });
             }
         }
-        tile.assets.meshes.push(self.mesh.as_ref().unwrap().id());
-        self.tiles.insert(
-            key,
-            TileRows {
-                root: tile.root,
-                shown: None,
-                blocks: Vec::new(),
-                draws,
-                moving: groups.moving,
-            },
+        storage(
+            &mut self.rows,
+            assets,
+            (self.blocks.len() * BLOCK * 32) as u64,
         );
+        tile.assets.meshes.push(self.mesh.as_ref().unwrap().id());
+        Some(TileRows {
+            root: tile.root,
+            shown: None,
+            visible: false,
+            draws,
+            moving: groups.moving,
+        })
     }
 }
 
-const BLOCK: usize = 32;
+const BLOCK: usize = 128;
 type Slot = [[f32; 4]; 2];
 type Driver = Option<(usize, usize)>;
+fn storage(
+    handle: &mut Option<Handle<ShaderBuffer>>,
+    assets: &mut ClusterAssets,
+    size: u64,
+) -> Handle<ShaderBuffer> {
+    let h = handle.get_or_insert_with(|| {
+        let mut buffer =
+            ShaderBuffer::with_size(size.next_power_of_two(), RenderAssetUsages::default());
+        buffer.copy_on_resize = true;
+        assets.buffers.add(buffer)
+    });
+    if assets.buffers.get(&*h).unwrap().buffer_size() < size {
+        assets
+            .buffers
+            .get_mut(&*h)
+            .unwrap()
+            .resize_buffer(size.next_power_of_two());
+    }
+    h.clone()
+}
+struct Block {
+    origin: DVec3,
+    material: Handle<ClusterMaterial>,
+    shadow: bool,
+    moving: bool,
+    entity: Option<Entity>,
+    bounds: Aabb,
+    free: Vec<Range<usize>>,
+    visible: usize,
+}
+impl Block {
+    fn visibility(&mut self, show: bool, commands: &mut Commands) {
+        if let Some(entity) = self.entity {
+            super::pool::visibility(commands, entity, &mut self.visible, show);
+        }
+    }
+}
+struct Span {
+    block: usize,
+    range: Range<usize>,
+}
+impl Span {
+    fn offset(&self) -> u64 {
+        ((self.block * BLOCK + self.range.start) * 32) as u64
+    }
+    fn tag(&self) -> MeshTag {
+        MeshTag::new(((self.offset() / 32 + 1) as u32) << 7 | (self.range.len() as u32 - 2))
+    }
+}
 struct Draw {
     driver: Driver,
-    slots: Vec<Slot>,
-    material: Handle<ClusterMaterial>,
+    span: Span,
     bounds: Aabb,
-    shadow: bool,
 }
 type Moving = Vec<(usize, Transform, Option<String>)>;
-struct TileRows {
+pub(super) struct TileRows {
     root: Entity,
     shown: Option<Entity>,
-    blocks: Vec<usize>,
+    visible: bool,
     draws: Vec<Draw>,
     moving: Moving,
 }

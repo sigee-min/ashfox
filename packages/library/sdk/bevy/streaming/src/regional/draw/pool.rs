@@ -1,0 +1,520 @@
+//! Mesh pages are ordinary Bevy meshes. Only a page enters Bevy's visibility,
+//! shadow and indirect batching paths. Keep a GPU copy of the authored index
+//! ranges so a coverage change never reads vertices or uploads indices again.
+use super::material::RegionalTerrainMaterial;
+use super::mesh::SURFACE;
+use super::spawn::place;
+use ashfox_bevy_foundation::regional::TileKey;
+use ashfox_bevy_foundation::{AshfoxOriginConfig, FloatingOriginRoot, GridCell};
+use ashfox_bevy_look::AshfoxWaterMaterial;
+use bevy::{
+    asset::RenderAssetUsages,
+    camera::{primitives::Aabb, visibility::NoAutoAabb},
+    light::NotShadowCaster,
+    math::DVec3,
+    mesh::{Indices, MeshTag, VertexAttributeValues as Values},
+    prelude::*,
+    render::{
+        Extract,
+        mesh::allocator::MeshAllocator,
+        render_asset::RenderAssets,
+        render_resource::{Buffer, BufferDescriptor, BufferUsages},
+        renderer::{RenderDevice, RenderQueue},
+        storage::{GpuShaderBuffer, ShaderBuffer},
+    },
+};
+use std::{
+    ops::Range,
+    sync::{
+        Arc, Mutex,
+        atomic::{AtomicBool, Ordering},
+    },
+};
+
+enum Change {
+    Storage(Handle<ShaderBuffer>, u64, Vec<u8>),
+    Geometry {
+        mesh: Handle<Mesh>,
+        first: u32,
+        stride: usize,
+        data: Vec<u8>,
+        original: Buffer,
+        offset: u64,
+        indices: Vec<u8>,
+    },
+    Indices(Handle<Mesh>, Buffer, Range<u32>, u64, bool),
+    Retire(Arc<AtomicBool>),
+}
+
+#[derive(Resource, Default)]
+pub(super) struct Changes(Mutex<Vec<Change>>);
+impl Changes {
+    pub fn storage(&self, buffer: &Handle<ShaderBuffer>, offset: u64, bytes: Vec<u8>) {
+        self.0
+            .lock()
+            .unwrap()
+            .push(Change::Storage(buffer.clone(), offset, bytes));
+    }
+    pub fn retire(&self) -> Arc<AtomicBool> {
+        let done = Arc::new(AtomicBool::default());
+        self.0.lock().unwrap().push(Change::Retire(done.clone()));
+        done
+    }
+}
+#[derive(Resource, Default)]
+pub(super) struct Pending(Vec<Change>);
+
+pub(super) fn extract(source: Extract<Res<Changes>>, mut pending: ResMut<Pending>) {
+    pending.0.append(&mut source.0.lock().unwrap());
+}
+
+pub(super) fn write(
+    mut pending: ResMut<Pending>,
+    device: Res<RenderDevice>,
+    queue: Res<RenderQueue>,
+    allocator: Res<MeshAllocator>,
+    buffers: Res<RenderAssets<GpuShaderBuffer>>,
+) {
+    if pending.0.is_empty() {
+        return;
+    }
+    let mut encoder = None;
+    let mut retiring = Vec::new();
+    let mut delayed = false;
+    pending.0.retain(|change| {
+        match change {
+            Change::Storage(handle, offset, bytes) => {
+                let Some(buffer) = buffers.get(handle.id()) else {
+                    delayed = true;
+                    return true;
+                };
+                if *offset + bytes.len() as u64 > buffer.buffer.size() {
+                    delayed = true;
+                    return true;
+                }
+                queue.write_buffer(&buffer.buffer, *offset, bytes);
+            }
+            Change::Geometry {
+                mesh,
+                first,
+                stride,
+                data,
+                original,
+                offset,
+                indices,
+            } => {
+                let Some(slice) = allocator.mesh_vertex_slice(&mesh.id()) else {
+                    delayed = true;
+                    return true;
+                };
+                queue.write_buffer(original, *offset, indices);
+                queue.write_buffer(
+                    slice.buffer,
+                    u64::from(slice.range.start + first) * *stride as u64,
+                    data,
+                );
+            }
+            Change::Indices(mesh, source, range, width, visible) => {
+                let Some(slice) = allocator.mesh_index_slice(&mesh.id()) else {
+                    delayed = true;
+                    return true;
+                };
+                let encoder =
+                    encoder.get_or_insert_with(|| device.create_command_encoder(&default()));
+                let dst = u64::from(slice.range.start + range.start) * width;
+                let size = range.len() as u64 * width;
+                if *visible {
+                    encoder.copy_buffer_to_buffer(
+                        source,
+                        u64::from(range.start) * width,
+                        slice.buffer,
+                        dst,
+                        size,
+                    );
+                } else {
+                    encoder.clear_buffer(slice.buffer, dst, Some(size));
+                }
+            }
+            Change::Retire(done) => {
+                if delayed {
+                    return true;
+                }
+                retiring.push(done.clone())
+            }
+        }
+        false
+    });
+    // A storage-only retirement must submit the pending queue writes too.
+    if encoder.is_some() || !retiring.is_empty() {
+        queue.submit(encoder.map(|e| e.finish()));
+    }
+    if !retiring.is_empty() {
+        queue.on_submitted_work_done(move || {
+            for done in retiring {
+                done.store(true, Ordering::Release);
+            }
+        });
+    }
+}
+
+#[derive(Clone)]
+struct Space {
+    vertices: Range<u32>,
+    indices: Range<u32>,
+}
+#[derive(PartialEq)]
+pub(super) enum Surface {
+    Ground(Handle<RegionalTerrainMaterial>),
+    Water(Handle<AshfoxWaterMaterial>),
+    Plant(Entity),
+}
+
+struct Page {
+    surface: Surface,
+    key: TileKey,
+    origin: DVec3,
+    entity: Entity,
+    mesh: Handle<Mesh>,
+    original: Buffer,
+    width: u64,
+    free: Vec<Space>,
+    visible: usize,
+    occupied: usize,
+    bounds: Aabb,
+}
+/// Only the first visible slot and the last hidden one touch Bevy visibility.
+pub(super) fn visibility(commands: &mut Commands, entity: Entity, count: &mut usize, show: bool) {
+    let before = *count;
+    if show {
+        *count += 1;
+    } else {
+        *count -= 1;
+    }
+    if (before == 0) != (*count == 0) {
+        commands.entity(entity).insert(if show {
+            Visibility::Inherited
+        } else {
+            Visibility::Hidden
+        });
+    }
+}
+struct Retired {
+    page: usize,
+    space: Space,
+    done: Arc<AtomicBool>,
+}
+#[derive(Default)]
+pub(super) struct Pool {
+    pages: Vec<Page>,
+    retired: Vec<Retired>,
+}
+pub(super) struct Slot {
+    page: usize,
+    space: Space,
+    // Closing runs in reverse source order, then the body.
+    runs: Vec<(Range<u32>, Option<TileKey>)>,
+    mask: u8,
+}
+
+pub(super) struct Batch<'a, 'w, 's> {
+    pub commands: &'a mut Commands<'w, 's>,
+    pub meshes: &'a mut Assets<Mesh>,
+    pub device: &'a RenderDevice,
+    pub changes: &'a Changes,
+    pub config: &'a AshfoxOriginConfig,
+    pub anchor: GridCell,
+}
+
+impl Pool {
+    pub fn clear(self, commands: &mut Commands) {
+        for page in self.pages {
+            commands.entity(page.entity).try_despawn();
+        }
+    }
+
+    fn reclaim(&mut self) {
+        self.retired.retain(|old| {
+            if !old.done.load(Ordering::Acquire) {
+                return true;
+            }
+            let page = &mut self.pages[old.page];
+            page.occupied -= 1;
+            let free = &mut page.free;
+            free.push(old.space.clone());
+            free.sort_unstable_by_key(|s| s.vertices.start);
+            free.dedup_by(|b, a| {
+                if a.vertices.end != b.vertices.start || a.indices.end != b.indices.start {
+                    return false;
+                }
+                a.vertices.end = b.vertices.end;
+                a.indices.end = b.indices.end;
+                true
+            });
+            false
+        });
+    }
+
+    pub fn retire(&mut self, slot: Slot, batch: &mut Batch) {
+        let changes = batch.changes;
+        let page = &mut self.pages[slot.page];
+        let mut writes = changes.0.lock().unwrap();
+        if slot.mask != 0 {
+            visibility(batch.commands, page.entity, &mut page.visible, false);
+            writes.push(Change::Indices(
+                page.mesh.clone(),
+                page.original.clone(),
+                slot.space.indices.clone(),
+                page.width,
+                false,
+            ));
+        }
+        drop(writes);
+        let done = changes.retire();
+        self.retired.push(Retired {
+            page: slot.page,
+            space: slot.space,
+            done,
+        });
+    }
+
+    pub fn show(
+        &mut self,
+        slot: &mut Slot,
+        visible: bool,
+        shown: &std::collections::HashSet<TileKey>,
+        changes: &Changes,
+        commands: &mut Commands,
+    ) {
+        let page = &mut self.pages[slot.page];
+        let before = slot.mask != 0;
+        for (i, (run, against)) in slot.runs.iter().enumerate() {
+            let draw = visible && against.is_none_or(|key| !shown.contains(&key));
+            if draw != (slot.mask & (1 << i) != 0) {
+                slot.mask ^= 1 << i;
+                changes.0.lock().unwrap().push(Change::Indices(
+                    page.mesh.clone(),
+                    page.original.clone(),
+                    run.clone(),
+                    page.width,
+                    draw,
+                ));
+            }
+        }
+        if before != (slot.mask != 0) {
+            visibility(commands, page.entity, &mut page.visible, !before);
+        }
+    }
+
+    pub fn upload(
+        &mut self,
+        batch: &mut Batch,
+        key: TileKey,
+        origin: DVec3,
+        mut mesh: Mesh,
+        surface: Surface,
+        geometry: (Vec3, &[(TileKey, u32)]),
+    ) -> (Slot, AssetId<Mesh>) {
+        self.reclaim();
+        let (scale, walls) = geometry;
+        let vertices = mesh.count_vertices() as u32;
+        let count = mesh.indices().map_or(vertices, |i| i.len() as u32);
+        // Copies and clears are four-byte aligned. A run of quads has
+        // even length, so a regular page needs only 16-bit indices.
+        let narrow = vertices <= 1 << 16
+            && count.is_multiple_of(2)
+            && walls.iter().all(|(_, n)| n.is_multiple_of(2));
+        let width = if narrow { 2 } else { 4 };
+        let found = self.pages.iter().enumerate().find_map(|(i, page)| {
+            if width != page.width
+                || surface != page.surface
+                || (page.occupied > 0
+                    && (key.level != page.key.level
+                        || key.x.abs_diff(page.key.x) > 127
+                        || key.z.abs_diff(page.key.z) > 127))
+            {
+                return None;
+            }
+            let at = page.free.iter().position(|s| {
+                s.vertices.len() >= vertices as usize && s.indices.len() >= count as usize
+            })?;
+            Some((i, at))
+        });
+        let (index, at) = found.unwrap_or_else(|| {
+            self.pages
+                .push(Page::new(batch, key, origin, &mesh, surface, scale, width));
+            (self.pages.len() - 1, 0)
+        });
+        let page = &mut self.pages[index];
+        if page.occupied == 0 && page.key != key {
+            page.key = key;
+            page.origin = origin;
+            page.bounds = Aabb::default();
+            batch
+                .commands
+                .entity(page.entity)
+                .insert(place(origin, batch.config, batch.anchor).unwrap());
+        }
+        page.occupied += 1;
+        let rest = &mut page.free[at];
+        let space = Space {
+            vertices: rest.vertices.start..rest.vertices.start + vertices,
+            indices: rest.indices.start..rest.indices.start + count,
+        };
+        rest.vertices.start += vertices;
+        rest.indices.start += count;
+        let delta = (origin - page.origin).as_vec3();
+        let bounds = if let Some(Values::Uint16x2(params)) = mesh.attribute_mut(SURFACE) {
+            let offset =
+                u16::from_le_bytes([(key.x - page.key.x) as u8, (key.z - page.key.z) as u8]);
+            for pair in params {
+                pair[1] = offset;
+            }
+            let mut b = super::mesh::bounds(&mesh, scale);
+            b.center += bevy::math::Vec3A::from(delta);
+            b
+        } else {
+            let Some(Values::Float32x3(points)) = mesh.attribute_mut(Mesh::ATTRIBUTE_POSITION)
+            else {
+                unreachable!()
+            };
+            for p in &mut *points {
+                *p = (Vec3::from(*p) + delta).to_array();
+            }
+            Aabb::enclosing(points.iter().copied().map(Vec3::from)).unwrap_or_default()
+        };
+        page.bounds = Aabb::from_min_max(
+            page.bounds.min().min(bounds.min()).into(),
+            page.bounds.max().max(bounds.max()).into(),
+        );
+        batch.commands.entity(page.entity).insert(page.bounds);
+        let indices = mesh
+            .remove_indices()
+            .unwrap_or_else(|| Indices::U32((0..vertices).collect()));
+        let rebased = indices.iter().map(|i| i as u32 + space.vertices.start);
+        mesh.insert_indices(if narrow {
+            Indices::U16(
+                rebased
+                    .map(|i| u16::try_from(i).expect("page vertex"))
+                    .collect(),
+            )
+        } else {
+            Indices::U32(rebased.collect())
+        });
+        let data = mesh.create_packed_vertex_buffer_data();
+        batch.changes.0.lock().unwrap().push(Change::Geometry {
+            mesh: page.mesh.clone(),
+            first: space.vertices.start,
+            stride: data.len() / vertices as usize,
+            data,
+            original: page.original.clone(),
+            offset: u64::from(space.indices.start) * width,
+            indices: mesh.get_index_buffer_bytes().unwrap().to_vec(),
+        });
+        let mut runs = Vec::new();
+        let mut end = space.indices.end;
+        for &(neighbor, len) in walls.iter().rev() {
+            runs.push((end - len..end, Some(neighbor)));
+            end -= len;
+        }
+        if end > space.indices.start {
+            runs.push((space.indices.start..end, None));
+        }
+
+        (
+            Slot {
+                page: index,
+                space,
+                runs,
+                mask: 0,
+            },
+            page.mesh.id(),
+        )
+    }
+}
+
+impl Page {
+    fn new(
+        batch: &mut Batch,
+        key: TileKey,
+        origin: DVec3,
+        mesh: &Mesh,
+        surface: Surface,
+        scale: Vec3,
+        width: u64,
+    ) -> Self {
+        let vertices = mesh.count_vertices() as u32;
+        let count = mesh.indices().map_or(vertices, |i| i.len() as u32);
+        let narrow = width == 2;
+        // A regular page holds one full 16-bit vertex domain of quad geometry.
+        let n = vertices.max(1 << 16);
+        let m = count.max(n / 4 * 6);
+        let mut empty = Mesh::new(mesh.primitive_topology(), RenderAssetUsages::RENDER_WORLD);
+        let len = n as usize;
+        for (&attribute, values) in mesh.attributes() {
+            let empty_values = match values {
+                Values::Sint16x4(_) => Values::Sint16x4(vec![[0; 4]; len]),
+                Values::Uint16x2(_) => Values::Uint16x2(vec![[0; 2]; len]),
+                Values::Uint8x4(_) => Values::Uint8x4(vec![[0; 4]; len]),
+                Values::Uint16x4(_) => Values::Uint16x4(vec![[0; 4]; len]),
+                Values::Float32x2(_) => Values::Float32x2(vec![[0.; 2]; len]),
+                Values::Float32x3(_) => Values::Float32x3(vec![[0.; 3]; len]),
+                Values::Float32x4(_) => Values::Float32x4(vec![[0.; 4]; len]),
+                _ => unreachable!("regional vertex format"),
+            };
+            empty.insert_attribute(attribute, empty_values);
+        }
+        empty.insert_indices(if narrow {
+            Indices::U16(vec![0; m as usize])
+        } else {
+            Indices::U32(vec![0; m as usize])
+        });
+        let mesh = batch.meshes.add(empty);
+        let original = batch.device.create_buffer(&BufferDescriptor {
+            label: Some("regional index runs"),
+            size: u64::from(m) * width,
+            usage: BufferUsages::COPY_SRC | BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        let placed = place(origin, batch.config, batch.anchor).unwrap();
+        let components = (Mesh3d(mesh.clone()), placed, FloatingOriginRoot, NoAutoAabb);
+        let entity = match &surface {
+            Surface::Ground(handle) => batch
+                .commands
+                .spawn((
+                    components,
+                    MeshMaterial3d(handle.clone()),
+                    MeshTag::new(scale.y.to_bits()),
+                ))
+                .id(),
+            Surface::Water(handle) => batch
+                .commands
+                .spawn((components, MeshMaterial3d(handle.clone()), NotShadowCaster))
+                .id(),
+            Surface::Plant(part) => {
+                let mut original = batch.commands.entity(*part);
+                original
+                    .clone_and_spawn()
+                    .remove::<ChildOf>()
+                    .insert((components, Visibility::Inherited))
+                    .id()
+            }
+        };
+        batch.commands.entity(entity).insert(Visibility::Hidden);
+        Self {
+            key,
+            origin,
+            mesh,
+            original,
+            width,
+            entity,
+            surface,
+            bounds: Aabb::default(),
+            visible: 0,
+            occupied: 0,
+            free: vec![Space {
+                vertices: 0..n,
+                indices: 0..m,
+            }],
+        }
+    }
+}

@@ -210,28 +210,46 @@ impl Shape {
         local: Mat4,
         shadow: bool,
     ) -> Option<()> {
+        // Keep each transformed point once per joint, even across cluster boundaries.
+        let mut moved = vec![None; points.values.len()];
         for chunk in indices.chunks(CLUSTER) {
-            let tag = u32::try_from(self.corners.len()).ok()?;
-            // The tagged header precedes the vertices and survives native reordering.
-            self.corners.push(points.factors);
             let mut min = Vec3::splat(f32::INFINITY);
             let mut max = Vec3::splat(f32::NEG_INFINITY);
-            for &i in chunk {
-                let mut c = *points.values.get(i as usize)?;
-                let at = local.transform_point3(Vec4::from_array(c[0]).truncate());
-                min = min.min(at);
-                max = max.max(at);
-                c[0] = at.extend(c[0][3]).to_array();
-                for v in &mut c[1..3] {
-                    *v = local
-                        .transform_vector3(Vec4::from_array(*v).truncate())
-                        .extend(v[3])
-                        .to_array();
-                }
-                self.corners.push(c);
+            let mut refs = [0u32; CLUSTER];
+            for (dst, &i) in refs.iter_mut().zip(chunk) {
+                let entry = moved.get_mut(i as usize)?;
+                let id = if let Some(id) = *entry {
+                    id
+                } else {
+                    let mut c = points.values[i as usize];
+                    let at = local.transform_point3(Vec4::from_array(c[0]).truncate());
+                    c[0] = at.extend(c[0][3]).to_array();
+                    for v in &mut c[1..3] {
+                        *v = local
+                            .transform_vector3(Vec4::from_array(*v).truncate())
+                            .extend(v[3])
+                            .to_array();
+                    }
+                    let id = u32::try_from(self.corners.len()).ok()?;
+                    self.corners.push(c);
+                    *entry = Some(id);
+                    id
+                };
+                let pos = Vec4::from_array(self.corners[id as usize][0]).truncate();
+                min = min.min(pos);
+                max = max.max(pos);
+                *dst = id;
             }
-            self.corners
-                .resize(tag as usize + 1 + CLUSTER, *self.corners.last()?);
+            let tag = u32::try_from(self.corners.len()).ok()?;
+            self.corners.push(points.factors);
+            // Store relative references so a shape can be appended at any offset.
+            let last = refs[chunk.len() - 1];
+            refs[chunk.len()..].fill(last);
+            for block in refs.chunks_exact(16) {
+                self.corners.push(std::array::from_fn(|r| {
+                    std::array::from_fn(|c| f32::from_bits(tag - block[r * 4 + c]))
+                }));
+            }
             self.rows.push(Row {
                 tag,
                 driver,
