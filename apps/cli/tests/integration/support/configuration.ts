@@ -5,7 +5,7 @@ import path from 'node:path';
 import type { AshfoxSettingsOverride } from '@ashfox/engine-core';
 import type { RegionalScene } from '../../../../../packages/library/sdk/spec/regionalIndex';
 import { prepareObservation, sealObservation } from '../../../src/observe/prepare';
-import { CLI_BIN, commandOutput, runCliAsync } from './observecheck';
+import { runCliAsync } from './observecheck';
 
 // Nothing here reads a pixel: the views state no size and the world covers little, so that the
 // builds of these tests spend their time on the bounds and not on the ground around them.
@@ -59,11 +59,6 @@ export const createWaterFixture = (temp: string) => {
         ...(settings ? { settings } : {}),
       }),
     );
-  const buildWater = async (args: string[], env: Record<string, string> = {}) => {
-    const opts = { timeout: 120000, executable: CLI_BIN, env: { ...process.env, ...env } };
-    const res = await commandOutput(['build', waterCfgPath, '--json', ...args], opts);
-    return { status: res.status, report: JSON.parse(String(res.stdout)) };
-  };
   const readWaterOut = (report: { result: { bundlePath: string } }) => {
     const directory = path.join(report.result.bundlePath, 'assets/bay');
     const current = fs.readFileSync(path.join(directory, 'current.json'), 'utf8');
@@ -73,13 +68,10 @@ export const createWaterFixture = (temp: string) => {
     ) as RegionalScene;
     return { directory, generation, water: scene.water };
   };
-  return { waterSourcePath, waterCfgPath, writeWaterCfg, buildWater, readWaterOut };
+  return { waterSourcePath, waterCfgPath, writeWaterCfg, readWaterOut };
 };
 
-/**
- * Water builds under `temp`, each with its own directory and CLI process, so that they run at once;
- * `commandOutput` runs one command after another.
- */
+/** Water builds under `temp`, each with its own directory and CLI process, so that they run at once. */
 export const waterBuilds = (temp: string) => {
   const run = async (
     args: readonly string[],
@@ -114,49 +106,46 @@ interface ObservationParityCase {
   readonly bare: boolean;
 }
 
+/** Speeds of the lake and the river of the fixture without settings. */
+const PLAIN_FLOW = [0.1575, 0.45];
+
 export const runObservationParity = async (
   tempPrefix: string,
-  obsCases: readonly ObservationParityCase[],
-  /** Settings observed first, so that the cases are read in a process that has used others. */
+  tc: ObservationParityCase,
+  /** Settings observed first, so that the case is read in a process that has used others. */
   before?: Pick<ObservationParityCase, 'ws' | 'caller' | 'views'>,
 ) => {
   const temp = fs.mkdtempSync(path.join(os.tmpdir(), tempPrefix));
   try {
-    const { waterSourcePath, writeWaterCfg, buildWater, readWaterOut } = createWaterFixture(temp);
-    writeWaterCfg();
-    const plain = readWaterOut((await buildWater([])).report);
-    const observe = ({ views, caller }: Pick<ObservationParityCase, 'views' | 'caller'>) =>
-      prepareObservation(sealObservation({ file: waterSourcePath }), {
-        previewViews: views,
-        ...(caller ? { settings: caller } : {}),
-      });
-    if (before) {
-      writeWaterCfg(before.ws);
-      const used = await observe(before);
-      assert.notEqual(used.worldView?.facts.generation, plain.generation, 'observed before');
-    }
-    for (const tc of obsCases) {
-      writeWaterCfg(tc.ws);
-      const builtRes = await buildWater([...tc.buildArgs]);
-      assert.equal(builtRes.status, 0, `${tc.name}: ${JSON.stringify(builtRes.report)}`);
-      const built = readWaterOut(builtRes.report);
-      assert.deepEqual(
-        built.water.map((body) => body.flowSpeedMps),
-        plain.water.map((body) => body.flowSpeedMps * tc.flowSpeed),
-        `${tc.name} flow`,
-      );
-      assert.equal(built.generation === plain.generation, !tc.bare && tc.flowSpeed === 1, tc.name);
-
-      const prepared = await observe(tc);
-      assert.ok(prepared.worldView, `${tc.name} worldView`);
-      assert.equal(prepared.worldView.facts.generation, built.generation, `${tc.name} observed`);
-      for (const [name, bytes] of prepared.worldView.files) {
-        assert.ok(fs.readFileSync(path.join(built.directory, name)).equals(bytes), name);
-      }
-    }
-    console.log(
-      `World observation settings parity: ${obsCases.map((tc) => tc.name).join(', ')} pass`,
+    const { waterSourcePath, writeWaterCfg } = createWaterFixture(temp);
+    const built = await waterBuilds(temp).built(tc.buildArgs, tc.ws);
+    assert.deepEqual(
+      built.water.map((body) => body.flowSpeedMps),
+      PLAIN_FLOW.map((speed) => speed * tc.flowSpeed),
+      'flow',
     );
+    const index = path.join(built.directory, 'generations', built.generation, 'index.jsonl');
+    assert.equal(fs.readFileSync(index, 'utf8').includes('"decoration"'), !tc.bare, 'flora');
+
+    const observe = async (state: Pick<ObservationParityCase, 'ws' | 'views' | 'caller'>) => {
+      writeWaterCfg(state.ws);
+      const { worldView } = await prepareObservation(sealObservation({ file: waterSourcePath }), {
+        previewViews: state.views,
+        ...(state.caller ? { settings: state.caller } : {}),
+      });
+      assert.ok(worldView);
+      return worldView;
+    };
+    if (before) {
+      const used = await observe(before);
+      assert.notEqual(used.facts.generation, built.generation, 'observed before');
+    }
+    const { facts, files } = await observe(tc);
+    assert.equal(facts.generation, built.generation, 'observed');
+    for (const [name, bytes] of files) {
+      assert.ok(fs.readFileSync(path.join(built.directory, name)).equals(bytes), name);
+    }
+    console.log(`World observation settings parity: ${tc.name} pass`);
   } finally {
     fs.rmSync(temp, { recursive: true, force: true });
   }
