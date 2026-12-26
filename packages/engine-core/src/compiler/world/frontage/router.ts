@@ -93,7 +93,6 @@ export interface RouterWorkspace {
   readonly parent: Int32Array;
   heapData: Int32Array;
   heapSize: number;
-  readonly pushBuf: Int32Array;
   readonly caches: Map<number, StepCache>;
   scratch: Int32Array;
   /** What the searches cost so far. */
@@ -183,7 +182,6 @@ export const createRouterWorkspace = (
     parent: new Int32Array(count),
     heapData: new Int32Array(Math.max(256, grid.sizeX * 4) * STRIDE),
     heapSize: 0,
-    pushBuf: new Int32Array(STRIDE),
     caches: new Map(),
     scratch: new Int32Array(25),
     spent: { routes: 0, expansions: 0 },
@@ -231,44 +229,54 @@ const invalidateStepCaches = (ws: RouterWorkspace, x: number, z: number): void =
     }
   }
 };
-/** Whether the entry of estimate `f` and state `st` comes before the heap entry at `a`. */
-const hBefore = (d: Int32Array, f: number, st: number, a: number): boolean =>
-  (f - d[a]! || st - d[a + 2]!) < 0;
+/** Move a complete heap entry without constructing a tuple or a typed array view. */
 const hCopy = (d: Int32Array, to: number, from: number): void => {
-  for (let k = 0; k < STRIDE; k += 1) d[to + k] = d[from + k]!;
+  d[to] = d[from]!;
+  d[to + 1] = d[from + 1]!;
+  d[to + 2] = d[from + 2]!;
+  d[to + 3] = d[from + 3]!;
+  d[to + 4] = d[from + 4]!;
 };
-const hPush = (ws: RouterWorkspace): void => {
+const push = (ws: RouterWorkspace, st: number, lo: number, hi: number, h: number): void => {
   if ((ws.heapSize + 1) * STRIDE > ws.heapData.length) {
     const next = new Int32Array(ws.heapData.length * 2);
     next.set(ws.heapData);
     ws.heapData = next;
   }
   const d = ws.heapData;
-  const [f, st] = [ws.pushBuf[0]!, ws.pushBuf[2]!];
+  const g = ws.bestDist[st]!;
+  const f = (g + h) | 0;
   let i = ws.heapSize++;
-  while (i > 0 && hBefore(d, f, st, ((i - 1) >> 1) * STRIDE)) {
-    hCopy(d, i * STRIDE, ((i - 1) >> 1) * STRIDE);
-    i = (i - 1) >> 1;
+  while (i > 0) {
+    const parent = (i - 1) >> 1;
+    const at = parent * STRIDE;
+    if ((f - d[at]! || st - d[at + 2]!) >= 0) break;
+    hCopy(d, i * STRIDE, at);
+    i = parent;
   }
-  d.set(ws.pushBuf, i * STRIDE);
+  const at = i * STRIDE;
+  d[at] = f;
+  d[at + 1] = g;
+  d[at + 2] = st;
+  d[at + 3] = lo;
+  d[at + 4] = hi;
 };
-/** Drops the first entry: the last one sinks from the top into its place. */
+/** Drop the first entry, always comparing by estimated cost and then state. */
 const hPop = (ws: RouterWorkspace): void => {
-  const size = --ws.heapSize;
-  if (size === 0) return;
+  const last = --ws.heapSize * STRIDE;
+  if (!last) return;
   const d = ws.heapData;
-  const last = size * STRIDE;
-  const [f, st] = [d[last]!, d[last + 2]!];
+  const f = d[last]!;
+  const st = d[last + 2]!;
   let i = 0;
-  for (let l = 1; l < size; l = i * 2 + 1) {
-    const right =
-      l + 1 < size && hBefore(d, d[(l + 1) * STRIDE]!, d[(l + 1) * STRIDE + 2]!, l * STRIDE);
-    const m = right ? l + 1 : l;
-    if (hBefore(d, f, st, m * STRIDE)) break;
-    hCopy(d, i * STRIDE, m * STRIDE);
+  for (let l = STRIDE; l < last; l = 2 * i + STRIDE) {
+    const r = l + STRIDE;
+    const m = r < last && (d[r]! - d[l]! || d[r + 2]! - d[l + 2]!) < 0 ? r : l;
+    if ((f - d[m]! || st - d[m + 2]!) < 0) break;
+    hCopy(d, i, m);
     i = m;
   }
-  hCopy(d, i * STRIDE, last);
+  hCopy(d, i, last);
 };
 /** Makes (x, z) public ground at tick `y`: its neighbours stay within one tick of it. */
 const publish = (ws: RouterWorkspace, x: number, z: number, state: 1 | 2, y: number): void => {
@@ -435,10 +443,6 @@ export const canStep = (ws: RouterWorkspace, width: number, c: Cell2, lie: numbe
   const cache = getStepCache(ws, width);
   return cache.state[ensureStep(ws, cache, c.x, c.z, lie)] === STEP_OK;
 };
-const push = (ws: RouterWorkspace, nst: number, rLo: number, rHi: number, h: number): void => {
-  ws.pushBuf.set([ws.bestDist[nst]! + h, ws.bestDist[nst]!, nst, rLo, rHi]);
-  hPush(ws);
-};
 /** A state is `cell * 8 * runs + heading * runs + run - 1`. */
 const cellOf = (ws: RouterWorkspace, st: number): number => Math.floor(st / (8 * ws.runs));
 const headingAt = (ws: RouterWorkspace, st: number): number => Math.floor(st / ws.runs) % 8;
@@ -548,22 +552,20 @@ const crossable = (s: Seg, from: Cell2, heading: number): boolean => {
   }
   return false;
 };
-const tryDir = (s: Seg, cur: readonly number[], cx: number, cz: number, nd: number): void => {
+const tryDir = (
+  s: Seg,
+  st: number,
+  g: number,
+  rLo: number,
+  rHi: number,
+  cx: number,
+  cz: number,
+  nd: number,
+  run: number,
+  turn: boolean,
+): void => {
   const { ws, cache } = s;
-  const g = cur[1]!;
-  const st = cur[2]!;
-  const rLo = cur[3]!;
-  const rHi = cur[4]!;
-  const run = (st % ws.runs) + 1;
-  const turn = nd !== headingAt(ws, st);
   const lie = lieOf(nd);
-  // The run is counted no further than the class needs before a turn.
-  const enough = turnRun(s.street.bend);
-  if (turn) {
-    if (run < enough) return;
-    const cs = ensureStep(ws, cache, cx, cz, TURN);
-    if (cache.state[cs] !== STEP_OK || cache.hi[cs]! < rLo || cache.lo[cs]! > rHi) return;
-  }
   const { dx, dz } = HEADINGS[nd]!;
   const nx = cx + dx;
   const nz = cz + dz;
@@ -590,7 +592,7 @@ const tryDir = (s: Seg, cur: readonly number[], cx: number, cz: number, nd: numb
   const length = nd % 2 === 0 ? 1 : DIAGONAL;
   const bed = br ? cache.bed[ns]! : undefined;
   const ng = g + stepCost(s, ni, length, deck, rise, turn ? 1 : 0, bed);
-  const next = stateOf(ws, ni, nd, turn ? 1 : Math.min(run + 1, enough));
+  const next = stateOf(ws, ni, nd, run);
   if (ws.stamp[next] === ws.curStamp && ng >= ws.bestDist[next]!) return;
   ws.stamp[next] = ws.curStamp;
   ws.bestDist[next] = ng;
@@ -784,20 +786,29 @@ const search = (s: Seg, startY?: number): number => {
     ws.parent[st] = -1;
     push(ws, st, sLo, sHi, h0);
   }
-  const cur = [0, 0, 0, 0, 0];
+  const enough = turnRun(s.street.bend);
   while (ws.heapSize > 0) {
-    for (let k = 0; k < STRIDE; k += 1) cur[k] = ws.heapData[k]!;
+    const d = ws.heapData;
+    const g = d[1]!;
+    const st = d[2]!;
+    const lo = d[3]!;
+    const hi = d[4]!;
     hPop(ws);
-    const st = cur[2]!;
-    if (cur[1] !== ws.bestDist[st]) continue;
+    if (g !== ws.bestDist[st]) continue;
     ws.spent.expansions += 1;
     const idx = cellOf(ws, st);
     if (idx === s.goalIdx) return st;
-    const { x: cx, z: cz } = cellAt(ws.grid, idx);
+    const x = ws.grid.minX + (idx % ws.grid.sizeX);
+    const z = ws.grid.minZ + Math.floor(idx / ws.grid.sizeX);
     const heading = headingAt(ws, st);
-    const onBr = cache.state[ensureStep(ws, cache, cx, cz, lieOf(heading))] === STEP_BRIDGE;
-    // Straight on, or an eighth to either side; a deck goes straight.
-    for (const eighth of onBr ? [0] : [0, 1, 7]) tryDir(s, cur, cx, cz, (heading + eighth) % 8);
+    const run = (st % ws.runs) + 1;
+    // Every queued state has already had its cross section checked.
+    tryDir(s, st, g, lo, hi, x, z, heading, Math.min(run + 1, enough), false);
+    if (run < enough || cache.state[idx * MODES + lieOf(heading)] === STEP_BRIDGE) continue;
+    const cs = ensureStep(ws, cache, x, z, TURN);
+    if (cache.state[cs] !== STEP_OK || cache.hi[cs]! < lo || cache.lo[cs]! > hi) continue;
+    tryDir(s, st, g, lo, hi, x, z, (heading + 1) % 8, 1, true);
+    tryDir(s, st, g, lo, hi, x, z, (heading + 7) % 8, 1, true);
   }
   return -1;
 };
