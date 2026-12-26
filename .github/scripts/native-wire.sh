@@ -22,6 +22,9 @@ export CARGO_PROFILE_DEV_DEBUG=0
 
 [[ "$(rustc --version)" == "rustc $rust_version "* ]]
 
+# Bevy audio links ALSA on Linux.
+sudo apt-get update && sudo apt-get install -y --no-install-recommends libasound2-dev
+
 cargo check --manifest-path "$bevy_manifest" --workspace --all-targets --all-features --locked
 cargo check --manifest-path "$bevy_manifest" --no-default-features --locked
 cargo build --manifest-path "$bevy_manifest" --no-default-features --example headless --locked

@@ -271,3 +271,84 @@ fn physical_material_response_angles_and_iod_parity() {
         eq(f64::from(sm.reflectance), 0.35683668);
     }
 }
+
+#[test]
+fn impact_voice_replay() {
+    use ashfox_bevy::audio::{Admission::*, Delivery, Layer, Voice, VoicePool, delivery};
+    let data: serde_json::Value = serde_json::from_str(include_str!(
+        "../../../../engine-core/tests/support/impact/vectors.json"
+    ))
+    .unwrap();
+    let tick = data["source"]["tick"].as_u64().unwrap();
+    let deadline = data["source"]["deadline"].as_u64().unwrap();
+    for row in data["delivery"].as_array().unwrap() {
+        let now = row[0].as_u64().unwrap();
+        let status = match delivery(tick, deadline, now, row[1] == "ready") {
+            Delivery::Wait => "wait",
+            Delivery::Play => "play",
+            Delivery::Expired => "expired",
+        };
+        assert_eq!(row[2], status);
+    }
+    let variants: Vec<&str> = data["variants"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|v| v.as_str().unwrap())
+        .collect();
+    let mut policy = data["policy"].clone();
+    policy["sound"] = "soft".into();
+    policy["category"] = "Impact".into();
+    let layer: Layer = serde_json::from_value(policy).unwrap();
+    let mut pool = VoicePool::default();
+    let mut world = World::new();
+    let emitter = world.spawn_empty().id();
+    let mut voice = Voice {
+        id: emitter,
+        emitter,
+        layer,
+        tick: 10,
+        distance: 1.,
+    };
+    let seed = data["source"]["seed"].as_u64().unwrap() as u32;
+    for (i, expected) in data["draws"].as_array().unwrap().iter().enumerate() {
+        let old = pool.voices().first().map(|v| v.id);
+        voice.id = world.spawn_empty().id();
+        let Play { variant, steal } = pool.admit(voice.clone(), &variants, seed + i as u32) else {
+            panic!()
+        };
+        assert_eq!(steal, old);
+        assert_eq!(variants[variant], expected);
+        voice.tick += 1;
+        assert_eq!(pool.admit(voice.clone(), &variants, seed), Cooldown);
+        voice.tick += 1;
+    }
+    voice.distance += 1.;
+    assert_eq!(pool.admit(voice.clone(), &variants, seed), Refused);
+    pool.cancel(emitter);
+    assert!(pool.voices().is_empty());
+    voice.layer.variant = Some("b".into());
+    assert_eq!(
+        pool.admit(voice.clone(), &variants, seed),
+        Play {
+            variant: 1,
+            steal: None
+        }
+    );
+    pool.cancel(emitter);
+    voice.layer.concurrency = 24;
+    voice.layer.cooldown_ticks = 0;
+    let mut steals = 0;
+    for i in 1..=40 {
+        voice.id = world.spawn_empty().id();
+        if i == 40 {
+            voice.layer.priority -= 1;
+        }
+        match pool.admit(voice.clone(), &variants, seed) {
+            Play { steal, .. } => steals += usize::from(steal.is_some()),
+            Refused if i == 40 => (),
+            other => panic!("{other:?}"),
+        }
+    }
+    assert_eq!((pool.voices().len(), steals), (24, 15));
+}

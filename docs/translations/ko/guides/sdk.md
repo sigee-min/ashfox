@@ -32,6 +32,8 @@ Ashfox는 컴파일된 빌드 산출물과 함께 Three.js와 Bevy 0.20.1 런타
 | 서버   | 기본값 / `--no-default-features` | 아니요                                                                                             |
 | 클라이언트 | `--features client`            | 예 (`ashfox-bevy-foundation/client`, `ashfox-bevy-look/render`, `ashfox-bevy-streaming/render`)    |
 
+소리를 재생하려면 `--features client,audio`처럼 `audio` 기능을 추가하세요. 리눅스에서는 ALSA에 연결하므로 개발 패키지를 먼저 설치해야 합니다. 데비안과 우분투에서는 `libasound2-dev`입니다.
+
 네이티브 클라이언트 프로필에서는 `AssetPlugin`보다 먼저 `register_ashfox_glb_source`를 호출하세요. `ashfox-bevy-look`의 `init_asset::<Image>()`가 `TonemappingLuts` 자리표시자를 초기화하지 않도록 `AshfoxPlugins`는 `AssetPlugin` 다음, `CorePipelinePlugin` / `PbrPlugin` 전에 추가합니다.
 
 ## 첫 월드

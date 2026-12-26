@@ -40,6 +40,8 @@ The emitted `bevy/` directory is a standalone Cargo workspace targeting Rust `1.
 | Server  | default / `--no-default-features` | No                                                            |
 | Client  | `--features client`        | Yes (`ashfox-bevy-foundation/client`, `ashfox-bevy-look/render`, `ashfox-bevy-streaming/render`) |
 
+Add the `audio` feature to play sounds, for example `--features client,audio`. On Linux it links ALSA, so install the development package first, `libasound2-dev` on Debian and Ubuntu.
+
 For the native client profile, call `register_ashfox_glb_source` before adding `AssetPlugin`. Add `AshfoxPlugins` after `AssetPlugin` and before `CorePipelinePlugin` / `PbrPlugin` so `ashfox-bevy-look`'s `init_asset::<Image>()` does not reset `TonemappingLuts` placeholders.
 
 ## First world

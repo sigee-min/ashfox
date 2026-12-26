@@ -17,6 +17,7 @@ publish = false
 
 [features]
 default = []
+audio = ["bevy/bevy_audio", "bevy/wav", "bevy/vorbis", "dep:rodio"]
 client = [
     "ashfox-bevy-animation/client",
     "ashfox-bevy-foundation/client",
@@ -45,6 +46,7 @@ client = [
 ]
 
 [dependencies]
+rodio = { version = "0.22", default-features = false, optional = true }
 serde = { version = "1", features = ["derive"] }
 ashfox-bevy-animation = { path = "animation" }
 ashfox-bevy-foundation = { path = "foundation" }
