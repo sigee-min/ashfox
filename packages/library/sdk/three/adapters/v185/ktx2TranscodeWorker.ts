@@ -14,15 +14,16 @@ interface TranscodeWorkerLevel {
 
 interface TranscodeWorkerRequest {
   readonly id: number;
-  readonly jsText: string;
-  readonly wasmBytes: ArrayBuffer;
+  readonly assets?: {
+    readonly jsText: string;
+    readonly wasmBytes: ArrayBuffer;
+  };
   readonly ktxBytes: ArrayBuffer;
   readonly basisFormat: number;
 }
 
-interface TranscodeWorkerResponse {
+export interface TranscodeWorkerResponse {
   readonly id: number;
-  readonly ok: boolean;
   readonly levels?: TranscodeWorkerLevel[];
   readonly error?: string;
 }
@@ -111,8 +112,10 @@ interface BasisModuleInit extends Partial<BasisTranscoderModule> {
 /** Self-contained worker body (references only `transcodeKtx2File` serialized beside it). */
 function transcodeKtx2WorkerEntry(scope: WorkerScopeLike): void {
   let modPromise: Promise<BasisTranscoderModule> | null = null;
-  const initMod = (jsText: string, wasmBytes: ArrayBuffer): Promise<BasisTranscoderModule> => {
+  const initMod = (assets: TranscodeWorkerRequest['assets']): Promise<BasisTranscoderModule> => {
     if (!modPromise) {
+      if (!assets) throw new Error('Missing Basis transcoder');
+      const { jsText, wasmBytes } = assets;
       modPromise = new Promise<BasisTranscoderModule>((resolve, reject) => {
         const getFactory = new Function(
           `${jsText}; return typeof BASIS !== "undefined" ? BASIS : self.BASIS;`,
@@ -146,13 +149,12 @@ function transcodeKtx2WorkerEntry(scope: WorkerScopeLike): void {
   };
   scope.onmessage = async (ev: MessageEvent<TranscodeWorkerRequest>): Promise<void> => {
     try {
-      const mod = await initMod(ev.data.jsText, ev.data.wasmBytes);
+      const mod = await initMod(ev.data.assets);
       const { levels, transfers } = transcodeKtx2File(mod, ev.data);
-      scope.postMessage({ id: ev.data.id, ok: true, levels }, transfers);
+      scope.postMessage({ id: ev.data.id, levels }, transfers);
     } catch (err) {
       scope.postMessage({
         id: ev.data.id,
-        ok: false,
         error: err instanceof Error ? err.message : String(err),
       });
     }
