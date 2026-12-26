@@ -7,6 +7,7 @@
 //! entity each: one hidden template per kind is dressed once, and a tile gathers its plants of a
 //! kind into one mesh for each part the template shows.
 
+use super::actors::bat::{Bat, Files};
 use super::cluster_shape::{self, Shape};
 use super::clusters::ClusterAssets;
 use super::look::AshfoxRegionalLook;
@@ -41,7 +42,13 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
 /// The bytes of a model and of its textures.
-type ModelFiles = (Vec<u8>, Vec<MapFiles>, Option<Timing>, Option<Shape>);
+type ModelFiles = (
+    Vec<u8>,
+    Vec<MapFiles>,
+    Option<Timing>,
+    Option<Shape>,
+    Option<Bat>,
+);
 
 enum Model {
     /// The files on their way and the path they will be handed to Bevy under.
@@ -82,6 +89,7 @@ pub(crate) struct Models {
     lighting: HashMap<usize, RoomLighting>,
     switches: HashMap<String, bevy::platform::collections::HashMap<String, bool>>,
     models: HashMap<usize, Model>,
+    bats: HashMap<usize, Bat>,
     shapes: HashMap<usize, Shape>,
     /// The `interior.glb` of the buildings near the eye, by archetype.
     insides: HashMap<usize, Model>,
@@ -111,10 +119,10 @@ async fn read_model(
     file: RegionalFileRef,
     maps: Vec<RegionalMaps>,
     batch: Option<ashfox_bevy_foundation::regional::RegionalBatch>,
-    actor: bool,
+    actor: Option<Files>,
 ) -> Result<ModelFiles, String> {
     let bytes = source.file(&file).await?;
-    let maps = read_maps(source, maps).await?;
+    let maps = read_maps(source.clone(), maps).await?;
     let glb = AsyncComputeTaskPool::get()
         .spawn(async move {
             let limits = GlbDecodeLimits::default();
@@ -129,7 +137,11 @@ async fn read_model(
             return Err("invalid emitter geometry".to_owned());
         }
     }
-    let timing = if actor {
+    let bat = match actor {
+        Some(files) => Some(files.read(&source, &glb.bytes).await?),
+        None => None,
+    };
+    let timing = if bat.is_some() {
         None
     } else {
         Timing::read(&glb.bytes)
@@ -137,7 +149,7 @@ async fn read_model(
     let shape = batch
         .map(|b| cluster_shape::decode(&glb.bytes, &b).ok_or("invalid prop cluster ranges"))
         .transpose()?;
-    Ok((glb.bytes, maps, timing, shape))
+    Ok((glb.bytes, maps, timing, shape, bat))
 }
 
 /// Starts on one GLB of an archetype, to be handed to Bevy under `name`.
@@ -166,7 +178,17 @@ fn start(
         .filter(|t| Some(t.role.as_str()) == role.strip_suffix(".glb"))
         .cloned()
         .collect();
-    let actor = archetype.is_some_and(|a| a.behaviour.is_some());
+    let actor = match archetype
+        .filter(|a| a.behaviour.is_some())
+        .map(Files::new)
+        .transpose()
+    {
+        Ok(files) => files,
+        Err(why) => {
+            error!("regional actor {name}: {why}");
+            return Model::Missing(why);
+        }
+    };
     let read = read_model(targets, source.clone(), file, maps.to_vec(), batch, actor);
     // Bevy can reuse an in-flight request by path even after its last handle was dropped.
     static NEXT: AtomicU64 = AtomicU64::new(0);
@@ -237,6 +259,14 @@ impl Models {
         outcome(self.models.get(&at)?)
     }
 
+    /// Hand off the checked texture only once its scene is ready.
+    pub(super) fn actor(&mut self, at: usize) -> Option<(&Handle<WorldAsset>, Option<Bat>)> {
+        let Model::Ready(scene, ..) = self.models.get(&at)? else {
+            return None;
+        };
+        Some((scene, self.bats.remove(&at)))
+    }
+
     /// As [`Self::settled`], for the interior batches of an archetype.
     pub(crate) fn settled_inside(&self, at: usize) -> Option<Result<&Handle<WorldAsset>, &str>> {
         outcome(self.insides.get(&at)?)
@@ -298,7 +328,10 @@ impl Models {
         for (&at, model) in self.models.iter_mut().chain(&mut self.insides) {
             match model {
                 Model::Reading(task, path) => match block_on(poll_once(task)) {
-                    Some(Ok((bytes, maps, timing, shape))) => {
+                    Some(Ok((bytes, maps, timing, shape, bat))) => {
+                        if let Some(bat) = bat {
+                            self.bats.insert(at, bat);
+                        }
                         if let Some(shape) = shape {
                             self.shapes.insert(at, shape);
                         }
@@ -349,6 +382,7 @@ impl Models {
                         }
                     };
                     *model = result.unwrap_or_else(|message| {
+                        self.bats.remove(&at);
                         error!("[ashfox-bevy] regional model {at}: {message}");
                         Model::Missing(message)
                     });

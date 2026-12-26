@@ -205,6 +205,13 @@ fn parity_layers_cues_rejection_sockets_and_1000_handles() {
         Some(bone)
     );
     pl(&mut app, "slash", Upper, 0.0, true, 1.0).unwrap();
+    assert!(
+        app.world()
+            .get::<A>(a)
+            .unwrap()
+            .crowd_cursor("walk")
+            .is_none()
+    );
     assert_eq!(
         step(&mut app, 0.45),
         "base:0:footstep_r@0.9,upper:0:hitstop@0.42,upper:0:melee_slash@0.42"
@@ -231,6 +238,28 @@ fn parity_layers_cues_rejection_sockets_and_1000_handles() {
         let dt = if op == "advance" { value } else { 0. };
         assert_eq!(step(&mut app, dt).replace(',', " "), expected);
     }
+    stop(&mut app);
+    pl(&mut app, "walk", Base, 0.0, false, 1.0).unwrap();
+    assert_eq!(
+        step(&mut app, 1.0),
+        "base:0:footstep_l@0.4,base:0:footstep_r@0.9"
+    );
+    let cursor = app
+        .world()
+        .get::<A>(a)
+        .unwrap()
+        .crowd_cursor("walk")
+        .unwrap();
+    stop(&mut app);
+    pl(&mut app, "walk", Base, 0., false, 1.).unwrap();
+    app.world_mut()
+        .run_system_once(move |mut q: AQ| {
+            let (mut actor, mut player) = q.get_mut(a).unwrap();
+            actor.resume_action("walk", cursor.clone(), &mut player);
+        })
+        .unwrap();
+    assert_eq!(st(&app).cycle, 1);
+    assert_eq!(step(&mut app, 0.5), "base:1:footstep_l@0.4");
     let pf = f32::from_bits(0.42_f32.to_bits() - 1);
     for row in "slash|0|h;slash|1|h;slash+|1|h;rep|1|e".split(';') {
         let f: Vec<&str> = row.split('|').collect();
