@@ -114,11 +114,27 @@ fn timeline<'a>(atlas: &'a SpriteAtlas, id: &str) -> Result<&'a Clip> {
 }
 
 impl SpritePlayer {
+    pub(super) fn with_capacity(n: usize) -> Self {
+        Self {
+            clip: String::with_capacity(n),
+            ..Default::default()
+        }
+    }
+    pub(super) fn select(&mut self, id: &str) {
+        self.clip.clear();
+        self.clip.push_str(id);
+    }
+    pub(super) fn clip_id(&self) -> &str {
+        &self.clip
+    }
+    pub(super) fn remaining(&self, atlas: &SpriteAtlas) -> Result<f64> {
+        let c = timeline(atlas, &self.clip)?;
+        Ok((c.duration() - self.tick) / c.ticks_per_second as f64)
+    }
     /// Start or replace a clip and emit its initial markers once.
     pub fn play<'a>(&mut self, atlas: &'a SpriteAtlas, id: &str) -> Result<SpriteSample<'a>> {
         let clip = timeline(atlas, id)?;
-        self.clip.clear();
-        self.clip.push_str(id);
+        self.select(id);
         self.correction = 0.;
         Ok(self.sample(atlas, clip, 0., Some(-1.)))
     }
@@ -148,7 +164,7 @@ impl SpritePlayer {
         let previous = self.tick;
         let clip = timeline(atlas, &self.clip)?;
         let delta = seconds * speed * clip.ticks_per_second as f64;
-        if delta == 0. || previous == *clip.ends.last().unwrap() as f64 {
+        if delta == 0. || previous == clip.duration() {
             return Ok(self.sample(atlas, clip, previous, Some(previous)));
         }
         let increment = delta - self.correction;
@@ -167,7 +183,7 @@ impl SpritePlayer {
         target: f64,
         previous: Option<f64>,
     ) -> SpriteSample<'a> {
-        let duration = *clip.ends.last().unwrap() as f64;
+        let duration = clip.duration();
         let (loops, tick) = match clip.policy {
             LoopPolicy::Loop => ((target / duration) as u64, target % duration),
             LoopPolicy::Once => (0, target.min(duration)),

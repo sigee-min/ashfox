@@ -17,6 +17,14 @@ use bevy::{
 use serde::{Deserialize, Deserializer};
 use std::collections::{BTreeMap, BTreeSet};
 
+#[path = "sprite_control.rs"]
+mod control;
+pub use control::{
+    Binding, SpriteAction, SpriteControl, SpriteEdge, SpriteInput, SpriteResponse, SpriteState,
+};
+#[path = "sprite_layout.rs"]
+mod layout;
+pub use layout::{Layout, SpriteLayout};
 #[path = "sprite_playback.rs"]
 mod playback;
 pub use playback::{SpriteEvents, SpritePlayer, SpriteSample};
@@ -140,6 +148,9 @@ pub struct SpriteFrame {
     /// Optional fixed margins.
     #[serde(default, deserialize_with = "present")]
     pub nine_slice: Option<NineSlice>,
+    /// Optional layout constraints.
+    #[serde(default, deserialize_with = "present")]
+    pub layout: Option<Layout>,
 }
 /// Frame reference with its hold time.
 #[derive(Debug, Deserialize)]
@@ -183,6 +194,9 @@ pub struct Clip {
     pub frames: Vec<Step>,
     /// Markers in authored order.
     pub events: Vec<Marker>,
+    /// State and optional entry clip.
+    #[serde(default, deserialize_with = "present")]
+    pub bind: Option<Binding>,
     #[serde(skip)]
     ends: Vec<u64>,
 }
@@ -389,6 +403,7 @@ impl SpriteAtlas {
                 || (*w, *h) != (f.width, f.height)
                 || (guides.is_some() && *guides != f.nine_slice)
                 || !self.valid_geometry(f)
+                || !f.valid_layout()
             {
                 return Err(invalid(format!("invalid sprite geometry {id}")));
             }
@@ -433,6 +448,7 @@ impl AshfoxGameManifest {
         doc.validate_frames(self)?;
         doc.validate_slots()?;
         doc.validate_clips()?;
+        doc.validate_bindings()?;
         verify_file(&record.image, &png)?;
         if png.len() < 33
             || !png.starts_with(b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR")
@@ -491,3 +507,9 @@ impl AssetLoader for SpriteAtlasLoader {
         &[]
     }
 }
+
+#[cfg(feature = "client")]
+#[path = "sprite_draw.rs"]
+mod draw;
+#[cfg(feature = "client")]
+pub use draw::{SpriteDraw, SpriteView};
