@@ -516,7 +516,7 @@ const compileGltfClip = (clip: AnimationClip, context: ClipContext): GltfAnimati
     samplers: [],
     channels: [],
     extras: {
-      ashfoxActions: clip.actions,
+      ashfoxActions: clip.actions ?? [],
       ashfoxLabel: clip.name,
       ashfoxLoop: clip.loop,
       ...(clip.purpose && { ashfoxPurpose: clip.purpose }),
