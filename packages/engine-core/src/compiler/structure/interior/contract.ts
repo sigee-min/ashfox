@@ -453,6 +453,7 @@ export interface CustomPropMount {
 }
 
 export interface CompiledInteriorRoom {
+  readonly lightScope: string;
   readonly room_id: string;
   readonly input: InteriorRoomInput;
   readonly ir: InteriorSubVoxelIR;

@@ -179,6 +179,8 @@ export const STD_TOGGLE_LIGHT_SCHEMA = stdSchema(
     field('radius', { kind: 'float', min: 0 }, true),
     field('emission', { kind: 'union', values: interiorKinds.emission }, true),
     field('light_id', { kind: 'string' }, true),
+    field('emits', { kind: 'string' }, true),
+    field('exclude', { kind: 'string' }, true),
   ],
 );
 

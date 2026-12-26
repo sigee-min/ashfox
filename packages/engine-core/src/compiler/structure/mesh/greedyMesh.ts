@@ -1,3 +1,5 @@
+import { emissionEmitsPointLight } from '../../../project/program/syntax/emission';
+import { cellLightId } from './lighting';
 import { type BatchDraft, BatchStore, type MeshCtx, type NonFullScratch, pushQuad } from './batch';
 import { computeFaceShade, type MutableFaceShadeInfo } from './lightBake';
 import { packGreedyMesh } from './atlasPack';
@@ -73,6 +75,7 @@ const isFaceCulled = (
 };
 
 interface GreedyState {
+  readonly culled: Map<string, number>;
   readonly ctx: MeshCtx;
   readonly tiles: TileTable;
   readonly windowCoverage: ArrayLike<number> | undefined;
@@ -127,7 +130,14 @@ const fillSliceRow = (
     const x = x0 + u * uX;
     const z = z0 + u * uZ;
     const desc = descriptors[voxel]!;
-    if (isFaceCulled(g, voxel, desc, x + n[0], y + n[1], z + n[2])) continue;
+    const emitter = emissionEmitsPointLight(desc.emissive);
+    if (isFaceCulled(g, voxel, desc, x + n[0], y + n[1], z + n[2])) {
+      if (emitter) {
+        const key = cellLightId(x, y, z);
+        g.culled.set(key, (g.culled.get(key) ?? 0) + 1);
+      }
+      continue;
+    }
     const shade = computeFaceShade(
       grid,
       descriptors,
@@ -144,8 +154,9 @@ const fillSliceRow = (
     );
     const cellIdx = rowBase + u;
     const tileIdx = g.tiles.stateDirTileIdx[voxel * 6 + dirIdx]!;
-    // Match AO exactly and limit sky variation to 31/255 across the interpolated span.
-    slice.keys[cellIdx] = (shade.aoCode << 3) | (shade.skyByte >>> 5);
+    // A negative key keeps this emitter's faces local to its voxel. Ordinary keys
+    // match AO exactly and limit sky variation to 31/255 across the interpolated span.
+    slice.keys[cellIdx] = emitter ? ~vIdx : (shade.aoCode << 3) | (shade.skyByte >>> 5);
     slice.meta[cellIdx] = (tileIdx << 1) | (shade.flip ? 1 : 0);
     writeSpanColors(slice.colors, cellIdx, g.scratch.colors);
     const bw = bitBase + (u >>> 5);
@@ -229,6 +240,11 @@ const writeFullBlockUv = (
   writeQuadUv(uvs, pu, pv, mw, mh);
 };
 
+const sliceOwner = (key: number, axis: number, s: number, u: number, v: number) =>
+  key < 0
+    ? cellLightId(axis === 0 ? s : u, axis === 1 ? s : v, axis === 0 ? u : axis === 1 ? v : s)
+    : undefined;
+
 const emitMergedSliceQuads = (
   g: GreedyState,
   dir: CubeFaceDirection,
@@ -281,6 +297,7 @@ const emitMergedSliceQuads = (
           g.scratch.uvs,
           g.scratch.colors,
           (m & 1) === 1,
+          sliceOwner(keys[cellIdx]!, axis, s, u, v),
         );
         merged += 1;
         const nextU = u + mw;
@@ -463,6 +480,7 @@ const initGreedyState = (
   const colors = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
   return {
     ctx,
+    culled: new Map(),
     tiles: buildTileTable(ctx),
     windowCoverage: buildWindowCoverage(grid, maxY),
     fullBatches: new BatchStore(),
@@ -517,6 +535,8 @@ const draftWithCaps = (
 
   return {
     g,
+    // A luminous cell can contribute power while all six of its faces are internal.
+    buriedLights: [...g.culled].flatMap(([key, count]) => (count === 6 ? [key] : [])),
     instances: [...collectPropInstances(grid, customModels, maxY), ...interiorInstances],
     rawFaceCount: fullCounts.rawFaces + nonFullCount,
     mergedQuadCount: fullCounts.mergedQuads + nonFullCount,

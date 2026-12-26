@@ -24,6 +24,7 @@ interface PrimitiveBatch {
 }
 
 interface MergedGroup {
+  owners?: import('../contract').TriangleOwners;
   positions: Float64Array;
   normals: Float64Array;
   uvs?: Float64Array;
@@ -37,6 +38,13 @@ interface CompiledModelGltf {
   skins: GltfSkin[];
   meshNodes: GltfNode[];
 }
+
+const appendOwner = (owners: MergedGroup['owners'], prim: GltfPrimitiveData, start: number) => {
+  if (!prim.owner) return owners;
+  owners ??= [];
+  owners.length = start + prim.indices.length / 3;
+  return owners.fill(prim.owner, start);
+};
 
 const buildMergedGroups = (
   primitives: readonly (GltfPrimitiveData & { readonly jointId?: string | null })[],
@@ -58,7 +66,9 @@ const buildMergedGroups = (
       const uvs = new GrowableFloat64();
       const joints = new GrowableUint32();
       const indices = new GrowableUint32();
+      let owners: MergedGroup['owners'];
       for (const prim of batch.primitives) {
+        owners = appendOwner(owners, prim, indices.length / 3);
         const base = positions.length / 3;
         positions.pushArray(prim.positions);
         normals.pushArray(prim.normals);
@@ -72,6 +82,7 @@ const buildMergedGroups = (
         indices.pushOffset(prim.indices, base);
       }
       return {
+        owners,
         positions: positions.subarray(),
         normals: normals.subarray(),
         ...(batch.hasUvs ? { uvs: uvs.subarray() } : {}),
@@ -107,7 +118,7 @@ const compileQuantizedGroups = (
       group.uvs,
       group.joints,
       group.material,
-      group.indices,
+      group,
       undefined,
       tangents,
     );
@@ -174,6 +185,90 @@ const emitQuantizedStaticMesh = (
   };
 };
 
+/** An animated ancestor shared with decoration must stay live when the lamp turns off. */
+const drivenBySource = (
+  doc: ProjectDocument,
+  nodes: readonly SceneNode[],
+  animated: ReadonlySet<string>,
+  nodeIdx: ReadonlyMap<string, number>,
+  owners: GltfSceneCompileOptions['owners'],
+) => {
+  const byPart = new Map<string, number[]>();
+  if (!owners?.size || !animated.size) return byPart;
+  const sources = new Map<number, Set<string | undefined>>();
+  for (const node of nodes) {
+    if (node.kind === 'bone' || node.kind === 'locator') continue;
+    const key = owners.get(node.id)?.key;
+    const joints: number[] = [];
+    for (
+      let current: SceneNode | undefined = node;
+      current;
+      current = current.parentId ? doc.scene.nodes[current.parentId] : undefined
+    ) {
+      if (!animated.has(current.id)) continue;
+      const index = nodeIdx.get(current.id)!;
+      const held = sources.get(index) ?? new Set();
+      held.add(key);
+      sources.set(index, held);
+      joints.push(index);
+    }
+    if (key) byPart.set(node.id, joints);
+  }
+  for (const [id, joints] of byPart)
+    byPart.set(
+      id,
+      joints.filter((j) => sources.get(j)!.size === 1),
+    );
+  return byPart;
+};
+
+const luminousMaterials = (doc: ProjectDocument, opts: GltfSceneCompileOptions) => {
+  const luminous = new Set<number>();
+  if (opts.owners?.size)
+    for (const t of Object.values(doc.textures)) {
+      if (t.renderMode !== 'emissive') continue;
+      for (const index of [
+        opts.materialByTextureId.get(t.id),
+        opts.singleSidedMaterialByTextureId.get(t.id),
+      ])
+        if (index !== undefined) luminous.add(index);
+    }
+  return luminous;
+};
+const modelPrimitives = (
+  doc: ProjectDocument,
+  nodes: readonly SceneNode[],
+  worlds: ReadonlyMap<string, Mat4>,
+  nodeIdx: ReadonlyMap<string, number>,
+  animated: ReadonlySet<string>,
+  opts: GltfSceneCompileOptions,
+) => {
+  const luminous = luminousMaterials(doc, opts);
+  const drivers = drivenBySource(doc, nodes, animated, nodeIdx, opts.owners);
+  const allPrimitives: (GltfPrimitiveData & {
+    readonly jointId: string | null;
+  })[] = [];
+  for (const node of nodes) {
+    if (node.kind === 'bone' || node.kind === 'locator') continue;
+    const world = worlds.get(node.id)!;
+    const jointId = animated.size > 0 ? findDrivingJointId(doc, node, animated) : null;
+    for (const source of primitiveDataForGltfNode(doc, node, opts)) {
+      const primitive = transformPrimitiveByWorldMat4(source, world, jointId);
+      const owner = opts.owners?.get(node.id);
+      if (owner) {
+        const emits =
+          owner.emits &&
+          ((node.kind === 'cube' && (node.lightEmission ?? 0) > 0) ||
+            (source.material !== undefined && luminous.has(source.material)));
+        if (emits || !owner.emits)
+          primitive.owner = { ...owner, emits, joints: drivers.get(node.id) };
+      }
+      allPrimitives.push(primitive);
+    }
+  }
+  return allPrimitives;
+};
+
 /** Merges model geometry into rigid static and skinned glTF mesh batches. */
 export const compileMergedModelGltf = (
   doc: ProjectDocument,
@@ -184,15 +279,7 @@ export const compileMergedModelGltf = (
   opts: GltfSceneCompileOptions,
 ): CompiledModelGltf => {
   const [meshes, skins, meshNodes] = [[] as GltfMesh[], [] as GltfSkin[], [] as GltfNode[]];
-  const allPrimitives: (GltfPrimitiveData & { readonly jointId: string | null })[] = [];
-  for (const node of nodes) {
-    if (node.kind === 'bone' || node.kind === 'locator') continue;
-    const world = worlds.get(node.id)!;
-    const jointId = animated.size > 0 ? findDrivingJointId(doc, node, animated) : null;
-    for (const source of primitiveDataForGltfNode(doc, node, opts)) {
-      allPrimitives.push(transformPrimitiveByWorldMat4(source, world, jointId));
-    }
-  }
+  const allPrimitives = modelPrimitives(doc, nodes, worlds, nodeIdx, animated, opts);
   let skinned = allPrimitives.filter((p) => p.jointId !== null);
   let statics = allPrimitives.filter((p) => p.jointId === null);
   const rootBoneId =

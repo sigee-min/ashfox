@@ -101,7 +101,10 @@ export const readRegionalWorld = (source: RegionalWorldSource) => {
     packs: loaded,
     objectOf: (path): ObjectSource => {
       const object = compile(path);
-      return object.kind === 'model' ? object.product.model : object.product.grid;
+      if (object.kind === 'structure') return object.product.grid;
+      const { model, hooks } = object.product;
+      const lightAnchors = hooks?.anchors.filter((a) => a.schema === 'std.toggle_light');
+      return lightAnchors?.length ? { ...model, lightAnchors } : model;
     },
   };
   /** Fails the build at the place in the world source that an error of the plan names. */

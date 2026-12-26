@@ -78,7 +78,11 @@ const jointed = () => {
     bufferViews,
     buffers: [{ byteLength: bin.length }],
   };
-  return { files: [{ role: 'exterior.glb', bytes: encodeGlbContainer(document, bin) }] };
+  const glow = { key: 'glow', role: 'exterior' as const, faces: [], joints: [], exclude: [] };
+  return {
+    targets: [glow],
+    files: [{ role: 'exterior.glb', bytes: encodeGlbContainer(document, bin) }],
+  };
 };
 
 /** The box of the parts that the reader draws for the props of a published world. */

@@ -5,7 +5,7 @@ model desk_lamp {
   import "std/asset/furniture/work_finishes" as finishes;
 
   traits { tags = [desk_lamp, lamp, table_lamp, light]; access = [north]; activities = [illuminate]; contact = metal; mount = surface; }
-  anchor glow : std.toggle_light { at = (0u, 10u, 0u); default_on = true; }
+  anchor glow : std.toggle_light { at = (0u, 10u, 0u); default_on = true; exclude = ""; }
   component DeskLamp {
     requires rig rigging : rigid.RigidRig;
     requires surface skin : finishes.FloorLampFinish;

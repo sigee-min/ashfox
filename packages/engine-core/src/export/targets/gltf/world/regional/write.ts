@@ -8,6 +8,7 @@ import { compareText } from '@ashfox/internal-contracts';
 import { REGIONAL_INDEX_FORMAT } from '../../../../../../../../packages/library/sdk/spec/regionalIndex';
 import type {
   RegionalArchetype,
+  RegionalTarget,
   RegionalArrays,
   RegionalBatch,
   RegionalPropPage,
@@ -21,6 +22,7 @@ import type {
 import { normalizeTerrain, type TileRange } from '../../../../../compiler/world/regions';
 import type { RegionalInput, RegionalPlan } from '../../../../../compiler/world/regional';
 import { sha256ByteDigest } from '../../../../../provenance/digest';
+import { bindSources } from '../../ownership';
 import { parseGlbContainer } from '../../mesh/glb';
 import type { StructureArchetype } from '../../structure/structureArchetype';
 import {
@@ -47,7 +49,10 @@ export type RegionalModel =
   /** A structure: its exterior samples the archetype array. */
   | { readonly structure: StructureArchetype }
   /** A model with its own images: `exterior.glb` and the files beside it. */
-  | { readonly files: readonly { readonly role: string; readonly bytes: Uint8Array }[] };
+  | {
+      readonly targets?: readonly RegionalTarget[];
+      readonly files: readonly { readonly role: string; readonly bytes: Uint8Array }[];
+    };
 
 export interface RegionalWrite {
   readonly input: RegionalInput;
@@ -114,7 +119,8 @@ const modelOf = async (
   id: string,
 ): Promise<RegionalModel> => {
   const model = await archetypeOf(id).catch((cause: unknown) => {
-    throw new Error(`Archetype "${id}" cannot be built`, { cause });
+    const detail = cause instanceof Error ? ' — ' + cause.message : '';
+    throw new Error(`Archetype "${id}" cannot be built${detail}`, { cause });
   });
   if ('structure' in model) return model;
   const exterior = model.files.find(({ role }) => role === 'exterior.glb');
@@ -149,7 +155,11 @@ async function* writeStructure(
   path: (name: string) => string,
   layers: readonly number[],
   pages: boolean,
-): AsyncGenerator<RegionalOutput, Pick<RegionalArchetype, 'files' | 'bounds' | 'batch'>> {
+): AsyncGenerator<
+  RegionalOutput,
+  Pick<RegionalArchetype, 'files' | 'bounds' | 'batch' | 'targets'>
+> {
+  const targets: RegionalTarget[] = [];
   const { glb, interior, bounds } = structure;
   const outside = pages && !interior && !structure.props.length;
   let batch: RegionalBatch | undefined;
@@ -159,14 +169,14 @@ async function* writeStructure(
     ['interior.glb', interior],
   ] as const) {
     if (!make) continue;
-    const bytes = await make(layers);
+    const bytes = await make(layers, targets);
     if (outside) {
       const runs = regionalClusterRuns(bytes);
       if (runs) batch = { runs, surfaces: [] };
     }
     files.push({ role, ...(yield* output(path(role), bytes, write.partBytes)) });
   }
-  return { files, bounds, batch };
+  return { files, bounds, batch, targets };
 }
 
 /** The files of one kind, its box, and for a model with its own images the maps of its materials. */
@@ -177,7 +187,10 @@ async function* writeModel(
   layers: () => readonly number[],
   pages: PropPages | undefined,
   furnished: boolean,
-): AsyncGenerator<RegionalOutput, Pick<RegionalArchetype, 'files' | 'bounds' | 'maps' | 'batch'>> {
+): AsyncGenerator<
+  RegionalOutput,
+  Pick<RegionalArchetype, 'files' | 'bounds' | 'maps' | 'batch' | 'targets'>
+> {
   const path = (name: string) => `archetypes/${at}_${name}`;
   if ('structure' in model)
     return yield* writeStructure(write, model.structure, path, layers(), !!pages);
@@ -199,7 +212,7 @@ async function* writeModel(
     }
     if (!batch || furnished) maps = yield* writeMaps(write, external, path);
   }
-  return { files, bounds, batch, maps };
+  return { files, bounds, batch, maps, targets: model.targets };
 }
 
 interface Kind {
@@ -210,7 +223,10 @@ interface Kind {
 
 /** The digest of a single file. The file can still contain animation clips. */
 const singleFileDigest = (model: RegionalModel): string | null =>
-  'files' in model && model.files.length === 1 ? sha256ByteDigest(model.files[0]!.bytes) : null;
+  'files' in model && model.files.length === 1
+    ? sha256ByteDigest(model.files[0]!.bytes) +
+      (model.targets?.length ? JSON.stringify(model.targets) : '')
+    : null;
 
 /**
  * The models that structures place beyond the planned kinds, and the number of the archetype that
@@ -231,7 +247,10 @@ const propKinds = async (write: RegionalWrite, planned: readonly Kind[]) => {
   for (const file of [...new Set(files)].sort(compareText)) {
     const whole = await modelOf(write.propOf, file);
     if ('structure' in whole) throw new Error(`A structure cannot stand in another: ${file}`);
-    const model = { files: whole.files.filter(({ role }) => role === 'exterior.glb') };
+    const model = {
+      targets: whole.targets,
+      files: whole.files.filter(({ role }) => role === 'exterior.glb'),
+    };
     const digest = singleFileDigest(model)!;
     digests.set(file, digest);
     if (!stored.has(digest) && !added.has(digest)) {
@@ -256,15 +275,18 @@ const insideOf = (
   geometry: Pick<RegionalInterior, 'rooms' | 'origin'>,
   [x, z]: readonly [number, number],
   numberOf: (file: string) => number,
-  pivotAt: (archetype: number) => readonly [number, number],
+  kinds: readonly Kind[],
 ): RegionalInterior => ({
   rooms: geometry.rooms,
   origin: [geometry.origin[0] - x, geometry.origin[1], geometry.origin[2] - z],
   shell: !!interior,
   props: props
-    .map(({ source, position, rotation }) => {
+    .map(({ source, position, rotation, occurrence }) => {
       const archetype = numberOf(source);
-      const [px, pz] = pivotAt(archetype);
+      const {
+        pivot: [px, pz],
+        model,
+      } = kinds[archetype]!;
       const turn = (rotation * Math.PI) / 180;
       const [cos, sin] = [Math.round(Math.cos(turn)), Math.round(Math.sin(turn))];
       const at = [
@@ -272,7 +294,12 @@ const insideOf = (
         position[1],
         position[2] - sin * px + cos * pz - z,
       ] as const;
-      return { archetype, position: at, rotation };
+      return {
+        archetype,
+        position: at,
+        rotation,
+        ...('files' in model && model.targets?.length ? { occurrence } : {}),
+      };
     })
     .sort(
       (a, b) =>
@@ -339,7 +366,7 @@ async function* writeArchetypes(
       !design?.behaviour &&
       !design?.interior?.rooms.length &&
       ('structure' in model || model.files.length === 1);
-    const { files, bounds, maps, batch } = yield* writeModel(
+    const { files, bounds, maps, batch, targets } = yield* writeModel(
       write,
       at,
       model,
@@ -351,19 +378,14 @@ async function* writeArchetypes(
     const { min, max } = bounds;
     const inside =
       'structure' in model
-        ? insideOf(
-            model.structure,
-            scene.designs.get(id)!.interior!,
-            pivot,
-            props.numberOf,
-            (kind) => kinds[kind]!.pivot,
-          )
+        ? insideOf(model.structure, scene.designs.get(id)!.interior!, pivot, props.numberOf, kinds)
         : undefined;
     archetypes.push({
       id,
       pivot,
       bounds: { min: [min[0] - x, min[1], min[2] - z], max: [max[0] - x, max[1], max[2] - z] },
       files,
+      ...(targets?.length ? { targets } : {}),
       ...(maps ? { maps } : {}),
       ...(batch ? { batch } : {}),
       // A model that only stands in structures has no design: its light is in theirs.
@@ -372,7 +394,12 @@ async function* writeArchetypes(
     });
   }
   const propPages = yield* pages.write(write.encode, write.partBytes);
-  return { archetypes, shared, propPages, setBy: array.largest };
+  return {
+    archetypes: archetypes.map((k) => bindSources(k, archetypes)),
+    shared,
+    propPages,
+    setBy: array.largest,
+  };
 }
 
 const flightsOf = (plan: RegionalPlan, archetypeOf: (id: string) => number): RegionalFlight[] =>

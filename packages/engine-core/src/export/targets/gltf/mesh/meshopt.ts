@@ -1,4 +1,5 @@
 import { encodeUtf8 } from '@ashfox/internal-contracts';
+import { TRIANGLE_OWNERS, type TriangleOwners } from '../contract';
 import { MeshoptDecoder, MeshoptEncoder } from 'meshoptimizer';
 import { canonicalJsonString } from '../../../../canonicalJson';
 import type {
@@ -476,7 +477,38 @@ export const requireMeshopt = (compiled: CompiledGltf): CompiledGltf => {
   return encodeMeshoptBufferViews(compiled, analyzeDocumentViews(compiled), new Map(), true);
 };
 
+/** Track only labelled triangles. The encoder permutes triangles and renumbers vertices. */
+const reorderOwners = (
+  owners: TriangleOwners,
+  before: Uint32Array,
+  after: Uint32Array,
+  remap: Uint32Array,
+) => {
+  const labelled = new Map<string, TriangleOwners[number]>();
+  const key = (a: number, b: number, c: number) => a + ',' + b + ',' + c;
+  owners.forEach((owner, t) => {
+    if (!owner) return;
+    const i = 3 * t;
+    const id = key(remap[before[i]!]!, remap[before[i + 1]!]!, remap[before[i + 2]!]!);
+    if (labelled.has(id)) throw new Error('Ambiguous emitter triangle ' + owner.key);
+    labelled.set(id, owner);
+  });
+  owners.length = 0;
+  const seen = new Set<string>();
+  for (let i = 0; i < after.length; i += 3) {
+    const id = key(after[i]!, after[i + 1]!, after[i + 2]!);
+    const owner = labelled.get(id);
+    if (owner) {
+      owners[i / 3] = owner;
+      if (seen.has(id)) throw new Error('Indistinguishable emitter triangle ' + owner.key);
+      seen.add(id);
+    }
+  }
+  if (labelled.size !== seen.size) throw new Error('Lost emitter triangles during packing');
+};
+
 const reorderPrimitive = (
+  owners: TriangleOwners | undefined,
   c: ReorderCandidate,
   views: readonly GltfBufferView[],
   index: DocumentViewIndex,
@@ -505,9 +537,12 @@ const reorderPrimitive = (
   const indices =
     faceId !== undefined && lightId !== undefined
       ? groupFaceTriangles(original, toView(faceId), toView(lightId))
-      : original;
+      : owners
+        ? original.slice()
+        : original;
   const [remap, unique] = MeshoptEncoder.reorderMesh(indices, true, false);
   if (unique !== c.vertexCount || remap.length !== c.vertexCount) return true;
+  if (owners) reorderOwners(owners, original, indices, remap);
   overrides.set(c.vertexView, reorderVertices(vertexSlice, remap, c.vertexCount, c.vertexStride));
   c.auxiliary.forEach((id) =>
     overrides.set(
@@ -533,7 +568,8 @@ const optimizeMeshData = (compiled: CompiledGltf): CompiledGltf => {
   for (const mesh of meshes ?? []) {
     for (const primitive of mesh.primitives) {
       const c = primitiveReorderCandidate(primitive, accessors!, views!, index);
-      if (c && !reorderPrimitive(c, views!, index, overrides)) return compiled;
+      if (c && !reorderPrimitive(primitive[TRIANGLE_OWNERS], c, views!, index, overrides))
+        throw new Error('Invalid primitive index');
     }
   }
   return encodeMeshoptBufferViews(compiled, index, overrides);

@@ -288,6 +288,7 @@ const compactTrianglesAndVertices = (
   indices: ArrayLike<number>,
   vertexCount: number,
   canon: Uint32Array | null,
+  owners?: import('../contract').TriangleOwners,
 ) => {
   const remap = new Int32Array(vertexCount).fill(-1);
   const order = new Uint32Array(vertexCount);
@@ -313,10 +314,12 @@ const compactTrianglesAndVertices = (
       removedDegenerateTriangles += 1;
       continue;
     }
+    if (owners) owners[outIdxCount / 3] = owners[i / 3];
     outIndices32[outIdxCount++] = mapVert(ca);
     outIndices32[outIdxCount++] = mapVert(cb);
     outIndices32[outIdxCount++] = mapVert(cc);
   }
+  if (owners && outIdxCount) owners.length = outIdxCount / 3;
   const sliced32 = outIndices32.subarray(0, outIdxCount);
   const compactIndices = outVerts <= 65535 ? new Uint16Array(sliced32) : sliced32;
   return { order, outVerts, compactIndices, removedDegenerateTriangles };
@@ -338,7 +341,10 @@ const copyStrided = <T extends Float64Array | Uint32Array>(
 };
 
 /** Welds identical vertices by spatial + attribute hash and strips degenerate triangles. */
-export const weldPrimitiveGeometry = (input: WeldPrimitiveInput): WeldedPrimitiveResult => {
+export const weldPrimitiveGeometry = (
+  input: WeldPrimitiveInput,
+  owners?: import('../contract').TriangleOwners,
+): WeldedPrimitiveResult => {
   const { vertexCount, streams } = resolveActiveStreams(input);
   const triBefore = input.indices.length / 3;
   const canon = deduplicateVertices(input, vertexCount, streams);
@@ -353,7 +359,7 @@ export const weldPrimitiveGeometry = (input: WeldPrimitiveInput): WeldedPrimitiv
     };
   }
   const { order, outVerts, compactIndices, removedDegenerateTriangles } =
-    compactTrianglesAndVertices(input.indices, vertexCount, canon);
+    compactTrianglesAndVertices(input.indices, vertexCount, canon, owners);
   const compacted: Partial<Record<OptionalStreamKey, ArrayLike<number>>> = {};
   for (const s of streams) {
     compacted[s.key] = copyStrided(

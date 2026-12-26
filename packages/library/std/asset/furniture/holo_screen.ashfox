@@ -6,10 +6,10 @@ model holo_screen {
 
   traits { tags = [holo_screen, console]; access = [north]; activities = [operate]; contact = metal; }
   anchor use_point : std.station { at = (0u, 3u, 0u); facing = north; station_kind = "operate"; }
-  anchor status_0 : std.toggle_light { at = (-6u, 6u, -1u); emission = emissive_prop; intensity = 8; radius = 3; default_on = true; }
-  anchor status_1 : std.toggle_light { at = (6u, 6u, -1u); emission = emissive_prop; intensity = 8; radius = 3; default_on = true; }
-  anchor status_2 : std.toggle_light { at = (-6u, 12u, -1u); emission = emissive_prop; intensity = 8; radius = 3; default_on = true; }
-  anchor status_3 : std.toggle_light { at = (6u, 12u, -1u); emission = emissive_prop; intensity = 8; radius = 3; default_on = true; }
+  anchor status_0 : std.toggle_light { at = (-6u, 6u, -1u); emission = emissive_prop; intensity = 8; radius = 3; default_on = true; emits = "body/root/diode_0"; }
+  anchor status_1 : std.toggle_light { at = (6u, 6u, -1u); emission = emissive_prop; intensity = 8; radius = 3; default_on = true; emits = "body/root/diode_1"; }
+  anchor status_2 : std.toggle_light { at = (-6u, 12u, -1u); emission = emissive_prop; intensity = 8; radius = 3; default_on = true; emits = "body/root/diode_2"; }
+  anchor status_3 : std.toggle_light { at = (6u, 12u, -1u); emission = emissive_prop; intensity = 8; radius = 3; default_on = true; emits = "body/root/diode_3"; }
   component HoloScreen {
     requires rig rigging : rigid.RigidRig;
     requires surface skin : finishes.MetalTerminalFinish;

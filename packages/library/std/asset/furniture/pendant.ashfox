@@ -8,7 +8,7 @@ model pendant {
 
   traits { tags = [pendant, light]; activities = [illuminate]; contact = metal; mount = ceiling; }
   // 2700 K, linear (1, 0.423, 0.100); 50 cd: bright ceiling lamp
-  anchor glow : std.toggle_light { at = (0u, 5u, 0u); emission = lantern; color = "#ffae59"; intensity = 50; radius = 11; default_on = true; }
+  anchor glow : std.toggle_light { at = (0u, 5u, 0u); emission = lantern; color = "#ffae59"; intensity = 50; radius = 11; default_on = true; exclude = "body/flame/flame_base body/tip/flame_top body/root/cage_nw body/root/cage_ne body/root/cage_sw body/root/cage_se"; }
   surface PendantSkin {
     material opaque { edge_wear = 0.15; }
     texture atlas {

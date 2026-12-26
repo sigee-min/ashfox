@@ -260,7 +260,13 @@ export const buildRegionalWorld = async (
     .map((entry) => entry.path)
     .sort();
   const key = digest(
-    json(['regional', cache.fingerprint, entryPath, world.inputDigest, ...entries]),
+    json([
+      'regional-emitter-ownership',
+      cache.fingerprint,
+      entryPath,
+      world.inputDigest,
+      ...entries,
+    ]),
   );
   const kept = readCacheJson(cache, key, isKept);
   const current = currentOf(root);

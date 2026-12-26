@@ -122,7 +122,9 @@ export const pushQuad = (
   uvs: readonly number[],
   colors: readonly number[],
   flip: boolean,
+  owner?: string,
 ): void => {
+  if (owner) (batch.owners ??= {})[batch.indices.length / 6] = owner;
   const base = batch.positions.length / 3;
   const { corners: t, normal: n } = CUBE_FACE_FRAMES[dir];
   const [fx, fy, fz] = from;

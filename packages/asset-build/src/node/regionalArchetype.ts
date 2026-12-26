@@ -12,6 +12,7 @@ import {
   structureArchetype,
   type CompiledObject,
   type RegionalModel,
+  type RegionalTarget,
 } from '@ashfox/engine-core/exports/regional';
 import { modelDeliveryStrategy } from '../bundle/delivery/model';
 import { assertStructureGate } from '../bundle/delivery/structure';
@@ -38,13 +39,19 @@ export const regionalModel = async (
   const { product } = object;
   const name = product.entry.entryName;
   if (delivered) modelDeliveryStrategy.assertGate(name, product);
-  const context = { buildKey: NO_BUILD, includeLods: false };
+  const targets: RegionalTarget[] = [];
+  const context = {
+    regionalTargets: targets,
+    buildKey: NO_BUILD,
+    includeLods: false,
+  };
   const { files } = await modelDeliveryStrategy.compileArtifacts(
     { name, format: 'glb' },
     product,
     context,
   );
   return {
+    targets,
     files: files.flatMap(({ path, bytes }) => {
       const role = MODEL_ROLES[path.slice(name.length)];
       return role ? [{ role, bytes }] : [];

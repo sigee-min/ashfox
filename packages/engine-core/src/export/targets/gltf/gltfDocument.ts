@@ -72,6 +72,7 @@ export const buildGltf = (
     singleSidedMaterialByTextureId: compiledTex.singleSidedMaterialByTextureId,
     normalMaterialIndices,
     uvRectByTextureId: compiledTex.uvRectByTextureId,
+    owners: options.owners,
     preservePartNodes: options.preservePartNodes,
     unitScale: GLTF_UNIT_SCALE,
   });

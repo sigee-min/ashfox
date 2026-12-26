@@ -19,7 +19,8 @@ import {
   writeSpecBoxUv,
   type CachedBlockState,
 } from './atlasTiles';
-import { isNearEnclosedRoom } from './lighting';
+import { emissionEmitsPointLight } from '../../../project/program/syntax/emission';
+import { cellLightId, isNearEnclosedRoom } from './lighting';
 import { DIRS6, northForwardInstanceYaw, voxelAt } from '../spatial';
 import { isInteriorVoxelDescriptor, type BlockDescriptor, type BlockRenderLayer } from '../tiles';
 import { resolveStructureTrimProfile } from '../trim/gableTruss';
@@ -440,6 +441,9 @@ export const emitBoxSpecFaces = (
       scratch.uvs,
       shade.colors,
       shade.flip,
+      (layer === 'emissive' || spec.exclude) && emissionEmitsPointLight(desc.emissive)
+        ? cellLightId(x, y, z)
+        : undefined,
     );
     count += 1;
   }

@@ -10,7 +10,7 @@ import {
   type UvEncoding,
   type UvTransform,
 } from './binary';
-import type { GltfPrimitive } from '../contract';
+import { TRIANGLE_OWNERS, type TriangleOwners, type GltfPrimitive } from '../contract';
 import { computeOrthogonalTangents } from './tangent';
 import { optimizeVertexCache, remapVertexAttribute, vertexFetchRemap } from './vertexCache';
 import { weldPrimitiveGeometry } from './weld';
@@ -89,10 +89,13 @@ const remapStreams = (
 const preparePrimitiveStreams = (
   streams: PrimitiveStreams,
   deferVertexCache = false,
+  owners?: TriangleOwners,
 ): PrimitiveStreams => {
+  if (owners && !deferVertexCache)
+    throw new Error('Regional ownership requires deferred vertex ordering');
   const welded =
     streams.positions.length >= 9 && streams.indices.length >= 3 && streams.indices.length % 3 === 0
-      ? weldPrimitiveGeometry(streams)
+      ? weldPrimitiveGeometry(streams, owners)
       : null;
   const resolved: PrimitiveStreams =
     welded && welded.indices.length > 0 && welded.positions !== streams.positions
@@ -244,7 +247,7 @@ export const compileGltfPrimitive = (
   uvs: ArrayLike<number> | undefined,
   joints: ArrayLike<number> | undefined,
   material: number | undefined,
-  indices: ArrayLike<number>,
+  elements: ArrayLike<number> | { indices: ArrayLike<number>; owners?: TriangleOwners },
   colors?: LinearVertexColors,
   tangents?: ArrayLike<number>,
   uv1?: ArrayLike<number>,
@@ -260,6 +263,8 @@ export const compileGltfPrimitive = (
   uvScale = 1,
   uvEncoding?: UvEncoding,
 ): GltfPrimitive => {
+  const { indices, owners } =
+    'indices' in elements ? elements : { indices: elements, owners: undefined };
   const streams = preparePrimitiveStreams(
     {
       positions,
@@ -280,8 +285,10 @@ export const compileGltfPrimitive = (
       indices,
     },
     writer.deferVertexCache,
+    owners,
   );
   return {
+    ...(owners ? { [TRIANGLE_OWNERS]: owners } : {}),
     attributes: buildPrimitiveAttributes(writer, streams, motion, uvScale, uvEncoding),
     indices: writer.addIndexAccessor(streams.indices),
     ...(material !== undefined ? { material } : {}),

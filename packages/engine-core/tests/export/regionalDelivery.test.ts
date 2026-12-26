@@ -804,6 +804,31 @@ const run = async (root: string): Promise<void> => {
     const line = JSON.stringify(header, (_, value) => (value === record ? wrong : value));
     assert.throws(() => spec.readRegionalHeader(line), path);
   };
+  const light = hall.lights!.find((l) => l.members[0]!.prop !== undefined)!;
+  const member = light.members[0]!;
+  const local = hall.targets!.find((t) => t.faces.length)!;
+  reject(member, { ...member, prop: inside.props.length }, /invalid light member/);
+  reject(light, { ...light, members: [member, member] }, /invalid light member/);
+  reject(local, { ...local, faces: [[0, 0, 1, 3]] }, /triangle range/);
+  const overlap = [
+    [0, 0, 0, 6],
+    [0, 0, 3, 3],
+  ];
+  reject(local, { ...local, faces: overlap }, /unordered/);
+  const badJoint = { ...hall, targets: [{ ...local, joints: [0], faces: [], exclude: [] }] };
+  assert.throws(() => spec.checkRegionalGeometry(badJoint, false, {}), /joint/);
+  const lamps = hall.lights!.filter((l) => l.room && l.id.startsWith('light_'));
+  assert.equal(lamps.length, 8);
+  const cells = lamps.flatMap((l) => l.members);
+  assert.equal(new Set(cells.map((m) => m.id)).size, 18);
+  assert.equal(Math.round(lamps.reduce((n, l) => n + l.intensity, 0) * 10), 216);
+  for (const { target } of cells) {
+    const { faces, exclude } = hall.targets![target]!;
+    assert.deepEqual(
+      [faces, exclude].map((rs) => rs.reduce((n, r) => n + r[3], 0)),
+      [24, 120],
+    );
+  }
   for (const interior of [
     undefined,
     { ...inside, rooms: [] },

@@ -708,6 +708,8 @@ const lightProfileAt = (
   return stateProfiles[v] ?? (tag && emissiveAliases[tag] === true ? PROP_FALLBACK_LIGHT : null);
 };
 
+export const cellLightId = (x: number, y: number, z: number) => `light_${x}_${y}_${z}`;
+
 /** Emits one runtime light descriptor per emissive block or prop; nothing is baked into COLOR_0. */
 const collectBlockLights = (
   grid: StructureGrid,
@@ -725,7 +727,7 @@ const collectBlockLights = (
     const z = Math.floor(idx / w) % d;
     const y = Math.floor(idx / (w * d));
     lights.push({
-      id: `light_${x}_${y}_${z}`,
+      id: cellLightId(x, y, z),
       position: [x + 0.5 + dx, y + 0.5 + dy, z + 0.5 + dz],
       color: active.color,
       intensity: active.intensity,

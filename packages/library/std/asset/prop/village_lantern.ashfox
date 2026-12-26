@@ -3,6 +3,7 @@ model village_lantern{
 import "std/model/rig/rigid" as rigid;
 import "std/core/material/metal"{buoy_dark,buoy_flame,buoy_patina};
 traits{tags=[lantern,lighting,metal];}
+ anchor glow : std.toggle_light { at = (0u, 62.5u, 0u); exclude = "lamp/root/globe lamp/root/post_nw lamp/root/post_ne lamp/root/post_sw lamp/root/post_se lamp/root/low_n lamp/root/low_s lamp/root/low_w lamp/root/low_e lamp/root/high_n lamp/root/high_s lamp/root/high_w lamp/root/high_e lamp/root/mul_n_lo lamp/root/mul_n_md lamp/root/mul_n_hi lamp/root/mul_s_lo lamp/root/mul_s_md lamp/root/mul_s_hi lamp/root/mul_w_lo lamp/root/mul_w_md lamp/root/mul_w_hi lamp/root/mul_e_lo lamp/root/mul_e_md lamp/root/mul_e_hi"; }
  surface verdigris{
   material=opaque;
   texture metalwork{

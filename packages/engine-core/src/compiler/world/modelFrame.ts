@@ -23,6 +23,12 @@ const fixtureVector = (
   ];
 };
 
+export const lightAnchorPoint = (model: CompiledModel, position: Vec3): Vec3 => {
+  const [x, y, z] = fixtureVector(position, 0, projectCardinalBasis(model.forward), 0);
+  const unit = model.textureDensity;
+  return [x / unit, y / unit + modelFrame(model).localOffsetY, z / unit];
+};
+
 const primitivePart = (points: readonly Vec3[]): PlacementPart => {
   const range = (axis: number) => {
     const values = points.map((p) => p[axis]!);
@@ -76,9 +82,9 @@ const boxesTouch = (a: PartBox, b: PartBox): boolean =>
   a.min[2] <= b.max[2] + SOCKET_JOIN_EPS &&
   b.min[2] <= a.max[2] + SOCKET_JOIN_EPS;
 
-const clusterLightSockets = (boxes: readonly PartBox[], yOffset: number): readonly Vec3[] => {
+const clusterLightSockets = (boxes: readonly (PartBox & { id: string })[], yOffset: number) => {
   const visited = new Uint8Array(boxes.length);
-  const sockets: Vec3[] = [];
+  const sockets: { point: Vec3; parts: string[] }[] = [];
   for (let i = 0; i < boxes.length; i += 1) {
     if (visited[i]) continue;
     visited[i] = 1;
@@ -104,9 +110,12 @@ const clusterLightSockets = (boxes: readonly PartBox[], yOffset: number): readon
         maxZ = Math.max(maxZ, next.max[2]);
       }
     }
-    sockets.push([(minX + maxX) / 2, (minY + maxY) / 2 + yOffset, (minZ + maxZ) / 2]);
+    sockets.push({
+      parts: queue.map((i) => boxes[i]!.id).sort(),
+      point: [(minX + maxX) / 2, (minY + maxY) / 2 + yOffset, (minZ + maxZ) / 2],
+    });
   }
-  return sockets.sort((a, b) => a[0] - b[0] || a[1] - b[1] || a[2] - b[2]);
+  return sockets.sort(({ point: a }, { point: b }) => a[0] - b[0] || a[1] - b[1] || a[2] - b[2]);
 };
 
 const modelParts = (model: CompiledModel) => {
@@ -114,7 +123,7 @@ const modelParts = (model: CompiledModel) => {
   const visible = effectivelyVisibleSceneNodeIds(doc);
   const basis = projectCardinalBasis(model.forward);
   const parts: PlacementPart[] = [];
-  const luminous: PartBox[] = [];
+  const luminous: (PartBox & { id: string })[] = [];
   for (const node of Object.values(doc.scene.nodes)) {
     if (!visible.has(node.id)) continue;
     const corners = localCorners(node);
@@ -129,7 +138,8 @@ const modelParts = (model: CompiledModel) => {
     const part = primitivePart(points);
     if (Math.min(part.height, ...part.footprint) > 0) {
       parts.push(part);
-      if (isLuminousNode(node, model.textures)) luminous.push(pointsBox(points));
+      if (isLuminousNode(node, model.textures))
+        luminous.push({ ...pointsBox(points), id: node.id });
     }
   }
   return { parts, luminous };
@@ -140,6 +150,7 @@ interface Frame {
   readonly bounds: PlacementPart;
   readonly localOffsetY: number;
   readonly mountOffsetY: number;
+  readonly lightParts: readonly (readonly string[])[];
   readonly lightSockets: readonly Vec3[];
 }
 const cache = new WeakMap<CompiledModel, Map<number | undefined, Frame>>();
@@ -164,8 +175,15 @@ export const modelFrame = (model: CompiledModel, mountTop?: number): Frame => {
       [x + w / 2, y + height, z + d / 2],
     ]),
   );
-  const lightSockets = clusterLightSockets(luminous, -bottom + mountOffsetY);
-  const frame = { geometry, bounds, localOffsetY: -bottom, mountOffsetY, lightSockets };
+  const sockets = clusterLightSockets(luminous, -bottom + mountOffsetY);
+  const frame = {
+    geometry,
+    bounds,
+    localOffsetY: -bottom,
+    mountOffsetY,
+    lightSockets: sockets.map((s) => s.point),
+    lightParts: sockets.map((s) => s.parts),
+  };
   frames.set(mountTop, frame);
   cache.set(model, frames);
   return frame;

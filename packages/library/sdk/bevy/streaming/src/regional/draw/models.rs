@@ -102,6 +102,7 @@ pub(crate) struct Raising {
 }
 
 async fn read_model(
+    targets: Vec<ashfox_bevy_foundation::regional::RegionalTarget>,
     source: RegionalSource,
     file: RegionalFileRef,
     maps: Vec<RegionalMaps>,
@@ -115,6 +116,14 @@ async fn read_model(
             normalize_glb(&bytes, &file.path, &limits).map_err(|e| e.to_string())
         })
         .await?;
+    if !targets.is_empty() {
+        let container =
+            bevy::gltf::gltf::binary::Glb::from_slice(&glb.bytes).map_err(|e| e.to_string())?;
+        let doc = serde_json::from_slice(&container.json).map_err(|e| e.to_string())?;
+        if !targets.iter().all(|t| t.check_geometry(&doc)) {
+            return Err("invalid emitter geometry".to_owned());
+        }
+    }
     let timing = Timing::read(&glb.bytes);
     let shape = batch
         .map(|b| cluster_shape::decode(&glb.bytes, &b).ok_or("invalid prop cluster ranges"))
@@ -142,7 +151,13 @@ fn start(
     let batch = archetype
         .filter(|_| role == "exterior.glb")
         .and_then(|a| a.batch.clone());
-    let read = read_model(source.clone(), file, maps.to_vec(), batch);
+    let targets = archetype
+        .into_iter()
+        .flat_map(|a| &a.targets)
+        .filter(|t| Some(t.role.as_str()) == role.strip_suffix(".glb"))
+        .cloned()
+        .collect();
+    let read = read_model(targets, source.clone(), file, maps.to_vec(), batch);
     // Bevy can reuse an in-flight request by path even after its last handle was dropped.
     static NEXT: AtomicU64 = AtomicU64::new(0);
     let owner = NEXT.fetch_add(1, Ordering::Relaxed);
