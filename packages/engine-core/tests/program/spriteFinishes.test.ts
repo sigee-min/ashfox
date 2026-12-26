@@ -123,6 +123,30 @@ const badges = `
     override { target = "pair[0].gem"; move = (1px,0px); material = ink; }
   }`;
 const draw = (body: string) => pixels('icon', body, { kiln: badge });
+for (const [placement, left, top, width, height] of [
+  ['', 4, 0, 4, 8],
+  ['turn = 1; at = (7px,0px);', 0, 4, 8, 4],
+  ['mirror = x; at = (63px,0px);', 56, 0, 4, 8],
+] as const) {
+  const base =
+    'rect base { at = (0px,0px); size = (8px,8px); material = ink; tone = 1; outline = off; }';
+  const moved = draw(`part group { ${placement} ${base}
+    fill coat { clip_to = base; material = ink; tone = 3; outline = off; }
+    override { target = "coat"; move = (4px,0px); } }`);
+  assert.deepEqual(
+    moved,
+    draw(`part group { ${placement} ${base} }
+    rect coat { at = (${left}px,${top}px); size = (${width}px,${height}px);
+      material = ink; tone = 3; outline = off; }`),
+    placement,
+  );
+}
+const crossing = `part group { at = (8px,8px); turn = 1;
+  rect base { at = (-4px,-4px); size = (8px,8px); material = ink; tone = 1; outline = off; }`;
+assert.deepEqual(
+  draw(crossing + 'fill coat { clip_to = base; material = ink; tone = 3; outline = off; } }'),
+  draw(crossing.replace('tone = 1', 'tone = 3') + '}'),
+);
 const row = draw(badges);
 const reds = (x: number, y: number) => row[4 * (64 * y + x)];
 assert.deepEqual([reds(6, 5), reds(6, 6), reds(11, 6), reds(12, 5)], [221, 154, 154, 221]);
