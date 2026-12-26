@@ -2,7 +2,7 @@ import { align4, decodeUtf8, encodeUtf8 } from '@ashfox/internal-contracts';
 import type { ModelArmorMeta, ModelRigMeta } from '../../../../hooks/armor/contract';
 import type { CompiledGltf, GltfDocument } from '../contract';
 import { glbByteLength } from './binary';
-import { compressGltfWithMeshoptSync } from './meshopt';
+import { compressGltfWithMeshoptSync, requireMeshopt } from './meshopt';
 import { canonicalJsonString } from '../../../../canonicalJson';
 
 const GLB_MAGIC = 0x46546c67;
@@ -124,4 +124,18 @@ export const buildGlb = (document: GltfDocument, binary: Uint8Array): Uint8Array
 export const finalizeGlbSync = (compiled: CompiledGltf): Uint8Array => {
   const compressed = compressGltfWithMeshoptSync(compiled);
   return buildGlb(compressed.document, compressed.binary);
+};
+
+/** The world gate measures the delivered container, after image removal and chunk alignment. */
+export const encodeRegionalGlb = (compiled: CompiledGltf): Uint8Array => {
+  const { document, binary } = compiled;
+  const bytes = buildGlb(document, binary);
+  if (
+    bytes.length < 2048 ||
+    document.extensionsUsed?.includes('EXT_meshopt_compression') ||
+    !document.meshes?.some((mesh) => mesh.primitives.length)
+  )
+    return bytes;
+  const packed = requireMeshopt(compiled);
+  return buildGlb(packed.document, packed.binary);
 };

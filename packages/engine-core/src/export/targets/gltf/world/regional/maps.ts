@@ -9,68 +9,17 @@ import type {
   RegionalBatch,
   RegionalClusterRun,
 } from '../../../../../../../library/sdk/spec/regionalIndex';
-import type { GltfAnimation, GltfMaterial, GltfNode, GltfSampler } from '../../contract';
-import { encodeGlbContainer, parseGlbContainer } from '../../mesh/glb';
+import type {
+  GltfAccessor,
+  GltfBufferView,
+  GltfDocument,
+  GltfMaterial,
+  GltfPrimitive,
+  GltfSkin,
+} from '../../contract';
+import { encodeRegionalGlb, parseGlbContainer } from '../../mesh/glb';
+import { waitForMeshoptEncoder } from '../../mesh/meshopt';
 import type { RegionalImage } from './arrays';
-
-interface PackedView {
-  buffer: number;
-  byteOffset?: number;
-  byteLength: number;
-  byteStride: number;
-  count: number;
-  mode: string;
-  filter?: string;
-}
-
-interface BufferView {
-  buffer: number;
-  byteOffset?: number;
-  byteLength: number;
-  byteStride?: number;
-  extensions?: { EXT_meshopt_compression?: PackedView };
-}
-
-interface Accessor {
-  bufferView?: number;
-  byteOffset?: number;
-  componentType: number;
-  count: number;
-  type: string;
-  normalized?: boolean;
-  min?: number[];
-  max?: number[];
-}
-
-interface ModelDocument {
-  buffers?: { byteLength: number }[];
-  bufferViews?: BufferView[];
-  accessors?: Accessor[];
-  images?: { bufferView?: number }[];
-  textures?: { source?: number }[];
-  samplers?: GltfSampler[];
-  animations?: GltfAnimation[];
-  materials?: GltfMaterial[];
-  meshes?: {
-    primitives: {
-      mode?: number;
-      material?: number;
-      targets?: unknown[];
-      indices?: number;
-      attributes: {
-        POSITION: number;
-        NORMAL?: number;
-        TEXCOORD_0?: number;
-        JOINTS_0?: number;
-        WEIGHTS_0?: number;
-      };
-    }[];
-  }[];
-  nodes?: GltfNode[];
-  skins?: { joints: number[]; inverseBindMatrices: number }[];
-  scene?: number;
-  scenes?: { nodes?: number[] }[];
-}
 
 /** The images of one material, by their numbers in the images of the model. */
 interface MaterialMaps {
@@ -92,7 +41,7 @@ export interface ExternalModel {
 }
 
 /** The maps a material names, refused where the delivery could not say the same. */
-const mapsOf = (document: ModelDocument, material: GltfMaterial) => {
+const mapsOf = (document: GltfDocument, material: GltfMaterial) => {
   const image = (info: { index: number; texCoord?: number; extensions?: unknown } | undefined) => {
     if (!info) return undefined;
     if (info.texCoord || info.extensions)
@@ -115,10 +64,12 @@ const mapsOf = (document: ModelDocument, material: GltfMaterial) => {
 };
 
 /** The binary without the given views, and the views that stay, moved to their new places. */
-const compact = (document: ModelDocument, binary: Uint8Array, dropped: ReadonlySet<number>) => {
+const compact = (document: GltfDocument, binary: Uint8Array, dropped: ReadonlySet<number>) => {
   const chunks: Uint8Array[] = [];
   let length = 0;
-  const move = (range: { buffer: number; byteOffset?: number; byteLength: number }) => {
+  const move = <T extends { buffer: number; byteOffset?: number; byteLength: number }>(
+    range: T,
+  ) => {
     if (range.buffer !== 0) return range;
     const from = range.byteOffset ?? 0;
     chunks.push(binary.subarray(from, from + range.byteLength));
@@ -127,16 +78,14 @@ const compact = (document: ModelDocument, binary: Uint8Array, dropped: ReadonlyS
     return moved;
   };
   const numbers = new Map<number, number>();
-  const bufferViews: BufferView[] = [];
+  const bufferViews: GltfBufferView[] = [];
   for (const [at, view] of (document.bufferViews ?? []).entries()) {
     if (dropped.has(at)) continue;
     const packed = view.extensions?.EXT_meshopt_compression;
     numbers.set(
       at,
       bufferViews.push(
-        packed
-          ? { ...view, extensions: { EXT_meshopt_compression: move(packed) as typeof packed } }
-          : (move(view) as BufferView),
+        packed ? { ...view, extensions: { EXT_meshopt_compression: move(packed) } } : move(view),
       ) - 1,
     );
   }
@@ -161,7 +110,7 @@ const READERS: Readonly<Record<number, [number, (view: DataView, at: number) => 
 };
 
 /** The elements of an accessor as numbers. */
-const elements = (document: ModelDocument, binary: Uint8Array, index: number): number[][] => {
+const elements = (document: GltfDocument, binary: Uint8Array, index: number): number[][] => {
   const accessor = document.accessors![index]!;
   const view = document.bufferViews![accessor.bufferView!]!;
   const packed = view.extensions?.EXT_meshopt_compression;
@@ -188,7 +137,7 @@ const elements = (document: ModelDocument, binary: Uint8Array, index: number): n
 };
 
 /** The transform of every node of the scene. */
-const worldsOf = (document: ModelDocument): ReadonlyMap<number, Mat4> => {
+const worldsOf = (document: GltfDocument): ReadonlyMap<number, Mat4> => {
   const worlds = new Map<number, Mat4>();
   const place = (index: number, parent: Mat4 | null): void => {
     if (worlds.has(index)) throw new Error('Repeated model node');
@@ -207,7 +156,7 @@ const worldsOf = (document: ModelDocument): ReadonlyMap<number, Mat4> => {
 };
 
 /** The corners of the box an accessor states. */
-const cornersOf = (accessor: Accessor): [number, number, number][] => {
+const cornersOf = (accessor: GltfAccessor): [number, number, number][] => {
   const unit = accessor.normalized ? UNIT[accessor.componentType]! : 1;
   return Array.from({ length: 8 }, (_, corner) => {
     const [x, y, z] = [0, 1, 2].map(
@@ -219,7 +168,7 @@ const cornersOf = (accessor: Accessor): [number, number, number][] => {
 
 /** Each vertex where its joints put it at rest; the transform of its node does not apply. */
 const skinned = (
-  document: ModelDocument,
+  document: GltfDocument,
   binary: Uint8Array,
   poses: readonly Mat4[],
   attributes: { POSITION: number; JOINTS_0?: number; WEIGHTS_0?: number },
@@ -239,17 +188,17 @@ const skinned = (
 
 /** The matrices of the joints of a skin at rest. */
 const posesOf = (
-  document: ModelDocument,
+  document: GltfDocument,
   binary: Uint8Array,
-  { joints, inverseBindMatrices }: { joints: number[]; inverseBindMatrices: number },
+  { joints, inverseBindMatrices }: GltfSkin,
   worlds: ReadonlyMap<number, Mat4>,
 ): Mat4[] => {
-  const binds = elements(document, binary, inverseBindMatrices);
+  const binds = elements(document, binary, inverseBindMatrices!);
   return joints.map((joint, i) => multiplyMat4(worlds.get(joint)!, binds[i]! as Mat4) as Mat4);
 };
 
 /** The box of every drawn primitive under the transforms of its nodes and joints, at rest. */
-const boundsOf = (document: ModelDocument, binary: Uint8Array): ExternalModel['bounds'] => {
+const boundsOf = (document: GltfDocument, binary: Uint8Array): ExternalModel['bounds'] => {
   const min: [number, number, number] = [Infinity, Infinity, Infinity];
   const max: [number, number, number] = [-Infinity, -Infinity, -Infinity];
   const include = (point: readonly number[]): void => {
@@ -276,12 +225,12 @@ const boundsOf = (document: ModelDocument, binary: Uint8Array): ExternalModel['b
   return { min, max };
 };
 
-type Primitive = NonNullable<ModelDocument['meshes']>[number]['primitives'][number];
+type Primitive = GltfPrimitive & { targets?: unknown[] };
 
 /** Only one driver may act on an entire triangle. An unanimated ancestor is
  * folded into bind space. Splitting by contiguous runs keeps the GLB's shared index buffer. */
 const primitiveRuns = (
-  document: ModelDocument,
+  document: GltfDocument,
   binary: Uint8Array,
   node: number,
   primitive: number,
@@ -320,7 +269,7 @@ const primitiveRuns = (
 };
 
 /** Drivers of the first clip, in the same order as the glTF skin. */
-const driverOf = (doc: ModelDocument) => {
+const driverOf = (doc: GltfDocument) => {
   const targets = new Set(doc.animations?.[0]?.channels.map((c) => c.target.node));
   const parents = new Map<number, number>();
   doc.nodes?.forEach((n, i) => n.children?.forEach((c) => parents.set(c, i)));
@@ -334,7 +283,7 @@ const driverOf = (doc: ModelDocument) => {
 /** Uncombined skins in Three split at every animated ancestor, including a
  * separate rest group. Bevy uses the scene per placement. */
 function uncombined(
-  doc: ModelDocument,
+  doc: GltfDocument,
   bin: Uint8Array,
   p: Primitive,
   skin: number | undefined,
@@ -386,7 +335,7 @@ const hasRelief = (extras?: GltfMaterial['extras']) =>
   Boolean(extras?.ashfoxArray || extras?.ashfoxTerrainArray || extras?.pomDepthM);
 
 export const regionalModelDraws = (bytes: Uint8Array, batch?: RegionalBatch) => {
-  const parsed = parseGlbContainer<ModelDocument>(bytes);
+  const parsed = parseGlbContainer<GltfDocument>(bytes);
   if (!parsed) return;
   const { gltf: doc, binChunk: bin } = parsed;
   if (batch && !matchesRuns(batchRuns(doc, bin), batch)) return;
@@ -422,7 +371,7 @@ export const regionalModelDraws = (bytes: Uint8Array, batch?: RegionalBatch) => 
 };
 
 const batchRuns = (
-  document: ModelDocument,
+  document: GltfDocument,
   binary: Uint8Array,
 ): RegionalClusterRun[] | undefined => {
   const nodes = document.nodes ?? [];
@@ -457,13 +406,13 @@ const batchRuns = (
 
 /** Recompute from the actual buffers, also when validating a delivered exterior. */
 export const regionalClusterRuns = (bytes: Uint8Array): RegionalClusterRun[] | undefined => {
-  const parsed = parseGlbContainer<ModelDocument>(bytes);
+  const parsed = parseGlbContainer<GltfDocument>(bytes);
   return parsed ? batchRuns(parsed.gltf, parsed.binChunk) : undefined;
 };
 
 export const externalModel = async (bytes: Uint8Array, batch = false): Promise<ExternalModel> => {
-  await MeshoptDecoder.ready;
-  const parsed = parseGlbContainer<ModelDocument>(bytes);
+  await waitForMeshoptEncoder();
+  const parsed = parseGlbContainer<GltfDocument>(bytes);
   if (!parsed) throw new Error('Not a GLB');
   const document = parsed.gltf;
   const materials = document.materials ?? [];
@@ -477,7 +426,10 @@ export const externalModel = async (bytes: Uint8Array, batch = false): Promise<E
     const { alphaMode, alphaCutoff = 0.5 } = materials[at]!;
     if (alphaMode === 'MASK') cutoffs.set(base, alphaCutoff);
   }
-  const views = (document.images ?? []).map((image) => image.bufferView!);
+  const views = (document.images ?? []).map((image) => {
+    if (!('bufferView' in image)) throw new Error('A model image is not embedded');
+    return image.bufferView;
+  });
   const images = views.map((at, number): RegionalImage => {
     const view = document.bufferViews![at]!;
     const from = view.byteOffset ?? 0;
@@ -495,7 +447,7 @@ export const externalModel = async (bytes: Uint8Array, batch = false): Promise<E
   });
   const { out, bufferViews, numbers } = compact(document, parsed.binChunk, new Set(views));
   const { images: _images, textures, samplers, ...rest } = document;
-  const stripped: ModelDocument = {
+  const stripped: GltfDocument = {
     ...rest,
     ...(rest.buffers
       ? { buffers: [{ ...rest.buffers[0]!, byteLength: out.length }, ...rest.buffers.slice(1)] }
@@ -515,7 +467,7 @@ export const externalModel = async (bytes: Uint8Array, batch = false): Promise<E
   };
   return {
     runs: batch ? batchRuns(document, parsed.binChunk) : undefined,
-    glb: encodeGlbContainer(stripped, out),
+    glb: encodeRegionalGlb({ document: stripped, binary: out }),
     images,
     maps,
     bounds: boundsOf(document, parsed.binChunk),
