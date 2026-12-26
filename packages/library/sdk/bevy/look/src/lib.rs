@@ -103,11 +103,12 @@ pub const EARTH_GROUND_ALBEDO: Vec3 = Vec3::splat(0.3);
 
 const REF_SUN_KEY_MAX: f64 = 1.04;
 const REF_SKY_BOUNCE_LUMA: f64 = 0.392;
-const NIGHT_FILL_RATIO: f64 = 0.0;
-const NIGHT_MOON_KEY_BOOST: f64 = 0.42;
-const TWILIGHT_KEY_BOOST: f64 = 0.0;
-const SUN_NIGHT_BASE: f64 = 0.0;
-const SUN_NIGHT_MIN: f64 = 0.0;
+// Existing ART_DIRECTION_STAGES.night photometry. The directional plan is already in lux.
+const MOON_LUX: f64 = 120.0;
+const MOON_ELEVATION: f64 = 24.0;
+const MOON_SPECTRUM: [f32; 3] = [0.76, 0.84, 1.0];
+const NIGHT_SKY_IRRADIANCE: [f32; 3] = [0.04, 0.06, 0.11];
+const NIGHT_GROUND_IRRADIANCE: [f32; 3] = [0.028, 0.024, 0.02];
 const EMISSIVE_GOLDEN_HOUR_GAIN: f64 = 0.25;
 const EMISSIVE_DAWN_GAIN: f64 = 0.2;
 const OUTDOOR_NIGHT_LEVEL: f64 = 0.45;
@@ -1565,20 +1566,13 @@ fn build_plan(
         .unwrap_or(inputs.fog_density);
 
     let is_night = stage == LookStage::Night;
-    let daylight = if is_night {
-        0.0
-    } else {
-        ((sun_el + 6.0) / 24.0).clamp(0.0, 1.0)
-    };
-    let sky_el = if is_night { sun_el.min(-16.0) } else { sun_el };
-    let light_el = if sun_el >= 0.0 {
-        if is_night { sun_el.max(20.0) } else { sun_el }
-    } else {
-        (-sun_el + 10.0).max(22.0)
-    };
-    let sky_sun_dir = sun_direction_from_angles(sun_az, sky_el);
-    let direction_to_sun = sun_direction_from_angles(sun_az, light_el);
-    let warmth = 1.0 - ((light_el - 4.0) / 28.0).clamp(0.0, 1.0);
+    let daylight = ((sun_el + 6.0) / 24.0).clamp(0.0, 1.0);
+    let solar = daylight * materials::smoothstep(0., 4., sun_el);
+    let moon = materials::smoothstep(0., 6., -sun_el);
+    let night_weight = 1. - materials::smoothstep(0., 6., sun_el);
+    let sky_sun_dir = sun_direction_from_angles(sun_az, sun_el);
+    let direction_to_sun = sun_direction_from_angles(sun_az, sun_el.max(MOON_ELEVATION * moon));
+    let warmth = 1.0 - ((sun_el - 4.0) / 28.0).clamp(0.0, 1.0);
     let anchor_look = world_state.default_stage.is_none_or(|d| d == stage);
     let non_anchor = (!anchor_look)
         .then(|| non_anchor_stage_look(stage))
@@ -1588,8 +1582,9 @@ fn build_plan(
     let ground_bounce_rgb = non_anchor.map_or(inputs.ground_bounce_rgb, |l| l.2);
     let key_max = sun_key_rgb.into_iter().fold(0.0_f64, f64::max);
     let rain_haze = inputs.rain.clamp(0.0, 1.0);
-    let sun_rain_scale = 1.0 + (0.52 - 1.0) * rain_haze * daylight;
-    let (linear_rgb, illuminance_lux) = if key_max <= 0.0 {
+    let sun_rain_scale =
+        1.0 + (0.52 - 1.0) * rain_haze * (daylight + (1. - daylight) * night_weight);
+    let (sky_spectrum, illuminance_lux) = if key_max <= 0.0 {
         ([0.0, 0.0, 0.0], 0.0) // Preserve explicit zero key light verbatim.
     } else {
         let noon_weight = if stage == LookStage::Noon {
@@ -1601,7 +1596,7 @@ fn build_plan(
         let mut s_rgb = [0, 1, 2]
             .map(|i| sun_key_rgb[i] * (1.0 + (CLEAR_DAY_SOLAR_SPECTRUM[i] - 1.0) * noon_weight));
         // Apply physical atmospheric reddening once for low sun angles (matching `worldAtmoMath.ts`).
-        if !is_night && sun_el < CLEAR_DAY_REF_ELEVATION_DEG && daylight > 0.0 {
+        if sun_el < CLEAR_DAY_REF_ELEVATION_DEG && daylight > 0.0 {
             let el_rad = (sun_el.max(4.0) as f32).to_radians();
             let ref_rad = (CLEAR_DAY_REF_ELEVATION_DEG as f32).to_radians();
             let t_el = sun_od_trans_at(0.0, el_rad, inputs.mie_halo as f32);
@@ -1628,19 +1623,20 @@ fn build_plan(
         }
         // Match `worldAtmo.ts: normalizeByLuma(sunColor, daylight)` so illuminance matches Three.js.
         col_lin = normalize_by_luma(col_lin, daylight as f32);
-        let night_i = (SUN_NIGHT_BASE * (key_max / REF_SUN_KEY_MAX)).max(SUN_NIGHT_MIN);
-        let day_i = f64::from(CLEAR_DAY_SUN_IRRADIANCE) * (key_max / REF_SUN_KEY_MAX);
-        let twilightness = if is_night { 0.0 } else { 1.0 - daylight };
-        let base_i = (night_i + (day_i - night_i) * daylight + TWILIGHT_KEY_BOOST * twilightness)
-            * if is_night {
-                NIGHT_FILL_RATIO * NIGHT_MOON_KEY_BOOST
-            } else {
-                1.0
-            };
-        (
-            col_lin,
-            sun_intensity_to_lux((base_i * sun_rain_scale) as f32),
+        let key_scale = key_max / REF_SUN_KEY_MAX;
+        let sun_lux = sun_intensity_to_lux(
+            (f64::from(CLEAR_DAY_SUN_IRRADIANCE) * key_scale * solar * sun_rain_scale) as f32,
+        );
+        let moon_lux = (MOON_LUX * key_scale * moon * sun_rain_scale) as f32;
+        (col_lin, sun_lux + moon_lux)
+    };
+    let linear_rgb = if sun_el < 0.0 {
+        normalize_by_luma(
+            [0, 1, 2].map(|i| sun_key_rgb[i] as f32 * MOON_SPECTRUM[i]),
+            1.0,
         )
+    } else {
+        sky_spectrum
     };
 
     let fog_density = if fog_density_raw <= 0.0 {
@@ -1665,11 +1661,8 @@ fn build_plan(
     let ground_bounce_linear = srgb_bytes_to_linear(ground_bounce_rgb);
     let bounce_luma = f64::from(linear_rgb_to_luma(sky_bounce_linear));
     let bounce_scale = (bounce_luma / REF_SKY_BOUNCE_LUMA).max(0.0);
-    let stage_light_scale = if is_night {
-        NIGHT_FILL_RATIO * NIGHT_MOON_KEY_BOOST
-    } else {
-        daylight * sun_rain_scale
-    };
+    let solar_scale = solar * sun_rain_scale;
+    let stage_light_scale = solar_scale + (1. - solar_scale) * night_weight;
     let env_intensity = if key_max <= 0.0 && bounce_luma <= 0.0 {
         0.0
     } else if let EnvironmentEnergySource::EnvironmentMap {
@@ -1777,17 +1770,29 @@ fn build_plan(
         nightness * NIGHT_HEMI_BOUNCE_MIX,
     );
 
-    let hemi_intensity = if (key_max <= 0.0 && bounce_luma <= 0.0) || is_night {
-        0.0
-    } else {
-        let base = CLEAR_DAY_HEMI_IRRADIANCE * bounce_scale * daylight;
-        let contrast = NIGHT_HEMI_CONTRAST_SCALE + (1.0 - NIGHT_HEMI_CONTRAST_SCALE) * daylight;
-        let rain_boost = 1.0 + 0.15 * rain_haze * daylight;
-        (base * contrast * rain_boost).max(0.0) as f32
-    };
+    let night_y = linear_rgb_to_luma(NIGHT_SKY_IRRADIANCE);
+    let weight = night_weight as f32;
+    hemi_sky_linear = mix_linear_rgb(
+        hemi_sky_linear,
+        normalize_by_luma(sky_bounce_linear, 1.),
+        weight,
+    );
+    hemi_ground_linear = mix_linear_rgb(
+        hemi_ground_linear,
+        [0, 1, 2].map(|i| ground_bounce_linear[i] * NIGHT_GROUND_IRRADIANCE[i] / night_y),
+        weight,
+    );
+    let contrast = NIGHT_HEMI_CONTRAST_SCALE + (1.0 - NIGHT_HEMI_CONTRAST_SCALE) * daylight;
+    let day_fill = CLEAR_DAY_HEMI_IRRADIANCE
+        * bounce_scale
+        * daylight
+        * contrast
+        * (1.0 + 0.15 * rain_haze * daylight);
+    let night_fill = f64::from(night_y) * bounce_scale * (1.0 - 0.22 * rain_haze);
+    let hemi_intensity = (day_fill + (night_fill - day_fill) * night_weight) as f32;
     let sky = SkyParams {
         sun_dir: sky_sun_dir.as_vec3().to_array(),
-        sun_color: linear_rgb.map(|c| c * sky_sun_scale),
+        sun_color: sky_spectrum.map(|c| c * sky_sun_scale),
         zenith_linear,
         horizon_linear,
         haze_linear: fog_linear,

@@ -33,7 +33,7 @@ const run = async (): Promise<void> => {
       renderer.setSize(32, 32, false);
       const gl = renderer.getContext();
       try {
-        // 2b. Night fill scaling across shadowed/unshadowed & nightFillRatio.
+        // 2b. Independent moon and diffuse sky, with or without shadow maps.
         const readFill = (s: THREE.Scene, n: number) => {
           const hemi = s.getObjectByName('ashfoxWorldSkyFill') as THREE.HemisphereLight;
           const keys: number[] = [];
@@ -42,23 +42,25 @@ const run = async (): Promise<void> => {
           return { hemi: hemi.intensity, keys, env: s.environmentIntensity };
         };
         for (const shadowed of [true, false]) {
-          for (const ratio of [WORLD_ATMO_TUNING.nightFillRatio, 0]) {
+          for (const [key, sky] of [[true, true], [false, true], [true, false], [false, false]]) {
             renderer.shadowMap.enabled = shadowed;
             const scene = new THREE.Scene();
             const root = new THREE.Group();
             root.userData.worldMeta = { size: 64, worldState: { defaultStage: 'noon', timeStages: [NOON, NIGHT] } };
             scene.add(root);
-            const atmo = createAshfoxWorldAtmosphere(scene, renderer, { tuning: { ...WORLD_ATMO_TUNING, nightFillRatio: ratio } });
+            const atmo = createAshfoxWorldAtmosphere(scene, renderer, { tuning: { ...WORLD_ATMO_TUNING, defaultSunKeyRgb: key ? WORLD_ATMO_TUNING.defaultSunKeyRgb : [0,0,0], defaultSkyBounceRgb: sky ? WORLD_ATMO_TUNING.defaultSkyBounceRgb : [0,0,0] } });
             atmo.attach(root, new THREE.PerspectiveCamera(46, 1.6, 0.25, 4000));
             eq(atmo.setEnabled(true), true, 'nightFill enable');
             const count = shadowed ? LOOK_QUALITY_TIERS.balanced.csmCascades : 1;
             const day = readFill(scene, count);
-            ok(day.hemi > 0 && day.keys.every((k) => k > 0), 'day fill > 0');
             atmo.setStage(NIGHT);
             const night = readFill(scene, count);
-            ok(night.hemi <= day.hemi * ratio && night.keys.every((k, i) => k <= day.keys[i]! * ratio), 'night within ratio');
-            ok(Math.abs(night.env - day.env * (night.keys[0]! / day.keys[0]!)) < 1e-6, 'night env follows sun');
-            if (ratio > 0) ok(night.hemi > 0 && night.keys.every((k) => k > 0), 'nonzero night fill');
+            ok(night.keys.every(k => key ? k > 0 && k < day.keys[0] : k === 0), "moon follows key");
+            ok(sky ? night.hemi > 0 && night.env > 0 : night.hemi === 0 && night.env === 0, "sky follows bounce");
+            atmo.setStage({ ...GOLDEN, sunElevationDeg: 0 });
+            ok(readFill(scene, count).keys.every(k => k === 0), "sun stops at horizon");
+            atmo.setStage({ ...GOLDEN, sunElevationDeg: -4 });
+            ok(readFill(scene, count).hemi > 0, "twilight sky");
             eq(atmo.resetStage(), true, 'resetStage');
             ok(Math.abs(readFill(scene, count).hemi - day.hemi) < 1e-6, 'reset restores hemi');
             atmo.dispose();

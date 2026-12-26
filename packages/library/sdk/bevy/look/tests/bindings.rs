@@ -78,6 +78,10 @@ fn plan_math_stages_zero_vs_missing_and_invalid() {
     let [dg, gg, tg] = [&d, &g, &t].map(|p| p.emissive.stage_gain);
     assert!((n.sun.light_forward + n.sun.direction_to_sun).length() < 1e-12);
     assert!(nl > gl && gl > tl && tg > gg && gg > dg);
+    assert!(tl > 0. && t.sky.hemi_intensity > 0. && t.sky.specular_scale > 0.);
+    assert!(t.sky.sun_dir[1] < 0. && t.sun.direction_to_sun.y > 0.);
+    let unlit = pr("w", sub(ZERO).as_bytes(), Some(Night)).unwrap();
+    assert!(unlit.sun.illuminance_lux == 0. && unlit.sky.hemi_intensity > 0.);
     assert!(n.emissive.stage_gain == 0.0 && n.tonemapping == TonemappingPlan::AgX);
     assert!(
         (n.bloom.intensity + n.bloom.low_frequency_boost - 0.5616).abs() < 1e-4
@@ -90,6 +94,10 @@ fn plan_math_stages_zero_vs_missing_and_invalid() {
         (0..6).all(|i| (both[i / 3][i % 3] / fine[i % 3] - 1.0).abs() < 0.005),
         "{both:?}"
     );
+    let dark = pr("w", sub("[0.36,0.4,0.46]|[0,0,0]").as_bytes(), Some(Night)).unwrap();
+    assert!(dark.sky.hemi_intensity == 0. && dark.sun.illuminance_lux > 0.);
+    assert_eq!(dark.sky_reflection, [[0.; 3]; 2]);
+    assert!(t.sky_reflection.iter().flatten().all(|v| *v > 0.));
     let (dn, gp) = (
         GradePlan::default(),
         pr("w", sub(GR).as_bytes(), Some(Noon)).unwrap().grade,

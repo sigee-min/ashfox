@@ -211,7 +211,7 @@ vec3 ashfoxSolarDirectTrans(float heightM, float sunDirY, float mieHalo, int sun
 // everything that depends on the angle to the sun and are evaluated for each pixel.
 // Always finite for sun elevations from -10 deg to 90 deg and monotonic in sun elevation.
 
-// Columns: Rayleigh, Mie, and what takes no phase (multiple scattering and the night floor).
+// Columns: Rayleigh, Mie, and what takes no phase (multiple scattering and night radiance).
 mat3 ashfoxSkyTerms(
   float elevationY,
   float sunDirY,
@@ -224,14 +224,9 @@ mat3 ashfoxSkyTerms(
 ) {
   float mu = clamp(elevationY, 0.001, 1.0);
   float nightScale = 1.0 - smoothstep(-0.18, 0.06, sunDirY);
-  vec3 nightFloor = vec3(0.0);
-  if (nightScale > 0.0) {
-    vec3 nightBase = mix(vec3(0.0025, 0.0045, 0.0120), vec3(0.0008, 0.0016, 0.0055), 1.0 - exp(-mu * 2.8));
-    vec3 nightGrad = mix(horizonTint, zenithTint, 1.0 - exp(-mu * 3.4));
-    nightFloor = (nightBase + nightGrad * 0.006) * nightScale;
-  }
+  vec3 nightRadiance = mix(horizonTint, zenithTint, 1.0 - exp(-mu * 3.4)) * nightScale;
   if (ashfoxSolarDiskVis(60000.0, sunDirY) <= 0.0001) {
-    return mat3(vec3(0.0), vec3(0.0), nightFloor);
+    return mat3(vec3(0.0), vec3(0.0), nightRadiance);
   }
   float r0 = ASHFOX_ATMO_PLANET_R_KM + 0.2;
   float tMax = ashfoxAtmoRayDist(r0, mu, ASHFOX_ATMO_TOP_R_KM);
@@ -297,7 +292,7 @@ mat3 ashfoxSkyTerms(
   vec3 trZ = exp(-min(betaR * odZ.x * 0.3 + vec3(betaMExt * odZ.y * 0.3), vec3(40.0)));
   vec3 msTerm = (vec3(1.0) - exp(-min(betaR * odView.x, vec3(40.0))))
     * (betaR / 0.0331) * trZ * (sunLuma * (18.0 * 0.0596831 * 0.9 * 0.65) * msGate);
-  return mat3(rTerm, mTerm, msTerm + nightFloor);
+  return mat3(rTerm, mTerm, msTerm + nightRadiance);
 }
 
 vec3 ashfoxSkyFromTerms(vec3 dir, vec3 sunDir, vec3 sunColor, float alpenglow, mat3 terms) {

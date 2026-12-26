@@ -5,7 +5,7 @@
 //! Beer-Lambert optical absorption driven by [`AshfoxLookPlan`].
 
 use crate::materials::{WATER_IOR, WATER_SHADER_WGSL, bevy_reflectance_from_ior};
-use crate::{AshfoxLookPlan, AshfoxWaterBody, LookStage};
+use crate::{AshfoxLookPlan, AshfoxWaterBody};
 use bevy::asset::{Asset, Handle, uuid_handle};
 use bevy::material::AlphaMode;
 use bevy::math::{Vec2, Vec3};
@@ -104,12 +104,7 @@ impl AshfoxWaterParams {
         let to_sun = (-plan.sun.light_forward.as_vec3()).normalize_or(Vec3::Y);
         self.sun_dir = to_sun;
         let [sr, sg, sb] = plan.sun.linear_rgb;
-        self.daylight = match plan.stage {
-            LookStage::Noon => 1.0,
-            LookStage::GoldenHour => 0.55,
-            LookStage::Dawn => 0.42,
-            LookStage::Night => 0.0,
-        };
+        self.daylight = plan.sky.daylight;
         // Sun color in physical lux (shader multiplies by view.exposure); sky colors in post-exposure
         // linear units matching `aerial_agx.wgsl` directly.
         let sun_lux = plan.sun.illuminance_lux.max(0.0);

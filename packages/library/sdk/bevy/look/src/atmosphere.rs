@@ -25,8 +25,9 @@ const SUN_ANGULAR_RADIUS_RAD: f32 = 0.004_654_211;
 const HORIZON_REFRAC_RAD: f32 = 0.009_948_377;
 const BETA_R: [f32; 3] = [0.005802, 0.013558, 0.0331];
 const BETA_O: [f32; 3] = [0.00065, 0.001881, 0.000085];
-const NIGHT_SKY_BASE_HORIZON: [f32; 3] = [0.0025, 0.0045, 0.0120];
-const NIGHT_SKY_BASE_ZENITH: [f32; 3] = [0.0008, 0.0016, 0.0055];
+// Standard night radiance from ART_DIRECTION_STAGES, modulated by the authored sky.
+const NIGHT_HORIZON: [f32; 3] = [0.032, 0.048, 0.088];
+const NIGHT_ZENITH: [f32; 3] = [0.015, 0.024, 0.052];
 /// Moonless stormy night sky glow matching `post.core.glsl` and `worldSky.frag.glsl`.
 pub const NIGHT_STORM_GLOW_HORIZON: [f32; 3] = [0.0008, 0.0012, 0.0024];
 /// Moonless stormy night sky glow zenith tint matching `post.core.glsl` and `worldSky.frag.glsl`.
@@ -239,26 +240,25 @@ fn mie_phase(cos_theta: f32, g: f32) -> f32 {
 }
 
 /// What depends on the elevation of the view: Rayleigh, Mie, and what takes no phase (multiple
-/// scattering and the night floor).
+/// scattering and night radiance).
 type SkyTerms = [[f32; 3]; 3];
 
 /// CPU counterpart of `ashfoxSkyTerms` at the converged sample counts.
 fn sky_terms(elevation_y: f32, sun_dir_y: f32, params: &SkyParams) -> SkyTerms {
     let mu = elevation_y.clamp(0.001, 1.0);
     let night_scale = 1.0 - smooth01(-0.18, 0.06, sun_dir_y);
-    let night_floor = if night_scale > 0.0 {
-        let nb_t = 1.0 - (-mu * 2.8).exp();
-        let ng_t = 1.0 - (-mu * 3.4).exp();
+    let night_radiance = if night_scale > 0.0 {
+        let t = 1.0 - (-mu * 3.4).exp();
         [0, 1, 2].map(|k| {
-            let nb = lerp(NIGHT_SKY_BASE_HORIZON[k], NIGHT_SKY_BASE_ZENITH[k], nb_t);
-            let ng = lerp(params.horizon_linear[k], params.zenith_linear[k], ng_t);
-            (nb + ng * 0.006) * night_scale
+            lerp(NIGHT_HORIZON[k], NIGHT_ZENITH[k], t) * params.sky_bounce_linear[k]
+                / super::REF_SKY_BOUNCE_LUMA as f32
+                * night_scale
         })
     } else {
         [0.0; 3]
     };
     if solar_disk_vis(60_000.0, sun_dir_y) <= 0.0001 {
-        return [[0.0; 3], [0.0; 3], night_floor];
+        return [[0.0; 3], [0.0; 3], night_radiance];
     }
 
     let r0 = ATMO_PLANET_R_KM + 0.2;
@@ -329,7 +329,7 @@ fn sky_terms(elevation_y: f32, sun_dir_y: f32, params: &SkyParams) -> SkyTerms {
         let tr_z = (-(BETA_R[k] * od_z[0] * 0.3 + beta_m_ext * od_z[1] * 0.3).min(40.0)).exp();
         (1.0 - (-(BETA_R[k] * od_view[0]).min(40.0)).exp()) * (BETA_R[k] / 0.0331) * tr_z * ms_scale
     });
-    let rest = [0, 1, 2].map(|k| ms_term[k] + night_floor[k]);
+    let rest = [0, 1, 2].map(|k| ms_term[k] + night_radiance[k]);
     [r_term, m_term, rest]
 }
 

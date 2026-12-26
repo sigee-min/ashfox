@@ -5,40 +5,23 @@
  */
 import * as THREE from 'three';
 
-import type { WorldAtmosphereWire } from '../../spec/lookWire';
 import type { Phase2AreaLightInput, Phase2ProducerBundle } from './temporalCamera/frame/contracts';
 import type { createWorldLighting } from './worldLights';
-import type { AshfoxWorldAtmosphere } from './worldTypes';
 import { applyWaterRayUniforms } from './worldWater';
-
-const srgbByteToLinear = (c: number): number => {
-  const s = Math.max(0, Math.min(1, c / 255));
-  return s <= 0.04045 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4);
-};
 
 export const syncWorldRayState = (
   producers: Phase2ProducerBundle | undefined,
-  { atmosphere: atmoMeta }: { readonly atmosphere?: WorldAtmosphereWire },
+  fill: THREE.HemisphereLight | undefined,
   lighting: ReturnType<typeof createWorldLighting>,
   waterMeshes: ReadonlySet<THREE.Mesh>,
   scratch: Phase2AreaLightInput[],
-  atmosphere: AshfoxWorldAtmosphere | undefined,
 ): void => {
   if (!producers || producers.isDisposed()) return;
-  if (atmoMeta) {
-    const daylight = atmosphere ? atmosphere.getWaterEnv().daylight : 1;
-    // Scale bounce irradiance across day/twilight/night while preserving authored look hues.
-    const skyScale = 0.08 + 0.92 * daylight;
-    const groundScale = 0.06 + 0.94 * daylight;
-    const [sr, sg, sb] = atmoMeta.skyBounceRgb;
-    const gb = atmoMeta.groundBounceRgb;
+  if (fill) {
+    const { color: sky, groundColor: ground, intensity: i } = fill;
     producers.setRayBounce(
-      [sr * skyScale, sg * skyScale, sb * skyScale],
-      [
-        srgbByteToLinear(gb[0]) * groundScale,
-        srgbByteToLinear(gb[1]) * groundScale,
-        srgbByteToLinear(gb[2]) * groundScale,
-      ],
+      [sky.r * i, sky.g * i, sky.b * i],
+      [ground.r * i, ground.g * i, ground.b * i],
     );
   }
   scratch.length = 0;

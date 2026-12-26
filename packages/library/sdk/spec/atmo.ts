@@ -4,13 +4,7 @@
  */
 const ATMO_TUNING_DATA = {
   skyRadius: 2200,
-  // Night uses zero implicit fill so darkness stays true black outside lamps/windows/moon.
-  nightFillRatio: 0.0,
-  twilightKeyBoost: 0.0,
   hemiDayBoost: 0.2,
-  twilightHemiBoost: 0.0,
-  nightHemiBoost: 0.0,
-  twilightEnvBoost: 0.0,
   // Local point lights provide night street readability. Dense village pools need less gain
   // than the wider urban streets.
   outdoorNightLevel: 0.45,
@@ -32,11 +26,8 @@ const ATMO_TUNING_DATA = {
   hemiSkyBounceMix: 0.45,
   hemiGroundDayMix: 0.25,
   hemiDayBase: 0.92,
-  hemiNightBase: 0.0,
   refSkyBounceLuma: 0.392,
   sunKeyScale: 2.65,
-  sunNightBase: 0.0,
-  sunNightMin: 0.0,
   refSunKeyMax: 1.04,
   sunWarmHex: '#ffba73',
   sunWarmMix: 0.08,
