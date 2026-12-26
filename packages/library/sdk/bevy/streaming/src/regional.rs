@@ -6,6 +6,7 @@ mod draw;
 mod plugin;
 mod query;
 mod source;
+mod spatial;
 mod stream;
 mod tile;
 mod world;

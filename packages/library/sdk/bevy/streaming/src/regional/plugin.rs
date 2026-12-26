@@ -7,7 +7,7 @@ use super::query::AshfoxRegionalGround;
 use super::source::RegionalSource;
 use super::stream::{RegionalBudget, RegionalStreamStats};
 use super::world::{Drive, Eye, OpenWorld};
-use ashfox_bevy_foundation::regional::{RegionalIndex, TileKey};
+use ashfox_bevy_foundation::regional::{RegionalIndex, TileKey, spatial::SpatialPlugin};
 use ashfox_bevy_foundation::{
     AshfoxAssetState, AshfoxAssetTracker, AshfoxAssetsPlugin, AshfoxOriginConfig,
     AshfoxRegionalGeneration, AshfoxSet, AshfoxWorldEntry, AshfoxWorldPhase, AssetKey,
@@ -477,6 +477,9 @@ impl Plugin for AshfoxRegionalPlugin {
     fn build(&self, app: &mut App) {
         if !app.is_plugin_added::<AshfoxAssetsPlugin>() {
             app.add_plugins(AshfoxAssetsPlugin);
+        }
+        if !app.is_plugin_added::<SpatialPlugin>() {
+            app.add_plugins(SpatialPlugin);
         }
         app.init_resource::<AshfoxOriginConfig>()
             .init_resource::<AshfoxRegionalConfig>()
