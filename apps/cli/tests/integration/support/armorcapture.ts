@@ -5,6 +5,7 @@ import * as THREE from 'three';
 import { decodePngBytesRgba } from '@ashfox/engine-core';
 import { loadModelGlbScene, type ModelEquipmentInput } from '@ashfox/render-core';
 import {
+  animationActions,
   AshfoxEquipError,
   collectAnchors,
   readAshfoxArmorMeta,
@@ -103,11 +104,14 @@ export const verifyRigTracking = async (
       );
       return { slot, hostAnchor, pieceMount };
     });
+    const actions = animationActions(handle.clips);
     for (const clipName of clips) {
+      const clip = actions.get(clipName);
+      assert.ok(clip, `${expectedSetId}/${clipName}: missing action`);
       let maxDisp = 0;
       const basePos = new Map<string, THREE.Vector3>();
       for (const t of [0, 0.25, 0.5]) {
-        handle.poseAt(clipName, t);
+        handle.poseAt(clip.name, t);
         handle.root.updateMatrixWorld(true);
         for (const item of mounted) {
           assertWorldAligned(
