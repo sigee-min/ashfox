@@ -118,7 +118,7 @@ export class SweepContact {
     else if (gap <= s.radius) {
       this.distance = 0;
       this.normal.copy(this.point).negate().normalize();
-    } else if (s.radius) {
+    } else if (s.radius && s.travel > 0) {
       for (let i = 0; i < count; i++) if (this.segment(i, s)) break;
     } else this.slab(s);
     if (this.distance === Infinity) return;
@@ -150,7 +150,8 @@ export class SweepContact {
       if (t > this.distance || this.lexEarlier()) this.normal.copy(this.n);
       this.distance = t;
     }
-    if (this.distance > far) this.distance = Infinity;
+    // A gap left by rounding can put the entry behind the probe.
+    if (this.distance < 0 || this.distance > far) this.distance = Infinity;
     else this.point.copy(this.direction).multiplyScalar(this.distance);
   }
 
