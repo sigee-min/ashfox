@@ -3,9 +3,11 @@
  * Boxes are structure-local, in 1/16 block, +Y up and half-open.
  */
 import { compareText } from '@ashfox/internal-contracts';
-import { classifyFootprintCell, octagonWallRange, OPPOSITE, OUTWARD } from '../spatial';
+import { classifyFootprintCell, octagonWallRange, OPPOSITE, OUTWARD, voxelAt } from '../spatial';
 import { resolveRoomGlazing } from './glazing';
 import type { StructureCatalog } from '../tiles';
+import { cacheBlockState } from '../mesh/atlasTiles';
+import { shapeBoxSpecs } from '../mesh/subvoxel';
 import { roomGrid } from './roomGrid';
 import type { CardinalFacing, IntVec3 } from '../../../project/structure/contract';
 import type {
@@ -15,6 +17,7 @@ import type {
   StructureOpeningMeta,
   StructureRoomMeta,
   StructureRoomRecord,
+  StructureStairMeta,
 } from '../contract';
 
 const EXTERIOR = 'exterior';
@@ -240,9 +243,47 @@ const clip = (
   return { ...op, from, to };
 };
 
+// Split only the unoccupied remainder of the slab cell. The solved mesh recipe
+// supplies every cut plane, including the two boxes of an inner corner.
+const subtract = (space: Box16, solid: Box16): Box16[] => {
+  if ([0, 1, 2].some((i) => space[i]! >= solid[i + 3]! || solid[i]! >= space[i + 3]!))
+    return [space];
+  const rest: Box16[] = [];
+  const middle: [...Box16] = [...space];
+  for (const i of [1, 0, 2]) {
+    for (const side of [i, i + 3]) {
+      if (side === i ? middle[side]! >= solid[side]! : middle[side]! <= solid[side]!) continue;
+      const piece: [...Box16] = [...middle];
+      piece[side === i ? i + 3 : i] = middle[side] = solid[side]!;
+      rest.push(piece);
+    }
+  }
+  return rest;
+};
+
+const treadBoxes = (grid: StructureGrid, cell: IntVec3): Box16[] => {
+  const state = grid.states[voxelAt(grid, ...cell)];
+  if (!state || (state.descriptor.shape !== 'stair' && state.descriptor.shape !== 'slab'))
+    return [];
+  const { parsed, facing } = cacheBlockState(state);
+  const [x, y, z] = cells(cell, cell);
+  return shapeBoxSpecs(state.descriptor, parsed, facing).map(({ from, to }) => [
+    x + from[0],
+    y + from[1],
+    z + from[2],
+    x + to[0],
+    y + to[1],
+    z + to[2],
+  ]);
+};
+
 /** A turning flight has one aperture per pair of rooms. Cells outside the actual cut
  * remain opaque even within its rectangle. */
-const stairOpening = (id: string, beyond: string, cut: readonly IntVec3[]): RoomOpeningRecord => {
+const stairOpening = (
+  id: string,
+  beyond: string,
+  { cut, treads, recesses }: Flight,
+): RoomOpeningRecord => {
   const y = cut[0]![1];
   const x = cut.map((p) => p[0]);
   const z = cut.map((p) => p[2]);
@@ -259,6 +300,8 @@ const stairOpening = (id: string, beyond: string, cut: readonly IntVec3[]): Room
   return {
     id,
     kind: 'stair',
+    treads,
+    recesses,
     side: 'up',
     outward: [0, 1, 0],
     rect: cells(from, to),
@@ -269,6 +312,44 @@ const stairOpening = (id: string, beyond: string, cut: readonly IntVec3[]): Room
   };
 };
 
+interface Flight {
+  cut: IntVec3[];
+  treads: Box16[];
+  recesses: Box16[];
+}
+
+const fillFlight = (
+  grid: StructureGrid,
+  room: StructureRoomMeta,
+  above: readonly StructureRoomMeta[],
+  stair: StructureStairMeta,
+  flights: Map<StructureRoomMeta, Flight>,
+  occupied: Set<string>,
+) => {
+  const first = flights.values().next().value;
+  if (!first) return;
+  for (const cell of [...stair.stepCells, ...stair.stringers]) {
+    const [x, y, z] = cell;
+    if (occupied.has(cell.join()) || !inside(room, x, z) || y <= room.from[1]) continue;
+    const solids = treadBoxes(grid, cell);
+    if (!solids.length) continue;
+    occupied.add(cell.join());
+    const peer = ownerAt(above, x, z);
+    const flight = peer && flights.get(peer);
+    if (y < stair.yTo) (flight || first).treads.push(...solids);
+    else if (flight) {
+      flight.treads.push(...solids);
+      if (!roomGrid(grid).holds(x, y + 1, z))
+        flight.recesses.push(
+          ...solids.reduce<Box16[]>(
+            (free, box) => free.flatMap((b) => subtract(b, box)),
+            [cells(cell, cell)],
+          ),
+        );
+    }
+  }
+};
+
 const stairOpenings = (
   grid: StructureGrid,
   room: StructureRoomMeta,
@@ -277,10 +358,11 @@ const stairOpenings = (
   const { holds } = roomGrid(grid);
   const above = grid.rooms.filter((other) => stacked(room, other));
   const used = new Set<string>();
+  const occupied = new Set<string>();
   const result: RoomOpeningRecord[] = [];
   for (const stair of grid.stairs ?? []) {
     if (stair.yTo !== room.to[1] || (stair.inRoom && stair.inRoom !== room.name)) continue;
-    const cuts = new Map<StructureRoomMeta, IntVec3[]>();
+    const flights = new Map<StructureRoomMeta, Flight>();
     for (const cell of stair.slabCuts) {
       const [x, y, z] = cell;
       if (used.has(cell.join()) || !inside(room, x, z) || holds(x, y, z) || holds(x, y + 1, z))
@@ -288,12 +370,13 @@ const stairOpenings = (
       const peer = ownerAt(above, x, z);
       if (!peer) continue;
       used.add(cell.join());
-      const cut = cuts.get(peer) ?? [];
-      cut.push(cell);
-      cuts.set(peer, cut);
+      const flight = flights.get(peer) ?? { cut: [], treads: [], recesses: [] };
+      flight.cut.push(cell);
+      flights.set(peer, flight);
     }
-    for (const [peer, cut] of cuts)
-      result.push(stairOpening(`${stair.id}_${peer.name}`, link(peer), cut));
+    fillFlight(grid, room, above, stair, flights, occupied);
+    for (const [peer, flight] of flights)
+      result.push(stairOpening(`${stair.id}_${peer.name}`, link(peer), flight));
   }
   return result;
 };

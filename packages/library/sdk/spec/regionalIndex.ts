@@ -453,6 +453,9 @@ export interface RoomOpeningRecord {
   readonly beyond: string;
   readonly transmits: boolean;
   readonly blockers: readonly Box16[];
+  /** Stair only. Empty portions of the destination slab and the flight's solids. */
+  readonly recesses?: readonly Box16[];
+  readonly treads?: readonly Box16[];
 }
 
 export interface StructureRoomRecord {
@@ -787,11 +790,60 @@ const validBox = (box: Box16) =>
   box.length === 6 &&
   box.every((v, i) => Number.isSafeInteger(v) && (i >= 3 || v < box[i + 3]!));
 
+const containsFootprint = (a: Box16, b: Box16) =>
+  a[0] <= b[0] && a[2] <= b[2] && b[3] <= a[3] && b[5] <= a[5];
+
+const overlapsBox = (a: Box16, b: Box16) =>
+  a[0] < b[3] && a[3] > b[0] && a[1] < b[4] && a[4] > b[1] && a[2] < b[5] && a[5] > b[2];
+
+// Bound work per room, including the pairwise disjointness check. Each
+// recess has a surviving tread below it in the same destination cell.
+const checkFlight = (
+  op: RoomOpeningRecord,
+  room: StructureRoomRecord,
+  upper: StructureRoomRecord,
+  seen: Box16[],
+  label: string,
+) => {
+  const { treads, recesses, rect } = op;
+  const invalid = () => fail(`${label} invalid stair geometry ${op.id}`);
+  if (
+    !treads ||
+    !recesses ||
+    seen.length + treads.length + recesses.length > 1024 ||
+    !containsFootprint(room.slab.box, rect) ||
+    !containsFootprint(upper.slab.box, rect) ||
+    upper.slab.box[4] !== rect[4] ||
+    upper.clear[1] !== rect[4]
+  )
+    return invalid();
+  for (const group of [treads, recesses]) {
+    for (const b of group) {
+      if (
+        !validBox(b) ||
+        b.some((n) => n < 0 || n > 96 * 16) ||
+        !containsFootprint(room.slab.box, b) ||
+        b[1] < room.clear[1] ||
+        b[4] > rect[4] ||
+        (group === recesses &&
+          (b[1] < rect[1] ||
+            !treads.some((a) => a[1] >= rect[1] && a[4] <= b[1] && containsFootprint(a, b)))) ||
+        (b[4] > rect[1] && !containsFootprint(upper.slab.box, b)) ||
+        (overlapsBox(rect, b) && !op.blockers.some((a) => containsFootprint(a, b))) ||
+        seen.some((a) => overlapsBox(a, b))
+      )
+        invalid();
+      seen.push(b);
+    }
+  }
+};
+
 const checkOpening = (
   op: RoomOpeningRecord,
   label: string,
   room: StructureRoomRecord,
   rooms: ReadonlyMap<string, StructureRoomRecord>,
+  flight: Box16[],
 ) => {
   checked(
     op,
@@ -804,6 +856,8 @@ const checkOpening = (
       beyond: wireRequired('text'),
       transmits: wireRequired('flag'),
       blockers: wireRequired('list'),
+      treads: wireOptional('list'),
+      recesses: wireOptional('list'),
       clearArea: wireRequired('index'),
     },
     label,
@@ -822,19 +876,23 @@ const checkOpening = (
     (op.side === 'up') !== (op.kind === 'stair')
   )
     fail(`${label} invalid clear area for ${op.id}`);
+  if (op.kind !== 'stair') {
+    if (op.recesses || op.treads) fail(`${label} unexpected stair geometry ${op.id}`);
+    return;
+  }
   const upper = rooms.get(op.beyond);
   if (
-    op.kind === 'stair' &&
-    (!upper ||
-      !room.adjacent.includes(upper.id) ||
-      !upper.adjacent.includes(room.id) ||
-      y !== room.clear[4] ||
-      y !== upper.slab.box[1] ||
-      v - y !== 16 ||
-      !op.transmits ||
-      op.clearArea + op.blockers.length * 256 !== area)
+    !upper ||
+    !room.adjacent.includes(upper.id) ||
+    !upper.adjacent.includes(room.id) ||
+    y !== room.clear[4] ||
+    y !== upper.slab.box[1] ||
+    v - y !== 16 ||
+    !op.transmits ||
+    op.clearArea + op.blockers.length * 256 !== area
   )
     fail(`${label} invalid stair ${op.id}`);
+  checkFlight(op, room, upper!, flight, label);
 };
 
 const SURFACE_WIRE = { box: wireRequired('list'), owner: wireRequired('text') };
@@ -890,8 +948,9 @@ const checkRoom = (
   )
     fail(`${label} invalid boundary`);
   const seen = new Set<string>();
+  const flight: Box16[] = [];
   for (const op of room.openings) {
-    checkOpening(op, label, room, ids);
+    checkOpening(op, label, room, ids, flight);
     if (!known(op.beyond) || op.beyond === room.id || seen.has(op.id))
       fail(`${label} invalid link ${op.id}`);
     seen.add(op.id);

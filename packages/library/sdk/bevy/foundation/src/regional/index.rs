@@ -389,6 +389,16 @@ pub struct RoomOpeningRecord {
     pub transmits: bool,
     /// Opaque cells in the opening.
     pub blockers: Vec<Box16>,
+    /// Empty volumes of partial stair cells at the destination floor.
+    #[serde(default, deserialize_with = "stair_boxes")]
+    pub recesses: Option<Vec<Box16>>,
+    /// Solids of this flight, separate from the area-accounted slab blockers.
+    #[serde(default, deserialize_with = "stair_boxes")]
+    pub treads: Option<Vec<Box16>>,
+}
+
+fn stair_boxes<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<Vec<Box16>>, D::Error> {
+    Vec::deserialize(d).map(Some)
 }
 
 /// A switchable source named by the lamp it controls.
@@ -458,11 +468,63 @@ fn direction(side: &str) -> Option<[i32; 3]> {
     }
 }
 
+fn contains_footprint(a: Box16, b: Box16) -> bool {
+    a[0] <= b[0] && a[2] <= b[2] && b[3] <= a[3] && b[5] <= a[5]
+}
+
+fn overlaps_box(a: &Box16, b: &Box16) -> bool {
+    (0..3).all(|i| a[i] < b[i + 3] && a[i + 3] > b[i])
+}
+
 impl RoomOpeningRecord {
+    fn valid_flight(
+        &self,
+        room: &StructureRoomRecord,
+        upper: &StructureRoomRecord,
+        seen: &mut Vec<Box16>,
+    ) -> bool {
+        let (Some(treads), Some(recesses)) = (&self.treads, &self.recesses) else {
+            return false;
+        };
+        let rect = self.rect;
+        if seen.len() + treads.len() + recesses.len() > 1024
+            || !contains_footprint(room.slab.bounds, rect)
+            || !contains_footprint(upper.slab.bounds, rect)
+            || upper.slab.bounds[4] != rect[4]
+            || upper.clear[1] != rect[4]
+        {
+            return false;
+        }
+        for (empty, group) in [(false, treads), (true, recesses)] {
+            for &b in group {
+                if !valid_box(&b)
+                    || b.iter().any(|n| !(0..=96 * 16).contains(n))
+                    || !contains_footprint(room.slab.bounds, b)
+                    || b[1] < room.clear[1]
+                    || b[4] > rect[4]
+                    || (empty
+                        && (b[1] < rect[1]
+                            || !treads.iter().any(|&a| {
+                                a[1] >= rect[1] && a[4] <= b[1] && contains_footprint(a, b)
+                            })))
+                    || (b[4] > rect[1] && !contains_footprint(upper.slab.bounds, b))
+                    || (overlaps_box(&rect, &b)
+                        && !self.blockers.iter().any(|&a| contains_footprint(a, b)))
+                    || seen.iter().any(|a| overlaps_box(a, &b))
+                {
+                    return false;
+                }
+                seen.push(b);
+            }
+        }
+        true
+    }
+
     fn valid(
         &self,
         room: &StructureRoomRecord,
         rooms: &HashMap<&str, &StructureRoomRecord>,
+        flight: &mut Vec<Box16>,
     ) -> bool {
         let [x, y, z, u, v, w] = self.rect.map(i128::from);
         let area = (u - x) * (v - y) * (w - z) / 16;
@@ -474,12 +536,14 @@ impl RoomOpeningRecord {
             && self.transmits == (self.clear_area > 0)
             && i128::from(self.clear_area) <= area
             && stair == (self.side == "up")
+            && (stair || (self.recesses.is_none() && self.treads.is_none()))
             && (!stair
                 || (rooms.get(self.beyond.as_str()).is_some_and(|upper| {
                     room.adjacent.contains(&self.beyond)
                         && upper.adjacent.contains(&room.id)
                         && room.clear[4] == self.rect[1]
                         && upper.slab.bounds[1] == self.rect[1]
+                        && self.valid_flight(room, upper, flight)
                 }) && v - y == 16
                     && self.transmits
                     && i128::from(self.clear_area) + self.blockers.len() as i128 * 256 == area))
@@ -490,6 +554,7 @@ impl StructureRoomRecord {
     fn valid(&self, ids: &HashMap<&str, &StructureRoomRecord>) -> bool {
         let known = |id: &str| id == "exterior" || ids.contains_key(id);
         let mut seen = HashSet::new();
+        let mut flight = Vec::new();
         !self.id.is_empty()
             && matches!(
                 self.acoustic_space.as_str(),
@@ -511,7 +576,10 @@ impl StructureRoomRecord {
             && self.occluders.iter().all(valid_box)
             && self.adjacent.iter().all(|id| ids.contains_key(id.as_str()))
             && self.openings.iter().all(|o| {
-                o.valid(self, ids) && known(&o.beyond) && o.beyond != self.id && seen.insert(&o.id)
+                o.valid(self, ids, &mut flight)
+                    && known(&o.beyond)
+                    && o.beyond != self.id
+                    && seen.insert(&o.id)
             })
             && self.supports.iter().all(|s| {
                 !s.id.is_empty()
