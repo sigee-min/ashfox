@@ -3,10 +3,45 @@ import { CSM } from 'three/examples/jsm/csm/CSM.js';
 import type {
   TerrainArrayUploadSpec,
   ThreeArrayTextureHandle,
+  ThreeGltfLoaderPlugin,
+  ThreeGltfParser,
   ThreeMaterialHookBridge,
   ThreeProgramHook,
   ThreeSkyEnvironmentBaker,
 } from '../../core/adapter';
+
+// Keep the dielectric lobes and tint the transmitted background in the same BLEND draw.
+class PaneMaterial extends THREE.MeshStandardMaterial {
+  constructor(parameters?: THREE.MeshStandardMaterialParameters) {
+    super(parameters);
+    this.blending = THREE.CustomBlending;
+    this.blendDst = THREE.ConstantColorFactor;
+    this.blendSrcAlpha = THREE.OneFactor;
+    this.blendDstAlpha = THREE.OneMinusSrcAlphaFactor;
+    this.blendColor
+      .setRGB(1, 1, 1)
+      .lerp(this.color, this.opacity)
+      .multiplyScalar(1 - this.opacity);
+  }
+
+  override customProgramCacheKey(): string {
+    return 'ashfoxPane';
+  }
+
+  override onBeforeCompile(shader: THREE.WebGLProgramParametersWithUniforms): void {
+    // After all direct, probe and room light, before native transmission.
+    shader.fragmentShader = shader.fragmentShader.replace(
+      '#include <transmission_fragment>',
+      'totalDiffuse = vec3(0.0);\n#include <transmission_fragment>',
+    );
+  }
+}
+
+export const paneMaterialPlugin = (parser: ThreeGltfParser): ThreeGltfLoaderPlugin => ({
+  name: 'ashfoxPane',
+  getMaterialType: (index) =>
+    parser.json.materials[index].extras?.ashfoxPane === true ? PaneMaterial : null,
+});
 
 type HookedMaterial = {
   onBeforeCompile?: THREE.Material['onBeforeCompile'];
