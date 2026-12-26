@@ -77,17 +77,14 @@ const limits = async (published: string, root: string): Promise<void> => {
     header.archetypes.find(({ id }) => id === kind)!.files.find((file) => file.role === role)!.path;
   const model = fileOf('kit.post', 'exterior.glb');
   const tile = 'tiles/0_0_0.pack';
-  const placed = 'tiles/0_-2_-2.pack';
+  const placed = 'tiles/0_-2_-1.pack';
   const cubes =
     (count: number): Edit =>
     (bytes) => {
       const archetype = header.archetypes.findIndex((a) => !a.interior && !a.batch);
-      const [placement] = JSON.parse(bytes.toString());
-      return Buffer.from(
-        JSON.stringify(
-          Array.from({ length: count }, (_, i) => ({ ...placement, id: `prop:${i}`, archetype })),
-        ),
-      );
+      const held = JSON.parse(bytes.toString());
+      const cube = (_: unknown, i: number) => ({ ...held[0], id: `prop:${i}`, archetype });
+      return Buffer.from(JSON.stringify(held.concat(Array.from({ length: count }, cube))));
     };
   const rows: readonly (readonly [RegExp, string, string, Edit])[] = [
     [
