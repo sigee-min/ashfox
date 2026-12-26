@@ -609,10 +609,13 @@ const resolveStyleDna = (
       : fail('style_dna.' + key, [...catalog.styles.keys()].join(' | '), value);
   const arch = styleKey('arch', rec.arch);
   const furn = styleKey('furn', rec.furn ?? arch);
-  const base = catalog.style(arch);
-  const mood = rec.mood ?? base.mood;
-  if (typeof mood !== 'string' || !catalog.moods.includes(mood))
-    return fail('style_dna.mood', catalog.moods.join(' | '), mood);
+  const style = catalog.styles.get(arch)!;
+  const base = style.value;
+  const id = rec.mood ?? base.mood;
+  const file = rec.mood === undefined ? style.file : (source?.file ?? '');
+  const record = typeof id === 'string' && catalog.records.find('interior_mood', { file, id });
+  if (!record) return fail('style_dna.mood', 'declared interior mood', id);
+  const mood = catalog.records.binding(record);
   const organic = rec.organic ?? base.organic;
   if (typeof organic !== 'number' || !Number.isFinite(organic) || organic < 0 || organic > 1) {
     return fail('style_dna.organic', 'number in [0, 1]', organic);

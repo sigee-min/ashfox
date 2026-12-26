@@ -1,9 +1,5 @@
 import { suggestionText } from '@ashfox/internal-contracts';
-import {
-  emissionEmits,
-  freezeEmission,
-  type EmissionRecord,
-} from '../../project/program/syntax/emission';
+import { emissionEmits, freezeEmission } from '../../project/program/syntax/emission';
 import { SourceFailureError } from '../../project/source/failure';
 import type { RecordEntry, RecordRegistry } from '../../project/stdlib/records';
 import {
@@ -24,7 +20,7 @@ import {
   type SurfaceCatalog,
   type WorldSurface,
 } from '../surface/surfaceLookup';
-import { resolveSurfaces } from '../surface/surfaces';
+import { resolveSurfaces, surfaceBinding } from '../surface/surfaces';
 import type {
   BlockCatalog,
   BlockDescriptor,
@@ -49,10 +45,10 @@ import { InteriorContractError, type InteriorProfile } from './interior/contract
 import { readTrimProfiles, type TrimLibrary } from './trim/profile';
 
 export interface StructureCatalog {
+  readonly records: RecordRegistry;
   readonly trim: TrimLibrary;
-  readonly mood: (id: string, file: string) => RecordEntry<'interior_mood'>['value'];
-  readonly styles: ReadonlyMap<string, RecordEntry<'structure_style'>['value']>;
-  readonly moods: readonly string[];
+  readonly mood: (id: string) => RecordEntry<'interior_mood'>['value'];
+  readonly styles: ReadonlyMap<string, RecordEntry<'structure_style'>>;
   readonly defaultInterior: string | undefined;
   readonly style: (id: string) => RecordEntry<'structure_style'>['value'];
   /** The pack profile of a layer by name; `none` leaves the layer bare. */
@@ -317,17 +313,18 @@ const standsOut = ({ layer, parts, shallow, corners }: InteriorProfile): boolean
 };
 
 const interiorProfiles = (records: RecordRegistry): StructureCatalog['interiorProfile'] => {
-  const all = new Map(
-    records
-      .all('interior_profile')
-      .map(({ id, value }) => [id, Object.freeze({ ...value, name: id })]),
-  );
   return (layer, name, source) => {
-    const profile = all.get(name);
-    const found = profile?.layer === layer ? profile : undefined;
+    const record = records.find('interior_profile', { file: source?.file ?? '', id: name });
+    const found =
+      record?.value.layer === layer
+        ? Object.freeze({ ...record.value, name: record.id })
+        : undefined;
     if (found && !standsOut(found)) return found;
     if (name === 'none') return undefined;
-    const names = [...all.values()].filter((p) => p.layer === layer).map((p) => p.name);
+    const names = records
+      .all('interior_profile')
+      .filter((p) => p.value.layer === layer)
+      .map((p) => p.id);
     const expected = found
       ? `parts within ${WALL_FINISH_DEPTH}/16 of the wall face`
       : names.join(' | ');
@@ -339,9 +336,13 @@ const interiorProfiles = (records: RecordRegistry): StructureCatalog['interiorPr
 };
 
 const interiorStyles = (records: RecordRegistry) => {
-  const styles = new Map<string, RecordEntry<'structure_style'>['value']>();
+  const styles = new Map<string, RecordEntry<'structure_style'>>();
+  const moods = new Map(
+    records.all('interior_mood').map((row) => [records.binding(row), row.value]),
+  );
   let defaultInterior: string | undefined;
-  for (const { file, value } of records.all('structure_style')) {
+  for (const record of records.all('structure_style')) {
+    const { file, value, span } = record;
     const key = value.architecture;
     if (styles.has(key) || (value.default_interior && defaultInterior))
       throw new SourceFailureError([
@@ -351,12 +352,12 @@ const interiorStyles = (records: RecordRegistry) => {
           message: 'Duplicate architecture or default ' + key,
         },
       ]);
-    records.get('interior_mood', { id: value.mood, file });
+    records.get('interior_mood', { id: value.mood, file, span });
     if (value.default_interior) defaultInterior = key;
-    styles.set(key, value);
+    styles.set(key, record);
   }
   const roomProfiles = Object.fromEntries(
-    [...styles].map(([id, style]) => [id, style.trim_profile]),
+    [...styles].map(([id, style]) => [id, style.value.trim_profile]),
   );
   const trim = readTrimProfiles(
     records,
@@ -377,7 +378,7 @@ const interiorStyles = (records: RecordRegistry) => {
     trim,
     styles,
     defaultInterior,
-    moods: records.all('interior_mood').map((r) => r.id),
+    mood: (id: string) => moods.get(id)!,
     style(id: string) {
       const record = styles.get(id);
       if (!record)
@@ -388,7 +389,7 @@ const interiorStyles = (records: RecordRegistry) => {
             message: 'Unknown architecture ' + id,
           },
         ]);
-      return record;
+      return record.value;
     },
   };
 };
@@ -419,13 +420,42 @@ export const defaultBlock = (blocks: BlockCatalog, role: string): BlockState => 
   return { block: record.id };
 };
 
+export const BLOCK_FACE_FIELDS = [
+  'top',
+  'bottom',
+  'front',
+  'lit_front',
+  'panel',
+  'window',
+  'handle',
+  'trim',
+] as const;
+
+const bindBlockFaces = (records: RecordRegistry, record: BlockRecord) => {
+  const { value } = record;
+  const bind = (id: string) => surfaceBinding(records, record, id);
+  const boxes = (parts: Definition['boxes']) =>
+    parts.map((part) => (part.surface ? { ...part, surface: bind(part.surface) } : part));
+  const bound = {
+    ...value,
+    surface: bind(value.surface),
+    boxes: boxes(value.boxes),
+    alternate_boxes: boxes(value.alternate_boxes),
+  };
+  for (const field of BLOCK_FACE_FIELDS) {
+    const id = value[field];
+    if (id) bound[field] = bind(id);
+  }
+  return bound;
+};
+
 export const resolveStructureCatalog = (records: RecordRegistry): StructureCatalog => {
   const surfaces = resolveSurfaces(records);
   const blocks = new Map<BlockId, BlockRecord>();
   for (const record of records.all('block')) {
     validateBlockRecord(record);
     const { file, value } = record;
-    const id = value.palette_key ?? record.id;
+    const id = value.palette_key ?? records.binding(record);
     if (id === 'air' || blocks.has(id))
       throw new SourceFailureError([
         {
@@ -434,27 +464,10 @@ export const resolveStructureCatalog = (records: RecordRegistry): StructureCatal
           message: 'Duplicate or reserved block ' + id,
         },
       ]);
-    const resolveTile = (
-      ref: string,
-    ): { readonly id: string; readonly emissive?: EmissionRecord } => {
-      if (ref.includes('.')) {
-        const surfaceRec = records.get('surface', { file, id: ref });
-        return { id: surfaceRec.id, emissive: surfaceRec.value.emissive };
-      }
-      const surfaceRec = surfaceOf({ id: file, surfaces }, ref);
-      return { id: ref, emissive: surfaceRec.value.emissive };
-    };
-    const surfaceBinding = resolveTile(value.surface);
-    const effectiveEmissive = value.emissive ?? surfaceBinding.emissive;
-    blocks.set(id, {
-      ...record,
-      id,
-      value: {
-        ...value,
-        surface: surfaceBinding.id,
-        emissive: effectiveEmissive,
-      },
-    });
+    const bound = bindBlockFaces(records, record);
+    const emissive =
+      value.emissive ?? surfaceOf({ id: file, surfaces }, bound.surface).value.emissive;
+    blocks.set(id, { ...record, id, value: { ...bound, emissive } });
   }
   indexDefaults(blocks);
   for (const entry of records.all('vignette')) validateVignette(entry);
@@ -468,9 +481,9 @@ export const resolveStructureCatalog = (records: RecordRegistry): StructureCatal
     }))
     .sort((a, b) => b.specificity - a.specificity);
   return {
+    records,
     surfaces,
     blocks,
-    mood: (id, file) => records.get('interior_mood', { id, file }).value,
     ...interiorStyles(records),
     interiorProfile: interiorProfiles(records),
     supportReach: supportReach(records, surfaces),

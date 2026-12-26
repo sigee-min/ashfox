@@ -304,6 +304,7 @@ export const compileDirectoryStructure = (
         (p) => filesByPath.get(p)?.source,
         undefined,
         cache?.recordModules,
+        units,
       ).records,
     ),
     profiles,

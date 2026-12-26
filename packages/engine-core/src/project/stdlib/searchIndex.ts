@@ -1,15 +1,17 @@
 import { searchTerms } from '../../../../library/sdk/language/search';
 import type { ProgramToken } from '../program/syntax/lex';
 import type { VirtualModuleDescription, VirtualModuleExport } from './contract';
-import { createRecordScope } from './records';
+import { readRecordModule } from './records';
+import { INDEX_PATH } from './defaults';
 import { STD_INDEX, listVirtualModuleAnalyses } from './resolve';
 
 export type Synonyms = ReadonlyMap<string, readonly string[]>;
 const readSynonyms = (source: string): Synonyms => {
-  const { records } = createRecordScope([STD_INDEX], () => source);
+  const { typedDesigns } = readRecordModule(INDEX_PATH, source);
   const terms = new Map<string, readonly string[]>();
-  for (const { value } of records.all(searchTerms.id)) {
-    for (const [id, ...related] of value.groups) {
+  for (const design of typedDesigns.values()) {
+    if (design.schema !== searchTerms.id) continue;
+    for (const [id, ...related] of design.value.groups) {
       if (!id || !related.length || terms.has(id))
         throw new Error('Expected unique search term with synonyms');
       terms.set(id, related);

@@ -130,7 +130,8 @@ export const resolveInteriorArchitecture = (
   spec?: InteriorArchAst,
   finish?: NonNullable<InteriorRoomInput['program']>['finish'],
 ): { readonly architecture: InteriorArchitectureSpec; readonly profiles: ShellProfiles } => {
-  const base = catalog.style(dna.arch);
+  const style = catalog.styles.get(dna.arch)!;
+  const base = style.value;
   const names = {
     floor_pattern: spec?.floor_pattern ?? finish?.floor_pattern ?? base.floor_pattern,
     baseboard: spec?.baseboard ?? finish?.baseboard ?? base.baseboard,
@@ -141,13 +142,18 @@ export const resolveInteriorArchitecture = (
   const profiles: ShellProfiles = Object.fromEntries(
     Object.entries({ ...names, truss: base.truss }).map(([layer, name]) => [
       layer,
-      catalog.interiorProfile(layer as keyof ShellProfiles, name, spec?.source),
+      catalog.interiorProfile(
+        layer as keyof ShellProfiles,
+        name,
+        spec?.[layer as keyof typeof names] !== undefined
+          ? spec.source
+          : style.span && { file: style.file, span: style.span },
+      ),
     ]),
   );
   const glows = Object.values(profiles).some((p) => p?.parts.some((q) => q.glow && !q.lit));
   const strip =
-    spec?.strip_light_color ??
-    (glows ? catalog.mood(dna.mood, dna.arch).strip : base.strip_light_color);
+    spec?.strip_light_color ?? (glows ? catalog.mood(dna.mood).strip : base.strip_light_color);
   return {
     architecture: {
       ...names,

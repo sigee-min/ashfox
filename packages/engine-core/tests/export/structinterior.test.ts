@@ -82,7 +82,7 @@ const DRAPERY_CHOICES = ['windows', 'doors', 'ceiling_span', 'wall', 'shelf'] as
 const FACING_CHOICES = ['north', 'south', 'east', 'west'] as const;
 
 const ATELIER = `ashfox 1 module atelier {
-  export design boards : interior_profile { layer = floor_pattern; parts = [{u = (1, 15); y = (0, 1); v = (1, 15); tile = primary;}]; }
+  export design lattice : interior_profile { layer = floor_pattern; parts = [{u = (1, 15); y = (0, 1); v = (1, 15); tile = primary;}]; }
   export design sliding_shoji : interior_profile { layer = partition; parts = [{u_at = (0, 1); y_at = (0, 1); v = (0, 2); tile = timber;}]; }
   export design ledge : interior_profile { layer = wainscot; parts = [{u = (0, 16); y = (0, 2); v = (0, 6); tile = primary;}]; }
   export design noren : interior_profile { layer = drapery; form = slits; }
@@ -92,18 +92,20 @@ const ATELIER = `ashfox 1 module atelier {
     .exec(loadStdLibsCached().get('std/structure/style/interiors')!)![0]
     .replace('NordicInterior', 'Atelier')
     .replace('architecture = nordic;', 'architecture = atelier; block_palette = nordic;')
-    .replace('floor_pattern = plank;', 'floor_pattern = boards;')}
+    .replace('floor_pattern = plank;', 'floor_pattern = lattice;')}
 }`;
 
 const entries = [{ name: 'target_room', path: 'target_room.ashfox' }];
-const modules = [{ subpath: './atelier', path: 'atelier.ashfox' }];
-const manifest = { format: 'ashfox-package', version: 1, dependencies: [], entries, modules };
-const userWorkspace = JSON.stringify({
-  ...JSON.parse(loadShowcaseWorkspaceCached().cfg),
-  packs: [],
-  exports: [],
-  packages: [{ name: 'rooms', root: 'assets/structures', manifest }],
-});
+const userWorkspace = (names: string[]) => {
+  const modules = names.map((name) => ({ subpath: './' + name, path: name + '.ashfox' }));
+  const manifest = { format: 'ashfox-package', version: 1, dependencies: [], entries, modules };
+  return JSON.stringify({
+    ...JSON.parse(loadShowcaseWorkspaceCached().cfg),
+    packs: [],
+    exports: [],
+    packages: [{ name: 'rooms', root: 'assets/structures', manifest }],
+  });
+};
 
 const RACK = 'std/asset/furniture/barrel_rack';
 const stoveStd = new Map(loadStdLibsCached()).set(
@@ -111,16 +113,18 @@ const stoveStd = new Map(loadStdLibsCached()).set(
   loadStdLibsCached().get(RACK)!.replace('contact = wood; }', 'contact = wood; exhaust = true; }'),
 );
 
-const compileFiles = (source: string) => {
+const compileFiles = (source: string, studio?: string) => {
   const files = [
     { path: 'assets/structures/target_room.ashfox', source },
     { path: 'assets/structures/atelier.ashfox', source: ATELIER },
   ];
-  return compileDirectoryWorkspace(userWorkspace, files, stoveStd);
+  if (studio) files.push({ path: 'assets/structures/studio.ashfox', source: studio });
+  const names = studio ? ['atelier', 'studio'] : ['atelier'];
+  return compileDirectoryWorkspace(userWorkspace(names), files, stoveStd);
 };
 
-const compileUser = (source: string) => {
-  const result = compileFiles(source);
+const compileUser = (source: string, studio?: string) => {
+  const result = compileFiles(source, studio);
   assert.ok(result.ok, JSON.stringify(result.ok ? [] : result.diagnostics));
   const product = result.products.find((p) => p.kind === 'structure');
   assert.ok(product?.kind === 'structure');
@@ -195,23 +199,23 @@ const assertRejectedTarget = (
 const testInteriorTargetValidation = (): void => {
   const invalidCases: readonly (readonly [string, string, readonly string[]])[] = [
     ['drapery curtains { on = window; }', 'window', DRAPERY_CHOICES],
-    ['drapery noren { on = door; }', 'door', DRAPERY_CHOICES],
+    ['drapery atelier.noren { on = door; }', 'door', DRAPERY_CHOICES],
     ['drapery banner { on = bogus; }', 'bogus', DRAPERY_CHOICES],
     ['drapery curtains { on = 99; }', '99', DRAPERY_CHOICES],
     [
-      'partition screen { style = sliding_shoji; on = diagonal; at = 5; }',
+      'partition screen { style = atelier.sliding_shoji; on = diagonal; at = 5; }',
       'diagonal',
       FACING_CHOICES,
     ],
-    ['partition screen { style = sliding_shoji; on = 99; at = 5; }', '99', FACING_CHOICES],
+    ['partition screen { style = atelier.sliding_shoji; on = 99; at = 5; }', '99', FACING_CHOICES],
     [
-      'partition screen { style = sliding_shoji; on = diagonal; axis = x; at = 5; }',
+      'partition screen { style = atelier.sliding_shoji; on = diagonal; axis = x; at = 5; }',
       'diagonal',
       FACING_CHOICES,
     ],
-    ['partition screen { style = sliding_shoji; axis = y; at = 5; }', 'y', ['x', 'z']],
+    ['partition screen { style = atelier.sliding_shoji; axis = y; at = 5; }', 'y', ['x', 'z']],
     [
-      'partition screen { style = sliding_shoji; on = east; axis = x; at = 5; }',
+      'partition screen { style = atelier.sliding_shoji; on = east; axis = x; at = 5; }',
       'x',
       ['east', 'z'],
     ],
@@ -223,10 +227,10 @@ const testInteriorTargetValidation = (): void => {
   const draperyCases: readonly (readonly [string, string, 'window' | 'door' | 'span'])[] = [
     ['drapery curtains { on = windows; }', 'windows', 'window'],
     ['drapery curtains { }', 'windows', 'window'],
-    ['drapery noren { on = doors; }', 'doors', 'door'],
+    ['drapery atelier.noren { on = doors; }', 'doors', 'door'],
     ['drapery banner { on = ceiling_span; }', 'ceiling_span', 'span'],
-    ['drapery tapestry { on = wall; }', 'wall', 'span'],
-    ['drapery trailing_vine { on = shelf; }', 'shelf', 'span'],
+    ['drapery atelier.tapestry { on = wall; }', 'wall', 'span'],
+    ['drapery atelier.trailing_vine { on = shelf; }', 'shelf', 'span'],
     [
       'drapery curtains { on = windows; from = (32, 64, 32); to = (64, 48, 32); }',
       'windows',
@@ -249,12 +253,12 @@ const testInteriorTargetValidation = (): void => {
   }
 
   const partitionCases: readonly (readonly [string, 'x' | 'z'])[] = [
-    ['partition screen { style = sliding_shoji; at = 5; }', 'x'],
-    ['partition screen { style = sliding_shoji; on = east; at = 5; }', 'z'],
-    ['partition screen { style = sliding_shoji; on = north; at = 5; }', 'x'],
-    ['partition screen { style = sliding_shoji; axis = x; at = 5; }', 'x'],
-    ['partition screen { style = sliding_shoji; axis = z; at = 5; }', 'z'],
-    ['partition screen { style = sliding_shoji; on = east; axis = z; at = 5; }', 'z'],
+    ['partition screen { style = atelier.sliding_shoji; at = 5; }', 'x'],
+    ['partition screen { style = atelier.sliding_shoji; on = east; at = 5; }', 'z'],
+    ['partition screen { style = atelier.sliding_shoji; on = north; at = 5; }', 'x'],
+    ['partition screen { style = atelier.sliding_shoji; axis = x; at = 5; }', 'x'],
+    ['partition screen { style = atelier.sliding_shoji; axis = z; at = 5; }', 'z'],
+    ['partition screen { style = atelier.sliding_shoji; on = east; axis = z; at = 5; }', 'z'],
   ];
   for (const [item, expectedAxis] of partitionCases) {
     const product = compileUser(interiorSource(item));
@@ -263,9 +267,33 @@ const testInteriorTargetValidation = (): void => {
     assert.ok(part && part.kind === 'partition', `expected partition volume for ${item}`);
     assert.equal(part.axis, expectedAxis, item);
   }
-  const named = interiorSource('architecture { floor_pattern = atelier.boards; }');
+  const named = interiorSource('architecture { floor_pattern = atelier.lattice; }');
   const own = compileUser(named.replace('style = atelier.Atelier;', ''));
-  assert.ok(own.grid.interiors![0]!.ir.boxes.some((b) => b.semantic_tag === 'floor_boards'));
+  assert.ok(own.grid.interiors![0]!.ir.boxes.some((b) => b.semantic_tag === 'floor_lattice'));
+  const studio = ATELIER.replace('atelier {', 'studio { import "./atelier.ashfox" as inner;')
+    .replace('architecture = atelier', 'architecture = studio')
+    .replace('floor_pattern = lattice', 'floor_pattern = inner.lattice')
+    .replace('u = (1, 15)', 'u = (1, 9)')
+    .replace('tile = primary', 'tile = metal');
+  const imports = ['import "./atelier.ashfox" as atelier;', 'import "./studio.ashfox" as studio;'];
+  for (const order of [imports.join(' '), imports.reverse().join(' ')]) {
+    const pattern = 'architecture { floor_pattern = studio.lattice; }';
+    const loft = UPPER.split('staircase')[0]!.replace(
+      'arch = rustic; }',
+      'arch = studio; } ' + pattern,
+    );
+    const src = interiorSource('', loft)
+      .replace('arch = rustic;', 'arch = studio;')
+      .replace('import "./atelier.ashfox" as atelier;', order);
+    const floors = compileUser(src, studio).grid.interiors!.map(({ ir }) => {
+      const box = ir.boxes.find((b) => b.semantic_tag === 'floor_lattice')!;
+      return [box.to_16[0] - box.from_16[0], box.tile_id];
+    });
+    assert.deepEqual(floors, [
+      [14, 'oak_planks'],
+      [8, 'iron_flue'],
+    ]);
+  }
   const spare = compileFiles(named.replace('as atelier;', `as atelier; import "${RACK}" as x;`));
   assert.equal(spare.ok ? '' : spare.diagnostics[0]!.code, 'structure.unused-import');
 };
@@ -291,7 +319,9 @@ const WIDE = `prefab vent { ${FLUE.replace('on = hall;', 'from = (1b, 5b, 1b); t
 
 /** Interior item, added operations, the fault they raise and the operation it blames. */
 const LOADS: readonly (readonly [string, string, string?, string?])[] = [
-  ['architecture { wainscot = ledge; }', '', 'structure.invalid-profile'],
+  ['architecture { floor_pattern = lattice; }', '', 'structure.invalid-profile'],
+  ['architecture { floor_pattern = atelier.Atelier; }', '', 'structure.invalid-profile'],
+  ['architecture { wainscot = atelier.ledge; }', '', 'structure.invalid-profile'],
   ['architecture { wainscot = atelier.paneled; }', '', 'structure.invalid-profile'],
   ['architecture { wainscot = absent.paneled; }', '', 'structure.invalid-profile'],
   ['', `${column} ${arm('floor')}`],

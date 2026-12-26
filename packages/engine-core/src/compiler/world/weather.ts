@@ -20,12 +20,10 @@ export const orderedRecords = <R extends { file: string; id: string }>(
   rows: readonly R[],
   standard: string,
 ) => {
-  const position = (row: R) => scope.module(row.file)!.spans.get(row.id)!.start.offset;
-  return [...rows].sort((a, b) =>
-    a.file === b.file
-      ? position(a) - position(b)
-      : Number(b.file === standard) - Number(a.file === standard),
-  );
+  const spans = scope.module(standard)!.spans;
+  return rows
+    .filter((row) => row.file === standard)
+    .sort((a, b) => spans.get(a.id)!.start.offset - spans.get(b.id)!.start.offset);
 };
 const response = (scope: RecordScope, row: RecordEntry<'weather_preset'>, effects: Effects) => {
   const { file, value: v, id } = row;
@@ -53,7 +51,10 @@ const response = (scope: RecordScope, row: RecordEntry<'weather_preset'>, effect
       name,
     );
   };
-  const climates = scope.records.all('climate_profile').map((r) => r.value.label);
+  const climates = scope.records
+    .all('climate_profile')
+    .filter((r) => r.file === file)
+    .map((r) => r.value.label);
   const profile = {
     preset: v.label,
     climates: v.climates.map(

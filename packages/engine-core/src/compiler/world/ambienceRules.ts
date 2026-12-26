@@ -20,13 +20,18 @@ export const bindAmbienceRules = (scope: RecordScope, standard: string, extra?: 
   if (extra && extra.file !== standard) lists.push(extra);
   for (const list of lists)
     for (const ref of list.value.rules) {
-      const rule = scope.records.get('ambience_rule', { file: list.file, id: ref });
-      const { id } = scope.records.get('ambience_preset', {
+      const rule = scope.records.get('ambience_rule', {
+        file: list.file,
+        id: ref,
+        span: list.span,
+      });
+      const preset = scope.records.get('ambience_preset', {
         file: rule.file,
         id: rule.value.preset,
+        span: rule.span,
       });
       for (const key of targets(scope, rule.value.when.weather))
-        weatherRules[key] = presetLabel(id);
+        weatherRules[key] = presetLabel(scope.records.binding(preset));
     }
   return weatherRules;
 };

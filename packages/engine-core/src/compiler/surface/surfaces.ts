@@ -135,6 +135,20 @@ const validateProceduralRecipe = (record: RecordEntry<'surface_texture'>): void 
   }
 };
 
+/** A block face can name a design or a tile published by a surface. */
+export const surfaceBinding = (
+  records: RecordRegistry,
+  owner: RecordEntry<'block' | 'surface'>,
+  id: string,
+) => {
+  const ref = { file: owner.file, span: owner.span, id };
+  const surface = records.find('surface', ref);
+  if (surface) return records.binding(surface);
+  if (!id.includes('.') && records.all('surface').some((row) => row.value.tiles.includes(id)))
+    return id;
+  return records.binding(records.get('surface', ref));
+};
+
 export const resolveSurfaces = (
   records: RecordRegistry,
   pbrAssets?: ReadonlyMap<string, WorkspacePbrAsset>,
@@ -148,19 +162,9 @@ export const resolveSurfaces = (
       validateProceduralRecipe(rec);
     }
   }
-  const leaves = new Set<string>();
-  const textures = new Map(records.all('surface_texture').map((r) => [r.id, r.file]));
   for (const record of records.all('leaf_cluster')) {
     const { file, id, value } = record;
     assertTexelGrid(record);
-    if (textures.has(id))
-      throw new SourceFailureError([
-        {
-          file,
-          code: 'surface.duplicate',
-          message: 'Ambiguous texture ' + id + ' in ' + file + ' and ' + textures.get(id),
-        },
-      ]);
     if (value.ramp.length < 2)
       throw new SourceFailureError([
         {
@@ -177,17 +181,27 @@ export const resolveSurfaces = (
           message: id + ' accent ' + value.accent + ' requires at least two accent_ramp colours.',
         },
       ]);
-    leaves.add(id);
   }
   const surfaces = records.all('surface').map((record) => {
     const id = record.value.texture;
-    const schema = leaves.has(id.slice(id.indexOf('.') + 1)) ? 'leaf_cluster' : 'surface_texture';
-    const recipe = records.get(schema, { file: record.file, id });
+    const ref = { file: record.file, id, span: record.span };
+    const recipe = records.get(['leaf_cluster', 'surface_texture'], ref);
     const pbrMaps =
       recipe.schema === 'surface_texture'
         ? resolvedMapsByTex.get(`${recipe.file}#${recipe.id}`)
         : undefined;
-    const resolved: WorldSurface = pbrMaps ? { ...record, recipe, pbrMaps } : { ...record, recipe };
+    const { side, border } = record.value;
+    const resolved: WorldSurface = {
+      ...record,
+      id: records.binding(record),
+      value: {
+        ...record.value,
+        ...(side && { side: surfaceBinding(records, record, side) }),
+        ...(border && { border: surfaceBinding(records, record, border) }),
+      },
+      recipe,
+      ...(pbrMaps && { pbrMaps }),
+    };
     resolveSurfaceDescriptor(resolved);
     return resolved;
   });

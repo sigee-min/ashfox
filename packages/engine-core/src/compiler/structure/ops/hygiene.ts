@@ -1,12 +1,17 @@
 import type { StructureOp, ResolvedStructureUnit } from '../../../project/structure/contract';
 import { markPaletteReference, type EvalState } from './evalState';
 import { previewCameraAliases } from '../../../project/directory/previewDecl';
+import { BLOCK_FACE_FIELDS } from '../tiles';
 import { failEval } from '../spatial';
 
 // --- Static hygiene & prefab resolution ---
 
 const addDefined = (keys: Set<string>, items: readonly (string | undefined)[]): void => {
   for (const item of items) if (item) keys.add(item);
+};
+
+const markAliases = (imports: Set<string>, ...refs: (string | undefined)[]) => {
+  for (const ref of refs) if (ref?.includes('.')) imports.add(ref.split('.')[0]!);
 };
 
 const collectFacadeRefs = (op: Extract<StructureOp, { op: 'facade' }>, keys: Set<string>): void => {
@@ -57,6 +62,7 @@ const collectSimpleOpRefs = (
   } else if (op.op === 'roof') {
     collectRoofRefs(op, keys);
   } else if (op.op === 'room') {
+    markAliases(imports, op.interior?.dna?.mood);
     if (op.program) imports.add(op.program.split('.')[0]!);
     addDefined(keys, [op.plinth, op.floor, op.wall, op.frame, op.ceiling]);
   } else if (op.op === 'staircase') addDefined(keys, [op.stair, op.landing, op.rail]);
@@ -108,9 +114,21 @@ const checkUnitHygiene = (
     ...(unit.hookAliases ?? []),
   ]);
   for (const record of Object.values(unit.records ?? {})) {
+    if (record.schema === 'structure_style') {
+      const { mood, floor_pattern, baseboard, wainscot, molding, ceiling, truss } = record.value;
+      markAliases(imports, mood, floor_pattern, baseboard, wainscot, molding, ceiling, truss);
+    }
     if (record.schema === 'asset_ref') imports.add(record.value.source);
-    if (record.schema === 'surface' && record.value.texture.includes('.'))
-      imports.add(record.value.texture.split('.')[0]!);
+    if (record.schema === 'surface') {
+      const { texture, side, border } = record.value;
+      markAliases(imports, texture, side, border);
+    }
+    if (record.schema === 'block') {
+      const { value } = record;
+      markAliases(imports, value.surface, ...BLOCK_FACE_FIELDS.map((key) => value[key]));
+      for (const box of [...value.boxes, ...value.alternate_boxes])
+        markAliases(imports, box.surface);
+    }
   }
   if (unit.look?.preset.kind === 'design') imports.add(unit.look.preset.alias);
   const badImport = unit.imports.find((imp) => !imports.has(imp.alias));

@@ -296,7 +296,7 @@ export const generateInteriorSunShafts = (
   config?: Partial<InteriorSunShaftConfig>,
 ): readonly InteriorSunShaftQuad[] => {
   const { mood } = room.style_dna;
-  const { sun_dir, intensity, shaft_length_b } = catalog.mood(mood, room.room_id);
+  const { sun_dir, intensity, shaft_length_b } = catalog.mood(mood);
   const cfg = { sun_dir, intensity, shaft_length_b, mood, ...config };
   const effectiveSun = config?.sun_dir ? normalize(config.sun_dir) : defaultSunForRoom(room, cfg);
   const quads: InteriorSunShaftQuad[] = [];
