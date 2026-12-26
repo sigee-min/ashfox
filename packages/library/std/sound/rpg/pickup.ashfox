@@ -59,8 +59,8 @@ module pickup {
   }
 
   export seq item_pickup {
-    start = 0ms;
-    step pop { voice = item_pop; at = 0ms; duration = 220ms; vary_pitch = -40cents..40cents; }
+    step clasp { voice = coin_jingle; at = 0ms; duration = 145ms; gain = 0.39; pitch = -870cents; vary_pitch = -85cents..85cents; vary_gain = 90%..110%; }
+    step lift { voice = item_pop; at = 26ms; duration = 210ms; gain = 0.42; pitch = -350cents; vary_timing = -12ms..0ms; vary_pitch = -85cents..85cents; vary_gain = 90%..110%; }
   }
 
   export seq potion_drink {

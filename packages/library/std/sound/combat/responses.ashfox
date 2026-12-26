@@ -1,0 +1,248 @@
+ashfox 1
+module responses {
+  export response still { sounds = silent; }
+
+  layer blade_light { sound = "sfx.blade"; category = Impact; gain = 0.07; pitch = 180cents; concurrency = 4; }
+  layer blade_normal { sound = "sfx.blade"; category = Impact; gain = 0.095; pitch = 0cents; concurrency = 4; }
+  layer blade_heavy { sound = "sfx.blade"; category = Impact; gain = 0.105; pitch = -160cents; concurrency = 4; }
+
+  layer blunt_light { sound = "sfx.blunt"; category = Impact; gain = 0.07; pitch = 180cents; concurrency = 4; }
+  layer blunt_normal { sound = "sfx.blunt"; category = Impact; gain = 0.095; pitch = 0cents; concurrency = 4; }
+  layer blunt_heavy { sound = "sfx.blunt"; category = Impact; gain = 0.105; pitch = -160cents; concurrency = 4; }
+
+  layer arrow_light { sound = "sfx.arrow"; category = Impact; gain = 0.07; pitch = 180cents; concurrency = 4; }
+  layer arrow_normal { sound = "sfx.arrow"; category = Impact; gain = 0.095; pitch = 0cents; concurrency = 4; }
+  layer arrow_heavy { sound = "sfx.arrow"; category = Impact; gain = 0.105; pitch = -160cents; concurrency = 4; }
+
+  layer fist_light { sound = "sfx.fist"; category = Impact; gain = 0.07; pitch = 180cents; concurrency = 4; }
+  layer fist_normal { sound = "sfx.fist"; category = Impact; gain = 0.095; pitch = 0cents; concurrency = 4; }
+  layer fist_heavy { sound = "sfx.fist"; category = Impact; gain = 0.105; pitch = -160cents; concurrency = 4; }
+
+  layer shield_light { sound = "sfx.shield"; category = Impact; gain = 0.07; pitch = 180cents; concurrency = 4; }
+  layer shield_normal { sound = "sfx.shield"; category = Impact; gain = 0.095; pitch = 0cents; concurrency = 4; }
+  layer shield_heavy { sound = "sfx.shield"; category = Impact; gain = 0.105; pitch = -160cents; concurrency = 4; }
+
+  layer footstep_light { sound = "sfx.footstep"; category = Foley; gain = 0.07; pitch = 180cents; concurrency = 4; }
+  layer footstep_normal { sound = "sfx.footstep"; category = Foley; gain = 0.095; pitch = 0cents; concurrency = 4; }
+  layer footstep_heavy { sound = "sfx.footstep"; category = Foley; gain = 0.105; pitch = -160cents; concurrency = 4; }
+
+  layer fall_light { sound = "sfx.fall"; category = Foley; gain = 0.07; pitch = 180cents; concurrency = 4; }
+  layer fall_normal { sound = "sfx.fall"; category = Foley; gain = 0.095; pitch = 0cents; concurrency = 4; }
+  layer fall_heavy { sound = "sfx.fall"; category = Foley; gain = 0.105; pitch = -160cents; concurrency = 4; }
+
+  layer equipment_light { sound = "sfx.equipment"; category = Foley; gain = 0.07; pitch = 180cents; concurrency = 4; }
+  layer equipment_normal { sound = "sfx.equipment"; category = Foley; gain = 0.095; pitch = 0cents; concurrency = 4; }
+  layer equipment_heavy { sound = "sfx.equipment"; category = Foley; gain = 0.105; pitch = -160cents; concurrency = 4; }
+
+  layer pickup_light { sound = "sfx.pickup"; category = Foley; gain = 0.07; pitch = 180cents; concurrency = 4; }
+  layer pickup_normal { sound = "sfx.pickup"; category = Foley; gain = 0.095; pitch = 0cents; concurrency = 4; }
+  layer pickup_heavy { sound = "sfx.pickup"; category = Foley; gain = 0.105; pitch = -160cents; concurrency = 4; }
+
+  layer stone_light { sound = "sfx.stone"; category = Impact; gain = 0.06; pitch = 435cents; concurrency = 4; }
+  layer stone_normal { sound = "sfx.stone"; category = Impact; gain = 0.12; pitch = 0cents; concurrency = 4; }
+  layer stone_heavy { sound = "sfx.stone"; category = Impact; gain = 0.175; pitch = -475cents; concurrency = 4; }
+
+  layer wood_light { sound = "sfx.wood"; category = Impact; gain = 0.06; pitch = 435cents; concurrency = 4; }
+  layer wood_normal { sound = "sfx.wood"; category = Impact; gain = 0.12; pitch = 0cents; concurrency = 4; }
+  layer wood_heavy { sound = "sfx.wood"; category = Impact; gain = 0.175; pitch = -475cents; concurrency = 4; }
+
+  layer plate_light { sound = "sfx.plate"; category = Impact; gain = 0.06; pitch = 435cents; concurrency = 4; }
+  layer plate_normal { sound = "sfx.plate"; category = Impact; gain = 0.12; pitch = 0cents; concurrency = 4; }
+  layer plate_heavy { sound = "sfx.plate"; category = Impact; gain = 0.175; pitch = -475cents; concurrency = 4; }
+
+  layer leather_light { sound = "sfx.leather"; category = Impact; gain = 0.06; pitch = 435cents; concurrency = 4; }
+  layer leather_normal { sound = "sfx.leather"; category = Impact; gain = 0.12; pitch = 0cents; concurrency = 4; }
+  layer leather_heavy { sound = "sfx.leather"; category = Impact; gain = 0.175; pitch = -475cents; concurrency = 4; }
+
+  layer flesh_light { sound = "sfx.flesh"; category = Impact; gain = 0.06; pitch = 435cents; concurrency = 4; }
+  layer flesh_normal { sound = "sfx.flesh"; category = Impact; gain = 0.12; pitch = 0cents; concurrency = 4; }
+  layer flesh_heavy { sound = "sfx.flesh"; category = Impact; gain = 0.175; pitch = -475cents; concurrency = 4; }
+
+  layer earth_light { sound = "sfx.earth"; category = Impact; gain = 0.06; pitch = 435cents; concurrency = 4; }
+  layer earth_normal { sound = "sfx.earth"; category = Impact; gain = 0.12; pitch = 0cents; concurrency = 4; }
+  layer earth_heavy { sound = "sfx.earth"; category = Impact; gain = 0.175; pitch = -475cents; concurrency = 4; }
+
+  export response blade_stone_l { sounds = [blade_light, stone_light]; }
+  export response blade_stone_m { sounds = [blade_normal, stone_normal]; }
+  export response blade_stone_h { sounds = [blade_heavy, stone_heavy]; }
+
+  export response blade_wood_l { sounds = [blade_light, wood_light]; }
+  export response blade_wood_m { sounds = [blade_normal, wood_normal]; }
+  export response blade_wood_h { sounds = [blade_heavy, wood_heavy]; }
+
+  export response blade_plate_l { sounds = [blade_light, plate_light]; }
+  export response blade_plate_m { sounds = [blade_normal, plate_normal]; }
+  export response blade_plate_h { sounds = [blade_heavy, plate_heavy]; }
+
+  export response blade_leather_l { sounds = [blade_light, leather_light]; }
+  export response blade_leather_m { sounds = [blade_normal, leather_normal]; }
+  export response blade_leather_h { sounds = [blade_heavy, leather_heavy]; }
+
+  export response blade_flesh_l { sounds = [blade_light, flesh_light]; }
+  export response blade_flesh_m { sounds = [blade_normal, flesh_normal]; }
+  export response blade_flesh_h { sounds = [blade_heavy, flesh_heavy]; }
+
+  export response blade_earth_l { sounds = [blade_light, earth_light]; }
+  export response blade_earth_m { sounds = [blade_normal, earth_normal]; }
+  export response blade_earth_h { sounds = [blade_heavy, earth_heavy]; }
+
+  export response blunt_stone_l { sounds = [blunt_light, stone_light]; }
+  export response blunt_stone_m { sounds = [blunt_normal, stone_normal]; }
+  export response blunt_stone_h { sounds = [blunt_heavy, stone_heavy]; }
+
+  export response blunt_wood_l { sounds = [blunt_light, wood_light]; }
+  export response blunt_wood_m { sounds = [blunt_normal, wood_normal]; }
+  export response blunt_wood_h { sounds = [blunt_heavy, wood_heavy]; }
+
+  export response blunt_plate_l { sounds = [blunt_light, plate_light]; }
+  export response blunt_plate_m { sounds = [blunt_normal, plate_normal]; }
+  export response blunt_plate_h { sounds = [blunt_heavy, plate_heavy]; }
+
+  export response blunt_leather_l { sounds = [blunt_light, leather_light]; }
+  export response blunt_leather_m { sounds = [blunt_normal, leather_normal]; }
+  export response blunt_leather_h { sounds = [blunt_heavy, leather_heavy]; }
+
+  export response blunt_flesh_l { sounds = [blunt_light, flesh_light]; }
+  export response blunt_flesh_m { sounds = [blunt_normal, flesh_normal]; }
+  export response blunt_flesh_h { sounds = [blunt_heavy, flesh_heavy]; }
+
+  export response blunt_earth_l { sounds = [blunt_light, earth_light]; }
+  export response blunt_earth_m { sounds = [blunt_normal, earth_normal]; }
+  export response blunt_earth_h { sounds = [blunt_heavy, earth_heavy]; }
+
+  export response arrow_stone_l { sounds = [arrow_light, stone_light]; }
+  export response arrow_stone_m { sounds = [arrow_normal, stone_normal]; }
+  export response arrow_stone_h { sounds = [arrow_heavy, stone_heavy]; }
+
+  export response arrow_wood_l { sounds = [arrow_light, wood_light]; }
+  export response arrow_wood_m { sounds = [arrow_normal, wood_normal]; }
+  export response arrow_wood_h { sounds = [arrow_heavy, wood_heavy]; }
+
+  export response arrow_plate_l { sounds = [arrow_light, plate_light]; }
+  export response arrow_plate_m { sounds = [arrow_normal, plate_normal]; }
+  export response arrow_plate_h { sounds = [arrow_heavy, plate_heavy]; }
+
+  export response arrow_leather_l { sounds = [arrow_light, leather_light]; }
+  export response arrow_leather_m { sounds = [arrow_normal, leather_normal]; }
+  export response arrow_leather_h { sounds = [arrow_heavy, leather_heavy]; }
+
+  export response arrow_flesh_l { sounds = [arrow_light, flesh_light]; }
+  export response arrow_flesh_m { sounds = [arrow_normal, flesh_normal]; }
+  export response arrow_flesh_h { sounds = [arrow_heavy, flesh_heavy]; }
+
+  export response arrow_earth_l { sounds = [arrow_light, earth_light]; }
+  export response arrow_earth_m { sounds = [arrow_normal, earth_normal]; }
+  export response arrow_earth_h { sounds = [arrow_heavy, earth_heavy]; }
+
+  export response fist_stone_l { sounds = [fist_light, stone_light]; }
+  export response fist_stone_m { sounds = [fist_normal, stone_normal]; }
+  export response fist_stone_h { sounds = [fist_heavy, stone_heavy]; }
+
+  export response fist_wood_l { sounds = [fist_light, wood_light]; }
+  export response fist_wood_m { sounds = [fist_normal, wood_normal]; }
+  export response fist_wood_h { sounds = [fist_heavy, wood_heavy]; }
+
+  export response fist_plate_l { sounds = [fist_light, plate_light]; }
+  export response fist_plate_m { sounds = [fist_normal, plate_normal]; }
+  export response fist_plate_h { sounds = [fist_heavy, plate_heavy]; }
+
+  export response fist_leather_l { sounds = [fist_light, leather_light]; }
+  export response fist_leather_m { sounds = [fist_normal, leather_normal]; }
+  export response fist_leather_h { sounds = [fist_heavy, leather_heavy]; }
+
+  export response fist_flesh_l { sounds = [fist_light, flesh_light]; }
+  export response fist_flesh_m { sounds = [fist_normal, flesh_normal]; }
+  export response fist_flesh_h { sounds = [fist_heavy, flesh_heavy]; }
+
+  export response fist_earth_l { sounds = [fist_light, earth_light]; }
+  export response fist_earth_m { sounds = [fist_normal, earth_normal]; }
+  export response fist_earth_h { sounds = [fist_heavy, earth_heavy]; }
+
+  export response shield_stone_l { sounds = [shield_light, stone_light]; }
+  export response shield_stone_m { sounds = [shield_normal, stone_normal]; }
+  export response shield_stone_h { sounds = [shield_heavy, stone_heavy]; }
+
+  export response shield_wood_l { sounds = [shield_light, wood_light]; }
+  export response shield_wood_m { sounds = [shield_normal, wood_normal]; }
+  export response shield_wood_h { sounds = [shield_heavy, wood_heavy]; }
+
+  export response shield_plate_l { sounds = [shield_light, plate_light]; }
+  export response shield_plate_m { sounds = [shield_normal, plate_normal]; }
+  export response shield_plate_h { sounds = [shield_heavy, plate_heavy]; }
+
+  export response shield_leather_l { sounds = [shield_light, leather_light]; }
+  export response shield_leather_m { sounds = [shield_normal, leather_normal]; }
+  export response shield_leather_h { sounds = [shield_heavy, leather_heavy]; }
+
+  export response shield_flesh_l { sounds = [shield_light, flesh_light]; }
+  export response shield_flesh_m { sounds = [shield_normal, flesh_normal]; }
+  export response shield_flesh_h { sounds = [shield_heavy, flesh_heavy]; }
+
+  export response shield_earth_l { sounds = [shield_light, earth_light]; }
+  export response shield_earth_m { sounds = [shield_normal, earth_normal]; }
+  export response shield_earth_h { sounds = [shield_heavy, earth_heavy]; }
+
+  export response footstep_stone_l { sounds = [footstep_light, stone_light]; }
+  export response footstep_stone_m { sounds = [footstep_normal, stone_normal]; }
+  export response footstep_stone_h { sounds = [footstep_heavy, stone_heavy]; }
+
+  export response footstep_wood_l { sounds = [footstep_light, wood_light]; }
+  export response footstep_wood_m { sounds = [footstep_normal, wood_normal]; }
+  export response footstep_wood_h { sounds = [footstep_heavy, wood_heavy]; }
+
+  export response footstep_plate_l { sounds = [footstep_light, plate_light]; }
+  export response footstep_plate_m { sounds = [footstep_normal, plate_normal]; }
+  export response footstep_plate_h { sounds = [footstep_heavy, plate_heavy]; }
+
+  export response footstep_leather_l { sounds = [footstep_light, leather_light]; }
+  export response footstep_leather_m { sounds = [footstep_normal, leather_normal]; }
+  export response footstep_leather_h { sounds = [footstep_heavy, leather_heavy]; }
+
+  export response footstep_flesh_l { sounds = [footstep_light, flesh_light]; }
+  export response footstep_flesh_m { sounds = [footstep_normal, flesh_normal]; }
+  export response footstep_flesh_h { sounds = [footstep_heavy, flesh_heavy]; }
+
+  export response footstep_earth_l { sounds = [footstep_light, earth_light]; }
+  export response footstep_earth_m { sounds = [footstep_normal, earth_normal]; }
+  export response footstep_earth_h { sounds = [footstep_heavy, earth_heavy]; }
+
+  export response fall_stone_l { sounds = [fall_light, stone_light]; }
+  export response fall_stone_m { sounds = [fall_normal, stone_normal]; }
+  export response fall_stone_h { sounds = [fall_heavy, stone_heavy]; }
+
+  export response fall_wood_l { sounds = [fall_light, wood_light]; }
+  export response fall_wood_m { sounds = [fall_normal, wood_normal]; }
+  export response fall_wood_h { sounds = [fall_heavy, wood_heavy]; }
+
+  export response fall_plate_l { sounds = [fall_light, plate_light]; }
+  export response fall_plate_m { sounds = [fall_normal, plate_normal]; }
+  export response fall_plate_h { sounds = [fall_heavy, plate_heavy]; }
+
+  export response fall_leather_l { sounds = [fall_light, leather_light]; }
+  export response fall_leather_m { sounds = [fall_normal, leather_normal]; }
+  export response fall_leather_h { sounds = [fall_heavy, leather_heavy]; }
+
+  export response fall_flesh_l { sounds = [fall_light, flesh_light]; }
+  export response fall_flesh_m { sounds = [fall_normal, flesh_normal]; }
+  export response fall_flesh_h { sounds = [fall_heavy, flesh_heavy]; }
+
+  export response fall_earth_l { sounds = [fall_light, earth_light]; }
+  export response fall_earth_m { sounds = [fall_normal, earth_normal]; }
+  export response fall_earth_h { sounds = [fall_heavy, earth_heavy]; }
+
+  export response equipment_leather_l { sounds = [equipment_light, leather_light]; }
+  export response equipment_leather_m { sounds = [equipment_normal, leather_normal]; }
+  export response equipment_leather_h { sounds = [equipment_heavy, leather_heavy]; }
+
+  export response equipment_plate_l { sounds = [equipment_light, plate_light]; }
+  export response equipment_plate_m { sounds = [equipment_normal, plate_normal]; }
+  export response equipment_plate_h { sounds = [equipment_heavy, plate_heavy]; }
+
+  export response pickup_leather_l { sounds = [pickup_light, leather_light]; }
+  export response pickup_leather_m { sounds = [pickup_normal, leather_normal]; }
+  export response pickup_leather_h { sounds = [pickup_heavy, leather_heavy]; }
+
+  export response pickup_plate_l { sounds = [pickup_light, plate_light]; }
+  export response pickup_plate_m { sounds = [pickup_normal, plate_normal]; }
+  export response pickup_plate_h { sounds = [pickup_heavy, plate_heavy]; }
+}

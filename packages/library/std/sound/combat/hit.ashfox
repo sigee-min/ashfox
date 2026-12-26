@@ -51,8 +51,7 @@ module hit {
   }
 
   export seq shield_impact {
-    start = 0ms;
-    step hit { voice = impact_transient; at = 0ms; duration = 180ms; vary_gain = 92%..108%; }
-    step ring { voice = armor_clink; at = 0ms; duration = 320ms; vary_gain = 92%..108%; }
+    step rim { voice = armor_clink; at = 0ms; duration = 320ms; gain = 0.64; pitch = -550cents; vary_pitch = -85cents..85cents; vary_gain = 90%..110%; }
+    step rattle { voice = impact_transient; at = 17ms; duration = 220ms; gain = 0.45; pitch = -720cents; vary_timing = -8ms..0ms; vary_pitch = -85cents..85cents; vary_gain = 90%..110%; }
   }
 }

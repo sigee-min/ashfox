@@ -62,4 +62,9 @@ module blade {
     step string { voice = edge_ring; at = 0ms; duration = 260ms; vary_gain = 92%..108%; }
     step flight { voice = air_slice; at = 8ms; duration = 240ms; vary_gain = 92%..108%; }
   }
+
+  export seq blade_contact {
+    step edge { voice = edge_ring; at = 0ms; duration = 175ms; gain = 1; vary_pitch = -85cents..85cents; vary_gain = 90%..110%; }
+    step withdraw { voice = air_slice; at = 5ms; duration = 230ms; gain = 0.24; vary_timing = -2ms..0ms; vary_pitch = -85cents..85cents; vary_gain = 90%..110%; }
+  }
 }

@@ -1,0 +1,11 @@
+ashfox 1
+module stone {
+  import "std/sound/combat/resonance" as bed;
+  import "std/sound/foley/footstep" as foot;
+
+  export seq stone_response {
+    step slab { voice = bed.slab; at = 0ms; duration = 215ms; gain = 1; vary_pitch = -85cents..85cents; vary_gain = 90%..110%; }
+    step chip { voice = foot.stone_tap; at = 12ms; duration = 160ms; gain = 0.66; pitch = 790cents; vary_timing = -8ms..0ms; vary_pitch = -85cents..85cents; vary_gain = 90%..110%; }
+    step scatter { voice = foot.grit_scuff; at = 43ms; duration = 245ms; gain = 0.6; vary_timing = -24ms..0ms; vary_pitch = -85cents..85cents; vary_gain = 90%..110%; }
+  }
+}
