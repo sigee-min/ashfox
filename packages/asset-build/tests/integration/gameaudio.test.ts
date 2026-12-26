@@ -164,7 +164,7 @@ const main = async () => {
     { code: 'pack.collision' },
   );
   const raw =
-    '{"schemaVersion":2,"boneCount":1,"texelsPerBone":3,"width":3,"height":1,"fps":15,"format":"rgba16f","clips":{"idle":{"id":0,"startRow":0,"frameCount":1,"durationSeconds":1,"loop":"loop"}}}';
+    '{"schemaVersion":2,"boneCount":1,"texelsPerBone":3,"width":3,"height":1,"fps":15,"format":"rgba16f","clips":{"idle":{"id":0,"clipId":"i","startRow":0,"frameCount":1,"durationSeconds":1,"loop":"loop"}}}';
   const [b, p, e] = [new Uint8Array(24), { batBinPath: 'b', batJsonPath: 'j' }, [] as string[]];
   const j = Buffer.from(raw);
   const em = (_: string | undefined, t: string) => (e.push(t), t);
