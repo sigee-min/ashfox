@@ -257,8 +257,12 @@ impl RoomLighting {
             .sum();
         // The opening sees wall return. Sum subsequent diffuse returns.
         let rho = surfaces.reflectance();
-        (power * RoomSurfaces::WALL_REFLECTANCE + incoming / (PI * surfaces.area))
-            * (rho / (1. - rho))
+        let gain = rho / (1. - rho);
+        // The separate under-lamp peaks cannot all land on the same wall.
+        // Limit their combined return to diffuse white, preserving the lamp tint.
+        let peak = power.max_element() * gain * BASE_EXPOSURE_LINEAR_SCALE;
+        let lamps = power * (RoomSurfaces::WALL_REFLECTANCE / peak.max(1.));
+        (lamps + incoming / (PI * surfaces.area)) * gain
     }
 
     fn write(

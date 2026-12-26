@@ -83,8 +83,8 @@ registerTest(
           eq(sunlight, shellSize, 'sunlight keeps both complete halls');
           renderer.renderBufferDirect = direct;
           renderer.shadowMap.enabled = false;
-          // The gallery changes from cool daylight to warm lamplight, then back.
-          // The active lamps can raise both channels at night.
+          // Clear the rain so the cool daylight stays distinct from the warm lamps.
+          world.setWeather('clear');
           cam.position.set(mid.x, top, mid.z + 114); await world.streamAround(cam);
           const pane = glass.find(m => m.material.name.endsWith('_backing_gallery')) as THREE.InstancedMesh;
           // By day the gallery that looks to -x is the cool one; the view ends before the other hall.

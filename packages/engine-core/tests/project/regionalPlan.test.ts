@@ -47,7 +47,7 @@ const run = async (): Promise<void> => {
   assert.ok(hung.ok, hung.ok ? '' : hung.error.message);
   const things = tilesOf(hung.plan).flatMap((tile) => tile.objects);
   room(tilesOf(hung.plan));
-  const of = (rule: string, from = things) =>
+  const of = (rule: string, from: Readonly<typeof things> = things) =>
     from.filter(({ id }) => id.startsWith(`edge:${rule}:`));
   const [rails, ring] = [of('railing'), of('lamp_row')];
   const posts = rails.filter((thing) => thing.packId.endsWith('post'));
@@ -140,6 +140,35 @@ const run = async (): Promise<void> => {
   assert.ok(hangs!.length > 0 && mounted!.length > 0 && draped!.length === 0, 'the walls');
   // A wall rule keeps its clear of openings, walks and doors: without either more would hang here.
   assert.ok(mounted!.length <= 47, `${mounted!.length} mounted`);
+  // On the turned hall the station at -15,-9 is beside the porch. Only a loose spacing
+  // can reach the next clear face. The other three walls keep their original mounts.
+  const hall = inputOf(
+    1,
+    'place homes { in = core; use = k.hall; count = 1; front = main; }',
+    'k.dressed',
+  );
+  const [kit, ...rest] = hall.packs;
+  const rule = kit?.content.mounted;
+  assert.ok(kit && rule?.kind === 'edge');
+  const mounts = (far: number) => {
+    const mounted = { ...rule, density: undefined, spacing: [14, far] as const };
+    const packs = [{ ...kit, content: { ...kit.content, mounted } }, ...rest];
+    const result = regional.planRegionalWorld({ ...hall, packs });
+    assert.ok(result.ok);
+    const { ground, structures, objects } = result.plan.zones[0]!;
+    assert.equal(structures[0]!.rotation, 1);
+    const porch = ground.find(({ x, z }) => x === -15 && z === -8);
+    assert.equal(porch?.surface, 'walk');
+    assert.equal(porch.y, structures[0]!.origin.y);
+    const missed = result.plan.warnings.filter((w) => w.message.includes('"mounted"'));
+    assert.equal(missed.length, far === 14 ? 1 : 0);
+    if (missed.length) assert.match(missed[0]!.message, /leaves 1 .*first at -13,-9/);
+    return of('mounted', objects).map(({ origin: { x, z } }) => `${x},${z}`);
+  };
+  const otherWalls = ['-26,-9', '-20,-1', '-20,-15'];
+  assert.deepEqual(mounts(18), ['-14,-11', ...otherWalls]);
+  assert.deepEqual(mounts(14), otherWalls);
+  assert.deepEqual(mounts(18), ['-14,-11', ...otherWalls]);
   assert.match(shore.plan.warnings.map((w) => w.message).join(), /"draped" leaves \d+ of its/);
   for (const { id, origin, facing } of hangs!) {
     const [x, z] = [origin.x + facing.dx, origin.z + facing.dz];
