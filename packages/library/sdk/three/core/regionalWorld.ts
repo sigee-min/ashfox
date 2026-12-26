@@ -27,6 +27,7 @@ import { regionalFixtures, type RegionalFixtures } from './regionalFixtures';
 import { createRegionalInteriors } from './regionalInteriors';
 import { createRegionalPrograms } from './regionalPrograms';
 import { createRegionalQueries } from './regionalQuery';
+import { RegionalSpatial } from './spatial/regional';
 import { createRegionalBricks } from './regionalBricks';
 import { createRegionalShore } from './regionalShore';
 import { createRegionalSound } from './regionalSound';
@@ -174,6 +175,7 @@ class RegionalWorld {
   private readonly programs: ReturnType<typeof createRegionalPrograms>;
   private readonly draw: ReturnType<typeof createRegionalDraw>;
   private readonly stream: ReturnType<typeof createStream>;
+  private readonly spatial: RegionalSpatial;
   private readonly queries: ReturnType<typeof createRegionalQueries>;
   private readonly bricks: ReturnType<typeof createRegionalBricks>;
   private readonly actors: ReturnType<typeof createRegionalActors>;
@@ -346,6 +348,7 @@ class RegionalWorld {
       models: this.models,
       draw: this.draw,
     });
+    this.spatial = new RegionalSpatial(source, world.id, options.spatialBudget);
     this.queries = createRegionalQueries(header, (tx, tz) => {
       const key = regionalTileKey(0, tx, tz);
       // A tile beyond the bounds has no height: there is no ground to ask about.
@@ -895,6 +898,7 @@ class RegionalWorld {
 
   private frame(dt: number, camera: THREE.Camera | undefined, still: boolean): void {
     if (this.activeCamera) applyWorldLens(camera, this.activeCamera);
+    this.spatial.frame();
     this.frameDelta = still ? 0 : dt;
     if (camera) this.lookFrom(camera);
     this.retarget(REACH[this.quality]);
@@ -1151,6 +1155,7 @@ class RegionalWorld {
     this.releasePost();
     this.producers?.dispose();
     this.producers = undefined;
+    this.spatial.dispose();
     this.stream.dispose();
     this.listeners.clear();
     this.shelters.dispose();
@@ -1193,6 +1198,7 @@ class RegionalWorld {
     };
     return {
       id: world.id,
+      spatial: this.spatial,
       world,
       root,
       get activeTimeStage() {

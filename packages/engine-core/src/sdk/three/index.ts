@@ -63,6 +63,7 @@ const THREE_SPEC_MODULES: readonly string[] = [
   'ux/session.ts',
   'regionalIndex.ts',
   'regionalMovement.ts',
+  'spatial.ts',
 ];
 
 /** Layer 2 adapter contract and shared parsers every revision bridge builds on. */
@@ -162,6 +163,11 @@ const THREE_CORE_MODULES: readonly string[] = [
   'regionalBricks.ts',
   'regionalShore.ts',
   'regionalSound.ts',
+  'spatial/contact.ts',
+  'spatial/hull.ts',
+  'spatial/tree.ts',
+  'spatial/world.ts',
+  'spatial/regional.ts',
   'regionalWorld.ts',
   'runtime.ts',
 ];

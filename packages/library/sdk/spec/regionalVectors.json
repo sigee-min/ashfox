@@ -21,7 +21,8 @@
       {"name": "self", "query": {"origin": [0.5, 0.5, 0.5], "path": {"kind": "overlap"}, "probe": {"kind": "point"}, "limit": 4, "exclude": "e"}, "status": "miss"},
       {"name": "unit", "query": {"origin": [-1, 0.5, 0.5], "path": {"kind": "cast", "direction": [2, 0, 0], "travel": 2}, "probe": {"kind": "point"}, "limit": 4}, "status": "invalid"},
       {"name": "zero", "query": {"origin": [0.5, 0.5, 0.5], "path": {"kind": "cast", "direction": [1, 0, 0], "travel": 0}, "probe": {"kind": "point"}, "layers": ["terrain"], "limit": 4}, "status": "hit", "distance": 0},
-      {"name": "box", "query": {"origin": [-1, 0.5, 0.5], "path": {"kind": "cast", "direction": [1, 0, 0], "travel": 2}, "probe": {"kind": "box", "half": [0.125, 0.25, 0.25]}, "layers": ["terrain"], "limit": 4}, "status": "hit", "distance": 0.875}
+      {"name": "box", "query": {"origin": [-1, 0.5, 0.5], "path": {"kind": "cast", "direction": [1, 0, 0], "travel": 2}, "probe": {"kind": "box", "half": [0.125, 0.25, 0.25]}, "layers": ["terrain"], "limit": 4}, "status": "hit", "distance": 0.875},
+      {"name": "rounded ceiling touch", "query": {"origin": [2.03125, 0.6375, 0.5], "path": {"kind": "ground", "travel": 0.2}, "probe": {"kind": "box", "half": [0.3, 0.3, 0.3]}, "layers": ["structure"], "limit": 4}, "status": "miss"}
     ]
   },
   "selection": {
