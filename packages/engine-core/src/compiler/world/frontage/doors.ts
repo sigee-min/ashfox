@@ -12,6 +12,7 @@ import {
   type HeldWalks,
   type ReservationEntry,
 } from '../access';
+import { groundBlock } from '../access/obstacles';
 import { gridIndex, inGrid } from './grid';
 import type {
   Bounds2,
@@ -74,7 +75,7 @@ type Walks =
       /** Every cell the walks and their stoops cover. */
       readonly cells: readonly Cell2[];
     }
-  | { readonly ok: false; readonly block: DoorBlock };
+  | { readonly ok: false; readonly block?: DoorBlock };
 
 const requestOf = (owner: string, door: PlacedDoor): AccessRequest => ({
   placement: { origin: { x: 0, y: 0, z: 0 }, rotation: 0 },
@@ -175,6 +176,7 @@ export const walkDoors = (
   doors: readonly PlacedDoor[],
   front: readonly PublicCell[],
   footprint: Bounds2,
+  needBlock: boolean,
 ): Walks => {
   const { grid, heights, walkWidth, maxCutFill } = site;
   const goals = new Set(front.map((c) => gridIndex(grid, c.x, c.z)));
@@ -186,6 +188,14 @@ export const walkDoors = (
     if (!goals.has(i) && site.taken(i)) return null;
     return { groundY: heights[i]!, waterY: grid.water[i] ? grid.waterLevelTicks[i]! : null };
   };
+  // Every door needs its first stoop cell. Once the first diagnostic for this shape
+  // is known, an impossible stoop rules the lot out without routing the other doors.
+  if (!needBlock) {
+    for (const { threshold: t, outward } of doors) {
+      const cell = sample(t.x + outward.dx, t.z + outward.dz);
+      if (!cell || groundBlock(cell, t.y, false, maxCutFill)) return { ok: false };
+    }
+  }
   const around = {
     minX: own.minX - walkWidth,
     minZ: own.minZ - walkWidth,

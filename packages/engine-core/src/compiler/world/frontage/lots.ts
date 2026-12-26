@@ -379,7 +379,11 @@ const walkLot = (
   const doors = placedDoors(req.footprint, seat.rotation, fpB, padTick);
   if (doors.length === 0) return undefined;
   const site = { ...ctx.walks, maxCutFill: Math.max(ctx.walks.maxCutFill, req.footprint.plinth) };
-  return walkDoors(site, req.sourceId, doors, front, fpB);
+  const shape = shapeKey(req);
+  const needBlock = !ctx.doorLog.blocked.has(shape);
+  const walks = walkDoors(site, req.sourceId, doors, front, fpB, needBlock);
+  if (needBlock && !walks.ok && walks.block) ctx.doorLog.blocked.set(shape, walks.block);
+  return walks;
 };
 
 /**
@@ -496,8 +500,6 @@ const buildBase = (
   if (!bent && !straight(front, slot.dir)) return { ok: false, r: R_BANK, waits: true };
   const walks = walkLot(ctx, req, seat, front, fpB, padTick);
   if (walks && !walks.ok) {
-    const shape = shapeKey(req);
-    if (!ctx.doorLog.blocked.has(shape)) ctx.doorLog.blocked.set(shape, walks.block);
     return { ok: false, r: R_DOOR };
   }
   const bounds = lotBounds(ctx, fpB, walks?.cells ?? []);

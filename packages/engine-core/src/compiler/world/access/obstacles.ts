@@ -11,6 +11,7 @@ import {
   type AccessBlocker,
   type AccessReservation,
   type AccessTerrain,
+  type AccessTerrainCell,
   type AccessVolume,
   type CardinalDir,
   type CellBounds,
@@ -201,6 +202,16 @@ export const checkStanding = (
     : null;
 };
 
+export const groundBlock = (
+  { groundY, waterY }: AccessTerrainCell,
+  y: number,
+  isGoal: boolean,
+  maxSupportTicks: number,
+): 'water-blocked' | 'cliff-blocked' | null => {
+  if (waterY !== null && (y <= waterY || (!isGoal && groundY <= waterY))) return 'water-blocked';
+  return !isGoal && Math.abs(y - groundY) > maxSupportTicks ? 'cliff-blocked' : null;
+};
+
 export const checkWalkCell = (
   index: BatchIndex,
   x: number,
@@ -214,12 +225,8 @@ export const checkWalkCell = (
   }
   const s = index.terrain.sample(x, z);
   if (!s) return { x, z, y, reason: 'bounds-blocked' };
-  if (s.waterY !== null && (isGoal ? y <= s.waterY : s.groundY <= s.waterY || y <= s.waterY)) {
-    return { x, z, y, reason: 'water-blocked' };
-  }
-  if (!isGoal && Math.abs(y - s.groundY) > index.maxSupportTicks) {
-    return { x, z, y, reason: 'cliff-blocked' };
-  }
+  const reason = groundBlock(s, y, isGoal, index.maxSupportTicks);
+  if (reason) return { x, z, y, reason };
   const under = y > s.groundY ? findSpan(index, colIndex(index, x, z), s.groundY, y) : null;
   return under
     ? { x, z, y, reason: 'headroom-blocked', sourceId: under.id }
