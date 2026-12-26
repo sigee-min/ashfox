@@ -79,7 +79,11 @@ const partsOf = (archetypes: Archetypes, archetype: number): Map<number, number>
 };
 
 /** What is near: a held room is kept a little past the reach that loads one. */
-const createReach = (header: RegionalHeader, rooms: ReadonlySet<string>) => {
+const createReach = (
+  header: RegionalHeader,
+  rooms: ReadonlySet<string>,
+  reports: ReturnType<typeof createReports>,
+) => {
   const { blockMeters: bm } = header;
   const archetypes = header.archetypes;
   const box = new THREE.Box3();
@@ -94,12 +98,13 @@ const createReach = (header: RegionalHeader, rooms: ReadonlySet<string>) => {
       .applyMatrix4(regionalPlacementMatrix(header, archetype, at, matrix))
       .distanceToPoint(eye);
   };
-  return (ground: RegionalShown, eye: THREE.Vector3): Near[] => {
+  return (ground: RegionalShown, eye: THREE.Vector3, events: AshfoxTileEvent[]): Near[] => {
     const near: Near[] = [];
     for (const { tile, placements } of ground) {
       for (const at of placements) {
         const inside = archetypes[at.archetype]!.interior;
-        if (!inside || (!inside.rooms.length && !inside.shell && !inside.props.length)) continue;
+        if (!inside || !reports.available(at, tile, events)) continue;
+        if (!inside.rooms.length && !inside.shell && !inside.props.length) continue;
         const away = awayFrom(at, eye);
         const past = rooms.has(at.id) ? REGIONAL_INTERIOR_HYSTERESIS_METERS : 0;
         if (away <= REGIONAL_INTERIOR_LOAD_METERS + past) near.push({ at, tile, away });
@@ -170,19 +175,34 @@ const createHeldModels = ({ stream, models, draw }: RegionalInteriorsDeps) => {
   };
 };
 
-/** Tells what keeps a room from being had, once while it stays within reach. */
-const createReports = () => {
-  const issues = new Map<string, { reason: string; retry: boolean }>();
+/** Room failures last for a visit. A failed exterior lasts for its model load attempt. */
+const createReports = ({ models }: RegionalInteriorsDeps) => {
+  const issues = new Map<string, { reason: string; retry: boolean; exterior?: number }>();
+  const tell = (
+    { at, tile }: Pick<Near, 'at' | 'tile'>,
+    why: string,
+    events: AshfoxTileEvent[],
+    retry = false,
+    exterior?: number,
+  ) => {
+    const reason = `${exterior === undefined ? 'interior' : 'exterior'} of ${at.id}: ${why}`;
+    if (issues.get(at.id)?.reason === reason) return;
+    issues.set(at.id, { reason, retry, exterior });
+    events.push({ type: 'failed', tile, reason });
+  };
   return {
     issues,
-    tell({ at, tile }: Near, why: string, events: AshfoxTileEvent[], retry = false): void {
-      const reason = `interior of ${at.id}: ${why}`;
-      if (issues.get(at.id)?.reason === reason) return;
-      issues.set(at.id, { reason, retry });
-      events.push({ type: 'failed', tile, reason });
+    tell,
+    available(at: RegionalPlacement, tile: RegionalTileRecord, events: AshfoxTileEvent[]) {
+      const why = models.errors.get(at.archetype);
+      if (typeof why === 'string') tell({ at, tile }, why, events, false, at.archetype);
+      return why === undefined && models.models.has(at.archetype);
     },
     keep(within: ReadonlySet<string>): void {
-      for (const id of issues.keys()) if (!within.has(id)) issues.delete(id);
+      for (const [id, { exterior }] of issues) {
+        if (exterior === undefined ? !within.has(id) : !models.errors.has(exterior))
+          issues.delete(id);
+      }
     },
   };
 };
@@ -270,9 +290,9 @@ const createRoomPlan = (
 export const createRegionalInteriors = (header: RegionalHeader, deps: RegionalInteriorsDeps) => {
   /** Placements whose interior is held, by id. */
   const rooms = new Set<string>();
-  const nearOf = createReach(header, rooms);
+  const reports = createReports(deps);
+  const nearOf = createReach(header, rooms, reports);
   const held = createHeldModels(deps);
-  const reports = createReports();
   const stand = createStanding(header, deps);
 
   const { select, parts } = createRoomPlan(header, deps, reports);
@@ -280,7 +300,7 @@ export const createRegionalInteriors = (header: RegionalHeader, deps: RegionalIn
   return {
     /** Follows the eye, in the frame of the world root; failures join `events`. */
     update(ground: RegionalShown, eye: THREE.Vector3, events: AshfoxTileEvent[], bind?: BindRooms) {
-      const near = nearOf(ground, eye);
+      const near = nearOf(ground, eye, events);
       reports.keep(new Set(near.map(({ at }) => at.id)));
       const { selected, needed } = select(near, events);
       const ready = selected.filter(({ at }) =>

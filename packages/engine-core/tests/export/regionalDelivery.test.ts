@@ -579,15 +579,18 @@ const furnishing = async ({ header, tiles, budget }: typeof vectors.residency) =
     release: () => undefined,
   };
   let opacity: ReadonlyMap<string, number> = new Map();
-  const run = async (lost?: number, pair?: 'shared' | 'swap' | 'empty') => {
+  const run = async (lost?: number, pair?: 'shared' | 'swap' | 'empty' | 'neighbours') => {
     const swap = pair === 'swap';
     const drops: number[] = [];
     const stream = createRegionalStream(
       index as unknown as spec.RegionalIndex,
       host,
-      swap ? { ...budget, residentBytes: budget.residentBytes * 2 } : budget,
+      swap || pair === 'neighbours'
+        ? { ...budget, residentBytes: budget.residentBytes * 2 }
+        : budget,
     );
-    const present = new Map<number, never>();
+    const present = new Map([0, 2, 3, 4].map((key) => [key, null as never] as const));
+    const requests: number[] = [];
     const errors = new Map<number, string>();
     let spots: ReadonlyMap<number, readonly { elements: number[] }[]> = new Map();
     let standing: readonly string[] = [];
@@ -605,6 +608,7 @@ const furnishing = async ({ header, tiles, budget }: typeof vectors.residency) =
         models: present,
         errors,
         loadInside: async (key) => {
+          requests.push(key);
           await Promise.resolve();
           if (key === lost) errors.set(key, 'lost');
           else present.set(key, null as never);
@@ -630,6 +634,7 @@ const furnishing = async ({ header, tiles, budget }: typeof vectors.residency) =
         ...placements[0]!,
         id: 'second',
         ...(swap && { x: 150, archetype: 2 }),
+        ...(pair === 'neighbours' && { archetype: 2 }),
       });
     const ground = [{ tile: tiles[0] as unknown as spec.RegionalTileRecord, placements }];
     const eye = (x: number) => ({ x, y: 0, z: 0 }) as Parameters<typeof interiors.update>[1];
@@ -643,9 +648,57 @@ const furnishing = async ({ header, tiles, budget }: typeof vectors.residency) =
       return [...spots.keys()].sort();
     };
     const standingNow = () => standing;
-    return { drops, stream, see, events, standingNow, spot: () => spots.get(1)![0]!.elements };
+    return {
+      requests,
+      present,
+      errors,
+      drops,
+      stream,
+      see,
+      events,
+      standingNow,
+      spot: () => spots.get(1)![0]!.elements,
+    };
   };
 
+  const outside = await run(undefined, 'neighbours');
+  outside.present.delete(0);
+  outside.errors.set(0, 'unavailable');
+  for (const x of [0, 0, 0, 100, 0, 0]) {
+    const spots = await outside.see(x);
+    assert.ok(!spots.includes(-1));
+    assert.equal(outside.stream.stats().residentBytes, x ? 0 : room);
+  }
+  assert.deepEqual(outside.requests, [-3, 1, -3, 1]);
+  assert.deepEqual(outside.standingNow(), ['second']);
+  assert.deepEqual(
+    outside.events.map((e) => e.type === 'failed' && e.reason),
+    ['exterior of h: unavailable'],
+  );
+  outside.errors.clear();
+  await outside.see(0);
+  assert.deepEqual(outside.standingNow(), ['second'], 'still loading');
+  outside.present.set(0, null as never);
+  await outside.see(0);
+  assert.deepEqual(await outside.see(0), [-1, -3, 1]);
+  assert.equal(outside.stream.stats().residentBytes, room * 2 - chairFile.bytes);
+  outside.present.delete(0);
+  outside.errors.set(0, 'unavailable');
+  assert.deepEqual(await outside.see(0), [-3, 1]);
+  assert.equal(outside.events.length, 2);
+  assert.deepEqual(outside.drops.slice(-1), [-1]);
+  assert.equal(outside.stream.stats().residentBytes, room);
+  await outside.see(100);
+  assert.equal(outside.stream.stats().residentBytes, 0);
+  const missing = await run(undefined, 'shared');
+  missing.present.delete(0);
+  missing.errors.set(0, 'lost');
+  for (const x of [0, 100, 0]) assert.deepEqual(await missing.see(x), []);
+  assert.deepEqual(missing.requests, []);
+  assert.deepEqual(
+    missing.events.map((e) => e.type === 'failed' && e.reason),
+    ['exterior of h: lost', 'exterior of second: lost'],
+  );
   const empty = await run(undefined, 'empty');
   for (const x of [0, 150, 0]) {
     assert.deepEqual(await empty.see(x), []);
