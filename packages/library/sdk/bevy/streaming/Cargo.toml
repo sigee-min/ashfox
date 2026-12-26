@@ -8,6 +8,7 @@ publish = false
 [features]
 default = []
 render = [
+    "ashfox-bevy-animation/client",
     "ashfox-bevy-foundation/client",
     "ashfox-bevy-look/render",
     "bevy/bevy_render",
@@ -27,6 +28,7 @@ render = [
 ]
 
 [dependencies]
+ashfox-bevy-animation = { path = "../animation", optional = true }
 ashfox-bevy-foundation = { path = "../foundation" }
 ashfox-bevy-look = { path = "../look", optional = true }
 bevy = { version = "=0.20.1", default-features = false, features = [

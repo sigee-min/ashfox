@@ -111,6 +111,7 @@ async fn read_model(
     file: RegionalFileRef,
     maps: Vec<RegionalMaps>,
     batch: Option<ashfox_bevy_foundation::regional::RegionalBatch>,
+    actor: bool,
 ) -> Result<ModelFiles, String> {
     let bytes = source.file(&file).await?;
     let maps = read_maps(source, maps).await?;
@@ -128,7 +129,11 @@ async fn read_model(
             return Err("invalid emitter geometry".to_owned());
         }
     }
-    let timing = Timing::read(&glb.bytes);
+    let timing = if actor {
+        None
+    } else {
+        Timing::read(&glb.bytes)
+    };
     let shape = batch
         .map(|b| cluster_shape::decode(&glb.bytes, &b).ok_or("invalid prop cluster ranges"))
         .transpose()?;
@@ -161,7 +166,8 @@ fn start(
         .filter(|t| Some(t.role.as_str()) == role.strip_suffix(".glb"))
         .cloned()
         .collect();
-    let read = read_model(targets, source.clone(), file, maps.to_vec(), batch);
+    let actor = archetype.is_some_and(|a| a.behaviour.is_some());
+    let read = read_model(targets, source.clone(), file, maps.to_vec(), batch, actor);
     // Bevy can reuse an in-flight request by path even after its last handle was dropped.
     static NEXT: AtomicU64 = AtomicU64::new(0);
     let owner = NEXT.fetch_add(1, Ordering::Relaxed);
@@ -372,14 +378,6 @@ impl Models {
                 inside,
                 targets: design.targets.clone(),
             });
-        }
-    }
-
-    /// The scene and the file of a model, once it is ready.
-    pub(crate) fn scene_and_file(&self, at: usize) -> Option<(Handle<WorldAsset>, Handle<Gltf>)> {
-        match self.models.get(&at)? {
-            Model::Ready(scene, file, ..) => Some((scene.clone(), file.clone())),
-            _ => None,
         }
     }
 

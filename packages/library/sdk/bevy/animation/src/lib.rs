@@ -25,7 +25,7 @@ use bevy::ecs::{
     entity::Entity,
     event::EntityEvent,
     hierarchy::ChildOf,
-    lifecycle::Remove,
+    lifecycle::Discard,
     observer::On,
     resource::Resource,
     schedule::IntoScheduleConfigs,
@@ -489,7 +489,14 @@ struct ClipMeta {
     cues: Vec<CueRecord>,
 }
 
-type BoundClip = (String, Vec<String>, AssetId<AnimationClip>);
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+enum ClipSource {
+    Asset(AssetId<AnimationClip>),
+    #[cfg(feature = "client")]
+    Baked(Arc<str>),
+}
+
+type BoundClip = (String, Vec<String>, ClipSource);
 
 /// Cache key identifying one immutable shared [`AnimationGraph`] instance.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
@@ -512,7 +519,12 @@ impl GraphCacheKey {
                 .join(", "),
         }
     }
-    fn new(archetype: AssetKey, schema: &SkeletonSchema, clips: &[ClipSpec]) -> Self {
+    fn new(
+        archetype: AssetKey,
+        schema: &SkeletonSchema,
+        clips: &[ClipSpec],
+        source: impl Fn(&ClipSpec) -> ClipSource,
+    ) -> Self {
         let mut rig = schema.joints().to_vec();
         rig.sort_by(|a, b| a.binding.id.cmp(&b.binding.id));
         let mut selection: Vec<_> = clips
@@ -520,7 +532,7 @@ impl GraphCacheKey {
             .map(|c| {
                 let mut actions = c.actions.clone();
                 actions.sort();
-                (c.id.clone(), actions, c.handle.id())
+                (c.id.clone(), actions, source(c))
             })
             .collect();
         selection.sort_by(|a, b| a.0.cmp(&b.0));
@@ -536,7 +548,225 @@ impl GraphCacheKey {
 #[cfg(feature = "client")]
 pub mod gltf {
     use super::*;
-    use bevy::gltf::{Gltf, GltfExtras};
+    use bevy::animation::AnimatedBy;
+    use bevy::asset::LoadContext;
+    use bevy::ecs::{
+        entity::{EntityMapper, MapEntities},
+        reflect::ReflectComponent,
+        world::World,
+    };
+    use bevy::gltf::{
+        GltfAssetLabel, GltfExtras, GltfLoaderSettings,
+        extensions::{ErasedGltfExtensionHandler, GltfExtensionHandler, GltfExtensionHandlers},
+        gltf as native,
+    };
+    use bevy::reflect::Reflect;
+    use bevy::world_serialization::{WorldAssetRoot, WorldInstanceReady, WorldInstanceSpawner};
+
+    /// Opts this scene root into actor binding. Placed scenery owns its own playback.
+    #[derive(Component)]
+    pub struct ActorScene;
+
+    /// The scene has its own player and targets, or is static and needs none.
+    #[derive(EntityEvent)]
+    pub struct ActorSceneReady {
+        /// Mounted scene root.
+        pub entity: Entity,
+    }
+
+    struct Rig {
+        key: GraphCacheKey,
+        schema: SkeletonSchema,
+        clips: Vec<ClipSpec>,
+    }
+
+    // Bevy remaps the scene entities as it clones this component into each instance.
+    #[derive(Component, Clone, Reflect)]
+    #[reflect(opaque)]
+    #[reflect(Component, Clone)]
+    #[component(map_entities)]
+    struct Binding(Arc<Rig>, AshfoxSocketMap);
+
+    impl MapEntities for Binding {
+        fn map_entities<M: EntityMapper>(&mut self, mapper: &mut M) {
+            for e in self
+                .1
+                .joints
+                .values_mut()
+                .chain(self.1.sockets.values_mut())
+            {
+                *e = mapper.get_mapped(*e);
+            }
+        }
+    }
+
+    #[derive(Default)]
+    struct Loader {
+        fingerprints: HashMap<String, Arc<str>>,
+        clips: Vec<(String, String, Vec<AnimationTargetId>)>,
+    }
+
+    impl GltfExtensionHandler for Loader {
+        fn dyn_clone(&self) -> Box<dyn ErasedGltfExtensionHandler> {
+            Box::<Self>::default()
+        }
+
+        fn on_root(&mut self, _: &mut LoadContext, file: &native::Gltf, _: &GltfLoaderSettings) {
+            // Clip ids identify motion declarations. Different binds can bake different curves
+            // under the same id. Hash the actual sampler data once, independent of asset paths.
+            let Some(blob) = &file.blob else { return };
+            for animation in file.animations() {
+                let Some(id) = animation.name() else { continue };
+                let mut bytes = Vec::new();
+                for channel in animation.channels() {
+                    let target = channel.target();
+                    let sampler = channel.sampler();
+                    let name = target.node().name();
+                    let track = (name, target.property(), sampler.interpolation());
+                    serde_json::to_writer(&mut bytes, &track).unwrap();
+                    for accessor in [sampler.input(), sampler.output()] {
+                        let Some(view) = accessor.view() else { return };
+                        if accessor.sparse().is_some()
+                            || !matches!(view.buffer().source(), native::buffer::Source::Bin)
+                        {
+                            return;
+                        }
+                        let layout = (
+                            accessor.offset(),
+                            accessor.count(),
+                            accessor.data_type(),
+                            accessor.dimensions(),
+                            accessor.normalized(),
+                            view.stride(),
+                            view.length(),
+                        );
+                        serde_json::to_writer(&mut bytes, &layout).unwrap();
+                        let Some(data) =
+                            blob.get(view.offset()..view.offset().saturating_add(view.length()))
+                        else {
+                            return;
+                        };
+                        bytes.extend_from_slice(data);
+                    }
+                }
+                if let Some(extras) = animation.extras() {
+                    bytes.extend_from_slice(extras.get().as_bytes());
+                }
+                self.fingerprints.insert(
+                    id.into(),
+                    ashfox_bevy_foundation::assets::sha256_hex(&bytes).into(),
+                );
+            }
+        }
+
+        fn on_animation(
+            &mut self,
+            _: &mut LoadContext,
+            animation: &native::Animation,
+            clip: &mut AnimationClip,
+        ) {
+            let extras = animation.extras().as_ref().map_or("", |raw| raw.get());
+            self.clips.push((
+                animation.name().unwrap_or_default().into(),
+                extras.into(),
+                clip.curves().keys().copied().collect(),
+            ));
+        }
+
+        fn on_scene_completed(
+            &mut self,
+            context: &mut LoadContext,
+            scene: &native::Scene,
+            root: Entity,
+            world: &mut World,
+        ) {
+            if self.clips.is_empty() {
+                return;
+            }
+            let Some(raw) = scene.extras() else { return };
+            let Ok(meta) = serde_json::from_str::<serde_json::Value>(raw.get()) else {
+                return;
+            };
+            let Some(contract) = meta["ashfox"]["rig"]["contract"].as_str() else {
+                return;
+            };
+            let mut nodes = world.query::<(Entity, &GltfExtras, Option<&AnimationTargetId>)>();
+            match bind(self, context, contract, nodes.iter(world)) {
+                Ok(binding) => {
+                    world.entity_mut(root).insert(binding);
+                }
+                Err(error) => bevy::log::error!("{}: {error}", context.path()),
+            }
+        }
+    }
+
+    pub(super) fn install(app: &mut App) {
+        app.init_resource::<GltfExtensionHandlers>()
+            .register_type::<Binding>()
+            .add_observer(unmount)
+            .add_observer(ready);
+        app.world()
+            .resource::<GltfExtensionHandlers>()
+            .0
+            .write_blocking()
+            .push(Box::<Loader>::default());
+    }
+
+    fn unmount(
+        event: On<Discard<WorldAssetRoot>>,
+        roots: Query<(), bevy::ecs::query::With<ActorScene>>,
+        mut commands: Commands,
+    ) {
+        if roots.contains(event.entity) {
+            commands.entity(event.entity).try_remove::<(
+                AshfoxAnimationActor,
+                AshfoxSocketMap,
+                AnimationPlayer,
+                AnimationGraphHandle,
+            )>();
+        }
+    }
+
+    fn ready(
+        event: On<WorldInstanceReady>,
+        roots: Query<(), bevy::ecs::query::With<ActorScene>>,
+        spawner: Res<WorldInstanceSpawner>,
+        scene: (Query<(Entity, &Binding)>, Query<&AnimatedBy>),
+        mut cache: ResMut<AshfoxGraphCache>,
+        mut graphs: ResMut<Assets<AnimationGraph>>,
+        mut commands: Commands,
+    ) -> bevy::ecs::error::Result {
+        let entity = event.entity;
+        if !roots.contains(entity) {
+            return Ok(());
+        }
+        let members = || spawner.iter_instance_entities(event.instance_id);
+        let (bindings, targets) = scene;
+        if let Some((source, Binding(rig, sockets))) = members().find_map(|e| bindings.get(e).ok())
+        {
+            commands.entity(source).remove::<Binding>();
+            let key = cache.register(
+                rig.key.clone(),
+                || (rig.schema.clone(), rig.clips.clone()),
+                &mut graphs,
+            )?;
+            let handle = shared_actor_graph_handle(&mut cache, &key)?;
+            for e in members().filter(|&e| targets.contains(e)) {
+                commands
+                    .entity(e)
+                    .remove::<AnimationPlayer>()
+                    .insert(AnimatedBy(entity));
+            }
+            commands.entity(entity).insert((
+                AshfoxAnimationActor::new(key),
+                AnimationPlayer::default(),
+                handle,
+                sockets.clone(),
+            ));
+        }
+        commands.trigger(ActorSceneReady { entity });
+        Ok(())
+    }
 
     #[derive(Deserialize)]
     struct ClipExtras {
@@ -552,19 +782,12 @@ pub mod gltf {
         cues: Vec<CueRecord>,
     }
 
-    /// Binds the actor's native animation targets and socket entities to its shared graph inputs.
-    /// Load with `GltfLoaderSettings::include_source` to retain animation extras. Pass the
-    /// `(Entity, &GltfExtras, Option<&AnimationTargetId>)` query scoped to this actor's scene.
-    pub fn bind<'a>(
-        gltf: &Gltf,
-        assets: &Assets<AnimationClip>,
+    fn bind<'a>(
+        loader: &Loader,
+        context: &mut LoadContext,
+        contract: &str,
         nodes: impl IntoIterator<Item = (Entity, &'a GltfExtras, Option<&'a AnimationTargetId>)>,
-    ) -> Result<(SkeletonSchema, Vec<ClipSpec>, AshfoxSocketMap), AnimationError> {
-        let source = gltf.source.as_ref().ok_or_else(|| {
-            AnimationError::Binding(
-                "glTF animation extras require GltfLoaderSettings::include_source".into(),
-            )
-        })?;
+    ) -> Result<Binding, AnimationError> {
         let mut sockets = AshfoxSocketMap::new();
         let mut joints = Vec::new();
         let mut targets = HashMap::new();
@@ -613,28 +836,15 @@ pub mod gltf {
         }
         let schema = SkeletonSchema::new(joints)?;
         let mut clips = Vec::new();
-        for animation in source.animations() {
-            let index = animation.index();
-            let name = animation.name().unwrap_or_default();
+        for (index, (name, raw, curves)) in loader.clips.iter().enumerate() {
             let error = |detail: &str| {
                 AnimationError::Binding(format!("animation {index} '{name}': {detail}"))
             };
-            let handle = gltf
-                .animations
-                .get(index)
-                .ok_or_else(|| error("missing clip handle"))?;
-            let clip = assets
-                .get(handle)
-                .ok_or_else(|| error("missing loaded clip"))?;
-            let raw = animation
-                .extras()
-                .as_ref()
-                .ok_or_else(|| error("missing extras"))?;
+            let handle = context.get_label_handle(GltfAssetLabel::Animation(index).to_string());
             let extras: ClipExtras =
-                serde_json::from_str(raw.get()).map_err(|e| error(&e.to_string()))?;
-            let target_joints = clip
-                .curves()
-                .keys()
+                serde_json::from_str(raw).map_err(|e| error(&e.to_string()))?;
+            let target_joints = curves
+                .iter()
                 .map(|target| {
                     targets
                         .get(target)
@@ -651,7 +861,7 @@ pub mod gltf {
             clips.push(ClipSpec {
                 id: name.to_owned(),
                 actions: extras.actions,
-                handle: handle.clone(),
+                handle,
                 duration: extras.duration,
                 looping: extras.mode == "loop",
                 purpose: extras.purpose,
@@ -659,7 +869,15 @@ pub mod gltf {
                 target_joints,
             });
         }
-        Ok((schema, clips, sockets))
+        let archetype =
+            AssetKey::new(contract).map_err(|e| AnimationError::Binding(e.to_string()))?;
+        let key = GraphCacheKey::new(archetype, &schema, &clips, |clip| {
+            match loader.fingerprints.get(&clip.id) {
+                Some(digest) => ClipSource::Baked(digest.clone()),
+                None => ClipSource::Asset(clip.handle.id()),
+            }
+        });
+        Ok(Binding(Arc::new(Rig { key, schema, clips }), sockets))
     }
 }
 
@@ -711,10 +929,22 @@ impl AshfoxGraphCache {
         clips: Vec<ClipSpec>,
         graph_assets: &mut Assets<AnimationGraph>,
     ) -> Result<GraphCacheKey, AnimationError> {
-        let key = GraphCacheKey::new(archetype, &schema, &clips);
+        let key = GraphCacheKey::new(archetype, &schema, &clips, |clip| {
+            ClipSource::Asset(clip.handle.id())
+        });
+        self.register(key, || (schema, clips), graph_assets)
+    }
+
+    fn register(
+        &mut self,
+        key: GraphCacheKey,
+        inputs: impl FnOnce() -> (SkeletonSchema, Vec<ClipSpec>),
+        graph_assets: &mut Assets<AnimationGraph>,
+    ) -> Result<GraphCacheKey, AnimationError> {
         if let Some((existing, _)) = self.graphs.get_key_value(&key) {
             return Ok(existing.clone());
         }
+        let (schema, clips) = inputs();
         let mut graph = AnimationGraph::new();
         for joint in schema.joints() {
             let id = &joint.binding.id;
@@ -1200,6 +1430,55 @@ impl AshfoxAnimationActor {
         self.full.apply_player_state(player, 1.0);
         self.base.apply_player_state(player, 1.0 - override_w);
         self.upper.apply_player_state(player, 1.0 - override_w);
+    }
+
+    /// Starts a regional action on its narrowest compatible layer. An initial offset
+    /// skips past cues without replaying them. Subsequent strides retain their phase.
+    pub fn follow(
+        &mut self,
+        previous: Option<&str>,
+        (action, clip): (&str, &str),
+        phase: f32,
+        cache: &AshfoxGraphCache,
+        player: &mut AnimationPlayer,
+    ) -> Result<(), AnimationError> {
+        if self.lifecycle != ActorLifecycleState::Alive {
+            return Ok(());
+        }
+        let graph = cache
+            .get(&self.graph_key)
+            .ok_or_else(|| self.graph_key.unknown())?;
+        if graph.actions.get(action).map(String::as_str) != Some(clip) {
+            return Err(AnimationError::Binding(format!(
+                "action '{action}' does not bind '{clip}'"
+            )));
+        }
+        let meta = &graph.clips[clip];
+        let layer = ActorLayer::ALL
+            .into_iter()
+            .find(|&l| graph.schema.applies_to_layer(l, &meta.target_joints))
+            .ok_or_else(|| AnimationError::Binding(format!("unbound joints in '{action}'")))?;
+        if let Some(old) = previous {
+            for other in ActorLayer::ALL {
+                if other != layer && self.slot(other).clip_name.as_deref() == Some(old) {
+                    self.stop_layer(other, 0., player)?;
+                }
+            }
+        }
+        self.play(
+            action,
+            PlayOptions {
+                layer,
+                ..Default::default()
+            },
+            cache,
+            player,
+        )?;
+        if previous.is_none() && phase.is_finite() && meta.duration > 0. {
+            self.slot_mut(layer).time = phase.rem_euclid(meta.duration);
+            self.sync_player_weights(player);
+        }
+        Ok(())
     }
 
     /// Validates inputs fail-closed before starting or crossfading `clip_name` on `opts.layer`.
@@ -1798,12 +2077,23 @@ fn sync_actor_sockets(
 }
 
 fn on_actor_removed(
-    removed: On<Remove<AshfoxAnimationActor>>,
+    removed: On<Discard<AshfoxAnimationActor>>,
+    mut pending: ResMut<PendingCues>,
     actors: Query<&AshfoxAnimationActor>,
+    #[cfg(feature = "client")] scenes: Query<(), bevy::ecs::query::With<gltf::ActorScene>>,
     mut cache: ResMut<AshfoxGraphCache>,
 ) {
     if let Ok(actor) = actors.get(removed.entity) {
+        pending.0.retain(|cue| cue.entity != removed.entity);
         cache.release(actor.graph_key());
+        #[cfg(feature = "client")]
+        if scenes.contains(removed.entity)
+            && cache
+                .get(actor.graph_key())
+                .is_some_and(|g| g.ref_count() == 0)
+        {
+            cache.graphs.remove(actor.graph_key());
+        }
     }
 }
 
@@ -1817,6 +2107,8 @@ impl Plugin for AshfoxAnimationPlugin {
         if !app.is_plugin_added::<AnimationPlugin>() {
             app.add_plugins(AnimationPlugin);
         }
+        #[cfg(feature = "client")]
+        gltf::install(app);
         app.init_resource::<AshfoxGraphCache>()
             .init_resource::<PendingCues>()
             .add_systems(PostUpdate, dispatch_cues.after(TransformSystems::Propagate))

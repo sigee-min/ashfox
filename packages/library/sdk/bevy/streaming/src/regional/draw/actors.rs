@@ -10,23 +10,22 @@ use super::spawn::{Origin, place, quarter};
 use crate::regional::plugin::AshfoxRegionalState;
 use crate::regional::query::AshfoxRegionalGround;
 use crate::regional::world::OpenWorld;
+use ashfox_bevy_animation::{AshfoxAnimationActor, AshfoxGraphCache, gltf::ActorScene};
 use ashfox_bevy_foundation::regional::{
     REGIONAL_WALK_RADIUS, RegionalCell, RegionalHeader, RegionalPlacement, plan_regional_walk,
     regional_flight_at, regional_life_share, regional_pose_at,
 };
 use ashfox_bevy_foundation::{AshfoxWorldPhase, FloatingOriginRoot};
 use ashfox_bevy_look::{ASHFOX_SHELTER_TAG, AshfoxLookRegistry, LookStage};
-use bevy::animation::graph::{AnimationGraph, AnimationGraphHandle, AnimationNodeIndex};
-use bevy::animation::{AnimationPlayer, RepeatAnimation};
-use bevy::asset::{Assets, Handle};
+use bevy::animation::AnimationPlayer;
 use bevy::camera::visibility::Visibility;
 use bevy::ecs::entity::Entity;
 use bevy::ecs::hierarchy::Children;
-use bevy::ecs::query::{QueryFilter, With};
+use bevy::ecs::query::With;
 use bevy::ecs::system::{Commands, Query, Res, ResMut, SystemParam};
-use bevy::gltf::Gltf;
 use bevy::math::{DVec3, Quat, Vec3};
 use bevy::mesh::{Mesh3d, MeshTag};
+use bevy::prelude::DetectChanges;
 use bevy::state::state_scoped::DespawnOnExit;
 use bevy::time::Time;
 use bevy::world_serialization::WorldAssetRoot;
@@ -45,7 +44,7 @@ struct Now {
     archetype: usize,
     at: DVec3,
     turn: Quat,
-    clip: &'static str,
+    action: &'static str,
     /// Seconds into the clip it starts at, so no two move in step.
     phase: f32,
     /// How far a roof or the ground shelters it, 255 for wholly.
@@ -54,16 +53,10 @@ struct Now {
 
 struct Actor {
     root: Entity,
-    /// The entity of its skeleton, and the clip that plays on it.
-    player: Option<(Entity, &'static str)>,
+    action: Option<&'static str>,
     /// Its meshes and the shelter they are tagged with.
     meshes: Vec<Entity>,
     shelter: u8,
-}
-
-struct Clips {
-    graph: Handle<AnimationGraph>,
-    nodes: HashMap<Box<str>, AnimationNodeIndex>,
 }
 
 /// Those of one open world.
@@ -72,7 +65,6 @@ pub(crate) struct Actors {
     living: HashMap<Who, Actor>,
     /// `None` for a home that nobody can stand on.
     walks: HashMap<String, Option<Vec<Vec<RegionalCell>>>>,
-    clips: HashMap<usize, Clips>,
     seconds: f64,
 }
 
@@ -92,12 +84,17 @@ pub(crate) struct Stage<'w, 's> {
     time: Option<Res<'w, Time>>,
     look: Res<'w, AshfoxRegionalLook>,
     registry: Option<Res<'w, AshfoxLookRegistry>>,
-    gltfs: Option<Res<'w, Assets<Gltf>>>,
-    graphs: Option<ResMut<'w, Assets<AnimationGraph>>>,
+    cache: Res<'w, AshfoxGraphCache>,
     origin: Origin<'w>,
     children: Query<'w, 's, &'static Children>,
-    players: Query<'w, 's, &'static mut AnimationPlayer>,
-    skeletons: Query<'w, 's, (), With<AnimationPlayer>>,
+    players: Query<
+        'w,
+        's,
+        (
+            &'static mut AshfoxAnimationActor,
+            &'static mut AnimationPlayer,
+        ),
+    >,
     shapes: Query<'w, 's, (), With<Mesh3d>>,
 }
 
@@ -128,7 +125,7 @@ pub(crate) fn move_actors(
         picture
             .models
             .request(&open.source, &header.archetypes, now.archetype);
-        let Some((scene, gltf)) = picture.models.scene_and_file(now.archetype) else {
+        let Some(Ok(scene)) = picture.models.settled(now.archetype) else {
             continue;
         };
         let pivot = header.archetypes[now.archetype].pivot;
@@ -142,26 +139,42 @@ pub(crate) fn move_actors(
             continue;
         };
         let mut actor = living.remove(&now.who).unwrap_or_else(|| {
-            let held = (WorldAssetRoot(scene), Visibility::Inherited);
+            let held = (
+                WorldAssetRoot(scene.clone()),
+                ActorScene,
+                Visibility::Inherited,
+            );
             let scope = DespawnOnExit(AshfoxWorldPhase::Active);
             let mut root = commands.spawn((held, FloatingOriginRoot, scope));
             look.apply(&mut root);
             Actor {
                 root: root.id(),
-                player: None,
+                action: None,
                 meshes: Vec::new(),
                 shelter: 0,
             }
         });
         let transform = at.with_rotation(now.turn);
         commands.entity(actor.root).insert((cell, local, transform));
-        stage.animate(
-            &mut commands,
-            &mut picture.actors.clips,
-            (&mut actor, &gltf),
-            header,
-            &now,
-        );
+        if let Ok((mut controller, mut player)) = stage.players.get_mut(actor.root)
+            && (actor.action != Some(now.action) || controller.is_added())
+        {
+            let previous = actor.action.replace(now.action);
+            let clip = header.archetypes[now.archetype]
+                .behaviour
+                .as_ref()
+                .and_then(|b| b["actions"][now.action].as_str())
+                .unwrap_or_default();
+            if let Err(error) = controller.follow(
+                previous,
+                (now.action, clip),
+                now.phase,
+                &stage.cache,
+                &mut player,
+            ) {
+                bevy::log::error!("regional actor {}: {error}", actor.root);
+            }
+        }
         stage.shelter(&mut commands, &mut actor, now.shelter);
         next.insert(now.who, actor);
     }
@@ -175,7 +188,11 @@ impl Stage<'_, '_> {
     /// Tags the meshes of an actor when what shelters it changes.
     fn shelter(&mut self, commands: &mut Commands, actor: &mut Actor, shelter: u8) {
         if actor.meshes.is_empty() {
-            actor.meshes = self.below(actor.root, &self.shapes);
+            actor.meshes = self
+                .children
+                .iter_descendants(actor.root)
+                .filter(|&e| self.shapes.contains(e))
+                .collect();
         } else if actor.shelter == shelter {
             return;
         }
@@ -183,83 +200,6 @@ impl Stage<'_, '_> {
         let tag = MeshTag::new(ASHFOX_SHELTER_TAG | u32::from(shelter));
         for &mesh in &actor.meshes {
             commands.entity(mesh).insert(tag.clone());
-        }
-    }
-
-    /// The entities under `root` that `of` holds.
-    fn below<F: QueryFilter>(&self, root: Entity, of: &Query<(), F>) -> Vec<Entity> {
-        let mut open = vec![root];
-        let mut found = Vec::new();
-        while let Some(entity) = open.pop() {
-            if of.contains(entity) {
-                found.push(entity);
-            }
-            open.extend(self.children.get(entity).into_iter().flatten().copied());
-        }
-        found
-    }
-
-    /// Plays the clip of what it does, once its skeleton and the clips of its model stand.
-    fn animate(
-        &mut self,
-        commands: &mut Commands,
-        clips: &mut HashMap<usize, Clips>,
-        (actor, gltf): (&mut Actor, &Handle<Gltf>),
-        header: &RegionalHeader,
-        now: &Now,
-    ) {
-        if let std::collections::hash_map::Entry::Vacant(slot) = clips.entry(now.archetype) {
-            let loaded = self.gltfs.as_ref().and_then(|g| g.get(gltf));
-            let (Some(loaded), Some(graphs)) = (loaded, self.graphs.as_mut()) else {
-                return;
-            };
-            let Some(bindings) = header.archetypes[now.archetype]
-                .behaviour
-                .as_ref()
-                .and_then(|b| b["actions"].as_object())
-            else {
-                return;
-            };
-            let (graph, nodes) = AnimationGraph::from_clips(loaded.animations.iter().cloned());
-            let by_handle: HashMap<_, _> = loaded.animations.iter().zip(nodes).collect();
-            let Some(nodes) = bindings
-                .iter()
-                .map(|(action, id)| {
-                    let handle = loaded.named_animations.get(id.as_str()?)?;
-                    Some((action.as_str().into(), *by_handle.get(handle)?))
-                })
-                .collect::<Option<HashMap<_, _>>>()
-            else {
-                return;
-            };
-            slot.insert(Clips {
-                graph: graphs.add(graph),
-                nodes,
-            });
-        }
-        let Some(of) = clips.get(&now.archetype) else {
-            return;
-        };
-        if actor.player.is_none()
-            && let Some(&entity) = self.below(actor.root, &self.skeletons).first()
-        {
-            let graph = AnimationGraphHandle(of.graph.clone());
-            commands.entity(entity).insert(graph);
-            actor.player = Some((entity, ""));
-        }
-        let Some((entity, playing)) = &mut actor.player else {
-            return;
-        };
-        let (Some(&node), Ok(mut player)) = (of.nodes.get(now.clip), self.players.get_mut(*entity))
-        else {
-            return;
-        };
-        if *playing != now.clip {
-            *playing = now.clip;
-            player.stop_all();
-            let started = player.play(node);
-            started.set_repeat(RepeatAnimation::Forever);
-            started.seek_to(now.phase);
         }
     }
 }
@@ -302,7 +242,7 @@ fn where_now(open: &mut OpenWorld, ground: &AshfoxRegionalGround, night: bool) -
                 archetype: flight.archetype,
                 at: DVec3::from_array(pose.at),
                 turn: Quat::from_rotation_y(pose.yaw as f32),
-                clip: if pose.flapping { "flap" } else { "glide" },
+                action: if pose.flapping { "flap" } else { "glide" },
                 phase: share as f32 * 2.0,
                 shelter: 0,
             });
@@ -338,7 +278,7 @@ fn walker(
     let pose = legs.filter(|_| walking).and_then(|legs| {
         regional_pose_at(legs, speed / header.block_meters, dwell, actors.seconds)
     });
-    let (at, turn, clip) = match pose {
+    let (at, turn, action) = match pose {
         Some(p) if p.walking => ([p.x, p.tick, p.z], p.turn, "walk"),
         Some(p) => (
             [p.x, p.tick, p.z],
@@ -365,7 +305,7 @@ fn walker(
         archetype: placement.archetype,
         at: DVec3::new(at[0], at[1] * 0.5, at[2]) * header.block_meters,
         turn: quarter(turn),
-        clip,
+        action,
         phase: regional_life_share(&placement.id, 7) as f32 * 4.0,
         shelter: 0,
     }

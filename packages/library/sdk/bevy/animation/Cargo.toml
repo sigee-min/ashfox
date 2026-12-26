@@ -6,7 +6,7 @@ rust-version = "1.97.1"
 publish = false
 
 [features]
-client = ["bevy/bevy_gltf", "bevy/gltf_animation"]
+client = ["bevy/bevy_gltf", "bevy/gltf_animation", "bevy/bevy_world_serialization", "bevy/bevy_log"]
 
 [dependencies]
 ashfox-bevy-foundation = { path = "../foundation" }
