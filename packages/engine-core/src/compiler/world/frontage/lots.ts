@@ -127,12 +127,25 @@ export const doorOf = ({ blocked, housed }: DoorLog, req: LotRequest): DoorBlock
  * The cells a footprint is moved back from its street, the first to try first: the same for all
  * that face one way, so the facades of one side of a street stand in line. No name takes part.
  */
-const setbacks = (seed: number, { dir, street }: Slot): number[] => {
-  if (!street) return [0];
-  const [least, most] = street.setback;
+const reaches = (
+  ctx: LotCtx,
+  seed: number,
+  slot: Slot,
+  req: LotRequest,
+  seat: ReturnType<typeof seatOf>,
+): number[] => {
+  if (req.support === 'water') return [0];
+  const covered = coveredBy(ctx, slot, seat);
+  if (covered === null) return [];
+  const { dir, street } = slot;
+  const [least, most] = street?.setback ?? [0, 0];
   const count = most - least + 1;
   const first = ((seed ^ Math.imul(dir.dx + 2 * dir.dz + 3, 19349663)) >>> 0) % count;
-  return Array.from({ length: count }, (_, i) => least + ((first + i) % count));
+  const step = req.footprint.doors.length ? 1 : 0;
+  const out: number[] = [];
+  for (let i = 0; i < count; i += 1)
+    out.push(Math.max(covered + least + ((first + i) % count), step));
+  return out;
 };
 const isMarked = (g: UsableGrid, mask: Uint8Array, x: number, z: number): boolean =>
   inGrid(g, x, z) && mask[gridIndex(g, x, z)]! !== 0;
@@ -386,15 +399,17 @@ const walkLot = (
 };
 
 /**
- * How far off a slot its house stands: `setback` past the bands, and where the edge of the street
- * slants or bulges across the front, `setback` past its nearest approach. A front follows that
+ * How far the street and its bands bulge across the front, before any setback. A front follows that
  * edge no further than the widest setback of the class; null where it runs further into the ground.
  */
-const reachOf = (ctx: LotCtx, slot: Slot, req: LotRequest, setback: number): number | null => {
+const coveredBy = (
+  ctx: LotCtx,
+  slot: Slot,
+  { span, loSpan }: ReturnType<typeof seatOf>,
+): number | null => {
   const { street } = slot;
   const bands = street ? sideOf(street) : 0;
   const limit = bands + (street?.setback[1] ?? 0);
-  const { span, loSpan } = seatOf(req, slot.dir);
   let covered = bands;
   for (let t = loSpan; t < loSpan + span; t += 1) {
     let d = 1;
@@ -406,8 +421,7 @@ const reachOf = (ctx: LotCtx, slot: Slot, req: LotRequest, setback: number): num
     }
     covered = Math.max(covered, d - 1);
   }
-  // A door needs at least the cell it opens onto.
-  return covered > limit ? null : Math.max(covered + setback, req.footprint.doors.length ? 1 : 0);
+  return covered > limit ? null : covered;
 };
 
 /** The level of the quay a house on land stands on: that of its way, where water lies beyond it. */
@@ -422,9 +436,14 @@ const quayAt = (ctx: LotCtx, { anchor, dir, street }: Slot, req: LotRequest) => 
 };
 
 /** The footprint `reach` cells off a slot's frontage, with the tick of its level pad. */
-const padAt = (ctx: LotCtx, slot: Slot, req: LotRequest, reach: number) => {
+const padAt = (
+  ctx: LotCtx,
+  slot: Slot,
+  req: LotRequest,
+  seat: ReturnType<typeof seatOf>,
+  reach: number,
+) => {
   const fp = req.footprint;
-  const seat = seatOf(req, slot.dir);
   const { rotation, depth, span, loSpan, door, framed } = seat;
   const [ex, ez] = stepAt(slot.anchor, slot.dir, reach + 1, 0);
   const entry = { x: ex, z: ez, y: 0 };
@@ -448,7 +467,7 @@ const padAt = (ctx: LotCtx, slot: Slot, req: LotRequest, reach: number) => {
   if (!pad.ok) return pad;
   return {
     ok: true,
-    v: { seat, entry: { ...entry, y: pad.v }, cell, fpB, padTick: pad.v },
+    v: { lines, entry: { ...entry, y: pad.v }, cell, fpB, padTick: pad.v },
   } as const;
 };
 
@@ -471,18 +490,17 @@ const buildBase = (
   slot: Slot,
   req: LotRequest,
   { needGap, bent }: { readonly needGap: boolean; readonly bent: boolean },
-  setback: number,
+  seat: ReturnType<typeof seatOf>,
+  reach: number,
 ):
   | Res<Candidate & { readonly held?: HeldWalks; readonly walkCells?: readonly Cell2[] }>
   /** The slot holds a house only across a bend: it waits until the straight ones are taken. */
   | { ok: false; r: typeof R_BANK; waits: true } => {
   const fp = req.footprint;
   const water = req.support === 'water';
-  const reach = water ? 0 : reachOf(ctx, slot, req, setback);
-  if (reach === null) return { ok: false, r: R_BANK };
-  const spot = padAt(ctx, slot, req, reach);
+  const spot = padAt(ctx, slot, req, seat, reach);
   if (!spot.ok) return spot;
-  const { seat, entry, cell, fpB, padTick } = spot.v;
+  const { lines, entry, cell, fpB, padTick } = spot.v;
   const { rotation, span } = seat;
   if (needGap && !hasFpGap(ctx, fpB)) return { ok: false, r: R_OVERLAP };
   const afloat = { support: 'water', rotation, footprintBounds: fpB, bounds: fpB } as const;
@@ -494,7 +512,6 @@ const buildBase = (
   const climb = Math.abs(padTick + (fp.doors[0]?.y ?? 0) - slot.anchor.y);
   if (climb > reach + span) return { ok: false, r: R_SLOPE };
   if (flooded(ctx, fpB, padTick)) return { ok: false, r: R_UNUSABLE };
-  const lines = Array.from({ length: span }, (_, k) => seat.loSpan + k);
   const front = frontOf(ctx, cell, lines, reach, slot.owner!);
   if (!bent && !straight(front, slot.dir)) return { ok: false, r: R_BANK, waits: true };
   const walks = walkLot(ctx, req, seat, front, fpB, padTick);
@@ -607,8 +624,9 @@ const tryLot = (
   if (seen !== undefined && (needGap || seen < WITH_GAP)) return { ok: false, r: seen % WITH_GAP };
   let worst: number | undefined;
   let waits = false;
-  for (const setback of setbacks(input.seed, slot)) {
-    const base = buildBase(ctx, slot, req, opt, setback);
+  const seat = seatOf(req, slot.dir);
+  for (const reach of reaches(ctx, input.seed, slot, req, seat)) {
+    const base = buildBase(ctx, slot, req, opt, seat, reach);
     if (!base.ok) {
       waits ||= 'waits' in base;
       // A door without a walk says more than what another setback ran into; a missing bank less.
