@@ -162,6 +162,7 @@ const buffers = (sources: ClusterSource[]) => {
   }
   const count = rows.length / 4;
   const tables: ClusterTables = {
+    poseCount: poses.length / 16,
     points: table(points),
     indices: table(indices),
     rows: table(rows),

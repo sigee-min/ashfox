@@ -231,6 +231,13 @@ uniform mat4 uCurrBindMatrixInv;
 
 out vec2 vUv;
 flat out float vInstanceId;
+#ifdef ASHFOX_CLUSTER_CUTOUT
+flat out float vLayer;
+#endif
+#ifdef ASHFOX_JOINTS
+uniform highp sampler2D uPrevJoints;
+flat out float vPoseValid;
+#endif
 
 mat4 ashfoxIdFetchBone(highp sampler2D tex, int row) {
   return mat4(
@@ -267,7 +274,18 @@ void main() {
   vec4 pos = vec4(localPos, 1.0);
   #ifdef USE_INSTANCING
     pos = instanceMatrix * pos;
-    vInstanceId = float(gl_InstanceID);
+    #ifdef ASHFOX_CLUSTER
+      // Each pose owns one ID across all its corner runs and visibility lists.
+      vInstanceId = float(propRow.z / 4);
+      #ifdef ASHFOX_CLUSTER_CUTOUT
+        vLayer = round(ashfoxLayer * 255.0);
+      #endif
+      #ifdef ASHFOX_JOINTS
+        vPoseValid = propRow.w < 0 ? 1.0 : propRead(uPrevJoints, propRow.z + 3).w;
+      #endif
+    #else
+      vInstanceId = float(gl_InstanceID);
+    #endif
   #else
     vInstanceId = 0.0;
   #endif
@@ -283,17 +301,30 @@ uniform sampler2D uMap;
 
 in vec2 vUv;
 flat in float vInstanceId;
+#ifdef ASHFOX_CLUSTER_CUTOUT
+uniform highp sampler2DArray uSurfaceBase;
+flat in float vLayer;
+#endif
+#ifdef ASHFOX_JOINTS
+flat in float vPoseValid;
+#endif
 out vec4 outId;
 
 void main() {
   if (uAlphaTest > 0.0 && uHasMap > 0.5) {
     if (texture(uMap, vUv).a < uAlphaTest) discard;
   }
+  #ifdef ASHFOX_CLUSTER_CUTOUT
+    if (texture(uSurfaceBase, vec3(vUv, vLayer)).a < uAlphaTest) discard;
+  #endif
   float rawId = mod(uBaseObjectId + vInstanceId, 16777215.0);
   float r = mod(rawId, 256.0);
   float g = mod(floor(rawId / 256.0), 256.0);
   float b = floor(rawId / 65536.0);
   outId = vec4(r / 255.0, g / 255.0, b / 255.0, uValidityAlpha);
+  #ifdef ASHFOX_JOINTS
+    if (vPoseValid == 0.0) outId.a = 0.5;
+  #endif
 }
 
 // @section quadVert

@@ -2,7 +2,8 @@
 import * as THREE from 'three';
 import { threeAdapter } from './adapter';
 import { bindGbufferProgram } from './postGbuffer';
-import { setArraySurface } from './arraySurface';
+import { clusterIds, regionalPoses } from './post/motion';
+import { getArrayCutout, setArraySurface } from './arraySurface';
 import type { PropTextures } from './regionalTextures';
 
 type Program = Pick<
@@ -10,6 +11,7 @@ type Program = Pick<
   'uniforms' | 'vertexShader' | 'fragmentShader'
 >;
 export interface ClusterTables {
+  poseCount: number;
   points: THREE.DataTexture;
   indices: THREE.DataTexture;
   rows: THREE.DataTexture;
@@ -160,9 +162,32 @@ export const bindCluster = (mesh: THREE.Mesh, tables: ClusterTables, page?: Prop
       glowFrom: page.layers,
       emission: new Float32Array(page.layers * 3),
     });
-  bindGbufferProgram(material, (proxy) => {
+  const bindVertex = (proxy: THREE.ShaderMaterial) => {
     vertex(proxy, tables);
     proxy.defines.ASHFOX_CLUSTER = 1;
+  };
+  clusterIds.set(mesh, {
+    span: tables.poseCount,
+    bind(proxy) {
+      bindVertex(proxy);
+      const poses = regionalPoses.get(mesh);
+      if (poses) {
+        proxy.defines.ASHFOX_JOINTS = 1;
+        proxy.uniforms.uPrevJoints = {
+          get value() {
+            return poses.previous ?? tables.poses;
+          },
+        };
+      }
+      const cutout = getArrayCutout(material);
+      if (cutout) {
+        proxy.defines.ASHFOX_CLUSTER_CUTOUT = 1;
+        proxy.uniforms.uSurfaceBase = { value: cutout.base };
+      }
+    },
+  });
+  bindGbufferProgram(material, (proxy) => {
+    bindVertex(proxy);
     if (page) {
       proxy.vertexShader =
         'flat out vec4 propPbr; flat out float propRough;\n' +
