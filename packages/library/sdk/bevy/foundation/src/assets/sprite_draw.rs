@@ -28,7 +28,7 @@ pub enum SpriteDraw {
     /// Spawn this pair directly.
     Sprite(Sprite, Transform),
     /// Use Mesh2d with a shared ColorMaterial from the atlas texture.
-    /// The native slicer scales down corners and cannot clip individual bands.
+    /// The native slicer scales down corners, fits repeats to whole tiles and cannot clip bands.
     Mesh(Mesh, Transform),
 }
 
@@ -99,7 +99,7 @@ impl SpriteView {
         let scale = self.scale as f32;
         let rect = if frame.nine_slice.is_some() && self.size != l.source() {
             let [x, y] = l.repeats();
-            if self.size.cmplt(l.source()).any() || x != y || min != trim || max != trim + full {
+            if self.size.cmplt(l.source()).any() || x || y || min != trim || max != trim + full {
                 let mesh = l.mesh(
                     clip,
                     packed,
@@ -108,18 +108,13 @@ impl SpriteView {
                 return Ok(Some(SpriteDraw::Mesh(mesh, transform(Vec2::ZERO))));
             }
             let (a, b) = l.borders();
-            let fill = if x {
-                SliceScaleMode::Tile { stretch_value: 1. }
-            } else {
-                SliceScaleMode::Stretch
-            };
             mode = SpriteImageMode::Sliced(TextureSlicer {
                 border: BorderRect {
                     min_inset: a.as_vec2(),
                     max_inset: b.as_vec2(),
                 },
-                center_scale_mode: fill,
-                sides_scale_mode: fill,
+                center_scale_mode: SliceScaleMode::Stretch,
+                sides_scale_mode: SliceScaleMode::Stretch,
                 max_corner_scale: scale,
             });
             Rect {

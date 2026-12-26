@@ -389,6 +389,40 @@ fn sprite_atlas() {
     doc["sprites"]["a"]["packed"] = json!({"x":0,"y":0,"w":1,"h":1});
     doc["clips"]["c"]["events"] = json!([{"name":"a","offset":0},{"name":"b","offset":1}]);
     doc["clips"]["c"]["bind"] = json!({"state":"hover"});
+    #[cfg(feature = "client")]
+    {
+        use ashfox_bevy_foundation::assets::game::sprite::{SpriteDraw, SpriteView};
+        use bevy::mesh::{Mesh, VertexAttributeValues::Float32x3};
+        // The centre has 11 and 4 cells for tiles of 4 and 3: the last ones are cut, not squeezed.
+        let mut frame = blank.clone();
+        frame["nineSlice"] = json!({"left":1,"right":2,"top":1,"bottom":1});
+        frame["layout"] = json!({"minimum":{"width":5,"height":3},"content":{"x":1,"y":1,"w":4,"h":3},
+            "horizontal":"repeat","vertical":"repeat"});
+        frame["trim"] = json!({"x":0,"y":0,"w":7,"h":5});
+        frame["packed"] = json!({"x":0,"y":0,"w":7,"h":5});
+        let mut tiled = load(&doc).unwrap();
+        tiled
+            .sprites
+            .insert("a".into(), serde_json::from_value(frame).unwrap());
+        tiled.texture = Some(Default::default());
+        let view = SpriteView {
+            origin: Default::default(),
+            size: UVec2::new(14, 6),
+            scale: 1,
+            clip: None,
+            layer: 0,
+        };
+        let Some(SpriteDraw::Mesh(mesh, _)) = view.draw(&tiled, "a").unwrap() else {
+            panic!("a repeating axis is tiled as a mesh");
+        };
+        let Some(Float32x3(at)) = mesh.attribute(Mesh::ATTRIBUTE_POSITION) else {
+            panic!("positions");
+        };
+        // The centre patch starts its tiles at x 1, 5, 9 and y 1, 4.
+        for tile in [[9., -4.], [12., -5.]] {
+            assert!(at.iter().any(|v| v[..2] == tile), "{tile:?}");
+        }
+    }
     let atlas = load(&doc).unwrap();
     use ashfox_bevy_foundation::assets::game::sprite::{SpriteAction::*, SpriteEdge, SpriteInput};
     let mut button = atlas.control("s").unwrap();
