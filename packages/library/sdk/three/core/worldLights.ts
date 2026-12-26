@@ -9,6 +9,7 @@ import { collectRootMeshes } from './helpers';
 import { createRoomLight } from './worldInteriorLighting';
 import type { LampHazeUniforms } from './lampHaze';
 import { WorldFrameClock } from './worldFrame';
+import { pointSources } from './regionalCasters';
 import { createWorldPointShadows } from './worldPointShadows';
 import type { ResolvedLightSchedule } from './worldAtmoMath';
 import type { AshfoxRegionalWorldLoadOptions } from './regionalTypes';
@@ -229,6 +230,7 @@ function assignPointSlot(
   slot.ranked = entry;
   slot.score = entry.score;
   lightKeySet(slotMap, entry.key, slot);
+  if (slot.shadowSlot) pointSources.set(light.shadow.camera, data.id);
   light.position.set(...data.position);
   light.color.set(data.color);
   light.distance = effectiveLightRadius(entry.source);

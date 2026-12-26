@@ -17,6 +17,7 @@ import {
   type RegionalMaterialExtras,
   type RegionalPlacement,
 } from '../../spec/regionalIndex';
+import { casterSpot, casterRanges, partitionCuts, bindCasterSlots } from './regionalCasters';
 import { RegionalPoses, regionalPoses } from './post/motion';
 import { ClusterDraw, type ClusterSource, type RegionalArchetypePart } from './regionalClusters';
 import { threeAdapter, type ThreeGltf } from './adapter';
@@ -358,7 +359,7 @@ function jointParts(
     const driver = drivers[attributes.skinIndex!.getX(vertex)]!;
     let indices = groups.get(driver);
     if (!indices) groups.set(driver, (indices = []));
-    indices.push(vertex);
+    indices.push(i);
   }
   return partition(part, groups);
 }
@@ -366,16 +367,21 @@ function jointParts(
 function partition(part: RegionalArchetypePart, groups: Map<THREE.Object3D | null, number[]>) {
   return [...groups].map(([driver, indices]) => {
     const geometry = groups.size === 1 ? part.geometry : new THREE.BufferGeometry();
+    let cuts = part.cuts;
     if (geometry !== part.geometry) {
       for (const [name, attr] of Object.entries(part.geometry.attributes))
         geometry.setAttribute(name, attr);
+      cuts = partitionCuts(cuts, indices);
+      if (part.geometry.index) {
+        for (let i = 0; i < indices.length; i++) indices[i] = part.geometry.index.getX(indices[i]!);
+      }
       geometry.setIndex(indices);
       geometry.boundingBox = part.geometry.boundingBox;
       geometry.boundingSphere = part.geometry.boundingSphere;
     }
-    if (!driver) return { ...part, geometry };
+    if (!driver) return { ...part, geometry, cuts };
     const local = driver.matrixWorld.clone().invert().multiply(part.matrix);
-    return { ...part, geometry, joint: { driver, local } };
+    return { ...part, geometry, cuts, joint: { driver, local } };
   });
 }
 
@@ -400,7 +406,7 @@ function publishedParts(gltf: ThreeGltf, runs: readonly RegionalClusterRun[]) {
         throw new Error('Invalid prop driver or index range');
       const indices = groups.get(driver) ?? [];
       next += run.count;
-      for (let i = run.first; i < next; i++) indices.push(index.getX(i));
+      for (let i = run.first; i < next; i++) indices.push(i);
       groups.set(driver, indices);
     }
     if (next !== index.count) throw new Error('Incomplete prop index ranges');
@@ -411,8 +417,10 @@ function publishedParts(gltf: ThreeGltf, runs: readonly RegionalClusterRun[]) {
 async function exteriorParts(
   gltf: ThreeGltf,
   textures: RegionalTextures,
-  batch?: RegionalArchetype['batch'],
+  archetype: RegionalArchetype,
+  inside: boolean,
 ) {
+  const batch = inside ? undefined : archetype.batch;
   const motion = propMotion(gltf);
 
   const split = motion && batch && publishedParts(gltf, batch.runs);
@@ -424,6 +432,8 @@ async function exteriorParts(
   );
   const parts = meshesOf(gltf.scene).flatMap((mesh) => {
     const part = partOf(mesh);
+    const ref = gltf.parser.associations.get(mesh) as { meshes: number; primitives: number };
+    part.cuts = casterRanges(archetype.targets, inside, ref.meshes, ref.primitives);
     if (surfaces.length) {
       const material = gltf.parser.associations.get(part.material)?.materials;
       if (material === undefined || !surfaces[material])
@@ -463,7 +473,7 @@ const readModel = async (
     gltf.scene.updateMatrixWorld(true);
     if (!inside && archetype.maps) await dress(gltf, archetype.maps, textures, signal, own);
     if (!meta || !words) {
-      return await exteriorParts(gltf, textures, inside ? undefined : archetype.batch);
+      return await exteriorParts(gltf, textures, archetype, inside);
     }
     const crowd = {
       scene: gltf.scene,
@@ -1000,6 +1010,7 @@ class RegionalDraw {
           list.every((spot) => closed.has(spot)),
         );
       this.fill(mesh, model.parts[at]!.matrix, list);
+      bindCasterSlots(mesh, model.parts[at]!.cuts, list);
     };
     set.meshes.forEach((mesh, at) => {
       const distant = set.far[at];
@@ -1131,7 +1142,13 @@ class RegionalDraw {
         const design = this.header.archetypes[p.archetype]!;
         if (!design.batch) continue;
         const spots = byModel.get(p.archetype) ?? [];
-        spots.push(regionalPlacementMatrix(this.header, design, p, new THREE.Matrix4()));
+        spots.push(
+          casterSpot(
+            regionalPlacementMatrix(this.header, design, p, new THREE.Matrix4()),
+            design,
+            p,
+          ),
+        );
         byModel.set(p.archetype, spots);
       }
     }
@@ -1197,7 +1214,7 @@ class RegionalDraw {
             .flatMap((data) => [...data.placements, ...data.plants])
             .filter((placement) => placement.archetype === key);
     const outside = placed.map((at) =>
-      regionalPlacementMatrix(this.header, design, at, new THREE.Matrix4()),
+      casterSpot(regionalPlacementMatrix(this.header, design, at, new THREE.Matrix4()), design, at),
     );
     const spots = outside.concat(this.furnished.get(key) ?? []);
     if (!spots.length && !this.sets.has(key)) return;

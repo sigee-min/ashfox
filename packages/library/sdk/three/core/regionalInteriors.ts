@@ -15,6 +15,7 @@ import {
   type RegionalPlacement,
   type RegionalTileRecord,
 } from '../../spec/regionalIndex';
+import { casterSpot } from './regionalCasters';
 import { insideKey, regionalPlacementMatrix, type createRegionalModels } from './regionalDraw';
 import type { AshfoxTileEvent } from './regionalTypes';
 
@@ -121,8 +122,8 @@ const spotsOf = (header: RegionalHeader, rooms: readonly Near[]) => {
   for (const { at } of rooms) {
     const building = archetypes[at.archetype]!;
     const shell = regionalPlacementMatrix(header, building, at, new THREE.Matrix4());
-    if (building.interior!.shell) stand(insideKey(at.archetype), shell);
-    for (const { archetype, position, rotation } of building.interior!.props) {
+    if (building.interior!.shell) stand(insideKey(at.archetype), casterSpot(shell, building, at));
+    for (const [prop, { archetype, position, rotation }] of building.interior!.props.entries()) {
       const [px, pz] = archetypes[archetype]!.pivot;
       const spot = new THREE.Matrix4()
         .makeRotationY(THREE.MathUtils.degToRad(rotation))
@@ -133,7 +134,7 @@ const spotsOf = (header: RegionalHeader, rooms: readonly Near[]) => {
         )
         .multiply(matrix.makeTranslation(-px * bm, 0, -pz * bm))
         .premultiply(shell);
-      stand(archetype, spot);
+      stand(archetype, casterSpot(spot, building, at, prop));
     }
   }
   return spots;
