@@ -4,10 +4,19 @@
  * zones hold. Which of the other cells are free depends on what asks.
  */
 import type { Bounds2 } from '../frontage';
+import { contentOf } from './lookup';
 import type { LotPlan } from './lots';
 import type { Quay } from './quay';
 import type { ZoneGround } from './terrain';
-import type { GroundCell, GroundKind, PlacedObject, Support, ZonePlan } from './types';
+import type {
+  GroundCell,
+  GroundKind,
+  Headroom,
+  PlacedObject,
+  RegionalInput,
+  Support,
+  ZonePlan,
+} from './types';
 
 export const RESERVED = {
   street: 1,
@@ -28,6 +37,8 @@ export interface Reservations {
   readonly level: Int32Array;
   /** Tick of the lowest thing that hangs over a cell. */
   readonly overhead: Int32Array;
+  /** Ticks a street keeps free over a cell, 0 off the streets. */
+  readonly room: Uint8Array;
   /** 1 inside a lot. */
   readonly yard: Uint8Array;
   /** -1 outside the zone. */
@@ -165,6 +176,29 @@ const claimEarlier = (earlier: readonly ZonePlan[], claim: Claim) => {
   }
 };
 
+/** The `headroom` of each street class over the way, the bands and the quay it laid. */
+export const headroomOf = (
+  { packs }: RegionalInput,
+  paths: RegionalInput['intent']['paths'],
+  { frontage }: LotPlan,
+  quay: Quay['cells'],
+): Headroom[] => {
+  const classes = new Map(
+    paths.map(({ symbol, street, span }) => {
+      return [symbol, 2 * contentOf(packs, street, 'street', span).headroom];
+    }),
+  );
+  const ticks = new Map(frontage.edges.map((e) => [e.pathId, classes.get(e.classPathId)!]));
+  for (const { id, pathId } of frontage.squares) ticks.set(id, ticks.get(pathId)!);
+  return [
+    ...frontage.publicCells.map(({ x, z, routeIds }) => {
+      return { x, z, ticks: Math.max(...routeIds.map((route) => ticks.get(route) ?? 0)) };
+    }),
+    ...frontage.sides.map(({ x, z, routeId }) => ({ x, z, ticks: ticks.get(routeId)! })),
+    ...[...quay.values()].map(({ x, z, pathId }) => ({ x, z, ticks: ticks.get(pathId)! })),
+  ];
+};
+
 /** Houses and the hedge line of every lot. */
 const claimLots = (lots: LotPlan, claim: Claim, inLot: (x: number, z: number) => void) => {
   for (const { lot, footprint } of lots.structures) {
@@ -185,6 +219,7 @@ export const reserveZone = (
   lots: LotPlan,
   earlier: readonly ZonePlan[],
   quay: Quay['cells'],
+  headroom: readonly Headroom[],
 ): Reservations => {
   const { minX, minZ, sizeX, sizeZ } = ground.grid;
   const mask = new Uint8Array(sizeX * sizeZ);
@@ -210,7 +245,12 @@ export const reserveZone = (
   claimStreets(lots, claim);
   for (const cell of quay.values()) claim(cell.x, cell.z, RESERVED.side, cell.y);
   claimDoorSights(lots.structures, claim);
-  const reserved = { ground, mask, level, overhead, yard, index };
+  const room = new Uint8Array(mask.length);
+  for (const { x, z, ticks } of [headroom, ...earlier.map((zone) => zone.headroom)].flat()) {
+    const at = index(x, z);
+    if (at >= 0) room[at] = Math.max(room[at]!, ticks);
+  }
+  const reserved = { ground, mask, level, overhead, room, yard, index };
   for (const object of earlier.flatMap((zone) => zone.objects)) hang(reserved, object);
   return reserved;
 };

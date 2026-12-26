@@ -190,17 +190,29 @@ const run = async (): Promise<void> => {
   const lamps = dense.flatMap((t) => t.objects).filter(({ id }) => id.includes('lamps'));
   const beyond = lamps.filter(({ facing }) => facing.dx === 1 || facing.dz === 1);
   assert.ok(beyond.length > 0, 'no lamp stands west or north of its street');
-  // A crown high enough stays over a street, also across the border of its tile.
-  const open = new Set(dense.flatMap((t) => t.ground).map((c) => `${c.x},${c.z}`));
+  // A crown two blocks up stays over a street that keeps two blocks free, also across the
+  // border of its tile; over one that keeps three it is refused.
   const tileOf = (x: number, z: number) => `${Math.floor(x / 32)},${Math.floor(z / 32)}`;
-  const across = dense
-    .flatMap((t) => t.objects)
-    .filter(({ id, origin, footprint }) => {
-      const reaches = cellsOf(footprint, 2).filter((c) => open.has(String(c)));
-      const anchor = tileOf(origin.x, origin.z);
-      return id.includes('woodtrees') && reaches.some(([x, z]) => tileOf(x, z) !== anchor);
-    });
-  assert.ok(across.length > 0, 'no high crown reaches over a street of the next tile');
+  const overStreet = (tiles: typeof dense) => {
+    const open = new Set(tiles.flatMap((t) => t.ground).map((c) => `${c.x},${c.z}`));
+    return tiles
+      .flatMap((t) => t.objects)
+      .filter(({ id }) => id.includes('woodtrees'))
+      .map(({ origin, footprint }) => {
+        const reaches = cellsOf(footprint, 2).filter((c) => open.has(String(c)));
+        return reaches.filter(([x, z]) => tileOf(x, z) !== tileOf(origin.x, origin.z));
+      });
+  };
+  assert.ok(
+    overStreet(dense).some((cells) => cells.length > 0),
+    'no crown over the next tile',
+  );
+  const tall = regional.planRegionalWorld(inputOf(1, `${core} ${crowd}`, 'k.dressed'));
+  assert.ok(tall.ok);
+  assert.ok(
+    overStreet(tilesOf(tall.plan)).every((cells) => cells.length === 0),
+    'under 3b',
+  );
   // Where the arm of a turned thing points: it is never over a street, though the thing is by one.
   const arm: Record<string, number[]> = { '0,1': [1, 0], '1,0': [0, -1], '0,-1': [-1, 0] };
   const arms = `populate zarms { in = core; use = k.arm; density = 1; }`;

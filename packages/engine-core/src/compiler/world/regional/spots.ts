@@ -71,13 +71,15 @@ export const placed = (item: Setting, spot: Spot, y: number, size: Sides): Place
 };
 
 /** Whether a crown with its underside at this tick leaves a walker room over a cell it reaches. */
-const roomUnder = ({ mask, level }: Reservations, at: number, underside: number): boolean =>
-  at < 0 || !(mask[at]! & OPEN_TO_A_CROWN) || underside - level[at]! >= WALKER_TICKS;
+const roomUnder = ({ mask, level, room }: Reservations, at: number, underside: number): boolean =>
+  at < 0 ||
+  !(mask[at]! & OPEN_TO_A_CROWN) ||
+  underside - level[at]! >= Math.max(WALKER_TICKS, room[at]!);
 
 /**
  * The object at a spot if it may stand there: every cell of its footprint free for its support
  * and on one level with room under what hangs there, its crown clear of houses, walks and doors,
- * and what reaches over a street high enough for a walker. `open` names the claims that it may
+ * and what reaches over a street as high as its class keeps free. `open` names the claims that it may
  * share. What floats or spans the bank is checked by its hull instead.
  */
 export const objectAt = (

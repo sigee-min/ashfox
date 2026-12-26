@@ -212,10 +212,18 @@ export interface PlazaView {
 /** An authored preview with `at` and `target` by name, else the view of the first plaza. */
 export type PlanStart = { readonly preview: string } | { readonly view: PlazaView };
 
+/** What the class of a street keeps free over a cell of its way or of a band beside it. */
+export interface Headroom {
+  readonly x: number;
+  readonly z: number;
+  readonly ticks: number;
+}
+
 export interface ZonePlan {
   readonly id: string;
   readonly bounds: Bounds2;
   readonly ground: readonly GroundCell[];
+  readonly headroom: readonly Headroom[];
   readonly contacts: readonly ContactCell[];
   readonly structures: readonly PlacedStructure[];
   readonly objects: readonly PlacedObject[];

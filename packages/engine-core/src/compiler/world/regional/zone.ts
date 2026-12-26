@@ -16,7 +16,7 @@ import { populateZone } from './populate';
 import { setCentres } from './centres';
 import { quayOf } from './quay';
 import { cutSteps, type Berth } from './stairs';
-import { claimedBy, reserveZone } from './reserve';
+import { claimedBy, headroomOf, reserveZone } from './reserve';
 import type { PopulateItem } from './spots';
 import type { Flyer } from './flights';
 import { plazaView } from './startView';
@@ -266,7 +266,8 @@ export const planZone = (
     .map((block) => populateItem(input, block));
   const streets = { paths: mine(intent.paths), plazas: mine(intent.plazas) };
   const built = quayOf(ground, lots.frontage, waterfrontsOf(input, streets.paths));
-  const reserved = reserveZone(ground, lots, earlier, built.cells);
+  const headroom = headroomOf(input, streets.paths, lots, built.cells);
+  const reserved = reserveZone(ground, lots, earlier, built.cells, headroom);
   const context = { seed: intent.seed, reserved, publicCells: lots.frontage.publicCells };
   const dressing = { input, lots, ...streets, span: zone.span };
   const centres = setCentres(dressing, reserved);
@@ -291,6 +292,7 @@ export const planZone = (
     id: zone.symbol,
     bounds,
     ground: cells,
+    headroom,
     contacts,
     structures,
     objects,
