@@ -106,6 +106,10 @@ const copySources = (root: string) => {
     profile = ui_9slice; canvas = (16px,16px); slice = (2px,2px,2px,2px);
     export resource ink : material { ramp = [#151828,#405479,#7f9bb8,#ddfaff]; }
     rect body { at = (3px,4px); size = (8px,6px); material = ink; tone = 2; }
+    frame rest {}
+    frame lift { override { target = "body"; move = (0px,-1px); } }
+    clip pulse { ticks_per_second = 12; loop = loop;
+      steps = [(rest,2),(lift,3),(rest,1)]; events = [(0,a),(2,b),(2,c),(5,d)]; }
   }`,
   );
   return [

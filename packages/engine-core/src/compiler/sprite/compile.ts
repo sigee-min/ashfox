@@ -3,19 +3,16 @@ import { canonicalJsonString } from '../../canonicalJson';
 import { locateInputDetail } from '../../project/source/spans';
 import { SPRITE_POLICY, SpriteInputError } from '../../project/sprite/contract';
 import { readSpriteDocument } from '../../project/sprite/read';
-import { sha256ByteDigest, sha256Utf8ChunksDigest } from '../../provenance/digest';
+import { sha256ByteDigest } from '../../provenance/digest';
 import { assertTextureDimensions } from '../../textures/limits';
 import { encodeCanonicalPng } from '../../textures/textureRecipe/png';
 import {
   assertCanonicalTextureRaster,
-  canonicalRgbaBackingBuffer,
   type CanonicalTextureRaster,
 } from '../../textures/textureRecipe/raster';
 import type { SpriteBuild, SpriteProduct } from './contract';
-import { rasterizeIndexed } from './rasterIndexed';
-import { bleedTransparentRgb, createCanonicalRaster, isVisibleSpriteAlphaByte } from './raster';
-
-const SPRITE_HASH_CHUNK_BYTES = 1024;
+import { compileFlipbook } from './flipbook';
+import { createCanonicalRaster, isVisibleSpriteAlphaByte } from './raster';
 
 // --- Public sprite document compilation and preview scaling ---
 
@@ -34,19 +31,6 @@ const normalizeHexColors = (v: unknown): unknown => {
 
 const digest = (v: unknown): string =>
   sha256ByteDigest(encodeUtf8(canonicalJsonString(normalizeHexColors(v))));
-
-function* spriteProductJson(
-  width: number,
-  height: number,
-  bytes: Uint8Array,
-): IterableIterator<string> {
-  yield `{"height":${height},"kind":"sprite","rgba":[`;
-  for (let offset = 0; offset < bytes.length; offset += SPRITE_HASH_CHUNK_BYTES) {
-    if (offset > 0) yield ',';
-    yield bytes.subarray(offset, offset + SPRITE_HASH_CHUNK_BYTES).join(',');
-  }
-  yield `],"width":${width}}`;
-}
 
 const summarizeReceiptCoverage = (bytes: Uint8Array, width: number, height: number) => {
   const colors = new Set<number>();
@@ -80,11 +64,8 @@ export const compileSpriteDocument = (raw: unknown, file = 'sprite.ashfox'): Spr
     const doc = readSpriteDocument(raw, file);
     const [width, height] = doc.item.canvas;
     const sourceHash = digest(doc);
-    const painted = rasterizeIndexed(doc, file);
-    const final = { ...painted, raster: bleedTransparentRgb(painted.raster) };
-    const bytes = canonicalRgbaBackingBuffer(final.raster.rgba) ?? final.raster.rgba.copy();
-    const summary = summarizeReceiptCoverage(bytes, width, height);
-    if (summary.visible === 0) {
+    const { preview, summary, ...book } = compileFlipbook(doc, file, summarizeReceiptCoverage);
+    if (!doc.frames.length && summary.visible === 0) {
       throw new SpriteInputError({
         code: 'sprite.empty',
         file,
@@ -93,27 +74,12 @@ export const compileSpriteDocument = (raw: unknown, file = 'sprite.ashfox'): Spr
         actual: 'transparent sprite',
       });
     }
-    const png = encodeCanonicalPng(final.raster);
+
     const product: SpriteProduct = Object.freeze({
       id: doc.item.id,
       profile: doc.item.profile,
-      frames: [
-        {
-          id: doc.item.id,
-          sprite: doc.item.id,
-          width,
-          height,
-          png,
-          bounds: summary.bounds,
-          pivot: { x: width / 2, y: height / 2 },
-          sockets: {},
-          hitboxes: [],
-          ...(doc.item.slice ? { nineSlice: doc.item.slice } : {}),
-        },
-      ],
-      clips: {},
-      ...final,
-      png,
+      ...book,
+      ...preview,
 
       receipt: Object.freeze({
         id: doc.item.id,
@@ -122,8 +88,14 @@ export const compileSpriteDocument = (raw: unknown, file = 'sprite.ashfox'): Spr
         closureHash: sourceHash,
         policy: SPRITE_POLICY,
         buildKey: digest({ closureHash: sourceHash, policy: SPRITE_POLICY }),
-        productHash: sha256Utf8ChunksDigest(spriteProductJson(width, height, bytes)),
-        pngHash: sha256ByteDigest(png),
+        productHash: digest({
+          frames: book.frames.map(({ png, ...frame }) => ({
+            ...frame,
+            pngHash: sha256ByteDigest(png),
+          })),
+          clips: book.clips,
+        }),
+        pngHash: sha256ByteDigest(preview.png),
         width,
         height,
         colors: summary.colors,

@@ -82,8 +82,8 @@ ashfox 1 sprite clasp {
   cell, with ties within 0.000000001 pixels rounded away from zero.
 - Addresses follow names, so inserting a sibling leaves `row.rivet[1].face`
   and `row.rivet[1]:tip` unchanged. Each `override` targets one descendant
-  relative to its containing part. Combine `hide`, `move` (an offset in the
-  target's parent coordinates), and `material` (a plane's replacement ramp)
+  relative to its containing part. Combine `hide`, `turn`, `mirror`, `mask`, `move`
+  (an offset in the target's parent coordinates) and `material` (a replacement ramp)
   in one block per target. The outer caller wins for each supplied field.
   Keep all referenced stops available on the new ramp.
 - A plane can `clip_to` an earlier, unrepeated plane in its own group. Repeat
@@ -94,7 +94,58 @@ The compiler checks up to 32 levels, 96 expanded planes, 16,384 instances,
 524,288 combined patch cells, other mask operations, anchors and overrides,
 and 1,048,576 UTF-16 units for qualified paths. Local offsets are within
 ±256 pixels and transformed coordinates within ±8,192. Hidden parts count
-toward the limits. The compiler checks layout before emitting planes.
+toward the limits. The compiler checks each plane before emitting it.
+
+## Frames and clips
+
+Name a pose with `frame`. Leave the block empty to show the base drawing.
+Use `from` to inherit the edits of one earlier frame. Only fields you supply
+change, so the second bead below stays raised when it lights up.
+
+```ashfox
+ashfox 1 sprite beads {
+  export resource lake : material { ramp = [#11152c,#235172,#24b4be,#abffee]; }
+  export resource sun : material { ramp = [#21152b,#a04926,#f3a735,#fff2a0]; }
+  profile = icon;
+  canvas = (16px,10px);
+  part bead {
+    at = (3px,4px);
+    repeat { count = 2; step = (7px,0px); }
+    rect face { at = (0px,0px); size = (3px,3px); material = lake; tone = 2; top = 3; }
+  }
+  frame rest {}
+  frame up { override { target = "bead[1]"; move = (0px,-1px); } }
+  frame lit {
+    from = up;
+    override { target = "bead[1].face"; material = sun; }
+  }
+  clip pulse {
+    ticks_per_second = 10;
+    loop = loop;
+    steps = [(rest,3), (up,1), (lit,3), (up,1)];
+    events = [(0,start), (4,flash)];
+  }
+}
+```
+
+- Write one `override` per target in a frame, starting the path at the sprite
+  root. Use `move` for the offset from the original placement. Replacing an
+  inherited offset does not add to it. Set `turn` to 0–3 clockwise quarter
+  turns and `mirror` to `x` or `off`. Use `hide = true;` to hide a subtree
+  and `hide = false;` to show it again. A hidden parent hides its children.
+- On a painted plane, `mask = art.edge;` exchanges the silhouette and
+  `material = sun;` exchanges the ramp. Each referenced tone must exist.
+  Anchors follow the pose. Visible anchors become sockets at cell centers
+  measured from the top left canvas edge, so cell (0,0) gives (0.5,0.5).
+- A clip lists one or more (frame, duration) pairs. The rate and durations
+  are positive whole numbers. Use `loop = once;` to hold the last pose.
+  Optional events are (tick, name) pairs in time order. Ticks start at zero
+  and must be less than the total duration. Ties retain source order.
+- Declare up to 64 frames and 64 clips. Use every frame in at least one clip.
+  Each clip can contain up to 16,384 steps and 16,384 events. The layout
+  limits above apply across the base and poses, with 96 planes per pose.
+  The preview uses the first declared pose. Clips can share a pose when
+  its pixels and geometry match. The PNG stacks the distinct canvases vertically in `frames` order.
 
 ## Geometry
 

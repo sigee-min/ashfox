@@ -338,7 +338,7 @@ const spriteBindings = (graph: SpriteGraph) => {
         });
       }
     }
-    for (const key of ['layers', 'overrides']) {
+    for (const key of ['layers', 'overrides', 'frames']) {
       const list = record[key];
       if (Array.isArray(list)) out[key] = list.map((child) => bind(path, child, used));
     }

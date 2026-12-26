@@ -1,7 +1,7 @@
+import { createHash } from 'node:crypto';
 import { resolveSurfaceDescriptor } from '../../src/compiler/surface/layer';
 import { sourceTable, surfaceOf } from '../../src/export/targets/gltf/world/surfaceRegistry';
 import { packSurfaceAtlas } from '../../src/export/targets/gltf/world/worldAtlasCustom';
-import { sha256Utf8ChunksDigest } from '../../src/provenance/digest';
 import {
   DEFAULT_ASHFOX_SETTINGS,
   resolveSettings,
@@ -31,17 +31,20 @@ const atlasMemoKey = (settings?: AshfoxSettingsOverride, tilePx?: number): strin
   const { blocks } = resolveSettings(settings);
   const normalStrength = blocks.normalStrength / DEFAULT_ASHFOX_SETTINGS.blocks.normalStrength;
   const descs = records.map(resolveSurfaceDescriptor);
-  function* chunks(): IterableIterator<string> {
-    yield `${tilePx}|${normalStrength}|${blocks.noiseStrength}|${blocks.groundContrastMax}|${blocks.maxColors}|${records.length}\n`;
-    for (let i = 0; i < records.length; i += 1) {
-      const r = records[i]!;
-      const d = descs[i]!;
-      yield `${r.recipe.file}#${r.recipe.id}\0${d.reliefDepthM}\0${d.legacyHeightScale}\0${r.value.roughness ?? ''}\0${r.value.metallic ?? ''}\0`;
-      yield JSON.stringify(r.recipe.value);
-      yield '\n';
-    }
+  const key = createHash('sha256');
+  key.update(
+    `${tilePx}|${normalStrength}|${blocks.noiseStrength}|${blocks.groundContrastMax}|${blocks.maxColors}|${records.length}\n`,
+  );
+  for (let i = 0; i < records.length; i += 1) {
+    const r = records[i]!;
+    const d = descs[i]!;
+    key.update(
+      `${r.recipe.file}#${r.recipe.id}\0${d.reliefDepthM}\0${d.legacyHeightScale}\0${r.value.roughness ?? ''}\0${r.value.metallic ?? ''}\0`,
+    );
+    key.update(JSON.stringify(r.recipe.value));
+    key.update('\n');
   }
-  return sha256Utf8ChunksDigest(chunks());
+  return key.digest('hex');
 };
 
 const cloneAtlas = (atlas: NonNullable<typeof lastAtlas>): ReturnType<typeof packSurfaceAtlas> => ({

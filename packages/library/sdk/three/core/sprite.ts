@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import type { GameFileWire } from '../../spec/gameManifest';
+import { createSpriteBatch } from './spritePlayback';
 import { threeAdapter } from './adapter';
 import { resolveRelUrl } from './helpers';
 import { readSpriteAtlas, type SpriteAtlasWire } from '../../spec/spriteAtlas';
@@ -157,6 +158,9 @@ function spriteAtlasView(
   return {
     texture,
     doc,
+    createBatch(capacity) {
+      return createSpriteBatch(this, capacity);
+    },
     frame(id) {
       const uv = ashfoxAtlasUv(doc, id);
       if (!uv) return;

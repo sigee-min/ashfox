@@ -1,5 +1,5 @@
 import { copySourceSpans, keySourceSpan } from '../source/spans';
-import { placeSpriteParts, type SpritePart, type Override } from './layout';
+import { layoutBudget, placeSpriteParts, type SpritePart, type Override } from './layout';
 import {
   SPRITE_LAYOUT_ENTRIES,
   SPRITE_PROFILES,
@@ -7,6 +7,7 @@ import {
   type SpriteDocument,
 } from './contract';
 import {
+  readDeclared,
   readMasks,
   readMaterials,
   readFinishes,
@@ -86,9 +87,13 @@ export const readSpriteDocument = (raw: unknown, file = 'sprite.ashfox'): Sprite
   const slice = readNineSlice(file, item.slice, profile, ...canvas);
   const context = { file, canvas, masks, materials, finishes, budget };
   const roots = readParts(context, item, root.parts);
-  const { layers, anchors } = placeSpriteParts(roots, materials);
+  const limits = layoutBudget();
+  const { layers, anchors } = placeSpriteParts(roots, materials, new Map(), limits);
   if (!layers.length) failSprite(file, '/item/layers', 'at least one plane', 0);
+  const { frames, clips } = readMotion(item, context, roots, id, limits);
   return freezeSpriteDoc({
+    frames,
+    clips,
     materials: [...materials.values()],
     item: { id, profile, canvas, slice, layers, anchors },
   });
@@ -105,10 +110,11 @@ const readRepeat = (file: string, value: unknown, at: string) => {
 };
 
 const placement = (
-  file: string,
+  context: PaintContext,
   r: Record<string, unknown>,
   at: string,
 ): Partial<Omit<SpritePart, 'id' | 'file'>> => {
+  const { file } = context;
   const pos = (key: string) =>
     key in r ? readPixelSize(file, r[key], at + '/' + key, -256) : undefined;
   const anchors = readList(file, r.anchors ?? [], at + '/anchors', 96).map((v, i) => {
@@ -121,7 +127,7 @@ const placement = (
       at: readPixelSize(file, a.at, ptr + '/at', -256),
     };
   });
-  const overrides = readOverrides(file, r.overrides, at + '/overrides');
+  const overrides = readOverrides(context, r.overrides, at + '/overrides');
   return {
     anchors,
     overrides,
@@ -142,7 +148,7 @@ const readRelative = (file: string, r: Record<string, unknown>, at: string) => {
   return { file, ...keySourceSpan(r, 'relative'), part: match[1]!, anchor: match[2]! };
 };
 
-const readOverrides = (file: string, raw: unknown, at: string): Override[] => {
+const readOverrides = ({ file, masks }: PaintContext, raw: unknown, at: string): Override[] => {
   const seen = new Set<string>();
   return readList(file, raw ?? [], at, 96).map((value, i) => {
     const ptr = at + '/' + i;
@@ -151,11 +157,20 @@ const readOverrides = (file: string, raw: unknown, at: string): Override[] => {
     if (typeof target !== 'string' || target.length > 1792 || seen.has(target))
       return failSprite(file, ptr + '/target', 'unique override target', target);
     seen.add(target);
-    if (Object.keys(r).length === 1) failSprite(file, ptr, 'hide, move or material', target);
+    if (Object.keys(r).length === 1) failSprite(file, ptr, 'part edit', target);
     return {
       file,
       ...keySourceSpan(r, 'target'),
       target,
+      ...('turn' in r && { turn: readInt(file, r.turn, ptr + '/turn', 0, 3) }),
+      ...('mirror' in r && {
+        mirror: spriteEnum(file, r.mirror, ptr + '/mirror', ['x', 'off']) === 'x',
+      }),
+      ...('mask' in r && {
+        mask:
+          masks.get(readId(file, r.mask, ptr + '/mask')) ??
+          failSprite(file, ptr + '/mask', 'declared mask', r.mask),
+      }),
       ...('move' in r && { move: readPixelSize(file, r.move, ptr + '/move', -256) }),
       ...('hide' in r && { hide: readBool(file, r.hide, ptr + '/hide') }),
       ...('material' in r && { material: readId(file, r.material, ptr + '/material') }),
@@ -223,7 +238,7 @@ const readParts = (context: PaintContext, item: Record<string, unknown>, parts: 
     if (cached) return cached;
     const { raw, at } = definitions.get(id) ?? failSprite(file, ptr, 'declared part', id);
     active.add(id);
-    const group = { id, file, ...placement(file, raw, at), children: children(raw, at, depth) };
+    const group = { id, file, ...placement(context, raw, at), children: children(raw, at, depth) };
     active.delete(id);
     bound.set(id, group);
     return group;
@@ -240,7 +255,7 @@ const readParts = (context: PaintContext, item: Record<string, unknown>, parts: 
       const kind = layerKind(r, op);
       spriteBlock(file, r, at, schemas[kind]);
       const name = readId(file, r.id, at + '/id');
-      const part = { file, ...keySourceSpan(r, ''), id: name, ...placement(file, r, at) };
+      const part = { file, ...keySourceSpan(r, ''), id: name, ...placement(context, r, at) };
       if (kind === 'group') return { ...part, children: children(r, at, depth + 1) };
       if (kind === 'instance') {
         const base = definition(readId(file, r.use, at + '/use'), at + '/use', depth + 1);
@@ -272,4 +287,76 @@ const readDefinitions = (file: string, parts: unknown) => {
   });
 
   return definitions;
+};
+
+const readMotion = (
+  item: Record<string, unknown>,
+  context: PaintContext,
+  roots: SpritePart[],
+  sprite: string,
+  limits: ReturnType<typeof layoutBudget>,
+) => {
+  const { file, materials } = context;
+  const frames: SpriteDocument['frames'][number][] = [];
+  const edits = readDeclared<ReadonlyMap<string, Override>>(
+    file,
+    item.frames ?? [],
+    '/item/frames',
+    schemas.frame,
+    (r, ptr, id, earlier) => {
+      const parent =
+        'from' in r
+          ? (earlier.get(readId(file, r.from, ptr + '/from')) ??
+            failSprite(file, ptr + '/from', 'earlier frame', r.from))
+          : undefined;
+      const changes = new Map(parent);
+      for (const edit of readOverrides(context, r.overrides, ptr + '/overrides'))
+        changes.set(edit.target, { ...changes.get(edit.target), ...edit });
+      frames.push({ id, ...placeSpriteParts(roots, materials, changes, limits) });
+      return changes;
+    },
+  );
+  const unused = new Set(edits.keys());
+  const clips = readDeclared<SpriteDocument['clips'][string]>(
+    file,
+    item.clips ?? [],
+    '/item/clips',
+    schemas.clip,
+    (r, ptr) => {
+      let ticks = 0;
+      const steps = readList(file, r.steps, ptr + '/steps', 16384).map((step, i) => {
+        const at = ptr + '/steps/' + i;
+        const [name, time] = readList(file, step, at, 2);
+        const frame = readId(file, name, at + '/0');
+        if (!edits.has(frame)) failSprite(file, at, 'declared frame', frame);
+        unused.delete(frame);
+        const duration = readInt(file, time, at + '/1', 1, Number.MAX_SAFE_INTEGER - ticks);
+        ticks += duration;
+        return { frame, duration };
+      });
+      if (!steps.length) failSprite(file, ptr + '/steps', 'nonempty clip', 0);
+      let last = 0;
+      const events = readList(file, r.events ?? [], ptr + '/events', 16384).map((event, i) => {
+        const at = ptr + '/events/' + i;
+        const [tick, name] = readList(file, event, at, 2);
+        last = readInt(file, tick, at + '/0', last, ticks - 1);
+        return { offset: last, name: readId(file, name, at + '/1') };
+      });
+      return {
+        sprite,
+        ticksPerSecond: readInt(
+          file,
+          r.ticks_per_second,
+          ptr + '/ticks_per_second',
+          1,
+          Number.MAX_SAFE_INTEGER,
+        ),
+        loop: spriteEnum(file, r.loop, ptr + '/loop', ['once', 'loop'] as const),
+        frames: steps,
+        events,
+      };
+    },
+  );
+  for (const id of unused) failSprite(file, '/item/frames', 'frame used in a clip', id);
+  return { frames, clips: Object.fromEntries(clips) };
 };
