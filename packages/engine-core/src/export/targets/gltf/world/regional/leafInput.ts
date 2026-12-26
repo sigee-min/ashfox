@@ -6,6 +6,7 @@ import type { CardinalDir } from '../../../../../compiler/world/access';
 import type { PlacedObject } from '../../../../../compiler/world/regional';
 import type { PlacedStructure, RegionalTile } from '../../../../../compiler/world/regional';
 import { columnAt, copyRun, createColumns, turned } from './columns';
+import { isWay } from './way';
 import { FULL } from './spans';
 import { COLUMN_FLAG, NO_WATER } from './types';
 import type { Columns, Decoration, LeafInput, Placement, RegionalContext } from './types';
@@ -98,9 +99,7 @@ const build = (columns: Columns, tile: RegionalTile, context: RegionalContext): 
       columns.rock[at] = side;
     }
     if (cell.surface !== 'bridge') {
-      const way = ['street', 'plaza', 'crossing', 'junction', 'walk'].includes(cell.surface)
-        ? COLUMN_FLAG.way
-        : 0;
+      const way = isWay(cell.surface) ? COLUMN_FLAG.way : 0;
       columns.flags[at] = columns.flags[at]! | COLUMN_FLAG.paved | way;
       continue;
     }

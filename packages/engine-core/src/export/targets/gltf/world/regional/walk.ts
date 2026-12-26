@@ -7,6 +7,7 @@
  */
 import { regionalTile, type RegionalPlan } from '../../../../../compiler/world/regional';
 import type { TileRange } from '../../../../../compiler/world/regions';
+import { wayErrors } from './way';
 import { inBounds, type Exterior } from './exterior';
 import { cutLeaf, sliceOf, type TileSlice } from './leafInput';
 import type { BuiltTile, Decoration, LeafInput, Placement } from './types';
@@ -46,6 +47,7 @@ export interface WalkInput {
 }
 
 export interface WalkedTile {
+  readonly wayEdgeErrorBlocks: number;
   readonly level: number;
   readonly x: number;
   readonly z: number;
@@ -86,7 +88,7 @@ const leafCutter = ({ plan, context, bounds, exterior, marks }: WalkInput) => {
 };
 
 /** A tile asked of the pool. */
-type Asked = Omit<WalkedTile, 'built'> & {
+type Asked = Omit<WalkedTile, 'built' | 'wayEdgeErrorBlocks'> & {
   readonly built: Promise<BuiltTile>;
   /** It has been given out. */
   given: boolean;
@@ -139,7 +141,7 @@ interface Asking {
 
 const ask = (
   { held }: Asking,
-  tile: Omit<WalkedTile, 'built'>,
+  tile: Omit<WalkedTile, 'built' | 'wayEdgeErrorBlocks'>,
   job: Promise<BuiltTile>,
   below: readonly Asked[] = [],
 ): Asked => {
@@ -176,11 +178,10 @@ const askParent = (
     // The walk may have ended or been cancelled while the children were built.
     signal?.throwIfAborted();
     if (asking.over) throw new Error('The walk has ended');
-    const children = built.map(({ columns, lights, errorTicks, wayEdgeErrorBlocks }) => ({
+    const children = built.map(({ columns, lights, errorTicks }) => ({
       columns,
       lights,
       errorTicks,
-      wayEdgeErrorBlocks,
     }));
     return pool.run({ kind: 'parent', level, x, z, children });
   });
@@ -215,6 +216,7 @@ export async function* walkTiles(
   roots: readonly (readonly [number, number])[],
 ): AsyncGenerator<WalkedTile, void> {
   const { pool, signal, marks } = input;
+  const error = wayErrors(input.plan, rootLevel);
   const asking: Asking = { input, cut: leafCutter(input), held: holdings(marks), over: false };
   const all = (function* () {
     for (const [x, z] of roots) yield* under(asking, rootLevel, x, z);
@@ -238,7 +240,16 @@ export async function* walkTiles(
       fill();
       const { level, x, z, children, placements, decorations } = tile;
       asking.held.given(tile, level === rootLevel);
-      yield { level, x, z, built, children, placements, decorations };
+      yield {
+        level,
+        x,
+        z,
+        wayEdgeErrorBlocks: error(level, x, z),
+        built,
+        children,
+        placements,
+        decorations,
+      };
     }
   } finally {
     asking.over = true;

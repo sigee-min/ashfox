@@ -364,11 +364,22 @@ const residency = async (
     const left = tiles[0]!;
     keyed.set(left.key, { ...left, wayEdgeErrorBlocks: 1 });
     const zoom = createRegionalStream(index, host, given.budget);
-    for (const scale of [2, 1, 2]) {
+    for (const scale of [2, 0.5, 2]) {
       zoom.retarget([5000, 0], given.reach, () => scale);
+      if (zoom.shown().length === 2) {
+        assert.equal(zoom.stats().wayErrorPixels, 2);
+        assert.equal(zoom.stats().wayTilesOverLimit, 1);
+        assert.equal(zoom.stats().readyForView, false);
+      }
       await zoom.settle(() => 0);
-      assert.equal(zoom.shown().length, scale === 1 ? 2 : 5);
+      assert.ok(zoom.stats().readyForView);
+      assert.equal(zoom.shown().length, scale === 0.5 ? 2 : 5);
     }
+    zoom.prepare(() => 0.5);
+    await zoom.settle(() => 0);
+    assert.ok(zoom.stats().prepared && zoom.shown().length === 5);
+    zoom.retarget([5000, 0], given.reach, () => 0.5, true);
+    assert.ok(!zoom.stats().prepared && zoom.shown().length === 2);
     zoom.dispose();
     keyed.set(left.key, left);
 

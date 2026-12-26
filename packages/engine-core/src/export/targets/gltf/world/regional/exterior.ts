@@ -85,7 +85,7 @@ export const exteriorOf = (plan: RegionalPlan, context: RegionalContext, reach: 
   const jobOf = (level: number, x: number, z: number): RegionalJob => {
     const children = [0, 1, 2, 3].map((at) => {
       const { columns } = slice(2 * x + (at & 1), 2 * z + (at >> 1), level);
-      return { columns, lights: [], errorTicks: 0, wayEdgeErrorBlocks: 0 };
+      return { columns, lights: [], errorTicks: 0 };
     });
     return { kind: 'parent', level, x, z, children };
   };

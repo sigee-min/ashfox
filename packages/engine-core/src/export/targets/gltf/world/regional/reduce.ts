@@ -6,7 +6,7 @@
 import { createColumns } from './columns';
 import { combine, FULL } from './spans';
 import { COLUMN_FLAG, NO_WATER } from './types';
-import type { ChildTile, Columns, Light } from './types';
+import type { Columns, Light } from './types';
 
 const { paved, bridge, empty, way } = COLUMN_FLAG;
 
@@ -118,56 +118,21 @@ const reduceCover = (cells: readonly Cell[], out: Columns, at: number): number =
   return Math.max(...covered.map((cell) => Math.abs(cell.from.top[cell.at]! - out.top[at]!)));
 };
 
-/** A mixed column may move a straight edge half a column. Keep the two boundary
- * intervals on either side of the lane aligned. A gap, bend or tile seam without
- * both neighbours, a change of grade or a competing deck needs finer coverage.
- * Only reduce exact children here: another rounding could erase a separating gap.
- */
-const wayEdge = (cells: readonly Cell[], half: number): number => {
-  const path = flagged(cells, way | bridge);
-  if (!path.length) return 0;
-  const { from, at } = path[0]!;
-  const deck = from.flags[at]! & bridge;
-  const heights = deck ? from.top : from.ground;
-  if (path.some((c) => (from.flags[c.at]! & bridge) !== deck || heights[c.at] !== heights[at]))
-    return -1;
-  if (path.length === 4) return 0;
-  if (path.length !== 2 || cells.length !== 4) return -1;
-  const side = from.side;
-  const start = cells[0]!.at;
-  const x = start % side;
-  if (x === 0 || x === side - 2 || start < side || start >= side * (side - 2)) return -1;
-  const along = path[1]!.at - at;
-  if (along !== 1 && along !== side) return -1;
-  const across = along === 1 ? side : 1;
-  const step = at === start ? across : -across;
-  const on = (i: number) => Boolean(from.flags[i]! & (way | bridge));
-  for (const i of [at, at + along]) {
-    if (on(i + 2 * step) || on(i + 3 * step)) return -1;
-  }
-  for (const i of [at - along, at + 2 * along]) {
-    if (on(i + step) && !on(i)) return -1;
-  }
-  return half;
-};
-
 interface Reduced {
-  readonly wayEdgeErrorBlocks: number;
   readonly columns: Columns;
   /** Largest height the step moved anything, in ticks. */
   readonly drift: number;
 }
 
 /** `children` row by row, `(0,0) (1,0) (0,1) (1,1)`. */
-export const reduceColumns = (children: readonly ChildTile[], level: number): Reduced => {
-  const side = children[0]!.columns.side;
-  let wayEdgeErrorBlocks = children.some((c) => c.wayEdgeErrorBlocks !== 0) ? -1 : 0;
+export const reduceColumns = (children: readonly Columns[]): Reduced => {
+  const side = children[0]!.side;
   const half = side / 2;
   const columns = createColumns(side, 0);
   let drift = 0;
   for (let z = 0; z < side; z += 1) {
     for (let x = 0; x < side; x += 1) {
-      const from = children[Math.floor(z / half) * 2 + Math.floor(x / half)]!.columns;
+      const from = children[Math.floor(z / half) * 2 + Math.floor(x / half)]!;
       const at = z * side + x;
       const first = (z % half) * 2 * side + (x % half) * 2;
       const cells = [first, first + 1, first + side, first + side + 1]
@@ -178,15 +143,11 @@ export const reduceColumns = (children: readonly ChildTile[], level: number): Re
         columns.water[at] = NO_WATER;
         continue;
       }
-      if (wayEdgeErrorBlocks >= 0) {
-        const edge = wayEdge(cells, 2 ** (level - 1));
-        wayEdgeErrorBlocks = edge < 0 ? -1 : Math.max(edge, wayEdgeErrorBlocks);
-      }
       drift = Math.max(drift, reduceGround(cells, columns, at));
       drift = Math.max(drift, reduceCover(cells, columns, at));
     }
   }
-  return { columns, drift, wayEdgeErrorBlocks };
+  return { columns, drift };
 };
 
 /**

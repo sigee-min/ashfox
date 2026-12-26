@@ -128,7 +128,7 @@ export const packTile = (
       neighbours,
       ...heightsOf(built.columns),
       errorTicks: built.errorTicks,
-      wayEdgeErrorBlocks: built.wayEdgeErrorBlocks,
+      wayEdgeErrorBlocks: walked.wayEdgeErrorBlocks,
       triangles: built.triangles,
       closing: built.closing,
       placements: placements.length,

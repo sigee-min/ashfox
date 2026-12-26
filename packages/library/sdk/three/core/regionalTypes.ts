@@ -98,6 +98,9 @@ export interface AshfoxRegionalWorldHandle {
   attachAtmosphere(renderer?: THREE.WebGLRenderer, camera?: THREE.Camera): AshfoxWorldAtmosphere;
   /** Draw one graded frame. Returns false if the output is unavailable. */
   render(camera: THREE.Camera, options?: AshfoxWorldRenderOptions): boolean;
+  /** Prepare this generation for a future camera and physical output size. Poll
+   * stats().prepared and apply that view through update. Omit the camera to cancel. */
+  prepareView(camera?: THREE.Camera, size?: readonly [number, number]): void;
   update(dt: number, camera?: THREE.Camera): void;
   /** Reset world clocks and step to a deterministic still instant for capture. */
   updateStill(camera: THREE.Camera, time?: number): void;

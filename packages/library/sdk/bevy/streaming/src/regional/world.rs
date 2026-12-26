@@ -38,7 +38,7 @@ pub(crate) struct Eye {
 impl Eye {
     /// Bound the clip quotient over the displaced box, including off-axis
     /// perspective. The clip rows are linear, so extrema occur at corners.
-    fn way_scale(&self, header: &RegionalHeader, tile: &RegionalTileRecord) -> f64 {
+    pub(crate) fn way_scale(&self, header: &RegionalHeader, tile: &RegionalTileRecord) -> f64 {
         let Some((m, size)) = self.screen else {
             return f64::INFINITY;
         };
@@ -113,6 +113,8 @@ pub(crate) struct OpenWorld {
     pub(crate) index: Arc<RegionalIndex>,
     pub(crate) scene: Arc<[u8]>,
     pub(crate) stream: RegionalStream,
+    pub(crate) prospective: Option<Eye>,
+    pub(crate) reach: u32,
     /// The eye of the last step, in blocks.
     #[cfg(feature = "render")]
     pub(crate) eye: DVec3,
@@ -152,6 +154,8 @@ impl OpenWorld {
             index: generation.index.clone(),
             scene: generation.scene.clone(),
             stream: RegionalStream::new(generation.index.clone(), budget),
+            prospective: None,
+            reach: 0,
             #[cfg(feature = "render")]
             eye: DVec3::ZERO,
             tiles: HashMap::new(),
@@ -214,6 +218,22 @@ impl OpenWorld {
         #[cfg(feature = "render")]
         {
             self.eye = by.eye.at;
+        }
+        // A query-only server has no displayed geometry. Its coverage still
+        // follows geometric reach. A renderer without a projection needs exact ways.
+        self.reach = by.reach;
+        self.stream.query_only = !by.draw;
+        self.stream.projected = by.draw
+            && by
+                .eye
+                .screen
+                .is_some_and(|(_, size)| size.min_element() > 0.);
+        if self
+            .prospective
+            .is_some_and(|view| view.at == by.eye.at && view.screen == by.eye.screen)
+        {
+            self.stream.apply = true;
+            self.prospective = None;
         }
         let block = |v: f64| v.floor() as i64;
         self.stream

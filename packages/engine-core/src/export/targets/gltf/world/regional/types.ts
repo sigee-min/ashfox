@@ -214,7 +214,6 @@ export interface BuiltTile {
   readonly closing: RegionalTileRecord['closing'];
   /** How far, in ticks, the tile may stand off the finest tiles under it. */
   readonly errorTicks: number;
-  readonly wayEdgeErrorBlocks: number;
   /** The data a finest tile carries beside its mesh, in file order. */
   readonly sidecars: readonly Sidecar[];
 }
@@ -235,4 +234,4 @@ export type RegionalJob =
       readonly children: readonly ChildTile[];
     };
 
-export type ChildTile = Pick<BuiltTile, 'columns' | 'lights' | 'errorTicks' | 'wayEdgeErrorBlocks'>;
+export type ChildTile = Pick<BuiltTile, 'columns' | 'lights' | 'errorTicks'>;

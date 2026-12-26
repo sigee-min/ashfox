@@ -212,6 +212,12 @@ class RegionalWorld {
   private readonly frustum = new THREE.Frustum();
   private readonly projection = new THREE.Matrix4();
   private viewed: THREE.Camera | undefined;
+  private prospective?: {
+    view: THREE.Matrix4;
+    projection: THREE.Matrix4;
+    model: THREE.Matrix4;
+    size: THREE.Vector2;
+  };
 
   private readonly areaLights: Phase2AreaLightInput[] = [];
   private readonly sun = new THREE.Vector3(0.45, 0.78, -0.42).normalize();
@@ -390,7 +396,7 @@ class RegionalWorld {
       await Promise.all(header.flights.map(({ archetype }) => this.models.load(archetype)));
       this.lookFrom(options.camera ?? [0, 0, 0]);
       // The coarsest tiles first: without them there is no world to hand out.
-      this.stream.retarget(this.eye, 0);
+      this.retarget(0);
       await this.stream.settle(this.rank);
       signal?.throwIfAborted();
       if (this.stream.shown().length < header.roots.length) {
@@ -533,13 +539,11 @@ class RegionalWorld {
    * clip coordinates take their extrema at corners. Use the nearest w even
    * for the farthest off-axis edge, including asymmetric and orthographic lenses.
    */
-  private readonly wayScale = (tile: RegionalTileRecord): number => {
-    if (!this.viewed) return Infinity;
+  private edgeScale(tile: RegionalTileRecord, m: THREE.Matrix4, size: THREE.Vector2): number {
     const { bm, side } = this.extent;
     const span = side * 2 ** tile.level;
     const d = tile.wayEdgeErrorBlocks * bm;
-    const m = this.projection.clone().multiply(this.root.matrixWorld);
-    const size = this.renderer.getDrawingBufferSize(new THREE.Vector2()).multiplyScalar(0.5);
+
     if (!(size.x > 0 && size.y > 0)) return Infinity;
     let depth = Infinity;
     let radius = 0;
@@ -561,7 +565,52 @@ class RegionalWorld {
       (a.lengthSq() + b.lengthSq() + Math.hypot(a.lengthSq() - b.lengthSq(), 2 * a.dot(b))) / 2,
     );
     return (bm * (norm + radius * row(3).length())) / depth;
-  };
+  }
+
+  private prepareView(camera?: THREE.Camera, output?: readonly [number, number]): void {
+    if (!camera) {
+      this.prospective = undefined;
+      this.stream.prepare();
+      return;
+    }
+    const position = resolveCameraWorldPosition(camera, new THREE.Vector3());
+    this.root.worldToLocal(position);
+    const view = camera.matrixWorldInverse.clone();
+    const projection = camera.projectionMatrix.clone();
+    const model = this.root.matrixWorld.clone();
+    const size = output
+      ? new THREE.Vector2(...output)
+      : this.renderer.getDrawingBufferSize(new THREE.Vector2());
+    if (!(size.x > 0 && size.y > 0)) throw new RangeError('The physical viewport must be positive');
+    this.prospective = { view, projection, model, size };
+    const m = projection.clone().multiply(view).multiply(model);
+    const half = size.clone().multiplyScalar(0.5);
+    this.stream.prepare(
+      (tile) => this.edgeScale(tile, m, half),
+      [Math.floor(position.x / this.extent.bm), Math.floor(position.z / this.extent.bm)],
+      REACH[this.quality],
+    );
+  }
+
+  private retarget(reach: number): void {
+    const camera = this.viewed;
+    const size = camera && this.renderer.getDrawingBufferSize?.(new THREE.Vector2());
+    if (!camera || !size || !(size.x > 0 && size.y > 0)) {
+      this.stream.retarget(this.eye, reach);
+      return;
+    }
+    const target = this.prospective;
+    const apply =
+      !!target &&
+      target.view.equals(camera.matrixWorldInverse) &&
+      target.projection.equals(camera.projectionMatrix) &&
+      target.model.equals(this.root.matrixWorld) &&
+      target.size.equals(size);
+    if (apply) this.prospective = undefined;
+    const m = this.projection.clone().multiply(this.root.matrixWorld);
+    size.multiplyScalar(0.5);
+    this.stream.retarget(this.eye, reach, (tile) => this.edgeScale(tile, m, size), apply);
+  }
 
   /** Nearer tiles first, those out of view half as urgent. */
   private readonly rank = (tile: RegionalTileRecord): number => {
@@ -680,7 +729,7 @@ class RegionalWorld {
   ): Promise<RegionalStreamStats> {
     if (this.disposed) return this.stats();
     this.lookFrom(target);
-    this.stream.retarget(this.eye, REACH[this.quality], this.wayScale);
+    this.retarget(REACH[this.quality]);
     this.furnish();
     await this.stream.settle(this.rank, () => this.furnish());
     while (!this.disposed) {
@@ -846,7 +895,7 @@ class RegionalWorld {
     if (this.activeCamera) applyWorldLens(camera, this.activeCamera);
     this.frameDelta = still ? 0 : dt;
     if (camera) this.lookFrom(camera);
-    this.stream.retarget(this.eye, REACH[this.quality], this.wayScale);
+    this.retarget(REACH[this.quality]);
     this.furnish(still);
     this.stream.step(this.rank, still);
     this.afterSwap();
@@ -1161,6 +1210,7 @@ class RegionalWorld {
       get postStats() {
         return state.post();
       },
+      prepareView: (camera, size) => this.prepareView(camera, size),
       stats: () => this.stats(),
       shownTiles: () => this.stream.shown(),
       onTile: (listener) => {
