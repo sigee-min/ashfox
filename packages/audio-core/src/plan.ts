@@ -324,8 +324,12 @@ const collectPlanStepSupports = (
         const span = validateStepTimingAndKnots(recipe, info, step, sequence, iteration, p);
         validateStepGainAndPitch(recipe.playback, info, step, span, context, p);
         const count = frame(span.longest);
-        frames += count * recipe.variants.length;
-        const cost = count * (weight(info.voice) + dynamicControlCounts.get(step.voice)!);
+        const taps = info.voice.body?.left.length ?? 0;
+        const support = count + Math.max(0, taps - 1);
+        frames += support * recipe.variants.length;
+        const cost =
+          count * (weight(info.voice) + dynamicControlCounts.get(step.voice)!) +
+          (taps ? support * (2 * taps + 8) : 0);
         eventWork.set(step.voice, (eventWork.get(step.voice) ?? 0) + cost);
         edges.push(
           { at: frame(span.earliest), delta: 1, path: p },
@@ -357,11 +361,12 @@ export const planVoiceBuffers = (
   }
   const plans = new Map<string, VoicePlan>();
   for (const [id, group] of groups) {
-    const { fx } = group[0]!.voice;
+    const { fx, body } = group[0]!.voice;
     const rack = fx?.length ? createVoiceFxRack({ fx }, rate) : undefined;
     const start = Math.min(...group.map((event) => event.start));
     const dryEnd = Math.max(...group.map((event) => event.start + event.frames));
-    const end = Math.min(totalFrames, dryEnd + (rack?.tailFrames ?? 0));
+    const tail = (body?.left.length ?? 1) - 1 + (rack?.tailFrames ?? 0);
+    const end = Math.min(totalFrames, dryEnd + tail);
     plans.set(id, { start, end, events: group, fx: rack });
   }
   return plans;

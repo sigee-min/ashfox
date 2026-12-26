@@ -1,4 +1,5 @@
 import { clamp } from '@ashfox/internal-contracts';
+import { createBody } from './body';
 import { createChirp } from './chirp';
 import type { MasterSpec, SoundRecipe, SoundVariant } from './contract';
 import { evaluate, frame } from './curve';
@@ -231,37 +232,43 @@ const renderEventIntoVoice = (
   const sampler = createVoiceSampler(event, rate, channels, () => driftVal, impulses);
   const lr = new Float64Array(2);
   const invLen = 1 / Math.max(1, length - 1);
-  const end = Math.min(length, totalFrames - start);
+  const body = voice.body && createBody(voice.body, rate);
+  const support = length + (voice.body?.left.length ?? 1) - 1;
+  const end = Math.min(support, totalFrames - start);
   const offset = start - buffer.start;
   const timelineSpan = Math.max(1, totalFrames - 1);
 
-  for (let i = 0; i < end; i++) {
-    if ((i & 15) === 0) {
-      const u = i * invLen;
-      if (voice.drift) {
-        driftVal = sampleCircularDrift(
-          rate,
-          (start + i) / timelineSpan,
-          totalFrames,
-          voice.drift,
-          driftSeed,
-          loopFrames,
-        );
-        if (voice.drift.target === 'cutoff') cutoffScale = 2 ** driftVal;
-        else if (voice.drift.target === 'gain') gainDrift = Math.max(0, 1 + driftVal);
-      }
-      if (panDynamic) {
-        const basePan = voice.pan !== undefined ? evaluate(voice.pan, u) : 0;
-        panGains(basePan + (voice.drift?.target === 'pan' ? driftVal : 0), panLR);
-      }
-      if (filters.anyDynamic) updateFilterCoeffs(voice, u, cutoffScale, filters);
+  const updateControls = (i: number) => {
+    const u = i * invLen;
+    if (voice.drift) {
+      driftVal = sampleCircularDrift(
+        rate,
+        (start + i) / timelineSpan,
+        totalFrames,
+        voice.drift,
+        driftSeed,
+        loopFrames,
+      );
+      if (voice.drift.target === 'cutoff') cutoffScale = 2 ** driftVal;
+      else if (voice.drift.target === 'gain') gainDrift = Math.max(0, 1 + driftVal);
     }
-    sampler(i, lr);
-    const input = evaluate(excitation, i * invLen);
-    lr[0] = lr[0]! * input;
-    lr[1] = lr[1]! * input;
-    applySampleFilters(lr, filters, fxRack, panLR, channels, hasEqOrDrive);
-    const gain = evaluateGain(voice.gain, i, length, rate) * event.gain * gainDrift;
+    if (panDynamic) {
+      const basePan = voice.pan !== undefined ? evaluate(voice.pan, u) : 0;
+      panGains(basePan + (voice.drift?.target === 'pan' ? driftVal : 0), panLR);
+    }
+    if (filters.anyDynamic) updateFilterCoeffs(voice, u, cutoffScale, filters);
+  };
+  for (let i = 0; i < end; i++) {
+    if (i < length) {
+      if ((i & 15) === 0) updateControls(i);
+      sampler(i, lr);
+      const input = evaluate(excitation, i * invLen);
+      lr[0] = lr[0]! * input;
+      lr[1] = lr[1]! * input;
+      applySampleFilters(lr, filters, fxRack, panLR, channels, hasEqOrDrive);
+    } else lr.fill(0);
+    body?.(lr);
+    const gain = evaluateGain(voice.gain, i, support, rate) * event.gain * gainDrift;
     writeFrame(buffer.pcm, channels, offset + i, lr, gain, event.path, i);
   }
 };

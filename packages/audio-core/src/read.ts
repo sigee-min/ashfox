@@ -1,4 +1,5 @@
 import { exceeds, isSoundDecimal, roundedScalar, type SoundScalar } from './scalar';
+import { readBody } from './body';
 import { readBank } from './banks';
 import { soundSchemas } from './schema';
 import {
@@ -182,6 +183,7 @@ const readVoiceEntry = (
         }
       : {}),
     ...(v.exciter !== undefined ? { exciter: readVoiceExciter(v.exciter, p + '.exciter') } : {}),
+    ...(v.body !== undefined ? { body: readBody(v.body, p + '.body', channels) } : {}),
     ...(v.fx !== undefined ? { fx: readVoiceFx(v.fx, p + '.fx') } : {}),
     ...(pan !== undefined ? { pan } : {}),
     ...(v.duck !== undefined ? { duck: readVoiceDuck(v.duck, p + '.duck') } : {}),
