@@ -1,0 +1,74 @@
+ashfox 1
+module context {
+  import "std/sprite/ui/panel" as p;
+  import "std/sprite/ui/choices" as choices;
+  import "std/sprite/ui/meters" as meters;
+  import "std/sprite/ui/spinner" as spinner;
+  import "std/sprite/ui/marker" as marker;
+
+  // One nine-slice ribbon for a single line, an icon slot or an input field.
+  // Stack dialogue above the field for chat. Pair health or target below a name.
+  export design ribbon {
+    slice = (6px, 6px, 6px, 6px);
+    minimum = (24px, 20px);
+    content = (4px, 4px, 16px, 16px);
+    label = (8px, 8px);
+    pickup = (28px, 8px);
+    status = (24px, 24px);
+    action = (32px, 32px);
+    ring = spinner.layout.canvas;
+    health = meters.health_layout.canvas;
+    target = meters.target_layout.canvas;
+    name = (128px, 24px);
+    name_wide = (176px, 24px);
+    chat = (192px, 24px);
+    chat_wide = (288px, 24px);
+  }
+
+  export design heading {
+    pointer = marker.layout.anchor;
+    stride = (32px, 0px);
+    narrow = (128px, 12px);
+    wide = (192px, 12px);
+  }
+
+  export resource ribbon : part {
+    anchor glyph { at = (4px, 4px); }
+    polygon rim {
+      points = [(4px, 0px), (20px, 0px), (24px, 4px), (24px, 20px), (20px, 24px), (4px, 24px), (0px, 20px), (0px, 4px)];
+      material = p.line; tone = 1; outline = off; finish = p.hairline;
+    }
+    polygon gap {
+      points = [(4px, 1px), (20px, 1px), (23px, 4px), (23px, 20px), (20px, 23px), (4px, 23px), (1px, 20px), (1px, 4px)];
+      material = p.glass; tone = 0; outline = off;
+    }
+    polygon inner {
+      points = [(4px, 2px), (20px, 2px), (22px, 4px), (22px, 20px), (20px, 22px), (4px, 22px), (2px, 20px), (2px, 4px)];
+      material = p.ink; tone = 4; outline = off;
+    }
+    polygon face {
+      points = [(4px, 3px), (20px, 3px), (21px, 4px), (21px, 20px), (20px, 21px), (4px, 21px), (3px, 20px), (3px, 4px)];
+      material = p.glass; tone = 1; outline = off;
+    }
+  }
+
+  // Leave both ends open so the dark sides never close into a loop over sky.
+  export resource tick : part {
+    rect shade { at = (0px, 0px); size = (3px, 4px); material = p.glass; tone = 0; outline = off; }
+    rect stem { at = (1px, 0px); size = (1px, 4px); material = p.line; tone = 4; outline = off; }
+  }
+
+  export resource ticks : part {
+    part bearing { use = tick; at = (0px, 2px); }
+    rect heel { at = (0px, 6px); size = (3px, 2px); material = p.glass; tone = 0; outline = off; }
+    rect tip { at = (1px, 6px); size = (1px, 2px); material = p.line; tone = 4; outline = off; }
+    part first { use = tick; at = (8px, 2px); }
+    part second { use = tick; at = (16px, 2px); }
+    part third { use = tick; at = (24px, 2px); }
+  }
+
+  export resource reticle : part {
+    part rim { intent = glyph; mask = choices.diamond_rim; at = (2px, 2px); material = p.line; tone = 4; }
+    part point { use = p.diamond_pointer; at = (5px, 5px); }
+  }
+}

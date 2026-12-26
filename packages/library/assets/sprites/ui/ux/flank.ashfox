@@ -1,0 +1,47 @@
+ashfox 1
+sprite flank {
+  import "std/sprite/ui/hit_indicator" as hit;
+  import "std/sprite/ui/panel" as p;
+  profile = icon;
+  canvas = (48px, 48px);
+
+  // Sample the matching bearing for damage_arc's show and dim poses.
+  // North already lives in damage_arc. The centre of this canvas stays clear.
+  part east { use = hit.damage_arc; at = (47px, 0px); turn = 1; }
+  part south { use = hit.damage_arc; at = (47px, 47px); turn = 2; }
+  part west { use = hit.damage_arc; at = (0px, 47px); turn = 3; }
+
+  frame right {
+    override { target = "south"; hide = true; }
+    override { target = "west"; hide = true; }
+  }
+  frame bottom {
+    override { target = "east"; hide = true; }
+    override { target = "west"; hide = true; }
+  }
+  frame left {
+    override { target = "east"; hide = true; }
+    override { target = "south"; hide = true; }
+  }
+  frame right_dim {
+    from = right;
+    override { target = "east.arc"; material = p.leather; }
+  }
+  frame bottom_dim {
+    from = bottom;
+    override { target = "south.arc"; material = p.leather; }
+  }
+  frame left_dim {
+    from = left;
+    override { target = "west.arc"; material = p.leather; }
+  }
+
+  clip show {
+    ticks_per_second = 24; loop = once;
+    steps = [(right, 1), (bottom, 1), (left, 1)];
+  }
+  clip dim {
+    ticks_per_second = 24; loop = once;
+    steps = [(right_dim, 1), (bottom_dim, 1), (left_dim, 1)];
+  }
+}

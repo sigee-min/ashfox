@@ -1,0 +1,25 @@
+ashfox 1
+sprite centre {
+  import "std/sprite/ui/ux/wheel" as kit;
+  import "std/sprite/ui/panel" as p;
+  profile = icon;
+  canvas = (24px, 24px);
+  part art { use = kit.centre; }
+
+  frame neutral {}
+  frame engaged {
+    override { target = "art.bezel"; hide = true; }
+    override { target = "art.well"; hide = true; }
+    override { target = "art.focus.face"; material = p.steel; }
+  }
+  clip rest {
+    ticks_per_second = 24; loop = once;
+    steps = [(neutral, 1)];
+    bind { state = idle; }
+  }
+  clip away {
+    ticks_per_second = 24; loop = once;
+    steps = [(engaged, 1)];
+    bind { state = selected; }
+  }
+}

@@ -1,0 +1,22 @@
+ashfox 1
+sprite vignette {
+  import "std/sprite/ui/ux/periphery" as kit;
+  profile = ui_9slice;
+  canvas = (64px, 64px);
+  slice = (30px, 30px, 30px, 30px);
+  layout { minimum = (64px, 64px); content = (16px, 16px, 32px, 32px); }
+  part art { use = kit.vignette; }
+
+  frame quiet {}
+  frame pulse {
+    override { target = "art.nw.edge"; material = kit.pulse; }
+    override { target = "art.ne.edge"; material = kit.pulse; }
+    override { target = "art.se.edge"; material = kit.pulse; }
+    override { target = "art.sw.edge"; material = kit.pulse; }
+  }
+  clip breathe {
+    ticks_per_second = 24; loop = loop;
+    steps = [(quiet, 16), (pulse, 16), (quiet, 16)];
+    bind { state = idle; }
+  }
+}
