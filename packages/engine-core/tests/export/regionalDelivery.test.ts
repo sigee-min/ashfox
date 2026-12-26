@@ -820,13 +820,21 @@ const run = async (root: string): Promise<void> => {
   const lamps = hall.lights!.filter((l) => l.room && l.id.startsWith('light_'));
   assert.equal(lamps.length, 8);
   const cells = lamps.flatMap((l) => l.members);
-  assert.equal(new Set(cells.map((m) => m.id)).size, 18);
+  const ids = cells.map((m) => m.id).sort();
+  assert.equal(new Set(ids).size, 18);
   assert.equal(Math.round(lamps.reduce((n, l) => n + l.intensity, 0) * 10), 216);
-  for (const { target } of cells) {
-    const { faces, exclude } = hall.targets![target]!;
+  const group = lamps.find((l) => l.members.length > 1)!;
+  assert.deepEqual(group.position, [7, 2.5, 5]);
+  assert.deepEqual(
+    group.members.map((m) => m.id),
+    ids.slice(7),
+  );
+  for (const member of cells) {
+    const { faces, exclude } = hall.targets![member.target]!;
+    const owner = !group.members.includes(member) || member.id === 'light_7_5_5';
     assert.deepEqual(
       [faces, exclude].map((rs) => rs.reduce((n, r) => n + r[3], 0)),
-      [24, 120],
+      [24, owner ? 120 : 0],
     );
   }
   for (const interior of [
