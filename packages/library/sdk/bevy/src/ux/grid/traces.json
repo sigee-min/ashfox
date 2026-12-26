@@ -1,0 +1,1809 @@
+{
+  "frame": {
+    "viewport": {
+      "width": 250,
+      "height": 170,
+      "insets": [5, 5, 5, 5],
+      "scale": 2
+    },
+    "card": [22, 14],
+    "hotbar": ["f", "d", "e"],
+    "bindings": [
+      {
+        "action": "take",
+        "command": "primary"
+      },
+      {
+        "action": "part",
+        "command": "secondary"
+      },
+      {
+        "action": "rush",
+        "command": "quick"
+      },
+      {
+        "action": "back",
+        "command": "cancel"
+      },
+      {
+        "action": "slot2",
+        "command": {
+          "number": 2
+        }
+      },
+      {
+        "action": "next",
+        "command": {
+          "wheel": 1
+        }
+      },
+      {
+        "action": "prev",
+        "command": {
+          "wheel": -1
+        }
+      },
+      {
+        "action": "pick",
+        "command": {
+          "number": 9
+        }
+      }
+    ]
+  },
+  "slots": {
+    "a-start": {
+      "id": "a",
+      "bounds": [0, 0, 20, 20],
+      "endpoint": {
+        "slot": "a",
+        "resource": "bag",
+        "generation": 1,
+        "revision": 1
+      },
+      "quantity": 5,
+      "capacity": 8,
+      "stack": "a-stack",
+      "enabled": true,
+      "comparison": "other",
+      "routes": [
+        {
+          "id": "c",
+          "operation": "move",
+          "quick": true
+        },
+        {
+          "id": "e",
+          "operation": "merge",
+          "quick": true
+        },
+        {
+          "id": "b",
+          "operation": "merge",
+          "quick": true
+        },
+        {
+          "id": "f",
+          "operation": "move",
+          "quick": true
+        }
+      ],
+      "tier": "gold",
+      "cooldown": 0.4,
+      "durability": 0.7
+    },
+    "b-start": {
+      "id": "b",
+      "bounds": [100, 0, 20, 20],
+      "endpoint": {
+        "slot": "b",
+        "resource": "chest",
+        "generation": 1,
+        "revision": 1
+      },
+      "quantity": 6,
+      "capacity": 8,
+      "stack": "b-stack",
+      "enabled": true,
+      "comparison": "other",
+      "routes": [
+        {
+          "id": "f",
+          "operation": "move",
+          "quick": true
+        },
+        {
+          "id": "a",
+          "operation": "merge",
+          "quick": true
+        }
+      ]
+    },
+    "c-start": {
+      "id": "c",
+      "bounds": [0, 60, 20, 20],
+      "endpoint": {
+        "slot": "c",
+        "resource": "chest",
+        "generation": 1,
+        "revision": 1
+      },
+      "quantity": 0,
+      "capacity": 8,
+      "stack": null,
+      "enabled": true,
+      "comparison": "other"
+    },
+    "d-start": {
+      "id": "d",
+      "bounds": [100, 60, 20, 20],
+      "endpoint": {
+        "slot": "d",
+        "resource": "wear",
+        "generation": 1,
+        "revision": 1
+      },
+      "quantity": 1,
+      "capacity": 8,
+      "stack": "d-stack",
+      "enabled": true,
+      "comparison": "other",
+      "routes": [
+        {
+          "id": "a",
+          "operation": "swap",
+          "quick": true
+        }
+      ]
+    },
+    "e-start": {
+      "id": "e",
+      "bounds": [50, 0, 20, 20],
+      "endpoint": {
+        "slot": "e",
+        "resource": "bench",
+        "generation": 1,
+        "revision": 1
+      },
+      "quantity": 8,
+      "capacity": 8,
+      "stack": "e-stack",
+      "enabled": true,
+      "comparison": "other"
+    },
+    "f-start": {
+      "id": "f",
+      "bounds": [50, 60, 20, 20],
+      "endpoint": {
+        "slot": "f",
+        "resource": "bar",
+        "generation": 1,
+        "revision": 1
+      },
+      "quantity": 0,
+      "capacity": 8,
+      "stack": null,
+      "enabled": true,
+      "comparison": "other",
+      "selected": true
+    },
+    "a-one": {
+      "id": "a",
+      "bounds": [0, 0, 20, 20],
+      "endpoint": {
+        "slot": "a",
+        "resource": "bag",
+        "generation": 1,
+        "revision": 2
+      },
+      "quantity": 4,
+      "capacity": 8,
+      "stack": "a-stack",
+      "enabled": true,
+      "comparison": "other",
+      "routes": [
+        {
+          "id": "c",
+          "operation": "move",
+          "quick": true
+        },
+        {
+          "id": "e",
+          "operation": "merge",
+          "quick": true
+        },
+        {
+          "id": "b",
+          "operation": "merge",
+          "quick": true
+        },
+        {
+          "id": "f",
+          "operation": "move",
+          "quick": true
+        }
+      ],
+      "tier": "gold",
+      "cooldown": 0.4,
+      "durability": 0.7
+    },
+    "b-one": {
+      "id": "b",
+      "bounds": [100, 0, 20, 20],
+      "endpoint": {
+        "slot": "b",
+        "resource": "chest",
+        "generation": 1,
+        "revision": 2
+      },
+      "quantity": 7,
+      "capacity": 8,
+      "stack": "b-stack",
+      "enabled": true,
+      "comparison": "other",
+      "routes": [
+        {
+          "id": "f",
+          "operation": "move",
+          "quick": true
+        },
+        {
+          "id": "a",
+          "operation": "merge",
+          "quick": true
+        }
+      ]
+    },
+    "c-one": {
+      "id": "c",
+      "bounds": [0, 60, 20, 20],
+      "endpoint": {
+        "slot": "c",
+        "resource": "chest",
+        "generation": 1,
+        "revision": 2
+      },
+      "quantity": 0,
+      "capacity": 8,
+      "stack": null,
+      "enabled": true,
+      "comparison": "other"
+    },
+    "a-two": {
+      "id": "a",
+      "bounds": [0, 0, 20, 20],
+      "endpoint": {
+        "slot": "a",
+        "resource": "bag",
+        "generation": 1,
+        "revision": 3
+      },
+      "quantity": 3,
+      "capacity": 8,
+      "stack": "a-stack",
+      "enabled": true,
+      "comparison": "other",
+      "routes": [
+        {
+          "id": "c",
+          "operation": "move",
+          "quick": true
+        },
+        {
+          "id": "e",
+          "operation": "merge",
+          "quick": true
+        },
+        {
+          "id": "b",
+          "operation": "merge",
+          "quick": true
+        },
+        {
+          "id": "f",
+          "operation": "move",
+          "quick": true
+        }
+      ],
+      "tier": "gold",
+      "cooldown": 0.4,
+      "durability": 0.7
+    },
+    "b-two": {
+      "id": "b",
+      "bounds": [100, 0, 20, 20],
+      "endpoint": {
+        "slot": "b",
+        "resource": "chest",
+        "generation": 1,
+        "revision": 3
+      },
+      "quantity": 8,
+      "capacity": 8,
+      "stack": "b-stack",
+      "enabled": true,
+      "comparison": "other",
+      "routes": [
+        {
+          "id": "f",
+          "operation": "move",
+          "quick": true
+        },
+        {
+          "id": "a",
+          "operation": "merge",
+          "quick": true
+        }
+      ]
+    },
+    "c-two": {
+      "id": "c",
+      "bounds": [0, 60, 20, 20],
+      "endpoint": {
+        "slot": "c",
+        "resource": "chest",
+        "generation": 1,
+        "revision": 3
+      },
+      "quantity": 0,
+      "capacity": 8,
+      "stack": null,
+      "enabled": true,
+      "comparison": "other"
+    },
+    "a-three": {
+      "id": "a",
+      "bounds": [0, 0, 20, 20],
+      "endpoint": {
+        "slot": "a",
+        "resource": "bag",
+        "generation": 1,
+        "revision": 4
+      },
+      "quantity": 2,
+      "capacity": 8,
+      "stack": "a-stack",
+      "enabled": true,
+      "comparison": "other",
+      "routes": [
+        {
+          "id": "c",
+          "operation": "merge",
+          "quick": true
+        },
+        {
+          "id": "e",
+          "operation": "merge",
+          "quick": true
+        },
+        {
+          "id": "b",
+          "operation": "merge",
+          "quick": true
+        },
+        {
+          "id": "f",
+          "operation": "move",
+          "quick": true
+        }
+      ],
+      "tier": "gold",
+      "cooldown": 0.4,
+      "durability": 0.7
+    },
+    "b-three": {
+      "id": "b",
+      "bounds": [100, 0, 20, 20],
+      "endpoint": {
+        "slot": "b",
+        "resource": "chest",
+        "generation": 1,
+        "revision": 4
+      },
+      "quantity": 8,
+      "capacity": 8,
+      "stack": "b-stack",
+      "enabled": true,
+      "comparison": "other",
+      "routes": [
+        {
+          "id": "f",
+          "operation": "move",
+          "quick": true
+        },
+        {
+          "id": "a",
+          "operation": "merge",
+          "quick": true
+        }
+      ]
+    },
+    "c-three": {
+      "id": "c",
+      "bounds": [0, 60, 20, 20],
+      "endpoint": {
+        "slot": "c",
+        "resource": "chest",
+        "generation": 1,
+        "revision": 4
+      },
+      "quantity": 1,
+      "capacity": 8,
+      "stack": "c-stack",
+      "enabled": true,
+      "comparison": "other"
+    },
+    "a-replacement": {
+      "id": "a",
+      "bounds": [0, 0, 20, 20],
+      "endpoint": {
+        "slot": "a",
+        "resource": "bag",
+        "generation": 2,
+        "revision": 1
+      },
+      "quantity": 5,
+      "capacity": 8,
+      "stack": "new",
+      "enabled": true,
+      "comparison": "other",
+      "routes": [
+        {
+          "id": "c",
+          "operation": "move",
+          "quick": true
+        },
+        {
+          "id": "e",
+          "operation": "merge",
+          "quick": true
+        },
+        {
+          "id": "b",
+          "operation": "merge",
+          "quick": true
+        },
+        {
+          "id": "f",
+          "operation": "move",
+          "quick": true
+        }
+      ],
+      "tier": "gold",
+      "cooldown": 0.4,
+      "durability": 0.7
+    },
+    "d-selected": {
+      "id": "d",
+      "bounds": [100, 60, 20, 20],
+      "endpoint": {
+        "slot": "d",
+        "resource": "wear",
+        "generation": 1,
+        "revision": 1
+      },
+      "quantity": 1,
+      "capacity": 8,
+      "stack": "d-stack",
+      "enabled": true,
+      "comparison": "other",
+      "routes": [
+        {
+          "id": "a",
+          "operation": "swap",
+          "quick": true
+        }
+      ],
+      "selected": true
+    },
+    "f-selected": {
+      "id": "f",
+      "bounds": [50, 60, 20, 20],
+      "endpoint": {
+        "slot": "f",
+        "resource": "bar",
+        "generation": 1,
+        "revision": 1
+      },
+      "quantity": 0,
+      "capacity": 8,
+      "stack": null,
+      "enabled": true,
+      "comparison": "other",
+      "selected": false
+    }
+  },
+  "snapshots": {
+    "start": ["a-start", "b-start", "c-start", "d-start", "e-start", "f-start"],
+    "one": ["a-one", "b-one", "c-one", "d-start", "e-start", "f-start"],
+    "two": ["a-two", "b-two", "c-two", "d-start", "e-start", "f-start"],
+    "three": ["a-three", "b-three", "c-three", "d-start", "e-start", "f-start"],
+    "sorted": ["f-start", "e-start", "d-start", "c-start", "b-start", "a-start"],
+    "gone": ["b-start", "c-start", "d-start", "e-start", "f-start"],
+    "replacement": ["a-replacement", "b-start", "c-start", "d-start", "e-start", "f-start"],
+    "selected": ["a-start", "b-start", "c-start", "d-selected", "e-start", "f-selected"],
+    "empty": []
+  },
+  "steps": [
+    {
+      "snapshot": "start",
+      "events": [
+        {
+          "kind": "action",
+          "edge": 1,
+          "device": "mouse",
+          "action": "part",
+          "phase": "press",
+          "point": [25, 25]
+        }
+      ],
+      "expected": [3, [], ["part"], ["take"], "f", []]
+    },
+    {
+      "snapshot": "start",
+      "events": [
+        {
+          "kind": "move",
+          "device": "mouse",
+          "point": [105, 69]
+        }
+      ],
+      "expected": [3, [], [], [], "f", []]
+    },
+    {
+      "snapshot": "start",
+      "events": [
+        {
+          "kind": "action",
+          "edge": 2,
+          "device": "mouse",
+          "action": "part",
+          "phase": "release",
+          "point": [25, 25]
+        }
+      ],
+      "expected": [3, [], ["part"], ["release"], "f", []]
+    },
+    {
+      "snapshot": "start",
+      "events": [
+        {
+          "kind": "action",
+          "edge": 3,
+          "device": "mouse",
+          "action": "part",
+          "phase": "activate",
+          "point": [225, 25]
+        }
+      ],
+      "expected": [
+        3,
+        [
+          {
+            "kind": "commit",
+            "view": "grid",
+            "requestId": 1,
+            "resource": "bag",
+            "generation": 1,
+            "slot": "a",
+            "expectedRevision": 1,
+            "command": {
+              "kind": "transfer",
+              "legs": [
+                {
+                  "endpoint": {
+                    "slot": "b",
+                    "resource": "chest",
+                    "generation": 1,
+                    "revision": 1
+                  },
+                  "operation": "merge",
+                  "quantity": 1
+                }
+              ]
+            }
+          }
+        ],
+        ["part"],
+        [],
+        "f",
+        []
+      ]
+    },
+    {
+      "snapshot": "start",
+      "events": [
+        {
+          "kind": "action",
+          "edge": 3,
+          "device": "mouse",
+          "action": "part",
+          "phase": "activate",
+          "point": [225, 25]
+        },
+        {
+          "kind": "result",
+          "view": "grid",
+          "requestId": 1,
+          "resource": "bag",
+          "generation": 1,
+          "status": "pending"
+        },
+        {
+          "kind": "result",
+          "view": "grid",
+          "requestId": 1,
+          "resource": "bag",
+          "generation": 1,
+          "status": "unknown"
+        },
+        {
+          "kind": "result",
+          "view": "grid",
+          "requestId": 1,
+          "resource": "bag",
+          "generation": 1,
+          "status": "unknown"
+        }
+      ],
+      "expected": [
+        3,
+        [
+          {
+            "kind": "reconcile",
+            "view": "grid",
+            "requestId": 1,
+            "resource": "bag",
+            "generation": 1,
+            "slot": "a",
+            "expectedRevision": 1
+          }
+        ],
+        [],
+        [],
+        "f",
+        []
+      ]
+    },
+    {
+      "snapshot": "one",
+      "events": [
+        {
+          "kind": "result",
+          "view": "grid",
+          "requestId": 1,
+          "resource": "bag",
+          "generation": 1,
+          "status": "accepted"
+        },
+        {
+          "kind": "result",
+          "view": "grid",
+          "requestId": 1,
+          "resource": "bag",
+          "generation": 1,
+          "status": "accepted"
+        }
+      ],
+      "expected": [2, [], [], [], "f", ["accepted"]]
+    },
+    {
+      "snapshot": "one",
+      "events": [
+        {
+          "kind": "action",
+          "edge": 4,
+          "device": "mouse",
+          "action": "part",
+          "phase": "activate",
+          "point": [225, 25]
+        }
+      ],
+      "expected": [
+        2,
+        [
+          {
+            "kind": "commit",
+            "view": "grid",
+            "requestId": 2,
+            "resource": "bag",
+            "generation": 1,
+            "slot": "a",
+            "expectedRevision": 2,
+            "command": {
+              "kind": "transfer",
+              "legs": [
+                {
+                  "endpoint": {
+                    "slot": "b",
+                    "resource": "chest",
+                    "generation": 1,
+                    "revision": 2
+                  },
+                  "operation": "merge",
+                  "quantity": 1
+                }
+              ]
+            }
+          }
+        ],
+        ["part"],
+        [],
+        "f",
+        []
+      ]
+    },
+    {
+      "snapshot": "two",
+      "events": [
+        {
+          "kind": "result",
+          "view": "grid",
+          "requestId": 2,
+          "resource": "bag",
+          "generation": 1,
+          "status": "accepted"
+        }
+      ],
+      "expected": [1, [], [], [], "f", ["accepted"]]
+    },
+    {
+      "snapshot": "two",
+      "events": [
+        {
+          "kind": "action",
+          "edge": 5,
+          "device": "mouse",
+          "action": "part",
+          "phase": "activate",
+          "point": [25, 145]
+        }
+      ],
+      "expected": [
+        1,
+        [
+          {
+            "kind": "commit",
+            "view": "grid",
+            "requestId": 3,
+            "resource": "bag",
+            "generation": 1,
+            "slot": "a",
+            "expectedRevision": 3,
+            "command": {
+              "kind": "transfer",
+              "legs": [
+                {
+                  "endpoint": {
+                    "slot": "c",
+                    "resource": "chest",
+                    "generation": 1,
+                    "revision": 3
+                  },
+                  "operation": "move",
+                  "quantity": 1
+                }
+              ]
+            }
+          }
+        ],
+        ["part"],
+        [],
+        "f",
+        []
+      ]
+    },
+    {
+      "snapshot": "three",
+      "events": [
+        {
+          "kind": "result",
+          "view": "grid",
+          "requestId": 3,
+          "resource": "bag",
+          "generation": 1,
+          "status": "accepted"
+        }
+      ],
+      "expected": [0, [], [], [], "f", ["accepted"]]
+    },
+    {
+      "snapshot": "start",
+      "events": [
+        {
+          "kind": "action",
+          "edge": 6,
+          "device": "touch",
+          "action": "take",
+          "phase": "press",
+          "point": [25, 25]
+        }
+      ],
+      "expected": [5, [], ["take"], ["take"], "f", []]
+    },
+    {
+      "snapshot": "sorted",
+      "events": [
+        {
+          "kind": "move",
+          "device": "touch",
+          "point": [149, 65]
+        },
+        {
+          "kind": "action",
+          "edge": 7,
+          "device": "touch",
+          "action": "take",
+          "phase": "release",
+          "point": [225, 25]
+        }
+      ],
+      "expected": [
+        5,
+        [
+          {
+            "kind": "commit",
+            "view": "grid",
+            "requestId": 4,
+            "resource": "bag",
+            "generation": 1,
+            "slot": "a",
+            "expectedRevision": 1,
+            "command": {
+              "kind": "transfer",
+              "legs": [
+                {
+                  "endpoint": {
+                    "slot": "b",
+                    "resource": "chest",
+                    "generation": 1,
+                    "revision": 1
+                  },
+                  "operation": "merge",
+                  "quantity": 2
+                }
+              ]
+            }
+          }
+        ],
+        ["take"],
+        ["release"],
+        "f",
+        []
+      ]
+    },
+    {
+      "snapshot": "start",
+      "events": [
+        {
+          "kind": "result",
+          "view": "grid",
+          "requestId": 4,
+          "resource": "bag",
+          "generation": 1,
+          "status": "refused"
+        }
+      ],
+      "expected": [0, [], [], [], "f", ["refused"]]
+    },
+    {
+      "snapshot": "start",
+      "events": [
+        {
+          "kind": "action",
+          "edge": 8,
+          "device": "mouse",
+          "action": "part",
+          "phase": "activate",
+          "point": [225, 145]
+        }
+      ],
+      "expected": [1, [], ["part"], [], "f", []]
+    },
+    {
+      "snapshot": "start",
+      "events": [
+        {
+          "kind": "action",
+          "edge": 9,
+          "device": "mouse",
+          "action": "back",
+          "phase": "activate"
+        }
+      ],
+      "expected": [0, [], ["back"], [], "f", []]
+    },
+    {
+      "snapshot": "start",
+      "events": [
+        {
+          "kind": "action",
+          "edge": 10,
+          "device": "mouse",
+          "action": "take",
+          "phase": "activate",
+          "point": [25, 25]
+        },
+        {
+          "kind": "action",
+          "edge": 11,
+          "device": "mouse",
+          "action": "take",
+          "phase": "activate",
+          "point": [225, 145]
+        }
+      ],
+      "expected": [0, [], ["take", "take"], [], "f", []]
+    },
+    {
+      "snapshot": "start",
+      "events": [
+        {
+          "kind": "action",
+          "edge": 12,
+          "device": "mouse",
+          "action": "take",
+          "phase": "activate",
+          "point": [25, 25]
+        },
+        {
+          "kind": "action",
+          "edge": 13,
+          "device": "mouse",
+          "action": "take",
+          "phase": "activate",
+          "point": [125, 25]
+        }
+      ],
+      "expected": [0, [], ["take", "take"], [], "f", []]
+    },
+    {
+      "snapshot": "start",
+      "events": [
+        {
+          "kind": "action",
+          "edge": 14,
+          "device": "mouse",
+          "action": "take",
+          "phase": "activate",
+          "point": [225, 145]
+        },
+        {
+          "kind": "action",
+          "edge": 15,
+          "device": "mouse",
+          "action": "take",
+          "phase": "activate",
+          "point": [25, 25]
+        }
+      ],
+      "expected": [
+        1,
+        [
+          {
+            "kind": "commit",
+            "view": "grid",
+            "requestId": 5,
+            "resource": "wear",
+            "generation": 1,
+            "slot": "d",
+            "expectedRevision": 1,
+            "command": {
+              "kind": "transfer",
+              "legs": [
+                {
+                  "endpoint": {
+                    "slot": "a",
+                    "resource": "bag",
+                    "generation": 1,
+                    "revision": 1
+                  },
+                  "operation": "swap",
+                  "quantity": 1
+                }
+              ]
+            }
+          }
+        ],
+        ["take", "take"],
+        [],
+        "f",
+        []
+      ]
+    },
+    {
+      "snapshot": "start",
+      "events": [
+        {
+          "kind": "result",
+          "view": "grid",
+          "requestId": 5,
+          "resource": "wear",
+          "generation": 1,
+          "status": "refused"
+        }
+      ],
+      "expected": [0, [], [], [], "f", ["refused"]]
+    },
+    {
+      "snapshot": "start",
+      "events": [
+        {
+          "kind": "action",
+          "edge": 16,
+          "device": "mouse",
+          "action": "rush",
+          "phase": "activate",
+          "point": [25, 25]
+        }
+      ],
+      "expected": [
+        0,
+        [
+          {
+            "kind": "commit",
+            "view": "grid",
+            "requestId": 6,
+            "resource": "bag",
+            "generation": 1,
+            "slot": "a",
+            "expectedRevision": 1,
+            "command": {
+              "kind": "transfer",
+              "legs": [
+                {
+                  "endpoint": {
+                    "slot": "b",
+                    "resource": "chest",
+                    "generation": 1,
+                    "revision": 1
+                  },
+                  "operation": "merge",
+                  "quantity": 2
+                },
+                {
+                  "endpoint": {
+                    "slot": "c",
+                    "resource": "chest",
+                    "generation": 1,
+                    "revision": 1
+                  },
+                  "operation": "move",
+                  "quantity": 3
+                }
+              ]
+            }
+          }
+        ],
+        ["rush"],
+        [],
+        "f",
+        []
+      ]
+    },
+    {
+      "snapshot": "start",
+      "events": [
+        {
+          "kind": "result",
+          "view": "grid",
+          "requestId": 6,
+          "resource": "bag",
+          "generation": 1,
+          "status": "stale"
+        }
+      ],
+      "expected": [0, [], [], [], "f", ["stale"]]
+    },
+    {
+      "snapshot": "start",
+      "events": [
+        {
+          "kind": "focus",
+          "control": "b"
+        },
+        {
+          "kind": "action",
+          "edge": 17,
+          "device": "pad",
+          "action": "rush",
+          "phase": "activate"
+        }
+      ],
+      "expected": [
+        0,
+        [
+          {
+            "kind": "commit",
+            "view": "grid",
+            "requestId": 7,
+            "resource": "chest",
+            "generation": 1,
+            "slot": "b",
+            "expectedRevision": 1,
+            "command": {
+              "kind": "transfer",
+              "legs": [
+                {
+                  "endpoint": {
+                    "slot": "a",
+                    "resource": "bag",
+                    "generation": 1,
+                    "revision": 1
+                  },
+                  "operation": "merge",
+                  "quantity": 3
+                },
+                {
+                  "endpoint": {
+                    "slot": "f",
+                    "resource": "bar",
+                    "generation": 1,
+                    "revision": 1
+                  },
+                  "operation": "move",
+                  "quantity": 3
+                }
+              ]
+            }
+          }
+        ],
+        ["rush"],
+        [],
+        "f",
+        []
+      ]
+    },
+    {
+      "snapshot": "start",
+      "events": [
+        {
+          "kind": "result",
+          "view": "grid",
+          "requestId": 7,
+          "resource": "chest",
+          "generation": 1,
+          "status": "cancelled"
+        }
+      ],
+      "expected": [0, [], [], [], "f", ["cancelled"]]
+    },
+    {
+      "snapshot": "start",
+      "events": [
+        {
+          "kind": "action",
+          "edge": 18,
+          "device": "mouse",
+          "action": "take",
+          "phase": "press",
+          "point": [25, 25]
+        }
+      ],
+      "expected": [5, [], ["take"], ["take"], "f", []]
+    },
+    {
+      "snapshot": "start",
+      "events": [
+        {
+          "kind": "disconnect",
+          "device": "mouse"
+        }
+      ],
+      "expected": [0, [], [], ["cancel"], "f", []]
+    },
+    {
+      "snapshot": "start",
+      "events": [
+        {
+          "kind": "action",
+          "edge": 19,
+          "device": "touch",
+          "action": "take",
+          "phase": "press",
+          "point": [25, 25]
+        },
+        {
+          "kind": "action",
+          "edge": 20,
+          "device": "touch",
+          "action": "take",
+          "phase": "cancel",
+          "point": [225, 25]
+        }
+      ],
+      "expected": [0, [], ["take", "take"], ["take", "cancel"], "f", []]
+    },
+    {
+      "snapshot": "start",
+      "events": [
+        {
+          "kind": "action",
+          "edge": 21,
+          "device": "mouse",
+          "action": "take",
+          "phase": "press",
+          "point": [25, 25]
+        }
+      ],
+      "expected": [5, [], ["take"], ["take"], "f", []]
+    },
+    {
+      "snapshot": "gone",
+      "events": [],
+      "expected": [0, [], [], ["cancel"], "f", []]
+    },
+    {
+      "snapshot": "start",
+      "events": [
+        {
+          "kind": "action",
+          "edge": 22,
+          "device": "mouse",
+          "action": "take",
+          "phase": "press",
+          "point": [25, 25]
+        }
+      ],
+      "expected": [5, [], ["take"], ["take"], "f", []]
+    },
+    {
+      "snapshot": "replacement",
+      "events": [
+        {
+          "kind": "action",
+          "edge": 23,
+          "device": "mouse",
+          "action": "take",
+          "phase": "release",
+          "point": [225, 25]
+        }
+      ],
+      "expected": [0, [], ["take"], ["cancel"], "f", []]
+    },
+    {
+      "snapshot": "start",
+      "events": [
+        {
+          "kind": "action",
+          "edge": 24,
+          "device": "remap",
+          "action": "slot2",
+          "phase": "activate"
+        }
+      ],
+      "expected": [
+        0,
+        [
+          {
+            "kind": "commit",
+            "view": "grid",
+            "requestId": 8,
+            "resource": "wear",
+            "generation": 1,
+            "slot": "d",
+            "expectedRevision": 1,
+            "command": {
+              "kind": "select"
+            }
+          }
+        ],
+        ["slot2"],
+        [],
+        "d",
+        []
+      ]
+    },
+    {
+      "snapshot": "selected",
+      "events": [
+        {
+          "kind": "result",
+          "view": "grid",
+          "requestId": 8,
+          "resource": "wear",
+          "generation": 1,
+          "status": "accepted"
+        }
+      ],
+      "expected": [0, [], [], [], "d", ["accepted"]]
+    },
+    {
+      "snapshot": "selected",
+      "events": [
+        {
+          "kind": "action",
+          "edge": 25,
+          "device": "mouse",
+          "action": "next",
+          "phase": "activate"
+        }
+      ],
+      "expected": [0, [], ["next"], [], "d", []],
+      "scrolling": true
+    },
+    {
+      "snapshot": "selected",
+      "events": [
+        {
+          "kind": "action",
+          "edge": 26,
+          "device": "pad",
+          "action": "next",
+          "phase": "activate"
+        }
+      ],
+      "expected": [
+        0,
+        [
+          {
+            "kind": "commit",
+            "view": "grid",
+            "requestId": 9,
+            "resource": "bench",
+            "generation": 1,
+            "slot": "e",
+            "expectedRevision": 1,
+            "command": {
+              "kind": "select"
+            }
+          }
+        ],
+        ["next"],
+        [],
+        "e",
+        []
+      ]
+    },
+    {
+      "snapshot": "selected",
+      "events": [
+        {
+          "kind": "result",
+          "view": "grid",
+          "requestId": 9,
+          "resource": "bench",
+          "generation": 1,
+          "status": "refused"
+        }
+      ],
+      "expected": [0, [], [], [], "d", ["refused"]]
+    },
+    {
+      "snapshot": "start",
+      "events": [
+        {
+          "kind": "action",
+          "edge": 27,
+          "device": "mouse",
+          "action": "prev",
+          "phase": "activate"
+        }
+      ],
+      "expected": [
+        0,
+        [
+          {
+            "kind": "commit",
+            "view": "grid",
+            "requestId": 10,
+            "resource": "bench",
+            "generation": 1,
+            "slot": "e",
+            "expectedRevision": 1,
+            "command": {
+              "kind": "select"
+            }
+          }
+        ],
+        ["prev"],
+        [],
+        "e",
+        []
+      ]
+    },
+    {
+      "snapshot": "start",
+      "events": [
+        {
+          "kind": "result",
+          "view": "grid",
+          "requestId": 10,
+          "resource": "bench",
+          "generation": 1,
+          "status": "refused"
+        }
+      ],
+      "expected": [0, [], [], [], "f", ["refused"]]
+    },
+    {
+      "snapshot": "start",
+      "events": [
+        {
+          "kind": "move",
+          "device": "mouse",
+          "point": [5, 5]
+        }
+      ],
+      "expected": [0, [], [], [], "f", []],
+      "cards": [
+        [0.0, 0.0, 22.0, 14.0],
+        [22.0, 0.0, 22.0, 14.0]
+      ]
+    },
+    {
+      "snapshot": "start",
+      "events": [
+        {
+          "kind": "move",
+          "device": "mouse",
+          "point": [243, 5]
+        }
+      ],
+      "expected": [0, [], [], [], "f", []],
+      "cards": [
+        [75.0, 0.0, 22.0, 14.0],
+        [97.0, 0.0, 22.0, 14.0]
+      ]
+    },
+    {
+      "snapshot": "start",
+      "events": [
+        {
+          "kind": "move",
+          "device": "mouse",
+          "point": [243, 163]
+        }
+      ],
+      "expected": [0, [], [], [], "f", []],
+      "cards": [
+        [75.0, 65.0, 22.0, 14.0],
+        [97.0, 65.0, 22.0, 14.0]
+      ]
+    },
+    {
+      "snapshot": "start",
+      "events": [
+        {
+          "kind": "move",
+          "device": "mouse",
+          "point": [5, 163]
+        }
+      ],
+      "expected": [0, [], [], [], "f", []],
+      "cards": [
+        [0.0, 65.0, 22.0, 14.0],
+        [22.0, 65.0, 22.0, 14.0]
+      ]
+    },
+    {
+      "snapshot": "start",
+      "events": [
+        {
+          "kind": "focus",
+          "control": "a"
+        },
+        {
+          "kind": "action",
+          "edge": 28,
+          "device": "pad",
+          "action": "part",
+          "phase": "activate"
+        }
+      ],
+      "expected": [3, [], ["part"], [], "f", []]
+    },
+    {
+      "snapshot": "start",
+      "events": [
+        {
+          "kind": "focus",
+          "control": "c"
+        },
+        {
+          "kind": "action",
+          "edge": 29,
+          "device": "pad",
+          "action": "take",
+          "phase": "activate"
+        }
+      ],
+      "expected": [
+        3,
+        [
+          {
+            "kind": "commit",
+            "view": "grid",
+            "requestId": 11,
+            "resource": "bag",
+            "generation": 1,
+            "slot": "a",
+            "expectedRevision": 1,
+            "command": {
+              "kind": "transfer",
+              "legs": [
+                {
+                  "endpoint": {
+                    "slot": "c",
+                    "resource": "chest",
+                    "generation": 1,
+                    "revision": 1
+                  },
+                  "operation": "move",
+                  "quantity": 3
+                }
+              ]
+            }
+          }
+        ],
+        ["take"],
+        [],
+        "f",
+        []
+      ]
+    },
+    {
+      "snapshot": "replacement",
+      "events": [
+        {
+          "kind": "result",
+          "view": "grid",
+          "requestId": 11,
+          "resource": "bag",
+          "generation": 1,
+          "status": "unknown"
+        },
+        {
+          "kind": "action",
+          "edge": 30,
+          "device": "mouse",
+          "action": "rush",
+          "phase": "activate",
+          "point": [225, 25]
+        }
+      ],
+      "expected": [
+        0,
+        [
+          {
+            "kind": "reconcile",
+            "view": "grid",
+            "requestId": 11,
+            "resource": "bag",
+            "generation": 1,
+            "slot": "a",
+            "expectedRevision": 1
+          }
+        ],
+        ["rush"],
+        [],
+        "f",
+        []
+      ]
+    },
+    {
+      "snapshot": "replacement",
+      "events": [
+        {
+          "kind": "result",
+          "view": "grid",
+          "requestId": 11,
+          "resource": "bag",
+          "generation": 1,
+          "status": "stale"
+        },
+        {
+          "kind": "result",
+          "view": "grid",
+          "requestId": 11,
+          "resource": "bag",
+          "generation": 1,
+          "status": "accepted"
+        }
+      ],
+      "expected": [0, [], [], [], "f", ["stale"]]
+    },
+    {
+      "snapshot": "start",
+      "events": [
+        {
+          "kind": "action",
+          "edge": 31,
+          "phase": "press",
+          "action": "take",
+          "device": "mouse",
+          "point": [25, 25]
+        },
+        {
+          "kind": "action",
+          "edge": 32,
+          "phase": "release",
+          "action": "take",
+          "device": "touch",
+          "point": [25, 25]
+        }
+      ],
+      "expected": [5, [], ["take", "take"], ["take"], "f", []]
+    },
+    {
+      "snapshot": "start",
+      "events": [
+        {
+          "kind": "action",
+          "edge": 33,
+          "phase": "release",
+          "action": "take",
+          "device": "mouse",
+          "point": [225, 145]
+        }
+      ],
+      "expected": [0, [], ["take"], ["cancel"], "f", []]
+    },
+    {
+      "snapshot": "start",
+      "events": [
+        {
+          "kind": "focus",
+          "control": "a"
+        },
+        {
+          "kind": "action",
+          "edge": 34,
+          "phase": "activate",
+          "action": "part",
+          "device": "keys"
+        }
+      ],
+      "expected": [3, [], ["part"], [], "f", []]
+    },
+    {
+      "snapshot": "start",
+      "events": [
+        {
+          "kind": "action",
+          "edge": 35,
+          "phase": "activate",
+          "action": "back",
+          "device": "keys"
+        }
+      ],
+      "expected": [0, [], ["back"], [], "f", []],
+      "cards": [
+        [10.0, 10.0, 22.0, 14.0],
+        [32.0, 10.0, 22.0, 14.0]
+      ]
+    },
+    {
+      "snapshot": "start",
+      "events": [
+        {
+          "kind": "action",
+          "edge": 36,
+          "device": "mouse",
+          "action": "take",
+          "phase": "press",
+          "point": [25, 25]
+        },
+        {
+          "kind": "blur"
+        }
+      ],
+      "expected": [0, [], ["take"], ["take", "cancel"], "f", []]
+    },
+    {
+      "snapshot": "start",
+      "events": [
+        {
+          "kind": "resume"
+        },
+        {
+          "kind": "action",
+          "edge": 37,
+          "device": "mouse",
+          "action": "rush",
+          "phase": "activate",
+          "point": [25, 25]
+        }
+      ],
+      "expected": [
+        0,
+        [
+          {
+            "kind": "commit",
+            "view": "grid",
+            "requestId": 12,
+            "resource": "bag",
+            "generation": 1,
+            "slot": "a",
+            "expectedRevision": 1,
+            "command": {
+              "kind": "transfer",
+              "legs": [
+                {
+                  "endpoint": {
+                    "slot": "b",
+                    "resource": "chest",
+                    "generation": 1,
+                    "revision": 1
+                  },
+                  "operation": "merge",
+                  "quantity": 2
+                },
+                {
+                  "endpoint": {
+                    "slot": "c",
+                    "resource": "chest",
+                    "generation": 1,
+                    "revision": 1
+                  },
+                  "operation": "move",
+                  "quantity": 3
+                }
+              ]
+            }
+          }
+        ],
+        ["rush"],
+        [],
+        "f",
+        []
+      ]
+    },
+    {
+      "snapshot": "empty",
+      "events": [
+        {
+          "kind": "dispose"
+        },
+        {
+          "kind": "result",
+          "view": "grid",
+          "requestId": 12,
+          "resource": "bag",
+          "generation": 1,
+          "status": "unknown"
+        }
+      ],
+      "expected": [
+        0,
+        [
+          {
+            "kind": "reconcile",
+            "view": "grid",
+            "requestId": 12,
+            "resource": "bag",
+            "generation": 1,
+            "slot": "a",
+            "expectedRevision": 1
+          }
+        ],
+        [],
+        [],
+        null,
+        []
+      ]
+    },
+    {
+      "snapshot": "empty",
+      "events": [
+        {
+          "kind": "result",
+          "view": "grid",
+          "requestId": 12,
+          "resource": "bag",
+          "generation": 1,
+          "status": "accepted"
+        },
+        {
+          "kind": "action",
+          "edge": 38,
+          "device": "mouse",
+          "action": "rush",
+          "phase": "activate",
+          "point": [25, 25]
+        }
+      ],
+      "expected": [0, [], [], [], null, ["accepted"]]
+    }
+  ]
+}

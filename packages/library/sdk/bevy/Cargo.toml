@@ -44,6 +44,7 @@ client = [
 ]
 
 [dependencies]
+serde = { version = "1", features = ["derive"] }
 ashfox-bevy-animation = { path = "animation" }
 ashfox-bevy-foundation = { path = "foundation" }
 ashfox-bevy-look = { path = "look" }

@@ -161,6 +161,7 @@ dependencies = [
  "ashfox-bevy-streaming",
  "bevy",
  "futures-lite",
+ "serde",
  "serde_json",
 ]
 
