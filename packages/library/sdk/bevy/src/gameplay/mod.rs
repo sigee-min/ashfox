@@ -1,2 +1,3 @@
 //! Host-driven fixed simulation.
+pub mod control;
 pub mod entities;

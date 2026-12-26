@@ -35,6 +35,8 @@ export {
   type RegionalRevision,
   type RegionalDirty,
 } from '../../../spec/regionalIndex';
+export * from '../../../spec/gameplay/control';
+export * from '../../core/gameplay/control';
 export * from '../../../spec/gameplay/entities';
 export * from '../../core/gameplay/entities';
 export * from '../../core/runtime';

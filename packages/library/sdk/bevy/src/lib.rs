@@ -27,6 +27,7 @@ pub mod audio;
 pub use audio::AshfoxAudioPlugin;
 
 pub mod gameplay;
+pub use gameplay::control::*;
 
 /// Host-driven game interactions.
 pub mod ux;
@@ -420,6 +421,7 @@ impl Plugin for AshfoxRuntimePlugin {
             app.add_plugins(WorldSerializationPlugin);
         }
         gameplay::entities::install(app);
+        gameplay::control::install(app);
         configure_ashfox_sets(app);
         app.configure_sets(
             PostUpdate,

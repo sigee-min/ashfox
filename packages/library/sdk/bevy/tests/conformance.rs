@@ -438,3 +438,63 @@ fn impact_voice_replay() {
     }
     assert_eq!((pool.voices().len(), steals), (24, 15));
 }
+
+#[test]
+fn capsule_travel() {
+    use ashfox_bevy::foundation::regional::{spatial::*, *};
+    use gameplay::entities::{EntityCommand::Ready, EntityPose};
+    use serde_json::{Value, from_str, from_value};
+    let data: Value = from_str(include_str!("../../spec/regionalVectors.json")).unwrap();
+    let mut s = data["spatial"].clone();
+    s["body"]["boxes"] = data["control"]["boxes"].clone();
+    let b = read_spatial(s["body"].to_string().as_bytes()).unwrap();
+    let mut w = SpatialWorld::new(
+        from_value(s["revision"].clone()).unwrap(),
+        1.,
+        64,
+        Default::default(),
+    )
+    .unwrap();
+    let tile = w.request(TileKey::new(0, 0, 0));
+    assert!(w.publish(tile.prepare(&[Instance::new("e".into(), &b, Frame::IDENTITY)])));
+    let mut app = build_server_app(AssetPlugin::default());
+    app.insert_resource(w).update();
+    let w = app.world_mut();
+    let root = w.spawn(Transform::from_xyz(0.5, 0., 0.5)).id();
+    let mut map = w.resource_mut::<IM>();
+    let scout = map.adopt(AssetKey::new("scout").unwrap(), root);
+    map.command(&scout, Ready);
+    let motor = CapsuleMotor::new(
+        CapsuleConfig {
+            height: 1.75,
+            radius: 0.25,
+            step_height: 0.5,
+            min_ground_y: 0.7,
+            gravity: 10.,
+            jump_speed: 4.,
+            water_drag: 2.,
+            buoyancy: 1.5,
+        },
+        &scout,
+    );
+    w.entity_mut(root).insert(motor);
+    w.run_schedule(FixedUpdate);
+    let trace: Vec<[f64; 4]> = from_value(data["control"]["trace"].clone()).unwrap();
+    for [dx, x, y, id] in trace {
+        w.get_mut::<EntityPose>(root).unwrap().travel = Some(LocalTravel {
+            translation: DVec3::X * dx,
+            radians: 0.,
+        });
+        w.run_schedule(FixedUpdate);
+        let r = w.get::<CapsuleMotor>(root).unwrap().motion().unwrap();
+        assert!(w.get::<EntityPose>(root).unwrap().travel.is_none());
+        assert_eq!(
+            w.get::<Transform>(root).unwrap().translation,
+            r.position.as_vec3()
+        );
+        assert!(r.position.distance(DVec3::new(x, y, 0.5)) < 1e-9);
+        assert!((r.actual.x + r.rejected.x - dx).abs() < 1e-9);
+        assert_eq!(r.ground_id.as_deref().unwrap(), format!(r#"["e",{id}]"#));
+        assert_eq!(r.status, if dx == 100. { "unknown" } else { "ok" });
+    }
+}

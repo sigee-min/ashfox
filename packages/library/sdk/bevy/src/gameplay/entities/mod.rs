@@ -448,7 +448,12 @@ fn apply(world: &mut World, instance: AshfoxInstance, change: Pending) {
         }
         _ if status != EntityStatus::Active => (),
         EntityCommand::Play(a) if map.resident(&instance) => action(world, id, Some(a)),
-        EntityCommand::Cancel => action(world, id, None),
+        EntityCommand::Cancel => {
+            if let Some(mut motor) = world.get_mut::<crate::CapsuleMotor>(id) {
+                motor.reset();
+            }
+            action(world, id, None)
+        }
         EntityCommand::Equip(parent, socket) => equip(world, id, parent, socket),
         EntityCommand::Detach => detach(world, id),
         EntityCommand::Place(t) if world.get::<ChildOf>(id).is_none() => {

@@ -18,7 +18,10 @@ export interface EntityBinding {
   readonly actor?: AshfoxActor;
   readonly body?: SpatialInstance['body'];
   readonly velocityAt?: SpatialInstance['velocityAt'];
-  readonly move?: (input: EntityMovement<SpatialWorld | undefined>) => EntityFrame | void;
+  readonly move?: ((input: EntityMovement<SpatialWorld | undefined>) => EntityFrame | void) & {
+    /** Drop per-generation motion on removal or cancellation. */
+    reset?: () => void;
+  };
 }
 type Reservation = { kind: 'spawn'; instance: InstanceId; release?: () => void };
 type SimulationCommand = Reservation | (EntityCommand & EntityBinding);
@@ -329,6 +332,7 @@ export class EntitySimulation {
       actorEngines.get(slot.actor)!.fixed = undefined;
       slot.actor.dispose();
     }
+    slot.move?.reset?.();
     slot.release?.();
   }
   private activate(slot: EntitySlot, binding: EntityBinding) {
@@ -398,6 +402,7 @@ export class EntitySimulation {
         if (slot.resident) slot.play(command.action);
         break;
       case 'cancel':
+        slot.move?.reset?.();
         slot.actor?.stopLayer('full');
         slot.action = undefined;
         break;
