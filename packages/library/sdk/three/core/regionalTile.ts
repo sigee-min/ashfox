@@ -8,13 +8,11 @@ import * as THREE from 'three';
 
 import {
   REGIONAL_SIDES,
-  type RegionalDecoration,
-  type RegionalHeader,
   type RegionalPlacement,
   type RegionalTileRecord,
 } from '../../spec/regionalIndex';
 import { regionalGeometry } from './regionalGeometry';
-import type { RegionalSource } from './regionalSource';
+import { regionalPlacements, type RegionalSource } from './regionalSource';
 import { decodeAshfoxSubSpans, type AshfoxSubChunkData } from './worldSubQuery';
 
 /** Sections a tile needs to be drawn and asked; light bricks follow for the near ones. */
@@ -97,27 +95,6 @@ export const geometryBytes = (geometry: THREE.BufferGeometry): number => {
   return [...arrays].reduce((sum, array) => sum + array.byteLength, 0);
 };
 
-/** Each cell of a decoration stands in the middle of its column, on the ground of it. */
-const plantsOf = (
-  { tileBlocks }: Pick<RegionalHeader, 'tileBlocks'>,
-  { x, z }: RegionalTileRecord,
-  kinds: readonly RegionalDecoration[],
-  height: Int16Array,
-): RegionalPlacement[] =>
-  kinds.flatMap(({ archetype, cells, turns }) =>
-    cells.map((cell, at) => ({
-      id: `${x}/${z}/${cell}`,
-      archetype,
-      x: x * tileBlocks + (cell % tileBlocks) + 0.5,
-      y: height[cell]!,
-      z: z * tileBlocks + Math.floor(cell / tileBlocks) + 0.5,
-      turn: turns[at] as RegionalPlacement['turn'],
-    })),
-  );
-
-const decoded = <T>(bytes: Uint8Array | undefined): T[] =>
-  bytes ? JSON.parse(new TextDecoder().decode(bytes)) : [];
-
 /** Refuses water that names a body the scene does not have. */
 const checkWaterBodies = (mesh: THREE.Mesh, bodies: number, tile: string): void => {
   if ((mesh.material as THREE.Material).name !== 'world_water') return;
@@ -140,8 +117,9 @@ function placements(old: readonly RegionalPlacement[] | undefined, values: Regio
   return old.length === next.length && next.every((p, i) => p === old[i]) ? old : next;
 }
 
-function contents(
-  header: RegionalHeader,
+async function contents(
+  source: RegionalSource,
+  signal: AbortSignal,
   tile: RegionalTileRecord,
   sections: ReadonlyMap<string, Uint8Array<ArrayBuffer>>,
   {
@@ -152,13 +130,27 @@ function contents(
   }: Pick<RegionalTileData, 'root' | 'meshes' | 'closeSides' | 'bytes'>,
   old: RegionalTileData | undefined,
   same: (name: string) => boolean,
-): RegionalTileData {
+  owned?: RegionalPlacement[],
+): Promise<RegionalTileData> {
   const height = sections.get('height')?.slice();
   const nav = sections.get('nav')?.slice();
   const sub = sections.get('sub');
-  const heights = height && new Int16Array(height.buffer);
-  const decoration = decoded<RegionalDecoration>(sections.get('decoration'));
-
+  const grid = height && {
+    x: tile.x,
+    z: tile.z,
+    side: source.index.header.tileBlocks,
+    height: new Int16Array(height.buffer),
+  };
+  const decoration = sections.get('decoration');
+  const layer =
+    grid && decoration
+      ? await source.residency.decoder.list({ bytes: decoration.slice(), grid }, signal)
+      : { rows: [], height: grid?.height };
+  const heights = layer.height;
+  const list = sections.get('placements');
+  const values =
+    owned ??
+    (list ? (await source.residency.decoder.list({ bytes: list.slice() }, signal)).rows : []);
   return {
     tile,
     root,
@@ -167,17 +159,9 @@ function contents(
     ...(heights ? { height: heights } : {}),
     ...(nav ? { nav } : {}),
     ...(sub ? { sub: decodeAshfoxSubSpans(sub) } : {}),
-    placements:
-      old && same('placements')
-        ? old.placements
-        : placements(old?.placements, decoded<RegionalPlacement>(sections.get('placements'))),
-    plants:
-      old &&
-      same('decoration') &&
-      decoration.every(({ cells }) => cells.every((cell) => old.height?.[cell] === heights?.[cell]))
-        ? old.plants
-        : placements(old?.plants, heights ? plantsOf(header, tile, decoration, heights) : []),
-    bytes: bytes + (height?.length ?? 0) + (nav?.length ?? 0) + (sub?.length ?? 0),
+    placements: old && same('placements') ? old.placements : placements(old?.placements, values),
+    plants: placements(old?.plants, layer.rows),
+    bytes: bytes + (heights?.length ?? 0) + (nav?.length ?? 0) + (sub?.length ?? 0),
   };
 }
 
@@ -186,8 +170,15 @@ export const createRegionalTileReader = (source: RegionalSource, waterBodies: nu
   const loader = regionalGeometry(source.index.header.arrays);
 
   const read = async (tile: RegionalTileRecord, signal: AbortSignal): Promise<RegionalTileData> => {
-    const sections = await source.sections(tile, regionalTileSections(tile), signal);
-    return decode(tile, sections, signal);
+    const [sections, owned] = await Promise.all([
+      source.sections(
+        tile,
+        regionalTileSections(tile).filter((name) => name !== 'placements'),
+        signal,
+      ),
+      regionalPlacements(source, tile, signal),
+    ]);
+    return decode(tile, sections, signal, undefined, owned);
   };
 
   const geometry = async (
@@ -218,6 +209,7 @@ export const createRegionalTileReader = (source: RegionalSource, waterBodies: nu
     sections: ReadonlyMap<string, Uint8Array<ArrayBuffer>>,
     signal: AbortSignal,
     old?: RegionalTileData,
+    owned?: RegionalPlacement[],
   ): Promise<RegionalTileData> => {
     const same = (name: string) => old?.tile.sections[name]?.sha256 === tile.sections[name]?.sha256;
     const shared =
@@ -226,12 +218,14 @@ export const createRegionalTileReader = (source: RegionalSource, waterBodies: nu
       ? { ...old, bytes: old.meshes.reduce((sum, m) => sum + geometryBytes(m.geometry), 0) }
       : await geometry(tile, sections, signal);
     return contents(
-      source.index.header,
+      source,
+      signal,
       tile,
       sections,
       { root, meshes, closeSides, bytes },
       old,
       same,
+      owned,
     );
   };
 

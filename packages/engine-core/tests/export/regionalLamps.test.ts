@@ -118,6 +118,7 @@ const run = async (): Promise<void> => {
     import { GLTFExporter } from 'three/examples/jsm/exporters/GLTFExporter.js';
     import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
     import './packages/library/sdk/three/adapters/v185';
+    import { RegionalResidency } from './packages/library/sdk/three/core/regionalResidency';
     import { createRegionalDraw, createRegionalModels } from './packages/library/sdk/three/core/regionalDraw';
     import { PostGbufferPass } from './packages/library/sdk/three/core/postGbuffer';
     import glsl from './packages/library/sdk/three/adapters/v185/shaders/post.glsl';
@@ -133,14 +134,14 @@ const run = async (): Promise<void> => {
       const bytes = await new GLTFExporter().parseAsync(new T.Group().add(bulbs,backing), {binary:true});
       const id = 'bulb', noop = ()=>{};
       const header = {blockMeters:1,arrays:{},archetypes:[{id:'room',pivot:[0,0],
-        bounds:{min:[-1,-1,-1],max:[2,4,1]},files:[{role:'exterior.glb'}],
+        bounds:{min:[-1,-1,-1],max:[2,4,1]},files:[{role:'exterior.glb',bytes:bytes.byteLength}],
         targets:[{key:id,role:'exterior',faces:[[0,0,0,36]],exclude:[],joints:[]}],
         lights:[{id,fixture:'interior',sourceKind:'building',room:'r',when:'interior',position:[1.5,3.5,1.5],radius:6,color:'#ffffff',intensity:6,members:[{id,target:0}]}],
         interior:{origin:[0,1,0],rooms:[{id:'r',clear:[0,16,0,64,80,64],
           openings:[{kind:'window',transmits:true,beyond:'exterior',clearArea:256,outward:[0,0,1]}],
           emitters:[{id,at:[24,40,24],defaultOn:false}]}]}}]};
-      const models = createRegionalModels({index:{header},file:()=>new Uint8Array(bytes)},
-        {release:noop},(_,err)=>{throw err},new AbortController().signal,noop,noop);
+      const models = createRegionalModels({residency:new RegionalResidency(bytes.byteLength),index:{header},file:()=>new Uint8Array(bytes)},
+        {release:noop,layers:noop},(_,err)=>{throw err},new AbortController().signal,noop,noop);
       await models.load(0);
       const root = new T.Scene(), renderer = new T.WebGLRenderer();
       const draw = createRegionalDraw({root,atmosphere:noop,bindWindows:noop,bindFlora:noop,

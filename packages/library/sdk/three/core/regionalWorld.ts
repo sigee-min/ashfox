@@ -2,11 +2,12 @@
  * A regional world in a three.js scene: it streams tiles around the camera and runs sky, water,
  * weather and light over them.
  *
- * Owner: three/core. Guarantees: the world is handed out only once its roots are drawn and their
+ * Owner: three/core. Guarantees: the world is handed out once its spawn and first view have their
  * programs linked, what is drawn covers it exactly once from then on, and dispose releases
  * everything it made.
  */
 import * as THREE from 'three';
+import { spawnRing } from '../../spec/streaming/index';
 
 import {
   regionalChunkKey,
@@ -34,6 +35,7 @@ import { createRegionalBricks } from './regionalBricks';
 import { createRegionalShore } from './regionalShore';
 import { createRegionalSound } from './regionalSound';
 import { openRegionalSource, regionalSections, type RegionalSource } from './regionalSource';
+import { REGIONAL_REQUEST_BYTES } from './regionalResidency';
 import { createRegionalTextures } from './regionalTextures';
 import { createRegionalStream, type RegionalStreamStats } from './regionalStream';
 import { createRegionalTileReader, regionalTileBytes, type RegionalTileData } from './regionalTile';
@@ -102,7 +104,7 @@ const RESIDENT_MB: Record<LookQualityTier, number> = {
 };
 const STREAM_BUDGET = {
   requests: 6,
-  requestBytes: 8 << 20,
+  requestBytes: REGIONAL_REQUEST_BYTES,
   uploads: 2,
   uploadBytes: 2 << 20,
 };
@@ -128,28 +130,51 @@ const extentOf = (index: RegionalSource['index']) => {
 const createStream = (
   source: RegionalSource,
   models: ReturnType<typeof createRegionalModels>,
+  textures: ReturnType<typeof createRegionalTextures>,
   draw: ReturnType<typeof createRegionalDraw>,
   reader: () => ReturnType<typeof createRegionalTileReader>,
   lifetime: AbortSignal,
   residentBytes: number,
   events: AshfoxTileEvent[],
   behind: ReturnType<typeof createRegionalBricks>['next'],
-  linked: ReturnType<typeof createRegionalPrograms>['linked'],
+  linked: (current: () => boolean, data: RegionalTileData, signal: AbortSignal) => Promise<void>,
 ) =>
   createRegionalStream<RegionalTileData, RegionalTileData>(
     source.index,
     {
+      available: () => textures.uploads.available,
+      resume: () => textures.uploads.write(lifetime, () => {}),
+      retain: (data, user) => {
+        const keys = new Set([...data.placements, ...data.plants].map((p) => p.archetype));
+        for (const key of keys) void models.load(key, user);
+      },
       requestBytes: regionalTileBytes,
       load: async (tile, request) => {
         const loading = AbortSignal.any([request, lifetime]);
-        const data = await reader().read(tile, loading);
+        const [data] = await Promise.all([
+          reader().read(tile, loading),
+          textures.layers('terrain', tile.terrainLayers ?? [], loading),
+        ]);
         const placed = [...data.placements, ...data.plants];
-        await Promise.all(placed.map(({ archetype }) => models.load(archetype, loading)));
+        const kinds = new Set(placed.map(({ archetype }) => archetype));
+        await Promise.all([...kinds].map((key) => models.load(key, loading)));
+        for (const key of kinds)
+          if (!models.models.has(key))
+            throw new Error(
+              'Regional exterior ' +
+                source.index.header.archetypes[key]!.id +
+                ': ' +
+                models.errors.get(key),
+            );
         loading.throwIfAborted();
         return data;
       },
       residentBytes: (data) => data.bytes,
-      mount: (_tile, data) => (draw.mount(data), data),
+      mount: (_tile, data) =>
+        textures.uploads.measure(() => {
+          draw.mount(data);
+          return data;
+        }),
       show: (data, shown) => {
         draw.show(data, shown);
         events.push({ type: shown ? 'shown' : 'left', tile: data.tile });
@@ -325,9 +350,14 @@ class RegionalWorld {
       this.textures,
       (archetype, error) => this.failures.push({ label: archetype.id, error }),
       life.signal,
-      (texture) => this.renderer?.initTexture(texture),
+      (texture) =>
+        this.textures.uploads.write(life.signal, () => this.renderer.initTexture(texture)),
       (key, model, current) =>
         this.draw.prepare(key, model, current, (wanted) => this.programs.linked(wanted)),
+      (key, release) => {
+        this.draw.forget(key);
+        this.draw.slots.defer(release);
+      },
     );
     this.draw = this.createDraw();
     this.bricks = createRegionalBricks(
@@ -339,13 +369,25 @@ class RegionalWorld {
     this.stream = createStream(
       source,
       this.models,
+      this.textures,
       this.draw,
       () => this.reader!,
       life.signal,
       RESIDENT_MB[quality] << 20,
       this.events,
       this.bricks.next,
-      (current) => this.programs.linked(current),
+      async (current, data, signal) => {
+        const valid = this.draw.slots.capture(data);
+        await Promise.all([
+          this.programs.linked(current),
+          this.textures.uploads.geometry(
+            this.renderer,
+            data.meshes,
+            signal,
+            () => current() && valid(),
+          ),
+        ]);
+      },
     );
     this.interiors = createRegionalInteriors(header, {
       stream: this.stream,
@@ -380,12 +422,92 @@ class RegionalWorld {
     this.shelters = trackWetWorld(this.root, this.handle.queryWetExposureAt);
   }
 
-  /** Hands the world out once its roots are drawn; a failure releases everything made. */
+  private background?: Promise<void>;
+
+  private startBackground() {
+    if (this.background) return this.background;
+    const { source, world, quality, water, life, options } = this;
+    const { min, max } = this.extent;
+    const sound = createRegionalSound(options.ambiencePool, world, quality, {
+      bounds: { min, max },
+      water: water.meshes,
+      inside: ({ x, y, z }) => this.wetExposureAt(x, y, z) <= 0,
+    }).then((ambience) => {
+      if (life.signal.aborted) ambience?.dispose();
+      else this.ambience = ambience;
+    });
+    const flights = new Set(source.index.header.flights.map((f) => f.archetype));
+    this.background = Promise.all([
+      sound,
+      ...[...flights].map((key) => this.models.load(key)),
+    ]).then(
+      () => {},
+      (error: unknown) => {
+        if (!this.disposed) this.failures.push({ label: 'regional background', error });
+      },
+    );
+    return this.background;
+  }
+
+  private async enter() {
+    const { header, tiles } = this.source.index;
+    const { start } = this.world;
+    const ring = new Set(spawnRing({ ...header, position: start.position }));
+    if (!ring.size) throw new Error('Regional spawn outside world');
+    const bm = header.blockMeters;
+    const position = start.position.map((v) => v * bm) as [number, number, number];
+    const camera = this.options.camera ?? this.spawnCamera(position);
+    this.lookFrom(camera);
+    this.retarget(0);
+    const collision = [...ring].map((key) => {
+      const tile = tiles.get(key);
+      if (!tile) throw new Error('Missing spawn cell ' + key);
+      return this.spatial.load(tile.x, tile.z, this.life.signal);
+    });
+    await Promise.all([...collision, this.stream.enter(ring, this.inView, this.rank)]);
+    this.life.signal.throwIfAborted();
+    this.afterSwap();
+    this.lookFrom(position);
+    for (;;) {
+      this.furnish(true, true);
+      const pending = this.interiors.loading();
+      if (!pending) break;
+      await pending;
+      this.life.signal.throwIfAborted();
+    }
+    if (this.interiors.issues.size)
+      throw new Error('Regional spawn room: ' + this.stats().lastError);
+    this.afterSwap();
+    this.lookFrom(camera);
+  }
+
+  private spawnCamera(position: [number, number, number]) {
+    const { start } = this.world;
+    const size = this.renderer.getDrawingBufferSize?.(new THREE.Vector2());
+    const camera = new THREE.PerspectiveCamera(
+      start.camera.fov,
+      size?.y ? size.x / size.y : 1,
+      0.01,
+      Math.max(2000, this.extent.reach),
+    );
+    camera.position.fromArray(position);
+    camera.lookAt(new THREE.Vector3().fromArray(start.target).multiplyScalar(this.extent.bm));
+    camera.updateMatrixWorld();
+    return camera;
+  }
+
+  private readonly inView = (tile: RegionalTileRecord) => {
+    if (!this.viewed) return true;
+    const { bm, side } = this.extent;
+    const span = side * 2 ** tile.level;
+    this.boxScratch.min.set(tile.x * span, tile.minTick * 0.5 * bm, tile.z * span);
+    this.boxScratch.max.set((tile.x + 1) * span, tile.maxTick * 0.5 * bm, (tile.z + 1) * span);
+    return this.frustum.intersectsBox(this.boxScratch.applyMatrix4(this.root.matrixWorld));
+  };
+
   async open(): Promise<AshfoxRegionalWorldHandle> {
     const { options, source, root, handle } = this;
     const { scene, signal } = options;
-    const { header } = source.index;
-    const { min, max } = this.extent;
     try {
       this.weather.setOcclusionQuery((wx, wz) =>
         Math.max(this.roofAt(wx, wz), this.queries.heightAt(wx, wz) ?? -Infinity),
@@ -394,25 +516,9 @@ class RegionalWorld {
       this.lighting.attachPointShadows(scene);
       (this.sceneData().__ashfoxBeforeRender ??= []).push(this.beforeRender);
       this.ensureProducers();
-      this.ambience = await createRegionalSound(options.ambiencePool, this.world, this.quality, {
-        bounds: { min, max },
-        water: this.water.meshes,
-        inside: ({ x, y, z }) => this.wetExposureAt(x, y, z) <= 0,
-      });
-      await Promise.all([
-        this.textures.arrays(root),
-        ...header.flights.map(({ archetype }) => this.models.load(archetype)),
-      ]);
       this.reader = createRegionalTileReader(source, this.world.water.length);
-      this.lookFrom(options.camera ?? [0, 0, 0]);
-      // The coarsest tiles first: without them there is no world to hand out.
-      this.retarget(0);
-      await this.stream.settle(this.rank);
-      signal?.throwIfAborted();
-      if (this.stream.shown().length < header.roots.length) {
-        throw new Error(`Regional world did not load: ${this.stream.stats().lastError}`);
-      }
-      this.afterSwap();
+      this.textures.bind(root);
+      await this.enter();
       this.actors.update(0, this.activeTime);
       if (options.enableAtmosphere ?? Boolean(this.renderer)) {
         this.attachAtmosphere(this.renderer, options.camera);
@@ -739,6 +845,8 @@ class RegionalWorld {
     target: THREE.Camera | readonly [number, number, number],
   ): Promise<RegionalStreamStats> {
     if (this.disposed) return this.stats();
+    await this.startBackground();
+    if (this.disposed) return this.stats();
     this.lookFrom(target);
     this.retarget(REACH[this.quality]);
     this.furnish();
@@ -761,31 +869,43 @@ class RegionalWorld {
   }
 
   /** Follows the eye with the interiors; of the shown tiles exactly one has each placement. */
-  private furnish(still = true): void {
+  private furnish(still = true, insideOnly = false): void {
     const ground = this.stream.shown().map((tile) => {
       const key = regionalTileKey(tile.level, tile.x, tile.z);
       return { tile, placements: this.stream.mountedOf(key)!.placements };
     });
     const { header } = this.source.index;
     const bm = header.blockMeters;
-    this.interiors.update(ground, this.eyePoint, this.events, (standing) =>
-      this.lighting.rooms.setRooms(
-        standing.map((at): RoomPlacement => ({
-          id: at.id,
-          interior: header.archetypes[at.archetype]!.interior!,
-          lights: header.archetypes[at.archetype]!.lights,
-          matrix: regionalPlacementMatrix(header, { pivot: [0, 0] }, at, new THREE.Matrix4()).scale(
-            new THREE.Vector3(bm, bm, bm),
-          ),
-        })),
-        bm,
-        still,
-      ),
+    this.interiors.update(
+      ground,
+      this.eyePoint,
+      this.events,
+      (standing) =>
+        this.lighting.rooms.setRooms(
+          standing.map((at): RoomPlacement => ({
+            id: at.id,
+            interior: header.archetypes[at.archetype]!.interior!,
+            lights: header.archetypes[at.archetype]!.lights,
+            matrix: regionalPlacementMatrix(
+              header,
+              { pivot: [0, 0] },
+              at,
+              new THREE.Matrix4(),
+            ).scale(new THREE.Vector3(bm, bm, bm)),
+          })),
+          bm,
+          still,
+        ),
+      insideOnly,
     );
   }
 
   private stats(): RegionalStreamStats {
-    const stats = this.stream.stats();
+    const stats = {
+      ...this.stream.stats(),
+      ...this.textures.uploads.stats(),
+      dependencyBytes: this.source.residency.bytes,
+    };
     const failed = this.failures[0];
     const { issues } = this.interiors;
     if (!failed && !issues.size) return stats;
@@ -905,6 +1025,7 @@ class RegionalWorld {
 
   private frame(dt: number, camera: THREE.Camera | undefined, still: boolean): void {
     if (this.activeCamera) applyWorldLens(camera, this.activeCamera);
+    void this.startBackground();
     this.spatial.frame();
     this.frameDelta = still ? 0 : dt;
     if (camera) this.lookFrom(camera);
@@ -1164,6 +1285,7 @@ class RegionalWorld {
     this.producers = undefined;
     this.spatial.dispose();
     this.stream.dispose();
+    this.source.residency.dispose();
     this.listeners.clear();
     this.shelters.dispose();
     this.actors.dispose();
@@ -1205,6 +1327,7 @@ class RegionalWorld {
     const current = old ? this.draw.slots.capture(old) : () => !this.stream.residentOf(key);
     const sections = regionalSections(tile, bytes);
     if (!old) return { key, tile, current };
+    await this.textures.layers('terrain', tile.terrainLayers ?? [], scope);
     const decoded = await this.reader!.decode(tile, sections, scope, old);
     const next = this.draw.slots.prepare(old, decoded);
     const changed = (name: string) =>
@@ -1402,17 +1525,36 @@ class RegionalWorld {
 export async function loadRegionalWorld(
   options: AshfoxRegionalWorldOptions,
 ): Promise<AshfoxRegionalWorldHandle> {
-  const { signal } = options;
-  const quality = readWorldQuality(options.quality ?? 'balanced');
-  const fetchFn = options.fetchFn ?? fetch;
-  const life = new AbortController();
-  const stop = (): void => life.abort();
-  const { url, sha256 } = options;
-  const source = await openRegionalSource(url, { fetchFn, signal, sha256 });
-  const sceneFile = await source.file(source.index.header.scene, signal);
-  const world = JSON.parse(new TextDecoder().decode(sceneFile)) as RegionalScene;
-  signal?.throwIfAborted();
-  const regional = new RegionalWorld(options, quality, source, world, life, stop);
-  signal?.addEventListener('abort', stop, { once: true });
-  return regional.open();
+  const deadline = new AbortController();
+  const signal = options.signal
+    ? AbortSignal.any([options.signal, deadline.signal])
+    : deadline.signal;
+  const timer = setTimeout(
+    () => deadline.abort(new Error('Regional entry deadline exceeded: ' + options.url)),
+    30000,
+  );
+  try {
+    const quality = readWorldQuality(options.quality ?? 'balanced');
+    const fetchFn = options.fetchFn ?? fetch;
+    const life = new AbortController();
+    const stop = (): void => life.abort(signal.reason);
+    const { url, sha256 } = options;
+    const source = await openRegionalSource(url, {
+      fetchFn,
+      signal,
+      sha256,
+      residentBytes: RESIDENT_MB[quality] << 20,
+    });
+    const sceneFile = await source.file(source.index.header.scene, signal);
+    const world = JSON.parse(new TextDecoder().decode(sceneFile)) as RegionalScene;
+    signal?.throwIfAborted();
+    const regional = new RegionalWorld({ ...options, signal }, quality, source, world, life, stop);
+    signal?.addEventListener('abort', stop, { once: true });
+    return await regional.open();
+  } catch (error) {
+    signal.throwIfAborted();
+    throw error;
+  } finally {
+    clearTimeout(timer);
+  }
 }

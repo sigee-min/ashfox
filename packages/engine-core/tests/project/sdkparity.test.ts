@@ -916,7 +916,16 @@ registerTest(
           const rt = mod.createAshfoxRuntime({ scene, renderer, quality: 'high', fetchFn });
           const cam = new THREE.PerspectiveCamera(50, 1, 0.25, 4000); cam.position.set(48, 30, 60); cam.lookAt(0, 10, 0); cam.updateMatrixWorld(true);
           const world = await rt.loadWorld('current.json', { camera: cam, transcoder, enableAtmosphere: false });
-          await world.streamAround(cam);
+          const { spatial } = world;
+          const probe = { origin: [48, 30, 60], probe: { kind: 'point' }, limit: 1 };
+          const contact = (path) => spatial.query({ ...probe, path }).status;
+          if (contact({ kind: 'ground', travel: 100 }) !== 'hit' ||
+              contact({ kind: 'cast', direction: [1, 0, 0], travel: 0.01 }) !== 'miss')
+            throw new Error('Spawn must accept input on verified ground before capture');
+          const entry = world.shownTiles().length;
+          const settled = await world.streamAround(cam);
+          if (settled.failed || settled.loading || settled.shown <= entry)
+            throw new Error('Capture must finish the background cover');
           const gi = world.producers.voxelGi; const sun = world.producers.sunVisibility; const origProp = gi.propagate.bind(gi);
           let sunSyncs = 0; let altSync = 0;
           gi.propagate = () => { order.push('gi'); origProp(); };
