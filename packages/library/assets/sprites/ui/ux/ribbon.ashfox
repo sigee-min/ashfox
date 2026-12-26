@@ -1,0 +1,9 @@
+ashfox 1
+sprite ribbon {
+  import "std/sprite/ui/ux/context" as kit;
+  profile = ui_9slice;
+  canvas = (24px, 24px);
+  slice = kit.ribbon.slice;
+  layout { minimum = kit.ribbon.minimum; content = kit.ribbon.content; }
+  part art { use = kit.ribbon; }
+}

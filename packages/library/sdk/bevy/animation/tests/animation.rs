@@ -18,6 +18,8 @@ use ashfox_bevy_animation::AshfoxAnimationActor as A;
 
 #[derive(serde::Deserialize)]
 struct Trace {
+    travel: TravelCurve,
+    deltas: Vec<(f64, u64, f64, f64, f64, f64, f64)>,
     cues: Vec<CueRecord>,
     steps: Vec<(String, f32, String)>,
 }
@@ -61,6 +63,7 @@ fn clip(ca: &mut Assets<AnimationClip>, row: &str) -> ClipSpec {
         looping,
         purpose,
         target_joints,
+        travel: None,
         cues: cues.collect(),
         handle,
     }
@@ -79,7 +82,7 @@ fn parity_layers_cues_rejection_sockets_and_1000_handles() {
     app.init_resource::<Time>().init_resource::<Log>();
     app.add_plugins((AssetPlugin::default(), AshfoxAnimationPlugin));
     app.add_observer(|e: On<AshfoxAnimationCue>, mut l: ResMut<Log>| {
-        if e.cue.clip == "track_timeline" {
+        if e.cue.clip.as_ref() == "track_timeline" {
             assert!(e.generation > 0 && e.instance != Entity::PLACEHOLDER);
             let reason = e.reason.map(|r| format!(":{r:?}")).unwrap_or_default();
             l.0.push(
@@ -110,14 +113,18 @@ fn parity_layers_cues_rejection_sockets_and_1000_handles() {
     // Shared rows (mirrored in packages/engine-core/tests/project/actorLayers.test.ts).
     let rows = "walk|1|1|stride|pelvis,left_leg|footstep_l@0.4,footstep_r@0.9;run|0.8|1|symmetric_stride|pelvis,left_leg|footstep_l@0.32,footstep_r@0.72;slash|0.7|0|action|chest,right_arm,weapon|hitstop@0.42,melee_slash@0.42;finish|0.6|0|collapse|pelvis,chest|collapse_end@0.5;bad_upper|0.5|0|action|left_leg|;timeline|1|1|stride|pelvis|;rep|0.7|0|action|chest|impact@0.42,impact@0.42;full_a|1|1|action|pelvis,chest|;full_b|1|1|action|pelvis,chest|";
     let fixture: Trace = serde_json::from_str(include_str!("../../../spec/timeline.json")).unwrap();
+    for (from, wraps, to, x, y, z, yaw) in fixture.deltas {
+        let step = fixture.travel.delta(from, wraps, to).unwrap();
+        assert!(step.translation.distance(bevy::math::DVec3::new(x, y, z)) < 1e-12);
+        assert!((step.radians - yaw).abs() < 1e-12);
+    }
     let mut sp: Vec<_> = rows
         .split(';')
         .map(|r| clip(&mut app.world_mut().resource_mut(), r))
         .collect();
-    sp.iter_mut()
-        .find(|c| c.id == "track_timeline")
-        .unwrap()
-        .cues = fixture.cues;
+    let timeline = sp.iter_mut().find(|c| c.id == "track_timeline").unwrap();
+    timeline.cues = fixture.cues;
+    timeline.travel = Some(fixture.travel.into());
     let w = app.world_mut();
     let k = w.resource_scope(|wd, mut c: Mut<AshfoxGraphCache>| {
         c.register_archetype(AssetKey::new("b").unwrap(), bi, sp, &mut wd.resource_mut())
@@ -171,6 +178,7 @@ fn parity_layers_cues_rejection_sockets_and_1000_handles() {
             layer: l,
             looping: lp.then_some(true),
             transition_duration: td,
+            extract_travel: nm == "timeline",
             phase_match: pm,
             weight: wt,
             ..Default::default()
@@ -184,7 +192,9 @@ fn parity_layers_cues_rejection_sockets_and_1000_handles() {
                 return x.stop_layer(l, 0.0, &mut p);
             }
             if nm.is_empty() {
-                assert!(x.advance(a, td, &mut p).is_empty());
+                let mut cues = Vec::new();
+                x.advance(a, td, &mut p, &mut cues);
+                assert!(cues.is_empty());
                 return Ok(());
             }
             x.play(&nm, o.clone(), &c, &mut p)
@@ -198,6 +208,13 @@ fn parity_layers_cues_rejection_sockets_and_1000_handles() {
         Some(bone)
     );
     pl(&mut app, "slash", Upper, 0.0, true, 1.0).unwrap();
+    assert!(
+        app.world()
+            .get::<A>(a)
+            .unwrap()
+            .crowd_cursor("walk")
+            .is_none()
+    );
     assert_eq!(
         step(&mut app, 0.45),
         "base:0:footstep_r@0.9,upper:0:hitstop@0.42,upper:0:melee_slash@0.42"
@@ -223,7 +240,68 @@ fn parity_layers_cues_rejection_sockets_and_1000_handles() {
         }
         let dt = if op == "advance" { value } else { 0. };
         assert_eq!(step(&mut app, dt).replace(',', " "), expected);
+        let mut actor = app.world_mut().get_mut::<A>(a).unwrap();
+        assert_eq!(
+            actor.take_travel().map(|d| d.translation.y),
+            (dt > 0.).then_some(dt as f64)
+        );
+        assert!(actor.take_travel().is_none());
     }
+    stop(&mut app);
+    pl(&mut app, "walk", Base, 0.0, false, 1.0).unwrap();
+    assert_eq!(
+        step(&mut app, 1.0),
+        "base:0:footstep_l@0.4,base:0:footstep_r@0.9"
+    );
+    let cursor = app
+        .world()
+        .get::<A>(a)
+        .unwrap()
+        .crowd_cursor("walk")
+        .unwrap();
+    stop(&mut app);
+    pl(&mut app, "walk", Base, 0., false, 1.).unwrap();
+    app.world_mut()
+        .run_system_once(move |mut q: AQ| {
+            let (mut actor, mut player) = q.get_mut(a).unwrap();
+            actor.resume_action("walk", cursor.clone(), &mut player);
+        })
+        .unwrap();
+    assert_eq!(st(&app).cycle, 1);
+    assert_eq!(step(&mut app, 0.5), "base:1:footstep_l@0.4");
+    let observer = app
+        .world_mut()
+        .add_observer(
+            move |e: On<AshfoxAnimationCue>, mut q: AQ, cache: Res<AshfoxGraphCache>| {
+                if e.cue.edge == CueEdge::Open {
+                    let (mut actor, mut player) = q.get_mut(e.instance).unwrap();
+                    let options = PlayOptions {
+                        layer: Base,
+                        phase_match: false,
+                        ..Default::default()
+                    };
+                    actor.play("walk", options, &cache, &mut player).unwrap();
+                }
+            },
+        )
+        .id();
+    pl(&mut app, "timeline", Base, 0., false, 1.).unwrap();
+    assert_eq!(
+        step(&mut app, 1.),
+        "0:start:point,0:a:open,0:a:close:interrupt"
+    );
+    assert!(step(&mut app, 0.).is_empty());
+    app.world_mut().despawn(observer);
+    assert_eq!(st(&app).clip.as_deref(), Some("walk"));
+    app.world_mut()
+        .entity_mut(bl)
+        .remove::<AshfoxSocketAttachment>();
+    pl(&mut app, "slash", Upper, 0., false, 1.).unwrap();
+    assert_eq!(
+        step(&mut app, 0.95),
+        "base:0:footstep_l@0.4,upper:0:hitstop@0.42,upper:0:melee_slash@0.42,base:0:footstep_r@0.9"
+    );
+    assert!(app.world().get::<ChildOf>(bl).is_none());
     let pf = f32::from_bits(0.42_f32.to_bits() - 1);
     for row in "slash|0|h;slash|1|h;slash+|1|h;rep|1|e".split(';') {
         let f: Vec<&str> = row.split('|').collect();

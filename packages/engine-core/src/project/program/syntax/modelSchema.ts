@@ -178,6 +178,7 @@ export const modelSchemas = deepFreeze({
     pair: choices(LIMB_PAIRS),
     locomotion: choices(LOCOMOTION),
     attachment: tag,
+    aim_weight: field({ kind: 'number', unit: 'none', min: 0, max: 1, integer: false }),
     mirror: ref(),
     channels: field(
       { kind: 'list', of: channels.type, maxItems: Number.MAX_SAFE_INTEGER },
@@ -270,7 +271,7 @@ export const modelSchemas = deepFreeze({
   ),
   stamp: surface('stamp use', expressions(...STAMP_USE_KEYS)),
   motion: motion('motion', {
-    ...expressions('duration', 'fps', 'rest_relative'),
+    ...expressions('duration', 'fps', 'rest_relative', 'travel'),
     purpose: choices(MOTION_PURPOSES),
     loop: choices(['once', 'loop', 'hold_on_last_frame'], 'invalid-motion-loop'),
   }),

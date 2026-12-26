@@ -925,26 +925,30 @@ const markLockedAncestors = (
   }
 };
 
+export const rotationViolation = (joint: RigJoint, local: Quat) => {
+  if (!joint.limits) return;
+  const rotation = quatToRotVec(mulQuat(conjugateQuat(joint.restRotation), local));
+  for (const [axis, key] of (['pitch', 'yaw', 'roll'] as const).entries()) {
+    const range = joint.limits[key];
+    if (!range) continue;
+    const degrees = (rotation[axis]! * 180) / Math.PI;
+    const excess = Math.max(range[0] - degrees, degrees - range[1]);
+    if (excess > REACH_EPS) return { key, degrees, range, excess };
+  }
+};
+
 const checkLimbLimits = (frame: IkSampledFrame, plan: PreparedConstraintPlan, index: number) => {
   for (const joint of [plan.geo.upperJoint, plan.geo.lowerJoint, plan.geo.endJoint]) {
-    if (!joint.limits) continue;
-    const rotation = quatToRotVec(
-      mulQuat(conjugateQuat(joint.restRotation), frame.pose[joint.id]!.rotation),
+    const violation = rotationViolation(joint, frame.pose[joint.id]!.rotation);
+    if (!violation) continue;
+    const { key, degrees, range, excess } = violation;
+    throw new IkConstraintError(
+      'asset.ik-unreachable',
+      plan.geo.side,
+      index,
+      excess,
+      `IK unreachable (limb=${plan.entry.limb.id}, sample=${index}): ${joint.id} ${key}=${degrees.toFixed(3)}deg outside [${range}].`,
     );
-    for (const [axis, key] of (['pitch', 'yaw', 'roll'] as const).entries()) {
-      const range = joint.limits[key];
-      if (!range) continue;
-      const degrees = (rotation[axis]! * 180) / Math.PI;
-      const excess = Math.max(range[0] - degrees, degrees - range[1]);
-      if (excess > REACH_EPS)
-        throw new IkConstraintError(
-          'asset.ik-unreachable',
-          plan.geo.side,
-          index,
-          excess,
-          `IK unreachable (limb=${plan.entry.limb.id}, sample=${index}): ${joint.id} ${key}=${degrees.toFixed(3)}deg outside [${range}].`,
-        );
-    }
   }
 };
 

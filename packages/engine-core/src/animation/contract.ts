@@ -266,7 +266,25 @@ export interface SkinBonePoints {
   readonly localPoints: readonly Vec3[];
 }
 
+export interface LoadWindow extends FootLockWindow {
+  readonly joint: string;
+  readonly weight: number;
+  readonly slip: Vec3;
+}
+export type MotionSource =
+  | { kind: 'flight'; keys: readonly import('../../../library/sdk/language/motion').TravelKey[] }
+  | { kind: 'patch'; width: number; depth: number; heading: number; loads: readonly LoadWindow[] }
+  | {
+      kind: 'chain';
+      joints: readonly string[];
+      wavelength: number;
+      amplitude: number;
+      direction: number;
+      anchored: boolean;
+      loads: readonly LoadWindow[];
+    };
 export interface ClipSpec {
+  readonly source?: MotionSource;
   readonly purpose?: import('../model/motion').MotionPurpose;
   readonly id: string;
   readonly name: string;
@@ -284,6 +302,7 @@ export interface ClipSpec {
 }
 
 export interface BakedClip {
+  readonly travel?: import('../../../library/sdk/language/motion').TravelCurve;
   readonly purpose?: import('../model/motion').MotionPurpose;
   readonly id: string;
   readonly name: string;

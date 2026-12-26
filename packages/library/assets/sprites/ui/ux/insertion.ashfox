@@ -1,0 +1,7 @@
+ashfox 1
+sprite insertion {
+  import "std/sprite/ui/ux/inventory_parts" as kit;
+  profile = icon;
+  canvas = (8px, 36px);
+  part art { use = kit.insertion; }
+}

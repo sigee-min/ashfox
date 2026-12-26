@@ -161,6 +161,7 @@ interface GltfNodeExtras {
   castShadowInWorld?: boolean;
   ashfoxCanonicalFrame?: BoneNode['canonicalFrame'];
   ashfox?: JointBinding & {
+    readonly limits?: BoneNode['limits'];
     readonly id?: string;
     readonly parentId?: string | null;
     readonly hook?: Readonly<Record<string, unknown>>;
@@ -288,6 +289,7 @@ export interface GltfAnimation {
     ashfoxPurpose?: AnimationClip['purpose'];
     ashfoxLoop: 'once' | 'loop' | 'hold_on_last_frame';
     ashfoxDurationSeconds: number;
+    ashfoxTravel?: import('../../../../../library/sdk/language/motion').TravelCurve;
     ashfoxFps: number;
     ashfoxCues?: readonly import('../../../../../library/sdk/language/motion').CueBoundary[];
   };

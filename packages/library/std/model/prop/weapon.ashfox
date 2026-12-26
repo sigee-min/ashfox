@@ -1,7 +1,7 @@
 ashfox 1
 module weapon{
 import "std/model/rig/biped" as biped;
-export resource BladeTipSocket : socket_contract{
+export resource BladeTipSocket : socket_contract{role=effect;
 }
 export resource GripPropRig : rig_contract{
 joint root{parent=none;role=root;channels=rotation;}
@@ -16,6 +16,41 @@ provides socket mount:biped.HandGrip capacity=one;
 bind bone root to skeleton.root;
 bind socket mount to bone root{frame{at=(0,0,0);x_axis=(1,0,0);y_axis=(0,1,0);z_axis=(0,0,1);}}
 geometry{bone root{}}
+}
+// Mount at grip. The support joint can animate independently, for example during a draw.
+export resource SupportTarget : socket_contract{role=support;}
+export resource TwoHandRig : rig_contract{
+joint root{parent=none;role=root;channels=rotation;}
+joint support{parent=root;role=prop;channels=(position,rotation);}
+joint tip{parent=root;role=prop;channels=rotation;}
+anchor grip{joint=root;offset=(0,0,0);}
+socket offhand_grip:SupportTarget{joint=support;capacity=one;}
+socket muzzle:biped.EffectPoint{joint=tip;capacity=many;}
+}
+export skeleton SpearSkeleton : TwoHandRig{
+bind root{parent_origin=(0,0,0);}
+bind support{parent_origin=(0,6u,0);}
+bind tip{parent_origin=(0,22u,0);}
+}
+export skeleton GreatswordSkeleton : TwoHandRig{
+bind root{parent_origin=(0,0,0);}
+bind support{parent_origin=(0,3u,0);}
+bind tip{parent_origin=(0,19u,0);}
+}
+export skeleton StaffSkeleton : TwoHandRig{
+bind root{parent_origin=(0,0,0);}
+bind support{parent_origin=(0,5u,0);}
+bind tip{parent_origin=(0,17u,0);}
+}
+export skeleton BowStringSkeleton : TwoHandRig{
+bind root{parent_origin=(0,0,0);}
+bind support{parent_origin=(0,0,2.25u);}
+bind tip{parent_origin=(0,0,-15.75u);}
+}
+export skeleton RifleSkeleton : TwoHandRig{
+bind root{parent_origin=(0,0,0);}
+bind support{parent_origin=(0,0,-6u);}
+bind tip{parent_origin=(0,0,-13u);}
 }
 export resource WeaponRig : rig_contract{
 joint root{parent=none;role=root;channels=rotation;}

@@ -1,5 +1,11 @@
 import assert from 'node:assert/strict';
+import vectors from '../../../library/sdk/language/pose.json';
 import {
+  bindAim,
+  bindGrip,
+  bindReaction,
+  buildRigJointIndex,
+  evaluatePose,
   emptyHooksDocument,
   readGlbAshfoxMeta,
   type ModelArmorMeta,
@@ -15,7 +21,13 @@ import {
   exportModelProductToGlb as exportProductGlb,
   makeDirectoryConfig,
 } from '../project/harness';
-import { armorJoints, bipedSource, compileActors, rigImport } from '../support/actors';
+import {
+  armorJoints,
+  bipedSource,
+  compileActors,
+  quadrupedSource,
+  rigImport,
+} from '../support/actors';
 import { compileDirectoryWorkspace } from '../support/camera';
 import { registerTest } from '../support/pending';
 import { loadStdLibsCached } from '../support/stdlibs';
@@ -88,6 +100,7 @@ registerTest(
       const motion = `
         motion swing : biped.BipedRig { purpose = action; duration = 2s; fps = ${fps}; loop = loop;
           layer l : biped_walk {}
+          cue 0s..1s event "hold" as grip_window;
           cue 0.5s..1s event "blade" at weapon_tip as hit_window id strike { power = 3; }
           cue 1s sound "whoosh" at weapon_tip;
           cue 1s vfx "slash" at weapon_tip;
@@ -99,7 +112,7 @@ registerTest(
       const cues = gltf.animations![0]!.extras!.ashfoxCues!;
       assert.equal(
         cues.map((c) => `${c.semantic}:${c.edge}@${c.phase}`).join(' '),
-        'footstep:point@0.02 hit_window:open@0.25 hit_window:close@0.5 cancel_window:open@0.5 ' +
+        'grip_window:open@0 footstep:point@0.02 hit_window:open@0.25 grip_window:close@0.5 hit_window:close@0.5 cancel_window:open@0.5 ' +
           'sound_cue:point@0.5 vfx_trigger:point@0.5 footstep:point@0.52 cancel_window:close@0.75 reload_insert:point@1',
       );
       assert.equal(cues.find((c) => c.eventId === 'strike')?.payload?.power, 3);
@@ -128,13 +141,117 @@ registerTest(
       side: 'left',
     });
     assert.equal(joint(footman.gltf, 'weapon')?.attachment, 'held');
-    assert.equal(
-      footman.gltf.animations?.find((a) => a.extras?.ashfoxActions?.includes('biped_walk'))?.extras
-        ?.ashfoxPurpose,
-      'stride',
+    const rest = { position: [0, 0, 0], rotation: [0, 0, 0, 1], scale: [1, 1, 1] } as const;
+    const bones = footman.gltf.nodes.filter((n) => n.extras?.ashfox?.role);
+    const base = Object.fromEntries(
+      bones.map(({ name, translation: [x, y, z] = rest.position }) => [
+        name!,
+        { ...rest, position: [16 * x, 16 * y, 16 * z] as const },
+      ]),
     );
+    const rig = buildRigJointIndex(
+      bones.map((n) => ({
+        ...n.extras!.ashfox,
+        id: n.name!,
+        parentId: n.extras!.ashfox!.parentId!,
+        channels: ['rotation', 'position'],
+        restRotation: rest.rotation,
+        restScale: rest.scale,
+        restPosition: base[n.name!]!.position,
+      })),
+    );
+    const aim = { ...vectors.aim, apply: bindAim(rig) };
+    const posed = evaluatePose(rig, { base, aim });
+    for (const [id, xy] of Object.entries(aim.degreesXY)) {
+      const [x, y, , w] = posed.local[id]!.rotation;
+      const k = (360 * Math.acos(w)) / Math.PI / Math.hypot(x, y);
+      assert.ok(Math.hypot(x * k - xy[0]!, y * k - xy[1]!) < 1e-5);
+    }
+    const r = vectors.reaction;
+    const head = (x: number, deg: number, yaw = false) => {
+      const a = (deg * Math.PI) / 360;
+      return {
+        head: {
+          ...rest,
+          position: [x, 0, 0] as const,
+          rotation: [yaw ? 0 : Math.sin(a), yaw ? Math.sin(a) : 0, 0, Math.cos(a)] as const,
+        },
+      };
+    };
+    const apply = bindReaction(
+      rig,
+      head(r.referenceX, r.referencePitch),
+      head(r.sampleX, r.samplePitch),
+    );
+    for (const { weight, x, xyzw } of r.samples) {
+      const { local } = evaluatePose(rig, {
+        base: head(0, r.baseYaw, true),
+        hit: { apply, weight },
+      });
+      assert.equal(local.head!.position[0], x);
+      assert.ok(local.head!.rotation.every((v, i) => Math.abs(v - xyzw[i]!) < 1e-7));
+    }
+    const walk = footman.gltf.animations?.find((a) =>
+      a.extras?.ashfoxActions?.includes('biped_walk'),
+    )?.extras;
+    assert.equal(walk?.ashfoxPurpose, 'stride');
+    assert.ok(walk!.ashfoxTravel!.cycle.translation[2] < 0);
+    assert.ok(walk!.ashfoxTravel!.contacts.left_foot?.length);
+    const wave =
+      'tail_chain,1.5,35deg,1,false,(tail_base,0,1,1),(tail_mid,0,0.5,1),(tail_tip,0.5,1,1)';
+    for (const [source, moving] of [
+      ['patch(root,4u,2u,90deg,(0.25,0.75,4u,0))', true],
+      ['patch(root,4u,2u,90deg,(0.25,0.75,0,0))', false],
+      [`chain_wave(${wave})`, true],
+      [`chain_wave(${wave.replace('false', 'true')})`, false],
+    ] as const) {
+      const motion = `motion slide : rig.QuadrupedRig { purpose=action;duration=1s;fps=24;loop=loop;travel=${source};track head.rotation { key 0s=(0,0,0) linear; key 0.5s=(5deg,0,0) linear; key 1s=(0,0,0) linear;} } motions=[slide=slide];`;
+      const [p] = compileActors({
+        probe: quadrupedSource('probe', 'quadruped', 'CanineBody', motion),
+      });
+      const t = Object.values(p!.model.animations)[0]!.travel!;
+      assert.equal(t.speed > 0, moving);
+      if (source.startsWith('patch'))
+        assert.deepEqual(t.cycle.translation, [0, 0, moving ? -0.25 : 0]);
+    }
     const footmanRig = footman.gltf.scenes[0]?.extras?.ashfox?.rig;
     assert.equal(footmanRig?.contract, 'BipedRig');
+    assertBoneParentedAnchor(footman.gltf, 'cast_point', 'left_hand', 'rig.socket', 'effect');
+    assert.ok(!footmanRig.slots.includes('cast_point'));
+    const weapon = armorPieceSource('', '', 0)
+      .replace('std/model/armor/slots', 'std/model/prop/weapon')
+      .replace('model test_piece {', 'model test_piece { import "std/core/hook/combat" as combat;')
+      .replace(/meta armor .+/, 'meta weapon : combat.WeaponMeta { hands = 2; }');
+    assert.throws(
+      () => compileActors({ test_piece: weapon.replaceAll('ArmorPiece', 'GripProp') }),
+      /missing-support-target/,
+    );
+    for (const name of ['Spear', 'Staff', 'Greatsword', 'BowString', 'Rifle']) {
+      const [item] = compileActors({
+        test_piece: weapon
+          .replaceAll('ArmorPieceRig', 'TwoHandRig')
+          .replace('ArmorPieceSkeleton', name + 'Skeleton'),
+      });
+      const exported = await exportModelProductToGlb(item!);
+      assertBoneParentedAnchor(exported.gltf, 'offhand_grip', 'support', 'rig.socket', name);
+      assertBoneParentedAnchor(exported.gltf, 'muzzle', 'tip', 'rig.socket', name);
+      assert.deepEqual(exported.gltf.scenes[0]!.extras!.ashfox!.rig!.slots, []);
+      const mounts = actors.get('bipedskeleton')!.telemetry!.rigSockets!;
+      const solve = bindGrip(rig, mounts, 'main_hand', item!.telemetry!.rigSockets!)!;
+      const pos = [-6, 6, 0] as const;
+      const point = posed.socket({ ...mounts.find((s) => s.id === 'main_hand')!, origin: pos }).pos;
+      const target = { pos, linear: [1, 0, 0, 0, 1, 0, 0, 0, 1] as const };
+      const grip = {
+        apply: solve,
+        item: new Map([['support', target]]),
+        phase: 0,
+        timeline: [],
+        occupied: new Set<string>(),
+      };
+      const result = evaluatePose(rig, { base, aim, grip });
+      const hand = result.socket(mounts.find((s) => s.id === 'off_hand')!).pos;
+      assert.ok(hand.every((x, i) => Math.abs(x - point[i]!) < 1e-6));
+    }
     assert.deepEqual(readGlbAshfoxMeta(footman.bytes).rig, footmanRig);
     await validateGlb(footman.bytes, 'bipedskeleton', {
       ...SELF_CONTAINED_GLB_OPTIONS,

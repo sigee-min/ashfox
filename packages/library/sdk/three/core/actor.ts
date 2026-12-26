@@ -1,5 +1,9 @@
+import { gripActive, selectPoseOwner, type PoseOwner } from '../../language/poseBindings';
+import { createActorPose, actorAllows } from './actorPose';
+import { isTravelCurve, type TravelCurve } from '../../language/motion';
+import { createTravelScratch, localDelta } from './travel';
 import * as THREE from 'three';
-import { alignWeaponGripToMount, createOffhandIk } from './armIk';
+import { createOffhandIk } from './armIk';
 import {
   AshfoxEquipError,
   alignEquipNodeToMount,
@@ -69,6 +73,16 @@ export class AshfoxActorLayerError extends Error {
 type BoundCue = AshfoxCueRecord & { readonly target?: THREE.Object3D };
 
 interface LayerSlot {
+  travel?: AshfoxPlayOptions['travel'];
+  curve?: TravelCurve;
+  owner?: PoseOwner;
+  revision: number;
+  previous: number;
+  previousCycle: number;
+  span: number;
+  cursor: number;
+  edgeCycle: number;
+  queued: boolean;
   readonly layer: AshfoxActorLayer;
   clipName: string | null;
   sourceClip: THREE.AnimationClip | null;
@@ -84,6 +98,7 @@ interface LayerSlot {
   timeScale: number;
   purpose: AshfoxActorMotionPurpose | undefined;
   ownsCues: boolean;
+  openCycle: number;
   readonly open: Map<string, BoundCue>;
   generation: number;
   weight: number;
@@ -95,6 +110,7 @@ interface LayerSlot {
   fadeDuration: number;
   inWeight: number;
   outWeight: number;
+  outgoingTime: number;
   outStartWeight: number;
   outScale: number;
   outScaleFrom: number;
@@ -109,6 +125,7 @@ interface SkeletonMasks {
 }
 
 interface LayerEngine {
+  readonly travelScratch: ReturnType<typeof createTravelScratch>;
   readonly root: THREE.Object3D;
   readonly services: AshfoxServices;
   readonly listeners: Map<string, Set<AshfoxCueCallback>>;
@@ -123,12 +140,15 @@ interface LayerEngine {
   cueOwner: object;
   generation: number;
   actorTime: number;
-  pendingAnimDt: number;
+  pose: ReturnType<typeof createActorPose>;
   readonly equipped: Map<string, AshfoxActor>;
 }
 
 const createLayerSlot = (layer: AshfoxActorLayer): LayerSlot => ({
   layer,
+  owner: undefined,
+  travel: undefined,
+  curve: undefined,
   clipName: null,
   sourceClip: null,
   action: null,
@@ -141,8 +161,16 @@ const createLayerSlot = (layer: AshfoxActorLayer): LayerSlot => ({
   cycle: 0,
   loop: false,
   timeScale: 1,
+  revision: 0,
+  previous: 0,
+  previousCycle: 0,
+  span: 0,
+  cursor: 0,
+  edgeCycle: 0,
+  queued: false,
   purpose: undefined,
   ownsCues: false,
+  openCycle: 0,
   open: new Map(),
   generation: 0,
   weight: 0,
@@ -154,6 +182,7 @@ const createLayerSlot = (layer: AshfoxActorLayer): LayerSlot => ({
   fadeDuration: 0,
   inWeight: 0,
   outWeight: 0,
+  outgoingTime: 0,
   outStartWeight: 0,
   outScale: 0,
   outScaleFrom: 0,
@@ -161,37 +190,13 @@ const createLayerSlot = (layer: AshfoxActorLayer): LayerSlot => ({
 });
 
 const clearLayerSlot = (eng: LayerEngine, slot: LayerSlot): void => {
+  const revision = slot.revision + 1;
   interrupt(eng, slot);
-  slot.action?.stop();
-  slot.action?.setEffectiveWeight(0);
-  slot.outgoingAction?.stop();
-  slot.outgoingAction?.setEffectiveWeight(0);
-  slot.clipName = null;
-  slot.sourceClip = null;
-  slot.action = null;
-  slot.outgoingName = null;
-  slot.outgoingAction = null;
-  slot.cues = [];
-  slot.time = 0;
-  slot.duration = 0;
-  slot.cycle = 0;
-  slot.loop = false;
-  slot.timeScale = 1;
-  slot.purpose = undefined;
-
-  slot.weight = 0;
-  slot.weightFrom = 0;
-  slot.weightTo = 0;
-  slot.weightElapsed = 0;
-  slot.weightDuration = 0;
-  slot.fadeElapsed = 0;
-  slot.fadeDuration = 0;
-  slot.inWeight = 0;
-  slot.outWeight = 0;
-  slot.outStartWeight = 0;
-  slot.outScale = 0;
-  slot.outScaleFrom = 0;
-  slot.stopWhenWeightZero = false;
+  if (revision !== slot.revision) return;
+  eng.pose.restore();
+  slot.action?.stop().setEffectiveWeight(0);
+  slot.outgoingAction?.stop().setEffectiveWeight(0);
+  Object.assign(slot, createLayerSlot(slot.layer), { revision });
 };
 
 const bumpMotionEpoch = (root: THREE.Object3D): void => {
@@ -236,7 +241,8 @@ const bindActorSkeleton = (
   const anchors = collectAnchors(root, hooks);
   const offhand = createOffhandIk(anchors);
   for (const [socket, child] of equipped ?? []) if (anchors[socket]) offhand.bind(socket, child);
-  return { anchors, offhand, skeletonMasks: buildSkeletonMasks(root) };
+  const skeletonMasks = buildSkeletonMasks(root);
+  return { anchors, offhand, skeletonMasks, pose: createActorPose(skeletonMasks.all) };
 };
 
 const resolveValidatedMask = (
@@ -274,26 +280,33 @@ const resolveValidatedMask = (
   return subset;
 };
 
-const validateTrackTargets = (
+function actorTracks(
   clip: THREE.AnimationClip,
   layer: AshfoxActorLayer,
-  mask: Pick<ReadonlySet<string>, 'has' | 'size'>,
-  targets: ReadonlyMap<string, string>,
-  hasExplicitMask: boolean,
-): void => {
-  if (clip.tracks.length === 0 || (layer === 'full' && !hasExplicitMask && mask.size === 0)) return;
-  for (let i = 0; i < clip.tracks.length; i += 1) {
-    const target = THREE.PropertyBinding.parseTrackName(clip.tracks[i]!.name).nodeName;
-    const joint = targets.get(target);
-    if (!joint || !mask.has(joint)) {
+  masks: SkeletonMasks,
+  explicit?: readonly string[],
+) {
+  const mask = resolveValidatedMask(layer, explicit, masks);
+  if (!clip.tracks.length || (layer === 'full' && !explicit && !mask.size)) return clip.tracks;
+  const tracks = clip.tracks.filter((track) => {
+    const target = THREE.PropertyBinding.parseTrackName(track.name).nodeName;
+    const joint = masks.targets.get(target);
+    if (!joint)
       throw new AshfoxActorLayerError(
-        'layer.channel-outside-mask',
-        `Clip "${clip.name}" animates joint "${joint ?? target}" outside layer "${layer}" mask.`,
+        'layer.unknown-joint',
+        'Unknown animation target ' + target,
         layer,
       );
-    }
-  }
-};
+    return mask.has(joint);
+  });
+  if (!tracks.length)
+    throw new AshfoxActorLayerError(
+      'layer.channel-outside-mask',
+      'No eligible tracks in ' + clip.name,
+      layer,
+    );
+  return tracks;
+}
 
 const readClipPurpose = (
   clip: THREE.AnimationClip,
@@ -383,6 +396,13 @@ const advanceLayerFade = (eng: LayerEngine, slot: LayerSlot, dt: number): void =
       if (slot.stopWhenWeightZero && slot.weight === 0) clearLayerSlot(eng, slot);
     }
   }
+  if (slot.outgoingAction) {
+    const out = slot.outgoingAction,
+      duration = out.getClip().duration;
+    const elapsed = slot.outgoingTime + dt * out.timeScale;
+    slot.outgoingTime =
+      duration && out.loop === THREE.LoopRepeat ? elapsed % duration : Math.min(duration, elapsed);
+  }
   if (slot.fadeDuration > 0 && slot.fadeElapsed < slot.fadeDuration) {
     slot.fadeElapsed = Math.min(slot.fadeDuration, slot.fadeElapsed + dt);
     const t = slot.fadeElapsed / slot.fadeDuration;
@@ -429,21 +449,63 @@ const getCachedClip = (
   layer: AshfoxActorLayer,
   slotIndex: 0 | 1,
   duration: number,
+  explicit?: readonly string[],
 ): THREE.AnimationClip => {
-  const key = `${clip.name}\0${layer}\0${slotIndex}`;
+  const key = JSON.stringify([clip.name, layer, slotIndex, explicit]);
   let cached = eng.clipCache.get(key);
   if (!cached) {
-    cached = new THREE.AnimationClip(key, duration, clip.tracks);
+    cached = new THREE.AnimationClip(
+      key,
+      duration,
+      actorTracks(clip, layer, eng.skeletonMasks, explicit),
+    );
     cached.userData = clip.userData;
     eng.clipCache.set(key, cached);
   }
   return cached;
 };
 
-const applyPose = (eng: LayerEngine): void => {
-  eng.mixer.update(eng.pendingAnimDt);
-  eng.pendingAnimDt = 0;
-};
+function poseActorFrame(
+  eng: LayerEngine,
+  dt: number,
+  eye: THREE.Vector3 | undefined,
+  animFrame: number,
+) {
+  const interval = animLodInterval(eng.root, eye);
+  if (eng.equipped.size) for (const child of eng.equipped.values()) child.update(dt);
+  if (
+    (interval > 0 && animFrame % interval === 0) ||
+    eng.equipped.size ||
+    nextEdge(eng.layers.base) !== Infinity ||
+    nextEdge(eng.layers.upper) !== Infinity ||
+    nextEdge(eng.layers.full) !== Infinity
+  )
+    applyPose(eng);
+}
+
+function applyPose(eng: LayerEngine) {
+  eng.pose.restore();
+  for (const layer of ACTOR_LAYERS) {
+    const slot = eng.layers[layer];
+    if (slot.action) {
+      slot.action.time = slot.time;
+      slot.action.paused = !slot.loop && slot.time === slot.duration;
+    }
+    if (slot.outgoingAction) slot.outgoingAction.time = slot.outgoingTime;
+  }
+  eng.mixer.update(0);
+  const { full, upper, base } = eng.layers;
+  const active = ownsLayer(eng, full) ? full : upper.action && upper.weight ? upper : base;
+  const owner = active.owner;
+  const grip =
+    eng.pose.grip &&
+    eng.equipped.size > 0 &&
+    actorAllows(owner, 'grip') &&
+    !active.stopWhenWeightZero &&
+    (!active.duration || gripActive(active.cues, active.time / active.duration));
+  eng.pose.apply(owner, grip);
+  if (grip) eng.offhand.apply(eng.equipped);
+}
 
 const emitEngineCue = (
   eng: LayerEngine,
@@ -452,12 +514,12 @@ const emitEngineCue = (
   cycle = 0,
   reason?: AshfoxCueEvent['reason'],
 ): void => {
-  if (slot && cue.edge === 'open') slot.open.set(cue.eventId, cue);
-  if (slot && cue.edge === 'close') slot.open.delete(cue.eventId);
-  if (cue.target && eng.pendingAnimDt > 0) {
-    applyPose(eng);
-    eng.offhand.apply(eng.root, eng.equipped);
+  if (slot && cue.edge === 'open') {
+    slot.openCycle = cycle;
+    slot.open.set(cue.eventId, cue);
   }
+  if (slot && cue.edge === 'close') slot.open.delete(cue.eventId);
+  const revision = slot?.revision;
   const anchorObj = cue.target ?? eng.root;
   if (cue.kind === 'vfx') {
     void eng.services.spawnVfx(cue.name, anchorObj, eng.cueOwner);
@@ -478,17 +540,24 @@ const emitEngineCue = (
     eventId: cue.eventId,
     instance: eng.root.uuid,
     generation: slot?.generation ?? eng.generation,
-    cue: slot?.sourceClip ? { clip: slot.sourceClip.name, cycle, edge: cue.edge } : undefined,
+    cue: slot?.sourceClip
+      ? { clip: slot.sourceClip.name, cycle, phase: cue.phase, edge: cue.edge }
+      : undefined,
     reason,
     anchor: cue.anchor,
     worldPosition: [eng.vPos.x, eng.vPos.y, eng.vPos.z],
+    worldQuaternion: anchorObj.getWorldQuaternion(new THREE.Quaternion()).toArray(),
     worldDirection: [eng.vDir.x, eng.vDir.y, eng.vDir.z],
     data: cue.payload ?? {},
   };
-  const named = eng.listeners.get(cue.name);
-  if (named) for (const cb of named) cb(ev);
-  const any = eng.listeners.get('*');
-  if (any) for (const cb of any) cb(ev);
+  for (const key of [cue.name, '*']) {
+    const callbacks = eng.listeners.get(key);
+    if (!callbacks) continue;
+    for (const cb of callbacks) {
+      cb(ev);
+      if (slot?.revision !== revision) return;
+    }
+  }
 };
 
 const activeAt = (slot: LayerSlot, phase: number) => {
@@ -508,111 +577,158 @@ const reconcile = (
   phase: number,
   reason: 'seek' | 'interrupt',
 ) => {
+  const revision = slot.revision;
   const after = reason === 'seek' ? activeAt(slot, phase) : undefined;
-  slot.ownsCues = reason === 'seek';
-  for (const [id, cue] of slot.open)
-    if (cycle !== slot.cycle || !after?.has(id))
-      emitEngineCue(eng, { ...cue, edge: 'close', phase }, slot, slot.cycle, reason);
-  if (!after) return;
-  for (const [id, cue] of after)
-    if (!slot.open.has(id)) emitEngineCue(eng, { ...cue, phase }, slot, cycle, reason);
-};
-
-const interrupt = (eng: LayerEngine, slot: LayerSlot) => {
-  if (slot.ownsCues) reconcile(eng, slot, slot.cycle, slot.time / slot.duration, 'interrupt');
-};
-
-const computeLoopAdvance = (
-  prev: number,
-  delta: number,
-  dur: number,
-  cycle: number,
-): { readonly wraps: number; readonly nextLocal: number } | null => {
-  const total = prev + delta;
-  if (!Number.isFinite(total) || total < prev) return null;
-  const q = total / dur;
-  if (!Number.isFinite(q) || q < 0) return null;
-  let wraps = Math.floor(q);
-  if (!Number.isSafeInteger(wraps) || wraps < 0 || wraps > MAX_LOOP_WRAPS) return null;
-  let nextLocal = total - wraps * dur;
-  if (nextLocal >= dur) {
-    wraps += 1;
-    nextLocal -= dur;
-  } else if (nextLocal < 0) {
-    wraps = Math.max(0, wraps - 1);
-    nextLocal = total - wraps * dur;
+  slot.ownsCues = !!after;
+  for (const [id, cue] of slot.open) {
+    if (cycle !== slot.openCycle || !after?.has(id))
+      emitEngineCue(eng, { ...cue, edge: 'close', phase }, slot, slot.openCycle, reason);
+    if (revision !== slot.revision) return;
   }
-  if (!Number.isFinite(nextLocal) || nextLocal < 0 || nextLocal >= dur) nextLocal = 0;
-  if (wraps > MAX_LOOP_WRAPS || !Number.isSafeInteger(cycle + wraps)) return null;
-  return { wraps, nextLocal };
+  if (!after) return;
+  for (const [id, cue] of after) {
+    if (!slot.open.has(id)) emitEngineCue(eng, { ...cue, phase }, slot, cycle, reason);
+    if (revision !== slot.revision) return;
+  }
 };
 
-const canAdvanceSlot = (slot: LayerSlot, dt: number): boolean => {
-  if (!slot.sourceClip) return true;
-  const dur = Math.max(slot.duration, 0);
-  const delta = dt * slot.timeScale;
-  if (!Number.isFinite(dur) || !Number.isFinite(delta) || delta <= 0) return false;
-  if (!Number.isFinite(slot.time + delta) || slot.time + delta < slot.time) return false;
-  return !(slot.loop && dur > 0) || computeLoopAdvance(slot.time, delta, dur, slot.cycle) !== null;
-};
+function interrupt(eng: LayerEngine, slot: LayerSlot) {
+  const crossing = slot.queued ? slot.cues[slot.cursor - 1] : undefined;
+  slot.queued = false;
+  slot.revision++;
+  if (slot.ownsCues || slot.open.size) {
+    reconcile(eng, slot, slot.openCycle, crossing?.phase ?? slot.time / slot.duration, 'interrupt');
+  }
+}
 
-const canUpdateActor = (
+const CLOCK_EPSILON = 1e-12;
+function loopCount(slot: LayerSlot, delta: number) {
+  const wraps = Math.floor((slot.time + delta) / slot.duration + CLOCK_EPSILON);
+  return wraps <= MAX_LOOP_WRAPS && Number.isSafeInteger(slot.cycle + wraps) ? wraps : -1;
+}
+
+function canUpdateActor(
   eng: LayerEngine,
   lifecycle: AshfoxActorLifecycleState,
   deathTimer: number,
   dt: number,
-): boolean => {
+) {
   if (!Number.isFinite(dt) || dt <= 0) return false;
   if (lifecycle === 'dead' || lifecycle === 'despawning') return Number.isFinite(deathTimer + dt);
+  for (const layer of ACTOR_LAYERS) {
+    const slot = eng.layers[layer];
+    if (!slot.action) continue;
+    const delta = dt * slot.timeScale;
+    if (!Number.isFinite(slot.time + delta) || delta <= 0) return false;
+    if (slot.loop && slot.duration > 0 && loopCount(slot, delta) < 0) return false;
+  }
+  return Number.isFinite(eng.actorTime + dt);
+}
+
+function advanceClock(slot: LayerSlot, dt: number, owner: boolean) {
+  slot.queued = false;
+  if (!slot.action || !slot.duration) return;
+  const { duration, cycle, time, curve, travel } = slot;
+  let delta = dt * slot.timeScale;
+  if (
+    owner &&
+    slot.weight > 0 &&
+    travel?.mode === 'host' &&
+    travel.distanceMeters &&
+    curve?.speed
+  ) {
+    delta = travel.distanceMeters() / curve.speed;
+    if (!Number.isFinite(delta) || delta < 0 || loopCount(slot, delta) < 0)
+      throw new RangeError('Invalid host distance');
+  }
+  const wraps = slot.loop ? loopCount(slot, delta) : 0;
+  slot.previous = time;
+  slot.previousCycle = cycle;
+  slot.time = Math.max(0, Math.min(duration, time + delta - wraps * duration));
+  if (!slot.loop && duration - slot.time <= CLOCK_EPSILON * duration) slot.time = duration;
+  slot.cycle += wraps;
+  if (!owner || !delta || !slot.cues.length || slot.stopWhenWeightZero) return;
+  slot.queued = true;
+  slot.cursor = 0;
+  slot.edgeCycle = cycle;
+  slot.span = delta;
+  while (
+    slot.cursor < slot.cues.length &&
+    slot.cues[slot.cursor]!.phase <= time / duration + CLOCK_EPSILON
+  )
+    slot.cursor++;
+}
+
+function nextEdge(slot: LayerSlot) {
+  if (!slot.queued || !slot.ownsCues) return Infinity;
+  if (slot.cursor === slot.cues.length) {
+    slot.cursor = 0;
+    slot.edgeCycle++;
+  }
+  const phase = slot.cues[slot.cursor]!.phase;
+  if (
+    slot.edgeCycle > slot.cycle ||
+    (slot.edgeCycle === slot.cycle && phase > slot.time / slot.duration + CLOCK_EPSILON)
+  )
+    return Infinity;
   return (
-    Number.isFinite(eng.actorTime + dt) &&
-    Number.isFinite(eng.pendingAnimDt + dt) &&
-    canAdvanceSlot(eng.layers.full, dt) &&
-    canAdvanceSlot(eng.layers.base, dt) &&
-    canAdvanceSlot(eng.layers.upper, dt)
+    ((slot.edgeCycle - slot.previousCycle + phase) * slot.duration - slot.previous) / slot.span
   );
-};
+}
 
-const fireSlotCues = (eng: LayerEngine, slot: LayerSlot, dt: number, allowEmit: boolean): void => {
-  if (!slot.sourceClip) return;
-  const { duration, cycle, time, generation } = slot;
-  const delta = dt * slot.timeScale;
-  const next =
-    slot.loop && duration > 0
-      ? computeLoopAdvance(time, delta, duration, cycle)
-      : { wraps: 0, nextLocal: Math.min(time + delta, duration) };
-  if (!next) return;
-  const last = cycle + next.wraps;
-  if (!allowEmit) interrupt(eng, slot);
-  else if (!slot.ownsCues) reconcile(eng, slot, cycle, time / duration, 'seek');
-  if (allowEmit && slot.cues.length) {
-    emitRange(eng, slot, cycle, last, time / duration, next.nextLocal / duration);
-    if (!slot.sourceClip || slot.generation !== generation) return;
-  }
-  slot.time = next.nextLocal;
-  slot.cycle = last;
-};
+// At the seam, finish the old cycle before entering the next. Otherwise close before opening.
+function earlierActorEdge(a: LayerSlot, at: number, b: LayerSlot, bt: number) {
+  if (Math.abs(at - bt) > CLOCK_EPSILON) return at < bt ? a : b;
+  const x = a.cues[a.cursor]!,
+    y = b.cues[b.cursor]!;
+  if (x.phase === 1 && y.phase === 0) return a;
+  if (y.phase === 1 && x.phase === 0) return b;
+  return x.edge <= y.edge ? a : b;
+}
 
-const emitRange = (
-  eng: LayerEngine,
-  slot: LayerSlot,
-  cycle: number,
-  last: number,
-  from: number,
-  to: number,
-) => {
-  const { generation } = slot;
-  for (let k = cycle; k <= last; k++) {
-    for (const cue of slot.cues) {
-      if (k === cycle && cue.phase <= from) continue;
-      if (k === last && cue.phase > to) break;
-      slot.time = cue.phase * slot.duration;
-      slot.cycle = k;
-      emitEngineCue(eng, cue, slot, k);
-      if (!slot.ownsCues || slot.generation !== generation) return;
+// Merge the sorted timelines without materializing a queue, even across skipped cycles.
+function drainActorCues(eng: LayerEngine) {
+  const { base, upper, full } = eng.layers;
+  for (;;) {
+    const b = nextEdge(base),
+      u = nextEdge(upper),
+      f = nextEdge(full);
+    if (b === Infinity && u === Infinity && f === Infinity) {
+      base.queued = upper.queued = full.queued = false;
+      return;
     }
+    const slot = f <= b && f <= u ? full : earlierActorEdge(base, b, upper, u);
+    emitEngineCue(eng, slot.cues[slot.cursor++]!, slot, slot.edgeCycle);
   }
-};
+}
+
+function advanceLayers(eng: LayerEngine, dt: number) {
+  for (const layer of ACTOR_LAYERS) advanceLayerFade(eng, eng.layers[layer], dt);
+  syncAllLayerWeights(eng);
+  const { base, full } = eng.layers;
+  const owner = ownsLayer(eng, full) ? full : base;
+  for (const layer of ACTOR_LAYERS) {
+    const slot = eng.layers[layer];
+    const active = ownsLayer(eng, slot) && !slot.stopWhenWeightZero;
+    if (!active && slot.ownsCues) interrupt(eng, slot);
+    else if (active && slot.action && !slot.ownsCues && slot.duration)
+      reconcile(eng, slot, slot.cycle, slot.time / slot.duration, 'seek');
+    advanceClock(slot, dt, active);
+  }
+  const { curve, travel, time, previous, duration } = owner;
+  const wraps = owner.cycle - owner.previousCycle;
+  if (
+    owner.weight > 0 &&
+    !owner.stopWhenWeightZero &&
+    curve &&
+    travel?.mode === 'extract' &&
+    (wraps || time !== previous)
+  ) {
+    travel.consume(
+      localDelta(curve, previous / duration, wraps, time / duration, eng.travelScratch),
+    );
+  }
+}
 
 const ownsLayer = (eng: LayerEngine, slot: LayerSlot) => {
   const full = eng.layers.full;
@@ -625,14 +741,14 @@ const seekLayer = (eng: LayerEngine, slot: LayerSlot, seconds: number) => {
   const cycle = slot.loop ? Math.floor(seconds / slot.duration) : 0;
   if (!Number.isSafeInteger(cycle)) throw new RangeError('Seek cycle overflow');
   const time = slot.loop ? seconds - cycle * slot.duration : Math.min(seconds, slot.duration);
-  if (eng.pendingAnimDt > 0) applyPose(eng);
-  slot.action.time = time;
-  slot.action.paused = false;
-  eng.mixer.update(0);
-  if (ownsLayer(eng, slot)) reconcile(eng, slot, cycle, time / slot.duration, 'seek');
-  else interrupt(eng, slot);
-  slot.time = time;
+  slot.queued = false;
+  slot.revision++;
   slot.cycle = cycle;
+  slot.time = time;
+  applyPose(eng);
+  if (ownsLayer(eng, slot) && !slot.stopWhenWeightZero)
+    reconcile(eng, slot, cycle, time / slot.duration, 'seek');
+  else interrupt(eng, slot);
 };
 
 const transitionLayer = (name: string, transitionDuration: number) => {
@@ -647,9 +763,7 @@ const transitionLayer = (name: string, transitionDuration: number) => {
 };
 
 const validatePlayInputs = (
-  clip: THREE.AnimationClip,
   opts: AshfoxPlayOptions | undefined,
-  masks: SkeletonMasks,
 ): {
   readonly layer: AshfoxActorLayer;
   readonly transitionDuration: number;
@@ -668,17 +782,15 @@ const validatePlayInputs = (
     );
   }
   assertValidWeight(weight, layer);
-  const resolvedMask = resolveValidatedMask(layer, opts?.mask, masks);
-  validateTrackTargets(clip, layer, resolvedMask, masks.targets, opts?.mask !== undefined);
   return { layer, transitionDuration, timeScale, weight };
 };
 
 const prepareSlotTransition = (slot: LayerSlot, transitionDuration: number): void => {
   const captured = Math.min(1, Math.max(0, slotIncoming(slot) + slotOutgoing(slot)));
-  slot.outgoingAction?.stop();
-  slot.outgoingAction?.setEffectiveWeight(0);
+  slot.outgoingAction?.stop().setEffectiveWeight(0);
   if (transitionDuration > 0 && slot.action !== null) {
     slot.outgoingAction = slot.action;
+    slot.outgoingTime = slot.time;
     slot.outgoingName = slot.clipName;
     slot.outStartWeight = captured;
     slot.outWeight = captured;
@@ -723,17 +835,33 @@ function requiredAction(
   return clip;
 }
 
+function enterActorClip(eng: LayerEngine, slot: LayerSlot, phaseMatch: boolean, revision: number) {
+  if (ownsLayer(eng, slot)) {
+    if (slot.layer === 'full') {
+      interrupt(eng, eng.layers.base);
+      if (revision !== slot.revision) return;
+      interrupt(eng, eng.layers.upper);
+    }
+    if (revision !== slot.revision) return;
+    applyPose(eng);
+    if (phaseMatch) reconcile(eng, slot, 0, slot.time / slot.duration, 'seek');
+    else {
+      slot.ownsCues = true;
+      for (const cue of slot.cues) {
+        if (cue.phase !== 0 || revision !== slot.revision) break;
+        emitEngineCue(eng, cue, slot);
+      }
+    }
+  }
+}
+
 const startEngineClip = (
   eng: LayerEngine,
   clip: THREE.AnimationClip,
   actionName: string,
   opts?: AshfoxPlayOptions,
-): THREE.AnimationAction => {
-  const { layer, transitionDuration, timeScale, weight } = validatePlayInputs(
-    clip,
-    opts,
-    eng.skeletonMasks,
-  );
+): THREE.AnimationAction | null => {
+  const { layer, transitionDuration, timeScale, weight } = validatePlayInputs(opts);
   const slot = eng.layers[layer];
   const cues = bindCues(clip, eng);
   const loop = opts?.loop ?? isAshfoxLoopClip(clip);
@@ -746,8 +874,15 @@ const startEngineClip = (
       'Cue timelines require positive duration.',
       layer,
     );
+  const curve: unknown = clip.userData.ashfoxTravel;
+  if (curve !== undefined && !isTravelCurve(curve, duration))
+    throw new RangeError('Invalid travel curve');
+  if (opts?.travel && (layer === 'upper' || !curve))
+    throw new RangeError(
+      'Travel requires a locomotion owner with resolved contacts or authored displacement',
+    );
   const phaseMatch =
-    layer === 'base' &&
+    layer !== 'upper' &&
     opts?.phaseMatch !== false &&
     slot.action !== null &&
     slot.loop &&
@@ -758,15 +893,21 @@ const startEngineClip = (
     isStride(slot.purpose) &&
     isStride(purpose);
   const nextTime = phaseMatch ? (slot.time / slot.duration) * duration : 0;
-  if (eng.pendingAnimDt > 0) applyPose(eng);
+  const index =
+    transitionDuration > 0 && slot.action ? (slot.slotIndex === 0 ? 1 : 0) : slot.slotIndex;
+  const cached = getCachedClip(eng, clip, layer, index, duration, opts?.mask);
+  const revision = slot.revision + 1;
   interrupt(eng, slot);
+  if (revision !== slot.revision) return slot.action;
+  eng.pose.restore();
   prepareSlotTransition(slot, transitionDuration);
-  const action = eng.mixer.clipAction(getCachedClip(eng, clip, layer, slot.slotIndex, duration));
+  const action = eng.mixer.clipAction(cached);
   applyAshfoxLoop(action, loop);
   action.reset();
   action.setEffectiveTimeScale(timeScale);
   action.time = nextTime;
   action.play();
+  if (layer !== 'base') eng.pose.grip = true;
   slot.clipName = actionName;
   slot.sourceClip = clip;
   slot.action = action;
@@ -776,6 +917,9 @@ const startEngineClip = (
   slot.cycle = 0;
   slot.loop = loop;
   slot.timeScale = timeScale;
+  slot.owner = layer === 'full' ? (opts?.owner ?? { priority: 0, allow: [] }) : undefined;
+  slot.curve = curve;
+  slot.travel = opts?.travel;
   slot.purpose = purpose;
   slot.generation = ++eng.generation;
 
@@ -788,17 +932,7 @@ const startEngineClip = (
   slot.weightDuration = 0;
   slot.stopWhenWeightZero = false;
   syncAllLayerWeights(eng);
-  if (ownsLayer(eng, slot)) {
-    if (layer === 'full') {
-      interrupt(eng, eng.layers.base);
-      interrupt(eng, eng.layers.upper);
-    }
-    if (phaseMatch) reconcile(eng, slot, 0, nextTime / duration, 'seek');
-    else {
-      slot.ownsCues = true;
-      emitRange(eng, slot, 0, 0, -1, 0);
-    }
-  }
+  enterActorClip(eng, slot, phaseMatch, revision);
   bumpMotionEpoch(eng.root);
   return action;
 };
@@ -815,6 +949,7 @@ const readEngineLayerState = (eng: LayerEngine, layer: AshfoxActorLayer): Ashfox
     cycle: slot.cycle,
     loop: slot.loop,
     timeScale: slot.timeScale,
+    ...(slot.curve && { travel: slot.curve }),
     weight: slot.weight,
     effectiveWeight: slotIncoming(slot) * scale,
     fadeElapsed: slot.fadeElapsed,
@@ -885,6 +1020,80 @@ interface AshfoxActorContext {
   readonly onDispose: () => void;
 }
 
+function canPlayActorClip(eng: LayerEngine, playOpts?: AshfoxPlayOptions) {
+  const full = eng.layers.full;
+  if (playOpts?.owner && playOpts.layer && playOpts.layer !== 'full')
+    throw new RangeError('Only full actions take priority');
+  if ((playOpts?.layer ?? 'full') === 'full') {
+    const next = playOpts?.owner ?? { priority: 0, allow: [] };
+    const current = full.action && full.weight && !full.stopWhenWeightZero && full.owner;
+    if (selectPoseOwner(current ? [current, next] : [next]) !== next) return false;
+  }
+  return true;
+}
+
+function actorPlayback(
+  id: string,
+  eng: LayerEngine,
+  actions: () => ReadonlyMap<string, THREE.AnimationClip>,
+  alive: () => boolean,
+  holdLodForLayers: () => void,
+): Pick<
+  AshfoxActor,
+  | 'play'
+  | 'setAim'
+  | 'setReaction'
+  | 'setReactionWeight'
+  | 'setLayerWeight'
+  | 'stopLayer'
+  | 'seekLayer'
+  | 'getLayerState'
+> {
+  return {
+    play(clipName, playOpts) {
+      if (!alive()) return null;
+      const clip = requiredAction(actions(), clipName, id, playOpts?.layer);
+      if (!canPlayActorClip(eng, playOpts)) return null;
+      const action = startEngineClip(eng, clip, clipName, playOpts);
+      holdLodForLayers();
+      return action;
+    },
+    setAim(yaw, pitch, lookYaw, lookPitch) {
+      if (alive()) eng.pose.setAim(yaw, pitch, lookYaw, lookPitch);
+    },
+    setReaction(channel, joints, weight = 1) {
+      assertValidWeight(weight, channel);
+      if (alive()) eng.pose[channel].bind(joints, weight);
+    },
+    setReactionWeight(channel, weight) {
+      assertValidWeight(weight, channel);
+      if (alive()) eng.pose[channel].weight = weight;
+    },
+    setLayerWeight(layer, weight, transitionDuration = 0) {
+      const validLayer = transitionLayer(layer, transitionDuration);
+      assertValidWeight(weight, validLayer);
+      setWeightTarget(eng.layers[validLayer], weight, transitionDuration, false);
+      syncAllLayerWeights(eng);
+    },
+    stopLayer(layer, transitionDuration = 0) {
+      const validLayer = transitionLayer(layer, transitionDuration);
+      const slot = eng.layers[validLayer];
+      if (validLayer !== 'base' && slot.action) eng.pose.clear();
+      if (transitionDuration === 0) clearLayerSlot(eng, slot);
+      else {
+        setWeightTarget(slot, 0, transitionDuration, true);
+        interrupt(eng, slot);
+      }
+      syncAllLayerWeights(eng);
+      applyPose(eng);
+      holdLodForLayers();
+      bumpMotionEpoch(eng.root);
+    },
+    seekLayer: (layer, seconds) => seekLayer(eng, eng.layers[assertLayerName(layer)], seconds),
+    getLayerState: (layer) => readEngineLayerState(eng, assertLayerName(layer)),
+  };
+}
+
 export function createActorInstance(
   id: string,
   instance: AshfoxInstance,
@@ -896,6 +1105,7 @@ export function createActorInstance(
   const root = instance.root;
   let lod = buildLodGroup(root);
   const eng: LayerEngine = {
+    travelScratch: createTravelScratch(),
     root,
     services,
     listeners: new Map(),
@@ -912,7 +1122,6 @@ export function createActorInstance(
     cueOwner: {},
     generation: 0,
     actorTime: 0,
-    pendingAnimDt: 0,
     equipped: new Map(),
   };
   let hostRig: AshfoxRigMeta | undefined = readAshfoxRigMeta(root, asset.rig);
@@ -944,7 +1153,7 @@ export function createActorInstance(
   const enterDead = (): void => {
     lifecycle = 'dead';
     deathTimer = 0;
-    eng.pendingAnimDt = 0;
+
     holdPosedLod(lod, true);
   };
 
@@ -972,11 +1181,15 @@ export function createActorInstance(
     mount: THREE.Object3D,
     child: AshfoxActor | null,
   ): void => {
+    if (mount.userData.ashfox?.hook?.props?.role === 'grip') {
+      if (equipped.has(socket)) eng.pose.clear();
+      eng.pose.grip = true;
+    }
     equipped.get(socket)?.dispose();
     equipped.delete(socket);
     if (!child) return;
     mount.add(child.root);
-    alignWeaponGripToMount(child);
+    alignEquipNodeToMount(child.root, child.anchors);
     equipped.set(socket, child);
   };
 
@@ -984,7 +1197,7 @@ export function createActorInstance(
     equipGen.invalidate(socket);
     if (!equipped.has(socket)) return;
     commitEquippedChild(socket, eng.anchors[socket]!, null);
-    eng.offhand.apply(root, equipped);
+    applyPose(eng);
   };
 
   const commitDamageTemplate = (
@@ -1010,7 +1223,7 @@ export function createActorInstance(
     furniture = structurePlayback(root, activeTemplate.animations);
     eng.mixer = new THREE.AnimationMixer(root);
     Object.assign(eng, bindings);
-    eng.pendingAnimDt = 0;
+
     animFrame = 0;
     lod = buildLodGroup(root);
     holdLodForLayers();
@@ -1024,7 +1237,7 @@ export function createActorInstance(
         equipped.delete(s);
       }
     }
-    eng.offhand.apply(root, equipped);
+    applyPose(eng);
     bumpMotionEpoch(root);
   };
 
@@ -1137,7 +1350,7 @@ export function createActorInstance(
         child.dispose();
         throw err;
       }
-      eng.offhand.apply(root, equipped);
+      applyPose(eng);
       return child;
     },
     async equipArmorSet(pieces) {
@@ -1151,11 +1364,19 @@ export function createActorInstance(
       const isSetCurrent = (): boolean =>
         entries.every(([s]) => equipGen.isCurrent(s, tokens.get(s)!)) &&
         armorEpoch === armorUnequipSeq;
-      const staged: { socket: string; mount: THREE.Object3D; child: AshfoxActor | null }[] = [];
+      const staged: {
+        socket: string;
+        mount: THREE.Object3D;
+        child: AshfoxActor | null;
+      }[] = [];
       try {
         for (const [socket, assetId] of entries) {
           if (assetId === null) {
-            staged.push({ socket, mount: resolveSocketMount(eng.anchors, socket), child: null });
+            staged.push({
+              socket,
+              mount: resolveSocketMount(eng.anchors, socket),
+              child: null,
+            });
             continue;
           }
           const child = await spawnChild(assetId);
@@ -1185,7 +1406,7 @@ export function createActorInstance(
         commitEquippedChild(socket, mount, child);
         result[socket] = child;
       }
-      eng.offhand.apply(root, equipped);
+      applyPose(eng);
       return result;
     },
     unequip(socket) {
@@ -1201,7 +1422,7 @@ export function createActorInstance(
         commitEquippedChild(socket, eng.anchors[socket]!, null);
         removed = true;
       }
-      if (removed) eng.offhand.apply(root, equipped);
+      if (removed) applyPose(eng);
     },
     getEquippedArmor() {
       const out: Record<string, string> = {};
@@ -1211,35 +1432,19 @@ export function createActorInstance(
       }
       return out;
     },
-    play(clipName, playOpts) {
-      if (lifecycle !== 'alive') return null;
-      const clip = requiredAction(actions, clipName, id, playOpts?.layer);
-      const action = startEngineClip(eng, clip, clipName, playOpts);
-      holdLodForLayers();
-      return action;
-    },
-    setLayerWeight(layer, weight, transitionDuration = 0) {
-      const validLayer = transitionLayer(layer, transitionDuration);
-      assertValidWeight(weight, validLayer);
-      setWeightTarget(eng.layers[validLayer], weight, transitionDuration, false);
-      syncAllLayerWeights(eng);
-    },
-    stopLayer(layer, transitionDuration = 0) {
-      const validLayer = transitionLayer(layer, transitionDuration);
-      const slot = eng.layers[validLayer];
-      if (transitionDuration === 0) clearLayerSlot(eng, slot);
-      else setWeightTarget(slot, 0, transitionDuration, true);
-      syncAllLayerWeights(eng);
-      holdLodForLayers();
-      bumpMotionEpoch(root);
-    },
-    seekLayer: (layer, seconds) => seekLayer(eng, eng.layers[assertLayerName(layer)], seconds),
-    getLayerState: (layer) => readEngineLayerState(eng, assertLayerName(layer)),
+    ...actorPlayback(
+      id,
+      eng,
+      () => actions,
+      () => lifecycle === 'alive',
+      holdLodForLayers,
+    ),
     die(clipName, opts) {
       if (lifecycle !== 'alive') return null;
       const name = clipName ?? collapseAction(actions);
       const clip = name && requiredAction(actions, name, id);
       lifecycle = 'dying';
+      eng.pose.clear();
       deathOpts = opts;
       deathTimer = 0;
       deathBaseY = root.position.y;
@@ -1262,10 +1467,12 @@ export function createActorInstance(
       return action;
     },
     stop() {
+      eng.pose.clear();
+      eng.pose.restore();
       furniture?.(null);
       furniture = undefined;
       for (const name of ACTOR_LAYERS) clearLayerSlot(eng, eng.layers[name]);
-      eng.pendingAnimDt = 0;
+
       animFrame = 0;
       if (lifecycle === 'alive') holdPosedLod(lod, false);
       bumpMotionEpoch(root);
@@ -1295,18 +1502,10 @@ export function createActorInstance(
       eng.actorTime += dt;
       const eye = cameraOrPos ? resolveWorldPos(cameraOrPos, CAM_SCRATCH) : undefined;
       furniture?.(eng.actorTime, eye);
-      for (let i = 0; i < ACTOR_LAYERS.length; i += 1)
-        advanceLayerFade(eng, eng.layers[ACTOR_LAYERS[i]!], dt);
-      syncAllLayerWeights(eng);
-      const interval = animLodInterval(root, eye);
-      eng.pendingAnimDt += dt;
-      if (interval > 0 && animFrame % interval === 0) applyPose(eng);
-      eng.offhand.apply(root, equipped);
-      animFrame += 1;
-      const fullOwnsCues = ownsLayer(eng, eng.layers.full);
-      fireSlotCues(eng, eng.layers.full, dt, fullOwnsCues);
-      fireSlotCues(eng, eng.layers.base, dt, !fullOwnsCues);
-      fireSlotCues(eng, eng.layers.upper, dt, !fullOwnsCues);
+      advanceLayers(eng, dt);
+      poseActorFrame(eng, dt, eye, animFrame);
+      animFrame++;
+      drainActorCues(eng);
       if (
         lifecycle === 'dying' &&
         (!eng.layers.full.sourceClip ||
@@ -1331,6 +1530,8 @@ export function createActorInstance(
       lifecycle = 'disposed';
       if (actorDisposed) return;
       actorDisposed = true;
+      eng.pose.clear();
+      eng.pose.restore();
       equipGen.invalidateAll();
       damageGen.invalidateAll();
       for (const ch of equipped.values()) ch.dispose();

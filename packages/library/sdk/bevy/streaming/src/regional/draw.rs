@@ -105,6 +105,7 @@ impl Plugin for RegionalDrawPlugin {
             return;
         }
         clusters::install(app);
+        actors::install(app);
         let uploads = ready::Uploads::default();
         app.sub_app_mut(RenderApp)
             .insert_resource(uploads.clone())

@@ -1,7 +1,9 @@
+import { OFFHAND_IK_GRIP_ANCHOR } from '../../../../../../library/sdk/spec/runtime';
+import { validAimJoint } from '../../../../animation/aim';
 import { resolveMotionActions, type ActionRequirement } from '../rig';
 import { choices } from '@ashfox/internal-contracts';
 import type { JointLimits } from '../../../../animation/contract';
-import { jointBinding } from '../../../../model/joint';
+import { isMountRole, jointBinding } from '../../../../model/joint';
 import type {
   AssetAssemblyDecl,
   AssetAssemblyUse,
@@ -99,6 +101,22 @@ const readRigJoint = (
   return null;
 };
 
+const validateJointChannels = (s: LowerScope, j: AssetRigContractDecl['joints'][number]) => {
+  if (new Set(j.channels).size !== j.channels.length)
+    s.issue(
+      j.span,
+      'asset.duplicate-joint-channel',
+      'A rig joint cannot declare the same transform channel twice.',
+    );
+  const limits = readJointLimits(s, j.limits);
+  if (j.aimWeight !== undefined && !validAimJoint(j, limits))
+    s.badProp(
+      j.span,
+      'Aim requires a positive weight, spine, chest, neck or head rotation and pitch/yaw limits containing zero within ±180 degrees.',
+    );
+  return limits;
+};
+
 const buildRigJoints = (s: LowerScope, decl: AssetRigContractDecl): TypedRigContract['joints'] => {
   const readLocal = (
     ref: AssetRigContractDecl['joints'][number]['parent'],
@@ -117,13 +135,7 @@ const buildRigJoints = (s: LowerScope, decl: AssetRigContractDecl): TypedRigCont
       'asset.invalid-joint-mirror',
       'Rig mirror pairs are local semantic joint names.',
     );
-    if (new Set(j.channels).size !== j.channels.length)
-      s.issue(
-        j.span,
-        'asset.duplicate-joint-channel',
-        'A rig joint cannot declare the same transform channel twice.',
-      );
-    const limits = readJointLimits(s, j.limits);
+    const limits = validateJointChannels(s, j);
     return jf
       ? {
           id: j.id,
@@ -360,6 +372,31 @@ const validateSkeletonIkLimbs = (
   }
 };
 
+const buildRigAnchors = (
+  s: LowerScope,
+  decl: AssetRigContractDecl,
+  joints: TypedRigContract['joints'],
+  sockets: TypedRigContract['sockets'],
+) =>
+  collectRecord(s, decl.anchors, 'asset.duplicate-anchor', 'Rig anchor', (a) => {
+    if (sockets[a.id] || a.id === OFFHAND_IK_GRIP_ANCHOR)
+      s.badProp(a.span, 'Use a distinct anchor ID. The hand support target is a socket.');
+    const joint = a.joint.segments[0] ?? '';
+    if (!joints[joint])
+      return s.fail(
+        a.joint.span,
+        'asset.missing-anchor-joint',
+        `Rig anchor "${a.id}" references missing joint "${joint}".`,
+      );
+    return {
+      id: a.id,
+      ...(a.role && { role: a.role }),
+      joint,
+      offset: (a.offset && s.vec3(a.offset, 'vec3<unit>')) || ([0, 0, 0] as const),
+      span: a.span,
+    };
+  });
+
 export const buildRigContract = (s: LowerScope, entry: AssemblyEntry): TypedRigContract | null => {
   const decl = entry.declaration as AssetRigContractDecl;
   const frame = s.frame(decl.frame, decl.handedness, decl.span);
@@ -379,6 +416,11 @@ export const buildRigContract = (s: LowerScope, entry: AssemblyEntry): TypedRigC
       'Rig sockets must bind one local semantic joint.',
     );
     if (!res) return null;
+    if ((res.entry.symbol.socketRole === 'support') !== (sk.id === OFFHAND_IK_GRIP_ANCHOR))
+      s.badProp(
+        sk.span,
+        `The support socket must be named ${OFFHAND_IK_GRIP_ANCHOR} and use role support.`,
+      );
     const lf = s.frame(sk.frame, res.value.handedness, sk.span);
     return lf && joint
       ? { contract: res.entry.symbol, joint, capacity: sk.capacity, frame: lf, span: sk.span }
@@ -405,22 +447,7 @@ export const buildRigContract = (s: LowerScope, entry: AssemblyEntry): TypedRigC
     buildRigIkLimb(s, ik, joints, onlyChildren),
   );
   validateIkMirrors(s, ikLimbs, joints);
-  const anchors = collectRecord(s, decl.anchors, 'asset.duplicate-anchor', 'Rig anchor', (a) => {
-    const joint = a.joint.segments[0] ?? '';
-    if (!joints[joint])
-      return s.fail(
-        a.joint.span,
-        'asset.missing-anchor-joint',
-        `Rig anchor "${a.id}" references missing joint "${joint}".`,
-      );
-    return {
-      id: a.id,
-      ...(a.role && { role: a.role }),
-      joint,
-      offset: (a.offset && s.vec3(a.offset, 'vec3<unit>')) || ([0, 0, 0] as const),
-      span: a.span,
-    };
-  });
+  const anchors = buildRigAnchors(s, decl, joints, sockets);
   return frame
     ? {
         symbol: entry.symbol,
@@ -641,6 +668,25 @@ const resolveConnSource = (
   };
 };
 
+const checkRequiredSockets = (
+  s: LowerScope,
+  instances: ReadonlyMap<string, AssemblyInstance>,
+  requiredConnected: ReadonlySet<string>,
+) => {
+  for (const [id, item] of instances)
+    for (const port of item.component.ports)
+      if (
+        port.domain === 'socket' &&
+        port.direction === 'requires' &&
+        !requiredConnected.has(`${id}.${port.id}`)
+      )
+        s.issue(
+          item.use.span,
+          'asset.missing-socket-connection',
+          'Every required socket port needs exactly one provider connection.',
+        );
+};
+
 const buildAssemblyConnections = (
   s: LowerScope,
   decl: AssetAssemblyDecl,
@@ -679,11 +725,11 @@ const buildAssemblyConnections = (
       );
       continue;
     }
-    if (!src.type || src.type.key !== targetPort.type.key) {
+    if (src.type?.key !== targetPort.type.key || !isMountRole(src.type.socketRole)) {
       s.issue(
         item.span,
         'asset.socket-mismatch',
-        'Connected socket contracts must match nominally and have explicit endpoints.',
+        'Use matching equipment sockets with explicit endpoints. Effect and support targets cannot mount equipment.',
       );
       continue;
     }
@@ -716,24 +762,13 @@ const buildAssemblyConnections = (
       span: item.span,
     });
   }
-  for (const [id, item] of instances)
-    for (const port of item.component.ports)
-      if (
-        port.domain === 'socket' &&
-        port.direction === 'requires' &&
-        !requiredConnected.has(`${id}.${port.id}`)
-      )
-        s.issue(
-          item.use.span,
-          'asset.missing-socket-connection',
-          'Every required socket port needs exactly one provider connection.',
-        );
+  checkRequiredSockets(s, instances, requiredConnected);
   checkGraphAcyclic(
     instances.keys(),
     (id) => edges.get(id) ?? [],
-    () =>
+    (id) =>
       s.issue(
-        decl.span,
+        connections.find((c) => c.toInstance === id)?.span ?? decl.span,
         'asset.socket-cycle',
         'Socket provider connections must not form a cycle.',
       ),

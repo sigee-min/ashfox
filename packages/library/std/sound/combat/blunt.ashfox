@@ -60,4 +60,9 @@ module blunt {
     step crush { voice = oak_crush; at = 0ms; duration = 420ms; vary_gain = 92%..108%; }
     step thump { voice = body_thump; at = 0ms; duration = 280ms; vary_gain = 92%..108%; }
   }
+
+  export seq blunt_contact {
+    step head { voice = body_thump; at = 0ms; duration = 295ms; gain = 1; vary_pitch = -85cents..85cents; vary_gain = 90%..110%; }
+    step drag { voice = heavy_whoosh; at = 8ms; duration = 185ms; gain = 0.13; vary_timing = -4ms..0ms; vary_pitch = -85cents..85cents; vary_gain = 90%..110%; }
+  }
 }

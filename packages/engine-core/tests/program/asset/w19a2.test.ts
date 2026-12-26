@@ -1055,7 +1055,9 @@ for (const skel of 'Biped,GoblinBiped,DwarfBiped,WarlordBiped,TrollBiped'
   for (const [short, n] of GAIT_CLIPS) {
     const clip = byName.get(`biped_${short}`)!;
     assert.ok(clip && (clip.loop !== 'loop' || loopClipTransformChannelsClose(clip)), short);
-    assert.ok(!Object.values(clip.channels).some((ch) => UPPER.includes(ch.targetNodeId)), short);
+    // The roll tucks the trunk. Every other state leaves the upper body to its own layer.
+    const upper = UPPER.slice(short === 'dodge_roll' ? 4 : 0).concat('chest', 'head');
+    assert.ok(!Object.values(clip.channels).some((ch) => upper.includes(ch.targetNodeId)), short);
     const cues = clip.cues ?? [];
     assert.ok(cues.length === Number(n) && cues.every((c, i) => !i || c.time >= cues[i - 1]!.time));
     assert.ok(cues.every((c) => c.name === 'footstep_default'));

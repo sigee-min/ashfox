@@ -1,0 +1,81 @@
+ashfox 1
+module inventory_parts {
+  import "std/sprite/ui/panel" as p;
+  import "std/sprite/ui/slots" as slots;
+  import "std/sprite/ui/skill_slot" as skill_slot;
+  import "std/sprite/ui/hud_font" as hud_font;
+  import "std/sprite/ui/choices" as choices;
+  import "std/sprite/ui/meters" as meters;
+  import "std/sprite/ui/windows" as windows;
+
+  // Bind hud_digit_* right to left from the units socket. Keep the rail below the digits.
+  export design stack {
+    canvas = slots.layout.canvas;
+    advance = hud_font.metrics.advance;
+    units = (26px, 21px);
+    rail_size = meters.hotbar_layout.cooldown_extent;
+    rail = (2px, 5px);
+    item = slots.layout.content;
+  }
+
+  // Place a tooltip and a second tooltip at the indicated offset. Each holds
+  // an item, title, two columns of readings and a cast gauge along its foot.
+  export design compare {
+    slice = windows.tooltip.slice;
+    narrow = (144px, 112px);
+    wide = (208px, 112px);
+    gap = 4px;
+    item = (8px, 8px);
+    title = (40px, 16px);
+    first = (12px, 40px);
+    second = (80px, 40px);
+    gauge = meters.health_layout.canvas;
+    queue = (8px, 92px);
+  }
+
+  export design filters {
+    cell = choices.segment.canvas;
+    hit = choices.segment.hit;
+    stride = (48px, 0px);
+  }
+
+  export resource ghost : part {
+    anchor units { at = (26px, 21px); }
+    part tile {
+      use = skill_slot.well;
+      override { target = "face"; material = p.glass; }
+    }
+    part nw { use = p.bracket; at = (0px, 0px); }
+    part ne { use = p.bracket; at = (35px, 0px); turn = 1; }
+    part sw { use = p.bracket; at = (0px, 35px); turn = 3; }
+    part se { use = p.bracket; at = (35px, 35px); turn = 2; }
+  }
+
+  export resource insertion : part {
+    rect shade { at = (2px, 3px); size = (3px, 30px); material = p.ink; tone = 0; outline = off; }
+    rect blade { at = (3px, 3px); size = (1px, 30px); material = p.gold; tone = 3; outline = off; }
+    part top { use = p.diamond_pointer; at = (1px, 0px); }
+    part bottom { use = p.diamond_pointer; at = (1px, 31px); }
+    part glint { use = p.edge_glint; at = (3px, 1px); }
+  }
+
+  export resource deficit : part {
+    polygon rim {
+      points = [(1px, 4px), (4px, 1px), (12px, 1px), (15px, 4px), (15px, 12px), (12px, 15px), (4px, 15px), (1px, 12px)];
+      material = p.crimson; tone = 0; outline = off;
+    }
+    polygon inset {
+      points = [(2px, 5px), (5px, 2px), (11px, 2px), (14px, 5px), (14px, 11px), (11px, 14px), (5px, 14px), (2px, 11px)];
+      material = p.crimson; tone = 2; outline = off; top = 4; shadow = 1;
+    }
+    rect bar { at = (4px, 7px); size = (8px, 2px); material = p.crimson; tone = 5; outline = off; }
+  }
+
+  export resource rank : part {
+    rect rail { at = (1px, 2px); size = (22px, 1px); material = p.steel; tone = 3; outline = off; }
+    part mark_1 { use = p.diamond_pointer; at = (0px, 0px); }
+    part mark_2 { use = p.diamond_pointer; at = (6px, 0px); }
+    part mark_3 { use = p.diamond_pointer; at = (12px, 0px); }
+    part mark_4 { use = p.diamond_pointer; at = (18px, 0px); }
+  }
+}

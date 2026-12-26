@@ -1,5 +1,12 @@
+import type { PoseOwner } from '../../language/poseBindings';
 import type * as THREE from 'three';
-import type { MotionPurpose, TimelineSemantic, CueBoundary } from '../../language/motion';
+import type {
+  CueBoundary,
+  LocalTravel,
+  MotionPurpose,
+  TimelineSemantic,
+  TravelCurve,
+} from '../../language/motion';
 import type { AshfoxGltfLoaderLike } from './adapter';
 import type {
   AshfoxSprite,
@@ -24,7 +31,20 @@ export type AshfoxCueAuthority = 'incoming';
 
 export type AshfoxActorMotionPurpose = MotionPurpose;
 
+export interface AshfoxReactionJoint {
+  readonly joint: string;
+  readonly sample: { readonly rotation: THREE.Quaternion; readonly position?: THREE.Vector3 };
+  readonly reference?: { readonly rotation: THREE.Quaternion; readonly position?: THREE.Vector3 };
+}
+
 export interface AshfoxPlayOptions {
+  readonly owner?: PoseOwner;
+  readonly travel?:
+    | { readonly mode: 'host'; readonly distanceMeters?: () => number }
+    | {
+        readonly mode: 'extract';
+        readonly consume: (delta: LocalTravel) => void;
+      };
   readonly layer?: AshfoxActorLayer;
   readonly mask?: readonly string[];
   readonly loop?: boolean;
@@ -49,6 +69,7 @@ export interface AshfoxActorLayerState {
   readonly fadeElapsed: number;
   readonly fadeDuration: number;
   readonly cueAuthority: AshfoxCueAuthority;
+  readonly travel?: TravelCurve;
 }
 
 export interface AshfoxCueEvent {
@@ -56,7 +77,12 @@ export interface AshfoxCueEvent {
   readonly instance: string;
   readonly generation: number;
   readonly eventId: string;
-  readonly cue?: Readonly<{ clip: string; cycle: number; edge: CueBoundary['edge'] }>;
+  readonly cue?: Readonly<{
+    clip: string;
+    cycle: number;
+    phase: number;
+    edge: CueBoundary['edge'];
+  }>;
   readonly reason?: 'seek' | 'interrupt';
   readonly foot?: string;
   readonly name: string;
@@ -65,6 +91,7 @@ export interface AshfoxCueEvent {
   readonly layer: AshfoxActorLayer;
   readonly anchor?: string;
   readonly worldPosition: readonly [number, number, number];
+  readonly worldQuaternion: readonly [number, number, number, number];
   readonly worldDirection: readonly [number, number, number];
   readonly data: Readonly<Record<string, string | number | boolean>>;
 }
@@ -362,6 +389,13 @@ export interface AshfoxActor {
   unequipAllArmor(): void;
   getEquippedArmor(): Readonly<Record<string, string>>;
   play(clipName: string, opts?: AshfoxPlayOptions): THREE.AnimationAction | null;
+  setAim(yaw: number, pitch: number, lookYaw?: number, lookPitch?: number): void;
+  setReaction(
+    channel: 'hit' | 'recoil',
+    joints: readonly AshfoxReactionJoint[],
+    weight?: number,
+  ): void;
+  setReactionWeight(channel: 'hit' | 'recoil', weight: number): void;
   setLayerWeight(layer: AshfoxActorLayer, weight: number, transitionDuration?: number): void;
   stopLayer(layer: AshfoxActorLayer, transitionDuration?: number): void;
   seekLayer(layer: AshfoxActorLayer, seconds: number): void;

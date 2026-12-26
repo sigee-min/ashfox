@@ -1,0 +1,20 @@
+{
+  "aim": {
+    "yaw": 125, "pitch": -90, "lookYaw": -15, "lookPitch": 9,
+    "degreesXY": { "spine": [-22, 30], "chest": [-32, 40], "neck": [-6, 7.5], "head": [-12, 15] }
+  },
+  "reaction": {
+    "baseYaw": 20, "referencePitch": 10, "samplePitch": 50, "referenceX": 3, "sampleX": 5,
+    "samples": [
+      { "weight": 0, "x": 0, "xyzw": [0, 0.17364818, 0, 0.98480775] },
+      { "weight": 0.5, "x": 1, "xyzw": [0.17101007, 0.17101007, -0.03015369, 0.96984631] },
+      { "weight": 1, "x": 2, "xyzw": [0.33682409, 0.16317591, -0.05939117, 0.92541658] }
+    ]
+  },
+  "grip": {
+    "shoulder": [3, 2, -1], "elbow": [0, -3, 0], "wrist": [0, -1, 0], "socket": [0, -1, 0],
+    "targetsX": [[7, 7], [10, 8], [3.25, 4]],
+    "windows": [[0.1, 0.4], [0.6, 0.9]],
+    "samples": [[0, false], [0.1, true], [0.4, false], [0.6, true], [0.9, false]]
+  }
+}

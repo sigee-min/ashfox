@@ -188,13 +188,51 @@ own timestamp and interpolation precision limits. glTF rejects a STEP sampler
 when retained key times collide in Float32, rather than dropping a value change
 or emitting an invalid time accessor.
 
+### Aim, reactions and two-hand equipment
+
+Use `std/model/rig/biped` with `BipedSkeleton` or `GoblinBipedSkeleton`. Each
+`aim_weight` in (0, 1] selects a rotating spine, chest, neck or head and requires
+pitch and yaw limits containing zero. For example, `aim_weight = 0.3;` with
+`limits { pitch = -22deg..22deg; yaw = -30deg..30deg; }` gives a spine part of
+the requested turn. Bone `extras.ashfox` carries `aimWeight` and degree pairs in
+`limits`. Distribute pitch about local X and yaw about local Y in the shortest
+bind-relative rotation vector. Normalize the shares, clamp each axis, then
+distribute independent look over neck and head within the remaining limits.
+Excess is discarded. Keep roll.
+
+Start with fresh local samples each frame. The upper mask excludes root, hips,
+legs and tail. A full-body action replaces the upper layer and names the live
+channels it still allows. Terminal actions suppress every channel and take
+precedence over priority. Higher priority wins, with later entries winning ties.
+After aim, apply hit then recoil. For each selected upper joint use a fixed local
+reference (normally the glTF bind transform) and a weight from zero to one.
+Add the weighted parent-local sample minus reference translation. Postmultiply
+the current rotation by the shortest weighted inverse-reference times sample
+rotation, then normalize. Keep scale. Remove an interrupted contribution immediately.
+
+Mount equipment at `main_hand` or `off_hand`. Use `armor_shoulder_l`, `armor_shoulder_r`,
+`armor_back` and `armor_waist` for armor. Effect sockets such as `muzzle` and `cast_point`
+and support targets are excluded from equipment slots. In `std/model/prop/weapon`,
+choose `SpearSkeleton`, `GreatswordSkeleton`, `StaffSkeleton`, `BowStringSkeleton`
+or `RifleSkeleton` on `TwoHandRig`. Animate `support.position` to move the string.
+A weapon with `hands = 2;` requires the `offhand_grip` support socket.
+
+Use `cue 0.1s..0.8s event "hold" as grip_window;` on the owning action.
+Support is active inside the union of windows or throughout an action without
+windows. On interruption, remove that action's grip before evaluating its successor.
+Leave an occupied hand alone. Solve the free arm last against the posed item in
+grip space. Clamp reach between the difference and sum of the two segment lengths,
+including the wrist socket offset. Retain the sampled arm when limits prevent a
+solution. Read final world transforms for sockets and callbacks. The host owns
+equipment selection and the action clock. These controls stay out of baked clips.
+
 ### Gameplay cues
 
 Inside a motion, write `cue 0.2s..0.4s event "blade" at weapon_tip as hit_window id strike { power = 3; }`.
 The quoted name selects the channel. An optional `id` names a unique occurrence within the clip.
 Omit it to use declaration order. Payload fields accept numbers, strings and booleans.
 
-Use `hit_window`, `cancel_window` or `i_frame` for nonempty half-open intervals.
+Use `grip_window`, `hit_window`, `cancel_window` or `i_frame` for nonempty half-open intervals.
 Split a window at the loop seam. Use one time for `projectile_release`, `reload_insert`,
 `impact` or `hitstop`. Generic events also accept ranges. For example,
 `cue 0.4s event "bolt" as reload_insert;` reports an insertion. The host updates inventory.
@@ -212,6 +250,83 @@ reconcile windows without replaying points. Interruption closes owned windows wi
 In Three.js, register `actor.onCue('*', callback)` before `actor.play('strike')`.
 In Bevy, observe `AshfoxAnimationCue`. Identify each delivery by `instance`, `generation`,
 `cue.clip`, `cue.cycle`, `eventId` and `cue.edge`. The host decides damage and cancellation.
+
+### Layer a Three.js actor
+
+Select `walk = locomotion.biped_walk` and `draw = bow.biped_bow_draw` on a
+BipedRig actor, and include a BowStringSkeleton item named `bow` in the build.
+Here `move` applies one local delta, and `dt` is the elapsed time in seconds.
+
+```ts
+await actor.equip('off_hand', 'bow');
+actor.play('walk', { layer: 'base', travel: { mode: 'extract', consume: move } });
+actor.play('draw', { layer: 'upper' });
+actor.setAim(10, 3, -5, 0);
+actor.setReaction('hit', [{
+  joint: 'chest',
+  sample: { rotation: new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), -0.2) },
+}], 0.5);
+runtime.update(dt, camera);
+```
+
+Call `runtime.update` once per frame. It also advances equipped items before the
+support arm follows their posed socket. Copy any travel values you keep after
+`consume` returns. The player reuses its delta buffer. Read `event.cue.phase`
+for the normalized crossing and `event.worldPosition` and `event.worldQuaternion`
+for the anchor at delivery. Replacing the action in a callback cancels its
+remaining deliveries and closes its open intervals.
+
+The player filters tracks by rig role. An explicit `mask` can narrow that set.
+Aim takes yaw, pitch, look yaw and look pitch in degrees. Reaction samples
+use local unit quaternions and optional local positions in metres. Supply
+`reference` alongside `sample` to override the bind pose. Adjust hit and recoil
+separately with `actor.setReactionWeight('hit', strength)` for strength in [0, 1].
+Use `actor.stopLayer('upper')` to cancel the action and clear live controls.
+
+A full-body play such as `actor.play('strike', { owner: { priority: 2, allow: ['hit', 'grip'] } })`
+suppresses unlisted controls. A lower-priority request returns `null`. A terminal
+owner suppresses all controls. Use `actor.stopLayer('full')` to release ownership.
+
+### Move a character
+
+A planted gait bakes an in-place pose and one `ashfoxTravel` curve in the animation
+extras. Its keys use phase 0 through 1, local metres (Y up) and signed yaw in radians.
+The curve includes contact intervals by joint, the initial travel axis, mean speed in
+metres per second and the cycle transform. Pelvis bounce stays in the pose.
+
+Choose one policy per play. In Three.js, use
+`actor.play('walk', { layer: 'full', travel: { mode: 'host', distanceMeters: () => distance } })`
+when your controller moves the actor. Supply the actual distance for this tick,
+including zero when blocked. Read `actor.getLayerState('full').travel?.speed` for the
+calibrated speed. Omit the distance callback for time-driven flight.
+
+For extraction, call
+`actor.play('walk', { layer: 'full', travel: { mode: 'extract', consume: move } })`.
+In `move({ translation, radians })`, rotate the delta by the previous facing, resolve
+collision and apply the result once. Only the incoming full or base owner contributes.
+Upper layers and clips without a resolved source cannot request extraction.
+Seeking and replacing a clip produce no extra delta. After teleporting, resume
+from the new transform and exclude the teleport distance from host input.
+
+In Bevy, deserialize `ashfoxTravel` as `ashfox_bevy::animation::TravelCurve`.
+Use `curve.delta(previous_phase, crossed_cycles, current_phase)` with the owning
+layer clock. Clamp a one-shot at phase 1. Reset the previous position on a seek,
+teleport, interruption or owner change. Resolve collision in the host as above.
+
+For motion without a walking gait, set one `travel` expression on the motion.
+
+- `flight((0,0,0,0,0), (0.5,0,3u,-5u,0), (1,0,0,-10u,15deg))` gives absolute
+  (phase, X, Y, Z, yaw) keys. Start at identity. Keep travel constant during
+  stance and leave the extracted movement out of joint tracks.
+- `patch(root,4u,2u,90deg,(0.25,0.75,4u,0))` uses a rectangular footprint
+  centred on the joint, with width, depth and local tangent yaw. Each ordered
+  interval gives start, end and signed total slip along the two rotated axes.
+  Zero slip plants the patch. `residualMeters` measures the largest remaining
+  horizontal error in one bake step.
+- `chain_wave(tail_chain,1.5,35deg,1,false,(tail_base,0,1,1),(tail_mid,0,1,1))`
+  sets wavelength in rest-chain lengths, bend amplitude, direction (1 or -1)
+  and whether the base is anchored. Each load gives joint, start, end and weight.
+  Mobile chains need distinct loaded points throughout the cycle to resolve yaw.
 
 ## Set loop and duration behavior
 

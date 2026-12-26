@@ -1,0 +1,31 @@
+ashfox 1
+sprite ghost {
+  import "std/sprite/ui/ux/inventory_parts" as kit;
+  profile = icon;
+  canvas = (36px, 36px);
+  part art { use = kit.ghost; }
+
+  frame held {}
+  frame joined {
+    override { target = "art.nw"; move = (3px, 3px); }
+    override { target = "art.ne"; move = (-3px, 3px); }
+    override { target = "art.sw"; move = (3px, -3px); }
+    override { target = "art.se"; move = (-3px, -3px); }
+  }
+  frame lift {
+    override { target = "art.nw"; move = (1px, 1px); }
+    override { target = "art.ne"; move = (-1px, 1px); }
+    override { target = "art.sw"; move = (1px, -1px); }
+    override { target = "art.se"; move = (-1px, -1px); }
+  }
+  clip rest {
+    ticks_per_second = 24; loop = once;
+    steps = [(held, 1)];
+    bind { state = idle; }
+  }
+  clip split {
+    ticks_per_second = 24; loop = once;
+    steps = [(joined, 1), (lift, 1), (held, 1)];
+    bind { state = pressed; }
+  }
+}

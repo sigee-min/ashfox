@@ -277,6 +277,43 @@ const checkManifestCase = async ({
       }
       screen.dispose();
       assert.equal(panel.hit(5, 2), false);
+      const pulse = atlas.doc.clips['ui.panel#pulse'];
+      const clips = Object.fromEntries(
+        ['hover', 'focused'].map((state) => [state, { ...pulse, bind: { state } }]),
+      );
+      const bound = { ...atlas, doc: readSpriteAtlas({ ...atlas.doc, clips }) };
+      const box = { x: 0, y: 0, w: 23, h: 31 };
+      for (const mode of ['zero', 'remove', 'hide', 'dispose', 'input', 'replace', 'play']) {
+        const hud = bound.createScreen(1);
+        const control = hud.put(0, 'ui.panel', box);
+        control.input({}); // The first input settles a mounted control without markers.
+        let current = control;
+        const events: string[] = [];
+        control.onMarker = (state, name) => {
+          events.push(state[0] + name);
+          if (mode === 'zero') return hud.remove(0);
+          if (name !== 'b') return;
+          if (mode === 'hide') control.hide();
+          if (mode === 'dispose') hud.dispose();
+          if (mode === 'remove') hud.remove(0);
+          if (mode === 'input') control.input({});
+          if (mode === 'replace') {
+            current = hud.put(0, 'ui.panel', box);
+            current.input({});
+            current.input({ hover: true });
+          }
+        };
+        control.input({ hover: true, focused: true });
+        hud.advance(0.25);
+        if (mode === 'replace') assert.equal(current.frame('hover'), start.frame);
+        hud.advance(0.25);
+        const ordinary = 'ha fa fb fc hb hc fd fa hd ha';
+        const expected = mode === 'zero' ? 'ha' : mode === 'play' ? ordinary : 'ha fa fb';
+        assert.equal(events.join(' '), expected, mode);
+        assert.equal(current.hit(5, 2), ['input', 'replace', 'play'].includes(mode));
+        if (mode === 'replace') assert.equal(current.frame('hover'), step.frame);
+        hud.dispose();
+      }
     } else assert.equal((await runtime.loadSprite('ui.panel')).id, 'ui.panel', `three: ${label}`);
     assert.equal(textureLoads, diagnostic ? 0 : 1, `three texture loads: ${label}`);
   } finally {

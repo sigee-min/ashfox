@@ -300,19 +300,98 @@ fn regional_vectors_select_and_walk_alike() {
     }
     let pair = |v: &Value| from_value::<[i64; 2]>(v.clone()).unwrap();
     let number = |v: &Value| v.as_f64().unwrap();
-    use spatial::{Frame, Instance, SpatialQuery, read_spatial};
+    use spatial::{Frame, Instance, SpatialPlugin, SpatialQuery, SpatialWorld, read_spatial};
     let s = &vectors["spatial"];
     let body = read_spatial(s["body"].to_string().as_bytes()).unwrap();
-    let revision = from_value(s["revision"].clone()).unwrap();
+    let revision: RegionalRevision = from_value(s["revision"].clone()).unwrap();
     let e = [Instance::new("e".into(), &body, Frame::IDENTITY)];
+    let mut app = App::new();
+    app.add_plugins(SpatialPlugin)
+        .insert_resource(SpatialWorld::new(revision.clone(), 1., 64, Default::default()).unwrap());
+    let mut world = app.world_mut().resource_mut::<SpatialWorld>();
     for row in list(&s["cases"]) {
         let q: SpatialQuery = from_value(row["query"].clone()).unwrap();
         let chunk = |k: &str| (row["missing"] != k).then_some(e.as_slice());
         let result = q.query(&revision, 1., 64, chunk, |_| DVec3::ZERO);
+        for tile in [-1, 0]
+            .into_iter()
+            .flat_map(|x| [-1, 0].map(|z| TileKey::new(0, x, z)))
+        {
+            world.evict(tile);
+            if let Some(items) = chunk(&tile.chunk_key("v")) {
+                let ticket = world.request(tile);
+                assert!(world.publish(ticket.prepare(items)));
+            }
+        }
+        let answer = world.query(&q);
+        assert_eq!(answer.status, result.status);
+        assert_eq!(answer.revision, &revision);
+        assert_eq!(answer.hits.len(), result.hits.len());
+        for (hit, expected) in answer.hits.iter().zip(&result.hits) {
+            assert_eq!(&*hit.id, expected.id);
+            assert!((hit.distance - expected.distance).abs() < 1e-10);
+        }
         assert_eq!(result.status, row["status"], "{}", row["name"]);
         if let Some(d) = row["distance"].as_f64() {
             assert!((result.hits[0].distance - d).abs() < 1e-10);
         }
+    }
+    let mut seed = 4177_u32;
+    let mut sample = || {
+        seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
+        f64::from(seed) / f64::from(u32::MAX) * 2. - 1.
+    };
+    let mut q: SpatialQuery = from_value(s["cases"][0]["query"].clone()).unwrap();
+    for i in 0..500 {
+        let dx = if i % 2 == 0 { 1. } else { -1. };
+        q.origin = [0.5 - 1.5 * dx, 0.5 + sample(), 0.5 + sample()];
+        q.path = spatial::Path::Cast {
+            direction: DVec3::new(dx, sample(), sample()).normalize().into(),
+            travel: 3.,
+        };
+        q.probe = match i % 3 {
+            0 => spatial::Probe::Point,
+            1 => spatial::Probe::Box {
+                half: [0.125, 0.25, 0.25],
+            },
+            _ => spatial::Probe::Capsule {
+                axis: [0., 0.25, 0.],
+                radius: 0.2,
+            },
+        };
+        let expected = q.query(&revision, 1., 64, |_| Some(&e), |_| DVec3::ZERO);
+        let got = world.query(&q);
+        assert_eq!(got.status, expected.status, "cast {i}");
+        if let Some(h) = expected.hits.first() {
+            assert!((got.hits[0].distance - h.distance).abs() < 1e-9, "cast {i}");
+        }
+    }
+    let tile = TileKey::new(0, 0, 0);
+    let stale = world.request(tile);
+    world.evict(tile);
+    let current = world.request(tile);
+    assert!(!world.publish(stale.prepare(&e)));
+    assert!(world.publish(current.prepare(&e)));
+    world.pose(&e, 1., |_, _| -DVec3::X * 2.);
+    let q = from_value(s["cases"][5]["query"].clone()).unwrap();
+    let hit = &world.query(&q).hits[0];
+    assert!((hit.distance - 0.625).abs() < 1e-10);
+    assert_eq!(hit.velocity, -DVec3::X * 2.);
+    world.refit(1., |_, key| (e[0].frame(key), DVec3::ZERO));
+    assert!((world.query(&q).hits[0].distance - 1.25).abs() < 1e-10);
+    let budget = spatial::SpatialBudget {
+        frame: 3,
+        ..Default::default()
+    };
+    app.insert_resource(SpatialWorld::new(revision, 1., 64, budget).unwrap());
+    for status in ["unknown", "truncated"] {
+        assert_eq!(
+            app.world_mut()
+                .resource_mut::<SpatialWorld>()
+                .query(&q)
+                .status,
+            status
+        );
     }
     let (set, header) = (&vectors["selection"], &vectors["selection"]["header"]);
     let start = RegionalRoots {

@@ -1,3 +1,4 @@
+import { isTravelCurve } from '../../../../library/sdk/language/motion';
 import { MOTION_PURPOSES, TIMELINE_SEMANTICS } from '../../../../library/sdk/language/motion';
 import {
   closedRecord,
@@ -189,6 +190,7 @@ export const validateAnimations = (value: unknown, context: ContractContext): vo
         'blendWeight',
         'overridePreviousAnimation',
         'cues',
+        'travel',
         'purpose',
         'actions',
       ],
@@ -218,6 +220,8 @@ export const validateAnimations = (value: unknown, context: ContractContext): vo
     validateRecordMap(record.triggers, `${path}.triggers`, context, (e, p) =>
       validateTriggerTrack(e, p, context),
     );
+    if (hasOwn(record, 'travel') && !isTravelCurve(record.travel, record.durationSeconds))
+      reject(context, path, 'Invalid travel curve.');
     if (hasOwn(record, 'cues')) {
       const ids = new Set<string>();
       if (typeof record.durationSeconds === 'number' && record.durationSeconds <= 0)

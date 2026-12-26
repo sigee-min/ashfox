@@ -1,3 +1,4 @@
+import { readMotionSource } from './travel';
 import { choices, compareText } from '@ashfox/internal-contracts';
 import {
   CURVE_KINDS,
@@ -655,8 +656,16 @@ const buildCues = (m: MotionScope, cues: readonly AssetCueDecl[]) => {
 };
 
 const validateCueShape = (m: MotionScope, cue: AssetCueDecl) => {
+  if (
+    cue.semantic === 'grip_window' &&
+    Object.values(m.rig.sockets).filter((s) => s.contract.socketRole === 'grip').length !== 2
+  )
+    return m.s.badProp(cue.span, 'A grip window requires two hand sockets on the actor rig.');
   const window =
-    cue.semantic === 'hit_window' || cue.semantic === 'cancel_window' || cue.semantic === 'i_frame';
+    cue.semantic === 'grip_window' ||
+    cue.semantic === 'hit_window' ||
+    cue.semantic === 'cancel_window' ||
+    cue.semantic === 'i_frame';
   if (!cue.name.trim() || (cue.semantic && cue.cueKind !== 'event'))
     return m.s.badProp(
       cue.span,
@@ -1226,6 +1235,7 @@ export const buildMotion = (s: LowerScope, entry: AssemblyEntry): TypedMotion | 
     loop: header.loop,
     ...(header.purpose && { purpose: header.purpose }),
     restRelative: header.restRelative,
+    source: readMotionSource(s, rig, propMap(decl.properties).get('travel')),
     tracks: collectMotionTracks(m, decl.tracks),
     layers,
     waves: buildWaves(s, rig, decl.waves),

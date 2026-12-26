@@ -1,0 +1,36 @@
+ashfox 1
+module periphery {
+  export resource haze : material { opacity = 0.25; ramp = [#381d22, #523036, #724043, #945c51]; }
+  export resource wash : material { opacity = 0.31; ramp = [#421d21, #5a3035, #794042, #995b50]; }
+  export resource stain : material { opacity = 0.39; ramp = [#481b20, #613034, #804041, #a05b50]; }
+  export resource edge : material { opacity = 0.48; ramp = [#50191e, #693033, #874040, #a65b50]; }
+  export resource pulse : material { opacity = 0.58; ramp = [#5b1c20, #703033, #8e4040, #ad5b50]; }
+
+  // Only one pixel of the faintest step crosses the stretch span.
+  export resource falloff : part {
+    polygon haze {
+      points = [(0px, 0px), (32px, 0px), (32px, 1px), (29px, 1px), (21px, 7px),
+        (14px, 14px), (7px, 21px), (1px, 29px), (1px, 32px), (0px, 32px)];
+      material = haze; tone = 0; outline = off;
+    }
+    polygon wash {
+      points = [(0px, 0px), (26px, 0px), (19px, 5px), (12px, 12px), (5px, 19px), (0px, 26px)];
+      material = wash; tone = 0; outline = off;
+    }
+    polygon stain {
+      points = [(0px, 0px), (20px, 0px), (14px, 4px), (9px, 9px), (4px, 14px), (0px, 20px)];
+      material = stain; tone = 0; outline = off;
+    }
+    polygon edge {
+      points = [(0px, 0px), (13px, 0px), (8px, 2px), (5px, 5px), (2px, 8px), (0px, 13px)];
+      material = edge; tone = 0; outline = off;
+    }
+  }
+
+  export resource vignette : part {
+    part nw { use = falloff; at = (0px, 0px); }
+    part ne { use = falloff; at = (63px, 0px); turn = 1; }
+    part se { use = falloff; at = (63px, 63px); turn = 2; }
+    part sw { use = falloff; at = (0px, 63px); turn = 3; }
+  }
+}

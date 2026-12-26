@@ -12,7 +12,7 @@ import type {
   RigSpec,
 } from './contract';
 import type { Vec3 } from '../model/identity';
-import { compileGait, type FootTrajectory, type GaitRigMetrics } from './gait';
+import { compileGait, type FootTrajectory } from './gait';
 import { length3 } from '../math/vec3';
 import { buildRigJointIndex, computeWorldTransforms } from './rigIndex';
 import {
@@ -43,6 +43,8 @@ export interface EvaluatedJointTransform {
   readonly rotation: Quat;
   readonly scale: Vec3;
 }
+
+export type LocalPose = Readonly<Record<string, EvaluatedJointTransform>>;
 
 interface PreparedJointLayerBinding {
   readonly lookAhead?: Quat;
@@ -134,7 +136,7 @@ const evaluateBinding = (
   return applyPreparedWaves(b.waves, time, dur, raw);
 };
 
-export const deriveGaitRigMetrics = (rig: RigSpec): GaitRigMetrics | undefined => {
+export const deriveGaitRigMetrics = (rig: RigSpec) => {
   const legs = (rig.ikLimbs ?? []).filter((ik) => {
     const end = rig.joints.find((j) => j.id === ik.endEffectorId);
     return end?.limb === 'leg' && end.role === 'end_limb';
@@ -153,6 +155,7 @@ export const deriveGaitRigMetrics = (rig: RigSpec): GaitRigMetrics | undefined =
     };
   }
   const restWorld = computeWorldTransforms(rigIndex, restPose);
+  const restFeet = new Map<string, Vec3>();
   let sumLen = 0;
   let sumHipX = 0;
   let sumHipH = 0;
@@ -171,11 +174,13 @@ export const deriveGaitRigMetrics = (rig: RigSpec): GaitRigMetrics | undefined =
     maxDiff = Math.max(maxDiff, Math.abs(uLen - lLen));
     const upperPos = restWorld.get(upper.id)?.pos;
     const endPos = restWorld.get(end.id)?.pos;
+    if (endPos) restFeet.set(ik.id, endPos);
     sumHipX += Math.abs(upperPos?.[0] ?? 0);
     sumHipH += Math.max(0.1, (upperPos?.[1] ?? 0) - (endPos?.[1] ?? 0));
   }
   if (!Number.isFinite(minTotal)) return undefined;
   return {
+    restFeet,
     legLength: sumLen / legs.length,
     hipHalfWidth: sumHipX / legs.length,
     maxReach: minTotal,
@@ -184,7 +189,7 @@ export const deriveGaitRigMetrics = (rig: RigSpec): GaitRigMetrics | undefined =
   };
 };
 
-const resolveOptionalGaitMetrics = (clip: ClipSpec): GaitRigMetrics | undefined =>
+const resolveOptionalGaitMetrics = (clip: ClipSpec) =>
   clip.layers.some((l) => l.gait) ? deriveGaitRigMetrics(clip.rig) : undefined;
 
 // Look a quarter-cycle into a turn, split across the torso and head.
@@ -261,7 +266,7 @@ export const prepareLayerEvaluator = (clip: ClipSpec) => {
     };
   });
 
-  return { clip, jointsById, posesById, layers, jointPlans, gaitCues };
+  return { gaitRig, clip, jointsById, posesById, layers, jointPlans, gaitCues };
 };
 
 type PreparedClipEvaluator = ReturnType<typeof prepareLayerEvaluator>;
@@ -301,10 +306,7 @@ export const resolveLimbConstraints = (
 };
 
 /** Evaluate the full layer stack (`base`, masked `override`, `additive`) for all joints at `time`. */
-export const evaluateLayerStack = (
-  ctx: PreparedClipEvaluator,
-  time: number,
-): Readonly<Record<string, EvaluatedJointTransform>> => {
+export const evaluateLayerStack = (ctx: PreparedClipEvaluator, time: number): LocalPose => {
   const result: Record<string, EvaluatedJointTransform> = {};
   const dur = ctx.clip.duration;
   for (const plan of ctx.jointPlans) {

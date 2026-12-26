@@ -4,9 +4,15 @@
  * Owner: three/core. Types only, so that the runtime's own types can name them.
  */
 import type * as THREE from 'three';
+import type { SpatialBudget, SpatialWorld } from './spatial/world';
 
 import type { LookQualityTier } from '../../spec/look';
-import type { RegionalScene, RegionalTileRecord } from '../../spec/regionalIndex';
+import type {
+  RegionalDirty,
+  RegionalEdits,
+  RegionalScene,
+  RegionalTileRecord,
+} from '../../spec/regionalIndex';
 import type {
   AutoExposureConfig,
   ExposureMode,
@@ -31,6 +37,7 @@ import type {
 
 /** A host's own choices for a world. */
 export interface AshfoxRegionalWorldLoadOptions {
+  readonly spatialBudget?: SpatialBudget;
   readonly parent?: THREE.Object3D;
   /** Picks the compressed format of the textures and takes their upload. */
   readonly renderer?: THREE.WebGLRenderer;
@@ -70,9 +77,30 @@ export interface AshfoxWorldRenderOptions {
   readonly waveTime?: number;
 }
 
+/** Load simulation cells independently of render residency. World update samples
+ * moving poses and resets the shared budget. The world owns disposal. */
+export interface AshfoxRegionalSpatial extends Pick<
+  SpatialWorld,
+  | 'revision'
+  | 'query'
+  | 'batch'
+  | 'bind'
+  | 'evict'
+  | 'stats'
+  | 'resident'
+  | 'active'
+  | 'side'
+  | 'blockMeters'
+> {
+  load(x: number, z: number, signal?: AbortSignal): Promise<void>;
+  commit(edits: RegionalEdits, dirty: readonly RegionalDirty[]): void;
+}
+
 export interface AshfoxRegionalWorldHandle {
   /** What holds for the whole world, from the scene file. */
   readonly world: RegionalScene;
+  /** Load logical cells before querying. Only miss certifies free space. */
+  readonly spatial: AshfoxRegionalSpatial;
   setCamera(camera: ResolvedCamera): void;
   setQuality(tier: LookQualityTier): void;
   readonly id: string;

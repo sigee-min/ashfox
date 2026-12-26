@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import {
   createPointShadowSchedule,
+  POINT_SHADOW_FADE_FRAMES,
   pointShadowFaceMask,
   type PointShadowLight,
 } from '../../spec/pointShadows';
@@ -509,13 +510,14 @@ export function createWorldPointShadows(budget: number) {
   const activeShapes = new Map<number, PointShadowLight>();
   const staticCasters: ThreePointShadowCaster[] = [];
   const dynamicCasters: ThreePointShadowCaster[] = [];
-  const combinedCasters: ThreePointShadowCaster[] = [];
   const scratchPos = new THREE.Vector3();
   const faceRenderer = threeAdapter().renderer.createPointShadowRenderer();
   const faceBudget = Math.max(0, Math.floor(budget));
   let frame = 0;
   let renderedFrame = -1;
-  let submittedInFrame = 0;
+  let frameBudget = faceBudget;
+  let remainingBudget = frameBudget;
+  let fadeStart = frame;
   let detach: (() => void) | undefined;
   let attachedScene: THREE.Scene | undefined;
   let prewarmCtl: ReturnType<typeof createPointShadowPrewarm>;
@@ -531,7 +533,7 @@ export function createWorldPointShadows(budget: number) {
       index,
     );
     renderedFrame = -1;
-    submittedInFrame = 0;
+    remainingBudget = frameBudget;
   });
   prewarmCtl = createPointShadowPrewarm(
     faceRenderer,
@@ -602,9 +604,8 @@ export function createWorldPointShadows(budget: number) {
     const casters = index.collect(scene, camera, (previous, next, kind) =>
       schedule.invalidate(previous, next, frame, kind),
     );
-    const remainingBudget = Math.max(0, faceBudget - submittedInFrame);
     for (const job of schedule.plan(frame, remainingBudget)) {
-      submittedInFrame++;
+      remainingBudget--;
       const light = active.get(job.light)!;
       const shape = activeShapes.get(job.light)!;
       const faceBit = 1 << job.face;
@@ -625,12 +626,10 @@ export function createWorldPointShadows(budget: number) {
           faceRenderer.renderDynamicFace(renderer, light, job.face, dynamicCasters, camera, false);
         }
       } else {
-        combinedCasters.length = 0;
-        for (let i = 0; i < staticCasters.length; i++) combinedCasters.push(staticCasters[i]!);
-        for (let i = 0; i < dynamicCasters.length; i++) combinedCasters.push(dynamicCasters[i]!);
-        faceRenderer.renderDynamicFace(renderer, light, job.face, combinedCasters, camera, true);
+        for (let i = 0; i < dynamicCasters.length; i++) staticCasters.push(dynamicCasters[i]!);
+        faceRenderer.renderDynamicFace(renderer, light, job.face, staticCasters, camera, true);
       }
-      schedule.complete(job, frame);
+      schedule.complete(job, fadeStart);
     }
     for (const [id, light] of active) {
       fadeShadow(light, schedule.fade(id, frame), getShapeBuffer(id).step);
@@ -642,9 +641,12 @@ export function createWorldPointShadows(budget: number) {
     registerSlot(light: THREE.PointLight) {
       pooledSlots.add(light);
     },
-    advance() {
+    advance(still = false) {
       frame++;
-      submittedInFrame = 0;
+      // Finish every face on the capture draw and keep the completed fade on subsequent updates.
+      frameBudget = still ? Infinity : faceBudget;
+      remainingBudget = frameBudget;
+      fadeStart = still ? frame - POINT_SHADOW_FADE_FRAMES + 1 : frame;
     },
     select(light: THREE.PointLight, casts: boolean, step?: number) {
       // Managed world lights never enter Three's six-face refresh path.
@@ -688,7 +690,6 @@ export function createWorldPointShadows(budget: number) {
       pooledSlots.clear();
       staticCasters.length = 0;
       dynamicCasters.length = 0;
-      combinedCasters.length = 0;
       faceRenderer.dispose();
     },
   };

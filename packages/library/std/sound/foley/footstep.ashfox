@@ -52,9 +52,8 @@ module footstep {
   }
 
   export seq footstep_default {
-    start = 0ms;
-    step heel { voice = boot_thud; at = 0ms; duration = 150ms; gain = 1.5; vary_gain = 92%..108%; }
-    step sole { voice = grit_scuff; at = 30ms; duration = 130ms; gain = 0.75; vary_gain = 92%..108%; }
+    step heel { voice = boot_thud; at = 0ms; duration = 155ms; gain = 1; vary_pitch = -85cents..85cents; vary_gain = 90%..110%; }
+    step sole { voice = grit_scuff; at = 34ms; duration = 165ms; gain = 0.56; pitch = -450cents; vary_timing = -12ms..0ms; vary_pitch = -85cents..85cents; vary_gain = 90%..110%; }
   }
 
   export seq pawstep {

@@ -59,18 +59,18 @@ pub enum AshfoxAttach {
 ///     instance: entity,
 ///     target: Some(socket),
 ///     world_position: Some(Vec3::ZERO),
-///     semantic: CueSemantic::VfxTrigger,
+///     world_transform: Some(GlobalTransform::IDENTITY),
+///     phase: 0.,
 ///     generation: 1,
-///     event_id: "flash".into(),
 ///     reason: None,
-///     payload: Default::default(),
-///     foot: None,
 ///     layer: ActorLayer::Base,
 ///     cue: CuePosition { clip: "cast".into(), cycle: 0, edge: CueEdge::Point },
 ///     time: 0.0,
-///     name: "flash".into(),
-///     anchor: Some("tip".into()),
-///     kind,
+///     record: CueRecord {
+///         semantic: CueSemantic::VfxTrigger, event_id: "flash".into(), phase: 0.,
+///         edge: CueEdge::Point, payload: Default::default(), foot: None,
+///         name: "flash".into(), anchor: Some("tip".into()), kind,
+///     }.into(),
 /// };
 /// for kind in [CueKind::Sound, CueKind::Vfx] {
 ///     world.trigger(cue(actor, kind));

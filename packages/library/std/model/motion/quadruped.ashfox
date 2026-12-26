@@ -138,6 +138,7 @@ secondary tail_chain : chain{stiffness=14;damping=0.42;gravity=0.22;}
 expression face{at 0s=neutral;at 0.96s..1.08s=blink;}
 }
 export motion quad_pounce : quad.QuadrupedRig{ purpose = action;
+    travel = flight((0,0,0,0,0), (0.29,0,0,0,0), (0.87,0,0,-20u,0), (1,0,0,-20u,0));
 duration=0.9s;
 fps=30;
 loop=once;

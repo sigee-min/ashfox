@@ -201,6 +201,8 @@ vec4 ashfoxTestWaveSurface() {
         geo.setAttribute('_sky_edge', new THREE.BufferAttribute(new Float32Array(geo.attributes.position.count * 4).fill(1), 4));
         const mesh = new THREE.Mesh(geo);
         const mat = createAshfoxWaterMaterial(new Set([mesh]));
+        // A preceding draw leaves a generic vertex value where regional water has no motion stream.
+        mat.defaultAttributeValues._water_motion = [1, 1, 1, 1];
         mesh.material = mat; scene.add(mesh);
         const rt = new THREE.WebGLRenderTarget(32, 32, { type: THREE.FloatType });
         const readCenter = (s = scene, c = cam) => {

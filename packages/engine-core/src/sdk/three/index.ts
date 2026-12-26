@@ -63,6 +63,7 @@ const THREE_SPEC_MODULES: readonly string[] = [
   'ux/session.ts',
   'regionalIndex.ts',
   'regionalMovement.ts',
+  'spatial.ts',
 ];
 
 /** Layer 2 adapter contract and shared parsers every revision bridge builds on. */
@@ -90,6 +91,7 @@ const THREE_CORE_MODULES: readonly string[] = [
   'helpers.ts',
   'worldFrame.ts',
   'glbPrepare.ts',
+  'actorPose.ts',
   'armIk.ts',
   'assets.ts',
   'soundMixer.ts',
@@ -106,6 +108,7 @@ const THREE_CORE_MODULES: readonly string[] = [
   'sprite.ts',
   'ux/grid/index.ts',
   'vfx.ts',
+  'travel.ts',
   'actor.ts',
   'arraySurface.ts',
   'atlasPom.ts',
@@ -161,6 +164,11 @@ const THREE_CORE_MODULES: readonly string[] = [
   'regionalBricks.ts',
   'regionalShore.ts',
   'regionalSound.ts',
+  'spatial/contact.ts',
+  'spatial/hull.ts',
+  'spatial/tree.ts',
+  'spatial/world.ts',
+  'spatial/regional.ts',
   'regionalWorld.ts',
   'runtime.ts',
 ];
@@ -378,6 +386,7 @@ export const emitThreeSdk = (options?: SdkGenerationOptions): readonly Generated
   const specFromPost = THREE_SPEC_MODULES.slice(postSpecIdx);
   const moduleSections = [
     readEmbeddedSource('language/motion.ts'),
+    strip(readEmbeddedSource('language/poseBindings.ts'), 'language/poseBindings.ts'),
     ...specBeforePost.map((file) => strip(readSdkSpecFile(file), `spec/${file}`)),
     ...discoveredSpecs.map((file) => strip(file.content, file.key)),
     ...specFromPost.map((file) => strip(readSdkSpecFile(file), `spec/${file}`)),

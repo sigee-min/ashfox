@@ -83,6 +83,7 @@ fn plugin_group_schedule_lifecycle_actors_origin() {
         j("l", U, Some(Leg), ActorLayer::Base),
     ];
     let c = ClipSpec {
+        travel: None,
         id: "track".into(),
         actions: vec!["w".into()],
         duration: 1.,

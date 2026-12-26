@@ -3,9 +3,7 @@
 //! Every byte handed out matched its digest: every whole file and every section of a tile pack.
 //! A missing, short or changed file is an error.
 
-#[cfg(feature = "render")]
-use ashfox_bevy_foundation::regional::RegionalFileRef;
-use ashfox_bevy_foundation::regional::RegionalTileRecord;
+use ashfox_bevy_foundation::regional::{RegionalFileRef, RegionalTileRecord};
 use ashfox_bevy_foundation::{regional_file_path, verify_regional_bytes};
 use bevy::asset::{AssetPath, AssetServer, AsyncReadExt};
 use std::collections::BTreeMap;
@@ -18,6 +16,22 @@ pub(crate) struct RegionalSections {
 }
 
 impl RegionalSections {
+    /// Snapshot only the requested ranges of a pack verified by RegionalEdits::swap.
+    pub(crate) fn committed(tile: &RegionalTileRecord, pack: &[u8], names: &[&str]) -> Self {
+        let mut bytes = Vec::new();
+        let mut ranges = BTreeMap::new();
+        for &name in names {
+            if let Some(range) = tile.sections.get(name) {
+                let start = bytes.len();
+                bytes.extend_from_slice(
+                    &pack[range.offset as usize..(range.offset + range.length) as usize],
+                );
+                ranges.insert(name.to_owned(), start..bytes.len());
+            }
+        }
+        Self { bytes, ranges }
+    }
+
     pub(crate) fn get(&self, name: &str) -> Option<&[u8]> {
         self.bytes.get(self.ranges.get(name)?.clone())
     }
@@ -109,7 +123,6 @@ impl RegionalSource {
     }
 
     /// A whole file of the generation, verified.
-    #[cfg(feature = "render")]
     pub(crate) async fn file(&self, file: &RegionalFileRef) -> Result<Vec<u8>, String> {
         let bytes = self.read(&self.path(&file.path)?, None).await?;
         verify_regional_bytes(&bytes, &file.sha256, &file.path).map_err(|e| e.to_string())?;

@@ -1,0 +1,11 @@
+ashfox 1
+sound shield {
+  import "std/sound/combat/hit" as hit;
+  profile = foley;
+  seed = 77;
+  duration = 420ms;
+  space { preset = dry_close; mix = 4%; }
+  seq play = hit.shield_impact;
+  variants { a = 11; b = 23; c = 37; d = 47; }
+  master { target = -19lufs; peak = -1.5db; limit = true; }
+}

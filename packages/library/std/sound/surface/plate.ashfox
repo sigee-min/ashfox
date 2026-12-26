@@ -1,0 +1,12 @@
+ashfox 1
+module plate {
+  import "std/sound/combat/resonance" as bed;
+  import "std/sound/foley/door" as door;
+  import "std/sound/combat/blade" as blade;
+
+  export seq plate_response {
+    step shell { voice = bed.shell; at = 0ms; duration = 530ms; gain = 1; vary_pitch = -85cents..85cents; vary_gain = 90%..110%; }
+    step rivet { voice = door.latch_clack; at = 12ms; duration = 135ms; gain = 0.45; vary_timing = -8ms..0ms; vary_pitch = -85cents..85cents; vary_gain = 90%..110%; }
+    step ring { voice = blade.steel_sing; at = 34ms; duration = 550ms; gain = 0.56; vary_timing = -22ms..0ms; vary_pitch = -85cents..85cents; vary_gain = 90%..110%; }
+  }
+}

@@ -97,6 +97,7 @@ interface TimelineTriggerTrack {
 export type AnimationTriggerTrack = SoundTriggerTrack | ParticleTriggerTrack | TimelineTriggerTrack;
 
 export interface AnimationClip {
+  readonly travel?: import('../../../library/sdk/language/motion').TravelCurve;
   readonly actions?: readonly string[];
   readonly purpose?: MotionPurpose;
   id: ClipId;

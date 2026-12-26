@@ -1,0 +1,706 @@
+//! Bounded native queries. One immutable tree per logical leaf, independent of draw residency.
+use super::*;
+use crate::regional::{RegionalDirty, RegionalEdits};
+use crate::{AshfoxOriginConfig, AshfoxSet, OriginAnchor};
+use bevy::prelude::{App, First, IntoScheduleConfigs, Plugin, Res, ResMut, Resource, Update};
+use std::sync::Arc;
+
+type SharedHit = Hit<Arc<str>, Arc<Surface>>;
+
+/// One answer borrows the frame scratch and pins its generation until released.
+pub struct SpatialAnswer<'a> {
+    /// All inspected products belong to this revision.
+    pub revision: &'a RegionalRevision,
+    /// Shared query status. `truncated` with no hits means work or scratch ran out.
+    pub status: &'static str,
+    /// Nearest results in canonical order. Only `miss` certifies free space.
+    pub hits: &'a [SharedHit],
+    /// Broad-phase features considered, including rejected candidates.
+    pub candidates: usize,
+}
+
+/// Charge one unit per call, layer, cell, BVH node and candidate.
+/// Aligned contacts cost four units. Hulls reserve their expanded vertices,
+/// pairs for supporting planes and, for rounded probes, edge and vertex tests.
+#[derive(Clone, Copy)]
+pub struct SpatialBudget {
+    /// Work for one call.
+    pub call: usize,
+    /// Work across all callers, replenished in First.
+    pub frame: usize,
+    /// Maximum retained results, reserved at open.
+    pub contacts: usize,
+}
+impl Default for SpatialBudget {
+    fn default() -> Self {
+        Self {
+            call: 8192,
+            frame: 1 << 22,
+            contacts: 16,
+        }
+    }
+}
+
+struct Feature {
+    min: V,
+    max: V,
+    points: Vec<V>,
+    aligned: bool,
+    frame: Frame,
+    hit: SharedHit,
+}
+impl Feature {
+    fn place(&mut self, frame: Frame, velocity: V, seconds: f64) {
+        self.frame = frame;
+        self.hit.velocity = velocity;
+        let delta = velocity * seconds;
+        // Only boxes in canonical corner order can use opposite corners
+        // as bounds. Recheck the basis after every moving-frame refit.
+        let mut axes = frame
+            .basis
+            .map(|axis| V::from(axis).cmpne(V::ZERO).bitmask());
+        axes.sort_unstable();
+        self.aligned = axes == [1, 2, 4]
+            && self.points.len() == 8
+            && self.points == corners(self.points[0], self.points[7]);
+        self.min = V::INFINITY;
+        self.max = V::NEG_INFINITY;
+        for &p in &self.points {
+            let point = frame.point(p);
+            self.min = self.min.min(point);
+            self.max = self.max.max(point);
+        }
+        self.min += delta.min(V::ZERO);
+        self.max += delta.max(V::ZERO);
+    }
+}
+struct Node {
+    min: V,
+    max: V,
+    // End of the subtree in preorder. Leaf buckets address a contiguous feature range.
+    end: usize,
+    range: std::ops::Range<usize>,
+}
+#[derive(Default)]
+struct Tree {
+    features: Vec<Feature>,
+    nodes: Vec<Node>,
+}
+impl Tree {
+    fn build(&mut self, range: std::ops::Range<usize>) {
+        let items = &mut self.features[range.clone()];
+        if items.is_empty() {
+            return;
+        }
+        let min = items.iter().fold(V::INFINITY, |a, b| a.min(b.min));
+        let max = items.iter().fold(V::NEG_INFINITY, |a, b| a.max(b.max));
+        let at = self.nodes.len();
+        self.nodes.push(Node {
+            min,
+            max,
+            end: at + 1,
+            range: 0..0,
+        });
+        if items.len() <= 4 {
+            self.nodes[at].range = range;
+            return;
+        }
+        // Deep terrain columns often share the same floor. Split on centroid
+        // spread so a long vertical probe does not visit every column.
+        let (lo, hi) = items
+            .iter()
+            .fold((V::INFINITY, V::NEG_INFINITY), |(lo, hi), f| {
+                let c = f.min + f.max;
+                (lo.min(c), hi.max(c))
+            });
+        let axis = (hi - lo).max_position();
+        let mid = items.len() / 2;
+        let center = |f: &Feature| f.min[axis] + f.max[axis];
+        items.select_nth_unstable_by(mid, |a, b| center(a).total_cmp(&center(b)));
+        let split = range.start + mid;
+        self.build(range.start..split);
+        self.build(split..range.end);
+        self.nodes[at].end = self.nodes.len();
+    }
+
+    fn insert(
+        &mut self,
+        e: &Instance<'_>,
+        scale: f64,
+        seconds: f64,
+        velocity: impl Fn(Option<&str>) -> V,
+    ) {
+        let entity: Arc<str> = e.id.as_str().into();
+        e.features(scale, |index, layer, surface, key, points| {
+            let frame = e.frame(key);
+            let velocity = velocity(key);
+            let hit = Hit {
+                id: serde_json::json!([e.id, index]).to_string().into(),
+                entity: entity.clone(),
+                frame: key.map(Arc::from),
+                layer,
+                surface: Arc::new(surface),
+                point: V::ZERO,
+                normal: V::ZERO,
+                distance: 0.,
+                fraction: 0.,
+                start_overlap: false,
+                velocity,
+            };
+            let mut feature = Feature {
+                min: V::ZERO,
+                max: V::ZERO,
+                points,
+                aligned: false,
+                frame,
+                hit,
+            };
+            feature.place(frame, velocity, seconds);
+            self.features.push(feature);
+        });
+    }
+}
+
+// Sweep the probe centre against the expanded solid, then return the witness
+// on the original solid. All bounds here are relative to the query origin.
+fn box_contact(min: V, max: V, cast: &Cast) -> Option<Contact> {
+    let extent = cast.offsets[0].abs();
+    let (lo, hi) = (min - extent, max + extent);
+    let nearest = V::ZERO.clamp(lo, hi);
+    let gap = nearest.length();
+    let mut hit = if gap == 0. {
+        let mut best = None;
+        for i in 0..3 {
+            for (face, sign) in [(lo[i], -1.), (hi[i], 1.)] {
+                let axis = V::AXES[i];
+                better(
+                    &mut best,
+                    Contact {
+                        distance: 0.,
+                        point: axis * face,
+                        normal: axis * sign,
+                        depth: face.abs(),
+                    },
+                );
+            }
+        }
+        best?
+    } else if gap <= cast.radius {
+        Contact {
+            distance: 0.,
+            point: nearest,
+            normal: -nearest / gap,
+            depth: gap,
+        }
+    } else if cast.travel == 0. {
+        return None;
+    } else if cast.radius > 0. {
+        rounded_box(lo, hi, cast)?
+    } else {
+        slab(lo, hi, cast)?
+    };
+    hit.point = hit.point.clamp(min, max);
+    Some(hit)
+}
+
+fn slab(lo: V, hi: V, cast: &Cast) -> Option<Contact> {
+    let mut distance = f64::NEG_INFINITY;
+    let mut far = cast.travel;
+    let mut normal = V::ZERO;
+    for i in 0..3 {
+        let v = cast.direction[i];
+        if v == 0. {
+            if lo[i] > 0. || hi[i] < 0. {
+                return None;
+            }
+            continue;
+        }
+        let (a, b) = (lo[i] / v, hi[i] / v);
+        let entry = a.min(b);
+        far = far.min(a.max(b));
+        let n = V::AXES[i] * -v.signum();
+        if entry > distance || entry == distance && n.to_array() < normal.to_array() {
+            distance = entry;
+            normal = n;
+        }
+    }
+    (0. ..=far).contains(&distance).then_some(Contact {
+        distance,
+        normal,
+        point: cast.direction * distance,
+        depth: 0.,
+    })
+}
+
+// Between slab crossings the clamped axes are constant, so squared
+// distance to the expanded box is a single quadratic on each interval.
+fn rounded_box(lo: V, hi: V, cast: &Cast) -> Option<Contact> {
+    let mut cuts = [0.; 8];
+    let mut count = 1;
+    let dir = cast.direction;
+    for i in 0..3 {
+        if dir[i] != 0. {
+            for t in [lo[i] / dir[i], hi[i] / dir[i]] {
+                if t > 0. && t < cast.travel {
+                    cuts[count] = t;
+                    count += 1;
+                }
+            }
+        }
+    }
+    cuts[count] = cast.travel;
+    cuts[..=count].sort_unstable_by(f64::total_cmp);
+    for &[a, b] in cuts[..=count].array_windows() {
+        let mid = dir * (a + (b - a) * 0.5);
+        let bound = mid.clamp(lo, hi);
+        let outside = mid.cmpne(bound);
+        let Some(t) = entry(
+            V::select(outside, bound, V::ZERO),
+            V::select(outside, dir, V::ZERO),
+            cast.radius,
+        ) else {
+            continue;
+        };
+        if t < 0. || t < a - EPS || t > b + EPS {
+            continue;
+        }
+        let distance = t.clamp(a, b);
+        let center = dir * distance;
+        let point = center.clamp(lo, hi);
+        return Some(Contact {
+            distance,
+            point,
+            normal: (center - point).normalize(),
+            depth: 0.,
+        });
+    }
+    None
+}
+
+struct Scratch {
+    vertices: Vec<Vertex>,
+    hits: Vec<SharedHit>,
+    truncated: bool,
+    candidates: usize,
+    remaining: usize,
+    limit: usize,
+}
+impl Scratch {
+    fn charge(&mut self, cost: usize) -> Option<()> {
+        if self.remaining < cost {
+            self.remaining = 0;
+            return None;
+        }
+        self.remaining -= cost;
+        Some(())
+    }
+    fn visit(
+        &mut self,
+        tree: &Tree,
+        q: &SpatialQuery,
+        cast: &Cast,
+        seconds: f64,
+        overrides: Option<&HashSet<String>>,
+    ) -> Option<()> {
+        let overlaps = |lo: V, hi: V| lo.cmple(cast.max).all() && hi.cmpge(cast.min).all();
+        let mut i = 0;
+        while let Some(node) = tree.nodes.get(i) {
+            self.charge(1)?;
+            if !overlaps(node.min, node.max) {
+                i = node.end;
+                continue;
+            }
+            i += 1;
+            for feature in &tree.features[node.range.clone()] {
+                self.charge(1)?;
+                self.candidates += 1;
+                let hit = &feature.hit;
+                if !overlaps(feature.min, feature.max)
+                    || q.exclude.as_deref() == Some(&hit.entity)
+                    || overrides.is_some_and(|ids| ids.contains(hit.entity.as_ref()))
+                    || q.layers.as_ref().is_some_and(|l| !l.contains(&hit.layer))
+                    || matches!(q.path, Path::Ground { .. })
+                        && matches!(hit.layer, Layer::Water | Layer::Trigger)
+                    // Adjacent leaves share placements at a seam. Never charge
+                    // a second convex sweep for a contact already retained.
+                    || self.hits.iter().any(|h| h.id == hit.id)
+                {
+                    continue;
+                }
+                self.contact(feature, q, cast, seconds)?;
+            }
+        }
+        Some(())
+    }
+    fn contact(&mut self, f: &Feature, q: &SpatialQuery, cast: &Cast, seconds: f64) -> Option<()> {
+        let origin = V::from(q.origin);
+        let shift = if matches!(q.path, Path::Cast { .. }) {
+            f.hit.velocity * seconds
+        } else {
+            V::ZERO
+        };
+        let mut relative = *cast;
+        if shift != V::ZERO {
+            let path = cast.direction * cast.travel - shift;
+            relative.travel = path.length();
+            relative.direction = path.normalize_or(cast.direction);
+        }
+        let mut frame = f.frame;
+        frame.pos = (V::from(frame.pos) - origin).into();
+        let axial = cast.count != 2 || cast.offsets[0].cmpne(V::ZERO).bitmask().count_ones() <= 1;
+        let contact = if f.aligned && axial {
+            self.charge(4)?;
+            let a = frame.point(f.points[0]);
+            let b = frame.point(f.points[7]);
+            box_contact(a.min(b), a.max(b), &relative)
+        } else {
+            let n = f.points.len().checked_mul(cast.count)?;
+            if n > self.vertices.capacity() {
+                return None;
+            }
+            let pairs = n * (n + 1) / 2;
+            self.charge(if cast.radius > 0. { 2 * pairs } else { pairs })?;
+            hull(
+                f.points.iter().map(|p| frame.point(*p)),
+                &relative,
+                &mut self.vertices,
+            )
+        };
+        let Some(c) = contact else {
+            return Some(());
+        };
+        if matches!(q.path, Path::Ground { .. }) && c.normal.y <= 0. {
+            return Some(());
+        }
+        let mut hit = f.hit.clone();
+        hit.fraction = if relative.travel == 0. {
+            0.
+        } else {
+            c.distance / relative.travel
+        };
+        hit.distance = if shift == V::ZERO {
+            c.distance
+        } else {
+            hit.fraction * cast.travel
+        };
+        hit.point = origin + c.point + shift * hit.fraction;
+        hit.normal = c.normal;
+        hit.start_overlap = c.distance == 0.;
+        let i = self.hits.partition_point(|h| {
+            h.distance
+                .total_cmp(&hit.distance)
+                .then_with(|| h.id.encode_utf16().cmp(hit.id.encode_utf16()))
+                .is_lt()
+        });
+        if self.hits.len() == self.limit {
+            self.truncated = true;
+            if i == self.limit {
+                return Some(());
+            }
+            self.hits.pop();
+        }
+        self.hits.insert(i, hit);
+        Some(())
+    }
+}
+
+/// Token for exactly one load attempt. A cancelled or replaced attempt cannot publish.
+#[derive(Clone)]
+pub struct SpatialTicket {
+    tile: TileKey,
+    attempt: Arc<()>,
+    side: f64,
+    revision: RegionalRevision,
+    scale: f64,
+}
+/// Fully indexed logical leaf, ready to publish at a deferred command boundary.
+pub struct SpatialLeaf {
+    ticket: SpatialTicket,
+    tree: Tree,
+}
+impl SpatialTicket {
+    /// Block span in metres.
+    pub fn side(&self) -> f64 {
+        self.side
+    }
+    /// Address to read.
+    pub fn tile(&self) -> TileKey {
+        self.tile
+    }
+    /// Snapshot to read.
+    pub fn revision(&self) -> &RegionalRevision {
+        &self.revision
+    }
+    /// Build off-thread from a complete `spatial_leaf` result.
+    pub fn prepare(&self, items: &[Instance<'_>]) -> SpatialLeaf {
+        let mut tree = Tree::default();
+        for e in items {
+            tree.insert(e, self.scale, 0., |_| V::ZERO);
+        }
+        // The compiler supplies neighbouring placement owners, including many objects
+        // that never reach this tile. Keep closed boundaries for tangency at seams.
+        let x = f64::from(self.tile.x) * self.side;
+        let z = f64::from(self.tile.z) * self.side;
+        tree.features.retain(|f| {
+            f.min.x <= x + self.side && f.min.z <= z + self.side && f.max.x >= x && f.max.z >= z
+        });
+        tree.features.shrink_to_fit();
+        tree.build(0..tree.features.len());
+        SpatialLeaf {
+            ticket: self.clone(),
+            tree,
+        }
+    }
+}
+
+/// Logical collision residency. Insert as a resource on either client or server.
+/// Use `Commands::queue` in StreamDiff to publish loads and edits before SpawnBudget.
+/// A system borrowing `ResMut<SpatialWorld>` pins the batch across all its queries.
+#[derive(Resource)]
+pub struct SpatialWorld {
+    revision: RegionalRevision,
+    scale: f64,
+    side: f64,
+    origin: V,
+    budget: SpatialBudget,
+    remaining: usize,
+    scratch: Scratch,
+    leaves: BTreeMap<TileKey, Tree>,
+    pending: BTreeMap<TileKey, Arc<()>>,
+    moving: Tree,
+    overrides: HashSet<String>,
+    seconds: f64,
+}
+impl SpatialWorld {
+    /// Start a new epoch with no known leaves. Use the header's block and tile sizes.
+    /// Returns an error for invalid dimensions or budgets.
+    pub fn new(
+        revision: RegionalRevision,
+        block_meters: f64,
+        tile_blocks: u32,
+        budget: SpatialBudget,
+    ) -> Result<Self, RegionalError> {
+        let side = block_meters * f64::from(tile_blocks);
+        if !side.is_finite()
+            || side <= 0.
+            || budget.frame == 0
+            || budget.call == 0
+            || !(1..=256).contains(&budget.contacts)
+        {
+            return fail("invalid spatial dimensions or budget");
+        }
+        Ok(Self {
+            revision,
+            scale: block_meters / 16.,
+            origin: V::ZERO,
+            side,
+            budget,
+            remaining: budget.frame,
+            scratch: Scratch {
+                vertices: Vec::with_capacity(64),
+                hits: Vec::with_capacity(budget.contacts),
+                truncated: false,
+                candidates: 0,
+                remaining: 0,
+                limit: 0,
+            },
+            leaves: BTreeMap::new(),
+            pending: BTreeMap::new(),
+            moving: Tree::default(),
+            overrides: HashSet::new(),
+            seconds: 0.,
+        })
+    }
+    /// Current product identity.
+    pub fn revision(&self) -> &RegionalRevision {
+        &self.revision
+    }
+    /// Begin or supersede one load without removing the existing committed leaf.
+    pub fn request(&mut self, tile: TileKey) -> SpatialTicket {
+        let attempt = Arc::new(());
+        self.pending.insert(tile, attempt.clone());
+        SpatialTicket {
+            tile,
+            attempt,
+            side: self.side,
+            revision: self.revision.clone(),
+            scale: self.scale,
+        }
+    }
+    /// Release a pending read without disturbing a later request.
+    pub fn cancel(&mut self, ticket: &SpatialTicket) -> bool {
+        if ticket.revision != self.revision
+            || !self
+                .pending
+                .get(&ticket.tile)
+                .is_some_and(|p| Arc::ptr_eq(p, &ticket.attempt))
+        {
+            return false;
+        }
+        self.pending.remove(&ticket.tile);
+        true
+    }
+    /// Publish one complete `spatial_leaf` result. Missing input must stay unavailable.
+    pub fn publish(&mut self, leaf: SpatialLeaf) -> bool {
+        let SpatialLeaf { ticket, tree } = leaf;
+        if !self.cancel(&ticket) || ticket.tile.level != 0 {
+            return false;
+        }
+        self.leaves.insert(ticket.tile, tree);
+        true
+    }
+    /// Convert a local probe or pose after OriginShift to absolute metres.
+    pub fn world_point(&self, local: V) -> V {
+        self.origin + local
+    }
+    /// Release a logical leaf and all pending reads. Render eviction does not call this.
+    pub fn evict(&mut self, tile: TileKey) {
+        self.pending.remove(&tile);
+        self.leaves.remove(&tile);
+    }
+    /// Immediately after a successful swap, invalidate its exact dependency set together.
+    /// Each dirty leaf stays unknown until its replacement is published.
+    pub fn commit(&mut self, edits: &RegionalEdits, dirty: &[RegionalDirty]) -> bool {
+        let mut next = self.revision.clone();
+        next.revision += 1;
+        if edits.revision() != &next || dirty.is_empty() {
+            return false;
+        }
+        for change in dirty {
+            if let Some(tile) = edits.tile(&change.key) {
+                self.evict(tile.key());
+            }
+        }
+        self.pending.clear();
+        self.revision = next;
+        true
+    }
+    /// Replace the complete set of moving instances from the current authoritative pose.
+    /// Casts follow each part's linear motion over `seconds`. Overlap and support sample now.
+    pub fn pose<'a>(
+        &mut self,
+        items: impl IntoIterator<Item = &'a Instance<'a>>,
+        seconds: f64,
+        velocity: impl Fn(&str, Option<&str>) -> V,
+    ) {
+        let mut tree = Tree::default();
+        self.overrides.clear();
+        for e in items {
+            self.overrides.insert(e.id.clone());
+            tree.insert(e, self.scale, seconds, |key| velocity(&e.id, key));
+        }
+        tree.build(0..tree.features.len());
+        self.moving = tree;
+        self.seconds = seconds;
+    }
+    /// Update existing parts in place each simulation step. Supply the world transform and
+    /// linear velocity for each (placement, bone or hinge). Call `pose` on membership changes.
+    pub fn refit(&mut self, seconds: f64, sample: impl Fn(&str, Option<&str>) -> (Frame, V)) {
+        self.seconds = seconds;
+        for feature in &mut self.moving.features {
+            let (frame, velocity) = sample(&feature.hit.entity, feature.hit.frame.as_deref());
+            feature.place(frame, velocity, seconds);
+        }
+        // Reuse the existing preorder layout. Children immediately follow their parent.
+        let nodes = &mut self.moving.nodes;
+        for i in (0..nodes.len()).rev() {
+            let range = nodes[i].range.clone();
+            let (min, max) = if range.is_empty() {
+                let a = &nodes[i + 1];
+                let b = &nodes[a.end];
+                (a.min.min(b.min), a.max.max(b.max))
+            } else {
+                self.moving.features[range]
+                    .iter()
+                    .fold((V::INFINITY, V::NEG_INFINITY), |(lo, hi), f| {
+                        (lo.min(f.min), hi.max(f.max))
+                    })
+            };
+            nodes[i].min = min;
+            nodes[i].max = max;
+        }
+    }
+    /// Replenish once before all simulation steps of a frame.
+    pub fn frame(&mut self) {
+        self.remaining = self.budget.frame;
+    }
+    /// Cast a point, sphere (zero axis), capsule or box, overlap, or find ground.
+    /// Coordinates are absolute f64 metres and never shift with the renderer.
+    pub fn query(&mut self, q: &SpatialQuery) -> SpatialAnswer<'_> {
+        let s = &mut self.scratch;
+        s.hits.clear();
+        s.candidates = 0;
+        s.truncated = false;
+        let allowed = self.remaining.min(self.budget.call);
+        s.remaining = allowed;
+        let status = (|| {
+            s.charge(1 + q.layers.as_ref().map_or(0, Vec::len))?;
+            let Some(cast) = q.prepare() else {
+                return Some("invalid");
+            };
+            s.limit = q.limit.min(self.budget.contacts);
+            let Some((lo, hi)) = cast.tiles(self.side) else {
+                return Some("unknown");
+            };
+            let cells = || {
+                (lo.z as i32..=hi.z as i32)
+                    .flat_map(|z| (lo.x as i32..=hi.x as i32).map(move |x| TileKey::new(0, x, z)))
+            };
+            for key in cells() {
+                s.charge(1)?;
+                if !self.leaves.contains_key(&key) {
+                    return Some("unknown");
+                }
+            }
+            for key in cells() {
+                let tree = &self.leaves[&key];
+                s.visit(tree, q, &cast, 0., Some(&self.overrides))?;
+            }
+            s.visit(&self.moving, q, &cast, self.seconds, None)?;
+            Some(if s.truncated {
+                "truncated"
+            } else if s.hits.is_empty() {
+                "miss"
+            } else {
+                "hit"
+            })
+        })();
+        self.remaining -= allowed - s.remaining;
+        if matches!(status, Some("unknown") | None) {
+            s.hits.clear();
+        }
+        SpatialAnswer {
+            revision: &self.revision,
+            status: status.unwrap_or("truncated"),
+            hits: &s.hits,
+            candidates: s.candidates,
+        }
+    }
+}
+
+/// Replenish a shared frame budget on both server and client.
+pub struct SpatialPlugin;
+impl Plugin for SpatialPlugin {
+    fn build(&self, app: &mut App) {
+        app.add_systems(First, |world: Option<ResMut<SpatialWorld>>| {
+            if let Some(mut world) = world {
+                world.frame();
+            }
+        });
+        app.add_systems(
+            Update,
+            sync_origin
+                .after(AshfoxSet::OriginShift)
+                .before(AshfoxSet::StreamDiff),
+        );
+    }
+}
+fn sync_origin(
+    anchor: Option<Res<OriginAnchor>>,
+    config: Option<Res<AshfoxOriginConfig>>,
+    world: Option<ResMut<SpatialWorld>>,
+) {
+    if let (Some(anchor), Some(config), Some(mut world)) = (anchor, config, world) {
+        world.origin = anchor.cell.0.as_dvec3() * config.cell_size_m;
+    }
+}

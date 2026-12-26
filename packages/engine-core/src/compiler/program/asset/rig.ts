@@ -307,6 +307,7 @@ const lowerBones = (
       kind: 'bone',
       ...jointBinding(joint),
       layer: jointLayer(joint),
+      ...(joint.limits && (joint.aimWeight || joint.limb === 'arm') && { limits: joint.limits }),
       name: id,
       parentId: parentId as EntityId | null,
       transform,
@@ -645,6 +646,7 @@ const channelNeedsBake = (ch: TypedMotionTrack): boolean => {
 };
 
 const shouldUseMotionBake = (m: TypedMotion): boolean =>
+  !!m.source ||
   m.layers.length > 0 ||
   m.waves.length > 0 ||
   m.poseKeys.length > 0 ||
@@ -664,6 +666,7 @@ const makeClip = (
   timing: MotionTiming,
   channels: readonly TransformChannel[],
   cues: NonNullable<AnimationClip['cues']>,
+  travel?: AnimationClip['travel'],
 ): AnimationClip => ({
   id,
   name: motion.symbol.name,
@@ -674,6 +677,7 @@ const makeClip = (
   channels: Object.fromEntries(channels.map((c) => [c.id, c])),
   triggers: {},
   ...(cues.length > 0 ? { cues } : {}),
+  ...(travel && { travel }),
 });
 
 const lowerBakedChannel = (
@@ -699,6 +703,10 @@ const lowerBakedChannel = (
 const handleBakeError = (c: RigMotionCtx, error: unknown): null => {
   if (error instanceof IkConstraintError) {
     addIssue(c.diagnostics, c.loc, error.code, error.message);
+    return null;
+  }
+  if (error instanceof RangeError) {
+    addIssue(c.diagnostics, c.loc, 'asset.invalid-travel', error.message);
     return null;
   }
   if (error instanceof MotionBakeBudgetError) {
@@ -818,6 +826,7 @@ const bakeMotion = (
     fps: timing.fps,
     loop: timing.loop === 'loop' ? 'loop' : 'once',
     rig: rigSpec,
+    source: motion.source,
     layers,
     poses: motion.poses.map((p) => {
       const joints: Record<string, { position?: Vec3; rotationDeg?: Vec3; scale?: Vec3 }> = {};
@@ -859,6 +868,7 @@ const bakeMotion = (
     timing,
     channels.sort((a, b) => compareText(a.id, b.id)),
     baked.cues,
+    baked.travel,
   );
 };
 

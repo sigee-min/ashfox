@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en">
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Quay · Ashfox</title>
+  <style>
+    body {
+      margin: 0;
+      background: #10151b;
+      display: grid;
+      place-items: center;
+      height: 100dvh;
+    }
+    canvas {
+      image-rendering: pixelated;
+      touch-action: none;
+      outline: none;
+      max-width: 100%;
+      max-height: 100%;
+      background: #36404a;
+    }
+  </style>
+  <canvas
+    id="quay"
+    tabindex="0"
+    width="640"
+    height="360"
+    aria-label="Quay inventory and combat"
+  ></canvas>
+  <script type="module" src="web.js"></script>
+</html>

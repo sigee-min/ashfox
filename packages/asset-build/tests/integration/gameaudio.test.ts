@@ -1,6 +1,11 @@
+import path from 'node:path';
+import { readImpactMatrix, resolveImpact, type PlayImpact } from '../../../library/sdk/spec/impact';
+import { source } from '../../../engine-core/tests/support/impact/vectors.json';
 import assert from 'node:assert/strict';
 import {
   compileGamePack,
+  compileNodeBundle,
+  readSnapshot,
   createVorbisEncoder,
   readGameAssetManifest,
   readVorbisComments,
@@ -69,6 +74,43 @@ const gameAudioFixture = () => {
 };
 
 const main = async () => {
+  const workspace = readSnapshot(
+    path.resolve(__dirname, '../../../library/impacts/.ashfoxworkspace.mjs'),
+  );
+  const output = await compileNodeBundle(workspace, 'hits', undefined, { noCache: true });
+  const read = (file: string) => {
+    const artifact = output.artifacts.find((a) => a.path.endsWith('/game-assets/' + file))!;
+    return JSON.parse(Buffer.from(artifact.bytes).toString());
+  };
+  const catalog = readGameAssetManifest(read('manifest.json'));
+  const { bindings } = readImpactMatrix(read(catalog.impacts!.path), catalog.assets);
+  const all = ['plate', 'leather', 'stone', 'wood', 'flesh', 'earth'];
+  const origin: PlayImpact = {
+    ...source,
+    point: [0, 0, 0],
+    normal: [0, 1, 0],
+    attachment: 'world',
+  };
+  for (const [weapons, surfaces, speeds] of [
+    [['blade', 'blunt', 'fist', 'shield', 'fall'], all, [1, 4, 9]],
+    [['arrow'], all, [5, 20, 45]],
+    [['footstep'], all, [1, 2, 4]],
+    [['equipment', 'pickup'], all.slice(0, 2), [1, 2, 4]],
+  ] as const)
+    for (const weapon of weapons)
+      for (const surface of surfaces) {
+        const event = { ...origin, weapon, surface };
+        const hit = (speed: number) =>
+          resolveImpact({ ...event, speed }, bindings, () => true).response.sounds;
+        assert.equal(hit(0), null);
+        const gain = (speed: number) => hit(speed)!.reduce((sum, s) => sum + s.gain, 0);
+        for (const speed of speeds) {
+          const ids = hit(speed)?.map((s) => s.sound);
+          assert.deepEqual(ids, ['sfx.' + weapon, 'sfx.' + surface]);
+          assert.ok(Math.abs(gain(speed + 0.001) - gain(speed - 0.001)) < 0.001);
+        }
+        assert.ok(hit(speeds[0])![1]!.cents > hit(speeds[2])![1]!.cents);
+      }
   const { pack, assets, artifacts } = gameAudioFixture();
   const real = await createVorbisEncoder();
   let active = 0,

@@ -1,0 +1,22 @@
+{
+  "npc": "QUAY WARDEN",
+  "greet": "Ships leave at dawn",
+  "detail": "Choose your gear",
+  "talk": "TALK",
+  "bag": "INVENTORY",
+  "equip": "EQUIP",
+  "done": "EQUIPPED",
+  "cast": "CAST",
+  "power": "POWER",
+  "supplies": "SUPPLIES",
+  "sword": "IRON SWORD",
+  "shield": "OAK SHIELD",
+  "potion": "TONIC",
+  "key": "BRASS KEY",
+  "coin": "SILVER",
+  "pack": "SATCHEL",
+  "gear": "GEAR",
+  "back": "BACK",
+  "auto": "AUTO CAST",
+  "items": "ITEMS"
+}
