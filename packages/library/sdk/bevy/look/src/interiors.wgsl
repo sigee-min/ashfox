@@ -78,7 +78,7 @@ fn opening_at(i: u32, lo: vec4<f32>, hi: vec4<f32>, p: vec3<f32>, normal: vec3<f
     return false;
 }
 
-fn room_light(i: u32, surface: PbrInput, fixture: bool) -> vec4<f32> {
+fn room_light(i: u32, surface: PbrInput, emission: vec3<f32>) -> vec4<f32> {
     let lo = record_at(i);
     let hi = record_at(i+1u);
     let bounce = record_at(i+2u);
@@ -146,17 +146,11 @@ fn room_light(i: u32, surface: PbrInput, fixture: bool) -> vec4<f32> {
         }
         direct += lighting::directional_light(0u,&brdf,true)*shade*sunlit;
     }
-    var emission = m.emissive.rgb*mix(1.0,view.exposure,m.emissive.a);
     for (var k = u32(bounce.w); k < u32(lo.w); k += 2u) {
         let lamp = record_at(k);
         let power = record_at(k+1u);
         let ray = lamp.xyz-p;
         let d2 = dot(ray,ray);
-        // The fixture glass occupies the near field of its own switched
-        // source. Its atlas texel is independent of the outdoor schedule.
-        if fixture && d2 <= 0.04 {
-            emission = m.base_color.rgb * (view.exposure / BASE_EXPOSURE);
-        }
         if d2 >= lamp.w*lamp.w || blocked(i+4u,u32(hi.w),p,ray) {continue;}
         let phase = globals.time*7.0 + lamp.x + lamp.z*3.0;
         let intensity = power.xyz*(1.0-power.w*(0.5+0.25*(sin(phase)+sin(phase*2.3))));

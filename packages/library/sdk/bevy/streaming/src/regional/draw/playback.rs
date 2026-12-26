@@ -1,14 +1,21 @@
 //! Scene-local players share a graph for the lifetime of their model. The world clock
 //! and placement determine the pose even on the frame a room comes back into range.
-use ashfox_bevy_look::render::AshfoxLookCamera;
+use ashfox_bevy_foundation::regional::RegionalTarget;
+use ashfox_bevy_look::{
+    AshfoxLookRegistry,
+    interiors::{FixtureSurface, RoomLighting},
+    render::AshfoxLookCamera,
+};
 use bevy::animation::graph::{AnimationGraph, AnimationGraphHandle, AnimationNodeIndex};
 use bevy::animation::{AnimatedBy, AnimationPlayer, AnimationTargetId};
 use bevy::asset::{AssetId, Assets, Handle};
 use bevy::ecs::system::EntityCommands;
 use bevy::gltf::{Gltf, GltfAssetLabel, GltfExtras};
+use bevy::gltf::{GltfMesh, GltfSkin};
 use bevy::mesh::skinning::SkinnedMesh;
 use bevy::prelude::*;
 use bevy::world_serialization::WorldAssetRoot;
+use bevy::world_serialization::WorldInstanceReady;
 use serde_json::Value;
 use std::collections::HashMap;
 
@@ -29,15 +36,7 @@ impl Timing {
         let doc: Value = serde_json::from_slice(json).ok()?;
         let extras = &doc["animations"][0]["extras"];
         let duration = extras["ashfoxDurationSeconds"].as_f64()? as f32;
-        let mut anchors = doc["nodes"]
-            .as_array()?
-            .iter()
-            .filter_map(|n| n["extras"]["ashfox"]["hooks"]["anchors"].as_array())
-            .flatten();
-        if duration <= 0.
-            || anchors
-                .any(|a| a["schema"] == "std.toggle_light" && a["props"]["default_on"] == false)
-        {
+        if duration <= 0. {
             return None;
         }
         Some(Self {
@@ -243,6 +242,186 @@ pub(crate) fn animate(
             if let Ok(mut player) = players.get_mut(entity) {
                 player.play(clip.node).pause().set_seek_time(seek);
             }
+        }
+    }
+}
+
+#[derive(Component)]
+pub(super) struct Fixtures {
+    pub file: Handle<Gltf>,
+    pub building: Entity,
+    pub prop: Option<usize>,
+    pub inside: bool,
+    pub targets: Vec<RegionalTarget>,
+}
+
+#[derive(Component)]
+pub(crate) struct Driven {
+    building: Entity,
+    source: usize,
+    player: AnimatedBy,
+    rest: Transform,
+}
+
+// A corner shared by controlled and ordinary triangles needs separate UVs.
+// Split only that kind of primitive, once for all placements of the model.
+fn surface_slots(
+    shapes: &mut Assets<Mesh>,
+    mesh: &Mesh3d,
+    cuts: &[(usize, usize, usize)],
+) -> Option<Vec<usize>> {
+    let mut targets = Vec::new();
+    for &(_, _, t) in cuts {
+        if targets.last() != Some(&t) {
+            targets.push(t);
+        }
+    }
+    if !shapes
+        .get(mesh.id())?
+        .contains_attribute(Mesh::ATTRIBUTE_UV_1)
+    {
+        let mut shape = shapes.get_mut(mesh.id())?;
+        let index = shape.indices()?;
+        let mut corners = vec![[0., 0.]; index.len()];
+        for &(start, count, t) in cuts {
+            let slot = targets.binary_search(&t).unwrap() + 1;
+            corners[start..start + count].fill([slot as f32, 0.]);
+        }
+        let mut uv = vec![[-1., 0.]; shape.count_vertices()];
+        let shared = index.iter().zip(&corners).any(|(v, &slot)| {
+            let previous = std::mem::replace(&mut uv[v], slot);
+            previous[0] >= 0. && previous != slot
+        });
+        if shared {
+            shape.duplicate_vertices();
+            uv = corners;
+        }
+        shape.insert_attribute(Mesh::ATTRIBUTE_UV_1, uv);
+    }
+    Some(targets)
+}
+
+type FixtureAssets<'w> = (
+    Res<'w, Assets<Gltf>>,
+    Res<'w, Assets<GltfMesh>>,
+    Res<'w, Assets<GltfSkin>>,
+);
+
+// Resolve GLB primitive and skin handles while the instance is still hidden.
+pub(super) fn bind_fixtures(
+    ready: On<WorldInstanceReady>,
+    mut commands: Commands,
+    (roots, lights): (Query<&Fixtures>, Query<&RoomLighting>),
+    (files, parts, skins): FixtureAssets,
+    mut shapes: ResMut<Assets<Mesh>>,
+    (children, meshes): (Query<&Children>, Query<(&Mesh3d, Option<&SkinnedMesh>)>),
+    joints: Query<(&Transform, &AnimatedBy)>,
+) {
+    let Ok(binding) = roots.get(ready.entity) else {
+        return;
+    };
+    let building = binding.building;
+    let Ok(owner) = lights.get(building) else {
+        return;
+    };
+    let Some(file) = files.get(&binding.file) else {
+        return;
+    };
+    let mut ranges = HashMap::<_, Vec<_>>::new();
+    let mut driven = HashMap::new();
+    for (target, t) in binding.targets.iter().enumerate() {
+        if (t.role == "interior") != binding.inside {
+            continue;
+        }
+        let source = owner.source(binding.prop, target);
+        for &[m, p, first, count] in &t.faces {
+            let part = &parts
+                .get(&file.meshes[m as usize])
+                .expect("loaded mesh")
+                .primitives[p as usize];
+            ranges.entry(part.mesh.id()).or_default().push((
+                first as usize,
+                count as usize,
+                target,
+            ));
+        }
+        if let Some(source) = source {
+            for &joint in &t.joints {
+                driven.insert(file.nodes[joint as usize].id(), source);
+            }
+        }
+    }
+    for child in children.iter_descendants::<Children>(ready.entity) {
+        let Ok((mesh, skin)) = meshes.get(child) else {
+            continue;
+        };
+        if let Some(cuts) = ranges.get(&mesh.id()) {
+            let Some(targets) = surface_slots(&mut shapes, mesh, cuts) else {
+                continue;
+            };
+            let sources = targets
+                .into_iter()
+                .map(|t| owner.source(binding.prop, t))
+                .collect::<Vec<_>>();
+            if sources.iter().any(Option::is_some) {
+                commands
+                    .entity(child)
+                    .insert(FixtureSurface { building, sources });
+            }
+        }
+        let Some(skin) = skin else { continue };
+        let Some(original) = file
+            .skins
+            .iter()
+            .filter_map(|s| skins.get(s))
+            .find(|s| s.inverse_bind_matrices == skin.inverse_bindposes)
+        else {
+            continue;
+        };
+        for (node, &entity) in original.joints.iter().zip(&skin.joints) {
+            if let Some(&source) = driven.get(&node.id())
+                && let Ok((&rest, &player)) = joints.get(entity)
+            {
+                commands.entity(entity).insert(Driven {
+                    building,
+                    source,
+                    player,
+                    rest,
+                });
+            }
+        }
+    }
+    commands.entity(ready.entity).remove::<Fixtures>();
+}
+
+pub(crate) fn switch_joints(
+    mut commands: Commands,
+    registry: Res<AshfoxLookRegistry>,
+    lights: Query<Ref<RoomLighting>>,
+    added: Query<(), Added<Driven>>,
+    mut joints: Query<(Entity, Ref<Driven>, &mut Transform, Option<&AnimatedBy>)>,
+) {
+    if !registry.is_changed() && added.is_empty() && !lights.iter().any(|light| light.is_changed())
+    {
+        return;
+    }
+    for (entity, joint, mut transform, player) in &mut joints {
+        let Ok(owner) = lights.get(joint.building) else {
+            continue;
+        };
+        let Some(plan) = registry.get(&owner.key) else {
+            continue;
+        };
+        if !owner.is_changed() && !registry.is_changed() && !joint.is_added() {
+            continue;
+        }
+        if owner.powered(joint.source, plan) {
+            if player.is_none() {
+                commands.entity(entity).insert(joint.player);
+            }
+        } else if player.is_some() {
+            commands.entity(entity).remove::<AnimatedBy>();
+            *transform = joint.rest;
         }
     }
 }

@@ -138,7 +138,8 @@ impl Plugin for RegionalDrawPlugin {
             Plugin::build(&AnimationPlugin, app);
         }
         configure_ashfox_sets(app);
-        app.insert_resource(RegionalRenderer)
+        app.add_observer(playback::bind_fixtures)
+            .insert_resource(RegionalRenderer)
             .insert_resource(uploads)
             .init_resource::<AshfoxRegionalLook>()
             .add_systems(
@@ -151,6 +152,7 @@ impl Plugin for RegionalDrawPlugin {
                         models::raise_models,
                         interiors::furnish,
                         playback::structures,
+                        playback::switch_joints,
                         playback::animate,
                         actors::move_actors,
                         closing::close_sides,

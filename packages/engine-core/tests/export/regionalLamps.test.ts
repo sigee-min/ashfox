@@ -5,6 +5,7 @@ import { resolveGridState } from '../../src/compiler/structure/tiles';
 import { LIGHT_SOLID } from '../../src/lighting/voxelLight';
 import { decodePrimitive, parseGlb, readAccessorBytes } from '../support/glb';
 import { testStructureCatalog } from '../support/look';
+import { runBrowserModule } from '../support/chromeHarness';
 import { registerTest } from '../support/pending';
 
 /** A ring of roof stairs, `inset` blocks in from the walls, each rising toward the middle. */
@@ -112,6 +113,65 @@ const run = async (): Promise<void> => {
     const lit = vertices.filter((v) => outside(v) && v.block > 0);
     assert.equal(lit.length > 0, escapes, `${name}: ${lit.length} lit outside`);
   }
+  const pixels = await runBrowserModule(`
+    import * as T from 'three';
+    import { GLTFExporter } from 'three/examples/jsm/exporters/GLTFExporter.js';
+    import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+    import './packages/library/sdk/three/adapters/v185';
+    import { createRegionalDraw, createRegionalModels } from './packages/library/sdk/three/core/regionalDraw';
+    import { PostGbufferPass } from './packages/library/sdk/three/core/postGbuffer';
+    import glsl from './packages/library/sdk/three/adapters/v185/shaders/post.glsl';
+    import { regionalFixtures } from './packages/library/sdk/three/core/regionalFixtures';
+    export async function run() {
+      // The second glowing block on each facade has no switch.
+      const geometry = mergeGeometries([0,1].map(x=>new T.BoxGeometry(.8,.8,.8).translate(x,0,0)));
+      const bytes = await new GLTFExporter().parseAsync(new T.Mesh(geometry,
+        new T.MeshStandardMaterial({emissive:0xffffff})), {binary:true});
+      const id = 'bulb', at = [0,0,0], noop = ()=>{};
+      const header = {blockMeters:1,arrays:{},archetypes:[{id:'room',pivot:[0,0],
+        bounds:{min:[-1,-1,-1],max:[2,1,1]},files:[{role:'exterior.glb'}],
+        targets:[{key:id,role:'exterior',faces:[[0,0,0,36]],exclude:[],joints:[]}],
+        lights:[{id,room:'r',when:'interior',position:at,members:[{id,target:0}]}],
+        interior:{origin:at,rooms:[{id:'r',emitters:[{id,at,defaultOn:false}]}]}}]};
+      const models = createRegionalModels({index:{header},file:()=>new Uint8Array(bytes)},
+        {release:noop},(_,err)=>{throw err},new AbortController().signal,noop,noop);
+      await models.load(0);
+      const root = new T.Scene(), renderer = new T.WebGLRenderer();
+      const draw = createRegionalDraw({root,atmosphere:noop,bindWindows:noop,bindFlora:noop,
+        pomOptions:()=>({quality:'mobile'}),uniformsOf:noop,compile:noop},header,models.models);
+      const placements = [0,2].map(x=>({id:String(x),archetype:0,x,y:0,z:0,turn:0}));
+      const tile = {root:new T.Group(),tile:{level:0},meshes:[],placements,plants:[]};
+      const camera = new T.OrthographicCamera(-.5,3.5,.5,-.5,.1,10);
+      camera.position.z = 2;
+      const target = new T.WebGLRenderTarget(4,1), bytesOut = new Uint8Array(16);
+      const section = name=>glsl.split('// @section '+name)[1].split('// @section')[0];
+      const mrt = new T.WebGLRenderTarget(4,1,{count:4}), fallback = new T.DataTexture(new Uint8Array(4),1,1);
+      fallback.needsUpdate = true;
+      const pass = new PostGbufferPass(renderer,section('gbufferVert'),section('postCore')+section('gbufferFrag'),
+        fallback,new T.Matrix4(),new T.Matrix4());
+      renderer.setRenderTarget(target);
+      const frames = ['0','2','0','0'].map((owner,frame)=>{
+        if (frame===0 || frame===3) {
+          if (frame===3) placements.reverse();
+          draw.show(tile,true);
+          draw.flush();
+        }
+        const active = regionalFixtures(header,placements,new Map([[owner+'/bulb',true]]));
+        draw.lightWindows({fixtures:new Map(active.interiorLights.map(l=>[l.id,l]))});
+        renderer.render(root,camera);
+        renderer.readRenderTargetPixels(target,0,0,4,1,bytesOut);
+        const result = [renderer.info.render.calls,...[0,4,8,12].map(i=>bytesOut[i])];
+        pass.render(mrt,root,camera,0,0,0,0,0,0,true);
+        renderer.readRenderTargetPixels(mrt,0,0,4,1,bytesOut,undefined,2);
+        if ([0,4,8,12].some((i,j)=>bytesOut[i]!==result[j+1])) throw Error('Bloom emission differs from the visible lamps');
+        return result;
+      });
+      pass.dispose(); mrt.dispose(); fallback.dispose();
+      draw.dispose(); models.dispose(); target.dispose(); renderer.dispose();
+      return frames;
+    }`);
+  const left = [1, 255, 255, 0, 255];
+  assert.deepEqual(pixels, [left, [1, 0, 255, 255, 255], left, left]);
 };
 
 registerTest(run());

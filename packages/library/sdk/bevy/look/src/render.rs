@@ -834,7 +834,9 @@ pub(crate) fn install_render_plugin(app: &mut App, manage_global_ambient: bool) 
         )
         .add_systems(
             bevy::app::PostUpdate,
-            sync_wet_materials.after(bevy::transform::TransformSystems::Propagate),
+            sync_wet_materials
+                .after(bevy::transform::TransformSystems::Propagate)
+                .before(bevy::asset::AssetEventSystems),
         )
         .add_observer(on_world_instance_ready)
         .add_observer(on_look_root_removed)

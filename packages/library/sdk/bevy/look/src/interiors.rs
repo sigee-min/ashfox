@@ -21,6 +21,7 @@ use bevy::{
     },
     image::Image,
     math::{Vec3, Vec4},
+    mesh::MeshTag,
     pbr::{ScreenSpaceAmbientOcclusion, ScreenSpaceAmbientOcclusionQualityLevel},
     platform::collections::HashMap,
     render::{
@@ -114,28 +115,48 @@ impl RoomLighting {
         [a.min(b), a.max(b)]
     }
 
+    /// Index a target once when its placed mesh or animation arrives.
+    pub fn source(&self, prop: Option<usize>, target: usize) -> Option<usize> {
+        self.lamps.iter().position(|l| {
+            l.members
+                .iter()
+                .any(|m| m.prop == prop && m.target == target)
+        })
+    }
+
+    /// The lamp and its controlled parts share the same switch and schedule.
+    pub fn powered(&self, source: usize, plan: &AshfoxLookPlan) -> bool {
+        let l = &self.lamps[source];
+        l.radius > 0.
+            && l.intensity > 0.
+            && plan.emissive.candela(l.when) > 0.
+            && self.rooms.iter().any(|room| {
+                l.room.as_ref() == Some(&room.id)
+                    && !room.emitters.iter().any(|e| e.id == l.id && !e.default_on)
+            })
+    }
+
     fn lamps<'a>(
         &'a self,
         room: &'a StructureRoomRecord,
         plan: &'a AshfoxLookPlan,
         at: &'a GlobalTransform,
     ) -> impl Iterator<Item = (Vec3, Vec3, &'a RegionalLight)> {
-        self.lamps.iter().filter_map(move |l| {
-            if l.room.as_ref() != Some(&room.id)
-                || room.emitters.iter().any(|e| e.id == l.id && !e.default_on)
-                || l.radius <= 0.
-                || l.intensity <= 0.
-            {
-                return None;
-            }
-            let rgb = srgb_bytes_to_linear(parse_hex_srgb(&l.color, "light.color").ok()?);
-            let level = plan.emissive.candela(l.when);
-            let power = Vec3::from_array(rgb) * (level * l.intensity);
-            let point = at.transform_point(
-                (self.pivot + Vec3::from_array(l.position.map(|x| x as f32))) * self.scale,
-            );
-            (level > 0.).then_some((point, power, l))
-        })
+        self.lamps
+            .iter()
+            .enumerate()
+            .filter_map(move |(source, l)| {
+                if l.room.as_ref() != Some(&room.id) || !self.powered(source, plan) {
+                    return None;
+                }
+                let rgb = srgb_bytes_to_linear(parse_hex_srgb(&l.color, "light.color").ok()?);
+                let level = plan.emissive.candela(l.when);
+                let power = Vec3::from_array(rgb) * (level * l.intensity);
+                let point = at.transform_point(
+                    (self.pivot + Vec3::from_array(l.position.map(|x| x as f32))) * self.scale,
+                );
+                Some((point, power, l))
+            })
     }
 
     /// Incident radiance at the mouth of a connecting door or stair. Only the
@@ -349,10 +370,20 @@ fn sky(plan: &AshfoxLookPlan) -> Vec3 {
         * (plan.sky.hemi_intensity / (PI * BASE_EXPOSURE_LINEAR_SCALE))
 }
 
+/// Primitive-local target indices in UV1 address this placement's lamp states.
+#[derive(Component)]
+pub struct FixtureSurface {
+    /// Placed owner of the room lights.
+    pub building: Entity,
+    /// Lamp slots in the order used by this primitive.
+    pub sources: Vec<Option<usize>>,
+}
+
 #[derive(Default)]
 struct Field {
     revision: u64,
     placements: usize,
+    end: usize,
     rows: Vec<Vec4>,
     image: Option<Handle<Image>>,
 }
@@ -390,7 +421,7 @@ impl Field {
 
     fn meter(&self, eye: Vec3) -> Option<f32> {
         let mut row = self.rows.first()?.w as usize;
-        while row < self.rows.len() {
+        while row < self.end {
             let min = self.rows[row];
             if eye.cmpge(min.truncate()).all() && eye.cmplt(self.rows[row + 1].truncate()).all() {
                 return Some(self.rows[row + 3].w);
@@ -430,6 +461,8 @@ pub(crate) struct RoomBindings<'w, 's> {
         ),
     >,
     materials: ResMut<'w, Assets<StandardMaterial>>,
+    surfaces: Query<'w, 's, (Entity, &'static FixtureSurface, Option<&'static MeshTag>)>,
+    added: Query<'w, 's, (), bevy::ecs::query::Added<FixtureSurface>>,
     fields: Local<'s, HashMap<AssetKey, Field>>,
     placements: Query<'w, 's, (Ref<'static, RoomLighting>, Ref<'static, GlobalTransform>)>,
     images: ResMut<'w, Assets<Image>>,
@@ -440,7 +473,7 @@ pub(crate) struct RoomBindings<'w, 's> {
 impl RoomBindings<'_, '_> {
     pub(crate) fn binding(&self, key: &AssetKey) -> (u32, Option<Handle<Image>>) {
         let field = &self.fields[key];
-        (field.rows.len() as u32, field.image.clone())
+        (field.end as u32, field.image.clone())
     }
 
     pub(crate) fn sync(&mut self, registry: &AshfoxLookRegistry, time: Option<&Time>) {
@@ -468,7 +501,8 @@ impl RoomBindings<'_, '_> {
                 .iter()
                 .filter(|(r, _)| r.furnished && r.key == plan.source_key);
             let count = placed.clone().count();
-            if field.revision != plan.revision
+            if !self.added.is_empty()
+                || field.revision != plan.revision
                 || field.placements != count
                 || placed
                     .clone()
@@ -496,6 +530,39 @@ impl RoomBindings<'_, '_> {
                         Vec3::ZERO,
                     );
                     field.rows[index + 1] = room.max.extend(field.rows.len() as f32);
+                }
+                // Append the per-instance emission mask after the receiver records.
+                // Zero leaves ordinary emission alone, negative is off, positive is on.
+                field.end = field.rows.len();
+                for (entity, surface, tag) in &self.surfaces {
+                    let Ok((owner, _)) = self.placements.get(surface.building) else {
+                        continue;
+                    };
+                    if owner.key != plan.source_key {
+                        continue;
+                    }
+                    let offset = if owner.furnished {
+                        let first = field.rows.len() as u32;
+                        for slots in surface.sources.chunks(4) {
+                            let mut row = Vec4::ZERO;
+                            for (i, slot) in slots.iter().enumerate() {
+                                if let Some(source) = slot {
+                                    row[i] = if owner.powered(*source, plan) {
+                                        1.
+                                    } else {
+                                        -1.
+                                    };
+                                }
+                            }
+                            field.rows.push(row);
+                        }
+                        first
+                    } else {
+                        0
+                    };
+                    if tag.is_none_or(|t| t.value != offset) {
+                        self.commands.entity(entity).insert(MeshTag::new(offset));
+                    }
                 }
                 field.revision = plan.revision;
                 field.placements = count;
