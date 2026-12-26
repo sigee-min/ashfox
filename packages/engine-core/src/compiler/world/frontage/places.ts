@@ -406,7 +406,8 @@ const frontsOf = (
   const place = (house: House, from: Cell2): void => {
     for (const dir of CARDINALS) {
       const at = standingAt(from, dir, startOf(street, dir, house), house);
-      if (!free(claims, house, at, dir) || shared(at)) continue;
+      if (marked[gridIndex(grid, at.minX, at.minZ)] || !free(claims, house, at, dir) || shared(at))
+        continue;
       for (let z = at.minZ; z <= at.maxZ; z += 1)
         marked.fill(1, gridIndex(grid, at.minX, z), gridIndex(grid, at.maxX, z) + 1);
       found.push(from);
