@@ -17,14 +17,14 @@
   "guides/precision-modeling.md": "bdaa1cf391c43a73632132feedf24c861cbade732fdd2abf7282055c75290bdf",
   "guides/repository-layout.md": "4822bb237358f37a9a7ce8fc3d4d4e83383566a2a2c0f13ca8d6a6fac2276f83",
   "guides/save-and-export.md": "778fd2130e00260444fa23c40593597c6227ae38ac6f1c1169ec3ff06a3e9786",
-  "guides/sdk.md": "0f1b4cc3df80c48fcfa70b9dda6f0792c1fea41b1fc2521f81f98c6234400d78",
+  "guides/sdk.md": "90f51a8c667c2149ef4761c31d05f91478517f8de98aef8fc77e922ed97c8bdb",
   "guides/sounds.md": "9a947d18aa7d8524c9956f4c3a98ea2081a555ed88aee94c824ea3523ff06067",
-  "guides/sprites.md": "5a646b23914119563da8a54e0ffc51def7381028dd25d65b08bdfe226806e17a",
+  "guides/sprites.md": "e0e5ad9f19dea11e5ef335b0bcdd21b800042425364f68305a11459976dc72d5",
   "guides/troubleshooting.md": "74aef2ca3fe700dfcaaaa4f1655fde0699deee5b74f9f1549b2566d7814d4b06",
   "guides/vfx.md": "9889ff6982f80fe760e324f31876c73110c35f6cf6dfe4e9504939fdd491c04d",
   "guides/web-game.md": "226844208907dd4f273b6ef09efe5906b19076a6acf8216034089f0cc08d032e",
   "guides/workspace.md": "136a4a9c8d2794e7098ff8bfbc6a3d7f60e2731f2aba5169bdce88c7e4c402b5",
-  "language/README.md": "0438238c3ff298902f237c72fa84198fdd6c7c8fa22628c35b0131190d7ebbde",
+  "language/README.md": "68d9521ea1ea98d31e57f8b0bd99d76a1ff59b046ce3383d0c9fb89c4947b66a",
   "language/components.md": "eeb6bf18ee294c914c457df479f28259c4a60402dd29f9f74106b2c667035653",
   "language/hooks.md": "0117a5132d062df891583f0d592476bd05371dbeb06a0397cba9bf993db13b28",
   "language/model.md": "271b11b644bd4e9730952149e505140be6c3b267aa98d67aaa8861f7042449fb",
@@ -34,5 +34,5 @@
   "language/textures.md": "9a988070c42174bfbf9aed866ecc796199206a1bd2d327e8dca0cdf03885e167",
   "language/values.md": "e061e20ff4cef5f092ba82237b66de8f50c1c4782ff99c740e7eb57b6bcb8b06",
   "language/vfx.md": "4fa768ef7e1b4d08a99eae2a4ff58fe64f8bf37a116b019ae2a4cc35b16c5771",
-  "language/worlds.md": "fa06d48dabebbf1b14ed8631de4954aeab4704e40424e328b8663d107885916a"
+  "language/worlds.md": "ef821e8dd2650fec773fd4377de44e390924d487c1fd7ce7bec5ee66be5c5f7d"
 }
