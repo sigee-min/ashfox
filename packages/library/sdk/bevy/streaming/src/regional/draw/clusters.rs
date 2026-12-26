@@ -6,7 +6,7 @@ use super::{
     pool::Changes,
     spawn::{Origin, place},
 };
-use ashfox_bevy_foundation::FloatingOriginRoot;
+use ashfox_bevy_foundation::{FloatingOriginRoot, GridCell, normalize_cell_local};
 use ashfox_bevy_look::{
     layers::AshfoxLayerArrays,
     wet_material::{AshfoxLayerParams, AshfoxWetExtension, AshfoxWetMaterial},
@@ -308,7 +308,11 @@ impl Clusters {
         origin: DVec3,
     ) -> Span {
         let found = blocks.iter().enumerate().find_map(|(i, b)| {
-            if b.material != *material || b.shadow != shadow || b.moving != moving {
+            if b.material != *material
+                || b.shadow != shadow
+                || b.moving != moving
+                || (!moving && b.origin != origin)
+            {
                 return None;
             }
             let j = b.free.iter().position(|r| r.len() >= n)?;
@@ -342,6 +346,11 @@ impl Clusters {
         assets: &mut ClusterAssets,
         trees: Option<&AshfoxLayerArrays>,
     ) -> Option<TileRows> {
+        // Every static row is local to a floating-origin cell, including after
+        // reuse. A distant placement must not inherit an old page's precision.
+        let size = assets.origin.config().cell_size_m;
+        let (cell, _) = normalize_cell_local(GridCell::default(), origin, size).ok()?;
+        let cell_origin = cell.0.as_dvec3() * size;
         let mut groups = Groups::default();
         tile.wanted.retain_mut(|(at, place, id)| {
             let Some(shape) = self.shapes.get(at) else {
@@ -401,7 +410,7 @@ impl Clusters {
                     shadow,
                     driver.is_some(),
                     block.len() + 1,
-                    origin,
+                    cell_origin,
                 );
                 let page = &mut self.blocks[span.block];
                 let delta = if driver.is_some() {
