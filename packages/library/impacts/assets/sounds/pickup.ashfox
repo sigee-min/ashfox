@@ -1,0 +1,11 @@
+ashfox 1
+sound pickup {
+  import "std/sound/rpg/pickup" as pickup;
+  profile = foley;
+  seed = 77;
+  duration = 390ms;
+  space { preset = dry_close; mix = 4%; }
+  seq play = pickup.item_pickup;
+  variants { a = 11; b = 23; c = 37; d = 47; }
+  master { target = -19lufs; peak = -1.5db; limit = true; }
+}

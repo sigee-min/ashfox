@@ -29,9 +29,8 @@ module cloth {
   }
 
   export seq weapon_swap {
-    start = 0ms;
-    step rustle { voice = fabric_rustle; at = 0ms; duration = 300ms; vary_gain = 92%..108%; }
-    step strap { voice = leather_snap; at = 180ms; duration = 140ms; vary_gain = 92%..108%; }
+    step buckle { voice = leather_snap; at = 0ms; duration = 145ms; gain = 0.92; pitch = 660cents; vary_pitch = -85cents..85cents; vary_gain = 90%..110%; }
+    step sling { voice = fabric_rustle; at = 13ms; duration = 290ms; gain = 0.42; vary_timing = -6ms..0ms; vary_gain = 90%..110%; }
   }
 
   export seq bow_draw {

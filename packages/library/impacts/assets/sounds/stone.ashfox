@@ -1,0 +1,11 @@
+ashfox 1
+sound stone {
+  import "std/sound/surface/stone" as kit;
+  profile = foley;
+  seed = 77;
+  duration = 370ms;
+  space { preset = dry_close; mix = 4%; }
+  seq play = kit.stone_response;
+  variants { a = 11; b = 23; c = 37; d = 47; }
+  master { target = -19lufs; peak = -1.5db; limit = true; }
+}

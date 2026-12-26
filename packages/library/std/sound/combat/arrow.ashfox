@@ -1,0 +1,10 @@
+ashfox 1
+module arrow {
+  import "std/sound/combat/hit" as hit;
+  import "std/sound/foley/door" as door;
+
+  export seq arrow_contact {
+    step point { voice = hit.impact_transient; at = 0ms; duration = 80ms; gain = 1; vary_pitch = -85cents..85cents; vary_gain = 90%..110%; }
+    step shaft { voice = door.timber_knock; at = 6ms; duration = 210ms; gain = 0.63; pitch = 920cents; vary_timing = -4ms..0ms; vary_pitch = -85cents..85cents; vary_gain = 90%..110%; }
+  }
+}

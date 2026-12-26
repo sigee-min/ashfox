@@ -1,0 +1,11 @@
+ashfox 1
+sound wood {
+  import "std/sound/surface/wood" as kit;
+  profile = dull_impact;
+  seed = 77;
+  duration = 390ms;
+  space { preset = dry_close; mix = 4%; }
+  seq play = kit.wood_response;
+  variants { a = 11; b = 23; c = 37; d = 47; }
+  master { target = -19lufs; peak = -1.5db; limit = true; }
+}

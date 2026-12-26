@@ -1,0 +1,12 @@
+ashfox 1
+module wood {
+  import "std/sound/combat/resonance" as bed;
+  import "std/sound/combat/blunt" as blunt;
+  import "std/sound/foley/door" as door;
+
+  export seq wood_response {
+    step board { voice = bed.board; at = 0ms; duration = 270ms; gain = 1; vary_pitch = -85cents..85cents; vary_gain = 90%..110%; }
+    step split { voice = blunt.oak_crush; at = 7ms; duration = 115ms; gain = 0.26; vary_timing = -4ms..0ms; vary_pitch = -85cents..85cents; vary_gain = 90%..110%; }
+    step rebound { voice = door.timber_knock; at = 66ms; duration = 188ms; gain = 0.46; pitch = 480cents; vary_timing = -24ms..0ms; vary_pitch = -85cents..85cents; vary_gain = 90%..110%; }
+  }
+}

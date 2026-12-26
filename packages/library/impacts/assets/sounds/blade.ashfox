@@ -1,0 +1,11 @@
+ashfox 1
+sound blade {
+  import "std/sound/combat/blade" as blade;
+  profile = impact;
+  seed = 77;
+  duration = 350ms;
+  space { preset = dry_close; mix = 4%; }
+  seq play = blade.blade_contact;
+  variants { a = 11; b = 23; c = 37; d = 47; }
+  master { target = -19lufs; peak = -1.5db; limit = true; }
+}

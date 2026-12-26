@@ -1,0 +1,52 @@
+ashfox 1
+module hits {
+  import "std/sound/combat/responses" as kit;
+  // Two independent variant bags. A transition plays both pairs.
+  budget { impact = 4; foley = 4; }
+  impact blade { surface = stone; speeds_mps = [(0..1, kit.still, kit.blade_stone_l), (1..4, kit.blade_stone_l, kit.blade_stone_m), (4..9, kit.blade_stone_m, kit.blade_stone_h)]; }
+  impact blade { surface = wood; speeds_mps = [(0..1, kit.still, kit.blade_wood_l), (1..4, kit.blade_wood_l, kit.blade_wood_m), (4..9, kit.blade_wood_m, kit.blade_wood_h)]; }
+  impact blade { surface = plate; speeds_mps = [(0..1, kit.still, kit.blade_plate_l), (1..4, kit.blade_plate_l, kit.blade_plate_m), (4..9, kit.blade_plate_m, kit.blade_plate_h)]; }
+  impact blade { surface = leather; speeds_mps = [(0..1, kit.still, kit.blade_leather_l), (1..4, kit.blade_leather_l, kit.blade_leather_m), (4..9, kit.blade_leather_m, kit.blade_leather_h)]; }
+  impact blade { surface = flesh; speeds_mps = [(0..1, kit.still, kit.blade_flesh_l), (1..4, kit.blade_flesh_l, kit.blade_flesh_m), (4..9, kit.blade_flesh_m, kit.blade_flesh_h)]; }
+  impact blade { surface = earth; speeds_mps = [(0..1, kit.still, kit.blade_earth_l), (1..4, kit.blade_earth_l, kit.blade_earth_m), (4..9, kit.blade_earth_m, kit.blade_earth_h)]; }
+  impact blunt { surface = stone; speeds_mps = [(0..1, kit.still, kit.blunt_stone_l), (1..4, kit.blunt_stone_l, kit.blunt_stone_m), (4..9, kit.blunt_stone_m, kit.blunt_stone_h)]; }
+  impact blunt { surface = wood; speeds_mps = [(0..1, kit.still, kit.blunt_wood_l), (1..4, kit.blunt_wood_l, kit.blunt_wood_m), (4..9, kit.blunt_wood_m, kit.blunt_wood_h)]; }
+  impact blunt { surface = plate; speeds_mps = [(0..1, kit.still, kit.blunt_plate_l), (1..4, kit.blunt_plate_l, kit.blunt_plate_m), (4..9, kit.blunt_plate_m, kit.blunt_plate_h)]; }
+  impact blunt { surface = leather; speeds_mps = [(0..1, kit.still, kit.blunt_leather_l), (1..4, kit.blunt_leather_l, kit.blunt_leather_m), (4..9, kit.blunt_leather_m, kit.blunt_leather_h)]; }
+  impact blunt { surface = flesh; speeds_mps = [(0..1, kit.still, kit.blunt_flesh_l), (1..4, kit.blunt_flesh_l, kit.blunt_flesh_m), (4..9, kit.blunt_flesh_m, kit.blunt_flesh_h)]; }
+  impact blunt { surface = earth; speeds_mps = [(0..1, kit.still, kit.blunt_earth_l), (1..4, kit.blunt_earth_l, kit.blunt_earth_m), (4..9, kit.blunt_earth_m, kit.blunt_earth_h)]; }
+  impact arrow { surface = stone; speeds_mps = [(0..5, kit.still, kit.arrow_stone_l), (5..20, kit.arrow_stone_l, kit.arrow_stone_m), (20..45, kit.arrow_stone_m, kit.arrow_stone_h)]; }
+  impact arrow { surface = wood; speeds_mps = [(0..5, kit.still, kit.arrow_wood_l), (5..20, kit.arrow_wood_l, kit.arrow_wood_m), (20..45, kit.arrow_wood_m, kit.arrow_wood_h)]; }
+  impact arrow { surface = plate; speeds_mps = [(0..5, kit.still, kit.arrow_plate_l), (5..20, kit.arrow_plate_l, kit.arrow_plate_m), (20..45, kit.arrow_plate_m, kit.arrow_plate_h)]; }
+  impact arrow { surface = leather; speeds_mps = [(0..5, kit.still, kit.arrow_leather_l), (5..20, kit.arrow_leather_l, kit.arrow_leather_m), (20..45, kit.arrow_leather_m, kit.arrow_leather_h)]; }
+  impact arrow { surface = flesh; speeds_mps = [(0..5, kit.still, kit.arrow_flesh_l), (5..20, kit.arrow_flesh_l, kit.arrow_flesh_m), (20..45, kit.arrow_flesh_m, kit.arrow_flesh_h)]; }
+  impact arrow { surface = earth; speeds_mps = [(0..5, kit.still, kit.arrow_earth_l), (5..20, kit.arrow_earth_l, kit.arrow_earth_m), (20..45, kit.arrow_earth_m, kit.arrow_earth_h)]; }
+  impact fist { surface = stone; speeds_mps = [(0..1, kit.still, kit.fist_stone_l), (1..4, kit.fist_stone_l, kit.fist_stone_m), (4..9, kit.fist_stone_m, kit.fist_stone_h)]; }
+  impact fist { surface = wood; speeds_mps = [(0..1, kit.still, kit.fist_wood_l), (1..4, kit.fist_wood_l, kit.fist_wood_m), (4..9, kit.fist_wood_m, kit.fist_wood_h)]; }
+  impact fist { surface = plate; speeds_mps = [(0..1, kit.still, kit.fist_plate_l), (1..4, kit.fist_plate_l, kit.fist_plate_m), (4..9, kit.fist_plate_m, kit.fist_plate_h)]; }
+  impact fist { surface = leather; speeds_mps = [(0..1, kit.still, kit.fist_leather_l), (1..4, kit.fist_leather_l, kit.fist_leather_m), (4..9, kit.fist_leather_m, kit.fist_leather_h)]; }
+  impact fist { surface = flesh; speeds_mps = [(0..1, kit.still, kit.fist_flesh_l), (1..4, kit.fist_flesh_l, kit.fist_flesh_m), (4..9, kit.fist_flesh_m, kit.fist_flesh_h)]; }
+  impact fist { surface = earth; speeds_mps = [(0..1, kit.still, kit.fist_earth_l), (1..4, kit.fist_earth_l, kit.fist_earth_m), (4..9, kit.fist_earth_m, kit.fist_earth_h)]; }
+  impact shield { surface = stone; speeds_mps = [(0..1, kit.still, kit.shield_stone_l), (1..4, kit.shield_stone_l, kit.shield_stone_m), (4..9, kit.shield_stone_m, kit.shield_stone_h)]; }
+  impact shield { surface = wood; speeds_mps = [(0..1, kit.still, kit.shield_wood_l), (1..4, kit.shield_wood_l, kit.shield_wood_m), (4..9, kit.shield_wood_m, kit.shield_wood_h)]; }
+  impact shield { surface = plate; speeds_mps = [(0..1, kit.still, kit.shield_plate_l), (1..4, kit.shield_plate_l, kit.shield_plate_m), (4..9, kit.shield_plate_m, kit.shield_plate_h)]; }
+  impact shield { surface = leather; speeds_mps = [(0..1, kit.still, kit.shield_leather_l), (1..4, kit.shield_leather_l, kit.shield_leather_m), (4..9, kit.shield_leather_m, kit.shield_leather_h)]; }
+  impact shield { surface = flesh; speeds_mps = [(0..1, kit.still, kit.shield_flesh_l), (1..4, kit.shield_flesh_l, kit.shield_flesh_m), (4..9, kit.shield_flesh_m, kit.shield_flesh_h)]; }
+  impact shield { surface = earth; speeds_mps = [(0..1, kit.still, kit.shield_earth_l), (1..4, kit.shield_earth_l, kit.shield_earth_m), (4..9, kit.shield_earth_m, kit.shield_earth_h)]; }
+  impact footstep { surface = stone; speeds_mps = [(0..1, kit.still, kit.footstep_stone_l), (1..2, kit.footstep_stone_l, kit.footstep_stone_m), (2..4, kit.footstep_stone_m, kit.footstep_stone_h)]; }
+  impact footstep { surface = wood; speeds_mps = [(0..1, kit.still, kit.footstep_wood_l), (1..2, kit.footstep_wood_l, kit.footstep_wood_m), (2..4, kit.footstep_wood_m, kit.footstep_wood_h)]; }
+  impact footstep { surface = plate; speeds_mps = [(0..1, kit.still, kit.footstep_plate_l), (1..2, kit.footstep_plate_l, kit.footstep_plate_m), (2..4, kit.footstep_plate_m, kit.footstep_plate_h)]; }
+  impact footstep { surface = leather; speeds_mps = [(0..1, kit.still, kit.footstep_leather_l), (1..2, kit.footstep_leather_l, kit.footstep_leather_m), (2..4, kit.footstep_leather_m, kit.footstep_leather_h)]; }
+  impact footstep { surface = flesh; speeds_mps = [(0..1, kit.still, kit.footstep_flesh_l), (1..2, kit.footstep_flesh_l, kit.footstep_flesh_m), (2..4, kit.footstep_flesh_m, kit.footstep_flesh_h)]; }
+  impact footstep { surface = earth; speeds_mps = [(0..1, kit.still, kit.footstep_earth_l), (1..2, kit.footstep_earth_l, kit.footstep_earth_m), (2..4, kit.footstep_earth_m, kit.footstep_earth_h)]; }
+  impact fall { surface = stone; speeds_mps = [(0..1, kit.still, kit.fall_stone_l), (1..4, kit.fall_stone_l, kit.fall_stone_m), (4..9, kit.fall_stone_m, kit.fall_stone_h)]; }
+  impact fall { surface = wood; speeds_mps = [(0..1, kit.still, kit.fall_wood_l), (1..4, kit.fall_wood_l, kit.fall_wood_m), (4..9, kit.fall_wood_m, kit.fall_wood_h)]; }
+  impact fall { surface = plate; speeds_mps = [(0..1, kit.still, kit.fall_plate_l), (1..4, kit.fall_plate_l, kit.fall_plate_m), (4..9, kit.fall_plate_m, kit.fall_plate_h)]; }
+  impact fall { surface = leather; speeds_mps = [(0..1, kit.still, kit.fall_leather_l), (1..4, kit.fall_leather_l, kit.fall_leather_m), (4..9, kit.fall_leather_m, kit.fall_leather_h)]; }
+  impact fall { surface = flesh; speeds_mps = [(0..1, kit.still, kit.fall_flesh_l), (1..4, kit.fall_flesh_l, kit.fall_flesh_m), (4..9, kit.fall_flesh_m, kit.fall_flesh_h)]; }
+  impact fall { surface = earth; speeds_mps = [(0..1, kit.still, kit.fall_earth_l), (1..4, kit.fall_earth_l, kit.fall_earth_m), (4..9, kit.fall_earth_m, kit.fall_earth_h)]; }
+  impact equipment { surface = leather; speeds_mps = [(0..1, kit.still, kit.equipment_leather_l), (1..2, kit.equipment_leather_l, kit.equipment_leather_m), (2..4, kit.equipment_leather_m, kit.equipment_leather_h)]; }
+  impact equipment { surface = plate; speeds_mps = [(0..1, kit.still, kit.equipment_plate_l), (1..2, kit.equipment_plate_l, kit.equipment_plate_m), (2..4, kit.equipment_plate_m, kit.equipment_plate_h)]; }
+  impact pickup { surface = leather; speeds_mps = [(0..1, kit.still, kit.pickup_leather_l), (1..2, kit.pickup_leather_l, kit.pickup_leather_m), (2..4, kit.pickup_leather_m, kit.pickup_leather_h)]; }
+  impact pickup { surface = plate; speeds_mps = [(0..1, kit.still, kit.pickup_plate_l), (1..2, kit.pickup_plate_l, kit.pickup_plate_m), (2..4, kit.pickup_plate_m, kit.pickup_plate_h)]; }
+}

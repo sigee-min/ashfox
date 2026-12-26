@@ -1,0 +1,11 @@
+ashfox 1
+sound plate {
+  import "std/sound/surface/plate" as kit;
+  profile = foley;
+  seed = 77;
+  duration = 680ms;
+  space { preset = dry_close; mix = 4%; }
+  seq play = kit.plate_response;
+  variants { a = 11; b = 23; c = 37; d = 47; }
+  master { target = -19lufs; peak = -1.5db; limit = true; }
+}

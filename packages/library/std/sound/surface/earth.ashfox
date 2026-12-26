@@ -1,0 +1,11 @@
+ashfox 1
+module earth {
+  import "std/sound/combat/resonance" as bed;
+  import "std/sound/foley/footstep" as foot;
+
+  export seq earth_response {
+    step soil { voice = bed.soil; at = 0ms; duration = 250ms; gain = 0.63; vary_pitch = -85cents..85cents; vary_gain = 90%..110%; }
+    step stones { voice = foot.grit_scuff; at = 13ms; duration = 125ms; gain = 0.78; pitch = -1150cents; vary_timing = -8ms..0ms; vary_pitch = -85cents..85cents; vary_gain = 90%..110%; }
+    step spill { voice = bed.spill; at = 36ms; duration = 318ms; gain = 1.1; vary_timing = -24ms..0ms; vary_pitch = -85cents..85cents; vary_gain = 90%..110%; }
+  }
+}

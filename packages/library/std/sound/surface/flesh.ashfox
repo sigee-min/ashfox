@@ -1,0 +1,11 @@
+ashfox 1
+module flesh {
+  import "std/sound/combat/resonance" as bed;
+  import "std/sound/combat/hit" as hit;
+
+  export seq flesh_response {
+    step mass { voice = bed.mass; at = 0ms; duration = 235ms; gain = 1; vary_pitch = -85cents..85cents; vary_gain = 90%..110%; }
+    step tear { voice = hit.impact_transient; at = 9ms; duration = 103ms; gain = 0.17; pitch = -960cents; vary_timing = -6ms..0ms; vary_pitch = -85cents..85cents; vary_gain = 90%..110%; }
+    step settle { voice = hit.flesh_impact; at = 49ms; duration = 216ms; gain = 0.48; pitch = -250cents; vary_timing = -24ms..0ms; vary_pitch = -85cents..85cents; vary_gain = 90%..110%; }
+  }
+}

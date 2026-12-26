@@ -1,0 +1,11 @@
+ashfox 1
+sound flesh {
+  import "std/sound/surface/flesh" as kit;
+  profile = dull_impact;
+  seed = 77;
+  duration = 360ms;
+  space { preset = dry_close; mix = 4%; }
+  seq play = kit.flesh_response;
+  variants { a = 11; b = 23; c = 37; d = 47; }
+  master { target = -19lufs; peak = -1.5db; limit = true; }
+}

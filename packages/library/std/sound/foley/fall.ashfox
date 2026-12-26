@@ -1,0 +1,12 @@
+ashfox 1
+module fall {
+  import "std/sound/combat/blunt" as blunt;
+  import "std/sound/combat/hit" as hit;
+  import "std/sound/foley/cloth" as cloth;
+
+  export seq fall_response {
+    step hip { voice = blunt.body_thump; at = 0ms; duration = 365ms; gain = 1; vary_pitch = -85cents..85cents; vary_gain = 90%..110%; }
+    step shoulder { voice = hit.flesh_impact; at = 96ms; duration = 270ms; gain = 0.66; vary_timing = -24ms..0ms; vary_pitch = -85cents..85cents; vary_gain = 90%..110%; }
+    step slide { voice = cloth.fabric_rustle; at = 123ms; duration = 350ms; gain = 0.4; vary_timing = -24ms..0ms; vary_gain = 90%..110%; }
+  }
+}

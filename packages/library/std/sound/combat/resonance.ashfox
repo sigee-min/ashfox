@@ -1,0 +1,71 @@
+ashfox 1
+module resonance {
+  // Early reflections at 12 kHz, kept mono so the weight survives fold-down.
+  export voice slab : material {
+    material = stone; pitch = 290hz; damping = 0.41; hardness = 0.95;
+    stereo_spread = 0.38; highpass = 48hz;
+    body {
+      rate = 12000hz; left = [1, 0.3, -0.42, -0.24, 0.09, 0.32, 0.18, -0.11, -0.16, 0.04];
+      wet = 0.48; attack = 0.38; sustain = -0.12;
+    }
+    gain { env = ad; attack = 0ms; peak = 0.84; curve = exp; }
+  }
+
+  export voice board : material {
+    material = wood; pitch = 143hz; damping = 0.54; hardness = 0.74;
+    stereo_spread = 0.38; highpass = 48hz;
+    body {
+      rate = 12000hz; left = [1, 0.82, 0.48, 0.15, -0.22, -0.37, -0.26, -0.1, 0.12, 0.14];
+      wet = 0.48; attack = 0.38; sustain = -0.12;
+    }
+    gain { env = ad; attack = 0ms; peak = 0.84; curve = exp; }
+  }
+
+  export voice shell : material {
+    material = iron; pitch = 398hz; damping = 0.18; hardness = 0.98;
+    stereo_spread = 0.38; highpass = 48hz;
+    body {
+      rate = 12000hz; left = [1, -0.24, -0.43, 0.67, 0.37, -0.32, 0.21, 0.29, -0.14, 0.11];
+      wet = 0.48; attack = 0.38; sustain = -0.12;
+    }
+    gain { env = ad; attack = 0ms; peak = 0.84; curve = exp; }
+  }
+
+  export voice hide : material {
+    material = leather; pitch = 205hz; damping = 0.62; hardness = 0.58;
+    stereo_spread = 0.38; highpass = 48hz;
+    body {
+      rate = 12000hz; left = [1, 0.91, 0.37, 0.02, -0.16, -0.14, 0.06];
+      wet = 0.48; attack = 0.38; sustain = -0.12;
+    }
+    gain { env = ad; attack = 0ms; peak = 0.84; curve = exp; }
+  }
+
+  export voice mass : material {
+    material = leather; pitch = 103hz; damping = 0.81; hardness = 0.38;
+    stereo_spread = 0.38; highpass = 48hz;
+    body {
+      rate = 12000hz; left = [1, 0.98, 0.84, 0.64, 0.5, 0.38, 0.2, 0.08];
+      wet = 0.48; attack = 0.38; sustain = -0.12;
+    }
+    gain { env = ad; attack = 0ms; peak = 0.84; curve = exp; }
+  }
+
+  export voice soil : material {
+    material = stone; pitch = 82hz; damping = 0.76; hardness = 0.41;
+    stereo_spread = 0.38; highpass = 48hz;
+    body {
+      rate = 12000hz; left = [1, 0.73, 0.62, 0.51, 0.31, 0.15, 0.14, 0.07];
+      wet = 0.48; attack = 0.38; sustain = -0.12;
+    }
+    gain { env = ad; attack = 0ms; peak = 0.84; curve = exp; }
+  }
+
+  export voice spill : particles {
+    texture = gravel; density = 560; impulse_ms = 2ms;
+    pitch = log(0: 1150hz -> 1: 420hz);
+    spread = 0.74; burstiness = 0.68; stereo_width = 0.63;
+    duck { by = soil; amount = 0.64; release_ms = 58ms; }
+    gain { env = ad; attack = 6ms; peak = 0.78; curve = exp; }
+  }
+}
