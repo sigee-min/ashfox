@@ -1119,6 +1119,11 @@ fn read_header(line: &str) -> Result<RegionalHeader, RegionalError> {
 
 fn read_tile(value: serde_json::Value) -> Result<RegionalTileRecord, RegionalError> {
     let tile: RegionalTileRecord = serde_json::from_value(value)?;
+    check_tile(&tile)?;
+    Ok(tile)
+}
+
+fn check_tile(tile: &RegionalTileRecord) -> Result<(), RegionalError> {
     let error = tile.way_edge_error_blocks;
     if error < -1
         || i64::from(error) > 1_i64 << tile.level.min(31)
@@ -1133,7 +1138,24 @@ fn read_tile(value: serde_json::Value) -> Result<RegionalTileRecord, RegionalErr
             return fail(format!("{}.{name} runs past its pack", tile.key()));
         }
     }
-    Ok(tile)
+    Ok(())
+}
+
+fn check_children<'a>(
+    tile: &RegionalTileRecord,
+    get: impl Fn(TileKey) -> Option<&'a RegionalTileRecord>,
+) -> Result<(), RegionalError> {
+    let key = tile.key();
+    for child in key.children(tile.children) {
+        let Some(below) = get(child) else {
+            return fail(format!("misses {child} under {key}"));
+        };
+        let error = below.way_edge_error_blocks;
+        if tile.way_edge_error_blocks != -1 && (error == -1 || error > tile.way_edge_error_blocks) {
+            return fail(format!("lost way refinement under {key}"));
+        }
+    }
+    Ok(())
 }
 
 /// The whole index; a missing end record, root, child or a double tile is an error.
@@ -1156,17 +1178,7 @@ pub fn read_regional_index(text: &str) -> Result<RegionalIndex, RegionalError> {
         }
         let tile = read_tile(value)?;
         let key = tile.key();
-        if let Some(lost) = key.children(tile.children).find(|c| !tiles.contains_key(c)) {
-            return fail(format!("misses {lost} under {key}"));
-        }
-        if tile.way_edge_error_blocks != -1
-            && key.children(tile.children).any(|k| {
-                let child = tiles[&k].way_edge_error_blocks;
-                child == -1 || child > tile.way_edge_error_blocks
-            })
-        {
-            return fail(format!("lost way refinement under {key}"));
-        }
+        check_children(&tile, |k| tiles.get(&k))?;
         if tiles.insert(key, tile).is_some() {
             return fail(format!("holds tile {key} twice"));
         }
@@ -1184,4 +1196,305 @@ pub fn read_regional_index(text: &str) -> Result<RegionalIndex, RegionalError> {
         return fail(format!("misses root {lost}"));
     }
     Ok(RegionalIndex { header, tiles })
+}
+
+// Keep the halo in lockstep with the leaf cutter (REGIONAL_LEAF_PAD).
+const REGIONAL_LEAF_PAD: i64 = 16;
+
+/// The order in which packs store their sections, including optional ones.
+const REGIONAL_SECTION_ORDER: [&str; 8] = [
+    "mesh",
+    "height",
+    "nav",
+    "sub",
+    "placements",
+    "decoration",
+    "gi",
+    "ray",
+];
+
+impl TileKey {
+    /// World-scoped identity. Content and runtime epoch are deliberately separate.
+    pub fn chunk_key(self, world: &str) -> String {
+        format!("{world}/{self}")
+    }
+}
+
+/// Identity of one complete view in the current host epoch.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct RegionalRevision {
+    /// Stable host world name.
+    pub world: String,
+    /// Hex digest of the original index.
+    pub base_digest: String,
+    /// Advance on every reopen, even for the same digest.
+    pub generation: u64,
+    /// Ordinal within this epoch.
+    pub revision: u64,
+}
+
+/// A worker result. The planner supplies the expected record separately.
+pub struct RegionalCompletion {
+    /// Target revision.
+    pub ticket: RegionalRevision,
+    /// World-scoped chunk.
+    pub key: String,
+    /// Complete immutable pack after transfer.
+    pub bytes: Vec<u8>,
+}
+
+/// Both ranges must be invalidated together. A removal has only a before range.
+pub struct RegionalDirty {
+    /// World-scoped chunk.
+    pub key: String,
+    /// Ranges before the frame boundary.
+    pub before: BTreeMap<String, RegionalRange>,
+    /// Ranges after the frame boundary.
+    pub after: BTreeMap<String, RegionalRange>,
+}
+
+/// A bounded overlay on one verified generation. No second durable index.
+pub struct RegionalEdits {
+    base: RegionalIndex,
+    revision: RegionalRevision,
+    changes: HashMap<TileKey, (RegionalTileRecord, Vec<u8>)>,
+    tiles: usize,
+    bytes: usize,
+}
+
+fn verify_pack(
+    header: &RegionalHeader,
+    tile: &RegionalTileRecord,
+    bytes: &[u8],
+) -> Result<(), RegionalError> {
+    let check = |data: &[u8], hash: &str| {
+        crate::verify_regional_bytes(data, hash, &tile.pack.path)
+            .map_err(|e| RegionalError::Invalid(e.to_string()))
+    };
+    if tile.pack.bytes != bytes.len() as u64 {
+        return fail("wrong pack size");
+    }
+    check(bytes, &tile.pack.sha256)?;
+    let b = &header.bounds;
+    let inside = tile.level == 0
+        && (b.min_tx..b.max_tx).contains(&tile.x)
+        && (b.min_tz..b.max_tz).contains(&tile.z);
+    let mut end = 0;
+    let mut count = 0;
+    for name in REGIONAL_SECTION_ORDER {
+        let Some(range) = tile.sections.get(name) else {
+            if name == "mesh"
+                || inside && matches!(name, "height" | "nav" | "gi" | "ray")
+                || name == "placements" && tile.placements > 0
+            {
+                return fail("missing section");
+            }
+            continue;
+        };
+        if range.offset != end {
+            return fail("invalid section order");
+        }
+        end += range.length;
+        check(&bytes[range.offset as usize..end as usize], &range.sha256)?;
+        count += 1;
+    }
+    if count != tile.sections.len() || end != tile.pack.bytes {
+        return fail("invalid pack coverage");
+    }
+    Ok(())
+}
+
+impl RegionalEdits {
+    /// Open with hard limits on dependency count and payload bytes.
+    pub fn open(
+        world: &str,
+        generation: u64,
+        text: &str,
+        tiles: usize,
+        bytes: usize,
+    ) -> Result<Self, RegionalError> {
+        if world.is_empty() || generation > 9_007_199_254_740_991 {
+            return fail("invalid edit epoch");
+        }
+        let revision = RegionalRevision {
+            world: world.into(),
+            generation,
+            revision: 0,
+            base_digest: crate::sha256_hex(text.as_bytes()),
+        };
+        Ok(Self {
+            base: read_regional_index(text)?,
+            revision,
+            changes: HashMap::new(),
+            tiles,
+            bytes,
+        })
+    }
+
+    /// Current committed revision.
+    pub fn revision(&self) -> &RegionalRevision {
+        &self.revision
+    }
+
+    fn local(&self, key: &str) -> Option<TileKey> {
+        let mut parts = key
+            .strip_prefix(&self.revision.world)?
+            .strip_prefix('/')?
+            .split('/');
+        let tile = TileKey::new(
+            parts.next()?.parse().ok()?,
+            parts.next()?.parse().ok()?,
+            parts.next()?.parse().ok()?,
+        );
+        (tile.chunk_key(&self.revision.world) == key).then_some(tile)
+    }
+
+    /// Resolve current metadata without a world scan.
+    pub fn tile(&self, key: &str) -> Option<&RegionalTileRecord> {
+        let tile = self.local(key)?;
+        self.changes
+            .get(&tile)
+            .map(|e| &e.0)
+            .or_else(|| self.base.tiles.get(&tile))
+    }
+
+    /// A changed pack, or None to use the base generation.
+    pub fn payload(&self, key: &str) -> Option<&[u8]> {
+        Some(&self.changes.get(&self.local(key)?)?.1)
+    }
+
+    /// Union old and new columns including placement and vegetation owners and
+    /// any distant receivers. Include the full baked halo and every ancestor.
+    pub fn dependencies(&self, columns: &[[i32; 2]]) -> Result<Vec<String>, RegionalError> {
+        if columns.is_empty() || columns.len() > self.tiles {
+            return fail("invalid edit footprint");
+        }
+        let header = &self.base.header;
+        let at = |p: i32, d: i64| (i64::from(p) + d).div_euclid(i64::from(header.tile_blocks));
+        let mut keys = std::collections::BTreeSet::new();
+        for &[x, z] in columns {
+            let owner = TileKey::new(0, at(x, 0) as i32, at(z, 0) as i32);
+            if !self.base.tiles.contains_key(&owner) {
+                return fail("missing edit owner");
+            }
+            for i in at(x, -REGIONAL_LEAF_PAD)..=at(x, REGIONAL_LEAF_PAD) {
+                for j in at(z, -REGIONAL_LEAF_PAD)..=at(z, REGIONAL_LEAF_PAD) {
+                    let (Ok(tx), Ok(tz)) = (i32::try_from(i), i32::try_from(j)) else {
+                        continue;
+                    };
+                    let mut tile = TileKey::new(0, tx, tz);
+                    if !self.base.tiles.contains_key(&tile) {
+                        continue;
+                    }
+                    while keys.insert(tile.chunk_key(&self.revision.world)) {
+                        if keys.len() > self.tiles {
+                            return fail("too many dependencies");
+                        }
+                        if tile.level == header.root_level {
+                            break;
+                        }
+                        tile = tile.parent();
+                        if !self.base.tiles.contains_key(&tile) {
+                            return fail("missing edit parent");
+                        }
+                    }
+                }
+            }
+        }
+        Ok(keys.into_iter().collect())
+    }
+
+    /// At the frame boundary, take all completed packs or retain the prior view.
+    /// The trusted planner owns columns and records independently of worker results.
+    pub fn swap(
+        &mut self,
+        ticket: RegionalRevision,
+        columns: &[[i32; 2]],
+        records: Vec<RegionalTileRecord>,
+        completed: Vec<RegionalCompletion>,
+    ) -> Result<Vec<RegionalDirty>, RegionalError> {
+        let mut expected = self.revision.clone();
+        expected.revision += 1;
+        if ticket != expected || ticket.revision > 9_007_199_254_740_991 {
+            return fail("stale revision");
+        }
+        let keys = self.dependencies(columns)?;
+        if keys.len() != records.len() || keys.len() != completed.len() {
+            return fail("incomplete change");
+        }
+        let mut pending = HashMap::new();
+        let mut remaining = self.bytes;
+        for result in completed {
+            if result.ticket != ticket || result.bytes.len() > remaining {
+                return fail("unexpected or oversized completion");
+            }
+            remaining -= result.bytes.len();
+            pending.insert(result.key, result.bytes);
+        }
+        let mut next = HashMap::new();
+        for record in records {
+            let key = record.key();
+            let Some(old) = self.base.tiles.get(&key) else {
+                return fail("unknown chunk");
+            };
+            let Some(bytes) = pending.remove(&key.chunk_key(&ticket.world)) else {
+                return fail("missing completion");
+            };
+            if old.pack.path != record.pack.path
+                || old.children != record.children
+                || old.neighbours != record.neighbours
+            {
+                return fail("changed topology");
+            }
+            check_tile(&record)?;
+            verify_pack(&self.base.header, &record, &bytes)?;
+            next.insert(key, (record, bytes));
+        }
+        let mut dirty = Vec::new();
+        let mut held = self.changes.len();
+        let mut size = self
+            .changes
+            .iter()
+            .filter(|(k, _)| !next.contains_key(k))
+            .map(|(_, e)| e.1.len())
+            .sum::<usize>();
+        for key in keys {
+            let Some(before) = self.tile(&key) else {
+                return fail("missing tile");
+            };
+            let k = before.key();
+            let Some((after, bytes)) = next.get(&k) else {
+                return fail("missing dependency");
+            };
+            check_children(after, |child| {
+                next.get(&child)
+                    .or_else(|| self.changes.get(&child))
+                    .map(|e| &e.0)
+                    .or_else(|| self.base.tiles.get(&child))
+            })?;
+            held -= usize::from(self.changes.contains_key(&k));
+            if after != &self.base.tiles[&k] {
+                held += 1;
+                size = size.saturating_add(bytes.len());
+            }
+            dirty.push(RegionalDirty {
+                key,
+                before: before.sections.clone(),
+                after: after.sections.clone(),
+            });
+        }
+        if held > self.tiles || size > self.bytes {
+            return fail("too many retained chunks or bytes");
+        }
+        for (key, entry) in next {
+            if self.base.tiles[&key] == entry.0 {
+                self.changes.remove(&key);
+            } else {
+                self.changes.insert(key, entry);
+            }
+        }
+        self.revision = ticket;
+        Ok(dirty)
+    }
 }
