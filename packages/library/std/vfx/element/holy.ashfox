@@ -38,7 +38,7 @@ module holy {
     seed = seed;
     color = core;
     texture slash_streak { bristles = 38%; seed = seed; posterize = 4; }
-    dissolve directional_wipe { frames = 8; edge_glow = core; seed = seed; }
+    dissolve directional_wipe { edge_glow = core; seed = seed; }
     scale = 0.45 -> 1.18 ease_out -> 0;
     alpha = 0.4 -> 1.0 snap -> 0;
   }
@@ -52,7 +52,7 @@ module holy {
     color = mid;
     spin = 160deg;
     texture magic_circle { runes = 8; rings = 2; seed = seed + 3; }
-    dissolve radial_noise { frames = 8; edge_glow = core; seed = seed + 3; }
+    dissolve radial_noise { edge_glow = core; seed = seed + 3; }
     scale = 0.35 -> 1.12 ease_out -> 0;
     alpha = 0.8 -> 0.5 -> 0;
   }
@@ -88,7 +88,7 @@ module holy {
       seed = seed;
       color = core;
       texture slash_streak { bristles = 38%; seed = seed; posterize = 4; }
-      dissolve directional_wipe { frames = 8; edge_glow = core; seed = seed; }
+      dissolve directional_wipe { edge_glow = core; seed = seed; }
       scale = 0.45 -> 1.18 ease_out -> 0;
       alpha = 0.4 -> 1.0 snap -> 0;
     }
@@ -101,7 +101,7 @@ module holy {
       color = mid;
       spin = 160deg;
       texture magic_circle { runes = 8; rings = 2; seed = seed + 3; }
-      dissolve radial_noise { frames = 8; edge_glow = core; seed = seed + 3; }
+      dissolve radial_noise { edge_glow = core; seed = seed + 3; }
       scale = 0.35 -> 1.12 ease_out -> 0;
       alpha = 0.8 -> 0.5 -> 0;
     }
@@ -135,7 +135,7 @@ module holy {
       bevel = 0.35;
       color = core;
       texture starburst { spikes = 8; seed = seed; posterize = 4; }
-      dissolve radial_noise { frames = 8; edge_glow = core; seed = seed; }
+      dissolve radial_noise { edge_glow = core; seed = seed; }
       scale = 0.3 -> 1.2 ease_out -> 0;
       alpha = 0.9 -> 1.0 snap -> 0;
     }

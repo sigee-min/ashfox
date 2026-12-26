@@ -35,7 +35,7 @@ module ice {
     bevel = 0.45;
     color = core;
     texture starburst { spikes = 6; seed = seed; posterize = 4; }
-    dissolve voronoi { frames = 8; edge_glow = core; seed = seed; }
+    dissolve voronoi { edge_glow = core; seed = seed; }
     scale = 0.35 -> 1.15 ease_out -> 0;
     alpha = 0.8 -> 1.0 snap -> 0;
   }
@@ -66,7 +66,7 @@ module ice {
     ripple_freq = 5;
     color = mid;
     texture stylized_smoke { curl_scale = 2.2; seed = seed + 3; }
-    dissolve radial_noise { frames = 8; edge_glow = core; seed = seed + 3; }
+    dissolve radial_noise { edge_glow = core; seed = seed + 3; }
     scale = 0.4 -> 1.1 ease_out -> 0;
     alpha = 0.75 -> 0.5 -> 0;
   }
@@ -100,7 +100,7 @@ module ice {
       bevel = 0.45;
       color = core;
       texture starburst { spikes = 6; seed = seed; posterize = 4; }
-      dissolve voronoi { frames = 8; edge_glow = core; seed = seed; }
+      dissolve voronoi { edge_glow = core; seed = seed; }
       scale = 0.35 -> 1.15 ease_out -> 0;
       alpha = 0.8 -> 1.0 snap -> 0;
     }
@@ -136,7 +136,7 @@ module ice {
       ripple_freq = 5;
       color = mid;
       texture stylized_smoke { curl_scale = 2.2; seed = seed + 3; }
-      dissolve radial_noise { frames = 8; edge_glow = core; seed = seed + 3; }
+      dissolve radial_noise { edge_glow = core; seed = seed + 3; }
       scale = 0.4 -> 1.1 ease_out -> 0;
       alpha = 0.75 -> 0.5 -> 0;
     }

@@ -39,7 +39,7 @@ module smoke_plume {
     ripple_freq = 3;
     color = mid;
     texture stylized_smoke { curl_scale = 2.0; seed = seed; }
-    dissolve voronoi { frames = 10; edge_glow = core; seed = seed; }
+    dissolve voronoi { edge_glow = core; seed = seed; }
     scale = 0.8 -> 1.05 -> 0.8;
     alpha = 0.6 -> 0.75 -> 0.6;
   }
@@ -74,7 +74,7 @@ module smoke_plume {
       ripple_freq = 3;
       color = mid;
       texture stylized_smoke { curl_scale = 2.0; seed = seed; }
-      dissolve voronoi { frames = 10; edge_glow = core; seed = seed; }
+      dissolve voronoi { edge_glow = core; seed = seed; }
       scale = 0.8 -> 1.05 -> 0.8;
       alpha = 0.6 -> 0.75 -> 0.6;
     }

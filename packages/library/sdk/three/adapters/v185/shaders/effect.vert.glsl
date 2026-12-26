@@ -1,5 +1,8 @@
 #include <fog_pars_vertex>
 uniform bool uBurst;
+uniform vec3 uControls;
+varying vec3 vView;
+varying vec3 vNormal;
 uniform float uTime;
 uniform highp sampler2D uKeys;
 varying vec2 vUv;
@@ -95,6 +98,12 @@ void main(){
     mvPosition.xy += ashfoxStreak((mat3(modelViewMatrix)*velocity).xy, position.xy*extent, roll) * length(modelMatrix[1].xyz);
     vUv = position.xy*0.5+0.5;
   }
+  if (uControls.y > 0.5) {
+    mvPosition = modelViewMatrix[3];
+    mvPosition.xy += position.xy * vec2(length(modelMatrix[0].xyz),length(modelMatrix[1].xyz));
+  }
+  vView = -mvPosition.xyz;
+  vNormal = normalMatrix * normal;
   gl_Position=projectionMatrix*mvPosition;
   #include <fog_vertex>
 }

@@ -18,7 +18,7 @@ Author models, buildings, sprites, VFX, and stereo sound effects in unified `ash
 | **Model** | Articulated skeletons, PBR surfaces, `taper`/`wedge`/`cylinder` geometry, procedural motions, `.hooks.json` anchors & colliders | `GLB` (`MSFT_lod` LOD0–2), `Three.js / Bevy 0.20.1 SDK`, `Minecraft` (`java_block`, `geckolib5`, `bedrock`) |
 | **Structure** | Parametric block-grid buildings, modular interiors, roofs, cutaway views, zone & light metadata | `GLB` (`MSFT_lod` + `.structure.json`), `Three.js / Bevy 0.20.1 SDK`, `Minecraft` (`.nbt`) |
 | **Sprite & Tile** | Pixel items, 9-slice UI panels, seamless terrain tiles, OKLCH hue-shifted ramps & normal maps | `PNG` (1× & tiled inspect sheets), `Three.js / Bevy 0.20.1 SDK`, `Minecraft` (`minecraft_java` resource pack) |
-| **VFX** | Geometric primitives, voxel burst emitters, additive blend strips, dissolve flipbooks | `GLB` (`KHR_materials_unlit` + frame cues), `Three.js / Bevy 0.20.1 SDK`, `Minecraft` |
+| **VFX** | Geometric primitives, voxel burst emitters, camera-facing flashes, live erosion | `GLB` (`KHR_materials_unlit` + frame cues), `Three.js / Bevy 0.20.1 SDK`, `Minecraft` |
 | **Sound** | Multi-voice true-stereo DSP synthesis, foley/impact/creature/UI/ambient presets, gapless loops | `WAV/OGG` (built-in Vorbis encoder), `Three.js / Bevy 0.20.1 SDK`, `Minecraft` (sound events) |
 
 ## 60-Second Quick Start

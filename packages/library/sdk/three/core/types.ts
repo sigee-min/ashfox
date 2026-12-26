@@ -220,7 +220,7 @@ export interface AshfoxVfxHandle {
 }
 
 export interface AshfoxRuntimeDiagnostic {
-  readonly code: 'vfx.unresolved' | 'vfx.timing' | 'vfx.load_failed';
+  readonly code: 'vfx.unresolved' | 'vfx.timing' | 'vfx.load_failed' | 'vfx.depth_missing';
   readonly message: string;
   readonly assetId?: string;
 }

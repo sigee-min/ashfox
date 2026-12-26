@@ -76,8 +76,8 @@ export function particleAtlas() {
   return rgba;
 }
 
-/** RGBA32F texels. The header stores clip timing and the atlas grid.
- * Alpha or linear palette rows precede the gain curve (atlas.w rows) and particle ranges. */
+/** RGBA32F texels. The header stores clip timing and the erosion mode, flash flag and edge width.
+ * Alpha or linear palette rows precede the gain curve (header row 1.w), then two erosion rows or particle ranges. */
 export interface EffectLayer {
   readonly count: number;
   readonly width: number;
@@ -99,7 +99,13 @@ export function validateEffectLayer({ pixels: p, width, count }: EffectLayer) {
     first < 2 ||
     !Number.isInteger(end) ||
     end <= first ||
-    end + 2 * count > p.length / 4 ||
+    !Number.isInteger(p[4]) ||
+    p[4]! < 0 ||
+    p[4]! > 4 ||
+    (p[5] !== 0 && p[5] !== 1) ||
+    (count > 0 && (p[4] !== 0 || p[5] !== 0)) ||
+    (p[4] !== 0 && (p[6]! < 0.02 || p[6]! > 0.4)) ||
+    end + (p[4] ? 2 : 2 * count) > p.length / 4 ||
     p.some((x) => !Number.isFinite(x) || !Number.isFinite(Math.fround(x)))
   )
     throw new Error('Invalid effect packet');

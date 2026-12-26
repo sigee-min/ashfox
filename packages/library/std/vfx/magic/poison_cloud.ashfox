@@ -30,7 +30,7 @@ module poison_cloud {
     ripple_freq = 4;
     color = mid;
     texture stylized_smoke { curl_scale = 2.6; seed = seed; }
-    dissolve voronoi { frames = 10; edge_glow = core; seed = seed; }
+    dissolve voronoi { edge_glow = core; seed = seed; }
     scale = 0.4 -> 1.1 ease_out -> 0;
     alpha = 0.75 -> 0.55 -> 0;
   }
@@ -65,7 +65,7 @@ module poison_cloud {
       ripple_freq = 4;
       color = mid;
       texture stylized_smoke { curl_scale = 2.6; seed = seed; }
-      dissolve voronoi { frames = 10; edge_glow = core; seed = seed; }
+      dissolve voronoi { edge_glow = core; seed = seed; }
       scale = 0.4 -> 1.1 ease_out -> 0;
       alpha = 0.75 -> 0.55 -> 0;
     }

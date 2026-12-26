@@ -26,11 +26,12 @@ Common properties inside `element`: `time = <start>..<end>;`, `blend = additive 
 - **Primitives**:
   - `: slash_arc` — `radius = inner..outer;`, `arc = startDeg..endDeg;`, `pitch`, `segments`, `tip_taper`, `crossed`
   - `: ribbon` — `points = [(x, y, z), ...];`, `width_start`, `width_end`, `profile = crossed | tube;`
+  - `: flash` — `radius = 12u;` sets the half-width of a camera-facing quad. Use a separate `ring` for a ground wave.
   - `: ring` — `radius = inner..outer;`, `segments`, `bevel`, `ripple_amp`, `ripple_freq`
   - `: beam` — `from = (x, y, z);`, `to = (x, y, z);`, `width`, `style = column | lightning;`, `jagged`, `forks`, `fork_depth`, `seed`
   - `: dome` — `shape = hemisphere | sphere | cone | torus;`, `radius`, `inner_radius`, `height`, `subdiv = 1 | 2;`
 - **Textures (`texture <name>`)**: a name is a `resource <name> : texture { ... }` record. A bare name resolves in the writing file, then in the standard textures (`slash_streak`, `radial_flare`, `starburst`, `ring_wave`, `magic_circle`, `stylized_smoke`); `alias.name` follows an `import`. An element without a texture block takes the record named after its primitive. A use accepts `size = (width, height)`, `seed`, `tint` and the record's params. A record holds an optional `params { ... }` block, per-texel steps over `u`, `v`, `pi` and earlier steps, and `color` and `alpha`; `resource <name> : <texture> { params { ... } }` is a variant. Scalar operations are arithmetic, comparisons, `select`, `abs`, `min`, `max`, `clamp`, `pow`, `exp`, `sin`, `cos`, `atan2`, `hypot`, `smoothstep`, `quantize`, `noise` and `fbm` (at most 8 octaves); `color` is a palette role, `mix` or `select`. One record is limited to 512 operations, and a result that is not finite is a diagnostic that names the texel.
-- **Dissolve strips (`dissolve <mode>`)**: `voronoi`, `simplex`, `directional_wipe`, `radial_noise` (`frames`, `edge_width`, `edge_glow = core | mid | edge | smoke;`, `direction`, `seed`).
+- **Live erosion (`dissolve <mode>`)**: `voronoi`, `simplex`, `directional_wipe`, `radial_noise` (`edge_width`, `edge_glow = core | mid | edge | smoke;`, `direction`, `seed`). Seeded noise scrolls across the texel grid as the element ages. The HDR edge and Fresnel rim animate independently of the preview flipbook.
 
 ## Particle emitters (`emitter <id> : voxel_burst`)
 

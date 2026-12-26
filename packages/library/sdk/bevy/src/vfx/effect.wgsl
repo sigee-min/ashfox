@@ -1,8 +1,10 @@
 import bevy_pbr::render::{
     forward_io::{Vertex, decompress_vertex},
-    mesh_functions::{get_tag, get_world_from_local},
+    mesh_functions::{get_tag, get_world_from_local, mesh_normal_local_to_world},
     mesh_view_bindings::view,
 };
+@if(FLASH_DEPTH && MULTISAMPLED) import bevy_pbr::render::mesh_view_bindings::depth_prepass_texture;
+@if(FLASH_DEPTH) import bevy_pbr::prepass::utils::prepass_depth;
 @if(TONEMAP_IN_SHADER) import bevy_core_pipeline::tonemapping::tone_mapping;
 
 @group(3) @binding(0) var atlas: texture_2d<f32>;
@@ -15,7 +17,9 @@ struct Varyings {
     @builtin(position) position: vec4f,
     @location(0) uv: vec2f,
     @location(1) color: vec4f,
-    @location(2) frame: f32,
+    @location(2) age: f32,
+    @location(4) eye: vec3f,
+    @location(5) normal: vec3f,
     @location(3) hue: f32,
 }
 
@@ -80,9 +84,17 @@ fn vertex(input: Vertex) -> Varyings {
     if header.w == 0.0 {
         if t < header.x || t > header.y { return out; }
         let age = fraction(t,header.x,header.y);
-        out.position = view.clip_from_world * model * vec4f(v.position,1.0);
+        let local = view.view_from_world * model;
+        var point = local * vec4f(v.position,1.0);
+        if keys[1].y > 0.5 {
+            let extent = vec2f(length(model[0].xyz),length(model[1].xyz));
+            point = local[3]+vec4f(v.position.xy*extent,0.0,0.0);
+        }
+        out.eye = -point.xyz;
+        out.normal = (view.view_from_world*vec4f(mesh_normal_local_to_world(v.normal,instance),0.0)).xyz;
+        out.position = view.clip_from_view * point;
         out.color = vec4f(tint_count.rgb*state.y*curve(age,2u+stops,gains),curve(age,2u,stops));
-        out.frame = age * (keys[1].z-1.0);
+        out.age = age;
         out.uv = v.uv;
         return out;
     }
@@ -114,19 +126,98 @@ fn vertex(input: Vertex) -> Varyings {
     return out;
 }
 
-fn texel(frame: f32, uv: vec2f) -> vec4f {
-    let grid = keys[1].xy;
-    let half_pixel = 0.5*grid/vec2f(textureDimensions(atlas));
-    let cell = vec2f(frame%grid.x,floor(frame/grid.x));
-    return textureSample(atlas,linear_sampler,(cell+clamp(uv,half_pixel,1.0-half_pixel))/grid);
+// @ashfox:generated-start erosion
+// Generated from packages/library/sdk/shader-core/erosion.core.glsl (wgsl); do not edit.
+// Sample a moving field at fixed sprite texel centres, independent of screen scale.
+fn ashfoxFeature(p: vec2<f32>) -> vec2<f32> {
+  var h: vec3<f32> = fract(p.xyx * vec3<f32>(0.1031, 0.1030, 0.0973));
+  h += vec3<f32>(dot(h, h.yzx + vec3<f32>(33.33, 33.33, 33.33)));
+  return fract((h.xx + h.yz) * h.zy);
 }
+
+fn ashfoxCellDistance(p: vec2<f32>) -> f32 {
+  var nearest: f32 = 2.0;
+  for (var y: i32 = 0; y < 3; y += 1) {
+    for (var x: i32 = 0; x < 3; x += 1) {
+      var cell: vec2<f32> = floor(p) + vec2<f32>(f32(x) - 1.0, f32(y) - 1.0);
+      var delta: vec2<f32> = cell + ashfoxFeature(cell) - p;
+      nearest = min(nearest, dot(delta, delta));
+    }
+  }
+  return sqrt(nearest);
+}
+
+fn ashfoxCorner(cell: vec2<f32>, offset: vec2<f32>) -> f32 {
+  var g: vec2<f32> = ashfoxFeature(cell) * 2.0 - vec2<f32>(1.0, 1.0);
+  var w: f32 = max(0.5 - dot(offset, offset), 0.0);
+  return w * w * w * w * dot(g, offset);
+}
+
+fn ashfoxSimplex(p: vec2<f32>) -> f32 {
+  var cell: vec2<f32> = floor(p + vec2<f32>(0.3660254, 0.3660254) * (p.x + p.y));
+  var a: vec2<f32> = p - cell + vec2<f32>(0.21132487, 0.21132487) * (cell.x + cell.y);
+  var stepDir: vec2<f32> = vec2<f32>(0.0, 1.0);
+  if (a.x > a.y) { stepDir = vec2<f32>(1.0, 0.0); }
+  var n: f32 = ashfoxCorner(cell, a);
+  n += ashfoxCorner(cell + stepDir, a - stepDir + vec2<f32>(0.21132487, 0.21132487));
+  n += ashfoxCorner(cell + vec2<f32>(1.0, 1.0), a - vec2<f32>(0.57735027, 0.57735027));
+  return 0.5 + 43.0 * n;
+}
+
+fn ashfoxErode(texel: vec4<f32>, uv: vec2<f32>, age: f32, controls: vec3<f32>, glow: vec4<f32>, axis: vec4<f32>, facing: f32) -> vec4<f32> {
+  var seed: vec2<f32> = vec2<f32>(glow.w, axis.z);
+  var scroll: vec2<f32> = vec2<f32>(0.87, -1.63) * age;
+  var p: vec2<f32> = uv * 6.0 + scroll + ashfoxFeature(seed) * 93.0;
+  var d: vec2<f32> = uv - vec2<f32>(0.5, 0.5);
+  var field: f32 = 0.0;
+  if (controls.x == 1.0) {
+    field = ashfoxCellDistance(p);
+  } else {
+    var n: f32 = ashfoxSimplex(p);
+    field = n;
+    if (controls.x == 3.0) { field = 0.5 + dot(d, axis.xy) + (n - 0.5) * 0.32; }
+    if (controls.x == 4.0) { field = 1.0 - length(d) * 1.55 + (n - 0.5) * 0.42; }
+  }
+  var width: f32 = controls.z;
+  var margin: f32 = clamp(field, 0.0, 1.0) - mix(-width, 1.0, age);
+  var coverage: f32 = smoothstep(0.0, width, margin);
+  var edge: f32 = 1.0 - smoothstep(width, 2.0 * width, margin);
+  var rim: f32 = pow(clamp(1.0 - abs(facing), 0.0, 1.0), 5.0);
+  return vec4<f32>(texel.rgb + glow.rgb * (2.5 * edge + 0.35 * rim), texel.a * coverage);
+}
+
+fn ashfoxContact(raw: f32, ndc: f32, zw: vec4<f32>, depth: f32, nearDepth: f32) -> f32 {
+  var w: f32 = ndc * zw.y + zw.w;
+  var fade: f32 = smoothstep(nearDepth, nearDepth + 0.06, depth);
+  if (raw == 0.0 || abs(w) < 1e-8) { return fade; }
+  var scene: f32 = -(ndc * zw.x + zw.z) / w;
+  return fade * smoothstep(0.0, 0.085, scene - depth);
+}
+// @ashfox:generated-end erosion
 
 @fragment
 fn fragment(v: Varyings) -> @location(0) vec4f {
-    let first = floor(v.frame);
-    var color = texel(first,v.uv);
-    if keys[1].z > 1.0 {
-        color = mix(color,texel(ceil(v.frame),v.uv),fract(v.frame));
+    var color = textureSample(atlas,linear_sampler,v.uv);
+    let controls = keys[1];
+    if controls.x > 0.0 {
+        let size = vec2i(textureDimensions(atlas));
+        let cell = clamp(vec2i(v.uv*vec2f(size)),vec2i(0),size-1);
+        let uv = (vec2f(cell)+0.5)/vec2f(size);
+        let disk = uv*2.0-1.0;
+        let facing = select(dot(normalize(v.normal),normalize(v.eye)),sqrt(max(0.0,1.0-dot(disk,disk))),controls.y>0.5);
+        let tail = 2u+u32(keys[0].z)+u32(controls.w);
+        color = ashfoxErode(textureLoad(atlas,cell,0),uv,v.age,controls.xyz,keys[tail],keys[tail+1u],facing);
+    }
+    @if(FLASH_DEPTH) {
+        let zw = vec4f(view.view_from_clip[2].zw,view.view_from_clip[3].zw);
+        let near_depth = -(zw.x+zw.z)/(zw.y+zw.w);
+        var raw = prepass_depth(v.position,0u);
+        @if(MULTISAMPLED) {
+            for(var i=1u; i<textureNumSamples(depth_prepass_texture); i++) {
+                raw = max(raw,prepass_depth(v.position,i));
+            }
+        }
+        color.a *= ashfoxContact(raw,raw,zw,v.eye.z,near_depth);
     }
     color *= v.color;
     let h = v.hue;

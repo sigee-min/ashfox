@@ -96,7 +96,6 @@ const readElementDissolve = (
   const { props } = readVfxBlock(stmt.block, file, ['dissolve']);
   return {
     mode,
-    frames: props.has('frames') ? asNumber(props.get('frames')!, file, env) : 8,
     edgeWidth: props.has('edge_width') ? asNumber(props.get('edge_width')!, file, env) : 0.08,
     edgeGlowRole: props.has('edge_glow')
       ? asPaletteRole(props.get('edge_glow')!, file, env)

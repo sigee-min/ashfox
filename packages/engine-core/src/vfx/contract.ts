@@ -56,25 +56,10 @@ export type VfxDissolveMode = 'voronoi' | 'simplex' | 'directional_wipe' | 'radi
 
 export interface VfxDissolveSpec {
   readonly mode: VfxDissolveMode;
-  readonly frames: number;
   readonly edgeWidth: number;
   readonly edgeGlowRole: VfxPaletteRole;
   readonly seed?: number;
   readonly directionDeg?: number;
-}
-
-export interface VfxDissolveAtlas {
-  readonly mode: VfxDissolveMode;
-  readonly cellWidth: number;
-  readonly cellHeight: number;
-  readonly columns: number;
-  readonly rows: number;
-  readonly frameCount: number;
-  readonly atlasWidth: number;
-  readonly atlasHeight: number;
-  readonly rgba: Uint8Array;
-  readonly frameThresholds: readonly number[];
-  readonly blendMode: VfxBlendMode;
 }
 
 export { SLASH_ARC };
@@ -134,7 +119,12 @@ export interface VfxDomeSpec {
 }
 
 export type VfxPrimitiveSpec =
-  VfxSlashArcSpec | VfxRibbonSpec | VfxRingSpec | VfxBeamSpec | VfxDomeSpec;
+  | { readonly kind: 'flash'; readonly radius: number }
+  | VfxSlashArcSpec
+  | VfxRibbonSpec
+  | VfxRingSpec
+  | VfxBeamSpec
+  | VfxDomeSpec;
 
 export interface VfxPrimitiveMesh {
   readonly kind: VfxPrimitiveKind;
@@ -297,7 +287,7 @@ export interface CompiledVfxElement {
   readonly blendMode: VfxBlendMode;
   readonly mesh: VfxPrimitiveMesh;
   readonly texture: VfxTextureBuffer;
-  readonly dissolveAtlas?: VfxDissolveAtlas;
+  readonly dissolve?: VfxDissolveSpec & { readonly edgeHex: string };
   readonly colorHex: string;
   readonly tintHex?: string;
   readonly position?: Vec3;

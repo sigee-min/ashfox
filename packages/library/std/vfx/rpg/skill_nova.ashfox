@@ -38,7 +38,7 @@ module skill_nova {
     seed = seed;
     color = core;
     texture slash_streak { bristles = 45%; seed = seed; posterize = 4; }
-    dissolve directional_wipe { frames = 8; edge_glow = core; seed = seed; }
+    dissolve directional_wipe { edge_glow = core; seed = seed; }
     scale = 0.7 -> 1.15 ease_out -> 0;
     alpha = 0.8 -> 1.0 snap -> 0;
   }
@@ -51,7 +51,7 @@ module skill_nova {
     subdiv = 1;
     color = core;
     texture radial_flare { spikes = 8; seed = seed + 3; posterize = 4; }
-    dissolve radial_noise { frames = 8; edge_glow = core; seed = seed + 3; }
+    dissolve radial_noise { edge_glow = core; seed = seed + 3; }
     scale = 0.25 -> 1.2 ease_out -> 0;
     alpha = 0.9 -> 1.0 snap -> 0;
   }
@@ -82,7 +82,7 @@ module skill_nova {
     color = mid;
     spin = 180deg;
     texture magic_circle { runes = 12; rings = 3; seed = seed + 7; }
-    dissolve voronoi { frames = 8; edge_glow = core; seed = seed + 7; }
+    dissolve voronoi { edge_glow = core; seed = seed + 7; }
     scale = 0.4 -> 1.12 ease_out -> 0;
     alpha = 0.5 -> 0.95 -> 0;
   }
@@ -97,7 +97,7 @@ module skill_nova {
     color = mid;
     spin = -240deg;
     texture stylized_smoke { curl_scale = 2.4; seed = seed + 11; }
-    dissolve radial_noise { frames = 8; edge_glow = core; seed = seed + 11; }
+    dissolve radial_noise { edge_glow = core; seed = seed + 11; }
     scale = 0.45 -> 1.08 ease_out -> 0;
     alpha = 0.65 -> 0.45 -> 0;
   }
@@ -134,7 +134,7 @@ module skill_nova {
       seed = seed;
       color = core;
       texture slash_streak { bristles = 45%; seed = seed; posterize = 4; }
-      dissolve directional_wipe { frames = 8; edge_glow = core; seed = seed; }
+      dissolve directional_wipe { edge_glow = core; seed = seed; }
       scale = 0.7 -> 1.15 ease_out -> 0;
       alpha = 0.8 -> 1.0 snap -> 0;
     }
@@ -146,7 +146,7 @@ module skill_nova {
       subdiv = 1;
       color = core;
       texture radial_flare { spikes = 8; seed = seed + 3; posterize = 4; }
-      dissolve radial_noise { frames = 8; edge_glow = core; seed = seed + 3; }
+      dissolve radial_noise { edge_glow = core; seed = seed + 3; }
       scale = 0.25 -> 1.2 ease_out -> 0;
       alpha = 0.9 -> 1.0 snap -> 0;
     }
@@ -182,7 +182,7 @@ module skill_nova {
       color = mid;
       spin = 180deg;
       texture magic_circle { runes = 12; rings = 3; seed = seed + 7; }
-      dissolve voronoi { frames = 8; edge_glow = core; seed = seed + 7; }
+      dissolve voronoi { edge_glow = core; seed = seed + 7; }
       scale = 0.4 -> 1.12 ease_out -> 0;
       alpha = 0.5 -> 0.95 -> 0;
     }
@@ -196,7 +196,7 @@ module skill_nova {
       color = mid;
       spin = -240deg;
       texture stylized_smoke { curl_scale = 2.4; seed = seed + 11; }
-      dissolve radial_noise { frames = 8; edge_glow = core; seed = seed + 11; }
+      dissolve radial_noise { edge_glow = core; seed = seed + 11; }
       scale = 0.45 -> 1.08 ease_out -> 0;
       alpha = 0.65 -> 0.45 -> 0;
     }

@@ -31,7 +31,7 @@ A single measurement keeps its specific name, such as a zone's `walk_width` or a
 | [Model textures](textures.md)           | Surface contracts, atlas charts, palettes, stamps and pixel coordinates                        |
 | [Sprite syntax](sprites.md)             | Native sprite records, reusable shapes, materials, layers and validation                       |
 | [Sound syntax](sounds.md)               | Literal records, source variants, field ranges and synthesis behavior                          |
-| [VFX syntax](vfx.md)                    | Geometric VFX primitives, procedural textures, dissolve strips and particle emitters           |
+| [VFX syntax](vfx.md)                    | Geometric VFX primitives, procedural textures, live erosion and particle emitters           |
 | [Structure syntax](structures.md)       | Minecraft `.nbt` & glTF 2.0 GLB buildings, palettes, prefabs, roofs and cutaway views          |
 | [World syntax](worlds.md)               | Terrain, zones, paths, plazas, placed structures, props, actors and packs                      |
 | [Hooks and schemas](hooks.md)           | Modular `schema`, `anchor`, `volume`, `cue`, `meta`, `zone`, `.hooks.json` and engine bindings |

@@ -68,7 +68,7 @@ vfx spark_probe {
     time = 0.10s..0.34s; blend = additive; emissive = 4; radius = 7u..18u; arc = -75deg..95deg;
     pitch = 14deg; at = (0u, 2u, 0u); rotate = (15deg, 0deg, 0deg); spin = 90deg;
     texture slash_streak { posterize = 4; bristles = 60%; }
-    dissolve directional_wipe { frames = 10; edge_glow = core; }
+    dissolve directional_wipe { edge_glow = core; }
     scale = 0.85 -> 1.10 ease_out -> 1.18;
   }
   emitter sparks : voxel_burst {
@@ -138,7 +138,7 @@ const delivered = gltf.images!.map(({ bufferView }) => {
   const offset = gltf.bufferViews[bufferView!]!.byteOffset ?? 0;
   return bin.getUint32(offset + 16) * bin.getUint32(offset + 20) * 4;
 });
-assert.deepEqual(delivered, [64 ** 2 * 4 * 12, sprite]);
+assert.deepEqual(delivered, [product.vfx.elements[0]!.texture.rgba.byteLength, sprite]);
 assert.equal(product.vfx.stats.textureBytes, delivered[0]! + sprite);
 
 const body = `{ time = 0s..0.5s; scale = 1; alpha = 1 -> 0; texture solid { size = (256, 256); } }`;
@@ -151,6 +151,22 @@ const probe = (source: string) =>
   compileDirectoryWorkspace(config, [inputs[0]!, { path: entryPath, source }], loadStdLibsCached());
 assert.ok(!probe(vfxSource.replace('0.25s..0.55s', '0.55s..0.25s')).ok);
 assert.ok(!probe(vfxSource.replace('0.5 -> 2', '1 -> -1')).ok);
+const flash = (seed: number) => {
+  const result = probe(
+    vfxSource
+      .replace('slash_arc', 'flash')
+      .replace(/radius = 7u[^}]+texture/, 'radius = 7u; texture')
+      .replace('edge_glow = core;', `edge_glow = core; seed = ${seed};`),
+  );
+  assert.ok(result.ok && result.products[0]?.kind === 'vfx');
+  return result.products[0];
+};
+const core = flash(11);
+assert.equal(core.vfx.elements[0]!.mesh.triangleCount, 2);
+assert.deepEqual(core.glb, flash(11).glb);
+const varied = flash(12);
+assert.notDeepEqual(core.glb, varied.glb);
+assert.deepEqual(core.vfx.elements[0]!.texture.rgba, varied.vfx.elements[0]!.texture.rgba);
 const exact = probe(boundary + '}');
 assert.ok(exact.ok && exact.products[0]?.kind === 'vfx');
 const recipe = exact.products[0].recipe;

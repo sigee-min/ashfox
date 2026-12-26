@@ -30,7 +30,7 @@ module summon_circle {
     color = mid;
     spin = 120deg;
     texture magic_circle { runes = runes; rings = 3; seed = seed; }
-    dissolve radial_noise { frames = 10; edge_glow = core; seed = seed; }
+    dissolve radial_noise { edge_glow = core; seed = seed; }
     scale = 0.3 -> 1.08 ease_out -> 0;
     alpha = 0.4 -> 1.0 -> 0;
   }
@@ -78,7 +78,7 @@ module summon_circle {
       color = mid;
       spin = 120deg;
       texture magic_circle { runes = runes; rings = 3; seed = seed; }
-      dissolve radial_noise { frames = 10; edge_glow = core; seed = seed; }
+      dissolve radial_noise { edge_glow = core; seed = seed; }
       scale = 0.3 -> 1.08 ease_out -> 0;
       alpha = 0.4 -> 1.0 -> 0;
     }

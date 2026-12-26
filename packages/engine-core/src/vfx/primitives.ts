@@ -382,6 +382,23 @@ export const buildVfxPrimitive = (spec: VfxPrimitiveSpec): VfxPrimitiveMesh => {
       return buildSlashArc(spec);
     case 'ribbon':
       return buildRibbon(spec);
+    case 'flash': {
+      const r = spec.radius;
+      if (!(r > 0 && Number.isFinite(r))) throw new RangeError('Invalid flash radius');
+      const draft = createMeshDraft();
+      addFacetedQuad(
+        draft,
+        [-r, -r, 0],
+        [r, -r, 0],
+        [r, r, 0],
+        [-r, r, 0],
+        [0, 1],
+        [1, 1],
+        [1, 0],
+        [0, 0],
+      );
+      return finalizeMesh('flash', draft);
+    }
     case 'ring':
       return buildRing(spec);
     case 'beam':
