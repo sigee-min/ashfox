@@ -55,6 +55,7 @@ pub(crate) struct WorldPicture {
     surfaces: Option<Surfaces>,
     pub(super) pool: Pool,
     pub(super) resident: HashMap<TileKey, Resident>,
+    pub(super) staged: HashMap<TileKey, Resident>,
     hidden: HashSet<TileKey>,
     visible: HashSet<TileKey>,
     reading: Option<Task<Result<ArrayFiles, String>>>,
@@ -80,7 +81,12 @@ impl WorldPicture {
     pub(crate) fn close(mut self, commands: &mut Commands) {
         self.clusters.clear(commands);
         self.pool.clear(commands);
-        for root in self.resident.into_values().filter_map(|tile| tile.root) {
+        for root in self
+            .resident
+            .into_values()
+            .chain(self.staged.into_values())
+            .filter_map(|tile| tile.root)
+        {
             commands.entity(root).try_despawn();
         }
         self.models.clear(commands);
@@ -258,7 +264,12 @@ pub(crate) fn draw_tiles(
     }
     for (serial, key) in uploads.take() {
         let mut worlds = state.open.iter_mut().chain(&mut state.next);
-        if let Some(open) = worlds.find(|o| o.serial == serial) {
+        if let Some(open) = worlds.find(|o| o.serial == serial)
+            && !open
+                .pending
+                .as_mut()
+                .is_some_and(|p| p.waiting.remove(&key))
+        {
             open.stream.ready(key);
         }
     }
@@ -268,26 +279,35 @@ pub(crate) fn draw_tiles(
 
 fn follow(open: &mut OpenWorld, batch: &mut Batch, uploads: &Uploads) {
     let draw = &mut open.picture;
-    for key in &open.step.release {
+    for key in open.step.release.iter().chain(&open.replaced) {
+        if let Some(next) = draw.staged.remove(key) {
+            let old = draw.resident.insert(*key, next).unwrap();
+            draw.retire(old, batch);
+            continue;
+        }
         uploads.forget((open.serial, *key));
         draw.shown.remove(key);
         draw.raising.remove(key);
         draw.hidden.remove(key);
         draw.visible.remove(key);
         if let Some(tile) = draw.resident.remove(key) {
-            draw.clusters
-                .release(tile.rows, batch.changes, batch.commands);
-            if let Some(root) = tile.root {
-                batch.commands.entity(root).try_despawn();
-            }
-            for slot in tile.slots {
-                draw.pool.retire(slot, batch);
-            }
+            draw.retire(tile, batch);
         }
     }
-    for &key in &open.step.upload {
-        let Some(tile) = open.tiles.get_mut(&key) else {
-            continue;
+    let staged: Vec<_> = open
+        .pending
+        .iter()
+        .flat_map(|p| p.waiting.iter().copied())
+        .collect();
+    for &key in open.step.upload.iter().chain(&staged) {
+        let next = open
+            .pending
+            .as_ref()
+            .is_some_and(|p| p.waiting.contains(&key));
+        let tile = if next {
+            open.pending.as_mut().unwrap().tiles.get_mut(&key).unwrap()
+        } else {
+            open.tiles.get_mut(&key).unwrap()
         };
         let (Some(picture), Some(surfaces)) = (tile.picture.take(), &draw.surfaces) else {
             continue;
@@ -348,7 +368,12 @@ fn follow(open: &mut OpenWorld, batch: &mut Batch, uploads: &Uploads) {
         } else {
             open.entities[&key]
         };
-        draw.resident.insert(
+        let target = if next {
+            &mut draw.staged
+        } else {
+            &mut draw.resident
+        };
+        target.insert(
             key,
             Resident {
                 generation: open.entities[&key],
@@ -414,12 +439,23 @@ fn follow(open: &mut OpenWorld, batch: &mut Batch, uploads: &Uploads) {
         .iter()
         .chain(&open.step.show)
         .chain(&open.step.release)
+        .chain(&open.replaced)
     {
         draw.visibility(key, batch.commands, batch.changes);
     }
 }
 
 impl WorldPicture {
+    fn retire(&mut self, tile: Resident, batch: &mut Batch) {
+        self.clusters
+            .release(tile.rows, batch.changes, batch.commands);
+        if let Some(root) = tile.root {
+            batch.commands.entity(root).try_despawn();
+        }
+        for slot in tile.slots {
+            self.pool.retire(slot, batch);
+        }
+    }
     fn visibility(&mut self, key: TileKey, commands: &mut Commands, changes: &Changes) {
         let visible = self.shown.contains(&key) && !self.hidden.contains(&key);
         if visible {

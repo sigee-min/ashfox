@@ -334,6 +334,7 @@ fn regional_vectors_take_memory_in_one_order() {
         }
         let current = serde_json::json!({"generation":name,"pages":[{"kind":"metadata","offset":0,"length":text.len(),"sha256":format!("sha256:{name}")}]}).to_string();
         dir.insert_asset_text(Path::new("w/current.json"), &current);
+        text
     };
     publish("first", &header, &lines);
     let mut a = App::new();
@@ -403,7 +404,7 @@ fn regional_vectors_take_memory_in_one_order() {
             lines[1] = outside.to_string();
         }
         a.world_mut().resource_mut::<Log>().0.clear();
-        publish(name, &header, &lines);
+        let text = publish(name, &header, &lines);
         a.world_mut().resource_mut::<Tr>().reload(&server, &key);
         until(&mut a, &|a| {
             revision(a).as_deref() == Some(name)
@@ -423,6 +424,36 @@ fn regional_vectors_take_memory_in_one_order() {
                 [tile.x, tile.z].map(|i| f64::from(i) * f64::from(index.header.tile_blocks));
             assert_eq!(ground.height_at(x, z, None), None);
             assert_eq!(ground.walkable_at(x, z, None), None);
+        }
+        if name == "north" {
+            use ashfox_bevy_foundation::regional::RegionalCompletion;
+            let mut state = a.world_mut().resource_mut::<AshfoxRegionalState>();
+            state.enable_edits(&text, tiles.len(), text.len()).unwrap();
+            let columns = [[224, 32]];
+            let mut ticket = state.revision().unwrap().clone();
+            ticket.revision += 1;
+            let mut records = Vec::new();
+            let mut replies = Vec::new();
+            let leaf = TileKey::new(0, 3, 0);
+            for k in [leaf, TileKey::new(1, 1, 0)] {
+                let mut record = index.tiles[&k].clone();
+                record.pack.sha256 = record.sections["mesh"].sha256.clone();
+                records.push(record);
+                replies.push(RegionalCompletion {
+                    ticket: ticket.clone(),
+                    key: k.chunk_key("w"),
+                    bytes: vec![b'x'],
+                });
+            }
+            state
+                .stage_revision(ticket.clone(), &columns, records, replies)
+                .unwrap();
+            assert_eq!(state.revision().unwrap().revision, 0);
+            tick(&mut a, 1);
+            let state = rs::<AshfoxRegionalState>(&a);
+            assert_eq!(state.revision(), Some(&ticket));
+            let current = state.tile_record(leaf).unwrap();
+            assert_eq!(current.pack.sha256, current.sections["mesh"].sha256);
         }
     }
 

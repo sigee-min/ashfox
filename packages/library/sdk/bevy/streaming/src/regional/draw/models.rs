@@ -635,7 +635,11 @@ fn raise(
         if !grown {
             continue;
         }
-        let resident = picture.resident.get_mut(&key).unwrap();
+        let resident = picture
+            .staged
+            .get_mut(&key)
+            .or_else(|| picture.resident.get_mut(&key))
+            .unwrap();
         resident.rows = picture.clusters.prepare(
             tile,
             commands,

@@ -31,6 +31,32 @@ impl RegionalSections {
         }
         Self { bytes, ranges }
     }
+    pub(crate) fn read(
+        tile: &RegionalTileRecord,
+        names: &[&str],
+        bytes: Vec<u8>,
+    ) -> Result<Self, String> {
+        let mut ranges = BTreeMap::new();
+        for name in names {
+            let Some(range) = tile.sections.get(*name) else {
+                continue;
+            };
+            let start = range.offset as usize;
+            let span = start
+                ..start
+                    .checked_add(range.length as usize)
+                    .ok_or("invalid pack range")?;
+            let section = bytes.get(span.clone()).ok_or("section past its read")?;
+            verify_regional_bytes(
+                section,
+                &range.sha256,
+                &format!("{} {name}", tile.pack.path),
+            )
+            .map_err(|e| e.to_string())?;
+            ranges.insert((*name).to_owned(), span);
+        }
+        Ok(RegionalSections { bytes, ranges })
+    }
 
     pub(crate) fn get(&self, name: &str) -> Option<&[u8]> {
         self.bytes.get(self.ranges.get(name)?.clone())
@@ -107,19 +133,7 @@ impl RegionalSource {
     ) -> Result<RegionalSections, String> {
         let path = self.path(&tile.pack.path)?;
         let bytes = self.read(&path, Some(prefix_bytes(tile, names))).await?;
-        let mut ranges = BTreeMap::new();
-        for name in names {
-            let Some(range) = tile.sections.get(*name) else {
-                continue;
-            };
-            let start = range.offset as usize;
-            let span = start..start + range.length as usize;
-            let section = bytes.get(span.clone()).ok_or("section past its read")?;
-            verify_regional_bytes(section, &range.sha256, &format!("{path} {name}"))
-                .map_err(|e| e.to_string())?;
-            ranges.insert((*name).to_owned(), span);
-        }
-        Ok(RegionalSections { bytes, ranges })
+        RegionalSections::read(tile, names, bytes)
     }
 
     /// A whole file of the generation, verified.

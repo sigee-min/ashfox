@@ -112,6 +112,7 @@ export const BEVY_WORKSPACE_FILES: readonly string[] = Object.freeze([
   'streaming/src/regional/draw/terrain_crevice.wgsl',
   'streaming/src/regional/draw/terrain_vertex.wgsl',
   'streaming/src/regional/draw/textures.rs',
+  'streaming/src/regional/edits.rs',
   'streaming/src/regional/plugin.rs',
   'streaming/src/regional/query.rs',
   'streaming/src/regional/source.rs',

@@ -3,6 +3,7 @@
 
 #[cfg(feature = "render")]
 mod draw;
+mod edits;
 mod plugin;
 mod query;
 mod source;
