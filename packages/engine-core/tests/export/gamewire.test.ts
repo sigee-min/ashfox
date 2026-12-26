@@ -171,6 +171,29 @@ const checkManifestCase = async ({
       );
       assert.deepEqual([...batch.seek(0, 2).events], []);
       batch.dispose();
+      const screen = atlas.createScreen(1);
+      const panel = screen.put(0, start.frame, { x: 3, y: 5, w: 37, h: 21, scale: 2 });
+      assert.deepEqual(panel.content, { x: 10, y: 14, w: 66, h: 34 });
+      assert.equal(panel.hit(79, 51), true);
+      assert.equal(panel.hit(80, 51), false);
+      const touch = { inside: true };
+      assert.equal(panel.input(touch, 'press').captured, true);
+      assert.equal(panel.input(touch, 'release').action, 'activate');
+      assert.equal(panel.input(touch, 'release').action, undefined);
+      for (const edge of ['cancel', undefined] as const) {
+        panel.input(touch, 'press');
+        assert.equal(panel.input({ enabled: !!edge }, edge).action, 'cancel');
+      }
+      panel.place({ x: 0, y: 0, w: 23, h: 31, clip: { x: 1, y: 2, w: 5, h: 6 } });
+      assert.equal(panel.hit(6, 2), false);
+      assert.equal(panel.hit(5, 2), true);
+      panel.input(touch, 'press');
+      panel.hide();
+      assert.equal(panel.hit(5, 2), false);
+      panel.place({ x: 0, y: 0, w: 23, h: 31 });
+      assert.equal(panel.input(touch, 'release').action, undefined);
+      screen.dispose();
+      assert.equal(panel.hit(5, 2), false);
     } else assert.equal((await runtime.loadSprite('ui.panel')).id, 'ui.panel', `three: ${label}`);
     assert.equal(textureLoads, diagnostic ? 0 : 1, `three texture loads: ${label}`);
   } finally {
