@@ -1,0 +1,48 @@
+ashfox 1
+sprite rank {
+  import "std/sprite/ui/ux/inventory_parts" as kit;
+  import "std/sprite/ui/panel" as p;
+  profile = icon;
+  canvas = (24px, 5px);
+  part art { use = kit.rank; }
+
+  frame tier_0 {
+    override { target = "art.mark_1"; hide = true; }
+    override { target = "art.mark_2"; hide = true; }
+    override { target = "art.mark_3"; hide = true; }
+    override { target = "art.mark_4"; hide = true; }
+  }
+
+  frame tier_1 {
+    override { target = "art.mark_2"; hide = true; }
+    override { target = "art.mark_3"; hide = true; }
+    override { target = "art.mark_4"; hide = true; }
+    override { target = "art.rail"; material = p.teal; }
+    override { target = "art.mark_1.stone"; material = p.teal; }
+  }
+
+  frame tier_2 {
+    override { target = "art.mark_3"; hide = true; }
+    override { target = "art.mark_4"; hide = true; }
+    override { target = "art.rail"; material = p.cobalt; }
+    override { target = "art.mark_1.stone"; material = p.cobalt; }
+    override { target = "art.mark_2.stone"; material = p.cobalt; }
+  }
+
+  frame tier_3 {
+    override { target = "art.mark_4"; hide = true; }
+    override { target = "art.rail"; material = p.violet; }
+    override { target = "art.mark_1.stone"; material = p.violet; }
+    override { target = "art.mark_2.stone"; material = p.violet; }
+    override { target = "art.mark_3.stone"; material = p.violet; }
+  }
+
+  frame tier_4 {
+    override { target = "art.rail"; material = p.gold; }
+  }
+  clip level {
+    ticks_per_second = 24; loop = once;
+    steps = [(tier_0, 1), (tier_1, 2), (tier_2, 2), (tier_3, 2), (tier_4, 1)];
+    bind { state = value; }
+  }
+}

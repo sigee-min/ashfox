@@ -1,0 +1,30 @@
+ashfox 1
+module sweep {
+  import "std/sprite/ui/panel" as p;
+
+  export resource quarter : part {
+    polygon slice_0 {
+      points = [(12px, 12px), (12px, 0px), (17px, 0px)];
+      material = p.glass; tone = 0; outline = off;
+    }
+    polygon slice_1 {
+      points = [(12px, 12px), (17px, 0px), (24px, 0px)];
+      material = p.glass; tone = 0; outline = off;
+    }
+    polygon slice_2 {
+      points = [(12px, 12px), (24px, 0px), (24px, 7px)];
+      material = p.glass; tone = 0; outline = off;
+    }
+    polygon slice_3 {
+      points = [(12px, 12px), (24px, 7px), (24px, 12px)];
+      material = p.glass; tone = 0; outline = off;
+    }
+  }
+
+  export resource sector : part {
+    part q_0 { use = quarter; at = (0px, 0px); }
+    part q_1 { use = quarter; at = (23px, 0px); turn = 1; }
+    part q_2 { use = quarter; at = (23px, 23px); turn = 2; }
+    part q_3 { use = quarter; at = (0px, 23px); turn = 3; }
+  }
+}

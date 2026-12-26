@@ -1,0 +1,78 @@
+ashfox 1
+sprite sector {
+  import "std/sprite/ui/ux/sweep" as kit;
+  profile = icon;
+  canvas = (24px, 24px);
+  part art { use = kit.sector; }
+
+  frame full {}
+  frame step_1 {
+    from = full;
+    override { target = "art.q_0.slice_0"; hide = true; }
+  }
+  frame step_2 {
+    from = step_1;
+    override { target = "art.q_0.slice_1"; hide = true; }
+  }
+  frame step_3 {
+    from = step_2;
+    override { target = "art.q_0.slice_2"; hide = true; }
+  }
+  frame step_4 {
+    from = step_3;
+    override { target = "art.q_0.slice_3"; hide = true; }
+  }
+  frame step_5 {
+    from = step_4;
+    override { target = "art.q_1.slice_0"; hide = true; }
+  }
+  frame step_6 {
+    from = step_5;
+    override { target = "art.q_1.slice_1"; hide = true; }
+  }
+  frame step_7 {
+    from = step_6;
+    override { target = "art.q_1.slice_2"; hide = true; }
+  }
+  frame step_8 {
+    from = step_7;
+    override { target = "art.q_1.slice_3"; hide = true; }
+  }
+  frame step_9 {
+    from = step_8;
+    override { target = "art.q_2.slice_0"; hide = true; }
+  }
+  frame step_10 {
+    from = step_9;
+    override { target = "art.q_2.slice_1"; hide = true; }
+  }
+  frame step_11 {
+    from = step_10;
+    override { target = "art.q_2.slice_2"; hide = true; }
+  }
+  frame step_12 {
+    from = step_11;
+    override { target = "art.q_2.slice_3"; hide = true; }
+  }
+  frame step_13 {
+    from = step_12;
+    override { target = "art.q_3.slice_0"; hide = true; }
+  }
+  frame step_14 {
+    from = step_13;
+    override { target = "art.q_3.slice_1"; hide = true; }
+  }
+  frame step_15 {
+    from = step_14;
+    override { target = "art.q_3.slice_2"; hide = true; }
+  }
+  frame step_16 {
+    from = step_15;
+    override { target = "art.q_3.slice_3"; hide = true; }
+  }
+  clip elapsed {
+    ticks_per_second = 24; loop = once;
+    steps = [(full, 1), (step_1, 2), (step_2, 2), (step_3, 2), (step_4, 2), (step_5, 2), (step_6, 2), (step_7, 2), (step_8, 2), (step_9, 2), (step_10, 2), (step_11, 2), (step_12, 2), (step_13, 2), (step_14, 2), (step_15, 2), (step_16, 1)];
+    bind { state = value; }
+  }
+}

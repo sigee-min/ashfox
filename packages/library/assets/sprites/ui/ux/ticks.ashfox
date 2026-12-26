@@ -1,0 +1,7 @@
+ashfox 1
+sprite ticks {
+  import "std/sprite/ui/ux/context" as kit;
+  profile = icon;
+  canvas = (32px, 12px);
+  part art { use = kit.ticks; }
+}

@@ -1,0 +1,158 @@
+ashfox 1
+sprite wedge {
+  import "std/sprite/ui/ux/wheel" as kit;
+  import "std/sprite/ui/panel" as p;
+  profile = icon;
+  canvas = (64px, 64px);
+  part tiles {
+    part north { use = kit.axial; at = (0px, 0px); }
+    part northeast { use = kit.diagonal; at = (0px, 0px); }
+    part east { use = kit.axial; at = (63px, 0px); turn = 1; }
+    part southeast { use = kit.diagonal; at = (63px, 0px); turn = 1; }
+    part south { use = kit.axial; at = (63px, 63px); turn = 2; }
+    part southwest { use = kit.diagonal; at = (63px, 63px); turn = 2; }
+    part west { use = kit.axial; at = (0px, 63px); turn = 3; }
+    part northwest { use = kit.diagonal; at = (0px, 63px); turn = 3; }
+    override { target = "northeast"; hide = true; }
+    override { target = "east"; hide = true; }
+    override { target = "southeast"; hide = true; }
+    override { target = "south"; hide = true; }
+    override { target = "southwest"; hide = true; }
+    override { target = "west"; hide = true; }
+    override { target = "northwest"; hide = true; }
+  }
+
+  frame north_rest {
+    override { target = "tiles.north.pointer"; hide = true; }
+  }
+  frame north_lit {
+    from = north_rest;
+    override { target = "tiles.north.rim"; material = p.gold; }
+    override { target = "tiles.north.facet"; material = p.gold; }
+    override { target = "tiles.north.plate"; material = p.steel; }
+    override { target = "tiles.north.pointer"; hide = false; }
+  }
+
+  frame northeast_rest {
+    override { target = "tiles.north"; hide = true; }
+    override { target = "tiles.northeast"; hide = false; }
+    override { target = "tiles.northeast.pointer"; hide = true; }
+  }
+  frame northeast_lit {
+    from = northeast_rest;
+    override { target = "tiles.northeast.rim"; material = p.gold; }
+    override { target = "tiles.northeast.facet"; material = p.gold; }
+    override { target = "tiles.northeast.plate"; material = p.steel; }
+    override { target = "tiles.northeast.pointer"; hide = false; }
+  }
+
+  frame east_rest {
+    override { target = "tiles.north"; hide = true; }
+    override { target = "tiles.east"; hide = false; }
+    override { target = "tiles.east.pointer"; hide = true; }
+  }
+  frame east_lit {
+    from = east_rest;
+    override { target = "tiles.east.rim"; material = p.gold; }
+    override { target = "tiles.east.facet"; material = p.gold; }
+    override { target = "tiles.east.plate"; material = p.steel; }
+    override { target = "tiles.east.pointer"; hide = false; }
+  }
+
+  frame southeast_rest {
+    override { target = "tiles.north"; hide = true; }
+    override { target = "tiles.southeast"; hide = false; }
+    override { target = "tiles.southeast.pointer"; hide = true; }
+  }
+  frame southeast_lit {
+    from = southeast_rest;
+    override { target = "tiles.southeast.rim"; material = p.gold; }
+    override { target = "tiles.southeast.facet"; material = p.gold; }
+    override { target = "tiles.southeast.plate"; material = p.steel; }
+    override { target = "tiles.southeast.pointer"; hide = false; }
+  }
+
+  frame south_rest {
+    override { target = "tiles.north"; hide = true; }
+    override { target = "tiles.south"; hide = false; }
+    override { target = "tiles.south.pointer"; hide = true; }
+  }
+  frame south_lit {
+    from = south_rest;
+    override { target = "tiles.south.rim"; material = p.gold; }
+    override { target = "tiles.south.facet"; material = p.gold; }
+    override { target = "tiles.south.plate"; material = p.steel; }
+    override { target = "tiles.south.pointer"; hide = false; }
+  }
+
+  frame southwest_rest {
+    override { target = "tiles.north"; hide = true; }
+    override { target = "tiles.southwest"; hide = false; }
+    override { target = "tiles.southwest.pointer"; hide = true; }
+  }
+  frame southwest_lit {
+    from = southwest_rest;
+    override { target = "tiles.southwest.rim"; material = p.gold; }
+    override { target = "tiles.southwest.facet"; material = p.gold; }
+    override { target = "tiles.southwest.plate"; material = p.steel; }
+    override { target = "tiles.southwest.pointer"; hide = false; }
+  }
+
+  frame west_rest {
+    override { target = "tiles.north"; hide = true; }
+    override { target = "tiles.west"; hide = false; }
+    override { target = "tiles.west.pointer"; hide = true; }
+  }
+  frame west_lit {
+    from = west_rest;
+    override { target = "tiles.west.rim"; material = p.gold; }
+    override { target = "tiles.west.facet"; material = p.gold; }
+    override { target = "tiles.west.plate"; material = p.steel; }
+    override { target = "tiles.west.pointer"; hide = false; }
+  }
+
+  frame northwest_rest {
+    override { target = "tiles.north"; hide = true; }
+    override { target = "tiles.northwest"; hide = false; }
+    override { target = "tiles.northwest.pointer"; hide = true; }
+  }
+  frame northwest_lit {
+    from = northwest_rest;
+    override { target = "tiles.northwest.rim"; material = p.gold; }
+    override { target = "tiles.northwest.facet"; material = p.gold; }
+    override { target = "tiles.northwest.plate"; material = p.steel; }
+    override { target = "tiles.northwest.pointer"; hide = false; }
+  }
+  clip north {
+    ticks_per_second = 24; loop = once;
+    steps = [(north_rest, 1), (north_lit, 1)];
+  }
+  clip northeast {
+    ticks_per_second = 24; loop = once;
+    steps = [(northeast_rest, 1), (northeast_lit, 1)];
+  }
+  clip east {
+    ticks_per_second = 24; loop = once;
+    steps = [(east_rest, 1), (east_lit, 1)];
+  }
+  clip southeast {
+    ticks_per_second = 24; loop = once;
+    steps = [(southeast_rest, 1), (southeast_lit, 1)];
+  }
+  clip south {
+    ticks_per_second = 24; loop = once;
+    steps = [(south_rest, 1), (south_lit, 1)];
+  }
+  clip southwest {
+    ticks_per_second = 24; loop = once;
+    steps = [(southwest_rest, 1), (southwest_lit, 1)];
+  }
+  clip west {
+    ticks_per_second = 24; loop = once;
+    steps = [(west_rest, 1), (west_lit, 1)];
+  }
+  clip northwest {
+    ticks_per_second = 24; loop = once;
+    steps = [(northwest_rest, 1), (northwest_lit, 1)];
+  }
+}

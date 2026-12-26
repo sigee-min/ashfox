@@ -1,0 +1,21 @@
+ashfox 1
+sprite deficit {
+  import "std/sprite/ui/ux/inventory_parts" as kit;
+  profile = icon;
+  canvas = (16px, 16px);
+  part art { use = kit.deficit; }
+
+  frame still {}
+  frame left { override { target = "art"; move = (-1px, 0px); } }
+  frame right { override { target = "art"; move = (1px, 0px); } }
+  clip rest {
+    ticks_per_second = 24; loop = once;
+    steps = [(still, 1)];
+    bind { state = idle; }
+  }
+  clip refusal {
+    ticks_per_second = 24; loop = once;
+    steps = [(left, 1), (right, 1), (left, 1), (still, 1)];
+    bind { state = pressed; }
+  }
+}

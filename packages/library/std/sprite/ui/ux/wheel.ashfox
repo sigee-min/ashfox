@@ -1,0 +1,66 @@
+ashfox 1
+module wheel {
+  import "std/sprite/ui/panel" as p;
+  import "std/sprite/ui/marker" as marker;
+
+  // The other six tiles are quarter turns around (80, 80).
+  export design wheel {
+    canvas = (160px, 160px);
+    north = (48px, 0px);
+    northeast = (88px, 8px);
+    east = (96px, 48px);
+    southeast = (88px, 88px);
+    south = (48px, 96px);
+    southwest = (8px, 88px);
+    west = (0px, 48px);
+    northwest = (8px, 8px);
+    centre = (68px, 68px);
+    dead_radius = 24px;
+  }
+
+  export resource axial : part {
+    anchor item { at = (32px, 27px); }
+    polygon rim {
+      points = [(3px, 8px), (16px, 2px), (48px, 2px), (61px, 8px), (41px, 56px), (23px, 56px)];
+      material = p.steel; tone = 3; top = 3; shadow = 2; outline = off;
+    }
+    polygon plate {
+      points = [(5px, 9px), (16px, 3px), (48px, 3px), (59px, 9px), (40px, 55px), (24px, 55px)];
+      material = p.glass; tone = 1; outline = off;
+    }
+    polygon facet {
+      points = [(16px, 5px), (48px, 5px), (48px, 6px), (16px, 6px)];
+      material = p.ink; tone = 4; outline = off;
+    }
+    part pointer { use = p.diamond_pointer; at = (30px, 49px); }
+  }
+
+  export resource diagonal : part {
+    anchor item { at = (29px, 35px); }
+    polygon rim {
+      points = [(23px, 1px), (38px, 7px), (57px, 26px), (63px, 41px), (15px, 61px), (3px, 49px)];
+      material = p.steel; tone = 3; top = 3; shadow = 2; outline = off;
+    }
+    polygon plate {
+      points = [(24px, 3px), (37px, 8px), (56px, 27px), (61px, 40px), (15px, 59px), (5px, 49px)];
+      material = p.glass; tone = 1; outline = off;
+    }
+    line facet {
+      from = (36px, 10px); to = (53px, 27px); thickness = 1px;
+      material = p.ink; tone = 4; outline = off; intent = glyph;
+    }
+    part pointer { use = p.diamond_pointer; at = (10px, 49px); }
+  }
+
+  export resource centre : part {
+    polygon bezel {
+      points = [(7px, 0px), (17px, 0px), (24px, 7px), (24px, 17px), (17px, 24px), (7px, 24px), (0px, 17px), (0px, 7px)];
+      material = p.steel; tone = 3; top = 3; shadow = 2; outline = off;
+    }
+    polygon well {
+      points = [(7px, 1px), (17px, 1px), (23px, 7px), (23px, 17px), (17px, 23px), (7px, 23px), (1px, 17px), (1px, 7px)];
+      material = p.glass; tone = 0; outline = off;
+    }
+    part focus { use = marker.diamond_pin; at = (4px, 4px); }
+  }
+}

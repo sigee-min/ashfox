@@ -1,0 +1,20 @@
+ashfox 1
+sprite reticle {
+  import "std/sprite/ui/ux/context" as kit;
+  profile = icon;
+  canvas = (16px, 16px);
+  part art { use = kit.reticle; }
+
+  frame open { override { target = "art.point"; hide = true; } }
+  frame closed { override { target = "art.rim"; hide = true; } }
+  clip rest {
+    ticks_per_second = 24; loop = once;
+    steps = [(open, 1)];
+    bind { state = idle; }
+  }
+  clip focus {
+    ticks_per_second = 24; loop = once;
+    steps = [(closed, 1)];
+    bind { state = selected; }
+  }
+}
