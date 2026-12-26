@@ -89,6 +89,9 @@ function spriteClock({ clip, duration, ends, offsets, loop }: ReturnType<typeof 
   }
 
   return {
+    get starting() {
+      return starting;
+    },
     get frame() {
       return frame;
     },
@@ -480,11 +483,13 @@ type ScreenTrack = {
 };
 type SpriteScreenResources = {
   write: ReturnType<typeof screenSurface>['write'];
-  active: Set<(seconds: number) => void>;
+  active: Map<(seconds: number) => void, number>;
+  frame: number;
   clock: ReturnType<typeof spriteClocks>;
 };
 
 class ScreenControl implements AshfoxSpriteControl {
+  private revision = 0;
   private readonly tracks: ScreenTrack[] = [];
   private readonly bind: ReturnType<typeof spriteBindings>;
   private readonly source: SpriteAtlasFrame;
@@ -513,8 +518,9 @@ class ScreenControl implements AshfoxSpriteControl {
   }
   private mount() {
     // Paint the default pose without treating it as a host input.
+    const revision = this.revision + 1;
     this.input({});
-    this.last = undefined;
+    if (this.revision === revision) this.last = undefined;
   }
   private paint(force = false) {
     if (!this.screen) return;
@@ -530,27 +536,33 @@ class ScreenControl implements AshfoxSpriteControl {
         force,
       );
     }
-    if (this.visible && moving && !this.last?.reducedMotion) this.screen.active.add(this.advance);
+    if (this.visible && moving && !this.last?.reducedMotion)
+      this.screen.active.set(this.advance, this.screen.frame);
     else this.screen.active.delete(this.advance);
   }
-  private step(t: ScreenTrack, seconds: number) {
+  private step(t: ScreenTrack, seconds: number, revision: number): boolean {
     const remaining = t.clock.remaining;
     t.clock.advance(seconds);
     if (this.onMarker && t.clock.hasEvents)
-      for (const e of t.clock.events()) this.onMarker(t.state, e.name);
+      for (const e of t.clock.events()) {
+        this.onMarker?.(t.state, e.name);
+        if (this.revision !== revision) return false;
+      }
     if (t.next && t.clock.stopped) {
       t.clock = t.next;
       t.next = undefined;
-      this.step(t, Math.max(0, seconds - remaining));
+      return this.step(t, Math.max(0, seconds - remaining), revision);
     }
+    return true;
   }
   private advance = (seconds: number) => {
+    const revision = ++this.revision;
     let dirty = false;
     for (let i = this.tracks.length - 1; i >= 0; i--) {
       const t = this.tracks[i]!;
       if (t.state === 'value' || t.clock.stopped) continue;
       const before = t.clock.frame;
-      this.step(t, seconds);
+      if (!this.step(t, seconds, revision)) return;
       if (t.clock.stopped && t.transient) this.tracks.pop();
       if (t.clock.stopped || before !== t.clock.frame) dirty = true;
     }
@@ -559,6 +571,7 @@ class ScreenControl implements AshfoxSpriteControl {
   private update(input: SpriteInput, edge?: Parameters<typeof resolveSpriteInput>[2]) {
     const resolved = resolveSpriteInput(input, this.result?.captured ?? false, edge);
     const bindings = this.bind(resolved, !this.last);
+    const revision = ++this.revision;
     this.result = resolved;
     this.last = input;
     const previous = this.tracks.slice();
@@ -572,7 +585,6 @@ class ScreenControl implements AshfoxSpriteControl {
           next: b.enter ? this.screen!.clock(b.clip) : undefined,
           transient: b.state === resolved.action,
         };
-        if (b.seek === undefined) this.step(t, 0);
       }
       if (b.seek !== undefined) {
         t.clock = t.next ?? t.clock;
@@ -585,6 +597,7 @@ class ScreenControl implements AshfoxSpriteControl {
     if (cue && input.enabled && !input.reducedMotion && !resolved.action && !resolved.cut)
       this.tracks.push(cue);
     this.paint();
+    for (const t of this.tracks) if (t.clock.starting && !this.step(t, 0, revision)) break;
     return resolved;
   }
   get content() {
@@ -632,11 +645,13 @@ class ScreenControl implements AshfoxSpriteControl {
     if (!this.visible) {
       this.visible = true;
       this.mount();
+      return;
     }
     this.paint(true);
   }
   hide() {
     if (!this.visible) return;
+    this.revision++;
     this.visible = false;
     this.tracks.length = 0;
     this.last = undefined;
@@ -650,6 +665,7 @@ class ScreenControl implements AshfoxSpriteControl {
     const t = this.tracks.find((t) => t.state === state);
     if (!t) throw new Error('Inactive sprite state');
     t.clock.seek(tick);
+    this.revision++;
     this.paint();
   }
 
@@ -736,7 +752,8 @@ class ScreenGauge {
     this.write(2, this.fill.frame, this.live);
     this.write(3, this.pulse?.frame);
     this.write(4, !this.losing && this.live < rail.w ? pose : undefined, rail.w, this.live);
-    if (!this.reduced && (this.motion || this.pulse)) this.screen.active.add(this.advance);
+    if (!this.reduced && (this.motion || this.pulse))
+      this.screen.active.set(this.advance, this.screen.frame);
     else this.screen.active.delete(this.advance);
   }
 
@@ -785,12 +802,10 @@ export function createSpriteScreen(atlas: AshfoxSpriteAtlas, capacity: number): 
   if (!Number.isSafeInteger(capacity) || capacity < 1)
     throw new RangeError('Invalid screen capacity');
   const { mesh, write } = screenSurface(atlas, capacity);
-  const active = new Set<(seconds: number) => void>();
+  const active = new Map<(seconds: number) => void, number>();
   const slots = new Map<number, { remove(): void }>();
-  const resources = { write, active, clock: spriteClocks(atlas.doc) };
+  const resources = { write, active, clock: spriteClocks(atlas.doc), frame: 0 };
   let disposed = false;
-  let delta = 0;
-  const tick = (advance: (seconds: number) => void) => advance(delta);
   function remove(slot: number) {
     slots.get(slot)?.remove();
     slots.delete(slot);
@@ -815,8 +830,13 @@ export function createSpriteScreen(atlas: AshfoxSpriteAtlas, capacity: number): 
       return entry;
     },
     advance(seconds, speed = 1) {
-      delta = nonnegative(seconds) * nonnegative(speed);
-      if (delta && active.size) active.forEach(tick);
+      const delta = nonnegative(seconds) * nonnegative(speed);
+      if (!delta || !active.size) return;
+      // Map iteration can visit controls added by a marker during this very advance.
+      const frame = ++resources.frame;
+      active.forEach((scheduled, advance) => {
+        if (scheduled < frame) advance(delta);
+      });
     },
     remove,
     dispose() {
