@@ -8,7 +8,7 @@ import bevy_pbr::render::{
 @group(3) @binding(0) var atlas: texture_2d<f32>;
 @group(3) @binding(1) var linear_sampler: sampler;
 @group(3) @binding(2) var<storage,read> keys: array<vec4f>;
-@group(3) @binding(3) var<storage,read> clocks: array<f32>;
+@group(3) @binding(3) var<storage,read> clocks: array<vec4f>;
 @group(3) @binding(4) var<uniform> tint_count: vec4f;
 
 struct Varyings {
@@ -16,6 +16,7 @@ struct Varyings {
     @location(0) uv: vec2f,
     @location(1) color: vec4f,
     @location(2) frame: f32,
+    @location(3) hue: f32,
 }
 
 fn fraction(t: f32, start: f32, end: f32) -> f32 {
@@ -41,10 +42,10 @@ fn sample_run(start: u32, end: u32, t: f32) -> Sample {
     return Sample(mix(a.xyz,b.xyz,fraction(t,a.w,b.w)), b.xyz-a.xyz);
 }
 
-fn opacity(age: f32, stops: u32) -> f32 {
+fn curve(age: f32, first: u32, stops: u32) -> f32 {
     if stops == 0u { return 1.0; }
-    var value = keys[2].y;
-    for (var i = 3u; i < stops+2u; i++) {
+    var value = keys[first].y;
+    for (var i = first+1u; i < stops+first; i++) {
         let stop = keys[i];
         if age <= stop.x {
             var f = fraction(age, keys[i-1u].x, stop.x);
@@ -69,21 +70,24 @@ fn vertex(input: Vertex) -> Varyings {
     let model = get_world_from_local(instance);
     let tag = get_tag(instance);
     let capacity = u32(tint_count.w);
-    let t = clocks[tag / capacity];
+    let state = clocks[tag / capacity];
+    let t = state.x;
     let header = keys[0];
     let stops = u32(header.z);
+    let gains = u32(keys[1].w);
     var out: Varyings;
+    out.hue = state.z;
     if header.w == 0.0 {
         if t < header.x || t > header.y { return out; }
         let age = fraction(t,header.x,header.y);
         out.position = view.clip_from_world * model * vec4f(v.position,1.0);
-        out.color = vec4f(tint_count.rgb,opacity(age,stops));
+        out.color = vec4f(tint_count.rgb*state.y*curve(age,2u+stops,gains),curve(age,2u,stops));
         out.frame = age * (keys[1].z-1.0);
         out.uv = v.uv;
         return out;
     }
 
-    let index = 2u+stops+2u*(tag % capacity);
+    let index = 2u+stops+gains+2u*(tag % capacity);
     let run = keys[index];
     let motion = keys[index+1u];
     // The host already wrapped the clip. Only births straddling zero need adjusting.
@@ -92,7 +96,7 @@ fn vertex(input: Vertex) -> Varyings {
     if elapsed < 0.0 || elapsed >= lifetime { return out; }
     let progress = elapsed/lifetime*f32(stops-1u);
     let stop = u32(progress)+2u;
-    out.color = vec4f(mix(keys[stop].rgb,keys[min(stop+1u,stops+1u)].rgb,fract(progress))*tint_count.rgb,1.0);
+    out.color = vec4f(mix(keys[stop].rgb,keys[min(stop+1u,stops+1u)].rgb,fract(progress))*tint_count.rgb*state.y*curve(elapsed/lifetime,2u+stops,gains),1.0);
 
     let center = sample_run(u32(run.x),u32(run.y),t);
     let scale = sample_run(u32(run.y),u32(run.z),t);
@@ -125,6 +129,10 @@ fn fragment(v: Varyings) -> @location(0) vec4f {
         color = mix(color,texel(ceil(v.frame),v.uv),fract(v.frame));
     }
     color *= v.color;
+    let h = v.hue;
+    if h < 1.0 { color = vec4f(mix(color.rgb,color.brg,h),color.a); }
+    else if h < 2.0 { color = vec4f(mix(color.brg,color.gbr,h-1.0),color.a); }
+    else { color = vec4f(mix(color.gbr,color.rgb,h-2.0),color.a); }
     @if(TONEMAP_IN_SHADER) { color = tone_mapping(color,view.color_grading); }
     // Bevy routes Add through its premultiplied pipeline. Blend takes straight RGBA.
     @if(BLEND_PREMULTIPLIED_ALPHA) { color = vec4f(color.rgb*color.a,0.0); }

@@ -345,7 +345,7 @@ export function createAshfoxRuntime(opts: AshfoxRuntimeOptions): AshfoxRuntime {
     spawnInstanced,
     createCrowd,
     loadWorld,
-    spawnVfx: (id, anchor) => services.spawnVfx(id, anchor),
+    spawnVfx: (id, anchor, spawn) => services.spawnVfx(id, anchor, null, spawn),
     loadSprite,
     loadSpriteAtlas,
     update(dt, cameraOrPos) {

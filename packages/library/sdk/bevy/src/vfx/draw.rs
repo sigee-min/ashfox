@@ -249,21 +249,40 @@ fn packet(primitive: &GltfPrimitive) -> Result<(Vec<f32>, u32, Option<Aabb>, Alp
     {
         return Err("Invalid effect header or atlas".into());
     }
-    let first = 2 + keys[2] as usize;
+    if count == 0 && (keys[0] < 0. || keys[0] >= keys[1]) {
+        return Err("Invalid effect lifetime".into());
+    }
+    let gains = 2 + keys[2] as usize;
+    if keys[7] < 1. || keys[7] > rows as f32 || keys[7].fract() != 0. {
+        return Err("Invalid effect gain count".into());
+    }
+    let first = gains + keys[7] as usize;
     let end = first + 2 * count as usize;
     if end > rows || (count == 0) != (keys[3] == 0.0) {
         return Err("Invalid effect capacity".into());
     }
+    let mut last = -1.;
+    for stop in keys[gains * 4..first * 4].as_chunks::<4>().0 {
+        if !(0.0..=1.0).contains(&stop[0]) || stop[0] <= last || stop[1] < 0. {
+            return Err("Invalid effect emission".into());
+        }
+        last = stop[0];
+    }
     let bounds = if count > 0 {
         if keys[2] < 1.0
             || keys[3] <= 0.0
-            || keys[first * 4..end * 4].chunks_exact(8).any(|track| {
-                track[0] < end as f32
-                    || track[0] >= track[1]
-                    || track[1] >= track[2]
-                    || track[2] > rows as f32
-                    || track[..3].iter().any(|i| i.fract() != 0.0)
-            })
+            || keys[first * 4..end * 4]
+                .as_chunks::<8>()
+                .0
+                .iter()
+                .any(|track| {
+                    track[3] >= track[4]
+                        || track[0] < end as f32
+                        || track[0] >= track[1]
+                        || track[1] >= track[2]
+                        || track[2] > rows as f32
+                        || track[..3].iter().any(|i| i.fract() != 0.0)
+                })
         {
             return Err("Invalid effect tracks".into());
         }

@@ -24,14 +24,14 @@ const build = (loop: string, textures: readonly string[], looks = renamed, inlin
     (
       kind,
       i,
-    ) => `element e${i} : ${kind} { time = 0s..0.6s; scale = 1; alpha = 1 -> ${loop === 'loop' ? 1 : 0};
+    ) => `element e${i} : ${kind} { time = 0s..0.6s; scale = 1; emissive = ${i ? 0.5 : 4}; alpha = 1 -> ${loop === 'loop' ? 1 : 0};
       ${i ? '' : 'dissolve voronoi { frames = 4; }'} texture ${textures[i] ?? textures[0]} }`,
   );
   const source = `ashfox 1 vfx probe { import "../module/looks.ashfox" as k; ${inline}
     duration = 0.6s; loop = ${loop}; palette { core = #fff7d6; mid = #ff8a24; edge = #7a2d0e;
     smoke = #2b2326; } ${elements.join('\n')}
     emitter p : voxel_burst { time = 0s..0.2s; seed = 9; count = 6; life = 0.2s..0.3s;
-      size_over_life = 1u -> 0u; color_over_life = core -> edge; } }`;
+      emissive_over_life = 3 -> 1 -> 0; size_over_life = 1u -> 0u; color_over_life = core -> edge; } }`;
   const files = [
     { path: 'assets/module/looks.ashfox', source: looks },
     { path: 'assets/vfx/probe.ashfox', source },

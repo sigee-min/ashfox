@@ -8,18 +8,23 @@ import type {
   AshfoxRuntimeOptions,
   AshfoxRuntimeStats,
   AshfoxVfxHandle,
+  AshfoxVfxSpawn,
 } from './types';
 
 import * as THREE from 'three';
 import { particleQuad, particleMesh } from './worldParticlePass';
 import { threeAdapter } from './adapter';
-import type { EffectLayer } from '../../spec/vfx';
+import { validateEffectLayer, type EffectLayer } from '../../spec/vfx';
 export function bindEffect(root: THREE.Object3D) {
   const layers: THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>[] = [];
   root.traverse((obj) => {
     const mesh = obj as THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>;
-    if (mesh.isMesh && mesh.material.userData?.ashfoxEffect) layers.push(mesh);
+    if (mesh.isMesh && mesh.material.userData?.ashfoxEffect) {
+      validateEffectLayer(mesh.material.userData.ashfoxEffect);
+      layers.push(mesh);
+    }
   });
+  const radiance = new THREE.Vector2(1, 0);
   const clock = { value: 0 };
   const bindings = layers.map((source) => {
     const mat = source.material;
@@ -60,6 +65,7 @@ export function bindEffect(root: THREE.Object3D) {
         uniforms: {
           ...THREE.UniformsUtils.clone(THREE.UniformsLib.fog),
           uTime: clock,
+          uRadiance: { value: radiance },
           uKeys: { value: keys },
           uMap: { value: mat.map },
           uTint: { value: mat.color },
@@ -70,6 +76,9 @@ export function bindEffect(root: THREE.Object3D) {
     );
     mesh.material.userData = mat.userData;
     mesh.visible = true;
+    mesh.frustumCulled = true;
+    if (burst)
+      geometry.boundingSphere = geometry.boundingBox!.getBoundingSphere(new THREE.Sphere());
     const group = new THREE.Group();
     const parent = source.parent!;
     if (!burst) {
@@ -95,7 +104,7 @@ export function bindEffect(root: THREE.Object3D) {
     pose(time: number) {
       clock.value = time;
     },
-    detach() {},
+    radiance,
     dispose() {
       for (const b of bindings) {
         b.mesh.parent!.removeFromParent();
@@ -119,6 +128,7 @@ interface VfxInstance {
   stopped: boolean;
   activation: number;
   owner: object | null;
+  anchor: THREE.Object3D | null;
   id: string;
   generation: number;
   template: AshfoxTemplate;
@@ -132,6 +142,79 @@ function reportDiagnostic(opts: AshfoxRuntimeOptions, diagnostic: AshfoxRuntimeD
     });
   }
 }
+
+function placement(scene: THREE.Scene, anchor: THREE.Object3D, spawn: AshfoxVfxSpawn) {
+  const {
+    attach,
+    normal = new THREE.Vector3(0, 1, 0),
+    rotation = 0,
+    seed = 0,
+    scale = 1,
+    intensity = 1,
+    hue = 0,
+  } = spawn;
+  if (
+    ![normal.lengthSq(), rotation, scale, intensity, hue].every(Number.isFinite) ||
+    normal.lengthSq() === 0 ||
+    scale <= 0 ||
+    intensity < 0 ||
+    seed !== seed >>> 0 ||
+    !['local', 'world'].includes(attach)
+  )
+    throw new Error('Invalid effect spawn');
+  const position = new THREE.Vector3();
+  const world = attach === 'world';
+  if (world) scene.worldToLocal(anchor.getWorldPosition(position));
+  const orientation = new THREE.Quaternion().setFromUnitVectors(
+    new THREE.Vector3(0, 1, 0),
+    normal.clone().normalize(),
+  );
+  const angle = rotation + (Math.imul(seed, 0x9e3779b9) >>> 0) * ((2 * Math.PI) / 4294967296);
+  orientation.multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), angle));
+  if (world) orientation.premultiply(scene.getWorldQuaternion(new THREE.Quaternion()).invert());
+  return {
+    position,
+    orientation,
+    scale,
+    intensity,
+    hue: (hue - Math.floor(hue)) * 3,
+    parent: world ? scene : anchor,
+  };
+}
+
+function attached(scene: THREE.Scene, anchor: THREE.Object3D) {
+  for (let node: THREE.Object3D | null = anchor; node; node = node.parent)
+    if (node === scene) return true;
+  return false;
+}
+
+const resolveVfx = (
+  opts: AshfoxRuntimeOptions,
+  manifest: AshfoxManifest,
+  id: string,
+): AshfoxManifestAsset | undefined => {
+  const asset = manifest.assets.find((a) => a.id === id || a.id === `vfx.${id}`);
+  if (!asset || asset.kind !== 'vfx' || !asset.model) {
+    reportDiagnostic(opts, {
+      code: 'vfx.unresolved',
+      assetId: id,
+      message: `VFX "${id}" has no kind:"vfx" manifest entry with a model`,
+    });
+    return undefined;
+  }
+  if (
+    (asset.loop !== 'once' && asset.loop !== 'loop') ||
+    !(typeof asset.durationSeconds === 'number' && asset.durationSeconds > 0)
+  ) {
+    reportDiagnostic(opts, {
+      code: 'vfx.timing',
+      assetId: asset.id,
+      message: `VFX "${asset.id}" manifest entry lacks loop or durationSeconds`,
+    });
+    return undefined;
+  }
+  return asset;
+};
 
 function createVfxService(
   opts: AshfoxRuntimeOptions,
@@ -148,29 +231,6 @@ function createVfxService(
     inst.mixer.stopAllAction();
     templates.release(inst.template);
   };
-  const resolveVfx = (manifest: AshfoxManifest, id: string): AshfoxManifestAsset | undefined => {
-    const asset = manifest.assets.find((a) => a.id === id || a.id === `vfx.${id}`);
-    if (!asset || asset.kind !== 'vfx' || !asset.model) {
-      reportDiagnostic(opts, {
-        code: 'vfx.unresolved',
-        assetId: id,
-        message: `VFX "${id}" has no kind:"vfx" manifest entry with a model`,
-      });
-      return undefined;
-    }
-    if (
-      (asset.loop !== 'once' && asset.loop !== 'loop') ||
-      !(typeof asset.durationSeconds === 'number' && asset.durationSeconds > 0)
-    ) {
-      reportDiagnostic(opts, {
-        code: 'vfx.timing',
-        assetId: asset.id,
-        message: `VFX "${asset.id}" manifest entry lacks loop or durationSeconds`,
-      });
-      return undefined;
-    }
-    return asset;
-  };
   const createInstance = async (
     id: string,
     asset: AshfoxManifestAsset,
@@ -178,6 +238,13 @@ function createVfxService(
   ): Promise<VfxInstance> => {
     const gen = generation;
     const { template, root } = await templates.instantiate(resolveRelUrl(asset.model!, baseUrl));
+    let effect: ReturnType<typeof bindEffect>;
+    try {
+      effect = bindEffect(root);
+    } catch (error) {
+      templates.release(template);
+      throw error;
+    }
     const mixer = new THREE.AnimationMixer(root);
     const clip = template.animations[0];
     const loop = asset.loop === 'loop';
@@ -189,7 +256,7 @@ function createVfxService(
     return {
       root,
       mixer,
-      effect: bindEffect(root),
+      effect,
       action,
       elapsed: 0,
       duration: asset.durationSeconds!,
@@ -197,6 +264,7 @@ function createVfxService(
       stopped: false,
       activation: 0,
       owner: null,
+      anchor: null,
       id,
       generation: gen,
       template,
@@ -205,10 +273,10 @@ function createVfxService(
   const retire = (index: number): void => {
     const inst = activeVfx[index]!;
     inst.activation = 0;
-    inst.effect.detach();
     inst.root.visible = false;
     inst.root.removeFromParent();
     inst.owner = null;
+    inst.anchor = null;
     const last = activeVfx.pop()!;
     if (last !== inst) activeVfx[index] = last;
     if (inst.generation !== generation) {
@@ -227,16 +295,22 @@ function createVfxService(
     id: string,
     anchor: THREE.Object3D,
     owner: object | null = null,
+    spawn: AshfoxVfxSpawn = { attach: 'local' },
   ): Promise<AshfoxVfxHandle | null> => {
+    const requested = generation;
     try {
+      const pose = placement(opts.scene, anchor, spawn);
+      const tracked = spawn.attach === 'local' && attached(opts.scene, anchor) ? anchor : null;
+      const current = () =>
+        requested === generation && live(owner) && (!tracked || attached(opts.scene, tracked));
       const manifest = await getManifest();
-      if (!live(owner)) return null;
-      const asset = resolveVfx(manifest, id);
+      if (!current()) return null;
+      const asset = resolveVfx(opts, manifest, id);
       if (!asset) return null;
       const inst =
         vfxPool.get(id)?.pop() ??
         (await createInstance(id, asset, manifest.baseUrl ?? opts.manifestUrl));
-      if (!live(owner)) {
+      if (!current()) {
         releaseVfxInst(inst);
         return null;
       }
@@ -244,11 +318,16 @@ function createVfxService(
       inst.activation = activation;
       inst.elapsed = 0;
       inst.stopped = false;
-      inst.owner = owner;
+      inst.owner = pose.parent === opts.scene ? null : owner;
+      inst.anchor = tracked;
+      inst.root.position.copy(pose.position);
+      inst.root.quaternion.copy(pose.orientation);
+      inst.root.scale.setScalar(pose.scale);
+      inst.effect.radiance.set(pose.intensity, pose.hue);
       inst.action?.reset().play();
       inst.mixer.update(0);
       inst.root.visible = true;
-      anchor.add(inst.root);
+      pose.parent.add(inst.root);
       inst.effect.pose(0);
       activeVfx.push(inst);
       opts.onVfxSpawn?.({ id, anchor: anchor.name, object: inst.root, loop: inst.loop });
@@ -261,7 +340,7 @@ function createVfxService(
         },
       };
     } catch (err) {
-      if (live(owner)) {
+      if (requested === generation && live(owner)) {
         reportDiagnostic(opts, {
           code: 'vfx.load_failed',
           assetId: id,
@@ -271,13 +350,22 @@ function createVfxService(
       return null;
     }
   };
+  const invalidate = (): void => {
+    generation += 1;
+    for (const bucket of vfxPool.values()) for (const inst of bucket) releaseVfxInst(inst);
+    vfxPool.clear();
+  };
   return {
     spawnVfx,
     updateVfx: (dt: number): void => {
       for (let i = activeVfx.length - 1; i >= 0; i -= 1) {
         const inst = activeVfx[i]!;
         inst.elapsed += dt;
-        if (inst.stopped || (!inst.loop && inst.elapsed >= inst.duration)) {
+        if (
+          inst.stopped ||
+          (inst.anchor && !attached(opts.scene, inst.anchor)) ||
+          (!inst.loop && inst.elapsed >= inst.duration)
+        ) {
           retire(i);
           continue;
         }
@@ -290,20 +378,10 @@ function createVfxService(
         if (activeVfx[i]!.owner === owner) retire(i);
       }
     },
-    invalidate: (): void => {
-      generation += 1;
-      for (const bucket of vfxPool.values()) for (const inst of bucket) releaseVfxInst(inst);
-      vfxPool.clear();
-    },
+    invalidate,
     dispose: (): void => {
-      for (const inst of activeVfx) {
-        inst.activation = 0;
-        inst.root.removeFromParent();
-        releaseVfxInst(inst);
-      }
-      for (const bucket of vfxPool.values()) for (const inst of bucket) releaseVfxInst(inst);
-      activeVfx.length = 0;
-      vfxPool.clear();
+      invalidate();
+      while (activeVfx.length) retire(activeVfx.length - 1);
     },
     stats: () => {
       let pooled = 0;

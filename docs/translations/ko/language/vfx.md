@@ -17,6 +17,8 @@
 | `element <id> : <primitive>` | 절차적 지오메트리 요소(`slash_arc`, `ribbon`, `ring`, `beam`, `dome`) |
 | `emitter <id> : voxel_burst` | 결정적 입자 시뮬레이션 방출기 |
 
+`element`와 `emitter` 모두 `emissive`와 `emissive_over_life`를 지원합니다. 두 값의 기본값은 각각 1입니다. SDK는 블룸 적용 전에 선형 RGB에 두 값을 곱하고 알파는 그대로 유지합니다. 0 이상의 유한한 값을 사용하세요. 예를 들어 `emissive = 4; emissive_over_life = 1 -> 0.25 -> 0;`은 원래 밝기의 4배로 시작해 요소 또는 개별 입자의 수명이 절반 지났을 때 원래 밝기에 도달한 뒤 검은색으로 페이드합니다. 요소를 투명하게 만들려면 `alpha`를 조절하세요.
+
 ## 지오메트리 요소 (`element <id> : <primitive>`)
 
 `element` 공통 속성: `time = <start>..<end>;`, `blend = additive | blend;`, `texture <name> { ... }`, `dissolve <mode> { ... }`, `at`, `rotate`, `spin`, `scale`, `alpha`, `color = core | mid | edge | smoke;`.

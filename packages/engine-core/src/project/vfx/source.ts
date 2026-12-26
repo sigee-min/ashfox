@@ -37,6 +37,7 @@ import {
   asName,
   asNumber,
   asNumberCurve,
+  readEmission,
   asPaletteRole,
   asRange,
   asVec3,
@@ -175,6 +176,7 @@ export const readVfxElement = (
     id,
     startTime,
     endTime,
+    ...readEmission(props, file, env),
     blendMode,
     primitive: readVfxPrimitive(primitive, props, file, env),
     ...(dissolveBlock

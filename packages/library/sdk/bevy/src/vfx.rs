@@ -24,8 +24,16 @@ use std::{
 #[derive(Resource)]
 pub struct AshfoxEffects(pub Handle<AshfoxGameManifest>);
 
-/// Spawn this component on a dedicated entity with a local transform and optional
-/// `ChildOf` anchor. Despawn that entity to cancel, including during load.
+/// Space of a resolved effect request.
+#[derive(Clone, Copy, Debug)]
+pub enum AshfoxAttach {
+    /// Capture the anchor origin once, before loading.
+    World,
+    /// Follow the anchor until it is despawned.
+    Local,
+}
+
+/// Spawn this component on a dedicated entity. Despawn that entity to cancel during load or playback.
 /// One-shots and failures despawn automatically. Names accept the manifest ID or cue name.
 ///
 /// Joint and socket cues attach to the target resolved by the animation player.
@@ -42,7 +50,11 @@ pub struct AshfoxEffects(pub Handle<AshfoxGameManifest>);
 /// world.insert_resource(AshfoxEffects(pack));
 /// let socket = world.spawn(Transform::default()).id();
 /// let actor = world.spawn_empty().id();
-/// let direct = world.spawn((AshfoxEffect("flash".into()), ChildOf(socket))).id();
+/// let direct = world.spawn(AshfoxEffect::new("flash", socket)).id();
+/// let hit = || AshfoxEffect { attach: AshfoxAttach::World, normal: Vec3::NEG_X, seed: 4, ..AshfoxEffect::new("flash", socket) };
+/// let detached = world.spawn(hit()).id();
+/// world.flush();
+/// world.get_mut::<Transform>(socket).unwrap().translation = Vec3::X;
 /// let cue = |entity, kind| AshfoxAnimationCue {
 ///     entity,
 ///     target: Some(socket),
@@ -62,7 +74,7 @@ pub struct AshfoxEffects(pub Handle<AshfoxGameManifest>);
 /// world.flush();
 /// let mut effects = world.query::<(&AshfoxEffect, &ChildOf)>();
 /// assert_eq!(effects.iter(world).count(), 2);
-/// assert!(effects.iter(world).all(|(fx, parent)| fx.0 == "flash" && parent.parent() == socket));
+/// assert!(effects.iter(world).all(|(fx, parent)| fx.name == "flash" && parent.parent() == socket));
 /// world.despawn(actor);
 /// assert!(world.get_entity(direct).is_ok());
 /// assert_eq!(effects.iter(world).count(), 1);
@@ -71,12 +83,98 @@ pub struct AshfoxEffects(pub Handle<AshfoxGameManifest>);
 /// world.flush();
 /// assert_eq!(effects.iter(world).count(), 2);
 /// world.despawn(socket);
+/// let pose = world.get::<Transform>(detached).unwrap();
+/// assert_eq!(pose.translation, Vec3::ZERO);
+/// assert!((pose.rotation * Vec3::Y).abs_diff_eq(Vec3::NEG_X, 1e-5));
+/// let stale = world.spawn(hit()).id();
+/// world.flush();
+/// assert!(world.get_entity(stale).is_err());
 /// assert!(world.get_entity(other).is_ok());
 /// assert_eq!(effects.iter(world).count(), 0);
 /// ```
 #[derive(Component)]
 #[require(Transform, Visibility, DespawnOnExit<AshfoxWorldPhase> = DespawnOnExit(AshfoxWorldPhase::Active))]
-pub struct AshfoxEffect(pub String);
+pub struct AshfoxEffect {
+    /// Manifest ID or cue name.
+    pub name: String,
+    /// Generational anchor at dispatch.
+    pub anchor: Entity,
+    /// Placement space.
+    pub attach: AshfoxAttach,
+    /// Direction of +Y in the selected space.
+    pub normal: Vec3,
+    /// Deterministic azimuth variation.
+    pub seed: u32,
+    /// Radians about the normal.
+    pub rotation: f32,
+    /// Positive uniform size multiplier.
+    pub scale: f32,
+    /// Linear radiance multiplier.
+    pub intensity: f32,
+    /// Cyclic hue offset in turns.
+    pub hue: f32,
+}
+
+impl AshfoxEffect {
+    /// A local effect with neutral gain and orientation.
+    pub fn new(name: impl Into<String>, anchor: Entity) -> Self {
+        Self {
+            name: name.into(),
+            anchor,
+            attach: AshfoxAttach::Local,
+            normal: Vec3::Y,
+            seed: 0,
+            rotation: 0.,
+            scale: 1.,
+            intensity: 1.,
+            hue: 0.,
+        }
+    }
+}
+
+fn place(
+    event: On<Add<AshfoxEffect>>,
+    requests: Query<&AshfoxEffect>,
+    transforms: bevy::transform::helper::TransformHelper,
+    mut commands: Commands,
+) {
+    let Ok(fx) = requests.get(event.entity) else {
+        return;
+    };
+    let mut entity = commands.entity(event.entity);
+    let Ok(anchor) = transforms.compute_global_transform(fx.anchor) else {
+        entity.despawn();
+        return;
+    };
+    let Some(normal) = fx.normal.try_normalize() else {
+        entity.despawn();
+        return;
+    };
+    if !fx.scale.is_finite()
+        || fx.scale <= 0.
+        || !fx.intensity.is_finite()
+        || fx.intensity < 0.
+        || !fx.hue.is_finite()
+        || !fx.rotation.is_finite()
+    {
+        entity.despawn();
+        return;
+    }
+    let angle = fx.rotation
+        + fx.seed.wrapping_mul(0x9e3779b9) as f32 * (std::f32::consts::TAU / 4294967296.);
+    let translation = match fx.attach {
+        AshfoxAttach::World => anchor.translation(),
+        AshfoxAttach::Local => {
+            entity.insert(ChildOf(fx.anchor));
+            Vec3::ZERO
+        }
+    };
+    entity.insert(Transform {
+        translation,
+        rotation: Quat::from_rotation_arc(Vec3::Y, normal) * Quat::from_rotation_y(angle),
+        scale: Vec3::splat(fx.scale),
+    });
+}
 
 /// A requested effect failed to resolve or load.
 #[derive(Event, Debug)]
@@ -91,7 +189,7 @@ pub(super) struct EffectsPlugin;
 
 impl Plugin for EffectsPlugin {
     fn build(&self, app: &mut App) {
-        app.add_observer(cue);
+        app.add_observer(cue).add_observer(place);
     }
     fn finish(&self, app: &mut App) {
         if app.get_sub_app(RenderApp).is_none() {
@@ -126,7 +224,7 @@ fn cue(event: On<AshfoxAnimationCue>, catalog: Option<Res<AshfoxEffects>>, mut c
         });
         return;
     };
-    let mut effect = commands.spawn((AshfoxEffect(event.name.clone()), ChildOf(anchor)));
+    let mut effect = commands.spawn(AshfoxEffect::new(event.name.clone(), anchor));
     if anchor != event.entity {
         effect.insert(CuedBy(event.entity));
     }
@@ -153,7 +251,7 @@ struct Playing {
 #[derive(Resource, Default)]
 struct Playback {
     products: HashMap<AssetId<Gltf>, Weak<Product>>,
-    values: Vec<f32>,
+    values: Vec<Vec4>,
     free: Vec<usize>,
     buffer: Option<Handle<ShaderBuffer>>,
 }
@@ -202,7 +300,7 @@ fn advance(
             effect.elapsed %= duration;
         }
         let t = effect.elapsed as f32;
-        clocks.values[effect.slot] = t;
+        clocks.values[effect.slot].x = t;
         if let Some((_, node)) = &effect.product.graph {
             player.play(*node).pause().set_seek_time(t);
         }
@@ -276,7 +374,7 @@ fn load(
                 return Err("No effect manifest mounted".into());
             };
             let Some(source) = pending else {
-                if let Some(source) = resolve(&request.0, catalog, &manifests, &server)? {
+                if let Some(source) = resolve(&request.name, catalog, &manifests, &server)? {
                     commands.entity(entity).insert(source);
                 }
                 return Ok(());
@@ -295,7 +393,7 @@ fn load(
                 let buffer = clocks
                     .buffer
                     .clone()
-                    .unwrap_or_else(|| products.buffers.add(ShaderBuffer::from(vec![0.0f32])));
+                    .unwrap_or_else(|| products.buffers.add(ShaderBuffer::from(vec![Vec4::ZERO])));
                 let p = Arc::new(products.prepare(&source.model, &buffer)?);
                 clocks.buffer = Some(buffer);
                 clocks.products.insert(id, Arc::downgrade(&p));
@@ -304,10 +402,11 @@ fn load(
             let slot = clocks.free.last().copied().unwrap_or(clocks.values.len());
             product.check_slot(slot)?;
             clocks.free.pop();
+            let state = Vec4::new(0., request.intensity, request.hue.rem_euclid(1.) * 3., 0.);
             if slot == clocks.values.len() {
-                clocks.values.push(0.0)
+                clocks.values.push(state)
             } else {
-                clocks.values[slot] = 0.0
+                clocks.values[slot] = state
             }
             product.spawn(&mut commands, entity, slot);
             commands.entity(entity).remove::<Loading>().insert(Playing {
@@ -320,7 +419,7 @@ fn load(
         };
         if let Err(reason) = start() {
             commands.trigger(AshfoxEffectFailed {
-                name: request.0.clone(),
+                name: request.name.clone(),
                 reason,
             });
             commands.entity(entity).despawn();

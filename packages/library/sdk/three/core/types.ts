@@ -197,6 +197,20 @@ interface AshfoxVfxSpawnEvent {
   readonly loop: boolean;
 }
 
+export interface AshfoxVfxSpawn {
+  /** World captures the anchor origin immediately. Local follows the anchor until removal. */
+  readonly attach: 'world' | 'local';
+  /** Direction of +Y in the selected space. */
+  readonly normal?: THREE.Vector3;
+  /** Unsigned 32-bit variation seed. Rotation is in radians about the normal. */
+  readonly seed?: number;
+  readonly rotation?: number;
+  readonly scale?: number;
+  readonly intensity?: number;
+  /** Cyclic hue offset in turns. */
+  readonly hue?: number;
+}
+
 export interface AshfoxVfxHandle {
   readonly id: string;
   readonly object: THREE.Object3D;
@@ -395,7 +409,11 @@ export interface AshfoxRuntime {
     idOrUrl: string,
     opts?: AshfoxRegionalWorldLoadOptions,
   ): Promise<AshfoxRegionalWorldHandle>;
-  spawnVfx(id: string, anchor: THREE.Object3D): Promise<AshfoxVfxHandle | null>;
+  spawnVfx(
+    id: string,
+    anchor: THREE.Object3D,
+    spawn?: AshfoxVfxSpawn,
+  ): Promise<AshfoxVfxHandle | null>;
   loadSprite(id: string): Promise<AshfoxSprite>;
   loadSpriteAtlas(signal?: AbortSignal): Promise<AshfoxSpriteAtlas>;
   update(dt: number, cameraOrPos?: AshfoxCameraTarget): void;

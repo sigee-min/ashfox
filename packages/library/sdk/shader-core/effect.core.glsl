@@ -20,11 +20,11 @@ float ashfoxEase(float t, float code) {
   return t;
 }
 
-float ashfoxOpacity(float age, int count) {
+float ashfoxCurve(float age, int first, int count) {
   if (count == 0) return 1.0;
-  vec3 a = ashfoxKey(2).xyz;
+  vec3 a = ashfoxKey(first).xyz;
   for (int i = 1; i < count; i++) {
-    vec3 b = ashfoxKey(i + 2).xyz;
+    vec3 b = ashfoxKey(i + first).xyz;
     if (age <= b.x) {
       float t = clamp((age - a.x) / max(1e-7, b.x - a.x), 0.0, 1.0);
       return mix(a.y, b.y, ashfoxEase(t, b.z));
@@ -38,15 +38,17 @@ vec4 ashfoxEffect(float clockTime, int slot, out vec3 center, out vec2 extent, o
   roll = 0.0;
   vec4 header = ashfoxKey(0);
   int count = int(header.z);
+  int gains = int(ashfoxKey(1).w);
   if (header.w == 0.0) {
     center = vec3(0.0, 0.0, 0.0);
     extent = vec2(0.0, 0.0);
     velocity = center;
     phase = clamp((clockTime - header.x) / max(1e-7, header.y - header.x), 0.0, 1.0);
-    float alpha = clockTime >= header.x && clockTime <= header.y ? ashfoxOpacity(phase, count) : 0.0;
-    return vec4(1.0, 1.0, 1.0, alpha);
+    float alpha = clockTime >= header.x && clockTime <= header.y ? ashfoxCurve(phase, 2, count) : 0.0;
+    float gain = ashfoxCurve(phase, 2 + count, gains);
+    return vec4(gain, gain, gain, alpha);
   }
-  int index = 2 + count + slot * 2;
+  int index = 2 + count + gains + slot * 2;
   vec4 row = ashfoxKey(index);
   float life = ashfoxKey(index + 1).x - row.w;
   float t = header.x > 0.0 ? mod(clockTime, header.x) : clockTime;
@@ -60,7 +62,7 @@ vec4 ashfoxEffect(float clockTime, int slot, out vec3 center, out vec2 extent, o
   vec3 unused;
   center = ashfoxTrack(int(row.x), int(row.y), t, velocity) * header.w;
   extent = ashfoxTrack(int(row.y), int(row.z), t, unused).xy * (0.5 * header.w);
-  return vec4(rgb, age >= 0.0 && age < life ? 1.0 : 0.0);
+  return vec4(rgb * ashfoxCurve(phase, 2 + count, gains), age >= 0.0 && age < life ? 1.0 : 0.0);
 }
 
 vec2 ashfoxStreak(vec2 dir, vec2 p, float roll) {

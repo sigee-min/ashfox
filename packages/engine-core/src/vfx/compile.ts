@@ -17,6 +17,7 @@ import {
 import { bakeDissolveFlipbook } from './dissolve';
 import { planVfxFlipbook } from './flipbook';
 import { resolvePaletteHex } from './oklch';
+import { emissionStops } from './particleCurves';
 import { simulateVoxelBurst } from './particles';
 import { buildVfxPrimitive } from './primitives';
 import { burstSpriteBytes, preflightVfxTextureBudget } from './texBudget';
@@ -39,6 +40,8 @@ const ELEMENT_KEYS = new Set([
   'startTime',
   'endTime',
   'blendMode',
+  'emissive',
+  'emissiveOverLife',
   'primitive',
   'texture',
   'dissolve',
@@ -72,6 +75,8 @@ const EMITTER_KEYS = new Set([
   'velocityStretch',
   'spinSpeedDeg',
   'blendMode',
+  'emissive',
+  'emissiveOverLife',
 ]);
 
 const isRecord = (v: unknown): v is Record<string, unknown> =>
@@ -134,10 +139,16 @@ const isEmitterArray = (value: unknown): value is readonly VfxRecipe['emitters']
  * violation (pointer + expectation + actual) so the directory compiler reports it as a diagnostic.
  */
 export const findVfxEmitterTimingIssue = (
-  emitters: readonly Pick<VfxEmitterSpec, 'startTime' | 'endTime' | 'lifeMax'>[],
+  emitters: readonly Pick<VfxEmitterSpec, 'startTime' | 'endTime' | 'lifeMin' | 'lifeMax'>[],
   duration: number,
   loop: VfxRecipe['loop'],
-): { readonly pointer: string; readonly expected: string; readonly actual: string } | undefined => {
+):
+  | {
+      readonly pointer: string;
+      readonly expected: string;
+      readonly actual: string;
+    }
+  | undefined => {
   for (let i = 0; i < emitters.length; i += 1) {
     const em = emitters[i]!;
     if (!(em.startTime >= 0 && em.startTime <= em.endTime && em.endTime <= duration)) {
@@ -147,6 +158,12 @@ export const findVfxEmitterTimingIssue = (
         actual: `${em.startTime}..${em.endTime}`,
       };
     }
+    if (!(em.lifeMin > 0 && em.lifeMin <= em.lifeMax && Number.isFinite(em.lifeMax)))
+      return {
+        pointer: `emitters[${i}].life`,
+        expected: 'ordered positive lifetimes',
+        actual: `${em.lifeMin}..${em.lifeMax}`,
+      };
     if (loop === 'loop' && !(em.lifeMax <= duration)) {
       return {
         pointer: `emitters[${i}].life`,
@@ -208,6 +225,12 @@ const DEFAULT_ALPHA_CURVE: readonly VfxLifeStop<number>[] = Object.freeze([
 ]);
 
 const compileElement = (el: VfxElementSpec, palette: VfxPalette): CompiledVfxElement => {
+  if (!(
+    el.startTime >= 0 &&
+    Math.fround(el.startTime) < Math.fround(el.endTime) &&
+    Number.isFinite(Math.fround(el.endTime))
+  ))
+    throw new RangeError('Expected an ordered element lifetime.');
   const mesh = buildVfxPrimitive(el.primitive);
   const texture = synthesizeVfxTexture(el.texture, palette);
   const dissolveAtlas = el.dissolve
@@ -215,6 +238,7 @@ const compileElement = (el: VfxElementSpec, palette: VfxPalette): CompiledVfxEle
     : undefined;
   return Object.freeze({
     id: el.id,
+    emission: emissionStops(el),
     startTime: el.startTime,
     endTime: el.endTime,
     blendMode: el.blendMode,

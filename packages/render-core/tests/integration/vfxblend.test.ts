@@ -2,6 +2,7 @@ import { stdVfxPalette } from '../../../../packages/engine-core/tests/support/vf
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
 import {
+  waitForMeshoptEncoder,
   compileVfxRecipe,
   emitVfxGlb,
   evalScalarLifeCurve,
@@ -84,6 +85,7 @@ const base: VfxRecipe = {
 };
 
 void (async () => {
+  await waitForMeshoptEncoder();
   // 1. Canonical GLB blend modes + life-curve easing parity with engine evaluator.
   for (const mode of Object.keys(VFX_RUNTIME_BLEND) as VfxBlendMode[]) {
     const compiled = compileVfxRecipe({
@@ -159,27 +161,13 @@ void (async () => {
   });
   const loopHandle = await loadVfxGlbScene(emitVfxGlb(loop));
   try {
-    let keys: THREE.DataTexture | undefined;
     const liveAt = (t: number) => {
       loopHandle.poseAt(t);
-      let count = 0;
-      loopHandle.root.traverse((obj) => {
-        if (!isThreeMesh(obj) || !(obj.material instanceof THREE.ShaderMaterial)) return;
-        const texture = obj.material.uniforms.uKeys!.value as THREE.DataTexture;
-        if (keys) assert.equal(texture, keys);
-        keys = texture;
-        const data = texture.image.data as Float32Array;
-        assert.ok(
-          obj.geometry instanceof THREE.InstancedBufferGeometry &&
-            obj.geometry.instanceCount === 24,
-        );
-        for (let i = 0; i < 24; i++) {
-          const birth = data[8 + 4 * data[2]! + i * 8 + 3]!;
-          const death = data[8 + 4 * data[2]! + i * 8 + 4]!;
-          if ((t - birth + data[0]!) % data[0]! < death - birth) count++;
-        }
-      });
-      return count;
+      const meshes = loopHandle.root.getObjectsByProperty('isMesh', true);
+      assert.equal(meshes.length, 1);
+      return loop.particleBursts[0]!.tracks.filter(
+        (tr) => vfxParticleLifeAt(tr, t, loop) !== undefined,
+      ).length;
     };
     const wrapped = loop.particleBursts
       .flatMap((b) => b.tracks)

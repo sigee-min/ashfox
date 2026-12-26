@@ -11,7 +11,7 @@ import type {
 import { createMulberry32 } from '../math/rng';
 import { curlNoise3D } from './noise';
 import { paletteRampStops } from './oklch';
-import { evalScalarLifeCurve, particleOrientation } from './particleCurves';
+import { emissionStops, evalScalarLifeCurve, particleOrientation } from './particleCurves';
 import { vfxClipSpans, type VfxParticleClip } from './particleLife';
 import { resolveEmitterShape, type ResolvedEmitterShape } from './emitterShape';
 import { rdpSimplifyQuat, rdpSimplifyVec3 } from './rdp';
@@ -469,6 +469,7 @@ export const simulateVoxelBurst = (
   return Object.freeze({
     id: spec.id,
     particleShape: spec.particle,
+    emission: emissionStops(spec),
     blendMode: spec.blendMode ?? 'additive',
     paletteColors: Object.freeze(rampColors),
     particleCount: count,

@@ -21,7 +21,7 @@ pub mod ux;
 #[cfg(feature = "client")]
 mod vfx;
 #[cfg(feature = "client")]
-pub use vfx::{AshfoxEffect, AshfoxEffectFailed, AshfoxEffects};
+pub use vfx::{AshfoxAttach, AshfoxEffect, AshfoxEffectFailed, AshfoxEffects};
 
 pub use ashfox_bevy_animation as animation;
 pub use ashfox_bevy_foundation as foundation;

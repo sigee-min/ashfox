@@ -16,6 +16,13 @@ import { REPO_ROOT } from './harness';
 
 const MANIFEST: RuntimeManifestFixture = {
   assets: [
+    {
+      id: 'vfx.flash',
+      kind: 'vfx',
+      model: 'models/lantern.glb',
+      loop: 'once',
+      durationSeconds: 1,
+    },
     { id: 'prop.lantern', kind: 'model', model: 'models/lantern.glb' },
     {
       id: 'sfx.ping',
@@ -201,15 +208,36 @@ const buildClientBundle = (sdkSource: string): string =>
               await ctrl('wait-sse', { count: 1 });
               await ctrl('hold-next-glb');
               const pending = dRt.spawn('prop.lantern', { world: dryWorld });
+              const anchor = new THREE.Group();
+              dScene.add(anchor);
+              const stale = dRt.spawnVfx('flash',anchor);
               await ctrl('wait-held-glb');
               await ctrl('push-sse', { ...ev1, hash: 'hash-inflight', timestamp: 5000 });
               await waitFor(() => dInvalidated, 'inflight SSE received');
               await ctrl('release-glb');
+              eq(await stale, null, 'stale effect generation');
               const live = await pending;
               renderer.render(dScene, cam);
               ok(renderer.info.memory.geometries > 0, 'in-flight template stayed live');
               live.dispose();
               eq(renderer.info.memory.geometries, 0, 'in-flight template reclaimed on dispose');
+              const hit = {attach:'world',normal:new THREE.Vector3(-1,0,0),seed:7,scale:2};
+              anchor.position.x=1;
+              const detached=dRt.spawnVfx('flash',anchor,hit);
+              anchor.position.x=2;
+              const first=(await detached)!.object;
+              eq(first.position.x,1,'snapshot before load');
+              const repeat=(await dRt.spawnVfx('flash',anchor,hit))!.object;
+              ok(first.quaternion.equals(repeat.quaternion),'same seed replays');
+              ok(!first.quaternion.equals((await dRt.spawnVfx('flash',anchor,{...hit,seed:8}))!.object.quaternion),'distinct hits');
+              ok(new THREE.Vector3(0,1,0).applyQuaternion(first.quaternion).distanceTo(hit.normal)<1e-5,'normal basis');
+              const local=(await dRt.spawnVfx('flash',anchor,{attach:'local'}))!.object;
+              anchor.position.x=3;
+              eq(local.getWorldPosition(new THREE.Vector3()).x,3,'local follows');
+              anchor.removeFromParent(); dRt.update(0.1);
+              ok(!local.parent && first.parent===dScene,'only detached hits survive');
+              first.position.x=1000; dRt.update(1);
+              eq(dRt.getStats().vfx.active,0,'offscreen retirement');
               dHr.close(); dRt.dispose();
               await ctrl('wait-sse-closed');
             }
