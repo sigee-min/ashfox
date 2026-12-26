@@ -246,6 +246,7 @@ export function createAshfoxWaterMaterial(
 ): THREE.ShaderMaterial {
   const hasDepth =
     opts?.hasDepth ?? [...meshes].every((m) => Boolean(m.geometry?.getAttribute('_water_depth')));
+  const hasMotion = [...meshes].every((m) => Boolean(m.geometry?.getAttribute('_water_motion')));
   const hasSkyEdge = [...meshes].every((m) => Boolean(m.geometry?.getAttribute('_sky_edge')));
   const hasSkyAccess = opts?.hasSkyAccess ?? hasSkyEdge;
   const hasSkyExposure = opts?.hasSkyExposure ?? (meshes.size > 0 && hasSkyEdge);
@@ -296,6 +297,7 @@ export function createAshfoxWaterMaterial(
       uSceneProjectionInverse: { value: new THREE.Matrix4() },
       uResolution: { value: new THREE.Vector2(1, 1) },
       uIsUnderwater: { value: 0 },
+      uHasMotion: { value: hasMotion },
       uHasDepth: { value: hasDepth ? 1 : 0 },
       uHasSkyAccess: { value: hasSkyAccess ? 1 : 0 },
       uHasSkyExposure: { value: hasSkyExposure ? 1 : 0 },
@@ -348,7 +350,8 @@ export function waterMaterialForGeometry(
 ): THREE.ShaderMaterial {
   const hasSky = Boolean(mesh.geometry?.getAttribute('_sky_edge'));
   const hasDepth = Boolean(mesh.geometry?.getAttribute('_water_depth'));
-  const key = `${cascade ? 1 : 0}${hasSky ? 1 : 0}${hasDepth ? 1 : 0}`;
+  const hasMotion = Boolean(mesh.geometry?.getAttribute('_water_motion'));
+  const key = `${cascade ? 1 : 0}${hasSky ? 1 : 0}${hasDepth ? 1 : 0}${hasMotion ? 1 : 0}`;
   let variant = variants.get(key);
   if (!variant) {
     variant = new THREE.ShaderMaterial({
@@ -363,6 +366,7 @@ export function waterMaterialForGeometry(
         ...base.uniforms,
         uHasSkyExposure: { value: hasSky ? 1 : 0 },
         uHasSkyAccess: { value: hasSky ? 1 : 0 },
+        uHasMotion: { value: hasMotion },
         uHasDepth: { value: hasDepth ? 1 : 0 },
       },
     });
