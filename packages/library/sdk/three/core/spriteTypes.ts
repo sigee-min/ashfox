@@ -1,6 +1,6 @@
 import type * as THREE from 'three';
 import type { SpriteNineSlice } from '../../spec/gameManifest';
-import type { SpriteAtlasWire } from '../../spec/spriteAtlas';
+import type { SpriteAtlasWire, SpritePoint } from '../../spec/spriteAtlas';
 
 export type AshfoxSpriteFilter = 'nearest' | 'linear';
 
@@ -25,5 +25,10 @@ export interface AshfoxSpriteAtlas {
   readonly texture: THREE.Texture;
   /** The envelope validated by `readSpriteAtlas` (`spec/spriteAtlas.ts`). */
   readonly doc: SpriteAtlasWire;
+  pixelsPerUnit(sprite: string): number | undefined;
+  /** Original source edges relative to the exact pivot, in Y-up world units. */
+  sourceToWorld(id: string, point: SpritePoint): THREE.Vector2 | undefined;
+  /** Caller-owned geometry, positioned at the source pivot. Share the atlas material across frames. */
+  frame(id: string): THREE.PlaneGeometry | undefined;
   frameUv(id: string): readonly [number, number, number, number] | undefined;
 }

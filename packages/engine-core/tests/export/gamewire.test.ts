@@ -2,7 +2,8 @@ import assert from 'node:assert/strict';
 import * as THREE from 'three';
 import { generateRuntimeSdk } from '../../src';
 import { readGameAssetsManifest, readSpriteAtlas } from '../../src/sdk/gameManifest';
-import { readGameAssetManifest } from '../../../asset-build/src/packs/game/read';
+import { readGameAssetManifest, packGameSpriteAtlas } from '@ashfox/asset-build';
+import { encodePackPng } from '../../../asset-build/src/packs/game/raster';
 import { createAshfoxRuntime } from '../../../../packages/library/sdk/three/adapters/v185';
 import { VALID, manifestCases, type ManifestCase } from '../support/gamecases';
 import { compiledManifests } from '../support/compiledwire';
@@ -23,25 +24,22 @@ import {
 type Doc = Record<string, unknown>;
 const MANIFEST_URL = 'https://fixture.invalid/manifest.json';
 
-const ATLAS: Doc = {
-  format: 'ashfox-sprite-atlas',
-  version: 1,
-  uvOrigin: 'top-left',
-  image: 'sprites/atlas.png',
-  width: 32,
-  height: 32,
-  padding: 0,
-  sprites: {
-    'ui.panel': {
-      frame: { x: 0, y: 0, w: 16, h: 16 },
-      uv: [0, 0, 0.5, 0.5],
-      nineSlice: { left: 2, right: 2, top: 2, bottom: 2 },
-    },
+const ATLAS = packGameSpriteAtlas([
+  {
+    id: 'ui.panel',
+    sprite: 'ui.panel',
+    width: 16,
+    height: 16,
+    sockets: {},
+    hitboxes: [],
+    png: encodePackPng(16, 16, new Uint8Array(16 * 16 * 4)),
+    pivot: { x: 7.5, y: 9 },
+    nineSlice: { left: 2, right: 2, top: 2, bottom: 2 },
   },
-};
+]).manifest!;
 const atlasWith = (patch: Doc): Doc => ({ ...structuredClone(ATLAS), ...patch });
 const frameWith = (patch: Doc): Doc => {
-  const sprites = structuredClone(ATLAS.sprites) as Record<string, Doc>;
+  const sprites = ATLAS.sprites;
   return atlasWith({ sprites: { 'ui.panel': { ...sprites['ui.panel'], ...patch } } });
 };
 const BAD_ATLASES: readonly (readonly [string, Doc, RegExp])[] = [
@@ -49,10 +47,10 @@ const BAD_ATLASES: readonly (readonly [string, Doc, RegExp])[] = [
   ['version', atlasWith({ version: 2 }), /atlas\.version is not a valid const/],
   ['uvOrigin', atlasWith({ uvOrigin: 'bottom-left' }), /atlas\.uvOrigin is not a valid const/],
   ['unknown key', atlasWith({ trim: true }), /atlas has unknown field 'trim'/],
-  ['out of bounds', frameWith({ frame: { x: 20, y: 0, w: 16, h: 16 } }), /outside the atlas/],
-  ['unordered uv', frameWith({ uv: [0.5, 0, 0, 0.5] }), /sprites\.ui\.panel\.uv must be/],
-  ['uv range', frameWith({ uv: [0, 0, 1.5, 0.5] }), /sprites\.ui\.panel\.uv must be/],
-  ['frame key', frameWith({ frame: { x: 0, y: 0, w: 16 } }), /missing required field 'h'/],
+  ['out of bounds', frameWith({ packed: { x: 20, y: 0, w: 16, h: 16 } }), /outside the atlas/],
+  ['nonfinite pivot', frameWith({ pivot: { x: Infinity, y: 0 } }), /pivot.x/],
+  ['foreign reference', frameWith({ sprite: 'other' }), /foreign frame/],
+  ['frame key', frameWith({ packed: { x: 0, y: 0, w: 16 } }), /missing required field 'h'/],
   [
     'nine-slice zero center',
     frameWith({ nineSlice: { left: 8, right: 8, top: 2, bottom: 2 } }),
@@ -87,7 +85,7 @@ const BAD_ATLASES: readonly (readonly [string, Doc, RegExp])[] = [
   );
 
   const doc = readSpriteAtlas(JSON.parse(JSON.stringify(ATLAS)) as unknown);
-  assert.deepEqual(doc.sprites['ui.panel']?.uv, [0, 0, 0.5, 0.5]);
+  assert.equal(doc.sprites['ui.panel']?.pivot.x, 7.5);
   for (const [label, bad, pattern] of BAD_ATLASES) {
     assert.throws(() => readSpriteAtlas(bad), pattern, label);
   }
@@ -101,7 +99,7 @@ const testThreeRejectsBeforeLoading = async (): Promise<void> => {
       return new THREE.Texture();
     },
   };
-  for (const [label, bad, pattern] of [BAD_ATLASES[0]!, BAD_ATLASES[4]!]) {
+  for (const [label, bad, pattern] of BAD_ATLASES) {
     const runtime = createAshfoxRuntime({
       scene: new THREE.Scene(),
       manifestUrl: MANIFEST_URL,
@@ -123,7 +121,12 @@ const testThreeRejectsBeforeLoading = async (): Promise<void> => {
   assert.equal(textureLoads, 0);
 };
 
-const checkManifestCase = async ({ label, json, diagnostic }: ManifestCase): Promise<void> => {
+const checkManifestCase = async ({
+  label,
+  json,
+  diagnostic,
+  read,
+}: ManifestCase): Promise<void> => {
   const doc: unknown = JSON.parse(json);
   if (diagnostic) {
     assert.throws(() => readGameAssetsManifest(doc), diagnostic, `spec: ${label}`);
@@ -136,7 +139,12 @@ const checkManifestCase = async ({ label, json, diagnostic }: ManifestCase): Pro
   const runtime = createAshfoxRuntime({
     scene: new THREE.Scene(),
     manifestUrl: MANIFEST_URL,
-    fetchFn: async () => new Response(json),
+    fetchFn: async (url) =>
+      new Response(
+        read && String(url) !== MANIFEST_URL
+          ? new Uint8Array(read(new URL(String(url)).pathname.slice(1)))
+          : json,
+      ),
     textureLoader: {
       loadAsync: async () => {
         textureLoads++;
@@ -147,6 +155,8 @@ const checkManifestCase = async ({ label, json, diagnostic }: ManifestCase): Pro
   try {
     if (diagnostic)
       await assert.rejects(runtime.loadSprite('ui.panel'), diagnostic, `three: ${label}`);
+    else if (read)
+      assert.equal((await runtime.loadSpriteAtlas()).doc.sprites['ui.panel']?.nineSlice?.left, 2);
     else assert.equal((await runtime.loadSprite('ui.panel')).id, 'ui.panel', `three: ${label}`);
     assert.equal(textureLoads, diagnostic ? 0 : 1, `three texture loads: ${label}`);
   } finally {

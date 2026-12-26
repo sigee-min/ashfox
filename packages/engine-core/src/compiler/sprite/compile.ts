@@ -97,7 +97,21 @@ export const compileSpriteDocument = (raw: unknown, file = 'sprite.ashfox'): Spr
     const product: SpriteProduct = Object.freeze({
       id: doc.item.id,
       profile: doc.item.profile,
-      ...(doc.item.slice ? { nineSlice: doc.item.slice } : {}),
+      frames: [
+        {
+          id: doc.item.id,
+          sprite: doc.item.id,
+          width,
+          height,
+          png,
+          bounds: summary.bounds,
+          pivot: { x: width / 2, y: height / 2 },
+          sockets: {},
+          hitboxes: [],
+          ...(doc.item.slice ? { nineSlice: doc.item.slice } : {}),
+        },
+      ],
+      clips: {},
       ...final,
       png,
 

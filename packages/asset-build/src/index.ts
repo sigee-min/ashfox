@@ -47,9 +47,8 @@ export { DISK_CACHE_TOUCH_LOG_ENV, diskCacheBudgetBytes } from './node/diskCache
 export const compileGamePack: typeof compilePack = (pack, assets, artifacts, encoder, options) =>
   compilePack(pack, assets, artifacts, encoder, { ...options, worldAmbience });
 export { readGameAssetManifest } from './packs/game/read';
-export { packGameSpriteAtlas } from './packs/game/spriteAtlas';
+export { packGameSpriteAtlas, type SpriteAtlasInput } from './packs/game/spriteAtlas';
 export { openModelProject } from './bundle/delivery/model';
-export { parseSpriteNineSlice } from './bundle/delivery/sprite';
 export { readStandalone } from './node/standalone';
 export {
   assertWorkspaceLayout,

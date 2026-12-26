@@ -72,7 +72,7 @@ for (const size of [16, 24, 32, 48, 64]) {
   assert.ok(compiled.ok);
   const sprite = compiled.products[0]!;
   assert.equal(sprite.raster.width, size);
-  assert.deepEqual(sprite.nineSlice, { left: 2, right: 2, top: 2, bottom: 2 });
+  assert.deepEqual(sprite.frames[0]!.nineSlice, { left: 2, right: 2, top: 2, bottom: 2 });
   assert.equal(decodePngBytesRgba(sprite.png)!.rgba[3], 209);
   const audit = evaluateSpriteQuality(sprite);
   assert.deepEqual([audit.colors, audit.passed, audit.diagnostics.length], [2, true, 0]);

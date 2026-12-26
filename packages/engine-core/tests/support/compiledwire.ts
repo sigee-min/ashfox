@@ -99,10 +99,19 @@ const copySources = (root: string) => {
     }
     return { kind: 'models', name, format: 'glb', id: name };
   });
+  fs.mkdirSync(path.join(root, 'assets/sprites'), { recursive: true });
+  fs.writeFileSync(
+    path.join(root, 'assets/sprites/stitched_panel.ashfox'),
+    `ashfox 1 sprite stitched_panel {
+    profile = ui_9slice; canvas = (16px,16px); slice = (2px,2px,2px,2px);
+    export resource ink : material { ramp = [#151828,#405479,#7f9bb8,#ddfaff]; }
+    rect body { at = (3px,4px); size = (8px,6px); material = ink; tone = 2; }
+  }`,
+  );
   return [
     ...holds,
     source('models', 'tideline_heron', 'glb', 'bird.heron'),
-    source('sprites', 'stitched_panel', 'png', 'ui.panel'),
+    { kind: 'sprites', name: 'stitched_panel', format: 'png', id: 'ui.panel' },
     source('structures', 'kiln_hall', 'glb', 'structure.kiln'),
     source('sounds', 'leaf_steps', 'wav', 'sfx.steps'),
     source('sounds', 'wind_tunnel', 'wav', 'sfx.wind'),
@@ -227,6 +236,9 @@ export const compiledManifests = async (): Promise<readonly ManifestCase[]> => {
       return {
         label: `compiler-generated ${audio} pack`,
         json,
+        read: (path: string) =>
+          bundle.artifacts.find((a) => a.path === `assets/wire_${audio}/game-assets/${path}`)!
+            .bytes,
       };
     });
   } finally {

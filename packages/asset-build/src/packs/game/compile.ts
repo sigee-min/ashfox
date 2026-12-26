@@ -5,8 +5,17 @@ import {
   GAME_ASSETS_FORMAT,
   GAME_ASSETS_VERSION,
   type GameAssetPack,
+  type SpriteAtlasClip,
+  readPngBytesDimensions,
+  validatePngBytes,
 } from '@ashfox/engine-core/exports/nonWorld';
-import { compareText, encodeUtf8 } from '@ashfox/internal-contracts';
+import {
+  compareText,
+  encodeUtf8,
+  decodeUtf8,
+  isClosedContractRecord,
+  hasExactContractKeys,
+} from '@ashfox/internal-contracts';
 import {
   BuildFailure,
   type Artifact,
@@ -32,8 +41,8 @@ import {
   type SoundVariantMeta,
 } from '../runtimeProjector';
 import { defaultGlbStageTransform } from './glbStage';
-import { packGameSpriteAtlas, SPRITE_ATLAS_CAPACITY, type SpriteAtlasInput } from './spriteAtlas';
-import { parseSpriteNineSlice } from '../../bundle/delivery/sprite';
+import { packGameSpriteAtlas, type SpriteAtlasInput } from './spriteAtlas';
+
 import { type IndexedCatalogAssetFiles } from '../sourceIndex';
 import { planWorldAmbienceSounds } from './ambienceSounds';
 import { readCatalogVfxSpec } from '../runtimeProjector';
@@ -282,33 +291,77 @@ const compileStructureGameAsset = (
   };
 };
 
-const compileSpriteGameAsset = (
-  bindingId: string,
+interface GameSprites {
+  frames: SpriteAtlasInput[];
+  clips: Record<string, SpriteAtlasClip>;
+}
+
+function compileSpriteGameAsset(
+  id: string,
   source: CatalogAsset<'sprite'>,
-  sourceFiles: IndexedCatalogAssetFiles,
+  files: IndexedCatalogAssetFiles,
   pack: GameAssetPack,
   builder: PackBuilder,
-  add: (name: string, bytes: Uint8Array) => string,
-): RuntimeAssetDetail => {
-  const filePath = sourceFiles.pngPath;
-  if (!filePath) throw new BuildFailure('pack.source', source.id);
-  const nineSlice = sourceFiles.spriteMetaPath
-    ? parseSpriteNineSlice(builder.bytes(sourceFiles.spriteMetaPath), {
-        width: source.metadata.width,
-        height: source.metadata.height,
-      })
-    : undefined;
-  return {
-    id: bindingId,
-    kind: 'sprite',
-    image: add(`${source.id}.png`, builder.bytes(filePath)),
-    width: source.metadata.width,
-    height: source.metadata.height,
-    pixelsPerUnit: pack.pixelsPerUnit,
-    filter: pack.spriteFilter,
-    ...(nineSlice ? { nineSlice } : {}),
+  add: SoundEncodeContext['add'],
+  atlas: GameSprites | undefined,
+): RuntimeAssetDetail {
+  const fail = (): never => {
+    throw new BuildFailure('pack.source', 'Invalid sprite sheet: ' + source.id);
   };
-};
+  if (!files.pngPath || !files.spriteMetaPath) return fail();
+  const png = builder.bytes(files.pngPath);
+  const { width, height } = source.metadata;
+  const size = readPngBytesDimensions(png);
+  const meta: unknown = JSON.parse(decodeUtf8(builder.bytes(files.spriteMetaPath)));
+  if (
+    !isClosedContractRecord(meta) ||
+    !hasExactContractKeys(meta, new Set(['frames', 'clips'])) ||
+    !Array.isArray(meta.frames) ||
+    !meta.frames.length ||
+    !isClosedContractRecord(meta.clips) ||
+    size?.width !== width ||
+    size.height !== height * meta.frames.length
+  )
+    return fail();
+  const frames = meta.frames as Omit<SpriteAtlasInput, 'png' | 'sheetRow'>[];
+  const clips = Object.entries(meta.clips as Record<string, SpriteAtlasClip>);
+  const owner = frames[0]?.sprite;
+  if (
+    typeof owner !== 'string' ||
+    !owner ||
+    frames.some((f) => f?.sprite !== owner || f.width !== width || f.height !== height)
+  )
+    return fail();
+  const detail = { id, kind: 'sprite' as const, width, height, pixelsPerUnit: pack.pixelsPerUnit };
+  if (!atlas) {
+    if (frames.length !== 1 || clips.length)
+      throw new BuildFailure('pack.source', 'Sprite clips require atlas delivery');
+    const { nineSlice } = frames[0]!;
+    if (frames[0]!.id !== owner || !validatePngBytes(png)) return fail();
+    return {
+      ...detail,
+      image: add(source.id + '.png', png),
+      filter: pack.spriteFilter,
+      ...(nineSlice ? { nineSlice } : {}),
+    };
+  }
+  const key = (name: string) => {
+    if (!name || typeof name !== 'string') return fail();
+    return name === owner ? id : id + '#' + name;
+  };
+  frames.forEach((frame, sheetRow) => {
+    atlas.frames.push({ ...frame, id: key(frame.id), sprite: id, png, sheetRow });
+  });
+  for (const [name, clip] of clips) {
+    if (clip?.sprite !== owner || !Array.isArray(clip.frames)) return fail();
+    atlas.clips[key(name)] = {
+      ...clip,
+      sprite: id,
+      frames: clip.frames.map((step) => ({ ...step, frame: key(step?.frame) })),
+    };
+  }
+  return detail;
+}
 
 const planBindingDetail = (
   bindingId: string,
@@ -317,13 +370,14 @@ const planBindingDetail = (
   pack: GameAssetPack,
   builder: PackBuilder,
   context: SoundEncodeContext,
+  atlas: GameSprites | undefined,
 ): RuntimeAssetDetail | (() => RuntimeAssetDetail) => {
   const { add, carry } = context;
   if (source.kind === 'sound') {
     return planSoundGameAsset(bindingId, source, sourceFiles, pack.audio, context);
   }
   if (source.kind === 'sprite') {
-    return compileSpriteGameAsset(bindingId, source, sourceFiles, pack, builder, add);
+    return compileSpriteGameAsset(bindingId, source, sourceFiles, pack, builder, add, atlas);
   }
   if (source.kind === 'model') {
     return compileModelGameAsset(bindingId, source, sourceFiles, pack.unitsPerMeter, builder, add);
@@ -358,24 +412,6 @@ const resolveSpriteAtlasPaths = (occupiedLower: ReadonlySet<string>) => {
   }
 };
 
-const tryBuildSpriteAtlas = (
-  spriteInputs: readonly SpriteAtlasInput[],
-  occupiedLower: ReadonlySet<string>,
-) => {
-  if (spriteInputs.length < 2) return null;
-  // Defects (unreadable PNG, bad 9-slice margins, duplicate ids) fail the build. Only an atlas
-  // over its edge limit is skipped: every sprite record already carries its own image and slice.
-  try {
-    return packGameSpriteAtlas(spriteInputs, {
-      padding: 2,
-      ...resolveSpriteAtlasPaths(occupiedLower),
-    });
-  } catch (error) {
-    if (error instanceof BuildFailure && error.code === SPRITE_ATLAS_CAPACITY) return null;
-    throw error;
-  }
-};
-
 const finalizeGamePack = (
   pack: GameAssetPack,
   pending: ReadonlyArray<{
@@ -389,7 +425,7 @@ const finalizeGamePack = (
   deduplicate: boolean,
   packAtlases: boolean,
   propGlbPaths: ReadonlySet<string>,
-  spriteInputs: readonly SpriteAtlasInput[],
+  atlas: GameSprites | undefined,
   precedingAssetFiles: number,
   transformGlbs: GameGlbStageTransform = defaultGlbStageTransform,
 ): readonly Artifact[] => {
@@ -405,7 +441,12 @@ const finalizeGamePack = (
     ...transformed.files.map((f) => f.path.toLowerCase()),
     ...sharedFiles.map((f) => f.path.toLowerCase()),
   ]);
-  const spritePacked = packAtlases ? tryBuildSpriteAtlas(spriteInputs, occupiedLower) : null;
+  const spritePacked = atlas
+    ? packGameSpriteAtlas(atlas.frames, {
+        clips: atlas.clips,
+        ...resolveSpriteAtlasPaths(occupiedLower),
+      })
+    : null;
   const spriteAtlasRecord =
     spritePacked?.imageArtifact && spritePacked.manifestArtifact
       ? {
@@ -437,6 +478,7 @@ const planOneBinding = (
   builder: PackBuilder,
   queue: ReturnType<typeof createSoundEncodeQueue>,
   minimumSoundFiles: Artifact[],
+  atlas: GameSprites | undefined,
 ) => {
   const source = builder.asset(binding.source);
   const sourceFiles = builder.sourceFiles(binding.source);
@@ -452,17 +494,23 @@ const planOneBinding = (
     paths.push(path);
     return path;
   };
-  const planned = planBindingDetail(binding.id, source, sourceFiles, pack, builder, {
-    readBytes: builder.bytes,
-    queue,
-    add,
-    carry: (name, bytes) => void carried.push({ path: `${binding.path}/${name}`, bytes }),
-    preflight: (name, minimumBytes) =>
-      minimumSoundFiles.push({ path: `${binding.path}/${name}`, bytes: minimumBytes }),
-  });
-  return () => ({
-    binding,
+  const planned = planBindingDetail(
+    binding.id,
+    source,
     sourceFiles,
+    pack,
+    builder,
+    {
+      readBytes: builder.bytes,
+      queue,
+      add,
+      carry: (name, bytes) => void carried.push({ path: `${binding.path}/${name}`, bytes }),
+      preflight: (name, minimumBytes) =>
+        minimumSoundFiles.push({ path: `${binding.path}/${name}`, bytes: minimumBytes }),
+    },
+    atlas,
+  );
+  return () => ({
     localFiles,
     carried,
     paths,
@@ -492,27 +540,17 @@ const preflightSoundBudget = (
 const collectCompletedBindings = (
   plannedBindings: readonly ReturnType<typeof planOneBinding>[],
   plannedAmbience: ReturnType<typeof planWorldAmbienceSounds>,
-  builder: PackBuilder,
 ) => {
   const files = { staged: [] as Artifact[], carried: [] as Artifact[] };
   const pending: Array<{ readonly detail: RuntimeAssetDetail; readonly paths: readonly string[] }> =
     [];
   const propGlbPaths = new Set<string>();
-  const spriteInputs: SpriteAtlasInput[] = [];
+
   for (const complete of plannedBindings) {
-    const { binding, sourceFiles, localFiles, carried, paths, detail } = complete();
+    const { localFiles, carried, paths, detail } = complete();
     files.staged.push(...localFiles);
     files.carried.push(...carried);
     if (detail.kind === 'model' && detail.clips.length === 0) propGlbPaths.add(detail.model);
-    if (detail.kind === 'sprite' && sourceFiles.pngPath) {
-      spriteInputs.push({
-        id: binding.id,
-        png: builder.bytes(sourceFiles.pngPath),
-        ...(sourceFiles.spriteMetaPath
-          ? { spriteMetaBytes: builder.bytes(sourceFiles.spriteMetaPath) }
-          : {}),
-      });
-    }
     pending.push({ detail, paths });
   }
   for (const complete of plannedAmbience) {
@@ -521,7 +559,7 @@ const collectCompletedBindings = (
     pending.push({ detail, paths });
   }
   pending.sort((a, b) => compareText(a.detail.id, b.detail.id));
-  return { files, pending, propGlbPaths, spriteInputs };
+  return { files, pending, propGlbPaths };
 };
 
 export const compileGamePack = async (
@@ -548,17 +586,18 @@ export const compileGamePack = async (
     minimumSoundFiles,
     options,
   );
+  const atlas: GameSprites | undefined =
+    options.packAtlases === false ? undefined : { frames: [], clips: Object.create(null) };
   const plannedBindings = sortedBindings.map((binding) =>
-    planOneBinding(binding, pack, builder, queue, minimumSoundFiles),
+    planOneBinding(binding, pack, builder, queue, minimumSoundFiles, atlas),
   );
   if (minimumSoundFiles.length > 1) {
     preflightSoundBudget(pack, minimumSoundFiles, artifacts.length);
   }
   await queue.run();
-  const { files, pending, propGlbPaths, spriteInputs } = collectCompletedBindings(
+  const { files, pending, propGlbPaths } = collectCompletedBindings(
     plannedBindings,
     plannedAmbience,
-    builder,
   );
   return finalizeGamePack(
     pack,
@@ -567,7 +606,7 @@ export const compileGamePack = async (
     options.deduplicateTextures ?? true,
     options.packAtlases ?? true,
     propGlbPaths,
-    spriteInputs,
+    atlas,
     artifacts.length,
     options.transformGlbs,
   );

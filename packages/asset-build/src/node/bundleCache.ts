@@ -243,7 +243,7 @@ const spriteFileSuffix = (targetName: string, filePath: string): SpriteArtifactS
   const suffix = filePath.startsWith(targetName) ? filePath.slice(targetName.length) : '';
   if (
     suffix === SPRITE_ARTIFACT_SUFFIXES.png ||
-    suffix === SPRITE_ARTIFACT_SUFFIXES.nineSlice ||
+    suffix === SPRITE_ARTIFACT_SUFFIXES.frames ||
     suffix === SPRITE_ARTIFACT_SUFFIXES.hooks
   ) {
     return suffix;

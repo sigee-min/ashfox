@@ -1,9 +1,13 @@
+import { digest } from '../../shared/digest';
 import { BuildFailure } from '../../bundle/contract';
 import type { GameAssetManifest } from './contract';
 import { hasExactContractKeys, isClosedContractRecord } from '@ashfox/internal-contracts';
 import {
   isDeliveryPath,
   readGameAssetsManifest,
+  readSpriteAtlas,
+  readPngBytesDimensions,
+  validatePngBytes,
   type GameAssetWire,
 } from '@ashfox/engine-core/exports/nonWorld';
 
@@ -85,7 +89,7 @@ const validateKindPackRefs = (
     reference(a.model, '.glb');
     reference(a.meta, '.structure.json');
   } else if (kind === 'sprite') {
-    reference(a.image, '.png');
+    if (a.image !== undefined) reference(a.image, '.png');
   } else if (kind === 'vfx') {
     reference(a.model, '.glb');
     reference(a.vfxSpec, '.vfx.json');
@@ -111,19 +115,9 @@ const validateManifestAsset = (asset: GameAssetWire, allPaths: Set<string>): voi
     fail('Incomplete file references');
 };
 
-const validateFileEntry = (
-  f: GameFileWire,
-  allPaths: Set<string>,
-  isValidPath: (filePath: string) => boolean,
-  label: string,
-): void => {
+const validateFileEntry = (f: GameFileWire, allPaths: Set<string>, label: string): void => {
   const lower = f.path.toLowerCase();
-  if (
-    !isDeliveryPath(f.path) ||
-    !isValidPath(f.path) ||
-    allPaths.has(lower) ||
-    !SHA256_HEX.test(f.sha256)
-  ) {
+  if (!isDeliveryPath(f.path) || allPaths.has(lower) || !SHA256_HEX.test(f.sha256)) {
     return fail(label);
   }
   allPaths.add(lower);
@@ -135,18 +129,16 @@ const isSharedTexPath = (p: string) =>
 const validateSharedTextures = (files: readonly GameFileWire[], allPaths: Set<string>): void => {
   if (files.length > 8192) return fail('Invalid sharedTextures');
   for (const file of files) {
-    validateFileEntry(file, allPaths, isSharedTexPath, 'Invalid shared texture record');
+    if (!isSharedTexPath(file.path)) fail('Invalid shared texture record');
+    validateFileEntry(file, allPaths, 'Invalid shared texture record');
   }
 };
 
-const validateSpriteAtlas = (
-  atlas: NonNullable<ReturnType<typeof readGameAssetsManifest>['spriteAtlas']>,
-  allPaths: Set<string>,
-): void => {
-  const isImg = (p: string) => /^sprites\/atlas(?:_\d+)?\.png$/.test(p);
-  const isManifest = (p: string) => /^sprites\/atlas(?:_\d+)?\.json$/.test(p);
-  validateFileEntry(atlas.image, allPaths, isImg, 'Invalid spriteAtlas image record');
-  validateFileEntry(atlas.manifest, allPaths, isManifest, 'Invalid spriteAtlas manifest record');
+const checkedAtlasBytes = (file: GameFileWire, read: (path: string) => Uint8Array) => {
+  const bytes = read(file.path);
+  if (bytes.length !== file.byteLength || digest(bytes) !== file.sha256)
+    fail('Sprite atlas integrity mismatch');
+  return bytes;
 };
 
 /**
@@ -154,11 +146,34 @@ const validateSpriteAtlas = (
  * the canonical wire and nested semantic schema (`spec/gameManifest.ts`) first,
  * then pack-build-only path, digest, and file-coverage checks.
  */
-export const readGameAssetManifest = (value: unknown): GameAssetManifest => {
+export const readGameAssetManifest = (
+  value: unknown,
+  read?: (path: string) => Uint8Array,
+): GameAssetManifest => {
   const wire = readGameAssetsManifest(value, fail);
   const allPaths = new Set<string>();
   for (const asset of wire.assets) validateManifestAsset(asset, allPaths);
   if (wire.sharedTextures) validateSharedTextures(wire.sharedTextures, allPaths);
-  if (wire.spriteAtlas) validateSpriteAtlas(wire.spriteAtlas, allPaths);
+  if (wire.spriteAtlas) {
+    const { image, manifest } = wire.spriteAtlas;
+    validateFileEntry(image, allPaths, 'Invalid spriteAtlas image record');
+    validateFileEntry(manifest, allPaths, 'Invalid spriteAtlas manifest record');
+    if (read) {
+      try {
+        const bytes = checkedAtlasBytes(manifest, read);
+        const doc = readSpriteAtlas(
+          JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes)),
+          wire,
+        );
+        const png = checkedAtlasBytes(image, read);
+        const size = readPngBytesDimensions(png);
+        if (size?.width !== doc.width || size.height !== doc.height || !validatePngBytes(png))
+          throw new Error('Sprite atlas PNG mismatch');
+      } catch (error) {
+        if (error instanceof BuildFailure) throw error;
+        return fail(error instanceof Error ? error.message : 'Invalid sprite atlas');
+      }
+    }
+  }
   return wire as GameAssetManifest;
 };

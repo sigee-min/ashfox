@@ -102,11 +102,9 @@ Let the receiving engine's GLB importer handle its axis/handedness conversion.
 it once if your importer does not already handle that conversion.
 For example, use 1 for one engine unit per meter or 100 for centimeter-based units.
 
-Sprite metadata carries pixel dimensions, `pixelsPerUnit`, and `filter`.
-At 16 pixels per unit, a 16-pixel sprite is one game unit wide. `nearest` preserves
-hard pixel edges; `linear` requests interpolation. These settings are hints for
-the sprite/texture importer. They do not rewrite GLB material samplers or silently
-configure an engine project.
+Sprite metadata carries canvas dimensions and `pixelsPerUnit`. At 16 pixels per
+unit, a 16-pixel sprite is one game unit wide. Atlas textures always use nearest
+sampling. The `spriteFilter` hint applies to separately delivered images.
 
 ## Runtime manifest
 
@@ -116,7 +114,8 @@ The returned pack destination contains:
 game-assets/
   manifest.json
   models/tideline_heron/tideline_heron.glb
-  sprites/wayfinder_dial/wayfinder_dial.png
+  sprites/atlas.png
+  sprites/atlas.json
   sounds/glass_chime/<variant>.wav
 voxel_game.zip
 ```
@@ -135,7 +134,7 @@ inside the game folder. Build receipts remain in the canonical build bundle.
 | ----------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `model`     | `model` file path, glTF coordinate convention, `unitsPerMeter`, required extensions, clip names and durations, model `colliders` (solid parts, rest bounds and usable spaces), and optional `crowd` (`settings { crowd = true; }` `.bat.bin`/`.bat.json` paths + clip row metadata)                                                                                                                                     |
 | `structure` | `model` file path, `meta` (`.structure.json`), `unitsPerBlock`, required extensions, `size`, zone/light/interactable counts                                                                                                                                                                                                                                                                                           |
-| `sprite`    | `image` file path, width, height, pixels per unit, filter and, for `ui_9slice` sprites, `nineSlice` margins (`left`, `right`, `top`, `bottom` in texels)                                                                                                                                                                                                                                                              |
+| `sprite`    | Canvas `width`, `height` and `pixelsPerUnit`. The atlas holds frame geometry. Separate images carry `image`, `filter` and optional `nineSlice` margins.                                                                                                                                                                                                                                                              |
 | `sound`     | codec and named variants with file paths, `frames`, `durationSeconds`, `sampleRate`, `channels`, `playback`, gapless OGG loop bounds (`loopStartSample`, `loopEndSample`), and `stream` (loops and variants of 6 s or longer stream; short one-shots preload into memory). In a `wav` pack built with a Vorbis encoder available, streamed variants are transcoded to `.ogg` and carry a variant-level `codec: "ogg"` |
 | `vfx`       | `model` file path, `vfxSpec` (`.vfx.json`), required extensions, `loop` (`once` or `loop`) and `durationSeconds` copied from the compiled spec, so runtimes retire `once` effects at their end and keep `loop` effects until stopped                                                                                                                                                                                  |
 | `world`     | `meta` (`current.json`); the generation it names stands beside it under `generations/`, and its index lists every other file with its digest                                                                                                                                                                                                                                                                          |
@@ -226,20 +225,49 @@ remain usable below the waterline.
 
 ### Sprite atlas
 
-When a pack holds two or more sprites and `packAtlases` is not `false`, the pack also
-writes `sprites/atlas.png` and `sprites/atlas.json`, recorded as `spriteAtlas` in
-`manifest.json`. An unreadable sprite PNG or 9-slice margins that do not fit fail
-the build. When the sprites do not fit one 2048 x 2048 atlas, the pack writes no
-atlas; each sprite record still carries its own image and `nineSlice`.
-`atlas.json` has `format: ashfox-sprite-atlas`, `version: 1`, `uvOrigin: top-left`,
-`image`, `width`, `height`, `padding` and `sprites` keyed by ID. Each sprite has a
-pixel `frame` (`x`, `y`, `w`, `h`), a `uv` rectangle `[u0, v0, u1, v1]`, and
-`nineSlice` when the sprite declares one. Both `frame` and `uv` are measured from
-the top-left texel with V growing downward. Engines with a bottom-left texture
-origin (such as Three.js with `flipY`) use `1 - v`; the generated SDK handles this
-conversion. Every frame is surrounded by `padding` texels copied from its edge, and
-fully transparent texels carry the nearest visible colour, so linear filtering
-does not darken sprite edges.
+A game pack with sprites writes one PNG and one JSON file under `sprites/`.
+Follow `manifest.json` → `spriteAtlas.image` and `spriteAtlas.manifest` for the
+paths and hashes. Each sprite asset has an empty `files` list because the atlas
+owns the files. To deliver individual still images, pass `packAtlases: false` to
+`compileGamePack`. Clips require the atlas. The build fails if decoded canvases
+exceed 2048 × 2048 pixels in total or the padded frames cannot fit one atlas.
+
+The `ashfox-sprite-atlas` document has two tables.
+
+- `sprites` maps frame IDs to spatial data. A still uses its game asset ID and has
+  no clip. Other local names are qualified with the asset ID and `#`, for
+  example `actor#hold`. Each frame names its owning `sprite` and gives the
+  original `width`, `height`, `pivot`, named `sockets` and `hitboxes` of kind
+  `hit`, `hurt` or `solid`.
+- `clips` maps clip IDs to an owning `sprite`, positive whole `ticksPerSecond`,
+  `loop` policy (`once` or `loop`), ordered `frames` and `events`. Each step
+  references a `frame` with a positive whole `duration`. Each event has a
+  `name` and a whole tick `offset` from zero up to, but excluding, the total
+  duration. Ties keep their source order.
+
+All source coordinates measure pixel edges from the top left, right and down
+positive. Rectangles `{x,y,w,h}` exclude the far edges. Copy the atlas rectangle
+`packed` to `trim` on the original canvas. Equal crops share storage. A blank hold
+has neither rectangle and takes time without drawing. A frame with `nineSlice`
+keeps the entire canvas and its fixed left, right, top and bottom margins.
+
+Place the pivot at the entity origin. For example, with a pivot at (8, 12) and
+16 pixels per unit, a socket at (8, 1) is 0.6875 units above the origin. Trim
+never moves the socket. For exact pixels, align **canvas edges** to screen pixels
+and use a whole number of screen pixels per source pixel. The SDKs derive UVs
+from the packed edges, use nearest sampling without mipmaps and exclude the
+two extruded texels around each slot.
+
+In Three.js, call `await runtime.loadSpriteAtlas(signal)` once. Reuse a material
+with `map: atlas.texture` and `transparent: true`. Use `atlas.frame(id)` as the mesh
+geometry at the pivot. It returns `undefined` for a blank hold. Dispose the
+geometries, material and shared texture when finished.
+
+In Bevy with the client feature and `AshfoxAssetsPlugin`, load
+`asset_server.load::<SpriteAtlas>("game-assets/manifest.json")`. Keep the
+handle while using the atlas. Spawn the `(Sprite, Anchor)` from `atlas.frame(id)`
+at the pivot when present. All sprites share one image handle. Use
+`sourceToWorld` or `source_to_world` for sockets and box corners.
 
 A structure's `.structure.json` `colliders` are the structure's collision: local
 axis-aligned boxes in blocks (x and z centred on the footprint, y up from the pad),

@@ -1,5 +1,7 @@
 //! Game asset catalog (`manifest.json`) schema, validation, and async `AssetLoader`.
 
+#[path = "sprite.rs"]
+pub mod sprite;
 use super::{
     AshfoxManifestError, check_non_empty, check_positive_finite, invalid, resolve_manifest_relative,
 };
@@ -36,11 +38,14 @@ pub struct GameFileRecord {
     pub byte_length: u64,
 }
 
+/// Files owned by the shared sprite atlas.
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
-struct GameSpriteAtlasWire {
-    image: GameFileRecord,
-    manifest: GameFileRecord,
+pub struct GameSpriteAtlasWire {
+    /// PNG sampled by every visible frame.
+    pub image: GameFileRecord,
+    /// Frame geometry and clip timing.
+    pub manifest: GameFileRecord,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -355,7 +360,8 @@ pub enum GameAssetEntry {
         /// Owned file records.
         files: Vec<GameFileRecord>,
         /// Relative image path.
-        image: String,
+        #[serde(default, deserialize_with = "sprite::present")]
+        image: Option<String>,
         /// Pixel width (`>= 1`).
         width: u32,
         /// Pixel height (`>= 1`).
@@ -363,7 +369,8 @@ pub enum GameAssetEntry {
         /// Pixels per world meter (`> 0`).
         pixels_per_unit: f64,
         /// `"nearest"` or `"linear"`.
-        filter: String,
+        #[serde(default, deserialize_with = "sprite::present")]
+        filter: Option<String>,
         /// Optional 9-slice margins.
         #[serde(default)]
         nine_slice: Option<Value>,
@@ -472,6 +479,8 @@ pub struct AshfoxGameManifest {
     pub version: u32,
     /// Validated asset entries.
     pub assets: Vec<GameAssetEntry>,
+    /// Atlas files relative to this manifest.
+    pub sprite_atlas: Option<GameSpriteAtlasWire>,
     /// Shared texture dependency paths resolved relative to the owning manifest.
     pub shared_texture_paths: Vec<AssetPath<'static>>,
     /// All asset dependency paths resolved relative to the owning manifest.
@@ -679,11 +688,19 @@ fn validate_entry(
             nine_slice,
             ..
         } => {
-            if *width == 0 || *height == 0 || !matches!(filter.as_str(), "nearest" | "linear") {
+            if *width == 0
+                || *height == 0
+                || !matches!(
+                    (image, filter.as_deref()),
+                    (Some(_), Some("nearest" | "linear")) | (None, None)
+                )
+            {
                 return Err(invalid(format!("{label} invalid sprite bounds or filter")));
             }
             check_positive_finite(*pixels_per_unit, &format!("{label}.pixelsPerUnit"))?;
-            resolve_manifest_relative(owner, image)?;
+            if let Some(path) = image {
+                resolve_manifest_relative(owner, path)?;
+            }
             if let Some(ns) = nine_slice {
                 let obj = ns
                     .as_object()
@@ -772,6 +789,18 @@ pub fn parse_game_manifest(
         None => Vec::new(),
     };
     if let Some(ref atlas) = wire.sprite_atlas {
+        atlas.validate_paths()?;
+        let mut owned = wire
+            .assets
+            .iter()
+            .flat_map(GameAssetEntry::files)
+            .chain(wire.shared_textures.iter().flatten());
+        if owned.any(|f| {
+            f.path.eq_ignore_ascii_case(&atlas.image.path)
+                || f.path.eq_ignore_ascii_case(&atlas.manifest.path)
+        }) {
+            return Err(invalid("conflicting sprite atlas file ownership"));
+        }
         check_non_empty(&atlas.image.sha256, "spriteAtlas.image.sha256")?;
         check_non_empty(&atlas.manifest.sha256, "spriteAtlas.manifest.sha256")?;
         resolve_manifest_relative(owner, &atlas.image.path)?;
@@ -789,7 +818,20 @@ pub fn parse_game_manifest(
         if !seen_ids.insert(id.clone()) {
             return Err(invalid(format!("{label} duplicates asset id '{id}'")));
         }
-        let deps = validate_files(owner, entry.files(), &format!("{label}.files"))?;
+        let deps = if let GameAssetEntry::Sprite {
+            image: None,
+            nine_slice,
+            files,
+            ..
+        } = entry
+        {
+            if wire.sprite_atlas.is_none() || nine_slice.is_some() || !files.is_empty() {
+                return Err(invalid("invalid atlas sprite"));
+            }
+            Vec::new()
+        } else {
+            validate_files(owner, entry.files(), &format!("{label}.files"))?
+        };
         validate_entry(owner, entry, &label, &mut worlds)?;
         resolved_dependencies.insert(id.clone(), deps);
     }
@@ -797,6 +839,7 @@ pub fn parse_game_manifest(
         format: wire.format,
         version: wire.version,
         assets: wire.assets,
+        sprite_atlas: wire.sprite_atlas,
         shared_texture_paths,
         resolved_dependencies,
         worlds,
