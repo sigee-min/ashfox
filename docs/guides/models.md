@@ -85,7 +85,7 @@ Every model preserves integer cubic box nets, rigid single-bone skinning, neares
 Extract [the showcase project](/downloads/showcase.zip) and inspect `assets/models/climbing_gecko.ashfox` alongside `assets/models/`. Keep any multi-file modules imported by an entry together, and preserve the package/module entries when copying them into a configured project. Reusing an imported module requires its source file; the entry alone is not a complete backup.
 
 Follow [Animation](animation.md) to assign named motions. General game bundles
-list exported clip names and durations in `manifest.json`. Gameplay code decides
+list each action name, GLB `clipId` and duration in `manifest.json`. Gameplay code decides
 when to play those clips. The CLI does not infer attack timing, movement states,
 or sound-event bindings from animation names.
 

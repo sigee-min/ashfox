@@ -4,7 +4,7 @@ Tell your agent what the movement should communicate: “Add a curious look
 around, a slow wing stretch, and a quick greeting. Keep the feet planted.”
 Ask for named clips so you can choose each movement independently.
 
-Use `check` to find clip names, and declare `preview` blocks (`clip = "NAME"; time = SECONDS;`
+Use `check` to find action names, and declare `preview` blocks (`clip = "NAME"; time = SECONDS;`
 for still poses or `kind = gif; clip = "NAME";` for full cycles) rendered with `render --view <name>`.
 For example:
 
