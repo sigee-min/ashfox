@@ -260,6 +260,36 @@ impl RoomLighting {
             for &b in &room.occluders {
                 rows.extend(self.bounds(at, b).map(|p| p.extend(0.)));
             }
+            // A pair of bounds skips a whole flight on a ray miss. The lower
+            // room sees the run, the upper only the part in its floor.
+            for owner in self.rooms.iter() {
+                for o in &owner.openings {
+                    let Some(treads) = &o.treads else { continue };
+                    let lower = owner.id == room.id;
+                    if !lower && o.beyond != room.id {
+                        continue;
+                    }
+                    let start = rows.len();
+                    let mut a = Vec3::INFINITY;
+                    let mut b = Vec3::NEG_INFINITY;
+                    for &t in treads {
+                        if !lower && t[4] <= o.rect[1] {
+                            continue;
+                        }
+                        if rows.len() == start {
+                            rows.extend([Vec4::ZERO; 2]);
+                        }
+                        let [lo, hi] = self.bounds(at, t);
+                        a = a.min(lo);
+                        b = b.max(hi);
+                        rows.extend([lo.extend(0.), hi.extend(0.)]);
+                    }
+                    if rows.len() > start {
+                        rows[start] = a.extend((rows.len() - start - 2) as f32);
+                        rows[start + 1] = b.extend(0.);
+                    }
+                }
+            }
             receiver.portals = rows.len();
             // Stairs are recorded on the lower side only.
             for owner in self.rooms.iter() {
@@ -299,14 +329,22 @@ impl RoomLighting {
                     low = low.min(a);
                     high = high.max(b);
                     incoming += radiance * (area * PI);
+                    let recesses = o
+                        .recesses
+                        .as_deref()
+                        .filter(|_| reverse)
+                        .unwrap_or_default();
                     rows.extend([
                         a.extend(area),
                         b.extend(o.blockers.len() as f32),
                         normal.round().extend(if outside { tr } else { 0. }),
-                        radiance.extend(0.),
+                        radiance.extend(recesses.len() as f32),
                     ]);
-                    for &block in &o.blockers {
-                        rows.extend(self.bounds(at, block).map(|p| p.extend(0.)));
+                    for &block in o.blockers.iter().chain(recesses) {
+                        let [lo, hi] = self.bounds(at, block);
+                        low = low.min(lo);
+                        high = high.max(hi);
+                        rows.extend([lo.extend(0.), hi.extend(0.)]);
                     }
                 }
             }

@@ -26,7 +26,9 @@ fn room_at(position: vec3<f32>, normal: vec3<f32>) -> u32 {
         while i < u32(high.w) {
             let lo = record_at(i);
             let hi = record_at(i+1u);
-            if all(p >= lo.xyz-edge) && all(p < hi.xyz+edge) { return i; }
+            if all(p >= lo.xyz-edge) && all(p < hi.xyz+edge) {
+                if !blocked(i+4u,u32(hi.w),p,vec3(0.0)) { return i; }
+            }
             if opening_at(i,lo,hi,p,normal) { reveal = i; }
             let next = u32(lo.w);
             if next <= i { break; }
@@ -40,11 +42,16 @@ fn room_at(position: vec3<f32>, normal: vec3<f32>) -> u32 {
 fn blocked(start: u32, end: u32, p: vec3<f32>, ray: vec3<f32>) -> bool {
     let inv = 1.0 / select(ray, vec3(0.000001), abs(ray) < vec3(0.000001));
     for (var j = start; j < end; j += 2u) {
-        let a = (record_at(j).xyz - p) * inv;
+        let box_min = record_at(j);
+        let a = (box_min.xyz - p) * inv;
         let b = (record_at(j+1u).xyz - p) * inv;
         let lo = min(a,b);
         let hi = max(a,b);
-        if max(max(lo.x,lo.y),max(lo.z,0.001)) < min(min(hi.x,hi.y),min(hi.z,0.999)) { return true; }
+        if max(max(lo.x,lo.y),max(lo.z,0.001)) < min(min(hi.x,hi.y),min(hi.z,0.999)) {
+            if box_min.w == 0.0 { return true; }
+        } else {
+            j += u32(box_min.w);
+        }
     }
     return false;
 }
@@ -59,7 +66,17 @@ fn opening_at(i: u32, lo: vec4<f32>, hi: vec4<f32>, p: vec3<f32>, normal: vec3<f
         let b = record_at(j+1u);
         let outward = record_at(j+2u);
         let blockers = j+4u;
-        j = blockers+2u*u32(b.w);
+        let recess = blockers+2u*u32(b.w);
+        j = recess+2u*u32(record_at(j+3u).w);
+        // A partial step opens upwards into its linked room. The empty
+        // slices are receivers only, separate from the transmitting cut.
+        for (var k = recess; k < j; k += 2u) {
+            let low = record_at(k).xyz;
+            let high = record_at(k+1u).xyz;
+            if any(p < low) || any(p >= high) || normal.y < -0.001 || dot((low+high)*0.5-p,normal) <= 0.0 { continue; }
+            let target_p = vec3(p.x,lo.y+ROOM_EDGE,p.z);
+            if all(target_p >= lo.xyz) && all(target_p < hi.xyz) && !blocked(i+4u,u32(hi.w),p,target_p-p) { return true; }
+        }
         if a.w <= 0.0 || any(p < a.xyz) || any(p >= b.xyz) { continue; }
         let axis = outward.xyz;
         let facing = dot(axis,normal);
@@ -73,7 +90,7 @@ fn opening_at(i: u32, lo: vec4<f32>, hi: vec4<f32>, p: vec3<f32>, normal: vec3<f
         let mouth = middle - axis*(b.xyz-a.xyz)*0.5;
         let into_room = p+axis*(dot(mouth-p,axis)-ROOM_EDGE);
         if any(into_room < lo.xyz) || any(into_room >= hi.xyz) { continue; }
-        if !blocked(blockers,j,p,into_room-p) && !blocked(i+4u,u32(hi.w),p,into_room-p) { return true; }
+        if !blocked(blockers,recess,p,into_room-p) && !blocked(i+4u,u32(hi.w),p,into_room-p) { return true; }
     }
     return false;
 }
@@ -110,9 +127,9 @@ fn room_light(i: u32, surface: PbrInput, emission: vec3<f32>) -> vec4<f32> {
         let a = record_at(j);
         let b = record_at(j+1u);
         let outward = record_at(j+2u);
-        let source = record_at(j+3u).xyz;
+        let source = record_at(j+3u);
         let blockers = j + 4u;
-        j = blockers + 2u*u32(b.w);
+        j = blockers + 2u*u32(b.w+source.w);
         let center = (a.xyz+b.xyz)*0.5;
         let ray = center-p;
         // The recorded clear area already excludes opaque aperture cells.
@@ -121,7 +138,7 @@ fn room_light(i: u32, surface: PbrInput, emission: vec3<f32>) -> vec4<f32> {
         let area = a.w*max(dot(outward.xyz,d),0.0);
         if !blocked(i+4u,u32(hi.w),p,ray) {
             let omega = area / (d2+area/3.141593);
-            incident += source*omega*max(dot(n,d),0.0)/3.141593;
+            incident += source.xyz*omega*max(dot(n,d),0.0)/3.141593;
         }
         if outward.w > 0.0 && lights.n_directional_lights > 0u {
             let l = lights.directional_lights[0].direction_to_light;

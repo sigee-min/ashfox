@@ -785,6 +785,19 @@ fn water_attenuates_the_bed_once_per_channel() {
                 shot(&mut a).z
             });
             assert!(off == 0. && on > off, "{off} {on}");
+            // Move the aperture away from the sampled lip. Only the recess can
+            // own it. An intervening solid must stop the ray into the loft.
+            let [clear, covered, absent] = [0,1,2].map(|step| {
+                let cut = &mut pair.rooms[0].openings[0];
+                cut.rect = [16,-16,-24,24,16,24];
+                cut.recesses = Some(if step == 2 { vec![] } else { vec![[-16,0,-16,16,16,16]] });
+                cut.treads = Some(if step == 1 { vec![[-16,8,-16,16,12,16]] } else { vec![] });
+                a.world_mut().entity_mut(owner).insert(RoomLighting::new(
+                    key.clone(), &pair, std::slice::from_ref(&above), 1.,
+                ));
+                shot(&mut a).z
+            });
+            assert!(clear > 0. && covered == absent && clear != absent, "{clear} {covered} {absent}");
             a.world_mut().entity_mut(owner).insert(RoomLighting::new(key.clone(), &inside, &[], 1.));
         }
         let floor = shot(&mut a).z;

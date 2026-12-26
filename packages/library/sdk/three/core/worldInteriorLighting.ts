@@ -30,6 +30,8 @@ interface Room {
   box: THREE.Box3;
   portals: Portal[];
   solids: THREE.Box3[];
+  recesses: THREE.Box3[];
+  treadStart: number;
   offset: number;
   sky: number;
   surface: number;
@@ -88,6 +90,20 @@ const transmission = (kind: RoomOpeningRecord['kind']) =>
 const reflectance = (enclosure: number, floor: number, surface: number) =>
   (enclosure * WALL_CEILING_REFLECTANCE + floor * FLOOR_REFLECTANCE) / surface;
 
+const placeFlight = (
+  op: RoomOpeningRecord,
+  lower: Room,
+  upper: Room,
+  moved: (b: Box16) => THREE.Box3,
+) => {
+  for (const tread of op.treads!) {
+    const solid = moved(tread);
+    lower.solids.push(solid);
+    if (tread[4] > op.rect[1]) upper.solids.push(solid);
+  }
+  for (const b of op.recesses!) upper.recesses.push(moved(b));
+};
+
 const place = (
   { id, interior: { rooms, origin }, lights, matrix }: RoomPlacement,
   blockMeters: number,
@@ -115,6 +131,8 @@ const place = (
       fixtures: [],
       flux: 0,
       solids: r.occluders.map(moved),
+      recesses: [],
+      treadStart: r.occluders.length,
       portals: [],
       offset: 0,
       sky: 0,
@@ -136,6 +154,7 @@ const place = (
       if (!op.transmits) continue;
       const normal = new THREE.Vector3(...op.outward).transformDirection(matrix);
       const next = byId.get(op.beyond);
+      if (op.kind === 'stair') placeFlight(op, room, next!, moved);
       const parts = panes(op).map((b) => b.applyMatrix4(frame));
       const total = parts.reduce((sum, b) => sum + area(b, normal), 0);
       const fraction = Math.min(1, (op.clearArea * matrix.elements[5] ** 2) / (256 * total));
@@ -186,11 +205,12 @@ const measureRoom = (room: Room) => {
 // Each texel is a vec4. The first row indexes eight-block ground cells by
 // hash. Exact bounds reject collisions and distinguish the floors of a house.
 const pack = (rooms: Room[], cell: number) => {
+  const groupSize = (r: Room) => (r.treadStart < r.solids.length ? 2 : 0);
   const buckets = Array.from({ length: 256 }, () => new Set<Room>());
   let at = 256;
   for (const r of rooms) {
     r.offset = at;
-    at += 3 + 3 * r.portals.length + 2 * r.solids.length;
+    at += 3 + 3 * r.portals.length + groupSize(r) + 2 * (r.solids.length + r.recesses.length);
     for (let x = Math.floor(r.box.min.x / cell); x <= Math.floor(r.box.max.x / cell); x++)
       for (let z = Math.floor(r.box.min.z / cell); z <= Math.floor(r.box.max.z / cell); z++)
         buckets[(x + 31 * z) & 255]!.add(r);
@@ -200,21 +220,27 @@ const pack = (rooms: Room[], cell: number) => {
   for (const r of rooms) {
     const end = r.offset + 3 + 3 * r.portals.length;
     push(r.box.min, end);
-    push(r.box.max, end + 2 * r.solids.length);
+    push(r.box.max, end + groupSize(r) + 2 * r.solids.length);
     values.push(r.surface, r.returnGain, 0, pane);
     for (const p of r.portals) {
       push(p.box.min, p.next?.offset ?? 0);
       push(p.box.max, p.next?.sky ?? p.transmission);
       push(p.normal, p.area);
     }
-    for (const b of r.solids) {
+    // Skip the entire flight on a miss. Its bounds never cast a shadow.
+    for (const [i, b] of [...r.solids, ...r.recesses].entries()) {
+      if (i === r.treadStart && groupSize(r)) {
+        const bounds = r.solids.slice(i).reduce((box, t) => box.union(t), new THREE.Box3());
+        push(bounds.min, 2 * (r.solids.length - i));
+        push(bounds.max, 0);
+      }
       push(b.min, 0);
       push(b.max, 0);
     }
   }
   buckets.forEach((bucket, i) => {
     values[4 * i] = values.length / 4;
-    for (const r of bucket) values.push(r.offset, 0, 0, 0);
+    for (const r of bucket) values.push(r.offset, r.recesses.length, 0, 0);
     values[4 * i + 1] = values.length / 4;
   });
   let count = values.length / 4;

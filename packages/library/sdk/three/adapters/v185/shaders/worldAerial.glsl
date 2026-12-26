@@ -582,16 +582,27 @@ vec4 ashfoxRoomData(int at) {
   return texelFetch(uAshfoxRooms, ivec2(at & 255, at >> 8), 0);
 }
 
-int ashfoxReceiverRoom(vec3 p) {
+int ashfoxReceiverRoom(vec3 p, vec3 normal) {
   if (uAshfoxRoomCell == 0.0) return 0;
   ivec2 cell = ivec2(floor(p.xz / uAshfoxRoomCell));
+  int reveal = 0;
   ivec2 range = ivec2(ashfoxRoomData((cell.x + 31 * cell.y) & 255).xy);
   for (int i = range.x; i < range.y; ++i) {
-    int at = int(ashfoxRoomData(i).x);
-    if (all(greaterThanEqual(p, ashfoxRoomData(at).xyz)) &&
-        all(lessThanEqual(p, ashfoxRoomData(at + 1).xyz))) return at;
+    ivec2 room = ivec2(ashfoxRoomData(i).xy);
+    vec3 lo = ashfoxRoomData(room.x).xyz;
+    vec4 hi = ashfoxRoomData(room.x + 1);
+    if (any(lessThan(p.xz,lo.xz)) || any(greaterThan(p.xz,hi.xz))) continue;
+    if (p.y >= lo.y && p.y <= hi.y) return room.x;
+    if (p.y >= lo.y || normal.y < -0.001) continue;
+    // Only the empty slices facing into the loft are receivers.
+    for (int j = 0; j < room.y; ++j) {
+      int k = int(hi.w) + 2*j;
+      vec3 a = ashfoxRoomData(k).xyz, b = ashfoxRoomData(k+1).xyz;
+      if (all(greaterThanEqual(p,a)) && all(lessThan(p,b)) &&
+          dot((a+b)*0.5-p,normal) > 0.0) reveal = room.x;
+    }
   }
-  return 0;
+  return reveal;
 }
 
 uniform mat4 uViewToRoom;
@@ -599,7 +610,7 @@ bool ashfoxViewInRoom(vec3 position, vec3 normal) {
   if (uAshfoxRoomCell == 0.0) return false;
   vec3 p = (uViewToRoom * vec4(position,1.0)).xyz;
   vec3 n = normalize(mat3(uViewToRoom) * normal);
-  return ashfoxReceiverRoom(p + n * (uAshfoxRoomCell * 0.00025)) != 0;
+  return ashfoxReceiverRoom(p + n * (uAshfoxRoomCell * 0.00025), n) != 0;
 }
 
 // @section frag_pars
@@ -633,8 +644,13 @@ vec2 ashfoxRoomHit(vec3 p, vec3 d, vec3 lo, vec3 hi) {
 bool ashfoxRoomBlocked(int at, vec3 p, vec3 d) {
   int end = int(ashfoxRoomData(at + 1).w);
   for (int i = int(ashfoxRoomData(at).w); i < end; i += 2) {
-    vec2 hit = ashfoxRoomHit(p, d, ashfoxRoomData(i).xyz, ashfoxRoomData(i+1).xyz);
-    if (max(hit.x, 0.0) < min(hit.y, 1.0)) return true;
+    vec4 lo = ashfoxRoomData(i);
+    vec2 hit = ashfoxRoomHit(p, d, lo.xyz, ashfoxRoomData(i+1).xyz);
+    if (max(hit.x, 0.0) < min(hit.y, 1.0)) {
+      if (lo.w == 0.0) return true;
+    } else {
+      i += int(lo.w);
+    }
   }
   return false;
 }
@@ -863,7 +879,7 @@ vec3 ashfoxReceiver = (uAshfoxLampFrame * vec4(vAshfoxWetPos, 1.0)).xyz + ashfox
 #ifdef ASHFOX_OPEN_AIR
 int ashfoxRoom = 0;
 #else
-int ashfoxRoom = ashfoxReceiverRoom(ashfoxReceiver);
+int ashfoxRoom = ashfoxReceiverRoom(ashfoxReceiver, ashfoxRoomN);
 #endif
 float ashfoxSkyAtten = vAshfoxSkyAccess;
 vec4 ashfoxRoomReturn = vec4(0.0);
@@ -885,7 +901,7 @@ if (ashfoxRoom != 0) {
   ivec4 cells = ivec4(ashfoxRoomData(start));
   ivec3 grid = cells.xyz;
   ashfoxFixtureCount = cells.w;
-  ivec3 idx = min(grid - 1,ivec3((ashfoxReceiver - lower)/extent*vec3(grid)));
+  ivec3 idx = clamp(ivec3((ashfoxReceiver - lower)/extent*vec3(grid)),ivec3(0),grid - 1);
   uvec4 mask = uvec4(ashfoxRoomData(start + 1 + idx.x + grid.x*(idx.y+grid.y*idx.z)));
   ashfoxVisible = mask.x | (mask.y << 16u);
   ashfoxPane = mask.z | (mask.w << 16u);
