@@ -13,7 +13,7 @@ world beacon_cove {
 
   terrain ground { preset = colony.cove; size = (192m, 192m); }
 
-  zone station { on = ground; walk_width = 2; walk_surface = colony.track; scale = medium; density = colony.station; loops = 0; civic = deck; size = (156b, 112b); at = (0b, -8b); frame = terrain; }
+  zone station { on = ground; walk_width = 2; walk_surface = colony.track; scale = medium; density = colony.station; loops = 0; civic = yard; size = (156b, 112b); at = (0b, -8b); frame = terrain; }
   plaza deck { in = station; size = (13b, 9b); at = (24b, -10b); frame = terrain; tolerance = 8b; style = colony.apron; }
   plaza west_dock { in = station; size = (7b, 7b); at = (-30b, 15b); frame = terrain; tolerance = 8b; style = colony.pad; }
   plaza east_dock { in = station; size = (9b, 7b); at = (28b, 15b); frame = terrain; tolerance = 8b; style = colony.terminal; }
@@ -31,7 +31,8 @@ world beacon_cove {
   place stores { in = station; use = colony.store; count = 2; front = yard; }
   place pans { in = station; use = [colony.brine_pan, colony.salt_pan]; count = 3; front = pan_road; }
   place field_pans { in = station; use = [colony.salt_pan, colony.brine_pan]; count = 5; front = field_road; }
-  place halls { in = station; use = colony.hall; count = 3; front = salt_street; }
+  place halls { in = station; use = colony.hall; count = 2; front = salt_street; side = water; }
+  place upper_hall { in = station; use = colony.hall; count = 1; front = salt_street; side = land; }
   place pump { in = station; use = colony.pump; count = 1; front = quay; support = shore; }
   place silos { in = station; use = colony.silo; count = 3; front = quay; }
   place beacon { in = station; use = colony.beacon; count = 1; front = lookout; }

@@ -18,8 +18,9 @@ module harbor {
   export prop shop_banner = "std/asset/prop/shop_banner";
   export prop mast_flag = "std/asset/prop/mast_flag";
 
+  // Keep the market and landing dense, with an opening between them and sparser outer lanes.
   export curve waterfront {
-    distance = [0b, 48b, 80b]; cover = [1, 1, 0.56]; between = linear;
+    distance = [0b, 21b, 27b, 36b, 54b, 72b, 128b]; cover = [1, 1, 0.4, 0.4, 1, 1, 0.56]; between = linear;
   }
 
   export surface quay_face {

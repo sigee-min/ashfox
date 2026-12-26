@@ -39,7 +39,7 @@ world fantasy_harbor {
   place mill_homes { in = town; use = [harbor.terra, harbor.red]; count = 5; front = mill_lane; }
   place beacon { in = town; use = harbor.lighthouse; count = 1; front = cape; }
 
-  populate piers { along = quay; use = harbor.jetty; count = 1; support = shore; }
+  populate piers { along = west_end; use = harbor.jetty; count = 1; support = shore; }
   populate sail { along = quay; use = harbor.sailing_boat; count = 1; support = water; }
   populate freight { along = quay; use = harbor.freight_cart; count = 2; }
   populate banners { along = market; use = harbor.shop_banner; count = 3; }
