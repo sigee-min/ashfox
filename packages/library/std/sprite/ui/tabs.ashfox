@@ -1,0 +1,59 @@
+ashfox 1
+module tabs {
+  import "std/sprite/ui/panel" as panel;
+
+  export design layout {
+    canvas = (40px, 24px);
+    slice = (6px, 6px, 6px, 4px);
+    minimum = (24px, 20px);
+    content = (6px, 6px, 28px, 12px);
+    overlap = 4px;
+  }
+
+  // Inactive tabs stop at the panel edge. Active tabs cover the top rails.
+  export resource tab : part {
+    anchor label { at = (20px, 11px); }
+    polygon frame {
+      points = [(5px, 0px), (36px, 0px), (40px, 4px), (40px, 20px),
+        (0px, 20px), (0px, 5px)];
+      material = panel.line;
+      tone = 1;
+      outline = off;
+    }
+    polygon face {
+      points = [(5px, 1px), (36px, 1px), (39px, 4px), (39px, 20px),
+        (1px, 20px), (1px, 5px)];
+      material = panel.ink;
+      tone = 2;
+      outline = off;
+    }
+    rect join {
+      at = (0px, 20px);
+      size = (40px, 4px);
+      material = panel.ink;
+      tone = 2;
+      outline = off;
+    }
+    rect shine {
+      at = (5px, 0px);
+      size = (30px, 1px);
+      material = panel.gold;
+      tone = 4;
+      outline = off;
+    }
+    rect light {
+      at = (5px, 1px);
+      size = (30px, 1px);
+      material = panel.gold;
+      tone = 2;
+      outline = off;
+    }
+  }
+
+  export resource inactive : part {
+    part tab { use = tab; }
+    override { target = "tab.join"; hide = true; }
+    override { target = "tab.shine"; hide = true; }
+    override { target = "tab.light"; hide = true; }
+  }
+}

@@ -1,0 +1,129 @@
+ashfox 1
+module windows {
+  import "std/sprite/ui/panel" as panel;
+
+  export design inventory {
+    canvas = panel.layout.canvas;
+    slice = panel.layout.slice;
+    minimum = (52px, 52px);
+    content = panel.layout.content;
+    item = (26px, 26px);
+  }
+
+  export resource inventory_window : part {
+    anchor item { at = (26px, 26px); }
+    part panel_body { use = panel.base; }
+    rect hinge {
+      at = (8px, 4px);
+      size = (4px, 1px);
+      material = panel.line;
+      tone = 2;
+      outline = off;
+    }
+    rect end {
+      at = (44px, 4px);
+      size = (4px, 1px);
+      material = panel.line;
+      tone = 2;
+      outline = off;
+    }
+  }
+
+  export design equipment {
+    canvas = panel.layout.canvas;
+    slice = panel.layout.slice;
+    minimum = (52px, 52px);
+    content = panel.layout.content;
+    item = (26px, 26px);
+  }
+
+  export resource equipment_window : part {
+    anchor item { at = (26px, 26px); }
+    part panel_body { use = panel.base; }
+    rect inlay {
+      at = (8px, 4px);
+      size = (40px, 1px);
+      material = panel.steel;
+      tone = 2;
+      outline = off;
+    }
+  }
+
+  export design dialogue {
+    canvas = panel.layout.canvas;
+    slice = panel.layout.slice;
+    minimum = (40px, 32px);
+    content = panel.layout.content;
+    label = (8px, 8px);
+  }
+
+  export resource dialogue_window : part {
+    anchor label { at = (8px, 8px); }
+    part panel_body { use = panel.base; }
+    rect baseline {
+      at = (8px, 47px);
+      size = (40px, 1px);
+      material = panel.line;
+      tone = 1;
+      outline = off;
+    }
+  }
+
+  export design quest {
+    canvas = panel.layout.canvas;
+    slice = panel.layout.slice;
+    minimum = (40px, 32px);
+    content = panel.layout.content;
+    label = (12px, 8px);
+  }
+
+  export resource quest_window : part {
+    anchor label { at = (12px, 8px); }
+    part panel_body { use = panel.base; }
+    rect tracker {
+      at = (5px, 8px);
+      size = (1px, 36px);
+      material = panel.gold;
+      tone = 3;
+      outline = off;
+    }
+  }
+
+  export design tooltip {
+    canvas = panel.layout.canvas;
+    slice = panel.layout.slice;
+    minimum = (44px, 36px);
+    content = panel.layout.content;
+    label = (8px, 8px);
+  }
+
+  export resource tooltip_window : part {
+    anchor label { at = (8px, 8px); }
+    part panel_body { use = panel.base; }
+    rect rarity {
+      at = (8px, 4px);
+      size = (40px, 1px);
+      material = panel.violet;
+      tone = 4;
+      outline = off;
+    }
+  }
+
+  export design hud {
+    canvas = panel.layout.canvas;
+    slice = panel.layout.slice;
+    minimum = (28px, 24px);
+    content = panel.layout.content;
+  }
+
+  export resource hud_window : part {
+    part panel_body { use = panel.base; }
+    rect tick {
+      at = (4px, 8px);
+      size = (1px, 4px);
+      material = panel.steel;
+      tone = 3;
+      outline = off;
+    }
+  }
+}
