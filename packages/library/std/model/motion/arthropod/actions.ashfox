@@ -1,0 +1,220 @@
+ashfox 1
+module actions {
+  import "std/model/rig/arthropod" as rig;
+  export motion guard : rig.ArthropodRig {
+    purpose = rest;
+    duration = 2s;
+    fps = 30;
+    loop = loop;
+    track claw_left.rotation {
+      key 0s = (0, 0, 0) smooth;
+      key 0.5s = (0, 9deg, 0) smooth;
+      key 1s = (0, 0, 0) smooth;
+      key 1.5s = (0, -8deg, 0) smooth;
+      key 2s = (0, 0, 0) smooth;
+    }
+    track claw_right.rotation {
+      key 0s = (0, 0, 0) smooth;
+      key 0.5s = (0, -6deg, 0) smooth;
+      key 1s = (0, 0, 0) smooth;
+      key 1.5s = (0, 12deg, 0) smooth;
+      key 2s = (0, 0, 0) smooth;
+    }
+  }
+  export motion walk : rig.ArthropodRig {
+    purpose = stride;
+    duration = 1s;
+    fps = 30;
+    loop = loop;
+    layer steps : indexed {
+      torso = none;
+      pelvis = root;
+      pairs = [(left_leg_1_ik, right_leg_1_ik), (left_leg_2_ik, right_leg_2_ik),
+               (left_leg_3_ik, right_leg_3_ik), (left_leg_4_ik, right_leg_4_ik)];
+      groups = [(0.1, left_leg_1_ik, right_leg_2_ik, left_leg_3_ik, right_leg_4_ik),
+                (0.6, right_leg_1_ik, left_leg_2_ik, right_leg_3_ik, left_leg_4_ik)];
+      stance_duty = 0.55;
+      stride = 2u;
+      lift = 1.6u;
+      footstep_sound = stone_tap;
+    }
+    track thorax.position {
+      key 0s = (0, 0, 0) smooth;
+      key 0.25s = (-0.12u, 0.3u, 0) smooth;
+      key 0.5s = (0, 0, 0) smooth;
+      key 0.75s = (0.12u, 0.3u, 0) smooth;
+      key 1s = (0, 0, 0) smooth;
+    }
+  }
+  export motion scuttle : rig.ArthropodRig {
+    purpose = stride;
+    duration = 1s;
+    fps = 30;
+    loop = loop;
+    layer steps : indexed {
+      torso = none;
+      pelvis = root;
+      pairs = [(left_leg_1_ik, right_leg_1_ik), (left_leg_2_ik, right_leg_2_ik),
+               (left_leg_3_ik, right_leg_3_ik), (left_leg_4_ik, right_leg_4_ik)];
+      groups = [(0.1, left_leg_1_ik, right_leg_2_ik, left_leg_3_ik, right_leg_4_ik),
+                (0.6, right_leg_1_ik, left_leg_2_ik, right_leg_3_ik, left_leg_4_ik)];
+      stance_duty = 0.55;
+      stride = 3u;
+      direction = (1, 0, 0);
+      lift = 1.6u;
+      footstep_sound = stone_tap;
+    }
+    track thorax.position {
+      key 0s = (0, 0, 0) smooth;
+      key 0.25s = (-0.15u, 0.18u, 0) smooth;
+      key 0.5s = (0, 0, 0) smooth;
+      key 0.75s = (0.15u, 0.18u, 0) smooth;
+      key 1s = (0, 0, 0) smooth;
+    }
+  }
+  export motion turn : rig.ArthropodRig {
+    purpose = stride;
+    duration = 1s;
+    fps = 30;
+    loop = loop;
+    layer steps : indexed {
+      torso = none;
+      pelvis = root;
+      pairs = [(left_leg_1_ik, right_leg_1_ik), (left_leg_2_ik, right_leg_2_ik),
+               (left_leg_3_ik, right_leg_3_ik), (left_leg_4_ik, right_leg_4_ik)];
+      groups = [(0.1, left_leg_1_ik, right_leg_2_ik, left_leg_3_ik, right_leg_4_ik),
+                (0.6, right_leg_1_ik, left_leg_2_ik, right_leg_3_ik, left_leg_4_ik)];
+      stance_duty = 0.55;
+      stride = 0u;
+      turn = 18deg;
+      lift = 1.6u;
+      footstep_sound = stone_tap;
+    }
+    track thorax.position {
+      key 0s = (0, 0, 0) smooth;
+      key 0.25s = (-0.12u, 0.3u, 0) smooth;
+      key 0.5s = (0, 0, 0) smooth;
+      key 0.75s = (0.12u, 0.3u, 0) smooth;
+      key 1s = (0, 0, 0) smooth;
+    }
+    track thorax.rotation {
+      key 0s = (0, 0, 0) smooth;
+      key 0.25s = (0, 1.5deg, 0) smooth;
+      key 0.5s = (0, 1deg, 0) smooth;
+      key 0.75s = (0, 2deg, 0) smooth;
+      key 1s = (0, 0, 0) smooth;
+    }
+  }
+  export motion sting : rig.ArthropodRig {
+    purpose = action;
+    duration = 1s;
+    fps = 30;
+    loop = once;
+    cue 0.56s..0.65s event "sting" at venom as hit_window id contact;
+    cue 0.6s event "sting" at venom as impact id release;
+    cue 0.82s..1s event "recover" as cancel_window id recover;
+    cue 0.48s sound "air_slice" at venom;
+    track tail.rotation {
+      key 0s = (0, 0, 0) smooth;
+      key 0.2s = (18deg, 0, 0) smooth;
+      key 0.4s = (24deg, 0, 0) smooth;
+      key 0.6s = (-54deg, 0, 0) smooth;
+      key 0.8s = (-20deg, 0, 0) smooth;
+      key 1s = (0, 0, 0) smooth;
+    }
+    track arch.rotation {
+      key 0s = (0, 0, 0) smooth;
+      key 0.2s = (-8deg, 0, 0) smooth;
+      key 0.4s = (-20deg, 0, 0) smooth;
+      key 0.6s = (-25deg, 0, 0) smooth;
+      key 0.8s = (-21deg, 0, 0) smooth;
+      key 1s = (0, 0, 0) smooth;
+    }
+    track sting.rotation {
+      key 0s = (0, 0, 0) smooth;
+      key 0.2s = (4deg, 0, 0) smooth;
+      key 0.4s = (12deg, 0, 0) smooth;
+      key 0.6s = (40deg, 0, 0) smooth;
+      key 0.8s = (13deg, 0, 0) smooth;
+      key 1s = (0, 0, 0) smooth;
+    }
+    track thorax.position {
+      key 0s = (0, 0, 0) smooth;
+      key 0.2s = (0, -0.3u, 0.5u) smooth;
+      key 0.4s = (0, -0.6u, 1u) smooth;
+      key 0.6s = (0, 0, -2u) smooth;
+      key 0.8s = (0, 0, -0.7u) smooth;
+      key 1s = (0, 0, 0) smooth;
+    }
+  }
+  export motion bite : rig.ArthropodRig {
+    purpose = action;
+    duration = 0.8s;
+    fps = 30;
+    loop = once;
+    cue 0.34s..0.48s event "bite" at bite as hit_window id contact;
+    cue 0.36s event "bite" at bite as impact id release;
+    cue 0.6s..0.8s event "recover" as cancel_window id recover;
+    cue 0.36s sound "bite_snap" at bite;
+    layer upper : override {
+      mask = [head, claw_left, claw_right];
+      track head.position {
+        key 0s = (0, 0, 0) smooth;
+        key 0.24s = (0, 0.6u, 1u) smooth;
+        key 0.36s = (0, 0.25u, -2u) smooth;
+        key 0.48s = (0, 0.25u, -2u) smooth;
+        key 0.8s = (0, 0, 0) smooth;
+      }
+      track head.rotation {
+        key 0s = (0, 0, 0) smooth;
+        key 0.24s = (16deg, 0, 0) smooth;
+        key 0.36s = (-9deg, 0, 0) smooth;
+        key 0.8s = (0, 0, 0) smooth;
+      }
+      track claw_left.rotation {
+        key 0s = (0, 0, 0) smooth;
+        key 0.24s = (0, 20deg, 0) smooth;
+        key 0.36s = (0, -10deg, 0) smooth;
+        key 0.48s = (0, -10deg, 0) smooth;
+        key 0.8s = (0, 0, 0) smooth;
+      }
+      track claw_right.rotation {
+        key 0s = (0, 0, 0) smooth;
+        key 0.24s = (0, -20deg, 0) smooth;
+        key 0.36s = (0, 10deg, 0) smooth;
+        key 0.48s = (0, 10deg, 0) smooth;
+        key 0.8s = (0, 0, 0) smooth;
+      }
+    }
+  }
+  export motion lunge : rig.ArthropodRig {
+    purpose = action;
+    duration = 1s;
+    fps = 30;
+    loop = once;
+    cue 0.36s..0.49s event "lunge" at bite as hit_window id contact;
+    cue 0.4s event "lunge" at bite as impact id release;
+    cue 0.65s..1s event "recover" as cancel_window id recover;
+    layer steps : indexed {
+      torso = none;
+      pelvis = root;
+      pairs = [(left_leg_1_ik, right_leg_1_ik), (left_leg_2_ik, right_leg_2_ik),
+               (left_leg_3_ik, right_leg_3_ik), (left_leg_4_ik, right_leg_4_ik)];
+      groups = [(0.1, left_leg_1_ik, right_leg_2_ik, left_leg_3_ik, right_leg_4_ik),
+                (0.6, right_leg_1_ik, left_leg_2_ik, right_leg_3_ik, left_leg_4_ik)];
+      stance_duty = 0.55;
+      stride = 3.5u;
+      lift = 1.6u;
+      footstep_sound = stone_tap;
+    }
+    cue 0.3s sound "air_slice" at bite;
+    track thorax.position {
+      key 0s = (0, 0, 0) smooth;
+      key 0.2s = (0, -0.5u, 1u) smooth;
+      key 0.4s = (0, 0.5u, -3u) smooth;
+      key 0.6s = (0, 0, -2u) smooth;
+      key 0.8s = (0, -0.3u, -1u) smooth;
+      key 1s = (0, 0, 0) smooth;
+    }
+  }
+}

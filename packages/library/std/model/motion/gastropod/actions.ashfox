@@ -1,0 +1,187 @@
+ashfox 1
+module actions {
+  import "std/model/rig/gastropod" as rig;
+  export motion explore : rig.GastropodRig {
+    purpose = rest;
+    duration = 1.6s;
+    fps = 30;
+    loop = loop;
+    layer upper : override {
+      mask = [feeler_left, feeler_right, head];
+      track feeler_left.rotation {
+        key 0s = (0, 0, 0) smooth;
+        key 0.4s = (-28deg, 0, 22deg) smooth;
+        key 0.8s = (-13deg, 0, 12deg) smooth;
+        key 1.2s = (16deg, 0, 8deg) smooth;
+        key 1.6s = (0, 0, 0) smooth;
+      }
+      track feeler_right.rotation {
+        key 0s = (0, 0, 0) smooth;
+        key 0.4s = (13deg, 0, -8deg) smooth;
+        key 0.8s = (-17deg, 0, -30deg) smooth;
+        key 1.2s = (-31deg, 0, -12deg) smooth;
+        key 1.6s = (0, 0, 0) smooth;
+      }
+      track head.position {
+        key 0s = (0, 0, -1u) smooth;
+        key 0.4s = (0, 0.5u, 0) smooth;
+        key 0.8s = (0, 0, 1u) smooth;
+        key 1.2s = (0, -0.4u, 0) smooth;
+        key 1.6s = (0, 0, -1u) smooth;
+      }
+      track head.rotation {
+        key 0s = (0, 0, 0) smooth;
+        key 0.4s = (0, 14deg, 0) smooth;
+        key 0.8s = (0, 0, 0) smooth;
+        key 1.2s = (0, -13deg, 0) smooth;
+        key 1.6s = (0, 0, 0) smooth;
+      }
+    }
+  }
+  export motion crawl : rig.GastropodRig {
+    purpose = stride;
+    duration = 1.6s;
+    fps = 30;
+    loop = loop;
+    travel = patch(mantle, 6u, 16u, 0deg, (0, 1, 0, -6u));
+    cue 0.4s sound "slime_squish" at sole;
+    track mantle.position {
+      key 0s = (0, 0, 0) smooth;
+      key 0.4s = (0, 0, -0.7u) smooth;
+      key 0.8s = (0, 0, 0) smooth;
+      key 1.2s = (0, 0, 0.7u) smooth;
+      key 1.6s = (0, 0, 0) smooth;
+    }
+    track skirt.position {
+      key 0s = (0, 0, 0.8u) smooth;
+      key 0.4s = (0, 0, 0) smooth;
+      key 0.8s = (0, 0, -0.8u) smooth;
+      key 1.2s = (0, 0, 0) smooth;
+      key 1.6s = (0, 0, 0.8u) smooth;
+    }
+  }
+  export motion ram : rig.GastropodRig {
+    purpose = action;
+    duration = 1s;
+    fps = 30;
+    loop = once;
+    cue 0.55s..0.68s event "ram" at mouth as hit_window id contact;
+    cue 0.6s event "ram" at mouth as impact id release;
+    cue 0.8s..1s event "recover" as cancel_window id recover;
+    cue 0.45s sound "shove_whoosh" at mouth;
+    layer upper : override {
+      mask = [head, shell];
+      track head.position {
+        key 0s = (0, 0, 0) smooth;
+        key 0.2s = (0, 0.4u, 1u) smooth;
+        key 0.4s = (0, 0.8u, 2u) smooth;
+        key 0.6s = (0, -0.4u, -2u) smooth;
+        key 0.8s = (0, 0, -1u) smooth;
+        key 1s = (0, 0, 0) smooth;
+      }
+      track head.rotation {
+        key 0s = (0, 0, 0) smooth;
+        key 0.2s = (12deg, 0, 0) smooth;
+        key 0.4s = (18deg, 0, 0) smooth;
+        key 0.6s = (-7deg, 0, 0) smooth;
+        key 0.8s = (-4deg, 0, 0) smooth;
+        key 1s = (0, 0, 0) smooth;
+      }
+      track shell.rotation {
+        key 0s = (0, 0, 0) smooth;
+        key 0.2s = (4deg, 0, 0) smooth;
+        key 0.4s = (10deg, 0, 0) smooth;
+        key 0.6s = (-12deg, 0, 0) smooth;
+        key 0.8s = (-5deg, 0, 0) smooth;
+        key 1s = (0, 0, 0) smooth;
+      }
+    }
+  }
+  export motion withdraw : rig.GastropodRig {
+    requires joint shell;
+    purpose = action;
+    duration = 0.6s;
+    fps = 30;
+    loop = once;
+    cue 0.6s event "sheltered" id hidden;
+    cue 0.2s sound "slime_squish" at mouth;
+    track feeler_left.rotation {
+      key 0s = (0, 0, 0) smooth;
+      key 0.2s = (78deg, 0, 0) smooth;
+      key 0.6s = (90deg, 0, 0) smooth;
+    }
+    track feeler_right.rotation {
+      key 0s = (0, 0, 0) smooth;
+      key 0.2s = (83deg, 0, 0) smooth;
+      key 0.6s = (90deg, 0, 0) smooth;
+    }
+    track head.position {
+      key 0s = (0, 0, 0) smooth;
+      key 0.2s = (0, 0, 0) smooth;
+      key 0.6s = (0, 0, 9u) smooth;
+    }
+    track skirt.position {
+      key 0s = (0, 0, 0) smooth;
+      key 0.6s = (0, 0, -5u) smooth;
+    }
+  }
+  export motion emerge : rig.GastropodRig {
+    requires joint shell;
+    purpose = action;
+    duration = 1s;
+    fps = 30;
+    loop = once;
+    cue 0.6s event "exposed" at mouth id exposed;
+    cue 0.35s sound "slime_squish" at mouth;
+    track head.position {
+      key 0s = (0, 0, 9u) smooth;
+      key 0.6s = (0, 0, -0.5u) smooth;
+      key 1s = (0, 0, 0) smooth;
+    }
+    track skirt.position {
+      key 0s = (0, 0, -5u) smooth;
+      key 0.7s = (0, 0, 0) smooth;
+      key 1s = (0, 0, 0) smooth;
+    }
+    track feeler_left.rotation {
+      key 0s = (90deg, 0, 0) smooth;
+      key 0.4s = (90deg, 0, 0) smooth;
+      key 0.8s = (-17deg, 0, 0) smooth;
+      key 1s = (0, 0, 0) smooth;
+    }
+    track feeler_right.rotation {
+      key 0s = (90deg, 0, 0) smooth;
+      key 0.55s = (90deg, 0, 0) smooth;
+      key 1s = (0, 0, 0) smooth;
+    }
+  }
+  export motion flinch : rig.GastropodRig {
+    purpose = action;
+    duration = 0.8s;
+    fps = 30;
+    loop = once;
+    cue 0.1s sound "slime_squish" at mouth;
+    cue 0.5s..0.8s event "recover" as cancel_window id recover;
+    layer upper : override {
+      mask = [feeler_left, feeler_right, head];
+      track feeler_left.rotation {
+        key 0s = (0, 0, 0) smooth;
+        key 0.1s = (82deg, 0, 12deg) smooth;
+        key 0.4s = (74deg, 0, 8deg) smooth;
+        key 0.8s = (0, 0, 0) smooth;
+      }
+      track feeler_right.rotation {
+        key 0s = (0, 0, 0) smooth;
+        key 0.15s = (86deg, 0, -8deg) smooth;
+        key 0.5s = (70deg, 0, -16deg) smooth;
+        key 0.8s = (0, 0, 0) smooth;
+      }
+      track head.position {
+        key 0s = (0, 0, 0) smooth;
+        key 0.2s = (0, -0.5u, 2u) smooth;
+        key 0.5s = (0, -0.5u, 1.5u) smooth;
+        key 0.8s = (0, 0, 0) smooth;
+      }
+    }
+  }
+}

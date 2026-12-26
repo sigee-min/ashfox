@@ -1,0 +1,135 @@
+ashfox 1
+module arthropod {
+  export resource ArthropodMount : socket_contract {}
+  export resource ArthropodRig : rig_contract {
+    joint root { parent = none; role = root; channels = (position, rotation); }
+    joint thorax { parent = root; role = hips; channels = (position, rotation); }
+    joint head { parent = thorax; role = head; channels = (position, rotation); }
+    optional joint tail { parent = thorax; role = tail; channels = rotation; }
+    joint arch { parent = tail; role = tail; channels = rotation; }
+    joint sting { parent = arch; role = tail; channels = rotation; }
+    chain barb = [tail, arch, sting];
+    anchor venom { joint = sting; offset = (0, -4u, -10u); }
+    anchor bite { joint = head; offset = (0, -1u, -6u); }
+    joint claw_left { parent = head; role = digit; side = left; channels = rotation; }
+    joint left_leg_1 { parent = root; role = upper_limb; limb = leg; side = left; channels = rotation; }
+    joint left_leg_1_shin { parent = left_leg_1; role = lower_limb; limb = leg; side = left; channels = rotation; }
+    chain left_leg_1_chain = [left_leg_1, left_leg_1_shin];
+    joint left_leg_1_foot { parent = left_leg_1_shin; role = end_limb; limb = leg; side = left; channels = rotation; }
+    anchor left_leg_1_pad { joint = left_leg_1_foot; offset = (0, 0, 0); }
+    ik_limb left_leg_1_ik { chain = (left_leg_1, left_leg_1_shin); end_effector = left_leg_1_foot; pole = (0, 1, 0); }
+    joint left_leg_2 { parent = root; role = upper_limb; limb = leg; side = left; channels = rotation; }
+    joint left_leg_2_shin { parent = left_leg_2; role = lower_limb; limb = leg; side = left; channels = rotation; }
+    chain left_leg_2_chain = [left_leg_2, left_leg_2_shin];
+    joint left_leg_2_foot { parent = left_leg_2_shin; role = end_limb; limb = leg; side = left; channels = rotation; }
+    anchor left_leg_2_pad { joint = left_leg_2_foot; offset = (0, 0, 0); }
+    ik_limb left_leg_2_ik { chain = (left_leg_2, left_leg_2_shin); end_effector = left_leg_2_foot; pole = (0, 1, 0); }
+    joint left_leg_3 { parent = root; role = upper_limb; limb = leg; side = left; channels = rotation; }
+    joint left_leg_3_shin { parent = left_leg_3; role = lower_limb; limb = leg; side = left; channels = rotation; }
+    chain left_leg_3_chain = [left_leg_3, left_leg_3_shin];
+    joint left_leg_3_foot { parent = left_leg_3_shin; role = end_limb; limb = leg; side = left; channels = rotation; }
+    anchor left_leg_3_pad { joint = left_leg_3_foot; offset = (0, 0, 0); }
+    ik_limb left_leg_3_ik { chain = (left_leg_3, left_leg_3_shin); end_effector = left_leg_3_foot; pole = (0, 1, 0); }
+    joint left_leg_4 { parent = root; role = upper_limb; limb = leg; side = left; channels = rotation; }
+    joint left_leg_4_shin { parent = left_leg_4; role = lower_limb; limb = leg; side = left; channels = rotation; }
+    chain left_leg_4_chain = [left_leg_4, left_leg_4_shin];
+    joint left_leg_4_foot { parent = left_leg_4_shin; role = end_limb; limb = leg; side = left; channels = rotation; }
+    anchor left_leg_4_pad { joint = left_leg_4_foot; offset = (0, 0, 0); }
+    ik_limb left_leg_4_ik { chain = (left_leg_4, left_leg_4_shin); end_effector = left_leg_4_foot; pole = (0, 1, 0); }
+    joint claw_right { parent = head; role = digit; side = right; channels = rotation; }
+    joint right_leg_1 { parent = root; role = upper_limb; limb = leg; side = right; channels = rotation; }
+    joint right_leg_1_shin { parent = right_leg_1; role = lower_limb; limb = leg; side = right; channels = rotation; }
+    chain right_leg_1_chain = [right_leg_1, right_leg_1_shin];
+    joint right_leg_1_foot { parent = right_leg_1_shin; role = end_limb; limb = leg; side = right; channels = rotation; }
+    anchor right_leg_1_pad { joint = right_leg_1_foot; offset = (0, 0, 0); }
+    ik_limb right_leg_1_ik { chain = (right_leg_1, right_leg_1_shin); end_effector = right_leg_1_foot; pole = (0, 1, 0); }
+    joint right_leg_2 { parent = root; role = upper_limb; limb = leg; side = right; channels = rotation; }
+    joint right_leg_2_shin { parent = right_leg_2; role = lower_limb; limb = leg; side = right; channels = rotation; }
+    chain right_leg_2_chain = [right_leg_2, right_leg_2_shin];
+    joint right_leg_2_foot { parent = right_leg_2_shin; role = end_limb; limb = leg; side = right; channels = rotation; }
+    anchor right_leg_2_pad { joint = right_leg_2_foot; offset = (0, 0, 0); }
+    ik_limb right_leg_2_ik { chain = (right_leg_2, right_leg_2_shin); end_effector = right_leg_2_foot; pole = (0, 1, 0); }
+    joint right_leg_3 { parent = root; role = upper_limb; limb = leg; side = right; channels = rotation; }
+    joint right_leg_3_shin { parent = right_leg_3; role = lower_limb; limb = leg; side = right; channels = rotation; }
+    chain right_leg_3_chain = [right_leg_3, right_leg_3_shin];
+    joint right_leg_3_foot { parent = right_leg_3_shin; role = end_limb; limb = leg; side = right; channels = rotation; }
+    anchor right_leg_3_pad { joint = right_leg_3_foot; offset = (0, 0, 0); }
+    ik_limb right_leg_3_ik { chain = (right_leg_3, right_leg_3_shin); end_effector = right_leg_3_foot; pole = (0, 1, 0); }
+    joint right_leg_4 { parent = root; role = upper_limb; limb = leg; side = right; channels = rotation; }
+    joint right_leg_4_shin { parent = right_leg_4; role = lower_limb; limb = leg; side = right; channels = rotation; }
+    chain right_leg_4_chain = [right_leg_4, right_leg_4_shin];
+    joint right_leg_4_foot { parent = right_leg_4_shin; role = end_limb; limb = leg; side = right; channels = rotation; }
+    anchor right_leg_4_pad { joint = right_leg_4_foot; offset = (0, 0, 0); }
+    ik_limb right_leg_4_ik { chain = (right_leg_4, right_leg_4_shin); end_effector = right_leg_4_foot; pole = (0, 1, 0); }
+    socket carapace : ArthropodMount {
+      joint = thorax;
+      capacity = one;
+      frame { at = (0, 4u, 0); x_axis = (1, 0, 0); y_axis = (0, 1, 0); z_axis = (0, 0, 1); }
+    }
+  }
+  export skeleton Scorpion : ArthropodRig {
+    bind root { parent_origin = (0, 0, 0); }
+    bind thorax { parent_origin = (0, 4u, 0); }
+    bind head { parent_origin = (0, 0, -5u); }
+    bind tail { parent_origin = (0, 1u, 6u); }
+    bind arch { parent_origin = (0, 8u, 0); }
+    bind sting { parent_origin = (0, 9u, 0); }
+    bind claw_left { parent_origin = (-3u, 0, -2u); }
+    bind left_leg_1 { parent_origin = (-5u, 5u, -4u); }
+    bind left_leg_1_shin { parent_origin = (-4u, 1u, 0); }
+    bind left_leg_1_foot { parent_origin = (-1u, -6u, 0); }
+    bind left_leg_2 { parent_origin = (-5u, 5u, -1u); }
+    bind left_leg_2_shin { parent_origin = (-5u, 1u, 0); }
+    bind left_leg_2_foot { parent_origin = (-1u, -6u, 0); }
+    bind left_leg_3 { parent_origin = (-5u, 5u, 2u); }
+    bind left_leg_3_shin { parent_origin = (-5u, 1u, 0); }
+    bind left_leg_3_foot { parent_origin = (-1u, -6u, 0); }
+    bind left_leg_4 { parent_origin = (-5u, 5u, 5u); }
+    bind left_leg_4_shin { parent_origin = (-4u, 1u, 0); }
+    bind left_leg_4_foot { parent_origin = (-1u, -6u, 0); }
+    bind claw_right { parent_origin = (3u, 0, -2u); }
+    bind right_leg_1 { parent_origin = (5u, 5u, -4u); }
+    bind right_leg_1_shin { parent_origin = (4u, 1u, 0); }
+    bind right_leg_1_foot { parent_origin = (1u, -6u, 0); }
+    bind right_leg_2 { parent_origin = (5u, 5u, -1u); }
+    bind right_leg_2_shin { parent_origin = (5u, 1u, 0); }
+    bind right_leg_2_foot { parent_origin = (1u, -6u, 0); }
+    bind right_leg_3 { parent_origin = (5u, 5u, 2u); }
+    bind right_leg_3_shin { parent_origin = (5u, 1u, 0); }
+    bind right_leg_3_foot { parent_origin = (1u, -6u, 0); }
+    bind right_leg_4 { parent_origin = (5u, 5u, 5u); }
+    bind right_leg_4_shin { parent_origin = (4u, 1u, 0); }
+    bind right_leg_4_foot { parent_origin = (1u, -6u, 0); }
+  }
+  export skeleton Spider : ArthropodRig {
+    bind root { parent_origin = (0, 0, 0); }
+    bind thorax { parent_origin = (0, 4u, 0); }
+    bind head { parent_origin = (0, 0, -5u); }
+    bind claw_left { parent_origin = (-2u, 0, -2u); }
+    bind left_leg_1 { parent_origin = (-5u, 5u, -4u); }
+    bind left_leg_1_shin { parent_origin = (-4u, 1u, 0); }
+    bind left_leg_1_foot { parent_origin = (-1u, -6u, 0); }
+    bind left_leg_2 { parent_origin = (-5u, 5u, -1u); }
+    bind left_leg_2_shin { parent_origin = (-5u, 1u, 0); }
+    bind left_leg_2_foot { parent_origin = (-1u, -6u, 0); }
+    bind left_leg_3 { parent_origin = (-5u, 5u, 2u); }
+    bind left_leg_3_shin { parent_origin = (-5u, 1u, 0); }
+    bind left_leg_3_foot { parent_origin = (-1u, -6u, 0); }
+    bind left_leg_4 { parent_origin = (-5u, 5u, 5u); }
+    bind left_leg_4_shin { parent_origin = (-4u, 1u, 0); }
+    bind left_leg_4_foot { parent_origin = (-1u, -6u, 0); }
+    bind claw_right { parent_origin = (2u, 0, -2u); }
+    bind right_leg_1 { parent_origin = (5u, 5u, -4u); }
+    bind right_leg_1_shin { parent_origin = (4u, 1u, 0); }
+    bind right_leg_1_foot { parent_origin = (1u, -6u, 0); }
+    bind right_leg_2 { parent_origin = (5u, 5u, -1u); }
+    bind right_leg_2_shin { parent_origin = (5u, 1u, 0); }
+    bind right_leg_2_foot { parent_origin = (1u, -6u, 0); }
+    bind right_leg_3 { parent_origin = (5u, 5u, 2u); }
+    bind right_leg_3_shin { parent_origin = (5u, 1u, 0); }
+    bind right_leg_3_foot { parent_origin = (1u, -6u, 0); }
+    bind right_leg_4 { parent_origin = (5u, 5u, 5u); }
+    bind right_leg_4_shin { parent_origin = (4u, 1u, 0); }
+    bind right_leg_4_foot { parent_origin = (1u, -6u, 0); }
+  }
+}

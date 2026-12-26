@@ -1,0 +1,40 @@
+ashfox 1
+module gastropod {
+  export resource GastropodMount : socket_contract {}
+  export resource GastropodRig : rig_contract {
+    joint root { parent = none; role = root; channels = rotation; }
+    joint mantle { parent = root; role = hips; channels = position; }
+    optional joint shell { parent = mantle; role = prop; attachment = ornament; channels = rotation; }
+    joint head { parent = mantle; role = head; channels = (position, rotation); }
+    joint skirt { parent = root; role = tail; channels = position; }
+    joint feeler_left { parent = head; role = digit; side = left; channels = rotation; }
+    anchor eye_left { joint = feeler_left; offset = (0, 4u, 0); }
+    joint feeler_right { parent = head; role = digit; side = right; channels = rotation; }
+    anchor eye_right { joint = feeler_right; offset = (0, 4u, 0); }
+    chain reach = [mantle, head];
+    anchor sole { joint = mantle; offset = (0, -2u, 0); }
+    anchor mouth { joint = head; offset = (0, 0, -7u); }
+    socket saddle : GastropodMount {
+      joint = shell;
+      capacity = one;
+      frame { at = (0, 11u, 0); x_axis = (1, 0, 0); y_axis = (0, 1, 0); z_axis = (0, 0, 1); }
+    }
+  }
+  export skeleton Snail : GastropodRig {
+    bind root { parent_origin = (0, 0, 0); }
+    bind mantle { parent_origin = (0, 2u, 0); }
+    bind shell { parent_origin = (0, 1u, 2u); }
+    bind head { parent_origin = (0, 1u, -5u); }
+    bind skirt { parent_origin = (0, 1u, 5u); }
+    bind feeler_left { parent_origin = (-2u, 4u, -4u); }
+    bind feeler_right { parent_origin = (2u, 4u, -4u); }
+  }
+  export skeleton Slug : GastropodRig {
+    bind root { parent_origin = (0, 0, 0); }
+    bind mantle { parent_origin = (0, 2u, 0); }
+    bind head { parent_origin = (0, 1u, -6u); }
+    bind skirt { parent_origin = (0, 1u, 5u); }
+    bind feeler_left { parent_origin = (-2u, 3u, -4u); }
+    bind feeler_right { parent_origin = (2u, 3u, -4u); }
+  }
+}

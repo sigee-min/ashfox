@@ -1,0 +1,112 @@
+ashfox 1
+model tentacle {
+  import "std/model/rig/serpentine" as rig;
+  import "std/model/motion/serpentine/actions" as moves;
+  import "std/core/material/finish" as finish;
+
+  surface Paint {
+    material opaque { edge_wear = 0; }
+    texture atlas {
+      density = 2; background = ink; background_alpha = 255;
+      palette {
+        ink = ramp(#212444, warm);
+        deep = ramp(#294674, warm);
+        mid = ramp(#35778a, warm);
+        glow = ramp(#53e0bc, warm);
+        milk = ramp(#f8dfa9, warm);
+      }
+      chart deep_8x3x3 : finish.shaded_leather { fill = deep; }
+      chart glow_6x1x1 : finish.shaded_leather { fill = glow; }
+      chart milk_2x1x1 : finish.shaded_leather { fill = milk; }
+      chart mid_8x3x3 : finish.shaded_leather { fill = mid; }
+      chart deep_6x3x3 : finish.shaded_leather { fill = deep; }
+      chart glow_4x1x1 : finish.shaded_leather { fill = glow; }
+      chart mid_6x3x3 : finish.shaded_leather { fill = mid; }
+      chart deep_4x3x3 : finish.shaded_leather { fill = deep; }
+      chart glow_2x1x1 : finish.shaded_leather { fill = glow; }
+      chart mid_4x3x3 : finish.shaded_leather { fill = mid; }
+      chart deep_2x3x3 : finish.shaded_leather { fill = deep; }
+      chart glow_1x1x1 : finish.shaded_leather { fill = glow; }
+      chart mid_2x3x3 : finish.shaded_leather { fill = mid; }
+      chart ink_10x3x5 : finish.shaded_leather { fill = ink; }
+      chart deep_8x3x4 : finish.shaded_leather { fill = deep; }
+      chart mid_2x3x5 : finish.shaded_leather { fill = mid; }
+      chart glow_2x2x2 : finish.shaded_leather { fill = glow; }
+    }
+  }
+
+  component Body {
+    requires rig frame : rig.SerpentineRig;
+    requires surface skin : Paint;
+    bind bone base to frame.base;
+    bind bone ring_a to frame.ring_a;
+    bind bone ring_b to frame.ring_b;
+    bind bone ring_c to frame.ring_c;
+    bind bone ring_d to frame.ring_d;
+    bind bone ring_e to frame.ring_e;
+    bind bone ring_f to frame.ring_f;
+    bind bone neck to frame.neck;
+    bind bone holdfast to frame.holdfast;
+    bind bone head to frame.head;
+    geometry {
+      bone base {
+        cube base_core { at = (-4u, 0, 9u); size = (8u, 3u, 3u); surface = skin.deep_8x3x3; }
+        cube base_ridge { at = (-3.0u, 3u, 10u); size = (6u, 1u, 1u); surface = skin.glow_6x1x1; }
+        cube base_cup { at = (-1u, 4u, 10u); size = (2u, 1u, 1u); surface = skin.milk_2x1x1; }
+      }
+      bone ring_a {
+        cube ring_a_core { at = (-4u, 0, 6u); size = (8u, 3u, 3u); surface = skin.mid_8x3x3; }
+        cube ring_a_ridge { at = (-3.0u, 3u, 7u); size = (6u, 1u, 1u); surface = skin.glow_6x1x1; }
+        cube ring_a_cup { at = (-1u, 4u, 7u); size = (2u, 1u, 1u); surface = skin.milk_2x1x1; }
+      }
+      bone ring_b {
+        cube ring_b_core { at = (-3u, 0, 3u); size = (6u, 3u, 3u); surface = skin.deep_6x3x3; }
+        cube ring_b_ridge { at = (-2.0u, 3u, 4u); size = (4u, 1u, 1u); surface = skin.glow_4x1x1; }
+        cube ring_b_cup { at = (-1u, 4u, 4u); size = (2u, 1u, 1u); surface = skin.milk_2x1x1; }
+      }
+      bone ring_c {
+        cube ring_c_core { at = (-3u, 0, 0); size = (6u, 3u, 3u); surface = skin.mid_6x3x3; }
+        cube ring_c_ridge { at = (-2.0u, 3u, 1u); size = (4u, 1u, 1u); surface = skin.glow_4x1x1; }
+        cube ring_c_cup { at = (-1u, 4u, 1u); size = (2u, 1u, 1u); surface = skin.milk_2x1x1; }
+      }
+      bone ring_d {
+        cube ring_d_core { at = (-2u, 0, -3u); size = (4u, 3u, 3u); surface = skin.deep_4x3x3; }
+        cube ring_d_ridge { at = (-1.0u, 3u, -2u); size = (2u, 1u, 1u); surface = skin.glow_2x1x1; }
+        cube ring_d_cup { at = (-1u, 4u, -2u); size = (2u, 1u, 1u); surface = skin.milk_2x1x1; }
+      }
+      bone ring_e {
+        cube ring_e_core { at = (-2u, 0, -6u); size = (4u, 3u, 3u); surface = skin.mid_4x3x3; }
+        cube ring_e_ridge { at = (-1.0u, 3u, -5u); size = (2u, 1u, 1u); surface = skin.glow_2x1x1; }
+        cube ring_e_cup { at = (-1u, 4u, -5u); size = (2u, 1u, 1u); surface = skin.milk_2x1x1; }
+      }
+      bone ring_f {
+        cube ring_f_core { at = (-1u, 0, -9u); size = (2u, 3u, 3u); surface = skin.deep_2x3x3; }
+        cube ring_f_ridge { at = (-0.5u, 3u, -8u); size = (1u, 1u, 1u); surface = skin.glow_1x1x1; }
+        cube ring_f_cup { at = (-1u, 4u, -8u); size = (2u, 1u, 1u); surface = skin.milk_2x1x1; }
+      }
+      bone neck {
+        cube neck_core { at = (-1u, 0, -12u); size = (2u, 3u, 3u); surface = skin.mid_2x3x3; }
+        cube neck_ridge { at = (-0.5u, 3u, -11u); size = (1u, 1u, 1u); surface = skin.glow_1x1x1; }
+        cube neck_cup { at = (-1u, 4u, -11u); size = (2u, 1u, 1u); surface = skin.milk_2x1x1; }
+      }
+      bone holdfast {
+        cube reef { at = (-5u, 0, 12u); size = (10u, 3u, 5u); surface = skin.ink_10x3x5; }
+        cube collar { at = (-4u, 3u, 12u); size = (8u, 3u, 4u); surface = skin.deep_8x3x4; }
+      }
+      bone head {
+        cube tip { at = (-1u, 0.5u, -17u); size = (2u, 3u, 5u); surface = skin.mid_2x3x5; }
+        cube hook { at = (-1u, 1u, -19u); size = (2u, 2u, 2u); surface = skin.glow_2x2x2; }
+      }
+    }
+  }
+
+  settings { density = 16; forward = north; profile = creature; }
+  skeleton = rig.Tentacle;
+  motions = [
+    watch: rest = moves.watch,
+    coil: action = moves.coil,
+    extend: action = moves.extend,
+    sweep: action = moves.sweep
+  ];
+  use body : Body { frame = rig.SerpentineRig; skin = Paint; }
+}

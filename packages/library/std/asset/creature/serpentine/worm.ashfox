@@ -1,0 +1,89 @@
+ashfox 1
+model worm {
+  import "std/model/rig/serpentine" as rig;
+  import "std/model/motion/serpentine/actions" as moves;
+  import "std/core/material/finish" as finish;
+
+  surface Paint {
+    material opaque { edge_wear = 0; }
+    texture atlas {
+      density = 2; background = ink; background_alpha = 255;
+      palette {
+        ink = ramp(#361d33, warm);
+        deep = ramp(#934055, warm);
+        mid = ramp(#cd6e58, warm);
+        glow = ramp(#ed9c42, warm);
+        milk = ramp(#ffd898, warm);
+      }
+      chart deep_4x3x3 : finish.shaded_leather { fill = deep; }
+      chart milk_2x1x1 : finish.shaded_leather { fill = milk; }
+      chart mid_4x3x3 : finish.shaded_leather { fill = mid; }
+      chart deep_6x3x3 : finish.shaded_leather { fill = deep; }
+      chart milk_4x1x1 : finish.shaded_leather { fill = milk; }
+      chart mid_6x3x3 : finish.shaded_leather { fill = mid; }
+      chart deep_6x4x5 : finish.shaded_leather { fill = deep; }
+      chart ink_4x2x1 : finish.shaded_leather { fill = ink; }
+      chart glow_4x1x3 : finish.shaded_leather { fill = glow; }
+      chart milk_1x2x1 : finish.shaded_leather { fill = milk; }
+      chart mid_4x1x6 : finish.shaded_leather { fill = mid; }
+    }
+  }
+
+  component Body {
+    requires rig frame : rig.SerpentineRig;
+    requires surface skin : Paint;
+    bind bone base to frame.base;
+    bind bone ring_a to frame.ring_a;
+    bind bone ring_b to frame.ring_b;
+    bind bone ring_c to frame.ring_c;
+    bind bone ring_d to frame.ring_d;
+    bind bone neck to frame.neck;
+    bind bone head to frame.head;
+    bind bone jaw to frame.jaw;
+    geometry {
+      bone base {
+        cube base_core { at = (-2u, 0, 6u); size = (4u, 3u, 3u); surface = skin.deep_4x3x3; }
+        cube base_ridge { at = (-1.0u, 3u, 7u); size = (2u, 1u, 1u); surface = skin.milk_2x1x1; }
+      }
+      bone ring_a {
+        cube ring_a_core { at = (-2u, 0, 3u); size = (4u, 3u, 3u); surface = skin.mid_4x3x3; }
+        cube ring_a_ridge { at = (-1.0u, 3u, 4u); size = (2u, 1u, 1u); surface = skin.milk_2x1x1; }
+      }
+      bone ring_b {
+        cube ring_b_core { at = (-3u, 0, 0); size = (6u, 3u, 3u); surface = skin.deep_6x3x3; }
+        cube ring_b_ridge { at = (-2.0u, 3u, 1u); size = (4u, 1u, 1u); surface = skin.milk_4x1x1; }
+      }
+      bone ring_c {
+        cube ring_c_core { at = (-3u, 0, -3u); size = (6u, 3u, 3u); surface = skin.mid_6x3x3; }
+        cube ring_c_ridge { at = (-2.0u, 3u, -2u); size = (4u, 1u, 1u); surface = skin.milk_4x1x1; }
+      }
+      bone ring_d {
+        cube ring_d_core { at = (-3u, 0, -6u); size = (6u, 3u, 3u); surface = skin.deep_6x3x3; }
+        cube ring_d_ridge { at = (-2.0u, 3u, -5u); size = (4u, 1u, 1u); surface = skin.milk_4x1x1; }
+      }
+      bone neck {
+        cube neck_core { at = (-2u, 0, -9u); size = (4u, 3u, 3u); surface = skin.mid_4x3x3; }
+        cube neck_ridge { at = (-1.0u, 3u, -8u); size = (2u, 1u, 1u); surface = skin.milk_2x1x1; }
+      }
+      bone head {
+        cube face { at = (-3u, 1u, -14u); size = (6u, 4u, 5u); surface = skin.deep_6x4x5; }
+        cube maw { at = (-2u, 2u, -15u); size = (4u, 2u, 1u); surface = skin.ink_4x2x1; }
+        cube crown { at = (-2u, 5u, -13u); size = (4u, 1u, 3u); surface = skin.glow_4x1x3; }
+        cube tooth_left { at = (-2u, 2u, -16u); size = (1u, 2u, 1u); surface = skin.milk_1x2x1; }
+        cube tooth_right { at = (1u, 2u, -16u); size = (1u, 2u, 1u); surface = skin.milk_1x2x1; }
+      }
+      bone jaw {
+        cube jawline { at = (-2u, 0.75u, -16u); size = (4u, 1u, 6u); surface = skin.mid_4x1x6; }
+      }
+    }
+  }
+
+  settings { density = 16; forward = north; profile = creature; }
+  skeleton = rig.Worm;
+  motions = [
+    watch: rest = moves.watch,
+    crawl: stride = moves.crawl,
+    strike: action = moves.strike
+  ];
+  use body : Body { frame = rig.SerpentineRig; skin = Paint; }
+}
