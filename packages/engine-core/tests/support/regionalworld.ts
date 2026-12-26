@@ -24,10 +24,11 @@ const library = (): ReadonlyMap<string, string> =>
     ]),
   );
 
-const source = (): Parameters<typeof openRegionalWorld>[0] => {
+const source = (lanterns = ''): Parameters<typeof openRegionalWorld>[0] => {
   const hall = readFileSync(join(STRUCTURES, 'structures/kiln_hall.ashfox'), 'utf8');
   // A floor below the ground gives the hall a cellar.
   const dug = hall
+    .replace('  roof {', lanterns + '  roof {')
     .replace('size = (17b, 24b, 14b);', 'size = (17b, 27b, 14b); origin_y = -3b;')
     .replace(/\}\s*$/, 'box { from = (4b, -3b, 4b); to = (12b, -3b, 8b); block = base; } }');
   const files = {
@@ -105,6 +106,9 @@ const publish = async (
     },
   };
 };
+
+export const crowdedHallFixture = () =>
+  publish(source('box { from = (5b, 1b, 4b); to = (7b, 3b, 5b); block = lamp; }'));
 
 let made: Promise<RegionalFixture> | undefined;
 

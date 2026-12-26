@@ -114,7 +114,16 @@ const sourceMembers = (kind: RegionalArchetype, kinds: readonly RegionalArchetyp
       add({ id: mount.occurrence + ':' + t.key, target, prop });
     }
   }
-  return { local, targets };
+  const bind = (id: string, owner: string) => {
+    const member = local.get(id);
+    if (!member) throw new Error(kind.id + ' missing emitter binding ' + id);
+    // Switched mounts are singletons. Only the chosen cell surrounds the point source.
+    if (id !== owner && member.prop === undefined) {
+      targets[member.target] = { ...targets[member.target]!, exclude: [] };
+    }
+    return member;
+  };
+  return { local, targets, bind };
 };
 
 /** Link after sorting mounted occurrences and assigning shared archetype numbers. */
@@ -124,7 +133,7 @@ export const bindSources = (
 ): RegionalArchetype => {
   const switches = kind.interior?.rooms.flatMap((room) => room.emitters) ?? [];
   if (!kind.lights?.length && !switches.length) return kind;
-  const { local, targets } = sourceMembers(kind, kinds);
+  const { local, targets, bind } = sourceMembers(kind, kinds);
   for (const { id } of switches)
     if (!local.has(id)) throw new Error(kind.id + ' missing switched emitter ' + id);
   if (!kind.lights) return kind;
@@ -144,12 +153,9 @@ export const bindSources = (
         throw new Error(kind.id + ' mismatched fixture head ' + lamp.id);
       return lamp;
     }
-    const members = lamp.members.map(({ id }) => {
-      const member = local.get(id);
-      if (!member) throw new Error(kind.id + ' missing emitter binding ' + id);
-      return member;
-    });
-    return { ...lamp, members };
+    const members = lamp.members.map(({ id }) => bind(id, lamp.id));
+    // The wire id names the sorted group, independently of its physical shadow origin.
+    return { ...lamp, id: members[0]!.id, members };
   });
   return { ...kind, lights, ...(targets.length ? { targets } : {}) };
 };

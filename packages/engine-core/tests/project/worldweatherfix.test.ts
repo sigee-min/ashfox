@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { environment } from '../../../library/sdk/spec/ambient';
 import { runBrowserModule, THREE_TEST_PRELUDE } from '../support/chromeHarness';
 import { registerTest } from '../support/pending';
-import { regionalFixture, REGIONAL_PAGE } from '../support/regionalworld';
+import { crowdedHallFixture, REGIONAL_PAGE } from '../support/regionalworld';
 
 // Real Chrome WebGL2: FrontSide rain rasterization, roof occlusion of a regional world,
 // explicit precipIntensity 0, shifted parent/rig alignment, load failure, remount & GPU teardown.
@@ -14,15 +14,15 @@ const testWeatherFixGpu = async (): Promise<void> => {
     import { createAshfoxRuntime, createWorldWeatherController } from './packages/library/sdk/three/adapters/v185';
     ${THREE_TEST_PRELUDE}
     ${REGIONAL_PAGE}
-    // The box of the first hall of the shown tiles, in the space of the scene.
-    const hallBox = (root: THREE.Object3D) => {
+    // The box of one hall of the shown tiles, in the space of the scene.
+    const hallBox = (root: THREE.Object3D, slot = 0) => {
       const box = new THREE.Box3(), at = new THREE.Matrix4();
       root.updateMatrixWorld(true);
       root.getObjectByName('kit.hall')!.traverse((o) => {
         const mesh = o as THREE.InstancedMesh;
         if (!mesh.isInstancedMesh || !mesh.count) return;
         mesh.geometry.computeBoundingBox();
-        mesh.getMatrixAt(0, at);
+        mesh.getMatrixAt(slot, at);
         box.union(mesh.geometry.boundingBox!.clone().applyMatrix4(at.premultiply(mesh.matrixWorld)));
       });
       return box;
@@ -106,35 +106,53 @@ const testWeatherFixGpu = async (): Promise<void> => {
           const glass: THREE.Mesh[] = [];
           world.root.traverse((o) => { if (/_(pane|backing_)/.test(((o as THREE.Mesh).material as THREE.Material | undefined)?.name ?? '')) glass.push(o as THREE.Mesh); });
           ok(glass.length >= 2 && glass.every((m) => !m.castShadow), 'neither pane nor backing casts: ' + glass.map((m) => +m.castShadow));
-          // Two halls share a pendant batch. The porch sees both complete pendants.
+          // Two halls share a pendant batch. The clustered lanterns see both complete pendants.
           // The indoor source sees the other copy and its own hood, without the cage or flames.
           renderer.shadowMap.enabled = true;
           world.setTimeStage('night');
           cam.position.set(mid.x, hall.min.y + 6, mid.z); cam.lookAt(mid.x, hall.min.y, mid.z - 2);
           await world.streamAround(cam);
           const pendants = world.root.getObjectByName('library/std/asset/furniture/pendant.ashfox')!.children;
+          const shell = world.root.getObjectByName('kit.hall')!.children.find(m => m.castShadow) as THREE.InstancedMesh;
+          const shellSize = shell.geometry.index.count;
+          const runs = new Map<string, Set<number>>();
+          let sunlight = 0;
           const casts = new Map<string, Set<string>>();
           const pose = new THREE.Matrix4(), direct = renderer.renderBufferDirect;
           renderer.renderBufferDirect = function(camera, scene, geometry, material, object, group) {
-            if (material.isMeshDistanceMaterial && pendants.some(m => m.geometry === geometry)) {
+            const wall = geometry.attributes.position === shell.geometry.attributes.position;
+            if (wall && material.isMeshDepthMaterial && object.count === 2)
+              sunlight = Math.min(geometry.drawRange.count, shellSize);
+            if (material.isMeshDistanceMaterial && (wall || pendants.some(m => m.geometry === geometry))) {
               const { start, count } = geometry.drawRange;
               for (let i = 0; i < (object.count ?? 1); i++) {
                 pose.identity();
                 if (object.isInstancedMesh) object.getMatrixAt(i, pose);
                 const origin = pose.premultiply(object.matrixWorld).elements;
                 const copy = [camera.position.toArray(), Math.floor(origin[12]), Math.floor(origin[14])].join('/');
-                if (!casts.has(copy)) casts.set(copy, new Set());
+                const ranges = wall ? runs : casts;
+                if (!ranges.has(copy)) ranges.set(copy, new Set());
                 for (let j = start; j < Math.min(geometry.index.count, start + count); j++)
-                  casts.get(copy).add(geometry.id + '/' + j);
+                  ranges.get(copy).add(wall ? j : geometry.id + '/' + j);
               }
             }
             direct.call(this, camera, scene, geometry, material, object, group);
           };
-          for (let i = 0; i < 8; i++) { world.update(0.1, cam); renderSum(scene, cam); }
+          for (const slot of [0, 1, 0]) {
+            const box = hallBox(world.root, slot), centre = box.getCenter(new THREE.Vector3());
+            cam.position.set(centre.x, box.min.y + 6, centre.z);
+            cam.lookAt(centre.x, box.min.y, centre.z - 2);
+            await world.streamAround(cam);
+            casts.clear(); runs.clear();
+            for (let i = 0; i < 8; i++) { world.update(0.1, cam); renderSum(scene, cam); }
+            // The other ten lanterns, the walls and the second placement still cast.
+            eq([...runs.values()].map(s => shellSize - s.size).sort().join(','), '0,0,0,120', 'lantern exclusions');
+            // 366 housing indices and two 36-index flames. Only one pair loses 96 cage indices and both flames.
+            eq([...casts.values()].map(s => s.size).sort().join(','), '270,438,438,438', 'pendant shadow coverage');
+          }
+          eq(sunlight, shellSize, 'sunlight keeps both complete halls');
           renderer.renderBufferDirect = direct;
           renderer.shadowMap.enabled = false;
-          // 366 housing indices and two 36-index flames. Only one pair loses 96 cage indices and both flames.
-          eq([...casts.values()].map(s => s.size).sort().join(','), '270,438,438,438', 'pendant shadow coverage');
           // The same distant pane sees changing daylight and a warm, subdued lamp at night.
           cam.position.set(mid.x, top, mid.z + 114); await world.streamAround(cam);
           const pane = glass.find(m => m.material.name.endsWith('_backing_gallery')) as THREE.InstancedMesh;
@@ -252,7 +270,7 @@ const testWeatherFixGpu = async (): Promise<void> => {
       }
     }
     `,
-    { fixture: await regionalFixture(), clearProfile: environment.profiles.clear },
+    { fixture: await crowdedHallFixture(), clearProfile: environment.profiles.clear },
   );
   assert.equal(res.ok, true);
   assert.equal(res.glErr, 0);

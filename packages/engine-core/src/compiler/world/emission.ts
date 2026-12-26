@@ -122,7 +122,6 @@ const mergeClusterMembers = (members: readonly Cluster[]): Cluster => {
   let lr = 0;
   let lg = 0;
   let lb = 0;
-  let lead = members[0]!;
   for (const m of members) {
     const e = lightEnergy(m);
     const rgb = hexToLinearRgb(m.color);
@@ -134,24 +133,30 @@ const mergeClusterMembers = (members: readonly Cluster[]): Cluster => {
     lr += rgb[0] * e;
     lg += rgb[1] * e;
     lb += rgb[2] * e;
-    if (m.id < lead.id) lead = m;
   }
   const inv = totalEnergy > 0 ? 1 / totalEnergy : 0;
   const cx = round2(px * inv);
   const cy = round2(py * inv);
   const cz = round2(pz * inv);
+  // The shadow originates inside one real emitter. Keep its id until final caster binding.
+  let lead = members[0]!;
+  let nearest = Infinity;
   let radius = 0;
   for (const m of members) {
     const dx = m.position[0] - cx;
     const dy = m.position[1] - cy;
     const dz = m.position[2] - cz;
-    const cover = Math.sqrt(dx * dx + dy * dy + dz * dz) + m.radius;
+    const distance = dx * dx + dy * dy + dz * dz;
+    if (distance < nearest || (distance === nearest && m.id < lead.id)) {
+      lead = m;
+      nearest = distance;
+    }
+    const cover = Math.sqrt(distance) + m.radius;
     if (cover > radius) radius = cover;
   }
   return {
     ...lead,
     members: members.flatMap((m) => m.members).sort((a, b) => compareText(a.id, b.id)),
-    position: [cx, cy, cz],
     color: linearRgbToHex([lr * inv, lg * inv, lb * inv]),
     intensity: round2(totalIntensity),
     radius: round2(radius),
@@ -197,9 +202,20 @@ export const clusterWorldLights = (
       out.push(...bucket);
       continue;
     }
-    const keep = maxPerGroup - 1;
-    out.push(...bucket.slice(0, keep));
-    out.push(mergeClusterMembers(bucket.slice(keep)));
+    // Coincident housings cannot share one self-exclusion. Reserve their slots first.
+    const mounts = new Map<string, Cluster>();
+    const separate = new Set<Cluster>();
+    for (const light of bucket) {
+      const mount = light.position.join(',');
+      const other = mounts.get(mount);
+      if (other) separate.add(other).add(light);
+      mounts.set(mount, light);
+    }
+    const distinct = bucket.filter((light) => !separate.has(light));
+    const keep = Math.max(0, maxPerGroup - 1 - separate.size);
+    out.push(...separate);
+    out.push(...distinct.slice(0, keep));
+    if (distinct.length > keep) out.push(mergeClusterMembers(distinct.slice(keep)));
   }
   return out.sort(compareByBinEnergyId);
 };
