@@ -15,6 +15,9 @@
 //! `AnimationSystems -> TransformSystems::Propagate -> AshfoxPostSet::SocketConsumers`
 //! so socket consumers always observe posed bone transforms and propagated global transforms.
 
+/// Host-driven game interactions.
+pub mod ux;
+
 #[cfg(feature = "client")]
 mod vfx;
 #[cfg(feature = "client")]
