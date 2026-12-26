@@ -173,6 +173,45 @@ fn plan_math_stages_zero_vs_missing_and_invalid() {
 
 #[cfg(feature = "render")]
 #[test]
+fn masked_props_share_room_material_without_dressing_foliage() {
+    use ashfox_bevy_look::render::*;
+    use bevy::gltf::{GltfExtras, GltfMaterial, GltfMaterialName};
+    use bevy::prelude::*;
+    use bevy::world_serialization::*;
+    let mut app = App::new();
+    let plugins = (MinimalPlugins, AssetPlugin::default());
+    app.add_plugins((plugins, WorldSerializationPlugin, AshfoxLookPlugin::new()));
+    let w = app.world_mut();
+    let plan = pr("room", ATMO.as_bytes(), Some(Night)).unwrap();
+    w.resource_mut::<AshfoxLookRegistry>().set(plan).unwrap();
+    let scene = w
+        .resource_mut::<Assets<WorldAsset>>()
+        .add(WorldAsset { world: default() });
+    let look = AshfoxLookSceneRoot { key: k("room") };
+    let root = w.spawn((WorldAssetRoot(scene), look)).id();
+    let value = r#"{"ashfoxRole":"leaf_block"}"#.into();
+    let leaves = w.spawn((ChildOf(root), GltfExtras { value })).id();
+    let mask = AlphaMode::Mask(0.37);
+    let source = GltfMaterial {
+        alpha_mode: mask,
+        ..default()
+    };
+    let handle = w.resource_mut::<Assets<GltfMaterial>>().add(source);
+    let [a, b, leaf] = [root, root, leaves].map(|parent| {
+        let material = AshfoxGltfMaterialSource(handle.clone());
+        w.spawn((ChildOf(parent), material, GltfMaterialName("screen".into())))
+            .id()
+    });
+    w.run_schedule(bevy::app::SpawnScene);
+    let wet = |e| &w.get::<MeshMaterial3d<AshfoxWetMaterial>>(e).unwrap().0;
+    assert_eq!(wet(a), wet(b));
+    let materials = w.resource::<Assets<AshfoxWetMaterial>>();
+    assert_eq!(materials.get(wet(a)).unwrap().base.alpha_mode, mask);
+    assert!(w.get::<MeshMaterial3d<StandardMaterial>>(leaf).is_some());
+}
+
+#[cfg(feature = "render")]
+#[test]
 fn render_bindings_reuse_coexistence_and_cleanup() {
     use AshfoxWorldPhase::{Active, Idle};
     use LookDiagnostic::MissingEnvironmentMap as Miss;

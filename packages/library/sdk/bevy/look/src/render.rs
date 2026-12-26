@@ -132,7 +132,7 @@ pub struct AshfoxBoundGlassMaterial {
     pub key: AssetKey,
 }
 
-/// Marker applied to solid opaque mesh entities bound to [`AshfoxWetMaterial`].
+/// Marker applied to solid mesh entities bound to [`AshfoxWetMaterial`].
 #[derive(Component, Debug, Clone)]
 pub struct AshfoxBoundWetMaterial {
     /// Typed world asset identity matching [`AshfoxLookRegistry`].
@@ -146,7 +146,7 @@ pub enum AshfoxSurfaceClass {
     Water,
     /// Single dielectric glass pane (`glass.wgsl`).
     Glass,
-    /// Solid wettable opaque material (`wet.wgsl`).
+    /// Opaque or alpha-tested wettable solid (`wet.wgsl`).
     WetSolid,
     /// Standard PBR fallback (cutout foliage, unnamed host materials, transparent non-glass).
     Standard,
@@ -161,7 +161,7 @@ pub fn classify_surface_class(name: &str, alpha_mode: AlphaMode) -> AshfoxSurfac
         return AshfoxSurfaceClass::Glass;
     }
     if !name.is_empty()
-        && alpha_mode == AlphaMode::Opaque
+        && matches!(alpha_mode, AlphaMode::Opaque | AlphaMode::Mask(_))
         && name != "world_voxel_terrain_pbr"
         && name != "world_leaf_block"
         && !name.starts_with("world_scatter")
@@ -1350,8 +1350,8 @@ fn on_world_instance_ready(
         stats.readiness_events += 1;
     }
     let wet = wetness.map_or_else(AshfoxWetnessState::default, |w| *w);
-    let mut stack = vec![(ready.entity, None, false)];
-    while let Some((entity, parent_cast, parent_no_role)) = stack.pop() {
+    let mut stack = vec![(ready.entity, None, false, false)];
+    while let Some((entity, parent_cast, parent_no_role, parent_vegetation)) = stack.pop() {
         let Ok((
             children,
             name_opt,
@@ -1371,6 +1371,11 @@ fn on_world_instance_ready(
             || own_role
                 .as_deref()
                 .is_some_and(|r| NO_SHADOW_ROLES.contains(&r));
+        let vegetation = parent_vegetation
+            || matches!(
+                own_role.as_deref(),
+                Some("leaf_block" | "flora_ground" | "scatter_solid")
+            );
         let is_coarse_lod = own_tier.is_some_and(|t| t >= 1) || name_is_coarse_lod(name);
         if is_coarse_lod {
             commands
@@ -1381,13 +1386,13 @@ fn on_world_instance_ready(
         }
         if let Some(children) = children {
             for &child in children.iter() {
-                stack.push((child, eff_cast, eff_no_role));
+                stack.push((child, eff_cast, eff_no_role, vegetation));
             }
         }
         let Some(plan) = plan else { continue };
         let gain = plan.emissive.stage_gain;
         let mat_name = mat_name_opt.map(|n| n.0.as_str()).unwrap_or("");
-        let alpha_for_shadow = if let Some(src) = gltf_src_opt {
+        let alpha = if let Some(src) = gltf_src_opt {
             gltf_materials
                 .get(&src.0)
                 .map_or(AlphaMode::Opaque, |g| g.alpha_mode)
@@ -1401,10 +1406,7 @@ fn on_world_instance_ready(
         let suppress_shadow = eff_cast == Some(false)
             || eff_no_role
             || NO_SHADOW_MATERIALS.contains(&mat_name)
-            || matches!(
-                alpha_for_shadow,
-                AlphaMode::Blend | AlphaMode::Premultiplied
-            );
+            || matches!(alpha, AlphaMode::Blend | AlphaMode::Premultiplied);
         if suppress_shadow {
             commands.entity(entity).insert(NotShadowCaster);
         }
@@ -1445,9 +1447,14 @@ fn on_world_instance_ready(
                         },
                     ));
             }
-        } else if let Some(src) = gltf_src_opt {
-            let alpha = alpha_for_shadow;
-            let cls = classify_surface_class(mat_name, alpha);
+            continue;
+        }
+        // A glTF node can declare the role for all of its primitive children.
+        let cls = match classify_surface_class(mat_name, alpha) {
+            AshfoxSurfaceClass::WetSolid if vegetation => AshfoxSurfaceClass::Standard,
+            class => class,
+        };
+        if let Some(src) = gltf_src_opt {
             let ck = MaterialCacheKey::Gltf(root.key.clone(), src.0.id());
             let build = || {
                 gltf_materials
@@ -1529,8 +1536,6 @@ fn on_world_instance_ready(
                 }
             }
         } else if let Some(mat_comp) = mat_comp_opt {
-            let alpha = alpha_for_shadow;
-            let cls = classify_surface_class(mat_name, alpha);
             let ck = MaterialCacheKey::Standard(root.key.clone(), mat_comp.0.id());
             let build = || std_materials.get(&mat_comp.0).cloned();
             match cls {
