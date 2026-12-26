@@ -449,6 +449,8 @@ export interface RoomOpeningRecord {
   readonly rect: Box16;
   /** Area left after every blocker, in 1/256 square block. */
   readonly clearArea: number;
+  /** Fraction of the depth from the room mouth to the reveal boundary, along outward. */
+  readonly revealSplit: number;
   /** Room record id behind the opening, or `exterior`. */
   readonly beyond: string;
   readonly transmits: boolean;
@@ -859,11 +861,15 @@ const checkOpening = (
       treads: wireOptional('list'),
       recesses: wireOptional('list'),
       clearArea: wireRequired('index'),
+      revealSplit: wireRequired('finite'),
     },
     label,
   );
   if (
     !validBox(op.rect) ||
+    op.revealSplit < 0 ||
+    op.revealSplit > 1 ||
+    (op.beyond !== 'exterior' && op.revealSplit !== 0.5) ||
     !op.blockers.every(validBox) ||
     op.outward.some((v, i) => directions[op.side][i] !== v)
   )

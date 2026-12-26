@@ -135,7 +135,7 @@ fn regional_vectors_take_memory_in_one_order() {
         if area > 0 {
             hall["openings"] = serde_json::json!([{"id":"flight","kind":"stair","side":"up","outward":[0,1,0],
                 "treads":[[0,48,0,16,52,16]],"recesses":[[0,52,0,16,64,16]],
-                "rect":[0,48,0,32,64,16],"clearArea":area,"transmits":true,"beyond":peer,"blockers":[[0,48,0,16,64,16]]}]);
+                "rect":[0,48,0,32,64,16],"clearArea":area,"revealSplit":0.5,"transmits":true,"beyond":peer,"blockers":[[0,48,0,16,64,16]]}]);
         }
         let mut furnished = header.clone();
         furnished["archetypes"] = serde_json::json!([{"id":"house","pivot":[0,0],"files":[],

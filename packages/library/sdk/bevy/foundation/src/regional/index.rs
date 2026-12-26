@@ -428,6 +428,8 @@ pub struct RoomOpeningRecord {
     pub rect: Box16,
     /// Clear area in square sixteenths of a block.
     pub clear_area: u64,
+    /// Fraction of the opening depth from the room mouth to the reveal boundary.
+    pub reveal_split: f32,
     /// Destination room or exterior.
     pub beyond: String,
     /// Whether any clear area remains.
@@ -579,6 +581,8 @@ impl RoomOpeningRecord {
             && self.blockers.iter().all(valid_box)
             && direction(&self.side) == Some(self.outward)
             && self.transmits == (self.clear_area > 0)
+            && (0.0..=1.0).contains(&self.reveal_split)
+            && (self.beyond == "exterior" || self.reveal_split == 0.5)
             && i128::from(self.clear_area) <= area
             && stair == (self.side == "up")
             && (stair || (self.recesses.is_none() && self.treads.is_none()))
