@@ -1,5 +1,5 @@
 import type * as THREE from 'three';
-import type { MotionPurpose, CueSemantic } from '../../language/motion';
+import type { MotionPurpose, TimelineSemantic, CueBoundary } from '../../language/motion';
 import type { AshfoxGltfLoaderLike } from './adapter';
 import type {
   AshfoxSprite,
@@ -16,19 +16,7 @@ import type { GameAssetsWire, GameFileWire, GameSoundVariant } from '../../spec/
 import type { GameCrowdClip, GameCrowdMeta, GameSolid, GameSpace } from '../../spec/gameNested';
 import type { LookQualityTier } from '../../spec/look';
 
-type AshfoxCueKind = 'vfx' | 'sound' | 'event';
-
-export interface AshfoxCueRecord {
-  readonly semantic?: CueSemantic;
-  readonly dedup?: number;
-  readonly foot?: string;
-  readonly kind: AshfoxCueKind;
-  readonly time: number;
-  readonly endTime?: number;
-  readonly name: string;
-  readonly anchor?: string;
-  readonly payload?: Readonly<Record<string, string | number | boolean>>;
-}
+export type AshfoxCueRecord = CueBoundary;
 
 export type AshfoxActorLayer = 'base' | 'upper' | 'full';
 
@@ -64,13 +52,17 @@ export interface AshfoxActorLayerState {
 }
 
 export interface AshfoxCueEvent {
-  readonly semantic?: CueSemantic;
+  readonly semantic: TimelineSemantic;
+  readonly instance: string;
+  readonly generation: number;
+  readonly eventId: string;
+  readonly cue?: Readonly<{ clip: string; cycle: number; edge: CueBoundary['edge'] }>;
+  readonly reason?: 'seek' | 'interrupt';
   readonly foot?: string;
   readonly name: string;
-  readonly kind: AshfoxCueKind;
+  readonly kind: CueBoundary['kind'];
   readonly time: number;
-  readonly layer?: AshfoxActorLayer;
-  readonly cycle?: number;
+  readonly layer: AshfoxActorLayer;
   readonly anchor?: string;
   readonly worldPosition: readonly [number, number, number];
   readonly worldDirection: readonly [number, number, number];
@@ -372,6 +364,7 @@ export interface AshfoxActor {
   play(clipName: string, opts?: AshfoxPlayOptions): THREE.AnimationAction | null;
   setLayerWeight(layer: AshfoxActorLayer, weight: number, transitionDuration?: number): void;
   stopLayer(layer: AshfoxActorLayer, transitionDuration?: number): void;
+  seekLayer(layer: AshfoxActorLayer, seconds: number): void;
   getLayerState(layer: AshfoxActorLayer): AshfoxActorLayerState;
   die(clipName?: string, opts?: AshfoxDeathOptions): THREE.AnimationAction | null;
   stop(): void;

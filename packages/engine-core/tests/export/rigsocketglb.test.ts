@@ -90,14 +90,14 @@ registerTest(
           'BipedSkeleton',
           'strike',
           `
-        motion strike : biped.BipedRig { purpose = action; duration = 2s; fps = ${fps}; loop = loop;
+        motion swing : biped.BipedRig { purpose = action; duration = 2s; fps = ${fps}; loop = loop;
           layer l : biped_walk {}
           cue 0.5s..1s event "blade" at weapon_tip as hit_window id strike { power = 3; }
           cue 1s sound "whoosh" at weapon_tip;
           cue 1s vfx "slash" at weapon_tip;
           cue 1s..1.5s event "dodge" as cancel_window;
           cue 2s event "bolt" as reload_insert;
-        } motions = [strike = strike];`,
+        } motions = [strike = swing];`,
         ),
       });
       const { gltf } = await exportModelProductToGlb(strike!);
