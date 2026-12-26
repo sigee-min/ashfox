@@ -5,6 +5,7 @@
  */
 import type {
   RegionalLayer,
+  RegionalFileRef,
   RegionalOutput,
   RegionalTextureArray,
 } from '../../../../../../../../packages/library/sdk/spec/regionalIndex';
@@ -209,23 +210,53 @@ export const arrayReport = ({ tilePx, layers, base, mr, normal }: RegionalTextur
   bytes: base.bytes + mr.bytes + normal.bytes,
 });
 
-/** Encodes and yields the three files of an array and returns what the header says of it. */
+/** A layer is a complete KTX2 mip chain. Content shared across slots or pages is written once. */
+export class ArrayLayers {
+  private readonly files = new Map<string, RegionalFileRef>();
+  constructor(
+    private readonly encode: RegionalEncoder,
+    private readonly partBytes?: number,
+  ) {}
+
+  async *write(image: RegionalImage) {
+    const encoded = await Promise.all(
+      image.layers.map((pixels, i) =>
+        this.encode({
+          ...image,
+          layers: [pixels],
+          cutoffs: image.cutoffs && [image.cutoffs[i]],
+        }),
+      ),
+    );
+    const files: RegionalFileRef[] = [];
+    for (const bytes of encoded) {
+      const key = sha256ByteDigest(bytes);
+      let file = this.files.get(key);
+      if (!file) {
+        file = yield* output('textures/' + key.slice(7) + '.ktx2', bytes, this.partBytes);
+        this.files.set(key, file);
+      }
+      files.push(file);
+    }
+    return { files, bytes: files.reduce((sum, file) => sum + file.bytes, 0) };
+  }
+}
+
 export async function* writeArray(
-  name: string,
   { tilePx, uvScale, layers, texels, cutoffs }: ArrayPixels,
-  encode: RegionalEncoder,
-  partBytes?: number,
+  store: ArrayLayers,
 ): AsyncGenerator<RegionalOutput, RegionalTextureArray> {
   const refs = [];
   for (const slot of SLOTS) {
-    const bytes = await encode({
-      slot,
-      width: tilePx,
-      height: tilePx,
-      layers: texels[slot],
-      ...(slot === 'base' && cutoffs ? { cutoffs } : {}),
-    });
-    refs.push(yield* output(`textures/${name}_${slot}.ktx2`, bytes, partBytes));
+    refs.push(
+      yield* store.write({
+        slot,
+        width: tilePx,
+        height: tilePx,
+        layers: texels[slot],
+        ...(slot === 'base' && cutoffs ? { cutoffs } : {}),
+      }),
+    );
   }
   const [base, mr, normal] = refs;
   return { tilePx, uvScale, base: base!, mr: mr!, normal: normal!, layers };

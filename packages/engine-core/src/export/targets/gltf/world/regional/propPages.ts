@@ -6,9 +6,8 @@ import type {
   RegionalPropPage,
 } from '../../../../../../../library/sdk/spec/regionalIndex';
 import { sha256ByteDigest } from '../../../../../provenance/digest';
-import type { RegionalEncoder, RegionalImage } from './arrays';
+import type { ArrayLayers, RegionalImage } from './arrays';
 import type { ExternalModel } from './maps';
-import { output } from './pack';
 
 interface Pattern {
   base: RegionalImage;
@@ -85,22 +84,20 @@ export class PropPages {
     return result;
   }
 
-  async *write(
-    encode: RegionalEncoder,
-    partBytes?: number,
-  ): AsyncGenerator<RegionalOutput, RegionalPropPage[]> {
+  async *write(store: ArrayLayers): AsyncGenerator<RegionalOutput, RegionalPropPage[]> {
     const pages: RegionalPropPage[] = [];
-    for (const [index, { size, patterns }] of this.pages.entries()) {
+    for (const { size, patterns } of this.pages) {
       const refs = [];
       for (const slot of ['base', 'mr', 'normal'] as const) {
-        const bytes = await encode({
-          slot,
-          width: size,
-          height: size,
-          layers: patterns.map((p) => pixels(p, slot, size)),
-          ...(slot === 'base' ? { cutoffs: patterns.map((p) => p.base.cutoffs?.[0]) } : {}),
-        });
-        refs.push(yield* output(`textures/props_${index}_${slot}.ktx2`, bytes, partBytes));
+        refs.push(
+          yield* store.write({
+            slot,
+            width: size,
+            height: size,
+            layers: patterns.map((p) => pixels(p, slot, size)),
+            ...(slot === 'base' ? { cutoffs: patterns.map((p) => p.base.cutoffs?.[0]) } : {}),
+          }),
+        );
       }
       pages.push({
         base: refs[0]!,

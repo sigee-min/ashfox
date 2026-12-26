@@ -15,10 +15,9 @@ import {
   WORLD_TERRAIN_ARRAYS_ENCODER_ID,
   WORLD_TERRAIN_ARRAY_PROFILE,
 } from '../../../library/sdk/spec/worldDelivery';
-import { ktx2LayerLevels, writeKtx2Array } from '../bundle/delivery/terrainArrays';
-import { digest, json } from '../shared/digest';
-import type { DiskCacheContext } from '../bundle/contract';
-import { readCacheBinary, writeCacheBinary } from './diskCache';
+import { ktx2Blocks, writeKtx2Layer } from '../bundle/delivery/terrainArrays';
+import { digest } from '../shared/digest';
+import type { RegionalCache } from './regionalCache';
 import {
   createTerrainPoolWorker,
   resolveKtx2EncoderAssets,
@@ -29,25 +28,23 @@ import { resolveWorkerCount } from './workerPool';
 
 const zstd = promisify(zlib.zstdCompress);
 
-type Levels = readonly Uint8Array[];
-
-const isKept = (value: unknown): value is { readonly levels: number } =>
-  typeof (value as { levels?: unknown } | null)?.levels === 'number';
-
 export const createRegionalEncoder = (
-  cache: DiskCacheContext,
+  cache: RegionalCache,
   signal?: AbortSignal,
-): { readonly encode: RegionalEncoder; readonly close: () => Promise<void> } => {
+): {
+  readonly encode: RegionalEncoder;
+  readonly close: () => Promise<void>;
+} => {
   const limit = resolveWorkerCount(Number.MAX_SAFE_INTEGER);
   const workers: TerrainPoolWorker[] = [];
   const idle: TerrainPoolWorker[] = [];
-  const layers = new Map<string, Promise<Levels>>();
+
   let assets: ReturnType<typeof resolveKtx2EncoderAssets> | undefined;
   let closed = false;
 
-  const encodeLevels = async (image: RegionalImage, layer: number): Promise<Levels> =>
+  const encodeLevels = async (image: RegionalImage) =>
     Promise.all(
-      layerMips(image, layer).map(({ width, height, data }) =>
+      layerMips(image, 0).map(({ width, height, data }) =>
         withKtx2WorkerSlot(limit, async () => {
           if (closed) throw new Error('The texture encoder is closed');
           let worker = idle.pop();
@@ -74,54 +71,47 @@ export const createRegionalEncoder = (
       ),
     );
 
-  const layerOf = (image: RegionalImage, layer: number): Promise<Levels> => {
-    const { slot, width, height, cutoffs } = image;
-    const { codec, uastcLevel, rdoScalar } = WORLD_TERRAIN_ARRAY_PROFILE;
-    const key = `regional-layer-${digest(
-      json({
-        encoder: WORLD_TERRAIN_ARRAYS_ENCODER_ID,
-        codec,
-        uastcLevel,
-        rdoScalar,
-        slot,
-        width,
-        height,
-        cutoff: cutoffs?.[layer] ?? null,
-        rgba: digest(image.layers[layer]!),
-      }),
-    )}`;
-    let levels = layers.get(key);
-    if (!levels) {
-      const kept = readCacheBinary(cache, key, isKept);
-      levels = kept
-        ? Promise.resolve(kept.blobs)
-        : encodeLevels(image, layer).then((made) => {
-            writeCacheBinary(cache, key, { levels: made.length }, made);
-            return made;
-          });
-      layers.set(key, levels);
-    }
-    return levels;
+  const pending = new Map<string, Promise<Uint8Array>>();
+  const encode = async (image: RegionalImage) => {
+    const { slot, width, height, cutoffs, layers } = image;
+    const inputs = [
+      WORLD_TERRAIN_ARRAYS_ENCODER_ID,
+      WORLD_TERRAIN_ARRAY_PROFILE,
+      slot,
+      width,
+      height,
+      cutoffs?.[0],
+      digest(layers[0]!),
+    ];
+    const key = JSON.stringify(inputs);
+    const hit = pending.get(key);
+    if (hit) return hit;
+    const built = cache.reuse(
+      'layer',
+      inputs,
+      async () => {
+        const encoded = await encodeLevels(image);
+        const levels = await Promise.all(
+          encoded.map(async (bytes) => {
+            const raw = ktx2Blocks(bytes);
+            const params = {
+              [zlib.constants.ZSTD_c_compressionLevel]: WORLD_TERRAIN_ARRAY_PROFILE.zstdLevel,
+            };
+            return {
+              data: new Uint8Array(await zstd(raw, { params })),
+              uncompressedLen: raw.length,
+            };
+          }),
+        );
+        return writeKtx2Layer(encoded[0]!, levels);
+      },
+      (bytes) => bytes.length,
+    );
+    pending.set(key, built);
+    return built;
   };
-
   return {
-    encode: async (image) => {
-      const encoded = await Promise.all(image.layers.map((_, layer) => layerOf(image, layer)));
-      const levels = await Promise.all(
-        ktx2LayerLevels(encoded).map(async (raw) => ({
-          data: new Uint8Array(
-            await zstd(raw, {
-              params: {
-                [zlib.constants.ZSTD_c_compressionLevel]: WORLD_TERRAIN_ARRAY_PROFILE.zstdLevel,
-              },
-            }),
-          ),
-          uncompressedLen: raw.length,
-        })),
-      );
-      signal?.throwIfAborted();
-      return writeKtx2Array(encoded[0]![0]!, encoded.length, levels);
-    },
+    encode,
     close: async () => {
       closed = true;
       await Promise.all(workers.map((worker) => worker.close()));

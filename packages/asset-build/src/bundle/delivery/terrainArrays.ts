@@ -1,4 +1,4 @@
-/** The KTX2 container of the regional arrays: the levels of encoded layers, joined into one 2D array. */
+/** The KTX2 container of the regional arrays: the levels of encoded layers, one mip chain per layer. */
 
 interface ParsedKtx2 {
   readonly header: Uint8Array;
@@ -36,18 +36,6 @@ const parseKtx2Container = (bytes: Uint8Array): ParsedKtx2 => {
   };
 };
 
-const concatBytes = (parts: readonly Uint8Array[]): Uint8Array => {
-  let total = 0;
-  for (const p of parts) total += p.byteLength;
-  const out = new Uint8Array(total);
-  let off = 0;
-  for (const p of parts) {
-    out.set(p, off);
-    off += p.byteLength;
-  }
-  return out;
-};
-
 const alignUp = (value: number, align: number): number => (value + align - 1) & ~(align - 1);
 
 /** A level of the output: its bytes under Zstd, and how many they are without. */
@@ -56,26 +44,15 @@ interface Ktx2Level {
   readonly uncompressedLen: number;
 }
 
-/**
- * The uncompressed bytes of every mip level of a 2D array, from single-level UASTC KTX2 files:
- * `layers[i][l]` is level `l` of layer `i`.
- */
-export const ktx2LayerLevels = (
-  layers: readonly (readonly Uint8Array[])[],
-): readonly Uint8Array[] => {
-  const parsed = layers.map((levels) =>
-    levels.map((bytes) => parseKtx2Container(bytes).levels[0]!),
-  );
-  return parsed[0]!.map((_, level) => concatBytes(parsed.map((levels) => levels[level]!)));
-};
+/** UASTC blocks of the single level the encoder produced. */
+export const ktx2Blocks = (bytes: Uint8Array) => parseKtx2Container(bytes).levels[0]!;
 
 /**
- * One spec-compliant KTX2 v2.0 2D array with Zstd levels. The formats come from `template`, a
+ * One spec-compliant KTX2 v2.0 2D texture with Zstd levels. The formats come from `template`, a
  * UASTC KTX2 file of the size of the largest level.
  */
-export const writeKtx2Array = (
+export const writeKtx2Layer = (
   template: Uint8Array,
-  layerCount: number,
   compressedLevels: readonly Ktx2Level[],
 ): Uint8Array => {
   const first = parseKtx2Container(template);
@@ -98,7 +75,7 @@ export const writeKtx2Array = (
   out.set(first.header, 0);
   const view = new DataView(out.buffer);
   view.setUint32(28, 0, true);
-  view.setUint32(32, layerCount, true);
+  view.setUint32(32, 0, true);
   view.setUint32(36, 1, true);
   view.setUint32(40, levelCount, true);
   view.setUint32(44, 2, true); // Zstd supercompression

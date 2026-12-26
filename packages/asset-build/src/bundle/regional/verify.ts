@@ -81,7 +81,7 @@ const checkTile = (
  */
 export const verifyGeneration = async (
   directory: string,
-  { generation, indexParts }: RegionalPointer,
+  { generation, indexParts }: Pick<RegionalPointer, 'generation' | 'indexParts'>,
   checkGround: CheckGround | null = checkGroundHere,
   signal?: AbortSignal,
 ): Promise<number> => {

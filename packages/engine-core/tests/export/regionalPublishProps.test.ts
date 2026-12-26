@@ -215,7 +215,7 @@ registerTest(
     const few = { ...DEFAULT_ASHFOX_SETTINGS.blocks, maxColors: 3 };
     const index = readFileSync(join(first.directory, spec.REGIONAL_INDEX_FILE), 'utf8');
     const { terrain } = spec.readRegionalIndex(index).header.arrays;
-    assert.notEqual((await groundOf(few)).base.sha256, terrain!.base.sha256);
+    assert.notDeepEqual((await groundOf(few)).base, terrain.base);
     // A prop with joints reaches the reader at rest, in the box that the header states.
     const propOf = async () => jointed();
     await publishRegional(root, delivery.writeRegional({ ...world, propOf }));

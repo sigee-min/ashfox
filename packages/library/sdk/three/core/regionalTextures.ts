@@ -10,6 +10,7 @@ import {
   REGIONAL_CONTACT_AO,
   checkRegionalArrayFile,
   type RegionalArrayName,
+  type RegionalArraySlot,
   type RegionalFileRef,
   type RegionalMaps,
   type RegionalPropPage,
@@ -91,17 +92,12 @@ export const createRegionalTextures = (
   const read = async (
     ref: RegionalFileRef,
     srgb: boolean,
-    array?: RegionalTextureArray | RegionalPropPage,
     lifetime = signal,
     own?: THREE.Texture[],
   ) => {
     const bytes = await source.file(ref, lifetime);
     lifetime.throwIfAborted();
-    if (array) checkRegionalArrayFile(bytes, array, ref.path);
-    const texture = await reader.read(bytes, {
-      srgb,
-      layers: typeof array?.layers === 'number' ? array.layers : array?.layers.length,
-    });
+    const texture = await reader.read(bytes, { srgb });
     if (lifetime.aborted) {
       texture.dispose();
       lifetime.throwIfAborted();
@@ -111,11 +107,69 @@ export const createRegionalTextures = (
     return texture;
   };
 
+  const pending = new Map<string, Promise<THREE.CompressedTexture>>();
+  const channel = async (
+    slot: RegionalArraySlot,
+    srgb: boolean,
+    array: RegionalTextureArray | RegionalPropPage,
+  ) => {
+    const decode = async (ref: RegionalFileRef) => {
+      const bytes = await source.file(ref, signal);
+      signal.throwIfAborted();
+      checkRegionalArrayFile(bytes, array, ref.path);
+      const decoded = await reader.read(bytes, { srgb });
+      // Only the assembled array is ever uploaded. Keep the CPU mip views.
+      decoded.dispose();
+      return decoded;
+    };
+    const layers = await Promise.all(
+      slot.files.map((ref) => {
+        const key = [ref.sha256, array.tilePx, srgb].join('/');
+        const held = pending.get(key);
+        if (held) return held;
+        const layer = decode(ref).finally(() => pending.delete(key));
+        pending.set(key, layer);
+        return layer;
+      }),
+    );
+    const first = layers[0]!;
+    const mipmaps = first.mipmaps.map(({ width, height, data }, level) => {
+      const pixels = new Uint8Array(data.byteLength * layers.length);
+      layers.forEach((texture, i) => {
+        const mip = texture.mipmaps[level];
+        if (!mip || mip.data.byteLength !== data.byteLength || texture.format !== first.format)
+          throw new Error('Inconsistent KTX2 layers');
+        pixels.set(
+          new Uint8Array(mip.data.buffer, mip.data.byteOffset, mip.data.byteLength),
+          i * data.byteLength,
+        );
+      });
+      return { width, height, data: pixels };
+    });
+    signal.throwIfAborted();
+    const texture = new THREE.CompressedArrayTexture(
+      mipmaps,
+      array.tilePx,
+      array.tilePx,
+      layers.length,
+      first.format,
+    );
+    texture.colorSpace = first.colorSpace;
+    texture.wrapS = first.wrapS;
+    texture.wrapT = first.wrapT;
+    texture.minFilter = first.minFilter;
+    texture.magFilter = first.magFilter;
+    texture.anisotropy = first.anisotropy;
+    texture.needsUpdate = true;
+    held.add(texture);
+    return texture;
+  };
+
   const pages = new Map<number, Promise<PropTextures>>();
   const loadPage = async (index: number): Promise<PropTextures> => {
     const page = source.index.header.propPages![index]!;
     const [base, mr, normal] = await Promise.all(
-      [page.base, page.mr, page.normal].map((ref, i) => read(ref, i === 0, page)),
+      [page.base, page.mr, page.normal].map((ref, i) => channel(ref, i === 0, page)),
     );
     return { base: base!, mr: mr!, normal: normal!, layers: page.layers, size: page.tilePx };
   };
@@ -138,7 +192,7 @@ export const createRegionalTextures = (
       await Promise.all(
         entries.map(async ([name, array]) => {
           const [base, mr, normal] = await Promise.all(
-            [array.base, array.mr, array.normal].map((ref, at) => read(ref, at === 0, array)),
+            [array.base, array.mr, array.normal].map((ref, at) => channel(ref, at === 0, array)),
           );
           renderer.initTexture(base!);
           renderer.initTexture(mr!);
@@ -151,7 +205,7 @@ export const createRegionalTextures = (
     /** The textures of one material of a model. */
     async maps({ base, mr, normal }: RegionalMaps, lifetime: AbortSignal, own: THREE.Texture[]) {
       const [map, packed, bent] = await Promise.all(
-        [base, mr, normal].map((ref, at) => ref && read(ref, at === 0, undefined, lifetime, own)),
+        [base, mr, normal].map((ref, at) => ref && read(ref, at === 0, lifetime, own)),
       );
       return { map: map!, mr: packed, normal: bent };
     },

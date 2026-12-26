@@ -408,6 +408,22 @@ const batchRuns = (
   return runs.length ? runs : undefined;
 };
 
+/** The alpha byte of a structure vertex addresses the shared array. 255 is a solid colour. */
+export const structureLayers = (bytes: Uint8Array) => {
+  const parsed = parseGlbContainer<GltfDocument>(bytes);
+  if (!parsed) throw new Error('Not a structure GLB');
+  const layers = new Set<number>();
+  for (const mesh of parsed.gltf.meshes ?? [])
+    for (const { attributes } of mesh.primitives) {
+      if (attributes.COLOR_0 === undefined) continue;
+      for (const color of elements(parsed.gltf, parsed.binChunk, attributes.COLOR_0)) {
+        const layer = Math.round(color[3]! * 255);
+        if (layer < 255) layers.add(layer);
+      }
+    }
+  return [...layers];
+};
+
 /** Recompute from the actual buffers, also when validating a delivered exterior. */
 export const regionalClusterRuns = (bytes: Uint8Array): RegionalClusterRun[] | undefined => {
   const parsed = parseGlbContainer<GltfDocument>(bytes);

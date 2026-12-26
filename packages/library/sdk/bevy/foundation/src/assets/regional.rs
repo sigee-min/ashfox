@@ -9,7 +9,128 @@ use crate::regional::{REGIONAL_INDEX_FILE, RegionalIndex, read_regional_index};
 use bevy::asset::io::Reader;
 use bevy::asset::{Asset, AssetLoader, AssetPath, LoadContext};
 use bevy::reflect::TypePath;
+use serde::Deserialize;
 use std::sync::Arc;
+use std::task::Poll;
+
+/// The small root of one published index.
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RegionalDirectory {
+    /// Immutable generation named by this root.
+    pub generation: String,
+    /// Physical splits of the logical index, in byte order.
+    pub index_parts: Option<Vec<String>>,
+    /// Size of each physical part except the last.
+    pub part_bytes: Option<usize>,
+    /// Contiguous, independently verified ranges of the JSONL stream.
+    pub pages: Vec<IndexPage>,
+}
+
+/// One logical range. Catalog ordinals are half open, leaf bounds inclusive.
+#[derive(Deserialize)]
+pub struct IndexPage {
+    /// Record family in this range.
+    pub kind: String,
+    /// First catalog ordinal, if this is a catalog page.
+    pub first: Option<usize>,
+    /// One past the last catalog ordinal.
+    pub end: Option<usize>,
+    /// Minimum x,z and maximum x,z for the authored leaves on this page.
+    pub leaves: Option<[i32; 4]>,
+    offset: usize,
+    length: usize,
+    sha256: String,
+}
+
+impl IndexPage {
+    /// Logical bytes to seek, crossing physical parts if necessary.
+    pub fn range(&self) -> std::ops::Range<usize> {
+        self.offset..self.offset + self.length
+    }
+    /// Accept exactly this page from a range source or a coalesced read.
+    pub fn verify<'a>(&self, bytes: &'a [u8]) -> Result<&'a str, AshfoxManifestError> {
+        if bytes.len() != self.length {
+            return Err(invalid("short regional page"));
+        }
+        verify_regional_bytes(bytes, &self.sha256, REGIONAL_INDEX_FILE)?;
+        std::str::from_utf8(bytes).map_err(|e| invalid(e.to_string()))
+    }
+}
+
+impl RegionalDirectory {
+    async fn open(
+        &self,
+        current: &AssetPath<'_>,
+        context: &LoadContext<'_>,
+    ) -> Result<RegionalIndex, AshfoxManifestError> {
+        // Coalesce adjacent pages of one physical file. Each part has its own
+        // reader and all are polled concurrently, including on single-threaded hosts.
+        let count = self.index_parts.as_ref().map_or(1, Vec::len);
+        let mut reads = (0..count)
+            .map(|i| {
+                let mut child = context.begin_labeled_asset();
+                Box::pin(async move {
+                    let mut path = REGIONAL_INDEX_FILE.to_owned();
+                    if self.index_parts.is_some() {
+                        path.push_str(&format!(".part-{i:03}.bin"));
+                    }
+                    let at = regional_file_path(current, &self.generation, &path)?;
+                    let bytes = child
+                        .read_asset_bytes(at.clone())
+                        .await
+                        .map_err(|e| invalid(format!("{at}: {e}")))?;
+                    if let Some(parts) = &self.index_parts {
+                        verify_regional_bytes(&bytes, &parts[i], &path)?;
+                    }
+                    Ok::<_, AshfoxManifestError>(bytes)
+                })
+            })
+            .collect::<Vec<_>>();
+        let mut parts = vec![None; count];
+        std::future::poll_fn(|cx| {
+            let mut waiting = false;
+            for (read, part) in reads.iter_mut().zip(&mut parts) {
+                if part.is_none() {
+                    match read.as_mut().poll(cx) {
+                        Poll::Ready(bytes) => *part = Some(bytes?),
+                        Poll::Pending => waiting = true,
+                    }
+                }
+            }
+            if waiting {
+                Poll::Pending
+            } else {
+                Poll::Ready(Ok::<_, AshfoxManifestError>(()))
+            }
+        })
+        .await?;
+        let mut chunks = parts.into_iter().flatten();
+        let mut bytes = chunks
+            .next()
+            .ok_or_else(|| invalid("empty regional index"))?;
+        for chunk in chunks {
+            bytes.extend(chunk);
+        }
+        verify_regional_bytes(
+            &bytes,
+            &format!("sha256:{}", self.generation),
+            REGIONAL_INDEX_FILE,
+        )?;
+        for page in &self.pages {
+            page.verify(
+                bytes
+                    .get(page.range())
+                    .ok_or_else(|| invalid("short regional index"))?,
+            )?;
+        }
+        if self.pages.last().map(|p| p.range().end) != Some(bytes.len()) {
+            return Err(invalid("incomplete regional index"));
+        }
+        let text = std::str::from_utf8(&bytes).map_err(|e| invalid(e.to_string()))?;
+        read_regional_index(text).map_err(|e| invalid(e.to_string()))
+    }
+}
 
 /// One published generation of a regional world, loaded by the path of its `current.json`.
 #[derive(Asset, TypePath, Debug)]
@@ -52,6 +173,37 @@ pub fn verify_regional_bytes(
 #[derive(Default, TypePath)]
 pub struct AshfoxRegionalGenerationLoader;
 
+impl AshfoxRegionalGenerationLoader {
+    /// Open the range directory before requesting any root, model or tile.
+    pub fn open_index(pointer: &[u8]) -> Result<RegionalDirectory, AshfoxManifestError> {
+        let named: RegionalDirectory = serde_json::from_slice(pointer)?;
+        let hex = |b: u8| b.is_ascii_digit() || (b'a'..=b'f').contains(&b);
+        if named.generation.len() != 64 || !named.generation.bytes().all(hex) {
+            return Err(invalid("current.json names no generation"));
+        }
+        let mut start = 0;
+        for page in &named.pages {
+            if page.offset != start || page.length == 0 {
+                return Err(invalid("invalid regional page"));
+            }
+            start = start
+                .checked_add(page.length)
+                .ok_or_else(|| invalid("regional page overflow"))?;
+        }
+        let valid = match (&named.index_parts, named.part_bytes) {
+            (None, None) => true,
+            (Some(parts), Some(size)) if size > 0 => {
+                parts.len() > 1 && parts.len() == start.div_ceil(size)
+            }
+            _ => false,
+        };
+        if !valid || named.pages.first().is_none_or(|p| p.kind != "metadata") {
+            return Err(invalid("invalid regional index directory"));
+        }
+        Ok(named)
+    }
+}
+
 impl AssetLoader for AshfoxRegionalGenerationLoader {
     type Asset = AshfoxRegionalGeneration;
     type Settings = ();
@@ -66,23 +218,15 @@ impl AssetLoader for AshfoxRegionalGenerationLoader {
         let mut pointer = Vec::new();
         reader.read_to_end(&mut pointer).await?;
         let current = load_context.path().clone_owned();
-        let named: serde_json::Value = serde_json::from_slice(&pointer)?;
-        let name = named["generation"].as_str().unwrap_or_default();
-        let hex = |b: u8| b.is_ascii_digit() || (b'a'..=b'f').contains(&b);
-        if name.len() != 64 || !name.bytes().all(hex) {
-            return Err(invalid(format!("{current} names no generation")));
-        }
-        let mut read = async |path: &str| {
-            let at = regional_file_path(&current, name, path)?;
-            let read = load_context.read_asset_bytes(at.clone()).await;
-            read.map_err(|e| invalid(format!("{at}: {e}")))
-        };
-        let bytes = read(REGIONAL_INDEX_FILE).await?;
-        verify_regional_bytes(&bytes, &format!("sha256:{name}"), REGIONAL_INDEX_FILE)?;
-        let text = std::str::from_utf8(&bytes).map_err(|e| invalid(e.to_string()))?;
-        let index = read_regional_index(text).map_err(|e| invalid(e.to_string()))?;
+        let named = Self::open_index(&pointer)?;
+        let name = &named.generation;
+        let index = named.open(&current, load_context).await?;
         let file = &index.header.scene;
-        let scene = read(&file.path).await?;
+        let at = regional_file_path(&current, name, &file.path)?;
+        let scene = load_context
+            .read_asset_bytes(at.clone())
+            .await
+            .map_err(|e| invalid(format!("{at}: {e}")))?;
         verify_regional_bytes(&scene, &file.sha256, &file.path)?;
         Ok(AshfoxRegionalGeneration {
             name: name.to_owned(),

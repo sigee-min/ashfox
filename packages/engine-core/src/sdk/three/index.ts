@@ -62,6 +62,7 @@ const THREE_SPEC_MODULES: readonly string[] = [
   'ux/contract.ts',
   'ux/session.ts',
   'regionalIndex.ts',
+  'streaming/index.ts',
   'regionalMovement.ts',
   'spatial.ts',
 ];

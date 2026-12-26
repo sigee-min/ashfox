@@ -130,6 +130,7 @@ export const packTile = (
       errorTicks: built.errorTicks,
       wayEdgeErrorBlocks: walked.wayEdgeErrorBlocks,
       triangles: built.triangles,
+      ...(built.terrainLayers.length ? { terrainLayers: built.terrainLayers } : {}),
       closing: built.closing,
       placements: placements.length,
       pack: fileRef(file),

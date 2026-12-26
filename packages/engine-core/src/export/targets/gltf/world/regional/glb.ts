@@ -22,6 +22,7 @@ const WATER_MATERIAL = 1;
 interface TileGlb {
   readonly glb: Uint8Array;
   readonly triangles: number;
+  readonly terrainLayers: readonly number[];
   readonly closing: RegionalTileRecord['closing'];
 }
 
@@ -87,7 +88,11 @@ export const tileGlb = (name: string, mesh: TileMesh, context: RegionalContext):
     materials,
     usesTextureTransform: false,
   });
+  const layers = new Set<number>();
+  const uv = terrain.uv1!;
+  for (let i = 1; i < uv.length; i += 2) layers.add(Math.round(uv[i]! * 255));
   return {
+    terrainLayers: [...layers],
     glb: encodeRegionalGlb(compressGltfWithMeshoptSync(document)),
     closing,
     triangles: (terrain.indices.length + water.indices.length) / 3,

@@ -1,6 +1,6 @@
 //! Records of `index.jsonl`: a header, every tile after its children, then an end record.
 
-use super::arrays::{RegionalArrays, RegionalMaps};
+use super::arrays::{RegionalArraySlot, RegionalArrays, RegionalMaps};
 use serde::Deserialize;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use thiserror::Error;
@@ -52,6 +52,9 @@ pub struct RegionalRange {
 /// A file of an archetype and what it is for.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 pub struct RegionalArchetypeFile {
+    /// Shared layers sampled by this exterior or interior.
+    #[serde(default)]
+    pub layers: Vec<u8>,
     /// Name of the use, such as `exterior.glb`.
     pub role: String,
     /// Path inside the generation.
@@ -704,11 +707,11 @@ pub struct RegionalInterior {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct RegionalPropPage {
     /// Colour array.
-    pub base: RegionalFileRef,
+    pub base: RegionalArraySlot,
     /// Packed surface values.
-    pub mr: RegionalFileRef,
+    pub mr: RegionalArraySlot,
     /// Tangent normals.
-    pub normal: RegionalFileRef,
+    pub normal: RegionalArraySlot,
     /// Physical edge in texels.
     pub tile_px: u32,
     /// Number of patterns.
@@ -1036,6 +1039,9 @@ pub struct RegionalTileRecord {
     pub water: Vec<i32>,
     /// Triangles of its mesh.
     pub triangles: u64,
+    /// Terrain layers sampled by this mesh.
+    #[serde(default)]
+    pub terrain_layers: Vec<u8>,
     /// Placements it owns.
     pub placements: u32,
     /// Walls of its border that a neighbour of the same level hides.
@@ -1087,8 +1093,8 @@ fn read_header(line: &str) -> Result<RegionalHeader, RegionalError> {
         if !page.tile_px.is_power_of_two() || !(1..=255).contains(&page.layers) {
             return fail("invalid prop page size");
         }
-        for file in [&page.base, &page.mr, &page.normal] {
-            check_path(&file.path)?;
+        for slot in [&page.base, &page.mr, &page.normal] {
+            slot.check(page.layers as usize)?;
         }
     }
     for file in header.archetypes.iter().flat_map(|a| &a.files) {

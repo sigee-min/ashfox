@@ -9,7 +9,7 @@
  * Guarantees:
  * - The same input, compiler and settings give the same generation; a current one that this cache
  *   saw pass the gate and whose files still match their digests is kept without a layout and
- *   without decoding. A changed input encodes only the texture layers that differ.
+ *   without decoding. A changed input encodes only changed tiles, archetypes and texture layers.
  * - A failure or a cancel leaves `current.json` as it was, with no worker or staging left behind.
  * - The caller holds the output lock of the root it publishes into.
  */
@@ -44,7 +44,14 @@ import type { CheckGround } from '../bundle/regional/gate';
 import { verifyGeneration } from '../bundle/regional/verify';
 import { compareText } from '@ashfox/internal-contracts';
 import { digest, json } from '../shared/digest';
-import { createDiskCache, readCacheJson, writeCacheJson, type NodeBuildOptions } from './diskCache';
+import {
+  createDiskCache,
+  pruneDiskCache,
+  readCacheJson,
+  writeCacheJson,
+  type NodeBuildOptions,
+} from './diskCache';
+import { cachedTiles, regionalCache, regionalCounters } from './regionalCache';
 import { contained } from './paths';
 import { regionalModel } from './regionalArchetype';
 import { createRegionalEncoder } from './regionalTextures';
@@ -66,6 +73,8 @@ export interface RegionalBuildResult {
   readonly name: string;
   readonly generation: string;
   readonly directory: string;
+  /** Encoded bytes and cumulative elapsed time per unit of work, excluding publication. */
+  readonly reuse: ReturnType<typeof regionalCounters>;
   /** Files written and linked by this run; both 0 when the current generation was kept. */
   readonly written: number;
   readonly linked: number;
@@ -81,6 +90,7 @@ export interface RegionalBuildResult {
 type Warnings = ReturnType<RegionalWorld['layOut']>['plan']['warnings'];
 
 interface Kept {
+  readonly pointer: string;
   readonly generation: string;
   readonly warnings: Warnings;
 }
@@ -145,7 +155,8 @@ const publishWorld = async (
   assertNotAborted(signal);
   const { input, plan, surfaces, scene, revision, objectOf, modelAt } = world.layOut();
   const built = new Map<string, ReturnType<typeof regionalModel>>();
-  const encoder = createRegionalEncoder(cache, signal);
+  const work = regionalCache(cache, signal);
+  const encoder = createRegionalEncoder(work, signal);
   const modelOf = (
     file: string,
     object: ReturnType<typeof modelAt>,
@@ -161,7 +172,7 @@ const publishWorld = async (
           ])
         : file;
     let model = built.get(key);
-    if (!model) built.set(key, (model = regionalModel(object, delivered.has(file), actions)));
+    if (!model) built.set(key, (model = regionalModel(work, object, delivered.has(file), actions)));
     return model;
   };
   const outputs = writeRegional({
@@ -176,7 +187,8 @@ const publishWorld = async (
     },
     propOf: async (file) => modelOf(file, modelAt(file)),
     encode: encoder.encode,
-    poolOf: jobs > 1 ? tilePool(jobs, signal) : undefined,
+    poolOf: (context, inline) =>
+      cachedTiles(work, context, jobs > 1 ? tilePool(jobs, signal)(context) : inline),
     signal,
   });
   let report: RegionalReport | undefined;
@@ -186,8 +198,16 @@ const publishWorld = async (
   };
   try {
     const checkGround = groundPool(jobs, signal);
-    const published = await publishRegional(root, checked(), { signal, checkGround });
-    return { ...published, arrays: report!.arrays, warnings: plan.warnings };
+    const published = await publishRegional(root, checked(), {
+      signal,
+      checkGround,
+    });
+    return {
+      ...published,
+      reuse: work.stats,
+      arrays: report!.arrays,
+      warnings: plan.warnings,
+    };
   } catch (error) {
     assertNotAborted(signal);
     // The writer names the archetype; a refused gate keeps its own code.
@@ -195,6 +215,7 @@ const publishWorld = async (
     throw cause instanceof BuildFailure ? cause : error;
   } finally {
     await encoder.close();
+    pruneDiskCache(cache);
   }
 };
 
@@ -277,7 +298,11 @@ export const buildRegionalWorld = async (
   );
   const kept = readCacheJson(cache, key, isKept);
   const current = currentOf(root);
-  if (kept && current?.generation === kept.generation) {
+  if (
+    kept &&
+    current?.generation === kept.generation &&
+    kept.pointer === digest(JSON.stringify(current))
+  ) {
     const directory = path.join(root, 'generations', kept.generation);
     // This cache names a generation only after the whole gate passed on it, under a key that holds
     // the code. What is left to prove is that the files still are those bytes.
@@ -289,7 +314,15 @@ export const buildRegionalWorld = async (
     if (intact) {
       const { generation, warnings } = kept;
       accept?.(warnings);
-      return { name, generation, directory, written: 0, linked: 0, warnings };
+      return {
+        name,
+        generation,
+        directory,
+        written: 0,
+        linked: 0,
+        reuse: regionalCounters(),
+        warnings,
+      };
     }
   }
   const published = await publishWorld(root, world, {
@@ -304,6 +337,19 @@ export const buildRegionalWorld = async (
     },
   });
   const { generation, directory, written, linked, arrays, warnings } = published;
-  writeCacheJson(cache, key, { generation, warnings });
-  return { name, generation, directory, written, linked, arrays, warnings };
+  writeCacheJson(cache, key, {
+    generation,
+    warnings,
+    pointer: digest(JSON.stringify(currentOf(root))),
+  });
+  return {
+    name,
+    generation,
+    directory,
+    written,
+    linked,
+    reuse: published.reuse,
+    arrays,
+    warnings,
+  };
 };

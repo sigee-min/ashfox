@@ -13,7 +13,7 @@ import { placementsOf } from './regionaldelivery';
 
 /** A workspace build keeps a generation by the bytes of its inputs and publishes it whole. */
 // Its lamp is too plain to ship alone: it is only placed, then also declared as an entry.
-export const workspace = (check: 'inputs' | 'files') =>
+export const workspace = (check: 'inputs' | 'files' | 'reuse') =>
   withDelivery(async (root) => {
     const std = '../../../library/std/asset/prop/village_lantern.ashfox';
     mkdirSync(join(root, 'a'));
@@ -26,14 +26,14 @@ export const workspace = (check: 'inputs' | 'files') =>
     export prop lamp = "./lamp.ashfox"; export prop tree = "std/asset/tree/orchard_tree";
     export curve thin { distance = [0b]; cover = [0.3]; between = step; } }`,
     );
-    const world = (seed: number) =>
+    const world = (seed: number, lamps = 3) =>
       write(
         'a/w.ashfox',
         `ashfox 1 world w { import "./kit.ashfox" as k; seed = ${seed}; block = 1m;
       eye_above = 32m; travel = (128m, 128m); projection_scale = 1;
       terrain ground { preset = k.land; size = (64m, 64m); }
       zone core { on = ground; scale = small; density = k.thin; }
-      populate lamps { in = core; use = k.lamp; count = 3; }
+      populate lamps { in = core; use = k.lamp; count = ${lamps}; }
       populate trees { in = core; use = k.tree; count = 3; }
       preview gate { at = (40m, 30m, 40m); target = (0m, 8m, 0m); } }`,
       );
@@ -62,12 +62,43 @@ export const workspace = (check: 'inputs' | 'files') =>
       assert.equal(again.generation, first.generation, name);
       assert.ok(again.written + again.linked > 0, `${name} was taken from the cache`);
     };
+    const lampText = readFileSync(require.resolve(std), 'utf8');
+    if (check === 'reuse') {
+      // One edited chunk rebuilds its tiles alone, an edited model its archetype and layers.
+      world(1, 2);
+      const { reuse: local } = await build();
+      assert.ok(local.tile.hits && local.tile.misses);
+      assert.equal(local.archetype.misses + local.layer.misses, 0);
+      write(
+        'a/lamp.ashfox',
+        lampText.replace('42u', '41u').replace('roughness=0.26', 'roughness=0.43'),
+      );
+      const edited = await build();
+      const { archetype, layer } = edited.reuse;
+      assert.equal(archetype.misses, 1);
+      assert.ok(archetype.hits && layer.hits && layer.misses);
+      const world1 = readSnapshot(join(root, 'a/w.ashfox'));
+      const clean = await buildRegionalWorld(world1, 'test', undefined, { noCache: true });
+      assert.equal(edited.generation, clean.generation);
+      for (const kind of ['tile', 'archetype', 'layer'] as const) {
+        const { hits, misses, rebuiltBytes } = edited.reuse[kind];
+        assert.equal(hits + misses, clean.reuse[kind].misses);
+        assert.equal(rebuiltBytes > 0, misses > 0);
+      }
+      return;
+    }
     if (check === 'files') {
       const [tile] = [...tiles.values()];
       const changedPack = Buffer.from(read(tile!.pack.path));
       changedPack[0]! ^= 1;
       writeFileSync(join(first.directory, tile!.pack.path), changedPack);
-      await rebuilt('a changed tile');
+      const cache = join(root, '.ashfox-cache');
+      for (const name of readdirSync(cache).filter((file) => file.endsWith('.bin'))) {
+        const bytes = readFileSync(join(cache, name));
+        bytes[bytes.length - 1]! ^= 1;
+        writeFileSync(join(cache, name), bytes);
+      }
+      await rebuilt('a changed tile and corrupt cache');
       const index = read(spec.REGIONAL_INDEX_FILE).toString();
       writeFileSync(
         join(first.directory, spec.REGIONAL_INDEX_FILE),
@@ -77,7 +108,7 @@ export const workspace = (check: 'inputs' | 'files') =>
       return;
     }
     for (const array of Object.values(header.arrays))
-      for (const { path } of [array.base, array.mr, array.normal])
+      for (const { path } of [...array.base.files, ...array.mr.files, ...array.normal.files])
         spec.checkRegionalArrayFile(read(path), array, path);
     assert.equal(header.arrays.archetype?.uvScale, 65535 / 256, 'a UV step is 1/256 of a tile');
     for (const { id, maps, files: own } of header.archetypes) {
@@ -151,7 +182,6 @@ export const workspace = (check: 'inputs' | 'files') =>
     setImmediate(() => cancel.abort());
     await assert.rejects(build(cancel.signal), { code: 'build.cancelled' });
     unmoved('a cancelled build');
-    const lampText = readFileSync(require.resolve(std), 'utf8');
     const second = 'anchor second : std.toggle_light { at = (0u, 0u, 0u); } ';
     for (const [source, reason] of [
       [lampText.replace('anchor glow', second + 'anchor glow'), /ambiguous luminous parts/],

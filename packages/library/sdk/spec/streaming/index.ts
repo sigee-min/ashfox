@@ -34,7 +34,7 @@ export function spawnRing({ tileBlocks, bounds, position, dependencies }: Spawn)
 
 /** Advance epoch on turns, teleports, rebases and replacement, even on a return to the same eye. */
 type Demand = Pick<RegionalHeader, 'revision'> & { readonly epoch: number };
-const matches = (a: Demand, b: Demand) => a.revision === b.revision && a.epoch === b.epoch;
+const sameDemand = (a: Demand, b: Demand) => a.revision === b.revision && a.epoch === b.epoch;
 
 type Entry = {
   readonly spawn: Spawn;
@@ -76,10 +76,10 @@ const essentials = (keys: readonly string[], indoor: Entry['indoor']) => {
 export function observeEntry(input: Entry) {
   const { current, request, previous, spawn, indoor, observations, mode } = input;
   const keep = { coverage: previous, travel: false };
-  if (!matches(current, request)) return { ...keep, status: 'cancelled' };
+  if (!sameDemand(current, request)) return { ...keep, status: 'cancelled' };
   const ring = spawnRing(spawn);
   if (!ring.length) return { ...keep, status: 'failed', dependency: 'spawn', reason: 'outside' };
-  const active = observations.filter((o) => matches(current, o));
+  const active = observations.filter((o) => sameDemand(current, o));
   const verified = new Set(active.flatMap((o) => o.verified));
   const required = essentials(ring, indoor);
   required.push('view', 'frame');
@@ -132,7 +132,7 @@ export function nextDemand(input: {
 }) {
   const overdue = (w: Work) => (w.age >= input.maxWait ? w.age + 1 : 0);
   return input.work
-    .filter((w) => matches(input.current, w))
+    .filter((w) => sameDemand(input.current, w))
     .sort(
       (a, b) =>
         overdue(b) - overdue(a) ||
