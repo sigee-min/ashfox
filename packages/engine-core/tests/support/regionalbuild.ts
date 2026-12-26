@@ -6,6 +6,8 @@ import { buildRegionalWorld } from '../../../asset-build/src/node/regionalBuild'
 import { readSnapshot } from '../../../asset-build/src/node/snapshot';
 import * as spec from '../../../library/sdk/spec/regionalIndex';
 import { decodePrimitive, parseGlb } from '../support/glb';
+import type { GltfDocument } from '../../src/export/targets/gltf/contract';
+import { loadStdLibsCached } from './stdlibs';
 import { withDelivery } from './regionalfaces';
 import { placementsOf } from './regionaldelivery';
 
@@ -34,9 +36,9 @@ export const workspace = (check: 'inputs' | 'files') =>
       populate trees { in = core; use = k.tree; count = 3; }
       preview gate { at = (40m, 30m, 40m); target = (0m, 8m, 0m); } }`,
       );
-    const declare = (delivered: boolean) => {
+    const declare = (delivered: boolean, extra: string[] = []) => {
       const own = { name: 'village_lantern', path: 'lamp.ashfox' };
-      const modules = ['kit', ...(delivered ? [] : ['lamp'])].map((name) => ({
+      const modules = ['kit', ...extra, ...(delivered ? [] : ['lamp'])].map((name) => ({
         subpath: `./${name}`,
         path: `${name}.ashfox`,
       }));
@@ -158,17 +160,28 @@ export const workspace = (check: 'inputs' | 'files') =>
       write('a/lamp.ashfox', source);
       await assert.rejects(build(), reason);
     }
-    const twin = lampText
-      .replace('exclude =', 'emits = "lamp/root/globe"; exclude =')
+    const sources = loadStdLibsCached();
+    const rig = sources.get('std/model/rig/flame')!;
+    write('a/fire.ashfox', rig.replace('joint tip { parent = root', 'joint tip { parent = flame'));
+    const twin = sources
+      .get('std/asset/furniture/candle')!
+      .replace('std/model/rig/flame', './fire.ashfox')
       .replace(
         'anchor glow',
-        'anchor peer : std.toggle_light { at = (0u, 62.5u, 0u); emits = "lamp/root/peer"; } anchor glow',
+        'anchor peer : std.toggle_light { at = (3u, 6u, 0u); emits = "body/root/peer"; } anchor glow',
       )
+      .replace('emission =', 'emits = "body/tip/flame_top"; emission =')
       .replace(
-        'cube globe{',
-        `cube peer{at=(7u,59u,-2u);size=(4u,7u,4u);surface=glow.lens;}
-        cube decor{at=(-11u,59u,-2u);size=(4u,7u,4u);surface=glow.lens;} cube globe{`,
+        'cube wax',
+        `cube peer { at = (3u, 5u, 0u); size = (1u, 1u, 1u); surface = glow.flame_tip; }
+         cube decor { at = (-3u, 5u, 0u); size = (1u, 1u, 1u); surface = glow.flame_tip; } cube wax`,
+      )
+      .replace(/.*cube flame_base.*\n|.*chart flame_body.*\n|.*track tip\..*\n/g, '')
+      .replace(
+        'track flame.scale',
+        'track root.rotation { key 0s = (0deg,0deg,0deg) linear; key 0.4s = (0deg,20deg,0deg) linear; key 0.8s = (0deg,0deg,0deg) linear; } track flame.scale',
       );
+    declare(false, ['fire']);
     write('a/lamp.ashfox', twin);
     const { directory } = await build();
     const text = readFileSync(join(directory, spec.REGIONAL_INDEX_FILE), 'utf8');
@@ -181,6 +194,22 @@ export const workspace = (check: 'inputs' | 'files') =>
       ['glow', 36],
       ['peer', 36],
     ]);
-    write('a/lamp.ashfox', twin.replace('lamp/root/peer', 'lamp/root/globe'));
+    const { doc: model } = parseGlb<GltfDocument>(
+      readFileSync(join(directory, pair.files[0]!.path)),
+    );
+    const owner = pair.targets!.find((t) => t.key === 'glow')!;
+    assert.deepEqual(pair.targets!.find((t) => t.key === 'peer')!.joints, []);
+    const parent = model.nodes.findIndex((n) => n.name === 'flame');
+    const [child] = model.nodes[parent]!.children!;
+    assert.deepEqual(owner.joints, [parent]);
+    assert.ok(
+      model.skins![0]!.joints.includes(child!) && !model.skins![0]!.joints.includes(parent),
+    );
+    spec.checkRegionalGeometry(pair, false, model);
+    assert.throws(
+      () => spec.checkRegionalGeometry(pair, false, { ...model, animations: [] }),
+      /joint/,
+    );
+    write('a/lamp.ashfox', twin.replace('body/root/peer', 'body/tip/flame_top'));
     await assert.rejects(build(), /conflicting emitter part/);
   });

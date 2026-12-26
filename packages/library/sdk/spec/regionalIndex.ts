@@ -1232,12 +1232,60 @@ interface TargetDocument {
     primitives: readonly { indices?: number; mode?: number }[];
   }[];
   readonly accessors?: readonly { count: number }[];
-  readonly nodes?: readonly { mesh?: number; skin?: number }[];
+  readonly nodes?: readonly { mesh?: number; skin?: number; children?: readonly number[] }[];
   readonly skins?: readonly { joints: readonly number[] }[];
   readonly animations?: readonly {
-    channels: readonly { target: { node?: number } }[];
+    channels: readonly { target: { node?: number; path: string }; sampler: number }[];
+    samplers: readonly { input: number; output: number }[];
   }[];
 }
+
+const nodeParents = (nodes: NonNullable<TargetDocument['nodes']>) => {
+  const parents = new Map<number, number>();
+  for (const [index, node] of nodes.entries()) {
+    for (const child of node.children ?? []) {
+      if (!nodes[child] || parents.has(child)) return;
+      parents.set(child, index);
+    }
+  }
+  return parents;
+};
+
+// A skin lists weighted bones only. Follow their unique parent chains to the animated drivers.
+const skinDrivers = (doc: TargetDocument, target: RegionalTarget) => {
+  const nodes = doc.nodes ?? [];
+  const parents = nodeParents(nodes);
+  if (!parents) return;
+  const meshes = new Set([...target.faces, ...target.exclude].map(([mesh]) => mesh));
+  const drivers = new Set<number>();
+  for (const { mesh, skin } of nodes) {
+    if (mesh === undefined || !meshes.has(mesh) || skin === undefined) continue;
+    for (const bone of doc.skins?.[skin]?.joints ?? []) {
+      const path = new Set<number>();
+      for (let i: number | undefined = bone; i !== undefined; i = parents.get(i)) {
+        if (!nodes[i] || path.has(i)) return;
+        if (drivers.has(i)) break;
+        path.add(i);
+        drivers.add(i);
+      }
+    }
+  }
+  return drivers;
+};
+
+const animated = (doc: TargetDocument, joint: number) =>
+  doc.animations?.some(({ channels, samplers }) =>
+    channels.some(({ target, sampler }) => {
+      const track = samplers?.[sampler];
+      return (
+        target.node === joint &&
+        ['translation', 'rotation', 'scale'].includes(target.path) &&
+        track &&
+        doc.accessors?.[track.input] &&
+        doc.accessors?.[track.output]
+      );
+    }),
+  );
 
 /** Resolve only against the delivered GLB of this role, before any mesh is exposed. */
 export const checkRegionalGeometry = (
@@ -1257,17 +1305,10 @@ export const checkRegionalGeometry = (
       )
         fail(kind.id + ' invalid emitter geometry ' + t.key);
     }
+    if (!t.joints.length) continue;
+    const drivers = skinDrivers(doc, t);
     for (const joint of t.joints)
-      if (
-        !doc.nodes?.[joint] ||
-        !doc.nodes.some(
-          ({ mesh, skin }) =>
-            skin !== undefined &&
-            doc.skins?.[skin]?.joints.includes(joint) &&
-            [...t.faces, ...t.exclude].some(([m]) => m === mesh),
-        ) ||
-        !doc.animations?.some((a) => a.channels.some((c) => c.target.node === joint))
-      )
+      if (!drivers?.has(joint) || !animated(doc, joint))
         fail(kind.id + ' invalid emitter joint ' + t.key);
   }
 };

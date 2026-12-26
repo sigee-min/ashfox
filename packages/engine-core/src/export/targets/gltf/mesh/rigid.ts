@@ -185,41 +185,43 @@ const emitQuantizedStaticMesh = (
   };
 };
 
-/** An animated ancestor shared with decoration must stay live when the lamp turns off. */
-const drivenBySource = (
+type RigidPrimitive = GltfPrimitiveData & { readonly jointId: string | null };
+
+/** Only an animated driver whose bound triangles all have one owner may be switched. */
+const assignDrivers = (
   doc: ProjectDocument,
-  nodes: readonly SceneNode[],
+  primitives: readonly RigidPrimitive[],
   animated: ReadonlySet<string>,
   nodeIdx: ReadonlyMap<string, number>,
-  owners: GltfSceneCompileOptions['owners'],
 ) => {
-  const byPart = new Map<string, number[]>();
-  if (!owners?.size || !animated.size) return byPart;
-  const sources = new Map<number, Set<string | undefined>>();
-  for (const node of nodes) {
-    if (node.kind === 'bone' || node.kind === 'locator') continue;
-    const key = owners.get(node.id)?.key;
-    const joints: number[] = [];
-    for (
-      let current: SceneNode | undefined = node;
-      current;
-      current = current.parentId ? doc.scene.nodes[current.parentId] : undefined
-    ) {
-      if (!animated.has(current.id)) continue;
-      const index = nodeIdx.get(current.id)!;
-      const held = sources.get(index) ?? new Set();
-      held.add(key);
-      sources.set(index, held);
-      joints.push(index);
+  const owners = new Map<number, Set<string | undefined>>();
+  const ancestors = new Map<string, number[]>();
+  for (const { jointId, owner } of primitives) {
+    if (!jointId) continue;
+    let chain = ancestors.get(jointId);
+    if (!chain) {
+      chain = [];
+      for (
+        let node: SceneNode | undefined = doc.scene.nodes[jointId];
+        node;
+        node = node.parentId ? doc.scene.nodes[node.parentId] : undefined
+      )
+        if (animated.has(node.id)) chain.push(nodeIdx.get(node.id)!);
+      ancestors.set(jointId, chain);
     }
-    if (key) byPart.set(node.id, joints);
+    for (const index of chain) {
+      const keys = owners.get(index) ?? new Set();
+      keys.add(owner?.key);
+      owners.set(index, keys);
+    }
   }
-  for (const [id, joints] of byPart)
-    byPart.set(
-      id,
-      joints.filter((j) => sources.get(j)!.size === 1),
-    );
-  return byPart;
+  for (const primitive of primitives) {
+    const { jointId, owner } = primitive;
+    if (owner && jointId) {
+      const joints = ancestors.get(jointId)!.filter((j) => owners.get(j)!.size === 1);
+      primitive.owner = { ...owner, joints };
+    }
+  }
 };
 
 const luminousMaterials = (doc: ProjectDocument, opts: GltfSceneCompileOptions) => {
@@ -244,10 +246,7 @@ const modelPrimitives = (
   opts: GltfSceneCompileOptions,
 ) => {
   const luminous = luminousMaterials(doc, opts);
-  const drivers = drivenBySource(doc, nodes, animated, nodeIdx, opts.owners);
-  const allPrimitives: (GltfPrimitiveData & {
-    readonly jointId: string | null;
-  })[] = [];
+  const allPrimitives: RigidPrimitive[] = [];
   for (const node of nodes) {
     if (node.kind === 'bone' || node.kind === 'locator') continue;
     const world = worlds.get(node.id)!;
@@ -260,12 +259,12 @@ const modelPrimitives = (
           owner.emits &&
           ((node.kind === 'cube' && (node.lightEmission ?? 0) > 0) ||
             (source.material !== undefined && luminous.has(source.material)));
-        if (emits || !owner.emits)
-          primitive.owner = { ...owner, emits, joints: drivers.get(node.id) };
+        if (emits || !owner.emits) primitive.owner = { ...owner, emits };
       }
       allPrimitives.push(primitive);
     }
   }
+  if (opts.owners?.size && animated.size) assignDrivers(doc, allPrimitives, animated, nodeIdx);
   return allPrimitives;
 };
 

@@ -237,35 +237,80 @@ impl RegionalTarget {
                             .is_some_and(|n| u64::from(start) + u64::from(count) <= n)
                     })
             })
-            && self.joints.iter().all(|&joint| {
-                doc["nodes"][joint as usize].is_object()
-                    && doc["nodes"].as_array().is_some_and(|nodes| {
-                        nodes.iter().any(|node| {
-                            node["mesh"].as_u64().is_some_and(|mesh| {
-                                self.faces
-                                    .iter()
-                                    .chain(&self.exclude)
-                                    .any(|r| u64::from(r[0]) == mesh)
-                            }) && node["skin"].as_u64().is_some_and(|s| {
-                                doc["skins"][s as usize]["joints"]
-                                    .as_array()
-                                    .is_some_and(|js| {
-                                        js.iter().any(|j| j.as_u64() == Some(u64::from(joint)))
-                                    })
-                            })
-                        })
-                    })
-                    && doc["animations"].as_array().is_some_and(|animations| {
-                        animations.iter().any(|a| {
-                            a["channels"].as_array().is_some_and(|channels| {
-                                channels
-                                    .iter()
-                                    .any(|c| c["target"]["node"].as_u64() == Some(u64::from(joint)))
-                            })
+            && (self.joints.is_empty()
+                || self.skin_drivers(doc).is_some_and(|drivers| {
+                    self.joints
+                        .iter()
+                        .all(|&joint| drivers.contains(&u64::from(joint)) && animated(doc, joint))
+                }))
+    }
+
+    // The skin indexes weighted bones. Their unweighted parents can animate them too.
+    fn skin_drivers(&self, doc: &serde_json::Value) -> Option<HashSet<u64>> {
+        let nodes = doc["nodes"].as_array()?;
+        let mut parents = HashMap::new();
+        for (index, node) in nodes.iter().enumerate() {
+            for child in node["children"].as_array().into_iter().flatten() {
+                let child = child.as_u64()?;
+                if child >= nodes.len() as u64 || parents.insert(child, index as u64).is_some() {
+                    return None;
+                }
+            }
+        }
+        let mut drivers = HashSet::new();
+        for node in nodes {
+            let (Some(mesh), Some(skin)) = (node["mesh"].as_u64(), node["skin"].as_u64()) else {
+                continue;
+            };
+            if !self
+                .faces
+                .iter()
+                .chain(&self.exclude)
+                .any(|r| u64::from(r[0]) == mesh)
+            {
+                continue;
+            }
+            for bone in doc["skins"][skin as usize]["joints"].as_array()? {
+                let mut path = HashSet::new();
+                let mut next = Some(bone.as_u64()?);
+                while let Some(i) = next {
+                    if !nodes.get(i as usize)?.is_object() || !path.insert(i) {
+                        return None;
+                    }
+                    if !drivers.insert(i) {
+                        break;
+                    }
+                    next = parents.get(&i).copied();
+                }
+            }
+        }
+        Some(drivers)
+    }
+}
+
+fn animated(doc: &serde_json::Value, joint: u32) -> bool {
+    doc["animations"].as_array().into_iter().flatten().any(|a| {
+        a["channels"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .any(|channel| {
+                let target = &channel["target"];
+                target["node"].as_u64() == Some(u64::from(joint))
+                    && matches!(
+                        target["path"].as_str(),
+                        Some("translation" | "rotation" | "scale")
+                    )
+                    && channel["sampler"].as_u64().is_some_and(|i| {
+                        let track = &a["samplers"][i as usize];
+                        ["input", "output"].iter().all(|&key| {
+                            track[key]
+                                .as_u64()
+                                .is_some_and(|index| doc["accessors"][index as usize].is_object())
                         })
                     })
             })
-    }
+    })
 }
 
 /// A lamp of a design. The light of a world is this moved by one placement.

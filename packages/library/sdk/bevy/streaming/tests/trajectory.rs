@@ -86,7 +86,21 @@ fn regional_vectors_take_memory_in_one_order() {
         let result = read_regional_index(&input);
         assert_eq!(result.is_ok(), valid);
         if let Ok(index) = result {
-            assert!(!index.header.archetypes[0].targets[0].check_geometry(&serde_json::json!({"meshes":[{"primitives":[{"indices":0}]}],"accessors":[{"count":3}]})));
+            let target = &index.header.archetypes[0].targets[0];
+            for (joint, children, channel, mesh, valid) in [
+                (1, vec![1], 2, 0, true),
+                (2, vec![], 2, 0, true),
+                (1, vec![], 2, 0, false),
+                (1, vec![1], 1, 0, false),
+                (1, vec![1], 2, 1, false),
+                (1, vec![1, 1], 2, 0, false),
+                (3, vec![3], 2, 0, false),
+            ] {
+                let doc = serde_json::json!({"meshes":[{"primitives":[{"indices":0}]}],
+                    "accessors":[{"count":3}], "nodes":[{"mesh":mesh,"skin":0},{},{"children":children}],
+                    "skins":[{"joints":[joint]}],"animations":[{"channels":[{"target":{"node":channel,"path":"rotation"},"sampler":0}],"samplers":[{"input":0,"output":0}]}]});
+                assert_eq!(target.check_geometry(&doc), valid, "{doc}");
+            }
         }
     }
     // A building names what stands in it by the number of an archetype.
