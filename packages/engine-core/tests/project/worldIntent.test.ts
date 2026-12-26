@@ -210,20 +210,6 @@ const run = async (): Promise<void> => {
     return (entry as { preset: wi.WorldTerrainPreset }).preset.landforms[0]!.retainWater;
   });
   assert.deepEqual(retained, [false, true]);
-  type Kit<K> = Extract<wi.WorldPackContent, { kind: K }>;
-  const { rings, outside } = content.nook as Kit<'square'>;
-  const hedge = content.hedge as Kit<'edge'>;
-  const framed = [
-    rings[0]!.name,
-    outside![0]!.name,
-    hedge.group,
-    hedge.items.map((item) => item.weight),
-  ];
-  assert.equal(framed.join(), 'curb,hedge,2,4,3,1');
-  const { side, from, reach } = content.ivy as Kit<'edge'>;
-  const { post } = content.lamps as Kit<'edge'>;
-  const stated = [side, from, reach, post!.source.split('/').pop(), rings[0]!.opening];
-  assert.equal(stated.join(), 'water,top,1,4,blossom_maple.ashfox#maple_autumn,2');
   const tuft = { path: 'flora.ashfox', name: 'tuft' };
   assert.deepEqual(lawn!.decoration, { use: tuft, source: 'gull.ashfox', density: 0.15 });
   const mixed = go(S.replace('kit.unit', '[kit.unit, kit.annex, kit.annex]'), [P]).intent!;

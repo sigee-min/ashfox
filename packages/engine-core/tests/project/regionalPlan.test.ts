@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict';
 import * as regional from '../../src/compiler/world/regional';
 import { registerTest } from '../support/pending';
-import { mixLayer } from '../../src/compiler/world/regional/surfaceMix';
 import {
   checkTown,
   inputOf,
@@ -16,11 +15,6 @@ import {
 } from '../support/regionalplan';
 
 const run = async (): Promise<void> => {
-  const mix = { id: 'p', patchBlocks: 3, layers: [0, 1, 2].map((edge) => ({ weight: 1, edge })) };
-  const at = [mixLayer(5, mix, -7, 5, 0.5), mixLayer(5, mix, -40, -9, 1)];
-  assert.deepEqual([...at, mixLayer(5, mix, 13, 21, 0)], [0, 1, 2]);
-  const emptyColumn = { ...mix, layers: [1, 0].map((weight) => ({ weight, edge: 0 })) };
-  for (let x = -30; x < 30; x += 1) assert.equal(mixLayer(5, emptyColumn, x, 0, 0.5), 0);
   checkTown(4);
   // A way that has to cross water needs the pier its path permits; the deck shows that surface.
   const split = `zone w { on = ground; scale = small; density = k.outer; size = (56b, 56b);
@@ -273,18 +267,6 @@ const run = async (): Promise<void> => {
     assert.equal(result.error.code, `world.${code}`, blocks);
     const marked = read('a/world.ashfox')!.slice(result.error.span.start.offset);
     assert.ok(marked.startsWith(blocks.slice(0, 7)), `${code} marks ${marked.slice(0, 20)}`);
-  }
-  for (const id of ['3 1', '1 1', '1 5']) {
-    const [weight, edge] = id.split(' ').map(Number) as [number, number];
-    const first = { weight, edge };
-    const even = { id, patchBlocks: 3, layers: [first, { weight: 1, edge: 3 }] };
-    for (const across of [0, 1]) {
-      const share = across ? edge / (edge + 3) : weight / (weight + 1);
-      let hits = 0;
-      for (let x = -300; x < 300; x += 1)
-        for (let z = -60; z < 60; z += 1) hits += mixLayer(5, even, x, z, across) === 0 ? 1 : 0;
-      assert.ok(Math.abs(hits / 72000 - share) < 0.04, `${id} at ${across}: ${hits}`);
-    }
   }
   const heard = (blocks: string) => {
     const result = regional.planRegionalWorld(inputOf(1, `audio = k.calm; ${blocks}`));

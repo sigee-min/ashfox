@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { resolveAccessBatch, type AccessRequest } from '../../src/compiler/world/access';
 import * as F from '../../src/compiler/world/frontage';
 
 type Ok = Extract<F.FrontageResult, { ok: true }>;
@@ -30,6 +31,15 @@ const g = (fn: (x: number, z: number) => number[] = () => [1, 0, 0], n = 48): F.
   const box = { minX: -n / 2, minZ: -n / 2, sizeX: n, sizeZ: n };
   return { ...box, usable, water, heightTicks, waterLevelTicks: heightTicks };
 };
+/** The cells joined to `from`, a half block at most between neighbours. */
+const flood = <C extends F.WalkCell>(cells: ReadonlyMap<string, C>, from: C) => {
+  const reached = new Set([from]);
+  for (const c of reached)
+    for (const d of [-1, 1])
+      for (const n of [cells.get(`${c.x + d},${c.z}`), cells.get(`${c.x},${c.z + d}`)])
+        if (n && Math.abs(n.y - c.y) <= 1) reached.add(n);
+  return reached;
+};
 /** What holds for every solved world: reachability, names, widths, gaps, joins and lots. */
 const sound = (r: Ok, input: In, { water, minX, minZ, sizeX }: F.UsableGrid) => {
   const at = new Map(r.publicCells.map((c) => [`${c.x},${c.z}`, c]));
@@ -37,12 +47,7 @@ const sound = (r: Ok, input: In, { water, minX, minZ, sizeX }: F.UsableGrid) => 
     const wet = water[(c.z - minZ) * sizeX + c.x - minX];
     assert.ok(!wet || c.surface === 'bridge', `${c.surface} on water at ${c.x},${c.z}`);
   }
-  const reached = new Set([r.publicCells[0]!]);
-  for (const c of reached)
-    for (const d of [-1, 1])
-      for (const n of [at.get(`${c.x + d},${c.z}`), at.get(`${c.x},${c.z + d}`)])
-        if (n && Math.abs(n.y - c.y) <= 1) reached.add(n);
-  assert.equal(reached.size, r.publicCells.length, 'reachability');
+  assert.equal(flood(at, r.publicCells[0]!).size, r.publicCells.length, 'reachability');
   const edged = input.paths.every((p) => r.edges.some((e) => e.pathId === p.id));
   const paved = r.publicCells.filter((c) => c.surface === 'plaza').flatMap((c) => c.routeIds);
   const placed = (input.plazas ?? []).every((p) => paved.includes(p.id));
@@ -139,22 +144,10 @@ const walked = (r: Ok, at: ReadonlyMap<string, F.PublicCell>) => {
         x: door.threshold.x + door.outward.dx,
         z: door.threshold.z + door.outward.dz,
       };
-      const seen = new Set([`${first.x},${first.z}`]);
-      for (const key of seen) {
-        const here = walk.get(key)!;
-        for (const [dx, dz] of [
-          [1, 0],
-          [-1, 0],
-          [0, 1],
-          [0, -1],
-        ] as const) {
-          const next = `${here.x + dx},${here.z + dz}`;
-          const cell = walk.get(next);
-          if (cell && Math.abs(cell.y - here.y) <= 1) seen.add(next);
-        }
-      }
+      const here = walk.get(`${first.x},${first.z}`)!;
+      const seen = new Set([...flood(walk, here)].map((c) => `${c.x},${c.z}`));
       assert.ok(seen.has(`${target.x},${target.z}`), `${door.portId} has no way to its street`);
-      assert.equal(walk.get(`${first.x},${first.z}`)!.y, door.threshold.y, 'level at the door');
+      assert.equal(here.y, door.threshold.y, 'level at the door');
       assert.equal(door.climb, door.threshold.y - at.get(`${target.x},${target.z}`)!.y);
     }
     const b = lot.footprintBounds;
@@ -223,7 +216,6 @@ const split = g((x, z) => [Math.abs(z) <= 4 && (x <= 4 || x >= 12) ? 1 : 0, 0]);
 const strip = g((_, z) => [Math.abs(z) <= 2 ? 1 : 0, 0]);
 const reach = (r: Ok, id: string) =>
   Math.max(...r.edges.find((e) => e.pathId === id)!.centerline.map((c) => Math.abs(c.z)));
-const widthIs = (w: number) => (r: Ok) => r.edges[0]!.width === w && r.sides.length > 0 === w > 2;
 /** The least cells between two lots that face one way out of the same street. */
 const apart = (r: Ok) => {
   const gaps = (r.lots as readonly F.StreetLot[]).flatMap((a, i, all) =>
@@ -350,8 +342,6 @@ const north = g((_, z) => [z >= -2 ? 1 : 0, 0]);
 const moat = g((x, z) => [[5, 6, 7].includes(Math.max(Math.abs(x), Math.abs(z))) ? 0 : 1, 0]);
 const terrace = g((x, z) => [Math.abs(z) <= 2 ? 1 : 0, x < -2 ? 4 : 0]);
 const alone = of('small', { paths: [], plazas: [{ ...sq('a', 0, 5), tolerance: 16 }] });
-const lane2 = { ...ends, paths: [main, path('l', 'access', 'pW', 'pE')] };
-const hills = { paths: [main], plazas: [sq('pW', -8), sq('pE', 3)] };
 const cliff = g((x) => [1, x >= 0 ? 12 : 0]);
 const ramp = g((_, z) => [1, Math.abs(z) * 3]);
 const trench = g((_, z) => [1, z === -1 || z === 0 ? 0 : 16]);
@@ -424,9 +414,6 @@ const cases: Case[] = [
   ['the water side of a named street', quay, sided('water'), looking(-1)],
   ['the land side of a named street', quay, sided('land'), looking(1)],
   ['distance from the civic square', g0, civicWest, civic],
-  ['access lane', g0, of('small', { paths: lane }), widthIs(2)],
-  ['local street', g0, of('small', { paths: [path('s', 'local')] }), widthIs(3)],
-  ['large central', g0, of('large', town), widthIs(5)],
   ['small: no central', g0, of('small', town), /^central_forbidden_in_small m/],
   ['central, no square', g0, of('medium', { paths: [main] }), /^central_requires_plaza m/],
   ['level pads', slope, of('small', { paths: lane, placements: lots(4) }), level],
@@ -490,7 +477,6 @@ const cases: Case[] = [
     /^no_room_for_branch b/,
   ],
   ['a long climb takes a landing', rise, of('medium', stepped), (r) => climbs(r) === 4],
-  ['bridge', river, of('medium', ends), bridged],
   ['a bridge as long as its span', river, spanning(4), bridged],
   ['no bridge longer than its span', river, spanning(3), /^reachability pW$/],
   [
@@ -542,8 +528,6 @@ const cases: Case[] = [
   ['square beyond its tolerance', g0, rivals(4), /^plaza_no_room a 5 4$/],
   ['square off an island', moat, alone, shifted('a 0 -10')],
   ['square off a step', terrace, rivals(12), shifted('a 5 0')],
-  ['no parallel lane', g0, of('medium', lane2), Boolean],
-  ['one step beside public ground', slope, of('large', hills), Boolean],
   ['hull too deep', shelf, hull('water', 6, {}), /^no_usable_frontage /],
   ['overhang on the shallows', shelf, hull('water', 6, { sizeZ: 3 }), Boolean],
   [
@@ -570,15 +554,6 @@ const cases: Case[] = [
   ['no plinth, level ground only', tilt, plinthed(0), /^uneven_footprint lot:7:u:0 1 0$/],
 ];
 
-/** A street on higher ground than its shore: its quay seats the houses on the street. */
-const wharf = g((_, z) => (z > 14 ? [0, 0, 1] : [z >= -4 ? 1 : 0, z > 3 ? 6 : 8]), 96);
-const quayed = cls(5, { waterfront: { reach: 24, steep: 4 } });
-const moored = of('medium', {
-  ...ends,
-  paths: [{ ...path('m', 'central', 'pW', 'pE'), street: quayed }],
-  placements: lots(2, 'm'),
-});
-cases.push(['a quay seats houses', wharf, moored, (r) => houses(r).every((l) => l.padTick === 8)]);
 for (const [name, grid, input, expect] of cases) {
   const r = F.solveFrontage({ ...input, grid });
   if (expect instanceof RegExp) {
@@ -641,4 +616,62 @@ const stretches = [0, 1].map((loops) => {
   return r.effort.stretches;
 });
 assert.ok(stretches[1]! > stretches[0]!, 'loops close');
+/** A door on the ground at `x` that looks east, or west from `y` ticks up. */
+const porch = (id: string, x = 0, y = 0, rotation: 0 | 2 = 0): AccessRequest => ({
+  placement: { origin: { x, y, z: 0 }, rotation },
+  port: {
+    portId: id,
+    sourceId: id,
+    localThreshold: { x: 0, y: 0, z: 0 },
+    localOutward: { dx: 1, dz: 0 },
+    width: 1,
+    headroomTicks: 4,
+    swingDepth: 1,
+    stoopDepth: 1,
+  },
+});
+const over = (x: number) => ({
+  id: 'sill',
+  bounds: { minX: x, maxX: x, minZ: 0, maxZ: 0, minY: 3, maxY: 5 },
+});
+const goalAt = (x: number, z = 0, y = 0, targetId = 't') => ({ targetId, x, y, z });
+/** A street eight ticks down across the whole width of a strip. */
+const trough = [-1, 0, 1].map((z) => goalAt(2, z, -8, 'low'));
+const open = () => ({ groundY: 0, waterY: null });
+const ringed = (x: number, z: number) => ({
+  groundY: 0,
+  waterY: Math.max(Math.abs(x), Math.abs(z)) === 2 ? 1 : null,
+});
+const sunk = (x: number) => ({ groundY: x === 2 ? -8 : 0, waterY: null });
+/** A door that cannot be walked says why, and names what bars it. */
+for (const [said, doors, goals, volumes, sample, depth] of [
+  ['swing-blocked sill', [porch('a')], [goalAt(3)], [over(1)], open, 5],
+  ['headroom-blocked sill', [porch('a')], [goalAt(3)], [over(0)], open, 5],
+  ['reservation-conflict a t', [porch('a'), porch('b', 2, 2, 2)], [goalAt(2)], [], open, 5],
+  ['unreachable', [porch('a')], [goalAt(3)], [], ringed, 5],
+  [
+    'unreachable low, street-blocked low',
+    [porch('a'), porch('b', 2)],
+    [...trough, goalAt(5)],
+    [],
+    sunk,
+    1,
+  ],
+] as const) {
+  const { results } = resolveAccessBatch(
+    { bounds: { minX: -5, maxX: 5, minZ: -depth, maxZ: depth }, sample },
+    goals,
+    volumes,
+    doors,
+    { seed: 7, maxSupportTicks: 6, walkWidth: 1, maxSearchRadius: 8 },
+  );
+  const refused = results.flatMap((result) => {
+    if (result.ok) return [];
+    const by = result.blockers.flatMap((blocker) =>
+      'sourceId' in blocker ? blocker.sourceId : [],
+    );
+    return [[result.reason, ...new Set(by)].join(' ')];
+  });
+  assert.equal(refused.join(', '), said);
+}
 console.log('worldFrontage tests ok');

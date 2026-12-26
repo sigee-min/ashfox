@@ -41,19 +41,7 @@ put(
 );
 put('a/walled.ashfox', kiln.replace('set {', walled));
 put('a/quay/quay.ashfox', showcase('module/quay/quay'));
-for (const name of [
-  'gull',
-  'post',
-  'spare',
-  'aside',
-  'pier',
-  'tree',
-  'lowtree',
-  'arm',
-  'cat',
-  'rail',
-  'stone',
-])
+for (const name of 'gull post spare aside pier tree lowtree arm cat rail stone'.split(' '))
   put(`a/${name}.ashfox`, `ashfox 1 model ${name} {}`);
 /** What a kit states for the density of its zones, its streets and its squares. */
 const STREETS = `
