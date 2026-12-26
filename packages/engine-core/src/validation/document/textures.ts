@@ -179,6 +179,29 @@ const validateTexturePbr = (value: unknown, pp: string, context: ContractContext
   if (hasOwn(pbr, 'normalScale')) expectBounded(pbr.normalScale, `${pp}.normalScale`, 2, context);
 };
 
+const validateTextureMode = (
+  record: Record<string, unknown>,
+  path: string,
+  context: ContractContext,
+) => {
+  expectLiteral(
+    record.renderMode,
+    ['default', 'emissive', 'additive', 'layered'],
+    `${path}.renderMode`,
+    context,
+  );
+  if (
+    hasOwn(record, 'emissionOnly') &&
+    (!isPositiveInt(record.emissionOnly) || record.renderMode !== 'emissive')
+  )
+    reject(
+      context,
+      `${path}.emissionOnly`,
+      'Expected a positive integer gain on an emissive texture.',
+    );
+  expectLiteral(record.renderSides, ['auto', 'front', 'double'], `${path}.renderSides`, context);
+};
+
 const validateTexture = (value: unknown, path: string, context: ContractContext): void => {
   const record = closedRecord(
     value,
@@ -195,7 +218,7 @@ const validateTexture = (value: unknown, path: string, context: ContractContext)
       'renderMode',
       'renderSides',
     ],
-    ['pbr', 'raster', 'metadata', 'surfaceRoles', 'defaultSurfaceRole'],
+    ['pbr', 'raster', 'metadata', 'emissionOnly', 'surfaceRoles', 'defaultSurfaceRole'],
     context,
   );
   if (!record) return;
@@ -220,13 +243,7 @@ const validateTexture = (value: unknown, path: string, context: ContractContext)
   expectBoolean(record.visible, `${path}.visible`, context);
   expectLiteral(record.sampling, ['nearest', 'linear'], `${path}.sampling`, context);
   expectLiteral(record.colorSpace, ['srgb', 'linear'], `${path}.colorSpace`, context);
-  expectLiteral(
-    record.renderMode,
-    ['default', 'emissive', 'additive', 'layered'],
-    `${path}.renderMode`,
-    context,
-  );
-  expectLiteral(record.renderSides, ['auto', 'front', 'double'], `${path}.renderSides`, context);
+  validateTextureMode(record, path, context);
   if (hasOwn(record, 'pbr')) validateTexturePbr(record.pbr, `${path}.pbr`, context);
   if (hasOwn(record, 'raster'))
     validateTextureRaster(record.raster, `${path}.raster`, context, record.width, record.height);

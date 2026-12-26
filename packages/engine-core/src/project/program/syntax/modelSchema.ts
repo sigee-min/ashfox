@@ -224,6 +224,7 @@ export const modelSchemas = deepFreeze({
       'atlas',
       'background',
       'background_alpha',
+      'emission_only',
       'density',
       'surface_role',
       ...PBR_KEYS,

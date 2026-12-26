@@ -93,6 +93,7 @@ pub(crate) fn layered_material(
                 glow_gain,
                 room_end: 0,
                 dry: arrays.dry,
+                ..Default::default()
             },
         },
     }

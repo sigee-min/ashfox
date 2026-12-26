@@ -105,10 +105,33 @@ class PaneMaterial extends THREE.MeshStandardMaterial {
   }
 }
 
+class EmissionMaterial extends THREE.MeshStandardMaterial {
+  override customProgramCacheKey(): string {
+    return 'ashfoxEmissionOnly';
+  }
+
+  override onBeforeCompile(shader: THREE.WebGLProgramParametersWithUniforms): void {
+    const { gain, bounds } = this.userData.ashfoxEmissionOnly;
+    shader.uniforms.ashfoxEmissionBounds = { value: bounds };
+    shader.uniforms.ashfoxEmissionGain = { value: gain };
+    shader.fragmentShader =
+      'uniform vec4 ashfoxEmissionBounds; uniform float ashfoxEmissionGain;\n' +
+      shader.fragmentShader.replace(
+        '#include <opaque_fragment>',
+        `if(all(greaterThanEqual(vMapUv,ashfoxEmissionBounds.xy)) && all(lessThanEqual(vMapUv,ashfoxEmissionBounds.zw)))
+        outgoingLight = totalEmissiveRadiance * ashfoxEmissionGain;
+      #include <opaque_fragment>`,
+      );
+  }
+}
+
 export const paneMaterialPlugin = (parser: ThreeGltfParser): ThreeGltfLoaderPlugin => ({
   name: 'ashfoxPane',
-  getMaterialType: (index) =>
-    parser.json.materials[index].extras?.ashfoxPane === true ? PaneMaterial : null,
+  getMaterialType(index) {
+    const extras = parser.json.materials[index].extras;
+    if (extras?.ashfoxEmissionOnly) return EmissionMaterial;
+    return extras?.ashfoxPane === true ? PaneMaterial : null;
+  },
 });
 
 type HookedMaterial = {

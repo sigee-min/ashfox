@@ -256,6 +256,10 @@ export interface GltfMaterial {
   };
   extras?: {
     ashfoxBlendMode?: 'additive' | 'blend';
+    readonly ashfoxEmissionOnly?: {
+      readonly gain: number;
+      readonly bounds: readonly [number, number, number, number];
+    };
     readonly ashfoxWater?: { readonly bodyIndex?: number; readonly flowSpeed?: number };
   } & Readonly<Record<string, unknown>>;
 }

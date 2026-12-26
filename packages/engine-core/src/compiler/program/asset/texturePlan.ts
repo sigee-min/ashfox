@@ -71,6 +71,35 @@ const readAllowedInt = <T extends number>(
     : context.report.fail(prop!.value.span, code, msg);
 };
 
+const readTextureMode = (
+  top: ReadonlyMap<string, ProgramProperty>,
+  context: TextureExpressionContext,
+): Pick<PreparedTexture, 'renderMode' | 'emissionOnly'> | null => {
+  const only = top.get('emission_only');
+  if (only) {
+    const gain = readInteger(only.value, context, 'plain', only.span);
+    if (gain === null) return null;
+    if (top.has('render_mode') || gain <= 0n || !Number.isSafeInteger(Number(gain)))
+      return context.report.fail(
+        only.span,
+        'asset.texture.invalid-render-mode',
+        'emission_only requires a positive integer gain and replaces render_mode.',
+      );
+    return { renderMode: 'emissive', emissionOnly: Number(gain) };
+  }
+  const modes = modelSchemas.texture.fields.render_mode.type.values;
+  const renderMode = readEnumOption(
+    top.get('render_mode'),
+    modes,
+    'default',
+    `Texture render_mode must be one of ${modes.join(', ')}.`,
+    context.report,
+    'asset.texture.invalid-render-mode',
+    docsHint('surface'),
+  );
+  return renderMode && { renderMode };
+};
+
 const prepareTexture = (
   payload: ProgramTextureDecl,
   context: TextureExpressionContext,
@@ -129,7 +158,6 @@ const prepareTexture = (
       'asset.texture.missing-property',
       'Texture requires background and background_alpha properties.',
     );
-  const modes = modelSchemas.texture.fields.render_mode.type.values;
   let explicitAtlas: readonly [number, number] | null = null;
   const atlasProp = top.get('atlas');
   if (atlasProp !== undefined) {
@@ -160,15 +188,7 @@ const prepareTexture = (
     'asset.texture.invalid-density',
     'Texture density must be 1, 2, or 4.',
   );
-  const renderMode = readEnumOption(
-    top.get('render_mode'),
-    modes,
-    'default',
-    `Texture render_mode must be one of ${modes.join(', ')}.`,
-    report,
-    'asset.texture.invalid-render-mode',
-    docsHint('surface'),
-  );
+  const mode = readTextureMode(top, context);
   const defaultPbr = readPbrProperties(top, materialPbr, context);
   const defaultSurfaceRole = identOption(
     top.get('surface_role'),
@@ -177,8 +197,7 @@ const prepareTexture = (
     report,
     true,
   );
-  if ([backgroundAlpha, density, renderMode, defaultPbr, defaultSurfaceRole].includes(null))
-    return null;
+  if ([backgroundAlpha, density, mode, defaultPbr, defaultSurfaceRole].includes(null)) return null;
   if (palettes.length !== 1)
     return report.fail(
       payload.span,
@@ -226,7 +245,7 @@ const prepareTexture = (
     declaredAtlas: explicitAtlas,
     autoPacked: layout.charts.every((c) => c.autoPacked),
     density: density!,
-    renderMode: renderMode!,
+    ...mode!,
     background: bgRole.role.kind === 'ramp' ? bgRole.role.base : bgRole.role.color,
     backgroundAlpha: backgroundAlpha!,
     palette: inline.palette,
@@ -401,6 +420,7 @@ const materializeSurface = (
       sampling: 'nearest',
       colorSpace: 'srgb',
       renderMode: prepared.renderMode,
+      ...(prepared.emissionOnly ? { emissionOnly: prepared.emissionOnly } : {}),
       renderSides: surface.material === 'double' ? 'double' : 'auto',
       ...(surfaceRoles.length > 0 ? { surfaceRoles } : {}),
       ...(prepared.defaultSurfaceRole !== undefined

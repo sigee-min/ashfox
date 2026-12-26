@@ -1,11 +1,3 @@
-// One shared texture per look. A room starts with its clear bounds and the
-// offsets of the next room, its openings and its lamps, in texels.
-@group(3) @binding(106) var room_records: texture_2d<f32>;
-
-fn record_at(i: u32) -> vec4<f32> {
-    return textureLoad(room_records, vec2<u32>(i % 256u, i / 256u), 0);
-}
-
 // Quantized faces can extend past each other at a wall/floor junction.
 // Allow one shared edge tolerance tangentially, and use the geometric normal
 // to choose the lit side of a partition.

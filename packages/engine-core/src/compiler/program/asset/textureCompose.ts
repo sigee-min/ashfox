@@ -76,6 +76,7 @@ export interface PreparedTexture {
   readonly autoPacked: boolean;
   readonly density: 1 | 2 | 4;
   readonly renderMode: 'default' | 'emissive';
+  readonly emissionOnly?: number;
   readonly background: string;
   readonly backgroundAlpha: 0 | 255;
   readonly palette: ReadonlyMap<string, PaletteRole>;
@@ -390,7 +391,7 @@ const finalizeChart = (
   delete grid.gradientSide;
   const seed = compose.grainSeed();
   if (seed === null) return null;
-  if (prepared.renderMode === 'emissive') {
+  if (prepared.renderMode === 'emissive' && !prepared.emissionOnly) {
     if (prepared.tone === 'voxel') applyVoxelTone(grid, chart.regions);
     else if (prepared.tone === 'painterly')
       forEachMutableRampTexel(grid, chart.regions, (r, x, y, idx, rid) =>

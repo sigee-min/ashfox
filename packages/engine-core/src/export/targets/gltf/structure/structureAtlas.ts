@@ -89,7 +89,7 @@ const extractSlice = (
   cache: Map<string, StructureSlice | undefined>,
   tex: TextureAsset | undefined,
 ): StructureSlice | undefined => {
-  if (!tex) return undefined;
+  if (!tex || tex.emissionOnly) return undefined;
   if (cache.has(tex.id)) return cache.get(tex.id);
   let base: ArrayLike<number> | undefined = tex.pbr?.baseColor?.rgba;
   if (!base && tex.raster) {

@@ -153,6 +153,7 @@ export interface TextureAsset {
   sampling: 'nearest' | 'linear';
   colorSpace: 'srgb' | 'linear';
   renderMode: 'default' | 'emissive' | 'additive' | 'layered';
+  emissionOnly?: number;
   renderSides: 'auto' | 'front' | 'double';
   /**
    * Compiler-packed atlas of distinct tiles whose gutters cannot survive a mip chain; its

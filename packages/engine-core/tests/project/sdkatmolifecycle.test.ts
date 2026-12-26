@@ -48,14 +48,25 @@ const run = async (): Promise<void> => {
           const rt = createAshfoxRuntime({ scene, renderer, loader });
           const glass = { alphaMode: 'BLEND', pbrMetallicRoughness: {
             baseColorFactor: [0.2, 0.6, 1, 0.25], metallicFactor: 0, roughnessFactor: 0.3 } };
+          const ember = { emissiveFactor: [0.16, 0.025, 0] };
           const { parser } = await loader.parseAsync(JSON.stringify({ asset: { version: '2.0' },
-            materials: [glass, { ...glass, extras: { ashfoxPane: true } }] }), '');
-          const [prop, pane] = await parser.getDependencies('material');
+            materials: [glass, { ...glass, extras: { ashfoxPane: true } }, { ...ember, extras: { ashfoxEmissionOnly: { gain: 3, bounds: [0, 0, 0.5, 1] } } }] }), '');
+          const [prop, pane, fire] = await parser.getDependencies('material');
           const cam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0.1, 4);
           cam.position.z = 2;
           const mesh = new THREE.Mesh(new THREE.PlaneGeometry(2, 2, 2).toNonIndexed(), pane);
           scene.background = new THREE.Color(0x808080);
           scene.add(mesh);
+          fire.map = new THREE.DataTexture(new Uint8Array(4).fill(255), 1, 1);
+          fire.map.needsUpdate = true; mesh.material = fire;
+          const before = readFrame(scene, cam).px;
+          const key = new THREE.DirectionalLight(0xffffff, 2);
+          key.position.set(0, 0, 1); scene.add(key);
+          const after = readFrame(scene, cam).px;
+          ok(before[32] > 160 && before[32] === after[32], 'flame keeps its gain under light');
+          ok(after[96] > before[96], 'coal on the same atlas reflects');
+          scene.remove(key); fire.map.dispose(); fire.dispose();
+          mesh.material = pane;
           const dark = readFrame(scene, cam);
           scene.add(new THREE.AmbientLight(0xffffff, 4));
           ok(samePixels(dark.px, readFrame(scene, cam).px), 'no diffuse veil');
