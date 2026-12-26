@@ -8,6 +8,7 @@ import { checkWorldFiles } from '../../../asset-build/src/bundle/regional/files'
 import { verifyGeneration } from '../../../asset-build/src/bundle/regional/verify';
 import { archivePack } from '../../../asset-build/src/packs/archive';
 import * as spec from '../../../library/sdk/spec/regionalIndex';
+import { openRegionalSource } from '../../../library/sdk/three/core/regionalSource';
 import { assembleRegionalZip } from '../../../library/sdk/three/core/regionalZip';
 import { regionalFacts } from '../../src/export/regionalFacts';
 import * as delivery from '../../src/export/targets/gltf/world/regional';
@@ -52,6 +53,9 @@ export const inParts = (offset: -1 | 0 | 1) =>
     // The ZIP of the SDK holds the directory as it lies.
     const fetchFn = (async (url: string) =>
       new Response(readFileSync(join(out, url)))) as typeof fetch;
+    const reader = await openRegionalSource('current.json', { fetchFn }, 'directory');
+    const ring = await reader.ring([0, 0, 0]);
+    assert.ok(ring.tiles.size);
     const packed = await assembleRegionalZip('current.json', { fetchFn, prefix: 'w' });
     const entries = unzipSync(new Uint8Array(await packed.arrayBuffer()));
     assert.deepEqual(Object.keys(entries).sort(), names.map((name) => `w/${name}`).sort());

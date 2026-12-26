@@ -3,6 +3,7 @@ import { publishRegional } from '../../../asset-build/src/bundle/regional/publis
 import * as delivery from '../../src/export/targets/gltf/world/regional';
 import { registerTest } from '../support/pending';
 import { built, cube, deliveryWorld, NEAR } from '../support/regionaldelivery';
+import { workspace } from '../support/regionalbuild';
 import { insides, withDelivery } from '../support/regionalfaces';
 
 registerTest(
@@ -15,5 +16,5 @@ registerTest(
     const shared = await publishRegional(root, placed);
     const reused = insides(shared.directory).some(({ id }) => id === 'kit.post');
     assert.ok(reused, 'the placed model is stored twice');
-  }),
+  }).then(() => workspace('reuse')),
 );

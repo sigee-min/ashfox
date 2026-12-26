@@ -19,6 +19,8 @@ import { readFileSync, renameSync, rmSync, writeFileSync, appendFileSync } from 
 import { dirname, join } from 'node:path';
 import {
   type RegionalEdits,
+  type RegionalIndexPage,
+  type RegionalHeader,
   REGIONAL_INDEX_FILE,
   splitRegionalFile,
 } from '../../../../library/sdk/spec/regionalIndex';
@@ -58,6 +60,87 @@ export const currentOf = (root: string): RegionalPointer | null => {
 const unchanged = (file: string, bytes: Uint8Array): boolean =>
   existsSync(file) && readFileSync(file).equals(bytes);
 
+type Envelope = [number, number, number, number];
+
+const extend = (bounds: Envelope | undefined, x: number, z: number): Envelope => {
+  const [a, b, c, d] = bounds ?? [x, z, x, z];
+  return [Math.min(a, x), Math.min(b, z), Math.max(c, x), Math.max(d, z)];
+};
+
+const flightBounds = ({ tileBlocks, flights }: RegionalHeader, first: number, end: number) => {
+  let bounds: Envelope | undefined;
+  for (const { home, radius, reach } of flights.slice(first, end)) {
+    for (const r of [radius + reach, -radius - reach]) {
+      bounds = extend(
+        bounds,
+        Math.floor((home.x + r) / tileBlocks),
+        Math.floor((home.z + r) / tileBlocks),
+      );
+    }
+  }
+  return bounds;
+};
+
+// Keep the JSONL byte stream canonical. Each page ends on a complete record, so
+// even a seek into a multipart file never has to scan for a UTF-8 boundary.
+const indexPages = (bytes: Buffer) => {
+  const pages: RegionalIndexPage[] = [];
+  const target = 64 * 1024;
+  let offset = 0;
+  const cut = (to: number, fields: Omit<RegionalIndexPage, 'offset' | 'length' | 'sha256'>) => {
+    const sha256 =
+      'sha256:' + createHash('sha256').update(bytes.subarray(offset, to)).digest('hex');
+    pages.push({ ...fields, offset, length: to - offset, sha256 });
+    offset = to;
+  };
+  const newline = bytes.indexOf(10);
+  const header: RegionalHeader = JSON.parse(bytes.toString('utf8', 0, newline));
+  const fields = (['roots', 'archetypes', 'propPages', 'flights'] as const).filter(
+    (key) => key in header,
+  );
+  cut(bytes.indexOf(',"roots":'), { kind: 'metadata' });
+  for (const kind of fields) {
+    const rows = header[kind]!;
+    const catalog = (to: number, first: number, end: number) => {
+      cut(to, {
+        kind,
+        first,
+        end,
+        leaves: kind === 'flights' ? flightBounds(header, first, end) : undefined,
+      });
+    };
+    let pos = offset + Buffer.byteLength(',"' + kind + '":[');
+    let first = 0;
+    for (const [i, row] of rows.entries()) {
+      if (pos - offset >= target) {
+        catalog(pos, first, i);
+        first = i;
+      }
+      pos += Number(i > 0) + Buffer.byteLength(JSON.stringify(row));
+    }
+    catalog(pos + (kind === 'flights' ? 3 : 1), first, rows.length);
+  }
+  if (offset !== newline + 1) throw new Error('Regional header is not in publication order');
+  let leaves: Envelope | undefined;
+  for (let start = offset; start < bytes.length;) {
+    const end = bytes.indexOf(10, start);
+    if (end < 0) throw new Error('Incomplete regional index line');
+    const { level, x, z } = JSON.parse(bytes.toString('utf8', start, end));
+    const { minTx, minTz, maxTx, maxTz } = header.bounds;
+    if (level === 0 && x >= minTx && x < maxTx && z >= minTz && z < maxTz) {
+      leaves = extend(leaves, x, z);
+    }
+    start = end + 1;
+    // End a leaf group with its 4 by 4 subtree. Coarse records and the
+    // bare horizon can still fill a page without widening the authored envelope.
+    if ((leaves && level === 2) || start - offset >= target || start === bytes.length) {
+      cut(start, { kind: 'tiles', leaves });
+      leaves = undefined;
+    }
+  }
+  return pages;
+};
+
 const stage = async (
   files: AsyncIterable<RegionalOutput> | Iterable<RegionalOutput>,
   staging: string,
@@ -91,15 +174,21 @@ const stage = async (
     place(output.path, output.bytes);
   }
   const generation = index.digest('hex');
-  const pieces = splitRegionalFile(REGIONAL_INDEX_FILE, readFileSync(whole), partBytes);
-  if (pieces.length === 1) return { pointer: { generation }, indexFiles: 1, ...tally };
+  const bytes = readFileSync(whole);
+  const pages = indexPages(bytes);
+  const pieces = splitRegionalFile(REGIONAL_INDEX_FILE, bytes, partBytes);
+  if (pieces.length === 1) return { pointer: { generation, pages }, indexFiles: 1, ...tally };
   rmSync(whole);
   tally.writtenBytes -= pieces.reduce((sum, piece) => sum + piece.bytes.length, 0);
   for (const { path, bytes } of pieces) place(path, bytes);
   const indexParts = pieces.map(
     ({ bytes }) => `sha256:${createHash('sha256').update(bytes).digest('hex')}`,
   );
-  return { pointer: { generation, indexParts }, indexFiles: 0, ...tally };
+  return {
+    pointer: { generation, pages, indexParts, partBytes: pieces[0]!.bytes.length },
+    indexFiles: 0,
+    ...tally,
+  };
 };
 
 /** Makes the generation current and drops all but it and the one before. */

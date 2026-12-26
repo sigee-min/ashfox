@@ -101,8 +101,21 @@ const readBack = async (root: string): Promise<void> => {
     spatial.dispose();
     await assert.rejects(pending);
     assert.equal(spatial.resident, 0);
+    const reader = await openRegionalSource('current.json', { fetchFn }, 'directory');
+    const ring = await reader.ring([0, 0, 0]);
+    assert.ok(ring.tiles.size);
+    for (const [key, tile] of ring.tiles) assert.deepEqual(tile, source.index.tiles.get(key));
+    for (const [i, kind] of ring.archetypes)
+      assert.deepEqual(kind, source.index.header.archetypes[i]);
+    assert.ok([...ring.refs.keys()].every((path) => !path.includes('interior')));
+    flip = true;
+    await assert.rejects(reader.ring([0, 0, 0]), /index.jsonl/);
+    flip = false;
     const hall = source.index.header.archetypes.find((a) => a.id === 'kit.hall')!;
     const shell = hall.files.find((f) => f.role === 'interior.glb')!;
+    const inside = new Set([source.index.header.archetypes.indexOf(hall)]);
+    const room = await reader.ring([0, 0, 0], { inside });
+    assert.ok(room.refs.has(shell.path) && room.furniture.size);
     if (ranges) {
       const [tile] = source.index.tiles.values();
       const disjoint = ({ sections }: spec.RegionalTileRecord) => {

@@ -28,6 +28,7 @@ import { bindSources } from '../../ownership';
 import { parseGlbContainer } from '../../mesh/glb';
 import type { StructureArchetype } from '../../structure/structureArchetype';
 import {
+  ArrayLayers,
   archetypeArray,
   arrayReport,
   writeArray,
@@ -38,7 +39,7 @@ import { buildContext } from './context';
 import { fromPivot } from './designs';
 import { coverageReach } from './coverage';
 import { exteriorOf, type Exterior } from './exterior';
-import { externalModel, regionalClusterRuns, type ExternalModel } from './maps';
+import { externalModel, regionalClusterRuns, structureLayers, type ExternalModel } from './maps';
 import { PropPages } from './propPages';
 import { jsonLine, output, packTile } from './pack';
 import type { ResolvedRegionalScene } from './scene';
@@ -75,7 +76,7 @@ export interface RegionalWrite {
   /** Makes the KTX2 file of an array or of a map. */
   readonly encode: RegionalEncoder;
   /** Workers for this context; without it tiles are built here, one after the other. */
-  readonly poolOf?: (context: RegionalContext) => RegionalPool;
+  readonly poolOf?: (context: RegionalContext, inline: RegionalPool) => RegionalPool;
   readonly signal?: AbortSignal;
   /** The largest file the generation holds in one piece; `WORLD_PART_MAX_BYTES` unless tested. */
   readonly partBytes?: number;
@@ -180,7 +181,11 @@ async function* writeStructure(
       const runs = regionalClusterRuns(bytes);
       if (runs) batch = { runs, surfaces: [] };
     }
-    files.push({ role, ...(yield* output(path(role), bytes, write.partBytes)) });
+    files.push({
+      role,
+      layers: structureLayers(bytes),
+      ...(yield* output(path(role), bytes, write.partBytes)),
+    });
   }
   return { files, bounds, batch, targets };
 }
@@ -362,6 +367,7 @@ async function* spatialFiles(
 async function* writeArchetypes(
   write: RegionalWrite,
   context: RegionalContext,
+  store: ArrayLayers,
 ): AsyncGenerator<
   RegionalOutput,
   {
@@ -387,7 +393,7 @@ async function* writeArchetypes(
   const array = archetypeArray(tiles.flat(), write.input.intent.sourcePath);
   let shared: RegionalArrays['archetype'];
   if (array.layers.length > 0) {
-    const files = yield* writeArray('archetype', array, write.encode, write.partBytes);
+    const files = yield* writeArray(array, store);
     shared = { ...files, glowFrom: array.glowFrom };
   }
   const pages = new PropPages();
@@ -436,7 +442,7 @@ async function* writeArchetypes(
       ...(inside ? { interior: inside } : {}),
     });
   }
-  const propPages = yield* pages.write(write.encode, write.partBytes);
+  const propPages = yield* pages.write(store);
   return {
     archetypes: archetypes.map((k) => bindSources(k, archetypes)),
     shared,
@@ -466,8 +472,9 @@ export async function* writeRegional(
   const { context } = built;
   const bytes = jsonLine(write.scene.file);
   const scene = yield* output('scene.json', bytes, write.partBytes);
-  const ground = yield* writeArray('terrain', built.terrain, write.encode, write.partBytes);
-  const { archetypes, shared, propPages, setBy } = yield* writeArchetypes(write, context);
+  const store = new ArrayLayers(write.encode, write.partBytes);
+  const ground = yield* writeArray(built.terrain, store);
+  const { archetypes, shared, propPages, setBy } = yield* writeArchetypes(write, context, store);
   const numbers = new Map(archetypes.map((archetype, at) => [archetype.id, at]));
   const archetypeOf = (packId: string) => numbers.get(packId)!;
   const terrain = normalizeTerrain(plan.terrain);
@@ -488,16 +495,17 @@ export async function* writeRegional(
       maxTz: bounds.maxTz,
     },
     rootLevel,
-    roots,
     scene,
     arrays: { terrain: ground, ...(shared ? { archetype: shared } : {}) },
+    roots,
     archetypes,
     ...(propPages.length ? { propPages } : {}),
     flights: flightsOf(plan, archetypeOf),
   };
   yield { kind: 'index', bytes: jsonLine(header) };
   const marks: RegionalMarks = { slices: 0, inWork: 0, tiles: 0 };
-  const pool = (write.poolOf ?? inlinePool)(context);
+  const inline = inlinePool(context);
+  const pool = write.poolOf?.(context, inline) ?? inline;
   let tiles = 0;
   try {
     const walk = { plan, context, pool, bounds, exterior, signal, marks };

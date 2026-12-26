@@ -14,7 +14,8 @@ import {
   type RegionalModel,
   type RegionalTarget,
 } from '@ashfox/engine-core/exports/regional';
-import { modelDeliveryStrategy } from '../bundle/delivery/model';
+import { regionalDigest, type RegionalCache } from './regionalCache';
+import { modelDeliveryStrategy, openModelProject } from '../bundle/delivery/model';
 import { assertStructureGate } from '../bundle/delivery/structure';
 
 /** An archetype file is a function of its model alone, so it carries no build identity. */
@@ -28,6 +29,7 @@ const MODEL_ROLES: Readonly<Record<string, string>> = {
 };
 
 export const regionalModel = async (
+  { reuse }: RegionalCache,
   object: CompiledObject,
   delivered: boolean,
   actions?: Readonly<Record<string, string>>,
@@ -35,34 +37,69 @@ export const regionalModel = async (
   if (object.kind === 'structure') {
     const { product, modelSources } = object;
     if (delivered) assertStructureGate(product.id, product);
+    const structure = structureArchetype(product, modelSources);
+    const key = regionalDigest(object);
+    const part =
+      (role: 'glb' | 'interior'): typeof structure.glb =>
+      async (layers, targets) => {
+        const result = await reuse(
+          'archetype',
+          [key, role, layers],
+          async () => {
+            const own: RegionalTarget[] = [];
+            const bytes = await structure[role]!(layers, own);
+            return { bytes, own };
+          },
+          (value) => value.bytes.length,
+        );
+        targets?.push(...result.own);
+        return result.bytes;
+      };
     return {
-      structure: structureArchetype(product, modelSources),
+      structure: {
+        ...structure,
+        glb: part('glb'),
+        interior: structure.interior && part('interior'),
+      },
       volumes: product.hooks?.volumes,
     };
   }
   const { product } = object;
   const name = product.entry.entryName;
   if (delivered) modelDeliveryStrategy.assertGate(name, product);
-  const targets: RegionalTarget[] = [];
-  const context = {
-    actions,
-    regionalTargets: targets,
-    buildKey: NO_BUILD,
-    includeLods: false,
-  };
-  const { files } = await modelDeliveryStrategy.compileArtifacts(
-    { name, format: 'glb' },
-    product,
-    context,
+  const opened = openModelProject(product, NO_BUILD);
+  const { buildKey, productHash } = opened.project.build;
+  const encoded = await reuse(
+    'archetype',
+    [buildKey, productHash, product.hooks, product.telemetry?.rigContract, actions],
+    async () => {
+      const targets: RegionalTarget[] = [];
+      const context = {
+        resolveModelProject: () => opened,
+        actions,
+        regionalTargets: targets,
+        buildKey: NO_BUILD,
+        includeLods: false,
+      };
+      const { files } = await modelDeliveryStrategy.compileArtifacts(
+        { name, format: 'glb' },
+        product,
+        context,
+      );
+      return {
+        targets,
+        files: files.flatMap(({ path, bytes }) => {
+          const role = MODEL_ROLES[path.slice(name.length)];
+          return role ? [{ role, bytes }] : [];
+        }),
+      };
+    },
+    (value) => value.files.reduce((n, f) => n + f.bytes.length, 0),
   );
   return {
     volumes: product.hooks?.volumes,
     physics: product.hooks?.colliders ? [product.model.scene, product.hooks.colliders] : undefined,
-    targets,
     actions,
-    files: files.flatMap(({ path, bytes }) => {
-      const role = MODEL_ROLES[path.slice(name.length)];
-      return role ? [{ role, bytes }] : [];
-    }),
+    ...encoded,
   };
 };

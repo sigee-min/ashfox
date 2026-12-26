@@ -45,7 +45,13 @@ import {
   type SurfaceClassId,
   type SurfaceVariation,
 } from './surface.ts';
-import { wireOptional, wireRecordError, wireRequired, type WireTable } from './wire.ts';
+import {
+  isWireWhole,
+  wireOptional,
+  wireRecordError,
+  wireRequired,
+  type WireTable,
+} from './wire.ts';
 import { WORLD_PART_MAX_BYTES, worldDeliveryPartPath } from './worldDelivery.ts';
 import type { WorldAtmosphereWire } from './lookWire.ts';
 
@@ -94,7 +100,18 @@ export interface RegionalFileRef {
 }
 
 /** `current.json` of a world directory. */
+export interface RegionalIndexPage extends RegionalRange {
+  readonly kind: 'metadata' | 'tiles' | 'roots' | 'archetypes' | 'flights' | 'propPages';
+  /** Half-open interval of catalog ordinals. */
+  readonly first?: number;
+  readonly end?: number;
+  /** Inclusive envelope of leaves on a tile page. */
+  readonly leaves?: readonly [number, number, number, number];
+}
+
 export interface RegionalPointer {
+  readonly pages: readonly RegionalIndexPage[];
+  readonly partBytes?: number;
   readonly generation: string;
   readonly indexParts?: readonly string[];
 }
@@ -199,7 +216,13 @@ export interface RegionalLayer {
   readonly emissive?: { readonly rgb: RegionalPoint; readonly intensity: number };
 }
 
-/** The three files share their layers, tile size and full mip chain. */
+/** Complete, independently verified KTX2 files in shader layer order. */
+export interface RegionalArraySlot {
+  readonly files: readonly RegionalFileRef[];
+  readonly bytes: number;
+}
+
+/** Each channel shares the same layer numbering, tile size and full mip chain. */
 export interface RegionalTextureArray {
   /**
    * A power of two: the largest surface size in use. A smaller tile is repeated by whole texels
@@ -209,11 +232,11 @@ export interface RegionalTextureArray {
   /** TEXCOORD_0 of a vertex times this counts blocks; a tile repeats once per block. */
   readonly uvScale: number;
   /** sRGB. Alpha cuts out, and every mip keeps the coverage of the full tile. */
-  readonly base: RegionalFileRef;
+  readonly base: RegionalArraySlot;
   /** r occlusion, g roughness, b metallic, a height. */
-  readonly mr: RegionalFileRef;
+  readonly mr: RegionalArraySlot;
   /** Tangent space, a normal scale already applied. On the ground, `a` is the basin potential. */
-  readonly normal: RegionalFileRef;
+  readonly normal: RegionalArraySlot;
   /** In the order of the array, at most 255. */
   readonly layers: readonly RegionalLayer[];
 }
@@ -238,9 +261,9 @@ export interface RegionalPropLayer {
 }
 
 export interface RegionalPropPage {
-  readonly base: RegionalFileRef;
-  readonly mr: RegionalFileRef;
-  readonly normal: RegionalFileRef;
+  readonly base: RegionalArraySlot;
+  readonly mr: RegionalArraySlot;
+  readonly normal: RegionalArraySlot;
   readonly tilePx: number;
   readonly layers: number;
 }
@@ -512,7 +535,10 @@ export interface RegionalArchetype extends RegionalDesign {
    * Always with `exterior.glb`, the one model a runtime draws at any distance, in full detail. A
    * building may add `interior.glb`, the same kind of model for what shows only from within.
    */
-  readonly files: readonly (RegionalFileRef & { readonly role: string })[];
+  readonly files: readonly (RegionalFileRef & {
+    readonly role: string;
+    readonly layers?: readonly number[];
+  })[];
   /** For a model that samples no array: entry `i` belongs to material `i` of `exterior.glb`. */
   readonly maps?: readonly RegionalMaps[];
   /** Its inside, loaded only near a placement. */
@@ -616,6 +642,7 @@ export interface RegionalTileRecord {
   /** Water levels in the tile, ascending. */
   readonly water: readonly number[];
   readonly triangles: number;
+  readonly terrainLayers?: readonly number[];
   /**
    * The closing walls of the ground primitive: on the border of a finest tile, what stands behind
    * the neighbour's column. A side is drawn only while its neighbour is not shown at the same
@@ -665,6 +692,7 @@ const TILE_WIRE: WireTable = {
   wayEdgeErrorBlocks: wireRequired('finite'),
   water: wireRequired('list'),
   triangles: wireRequired('index'),
+  terrainLayers: wireOptional('list'),
   closing: wireRequired('record'),
   placements: wireRequired('index'),
   pack: wireRequired('record'),
@@ -713,12 +741,6 @@ const ARRAY_WIRE: WireTable = {
   layers: wireRequired('list'),
 };
 
-const RANGE_WIRE: WireTable = {
-  offset: wireRequired('index'),
-  length: wireRequired('count'),
-  sha256: wireRequired('text'),
-};
-
 const DRAW_WIRE: WireTable = { first: wireRequired('index'), count: wireRequired('index') };
 
 const END_WIRE: WireTable = { tiles: wireRequired('count') };
@@ -740,11 +762,30 @@ const checkFile = (value: unknown, label: string, closed = true): RegionalFileRe
   return file;
 };
 
+const checkSlots = (array: RegionalTextureArray | RegionalPropPage, label: string) => {
+  const count = typeof array.layers === 'number' ? array.layers : array.layers.length;
+  for (const slot of [array.base, array.mr, array.normal]) {
+    checked(slot, { files: wireRequired('list'), bytes: wireRequired('count') }, label);
+    let size = 0;
+    for (const file of slot.files) {
+      if (
+        !file ||
+        !isWireWhole(file.bytes, 1) ||
+        !/^sha256:[0-9a-f]{64}$/.test(file.sha256) ||
+        file.path !== 'textures/' + file.sha256.slice(7) + '.ktx2'
+      )
+        fail(label + ' has an invalid layer address');
+      if (file.parts !== undefined || Object.keys(file).length !== 3) checkFile(file, label);
+      size += file.bytes;
+    }
+    if (!count || slot.files.length !== count || size !== slot.bytes)
+      fail(label + ' has inconsistent layer files');
+  }
+};
+
 const checkArray = (value: unknown, extra: WireTable, label: string): void => {
   const array = checked<RegionalTextureArray>(value, { ...ARRAY_WIRE, ...extra }, label);
-  checkFile(array.base, `${label} base`);
-  checkFile(array.mr, `${label} mr`);
-  checkFile(array.normal, `${label} normal`);
+  checkSlots(array, label);
   if ((array.tilePx & (array.tilePx - 1)) !== 0) fail(`${label}.tilePx is no power of two`);
   if (array.layers.length > 255) fail(`${label} has more than 255 layers`);
   array.layers.forEach((value, at) => {
@@ -764,22 +805,21 @@ const KTX2_MAGIC = 'ab4b5458203230bb0d0a1a0a';
  */
 export const checkRegionalArrayFile = (
   bytes: Uint8Array,
-  { tilePx, layers }: Pick<RegionalTextureArray | RegionalPropPage, 'tilePx' | 'layers'>,
+  { tilePx }: Pick<RegionalTextureArray, 'tilePx'>,
   label: string,
 ): void => {
   const magic = Array.from(bytes.subarray(0, 12), (byte) => byte.toString(16).padStart(2, '0'));
   if (bytes.length < 48 || magic.join('') !== KTX2_MAGIC) fail(`${label} is no KTX2 file`);
   const header = new DataView(bytes.buffer, bytes.byteOffset, 48);
   const word = (at: number) => header.getUint32(at, true);
-  const count = typeof layers === 'number' ? layers : layers.length;
   // Width, height, layer count and level count of the KTX2 header.
   if (
     word(20) !== tilePx ||
     word(24) !== tilePx ||
-    Math.max(word(32), 1) !== count ||
+    word(32) > 1 ||
     word(40) !== Math.log2(tilePx) + 1
   ) {
-    fail(`${label} does not fit ${count} layers of ${tilePx} texels with full mips`);
+    fail(`${label} does not fit one layer of ${tilePx} texels with full mips`);
   }
 };
 
@@ -1048,7 +1088,7 @@ const checkPage = (page: RegionalPropPage): void => {
     },
     'prop page',
   );
-  for (const file of [page.base, page.mr, page.normal]) checkFile(file, 'prop page');
+  checkSlots(page, 'prop page');
   if (page.tilePx & (page.tilePx - 1) || page.layers > 255) fail('invalid prop page size');
 };
 
@@ -1357,10 +1397,26 @@ const readTile = (value: unknown): RegionalTileRecord => {
   if (pack.parts) fail(`${pack.path} is read by ranges and cannot lie in parts`);
   const label = `tile ${tile.level}/${tile.x}/${tile.z}`;
   for (const side of REGIONAL_SIDES) {
-    checked<RegionalDrawRange>(tile.closing[side], DRAW_WIRE, `${label}.closing.${side}`);
+    const draw = tile.closing[side];
+    if (
+      !draw ||
+      Object.keys(draw).length !== 2 ||
+      !isWireWhole(draw.first, 0) ||
+      !isWireWhole(draw.count, 0)
+    )
+      fail(label + '.closing.' + side + ' has an invalid mesh range');
   }
   for (const [name, section] of Object.entries(tile.sections)) {
-    const range = checked<RegionalRange>(section, RANGE_WIRE, `${label}.${name}`);
+    const range = section;
+    if (
+      !range ||
+      Object.keys(range).length !== 3 ||
+      !isWireWhole(range.offset, 0) ||
+      !isWireWhole(range.length, 1) ||
+      typeof range.sha256 !== 'string' ||
+      !range.sha256
+    )
+      fail(label + '.' + name + ' has an invalid dependency range');
     if (name === 'ray' && range.length > WORLD_PART_MAX_BYTES)
       fail(`${label}.ray exceeds one delivery part`);
     if (range.offset + range.length > pack.bytes) fail(`${label}.${name} runs past its pack`);
@@ -1452,6 +1508,80 @@ export const readRegionalIndex = (text: string): RegionalIndex => {
   return { header, tiles };
 };
 
+/** Decode only complete catalog records, keeping their original generation ordinals. */
+export const readRegionalCatalog = <K extends 'flights' | 'archetypes' | 'propPages'>(
+  kind: K,
+  page: RegionalIndexPage,
+  text: string,
+): NonNullable<RegionalHeader[K]> => {
+  const { first, end } = page;
+  if (page.kind !== kind || first === undefined || end === undefined || first < 0 || end < first)
+    return fail('invalid catalog interval');
+  const prefix = first === 0 ? ',"' + kind + '":[' : ',';
+  if (!text.startsWith(prefix)) return fail('catalog boundary');
+  const content = text.slice(prefix.length).replace(/\]\}\n$|\]$/, '');
+  const rows = JSON.parse('[' + content + ']');
+  if (rows.length !== end - first) return fail('short catalog page');
+  return rows;
+};
+
+const modelFiles = (
+  arrays: RegionalArrays,
+  props: ReadonlyMap<number, RegionalPropPage>,
+  add: (file?: RegionalFileRef) => void,
+  layer: (array: RegionalTextureArray | RegionalPropPage, index: number) => void,
+  model: RegionalArchetype,
+  shell: boolean,
+  prop: boolean,
+) => {
+  for (const ref of model.files) {
+    if (!shell && ref.role.startsWith('interior')) continue;
+    add(ref);
+    for (const index of ref.layers ?? [])
+      layer(arrays.archetype ?? fail('missing archetype array'), index);
+  }
+  if (model.batch && !prop)
+    for (const s of model.batch.surfaces)
+      layer(props.get(s.page) ?? fail('missing prop page'), s.layer);
+  else
+    for (const m of model.maps ?? []) {
+      add(m.base);
+      add(m.normal);
+      add(m.mr);
+    }
+};
+
+/** Files required by the selected leaves, including only explicitly requested interiors. */
+export const regionalDependencyFiles = (
+  arrays: RegionalArrays,
+  tiles: Iterable<RegionalTileRecord>,
+  archetypes: ReadonlyMap<number, RegionalArchetype>,
+  props: ReadonlyMap<number, RegionalPropPage>,
+  inside: ReadonlySet<number>,
+  furniture: Iterable<RegionalArchetype>,
+) => {
+  props.forEach(checkPage);
+  const refs = new Map<string, RegionalFileRef>();
+  const add = (ref?: RegionalFileRef) => {
+    if (ref) refs.set(ref.path, checkFile(ref, 'dependency', false));
+  };
+  const layer = (array: RegionalTextureArray | RegionalPropPage, index: number) => {
+    for (const slot of [array.base, array.mr, array.normal]) {
+      add(slot.files[index] ?? fail('missing layer'));
+      if (typeof array.layers !== 'number') {
+        const border = array.layers[index]!.borderLayer;
+        if (border >= 0) add(slot.files[border]);
+      }
+    }
+  };
+  for (const tile of tiles)
+    for (const index of tile.terrainLayers ?? []) layer(arrays.terrain, index);
+  for (const [id, model] of archetypes)
+    modelFiles(arrays, props, add, layer, model, inside.has(id), false);
+  for (const model of furniture) modelFiles(arrays, props, add, layer, model, false, true);
+  return refs;
+};
+
 /** The files the header names, each once; materials of a model may share a map. */
 export const regionalHeaderFiles = ({
   scene,
@@ -1462,9 +1592,9 @@ export const regionalHeaderFiles = ({
   const refs = [
     scene,
     ...[...Object.values(arrays), ...propPages].flatMap(({ base, mr, normal }) => [
-      base,
-      mr,
-      normal,
+      ...base.files,
+      ...mr.files,
+      ...normal.files,
     ]),
     ...archetypes.flatMap(({ files, maps = [] }) => [
       ...files,

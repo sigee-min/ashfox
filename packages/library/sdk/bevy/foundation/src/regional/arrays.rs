@@ -1,7 +1,7 @@
 //! The texture arrays and model maps of a regional world (`spec/regionalIndex.ts`): what a layer
 //! is beyond its pixels, and what an array file must hold before it is uploaded.
 
-use super::index::{RegionalError, RegionalFileRef, RegionalPropPage, check_path, fail};
+use super::index::{RegionalError, RegionalFileRef, fail};
 use serde::Deserialize;
 
 const KTX2_MAGIC: &[u8] = b"\xabKTX 20\xbb\r\n\x1a\n";
@@ -45,7 +45,47 @@ pub struct RegionalLayer {
     pub emissive: Option<RegionalGlow>,
 }
 
-/// One array set: three KTX2 files that share their layers, tile size and full mip chain.
+/// A full mip chain per layer, in shader order.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RegionalArraySlot {
+    /// Independently addressed KTX2 files.
+    pub files: Vec<RegionalFileRef>,
+    /// Sum of the encoded sizes.
+    pub bytes: u64,
+}
+
+impl RegionalArraySlot {
+    /// Each channel takes one complete mip chain at the array's resolution.
+    pub fn check_layer(&self, bytes: &[u8], tile_px: u32) -> Result<(), RegionalError> {
+        check_file(bytes, tile_px)
+    }
+
+    pub(super) fn check(&self, count: usize) -> Result<(), RegionalError> {
+        let mut bytes = 0_u64;
+        for file in &self.files {
+            let digest = file.sha256.strip_prefix("sha256:").unwrap_or_default();
+            if file.bytes == 0
+                || digest.len() != 64
+                || !digest
+                    .bytes()
+                    .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+                || file.path != format!("textures/{digest}.ktx2")
+            {
+                return fail("invalid layer address");
+            }
+            bytes = bytes
+                .checked_add(file.bytes)
+                .ok_or_else(|| RegionalError::Invalid("array size overflow".into()))?;
+        }
+        if count == 0 || self.files.len() != count || bytes != self.bytes {
+            return fail("inconsistent layer files");
+        }
+        Ok(())
+    }
+}
+
+/// Three channels with matching layers and mip chains.
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct RegionalTextureArray {
@@ -54,11 +94,11 @@ pub struct RegionalTextureArray {
     /// TEXCOORD_0 of a vertex times this counts blocks.
     pub uv_scale: f32,
     /// sRGB colour; alpha cuts out.
-    pub base: RegionalFileRef,
+    pub base: RegionalArraySlot,
     /// r occlusion, g roughness, b metallic, a height.
-    pub mr: RegionalFileRef,
+    pub mr: RegionalArraySlot,
     /// Tangent space normals.
-    pub normal: RegionalFileRef,
+    pub normal: RegionalArraySlot,
     /// In the order of the array, at most 255.
     pub layers: Vec<RegionalLayer>,
     /// Archetype array only: layers from here on give off.
@@ -91,7 +131,7 @@ pub struct RegionalMaps {
     pub normal: Option<RegionalFileRef>,
 }
 
-fn check_file(bytes: &[u8], tile_px: u32, count: usize) -> Result<(), RegionalError> {
+fn check_file(bytes: &[u8], tile_px: u32) -> Result<(), RegionalError> {
     let word = |at: usize| {
         let four = bytes.get(at..at + 4)?.try_into().ok()?;
         Some(u32::from_le_bytes(four))
@@ -99,38 +139,30 @@ fn check_file(bytes: &[u8], tile_px: u32, count: usize) -> Result<(), RegionalEr
     let size = Some(tile_px);
     let fits = bytes.starts_with(KTX2_MAGIC)
         && [word(20), word(24)] == [size, size]
-        && word(32).is_some_and(|layers| layers.max(1) as usize == count)
+        && word(32).is_some_and(|layers| layers <= 1)
         && word(40) == Some(tile_px.trailing_zeros() + 1);
     if fits {
         Ok(())
     } else {
         fail(format!(
-            "a KTX2 file does not fit {} layers of {} texels with full mips",
-            count, tile_px
+            "a KTX2 file does not fit one layer of {tile_px} texels with full mips"
         ))
     }
 }
-impl RegionalPropPage {
-    /// Check the complete mip chain before the array is decoded.
-    pub fn check_file(&self, bytes: &[u8]) -> Result<(), RegionalError> {
-        check_file(bytes, self.tile_px, self.layers as usize)
-    }
-}
-
 impl RegionalTextureArray {
-    /// The files, the colour one first.
-    pub fn files(&self) -> [&RegionalFileRef; 3] {
+    /// The channels, colour first.
+    pub fn slots(&self) -> [&RegionalArraySlot; 3] {
         [&self.base, &self.mr, &self.normal]
     }
 
     /// A file of this array against its record: after the digest and before the upload.
     pub fn check_file(&self, bytes: &[u8]) -> Result<(), RegionalError> {
-        check_file(bytes, self.tile_px, self.layers.len())
+        check_file(bytes, self.tile_px)
     }
 
     fn check(&self, glows: bool) -> Result<(), RegionalError> {
-        for file in self.files() {
-            check_path(&file.path)?;
+        for slot in self.slots() {
+            slot.check(self.layers.len())?;
         }
         let count = self.layers.len();
         let layers = self.layers.iter().all(|layer| {

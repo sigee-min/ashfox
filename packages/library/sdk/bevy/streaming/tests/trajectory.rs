@@ -25,8 +25,10 @@ fn regional_vectors_take_memory_in_one_order() {
     let layer = serde_json::json!({ "wet": true, "snow": true, "triplanar": false,
         "variation": "none", "surfaceClass": "stone", "borderLayer": -1, "connectClass": 0,
         "porosity": 0, "puddleAffinity": 0, "reliefDepthM": 0 });
-    let array = serde_json::json!({ "tilePx": 4, "uvScale": 1, "base": file, "mr": file,
-        "normal": file, "layers": [layer] });
+    let hash = sha256_hex(b"x");
+    let slot = serde_json::json!({"files":[{"bytes":1,"path":format!("textures/{hash}.ktx2"),"sha256":format!("sha256:{hash}")}],"bytes":1});
+    let array = serde_json::json!({ "tilePx": 4, "uvScale": 1, "base": slot, "mr": slot,
+        "normal": slot, "layers": [layer] });
     let mut header = serde_json::json!({ "format": REGIONAL_INDEX_FORMAT, "revision": "r",
         "seed": 1, "blockMeters": 1, "floorTick": 0, "scene": file, "archetypes": [],
         "bounds": { "minTx": 0, "minTz": 0, "maxTx": 4, "maxTz": 2 }, "flights": [],
@@ -94,7 +96,7 @@ fn regional_vectors_take_memory_in_one_order() {
         ("tilePx", "3"),
         ("layers/0/borderLayer", "1"),
         ("glowFrom", "0"),
-        ("base/path", "\"../a\""),
+        ("base/files/0/path", "\"../a\""),
     ] {
         let mut broken = header.clone();
         let (under, field) = at.rsplit_once('/').map_or(("", at), |(u, f)| (u, f));
@@ -330,7 +332,7 @@ fn regional_vectors_take_memory_in_one_order() {
         for (at, bytes) in [("index.jsonl", text.as_str()), ("s", "{}"), ("p", "x")] {
             dir.insert_asset_text(Path::new(&format!("w/generations/{name}/{at}")), bytes);
         }
-        let current = format!(r#"{{"generation":"{name}"}}"#);
+        let current = serde_json::json!({"generation":name,"pages":[{"kind":"metadata","offset":0,"length":text.len(),"sha256":format!("sha256:{name}")}]}).to_string();
         dir.insert_asset_text(Path::new("w/current.json"), &current);
     };
     publish("first", &header, &lines);

@@ -11,36 +11,44 @@ use bevy::image::{
 };
 use bevy::math::UVec4;
 use bevy::render::render_resource::{TextureViewDescriptor, TextureViewDimension};
+use std::collections::HashMap;
+use std::sync::Arc;
 
-/// The three files of each array of a world, the ground first.
-pub(crate) type ArrayFiles = Vec<Vec<Vec<u8>>>;
+/// Arrays, channels, then one standard KTX2 per layer.
+type Channel = Vec<Arc<[u8]>>;
+pub(crate) type ArrayFiles = Vec<Vec<Channel>>;
 
 pub(crate) async fn read_arrays(
     source: RegionalSource,
     arrays: RegionalArrays,
     pages: Vec<RegionalPropPage>,
 ) -> Result<ArrayFiles, String> {
-    let mut read = Vec::with_capacity(2);
-    for array in std::iter::once(&arrays.terrain).chain(&arrays.archetype) {
-        let mut files = Vec::with_capacity(3);
-        for file in array.files() {
-            let bytes = source.file(file).await?;
-            array
-                .check_file(&bytes)
-                .map_err(|e| format!("{}: {e}", file.path))?;
-            files.push(bytes);
+    let mut read = Vec::new();
+    let mut files = HashMap::<_, Arc<[u8]>>::new();
+    let shared = std::iter::once(&arrays.terrain)
+        .chain(&arrays.archetype)
+        .map(|a| (a.tile_px, a.slots()));
+    let props = pages
+        .iter()
+        .map(|p| (p.tile_px, [&p.base, &p.mr, &p.normal]));
+    for (tile_px, slots) in shared.chain(props) {
+        let mut channels = Vec::with_capacity(3);
+        for slot in slots {
+            let mut layers = Vec::with_capacity(slot.files.len());
+            for file in &slot.files {
+                let bytes = match files.entry((&file.path, &file.sha256)) {
+                    std::collections::hash_map::Entry::Occupied(entry) => entry.into_mut(),
+                    std::collections::hash_map::Entry::Vacant(entry) => {
+                        entry.insert(source.file(file).await?.into())
+                    }
+                };
+                slot.check_layer(bytes, tile_px)
+                    .map_err(|e| format!("{}: {e}", file.path))?;
+                layers.push(Arc::clone(bytes));
+            }
+            channels.push(layers);
         }
-        read.push(files);
-    }
-    for page in pages {
-        let mut files = Vec::new();
-        for file in [&page.base, &page.mr, &page.normal] {
-            let bytes = source.file(file).await?;
-            page.check_file(&bytes)
-                .map_err(|e| format!("{}: {e}", file.path))?;
-            files.push(bytes);
-        }
-        read.push(files);
+        read.push(channels);
     }
     Ok(read)
 }
@@ -67,13 +75,30 @@ pub(crate) fn decode(
 
 /// The images of an array, the colour one first.
 pub(crate) fn decode_array(
-    files: &[Vec<u8>],
+    files: &[Channel],
     supported: CompressedImageFormats,
     images: &mut Assets<Image>,
 ) -> Result<[Handle<Image>; 3], String> {
     let mut handles = Vec::with_capacity(3);
-    for (at, bytes) in files.iter().enumerate() {
-        let mut image = decode(bytes, at == 0, supported)?;
+    for (at, layers) in files.iter().enumerate() {
+        let mut decoded = layers.iter().map(|bytes| decode(bytes, at == 0, supported));
+        let mut image = decoded.next().ok_or("empty texture array")??;
+        // The native LayerMajor upload order accepts one complete mip chain at a time.
+        image.data_order = Default::default();
+        let pixels = image.data.as_mut().ok_or("missing layer pixels")?;
+        let size = pixels.len();
+        pixels.reserve(size * (layers.len() - 1));
+        for next in decoded {
+            let next = next?;
+            let bytes = next.data.ok_or("missing layer pixels")?;
+            if next.texture_descriptor.format != image.texture_descriptor.format
+                || bytes.len() != size
+            {
+                return Err("inconsistent texture layers".into());
+            }
+            pixels.extend(bytes);
+        }
+        image.texture_descriptor.size.depth_or_array_layers = layers.len() as u32;
         // Bevy views a file of one layer as a flat image.
         image.texture_view_descriptor = Some(TextureViewDescriptor {
             dimension: Some(TextureViewDimension::D2Array),
@@ -83,7 +108,7 @@ pub(crate) fn decode_array(
     }
     handles
         .try_into()
-        .map_err(|_| "a texture array is three files".to_owned())
+        .map_err(|_| "a texture array has three channels".to_owned())
 }
 
 /// What the models of a world are told of their array.

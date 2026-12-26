@@ -10,8 +10,15 @@ import {
   joinRegionalFile,
   readRegionalIndex,
   regionalChunkKey,
-  regionalTileKey,
   RegionalEdits,
+  readRegionalLine,
+  checkRegionalSections,
+  readRegionalCatalog,
+  regionalDependencyFiles,
+  readRegionalHeader,
+  regionalTileKey,
+  type RegionalIndexPage,
+  type RegionalHeader,
   REGIONAL_INDEX_FILE,
   regionalPartPaths,
   type RegionalFileRef,
@@ -20,6 +27,7 @@ import {
   type RegionalRange,
   type RegionalTileRecord,
 } from '../../spec/regionalIndex';
+import { spawnRing } from '../../spec/streaming/index';
 import { resolveRelUrl } from './helpers';
 
 type Bytes = Uint8Array<ArrayBuffer>;
@@ -51,6 +59,9 @@ export interface RegionalSource {
     signal?: AbortSignal,
   ) => Promise<ReadonlyMap<string, Bytes>>;
 }
+
+/** What every reader of a generation has, also one that opened only its directory. */
+type PublishedFiles = Omit<RegionalSource, 'index' | 'edits' | 'publish'>;
 
 const failSource = (message: string): never => {
   throw new Error(`Regional world: ${message}`);
@@ -163,20 +174,12 @@ export function regionalSections(
   return result;
 }
 
-/** `url` is the `current.json` of the published world, `sha256` what a manifest records of it. */
-export const openRegionalSource = async (
-  url: string,
-  options: {
-    readonly fetchFn: typeof fetch;
-    readonly signal?: AbortSignal;
-    readonly sha256?: string;
-  },
-): Promise<RegionalSource> => {
-  const { fetchFn } = options;
-  const get = async (
+const requestFrom =
+  (fetchFn: typeof fetch) =>
+  async (
     from: string,
     signal?: AbortSignal,
-    range?: Run,
+    range?: Pick<Run, 'offset' | 'length'>,
     cache?: RequestCache,
   ): Promise<Bytes> => {
     const headers = range && {
@@ -189,11 +192,23 @@ export const openRegionalSource = async (
     if (!range || response.status === 206) return body;
     return body.subarray(range.offset, range.offset + range.length);
   };
+
+/** `url` is the `current.json` of the published world, `sha256` what a manifest records of it. */
+const openRegionalPages = async (
+  url: string,
+  options: {
+    readonly fetchFn: typeof fetch;
+    readonly signal?: AbortSignal;
+    readonly sha256?: string;
+  },
+) => {
+  const { fetchFn } = options;
+  const get = requestFrom(fetchFn);
   const pointer = await get(url, options.signal);
   if (options.sha256 && (await hexDigest(pointer)) !== options.sha256) {
     failSource(`${url} is not the world that the manifest names`);
   }
-  const { generation, indexParts } = JSON.parse(
+  const { generation, indexParts, pages, partBytes } = JSON.parse(
     new TextDecoder().decode(pointer),
   ) as RegionalPointer;
   if (typeof generation !== 'string' || !/^[0-9a-f]{64}$/.test(generation)) {
@@ -218,18 +233,51 @@ export const openRegionalSource = async (
     return verified(joined, file.sha256, file.path);
   };
   const listed = { path: REGIONAL_INDEX_FILE, sha256: `sha256:${generation}`, parts: indexParts };
-  const text = async (signal?: AbortSignal) =>
-    new TextDecoder().decode(await whole(listed, signal));
-  const index = readRegionalIndex(await text(options.signal));
-  const tiles = new Map(index.tiles);
-  let edits: RegionalEdits | undefined;
-  return {
-    index: { header: index.header, tiles },
-    edits: async (world, epoch, limit, signal) =>
-      (edits ??= await RegionalEdits.open(world, epoch, await text(signal), tiles.size, limit)),
-    publish: (tile) => {
-      tiles.set(regionalTileKey(tile.level, tile.x, tile.z), tile);
-    },
+  const paths = regionalPartPaths(listed);
+  const length = checkDirectory(pages, paths.length, partBytes);
+  const readPage = async (page: RegionalIndexPage, joined?: Bytes) => {
+    if (joined)
+      return verified(
+        joined.subarray(page.offset, page.offset + page.length),
+        page.sha256,
+        REGIONAL_INDEX_FILE,
+      );
+    const size = partBytes ?? length;
+    const start = Math.floor(page.offset / size);
+    const last = Math.floor((page.offset + page.length - 1) / size);
+    const pieces = await readTogether(
+      paths.slice(start, last + 1),
+      options.signal,
+      (path, scope, i) => {
+        const base = (start + i) * size;
+        const offset = Math.max(0, page.offset - base);
+        return get(at(path), scope, {
+          offset,
+          length: Math.min(size, page.offset + page.length - base) - offset,
+        });
+      },
+    );
+    const bytes = new Uint8Array(page.length);
+    let offset = 0;
+    for (const piece of pieces) {
+      bytes.set(piece, offset);
+      offset += piece.length;
+    }
+    if (offset !== bytes.length) failSource('short index page');
+    return verified(bytes, page.sha256, REGIONAL_INDEX_FILE);
+  };
+  const all = async () => {
+    // Coalesce adjacent ranges for a full open. Fetch physical parts concurrently.
+    const bytes = await whole(listed, options.signal);
+    if (bytes.length !== length) failSource('index length mismatch');
+    const checked = Promise.all(pages.map((p) => readPage(p, bytes)));
+    const [index] = await Promise.all([
+      Promise.resolve().then(() => readRegionalIndex(new TextDecoder().decode(bytes))),
+      checked,
+    ]);
+    return index;
+  };
+  const files: PublishedFiles = {
     pointer,
     generation: generation as string,
     indexParts,
@@ -237,8 +285,6 @@ export const openRegionalSource = async (
     file: whole,
     sections: async (tile, names, signal) => {
       signal?.throwIfAborted();
-      const changed = edits?.payload(regionalChunkKey(edits.revision.world, tile));
-      if (changed) return regionalSections(tile, changed, names);
       const found = new Map<string, Bytes>();
       await readTogether(runsOf(tile, names), signal, async (run, scope) => {
         const body = await get(at(tile.pack.path), scope, run);
@@ -250,4 +296,222 @@ export const openRegionalSource = async (
       return found;
     },
   };
+  return {
+    ...files,
+    pages,
+    readPage: (at: number) => readPage(pages[at] ?? failSource('missing page')),
+    all: async () => editable(files, await all(), (signal) => whole(listed, signal)),
+    ring: ringReader(pages, readPage, files, options.signal),
+  };
 };
+
+/** Adds the resident edits. A replaced tile answers from memory, every other from its pack. */
+const editable = (
+  files: PublishedFiles,
+  { header, tiles: published }: RegionalIndex,
+  read: (signal: AbortSignal) => Promise<Bytes>,
+): RegionalSource => {
+  const tiles = new Map(published);
+  let edits: RegionalEdits | undefined;
+  return {
+    ...files,
+    index: { header, tiles },
+    edits: async (world, epoch, limit, signal) =>
+      (edits ??= await RegionalEdits.open(
+        world,
+        epoch,
+        new TextDecoder().decode(await read(signal)),
+        tiles.size,
+        limit,
+      )),
+    publish: (tile) => {
+      tiles.set(regionalTileKey(tile.level, tile.x, tile.z), tile);
+    },
+    sections: async (tile, names, signal) => {
+      signal?.throwIfAborted();
+      const changed = edits?.payload(regionalChunkKey(edits.revision.world, tile));
+      return changed ? regionalSections(tile, changed, names) : files.sections(tile, names, signal);
+    },
+  };
+};
+
+const checkDirectory = (pages: readonly RegionalIndexPage[], parts: number, size?: number) => {
+  let offset = 0;
+  for (const page of pages) {
+    if (page.offset !== offset || !Number.isSafeInteger(page.length) || page.length < 1)
+      failSource('invalid index range');
+    offset += page.length;
+  }
+  const valid =
+    parts === 1
+      ? size === undefined
+      : size !== undefined &&
+        Number.isSafeInteger(size) &&
+        size > 0 &&
+        Math.ceil(offset / size) === parts;
+  if (!valid || pages[0]?.kind !== 'metadata' || !Number.isSafeInteger(offset))
+    failSource('invalid index pages');
+  return offset;
+};
+
+type OpenOptions = Parameters<typeof openRegionalPages>[1];
+type Directory = Awaited<ReturnType<typeof openRegionalPages>>;
+
+/** Open just the directory for selective seeks, or install all pages for travel. */
+export function openRegionalSource(
+  url: string,
+  options: OpenOptions,
+  scope: 'directory',
+): Promise<Directory>;
+export function openRegionalSource(url: string, options: OpenOptions): Promise<RegionalSource>;
+export async function openRegionalSource(url: string, options: OpenOptions, scope?: 'directory') {
+  const root = await openRegionalPages(url, options);
+  return scope === 'directory' ? root : root.all();
+}
+
+type PageRead = (page: RegionalIndexPage) => Promise<Bytes>;
+type Intersects = (page: RegionalIndexPage) => boolean | undefined;
+const decode = (bytes: Bytes) => new TextDecoder().decode(bytes);
+
+const readLeaves = async (
+  pages: readonly RegionalIndexPage[],
+  read: PageRead,
+  keys: Set<string>,
+  intersects: Intersects,
+) => {
+  const tiles = new Map<string, RegionalTileRecord>();
+  const lines = await Promise.all(
+    pages.filter((p) => p.kind === 'tiles' && intersects(p)).map((p) => read(p)),
+  );
+  for (const bytes of lines)
+    for (const line of decode(bytes).trimEnd().split('\n')) {
+      const record = readRegionalLine(line);
+      if ('tile' in record) {
+        const { level, x, z } = record.tile;
+        const key = regionalTileKey(level, x, z);
+        if (keys.has(key)) tiles.set(key, record.tile);
+      }
+    }
+  if (keys.size !== tiles.size) failSource('missing spawn leaf');
+  return tiles;
+};
+
+const readRingSections = async (
+  tiles: ReadonlyMap<string, RegionalTileRecord>,
+  files: PublishedFiles,
+  metadata: RegionalHeader,
+  signal?: AbortSignal,
+) => {
+  const owners = new Set<number>();
+  const sections = new Map<string, ReadonlyMap<string, Bytes>>();
+  await Promise.all(
+    [...tiles].map(async ([key, tile]) => {
+      checkRegionalSections(tile, metadata.bounds);
+      const parts = await files.sections(
+        tile,
+        Object.keys(tile.sections).filter((name) => name !== 'gi' && name !== 'ray'),
+        signal,
+      );
+      sections.set(key, parts);
+      for (const name of ['placements', 'decoration']) {
+        const bytes = parts.get(name);
+        if (bytes) for (const row of JSON.parse(decode(bytes))) owners.add(row.archetype);
+      }
+    }),
+  );
+  return { owners, sections };
+};
+
+const catalogReader = (
+  pages: readonly RegionalIndexPage[],
+  read: PageRead,
+  intersects: Intersects,
+) => {
+  const catalogPages = new Map<RegionalIndexPage, Promise<Bytes>>();
+  return async <K extends 'archetypes' | 'propPages' | 'flights'>(kind: K, ids?: Set<number>) => {
+    const result = new Map<number, NonNullable<RegionalHeader[K]>[number]>();
+    const wanted = pages.filter(
+      (p) =>
+        p.kind === kind &&
+        (ids ? [...ids].some((i) => i >= p.first! && i < p.end!) : intersects(p)),
+    );
+    await Promise.all(
+      wanted.map(async (p) => {
+        const pending = catalogPages.get(p) ?? read(p);
+        catalogPages.set(p, pending);
+        const rows = readRegionalCatalog(kind, p, decode(await pending));
+        for (const [at, row] of rows.entries()) {
+          const i = p.first! + at;
+          if (!ids || ids.has(i)) result.set(i, row);
+        }
+      }),
+    );
+    if (ids && result.size !== ids.size) failSource('missing ' + kind);
+    return result;
+  };
+};
+
+const ringReader =
+  (
+    pages: readonly RegionalIndexPage[],
+    read: (p: RegionalIndexPage) => Promise<Bytes>,
+    files: PublishedFiles,
+    signal?: AbortSignal,
+  ) =>
+  async (
+    position?: Parameters<typeof spawnRing>[0]['position'],
+    options: {
+      readonly dependencies?: Parameters<typeof spawnRing>[0]['dependencies'];
+      /** Placed structures whose interior must be available at spawn. */
+      readonly inside?: ReadonlySet<number>;
+    } = {},
+  ) => {
+    const metadata = readRegionalHeader(
+      decode(await read(pages[0]!)) + ',"roots":[],"archetypes":[],"flights":[]}',
+    );
+    const scene = await files.file(metadata.scene, signal);
+    const keys = new Set(
+      spawnRing({
+        ...metadata,
+        dependencies: options.dependencies,
+        position: position ?? JSON.parse(decode(scene)).start.position,
+      }),
+    );
+    const intersects = ({ leaves }: RegionalIndexPage) =>
+      leaves &&
+      [...keys].some((key) => {
+        const [, x, z] = key.split('/').map(Number);
+        return x! >= leaves[0] && z! >= leaves[1] && x! <= leaves[2] && z! <= leaves[3];
+      });
+    const tiles = await readLeaves(pages, read, keys, intersects);
+    const { owners, sections } = await readRingSections(tiles, files, metadata, signal);
+    const catalog = catalogReader(pages, read, intersects);
+    const flights = [...(await catalog('flights')).values()].filter(({ home, radius, reach }) =>
+      [...tiles.values()].some(({ x, z }) => {
+        const side = metadata.tileBlocks;
+        const dx = Math.max(0, x * side - home.x, home.x - (x + 1) * side);
+        const dz = Math.max(0, z * side - home.z, home.z - (z + 1) * side);
+        return Math.hypot(dx, dz) <= radius + reach;
+      }),
+    );
+    for (const flock of flights) owners.add(flock.archetype);
+    const archetypes = await catalog('archetypes', owners);
+    const inside = options.inside ?? new Set<number>();
+    const furnishings = new Set<number>();
+    for (const owner of inside) {
+      const room = archetypes.get(owner)?.interior ?? failSource('missing spawn interior');
+      for (const prop of room.props) furnishings.add(prop.archetype);
+    }
+    const furniture = await catalog('archetypes', furnishings);
+    const surfaces = [...archetypes.values()].flatMap((a) => a.batch?.surfaces ?? []);
+    const props = await catalog('propPages', new Set(surfaces.map((s) => s.page)));
+    const refs = regionalDependencyFiles(
+      metadata.arrays,
+      tiles.values(),
+      archetypes,
+      props,
+      inside,
+      furniture.values(),
+    );
+    return { metadata, scene, tiles, sections, archetypes, furniture, flights, props, refs };
+  };
