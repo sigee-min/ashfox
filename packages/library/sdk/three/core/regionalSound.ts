@@ -94,19 +94,25 @@ export const createRegionalSound = (
   const listener = new THREE.Vector3();
   let heardAt: readonly number[] | undefined;
   let heard = { waterMeters: Infinity, metersAboveSea: 0, inside: false };
-  return createWorldAmbience(pool, wire, tier, (source, point, stage) => {
-    const rule = 'region' in source ? byName.get(source.region) : undefined;
-    if (!rule) return true;
-    // The mixer asks for every source at one point: the facts of it are read once.
-    if (heardAt !== point) {
-      heardAt = point;
-      listener.set(...point);
-      heard = {
-        waterMeters: reach > 0 ? waterMeters(water, listener, reach) : Infinity,
-        metersAboveSea: listener.y - scene.seaLevel,
-        inside: inside(listener),
-      };
-    }
-    return regionalSoundHolds(rule, { ...heard, stage });
-  });
+  return createWorldAmbience(
+    pool,
+    wire,
+    tier,
+    (source, point, stage) => {
+      const rule = 'region' in source ? byName.get(source.region) : undefined;
+      if (!rule) return true;
+      // The mixer asks for every source at one point: the facts of it are read once.
+      if (heardAt !== point) {
+        heardAt = point;
+        listener.set(...point);
+        heard = {
+          waterMeters: reach > 0 ? waterMeters(water, listener, reach) : Infinity,
+          metersAboveSea: listener.y - scene.seaLevel,
+          inside: inside(listener),
+        };
+      }
+      return regionalSoundHolds(rule, { ...heard, stage });
+    },
+    inside,
+  );
 };

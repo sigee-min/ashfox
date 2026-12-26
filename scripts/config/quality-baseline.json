@@ -400,10 +400,7 @@
       "cognitive": 50
     },
     "packages/library/sdk/three/core/soundPool.ts::createSoundService": {
-      "cognitive": 58
-    },
-    "packages/library/sdk/three/core/soundPool.ts::createSoundSlots": {
-      "cognitive": 32
+      "cognitive": 26
     },
     "packages/library/sdk/three/core/temporalCamera/frameBindings.ts::createPhase2FrameController": {
       "lines": 247,
@@ -411,9 +408,6 @@
     },
     "packages/library/sdk/three/core/vfx.ts::createVfxService": {
       "cognitive": 62
-    },
-    "packages/library/sdk/three/core/worldAmbience.ts::ambienceVoices": {
-      "cognitive": 30
     },
     "packages/library/sdk/three/core/worldAmbienceMix.ts::createAmbienceMixer": {
       "cognitive": 29

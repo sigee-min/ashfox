@@ -238,6 +238,7 @@ export interface AshfoxRuntimeOptions {
   readonly renderer?: THREE.WebGLRenderer;
   readonly camera?: THREE.Camera;
   readonly audioListener?: THREE.AudioListener;
+  readonly soundOccluded?: (listener: THREE.Vector3, source: THREE.Vector3) => boolean;
   readonly manifestUrl?: string;
   readonly manifest?: AshfoxManifest;
   readonly loader?: AshfoxGltfLoaderLike;
@@ -255,6 +256,10 @@ export interface AshfoxRuntimeStats {
   readonly templates: number;
   readonly sounds: {
     readonly created: number;
+    readonly refused: number;
+    readonly cooldown: number;
+    readonly stolen: number;
+    readonly failed: number;
     readonly active: number;
     readonly pooled: number;
   };
