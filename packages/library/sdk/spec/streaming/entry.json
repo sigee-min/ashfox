@@ -1,0 +1,477 @@
+[
+  {
+    "name": "interior needs every exit",
+    "input": {
+      "spawn": {
+        "tileBlocks": 64,
+        "bounds": { "minTx": 0, "minTz": 0, "maxTx": 1, "maxTz": 1 },
+        "position": [1, 9.6, 1]
+      },
+      "request": { "revision": "b", "epoch": 2 },
+      "current": { "revision": "b", "epoch": 2 },
+      "previous": { "revision": "a", "epoch": 1 },
+      "observations": [
+        {
+          "revision": "b",
+          "epoch": 2,
+          "verified": [
+            "collision:0/0/0",
+            "support:0/0/0",
+            "exterior:0/0/0",
+            "materials:0/0/0",
+            "coarse",
+            "frame",
+            "control",
+            "probe",
+            "clear:1/2",
+            "room:inn/upper",
+            "exit:stairs"
+          ]
+        }
+      ],
+      "elapsedMs": 4,
+      "deadlineMs": 10,
+      "mode": "interactive",
+      "sweep": [[1, 2]],
+      "indoor": { "room": "inn/upper", "exits": ["stairs", "bridge"] }
+    },
+    "expected": {
+      "coverage": { "revision": "a", "epoch": 1 },
+      "travel": false,
+      "status": "waiting",
+      "dependency": "exit:bridge"
+    }
+  },
+  {
+    "name": "interior with authored occlusion can enter before drain",
+    "input": {
+      "spawn": {
+        "tileBlocks": 64,
+        "bounds": { "minTx": 0, "minTz": 0, "maxTx": 1, "maxTz": 1 },
+        "position": [1, 9.6, 1]
+      },
+      "request": { "revision": "b", "epoch": 2 },
+      "current": { "revision": "b", "epoch": 2 },
+      "previous": { "revision": "a", "epoch": 1 },
+      "observations": [
+        {
+          "revision": "b",
+          "epoch": 2,
+          "verified": [
+            "collision:0/0/0",
+            "support:0/0/0",
+            "exterior:0/0/0",
+            "materials:0/0/0",
+            "occluded",
+            "frame",
+            "control",
+            "probe",
+            "clear:1/2",
+            "room:inn/upper",
+            "exit:stairs",
+            "exit:bridge"
+          ]
+        }
+      ],
+      "elapsedMs": 4,
+      "deadlineMs": 10,
+      "mode": "interactive",
+      "sweep": [[1, 2]],
+      "indoor": { "room": "inn/upper", "exits": ["stairs", "bridge"] }
+    },
+    "expected": { "coverage": { "revision": "b", "epoch": 2 }, "travel": true, "status": "ready" }
+  },
+  {
+    "name": "missing required material retains previous coverage",
+    "input": {
+      "spawn": {
+        "tileBlocks": 64,
+        "bounds": { "minTx": 0, "minTz": 0, "maxTx": 1, "maxTz": 1 },
+        "position": [1, 9.6, 1]
+      },
+      "request": { "revision": "b", "epoch": 2 },
+      "current": { "revision": "b", "epoch": 2 },
+      "previous": { "revision": "a", "epoch": 1 },
+      "observations": [
+        {
+          "revision": "b",
+          "epoch": 2,
+          "verified": ["collision:0/0/0", "support:0/0/0", "exterior:0/0/0"],
+          "fault": { "dependency": "materials:0/0/0", "reason": "missing facade.ktx2" }
+        }
+      ],
+      "elapsedMs": 4,
+      "deadlineMs": 10,
+      "mode": "interactive",
+      "sweep": [[1, 2]]
+    },
+    "expected": {
+      "coverage": { "revision": "a", "epoch": 1 },
+      "travel": false,
+      "status": "failed",
+      "dependency": "materials:0/0/0",
+      "reason": "missing facade.ktx2"
+    }
+  },
+  {
+    "name": "unanswered exact collision fails at deadline",
+    "input": {
+      "spawn": {
+        "tileBlocks": 64,
+        "bounds": { "minTx": 0, "minTz": 0, "maxTx": 1, "maxTz": 1 },
+        "position": [1, 9.6, 1]
+      },
+      "request": { "revision": "b", "epoch": 2 },
+      "current": { "revision": "b", "epoch": 2 },
+      "previous": { "revision": "a", "epoch": 1 },
+      "observations": [
+        {
+          "revision": "b",
+          "epoch": 2,
+          "verified": [
+            "support:0/0/0",
+            "exterior:0/0/0",
+            "materials:0/0/0",
+            "coarse",
+            "frame",
+            "control",
+            "probe",
+            "clear:1/2"
+          ]
+        }
+      ],
+      "elapsedMs": 10,
+      "deadlineMs": 10,
+      "mode": "interactive",
+      "sweep": [[1, 2]]
+    },
+    "expected": {
+      "coverage": { "revision": "a", "epoch": 1 },
+      "travel": false,
+      "status": "failed",
+      "dependency": "collision:0/0/0",
+      "reason": "deadline"
+    }
+  },
+  {
+    "name": "generation replacement ignores old support and old failure",
+    "input": {
+      "spawn": {
+        "tileBlocks": 64,
+        "bounds": { "minTx": 0, "minTz": 0, "maxTx": 1, "maxTz": 1 },
+        "position": [1, 9.6, 1]
+      },
+      "request": { "revision": "b", "epoch": 2 },
+      "current": { "revision": "b", "epoch": 2 },
+      "previous": { "revision": "a", "epoch": 1 },
+      "observations": [
+        {
+          "revision": "a",
+          "epoch": 2,
+          "verified": [
+            "collision:0/0/0",
+            "support:0/0/0",
+            "exterior:0/0/0",
+            "materials:0/0/0",
+            "coarse",
+            "frame",
+            "control",
+            "probe",
+            "clear:1/2"
+          ],
+          "fault": { "dependency": "materials:0/0/0", "reason": "missing facade.ktx2" }
+        },
+        {
+          "revision": "b",
+          "epoch": 2,
+          "verified": [
+            "collision:0/0/0",
+            "exterior:0/0/0",
+            "materials:0/0/0",
+            "coarse",
+            "frame",
+            "control",
+            "probe",
+            "clear:1/2"
+          ]
+        }
+      ],
+      "elapsedMs": 4,
+      "deadlineMs": 10,
+      "mode": "interactive",
+      "sweep": [[1, 2]]
+    },
+    "expected": {
+      "coverage": { "revision": "a", "epoch": 1 },
+      "travel": false,
+      "status": "waiting",
+      "dependency": "support:0/0/0"
+    }
+  },
+  {
+    "name": "teleport cancels complete old entry",
+    "input": {
+      "spawn": {
+        "tileBlocks": 64,
+        "bounds": { "minTx": 0, "minTz": 0, "maxTx": 1, "maxTz": 1 },
+        "position": [1, 9.6, 1]
+      },
+      "request": { "revision": "b", "epoch": 1 },
+      "current": { "revision": "b", "epoch": 2 },
+      "previous": { "revision": "a", "epoch": 1 },
+      "observations": [
+        {
+          "revision": "b",
+          "epoch": 2,
+          "verified": [
+            "collision:0/0/0",
+            "support:0/0/0",
+            "exterior:0/0/0",
+            "materials:0/0/0",
+            "coarse",
+            "frame",
+            "control",
+            "probe",
+            "clear:1/2"
+          ]
+        }
+      ],
+      "elapsedMs": 4,
+      "deadlineMs": 10,
+      "mode": "interactive",
+      "sweep": [[1, 2]]
+    },
+    "expected": {
+      "coverage": { "revision": "a", "epoch": 1 },
+      "travel": false,
+      "status": "cancelled"
+    }
+  },
+  {
+    "name": "coarse frame without collision probe",
+    "input": {
+      "spawn": {
+        "tileBlocks": 64,
+        "bounds": { "minTx": 0, "minTz": 0, "maxTx": 1, "maxTz": 1 },
+        "position": [1, 9.6, 1]
+      },
+      "request": { "revision": "b", "epoch": 2 },
+      "current": { "revision": "b", "epoch": 2 },
+      "previous": { "revision": "a", "epoch": 1 },
+      "observations": [
+        {
+          "revision": "b",
+          "epoch": 2,
+          "verified": [
+            "collision:0/0/0",
+            "support:0/0/0",
+            "exterior:0/0/0",
+            "materials:0/0/0",
+            "coarse",
+            "frame",
+            "control"
+          ]
+        }
+      ],
+      "elapsedMs": 4,
+      "deadlineMs": 10,
+      "mode": "interactive",
+      "sweep": [[1, 2]]
+    },
+    "expected": {
+      "coverage": { "revision": "a", "epoch": 1 },
+      "travel": false,
+      "status": "waiting",
+      "dependency": "probe"
+    }
+  },
+  {
+    "name": "uncovered view cannot swap",
+    "input": {
+      "spawn": {
+        "tileBlocks": 64,
+        "bounds": { "minTx": 0, "minTz": 0, "maxTx": 1, "maxTz": 1 },
+        "position": [1, 9.6, 1]
+      },
+      "request": { "revision": "b", "epoch": 2 },
+      "current": { "revision": "b", "epoch": 2 },
+      "previous": { "revision": "a", "epoch": 1 },
+      "observations": [
+        {
+          "revision": "b",
+          "epoch": 2,
+          "verified": [
+            "collision:0/0/0",
+            "support:0/0/0",
+            "exterior:0/0/0",
+            "materials:0/0/0",
+            "frame",
+            "control",
+            "probe",
+            "clear:1/2"
+          ]
+        }
+      ],
+      "elapsedMs": 4,
+      "deadlineMs": 10,
+      "mode": "interactive",
+      "sweep": [[1, 2]]
+    },
+    "expected": {
+      "coverage": { "revision": "a", "epoch": 1 },
+      "travel": false,
+      "status": "waiting",
+      "dependency": "view"
+    }
+  },
+  {
+    "name": "unknown swept cell blocks travel after swap",
+    "input": {
+      "spawn": {
+        "tileBlocks": 64,
+        "bounds": { "minTx": 0, "minTz": 0, "maxTx": 1, "maxTz": 1 },
+        "position": [1, 9.6, 1]
+      },
+      "request": { "revision": "b", "epoch": 2 },
+      "current": { "revision": "b", "epoch": 2 },
+      "previous": { "revision": "a", "epoch": 1 },
+      "observations": [
+        {
+          "revision": "b",
+          "epoch": 2,
+          "verified": [
+            "collision:0/0/0",
+            "support:0/0/0",
+            "exterior:0/0/0",
+            "materials:0/0/0",
+            "coarse",
+            "frame",
+            "control",
+            "probe",
+            "clear:1/2"
+          ]
+        }
+      ],
+      "elapsedMs": 4,
+      "deadlineMs": 10,
+      "mode": "interactive",
+      "sweep": [
+        [1, 2],
+        [2, 2]
+      ]
+    },
+    "expected": { "coverage": { "revision": "b", "epoch": 2 }, "travel": false, "status": "ready" }
+  },
+  {
+    "name": "capture waits for refinement",
+    "input": {
+      "spawn": {
+        "tileBlocks": 64,
+        "bounds": { "minTx": 0, "minTz": 0, "maxTx": 1, "maxTz": 1 },
+        "position": [1, 9.6, 1]
+      },
+      "request": { "revision": "b", "epoch": 2 },
+      "current": { "revision": "b", "epoch": 2 },
+      "previous": { "revision": "a", "epoch": 1 },
+      "observations": [
+        {
+          "revision": "b",
+          "epoch": 2,
+          "verified": [
+            "collision:0/0/0",
+            "support:0/0/0",
+            "exterior:0/0/0",
+            "materials:0/0/0",
+            "coarse",
+            "frame",
+            "clear:1/2"
+          ]
+        }
+      ],
+      "elapsedMs": 4,
+      "deadlineMs": 10,
+      "mode": "capture",
+      "sweep": [[1, 2]]
+    },
+    "expected": {
+      "status": "waiting",
+      "coverage": { "revision": "a", "epoch": 1 },
+      "travel": false,
+      "dependency": "settled"
+    }
+  },
+  {
+    "name": "same capture settled",
+    "input": {
+      "spawn": {
+        "tileBlocks": 64,
+        "bounds": { "minTx": 0, "minTz": 0, "maxTx": 1, "maxTz": 1 },
+        "position": [1, 9.6, 1]
+      },
+      "request": { "revision": "b", "epoch": 2 },
+      "current": { "revision": "b", "epoch": 2 },
+      "previous": { "revision": "a", "epoch": 1 },
+      "observations": [
+        {
+          "revision": "b",
+          "epoch": 2,
+          "verified": [
+            "collision:0/0/0",
+            "support:0/0/0",
+            "exterior:0/0/0",
+            "materials:0/0/0",
+            "coarse",
+            "frame",
+            "clear:1/2",
+            "settled"
+          ]
+        }
+      ],
+      "elapsedMs": 4,
+      "deadlineMs": 10,
+      "mode": "capture",
+      "sweep": [[1, 2]]
+    },
+    "expected": { "coverage": { "revision": "b", "epoch": 2 }, "travel": false, "status": "ready" }
+  },
+  {
+    "name": "seam retains old coverage until neighbour collision arrives",
+    "input": {
+      "spawn": {
+        "tileBlocks": 64,
+        "bounds": { "minTx": 0, "minTz": 0, "maxTx": 2, "maxTz": 1 },
+        "position": [64, 9.6, 1]
+      },
+      "request": { "revision": "b", "epoch": 2 },
+      "current": { "revision": "b", "epoch": 2 },
+      "previous": { "revision": "a", "epoch": 1 },
+      "observations": [
+        {
+          "revision": "b",
+          "epoch": 2,
+          "verified": [
+            "collision:0/0/0",
+            "support:0/0/0",
+            "exterior:0/0/0",
+            "materials:0/0/0",
+            "coarse",
+            "frame",
+            "clear:1/2",
+            "control",
+            "probe"
+          ]
+        }
+      ],
+      "elapsedMs": 4,
+      "deadlineMs": 10,
+      "mode": "interactive",
+      "sweep": [[1, 2]]
+    },
+    "expected": {
+      "status": "waiting",
+      "coverage": { "revision": "a", "epoch": 1 },
+      "travel": false,
+      "dependency": "collision:0/1/0"
+    }
+  }
+]
