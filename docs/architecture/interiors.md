@@ -42,12 +42,16 @@ in light intensity.
 
 In a regional world, `shell` says whether the room needs `interior.glb`. Validate
 required files and prop references before revealing the room. Keep the window backing
-on a failed or incomplete load and restore it before eviction. Use the index's shared
-load radius and hysteresis for approach and retreat. Through glass, switching between
-backing and room must preserve apparent brightness and exterior detail.
+on a failed or incomplete load and release any failed reservation. Blend between the
+backing and the room inside the load radius on both approach and retreat. Hysteresis
+keeps files resident beyond that radius. Clear panes transmit the view without adding
+diffuse room light. Masked solid furniture still receives room light.
 
 Start with a dark enclosure. Only transmitting, unblocked openings, enabled local
 sources and their bounce admit energy. This holds even when the shadow pool is full.
+When a surface falls outside the clear volume, use the adjoining opening and its
+blockers to determine whether light reaches a reveal or stair throat. Keep the room
+bounds intact. Switching a fixture off stops its emission and flame motion together.
 Preserve a black point, directional daylight, sky falloff toward corners, fixture
 detail and contact shadows. Bound adaptation as the eye moves between exterior and
 interior. Exposure and bloom cannot supply missing illumination.
