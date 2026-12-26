@@ -71,7 +71,8 @@ export function run(arg: { worldState: any }) {
     const stair = { ...window, kind: 'stair', treads: [], recesses: [], outward: [0,1,0], beyond: 'loft', rect: [-16,32,0,16,48,32] };
     const stairs = measure([stair], upper);
     const shadow = measure([{ ...stair, treads: [[-16,16,-16,16,20,32]] }], upper);
-    ok(shadow < stairs, 'tread occlusion ' + [shadow,stairs]);
+    const face = measure([{ ...stair, treads: [[-16,-16,-16,16,16,8]] }], upper, true);
+    ok(face > stairs && stairs > shadow && shadow > 0, 'tread lighting ' + [face,shadow,stairs]);
     const cut = measure([{ ...stair, blockers: [[0,32,0,16,48,32]], clearArea: 512 }], upper);
     ok(stairs > cut && cut > 0 && measure([], upper) === 0, 'stair light ' + [stairs,cut]);
     // The resident receiver stays lit even beyond the camera's point-light pool.

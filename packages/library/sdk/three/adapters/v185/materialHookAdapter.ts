@@ -379,10 +379,18 @@ function patchPointLightGuard(chunk: string): string {
       #ifdef ASHFOX_LAMP_ROOMS
         // Accumulate incident room light before the receiver's direct shadow lookup.
         if (ashfoxRoom != 0) {
-          if (!ashfoxInLampRoom(slot, ashfoxReceiver)) continue;
-          if ((ashfoxPane & (1u << slot)) != 0u) directLight.color *= ashfoxRoomReturn.w;
-          ashfoxLampMask |= 1u << slot;
+          bool localFlight = (ashfoxVisible & (1u << slot)) == 0u;
+          if (!localFlight && !ashfoxInLampRoom(slot, ashfoxReceiver)) continue;
+          if (!localFlight && (ashfoxPane & (1u << slot)) != 0u) directLight.color *= ashfoxRoomReturn.w;
+          int shade = 0;
+          if (localFlight) {
+            vec3 ray = mat3(uAshfoxLampFrame) * (delta * mat3(viewMatrix));
+            shade = ashfoxRoomShadow(ashfoxRoom, ashfoxReceiver, ray, true);
+            if (shade == ASHFOX_PARTITION) continue;
+          }
           ashfoxIndirect += ashfoxRoomBounce(directLight.color, dot(delta, delta), ashfoxRoomReturn.xy);
+          if (shade != 0) continue;
+          ashfoxLampMask |= 1u << slot;
         }
       #endif
       #pragma unroll_loop_start
@@ -403,7 +411,11 @@ function patchPointLightGuard(chunk: string): string {
     );
     return `for (int slot = 0; slot < NUM_POINT_LIGHTS; ++slot) {
       #ifdef ASHFOX_LAMP_ROOMS
-        if (ashfoxRoom != 0 && (ashfoxVisible & (1u << slot)) == 0u) continue;
+        if (ashfoxRoom != 0) {
+          uint slots = (ashfoxVisible | ashfoxPane) >> uint(slot);
+          if (slots == 0u) break;
+          if ((slots & 1u) == 0u) continue;
+        }
       #endif
       // Reject out-of-range lights before normalization, falloff and shadow sampling.
       vec3 delta = pointLights[slot].position - geometryPosition;

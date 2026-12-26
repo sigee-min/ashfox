@@ -32,6 +32,7 @@ interface Room {
   solids: THREE.Box3[];
   recesses: THREE.Box3[];
   treadStart: number;
+  slabBottom: number;
   offset: number;
   sky: number;
   surface: number;
@@ -96,6 +97,7 @@ const placeFlight = (
   upper: Room,
   moved: (b: Box16) => THREE.Box3,
 ) => {
+  upper.slabBottom = Math.min(upper.slabBottom, moved(op.rect).min.y);
   for (const tread of op.treads!) {
     const solid = moved(tread);
     lower.solids.push(solid);
@@ -133,6 +135,7 @@ const place = (
       solids: r.occluders.map(moved),
       recesses: [],
       treadStart: r.occluders.length,
+      slabBottom: box.min.y,
       portals: [],
       offset: 0,
       sky: 0,
@@ -183,6 +186,7 @@ const place = (
     // Rasterized edges can interpolate just past the adjoining wall. Allow
     // sub-texel error at seams without changing the measured surface or grid.
     room.box.expandByScalar(blockMeters / 16384);
+    room.slabBottom = Math.min(room.slabBottom, room.box.min.y);
   }
   return placed;
 };
@@ -220,27 +224,34 @@ const pack = (rooms: Room[], cell: number) => {
   for (const r of rooms) {
     const end = r.offset + 3 + 3 * r.portals.length;
     push(r.box.min, end);
-    push(r.box.max, end + groupSize(r) + 2 * r.solids.length);
+    // A negative end marks a flight header after the solids.
+    const last = end + groupSize(r) + 2 * r.solids.length;
+    push(r.box.max, groupSize(r) ? -last : last);
     values.push(r.surface, r.returnGain, 0, pane);
     for (const p of r.portals) {
       push(p.box.min, p.next?.offset ?? 0);
       push(p.box.max, p.next?.sky ?? p.transmission);
       push(p.normal, p.area);
     }
-    // Skip the entire flight on a miss. Its bounds never cast a shadow.
-    for (const [i, b] of [...r.solids, ...r.recesses].entries()) {
-      if (i === r.treadStart && groupSize(r)) {
-        const bounds = r.solids.slice(i).reduce((box, t) => box.union(t), new THREE.Box3());
-        push(bounds.min, 2 * (r.solids.length - i));
-        push(bounds.max, 0);
-      }
+    for (const b of r.solids) {
+      push(b.min, 0);
+      push(b.max, 0);
+    }
+    if (groupSize(r)) {
+      const bounds = r.solids
+        .slice(r.treadStart)
+        .reduce((box, t) => box.union(t), new THREE.Box3());
+      push(bounds.min, end + 2 * r.treadStart);
+      push(bounds.max, 0);
+    }
+    for (const b of r.recesses) {
       push(b.min, 0);
       push(b.max, 0);
     }
   }
   buckets.forEach((bucket, i) => {
     values[4 * i] = values.length / 4;
-    for (const r of bucket) values.push(r.offset, r.recesses.length, 0, 0);
+    for (const r of bucket) values.push(r.offset, r.recesses.length, r.slabBottom, 0);
     values[4 * i + 1] = values.length / 4;
   });
   let count = values.length / 4;
@@ -336,6 +347,9 @@ const pathsTo = (room: Room, { entry, light }: Sources[number]) => {
   if (saved && saved.local === local && saved.position.equals(position)) return saved.cells;
   const cells = new Uint8Array(room.masks.length / 4);
   paths.set(entry.key, { position: position.clone(), local, cells });
+  // A half-block sample can be inside the tread carrying the receiver.
+  // Reserve the fourth mask state for exact local rays on a carved flight.
+  if (local && room.treadStart < room.solids.length) return cells.fill(3);
   const size = box.getSize(new THREE.Vector3()).divide(grid);
   const pos = new THREE.Vector3(),
     delta = new THREE.Vector3();
@@ -364,8 +378,8 @@ const transfer = (room: Room, slot: Sources[number], i: number) => {
     bit = 1 << (i & 15);
   for (let j = i >> 4; j < data.length; j += 4) {
     const value = cells?.[j >> 2];
-    data[j] = (data[j]! & ~bit) | (value ? bit : 0);
-    data[j + 2] = (data[j + 2]! & ~bit) | (value === 2 ? bit : 0);
+    data[j] = (data[j]! & ~bit) | (value === 1 || value === 2 ? bit : 0);
+    data[j + 2] = (data[j + 2]! & ~bit) | (value && value >= 2 ? bit : 0);
   }
   return true;
 };

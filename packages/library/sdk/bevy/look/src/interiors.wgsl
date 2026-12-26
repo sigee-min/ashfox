@@ -40,6 +40,12 @@ fn room_at(position: vec3<f32>, normal: vec3<f32>) -> u32 {
 
 // Segment against opaque sixteenth-block runs, with the end points excluded.
 fn blocked(start: u32, end: u32, p: vec3<f32>, ray: vec3<f32>) -> bool {
+    return room_shadow(start,end,p,ray) != 0u;
+}
+
+const PARTITION: u32 = 2u;
+fn room_shadow(start: u32, end: u32, p: vec3<f32>, ray: vec3<f32>) -> u32 {
+    var shadow = PARTITION;
     let inv = 1.0 / select(ray, vec3(0.000001), abs(ray) < vec3(0.000001));
     for (var j = start; j < end; j += 2u) {
         let box_min = record_at(j);
@@ -48,12 +54,13 @@ fn blocked(start: u32, end: u32, p: vec3<f32>, ray: vec3<f32>) -> bool {
         let lo = min(a,b);
         let hi = max(a,b);
         if max(max(lo.x,lo.y),max(lo.z,0.001)) < min(min(hi.x,hi.y),min(hi.z,0.999)) {
-            if box_min.w == 0.0 { return true; }
+            if box_min.w == 0.0 { return shadow; }
+            shadow = 1u;
         } else {
             j += u32(box_min.w);
         }
     }
-    return false;
+    return 0u;
 }
 
 // Accept the room-facing surfaces of leaves, frames and treads, or a
@@ -119,7 +126,7 @@ fn room_light(i: u32, surface: PbrInput, emission: vec3<f32>) -> vec4<f32> {
     brdf.F0_dielectric = calculate_F0_dielectric(m.reflectance);
     brdf.F0_metallic = m.base_color.rgb;
     brdf.F_ab = lighting::F_AB(m.perceptual_roughness,nv);
-    var incident = record_at(i+3u).xyz*bounce.xyz;
+    var incident = record_at(i+3u).xyz;
     var direct = vec3(0.0);
     var sunlit = 0.0;
     var j = u32(hi.w);
@@ -168,15 +175,18 @@ fn room_light(i: u32, surface: PbrInput, emission: vec3<f32>) -> vec4<f32> {
         let power = record_at(k+1u);
         let ray = lamp.xyz-p;
         let d2 = dot(ray,ray);
-        if d2 >= lamp.w*lamp.w || blocked(i+4u,u32(hi.w),p,ray) {continue;}
+        if d2 >= lamp.w*lamp.w {continue;}
+        let shade = room_shadow(i+4u,u32(hi.w),p,ray);
+        if shade == PARTITION {continue;}
         let phase = globals.time*7.0 + lamp.x + lamp.z*3.0;
         let intensity = power.xyz*(1.0-power.w*(0.5+0.25*(sin(phase)+sin(phase*2.3))));
         let falloff = lighting::getDistanceAttenuation(max(d2,0.04),1.0/(lamp.w*lamp.w));
+        // Isotropic flux is 4πI. Lambertian reflection divides by π once.
+        incident += intensity*bounce.xyz*(falloff*d2*4.0/(walls+12.56637*d2));
+        if shade != 0u {continue;}
         var angles = lighting::derive_lighting_input(n,surface.V,normalize(ray));
         let f = brdf.diffuse_color*lighting::Fd_Burley(&brdf,&angles)+lighting::specular(&brdf,&angles,rough,1.0);
         direct += f*intensity*(falloff*angles.NdotL);
-        // Reflected flux also falls with distance, even inside a single room.
-        incident += intensity*bounce.xyz*(falloff*d2*4.0/(3.141593*(walls+12.56637*d2)));
     }
     let reflected = (direct + incident*brdf.diffuse_color)*view.exposure;
     return vec4(reflected*surface.diffuse_occlusion+emission,m.base_color.a);

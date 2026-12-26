@@ -388,8 +388,9 @@ impl Receiver {
         let albedo = Vec3::from_array(plan.environment.ground_bounce_linear) * gain;
         rows[self.start].w = rows.len() as f32;
         rows[self.start + 1].w = self.portals as f32;
-        rows[self.start + 2] = albedo.extend(first as f32);
-        rows[self.start + 3] = indirect.extend(illuminance);
+        // The first pass is direct. Only subsequent room returns light a shadow.
+        rows[self.start + 2] = Vec3::splat(gain - 1.).extend(first as f32);
+        rows[self.start + 3] = (indirect * albedo).extend(illuminance);
     }
 }
 
