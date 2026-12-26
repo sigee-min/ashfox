@@ -30,6 +30,8 @@ interface Furnishing {
   readonly objects: readonly PlacedObject[];
   /** The file of each prop that was set, by its id. */
   readonly kit: ReadonlyMap<string, string>;
+  /** Why a spaced thing is missing where it was due. */
+  readonly blocked: readonly string[];
 }
 
 interface FurnishContext {
@@ -61,6 +63,8 @@ interface Setter {
   readonly walls: Walls;
   /** Items set so far, which an even order counts on. */
   set: number;
+  /** Where a thing was due by its spacing and found no place. */
+  readonly missed: string[];
 }
 
 const BESIDE = RESERVED.side | RESERVED.hedge;
@@ -286,6 +290,11 @@ const hung = (
   return [];
 };
 
+const miss = ({ job, missed }: Setter, line: Line, due: number): void => {
+  const at = job.rule.spacing && line.stations[due]?.[0];
+  if (at) missed.push(`${at.x},${at.z}`);
+};
+
 /** Hangs at the first slot of a station whose face takes a thing. */
 const hangAt = (setter: Setter, station: readonly Slot[], onHouse: boolean): boolean => {
   for (const slot of station) {
@@ -304,8 +313,10 @@ const hangAt = (setter: Setter, station: readonly Slot[], onHouse: boolean): boo
 /** Hangs a rule of a wall at the picked stations of a line. */
 const hangLine = (setter: Setter, line: Line, numbers: readonly number[]): void => {
   const onHouse = line.at === 'wall_foot';
-  for (const due of numbers)
-    around(setter.job.rule, due).some((at) => hangAt(setter, line.stations[at] ?? [], onHouse));
+  for (const due of numbers) {
+    const hangs = (at: number) => hangAt(setter, line.stations[at] ?? [], onHouse);
+    if (!around(setter.job.rule, due).some(hangs)) miss(setter, line, due);
+  }
 };
 
 /** Sets the rule at the stations of a line; a run ends in a post at both ends when it has one. */
@@ -315,6 +326,7 @@ const setLine = (setter: Setter, line: Line, numbers: readonly number[]): void =
       const slot = line.stations[at]?.find((s) => fitted(setter, itemAt(setter, s), s) !== null);
       if (slot) return [slot];
     }
+    miss(setter, line, due);
     return [];
   });
   const { post } = setter.job.rule;
@@ -396,12 +408,20 @@ export const furnishZone = (context: FurnishContext): Furnishing => {
   };
   const objects: PlacedObject[] = [];
   const kit = new Map<string, string>();
+  const blocked: string[] = [];
   for (const job of jobs) {
     const salt = blockSalt(job.rule.name, input.intent.seed);
     const own = new Set<string>();
-    const setter: Setter = { context, job, salt, prop, own, objects, kit, walls, set: 0 };
+    const missed: string[] = [];
+    const setter: Setter = { context, job, salt, prop, own, objects, kit, walls, set: 0, missed };
     const set = job.rule.attach === 'wall' ? hangLine : setLine;
     for (const { line, numbers } of turns(setter, wetness)) set(setter, line, numbers);
+    if (missed.length > 0)
+      blocked.push(
+        `Edge "${job.rule.name}" leaves ${missed.length} of its spaced places empty, the first at ` +
+          `${missed[0]}: no spot within the spacing has the ground or face it needs, clear of ` +
+          'walks, doors and other things.',
+      );
   }
-  return { objects, kit };
+  return { objects, kit, blocked };
 };

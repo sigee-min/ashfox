@@ -306,6 +306,7 @@ export const planZone = (
     warnings: [
       ...extensionNotes(places, lots.frontage).map((message) => ['place.front_extended', message]),
       ...centres.blocked.map((message) => ['square.centre_blocked', message]),
+      ...furnished.blocked.map((message) => ['edge.station_blocked', message]),
     ].map(([code, message]) => ({
       severity: 'warning' as const,
       code: code!,

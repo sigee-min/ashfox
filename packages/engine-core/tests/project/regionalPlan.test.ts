@@ -134,6 +134,7 @@ const run = async (): Promise<void> => {
   const fills = wharfs.flatMap((tile) => tile.objects);
   const [hangs, mounted, draped] = ['course', 'mounted', 'draped'].map((rule) => of(rule, fills));
   assert.ok(hangs!.length > 0 && mounted!.length > 0 && draped!.length === 0, 'the walls');
+  assert.match(shore.plan.warnings.map((w) => w.message).join(), /"draped" leaves \d+ of its/);
   for (const { id, origin, facing } of hangs!) {
     const [x, z] = [origin.x + facing.dx, origin.z + facing.dz];
     const over = laid.find((cell) => cell.x === x && cell.z === z);

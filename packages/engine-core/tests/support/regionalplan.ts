@@ -63,7 +63,7 @@ const STREETS = `
     from = top; reach = (1b, 2b); clear = 0b; item stone { use = stone; weight = 1; } }
   export edge mounted { at = [wall_foot]; side = both; density = 1; order = even; attach = wall;
     from = foot; reach = (1b, 1b); clear = 1b; item stone { use = stone; weight = 1; } }
-  export edge draped { at = [wall_foot]; side = both; density = 1; order = even; attach = wall;
+  export edge draped { at = [wall_foot]; side = both; spacing = (1b, 1b); order = even; attach = wall;
     from = top; reach = (2b, 2b); clear = 1b; item stone { use = stone; weight = 1; } }
   export street dressed { width = 3b; bend = 5b; grade = 0.5; headroom = 3b; setback = (0b, 4b);
     shore_limit = 1b; shore_wish = 4b; turn_cost = 4b; span = 24b; junction = paving;
@@ -125,11 +125,8 @@ put(
 );
 const packs = [load('a/kit.ashfox'), load('a/more.ashfox')];
 const modules = packs.map((pack) => pack.module);
-const sizes: Record<string, number[]> = {
-  spare: [3, 2, 3, -1],
-  pier: [3, 3, 8, -2],
-  stone: [1, 1, 1],
-};
+const sizes: Record<string, number[]> = { spare: [3, 2, 3, -1], pier: [3, 3, 8, -2] };
+sizes.stone = [1, 1, 1];
 const grid = ([w = 1, h = 2, d = 1, originY = 0]: number[]) =>
   ({ size: [w, h, d], originY, voxels: new Uint16Array(w * h * d).fill(1), states: [] }) as never;
 // A trunk of one block under a top of five: it stands on one cell and its crown reaches two more,
