@@ -1,0 +1,7 @@
+ashfox 1
+sprite heart_32 {
+  import "std/sprite/ui/icons" as a;
+  profile = icon;
+  canvas = (32px, 32px);
+  part artwork { use = a.heart_32; }
+}

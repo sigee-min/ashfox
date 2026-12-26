@@ -1,0 +1,25 @@
+ashfox 1
+sprite critical {
+  import "std/sprite/ui/hit_indicator" as a;
+  profile = crosshair;
+  canvas = a.layout.canvas;
+  part artwork { use = a.critical; }
+
+  frame show {}
+  frame tight {
+    override { target = "artwork.tick_0"; move = (-1px, -1px); }
+    override { target = "artwork.tick_1"; move = (1px, -1px); }
+    override { target = "artwork.tick_2"; move = (1px, 1px); }
+    override { target = "artwork.tick_3"; move = (-1px, 1px); }
+    override { target = "artwork.spark_0"; hide = true; }
+    override { target = "artwork.spark_1"; hide = true; }
+    override { target = "artwork.spark_2"; hide = true; }
+    override { target = "artwork.spark_3"; hide = true; }
+  }
+  frame clear { override { target = "artwork"; hide = true; } }
+  clip impact {
+    ticks_per_second = 24; loop = once;
+    steps = [(show, 2), (tight, 2), (clear, 1)];
+    bind { state = idle; }
+  }
+}

@@ -108,8 +108,12 @@ const copySources = (root: string) => {
     rect body { at = (3px,4px); size = (8px,6px); material = ink; tone = 2; }
     frame rest {}
     frame lift { override { target = "body"; move = (0px,-1px); } }
-    clip pulse { ticks_per_second = 12; loop = loop;
+    clip entry { ticks_per_second = 12; loop = once; steps = [(lift,2),(rest,1)]; events = [(0,start)]; }
+    clip pulse { ticks_per_second = 12; loop = loop; bind { state = hover; enter = entry; }
       steps = [(rest,2),(lift,3),(rest,1)]; events = [(0,a),(2,b),(2,c),(5,d)]; }
+    clip home { ticks_per_second = 12; loop = once; steps = [(rest,2),(lift,1)]; bind { state = idle; } }
+    clip pick { ticks_per_second = 12; loop = once; steps = [(rest,2),(lift,1)]; bind { state = selected; } }
+    clip lock { ticks_per_second = 12; loop = once; steps = [(rest,2),(lift,1)]; bind { state = disabled; } }
   }`,
   );
   return [

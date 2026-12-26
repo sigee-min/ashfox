@@ -187,10 +187,7 @@ module meters {
       at = (6px, 29px); size = (20px, 1px);
       material = p.gold; tone = 4; outline = off;
     }
-    polygon pointer {
-      points = [(13px, 30px), (16px, 27px), (19px, 30px), (16px, 33px)];
-      material = p.gold; tone = 5; outline = off;
-    }
+    part pointer { use = p.diamond_pointer; at = (13px, 27px); }
   }
 
   // For k columns move timer.fill by (k - 24, 0). Hide the timer when ready.
@@ -203,12 +200,42 @@ module meters {
       material = p.ink; tone = 0; outline = off;
     }
     rect fill {
-      at = (4px, 26px); size = (24px, 2px);
-      material = p.teal; tone = 4; outline = off; clip_to = track; shadow = 3;
+      at = (4px, 27px); size = (24px, 1px);
+      material = p.teal; tone = 4; outline = off; clip_to = track;
     }
   }
 
-  // Move focus and timer independently by whole slot strides.
+  // Place at the live fill edge. Clip the sweep to the track.
+  export resource leading_edge : part {
+    rect light {
+      at = (0px, 0px); size = (1px, 4px);
+      material = p.gold; tone = 4; outline = off;
+    }
+    part glint { use = p.edge_glint; }
+  }
+
+  // Travel in 36ths of the interrupted loss, read at the trailing edge.
+  export resource loss : part {
+    anchor edge { at = (36px, 0px); }
+    rect trail {
+      at = (0px, 0px); size = (36px, 4px);
+      material = p.crimson; tone = 1; outline = off;
+    }
+  }
+
+  // One pixel of warning outside the well leaves the value untouched.
+  export resource warning : part {
+    rect edge {
+      at = (6px, 2px); size = (116px, 1px);
+      material = p.crimson; tone = 2; outline = off;
+    }
+    rect lit {
+      at = (6px, 2px); size = (116px, 1px);
+      material = p.crimson; tone = 3; outline = off;
+    }
+  }
+
+  // Paint the shared rail once, then place active slots by stride.
 
   export resource hotbar : part {
     anchor first_key { at = (16px, 40px); }
@@ -216,7 +243,5 @@ module meters {
       use = socket;
       repeat { count = 8; step = (32px, 0px); }
     }
-    part focus { use = selection; at = (0px, 0px); }
-    part timer { use = recharge; at = (64px, 0px); }
   }
 }

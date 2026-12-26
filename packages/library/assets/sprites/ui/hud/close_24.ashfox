@@ -1,0 +1,7 @@
+ashfox 1
+sprite close_24 {
+  import "std/sprite/ui/icons/actions" as a;
+  profile = icon;
+  canvas = (24px, 24px);
+  part artwork { use = a.close_24; }
+}

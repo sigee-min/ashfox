@@ -1,0 +1,20 @@
+ashfox 1
+sprite question_16 {
+  import "std/sprite/ui/icons/quests" as a;
+  profile = icon;
+  canvas = (16px, 18px);
+  part artwork { use = a.question_16; at = (0px, 2px); }
+
+  frame rest {}
+  frame lift { override { target = "artwork"; move = (0px, -1px); } }
+  frame peak { override { target = "artwork"; move = (0px, -2px); } }
+  clip bounce {
+    ticks_per_second = 24; loop = once;
+    steps = [(lift, 1), (peak, 2), (lift, 1)];
+  }
+  clip hold {
+    ticks_per_second = 24; loop = once;
+    steps = [(rest, 1)];
+    bind { state = idle; enter = bounce; }
+  }
+}

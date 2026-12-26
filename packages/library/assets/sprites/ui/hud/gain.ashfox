@@ -1,0 +1,22 @@
+ashfox 1
+sprite gain {
+  import "std/sprite/ui/meters" as kit;
+  import "std/sprite/ui/panel" as p;
+  profile = hud_bar;
+  canvas = (5px, 4px);
+  part art { use = kit.leading_edge; }
+
+  frame rise {}
+  frame lead { override { target = "art"; move = (2px, 0px); } }
+  frame dim {
+    override { target = "art"; move = (3px, 0px); }
+    override { target = "art.light"; material = p.stone; }
+    override { target = "art.glint"; hide = true; }
+  }
+  frame clear { override { target = "art"; hide = true; } }
+  clip shine {
+    ticks_per_second = 24; loop = once;
+    steps = [(rise, 1), (lead, 1), (dim, 1), (clear, 1)];
+    bind { state = gain; }
+  }
+}

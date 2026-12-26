@@ -20,7 +20,8 @@ use std::collections::{BTreeMap, BTreeSet};
 #[path = "sprite_control.rs"]
 mod control;
 pub use control::{
-    Binding, SpriteAction, SpriteControl, SpriteEdge, SpriteInput, SpriteResponse, SpriteState,
+    Binding, SpriteAction, SpriteControl, SpriteEdge, SpriteGauge, SpriteInput, SpriteResponse,
+    SpriteState,
 };
 #[path = "sprite_layout.rs"]
 mod layout;
@@ -262,7 +263,7 @@ impl SpriteAtlas {
     /// Decode verified bytes once for an in-memory pack.
     #[cfg(feature = "client")]
     pub fn decode_image(&self) -> Result<Image> {
-        Image::from_buffer(
+        let mut image = Image::from_buffer(
             &self.png,
             ImageType::Extension("png"),
             CompressedImageFormats::NONE,
@@ -270,7 +271,22 @@ impl SpriteAtlas {
             ImageSampler::nearest(),
             RenderAssetUsages::default(),
         )
-        .map_err(|e| invalid(e.to_string()))
+        .map_err(|e| invalid(e.to_string()))?;
+        // Native sprites blend in linear light. Decode the light transmitted
+        // through black, keeping the straight RGB and the shared PNG intact.
+        if image.texture_descriptor.format.is_srgb()
+            && let Some(bytes) = &mut image.data
+            && bytes.len() == (self.width * self.height * 4) as usize
+        {
+            let coverage: [u8; 256] = std::array::from_fn(|a| {
+                let transmission = bevy::color::Srgba::gamma_function((255 - a) as f32 / 255.);
+                ((1. - transmission) * 255.).round() as u8
+            });
+            for pixel in bytes.chunks_exact_mut(4) {
+                pixel[3] = coverage[pixel[3] as usize];
+            }
+        }
+        Ok(image)
     }
     /// Spawn this pair at the pivot. A blank hold has no sprite.
     #[cfg(feature = "client")]

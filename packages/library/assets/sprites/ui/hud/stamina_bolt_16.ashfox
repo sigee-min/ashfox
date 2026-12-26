@@ -1,0 +1,7 @@
+ashfox 1
+sprite stamina_bolt_16 {
+  import "std/sprite/ui/icons" as a;
+  profile = icon;
+  canvas = (16px, 16px);
+  part artwork { use = a.stamina_bolt_16; }
+}

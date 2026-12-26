@@ -1,0 +1,25 @@
+ashfox 1
+sprite crosshair {
+  import "std/sprite/ui/hit_indicator" as a;
+  profile = crosshair;
+  canvas = a.layout.canvas;
+  part artwork { use = a.crosshair; }
+
+  frame rest {}
+  frame kick {
+    override { target = "artwork.tick_0"; move = (2px, 0px); }
+    override { target = "artwork.tick_1"; move = (0px, 2px); }
+    override { target = "artwork.tick_2"; move = (-2px, 0px); }
+    override { target = "artwork.tick_3"; move = (0px, -2px); }
+  }
+  clip aim {
+    ticks_per_second = 24; loop = once;
+    steps = [(rest, 1)];
+    bind { state = idle; }
+  }
+  clip fire {
+    ticks_per_second = 24; loop = once;
+    steps = [(kick, 2), (rest, 1)];
+    bind { state = pressed; }
+  }
+}

@@ -1,0 +1,25 @@
+ashfox 1
+sprite keycap {
+  import "std/sprite/ui/type" as ui;
+  import "std/sprite/ui/panel" as panel;
+  profile = ui_9slice;
+  slice = ui.key.slice;
+  canvas = ui.key.canvas;
+  layout { minimum = ui.key.minimum; content = ui.key.content; }
+  part key { use = ui.keycap; }
+  frame up {}
+  frame down {
+    override { target = "key"; move = (0px, 1px); }
+    override { target = "key.rim"; material = panel.ink; }
+  }
+  clip normal {
+    ticks_per_second = 30; loop = once;
+    steps = [(up, 1)];
+    bind { state = idle; }
+  }
+  clip press {
+    ticks_per_second = 30; loop = once;
+    steps = [(down, 1)];
+    bind { state = pressed; }
+  }
+}

@@ -130,8 +130,7 @@ module choices {
         at = (1px, 17px); size = (46px, 1px); material = panel.gold; tone = 4; outline = off;
       }
       part pointer {
-        mask = pointer; at = (22px, 15px); material = panel.gold; tone = 4; outline = off;
-        intent = glyph;
+        use = panel.diamond_pointer; at = (22px, 15px);
       }
     }
     part disabled {

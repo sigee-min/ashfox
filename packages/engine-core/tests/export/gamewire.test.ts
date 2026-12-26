@@ -199,10 +199,30 @@ const checkManifestCase = async ({
       assert.deepEqual([...batch.seek(0, 2).events], []);
       batch.dispose();
       const screen = atlas.createScreen(1);
-      const panel = screen.put(0, start.frame, { x: 3, y: 5, w: 37, h: 21, scale: 2 });
+      const panel = screen.put(0, 'ui.panel', { x: 3, y: 5, w: 37, h: 21, scale: 2 });
       assert.deepEqual(panel.content, { x: 10, y: 14, w: 66, h: 34 });
       assert.equal(panel.hit(79, 51), true);
       assert.equal(panel.hit(80, 51), false);
+      const hot = { hover: true, selected: true };
+      const lift = 'ui.panel#lift';
+      panel.onMarker = () => assert.fail('unexpected marker');
+      panel.input(hot);
+      assert.equal(panel.frame('hover'), start.frame);
+      assert.equal(panel.frame('selected'), lift);
+      panel.input({ enabled: false });
+      panel.input(hot);
+      assert.equal(panel.frame('hover'), start.frame);
+      panel.input({});
+      delete panel.onMarker;
+      panel.input(hot);
+      assert.equal(panel.frame('hover'), lift);
+      panel.input({ ...hot, reducedMotion: true });
+      screen.advance(0.2);
+      assert.equal(panel.frame('hover'), start.frame);
+      assert.equal(panel.frame('selected'), lift);
+      panel.input(hot);
+      screen.advance(0.2);
+      assert.equal(panel.frame('hover'), lift);
       const touch = { inside: true };
       assert.equal(panel.input(touch, 'press').captured, true);
       assert.equal(panel.input(touch, 'release').action, 'activate');
@@ -210,6 +230,7 @@ const checkManifestCase = async ({
       for (const edge of ['cancel', undefined] as const) {
         panel.input(touch, 'press');
         assert.equal(panel.input({ enabled: !!edge }, edge).action, 'cancel');
+        assert.equal(panel.frame(edge ? 'idle' : 'disabled'), lift);
       }
       panel.place({ x: 0, y: 0, w: 23, h: 31, clip: { x: 1, y: 2, w: 5, h: 6 } });
       assert.equal(panel.hit(6, 2), false);
@@ -218,7 +239,42 @@ const checkManifestCase = async ({
       panel.hide();
       assert.equal(panel.hit(5, 2), false);
       panel.place({ x: 0, y: 0, w: 23, h: 31 });
+      panel.input({ enabled: false });
+      assert.equal(panel.frame('disabled'), lift);
       assert.equal(panel.input(touch, 'release').action, undefined);
+      Object.assign(atlas.doc.sprites[start.frame]!.sockets, {
+        'bar:start': { x: 0, y: 1 },
+        'bar:end': { x: 5, y: 1 },
+        'bar:edge': { x: 6, y: 1 },
+      });
+      Object.assign(atlas.doc.sprites[lift]!.sockets, { 'bar:edge': { x: 3, y: 1 } });
+      for (const state of ['value', 'trail', 'loss', 'gain'])
+        Object.assign(atlas.doc.clips, {
+          [state]: {
+            ...atlas.doc.clips['ui.panel#home'],
+            bind: { state },
+            frames: [
+              { frame: start.frame, duration: 1 },
+              { frame: lift, duration: 2 },
+            ],
+          },
+        });
+      const { width: w, height: h } = atlas.doc.sprites[start.frame]!;
+      const gauge = screen.gauge(0, 'ui.panel', { x: 0, y: 0, w, h });
+      for (const [value, max, live, trail] of [
+        [104, 116, 5, 5],
+        [66, 116, 3, 4],
+        [21, 116, 1, 3],
+        [49, 116, 3, 3],
+        [19, 116, 1, 2],
+        [88, 116, 5, 5],
+        [88, 88, 6, 6],
+        [0, 88, 0, 0],
+      ] as const) {
+        gauge.update(value, max, false, value === 0);
+        screen.advance(0.125);
+        assert.deepEqual([gauge.live, gauge.trail], [live, trail]);
+      }
       screen.dispose();
       assert.equal(panel.hit(5, 2), false);
     } else assert.equal((await runtime.loadSprite('ui.panel')).id, 'ui.panel', `three: ${label}`);

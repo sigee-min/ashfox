@@ -1,0 +1,32 @@
+ashfox 1
+sprite digit_3 {
+  import "std/sprite/ui/damage_font" as a;
+  import "std/sprite/ui/panel" as p;
+  profile = icon;
+  canvas = (10px, 18px);
+  part artwork { use = a.digit_3; at = (0px, 4px); }
+
+  frame start { override { target = "artwork.ink"; material = p.steel; } }
+  frame up {
+    from = start;
+    override { target = "artwork"; move = (0px, -2px); }
+  }
+  frame high {
+    from = start;
+    override { target = "artwork"; move = (0px, -4px); }
+  }
+  frame gold {}
+  frame gold_up { override { target = "artwork"; move = (0px, -2px); } }
+  frame gold_high { override { target = "artwork"; move = (0px, -4px); } }
+  frame clear { override { target = "artwork"; hide = true; } }
+  clip rise {
+    ticks_per_second = 24; loop = once;
+    steps = [(start, 2), (up, 3), (high, 7), (clear, 1)];
+    bind { state = idle; }
+  }
+  clip critical {
+    ticks_per_second = 24; loop = once;
+    steps = [(gold, 2), (gold_up, 3), (gold_high, 7), (clear, 1)];
+    bind { state = selected; }
+  }
+}

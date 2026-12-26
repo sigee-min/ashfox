@@ -1,0 +1,7 @@
+ashfox 1
+sprite sword_16 {
+  import "std/sprite/item/weapon" as a;
+  profile = icon;
+  canvas = (16px, 16px);
+  part artwork { use = a.sword_16; }
+}

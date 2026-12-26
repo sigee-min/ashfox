@@ -136,7 +136,7 @@ const main = async () => {
   const bindings = spriteBindings(atlas, 'item.pouch');
   for (const value of [0, 0.5, 1]) {
     const [base, meter, mark] = bindings(resolveSpriteInput({ ...input, value }, false));
-    assert.equal(base.enter, value === 0 ? hover.bind.enter : undefined);
+    assert.equal(base.enter, undefined);
     assert.equal(base.start, value === 0);
     assert.equal(meter.seek, 2 * value);
     assert.equal(mark.clip, 'item.pouch#mark');

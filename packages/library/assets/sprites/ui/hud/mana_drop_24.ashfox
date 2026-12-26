@@ -1,0 +1,7 @@
+ashfox 1
+sprite mana_drop_24 {
+  import "std/sprite/ui/icons" as a;
+  profile = icon;
+  canvas = (24px, 24px);
+  part artwork { use = a.mana_drop_24; }
+}

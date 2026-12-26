@@ -1,0 +1,162 @@
+ashfox 1
+sprite slot {
+  import "std/sprite/ui/slots" as ui;
+  import "std/sprite/ui/panel" as panel;
+  profile = icon;
+  canvas = ui.layout.canvas;
+  hit = ui.layout.hit;
+  part surface { use = ui.slot; }
+  part ray { use = panel.draw_line; at = (12px, 34px); }
+  part glint { use = panel.edge_glint; at = (16px, 34px); }
+  part pointer { use = panel.diamond_pointer; at = (3px, 15px); }
+  part focus {
+    part nw { use = panel.bracket; at = (0px, 0px); turn = 0; }
+    part ne { use = panel.bracket; at = (35px, 0px); turn = 1; }
+    part se { use = panel.bracket; at = (35px, 35px); turn = 2; }
+    part sw { use = panel.bracket; at = (0px, 35px); turn = 3; }
+  }
+
+  frame rest {
+    override { target = "focus"; hide = true; }
+    override { target = "ray"; hide = true; }
+    override { target = "glint"; hide = true; }
+    override { target = "pointer"; hide = true; }
+  }
+  frame blank {
+    from = rest;
+    override { target = "surface"; hide = true; }
+  }
+  frame seed {
+    from = rest;
+    override { target = "pointer"; hide = false; }
+    override { target = "pointer.stone"; move = (-2px, 0px); }
+    override { target = "ray"; hide = false; }
+    override { target = "ray.start"; hide = true; }
+    override { target = "ray.end"; hide = true; }
+  }
+  frame spread {
+    from = rest;
+    override { target = "pointer"; hide = false; }
+    override { target = "pointer.stone"; move = (-1px, 0px); }
+    override { target = "ray"; hide = false; }
+  }
+  frame warm {
+    from = rest;
+    override { target = "pointer"; hide = false; }
+    override { target = "surface.selection"; hide = false; }
+    override { target = "surface.selection.face"; hide = true; }
+    override { target = "surface.selection.frame"; hide = true; }
+    override { target = "surface.selection.pointer"; hide = true; }
+  }
+  frame dim {
+    from = rest;
+    override { target = "ray"; hide = false; }
+    override { target = "ray.middle"; material = panel.stone; }
+    override { target = "ray.start"; material = panel.stone; }
+    override { target = "ray.end"; material = panel.stone; }
+  }
+  frame down {
+    from = dim;
+    override { target = "surface"; move = (0px, 1px); }
+    override { target = "surface.body.face"; material = panel.shade; }
+  }
+  frame chosen {
+    from = rest;
+    override { target = "surface.selection"; hide = false; }
+    override { target = "surface.body"; hide = true; }
+  }
+  frame picking {
+    from = chosen;
+    override { target = "surface.selection.frame"; material = panel.stone; }
+    override { target = "surface.selection.face"; material = panel.shade; }
+    override { target = "surface.selection.pointer.stone"; material = panel.steel; }
+  }
+  frame equipped {
+    from = rest;
+    override { target = "surface.check"; hide = false; }
+    override { target = "surface.body"; hide = true; }
+  }
+  frame locked {
+    from = rest;
+    override { target = "surface.locked"; hide = false; }
+  }
+  frame outer {
+    from = blank;
+    override { target = "focus"; hide = false; }
+  }
+  frame near {
+    from = outer;
+    override { target = "focus.nw"; move = (1px, 1px); }
+    override { target = "focus.ne"; move = (-1px, 1px); }
+    override { target = "focus.sw"; move = (1px, -1px); }
+    override { target = "focus.se"; move = (-1px, -1px); }
+  }
+  frame focused {
+    from = outer;
+    override { target = "focus.nw"; move = (2px, 2px); }
+    override { target = "focus.ne"; move = (-2px, 2px); }
+    override { target = "focus.sw"; move = (2px, -2px); }
+    override { target = "focus.se"; move = (-2px, -2px); }
+  }
+  frame spark {
+    from = blank;
+    override { target = "glint"; hide = false; }
+  }
+  frame shine {
+    from = spark;
+    override { target = "glint"; move = (1px, 0px); }
+  }
+  frame spark_end {
+    from = spark;
+    override { target = "glint"; move = (2px, 0px); }
+  }
+
+  clip idle {
+    ticks_per_second = 30; loop = once;
+    steps = [(rest, 1)];
+    bind { state = idle; enter = hover_out; }
+  }
+  clip hover_in {
+    ticks_per_second = 24; loop = once;
+    steps = [(seed, 1), (spread, 1), (warm, 1)];
+  }
+  clip hover {
+    ticks_per_second = 30; loop = once;
+    steps = [(warm, 1)];
+    bind { state = hover; enter = hover_in; }
+  }
+  clip hover_out {
+    ticks_per_second = 20; loop = once;
+    steps = [(dim, 1), (rest, 1)];
+  }
+  clip press {
+    ticks_per_second = 30; loop = once;
+    steps = [(down, 1)];
+    bind { state = pressed; }
+  }
+  clip focus {
+    ticks_per_second = 20; loop = once;
+    steps = [(outer, 1), (near, 1), (focused, 1)];
+    bind { state = focused; }
+  }
+  clip select {
+    ticks_per_second = 20; loop = once;
+    steps = [(picking, 1), (chosen, 1)];
+    bind { state = selected; }
+  }
+  clip release {
+    ticks_per_second = 30; loop = once;
+    steps = [(spark, 1), (shine, 1), (spark_end, 1), (blank, 1)];
+    bind { state = activate; }
+  }
+  clip equip {
+    ticks_per_second = 30; loop = once;
+    steps = [(equipped, 1)];
+    bind { state = checked; }
+  }
+  clip lock {
+    ticks_per_second = 30; loop = once;
+    steps = [(locked, 1)];
+    bind { state = disabled; }
+  }
+}

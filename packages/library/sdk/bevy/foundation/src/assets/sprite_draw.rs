@@ -179,3 +179,46 @@ impl SpriteLayout<'_> {
         .with_inserted_indices(Indices::U32(indices))
     }
 }
+
+impl SpriteView {
+    /// Draw at native logical size. Reserve five successive layers, starting at this view.
+    pub fn draw_gauge(
+        self,
+        atlas: &SpriteAtlas,
+        gauge: &super::SpriteGauge,
+    ) -> Result<Vec<SpriteDraw>> {
+        use super::SpriteState::{Gain, Trail, Value};
+        let mut draws = Vec::with_capacity(5);
+        let rail = &gauge.rail;
+        for (index, (state, id)) in gauge.layers().enumerate() {
+            let mut view = self;
+            view.layer = self
+                .layer
+                .checked_add(index as i16)
+                .ok_or_else(|| invalid("gauge layer overflow"))?;
+            if matches!(state, Trail | Value | Gain) {
+                let width = match state {
+                    Trail => gauge.trail(),
+                    Value => gauge.live(),
+                    _ => rail.w,
+                };
+                let scale = self.scale as i32;
+                let min = self.origin + IVec2::new(rail.x as i32, rail.y as i32) * scale;
+                let clip = IRect {
+                    min,
+                    max: min + IVec2::new(width as i32, rail.h as i32) * scale,
+                };
+                view.clip = Some(self.clip.map_or(clip, |r| r.intersect(clip)));
+                if state == Gain {
+                    let frame = &atlas.sprites[id];
+                    view.origin = min + IVec2::X * gauge.live() as i32 * scale;
+                    view.size = UVec2::new(frame.width, frame.height);
+                }
+            }
+            if let Some(draw) = view.draw(atlas, id)? {
+                draws.push(draw);
+            }
+        }
+        Ok(draws)
+    }
+}

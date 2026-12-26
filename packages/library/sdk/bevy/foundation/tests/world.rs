@@ -424,7 +424,6 @@ fn sprite_atlas() {
     doc["sprites"]["a"]["trim"] = json!({"x":4,"y":1,"w":1,"h":1});
     doc["sprites"]["a"]["packed"] = json!({"x":0,"y":0,"w":1,"h":1});
     doc["clips"]["c"]["events"] = json!([{"name":"a","offset":0},{"name":"b","offset":1}]);
-    doc["clips"]["c"]["bind"] = json!({"state":"hover"});
     #[cfg(feature = "client")]
     {
         use ashfox_bevy_foundation::assets::game::sprite::{SpriteDraw, SpriteView};
@@ -459,31 +458,70 @@ fn sprite_atlas() {
             assert!(at.iter().any(|v| v[..2] == tile), "{tile:?}");
         }
     }
+    doc["clips"]["enter"] = doc["clips"]["c"].clone();
+    doc["clips"]["c"]["bind"] = json!({"state":"hover","enter":"enter"});
+    doc["clips"]["c"]["frames"][2]["frame"] = json!("b");
+    for state in ["disabled", "selected"] {
+        doc["clips"][state] = doc["clips"]["c"].clone();
+        doc["clips"][state]["bind"]["state"] = json!(state);
+    }
     let atlas = load(&doc).unwrap();
     use ashfox_bevy_foundation::assets::game::sprite::{SpriteAction::*, SpriteEdge, SpriteInput};
     let mut button = atlas.control("s").unwrap();
-    let mut input = SpriteInput {
-        hover: true,
-        ..Default::default()
-    };
-    for (event, enabled, action, changed) in [
-        (None, true, None, true),
-        (None, true, None, true),
-        (None, true, None, false),
-        (Some(SpriteEdge::Press), true, None, true),
-        (None, false, Some(Cancel), false),
-        (Some(SpriteEdge::Release), true, None, true),
-        (Some(SpriteEdge::Activate), true, Some(Activate), true),
+    let mut input = SpriteInput::default();
+    use SpriteEdge::{Press, Release};
+    for (event, enabled, reduced, action, changed, frame) in [
+        (None, false, false, None, true, "b"),
+        (None, true, false, None, true, "b"),
+        (None, true, false, None, false, "b"),
+        (Some(Press), true, false, None, true, ""),
+        (None, false, false, Some(Cancel), true, "b"),
+        (Some(Release), true, false, None, true, "b"),
+        (Some(Press), true, false, None, true, ""),
+        (Some(Release), true, false, Some(Activate), true, "a"),
+        (None, true, true, None, true, "b"),
+        (None, true, false, None, false, "b"),
     ] {
+        input.hover = true;
         input.enabled = enabled;
-        assert_eq!(
-            button.update(&atlas, input, event, 0.125, |_| {}).unwrap(),
-            (action, changed)
-        );
+        input.selected = !enabled;
+        input.reduced_motion = reduced;
+        let result = button.update(&atlas, input, event, 0.125, |_| assert_eq!(frame, "a"));
+        assert_eq!(result.unwrap(), (action, changed));
+        assert_eq!(button.layers().nth(1).is_some(), !enabled);
+        assert!(button.layers().all(|(_, id)| id == frame));
+        assert_eq!(button.animating(), frame == "a");
     }
+    doc["clips"]["c"]["frames"][2]["frame"] = json!("a");
     doc["clips"]["c"]["bind"] = json!({"state":"value"});
+    let mut gauge_doc = doc.clone();
+    gauge_doc["sprites"]["a"]["sockets"] =
+        json!({"bar:start":{"x":0,"y":1},"bar:end":{"x":5,"y":1},"bar:edge":{"x":6,"y":1}});
+    gauge_doc["sprites"]["b"]["sockets"] = json!({"bar:edge":{"x":3,"y":1}});
+    for state in ["trail", "loss", "gain"] {
+        gauge_doc["clips"][state] = doc["clips"]["c"].clone();
+        gauge_doc["clips"][state]["bind"]["state"] = json!(state);
+    }
+    let pack = load(&gauge_doc).unwrap();
+    let mut gauge = pack.gauge("s").unwrap();
+    for (value, max, live, trail) in [
+        (104, 116, 5, 5),
+        (66, 116, 3, 4),
+        (21, 116, 1, 3),
+        (49, 116, 3, 3),
+        (19, 116, 1, 2),
+        (88, 116, 5, 5),
+        (88, 88, 6, 6),
+        (0, 88, 0, 0),
+    ] {
+        gauge
+            .update(&pack, value.into(), max.into(), false, value == 0, 0.125)
+            .unwrap();
+        assert_eq!((gauge.live(), gauge.trail()), (live, trail));
+    }
     let meter = load(&doc).unwrap();
     let mut control = meter.control("s").unwrap();
+    input.reduced_motion = true;
     for (value, frame) in [(0., "a"), (0.5, "b"), (1., "a")] {
         input.value = value;
         control

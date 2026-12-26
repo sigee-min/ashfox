@@ -277,11 +277,17 @@ export const SPRITE_STATES = [
   'value',
   'activate',
   'cancel',
+  'trail',
+  'loss',
+  'gain',
+  'warning',
 ] as const;
 export type SpriteState = (typeof SPRITE_STATES)[number];
 
 export interface SpriteInput {
   readonly enabled: boolean;
+  /** Settle one-shots and hold loops at tick zero without changing values or actions. */
+  readonly reducedMotion?: boolean;
   readonly hover: boolean;
   readonly inside?: boolean;
   readonly focused: boolean;
@@ -308,13 +314,15 @@ export function resolveSpriteInput(
     captured = false;
   } else if (event === 'press' && inside) captured = true;
   else if (event === 'activate' && !captured) action = 'activate';
-  const states: SpriteState[] = [
-    !enabled ? 'disabled' : captured ? 'pressed' : hover ? 'hover' : 'idle',
-  ];
+  let base: SpriteState = hover ? 'hover' : 'idle';
+  if (captured) base = 'pressed';
+  if (!enabled) base = 'disabled';
+  const states: SpriteState[] = [base];
   if (input.selected) states.push('selected');
   if (input.checked) states.push('checked');
   if (input.focused && enabled) states.push('focused');
-  return { states, captured, action, value };
+  const cut = (event === 'cancel' || action === 'cancel') && (!enabled || !hover);
+  return { states, captured, action, value, cut, reducedMotion: input.reducedMotion ?? false };
 }
 
 type SpriteGeometry = Pick<
@@ -448,8 +456,13 @@ export function checkSpriteBindings(clips: SpriteAtlasWire['clips']) {
     if (states.has(state)) throw new Error('Duplicate sprite binding ' + state);
     states.add(state);
     seen.set(clip.sprite, states);
-    if (['activate', 'cancel', 'value'].includes(state) && (clip.loop !== 'once' || enter))
+    if (
+      ['activate', 'cancel', 'value', 'trail', 'loss', 'gain'].includes(state) &&
+      (clip.loop !== 'once' || enter)
+    )
       throw new Error('Expected a single once clip for ' + state);
+    if (state === 'warning' && (clip.loop !== 'loop' || enter))
+      throw new Error('Expected a warning loop');
     if (enter) {
       const transition = Object.hasOwn(clips, enter) ? clips[enter] : undefined;
       if (
@@ -502,36 +515,134 @@ function checkControlGeometry(
   }
 }
 
+type SpriteBinding = { clip: string; enter?: string; end: number };
+
+function spriteStateBindings(atlas: SpriteAtlasWire, sprite: string) {
+  const bindings = new Map<SpriteState, SpriteBinding>();
+  for (const [clip, { bind, sprite: owner, frames, loop }] of Object.entries(atlas.clips)) {
+    if (owner !== sprite || !bind) continue;
+    const end = loop === 'loop' ? 0 : frames.reduce((ticks, step) => ticks + step.duration, 0);
+    bindings.set(bind.state, { clip, enter: bind.enter, end });
+  }
+  return bindings;
+}
+
+function spriteControlLayers(
+  bindings: ReadonlyMap<SpriteState, SpriteBinding>,
+  { states, action, reducedMotion, cut }: ReturnType<typeof resolveSpriteInput>,
+) {
+  const active = [...states];
+  if (!bindings.has(active[0]!)) active[0] = 'idle';
+  if (bindings.has('value')) active.splice(1, 0, 'value');
+  const disabled = states[0] === 'disabled';
+  if (action && !disabled && !reducedMotion && !cut) active.push(action);
+  return { active, disabled };
+}
+
 /** Create once per control. Keep players keyed by state and seek value silently. */
 export function spriteBindings(atlas: SpriteAtlasWire, sprite: string) {
-  const bindings = new Map<SpriteState, { clip: string; enter?: string }>();
-  let duration = 0;
-  for (const [clip, { bind, sprite: owner, frames }] of Object.entries(atlas.clips)) {
-    if (owner !== sprite || !bind) continue;
-    bindings.set(bind.state, { clip, enter: bind.enter });
-    if (bind.state === 'value') duration = frames.reduce((ticks, step) => ticks + step.duration, 0);
-  }
-  let previous: SpriteState[] = [];
-  return ({ states, action, value }: ReturnType<typeof resolveSpriteInput>) => {
-    const active: SpriteState[] = [...states];
-    if (!bindings.has(active[0]!)) active[0] = 'idle';
-    if (duration) active.splice(1, 0, 'value');
-    if (action && states[0] !== 'disabled') active.push(action);
-    const prior = previous;
-    previous = active;
+  const bindings = spriteStateBindings(atlas, sprite);
+  if (!bindings.has('idle') && bindings.has('warning'))
+    bindings.set('idle', bindings.get('warning')!);
+  let previous: ReturnType<typeof spriteControlLayers> | undefined;
+  return (input: ReturnType<typeof resolveSpriteInput>, mount = false) => {
+    const { action, value, reducedMotion, cut } = input;
+    const prior = mount ? undefined : previous;
+    previous = spriteControlLayers(bindings, input);
+    const { active, disabled } = previous;
+    const enabledAgain = prior?.disabled && !disabled;
+    const settle = reducedMotion || cut || !prior;
     return active.flatMap((state) => {
       const binding = bindings.get(state);
       if (!binding) return [];
-      const start = state === action || !prior.includes(state);
+      const start = state === action || !prior?.active.includes(state);
+      // A directly bound idle clip can open a previously closed surface.
+      const skip =
+        state !== action && (settle || (enabledAgain && (state !== 'idle' || binding.enter)));
+      let seek = skip ? binding.end : undefined;
+      if (state === 'value') seek = value * binding.end;
       return [
         {
           state,
           clip: binding.clip,
           start,
-          enter: start ? binding.enter : undefined,
-          seek: state === 'value' ? value * duration : undefined,
+          enter: start && !skip ? binding.enter : undefined,
+          seek,
         },
       ];
     });
+  };
+}
+
+function gaugeSocket(frame: SpriteAtlasFrame, role: string) {
+  const matches = Object.entries(frame.sockets).filter(([key]) => key.endsWith(':' + role));
+  if (matches.length > 1) throw new Error('Ambiguous gauge socket ' + role);
+  return matches[0]?.[1];
+}
+
+/** Owner-local layers, plus the pack's shared motion clips. */
+export function spriteGauge(atlas: SpriteAtlasWire, sprite: string) {
+  const bindings = spriteStateBindings(atlas, sprite);
+  function role(state: SpriteState) {
+    const local = bindings.get(state);
+    if (local) return local.clip;
+    const matches = Object.keys(atlas.clips).filter((id) => atlas.clips[id]!.bind?.state === state);
+    if (matches.length !== 1) throw new Error('Expected one gauge binding for ' + state);
+    return matches[0]!;
+  }
+  const value = bindings.get('value'),
+    trail = bindings.get('trail');
+  if (!value || !trail) throw new Error('Missing gauge layers');
+  const first = (id: string) => atlas.clips[id]!.frames[0]!.frame;
+  const empty = first(value.clip);
+  const frame = atlas.sprites[empty]!;
+  const start = gaugeSocket(frame, 'start'),
+    end = gaugeSocket(frame, 'end');
+  if (!start || !end || start.y !== end.y) throw new Error('Missing horizontal gauge rail');
+  const x = Math.floor(start.x),
+    y = Math.floor(start.y);
+  const w = Math.floor(end.x) - x + 1,
+    h = frame.height - 2 * y;
+  const loss = role('loss'),
+    gain = role('gain');
+  const edge = (id: string) => Math.floor(gaugeSocket(atlas.sprites[id]!, 'edge')?.x ?? 0);
+  const span = edge(first(loss));
+  if (x < 0 || y < 0 || w <= 0 || x + w > frame.width || h <= 0 || span <= 0)
+    throw new Error('Invalid gauge rail or loss range');
+  let amount: number | undefined,
+    peak = 0,
+    tail = 0;
+  return {
+    empty,
+    value,
+    trail: first(trail.clip),
+    loss,
+    gain,
+    rail: { x, y, w, h },
+    warning: () => role('warning'),
+    update(current: number, maximum: number, reduced: boolean) {
+      if (!Number.isFinite(current) || !Number.isFinite(maximum) || maximum <= 0)
+        throw new RangeError('Invalid gauge reading');
+      const next = Math.min(1, Math.max(0, current / maximum));
+      const prior = amount;
+      amount = next;
+      if (reduced || prior === undefined) {
+        tail = next;
+        return undefined;
+      }
+      if (next === prior) return;
+      if (next < prior) {
+        peak = tail;
+        return loss;
+      }
+      tail = next;
+      return gain;
+    },
+    sample(pose?: string) {
+      const current = amount ?? 0;
+      tail =
+        current + (peak - current) * (pose ? Math.min(span, Math.max(0, edge(pose))) / span : 0);
+      return { live: Math.round(w * current), trail: Math.round(w * tail) };
+    },
   };
 }

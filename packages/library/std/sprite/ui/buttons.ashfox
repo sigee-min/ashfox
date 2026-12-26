@@ -3,20 +3,6 @@ module buttons {
   import "std/sprite/ui/panel" as panel;
   import "std/sprite/ui/type" as type;
 
-  export resource pointer : mask {
-    size = (5px, 5px);
-    patch pixels {
-      at = (0px, 0px);
-      rows = [
-        "..0..",
-        ".000.",
-        "00000",
-        ".000.",
-        "..0.."
-      ];
-    }
-  }
-
   export design key_hints {
     canvas = (240px, 16px);
     content = (20px, 4px, 60px, 8px);
@@ -71,8 +57,7 @@ module buttons {
         at = (4px, 7px); size = (1px, 9px); material = panel.gold; tone = 5; outline = off;
       }
       part pointer {
-        mask = pointer; at = (9px, 10px); material = panel.gold; tone = 4; outline = off;
-        intent = glyph;
+        use = panel.diamond_pointer; at = (9px, 10px);
       }
     }
     part selected {
@@ -165,8 +150,7 @@ module buttons {
         at = (21px, 19px); size = (42px, 1px); material = panel.gold; tone = 4; outline = off;
       }
       part pointer {
-        mask = pointer; at = (4px, 10px); material = panel.gold; tone = 4; outline = off;
-        intent = glyph;
+        use = panel.diamond_pointer; at = (4px, 10px);
       }
     }
     part selected {

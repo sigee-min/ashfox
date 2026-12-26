@@ -72,64 +72,38 @@ module spinner {
     }
   }
 
-  // Rotate a quarter turn every two steps. Hide diagonal on even steps.
-  export resource loading : part {
+  // The trail changes masks, leaving the eight socket positions fixed.
+  export resource ring : part {
     anchor pivot { at = (12px, 12px); }
-    part segment_0 { mask = segment_0; at = (0px, 0px); material = p.steel; tone = 5; }
-    part segment_1 { mask = segment_1; at = (0px, 0px); material = p.steel; tone = 1; }
-    part segment_2 { mask = segment_2; at = (0px, 0px); material = p.steel; tone = 1; }
-    part segment_3 { mask = segment_3; at = (0px, 0px); material = p.steel; tone = 1; }
-    part segment_4 { mask = segment_4; at = (0px, 0px); material = p.steel; tone = 1; }
-    part segment_5 { mask = segment_5; at = (0px, 0px); material = p.steel; tone = 2; }
-    part segment_6 { mask = segment_6; at = (0px, 0px); material = p.steel; tone = 3; }
-    part segment_7 { mask = segment_7; at = (0px, 0px); material = p.steel; tone = 4; }
-    part diagonal {
-      part segment_0 { mask = segment_0; at = (0px, 0px); material = p.steel; tone = 4; outline = off; }
-      part segment_1 { mask = segment_1; at = (0px, 0px); material = p.steel; tone = 5; outline = off; }
-      part segment_5 { mask = segment_5; at = (0px, 0px); material = p.steel; tone = 1; outline = off; }
-      part segment_6 { mask = segment_6; at = (0px, 0px); material = p.steel; tone = 2; outline = off; }
-      part segment_7 { mask = segment_7; at = (0px, 0px); material = p.steel; tone = 3; outline = off; }
-    }
+    part segment_0 { mask = segment_0; material = p.steel; tone = 1; }
+    part segment_1 { mask = segment_1; material = p.steel; tone = 1; }
+    part segment_2 { mask = segment_2; material = p.steel; tone = 1; }
+    part segment_3 { mask = segment_3; material = p.steel; tone = 1; }
+    part segment_4 { mask = segment_4; material = p.steel; tone = 1; }
+    part segment_5 { mask = segment_5; material = p.steel; tone = 1; }
+    part segment_6 { mask = segment_6; material = p.steel; tone = 1; }
+    part segment_7 { mask = segment_7; material = p.steel; tone = 1; }
   }
 
-  // Show steps 1 through k and hide later steps. Each step repaints just two wedges.
+  export resource loading : part {
+    part base { use = ring; }
+    part tail { mask = segment_5; material = p.steel; tone = 2; outline = off; }
+    part middle { mask = segment_6; material = p.steel; tone = 3; outline = off; }
+    part near { mask = segment_7; material = p.steel; tone = 4; outline = off; }
+    part head { mask = segment_0; material = p.steel; tone = 5; outline = off; }
+  }
+
   export resource cooldown : part {
-    anchor pivot { at = (12px, 12px); }
-    part segment_0 { mask = segment_0; at = (0px, 0px); material = p.gold; tone = 4; }
-    part segment_1 { mask = segment_1; at = (0px, 0px); material = p.gold; tone = 2; }
-    part segment_2 { mask = segment_2; at = (0px, 0px); material = p.gold; tone = 2; }
-    part segment_3 { mask = segment_3; at = (0px, 0px); material = p.gold; tone = 2; }
-    part segment_4 { mask = segment_4; at = (0px, 0px); material = p.gold; tone = 2; }
-    part segment_5 { mask = segment_5; at = (0px, 0px); material = p.gold; tone = 2; }
-    part segment_6 { mask = segment_6; at = (0px, 0px); material = p.gold; tone = 2; }
-    part segment_7 { mask = segment_7; at = (0px, 0px); material = p.gold; tone = 2; }
-    part step_1 {
-      part segment_0 { mask = segment_0; at = (0px, 0px); material = p.gold; tone = 3; outline = off; }
-      part segment_1 { mask = segment_1; at = (0px, 0px); material = p.gold; tone = 4; outline = off; }
-    }
-    part step_2 {
-      part segment_1 { mask = segment_1; at = (0px, 0px); material = p.gold; tone = 3; outline = off; }
-      part segment_2 { mask = segment_2; at = (0px, 0px); material = p.gold; tone = 4; outline = off; }
-    }
-    part step_3 {
-      part segment_2 { mask = segment_2; at = (0px, 0px); material = p.gold; tone = 3; outline = off; }
-      part segment_3 { mask = segment_3; at = (0px, 0px); material = p.gold; tone = 4; outline = off; }
-    }
-    part step_4 {
-      part segment_3 { mask = segment_3; at = (0px, 0px); material = p.gold; tone = 3; outline = off; }
-      part segment_4 { mask = segment_4; at = (0px, 0px); material = p.gold; tone = 4; outline = off; }
-    }
-    part step_5 {
-      part segment_4 { mask = segment_4; at = (0px, 0px); material = p.gold; tone = 3; outline = off; }
-      part segment_5 { mask = segment_5; at = (0px, 0px); material = p.gold; tone = 4; outline = off; }
-    }
-    part step_6 {
-      part segment_5 { mask = segment_5; at = (0px, 0px); material = p.gold; tone = 3; outline = off; }
-      part segment_6 { mask = segment_6; at = (0px, 0px); material = p.gold; tone = 4; outline = off; }
-    }
-    part step_7 {
-      part segment_6 { mask = segment_6; at = (0px, 0px); material = p.gold; tone = 3; outline = off; }
-      part segment_7 { mask = segment_7; at = (0px, 0px); material = p.gold; tone = 4; outline = off; }
-    }
+    part base { use = ring; }
+    part step_0 { mask = segment_0; material = p.gold; tone = 3; outline = off; }
+    part step_1 { mask = segment_1; material = p.gold; tone = 3; outline = off; }
+    part step_2 { mask = segment_2; material = p.gold; tone = 3; outline = off; }
+    part step_3 { mask = segment_3; material = p.gold; tone = 3; outline = off; }
+    part step_4 { mask = segment_4; material = p.gold; tone = 3; outline = off; }
+    part step_5 { mask = segment_5; material = p.gold; tone = 3; outline = off; }
+    part step_6 { mask = segment_6; material = p.gold; tone = 3; outline = off; }
+    part step_7 { mask = segment_7; material = p.gold; tone = 3; outline = off; }
+    part head { mask = segment_0; material = p.gold; tone = 4; outline = off; }
+    part glint { use = p.edge_glint; at = (11px, 2px); }
   }
 }

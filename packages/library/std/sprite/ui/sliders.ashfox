@@ -117,25 +117,21 @@ module sliders {
       }
     }
     part focus {
-      patch rim {
-        at = (1px, 1px);
-        rows = [
-          ".......0.......",
-          "......0.0......",
-          ".....0...0.....",
-          "....0.....0....",
-          "...0.......0...",
-          "..0.........0..",
-          ".0...........0.",
-          "0.............0",
-          ".0...........0.",
-          "..0.........0..",
-          "...0.......0...",
-          "....0.....0....",
-          ".....0...0.....",
-          "......0.0......",
-          ".......0......."
-        ]; material = panel.gold; tone = 4; outline = off; intent = glyph;
+      line nw {
+        from = (8px, 1px); to = (1px, 8px); thickness = 1px;
+        material = panel.gold; tone = 4; outline = off; intent = glyph;
+      }
+      line ne {
+        from = (8px, 1px); to = (15px, 8px); thickness = 1px;
+        material = panel.gold; tone = 4; outline = off; intent = glyph;
+      }
+      line sw {
+        from = (1px, 8px); to = (8px, 15px); thickness = 1px;
+        material = panel.gold; tone = 4; outline = off; intent = glyph;
+      }
+      line se {
+        from = (15px, 8px); to = (8px, 15px); thickness = 1px;
+        material = panel.gold; tone = 4; outline = off; intent = glyph;
       }
     }
     override { target = "hover"; hide = true; }

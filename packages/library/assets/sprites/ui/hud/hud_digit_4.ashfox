@@ -1,0 +1,7 @@
+ashfox 1
+sprite hud_digit_4 {
+  import "std/sprite/ui/hud_font" as font;
+  profile = icon;
+  canvas = font.metrics.canvas;
+  part glyph { use = font.digit_4; }
+}

@@ -5,6 +5,7 @@ module skill_slot {
   export design layout {
     canvas = (36px, 36px);
     content = (6px, 6px, 24px, 24px);
+    hit = (0px, 0px, 36px, 36px);
     item = (18px, 18px);
   }
 
@@ -16,7 +17,6 @@ module skill_slot {
   }
 
   export resource well : part {
-    anchor item { at = (18px, 18px); }
     polygon frame {
       points = [(4px, 0px), (33px, 0px), (36px, 3px), (36px, 33px),
         (33px, 36px), (4px, 36px), (0px, 32px), (0px, 4px)];
@@ -53,6 +53,7 @@ module skill_slot {
   }
 
   export resource skill : part {
+    anchor item { at = (18px, 18px); }
     part body { use = well; }
     part key { use = key_plate; at = (12px, 32px); }
   }

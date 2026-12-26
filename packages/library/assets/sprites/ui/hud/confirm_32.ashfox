@@ -1,0 +1,7 @@
+ashfox 1
+sprite confirm_32 {
+  import "std/sprite/ui/icons/actions" as a;
+  profile = icon;
+  canvas = (32px, 32px);
+  part artwork { use = a.confirm_32; }
+}

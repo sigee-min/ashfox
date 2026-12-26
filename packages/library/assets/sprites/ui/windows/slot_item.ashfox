@@ -1,0 +1,16 @@
+ashfox 1
+sprite slot_item {
+  import "std/sprite/item/weapon" as gear;
+  profile = icon;
+  canvas = (24px, 26px);
+  part item { use = gear.sword_24; at = (0px, 1px); }
+  frame rest {}
+  frame raised {
+    override { target = "item"; move = (0px, -1px); }
+  }
+  clip item_in {
+    ticks_per_second = 24; loop = once;
+    steps = [(raised, 1), (rest, 1)];
+    bind { state = idle; }
+  }
+}

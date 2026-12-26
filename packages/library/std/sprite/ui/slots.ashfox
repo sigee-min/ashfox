@@ -6,6 +6,7 @@ module slots {
   export design layout {
     canvas = skill_slot.layout.canvas;
     content = skill_slot.layout.content;
+    hit = skill_slot.layout.hit;
     item = skill_slot.layout.item;
     badge = (14px, 1px);
     badge_size = (8px, 4px);
@@ -82,6 +83,7 @@ module slots {
 
   // For a key hint use the hotkey canvas and show key. Paint the item at content.
   export resource slot : part {
+    anchor item { at = (18px, 18px); }
     anchor badge { at = (14px, 1px); }
     part body { use = skill_slot.well; }
     part selection { use = selection; }

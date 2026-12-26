@@ -103,4 +103,44 @@ module panel {
       outline = off;
     }
   }
+
+  export resource mist : material {
+    opacity = 0.41;
+    ramp = [#07080c, #12151c, #1e242f, #303745];
+  }
+
+  export resource corner : part {
+    patch cut {
+      at = (0px, 0px);
+      rows = ["......0", ".....0.", "....0..", "...0...", "..0....", ".0.....", "0......"];
+      material = line; tone = 1; outline = off; intent = glyph;
+    }
+  }
+
+  export resource rails : part {
+    part corners {
+      part nw { use = corner; }
+      part ne { use = corner; at = (55px, 0px); turn = 1; }
+      part se { use = corner; at = (55px, 51px); turn = 2; }
+      part sw { use = corner; at = (0px, 51px); turn = 3; }
+    }
+    part spans {
+      rect top { at = (7px, 0px); size = (42px, 1px); material = line; tone = 2; outline = off; }
+      rect bottom { at = (7px, 51px); size = (42px, 1px); material = line; tone = 1; outline = off; }
+      rect left { at = (0px, 7px); size = (1px, 38px); material = line; tone = 1; outline = off; }
+      rect right { at = (55px, 7px); size = (1px, 38px); material = line; tone = 1; outline = off; }
+    }
+  }
+
+  export resource shade : material {
+    ramp = [#030409, #0d1016, #171a21, #242a35];
+  }
+
+  export resource bracket : part {
+    patch tip {
+      at = (0px, 0px);
+      rows = ["..0000", ".0....", "0.....", "0.....", "0.....", "0....."];
+      material = gold; tone = 4; outline = off; intent = glyph;
+    }
+  }
 }

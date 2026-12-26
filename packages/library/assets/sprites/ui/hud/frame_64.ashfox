@@ -1,0 +1,7 @@
+ashfox 1
+sprite frame_64 {
+  import "std/sprite/ui/minimap" as a;
+  profile = icon;
+  canvas = a.layout_64.canvas;
+  part artwork { use = a.frame_64; }
+}

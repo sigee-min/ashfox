@@ -1,0 +1,7 @@
+ashfox 1
+sprite medallion {
+  import "std/sprite/ui/badges" as a;
+  profile = icon;
+  canvas = (44px, 44px);
+  part artwork { use = a.medallion; }
+}
