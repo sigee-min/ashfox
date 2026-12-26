@@ -34,7 +34,8 @@ world beacon_cove {
   place halls { in = station; use = colony.hall; count = 2; front = salt_street; side = water; }
   place upper_hall { in = station; use = colony.hall; count = 1; front = salt_street; side = land; }
   place pump { in = station; use = colony.pump; count = 1; front = quay; support = shore; }
-  place silos { in = station; use = colony.silo; count = 3; front = quay; }
+  place silos { in = station; use = colony.silo; count = 1; front = quay; }
+  place field_silos { in = station; use = colony.silo; count = 2; front = field_road; }
   place beacon { in = station; use = colony.beacon; count = 1; front = lookout; }
 
   populate waiting { along = quay; use = colony.seat; count = 3; }

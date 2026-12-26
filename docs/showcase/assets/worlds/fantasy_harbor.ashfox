@@ -27,7 +27,7 @@ world fantasy_harbor {
   path quay { in = town; rank = central; from = west_end; to = market; street = harbor.quayside; surface = paths.stone_quay; }
   path hill_street { in = town; rank = local; from = market; to = hill_top; street = paths.hill_alley; surface = paths.paved_street; }
   path mill_lane { in = town; rank = local; from = west_end; to = mill_green; street = paths.lane; surface = paths.country_lane; }
-  path cape_road { in = town; rank = access; from = market; to = cape; street = paths.forest_trail; surface = paths.country_lane; }
+  path cape_road { in = town; rank = access; from = market; to = cape; street = harbor.cape_trail; surface = paths.country_lane; }
 
   place inn { in = town; use = harbor.inn; count = 1; front = quay; }
   place chandler { in = town; use = harbor.chandler; count = 1; front = quay; }
@@ -42,7 +42,6 @@ world fantasy_harbor {
   populate piers { along = west_end; use = harbor.jetty; count = 1; support = shore; }
   populate sail { along = quay; use = harbor.sailing_boat; count = 1; support = water; }
   populate freight { along = quay; use = harbor.freight_cart; count = 2; }
-  populate banners { along = market; use = harbor.shop_banner; count = 3; }
   populate signal { along = cape; use = harbor.mast_flag; count = 1; }
   populate beacon_lamps { along = cape; use = country.lantern; count = 2; }
   populate market_sacks { along = market; use = country.sacks; spacing = 7b; }

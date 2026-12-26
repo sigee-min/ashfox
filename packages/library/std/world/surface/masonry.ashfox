@@ -28,11 +28,9 @@ module masonry {
   }
 
   export surface warm_steps {
-    patch = 2b;
-    layer terracotta { block = solids.block_terracotta; weight = 5; edge = 2; }
-    layer bricks { block = solids.block_bricks; weight = 3; edge = 4; }
-    layer gravel { block = solids.block_gravel; weight = 1; edge = 3; }
-    layer grass { block = ground.GrassTopSurface; weight = 0; edge = 2; }
+    patch = 1b;
+    layer bricks { block = solids.block_bricks; weight = 8; edge = 4; }
+    layer stone { block = solids.block_stone_bricks; weight = 1; edge = 3; }
   }
 
   export surface brick_field {
@@ -66,10 +64,9 @@ module masonry {
   }
 
   export surface flags {
-    patch = 3b;
-    layer archflagstone { block = stone.ArchFlagstoneSurface; weight = 8; }
-    layer smooth_stone { block = solids.block_smooth_stone; weight = 3; }
-    layer andesite { block = solids.block_andesite; weight = 1; }
+    patch = 1b;
+    layer archflagstone { block = stone.ArchFlagstoneSurface; weight = 8; edge = 8; }
+    layer andesite { block = solids.block_andesite; weight = 0; edge = 1; }
   }
 
   export surface kerb {

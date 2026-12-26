@@ -4,6 +4,7 @@ module harbor {
   import "../../models/harbor/harbor_gull.ashfox" as harbor_gull;
 
   import "std/world/surface/paths" as paths;
+  import "std/world/terrain/landscapes" as terrain;
   import "std/world/surface/masonry" as paving;
   import "std/world/prop/garden" as garden;
   import "std/world/prop/countryside" as country;
@@ -15,12 +16,23 @@ module harbor {
   export prop wall_block = masonry.abutment;
   export prop sailing_boat = "std/asset/prop/sailing_boat";
   export prop freight_cart = "std/asset/prop/freight_cart";
-  export prop shop_banner = "std/asset/prop/shop_banner";
   export prop mast_flag = "std/asset/prop/mast_flag";
 
   // Keep the market and landing dense, with an opening between them and sparser outer lanes.
   export curve waterfront {
     distance = [0b, 21b, 27b, 36b, 54b, 72b, 128b]; cover = [1, 1, 0.4, 0.4, 1, 1, 0.56]; between = linear;
+  }
+
+  export street cape_trail {
+    width = 3b; bend = 3b; grade = 0.5; headroom = 3b;
+    setback = (2b, 6b); shore_limit = 1b; shore_wish = 5b; turn_cost = 2b; span = 16b;
+    junction = paths.country_lane; crossing = paving.flags;
+    stair = paving.flags; bridge = paving.deck;
+    verge { width = 2b; surface = terrain.meadow; }
+    edges = [edges.lane_lights, edges.undergrowth, edges.shrubs];
+    lot_edge = edges.trim;
+    steps { landing = (2b, 5b); bank = paving.moss_walk; }
+    end { square = paths.clearing; size = (7b, 7b); }
   }
 
   export surface quay_face {
@@ -78,7 +90,8 @@ module harbor {
     setback = (1b, 3b); shore_limit = 1b; shore_wish = 2b; turn_cost = 6b; span = 24b;
     junction = paths.stone_quay; crossing = paving.flags;
     stair = paving.flags; bridge = paving.deck;
-    sidewalk { width = 2b; surface = paths.paved_street; curb = paving.kerb; rise = 0b; }
+    shoulder { width = 1b; surface = paths.stone_quay; }
+    sidewalk { width = 1b; surface = paths.paved_street; curb = paving.kerb; rise = 0b; }
     waterfront { surface = paths.stone_quay; wall = quay_face; coping = paving.kerb; reach = 20b; }
     edges = [mooring, edges.quay_lights, pier_lights, quay_rail, edges.vines, stoops];
     lot_edge = front_gardens;

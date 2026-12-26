@@ -152,7 +152,7 @@ module colony {
     width = 4b; bend = 3b; grade = 0.5; headroom = 5b;
     setback = (1b, 3b); shore_limit = 1b; shore_wish = 6b; turn_cost = 4b; span = 24b;
     junction = deck; crossing = deck; stair = deck; bridge = track;
-    verge { width = 2b; surface = salt_shore; }
+    verge { width = 2b; surface = deck; }
     edges = [lights, troughs];
     lot_edge = salt_gardens;
     steps { landing = (3b, 6b); bank = cliffs; }

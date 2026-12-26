@@ -17,19 +17,19 @@ module paths {
     layer stones { block = natural.RiverbedPebbleSurface; weight = 1; edge = 1; }
     layer grass { block = natural.GrassTopSurface; weight = 0; edge = 6; }
   }
-  // A paved town street: cobbles with flagstone repairs and a mossy gutter.
+  // A paved town street: cobbles with flagstone edges and a mossy gutter.
   export surface paved_street {
-    patch = 2b;
-    layer cobble { block = natural.CobbleRoadSurface; weight = 8; edge = 5; }
-    layer flag { block = masonry.ArchFlagstoneSurface; weight = 2; edge = 0; }
+    patch = 1b;
+    layer cobble { block = natural.CobbleRoadSurface; weight = 8; edge = 10; }
+    layer flag { block = masonry.ArchFlagstoneSurface; weight = 0; edge = 1; }
     layer moss { block = solids.block_mossy_cobblestone; weight = 0; edge = 2; }
   }
   // A stone quay: large flags with a dressed stone rim at the water.
   export surface stone_quay {
-    patch = 2b;
-    layer flag { block = masonry.ArchFlagstoneSurface; weight = 7; edge = 1; }
-    layer setts { block = natural.CobbleRoadSurface; weight = 2; edge = 0; }
-    layer rim { block = solids.block_stone_bricks; weight = 0; edge = 7; }
+    patch = 1b;
+    layer flag { block = masonry.ArchFlagstoneSurface; weight = 7; edge = 9; }
+    layer setts { block = natural.CobbleRoadSurface; weight = 0; edge = 1; }
+    layer rim { block = solids.block_stone_bricks; weight = 0; edge = 3; }
   }
 
   export curve town { distance = [0b, 24b, 64b]; cover = [0.94, 0.8, 0.56]; between = linear; }
@@ -108,9 +108,9 @@ module paths {
   export street hill_alley {
     width = 4b; bend = 3b; grade = 1; headroom = 3b;
     setback = (0b, 2b); shore_limit = 1b; shore_wish = 4b; turn_cost = 2b; span = 16b;
-    junction = paving.brick_field; crossing = paving.flags;
-    stair = paving.brick_field; bridge = paving.deck;
-    shoulder { width = 1b; surface = paving.flags; }
+    junction = paving.warm_steps; crossing = paving.flags;
+    stair = paving.warm_steps; bridge = paving.deck;
+    shoulder { width = 1b; surface = paved_street; }
     verge { width = 1b; surface = land.meadow; }
     edges = [edge.hill_lights, edge.avenue, edge.stair_lights, edge.corner_lights, edge.wall_lanterns, edge.rails, edge.vines, edge.beds];
     lot_edge = edge.trim;
