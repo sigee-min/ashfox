@@ -10,8 +10,50 @@ import type {
   ThreeSkyEnvironmentBaker,
 } from '../../core/adapter';
 
-// Keep the dielectric lobes and tint the transmitted background in the same BLEND draw.
+type PaneColors = THREE.BufferAttribute | THREE.InterleavedBufferAttribute;
+const paneTints = new WeakMap<PaneColors, { version: number; stained: boolean }>();
+
+function hasStain(colors: PaneColors): boolean {
+  const version = 'data' in colors ? colors.data.version : colors.version;
+  const cached = paneTints.get(colors);
+  if (cached?.version === version) return cached.stained;
+  let i = 0;
+  while (i < colors.count && colors.getX(i) === 1 && colors.getY(i) === 1 && colors.getZ(i) === 1)
+    i++;
+  const stained = i < colors.count;
+  paneTints.set(colors, { version, stained });
+  return stained;
+}
+
+// WebGL2 has one source RGB. Filter the whole stained batch before the dielectric
+// draw so that its specular output stays independent of the transmission factor.
+function paneFilter(): THREE.MeshBasicMaterial {
+  const filter = new THREE.MeshBasicMaterial({
+    vertexColors: true,
+    transparent: true,
+    depthWrite: false,
+    fog: false,
+    toneMapped: false,
+    blending: THREE.CustomBlending,
+    blendSrc: THREE.ZeroFactor,
+    blendDst: THREE.SrcColorFactor,
+    blendSrcAlpha: THREE.ZeroFactor,
+    blendDstAlpha: THREE.OneFactor,
+  });
+  filter.onBeforeCompile = (shader) => {
+    // Divide out the clear factor already supplied by the dielectric draw.
+    shader.fragmentShader = shader.fragmentShader.replace(
+      '#include <colorspace_fragment>',
+      `gl_FragColor.rgb = mix(vec3(1.0), diffuseColor.rgb, opacity)
+        / mix(vec3(1.0), diffuse, opacity);`,
+    );
+  };
+  return filter;
+}
+
 class PaneMaterial extends THREE.MeshStandardMaterial {
+  private filter?: THREE.MeshBasicMaterial;
+
   constructor(parameters?: THREE.MeshStandardMaterialParameters) {
     super(parameters);
     this.blending = THREE.CustomBlending;
@@ -22,6 +64,32 @@ class PaneMaterial extends THREE.MeshStandardMaterial {
       .setRGB(1, 1, 1)
       .lerp(this.color, this.opacity)
       .multiplyScalar(1 - this.opacity);
+  }
+
+  override onBeforeRender(...args: Parameters<THREE.Material['onBeforeRender']>): void {
+    const [renderer, scene, camera, geometry, object, group] = args;
+    const colors = geometry.getAttribute('color');
+    if (!this.vertexColors || !colors || !hasStain(colors) || this.opacity >= 1) return;
+    const filter = (this.filter ??= paneFilter());
+    filter.color.copy(this.color);
+    filter.opacity = this.opacity;
+    filter.side = this.side;
+    filter.depthTest = this.depthTest;
+    filter.depthFunc = this.depthFunc;
+    // r185 types the callback group as Object3D's Group instead of the geometry range.
+    renderer.renderBufferDirect(
+      camera,
+      scene,
+      geometry,
+      filter,
+      object,
+      group as THREE.Group & THREE.GeometryGroup,
+    );
+  }
+
+  override dispose(): void {
+    this.filter?.dispose();
+    super.dispose();
   }
 
   override customProgramCacheKey(): string {
