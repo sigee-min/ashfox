@@ -10,6 +10,7 @@ import type { Cardinal, Cell2, StreetClass } from './types';
 export interface Ground {
   readonly ws: RouterWorkspace;
   readonly comp: MainComp;
+  readonly contours: Map<StreetClass, Map<number, Cell2[]>>;
 }
 
 const open = ({ ws, comp }: Ground, x: number, z: number): boolean => {
@@ -20,7 +21,14 @@ const open = ({ ws, comp }: Ground, x: number, z: number): boolean => {
 
 /** The farthest open cell towards a heading, at most `length` steps of walking away. */
 const toward = (g: Ground, from: Cell2, { dx, dz }: Cardinal, length: number) => {
-  const each = Math.floor(length / (Math.abs(dx) + Math.abs(dz)));
+  const { minX, minZ, sizeX, sizeZ } = g.ws.grid;
+  const limit = (offset: number, size: number, step: number) =>
+    step === 0 ? Infinity : step < 0 ? offset : size - 1 - offset;
+  const each = Math.min(
+    Math.floor(length / (Math.abs(dx) + Math.abs(dz))),
+    limit(from.x - minX, sizeX, dx),
+    limit(from.z - minZ, sizeZ, dz),
+  );
   for (let k = each; k > 0; k -= 1) {
     const at = { x: from.x + dx * k, z: from.z + dz * k };
     if (open(g, at.x, at.z)) return at;
@@ -59,25 +67,45 @@ const follow = (
     heading = best.heading;
     seen.add(gridIndex(g.ws.grid, at.x, at.z));
   }
-  return at !== from && open(g, at.x, at.z) ? at : null;
+  return at !== from ? at : null;
 };
 
 /** The ends worth trying from a station, at the full reach and at half of it. */
 export const endsFrom = (g: Ground, from: Cell2, length: number, street: StreetClass): Cell2[] => {
   const { grid, shore } = g.ws;
-  const out = new Map<string, Cell2>();
+  const out = new Map<number, Cell2>();
   const add = (cell: Cell2 | null) => {
-    if (cell) out.set(`${cell.x},${cell.z}`, cell);
+    if (cell) out.set(gridIndex(grid, cell.x, cell.z), cell);
   };
   const here = gridIndex(grid, from.x, from.z);
   const coast = Math.max(street.shoreLimit + 1, street.shoreWish + 1);
+  // For a street class the reach is fixed by zone demand. Contours depend only on the
+  // terrain and component. Whether their ends are still open changes with every street.
+  let contours = g.contours.get(street);
+  if (!contours) g.contours.set(street, (contours = new Map()));
   for (const reach of [length, Math.ceil(length / 2)]) {
     for (const heading of HEADINGS) add(toward(g, from, heading, reach));
-    for (let first = 0; first < 4; first += 1) {
-      const level = grid.heightTicks[here]!;
-      add(follow(g, from, first, reach, (i) => grid.heightTicks[i]!, level));
-      if (shore[here]! <= length) add(follow(g, from, first, reach, (i) => shore[i]!, coast));
+    const key = here * 2 + Number(reach !== length);
+    let ends = contours.get(key);
+    if (!ends) {
+      ends = [];
+      for (let first = 0; first < 4; first += 1) {
+        const level = follow(
+          g,
+          from,
+          first,
+          reach,
+          (i) => grid.heightTicks[i]!,
+          grid.heightTicks[here]!,
+        );
+        if (level) ends.push(level);
+        if (shore[here]! > length) continue;
+        const bank = follow(g, from, first, reach, (i) => shore[i]!, coast);
+        if (bank) ends.push(bank);
+      }
+      contours.set(key, ends);
     }
+    for (const end of ends) if (open(g, end.x, end.z)) add(end);
   }
   return [...out.values()];
 };

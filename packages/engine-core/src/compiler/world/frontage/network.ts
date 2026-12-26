@@ -203,7 +203,7 @@ const restamp = (ctx: Ctx): void => {
   ctx.ws = createRouterWorkspace(grid, ctx.cutFill, ctx.spacing, Math.max(1, ...bends));
   for (const pl of ctx.placed) stampPlaza(ctx.ws, pl.bounds, pl.y);
   for (const s of ctx.streets) for (const piece of s.pieces) stampStreet(ctx.ws, piece, s.width);
-  ctx.ground = { ws: ctx.ws, comp: ctx.comp };
+  ctx.ground = { ...ctx.ground, ws: ctx.ws };
   ctx.routes.clear();
   recount(ctx);
 };
@@ -369,7 +369,12 @@ const worthOf = (ctx: Ctx, path: PathInput, cells: readonly (Cell2 & { y?: numbe
     const piers = Math.max(0, grid.waterLevelTicks[on]! + 1 - grid.heightTicks[on]!) / 2;
     const deck = grid.water[on] !== 0 ? 1 + piers : 0;
     // The bank at the wished distance is what the class seeks: length there is a gain, not a price.
-    const length = Math.hypot(b.x - a.x, b.z - a.z) * (beside(ctx.ws.shore[on]!, street) ? -1 : 1);
+    const length =
+      (a.x === b.x
+        ? Math.abs(b.z - a.z)
+        : a.z === b.z
+          ? Math.abs(b.x - a.x)
+          : Math.hypot(b.x - a.x, b.z - a.z)) * (beside(ctx.ws.shore[on]!, street) ? -1 : 1);
     price += length + (bent ? street.turnCost / 2 : 0) + climb + deck;
   }
   const met = opened.some(({ house }) => house === ctx.claims.missing);
@@ -382,6 +387,20 @@ const worthOf = (ctx: Ctx, path: PathInput, cells: readonly (Cell2 & { y?: numbe
  */
 const worthier = (a: Worth, b: Worth): number =>
   Number(b.met) - Number(a.met) || Number(b.lots > 0) - Number(a.lots > 0) || b.value - a.value;
+
+/** Stable first COMPARED by distance, including ties in the order fronts were found. */
+const closest = (free: readonly Cell2[], from: Cell2): Cell2[] => {
+  const places: Cell2[] = [];
+  for (const cell of free) {
+    const distance = span(from, cell);
+    let i = places.length;
+    while (i > 0 && span(from, places[i - 1]!) > distance) i -= 1;
+    if (i === COMPARED) continue;
+    places.splice(i, 0, cell);
+    if (places.length > COMPARED) places.pop();
+  }
+  return places;
+};
 
 const nearestTo = (cells: readonly Cell2[], from: Cell2): number =>
   cells.reduce((least, cell) => Math.min(least, span(cell, from)), Infinity);
@@ -413,13 +432,16 @@ const endsOf = (
   const { street } = path;
   const root = ctx.placed[0]?.center ?? { x: ctx.comp.meanX, z: ctx.comp.meanZ };
   return starts.flatMap((from) => {
-    const places = free.slice().sort((a, b) => span(from, a) - span(from, b));
-    const to = [...endsFrom(ctx.ground, from, length, street), ...places.slice(0, COMPARED)];
+    const places = closest(free, from);
+    const to = [...endsFrom(ctx.ground, from, length, street), ...places];
+    const scored = new Map<string, Worth>();
     return to.flatMap((end) => {
       const key = `${from.x},${from.z}>${end.x},${end.z}`;
       if (ctx.banned.has(key) || span(from, end) < street.bend) return [];
       if (facing && !facing(from, end)) return [];
-      const worth = worthOf(ctx, path, straightCells(from, end));
+      // A free place can also be a contour end. Keep both ranks and count both trials.
+      const worth = scored.get(key) ?? worthOf(ctx, path, straightCells(from, end));
+      scored.set(key, worth);
       if (useless(worth, end)) return [];
       return [{ key, from, to: end, ...worth, near: span(from, root) }];
     });
@@ -448,7 +470,7 @@ const bestStretch = (
 ): Stretch | null => {
   const { street } = path;
   const free = placesFor(ctx, street);
-  const gap = Math.min(...starts.map((from) => nearestTo(free, from)));
+  const gap = declared ? 0 : Math.min(...starts.map((from) => nearestTo(free, from)));
   // A way that opens no house counts only as a way to a place for one, unless it is declared.
   const useless = (worth: Worth, end: Cell2) =>
     worth.lots === 0 && !declared && nearestTo(free, end) >= gap;
@@ -741,7 +763,7 @@ export const solveNetwork = (
     placed,
     paths,
     ws,
-    ground: { ws, comp },
+    ground: { ws, comp, contours: new Map() },
     claims: { wanted: [], held: new Uint8Array(0) },
     streets: [],
     grown: [],
