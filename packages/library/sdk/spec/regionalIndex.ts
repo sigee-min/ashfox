@@ -47,6 +47,7 @@ import {
 } from './surface.ts';
 import { wireOptional, wireRecordError, wireRequired, type WireTable } from './wire.ts';
 import { WORLD_PART_MAX_BYTES, worldDeliveryPartPath } from './worldDelivery.ts';
+import { ARAY_WIRE } from './voxelGi/ray.ts';
 import type { WorldAtmosphereWire } from './lookWire.ts';
 
 export const REGIONAL_INDEX_FORMAT = 'ashfox-regional';
@@ -1360,6 +1361,11 @@ const readTile = (value: unknown): RegionalTileRecord => {
   }
   for (const [name, section] of Object.entries(tile.sections)) {
     const range = checked<RegionalRange>(section, RANGE_WIRE, `${label}.${name}`);
+    if (
+      name === 'ray' &&
+      (range.length < ARAY_WIRE.headerBytes || range.length > WORLD_PART_MAX_BYTES)
+    )
+      fail(`${label}.ray has an invalid section size`);
     if (range.offset + range.length > pack.bytes) fail(`${label}.${name} runs past its pack`);
   }
   return tile;

@@ -5,7 +5,11 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { publishRegional } from '../../../asset-build/src/bundle/regional/publish';
 import * as spec from '../../../library/sdk/spec/regionalIndex';
-import { decodeVoxelRayPayload, VOXEL_RAY_TIERS } from '../../../library/sdk/spec/voxelGi';
+import {
+  decodeVoxelRayPayload,
+  traceVoxelDdaCpu,
+  VOXEL_RAY_TIERS,
+} from '../../../library/sdk/spec/voxelGi';
 import { answerRegionalCase } from '../../../library/sdk/spec/regionalMovement';
 import vectors from '../../../library/sdk/spec/regionalVectors.json';
 import { createRegionalBricks } from '../../../library/sdk/three/core/regionalBricks';
@@ -415,7 +419,7 @@ const residency = async (
     assert.deepEqual(others, [], `a lost tile keeps room from the others: ${uploads}`);
   }
 };
-/** A ray brick that no ray can enter is not sent; one open half row against a face keeps it. */
+/** The loaded tile keeps enclosed solids, including the biased origin of a ray. */
 const buried = (): void => {
   const [pad, height] = [1, 48];
   const size = 8 + 2 * pad;
@@ -428,18 +432,24 @@ const buried = (): void => {
     emissive: new Float32Array(6),
     extent: new Float32Array(2),
   };
-  const sent = () =>
-    decodeVoxelRayPayload(
-      buildRayPayload(
-        volume,
-        { tx: 0, tz: 0, columns: { side: 8 } } as Parameters<typeof buildRayPayload>[1],
-        { blockMeters: 1, cells } as unknown as Parameters<typeof buildRayPayload>[2],
-      ),
-    ).bricks.map(({ by }) => by);
-  assert.deepEqual(sent(), [2]);
-  // The upper half of the block west of the face of the lowest brick.
-  codes[(3 + pad) * size * height + 3 * 2 + 1] = 0;
-  assert.deepEqual(sent(), [0, 2]);
+  const bytes = buildRayPayload(
+    volume,
+    { tx: 0, tz: 0, columns: { side: 8 } } as Parameters<typeof buildRayPayload>[1],
+    { blockMeters: 1, cells } as unknown as Parameters<typeof buildRayPayload>[2],
+  );
+  assert.deepEqual([...bytes], vectors.ray);
+  const { bricks } = decodeVoxelRayPayload(bytes);
+  const map = {
+    getBrick: (_x: number, y: number) => bricks.find((b) => b.by === y) ?? ('empty' as const),
+  };
+  const status = (y: number) => traceVoxelDdaCpu(map, [3.5, y, 3.5], [1, 0, 0], 1, 8).status;
+  assert.deepEqual([status(3.5), status(18.5)], [2, 1]);
+  assert.throws(() => decodeVoxelRayPayload(bytes.subarray(0, -1)));
+  for (const [at, value] of vectors.badRay) {
+    const broken = bytes.slice();
+    broken[at!] = value!;
+    assert.throws(() => decodeVoxelRayPayload(broken));
+  }
 };
 
 /** Only a finest tile has banks: the water of a coarse one does not grow the damp ground. */

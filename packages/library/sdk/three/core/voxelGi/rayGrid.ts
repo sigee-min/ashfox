@@ -60,7 +60,7 @@ export const selectVoxelRayTierConfig = (
   return { tier: 'mobile', cfg: VOXEL_RAY_TIERS.mobile };
 };
 
-/** Fail-closed decoder for `chunks/c_{cx}_{cz}.ray.bin` (`ARAY` v1). */
+/** Read the ray section only for its owning tile. */
 export const decodeVoxelRayChunk = async (
   input: Phase2VoxelGiChunkInput,
 ): Promise<VoxelRayChunkPayload | null> => {
@@ -230,8 +230,10 @@ export class VoxelRayGridResidency {
   }
 
   private markEmptyCells({ lo, hi, occupied }: RayChunk): void {
+    const bottom = this.originBrick[1];
+    const top = bottom + this.cfg.indirectionBricks[1] - 1;
     for (let bz = lo[2]; bz <= hi[2]; bz += 1) {
-      for (let by = lo[1]; by <= hi[1]; by += 1) {
+      for (let by = Math.max(lo[1], bottom); by <= Math.min(hi[1], top); by += 1) {
         for (let bx = lo[0]; bx <= hi[0]; bx += 1) {
           if (occupied.has(voxelGiBrickKey(bx, by, bz)) || this.indirIdx(bx, by, bz) < 0) continue;
           this.writeIndirCell(bx, by, bz, 0, 1);

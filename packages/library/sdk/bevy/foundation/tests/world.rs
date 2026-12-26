@@ -247,6 +247,16 @@ fn real_cli_export() {
         let generations = a.world().resource::<Assets<AshfoxRegionalGeneration>>();
         let found = generations.get(&gh).unwrap();
         assert_eq!(found.current_sha256, world.sha256);
+        for t in found.index.tiles.values() {
+            let Some(r) = t.sections.get("ray") else {
+                continue;
+            };
+            let path = regional_file_path(&world.current, &found.name, &t.pack.path).unwrap();
+            let pack = std::fs::read(dir.join(path.path())).unwrap();
+            let bytes = &pack[r.offset as usize..(r.offset + r.length) as usize];
+            verify_regional_bytes(bytes, &r.sha256, "ray").unwrap();
+            regional::read_ray_section(bytes, [t.x, t.z]).unwrap();
+        }
         println!("REAL_EXPORT {wid} {}", found.index.tiles.len());
     }
 }
@@ -256,6 +266,16 @@ fn regional_vectors_select_and_walk_alike() {
     use ashfox_bevy_foundation::regional::*;
     let vectors: Value = from_str(include_str!("../../../spec/regionalVectors.json")).unwrap();
     let list = |v: &Value| v.as_array().unwrap().clone();
+    let ray: Vec<u8> = from_value(vectors["ray"].clone()).unwrap();
+    let section = read_ray_section(&ray, [0, 0]).unwrap();
+    let cells: Vec<_> = section.bricks().map(|b| b.cell(511).unwrap()[3]).collect();
+    assert_eq!(cells, [255, 255, 0]);
+    assert!(read_ray_section(&ray[..ray.len() - 1], [0, 0]).is_err());
+    for [at, value] in from_value::<Vec<[usize; 2]>>(vectors["badRay"].clone()).unwrap() {
+        let mut bad = ray.clone();
+        bad[at] = value as u8;
+        assert!(read_ray_section(&bad, [0, 0]).is_err());
+    }
     let pair = |v: &Value| from_value::<[i64; 2]>(v.clone()).unwrap();
     let number = |v: &Value| v.as_f64().unwrap();
     let (set, header) = (&vectors["selection"], &vectors["selection"]["header"]);
