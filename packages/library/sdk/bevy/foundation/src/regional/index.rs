@@ -1262,13 +1262,15 @@ pub struct RegionalDirty {
     pub after: BTreeMap<String, RegionalRange>,
 }
 
+type Packs = HashMap<TileKey, (RegionalTileRecord, Vec<u8>)>;
+
 /// A bounded overlay on one verified generation. No second durable index.
 #[derive(Debug)]
 pub struct RegionalEdits {
     base: Arc<RegionalIndex>,
     pending: Option<Prepared>,
     revision: RegionalRevision,
-    changes: HashMap<TileKey, (RegionalTileRecord, Vec<u8>)>,
+    changes: Arc<Packs>,
     tiles: usize,
     bytes: usize,
 }
@@ -1276,7 +1278,7 @@ pub struct RegionalEdits {
 #[derive(Debug)]
 struct Prepared {
     revision: RegionalRevision,
-    packs: HashMap<TileKey, (RegionalTileRecord, Vec<u8>)>,
+    packs: Packs,
 }
 
 fn verify_pack(
@@ -1362,7 +1364,7 @@ impl RegionalEdits {
             base,
             pending: None,
             revision,
-            changes: HashMap::new(),
+            changes: Arc::default(),
             tiles,
             bytes,
         })
@@ -1556,9 +1558,17 @@ impl RegionalEdits {
         Some((record, bytes))
     }
 
-    /// Discard a revision whose consumer could not admit it.
-    pub fn discard(&mut self) {
-        self.pending = None;
+    /// Share the committed packs with a preparation worker. Dropping a failed
+    /// preparation leaves the published revision intact.
+    pub fn snapshot(&self) -> Self {
+        Self {
+            base: self.base.clone(),
+            changes: self.changes.clone(),
+            revision: self.revision.clone(),
+            tiles: self.tiles,
+            bytes: self.bytes,
+            pending: None,
+        }
     }
 
     /// Commit the verified packs together once every consumer is ready.
@@ -1566,11 +1576,12 @@ impl RegionalEdits {
         let Some(pending) = self.pending.take() else {
             return;
         };
+        let changes = Arc::make_mut(&mut self.changes);
         for (key, entry) in pending.packs {
             if self.base.tiles[&key] == entry.0 {
-                self.changes.remove(&key);
+                changes.remove(&key);
             } else {
-                self.changes.insert(key, entry);
+                changes.insert(key, entry);
             }
         }
         self.revision = pending.revision;

@@ -110,6 +110,8 @@ pub(crate) struct OpenWorld {
     pub(crate) serial: u64,
     pub(super) world: String,
     pub(super) pending: Option<super::edits::Pending>,
+    pub(super) preparing: Option<Task<Result<super::edits::Pending, String>>>,
+    pub(super) edit_error: Option<String>,
     pub(super) replaced: Vec<TileKey>,
     pub(crate) source: RegionalSource,
     pub(crate) index: Arc<RegionalIndex>,
@@ -170,6 +172,8 @@ impl OpenWorld {
             serial,
             world,
             pending: None,
+            preparing: None,
+            edit_error: None,
             replaced: Vec::new(),
             source,
             index: generation.index.clone(),
@@ -226,6 +230,7 @@ impl OpenWorld {
     /// Takes in finished reads, then carries one step of the stream out. Answers the tiles whose
     /// read failed, each with why.
     pub(crate) fn drive(&mut self, commands: &mut Commands, by: Drive) -> Vec<(TileKey, String)> {
+        self.collect_revision();
         if self.pending.is_some() {
             self.publish();
             return Vec::new();

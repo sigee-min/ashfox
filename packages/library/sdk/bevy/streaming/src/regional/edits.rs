@@ -8,9 +8,11 @@ use super::{
 use ashfox_bevy_foundation::regional::{
     RegionalCompletion, RegionalEdits, RegionalRevision, RegionalTileRecord, TileKey,
 };
+use bevy::tasks::{AsyncComputeTaskPool, block_on, poll_once};
 use std::collections::{HashMap, HashSet};
 
 pub(super) struct Pending {
+    overlay: RegionalEdits,
     dirty: Vec<TileKey>,
     pub(super) tiles: HashMap<TileKey, RegionalTile>,
     pub(super) waiting: HashSet<TileKey>,
@@ -63,8 +65,13 @@ impl AshfoxRegionalState {
             .map_err(|e| e.to_string())
     }
 
-    /// Admit one complete change. Until the frame that publishes it, queries,
-    /// coverage, and the displayed slots all refer to the previous revision.
+    /// Why the last background preparation failed, cleared by a new request.
+    pub fn revision_error(&self) -> Option<&str> {
+        self.open.as_ref()?.edit_error.as_deref()
+    }
+
+    /// Queue one bounded change. Poll revision or revision_error for completion.
+    /// Only the committed revision is visible while the worker validates packs.
     pub fn stage_revision(
         &mut self,
         ticket: RegionalRevision,
@@ -73,56 +80,77 @@ impl AshfoxRegionalState {
         completed: Vec<RegionalCompletion>,
     ) -> Result<(), String> {
         let open = self.open.as_mut().ok_or("no open generation")?;
-        let edits = open.stream.edits.as_mut().ok_or("edits disabled")?;
-        let ranges = edits
-            .stage(ticket, columns, records, completed)
-            .map_err(|e| e.to_string())?;
-        let result = open.prepare_revision(ranges);
-        if result.is_err() {
-            open.stream.edits.as_mut().unwrap().discard();
+        if open.pending.is_some() || open.preparing.is_some() {
+            return Err("revision in flight".into());
         }
-        result
+        let mut overlay = open
+            .stream
+            .edits
+            .as_ref()
+            .ok_or("edits disabled")?
+            .snapshot();
+        let index = open.index.clone();
+        let draw = !open.stream.query_only;
+        let columns = columns.to_vec();
+        open.edit_error = None;
+        open.preparing = Some(AsyncComputeTaskPool::get().spawn(async move {
+            let ranges = overlay
+                .stage(ticket, &columns, records, completed)
+                .map_err(|e| e.to_string())?;
+            let names = wanted_sections(draw);
+            let mut tiles = HashMap::new();
+            let mut dirty = Vec::new();
+            for range in ranges {
+                let before = overlay.tile(&range.key).unwrap();
+                let key = before.key();
+                let (record, bytes) = overlay.staged(key).unwrap();
+                if before == record {
+                    continue;
+                }
+                dirty.push(key);
+                let sections = RegionalSections::committed(record, bytes, &names);
+                let tile = decode(&index.header, record, sections, draw)?;
+                tiles.insert(key, tile);
+            }
+            Ok(Pending {
+                overlay,
+                dirty,
+                tiles,
+                waiting: HashSet::new(),
+            })
+        }));
+        Ok(())
     }
 }
 
 impl OpenWorld {
-    fn prepare_revision(
-        &mut self,
-        ranges: Vec<ashfox_bevy_foundation::regional::RegionalDirty>,
-    ) -> Result<(), String> {
-        let edits = self.stream.edits.as_ref().unwrap();
-        let draw = !self.stream.query_only;
-        let names = wanted_sections(draw);
-        let mut tiles = HashMap::new();
-        let mut dirty = Vec::new();
-        for range in ranges {
-            let before = edits.tile(&range.key).unwrap();
-            let key = before.key();
-            let (record, bytes) = edits.staged(key).unwrap();
-            if before == record {
-                continue;
+    pub(super) fn collect_revision(&mut self) {
+        let Some(result) = self.preparing.as_mut().and_then(|t| block_on(poll_once(t))) else {
+            return;
+        };
+        self.preparing = None;
+        let mut pending = match result {
+            Ok(pending) => pending,
+            Err(error) => {
+                self.edit_error = Some(error);
+                return;
             }
-            dirty.push(key);
-            let sections = RegionalSections::committed(record, bytes, &names);
-            let tile = decode(&self.index.header, record, sections, draw)?;
-            if self.tiles.contains_key(&key) {
-                tiles.insert(key, tile);
-            }
+        };
+        pending.tiles.retain(|key, _| self.tiles.contains_key(key));
+        if !self.stream.fits(&pending.tiles) {
+            self.edit_error = Some("resident budget exceeded or upload in progress".into());
+            return;
         }
-        if !self.stream.fits(&tiles) {
-            return Err("resident budget exceeded or upload in progress".into());
+        if !self.stream.query_only {
+            pending.waiting.extend(
+                pending
+                    .tiles
+                    .keys()
+                    .filter(|key| self.entities.contains_key(key))
+                    .copied(),
+            );
         }
-        let waiting = tiles
-            .keys()
-            .copied()
-            .filter(|k| draw && self.entities.contains_key(k))
-            .collect();
-        self.pending = Some(Pending {
-            dirty,
-            tiles,
-            waiting,
-        });
-        Ok(())
+        self.pending = Some(pending);
     }
 
     /// While the GPU prepares replacement pages, keep the previous cover intact.
@@ -145,6 +173,7 @@ impl OpenWorld {
                 self.replaced.push(key);
             }
         }
+        self.stream.edits = Some(pending.overlay);
         self.stream.edits.as_mut().unwrap().publish();
     }
 }

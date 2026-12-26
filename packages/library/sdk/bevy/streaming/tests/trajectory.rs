@@ -450,9 +450,10 @@ fn regional_vectors_take_memory_in_one_order() {
                 .stage_revision(ticket.clone(), &columns, records, replies)
                 .unwrap();
             assert_eq!(state.revision().unwrap().revision, 0);
-            tick(&mut a, 1);
+            until(&mut a, &|a| {
+                rs::<AshfoxRegionalState>(a).revision() == Some(&ticket)
+            });
             let state = rs::<AshfoxRegionalState>(&a);
-            assert_eq!(state.revision(), Some(&ticket));
             let current = state.tile_record(leaf).unwrap();
             assert_eq!(current.pack.sha256, current.sections["mesh"].sha256);
         }
