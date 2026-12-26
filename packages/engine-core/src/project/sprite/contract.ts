@@ -16,6 +16,7 @@ export const SPRITE_PROFILES: readonly SpriteProfile[] = Object.freeze([
   'hud_bar',
 ]);
 export const SPRITE_CANVAS_MAX = 256;
+export const SPRITE_LAYOUT_ENTRIES = 524_288;
 export const DEFAULT_SPRITE_SIZE = 128;
 
 type Primitive =
@@ -33,6 +34,7 @@ export type CellOperation = Primitive & { readonly subtract?: boolean; readonly 
 export interface Plane {
   readonly id: string;
   readonly at: Point;
+  readonly axes?: readonly [Point, Point];
   readonly mask: readonly CellOperation[];
   readonly clip?: { readonly target: string; readonly inset: number };
   readonly ramp: string;
@@ -55,6 +57,7 @@ export interface SpriteDocument {
     readonly profile: SpriteProfile;
     readonly canvas: Point;
     readonly slice?: SpriteNineSlice;
+    readonly anchors: readonly { id: string; at: Point }[];
     readonly layers: readonly Plane[];
   };
 }

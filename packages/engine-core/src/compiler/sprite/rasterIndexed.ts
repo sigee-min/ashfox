@@ -1,5 +1,5 @@
-import type { Plane, SpriteDocument } from '../../project/sprite/contract';
-import { failSprite } from '../../project/sprite/readHelp';
+import { SpriteInputError, type Plane, type SpriteDocument } from '../../project/sprite/contract';
+import { keySourceSpan } from '../../project/source/spans';
 import { relativeLuminance } from '../../textures/oklch';
 import { sealCanonicalRgba } from '../../textures/textureRecipe/raster';
 import { visitCells } from './rasterCells';
@@ -74,7 +74,10 @@ const planeMask = (plane: Plane, grid: Grid, total: number, clip?: Uint8Array) =
   let inside = false;
   for (const op of plane.mask) {
     visitCells(op, (x, y) => {
-      const i = grid.cell(x + ox, y + oy);
+      const axes = plane.axes;
+      const i = axes
+        ? grid.cell(ox + axes[0][0] * x + axes[1][0] * y, oy + axes[0][1] * x + axes[1][1] * y)
+        : grid.cell(x + ox, y + oy);
       if (i >= 0 && !op.subtract) inside = true;
       if (i >= 0 && (!clip || clip[i])) mask[i] = op.subtract ? 0 : (op.tone ?? plane.stop) + 1;
     });
@@ -92,7 +95,6 @@ const paint = (
   deliberate: Uint8Array,
   clip?: Uint8Array,
 ) => {
-  const [ox, oy] = p.at;
   const role = Number(p.intent !== undefined);
   // Resolve local one-based stops before touching the canvas.
 
@@ -107,7 +109,7 @@ const paint = (
     else if (p.shadow !== undefined && (!mask[grid.cell(x, y + 1)] || !mask[grid.cell(x + 1, y)]))
       tone = p.shadow;
     else if (p.dither !== undefined && tone === p.stop) {
-      if (bayer[((y - oy) & 3) * 4 + ((x - ox) & 3)]! < p.dither) tone++;
+      if (bayer[(y & 3) * 4 + (x & 3)]! < p.dither) tone++;
       deliberate[i] = 1;
     }
     mask[i] = tone + 1;
@@ -173,7 +175,15 @@ export const rasterizeIndexed = (doc: SpriteDocument, file: string) => {
       if (last.get(p.clip.target) === i) masks.delete(p.clip.target);
     }
     const { mask, inside } = planeMask(p, grid, total, clip);
-    if (!inside) failSprite(file, '/item/layers/' + i, 'plane intersects canvas', p.id);
+    if (!inside)
+      throw new SpriteInputError({
+        code: 'sprite.contract',
+        file,
+        ...keySourceSpan(p, ''),
+        pointer: '/item/layers/' + i,
+        expected: 'plane intersects canvas',
+        actual: p.id,
+      });
     if (last.has(p.id)) masks.set(p.id, mask);
     paint(width, p, offset, mask, grid, indices, deliberate, clip);
   });

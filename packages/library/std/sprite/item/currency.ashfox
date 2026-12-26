@@ -1,16 +1,16 @@
 ashfox 1
 module currency {
   export resource gold_coin : material {
-    ramp = [#311f18, #70481d, #a87e1f, #cfbc6a, #efedc5];
+    ramp = [#251620, #583221, #895328, #bb8943, #e2c072, #f6e6ad];
   }
   export resource silver_coin : material {
-    ramp = [#102729, #39515d, #718293, #b5bac4, #eaebf0];
+    ramp = [#171723, #2c3145, #4b5671, #79889b, #b6c3c8, #f8ecd9];
   }
   export resource copper_coin : material {
     ramp = [#361d1f, #853f32, #c57245, #e4b389, #f8e9d2];
   }
   export resource prism_shard : material {
-    ramp = [#0f2820, #0c5f58, #2198a4, #7fc8da, #d6f0fc];
+    ramp = [#11142b, #193248, #1a596b, #298589, #75baad, #dcebcf];
   }
   export resource vault_ruby : material {
     ramp = [#351c2b, #8c3957, #e8627b, #ffa7ae, #ffe6e4];
@@ -54,5 +54,25 @@ module currency {
     disc rim { tone = 3; at = (7px, 7px); size = (82px, 82px); }
     disc slot { tone = 1; at = (10px, 10px); size = (76px, 76px); }
     disc hole { mode = subtract; at = (12px, 12px); size = (72px, 72px); }
+  }
+
+  export resource coin : part {
+    part body { mask = coin_disc; at = (0px, 0px); material = gold_coin; tone = 2; outline = sel_out; }
+    polygon gleam { points = [(14px, 33px), (24px, 18px), (36px, 12px), (51px, 12px), (51px, 15px), (38px, 16px), (26px, 22px), (17px, 34px)]; material = gold_coin; tone = 5; outline = off; }
+  }
+
+  export resource gem : part {
+    part body { mask = gem_lozenge; at = (0px, 0px); material = prism_shard; tone = 2; outline = sel_out; }
+    line edge { from = (11px, 21px); to = (22px, 9px); thickness = 1px; material = prism_shard; tone = 5; outline = off; }
+  }
+
+  export resource star : part {
+    part body { mask = star_token; at = (0px, 0px); material = gold_coin; tone = 2; outline = sel_out; }
+    disc light { at = (26px, 26px); size = (9px, 9px); material = gold_coin; tone = 5; outline = off; }
+  }
+
+  export resource silver_ring : part {
+    part body { mask = coin_ring; at = (0px, 0px); material = silver_coin; tone = 2; outline = sel_out; }
+    polygon shine { points = [(0px, 32px), (32px, 0px), (48px, 0px), (0px, 48px)]; material = silver_coin; tone = 5; clip_to = body; inset = 2px; outline = off; }
   }
 }

@@ -37,6 +37,7 @@ export interface SpriteSourceUnit {
   readonly hookAliases?: readonly string[];
   readonly outputs: readonly RawDeclaredOutput[];
   readonly previews: readonly RawDeclaredPreview[];
+  readonly parts: readonly Record<string, unknown>[];
   readonly masks: readonly Record<string, unknown>[];
   readonly materials: readonly Record<string, unknown>[];
   readonly finishes: readonly Record<string, unknown>[];
@@ -53,6 +54,7 @@ interface ParsedMembers {
   readonly aliases: Set<string>;
   readonly outputs: RawDeclaredOutput[];
   readonly previews: RawDeclaredPreview[];
+  readonly parts: Record<string, unknown>[];
   readonly masks: Record<string, unknown>[];
   readonly materials: Record<string, unknown>[];
   readonly finishes: Record<string, unknown>[];
@@ -62,12 +64,17 @@ interface ParsedMembers {
   readonly item: Record<string, unknown>;
 }
 
+const generatedFields = new Set(['layers', 'anchors', 'overrides', 'shapes']);
 const SHAPE_KINDS = new Set(['rect', 'disc', 'line', 'polygon', 'dot', 'patch']);
 const LAYER_OPS = new Set(['fill', 'part']);
-const DECL_KINDS = new Set(['mask', 'material', 'finish']);
+const DECL_KINDS = new Set(['mask', 'material', 'finish', 'part']);
 
 const PIXEL_KEYS = new Set([
   'at',
+  'move',
+  'step',
+  'radius',
+  'origin',
   'from',
   'to',
   'canvas',
@@ -167,22 +174,23 @@ const lowerNamedSubblock = (
   if (stmt.typeRef) {
     failSyntax(file, stmt.span, 'plain block header', stmt.blockKind);
   }
-  const inner = lowerBlock(stmt.block, file, depth + 1, false);
-  if (SHAPE_KINDS.has(stmt.blockKind)) {
-    if (forMask) {
-      appendMaskShape(stmt, inner, record, file);
-      return;
-    }
-    if (stmt.name === null) {
-      if ('shape' in record) failSyntax(file, stmt.span, 'unique shape', 'duplicate shape');
-      record.shape = normalizeShapeBlock(stmt.blockKind, inner, (expected, actual) =>
-        failSyntax(file, stmt.span, expected, actual),
-      );
-      noteSourceSpan(record, 'shape', file, stmt.span);
-      return;
-    }
+  const kind = stmt.blockKind;
+  if (!forMask && (SHAPE_KINDS.has(kind) || LAYER_OPS.has(kind))) {
+    const layers = (record.layers ??= []) as Record<string, unknown>[];
+    addLayerBlock(file, layers, stmt, depth + 1);
+    return;
   }
-  if (stmt.name !== null || Object.hasOwn(record, stmt.blockKind)) {
+  const inner = lowerBlock(stmt.block, file, depth + 1);
+  if (forMask && SHAPE_KINDS.has(kind)) return appendMaskShape(stmt, inner, record, file);
+  if ((kind === 'anchor' && stmt.name) || (kind === 'override' && !stmt.name)) {
+    const list = (record[kind + 's'] ??= []) as Record<string, unknown>[];
+    if ('id' in inner) failSyntax(file, stmt.span, 'declaration-owned id', 'id');
+    if (stmt.name) inner.id = stmt.name;
+    noteSourceSpan(inner, '', file, stmt.span);
+    list.push(inner);
+    return;
+  }
+  if (stmt.name !== null || generatedFields.has(kind) || Object.hasOwn(record, stmt.blockKind)) {
     failSyntax(file, stmt.span, 'unique unnamed property block', stmt.blockKind);
   }
   record[stmt.blockKind] = inner;
@@ -195,7 +203,7 @@ const lowerAssign = (
   file: string,
 ): void => {
   assertSimpleAssign(stmt, file, failSyntax);
-  if (Object.hasOwn(record, stmt.path)) {
+  if (generatedFields.has(stmt.path) || Object.hasOwn(record, stmt.path)) {
     failSyntax(file, stmt.span, 'unique property ' + stmt.path, stmt.path);
   }
   record[stmt.path] = exprToValue(stmt.value, file, PIXEL_KEYS.has(stmt.path));
@@ -211,7 +219,7 @@ const lowerBlock = (
   depth = 0,
   forMask = false,
 ): Record<string, unknown> => {
-  if (depth > 16) failSyntax(file, block.span, 'nesting <= 16', 'deep block');
+  if (depth > 32) failSyntax(file, block.span, 'nesting <= 32', 'deep block');
   const record: Record<string, unknown> = {};
   noteSourceSpan(record, '', file, block.span);
   SourceFailureError.readStatements(block.statements, (stmt) => {
@@ -227,7 +235,7 @@ const addExportedDecl = (members: ParsedMembers, decl: AshfoxNamedBlock): void =
     failSyntax(members.file, decl.span, 'resource', decl.blockKind);
   const type = decl.typeRef ?? '';
   if (!DECL_KINDS.has(type) || !decl.name) {
-    failSyntax(members.file, decl.span, 'mask, material, or finish', type);
+    failSyntax(members.file, decl.span, 'mask, material, finish or part', type);
   }
   const record = lowerBlock(decl.block, members.file, 0, type === 'mask');
   if (Object.hasOwn(record, 'id')) {
@@ -235,20 +243,28 @@ const addExportedDecl = (members: ParsedMembers, decl: AshfoxNamedBlock): void =
   }
   const entry = copySourceSpans(record, { id: decl.name!, ...record });
   noteSourceSpan(entry, '', members.file, decl.span);
-  if (type === 'mask') members.masks.push(entry);
+  if (type === 'part') members.parts.push(entry);
+  else if (type === 'mask') members.masks.push(entry);
   else if (type === 'finish') members.finishes.push(entry);
   else members.materials.push(entry);
 };
 
-const addShapeLayer = (
+const addLayerBlock = (
   file: string,
   layers: Record<string, unknown>[],
   stmt: AshfoxNamedBlock,
+  depth = 0,
 ): void => {
-  if (!stmt.name) failSyntax(file, stmt.span, 'named shape layer', stmt.blockKind);
-  const body = lowerBlock(stmt.block, file);
+  if (!stmt.name) failSyntax(file, stmt.span, 'named layer', stmt.blockKind);
+  const body = lowerBlock(stmt.block, file, depth);
   if ('id' in body || 'op' in body) {
     failSyntax(file, stmt.span, 'declaration-owned layer id and op', 'id/op');
+  }
+  if (!SHAPE_KINDS.has(stmt.blockKind)) {
+    const layer = { id: stmt.name, op: stmt.blockKind, ...body };
+    noteSourceSpan(layer, '', file, stmt.span);
+    layers.push(layer);
+    return;
   }
   const shapeKeys = new Set(
     stmt.blockKind === 'disc' ? ['at', 'size'] : (SHAPE_KEYS_BY_KIND[stmt.blockKind] ?? []),
@@ -269,21 +285,6 @@ const addShapeLayer = (
   layers.push(layer);
 };
 
-const addLayerBlock = (
-  file: string,
-  layers: Record<string, unknown>[],
-  stmt: AshfoxNamedBlock,
-): void => {
-  if (!stmt.name) failSyntax(file, stmt.span, 'named layer', stmt.blockKind);
-  const body = lowerBlock(stmt.block, file);
-  if ('id' in body || 'op' in body) {
-    failSyntax(file, stmt.span, 'declaration-owned layer id and op', 'id/op');
-  }
-  const layer = copySourceSpans(body, { id: stmt.name, op: stmt.blockKind, ...body });
-  noteSourceSpan(layer, '', file, stmt.span);
-  layers.push(layer);
-};
-
 const handleTopNamedBlock = (members: ParsedMembers, stmt: AshfoxNamedBlock): void => {
   if (HOOK_PASS_KINDS.has(stmt.blockKind)) return;
   if (stmt.blockKind === 'preview') {
@@ -298,11 +299,7 @@ const handleTopNamedBlock = (members: ParsedMembers, stmt: AshfoxNamedBlock): vo
     addExportedDecl(members, stmt);
     return;
   }
-  if (SHAPE_KINDS.has(stmt.blockKind)) {
-    addShapeLayer(members.file, members.layers, stmt);
-    return;
-  }
-  if (LAYER_OPS.has(stmt.blockKind)) {
+  if (SHAPE_KINDS.has(stmt.blockKind) || LAYER_OPS.has(stmt.blockKind)) {
     addLayerBlock(members.file, members.layers, stmt);
     return;
   }
@@ -401,6 +398,7 @@ export const lowerSpriteSource = (
     aliases: new Set(),
     outputs: [],
     previews: [],
+    parts: [],
     masks: [],
     materials: [],
     finishes: [],
@@ -424,6 +422,7 @@ export const lowerSpriteSource = (
     ...(hookAliases.length > 0 ? { hookAliases } : {}),
     outputs: members.outputs,
     previews: members.previews,
+    parts: members.parts,
     masks: members.masks,
     materials: members.materials,
     finishes: members.finishes,

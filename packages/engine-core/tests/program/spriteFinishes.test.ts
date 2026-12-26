@@ -10,7 +10,7 @@ const std = { path: virtualLibraryLogicalPath(STD), source: loadStdLibsCached().
 const cache = createSpriteWorkspaceCache();
 const build = (profile: string, layers: string, edited: Partial<typeof packs> = {}) => {
   const used = new Set(
-    [...layers.matchAll(/(?:finish|mask) = (\w+)\./g)].map(([, alias]) => alias!),
+    [...layers.matchAll(/(?:finish|mask|use) = (\w+)\./g)].map(([, alias]) => alias!),
   );
   const source = `ashfox 1 sprite sheet {
     ${[...used].map((a) => `import "${a === 'std' ? STD : `./${a}.ashfox`}" as ${a};`).join(' ')}
@@ -103,3 +103,58 @@ assert.deepEqual(
   pixels('icon', stamp, { kiln: motif.replace('module signs {', 'module signs {' + unused) }),
   seal,
 );
+
+const badge =
+  motif.slice(0, -1) +
+  `
+  export resource gold : material { ramp = [#29172e,#9a3547,#ff5141,#ffe398]; }
+  export resource badge : part {
+    anchor tip { at = (1px,0px); }
+    part base { mask = seal; material = gold; tone = 1; outline = off; }
+    dot gem { at = (0px,0px); material = gold; tone = 3; outline = off; }
+  }
+}`;
+const badges = `
+  part row { at = (6px,6px);
+    part pair { use = kiln.badge; mirror = x; turn = 1; repeat { count = 2; step = (5px,0px); } }
+    part pin { relative = "pair[1].tip"; at = (1px,0px);
+      dot point { at = (0px,0px); material = ink; tone = 3; outline = off; } }
+    override { target = "pair[1].gem"; hide = true; }
+    override { target = "pair[0].gem"; move = (1px,0px); material = ink; }
+  }`;
+const draw = (body: string) => pixels('icon', body, { kiln: badge });
+const row = draw(badges);
+const reds = (x: number, y: number) => row[4 * (64 * y + x)];
+assert.deepEqual([reds(6, 5), reds(6, 6), reds(11, 6), reds(12, 5)], [221, 154, 154, 221]);
+assert.deepEqual(
+  [4, 5, 6].map((x) => alphaOf(row)[6 * 64 + x]),
+  [0, 255, 255],
+);
+assert.equal(alphaOf(row)[5 * 64 + 5], 0);
+assert.deepEqual(draw(stamp + badges).slice(0, 64 * 32), row.slice(0, 64 * 32));
+for (const [from, to, expected] of [
+  ['pair[1].tip', 'pin.tip', 'acyclic'],
+  ['pair[1].tip', 'pair[0].lost', 'named anchor'],
+  ['part pin', 'part pair', 'unique sibling'],
+  ['count = 2', 'count = 16384', 'bounded'],
+  ['pair[1].gem', 'pair[2].gem', 'override target'],
+] as const) {
+  const bad = build('icon', badges.replace(from, to), { kiln: badge });
+  assert.ok(!bad.ok);
+  assert.ok(bad.diagnostics[0]?.expected.includes(expected), JSON.stringify(bad.diagnostics));
+  assert.ok(bad.diagnostics[0]?.span);
+}
+
+const wheel =
+  'part wheel { at = (12px,12px); origin = (1px,1px); repeat { count = 3; radius = 3px; } dot hub { at = (1px,1px); material = ink; tone = 2; outline = off; } }';
+const orbit = alphaOf(draw(wheel));
+assert.deepEqual(
+  [...orbit.keys()].filter((i) => orbit[i]),
+  [9 * 64 + 10, 12 * 64 + 15, 15 * 64 + 10],
+);
+const recursive = build('icon', badges, {
+  kiln: badge.replace('anchor tip', 'part loop { use = badge; } anchor tip'),
+});
+assert.ok(!recursive.ok);
+assert.equal(recursive.diagnostics[0]?.file, 'assets/kiln.ashfox');
+assert.match(recursive.diagnostics[0]!.expected, /acyclic part/);

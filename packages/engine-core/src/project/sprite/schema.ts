@@ -1,12 +1,23 @@
 import { blockSchema } from '@ashfox/internal-contracts';
+const placement = ['at', 'origin', 'relative', 'mirror', 'turn', 'repeat', 'anchors'];
 const paint = ['id', 'op', 'material', 'tone'];
 const options = ['top', 'shadow', 'finish', 'outline', 'intent', 'dither', 'clip_to', 'inset'];
 export const spriteSchemas = {
   finish: blockSchema('sprite.finish', ['id', 'top', 'shadow']),
-  part: blockSchema('sprite.part', [...paint, 'mask', 'at'], options),
+  part: blockSchema('sprite.part', [...paint, 'mask'], [...options, ...placement]),
+  group: blockSchema('sprite.group', ['id', 'op', 'layers'], [...placement, 'overrides']),
+  instance: blockSchema('sprite.instance', ['id', 'op', 'use'], [...placement, 'overrides']),
+  definition: blockSchema(
+    'sprite.definition',
+    ['id', 'layers'],
+    ['origin', 'anchors', 'overrides'],
+  ),
+  anchor: blockSchema('sprite.anchor', ['id', 'at']),
+  repeat: blockSchema('sprite.repeat', ['count'], ['step', 'radius']),
+  override: blockSchema('sprite.override', ['target'], ['move', 'hide', 'material']),
   shape: blockSchema('sprite.shape', [...paint, 'shape'], options),
   fill: blockSchema('sprite.fill', paint, options),
-  document: blockSchema('sprite.document', ['masks', 'materials', 'item'], ['finishes']),
+  document: blockSchema('sprite.document', ['masks', 'materials', 'item'], ['finishes', 'parts']),
   item: blockSchema('sprite.item', ['id', 'profile', 'layers'], ['canvas', 'slice']),
   material: blockSchema('sprite.material', ['id', 'ramp'], ['opacity']),
   mask: blockSchema('sprite.mask', ['id', 'size'], ['shapes']),
