@@ -186,7 +186,13 @@ impl Clusters {
                         PrimitiveTopology::TriangleList,
                         RenderAssetUsages::RENDER_WORLD,
                     )
-                    .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, vertices),
+                    .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, vertices)
+                    .with_inserted_indices(bevy::mesh::Indices::U16(
+                        (0..(CLUSTER * count) as u16)
+                            .step_by(4)
+                            .flat_map(|i| [i, i + 1, i + 2, i, i + 2, i + 3])
+                            .collect(),
+                    )),
                 )
             });
         }

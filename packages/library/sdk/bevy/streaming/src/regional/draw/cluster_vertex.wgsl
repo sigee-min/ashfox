@@ -19,8 +19,8 @@ struct Row { at: vec4<f32>, turn: vec4<f32> }
 @vertex
 fn vertex(@builtin(instance_index) instance: u32, @location(0) ordinal: vec3<f32>) -> VertexOutput {
     let tag = mesh_functions::get_tag(instance);
-    let offset = min(u32(ordinal.x), ((tag & 127u) + 1u) * 192u - 1u);
-    let row = rows[(tag >> 7u) + offset / 192u];
+    let offset = min(u32(ordinal.x), ((tag & 127u) + 1u) * 128u - 1u);
+    let row = rows[(tag >> 7u) + offset / 128u];
     let source = bitcast<u32>(row.at.w);
     var out: VertexOutput;
     let first = bitcast<u32>(row.turn.w);
@@ -28,7 +28,7 @@ fn vertex(@builtin(instance_index) instance: u32, @location(0) ordinal: vec3<f32
         out.position = vec4<f32>(0., 0., 0., 1.);
         return out;
     }
-    let i = offset % 192u;
+    let i = offset % 128u;
     let back = corners[(source + 1u) * 4u + i / 4u][i % 4u];
     let at = (source - back) * 4u;
     let v = Corner(bitcast<vec4<f32>>(corners[at]), bitcast<vec4<f32>>(corners[at + 1u]),
