@@ -135,16 +135,24 @@ export async function run() {
   const places = [0, 1.4].map(y => new THREE.Matrix4().makeTranslation(0, y, 0));
   const furnish = () => draw.furnish(new Map([[0, places]]), new Set());
   furnish();
-  let mrt;
+  let mrt, ids, previous, resolved, fail = false;
   const render = r.render.bind(r);
-  r.render = (scene, camera) => { if (r.getRenderTarget()?.textures.length === 4) mrt = r.getRenderTarget(); render(scene, camera); };
+  r.render = (scene, camera) => {
+    const target = r.getRenderTarget(), u = scene.children[0]?.material?.uniforms;
+    if (target?.textures.length === 4) mrt = target;
+    if (u?.uCurrObjectIdTex) {
+      ids = u.uCurrObjectIdTex.value.renderTarget; previous = u.uPrevObjectIdTex.value.renderTarget; resolved = target;
+      if (fail) throw new Error('abort resolve');
+    }
+    render(scene, camera);
+  };
   const project = (x: number) => new THREE.Vector3(x, 0, 0).project(pdCam).x / 2;
   const sample = (t: number, expected: number, label: string, cut = false, eye = pdCam.position) => {
     draw.animate(t, eye);
     graph.render(room, pdCam, { ...opts, cameraCut: cut });
     const read = (x, att) => rdMrt(mrt, att, Math.floor((0.5 + project(x)) * mrt.width), Math.floor(mrt.height / 2));
-    const [, , normalZ, depth] = read(t - 1, 0);
-    const [a, y] = read(t - 1, 3), b = read(1, 3)[0], glow = read(t - 1, 2)[1], dark = read(1, 2)[1];
+    const jointX = t - 0.75, [, , normalZ, depth] = read(jointX, 0);
+    const [a, y] = read(jointX, 3), b = read(1, 3)[0], glow = read(jointX, 2)[1], dark = read(1, 2)[1];
     r.setRenderTarget(null);
     pfChecks.push(['regional ' + label, Math.abs(a - expected) < 0.001 && Math.abs(y) < 0.001 &&
       Math.abs(b - (label === 'camera' ? expected : 0)) < 0.001 && Math.abs(glow - 0.5) < 0.01 && dark === 0 &&
@@ -162,16 +170,46 @@ export async function run() {
   sample(0, 0, 'rest', false, new THREE.Vector3(80, 0, 0));
   sample(0.4, 0, 'resume');
   draw.furnish(new Map(), new Set());
-  const page = { base: layer, mr: layer, normal: layer, layers: 2, size: 1 };
+  const pixels = new Uint8Array(32).fill(255); pixels[19] = pixels[27] = 0;
+  const base = new THREE.DataArrayTexture(pixels, 2, 2, 2); base.needsUpdate = true;
+  const page = { base, mr: layer, normal: layer, layers: 2, size: 2 };
   parts.forEach((part, i) => {
-    part.surface = { page, layer: { layer: i, page: 0, width: 1, height: 1 } };
-    part.material = new THREE.MeshStandardMaterial({ emissive: new THREE.Color(0, i * 0.5, 0) });
+    part.surface = { page, layer: { layer: i, page: 0, width: 2, height: 2 } };
+    part.material = new THREE.MeshStandardMaterial({ alphaTest: 0.5, emissive: new THREE.Color(0, i * 0.5, 0) });
   });
-  draw.show({ tile: { level: 0, x: 0, z: 0 }, root: new THREE.Group(), meshes: [], plants: [],
-    placements: [{ archetype: 0, turn: 0, x: 0, y: 0, z: 0 }] }, true);
-  draw.flush(); sample(0, 0, 'cluster first');
+  const tile = { tile: { level: 0, x: 0, z: 0 }, root: new THREE.Group(), meshes: [], plants: [],
+    placements: [-4, 0].map(x => ({ archetype: 0, turn: 0, x, y: 0, z: 0 })) };
+  draw.show(tile, true); draw.flush();
+  const at = (x) => Math.floor((0.5 + project(x)) * mrt.width);
+  const id = (x, target = ids) => { r.setRenderTarget(target); const [lo, mid, hi] = px(at(x), mrt.height / 2); r.setRenderTarget(null); return lo + 256 * mid + 65536 * hi; };
+  const check = (label, t, reject, { same = true, cut = false, eye = pdCam.position } = {}) => {
+    sample(t, 0, label, cut, eye); const x = t - 0.75;
+    const now = id(x), last = id(x, previous), v = rdMrt(resolved, 0, at(x), mrt.height / 2);
+    pfChecks.push([label, now > 0 && (now === last) === same && (v[2] > 0.95) === reject, [now, last, v]]);
+    r.setRenderTarget(null);
+  };
+  sample(0, 0, 'cluster first', true); check('steady joint', 0, false);
+  const solid = id(-0.75), fixed = id(1), other = id(-3), hole = id(-1.3);
+  pfChecks.push(['clear cutout', !hole && fixed && other && new Set([solid, fixed, other]).size === 3, [solid, fixed, other, hole]]);
+  const behind = new THREE.Mesh(bgGeo, pdMat); behind.position.z = -0.5; room.add(behind);
   draw.animate(0.1, pdCam.position);
   sample(0.25, project(-1) - project(-0.75), 'cluster joint');
+  const back = id(0), moved = rdMrt(resolved, 0, at(-0.5), mrt.height / 2);
+  pfChecks.push(['resolved joint', Math.abs(moved[0] - project(-1) + project(-0.75)) < 0.001 && moved[2] < 0.95, moved]);
+  pfChecks.push(['opaque cutout', back && back !== solid && id(-1.05) === back && id(-0.5) === solid, [back, id(-1.05), id(-0.5), solid]]);
+  pdCam.position.x = 1.4; pdCam.updateMatrixWorld(); graph.render(room, pdCam, opts);
+  pfChecks.push(['compaction', id(1) === fixed && id(-0.5) === solid, [id(1), fixed, id(-0.5), solid]]);
+  check('compact history', 0.25, false);
+  draw.show(tile, false); tile.placements = [{ ...tile.placements[1] }]; draw.show(tile, true); draw.flush();
+  check('new placement', 0.25, true, { same: false }); check('replacement recovery', 0.25, false);
+  check('cut history', 0.25, true, { cut: true });
+  sample(0, project(-0.75) - project(-1), 'return');
+  check('pose invalid', 0, true, { eye: new THREE.Vector3(80, 0, 0) });
+  check('pose resumed', 0, true); check('pose recovery', 0, false);
+  fail = true;
+  try { draw.animate(0.8, pdCam.position); graph.render(room, pdCam, opts); } catch (e) { eq(e.message, 'abort resolve', 'failure'); fail = false; }
+  check('failed history', 0, true); check('retry history', 0, false);
+  base.dispose();
   for (const part of parts) part.material.dispose();
   r.render = render; draw.dispose(); layer.dispose(); material.dispose();
   for (const part of parts) part.geometry.dispose();

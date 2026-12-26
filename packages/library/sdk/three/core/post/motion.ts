@@ -118,6 +118,14 @@ const makeRowTexture = (data: Float32Array, rows: number, columns = 1): THREE.Da
  * Snapshot only rendered frames. Several animation ticks may precede a single draw. */
 export const regionalPoses = new WeakMap<THREE.Object3D, RegionalPoses>();
 
+export const clusterIds = new WeakMap<
+  THREE.Mesh,
+  {
+    span: number;
+    bind(proxy: THREE.ShaderMaterial): void;
+  }
+>();
+
 export class RegionalPoses {
   readonly live: Uint8Array;
   previous?: THREE.DataTexture;
@@ -455,8 +463,11 @@ export class PostMotionPass {
     this.frameDynMeshes.length = this.frameDynRecs.length = this.frameDynValid.length = 0;
   }
 
-  private allocateId(span = 1): number {
-    const step = Math.max(1, span);
+  private allocateId(mesh: THREE.Mesh): number {
+    const step =
+      mesh instanceof THREE.InstancedMesh
+        ? Math.max(1, mesh.count)
+        : (clusterIds.get(mesh)?.span ?? 1);
     if (this.nextObjectId + step >= ID_MODULUS) this.nextObjectId = 1;
     const id = this.nextObjectId;
     this.nextObjectId += step;
@@ -467,7 +478,7 @@ export class PostMotionPass {
     let rec = this.records.get(mesh);
     if (!rec || !this.liveRecords.has(rec)) {
       rec = {
-        id: this.allocateId(mesh instanceof THREE.InstancedMesh ? Math.max(1, mesh.count) : 1),
+        id: this.allocateId(mesh),
         lastSeenFrame: this.frameCounter,
         hasPose: false,
         lastEpoch: readMotionEpoch(mesh),
@@ -604,6 +615,7 @@ export class PostMotionPass {
     });
     const iTag = `ashfox_obj_id_v1_${isSkinned}_${isInst}`;
     idMat.customProgramCacheKey = () => iTag;
+    clusterIds.get(mesh)?.bind(idMat);
     idMat.onBeforeRender = (_renderer, _scene, _camera, _geometry, object) => {
       const binding = this.idBindings.get(object);
       if (!binding) return;
@@ -779,7 +791,7 @@ export class PostMotionPass {
       mesh instanceof THREE.InstancedMesh && rec.lastInstanceCount !== mesh.count;
     const epochChanged = rec.lastEpoch !== epoch || regionalPoses.get(mesh)?.valid === false;
     if (geomChanged || matChanged || skelChanged || countChanged || epochChanged) {
-      rec.id = this.allocateId(mesh instanceof THREE.InstancedMesh ? Math.max(1, mesh.count) : 1);
+      rec.id = this.allocateId(mesh);
     }
     const hardInvalid =
       resetMotion || !rec.hasPose || geomChanged || skelChanged || countChanged || epochChanged;
@@ -992,6 +1004,7 @@ export class PostMotionPass {
       }
       rp.geometry = mesh.geometry;
       rp.material = idMat;
+      rp.onBeforeRender = clusterIds.has(mesh) ? mesh.onBeforeRender : NOOP_RENDER;
       proxy = rp;
       rigidIdx += 1;
     }
