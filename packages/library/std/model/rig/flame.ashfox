@@ -20,7 +20,7 @@ module flame {
     bind flame { parent_origin = (0u, 2u, 0u); }
     bind tip { parent_origin = (0u, 5u, 0u); }
   }
-  export motion burn : FlameRig {
+  export motion burn : FlameRig { purpose = action;
     duration = 0.8s; fps = 10; loop = loop;
     track flame.scale { key 0s = (1, 1, 1) linear; key 0.2s = (0.9, 1.15, 0.9) linear; key 0.5s = (1.05, 0.85, 1.05) linear; key 0.8s = (1, 1, 1) linear; }
     track tip.scale { key 0s = (1, 1, 1) linear; key 0.3s = (1, 0.6, 1) linear; key 0.6s = (1, 1.4, 1) linear; key 0.8s = (1, 1, 1) linear; }

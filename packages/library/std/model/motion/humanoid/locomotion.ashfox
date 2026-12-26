@@ -151,7 +151,7 @@ thigh_r=none;
 shin_r=none;
 }
 }
-export motion biped_jump : biped.BipedRig{
+export motion biped_jump : biped.BipedRig{ purpose = action;
 duration=0.8s;
 fps=30;
 loop=once;
@@ -165,7 +165,7 @@ thigh_r=none;
 shin_r=none;
 }
 }
-export motion biped_fall : biped.BipedRig{
+export motion biped_fall : biped.BipedRig{ purpose = action;
 duration=0.9s;
 fps=24;
 loop=loop;
@@ -179,7 +179,7 @@ thigh_r=none;
 shin_r=none;
 }
 }
-export motion biped_land : biped.BipedRig{
+export motion biped_land : biped.BipedRig{ purpose = action;
 duration=0.55s;
 fps=30;
 loop=once;
@@ -209,7 +209,7 @@ thigh_r=none;
 shin_r=none;
 }
 }
-export motion biped_dodge_roll : biped.BipedRig{
+export motion biped_dodge_roll : biped.BipedRig{ purpose = action;
 duration=0.84s;
 fps=30;
 loop=once;

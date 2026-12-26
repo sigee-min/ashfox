@@ -50,17 +50,17 @@ model flock_bird {
     }
   }
   settings { density = 16; forward = north; profile = prop; crowd = true; crowd_fps = 15; }
-  motion glide : BirdRig {
+  motion glide : BirdRig { purpose = action;
     duration = 1.0s; fps = 15; loop = loop;
     track wing_l.rotation { key 0s = (0deg,0deg,8deg) linear; key 0.5s = (0deg,0deg,4deg) linear; key 1.0s = (0deg,0deg,8deg) linear; }
     track wing_r.rotation { key 0s = (0deg,0deg,-8deg) linear; key 0.5s = (0deg,0deg,-4deg) linear; key 1.0s = (0deg,0deg,-8deg) linear; }
   }
-  motion flap : BirdRig {
+  motion flap : BirdRig { purpose = action;
     duration = 0.6s; fps = 15; loop = loop;
     track wing_l.rotation { key 0s = (0deg,0deg,-28deg) linear; key 0.3s = (0deg,0deg,32deg) linear; key 0.6s = (0deg,0deg,-28deg) linear; }
     track wing_r.rotation { key 0s = (0deg,0deg,28deg) linear; key 0.3s = (0deg,0deg,-32deg) linear; key 0.6s = (0deg,0deg,28deg) linear; }
   }
-  motions = [glide, flap];
+  motions = [glide = glide, flap = flap];
   skeleton = BirdSkel;
   use shape : BirdBody { bird = BirdRig; paint = BirdPaint; }
 }

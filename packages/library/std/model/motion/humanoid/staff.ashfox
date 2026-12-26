@@ -137,7 +137,7 @@ module staff {
     }
   }
 
-  export motion area_burst : biped.BipedRig {
+  export motion area_burst : biped.BipedRig { purpose = action;
     duration = 1.0s;
     fps = 30;
     loop = once;

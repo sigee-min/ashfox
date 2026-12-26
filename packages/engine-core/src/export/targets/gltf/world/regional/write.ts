@@ -5,6 +5,7 @@
  */
 import { compareText } from '@ashfox/internal-contracts';
 
+import type { WorldModelBinding } from '../../../../../../../../packages/library/sdk/spec/lifeModels';
 import { REGIONAL_INDEX_FORMAT } from '../../../../../../../../packages/library/sdk/spec/regionalIndex';
 import type {
   RegionalArchetype,
@@ -50,6 +51,7 @@ export type RegionalModel =
   | { readonly structure: StructureArchetype }
   /** A model with its own images: `exterior.glb` and the files beside it. */
   | {
+      readonly actions?: WorldModelBinding['actions'];
       readonly targets?: readonly RegionalTarget[];
       readonly files: readonly { readonly role: string; readonly bytes: Uint8Array }[];
     };
@@ -311,6 +313,17 @@ const insideOf = (
     ),
 });
 
+const placedDesign = (
+  design: Parameters<typeof fromPivot>[0],
+  model: RegionalModel,
+  pivot: Kind['pivot'],
+) => {
+  const placed = fromPivot(design, pivot);
+  if (!placed.behaviour) return placed;
+  if (!('actions' in model) || !model.actions) throw new Error('Actor has no motion selection');
+  return { ...placed, behaviour: { ...placed.behaviour, actions: model.actions } };
+};
+
 /**
  * Everything the plan places, sorted, then the models standing in its structures, with the files
  * of each, and the array its structures share. The array needs every structure's tiles, so all
@@ -389,7 +402,7 @@ async function* writeArchetypes(
       ...(maps ? { maps } : {}),
       ...(batch ? { batch } : {}),
       // A model that only stands in structures has no design: its light is in theirs.
-      ...(at < own.length ? fromPivot(scene.designs.get(id)!, pivot) : {}),
+      ...(at < own.length ? placedDesign(design!, model, pivot) : {}),
       ...(inside ? { interior: inside } : {}),
     });
   }

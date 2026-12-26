@@ -188,8 +188,10 @@ impl GameSpace {
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct GameModelClip {
-    /// Clip name.
+    /// Authored action.
     pub name: String,
+    /// Native animation identifier shared by aliases.
+    pub clip_id: String,
     /// Length in seconds.
     pub duration_seconds: f64,
 }
@@ -647,7 +649,7 @@ fn validate_entry(
             check_positive_finite(*units_per_meter, &format!("{label}.unitsPerMeter"))?;
             if clips
                 .iter()
-                .any(|c| c.name.is_empty() || c.duration_seconds < 0.)
+                .any(|c| c.name.is_empty() || c.clip_id.is_empty() || c.duration_seconds < 0.)
                 || colliders.as_ref().is_some_and(|set| !set.valid(clips))
             {
                 return Err(invalid(format!(

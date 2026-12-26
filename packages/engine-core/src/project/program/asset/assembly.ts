@@ -3,6 +3,7 @@ import type { SourceSpan } from '../../source/contract';
 import type {
   AssetAssemblyConnect,
   AssetAssemblyDecl,
+  AssetMotionBinding,
   AssetAssemblyUse,
   AssetHitzoneDecl,
   AssetParamSetDecl,
@@ -122,7 +123,7 @@ interface AssemblyState {
   settingsSeen: boolean;
   skeleton: AssetQualifiedName | null;
   readonly bindings: Omit<AssetPropertyDecl, 'kind'>[];
-  readonly motions: AssetQualifiedName[];
+  readonly motions: AssetMotionBinding[];
   readonly uses: AssetAssemblyUse[];
   readonly connections: AssetAssemblyConnect[];
   readonly variants: IndexedEntries<AssetVariantDecl>;
@@ -170,15 +171,31 @@ const readHitzone = (reader: AssetReader): AssetHitzoneDecl => {
   });
 };
 
-const readMotionsAssignment = (reader: AssetReader): readonly AssetQualifiedName[] => {
+const readNamedAssignmentAfterAction = (reader: AssetReader) => {
+  reader.expect('=', 'Expected = before motion reference.');
+  return reader.qualified('Expected motion reference.');
+};
+
+const readMotionsAssignment = (reader: AssetReader): readonly AssetMotionBinding[] => {
   reader.expectWord('motions', 'Expected motions.');
   reader.expect('=', 'Expected = after motions.');
   reader.expect('[', 'Expected [ to begin motions list.');
-  const motions: AssetQualifiedName[] = [];
+  const motions: AssetMotionBinding[] = [];
   while (!reader.check(']') && !reader.end()) {
-    motions.push(reader.qualified('Expected motion name.'));
+    const action = reader.id('Expected action.');
+    const role = reader.match(':') ? reader.id('Expected motion purpose.') : undefined;
+    const purpose = schemas.motion.fields.purpose.type.values.find((v) => v === role?.value);
+    if (role && !purpose) reader.fail('asset.invalid-purpose', 'Unknown motion purpose.', role);
+    const binding = !role || reader.check('=') ? readNamedAssignmentAfterAction(reader) : undefined;
+    motions.push({
+      action: action.value,
+      purpose,
+      binding,
+      span: join(action.span, reader.prevSpan()),
+    });
     if (!reader.match(',')) break;
   }
+  if (!motions.length) reader.fail('asset.missing-action', 'Expected a motion action.');
   reader.expect(']', 'Expected ] to close motions list.');
   reader.finish();
   return Object.freeze(motions);
@@ -229,7 +246,11 @@ const readAssemblyHeaderEntry = (reader: AssetReader, state: AssemblyState): boo
     const span = join(start.span, reader.prevSpan());
     state.bindings.push({
       name: 'motions',
-      value: { kind: 'vector', values: motions.map(bindingName), span },
+      value: {
+        kind: 'vector',
+        values: motions.map(({ action, span }) => ({ kind: 'name' as const, value: action, span })),
+        span,
+      },
       span,
     });
     state.motions.push(...motions);

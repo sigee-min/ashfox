@@ -89,13 +89,13 @@ Ashfox는 **`+X` 오른쪽**, **`+Y` 위**, **`-Z` 북쪽(앞)**(`+Z` 뒤)의 �
 
 {{source-code:4}}
 
-여러 다른 동작을 선택할 수 있지만 각 동작은 한 번만 할당하며 모두 선택된 skeleton의 rig를 대상으로 해야 합니다. component의 rig 포트도 같은 계약에 연결해야 합니다.
+왼쪽의 액션 이름은 고유해야 합니다. `feed = animation.dip`을 추가하면 `feed`와 `dip`이 트랙 하나를 공유합니다. motion마다 목적을 선언하고 skeleton과 component의 rig를 그대로 사용하세요. `walk: stride = animation.step`처럼 목적을 지정하면 바인딩과 일치하는지 검사합니다.
 
-`check`로 클립 이름과 길이를 확인한 뒤, `preview` 블록(`kind = gif; clip = "NAME";` 또는 `clip = "NAME"; time = SECONDS;`)을 선언해 `render --view <name>`으로 재생하세요.
+액션 이름으로 `preview` 블록(`kind = gif; clip = "NAME";` 또는 `clip = "NAME"; time = SECONDS;`)을 선언해 `render --view <name>`으로 재생하세요.
 
 ## 왜가리의 두 클립
 
-[쇼케이스 프로젝트](/downloads/showcase.zip)의 `assets/models/tideline_heron.ashfox`에서 `motions = [idle, fish]`를 찾으세요. 3초짜리 대기 동작과 2초짜리 사냥 동작은 같은 골격을 사용합니다. `neck`과 `head`의 회전이 합쳐져 부리 끝이 어떻게 움직이는지 살펴보세요. `portrait`는 0.5초 시점, `movement`는 한 주기 전체를 보여줍니다.
+[쇼케이스 프로젝트](/downloads/showcase.zip)의 `assets/models/tideline_heron.ashfox`에서 `motions = [idle = idle, fish = fish]`를 찾으세요. 3초짜리 대기 동작과 2초짜리 사냥 동작은 같은 골격을 사용합니다. `neck`과 `head`의 회전이 합쳐져 부리 끝이 어떻게 움직이는지 살펴보세요. `portrait`는 0.5초 시점, `movement`는 한 주기 전체를 보여줍니다.
 
 ## 모든 동작 리뷰하기
 

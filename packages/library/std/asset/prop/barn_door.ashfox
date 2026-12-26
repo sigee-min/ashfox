@@ -58,6 +58,6 @@ model barn_door {
   }
   settings { density = 16; forward = north; profile = prop; }
   skeleton = rig.BarnFrame;
-  motions = [rig.swing_open, rig.swing_shut];
+  motions = [swing_open = rig.swing_open, swing_shut = rig.swing_shut];
   use body : BarnDoor { frame = rig.DoorRig; skin = shop.BarnDoorFinish; }
 }

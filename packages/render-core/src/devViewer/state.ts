@@ -202,7 +202,7 @@ const applyViewerState = async (
         look: model.look,
         animations: model.clips,
         animationRoot: model.gltfRoot,
-        previewClip: resolveBuildReviewClip(doc)?.name ?? null,
+        previewClip: resolveBuildReviewClip(doc)?.actions?.[0] ?? null,
         dispose: () => (shadow.dispose(), model.dispose()),
       },
       [...model.selectable],

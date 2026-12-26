@@ -44,6 +44,6 @@ model shop_banner {
   }
   settings { density = 16; forward = north; profile = prop; }
   skeleton = rig.ShopFrame;
-  motions = [rig.sway];
+  motions = [sway = rig.sway];
   use body : ShopBanner { frame = rig.BannerRig; skin = shop.ShopBannerFinish; }
 }

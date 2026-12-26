@@ -51,7 +51,7 @@ ${
   import "std/model/motion/humanoid/staff" as ms; import "std/model/motion/humanoid/shield" as msh;`
 }
   settings { density = 16; forward = north; profile = creature; } skeleton = biped.${skelName};
-  ${motions ?? 'motions = [life.biped_death_front, life.biped_death_back,move.biped_sprint,move.biped_walk,m1.onehand_idle, m2.twohand_idle, mb.biped_bow_aim_hold, mx.biped_crossbow_aim, ms.staff_idle, msh.shield_block_hold];'}
+  ${motions ?? 'motions = [biped_death_front = life.biped_death_front, biped_death_back = life.biped_death_back, biped_sprint = move.biped_sprint, biped_walk = move.biped_walk, onehand_idle = m1.onehand_idle, twohand_idle = m2.twohand_idle, biped_bow_aim_hold = mb.biped_bow_aim_hold, biped_crossbow_aim = mx.biped_crossbow_aim, staff_idle = ms.staff_idle, shield_block_hold = msh.shield_block_hold];'}
   surface skin: body_kit.HumanBodySurface {
     material = double;
     texture atlas { density = 2; atlas = (128px, 128px); background = void; background_alpha = 255; palette { void = #22262e; tone = (#444c5c, #748096, #adb8cf); } ${['pelvis', 'belt', 'waist', 'chest', 'chest_detail', 'shoulder', 'neck', 'head', 'jaw', 'brow', 'ear', 'upper_arm', 'forearm', 'hand', 'thumb', 'thigh', 'shin', 'boot_cuff', 'boot', 'sole'].map((c) => `chart ${c}${finishes[c] ? ':finish.' + finishes[c] + '_finish' : ''} { layout = box; paint_key = actor__${c}; fill = tone; }`).join(' ')} }
@@ -76,7 +76,7 @@ model ${name} {
 ${motions ? '' : ` import "std/model/motion/quadruped" as moves;`}
  settings { density = 16; forward = north; profile = creature; }
  skeleton = rig.QuadrupedSkeleton;
- ${motions ?? 'motions = [moves.quad_walk,moves.quad_trot,moves.quad_run,moves.quad_bite,moves.quad_death];'}
+ ${motions ?? 'motions = [quad_walk = moves.quad_walk, quad_trot = moves.quad_trot, quad_run = moves.quad_run, quad_bite = moves.quad_bite, quad_death = moves.quad_death];'}
  use body : ${kit === 'quadruped' ? 'coat' : 'build'}.${component} { skeleton = rig.QuadrupedRig; skin = coat.wolf_coat; }
 }`;
 

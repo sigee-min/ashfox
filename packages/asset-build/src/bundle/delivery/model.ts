@@ -100,9 +100,7 @@ const compileModelArtifacts = async (
     {
       resolveBlob: canonicalTextureResolver(opened.project.document),
       ...(target.format === 'glb' ? { compiledModel: product } : {}),
-      ...(target.format === 'glb' && context.requiredClips?.length
-        ? { requiredClips: context.requiredClips }
-        : {}),
+      actions: context.actions,
       regionalTargets: context.regionalTargets,
       ...(context.includeLods === false ? { includeLods: false } : {}),
     },
@@ -133,10 +131,13 @@ export const modelDeliveryStrategy: ProductDeliveryStrategy<NonWorldProductByKin
   },
   compileArtifacts: compileModelArtifacts,
   buildMetadata: (product, performance) => ({
-    clips: Object.values(product.model.animations).map((clip) => ({
-      name: clip.name,
-      durationSeconds: clip.durationSeconds,
-    })),
+    clips: Object.values(product.model.animations).flatMap((clip) =>
+      (clip.actions ?? []).map((name) => ({
+        name,
+        clipId: clip.id,
+        durationSeconds: clip.durationSeconds,
+      })),
+    ),
     ...(performance ? { performance } : {}),
   }),
   performanceKind: (product) => modelPerformanceKind(product.model.profile),

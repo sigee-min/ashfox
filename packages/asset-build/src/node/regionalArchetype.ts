@@ -30,6 +30,7 @@ const MODEL_ROLES: Readonly<Record<string, string>> = {
 export const regionalModel = async (
   object: CompiledObject,
   delivered: boolean,
+  actions?: Readonly<Record<string, string>>,
 ): Promise<RegionalModel> => {
   if (object.kind === 'structure') {
     const { product, modelSources } = object;
@@ -41,6 +42,7 @@ export const regionalModel = async (
   if (delivered) modelDeliveryStrategy.assertGate(name, product);
   const targets: RegionalTarget[] = [];
   const context = {
+    actions,
     regionalTargets: targets,
     buildKey: NO_BUILD,
     includeLods: false,
@@ -52,6 +54,7 @@ export const regionalModel = async (
   );
   return {
     targets,
+    actions,
     files: files.flatMap(({ path, bytes }) => {
       const role = MODEL_ROLES[path.slice(name.length)];
       return role ? [{ role, bytes }] : [];

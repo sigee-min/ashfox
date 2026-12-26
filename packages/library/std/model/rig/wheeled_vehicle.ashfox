@@ -38,7 +38,7 @@ module wheeled_vehicle {
     bind rear_wheels { parent_origin = (0u, 0u, 0u); }
     bind drawbar { parent_origin = (0u, 0u, -2u); }
   }
-  export motion drive : WheeledVehicleRig {
+  export motion drive : WheeledVehicleRig { purpose = action;
     duration = 2s; fps = 24; loop = hold_on_last_frame;
     track root.position {
       key 0s = (0u, 0u, 0u) linear;
@@ -54,7 +54,7 @@ module wheeled_vehicle {
       key 2s = (Drive.rear_roll, 0deg, 0deg) linear;
     }
   }
-  export motion steer : WheeledVehicleRig {
+  export motion steer : WheeledVehicleRig { purpose = action;
     duration = 4s; fps = 24; loop = loop;
     track steer.rotation {
       key 0s = (0deg, 0deg, 0deg) linear;
@@ -71,7 +71,7 @@ module wheeled_vehicle {
       key 4s = (0deg, 0deg, 0deg) linear;
     }
   }
-  export motion suspension : WheeledVehicleRig {
+  export motion suspension : WheeledVehicleRig { purpose = action;
     duration = 1s; fps = 24; loop = loop;
     track body.position {
       key 0s = (0u, 0u, 0u) linear;

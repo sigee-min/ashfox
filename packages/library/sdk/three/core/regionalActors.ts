@@ -128,6 +128,11 @@ class RegionalActors {
     if (!asset || count === 0) return herd.crowd;
     if (herd.crowd && herd.crowd.capacity >= count) return herd.crowd;
     this.drop(herd);
+    const actions = this.header.archetypes[archetype]!.behaviour?.actions as Record<string, string>;
+    for (const [action, id] of Object.entries(actions)) {
+      if (asset.meta.clips[action]?.clipId !== id)
+        throw new Error('Incorrect BAT binding for ' + action);
+    }
     const crowd = createCrowdGroup(
       this.header.archetypes[archetype]!.id,
       { scene: asset.scene, animations: [] } as AshfoxTemplate,
@@ -157,9 +162,14 @@ class RegionalActors {
     };
     let slot = 0;
     for (const placement of daylight && stage === 'night' ? [] : herd.placed) {
-      const { at, walking } = this.poseOf(placement, speed, dwell);
+      const { at, action } = this.poseOf(
+        placement,
+        speed,
+        dwell,
+        design.behaviour?.actor === 'animal',
+      );
       this.matrix.copy(regionalPlacementMatrix(this.header, design, at, this.turned));
-      this.put(herd, slot, walking ? 'walk' : 'idle', lifeHash(placement.id, 7) * 4);
+      this.put(herd, slot, action, lifeHash(placement.id, 7) * 4);
       slot += 1;
     }
     for (const flock of herd.flocks) {
@@ -172,24 +182,27 @@ class RegionalActors {
   }
 
   /** Where a placed actor stands now; at home and idle while it has no walk. */
-  private poseOf(placement: RegionalPlacement, speed: number, dwell: number) {
+  private poseOf(placement: RegionalPlacement, speed: number, dwell: number, animal: boolean) {
     const here = speed > 0 && covered(this.deps.ground, placement);
     let legs = this.walks.get(placement.id);
     if (here && legs === undefined) {
       legs = planRegionalWalk(this.deps.ground, placement) ?? null;
       this.walks.set(placement.id, legs);
     }
-    if (!here || !legs) return { at: placement, walking: false };
+    if (!here || !legs) return { at: placement, action: 'idle' };
     const pace = { speed: speed / this.header.blockMeters, dwell };
     const { x, z, tick: y, turn, walking } = regionalPoseAt(legs, pace, this.seconds);
-    return { at: { ...placement, x, z, y, turn: walking ? turn : placement.turn }, walking };
+    return {
+      at: { ...placement, x, z, y, turn: walking ? turn : placement.turn },
+      action: walking ? 'walk' : animal && dwell > 0 ? 'feed' : 'idle',
+    };
   }
 
   private put(herd: Herd, slot: number, clip: string, phase: number): void {
     herd.crowd!.setMatrix(slot, this.matrix);
     if (herd.clips[slot] === clip) return;
     herd.clips[slot] = clip;
-    herd.crowd!.play(slot, clip, { phase });
+    if (!herd.crowd!.play(slot, clip, { phase })) throw new Error('Missing crowd action ' + clip);
   }
 
   /** A member of a flock wheels round home inside the envelope that the flight declares. */

@@ -16,7 +16,7 @@ chart band { layout = box;}
 chart latch { layout = box;}
 material=opaque;
 }
-export motion lid_open : ChestRig{
+export motion lid_open : ChestRig{ purpose = action;
 duration=1s;fps=24;loop=once;
 track lid.rotation{
 key 0s=(0,0,0)catmullrom;

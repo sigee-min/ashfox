@@ -2,7 +2,7 @@ ashfox 1
 module gesture {
   import "std/model/rig/biped" as biped;
 
-  export motion biped_point_command : biped.BipedRig {
+  export motion biped_point_command : biped.BipedRig { purpose = action;
     duration = 1.2s;
     fps = 30;
     loop = once;
@@ -48,7 +48,7 @@ module gesture {
     }
   }
 
-  export motion biped_war_cry : biped.BipedRig {
+  export motion biped_war_cry : biped.BipedRig { purpose = action;
     duration = 1.5s;
     fps = 30;
     loop = once;

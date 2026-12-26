@@ -74,7 +74,7 @@ module shield {
     }
   }
 
-  export motion shield_bash : biped.BipedRig {
+  export motion shield_bash : biped.BipedRig { purpose = action;
     duration = 0.75s;
     fps = 30;
     loop = once;

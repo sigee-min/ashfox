@@ -55,9 +55,9 @@ try {
     action = mixer.clipAction(clip);
     action.play();
   };
-  for (const clip of model.animations) {
+  for (const clip of creature.clips) {
     const option = document.createElement('option');
-    option.value = clip.name;
+    option.value = clip.clipId;
     option.textContent = clip.name;
     select.append(option);
   }

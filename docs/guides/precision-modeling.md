@@ -144,7 +144,7 @@ model study {
   }
   settings { density = 16; forward = north; profile = block; }
   skeleton = HeadSkeleton;
-  motions = [idle];
+  motions = [idle = idle];
   use head : Head { skeleton = HeadRig; skin = red_fur; }
 }
 ```

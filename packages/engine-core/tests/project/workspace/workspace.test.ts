@@ -284,7 +284,7 @@ const sel = (entryName = 'main', packageName = 'dragon') => ({ packageName, entr
       'settings { density = 16; forward = north; }',
       `settings { density = 16; forward = north;${settings ? ` ${settings}` : ''} }${
         motion
-          ? `\n  motion strike : CreatureRig {\n    duration = 0.5s; fps = 20; loop = once;\n    ${motion}\n  }\n  motions = [strike];`
+          ? `\n  motion strike : CreatureRig { purpose = action;\n    duration = 0.5s; fps = 20; loop = once;\n    ${motion}\n  }\n  motions = [strike = strike];`
           : ''
       }`,
     );

@@ -67,7 +67,7 @@ export component HeroForm{
   }
  }
 }
-export motion glide : HeroRig {
+export motion glide : HeroRig { purpose = action;
  duration=2s;fps=24;loop=loop;
  expression gaze {
    at 1.12s..1.18s = shut via (lowered, half, slit) close lids.SoftLids.close reopen lids.SoftLids.reopen stagger 0.018s;
@@ -154,7 +154,7 @@ export motion idle : HeroRig {
 }
   settings { density = 16; forward = north; profile = creature; crowd = true; crowd_fps = 60; }
 skeleton=HeroFrame;
-motions=[idle,glide];
+motions = [idle = idle, glide = glide];
 use body : HeroForm{rigging=HeroRig;finish=inks.hero_paint;}
 preview portrait{clip="glide";time=0.5;azimuth=36;elevation=18;}
 preview movement{kind=gif;clip="glide";}

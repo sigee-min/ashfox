@@ -21,7 +21,7 @@ module watercraft {
       frame { at = (1u, 1u, 0u); x_axis = (1, 0, 0); y_axis = (0, 1, 0); z_axis = (0, 0, 1); }
     }
   }
-  export motion tack : WatercraftRig {
+  export motion tack : WatercraftRig { purpose = action;
     duration = 4s; fps = 24; loop = loop;
     track root.rotation {
       key 0s = (0deg, 0deg, 0deg) linear;

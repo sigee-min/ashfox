@@ -228,7 +228,7 @@ const captureModelMedia = async (
     return { mime: 'image/gif', data: encodeBase64Bytes(result.bytes) };
   }
   const clip = v.clip
-    ? Object.values(model.animations).find((c) => c.id === v.clip || c.name === v.clip)
+    ? Object.values(model.animations).find((c) => c.id === v.clip || c.actions?.includes(v.clip!))
     : undefined;
   if (v.clip && !clip) throw new Error('Unknown clip: ' + v.clip);
   if (v.time > 0 && !clip) throw new Error('A nonzero time requires --clip');

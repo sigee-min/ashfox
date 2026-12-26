@@ -512,10 +512,12 @@ const emittedChannels = (
 
 const compileGltfClip = (clip: AnimationClip, context: ClipContext): GltfAnimation | null => {
   const animation: GltfAnimation = {
-    name: clip.name,
+    name: clip.id,
     samplers: [],
     channels: [],
     extras: {
+      ashfoxActions: clip.actions,
+      ashfoxLabel: clip.name,
       ashfoxLoop: clip.loop,
       ...(clip.purpose && { ashfoxPurpose: clip.purpose }),
       ashfoxDurationSeconds: clip.durationSeconds,

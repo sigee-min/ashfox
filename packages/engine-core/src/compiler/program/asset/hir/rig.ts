@@ -1,3 +1,4 @@
+import { resolveMotionActions, type ActionRequirement } from '../rig';
 import { choices } from '@ashfox/internal-contracts';
 import type { JointLimits } from '../../../../animation/contract';
 import { jointBinding } from '../../../../model/joint';
@@ -24,6 +25,7 @@ import {
   type TypedComponent,
   type TypedFrame,
   type TypedHitZone,
+  type TypedMotion,
   type TypedRigContract,
   type TypedRigIkLimb,
   type TypedSkeleton,
@@ -781,6 +783,28 @@ const buildAssemblySettings = (
   };
 };
 
+const bindActions = (s: LowerScope, decl: AssetAssemblyDecl, rig: string) => {
+  const required = nullRecord<ActionRequirement>();
+  const authored = nullRecord<TypedMotion>();
+  for (const entry of s.state.symbols.values()) {
+    const motion = s.tables.motions[entry.symbol.key];
+    if (motion) authored[entry.symbol.key] = motion;
+  }
+  const seen = new Set<string>();
+  for (const { action, purpose, binding, span } of decl.motions) {
+    s.uniqueDup(seen, action, span, 'asset.duplicate-action', 'Action');
+    const key = binding ? s.resolve(binding, 'motion')?.symbol.key : undefined;
+    if (binding && !key) return null;
+    const motion = key ? s.tables.motions[key] : undefined;
+    if (motion) authored[motion.symbol.key] = motion;
+    const role = purpose ?? motion?.purpose;
+    if (!role) return s.fail(span, 'asset.missing-purpose', 'A bound motion needs a purpose.');
+    required[action] = { purpose: role, binding: key };
+  }
+  const result = resolveMotionActions(rig, decl.motions.length ? required : 'static', authored);
+  return result.ok ? result : s.fail(decl.span, result.code, result.message);
+};
+
 export const buildAssetAssembly = (
   s: LowerScope,
   entry: AssemblyEntry,
@@ -821,32 +845,14 @@ export const buildAssetAssembly = (
       span: hz.span,
     };
   });
-  const motions: AssetSymbolId[] = [];
-  const motionKeys = new Set<string>();
-  for (const ref of decl.motions) {
-    const me = s.resolve(ref, 'motion');
-    const motion = me ? s.tables.motions[me.symbol.key] : undefined;
-    if (!motion) continue;
-    s.unique(
-      motionKeys,
-      motion.symbol.key,
-      ref.span,
-      'asset.duplicate-motion',
-      'An asset cannot select the same motion more than once.',
-    );
-    if (motion.rig.key !== skeleton.rig.key)
-      s.issue(
-        ref.span,
-        'asset.nominal-mismatch',
-        'Motion rig contract is incompatible with the assembly skeleton.',
-      );
-    motions.push(motion.symbol);
-  }
+  const selection = bindActions(s, decl, skeleton.rig.key);
+  if (!selection) return null;
   return {
     symbol: entry.symbol,
     settings,
     skeleton: skeleton.symbol,
-    motions,
+    actions: selection.actions,
+    motions: selection.motions.map((m) => m.symbol),
     uses: typedUses,
     connections: buildAssemblyConnections(s, decl, instances, rig),
     ...(hitzones.length > 0 ? { hitzones } : {}),

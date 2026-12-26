@@ -214,21 +214,22 @@ model shorebird {
   import "./animation.ashfox" as animation;
   settings { density = 16; forward = north; }
   skeleton = animation.BirdSkeleton;
-  motions = [animation.idle, animation.dip];
+  motions = [idle = animation.idle, dip = animation.dip];
   // component uses and surface bindings continue here
 }
 ```
 
-The asset can select multiple different motions, but a motion may be assigned
-only once and every assigned motion must target the selected skeleton's rig.
-The component's rig port must bind to that same rig contract too.
+Each action on the left must be unique. Two actions may reference one motion.
+For example, `feed = animation.dip` shares the track with `dip`. Every motion needs
+a purpose and must use the same rig as the skeleton and component.
+Use `walk: stride = animation.step` to check the purpose of a specific binding.
 
-Use `check` to find clip names and durations, then declare `preview` blocks (`kind = gif; clip = "NAME";`
+Use the action name when you declare `preview` blocks (`kind = gif; clip = "NAME";`
 or `clip = "NAME"; time = SECONDS;`) and pass `--view <name>` to `render`.
 
 ## Two clips on one heron
 
-In the [showcase project](/downloads/showcase.zip), open `assets/models/tideline_heron.ashfox` and find `motions = [idle, fish]`. The three-second idle and two-second fishing cycle share a skeleton. Follow the rotations of `neck` and `head` to see how they combine at the tip of the bill. Render `portrait` for the pose at 0.5 seconds or `movement` for a full cycle.
+In the [showcase project](/downloads/showcase.zip), open `assets/models/tideline_heron.ashfox` and find `motions = [idle = idle, fish = fish]`. The three-second idle and two-second fishing cycle share a skeleton. Follow the rotations of `neck` and `head` to see how they combine at the tip of the bill. Render `portrait` for the pose at 0.5 seconds or `movement` for a full cycle.
 
 ## Review every motion
 

@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import {
+  animationActions,
   applyAshfoxLoop,
   bindEffect,
   isAshfoxLoopClip,
@@ -29,7 +30,7 @@ class PlaybackControllerImpl {
     null;
   private mixer: THREE.AnimationMixer | null = null;
   private rests: ReturnType<typeof captureNodeRests> | null = null;
-  private clips: THREE.AnimationClip[] = [];
+  private actions = new Map<string, THREE.AnimationClip>();
   private action: THREE.AnimationAction | null = null;
   private activeClip: string | null = null;
   private playback: PlaybackMode = 'idle';
@@ -84,9 +85,7 @@ class PlaybackControllerImpl {
 
   private applyClip(name: string | null, nextMode: PlaybackMode, instant: boolean): string | null {
     if (!name) return this.clearToRest();
-    const clip = this.mixer
-      ? (this.clips.find((c) => c.name === name) ?? this.clips[0])
-      : undefined;
+    const clip = this.actions.get(name);
     if (!clip || !this.mixer) return null;
     const next = this.mixer.clipAction(clip);
     const nextNames = clipAnimatedScaleNodeNames(clip);
@@ -108,7 +107,7 @@ class PlaybackControllerImpl {
     next.reset();
     this.setMode(nextMode);
     next.play();
-    this.activeClip = clip.name;
+    this.activeClip = name;
     this.mixer.timeScale = this.speed;
     if (!isPlaying(this.playback) || !fade) this.sample(0);
     return this.activeClip;
@@ -126,12 +125,25 @@ class PlaybackControllerImpl {
     this.rests = captureNodeRests(root);
     this.variants = collectGltfExpressionVariants(root);
     this.mixer = new THREE.AnimationMixer(root);
-    this.clips = effect.clips(Array.isArray(animations) ? [...animations] : []);
-    if (this.clips.length === 0 || previewClip === null) return;
+    const clips = effect.clips(Array.isArray(animations) ? [...animations] : []);
+    this.actions = animationActions(clips);
+    if (this.actions.size === 0 || previewClip === null) return;
     const req =
       previewClip ||
       (root.userData as { ashfoxPreviewClip?: string } | undefined)?.ashfoxPreviewClip;
-    const preferred = (req && this.clips.find((c) => c.name === req)?.name) || this.clips[0]!.name;
+    const rest = clips.filter((clip) =>
+      ['rest', 'aim_rest'].includes(String(clip.userData.ashfoxPurpose)),
+    );
+    const defaults = rest.length ? rest : clips;
+    const preferred =
+      req ??
+      (this.actions.has('idle')
+        ? 'idle'
+        : defaults.length === 1
+          ? [...this.actions].find(([, clip]) => clip === defaults[0])?.[0]
+          : undefined);
+    if (!preferred) return;
+    if (!this.actions.has(preferred)) throw new Error('Unknown preview action ' + preferred);
     this.applyClip(preferred, this.reducedQuery.matches ? 'reduced' : 'automatic', true);
   }
 
@@ -141,7 +153,7 @@ class PlaybackControllerImpl {
     clip.userData.ashfoxLoop = spec.loop ? 'loop' : 'once';
     this.effect = { pose: spec.poseAt, dispose: () => {} };
     this.mixer = new THREE.AnimationMixer(new THREE.Object3D());
-    this.clips = [clip];
+    this.actions.set(spec.name, clip);
     this.applyClip(spec.name, this.reducedQuery.matches ? 'reduced' : 'automatic', true);
   }
 
@@ -193,9 +205,10 @@ class PlaybackControllerImpl {
 
   replay(options?: { readonly auto?: boolean }): void {
     const auto = Boolean(options?.auto);
-    if (!this.mixer || !this.clips.length) return;
+    if (!this.mixer || !this.actions.size) return;
     if (auto && (this.reducedQuery.matches || this.playback === 'paused')) return;
-    this.applyClip(this.activeClip ?? this.clips[0]!.name, auto ? 'automatic' : 'explicit', true);
+    if (!this.activeClip) return;
+    this.applyClip(this.activeClip, auto ? 'automatic' : 'explicit', true);
   }
 
   update(delta: number): void {
@@ -223,7 +236,7 @@ class PlaybackControllerImpl {
           ? this.action.time % duration
           : Math.min(this.action.time, duration);
     return {
-      clips: this.clips.map((c) => c.name),
+      clips: [...this.actions.keys()],
       activeClip: this.activeClip,
       playing: isPlaying(this.playback),
       speed: this.speed,
@@ -245,7 +258,7 @@ class PlaybackControllerImpl {
     this.tracked.clear();
     this.variants = [];
     this.scaleNames = new Set();
-    this.clips = [];
+    this.actions.clear();
     this.playback = 'idle';
   }
 }
@@ -265,11 +278,7 @@ export const poseAssetForThumbnail = (
 ): { readonly dispose: () => void } => {
   const ctrl = createPlaybackController({ matches: true });
   const preview = (root.userData as { ashfoxPreviewClip?: string } | undefined)?.ashfoxPreviewClip;
-  const preferred =
-    (preview && animations?.find((c) => c.name === preview)?.name) ||
-    animations?.find((c) => /idle|hover|sway|shamble/i.test(c.name))?.name ||
-    animations?.[0]?.name;
-  ctrl.attach(root, animations, preferred);
+  ctrl.attach(root, animations, preview);
   ctrl.seekTime(Number.isFinite(peakTimeSec) ? peakTimeSec! : domain === 'vfx' ? 0.25 : 0.15);
   return { dispose: () => ctrl.dispose() };
 };

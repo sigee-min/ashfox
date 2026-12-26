@@ -706,6 +706,7 @@ export type TypedAssetAssembly = Readonly<{
     crowdFps?: number;
   }>;
   skeleton: AssetSymbolId;
+  actions: Readonly<Record<string, string>>;
   motions: readonly AssetSymbolId[];
   uses: readonly TypedAssetUse[];
   connections: readonly TypedAssemblyConnection[];
@@ -811,6 +812,7 @@ export type InstantiatedAssetIr = Readonly<{
   instances: readonly InstantiatedComponentInstance[];
   surfaces: readonly InstantiatedSurfaceBinding[];
   connections: readonly InstantiatedSocketConnection[];
+  actions: Readonly<Record<string, string>>;
   motions: readonly (TypedMotion & { readonly sourcePath: string })[];
   hitzones?: readonly TypedHitZone[];
   motionKeysUsed: number;

@@ -175,7 +175,11 @@ const declQNames = (decl: AssetDeclaration): readonly (AssetQualifiedName | null
   if (decl.kind === 'motion') return [decl.rig];
   if (decl.kind === 'component') return decl.ports.map((p) => p.type);
   if (decl.kind === 'asset')
-    return [decl.skeleton, ...decl.motions, ...decl.uses.map((u) => u.component)];
+    return [
+      decl.skeleton,
+      ...decl.motions.map((m) => m.binding),
+      ...decl.uses.map((u) => u.component),
+    ];
   return [];
 };
 

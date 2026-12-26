@@ -129,7 +129,7 @@ const canonicalNumber = (
 type MotionIdKind = 'clip' | 'channel' | 'key';
 const motionId = (kind: MotionIdKind, owner: string) => `${kind}:${sha256Digest(owner)}`;
 
-type ActionRequirement = Readonly<{
+export type ActionRequirement = Readonly<{
   purpose: MotionPurpose;
   /** Qualified motion symbol key resolved in the author's import scope. */
   binding?: string;
@@ -999,6 +999,8 @@ export const lowerAssetRigAndMotions = (
     const plan = lowerBones(rig, skeleton, ir.boneLayouts, rigPath, diagnostics);
     const seenIds = new Map<string, string>();
     const clips: AnimationClip[] = [];
+    const byClip = nullRecord<string[]>();
+    for (const [action, id] of Object.entries(ir.actions)) (byClip[id] ??= []).push(action);
     const expressionSpecsByClipId: Record<string, readonly LocatedExpression[]> =
       Object.create(null);
     for (const motion of [...ir.motions].sort((a, b) => compareText(a.symbol.key, b.symbol.key))) {
@@ -1014,7 +1016,7 @@ export const lowerAssetRigAndMotions = (
         expressionSpecsByClipId,
       );
       if (!clip) continue;
-      clips.push(clip);
+      clips.push({ ...clip, actions: byClip[clip.id]! });
     }
     if (diagnostics.length > 0) return failed();
     return deepFreeze({

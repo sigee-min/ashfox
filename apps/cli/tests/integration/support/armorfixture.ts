@@ -81,7 +81,7 @@ type Rig = 'BipedRig' | 'QuadrupedRig';
 
 const clipSource = (rig: Rig, joint: string, motion: string, angle: number) => `
   motion ${motion} : ${rig === 'BipedRig' ? 'biped' : 'rig'}.${rig} {
-    duration = 1s; fps = 24; loop = loop; rest_relative = true;
+    purpose = action; duration = 1s; fps = 24; loop = loop; rest_relative = true;
     track ${joint}.rotation {
       key 0s = (0deg, 0deg, 0deg) smooth;
       key 0.5s = (${angle}deg, 0deg, 0deg) smooth;
@@ -97,7 +97,7 @@ const hostSource = (rig: Rig, name: string) => {
   const motions = `
  ${clipSource(rig, 'spine', 'walk', 15)}
  ${clipSource(rig, 'chest', second, -25)}
- motions = [walk,${second}];
+ motions = [walk = walk, ${second} = ${second}];
  preview turnaround { sheet = turnaround; size = (1024, 1024); }`;
   return human
     ? bipedSource('BipedSkeleton', name, motions)

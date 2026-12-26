@@ -21,19 +21,19 @@ model harbor_pilot {
     duration = 0.8s; fps = 15; loop = loop;
     track root.rotation { key 0s = (0deg,0deg,0deg) linear; key 0.4s = (4deg,0deg,0deg) linear; key 0.8s = (0deg,0deg,0deg) linear; }
   }
-  motion walk : ink.PolarFrame {
+  motion walk : ink.PolarFrame { purpose = stride;
     duration = 0.8s; fps = 15; loop = loop;
     track root.rotation { key 0s = (0deg,0deg,0deg) linear; key 0.4s = (4deg,0deg,0deg) linear; key 0.8s = (0deg,0deg,0deg) linear; }
   }
-  motion sit : ink.PolarFrame {
+  motion sit : ink.PolarFrame { purpose = action;
     duration = 0.8s; fps = 15; loop = loop;
     track root.rotation { key 0s = (0deg,0deg,0deg) linear; key 0.4s = (4deg,0deg,0deg) linear; key 0.8s = (0deg,0deg,0deg) linear; }
   }
-  motion work : ink.PolarFrame {
+  motion work : ink.PolarFrame { purpose = action;
     duration = 0.8s; fps = 15; loop = loop;
     track root.rotation { key 0s = (0deg,0deg,0deg) linear; key 0.4s = (4deg,0deg,0deg) linear; key 0.8s = (0deg,0deg,0deg) linear; }
   }
-  motions = [idle, walk, sit, work];
+  motions = [idle = idle, walk = walk, sit = sit, work = work];
   skeleton = ink.AxisFrame;
   use shell : Body { frame = ink.PolarFrame; coat = ink.HarborPilotFinish; }
 }

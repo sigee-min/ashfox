@@ -52,7 +52,7 @@ const makeGlb = (clips = []) => {
     };
     return {
       name,
-      extras: { ashfoxLoop },
+      extras: { ashfoxLoop, ashfoxActions: [name] },
       samplers: [
         {
           input: add(t, 'SCALAR', [duration]),

@@ -3,11 +3,10 @@ module lifecycle {
   import "std/model/rig/biped" as biped;
   import "std/model/face/expressions" as lids;
 
-  export motion biped_hit_light : biped.BipedRig {
+  export motion biped_hit_light : biped.BipedRig { purpose = action;
     duration = 0.4s;
-    fps = 30;
-    loop = once;
-    rest_relative = true;
+    fps=30; loop=once;
+    rest_relative=true;
     pose neutral_pose {
       chest.rotation = (0deg, 0deg, 0deg);
       head.rotation = (0deg, 0deg, 0deg);
@@ -36,11 +35,10 @@ module lifecycle {
     }
   }
 
-  export motion biped_hit_heavy : biped.BipedRig {
+  export motion biped_hit_heavy : biped.BipedRig { purpose = action;
     duration = 0.7s;
-    fps = 30;
-    loop = once;
-    rest_relative = true;
+    fps=30; loop=once;
+    rest_relative=true;
     pose neutral_pose {
       chest.rotation = (0deg, 0deg, 0deg);
       head.rotation = (0deg, 0deg, 0deg);
@@ -76,9 +74,8 @@ module lifecycle {
   export motion biped_guard_break : biped.BipedRig {
     purpose = aim;
     duration = 0.8s;
-    fps = 30;
-    loop = once;
-    rest_relative = true;
+    fps=30; loop=once;
+    rest_relative=true;
     pose guard_in {
       chest.rotation = (-10deg, -14deg, 0deg);
       head.rotation = (4deg, 10deg, 0deg);
@@ -119,11 +116,11 @@ module lifecycle {
     }
   }
 
-  export motion biped_stun_loop : biped.BipedRig {
+  export motion biped_stun_loop : biped.BipedRig { purpose = action;
     duration = 1.6s;
     fps = 24;
     loop = loop;
-    rest_relative = true;
+    rest_relative=true;
     pose sway_l {
       chest.rotation = (-18deg, -6deg, -6deg);
       head.rotation = (-16deg, 10deg, -8deg);
@@ -154,9 +151,8 @@ module lifecycle {
   export motion biped_death_front : biped.BipedRig {
     purpose = collapse;
     duration = 1s;
-    fps = 30;
-    loop = hold_on_last_frame;
-    rest_relative = true;
+    fps=30; loop=hold_on_last_frame;
+    rest_relative=true;
     pose upright {
       pelvis.position = (0u, 0u, 0u);
       pelvis.rotation = (0deg, 0deg, 0deg);
@@ -237,9 +233,8 @@ module lifecycle {
   export motion biped_death_back : biped.BipedRig {
     purpose = collapse;
     duration = 1s;
-    fps = 30;
-    loop = hold_on_last_frame;
-    rest_relative = true;
+    fps=30; loop=hold_on_last_frame;
+    rest_relative=true;
     pose upright {
       pelvis.position = (0u, 0u, 0u);
       pelvis.rotation = (0deg, 0deg, 0deg);
@@ -317,11 +312,10 @@ module lifecycle {
   }
 
   // Explicit whole-body recovery from prone ground pose.
-  export motion biped_getup : biped.BipedRig {
+  export motion biped_getup : biped.BipedRig { purpose = action;
     duration = 1.3s;
-    fps = 30;
-    loop = once;
-    rest_relative = true;
+    fps=30; loop=once;
+    rest_relative=true;
     pose prone {
       pelvis.position = (0u, -8.4u, 0u);
       pelvis.rotation = (-86deg, 0deg, 0deg);
@@ -394,11 +388,10 @@ module lifecycle {
     }
   }
 
-  export motion biped_spawn : biped.BipedRig {
+  export motion biped_spawn : biped.BipedRig { purpose = action;
     duration = 0.9s;
-    fps = 30;
-    loop = once;
-    rest_relative = true;
+    fps=30; loop=once;
+    rest_relative=true;
     pose drop {
       spine.rotation = (8deg, 0deg, 0deg);
       left_arm.rotation = (115deg, 0deg, -28deg);
@@ -425,11 +418,10 @@ module lifecycle {
     }
   }
 
-  export motion biped_interact_use : biped.BipedRig {
+  export motion biped_interact_use : biped.BipedRig { purpose = action;
     duration = 0.8s;
-    fps = 30;
-    loop = once;
-    rest_relative = true;
+    fps=30; loop=once;
+    rest_relative=true;
     pose ready {
       chest.rotation = (0deg, 0deg, 0deg);
       right_arm.rotation = (0deg, 0deg, 0deg);
@@ -460,11 +452,10 @@ module lifecycle {
     }
   }
 
-  export motion biped_pickup : biped.BipedRig {
+  export motion biped_pickup : biped.BipedRig { purpose = action;
     duration = 0.9s;
-    fps = 30;
-    loop = once;
-    rest_relative = true;
+    fps=30; loop=once;
+    rest_relative=true;
     pose ready {
       spine.rotation = (0deg, 0deg, 0deg);
       right_arm.rotation = (0deg, 0deg, 0deg);
@@ -493,11 +484,10 @@ module lifecycle {
     }
   }
 
-  export motion biped_consume_item : biped.BipedRig {
+  export motion biped_consume_item : biped.BipedRig { purpose = action;
     duration = 1.1s;
-    fps = 30;
-    loop = once;
-    rest_relative = true;
+    fps=30; loop=once;
+    rest_relative=true;
     pose ready {
       chest.rotation = (0deg, 0deg, 0deg);
       head.rotation = (0deg, 0deg, 0deg);
@@ -533,11 +523,10 @@ module lifecycle {
     }
   }
 
-  export motion biped_victory : biped.BipedRig {
+  export motion biped_victory : biped.BipedRig { purpose = action;
     duration = 1.4s;
-    fps = 30;
-    loop = once;
-    rest_relative = true;
+    fps=30; loop=once;
+    rest_relative=true;
     pose ready {
       chest.rotation = (0deg, 0deg, 0deg);
       right_arm.rotation = (0deg, 0deg, 0deg);

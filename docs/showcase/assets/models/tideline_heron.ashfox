@@ -133,7 +133,7 @@ model tideline_heron {
     }
   }
 
-  export motion fish : HeroRig {
+  export motion fish : HeroRig { purpose = action;
     duration = 2s; fps = 24; loop = loop;
     expression gaze {
       at 0.56s..0.598s = shut via (lowered, half, slit) close lids.QuickLids.close reopen lids.QuickLids.reopen stagger 0.009s;
@@ -210,7 +210,7 @@ model tideline_heron {
 
   settings { density = 16; forward = north; profile = creature; crowd = true; crowd_fps = 60; }
   skeleton = HeroFrame;
-  motions = [idle, fish];
+  motions = [idle = idle, fish = fish];
   use body : HeroForm { rigging = HeroRig; finish = hero_paint; }
   preview portrait { clip = "fish"; time = 0.5; azimuth = 36; elevation = 18; }
   preview movement { kind = gif; clip = "fish"; }

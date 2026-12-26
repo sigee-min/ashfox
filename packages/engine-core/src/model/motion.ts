@@ -135,6 +135,7 @@ interface TimelineTriggerTrack {
 export type AnimationTriggerTrack = SoundTriggerTrack | ParticleTriggerTrack | TimelineTriggerTrack;
 
 export interface AnimationClip {
+  readonly actions?: readonly string[];
   readonly purpose?: MotionPurpose;
   id: ClipId;
   name: string;

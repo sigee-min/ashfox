@@ -101,7 +101,8 @@ registerTest(
     });
     assert.equal(joint(footman.gltf, 'weapon')?.attachment, 'held');
     assert.equal(
-      footman.gltf.animations?.find((a) => a.name === 'biped_walk')?.extras?.ashfoxPurpose,
+      footman.gltf.animations?.find((a) => a.extras?.ashfoxActions?.includes('biped_walk'))?.extras
+        ?.ashfoxPurpose,
       'stride',
     );
     const footmanRig = footman.gltf.scenes[0]?.extras?.ashfox?.rig;
@@ -266,7 +267,7 @@ registerTest(
       track right_shin.rotation { key 0s = (-12deg,0deg,0deg) smooth; key 0.25s = (-48deg,0deg,0deg) smooth; key 0.5s = (-24deg,0deg,0deg) smooth; key 1.0s = (-12deg,0deg,0deg) smooth; }
       ik leg_l { foot_lock = 0s..0.45s; foot_lock = 0.95s..1.0s; }
       ik leg_r { foot_lock = 0.45s..0.95s; }
-    } motions = [stance_walk];`;
+    } motions = [stance_walk = stance_walk];`;
     const bipedSkels = [
       'BipedSkeleton',
       'GoblinBipedSkeleton',
@@ -301,8 +302,8 @@ model b {
   resource Surf : surface_contract { chart c { layout = box; coverage = opaque; } material = opaque; }
   surface s : Surf { material = opaque; texture atlas { density = 2; background = bg; background_alpha = 255; palette { bg = #101010; t = (#444444,#777777,#aaaaaa); } chart c { layout = box; fill = t; } } }
   component B { requires rig sk: R; requires surface sf: Surf; bind bone root to sk.root; geometry { bone root { cube c { at = (-1u,0,-1u); size = (2u,2u,2u); surface = sf.c; } } } }
-  motion m : R { duration = 1.0s; fps = 30; loop = loop; rest_relative = true; track pelvis.position { key 0s = (0,0,0) linear; key 0.5s = (${pelZ}u,0,0) linear; key 1s = (0,0,0) linear; } ik leg_l { ${lock} } }
-  settings { density = 16; forward = north; profile = creature; } skeleton = S; motions = [m]; use body : B { sk = R; sf = s; }
+  motion m : R { purpose = action; duration = 1.0s; fps = 30; loop = loop; rest_relative = true; track pelvis.position { key 0s = (0,0,0) linear; key 0.5s = (${pelZ}u,0,0) linear; key 1s = (0,0,0) linear; } ik leg_l { ${lock} } }
+  settings { density = 16; forward = north; profile = creature; } skeleton = S; motions = [m = m]; use body : B { sk = R; sf = s; }
 }`;
     for (const [label, src, codeRe] of [
       ['pole', breakSrc('(0,0,0)', '0', '0', 'foot_lock = 0s..0.5s;'), /asset\.invalid-ik-pole/],

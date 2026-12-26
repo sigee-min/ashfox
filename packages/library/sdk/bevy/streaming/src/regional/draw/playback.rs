@@ -42,7 +42,10 @@ impl Timing {
         {
             return None;
         }
-        let extras = &doc["animations"][0]["extras"];
+        let [animation] = doc["animations"].as_array()?.as_slice() else {
+            return None;
+        };
+        let extras = &animation["extras"];
         let duration = extras["ashfoxDurationSeconds"].as_f64()? as f32;
         if duration <= 0. {
             return None;
@@ -54,7 +57,10 @@ impl Timing {
     }
 
     pub(super) fn bind(self, model: &Gltf, graphs: &mut Assets<AnimationGraph>) -> Option<Clip> {
-        Some(self.graph(model.animations.first()?.clone(), graphs))
+        let [animation] = model.animations.as_slice() else {
+            return None;
+        };
+        Some(self.graph(animation.clone(), graphs))
     }
     fn graph(self, asset: Handle<AnimationClip>, graphs: &mut Assets<AnimationGraph>) -> Clip {
         let source = asset.id();

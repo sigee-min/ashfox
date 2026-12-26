@@ -250,8 +250,8 @@ const motionEntry = (modules: Modules, decl: StdExport, name: string): string =>
   if (!decl.forRef) throw new Error(`${decl.spec}#${decl.name}: motion without rig target`);
   const imports = new Imports();
   const rig = rigChoice(modules, imports, decl.forRef, true);
-  const motion = imports.ref({ spec: decl.spec, name: decl.name });
-  const body = [rig.decls, `  motions = [${motion}];`, `  ${HOST_SURFACE}`, hostComponent(rig, [])];
+  const ref = imports.ref({ spec: decl.spec, name: decl.name });
+  const body = [rig.decls, `  motions = [a=${ref}];`, `  ${HOST_SURFACE}`, hostComponent(rig, [])];
   return modelEntry(name, imports, body.join('\n'));
 };
 

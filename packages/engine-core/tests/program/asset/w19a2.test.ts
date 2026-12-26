@@ -20,9 +20,6 @@ import {
 } from '../../../src/compiler/program/asset/value';
 import type { ProgramExpr } from '../../../src/project/program/syntax/contract';
 import { workspaceFixture } from '../../project/workspace/fixtures';
-import { resolveWorkspaceEntryCompilation } from '../../../src/project/workspace/graph';
-import { buildAssetHir } from '../../../src/compiler/program/asset/hir';
-import { resolveMotionActions } from '../../../src/compiler/program/asset/rig';
 import { VALID_ASSET_SOURCE } from './fixture';
 
 const F = 'frame { x_axis = (1, 0, 0); y_axis = (0, 1, 0); z_axis = (0, 0, 1); }';
@@ -87,65 +84,37 @@ model fwd {
   }
   settings { density = 16; forward = north; }
   skeleton = S;
-  motions = [idle];
+  motions = [idle = idle];
   use body : Body { skeleton = R; s = skin; }
 }`;
-assert.equal(compile('fwd', forwardSource).ok, true);
-
-{
-  const source = forwardSource
-    .replace('model fwd', 'model main')
-    .replace('purpose = rest;', 'purpose = stride;')
-    .replace(
-      'motions = [idle];',
-      `export motion dash : R {
-        purpose = stride; duration = 1s; fps = 10; loop = loop; rest_relative = true;
-        track root.rotation { key 0s = (0deg, 25deg, 0deg) linear; }
-      }
-      motions = [idle, dash];`,
-    );
-  const workspace = workspaceFixture([{ path: 'dragon/main.ashfox', source }]);
-  const entry = resolveWorkspaceEntryCompilation(workspace, {
-    packageName: 'dragon',
-    entryName: 'main',
-  });
-  assert.ok(entry.ok);
-  const result = buildAssetHir(entry.value.closure);
+const selected = ['idle', 'step'].map((name) => {
+  const result = compile(
+    'fwd',
+    forwardSource.replace('motion idle', 'motion ' + name).replace('idle = idle', 'idle: rest'),
+  );
   assert.ok(result.ok);
-  const { motions, assets } = result.hir;
-  const [slow, fast] = Object.values(assets)[0]!.motions;
-  const rig = motions[slow!.key]!.rig.key;
-  const walk = { purpose: 'stride', binding: slow!.key } as const;
-  const run = { ...walk, binding: fast!.key };
-  const single = { [walk.binding]: motions[walk.binding]! };
-  const unique = resolveMotionActions(rig, { patrol: { purpose: 'stride' } }, single);
-  const selected = resolveMotionActions(rig, { run, walk, patrol: walk }, motions);
-  assert.ok(selected.ok && unique.ok);
-  assert.equal(unique.actions.patrol, selected.actions.walk);
-  const compiled = compileWorkspaceCandidate(workspace);
-  assert.ok(compiled.ok);
-  assert.deepEqual(selected.clipIds, Object.keys(compiled.products[0]!.model.animations).sort());
-  assert.equal(selected.actions.walk, selected.actions.patrol);
-  assert.notEqual(selected.actions.walk, selected.actions.run);
-  for (const requirement of [walk, run]) {
-    const one = resolveMotionActions(rig, { move: requirement }, motions);
-    assert.ok(one.ok);
-    assert.deepEqual(one.clipIds, [one.actions.move]);
-    assert.equal(one.motions[0], motions[requirement.binding]);
-  }
-  const fixed = resolveMotionActions(rig, 'static', motions);
-  assert.ok(fixed.ok && !fixed.clipIds.length && fixed.rig === rig);
-  assert.ok(!resolveMotionActions(rig, {}, motions).ok);
-  for (const [host, action, reason] of [
-    [rig, { purpose: 'stride' }, 'ambiguous'],
-    [rig, { purpose: 'rest' }, 'missing'],
-    [rig, { ...walk, binding: 'idle' }, 'missing'],
-    [rig, { ...walk, purpose: 'rest' }, 'incompatible'],
-    ['other', walk, 'incompatible'],
-  ] as const) {
-    const failure = resolveMotionActions(host, { idle: action }, motions);
-    assert.ok(!failure.ok && failure.code === `asset.${reason}-action`);
-  }
+  return Object.keys(result.products[0]!.model.animations);
+});
+assert.notDeepEqual(selected[0], selected[1]);
+const strides = forwardSource.replace('purpose = rest;', 'purpose = stride;').replace(
+  'motions = [idle = idle];',
+  `
+ motion dash : R { purpose = stride; duration = 1s; fps = 10; loop = loop; rest_relative = true;
+ track root.rotation { key 0s = (0deg, 25deg, 0deg) linear; } }
+ motions = [walk: stride = idle, patrol = idle, run = dash];`,
+);
+const pair = compile('fwd', strides);
+assert.ok(pair.ok);
+const clips = Object.values(pair.products[0]!.model.animations);
+assert.equal(clips.length, 2);
+assert.deepEqual(clips.find((c) => c.name === 'idle')?.actions, ['walk', 'patrol']);
+for (const [action, code] of [
+  ['walk: stride', 'ambiguous'],
+  ['idle: rest', 'missing'],
+  ['idle: rest = dash', 'incompatible'],
+] as const) {
+  const bad = compile('fwd', strides.replace('walk: stride = idle', action));
+  assert.ok(!bad.ok && bad.diagnostics.some((d) => d.code === 'asset.' + code + '-action'));
 }
 
 const INVALID_CASES: readonly (readonly [string, string, readonly string[]])[] = [
@@ -211,7 +180,7 @@ model diag_order {
     joint b { parent = root; role = head; ${F} channels = (position, rotation); mirror = a; }
   }
   export skeleton S : R { bind ghost { parent_origin = (0u, 0u, 0u); ${F} } }
-  export motion m : R {
+  export motion m : R { purpose = action;
     duration = 1s; fps = 10; loop = loop; rest_relative = false;
     track root.position { key 2s = (0u, 0u, 0u) linear; }
     track missing.rotation { key 0s = (0deg, 0deg, 0deg) linear; }
@@ -222,7 +191,7 @@ model diag_order {
   }
   settings { density = 16; forward = north; }
   skeleton = S;
-  motions = [m, m];
+  motions = [m = m, m = m];
 }`,
     [
       'asset.rig-root',
@@ -236,7 +205,7 @@ model diag_order {
       'asset.invalid-motion-key',
       'asset.motion-target',
       'asset.invalid-motion-key',
-      'asset.duplicate-motion',
+      'asset.duplicate-action',
     ],
   ],
 ];
@@ -353,13 +322,13 @@ model ${name} {
       }
     }
   }
-  export motion m : R {
+  export motion m : R { purpose = action;
     duration = 1s; fps = 10; loop = loop; rest_relative = true;
     ${waveLine}
   }
   settings { density = 16; forward = north; }
   skeleton = S;
-  motions = [m];
+  motions = [m = m];
   use body : Body { skeleton = R; s = skin; }
 }`;
 
@@ -474,13 +443,13 @@ ${joints
       }
     }
   }
-  export motion m : R {
+  export motion m : R { purpose = action;
     duration = 1s; fps = 20; loop = loop; rest_relative = true;
     ${motionBody}
   }
   settings { density = 16; forward = north; }
   skeleton = S;
-  motions = [m];
+  motions = [m = m];
   use body : Body { skeleton = R; s = skin; }
 }`;
 
@@ -1068,7 +1037,7 @@ const UPPER =
   'spine,chest,neck,head,left_arm,left_forearm,left_hand,right_arm,right_forearm,right_hand'.split(
     ',',
   );
-const gaitList = `import "std/model/motion/humanoid/locomotion" as m; motions = [${GAIT_CLIPS.map(([n]) => `m.biped_${n}`).join(',')}];`;
+const gaitList = `import "std/model/motion/humanoid/locomotion" as m; motions = [${GAIT_CLIPS.map(([n]) => `biped_${n} = m.biped_${n}`).join(',')}];`;
 for (const skel of 'Biped,GoblinBiped,DwarfBiped,WarlordBiped,TrollBiped'
   .split(',')
   .map((s) => `${s}Skeleton`)) {
@@ -1102,7 +1071,7 @@ const compileGaitDsl = (preset: string, extra: string, loop = 'loop') => {
   const src = bipedSource(
     'BipedSkeleton',
     'gm',
-    `motion m : biped.BipedRig { duration = 1s; fps = 24; loop = ${loop}; layer l : ${preset} { ${extra} } } motions = [m];`,
+    `motion m : biped.BipedRig { purpose = action; duration = 1s; fps = 24; loop = ${loop}; layer l : ${preset} { ${extra} } } motions = [m = m];`,
   );
   return {
     src,

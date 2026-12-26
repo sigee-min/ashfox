@@ -36,13 +36,13 @@ module banner {
     bind belly { parent_origin = (0u, -Cloth.strip, 0u); }
     bind fly { parent_origin = (0u, -Cloth.strip, 0u); }
   }
-  export motion flutter : BannerRig {
+  export motion flutter : BannerRig { purpose = action;
     duration = Wind.period; fps = 24; loop = loop;
     wave luff.rotation.y = breath(period = Wind.period, inhale = Cloth.lead) * Wind.luff;
     wave belly.rotation.y = breath(period = Wind.period, inhale = Cloth.middle) * Wind.belly;
     wave fly.rotation.y = breath(period = Wind.period, inhale = Cloth.tail) * Wind.fly;
   }
-  export motion sway : BannerRig {
+  export motion sway : BannerRig { purpose = action;
     duration = Wind.period; fps = 24; loop = loop;
     wave luff.rotation.x = breath(period = Wind.period, inhale = Cloth.lead) * Wind.luff;
     wave belly.rotation.x = breath(period = Wind.period, inhale = Cloth.middle) * Wind.belly;

@@ -27,7 +27,7 @@ export type RuntimeAsset = RuntimeAssetBase &
         coordinateSystem: 'gltf2';
         unitsPerMeter: number;
         requiredExtensions: readonly string[];
-        clips: readonly Readonly<{ name: string; durationSeconds: number }>[];
+        clips: readonly Readonly<{ name: string; clipId: string; durationSeconds: number }>[];
         colliders?: ModelColliderSet;
         damageState?: ModelDamageStateMeta;
         rig?: ModelRigMeta;

@@ -3,6 +3,7 @@ import {
   readRegionalWorld,
   type RegionalWorldSource,
 } from '../../../../../compiler/directory/regionalWorld';
+import { worldModelBinding } from '../../../../../../../../packages/library/sdk/spec/lifeModels';
 import { sourcesOf } from './context';
 import { coverageRefusal } from './coverage';
 import { resolveRegionalScene } from './scene';
@@ -25,7 +26,22 @@ export const openRegionalWorld = (source: RegionalWorldSource) => {
     const objectOf = (id: string) => {
       const found = sources.get(id);
       if (!found) throw new Error(`Regional plan: no source of ${id}`);
-      return { file: found.file, object: compile(found.file) };
+      const object = compile(found.file);
+      const behaviour = scene.designs.get(id)?.behaviour;
+      if (!behaviour) return { file: found.file, object };
+      const role = behaviour.flightClearance !== undefined ? 'flight' : behaviour.actor;
+      if (
+        object.kind !== 'model' ||
+        (role !== 'resident' && role !== 'animal' && role !== 'vehicle' && role !== 'flight')
+      )
+        throw new Error('Invalid world actor ' + id);
+      const { actions } = worldModelBinding(
+        id,
+        role,
+        Number(behaviour.scale ?? 1),
+        Object.values(object.product.model.animations),
+      );
+      return { file: found.file, object, actions };
     };
     const revision = world.dependencies.digest;
     /** `modelAt` compiles the file of a model that stands in a structure. */

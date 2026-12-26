@@ -1,6 +1,7 @@
 ashfox 1
 model port_sailor {
   import "std/core/material/finish" as finish;
+  import "std/model/motion/humanoid/locomotion" as move;
   import "std/model/rig/biped" as biped;
   import "std/model/anatomy/human_body" as body_kit;
   import "std/model/face/expressions" as lids;
@@ -207,23 +208,7 @@ model port_sailor {
     }
   }
 
-  motion sit : biped.BipedRig {
-    purpose = aim_rest;
-    duration = 2.0s;
-    fps = 24;
-    loop = loop;
-    layer lower : biped_sit {
-      torso = none;
-      arm_l = none;
-      arm_r = none;
-      thigh_l = none;
-      shin_l = none;
-      thigh_r = none;
-      shin_r = none;
-    }
-  }
-
-  motion work : biped.BipedRig {
+  motion work : biped.BipedRig { purpose = action;
     duration = 1.2s;
     fps = 24;
     loop = loop;
@@ -276,7 +261,7 @@ model port_sailor {
     }
   }
 
-  motions = [idle, walk, sit, work];
+  motions = [idle = idle, walk = walk, sit = move.biped_sit, work = work];
   use body : body_kit.HumanBody { skeleton = biped.BipedRig; skin = SailorSkin; face_surf = SailorFace; }
   use cap : SailorCap { hat = SailorCapPaint; }
   connect body.head_wear -> cap.mount;

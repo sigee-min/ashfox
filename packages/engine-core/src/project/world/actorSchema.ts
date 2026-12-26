@@ -46,7 +46,6 @@ export const actorSchemas = {
     {
       model: req(T_ASSET, 'Animated model.'),
       habitat: req(T_TAG, 'Yard class or crop.'),
-      feed: def(T_TAG, 'graze', 'Feeding animation clip.'),
       scale: def(num(0.01, 100), 1, 'Model scale.'),
       herd: req(count1, 'Animals per group.'),
       dwell: req(count1, 'Minimum feeding time in seconds.'),

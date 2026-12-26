@@ -268,9 +268,13 @@ const primitiveRuns = (
   return runs;
 };
 
-/** Drivers of the first clip, in the same order as the glTF skin. */
+/** A prop can autoplay only its sole animation. Actors are driven by their actions. */
+const propChannels = (doc: GltfDocument) =>
+  doc.animations?.length === 1 ? doc.animations[0]!.channels : [];
+
+/** Drivers in the same order as the glTF skin. */
 const driverOf = (doc: GltfDocument) => {
-  const targets = new Set(doc.animations?.[0]?.channels.map((c) => c.target.node));
+  const targets = new Set(propChannels(doc).map((c) => c.target.node));
   const parents = new Map<number, number>();
   doc.nodes?.forEach((n, i) => n.children?.forEach((c) => parents.set(c, i)));
   return (node: number) => {
@@ -375,8 +379,7 @@ const batchRuns = (
   binary: Uint8Array,
 ): RegionalClusterRun[] | undefined => {
   const nodes = document.nodes ?? [];
-  // Both regional players bind only the first clip. Other clips can include scale.
-  const channels = document.animations?.[0]?.channels ?? [];
+  const channels = propChannels(document);
   if (channels.some((c) => !['rotation', 'translation'].includes(c.target.path))) return;
   if (document.samplers?.some((s) => s.wrapS !== 10497 || s.wrapT !== 10497)) return;
   if (

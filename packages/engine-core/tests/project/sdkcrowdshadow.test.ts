@@ -32,6 +32,7 @@ const CROWD: AshfoxCrowdMeta = {
   clips: {
     idle: {
       id: 0,
+      clipId: 'clip0',
       startRow: 0,
       frameCount: 2,
       durationSeconds: 1,

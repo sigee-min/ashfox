@@ -332,7 +332,8 @@ const driven = new WeakMap<THREE.Object3D, number>();
 
 /** One native mixer per model. The pose is consumed immediately, never cloned per placement. */
 function propMotion({ scene, animations, parser }: ThreeGltf) {
-  const clip = animations[0];
+  if (animations.length !== 1) return;
+  const [clip] = animations;
   if (!clip || !clip.duration) return;
   const source = parser.json.animations[0] as { channels: { target: { node: number } }[] };
   const targets = new Set(source.channels.map((c) => c.target.node));

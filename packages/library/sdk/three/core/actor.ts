@@ -9,7 +9,7 @@ import {
   validateEquipBinding,
 } from './armor';
 import { placementPhase, type AshfoxInstance } from './assets';
-import { applyAshfoxLoop, isAshfoxLoopClip } from './glbPrepare';
+import { animationActions, applyAshfoxLoop, isAshfoxLoopClip } from './glbPrepare';
 import {
   CAM_SCRATCH,
   animLodInterval,
@@ -683,9 +683,33 @@ const prepareSlotTransition = (slot: LayerSlot, transitionDuration: number): voi
 const isStride = (purpose?: AshfoxActorMotionPurpose) =>
   purpose === 'stride' || purpose === 'symmetric_stride';
 
+function collapseAction(actions: ReadonlyMap<string, THREE.AnimationClip>) {
+  const candidates = [...actions].filter(([, clip]) => readClipPurpose(clip) === 'collapse');
+  if (new Set(candidates.map(([, clip]) => clip)).size > 1)
+    throw new Error('Specify a collapse action');
+  return candidates[0]?.[0];
+}
+
+function requiredAction(
+  actions: ReadonlyMap<string, THREE.AnimationClip>,
+  name: string,
+  id: string,
+  layer: AshfoxActorLayer = 'full',
+) {
+  const clip = actions.get(name);
+  if (!clip)
+    throw new AshfoxActorLayerError(
+      'layer.missing-clip',
+      `Missing animation action "${name}" on actor "${id}".`,
+      layer,
+    );
+  return clip;
+}
+
 const startEngineClip = (
   eng: LayerEngine,
   clip: THREE.AnimationClip,
+  actionName: string,
   opts?: AshfoxPlayOptions,
 ): THREE.AnimationAction => {
   const { layer, transitionDuration, timeScale, weight } = validatePlayInputs(
@@ -719,7 +743,7 @@ const startEngineClip = (
   action.setEffectiveTimeScale(timeScale);
   action.time = nextTime;
   action.play();
-  slot.clipName = clip.name;
+  slot.clipName = actionName;
   slot.sourceClip = clip;
   slot.action = action;
   slot.cues = cues;
@@ -864,8 +888,8 @@ export function createActorInstance(
     hooks?.damageState?.state ?? asset.damageState?.state ?? 'intact';
   let activeAssetId = id;
   let activeTemplate = instance.template;
-  let activeClips = activeTemplate.animations;
-  let furniture = structurePlayback(root, activeClips);
+  let actions = animationActions(activeTemplate.animations);
+  let furniture = structurePlayback(root, activeTemplate.animations);
   let actorDisposed = false;
   let lifecycle: AshfoxActorLifecycleState = 'alive';
   let deathOpts: AshfoxDeathOptions | undefined;
@@ -946,8 +970,8 @@ export function createActorInstance(
     eng.mixer.stopAllAction();
     eng.clipCache.clear();
     for (const name of ACTOR_LAYERS) clearLayerSlot(eng.layers[name]);
-    activeClips = activeTemplate.animations;
-    furniture = structurePlayback(root, activeClips);
+    actions = animationActions(activeTemplate.animations);
+    furniture = structurePlayback(root, activeTemplate.animations);
     eng.mixer = new THREE.AnimationMixer(root);
     Object.assign(eng, bindings);
     eng.pendingAnimDt = 0;
@@ -1150,15 +1174,8 @@ export function createActorInstance(
     },
     play(clipName, playOpts) {
       if (lifecycle !== 'alive') return null;
-      const clip = activeClips.find((c) => c.name === clipName);
-      if (!clip) {
-        throw new AshfoxActorLayerError(
-          'layer.missing-clip',
-          `Missing animation clip "${clipName}" on actor "${id}".`,
-          playOpts?.layer ?? 'full',
-        );
-      }
-      const action = startEngineClip(eng, clip, playOpts);
+      const clip = requiredAction(actions, clipName, id, playOpts?.layer);
+      const action = startEngineClip(eng, clip, clipName, playOpts);
       holdLodForLayers();
       return action;
     },
@@ -1192,6 +1209,8 @@ export function createActorInstance(
     getLayerState: (layer) => readEngineLayerState(eng, assertLayerName(layer)),
     die(clipName, opts) {
       if (lifecycle !== 'alive') return null;
+      const name = clipName ?? collapseAction(actions);
+      const clip = name && requiredAction(actions, name, id);
       lifecycle = 'dying';
       deathOpts = opts;
       deathTimer = 0;
@@ -1201,15 +1220,16 @@ export function createActorInstance(
       eng.cueOwner = {};
       clearLayerSlot(eng.layers.base);
       clearLayerSlot(eng.layers.upper);
-      const clip =
-        (clipName ? activeClips.find((c) => c.name === clipName) : undefined) ??
-        activeClips.find((c) => readClipPurpose(c) === 'collapse');
       if (!clip) {
         clearLayerSlot(eng.layers.full);
         enterDead();
         return null;
       }
-      const action = startEngineClip(eng, clip, { layer: 'full', loop: false, timeScale: 1 });
+      const action = startEngineClip(eng, clip, name!, {
+        layer: 'full',
+        loop: false,
+        timeScale: 1,
+      });
       holdLodForLayers();
       return action;
     },

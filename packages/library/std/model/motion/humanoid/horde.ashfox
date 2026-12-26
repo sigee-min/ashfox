@@ -2,7 +2,7 @@ ashfox 1
 module horde {
   import "std/model/rig/biped" as biped;
 
-  export motion barricade_bash : biped.BipedRig {
+  export motion barricade_bash : biped.BipedRig { purpose = action;
     duration = 1.3s;
     fps = 30;
     loop = loop;

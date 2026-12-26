@@ -338,7 +338,9 @@ class BatCrowd implements AshfoxCrowdHandle {
       );
     });
 
-    const name = defaultName && this.clips.has(defaultName) ? defaultName : this.clipNames[0];
+    const name = defaultName;
+    if (name !== undefined && !this.clips.has(name))
+      throw new Error('Missing default action ' + name);
     const identity = new THREE.Matrix4();
     for (let i = 0; i < capacity; i++) {
       this.setMatrix(i, identity);

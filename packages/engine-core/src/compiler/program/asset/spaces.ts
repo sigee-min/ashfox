@@ -194,7 +194,9 @@ const checkSpace = (
   clips: Readonly<Record<string, AnimationClip>>,
   parts: ReturnType<typeof measureModelParts>,
 ): string | null => {
-  const clip = Object.values(clips).find((c) => c.name === space.clip);
+  const clip = Object.values(clips).find(
+    (c) => space.clip !== undefined && c.actions?.includes(space.clip),
+  );
   if ((space.clip !== undefined && !clip) || space.time > (clip?.durationSeconds ?? 0))
     return 'Invalid access clip or time';
   const poses = poseBonesAt(scene.nodes, buildChannelLookup(clip ?? null), space.time);

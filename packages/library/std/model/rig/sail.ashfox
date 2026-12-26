@@ -12,20 +12,20 @@ module sail {
     bind belly { parent_origin = (air.Cloth.strip, 0u, 0u); }
     bind fly { parent_origin = (air.Cloth.strip, 0u, 0u); }
   }
-  export motion wind : boat.WatercraftRig {
+  export motion wind : boat.WatercraftRig { purpose = action;
     duration = air.Wind.period; fps = 24; loop = loop;
     wave luff.rotation.y = breath(period = air.Wind.period, inhale = air.Cloth.lead) * air.Wind.luff;
     wave belly.rotation.y = breath(period = air.Wind.period, inhale = air.Cloth.middle) * air.Wind.belly;
     wave fly.rotation.y = breath(period = air.Wind.period, inhale = air.Cloth.tail) * air.Wind.fly;
   }
-  export motion trim : boat.WatercraftRig {
+  export motion trim : boat.WatercraftRig { purpose = action;
     duration = 1s; fps = 24; loop = hold_on_last_frame;
     track boom.rotation {
       key 0s = (0deg, 0deg, 0deg) linear;
       key 1s = (0deg, 40deg, 0deg) linear;
     }
   }
-  export motion furl : boat.WatercraftRig {
+  export motion furl : boat.WatercraftRig { purpose = action;
     duration = 1s; fps = 24; loop = hold_on_last_frame;
     track luff.scale {
       key 0s = (1, 1, 1) linear;

@@ -80,7 +80,7 @@ track neck.rotation{key 0s=(-4deg,0,0)smooth;key 0.22s=(-10deg,0,0)smooth;key 0.
 track tail_base.rotation{key 0s=(-14deg,0,0)smooth;key 0.26s=(-4deg,0,0)smooth;key 0.52s=(-14deg,0,0)smooth;}
 secondary tail_chain : chain{stiffness=22;damping=0.26;gravity=0.12;}
 }
-export motion quad_sniff : quad.QuadrupedRig{
+export motion quad_sniff : quad.QuadrupedRig{ purpose = action;
 duration=2s;
 fps=24;
 loop=loop;
@@ -95,7 +95,7 @@ track tail_tip.rotation{key 0s=(-1deg,-2deg,0)smooth;key 0.38s=(-1deg,-3.6deg,0)
 secondary tail_chain : chain{stiffness=20;damping=0.44;gravity=0.14;}
 expression face{at 0s=neutral;at 1.18s..1.30s=blink;}
 }
-export motion quad_sit : quad.QuadrupedRig{
+export motion quad_sit : quad.QuadrupedRig{ purpose = action;
 duration=1.2s;
 fps=24;
 loop=hold_on_last_frame;
@@ -116,7 +116,7 @@ track tail_base.rotation{key 0s=(0,0,0)smooth;key 0.55s=(-20deg,10deg,0)smooth;k
 secondary tail_chain : chain{stiffness=16;damping=0.40;gravity=0.18;}
 expression face{at 0s=neutral;at 0.82s..0.94s=blink;}
 }
-export motion quad_rest : quad.QuadrupedRig{
+export motion quad_rest : quad.QuadrupedRig{ purpose = action;
 duration=1.4s;
 fps=24;
 loop=hold_on_last_frame;
@@ -137,7 +137,7 @@ track tail_base.rotation{key 0s=(0,0,0)smooth;key 0.8s=(12deg,18deg,0)smooth;}
 secondary tail_chain : chain{stiffness=14;damping=0.42;gravity=0.22;}
 expression face{at 0s=neutral;at 0.96s..1.08s=blink;}
 }
-export motion quad_pounce : quad.QuadrupedRig{
+export motion quad_pounce : quad.QuadrupedRig{ purpose = action;
 duration=0.9s;
 fps=30;
 loop=once;
@@ -159,7 +159,7 @@ track back_left_hock.rotation{key 0s=(0,0,0)smooth;key 0.24s=(-44deg,0,0)smooth;
 secondary tail_chain : chain{stiffness=20;damping=0.28;gravity=0.14;}
 cue 0.26s sound "pounce_leap" at nose;
 }
-export motion quad_bite : quad.QuadrupedRig{
+export motion quad_bite : quad.QuadrupedRig{ purpose = action;
 duration=0.72s;
 fps=30;
 loop=once;
@@ -180,7 +180,7 @@ track back_left_hock.rotation{key 0s=(0,0,0)smooth;key 0.16s=(-32deg,0,0)smooth;
 }
 cue 0.36s sound "bite_snap" at nose;
 }
-export motion quad_hit_flinch : quad.QuadrupedRig{
+export motion quad_hit_flinch : quad.QuadrupedRig{ purpose = action;
 duration=0.6s;
 fps=30;
 loop=once;

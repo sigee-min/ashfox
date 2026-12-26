@@ -45,7 +45,7 @@ module onehand_melee {
     }
   }
 
-  export motion slash : biped.BipedRig {
+  export motion slash : biped.BipedRig { purpose = action;
     duration = 0.7s;
     fps = 30;
     loop = once;
@@ -101,7 +101,7 @@ module onehand_melee {
     }
   }
 
-  export motion heavy_slash : biped.BipedRig {
+  export motion heavy_slash : biped.BipedRig { purpose = action;
     duration = 1.05s;
     fps = 30;
     loop = once;
@@ -154,7 +154,7 @@ module onehand_melee {
     }
   }
 
-  export motion combo_slash_2 : biped.BipedRig {
+  export motion combo_slash_2 : biped.BipedRig { purpose = action;
     duration = 0.68s;
     fps = 30;
     loop = once;
@@ -217,7 +217,7 @@ module onehand_melee {
     }
   }
 
-  export motion thrust : biped.BipedRig {
+  export motion thrust : biped.BipedRig { purpose = action;
     duration = 0.62s;
     fps = 30;
     loop = once;
@@ -304,7 +304,7 @@ module onehand_melee {
     }
   }
 
-  export motion parry_deflect : biped.BipedRig {
+  export motion parry_deflect : biped.BipedRig { purpose = action;
     duration = 0.55s;
     fps = 30;
     loop = once;

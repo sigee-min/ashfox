@@ -19,7 +19,7 @@ use bevy::animation::{
     graph::{AnimationGraph, AnimationGraphHandle, AnimationNodeIndex},
 };
 use bevy::app::{App, Plugin, PostUpdate, Update};
-use bevy::asset::{Assets, Handle};
+use bevy::asset::{AssetId, Assets, Handle};
 use bevy::ecs::{
     component::Component,
     entity::Entity,
@@ -37,6 +37,7 @@ use bevy::time::Time;
 use bevy::transform::components::Transform;
 use bevy::transform::{TransformSystems, components::GlobalTransform};
 use serde::{Deserialize, Serialize};
+use std::sync::Arc;
 use thiserror::Error;
 
 /// Mask group index assigned to lower-body/locomotion joints.
@@ -156,7 +157,7 @@ pub enum LimbKind {
 }
 
 /// Authored identity and optional semantics on a glTF node.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Hash, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct JointBinding {
     /// Resolved partial-body membership. Unclassified joints play on Full only.
@@ -180,7 +181,7 @@ pub struct JointBinding {
 }
 
 /// A joint bound to a native animation target.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct JointDef {
     /// Authored semantics.
     pub binding: JointBinding,
@@ -461,8 +462,10 @@ pub struct CueRecord {
 /// Clip registration metadata bound into a shared [`AnimationGraph`].
 #[derive(Clone, Debug)]
 pub struct ClipSpec {
-    /// Unique clip name within the archetype clip set.
-    pub name: String,
+    /// Canonical native clip identity.
+    pub id: String,
+    /// Authored actions, all sharing this handle.
+    pub actions: Vec<String>,
     /// Clip duration in seconds (`>= 0`).
     pub duration: f32,
     /// Whether the clip loops by default.
@@ -486,21 +489,45 @@ struct ClipMeta {
     cues: Vec<CueRecord>,
 }
 
+type BoundClip = (String, Vec<String>, AssetId<AnimationClip>);
+
 /// Cache key identifying one immutable shared [`AnimationGraph`] instance.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct GraphCacheKey {
     /// Rig archetype asset key.
     pub archetype: AssetKey,
-    /// Compatible clip set identifier.
-    pub clip_set: String,
+    rig: Arc<[JointDef]>,
+    clips: Arc<[BoundClip]>,
 }
 
 impl GraphCacheKey {
-    /// Creates a new graph cache key.
-    pub fn new(archetype: AssetKey, clip_set: impl Into<String>) -> Self {
+    fn unknown(&self) -> AnimationError {
+        AnimationError::UnknownArchetype {
+            archetype: self.archetype.as_str().to_owned(),
+            clip_set: self
+                .clips
+                .iter()
+                .map(|c| c.0.as_str())
+                .collect::<Vec<_>>()
+                .join(", "),
+        }
+    }
+    fn new(archetype: AssetKey, schema: &SkeletonSchema, clips: &[ClipSpec]) -> Self {
+        let mut rig = schema.joints().to_vec();
+        rig.sort_by(|a, b| a.binding.id.cmp(&b.binding.id));
+        let mut selection: Vec<_> = clips
+            .iter()
+            .map(|c| {
+                let mut actions = c.actions.clone();
+                actions.sort();
+                (c.id.clone(), actions, c.handle.id())
+            })
+            .collect();
+        selection.sort_by(|a, b| a.0.cmp(&b.0));
         Self {
             archetype,
-            clip_set: clip_set.into(),
+            rig: rig.into(),
+            clips: selection.into(),
         }
     }
 }
@@ -513,6 +540,8 @@ pub mod gltf {
 
     #[derive(Deserialize)]
     struct ClipExtras {
+        #[serde(rename = "ashfoxActions")]
+        actions: Vec<String>,
         #[serde(rename = "ashfoxDurationSeconds")]
         duration: f32,
         #[serde(rename = "ashfoxLoop")]
@@ -620,7 +649,8 @@ pub mod gltf {
                     .map_err(|e| error(&format!("cue '{}': {e}", cue.name)))?;
             }
             clips.push(ClipSpec {
-                name: name.to_owned(),
+                id: name.to_owned(),
+                actions: extras.actions,
                 handle: handle.clone(),
                 duration: extras.duration,
                 looping: extras.mode == "loop",
@@ -641,8 +671,9 @@ pub struct SharedActorGraph {
     /// Validated skeleton mask schema.
     pub schema: SkeletonSchema,
     nodes: HashMap<(ActorLayer, String, usize), AnimationNodeIndex>,
-    collapse: Option<String>,
+    collapse: Vec<String>,
     clips: HashMap<String, ClipMeta>,
+    actions: HashMap<String, String>,
     ref_count: usize,
 }
 
@@ -660,7 +691,7 @@ impl SharedActorGraph {
         slot: usize,
     ) -> Option<AnimationNodeIndex> {
         self.nodes
-            .get(&(layer, clip_name.to_owned(), slot))
+            .get(&(layer, self.actions.get(clip_name)?.clone(), slot))
             .copied()
     }
 }
@@ -672,18 +703,17 @@ pub struct AshfoxGraphCache {
 }
 
 impl AshfoxGraphCache {
-    /// Registers or reuses an immutable shared [`AnimationGraph`] for `key`.
-    ///
-    /// Existing entries return a cloned handle pointing to the same `AssetId<AnimationGraph>`.
+    /// Registers or reuses a shared graph and returns the key for spawning actors.
     pub fn register_archetype(
         &mut self,
-        key: GraphCacheKey,
+        archetype: AssetKey,
         schema: SkeletonSchema,
         clips: Vec<ClipSpec>,
         graph_assets: &mut Assets<AnimationGraph>,
-    ) -> Result<Handle<AnimationGraph>, AnimationError> {
-        if let Some(existing) = self.graphs.get(&key) {
-            return Ok(existing.handle.clone());
+    ) -> Result<GraphCacheKey, AnimationError> {
+        let key = GraphCacheKey::new(archetype, &schema, &clips);
+        if let Some((existing, _)) = self.graphs.get_key_value(&key) {
+            return Ok(existing.clone());
         }
         let mut graph = AnimationGraph::new();
         for joint in schema.joints() {
@@ -695,9 +725,18 @@ impl AshfoxGraphCache {
             }
         }
         let mut nodes = HashMap::new();
-        let mut collapse = None;
+        let mut collapse = Vec::new();
         let mut clip_meta = HashMap::new();
+        let mut actions = HashMap::new();
         for clip in clips {
+            if clip.actions.is_empty() || clip.id.is_empty() || clip_meta.contains_key(&clip.id) {
+                return Err(AnimationError::Binding(format!("invalid clip {}", clip.id)));
+            }
+            for action in &clip.actions {
+                if action.is_empty() || actions.insert(action.clone(), clip.id.clone()).is_some() {
+                    return Err(AnimationError::Binding(format!("invalid action {action}")));
+                }
+            }
             if !clip.duration.is_finite() || clip.duration < 0.0 {
                 return Err(AnimationError::InvalidDuration {
                     value: clip.duration,
@@ -715,16 +754,16 @@ impl AshfoxGraphCache {
                 };
                 for slot in 0..2 {
                     let idx = graph.add_clip_with_mask(clip.handle.clone(), mask, 1.0, graph.root);
-                    nodes.insert((layer, clip.name.clone(), slot), idx);
+                    nodes.insert((layer, clip.id.clone(), slot), idx);
                 }
             }
             let mut sorted_cues = clip.cues;
             sorted_cues.sort_by(|a, b| a.time.total_cmp(&b.time));
-            if clip.purpose == Some(MotionPurpose::Collapse) && collapse.is_none() {
-                collapse = Some(clip.name.clone());
+            if clip.purpose == Some(MotionPurpose::Collapse) {
+                collapse.push(clip.actions[0].clone());
             }
             clip_meta.insert(
-                clip.name,
+                clip.id,
                 ClipMeta {
                     duration: clip.duration,
                     looping: clip.looping,
@@ -736,17 +775,18 @@ impl AshfoxGraphCache {
         }
         let handle = graph_assets.add(graph);
         self.graphs.insert(
-            key,
+            key.clone(),
             SharedActorGraph {
-                handle: handle.clone(),
+                handle,
                 schema,
                 nodes,
                 collapse,
                 clips: clip_meta,
+                actions,
                 ref_count: 0,
             },
         );
-        Ok(handle)
+        Ok(key)
     }
 
     /// Returns a shared graph entry by key.
@@ -759,13 +799,7 @@ impl AshfoxGraphCache {
         &mut self,
         key: &GraphCacheKey,
     ) -> Result<Handle<AnimationGraph>, AnimationError> {
-        let entry = self
-            .graphs
-            .get_mut(key)
-            .ok_or_else(|| AnimationError::UnknownArchetype {
-                archetype: key.archetype.as_str().to_owned(),
-                clip_set: key.clip_set.clone(),
-            })?;
+        let entry = self.graphs.get_mut(key).ok_or_else(|| key.unknown())?;
         entry.ref_count += 1;
         Ok(entry.handle.clone())
     }
@@ -1212,13 +1246,11 @@ impl AshfoxAnimationActor {
         }
         let graph = cache
             .get(&self.graph_key)
-            .ok_or_else(|| AnimationError::UnknownArchetype {
-                archetype: self.graph_key.archetype.as_str().to_owned(),
-                clip_set: self.graph_key.clip_set.clone(),
-            })?;
+            .ok_or_else(|| self.graph_key.unknown())?;
         let meta = graph
-            .clips
+            .actions
             .get(clip_name)
+            .and_then(|id| graph.clips.get(id))
             .ok_or_else(|| AnimationError::MissingClip {
                 clip: clip_name.to_owned(),
                 layer,
@@ -1401,28 +1433,35 @@ impl AshfoxAnimationActor {
                 layer: ActorLayer::Full,
             });
         }
-        self.lifecycle = ActorLifecycleState::Dying;
-        self.base.clear(player);
-        self.upper.clear(player);
-        let resolved = cache.get(&self.graph_key).and_then(|g| {
-            clip_name
-                .filter(|n| g.clips.contains_key(*n))
-                .map(str::to_owned)
-                .or_else(|| g.collapse.clone())
-        });
-        let Some(name) = resolved else {
+        let name = match (
+            clip_name,
+            cache.get(&self.graph_key).map(|g| g.collapse.as_slice()),
+        ) {
+            (Some(action), _) => Some(action),
+            (None, Some([action])) => Some(action.as_str()),
+            (None, None | Some([])) => None,
+            _ => return Err(AnimationError::Binding("Specify a collapse action".into())),
+        };
+        if let Some(name) = name {
+            self.start_clip(
+                name,
+                PlayOptions {
+                    layer: ActorLayer::Full,
+                    looping: Some(false),
+                    transition_duration,
+                    ..PlayOptions::default()
+                },
+                cache,
+                player,
+            )?;
+            self.lifecycle = ActorLifecycleState::Dying;
+        } else {
             self.full.clear(player);
             self.lifecycle = ActorLifecycleState::Dead;
-            return Ok(());
-        };
-        let opts = PlayOptions {
-            layer: ActorLayer::Full,
-            looping: Some(false),
-            time_scale: 1.0,
-            transition_duration,
-            ..PlayOptions::default()
-        };
-        self.start_clip(&name, opts, cache, player)
+        }
+        self.base.clear(player);
+        self.upper.clear(player);
+        Ok(())
     }
 
     /// Returns a snapshot of `layer`'s clock, clip, fade, and effective weight state.

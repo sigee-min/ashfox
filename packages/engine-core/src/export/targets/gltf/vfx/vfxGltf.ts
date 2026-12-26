@@ -333,6 +333,7 @@ export const emitVfxGlb = (compiled: CompiledVfx): Uint8Array => {
     samplers: [],
     channels: [],
     extras: {
+      ashfoxActions: [compiled.name],
       ashfoxLoop: compiled.loop === 'loop' ? 'loop' : 'once',
       ashfoxDurationSeconds: compiled.durationSeconds,
       ashfoxFps: compiled.fps,

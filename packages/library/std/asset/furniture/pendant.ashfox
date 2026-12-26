@@ -70,7 +70,7 @@ model pendant {
     }
   }
   settings { density = 16; forward = north; profile = prop; }
-  motions = [fire.burn];
+  motions = [burn = fire.burn];
   skeleton = fire.LampFrame;
   use body : Pendant { rigging = fire.FlameRig; skin = PendantSkin; glow = FlameGlow; }
 }

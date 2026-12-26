@@ -31,7 +31,7 @@ export { setKtx2TranscoderBaseUrl } from './ktx2Reader';
 export * from '../../core/regionalZip';
 export * from '../../core/worldFlora';
 export { worldLightFixtures } from '../../../spec/lightFixtures';
-export { worldModelBindings, worldLifeModels } from '../../../spec/lifeModels';
+export { worldModelBinding, type WorldModelBinding } from '../../../spec/lifeModels';
 export * from '../../core/worldLifeNpcs';
 export * from '../../core/worldLifeWalk';
 export * from '../../core/worldLights';
