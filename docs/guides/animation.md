@@ -251,6 +251,42 @@ In Three.js, register `actor.onCue('*', callback)` before `actor.play('strike')`
 In Bevy, observe `AshfoxAnimationCue`. Identify each delivery by `instance`, `generation`,
 `cue.clip`, `cue.cycle`, `eventId` and `cue.edge`. The host decides damage and cancellation.
 
+### Layer a Three.js actor
+
+Select `walk = locomotion.biped_walk` and `draw = bow.biped_bow_draw` on a
+BipedRig actor, and include a BowStringSkeleton item named `bow` in the build.
+Here `move` applies one local delta, and `dt` is the elapsed time in seconds.
+
+```ts
+await actor.equip('off_hand', 'bow');
+actor.play('walk', { layer: 'base', travel: { mode: 'extract', consume: move } });
+actor.play('draw', { layer: 'upper' });
+actor.setAim(10, 3, -5, 0);
+actor.setReaction('hit', [{
+  joint: 'chest',
+  sample: { rotation: new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), -0.2) },
+}], 0.5);
+runtime.update(dt, camera);
+```
+
+Call `runtime.update` once per frame. It also advances equipped items before the
+support arm follows their posed socket. Copy any travel values you keep after
+`consume` returns. The player reuses its delta buffer. Read `event.cue.phase`
+for the normalized crossing and `event.worldPosition` and `event.worldQuaternion`
+for the anchor at delivery. Replacing the action in a callback cancels its
+remaining deliveries and closes its open intervals.
+
+The player filters tracks by rig role. An explicit `mask` can narrow that set.
+Aim takes yaw, pitch, look yaw and look pitch in degrees. Reaction samples
+use local unit quaternions and optional local positions in metres. Supply
+`reference` alongside `sample` to override the bind pose. Adjust hit and recoil
+separately with `actor.setReactionWeight('hit', strength)` for strength in [0, 1].
+Use `actor.stopLayer('upper')` to cancel the action and clear live controls.
+
+A full-body play such as `actor.play('strike', { owner: { priority: 2, allow: ['hit', 'grip'] } })`
+suppresses unlisted controls. A lower-priority request returns `null`. A terminal
+owner suppresses all controls. Use `actor.stopLayer('full')` to release ownership.
+
 ### Move a character
 
 A planted gait bakes an in-place pose and one `ashfoxTravel` curve in the animation

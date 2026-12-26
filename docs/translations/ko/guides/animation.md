@@ -114,6 +114,39 @@ Ashfox는 **`+X` 오른쪽**, **`+Y` 위**, **`-Z` 북쪽(앞)**(`+Z` 뒤)의 �
 
 Three.js에서는 `actor.play('strike')` 전에 `actor.onCue('*', callback)`을 등록하세요. Bevy에서는 `AshfoxAnimationCue`를 관찰하세요. `instance`, `generation`, `cue.clip`, `cue.cycle`, `eventId`, `cue.edge`로 각 전달을 식별합니다. 피해와 취소는 호스트가 결정합니다.
 
+### Three.js 캐릭터의 레이어 조합
+
+BipedRig 캐릭터에 `walk = locomotion.biped_walk`와 `draw = bow.biped_bow_draw`를 선택하고
+BowStringSkeleton을 쓰는 `bow` 아이템을 빌드에 포함하세요. `move`는 로컬 변위를 한 번 적용하며
+`dt`는 초 단위 경과 시간입니다.
+
+```ts
+await actor.equip('off_hand', 'bow');
+actor.play('walk', { layer: 'base', travel: { mode: 'extract', consume: move } });
+actor.play('draw', { layer: 'upper' });
+actor.setAim(10, 3, -5, 0);
+actor.setReaction('hit', [{
+  joint: 'chest',
+  sample: { rotation: new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), -0.2) },
+}], 0.5);
+runtime.update(dt, camera);
+```
+
+프레임마다 `runtime.update`를 한 번 호출하세요. 장착한 아이템을 먼저 갱신한 뒤 보조 팔이
+움직인 소켓을 따라갑니다. 변위 버퍼는 재사용하므로 보관할 값은 `consume` 안에서 복사하세요.
+`event.cue.phase`는 정규화한 통과 시점이고 `event.worldPosition`과 `event.worldQuaternion`은
+전달 시점의 앵커 위치와 회전입니다. 콜백에서 동작을 교체하면 남은 전달을 취소하고 열린 구간을 닫습니다.
+
+리그 역할에 따라 트랙을 고르고 `mask`로 더 좁힐 수 있습니다. 조준에는 좌우각, 상하각,
+시선 좌우각과 상하각을 도 단위로 넘깁니다. 반응 샘플에는 로컬 단위 쿼터니언과 선택 사항인
+미터 단위 로컬 위치를 씁니다. 바인드 자세 대신 쓸 기준은 `sample`에 나란히 `reference`로 지정하세요.
+`actor.setReactionWeight('hit', strength)`로 피격과 반동 강도를 각각 0에서 1 사이로 조절합니다.
+`actor.stopLayer('upper')`는 동작을 취소하고 실시간 제어를 초기화합니다.
+
+`actor.play('strike', { owner: { priority: 2, allow: ['hit', 'grip'] } })`처럼 전신 동작을 재생하면
+목록에 없는 제어를 중지합니다. 우선순위가 낮은 요청은 `null`을 반환하고 종료 동작은 모든 제어를 막습니다.
+`actor.stopLayer('full')`로 전신 동작의 제어권을 해제하세요.
+
 ### 캐릭터 이동
 
 발이 닿는 구간을 기준으로 제자리 자세와 애니메이션 부가 정보의 `ashfoxTravel` 곡선을 함께 굽습니다.
