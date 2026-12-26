@@ -1,0 +1,1165 @@
+{
+  "hosts": [
+    {
+      "$view": "deck",
+      "$bag": "cargo",
+      "$world": "pier",
+      "$slot": "rope",
+      "$target": "bollard",
+      "$cell": "rack",
+      "$hint": "dock",
+      "$action": "pull",
+      "$pointer": "mouse",
+      "$other": "pad",
+      "$reduced": false,
+      "$command": {
+        "operation": "moor"
+      }
+    },
+    {
+      "$view": "lab",
+      "$bag": "case",
+      "$world": "bench",
+      "$slot": "lens",
+      "$target": "scope",
+      "$cell": "shelf",
+      "$hint": "optic",
+      "$action": "inspect",
+      "$pointer": "pen",
+      "$other": "keys",
+      "$reduced": true,
+      "$command": {
+        "operation": "scan"
+      }
+    }
+  ],
+  "bindings": [
+    {
+      "action": "$action",
+      "command": "$command"
+    }
+  ],
+  "snapshots": {
+    "initial": [
+      {
+        "id": "$cell",
+        "endpoint": {
+          "resource": "$bag",
+          "generation": 2,
+          "revision": 5,
+          "slot": "$slot"
+        },
+        "bounds": [0, 0, 30, 30],
+        "enabled": true,
+        "value": 0.5
+      },
+      {
+        "id": "$hint",
+        "endpoint": {
+          "resource": "$world",
+          "generation": 1,
+          "revision": 3,
+          "target": "$target"
+        },
+        "bounds": [10, 10, 25, 25],
+        "enabled": true,
+        "value": 0.25
+      }
+    ],
+    "newer": [
+      {
+        "id": "$cell",
+        "endpoint": {
+          "resource": "$bag",
+          "generation": 2,
+          "revision": 6,
+          "slot": "$slot"
+        },
+        "bounds": [0, 0, 30, 30],
+        "enabled": true,
+        "value": 0.75
+      },
+      {
+        "id": "$hint",
+        "endpoint": {
+          "resource": "$world",
+          "generation": 1,
+          "revision": 3,
+          "target": "$target"
+        },
+        "bounds": [10, 10, 25, 25],
+        "enabled": true,
+        "value": 0.25
+      }
+    ],
+    "replaced": [
+      {
+        "id": "$cell",
+        "endpoint": {
+          "resource": "$bag",
+          "generation": 3,
+          "revision": 1,
+          "slot": "$slot"
+        },
+        "bounds": [0, 0, 30, 30],
+        "enabled": true,
+        "value": 1
+      },
+      {
+        "id": "$hint",
+        "endpoint": {
+          "resource": "$world",
+          "generation": 1,
+          "revision": 3,
+          "target": "$target"
+        },
+        "bounds": [10, 10, 25, 25],
+        "enabled": true,
+        "value": 0.25
+      }
+    ],
+    "refreshed": [
+      {
+        "id": "$cell",
+        "endpoint": {
+          "resource": "$bag",
+          "generation": 2,
+          "revision": 7,
+          "slot": "$slot"
+        },
+        "bounds": [0, 0, 30, 30],
+        "enabled": true,
+        "value": 0.625
+      },
+      {
+        "id": "$hint",
+        "endpoint": {
+          "resource": "$world",
+          "generation": 1,
+          "revision": 3,
+          "target": "$target"
+        },
+        "bounds": [10, 10, 25, 25],
+        "enabled": true,
+        "value": 0.25
+      }
+    ],
+    "changed": [
+      {
+        "id": "$cell",
+        "endpoint": {
+          "resource": "$bag",
+          "generation": 3,
+          "revision": 2,
+          "slot": "$slot"
+        },
+        "bounds": [0, 0, 30, 30],
+        "enabled": true,
+        "value": 1
+      },
+      {
+        "id": "$hint",
+        "endpoint": {
+          "resource": "$world",
+          "generation": 1,
+          "revision": 3,
+          "target": "$target"
+        },
+        "bounds": [10, 10, 25, 25],
+        "enabled": true,
+        "value": 0.25
+      }
+    ]
+  },
+  "viewports": {
+    "wide": {
+      "width": 110,
+      "height": 90,
+      "scale": 2,
+      "insets": [4, 6, 6, 4]
+    },
+    "small": {
+      "width": 35,
+      "height": 35,
+      "scale": 1,
+      "insets": [5, 5, 5, 5]
+    }
+  },
+  "steps": [
+    {
+      "tick": 1,
+      "snapshot": "initial",
+      "viewport": "wide",
+      "events": [
+        {
+          "kind": "move",
+          "device": "$pointer",
+          "point": [26, 28]
+        },
+        {
+          "kind": "action",
+          "edge": 1,
+          "action": "$action",
+          "device": "$pointer",
+          "phase": "press",
+          "point": [26, 28]
+        },
+        {
+          "kind": "action",
+          "edge": 2,
+          "action": "$action",
+          "device": "$other",
+          "phase": "press",
+          "point": [6, 8]
+        }
+      ],
+      "expected": {
+        "consumed": ["$action", "$action"],
+        "captures": [
+          {
+            "kind": "take",
+            "owner": {
+              "id": "$hint",
+              "endpoint": {
+                "resource": "$world",
+                "generation": 1,
+                "revision": 3,
+                "target": "$target"
+              },
+              "device": "$pointer",
+              "action": "$action"
+            }
+          }
+        ],
+        "size": [50, 40],
+        "focus": "$hint",
+        "reducedMotion": "$reduced",
+        "controls": [
+          ["$cell", 5, 0.5, []],
+          ["$hint", 3, 0.25, ["hover", "pressed", "focused"]]
+        ]
+      }
+    },
+    {
+      "tick": 2,
+      "snapshot": "initial",
+      "viewport": "wide",
+      "events": [
+        {
+          "kind": "action",
+          "edge": 1,
+          "action": "$action",
+          "device": "$pointer",
+          "phase": "press",
+          "point": [26, 28]
+        },
+        {
+          "kind": "action",
+          "edge": 2,
+          "action": "$action",
+          "device": "$other",
+          "phase": "press",
+          "point": [6, 8]
+        }
+      ],
+      "expected": {
+        "size": [50, 40],
+        "focus": "$hint",
+        "reducedMotion": "$reduced",
+        "controls": [
+          ["$cell", 5, 0.5, []],
+          ["$hint", 3, 0.25, ["hover", "pressed", "focused"]]
+        ]
+      }
+    },
+    {
+      "tick": 3,
+      "snapshot": "initial",
+      "viewport": "small",
+      "events": [
+        {
+          "kind": "action",
+          "edge": 3,
+          "action": "$action",
+          "device": "$pointer",
+          "phase": "release",
+          "point": [30, 25]
+        }
+      ],
+      "expected": {
+        "consumed": ["$action"],
+        "captures": [
+          {
+            "kind": "cancel",
+            "owner": {
+              "id": "$hint",
+              "endpoint": {
+                "resource": "$world",
+                "generation": 1,
+                "revision": 3,
+                "target": "$target"
+              },
+              "device": "$pointer",
+              "action": "$action"
+            }
+          }
+        ],
+        "size": [25, 25],
+        "focus": "$hint",
+        "reducedMotion": "$reduced",
+        "controls": [
+          ["$cell", 5, 0.5, []],
+          ["$hint", 3, 0.25, ["hover", "focused"]]
+        ]
+      }
+    },
+    {
+      "tick": 4,
+      "snapshot": "initial",
+      "viewport": "small",
+      "events": [
+        {
+          "kind": "focus",
+          "control": "$cell"
+        },
+        {
+          "kind": "push",
+          "control": "$hint"
+        },
+        {
+          "kind": "pop"
+        },
+        {
+          "kind": "action",
+          "edge": 4,
+          "action": "$action",
+          "device": "$pointer",
+          "phase": "activate"
+        },
+        {
+          "kind": "action",
+          "edge": 4,
+          "action": "$action",
+          "device": "$pointer",
+          "phase": "activate"
+        }
+      ],
+      "expected": {
+        "consumed": ["$action"],
+        "requests": [
+          {
+            "kind": "commit",
+            "requestId": 1,
+            "view": "$view",
+            "resource": "$bag",
+            "generation": 2,
+            "slot": "$slot",
+            "expectedRevision": 5,
+            "command": "$command"
+          }
+        ],
+        "open": [1],
+        "size": [25, 25],
+        "focus": "$cell",
+        "reducedMotion": "$reduced",
+        "controls": [
+          ["$cell", 5, 0.5, ["focused", "pending"]],
+          ["$hint", 3, 0.25, ["hover"]]
+        ]
+      }
+    },
+    {
+      "tick": 5,
+      "snapshot": "initial",
+      "viewport": "small",
+      "events": [
+        {
+          "kind": "result",
+          "view": "$view",
+          "requestId": 1,
+          "resource": "$bag",
+          "generation": 2,
+          "status": "pending"
+        },
+        {
+          "kind": "result",
+          "view": "$view",
+          "requestId": 1,
+          "resource": "$world",
+          "generation": 1,
+          "status": "accepted"
+        },
+        {
+          "kind": "result",
+          "view": "$other",
+          "requestId": 1,
+          "resource": "$bag",
+          "generation": 2,
+          "status": "accepted"
+        },
+        {
+          "kind": "result",
+          "view": "$view",
+          "requestId": 1,
+          "resource": "$bag",
+          "generation": 1,
+          "status": "accepted"
+        },
+        {
+          "kind": "action",
+          "edge": 5,
+          "action": "$action",
+          "device": "$pointer",
+          "phase": "activate"
+        }
+      ],
+      "expected": {
+        "consumed": ["$action"],
+        "open": [1],
+        "size": [25, 25],
+        "focus": "$cell",
+        "reducedMotion": "$reduced",
+        "controls": [
+          ["$cell", 5, 0.5, ["focused", "pending"]],
+          ["$hint", 3, 0.25, ["hover"]]
+        ]
+      }
+    },
+    {
+      "tick": 6,
+      "snapshot": "newer",
+      "viewport": "small",
+      "events": [],
+      "expected": {
+        "open": [1],
+        "size": [25, 25],
+        "focus": "$cell",
+        "reducedMotion": "$reduced",
+        "controls": [
+          ["$cell", 6, 0.75, ["focused", "pending"]],
+          ["$hint", 3, 0.25, ["hover"]]
+        ]
+      }
+    },
+    {
+      "tick": 7,
+      "snapshot": "newer",
+      "viewport": "small",
+      "events": [
+        {
+          "kind": "result",
+          "view": "$view",
+          "requestId": 1,
+          "resource": "$bag",
+          "generation": 2,
+          "status": "accepted"
+        },
+        {
+          "kind": "result",
+          "view": "$view",
+          "requestId": 1,
+          "resource": "$bag",
+          "generation": 2,
+          "status": "accepted"
+        }
+      ],
+      "expected": {
+        "results": [
+          {
+            "kind": "result",
+            "view": "$view",
+            "requestId": 1,
+            "resource": "$bag",
+            "generation": 2,
+            "status": "accepted"
+          }
+        ],
+        "size": [25, 25],
+        "focus": "$cell",
+        "reducedMotion": "$reduced",
+        "controls": [
+          ["$cell", 6, 0.75, ["focused"]],
+          ["$hint", 3, 0.25, ["hover"]]
+        ]
+      }
+    },
+    {
+      "tick": 8,
+      "snapshot": "newer",
+      "viewport": "small",
+      "events": [
+        {
+          "kind": "result",
+          "view": "$view",
+          "requestId": 1,
+          "resource": "$bag",
+          "generation": 2,
+          "status": "refused"
+        },
+        {
+          "kind": "action",
+          "edge": 6,
+          "action": "$action",
+          "device": "$pointer",
+          "phase": "activate"
+        }
+      ],
+      "expected": {
+        "consumed": ["$action"],
+        "requests": [
+          {
+            "kind": "commit",
+            "requestId": 2,
+            "view": "$view",
+            "resource": "$bag",
+            "generation": 2,
+            "slot": "$slot",
+            "expectedRevision": 6,
+            "command": "$command"
+          }
+        ],
+        "open": [2],
+        "size": [25, 25],
+        "focus": "$cell",
+        "reducedMotion": "$reduced",
+        "controls": [
+          ["$cell", 6, 0.75, ["focused", "pending"]],
+          ["$hint", 3, 0.25, ["hover"]]
+        ]
+      }
+    },
+    {
+      "tick": 9,
+      "snapshot": "newer",
+      "viewport": "small",
+      "events": [
+        {
+          "kind": "result",
+          "view": "$view",
+          "requestId": 2,
+          "resource": "$bag",
+          "generation": 2,
+          "status": "unknown"
+        },
+        {
+          "kind": "action",
+          "edge": 7,
+          "action": "$action",
+          "device": "$pointer",
+          "phase": "activate"
+        },
+        {
+          "kind": "result",
+          "view": "$view",
+          "requestId": 2,
+          "resource": "$bag",
+          "generation": 2,
+          "status": "unknown"
+        }
+      ],
+      "expected": {
+        "consumed": ["$action"],
+        "requests": [
+          {
+            "kind": "reconcile",
+            "requestId": 2,
+            "view": "$view",
+            "resource": "$bag",
+            "generation": 2,
+            "slot": "$slot",
+            "expectedRevision": 6
+          }
+        ],
+        "open": [2],
+        "size": [25, 25],
+        "focus": "$cell",
+        "reducedMotion": "$reduced",
+        "controls": [
+          ["$cell", 6, 0.75, ["focused", "pending"]],
+          ["$hint", 3, 0.25, ["hover"]]
+        ]
+      }
+    },
+    {
+      "tick": 10,
+      "snapshot": "newer",
+      "viewport": "small",
+      "events": [
+        {
+          "kind": "result",
+          "view": "$view",
+          "requestId": 2,
+          "resource": "$bag",
+          "generation": 2,
+          "status": "pending"
+        },
+        {
+          "kind": "action",
+          "edge": 8,
+          "action": "$action",
+          "device": "$pointer",
+          "phase": "activate"
+        }
+      ],
+      "expected": {
+        "consumed": ["$action"],
+        "open": [2],
+        "size": [25, 25],
+        "focus": "$cell",
+        "reducedMotion": "$reduced",
+        "controls": [
+          ["$cell", 6, 0.75, ["focused", "pending"]],
+          ["$hint", 3, 0.25, ["hover"]]
+        ]
+      }
+    },
+    {
+      "tick": 11,
+      "snapshot": "refreshed",
+      "viewport": "small",
+      "events": [
+        {
+          "kind": "result",
+          "view": "$view",
+          "requestId": 2,
+          "resource": "$bag",
+          "generation": 2,
+          "status": "stale"
+        },
+        {
+          "kind": "action",
+          "edge": 9,
+          "action": "$action",
+          "device": "$pointer",
+          "phase": "activate"
+        }
+      ],
+      "expected": {
+        "consumed": ["$action"],
+        "requests": [
+          {
+            "kind": "commit",
+            "requestId": 3,
+            "view": "$view",
+            "resource": "$bag",
+            "generation": 2,
+            "slot": "$slot",
+            "expectedRevision": 7,
+            "command": "$command"
+          }
+        ],
+        "results": [
+          {
+            "kind": "result",
+            "view": "$view",
+            "requestId": 2,
+            "resource": "$bag",
+            "generation": 2,
+            "status": "stale"
+          }
+        ],
+        "open": [3],
+        "size": [25, 25],
+        "focus": "$cell",
+        "reducedMotion": "$reduced",
+        "controls": [
+          ["$cell", 7, 0.625, ["focused", "pending"]],
+          ["$hint", 3, 0.25, ["hover"]]
+        ]
+      }
+    },
+    {
+      "tick": 12,
+      "snapshot": "refreshed",
+      "viewport": "small",
+      "events": [
+        {
+          "kind": "result",
+          "view": "$view",
+          "requestId": 3,
+          "resource": "$bag",
+          "generation": 2,
+          "status": "refused"
+        },
+        {
+          "kind": "action",
+          "edge": 10,
+          "action": "$action",
+          "device": "$pointer",
+          "phase": "press",
+          "point": [6, 6]
+        }
+      ],
+      "expected": {
+        "consumed": ["$action"],
+        "captures": [
+          {
+            "kind": "take",
+            "owner": {
+              "id": "$cell",
+              "endpoint": {
+                "resource": "$bag",
+                "generation": 2,
+                "revision": 7,
+                "slot": "$slot"
+              },
+              "device": "$pointer",
+              "action": "$action"
+            }
+          }
+        ],
+        "results": [
+          {
+            "kind": "result",
+            "view": "$view",
+            "requestId": 3,
+            "resource": "$bag",
+            "generation": 2,
+            "status": "refused"
+          }
+        ],
+        "size": [25, 25],
+        "focus": "$cell",
+        "reducedMotion": "$reduced",
+        "controls": [
+          ["$cell", 7, 0.625, ["pressed", "focused"]],
+          ["$hint", 3, 0.25, ["hover"]]
+        ]
+      }
+    },
+    {
+      "tick": 13,
+      "snapshot": "refreshed",
+      "viewport": "small",
+      "events": [
+        {
+          "kind": "blur"
+        },
+        {
+          "kind": "action",
+          "edge": 11,
+          "action": "$action",
+          "device": "$pointer",
+          "phase": "activate"
+        }
+      ],
+      "expected": {
+        "captures": [
+          {
+            "kind": "cancel",
+            "owner": {
+              "id": "$cell",
+              "endpoint": {
+                "resource": "$bag",
+                "generation": 2,
+                "revision": 7,
+                "slot": "$slot"
+              },
+              "device": "$pointer",
+              "action": "$action"
+            }
+          }
+        ],
+        "size": [25, 25],
+        "focus": null,
+        "reducedMotion": "$reduced",
+        "controls": [
+          ["$cell", 7, 0.625, []],
+          ["$hint", 3, 0.25, []]
+        ]
+      }
+    },
+    {
+      "tick": 14,
+      "snapshot": "refreshed",
+      "viewport": "small",
+      "events": [
+        {
+          "kind": "resume"
+        },
+        {
+          "kind": "action",
+          "edge": 11,
+          "action": "$action",
+          "device": "$pointer",
+          "phase": "activate"
+        },
+        {
+          "kind": "action",
+          "edge": 12,
+          "action": "$action",
+          "device": "$pointer",
+          "phase": "press"
+        }
+      ],
+      "expected": {
+        "consumed": ["$action"],
+        "captures": [
+          {
+            "kind": "take",
+            "owner": {
+              "id": "$cell",
+              "endpoint": {
+                "resource": "$bag",
+                "generation": 2,
+                "revision": 7,
+                "slot": "$slot"
+              },
+              "device": "$pointer",
+              "action": "$action"
+            }
+          }
+        ],
+        "size": [25, 25],
+        "focus": "$cell",
+        "reducedMotion": "$reduced",
+        "controls": [
+          ["$cell", 7, 0.625, ["pressed", "focused"]],
+          ["$hint", 3, 0.25, []]
+        ]
+      }
+    },
+    {
+      "tick": 15,
+      "snapshot": "replaced",
+      "viewport": "small",
+      "events": [
+        {
+          "kind": "action",
+          "edge": 13,
+          "action": "$action",
+          "device": "$pointer",
+          "phase": "release"
+        }
+      ],
+      "expected": {
+        "captures": [
+          {
+            "kind": "cancel",
+            "owner": {
+              "id": "$cell",
+              "endpoint": {
+                "resource": "$bag",
+                "generation": 2,
+                "revision": 7,
+                "slot": "$slot"
+              },
+              "device": "$pointer",
+              "action": "$action"
+            }
+          }
+        ],
+        "size": [25, 25],
+        "focus": null,
+        "reducedMotion": "$reduced",
+        "controls": [
+          ["$cell", 1, 1, []],
+          ["$hint", 3, 0.25, []]
+        ]
+      }
+    },
+    {
+      "tick": 16,
+      "snapshot": "replaced",
+      "viewport": "small",
+      "events": [
+        {
+          "kind": "action",
+          "edge": 14,
+          "phase": "press",
+          "action": "$action",
+          "device": "$pointer",
+          "point": [7, 9]
+        }
+      ],
+      "expected": {
+        "consumed": ["$action"],
+        "captures": [
+          {
+            "kind": "take",
+            "owner": {
+              "id": "$cell",
+              "endpoint": {
+                "resource": "$bag",
+                "generation": 3,
+                "revision": 1,
+                "slot": "$slot"
+              },
+              "device": "$pointer",
+              "action": "$action"
+            }
+          }
+        ],
+        "size": [25, 25],
+        "focus": "$cell",
+        "reducedMotion": "$reduced",
+        "controls": [
+          ["$cell", 1, 1, ["pressed", "focused"]],
+          ["$hint", 3, 0.25, []]
+        ]
+      }
+    },
+    {
+      "tick": 17,
+      "snapshot": "changed",
+      "viewport": "small",
+      "events": [
+        {
+          "kind": "action",
+          "edge": 15,
+          "phase": "release",
+          "action": "$action",
+          "device": "$pointer",
+          "point": [7, 9]
+        }
+      ],
+      "expected": {
+        "consumed": ["$action"],
+        "captures": [
+          {
+            "kind": "cancel",
+            "owner": {
+              "id": "$cell",
+              "endpoint": {
+                "resource": "$bag",
+                "generation": 3,
+                "revision": 1,
+                "slot": "$slot"
+              },
+              "device": "$pointer",
+              "action": "$action"
+            }
+          }
+        ],
+        "size": [25, 25],
+        "focus": "$cell",
+        "reducedMotion": "$reduced",
+        "controls": [
+          ["$cell", 2, 1, ["focused"]],
+          ["$hint", 3, 0.25, []]
+        ]
+      }
+    },
+    {
+      "tick": 18,
+      "snapshot": "changed",
+      "viewport": "small",
+      "events": [
+        {
+          "kind": "action",
+          "edge": 16,
+          "action": "$action",
+          "device": "$pointer",
+          "phase": "press",
+          "point": [15, 15]
+        },
+        {
+          "kind": "action",
+          "edge": 17,
+          "action": "$action",
+          "device": "$pointer",
+          "phase": "release",
+          "point": [15, 15]
+        }
+      ],
+      "expected": {
+        "consumed": ["$action", "$action"],
+        "captures": [
+          {
+            "kind": "take",
+            "owner": {
+              "id": "$hint",
+              "endpoint": {
+                "resource": "$world",
+                "generation": 1,
+                "revision": 3,
+                "target": "$target"
+              },
+              "device": "$pointer",
+              "action": "$action"
+            }
+          },
+          {
+            "kind": "release",
+            "owner": {
+              "id": "$hint",
+              "endpoint": {
+                "resource": "$world",
+                "generation": 1,
+                "revision": 3,
+                "target": "$target"
+              },
+              "device": "$pointer",
+              "action": "$action"
+            }
+          }
+        ],
+        "requests": [
+          {
+            "kind": "commit",
+            "requestId": 4,
+            "view": "$view",
+            "resource": "$world",
+            "generation": 1,
+            "target": "$target",
+            "expectedRevision": 3,
+            "command": "$command"
+          }
+        ],
+        "open": [4],
+        "size": [25, 25],
+        "focus": "$hint",
+        "reducedMotion": "$reduced",
+        "controls": [
+          ["$cell", 2, 1, []],
+          ["$hint", 3, 0.25, ["focused", "pending"]]
+        ]
+      }
+    },
+    {
+      "tick": 19,
+      "snapshot": "changed",
+      "viewport": "small",
+      "events": [
+        {
+          "kind": "action",
+          "edge": 18,
+          "action": "$action",
+          "device": "$pointer",
+          "phase": "press",
+          "point": [6, 6]
+        },
+        {
+          "kind": "dispose"
+        },
+        {
+          "kind": "action",
+          "edge": 19,
+          "action": "$action",
+          "device": "$pointer",
+          "phase": "activate"
+        }
+      ],
+      "expected": {
+        "consumed": ["$action"],
+        "captures": [
+          {
+            "kind": "take",
+            "owner": {
+              "id": "$cell",
+              "endpoint": {
+                "resource": "$bag",
+                "generation": 3,
+                "revision": 2,
+                "slot": "$slot"
+              },
+              "device": "$pointer",
+              "action": "$action"
+            }
+          },
+          {
+            "kind": "cancel",
+            "owner": {
+              "id": "$cell",
+              "endpoint": {
+                "resource": "$bag",
+                "generation": 3,
+                "revision": 2,
+                "slot": "$slot"
+              },
+              "device": "$pointer",
+              "action": "$action"
+            }
+          }
+        ],
+        "open": [4],
+        "size": [25, 25],
+        "focus": null,
+        "reducedMotion": "$reduced",
+        "controls": []
+      }
+    },
+    {
+      "tick": 20,
+      "snapshot": "changed",
+      "viewport": "small",
+      "events": [
+        {
+          "kind": "result",
+          "view": "$view",
+          "requestId": 4,
+          "resource": "$world",
+          "generation": 1,
+          "status": "unknown"
+        }
+      ],
+      "expected": {
+        "requests": [
+          {
+            "kind": "reconcile",
+            "requestId": 4,
+            "view": "$view",
+            "resource": "$world",
+            "generation": 1,
+            "target": "$target",
+            "expectedRevision": 3
+          }
+        ],
+        "open": [4],
+        "size": [25, 25],
+        "focus": null,
+        "reducedMotion": "$reduced",
+        "controls": []
+      }
+    },
+    {
+      "tick": 21,
+      "snapshot": "changed",
+      "viewport": "small",
+      "events": [
+        {
+          "kind": "result",
+          "view": "$view",
+          "requestId": 4,
+          "resource": "$world",
+          "generation": 1,
+          "status": "cancelled"
+        },
+        {
+          "kind": "result",
+          "view": "$view",
+          "requestId": 4,
+          "resource": "$world",
+          "generation": 1,
+          "status": "accepted"
+        },
+        {
+          "kind": "resume"
+        },
+        {
+          "kind": "action",
+          "edge": 20,
+          "action": "$action",
+          "device": "$pointer",
+          "phase": "activate"
+        }
+      ],
+      "expected": {
+        "results": [
+          {
+            "kind": "result",
+            "view": "$view",
+            "requestId": 4,
+            "resource": "$world",
+            "generation": 1,
+            "status": "cancelled"
+          }
+        ],
+        "size": [25, 25],
+        "focus": null,
+        "reducedMotion": "$reduced",
+        "controls": []
+      }
+    }
+  ]
+}
