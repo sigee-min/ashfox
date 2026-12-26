@@ -245,14 +245,29 @@ type Free = (claims: Claims, house: House, at: Bounds2, dir: Cardinal) => boolea
 /** The ground is marked once for each footprint; what is held is summed once for each claims. */
 const freeOn = (grid: UsableGrid): Free => {
   const marks = new Map<string, Uint8Array>();
+  // A house always presents the same footprint in a given direction. Resolve the shape
+  // once, and remember the bank test by corner as well as direction.
+  const byHouse = new Map<House, Map<Cardinal, Uint8Array>>();
   const stands = (house: House, at: Bounds2, dir: Cardinal): boolean => {
     if (!inside(grid, at)) return false;
-    if (house.shore) return banked(grid, at, dir);
-    const [w, h] = [at.maxX - at.minX + 1, at.maxZ - at.minZ + 1];
-    const key = `${w}x${h}p${house.plinth}`;
-    let map = marks.get(key);
-    if (!map) marks.set(key, (map = standing(grid, house.plinth, w, h)));
-    return map[gridIndex(grid, at.minX, at.minZ)] === 1;
+    let faces = byHouse.get(house);
+    if (!faces) byHouse.set(house, (faces = new Map()));
+    let map = faces.get(dir);
+    if (!map) {
+      const [w, h] = [at.maxX - at.minX + 1, at.maxZ - at.minZ + 1];
+      const key = house.shore ? `${w}x${h}:${dir.dx},${dir.dz}` : `${w}x${h}p${house.plinth}`;
+      map = marks.get(key);
+      if (!map) {
+        map = house.shore
+          ? new Uint8Array(grid.water.length).fill(2)
+          : standing(grid, house.plinth, w, h);
+        marks.set(key, map);
+      }
+      faces.set(dir, map);
+    }
+    const i = gridIndex(grid, at.minX, at.minZ);
+    if (map[i] === 2) map[i] = Number(banked(grid, at, dir));
+    return map[i] === 1;
   };
   const heldIn = new WeakMap<Claims, (b: Bounds2) => number>();
   return (claims, house, at, dir) => {
@@ -297,28 +312,37 @@ const openAlong = (
 ): Opening[] => {
   const wanted = claims.wanted.slice();
   const out: Opening[] = [];
-  const order = houses.map((_, n) => n);
+  const order = houses
+    .map((_, n) => n)
+    .filter((n) => {
+      const { front } = houses[n]!;
+      return wanted[n]! > 0 && (front === undefined || front === pathId);
+    });
+  let left = order.reduce((sum, n) => sum + wanted[n]!, 0);
+  if (!left) return out;
   const runs = runsIn(line);
   const { missing } = claims;
   if (missing !== undefined) order.sort((a, b) => Number(b === missing) - Number(a === missing));
   const take = (from: Cell2, dir: Cardinal): void => {
     for (const n of order) {
       const house = houses[n]!;
-      if (wanted[n]! < 1 || (house.front !== undefined && house.front !== pathId)) continue;
+      if (wanted[n]! < 1) continue;
       const at = standingAt(from, dir, startOf(street, dir, house), house);
       if (out.some((o) => overlaps(o.at, at)) || !free(claims, house, at, dir)) continue;
       if (runsInto(runs, street, at)) continue;
       out.push({ house: n, at: spaced(at, house.gap, dir) });
       wanted[n]! -= 1;
+      left -= 1;
       return;
     }
   };
-  line.forEach((cell, i) => {
+  for (let i = 0; i < line.length && left > 0; i += 1) {
+    const cell = line[i]!;
     const [a, b] = line[i + 1] ? [cell, line[i + 1]!] : [line[i - 1] ?? cell, cell];
     // A slanting step is a bend: rows of houses stand beside straight runs.
-    if ((a.x === b.x) === (a.z === b.z)) return;
+    if ((a.x === b.x) === (a.z === b.z)) continue;
     for (const dir of CARDINALS) if ((a.x === b.x) === (dir.dz === 0)) take(cell, dir);
-  });
+  }
   return out;
 };
 
