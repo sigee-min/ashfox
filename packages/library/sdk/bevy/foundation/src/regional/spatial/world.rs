@@ -19,8 +19,9 @@ pub struct SpatialAnswer<'a> {
     pub candidates: usize,
 }
 
-/// Charge one unit per call, layer, cell, BVH node and candidate. The general
-/// convex solver additionally charges the square of its expanded vertex count.
+/// Charge one unit per call, layer, cell, BVH node and candidate.
+/// Aligned contacts cost four units. Hulls reserve their expanded vertices,
+/// pairs for supporting planes and, for rounded probes, edge and vertex tests.
 #[derive(Clone, Copy)]
 pub struct SpatialBudget {
     /// Work for one call.
@@ -44,6 +45,7 @@ struct Feature {
     min: V,
     max: V,
     points: Vec<V>,
+    aligned: bool,
     frame: Frame,
     hit: SharedHit,
 }
@@ -52,6 +54,15 @@ impl Feature {
         self.frame = frame;
         self.hit.velocity = velocity;
         let delta = velocity * seconds;
+        // Only boxes in canonical corner order can use opposite corners
+        // as bounds. Recheck the basis after every moving-frame refit.
+        let mut axes = frame
+            .basis
+            .map(|axis| V::from(axis).cmpne(V::ZERO).bitmask());
+        axes.sort_unstable();
+        self.aligned = axes == [1, 2, 4]
+            && self.points.len() == 8
+            && self.points == corners(self.points[0], self.points[7]);
         self.min = V::INFINITY;
         self.max = V::NEG_INFINITY;
         for &p in &self.points {
@@ -140,6 +151,7 @@ impl Tree {
                 min: V::ZERO,
                 max: V::ZERO,
                 points,
+                aligned: false,
                 frame,
                 hit,
             };
@@ -147,6 +159,122 @@ impl Tree {
             self.features.push(feature);
         });
     }
+}
+
+// Sweep the probe centre against the expanded solid, then return the witness
+// on the original solid. All bounds here are relative to the query origin.
+fn box_contact(min: V, max: V, cast: &Cast) -> Option<Contact> {
+    let extent = cast.offsets[0].abs();
+    let (lo, hi) = (min - extent, max + extent);
+    let nearest = V::ZERO.clamp(lo, hi);
+    let gap = nearest.length();
+    let mut hit = if gap == 0. {
+        let mut best = None;
+        for i in 0..3 {
+            for (face, sign) in [(lo[i], -1.), (hi[i], 1.)] {
+                let axis = V::AXES[i];
+                better(
+                    &mut best,
+                    Contact {
+                        distance: 0.,
+                        point: axis * face,
+                        normal: axis * sign,
+                        depth: face.abs(),
+                    },
+                );
+            }
+        }
+        best?
+    } else if gap <= cast.radius {
+        Contact {
+            distance: 0.,
+            point: nearest,
+            normal: -nearest / gap,
+            depth: gap,
+        }
+    } else if cast.travel == 0. {
+        return None;
+    } else if cast.radius > 0. {
+        rounded_box(lo, hi, cast)?
+    } else {
+        slab(lo, hi, cast)?
+    };
+    hit.point = hit.point.clamp(min, max);
+    Some(hit)
+}
+
+fn slab(lo: V, hi: V, cast: &Cast) -> Option<Contact> {
+    let mut distance = f64::NEG_INFINITY;
+    let mut far = cast.travel;
+    let mut normal = V::ZERO;
+    for i in 0..3 {
+        let v = cast.direction[i];
+        if v == 0. {
+            if lo[i] > 0. || hi[i] < 0. {
+                return None;
+            }
+            continue;
+        }
+        let (a, b) = (lo[i] / v, hi[i] / v);
+        let entry = a.min(b);
+        far = far.min(a.max(b));
+        let n = V::AXES[i] * -v.signum();
+        if entry > distance || entry == distance && n.to_array() < normal.to_array() {
+            distance = entry;
+            normal = n;
+        }
+    }
+    (0. ..=far).contains(&distance).then_some(Contact {
+        distance,
+        normal,
+        point: cast.direction * distance,
+        depth: 0.,
+    })
+}
+
+// Between slab crossings the clamped axes are constant, so squared
+// distance to the expanded box is a single quadratic on each interval.
+fn rounded_box(lo: V, hi: V, cast: &Cast) -> Option<Contact> {
+    let mut cuts = [0.; 8];
+    let mut count = 1;
+    let dir = cast.direction;
+    for i in 0..3 {
+        if dir[i] != 0. {
+            for t in [lo[i] / dir[i], hi[i] / dir[i]] {
+                if t > 0. && t < cast.travel {
+                    cuts[count] = t;
+                    count += 1;
+                }
+            }
+        }
+    }
+    cuts[count] = cast.travel;
+    cuts[..=count].sort_unstable_by(f64::total_cmp);
+    for &[a, b] in cuts[..=count].array_windows() {
+        let mid = dir * (a + (b - a) * 0.5);
+        let bound = mid.clamp(lo, hi);
+        let outside = mid.cmpne(bound);
+        let Some(t) = entry(
+            V::select(outside, bound, V::ZERO),
+            V::select(outside, dir, V::ZERO),
+            cast.radius,
+        ) else {
+            continue;
+        };
+        if t < 0. || t < a - EPS || t > b + EPS {
+            continue;
+        }
+        let distance = t.clamp(a, b);
+        let center = dir * distance;
+        let point = center.clamp(lo, hi);
+        return Some(Contact {
+            distance,
+            point,
+            normal: (center - point).normalize(),
+            depth: 0.,
+        });
+    }
+    None
 }
 
 struct Scratch {
@@ -205,10 +333,6 @@ impl Scratch {
         Some(())
     }
     fn contact(&mut self, f: &Feature, q: &SpatialQuery, cast: &Cast, seconds: f64) -> Option<()> {
-        if f.points.len() > self.vertices.capacity() / cast.count {
-            return None;
-        }
-        self.charge((f.points.len() * cast.count).pow(2))?;
         let origin = V::from(q.origin);
         let shift = if matches!(q.path, Path::Cast { .. }) {
             f.hit.velocity * seconds
@@ -223,11 +347,26 @@ impl Scratch {
         }
         let mut frame = f.frame;
         frame.pos = (V::from(frame.pos) - origin).into();
-        let Some(c) = hull(
-            f.points.iter().map(|p| frame.point(*p)),
-            &relative,
-            &mut self.vertices,
-        ) else {
+        let axial = cast.count != 2 || cast.offsets[0].cmpne(V::ZERO).bitmask().count_ones() <= 1;
+        let contact = if f.aligned && axial {
+            self.charge(4)?;
+            let a = frame.point(f.points[0]);
+            let b = frame.point(f.points[7]);
+            box_contact(a.min(b), a.max(b), &relative)
+        } else {
+            let n = f.points.len().checked_mul(cast.count)?;
+            if n > self.vertices.capacity() {
+                return None;
+            }
+            let pairs = n * (n + 1) / 2;
+            self.charge(if cast.radius > 0. { 2 * pairs } else { pairs })?;
+            hull(
+                f.points.iter().map(|p| frame.point(*p)),
+                &relative,
+                &mut self.vertices,
+            )
+        };
+        let Some(c) = contact else {
             return Some(());
         };
         if matches!(q.path, Path::Ground { .. }) && c.normal.y <= 0. {

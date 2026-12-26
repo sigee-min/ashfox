@@ -336,6 +336,36 @@ fn regional_vectors_select_and_walk_alike() {
             assert!((result.hits[0].distance - d).abs() < 1e-10);
         }
     }
+    let mut seed = 4177_u32;
+    let mut sample = || {
+        seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
+        f64::from(seed) / f64::from(u32::MAX) * 2. - 1.
+    };
+    let mut q: SpatialQuery = from_value(s["cases"][0]["query"].clone()).unwrap();
+    for i in 0..500 {
+        let dx = if i % 2 == 0 { 1. } else { -1. };
+        q.origin = [0.5 - 1.5 * dx, 0.5 + sample(), 0.5 + sample()];
+        q.path = spatial::Path::Cast {
+            direction: DVec3::new(dx, sample(), sample()).normalize().into(),
+            travel: 3.,
+        };
+        q.probe = match i % 3 {
+            0 => spatial::Probe::Point,
+            1 => spatial::Probe::Box {
+                half: [0.125, 0.25, 0.25],
+            },
+            _ => spatial::Probe::Capsule {
+                axis: [0., 0.25, 0.],
+                radius: 0.2,
+            },
+        };
+        let expected = q.query(&revision, 1., 64, |_| Some(&e), |_| DVec3::ZERO);
+        let got = world.query(&q);
+        assert_eq!(got.status, expected.status, "cast {i}");
+        if let Some(h) = expected.hits.first() {
+            assert!((got.hits[0].distance - h.distance).abs() < 1e-9, "cast {i}");
+        }
+    }
     let tile = TileKey::new(0, 0, 0);
     let stale = world.request(tile);
     world.evict(tile);
