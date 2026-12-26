@@ -97,7 +97,7 @@ const createReach = (header: RegionalHeader, rooms: ReadonlySet<string>) => {
     for (const { tile, placements } of ground) {
       for (const at of placements) {
         const inside = archetypes[at.archetype]!.interior;
-        if (!inside?.shell && !inside?.props.length) continue;
+        if (!inside || (!inside.rooms.length && !inside.shell && !inside.props.length)) continue;
         const away = awayFrom(at, eye);
         const past = rooms.has(at.id) ? REGIONAL_INTERIOR_HYSTERESIS_METERS : 0;
         if (away <= REGIONAL_INTERIOR_LOAD_METERS + past) near.push({ at, tile, away });
@@ -226,7 +226,7 @@ const createRoomPlan = (
         return false;
       }
       const extra = files.reduce((sum, [key, bytes]) => sum + (needed.has(key) ? 0 : bytes), 0);
-      if (extra > left) {
+      if (extra && extra > left) {
         reports.tell(room, 'the memory budget has no room for it', events, true);
         return false;
       }

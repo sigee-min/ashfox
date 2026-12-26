@@ -226,6 +226,30 @@ fn main() {
         target.sort();
         shown.sort();
         assert_eq!(shown, target);
+
+        // Approach an exterior in the export, including one with no interior models.
+        use ashfox_bevy::look::interiors::RoomLighting;
+        use bevy::transform::components::GlobalTransform;
+        let world = apps.main.world_mut();
+        let mut buildings = world.query::<(&GlobalTransform, &RoomLighting)>();
+        let Some((building, _)) = buildings.iter(world).next() else {
+            return;
+        };
+        let near = building.translation();
+        for (at, expected) in [(near, true), (near + Vec3::Y * 256., false), (near, true)] {
+            apps.main.world_mut().entity_mut(camera).insert((
+                CellLocalOffset(at.as_dvec3()),
+                Transform::from_translation(at),
+            ));
+            pump(&mut apps);
+            pump_until(&mut apps, "room", settled);
+            assert_eq!(
+                buildings
+                    .iter(apps.main.world())
+                    .any(|(t, r)| t.translation().distance(near) < 0.01 && r.furnished),
+                expected
+            );
+        }
     }
     println!("Captured four stages to {}", out_dir.display());
 }
