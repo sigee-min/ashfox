@@ -1,0 +1,163 @@
+ashfox 1
+module tools {
+  import "std/sprite/ui/panel" as p;
+  import "std/sprite/ui/icons/tools_rows" as cells;
+
+  export resource settings_16 : part {
+    patch shade {
+      at = cells.settings_16.origin; rows = cells.settings_16.rows;
+      outline = sel_out; material = p.steel; tone = 2;
+    }
+    patch face {
+      at = cells.settings_16.origin; rows = cells.settings_16.rows;
+      index = 1; outline = off; material = p.steel; tone = 3;
+    }
+    patch light {
+      at = cells.settings_16.origin; rows = cells.settings_16.rows;
+      index = 2; outline = off; material = p.steel; tone = 4;
+    }
+    patch shine {
+      at = cells.settings_16.origin; rows = cells.settings_16.rows;
+      index = 3; outline = off; material = p.steel; tone = 5; intent = highlight;
+    }
+    patch reflection {
+      at = cells.settings_16.origin; rows = cells.settings_16.rows;
+      index = 4; outline = off; material = p.gold; tone = 4;
+    }
+  }
+
+  export resource mute_16 : part {
+    patch body {
+      at = cells.mute_16.origin; rows = cells.mute_16.rows;
+      outline = sel_out; material = p.steel; tone = 1;
+    }
+    patch shade {
+      at = cells.mute_16.origin; rows = cells.mute_16.rows;
+      index = 1; outline = off; material = p.steel; tone = 2;
+    }
+    patch face {
+      at = cells.mute_16.origin; rows = cells.mute_16.rows;
+      index = 2; outline = off; material = p.steel; tone = 3;
+    }
+    patch light {
+      at = cells.mute_16.origin; rows = cells.mute_16.rows;
+      index = 3; outline = off; material = p.steel; tone = 4;
+    }
+    patch shine {
+      at = cells.mute_16.origin; rows = cells.mute_16.rows;
+      index = 4; outline = off; material = p.steel; tone = 5; intent = highlight;
+    }
+    patch reflection {
+      at = cells.mute_16.origin; rows = cells.mute_16.rows;
+      index = 5; outline = off; material = p.crimson; tone = 4;
+    }
+  }
+
+  export resource settings_24 : part {
+    patch body {
+      at = cells.settings_24.origin; rows = cells.settings_24.rows;
+      outline = sel_out; material = p.steel; tone = 1;
+    }
+    patch shade {
+      at = cells.settings_24.origin; rows = cells.settings_24.rows;
+      index = 1; outline = off; material = p.steel; tone = 2;
+    }
+    patch face {
+      at = cells.settings_24.origin; rows = cells.settings_24.rows;
+      index = 2; outline = off; material = p.steel; tone = 3;
+    }
+    patch light {
+      at = cells.settings_24.origin; rows = cells.settings_24.rows;
+      index = 3; outline = off; material = p.steel; tone = 4;
+    }
+    patch shine {
+      at = cells.settings_24.origin; rows = cells.settings_24.rows;
+      index = 4; outline = off; material = p.steel; tone = 5; intent = highlight;
+    }
+    patch reflection {
+      at = cells.settings_24.origin; rows = cells.settings_24.rows;
+      index = 5; outline = off; material = p.gold; tone = 4;
+    }
+  }
+
+  export resource mute_24 : part {
+    patch body {
+      at = cells.mute_24.origin; rows = cells.mute_24.rows;
+      outline = sel_out; material = p.steel; tone = 1;
+    }
+    patch shade {
+      at = cells.mute_24.origin; rows = cells.mute_24.rows;
+      index = 1; outline = off; material = p.steel; tone = 2;
+    }
+    patch face {
+      at = cells.mute_24.origin; rows = cells.mute_24.rows;
+      index = 2; outline = off; material = p.steel; tone = 3;
+    }
+    patch light {
+      at = cells.mute_24.origin; rows = cells.mute_24.rows;
+      index = 3; outline = off; material = p.steel; tone = 4;
+    }
+    patch shine {
+      at = cells.mute_24.origin; rows = cells.mute_24.rows;
+      index = 4; outline = off; material = p.steel; tone = 5; intent = highlight;
+    }
+    patch reflection {
+      at = cells.mute_24.origin; rows = cells.mute_24.rows;
+      index = 5; outline = off; material = p.crimson; tone = 4;
+    }
+  }
+
+  export resource settings_32 : part {
+    patch body {
+      at = cells.settings_32.origin; rows = cells.settings_32.rows;
+      outline = sel_out; material = p.steel; tone = 1;
+    }
+    patch shade {
+      at = cells.settings_32.origin; rows = cells.settings_32.rows;
+      index = 1; outline = off; material = p.steel; tone = 2;
+    }
+    patch face {
+      at = cells.settings_32.origin; rows = cells.settings_32.rows;
+      index = 2; outline = off; material = p.steel; tone = 3;
+    }
+    patch light {
+      at = cells.settings_32.origin; rows = cells.settings_32.rows;
+      index = 3; outline = off; material = p.steel; tone = 4;
+    }
+    patch shine {
+      at = cells.settings_32.origin; rows = cells.settings_32.rows;
+      index = 4; outline = off; material = p.steel; tone = 5; intent = highlight;
+    }
+    patch reflection {
+      at = cells.settings_32.origin; rows = cells.settings_32.rows;
+      index = 5; outline = off; material = p.gold; tone = 4;
+    }
+  }
+
+  export resource mute_32 : part {
+    patch body {
+      at = cells.mute_32.origin; rows = cells.mute_32.rows;
+      outline = sel_out; material = p.steel; tone = 1;
+    }
+    patch shade {
+      at = cells.mute_32.origin; rows = cells.mute_32.rows;
+      index = 1; outline = off; material = p.steel; tone = 2;
+    }
+    patch face {
+      at = cells.mute_32.origin; rows = cells.mute_32.rows;
+      index = 2; outline = off; material = p.steel; tone = 3;
+    }
+    patch light {
+      at = cells.mute_32.origin; rows = cells.mute_32.rows;
+      index = 3; outline = off; material = p.steel; tone = 4;
+    }
+    patch shine {
+      at = cells.mute_32.origin; rows = cells.mute_32.rows;
+      index = 4; outline = off; material = p.steel; tone = 5; intent = highlight;
+    }
+    patch reflection {
+      at = cells.mute_32.origin; rows = cells.mute_32.rows;
+      index = 5; outline = off; material = p.crimson; tone = 4;
+    }
+  }
+}

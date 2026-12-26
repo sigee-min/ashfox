@@ -1,0 +1,222 @@
+ashfox 1
+module meters {
+  import "std/sprite/ui/panel" as p;
+
+  // For k lit columns move fill and highlight by (k - 116, 0). Hide at zero.
+  // Move trail independently to show the previous value.
+  export design health_layout {
+    canvas = (128px, 12px);
+    origin = (6px, 4px);
+    extent = (116px, 4px);
+  }
+
+  export resource health : part {
+    anchor start { at = (6px, 4px); }
+    anchor end { at = (121px, 4px); }
+    polygon frame {
+      points = [(5px, 2px), (123px, 2px), (127px, 6px), (123px, 10px), (5px, 10px), (1px, 6px)];
+      material = p.line; tone = 1; outline = off; finish = p.hairline;
+    }
+    polygon recess {
+      points = [(5px, 3px), (123px, 3px), (126px, 6px), (123px, 9px), (5px, 9px), (2px, 6px)];
+      material = p.ink; tone = 0; outline = off;
+    }
+    rect track {
+      at = (6px, 4px); size = (116px, 4px);
+      material = p.ink; tone = 2; outline = off;
+    }
+    rect trail {
+      at = (6px, 4px); size = (116px, 4px);
+      material = p.crimson; tone = 1; outline = off; clip_to = track;
+    }
+    rect fill {
+      at = (6px, 4px); size = (116px, 4px);
+      material = p.crimson; tone = 3; outline = off; clip_to = track; shadow = 2;
+    }
+    rect highlight {
+      at = (6px, 4px); size = (116px, 1px);
+      material = p.crimson; tone = 4; outline = off; clip_to = track;
+    }
+  }
+
+  export resource mana : part {
+    part gauge {
+      use = health;
+      override { target = "trail"; material = p.cobalt; }
+      override { target = "fill"; material = p.cobalt; }
+      override { target = "highlight"; material = p.cobalt; }
+    }
+  }
+
+  export resource stamina : part {
+    part gauge {
+      use = health;
+      override { target = "trail"; material = p.teal; }
+      override { target = "fill"; material = p.teal; }
+      override { target = "highlight"; material = p.teal; }
+    }
+  }
+
+  export resource experience : part {
+    part gauge {
+      use = health;
+      override { target = "trail"; material = p.violet; }
+      override { target = "fill"; material = p.violet; }
+      override { target = "highlight"; material = p.violet; }
+    }
+  }
+
+  export resource cast : part {
+    part gauge {
+      use = health;
+      override { target = "trail"; material = p.gold; }
+      override { target = "fill"; material = p.gold; }
+      override { target = "highlight"; material = p.gold; }
+    }
+  }
+
+  export resource cooldown : part {
+    part gauge {
+      use = health;
+      override { target = "trail"; material = p.steel; }
+      override { target = "fill"; material = p.steel; }
+      override { target = "highlight"; material = p.steel; }
+    }
+  }
+
+  // For k lit columns move fill and highlight by (k - 164, 0). Hide at zero.
+  // Move trail independently to show the previous value.
+  export design target_layout {
+    canvas = (176px, 12px);
+    origin = (6px, 4px);
+    extent = (164px, 4px);
+  }
+
+  export resource target : part {
+    anchor start { at = (6px, 4px); }
+    anchor end { at = (169px, 4px); }
+    polygon frame {
+      points = [(5px, 2px), (171px, 2px), (175px, 6px), (171px, 10px), (5px, 10px), (1px, 6px)];
+      material = p.line; tone = 1; outline = off; finish = p.hairline;
+    }
+    polygon recess {
+      points = [(5px, 3px), (171px, 3px), (174px, 6px), (171px, 9px), (5px, 9px), (2px, 6px)];
+      material = p.ink; tone = 0; outline = off;
+    }
+    rect track {
+      at = (6px, 4px); size = (164px, 4px);
+      material = p.ink; tone = 2; outline = off;
+    }
+    rect trail {
+      at = (6px, 4px); size = (164px, 4px);
+      material = p.crimson; tone = 1; outline = off; clip_to = track;
+    }
+    rect fill {
+      at = (6px, 4px); size = (164px, 4px);
+      material = p.crimson; tone = 3; outline = off; clip_to = track; shadow = 2;
+    }
+    rect highlight {
+      at = (6px, 4px); size = (164px, 1px);
+      material = p.crimson; tone = 4; outline = off; clip_to = track;
+    }
+  }
+
+  export design hotbar_layout {
+    canvas = (256px, 48px);
+    slot_canvas = (32px, 36px);
+    icon_origin = (4px, 4px);
+    hit = (1px, 1px, 30px, 30px);
+    stride = (32px, 0px);
+    key_center = (16px, 40px);
+    cooldown_origin = (4px, 26px);
+    cooldown_extent = (24px, 2px);
+  }
+
+  export resource socket : part {
+    anchor item { at = (4px, 4px); }
+    polygon rim {
+      points = [
+        (5px, 1px), (27px, 1px), (31px, 5px), (31px, 27px),
+        (27px, 31px), (5px, 31px), (1px, 27px), (1px, 5px)
+      ];
+      material = p.line; tone = 1; outline = off; finish = p.hairline;
+    }
+    polygon face {
+      points = [
+        (5px, 2px), (27px, 2px), (30px, 5px), (30px, 27px),
+        (27px, 30px), (5px, 30px), (2px, 27px), (2px, 5px)
+      ];
+      material = p.ink; tone = 1; outline = off;
+    }
+    polygon inset {
+      points = [
+        (6px, 3px), (26px, 3px), (29px, 6px), (29px, 26px),
+        (26px, 29px), (6px, 29px), (3px, 26px), (3px, 6px)
+      ];
+      material = p.ink; tone = 3; outline = off;
+    }
+    polygon well {
+      points = [
+        (6px, 4px), (26px, 4px), (28px, 6px), (28px, 26px),
+        (26px, 28px), (6px, 28px), (4px, 26px), (4px, 6px)
+      ];
+      material = p.ink; tone = 1; outline = off;
+    }
+  }
+
+  export resource selection : part {
+    polygon edge {
+      points = [
+        (5px, 1px), (27px, 1px), (31px, 5px), (31px, 27px),
+        (27px, 31px), (5px, 31px), (1px, 27px), (1px, 5px)
+      ];
+      material = p.gold; tone = 3; outline = off; finish = p.glint;
+    }
+    polygon face {
+      points = [
+        (5px, 2px), (27px, 2px), (30px, 5px), (30px, 27px),
+        (27px, 30px), (5px, 30px), (2px, 27px), (2px, 5px)
+      ];
+      material = p.ink; tone = 2; outline = off;
+    }
+    rect glow {
+      at = (5px, 27px); size = (22px, 2px);
+      material = p.gold; tone = 2; outline = off;
+    }
+    rect light {
+      at = (6px, 29px); size = (20px, 1px);
+      material = p.gold; tone = 4; outline = off;
+    }
+    polygon pointer {
+      points = [(13px, 30px), (16px, 27px), (19px, 30px), (16px, 33px)];
+      material = p.gold; tone = 5; outline = off;
+    }
+  }
+
+  // For k columns move timer.fill by (k - 24, 0). Hide the timer when ready.
+
+  export resource recharge : part {
+    anchor start { at = (4px, 26px); }
+    anchor end { at = (27px, 26px); }
+    rect track {
+      at = (4px, 26px); size = (24px, 2px);
+      material = p.ink; tone = 0; outline = off;
+    }
+    rect fill {
+      at = (4px, 26px); size = (24px, 2px);
+      material = p.teal; tone = 4; outline = off; clip_to = track; shadow = 3;
+    }
+  }
+
+  // Move focus and timer independently by whole slot strides.
+
+  export resource hotbar : part {
+    anchor first_key { at = (16px, 40px); }
+    part slot {
+      use = socket;
+      repeat { count = 8; step = (32px, 0px); }
+    }
+    part focus { use = selection; at = (0px, 0px); }
+    part timer { use = recharge; at = (64px, 0px); }
+  }
+}

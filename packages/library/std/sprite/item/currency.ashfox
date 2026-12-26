@@ -1,5 +1,7 @@
 ashfox 1
 module currency {
+  import "std/sprite/ui/panel" as ui;
+  import "std/sprite/item/items_rows" as cells;
   export resource gold_coin : material {
     ramp = [#251620, #583221, #895328, #bb8943, #e2c072, #f6e6ad];
   }
@@ -20,17 +22,6 @@ module currency {
   }
   export resource token_rim : material {
     ramp = [#321e19, #764523, #ad7b30, #d4b977, #f2eccb];
-  }
-
-  export resource coin_disc : mask {
-    size = (96px, 96px);
-    disc blank { at = (4px, 4px); size = (88px, 88px); }
-    disc lip { tone = 3; at = (8px, 8px); size = (80px, 80px); }
-    disc groove { tone = 1; at = (13px, 13px); size = (70px, 70px); }
-    disc face { tone = 2; at = (17px, 17px); size = (62px, 62px); }
-    polygon token { tone = 1; points = [(48px, 24px), (65px, 48px), (48px, 72px), (31px, 48px)]; }
-    polygon glow { tone = 4; points = [(48px, 24px), (48px, 65px), (31px, 48px)]; }
-    polygon facet { tone = 3; points = [(48px, 24px), (65px, 48px), (48px, 65px)]; }
   }
 
   export resource gem_lozenge : mask {
@@ -56,11 +47,6 @@ module currency {
     disc hole { mode = subtract; at = (12px, 12px); size = (72px, 72px); }
   }
 
-  export resource coin : part {
-    part body { mask = coin_disc; at = (0px, 0px); material = gold_coin; tone = 2; outline = sel_out; }
-    polygon gleam { points = [(14px, 33px), (24px, 18px), (36px, 12px), (51px, 12px), (51px, 15px), (38px, 16px), (26px, 22px), (17px, 34px)]; material = gold_coin; tone = 5; outline = off; }
-  }
-
   export resource gem : part {
     part body { mask = gem_lozenge; at = (0px, 0px); material = prism_shard; tone = 2; outline = sel_out; }
     line edge { from = (11px, 21px); to = (22px, 9px); thickness = 1px; material = prism_shard; tone = 5; outline = off; }
@@ -74,5 +60,189 @@ module currency {
   export resource silver_ring : part {
     part body { mask = coin_ring; at = (0px, 0px); material = silver_coin; tone = 2; outline = sel_out; }
     polygon shine { points = [(0px, 32px), (32px, 0px), (48px, 0px), (0px, 48px)]; material = silver_coin; tone = 5; clip_to = body; inset = 2px; outline = off; }
+  }
+
+  export resource coin_16 : part {
+    anchor center { at = (8px, 8px); }
+    patch body {
+      at = cells.coin_16.origin; rows = cells.coin_16.rows;
+      outline = sel_out; material = ui.gold; tone = 1;
+    }
+    patch shade {
+      at = cells.coin_16.origin; rows = cells.coin_16.rows;
+      index = 1; outline = off; material = ui.gold; tone = 2;
+    }
+    patch face {
+      at = cells.coin_16.origin; rows = cells.coin_16.rows;
+      index = 2; outline = off; material = ui.gold; tone = 3;
+    }
+    patch light {
+      at = cells.coin_16.origin; rows = cells.coin_16.rows;
+      index = 3; outline = off; material = ui.gold; tone = 4;
+    }
+    patch shine {
+      at = cells.coin_16.origin; rows = cells.coin_16.rows;
+      index = 4; outline = off; material = ui.gold; tone = 5; intent = highlight;
+    }
+    patch reflection {
+      at = cells.coin_16.origin; rows = cells.coin_16.rows;
+      index = 5; outline = off; material = ui.leather; tone = 2;
+    }
+  }
+
+  export resource coin_24 : part {
+    anchor center { at = (12px, 12px); }
+    patch body {
+      at = cells.coin_24.origin; rows = cells.coin_24.rows;
+      outline = sel_out; material = ui.gold; tone = 1;
+    }
+    patch shade {
+      at = cells.coin_24.origin; rows = cells.coin_24.rows;
+      index = 1; outline = off; material = ui.gold; tone = 2;
+    }
+    patch face {
+      at = cells.coin_24.origin; rows = cells.coin_24.rows;
+      index = 2; outline = off; material = ui.gold; tone = 3;
+    }
+    patch light {
+      at = cells.coin_24.origin; rows = cells.coin_24.rows;
+      index = 3; outline = off; material = ui.gold; tone = 4;
+    }
+    patch shine {
+      at = cells.coin_24.origin; rows = cells.coin_24.rows;
+      index = 4; outline = off; material = ui.gold; tone = 5; intent = highlight;
+    }
+    patch reflection {
+      at = cells.coin_24.origin; rows = cells.coin_24.rows;
+      index = 5; outline = off; material = ui.leather; tone = 2;
+    }
+    patch trim {
+      at = cells.coin_24.origin; rows = cells.coin_24.rows;
+      index = 6; outline = off; material = ui.leather; tone = 3;
+    }
+  }
+
+  export resource coin : part {
+    anchor center { at = (16px, 16px); }
+    patch body {
+      at = cells.coin_32.origin; rows = cells.coin_32.rows;
+      outline = sel_out; material = ui.gold; tone = 1;
+    }
+    patch shade {
+      at = cells.coin_32.origin; rows = cells.coin_32.rows;
+      index = 1; outline = off; material = ui.gold; tone = 2;
+    }
+    patch face {
+      at = cells.coin_32.origin; rows = cells.coin_32.rows;
+      index = 2; outline = off; material = ui.gold; tone = 3;
+    }
+    patch light {
+      at = cells.coin_32.origin; rows = cells.coin_32.rows;
+      index = 3; outline = off; material = ui.gold; tone = 4;
+    }
+    patch shine {
+      at = cells.coin_32.origin; rows = cells.coin_32.rows;
+      index = 4; outline = off; material = ui.gold; tone = 5; intent = highlight;
+    }
+    patch reflection {
+      at = cells.coin_32.origin; rows = cells.coin_32.rows;
+      index = 5; outline = off; material = ui.leather; tone = 2;
+    }
+    patch trim {
+      at = cells.coin_32.origin; rows = cells.coin_32.rows;
+      index = 6; outline = off; material = ui.leather; tone = 3;
+    }
+  }
+
+  export resource key_16 : part {
+    anchor center { at = (8px, 8px); }
+    patch body {
+      at = cells.key_16.origin; rows = cells.key_16.rows;
+      outline = sel_out; material = ui.gold; tone = 1;
+    }
+    patch shade {
+      at = cells.key_16.origin; rows = cells.key_16.rows;
+      index = 1; outline = off; material = ui.gold; tone = 2;
+    }
+    patch face {
+      at = cells.key_16.origin; rows = cells.key_16.rows;
+      index = 2; outline = off; material = ui.gold; tone = 3;
+    }
+    patch light {
+      at = cells.key_16.origin; rows = cells.key_16.rows;
+      index = 3; outline = off; material = ui.gold; tone = 4;
+    }
+    patch shine {
+      at = cells.key_16.origin; rows = cells.key_16.rows;
+      index = 4; outline = off; material = ui.gold; tone = 5; intent = highlight;
+    }
+    patch reflection {
+      at = cells.key_16.origin; rows = cells.key_16.rows;
+      index = 5; outline = off; material = ui.leather; tone = 2;
+    }
+  }
+
+  export resource key_24 : part {
+    anchor center { at = (12px, 12px); }
+    patch body {
+      at = cells.key_24.origin; rows = cells.key_24.rows;
+      outline = sel_out; material = ui.gold; tone = 1;
+    }
+    patch shade {
+      at = cells.key_24.origin; rows = cells.key_24.rows;
+      index = 1; outline = off; material = ui.gold; tone = 2;
+    }
+    patch face {
+      at = cells.key_24.origin; rows = cells.key_24.rows;
+      index = 2; outline = off; material = ui.gold; tone = 3;
+    }
+    patch light {
+      at = cells.key_24.origin; rows = cells.key_24.rows;
+      index = 3; outline = off; material = ui.gold; tone = 4;
+    }
+    patch shine {
+      at = cells.key_24.origin; rows = cells.key_24.rows;
+      index = 4; outline = off; material = ui.gold; tone = 5; intent = highlight;
+    }
+    patch reflection {
+      at = cells.key_24.origin; rows = cells.key_24.rows;
+      index = 5; outline = off; material = ui.leather; tone = 2;
+    }
+    patch trim {
+      at = cells.key_24.origin; rows = cells.key_24.rows;
+      index = 6; outline = off; material = ui.leather; tone = 3;
+    }
+  }
+
+  export resource key : part {
+    anchor center { at = (16px, 16px); }
+    patch body {
+      at = cells.key_32.origin; rows = cells.key_32.rows;
+      outline = sel_out; material = ui.gold; tone = 1;
+    }
+    patch shade {
+      at = cells.key_32.origin; rows = cells.key_32.rows;
+      index = 1; outline = off; material = ui.gold; tone = 2;
+    }
+    patch face {
+      at = cells.key_32.origin; rows = cells.key_32.rows;
+      index = 2; outline = off; material = ui.gold; tone = 3;
+    }
+    patch light {
+      at = cells.key_32.origin; rows = cells.key_32.rows;
+      index = 3; outline = off; material = ui.gold; tone = 4;
+    }
+    patch shine {
+      at = cells.key_32.origin; rows = cells.key_32.rows;
+      index = 4; outline = off; material = ui.gold; tone = 5; intent = highlight;
+    }
+    patch reflection {
+      at = cells.key_32.origin; rows = cells.key_32.rows;
+      index = 5; outline = off; material = ui.leather; tone = 2;
+    }
+    patch trim {
+      at = cells.key_32.origin; rows = cells.key_32.rows;
+      index = 6; outline = off; material = ui.leather; tone = 3;
+    }
   }
 }
