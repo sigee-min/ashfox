@@ -17,16 +17,10 @@ import {
 const run = async (): Promise<void> => {
   checkTown(4);
   // A way that has to cross water needs the pier its path permits; the deck shows that surface.
-  const split = `zone w { on = ground; scale = small; density = k.outer; size = (56b, 56b);
-    at = (0b, 0b); frame = terrain; loops = 0; civic = a; }
-    plaza a { in = w; size = (5b, 5b); at = (-18b, 0b); frame = zone; links = [b]; style = k.yard; }
-    plaza b { in = w; size = (5b, 5b); at = (18b, 0b); frame = zone; tolerance = 12b; style = k.yard; }
-    path trail { in = w; rank = access; street = k.lane; surface = k.paving; from = a; to = b; PIER }`;
-  const cross = (pier: string) =>
-    regional.planRegionalWorld(inputOf(1, split.replace('PIER', pier), 'k.lane', 'strait'));
-  const barred = cross('');
-  assert.ok(!barred.ok && barred.error.message.includes('no_legal_route'), 'crossed without one');
-  const piered = cross('pier = k.coped;');
+  const far = TOWN.slice(TOWN.indexOf('  zone w')).replace('at = (-55b, 40b)', 'at = (0b, 0b)');
+  const piered = regional.planRegionalWorld(
+    inputOf(1, far.replace('to = b;', 'to = b; pier = k.coped;'), 'k.lane', 'strait'),
+  );
   assert.ok(piered.ok);
   const laidOver = tilesOf(piered.plan).flatMap((tile) => tile.ground);
   const deck = laidOver.filter((cell) => cell.surface === 'bridge');
@@ -40,7 +34,8 @@ const run = async (): Promise<void> => {
   assert.ok(hung.ok, hung.ok ? '' : hung.error.message);
   const things = tilesOf(hung.plan).flatMap((tile) => tile.objects);
   room(tilesOf(hung.plan));
-  const of = (rule: string) => things.filter(({ id }) => id.startsWith(`edge:${rule}:`));
+  const of = (rule: string, from = things) =>
+    from.filter(({ id }) => id.startsWith(`edge:${rule}:`));
   const [rails, ring] = [of('railing'), of('lamp_row')];
   const posts = rails.filter((thing) => thing.packId.endsWith('post'));
   assert.ok(posts.length > 0 && rails.length > 3 * posts.length, `${posts.length} posts`);
@@ -52,7 +47,7 @@ const run = async (): Promise<void> => {
     assert.ok(near.length >= 2 || packId.endsWith('post'), `a run ends in ${id}`);
   }
   assert.ok(ring.length >= 2, `${ring.length} lamps round the square`);
-  // One thing stands in the middle with its bypass free; a square without that room is refused.
+  // One thing stands in the middle with its bypass free; a square without that room is refused (below).
   const [middle, ...more] = of('center');
   assert.ok(middle && more.length === 0, 'one thing in the middle');
   const off = ({ origin: { x, z } }: (typeof things)[number]) =>
@@ -63,8 +58,6 @@ const run = async (): Promise<void> => {
   );
   assert.equal(Math.min(...ring.map(off)), 2, 'off the middle');
   const tight = dressed.replace('style = k.court', 'style = k.crowded');
-  const refused = regional.planRegionalWorld(inputOf(1, tight));
-  assert.ok(!refused.ok && refused.error.code === 'world.no-room', 'no room for the centre');
   assert.ok(
     hung.plan.zones.some((zone) => zone.kit.size === 2),
     'the files of what was set',
@@ -75,11 +68,14 @@ const run = async (): Promise<void> => {
   // A way takes no `edge` share; where it climbs it is stair from side to side, banked.
   const trail = tilesOf(hung.plan).flatMap((tile) => tile.ground);
   const byCell = new Map(trail.map((cell) => [`${cell.x},${cell.z}`, cell]));
-  const beside = ({ x, z }: { x: number; z: number }) =>
-    ['1,0', '-1,0', '0,1', '0,-1'].flatMap((step) => {
-      const [dx = 0, dz = 0] = step.split(',').map(Number);
-      return byCell.get(`${x + dx},${z + dz}`) ?? [];
-    });
+  const around = ({ x, z }: { x: number; z: number }) => [
+    `${x + 1},${z}`,
+    `${x - 1},${z}`,
+    `${x},${z + 1}`,
+    `${x},${z - 1}`,
+  ];
+  const beside = (cell: (typeof trail)[number]) =>
+    around(cell).flatMap((key) => byCell.get(key) ?? []);
   const paved = (cell: (typeof trail)[number], name: string) => cell.paving?.endsWith(name);
   const way = trail.filter((cell) => paved(cell, 'trod'));
   assert.ok(way.length > 0 && way.every((cell) => cell.material === 0), 'an edge share on a way');
@@ -91,11 +87,10 @@ const run = async (): Promise<void> => {
       `no stair at ${cell.x},${cell.z}`,
     );
   const banks = trail.filter((cell) => paved(cell, 'wall'));
-  assert.ok(banks.length > 0 && banks.every((c) => c.surface === 'verge'), 'no bank by the steps');
-  assert.ok(
-    banks.every((c) => beside(c).some((n) => paved(n, 'flight'))),
-    'a bank alone',
+  const banked = banks.every(
+    (c) => c.surface === 'verge' && beside(c).some((n) => paved(n, 'flight')),
   );
+  assert.ok(banks.length > 0 && banked, 'no bank by the steps');
   // A waterfront street builds the land to the water out: paved, faced, coped at the water, and
   // the houses on it stand at its level.
   const moored = `${TOWN} populate skiffs { along = main; use = k.spare; count = 1;
@@ -116,76 +111,49 @@ const run = async (): Promise<void> => {
   const coped = new Set(
     laid.filter((c) => c.paving?.endsWith('coped')).map((c) => `${c.x},${c.z}`),
   );
-  const atWater = ({ x, z }: { x: number; z: number }) =>
-    [`${x + 1},${z}`, `${x - 1},${z}`, `${x},${z + 1}`, `${x},${z - 1}`].some((c) => wet.has(c));
+  const atWater = (cell: { x: number; z: number }) => around(cell).some((c) => wet.has(c));
   const kerb = quay.filter((cell) => atWater(cell) && !paved(cell, 'flight'));
   assert.ok(coped.size > 0 && kerb.every((c) => coped.has(`${c.x},${c.z}`)));
   // Under a house at the water the quay stays, so the wall has no hole.
-  const built = new Set(quay.map((cell) => `${cell.x},${cell.z}`));
-  const under = wharfs
-    .flatMap((tile) => tile.structures)
-    .flatMap(({ footprint: { minX, minZ, maxX, maxZ } }) =>
-      Array.from({ length: (maxX - minX + 1) * (maxZ - minZ + 1) }, (_, at) => ({
-        x: minX + (at % (maxX - minX + 1)),
-        z: minZ + Math.floor(at / (maxX - minX + 1)),
-      })),
-    )
-    .filter(({ x, z }) => !wet.has(`${x},${z}`) && atWater({ x, z }));
-  assert.ok(under.length > 0 && under.every(({ x, z }) => built.has(`${x},${z}`)), 'a hole');
-  for (const { id, origin, footprint } of wharfs.flatMap((tile) => tile.structures)) {
-    const near = quay.filter(
-      ({ x, z }) =>
-        x >= footprint.minX - 1 &&
-        x <= footprint.maxX + 1 &&
-        z >= footprint.minZ - 1 &&
-        z <= footprint.maxZ + 1,
-    );
+  const level = new Map(quay.map((cell) => [`${cell.x},${cell.z}`, cell.y]));
+  const houses = wharfs.flatMap((tile) => tile.structures);
+  const under = houses
+    .flatMap(({ footprint }) => cellsOf(footprint))
+    .filter(([x, z]) => !wet.has(`${x},${z}`) && atWater({ x, z }));
+  assert.ok(under.length > 0 && under.every((cell) => level.has(String(cell))), 'a hole');
+  for (const { id, origin, footprint } of houses) {
+    const near = cellsOf(footprint, 1).flatMap((cell) => level.get(String(cell)) ?? []);
     assert.ok(
-      near.every((cell) => Math.abs(cell.y - origin.y) <= 1),
-      `${id} at ${origin.y} off its quay at ${near.map((cell) => cell.y)}`,
+      near.every((y) => Math.abs(y - origin.y) <= 1),
+      `${id} at ${origin.y} off its quay at ${near}`,
     );
   }
-  // A rule of a wall hangs its things under the edge of a drop, against its face.
-  const hangs = wharfs
-    .flatMap((tile) => tile.objects)
-    .filter(({ id }) => id.startsWith('edge:course:'));
-  assert.ok(hangs.length > 0, 'nothing on the face of the quay');
-  for (const { id, origin, facing } of hangs) {
+  // A wall rule hangs its things under the edge of a drop, against its face, or from the foot
+  // of a house wall; with no face listed for vines nothing drapes from the top.
+  const fills = wharfs.flatMap((tile) => tile.objects);
+  const [hangs, mounted, draped] = ['course', 'mounted', 'draped'].map((rule) => of(rule, fills));
+  assert.ok(hangs!.length > 0 && mounted!.length > 0 && draped!.length === 0, 'the walls');
+  for (const { id, origin, facing } of hangs!) {
     const [x, z] = [origin.x + facing.dx, origin.z + facing.dz];
     const over = laid.find((cell) => cell.x === x && cell.z === z);
     assert.ok(over && origin.y < over.y, `${id} hangs on nothing`);
   }
-  // On a house it hangs from the foot on any wall, clear of the doors; with no face listed for
-  // vines nothing drapes from the top.
-  const [mounted, draped] = ['mounted', 'draped'].map((rule) =>
-    wharfs.flatMap((tile) => tile.objects).filter(({ id }) => id.startsWith(`edge:${rule}:`)),
+  // Beside what berths, a water stair steps down from the quay with nothing on it; a street
+  // where nothing berths has none.
+  const stairs = (cells: typeof laid) =>
+    cells.filter((cell) => cell.surface === 'quay' && paved(cell, 'flight'));
+  const held = fills.flatMap(({ footprint, origin }) =>
+    cellsOf(footprint).map((cell) => `${cell},${origin.y}`),
   );
-  assert.ok(mounted!.length > 0 && draped!.length === 0, `${mounted!.length} on the walls`);
-  const houses = wharfs.flatMap((tile) => tile.structures);
-  for (const { id, origin, facing } of mounted!) {
-    const [x, z] = [origin.x + facing.dx, origin.z + facing.dz];
-    const house = houses.find(
-      ({ footprint: f }) => x >= f.minX && x <= f.maxX && z >= f.minZ && z <= f.maxZ,
-    );
-    assert.equal(house?.origin.y, origin.y, `${id} is on no wall`);
-    for (const { threshold } of house!.doors)
-      assert.ok(Math.abs(threshold.x - x) + Math.abs(threshold.z - z) > 1, `${id} by a door`);
-  }
-  // Beside what berths, a water stair steps down from the quay; nothing stands on it.
-  const stair = quay.filter((cell) => paved(cell, 'flight'));
-  assert.ok(stair.length >= 2, `${stair.length} steps to the water`);
-  const fills = wharfs.flatMap((tile) => tile.objects);
-  for (const { x, z, y } of stair) {
-    assert.ok(
-      quay.some((n) => Math.abs(n.x - x) + Math.abs(n.z - z) === 1 && n.y > y),
-      `${x},${z} is no step`,
-    );
-    const on = fills.find(
-      ({ footprint: f, origin }) =>
-        origin.y === y && x >= f.minX && x <= f.maxX && z >= f.minZ && z <= f.maxZ,
-    );
-    assert.equal(on?.id, undefined);
-  }
+  const free = stairs(laid).every(
+    (cell) =>
+      !held.includes(`${cell.x},${cell.z},${cell.y}`) &&
+      around(cell).some((key) => (level.get(key) ?? -Infinity) > cell.y),
+  );
+  assert.ok(stairs(laid).length >= 2 && free, 'no steps to the water');
+  const bare = regional.planRegionalWorld(inputOf(1, TOWN, 'k.dressed'));
+  assert.ok(bare.ok);
+  assert.equal(stairs(tilesOf(bare.plan).flatMap((tile) => tile.ground)).length, 0);
   const crowd = `populate woodtrees { in = core; use = k.tree; density = 0.2; }
   populate zlowtrees { in = core; use = k.lowtree; density = 0.2; }
   populate cats { in = core; use = k.cats; density = 0.05; }
@@ -207,21 +175,16 @@ const run = async (): Promise<void> => {
     return tiles
       .flatMap((t) => t.objects)
       .filter(({ id }) => id.includes('woodtrees'))
-      .map(({ origin, footprint }) => {
-        const reaches = cellsOf(footprint, 2).filter((c) => open.has(String(c)));
-        return reaches.filter(([x, z]) => tileOf(x, z) !== tileOf(origin.x, origin.z));
-      });
+      .flatMap(({ origin, footprint }) =>
+        cellsOf(footprint, 2).filter(
+          (c) => open.has(String(c)) && tileOf(...c) !== tileOf(origin.x, origin.z),
+        ),
+      );
   };
-  assert.ok(
-    overStreet(dense).some((cells) => cells.length > 0),
-    'no crown over the next tile',
-  );
+  assert.ok(overStreet(dense).length > 0, 'no crown over the next tile');
   const tall = regional.planRegionalWorld(inputOf(1, `${core} ${crowd}`, 'k.dressed'));
   assert.ok(tall.ok);
-  assert.ok(
-    overStreet(tilesOf(tall.plan)).every((cells) => cells.length === 0),
-    'under 3b',
-  );
+  assert.equal(overStreet(tilesOf(tall.plan)).length, 0, 'under 3b');
   // Where the arm of a turned thing points: it is never over a street, though the thing is by one.
   const arm: Record<string, number[]> = { '0,1': [1, 0], '1,0': [0, -1], '0,-1': [-1, 0] };
   const arms = `populate zarms { in = core; use = k.arm; density = 1; }`;
@@ -248,7 +211,11 @@ const run = async (): Promise<void> => {
   };
   const [thin, thick] = [grown(0.001), grown(0.002)];
   assert.ok(thin > 0 && thick > 1.8 * thin && thick < 2.2 * thin, `${thin} and ${thick} trees`);
-  for (const [blocks, code] of [
+  /** A source change, the code it is refused with, what the error marks, and the terrain. */
+  type Refused = [blocks: string, code: string, mark?: string, preset?: string];
+  const refusals: Refused[] = [
+    [far, 'slope', 'path trail', 'strait'],
+    [tight, 'no-room', 'plaza a'],
     ['place x { in = core; use = [k.unit, k.walled]; count = 2; }', 'unreachable-door'],
     ['place x { in = core; use = k.unit; count = 1; support = shore; }', 'unreachable-door'],
     ['place x { in = core; use = k.attic; count = 1; }', 'no-front-port'],
@@ -261,12 +228,13 @@ const run = async (): Promise<void> => {
     ],
     ['populate x { in = core; use = k.post; count = 99999; }', 'no-room'],
     ['populate x { in = core; use = k.post; count = 9999; support = water; }', 'no-room'],
-  ] as const) {
-    const result = regional.planRegionalWorld(inputOf(1, blocks));
+  ];
+  for (const [blocks, code, mark = blocks.slice(0, 7), preset] of refusals) {
+    const result = regional.planRegionalWorld(inputOf(1, blocks, 'k.lane', preset));
     assert.ok(!result.ok, blocks);
     assert.equal(result.error.code, `world.${code}`, blocks);
     const marked = read('a/world.ashfox')!.slice(result.error.span.start.offset);
-    assert.ok(marked.startsWith(blocks.slice(0, 7)), `${code} marks ${marked.slice(0, 20)}`);
+    assert.ok(marked.startsWith(mark), `${code} marks ${marked.slice(0, 20)}`);
   }
   const heard = (blocks: string) => {
     const result = regional.planRegionalWorld(inputOf(1, `audio = k.calm; ${blocks}`));

@@ -14,14 +14,8 @@ import { evaluateStructureQuality } from '../../src/audit/structure/evaluate';
 import { openRegionalWorld } from '../../src/export/targets/gltf/world/regional/open';
 import { runBrowserModule, THREE_TEST_PRELUDE } from './chromeHarness';
 import { fixtureCompilerHash, fixtureKey, sharedFixtureAsync } from './fixturecache';
+import { STREETS } from './regionaldelivery';
 
-/** What a kit states for the density of its zones, its streets and its squares. */
-const STREETS = `
-  export curve inner { distance = [0b]; cover = [0.6]; between = step; }
-  export street lane { width = 3b; bend = 5b; grade = 0.5; headroom = 3b; setback = (0b, 2b);
-    shore_limit = 1b; shore_wish = 4b; turn_cost = 4b; span = 24b; shoulder { width = 1b; surface = gravel; } junction = gravel; crossing = gravel; stair = gravel;
-    steps { flight = 8b; landing = (3b, 7b); bank = gravel; } end { square = yard; size = (7b, 7b); } }
-  export square yard { field = gravel; }`;
 const STRUCTURES = join(__dirname, '../../../../docs/showcase/assets');
 const BASIS = join(__dirname, '../../../../node_modules/three/examples/jsm/libs/basis');
 

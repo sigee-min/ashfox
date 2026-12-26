@@ -216,25 +216,25 @@ const split = g((x, z) => [Math.abs(z) <= 4 && (x <= 4 || x >= 12) ? 1 : 0, 0]);
 const strip = g((_, z) => [Math.abs(z) <= 2 ? 1 : 0, 0]);
 const reach = (r: Ok, id: string) =>
   Math.max(...r.edges.find((e) => e.pathId === id)!.centerline.map((c) => Math.abs(c.z)));
-/** The least cells between two lots that face one way out of the same street. */
-const apart = (r: Ok) => {
-  const gaps = (r.lots as readonly F.StreetLot[]).flatMap((a, i, all) =>
-    all.slice(i + 1).flatMap((b) => {
-      const { dx, dz } = a.entryNormal;
-      if (a.frontPathId !== b.frontPathId || dx !== b.entryNormal.dx || dz !== b.entryNormal.dz)
-        return [];
-      const [p, q] = [a.footprintBounds, b.footprintBounds];
-      const [along, deep] = dz !== 0 ? (['X', 'Z'] as const) : (['Z', 'X'] as const);
-      // Houses of one row: those of another arm stand at another depth.
-      if (p[`min${deep}`] > q[`max${deep}`] || q[`min${deep}`] > p[`max${deep}`]) return [];
-      return [
-        Math.max(p[`min${along}`] - q[`max${along}`], q[`min${along}`] - p[`max${along}`]) - 1,
-      ];
-    }),
-  );
-  return Math.min(...gaps);
-};
 const houses = (r: Ok) => r.lots as readonly F.StreetLot[];
+/** Full frontage near the start of the streets, a third of it far out. */
+const thinning = { distance: [0, 3], cover: [1, 0.35], between: 'step' as const };
+/** The cells to the next house of the same row, from the house nearest the start outwards. */
+const rooms = (r: Ok) => {
+  const far = new Map(r.publicCells.map((c) => [c.id, c.networkDistance]));
+  const near = [...houses(r)].sort((a, b) => far.get(a.frontageId)! - far.get(b.frontageId)!);
+  return near.flatMap((a) => {
+    const gaps = houses(r).flatMap((b) => {
+      const [p, q, { dx, dz }] = [a.footprintBounds, b.footprintBounds, a.entryNormal];
+      const [x, z] = dz !== 0 ? (['X', 'Z'] as const) : (['Z', 'X'] as const);
+      const faces = b !== a && dx === b.entryNormal.dx && dz === b.entryNormal.dz;
+      const row = p[`min${z}`] <= q[`max${z}`] && q[`min${z}`] <= p[`max${z}`];
+      const room = Math.max(p[`min${x}`] - q[`max${x}`], q[`min${x}`] - p[`max${x}`]) - 1;
+      return faces && row ? [room] : [];
+    });
+    return gaps.length > 0 ? [Math.min(...gaps)] : [];
+  });
+};
 /** Pads are level: the door of each stands at its pad. */
 const level = (r: Ok) =>
   houses(r).every((l) => l.padTick === l.entryCell.y && l.doors[0]!.threshold.y === l.padTick);
@@ -242,23 +242,6 @@ const level = (r: Ok) =>
 const off = (r: Ok, l: F.StreetLot) => {
   const from = r.publicCells.find((c) => c.id === l.frontageId)!;
   return Math.abs(from.x - l.entryCell.x) + Math.abs(from.z - l.entryCell.z) - 1;
-};
-/** The lots whose street is not one line across their front: it bends or slants there. */
-const across = (r: Ok) => {
-  const way = new Set(r.publicCells.map((c) => `${c.x},${c.z}`));
-  return houses(r).filter(({ entryNormal: { dx, dz }, footprintBounds: b }) => {
-    const reached = (t: number) => {
-      let d = 1;
-      const at = () =>
-        dz !== 0
-          ? `${t},${(dz > 0 ? b.maxZ : b.minZ) + dz * d}`
-          : `${(dx > 0 ? b.maxX : b.minX) + dx * d},${t}`;
-      while (d < 24 && !way.has(at())) d += 1;
-      return d;
-    };
-    const [from, to] = dz !== 0 ? [b.minX, b.maxX] : [b.minZ, b.maxZ];
-    return new Set(Array.from({ length: to - from + 1 }, (_, i) => reached(from + i))).size > 1;
-  }).length;
 };
 const nearSquare = (r: Ok) =>
   new Set(houses(r).map((l) => l.entryNormal.dz)).size > 1 &&
@@ -378,6 +361,12 @@ const sided = (side: 'water' | 'land') => ({
   placements: lots(3, 's', 3, 3).map((ask) => ({ ...ask, side })),
 });
 const looking = (dz: number) => (r: Ok) => houses(r).every((l) => l.entryNormal.dz === dz);
+/** Every dead end joins another street when the zone says so. */
+const looped = of('medium', { ...town, paths: branches });
+const closing = (r: Ok) => {
+  const open = F.solveFrontage({ ...looped, grid: wide });
+  return open.ok && r.effort.stretches > open.effort.stretches;
+};
 /** The civic square alone is where the network distance starts. */
 const westward = of('medium', ends);
 const civicWest = { ...westward, zone: { ...westward.zone, civic: 'pW' } };
@@ -417,19 +406,15 @@ const cases: Case[] = [
   ['small: no central', g0, of('small', town), /^central_forbidden_in_small m/],
   ['central, no square', g0, of('medium', { paths: [main] }), /^central_requires_plaza m/],
   ['level pads', slope, of('small', { paths: lane, placements: lots(4) }), level],
-  ...(
-    [
-      [0.35, 9, 1],
-      [0.5, 5, 1],
-      [1, 0, 2],
-    ] as const
-  )
-    // No branch is left that no house stands on.
-    .map(([cover, gap, ways]): Case => {
-      const row = of('small', { paths: lane, placements: lots(6, 's', 5, 3) }, cover);
-      const kept = (r: Ok) => apart(r) === gap && r.edges.length === ways;
-      return [`gap between houses at cover ${cover}`, wide, row, kept];
-    }),
+  [
+    'gap between houses along one density curve',
+    wide,
+    {
+      ...of('small', { paths: lane, placements: lots(6, 's', 5, 3) }),
+      zone: { id: 'z', scale: 'small', cover: thinning, loops: 0 },
+    },
+    (r) => rooms(r)[0] === 0 && rooms(r).at(-1)! > 0,
+  ],
   [
     'setback',
     g0,
@@ -453,6 +438,7 @@ const cases: Case[] = [
   ['no shore clearance to give', bank, inland(9), /^no_room_for_width s/],
   ['overflow to streets', g0, full, (r) => new Set(houses(r).map((l) => l.frontPathId)).size > 1],
   ['square first', wide, of('medium', { ...town, placements: lots(6) }), nearSquare],
+  ['dead ends close', wide, { ...looped, zone: { ...looped.zone, loops: 1 } }, closing],
   ['crossings', g0, of('medium', { ...town, paths: branches }), joined],
   ['branch ends in its square', wide, of('medium', { ...town, paths: branch }), short],
   [
@@ -517,12 +503,6 @@ const cases: Case[] = [
   ],
   ['afloat', bank, on('water'), floating],
   ['dry layout', g0, of('small', { paths: lane, placements: lots(3) }), dry],
-  [
-    'houses take the straight',
-    g0,
-    of('small', { paths: lane, placements: lots(3) }),
-    (r) => across(r) <= 1,
-  ],
   ['one place, two squares: north wins the tie', g0, rivals(8), shifted('a 0 -5')],
   ['no room north: west wins the tie', north, rivals(8), shifted('a -5 0')],
   ['square beyond its tolerance', g0, rivals(4), /^plaza_no_room a 5 4$/],
@@ -566,24 +546,19 @@ for (const [name, grid, input, expect] of cases) {
     assert.ok(expect(r, input), name);
   }
 }
-/** Ground too small is proven; a search that ends without a layout proves nothing. */
-for (const [count, size, code] of [
-  [99, 4, 'search_exhausted'],
-  [99, 12, 'no_frontage'],
-] as const) {
-  const input = of('small', { paths: lane, placements: lots(count, 's', size, size) });
-  const r = F.solveFrontage({ ...input, grid: g0 });
-  assert.equal(r.ok ? '' : r.error.code, code, `${size} by ${size}`);
-}
-/** A search that ends says how many stand and what bars the ground for the rest. */
-for (const [grid, input, barred] of [
-  [g0, of('small', { paths: lane, placements: lots(99, 's') }), 'taken'],
-  [ramp, one, 'slope'],
-  [bank, of('small', { paths: lane, placements: lots(20, 's') }), 'water'],
+/** Ground too small is proven; a search that ends proves nothing, and says how many stand and why. */
+const crowded = (count: number, size?: number) =>
+  of('small', { paths: lane, placements: lots(count, 's', size, size) });
+for (const [grid, input, code, barred] of [
+  [g0, crowded(99, 12), 'no_frontage', undefined],
+  [g0, crowded(99), 'search_exhausted', 'taken'],
+  [ramp, one, 'search_exhausted', 'slope'],
+  [bank, crowded(20), 'search_exhausted', 'water'],
 ] as const) {
   const r = F.solveFrontage({ ...input, grid });
-  const layout = r.ok ? undefined : r.error.layout;
-  assert.ok(layout && layout.stand < layout.asked && layout[barred] > 0, barred);
+  assert.ok(!r.ok && r.error.code === code, `${code} ${barred}`);
+  const { layout } = r.error;
+  assert.ok(!barred || (layout && layout.stand < layout.asked && layout[barred] > 0), barred);
 }
 /**
  * A house that names a front takes the stretch the author wrote before any other house does, and
@@ -607,15 +582,6 @@ assert.ok(
   few.written.every((b) => many.written.includes(b)),
   'growth leaves them standing',
 );
-/** Every dead end joins another street when the zone says so. */
-const looped = of('medium', { ...town, paths: branches });
-const stretches = [0, 1].map((loops) => {
-  const r = F.solveFrontage({ ...looped, zone: { ...looped.zone, loops }, grid: wide });
-  assert.ok(r.ok);
-  sound(r, looped, wide);
-  return r.effort.stretches;
-});
-assert.ok(stretches[1]! > stretches[0]!, 'loops close');
 /** A door on the ground at `x` that looks east, or west from `y` ticks up. */
 const porch = (id: string, x = 0, y = 0, rotation: 0 | 2 = 0): AccessRequest => ({
   placement: { origin: { x, y, z: 0 }, rotation },

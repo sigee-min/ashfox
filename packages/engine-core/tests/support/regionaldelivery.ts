@@ -57,8 +57,8 @@ put(
   box { from = (0b, 0b, 0b); to = (0b, 17b, 0b); block = post; }
   ${MAST_LAMPS.map((y) => `set { at = (0b, ${y}b, 0b); block = lamp; }`).join(' ')} }`,
 );
-/** What a kit states for the density of its zones, its streets and its squares. */
-const STREETS = `
+/** What a gravel kit states for the density of its zones, its streets and its squares. */
+export const STREETS = `
   export curve inner { distance = [0b]; cover = [0.6]; between = step; }
   export street lane { width = 3b; bend = 5b; grade = 0.5; headroom = 3b; setback = (0b, 2b);
     shore_limit = 1b; shore_wish = 4b; turn_cost = 4b; span = 24b; shoulder { width = 1b; surface = gravel; } junction = gravel; crossing = gravel; stair = gravel;
