@@ -329,8 +329,8 @@ export async function run() {
       lookAtZ(0); c.l.update(cam, 1 / 60); renderer.render(c.s, cam);
       const act: THREE.PointLight[] = []; c.l.forEachPointLight((l) => act.push(l));
       let swOk = true;
-      const frame = (z: number, owner: number, strength: number) => {
-        lookAtZ(z); swap.l.update(cam, 1 / 60); renderer.render(swap.s, cam);
+      const frame = (z: number, owner: number, strength: number, dt = .15) => {
+        lookAtZ(z); swap.l.update(cam, dt); renderer.render(swap.s, cam);
         const zs: number[] = []; swap.l.forEachPointLight((l) => zs.push(l.position.z));
         swOk &&= p0.castShadow && !p1.castShadow && p0.position.z === owner && p1.position.z === 36 - owner &&
           p0.shadow.intensity === strength && p1.shadow.intensity === 0 && p0.shadow.map === pm0 && p1.shadow.map === pm1 &&
@@ -338,11 +338,13 @@ export async function run() {
       };
       for (const z of [24, 0, 24, 0, 18.5, 18.5, 18.5, 18.5, 18.5]) frame(z, 8, 1);
       for (const strength of [1, 1, 1, .75, .5]) frame(24, 8, strength);
-      frame(0, 8, .75); frame(0, 8, 1);
+      frame(0, 8, .625, .075); frame(0, 8, .75, .075); frame(0, 8, 1);
       for (const [z, from, to] of [[24, 8, 28], [0, 28, 8]] as const) {
-        for (const strength of [1, 1, 1, .75, .5, .25, 0]) frame(z, from, strength);
+        for (const strength of [1, 1, 1]) frame(z, from, strength);
+        for (let i = 1; i <= 8; i++) frame(z, from, 1 - i / 8, .075);
         // High submits three faces per frame. Wait for all six faces of the new source.
-        for (const strength of [0, .25, .5, .75, 1]) frame(z, to, strength);
+        frame(z, to, 0);
+        for (let i = 1; i <= 8; i++) frame(z, to, i / 8, .075);
       }
       for (const strength of [1, 1, 1, .75]) frame(24, 8, strength);
       swap.l.setLights({ defaultStage: 'night', timeStages: [], weatherPresets: [], nightLights: [lamp('b', 28, true)] });

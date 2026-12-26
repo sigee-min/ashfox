@@ -2,7 +2,7 @@ import { windowNightLevel } from '../../spec/timeStages';
 import { WORLD_POINT_LIGHT } from '../../spec/lightFixtures';
 import * as THREE from 'three';
 import { WORLD_ATMO_TUNING } from '../../spec/atmo';
-import { POINT_SHADOW_FADE_FRAMES, POINT_SHADOW_MAP_SIZE } from '../../spec/pointShadows';
+import { POINT_SHADOW_MAP_SIZE } from '../../spec/pointShadows';
 import { LOOK_QUALITY_TIERS, type LookQualitySpec, type LookQualityTier } from '../../spec/look';
 import { threeAdapter } from './adapter';
 import { collectRootMeshes } from './helpers';
@@ -45,6 +45,7 @@ interface PointSlot {
   challenger?: number;
   wins: number;
   contested: boolean;
+  transition?: -1 | 1;
 }
 
 /** A chunk material cloned so its emissive can follow the resolved light schedule. */
@@ -64,9 +65,11 @@ interface LampGlow {
 
 const LIGHT_FADE_START_M = 62;
 const POINT_LIGHT_DECAY = 2.0;
-// Require a 20% lower weighted distance for one fade interval to ignore camera jitter.
+// Ignore camera jitter until the same lamp leads by over 20% for four updates.
 const SHADOW_SCORE_RATIO = 0.8;
-const SHADOW_HOLD_FRAMES = POINT_SHADOW_FADE_FRAMES;
+const SHADOW_HOLD_FRAMES = 4;
+// Spread high-contrast changes over about 15 samples at 24 fps, regardless of refresh rate.
+const SHADOW_FADE_SECONDS = 0.6;
 const NOOP_RELEASE = (): void => {};
 const worldLights = new WeakMap<THREE.Object3D, ReturnType<typeof createWorldLighting>>();
 
@@ -205,6 +208,15 @@ function challengeShadow(
   if (worst.wins >= SHADOW_HOLD_FRAMES && worst.light.shadow.intensity === 0) return worst;
 }
 
+function handoverStep(slot: PointSlot, dt: number): number | undefined {
+  if (!slot.contested) slot.wins = 0;
+  // A stronger challenger waits for the same release to finish and must earn its own lead.
+  if (slot.wins >= SHADOW_HOLD_FRAMES) slot.transition = -1;
+  else if (!slot.wins && slot.transition)
+    slot.transition = slot.light.shadow.intensity < 1 ? 1 : undefined;
+  return slot.transition && (slot.transition * Math.max(0, dt)) / SHADOW_FADE_SECONDS;
+}
+
 function clearPointSlot(slot: PointSlot, slotMap: LightKeyTable<PointSlot>): void {
   const prev = slot.entry;
   if (prev && lightKeyGet(slotMap, prev.key) === slot) lightKeyDelete(slotMap, prev.key);
@@ -212,6 +224,7 @@ function clearPointSlot(slot: PointSlot, slotMap: LightKeyTable<PointSlot>): voi
   slot.ranked = undefined;
   slot.power = 0;
   slot.wins = 0;
+  slot.transition = undefined;
   slot.light.intensity = 0;
   slot.light.color.setRGB(0, 0, 0);
   slot.light.distance = 0;
@@ -647,6 +660,7 @@ export function createWorldLighting(
             }
           }
           assignPointSlot(targetSlot, entry, slotMap);
+          if (targetSlot.contested) targetSlot.transition = 1;
           targetSlot.power = prevPower;
         }
       }
@@ -670,11 +684,10 @@ export function createWorldLighting(
       for (const slot of slots) {
         updatePointSlot(slot, outdoor, lightTime.value, blend, resolvedSchedule, slotMap);
         if (slot.shadowSlot) {
-          if (!slot.contested) slot.wins = 0;
           pointShadows.select(
             slot.light,
             Boolean(slot.entry && isShadowEligible(slot.entry.source)),
-            slot.wins >= SHADOW_HOLD_FRAMES,
+            handoverStep(slot, dt),
           );
         }
       }

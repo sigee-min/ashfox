@@ -100,7 +100,7 @@ export function run(arg: { worldState: any }) {
     for (const x of [0,1,0]) {
       eye.position.set(x,0,2.1); eye.updateMatrixWorld();
       for (let frame = 0; frame < 14; frame++) {
-        warmAtmo.update(eye, 1 / 60);
+        warmAtmo.update(eye, .15);
         ok(sample() === 0, 'sealed neighbor during transfer ' + [x,frame]);
       }
       let owner; pool.forEachPointLight(l => { owner = l; });
@@ -200,7 +200,7 @@ export function run(arg: { worldState: any }) {
       const priorMaps = previouslyShadowed.map((l) => l.shadow.map);
       camera.position.z = 25; camera.lookAt(0, 0, 0);
       for (let frame = 0; frame < 8; frame++) {
-        atmo.update(camera, 1 / 60);
+        atmo.update(camera, .15);
         lighting.renderPointShadows(renderer, scene, camera);
       }
       if (spec.shadowedPointLights > 0) {
