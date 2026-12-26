@@ -16,6 +16,7 @@ interface ClusterSurface {
 export interface RegionalArchetypePart {
   surface?: ClusterSurface;
   cuts?: readonly CasterCut[];
+  emissionTarget?: number;
   readonly joint?: { driver: THREE.Object3D; local: THREE.Matrix4 };
   readonly geometry: THREE.BufferGeometry;
   /** Replaced by the bound material when the part is first drawn. */

@@ -385,6 +385,7 @@ const batchRuns = (
         m.alphaMode === 'BLEND' ||
         m.extensions?.KHR_materials_unlit ||
         m.extras?.ashfoxPane ||
+        m.extras?.ashfoxEmissionOnly ||
         m.extras?.ashfoxWindowGlow,
     )
   )

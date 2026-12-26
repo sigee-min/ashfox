@@ -1,6 +1,13 @@
 ashfox 1
 module element {
   export design FlamePalette {
+    // Blackbody chromaticities at 1500, 1750, 2000 and 2200 K.
+    // Linear luminance after gain: 0.28, 0.96, 2.16 and 4.80.
+    gain: integer = 12;
+    foot: color = #4e1a00;
+    body: color = #833b00;
+    upper: color = #b3600c;
+    tip: color = #f6912d;
     ember_core: color = #fff1b8;
     flame_mid: color = #eb7a28;
     flame_edge: color = #9e2d1b;

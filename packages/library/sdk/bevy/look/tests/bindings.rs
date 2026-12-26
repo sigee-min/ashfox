@@ -679,6 +679,30 @@ fn water_attenuates_the_bed_once_per_channel() {
             },
         ))
         .id();
+    let mut face = Mesh::from(Plane3d::new(Vec3::Y, Vec2::splat(3.)));
+    face.insert_attribute(Mesh::ATTRIBUTE_UV_1, vec![[1., 0.]; face.count_vertices()]);
+    let fire: Handle<StandardMaterial> = w.add_asset(StandardMaterial {
+        emissive: LinearRgba::rgb(0.2, 0., 0.),
+        ..default()
+    });
+    let face = Mesh3d(w.add_asset(face));
+    let flame = w
+        .spawn((
+            ChildOf(owner),
+            face,
+            Transform::from_xyz(0., 0.5, 0.),
+            Visibility::Hidden,
+            MeshMaterial3d(fire),
+            GltfMaterialName("face".into()),
+            bevy::gltf::GltfMaterialExtras {
+                value: r#"{"ashfoxEmissionOnly":{"gain":3,"bounds":[0,0,1,1]}}"#.into(),
+            },
+            ashfox_bevy_look::interiors::FixtureSurface {
+                building: owner,
+                sources: vec![Some(1)],
+            },
+        ))
+        .id();
     let [sealed, partial, open] = [0, 512, 1024].map(|area| {
         let blocks = if area == 512 {
             vec![[32, 8, -16, 48, 24, 0], [32, 24, -16, 48, 40, 0]]
@@ -715,6 +739,17 @@ fn water_attenuates_the_bed_once_per_channel() {
                 shot(&mut a).z
             });
             assert!(one > 0. && one == again && (two/one-2.).abs()<0.06, "{one} {two} {again}");
+            a.world_mut().entity_mut(flame).insert(Visibility::Inherited);
+            let [off, on, lit] = [0., 1800., 3600.].map(|power| {
+                lamps[0].intensity = if power == 0. { 1800. } else { power };
+                let mut lights = RoomLighting::new(key.clone(), &inside, &lamps, 1.);
+                if power > 0. { assert!(lights.set_emitter("switch", true)); }
+                a.world_mut().entity_mut(owner).insert(lights);
+                shot(&mut a)
+            });
+            assert!(off.z == one && on == lit && on.x > 0.5 && on.z == 0., "{off} {on} {lit}");
+            a.world_mut().despawn(flame);
+            lamps[0].intensity = 1800.;
             let mut next = inside.rooms[0].clone();
             next.id = "next".into();
             next.clear = [48,0,-32,112,48,32];

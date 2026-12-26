@@ -73,6 +73,18 @@ export const bindEmission = (mesh: THREE.InstancedMesh, width: number) => {
 // The G-buffer reads emission separately for bloom. Both programs sample the
 // same instance order and texture, including after a capacity change.
 export function bindProxyEmission(source: THREE.Material, proxy: THREE.ShaderMaterial) {
+  const only = source.userData.ashfoxEmissionOnly;
+  if (only) {
+    proxy.uniforms.ashfoxEmissionBounds = { value: only.bounds };
+    proxy.uniforms.ashfoxEmissionGain = { value: only.gain };
+    proxy.fragmentShader =
+      'uniform vec4 ashfoxEmissionBounds; uniform float ashfoxEmissionGain;\n' +
+      proxy.fragmentShader.replace(
+        'float emLuma =',
+        `if(all(greaterThanEqual(vUv,ashfoxEmissionBounds.xy)) && all(lessThanEqual(vUv,ashfoxEmissionBounds.zw))) em *= ashfoxEmissionGain;
+      float emLuma =`,
+      );
+  }
   const binding = bindings.get(source);
   if (binding) gateEmission(proxy, binding, true);
 }

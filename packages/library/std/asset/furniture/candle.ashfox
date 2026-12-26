@@ -1,30 +1,16 @@
 ashfox 1
 model candle {
+  import "std/asset/furniture/firelight" as firelight;
   import "std/model/rig/flame" as fire;
-  import "std/core/palette/element" as element;
   import "std/asset/furniture/work_finishes" as finishes;
 
   traits { tags = [candle, candle_stub, light]; access = [north]; activities = [illuminate]; contact = metal; mount = surface; }
   // 2200 K, linear (1, 0.314, 0.028); 1 cd: one candle
   anchor glow : std.toggle_light { at = (0u, 6u, 0u); emission = lantern; color = "#ff982f"; intensity = 1; radius = 5; default_on = true; }
-  surface FlameGlow {
-    material = opaque;
-    texture flame {
-      render_mode = emissive;
-      density = 2; background = edge; background_alpha = 255;
-      palette {
-        core = ramp(element.FlamePalette.ember_core, emissive);
-        mid = ramp(element.FlamePalette.flame_mid, emissive);
-        edge = ramp(element.FlamePalette.flame_edge, emissive);
-      }
-      chart flame_body { layout = box; fill = core; pattern gradient { to = mid; axis = y; space = local; soft = 0.5; } }
-      chart flame_tip { layout = box; fill = mid; pattern gradient { to = edge; axis = y; space = local; soft = 0.5; } }
-    }
-  }
   component Candle {
     requires rig rigging : fire.FlameRig;
     requires surface skin : finishes.CandleFinish;
-    requires surface glow : FlameGlow;
+    requires surface glow : firelight.FlameGlow;
     bind bone root to rigging.root;
     bind bone flame to rigging.flame;
     bind bone tip to rigging.tip;
@@ -50,5 +36,5 @@ model candle {
   settings { density = 16; forward = north; profile = prop; }
   motions = [burn];
   skeleton = fire.CandleFrame;
-  use body : Candle { rigging = fire.FlameRig; skin = finishes.CandleFinish; glow = FlameGlow; }
+  use body : Candle { rigging = fire.FlameRig; skin = finishes.CandleFinish; glow = firelight.FlameGlow; }
 }

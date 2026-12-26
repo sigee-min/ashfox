@@ -20,6 +20,7 @@ export interface MaterialPolicy {
   readonly doubleSided: boolean;
   readonly unlit: boolean;
   readonly blendMode?: MaterialBlendMode;
+  readonly emissionOnly?: number;
   readonly emissiveFactor?: readonly [number, number, number];
   readonly color?: readonly [number, number, number];
   readonly metallic: number;
@@ -75,6 +76,7 @@ export const resolveMaterialPolicy = (
     doubleSided: options.doubleSided,
     unlit,
     ...(blendMode ? { blendMode } : {}),
+    ...(texture.emissionOnly ? { emissionOnly: texture.emissionOnly } : {}),
     ...(emissive && !unlit ? { emissiveFactor: [1, 1, 1] as const } : {}),
     metallic: texture.pbr?.metallic ?? 0,
     roughness: texture.pbr?.roughness ?? DEFAULT_MATERIAL_ROUGHNESS,

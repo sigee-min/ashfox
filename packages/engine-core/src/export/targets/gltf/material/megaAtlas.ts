@@ -100,13 +100,14 @@ const resolveTextureRgba = (
 };
 
 /** Groups textures whose serialized material policy is identical (the bucket material's source). */
-const renderStateBucketKey = (tex: TextureAsset): string => {
+const renderStateBucketKey = (tex: TextureAsset, mixed: boolean): string => {
   const p = resolveMaterialPolicy(tex, { masked: false, doubleSided: false });
-  return `${tex.sampling}|${tex.renderMode}|${p.unlit ? 'U' : 'L'}|${p.blendMode ?? ''}|${p.alphaMode}|${p.unlit ? 1 : p.normalScale}`;
+  return `${tex.sampling}|${tex.renderMode}|${mixed ? 0 : (p.emissionOnly ?? 0)}|${p.unlit ? 'U' : 'L'}|${p.blendMode ?? ''}|${p.alphaMode}|${p.unlit ? 1 : p.normalScale}`;
 };
 
 const buildAtlasMaterialsForBucket = (
   entries: readonly ResolvedTexRgba[],
+  rects: ReadonlyMap<string, MegaAtlasRect>,
   usage: NodeTextureUsage,
   baseTexIdx: number,
   mrTexIdx: number | undefined,
@@ -116,7 +117,7 @@ const buildAtlasMaterialsForBucket = (
   materialByTextureId: Map<string, number>,
   singleSidedMaterialByTextureId: Map<string, number>,
 ): void => {
-  const rep = entries[0]!.tex;
+  const rep = entries.find((e) => e.tex.emissionOnly)?.tex ?? entries[0]!.tex;
   const bySided = new Map<boolean, number>();
   const ensureMat = (doubleSided: boolean): number => {
     const hit = bySided.get(doubleSided);
@@ -135,6 +136,12 @@ const buildAtlasMaterialsForBucket = (
           normalTexIdx,
         ),
       ) - 1;
+    if (rep.emissionOnly && entries.some((e) => !e.tex.emissionOnly)) {
+      const { u0, v0, uSpan, vSpan } = rects.get(rep.id)!;
+      materials[idx]!.extras = {
+        ashfoxEmissionOnly: { gain: rep.emissionOnly, bounds: [u0, v0, u0 + uSpan, v0 + vSpan] },
+      };
+    }
     bySided.set(doubleSided, idx);
     return idx;
   };
@@ -160,6 +167,8 @@ const collectBuckets = (
   usage: NodeTextureUsage,
   resolvedTextures: ReadonlyMap<AssetId, ResolvedBlob> | undefined,
 ): Map<string, ResolvedTexRgba[]> => {
+  // One emissive atlas can carry a single non-reflecting region alongside ordinary emitters.
+  const mixed = textures.filter((t) => t.emissionOnly).length === 1;
   const buckets = new Map<string, ResolvedTexRgba[]>();
   for (const tex of textures) {
     if (
@@ -171,7 +180,7 @@ const collectBuckets = (
     }
     const resolved = resolveTextureRgba(document, tex, usage.planeTextureIds, resolvedTextures);
     if (!resolved) continue;
-    const key = renderStateBucketKey(tex);
+    const key = renderStateBucketKey(tex, mixed);
     const list = buckets.get(key) ?? [];
     list.push(resolved);
     buckets.set(key, list);
@@ -230,6 +239,7 @@ export const packModelMegaAtlases = (
       );
       buildAtlasMaterialsForBucket(
         items,
+        page.rects,
         usage,
         texIds.baseTexIdx,
         texIds.mrTexIdx,

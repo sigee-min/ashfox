@@ -347,6 +347,12 @@ pub struct AshfoxMaterialCache {
     light_revs: HashMap<AssetKey, (u64, Vec3, Vec<Entity>)>,
 }
 
+#[derive(serde::Deserialize)]
+struct EmissionOnly {
+    gain: f32,
+    bounds: [f32; 4],
+}
+
 impl AshfoxMaterialCache {
     /// Returns the number of cached `StandardMaterial` entries.
     pub fn material_count(&self) -> usize {
@@ -547,6 +553,7 @@ impl AshfoxMaterialCache {
         plan: &AshfoxLookPlan,
         wet: AshfoxWetnessState,
         name: &str,
+        extras: Option<&GltfMaterialExtras>,
         stats: &mut AshfoxLookRenderStats,
         build: impl FnOnce() -> Option<StandardMaterial>,
     ) -> Option<Handle<AshfoxWetMaterial>> {
@@ -556,12 +563,27 @@ impl AshfoxMaterialCache {
         }
         let mut base = build()?;
         calibrate_named_material(&mut base, name);
+        let mut layers = crate::wet_material::AshfoxLayerParams::default();
+        if let Some(only) = extras
+            .and_then(|e| serde_json::from_str::<serde_json::Value>(&e.value).ok())
+            .and_then(|v| {
+                serde_json::from_value::<EmissionOnly>(v["ashfoxEmissionOnly"].clone()).ok()
+            })
+        {
+            // A switch can cut these faces from the depth and shadow passes as well.
+            if base.alpha_mode == AlphaMode::Opaque {
+                base.alpha_mode = AlphaMode::Mask(0.);
+            }
+            layers.emission_gain = only.gain;
+            layers.emission_bounds = only.bounds.into();
+        }
         let mut params = AshfoxWetParams::default();
         params.apply_state(plan, wet, 0.0);
         let handle = wet_materials.add(AshfoxWetMaterial {
             base,
             extension: AshfoxWetExtension {
                 params,
+                layers,
                 ..Default::default()
             },
         });
@@ -1510,6 +1532,7 @@ fn on_world_instance_ready(
                         plan,
                         wet,
                         mat_name,
+                        mat_extra_opt,
                         &mut stats,
                         build,
                     ) {
@@ -1587,6 +1610,7 @@ fn on_world_instance_ready(
                         plan,
                         wet,
                         mat_name,
+                        mat_extra_opt,
                         &mut stats,
                         build,
                     ) {

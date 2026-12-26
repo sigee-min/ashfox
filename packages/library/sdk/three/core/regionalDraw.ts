@@ -376,21 +376,55 @@ function jointParts(
   return partition(part, groups);
 }
 
+function subset(part: RegionalArchetypePart, indices: number[]) {
+  const geometry =
+    indices.length === (part.geometry.index?.count ?? part.geometry.getAttribute('position').count)
+      ? part.geometry
+      : new THREE.BufferGeometry();
+  let cuts = part.cuts;
+  if (geometry !== part.geometry) {
+    for (const [name, attr] of Object.entries(part.geometry.attributes))
+      geometry.setAttribute(name, attr);
+    cuts = partitionCuts(cuts, indices);
+    if (part.geometry.index) {
+      for (let i = 0; i < indices.length; i++) indices[i] = part.geometry.index.getX(indices[i]!);
+    }
+    geometry.setIndex(indices);
+    geometry.boundingBox = part.geometry.boundingBox;
+    geometry.boundingSphere = part.geometry.boundingSphere;
+  }
+  return { geometry, cuts };
+}
+
+// A switched flame must disappear from the native depth and shadow draws too.
+// Group within each rigid part so the ordinary ember bed retains its own pose.
+function emissionParts(part: RegionalArchetypePart): RegionalArchetypePart[] {
+  const only = part.material.userData.ashfoxEmissionOnly;
+  const emitter = part.geometry.getAttribute('ashfoxEmitter');
+  if (!only || !emitter) return [part];
+  const [u, v, right, bottom] = only.bounds;
+  const uv = part.geometry.getAttribute('uv');
+  const index = part.geometry.index!;
+  const groups = new Map<number, number[]>();
+  for (let i = 0; i < index.count; i += 3) {
+    const at = index.getX(i),
+      x = uv.getX(at),
+      y = uv.getY(at);
+    const slot = x >= u && x <= right && y >= v && y <= bottom ? emitter.getX(at) : 0;
+    let group = groups.get(slot);
+    if (!group) groups.set(slot, (group = []));
+    group.push(i, i + 1, i + 2);
+  }
+  return [...groups].map(([slot, indices]) => ({
+    ...part,
+    ...subset(part, indices),
+    emissionTarget: slot ? slot - 1 : undefined,
+  }));
+}
+
 function partition(part: RegionalArchetypePart, groups: Map<THREE.Object3D | null, number[]>) {
   return [...groups].map(([driver, indices]) => {
-    const geometry = groups.size === 1 ? part.geometry : new THREE.BufferGeometry();
-    let cuts = part.cuts;
-    if (geometry !== part.geometry) {
-      for (const [name, attr] of Object.entries(part.geometry.attributes))
-        geometry.setAttribute(name, attr);
-      cuts = partitionCuts(cuts, indices);
-      if (part.geometry.index) {
-        for (let i = 0; i < indices.length; i++) indices[i] = part.geometry.index.getX(indices[i]!);
-      }
-      geometry.setIndex(indices);
-      geometry.boundingBox = part.geometry.boundingBox;
-      geometry.boundingSphere = part.geometry.boundingSphere;
-    }
+    const { geometry, cuts } = subset(part, indices);
     if (!driver) return { ...part, geometry, cuts };
     const local = driver.matrixWorld.clone().invert().multiply(part.matrix);
     return { ...part, geometry, cuts, joint: { driver, local } };
@@ -458,7 +492,8 @@ async function exteriorParts(
     }
     if (split) return split(mesh, part);
     const skin = mesh as THREE.SkinnedMesh;
-    return motion && skin.isSkinnedMesh ? jointParts(skin, part, motion) : [part];
+    const rigid = motion && skin.isSkinnedMesh ? jointParts(skin, part, motion) : [part];
+    return rigid.flatMap(emissionParts);
   });
   for (const part of parts) {
     if (!part.joint) continue;
@@ -922,7 +957,8 @@ class RegionalDraw {
         time !== null && this.box.copy(model.bounds).applyMatrix4(spot).distanceToPoint(eye) <= 32;
       let posed = false;
       for (const [i, part] of model.parts.entries()) {
-        if (!part.joint || (set.far[i] && !reached)) continue;
+        if (!part.joint || !powered(spot, part.emissionTarget) || (set.far[i] && !reached))
+          continue;
         const { driver, local } = part.joint;
         const moving = live && powered(spot, driven.get(driver));
         if (moving && !posed) {
@@ -1018,7 +1054,10 @@ class RegionalDraw {
     const changed = windows.fixtures !== this.windows?.fixtures;
     this.windows = { ...windows };
     for (const [key, set] of this.sets) {
-      if (changed) {
+      const model = this.models.get(key);
+      if (changed && model?.parts.some((part) => part.emissionTarget !== undefined)) {
+        this.place(model, set);
+      } else if (changed) {
         resolveEmission(set.spots, windows);
         for (const mesh of set.meshes) updateEmission(mesh);
         for (const mesh of set.far) if (mesh) updateEmission(mesh);
@@ -1084,7 +1123,7 @@ class RegionalDraw {
           mesh,
           list.every((spot) => closed.has(spot)),
         );
-      this.fill(mesh, model.parts[at]!.matrix, list);
+      this.fill(mesh, model.parts[at]!, list);
       bindCasterSlots(mesh, model.parts[at]!.cuts, list);
       updateEmission(mesh, list);
     };
@@ -1098,13 +1137,18 @@ class RegionalDraw {
 
   private fill(
     mesh: THREE.InstancedMesh,
-    part: THREE.Matrix4,
+    part: RegionalArchetypePart,
     list: readonly THREE.Matrix4[],
   ): void {
     const poses = regionalPoses.get(mesh);
     if (poses) poses.valid = false;
     list.forEach((spot, slot) => {
-      mesh.setMatrixAt(slot, this.instance.multiplyMatrices(spot, part));
+      mesh.setMatrixAt(
+        slot,
+        powered(spot, part.emissionTarget)
+          ? this.instance.multiplyMatrices(spot, part.matrix)
+          : this.instance.makeScale(0, 0, 0),
+      );
     });
     mesh.count = list.length;
     mesh.visible = list.length > 0;

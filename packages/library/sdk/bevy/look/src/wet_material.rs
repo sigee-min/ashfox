@@ -180,13 +180,17 @@ pub struct AshfoxLayerParams {
     pub room_end: u32,
     /// A bit per layer that rain does not wet.
     pub dry: [UVec4; 2],
+    /// Min and max UV of the non-reflecting region of an emissive atlas.
+    pub emission_bounds: bevy::math::Vec4,
+    /// Linear gain of this region. Zero for ordinary materials.
+    pub emission_gain: f32,
 }
 
 impl MaterialExtension for AshfoxWetExtension {
     fn fragment_shader() -> ShaderRef {
         ShaderRef::Handle(WET_EXT_SHADER_HANDLE.clone())
     }
-    // An array material needs another alpha test in every pass that writes depth, normals or
+    // Layers and switched flames need the same coverage in every pass that writes depth, normals or
     // motion. Deferred passes and every other material keep the prepass of Bevy.
     fn specialize(
         _pipeline: &MaterialExtensionPipeline,
@@ -200,7 +204,7 @@ impl MaterialExtension for AshfoxWetExtension {
             .contains(&"PREPASS_PIPELINE".into());
         if let Some(fragment) = &mut descriptor.fragment
             && prepass
-            && key.bind_group_data.layered
+            && key.bind_group_data.cutout
             && !descriptor
                 .vertex
                 .shader_defs
@@ -215,13 +219,13 @@ impl MaterialExtension for AshfoxWetExtension {
 /// What of the extension picks a pipeline.
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
 pub struct AshfoxWetKey {
-    layered: bool,
+    cutout: bool,
 }
 
 impl From<&AshfoxWetExtension> for AshfoxWetKey {
     fn from(extension: &AshfoxWetExtension) -> Self {
         Self {
-            layered: extension.layers.uv_scale > 0.0,
+            cutout: extension.layers.uv_scale > 0.0 || extension.layers.emission_gain > 0.0,
         }
     }
 }
@@ -243,6 +247,8 @@ struct AshfoxLayerParams {
     glow_gain: f32,
     room_end: u32,
     dry: array<vec4<u32>, 2>,
+    emission_bounds: vec4<f32>,
+    emission_gain: f32,
 }
 
 @group(3) @binding(101) var layer_base: texture_2d_array<f32>;
@@ -250,10 +256,29 @@ struct AshfoxLayerParams {
 @group(3) @binding(103) var layer_mr: texture_2d_array<f32>;
 @group(3) @binding(104) var layer_normal: texture_2d_array<f32>;
 @group(3) @binding(105) var<uniform> layers: AshfoxLayerParams;
+// One shared texture per look. A room starts with its clear bounds and the
+// offsets of the next room, its openings and its lamps, in texels.
+@group(3) @binding(106) var room_records: texture_2d<f32>;
+
+fn record_at(i: u32) -> vec4<f32> {
+    return textureLoad(room_records, vec2<u32>(i % 256u, i / 256u), 0);
+}
+
+fn emission_only(uv: vec2<f32>) -> bool {
+    let bounds = layers.emission_bounds;
+    return layers.emission_gain > 0.0 && all(uv >= bounds.xy) && all(uv <= bounds.zw);
+}
+
+fn fixture_state(tag: u32, emitter: f32) -> f32 {
+    if tag < layers.room_end || tag == 0u || (tag >> 31u) != 0u || emitter <= 0.5 { return 0.0; }
+    let slot = u32(round(emitter)) - 1u;
+    return record_at(tag + slot/4u)[slot%4u];
+}
 "#;
 
 const WET_PREPASS_SOURCE: &str = r#"
 import bevy_pbr::prepass::io::VertexOutput;
+import bevy_pbr::render::{mesh_functions::get_tag, pbr_prepass_functions::prepass_sample_color_and_alpha_discard};
 @if(PREPASS_FRAGMENT)
 import bevy_pbr::prepass::io::FragmentOutput;
 @if(MOTION_VECTOR_PREPASS)
@@ -262,6 +287,15 @@ import bevy_pbr::render::pbr_bindings::material;
 {LAYERS}
 // COLOR_0.a names the layer and is no opacity.
 fn cut(in: VertexOutput) {
+    @if(VERTEX_UVS_A) {
+        if layers.emission_gain > 0.0 {
+            @if(VERTEX_UVS_B) {
+                if emission_only(in.uv) && fixture_state(get_tag(in.instance_index), in.uv_b.x) < 0.0 { discard; }
+            }
+            prepass_sample_color_and_alpha_discard(in);
+            return;
+        }
+    }
     @if(MAY_DISCARD && VERTEX_UVS_A && VERTEX_COLORS) {
         let layer = u32(in.color.a * 255.0 + 0.5);
         let uv = in.uv * layers.uv_scale;
@@ -374,14 +408,14 @@ fn fragment(
         }
     }
     @if(VERTEX_UVS_B && !ASHFOX_INSTANCE_FACTORS) {
-        if tag >= layers.room_end && tag != 0u && (tag >> 31u) == 0u && in.uv_b.x > 0.5 {
-            let slot = u32(round(in.uv_b.x)) - 1u;
-            let state = record_at(tag + slot/4u)[slot%4u];
-            if state < 0.0 {
-                pbr_input.material.emissive = vec4(0.0);
-            } else if state > 0.0 && layers.uv_scale > 0.0 {
-                pbr_input.material.emissive = vec4(pbr_input.material.base_color.rgb * (view.exposure / BASE_EXPOSURE),0.0);
+        let state = fixture_state(tag, in.uv_b.x);
+        if state < 0.0 {
+            @if(VERTEX_UVS_A) {
+                if emission_only(in.uv) { discard; }
             }
+            pbr_input.material.emissive = vec4(0.0);
+        } else if state > 0.0 && layers.uv_scale > 0.0 {
+            pbr_input.material.emissive = vec4(pbr_input.material.base_color.rgb * (view.exposure / BASE_EXPOSURE),0.0);
         }
     }
     pbr_input.material.base_color = alpha_discard(
@@ -389,6 +423,14 @@ fn fragment(
         pbr_input.material.alpha_cutoff,
         pbr_input.material.base_color,
     );
+    @if(VERTEX_UVS_A) {
+        if emission_only(in.uv) {
+            var result: FragmentOutput;
+            let emitted = pbr_input.material.emissive.rgb * layers.emission_gain;
+            result.color = main_pass_post_lighting_processing(pbr_input, vec4(emitted, pbr_input.material.base_color.a));
+            return result;
+        }
+    }
     let geom_n = normalize(in.world_normal);
     let wet_res = ashfox_eval_wet_surface(
         pbr_input.material.base_color.rgb,

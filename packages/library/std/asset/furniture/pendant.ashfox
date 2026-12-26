@@ -1,9 +1,9 @@
 ashfox 1
 model pendant {
+  import "std/asset/furniture/firelight" as firelight;
   import "std/model/rig/flame" as fire;
   import "std/asset/furniture/frame" { basalt };
   import "std/core/material/wood" as wood;
-  import "std/core/palette/element" as element;
   import "std/core/material/metal" { brass, worn_steel };
 
   traits { tags = [pendant, light]; activities = [illuminate]; contact = metal; mount = ceiling; }
@@ -24,24 +24,10 @@ model pendant {
       chart worn_steel_3 : worn_steel {}
     }
   }
-  surface FlameGlow {
-    material = opaque;
-    texture flame {
-      render_mode = emissive;
-      density = 2; background = edge; background_alpha = 255;
-      palette {
-        core = ramp(element.FlamePalette.ember_core, emissive);
-        mid = ramp(element.FlamePalette.flame_mid, emissive);
-        edge = ramp(element.FlamePalette.flame_edge, emissive);
-      }
-      chart flame_body { layout = box; fill = core; pattern gradient { to = mid; axis = y; space = local; soft = 0.5; } }
-      chart flame_tip { layout = box; fill = mid; pattern gradient { to = edge; axis = y; space = local; soft = 0.5; } }
-    }
-  }
   component Pendant {
     requires rig rigging : fire.FlameRig;
     requires surface skin : PendantSkin;
-    requires surface glow : FlameGlow;
+    requires surface glow : firelight.FlameGlow;
     bind bone root to rigging.root;
     bind bone flame to rigging.flame;
     bind bone tip to rigging.tip;
@@ -72,5 +58,5 @@ model pendant {
   settings { density = 16; forward = north; profile = prop; }
   motions = [fire.burn];
   skeleton = fire.LampFrame;
-  use body : Pendant { rigging = fire.FlameRig; skin = PendantSkin; glow = FlameGlow; }
+  use body : Pendant { rigging = fire.FlameRig; skin = PendantSkin; glow = firelight.FlameGlow; }
 }

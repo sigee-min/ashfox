@@ -42,7 +42,7 @@ model fireplace {
       chart oak_5 : planed {}
     }
   }
-  surface HearthGlow {
+  surface EmberBed {
     material = opaque;
     texture hearth_glow {
       render_mode = emissive;
@@ -50,12 +50,21 @@ model fireplace {
       palette {
         deep = ramp(#2c0200, emissive);
         red = ramp(#520a00, emissive);
-        orange = ramp(#6e3600, emissive);
-        yellow = ramp(#aa8200, emissive);
       }
-      // Few tall tongues with the soot between them: deep red foot, orange body, yellow tip. Each tone
-      // sits a step down its ramp so lit and emissive together keep the colour.
       chart ember_bed { layout = box; fill = deep; pattern blotch { paint = red; scale = (2, 2, 2); density = 0.3; } }
+    }
+  }
+  surface HearthGlow {
+    material = opaque;
+    texture flame {
+      emission_only = element.FlamePalette.gain;
+      density = 2; background = deep; background_alpha = 255;
+      palette {
+        deep = ramp(element.FlamePalette.foot, emissive);
+        red = ramp(element.FlamePalette.body, emissive);
+        orange = ramp(element.FlamePalette.upper, emissive);
+        yellow = ramp(element.FlamePalette.tip, emissive);
+      }
       chart foot_side { layout = box; fill = deep; }
       chart foot_main { layout = box; fill = deep; }
       chart body_side { layout = box; fill = red; pattern gradient { to = orange; axis = y; space = local; soft = 0.5; } }
@@ -69,6 +78,7 @@ model fireplace {
   component Fireplace {
     requires rig rigging : fire.TongueRig;
     requires surface skin : FireplaceSkin;
+    requires surface bed : EmberBed;
     requires surface glow : HearthGlow;
     bind bone root to rigging.root;
     bind bone tongue_l to rigging.tongue_l;
@@ -83,7 +93,7 @@ model fireplace {
         cube andiron_l { at = (-10u, 3u, -4u); size = (2u, 4u, 2u); surface = skin.worn_steel_1; }
         cube andiron_r { at = (8u, 3u, -4u); size = (2u, 4u, 2u); surface = skin.worn_steel_1; }
         cube grate_bar { at = (-8u, 4u, -4u); size = (16u, 1u, 1u); surface = skin.worn_steel_2; }
-        cube ember_core { at = (-8u, 4u, -2u); size = (16u, 1u, 6u); surface = glow.ember_bed; }
+        cube ember_core { at = (-8u, 4u, -2u); size = (16u, 1u, 6u); surface = bed.ember_bed; }
         cube log_bot_l { at = (-9u, 5u, -1u); size = (8u, 2u, 3u); surface = skin.oak_1; }
         cube log_bot_r { at = (2u, 5u, 1u); size = (7u, 2u, 3u); surface = skin.oak_5; }
         cube log_top { at = (-5u, 7u, 0u); size = (10u, 2u, 3u); surface = skin.oak_2; }
@@ -135,5 +145,5 @@ model fireplace {
   settings { density = 16; forward = north; profile = prop; }
   motions = [burn];
   skeleton = fire.FireplaceFrame;
-  use body : Fireplace { rigging = fire.TongueRig; skin = FireplaceSkin; glow = HearthGlow; }
+  use body : Fireplace { rigging = fire.TongueRig; skin = FireplaceSkin; bed = EmberBed; glow = HearthGlow; }
 }
