@@ -73,7 +73,7 @@ registerTest(
             cam.position.set(centre.x, box.min.y + 6, centre.z);
             cam.lookAt(centre.x, box.min.y, centre.z - 2);
             await world.streamAround(cam);
-            casts.clear(); runs.clear();
+            world.updateStill(cam); casts.clear(); runs.clear();
             for (let i = 0; i < 8; i++) { world.update(0.1, cam); renderSum(scene, cam); }
             // The other ten lanterns, the walls and the second placement still cast.
             eq([...runs.values()].map(s => shellSize - s.size).sort().join(','), '0,0,0,120', 'lantern exclusions');
