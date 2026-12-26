@@ -190,6 +190,39 @@ fn client_gltf_label_helper_and_exit_cleanup() {
         }
         a.update();
         let w = a.world_mut();
+        use bevy::{
+            animation::AnimatedBy,
+            gltf::{GltfExtras, GltfSceneExtras},
+        };
+        let mut children = w.query::<&Children>();
+        for (scene, extras, parent) in w.query::<(Entity, &GltfSceneExtras, &ChildOf)>().iter(w) {
+            let meta: serde_json::Value = serde_json::from_str(&extras.value).unwrap();
+            if meta["ashfox"]["rig"].is_null() {
+                continue;
+            }
+            let host = parent.parent();
+            let children = children.query(w);
+            let mut animated = false;
+            for node in children.iter_descendants(scene) {
+                if let Some(target) = w.get::<AnimatedBy>(node) {
+                    assert_eq!(target.0, host);
+                    animated = true;
+                }
+            }
+            assert_eq!(w.get::<AshfoxAnimationActor>(host).is_some(), animated);
+            if !animated {
+                continue;
+            }
+            let sockets = w.get::<AshfoxSocketMap>(host).unwrap();
+            for id in meta["ashfox"]["rig"]["slots"].as_array().unwrap() {
+                let socket = SocketId::new(id.as_str().unwrap()).unwrap();
+                let node = sockets.resolve(&socket).unwrap();
+                assert!(children.iter_descendants(scene).any(|e| e == node));
+                let data: serde_json::Value =
+                    serde_json::from_str(&w.get::<GltfExtras>(node).unwrap().value).unwrap();
+                assert_eq!(data["ashfox"]["hook"]["id"], *id);
+            }
+        }
         let mut meshes = w.query_filtered::<(Entity, &InheritedVisibility), With<Mesh3d>>();
         assert!(meshes.iter(w).any(|(_, v)| v.get()));
         for (mesh, visible) in meshes.iter(w) {
@@ -208,6 +241,8 @@ fn client_gltf_label_helper_and_exit_cleanup() {
             }
         }
     }
+    go(a, Idle, 2);
+    assert!(rs::<AshfoxGraphCache>(a).is_empty());
     println!("REAL_CLIENT_READY count={}", rels.len());
 }
 #[test]

@@ -110,9 +110,7 @@ use bevy::gltf::GltfAssetLabel;
 #[cfg(feature = "client")]
 use bevy::state::state_scoped::DespawnOnExit;
 #[cfg(feature = "client")]
-use bevy::world_serialization::{
-    WorldAsset, WorldAssetRoot, WorldInstanceReady, WorldSerializationPlugin,
-};
+use bevy::world_serialization::{WorldAsset, WorldAssetRoot, WorldSerializationPlugin};
 
 /// `PostUpdate` ordering set for consumers reading posed bone and socket world transforms.
 #[derive(Debug, Hash, PartialEq, Eq, Clone, Copy, SystemSet)]
@@ -339,7 +337,7 @@ fn cleanup_host_on_exit(mut map: ResMut<AshfoxInstanceMap>, mut queue: ResMut<As
 
 #[cfg(feature = "client")]
 fn on_gltf_instance_ready(
-    ready: On<WorldInstanceReady>,
+    ready: On<animation::gltf::ActorSceneReady>,
     instances: Query<&AshfoxInstance>,
     mut map: ResMut<AshfoxInstanceMap>,
     mut commands: Commands,
@@ -356,6 +354,10 @@ fn on_gltf_instance_ready(
 }
 
 /// Loads a glTF scene via [`GltfAssetLabel::Scene`] and binds it to `key` under `AshfoxWorldPhase::Active`.
+///
+/// On [`AshfoxInstanceReady`], a scene with an animated rig exposes its [`AshfoxAnimationActor`],
+/// [`bevy::animation::AnimationPlayer`] and [`AshfoxSocketMap`] on the returned entity.
+/// Play an authored action with [`AshfoxAnimationActor::play`]. Static scenes have no controller.
 ///
 /// Replaces and despawns any prior entity registered for the same `key` without allowing the
 /// superseded entity's removal observer to clear the new entry.
@@ -374,6 +376,7 @@ pub fn spawn_gltf_instance(
     let entity = commands
         .spawn((
             WorldAssetRoot(handle),
+            animation::gltf::ActorScene,
             AshfoxInstance {
                 key: key.clone(),
                 owner,

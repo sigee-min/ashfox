@@ -226,6 +226,7 @@ dependencies = [
 name = "ashfox-bevy-streaming"
 version = "0.1.0"
 dependencies = [
+ "ashfox-bevy-animation",
  "ashfox-bevy-foundation",
  "ashfox-bevy-look",
  "bevy",

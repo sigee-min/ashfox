@@ -21,10 +21,10 @@ mod textures;
 use super::plugin::RegionalRenderer;
 use super::source::RegionalSections;
 use super::tile::{RegionalTile, read_list};
+use ashfox_bevy_animation::AshfoxAnimationPlugin;
 use ashfox_bevy_foundation::regional::{RegionalDecoration, RegionalHeader, RegionalTileRecord};
 use ashfox_bevy_foundation::{AshfoxSet, configure_ashfox_sets};
 use ashfox_bevy_look::AshfoxWaterMaterial;
-use bevy::animation::AnimationPlugin;
 use bevy::app::{App, Plugin, Update};
 use bevy::asset::Assets;
 use bevy::ecs::schedule::IntoScheduleConfigs;
@@ -134,8 +134,8 @@ impl Plugin for RegionalDrawPlugin {
         {
             app.add_plugins(MaterialPlugin::<AshfoxWaterMaterial>::default());
         }
-        if !app.is_plugin_added::<AnimationPlugin>() {
-            Plugin::build(&AnimationPlugin, app);
+        if !app.is_plugin_added::<AshfoxAnimationPlugin>() {
+            app.add_plugins(AshfoxAnimationPlugin);
         }
         configure_ashfox_sets(app);
         app.add_observer(playback::bind_fixtures)
