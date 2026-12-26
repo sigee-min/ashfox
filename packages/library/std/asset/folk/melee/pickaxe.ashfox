@@ -1,0 +1,45 @@
+ashfox 1
+model pickaxe {
+  import "std/model/prop/weapon" as arms;
+  import "std/core/material/finish" as finish;
+
+  surface Tempered {
+    material opaque { edge_wear = 0; }
+    texture forged {
+      density = 2;
+      atlas = (128px, 128px);
+      background = iron;
+      background_alpha = 255;
+      palette {
+        iron = ramp(#525063, warm);
+        blade = ramp(#d3edfa, cool);
+        gold = ramp(#f6b84e, warm);
+        wood = ramp(#703c2e, warm);
+      }
+      chart shaft : finish.shaded_leather { fill = wood; }
+      chart collar : finish.shaded_leather { fill = gold; }
+      chart head : finish.shaded_leather { fill = iron; }
+      chart tooth : finish.shaded_leather { fill = blade; }
+      chart spur : finish.shaded_leather { fill = blade; }
+    }
+  }
+
+  component Pickaxe {
+    requires rig frame : arms.TwoHandRig;
+    requires surface skin : Tempered;
+    bind bone root to frame.root;
+    geometry {
+      bone root {
+        cube shaft { at = (-0.5u, 0, -0.5u); size = (1u, 14u, 1u); surface = skin.shaft; }
+        cube collar { at = (-1u, 14u, -1u); size = (2u, 2u, 2u); surface = skin.collar; }
+        cube head { at = (-1u, 16u, -3u); size = (2u, 3u, 6u); surface = skin.head; }
+        cube tooth { at = (-0.5u, 15u, -5u); size = (1u, 2u, 2u); surface = skin.tooth; }
+        cube spur { at = (-0.5u, 15u, 3u); size = (1u, 2u, 2u); surface = skin.spur; }
+      }
+    }
+  }
+
+  settings { density = 16; forward = north; profile = prop; }
+  skeleton = arms.GreatswordSkeleton;
+  use item : Pickaxe { frame = arms.TwoHandRig; skin = Tempered; }
+}
