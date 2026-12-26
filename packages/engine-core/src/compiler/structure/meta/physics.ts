@@ -1,5 +1,4 @@
 import { shapeBoxSpecs } from '../mesh/subvoxel';
-import { ironBarsBoxes } from '../mesh/shapes';
 import type { Vec3 } from '../../../model/identity';
 import { stateParts } from '../../../project/structure/block';
 import type { CardinalFacing } from '../../../project/structure/contract';
@@ -45,9 +44,8 @@ const stripBoxes = (boxes: readonly LocalBox16[]): readonly LocalBox16[] =>
   boxes.map((b) => ({ from: b.from, to: b.to }));
 
 const blockSolidBoxes = (desc: BlockDescriptor, state: PhysicsState): readonly LocalBox16[] => {
-  if (desc.passable || desc.shape === 'air') return [];
+  if ((desc.passable && desc.shape !== 'door') || desc.shape === 'air') return [];
   if (desc.shape === 'full') return FULL_BOX;
-  if (desc.shape === 'pane') return stripBoxes(ironBarsBoxes(state.parsed.properties));
   return stripBoxes(shapeBoxSpecs(desc, state.parsed, state.facing));
 };
 
