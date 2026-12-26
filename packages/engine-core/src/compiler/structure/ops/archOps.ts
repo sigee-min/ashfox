@@ -312,6 +312,7 @@ const handleStairOp = (
   const [lx, lz] = ctx.evalVec2(op.at);
   const [wx, , wz] = applyFrame([lx, 0, lz], frame);
   const facing = transformFacing(op.facing, frame);
+  const stringers: IntVec3[] = [];
   const slabCuts: IntVec3[] = [];
   const geom = emitStaircase(
     {
@@ -325,6 +326,7 @@ const handleStairOp = (
       room,
       openings: state.openingPlan.committed,
       blockAt: (x, y, z) => evaluationBlockAt(state, x, y, z),
+      stringers,
       put: (x, y, z, s, a) => ctx.putVoxel([x, y, z], s, a),
       carve: (x, y, z) => {
         if (y === yTo) slabCuts.push([x, y, z]);
@@ -359,6 +361,7 @@ const handleStairOp = (
     yTo,
     facing,
     exitFacing: geom.exitFacing,
+    stringers,
     slabCuts,
     stepCells: geom.stepCells,
     entryCells: geom.entryCells,

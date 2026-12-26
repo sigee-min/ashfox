@@ -29,6 +29,7 @@ interface StaircaseInput {
 }
 
 interface StairEvalContext {
+  readonly stringers: IntVec3[];
   readonly ownerPath: string;
   readonly size: IntVec3;
   readonly reserve: (work: number) => void;
@@ -235,6 +236,7 @@ const placeStairStep = (
   for (let hy = y + 1; hy <= Math.min(ctx.size[1] - 1, y + input.headroom); hy += 1)
     ctx.carve(x, hy, z);
   if (withStringer && y > input.yFrom + 1 && !ctx.blockAt(x, y - 1, z)) {
+    ctx.stringers.push([x, y - 1, z]);
     const sRes = ctx.resolve(input.stair, ctx.ownerPath, [x, y - 1, z]);
     ctx.put(
       x,

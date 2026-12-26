@@ -120,6 +120,7 @@ fn regional_vectors_take_memory_in_one_order() {
             serde_json::json!([{"box":[0,16,0,32,48,1],"neighbor":"exterior","side":"north"}]);
         if area > 0 {
             hall["openings"] = serde_json::json!([{"id":"flight","kind":"stair","side":"up","outward":[0,1,0],
+                "treads":[[0,48,0,16,52,16]],"recesses":[[0,52,0,16,64,16]],
                 "rect":[0,48,0,32,64,16],"clearArea":area,"transmits":true,"beyond":peer,"blockers":[[0,48,0,16,64,16]]}]);
         }
         let mut furnished = header.clone();
@@ -129,6 +130,8 @@ fn regional_vectors_take_memory_in_one_order() {
         assert_eq!(read_regional_index(&input).is_ok(), valid, "{peer} {area}");
         if valid && area > 0 {
             for (path, key) in [
+                ("0/openings/0", "treads"),
+                ("0/openings/0", "recesses"),
                 ("1/slab", "owner"),
                 ("0/ceiling/0", "owner"),
                 ("0/walls/0", "side"),
@@ -140,7 +143,11 @@ fn regional_vectors_take_memory_in_one_order() {
                 let mut extra = original.clone();
                 extra["extra"] = true.into();
                 let mut short = original.clone();
-                short["box"] = serde_json::json!([0]);
+                if path == "0/openings/0" {
+                    short[key] = serde_json::json!([[0, 52, 0, 16, 52, 16]]);
+                } else {
+                    short["box"] = serde_json::json!([0]);
+                }
                 for wrong in [missing, extra, short, serde_json::Value::Null] {
                     let mut copy = furnished.clone();
                     *copy.pointer_mut(&at).unwrap() = wrong;
