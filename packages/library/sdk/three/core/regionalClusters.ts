@@ -63,9 +63,7 @@ const addPoints = (part: RegionalArchetypePart, points: number[]) => {
   };
   for (let i = 0; i < attrs.position!.count; i++) {
     copy('position', i, 0);
-    points[points.length - 1] = surface
-      ? surface.layer.layer / 255
-      : (attrs.ashfoxLayer?.getX(i) ?? 0);
+    points[points.length - 1] = surface ? surface.layer.layer : (attrs.ashfoxLayer?.array[i] ?? 0);
     copy('normal', i, pbr?.roughness ?? 1);
     copy('tangent', i, 0);
     points.push(

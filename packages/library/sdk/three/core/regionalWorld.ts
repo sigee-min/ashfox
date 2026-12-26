@@ -1164,6 +1164,7 @@ class RegionalWorld {
     this.particles?.dispose();
     this.draw.dispose();
     this.models.dispose();
+    this.reader?.dispose();
     for (const material of this.reader?.materials.values() ?? []) {
       disposeRegionalMaterial(material);
     }

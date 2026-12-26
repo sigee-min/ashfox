@@ -55,7 +55,6 @@ function readVertexReliefDepthM(
   depths: readonly number[],
   layers: readonly PomLayerMeta[] | undefined,
   atlasLayer: THREE.BufferAttribute | THREE.InterleavedBufferAttribute | undefined,
-  uv1: THREE.BufferAttribute | THREE.InterleavedBufferAttribute | undefined,
   fallbackMax: number,
 ): number {
   let layerIdx: number;
@@ -63,8 +62,6 @@ function readVertexReliefDepthM(
     const raw = Math.round(atlasLayer.getX(vi));
     if (raw < 0) return 0;
     layerIdx = raw;
-  } else if (uv1) {
-    layerIdx = Math.min(depths.length - 1, Math.max(0, Math.floor(uv1.getY(vi) * 255 + 0.5)));
   } else {
     return fallbackMax;
   }
@@ -116,7 +113,7 @@ function buildTileEntries(
   const ud = pair.nearMat.userData as PomDepthUserData | undefined;
   const depths = ud?.ashfoxTerrainArray?.pomDepthM ?? [];
   const layers = ud?.ashfoxTerrainArray?.layers;
-  const { ashfoxAtlasLayer: atlasLayer, uv1 } = geo.attributes;
+  const atlasLayer = geo.attributes.ashfoxAtlasLayer ?? geo.attributes.ashfoxLayer;
   const tiles: PomTileEntry[] = [];
   for (const list of buckets.values()) {
     let [minX, minY, minZ, maxX, maxY, maxZ, maxReliefDepthM] = [
@@ -139,7 +136,7 @@ function buildTileEntries(
       maxZ = Math.max(maxZ, vz);
       const d =
         depths.length > 0
-          ? readVertexReliefDepthM(vi, depths, layers, atlasLayer, uv1, pair.maxReliefDepthM)
+          ? readVertexReliefDepthM(vi, depths, layers, atlasLayer, pair.maxReliefDepthM)
           : pair.maxReliefDepthM;
       if (d > maxReliefDepthM) maxReliefDepthM = d;
     }

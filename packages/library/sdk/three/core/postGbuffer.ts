@@ -112,7 +112,7 @@ const resolveLayerMode = (
   surface: ArraySurface | undefined,
   isWater: boolean,
 ): number => {
-  if (surface) return surface.ground ? 3 : 4;
+  if (surface) return 4;
   if (isWater || !meta) return 0;
   if (geometry.getAttribute('ashfoxAtlasLayer')) return 1;
   if (isGridAtlas(meta) && meta.scatter) return 2;

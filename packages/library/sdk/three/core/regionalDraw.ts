@@ -14,7 +14,6 @@ import {
   type RegionalArchetype,
   type RegionalClusterRun,
   type RegionalHeader,
-  type RegionalMaterialExtras,
   type RegionalPlacement,
 } from '../../spec/regionalIndex';
 import { casterSpot, casterRanges, partitionCuts, bindCasterSlots } from './regionalCasters';
@@ -39,7 +38,8 @@ import { placementPhase } from './assets';
 import { isAshfoxLoopClip } from './glbPrepare';
 import type { RegionalSource } from './regionalSource';
 import type { RegionalTextures } from './regionalTextures';
-import { separateAttributes, type RegionalTileData } from './regionalTile';
+import { regionalGeometry } from './regionalGeometry';
+import type { RegionalTileData } from './regionalTile';
 import type { AshfoxCrowdMeta } from './types';
 import { windowRadiance, type WindowLighting } from './worldInteriorLighting';
 import type { AshfoxWorldAtmosphere } from './worldTypes';
@@ -109,6 +109,15 @@ const lit = (
 ): void => {
   for (const mesh of meshes) {
     mesh.castShadow = mesh.receiveShadow = true;
+    // Keep native free-form normals out of the axis transform. Even a pass-through
+    // branch can change the rounding of an instanced normal matrix on Metal.
+    if (
+      mesh instanceof THREE.InstancedMesh &&
+      mesh.geometry.attributes.normal?.itemSize === 3 &&
+      mesh.material instanceof THREE.MeshStandardMaterial &&
+      mesh.material.defines?.ASHFOX_ARCHETYPE_ARRAY !== undefined
+    )
+      mesh.material.defines = { ...mesh.material.defines, ASHFOX_NATIVE_NORMAL: 1 };
     if (outdoor) openAir(mesh, true);
   }
   deps.atmosphere()?.prepareRoot(holder, meshes);
@@ -183,21 +192,6 @@ export interface RegionalArchetypeModel {
 /** The model key of the `interior.glb` of an archetype, and the archetype of a key. */
 export const insideKey = (archetype: number): number => -1 - archetype;
 const archetypeOf = (key: number): number => (key < 0 ? -1 - key : key);
-
-/**
- * COLOR_0.a of an array material is the layer of its vertex. Kept apart from the tint, no pass can
- * take it for opacity.
- */
-const separateLayer = (geometry: THREE.BufferGeometry): void => {
-  const color = geometry.getAttribute('color') as THREE.InterleavedBufferAttribute;
-  if (color?.itemSize !== 4) return;
-  const data = color.data ?? new THREE.InterleavedBuffer(color.array, 4);
-  const at = color.data ? color.offset : 0;
-  const of = (size: number, offset: number) =>
-    new THREE.InterleavedBufferAttribute(data, size, offset, color.normalized);
-  geometry.setAttribute('color', of(3, at));
-  geometry.setAttribute('ashfoxLayer', of(1, at + 3));
-};
 
 /** Gives the materials of a model that samples no array the maps that the header lists. */
 const dress = async (
@@ -301,9 +295,6 @@ const partOf = (mesh: THREE.Mesh): RegionalArchetypePart => {
   const material = mesh.material as THREE.Material;
   const skinned = mesh as THREE.SkinnedMesh;
   const geometry = skinned.isSkinnedMesh ? restGeometry(skinned) : mesh.geometry;
-  separateAttributes(geometry);
-  const array = (material.userData as RegionalMaterialExtras).ashfoxArray;
-  if (array) separateLayer(geometry);
   // A pane of glass blends by its material alone and casts no shadow, whatever its node says.
   // Post effects need the same front depth on either side of the exchange.
   if (material.userData.ashfoxPane) material.depthWrite = true;
@@ -511,7 +502,7 @@ async function exteriorParts(
 const readModel = async (
   source: RegionalSource,
   textures: RegionalTextures,
-  loader: ReturnType<ReturnType<typeof threeAdapter>['loader']['createGltfLoader']>,
+  loader: ReturnType<typeof regionalGeometry>,
   archetype: RegionalArchetype,
   signal: AbortSignal,
   inside: boolean,
@@ -526,11 +517,10 @@ const readModel = async (
   );
   if (!model) throw new Error(`${archetype.id} has no ${roles[0]}`);
   signal.throwIfAborted();
-  const gltf = await loader.parseAsync!(model.slice().buffer, '');
+  const { gltf } = await loader.read(model, signal);
   try {
     signal.throwIfAborted();
     checkRegionalGeometry(archetype, inside, gltf.parser.json);
-    gltf.scene.updateMatrixWorld(true);
     if (!inside && archetype.maps) await dress(gltf, archetype.maps, textures, signal, own);
     if (!meta || !words) {
       return await exteriorParts(gltf, textures, archetype, inside);
@@ -641,9 +631,7 @@ export const createRegionalModels = (
     current: () => boolean,
   ) => Promise<void> | undefined,
 ) => {
-  const bridge = threeAdapter().loader;
-  const loader = bridge.createGltfLoader();
-  bridge.attachMeshopt(loader);
+  const loader = regionalGeometry(source.index.header.arrays);
   const models = new Map<number, RegionalArchetypeModel>();
   /** Why a key has no model. */
   const errors = new Map<number, string | RegionalLinkError>();
@@ -712,6 +700,7 @@ export const createRegionalModels = (
       return true;
     },
     dispose(): void {
+      loader.dispose();
       for (const model of models.values()) releaseModel(model, textures);
       for (const load of loads.values()) load.controller.abort();
       models.clear();

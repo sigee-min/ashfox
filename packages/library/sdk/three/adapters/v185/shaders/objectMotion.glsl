@@ -79,7 +79,7 @@ void main() {
   vUv = uv;
   vec3 currLocal = position + ashfoxMotionDeform(position, uv, uWindTime, uWaveTime);
   vec3 prevLocal = position + ashfoxMotionDeform(position, uv, uWindPrevTime, uWavePrevTime);
-  vec3 localNorm = normal;
+  vec3 localNorm = ashfoxNormal(normal);
 
   #ifdef USE_SKINNING
     vec3 skinnedCurrPos = currLocal;
@@ -278,7 +278,7 @@ void main() {
       // Each pose owns one ID across all its corner runs and visibility lists.
       vInstanceId = float(propRow.z / 4);
       #ifdef ASHFOX_CLUSTER_CUTOUT
-        vLayer = round(ashfoxLayer * 255.0);
+        vLayer = float(ashfoxLayer);
       #endif
       #ifdef ASHFOX_JOINTS
         vPoseValid = propRow.w < 0 ? 1.0 : propRead(uPrevJoints, propRow.z + 3).w;

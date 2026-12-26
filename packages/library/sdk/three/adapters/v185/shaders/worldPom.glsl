@@ -1,13 +1,20 @@
 // @section arr_vert_pars
+#if defined(ASHFOX_GROUND_ARRAY) || defined(ASHFOX_ARCHETYPE_ARRAY)
+attribute uint ashfoxLayer;
+flat out uint vAshfoxLayer;
+#endif
 #ifdef ASHFOX_GROUND_ARRAY
-// TEXCOORD_1 is the contact ramp and the layer; no map of the material asks for it.
+// The first channel retains the full contact ramp.
 #ifndef USE_UV1
 attribute vec2 uv1;
 #endif
 #endif
 #ifdef ASHFOX_ARCHETYPE_ARRAY
-// COLOR_0.a, kept apart from the tint so that no pass takes it for opacity.
-attribute float ashfoxLayer;
+// Only native instances have the attribute here. Pulled clusters declare
+// their local instance matrix later, inside main.
+#if defined(USE_INSTANCING) && !defined(ASHFOX_NATIVE_NORMAL) && (!defined(ASHFOX_OPEN_AIR) || defined(ASHFOX_POM_BEYOND_FADE))
+#define ASHFOX_INSTANCE_AXIS_BIAS
+#endif
 attribute vec4 _pom_bounds;
 flat varying vec4 vAshfoxBounds;
 #ifndef USE_TANGENT
@@ -86,9 +93,13 @@ vAshfoxFace = vec4(_light_st.zw, faceState, _sky_edge.y);
   vAshfoxTerrainUv1 = vec2(1.,dot(cell,vec2(1.,grid.x))/255.);
   vAshfoxTerrainUv = uv * grid - cell;
 #elif defined(ASHFOX_ARCHETYPE_ARRAY)
-  vAshfoxTerrainUv1 = vec2(1.0, ashfoxLayer);
+  vAshfoxLayer = ashfoxLayer;
+  vAshfoxTerrainUv1 = vec2(1.0, 0.0);
   vAshfoxBounds = _pom_bounds * uAshfoxTerrainUvScale;
-#elif defined(USE_UV1) || defined(ASHFOX_GROUND_ARRAY)
+#elif defined(ASHFOX_GROUND_ARRAY)
+  vAshfoxLayer = ashfoxLayer;
+  vAshfoxTerrainUv1 = vec2(uv1.x, 0.0);
+#elif defined(USE_UV1)
   vAshfoxTerrainUv1 = uv1;
 #else
   vAshfoxTerrainUv1 = vec2( 1.0, 0.0 );
@@ -151,6 +162,9 @@ flat varying uvec4 vAshfoxKinds;
 varying vec4 vAshfoxFace;
 #endif
 varying vec2 vAshfoxTerrainUv;
+#if defined(ASHFOX_GROUND_ARRAY) || defined(ASHFOX_ARCHETYPE_ARRAY)
+flat in uint vAshfoxLayer;
+#endif
 varying vec2 vAshfoxTerrainUv1;
 varying vec3 vAshfoxTView;
 varying vec3 vAshfoxViewT;
@@ -305,7 +319,11 @@ vec3 ashfoxRefinedTerrainPomUv(vec2 baseUv, vec2 gradX, vec2 gradY, vec3 tView, 
 // Interpolate the linear vector across merged faces before measuring distance and angle.
 float ashfoxDist = length(vAshfoxTView);
 bool ashfoxFarTier = ashfoxDist > ASHFOX_POM_MID_TIER_MAX_M;
-#ifdef ASHFOX_ATLAS_COUNT
+#if defined(ASHFOX_GROUND_ARRAY) || defined(ASHFOX_ARCHETYPE_ARRAY)
+// Keep the texture extent in the sampling path. The loader has already
+// checked every integer ID against the corresponding array.
+float ashfoxArrLayer = float(min(int(vAshfoxLayer), textureSize(uAshfoxTerrainBaseArr, 0).z - 1));
+#elif defined(ASHFOX_ATLAS_COUNT)
 float ashfoxArrLayer = round(vAshfoxTerrainUv1.y);
 #else
 float ashfoxArrLayer = clamp(floor(vAshfoxTerrainUv1.y * 255.0 + 0.5), 0.0, float(textureSize(uAshfoxTerrainBaseArr, 0).z - 1));

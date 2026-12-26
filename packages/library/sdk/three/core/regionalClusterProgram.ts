@@ -43,7 +43,7 @@ int propVertex=propIndex(propIndices,propRow.x+min(gl_VertexID,propRow.y-1))*9;
 mat4 instanceMatrix=propMatrix(propRow.z);
 vec4 propPoint=propRead(propPoints,propVertex);
 vec3 position=propPoint.xyz;
-float ashfoxLayer=propPoint.w;
+uint ashfoxLayer=uint(propPoint.w);
 vec4 propNormal=propRead(propPoints,propVertex+1);
 vec3 normal=propNormal.xyz;
 vec4 tangent=propRead(propPoints,propVertex+2);
@@ -83,7 +83,7 @@ const maps = (program: Program, page: PropTextures, shadow: boolean) => {
       '#include <uv_vertex>',
       `
     #include <uv_vertex>
-    propST=vec3(uv,round(ashfoxLayer*255.0));
+    propST=vec3(uv,float(ashfoxLayer));
     propPbr=propFactors; propRough=propNormal.w;
   `,
     );

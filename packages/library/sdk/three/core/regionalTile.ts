@@ -13,7 +13,7 @@ import {
   type RegionalPlacement,
   type RegionalTileRecord,
 } from '../../spec/regionalIndex';
-import { threeAdapter } from './adapter';
+import { regionalGeometry } from './regionalGeometry';
 import type { RegionalSource } from './regionalSource';
 import { decodeAshfoxSubSpans, type AshfoxSubChunkData } from './worldSubQuery';
 
@@ -34,21 +34,32 @@ export const regionalTileBytes = (tile: RegionalTileRecord): number =>
 const closingWalls = (ground: THREE.BufferGeometry, closing: RegionalTileRecord['closing']) => {
   if (REGIONAL_SIDES.every((side) => closing[side].count === 0)) return undefined;
   const index = ground.getIndex()!;
-  const list = index.array as Uint16Array;
-  const runs = REGIONAL_SIDES.map((side) =>
-    list.slice(closing[side].first, closing[side].first + closing[side].count),
-  );
+  const list = index.array;
+  const runs = REGIONAL_SIDES.map((side, bit) => ({ count: closing[side].count, bit }));
   const from = closing.east.first;
   let drawn = 15;
   return (open: number): void => {
     if (open === drawn) return;
     drawn = open;
     let end = from;
-    runs.forEach((run, side) => {
-      if (!(open & (1 << side))) return;
-      list.set(run, end);
-      end += run.length;
-    });
+    let next = 0;
+    // Rotate visible runs into canonical order. The unused suffix holds the closed
+    // sides, so reopening never needs a second copy of the original indices.
+    for (let bit = 0; bit < runs.length; bit++) {
+      if (!(open & (1 << bit))) continue;
+      const at = runs.findIndex((run) => run.bit === bit);
+      const run = runs[at]!;
+      if (at !== next) {
+        let start = end;
+        for (let i = next; i < at; i++) start += runs[i]!.count;
+        list.subarray(end, start).reverse();
+        list.subarray(start, start + run.count).reverse();
+        list.subarray(end, start + run.count).reverse();
+        runs.splice(next, 0, ...runs.splice(at, 1));
+      }
+      next++;
+      end += run.count;
+    }
     if (end > from) index.addUpdateRange(from, end - from);
     index.needsUpdate = true;
     ground.setDrawRange(0, end);
@@ -73,31 +84,6 @@ export interface RegionalTileData {
   /** Bytes of the vertex and index buffers, and of the grids kept for queries. */
   readonly bytes: number;
 }
-
-/**
- * GLTFLoader wraps a view that holds several component types once for each type, and three uploads
- * every wrapper whole. Each attribute gets its own array instead, on a stride of whole words.
- */
-export const separateAttributes = (geometry: THREE.BufferGeometry): void => {
-  for (const [name, attribute] of Object.entries(geometry.attributes)) {
-    if (!(attribute instanceof THREE.InterleavedBufferAttribute)) continue;
-    const { data, itemSize, offset, normalized, count } = attribute;
-    const size = data.array.BYTES_PER_ELEMENT;
-    const stride = (Math.ceil((itemSize * size) / 4) * 4) / size;
-    const Packed = data.array.constructor as new (length: number) => typeof data.array;
-    const own = new Packed(count * stride);
-    for (let at = 0; at < count; at += 1) {
-      for (let c = 0; c < itemSize; c += 1) {
-        own[at * stride + c] = data.array[at * data.stride + offset + c]!;
-      }
-    }
-    const buffer = new THREE.InterleavedBuffer(own, stride);
-    geometry.setAttribute(
-      name,
-      new THREE.InterleavedBufferAttribute(buffer, itemSize, 0, normalized),
-    );
-  }
-};
 
 const geometryBytes = (geometry: THREE.BufferGeometry): number => {
   const arrays = new Set<ArrayBufferView>();
@@ -143,24 +129,11 @@ const checkWaterBodies = (mesh: THREE.Mesh, bodies: number, tile: string): void 
 
 export const createRegionalTileReader = (source: RegionalSource, waterBodies: number) => {
   const materials = new Map<string, THREE.Material>();
-  const bridge = threeAdapter().loader;
-  const loader = bridge.createGltfLoader();
-  bridge.attachMeshopt(loader);
-
-  const parse = async (bytes: Uint8Array<ArrayBuffer>): Promise<THREE.Mesh[]> => {
-    const gltf = await loader.parseAsync!(bytes.slice().buffer, '');
-    gltf.scene.updateMatrixWorld(true);
-    const meshes: THREE.Mesh[] = [];
-    gltf.scene.traverse((object) => {
-      const mesh = object as THREE.Mesh;
-      if (mesh.isMesh) meshes.push(mesh);
-    });
-    return meshes;
-  };
+  const loader = regionalGeometry(source.index.header.arrays);
 
   const read = async (tile: RegionalTileRecord, signal: AbortSignal): Promise<RegionalTileData> => {
     const sections = await source.sections(tile, regionalTileSections(tile), signal);
-    const meshes = await parse(sections.get('mesh')!);
+    const { meshes } = await loader.read(sections.get('mesh')!, signal);
     signal.throwIfAborted();
     const root = new THREE.Group();
     root.name = `tile_${tile.level}_${tile.x}_${tile.z}`;
@@ -172,7 +145,6 @@ export const createRegionalTileReader = (source: RegionalSource, waterBodies: nu
       // The loader hands out per-file copies of a material; every tile draws with the first one.
       if (!materials.has(material.name)) materials.set(material.name, material);
       part.material = materials.get(material.name)!;
-      separateAttributes(part.geometry);
       checkWaterBodies(part, waterBodies, root.name);
       bytes += geometryBytes(part.geometry);
       root.add(part);
@@ -197,5 +169,5 @@ export const createRegionalTileReader = (source: RegionalSource, waterBodies: nu
     };
   };
 
-  return { read, materials };
+  return { read, materials, dispose: loader.dispose };
 };

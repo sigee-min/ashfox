@@ -1,6 +1,7 @@
 /**
  * Per-material 3-variant POM depth-writing material clones and depth-only shader builder.
  */
+import { regionalNormal } from '../regionalNormal';
 import * as THREE from 'three';
 import { DEPTH_SURFACE_TUNING } from '../../../spec/depthSurface';
 
@@ -205,16 +206,17 @@ export function buildDepthOnlyPomMaterial(pair: PomDepthPair): THREE.ShaderMater
       uRevDepth: { value: 0 },
     },
     vertexShader: `
+${regionalNormal}
 uniform float uUvScale;
-in vec2 uv1;
+in uint ashfoxLayer;
 out vec3 vWPos; out vec3 vWN; out vec2 vUv; out float vLayer; out vec3 vTView; out float vViewZ; flat out vec2 vProjZ;
 void main() {
   vec4 wp = modelMatrix * vec4(position, 1.0);
   vWPos = wp.xyz;
-  vec3 wn = normalize(mat3(modelMatrix) * normal);
+  vec3 wn = normalize(mat3(modelMatrix) * ashfoxNormal(normal));
   vWN = wn;
   vUv = uv * uUvScale;
-  vLayer = uv1.y * 255.0;
+  vLayer = float(ashfoxLayer);
   vec3 an = abs(wn);
   vec3 T; vec3 B;
   if (an.y >= an.x && an.y >= an.z) { T = vec3(1.0, 0.0, 0.0); B = vec3(0.0, 0.0, 1.0); }
