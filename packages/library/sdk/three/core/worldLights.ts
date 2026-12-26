@@ -473,6 +473,10 @@ export function createWorldLighting(
   const droppedShadow: PointSlot[] = [];
   const ineligibleShadow: PointSlot[] = [];
   const eligibleShadow: PointSlot[] = [];
+  const resetQueues = () => {
+    droppedNonShadow.length = droppedShadow.length = 0;
+    ineligibleShadow.length = eligibleShadow.length = 0;
+  };
   const nonShadowIdle: IdleCursor = { empty: 0, dropped: 0 };
   const shadowIdle: IdleCursor = { empty: 0, dropped: 0 };
   const location = new THREE.Vector3();
@@ -504,8 +508,7 @@ export function createWorldLighting(
     slots = buildSlots(group, count, shadows, pointShadows);
     selection = createLightSelectionScratch(count);
     slotMap = createLightKeyTable<PointSlot>(count);
-    droppedNonShadow.length = droppedShadow.length = 0;
-    ineligibleShadow.length = eligibleShadow.length = 0;
+    resetQueues();
     initial = true;
   };
   const rooms = createRoomLight(() => slots);
@@ -562,11 +565,7 @@ export function createWorldLighting(
       root.worldToLocal(ahead).sub(location);
       const nearby = rankNearbyLights(index, location, ahead, count, outdoor, selection);
       if (!nearby) return clearSlots();
-      // Pre-classify pool slots once per frame so assignment passes avoid nested scans.
-      droppedNonShadow.length = 0;
-      droppedShadow.length = 0;
-      ineligibleShadow.length = 0;
-      eligibleShadow.length = 0;
+      resetQueues();
       let nonShadowEmpty = count;
       let shadowEmpty = shadows;
       for (let i = 0; i < slots.length; i += 1) {
