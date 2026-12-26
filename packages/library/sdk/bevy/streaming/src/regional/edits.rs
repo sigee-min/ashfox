@@ -99,30 +99,36 @@ impl AshfoxRegionalState {
             let ranges = overlay
                 .stage(ticket, &columns, records, completed)
                 .map_err(|e| e.to_string())?;
-            let names = wanted_sections(draw);
-            let mut tiles = HashMap::new();
+            let names = &wanted_sections(draw);
+            let header = &index.header;
             let mut dirty = Vec::new();
             #[cfg(feature = "render")]
             let mut same_models = HashSet::new();
-            for range in ranges {
-                let before = overlay.tile(&range.key).unwrap();
-                let key = before.key();
-                let (record, bytes) = overlay.staged(key).unwrap();
-                if before == record {
-                    continue;
-                }
-                dirty.push(key);
-                #[cfg(feature = "render")]
-                if ["placements", "decoration"].iter().all(|&name| {
-                    range.before.get(name).map(|s| &s.sha256)
-                        == range.after.get(name).map(|s| &s.sha256)
-                }) {
-                    same_models.insert(key);
-                }
-                let sections = RegionalSections::committed(record, bytes, &names);
-                let tile = decode(&index.header, record, sections, draw)?;
-                tiles.insert(key, tile);
-            }
+            let tiles = AsyncComputeTaskPool::get()
+                .scope(|scope| {
+                    for range in ranges {
+                        let before = overlay.tile(&range.key).unwrap();
+                        let key = before.key();
+                        let (record, bytes) = overlay.staged(key).unwrap();
+                        if before == record {
+                            continue;
+                        }
+                        dirty.push(key);
+                        #[cfg(feature = "render")]
+                        if ["placements", "decoration"].iter().all(|&name| {
+                            range.before.get(name).map(|s| &s.sha256)
+                                == range.after.get(name).map(|s| &s.sha256)
+                        }) {
+                            same_models.insert(key);
+                        }
+                        scope.spawn(async move {
+                            let sections = RegionalSections::committed(record, bytes, names);
+                            decode(header, record, sections, draw).map(|tile| (key, tile))
+                        });
+                    }
+                })
+                .into_iter()
+                .collect::<Result<HashMap<_, _>, _>>()?;
             Ok(Pending {
                 overlay,
                 dirty,
