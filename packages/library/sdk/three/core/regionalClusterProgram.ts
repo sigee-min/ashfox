@@ -162,10 +162,7 @@ export const bindCluster = (mesh: THREE.Mesh, tables: ClusterTables, page?: Prop
     });
   bindGbufferProgram(material, (proxy) => {
     vertex(proxy, tables);
-    proxy.vertexShader = proxy.vertexShader.replace(
-      'prevLocalPos = instanceMatrix',
-      'prevLocalPos = propMatrix(propRow.w)',
-    );
+    proxy.defines.ASHFOX_CLUSTER = 1;
     if (page) {
       proxy.vertexShader =
         'flat out vec4 propPbr; flat out float propRough;\n' +

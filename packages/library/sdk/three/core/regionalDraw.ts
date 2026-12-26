@@ -16,6 +16,7 @@ import {
   type RegionalMaterialExtras,
   type RegionalPlacement,
 } from '../../spec/regionalIndex';
+import { RegionalPoses, regionalPoses } from './post/motion';
 import { ClusterDraw, type ClusterSource, type RegionalArchetypePart } from './regionalClusters';
 import { threeAdapter, type ThreeGltf } from './adapter';
 import { getArrayCutout, patchArrayCutout, type ArraySurface } from './arraySurface';
@@ -883,7 +884,10 @@ class RegionalDraw {
         const { driver, local } = part.joint;
         if (live) this.instance.multiplyMatrices(spot, driver.matrixWorld).multiply(local);
         else this.instance.multiplyMatrices(spot, part.matrix);
-        set.meshes[i]!.setMatrixAt(set.far[i] ? near : slot, this.instance);
+        const mesh = set.meshes[i]!;
+        const index = set.far[i] ? near : slot;
+        regionalPoses.get(mesh)!.update(index, live);
+        mesh.setMatrixAt(index, this.instance);
       }
       if (reached) near++;
     }
@@ -1008,6 +1012,8 @@ class RegionalDraw {
     part: THREE.Matrix4,
     list: readonly THREE.Matrix4[],
   ): void {
+    const poses = regionalPoses.get(mesh);
+    if (poses) poses.valid = false;
     list.forEach((spot, slot) => {
       mesh.setMatrixAt(slot, this.instance.multiplyMatrices(spot, part));
     });
@@ -1021,6 +1027,7 @@ class RegionalDraw {
     set.releaseWindows?.();
     this.deps.atmosphere()?.releaseRoot(set.holder);
     for (const mesh of [...set.meshes, ...set.far]) {
+      if (mesh) regionalPoses.get(mesh)?.dispose();
       mesh?.removeFromParent();
       mesh?.dispose();
     }
@@ -1061,7 +1068,6 @@ class RegionalDraw {
       const mesh = new THREE.InstancedMesh(geometry, material, set.capacity);
       mesh.count = 0;
       mesh.visible = false;
-      mesh.userData.ashfoxStillInstances = true;
       set.holder.add(mesh);
       return mesh;
     };
@@ -1078,6 +1084,10 @@ class RegionalDraw {
     bindWorldRootPom(set.holder, deps.root, deps.pomOptions(), far);
     set.meshes.forEach((mesh, at) => {
       const part = model.parts[at]!;
+      if (part.joint)
+        regionalPoses.set(mesh, new RegionalPoses(mesh.instanceMatrix.array as Float32Array));
+      else mesh.userData.ashfoxStillInstances = true;
+      if (set.far[at]) set.far[at]!.userData.ashfoxStillInstances = true;
       // Warm the instance-colour variant even before a closed window occupies a slot.
       if (part.backing)
         mesh.instanceColor = new THREE.InstancedBufferAttribute(

@@ -96,16 +96,15 @@ const readMotionEpoch = (obj: THREE.Object3D): number => {
   return maxEpoch;
 };
 
-/**
- * Meshes whose pose the motion pass tracks. Instances that keep their places stay with the static
- * pass, which alone reads an array material and so lights only the layers that glow.
- */
+/** Regional instances use the array-aware G-buffer, including their moving joints. */
 export const isDynamicMotionMesh = (obj: THREE.Object3D): boolean =>
   obj instanceof THREE.SkinnedMesh ||
-  (obj instanceof THREE.InstancedMesh && !obj.userData.ashfoxStillInstances);
+  (obj instanceof THREE.InstancedMesh &&
+    !obj.userData.ashfoxStillInstances &&
+    !regionalPoses.has(obj));
 
-const makeRowTexture = (data: Float32Array, rows: number): THREE.DataTexture => {
-  const tex = new THREE.DataTexture(data, 4, rows, THREE.RGBAFormat, THREE.FloatType);
+const makeRowTexture = (data: Float32Array, rows: number, columns = 1): THREE.DataTexture => {
+  const tex = new THREE.DataTexture(data, columns * 4, rows, THREE.RGBAFormat, THREE.FloatType);
   tex.minFilter = THREE.NearestFilter;
   tex.magFilter = THREE.NearestFilter;
   tex.wrapS = THREE.ClampToEdgeWrapping;
@@ -114,6 +113,49 @@ const makeRowTexture = (data: Float32Array, rows: number): THREE.DataTexture => 
   tex.needsUpdate = true;
   return tex;
 };
+
+/** The moving prefix of a cluster pose table or the matrices of a joint mesh.
+ * Snapshot only rendered frames. Several animation ticks may precede a single draw. */
+export const regionalPoses = new WeakMap<THREE.Object3D, RegionalPoses>();
+
+export class RegionalPoses {
+  readonly live: Uint8Array;
+  previous?: THREE.DataTexture;
+  valid = false;
+  drawn = false;
+
+  constructor(private readonly current: Float32Array) {
+    this.live = new Uint8Array(current.length / 16);
+  }
+
+  update(slot: number, live: boolean): void {
+    if (this.live[slot] === Number(live)) return;
+    this.live[slot] = Number(live);
+    // An affine matrix always ends in one. Zero marks a change of animation level.
+    if (this.previous) {
+      this.previous.image.data![slot * 16 + 15] = 0;
+      this.previous.needsUpdate = true;
+    }
+  }
+
+  commit(): void {
+    if (!this.drawn) return;
+    this.drawn = false;
+    if (!this.previous) {
+      const columns = Math.ceil(this.live.length / 2048);
+      const rows = Math.ceil(this.live.length / columns);
+      const data = new Float32Array(rows * columns * 16);
+      this.previous = makeRowTexture(data, rows, columns);
+    }
+    this.previous.image.data!.set(this.current);
+    this.previous.needsUpdate = true;
+    this.valid = true;
+  }
+
+  dispose(): void {
+    this.previous?.dispose();
+  }
+}
 
 const disposeRecordTextures = (rec: MotionRecord): void => {
   rec.prevInstTex?.dispose();
@@ -735,14 +777,14 @@ export class PostMotionPass {
     const skelChanged = mesh instanceof THREE.SkinnedMesh && rec.lastSkeleton !== mesh.skeleton;
     const countChanged =
       mesh instanceof THREE.InstancedMesh && rec.lastInstanceCount !== mesh.count;
-    const epochChanged = rec.lastEpoch !== epoch;
+    const epochChanged = rec.lastEpoch !== epoch || regionalPoses.get(mesh)?.valid === false;
     if (geomChanged || matChanged || skelChanged || countChanged || epochChanged) {
       rec.id = this.allocateId(mesh instanceof THREE.InstancedMesh ? Math.max(1, mesh.count) : 1);
     }
     const hardInvalid =
       resetMotion || !rec.hasPose || geomChanged || skelChanged || countChanged || epochChanged;
     let poseValid = !hardInvalid;
-    if (mesh instanceof THREE.InstancedMesh) {
+    if (mesh instanceof THREE.InstancedMesh && isDynamicMotionMesh(mesh)) {
       poseValid = syncInstancedBuffers(rec, mesh, hardInvalid) && poseValid;
     }
     if (mesh instanceof THREE.SkinnedMesh) {
@@ -1067,6 +1109,7 @@ export class PostMotionPass {
     for (let i = 0; i < this.frameMeshes.length; i += 1) {
       const mesh = this.frameMeshes[i]!;
       const rec = this.frameRecs[i]!;
+      regionalPoses.get(mesh)?.commit();
       rec.prevModelMatrix.copy(mesh.matrixWorld);
       rec.lastEpoch = readMotionEpoch(mesh);
       rec.lastGeometry = mesh.geometry;

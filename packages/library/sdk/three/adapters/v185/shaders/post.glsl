@@ -489,6 +489,20 @@ void main() {
 
 // @section gbufferVert
 uniform mat4 uPrevModelMatrix;
+#ifdef ASHFOX_JOINTS
+uniform highp sampler2D uPrevJoints;
+uniform bool uUsePrevJoints;
+mat4 previousJoint(int slot, mat4 current) {
+  if (!uUsePrevJoints || slot < 0) return current;
+  int columns = textureSize(uPrevJoints, 0).x / 4;
+  ivec2 start = ivec2(4 * (slot % columns), slot / columns);
+  vec4 origin = texelFetch(uPrevJoints, start + ivec2(3, 0), 0);
+  if (origin.w == 0.0) return current;
+  return mat4(texelFetch(uPrevJoints, start, 0),
+              texelFetch(uPrevJoints, start + ivec2(1, 0), 0),
+              texelFetch(uPrevJoints, start + ivec2(2, 0), 0), origin);
+}
+#endif
 uniform mat4 uCurrUnjitteredViewProj;
 uniform mat4 uPrevViewProj;
 uniform float uWindTime;
@@ -568,7 +582,16 @@ void main() {
   #ifdef USE_INSTANCING
     baseLocalPos = instanceMatrix * baseLocalPos;
     localPos = instanceMatrix * localPos;
-    prevLocalPos = instanceMatrix * prevLocalPos;
+    #ifdef ASHFOX_JOINTS
+      #ifdef ASHFOX_CLUSTER
+        int jointSlot = propRow.w;
+      #else
+        int jointSlot = gl_InstanceID;
+      #endif
+      prevLocalPos = previousJoint(jointSlot, instanceMatrix) * prevLocalPos;
+    #else
+      prevLocalPos = instanceMatrix * prevLocalPos;
+    #endif
     localNorm = mat3(instanceMatrix) * localNorm;
   #endif
   vec4 worldPos = modelMatrix * baseLocalPos;
