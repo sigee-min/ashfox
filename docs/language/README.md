@@ -760,7 +760,7 @@ A street or track through a zone. Paths with rank central are allowed only in me
 
 ### `place`
 
-Buildings on the lots of a zone. A zone that places structures states walk_width and walk_surface.
+Buildings on the lots of a zone. A zone that places structures states walk_width and walk_surface. side is a side of a path: it needs front = a path.
 
 | Field | Type and constraints | Optional | Default | Meaning |
 | --- | --- | --- | --- | --- |
@@ -768,11 +768,12 @@ Buildings on the lots of a zone. A zone that places structures states walk_width
 | `use` | `{"kind":"ref","target":"export"}` | false | — | Structure to place, or [a, b, ...] with at least two that alternate in that order. |
 | `count` | `{"kind":"number","integer":true,"unit":"plain","min":1,"max":10000}` | false | — | Exact whole number of structures to place, from 1 to 10000. |
 | `front` | `{"kind":"ref","target":"local"}` | true | — | Optional local path or plaza that lots should face. |
+| `side` | `{"kind":"enum","values":["water","land"]}` | true | — | Which side of the path named in front the lots stand on: the one nearer water, or the other. |
 | `support` | `{"kind":"enum","values":["land","shore","water"]}` | true | `"land"` | land stands on dry ground; shore stands across the bank, entry and approach dry and the rest over water; water stands on the water surface. |
 
 ### `plaza`
 
-An open paved square in a zone. Set at and frame together so the plaza origin has an explicit coordinate space.
+An open paved square in a zone. Set at and frame together so the plaza origin has an explicit coordinate space. A zone with plazas states civic.
 
 | Field | Type and constraints | Optional | Default | Meaning |
 | --- | --- | --- | --- | --- |
@@ -1431,13 +1432,14 @@ Fixture model and its light
 
 ### `zone`
 
-A district of a terrain. Set at and frame together so the zone origin has an explicit coordinate space.
+A district of a terrain. Set at and frame together so the zone origin has an explicit coordinate space. civic names a plaza of the zone itself.
 
 | Field | Type and constraints | Optional | Default | Meaning |
 | --- | --- | --- | --- | --- |
 | `on` | `{"kind":"ref","target":"local"}` | false | — | Local terrain block that hosts this zone. |
 | `scale` | `{"kind":"enum","values":["small","medium","large"]}` | false | — | Zone size class; central needs medium+. |
 | `density` | `{"kind":"ref","target":"export"}` | false | — | Pack curve of the share of street frontage that is built on, by distance along the streets. |
+| `civic` | `{"kind":"ref","target":"local"}` | true | — | Plaza of the zone that the density curve is measured from, by distance along the streets; required with a plaza block in the zone. |
 | `loops` | `{"kind":"number","unit":"plain","min":0,"max":1}` | true | — | Share of street ends that join another street, 0 for none; required with a path block in the zone. |
 | `walk_width` | `{"kind":"number","integer":true,"unit":"plain","min":1,"max":16}` | true | — | Width in whole blocks of the walk to each door; required with a place block in the zone. |
 | `walk_surface` | `{"kind":"ref","target":"export"}` | true | — | Pack surface of the walk to each door; required with a place block in the zone. |

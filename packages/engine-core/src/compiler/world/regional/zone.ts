@@ -240,6 +240,7 @@ export const planZone = (
       scale: zone.scale,
       cover: contentOf(packs, zone.density, 'curve', zone.span),
       loops: zone.loops ?? 0,
+      civic: zone.civic,
     },
     grid: keepOff(ground, earlier),
     paths,

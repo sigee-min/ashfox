@@ -231,7 +231,7 @@ const run = async (): Promise<void> => {
     ['place x { in = core; use = [k.unit, k.hall]; count = 99; }', 'search_exhausted'],
     [
       `plaza c { in = q; size = (5b, 5b); links = [d]; style = k.yard; }
-       zone q { on = ground; scale = small; density = k.outer; size = (40b, 40b); }
+       zone q { on = ground; scale = small; density = k.outer; size = (40b, 40b); civic = c; }
        plaza d { in = q; size = (5b, 5b); style = k.yard; }`,
       'invalid_input',
     ],

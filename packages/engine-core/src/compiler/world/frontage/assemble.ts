@@ -245,8 +245,8 @@ export const assemble = (
   flood(grid, cells, [root]);
   const err = check(grid, cells, net, streets);
   if (err) return { ok: false, error: err };
-  const declared = new Set(net.plazas.map((pl) => pl.id));
-  const seeds = [...cells.values()].filter((c) => c.routeIds.some((id) => declared.has(id)));
+  const civic = net.plazas[0]?.id;
+  const seeds = [...cells.values()].filter((c) => c.routeIds.some((id) => id === civic));
   if (seeds.length > 0) flood(grid, cells, seeds);
   const publicMap = new Map<number, PublicCell>();
   for (const [i, c] of cells) {

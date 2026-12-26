@@ -188,7 +188,7 @@ const TOWN = `place homes { in = core; use = [k.unit, k.hall]; count = 5; front 
   populate piers { in = core; use = k.pier; count = 2; support = shore; }
   populate trees { in = core; use = k.tree; count = 9; }
   zone w { on = ground; scale = small; density = k.outer; size = (56b, 56b); at = (-55b, 40b);
-    frame = terrain; loops = 0; }
+    frame = terrain; loops = 0; civic = a; }
   plaza a { in = w; size = (5b, 5b); at = (-18b,-8b); frame = zone; links = [b]; style = k.yard; }
   path trail { in = w; rank = access; street = k.lane; surface = k.paving; from = a; to = b; }
   plaza b { in = w; size = (5b, 5b); at = (18b, 8b); frame = zone; tolerance = 12b; style = k.yard; }

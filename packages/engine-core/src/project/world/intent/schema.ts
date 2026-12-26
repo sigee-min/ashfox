@@ -118,6 +118,10 @@ const WORLD_FIELD_TABLE = deepFreeze({
       'Pack curve of the share of street frontage that is built on, by distance along the streets.',
       true,
     ),
+    civic: localRef(
+      ['plaza'],
+      'Plaza of the zone that the density curve is measured from, by distance along the streets; required with a plaza block in the zone.',
+    ),
     loops: field(
       { valueKind: 'number', units: PLAIN, min: 0, max: 1 },
       'Share of street ends that join another street, 0 for none; required with a path block in the zone.',
@@ -193,6 +197,10 @@ const WORLD_FIELD_TABLE = deepFreeze({
       'Exact whole number of structures to place, from 1 to 10000.',
     ),
     front: localRef(['path', 'plaza'], 'Optional local path or plaza that lots should face.'),
+    side: enumField(
+      ['water', 'land'],
+      'Which side of the path named in front the lots stand on: the one nearer water, or the other.',
+    ),
     support: supportField(
       'land stands on dry ground; shore stands across the bank, entry and approach dry and the rest over water; water stands on the water surface.',
     ),
@@ -392,7 +400,7 @@ const centralNeedsLargeZone: WorldBlockRule = {
 };
 
 const zoneStates = (
-  kind: 'place' | 'path',
+  kind: 'place' | 'path' | 'plaza',
   keys: readonly string[],
   help: string,
 ): WorldBlockRule => ({
@@ -408,6 +416,30 @@ const zoneStates = (
     }
   },
 });
+
+const civicStandsInItsZone: WorldBlockRule = {
+  kind: 'zone',
+  help: 'civic names a plaza of the zone itself.',
+  check: ({ name, fields, resolved, bySymbol, fail }) => {
+    if (typeof resolved.civic !== 'string') return;
+    if (bySymbol.get(resolved.civic)?.in === resolved.symbol) return;
+    const msg = `Zone "${name}" names a civic plaza that stands in another zone.`;
+    fail('world.foreign-civic', msg, fields.civic!.span, 'Name a plaza of this zone.');
+  },
+};
+
+const sideNamesAPath: WorldBlockRule = {
+  kind: 'place',
+  help: 'side is a side of a path: it needs front = a path.',
+  check: ({ name, fields, resolved, bySymbol, fail }) => {
+    if (resolved.side === undefined) return;
+    const front = typeof resolved.front === 'string' ? bySymbol.get(resolved.front) : undefined;
+    // Only a path states a street class.
+    if (front?.street !== undefined) return;
+    const msg = `Place "${name}" sets side, but its front is no path.`;
+    fail('world.side-without-path', msg, fields.side!.span, 'Add front = <path>; or remove side.');
+  },
+};
 
 const flyerHasNoSupport: WorldBlockRule = {
   kind: 'populate',
@@ -497,6 +529,9 @@ export const WORLD_BLOCK_RULES: readonly WorldBlockRule[] = deepFreeze([
     'A zone that places structures states walk_width and walk_surface.',
   ),
   zoneStates('path', ['loops'], 'A zone with paths states loops.'),
+  zoneStates('plaza', ['civic'], 'A zone with plazas states civic.'),
+  civicStandsInItsZone,
+  sideNamesAPath,
   populateTargets,
   flyerHasNoSupport,
   previewLooksSomewhere,

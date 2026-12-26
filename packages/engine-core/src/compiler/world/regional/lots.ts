@@ -147,6 +147,7 @@ const requestsOf = (state: BlockState): LotRequest[] =>
     return {
       sourceId: requestId(state.block, place, footprint),
       front: state.block.front,
+      side: state.block.side,
       support: state.block.support,
       count: 1,
       footprint,

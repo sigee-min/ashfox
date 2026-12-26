@@ -23,7 +23,7 @@ world hamlet {
   projection_scale = 1273;
 
   terrain ground { preset = land.open_plain; size = (128m, 128m); }
-  zone core { on = ground; scale = small; density = paths.village; loops = 0; walk_width = 2; walk_surface = paths.country_lane; }
+  zone core { on = ground; scale = small; density = paths.village; loops = 0; civic = green; walk_width = 2; walk_surface = paths.country_lane; }
   path spine { in = core; rank = local; street = paths.lane; surface = paths.country_lane; }
   plaza green { in = core; size = (9b, 9b); style = paths.clearing; links = [spine]; }
   populate lamps { along = spine; use = plants.lantern; spacing = 12b; }
@@ -75,7 +75,9 @@ A part of the terrain that is built on.
 - `on`: the terrain.
 - `scale`: `small`, `medium` or `large`.
 - `density`: a `curve` from a pack: how much of the frontage along the streets is built on, by distance
-  from the centre.
+  along the streets from the civic plaza.
+- `civic`: the plaza of the zone that the distance is measured from. A zone with a `plaza` block needs
+  it; a zone without one measures from the middle of its main street.
 - `loops`: the share of dead ends that join another street, from 0 to 1.
 - `walk_width`, `walk_surface`: the walk to each door. A zone with a `place` block needs both.
 - `size`, `at`, `frame`: leave them out to cover the whole terrain.
@@ -113,6 +115,8 @@ Structures.
 - `front`: the path or plaza the doors face. These structures take their places on the path as you
   wrote it, from one end to the other, before the planner lengthens it. Only when that is full do
   they stand on an added stretch, and the build warns you how many do.
+- `side`: `water` or `land`, with `front` = a path: which side of the path they stand on. The water
+  side is the one nearer water; where neither is nearer, both count as the land side.
 - `support`: `land`, `shore` or `water`. A `shore` structure stands partly over water.
 
 Every outside door gets a walk to the street; a structure without one is only placed.
@@ -333,7 +337,7 @@ world landing {
   projection_scale = 1273;
 
   terrain ground { preset = boats.coast; size = (256m, 256m); }
-  zone town { on = ground; scale = medium; density = boats.built; loops = 0; size = (80b, 48b); at = (4b, 14b); frame = terrain; }
+  zone town { on = ground; scale = medium; density = boats.built; loops = 0; civic = west; size = (80b, 48b); at = (4b, 14b); frame = terrain; }
   plaza west { in = town; size = (7b, 7b); at = (-18b, 22b); frame = terrain; tolerance = 8b; style = boats.landing; }
   plaza east { in = town; size = (7b, 7b); at = (26b, 22b); frame = terrain; tolerance = 8b; style = boats.landing; }
   path quay { in = town; rank = central; from = west; to = east; street = boats.quayside; surface = paths.stone_quay; }

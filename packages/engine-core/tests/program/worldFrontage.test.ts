@@ -367,6 +367,21 @@ const front = of('small', {
 /** Houses north of a lane by the water, looking south over it. */
 const facing = (r: Ok) =>
   houses(r).filter((l) => l.entryNormal.dz === 1 && l.footprintBounds.maxZ > -2).length;
+/** Houses that name the lane and one of its sides, and which way they then look out of it. */
+const sided = (side: 'water' | 'land') => ({
+  ...front,
+  paths: [{ ...lane[0]!, street: cls(3, { shoreLimit: 1, shoreWish: 8 }) }],
+  placements: lots(3, 's', 3, 3).map((ask) => ({ ...ask, side })),
+});
+const looking = (dz: number) => (r: Ok) => houses(r).every((l) => l.entryNormal.dz === dz);
+/** The civic square alone is where the network distance starts. */
+const westward = of('medium', ends);
+const civicWest = { ...westward, zone: { ...westward.zone, civic: 'pW' } };
+const civic = (r: Ok) => {
+  const of = (id: string) => r.publicCells.filter((c) => c.routeIds.includes(id));
+  const away = of('pE').every((c) => c.networkDistance > 0);
+  return away && of('pW').every((c) => c.networkDistance === 0);
+};
 /** A strip as wide as a square in the west, open land in the east. */
 const spit = g((x, z) => [x > 3 || Math.abs(z) <= 3 ? 1 : 0, 0]);
 const hosting = of('small', {
@@ -392,6 +407,9 @@ const asked = of('medium', {
 const slant = g((x, z) => (Math.abs(x + z) <= 1 ? [0, 0, 1] : [1, 0]));
 type Case = [string, F.UsableGrid, In, RegExp | ((r: Ok, input: In) => boolean)];
 const cases: Case[] = [
+  ['the water side of a named street', quay, sided('water'), looking(-1)],
+  ['the land side of a named street', quay, sided('land'), looking(1)],
+  ['distance from the civic square', g0, civicWest, civic],
   ['access lane', g0, of('small', { paths: lane }), widthIs(2)],
   ['local street', g0, of('small', { paths: [path('s', 'local')] }), widthIs(3)],
   ['large central', g0, of('large', town), widthIs(5)],

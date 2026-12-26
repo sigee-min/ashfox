@@ -30,6 +30,7 @@ import {
   stableId,
   turnedPart,
 } from './grid';
+import { shoreDistance } from './router';
 import type { HeldWalks } from '../access';
 import type { Assembly } from './assemble';
 import { walkDoors, type PlacedDoor, type Walked, type WalkSite, type WalkMemo } from './doors';
@@ -646,6 +647,41 @@ const writtenBy = ({ authored, plazas }: Network): ((slot: Slot) => boolean) => 
 };
 
 /**
+ * Whether a slot is on the side of its street asked for. The water side is the one whose ground
+ * beyond the way is nearer water than the ground beyond the other; where neither is, both sides are
+ * the land side. A slot off the end of a street looks along it and is on neither.
+ */
+const onBank =
+  (grid: UsableGrid, shore: Int32Array, publicMap: LotCtx['publicMap'], side: 'water' | 'land') =>
+  ({ anchor, dir, street }: Slot): boolean => {
+    const at = (k: number) => {
+      const x = Math.min(grid.minX + grid.sizeX - 1, Math.max(grid.minX, anchor.x + dir.dx * k));
+      const z = Math.min(grid.minZ + grid.sizeZ - 1, Math.max(grid.minZ, anchor.z + dir.dz * k));
+      return gridIndex(grid, x, z);
+    };
+    // Straight back over the whole way and its sides, the other side's ground begins.
+    const other = at(-(street!.width + 2 * sideOf(street!)));
+    if (publicMap.has(other)) return false;
+    return (side === 'water') === shore[at(1)]! < shore[other]!;
+  };
+
+/**
+ * The slots a request may take: afloat, those on the water; else those of the street or square it
+ * names, on the bank it names, or all.
+ */
+const slotsAsked = ({ g, publicMap }: LotCtx, { rootCell }: Assembly, slots: readonly Slot[]) => {
+  let sea: Slot[] | undefined; // the water slots, one list for every water request
+  let shore: Int32Array | undefined;
+  return ({ support, front, side }: LotRequest): readonly Slot[] => {
+    if (support === 'water') return (sea ??= waterSlots(g, rootCell, BANK_REACH));
+    if (front === undefined) return slots;
+    const named = slots.filter((s) => s.owner === front);
+    if (!side) return named;
+    return named.filter(onBank(g, (shore ??= shoreDistance(g)), publicMap, side));
+  };
+};
+
+/**
  * Outwards from the root: on land one house beside the last, gaps kept by the curve; a shore or
  * water lot with a free cell between houses. Rows stand beside straight frontage, and across a
  * bend only when that is not enough. `stood` are lots of the request that stand already.
@@ -794,11 +830,7 @@ export const solveLots = (
   const ctx: LotCtx = { g: input.grid, occ, maxCutFill, walks, publicMap, failed, doorLog };
   const classes = new Map(net.streets.map((s) => [s.pathId, s.street]));
   const slots = slotsOf(built.publicCells, net, (owner) => classes.get(owner));
-  let sea: Slot[] | undefined; // the water slots, one list for every water request
-  const slotsFor = ({ support, front }: LotRequest): Slot[] => {
-    if (support === 'water') return (sea ??= waterSlots(ctx.g, built.rootCell, BANK_REACH));
-    return front === undefined ? slots : slots.filter((s) => s.owner === front);
-  };
+  const slotsFor = slotsAsked(ctx, built, slots);
   const onWritten = writtenBy(net);
   const first = new Map<string, readonly SolvedLot[]>();
   for (const req of requests) {

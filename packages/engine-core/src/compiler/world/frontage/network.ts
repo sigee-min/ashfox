@@ -730,12 +730,15 @@ export const solveNetwork = (
     seatSquare(zone, site, placed),
   );
   if (!plazaRes.ok) return plazaRes;
+  // The civic plaza leads: the network is rooted in it, and the density distance starts there.
+  const lead = (plaza: PlacedPlaza) => Number(plaza.id === input.zone.civic);
+  const placed = plazaRes.placed.slice().sort((a, b) => lead(b) - lead(a));
   const ws = createRouterWorkspace(input.grid, cutFill, spacing, 1);
   const ctx: Ctx = {
     input,
     demand,
     comp,
-    placed: plazaRes.placed,
+    placed,
     paths,
     ws,
     ground: { ws, comp },
@@ -793,7 +796,7 @@ export const solveNetwork = (
     };
   };
   const network = (): Network => ({
-    plazas: plazaRes.placed,
+    plazas: placed,
     streets: ctx.streets.slice(),
     mainId: main?.id ?? null,
     authored: ctx.streets.slice(0, declared),

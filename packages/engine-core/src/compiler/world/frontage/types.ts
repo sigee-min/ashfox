@@ -51,6 +51,8 @@ export interface ZoneSpec {
   readonly cover: CoverCurve;
   /** Share of dead ends that join another street. */
   readonly loops: number;
+  /** The plaza network distance, which the density curve reads, starts at; else the first by ID. */
+  readonly civic?: string;
 }
 /** What the solver reads of a street class, in whole blocks (source: #3715). */
 export interface StreetClass {
@@ -150,6 +152,8 @@ export interface Waterline {
 export interface LotRequest {
   readonly sourceId: string;
   readonly front?: string;
+  /** The side of the street `front` names: nearer water, or the other. */
+  readonly side?: 'water' | 'land';
   readonly count: number;
   readonly footprint: FootprintEnvelope;
   readonly support?: LotSupport; // where the footprint stands; land when omitted (#3715)
