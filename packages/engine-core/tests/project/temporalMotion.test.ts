@@ -6,6 +6,8 @@ import { registerTest } from '../support/pending';
 const BROWSER_MOTION = `
 import * as THREE from 'three';
 import { AshfoxPostGraph } from '../../../library/sdk/three/adapters/v185';
+import { createRegionalDraw } from '../../../library/sdk/three/core/regionalDraw';
+import { setArraySurface } from '../../../library/sdk/three/core/arraySurface';
 import { PostMotionPass } from '../../../library/sdk/three/core/post/motion';
 import { VOXEL_GI_MAX_RADIANCE } from '../../../library/sdk/spec/voxelGi';
 ${THREE_TEST_PRELUDE}
@@ -116,6 +118,64 @@ export async function run() {
   const rdId = (rt: THREE.WebGLRenderTarget, x: number, y: number) => { const p = rdMrt(rt, 0, x, y); return Math.round(p[0]! * 255) + Math.round(p[1]! * 255) * 256 + Math.round(p[2]! * 255) * 65536; };
   const rdCov = (rt: THREE.WebGLRenderTarget, att: number) => { r.setRenderTarget(rt); gl.readBuffer(gl.COLOR_ATTACHMENT0 + att); gl.readPixels(0, 0, 64, 32, gl.RGBA, gl.FLOAT, fPx); const out: number[] = []; for (let i = 0; i < 64 * 32; i += 1) out.push(fPx[i * 4 + 3]! > 0 ? 1 : 0); return out; };
   const pdSc = new THREE.Scene(), pdMat = new THREE.MeshStandardMaterial({ color: 0x8090a0 }), pGeo = new THREE.BoxGeometry(0.9, 0.9, 0.2), bgGeo = new THREE.PlaneGeometry(10, 4), wGeo = new THREE.BoxGeometry(1.4, 0.25, 0.25), m4 = new THREE.Matrix4();
+  const room = new THREE.Scene(), driver = new THREE.Bone(), material = new THREE.MeshStandardMaterial();
+  const layer = new THREE.DataArrayTexture(new Uint8Array(8).fill(255), 1, 1, 2);
+  layer.needsUpdate = true;
+  setArraySurface(material, { base: layer, mr: layer, normal: layer, layers: [{}, {}], ground: false, uvScale: 1, glowFrom: 2, emission: new Float32Array([0, 0, 0, 0, 0.5, 0]) });
+  const parts = [0, 1].map(i => {
+    const geometry = new THREE.PlaneGeometry(1, 1);
+    geometry.setAttribute('ashfoxLayer', new THREE.Uint8BufferAttribute([i, i, i, i], 1, true));
+    const matrix = new THREE.Matrix4().makeTranslation(i ? -1 : 1, 0, 0);
+    return { geometry, material, matrix, joint: i ? { driver, local: matrix } : undefined };
+  });
+  const model = { parts, bounds: new THREE.Box3().setFromCenterAndSize(new THREE.Vector3(), new THREE.Vector3(3, 1, 1)),
+    motion: { pose: (_, t) => driver.matrixWorld.makeTranslation(t, 0, 0) } };
+  const draw = createRegionalDraw({ root: room, atmosphere: noop, bindWindows: noop, bindFlora: noop, pomOptions: () => ({}), uniformsOf: noop, compile: noop, waterMeshes: new Set() },
+    { blockMeters: 1, archetypes: [{ id: 'drawer', pivot: [0, 0], batch: {} }] }, new Map([[0, model]]));
+  const places = [0, 1.4].map(y => new THREE.Matrix4().makeTranslation(0, y, 0));
+  const furnish = () => draw.furnish(new Map([[0, places]]), new Set());
+  furnish();
+  let mrt;
+  const render = r.render.bind(r);
+  r.render = (scene, camera) => { if (r.getRenderTarget()?.textures.length === 4) mrt = r.getRenderTarget(); render(scene, camera); };
+  const project = (x: number) => new THREE.Vector3(x, 0, 0).project(pdCam).x / 2;
+  const sample = (t: number, expected: number, label: string, cut = false, eye = pdCam.position) => {
+    draw.animate(t, eye);
+    graph.render(room, pdCam, { ...opts, cameraCut: cut });
+    const read = (x, att) => rdMrt(mrt, att, Math.floor((0.5 + project(x)) * mrt.width), Math.floor(mrt.height / 2));
+    const [, , normalZ, depth] = read(t - 1, 0);
+    const [a, y] = read(t - 1, 3), b = read(1, 3)[0], glow = read(t - 1, 2)[1], dark = read(1, 2)[1];
+    r.setRenderTarget(null);
+    pfChecks.push(['regional ' + label, Math.abs(a - expected) < 0.001 && Math.abs(y) < 0.001 &&
+      Math.abs(b - (label === 'camera' ? expected : 0)) < 0.001 && Math.abs(glow - 0.5) < 0.01 && dark === 0 &&
+      normalZ > 0.99 && Math.abs(depth - pdCam.position.z) < 0.01, [a, y, b, expected, glow, dark, normalZ, depth]]);
+  };
+  sample(0, 0, 'first', true);
+  draw.animate(0.1, pdCam.position);
+  sample(0.25, project(-1) - project(-0.75), 'joint');
+  const prior = project(1);
+  pdCam.position.x += 0.15; pdCam.updateMatrixWorld();
+  sample(0.25, prior - project(1), 'camera');
+  places.reverse(); furnish(); sample(0.25, 0, 'swap');
+  draw.furnish(new Map(), new Set()); draw.forget(0); furnish(); sample(0, 0, 'reload');
+  sample(0.3, 0, 'reset', true);
+  sample(0, 0, 'rest', false, new THREE.Vector3(80, 0, 0));
+  sample(0.4, 0, 'resume');
+  draw.furnish(new Map(), new Set());
+  const page = { base: layer, mr: layer, normal: layer, layers: 2, size: 1 };
+  parts.forEach((part, i) => {
+    part.surface = { page, layer: { layer: i, page: 0, width: 1, height: 1 } };
+    part.material = new THREE.MeshStandardMaterial({ emissive: new THREE.Color(0, i * 0.5, 0) });
+  });
+  draw.show({ tile: { level: 0, x: 0, z: 0 }, root: new THREE.Group(), meshes: [], plants: [],
+    placements: [{ archetype: 0, turn: 0, x: 0, y: 0, z: 0 }] }, true);
+  draw.flush(); sample(0, 0, 'cluster first');
+  draw.animate(0.1, pdCam.position);
+  sample(0.25, project(-1) - project(-0.75), 'cluster joint');
+  for (const part of parts) part.material.dispose();
+  r.render = render; draw.dispose(); layer.dispose(); material.dispose();
+  for (const part of parts) part.geometry.dispose();
+  pdCam.position.x = 0; pdCam.updateMatrixWorld();
   let prg0 = 0;
   for (const rev of [false, true]) {
     pdSc.clear(); const bg = new THREE.Mesh(bgGeo, pdMat), a = new THREE.InstancedMesh(pGeo, pdMat, 1), b = new THREE.InstancedMesh(pGeo, pdMat, 1); bg.position.set(0, 0.2, -1);

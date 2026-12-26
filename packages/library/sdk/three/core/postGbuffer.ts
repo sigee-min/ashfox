@@ -3,6 +3,7 @@ import { POST_MATERIAL_DEFAULTS } from '../../spec/post';
 import { TERRAIN_ATLAS_VERSION } from '../../spec/surface';
 import { WETNESS_TUNING } from '../../spec/wetness';
 import { threeAdapter, withRenderState } from './adapter';
+import { regionalPoses } from './post/motion';
 import { isFoliage } from './worldFlora';
 import { getArraySurface, type ArraySurface } from './arraySurface';
 import type { AshfoxEntityWetExposureRef } from './worldWetExposure';
@@ -580,6 +581,7 @@ export class PostGbufferPass {
     wetMode: number,
     layerMode: number,
     sources: ResolvedTerrainSources,
+    joints: boolean,
   ): THREE.ShaderMaterial {
     let variants = this.proxies.get(source);
     if (!variants) {
@@ -589,7 +591,8 @@ export class PostGbufferPass {
     }
     const arrBits =
       (sources.arrOrmh ? 1 : 0) | (sources.arrNorm ? 2 : 0) | (sources.arrEmissive ? 4 : 0);
-    const key = isWater ? 'w' : `${lampColor ? 1 : 0}|${wetMode}|${layerMode}|${arrBits}`;
+    const key =
+      (isWater ? 'w' : `${Number(lampColor)}|${wetMode}|${layerMode}|${arrBits}`) + Number(joints);
     variants.byKey ??= new Map();
     const existing = variants.byKey.get(key);
     if (existing) return existing;
@@ -667,7 +670,18 @@ export class PostGbufferPass {
     });
     const cacheTag = `ashfox_post_gbuffer_v3_${key}`;
     mat.customProgramCacheKey = () => cacheTag;
+    if (joints) {
+      mat.defines.ASHFOX_JOINTS = 1;
+      mat.uniforms.uPrevJoints = { value: null };
+      mat.uniforms.uUsePrevJoints = { value: false };
+    }
     mat.onBeforeRender = (_renderer, _scene, _camera, _geometry, object) => {
+      if (joints) {
+        const poses = regionalPoses.get(object)!;
+        poses.drawn = true;
+        mat.uniforms.uPrevJoints!.value = poses.previous ?? null;
+        mat.uniforms.uUsePrevJoints!.value = poses.valid && !this.frameResetMotion;
+      }
       const prevMat = this.prevModelMatrices.get(object);
       const uPrev = mat.uniforms.uPrevModelMatrix!.value as THREE.Matrix4;
       uPrev.copy(prevMat && !this.frameResetMotion ? prevMat : object.matrixWorld);
@@ -812,7 +826,15 @@ export class PostGbufferPass {
     const ud = srcMat.userData as MaterialUserData;
     const sources = resolveTerrainSources(obj, std, ud, isWater);
     const layerMode = resolveLayerMode(geometry, ud.ashfoxTerrainArray, sources.surface, isWater);
-    const proxy = this.getOrCreateProxy(srcMat, isWater, lampColor, wetMode, layerMode, sources);
+    const proxy = this.getOrCreateProxy(
+      srcMat,
+      isWater,
+      lampColor,
+      wetMode,
+      layerMode,
+      sources,
+      regionalPoses.has(obj),
+    );
     this.syncProxy(
       proxy,
       srcMat,

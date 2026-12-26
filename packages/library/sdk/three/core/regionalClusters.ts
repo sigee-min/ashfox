@@ -5,6 +5,7 @@ import { REGIONAL_CLUSTER_INDICES, type RegionalPropLayer } from '../../spec/reg
 import type { RegionalRelief } from './regionalRelief';
 import type { PropTextures } from './regionalTextures';
 import { bindCluster, type ClusterTables } from './regionalClusterProgram';
+import { RegionalPoses, regionalPoses } from './post/motion';
 import { threeAdapter } from './adapter';
 
 interface ClusterSurface {
@@ -92,7 +93,6 @@ interface Span {
 }
 interface Pose extends Pick<ClusterSource, 'model' | 'part'> {
   offset: number;
-  live?: boolean;
 }
 
 const buffers = (sources: ClusterSource[]) => {
@@ -100,6 +100,10 @@ const buffers = (sources: ClusterSource[]) => {
     indices: number[] = [],
     rows: number[] = [],
     poses: number[] = [];
+  // Reserve contiguous slots for the joints without changing draw order.
+  const joints = sources.reduce((n, s) => n + (s.part.joint ? s.spots.length : 0), 0);
+  poses.length = joints * 16;
+  let nextJoint = 0;
   const spans: Span[] = [],
     moving = new Map<THREE.Matrix4, Pose[]>();
   const origins = new Map<THREE.BufferAttribute | THREE.InterleavedBufferAttribute, number>();
@@ -113,21 +117,20 @@ const buffers = (sources: ClusterSource[]) => {
     for (let i = 0; i < index!.count; i++) indices.push(base + index!.getX(i));
     for (const spot of spots) {
       const begin = rows.length / 4;
-      const offset = poses.length;
+      const offset = part.joint ? nextJoint++ * 16 : poses.length;
       matrix.multiplyMatrices(spot, part.matrix);
-      poses.push(...matrix.elements);
+      matrix.toArray(poses, offset);
       if (part.joint) {
         const parts = moving.get(spot) ?? [];
         parts.push({ offset, model, part });
         moving.set(spot, parts);
-        poses.push(...matrix.elements);
       }
       for (let at = first; at < indices.length; at += REGIONAL_CLUSTER_INDICES) {
         rows.push(
           at,
           Math.min(indices.length - at, REGIONAL_CLUSTER_INDICES),
           offset / 4,
-          offset / 4 + (part.joint ? 4 : 0),
+          part.joint ? offset / 16 : -1,
         );
       }
       spans.push({
@@ -146,7 +149,10 @@ const buffers = (sources: ClusterSource[]) => {
     poses: table(poses),
     visible: { value: null },
   };
-  return { tables, spans, moving, count };
+  const history = joints
+    ? new RegionalPoses((tables.poses.image.data as Float32Array).subarray(0, joints * 16))
+    : undefined;
+  return { tables, spans, moving, count, history };
 };
 
 const clusterLayout = (source: THREE.BufferGeometry) => {
@@ -194,7 +200,6 @@ export class ClusterDraw {
   private readonly frustum = new THREE.Frustum();
   private readonly box = new THREE.Box3();
   private readonly current = new THREE.Matrix4();
-  private readonly previous = new THREE.Matrix4();
   private readonly page?: PropTextures;
   release?: () => void;
 
@@ -250,6 +255,7 @@ export class ClusterDraw {
   }
 
   bind(mesh: THREE.Mesh) {
+    if (this.data.history) regionalPoses.set(mesh, this.data.history);
     const near = mesh === this.mesh;
     mesh.onBeforeRender = (_renderer, _scene, camera) => this.select(camera, near);
     mesh.onBeforeShadow = (_renderer, _object, _camera, shadow) => this.select(shadow, near);
@@ -320,23 +326,20 @@ export class ClusterDraw {
       const { model } = parts[0]!;
       const live =
         time !== null && this.box.copy(model.bounds).applyMatrix4(spot).distanceToPoint(eye) <= 32;
-      if (!live && parts[0]!.live === false) continue;
+      if (!live && !this.data.history!.live[parts[0]!.offset / 16]) continue;
       if (live) model.motion!.pose(spot, time);
       for (const pose of parts) {
         const { offset, part } = pose;
-        this.previous.fromArray(data, offset);
+        this.data.history!.update(offset / 16, live);
         if (live) {
           const { driver, local } = part.joint!;
           this.current.multiplyMatrices(spot, driver.matrixWorld).multiply(local);
         } else this.current.multiplyMatrices(spot, part.matrix);
         this.current.toArray(data, offset);
-        (pose.live === live ? this.previous : this.current).toArray(data, offset + 16);
-        pose.live = live;
         // An off-camera mesh can advance for many frames without an upload.
         if (this.uploaded && !this.pending.has(offset)) {
           this.pending.add(offset);
           poses.addUpdateRange(offset, 16);
-          poses.addUpdateRange(offset + 16, 16);
         }
         changed = true;
       }
@@ -345,6 +348,7 @@ export class ClusterDraw {
   }
 
   dispose() {
+    this.data.history?.dispose();
     this.release?.();
     this.holder.removeFromParent();
     this.mesh.geometry.dispose();
