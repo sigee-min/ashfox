@@ -9,11 +9,6 @@ import { compiledManifests } from '../support/compiledwire';
 import { registerTest } from '../support/pending';
 import { checkThreeWaterCompile } from '../support/nativewire/native';
 import { GAME_WIRE_LIMITS } from '../../../../packages/library/sdk/spec/gameManifest';
-import {
-  queryChunkOccluderTop,
-  queryChunkWetExposure,
-  type WetShelterChunk,
-} from '../../../../packages/library/sdk/spec/wetness';
 import { readAsubSubData } from '../../../../packages/library/sdk/spec/worldWire';
 import {
   createEmptyElevationGrid,
@@ -349,36 +344,6 @@ const testAsubConformance = async (): Promise<void> => {
       ceilingY: f32(6.2),
     },
   ]);
-
-  const manifest = {
-    schemaVersion: 1 as const,
-    id: 'asub_fixture',
-    size: 64,
-    chunkSize: 64,
-    chunksPerAxis: 1,
-    seaLevel: 0,
-    heightMin: -10,
-    heightMax: 10,
-    heightBin: {
-      layout: 'column_top_u16' as const,
-      samplesPerAxis: 2,
-      spacing: 32,
-      decodeMin: -10,
-      decodeMax: 10,
-    },
-    chunks: [],
-  };
-  const shelter = readAsubSubData(valid, (_c, _f, _s, floorY, ceilingY) => ({
-    floorY,
-    ceilingY,
-  }))!;
-  const shelterChunk: WetShelterChunk = { cx: 0, cz: 0, boxColliders: [], subData: shelter };
-  assert.equal(queryChunkWetExposure(shelterChunk, manifest, -16, 2.0, -16), 0);
-  assert.equal(queryChunkWetExposure(shelterChunk, manifest, -16, -6.0, -16), 0);
-  assert.equal(queryChunkWetExposure(shelterChunk, manifest, -16, 10.0, -16), 1);
-  assert.equal(queryChunkWetExposure(shelterChunk, manifest, 16, 2.0, -16), 1);
-  assert.equal(queryChunkOccluderTop(shelterChunk, manifest, -16, -16), f32(5.7));
-  assert.equal(queryChunkOccluderTop(shelterChunk, manifest, 16, -16), -Infinity);
 
   for (const [y, floor] of [
     [2.0, 1.3],

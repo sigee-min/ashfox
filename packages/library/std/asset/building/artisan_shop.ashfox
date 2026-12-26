@@ -1,0 +1,6 @@
+ashfox 1
+structure artisan_shop {
+  import "std/structure/buildings/town/artisan_shop" as building;
+  size = (10b, 21b, 10b);
+  place building.ArtisanShop { at = (0b, 0b, 0b); }
+}

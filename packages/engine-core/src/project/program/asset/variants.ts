@@ -263,7 +263,7 @@ const substituteForVariant = (
   return finish();
 };
 
-export const modelVariantId = (base: string, variant: string): string => `${base}_${variant}`;
+const modelVariantId = (base: string, variant: string): string => `${base}_${variant}`;
 
 export interface VariantPlan {
   readonly count: number;

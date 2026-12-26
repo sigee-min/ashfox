@@ -9,7 +9,6 @@ import { WORLD_TIME_STAGES } from '../../../../../library/sdk/spec/timeStages';
 import { deepFreeze } from '../../../immutable';
 import { WORLD_BACKGROUNDS, type RawDeclaredPreview } from '../../directory/previewDecl';
 import type { SourceSpan } from '../../source/contract';
-import { hasValidExteriorPort } from './packs';
 import type {
   DiagSink,
   ParsedWorldField,
@@ -114,9 +113,18 @@ const WORLD_FIELD_TABLE = deepFreeze({
   zone: {
     on: localRef(['terrain'], 'Local terrain block that hosts this zone.', true),
     scale: enumField(['small', 'medium', 'large'], 'Zone size class; central needs medium+.', true),
-    density: field(
-      { valueKind: 'number', units: PLAIN, min: 0, minExclusive: true, max: 1, required: true },
-      'Share of each lot that the building covers, above 0 up to 1; 0.35 leaves a garden, 1 gives row houses.',
+    density: packRef(
+      ['curve'],
+      'Pack curve of the share of street frontage that is built on, by distance along the streets.',
+      true,
+    ),
+    civic: localRef(
+      ['plaza'],
+      'Plaza of the zone that the density curve is measured from, by distance along the streets; required with a plaza block in the zone.',
+    ),
+    loops: field(
+      { valueKind: 'number', units: PLAIN, min: 0, max: 1 },
+      'Share of street ends that join another street, 0 for none; required with a path block in the zone.',
     ),
     walk_width: field(
       { valueKind: 'int', units: PLAIN, min: 1, max: 16 },
@@ -142,7 +150,12 @@ const WORLD_FIELD_TABLE = deepFreeze({
     from: localRef(['path', 'plaza'], 'Optional local path or plaza where this path starts.'),
     to: localRef(['path', 'plaza'], 'Optional local path or plaza where this path ends.'),
     links: localList(['path', 'plaza'], 'Optional connected paths or plazas, written as [a, b].'),
-    surface: packRef(['surface'], 'Optional pack export defining path paving material.'),
+    street: packRef(['street'], 'Pack street class: width, section, steps, ends and edges.', true),
+    surface: packRef(['surface'], 'Pack surface of the travel way.', true),
+    pier: packRef(
+      ['surface'],
+      'Deck surface of a supported pier over water; without it the path stays on land.',
+    ),
   },
   plaza: {
     in: localRef(['zone'], 'Local zone block that contains this plaza.', true),
@@ -174,7 +187,7 @@ const WORLD_FIELD_TABLE = deepFreeze({
       'How far from at the plaza may be moved to fit the ground.',
     ),
     links: localList(['path', 'plaza'], 'Optional connected paths or plazas, written as [a, b].'),
-    surface: packRef(['surface'], 'Optional pack export defining plaza paving material.'),
+    style: packRef(['square'], 'Pack square: its field, rings, centre and surroundings.', true),
   },
   place: {
     in: localRef(['zone'], 'Local zone block where structures are placed.', true),
@@ -187,9 +200,9 @@ const WORLD_FIELD_TABLE = deepFreeze({
       'Exact whole number of structures to place, from 1 to 10000.',
     ),
     front: localRef(['path', 'plaza'], 'Optional local path or plaza that lots should face.'),
-    connect: field(
-      { valueKind: 'enum', enumValues: ['nearest', 'none'], defaultText: 'nearest' },
-      'nearest requires a valid exterior port; none skips connection.',
+    side: enumField(
+      ['water', 'land'],
+      'Which side of the path named in front the lots stand on: the one nearer water, or the other.',
     ),
     support: supportField(
       'land stands on dry ground; shore stands across the bank, entry and approach dry and the rest over water; water stands on the water surface.',
@@ -389,46 +402,45 @@ const centralNeedsLargeZone: WorldBlockRule = {
   },
 };
 
-const placeNeedsWalk: WorldBlockRule = {
-  kind: 'place',
-  help: 'A zone that places structures states walk_width and walk_surface.',
+const zoneStates = (
+  kind: 'place' | 'path' | 'plaza',
+  keys: readonly string[],
+  help: string,
+): WorldBlockRule => ({
+  kind,
+  help,
   check: ({ name, fields, resolved, bySymbol, fail }) => {
     const zone = typeof resolved.in === 'string' ? bySymbol.get(resolved.in) : undefined;
     if (!zone) return;
-    for (const key of ['walk_width', 'walk_surface']) {
+    for (const key of keys) {
       if (zone[key] !== undefined) continue;
-      const msg = `Place "${name}" stands in a zone that states no ${key}.`;
+      const msg = `The ${kind} "${name}" stands in a zone that states no ${key}.`;
       fail('world.missing-field', msg, fields.in!.span, `Add ${key} to the zone.`);
     }
   },
-};
+});
 
-const placeNeedsPort: WorldBlockRule = {
-  kind: 'place',
-  help: 'With connect = nearest, every structure in use needs an exterior door.',
-  check: ({ name, fields, resolved, fail }) => {
-    const use = resolved.use as readonly WorldResolvedRef[] | undefined;
-    if (!use || resolved.connect !== 'nearest') return;
-    const value = fields.use!.value;
-    use.forEach((ref, index) => {
-      if (hasValidExteriorPort(ref.ports)) return;
-      const msg = `Place "${name}" uses connect = nearest, but "${ref.id}" has no exterior door.`;
-      const span = value.kind === 'list' ? value.items[index]!.span : value.span;
-      const hint = 'Add a door to the structure or set connect = none;.';
-      fail('world.missing-exterior-port', msg, span, hint);
-    });
+const civicStandsInItsZone: WorldBlockRule = {
+  kind: 'zone',
+  help: 'civic names a plaza of the zone itself.',
+  check: ({ name, fields, resolved, bySymbol, fail }) => {
+    if (typeof resolved.civic !== 'string') return;
+    if (bySymbol.get(resolved.civic)?.in === resolved.symbol) return;
+    const msg = `Zone "${name}" names a civic plaza that stands in another zone.`;
+    fail('world.foreign-civic', msg, fields.civic!.span, 'Name a plaza of this zone.');
   },
 };
 
-const placeOnWater: WorldBlockRule = {
+const sideNamesAPath: WorldBlockRule = {
   kind: 'place',
-  help: 'support = water needs connect = none, because nobody walks across bare water.',
-  check: ({ name, fields, resolved, fail }) => {
-    if (resolved.support !== 'water' || resolved.connect !== 'nearest') return;
-    const msg = `Place "${name}" stands on water and still asks for connect = nearest.`;
-    const hint =
-      'Use support = shore; to keep the entry dry, or connect = none; if nobody walks in.';
-    fail('world.water-without-walk', msg, fields.support!.span, hint);
+  help: 'side is a side of a path: it needs front = a path.',
+  check: ({ name, fields, resolved, bySymbol, fail }) => {
+    if (resolved.side === undefined) return;
+    const front = typeof resolved.front === 'string' ? bySymbol.get(resolved.front) : undefined;
+    // Only a path states a street class.
+    if (front?.street !== undefined) return;
+    const msg = `Place "${name}" sets side, but its front is no path.`;
+    fail('world.side-without-path', msg, fields.side!.span, 'Add front = <path>; or remove side.');
   },
 };
 
@@ -514,9 +526,15 @@ export const WORLD_BLOCK_RULES: readonly WorldBlockRule[] = deepFreeze([
   atNeedsFrame('zone', 'terrain', '(0b, 0b)'),
   atNeedsFrame('plaza', 'zone', '(0b, 0b)'),
   centralNeedsLargeZone,
-  placeNeedsWalk,
-  placeNeedsPort,
-  placeOnWater,
+  zoneStates(
+    'place',
+    ['walk_width', 'walk_surface'],
+    'A zone that places structures states walk_width and walk_surface.',
+  ),
+  zoneStates('path', ['loops'], 'A zone with paths states loops.'),
+  zoneStates('plaza', ['civic'], 'A zone with plazas states civic.'),
+  civicStandsInItsZone,
+  sideNamesAPath,
   populateTargets,
   flyerHasNoSupport,
   previewLooksSomewhere,

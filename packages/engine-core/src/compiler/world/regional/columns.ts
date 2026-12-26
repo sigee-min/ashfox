@@ -9,7 +9,7 @@ import { worldBlockHash } from '../../../math/blockHash';
 import type { SourceSpan } from '../../../project/source/contract';
 import type { WorldDecoration } from '../../../project/world/intent';
 import type { RegionGround } from '../regions';
-import { contentOf, surfaceOf } from './lookup';
+import { contentOf, sectionOf, squareOf, surfaceOf } from './lookup';
 import { measureObject } from './measure';
 import { blockSalt } from './populate';
 import { mixLayer } from './surfaceMix';
@@ -38,6 +38,15 @@ const checkSmall = (input: RegionalInput, decoration: WorldDecoration, span: Sou
   throw new RegionalFailure({ code: 'world.decoration-too-large', message, span });
 };
 
+/** The surfaces that face the plinths and cuts of the lots. */
+const foundationsOf = ({ intent, packs }: RegionalInput): PlanSurface[] =>
+  intent.places.flatMap(({ use, span }) =>
+    use.flatMap((ref) => {
+      const { foundation } = contentOf(packs, ref, 'structure', span);
+      return foundation ? [surfaceOf(packs, foundation, span)] : [];
+    }),
+  );
+
 /** The surfaces of a world, its ground roles first, then those of its paths, plazas and walks. */
 export const planGround = (
   input: RegionalInput,
@@ -56,9 +65,22 @@ export const planGround = (
     return [role, indexOf(surface)] as const;
   });
   const walks = intent.zones.map((zone) => ({ surface: zone.walk_surface, span: zone.span }));
-  for (const { surface: ref, span } of [...intent.paths, ...intent.plazas, ...walks]) {
+  for (const { surface: ref, span } of [...intent.paths, ...walks]) {
     if (ref) indexOf(surfaceOf(packs, { path: ref.packPath, name: ref.name }, span));
   }
+  const squares = intent.plazas.map(({ style, span }) =>
+    squareOf(packs, { path: style.packPath, name: style.name }, span),
+  );
+  for (const path of intent.paths) {
+    const { surfaces: section, end, junction } = sectionOf(packs, path);
+    for (const surface of Object.values(section)) if (surface) indexOf(surface);
+    squares.push(end, ...(junction ? [junction] : []));
+  }
+  for (const { field, rings } of squares) {
+    indexOf(field);
+    for (const ring of rings) indexOf(ring.surface);
+  }
+  for (const surface of foundationsOf(input)) indexOf(surface);
   const thresholds = block.preset.thresholds ?? {};
   return {
     surfaces: [...surfaces.values()],

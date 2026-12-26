@@ -1,16 +1,26 @@
 /**
- * What is spoken for in a zone before anything small is placed: carriageway, shoulders, walks,
+ * What is spoken for in a zone before anything small is placed: travel way, the bands beside it, walks,
  * houses, the sight line of each door and junction, the hedge line of each lot and what earlier
  * zones hold. Which of the other cells are free depends on what asks.
  */
 import type { Bounds2 } from '../frontage';
+import { contentOf } from './lookup';
 import type { LotPlan } from './lots';
+import type { Quay } from './quay';
 import type { ZoneGround } from './terrain';
-import type { GroundCell, PlacedObject, Support, ZonePlan } from './types';
+import type {
+  GroundCell,
+  GroundKind,
+  Headroom,
+  PlacedObject,
+  RegionalInput,
+  Support,
+  ZonePlan,
+} from './types';
 
 export const RESERVED = {
   street: 1,
-  shoulder: 2,
+  side: 2,
   walk: 4,
   house: 8,
   sight: 16,
@@ -27,6 +37,8 @@ export interface Reservations {
   readonly level: Int32Array;
   /** Tick of the lowest thing that hangs over a cell. */
   readonly overhead: Int32Array;
+  /** Ticks a street keeps free over a cell, 0 off the streets. */
+  readonly room: Uint8Array;
   /** 1 inside a lot. */
   readonly yard: Uint8Array;
   /** -1 outside the zone. */
@@ -120,14 +132,24 @@ const claimDoorSights = (structures: LotPlan['structures'], claim: Claim) => {
   }
 };
 
-/** Carriageway, shoulders, walks and the sight of each junction. */
+/** Travel way, the bands beside it, walks and the sight of each junction. */
 const claimStreets = (lots: LotPlan, claim: Claim) => {
-  for (const cell of lots.frontage.shoulders) claim(cell.x, cell.z, RESERVED.shoulder, cell.y);
+  for (const cell of lots.frontage.sides) claim(cell.x, cell.z, RESERVED.side, cell.y);
   for (const cell of lots.frontage.publicCells) {
     claim(cell.x, cell.z, RESERVED.street, cell.y);
     claimJunctionSight(cell, claim);
   }
-  for (const cell of lots.walk) claim(cell.x, cell.z, RESERVED.walk, cell.y);
+  for (const cell of lots.frontage.walk) claim(cell.x, cell.z, RESERVED.walk, cell.y);
+};
+
+/** How ground an earlier zone laid is claimed again; what is not named is the travel way. */
+const CLAIMED_AS: Partial<Record<GroundKind, number>> = {
+  walk: RESERVED.walk,
+  curb: RESERVED.side,
+  shoulder: RESERVED.side,
+  sidewalk: RESERVED.side,
+  verge: RESERVED.side,
+  quay: RESERVED.side,
 };
 
 /**
@@ -142,9 +164,7 @@ const claimEarlier = (earlier: readonly ZonePlan[], claim: Claim) => {
   };
   for (const zone of earlier) {
     for (const { x, z, y, surface } of zone.ground) {
-      const flag =
-        surface === 'walk' || surface === 'shoulder' ? RESERVED[surface] : RESERVED.street;
-      claim(x, z, RESERVED.earlier | flag, y);
+      claim(x, z, RESERVED.earlier | (CLAIMED_AS[surface] ?? RESERVED.street), y);
       claimJunctionSight({ x, z, surface }, claim);
     }
     claimDoorSights(zone.structures, claim);
@@ -154,6 +174,29 @@ const claimEarlier = (earlier: readonly ZonePlan[], claim: Claim) => {
     }
     for (const { footprint } of zone.objects) box(footprint, RESERVED.taken);
   }
+};
+
+/** The `headroom` of each street class over the way, the bands and the quay it laid. */
+export const headroomOf = (
+  { packs }: RegionalInput,
+  paths: RegionalInput['intent']['paths'],
+  { frontage }: LotPlan,
+  quay: Quay['cells'],
+): Headroom[] => {
+  const classes = new Map(
+    paths.map(({ symbol, street, span }) => {
+      return [symbol, 2 * contentOf(packs, street, 'street', span).headroom];
+    }),
+  );
+  const ticks = new Map(frontage.edges.map((e) => [e.pathId, classes.get(e.classPathId)!]));
+  for (const { id, pathId } of frontage.squares) ticks.set(id, ticks.get(pathId)!);
+  return [
+    ...frontage.publicCells.map(({ x, z, routeIds }) => {
+      return { x, z, ticks: Math.max(...routeIds.map((route) => ticks.get(route) ?? 0)) };
+    }),
+    ...frontage.sides.map(({ x, z, routeId }) => ({ x, z, ticks: ticks.get(routeId)! })),
+    ...[...quay.values()].map(({ x, z, pathId }) => ({ x, z, ticks: ticks.get(pathId)! })),
+  ];
 };
 
 /** Houses and the hedge line of every lot. */
@@ -175,6 +218,8 @@ export const reserveZone = (
   ground: ZoneGround,
   lots: LotPlan,
   earlier: readonly ZonePlan[],
+  quay: Quay['cells'],
+  headroom: readonly Headroom[],
 ): Reservations => {
   const { minX, minZ, sizeX, sizeZ } = ground.grid;
   const mask = new Uint8Array(sizeX * sizeZ);
@@ -198,8 +243,14 @@ export const reserveZone = (
   });
   for (const { x, z, y } of lots.contacts) claim(x, z, 0, y);
   claimStreets(lots, claim);
+  for (const cell of quay.values()) claim(cell.x, cell.z, RESERVED.side, cell.y);
   claimDoorSights(lots.structures, claim);
-  const reserved = { ground, mask, level, overhead, yard, index };
+  const room = new Uint8Array(mask.length);
+  for (const { x, z, ticks } of [headroom, ...earlier.map((zone) => zone.headroom)].flat()) {
+    const at = index(x, z);
+    if (at >= 0) room[at] = Math.max(room[at]!, ticks);
+  }
+  const reserved = { ground, mask, level, overhead, room, yard, index };
   for (const object of earlier.flatMap((zone) => zone.objects)) hang(reserved, object);
   return reserved;
 };

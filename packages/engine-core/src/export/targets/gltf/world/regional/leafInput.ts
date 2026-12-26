@@ -81,8 +81,22 @@ const skin = (columns: Columns, tile: RegionalTile, context: RegionalContext): v
 const build = (columns: Columns, tile: RegionalTile, context: RegionalContext): void => {
   const { minX, minZ } = tile.terrain;
   const { skins, ids } = context.ground;
+  // A foundation shows from the top edge of its column; a quay face may take over below that.
+  for (const cell of tile.contacts) {
+    if (!cell.face) continue;
+    const at = columnAt(columns, cell.x - minX, cell.z - minZ);
+    const side = skins[ids.indexOf(cell.face.paving)]![cell.face.material]!.side;
+    columns.lip[at] = side;
+    columns.soil[at] = side;
+    columns.rock[at] = side;
+  }
   for (const cell of tile.ground) {
     const at = columnAt(columns, cell.x - minX, cell.z - minZ);
+    if (cell.face) {
+      const side = skins[ids.indexOf(cell.face.paving)]![cell.face.material]!.side;
+      columns.soil[at] = side;
+      columns.rock[at] = side;
+    }
     if (cell.surface !== 'bridge') {
       const walk = cell.surface === 'walk' ? COLUMN_FLAG.walk : 0;
       columns.flags[at] = columns.flags[at]! | COLUMN_FLAG.paved | walk;

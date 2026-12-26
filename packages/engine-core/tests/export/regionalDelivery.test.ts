@@ -298,10 +298,12 @@ const startViews = (
   assert.deepEqual([authored.position, authored.target], stated);
   const bare = WORLD.replace(/\n {2}preview gate[^}]*}/, '');
   assert.throws(() => startOf(bare), /No start view/);
-  const square = bare.replace(
-    '  path main',
-    '  plaza square { in = core; size = (12b, 12b); }\n  path main',
-  );
+  const square = bare
+    .replace('loops = 0;', 'loops = 0; civic = square;')
+    .replace(
+      '  path main',
+      '  plaza square { in = core; size = (12b, 12b); style = k.yard; }\n  path main',
+    );
   const { start, plan } = startOf(square);
   const cellAt = ([x, , z]: readonly number[]) =>
     plan.zones[0]!.ground.find((cell) => cell.x === x! - 0.5 && cell.z === z! - 0.5)!;
@@ -819,7 +821,7 @@ const run = async (root: string): Promise<void> => {
   banked();
   buried();
   const { pack, input, plan, scene, world } = deliveryWorld();
-  // One module may hold records beside forwarded exports.
+  // One module may hold records beside exports of files, with or without a body.
   assert.equal(createRecordScope(['a/kit.ashfox'], () => KIT).records.all('surface').length, 1);
   // A lamp out of doors stays where it burns, however many share its bin.
   const masts = (file: string) => gridOf(file === 'a/kiln.ashfox' ? 'a/mast.ashfox' : file);

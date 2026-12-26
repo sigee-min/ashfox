@@ -8,14 +8,6 @@ module index {
   import "std/core/ambience/presets" as ambience;
   import "std/vfx/textures" as vfx_textures;
 
-  import "std/world/flora/plants" as flora;
-  import "std/world/tree/species" as trees;
-  import "std/world/natural/families" as natural;
-  import "std/world/kit/civil" as civil;
-  import "std/world/biome/terrain" as habitats;
-  import "std/world/cave/profiles" as vaults;
-  import "std/world/theme/settlements" as themes;
-  import "std/world/dressing/kits" as dressing;
   import "std/world/dressing/fixtures" as fixtures;
   import "std/world/surface/terrain" as terrain_surfaces;
   import "std/world/surface/structure" as structure_surfaces;

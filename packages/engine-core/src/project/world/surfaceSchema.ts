@@ -7,7 +7,6 @@ import {
   T_VEC3,
   def,
   enm,
-  flag,
   lst,
   modSchema,
   num,
@@ -21,7 +20,7 @@ export { surfaceFlags };
 export const surface = modSchema(
   'surface',
   'World material',
-  'tags = [rock, dark]; texture = textures.basalt; roughness = 0.9; metallic = 0; emissive = 0; height = 0.4; variants = 4; tiling = world; flags = { wet = true; snow = true; triplanar = true; };',
+  'texture = textures.basalt; roughness = 0.9; metallic = 0; emissive = 0; height = 0.4; variants = 4; tiling = world; flags = { wet = true; snow = true; triplanar = true; };',
   {
     finish: opt(
       enm([
@@ -44,9 +43,7 @@ export const surface = modSchema(
       'Structure tile relief_pattern.',
     ),
     contact: opt(enm(['foliage', 'glass', 'metal', 'stone', 'wood']), 'Structure tile contact.'),
-    bark: flag('Let canopy shade pass through this trunk surface.'),
     tiles: def(lst(T_TAG, 64), [] as const, 'Block face identifiers bound to this surface.'),
-    tags: def(lst(T_TAG, 32), [] as const, 'Classification tags.'),
     texture: req(T_TAG, 'Source texture.'),
     roughness: opt(T_RATIO, 'Roughness.'),
     metallic: opt(T_RATIO, 'Metal fraction.'),
@@ -73,23 +70,7 @@ export const surface = modSchema(
     material: def(enm(Object.keys(SURFACE_CLASSES)), 'stone', 'Optical class.'),
     variation: def(enm(['rot4', 'mirror', 'offset', 'none']), 'none', 'Per-face variation.'),
     connect: def({ ...num(0, 5), integer: true }, 0, 'Connected edge class.'),
-    strata: opt(
-      lst(T_TAG, 2),
-      'Shallow and deep layers under this cap. A single tile fills both depths.',
-    ),
     side: opt(T_TAG, 'Surface on vertical faces.'),
-    opaque: opt(T_TAG, 'Opaque replacement on full voxel faces.'),
-    pane_lod: opt(T_TAG, 'Treat as glazing and use this surface at coarse resolution.'),
-    flip_v: flag('Reverse vertical texture coordinates.'),
-    horizon: flag('Apply mountain tones at distance.'),
-    emits_light: flag('Emit light from a civil block.'),
-    verge: def(enm(['none', 'curb', 'drain']), 'none', 'Road edge geometry.'),
-    hosts: def(lst(T_TAG, 64), [] as const, 'Biomes that allow ground cover on this surface.'),
-    leaf_blocks: def(
-      lst(T_TAG, 64),
-      [] as const,
-      'Block names bound to this cutout canopy in tree and natural stamps.',
-    ),
     border: opt(T_TAG, 'Adjacent edge material.'),
   },
   { name: 'Basalt' },

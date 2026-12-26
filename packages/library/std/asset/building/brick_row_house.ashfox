@@ -1,0 +1,6 @@
+ashfox 1
+structure brick_row_house {
+  import "std/structure/buildings/town/brick_row_house" as building;
+  size = (9b, 21b, 9b);
+  place building.BrickRowHouse { at = (0b, 0b, 0b); }
+}

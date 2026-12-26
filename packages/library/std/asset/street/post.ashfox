@@ -1,0 +1,53 @@
+ashfox 1
+model post {
+  import "std/model/rig/rigid" as rigid;
+  import "std/model/grain" as grains;
+  import "std/asset/furniture/frame" as fittings;
+  traits { tags = [lighting, lantern]; }
+  style oak { fill = oak; grain = grains.soft; roughness = 0.8; surface_role = prop_fabric; pattern ao { strength = 0.3; radius = 1u; } }
+  style iron { fill = iron; grain = grains.soft; roughness = 0.8; surface_role = prop_fabric; pattern ao { strength = 0.3; radius = 1u; } }
+  style gold { fill = gold; grain = grains.soft; roughness = 0.8; surface_role = prop_fabric; pattern ao { strength = 0.3; radius = 1u; } }
+  surface Paint {
+    material opaque { edge_wear = 0; }
+    texture tones {
+      density = 2; background = oak; background_alpha = 255;
+      palette {
+        oak = ramp(#825130, warm);
+        iron = ramp(#403436, warm);
+        gold = ramp(#bb7639, warm);
+      }
+      chart iron_6x3x6 : iron {}
+      chart oak_4x12x4 : oak {}
+      chart gold_6x1x6 : gold {}
+      chart iron_8x1x8 : iron {}
+      chart iron_1x6x1 : iron {}
+      chart iron_10x1x10 : iron {}
+      chart iron_2x2x2 : iron {}
+    }
+  }
+  component Body {
+    requires rig frame : rigid.RigidRig;
+    requires surface paint : Paint;
+    requires surface glow : fittings.Lamplight;
+    bind bone root to frame.root;
+    geometry {
+      bone root {
+        cube iron_0 { at = (-3u, 0u, -3u); size = (6u, 3u, 6u); surface = paint.iron_6x3x6; }
+        cube oak_1 { at = (-2u, 3u, -2u); size = (4u, 12u, 4u); surface = paint.oak_4x12x4; }
+        cube gold_2 { at = (-3u, 15u, -3u); size = (6u, 1u, 6u); surface = paint.gold_6x1x6; }
+        cube iron_3 { at = (-4u, 16u, -4u); size = (8u, 1u, 8u); surface = paint.iron_8x1x8; }
+        cube lit_4 { at = (-3u, 17u, -3u); size = (6u, 6u, 6u); surface = glow.core; }
+        cube iron_5 { at = (-4u, 17u, -4u); size = (1u, 6u, 1u); surface = paint.iron_1x6x1; }
+        cube iron_6 { at = (-4u, 17u, 3u); size = (1u, 6u, 1u); surface = paint.iron_1x6x1; }
+        cube iron_7 { at = (3u, 17u, -4u); size = (1u, 6u, 1u); surface = paint.iron_1x6x1; }
+        cube iron_8 { at = (3u, 17u, 3u); size = (1u, 6u, 1u); surface = paint.iron_1x6x1; }
+        cube iron_9 { at = (-5u, 23u, -5u); size = (10u, 1u, 10u); surface = paint.iron_10x1x10; }
+        cube gold_10 { at = (-3u, 24u, -3u); size = (6u, 1u, 6u); surface = paint.gold_6x1x6; }
+        cube iron_11 { at = (-1u, 25u, -1u); size = (2u, 2u, 2u); surface = paint.iron_2x2x2; }
+      }
+    }
+  }
+  settings { density = 16; forward = north; profile = prop; }
+  skeleton = rigid.RigidRoot;
+  use body : Body { frame = rigid.RigidRig; paint = Paint; glow = fittings.Lamplight; }
+}

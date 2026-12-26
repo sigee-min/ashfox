@@ -13,7 +13,7 @@ import { meshVertCount, testShowcaseInteriorsInGlb } from '../support/interiorgl
 import { compileDirectoryWorkspace } from '../support/camera';
 import { testStructureCatalog } from '../support/look';
 import { registerTest } from '../support/pending';
-import { compileTestModels } from '../support/propbundle';
+import { compileTestModels } from '../support/propmodel';
 import {
   loadShowcaseWorkspaceCached,
   loadStdLibsCached,

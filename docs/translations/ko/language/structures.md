@@ -30,19 +30,17 @@
 
 `traits { tags = [tree]; }`는 가늘어지는 서브복셀 나무 구조물입니다. 살아 있는 나무의 `limb`와 `canopy` 연산은 연속 중심선, 양의 반지름 테이퍼, 부모-자식 가지 연결(`root`, `trunk`, `bough`, `branch`, `twig`), 가지에 부착된 수관 로브를 담은 하나의 결정적 `TreeHierarchy`로 컴파일됩니다. 블록 래스터화는 Minecraft `.nbt` 내보내기 내부에서만 수행되며 실시간 렌더링으로 되돌아가지 않습니다. 나무는 건물 프로필 대신 `tree` 감사 프로필을 쓰므로 빈 벽·박공, 외피, 실내, 방수, 파사드 검사는 실행하지 않습니다. 하드 게이트는 `visible_geometry`, `tree_grounded`(`origin_y`로 뿌리를 아래에 묻어도 작성 좌표 지면 `y = 0`에 닿는 수피), `tree_trunk_mass`, `tree_canopy`(`deadwood_log`만 쓴 고사목만 잎 없이 허용), `tree_species_states`(수종 수피 원목, 수종 잎, `vine`만 허용), `tree_connected`(모든 가지가 지면 뿌리로 이어지고 모든 수관 로브가 연결된 가지에 지지됨)입니다. `architecture` 축은 양의 테이퍼, 1m 미만 잔가지를 포함한 다단 분기, 키를 채점하고, `craft` 축은 수관·가지 부착과 가늘어지는 실루엣 비율을 채점합니다.
 
-수종 수피 원목은 `oak_log`, `spruce_log`, `dark_oak_log`, `birch_log`, `palm_log`, `pine_log`, `willow_log`, `cherry_log`, `deadwood_log`입니다. 컷아웃 잎은 모든 잎 수종(`oak`, `birch`, `conifer`, `palm`, `shrub`, `berry`, `willow`, `sakura`, `maple_autumn`, `spruce_snow`, `larch_gold`, `linden_urban`, `cypress`, `acacia`, `moss_vine`, `ginkgo_gold`)의 `<species>_leaves`와 `spruce_leaves`입니다. 잎은 월드 `leaf_base.png` 아틀라스와 같은 16x16 픽셀을 쓰므로 단독 나무 GLB가 월드 안 잎과 일치합니다. 기본 Java `.nbt` 출력은 계층을 래스터화해 Ashfox 전용 수종을 가장 가까운 바닐라 블록으로 기록하며(예: `willow_log`는 `minecraft:mangrove_log`, `palm_leaves`는 `minecraft:jungle_leaves`) 작성된 비나무 블록과 파낸·보호된 공기 셀을 그대로 보존합니다.
+수종 수피 원목은 `oak_log`, `spruce_log`, `dark_oak_log`, `birch_log`, `palm_log`, `pine_log`, `willow_log`, `cherry_log`, `deadwood_log`입니다. 컷아웃 잎은 모든 잎 수종(`oak`, `birch`, `conifer`, `palm`, `shrub`, `berry`, `willow`, `sakura`, `maple_autumn`, `spruce_snow`, `larch_gold`, `linden_urban`, `cypress`, `acacia`, `moss_vine`, `ginkgo_gold`)의 `<species>_leaves`와 `spruce_leaves`입니다. 기본 Java `.nbt` 출력은 계층을 래스터화해 Ashfox 전용 수종을 가장 가까운 바닐라 블록으로 기록하며(예: `willow_log`는 `minecraft:mangrove_log`, `palm_leaves`는 `minecraft:jungle_leaves`) 작성된 비나무 블록과 파낸·보호된 공기 셀을 그대로 보존합니다.
 
 구조물 자체의 각 `export design`은 변형입니다. 필드(가져온 `alias.Design.field` 값 포함)가 같은 이름의 params를 덮어쓰고 파생 params는 순서대로 다시 계산됩니다. 워크스페이스 컴파일은 각 디자인(예: `young`, `mature` 성장 단계)을 `variants.<design>` 아래 별도의 결정적 구조물 산출물로 제공합니다.
 
-표준 나무 수종은 `std/asset/tree/<species>`(가로수는 `std/asset/street/urban_street_tree`)에 정의되며 표준 수종 데이터를 `std/world/tree/species`에서 한 번 참조합니다. 엔진의 `TreeSpeciesMeta` 레지스트리는 `TREE_SCALE_TIERS` 등급 안에서 각 수종의 디자인 이름과 크기 범위를 관리합니다. 가로수 등급(`urban_street_tree`)은 1.4m 그레이트 구덩이 안에 곧은 줄기를 세우며 높이 6.2~7.5m, 수관 폭 3~4m, 최소 통과 높이 2.4m입니다. 마당 등급(`orchard_tree`, `blossom_maple`)은 높이 5~8m, 수관 폭 최대 6m, 최소 통과 높이 2.2m입니다. 숲 등급 수종은 더 큰 개별 크기 범위와 경사면에 밀착하는 버팀뿌리를 유지합니다. `alpine_snag`, `blossom_maple`, `savanna_cypress`, `urban_street_tree`처럼 디자인에 따라 수피·잎·잎 없는 고사목 형태가 바뀌는 나무는 각 형태의 연산을 `repeat`으로 묶고 디자인에서 `count`를 정합니다(`1`은 선택 형태를 실행, `0`은 깔끔하게 생략).
+표준 나무 수종은 `std/asset/tree/<species>`(가로수는 `std/asset/street/urban_street_tree`)에 정의됩니다. 가로수 등급(`urban_street_tree`)은 1.4m 그레이트 구덩이 안에 곧은 줄기를 세우며 높이 6.2~7.5m, 수관 폭 3~4m, 최소 통과 높이 2.4m입니다. 마당 등급(`orchard_tree`, `blossom_maple`)은 높이 5~8m, 수관 폭 최대 6m, 최소 통과 높이 2.2m입니다. 숲 등급 수종은 더 큰 개별 크기 범위와 경사면에 밀착하는 버팀뿌리를 유지합니다. `alpine_snag`, `blossom_maple`, `savanna_cypress`, `urban_street_tree`처럼 디자인에 따라 수피·잎·잎 없는 고사목 형태가 바뀌는 나무는 각 형태의 연산을 `repeat`으로 묶고 디자인에서 `count`를 정합니다(`1`은 선택 형태를 실행, `0`은 깔끔하게 생략).
 
 {{source-code:0}}
 
-### 월드 소품과 토목 키트
+### 월드 소품
 
-`traits { tags = [prop]; }` 구조물에는 월드에 배치할 소품이나 키트 조각의 블록 격자를 작성합니다. 예를 들어 `assets/structures/nature/`에 바위(`natural_boulder`), 쓰러진 나무와 그루터기(`deadfall`), 관목과 생울타리(`shrub_hedge`) 구조물을 둘 수 있습니다. 각 구조물의 `export design` 이름은 월드에서 배치할 수 있는 에셋 ID입니다. 기존 쓰러진 나무 구조물 이름, 파일 이름, 월드 임포트 별칭은 `deadfall`로 바꾸세요. `oak_log`, `spruce_log`, `mossy_stump` 디자인 이름은 그대로 사용합니다.
-
-`assets/structures/civil/`의 `fort_bastion_tower`와 `fort_gatehouse`는 각각 하나의 구조물로 배치됩니다. `bridge_arch`, `bridge_timber`, `bridge_girder`, `bridge_ford`는 `deck_slice`, `abutment`, `pier_shaft` 같은 이름의 디자인으로 반복 배치할 조각을 제공합니다. 월드 컴파일러는 가져온 구조물의 격자를 계획된 위치와 방향에 맞춰 배치합니다. 월드 임포트와 배치 방법은 [월드 소품과 키트](worlds.md#world-props-and-kits)를 참고하세요.
+`traits { tags = [prop]; }` 구조물에는 월드에 배치할 소품의 블록 격자를 작성합니다. 월드 임포트와 배치 방법은 [월드 소품과 키트](worlds.md#world-props-and-kits)를 참고하세요.
 
 ## 팔레트, 재질 믹스, 커스텀 모델 결합
 

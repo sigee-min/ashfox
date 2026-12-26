@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict';
 import * as regional from '../../src/compiler/world/regional';
 import { registerTest } from '../support/pending';
-import { acrossOf, mixLayer } from '../../src/compiler/world/regional/surfaceMix';
 import {
   checkTown,
   inputOf,
@@ -15,55 +14,188 @@ import {
   put,
 } from '../support/regionalplan';
 
-const point = (at: string) => ({ x: +at.split(',')[0]!, z: +at.split(',')[1]! });
+// A few houses give a street to dress and a quay; the whole town is checked once.
+const CORE = `place homes { in = core; use = [k.unit, k.hall]; count = 2; front = main; }
+  place wharf { in = core; use = m.unit; count = 1; support = shore; }
+  populate lamps { along = main; use = k.post; spacing = 10b; }`;
+const FEW = `${CORE} ${TOWN.slice(TOWN.indexOf('  zone w'))}`;
+// A small zone with land for four halls and frontage for two, so the search ends on its own.
+const CRAMPED = `zone q { on = ground; scale = small; density = k.outer; size = (48b, 48b); civic = c;
+    at = (-50b, -40b); frame = terrain; loops = 0; walk_width = 2; walk_surface = k.paving; }
+  plaza c { in = q; size = (5b, 5b); at = (-12b, 0b); frame = zone; links = [d]; style = k.yard; }
+  plaza d { in = q; size = (5b, 5b); at = (12b, 0b); frame = zone; tolerance = 12b; style = k.yard; }
+  path tq { in = q; rank = access; street = k.lane; from = c; to = d; surface = k.paving; }
+  place x { in = q; use = k.hall; count = 4; }`;
+
 const run = async (): Promise<void> => {
-  for (const [streets, asked, want] of [
-    ['a local 2 -1,0 1,0', '-1,0 -1,1 1,0 1,1', 'a50 a50 a50 a50'],
-    ['a local 3 -1,0 1,0', '-1,-1 -1,0 -1,1 1,-1 1,0 1,1', 'a67 a0 a67 a67 a0 a67'],
-    ['a local 4 0,0 2,0', '0,-1 0,0 0,1 0,2 2,-1 2,0 2,1 2,2', 'a75 a25 a25 a75 a75 a25 a25 a75'],
-    ['a local 5 -1,0 1,0', '1,-2 1,-1 1,0 1,1 1,2 -1,-2 -1,2', 'a80 a40 a0 a40 a80 a80 a80'],
-    ['a local 4 -3,0 0,0 0,3', '2,-1 1,0 0,1 -1,2', 'a75 a25 a25 a75'], // across a turn
-    ['a local 3 -3,0 3,0;z central 4 0,-3 0,3', '2,0', 'z75'], // the higher rank decides
-  ] as const) {
-    const edges = streets.split(';').map((street) => {
-      const [pathId = '', rank, width, ...turns] = street.split(' ');
-      return { pathId, rank: rank as 'local', width: +width!, centerline: turns.map(point) };
-    });
-    const on = { surface: 'street' as const, routeIds: edges.map((edge) => edge.pathId) };
-    const cells = asked.split(' ').map((c) => ({ ...point(c), ...on }));
-    const got = [...acrossOf(cells, edges).values()];
-    assert.equal(got.map((c) => `${c.route}${Math.round(c.share * 100)}`).join(' '), want, streets);
-  }
-  const mix = { id: 'p', patchBlocks: 3, layers: [0, 1, 2].map((edge) => ({ weight: 1, edge })) };
-  const at = [mixLayer(5, mix, -7, 5, 0.5), mixLayer(5, mix, -40, -9, 1)];
-  assert.deepEqual([...at, mixLayer(5, mix, 13, 21, 0)], [0, 1, 2]);
-  const emptyColumn = { ...mix, layers: [1, 0].map((weight) => ({ weight, edge: 0 })) };
-  for (let x = -30; x < 30; x += 1) assert.equal(mixLayer(5, emptyColumn, x, 0, 0.5), 0);
   checkTown(4);
+  // A way that has to cross water needs the pier its path permits; the deck shows that surface.
+  const far = TOWN.slice(TOWN.indexOf('  zone w')).replace('at = (-55b, 40b)', 'at = (0b, 0b)');
+  const piered = regional.planRegionalWorld(
+    inputOf(1, far.replace('to = b;', 'to = b; pier = k.coped;'), 'k.lane', 'strait'),
+  );
+  assert.ok(piered.ok);
+  const laidOver = tilesOf(piered.plan).flatMap((tile) => tile.ground);
+  const deck = laidOver.filter((cell) => cell.surface === 'bridge');
+  assert.ok(deck.length > 0 && deck.every((cell) => cell.paving?.endsWith('coped')), 'no deck');
+  // What a street and a square carry stands beside them, and a run ends in a post.
+  const dressed = FEW.replace(
+    'rank = access; street = k.lane; surface = k.paving',
+    'rank = access; street = k.dressed; surface = k.trod',
+  ).replace('links = [b]; style = k.yard', 'links = [b]; style = k.court');
+  const hung = regional.planRegionalWorld(inputOf(1, dressed));
+  assert.ok(hung.ok, hung.ok ? '' : hung.error.message);
+  const things = tilesOf(hung.plan).flatMap((tile) => tile.objects);
+  room(tilesOf(hung.plan));
+  const of = (rule: string, from = things) =>
+    from.filter(({ id }) => id.startsWith(`edge:${rule}:`));
+  const [rails, ring] = [of('railing'), of('lamp_row')];
+  const posts = rails.filter((thing) => thing.packId.endsWith('post'));
+  assert.ok(posts.length > 0 && rails.length > 3 * posts.length, `${posts.length} posts`);
+  assert.ok(new Set(rails.map(({ facing }) => `${facing.dx},${facing.dz}`)).size > 1, 'one side');
+  for (const { id, packId, origin } of rails) {
+    const near = rails.filter(({ origin: at }) => {
+      return Math.max(Math.abs(at.x - origin.x), Math.abs(at.z - origin.z)) === 1;
+    });
+    assert.ok(near.length >= 2 || packId.endsWith('post'), `a run ends in ${id}`);
+  }
+  assert.ok(ring.length >= 2, `${ring.length} lamps round the square`);
+  // One thing stands in the middle with its bypass free; a square without that room is refused (below).
+  const [middle, ...more] = of('center');
+  assert.ok(middle && more.length === 0, 'one thing in the middle');
+  const off = ({ origin: { x, z } }: (typeof things)[number]) =>
+    Math.max(Math.abs(x - middle.origin.x), Math.abs(z - middle.origin.z));
+  const clear = things.every((thing) => thing === middle || off(thing) > 1);
+  assert.ok(clear, 'the bypass is taken');
+  assert.equal(Math.min(...ring.map(off)), 2, 'off the middle');
+  const tight = dressed.replace('style = k.court', 'style = k.crowded');
+  const sized = hung.plan.zones.some((zone) => zone.kit.size === 2);
+  assert.ok(sized, 'the files of what was set');
+  // A house on a slope shows its foundation: under its floor and against the cut.
+  const faced = tilesOf(hung.plan).flatMap(({ contacts }) => contacts.filter((cell) => cell.face));
+  assert.deepEqual([...new Set(faced.map(({ bearing }) => bearing))].sort(), [false, true]);
+  // A way takes no `edge` share; where it climbs it is stair from side to side, banked.
+  const trail = tilesOf(hung.plan).flatMap((tile) => tile.ground);
+  const byCell = new Map(trail.map((cell) => [`${cell.x},${cell.z}`, cell]));
+  const around = ({ x, z }: { x: number; z: number }) =>
+    [-1, 1].flatMap((d) => [`${x + d},${z}`, `${x},${z + d}`]);
+  const beside = (cell: (typeof trail)[number]) =>
+    around(cell).flatMap((key) => byCell.get(key) ?? []);
+  const paved = (cell: (typeof trail)[number], name: string) => cell.paving?.endsWith(name);
+  const way = trail.filter((cell) => paved(cell, 'trod'));
+  assert.ok(way.length > 0 && way.every((cell) => cell.material === 0), 'an edge share on a way');
+  const steps = trail.filter((cell) => paved(cell, 'flight'));
+  assert.ok(steps.length > 0, 'the trail climbs without a stair');
+  for (const cell of way.filter((c) => c.surface === 'street'))
+    assert.ok(
+      beside(cell).every((n) => n.surface === 'verge' || n.surface === 'walk' || n.y === cell.y),
+      `no stair at ${cell.x},${cell.z}`,
+    );
+  const banks = trail.filter((cell) => paved(cell, 'wall'));
+  const banked = banks.every(
+    (c) => c.surface === 'verge' && beside(c).some((n) => paved(n, 'flight')),
+  );
+  assert.ok(banks.length > 0 && banked, 'no bank by the steps');
+  // A waterfront street builds the land to the water out: paved, faced, coped at the water, and
+  // the houses on it stand at its level.
+  const moored = `${CORE} populate skiffs { along = main; use = k.spare; count = 1;
+    support = water; }`;
+  const shore = regional.planRegionalWorld(inputOf(1, moored, 'k.dressed'));
+  assert.ok(shore.ok, shore.ok ? '' : shore.error.message);
+  const wharfs = tilesOf(shore.plan);
+  const wet = new Set(
+    wharfs.flatMap(({ terrain: { minX, minZ, tileBlocks, waterKind } }) =>
+      [...waterKind.keys()].flatMap((at) =>
+        waterKind[at] ? `${minX + (at % tileBlocks)},${minZ + Math.floor(at / tileBlocks)}` : [],
+      ),
+    ),
+  );
+  const laid = wharfs.flatMap((tile) => tile.ground);
+  const quay = laid.filter((cell) => cell.surface === 'quay');
+  assert.ok(quay.length > 0 && quay.every((cell) => cell.face?.paving.endsWith('faced')));
+  const coped = new Set(laid.filter((c) => paved(c, 'coped')).map((c) => `${c.x},${c.z}`));
+  const atWater = (cell: { x: number; z: number }) => around(cell).some((c) => wet.has(c));
+  const kerb = quay.filter((cell) => atWater(cell) && !paved(cell, 'flight'));
+  assert.ok(coped.size > 0 && kerb.every((c) => coped.has(`${c.x},${c.z}`)));
+  // Under a house at the water the quay's wall stays, also where a walk crosses it.
+  const level = new Map(quay.map((cell) => [`${cell.x},${cell.z}`, cell.y]));
+  const houses = wharfs.flatMap((tile) => tile.structures);
+  const under = houses
+    .flatMap(({ footprint }) => cellsOf(footprint))
+    .filter(([x, z]) => !wet.has(`${x},${z}`) && atWater({ x, z }));
+  const walled = laid.filter((cell) => cell.face?.paving.endsWith('faced'));
+  const wall = new Set(walled.map((cell) => `${cell.x},${cell.z}`));
+  assert.ok(under.length > 0 && under.every((cell) => wall.has(String(cell))), 'a hole');
+  for (const { id, origin, footprint } of houses) {
+    const near = cellsOf(footprint, 1).flatMap((cell) => level.get(String(cell)) ?? []);
+    assert.ok(
+      near.every((y) => Math.abs(y - origin.y) <= 1),
+      `${id} at ${origin.y} off its quay at ${near}`,
+    );
+  }
+  // A wall rule hangs its things under the edge of a drop, against its face, or from the foot
+  // of a house wall; with no face listed for vines nothing drapes from the top.
+  const fills = wharfs.flatMap((tile) => tile.objects);
+  const [hangs, mounted, draped] = ['course', 'mounted', 'draped'].map((rule) => of(rule, fills));
+  assert.ok(hangs!.length > 0 && mounted!.length > 0 && draped!.length === 0, 'the walls');
+  // A wall rule keeps its clear of openings, walks and doors: without either more would hang here.
+  assert.ok(mounted!.length <= 47, `${mounted!.length} mounted`);
+  assert.match(shore.plan.warnings.map((w) => w.message).join(), /"draped" leaves \d+ of its/);
+  for (const { id, origin, facing } of hangs!) {
+    const [x, z] = [origin.x + facing.dx, origin.z + facing.dz];
+    const over = laid.find((cell) => cell.x === x && cell.z === z);
+    assert.ok(over && origin.y < over.y, `${id} hangs on nothing`);
+  }
+  // Beside what berths, a water stair steps down from the quay with nothing on it; a street
+  // where nothing berths has none.
+  const stairs = (cells: typeof laid) =>
+    cells.filter((cell) => cell.surface === 'quay' && paved(cell, 'flight'));
+  const held = fills.flatMap(({ footprint, origin }) =>
+    cellsOf(footprint).map((cell) => `${cell},${origin.y}`),
+  );
+  const free = stairs(laid).every(
+    (cell) =>
+      !held.includes(`${cell.x},${cell.z},${cell.y}`) &&
+      around(cell).some((key) => (level.get(key) ?? -Infinity) > cell.y),
+  );
+  assert.ok(stairs(laid).length >= 2 && free, 'no steps to the water');
+  const bare = regional.planRegionalWorld(inputOf(1, CORE, 'k.dressed'));
+  assert.ok(bare.ok);
+  assert.equal(stairs(tilesOf(bare.plan).flatMap((tile) => tile.ground)).length, 0);
   const crowd = `populate woodtrees { in = core; use = k.tree; density = 0.2; }
   populate zlowtrees { in = core; use = k.lowtree; density = 0.2; }
   populate cats { in = core; use = k.cats; density = 0.05; }
   populate crowd { in = core; use = k.post; density = 1; }`;
-  const core = TOWN.slice(0, TOWN.indexOf('  zone w'));
-  const full = regional.planRegionalWorld(inputOf(7, `${core} ${crowd}`));
+  const full = regional.planRegionalWorld(inputOf(2, `${CORE} ${crowd}`));
   assert.ok(full.ok);
   const dense = tilesOf(full.plan);
   room(dense);
-  // A crown high enough stays over a street, also across the border of its tile.
-  const open = new Set(dense.flatMap((t) => t.ground).map((c) => `${c.x},${c.z}`));
+  // Things along a street stand on either side of it, looking back at it.
+  const lamps = dense.flatMap((t) => t.objects).filter(({ id }) => id.includes('lamps'));
+  const beyond = lamps.filter(({ facing }) => facing.dx === 1 || facing.dz === 1);
+  assert.ok(beyond.length > 0, 'no lamp stands west or north of its street');
+  // A crown two blocks up stays over a street that keeps two blocks free, also across the
+  // border of its tile; over one that keeps three it is refused.
   const tileOf = (x: number, z: number) => `${Math.floor(x / 32)},${Math.floor(z / 32)}`;
-  const across = dense
-    .flatMap((t) => t.objects)
-    .filter(({ id, origin, footprint }) => {
-      const reaches = cellsOf(footprint, 2).filter((c) => open.has(String(c)));
-      const anchor = tileOf(origin.x, origin.z);
-      return id.includes('woodtrees') && reaches.some(([x, z]) => tileOf(x, z) !== anchor);
-    });
-  assert.ok(across.length > 0, 'no high crown reaches over a street of the next tile');
+  const overStreet = (tiles: typeof dense) => {
+    const open = new Set(tiles.flatMap((t) => t.ground).map((c) => `${c.x},${c.z}`));
+    return tiles
+      .flatMap((t) => t.objects)
+      .filter(({ id }) => id.includes('woodtrees'))
+      .flatMap(({ origin, footprint }) =>
+        cellsOf(footprint, 2).filter(
+          (c) => open.has(String(c)) && tileOf(...c) !== tileOf(origin.x, origin.z),
+        ),
+      );
+  };
+  assert.ok(overStreet(dense).length > 0, 'no crown over the next tile');
+  const tall = regional.planRegionalWorld(inputOf(2, `${CORE} ${crowd}`, 'k.dressed'));
+  assert.ok(tall.ok);
+  assert.equal(overStreet(tilesOf(tall.plan)).length, 0, 'under 3b');
   // Where the arm of a turned thing points: it is never over a street, though the thing is by one.
   const arm: Record<string, number[]> = { '0,1': [1, 0], '1,0': [0, -1], '0,-1': [-1, 0] };
   const arms = `populate zarms { in = core; use = k.arm; density = 1; }`;
-  const armed = regional.planRegionalWorld(inputOf(7, `${core} ${arms}`));
+  const armed = regional.planRegionalWorld(inputOf(7, `${CORE} ${arms}`));
   assert.ok(armed.ok);
   const armedTiles = tilesOf(armed.plan);
   const streets = new Map(armedTiles.flatMap((t) => t.ground).map((c) => [`${c.x},${c.z}`, c.y]));
@@ -86,31 +218,30 @@ const run = async (): Promise<void> => {
   };
   const [thin, thick] = [grown(0.001), grown(0.002)];
   assert.ok(thin > 0 && thick > 1.8 * thin && thick < 2.2 * thin, `${thin} and ${thick} trees`);
-  for (const [blocks, code] of [
+  /** A source change, the code it is refused with, what the error marks, and the terrain. */
+  type Refused = [blocks: string, code: string, mark?: string, preset?: string];
+  const refusals: Refused[] = [
+    [far, 'slope', 'path trail', 'strait'],
+    [tight, 'no-room', 'plaza a'],
     ['place x { in = core; use = [k.unit, k.walled]; count = 2; }', 'unreachable-door'],
     ['place x { in = core; use = k.unit; count = 1; support = shore; }', 'unreachable-door'],
     ['place x { in = core; use = k.attic; count = 1; }', 'no-front-port'],
-    ['place x { in = core; use = [k.unit, k.hall]; count = 99; }', 'unsatisfied_lot'],
+    [CRAMPED, 'search_exhausted', 'place x'],
+    [
+      `plaza c { in = q; size = (5b, 5b); links = [d]; style = k.yard; }
+       zone q { on = ground; scale = small; density = k.outer; size = (40b, 40b); civic = c; }
+       plaza d { in = q; size = (5b, 5b); style = k.yard; }`,
+      'invalid_input',
+    ],
     ['populate x { in = core; use = k.post; count = 99999; }', 'no-room'],
     ['populate x { in = core; use = k.post; count = 9999; support = water; }', 'no-room'],
-  ] as const) {
-    const result = regional.planRegionalWorld(inputOf(1, blocks));
+  ];
+  for (const [blocks, code, mark = blocks.slice(0, 7), preset] of refusals) {
+    const result = regional.planRegionalWorld(inputOf(1, blocks, 'k.lane', preset));
     assert.ok(!result.ok, blocks);
     assert.equal(result.error.code, `world.${code}`, blocks);
     const marked = read('a/world.ashfox')!.slice(result.error.span.start.offset);
-    assert.ok(marked.startsWith(blocks.slice(0, 7)), `${code} marks ${marked.slice(0, 20)}`);
-  }
-  for (const id of ['3 1', '1 1', '1 5']) {
-    const [weight, edge] = id.split(' ').map(Number) as [number, number];
-    const first = { weight, edge };
-    const even = { id, patchBlocks: 3, layers: [first, { weight: 1, edge: 3 }] };
-    for (const across of [0, 1]) {
-      const share = across ? edge / (edge + 3) : weight / (weight + 1);
-      let hits = 0;
-      for (let x = -300; x < 300; x += 1)
-        for (let z = -60; z < 60; z += 1) hits += mixLayer(5, even, x, z, across) === 0 ? 1 : 0;
-      assert.ok(Math.abs(hits / 72000 - share) < 0.04, `${id} at ${across}: ${hits}`);
-    }
+    assert.ok(marked.startsWith(mark), `${code} marks ${marked.slice(0, 20)}`);
   }
   const heard = (blocks: string) => {
     const result = regional.planRegionalWorld(inputOf(1, `audio = k.calm; ${blocks}`));
@@ -118,7 +249,7 @@ const run = async (): Promise<void> => {
     return result.plan.warnings.map((warning) => warning.message);
   };
   const shelf = 'shelf matches no height in w';
-  assert.deepEqual(heard(TOWN), [shelf], 'water and houses are there');
+  assert.deepEqual(heard(FEW), [shelf], 'water and houses are there');
   assert.deepEqual(heard(''), ['hearth matches no building in w', shelf]);
   const wide = regional.planRegionalWorld({ ...inputOf(1, ''), objectOf: () => grid([3, 1, 1]) });
   assert.equal(wide.ok || wide.error.code, 'world.decoration-too-large');

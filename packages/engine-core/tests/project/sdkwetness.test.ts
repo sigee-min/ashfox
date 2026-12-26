@@ -63,8 +63,6 @@ import { STD_AMBIENT_PATH, STD_AMBIENT_SOURCE } from '../support/worldparticles'
     resolveLook(ref, 'w', (f) => (f.endsWith('ex.ashfox') ? s : undefined)).look;
   const zeroed = ex.replace(/(grade_(?:saturation|\w+_fade)) = [\d.]+;/g, '$1 = 0;');
   const [om, zr] = [ld(base), ld(zeroed)];
-  const at = atmosphereFromLook(zr);
-  lookWire.checkWorldAtmosphere(at);
   const zG = { saturation: 0, shadowFade: 0, highlightFade: 0, contrast: 1 };
   const oG = { ...DEFAULT_POST_FILM_GRADE };
   assert.deepEqual([om.grade, zr.grade, lookWire.readResolvedLook(zr).grade], [oG, zG, zG]);
@@ -78,18 +76,15 @@ import { STD_AMBIENT_PATH, STD_AMBIENT_SOURCE } from '../support/worldparticles'
       new RegExp(k),
     );
   }
-  const badG = (g: object, k: string) =>
-    [
-      [() => lookWire.readResolvedLook({ ...om, grade: { ...oG, ...g } }), k],
-      [() => lookWire.checkWorldAtmosphere({ ...at, grade: { ...at.grade, ...g } }), k],
-    ] as const;
-  for (const [fn, k] of [
-    badG({ saturation: 2.1 }, 'saturation')[0],
-    ...badG({ warmRgb: [255, 255, 255] }, 'warmRgb'),
-    ...badG({ coolRgb: [255, 255, 255] }, 'coolRgb'),
-    badG({ wetRoughnessFloor: 0.12 }, 'wetRoughnessFloor')[1],
-  ])
-    assert.throws(fn, new RegExp(k));
+  for (const [g, k] of [
+    [{ saturation: 2.1 }, 'saturation'],
+    [{ warmRgb: [255, 255, 255] }, 'warmRgb'],
+    [{ coolRgb: [255, 255, 255] }, 'coolRgb'],
+  ] as const)
+    assert.throws(
+      () => lookWire.readResolvedLook({ ...om, grade: { ...oG, ...g } }),
+      new RegExp(k),
+    );
 }
 
 // 2. Real Chrome WebGL2 execution of wetness, shore-wetness & PBR ripple kernels + puddle targets.

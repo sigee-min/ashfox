@@ -17,7 +17,7 @@ import type {
   WorldSurfaceLayer,
 } from '../../../project/world/intent';
 import type { AccessFailureReason, CardinalDir, WalkCell, WalkSurfaceKind } from '../access';
-import type { Bounds2, PublicCell, QuarterTurn } from '../frontage';
+import type { Band, Bounds2, QuarterTurn, SurfaceKind } from '../frontage';
 import type {
   CatchmentSummary,
   RegionGround,
@@ -32,6 +32,11 @@ export type StructureShapeGrid = Pick<
   'size' | 'originY' | 'states' | 'voxels' | 'openings'
 >;
 export type RegionalPack = WorldPack<StructureShapeGrid>;
+export interface House {
+  readonly grid: StructureShapeGrid;
+  /** Faces that may carry vines, in the structure's own directions. */
+  readonly vines: readonly string[];
+}
 /** A prop or actor file as the build compiles it. */
 export type ObjectSource =
   | (CompiledModel & {
@@ -51,7 +56,7 @@ export interface RegionalInput {
   readonly blocks?: AshfoxSettings['blocks'];
 }
 
-export type GroundKind = PublicCell['surface'] | 'shoulder' | 'walk';
+export type GroundKind = SurfaceKind | Band | 'walk' | 'quay';
 
 /** A cell whose ground the plan sets; `y` is its upper face. */
 export interface GroundCell extends WalkCell {
@@ -62,11 +67,18 @@ export interface GroundCell extends WalkCell {
   readonly paving?: string;
   /** Layer of that paving, in source order. */
   readonly material?: number;
+  /** Of a quay: the surface and layer that the sides of its column show under the paving. */
+  readonly face?: { readonly paving: string; readonly material: number };
 }
 
-/** A cell whose ground a building sets: a `bearing` one carries it, the others are cut back. */
+/**
+ * A cell whose ground a building sets or faces: a `bearing` one carries it, the others are cut
+ * back to it or hold back the cut.
+ */
 export interface ContactCell extends WalkCell {
   readonly bearing: boolean;
+  /** The foundation surface and layer that the sides of the column show. */
+  readonly face?: GroundCell['face'];
 }
 
 export interface PlacedDoor {
@@ -100,7 +112,7 @@ export interface PlacedStructure {
   readonly bottomTick: number;
   /** Upper face of its highest block. */
   readonly topTick: number;
-  /** One per entrance; none with `connect = none`. */
+  /** One per entrance; none afloat. */
   readonly doors: readonly PlacedDoor[];
 }
 
@@ -200,22 +212,29 @@ export interface PlazaView {
 /** An authored preview with `at` and `target` by name, else the view of the first plaza. */
 export type PlanStart = { readonly preview: string } | { readonly view: PlazaView };
 
+/** What the class of a street keeps free over a cell of its way or of a band beside it. */
+export interface Headroom {
+  readonly x: number;
+  readonly z: number;
+  readonly ticks: number;
+}
+
 export interface ZonePlan {
   readonly id: string;
   readonly bounds: Bounds2;
   readonly ground: readonly GroundCell[];
+  readonly headroom: readonly Headroom[];
   readonly contacts: readonly ContactCell[];
   readonly structures: readonly PlacedStructure[];
   readonly objects: readonly PlacedObject[];
+  /** The file of each prop that its streets and squares set, by its id. */
+  readonly kit: ReadonlyMap<string, string>;
   /** Of the first plaza of this zone, in source order. */
   readonly view?: PlazaView;
 }
 
 export interface RegionalStats {
   readonly frontageSolves: number;
-  readonly accessBatches: number;
-  /** Lot entries barred because their door could not be reached. */
-  readonly barredEntries: number;
   /** Times a place block had to turn to another front port. */
   readonly portChanges: number;
   /** Region tiles generated to lay out the zones. */
@@ -291,6 +310,7 @@ export interface RegionalTile {
   readonly columns: TileColumns;
   readonly decorations: readonly DecorationGroup[];
   readonly ground: readonly GroundCell[];
+  readonly contacts: readonly ContactCell[];
   /** Structures and objects whose origin lies in this tile. */
   readonly structures: readonly PlacedStructure[];
   readonly objects: readonly PlacedObject[];

@@ -1,7 +1,6 @@
 ashfox 1
 // Silver birch: graceful slender white-barked stems, delicate twigs and airy oval foliage.
 structure silver_birch {
-  import "std/world/tree/species" as species;
   import "std/structure/tree/palette" as pal;
 
   density = 1;
@@ -25,7 +24,7 @@ structure silver_birch {
   export design grove_tall { use_slender: int = 0; use_tall: int = 1; }
 
   palette {
-    bark = species.silver_birch.block;
+    bark = birch_log;
     leaves = pal.Birch.leaves;
   }
 

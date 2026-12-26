@@ -1,0 +1,163 @@
+ashfox 1
+module edges {
+  import "std/world/prop/garden" as garden;
+  import "std/world/prop/countryside" as country;
+
+  export prop bracket = "std/asset/street/wall_lantern";
+  export prop arm_post = "std/asset/street/arm_post";
+  export prop light = "std/asset/street/modern_streetlight";
+  export prop marker = "std/asset/street/modern_bollard";
+  export prop board = "std/asset/notice_board";
+
+  export edge rails {
+    at = [drop, stair]; side = both; density = 1;
+    order = even; attach = ground; clear = 0b;
+    item rail { use = garden.rail; weight = 1; }
+  }
+
+  export edge waterfront {
+    at = [drop, curb]; side = water; density = 1;
+    order = even; attach = ground; clear = 0b;
+    item rail { use = garden.rail; weight = 1; }
+  }
+
+  export edge low_posts {
+    at = [stair, stair_foot, drop, verge]; side = alternate; spacing = (4b, 6b);
+    order = even; attach = ground; clear = 1b;
+    item post { use = garden.post; weight = 1; }
+  }
+
+  export edge cargo {
+    at = [corner, terrace]; side = alternate; density = 0.24;
+    order = mixed; attach = ground; clear = 1b;
+    item barrel { use = country.barrel; weight = 1; }
+    item crate { use = country.crate; weight = 2; }
+  }
+
+  export edge undergrowth {
+    at = [verge, stair_foot, terrace]; side = both; density = 0.68; group = (2, 4);
+    order = mixed; attach = ground; clear = 0b;
+    item tuft { use = country.tuft; weight = 6; }
+    item thicket { use = garden.shrub; weight = 1; }
+    item stone { use = country.boulder; weight = 1; }
+    item bed { use = garden.bed; weight = 1; }
+    item flowers { use = country.flowers; weight = 2; }
+  }
+
+  export edge beds {
+    at = [wall_foot, stair_foot, terrace, verge]; side = both; density = 0.68; group = (2, 4);
+    order = mixed; attach = ground; clear = 0b;
+    item flowers { use = garden.bed; weight = 6; }
+    item scatter { use = country.flowers; weight = 2; }
+    item hedge { use = garden.hedge; weight = 1; }
+  }
+
+  export edge vines {
+    at = [wall_foot]; side = both; density = 0.36;
+    order = even; attach = wall; from = top; reach = (3b, 5b); clear = 1b;
+    item ivy { use = garden.ivy; weight = 3; }
+    item blooming { use = garden.flowering_ivy; weight = 1; }
+  }
+
+  export edge wall_lanterns {
+    at = [wall_foot]; side = both; spacing = (8b, 12b);
+    order = even; attach = wall; from = foot; reach = (1b, 1b); clear = 1b;
+    item lantern { use = bracket; weight = 1; }
+  }
+
+  export edge stair_lights {
+    at = [stair]; side = alternate; spacing = (14b, 18b);
+    order = even; attach = ground; clear = 1b;
+    item lamp { use = arm_post; weight = 1; }
+  }
+
+  // A corner is a single station, so use a share of corners rather than a run length.
+  export edge corner_lights {
+    at = [corner]; side = both; density = 0.0625;
+    order = even; attach = ground; clear = 1b;
+    item lamp { use = arm_post; weight = 1; }
+  }
+
+  export edge crowns {
+    at = [verge]; side = alternate; spacing = (7b, 12b);
+    order = mixed; attach = ground; clear = 2b;
+    item oak { use = country.oak; weight = 2; }
+    item park { use = garden.maple_park; weight = 2; }
+    item birch { use = country.birch; weight = 3; }
+    item maple_autumn { use = garden.maple_autumn; weight = 2; }
+    item pink { use = garden.sakura_graceful; weight = 1; }
+  }
+
+  export edge trim {
+    at = [lot]; side = both; density = 1;
+    order = even; attach = ground; clear = 0b;
+    item hedge { use = garden.hedge; weight = 1; }
+  }
+
+  export edge fence {
+    at = [lot]; side = both; density = 1;
+    order = even; attach = ground; clear = 0b;
+    post = garden.post;
+    item rail { use = garden.rail; weight = 1; }
+  }
+
+  export edge avenue {
+    at = [verge]; side = both; spacing = (11b, 11b);
+    order = even; attach = ground; clear = 2b;
+    item avenue_tree { use = garden.street_tree; weight = 6; }
+    item maple_autumn { use = garden.maple_autumn; weight = 1; }
+    item pink { use = garden.sakura_graceful; weight = 1; }
+  }
+
+  export edge city_lights {
+    at = [curb]; side = alternate; spacing = (18b, 18b);
+    order = even; attach = ground; clear = 1b;
+    item light { use = light; weight = 1; }
+  }
+
+  export edge hill_lights {
+    at = [verge]; side = alternate; spacing = (18b, 18b);
+    order = even; attach = ground; clear = 1b;
+    item light { use = light; weight = 1; }
+  }
+
+  export edge lane_lights {
+    at = [verge]; side = alternate; spacing = (20b, 24b);
+    order = even; attach = ground; clear = 1b;
+    item lantern { use = country.lantern; weight = 1; }
+  }
+
+  export edge quay_lights {
+    at = [curb]; side = land; spacing = (12b, 16b);
+    order = even; attach = ground; clear = 1b;
+    item lantern { use = country.lantern; weight = 1; }
+  }
+
+  export edge corners {
+    at = [corner]; side = both; density = 1;
+    order = even; attach = ground; clear = 0b;
+    item marker { use = marker; weight = 1; }
+  }
+
+  export edge border {
+    at = [verge, lot]; side = both; density = 0.95;
+    order = even; attach = ground; clear = 0b;
+    item hedge { use = garden.hedge; weight = 1; }
+    item flowers { use = garden.bed; weight = 2; }
+  }
+
+  export edge seats {
+    at = [corner]; side = alternate; density = 0.5;
+    order = even; attach = ground; clear = 1b;
+    item bench { use = country.bench; weight = 1; }
+  }
+
+  export edge shrubs {
+    at = [terrace, wall_foot]; side = both; density = 0.42; group = (2, 4);
+    order = mixed; attach = ground; clear = 0b;
+    item small { use = garden.shrub; weight = 4; }
+    item pair { use = garden.twin_shrub; weight = 3; }
+    item tall { use = garden.tall_shrub; weight = 2; }
+    item run { use = garden.wild_hedge; weight = 1; }
+  }
+}

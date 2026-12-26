@@ -1,0 +1,28 @@
+ashfox 1
+model rail {
+  import "std/model/rig/rigid" as rigid;
+  import "std/model/grain" as grains;
+  import "std/model/prop/rail" as fence;
+  traits { tags = [timber, fence]; }
+  style oak { fill = oak; grain = grains.soft; roughness = 0.8; surface_role = prop_fabric; pattern ao { strength = 0.3; radius = 1u; } }
+  style end { fill = end; grain = grains.soft; roughness = 0.8; surface_role = prop_fabric; pattern ao { strength = 0.3; radius = 1u; } }
+  style iron { fill = iron; grain = grains.soft; roughness = 0.8; surface_role = prop_fabric; pattern ao { strength = 0.3; radius = 1u; } }
+  surface Paint : fence.RailFinish {
+    material opaque { edge_wear = 0; }
+    texture tones {
+      density = 2; background = oak; background_alpha = 255;
+      palette {
+        oak = ramp(#865433, warm);
+        end = ramp(#bc8954, warm);
+        iron = ramp(#463934, warm);
+      }
+      chart upright : oak {}
+      chart cap : end {}
+      chart strap : iron {}
+      chart beam : oak {}
+    }
+  }
+  settings { density = 16; forward = north; profile = prop; }
+  skeleton = rigid.RigidRoot;
+  use body : fence.Rail { frame = rigid.RigidRig; paint = Paint; }
+}

@@ -1,0 +1,31 @@
+ashfox 1
+model wall_lantern {
+  import "std/model/rig/rigid" as rigid;
+  import "std/model/prop/lantern" as lamp;
+  import "std/asset/furniture/frame" as frame;
+
+  traits { tags = [lantern, light]; contact = metal; mount = wall; }
+  // The cage bars stand around the light and would shade what it lights.
+  anchor glow : std.toggle_light { at = (0u, 45u, -5u); exclude = "cage/root/light cage/root/post_nw cage/root/post_ne cage/root/post_sw cage/root/post_se cage/root/rail_n cage/root/rail_s cage/root/rail_w cage/root/rail_e"; }
+  component Carrier {
+    requires rig rigging : rigid.RigidRig;
+    requires surface iron : lamp.Mount;
+    bind bone root to rigging.root;
+    geometry {
+      bone root {
+        cube cap { at = (-3u, 57u, 6u); size = (6u, 1u, 2u); surface = iron.foot; }
+        cube plate { at = (-1.5u, 0u, 6u); size = (3u, 57u, 2u); surface = iron.back; }
+        cube brace { at = (-1u, 50u, 1u); size = (2u, 4u, 5u); surface = iron.brace; }
+        cube arm { at = (-1u, 54u, -8u); size = (2u, 2u, 14u); surface = iron.arm; }
+        cube hook { at = (-1u, 50u, -6u); size = (2u, 4u, 2u); surface = iron.hook; }
+      }
+    }
+  }
+  settings { density = 16; forward = south; profile = prop; }
+  skeleton = rigid.RigidRoot;
+  use support : Carrier { rigging = rigid.RigidRig; iron = lamp.Mount; }
+  use cage : lamp.Lantern {
+    offset = (0u, 40u, -5u);
+    rigging = rigid.RigidRig; skin = lamp.LanternCage; glow = frame.Lamplight;
+  }
+}

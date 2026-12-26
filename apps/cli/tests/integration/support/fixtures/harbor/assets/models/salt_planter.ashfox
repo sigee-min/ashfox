@@ -1,0 +1,50 @@
+ashfox 1
+// A salt aloe in a white enamel trough, one block across.
+model salt_planter {
+  import "std/model/rig/rigid" as rigid;
+  import "std/model/grain" as grains;
+  import "hull/enamel" as ink;
+
+  traits { tags = [coastal_station, flora]; }
+  style blade { fill = jade; grain = grains.soft; roughness = 0.7; surface_role = prop_leaf_broad; }
+  surface finish {
+    material opaque { edge_wear = 0.04; }
+    texture shell {
+      density = 2; background = carbon; background_alpha = 255;
+      palette {
+        carbon = ramp(#223447, metal); pearl = ramp(#e6ebe4, warm);
+        jade = ramp(#6b9f93, cool); flare = ramp(#d97343, warm);
+      }
+      chart foot : ink.rail {}
+      chart bowl : ink.casing {}
+      chart ground : ink.rail {}
+      chart heart_leaf : blade {}
+      chart west_leaf : blade {}
+      chart outer_leaf : blade {}
+      chart front_leaf : blade {}
+      chart back_leaf : blade {}
+      chart bloom : ink.band {}
+    }
+  }
+  component Aloe {
+    requires rig frame : rigid.RigidRig;
+    requires surface skin : finish;
+    bind bone root to frame.root;
+    geometry {
+      bone root {
+        cube base { at = (-6u, 0u, -6u); size = (12u, 2u, 12u); surface = skin.foot; }
+        cube tub { at = (-7u, 2u, -7u); size = (14u, 7u, 14u); surface = skin.bowl; }
+        cube grit { at = (-6u, 9u, -6u); size = (12u, 1u, 12u); surface = skin.ground; }
+        cube heart { at = (-2u, 10u, -2u); size = (4u, 10u, 4u); surface = skin.heart_leaf; }
+        cube tip { at = (-1u, 20u, -1u); size = (2u, 4u, 2u); surface = skin.bloom; }
+        cube west { at = (-5u, 10u, -1u); size = (3u, 6u, 3u); mirror_x = east; surface = skin.west_leaf; }
+        cube outer { at = (-7u, 14u, -1u); size = (2u, 4u, 3u); mirror_x = other; surface = skin.outer_leaf; }
+        cube front { at = (-1u, 10u, -5u); size = (3u, 5u, 3u); surface = skin.front_leaf; }
+        cube back { at = (-2u, 10u, 2u); size = (3u, 8u, 3u); surface = skin.back_leaf; }
+      }
+    }
+  }
+  settings { density = 16; forward = north; profile = prop; }
+  skeleton = rigid.RigidRoot;
+  use plant : Aloe { frame = rigid.RigidRig; skin = finish; }
+}

@@ -1,0 +1,7 @@
+ashfox 1
+structure hedge {
+  import "std/structure/hedgerow" as hedge;
+  traits { tags = [prop, foliage]; }
+  size = (1b, 1b, 1b);
+  place hedge.ClippedEnd { at = (0b, 0b, 0b); }
+}

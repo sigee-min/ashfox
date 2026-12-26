@@ -309,13 +309,6 @@ module ambient {
   export design ParticleAttachments : particle_layout {
     props = EffectObjects;
     structures = EffectBuildings;
-    areas = EffectRegions;
-    terrain = [[temperate_grass, meadow], [riverbed, riverbank], [temperate_forest, deciduous_forest], [beach_sand, shoreline]];
-    dry = [meadow];
-    flowers = [village_garden, flower_trough, stone_planter, orchard_tree, blossom_maple];
-    light = hearth;
-    boosted = { any = [forge]; };
-    rate = 1.35;
   }
 
   export design EffectObjects {
@@ -327,14 +320,11 @@ module ambient {
     chimney: string = "chimney_smoke";
   }
 
-  export design EffectRegions {
-    meadow: string = "firefly:night";
-    riverbank: string = "firefly:night";
-    sunlit_shaft: string = "sun_dust:day,dusk";
-    deciduous_forest: string = "leaf_fall:day,dusk";
-    orchard_flower: string = "petal_fall:day,dusk";
-    shoreline: string = "shore_mist:day,dusk,night";
-  }
+  export design TundraClimate : climate_profile { label = tundra; }
+  export design TemperateClimate : climate_profile { label = temperate; }
+  export design AridClimate : climate_profile { label = arid; }
+  export design TropicalClimate : climate_profile { label = tropical; }
+  export design VolcanicClimate : climate_profile { label = volcanic; }
 
   export design ClearWeather : weather_preset {
     label = clear;

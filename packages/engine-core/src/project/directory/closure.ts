@@ -1,4 +1,3 @@
-import { tagMatcher, type TagQuery } from '../program/syntax/tagQuery';
 import { compareText } from '@ashfox/internal-contracts';
 import {
   isVirtualLibrarySpecifier,
@@ -8,12 +7,9 @@ import {
 import type { WorkspaceEntrySelector } from '../workspace';
 import type { DirectoryWorkspace } from './contract';
 import type { DeclaredAssetKind } from './previewDecl';
-import { standardFloraRoots } from './worldFlora';
 
 export const joinPackagePath = (root: string, rel: string): string =>
   [root, rel].filter(Boolean).join('/');
-
-type GrowthKind = 'trees' | 'natural';
 
 /** What a source declares that an entry closure follows. */
 export interface ClosureMetadata {
@@ -24,14 +20,6 @@ export interface ClosureMetadata {
   readonly surfaceImports?: readonly string[];
   /** Set on the standard index only: what an entry of each kind reads from it. */
   readonly defaultImports?: Readonly<Record<string, readonly string[]>>;
-  readonly growthQueries?: readonly { readonly kind: GrowthKind; readonly query: TagQuery }[];
-  readonly growthRecords?: readonly {
-    kind: GrowthKind;
-    id: string;
-    tags: readonly string[];
-  }[];
-  readonly fixtureIds?: readonly string[];
-  readonly variantIds?: readonly string[];
 }
 
 type Packages = DirectoryWorkspace['packages'];
@@ -45,12 +33,9 @@ interface EntryDeclaration {
 interface DeclarationIndex {
   readonly entries: readonly EntryDeclaration[];
   readonly modules: ReadonlyMap<string, string>;
-  readonly paths: readonly string[];
-  readonly worldRoots: WeakMap<Metadata, readonly ClosureSource[]>;
 }
 
-// Package declarations are immutable. Different source snapshots can share them but
-// must select their own prop variants and available flora.
+// Package declarations are immutable, so different source snapshots share their index.
 const indexes = new WeakMap<Packages, DeclarationIndex>();
 
 const declarations = (packages: Packages): DeclarationIndex => {
@@ -58,21 +43,18 @@ const declarations = (packages: Packages): DeclarationIndex => {
   if (cached) return cached;
   const entries: EntryDeclaration[] = [];
   const modules = new Map<string, string>();
-  const paths: string[] = [];
   for (const { name: packageName, root, manifest } of packages) {
     for (const item of manifest.entries) {
       const path = joinPackagePath(root, item.path);
       entries.push({ entry: { packageName, entryName: item.name }, path });
-      paths.push(path);
     }
     for (const { subpath, path } of manifest.modules) {
       const fullPath = joinPackagePath(root, path);
       const specifier = subpath === '.' ? packageName : packageName + subpath.slice(1);
       modules.set(specifier, fullPath);
-      paths.push(fullPath);
     }
   }
-  const index: DeclarationIndex = { entries, modules, paths, worldRoots: new WeakMap() };
+  const index: DeclarationIndex = { entries, modules };
   indexes.set(packages, index);
   return index;
 };
@@ -172,31 +154,6 @@ export const entrySourceImports = (
   return owner.defaultImports?.[kind] ?? owner.imports;
 };
 
-const worldRoots = (packages: Packages, metaByPath: Metadata): readonly ClosureSource[] => {
-  const index = declarations(packages);
-  const cached = index.worldRoots.get(metaByPath);
-  if (cached) return cached;
-  const roots: ClosureSource[] = [];
-  const fixtures = new Set([...metaByPath.values()].flatMap((m) => m.fixtureIds ?? []));
-  for (const path of index.paths) {
-    const meta = metaByPath.get(path);
-    if (
-      meta?.kind === 'model' &&
-      (fixtures.has(meta.id) || meta.variantIds?.some((id) => fixtures.has(id)))
-    )
-      roots.push({ path, meta, allowPkg: true });
-  }
-  for (const path of standardFloraRoots()) {
-    const meta = metaByPath.get(path);
-    if (meta) roots.push({ path, meta, allowPkg: false });
-  }
-  index.worldRoots.set(metaByPath, roots);
-  return roots;
-};
-
-const growthPath = (kind: GrowthKind, id: string) =>
-  '../structures/' + (kind === 'trees' ? 'trees' : 'nature') + '/' + id + '.ashfox';
-
 export const collectEntryClosure = (
   entryPath: string,
   packages: Packages,
@@ -225,13 +182,6 @@ export const collectEntryClosure = (
   }
   const queue = new ClosureStack();
   queue.push({ path: entryPath, meta: entry, allowPkg: entry.kind === 'model' });
-  if (entry.kind === 'world') {
-    for (const root of worldRoots(packages, metaByPath)) queue.push(root);
-  }
-  const growthSelectors = entry.growthQueries?.map(({ kind, query }) => ({
-    kind,
-    matches: tagMatcher(query),
-  }));
   for (let next = queue.pop(); next; next = queue.pop()) {
     const { path: cur, meta: owner, allowPkg } = next;
     for (const spec of entrySourceImports(owner, entry.kind, entry.needsStructureDesigns)) {
@@ -249,14 +199,6 @@ export const collectEntryClosure = (
         };
       }
       queue.push({ path: target, meta, allowPkg: allowPkg || meta.kind === 'model' });
-    }
-    if (growthSelectors && owner.growthRecords) {
-      for (const row of owner.growthRecords) {
-        if (!growthSelectors.some((q) => q.kind === row.kind && q.matches(row.tags))) continue;
-        const path = resolveImportPath(entryPath, growthPath(row.kind, row.id));
-        const meta = path && metaByPath.get(path);
-        if (path && meta) queue.push({ path, meta, allowPkg: false });
-      }
     }
   }
   return { ok: true, kind: entry.kind, paths: [...queue.seen].sort(compareText) };

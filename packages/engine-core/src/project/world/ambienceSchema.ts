@@ -45,28 +45,24 @@ export const ambiencePreset = {
   },
 } as const satisfies RegisteredSchema;
 
-const query = (doc: string) => opt(rec('ambience_query'), doc);
 const filter = 'any = [cold];';
-const condition = `biome = { ${filter} };`;
+const condition = `weather = { ${filter} };`;
 
 export const ambienceSelectionSchemas = {
-  ambience_query: modSchema('ambience_query', 'Environment tags', filter, tagQueryFields),
-  ambience_when: modSchema('ambience_when', 'Sound bed filter', condition, {
-    biome: query('Biome tags.'),
-    settlement: query('Settlement regime tags.'),
-    weather: query('Weather profile tags.'),
+  ambience_query: modSchema('ambience_query', 'Weather tags', filter, tagQueryFields),
+  ambience_when: modSchema('ambience_when', 'Weather filter', condition, {
+    weather: req(rec('ambience_query'), 'Weather profile tags.'),
   }),
   ambience_rule: modSchema(
     'ambience_rule',
     'Preset trigger',
-    `when = { ${condition} }; preset = Wind; stages = [day];`,
+    `when = { ${condition} }; preset = Wind;`,
     {
-      when: req(rec('ambience_when'), 'Bed selection.'),
+      when: req(rec('ambience_when'), 'Weather that plays the preset.'),
       preset: req(T_ASSET, 'Local or qualified ambience preset.'),
-      stages: opt(stageList, 'Active time stages.'),
     },
   ),
-  ambience_rules: modSchema('ambience_rules', 'Rule priority', 'rules = [MountainWind];', {
+  ambience_rules: modSchema('ambience_rules', 'Rule priority', 'rules = [RainBed];', {
     rules: req(lst(T_ASSET, 256), 'Rules applied in declaration order.'),
   }),
 } as const satisfies Record<string, RegisteredSchema>;

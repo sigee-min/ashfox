@@ -122,9 +122,9 @@ for (const bad of [0.49, 2.01]) {
       return l.file === 'ex.ashfox' && l.line === 29 && /grade_contrast/.test(message);
     },
   );
-  const wire = atmosphereFromLook(look(''));
-  const grade = { ...wire.grade, contrast: bad };
-  assert.throws(() => lookWire.checkWorldAtmosphere({ ...wire, grade }), /contrast/);
+  const wide = look('');
+  const grade = { ...wide.grade, contrast: bad };
+  assert.throws(() => lookWire.readResolvedLook({ ...wide, grade }), /contrast/);
 }
 
 const FRAME_PROBE = `

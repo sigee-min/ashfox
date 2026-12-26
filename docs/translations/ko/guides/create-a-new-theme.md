@@ -2,7 +2,7 @@
 
 판타지 항구(Fantasy Harbor)는 돌 부두와 나무 선착장에서 계단식 지붕과 능선
 스카이라인으로 이어지는 해안 항구 도시입니다. 먼저 항구 테마를 수정하고 부두,
-돌길 골목, 방파제 등대를 살펴보겠습니다. 아래 경로는 모두 쇼케이스 폴더를
+돌길 골목, 등대가 선 곶을 살펴보겠습니다. 아래 경로는 모두 쇼케이스 폴더를
 기준으로 합니다.
 
 ## 작업 사본 빌드하기
@@ -15,7 +15,7 @@
 `fantasy_harbor` 월드를 내보냅니다.
 
 사본에서 다음 명령을 실행합니다. `harbor_panorama`는 만 전체와 계단식 지붕,
-방파제 등대를 담고, `alley_night`는 비 오는 밤 돌길 골목과 등불을,
+등대가 선 곶을 담고, `alley_night`는 비 오는 밤 돌길 골목과 등불을,
 `dock_day`는 낮은 역광 태양 아래 벽돌 부두와 수면 반사를 보여 줍니다.
 
 ```sh
@@ -28,33 +28,31 @@ npx --no-install ashfox render assets/worlds/fantasy_harbor.ashfox --view dock_d
 
 ## 지형과 스카이라인 바꾸기
 
-`assets/worlds/fantasy_harbor.ashfox`의 `region harbor_headland`,
-`region north_ridge`, `region breakwater_isle` 블록을 조정하면 만의 형태와
-계단식 언덕, 원경 산 능선 실루엣을 바꿀 수 있습니다. `coastal_woods` 산포는
-가져온 수종(`english_oak`, `norway_spruce`, `scots_pine`, `harbor_orchard_tree`,
-`harbor_blossom_maple`)에서 `wild_tree`로 나무를 고르며 정착지, 도로, 수면, 절벽을
-자동으로 피합니다.
+`assets/module/harbor/landscape.ashfox`는 `harbor_coast` 지형을 선언합니다.
+`base`, `relief`, `sea` 높이와 표면이 해안의 바탕을 정하고, `landform` 블록은
+각자의 위치, 반지름, 높이 변화에 따라 `basin`이나 `ridge`를 더합니다. 이 값을
+조정하면 만의 형태, 도시 뒤의 언덕, 원경 능선을 바꿀 수 있습니다. 지형 요소는
+`(256m, 256m)` 지형을 기준으로 배치되어 있습니다.
 
-## 정착지와 부두 연결하기
+## 도시와 부두 배치하기
 
-`assets/worlds/fantasy_harbor.ashfox`의 `harbor_town` 정착지는
-`assets/module/harbor/theme.ashfox`의 `harbor.HarborTheme`을 선택합니다.
-`plan = hillside`, `center = market_square`, `dressing = high`와 해안 구역을
-사용해 물가를 따라 돌 부두와 나무 선착장이 자동으로 배치됩니다.
+`assets/worlds/fantasy_harbor.ashfox`가 도시를 배치합니다. `town` 구역 안에
+`plaza` 광장과 이를 잇는 `path` 거리를 두고, `place`로 거리나 광장에 건물을
+세우며, `populate`로 길을 따라 또는 구역 안에 등불, 화물, 나무, 사람을
+배치합니다. 배는 별도의 구역에서 `support = water`를 사용하고, 선착장과 부두
+난간은 `support = shore`를 사용합니다.
 
-`assets/module/harbor/theme.ashfox`에서 정착지 규모, 돌길 도로 단면, 창문 발광
-비율, 주민 구성을 조정할 수 있습니다. `port_sailor` 주민은 항구 거리를 걸으며
-해 질 녘에 등불을 들고 다니고, `harbor_gull`은 상공을 선회합니다. 모델 이름을
-바꾸면 테마 설계와 `fantasy_harbor.ashfox`의 상대 가져오기 선언을 함께
+`assets/module/harbor/theme.ashfox`는 월드가 배치하는 건물, 소품, 주민을
+정의합니다. `port_sailor` 주민은 어두워지면 등불을 들고, `harbor_gull`은 상공을
+선회합니다. 모델 이름을 바꾸면 `theme.ashfox`의 가져오기 선언과 설계를 함께
 수정합니다.
 
 ## 항구 건물 꾸미기
 
-도시는 `assets/structures/harbor/` 아래 다섯 개의 해안 구조물
-(`harbor_inn.ashfox`, `chandler_hall.ashfox`, `red_rowhouse.ashfox`,
-`blue_rowhouse.ashfox`, `terra_house.ashfox`)을 조합합니다. 각 건물은 석재
-기단, 벽돌 또는 회반죽 외벽, 돌출 처마, 창틀, 발코니, 난간, 매달린 등불과
-붉은색·파란색·테라코타 지붕을 갖춥니다.
+`assets/structures/harbor/`의 건물은 `harbor_inn.ashfox`, `chandler_hall.ashfox`,
+`harbor_warehouse.ashfox`, `port_watchhall.ashfox`, 세 채의 연립 주택
+(`red_rowhouse.ashfox`, `blue_rowhouse.ashfox`, `terra_house.ashfox`),
+`harbor_lighthouse.ashfox`입니다.
 
 건물의 `palette`나 `roof` 블록을 편집해 스카이라인 색감을 바꾼 뒤
 `ashfox check`를 실행하고 새 `harbor_panorama` 장면을 렌더링해 지붕 중첩과
@@ -62,9 +60,10 @@ npx --no-install ashfox render assets/worlds/fantasy_harbor.ashfox --view dock_d
 
 ## 대기와 조명 설정하기
 
-월드의 `look` 블록은 체적 구름과 낮은 계곡 안개를 곁들인 `golden_hour`를
-기본값으로 사용합니다. 각 `preview` 블록은 월드 지오메트리를 복제하지 않고
+월드의 `look`은 `theme.ashfox`의 `sky` 설계에서 가져오며, 태양과 구름, 낮은
+계곡 안개를 정합니다. 각 `preview` 블록은 월드 지오메트리를 복제하지 않고
 `stage`, `weather`, `rain`, `wetness`를 재정의할 수 있습니다. 예를 들어
 `alley_night`는 젖은 돌길과 등불 위에 굵은 비를, `dock_day`는 만을 가로지르는
-낮은 맑은 역광을 그립니다. 수정 후 다시 빌드하고 `dist/worlds/fantasy_harbor`
-아래 내보낸 월드 매니페스트와 청크 부속 파일을 확인합니다.
+낮은 맑은 역광을 그립니다. 수정 후 다시 빌드합니다. 월드는
+`dist/worlds/fantasy_harbor` 아래에 게시되며, `current.json`이 가리키는 세대에
+`scene.json`, 타일 팩, 모델, 텍스처가 들어 있습니다.

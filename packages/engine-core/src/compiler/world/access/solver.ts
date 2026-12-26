@@ -15,6 +15,8 @@ import {
   compareText,
   dirIndexOf,
   type CardinalDir,
+  type HeldWalks,
+  type ReservationEntry,
   makeAccessId,
   resolveSearchRadius,
   transformExteriorPort,
@@ -34,7 +36,6 @@ import {
   type WalkStepRole,
 } from './types';
 
-const DEFAULT_SUPPORT_TICKS = 6;
 const DEFAULT_MAX_EXPANSIONS = 250_000;
 const MAX_BLOCKERS = 16;
 const Y_BIAS = 1024;
@@ -65,7 +66,7 @@ interface Ctx {
 
 interface PortRun {
   readonly ctx: Ctx;
-  readonly reserved: Map<number, O.ReservationEntry>;
+  readonly reserved: Map<number, ReservationEntry>;
   readonly port: TransformedPort;
   readonly thresholdCols: ReadonlySet<number>;
   readonly stoopCols: ReadonlySet<number>;
@@ -198,16 +199,15 @@ const packKey = (ci: number, originY: number, y: number, dir: number): number =>
   return (ci * Y_STRIDE + ly) * 4 + dir;
 };
 
-type Xz = readonly [number, number];
-
 /**
  * A node is the square a walk `width` wide covers, named by its lowest corner (x, z). A step
- * towards `dir` lays the front row of the square it reaches.
+ * towards `dir` lays the front row of the square it reaches; these are the cell `i` of that row.
+ * They are called for every square tried, so they build nothing.
  */
-const rowAt = (x: number, z: number, { dx, dz }: CardinalDir, width: number): Xz[] =>
-  Array.from({ length: width }, (_, i): Xz =>
-    dx !== 0 ? [dx > 0 ? x + width - 1 : x, z + i] : [x + i, dz > 0 ? z + width - 1 : z],
-  );
+const rowX = (x: number, { dx }: CardinalDir, width: number, i: number): number =>
+  dx === 0 ? x + i : dx > 0 ? x + width - 1 : x;
+const rowZ = (z: number, { dx, dz }: CardinalDir, width: number, i: number): number =>
+  dx !== 0 ? z + i : dz > 0 ? z + width - 1 : z;
 
 /** The least steps from a corner to a street: the square reaches it before its corner does. */
 const stepsLeft = ({ index, width }: Ctx, ci: number): number =>
@@ -257,7 +257,7 @@ const swingBox = (p: TransformedPort): VoxelBox | null => {
 
 const inspectDoorway = (
   index: O.BatchIndex,
-  reserved: ReadonlyMap<number, O.ReservationEntry>,
+  reserved: ReadonlyMap<number, ReservationEntry>,
   port: TransformedPort,
 ) => {
   const t = port.threshold;
@@ -293,7 +293,7 @@ const inspectDoorway = (
         blockers.push({ ...b, reason });
         continue;
       }
-      const ex = reserved.get(ci);
+      const ex = reserved.get(O.walkKey(s.x, s.z));
       if (ex && ex.y !== s.y) {
         blockers.push({ ...s, reason: 'reservation-conflict', sourceId: ex.portIds[0] });
       }
@@ -324,11 +324,15 @@ const isBetterGoal = (
 const checkGoal = (run: PortRun, cur: number, cCol: number, cY: number): boolean => {
   const { index, arena, width } = run.ctx;
   const dir = CARDINAL_DIRS[arena.d[cur * S + 2]];
-  const [head, ...rest] = rowAt(O.colX(index, cCol), O.colZ(index, cCol), dir, width);
-  const here = index.publicTargets.get(O.colIndex(index, head[0], head[1]));
-  const onStreet = ([x, z]: Xz) =>
-    O.inBounds(index.bounds, x, z) && O.hasPublicAt(index, O.colIndex(index, x, z), cY);
-  if (!here || !rest.every(onStreet)) return false;
+  const x = O.colX(index, cCol);
+  const z = O.colZ(index, cCol);
+  const colOf = (i: number) => O.colIndex(index, rowX(x, dir, width, i), rowZ(z, dir, width, i));
+  const here = index.publicTargets.get(colOf(0));
+  if (!here) return false;
+  for (let i = 1; i < width; i += 1) {
+    const inside = O.inBounds(index.bounds, rowX(x, dir, width, i), rowZ(z, dir, width, i));
+    if (!inside || !O.hasPublicAt(index, colOf(i), cY)) return false;
+  }
   let matched = false;
   for (const t of here) {
     if (t.y !== cY) continue;
@@ -372,7 +376,7 @@ const layCell = (run: PortRun, cur: number, x: number, z: number, y: number): nu
     }
     return null;
   }
-  const held = run.reserved.get(ci);
+  const held = run.reserved.get(O.walkKey(x, z));
   if (held && held.y !== y) {
     if (!run.blockers.has(ci)) {
       const sourceId = held.portIds[0];
@@ -383,11 +387,19 @@ const layCell = (run: PortRun, cur: number, x: number, z: number, y: number): nu
   return held ? 0 : Math.abs(y - index.terrain.sample(x, z)!.groundY);
 };
 
-/** The cut of laying every cell, or null. */
-const layCells = (run: PortRun, cur: number, cells: readonly Xz[], y: number): number | null => {
+/** The cut of laying the front row of the square at (x, z) towards `dir`, or null. */
+const layRow = (
+  run: PortRun,
+  cur: number,
+  x: number,
+  z: number,
+  dir: CardinalDir,
+  y: number,
+): number | null => {
+  const { width } = run.ctx;
   let cut = 0;
-  for (const [x, z] of cells) {
-    const more = layCell(run, cur, x, z, y);
+  for (let i = 0; i < width; i += 1) {
+    const more = layCell(run, cur, rowX(x, dir, width, i), rowZ(z, dir, width, i), y);
     if (more === null) return null;
     cut += more;
   }
@@ -403,7 +415,7 @@ const tryNeighbor = (run: PortRun, cur: number, cCol: number, dirIdx: number, dy
   const nx = O.colX(index, cCol) + dir.dx;
   const nz = O.colZ(index, cCol) + dir.dz;
   const ny = a.d[bc + 1] + dy;
-  const cut = layCells(run, cur, rowAt(nx, nz, dir, width), ny);
+  const cut = layRow(run, cur, nx, nz, dir, ny);
   if (cut === null) return;
   const nCol = O.colIndex(index, nx, nz);
   const dist = a.d[bc + 3] + 1;
@@ -453,19 +465,20 @@ const laidCells = (ctx: Ctx, goal: number) => {
   for (const id of path.reverse()) {
     const [col, y, dirIdx] = [a.d[id * S], a.d[id * S + 1], a.d[id * S + 2]];
     const [x, z] = [O.colX(index, col), O.colZ(index, col)];
-    const row = rowAt(x, z, CARDINAL_DIRS[dirIdx], width);
-    for (const [cx, cz] of row) {
+    const dir = CARDINAL_DIRS[dirIdx];
+    for (let i = 0; i < width; i += 1) {
+      const [cx, cz] = [rowX(x, dir, width, i), rowZ(z, dir, width, i)];
       const ci = O.colIndex(index, cx, cz);
       if (!laid.has(ci)) laid.set(ci, { x: cx, z: cz, y });
+      if (id === goal) front.add(ci);
     }
-    if (id === goal) row.forEach(([cx, cz]) => front.add(O.colIndex(index, cx, cz)));
   }
   return { cells: [...laid.values()], front };
 };
 
 const commitSolution = (
   ctx: Ctx,
-  reserved: Map<number, O.ReservationEntry>,
+  reserved: Map<number, ReservationEntry>,
   port: TransformedPort,
   env: ReturnType<typeof inspectDoorway>,
   goal: { id: number; targetId: string },
@@ -486,7 +499,7 @@ const commitSolution = (
       i === 0 ? 'threshold' : front.has(ci) ? 'target' : env.stoopCols.has(ci) ? 'stoop' : 'path';
     const supportFromY = role === 'threshold' ? Math.min(cell.y, base) : base;
     used.add(ci);
-    O.commitReservation(reserved, ci, port.portId, {
+    O.commitReservation(reserved, port.portId, {
       ...cell,
       supportFromY,
       headroomTicks: port.headroomTicks,
@@ -506,7 +519,7 @@ const commitSolution = (
   for (const s of env.stoop) {
     const ci = O.colIndex(index, s.x, s.z);
     if (used.has(ci)) continue;
-    O.commitReservation(reserved, ci, port.portId, {
+    O.commitReservation(reserved, port.portId, {
       ...s,
       supportFromY: index.terrain.sample(s.x, s.z)?.groundY ?? s.y,
       headroomTicks: port.headroomTicks,
@@ -551,7 +564,7 @@ const seedWalks = (run: PortRun): void => {
       t.z +
       Math.min(outward.dz, (2 - width) * outward.dz) +
       Math.min(lane * right.dz, far * right.dz);
-    const cut = layCells(run, -1, rowAt(x, z, outward, width), t.y);
+    const cut = layRow(run, -1, x, z, outward, t.y);
     if (cut === null) continue;
     const ci = O.colIndex(index, x, z);
     if (index.targetDist[ci] >= O.INF_DIST) continue;
@@ -562,7 +575,7 @@ const seedWalks = (run: PortRun): void => {
 
 const solvePort = (
   ctx: Ctx,
-  reserved: Map<number, O.ReservationEntry>,
+  reserved: Map<number, ReservationEntry>,
   port: TransformedPort,
 ): AccessResult => {
   const { index, arena: a } = ctx;
@@ -630,15 +643,15 @@ const isResConflict = (res: AccessResult): boolean =>
     (res.reason === 'unreachable' &&
       res.blockers.some((b) => b.reason === 'reservation-conflict')));
 
-const solvePass = (ctx: Ctx, order: readonly TransformedPort[]) => {
-  const reserved = new Map<number, O.ReservationEntry>();
+const solvePass = (ctx: Ctx, order: readonly TransformedPort[], held: HeldWalks) => {
+  const reserved = new Map(held);
   const raw = order.map((p) => solvePort(ctx, reserved, p));
   return { raw, reserved, failures: raw.filter((r) => !r.ok).length };
 };
 
 /**
  * Connects exterior ports using one shared BatchIndex, ordering by shortest L1 lower bound
- * (ties by portId, sourceId). Retries once with the first reservation-only failure moved
+ * (ties by portId, sourceId), beside the walks already `held`, which stay as they are. Retries once with the first reservation-only failure moved
  * to the front, keeping the retry only when total failures decrease. Shapes are computed
  * once at the end over the finalized union.
  */
@@ -648,13 +661,11 @@ export const resolveAccessBatch = (
   volumes: readonly AccessVolume[],
   requests: readonly AccessRequest[],
   options: AccessOptions,
+  held: HeldWalks = new Map(),
 ): AccessBatchResult => {
   const seed = assertInt(options.seed, 'options.seed');
   const radius = resolveSearchRadius(options);
-  const maxSupportTicks = Math.max(
-    0,
-    assertInt(options.maxSupportTicks ?? DEFAULT_SUPPORT_TICKS, 'maxSupportTicks'),
-  );
+  const maxSupportTicks = Math.max(0, assertInt(options.maxSupportTicks, 'maxSupportTicks'));
   const maxExpansions = Math.max(
     1,
     assertInt(options.maxExpansions ?? DEFAULT_MAX_EXPANSIONS, 'maxExpansions'),
@@ -673,22 +684,28 @@ export const resolveAccessBatch = (
   const width = assertInt(options.walkWidth, 'options.walkWidth');
   if (width < 1) throw new Error(`Expected options.walkWidth >= 1, got ${width}`);
   const ctx: Ctx = { index, arena: createArena(), seed, radius, maxExpansions, width };
-  let pass = solvePass(ctx, ordered);
+  let pass = solvePass(ctx, ordered, held);
   const ci = pass.raw.findIndex(isResConflict);
   if (ci > 0) {
-    const retry = solvePass(ctx, [ordered[ci], ...ordered.filter((_, i) => i !== ci)]);
+    const moved = [ordered[ci], ...ordered.filter((_, i) => i !== ci)];
+    const retry = solvePass(ctx, moved, held);
     if (retry.failures < pass.failures) pass = retry;
   }
-  const { shapes, reservedWalk } = O.finalizeUnion(index, pass.reserved);
+  const reservedWalk = O.shapeWalks(pass.reserved, publicCells);
+  const shapes = new Map(reservedWalk.map((e) => [O.walkKey(e.x, e.z), e]));
   const results = pass.raw
     .map((r): AccessResult => {
       if (!r.ok) return r;
-      const walk = r.walk.map((s) => ({ ...s, ...shapes.get(O.colIndex(index, s.x, s.z))! }));
+      const walk = r.walk.map((s) => {
+        const { kind, facing } = shapes.get(O.walkKey(s.x, s.z))!;
+        return { ...s, kind, facing };
+      });
       return { ...r, walk };
     })
     .sort((a, b) => compareText(a.portId, b.portId) || compareText(a.sourceId, b.sourceId));
   return {
     results,
+    held: pass.reserved,
     reservedWalk,
     reservedClearance: reservedWalk.map((e) => cbox(e.x, e.z, e.y, e.headroomTicks)),
   };

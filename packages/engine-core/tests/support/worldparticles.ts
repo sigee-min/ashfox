@@ -1,4 +1,3 @@
-import { dressingSource } from './fixtures';
 import { ambientSpec, INDEX_SOURCE, INDEX_PATH } from './defaults';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -12,6 +11,7 @@ import {
   pickWorldAmbientPresets,
   resolveAmbientEffects,
 } from '../../src/compiler/world/ambientEffects';
+import { loadStdLibsCached } from './stdlibs';
 import { virtualLibraryLogicalPath } from '../../src/project/stdlib/resolve';
 
 const REPO_ROOT = path.resolve(__dirname, '../../../..');
@@ -20,11 +20,13 @@ export const STD_AMBIENT_SOURCE = fs.readFileSync(
   path.join(REPO_ROOT, 'packages', STD_AMBIENT_PATH),
   'utf8',
 );
-const STD_AMBIENT = resolveAmbientEffects('worldparticles.ashfox', (p) =>
-  p === INDEX_PATH
-    ? INDEX_SOURCE
-    : (dressingSource(p) ?? (p === STD_AMBIENT_PATH ? STD_AMBIENT_SOURCE : undefined)),
-).ambient;
+const FIXTURES = 'std/world/dressing/fixtures';
+const sources = new Map([
+  [INDEX_PATH, INDEX_SOURCE],
+  [STD_AMBIENT_PATH, STD_AMBIENT_SOURCE],
+  [virtualLibraryLogicalPath(FIXTURES), loadStdLibsCached().get(FIXTURES)!],
+]);
+const STD_AMBIENT = resolveAmbientEffects('worldparticles.ashfox', (p) => sources.get(p)).ambient;
 
 export const ALL_STD_PRESETS: WorldAmbientPresetMap = pickWorldAmbientPresets(
   STD_AMBIENT,

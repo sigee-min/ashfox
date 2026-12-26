@@ -26,7 +26,7 @@ module structure {
   }
   export design ArchBirchLogSurface : surface {
     tiles = [arch_birch_log, birch_log_side];
-    finish = wood; relief_pattern = none; contact = wood; bark = true;
+    finish = wood; relief_pattern = none; contact = wood;
     texture = textures.arch_birch_log_texture; material = wood; connect = 5;
     flags = { wet = true; snow = true; };
   }
@@ -38,7 +38,7 @@ module structure {
   }
   export design ArchCherryBarkSurface : surface {
     tiles = [arch_cherry_bark, cherry_bark_side];
-    finish = wood; relief_pattern = none; contact = wood; bark = true;
+    finish = wood; relief_pattern = none; contact = wood;
     texture = textures.arch_cherry_bark_texture; material = wood; connect = 5;
     flags = { wet = true; snow = true; };
   }
@@ -76,7 +76,7 @@ module structure {
   }
   export design ArchDarkOakLogSurface : surface {
     tiles = [arch_dark_oak_log, dark_oak_log_side];
-    finish = wood; relief_pattern = none; contact = wood; bark = true;
+    finish = wood; relief_pattern = none; contact = wood;
     texture = textures.arch_dark_oak_log_texture; material = wood; connect = 5;
     flags = { wet = true; snow = true; };
   }
@@ -88,7 +88,7 @@ module structure {
   }
   export design ArchDeadwoodBarkSurface : surface {
     tiles = [arch_deadwood_bark, deadwood_bark_side];
-    finish = wood; relief_pattern = none; contact = wood; bark = true;
+    finish = wood; relief_pattern = none; contact = wood;
     texture = textures.arch_deadwood_bark_texture; material = wood; connect = 5;
     flags = { wet = true; snow = true; };
   }
@@ -118,7 +118,7 @@ module structure {
   }
   export design ArchGlassSurface : surface {
     tiles = [arch_glass, glass];
-    finish = glass; relief_pattern = none; contact = glass; opaque = arch_iron; pane_lod = window_glow;
+    finish = glass; relief_pattern = none; contact = glass;
     texture = textures.arch_glass_texture; material = glass; connect = 4;
     flags = { wet = true; snow = true; architecture = true; };
   }
@@ -136,7 +136,7 @@ module structure {
   }
   export design ArchLanternSurface : surface {
     tiles = [arch_lantern, lantern];
-    finish = emissive_glass; relief_pattern = none; contact = metal; emits_light = true;
+    finish = emissive_glass; relief_pattern = none; contact = metal;
     texture = textures.arch_lantern_texture; material = metal;
     flags = { wet = true; snow = true; architecture = true; };
   }
@@ -169,7 +169,7 @@ module structure {
   }
   export design ArchOakLogSurface : surface {
     tiles = [arch_oak_log, oak_log_side];
-    finish = wood; relief_pattern = none; contact = wood; bark = true;
+    finish = wood; relief_pattern = none; contact = wood;
     texture = textures.arch_oak_log_texture; material = wood; connect = 5;
     flags = { wet = true; snow = true; };
   }
@@ -180,13 +180,13 @@ module structure {
   }
   export design ArchPalmLogSurface : surface {
     tiles = [arch_palm_log, palm_log_side];
-    finish = wood; relief_pattern = none; contact = wood; bark = true;
+    finish = wood; relief_pattern = none; contact = wood;
     texture = textures.arch_palm_log_texture; material = wood; connect = 5;
     flags = { wet = true; snow = true; };
   }
   export design ArchPineBarkSurface : surface {
     tiles = [arch_pine_bark, pine_bark_side];
-    finish = wood; relief_pattern = none; contact = wood; bark = true;
+    finish = wood; relief_pattern = none; contact = wood;
     texture = textures.arch_pine_bark_texture; material = wood; connect = 5;
     flags = { wet = true; snow = true; };
   }
@@ -233,7 +233,7 @@ module structure {
   }
   export design ArchSpruceBarkSurface : surface {
     tiles = [arch_spruce_bark, spruce_log_side];
-    finish = wood; relief_pattern = none; contact = wood; bark = true;
+    finish = wood; relief_pattern = none; contact = wood;
     texture = textures.arch_spruce_bark_texture; material = wood; connect = 5;
     flags = { wet = true; snow = true; };
   }
@@ -267,13 +267,13 @@ module structure {
   }
   export design ArchWillowBarkSurface : surface {
     tiles = [arch_willow_bark, willow_bark_side];
-    finish = wood; relief_pattern = none; contact = wood; bark = true;
+    finish = wood; relief_pattern = none; contact = wood;
     texture = textures.arch_willow_bark_texture; material = wood; connect = 5;
     flags = { wet = true; snow = true; };
   }
   export design ArchWindowGlowSurface : surface {
     tiles = [arch_window_glow, window_glow];
-    finish = emissive_glass; relief_pattern = none; contact = glass; opaque = arch_iron;
+    finish = emissive_glass; relief_pattern = none; contact = glass;
     texture = textures.arch_window_glow_texture; material = glass; connect = 4;
     flags = { wet = true; snow = true; architecture = true; };
   }
@@ -284,82 +284,82 @@ module structure {
   }
   export design Crown_oak : surface {
     tiles = [leaf_oak];
-    finish = stone; relief_pattern = none; contact = foliage; leaf_blocks = [oak_leaves]; texture = canopy.crown_oak; material = foliage;
+    finish = stone; relief_pattern = none; contact = foliage; texture = canopy.crown_oak; material = foliage;
     flags = { foliage = true; wet = true; snow = true; };
   }
   export design Crown_birch : surface {
     tiles = [leaf_birch];
-    finish = stone; relief_pattern = none; contact = foliage; leaf_blocks = [birch_leaves]; texture = canopy.crown_birch; material = foliage;
+    finish = stone; relief_pattern = none; contact = foliage; texture = canopy.crown_birch; material = foliage;
     flags = { foliage = true; wet = true; snow = true; };
   }
   export design Crown_conifer : surface {
     tiles = [leaf_conifer];
-    finish = stone; relief_pattern = none; contact = foliage; leaf_blocks = [conifer_leaves, spruce_leaves]; texture = canopy.crown_conifer; material = foliage;
+    finish = stone; relief_pattern = none; contact = foliage; texture = canopy.crown_conifer; material = foliage;
     flags = { foliage = true; wet = true; snow = true; };
   }
   export design Crown_palm : surface {
     tiles = [leaf_palm];
-    finish = stone; relief_pattern = none; contact = foliage; leaf_blocks = [palm_leaves]; texture = canopy.crown_palm; material = foliage;
+    finish = stone; relief_pattern = none; contact = foliage; texture = canopy.crown_palm; material = foliage;
     flags = { foliage = true; wet = true; snow = true; };
   }
   export design Crown_shrub : surface {
     tiles = [leaf_shrub];
-    finish = stone; relief_pattern = none; contact = foliage; leaf_blocks = [shrub_leaves]; texture = canopy.crown_shrub; material = foliage;
+    finish = stone; relief_pattern = none; contact = foliage; texture = canopy.crown_shrub; material = foliage;
     flags = { foliage = true; wet = true; snow = true; };
   }
   export design Crown_berry : surface {
     tiles = [leaf_berry];
-    finish = stone; relief_pattern = none; contact = foliage; leaf_blocks = [berry_leaves]; texture = canopy.crown_berry; material = foliage;
+    finish = stone; relief_pattern = none; contact = foliage; texture = canopy.crown_berry; material = foliage;
     flags = { foliage = true; wet = true; snow = true; };
   }
   export design Crown_willow : surface {
     tiles = [leaf_willow];
-    finish = stone; relief_pattern = none; contact = foliage; leaf_blocks = [willow_leaves]; texture = canopy.crown_willow; material = foliage;
+    finish = stone; relief_pattern = none; contact = foliage; texture = canopy.crown_willow; material = foliage;
     flags = { foliage = true; wet = true; snow = true; };
   }
   export design Crown_sakura : surface {
     tiles = [leaf_sakura];
-    finish = stone; relief_pattern = none; contact = foliage; leaf_blocks = [sakura_leaves]; texture = canopy.crown_sakura; material = foliage;
+    finish = stone; relief_pattern = none; contact = foliage; texture = canopy.crown_sakura; material = foliage;
     flags = { foliage = true; wet = true; snow = true; };
   }
   export design Crown_maple_autumn : surface {
     tiles = [leaf_maple_autumn];
-    finish = stone; relief_pattern = none; contact = foliage; leaf_blocks = [maple_autumn_leaves]; texture = canopy.crown_maple_autumn; material = foliage;
+    finish = stone; relief_pattern = none; contact = foliage; texture = canopy.crown_maple_autumn; material = foliage;
     flags = { foliage = true; wet = true; snow = true; };
   }
   export design Crown_spruce_snow : surface {
     tiles = [leaf_spruce_snow];
-    finish = stone; relief_pattern = none; contact = foliage; leaf_blocks = [spruce_snow_leaves]; texture = canopy.crown_spruce_snow; material = foliage;
+    finish = stone; relief_pattern = none; contact = foliage; texture = canopy.crown_spruce_snow; material = foliage;
     flags = { foliage = true; wet = true; snow = true; };
   }
   export design Crown_larch_gold : surface {
     tiles = [leaf_larch_gold];
-    finish = stone; relief_pattern = none; contact = foliage; leaf_blocks = [larch_gold_leaves]; texture = canopy.crown_larch_gold; material = foliage;
+    finish = stone; relief_pattern = none; contact = foliage; texture = canopy.crown_larch_gold; material = foliage;
     flags = { foliage = true; wet = true; snow = true; };
   }
   export design Crown_linden_urban : surface {
     tiles = [leaf_linden_urban];
-    finish = stone; relief_pattern = none; contact = foliage; leaf_blocks = [linden_urban_leaves]; texture = canopy.crown_linden_urban; material = foliage;
+    finish = stone; relief_pattern = none; contact = foliage; texture = canopy.crown_linden_urban; material = foliage;
     flags = { foliage = true; wet = true; snow = true; };
   }
   export design Crown_cypress : surface {
     tiles = [leaf_cypress];
-    finish = stone; relief_pattern = none; contact = foliage; leaf_blocks = [cypress_leaves]; texture = canopy.crown_cypress; material = foliage;
+    finish = stone; relief_pattern = none; contact = foliage; texture = canopy.crown_cypress; material = foliage;
     flags = { foliage = true; wet = true; snow = true; };
   }
   export design Crown_acacia : surface {
     tiles = [leaf_acacia];
-    finish = stone; relief_pattern = none; contact = foliage; leaf_blocks = [acacia_leaves]; texture = canopy.crown_acacia; material = foliage;
+    finish = stone; relief_pattern = none; contact = foliage; texture = canopy.crown_acacia; material = foliage;
     flags = { foliage = true; wet = true; snow = true; };
   }
   export design Crown_moss_vine : surface {
     tiles = [leaf_moss_vine];
-    finish = stone; relief_pattern = none; contact = foliage; leaf_blocks = [moss_vine_leaves]; texture = canopy.crown_moss_vine; material = foliage;
+    finish = stone; relief_pattern = none; contact = foliage; texture = canopy.crown_moss_vine; material = foliage;
     flags = { foliage = true; wet = true; snow = true; };
   }
   export design Crown_ginkgo_gold : surface {
     tiles = [leaf_ginkgo_gold];
-    finish = stone; relief_pattern = none; contact = foliage; leaf_blocks = [ginkgo_gold_leaves]; texture = canopy.crown_ginkgo_gold; material = foliage;
+    finish = stone; relief_pattern = none; contact = foliage; texture = canopy.crown_ginkgo_gold; material = foliage;
     flags = { foliage = true; wet = true; snow = true; };
   }
 }

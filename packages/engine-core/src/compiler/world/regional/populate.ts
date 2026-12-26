@@ -76,7 +76,7 @@ const freeSpots = ({ reserved, seed }: AlongContext, item: PopulateItem, open: n
 const inZone = (context: AlongContext, item: PopulateItem): PlacedObject[] => {
   const { reserved } = context;
   // Actors may also stand where people walk.
-  const open = item.kind === 'actor' ? RESERVED.street | RESERVED.shoulder | RESERVED.walk : 0;
+  const open = item.kind === 'actor' ? RESERVED.street | RESERVED.side | RESERVED.walk : 0;
   const free = freeSpots(context, item, open);
   const area = item.size.sizeX * item.size.sizeZ;
   const wanted = item.block.count ?? Math.floor((item.block.density! * free.length) / area);

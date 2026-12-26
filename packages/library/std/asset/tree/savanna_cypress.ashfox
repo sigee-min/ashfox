@@ -1,7 +1,6 @@
 ashfox 1
 // Savanna & warm-coast trees: flat umbrella acacia, twin savanna, columnar cypress and harbor palm.
 structure savanna_cypress {
-  import "std/world/tree/species" as species;
   import "std/structure/tree/palette" as pal;
 
   density = 1;
@@ -25,7 +24,7 @@ structure savanna_cypress {
   export design harbor_palm { use_acacia: int = 0; use_palm: int = 1; }
 
   palette {
-    acacia_bark = species.savanna_cypress.block;
+    acacia_bark = dark_oak_log;
     pine_bark = pal.Pine.bark;
     palm_bark = pal.Accent.palm_bark;
     acacia = pal.Savanna.leaves;

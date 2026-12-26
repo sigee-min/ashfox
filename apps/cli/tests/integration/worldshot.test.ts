@@ -129,12 +129,13 @@ const run = async (root: string): Promise<void> => {
   // Fourteen ordered glass placements plus ground, water and the open sides make 17 draws.
   const crowded = {
     '.ashfoxworkspace': workspace('kit', 'pane'),
-    'assets/worlds/kit.ashfox': `${KIT.slice(0, -1)} export prop pane = "./pane.ashfox"; }`,
+    'assets/worlds/kit.ashfox': `${KIT.slice(0, -1)} export prop pane = "./pane.ashfox";
+      export curve even { distance = [0b]; cover = [0.4]; between = step; } }`,
     'assets/worlds/pane.ashfox': `ashfox 1 structure pane {
       import "std/structure/block/solids" as solids; size = (1b, 1b, 1b);
       palette { one = solids.block_glass; } set { at = (0b, 0b, 0b); block = one; } }`,
     'assets/worlds/coves.ashfox': `${UNSEEN.slice(0, -1)} zone camp { on = ground; scale = small;
-      density = 0.4; size = (24b, 24b); at = (16b, 16b); frame = terrain; }
+      density = k.even; loops = 0; size = (24b, 24b); at = (16b, 16b); frame = terrain; }
       populate panes { in = camp; use = k.pane; count = 14; } }`,
   };
   const build = async (target: string) => {

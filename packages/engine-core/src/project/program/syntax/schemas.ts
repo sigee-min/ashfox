@@ -1,7 +1,4 @@
-import { biomeSchemas } from '../../world/biomeSchema';
-import { themeSchemas } from '../../world/themeSchema';
-import { growthSchemas } from '../../world/growthSchema';
-import { dressingSchemas } from '../../world/dressingSchema';
+import { actorSchemas } from '../../world/actorSchema';
 import { fixtureSchemas } from '../../world/fixtureSchema';
 import { openTags, searchTerms } from '../../../../../library/sdk/language/search';
 import { environmentSchemas } from '../../world/environmentSchema';
@@ -92,10 +89,7 @@ export const LANGUAGE_SCHEMAS = deepFreeze({
   ...presetSchemas,
   ...environmentSchemas,
   ...fixtureSchemas,
-  ...growthSchemas,
-  ...biomeSchemas,
-  ...themeSchemas,
-  ...dressingSchemas,
+  ...actorSchemas,
   ...ambienceSelectionSchemas,
   ...textureSchemas,
   ...blockSchemas,

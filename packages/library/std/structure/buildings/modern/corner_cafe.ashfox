@@ -108,6 +108,8 @@ module corner_cafe {
     set { at = (6b, 6b, 4b); block = rail; }
     // The street face carries the colour: a red floor band and two planters by the door.
     box { from = (2b, 5b, 8b); to = (10b, 5b, 8b); block = trim; }
+    box { from = (4b, 0b, 9b); to = (8b, 0b, 9b); block = base; }
+    box { from = (5b, 0b, 10b); to = (7b, 0b, 10b); block = coping; }
     set { at = (4b, 1b, 9b); block = greenery; }
     set { at = (8b, 1b, 9b); block = greenery; }
     roof { on = flat; style = flat_parapet; axis = x; overhang = 0b; stair = coping; trim = trim; ridge = coping; gable = wall; }

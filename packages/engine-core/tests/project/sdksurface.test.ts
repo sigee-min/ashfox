@@ -19,6 +19,7 @@ import { tileSurfaceNormals } from '../../src/textures/surface/normals';
 import {
   bindMaterialProfile,
   classifyMaterialSymmetry,
+  hasMasonryCapSurface,
   sampleMicroRelief,
 } from '../../src/textures/surface/materials/shared';
 import { srgbChannelToLinear, srgbFromHex, toLinear } from '../../src/textures/colorSpace';
@@ -997,13 +998,12 @@ for (const rows of [8, 12, 5]) {
   for (const id of ids) {
     const idx = tbl.index(id);
     const layer = tbl.layers[idx]!;
-    const capSlot = tbl.traits[idx]!.cap;
+    const rec = tbl.records[idx]!;
     const isCap = id === 'stone_bricks' || id === 'bricks';
     assert.ok(
-      layer.variation === 'none' && layer.triplanar && (capSlot !== undefined) === isCap,
+      layer.variation === 'none' && layer.triplanar && hasMasonryCapSurface(rec) === isCap,
       id,
     );
-    const rec = isCap ? tbl.records[capSlot!]! : tbl.records[idx]!;
     if (rec.recipe.schema === 'leaf_cluster') continue;
     const s = bakePbrSurfaceTile(rec.recipe.value, 512, undefined, 1, rec.value.material, isCap);
     const nrm = tileSurfaceNormals(rec.id, new Map([[rec.id, s]]));
@@ -1032,14 +1032,12 @@ for (const rows of [8, 12, 5]) {
     if (gy2 > 0) assert.ok(Math.abs(gx2 / gy2 - 1) < 0.05, `${id} isotropy ${gx2 / gy2}`);
   }
   assert.notEqual(tbl.layers[tbl.index('grass_top')]!.variation, 'none', 'directional grass kept');
-  const [gSide, dirt] = [tbl.index('grass_side'), tbl.index('dirt')];
-  assert.ok(tbl.traits[gSide]!.flipV && tbl.traits[gSide]!.side === undefined);
-  for (const id of ['grass_top', 'grass_top_tropical', 'moss', 'tundra_lichen'] as const) {
-    const i = tbl.index(id);
-    assert.deepEqual([tbl.traits[i]!.side, tbl.strata[i]![0]], [gSide, dirt], id);
-  }
+  const sideOf = (id: string) => tbl.records[tbl.index(id)]!.value.side;
+  assert.equal(sideOf('grass_side'), undefined);
+  for (const id of ['grass_top', 'grass_top_tropical', 'moss', 'tundra_lichen'] as const)
+    assert.equal(tbl.index(sideOf(id)!), tbl.index('grass_side'), id);
   for (const id of ['prop_moss_rock', 'prop_leaf_broad'] as const)
-    assert.equal(tbl.traits[tbl.index(id)]!.side, undefined, id);
+    assert.equal(sideOf(id), undefined, id);
 }
 
 // #3600: contrast=1, dry roughness bounds, unclipped micro-roughness, profiles & unit normals.

@@ -1,4 +1,3 @@
-import { checkWireRecord, failWorldWire } from './worldWire.ts';
 import { LOOK_ANCHOR_STAGES, type ResolvedLook } from './look.ts';
 import { POST_FILM_GRADE_LIMITS } from './post.ts';
 import {
@@ -174,7 +173,7 @@ export const readResolvedLook = (value: unknown): ResolvedLook => {
   return value;
 };
 
-/** Typed `atmosphere` record (see `WORLD_ATMOSPHERE_WIRE`). */
+/** Typed `atmosphere` record of a world scene. */
 export interface WorldAtmosphereWire {
   readonly preset: string;
   readonly sunElevationDeg: number;
@@ -213,49 +212,3 @@ export interface WorldAtmosphereWire {
   /** Night emissive multiplier for `_LIGHT_ST.y` (`ResolvedLook.nightEmissiveGain`). */
   readonly nightEmissiveGain: number;
 }
-
-/**
- * Closed key set of the manifest `atmosphere` record: the wire projection of
- * the compiler's resolved look (`ResolvedLook` in `look.ts`). `preset` is the
- * std look id or `<alias>.<Design>`; `clouds` and `valleyMist` are closed too.
- */
-export const WORLD_ATMOSPHERE_WIRE = {
-  preset: wireRequired('text'),
-  sunElevationDeg: wireRequired('finite'),
-  sunAzimuthDeg: wireRequired('finite'),
-  sunKeyRgb: wireRequired('vec3'),
-  skyBounceRgb: wireRequired('vec3'),
-  groundBounceRgb: wireRequired('vec3'),
-  fogColor: wireRequired('text'),
-  fogDensity: wireRequired('finite'),
-  fogHeightFalloff: wireRequired('nonneg'),
-  clouds: wireRequired('record'),
-  valleyMist: wireOptional('record'),
-  weather: wireOptional('record'),
-  alpenglow: wireRequired('finite'),
-  mieHalo: wireRequired('finite'),
-  exposureEv: wireRequired('finite'),
-  grade: wireRequired('record'),
-  blockLightRgb: wireRequired('vec3'),
-  nightEmissiveGain: wireRequired('nonneg'),
-} as const satisfies WireTable;
-
-export const checkWorldAtmosphere = (atmosphere: unknown): void => {
-  if (atmosphere === undefined) return;
-  const atmo = checkWireRecord(atmosphere, WORLD_ATMOSPHERE_WIRE, 'atmosphere', true);
-  readLookHex(atmo.fogColor, 'atmosphere.fogColor', failWorldWire);
-  const grade = checkWireRecord(atmo.grade, LOOK_GRADE_WIRE, 'atmosphere.grade', true);
-  checkLookGrade(grade, 'atmosphere.grade', failWorldWire);
-  const clouds = checkWireRecord(atmo.clouds, LOOK_CLOUDS_WIRE, 'atmosphere.clouds', true);
-  if (Number(clouds.coverage) < 0 || Number(clouds.coverage) > 1) {
-    failWorldWire('atmosphere.clouds.coverage must be in [0, 1]');
-  }
-  if (atmo.valleyMist !== undefined)
-    checkWireRecord(atmo.valleyMist, LOOK_VALLEY_MIST_WIRE, 'atmosphere.valleyMist', true);
-  if (atmo.weather !== undefined) {
-    const w = checkWireRecord(atmo.weather, LOOK_WEATHER_WIRE, 'atmosphere.weather', true);
-    for (const key of ['rain', 'wetness', 'puddleLevel'] as const) {
-      if (Number(w[key]) > 1) failWorldWire(`atmosphere.weather.${key} must be in [0, 1]`);
-    }
-  }
-};

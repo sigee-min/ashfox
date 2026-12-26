@@ -1,68 +1,79 @@
-import { fixtureSpecOf, type FixtureCatalog } from './village/propCatalog';
 import type { Vec3 } from '../../model/identity';
 import { SourceFailureError } from '../../project/source/failure';
+import type { RecordRegistry, RecordEntry } from '../../project/stdlib/records';
 import {
   worldLightFixtures,
   type WorldLightFixture,
 } from '../../../../library/sdk/spec/lightFixtures';
 
+/** What a `world_fixture` states about one model. */
+export interface FixtureSpec {
+  readonly light?: RecordEntry<'fixture_light'>['value'];
+  /** Declaring fixture identity and source file, for diagnostics. */
+  readonly id: string;
+  readonly file: string;
+}
+
+export type FixtureCatalog = Readonly<Record<string, FixtureSpec>>;
+
+const fail = (file: string, message: string): never => {
+  throw new SourceFailureError([{ file, code: 'world.fixture', message }]);
+};
+
+export const resolveFixtures = (records: RecordRegistry): FixtureCatalog => {
+  const fixtures = new Map<string, FixtureSpec>();
+  for (const { id, file, value } of records.all('world_fixture')) {
+    const { asset, light } = value;
+    if (fixtures.has(asset)) fail(file, 'Repeated fixture asset ' + asset);
+    if (light && !light.colors.length) fail(file, 'Empty light palette for ' + id);
+    if (light && light.height === undefined && light.reach !== undefined)
+      fail(file, `Fixture "${id}" (${asset}) sets light.reach without light.height.`);
+    fixtures.set(asset, { light, id, file });
+  }
+  return Object.fromEntries(fixtures);
+};
+
 /** A lit fixture's light, anchored at its lamp head sockets in the prop's unscaled local frame. */
-interface UrbanLightProfile {
+interface FixtureLight {
   readonly color: string;
   readonly radius: number;
   readonly intensity: number;
   /** Local-frame emitter sockets (metres, world/south basis, unscaled). */
   readonly offsets: readonly Vec3[];
   readonly fixture: WorldLightFixture;
-  readonly flicker: number;
   readonly shadow: boolean;
 }
 
-const hashUrbanLightKey = (id: string, pos: readonly [number, number, number]): number => {
-  let h =
-    (Math.round(pos[0] * 4) * 374761393 +
-      Math.round(pos[1] * 4) * 668265263 +
-      Math.round(pos[2] * 4) * 2147483647) |
-    0;
-  for (let i = 0; i < id.length; i += 1) {
-    h = (Math.imul(h ^ id.charCodeAt(i), 16777619) | 0) >>> 0;
-  }
-  return h >>> 0;
+/** One record stands for every place of its model, so a fixture of several colours takes one. */
+const colorOf = (colors: readonly string[], asset: string): string => {
+  let hash = 0;
+  for (const letter of asset) hash = Math.imul(hash ^ letter.charCodeAt(0), 16777619) >>> 0;
+  return colors[hash % colors.length]!;
 };
 
-export const resolveUrbanNightLightProfile = (
-  fixtures: FixtureCatalog,
+/**
+ * The light that a fixture declares for its model: at the stated height, else at `heads`, the
+ * lamp head centres of the model in metres of its own frame.
+ */
+export const resolveFixtureLight = (
+  { light, id, file }: FixtureSpec,
   asset: string,
-  pos: readonly [number, number, number],
-  id: string,
-): UrbanLightProfile | null => {
-  const entry = fixtureSpecOf(fixtures, asset);
-  const spec = entry?.light;
-  if (!spec) return null;
-  const { colors, height, reach, fixture, radius, intensity, shadow } = spec;
+  heads: readonly Vec3[],
+): FixtureLight | null => {
+  if (!light) return null;
+  const { colors, height, reach, fixture, radius, intensity, shadow } = light;
   const offsets: readonly Vec3[] =
     height !== undefined
       ? [[0, height, reach ?? 0]]
-      : reach === undefined && entry.lightSockets?.length
-        ? entry.lightSockets
-        : (() => {
-            throw new SourceFailureError([
-              {
-                file: entry.fixture?.file ?? '',
-                code: 'world.fixture',
-                message: `Fixture "${entry.fixture?.id ?? asset}" (${asset}) has no resolvable light socket.`,
-              },
-            ]);
-          })();
-  const color =
-    colors.length === 1 ? colors[0]! : colors[hashUrbanLightKey(id, pos) % colors.length]!;
+      : heads.length
+        ? heads
+        : fail(file, `Fixture "${id}" (${asset}) has no resolvable light socket.`);
   return {
-    color,
+    color: colorOf(colors, asset),
     offsets,
     fixture: worldLightFixtures.require(fixture).id,
     radius,
     intensity,
     shadow,
-    flicker: 0,
   };
 };

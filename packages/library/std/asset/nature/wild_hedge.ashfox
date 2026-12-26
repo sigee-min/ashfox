@@ -1,0 +1,7 @@
+ashfox 1
+structure wild_hedge {
+  import "std/structure/hedgerow" as hedge;
+  traits { tags = [prop, foliage]; }
+  size = (3b, 2b, 1b);
+  place hedge.WildMiddle { at = (0b, 0b, 0b); }
+}

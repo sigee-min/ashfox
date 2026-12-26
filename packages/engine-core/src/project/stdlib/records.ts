@@ -46,13 +46,20 @@ const rejectRecord: Reject = (file, span, expected, actual) => {
     },
   ]);
 };
-/** The tokens of a module without its forwarded exports, which the block grammar does not read. */
+/**
+ * The tokens of a module without its exports written with `=`, forwarded names and pack files,
+ * which the block grammar does not read. A pack file may carry a body instead of ending at `;`.
+ */
 const withoutForwards = (lexical: ReturnType<typeof lexProgramSource>) => {
   let forward = false;
+  let depth = 0;
   const tokens = lexical.tokens.filter((token, at) => {
     forward ||= startsForwardExport(lexical.tokens, at);
     if (!forward) return true;
-    forward = token.value !== ';';
+    const symbol = token.kind === 'symbol' ? token.value : '';
+    if (symbol === '{') depth += 1;
+    if (symbol === '}') depth -= 1;
+    forward = depth > 0 || (symbol !== ';' && symbol !== '}');
     return false;
   });
   return { ...lexical, tokens };
@@ -94,12 +101,10 @@ export interface RecordScope {
   readonly module: (file: string) => RecordModule | undefined;
 }
 
-const floraKey = (file: string, id: string) => file + '#' + id;
 const collect = (bySchema: Entries, file: string, unit: RecordModule) => {
   for (const [id, design] of unit.typedDesigns) {
     const entries = bySchema.get(design.schema) ?? new Map<string, RecordEntry<SchemaId>>();
-    const key = design.schema === 'flora' ? floraKey(file, id) : id;
-    const existing = entries.get(key);
+    const existing = entries.get(id);
     if (existing)
       throw new SourceFailureError([
         {
@@ -117,7 +122,7 @@ const collect = (bySchema: Entries, file: string, unit: RecordModule) => {
             file,
         },
       ]);
-    entries.set(key, Object.freeze({ ...design, id, file, span: unit.spans.get(id) }));
+    entries.set(id, Object.freeze({ ...design, id, file, span: unit.spans.get(id) }));
     bySchema.set(design.schema, entries);
   }
 };
@@ -180,20 +185,13 @@ export const singleModuleRecords = (file: string, unit: RecordModule) => {
 
 const lookupRecord = (
   entries: Map<string, RecordEntry<SchemaId>> | undefined,
-  schema: SchemaId,
   id: string,
   ref: RecordRef,
   target: string | undefined,
 ) => {
   if (!entries || (ref.id !== id && !target)) return;
-  if (schema !== 'flora') {
-    const row = entries.get(id);
-    return !target || row?.file === target ? row : undefined;
-  }
-  const local = entries.get(floraKey(target ?? ref.file, id));
-  if (local || target) return local;
-  const matches = [...entries.values()].filter((row) => row.id === id);
-  return matches.length === 1 ? matches[0] : undefined;
+  const row = entries.get(id);
+  return !target || row?.file === target ? row : undefined;
 };
 
 const recordRegistry = (
@@ -223,7 +221,7 @@ const recordRegistry = (
           : (owner === ref.file ? aliases : modules.get(ref.file)?.aliases)?.get(
               ref.id.slice(0, dot),
             );
-      const entry = lookupRecord(entries, schema, id, ref, target);
+      const entry = lookupRecord(entries, id, ref, target);
       if (entry) return entry as RecordEntry<S>;
       const details = choices(id, sorted.get(schema)?.map((row) => row.id) ?? [], schema);
       throw new SourceFailureError([

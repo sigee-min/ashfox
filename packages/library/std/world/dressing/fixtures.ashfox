@@ -1,99 +1,21 @@
 ashfox 1
 module fixtures {
-  export design VillageWellFixture : world_fixture { asset = village_well; role = well; half = (1.1, 0.9); solid = 1.1;
-    stop = { groups = [water]; activity = draw_water; dwell = 12; sides = [front, left, right, back]; }; }
-  export design VillageFountainFixture : world_fixture { asset = village_fountain; role = fountain; half = (1.3, 1.3); solid = 1.2; modern = true;
-    stop = { groups = [water, morning]; activity = draw_water; dwell = 12; sides = [front, left, right, back]; }; }
-  export design VillageHearthFixture : world_fixture { asset = village_hearth; role = hearth; half = (0.9, 0.9); solid = 0.6; glow = true; }
-  export design MarketStallFixture : world_fixture { asset = market_stall; role = market_stall; half = (1.1, 0.75); solid = 1.1;
-    stop = { groups = [shopping]; activity = browse; dwell = 15; sides = [front, left, right]; }; }
-  export design StallClothFixture : world_fixture { asset = stall_cloth; role = market_stall; half = (1.1, 0.75); solid = 1.1;
-    stop = { groups = [shopping]; activity = browse; dwell = 15; sides = [front, left, right]; }; }
-  export design StallBakeryFixture : world_fixture { asset = stall_bakery; role = market_stall; half = (1.1, 0.75); solid = 1.1;
-    stop = { groups = [shopping]; activity = browse; dwell = 15; sides = [front, left, right]; }; }
-  export design NoticeBoardFixture : world_fixture { asset = notice_board; role = notice_board; half = (0.9, 0.3); solid = 1.8;
-    stop = { groups = [notices]; activity = read_notices; dwell = 10; sides = [front]; }; }
-  export design VillageLanternFixture : world_fixture { asset = village_lantern; pole = emitter; role = lantern; half = (0.32, 0.32);
+  export design VillageFountainFixture : world_fixture { asset = village_fountain; }
+  export design VillageHearthFixture : world_fixture { asset = village_hearth; }
+  export design VillageLanternFixture : world_fixture { asset = village_lantern;
     light = { colors = [#ffd28a]; radius = 15; intensity = 52; fixture = street_lamp; shadow = true; }; }
-  export design LanternFixture : world_fixture { asset = lantern; role = accent; half = (0.25, 0.25); glow = true; }
-  export design BrazierFixture : world_fixture { asset = brazier; role = accent; half = (0.5, 0.5); glow = true; }
-  export design SiegeBrazierFixture : world_fixture { asset = siege_brazier; role = accent; half = (0.75, 0.75); glow = true; }
-  export design TorchFixture : world_fixture { asset = torch; role = accent; half = (0.2, 0.2); glow = true; }
-  export design FireplaceFixture : world_fixture { asset = fireplace; role = accent; half = (1, 0.5); glow = true; }
-  export design WatchBeaconFixture : world_fixture { asset = watch_beacon; role = accent; half = (0.5, 0.5); glow = true; }
-  export design WallLanternFixture : world_fixture { asset = wall_lantern; role = yard_lamp; half = (0.25, 0.25); mount = (1.5, 2.25);
-    light = { colors = [#ffd28a]; radius = 11; intensity = 38; height = 1.875; reach = 0.0625; fixture = door_lantern; shadow = true; }; }
-  export design TownSignpostFixture : world_fixture { asset = town_signpost; role = signpost; half = (0.75, 0.2); }
-  export design WarBannerFixture : world_fixture { asset = war_banner; role = banner; half = (0.7, 0.2); }
-  export design AlarmBellFixture : world_fixture { asset = alarm_bell; role = bell; half = (1, 0.75); }
-  export design GoblinWarTotemFixture : world_fixture { asset = goblin_war_totem; role = totem; half = (0.85, 0.6); solid = 3; }
-  export design VillageBenchFixture : world_fixture { asset = village_bench; role = bench; half = (0.7, 0.35);
-    stop = { groups = [rest, midday]; activity = sit; dwell = 30; sides = [front]; outward = true; }; }
-  export design VillageCratesFixture : world_fixture { asset = village_crates; role = crates; half = (0.6, 0.45); stop = { groups = []; activity = chores; dwell = 14; sides = [front, left, right, back]; }; }
-  export design VillageBarrelsFixture : world_fixture { asset = village_barrels; role = barrels; half = (0.7, 0.35); stop = { groups = []; activity = chores; dwell = 14; sides = [front, left, right, back]; }; }
-  export design VillageCartFixture : world_fixture { asset = village_cart; role = cart; half = (1.2, 0.8); }
-  export design VillageGardenFixture : world_fixture { asset = village_garden; role = garden; half = (1.2, 0.8); stop = { groups = []; activity = chores; dwell = 14; sides = [front, left, right, back]; }; }
-  export design VillageWoodpileFixture : world_fixture { asset = village_woodpile; role = woodpile; half = (0.9, 0.35);
-    stop = { groups = []; activity = chores; dwell = 14; sides = [front, left, right, back]; }; }
-  export design VillageHayFixture : world_fixture { asset = village_hay; role = hay; half = (0.8, 0.7); stop = { groups = []; activity = chores; dwell = 14; sides = [front, left, right, back]; }; }
-  export design VillageTroughFixture : world_fixture { asset = village_trough; role = trough; half = (0.8, 0.35); stop = { groups = []; activity = chores; dwell = 14; sides = [front, left, right, back]; }; }
-  export design VillageCoalFixture : world_fixture { asset = village_coal; role = coal_pile; half = (0.8, 0.6); stop = { groups = []; activity = chores; dwell = 14; sides = [front, left, right, back]; }; }
-  export design VillageAnvilFixture : world_fixture { asset = village_anvil; role = anvil; half = (0.8, 0.5); stop = { groups = []; activity = smith; dwell = 40; sides = [front, left, right, back]; }; }
-  export design VillageSignFixture : world_fixture { asset = village_sign; role = shop_sign; half = (0.45, 0.2); }
-  export design SignTavernFixture : world_fixture { asset = sign_tavern; role = shop_sign; half = (0.15, 0.5); mount = (2.5, 3.3); hangs = true; }
-  export design SignForgeFixture : world_fixture { asset = sign_forge; role = shop_sign; half = (0.15, 0.5); mount = (2.5, 3.3); hangs = true; }
-  export design SignShopFixture : world_fixture { asset = sign_shop; role = shop_sign; half = (0.15, 0.5); mount = (2.5, 3.3); hangs = true; }
-  export design HerbPotsFixture : world_fixture { asset = herb_pots; role = herb_pots; half = (0.4, 0.2); }
-  export design LaundryLineFixture : world_fixture { asset = laundry_line; role = laundry; half = (1.5, 0.2); stop = { groups = []; activity = chores; dwell = 14; sides = [front, left, right, back]; }; }
-  export design WheelbarrowFixture : world_fixture { asset = wheelbarrow; role = wheelbarrow; half = (0.4, 0.75); }
-  export design HitchingRailFixture : world_fixture { asset = hitching_rail; role = hitching_rail; half = (0.9, 0.2); }
-  export design BarrelStackFixture : world_fixture { asset = barrel_stack; role = barrels; half = (0.65, 0.35); stop = { groups = []; activity = chores; dwell = 14; sides = [front, left, right, back]; }; }
-  export design GrainSacksFixture : world_fixture { asset = grain_sacks; role = sacks; half = (0.6, 0.35); }
-  export design SplitFirewoodFixture : world_fixture { asset = split_firewood; role = firewood; half = (0.65, 0.25); }
-  export design StonePlanterFixture : world_fixture { asset = stone_planter; role = planter; half = (0.7, 0.3); }
-  export design FlowerTroughFixture : world_fixture { asset = flower_trough; role = planter; half = (0.65, 0.2); }
-  export design WallIvyFixture : world_fixture { asset = wall_ivy; role = ivy; half = (0.65, 0.1); underfoot = true; }
-  export design WallMossFixture : world_fixture { asset = wall_moss; role = weeds; half = (0.5, 0.2); underfoot = true; }
-  export design WallWeedsFixture : world_fixture { asset = wall_weeds; role = weeds; half = (0.45, 0.2); underfoot = true; }
-  export design KerbStoneFixture : world_fixture { asset = kerb_stone; role = kerb; half = (0.5, 0.15); underfoot = true; }
-  export design EaveLanternFixture : world_fixture { asset = eave_lantern; role = eave_lantern; half = (0.2, 0.4); mount = (2.7, 3.4); hangs = true; glow = true; }
-  export design BuntingShortFixture : world_fixture { asset = bunting_short; role = bunting; half = (2.5, 0.1); mount = (3.8, 4.6); hangs = true; }
-  export design BuntingLongFixture : world_fixture { asset = bunting_long; role = bunting; half = (4.5, 0.1); mount = (3.8, 4.6); hangs = true; }
-  export design LaundrySpanFixture : world_fixture { asset = laundry_span; role = alley_laundry; half = (2.75, 0.1); mount = (3.7, 4.6); hangs = true; }
-  export design VillageFenceFixture : world_fixture { asset = village_fence; role = fence; half = (0.75, 0.1); }
-  export design VillageWallFixture : world_fixture { asset = village_wall; role = fence; half = (0.75, 0.2); }
-  export design VillageGateFixture : world_fixture { asset = village_gate; role = gate; half = (0.75, 0.12); }
-  export design CropGrainFixture : world_fixture { asset = crop_grain; role = crop; half = (1, 1); }
-  export design CropGreensFixture : world_fixture { asset = crop_greens; role = crop; half = (1, 1); }
-  export design ModernStreetlightFixture : world_fixture { asset = modern_streetlight; pole = emitter; role = lantern; half = (0.32, 0.68); modern = true; crown = true;
+  export design WallLanternFixture : world_fixture { asset = wall_lantern;
+    light = { colors = [#ffd28a]; radius = 11; intensity = 38; fixture = door_lantern; shadow = true; }; }
+  export design ArmPostFixture : world_fixture { asset = arm_post;
+    light = { colors = [#ffd28a]; radius = 11; intensity = 38; fixture = street_lamp; shadow = true; }; }
+  export design ModernStreetlightFixture : world_fixture { asset = modern_streetlight;
     light = { colors = [#eef4ff, #ffe6be]; radius = 14; intensity = 44; fixture = street_lamp; shadow = true; }; }
-  export design ModernBenchFixture : world_fixture { asset = modern_bench; role = bench; half = (0.7, 0.35); modern = true;
-    stop = { groups = [rest, midday]; activity = sit; dwell = 30; sides = [front]; outward = true; }; }
-  export design ModernPlanterFixture : world_fixture { asset = modern_planter; role = planter; half = (0.6, 0.6); modern = true; }
-  export design ModernBollardFixture : world_fixture { asset = modern_bollard; role = bollard; half = (0.2, 0.2); modern = true;
+  export design ModernBollardFixture : world_fixture { asset = modern_bollard;
     light = { colors = [#ffe6be]; radius = 7; intensity = 18; height = 0.95; reach = 0; fixture = accent; shadow = false; }; }
-  export design TrafficSignalFixture : world_fixture { asset = traffic_signal; pole = signal; role = traffic_signal; half = (0.4, 0.85); solid = 4; modern = true; crown = true; }
-  export design BusShelterFixture : world_fixture { asset = bus_shelter; role = bus_shelter; crown = true; half = (1.45, 0.65); solid = 2.5; modern = true;
-    stop = { groups = [morning]; activity = watch; dwell = 16; sides = [front]; }; }
-  export design VendingMachineFixture : world_fixture { asset = vending_machine; role = vending_machine; half = (0.55, 0.4); solid = 1.9; modern = true;
-    light = { colors = [#2ef2ff, #ff4fd8, #ffae33]; radius = 9; intensity = 26; height = 1.4; reach = 0; fixture = accent; shadow = false; };
-    stop = { groups = [morning, midday]; activity = browse; dwell = 10; sides = [front]; }; }
-  export design UrbanTrashBinFixture : world_fixture { asset = urban_trash_bin; role = urban_trash_bin; half = (0.32, 0.32); solid = 1; modern = true; }
-  export design CafeTableSetFixture : world_fixture { asset = cafe_table_set; role = cafe_table_set; half = (0.85, 0.85); solid = 2.2; modern = true;
-    stop = { groups = [midday]; activity = browse; dwell = 18; sides = [front, left, right, back]; }; }
-  export design UtilityPoleFixture : world_fixture { asset = utility_pole; role = utility_pole; half = (0.8, 0.25); solid = 5.4; modern = true; }
-  export design UtilityWireFixture : world_fixture { asset = utility_wire; role = utility_wire; half = (2.94, 0.66); mount = (4.56, 5.04); hangs = true; modern = true; }
-  export design ShopAwningFixture : world_fixture { asset = shop_awning; role = shop_awning; half = (1.15, 0.55); mount = (2.76, 3.36); hangs = true; modern = true; }
-  export design NeonSignVerticalFixture : world_fixture { asset = neon_sign_vertical; role = neon_sign; half = (0.2, 0.45); mount = (2.64, 4.51); hangs = true; modern = true;
+  export design VendingMachineFixture : world_fixture { asset = vending_machine;
+    light = { colors = [#2ef2ff, #ff4fd8, #ffae33]; radius = 9; intensity = 26; height = 1.4; reach = 0; fixture = accent; shadow = false; }; }
+  export design NeonSignVerticalFixture : world_fixture { asset = neon_sign_vertical;
     light = { colors = [#2ef2ff, #ff4fd8, #ffae33]; radius = 12; intensity = 34; height = 3.2; reach = 0; fixture = neon; shadow = false; }; }
-  export design NeonSignHorizontalFixture : world_fixture { asset = neon_sign_horizontal; role = neon_sign; half = (0.95, 0.25); mount = (2.86, 3.63); hangs = true; modern = true;
+  export design NeonSignHorizontalFixture : world_fixture { asset = neon_sign_horizontal;
     light = { colors = [#2ef2ff, #ff4fd8, #ffae33]; radius = 12; intensity = 34; height = 3.2; reach = 0; fixture = neon; shadow = false; }; }
-  export design AcOutdoorUnitFixture : world_fixture { asset = ac_outdoor_unit; role = ac_outdoor_unit; half = (0.5, 0.3); solid = 1.6; modern = true; }
-  export design AlleyPipesFixture : world_fixture { asset = alley_pipes; role = alley_pipes; half = (0.4, 0.22); solid = 2.8; modern = true; }
-  export design AlleyDumpsterFixture : world_fixture { asset = alley_dumpster; role = alley_dumpster; half = (0.85, 0.55); solid = 1.3; modern = true; }
-  export design ParkedSedanFixture : world_fixture { asset = parked_sedan;
-    paints = [parked_sedan, parked_sedan_blue, parked_sedan_charcoal, parked_sedan_green, parked_sedan_silver, parked_sedan_taxi, parked_sedan_white];
-    role = parked_vehicle; half = (0.88, 1.85); solid = 1.45; modern = true; }
-  export design ParkedVanFixture : world_fixture { asset = parked_van; role = parked_vehicle; half = (0.96, 2.1); solid = 2; modern = true; }
-  export design DeliveryScooterFixture : world_fixture { asset = delivery_scooter; role = parked_vehicle; half = (0.42, 0.85); solid = 1.25; modern = true; }
 }

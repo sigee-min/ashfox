@@ -1,7 +1,6 @@
 ashfox 1
 // Norway spruce: tall conical conifer with root flares, central tapered spire and whorled boughs.
 structure norway_spruce {
-  import "std/world/tree/species" as species;
   import "std/structure/tree/palette" as pal;
 
   density = 1;
@@ -25,7 +24,7 @@ structure norway_spruce {
   export design snow_laden { use_spire: int = 0; use_snow: int = 1; }
 
   palette {
-    bark = species.norway_spruce.block;
+    bark = spruce_log;
     leaves = pal.Spruce.leaves;
     snow = pal.Spruce.snow;
   }

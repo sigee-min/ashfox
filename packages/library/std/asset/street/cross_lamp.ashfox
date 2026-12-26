@@ -1,0 +1,83 @@
+ashfox 1
+model cross_lamp {
+  import "std/model/rig/rigid" as rigid;
+  import "std/model/grain" as grains;
+  import "std/asset/furniture/frame" as fittings;
+  traits { tags = [lighting, lantern]; }
+  style oak { fill = oak; grain = grains.soft; roughness = 0.8; surface_role = prop_fabric; pattern ao { strength = 0.3; radius = 1u; } }
+  style iron { fill = iron; grain = grains.soft; roughness = 0.8; surface_role = prop_fabric; pattern ao { strength = 0.3; radius = 1u; } }
+  style gold { fill = gold; grain = grains.soft; roughness = 0.8; surface_role = prop_fabric; pattern ao { strength = 0.3; radius = 1u; } }
+  style stone { fill = stone; grain = grains.soft; roughness = 0.8; surface_role = prop_fabric; pattern ao { strength = 0.3; radius = 1u; } }
+  surface Paint {
+    material opaque { edge_wear = 0; }
+    texture tones {
+      density = 2; background = oak; background_alpha = 255;
+      palette {
+        oak = ramp(#825130, warm);
+        iron = ramp(#403436, warm);
+        gold = ramp(#bb7639, warm);
+        stone = ramp(#80746a, warm);
+      }
+      chart stone_24x3x24 : stone {}
+      chart stone_18x5x18 : stone {}
+      chart iron_12x4x12 : iron {}
+      chart oak_8x30x8 : oak {}
+      chart gold_10x2x10 : gold {}
+      chart iron_34x4x6 : iron {}
+      chart iron_8x1x8 : iron {}
+      chart iron_1x6x1 : iron {}
+      chart iron_10x1x10 : iron {}
+      chart gold_6x1x6 : gold {}
+      chart gold_6x6x6 : gold {}
+      chart iron_2x2x2 : iron {}
+      chart oak_6x6x6 : oak {}
+    }
+  }
+  component Body {
+    requires rig frame : rigid.RigidRig;
+    requires surface paint : Paint;
+    requires surface glow : fittings.Lamplight;
+    bind bone root to frame.root;
+    geometry {
+      bone root {
+        cube stone_0 { at = (-12u, 0u, -12u); size = (24u, 3u, 24u); surface = paint.stone_24x3x24; }
+        cube stone_1 { at = (-9u, 3u, -9u); size = (18u, 5u, 18u); surface = paint.stone_18x5x18; }
+        cube iron_2 { at = (-6u, 8u, -6u); size = (12u, 4u, 12u); surface = paint.iron_12x4x12; }
+        cube oak_3 { at = (-4u, 12u, -4u); size = (8u, 30u, 8u); surface = paint.oak_8x30x8; }
+        cube gold_4 { at = (-5u, 42u, -5u); size = (10u, 2u, 10u); surface = paint.gold_10x2x10; }
+        cube iron_5 { at = (-17u, 44u, -3u); size = (34u, 4u, 6u); surface = paint.iron_34x4x6; }
+        cube iron_6 { at = (-16u, 48u, -4u); size = (8u, 1u, 8u); surface = paint.iron_8x1x8; }
+        cube brass_left { at = (-15u, 49u, -3u); size = (6u, 6u, 6u); surface = paint.gold_6x6x6; }
+        cube iron_8 { at = (-16u, 49u, -4u); size = (1u, 6u, 1u); surface = paint.iron_1x6x1; }
+        cube iron_9 { at = (-16u, 49u, 3u); size = (1u, 6u, 1u); surface = paint.iron_1x6x1; }
+        cube iron_10 { at = (-9u, 49u, -4u); size = (1u, 6u, 1u); surface = paint.iron_1x6x1; }
+        cube iron_11 { at = (-9u, 49u, 3u); size = (1u, 6u, 1u); surface = paint.iron_1x6x1; }
+        cube iron_12 { at = (-17u, 55u, -5u); size = (10u, 1u, 10u); surface = paint.iron_10x1x10; }
+        cube gold_13 { at = (-15u, 56u, -3u); size = (6u, 1u, 6u); surface = paint.gold_6x1x6; }
+        cube iron_14 { at = (-13u, 57u, -1u); size = (2u, 2u, 2u); surface = paint.iron_2x2x2; }
+        cube iron_15 { at = (8u, 48u, -4u); size = (8u, 1u, 8u); surface = paint.iron_8x1x8; }
+        cube brass_right { at = (9u, 49u, -3u); size = (6u, 6u, 6u); surface = paint.gold_6x6x6; }
+        cube iron_17 { at = (8u, 49u, -4u); size = (1u, 6u, 1u); surface = paint.iron_1x6x1; }
+        cube iron_18 { at = (8u, 49u, 3u); size = (1u, 6u, 1u); surface = paint.iron_1x6x1; }
+        cube iron_19 { at = (15u, 49u, -4u); size = (1u, 6u, 1u); surface = paint.iron_1x6x1; }
+        cube iron_20 { at = (15u, 49u, 3u); size = (1u, 6u, 1u); surface = paint.iron_1x6x1; }
+        cube iron_21 { at = (7u, 55u, -5u); size = (10u, 1u, 10u); surface = paint.iron_10x1x10; }
+        cube gold_22 { at = (9u, 56u, -3u); size = (6u, 1u, 6u); surface = paint.gold_6x1x6; }
+        cube iron_23 { at = (11u, 57u, -1u); size = (2u, 2u, 2u); surface = paint.iron_2x2x2; }
+        cube oak_24 { at = (-3u, 48u, -3u); size = (6u, 6u, 6u); surface = paint.oak_6x6x6; }
+        cube iron_25 { at = (-4u, 54u, -4u); size = (8u, 1u, 8u); surface = paint.iron_8x1x8; }
+        cube lit_26 { at = (-3u, 55u, -3u); size = (6u, 6u, 6u); surface = glow.core; }
+        cube iron_27 { at = (-4u, 55u, -4u); size = (1u, 6u, 1u); surface = paint.iron_1x6x1; }
+        cube iron_28 { at = (-4u, 55u, 3u); size = (1u, 6u, 1u); surface = paint.iron_1x6x1; }
+        cube iron_29 { at = (3u, 55u, -4u); size = (1u, 6u, 1u); surface = paint.iron_1x6x1; }
+        cube iron_30 { at = (3u, 55u, 3u); size = (1u, 6u, 1u); surface = paint.iron_1x6x1; }
+        cube iron_31 { at = (-5u, 61u, -5u); size = (10u, 1u, 10u); surface = paint.iron_10x1x10; }
+        cube gold_32 { at = (-3u, 62u, -3u); size = (6u, 1u, 6u); surface = paint.gold_6x1x6; }
+        cube iron_33 { at = (-1u, 63u, -1u); size = (2u, 2u, 2u); surface = paint.iron_2x2x2; }
+      }
+    }
+  }
+  settings { density = 16; forward = north; profile = prop; }
+  skeleton = rigid.RigidRoot;
+  use body : Body { frame = rigid.RigidRig; paint = Paint; glow = fittings.Lamplight; }
+}

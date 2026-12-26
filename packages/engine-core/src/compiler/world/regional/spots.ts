@@ -21,10 +21,15 @@ export interface PopulateItem {
   readonly hulls?: readonly Hull[];
 }
 
+/** What of an item says where it may stand; a prop of an edge rule states no more. */
+export type Setting = Pick<PopulateItem, 'kind' | 'support' | 'size' | 'behaviour' | 'hulls'> & {
+  readonly block: { readonly symbol: string; readonly use: { readonly id: string } };
+};
+
 /** The height a walker needs, the one the interiors are held to. */
 const WALKER_TICKS = 2 * MIN_VANILLA_HEADROOM_BLOCKS;
 /** Where walkers go that a crown may reach over, when it is high enough. */
-const OPEN_TO_A_CROWN = RESERVED.street | RESERVED.shoulder;
+const OPEN_TO_A_CROWN = RESERVED.street | RESERVED.side;
 const NEVER_UNDER_A_CROWN = RESERVED.house | RESERVED.walk | RESERVED.sight | RESERVED.taken;
 
 type Sides = Pick<ObjectSize, 'sizeX' | 'sizeZ'>;
@@ -37,18 +42,18 @@ const boxAt = (size: Sides, x: number, z: number): Bounds2 => ({
 });
 
 /** The footprint beside a cell, growing away from it, looking back at it. */
-export const beside = (item: PopulateItem, x: number, z: number, away: CardinalDir): Spot => {
+export const beside = (item: Setting, x: number, z: number, away: CardinalDir): Spot => {
   const facing = { dx: -away.dx as -1 | 0 | 1, dz: -away.dz as -1 | 0 | 1 };
   const size = turned(item.size, facing);
   return {
-    x: x + (away.dx < 0 ? 1 - size.sizeX : away.dx),
-    z: z + (away.dz < 0 ? 1 - size.sizeZ : away.dz),
+    x: x + (away.dx < 0 ? -size.sizeX : away.dx),
+    z: z + (away.dz < 0 ? -size.sizeZ : away.dz),
     facing,
   };
 };
 
 /** The record of an item with its footprint from a spot on, at height `y`. */
-const placed = (item: PopulateItem, spot: Spot, y: number, size: Sides): PlacedObject => {
+export const placed = (item: Setting, spot: Spot, y: number, size: Sides): PlacedObject => {
   const { x, z, facing } = spot;
   const hanging = item.hulls ? [] : hangingOf(item.size, facing, size);
   return {
@@ -66,18 +71,20 @@ const placed = (item: PopulateItem, spot: Spot, y: number, size: Sides): PlacedO
 };
 
 /** Whether a crown with its underside at this tick leaves a walker room over a cell it reaches. */
-const roomUnder = ({ mask, level }: Reservations, at: number, underside: number): boolean =>
-  at < 0 || !(mask[at]! & OPEN_TO_A_CROWN) || underside - level[at]! >= WALKER_TICKS;
+const roomUnder = ({ mask, level, room }: Reservations, at: number, underside: number): boolean =>
+  at < 0 ||
+  !(mask[at]! & OPEN_TO_A_CROWN) ||
+  underside - level[at]! >= Math.max(WALKER_TICKS, room[at]!);
 
 /**
  * The object at a spot if it may stand there: every cell of its footprint free for its support
  * and on one level with room under what hangs there, its crown clear of houses, walks and doors,
- * and what reaches over a street high enough for a walker. `open` names the claims that it may
+ * and what reaches over a street as high as its class keeps free. `open` names the claims that it may
  * share. What floats or spans the bank is checked by its hull instead.
  */
 export const objectAt = (
   reserved: Reservations,
-  item: PopulateItem,
+  item: Setting,
   spot: Spot,
   open: number,
 ): PlacedObject | null => {

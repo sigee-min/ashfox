@@ -93,6 +93,7 @@ module street_house {
     // The street face carries the colour: a floor band and two planters by the door.
     box { from = (1b, 4b, 6b); to = (7b, 4b, 6b); block = accent; }
     set { at = (2b, 1b, 7b); block = greenery; }
+    set { at = (4b, 0b, 7b); block = coping; }
     set { at = (6b, 1b, 7b); block = greenery; }
     roof { on = bedroom; style = flat_parapet; axis = x; overhang = 0b; stair = coping; trim = trim; ridge = coping; gable = wall; }
     anchor entrance : std.entry { room = lounge; wall = south; normal = south; pool = "ashfox:streets"; target = "road_join"; }

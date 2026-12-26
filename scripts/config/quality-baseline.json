@@ -340,9 +340,6 @@
     "packages/engine-core/src/export/targets/gltf/mesh/vertexCache.ts::tipsifyTriangles": {
       "cognitive": 31
     },
-    "packages/engine-core/src/project/directory/closure.ts::collectEntryClosure": {
-      "cognitive": 33
-    },
     "packages/engine-core/src/project/directory/declarations.ts::lowerOutputsStmt": {
       "cognitive": 27
     },
@@ -394,15 +391,6 @@
     "packages/engine-core/src/validation/scene/validate.ts::validateScene": {
       "cognitive": 29
     },
-    "packages/library/sdk/spec/ambienceWire.ts::checkWorldAmbience": {
-      "cognitive": 78
-    },
-    "packages/library/sdk/spec/ambientWire.ts::checkLifeAmbientEmitters": {
-      "cognitive": 52
-    },
-    "packages/library/sdk/spec/ambientWire.ts::checkWorldWeather": {
-      "cognitive": 39
-    },
     "packages/library/sdk/spec/gameManifest.ts::gameAssetsWireError": {
       "cognitive": 33
     },
@@ -411,9 +399,6 @@
     },
     "packages/library/sdk/spec/post.ts::validatePostFrameInput": {
       "cognitive": 28
-    },
-    "packages/library/sdk/spec/wetness.ts::getShelterColumnGrid": {
-      "cognitive": 31
     },
     "packages/library/sdk/three/core/actor.ts::createActorInstance": {
       "lines": 474,

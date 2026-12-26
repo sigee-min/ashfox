@@ -1,0 +1,39 @@
+ashfox 1
+// A cast-iron T head on a square foot, with a worn brass collar.
+model mooring_bollard {
+  import "std/model/rig/rigid" as rigid;
+  import "std/model/grain" as grains;
+
+  traits { tags = [mooring, coastal]; contact = metal; }
+  style cast {
+    fill = iron; grain = grains.brushed; roughness = 0.57; metallic = 0.67; surface_role = prop_metal;
+    pattern ao { strength = 0.38; radius = 1u; }
+  }
+  surface finish {
+    material opaque { edge_wear = 0.12; }
+    texture metal {
+      density = 2; background = iron; background_alpha = 255;
+      palette { iron = ramp(#38404a, metal); brass = ramp(#b38447, metal); }
+      chart plate : cast {}
+      chart neck : cast {}
+      chart head : cast {}
+      chart collar { layout = box; fill = brass; grain = grains.brushed; roughness = 0.48; metallic = 0.7; surface_role = prop_metal; }
+    }
+  }
+  component Bollard {
+    requires rig frame : rigid.RigidRig;
+    requires surface skin : finish;
+    bind bone root to frame.root;
+    geometry {
+      bone root {
+        cube plate { at = (-6u, 0u, -5u); size = (12u, 2u, 10u); surface = skin.plate; }
+        cube neck { at = (-3u, 3u, -3u); size = (6u, 6u, 6u); surface = skin.neck; }
+        cube collar { at = (-4u, 2u, -4u); size = (8u, 1u, 8u); surface = skin.collar; }
+        cube head { at = (-7u, 9u, -3u); size = (14u, 3u, 6u); surface = skin.head; }
+      }
+    }
+  }
+  settings { density = 16; forward = north; profile = prop; }
+  skeleton = rigid.RigidRoot;
+  use mooring : Bollard { frame = rigid.RigidRig; skin = finish; }
+}

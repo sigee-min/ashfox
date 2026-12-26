@@ -162,7 +162,7 @@ const WORKSTREAM_RULES = [
     ownerIssue: '#3508',
     patterns: [
       /^packages\/library\/std\/core\/look\/presets\.ashfox$/,
-      /^packages\/library\/sdk\/spec\/(look|lookWire|lookAtmosphere|atmo|timeStages|post|wetness|water|waterWire|ambient|ambience|ambienceWire|ambientWire)\.ts$/,
+      /^packages\/library\/sdk\/spec\/(look|lookWire|lookAtmosphere|atmo|timeStages|post|wetness|water|waterWire|ambient|ambience)\.ts$/,
       /^packages\/library\/sdk\/spec\/voxelGi\//,
       /^packages\/library\/sdk\/shader-core\//,
       /^packages\/library\/sdk\/(three|bevy)\/.+\.(glsl|wgsl)$/,
@@ -337,8 +337,7 @@ const SUN_VIS_EMITTED_RE =
   /^\s*\/\/\s*Emitted from packages\/library\/sdk\/shader-core\/sunVisibility\/sunVisibility\.core\.glsl \(glsl\);/;
 
 const DYNAMIC_BINDING_RE = /\bgetUniformLocation\b|uniforms\s*\[|##|\breflect\b/;
-const WIRE_SPEC_RE =
-  /^packages\/library\/sdk\/spec\/(artDirection|lookWire|ambienceWire|ambientWire|waterWire)\.ts$/;
+const WIRE_SPEC_RE = /^packages\/library\/sdk\/spec\/(artDirection|lookWire|waterWire)\.ts$/;
 const TEST_FILE_RE = /(?:^|\/)tests\/|\.test\.(ts|js|mjs)$/;
 
 const toPosix = (p) => p.split(path.sep).join('/');

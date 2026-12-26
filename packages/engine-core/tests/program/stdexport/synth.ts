@@ -65,8 +65,8 @@ const skeletonFor = (modules: Modules, rig: StdRef): StdRef => {
   throw new Error(`No std skeleton implements ${rig.spec}#${rig.name}`);
 };
 
-const surfaceInstance = (modules: Modules, imports: Imports, id: string, ref: StdRef) => {
-  const { charts, material } = surfaceCharts(findExport(modules, ref));
+const surfaceInstance = (imports: Imports, id: string, surface: StdExport) => {
+  const { charts, material } = surfaceCharts(surface);
   const fills = charts
     .map(([chart, kind, cover]) => {
       const mask =
@@ -78,7 +78,7 @@ const surfaceInstance = (modules: Modules, imports: Imports, id: string, ref: St
       return `chart ${chart} { layout = ${kind}; ${mask}fill = tone; }`;
     })
     .join(' ');
-  return `  surface ${id}: ${imports.ref(ref)} { material = ${material}; texture atlas { density = 2; atlas = (256px, 256px); background = void; background_alpha = 255; ${TONE} ${fills} } }`;
+  return `  surface ${id}: ${imports.ref(surface)} { material = ${material}; texture atlas { density = 2; atlas = (256px, 256px); background = void; background_alpha = 255; ${TONE} ${fills} } }`;
 };
 
 interface RigChoice {
@@ -176,11 +176,14 @@ const componentEntry = (modules: Modules, decls: readonly StdExport[], name: str
     for (const req of requires) {
       if (req.role === 'rig') args.push(`${req.param} = ${rig.rigRef};`);
       else if (req.role === 'surface') {
-        let id = surfaces.get(refKey(req.ref));
+        const key = refKey(req.ref);
+        let id = surfaces.get(key);
         if (!id) {
-          id = `sk_${surfaces.size}`;
-          surfaces.set(refKey(req.ref), id);
-          surfaceDecls.push(surfaceInstance(modules, imports, id, req.ref));
+          const surface = findExport(modules, req.ref);
+          const bound = surface.kind === 'surface';
+          id = bound ? imports.ref(req.ref) : `sk_${surfaces.size}`;
+          if (!bound) surfaceDecls.push(surfaceInstance(imports, id, surface));
+          surfaces.set(key, id);
         }
         args.push(`${req.param} = ${id};`);
       } else {

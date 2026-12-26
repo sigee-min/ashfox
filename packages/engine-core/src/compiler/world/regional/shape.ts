@@ -5,11 +5,8 @@
  */
 import type { WorldExteriorPort } from '../../../project/world/intent';
 import { CARDINAL_DIRS, transformExteriorPort, type CardinalDir, type WalkCell } from '../access';
-import type { FootprintEnvelope, QuarterTurn } from '../frontage';
+import type { DoorSocket, FootprintEnvelope, QuarterTurn, Waterline } from '../frontage';
 import type { PlacedStructure, StructureShapeGrid } from './types';
-
-/** Cells from the street to the footprint: one stoop and one step of climb. */
-const APPROACH_DEPTH = 2;
 
 export interface ShapePort {
   readonly portId: string;
@@ -22,9 +19,6 @@ export interface ShapePort {
   readonly porchDepth: number;
   /** Cells of that walk with nothing to stand on but the ground, in structure cells. */
   readonly porch: readonly { readonly x: number; readonly z: number }[];
-  /** The cell that `footprint.entryOffset` puts on the middle of the approach. */
-  readonly entry: { readonly x: number; readonly z: number };
-  readonly footprint: FootprintEnvelope;
 }
 
 export interface StructureShape {
@@ -139,33 +133,6 @@ const toEdge = (grid: StructureShapeGrid, x: number, z: number, outward: Cardina
   return outward.dz > 0 ? grid.size[2] - 1 - z : z;
 };
 
-/** Where frontage puts its entry, so that the doorway cells of the port face the approach. */
-const envelope = (
-  grid: StructureShapeGrid,
-  edge: WalkCell,
-  outward: CardinalDir,
-  width: number,
-): Pick<ShapePort, 'entry' | 'footprint'> => {
-  const sizeX = grid.size[0];
-  const sizeZ = grid.size[2];
-  const lane = Math.floor(width / 2);
-  const entry = { x: edge.x - outward.dz * lane, z: edge.z + outward.dx * lane };
-  const along = { x: outward.dz, z: -outward.dx };
-  const span = along.x !== 0 ? sizeX : sizeZ;
-  const first = along.x < 0 ? 1 - sizeX : along.z < 0 ? 1 - sizeZ : 0;
-  const index = along.x * entry.x + along.z * entry.z - first;
-  const entryOffset = index - Math.floor((span - 1) / 2);
-  const footprint = {
-    sizeX,
-    sizeZ,
-    entryNormal: outward,
-    entryWidth: width,
-    approachDepth: APPROACH_DEPTH,
-    entryOffset,
-  };
-  return { entry, footprint };
-};
-
 const shapePort = (grid: StructureShapeGrid, port: WorldExteriorPort): ShapePort | null => {
   const outward = port.outward;
   // The port counts its tick from the lowest corner of the grid, which a basement puts below.
@@ -195,7 +162,6 @@ const shapePort = (grid: StructureShapeGrid, port: WorldExteriorPort): ShapePort
     headroomTicks: port.heightTicks,
     porchDepth,
     porch,
-    ...envelope(grid, edge, outward, port.widthBlocks),
   };
 };
 
@@ -227,18 +193,30 @@ export const shapeOf = (
   };
 };
 
-/** The footprint of a structure that asks for no connection: its south side faces the street. */
-export const closedPort = (grid: StructureShapeGrid): ShapePort => {
-  const edge = { x: Math.floor((grid.size[0] - 1) / 2), z: grid.size[2] - 1, y: 0 };
-  const outward: CardinalDir = { dx: 0, dz: 1 };
-  return {
-    portId: '',
-    edge,
-    outward,
-    width: 1,
-    headroomTicks: 0,
-    porchDepth: 0,
-    porch: [],
-    ...envelope(grid, edge, outward, 1),
-  };
+const socketOf = (port: ShapePort): DoorSocket => ({
+  portId: port.portId,
+  x: port.edge.x,
+  z: port.edge.z,
+  y: port.edge.y,
+  outward: port.outward,
+  width: port.width,
+  headroomTicks: port.headroomTicks,
+  swings: port.porchDepth === 0,
+});
+
+/**
+ * The footprint as frontage sets it: the side of `front` to the street, else the south side. Its
+ * doors are all the entrances, `front` first; a house that is not `walked` has none.
+ */
+export const envelopeOf = (
+  shape: StructureShape,
+  front: ShapePort | undefined,
+  walked: boolean,
+  plinth: number,
+  waterline?: Waterline,
+): FootprintEnvelope => {
+  const doors = walked && front ? [front, ...shape.ports.filter((port) => port !== front)] : [];
+  const { sizeX, sizeZ } = shape;
+  const face: CardinalDir = front?.outward ?? { dx: 0, dz: 1 };
+  return { sizeX, sizeZ, face, doors: doors.map(socketOf), plinth, waterline };
 };

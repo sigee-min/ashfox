@@ -9,7 +9,17 @@ import type { SourceDiagnostic, SourceSpan } from '../../source/contract';
 import type { CardinalFacing } from '../../structure/facings';
 
 export type WorldPackKind =
-  'terrain' | 'surface' | 'structure' | 'prop' | 'actor' | 'look' | 'audio';
+  | 'terrain'
+  | 'surface'
+  | 'structure'
+  | 'prop'
+  | 'actor'
+  | 'look'
+  | 'audio'
+  | 'curve'
+  | 'street'
+  | 'edge'
+  | 'square';
 export type WorldLocalKind = 'terrain' | 'zone' | 'path' | 'plaza';
 export type WorldUnitKind = 'plain' | 'metre' | 'block';
 export type WorldFieldValueKind =
@@ -21,6 +31,8 @@ export type WorldFieldValueKind =
   | 'size2'
   | 'coord2'
   | 'coord3'
+  | 'range'
+  | 'numberList'
   | 'enum'
   | 'enumList'
   | 'ref'
@@ -156,7 +168,7 @@ export interface WorldDecoration {
   readonly density: number;
 }
 
-/** One material of a paving mix: `weight` is its share in the middle, `edge` at the border. */
+/** One material of a paving mix: `weight` is its share on a way, `edge` in its shoulder. */
 export interface WorldSurfaceLayer {
   readonly name: string;
   readonly block: WorldBlockRef;
@@ -178,11 +190,126 @@ export interface WorldAmbienceRule {
   readonly space?: 'inside' | 'outside';
 }
 
+/** Least and most, in whole blocks or items. */
+export type WorldRange = readonly [number, number];
+
+/** The share of frontage that is built on, by distance along the streets from their centre. */
+export interface WorldCurve {
+  readonly kind: 'curve';
+  readonly distance: readonly number[];
+  readonly cover: readonly number[];
+  readonly between: 'linear' | 'step';
+}
+
+/** A still prop and its model or structure file. */
+export type WorldPropRef = WorldContentRef & { readonly source: string };
+
+/** A street class; lengths are whole blocks and surfaces are those of each role of its cells. */
+export interface WorldStreet {
+  readonly kind: 'street';
+  readonly width: number;
+  readonly bend: number;
+  readonly grade: number;
+  readonly headroom: number;
+  readonly setback: WorldRange;
+  readonly shore_limit: number;
+  readonly shore_wish: number;
+  readonly turn_cost: number;
+  readonly span: number;
+  readonly crossing_every?: number;
+  readonly junction: WorldContentRef;
+  readonly crossing: WorldContentRef;
+  readonly stair: WorldContentRef;
+  readonly edges?: readonly WorldContentRef[];
+  readonly lot_edge?: WorldContentRef;
+  readonly shoulder?: { readonly width: number; readonly surface: WorldContentRef };
+  readonly verge?: { readonly width: number; readonly surface: WorldContentRef };
+  readonly sidewalk?: {
+    readonly width: number;
+    readonly surface: WorldContentRef;
+    readonly curb?: WorldContentRef;
+    /** 0 or half a block. */
+    readonly rise: number;
+  };
+  readonly waterfront?: {
+    readonly surface: WorldContentRef;
+    readonly wall: WorldContentRef;
+    readonly coping: WorldContentRef;
+    readonly reach: number;
+    /** Width of the water stair beside each berth. */
+    readonly steps?: number;
+  };
+  readonly steps: {
+    readonly flight: number;
+    readonly landing: WorldRange;
+    readonly bank: WorldContentRef;
+  };
+  readonly end: { readonly square: WorldContentRef; readonly size: readonly [number, number] };
+  readonly junction_square?: {
+    readonly square: WorldContentRef;
+    readonly size: readonly [number, number];
+    readonly rank: 'access' | 'local' | 'central';
+    readonly arms: number;
+  };
+}
+
+/** Where along a street things stand, and how close. */
+export interface WorldEdge {
+  readonly kind: 'edge';
+  readonly at: readonly (
+    'drop' | 'stair' | 'terrace' | 'verge' | 'curb' | 'stair_foot' | 'wall_foot' | 'corner' | 'lot'
+  )[];
+  readonly side: 'both' | 'alternate' | 'water' | 'land';
+  readonly spacing?: WorldRange;
+  readonly density?: number;
+  readonly group: WorldRange;
+  readonly order: 'even' | 'mixed';
+  /** What is set, each by its share. */
+  readonly items: readonly {
+    readonly name: string;
+    readonly use: WorldPropRef;
+    readonly weight: number;
+  }[];
+  readonly attach: 'ground' | 'wall';
+  readonly clear: number;
+  /** Of a run: the post at both ends. */
+  readonly post?: WorldPropRef;
+  /** Of a wall item: where it starts and how far it grows. */
+  readonly from?: 'foot' | 'top';
+  readonly reach?: WorldRange;
+}
+
+/** The frame of a square: its field, its rings from outside to inside, its centre, what borders it. */
+export interface WorldSquare {
+  readonly kind: 'square';
+  readonly field: WorldContentRef;
+  readonly center?: WorldPropRef;
+  readonly outside?: readonly WorldContentRef[];
+  /** Cells kept free round the centre. */
+  readonly bypass?: number;
+  readonly rings: readonly {
+    readonly name: string;
+    readonly width: number;
+    readonly surface: WorldContentRef;
+    readonly edges?: readonly WorldContentRef[];
+    readonly opening?: number;
+  }[];
+}
+
 /** What one export holds. `sources` are the files that define it, the defining file first. */
 export type WorldPackContent<G extends WorldSolvedStructure = WorldSolvedStructure> = {
   readonly sources: readonly string[];
 } & (
-  | { readonly kind: 'structure'; readonly grid: G }
+  | {
+      readonly kind: 'structure';
+      readonly grid: G;
+      /** Deepest plinth the structure takes under its floor, in blocks. */
+      readonly plinth: number;
+      /** Outer faces that may carry vines. */
+      readonly vines: readonly string[];
+      /** What faces the plinth and the cut or fill edge of the lot. */
+      readonly foundation?: WorldContentRef;
+    }
   | {
       readonly kind: 'terrain';
       readonly preset: WorldTerrainPreset;
@@ -197,15 +324,26 @@ export type WorldPackContent<G extends WorldSolvedStructure = WorldSolvedStructu
       readonly decoration?: WorldDecoration;
     }
   | { readonly kind: 'look'; readonly look: LookBlockSpec }
-  | { readonly kind: 'actor'; readonly behaviour?: WorldActorBehaviour }
+  /** `object` is what the compiler opens: a file, or `file#design` for a named design. */
+  | {
+      readonly kind: 'actor';
+      readonly object: string;
+      readonly behaviour?: WorldActorBehaviour;
+    }
   | { readonly kind: 'audio'; readonly rules: readonly WorldAmbienceRule[] }
-  | { readonly kind: 'prop' }
+  | { readonly kind: 'prop'; readonly object: string }
+  | WorldCurve
+  | WorldStreet
+  | WorldEdge
+  | WorldSquare
 );
 
 export interface WorldPack<G extends WorldSolvedStructure = WorldSolvedStructure> {
   readonly module: WorldPackModule;
   /** By export name. A forwarding export has no entry. */
   readonly content: Readonly<Record<string, WorldPackContent<G>>>;
+  /** The other pack modules that the exports of this one refer to; its caller reads them too. */
+  readonly refers: readonly string[];
 }
 
 export interface WorldResolvedRef {
@@ -248,6 +386,11 @@ export interface ParsedWorldRef {
 export type ParsedWorldValue =
   | ParsedWorldNumber
   | ({ readonly kind: 'ref' } & ParsedWorldRef)
+  | {
+      readonly kind: 'numbers';
+      readonly items: readonly ParsedWorldNumber[];
+      readonly span: SourceSpan;
+    }
   | {
       readonly kind: 'tuple';
       readonly items: readonly ParsedWorldNumber[];

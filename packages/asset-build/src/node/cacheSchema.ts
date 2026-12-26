@@ -69,12 +69,10 @@ const sourceMetadata = record({
     array(record({ kind: literal('trees', 'natural'), id: text, tags: array(text) })),
   ),
   needsStructureDesigns: optional(boolean),
-  variantIds: optional(array(text)),
 });
 
 const validSourceMetadata = (value: unknown): value is NativeSourceMetadata => {
   if (!sourceMetadata(value)) return false;
-  if (value.variantIds !== undefined && value.kind !== 'model') return false;
   if (value.needsStructureDesigns !== undefined && value.kind !== 'structure') return false;
   if ((value.surfaceImports || value.fixtureIds || value.growthRecords) && value.kind !== 'module')
     return false;

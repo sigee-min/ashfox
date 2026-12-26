@@ -1,5 +1,5 @@
 {
-  "revision": "82d9af675aa07b834ed619e1d65eb7f73f167778",
+  "revision": "eabb74f0886135ccfc58c201d6a0a75b24114351",
   "command": "ashfox render <source> --view still --output <id>.png",
   "capture": {
     "size": [
@@ -57,11 +57,11 @@
     },
     "fantasy_harbor": {
       "source": "docs/showcase/assets/worlds/fantasy_harbor.ashfox",
-      "sourceDigest": "350fcff3c8038512c1806c48f0c78f700090bdf7b42717600eac8132bed9aa60",
+      "sourceDigest": "33819ad2c3ed143de64085eb65ab6fc9ff46532d355d3f2612391b3b37644bce",
       "view": "camera = perspective; at = (92m, 34m, 96m); target = (-2m, 12m, 6m); camera { fov = 56; } stage = noon; weather = clear;",
       "files": {
-        "/assets-previews/fantasy-harbor.webp": "9828152c2aba5bc9b89ab57b1b40c76e17b73424ad5db9b43bb45adeb5381e3d",
-        "/assets-previews/fantasy-harbor-thumb.webp": "80ef11f2f6d9af2f211d41f1daf699048f41f0b4753dc97c2c030c97d927c45f"
+        "/assets-previews/fantasy-harbor.webp": "0ed6ae9dfed14ddf1283e682bb39c162243c7dcd4863df87e4a41359d406870f",
+        "/assets-previews/fantasy-harbor-thumb.webp": "3fec2bc48e120acb32454b96d0e772074c6944154b79fe779c1456603cc9397c"
       }
     },
     "firefly_spiral": {

@@ -79,15 +79,17 @@ const compilerOf = (source: WorkspaceModuleSource, filesByPath: FilesByPath) => 
   const resources = { cameraFor: createCameraLookup(), cache, virtualLibraries };
   const loadModel = createPropLoader(config, filesByPath, modules, resources);
   const compiled = new Map<string, CompiledObject>();
-  const compile = (path: string): CompiledObject => {
-    let object = compiled.get(path);
+  /** `key` is a file, or `file#design` for a named design of a structure file. */
+  const compile = (key: string): CompiledObject => {
+    let object = compiled.get(key);
     if (object) return object;
+    const [path, design] = key.split('#') as [string, string?];
     if (kindOf(path) === 'model') {
       const products = loadModel(path);
       if (products.length === 0) throw new Error(`Missing model source: ${path}`);
       object = { kind: 'model', product: products[0]! };
     } else {
-      const { structure, modelSources } = compileDirectoryStructure(
+      const { structure, variants, modelSources } = compileDirectoryStructure(
         filesByPath,
         path,
         source.evaluateStructureAudit,
@@ -96,9 +98,10 @@ const compilerOf = (source: WorkspaceModuleSource, filesByPath: FilesByPath) => 
         path,
         blocks,
       );
-      object = { kind: 'structure', product: structure, modelSources };
+      const product = design === undefined ? structure : variants[design]!;
+      object = { kind: 'structure', product, modelSources };
     }
-    compiled.set(path, object);
+    compiled.set(key, object);
     return object;
   };
   return { packages, cache, compile };

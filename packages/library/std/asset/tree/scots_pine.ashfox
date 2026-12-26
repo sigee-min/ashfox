@@ -1,7 +1,6 @@
 ashfox 1
 // Scots pine: high bare reddish-bark trunk clearing 6+ m, supporting flat irregular crown pads.
 structure scots_pine {
-  import "std/world/tree/species" as species;
   import "std/structure/tree/palette" as pal;
 
   density = 1;
@@ -25,7 +24,7 @@ structure scots_pine {
   export design twin_fork { use_flat: int = 0; use_twin: int = 1; }
 
   palette {
-    bark = species.scots_pine.block;
+    bark = pine_log;
     leaves = pal.Pine.leaves;
   }
 

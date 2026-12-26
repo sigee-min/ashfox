@@ -46,14 +46,13 @@ export {
   type WaterPresetId,
   type WaterTuningSpec,
 } from './water.ts';
-export { WORLD_WATER_WIRE, type ResolvedWater } from './waterWire.ts';
+export type { ResolvedWater } from './waterWire.ts';
 export {
   DEFAULT_WETNESS_STATE,
   WETNESS_DYNAMICS,
   WETNESS_TUNING,
   WetnessController,
   normalizeWetnessState,
-  queryChunkOccluderTop,
   stepWetnessState,
   weatherRainTarget,
   weatherSnowTarget,

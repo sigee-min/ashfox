@@ -49,7 +49,10 @@
 
 - `on`: 지형입니다.
 - `scale`: `small`, `medium`, `large` 가운데 하나입니다.
-- `density`: 대지에서 구조물이 덮는 비율입니다. `0.35`는 마당이 남고 `1`은 줄지은 집이 됩니다.
+- `density`: 팩의 `curve`입니다. 중심에서의 거리에 따라 길가를 건물로 채우는 비율을 정합니다.
+- `civic`: 거리를 재는 기준이 되는 zone의 plaza입니다. `plaza` 블록이 있는 zone에는 필요합니다.
+  plaza가 없는 zone은 큰길의 가운데에서 잽니다.
+- `loops`: 막다른 길 가운데 다른 길로 이어지는 비율입니다. 0부터 1까지입니다.
 - `walk_width`, `walk_surface`: 각 문까지 가는 보행로입니다. `place` 블록이 있는 zone에는 둘 다 필요합니다.
 - `size`, `at`, `frame`: 생략하면 지형 전체를 씁니다.
 
@@ -61,7 +64,10 @@ path는 길입니다.
 - `rank`: `access`, `local`, `central` 가운데 하나입니다. `small` zone에는 `central` path가 없습니다.
 - `from`, `to`: 같은 zone의 path나 plaza입니다. 없으면 플래너가 양 끝을 정합니다.
 - `links`: 반드시 이어져야 하는 path나 plaza입니다. 링크로 생긴 길은 이 `surface`를 씁니다.
-- `surface`: 팩의 surface입니다.
+- `street`: 팩의 `street` 등급입니다. 너비, 굽이, 오르막, 계단, 길 끝을 정합니다.
+- `surface`: 팩의 surface입니다. 차도에 씁니다.
+- `pier`: 팩의 surface입니다. 이것이 있는 path는 이 surface를 상판으로 삼아, 바닥까지 닿는 잔교로
+  물을 건널 수 있습니다. 없는 path는 육지에 머뭅니다.
 
 ### plaza
 
@@ -71,7 +77,8 @@ path는 길입니다.
 - `size`: 너비와 깊이입니다.
 - `at`, `frame`: 원하는 위치입니다.
 - `tolerance`: 땅에 맞추려고 `at`에서 옮길 수 있는 거리입니다. [tolerance](#tolerance)를 보세요.
-- `links`, `surface`: path와 같습니다.
+- `links`: path와 같습니다.
+- `style`: 팩의 `square`입니다. 바닥, 테두리, 가운데 사물을 정합니다.
 
 ### place
 
@@ -80,11 +87,16 @@ path는 길입니다.
 - `in`: zone입니다.
 - `use`: structure 하나, 또는 번갈아 쓸 목록입니다.
 - `count`: 정확한 개수입니다. 다 들어가지 않으면 계획이 실패합니다.
-- `front`: 문이 향할 path나 plaza입니다.
-- `connect`: `nearest`는 바깥문이 필요하고 `none`은 필요 없습니다.
+- `front`: 문이 향할 path나 plaza입니다. 이 구조물들은 planner가 path를 늘리기 전에, 작성한 그대로의
+  구간에 먼저 자리를 잡습니다. 그 구간이 다 찼을 때만 늘어난 구간에 서고, 빌드가 몇 채인지
+  경고합니다.
+- `side`: `front` = path와 함께 쓰는 `water` 또는 `land`입니다. 구조물이 path의 어느 쪽에 설지
+  정합니다. 물 쪽은 물에 더 가까운 쪽이고, 어느 쪽도 더 가깝지 않으면 둘 다 land 쪽으로 봅니다.
 - `support`: `land`, `shore`, `water` 가운데 하나입니다. `shore` 구조물은 일부가 물 위에 섭니다.
 
+모든 바깥문에는 길까지 가는 보행로가 생깁니다. 바깥문이 없는 구조물은 놓기만 합니다.
 문 앞에는 땅이 있어야 합니다. 문 바깥에 바닥이나 계단 한 칸을 두세요.
+물 위의 구조물에는 보행로가 없습니다.
 
 ### populate
 
@@ -121,7 +133,11 @@ prop과 actor입니다.
 | 내보내기    | 내용                             | 쓰는 곳           |
 | ----------- | -------------------------------- | ----------------- |
 | `terrain`   | 땅 높이, 바다, landform, 지표    | `terrain.preset`  |
-| `surface`   | 포장과 땅에 쓰는 블록 배합       | path, plaza, 지형 |
+| `surface`   | 포장과 땅에 쓰는 블록 배합       | path, 길, 지형    |
+| `curve`     | 거리별로 채우는 길가의 비율      | `zone.density`    |
+| `street`    | 길 등급: 단면, 오르막, 계단, 끝  | `path.street`     |
+| `edge`      | 길이나 광장 가장자리에 서는 것   | 길, 광장          |
+| `square`    | 광장의 바닥, 테두리, 가운데      | `plaza.style`, 길 |
 | `structure` | 복셀 건물                        | `place.use`       |
 | `prop`      | 움직이지 않는 사물: 등, 배, 나무 | `populate.use`    |
 | `actor`     | 움직이는 것: 사람, 동물, 탈것    | `populate.use`    |
@@ -144,6 +160,9 @@ std 팩은 `std/world/` 아래에 있습니다.
 ## 월드 소품과 키트
 
 `structure` 내보내기는 `place`로 짓는 건물입니다. 문이 출입구가 됩니다.
+가장 깊은 `plinth`, `0b`보다 깊은 plinth의 `foundation` surface, `vines`를 함께 적습니다.
+Foundation은 집 아래 column의 옆면과, 깎인 자리를 받치는 더 높은 column의 옆면에 보입니다.
+`prop`은 구조물 파일의 이름 있는 design일 수도 있습니다: `export prop maple = trees.maple_autumn;`.
 `prop` 내보내기는 `model` 파일이나 `structure` 파일을 지정하고, `populate`가 놓습니다.
 
 {{source-code:3}}
@@ -173,7 +192,7 @@ std의 prop 둘은 그대로 다시 내보냅니다. `assets/module/shore.ashfox
 ### surface
 
 surface는 `patch` 블록 크기의 얼룩으로 layer를 섞습니다.
-`weight`는 가운데의 비율이고 `edge`는 가장자리의 비율입니다.
+`weight`는 그 층의 비율이고 `edge`는 길의 갓길(shoulder)에서의 비율입니다.
 
 ### actor
 

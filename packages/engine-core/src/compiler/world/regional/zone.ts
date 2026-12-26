@@ -4,20 +4,31 @@
  * one; only zones that overlap can influence each other. The symbol holds the zone name, so
  * renaming one of two overlapping zones may move houses.
  */
-import type { WorldBlockIntent } from '../../../project/world/intent';
+import type { WorldBlockIntent, WorldStreet } from '../../../project/world/intent';
 import { CARDINAL_DIRS } from '../access';
-import type { Bounds2, FrontageInput, PathInput, PlazaInput } from '../frontage';
+import type { Bounds2, FrontageInput, PathInput, PlazaInput, StreetClass } from '../frontage';
 import { contentOf } from './lookup';
 import { groundCells } from './paving';
-import { solveLotsAndDoors, type LotPlan, type LotStats } from './lots';
+import { furnishZone } from './furnish';
+import { extensionNotes, solveLotsAndDoors, type LotPlan, type LotStats } from './lots';
 import { measureHull, measureObject, turnHull, type Hull } from './measure';
 import { populateZone } from './populate';
-import { claimedBy, reserveZone } from './reserve';
+import { setCentres } from './centres';
+import { quayOf } from './quay';
+import { cutSteps, type Berth } from './stairs';
+import { claimedBy, headroomOf, reserveZone } from './reserve';
 import type { PopulateItem } from './spots';
 import type { Flyer } from './flights';
 import { plazaView } from './startView';
 import { sampleZone, type WorldTerrain, type ZoneGround } from './terrain';
-import { RegionalFailure, type GroundCell, type RegionalInput, type ZonePlan } from './types';
+import {
+  RegionalFailure,
+  type GroundCell,
+  type RegionalInput,
+  type RegionalPlan,
+  type ZonePlan,
+  type PlacedObject,
+} from './types';
 
 type Zone = WorldBlockIntent<'zone'>;
 
@@ -67,6 +78,61 @@ const keepOff = (ground: ZoneGround, earlier: readonly ZonePlan[]): ZoneGround['
   return { ...ground.grid, usable, water };
 };
 
+/** The quay a street builds. A shore steeper than what the terrain lets build on stays. */
+const waterfrontOf = ({ intent, packs }: RegionalInput, { waterfront }: WorldStreet) => {
+  if (!waterfront) return {};
+  const { preset, span } = intent.terrains[0]!;
+  const steep = contentOf(packs, preset, 'terrain', span).preset.maxBuildSlopeTicks;
+  return { waterfront: { reach: waterfront.reach, steep } };
+};
+
+/** The quay of each path's class, by path. */
+const waterfrontsOf = (input: RegionalInput, paths: readonly WorldBlockIntent<'path'>[]) =>
+  new Map(paths.map((path) => [path.symbol, streetClass(input, path).waterfront]));
+
+/** What berths at the quays: the floating and shore things set along a street that states stairs. */
+const berthsOf = (
+  input: RegionalInput,
+  paths: readonly WorldBlockIntent<'path'>[],
+  items: readonly PopulateItem[],
+  placed: readonly PlacedObject[],
+): Berth[] =>
+  items.flatMap(({ block, support }) => {
+    const path = support !== 'land' && paths.find((entry) => entry.symbol === block.along);
+    if (!path) return [];
+    const { waterfront } = contentOf(input.packs, path.street, 'street', path.span);
+    if (!waterfront?.steps) return [];
+    const own = placed.filter((object) => object.blockSymbol === block.symbol);
+    const { steps: width } = waterfront;
+    return own.map(({ footprint }) => ({ pathId: path.symbol, footprint, width }));
+  });
+
+/** A path's street class, as far as the street solver reads it. */
+const streetClass = (input: RegionalInput, path: WorldBlockIntent<'path'>): StreetClass => {
+  const street = contentOf(input.packs, path.street, 'street', path.span);
+  const { sidewalk, junction_square: hub } = street;
+  return {
+    width: street.width,
+    bend: street.bend,
+    grade: street.grade,
+    flight: street.steps.flight,
+    landing: street.steps.landing,
+    setback: street.setback,
+    shoreLimit: street.shore_limit,
+    shoreWish: street.shore_wish,
+    ...waterfrontOf(input, street),
+    turnCost: street.turn_cost,
+    span: path.pier ? street.span : 0,
+    crossingEvery: street.crossing_every,
+    curb: sidewalk?.curb ? 1 : 0,
+    shoulder: street.shoulder?.width ?? 0,
+    sidewalk: sidewalk?.width ?? 0,
+    verge: street.verge?.width ?? 0,
+    end: street.end.size,
+    ...(hub ? { junction: { size: hub.size, rank: hub.rank, arms: hub.arms } } : {}),
+  };
+};
+
 const plazaInput = (
   terrain: WorldTerrain,
   zone: Zone,
@@ -91,7 +157,7 @@ const plazaInput = (
 const populateItem = (input: RegionalInput, block: WorldBlockIntent<'populate'>): PopulateItem => {
   const kind = block.use.kind === 'actor' ? 'actor' : 'prop';
   const content = contentOf(input.packs, block.use, kind, block.span);
-  const source = input.objectOf(content.sources[0]!);
+  const source = input.objectOf(content.object);
   const size = measureObject(source, input.intent.block / 1000);
   const behaviour = content.kind === 'actor' ? content.behaviour : undefined;
   const flightTicks = block.use.flightClearanceTicks;
@@ -125,21 +191,25 @@ const EMPTY: LotPlan = {
   frontage: {
     ok: true,
     publicCells: [],
-    shoulders: [],
+    sides: [],
+    squares: [],
     edges: [],
     lots: [],
+    walk: [],
     rootCell: { x: 0, z: 0, y: 0 },
+    effort: { routes: 0, expansions: 0, stretches: 0 },
   },
   structures: [],
-  walk: [],
   porches: [],
   contacts: [],
+  houses: new Map(),
 };
 
 interface PlannedZone {
   readonly zone: ZonePlan;
   /** Solved after every zone, over all of them. */
   readonly flyers: readonly Flyer[];
+  readonly warnings: RegionalPlan['warnings'];
 }
 
 export const planZone = (
@@ -156,19 +226,24 @@ export const planZone = (
   const ground = sampleZone(terrain, bounds);
   stats.terrainTiles += ground.tiles;
   stats.largestZoneCells = Math.max(stats.largestZoneCells, ground.grid.usable.length);
-  const paths = mine(intent.paths).map(({ symbol, rank, from, to, links }): PathInput => ({
-    id: symbol,
-    rank,
-    from,
-    to,
-    links,
-  }));
+  const paths = mine(intent.paths).map((path): PathInput => {
+    const { symbol: id, rank, from, to, links } = path;
+    return { id, rank, street: streetClass(input, path), from, to, links };
+  });
   const plazas = mine(intent.plazas).map((plaza) => plazaInput(terrain, zone, bounds, plaza));
   const places = mine(intent.places);
   const frontageInput: FrontageInput = {
     seed: intent.seed,
     tileBlocks: terrain.tileBlocks,
-    zone: { id: zone.symbol, scale: zone.scale, density: zone.density },
+    maxCutFill: terrain.spec.maxBuildSlopeTicks,
+    walkWidth: zone.walk_width,
+    zone: {
+      id: zone.symbol,
+      scale: zone.scale,
+      cover: contentOf(packs, zone.density, 'curve', zone.span),
+      loops: zone.loops ?? 0,
+      civic: zone.civic,
+    },
     grid: keepOff(ground, earlier),
     paths,
     plazas,
@@ -184,7 +259,6 @@ export const planZone = (
         ground,
         blocks: places,
         packs,
-        walkWidth: zone.walk_width,
         spanOf,
         stats,
       });
@@ -192,13 +266,20 @@ export const planZone = (
   const items = intent.populates
     .filter((block) => block.in === zone.symbol || targets.has(block.along ?? ''))
     .map((block) => populateItem(input, block));
-  const reserved = reserveZone(ground, lots, earlier);
-  const context = { seed: intent.seed, reserved, publicCells: lots.frontage.publicCells };
-  const walking = items.filter((item) => item.flightTicks === undefined);
-  const { objects, skippedSpacings } = populateZone(context, walking);
-  stats.skippedSpacings += skippedSpacings;
   const streets = { paths: mine(intent.paths), plazas: mine(intent.plazas) };
-  const cells = groundCells(input, zone, streets, lots);
+  const built = quayOf(ground, lots.frontage, waterfrontsOf(input, streets.paths));
+  const headroom = headroomOf(input, streets.paths, lots, built.cells);
+  const reserved = reserveZone(ground, lots, earlier, built.cells, headroom);
+  const context = { seed: intent.seed, reserved, publicCells: lots.frontage.publicCells };
+  const dressing = { input, lots, ...streets, span: zone.span };
+  const centres = setCentres(dressing, reserved);
+  const walking = items.filter((item) => item.flightTicks === undefined);
+  const { objects: placed, skippedSpacings } = populateZone(context, walking);
+  stats.skippedSpacings += skippedSpacings;
+  const quay = cutSteps(built, reserved, berthsOf(input, streets.paths, walking, placed));
+  const furnished = furnishZone({ ...dressing, reserved, quay });
+  const objects = [...centres.objects, ...placed, ...furnished.objects];
+  const cells = groundCells(input, zone, streets, lots, quay);
   const over = builtBox(cells, lots) ?? bounds;
   const flyers = items
     .filter((item) => item.flightTicks !== undefined)
@@ -209,9 +290,28 @@ export const planZone = (
   const [first] = [...streets.plazas].sort((a, b) => a.span.start.offset - b.span.start.offset);
   const order = streets.paths.map((path) => path.symbol);
   const view = first && plazaView(lots.frontage.publicCells, structures, first.symbol, order);
-  const solved = { id: zone.symbol, bounds, ground: cells, contacts, structures, objects };
+  const solved = {
+    id: zone.symbol,
+    bounds,
+    ground: cells,
+    headroom,
+    contacts,
+    structures,
+    objects,
+    kit: new Map([...centres.kit, ...furnished.kit]),
+  };
   return {
     zone: { ...solved, ...(view && { view }) },
     flyers,
+    warnings: [
+      ...extensionNotes(places, lots.frontage).map((message) => ['place.front_extended', message]),
+      ...centres.blocked.map((message) => ['square.centre_blocked', message]),
+      ...furnished.blocked.map((message) => ['edge.station_blocked', message]),
+    ].map(([code, message]) => ({
+      severity: 'warning' as const,
+      code: code!,
+      file: intent.sourcePath,
+      message: message!,
+    })),
   };
 };

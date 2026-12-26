@@ -1,0 +1,44 @@
+ashfox 1
+module hedgerow {
+  import "std/structure/block/trees" as trees;
+  import "std/structure/block/shapes" as shapes;
+  palette {
+    green = trees.block_shrub_leaves;
+    deep = trees.block_oak_leaves;
+    high = trees.block_birch_leaves;
+    bloom = trees.block_berry_leaves;
+    blossom = trees.block_sakura_leaves;
+    wild = mix(trees.block_shrub_leaves * 52%, trees.block_oak_leaves * 30%, trees.block_berry_leaves * 18%);
+    vine = shapes.block_vine(north = true);
+    sprig = trees.block_moss_vine_leaves;
+  }
+  export prefab ClippedEnd { set { at = (0b, 0b, 0b); block = green; } }
+  export prefab WildMiddle {
+    box { from = (0b, 0b, 0b); to = (2b, 0b, 0b); block = wild; }
+    set { at = (1b, 1b, 0b); block = wild; }
+  }
+  export prefab SmallShrub { set { at = (0b, 0b, 0b); block = bloom; } }
+  export prefab TwinShrub {
+    set { at = (0b, 0b, 0b); block = deep; }
+    set { at = (1b, 0b, 0b); block = green; }
+  }
+  export prefab TallShrub {
+    set { at = (0b, 0b, 0b); block = deep; }
+    set { at = (1b, 0b, 0b); block = wild; }
+    set { at = (0b, 1b, 0b); block = high; }
+  }
+  // North is the face against the house. Top leaves spill from the eave.
+  export prefab DrapedVine {
+    box { from = (0b, 0b, 0b); to = (0b, 3b, 0b); block = vine; }
+    box { from = (1b, 2b, 0b); to = (1b, 3b, 0b); block = vine; }
+    set { at = (0b, 4b, 0b); block = sprig; }
+    set { at = (1b, 4b, 0b); block = wild; }
+  }
+  export prefab FloweringVine {
+    box { from = (0b, 1b, 0b); to = (0b, 3b, 0b); block = vine; }
+    box { from = (1b, 0b, 0b); to = (1b, 2b, 0b); block = vine; }
+    set { at = (1b, 3b, 0b); block = bloom; }
+    set { at = (0b, 4b, 0b); block = blossom; }
+    set { at = (1b, 4b, 0b); block = sprig; }
+  }
+}

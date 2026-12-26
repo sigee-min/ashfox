@@ -1,0 +1,6 @@
+ashfox 1
+structure street_house {
+  import "std/structure/buildings/modern/street_house" as building;
+  size = (9b, 14b, 9b);
+  place building.StreetHouse { at = (0b, 0b, 0b); }
+}

@@ -5,17 +5,11 @@ import { presetScope, ZERO_SPAN } from './presetScope';
 import type { TypedDesign } from '../../project/program/syntax/schemas';
 import { type RecordScope } from '../../project/stdlib/records';
 import {
-  AMBIENCE_ACOUSTIC_SPACES,
-  AMBIENCE_EMITTER_SHAPES,
-  type AmbienceAcousticSpace,
-  type AmbienceEmitterShape,
   type AmbiencePresetId,
   type WorldAmbienceLayerWire,
 } from '../../../../../packages/library/sdk/spec/ambience';
-import type { Vec3 } from '../../model/identity';
-import type { AshfoxExpr, AshfoxStatement } from '../../project/program/syntax/blockAst';
+import type { AshfoxStatement } from '../../project/program/syntax/blockAst';
 import { registerImportAlias } from '../../project/program/syntax/blockLowering';
-import type { SourceSpan } from '../../project/source/contract';
 import { isVirtualLibrarySpecifier } from '../../project/stdlib/resolve';
 import { failWorld } from '../../project/world/failure';
 
@@ -31,50 +25,10 @@ export interface AmbiencePresetSpec {
   readonly stageMask: number;
 }
 
-export interface AmbiencePropRule {
-  readonly preset: AmbiencePresetId;
-  readonly offset: Vec3;
-}
-
-export interface AmbienceAreaRuleEntry {
-  readonly preset: AmbiencePresetId;
-  readonly stageMask: number;
-}
-
-export interface AmbienceWaterRule {
-  readonly preset: AmbiencePresetId;
-  readonly shape: AmbienceEmitterShape;
-  readonly minFlow: number;
-}
-
-export interface AmbienceWaterRuleSet {
-  readonly riverHighFlow: AmbienceWaterRule;
-  readonly riverLowFlow: AmbienceWaterRule;
-  readonly waterfall: AmbienceWaterRule;
-  readonly lake: AmbienceWaterRule;
-  readonly oceanShore: AmbienceWaterRule;
-}
-
 export interface ResolvedWorldAmbience {
-  readonly layout: Extract<TypedDesign, { schema: 'sound_layout' }>['value'];
-  readonly selections: ReturnType<typeof bindAmbienceRules>['selections'];
-  readonly imports: Readonly<Record<string, string>>;
   readonly presets: Readonly<Record<AmbiencePresetId, AmbiencePresetSpec>>;
-  readonly propRules: Readonly<Record<string, readonly AmbiencePropRule[]>>;
-  readonly lightPresets: Readonly<Record<string, AmbiencePresetId>>;
-  readonly structureSpaceRules: Readonly<Partial<Record<AmbienceAcousticSpace, AmbiencePresetId>>>;
-  readonly biomeRules: Readonly<Record<string, readonly AmbienceAreaRuleEntry[]>>;
-  readonly areaKindRules: Readonly<Record<string, readonly AmbienceAreaRuleEntry[]>>;
-  readonly settlementKindRules: Readonly<Record<string, readonly AmbienceAreaRuleEntry[]>>;
-  readonly waterRules: AmbienceWaterRuleSet;
   readonly weatherRules: Readonly<Record<string, AmbiencePresetId>>;
 }
-
-const isAmbienceSpace = (value: string): value is AmbienceAcousticSpace =>
-  (AMBIENCE_ACOUSTIC_SPACES as readonly string[]).includes(value);
-
-const isAmbienceShape = (value: string): value is AmbienceEmitterShape =>
-  (AMBIENCE_EMITTER_SHAPES as readonly string[]).includes(value);
 
 const readImports = (
   statements: readonly AshfoxStatement[],
@@ -147,99 +101,6 @@ const parsePresetDesign = (
   return Object.freeze({ id, layers, stageMask });
 };
 
-const parseStructureRules = (fields: ReadonlyMap<string, AshfoxExpr>, file: string) => {
-  const structureSpaceRules: Partial<Record<AmbienceAcousticSpace, AmbiencePresetId>> = {};
-  const lightPresets: Record<string, AmbiencePresetId> = Object.create(null);
-  for (const [key, expr] of fields) {
-    const preset = attachments.readStr(fields, key, file, 'structures attachments');
-    if (key.startsWith('light_')) lightPresets[key.slice('light_'.length)] = preset;
-    else if (key.startsWith('space_')) {
-      const space = key.slice('space_'.length);
-      if (!isAmbienceSpace(space)) failWorld(file, expr.span, 'AcousticSpace', space);
-      structureSpaceRules[space as AmbienceAcousticSpace] = preset as AmbiencePresetId;
-    } else {
-      failWorld(file, expr.span, 'StructureRules key light_* or space_*', key);
-    }
-  }
-  return {
-    lightPresets: Object.freeze(lightPresets),
-    structureSpaceRules: Object.freeze(structureSpaceRules),
-  };
-};
-
-const parseAreaList = (
-  raw: string,
-  file: string,
-  label: string,
-  span: SourceSpan,
-): readonly AmbienceAreaRuleEntry[] => {
-  // Each AreaRules key owns one region and geometry. Only stages vary within a preset.
-  const masks = new Map<AmbiencePresetId, number>();
-  for (const item of raw.split('|')) {
-    const { preset, parts } = attachments.ruleComponents(item.trim(), 2, file, span, label);
-    const stages = parts[1]!.split(',').map((stage) => stage.trim());
-    masks.set(
-      preset,
-      (masks.get(preset) ?? 0) | attachments.stageMaskFor(stages, file, label, span),
-    );
-  }
-  return Object.freeze(
-    Array.from(masks, ([preset, stageMask]) => Object.freeze({ preset, stageMask })),
-  );
-};
-
-const parseAreaRules = (fields: ReadonlyMap<string, AshfoxExpr>, file: string) => {
-  const areaKindRules: Record<string, readonly AmbienceAreaRuleEntry[]> = {};
-  for (const [key, expr] of fields) {
-    const entries = parseAreaList(
-      attachments.readStr(fields, key, file, 'areas attachments'),
-      file,
-      `AreaRules.${key}`,
-      expr.span,
-    );
-    if (!key.startsWith('area_')) failWorld(file, expr.span, 'AreaRules key area_*', key);
-    areaKindRules[key.slice('area_'.length)] = entries;
-  }
-  return Object.freeze(areaKindRules);
-};
-
-const parseWaterRule = (
-  fields: ReadonlyMap<string, AshfoxExpr>,
-  key: string,
-  file: string,
-): AmbienceWaterRule => {
-  const raw = attachments.readStr(fields, key, file, 'water attachments');
-  const span = fields.get(key)!.span;
-  const label = 'WaterRules.' + key;
-  const { preset, parts } = attachments.ruleComponents(raw, 3, file, span, label);
-  const shape = parts[1]!;
-  const minFlow = Number(parts[2]);
-  if (!isAmbienceShape(shape) || !Number.isFinite(minFlow) || minFlow < 0)
-    return failWorld(file, span, label + ' "<preset>:<shape>:<minFlow>"', raw);
-  return Object.freeze({ preset, shape, minFlow });
-};
-
-const parseWaterRules = (
-  fields: ReadonlyMap<string, AshfoxExpr>,
-  file: string,
-): AmbienceWaterRuleSet => {
-  const remaining = new Map(fields);
-  const take = (key: string) => {
-    const rule = parseWaterRule(remaining, key, file);
-    remaining.delete(key);
-    return rule;
-  };
-  const rules = Object.freeze({
-    riverHighFlow: take('river_high_flow'),
-    riverLowFlow: take('river_low_flow'),
-    waterfall: take('waterfall'),
-    lake: take('lake'),
-    oceanShore: take('ocean_shore'),
-  });
-  for (const [key, expr] of remaining) failWorld(file, expr.span, 'known WaterRules field', key);
-  return rules;
-};
-
 const parseAmbienceModule = (
   scope: RecordScope,
   modulePath: string,
@@ -247,10 +108,8 @@ const parseAmbienceModule = (
 ): ResolvedWorldAmbience => {
   const unit = scope.module(modulePath);
   if (!unit) return failWorld(modulePath, ZERO_SPAN, 'module with typed presets', 'missing');
-  const imports = readImports(unit.statements, modulePath);
-  const { designs } = unit;
   const presets: Record<string, AmbiencePresetSpec> = Object.create(null);
-  const sources = new Map([[modulePath, imports]]);
+  const sources = new Map([[modulePath, readImports(unit.statements, modulePath)]]);
   for (const row of scope.records.all('ambience_preset')) {
     const voices =
       sources.get(row.file) ?? readImports(scope.module(row.file)!.statements, row.file);
@@ -265,22 +124,9 @@ const parseAmbienceModule = (
       );
     presets[preset.id] = preset;
   }
-  const layout = attachments.attachmentLayout(scope.records.all('sound_layout'), modulePath);
-  for (const rule of layout.buildings)
-    if (!Object.hasOwn(presets, rule.preset))
-      failWorld(modulePath, ZERO_SPAN, 'building sound preset', rule.preset);
-  const rules = attachments.attachmentFields(designs, modulePath, presets);
-  const structure = parseStructureRules(rules(layout.structures), modulePath);
-  const area = parseAreaRules(rules(layout.areas), modulePath);
   return Object.freeze({
-    imports,
     presets: Object.freeze(presets),
-    propRules: attachments.propAttachments(scope.records, rules(layout.props), modulePath),
-    ...structure,
-    layout,
-    areaKindRules: area,
-    ...bindAmbienceRules(scope, modulePath, extra, presets),
-    waterRules: parseWaterRules(rules(layout.water), modulePath),
+    weatherRules: Object.freeze(bindAmbienceRules(scope, modulePath, extra)),
   });
 };
 

@@ -2,7 +2,7 @@
 
 Fantasy Harbor is a coastal port town rising from stone quays and timber piers
 to terraced rooftops and a ridge-backed skyline. Start by adjusting the harbor
-theme, then inspect the docks, cobbled alleys and lighthouse breakwater.
+theme, then inspect the docks, cobbled alleys and lighthouse point.
 All file names below are relative to the showcase folder.
 
 ## Build a working copy
@@ -16,7 +16,7 @@ exports the showcase models, structures, sprites, VFX, sounds and the
 `fantasy_harbor` world.
 
 Run these commands from the copy. The `harbor_panorama` view frames the whole
-bay, terraced roofs and lighthouse breakwater. The `alley_night` view shows the
+bay, terraced roofs and lighthouse point. The `alley_night` view shows the
 rainy cobbled lane at night, and `dock_day` catches low sunlit water across the
 brick frontage.
 
@@ -30,34 +30,31 @@ npx --no-install ashfox render assets/worlds/fantasy_harbor.ashfox --view dock_d
 
 ## Change the terrain and skyline
 
-In `assets/worlds/fantasy_harbor.ashfox`, adjust the `region harbor_headland`,
-`region north_ridge` and `region breakwater_isle` blocks to reshape the bay,
-terraced hillside and distant mountain silhouette. The `coastal_woods` scatter
-uses `wild_tree` across the imported species (`english_oak`, `norway_spruce`,
-`scots_pine`, `harbor_orchard_tree` and `harbor_blossom_maple`), automatically keeping clear
-of settlements, roads, water and cliffs.
+`assets/module/harbor/landscape.ashfox` declares the `harbor_coast` terrain. Its
+`base`, `relief` and `sea` heights and its surfaces set the coast, and each
+`landform` block adds a `basin` or a `ridge` at its own position, radius and
+height change. Adjust them to reshape the bay, the hill behind the town and the
+distant ridges. The landforms are placed for a terrain of `(256m, 256m)`.
 
-## Connect the settlement and quay
+## Lay out the town and quay
 
-In `assets/worlds/fantasy_harbor.ashfox`, the `harbor_town` settlement selects
-`harbor.HarborTheme` from `assets/module/harbor/theme.ashfox`. It uses
-`plan = hillside`, `center = market_square`, `dressing = high` and shoreline
-districts so stone quays and timber piers form automatically along the water
-edge.
+`assets/worlds/fantasy_harbor.ashfox` lays out the town. The `town` zone holds
+the `plaza` squares and the `path` streets that link them, `place` puts
+buildings on a street or square, and `populate` scatters lamps, cargo, trees and
+people along a path or inside a zone. Boats use `support = water` in their own
+zones, and the pier and quay parapet use `support = shore`.
 
-Open `assets/module/harbor/theme.ashfox` to tune the settlement scale, cobbled
-road profiles, window glow ratios or resident population. The `port_sailor`
-residents walk the harbor streets and carry lanterns after dusk, while
-`harbor_gull` circles overhead. If you rename either model, update both the
-theme design and the relative import in `fantasy_harbor.ashfox`.
+`assets/module/harbor/theme.ashfox` names the buildings, props and residents the
+world places. The `port_sailor` residents carry lanterns after dark, while
+`harbor_gull` circles overhead. If you rename either model, update its import
+and its design in `theme.ashfox`.
 
 ## Style the harbor buildings
 
-The town combines five coastal structures under `assets/structures/harbor/`:
-`harbor_inn.ashfox`, `chandler_hall.ashfox`, `red_rowhouse.ashfox`,
-`blue_rowhouse.ashfox` and `terra_house.ashfox`. Each declares stone-brick
-plinths, brick or plaster elevations, projecting eaves, framed windows,
-balconies, rails and hanging lanterns with red, blue or terracotta roofs.
+The buildings under `assets/structures/harbor/` are `harbor_inn.ashfox`,
+`chandler_hall.ashfox`, `harbor_warehouse.ashfox`, `port_watchhall.ashfox`,
+three rowhouses (`red_rowhouse.ashfox`, `blue_rowhouse.ashfox`,
+`terra_house.ashfox`) and `harbor_lighthouse.ashfox`.
 
 Edit a building's `palette` or `roof` block to shift the town's silhouette,
 then run `ashfox check` and render a fresh `harbor_panorama` view to verify
@@ -65,9 +62,11 @@ roofline layering and entrance access.
 
 ## Set the atmosphere
 
-The world's `look` block defaults to `golden_hour` with volumetric clouds and
-low valley mist. Each `preview` block can override `stage`, `weather`, `rain`
-and `wetness` without duplicating world geometry—for example, `alley_night`
-renders heavy rain over wet cobbles and lanterns while `dock_day` uses a clear
-low sun across the bay. Rebuild after any change and inspect the exported
-world manifest and chunk sidecars under `dist/worlds/fantasy_harbor`.
+The world takes its `look` from the `sky` design in `theme.ashfox`, which sets
+the sun, the clouds and a low valley mist. Each `preview` block can override
+`stage`, `weather`, `rain` and `wetness` without duplicating world geometry—for
+example, `alley_night` renders heavy rain over wet cobbles and lanterns while
+`dock_day` uses a clear low sun across the bay. Rebuild after any change. The
+world is published under `dist/worlds/fantasy_harbor`, where `current.json`
+names the generation that holds `scene.json`, the tile packs, the models and the
+textures.

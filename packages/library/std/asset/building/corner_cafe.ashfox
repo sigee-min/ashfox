@@ -1,0 +1,6 @@
+ashfox 1
+structure corner_cafe {
+  import "std/structure/buildings/modern/corner_cafe" as building;
+  size = (13b, 17b, 12b);
+  place building.CornerCafe { at = (0b, 0b, 0b); }
+}

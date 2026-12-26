@@ -234,13 +234,12 @@ structure ground_hall {
 }`;
     const treeSrc = `ashfox 1
 structure mini_oak {
-  import "std/world/tree/species" as species;
   import "std/structure/tree/palette" as pal;
   size = (9b, 10b, 9b);
   origin_y = -2;
   seed = 131;
   traits { tags = [tree, oak]; }
-  palette { bark = species.english_oak.block; leaves = pal.Oak.leaves; }
+  palette { bark = oak_log; leaves = pal.Oak.leaves; }
   limb { from = (4b, -1.2b, 4b); to = (4b, 5.5b, 4b); radius = 0.3; end_radius = 0.1; block = bark; }
   canopy { at = (4b, 6.2b, 4b); radii = (2.0, 1.8, 2.0); block = leaves; density = 84; hollow = 26; }
 }`;

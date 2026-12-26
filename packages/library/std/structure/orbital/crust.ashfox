@@ -24,8 +24,8 @@ module crust {
     flags = { architecture = true; };
   }
   export design cobalt_surface : surface {
-    tiles = [ion_plate]; strata = [ion_plate]; texture = indigo_ink; material = metal;
-    finish = anodized_metal; relief_pattern = seam; contact = metal; bark = true;
+    tiles = [ion_plate]; texture = indigo_ink; material = metal;
+    finish = anodized_metal; relief_pattern = seam; contact = metal;
     flags = { architecture = true; };
   }
   export design pearl_panel : block { form = slab; surface = lunar_pearl; tags = [metal]; }

@@ -41,8 +41,39 @@ put(
 );
 put('a/walled.ashfox', kiln.replace('set {', walled));
 put('a/quay/quay.ashfox', showcase('module/quay/quay'));
-for (const name of ['gull', 'post', 'spare', 'aside', 'pier', 'tree', 'lowtree', 'arm', 'cat'])
+for (const name of 'gull post spare aside pier tree lowtree arm cat rail stone'.split(' '))
   put(`a/${name}.ashfox`, `ashfox 1 model ${name} {}`);
+/** What a kit states for the density of its zones, its streets and its squares. */
+const STREETS = `
+  export curve inner { distance = [0b]; cover = [0.6]; between = step; } export curve outer { distance = [0b]; cover = [0.4]; between = step; }
+  export street lane { width = 3b; bend = 5b; grade = 0.5; headroom = 2b; setback = (0b, 4b);
+    shore_limit = 1b; shore_wish = 4b; turn_cost = 4b; span = 24b; shoulder { width = 1b; surface = paving; } junction = paving; crossing = paving; stair = paving;
+    steps { flight = 8b; landing = (3b, 7b); bank = paving; } end { square = yard; size = (7b, 7b); } } export square yard { field = paving; }
+  export surface trod { layer on { block = solids.block_cobblestone; weight = 1; }
+    layer off { block = solids.block_gravel; weight = 0; edge = 1; } }
+  ${['flight', 'wall', 'quayed', 'faced', 'coped']
+    .map((n) => `export surface ${n} { layer a { block = solids.block_cobblestone; weight = 1; } }`)
+    .join(' ')}
+  export edge lamp_row { at = [verge]; side = both; spacing = (4b, 6b); order = even;
+    attach = ground; clear = 0b; item post { use = post; weight = 1; } }
+  export edge railing { at = [verge]; side = both; density = 1; order = even; attach = ground;
+    clear = 0b; post = post; item rail { use = rail; weight = 1; } }
+  export edge course { at = [drop]; side = both; density = 1; order = even; attach = wall;
+    from = top; reach = (1b, 2b); clear = 0b; item stone { use = stone; weight = 1; } }
+  export edge mounted { at = [wall_foot]; side = both; density = 1; order = even; attach = wall;
+    from = foot; reach = (1b, 1b); clear = 1b; item stone { use = stone; weight = 1; } }
+  export edge draped { at = [wall_foot]; side = both; spacing = (1b, 1b); order = even; attach = wall;
+    from = top; reach = (2b, 2b); clear = 1b; item stone { use = stone; weight = 1; } }
+  export street dressed { width = 3b; bend = 5b; grade = 0.5; headroom = 3b; setback = (0b, 4b);
+    shore_limit = 1b; shore_wish = 4b; turn_cost = 4b; span = 24b; junction = paving;
+    crossing = paving; stair = flight; edges = [railing, course, mounted, draped];
+    verge { width = 1b; surface = sward; }
+    waterfront { surface = quayed; wall = faced; coping = coped; reach = 24b; steps = 2b; }
+    steps { flight = 8b; landing = (3b, 7b); bank = wall; } end { square = yard; size = (7b, 7b); } }
+  export square crowded { field = paving; center = post; bypass = 4b; }
+  export square court { field = paving; center = post; bypass = 1b;
+    ring rim { width = 1b; surface = paving; edges = lamp_row; opening = 3b; }
+    ring walk { width = 1b; surface = paving; } }`;
 put(
   'a/kit.ashfox',
   `ashfox 1 module kit {
@@ -53,16 +84,24 @@ put(
   export terrain coast { base = 7m; relief = 10m; sea = 4m; top = sward; rock = sward;
     soil_depth = 1m; rock_slope = 0.4; shore_width = 3b;
     landform bay { kind = basin; at = (90m, 0m); radius = 100m; delta = 16m; } }
+  export terrain strait { base = 7m; relief = 1m; sea = 1m; top = sward;
+    ${[-32, -24, -16, -8, 0, 8, 16, 24, 32]
+      .map((z, i) => `landform l${i} { kind = basin; at = (0m, ${z}m); radius = 10m; delta = 1m; }`)
+      .join(' ')} }
   export surface sward { layer a { block = ground.GrassTopSurface; weight = 1; }
     decoration { use = post; density = 1; } }
   export surface paving {
     layer cobble { block = solids.block_cobblestone; weight = 6; edge = 1; }
-    layer gravel { block = solids.block_gravel; weight = 1; edge = 6; } }
-  export structure unit = "./inn.ashfox"; export structure hall = "./kiln.ashfox";
-  export structure walled = "./walled.ashfox"; export structure attic = "./attic.ashfox"; export prop pier = "./pier.ashfox";
+    layer gravel { block = solids.block_gravel; weight = 1; edge = 6; } } ${STREETS}
+  export structure unit = "./inn.ashfox" { plinth = 2b; foundation = paving; vines = []; }
+  export structure hall = "./kiln.ashfox" { plinth = 2b; foundation = paving; vines = []; }
+  export structure walled = "./walled.ashfox" { plinth = 2b; foundation = paving; vines = []; }
+  export structure attic = "./attic.ashfox" { plinth = 2b; foundation = paving; vines = []; }
+  export prop pier = "./pier.ashfox";
   export prop post = "./post.ashfox"; export prop spare = "./spare.ashfox";
   export prop tree = "./tree.ashfox"; export prop lowtree = "./lowtree.ashfox";
-  export prop arm = "./arm.ashfox";
+  export prop arm = "./arm.ashfox"; export prop rail = "./rail.ashfox";
+  export prop stone = "./stone.ashfox";
   export design cats : animal { model = cat; habitat = settlement; herd = 1; dwell = 2; speed = 1; }
   export audio calm {
     rule shore { preset = beds.OceanSurf; near_water = 12m; space = outside; }
@@ -77,10 +116,16 @@ const kilnGrid = compile('a/kiln.ashfox');
 const solveStructure = (path: string) => (path === 'a/kiln.ashfox' ? kilnGrid : compile(path));
 const read = (path: string) => files.get(path)?.source;
 const load = (path: string) => wi.readWorldPack(read(path)!, path, { read, solveStructure }).pack!;
-put('a/more.ashfox', 'ashfox 1 module more { export structure unit = "./kiln.ashfox"; }');
+put(
+  'a/more.ashfox',
+  `ashfox 1 module more { import "std/structure/block/solids" as solids;
+  export surface rubble { layer a { block = solids.block_cobblestone; weight = 1; } }
+  export structure unit = "./kiln.ashfox" { plinth = 2b; foundation = rubble; vines = []; } }`,
+);
 const packs = [load('a/kit.ashfox'), load('a/more.ashfox')];
 const modules = packs.map((pack) => pack.module);
 const sizes: Record<string, number[]> = { spare: [3, 2, 3, -1], pier: [3, 3, 8, -2] };
+sizes.stone = [1, 1, 1];
 const grid = ([w = 1, h = 2, d = 1, originY = 0]: number[]) =>
   ({ size: [w, h, d], originY, voxels: new Uint16Array(w * h * d).fill(1), states: [] }) as never;
 // A trunk of one block under a top of five: it stands on one cell and its crown reaches two more,
@@ -101,12 +146,17 @@ const cellsOf = ({ minX, minZ, maxX, maxZ }: regional.PlacedObject['footprint'],
     [...Array(maxZ - minZ + 1 + 2 * r).keys()].map((z) => [x + minX - r, z + minZ - r] as const),
   );
 
-const inputOf = (seed: number, blocks: string): regional.RegionalInput => {
+const inputOf = (
+  seed: number,
+  blocks: string,
+  main = 'k.lane',
+  preset = 'coast',
+): regional.RegionalInput => {
   const source = `ashfox 1 world w {
   import "./kit.ashfox" as k; import "./more.ashfox" as m; seed = ${seed}; block = 1m;
-  terrain ground { preset = k.coast; size = (192m, 192m); }
-  zone core { on = ground; scale = medium; density = 0.6; walk_width = 2; walk_surface = k.paving; }
-  path main { in = core; rank = local; surface = k.paving; }
+  terrain ground { preset = k.${preset}; size = (192m, 192m); }
+  zone core { on = ground; scale = medium; density = k.inner; loops = 0; walk_width = 2; walk_surface = k.paving; }
+  path main { in = core; rank = local; street = ${main}; surface = k.paving; }
   preview gate { at = (0m, 30m, 90m); target = (0m, 8m, 0m); } ${blocks} }`;
   put('a/world.ashfox', source);
   const { draft } = wi.parseWorldIntent(source, 'a/world.ashfox');
@@ -128,10 +178,11 @@ const TOWN = `place homes { in = core; use = [k.unit, k.hall]; count = 5; front 
   populate flags { along = main; use = k.post; count = 3; }
   populate piers { in = core; use = k.pier; count = 2; support = shore; }
   populate trees { in = core; use = k.tree; count = 9; }
-  zone w { on = ground; scale = small; density = 0.4; size = (56b, 56b); at = (-55b, 40b);
-    frame = terrain; }
-  plaza a { in = w; size = (5b, 5b); at = (-18b,-8b); frame = zone; links = [b]; surface=k.paving; }
-  plaza b { in = w; size = (5b, 5b); at = (18b, 8b); frame = zone; surface = k.paving; }
+  zone w { on = ground; scale = small; density = k.outer; size = (56b, 56b); at = (-55b, 40b);
+    frame = terrain; loops = 0; civic = a; }
+  plaza a { in = w; size = (5b, 5b); at = (-18b,-8b); frame = zone; links = [b]; style = k.yard; }
+  path trail { in = w; rank = access; street = k.lane; surface = k.paving; from = a; to = b; }
+  plaza b { in = w; size = (5b, 5b); at = (18b, 8b); frame = zone; tolerance = 12b; style = k.yard; }
   populate w_lowtrees { in = w; use = k.lowtree; density = 0.2; }`;
 
 /** Every tile of the domain, row by row. */
@@ -172,10 +223,13 @@ const room = (tiles: readonly regional.RegionalTile[]): void => {
   );
   for (const { id, kind, footprint } of things) {
     if (kind === 'actor') continue;
-    const line = /lamps|flags/.test(id);
+    const line = /lamps|flags|edge:/.test(id);
     for (const cell of cellsOf(footprint).map(String)) {
       const stands = ground.get(cell)?.surface;
-      assert.ok(!stands || (stands === 'shoulder' && line), `${id}: ${stands}`);
+      // A ring of a square carries its things on the square itself.
+      const rung = stands === 'plaza' && id.startsWith('edge:');
+      const verged = (stands === 'shoulder' || stands === 'verge') && line;
+      assert.ok(!stands || rung || verged, `${id}: ${stands}`);
       assert.ok(!doorways.has(cell), `${id} stands in a doorway`);
       assert.ok(line || !hedges.has(cell), `${id} stands on a hedge line`);
     }
@@ -308,9 +362,10 @@ export const checkTown = (seed: number) => {
     if (over) assert.ok(flock.altitude - flock.extent.down - topTick >= flock.clearance, id);
   }
   assert.equal(flock.count, 7);
+  const home = plan.zones.find((zone) => zone.id.endsWith('zone:core'))!.bounds;
   for (const { origin: at, id } of things.filter((thing) => thing.id.includes('buoys'))) {
-    const gaps = [...ground.values()].map((c) => Math.abs(c.x - at.x) + Math.abs(c.z - at.z));
-    assert.ok(Math.min(...gaps) < 24, id);
+    const held = at.x >= home.minX && at.x <= home.maxX && at.z >= home.minZ && at.z <= home.maxZ;
+    assert.ok(held, id);
   }
   assert.equal(things.length, plan.zones.flatMap((zone) => zone.objects).length);
   assert.equal(things.filter((thing) => thing.id.includes('flags')).length, 3);
@@ -326,7 +381,9 @@ export const checkTown = (seed: number) => {
       if (t.waterKind[at]) wet.add(key);
       let near = t.waterKind[at] ? 'bed' : 'shore';
       if (t.waterDistance[at]! > 3) near = t.slope[at]! >= 0.8 ? 'rock' : 'top';
-      assert.equal(regional.GROUND_ROLES[role], ground.has(key) ? 'built' : near, key);
+      // A deck stands over its column, which stays as it was.
+      const built = ground.has(key) && ground.get(key)!.surface !== 'bridge';
+      assert.equal(regional.GROUND_ROLES[role], built ? 'built' : near, key);
       const free = !taken.has(key) && !ground.has(key) && !t.waterKind[at];
       if (!under.has(key)) assert.equal(small.has(at), free, key);
     });

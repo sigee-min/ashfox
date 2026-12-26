@@ -80,8 +80,6 @@ export const planRegionalWorld = (input: RegionalInput): RegionalResult => {
     const facts = { ...planGround(input), ...factsOf(input) };
     const stats: ZoneStats = {
       frontageSolves: 0,
-      accessBatches: 0,
-      barredEntries: 0,
       portChanges: 0,
       terrainTiles: 0,
       largestZoneCells: 0,
@@ -90,10 +88,12 @@ export const planRegionalWorld = (input: RegionalInput): RegionalResult => {
     const zones: ZonePlan[] = [];
     const ordered = [...input.intent.zones].sort((a, b) => (a.symbol < b.symbol ? -1 : 1));
     const flyers: Flyer[] = [];
+    const heard: RegionalPlan['warnings'][number][] = [];
     for (const zone of ordered) {
       const planned = planZone(input, terrain, zone, zones, stats);
       zones.push(planned.zone);
       flyers.push(...planned.flyers);
+      heard.push(...planned.warnings);
     }
     const flights = planFlights(terrain, zones, flyers);
     const laidOut = {
@@ -109,7 +109,7 @@ export const planRegionalWorld = (input: RegionalInput): RegionalResult => {
       tiles: indexTiles(zones, flights, terrain.tileBlocks),
       stats,
     };
-    const plan = { ...laidOut, warnings: unheardRules(input, laidOut) };
+    const plan = { ...laidOut, warnings: [...heard, ...unheardRules(input, laidOut)] };
     return { ok: true, plan };
   } catch (error) {
     // A failed build publishes nothing.
