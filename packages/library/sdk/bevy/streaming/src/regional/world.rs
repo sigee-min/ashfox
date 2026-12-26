@@ -109,7 +109,6 @@ pub(crate) struct OpenWorld {
     /// Tells the tiles of this world from those of the one it replaces.
     pub(crate) serial: u64,
     pub(super) world: String,
-    pub(super) edits: Option<super::edits::Edits>,
     pub(super) pending: Option<super::edits::Pending>,
     pub(super) replaced: Vec<TileKey>,
     pub(crate) source: RegionalSource,
@@ -170,7 +169,6 @@ impl OpenWorld {
         Self {
             serial,
             world,
-            edits: None,
             pending: None,
             replaced: Vec::new(),
             source,
@@ -198,18 +196,18 @@ impl OpenWorld {
 
     fn read(&self, key: TileKey, draw: bool) -> Task<Result<RegionalTile, String>> {
         let (source, index) = (self.source.clone(), self.index.clone());
-        let changed = self.edits.as_ref().and_then(|e| {
-            e.overlay
-                .payload(&key.chunk_key(&self.world))
-                .map(|bytes| (self.stream.record(key).clone(), bytes.to_vec()))
+        let names = wanted_sections(draw);
+        let changed = self.stream.edits.as_ref().and_then(|edits| {
+            let bytes = edits.payload(&key.chunk_key(&self.world))?;
+            let record = self.stream.record(key);
+            Some((
+                record.clone(),
+                RegionalSections::committed(record, bytes, &names),
+            ))
         });
         IoTaskPool::get().spawn(async move {
-            let names = wanted_sections(draw);
             let (record, sections) = match changed {
-                Some((record, bytes)) => {
-                    let sections = RegionalSections::read(&record, &names, bytes)?;
-                    (Some(record), sections)
-                }
+                Some((record, sections)) => (Some(record), sections),
                 None => (None, source.sections(&index.tiles[&key], &names).await?),
             };
             AsyncComputeTaskPool::get()

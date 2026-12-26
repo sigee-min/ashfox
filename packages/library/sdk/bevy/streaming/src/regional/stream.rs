@@ -9,7 +9,7 @@
 //! - Requests, bytes in flight, uploads per step and resident bytes are bounded.
 
 use ashfox_bevy_foundation::regional::{
-    RegionalIndex, RegionalRoots, RegionalTileRecord, TileKey, select_regional_tiles,
+    RegionalEdits, RegionalIndex, RegionalRoots, RegionalTileRecord, TileKey, select_regional_tiles,
 };
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
@@ -115,7 +115,7 @@ struct Node {
 #[derive(Debug)]
 pub struct RegionalStream {
     index: Arc<RegionalIndex>,
-    changed: HashMap<TileKey, RegionalTileRecord>,
+    pub(super) edits: Option<RegionalEdits>,
     budget: RegionalBudget,
     nodes: HashMap<TileKey, Node>,
     shown: BTreeSet<TileKey>,
@@ -146,13 +146,12 @@ impl RegionalStream {
     /// A stream that wants the roots until it is told where the eye is.
     pub fn new(index: Arc<RegionalIndex>, budget: RegionalBudget) -> Self {
         // Until a view arrives, only exact edges are proven.
-        let changed = HashMap::new();
-        let roots: HashSet<_> = Self::select(&index, &changed, [0, 0], 0, false, |_| f64::INFINITY)
+        let roots: HashSet<_> = Self::select(&index, None, [0, 0], 0, false, |_| f64::INFINITY)
             .into_iter()
             .collect();
         Self {
             index,
-            changed,
+            edits: None,
             budget,
             nodes: HashMap::new(),
             shown: BTreeSet::new(),
@@ -179,7 +178,7 @@ impl RegionalStream {
 
     fn select(
         index: &RegionalIndex,
-        changed: &HashMap<TileKey, RegionalTileRecord>,
+        edits: Option<&RegionalEdits>,
         eye: [i64; 2],
         reach: u32,
         query_only: bool,
@@ -191,7 +190,11 @@ impl RegionalStream {
             root_level: header.root_level,
             roots: &header.roots,
         };
-        let record = |key| changed.get(&key).or_else(|| index.tiles.get(&key));
+        let record = |key| {
+            edits
+                .and_then(|e| e.record(key))
+                .or_else(|| index.tiles.get(&key))
+        };
         let node = |key| {
             record(key).map(|t| {
                 (
@@ -215,14 +218,22 @@ impl RegionalStream {
         reach: u32,
         scale: impl Fn(&RegionalTileRecord) -> f64,
     ) {
-        self.roots = Self::select(&self.index, &self.changed, eye, 0, self.query_only, &scale)
-            .into_iter()
-            .collect();
+        self.roots = Self::select(
+            &self.index,
+            self.edits.as_ref(),
+            eye,
+            0,
+            self.query_only,
+            &scale,
+        )
+        .into_iter()
+        .collect();
         self.pixels.clear();
         for &key in &self.shown {
             let tile = self
-                .changed
-                .get(&key)
+                .edits
+                .as_ref()
+                .and_then(|e| e.record(key))
                 .unwrap_or_else(|| &self.index.tiles[&key]);
             if tile.way_edge_error_blocks > 0 {
                 self.pixels
@@ -232,7 +243,7 @@ impl RegionalStream {
         let ahead = self.margin && self.preparation.is_none() && !self.recovering();
         let next = Self::select(
             &self.index,
-            &self.changed,
+            self.edits.as_ref(),
             eye,
             reach,
             self.query_only,
@@ -253,8 +264,9 @@ impl RegionalStream {
             .chain(self.preparation.iter().flatten())
         {
             let tile = self
-                .changed
-                .get(&key)
+                .edits
+                .as_ref()
+                .and_then(|e| e.record(key))
                 .unwrap_or_else(|| &self.index.tiles[&key]);
             if tile.way_edge_error_blocks > 0 {
                 self.pixels
@@ -266,8 +278,9 @@ impl RegionalStream {
     }
 
     pub(crate) fn record(&self, key: TileKey) -> &RegionalTileRecord {
-        self.changed
-            .get(&key)
+        self.edits
+            .as_ref()
+            .and_then(|e| e.record(key))
             .unwrap_or_else(|| &self.index.tiles[&key])
     }
 
@@ -286,13 +299,7 @@ impl RegionalStream {
         total <= u128::from(self.budget.resident_bytes)
     }
 
-    pub(crate) fn replace(&mut self, record: &RegionalTileRecord, bytes: Option<u64>) {
-        let key = record.key();
-        if record == &self.index.tiles[&key] {
-            self.changed.remove(&key);
-        } else {
-            self.changed.insert(key, record.clone());
-        }
+    pub(crate) fn replace(&mut self, key: TileKey, bytes: Option<u64>) {
         let Some(node) = self.nodes.get_mut(&key) else {
             return;
         };
@@ -322,7 +329,7 @@ impl RegionalStream {
         scale: impl Fn(&RegionalTileRecord) -> f64,
     ) {
         self.preparation = Some(
-            Self::select(&self.index, &self.changed, eye, reach, false, scale)
+            Self::select(&self.index, self.edits.as_ref(), eye, reach, false, scale)
                 .into_iter()
                 .collect(),
         );

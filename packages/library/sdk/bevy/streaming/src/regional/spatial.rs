@@ -1,7 +1,7 @@
 //! Logical streaming is driven by gameplay residency, independently of render LOD.
 use super::{plugin::AshfoxRegionalState, source::RegionalSections, tile::read_list};
 use ashfox_bevy_foundation::regional::{
-    RegionalEdits, RegionalFileRef, RegionalPlacement,
+    RegionalFileRef, RegionalPlacement,
     spatial::{SpatialLeaf, SpatialTicket, read_spatial, spatial_leaf, spatial_neighbours},
 };
 use bevy::tasks::{IoTaskPool, Task};
@@ -11,17 +11,19 @@ impl AshfoxRegionalState {
     /// Read one collision leaf using the open world's verified source.
     /// Start with `SpatialWorld::request`, retain the ticket for cancellation, and queue
     /// `SpatialWorld::publish` on success. Drop the task and cancel the ticket on unload.
-    /// Pass the committed overlay after the first swap. A mismatched revision cannot load.
+    /// Only tickets for the currently published revision can load.
     pub fn read_spatial_leaf(
         &self,
         ticket: &SpatialTicket,
-        edits: Option<&RegionalEdits>,
     ) -> Option<Task<Result<SpatialLeaf, String>>> {
         let open = self.open.as_ref()?;
+        let edits = self.edits();
         let revision = ticket.revision();
         let h = &open.index.header;
         let tile = ticket.tile();
-        if edits.map_or(revision.revision != 0, |e| e.revision() != revision)
+        if revision.generation != open.serial
+            || revision.world != open.world
+            || edits.map_or(revision.revision != 0, |e| e.revision() != revision)
             || revision.base_digest != open.source.generation
             || ticket.side() != h.block_meters * f64::from(h.tile_blocks)
             || tile.level != 0
