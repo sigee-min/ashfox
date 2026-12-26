@@ -6,19 +6,10 @@ type Ok = Extract<F.FrontageResult, { ok: true }>;
 type In = Omit<F.FrontageInput, 'grid'>;
 /** A street class of the given width; `more` states what a row is about. */
 const cls = (width: number, more: Partial<F.StreetClass> = {}): F.StreetClass => {
-  const base = {
-    width,
-    bend: 2,
-    grade: 0.5,
-    flight: 8,
-    landing: [2, 4] as const,
-    setback: [1, 1] as const,
-    turnCost: 2,
-    span: 32,
-    end: [3, 3] as const,
-  };
+  const run = { width, bend: 2, grade: 0.5, flight: 8, turnCost: 2, span: 32 };
+  const sizes = { landing: [2, 4], setback: [1, 1], end: [3, 3] } as const;
   const bands = { curb: 0, shoulder: width > 2 ? 1 : 0, sidewalk: 0, verge: 0 };
-  return { ...base, ...bands, shoreLimit: 0, shoreWish: 0, ...more };
+  return { ...run, ...sizes, ...bands, shoreLimit: 0, shoreWish: 0, ...more };
 };
 const WIDTH = { access: 2, local: 3, central: 5 } as const;
 /** A centred square grid; `fn` gives [usable, height, water] per cell. */
@@ -140,11 +131,8 @@ const walked = (r: Ok, at: ReadonlyMap<string, F.PublicCell>) => {
       assert.ok(target.routeIds.includes(lot.frontPathId), `${door.portId} leaves its street`);
       const { from, to } = lot.interval;
       assert.ok(door.station >= from && door.station <= to, `${door.portId} off the interval`);
-      const first = {
-        x: door.threshold.x + door.outward.dx,
-        z: door.threshold.z + door.outward.dz,
-      };
-      const here = walk.get(`${first.x},${first.z}`)!;
+      const { threshold, outward } = door;
+      const here = walk.get(`${threshold.x + outward.dx},${threshold.z + outward.dz}`)!;
       const seen = new Set([...flood(walk, here)].map((c) => `${c.x},${c.z}`));
       assert.ok(seen.has(`${target.x},${target.z}`), `${door.portId} has no way to its street`);
       assert.equal(here.y, door.threshold.y, 'level at the door');
@@ -152,15 +140,9 @@ const walked = (r: Ok, at: ReadonlyMap<string, F.PublicCell>) => {
     }
     const b = lot.footprintBounds;
     const doorways = new Set(lot.doors.map((d) => `${d.threshold.x},${d.threshold.z}`));
-    const inside = r.walk.filter(
-      (c) =>
-        c.x >= b.minX &&
-        c.x <= b.maxX &&
-        c.z >= b.minZ &&
-        c.z <= b.maxZ &&
-        !doorways.has(`${c.x},${c.z}`),
-    );
-    assert.equal(inside.length, 0, `a walk runs through ${lot.id}`);
+    const past = ({ x, z }: F.Cell2) => Math.max(b.minX - x, x - b.maxX, b.minZ - z, z - b.maxZ);
+    const clear = r.walk.every((c) => past(c) > 0 || doorways.has(`${c.x},${c.z}`));
+    assert.ok(clear, `a walk runs through ${lot.id}`);
   }
 };
 
@@ -174,13 +156,13 @@ const of = (scale: F.ZoneScale, rest: Partial<In> & Pick<In, 'paths'>, cover = 0
 };
 const sq = (id = 'h', x = 0, n = 7) => ({ id, size: [n, n] as const, center: { x, z: 0 } });
 const south = { dx: 0, dz: 1 } as const;
-/** A door in the middle of the south side, or in the north side behind it. */
-const gate = (sizeX: number, sizeZ: number, back = false): F.DoorSocket => ({
-  portId: back ? 'back' : 'front',
+/** A door in the middle of the south side. */
+const gate = (sizeX: number, sizeZ: number): F.DoorSocket => ({
+  portId: 'front',
   x: Math.floor((sizeX - 1) / 2),
-  z: back ? 0 : sizeZ - 1,
+  z: sizeZ - 1,
   y: 0,
-  outward: back ? { dx: 0, dz: -1 } : south,
+  outward: south,
   width: 1,
   headroomTicks: 4,
   swings: true,
@@ -282,11 +264,16 @@ const box = ({ minX, maxX, minZ, maxZ }: F.Bounds2) => `${minX},${maxX},${minZ},
 const floating = (r: Ok) => r.lots.every((l) => wet(l) && box(l.bounds) === box(l.footprintBounds));
 const above = (r: Ok) =>
   bridged(r) && r.publicCells.every((c) => c.y >= (c.surface === 'bridge' ? 11 : 10));
-/** The longest climb of a street centre line that no two level steps break, in steps. */
+/** The longest climb that no two level steps break, along a centre line and on through a joint. */
 const climbs = (r: Ok) => {
   const at = new Map(r.publicCells.map((c) => [`${c.x},${c.z}`, c.y]));
-  const runs = r.edges.flatMap(({ centerline }) => {
-    const ys = centerline.map((c) => at.get(`${c.x},${c.z}`)!);
+  const keys = r.edges.map(({ centerline }) => centerline.map((c) => `${c.x},${c.z}`));
+  const lines = keys.flatMap((line) => [line, [...line].reverse()]);
+  const joined = lines.flatMap((a) =>
+    lines.filter((b) => b[0] === a.at(-1) && b[1] !== a.at(-2)).map((b) => a.concat(b.slice(1))),
+  );
+  const runs = [...lines, ...joined].flatMap((line) => {
+    const ys = line.map((key) => at.get(key)!);
     const steps = ys.slice(1).map((y, i) => (y === ys[i] ? '.' : '/'));
     return steps.join('').split('..');
   });
@@ -463,6 +450,12 @@ const cases: Case[] = [
     /^no_room_for_branch b/,
   ],
   ['a long climb takes a landing', rise, of('medium', stepped), (r) => climbs(r) === 4],
+  [
+    'climbs that meet count as one',
+    g((x, z) => [Math.abs(z) <= 6 ? 1 : 0, Math.max(0, Math.min(10, x + 5))]),
+    of('medium', { paths: [{ ...stepped.paths[0]!, rank: 'local' }], placements: lots(8, 'm') }),
+    (r) => climbs(r) === 4,
+  ],
   ['a bridge as long as its span', river, spanning(4), bridged],
   ['no bridge longer than its span', river, spanning(3), /^reachability pW$/],
   [

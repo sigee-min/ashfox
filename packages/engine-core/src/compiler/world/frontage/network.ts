@@ -38,6 +38,7 @@ import {
 import {
   createRouterWorkspace,
   routeTerrain,
+  overlong,
   routeSegment,
   type RouteEnds,
   stampPlaza,
@@ -320,9 +321,14 @@ interface Stretch {
 
 /**
  * What of a route is a new street: from the last cell of another line or of a plaza before it
- * takes new ground to the first after it; nothing when it runs along a street on the way.
+ * takes new ground to the first after it; nothing when it runs along a street on the way, or
+ * when the climbs it joins would pass the flight.
  */
-const freshPart = (ctx: Ctx, cells: readonly WalkCell[]): readonly WalkCell[] => {
+const freshPart = (
+  ctx: Ctx,
+  street: StreetClass,
+  cells: readonly WalkCell[],
+): readonly WalkCell[] => {
   const { grid, pubState } = ctx.ws;
   const fresh = cells.map((c) => pubState[gridIndex(grid, c.x, c.z)] === 0);
   const first = fresh.indexOf(true);
@@ -344,7 +350,12 @@ const freshPart = (ctx: Ctx, cells: readonly WalkCell[]): readonly WalkCell[] =>
     run = pubState[gridIndex(grid, c.x, c.z)] === 1 ? run + 1 : 0;
     if (run > widest) return [];
   }
-  return part;
+  const through = [
+    ...climbTo(ctx, part[0]!, street),
+    ...part.map((c) => c.y),
+    ...climbTo(ctx, part[part.length - 1]!, street).reverse(),
+  ];
+  return overlong(through, street.flight, street.landing[0]) < 0 ? part : [];
 };
 
 /** Whether a cell `shore` cells off the water is on the bank the class seeks. */
@@ -421,6 +432,41 @@ const closest = (free: readonly Cell2[], from: Cell2): Cell2[] => {
 const nearestTo = (cells: readonly Cell2[], from: Cell2): number =>
   cells.reduce((least, cell) => Math.min(least, span(cell, from)), Infinity);
 
+const sameCell = (a: Cell2, b: Cell2): boolean => a.x === b.x && a.z === b.z;
+
+/** The street cells one step along a centre line from `at`, each once. */
+const besideOnStreets = (ctx: Ctx, at: Cell2): readonly WalkCell[] => {
+  const out = new Map<number, WalkCell>();
+  for (const { line } of ctx.streets) {
+    const here = line.findIndex((c) => sameCell(c, at));
+    if (here < 0) continue;
+    for (const c of [line[here - 1], line[here + 1]])
+      if (c) out.set(gridIndex(ctx.ws.grid, c.x, c.z), c);
+  }
+  return [...out.values()];
+};
+
+/**
+ * The heights the streets climb through to reach `at`: the longest way back before a landing,
+ * over every joint behind it. One flight is as much as matters.
+ */
+const climbTo = (ctx: Ctx, at: WalkCell, { flight, landing: [landing] }: StreetClass): number[] => {
+  let most: number[] = [];
+  const back = (way: readonly WalkCell[], level: number): void => {
+    if (level >= landing || most.length >= flight) return;
+    const head = way[way.length - 1]!;
+    for (const c of besideOnStreets(ctx, head)) {
+      if (way.some((passed) => sameCell(passed, c))) continue;
+      const climbs = c.y !== head.y;
+      if (climbs && way.length > most.length)
+        most = [c, ...way.slice(1).reverse()].map((cell) => cell.y);
+      back([...way, c], climbs ? 0 : level + 1);
+    }
+  };
+  back([at], 0);
+  return most;
+};
+
 /** The new street of a route between two cells, remembered until a street comes near. */
 const tried = (ctx: Ctx, path: PathInput, from: WalkCell, to: Cell2): readonly WalkCell[] => {
   const key = `${path.id} ${from.x},${from.z}>${to.x},${to.z}`;
@@ -428,9 +474,10 @@ const tried = (ctx: Ctx, path: PathInput, from: WalkCell, to: Cell2): readonly W
   if (known) return known.cells;
   // A grown stretch goes no further round than it reaches; so a way that is not there is not
   // sought across the whole zone.
-  const ends = { startY: from.y, detour: lengthFor(ctx, path) };
+  const lead = climbTo(ctx, from, path.street);
+  const ends = { startY: from.y, lead, detour: lengthFor(ctx, path) };
   const r = routeSegment(ctx.ws, path.id, from, to, path.street, ends);
-  const cells = r.ok ? freshPart(ctx, r.cells) : [];
+  const cells = r.ok ? freshPart(ctx, path.street, r.cells) : [];
   ctx.routes.set(key, { cells, bounds: boundsOf(r.ok ? r.cells : [from, to], 0) });
   return cells;
 };
@@ -610,6 +657,14 @@ const layMain = (ctx: Ctx, path: PathInput): FrontageError | null => {
   return null;
 };
 
+/** The ends of a route from one laid cell to another, with the climbs it joins. */
+const joining = (ctx: Ctx, street: StreetClass, a: WalkCell, b: WalkCell): RouteEnds => ({
+  startY: a.y,
+  goalY: b.y,
+  lead: climbTo(ctx, a, street),
+  tail: climbTo(ctx, b, street).reverse(),
+});
+
 /** Joins two streets or plazas at their closest cells, else at the next ones along the target. */
 const routeBetween = (
   ctx: Ctx,
@@ -629,7 +684,7 @@ const routeBetween = (
     if (tried.length === JOIN_TRIES) break;
     if (tried.some((t) => span(t, b) < ctx.spacing)) continue;
     tried.push(b);
-    const ends: RouteEnds = { startY: a.y, goalY: b.y };
+    const ends = joining(ctx, path.street, a, b);
     const r = routeSegment(ctx.ws, id, a, b, path.street, ends);
     if (r.ok) return keep(ctx, id, path, r.cells, [r.cells]) ? null : unusable(id);
     error = r.error;
@@ -947,9 +1002,9 @@ const closeLoops = (ctx: Ctx): void => {
       })
       .sort((a, b) => b.rate - a.rate || a.length - b.length);
     for (const { cell } of targets.slice(0, JOIN_TRIES)) {
-      const ends = { startY: tip.y, goalY: cell.y, detour: reach };
+      const ends = { ...joining(ctx, path.street, tip, cell), detour: reach };
       const r = routeSegment(ctx.ws, path.id, tip, cell, path.street, ends);
-      const cells = r.ok ? freshPart(ctx, r.cells) : [];
+      const cells = r.ok ? freshPart(ctx, path.street, r.cells) : [];
       if (cells.length <= path.street.bend || !keep(ctx, path.id, path, cells, [cells])) continue;
       wanted -= 1;
       break;
