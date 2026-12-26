@@ -25,7 +25,7 @@ export function run(arg: { worldState: any }) {
     warmScene.add(warmRoot);
     const warmBox = new THREE.Mesh(new THREE.BoxGeometry(), new THREE.MeshStandardMaterial());
     warmRoot.add(warmBox);
-    const pool = createWorldLighting(warmRoot, arg.worldState, { maxLights: 1, shadowLights: 0 });
+    const pool = createWorldLighting(warmRoot, arg.worldState, { maxLights: 1, shadowLights: 1 });
     expCam.position.set(0, 0, 5); expCam.lookAt(0, 0, 0);
     const warmAtmo = createAshfoxWorldAtmosphere(warmScene, renderer, { quality: 'mobile' });
     warmAtmo.attach(warmRoot, expCam); warmAtmo.setEnabled(true); warmAtmo.update(expCam, 0.1);
@@ -33,16 +33,19 @@ export function run(arg: { worldState: any }) {
     // Keep the eye outside. Only the enclosure of the same lamp changes around the receiver.
     const linear = new THREE.WebGLRenderTarget(64,48,{ type: THREE.FloatType });
     renderer.setRenderTarget(linear);
-    const red = (wall?: number, room?: string) => {
-      const lamp = { ...arg.worldState.nightLights[0], position: [0, 0, 2], intensity: 80,
-        enclosure: { min: [-2, -2, wall], max: [2, 2, 3] } };
-      const source = room ? { ...lamp, id: 'house/bulb', room } : lamp;
-      pool.setLights(wall === undefined ? {} : { interiorLights: [source] });
-      warmAtmo.updateStill(expCam);
+    const sample = () => {
       renderer.render(warmScene, expCam);
       const pixel = new Float32Array(4);
       renderer.readRenderTargetPixels(linear,32,24,1,1,pixel);
       return pixel[0]!;
+    };
+    const red = (wall?: number, room?: string) => {
+      const lamp = { ...arg.worldState.nightLights[0], position: [0, 0, 2], intensity: 80,
+        enclosure: { min: [-2, -2, wall], max: [2, 2, 3] } };
+      const source = room ? { ...lamp, id: 'house/bulb', room, shadow: true, flicker: 0 } : lamp;
+      pool.setLights(wall === undefined ? {} : { interiorLights: [source] });
+      warmAtmo.updateStill(expCam);
+      return sample();
     };
     for (const [sunElevationDeg,scale] of [[-2,1],[4,1.34538241],[12,112.155008],[48,996.76294]]) {
       warmAtmo.setStage({ ...arg.worldState.timeStages[0], sunElevationDeg }); red(-1);
@@ -74,7 +77,34 @@ export function run(arg: { worldState: any }) {
     const lights = ['bulb', 'other'].map(id => ({ id, room: hall.id }));
     const house = { id: 'house', interior: { origin: [0,0,0], rooms: [hall] }, lights,
       matrix: new THREE.Matrix4() };
+    pool.rooms.setRooms([{ ...house, interior: { ...house.interior, rooms: [
+      { ...hall, clear: [-32,-32,16,32,32,48] },
+      { ...hall, id: 'next', clear: [-32,-32,-32,32,32,16], emitters: [] }] } }], 1);
+    ok(red(1, 'hall') === 0, 'sealed neighbor received the lamp');
     pool.rooms.setRooms([house], 1);
+    // An opaque caster between lamp and receiver hides only the direct component.
+    warmAtmo.setStage(arg.worldState.timeStages[2]);
+    warmBox.receiveShadow = true;
+    const shade = new THREE.Mesh(new THREE.BoxGeometry(.6,.6,.2),
+      new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false }));
+    shade.position.z = 1.25; shade.castShadow = true; warmRoot.add(shade);
+    // Reverse shading normals at the same pixel to measure the return alone.
+    const normals = warmBox.geometry.getAttribute('normal');
+    const flip = () => {
+      for (let i = 0; i < normals.count; i++) normals.setZ(i, -normals.getZ(i));
+      normals.needsUpdate = true;
+    };
+    ok(red() === 0, 'unpowered room received light');
+    flip(); const bounce = red(-2, 'hall'); flip();
+    const cold = sample(), fade = [];
+    for (let i = 0; i < 10; i++) {
+      warmAtmo.update(expCam, 0);
+      pool.renderPointShadows(renderer, warmScene, expCam);
+      fade.push(sample());
+    }
+    ok(bounce > 0 && Math.abs(fade.at(-1)! - bounce) < bounce * .001 &&
+      fade.some(x => x > bounce && x < cold), 'shadow return ' + [bounce,cold,...fade]);
+    warmRoot.remove(shade); shade.geometry.dispose(); shade.material.dispose();
     expCam.position.z = 87; expCam.fov = 2; expCam.updateProjectionMatrix();
     const distant = red(-2, 'hall');
     ok(distant > red(), 'unswitched room light ' + distant);
