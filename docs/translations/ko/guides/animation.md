@@ -69,6 +69,16 @@ Ashfox는 **`+X` 오른쪽**, **`+Y` 위**, **`-Z` 북쪽(앞)**(`+Z` 뒤)의 �
 
 작성한 `step` 전환은 다음 키가 일반 베이크 샘플 사이에 있더라도 정확한 다음 키 시점까지 이전 값을 유지합니다. `antiphase` 미러도 주기가 감기는 양쪽에서 같은 키 타이밍을 사용합니다. `hitstop`은 모든 관절에서 작성한 포즈를 고정하며, 고정과 흔들림 전환은 우연속 타이밍(경계 시점부터 새 상태가 시작됨)을 따릅니다. 대상 포맷은 자체 타임스탬프 및 보간 정밀도 한계를 가질 수 있습니다. glTF는 유지된 키 시간이 Float32에서 충돌하면 값 변화를 누락하거나 잘못된 시간 접근자를 출력하는 대신 STEP 샘플러의 내보내기를 거부합니다.
 
+### 게임플레이 큐
+
+모션 안에서 `cue 0.2s..0.4s event "blade" at weapon_tip as hit_window id strike { power = 3; }`처럼 작성합니다. 따옴표 안의 이름은 채널입니다. 선택 사항인 `id`는 클립 안에서 고유해야 하며 생략하면 선언 순서를 사용합니다. 페이로드에는 숫자, 문자열, 불리언을 쓸 수 있습니다.
+
+`hit_window`, `cancel_window`, `i_frame`은 시작을 포함하고 끝을 제외하는 비어 있지 않은 구간입니다. 반복 경계에서 구간을 나누세요. `projectile_release`, `reload_insert`, `impact`, `hitstop`은 시점 하나를 받습니다. 일반 이벤트는 구간도 받습니다. 예를 들어 `cue 0.4s event "bolt" as reload_insert;`는 삽입 시점을 알리고, 인벤토리는 호스트가 갱신합니다. 보행 솔버는 착지마다 발 정보와 선택한 소리를 담은 `footstep`을 한 번 보냅니다. `sound`와 `vfx`는 리소스 이름을 지정하고 각각 `sound_cue`와 `vfx_trigger`를 보냅니다.
+
+각 경계의 `phase`는 0부터 1까지이며 `ashfoxDurationSeconds`를 곱하면 초가 됩니다. 같은 시점에는 닫기, 열기, 단일 이벤트 순으로 각 그룹 안에서 선언 순서를 따릅니다. 시작 시 0을 한 번 처리하고 이전 위치를 제외한 현재 위치까지의 모든 경계를 처리합니다. 반복 시 1을 마친 뒤 다음 0에 진입합니다. 정지 상태에서는 반복하지 않습니다. Three.js의 `actor.seekLayer('base', seconds)`와 Bevy의 `seek_layer`는 과거 이벤트를 재생하지 않고 구간 상태를 맞춥니다. 중단 시 열린 구간을 `interrupt` 사유로 닫습니다. 페이드 중에는 새 클립만 큐를 보냅니다. 재생 속도는 양수여야 합니다.
+
+Three.js에서는 `actor.play('strike')` 전에 `actor.onCue('*', callback)`을 등록하세요. Bevy에서는 `AshfoxAnimationCue`를 관찰하세요. `instance`, `generation`, `cue.clip`, `cue.cycle`, `eventId`, `cue.edge`로 각 전달을 식별합니다. 피해와 취소는 호스트가 결정합니다.
+
 ## 반복과 길이 설정하기
 
 허용되는 반복값 세 가지 중 선택합니다.

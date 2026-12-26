@@ -163,6 +163,9 @@ export const readCue = (reader: AssetReader): AssetCueDecl => {
   const semantic = reader.checkWord('as')
     ? (reader.take(), choice(reader, schemas.cue, 'semantic', reader.id('Expected cue semantic.')))
     : undefined;
+  const eventId = reader.checkWord('id')
+    ? (reader.take(), reader.id('Expected cue ID.').value)
+    : undefined;
   const payload: AssetPropertyDecl[] = [];
   const endSpan = reader.check('{')
     ? readBraced(reader, 'cue', () => {
@@ -175,6 +178,7 @@ export const readCue = (reader: AssetReader): AssetCueDecl => {
   else reader.match(';');
   return Object.freeze({
     kind: 'cue',
+    eventId,
     cueKind,
     semantic,
     time,

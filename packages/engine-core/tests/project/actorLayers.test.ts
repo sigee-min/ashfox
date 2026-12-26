@@ -1,3 +1,4 @@
+import timeline from '../../../library/sdk/spec/timeline.json';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
 import { createActorInstance } from '../../../../packages/library/sdk/three/core/actor';
@@ -11,7 +12,7 @@ const ROWS = [
   'finish|0.6|0|collapse|pivot,chest|collapse_end@0.5',
   'bad_upper|0.5|0|action|left_leg|',
   'unbound|0.5|0|action|root|',
-  'dup_seam|1|1|stride|pivot|pulse@0,pulse@1',
+  'timeline|1|1|stride|pivot|',
   'rep|0.7|0|action|chest|impact@0.42,impact@0.42',
   'full_a|1|1|action|pivot,chest|',
   'full_b|1|1|action|pivot,chest|',
@@ -37,26 +38,28 @@ const clips = ROWS.map((row) => {
   const [name, dS, lp, purpose, jS, cS] = row.split('|');
   const d = Number(dS);
   const cues = cS
-    ? cS.split(',').map((s) => {
+    ? cS.split(',').map((s, index) => {
         const [nm, t] = s.split('@');
         const anchor = nm === 'footstep_l' ? 'joint_pivot' : 'grasp';
         return {
           kind: 'event' as const,
-          dedup: name === 'dup_seam' ? 0 : undefined,
+          eventId: String(index),
+          edge: 'point',
+          semantic: 'event',
           name: nm!,
-          time: Number(t),
+          phase: Number(t) / d,
           anchor,
         };
       })
     : [];
   const tr = jS!.split(',').map((k) => q(k, d));
-  const clip = new THREE.AnimationClip('track_' + name, name === 'dup_seam' ? 1.0000001 : d, tr);
+  const clip = new THREE.AnimationClip('track_' + name, name === 'timeline' ? 1.0000001 : d, tr);
   clip.userData = {
     ashfoxActions: [name],
     ashfoxDurationSeconds: d,
     ashfoxLoop: lp === '1' ? 'loop' : 'once',
     ashfoxPurpose: purpose,
-    ashfoxCues: cues,
+    ashfoxCues: name === 'timeline' ? timeline.cues : cues,
   };
   return clip;
 });
@@ -80,9 +83,15 @@ duplicate.removeFromParent();
 const actor = spawn();
 const trace: string[] = [];
 actor.onCue('*', (e: AshfoxCueEvent) => {
+  if (e.cue?.clip === 'track_timeline') {
+    assert.ok(e.instance === root.uuid && e.generation > 0);
+    const key = `${e.cue.cycle}:${e.eventId}:${e.cue.edge}`;
+    trace.push(e.reason ? `${key}:${e.reason}` : key);
+    return;
+  }
   const target = e.name === 'footstep_l' ? pivot : hand;
   assert.deepEqual(e.worldPosition, target.getWorldPosition(new THREE.Vector3()).toArray());
-  trace.push(`${e.layer}:${e.cycle}:${e.name}@${e.time}`);
+  trace.push(`${e.layer}:${e.cue!.cycle}:${e.name}@${e.time}`);
 });
 const tick = (dt: number) => (actor.update(dt), trace.splice(0));
 const st = () => actor.getLayerState('base');
@@ -103,9 +112,13 @@ const l7 = [0, 1, 2, 3].flatMap((c) => [
   ...(c < 3 ? [`base:${c}:footstep_r@0.72`] : []),
 ]);
 assert.deepEqual(tick(2.5), l7);
-actor.play('dup_seam', { layer: 'base', phaseMatch: false });
-assert.deepEqual(tick(1), ['base:0:pulse@0', 'base:0:pulse@1']);
-assert.deepEqual(tick(0.5), []);
+actor.play('timeline', { layer: 'base', phaseMatch: false });
+for (const [op, value, expected] of timeline.steps) {
+  if (op === 'seek') actor.seekLayer('base', Number(value));
+  else if (op === 'stop') actor.stop();
+  else actor.update(Number(value));
+  assert.equal(trace.splice(0).join(' '), expected);
+}
 const hit = ['upper:0:hitstop@0.42', 'upper:0:melee_slash@0.42'];
 const sp = 0.4199999995;
 for (const [n, l, lp, sc, dts, exp] of [
@@ -114,7 +127,6 @@ for (const [n, l, lp, sc, dts, exp] of [
   ['slash', 'upper', true, 1, [sp, 0.43 - sp], hit],
   ['slash', 'upper', true, 2, [sp / 2, (0.43 - sp) / 2], hit],
   ['rep', 'upper', false, 1, [sp, 0.43 - sp], ['upper:0:impact@0.42', 'upper:0:impact@0.42']],
-  ['dup_seam', 'base', true, 1, [0.4, 0.6], ['base:0:pulse@0', 'base:0:pulse@1']],
 ] as const) {
   actor.stop();
   actor.play(n, { layer: l, loop: lp, timeScale: sc, phaseMatch: false });

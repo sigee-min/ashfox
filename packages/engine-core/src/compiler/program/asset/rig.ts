@@ -35,7 +35,6 @@ import { deepFreeze, freeze } from '../../../immutable';
 import type { EntityId, Vec3 } from '../../../model/identity';
 import { jointBinding, jointLayer } from '../../../model/joint';
 import {
-  normalizeMotionCues,
   TRANSFORM_CHANNELS,
   type AnimationClip,
   type AnimationLoopMode,
@@ -978,7 +977,7 @@ const lowerSingleMotion = (
         motion,
         timing,
         [...byId.values()].sort((a, b) => compareText(a.id, b.id)),
-        normalizeMotionCues(timing.duration, motion.cues),
+        motion.cues,
       );
   }
   if (c.diagnostics.length !== initialDiagnostics || !clip) return null;

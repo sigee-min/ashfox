@@ -8,7 +8,7 @@ import {
 import type { HooksDocument } from '../../../hooks/contract';
 import type { ModelArmorMeta, ModelRigMeta } from '../../../hooks/armor/contract';
 import type { JointBinding } from '../../../model/joint';
-import type { AnimationClip, BoneNode, MotionCue, AssetId } from '../../../model';
+import type { AnimationClip, BoneNode, AssetId } from '../../../model';
 import type { TextureMapRole } from '../../../model/texture';
 import type { ResolvedBlob } from '../../contract';
 import type { MeshoptViewSpec } from './mesh/meshoptSpec';
@@ -289,7 +289,7 @@ export interface GltfAnimation {
     ashfoxLoop: 'once' | 'loop' | 'hold_on_last_frame';
     ashfoxDurationSeconds: number;
     ashfoxFps: number;
-    ashfoxCues?: readonly MotionCue[];
+    ashfoxCues?: readonly import('../../../../../library/sdk/language/motion').CueBoundary[];
   };
 }
 

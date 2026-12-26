@@ -1,3 +1,4 @@
+import { compileTimeline } from '../../../../animation/timeline';
 import { compareText } from '@ashfox/internal-contracts';
 import type { AnimationClip, ProjectDocument, TransformChannel } from '../../../../model';
 import type { ExportAdaptedDocument } from '../../../adapter';
@@ -522,7 +523,7 @@ const compileGltfClip = (clip: AnimationClip, context: ClipContext): GltfAnimati
       ...(clip.purpose && { ashfoxPurpose: clip.purpose }),
       ashfoxDurationSeconds: clip.durationSeconds,
       ashfoxFps: clip.fps,
-      ...(clip.cues && clip.cues.length > 0 ? { ashfoxCues: clip.cues } : {}),
+      ...(clip.cues && clip.cues.length > 0 ? { ashfoxCues: compileTimeline(clip) } : {}),
     },
   };
   const orderedChannels = Object.values(clip.channels).sort((left, right) =>

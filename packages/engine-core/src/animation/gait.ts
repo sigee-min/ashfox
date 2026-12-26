@@ -5,7 +5,7 @@ import {
   type GaitPreset,
 } from '../../../library/sdk/language/gait';
 import {
-  type CueEvent,
+  type ContactCue,
   type FootLockWindow,
   type GaitFoot,
   type GaitJointRole,
@@ -47,7 +47,7 @@ interface GaitContactSchedule {
   readonly phases: ReadonlyMap<string, number>;
   readonly windows: Readonly<Record<string, readonly FootLockWindow[]>>;
   readonly contacts: readonly GaitContact[];
-  readonly cues: readonly CueEvent[];
+  readonly cues: readonly ContactCue[];
   readonly cycleDisplacement: Vec3;
   readonly groundVelocity: Vec3;
   readonly speed: number;
@@ -61,7 +61,7 @@ interface GaitSynthesis {
   readonly tracks: readonly JointTrack[];
   readonly footContacts: Readonly<Record<string, readonly FootLockWindow[]>>;
   readonly trajectory: FootTrajectory;
-  readonly cues: readonly CueEvent[];
+  readonly cues: readonly ContactCue[];
   readonly cycleDisplacement: Vec3;
   readonly groundVelocity: Vec3;
   readonly speed: number;
@@ -408,11 +408,11 @@ export const resolveGaitContactSchedule = (
           })),
         )
         .sort((a, b) => a.time - b.time);
-  const cues: CueEvent[] = contacts.map(({ time, foot, anchor }) => ({
+  const cues: ContactCue[] = contacts.map(({ time, foot, anchor }) => ({
     time,
     foot,
     anchor,
-    semantic: 'contact',
+    semantic: 'footstep',
     kind: spec.footstepSound === undefined ? 'event' : 'sound',
     name: spec.footstepSound ?? 'contact',
   }));

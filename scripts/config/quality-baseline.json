@@ -119,7 +119,7 @@
       "cognitive": 34
     },
     "packages/engine-core/src/compiler/program/asset/hir/motion.ts::buildMotion": {
-      "cognitive": 29
+      "cognitive": 28
     },
     "packages/engine-core/src/compiler/program/asset/hir/motion.ts::buildMotionExpressions": {
       "cognitive": 26
@@ -380,8 +380,8 @@
       "cognitive": 28
     },
     "packages/library/sdk/three/core/actor.ts::createActorInstance": {
-      "lines": 470,
-      "cognitive": 180
+      "lines": 463,
+      "cognitive": 179
     },
     "packages/library/sdk/three/core/assets.ts::createTemplateCache": {
       "cognitive": 30

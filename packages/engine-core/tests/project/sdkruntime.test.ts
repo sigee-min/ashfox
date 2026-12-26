@@ -268,7 +268,7 @@ export async function run(manifest: Record<string, unknown>) {
     scene.add(new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshStandardMaterial()));
     const mkClip = (name: string, sound: string) => {
       const clip = new THREE.AnimationClip(name, 1, []);
-      clip.userData = { ashfoxActions:[name],ashfoxCues: [{ kind: 'sound', time: 0.02, name: sound }] };
+      clip.userData = { ashfoxActions:[name],ashfoxCues: [{ kind: 'sound', eventId:'audio', semantic:'sound_cue',edge:'point', phase: 0.02, name: sound }] };
       return clip;
     };
     return {
@@ -506,8 +506,8 @@ export async function run(manifest: Record<string, unknown>) {
     for (const action of ['die', 'dispose'] as const) {
       for (const order of ['before', 'after'] as const) {
         const actorTpl = makeTrackedTemplate('actor_mesh', [
-          makeClip('cast', [{ kind: 'vfx', time: 0.02, name: id }]),
-          makeClip('ctrl', [{ kind: 'vfx', time: 0.02, name: controlId }]),
+          makeClip('cast', [{ kind: 'vfx',eventId:'fx', semantic:'vfx_trigger',edge:'point', phase: 0.02, name: id }]),
+          makeClip('ctrl', [{ kind: 'vfx',eventId:'fx', semantic:'vfx_trigger',edge:'point', phase: 0.02, name: controlId }]),
           makeClip('death', []),
         ]);
         const targetTpl = makeTrackedTemplate('vfx_marker', []);
@@ -753,13 +753,13 @@ export async function run(manifest: Record<string, unknown>) {
   };
   const deathActorTpl = makeTrackedTemplate('actor_mesh', [
     makeClip('walk', [
-      { kind: 'sound', time: 0.02, name: 'sfx.hit' },
-      { kind: 'vfx', time: 0.02, name: 'vfx.aura' },
+      { kind: 'sound', eventId:'audio', semantic:'sound_cue',edge:'point', phase: 0.02, name: 'sfx.hit' },
+      { kind: 'vfx',eventId:'fx', semantic:'vfx_trigger',edge:'point', phase: 0.02, name: 'vfx.aura' },
     ]),
-    makeClip('pre_fetch', [{ kind: 'sound', time: 0.02, name: 'sfx.pre' }]),
+    makeClip('pre_fetch', [{ kind: 'sound', eventId:'audio', semantic:'sound_cue',edge:'point', phase: 0.02, name: 'sfx.pre' }]),
     makeClip('death', [
-      { kind: 'sound', time: 0.02, name: 'sfx.death' },
-      { kind: 'vfx', time: 0.02, name: 'vfx.burst' },
+      { kind: 'sound', eventId:'audio', semantic:'sound_cue',edge:'point', phase: 0.02, name: 'sfx.death' },
+      { kind: 'vfx',eventId:'fx', semantic:'vfx_trigger',edge:'point', phase: 0.02, name: 'vfx.burst' },
     ]),
   ]);
   const deathAuraTpl = makeTrackedTemplate('vfx_marker', []);

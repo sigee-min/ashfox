@@ -644,9 +644,38 @@ const evalCueProp = (s: LowerScope, expr: ProgramExpr): CueScalar | null => {
   return null;
 };
 
-const buildSingleCue = (m: MotionScope, cue: AssetCueDecl): CueEvent | null => {
+const buildCues = (m: MotionScope, cues: readonly AssetCueDecl[]) => {
+  const ids = new Set<string>();
+  return cues.flatMap((cue, index) => {
+    const id = cue.eventId ?? `cue:${index}`;
+    if (ids.has(id)) m.s.badProp(cue.span, `Duplicate cue ID "${id}".`);
+    ids.add(id);
+    return buildSingleCue(m, cue, id) ?? [];
+  });
+};
+
+const validateCueShape = (m: MotionScope, cue: AssetCueDecl) => {
+  const window =
+    cue.semantic === 'hit_window' || cue.semantic === 'cancel_window' || cue.semantic === 'i_frame';
+  if (!cue.name.trim() || (cue.semantic && cue.cueKind !== 'event'))
+    return m.s.badProp(
+      cue.span,
+      'Use a nonempty name and declare gameplay semantics on event cues.',
+    );
+  if ((cue.semantic || cue.cueKind !== 'event') && window !== Boolean(cue.endTime))
+    return m.s.badProp(cue.span, 'Gameplay windows require a range. Use one time for point cues.');
+  return true;
+};
+
+const buildSingleCue = (m: MotionScope, cue: AssetCueDecl, eventId: string): CueEvent | null => {
+  if (!validateCueShape(m, cue)) return null;
   const start = m.s.num(cue.time, 'second');
   const end = cue.endTime ? m.s.num(cue.endTime, 'second') : start;
+  if (start && end && cue.endTime && !(toFloat(start) < toFloat(end)))
+    return m.s.badProp(
+      cue.span,
+      'Cue windows require start < end. Split windows at the loop seam.',
+    );
   const valid =
     start &&
     end &&
@@ -683,8 +712,10 @@ const buildSingleCue = (m: MotionScope, cue: AssetCueDecl): CueEvent | null => {
   return valid
     ? {
         kind: cue.cueKind,
-        ...(cue.semantic && { semantic: cue.semantic }),
-        ...(cue.semantic === 'contact' && cue.anchor && { foot: cue.anchor }),
+        eventId,
+        semantic:
+          cue.semantic ??
+          ({ sound: 'sound_cue', vfx: 'vfx_trigger', event: 'event' } as const)[cue.cueKind],
         time: toFloat(start),
         ...(cue.endTime ? { endTime: toFloat(end) } : {}),
         name: cue.name,
@@ -1203,7 +1234,7 @@ export const buildMotion = (s: LowerScope, entry: AssemblyEntry): TypedMotion | 
     iks,
     secondaries,
     combat: buildCombatOps(m, decl.combatOps),
-    cues: decl.cues.flatMap((cue) => buildSingleCue(m, cue) ?? []),
+    cues: buildCues(m, decl.cues),
     ...(expressions.length > 0 ? { expressions } : {}),
     span: decl.span,
   };

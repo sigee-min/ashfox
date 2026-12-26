@@ -1067,11 +1067,11 @@ const gaitCfg = makeDirectoryConfig({
   root: 'assets/models',
   entries: [{ name: 'gm', path: 'gm.ashfox' }],
 });
-const compileGaitDsl = (preset: string, extra: string, loop = 'loop') => {
+const compileGaitDsl = (preset: string, extra: string, loop = 'loop', cues = '') => {
   const src = bipedSource(
     'BipedSkeleton',
     'gm',
-    `motion m : biped.BipedRig { purpose = action; duration = 1s; fps = 24; loop = ${loop}; layer l : ${preset} { ${extra} } } motions = [m = m];`,
+    `motion m : biped.BipedRig { purpose = action; duration = 1s; fps = 24; loop = ${loop}; ${cues} layer l : ${preset} { ${extra} } } motions = [m = m];`,
   );
   return {
     src,
@@ -1151,6 +1151,18 @@ assert.notEqual(animJson('stride = 2u;'), animJson('stride = 4u;'));
 const softStep = `ashfox 1 sound soft_step { profile = foley; duration = 0.2s; seed = 1;
   voice v : noise { color = white; gain { env = ad; attack = 0ms; peak = 0.5; curve = exp; } }
   seq s { step a { voice = v; at = 0ms; duration = 80ms; } } master { peak = -1.5db; } }`;
+for (const invalid of [
+  '0.4s..0.4s event "blade" as hit_window',
+  '0.5s..0.2s event "blade" as cancel_window',
+  '0.2s event "shot" at ghost as projectile_release',
+  '0.3s event "bolt" id shot',
+]) {
+  const cues = `cue 0s event "start" id shot; cue ${invalid};`;
+  const { src, res } = compileGaitDsl('biped_walk', '', 'loop', cues);
+  assert.ok(!res.ok);
+  const issue = res.diagnostics.find((d) => d.code === 'asset.invalid-property');
+  assert.equal(issue?.location?.span?.start.offset, src.indexOf('cue ' + invalid));
+}
 const bound = 'footstep_sound = soft_step;';
 for (const [binding, sounds, expected] of [
   ['', [], ['contact 0:left left_foot 0.02', 'contact 0:right pelvis 0.52']],
@@ -1171,7 +1183,7 @@ for (const [binding, sounds, expected] of [
   const cues = model && Object.values(model.model.animations)[0]!.cues;
   if (res.ok)
     assert.ok(
-      cues?.every((c) => c.semantic === 'contact' && c.kind === (binding ? 'sound' : 'event')),
+      cues?.every((c) => c.semantic === 'footstep' && c.kind === (binding ? 'sound' : 'event')),
     );
   assert.deepEqual(
     res.ok

@@ -1,0 +1,20 @@
+{
+  "cues": [
+    {"eventId":"start","kind":"event","name":"start","semantic":"event","phase":0,"edge":"point"},
+    {"eventId":"a","kind":"event","name":"blade","semantic":"hit_window","phase":0.25,"edge":"open"},
+    {"eventId":"a","kind":"event","name":"blade","semantic":"hit_window","phase":0.5,"edge":"close"},
+    {"eventId":"b","kind":"event","name":"dodge","semantic":"cancel_window","phase":0.5,"edge":"open"},
+    {"eventId":"p","kind":"event","name":"bolt","semantic":"reload_insert","phase":0.5,"edge":"point"},
+    {"eventId":"b","kind":"event","name":"dodge","semantic":"cancel_window","phase":1,"edge":"close"},
+    {"eventId":"end","kind":"event","name":"end","semantic":"event","phase":1,"edge":"point"}
+  ],
+  "steps": [
+    ["advance",0.25,"0:start:point 0:a:open"],
+    ["advance",0,""],
+    ["advance",2.25,"0:a:close 0:b:open 0:p:point 0:b:close 0:end:point 1:start:point 1:a:open 1:a:close 1:b:open 1:p:point 1:b:close 1:end:point 2:start:point 2:a:open 2:a:close 2:b:open 2:p:point"],
+    ["seek",0.25,"2:b:close:seek 0:a:open:seek"],
+    ["seek",0.5,"0:a:close:seek 0:b:open:seek"],
+    ["stop",0,"0:b:close:interrupt"],
+    ["stop",0,""]
+  ]
+}

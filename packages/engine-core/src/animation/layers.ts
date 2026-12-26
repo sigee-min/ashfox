@@ -2,7 +2,7 @@ import { TRANSFORM_CHANNELS } from '../model/motion';
 import { add3, mul3 } from '../math/vec3';
 import type {
   ClipSpec,
-  CueEvent,
+  ContactCue,
   FootLockWindow,
   IkLimbSpec,
   JointTrack,
@@ -197,7 +197,7 @@ const turnLook = (gait: LayerSpec['gait'], joint: RigJoint) => {
 export const prepareLayerEvaluator = (clip: ClipSpec) => {
   const jointsById = new Map(clip.rig.joints.map((j) => [j.id, j]));
   const posesById = new Map((clip.poses ?? []).map((p) => [p.id, p]));
-  const gaitCues: CueEvent[] = [];
+  const gaitCues: ContactCue[] = [];
   const loop = clip.loop === 'loop';
   const comLiftJointId = resolveRootPositionJointId(clip.rig.joints);
   const gaitRig = resolveOptionalGaitMetrics(clip);

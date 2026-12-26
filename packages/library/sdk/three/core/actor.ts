@@ -42,7 +42,7 @@ import type {
 import type { AshfoxServices } from './vfx';
 
 const ACTOR_LAYERS: readonly AshfoxActorLayer[] = ['base', 'upper', 'full'];
-const BOUNDARY_EPS = 1e-9;
+
 const MAX_LOOP_WRAPS = 1_000_000;
 
 export type AshfoxActorLayerErrorCode =
@@ -83,7 +83,9 @@ interface LayerSlot {
   loop: boolean;
   timeScale: number;
   purpose: AshfoxActorMotionPurpose | undefined;
-  firstTick: boolean;
+  ownsCues: boolean;
+  readonly open: Map<string, BoundCue>;
+  generation: number;
   weight: number;
   weightFrom: number;
   weightTo: number;
@@ -97,7 +99,6 @@ interface LayerSlot {
   outScale: number;
   outScaleFrom: number;
   stopWhenWeightZero: boolean;
-  readonly lastDedupAt: Map<number, number>;
 }
 
 interface SkeletonMasks {
@@ -120,6 +121,7 @@ interface LayerEngine {
   offhand: ReturnType<typeof createOffhandIk>;
   mixer: THREE.AnimationMixer;
   cueOwner: object;
+  generation: number;
   actorTime: number;
   pendingAnimDt: number;
   readonly equipped: Map<string, AshfoxActor>;
@@ -140,7 +142,9 @@ const createLayerSlot = (layer: AshfoxActorLayer): LayerSlot => ({
   loop: false,
   timeScale: 1,
   purpose: undefined,
-  firstTick: true,
+  ownsCues: false,
+  open: new Map(),
+  generation: 0,
   weight: 0,
   weightFrom: 0,
   weightTo: 0,
@@ -154,10 +158,10 @@ const createLayerSlot = (layer: AshfoxActorLayer): LayerSlot => ({
   outScale: 0,
   outScaleFrom: 0,
   stopWhenWeightZero: false,
-  lastDedupAt: new Map(),
 });
 
-const clearLayerSlot = (slot: LayerSlot): void => {
+const clearLayerSlot = (eng: LayerEngine, slot: LayerSlot): void => {
+  interrupt(eng, slot);
   slot.action?.stop();
   slot.action?.setEffectiveWeight(0);
   slot.outgoingAction?.stop();
@@ -174,7 +178,7 @@ const clearLayerSlot = (slot: LayerSlot): void => {
   slot.loop = false;
   slot.timeScale = 1;
   slot.purpose = undefined;
-  slot.firstTick = true;
+
   slot.weight = 0;
   slot.weightFrom = 0;
   slot.weightTo = 0;
@@ -188,7 +192,6 @@ const clearLayerSlot = (slot: LayerSlot): void => {
   slot.outScale = 0;
   slot.outScaleFrom = 0;
   slot.stopWhenWeightZero = false;
-  slot.lastDedupAt.clear();
 };
 
 const bumpMotionEpoch = (root: THREE.Object3D): void => {
@@ -299,22 +302,20 @@ const readClipPurpose = (
   override ??
   (clip.userData as { ashfoxPurpose?: AshfoxActorMotionPurpose } | undefined)?.ashfoxPurpose;
 
-const readSortedCues = (clip: THREE.AnimationClip, eng: LayerEngine): readonly BoundCue[] => {
+const bindCues = (clip: THREE.AnimationClip, eng: LayerEngine): readonly BoundCue[] => {
   const raw = (clip.userData as { ashfoxCues?: AshfoxCueRecord[] } | undefined)?.ashfoxCues;
   if (!raw) return [];
-  return raw
-    .map((cue) => {
-      const { anchor, name } = cue;
-      if (anchor === undefined) return cue;
-      const joint = eng.skeletonMasks.all.get(anchor);
-      const hook = eng.anchors[anchor];
-      if (Boolean(joint) === Boolean(hook))
-        throw new Error(
-          `Clip "${clip.name}" cue "${name}" has ${joint ? 'ambiguous' : 'missing'} target "${anchor}".`,
-        );
-      return { ...cue, target: joint ?? hook };
-    })
-    .sort((a, b) => a.time - b.time);
+  return raw.map((cue) => {
+    const { anchor, name } = cue;
+    if (anchor === undefined) return cue;
+    const joint = eng.skeletonMasks.all.get(anchor);
+    const hook = eng.anchors[anchor];
+    if (Boolean(joint) === Boolean(hook))
+      throw new Error(
+        `Clip "${clip.name}" cue "${name}" has ${joint ? 'ambiguous' : 'missing'} target "${anchor}".`,
+      );
+    return { ...cue, target: joint ?? hook };
+  });
 };
 
 const assertFiniteNonNegative = (
@@ -369,7 +370,7 @@ const setWeightTarget = (
   }
 };
 
-const advanceLayerFade = (slot: LayerSlot, dt: number): void => {
+const advanceLayerFade = (eng: LayerEngine, slot: LayerSlot, dt: number): void => {
   if (slot.weightDuration > 0 && slot.weightElapsed < slot.weightDuration) {
     slot.weightElapsed = Math.min(slot.weightDuration, slot.weightElapsed + dt);
     const t = slot.weightElapsed / slot.weightDuration;
@@ -379,7 +380,7 @@ const advanceLayerFade = (slot: LayerSlot, dt: number): void => {
       slot.weight = slot.weightTo;
       slot.outScale = slot.weightTo;
       slot.weightDuration = 0;
-      if (slot.stopWhenWeightZero && slot.weight === 0) clearLayerSlot(slot);
+      if (slot.stopWhenWeightZero && slot.weight === 0) clearLayerSlot(eng, slot);
     }
   }
   if (slot.fadeDuration > 0 && slot.fadeElapsed < slot.fadeDuration) {
@@ -447,9 +448,12 @@ const applyPose = (eng: LayerEngine): void => {
 const emitEngineCue = (
   eng: LayerEngine,
   cue: BoundCue,
-  layer: AshfoxActorLayer,
-  cycle: number,
+  slot?: LayerSlot,
+  cycle = 0,
+  reason?: AshfoxCueEvent['reason'],
 ): void => {
+  if (slot && cue.edge === 'open') slot.open.set(cue.eventId, cue);
+  if (slot && cue.edge === 'close') slot.open.delete(cue.eventId);
   if (cue.target && eng.pendingAnimDt > 0) {
     applyPose(eng);
     eng.offhand.apply(eng.root, eng.equipped);
@@ -457,11 +461,9 @@ const emitEngineCue = (
   const anchorObj = cue.target ?? eng.root;
   if (cue.kind === 'vfx') {
     void eng.services.spawnVfx(cue.name, anchorObj, eng.cueOwner);
-    if (!cue.semantic) return;
   }
   if (cue.kind === 'sound') {
     void eng.services.playSound(cue.name, anchorObj, eng.cueOwner);
-    if (!cue.semantic) return;
   }
   anchorObj.updateWorldMatrix(true, false);
   anchorObj.getWorldPosition(eng.vPos);
@@ -471,9 +473,13 @@ const emitEngineCue = (
     semantic: cue.semantic,
     foot: cue.foot,
     kind: cue.kind,
-    time: cue.time,
-    layer,
-    cycle,
+    time: slot ? cue.phase * slot.duration : eng.actorTime,
+    layer: slot?.layer ?? 'full',
+    eventId: cue.eventId,
+    instance: eng.root.uuid,
+    generation: slot?.generation ?? eng.generation,
+    cue: slot?.sourceClip ? { clip: slot.sourceClip.name, cycle, edge: cue.edge } : undefined,
+    reason,
     anchor: cue.anchor,
     worldPosition: [eng.vPos.x, eng.vPos.y, eng.vPos.z],
     worldDirection: [eng.vDir.x, eng.vDir.y, eng.vDir.z],
@@ -485,19 +491,35 @@ const emitEngineCue = (
   if (any) for (const cb of any) cb(ev);
 };
 
-const emitCueIfNotDedup = (
+const activeAt = (slot: LayerSlot, phase: number) => {
+  const active = new Map<string, BoundCue>();
+  for (const cue of slot.cues) {
+    if (cue.phase > phase) break;
+    if (cue.edge === 'open') active.set(cue.eventId, cue);
+    if (cue.edge === 'close') active.delete(cue.eventId);
+  }
+  return active;
+};
+
+const reconcile = (
   eng: LayerEngine,
   slot: LayerSlot,
-  cue: BoundCue,
   cycle: number,
-): void => {
-  const key = cue.dedup;
-  if (key !== undefined) {
-    const edge = cue.time === slot.duration ? cycle + 1 : cycle;
-    if (slot.lastDedupAt.get(key) === edge) return;
-    slot.lastDedupAt.set(key, edge);
-  }
-  emitEngineCue(eng, cue, slot.layer, cycle);
+  phase: number,
+  reason: 'seek' | 'interrupt',
+) => {
+  const after = reason === 'seek' ? activeAt(slot, phase) : undefined;
+  slot.ownsCues = reason === 'seek';
+  for (const [id, cue] of slot.open)
+    if (cycle !== slot.cycle || !after?.has(id))
+      emitEngineCue(eng, { ...cue, edge: 'close', phase }, slot, slot.cycle, reason);
+  if (!after) return;
+  for (const [id, cue] of after)
+    if (!slot.open.has(id)) emitEngineCue(eng, { ...cue, phase }, slot, cycle, reason);
+};
+
+const interrupt = (eng: LayerEngine, slot: LayerSlot) => {
+  if (slot.ownsCues) reconcile(eng, slot, slot.cycle, slot.time / slot.duration, 'interrupt');
 };
 
 const computeLoopAdvance = (
@@ -534,47 +556,6 @@ const canAdvanceSlot = (slot: LayerSlot, dt: number): boolean => {
   return !(slot.loop && dur > 0) || computeLoopAdvance(slot.time, delta, dur, slot.cycle) !== null;
 };
 
-const emitLoopCycleCues = (
-  eng: LayerEngine,
-  slot: LayerSlot,
-  k: number,
-  wraps: number,
-  dur: number,
-  prev: number,
-  nextLocal: number,
-): void => {
-  const cycle = slot.cycle + k;
-  const skipPrev = slot.firstTick ? (t: number) => t < prev : (t: number) => t <= prev;
-  for (let i = 0; i < slot.cues.length; i += 1) {
-    const cue = slot.cues[i]!;
-    if (cue.time < -BOUNDARY_EPS || cue.time > dur + BOUNDARY_EPS) continue;
-    const t = Math.min(dur, Math.max(0, cue.time));
-    if (k === 0 && skipPrev(t)) continue;
-    if (k === wraps && t > nextLocal) continue;
-    emitCueIfNotDedup(eng, slot, cue, cycle);
-  }
-};
-
-const fireLoopCues = (
-  eng: LayerEngine,
-  slot: LayerSlot,
-  dt: number,
-  allowEmit: boolean,
-  dur: number,
-): void => {
-  const prev = slot.time;
-  const adv = computeLoopAdvance(prev, dt * slot.timeScale, dur, slot.cycle);
-  if (!adv) return;
-  const { wraps, nextLocal } = adv;
-  if (allowEmit && slot.cues.length > 0) {
-    for (let k = 0; k <= wraps; k += 1) {
-      emitLoopCycleCues(eng, slot, k, wraps, dur, prev, nextLocal);
-    }
-  }
-  slot.time = nextLocal;
-  slot.cycle += wraps;
-};
-
 const canUpdateActor = (
   eng: LayerEngine,
   lifecycle: AshfoxActorLifecycleState,
@@ -592,35 +573,77 @@ const canUpdateActor = (
   );
 };
 
-const fireOneShotCues = (
-  eng: LayerEngine,
-  slot: LayerSlot,
-  dt: number,
-  allowEmit: boolean,
-  dur: number,
-): void => {
-  const prev = slot.time;
-  const rawNext = prev + dt * slot.timeScale;
-  const clamped = dur > 0 ? Math.min(rawNext, dur) : rawNext;
-  if (allowEmit && slot.cues.length > 0) {
-    for (let i = 0; i < slot.cues.length; i += 1) {
-      const cue = slot.cues[i]!;
-      if (cue.time < -BOUNDARY_EPS || (dur > 0 && cue.time > dur + BOUNDARY_EPS)) continue;
-      const t = dur > 0 ? Math.min(dur, Math.max(0, cue.time)) : cue.time;
-      if ((slot.firstTick ? t >= prev : t > prev) && t <= clamped) {
-        emitCueIfNotDedup(eng, slot, cue, slot.cycle);
-      }
-    }
-  }
-  slot.time = clamped;
-};
-
 const fireSlotCues = (eng: LayerEngine, slot: LayerSlot, dt: number, allowEmit: boolean): void => {
   if (!slot.sourceClip) return;
-  const dur = Math.max(slot.duration, 0);
-  if (slot.loop && dur > 0) fireLoopCues(eng, slot, dt, allowEmit, dur);
-  else fireOneShotCues(eng, slot, dt, allowEmit, dur);
-  slot.firstTick = false;
+  const { duration, cycle, time, generation } = slot;
+  const delta = dt * slot.timeScale;
+  const next =
+    slot.loop && duration > 0
+      ? computeLoopAdvance(time, delta, duration, cycle)
+      : { wraps: 0, nextLocal: Math.min(time + delta, duration) };
+  if (!next) return;
+  const last = cycle + next.wraps;
+  if (!allowEmit) interrupt(eng, slot);
+  else if (!slot.ownsCues) reconcile(eng, slot, cycle, time / duration, 'seek');
+  if (allowEmit && slot.cues.length) {
+    emitRange(eng, slot, cycle, last, time / duration, next.nextLocal / duration);
+    if (!slot.sourceClip || slot.generation !== generation) return;
+  }
+  slot.time = next.nextLocal;
+  slot.cycle = last;
+};
+
+const emitRange = (
+  eng: LayerEngine,
+  slot: LayerSlot,
+  cycle: number,
+  last: number,
+  from: number,
+  to: number,
+) => {
+  const { generation } = slot;
+  for (let k = cycle; k <= last; k++) {
+    for (const cue of slot.cues) {
+      if (k === cycle && cue.phase <= from) continue;
+      if (k === last && cue.phase > to) break;
+      slot.time = cue.phase * slot.duration;
+      slot.cycle = k;
+      emitEngineCue(eng, cue, slot, k);
+      if (!slot.ownsCues || slot.generation !== generation) return;
+    }
+  }
+};
+
+const ownsLayer = (eng: LayerEngine, slot: LayerSlot) => {
+  const full = eng.layers.full;
+  return (slot === full) === (full.action !== null && full.weight > 0);
+};
+
+const seekLayer = (eng: LayerEngine, slot: LayerSlot, seconds: number) => {
+  assertFiniteNonNegative(seconds, 'layer.invalid-duration', 'seek', slot.layer);
+  if (!slot.action || slot.duration <= 0) return;
+  const cycle = slot.loop ? Math.floor(seconds / slot.duration) : 0;
+  if (!Number.isSafeInteger(cycle)) throw new RangeError('Seek cycle overflow');
+  const time = slot.loop ? seconds - cycle * slot.duration : Math.min(seconds, slot.duration);
+  if (eng.pendingAnimDt > 0) applyPose(eng);
+  slot.action.time = time;
+  slot.action.paused = false;
+  eng.mixer.update(0);
+  if (ownsLayer(eng, slot)) reconcile(eng, slot, cycle, time / slot.duration, 'seek');
+  else interrupt(eng, slot);
+  slot.time = time;
+  slot.cycle = cycle;
+};
+
+const transitionLayer = (name: string, transitionDuration: number) => {
+  const layer = assertLayerName(name);
+  assertFiniteNonNegative(
+    transitionDuration,
+    'layer.invalid-duration',
+    'transitionDuration',
+    layer,
+  );
+  return layer;
 };
 
 const validatePlayInputs = (
@@ -633,16 +656,10 @@ const validatePlayInputs = (
   readonly timeScale: number;
   readonly weight: number;
 } => {
-  const layer = assertLayerName(opts?.layer ?? 'full');
   const transitionDuration = opts?.transitionDuration ?? 0;
+  const layer = transitionLayer(opts?.layer ?? 'full', transitionDuration);
   const timeScale = opts?.timeScale ?? 1;
   const weight = opts?.weight ?? 1;
-  assertFiniteNonNegative(
-    transitionDuration,
-    'layer.invalid-duration',
-    'transitionDuration',
-    layer,
-  );
   if (!Number.isFinite(timeScale) || timeScale <= 0) {
     throw new AshfoxActorLayerError(
       'layer.invalid-time-scale',
@@ -718,11 +735,17 @@ const startEngineClip = (
     eng.skeletonMasks,
   );
   const slot = eng.layers[layer];
-  const cues = readSortedCues(clip, eng);
+  const cues = bindCues(clip, eng);
   const loop = opts?.loop ?? isAshfoxLoopClip(clip);
   const purpose = readClipPurpose(clip, opts?.purpose);
   // glTF samples are float32. Keep seam cues and the mixer on the authored clock.
   const duration = Number(clip.userData.ashfoxDurationSeconds ?? clip.duration);
+  if (cues.length && (!Number.isFinite(duration) || duration <= 0))
+    throw new AshfoxActorLayerError(
+      'layer.invalid-duration',
+      'Cue timelines require positive duration.',
+      layer,
+    );
   const phaseMatch =
     layer === 'base' &&
     opts?.phaseMatch !== false &&
@@ -736,6 +759,7 @@ const startEngineClip = (
     isStride(purpose);
   const nextTime = phaseMatch ? (slot.time / slot.duration) * duration : 0;
   if (eng.pendingAnimDt > 0) applyPose(eng);
+  interrupt(eng, slot);
   prepareSlotTransition(slot, transitionDuration);
   const action = eng.mixer.clipAction(getCachedClip(eng, clip, layer, slot.slotIndex, duration));
   applyAshfoxLoop(action, loop);
@@ -753,8 +777,8 @@ const startEngineClip = (
   slot.loop = loop;
   slot.timeScale = timeScale;
   slot.purpose = purpose;
-  slot.firstTick = !phaseMatch;
-  slot.lastDedupAt.clear();
+  slot.generation = ++eng.generation;
+
   slot.weight = weight;
   slot.weightFrom = weight;
   slot.weightTo = weight;
@@ -764,6 +788,17 @@ const startEngineClip = (
   slot.weightDuration = 0;
   slot.stopWhenWeightZero = false;
   syncAllLayerWeights(eng);
+  if (ownsLayer(eng, slot)) {
+    if (layer === 'full') {
+      interrupt(eng, eng.layers.base);
+      interrupt(eng, eng.layers.upper);
+    }
+    if (phaseMatch) reconcile(eng, slot, 0, nextTime / duration, 'seek');
+    else {
+      slot.ownsCues = true;
+      emitRange(eng, slot, 0, 0, -1, 0);
+    }
+  }
   bumpMotionEpoch(eng.root);
   return action;
 };
@@ -875,6 +910,7 @@ export function createActorInstance(
     ...bindActorSkeleton(root, hooks),
     mixer: new THREE.AnimationMixer(root),
     cueOwner: {},
+    generation: 0,
     actorTime: 0,
     pendingAnimDt: 0,
     equipped: new Map(),
@@ -956,6 +992,7 @@ export function createActorInstance(
     target: AshfoxManifestAsset,
     bindings: ReturnType<typeof bindActorSkeleton>,
   ): void => {
+    for (const name of ACTOR_LAYERS) clearLayerSlot(eng, eng.layers[name]);
     const saved = [...equipped.entries()];
     for (const [, ch] of saved) ch.root.removeFromParent();
     for (const ch of [...root.children]) {
@@ -969,7 +1006,6 @@ export function createActorInstance(
     hostRig = readAshfoxRigMeta(next.root, target.rig ?? hostRig);
     eng.mixer.stopAllAction();
     eng.clipCache.clear();
-    for (const name of ACTOR_LAYERS) clearLayerSlot(eng.layers[name]);
     actions = animationActions(activeTemplate.animations);
     furniture = structurePlayback(root, activeTemplate.animations);
     eng.mixer = new THREE.AnimationMixer(root);
@@ -1062,12 +1098,15 @@ export function createActorInstance(
         if (targetMeta?.breakSound)
           void services.playSound(targetMeta.breakSound, root, eng.cueOwner);
       }
-      emitEngineCue(
-        eng,
-        { kind: 'event', time: eng.actorTime, name: 'damage_state', payload: { state: nextState } },
-        'full',
-        0,
-      );
+      emitEngineCue(eng, {
+        kind: 'event',
+        eventId: 'damage_state',
+        semantic: 'event',
+        phase: 0,
+        edge: 'point',
+        name: 'damage_state',
+        payload: { state: nextState },
+      });
     },
     async equip(socket, assetId) {
       assertNotDisposed(socket);
@@ -1180,32 +1219,21 @@ export function createActorInstance(
       return action;
     },
     setLayerWeight(layer, weight, transitionDuration = 0) {
-      const validLayer = assertLayerName(layer);
-      assertFiniteNonNegative(
-        transitionDuration,
-        'layer.invalid-duration',
-        'transitionDuration',
-        validLayer,
-      );
+      const validLayer = transitionLayer(layer, transitionDuration);
       assertValidWeight(weight, validLayer);
       setWeightTarget(eng.layers[validLayer], weight, transitionDuration, false);
       syncAllLayerWeights(eng);
     },
     stopLayer(layer, transitionDuration = 0) {
-      const validLayer = assertLayerName(layer);
-      assertFiniteNonNegative(
-        transitionDuration,
-        'layer.invalid-duration',
-        'transitionDuration',
-        validLayer,
-      );
+      const validLayer = transitionLayer(layer, transitionDuration);
       const slot = eng.layers[validLayer];
-      if (transitionDuration === 0) clearLayerSlot(slot);
+      if (transitionDuration === 0) clearLayerSlot(eng, slot);
       else setWeightTarget(slot, 0, transitionDuration, true);
       syncAllLayerWeights(eng);
       holdLodForLayers();
       bumpMotionEpoch(root);
     },
+    seekLayer: (layer, seconds) => seekLayer(eng, eng.layers[assertLayerName(layer)], seconds),
     getLayerState: (layer) => readEngineLayerState(eng, assertLayerName(layer)),
     die(clipName, opts) {
       if (lifecycle !== 'alive') return null;
@@ -1218,10 +1246,10 @@ export function createActorInstance(
       despawnDone = false;
       services.retireOwner(eng.cueOwner);
       eng.cueOwner = {};
-      clearLayerSlot(eng.layers.base);
-      clearLayerSlot(eng.layers.upper);
+      clearLayerSlot(eng, eng.layers.base);
+      clearLayerSlot(eng, eng.layers.upper);
       if (!clip) {
-        clearLayerSlot(eng.layers.full);
+        clearLayerSlot(eng, eng.layers.full);
         enterDead();
         return null;
       }
@@ -1236,7 +1264,7 @@ export function createActorInstance(
     stop() {
       furniture?.(null);
       furniture = undefined;
-      for (const name of ACTOR_LAYERS) clearLayerSlot(eng.layers[name]);
+      for (const name of ACTOR_LAYERS) clearLayerSlot(eng, eng.layers[name]);
       eng.pendingAnimDt = 0;
       animFrame = 0;
       if (lifecycle === 'alive') holdPosedLod(lod, false);
@@ -1268,14 +1296,14 @@ export function createActorInstance(
       const eye = cameraOrPos ? resolveWorldPos(cameraOrPos, CAM_SCRATCH) : undefined;
       furniture?.(eng.actorTime, eye);
       for (let i = 0; i < ACTOR_LAYERS.length; i += 1)
-        advanceLayerFade(eng.layers[ACTOR_LAYERS[i]!], dt);
+        advanceLayerFade(eng, eng.layers[ACTOR_LAYERS[i]!], dt);
       syncAllLayerWeights(eng);
       const interval = animLodInterval(root, eye);
       eng.pendingAnimDt += dt;
       if (interval > 0 && animFrame % interval === 0) applyPose(eng);
       eng.offhand.apply(root, equipped);
       animFrame += 1;
-      const fullOwnsCues = eng.layers.full.action !== null && eng.layers.full.weight > 0;
+      const fullOwnsCues = ownsLayer(eng, eng.layers.full);
       fireSlotCues(eng, eng.layers.full, dt, fullOwnsCues);
       fireSlotCues(eng, eng.layers.base, dt, !fullOwnsCues);
       fireSlotCues(eng, eng.layers.upper, dt, !fullOwnsCues);
@@ -1307,7 +1335,7 @@ export function createActorInstance(
       damageGen.invalidateAll();
       for (const ch of equipped.values()) ch.dispose();
       equipped.clear();
-      for (const name of ACTOR_LAYERS) clearLayerSlot(eng.layers[name]);
+      for (const name of ACTOR_LAYERS) clearLayerSlot(eng, eng.layers[name]);
       eng.clipCache.clear();
       eng.mixer.stopAllAction();
       services.retireOwner(eng.cueOwner);

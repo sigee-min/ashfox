@@ -1,6 +1,6 @@
-import type { MotionPurpose, CueSemantic } from '../../../library/sdk/language/motion';
+import type { MotionPurpose, CueBoundary } from '../../../library/sdk/language/motion';
 export type { MotionPurpose } from '../../../library/sdk/language/motion';
-import { compareText } from '@ashfox/internal-contracts';
+
 import type { ChannelId, ClipId, EntityId, KeyframeId } from './identity';
 
 export const TRANSFORM_CHANNELS = ['position', 'rotation', 'scale'] as const;
@@ -32,63 +32,25 @@ export interface TransformKeyframe {
   easing?: KeyframeEasing;
 }
 
-export interface MotionCue {
-  semantic?: CueSemantic;
-  foot?: string;
-  dedup?: number;
-  kind: 'sound' | 'vfx' | 'event';
+export interface MotionCue extends Omit<CueBoundary, 'phase' | 'edge'> {
   time: number;
   endTime?: number;
-  name: string;
-  anchor?: string;
-  payload?: Readonly<Record<string, string | number | boolean>>;
 }
 
-const cueIdentity = (cue: MotionCue): string =>
-  JSON.stringify([
-    cue.time,
-    cue.semantic,
-    cue.foot,
-    cue.kind,
-    cue.name,
-    cue.anchor,
-    cue.endTime,
-    cue.payload && Object.entries(cue.payload).sort(([a], [b]) => compareText(a, b)),
-  ]);
-
-/**
- * Preserve every authored record at its exact time, including equal records.
- * Only generated cues deduplicate against other generated cues. Stable time
- * ordering retains declaration order for ties, with authored cues before generated ones.
- */
+/** Gait layers can share a scheduled touchdown. Authored occurrences stay distinct. */
 export const normalizeMotionCues = (
-  duration: number,
   authored: readonly MotionCue[],
-  generated: readonly MotionCue[] = [],
+  generated: readonly Omit<MotionCue, 'eventId'>[] = [],
 ): readonly MotionCue[] => {
-  const cues = authored.map((cue) => ({ ...cue }));
-  const seenGenerated = new Set<string>();
+  const seen = new Set<string>();
+  const cues = [...authored];
   for (const cue of generated) {
-    const key = cueIdentity(cue);
-    if (seenGenerated.has(key)) continue;
-    seenGenerated.add(key);
-    cues.push({ ...cue });
+    const key = JSON.stringify([cue.foot, cue.anchor, cue.name, cue.kind, cue.time]);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    cues.push({ ...cue, eventId: `contact:${cue.foot}:${seen.size}` });
   }
-  // Equal semantic edges share one clip-local key. The end and start meet at a loop seam.
-  const groups = new Map<string, number>();
-  for (const cue of cues) {
-    if (!cue.semantic) continue;
-    const key = JSON.stringify([
-      cue.semantic,
-      cue.kind,
-      cue.foot ?? cue.anchor,
-      cue.time === duration ? 0 : cue.time,
-    ]);
-    const group = groups.get(key) ?? groups.size;
-    groups.set(key, group);
-    cue.dedup = group;
-  }
-  return cues.sort((a, b) => a.time - b.time);
+  return cues;
 };
 
 export interface TransformChannel {
