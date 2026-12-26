@@ -1,3 +1,5 @@
+import { isTravelCurve, type TravelCurve } from '../../language/motion';
+import { localDelta } from './travel';
 import * as THREE from 'three';
 import { alignWeaponGripToMount, createOffhandIk } from './armIk';
 import {
@@ -69,6 +71,9 @@ export class AshfoxActorLayerError extends Error {
 type BoundCue = AshfoxCueRecord & { readonly target?: THREE.Object3D };
 
 interface LayerSlot {
+  travel?: AshfoxPlayOptions['travel'];
+  curve?: TravelCurve;
+  rate: number;
   readonly layer: AshfoxActorLayer;
   clipName: string | null;
   sourceClip: THREE.AnimationClip | null;
@@ -141,6 +146,7 @@ const createLayerSlot = (layer: AshfoxActorLayer): LayerSlot => ({
   cycle: 0,
   loop: false,
   timeScale: 1,
+  rate: 1,
   purpose: undefined,
   ownsCues: false,
   open: new Map(),
@@ -168,6 +174,8 @@ const clearLayerSlot = (eng: LayerEngine, slot: LayerSlot): void => {
   slot.outgoingAction?.setEffectiveWeight(0);
   slot.clipName = null;
   slot.sourceClip = null;
+  slot.travel = undefined;
+  slot.curve = undefined;
   slot.action = null;
   slot.outgoingName = null;
   slot.outgoingAction = null;
@@ -573,10 +581,43 @@ const canUpdateActor = (
   );
 };
 
+function syncTravelClock(eng: LayerEngine, slot: LayerSlot, dt: number) {
+  if (
+    slot.travel?.mode !== 'host' ||
+    !slot.travel.distanceMeters ||
+    !slot.curve?.speed ||
+    !slot.action
+  )
+    return;
+  let rate = slot.timeScale;
+  if (ownsLayer(eng, slot) && slot.weight > 0) {
+    const distance = slot.travel.distanceMeters();
+    rate = distance / (slot.curve.speed * dt);
+    if (
+      !Number.isFinite(rate) ||
+      rate < 0 ||
+      !computeLoopAdvance(slot.time, dt * rate, slot.duration, slot.cycle)
+    )
+      throw new RangeError('Invalid host distance');
+  }
+  if (rate !== slot.rate) {
+    if (eng.pendingAnimDt > 0) applyPose(eng);
+    slot.action.setEffectiveTimeScale(rate);
+    slot.rate = rate;
+  }
+}
+
+function advanceLayers(eng: LayerEngine, dt: number) {
+  for (const layer of ACTOR_LAYERS) advanceLayerFade(eng, eng.layers[layer], dt);
+  syncAllLayerWeights(eng);
+  syncTravelClock(eng, eng.layers.full, dt);
+  syncTravelClock(eng, eng.layers.base, dt);
+}
+
 const fireSlotCues = (eng: LayerEngine, slot: LayerSlot, dt: number, allowEmit: boolean): void => {
   if (!slot.sourceClip) return;
   const { duration, cycle, time, generation } = slot;
-  const delta = dt * slot.timeScale;
+  const delta = dt * slot.rate;
   const next =
     slot.loop && duration > 0
       ? computeLoopAdvance(time, delta, duration, cycle)
@@ -591,6 +632,17 @@ const fireSlotCues = (eng: LayerEngine, slot: LayerSlot, dt: number, allowEmit: 
   }
   slot.time = next.nextLocal;
   slot.cycle = last;
+  if (
+    allowEmit &&
+    slot.weight > 0 &&
+    slot.travel?.mode === 'extract' &&
+    slot.curve &&
+    slot.generation === generation &&
+    ownsLayer(eng, slot) &&
+    (next.wraps || time !== slot.time)
+  ) {
+    slot.travel.consume(localDelta(slot.curve, time / duration, next.wraps, slot.time / duration));
+  }
 };
 
 const emitRange = (
@@ -746,8 +798,15 @@ const startEngineClip = (
       'Cue timelines require positive duration.',
       layer,
     );
+  const curve: unknown = clip.userData.ashfoxTravel;
+  if (curve !== undefined && !isTravelCurve(curve, duration))
+    throw new RangeError('Invalid travel curve');
+  if (opts?.travel && (layer === 'upper' || !curve))
+    throw new RangeError(
+      'Travel requires a locomotion owner with resolved contacts or authored displacement',
+    );
   const phaseMatch =
-    layer === 'base' &&
+    layer !== 'upper' &&
     opts?.phaseMatch !== false &&
     slot.action !== null &&
     slot.loop &&
@@ -775,7 +834,9 @@ const startEngineClip = (
   slot.duration = Math.max(duration, 0);
   slot.cycle = 0;
   slot.loop = loop;
-  slot.timeScale = timeScale;
+  slot.timeScale = slot.rate = timeScale;
+  slot.curve = curve;
+  slot.travel = opts?.travel;
   slot.purpose = purpose;
   slot.generation = ++eng.generation;
 
@@ -815,6 +876,7 @@ const readEngineLayerState = (eng: LayerEngine, layer: AshfoxActorLayer): Ashfox
     cycle: slot.cycle,
     loop: slot.loop,
     timeScale: slot.timeScale,
+    ...(slot.curve && { travel: slot.curve }),
     weight: slot.weight,
     effectiveWeight: slotIncoming(slot) * scale,
     fadeElapsed: slot.fadeElapsed,
@@ -1295,9 +1357,7 @@ export function createActorInstance(
       eng.actorTime += dt;
       const eye = cameraOrPos ? resolveWorldPos(cameraOrPos, CAM_SCRATCH) : undefined;
       furniture?.(eng.actorTime, eye);
-      for (let i = 0; i < ACTOR_LAYERS.length; i += 1)
-        advanceLayerFade(eng, eng.layers[ACTOR_LAYERS[i]!], dt);
-      syncAllLayerWeights(eng);
+      advanceLayers(eng, dt);
       const interval = animLodInterval(root, eye);
       eng.pendingAnimDt += dt;
       if (interval > 0 && animFrame % interval === 0) applyPose(eng);

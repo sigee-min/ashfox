@@ -18,6 +18,8 @@ use ashfox_bevy_animation::AshfoxAnimationActor as A;
 
 #[derive(serde::Deserialize)]
 struct Trace {
+    travel: TravelCurve,
+    deltas: Vec<(f64, u64, f64, f64, f64, f64, f64)>,
     cues: Vec<CueRecord>,
     steps: Vec<(String, f32, String)>,
 }
@@ -110,6 +112,11 @@ fn parity_layers_cues_rejection_sockets_and_1000_handles() {
     // Shared rows (mirrored in packages/engine-core/tests/project/actorLayers.test.ts).
     let rows = "walk|1|1|stride|pelvis,left_leg|footstep_l@0.4,footstep_r@0.9;run|0.8|1|symmetric_stride|pelvis,left_leg|footstep_l@0.32,footstep_r@0.72;slash|0.7|0|action|chest,right_arm,weapon|hitstop@0.42,melee_slash@0.42;finish|0.6|0|collapse|pelvis,chest|collapse_end@0.5;bad_upper|0.5|0|action|left_leg|;timeline|1|1|stride|pelvis|;rep|0.7|0|action|chest|impact@0.42,impact@0.42;full_a|1|1|action|pelvis,chest|;full_b|1|1|action|pelvis,chest|";
     let fixture: Trace = serde_json::from_str(include_str!("../../../spec/timeline.json")).unwrap();
+    for (from, wraps, to, x, y, z, yaw) in fixture.deltas {
+        let step = fixture.travel.delta(from, wraps, to).unwrap();
+        assert!(step.translation.distance(bevy::math::DVec3::new(x, y, z)) < 1e-12);
+        assert!((step.radians - yaw).abs() < 1e-12);
+    }
     let mut sp: Vec<_> = rows
         .split(';')
         .map(|r| clip(&mut app.world_mut().resource_mut(), r))

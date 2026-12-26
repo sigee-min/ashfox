@@ -251,6 +251,11 @@ export const buildTransitionSchedule = (
     trailingStepChannels: new Set<string>(),
   };
   const uniformTimes = collectUniformTimes(state);
+  if (clip.source && clip.source.kind !== 'flight')
+    for (const load of clip.source.loads) {
+      addScheduleTime(state, load.start * clip.duration);
+      addScheduleTime(state, load.end * clip.duration);
+    }
   collectLayerTransitions(clip, evaluator, state);
   collectCombatSchedule(clip, state);
   propagateIkTransitions(clip, rigIndex, state);

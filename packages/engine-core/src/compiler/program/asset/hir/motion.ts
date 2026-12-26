@@ -1,3 +1,4 @@
+import { readMotionSource } from './travel';
 import { choices, compareText } from '@ashfox/internal-contracts';
 import {
   CURVE_KINDS,
@@ -1226,6 +1227,7 @@ export const buildMotion = (s: LowerScope, entry: AssemblyEntry): TypedMotion | 
     loop: header.loop,
     ...(header.purpose && { purpose: header.purpose }),
     restRelative: header.restRelative,
+    source: readMotionSource(s, rig, propMap(decl.properties).get('travel')),
     tracks: collectMotionTracks(m, decl.tracks),
     layers,
     waves: buildWaves(s, rig, decl.waves),

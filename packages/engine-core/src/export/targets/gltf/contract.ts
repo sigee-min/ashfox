@@ -288,6 +288,7 @@ export interface GltfAnimation {
     ashfoxPurpose?: AnimationClip['purpose'];
     ashfoxLoop: 'once' | 'loop' | 'hold_on_last_frame';
     ashfoxDurationSeconds: number;
+    ashfoxTravel?: import('../../../../../library/sdk/language/motion').TravelCurve;
     ashfoxFps: number;
     ashfoxCues?: readonly import('../../../../../library/sdk/language/motion').CueBoundary[];
   };

@@ -662,6 +662,7 @@ export type TypedMotionExpression = Readonly<{
   span: SourceSpan;
 }>;
 export type TypedMotion = Readonly<{
+  source?: import('../../../animation/contract').MotionSource;
   symbol: AssetSymbolId;
   rig: AssetSymbolId;
   duration: TypedNum<'second'>;

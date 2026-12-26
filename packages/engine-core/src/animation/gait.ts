@@ -26,7 +26,7 @@ export type FootTrajectory = (
   rest: Vec3,
 ) => { readonly offset: Vec3; readonly yaw?: number };
 
-export interface GaitRigMetrics {
+interface GaitRigMetrics {
   readonly legLength: number;
   readonly hipHalfWidth: number;
   readonly maxReach: number;
@@ -48,9 +48,7 @@ interface GaitContactSchedule {
   readonly windows: Readonly<Record<string, readonly FootLockWindow[]>>;
   readonly contacts: readonly GaitContact[];
   readonly cues: readonly ContactCue[];
-  readonly cycleDisplacement: Vec3;
   readonly groundVelocity: Vec3;
-  readonly speed: number;
   readonly stride: number;
   readonly legScale: number;
   readonly duty: number;
@@ -58,15 +56,12 @@ interface GaitContactSchedule {
 }
 
 interface GaitSynthesis {
+  readonly roll?: { joint: string; start: number; end: number };
   readonly tracks: readonly JointTrack[];
   readonly footContacts: Readonly<Record<string, readonly FootLockWindow[]>>;
   readonly trajectory: FootTrajectory;
   readonly cues: readonly ContactCue[];
-  readonly cycleDisplacement: Vec3;
   readonly groundVelocity: Vec3;
-  readonly speed: number;
-  readonly stride: number;
-  readonly legScale: number;
 }
 
 const DEFAULT_RIG_METRICS: GaitRigMetrics = {
@@ -244,10 +239,7 @@ const computeStrideAndVelocity = (
 ): {
   readonly legScale: number;
   readonly stride: number;
-  readonly speed: number;
-  readonly cycleDisplacement: Vec3;
   readonly groundVelocity: Vec3;
-  readonly crouchDrop: number;
 } => {
   const biped = isBipedTrajectory(spec.kind);
   const legScale = biped || spec.kind === 'indexed' ? rig.legLength / GAIT_REFERENCE_LEG_LENGTH : 1;
@@ -266,10 +258,7 @@ const computeStrideAndVelocity = (
     return {
       legScale,
       stride: biped && mode === 'none' ? rawStride : 0,
-      speed: 0,
-      cycleDisplacement: [0, 0, 0],
       groundVelocity: [0, 0, 0],
-      crouchDrop,
     };
   }
   const safeReach = rig.maxReach * SAFE_REACH_RATIO;
@@ -285,16 +274,10 @@ const computeStrideAndVelocity = (
   const stride =
     spec.kind === 'indexed' ? rawStride : Math.max(0, Math.min(rawStride, capHalf * 2));
   const speed = duration > EPS ? stride / (duty * duration) : 0;
-  const cycleDist = speed * duration;
-  const dx = dir[0] * cycleDist;
-  const dz = dir[1] * cycleDist;
   return {
     legScale,
     stride,
-    speed,
-    cycleDisplacement: [dx, 0, dz],
-    groundVelocity: [dx / duration, 0, dz / duration],
-    crouchDrop,
+    groundVelocity: [dir[0] * speed, 0, dir[1] * speed],
   };
 };
 
@@ -423,9 +406,7 @@ export const resolveGaitContactSchedule = (
     yawRate: ((spec.turn ?? 0) * Math.PI) / 180 / safeDur,
     contacts,
     cues,
-    cycleDisplacement: kin.cycleDisplacement,
     groundVelocity: kin.groundVelocity,
-    speed: kin.speed,
     stride: kin.stride,
     legScale: kin.legScale,
     duty,
@@ -763,6 +744,15 @@ const compileBipedGait = (
   }
   const left = bilateralLimb(spec, 'left');
   return {
+    ...(mode === 'dodge' &&
+      left &&
+      spec.joints.pelvis && {
+        roll: {
+          joint: spec.joints.pelvis,
+          start: schedule.windows[left]![0]!.end,
+          end: schedule.windows[left]![1]!.start,
+        },
+      }),
     tracks: pushRoleTracks(spec, roleDefs, keyBufs),
     footContacts: schedule.windows,
     trajectory: (limb, phase) => ({
@@ -772,11 +762,7 @@ const compileBipedGait = (
           : evaluateBipedSide(params, loop, phase, 1, rightOff),
     }),
     cues: schedule.cues,
-    cycleDisplacement: schedule.cycleDisplacement,
     groundVelocity: schedule.groundVelocity,
-    speed: schedule.speed,
-    stride: schedule.stride,
-    legScale: schedule.legScale,
   };
 };
 
@@ -789,11 +775,7 @@ const compileIndexed = (
   duration: number,
   steps: number,
 ): GaitSynthesis => {
-  const {
-    duty,
-    legScale,
-    cycleDisplacement: [dx, , dz],
-  } = schedule;
+  const { duty, legScale, groundVelocity } = schedule;
   const turn = schedule.yawRate * duration;
   const trajectory: FootTrajectory = (limb, phase, [x, , z]) => {
     const p = wrap01(phase - schedule.phases.get(limb)!);
@@ -803,9 +785,9 @@ const compileIndexed = (
       yaw: turn * t,
       offset: travelPoint(
         [x, Math.sin(Math.PI * u) ** 2 * (spec.lift ?? base.lift) * legScale, z],
-        [dx, 0, dz],
-        turn,
-        t,
+        groundVelocity,
+        schedule.yawRate,
+        t * duration,
       ),
     };
   };
@@ -925,10 +907,6 @@ export const compileGait = (
         p.lift,
       ),
     cues: schedule.cues,
-    cycleDisplacement: [0, 0, 0],
     groundVelocity: [0, 0, 0],
-    speed: 0,
-    stride: p.stride,
-    legScale: 1,
   };
 };

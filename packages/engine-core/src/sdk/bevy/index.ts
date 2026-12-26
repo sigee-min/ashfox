@@ -19,6 +19,7 @@ export const BEVY_WORKSPACE_FILES: readonly string[] = Object.freeze([
   'animation/Cargo.toml',
   'animation/src/lib.rs',
   'animation/src/timeline.rs',
+  'animation/src/travel.rs',
   'examples/headless.rs',
   'examples/world.rs',
   'foundation/Cargo.toml',

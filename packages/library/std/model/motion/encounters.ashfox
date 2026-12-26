@@ -7,12 +7,7 @@ module encounters {
   export motion pulse : slime.SlimeRig {
     purpose = action;
     duration = 1.2s; fps = 24; loop = loop;
-    track root.position {
-      key 0s = (0, 0, 0) smooth;
-      key 0.3s = (0, 2u, 0) smooth;
-      key 0.6s = (0, 0, 0) smooth;
-      key 1.2s = (0, 0, 0) smooth;
-    }
+    travel = flight((0,0,0,0,0), (0.125,0,1u,-2u,0), (0.25,0,2u,-4u,0), (0.375,0,1u,-6u,0), (0.5,0,0,-8u,0), (1,0,0,-8u,0));
     track core.position {
       key 0s = (0, 0, 0) smooth;
       key 0.3s = (0, 0.75u, 0) smooth;

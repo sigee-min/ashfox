@@ -211,6 +211,9 @@ shin_r=none;
 }
 export motion biped_dodge_roll : biped.BipedRig{ purpose = action;
 duration=0.84s;
+travel = flight((0,0,0,0,0), (0.15,0,0,0,0), (0.275,0,5u,-6u,0), (0.4,0,9u,-12u,0), (0.525,0,5u,-18u,0), (0.65,0,0,-24u,0), (1,0,0,-24u,0));
+track spine.rotation { key 0s=(0,0,0) smooth; key 0.3s=(-38deg,0,0) smooth; key 0.5s=(-38deg,0,0) smooth; key 0.84s=(0,0,0) smooth; }
+track neck.rotation { key 0s=(0,0,0) smooth; key 0.27s=(-42deg,0,0) smooth; key 0.5s=(-42deg,0,0) smooth; key 0.84s=(0,0,0) smooth; }
 fps=30;
 loop=once;
 layer lower : biped_dodge_recovery{

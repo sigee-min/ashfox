@@ -79,6 +79,38 @@ Ashfox는 **`+X` 오른쪽**, **`+Y` 위**, **`-Z` 북쪽(앞)**(`+Z` 뒤)의 �
 
 Three.js에서는 `actor.play('strike')` 전에 `actor.onCue('*', callback)`을 등록하세요. Bevy에서는 `AshfoxAnimationCue`를 관찰하세요. `instance`, `generation`, `cue.clip`, `cue.cycle`, `eventId`, `cue.edge`로 각 전달을 식별합니다. 피해와 취소는 호스트가 결정합니다.
 
+### 캐릭터 이동
+
+발이 닿는 구간을 기준으로 제자리 자세와 애니메이션 부가 정보의 `ashfoxTravel` 곡선을 함께 굽습니다.
+키는 0~1의 위상, 로컬 미터 좌표(Y축이 위), 부호 있는 라디안 회전각을 사용합니다.
+곡선에는 관절별 접지 구간, 초기 진행 축, 초당 미터 단위의 평균 속도와 한 주기의 변환도 담깁니다.
+골반의 상하 움직임은 자세에 남습니다.
+
+재생할 때 이동 방식을 하나만 고릅니다. Three.js에서 게임이 직접 이동한다면
+`actor.play('walk', { layer: 'full', travel: { mode: 'host', distanceMeters: () => distance } })`를
+사용하세요. 매 틱 실제 이동 거리를 넘기고 막혔을 때는 0을 넘깁니다. 기준 속도는
+`actor.getLayerState('full').travel?.speed`로 확인합니다. 시간에 맞춰 비행할 때는 거리 콜백을 생략하세요.
+
+변위를 추출하려면 `actor.play('walk', { layer: 'full', travel: { mode: 'extract', consume: move } })`를
+호출하세요. `move({ translation, radians })`에서 이전 방향에 맞춰 변위를 회전하고 충돌 처리 결과를 한 번만 적용합니다.
+현재 이동을 담당하는 full 또는 base 레이어의 새 클립만 변위를 보냅니다. 상체 레이어나 이동 근거가 없는 클립은 추출할 수 없습니다.
+탐색과 클립 교체는 추가 변위를 만들지 않습니다. 순간 이동은 실제 보행 거리에서 빼고 새 위치에서 이어 가세요.
+
+Bevy에서는 `ashfoxTravel`을 `ashfox_bevy::animation::TravelCurve`로 읽고 이동 레이어의 시계에 맞춰
+`curve.delta(previous_phase, crossed_cycles, current_phase)`를 호출합니다. 한 번만 재생하면 위상을 1에서 멈춥니다.
+탐색, 순간 이동, 중단, 담당 레이어 전환 시 이전 위치를 초기화하세요. 충돌은 게임에서 처리합니다.
+
+보행 이외의 동작에는 `travel` 식 하나를 지정합니다.
+
+- `flight((0,0,0,0,0), (0.5,0,3u,-5u,0), (1,0,0,-10u,15deg))`는 (위상, X, Y, Z, 회전각) 절대 키입니다.
+  원점에서 시작해 접지 중에는 일정하게 유지하세요. 추출한 이동을 관절 트랙에 다시 넣지 마세요.
+- `patch(root,4u,2u,90deg,(0.25,0.75,4u,0))`는 관절 중심 직사각형의 너비, 깊이와 접선 축의 회전각을 지정합니다.
+  각 구간은 시작, 끝과 회전된 두 축을 따른 부호 있는 총 미끄럼 거리입니다. 0이면 고정합니다.
+  `residualMeters`는 한 베이크 단계에서 남은 수평 오차의 최댓값입니다.
+- `chain_wave(tail_chain,1.5,35deg,1,false,(tail_base,0,1,1),(tail_mid,0,1,1))`는
+  기본 체인 길이에 대한 파장, 굽힘 각도, 방향(1 또는 -1), 밑동 고정 여부를 지정합니다.
+  각 하중은 관절, 시작, 끝, 가중치입니다. 움직이는 체인의 회전각을 구하려면 주기 내내 서로 다른 접점이 필요합니다.
+
 ## 반복과 길이 설정하기
 
 허용되는 반복값 세 가지 중 선택합니다.
