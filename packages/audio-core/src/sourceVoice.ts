@@ -44,10 +44,10 @@ const parseBracketList = (
 const pairs = (s: string): Record<string, string> =>
   Object.fromEntries(s.split(' ').map((p) => p.split(':') as [string, string]));
 const KEY_MAP = pairs(
-  'pulse_width:pulseWidth detune_cents:detuneCents vibrato_hz:vibratoHz vibrato_cents:vibratoCents trill_hz:trillHz trill_cents:trillCents trill_depth:trillDepth jitter_cents:jitterCents twin_beat:twinBeat stereo_spread:stereoSpread grain_ms:grainMs impulse_ms:impulseMs rise_ms:riseMs duration_ms:durationMs stereo_width:stereoWidth itd_ms:itdMs sweep_pan:sweepPan noise_tone:noiseTone bow_pressure:bowPressure time_ms:timeMs ping_pong:pingPong shift_semitones:shiftSemitones release_ms:releaseMs',
+  'pulse_width:pulseWidth detune_cents:detuneCents vibrato_hz:vibratoHz vibrato_cents:vibratoCents trill_hz:trillHz trill_cents:trillCents trill_depth:trillDepth jitter_cents:jitterCents twin_beat:twinBeat stereo_spread:stereoSpread grain_ms:grainMs impulse_ms:impulseMs rise_ms:riseMs duration_ms:durationMs pitch_drop_ms:pitchDropMs punch_ms:punchMs crack_ms:crackMs tail_ms:tailMs stereo_width:stereoWidth itd_ms:itdMs sweep_pan:sweepPan noise_tone:noiseTone bow_pressure:bowPressure time_ms:timeMs ping_pong:pingPong shift_semitones:shiftSemitones release_ms:releaseMs',
 );
 const FIELD_DIMS = pairs(
-  'pitch:hz freq:hz trillHz:hz vibratoHz:hz detuneCents:cents trillCents:cents vibratoCents:cents jitterCents:cents grainMs:ms impulseMs:ms riseMs:ms durationMs:ms itdMs:ms cutoff:hz rate:hz timeMs:ms releaseMs:ms attack:sec decay:sec release:sec',
+  'pitch:hz freq:hz trillHz:hz vibratoHz:hz detuneCents:cents trillCents:cents vibratoCents:cents jitterCents:cents grainMs:ms impulseMs:ms riseMs:ms durationMs:ms pitchDropMs:ms punchMs:ms crackMs:ms tailMs:ms itdMs:ms cutoff:hz rate:hz timeMs:ms releaseMs:ms attack:sec decay:sec release:sec',
 ) as Record<string, UnitDim>;
 const IDENT_FIELDS = new Set(
   'strike waveform color material texture model env curve kind mode target'.split(' '),
@@ -142,7 +142,7 @@ interface VoiceDraft {
   readonly path: string;
 }
 
-const VOICE_ASSIGN = new Set('highpass lowpass pan'.split(' '));
+const VOICE_ASSIGN = new Set('highpass lowpass pan excitation'.split(' '));
 const setOnce = (cursor: SoundParser, obj: Record<string, unknown>, key: string, val: unknown) => {
   if (Object.hasOwn(obj, key)) cursor.fail(`duplicate field ${key}`);
   obj[key] = val;
@@ -155,7 +155,11 @@ const parseVoiceAssign = (cursor: SoundParser, rawKey: string, d: VoiceDraft): v
       cursor,
       d.voice,
       rawKey,
-      parseCurveOrScalar(cursor, rawKey === 'pan' ? 'raw' : 'hz', `${d.path}.${rawKey}`),
+      parseCurveOrScalar(
+        cursor,
+        rawKey === 'pan' || rawKey === 'excitation' ? 'raw' : 'hz',
+        `${d.path}.${rawKey}`,
+      ),
     );
   else {
     const key = KEY_MAP[rawKey] ?? rawKey;

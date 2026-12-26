@@ -161,6 +161,9 @@ const readVoiceEntry = (
   const voice: SoundVoice = {
     id: id(v.id, p + '.id', voiceIds),
     source: readSource(v.source, p + '.source'),
+    ...(v.excitation !== undefined
+      ? { excitation: readControl(v.excitation, 0, 2, p + '.excitation', true) }
+      : {}),
     gain: readGainControl(v.gain, p + '.gain'),
     ...(v.highpass !== undefined
       ? { highpass: readControl(v.highpass, 10, 10000, p + '.highpass') }

@@ -1,12 +1,18 @@
 import { clamp } from '@ashfox/internal-contracts';
-import type { ImpulseBankData, ParticlesSource } from './contract';
+import type { ParticlesSource } from './contract';
 import { evaluate } from './curve';
 
 const TAU = Math.PI * 2;
-const MAX_IMPULSES = 32;
+const MAX_IMPULSES = 128;
+
+export interface ImpulseStats {
+  peak: number;
+  overflow: number;
+}
 
 interface ImpulseSlot {
-  active: boolean;
+  previous: number;
+  snapFrames: number;
   age: number;
   dur: number;
   amp: number;
@@ -22,7 +28,8 @@ interface ImpulseSlot {
 
 const createSlotPool = (): ImpulseSlot[] =>
   Array.from({ length: MAX_IMPULSES }, () => ({
-    active: false,
+    previous: 0,
+    snapFrames: 1,
     age: 0,
     dur: 1,
     amp: 0,
@@ -36,18 +43,27 @@ const createSlotPool = (): ImpulseSlot[] =>
     decay: 0.9,
   }));
 
-const initImpulse = (
-  slot: ImpulseSlot,
-  bank: ImpulseBankData,
+const spawnImpulse = (
+  e: ParticleEngine,
   baseHz: number,
   impulseMs: number,
-  spread: number,
-  crispness: number,
-  stereoWidth: number,
   ampScale: number,
-  rate: number,
-  rand: () => number,
 ): void => {
+  // Keep ringing tails intact. Reject newest arrivals and report each rejection.
+  if (e.active === MAX_IMPULSES) {
+    e.stats.overflow++;
+    return;
+  }
+  const slot = e.pool[e.active++]!;
+  e.stats.peak = Math.max(e.stats.peak, e.active);
+  const {
+    source: { texture: bank },
+    spread,
+    crispness,
+    stereoWidth,
+    rate,
+    rand,
+  } = e;
   const durMs = clamp(impulseMs * (0.55 + rand() * 0.9), 0.2, 3.5);
   const dur = Math.max(8, Math.round((durMs * rate) / 1000));
   const hz = clamp(
@@ -62,64 +78,48 @@ const initImpulse = (
   const angle = ((pan + 1) * Math.PI) / 4;
   const sign = rand() >= 0.5 ? 1 : -1;
 
-  slot.active = true;
+  slot.previous = 0;
+  slot.snapFrames = Math.min(dur - 2, Math.max(4, Math.round(rate * 0.00018)));
   slot.age = 0;
   slot.dur = dur;
-  slot.amp = ampScale * (0.5 + 0.5 * rand()) * sign;
+  slot.amp = (ampScale * (0.5 + 0.5 * rand()) * sign) / Math.max(0.25, 2 * Math.sin(theta / 2));
   slot.panL = Math.cos(angle);
   slot.panR = Math.sin(angle);
   slot.a = 2 * r * Math.cos(theta);
   slot.b = r * r;
   slot.y1 = Math.sin(theta) * (1 - crispness * 0.35);
   slot.y2 = 0;
-  slot.click = (bank.click * 0.6 + crispness * 0.5) * sign;
+  slot.click = ((bank.click * 0.6 + crispness * 0.5) * sign * ampScale * slot.snapFrames) / Math.PI;
   slot.decay = Math.exp(-3.5 / dur);
 };
 
-const spawnImpulse = (
-  pool: ImpulseSlot[],
-  bank: ImpulseBankData,
-  baseHz: number,
-  impulseMs: number,
-  spread: number,
-  crispness: number,
-  stereoWidth: number,
-  ampScale: number,
-  rate: number,
-  rand: () => number,
-): void => {
-  let slot: ImpulseSlot | undefined;
-  for (let k = 0; k < pool.length; k += 1) {
-    if (!pool[k]!.active) {
-      slot = pool[k];
-      break;
-    }
-  }
-  if (!slot) return;
-  initImpulse(slot, bank, baseHz, impulseMs, spread, crispness, stereoWidth, ampScale, rate, rand);
-};
-
-const stepImpulsePool = (pool: ImpulseSlot[], outLR: Float64Array): void => {
-  let sumL = 0;
-  let sumR = 0;
-  let active = 0;
-  for (let k = 0; k < MAX_IMPULSES; k++) {
+const stepImpulsePool = (e: ParticleEngine, outLR: Float64Array): void => {
+  let sumL = 0,
+    sumR = 0;
+  const pool = e.pool;
+  for (let k = 0; k < e.active;) {
     const s = pool[k]!;
-    if (!s.active) continue;
-    active++;
     const y = s.a * s.y1 - s.b * s.y2;
     s.y2 = s.y1;
     s.y1 = y;
-    const snap = s.age < 3 ? s.click * (1 - s.age / 3) : 0;
-    const sig = (y * s.amp + snap) * Math.pow(s.decay, s.age);
+    const snap =
+      s.age < s.snapFrames ? s.click * Math.sin((Math.PI * s.age) / s.snapFrames) ** 2 : 0;
+    // Difference a tapered displacement. Each complete contact sums to zero,
+    // including its bipolar onset, with a final silent frame before recycling.
+    const release = clamp(((s.dur - 2 - s.age) * 4) / s.dur, 0, 1);
+    const displacement = y * s.amp * release * release + snap;
+    const sig = displacement - s.previous;
+    s.previous = displacement;
+    s.amp *= s.decay;
     sumL += sig * s.panL;
     sumR += sig * s.panR;
-    s.age++;
-    if (s.age >= s.dur) s.active = false;
+    if (++s.age === s.dur) {
+      pool[k] = pool[--e.active]!;
+      pool[e.active] = s;
+    } else k++;
   }
-  const norm = active > 1 ? 1 / Math.sqrt(1 + 0.45 * (active - 1)) : 1;
-  outLR[0] = sumL * norm;
-  outLR[1] = sumR * norm;
+  outLR[0] = sumL;
+  outLR[1] = sumR;
 };
 
 interface ParticleEngine {
@@ -134,6 +134,8 @@ interface ParticleEngine {
   readonly crispness: number;
   readonly stereoWidth: number;
   readonly rand: () => number;
+  readonly stats: ImpulseStats;
+  active: number;
   clusterLeft: number;
   clusterGap: number;
 }
@@ -146,18 +148,11 @@ const sampleParticleFrame = (e: ParticleEngine, i: number, outLR: Float64Array):
   const prob = Math.min(0.4, evaluate(e.source.density, u) / e.rate);
 
   if (i === 0 || e.rand() < prob) {
-    spawnImpulse(
-      e.pool,
-      bank,
-      baseHz,
-      e.impulseMs,
-      e.spread,
-      e.crispness,
-      e.stereoWidth,
-      i === 0 ? 1.0 : 0.72 + 0.28 * e.rand(),
-      e.rate,
-      e.rand,
-    );
+    const count = i === 0 ? (e.source.burst ?? 1) : 1;
+    const level =
+      (i === 0 ? 1 : 0.72 + 0.28 * e.rand()) /
+      Math.sqrt(1 + 0.45 * (Math.min(MAX_IMPULSES, e.active + count) - 1));
+    for (let k = 0; k < count; k++) spawnImpulse(e, baseHz, e.impulseMs, level);
     if (e.burstiness > 0 && e.rand() < e.burstiness) {
       e.clusterLeft = 1 + Math.floor(e.rand() * 3);
       e.clusterGap = Math.max(2, Math.round((0.0004 + 0.0018 * e.rand()) * e.rate));
@@ -165,21 +160,15 @@ const sampleParticleFrame = (e: ParticleEngine, i: number, outLR: Float64Array):
   }
   if (e.clusterLeft > 0 && --e.clusterGap <= 0) {
     spawnImpulse(
-      e.pool,
-      bank,
+      e,
       baseHz * (0.85 + 0.35 * e.rand()),
       e.impulseMs * 0.8,
-      e.spread,
-      e.crispness,
-      e.stereoWidth,
-      0.85,
-      e.rate,
-      e.rand,
+      0.85 / Math.sqrt(1 + 0.45 * e.active),
     );
     e.clusterLeft--;
     e.clusterGap = Math.max(2, Math.round((0.0004 + 0.0018 * e.rand()) * e.rate));
   }
-  stepImpulsePool(e.pool, outLR);
+  stepImpulsePool(e, outLR);
 };
 
 /**
@@ -192,10 +181,13 @@ export const createParticles = (
   length: number,
   pitchShift: number,
   rand: () => number,
+  stats: ImpulseStats,
 ): ((i: number, outLR: Float64Array) => void) => {
   const engine: ParticleEngine = {
     source,
     pool: createSlotPool(),
+    stats,
+    active: 0,
     rate,
     invLen: 1 / Math.max(1, length - 1),
     pitchShift,

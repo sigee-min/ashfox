@@ -41,7 +41,7 @@
       "cognitive": 35
     },
     "packages/audio-core/src/render.ts::renderEventIntoVoice": {
-      "cognitive": 33
+      "cognitive": 31
     },
     "packages/engine-core/src/animation/capability/gltfExport.ts::analyzeGltfClip": {
       "cognitive": 27

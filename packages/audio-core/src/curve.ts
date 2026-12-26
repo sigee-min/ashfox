@@ -102,6 +102,7 @@ const pushSourceControls = (result: [string, Control][], s: SoundVoice['source']
 export const controls = (voice: SoundVoice): readonly (readonly [string, Control])[] => {
   const result: [string, Control][] = [];
   if (!(typeof voice.gain === 'object' && 'env' in voice.gain)) result.push(['gain', voice.gain]);
+  if (voice.excitation !== undefined) result.push(['excitation', voice.excitation]);
   if (voice.highpass !== undefined) result.push(['highpass', voice.highpass]);
   if (voice.lowpass !== undefined) result.push(['lowpass', voice.lowpass]);
   if (voice.filter) {
