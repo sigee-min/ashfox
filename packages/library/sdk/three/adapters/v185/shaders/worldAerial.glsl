@@ -586,16 +586,17 @@ int ashfoxReceiverRoom(vec3 p, vec3 normal) {
   if (uAshfoxRoomCell == 0.0) return 0;
   ivec2 cell = ivec2(floor(p.xz / uAshfoxRoomCell));
   int reveal = 0;
-  ivec2 range = ivec2(ashfoxRoomData((cell.x + 31 * cell.y) & 255).xy);
+  vec4 header = ashfoxRoomData((cell.x + 31 * cell.y) & 255);
+  if (p.y < header.z || p.y > header.w) return 0;
+  ivec2 range = ivec2(header.xy);
   for (int i = range.x; i < range.y; ++i) {
     vec4 entry = ashfoxRoomData(i);
-    if (p.y < entry.z) continue;
+    if (p.y < entry.z || p.y > entry.w) continue;
     ivec2 room = ivec2(entry.xy);
     vec3 lo = ashfoxRoomData(room.x).xyz;
     vec4 hi = ashfoxRoomData(room.x + 1);
     if (any(lessThan(p.xz,lo.xz)) || any(greaterThan(p.xz,hi.xz))) continue;
-    if (p.y >= lo.y && p.y <= hi.y) return room.x;
-    if (p.y >= lo.y) continue;
+    if (p.y >= lo.y) return room.x;
     // The adjoining throat already has disjoint panes with blockers removed.
     // Axial faces choose a floor by normal, side walls split at mid-slab.
     for (int j = room.x + 3; j < int(ashfoxRoomData(room.x).w); j += 3) {

@@ -272,9 +272,19 @@ const pack = (rooms: Room[], cell: number) => {
       push(b.max, 0);
     }
   }
+  // Reject the whole column or a single floor before fetching room geometry.
   buckets.forEach((bucket, i) => {
+    if (!bucket.size) return;
     values[4 * i] = values.length / 4;
-    for (const r of bucket) values.push(r.offset, r.recesses.length, r.slabBottom, 0);
+    let low = Infinity,
+      high = -Infinity;
+    for (const r of bucket) {
+      low = Math.min(low, r.slabBottom);
+      high = Math.max(high, r.box.max.y);
+      values.push(r.offset, r.recesses.length, r.slabBottom, r.box.max.y);
+    }
+    values[4 * i + 2] = low;
+    values[4 * i + 3] = high;
     values[4 * i + 1] = values.length / 4;
   });
   let count = values.length / 4;
