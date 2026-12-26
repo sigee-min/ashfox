@@ -4,6 +4,8 @@
  * Owner: three/core. Types only, so that the runtime's own types can name them.
  */
 import type * as THREE from 'three';
+import type { RegionalSpatial } from './spatial/regional';
+import type { SpatialBudget } from './spatial/world';
 
 import type { LookQualityTier } from '../../spec/look';
 import type { RegionalScene, RegionalTileRecord } from '../../spec/regionalIndex';
@@ -31,6 +33,7 @@ import type {
 
 /** A host's own choices for a world. */
 export interface AshfoxRegionalWorldLoadOptions {
+  readonly spatialBudget?: SpatialBudget;
   readonly parent?: THREE.Object3D;
   /** Picks the compressed format of the textures and takes their upload. */
   readonly renderer?: THREE.WebGLRenderer;
@@ -73,6 +76,8 @@ export interface AshfoxWorldRenderOptions {
 export interface AshfoxRegionalWorldHandle {
   /** What holds for the whole world, from the scene file. */
   readonly world: RegionalScene;
+  /** Load logical cells before querying. Only miss certifies free space. */
+  readonly spatial: RegionalSpatial;
   setCamera(camera: ResolvedCamera): void;
   setQuality(tier: LookQualityTier): void;
   readonly id: string;

@@ -16,6 +16,25 @@ export * from '../../core/hotReload';
 export * from '../../core/post';
 export * from '../../core/regionalTypes';
 export * from '../../core/regionalWorld';
+export { RegionalSpatial } from '../../core/spatial/regional';
+export { SpatialWorld, type SpatialBudget } from '../../core/spatial/world';
+export {
+  readSpatial,
+  spatialSockets,
+  spatialRooms,
+  type SpatialInstance,
+  type SpatialQuery,
+  type SpatialResult,
+  type SpatialHit,
+  type SpatialPoint,
+  type SpatialBody,
+} from '../../../spec/spatial';
+export {
+  RegionalEdits,
+  regionalChunkKey,
+  type RegionalRevision,
+  type RegionalDirty,
+} from '../../../spec/regionalIndex';
 export * from '../../core/runtime';
 export * from '../../core/soundPool';
 export * from '../../core/sprite';
