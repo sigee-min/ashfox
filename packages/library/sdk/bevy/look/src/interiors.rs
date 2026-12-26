@@ -221,22 +221,22 @@ impl RoomLighting {
                     (diffuse + direct * normal.dot(sun).max(0.)) * (area * transmission(&o.kind));
             }
         }
-        // Integrate candela over the solid angle of the lower room, using
-        // the centre of the receiving rectangle for each source height.
-        let half = (max - min) * 0.5;
+        // Sample the resident bounce directly below each lamp. The isotropic
+        // 4π and Lambertian 1/π cancel. Only gain minus one is indirect.
         let power: Vec3 = self
             .lamps(room, plan, at)
-            .map(|(point, power, _)| {
-                let height = (point.y - min.y).max(0.);
-                let radius = Vec3::new(half.x, height, half.z).length();
-                let omega = 4. * (half.x * half.z).atan2(height * radius);
-                power * (omega / PI)
+            .map(|(point, power, lamp)| {
+                let d2 = (point.y - min.y).max(0.).powi(2);
+                let distance = d2.max(0.04);
+                let cutoff = (1. - (distance / lamp.radius.powi(2)).powi(2)).max(0.);
+                let falloff = cutoff * cutoff / distance;
+                power * (4. * falloff * d2 / (surfaces.area + 4. * PI * d2))
             })
             .sum();
         // The opening sees wall return. Sum subsequent diffuse returns.
         let rho = surfaces.reflectance();
-        (power * RoomSurfaces::WALL_REFLECTANCE + incoming / PI)
-            * (rho / ((1. - rho) * surfaces.area))
+        (power * RoomSurfaces::WALL_REFLECTANCE + incoming / (PI * surfaces.area))
+            * (rho / (1. - rho))
     }
 
     fn write(
