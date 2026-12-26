@@ -6,7 +6,7 @@
 import * as THREE from 'three';
 
 import type { ThreeKtx2Reader, ThreeKtx2Transcoder } from '../../core/adapter';
-import { createKtx2TranscodeWorkerUrl } from './ktx2TranscodeWorker';
+import { createKtx2TranscodeWorkerUrl, type TranscodeWorkerResponse } from './ktx2TranscodeWorker';
 
 interface Ktx2Level {
   readonly width: number;
@@ -48,7 +48,10 @@ export const setKtx2TranscoderBaseUrl = (url: string): void => {
 const resolveTranscoderUrls = ({
   jsUrl,
   wasmUrl,
-}: Pick<ThreeKtx2Transcoder, 'jsUrl' | 'wasmUrl'>): { jsUrl: string; wasmUrl: string } => {
+}: Pick<ThreeKtx2Transcoder, 'jsUrl' | 'wasmUrl'>): {
+  jsUrl: string;
+  wasmUrl: string;
+} => {
   if (jsUrl && wasmUrl) return { jsUrl, wasmUrl };
   if (!sdkModuleBaseUrl) {
     throw new Error('KTX2 transcoder URLs must be provided when module URL is unavailable');
@@ -77,51 +80,54 @@ const fetchTranscoderAssets = async (
   return { jsText, wasmBytes };
 };
 
-const transcodeInWorker = (
-  worker: Worker,
-  id: number,
-  assets: { readonly jsText: string; readonly wasmBytes: ArrayBuffer },
-  ktxBytes: Uint8Array,
-  basisFormat: number,
-  signal: AbortSignal,
-): Promise<Ktx2Level[]> =>
-  new Promise((resolve, reject) => {
-    if (signal.aborted) {
-      reject(ktx2AbortError());
-      return;
-    }
-    const copy = ktxBytes.slice();
-    const cleanup = (): void => {
-      signal.removeEventListener('abort', onAbort);
-      worker.removeEventListener('message', onMsg);
-      worker.removeEventListener('error', onErr);
-    };
-    const onAbort = (): void => {
-      cleanup();
-      worker.terminate();
-      reject(ktx2AbortError());
-    };
-    const onMsg = (
-      ev: MessageEvent<{ id: number; ok: boolean; levels?: Ktx2Level[]; error?: string }>,
-    ): void => {
-      if (ev.data.id !== id) return;
-      cleanup();
-      if (ev.data.ok && ev.data.levels) resolve(ev.data.levels);
-      else reject(new Error(ev.data.error ?? 'KTX2 worker transcode failed'));
-    };
-    const onErr = (ev: ErrorEvent): void => {
-      cleanup();
-      reject(new Error(ev.message || 'KTX2 transcoder worker crashed'));
-    };
-    signal.addEventListener('abort', onAbort, { once: true });
-    worker.addEventListener('message', onMsg);
-    worker.addEventListener('error', onErr);
-    const { jsText, wasmBytes } = assets;
-    worker.postMessage(
-      { id, jsText, wasmBytes: wasmBytes.slice(0), ktxBytes: copy.buffer, basisFormat },
-      [copy.buffer],
-    );
+/** Basis is initialized once per worker. Route each result only to its own request. */
+const ktx2Worker = (url: string, signal: AbortSignal) => {
+  const worker = new Worker(url);
+  const pending = new Map<
+    number,
+    { resolve: (levels: Ktx2Level[]) => void; reject: (error: Error) => void }
+  >();
+  let failure: Error | undefined;
+  let sent = 0;
+  const stop = (error: Error) => {
+    failure = error;
+    worker.terminate();
+    for (const task of pending.values()) task.reject(error);
+    pending.clear();
+  };
+  signal.addEventListener('abort', () => stop(ktx2AbortError()), {
+    once: true,
   });
+  worker.onerror = (event) => stop(new Error(event.message || 'KTX2 transcoder worker crashed'));
+  worker.onmessage = ({ data }: MessageEvent<TranscodeWorkerResponse>) => {
+    const task = pending.get(data.id);
+    pending.delete(data.id);
+    if (data.levels) task?.resolve(data.levels);
+    else task?.reject(new Error(data.error ?? 'KTX2 worker transcode failed'));
+  };
+  return (
+    bytes: Uint8Array,
+    basisFormat: number,
+    assets: Awaited<ReturnType<typeof fetchTranscoderAssets>>,
+  ) => {
+    if (failure) throw failure;
+    const copy = bytes.slice();
+    const id = sent + 1;
+    return new Promise<Ktx2Level[]>((resolve, reject) => {
+      worker.postMessage(
+        {
+          id,
+          assets: sent ? undefined : assets,
+          ktxBytes: copy.buffer,
+          basisFormat,
+        },
+        [copy.buffer],
+      );
+      pending.set(id, { resolve, reject });
+      sent = id;
+    });
+  };
+};
 
 export const createKtx2Reader = (
   renderer: THREE.WebGLRenderer,
@@ -130,27 +136,18 @@ export const createKtx2Reader = (
   const urls = resolveTranscoderUrls({ jsUrl, wasmUrl });
   const target = selectKtx2Target(renderer.getContext() as WebGL2RenderingContext);
   const workerUrl = createKtx2TranscodeWorkerUrl();
-  const workers = Array.from(
-    { length: Math.max(1, Math.min(2, maxWorkers)) },
-    () => new Worker(workerUrl),
-  );
   const life = new AbortController();
+  const workers = Array.from({ length: Math.max(1, Math.min(2, maxWorkers)) }, () =>
+    ktx2Worker(workerUrl, life.signal),
+  );
   let assets: ReturnType<typeof fetchTranscoderAssets> | undefined;
   let sent = 0;
   return {
     async read(bytes, { srgb, layers }) {
       assets ??= fetchTranscoderAssets(urls.jsUrl, urls.wasmUrl, life.signal);
       const loaded = await assets;
-      const id = (sent += 1);
-      const worker = workers[id % workers.length]!;
-      const levels = await transcodeInWorker(
-        worker,
-        id,
-        loaded,
-        bytes,
-        target.basisFormat,
-        life.signal,
-      );
+      const transcode = workers[sent++ % workers.length]!;
+      const levels = await transcode(bytes, target.basisFormat, loaded);
       const { width, height } = levels[0]!;
       const format = target.format as THREE.CompressedPixelFormat;
       const mipmaps = levels as THREE.CompressedTextureMipmap[];
@@ -168,7 +165,6 @@ export const createKtx2Reader = (
     },
     dispose() {
       life.abort();
-      for (const worker of workers) worker.terminate();
       URL.revokeObjectURL(workerUrl);
     },
   };
