@@ -46,7 +46,7 @@ module lighting {
     form = boxes; surface = lantern; minecraft = "lantern";
     tags = [metal];
     layer = emissive;
-    emissive = { intensity = 1.2; color = (1,0.6308,0.2159); radius = 8m; };
+    emissive = { intensity = 19; color = (1,0.6308,0.2159); radius = 8m; };
     passable = true;
     keys = [hanging, waterlogged];
     boxes = [

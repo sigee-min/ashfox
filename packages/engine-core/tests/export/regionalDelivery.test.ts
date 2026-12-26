@@ -918,7 +918,8 @@ const run = async (root: string): Promise<void> => {
   const cells = lamps.flatMap((l) => l.members);
   const ids = cells.map((m) => m.id).sort();
   assert.equal(new Set(ids).size, 18);
-  assert.equal(Math.round(lamps.reduce((n, l) => n + l.intensity, 0) * 10), 216);
+  const total = lamps.reduce((n, l) => n + l.intensity, 0);
+  assert.equal(total, cells.length * 19);
   const group = lamps.find((l) => l.members.length > 1)!;
   assert.deepEqual(group.position, [7, 2.25, 5]);
   assert.deepEqual(
