@@ -26,6 +26,8 @@ pub mod audio;
 #[cfg(feature = "audio")]
 pub use audio::AshfoxAudioPlugin;
 
+pub mod gameplay;
+
 /// Host-driven game interactions.
 pub mod ux;
 
@@ -155,6 +157,7 @@ struct InstanceEntry {
     owner: u64,
     entity: Entity,
     ready: bool,
+    resident: bool,
 }
 
 /// Runtime-only registry mapping authored stable [`AssetKey`] values to ephemeral entities.
@@ -163,6 +166,7 @@ struct InstanceEntry {
 #[derive(Resource, Default)]
 pub struct AshfoxInstanceMap {
     next_owner: u64,
+    pending: Vec<(AshfoxInstance, gameplay::entities::Pending)>,
     entries: HashMap<AssetKey, InstanceEntry>,
 }
 
@@ -182,6 +186,7 @@ impl AshfoxInstanceMap {
                     owner,
                     entity,
                     ready: false,
+                    resident: true,
                 },
             )
             .map(|prev| prev.entity)
@@ -228,6 +233,7 @@ impl AshfoxInstanceMap {
     }
 
     fn clear(&mut self) {
+        self.pending.clear();
         self.entries.clear();
     }
 }
@@ -337,21 +343,30 @@ fn cleanup_host_on_exit(mut map: ResMut<AshfoxInstanceMap>, mut queue: ResMut<As
 }
 
 #[cfg(feature = "client")]
+fn failed_instances(
+    mut failures: bevy::prelude::MessageReader<bevy::asset::AssetLoadFailedEvent<WorldAsset>>,
+    roots: Query<(&AshfoxInstance, &WorldAssetRoot)>,
+    mut map: ResMut<AshfoxInstanceMap>,
+) {
+    for failure in failures.read() {
+        for (instance, root) in &roots {
+            if root.0.id() == failure.id {
+                map.command(instance, gameplay::entities::EntityCommand::Remove);
+            }
+        }
+    }
+}
+
+#[cfg(feature = "client")]
 fn on_gltf_instance_ready(
     ready: On<animation::gltf::ActorSceneReady>,
     instances: Query<&AshfoxInstance>,
     mut map: ResMut<AshfoxInstanceMap>,
-    mut commands: Commands,
 ) {
     let Ok(inst) = instances.get(ready.entity) else {
         return;
     };
-    if map.mark_ready(&inst.key, inst.owner) {
-        commands.trigger(AshfoxInstanceReady {
-            key: inst.key.clone(),
-            entity: ready.entity,
-        });
-    }
+    map.command(inst, gameplay::entities::EntityCommand::Ready);
 }
 
 /// Loads a glTF scene via [`GltfAssetLabel::Scene`] and binds it to `key` under `AshfoxWorldPhase::Active`.
@@ -373,22 +388,20 @@ pub fn spawn_gltf_instance(
 ) -> Entity {
     let handle: Handle<WorldAsset> =
         asset_server.load(GltfAssetLabel::Scene(scene_index).from_asset(glb_path));
-    let owner = instances.reserve_owner(&key);
     let entity = commands
         .spawn((
             WorldAssetRoot(handle),
             animation::gltf::ActorScene,
-            AshfoxInstance {
-                key: key.clone(),
-                owner,
-            },
             AshfoxLookSceneRoot { key: key.clone() },
-            DespawnOnExit(AshfoxWorldPhase::Active),
+            bevy::prelude::Visibility::Hidden,
         ))
         .id();
-    if let Some(prev) = instances.bind(key, owner, entity) {
-        commands.entity(prev).despawn();
-    }
+    let instance = instances.adopt(key, entity);
+    commands.entity(entity).insert((
+        instance,
+        animation::FixedActor,
+        DespawnOnExit(AshfoxWorldPhase::Active),
+    ));
     entity
 }
 
@@ -406,6 +419,7 @@ impl Plugin for AshfoxRuntimePlugin {
         if !app.is_plugin_added::<WorldSerializationPlugin>() {
             app.add_plugins(WorldSerializationPlugin);
         }
+        gameplay::entities::install(app);
         configure_ashfox_sets(app);
         app.configure_sets(
             PostUpdate,
@@ -428,6 +442,7 @@ impl Plugin for AshfoxRuntimePlugin {
         app.add_systems(Update, audio::report_disabled);
         #[cfg(feature = "client")]
         app.add_observer(on_gltf_instance_ready)
+            .add_systems(Update, failed_instances.in_set(AshfoxSet::AssetSync))
             .add_plugins(vfx::EffectsPlugin);
     }
 }

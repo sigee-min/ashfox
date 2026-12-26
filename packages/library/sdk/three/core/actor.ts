@@ -124,7 +124,17 @@ interface SkeletonMasks {
   readonly upper: Set<string>;
 }
 
+/** Gameplay borrows the existing mixer, joints and equipment bindings. */
+export const actorEngines = new WeakMap<AshfoxActor, LayerEngine>();
+/** Both the world and equipped subtrees leave fixed clocks to the simulation. */
+export function updateUnmanagedActor(actor: AshfoxActor, dt: number, eye?: THREE.Vector3) {
+  if (!actorEngines.get(actor)?.fixed) actor.update(dt, eye);
+}
+function releaseEquipment(child: AshfoxActor) {
+  if (!actorEngines.get(child)?.fixed) child.dispose();
+}
 interface LayerEngine {
+  fixed?: () => void;
   readonly travelScratch: ReturnType<typeof createTravelScratch>;
   readonly root: THREE.Object3D;
   readonly services: AshfoxServices;
@@ -472,7 +482,7 @@ function poseActorFrame(
   animFrame: number,
 ) {
   const interval = animLodInterval(eng.root, eye);
-  if (eng.equipped.size) for (const child of eng.equipped.values()) child.update(dt);
+  if (eng.equipped.size) for (const child of eng.equipped.values()) updateUnmanagedActor(child, dt);
   if (
     (interval > 0 && animFrame % interval === 0) ||
     eng.equipped.size ||
@@ -518,7 +528,7 @@ const emitEngineCue = (
     slot.openCycle = cycle;
     slot.open.set(cue.eventId, cue);
   }
-  if (slot && cue.edge === 'close') slot.open.delete(cue.eventId);
+  if (slot && cue.edge === 'close' && !slot.open.delete(cue.eventId)) return;
   const revision = slot?.revision;
   const anchorObj = cue.target ?? eng.root;
   if (cue.kind === 'vfx') {
@@ -591,6 +601,20 @@ const reconcile = (
     if (revision !== slot.revision) return;
   }
 };
+
+/** Retire open effects on eviction without rewinding or reopening a window on resume. */
+export function suspendActor(actor: AshfoxActor) {
+  const eng = actorEngines.get(actor)!;
+  for (const layer of ACTOR_LAYERS) {
+    const slot = eng.layers[layer];
+    if (!slot.open.size) continue;
+    const owns = slot.ownsCues;
+    interrupt(eng, slot);
+    slot.ownsCues = owns;
+  }
+  eng.services.retireOwner(eng.cueOwner);
+  eng.cueOwner = {};
+}
 
 function interrupt(eng: LayerEngine, slot: LayerSlot) {
   const crossing = slot.queued ? slot.cues[slot.cursor - 1] : undefined;
@@ -1094,6 +1118,41 @@ function actorPlayback(
   };
 }
 
+export const validateChild = (
+  eng: LayerEngine,
+  hostRig: AshfoxActor['rig'],
+  socket: string,
+  child: AshfoxActor,
+): THREE.Object3D => {
+  eng.offhand.bind(socket, child);
+  return validateEquipBinding(
+    eng.anchors,
+    hostRig,
+    socket,
+    readAshfoxArmorMeta(child.root, undefined, socket) ?? child.armor,
+  );
+};
+
+export const commitEquippedChild = (
+  eng: LayerEngine,
+  socket: string,
+  mount: THREE.Object3D,
+  child: AshfoxActor | null,
+): void => {
+  const { equipped } = eng;
+  if (mount.userData.ashfox?.hook?.props?.role === 'grip') {
+    if (equipped.has(socket)) eng.pose.clear();
+    eng.pose.grip = true;
+  }
+  const previous = equipped.get(socket);
+  if (previous) releaseEquipment(previous);
+  equipped.delete(socket);
+  if (!child) return;
+  mount.add(child.root);
+  alignEquipNodeToMount(child.root, child.anchors);
+  equipped.set(socket, child);
+};
+
 export function createActorInstance(
   id: string,
   instance: AshfoxInstance,
@@ -1166,37 +1225,10 @@ export function createActorInstance(
     }
   };
 
-  const validateChild = (socket: string, child: AshfoxActor): THREE.Object3D => {
-    eng.offhand.bind(socket, child);
-    return validateEquipBinding(
-      eng.anchors,
-      hostRig,
-      socket,
-      readAshfoxArmorMeta(child.root, undefined, socket) ?? child.armor,
-    );
-  };
-
-  const commitEquippedChild = (
-    socket: string,
-    mount: THREE.Object3D,
-    child: AshfoxActor | null,
-  ): void => {
-    if (mount.userData.ashfox?.hook?.props?.role === 'grip') {
-      if (equipped.has(socket)) eng.pose.clear();
-      eng.pose.grip = true;
-    }
-    equipped.get(socket)?.dispose();
-    equipped.delete(socket);
-    if (!child) return;
-    mount.add(child.root);
-    alignEquipNodeToMount(child.root, child.anchors);
-    equipped.set(socket, child);
-  };
-
   const unequipSocket = (socket: string): void => {
     equipGen.invalidate(socket);
     if (!equipped.has(socket)) return;
-    commitEquippedChild(socket, eng.anchors[socket]!, null);
+    commitEquippedChild(eng, socket, eng.anchors[socket]!, null);
     applyPose(eng);
   };
 
@@ -1233,7 +1265,7 @@ export function createActorInstance(
         survivingMount.add(ch.root);
         alignEquipNodeToMount(ch.root, ch.anchors);
       } else {
-        ch.dispose();
+        releaseEquipment(ch);
         equipped.delete(s);
       }
     }
@@ -1345,7 +1377,7 @@ export function createActorInstance(
           child.dispose();
           return null;
         }
-        commitEquippedChild(socket, validateChild(socket, child), child);
+        commitEquippedChild(eng, socket, validateChild(eng, hostRig, socket, child), child);
       } catch (err) {
         child.dispose();
         throw err;
@@ -1394,7 +1426,7 @@ export function createActorInstance(
         }
         for (const item of staged) {
           item.mount = item.child
-            ? validateChild(item.socket, item.child)
+            ? validateChild(eng, hostRig, item.socket, item.child)
             : resolveSocketMount(eng.anchors, item.socket);
         }
       } catch (err) {
@@ -1403,7 +1435,7 @@ export function createActorInstance(
       }
       const result: Record<string, AshfoxActor | null> = {};
       for (const { socket, mount, child } of staged) {
-        commitEquippedChild(socket, mount, child);
+        commitEquippedChild(eng, socket, mount, child);
         result[socket] = child;
       }
       applyPose(eng);
@@ -1419,7 +1451,7 @@ export function createActorInstance(
       for (const [socket, child] of [...equipped.entries()]) {
         if (!isArmorEquippedEntry(socket, child.root, child.armor)) continue;
         equipGen.invalidate(socket);
-        commitEquippedChild(socket, eng.anchors[socket]!, null);
+        commitEquippedChild(eng, socket, eng.anchors[socket]!, null);
         removed = true;
       }
       if (removed) applyPose(eng);
@@ -1530,11 +1562,12 @@ export function createActorInstance(
       lifecycle = 'disposed';
       if (actorDisposed) return;
       actorDisposed = true;
+      eng.fixed?.();
       eng.pose.clear();
       eng.pose.restore();
       equipGen.invalidateAll();
       damageGen.invalidateAll();
-      for (const ch of equipped.values()) ch.dispose();
+      for (const ch of equipped.values()) releaseEquipment(ch);
       equipped.clear();
       for (const name of ACTOR_LAYERS) clearLayerSlot(eng, eng.layers[name]);
       eng.clipCache.clear();
@@ -1547,5 +1580,6 @@ export function createActorInstance(
       onDispose();
     },
   };
+  actorEngines.set(actor, eng);
   return actor;
 }

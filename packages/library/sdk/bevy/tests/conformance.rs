@@ -130,6 +130,49 @@ fn plugin_group_schedule_lifecycle_actors_origin() {
     a.update();
     let ok = rs::<Log>(a).1 == vec!["p", "step"] && rs::<Log>(a).2 >= 1;
     assert!(ok && rs::<Gc>(a).get(&gk).unwrap().ref_count() == 128);
+    use gameplay::entities::{
+        EntityAction,
+        EntityCommand::*,
+        EntityCue, EntityPose,
+        EntityStatus::{Loading, Removed},
+        EntityStep,
+    };
+    a.insert_resource(Time::<Fixed>::from_seconds(0.125));
+    a.world_mut().despawn(att);
+    let mut m = a.world_mut().resource_mut::<IM>();
+    let actor = m.adopt(k("runner"), host);
+    let tool = m.spawn(k("tool"));
+    m.command(&actor, Ready);
+    m.command(&tool, Ready);
+    m.command(&actor, Play(EntityAction::new("w")));
+    m.command(&tool, Equip(actor.clone(), SocketId::new("h").unwrap()));
+    a.add_systems(
+        FixedUpdate,
+        (|mut cues: MessageReader<EntityCue>, mut map: ResMut<IM>| {
+            for cue in cues.read() {
+                map.command(&cue.instance, Resident(false));
+            }
+        })
+        .in_set(EntityStep::Dispatch),
+    );
+    let step = |a: &mut App| a.world_mut().run_schedule(FixedUpdate);
+    for _ in 0..2 {
+        step(a);
+    }
+    assert!(rs::<IM>(a).resident(&tool));
+    step(a);
+    assert!(!rs::<IM>(a).resident(&tool));
+    let mut m = a.world_mut().resource_mut::<IM>();
+    let stale = m.spawn(k("runner"));
+    let live = m.spawn(k("runner"));
+    m.command(&stale, Ready);
+    step(a);
+    let m = rs::<IM>(a);
+    assert_eq!((m.status(&actor), m.status(&live)), (Removed, Loading));
+    let id = m.entity(&tool.key).unwrap();
+    assert!(m.resident(&tool) && a.world().get::<ChildOf>(id).is_none());
+    let pose = a.world().get::<EntityPose>(id).unwrap();
+    assert_eq!(pose.current.translation.x, 2.);
 }
 #[cfg(feature = "client")]
 #[test]
@@ -156,7 +199,8 @@ fn client_gltf_label_helper_and_exit_cleanup() {
         })
     };
     let e = sp(a, "m.glb");
-    a.update();
+    a.world_mut().flush();
+    a.world_mut().run_schedule(FixedUpdate);
     assert!(a.world().get::<War>(e).is_some() && rs::<IM>(a).entity(&k("m.glb")) == Some(e));
     go(a, Idle, 2);
     assert!(rs::<IM>(a).is_empty());

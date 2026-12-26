@@ -1,5 +1,5 @@
 import type * as THREE from 'three';
-import { createActorInstance } from './actor';
+import { createActorInstance, updateUnmanagedActor } from './actor';
 import { threeAdapter, type AshfoxGltfLoaderLike } from './adapter';
 import { createInstancedGroup, createTemplateCache } from './assets';
 import { createCrowdGroup } from './crowd';
@@ -419,7 +419,7 @@ export function createAshfoxRuntime(opts: AshfoxRuntimeOptions): AshfoxRuntime {
     loadImpacts,
     update(dt, cameraOrPos) {
       const camPos = cameraOrPos ? resolveWorldPos(cameraOrPos, CAM_SCRATCH) : undefined;
-      for (const actor of actors) actor.update(dt, camPos);
+      for (const actor of actors) updateUnmanagedActor(actor, dt, camPos);
       for (const crowd of crowds) crowd.update(dt);
       for (const [root, binding] of entityBindings) {
         syncDynamicEntityWetExposure(root, binding.world.queryWetExposureAt);
