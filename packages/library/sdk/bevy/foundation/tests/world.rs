@@ -363,6 +363,24 @@ fn sprite_atlas() {
             .read_sprite_atlas(&bytes, png.to_vec())
     };
     let blank = json!({"sprite":"s","width":7,"height":5,"pivot":{"x":2.5,"y":4},"sockets":{"tip":{"x":4,"y":1}},"hitboxes":[]});
+    let mut panel = blank.clone();
+    panel["nineSlice"] = json!({"left":1,"right":2,"top":1,"bottom":1});
+    panel["layout"] = json!({"minimum":{"width":5,"height":3},"content":{"x":1,"y":1,"w":4,"h":3},"horizontal":"repeat"});
+    let panel: ashfox_bevy_foundation::assets::game::sprite::SpriteFrame =
+        serde_json::from_value(panel).unwrap();
+    use bevy::math::UVec2;
+    assert!(panel.layout(UVec2::new(4, 3), 1).is_err());
+    for scale in 1..=4 {
+        let layout = panel.layout(UVec2::new(12, 3), scale).unwrap();
+        let (_, target, tile) = layout.patches().nth(4).unwrap();
+        assert_eq!(target, layout.content);
+        assert_eq!(target.size(), UVec2::new(9, 1) * scale);
+        assert_eq!(tile, UVec2::new(4, 1) * scale);
+        assert_eq!(
+            layout.socket("tip").unwrap(),
+            DVec2::new(8., 1.) * scale as f64
+        );
+    }
     let mut doc = json!({"format":"ashfox-sprite-atlas","version":1,"uvOrigin":"top-left","width":1,"height":1,
     "padding":0,"filter":"nearest","image":"sprites/atlas.png","sprites":{"a":blank,"b":blank},
     "clips":{"c":{"sprite":"s","ticksPerSecond":8,"loop":"once","events":[],"frames":[
@@ -370,7 +388,39 @@ fn sprite_atlas() {
     doc["sprites"]["a"]["trim"] = json!({"x":4,"y":1,"w":1,"h":1});
     doc["sprites"]["a"]["packed"] = json!({"x":0,"y":0,"w":1,"h":1});
     doc["clips"]["c"]["events"] = json!([{"name":"a","offset":0},{"name":"b","offset":1}]);
+    doc["clips"]["c"]["bind"] = json!({"state":"hover"});
     let atlas = load(&doc).unwrap();
+    use ashfox_bevy_foundation::assets::game::sprite::{SpriteAction::*, SpriteEdge, SpriteInput};
+    let mut button = atlas.control("s").unwrap();
+    let mut input = SpriteInput {
+        hover: true,
+        ..Default::default()
+    };
+    for (event, enabled, action, changed) in [
+        (None, true, None, true),
+        (None, true, None, true),
+        (None, true, None, false),
+        (Some(SpriteEdge::Press), true, None, true),
+        (None, false, Some(Cancel), false),
+        (Some(SpriteEdge::Release), true, None, true),
+        (Some(SpriteEdge::Activate), true, Some(Activate), true),
+    ] {
+        input.enabled = enabled;
+        assert_eq!(
+            button.update(&atlas, input, event, 0.125, |_| {}).unwrap(),
+            (action, changed)
+        );
+    }
+    doc["clips"]["c"]["bind"] = json!({"state":"value"});
+    let meter = load(&doc).unwrap();
+    let mut control = meter.control("s").unwrap();
+    for (value, frame) in [(0., "a"), (0.5, "b"), (1., "a")] {
+        input.value = value;
+        control
+            .update(&meter, input, None, 0., |_| panic!())
+            .unwrap();
+        assert_eq!(control.layers().next().unwrap().1, frame);
+    }
     let mut player = ashfox_bevy_foundation::SpritePlayer::default();
     let start = player.play(&atlas, "c").unwrap();
     assert_eq!(start.events.count(), 1);
@@ -388,6 +438,11 @@ fn sprite_atlas() {
     );
     assert!(atlas.frame_uv("b").is_none());
     for (path, value) in [
+        ("/clips/c/loop", json!("loop")),
+        (
+            "/sprites/b/hitboxes",
+            json!([{"kind":"hit","x":0,"y":0,"w":1,"h":1}]),
+        ),
         ("/sprites/a/packed/x", json!(1)),
         ("/clips/c/frames/0/frame", json!("bad")),
         ("/sprites/b/pivot/x", json!(f64::INFINITY)),
