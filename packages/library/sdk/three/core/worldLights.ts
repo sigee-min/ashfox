@@ -2,7 +2,7 @@ import { windowNightLevel } from '../../spec/timeStages';
 import { WORLD_POINT_LIGHT } from '../../spec/lightFixtures';
 import * as THREE from 'three';
 import { WORLD_ATMO_TUNING } from '../../spec/atmo';
-import { POINT_SHADOW_MAP_SIZE } from '../../spec/pointShadows';
+import { POINT_SHADOW_FADE_FRAMES, POINT_SHADOW_MAP_SIZE } from '../../spec/pointShadows';
 import { LOOK_QUALITY_TIERS, type LookQualitySpec, type LookQualityTier } from '../../spec/look';
 import { threeAdapter } from './adapter';
 import { collectRootMeshes } from './helpers';
@@ -18,6 +18,7 @@ import type { AshfoxWorldStateMeta } from './worldTypes';
 import {
   type ScheduledLight,
   type RankedLight,
+  type LightRanking,
   type LightKeyTable,
   LIGHT_ACTIVE_RANGE_M,
   binWorldLights,
@@ -41,7 +42,9 @@ interface PointSlot {
   entry?: RankedLight;
   ranked?: RankedLight;
   power: number;
-  score: number;
+  challenger?: number;
+  wins: number;
+  contested: boolean;
 }
 
 /** A chunk material cloned so its emissive can follow the resolved light schedule. */
@@ -61,8 +64,9 @@ interface LampGlow {
 
 const LIGHT_FADE_START_M = 62;
 const POINT_LIGHT_DECAY = 2.0;
-/** Challengers must beat an incumbent score by ~20% to reclaim its active or shadow slot. */
-const SLOT_HYSTERESIS = 0.8;
+// Require a 20% lower weighted distance for one fade interval to ignore camera jitter.
+const SHADOW_SCORE_RATIO = 0.8;
+const SHADOW_HOLD_FRAMES = POINT_SHADOW_FADE_FRAMES;
 const NOOP_RELEASE = (): void => {};
 const worldLights = new WeakMap<THREE.Object3D, ReturnType<typeof createWorldLighting>>();
 
@@ -98,7 +102,7 @@ function createPointSlot(root: THREE.Group, index: number, shadowSlot: boolean):
   light.shadow.normalBias = 0.025;
   light.shadow.bias = -0.0003;
   root.add(light);
-  return { index, light, shadowSlot, power: 0, score: Infinity };
+  return { index, light, shadowSlot, power: 0, wins: 0, contested: false };
 }
 
 function isShadowEligible(source: ScheduledLight): boolean {
@@ -156,50 +160,49 @@ function sortDropped(list: PointSlot[]): void {
   }
 }
 
-function beatsShadowSlot(challengerScore: number, challengerId: string, slot: PointSlot): boolean {
-  const threshold = slot.score * SLOT_HYSTERESIS;
-  return (
-    challengerScore < threshold ||
-    (challengerScore === threshold && compareSlotId(challengerId, slotId(slot)) < 0)
-  );
-}
-
-function findWorstThresholdSlot(eligible: readonly PointSlot[]): PointSlot | undefined {
-  let worst: PointSlot | undefined;
-  let worstThreshold = -Infinity;
-  for (let i = 0; i < eligible.length; i += 1) {
-    const slot = eligible[i]!;
-    const threshold = slot.score * SLOT_HYSTERESIS;
-    if (
-      !worst ||
-      threshold > worstThreshold ||
-      (threshold === worstThreshold && compareSlotId(slotId(slot), slotId(worst)) > 0)
-    ) {
-      worst = slot;
-      worstThreshold = threshold;
-    }
+// The shortlist of a full pool can omit an active owner before another lamp wins by 20%.
+function stillCompeting(
+  slot: PointSlot,
+  location: THREE.Vector3,
+  outdoor: number,
+  nearby: LightRanking,
+  slots: LightKeyTable<PointSlot>,
+): boolean {
+  const source = slot.entry!.source;
+  if (
+    !isShadowEligible(source) ||
+    (source.outdoor && outdoor <= 0) ||
+    location.distanceTo(slot.light.position) >= LIGHT_ACTIVE_RANGE_M
+  )
+    return false;
+  for (let i = 0; i < nearby.size; i++) {
+    const entry = nearby.values[i]!;
+    if (isShadowEligible(entry.source) && !lightKeyGet(slots, entry.key)?.shadowSlot) return true;
   }
-  return worst;
+  return false;
 }
 
-function findBeatenShadowSlot(
+// Candidates arrive best first. Pair each with a distinct weakest incumbent.
+function challengeShadow(
   eligible: readonly PointSlot[],
-  challengerScore: number,
-  challengerId: string,
+  entry: RankedLight,
 ): PointSlot | undefined {
   let worst: PointSlot | undefined;
-  for (let i = 0; i < eligible.length; i += 1) {
-    const slot = eligible[i]!;
-    if (!beatsShadowSlot(challengerScore, challengerId, slot)) continue;
+  for (const slot of eligible) {
+    if (slot.contested || entry.score >= slot.ranked!.score * SHADOW_SCORE_RATIO) continue;
     if (
       !worst ||
-      slot.score > worst.score ||
-      (slot.score === worst.score && compareSlotId(slotId(slot), slotId(worst)) > 0)
-    ) {
+      slot.ranked!.score > worst.ranked!.score ||
+      (slot.ranked!.score === worst.ranked!.score && slotId(slot) > slotId(worst))
+    )
       worst = slot;
-    }
   }
-  return worst;
+  if (!worst) return;
+  worst.contested = true;
+  worst.wins = worst.challenger === entry.key ? worst.wins + 1 : 1;
+  worst.challenger = entry.key;
+  // Recheck both keys and scores even on the frame after the old cube reached zero.
+  if (worst.wins >= SHADOW_HOLD_FRAMES && worst.light.shadow.intensity === 0) return worst;
 }
 
 function clearPointSlot(slot: PointSlot, slotMap: LightKeyTable<PointSlot>): void {
@@ -208,7 +211,7 @@ function clearPointSlot(slot: PointSlot, slotMap: LightKeyTable<PointSlot>): voi
   slot.entry = undefined;
   slot.ranked = undefined;
   slot.power = 0;
-  slot.score = Infinity;
+  slot.wins = 0;
   slot.light.intensity = 0;
   slot.light.color.setRGB(0, 0, 0);
   slot.light.distance = 0;
@@ -226,9 +229,9 @@ function assignPointSlot(
   }
   const { light } = slot;
   const { data } = entry.source;
+  if (prev?.key !== entry.key) slot.wins = 0;
   slot.entry = entry;
   slot.ranked = entry;
-  slot.score = entry.score;
   lightKeySet(slotMap, entry.key, slot);
   if (slot.shadowSlot) pointSources.set(light.shadow.camera, data.id);
   light.position.set(...data.position);
@@ -522,6 +525,17 @@ export function createWorldLighting(
     /** Replaces every light, for a world whose lights come and go with what it has loaded. */
     setLights(next: AshfoxWorldStateMeta): void {
       index = binWorldLights(next, keys);
+      // Explicit switch-off and unload override a pending handover, including outdoor fades.
+      for (const slot of slots) {
+        if (!slot.entry) continue;
+        const current = index.byId.get(slotId(slot));
+        if (current) {
+          assignPointSlot(slot, current, slotMap);
+        } else {
+          pointShadows.replaceSource(slot.light);
+          clearPointSlot(slot, slotMap);
+        }
+      }
       rebuildPool(activeQuality);
     },
     forEachPointLight: (visitor: (light: THREE.PointLight) => void) => visitPoints(slots, visitor),
@@ -572,12 +586,15 @@ export function createWorldLighting(
         const slot = slots[i]!;
         const ranked = findRankedEntry(nearby, slot.entry);
         slot.ranked = ranked;
-        if (ranked) slot.score = ranked.score;
+        slot.contested = false;
         if (slot.shadowSlot) {
           if (!slot.entry) {
             if (i < shadowEmpty) shadowEmpty = i;
           } else if (!ranked) {
-            droppedShadow.push(slot);
+            if (stillCompeting(slot, location, outdoor, nearby, slotMap)) {
+              slot.ranked = slot.entry;
+              eligibleShadow.push(slot);
+            } else droppedShadow.push(slot);
           } else if (!isShadowEligible(slot.entry.source)) {
             ineligibleShadow.push(slot);
           } else {
@@ -597,61 +614,40 @@ export function createWorldLighting(
       shadowIdle.empty = shadowEmpty;
       shadowIdle.dropped = 0;
       let ineligibleShadowCursor = 0;
-      let worstShadow: PointSlot | undefined;
-      let worstShadowDirty = true;
-      // Pass 1: retain/assign fixed shadow slots (indices 0..shadows-1) with ~20% score hysteresis.
+      // Pass 1: free slots first, then sustained challenges to active shadow owners.
       if (shadows > 0) {
         for (let i = 0; i < nearby.size; i += 1) {
           const entry = nearby.values[i]!;
           const source = entry.source;
           if (!isShadowEligible(source)) continue;
           const existing = lightKeyGet(slotMap, entry.key);
-          if (existing?.shadowSlot) {
-            existing.score = entry.score;
-            entry.shadowed = true;
-            continue;
-          }
-          let targetSlot = takeIdleSlot(slots, shadows, droppedShadow, shadowIdle);
-          let wasEligible = false;
-          if (!targetSlot && ineligibleShadowCursor < ineligibleShadow.length) {
-            targetSlot = ineligibleShadow[ineligibleShadowCursor++]!;
-          }
-          if (!targetSlot) {
-            if (worstShadowDirty) {
-              worstShadow = findWorstThresholdSlot(eligibleShadow);
-              worstShadowDirty = false;
-            }
-            if (worstShadow && beatsShadowSlot(entry.score, source.data.id, worstShadow)) {
-              targetSlot = findBeatenShadowSlot(eligibleShadow, entry.score, source.data.id);
-              wasEligible = targetSlot !== undefined;
-            }
-          }
+          if (existing?.shadowSlot) continue;
+          const targetSlot =
+            takeIdleSlot(slots, shadows, droppedShadow, shadowIdle) ??
+            ineligibleShadow[ineligibleShadowCursor++] ??
+            challengeShadow(eligibleShadow, entry);
           if (!targetSlot) continue;
-          const displaced = targetSlot.entry;
-          const displacedEntry = targetSlot.ranked;
+          const displacedEntry = findRankedEntry(nearby, targetSlot.entry);
           const displacedPower = targetSlot.power;
           const prevPower = existing ? existing.power : 0;
           pointShadows.replaceSource(targetSlot.light);
           if (existing) {
-            if (displaced && displacedEntry) {
-              assignPointSlot(existing, displaced, slotMap);
+            if (displacedEntry) {
+              assignPointSlot(existing, displacedEntry, slotMap);
               existing.power = displacedPower;
             } else {
               clearPointSlot(existing, slotMap);
               if (existing.index < nonShadowIdle.empty) nonShadowIdle.empty = existing.index;
             }
-          } else if (displaced && displacedEntry) {
+          } else if (displacedEntry) {
             const demoteSlot = takeIdleSlot(slots, count, droppedNonShadow, nonShadowIdle);
             if (demoteSlot) {
-              assignPointSlot(demoteSlot, displaced, slotMap);
+              assignPointSlot(demoteSlot, displacedEntry, slotMap);
               demoteSlot.power = displacedPower;
             }
           }
           assignPointSlot(targetSlot, entry, slotMap);
           targetSlot.power = prevPower;
-          entry.shadowed = true;
-          if (!wasEligible) eligibleShadow.push(targetSlot);
-          worstShadowDirty = true;
         }
       }
       // Pass 2: assign remaining sources to non-shadow slots first, then idle or dropped shadow
@@ -674,9 +670,11 @@ export function createWorldLighting(
       for (const slot of slots) {
         updatePointSlot(slot, outdoor, lightTime.value, blend, resolvedSchedule, slotMap);
         if (slot.shadowSlot) {
+          if (!slot.contested) slot.wins = 0;
           pointShadows.select(
             slot.light,
             Boolean(slot.entry && isShadowEligible(slot.entry.source)),
+            slot.wins >= SHADOW_HOLD_FRAMES,
           );
         }
       }

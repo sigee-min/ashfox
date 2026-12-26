@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import {
   createPointShadowSchedule,
+  POINT_SHADOW_FADE_FRAMES,
   pointShadowFaceMask,
   type PointShadowLight,
 } from '../../spec/pointShadows';
@@ -17,6 +18,7 @@ interface MutablePointShadowLight {
 interface LightShapeBuffer {
   readonly pair: [MutablePointShadowLight, MutablePointShadowLight];
   stored: 0 | 1;
+  releasing: boolean;
 }
 
 function writePointLightShape(
@@ -491,6 +493,12 @@ const compileNewCasters = (
   return faceRenderer.compileCasters(renderer, light, casters, camera);
 };
 
+// Clamp to the valid cube fade and reverse a cancelled release from its last rendered strength.
+function fadeShadow(light: THREE.PointLight, ready: number, release: boolean) {
+  const step = (release ? -1 : 1) / POINT_SHADOW_FADE_FRAMES;
+  light.shadow.intensity = Math.min(ready, Math.max(0, light.shadow.intensity + step));
+}
+
 export function createWorldPointShadows(budget: number) {
   const schedule = createPointShadowSchedule();
   const index = createPointCasterIndex();
@@ -540,6 +548,7 @@ export function createWorldPointShadows(budget: number) {
           { position: [0, 0, 0], radius: 0 },
         ],
         stored: 0,
+        releasing: false,
       };
       shapeBuffers.set(id, buffer);
     }
@@ -624,7 +633,7 @@ export function createWorldPointShadows(budget: number) {
       schedule.complete(job, frame);
     }
     for (const [id, light] of active) {
-      light.shadow.intensity = schedule.fade(id, frame);
+      fadeShadow(light, schedule.fade(id, frame), getShapeBuffer(id).releasing);
     }
     renderedFrame = frame;
   }
@@ -637,23 +646,18 @@ export function createWorldPointShadows(budget: number) {
       frame++;
       submittedInFrame = 0;
     },
-    select(light: THREE.PointLight, casts: boolean) {
+    select(light: THREE.PointLight, casts: boolean, release = false) {
       // Managed world lights never enter Three's six-face refresh path.
       light.shadow.autoUpdate = false;
       light.shadow.needsUpdate = false;
       if (!pooledSlots.has(light)) light.castShadow = casts;
-      if (casts) {
-        if (!active.has(light.id)) {
-          active.set(light.id, light);
-          light.shadow.intensity = 0;
-        }
-      } else {
-        retire(light);
-      }
+      if (!casts) return retire(light);
+      getShapeBuffer(light.id).releasing = release;
+      if (active.has(light.id)) return;
+      active.set(light.id, light);
+      light.shadow.intensity = 0;
     },
-    replaceSource(light: THREE.PointLight) {
-      retire(light);
-    },
+    replaceSource: retire,
     renderShadows,
     compile(renderer: THREE.WebGLRenderer, root: THREE.Object3D, camera: THREE.Camera) {
       const light = pooledSlots.values().next().value;
