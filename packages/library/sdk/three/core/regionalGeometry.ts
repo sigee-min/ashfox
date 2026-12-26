@@ -15,13 +15,18 @@ interface Plane {
   axis?: boolean;
 }
 
-interface Surface {
+interface RegionalSurface {
   name: string;
   planes: Plane[];
 }
 
 // Serialized as a worker entry. The same kernel runs in renderer-free hosts.
-function axes(array: THREE.TypedArray, offset: number, stride: number, count: number) {
+function encodeRegionalAxes(
+  array: THREE.TypedArray,
+  offset: number,
+  stride: number,
+  count: number,
+) {
   const codes = new Uint8Array(count);
   for (let i = 0, at = offset; i < count; i++, at += stride) {
     const x = array[at]!,
@@ -57,7 +62,7 @@ function packPlane(
   plane: Plane,
   source: string,
   validate: typeof checkPlane,
-  encode: typeof axes,
+  encode: typeof encodeRegionalAxes,
 ): Plane[] {
   const { name, array, offset, stride, normalized, layers, axis, size } = plane;
   const { count, terrain, kept } = validate(plane, source);
@@ -93,11 +98,11 @@ function packPlane(
   return packed;
 }
 function packSurface(
-  surfaces: Surface[],
+  surfaces: RegionalSurface[],
   pack: typeof packPlane,
   validate: typeof checkPlane,
-  encode: typeof axes,
-): Surface[] {
+  encode: typeof encodeRegionalAxes,
+): RegionalSurface[] {
   return surfaces.map(({ name, planes }) => ({
     name,
     planes: planes.flatMap((field) => pack(field, name, validate, encode)),
@@ -106,13 +111,13 @@ function packSurface(
 
 function runWorker(
   scope: {
-    onmessage: (e: MessageEvent<Surface[]>) => void;
-    postMessage: (value: Surface[] | string, transfer: Transferable[]) => void;
+    onmessage: (e: MessageEvent<RegionalSurface[]>) => void;
+    postMessage: (value: RegionalSurface[] | string, transfer: Transferable[]) => void;
   },
   convert: typeof packSurface,
   pack: typeof packPlane,
   validate: typeof checkPlane,
-  encode: typeof axes,
+  encode: typeof encodeRegionalAxes,
 ) {
   scope.onmessage = ({ data }) => {
     try {
@@ -127,7 +132,7 @@ function runWorker(
   };
 }
 
-const transfer = (surfaces: Surface[]) => {
+const surfaceBuffers = (surfaces: RegionalSurface[]) => {
   const buffers = new Set<ArrayBuffer>();
   for (const surface of surfaces)
     for (const plane of surface.planes) buffers.add(plane.array.buffer as ArrayBuffer);
@@ -150,7 +155,7 @@ function createPacker() {
           '(',
           runWorker.toString(),
           ')(self,',
-          [packSurface, packPlane, checkPlane, axes].join(','),
+          [packSurface, packPlane, checkPlane, encodeRegionalAxes].join(','),
           ')',
         ],
         {
@@ -167,17 +172,18 @@ function createPacker() {
     }
   }
   return {
-    pack(surfaces: Surface[]) {
-      if (typeof Worker === 'undefined') return packSurface(surfaces, packPlane, checkPlane, axes);
-      return new Promise<Surface[]>((resolve, reject) => {
+    pack(surfaces: RegionalSurface[]) {
+      if (typeof Worker === 'undefined')
+        return packSurface(surfaces, packPlane, checkPlane, encodeRegionalAxes);
+      return new Promise<RegionalSurface[]>((resolve, reject) => {
         worker ??= start();
         failed = reject;
-        worker.onmessage = ({ data }: MessageEvent<Surface[] | string>) => {
+        worker.onmessage = ({ data }: MessageEvent<RegionalSurface[] | string>) => {
           failed = undefined;
           if (typeof data === 'string') reject(new Error(data));
           else resolve(data);
         };
-        worker.postMessage(surfaces, transfer(surfaces));
+        worker.postMessage(surfaces, surfaceBuffers(surfaces));
       });
     },
     dispose: () => stop(new Error('Regional loader disposed')),
@@ -226,7 +232,7 @@ export function regionalGeometry(arrays: RegionalArrays) {
     signal?.throwIfAborted();
     gltf.scene.updateMatrixWorld(true);
     const meshes: THREE.Mesh[] = [];
-    const unique = new Map<THREE.BufferGeometry, Surface>();
+    const unique = new Map<THREE.BufferGeometry, RegionalSurface>();
     gltf.scene.traverse((node) => {
       const object = node as THREE.Mesh;
       if (!object.isMesh) return;

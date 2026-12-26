@@ -1,4 +1,4 @@
-import { ShaderChunk } from 'three';
+import * as THREE from 'three';
 import { getArtDirectionMaterial } from '../../../spec/artDirection';
 import type { AmbientTuningSpec } from '../../../spec/ambient';
 import { LOOK_QUALITY_TIERS, type LookQualitySpec } from '../../../spec/look';
@@ -243,7 +243,7 @@ const POM_SECTIONS = parseGlslSections(worldPomGlsl);
 
 // Decoding an axis can make Metal contract the shadow bias with the position
 // addition. Apply the sign after scaling to preserve the native rounding.
-const arrayShadowVertex = ShaderChunk.shadowmap_vertex.replace(
+const arrayShadowVertex = THREE.ShaderChunk.shadowmap_vertex.replace(
   /shadowWorldNormal \* ((?:directional|point)LightShadows\[ i \]\.shadowNormalBias)/gu,
   'sign(shadowWorldNormal) * (abs(shadowWorldNormal) * $1)',
 );

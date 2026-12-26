@@ -67,7 +67,11 @@ const THREE_SPEC_MODULES: readonly string[] = [
 ];
 
 /** Layer 2 adapter contract and shared parsers every revision bridge builds on. */
-const THREE_CORE_CONTRACT_MODULES: readonly string[] = ['adapter.ts', 'glslSections.ts'];
+const THREE_CORE_CONTRACT_MODULES: readonly string[] = [
+  'adapter.ts',
+  'glslSections.ts',
+  'regionalNormal.ts',
+];
 
 /** Layer 3 revision bridge; `adapter.ts` binds it before any runtime module resolves primitives. */
 const THREE_ADAPTER_MODULES: readonly string[] = [
@@ -149,7 +153,9 @@ const THREE_CORE_MODULES: readonly string[] = [
   'worldRayState.ts',
   'regionalSource.ts',
   'regionalStream.ts',
+  'regionalGeometry.ts',
   'regionalTile.ts',
+  'regionalSlots.ts',
   'regionalTextures.ts',
   'regionalRelief.ts',
   'regionalPrograms.ts',

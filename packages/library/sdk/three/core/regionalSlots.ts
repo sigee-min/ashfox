@@ -3,7 +3,7 @@
 import type * as THREE from 'three';
 import { geometryBytes, type RegionalTileData } from './regionalTile';
 
-interface Slot {
+interface RegionalDrawSlot {
   generation: number;
   data?: RegionalTileData;
 }
@@ -14,15 +14,15 @@ interface Retirement {
   done: (reusable: boolean) => void;
 }
 
-function release(slot: Slot) {
+function release(slot: RegionalDrawSlot) {
   for (const mesh of slot.data!.meshes) mesh.geometry.dispose();
   slot.data = undefined;
 }
 
 export class RegionalSlots {
-  private readonly active = new WeakMap<RegionalTileData, Slot>();
+  private readonly active = new WeakMap<RegionalTileData, RegionalDrawSlot>();
   private readonly updates = new WeakMap<RegionalTileData, (() => void)[]>();
-  private readonly free: Slot[] = [];
+  private readonly free: RegionalDrawSlot[] = [];
   private readonly pending: Retirement[] = [];
 
   constructor(private readonly context: () => WebGL2RenderingContext | undefined) {}
