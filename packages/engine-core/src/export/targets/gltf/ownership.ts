@@ -6,7 +6,7 @@ import type {
   RegionalLightMember,
 } from '../../../../../library/sdk/spec/regionalIndex';
 import type { ModelCompileProduct } from '../../../compiler/directory/models';
-import { modelFrame } from '../../../compiler/world/modelFrame';
+import { modelFrame } from '../../../compiler/assets/modelFrame';
 import { TRIANGLE_OWNERS, type GltfDocument, type FaceOwner } from './contract';
 
 const duplicate = (parts: string[]) => new Set(parts).size !== parts.length;

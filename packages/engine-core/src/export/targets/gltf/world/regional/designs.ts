@@ -20,7 +20,7 @@ import type { AmbientEffects } from '../../../../../compiler/world/ambientEffect
 import { buildingLightEffects, clusterWorldLights } from '../../../../../compiler/world/emission';
 import { resolveUrbanNightLightProfile } from '../../../../../compiler/world/fixtureLights';
 import { indexLightEnclosures } from '../../../../../compiler/world/lightEnclosure';
-import { modelFrame, lightAnchorPoint } from '../../../../../compiler/world/modelFrame';
+import { modelFrame, lightAnchorPoint } from '../../../../../compiler/assets/modelFrame';
 import type { RegionalInput, RegionalPlan } from '../../../../../compiler/world/regional';
 import {
   fixtureSpecOf,
