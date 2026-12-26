@@ -30,6 +30,8 @@ import {
   structureFrameOffset,
 } from '../spatial';
 import { type BlockDescriptor } from '../tiles';
+import { cacheBlockState } from './atlasTiles';
+import { rotateBox } from './shapes';
 
 export const isInsideEnclosedRoom = (
   grid: StructureGrid,
@@ -536,6 +538,7 @@ export const HEARTH_LIGHT_KIND: PlayableLight['kind'] = 'hearth';
 
 /** Runtime light descriptor derived from a canonical linear `EmissionRecord`. */
 interface ActiveLightDescriptor {
+  readonly offset?: readonly [number, number, number];
   readonly kind: PlayableLight['kind'];
   readonly color: string;
   readonly intensity: number;
@@ -579,14 +582,24 @@ export const collectEmissiveAliases = (
   return aliases;
 };
 
+// A single glowing box locates the bulb. Whole blocks and distributed glows use the cell centre.
+const bulbOffset = (desc: BlockDescriptor, state: StructureGrid['states'][number]) => {
+  const glow = desc.boxes.filter((box) => (box.layer ?? desc.layer) === 'emissive');
+  if (glow.length !== 1) return undefined;
+  const { from, to } = rotateBox(glow[0]!, cacheBlockState(state).facing);
+  return [(from[0] + to[0]) / 32, (from[1] + to[1]) / 32, (from[2] + to[2]) / 32] as const;
+};
+
 const precomputeStateProfiles = (
+  grid: StructureGrid,
   descs: readonly BlockDescriptor[],
 ): readonly (ActiveLightDescriptor | null)[] =>
-  descs.map((desc) => {
+  descs.map((desc, index) => {
     const emission = desc.emissive;
     if (!emissionEmitsPointLight(emission)) return null;
     return {
       kind: classifyBlockLightKind(desc, emission),
+      offset: bulbOffset(desc, grid.states[index]!),
       color: linearRgbToHex(emission.color),
       intensity: emission.intensity,
       radius: emission.radius,
@@ -718,7 +731,7 @@ const collectBlockLights = (
 ): readonly PlayableLight[] => {
   const [w, h, d] = grid.size;
   const [dx, dy, dz] = structureFrameOffset(grid);
-  const stateProfiles = precomputeStateProfiles(descs);
+  const stateProfiles = precomputeStateProfiles(grid, descs);
   const lights: PlayableLight[] = [];
   for (let idx = 0; idx < w * h * d; idx += 1) {
     const active = lightProfileAt(grid, emissiveAliases, stateProfiles, idx);
@@ -726,9 +739,10 @@ const collectBlockLights = (
     const x = idx % w;
     const z = Math.floor(idx / w) % d;
     const y = Math.floor(idx / (w * d));
+    const [ox, oy, oz] = active.offset ?? [0.5, 0.5, 0.5];
     lights.push({
       id: cellLightId(x, y, z),
-      position: [x + 0.5 + dx, y + 0.5 + dy, z + 0.5 + dz],
+      position: [x + ox + dx, y + oy + dy, z + oz + dz],
       color: active.color,
       intensity: active.intensity,
       radius: active.radius,

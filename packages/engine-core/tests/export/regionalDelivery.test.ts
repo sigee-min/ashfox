@@ -824,7 +824,7 @@ const run = async (root: string): Promise<void> => {
   assert.equal(new Set(ids).size, 18);
   assert.equal(Math.round(lamps.reduce((n, l) => n + l.intensity, 0) * 10), 216);
   const group = lamps.find((l) => l.members.length > 1)!;
-  assert.deepEqual(group.position, [7, 2.5, 5]);
+  assert.deepEqual(group.position, [7, 2.25, 5]);
   assert.deepEqual(
     group.members.map((m) => m.id),
     ids.slice(7),
