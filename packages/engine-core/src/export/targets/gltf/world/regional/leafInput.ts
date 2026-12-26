@@ -2,6 +2,7 @@
  * Turns planned tiles into what a finest tile is built from. A planned tile is kept only as its
  * slice; a leaf is cut from its own slice and the eight around it, with a fixed padding.
  */
+import { REGIONAL_LEAF_PAD as LEAF_PAD } from '../../../../../../../../packages/library/sdk/spec/regionalIndex';
 import type { CardinalDir } from '../../../../../compiler/world/access';
 import type { PlacedObject } from '../../../../../compiler/world/regional';
 import type { PlacedStructure, RegionalTile } from '../../../../../compiler/world/regional';
@@ -10,9 +11,6 @@ import { isWay } from './way';
 import { FULL } from './spans';
 import { COLUMN_FLAG, NO_WATER } from './types';
 import type { Columns, Decoration, LeafInput, Placement, RegionalContext } from './types';
-
-/** Columns around a tile that the baked data of the tile reads. */
-const LEAF_PAD = 16;
 
 export interface TileSlice {
   readonly tx: number;

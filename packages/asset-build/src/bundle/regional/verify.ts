@@ -10,8 +10,7 @@ import { Readable } from 'node:stream';
 import { setImmediate as nextTurn } from 'node:timers/promises';
 import {
   REGIONAL_INDEX_FILE,
-  REGIONAL_SECTION_ORDER,
-  REGIONAL_SECTIONS,
+  checkRegionalSections,
   joinRegionalFile,
   readRegionalHeader,
   readRegionalLine,
@@ -63,30 +62,16 @@ const claim = (waiting: Set<string>, { level, x, z, children }: RegionalTileReco
 const checkTile = (
   directory: string,
   tile: RegionalTileRecord,
-  { minTx, minTz, maxTx, maxTz }: RegionalHeader['bounds'],
+  bounds: RegionalHeader['bounds'],
   gate: ReturnType<typeof createWorldGate> | undefined,
 ): Built[] => {
   const pack = readChecked(directory, tile.pack);
-  const order: readonly string[] = REGIONAL_SECTION_ORDER;
-  let end = 0;
-  let last = -1;
+  const inside = checkRegionalSections(tile, bounds);
   for (const [name, { offset, length, sha256 }] of Object.entries(tile.sections)) {
-    const place = order.indexOf(name);
-    if (place <= last) refuse(`${tile.pack.path} has its ${name} section out of order`);
-    last = place;
-    if (offset !== end || sha256Of(pack.subarray(offset, offset + length)) !== sha256) {
+    if (sha256Of(pack.subarray(offset, offset + length)) !== sha256)
       refuse(`${tile.pack.path} has a broken ${name} section`);
-    }
-    end = offset + length;
   }
-  if (end !== pack.length) refuse(`${tile.pack.path} holds bytes that no section names`);
-  const inside = tile.x >= minTx && tile.x < maxTx && tile.z >= minTz && tile.z < maxTz;
-  const sections = REGIONAL_SECTIONS[tile.level === 0 && inside ? 'finest' : 'parent'];
-  const needed: string[] = [...sections];
-  if (tile.placements > 0) needed.push('placements');
-  const missing = needed.find((name) => !tile.sections[name]);
-  if (missing) refuse(`${tile.pack.path} lacks its ${missing} section`);
-  return gate?.(tile, pack, tile.level === 0 && inside) ?? [];
+  return gate?.(tile, pack, inside) ?? [];
 };
 
 /**

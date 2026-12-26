@@ -50,6 +50,46 @@ fn regional_vectors_take_memory_in_one_order() {
     }
     lines.push(serde_json::json!({ "tiles": tiles.len() }).to_string());
     let index = std::sync::Arc::new(read_regional_index(&lines.join("\n")).unwrap());
+    {
+        use ashfox_bevy_foundation::regional::{RegionalCompletion, RegionalEdits};
+        let mut outer = header.clone();
+        outer["bounds"]["maxTx"] = 0.into();
+        let text = [&[outer.to_string()], &lines[1..]].concat().join("\n");
+        let mut edits = RegionalEdits::open("w", 1, &text, tiles.len(), text.len()).unwrap();
+        let columns = [serde_json::from_value(case["eye"].clone()).unwrap()];
+        let keys = edits.dependencies(&columns).unwrap();
+        assert_eq!(
+            keys,
+            [
+                "w/0/1/0", "w/0/1/1", "w/0/2/0", "w/0/2/1", "w/1/0/0", "w/1/1/0"
+            ]
+        );
+        let mut ticket = edits.revision().clone();
+        ticket.revision += 1;
+        let records: Vec<_> = keys
+            .iter()
+            .map(|key| {
+                let mut tile = edits.tile(key).unwrap().clone();
+                tile.pack.sha256 = tile.sections["mesh"].sha256.clone();
+                tile
+            })
+            .collect();
+        for data in *b"yxx" {
+            let replies = keys
+                .iter()
+                .rev()
+                .map(|key| RegionalCompletion {
+                    key: key.clone(),
+                    ticket: ticket.clone(),
+                    bytes: vec![data],
+                })
+                .collect();
+            let before = edits.revision().revision;
+            let result = edits.swap(ticket.clone(), &columns, records.clone(), replies);
+            assert_eq!(result.is_ok(), data == b'x' && before == 0);
+        }
+        assert_eq!(edits.revision(), &ticket);
+    }
     for (at, wrong) in [
         ("tilePx", "3"),
         ("layers/0/borderLayer", "1"),

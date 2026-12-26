@@ -863,6 +863,40 @@ const run = async (root: string): Promise<void> => {
   assert.match(refusal({ eye_above: 4000 })!, /Preview "gate" stands .* over eye_above = 4m/);
   const first = await publishRegional(root, delivery.writeRegional(world));
   const { header, tiles: kept } = checkDelivery(first.directory, plan);
+  const text = readFileSync(join(first.directory, spec.REGIONAL_INDEX_FILE), 'utf8');
+  const edits = await spec.RegionalEdits.open('w', 1, text, kept.size, first.writtenBytes);
+  const columns = [[-1, -1]] as const;
+  const keys = edits.dependencies(columns);
+  assert.deepEqual(keys.slice(0, 4), ['w/0/-1/-1', 'w/0/-1/0', 'w/0/0/-1', 'w/0/0/0']);
+  const records = keys.map((key) => edits.tile(key)!);
+  const ticket = { ...edits.revision, revision: 1 };
+  const replies = records
+    .map((record) => ({
+      ticket: { ...ticket },
+      key: spec.regionalChunkKey('w', record),
+      bytes: readFileSync(join(first.directory, record.pack.path)),
+    }))
+    .reverse();
+  const prepare = () => edits.prepare(ticket, columns, records, replies);
+  await assert.rejects(edits.prepare(ticket, columns, records, replies.slice(1)));
+  const reply = replies[0]!;
+  reply.ticket.generation--;
+  await assert.rejects(prepare());
+  reply.ticket.generation++;
+  reply.bytes[0]! ^= 1;
+  await assert.rejects(prepare());
+  reply.bytes[0]! ^= 1;
+  const swap = await prepare();
+  assert.equal(edits.revision.revision, 0);
+  assert.deepEqual(
+    swap().map((d) => d.key),
+    keys,
+  );
+  assert.throws(swap);
+  assert.equal(
+    (await publishRegional(root, { edits, sourceRevision: header.revision })).generation,
+    first.generation,
+  );
   const finestTile = [...kept.values()].find((tile) => tile.level === 0)!;
   const parent = [...kept.values()].find(
     (tile) => tile.level === 1 && tile.wayEdgeErrorBlocks === -1,

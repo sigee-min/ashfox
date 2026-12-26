@@ -1385,6 +1385,49 @@ export interface RegionalIndex {
   readonly tiles: ReadonlyMap<string, RegionalTileRecord>;
 }
 
+const checkRegionalChildren = (
+  tile: RegionalTileRecord,
+  get: (key: string) => RegionalTileRecord | undefined,
+) => {
+  const { level, x, z, children } = tile;
+  const key = regionalTileKey(level, x, z);
+  for (let child = 0; child < 4; child += 1) {
+    const name = regionalTileKey(level - 1, 2 * x + (child & 1), 2 * z + (child >> 1));
+    if (!(children & (1 << child))) continue;
+    const below = get(name) ?? fail(`misses ${name} under ${key}`);
+    if (
+      tile.wayEdgeErrorBlocks !== -1 &&
+      (below.wayEdgeErrorBlocks === -1 || below.wayEdgeErrorBlocks > tile.wayEdgeErrorBlocks)
+    )
+      fail(`lost way refinement under ${key}`);
+  }
+};
+
+/** Validate the layout before either a durable or an in-memory publication. */
+export const checkRegionalSections = (
+  tile: RegionalTileRecord,
+  { minTx, minTz, maxTx, maxTz }: RegionalHeader['bounds'],
+) => {
+  let end = 0;
+  let last = -1;
+  const order: readonly string[] = REGIONAL_SECTION_ORDER;
+  for (const [name, { offset, length }] of Object.entries(tile.sections)) {
+    const place = order.indexOf(name);
+    if (place <= last) fail(`${tile.pack.path} has its ${name} section out of order`);
+    last = place;
+    if (offset !== end || !length) fail(`${tile.pack.path} has a broken ${name} section`);
+    end += length;
+  }
+  if (end !== tile.pack.bytes) fail(`${tile.pack.path} holds bytes that no section names`);
+  const inside =
+    tile.level === 0 && tile.x >= minTx && tile.x < maxTx && tile.z >= minTz && tile.z < maxTz;
+  const needed: string[] = [...REGIONAL_SECTIONS[inside ? 'finest' : 'parent']];
+  if (tile.placements > 0) needed.push('placements');
+  const missing = needed.find((name) => !tile.sections[name]);
+  if (missing) fail(`${tile.pack.path} lacks its ${missing} section`);
+  return inside;
+};
+
 /** The whole index; a missing end record, child or double tile is an error. */
 export const readRegionalIndex = (text: string): RegionalIndex => {
   const lines = text.split('\n').filter((line) => line.length > 0);
@@ -1398,20 +1441,10 @@ export const readRegionalIndex = (text: string): RegionalIndex => {
       end = record.end;
       continue;
     }
-    const { level, x, z, children } = record.tile;
+    const { level, x, z } = record.tile;
     const key = regionalTileKey(level, x, z);
     if (tiles.has(key)) fail(`holds tile ${key} twice`);
-    for (let child = 0; child < 4; child += 1) {
-      const name = regionalTileKey(level - 1, 2 * x + (child & 1), 2 * z + (child >> 1));
-      if (!(children & (1 << child))) continue;
-      const below = tiles.get(name) ?? fail(`misses ${name} under ${key}`);
-      if (
-        record.tile.wayEdgeErrorBlocks !== -1 &&
-        (below.wayEdgeErrorBlocks === -1 ||
-          below.wayEdgeErrorBlocks > record.tile.wayEdgeErrorBlocks)
-      )
-        fail(`lost way refinement under ${key}`);
-    }
+    checkRegionalChildren(record.tile, (k) => tiles.get(k));
     tiles.set(key, record.tile);
   }
   if (!end || end.tiles !== tiles.size) fail('is cut off');
@@ -1519,3 +1552,250 @@ export const selectRegionalTiles = (
   for (const [x, z] of header.roots) visit(header.rootLevel, x, z);
   return shown;
 };
+
+/** The baked visibility and light halo read by cutLeaf, in blocks. */
+export const REGIONAL_LEAF_PAD = 16;
+
+/** The block belongs to floor(block / tileBlocks), including at negative seams. */
+export const regionalChunkKey = (
+  world: string,
+  { level, x, z }: Pick<RegionalTileRecord, 'level' | 'x' | 'z'>,
+): string => `${world}/${regionalTileKey(level, x, z)}`;
+
+export interface RegionalRevision {
+  readonly world: string;
+  /** Hex digest of the original index, as in current.json. */
+  readonly baseDigest: string;
+  /** Host epoch, advanced on every reopen even if the digest is unchanged. */
+  readonly generation: number;
+  readonly revision: number;
+}
+
+/** Invalidate these ranges together, even for a receiver whose own bytes did not change.
+ * A removed section has only a before range. */
+export interface RegionalDirty {
+  readonly key: string;
+  readonly before: RegionalTileRecord['sections'];
+  readonly after: RegionalTileRecord['sections'];
+}
+
+/** Target epoch and revision travel with every asynchronous result. */
+export interface RegionalCompletion {
+  readonly ticket: RegionalRevision;
+  readonly key: string;
+  readonly bytes: Uint8Array;
+}
+
+interface RegionalReplacement {
+  readonly record: RegionalTileRecord;
+  readonly bytes: Uint8Array<ArrayBuffer>;
+}
+
+const digestHex = async (bytes: Uint8Array<ArrayBuffer>) =>
+  Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', bytes)), (b) =>
+    b.toString(16).padStart(2, '0'),
+  ).join('');
+
+const sameRevision = (a: RegionalRevision, b: RegionalRevision) =>
+  a.world === b.world &&
+  a.generation === b.generation &&
+  a.baseDigest === b.baseDigest &&
+  a.revision === b.revision;
+
+const pendingPacks = (
+  revision: RegionalRevision,
+  completed: readonly RegionalCompletion[],
+  limit: number,
+) => {
+  const pending = new Map<string, Uint8Array>();
+  let size = 0;
+  for (const result of completed) {
+    if (!sameRevision(revision, result.ticket) || pending.has(result.key))
+      fail('unexpected completion');
+    if ((size += result.bytes.length) > limit) fail('oversized change');
+    pending.set(result.key, result.bytes);
+  }
+  return pending;
+};
+
+const checkReplacement = async ({ record, bytes }: RegionalReplacement) => {
+  if ('sha256:' + (await digestHex(bytes)) !== record.pack.sha256) fail('corrupt tile');
+  for (const section of Object.values(record.sections)) {
+    const { offset, length, sha256 } = section;
+    if ('sha256:' + (await digestHex(bytes.subarray(offset, offset + length))) !== sha256)
+      fail('corrupt section');
+  }
+};
+
+/** Existing tree only. The host supplies the union of old and new occupied columns,
+ * including owners of changed placements and vegetation, and any further receivers
+ * (e.g. a long-range light). Workers cannot narrow that footprint. Each dependency
+ * covers the entire pack, including visibility, ray bricks and all referenced sections.
+ */
+export class RegionalEdits {
+  #changes = new Map<string, RegionalReplacement>();
+  #revision: RegionalRevision;
+  readonly #base: RegionalIndex;
+  readonly #tiles: number;
+  readonly #bytes: number;
+
+  private constructor(
+    base: RegionalIndex,
+    revision: RegionalRevision,
+    tiles: number,
+    bytes: number,
+  ) {
+    this.#base = base;
+    this.#revision = Object.freeze(revision);
+    this.#tiles = tiles;
+    this.#bytes = bytes;
+  }
+
+  static async open(world: string, generation: number, text: string, tiles: number, bytes: number) {
+    if (!world || ![generation, tiles, bytes].every((n) => Number.isSafeInteger(n) && n >= 0))
+      fail('invalid edit bounds');
+    const baseDigest = await digestHex(new TextEncoder().encode(text));
+    return new RegionalEdits(
+      readRegionalIndex(text),
+      { world, generation, baseDigest, revision: 0 },
+      tiles,
+      bytes,
+    );
+  }
+
+  get revision() {
+    return this.#revision;
+  }
+
+  #original(key: string) {
+    const prefix = this.#revision.world + '/';
+    return key.startsWith(prefix) ? this.#base.tiles.get(key.slice(prefix.length)) : undefined;
+  }
+
+  tile(key: string) {
+    const record = this.#changes.get(key)?.record ?? this.#original(key);
+    return record && structuredClone(record);
+  }
+
+  /** Unchanged packs stay in the base generation and can be evicted normally. */
+  payload(key: string) {
+    return this.#changes.get(key)?.bytes.slice();
+  }
+
+  #include(keys: Set<string>, x: number, z: number, owner: boolean) {
+    for (let level = 0; level <= this.#base.header.rootLevel; level++) {
+      const key = regionalChunkKey(this.#revision.world, { level, x, z });
+      if (keys.has(key)) return;
+      if (!this.#original(key)) {
+        if (owner || level) fail('missing edit owner or parent');
+        return;
+      }
+      keys.add(key);
+      if (keys.size > this.#tiles) fail('too many dependencies');
+      x = Math.floor(x / 2);
+      z = Math.floor(z / 2);
+    }
+  }
+
+  dependencies(columns: readonly (readonly [number, number])[]): string[] {
+    if (!columns.length || columns.length > this.#tiles) fail('invalid edit footprint');
+    const { tileBlocks } = this.#base.header;
+    const keys = new Set<string>();
+    const at = (p: number) => Math.floor(p / tileBlocks);
+    for (const [x, z] of columns) {
+      if (![x, z].every((p) => (p | 0) === p)) fail('invalid edit coordinate');
+      this.#include(keys, at(x), at(z), true);
+      for (let i = at(x - REGIONAL_LEAF_PAD); i <= at(x + REGIONAL_LEAF_PAD); i++)
+        for (let j = at(z - REGIONAL_LEAF_PAD); j <= at(z + REGIONAL_LEAF_PAD); j++)
+          this.#include(keys, i, j, false);
+    }
+    return [...keys].sort();
+  }
+
+  /** Validate against the planner's records, independently of completion order. The
+   * returned function is the only mutation. Invoke it once at the frame boundary. */
+  async prepare(
+    ticket: RegionalRevision,
+    columns: readonly (readonly [number, number])[],
+    records: readonly RegionalTileRecord[],
+    completed: readonly RegionalCompletion[],
+  ) {
+    const previous = this.#revision;
+    const revision = Object.freeze({ ...previous, revision: previous.revision + 1 });
+    if (!sameRevision(revision, ticket) || !Number.isSafeInteger(revision.revision))
+      fail('stale revision');
+    const keys = this.dependencies(columns);
+    if (keys.length !== completed.length || keys.length !== records.length)
+      fail('incomplete change');
+    const pending = pendingPacks(revision, completed, this.#bytes);
+    const next = new Map(this.#changes);
+    const dirty = new Map<string, RegionalDirty>();
+    const checks: RegionalReplacement[] = [];
+    for (const input of records) {
+      const record = readTile(structuredClone(input));
+      const key = regionalChunkKey(revision.world, record);
+      const old = this.#original(key) ?? fail('unknown chunk');
+      const bytes = pending.get(key) ?? fail('missing completion');
+      pending.delete(key);
+      if (
+        old.pack.path !== record.pack.path ||
+        old.children !== record.children ||
+        old.neighbours !== record.neighbours ||
+        bytes.length !== record.pack.bytes
+      )
+        fail('changed topology or size');
+      checkRegionalSections(record, this.#base.header.bounds);
+      const current = this.#changes.get(key)?.record ?? old;
+      dirty.set(key, { key, before: current.sections, after: record.sections });
+      const entry = { record, bytes: new Uint8Array(bytes) };
+      checks.push(entry);
+      if (JSON.stringify(record) === JSON.stringify(old)) next.delete(key);
+      else next.set(key, entry);
+    }
+    if (next.size > this.#tiles) fail('too many retained chunks');
+    let held = 0;
+    for (const { bytes } of next.values())
+      if ((held += bytes.length) > this.#bytes) fail('too many retained bytes');
+    const ranges = keys.map((key) => dirty.get(key) ?? fail('missing dependency'));
+    for (const entry of checks) {
+      checkRegionalChildren(
+        entry.record,
+        (k) => next.get(revision.world + '/' + k)?.record ?? this.#base.tiles.get(k),
+      );
+      await checkReplacement(entry);
+    }
+    const result = structuredClone(ranges);
+    return () => {
+      if (this.#revision !== previous) fail('stale frame');
+      this.#changes = next;
+      this.#revision = revision;
+      return result;
+    };
+  }
+
+  /** Stream one ordinary generation in original postorder. Capture once before any I/O. */
+  fold(sourceRevision: string, read: (path: string) => Uint8Array): Iterable<RegionalOutput> {
+    const { header, tiles } = this.#base;
+    const changes = this.#changes;
+    const { world } = this.#revision;
+    const encoder = new TextEncoder();
+    function* files(): Generator<RegionalOutput> {
+      const line = (value: unknown) => ({
+        kind: 'index' as const,
+        bytes: encoder.encode(JSON.stringify(value) + '\n'),
+      });
+      yield line({ ...header, revision: sourceRevision });
+      for (const file of regionalHeaderFiles(header)) {
+        for (const path of regionalPartPaths(file)) yield { kind: 'file', path, bytes: read(path) };
+      }
+      for (const tile of tiles.values()) {
+        const entry = changes.get(regionalChunkKey(world, tile));
+        const path = tile.pack.path;
+        yield { kind: 'file', path, bytes: entry?.bytes.slice() ?? read(path) };
+        yield line(entry?.record ?? tile);
+      }
+      yield line({ tiles: tiles.size });
+    }
+    return files();
+  }
+}
