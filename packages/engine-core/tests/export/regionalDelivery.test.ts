@@ -17,6 +17,8 @@ import { createRegionalBricks } from '../../../library/sdk/three/core/regionalBr
 import { createRegionalInteriors } from '../../../library/sdk/three/core/regionalInteriors';
 import { createRegionalDraw } from '../../../library/sdk/three/core/regionalDraw';
 import { createRegionalShore } from '../../../library/sdk/three/core/regionalShore';
+import { SpatialWorld } from '../../../library/sdk/three/core/spatial/world';
+import { RegionalSpatial } from '../../../library/sdk/three/core/spatial/regional';
 import { openRegionalSource } from '../../../library/sdk/three/core/regionalSource';
 import { createRegionalTileReader } from '../../../library/sdk/three/core/regionalTile';
 import { createRegionalStream } from '../../../library/sdk/three/core/regionalStream';
@@ -82,6 +84,23 @@ const readBack = async (root: string): Promise<void> => {
       return new Response(body, { status: body === file ? 200 : 206 });
     }) as typeof fetch;
     const source = await openRegionalSource('current.json', { fetchFn });
+    const spatial = new RegionalSpatial(source, 'w');
+    const ground = {
+      origin: [-0.5, 100, -0.5],
+      probe: { kind: 'point' },
+      path: { kind: 'ground', travel: 200 },
+      limit: 4,
+    } as const;
+    const capped = new SpatialWorld(spatial.revision, 1, 64, { call: 2, frame: 2, contacts: 1 });
+    assert.equal(capped.query(ground).status, 'unknown');
+    assert.equal(capped.query(ground).status, 'truncated');
+    assert.equal(spatial.query(ground).status, 'unknown');
+    await spatial.load(-1, -1);
+    assert.equal(spatial.query(ground).status, 'hit');
+    const pending = spatial.load(-1, -1);
+    spatial.dispose();
+    await assert.rejects(pending);
+    assert.equal(spatial.resident, 0);
     const hall = source.index.header.archetypes.find((a) => a.id === 'kit.hall')!;
     const shell = hall.files.find((f) => f.role === 'interior.glb')!;
     if (ranges) {
@@ -823,8 +842,22 @@ const run = async (root: string): Promise<void> => {
   for (const row of queries) {
     const chunk = (key: string) => ('missing' in row && key === row.missing ? undefined : [entity]);
     const snapshot = { revision, blockMeters: 1, tileBlocks: 64, chunk };
-    const result = querySpatial(snapshot, JSON.parse(JSON.stringify(row.query)));
+    const query = JSON.parse(JSON.stringify(row.query));
+    const result = querySpatial(snapshot, query);
+    const native = new SpatialWorld(revision, 1, 64);
+    for (const x of [-1, 0])
+      for (const z of [-1, 0]) {
+        const data = chunk(spec.regionalChunkKey(revision.world, { level: 0, x, z }));
+        if (data) native.publish(x, z, data);
+      }
+    const got = native.query(query);
     assert.equal(result.status, row.status, row.name);
+    assert.equal(got.status, result.status, row.name);
+    assert.equal(got.hits.length, result.hits.length, row.name);
+    for (const [i, hit] of got.hits.entries()) {
+      assert.equal(hit.id, result.hits[i]!.id, row.name);
+      assert.ok(Math.abs(hit.distance - result.hits[i]!.distance) < 1e-10, row.name);
+    }
     if ('distance' in row)
       assert.ok(Math.abs(result.hits[0]!.distance - row.distance!) < 1e-10, row.name);
   }
