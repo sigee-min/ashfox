@@ -84,6 +84,31 @@ model test_piece {
 
 registerTest(
   (async () => {
+    for (const fps of [24, 60]) {
+      const [strike] = compileActors({
+        strike: bipedSource(
+          'BipedSkeleton',
+          'strike',
+          `
+        motion strike : biped.BipedRig { purpose = action; duration = 2s; fps = ${fps}; loop = loop;
+          layer l : biped_walk {}
+          cue 0.5s..1s event "blade" at weapon_tip as hit_window id strike { power = 3; }
+          cue 1s sound "whoosh" at weapon_tip;
+          cue 1s vfx "slash" at weapon_tip;
+          cue 1s..1.5s event "dodge" as cancel_window;
+          cue 2s event "bolt" as reload_insert;
+        } motions = [strike = strike];`,
+        ),
+      });
+      const { gltf } = await exportModelProductToGlb(strike!);
+      const cues = gltf.animations![0]!.extras!.ashfoxCues!;
+      assert.equal(
+        cues.map((c) => `${c.semantic}:${c.edge}@${c.phase}`).join(' '),
+        'footstep:point@0.02 hit_window:open@0.25 hit_window:close@0.5 cancel_window:open@0.5 ' +
+          'sound_cue:point@0.5 vfx_trigger:point@0.5 footstep:point@0.52 cancel_window:close@0.75 reload_insert:point@1',
+      );
+      assert.equal(cues.find((c) => c.eventId === 'strike')?.payload?.power, 3);
+    }
     const [hearth] = compileActors({
       fireplace: loadStdLibsCached().get('std/asset/furniture/fireplace')!,
     });

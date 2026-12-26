@@ -218,7 +218,7 @@ export const bakeClip = (clip: ClipSpec): BakedClip => {
     loop: clip.loop,
     loopMode: clip.loopMode ?? clip.loop,
     channels,
-    cues: normalizeMotionCues(clip.duration, clip.cues ?? [], evaluator.gaitCues),
+    cues: normalizeMotionCues(clip.cues ?? [], evaluator.gaitCues),
     sampledFrames: frames.length,
   });
 };

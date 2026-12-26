@@ -188,6 +188,31 @@ own timestamp and interpolation precision limits. glTF rejects a STEP sampler
 when retained key times collide in Float32, rather than dropping a value change
 or emitting an invalid time accessor.
 
+### Gameplay cues
+
+Inside a motion, write `cue 0.2s..0.4s event "blade" at weapon_tip as hit_window id strike { power = 3; }`.
+The quoted name selects the channel. An optional `id` names a unique occurrence within the clip.
+Omit it to use declaration order. Payload fields accept numbers, strings and booleans.
+
+Use `hit_window`, `cancel_window` or `i_frame` for nonempty half-open intervals.
+Split a window at the loop seam. Use one time for `projectile_release`, `reload_insert`,
+`impact` or `hitstop`. Generic events also accept ranges. For example,
+`cue 0.4s event "bolt" as reload_insert;` reports an insertion. The host updates inventory.
+The gait solver emits one `footstep` per touchdown, including its foot and optional sound.
+A `sound` or `vfx` cue names a resource and emits `sound_cue` or `vfx_trigger`.
+
+Each exported boundary has one `phase` between zero and one. Multiply it by
+`ashfoxDurationSeconds` for seconds. At equal phases, closes precede opens and then points,
+in source order within each group. Playback enters zero once and crosses every boundary
+after the old position through the new position, finishing phase one before the next zero.
+Holding does nothing. Three.js `actor.seekLayer('base', seconds)` and Bevy `seek_layer`
+reconcile windows without replaying points. Interruption closes owned windows with
+`interrupt`. Only incoming clips deliver during a fade. Use positive playback speeds.
+
+In Three.js, register `actor.onCue('*', callback)` before `actor.play('strike')`.
+In Bevy, observe `AshfoxAnimationCue`. Identify each delivery by `instance`, `generation`,
+`cue.clip`, `cue.cycle`, `eventId` and `cue.edge`. The host decides damage and cancellation.
+
 ## Set loop and duration behavior
 
 Choose one of the three accepted loop values:

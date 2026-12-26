@@ -230,6 +230,7 @@ export interface LayerSpec {
 }
 
 export type CueEvent = Readonly<MotionCue>;
+export type ContactCue = Omit<CueEvent, 'eventId'>;
 
 export interface JointPose {
   readonly position?: Vec3;

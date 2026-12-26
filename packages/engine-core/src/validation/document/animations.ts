@@ -1,4 +1,4 @@
-import { MOTION_PURPOSES, CUE_SEMANTICS } from '../../../../library/sdk/language/motion';
+import { MOTION_PURPOSES, TIMELINE_SEMANTICS } from '../../../../library/sdk/language/motion';
 import {
   closedRecord,
   expectArray,
@@ -142,13 +142,14 @@ const validateCue = (
   cueEntry: unknown,
   cp: string,
   durationSeconds: unknown,
+  ids: Set<string>,
   context: ContractContext,
 ): void => {
   const cue = closedRecord(
     cueEntry,
     cp,
-    ['kind', 'time', 'name'],
-    ['endTime', 'anchor', 'payload', 'semantic', 'dedup', 'foot'],
+    ['kind', 'time', 'name', 'semantic', 'eventId'],
+    ['endTime', 'anchor', 'payload', 'foot'],
     context,
   );
   if (!cue) return;
@@ -156,15 +157,16 @@ const validateCue = (
   expectFiniteNumber(cue.time, `${cp}.time`, context);
   expectString(cue.name, `${cp}.name`, context);
   if (hasOwn(cue, 'endTime')) expectFiniteNumber(cue.endTime, `${cp}.endTime`, context);
-  if (hasOwn(cue, 'semantic'))
-    expectLiteral(cue.semantic, CUE_SEMANTICS, `${cp}.semantic`, context);
-  if (hasOwn(cue, 'dedup')) expectFiniteNumber(cue.dedup, `${cp}.dedup`, context);
+  expectLiteral(cue.semantic, TIMELINE_SEMANTICS, `${cp}.semantic`, context);
+  if (typeof cue.eventId !== 'string' || !cue.eventId || ids.has(cue.eventId))
+    reject(context, cp, `${cp} requires a unique event ID.`);
+  else ids.add(cue.eventId);
   for (const key of ['anchor', 'foot'])
     if (hasOwn(cue, key)) expectString(cue[key], `${cp}.${key}`, context);
   if (typeof cue.time === 'number' && typeof durationSeconds === 'number') {
     const end = typeof cue.endTime === 'number' ? cue.endTime : cue.time;
-    if (cue.time < 0 || end < cue.time || end > durationSeconds) {
-      reject(context, cp, `${cp} must satisfy 0 <= time <= endTime <= durationSeconds.`);
+    if (cue.time < 0 || (hasOwn(cue, 'endTime') && end <= cue.time) || end > durationSeconds) {
+      reject(context, cp, `${cp} must satisfy 0 <= time < endTime <= durationSeconds.`);
     }
   }
   if (hasOwn(cue, 'payload')) {
@@ -217,8 +219,11 @@ export const validateAnimations = (value: unknown, context: ContractContext): vo
       validateTriggerTrack(e, p, context),
     );
     if (hasOwn(record, 'cues')) {
+      const ids = new Set<string>();
+      if (typeof record.durationSeconds === 'number' && record.durationSeconds <= 0)
+        reject(context, path, 'Cue timelines require positive duration.');
       expectArray(record.cues, `${path}.cues`, context)?.forEach((cueEntry, i) =>
-        validateCue(cueEntry, `${path}.cues[${i}]`, record.durationSeconds, context),
+        validateCue(cueEntry, `${path}.cues[${i}]`, record.durationSeconds, ids, context),
       );
     }
   });
