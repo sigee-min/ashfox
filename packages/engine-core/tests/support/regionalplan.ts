@@ -59,8 +59,8 @@ for (const name of [
 const STREETS = `
   export curve inner { distance = [0b]; cover = [0.6]; between = step; } export curve outer { distance = [0b]; cover = [0.4]; between = step; }
   export street lane { width = 3b; bend = 5b; grade = 0.5; headroom = 3b; setback = (0b, 4b);
-    shore_limit = 1b; shore_wish = 4b; turn_cost = 4b; span = 24b; shoulder { width = 1b; surface = paving; } junction = paving; crossing = paving; stair = paving; bridge = paving; threshold = paving;
-    steps { landing = (3b, 7b); jag = 2b; bank = paving; } end { square = yard; size = (7b, 7b); } }
+    shore_limit = 1b; shore_wish = 4b; turn_cost = 4b; span = 24b; shoulder { width = 1b; surface = paving; } junction = paving; crossing = paving; stair = paving; bridge = paving;
+    steps { landing = (3b, 7b); bank = paving; } end { square = yard; size = (7b, 7b); } }
   export square yard { field = paving; }
   export surface trod { layer on { block = solids.block_cobblestone; weight = 1; }
     layer off { block = solids.block_gravel; weight = 0; edge = 1; } }
@@ -81,10 +81,10 @@ const STREETS = `
     from = top; reach = (2b, 2b); clear = 1b; item stone { use = stone; weight = 1; } }
   export street dressed { width = 3b; bend = 5b; grade = 0.5; headroom = 3b; setback = (0b, 4b);
     shore_limit = 1b; shore_wish = 4b; turn_cost = 4b; span = 24b; junction = paving;
-    crossing = paving; stair = flight; bridge = paving; threshold = paving; edges = [railing, course, mounted, draped];
+    crossing = paving; stair = flight; bridge = paving; edges = [railing, course, mounted, draped];
     verge { width = 1b; surface = sward; }
     waterfront { surface = quayed; wall = faced; coping = coped; reach = 24b; steps = 2b; }
-    steps { landing = (3b, 7b); jag = 2b; bank = wall; } end { square = yard; size = (7b, 7b); } }
+    steps { landing = (3b, 7b); bank = wall; } end { square = yard; size = (7b, 7b); } }
   export square crowded { field = paving; center = post; bypass = 4b; }
   export square court { field = paving; center = post; bypass = 1b;
     ring rim { width = 1b; surface = paving; edges = lamp_row; opening = 3b; }

@@ -221,7 +221,6 @@ export interface WorldStreet {
   readonly crossing: WorldContentRef;
   readonly stair: WorldContentRef;
   readonly bridge: WorldContentRef;
-  readonly threshold: WorldContentRef;
   readonly edges?: readonly WorldContentRef[];
   readonly lot_edge?: WorldContentRef;
   readonly shoulder?: { readonly width: number; readonly surface: WorldContentRef };
@@ -243,7 +242,6 @@ export interface WorldStreet {
   };
   readonly steps: {
     readonly landing: WorldRange;
-    readonly jag: number;
     readonly bank: WorldContentRef;
   };
   readonly end: { readonly square: WorldContentRef; readonly size: readonly [number, number] };

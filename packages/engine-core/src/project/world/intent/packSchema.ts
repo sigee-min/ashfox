@@ -305,7 +305,6 @@ export const WORLD_PACK_TABLE = deepFreeze({
     crossing: paved('Surface of crossings.'),
     stair: paved('Surface of stairs and half steps.'),
     bridge: paved('Surface of bridge decks.'),
-    threshold: paved('Surface of the cell before a door.'),
     edges: {
       valueKind: 'refOrList',
       packRefs: ['edge'],
@@ -346,7 +345,6 @@ export const WORLD_PACK_TABLE = deepFreeze({
   },
   steps: {
     landing: span(1, 64, 'Length of a landing between steps.'),
-    jag: count(0, 16, 'How far the edge of a step runs forward and back across the way.'),
     bank: paved('Surface of the bank or low wall beside a step.'),
   },
   end: { square: linked('square', 'Square in which the street ends.'), size: squareSize },

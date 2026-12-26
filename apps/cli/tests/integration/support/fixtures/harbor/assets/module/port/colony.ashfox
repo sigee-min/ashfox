@@ -130,32 +130,32 @@ module colony {
   export street dock {
     width = 5b; bend = 4b; grade = 0.25; headroom = 5b;
     setback = (1b, 3b); shore_limit = 0b; shore_wish = 2b; turn_cost = 6b; span = 24b;
-    junction = deck; crossing = deck; stair = deck; bridge = track; threshold = deck;
+    junction = deck; crossing = deck; stair = deck; bridge = track;
     sidewalk { width = 1b; surface = deck; curb = track; rise = 0b; }
     waterfront { surface = track; wall = track; coping = deck; reach = 8b; }
     edges = [signals, dock_lights, canisters, guard];
     lot_edge = salt_gardens;
-    steps { landing = (4b, 8b); jag = 0b; bank = cliffs; }
+    steps { landing = (4b, 8b); bank = cliffs; }
     end { square = pad; size = (7b, 7b); }
   }
   export street service {
     width = 3b; bend = 2b; grade = 0.5; headroom = 3b;
     setback = (1b, 2b); shore_limit = 1b; shore_wish = 4b; turn_cost = 2b; span = 24b;
-    junction = deck; crossing = deck; stair = deck; bridge = track; threshold = deck;
+    junction = deck; crossing = deck; stair = deck; bridge = track;
     verge { width = 1b; surface = flats; }
     edges = path_lights;
     lot_edge = salt_gardens;
-    steps { landing = (2b, 4b); jag = 1b; bank = cliffs; }
+    steps { landing = (2b, 4b); bank = cliffs; }
     end { square = pad; size = (5b, 5b); }
   }
   export street haul {
     width = 4b; bend = 3b; grade = 0.5; headroom = 5b;
     setback = (1b, 3b); shore_limit = 1b; shore_wish = 6b; turn_cost = 4b; span = 24b;
-    junction = deck; crossing = deck; stair = deck; bridge = track; threshold = deck;
+    junction = deck; crossing = deck; stair = deck; bridge = track;
     verge { width = 2b; surface = salt_shore; }
     edges = [lights, troughs];
     lot_edge = salt_gardens;
-    steps { landing = (3b, 6b); jag = 0b; bank = cliffs; }
+    steps { landing = (3b, 6b); bank = cliffs; }
     end { square = pad; size = (5b, 5b); }
   }
 

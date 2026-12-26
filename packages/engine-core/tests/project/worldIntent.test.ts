@@ -41,9 +41,9 @@ module ${id} {
   export curve bands { distance = [0b, 40b]; cover = [1, 0.3]; between = step; }
   export street village_lane { width = 3b; bend = 5b; grade = 0.5; headroom = 3b; setback = (0b, 2b);
     shore_limit = 1b; shore_wish = 6b; turn_cost = 7b; span = 24b; crossing_every = 40b; shoulder { width = 1b; surface = lane; }
-    junction = lane; crossing = lane; stair = lane; bridge = lane; threshold = lane; lot_edge = hedge;
+    junction = lane; crossing = lane; stair = lane; bridge = lane; lot_edge = hedge;
     edges = [lamps, hedge]; verge { width = 1b; surface = lawn; } sidewalk { width = 1b; surface = paving; rise = 0.5b; }
-    steps { landing = (3b, 7b); jag = 2b; bank = lawn; } end { square = nook; size = (7b, 7b); }
+    steps { landing = (3b, 7b); bank = lawn; } end { square = nook; size = (7b, 7b); }
     junction_square { square = nook; size = (9b, 9b); rank = central; arms = 3; } }
   export edge lamps { at = [curb]; side = alternate; spacing = (5b, 9b); order = even; attach = ground;
     clear = 1b; post = maple; item lamp { use = light; weight = 1; } }
@@ -119,7 +119,7 @@ const PACK_BAD: [string, string, string][] = [
   ['= trees.maple_autumn', '= trees.maple_winter', 'world.pack-missing-export'],
   ['shore_wish = 6b', 'shore_wish = 0b', 'world.invalid-street'],
   ['spacing = (5b, 9b);', '', 'world.invalid-edge'],
-  ['steps { landing = (3b, 7b); jag = 2b; bank = lawn; }', '', 'world.missing-block'],
+  ['steps { landing = (3b, 7b); bank = lawn; }', '', 'world.missing-block'],
   ['stair = lane;', '', 'world.missing-field'],
   ['end { square = nook;', 'end { square = paving;', 'world.wrong-export-kind'],
   ['plinth = 2b;', '', 'world.missing-field'],

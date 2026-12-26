@@ -371,8 +371,8 @@ module boats {
   export street quayside {
     width = 3b; bend = 5b; grade = 0.5; headroom = 3b; setback = (0b, 2b);
     shore_limit = 1b; shore_wish = 3b; turn_cost = 4b; span = 24b;
-    junction = sand; crossing = sand; stair = sand; bridge = sand; threshold = sand;
-    steps { landing = (3b, 7b); jag = 1b; bank = sand; }
+    junction = sand; crossing = sand; stair = sand; bridge = sand;
+    steps { landing = (3b, 7b); bank = sand; }
     end { square = landing; size = (5b, 5b); }
   }
   export terrain coast {

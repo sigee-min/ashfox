@@ -500,7 +500,6 @@ A class of streets for path.street: widths, section, steps, ends and edges.
 | `crossing` | `{"kind":"ref","target":"export"}` | false | — | Surface of crossings. |
 | `stair` | `{"kind":"ref","target":"export"}` | false | — | Surface of stairs and half steps. |
 | `bridge` | `{"kind":"ref","target":"export"}` | false | — | Surface of bridge decks. |
-| `threshold` | `{"kind":"ref","target":"export"}` | false | — | Surface of the cell before a door. |
 | `edges` | `{"kind":"ref","target":"export"}` | true | — | What stands along the street. |
 | `lot_edge` | `{"kind":"ref","target":"export"}` | true | — | What closes the front of a lot, such as a hedge or a wall. |
 
@@ -949,7 +948,6 @@ steps { } in an export street.
 | 필드 | 타입과 제약 조건 | 선택 여부 | 기본값 | 설명 |
 | --- | --- | --- | --- | --- |
 | `landing` | `{"kind":"vec2","unit":"block","min":1,"max":64}` | false | — | Length of a landing between steps. |
-| `jag` | `{"kind":"number","integer":true,"unit":"block","min":0,"max":16}` | false | — | How far the edge of a step runs forward and back across the way. |
 | `bank` | `{"kind":"ref","target":"export"}` | false | — | Surface of the bank or low wall beside a step. |
 
 ### `structure_audit`
