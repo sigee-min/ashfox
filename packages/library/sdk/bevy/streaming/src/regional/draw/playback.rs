@@ -11,7 +11,7 @@ use bevy::animation::{AnimatedBy, AnimationPlayer, AnimationTargetId};
 use bevy::asset::{AssetId, Assets, Handle};
 use bevy::ecs::system::EntityCommands;
 use bevy::gltf::{Gltf, GltfAssetLabel, GltfExtras};
-use bevy::gltf::{GltfMesh, GltfSkin};
+use bevy::gltf::{GltfMesh, GltfNode, GltfSkin};
 use bevy::mesh::skinning::SkinnedMesh;
 use bevy::prelude::*;
 use bevy::world_serialization::WorldAssetRoot;
@@ -305,6 +305,7 @@ type FixtureAssets<'w> = (
     Res<'w, Assets<Gltf>>,
     Res<'w, Assets<GltfMesh>>,
     Res<'w, Assets<GltfSkin>>,
+    Res<'w, Assets<GltfNode>>,
 );
 
 // Resolve GLB primitive and skin handles while the instance is still hidden.
@@ -312,10 +313,10 @@ pub(super) fn bind_fixtures(
     ready: On<WorldInstanceReady>,
     mut commands: Commands,
     (roots, lights): (Query<&Fixtures>, Query<&RoomLighting>),
-    (files, parts, skins): FixtureAssets,
+    (files, parts, skins, nodes): FixtureAssets,
     mut shapes: ResMut<Assets<Mesh>>,
     (children, meshes): (Query<&Children>, Query<(&Mesh3d, Option<&SkinnedMesh>)>),
-    joints: Query<(&Transform, &AnimatedBy)>,
+    (joints, parents): (Query<(&Transform, &AnimatedBy)>, Query<&ChildOf>),
 ) {
     let Ok(binding) = roots.get(ready.entity) else {
         return;
@@ -351,6 +352,17 @@ pub(super) fn bind_fixtures(
             }
         }
     }
+    // Match the imported entity chain to glTF nodes once, including unweighted parents.
+    let mut parent_by_node = HashMap::new();
+    if !driven.is_empty() {
+        for handle in &file.nodes {
+            if let Some(node) = nodes.get(handle) {
+                for child in &node.children {
+                    parent_by_node.insert(child.id(), handle.id());
+                }
+            }
+        }
+    }
     for child in children.iter_descendants::<Children>(ready.entity) {
         let Ok((mesh, skin)) = meshes.get(child) else {
             continue;
@@ -369,6 +381,9 @@ pub(super) fn bind_fixtures(
                     .insert(FixtureSurface { building, sources });
             }
         }
+        if driven.is_empty() {
+            continue;
+        }
         let Some(skin) = skin else { continue };
         let Some(original) = file
             .skins
@@ -379,15 +394,22 @@ pub(super) fn bind_fixtures(
             continue;
         };
         for (node, &entity) in original.joints.iter().zip(&skin.joints) {
-            if let Some(&source) = driven.get(&node.id())
-                && let Ok((&rest, &player)) = joints.get(entity)
-            {
-                commands.entity(entity).insert(Driven {
-                    building,
-                    source,
-                    player,
-                    rest,
-                });
+            let mut id = node.id();
+            for entity in std::iter::once(entity).chain(parents.iter_ancestors(entity)) {
+                if let Some(source) = driven.remove(&id)
+                    && let Ok((&rest, &player)) = joints.get(entity)
+                {
+                    commands.entity(entity).insert(Driven {
+                        building,
+                        source,
+                        player,
+                        rest,
+                    });
+                }
+                let Some(&parent) = parent_by_node.get(&id) else {
+                    break;
+                };
+                id = parent;
             }
         }
     }
