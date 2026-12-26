@@ -122,7 +122,7 @@ impl RoomLighting {
     ) -> impl Iterator<Item = (Vec3, Vec3, &'a RegionalLight)> {
         self.lamps.iter().filter_map(move |l| {
             if l.room.as_ref() != Some(&room.id)
-                || !room.emitters.iter().any(|e| e.id == l.id && e.default_on)
+                || room.emitters.iter().any(|e| e.id == l.id && !e.default_on)
                 || l.radius <= 0.
                 || l.intensity <= 0.
             {

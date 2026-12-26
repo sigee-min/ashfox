@@ -678,6 +678,7 @@ class RegionalWorld {
         standing.map((at): RoomPlacement => ({
           id: at.id,
           interior: header.archetypes[at.archetype]!.interior!,
+          lights: header.archetypes[at.archetype]!.lights,
           matrix: regionalPlacementMatrix(header, { pivot: [0, 0] }, at, new THREE.Matrix4()).scale(
             new THREE.Vector3(bm, bm, bm),
           ),
