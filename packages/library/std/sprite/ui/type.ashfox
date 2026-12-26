@@ -1,604 +1,388 @@
 ashfox 1
 module type {
   import "std/sprite/ui/panel" as panel;
+  import "std/sprite/ui/type_ink" as ink;
 
   // Seven rows above the baseline and one for descenders.
-  // Use the ink width plus tracking for each advance. Digits are tabular.
+  // Set each following part relative to the previous part's advance.
+  // Advances include one clear column. The digit cell stays five pixels wide.
   export design metrics {
     cell = (5px, 8px);
     baseline = 7px;
     tracking = 1px;
-    space = 3px;
+    space = (3px, 0px);
     digit_advance = 5px;
   }
 
   export resource lower_a : part {
-    patch ink {
-      at = (0px, 0px);
-      rows = ["....","....",".000","...0",".000","0..0",".000"];
-      material = panel.line; tone = 4; outline = off; intent = glyph;
-    }
+    anchor advance { at = (5px, 0px); }
+    part glyph { use = ink.lower_a; }
   }
   export resource lower_b : part {
-    patch ink {
-      at = (0px, 0px);
-      rows = ["0...","0...","000.","0..0","0..0","0..0","000."];
-      material = panel.line; tone = 4; outline = off; intent = glyph;
-    }
+    anchor advance { at = (5px, 0px); }
+    part glyph { use = ink.lower_b; }
   }
   export resource lower_c : part {
-    patch ink {
-      at = (0px, 0px);
-      rows = ["....","....",".000","0...","0...","0...",".000"];
-      material = panel.line; tone = 4; outline = off; intent = glyph;
-    }
+    anchor advance { at = (5px, 0px); }
+    part glyph { use = ink.lower_c; }
   }
   export resource lower_d : part {
-    patch ink {
-      at = (0px, 0px);
-      rows = ["...0","...0",".000","0..0","0..0","0..0",".000"];
-      material = panel.line; tone = 4; outline = off; intent = glyph;
-    }
+    anchor advance { at = (5px, 0px); }
+    part glyph { use = ink.lower_d; }
   }
   export resource lower_e : part {
-    patch ink {
-      at = (0px, 0px);
-      rows = ["....","....",".00.","0..0","0000","0...",".000"];
-      material = panel.line; tone = 4; outline = off; intent = glyph;
-    }
+    anchor advance { at = (5px, 0px); }
+    part glyph { use = ink.lower_e; }
   }
   export resource lower_f : part {
-    patch ink {
-      at = (0px, 0px);
-      rows = ["...0","..0.",".0..","000.",".0..",".0..",".0.."];
-      material = panel.line; tone = 4; outline = off; intent = glyph;
-    }
+    anchor advance { at = (5px, 0px); }
+    part glyph { use = ink.lower_f; }
   }
   export resource lower_g : part {
-    patch ink {
-      at = (0px, 0px);
-      rows = ["....","....",".000","0..0","0..0",".000","...0","000."];
-      material = panel.line; tone = 4; outline = off; intent = glyph;
-    }
+    anchor advance { at = (5px, 0px); }
+    part glyph { use = ink.lower_g; }
   }
   export resource lower_h : part {
-    patch ink {
-      at = (0px, 0px);
-      rows = ["0...","0...","000.","0..0","0..0","0..0","0..0"];
-      material = panel.line; tone = 4; outline = off; intent = glyph;
-    }
+    anchor advance { at = (5px, 0px); }
+    part glyph { use = ink.lower_h; }
   }
   export resource lower_i : part {
-    patch ink {
-      at = (0px, 0px);
-      rows = ["0",".","0","0","0","0","0"];
-      material = panel.line; tone = 4; outline = off; intent = glyph;
-    }
+    anchor advance { at = (2px, 0px); }
+    part glyph { use = ink.lower_i; }
   }
   export resource lower_j : part {
-    patch ink {
-      at = (0px, 0px);
-      rows = [".0","..",".0",".0",".0",".0",".0","0."];
-      material = panel.line; tone = 4; outline = off; intent = glyph;
-    }
+    anchor advance { at = (3px, 0px); }
+    part glyph { use = ink.lower_j; }
   }
   export resource lower_k : part {
-    patch ink {
-      at = (0px, 0px);
-      rows = ["0...","0...","0..0","0.0.","00..","0.0.","0..0"];
-      material = panel.line; tone = 4; outline = off; intent = glyph;
-    }
+    anchor advance { at = (5px, 0px); }
+    part glyph { use = ink.lower_k; }
   }
   export resource lower_l : part {
-    patch ink {
-      at = (0px, 0px);
-      rows = ["0","0","0","0","0","0","0"];
-      material = panel.line; tone = 4; outline = off; intent = glyph;
-    }
+    anchor advance { at = (2px, 0px); }
+    part glyph { use = ink.lower_l; }
   }
   export resource lower_m : part {
-    patch ink {
-      at = (0px, 0px);
-      rows = [".....",".....","00.0.","0.0.0","0.0.0","0.0.0","0.0.0"];
-      material = panel.line; tone = 4; outline = off; intent = glyph;
-    }
+    anchor advance { at = (6px, 0px); }
+    part glyph { use = ink.lower_m; }
   }
   export resource lower_n : part {
-    patch ink {
-      at = (0px, 0px);
-      rows = ["....","....","000.","0..0","0..0","0..0","0..0"];
-      material = panel.line; tone = 4; outline = off; intent = glyph;
-    }
+    anchor advance { at = (5px, 0px); }
+    part glyph { use = ink.lower_n; }
   }
   export resource lower_o : part {
-    patch ink {
-      at = (0px, 0px);
-      rows = ["....","....",".00.","0..0","0..0","0..0",".00."];
-      material = panel.line; tone = 4; outline = off; intent = glyph;
-    }
+    anchor advance { at = (5px, 0px); }
+    part glyph { use = ink.lower_o; }
   }
   export resource lower_p : part {
-    patch ink {
-      at = (0px, 0px);
-      rows = ["....","....","000.","0..0","0..0","000.","0...","0..."];
-      material = panel.line; tone = 4; outline = off; intent = glyph;
-    }
+    anchor advance { at = (5px, 0px); }
+    part glyph { use = ink.lower_p; }
   }
   export resource lower_q : part {
-    patch ink {
-      at = (0px, 0px);
-      rows = ["....","....",".000","0..0","0..0",".000","...0","...0"];
-      material = panel.line; tone = 4; outline = off; intent = glyph;
-    }
+    anchor advance { at = (5px, 0px); }
+    part glyph { use = ink.lower_q; }
   }
   export resource lower_r : part {
-    patch ink {
-      at = (0px, 0px);
-      rows = ["...","...",".00","0..","0..","0..","0.."];
-      material = panel.line; tone = 4; outline = off; intent = glyph;
-    }
+    anchor advance { at = (4px, 0px); }
+    part glyph { use = ink.lower_r; }
   }
   export resource lower_s : part {
-    patch ink {
-      at = (0px, 0px);
-      rows = ["....","....",".000","0...",".00.","...0","000."];
-      material = panel.line; tone = 4; outline = off; intent = glyph;
-    }
+    anchor advance { at = (5px, 0px); }
+    part glyph { use = ink.lower_s; }
   }
   export resource lower_t : part {
-    patch ink {
-      at = (0px, 0px);
-      rows = ["...",".0.","000",".0.",".0.",".0.","..0"];
-      material = panel.line; tone = 4; outline = off; intent = glyph;
-    }
+    anchor advance { at = (4px, 0px); }
+    part glyph { use = ink.lower_t; }
   }
   export resource lower_u : part {
-    patch ink {
-      at = (0px, 0px);
-      rows = ["....","....","0..0","0..0","0..0","0..0",".000"];
-      material = panel.line; tone = 4; outline = off; intent = glyph;
-    }
+    anchor advance { at = (5px, 0px); }
+    part glyph { use = ink.lower_u; }
   }
   export resource lower_v : part {
-    patch ink {
-      at = (0px, 0px);
-      rows = [".....",".....","0...0","0...0","0...0",".0.0.","..0.."];
-      material = panel.line; tone = 4; outline = off; intent = glyph;
-    }
+    anchor advance { at = (6px, 0px); }
+    part glyph { use = ink.lower_v; }
   }
   export resource lower_w : part {
-    patch ink {
-      at = (0px, 0px);
-      rows = [".....",".....","0...0","0...0","0.0.0","0.0.0",".0.0."];
-      material = panel.line; tone = 4; outline = off; intent = glyph;
-    }
+    anchor advance { at = (6px, 0px); }
+    part glyph { use = ink.lower_w; }
   }
   export resource lower_x : part {
-    patch ink {
-      at = (0px, 0px);
-      rows = ["....","....","0..0",".00.",".00.","0..0","0..0"];
-      material = panel.line; tone = 4; outline = off; intent = glyph;
-    }
+    anchor advance { at = (5px, 0px); }
+    part glyph { use = ink.lower_x; }
   }
   export resource lower_y : part {
-    patch ink {
-      at = (0px, 0px);
-      rows = ["....","....","0..0","0..0","0..0",".000","...0",".00."];
-      material = panel.line; tone = 4; outline = off; intent = glyph;
-    }
+    anchor advance { at = (5px, 0px); }
+    part glyph { use = ink.lower_y; }
   }
   export resource lower_z : part {
-    patch ink {
-      at = (0px, 0px);
-      rows = ["....","....","0000","...0","..0.",".0..","0000"];
-      material = panel.line; tone = 4; outline = off; intent = glyph;
-    }
+    anchor advance { at = (5px, 0px); }
+    part glyph { use = ink.lower_z; }
   }
   export resource upper_a : part {
-    patch ink {
-      at = (0px, 0px);
-      rows = [".000.","0...0","0...0","00000","0...0","0...0","0...0"];
-      material = panel.line; tone = 4; outline = off; intent = glyph;
-    }
+    anchor advance { at = (6px, 0px); }
+    part glyph { use = ink.upper_a; }
   }
   export resource upper_b : part {
-    patch ink {
-      at = (0px, 0px);
-      rows = ["0000.","0...0","0...0","0000.","0...0","0...0","0000."];
-      material = panel.line; tone = 4; outline = off; intent = glyph;
-    }
+    anchor advance { at = (6px, 0px); }
+    part glyph { use = ink.upper_b; }
   }
   export resource upper_c : part {
-    patch ink {
-      at = (0px, 0px);
-      rows = [".0000","0....","0....","0....","0....","0....",".0000"];
-      material = panel.line; tone = 4; outline = off; intent = glyph;
-    }
+    anchor advance { at = (6px, 0px); }
+    part glyph { use = ink.upper_c; }
   }
   export resource upper_d : part {
-    patch ink {
-      at = (0px, 0px);
-      rows = ["0000.","0...0","0...0","0...0","0...0","0...0","0000."];
-      material = panel.line; tone = 4; outline = off; intent = glyph;
-    }
+    anchor advance { at = (6px, 0px); }
+    part glyph { use = ink.upper_d; }
   }
   export resource upper_e : part {
-    patch ink {
-      at = (0px, 0px);
-      rows = ["00000","0....","0....","0000.","0....","0....","00000"];
-      material = panel.line; tone = 4; outline = off; intent = glyph;
-    }
+    anchor advance { at = (6px, 0px); }
+    part glyph { use = ink.upper_e; }
   }
   export resource upper_f : part {
-    patch ink {
-      at = (0px, 0px);
-      rows = ["00000","0....","0....","0000.","0....","0....","0...."];
-      material = panel.line; tone = 4; outline = off; intent = glyph;
-    }
+    anchor advance { at = (6px, 0px); }
+    part glyph { use = ink.upper_f; }
   }
   export resource upper_g : part {
-    patch ink {
-      at = (0px, 0px);
-      rows = [".000.","0....","0....","0.000","0...0","0...0",".000."];
-      material = panel.line; tone = 4; outline = off; intent = glyph;
-    }
+    anchor advance { at = (6px, 0px); }
+    part glyph { use = ink.upper_g; }
   }
   export resource upper_h : part {
-    patch ink {
-      at = (0px, 0px);
-      rows = ["0...0","0...0","0...0","00000","0...0","0...0","0...0"];
-      material = panel.line; tone = 4; outline = off; intent = glyph;
-    }
+    anchor advance { at = (6px, 0px); }
+    part glyph { use = ink.upper_h; }
   }
   export resource upper_i : part {
-    patch ink {
-      at = (0px, 0px);
-      rows = ["000",".0.",".0.",".0.",".0.",".0.","000"];
-      material = panel.line; tone = 4; outline = off; intent = glyph;
-    }
+    anchor advance { at = (4px, 0px); }
+    part glyph { use = ink.upper_i; }
   }
   export resource upper_j : part {
-    patch ink {
-      at = (0px, 0px);
-      rows = ["..00","...0","...0","...0","...0","0..0",".00."];
-      material = panel.line; tone = 4; outline = off; intent = glyph;
-    }
+    anchor advance { at = (5px, 0px); }
+    part glyph { use = ink.upper_j; }
   }
   export resource upper_k : part {
-    patch ink {
-      at = (0px, 0px);
-      rows = ["0...0","0..0.","0.0..","00...","0.0..","0..0.","0...0"];
-      material = panel.line; tone = 4; outline = off; intent = glyph;
-    }
+    anchor advance { at = (6px, 0px); }
+    part glyph { use = ink.upper_k; }
   }
   export resource upper_l : part {
-    patch ink {
-      at = (0px, 0px);
-      rows = ["0....","0....","0....","0....","0....","0....","00000"];
-      material = panel.line; tone = 4; outline = off; intent = glyph;
-    }
+    anchor advance { at = (6px, 0px); }
+    part glyph { use = ink.upper_l; }
   }
   export resource upper_m : part {
-    patch ink {
-      at = (0px, 0px);
-      rows = ["0...0","00.00","0.0.0","0...0","0...0","0...0","0...0"];
-      material = panel.line; tone = 4; outline = off; intent = glyph;
-    }
+    anchor advance { at = (6px, 0px); }
+    part glyph { use = ink.upper_m; }
   }
   export resource upper_n : part {
-    patch ink {
-      at = (0px, 0px);
-      rows = ["0...0","00..0","0.0.0","0.0.0","0..00","0..00","0...0"];
-      material = panel.line; tone = 4; outline = off; intent = glyph;
-    }
+    anchor advance { at = (6px, 0px); }
+    part glyph { use = ink.upper_n; }
   }
   export resource upper_o : part {
-    patch ink {
-      at = (0px, 0px);
-      rows = [".000.","0...0","0...0","0...0","0...0","0...0",".000."];
-      material = panel.line; tone = 4; outline = off; intent = glyph;
-    }
+    anchor advance { at = (6px, 0px); }
+    part glyph { use = ink.upper_o; }
   }
   export resource upper_p : part {
-    patch ink {
-      at = (0px, 0px);
-      rows = ["0000.","0...0","0...0","0000.","0....","0....","0...."];
-      material = panel.line; tone = 4; outline = off; intent = glyph;
-    }
+    anchor advance { at = (6px, 0px); }
+    part glyph { use = ink.upper_p; }
   }
   export resource upper_q : part {
-    patch ink {
-      at = (0px, 0px);
-      rows = [".000.","0...0","0...0","0...0","0.0.0","0.0.0",".0000"];
-      material = panel.line; tone = 4; outline = off; intent = glyph;
-    }
+    anchor advance { at = (6px, 0px); }
+    part glyph { use = ink.upper_q; }
   }
   export resource upper_r : part {
-    patch ink {
-      at = (0px, 0px);
-      rows = ["0000.","0...0","0...0","0000.","0.0..","0..0.","0...0"];
-      material = panel.line; tone = 4; outline = off; intent = glyph;
-    }
+    anchor advance { at = (6px, 0px); }
+    part glyph { use = ink.upper_r; }
   }
   export resource upper_s : part {
-    patch ink {
-      at = (0px, 0px);
-      rows = [".0000","0....","0....",".000.","....0","....0","0000."];
-      material = panel.line; tone = 4; outline = off; intent = glyph;
-    }
+    anchor advance { at = (6px, 0px); }
+    part glyph { use = ink.upper_s; }
   }
   export resource upper_t : part {
-    patch ink {
-      at = (0px, 0px);
-      rows = ["00000","..0..","..0..","..0..","..0..","..0..","..0.."];
-      material = panel.line; tone = 4; outline = off; intent = glyph;
-    }
+    anchor advance { at = (6px, 0px); }
+    part glyph { use = ink.upper_t; }
   }
   export resource upper_u : part {
-    patch ink {
-      at = (0px, 0px);
-      rows = ["0...0","0...0","0...0","0...0","0...0","0...0",".000."];
-      material = panel.line; tone = 4; outline = off; intent = glyph;
-    }
+    anchor advance { at = (6px, 0px); }
+    part glyph { use = ink.upper_u; }
   }
   export resource upper_v : part {
-    patch ink {
-      at = (0px, 0px);
-      rows = ["0...0","0...0","0...0","0...0",".0.0.",".0.0.","..0.."];
-      material = panel.line; tone = 4; outline = off; intent = glyph;
-    }
+    anchor advance { at = (6px, 0px); }
+    part glyph { use = ink.upper_v; }
   }
   export resource upper_w : part {
-    patch ink {
-      at = (0px, 0px);
-      rows = ["0...0","0...0","0...0","0.0.0","0.0.0","0.0.0",".0.0."];
-      material = panel.line; tone = 4; outline = off; intent = glyph;
-    }
+    anchor advance { at = (6px, 0px); }
+    part glyph { use = ink.upper_w; }
   }
   export resource upper_x : part {
-    patch ink {
-      at = (0px, 0px);
-      rows = ["0...0","0...0",".0.0.","..0..",".0.0.","0...0","0...0"];
-      material = panel.line; tone = 4; outline = off; intent = glyph;
-    }
+    anchor advance { at = (6px, 0px); }
+    part glyph { use = ink.upper_x; }
   }
   export resource upper_y : part {
-    patch ink {
-      at = (0px, 0px);
-      rows = ["0...0","0...0",".0.0.","..0..","..0..","..0..","..0.."];
-      material = panel.line; tone = 4; outline = off; intent = glyph;
-    }
+    anchor advance { at = (6px, 0px); }
+    part glyph { use = ink.upper_y; }
   }
   export resource upper_z : part {
-    patch ink {
-      at = (0px, 0px);
-      rows = ["00000","....0","...0.","..0..",".0...","0....","00000"];
-      material = panel.line; tone = 4; outline = off; intent = glyph;
-    }
+    anchor advance { at = (6px, 0px); }
+    part glyph { use = ink.upper_z; }
   }
   export resource digit_0 : part {
-    patch ink {
-      at = (0px, 0px);
-      rows = [".00.","0..0","0..0","0..0","0..0","0..0",".00."];
-      material = panel.line; tone = 4; outline = off; intent = glyph;
-    }
+    anchor advance { at = (5px, 0px); }
+    part glyph { use = ink.digit_0; }
   }
   export resource digit_1 : part {
-    patch ink {
-      at = (0px, 0px);
-      rows = ["..0.",".00.","..0.","..0.","..0.","..0.",".000"];
-      material = panel.line; tone = 4; outline = off; intent = glyph;
-    }
+    anchor advance { at = (5px, 0px); }
+    part glyph { use = ink.digit_1; }
   }
   export resource digit_2 : part {
-    patch ink {
-      at = (0px, 0px);
-      rows = [".00.","0..0","...0","..0.",".0..","0...","0000"];
-      material = panel.line; tone = 4; outline = off; intent = glyph;
-    }
+    anchor advance { at = (5px, 0px); }
+    part glyph { use = ink.digit_2; }
   }
   export resource digit_3 : part {
-    patch ink {
-      at = (0px, 0px);
-      rows = ["000.","...0","...0",".00.","...0","...0","000."];
-      material = panel.line; tone = 4; outline = off; intent = glyph;
-    }
+    anchor advance { at = (5px, 0px); }
+    part glyph { use = ink.digit_3; }
   }
   export resource digit_4 : part {
-    patch ink {
-      at = (0px, 0px);
-      rows = ["...0","..00",".0.0","0..0","0000","...0","...0"];
-      material = panel.line; tone = 4; outline = off; intent = glyph;
-    }
+    anchor advance { at = (5px, 0px); }
+    part glyph { use = ink.digit_4; }
   }
   export resource digit_5 : part {
-    patch ink {
-      at = (0px, 0px);
-      rows = ["0000","0...","0...","000.","...0","...0","000."];
-      material = panel.line; tone = 4; outline = off; intent = glyph;
-    }
+    anchor advance { at = (5px, 0px); }
+    part glyph { use = ink.digit_5; }
   }
   export resource digit_6 : part {
-    patch ink {
-      at = (0px, 0px);
-      rows = [".00.","0...","0...","000.","0..0","0..0",".00."];
-      material = panel.line; tone = 4; outline = off; intent = glyph;
-    }
+    anchor advance { at = (5px, 0px); }
+    part glyph { use = ink.digit_6; }
   }
   export resource digit_7 : part {
-    patch ink {
-      at = (0px, 0px);
-      rows = ["0000","...0","...0","..0.","..0.",".0..",".0.."];
-      material = panel.line; tone = 4; outline = off; intent = glyph;
-    }
+    anchor advance { at = (5px, 0px); }
+    part glyph { use = ink.digit_7; }
   }
   export resource digit_8 : part {
-    patch ink {
-      at = (0px, 0px);
-      rows = [".00.","0..0","0..0",".00.","0..0","0..0",".00."];
-      material = panel.line; tone = 4; outline = off; intent = glyph;
-    }
+    anchor advance { at = (5px, 0px); }
+    part glyph { use = ink.digit_8; }
   }
   export resource digit_9 : part {
-    patch ink {
-      at = (0px, 0px);
-      rows = [".00.","0..0","0..0",".000","...0","...0",".00."];
-      material = panel.line; tone = 4; outline = off; intent = glyph;
-    }
+    anchor advance { at = (5px, 0px); }
+    part glyph { use = ink.digit_9; }
   }
   export resource plus : part {
-    patch ink {
-      at = (0px, 0px);
-      rows = ["...","...",".0.","000",".0.","...","..."];
-      material = panel.line; tone = 4; outline = off; intent = glyph;
-    }
+    anchor advance { at = (4px, 0px); }
+    part glyph { use = ink.plus; }
   }
   export resource minus : part {
-    patch ink {
-      at = (0px, 0px);
-      rows = ["...","...","...","000","...","...","..."];
-      material = panel.line; tone = 4; outline = off; intent = glyph;
-    }
+    anchor advance { at = (4px, 0px); }
+    part glyph { use = ink.minus; }
   }
   export resource slash : part {
-    patch ink {
-      at = (0px, 0px);
-      rows = ["..0","..0",".0.",".0.","0..","0..","0.."];
-      material = panel.line; tone = 4; outline = off; intent = glyph;
-    }
+    anchor advance { at = (4px, 0px); }
+    part glyph { use = ink.slash; }
   }
   export resource less : part {
-    patch ink {
-      at = (0px, 0px);
-      rows = ["...","..0",".0.","0..",".0.","..0","..."];
-      material = panel.line; tone = 4; outline = off; intent = glyph;
-    }
+    anchor advance { at = (4px, 0px); }
+    part glyph { use = ink.less; }
   }
   export resource greater : part {
-    patch ink {
-      at = (0px, 0px);
-      rows = ["...","0..",".0.","..0",".0.","0..","..."];
-      material = panel.line; tone = 4; outline = off; intent = glyph;
-    }
+    anchor advance { at = (4px, 0px); }
+    part glyph { use = ink.greater; }
   }
   export resource period : part {
-    patch ink {
-      at = (0px, 0px);
-      rows = ["..","..","..","..","..","..",".0"];
-      material = panel.line; tone = 4; outline = off; intent = glyph;
-    }
+    anchor advance { at = (2px, 0px); }
+    part glyph { use = ink.period; }
   }
   export resource comma : part {
-    patch ink {
-      at = (0px, 0px);
-      rows = ["..","..","..","..","..","..",".0","0."];
-      material = panel.line; tone = 4; outline = off; intent = glyph;
-    }
+    anchor advance { at = (3px, 0px); }
+    part glyph { use = ink.comma; }
   }
   export resource colon : part {
-    patch ink {
-      at = (0px, 0px);
-      rows = ["..","..",".0","..","..",".0",".."];
-      material = panel.line; tone = 4; outline = off; intent = glyph;
-    }
+    anchor advance { at = (2px, 0px); }
+    part glyph { use = ink.colon; }
   }
   export resource semicolon : part {
-    patch ink {
-      at = (0px, 0px);
-      rows = ["..","..",".0","..","..","..",".0","0."];
-      material = panel.line; tone = 4; outline = off; intent = glyph;
-    }
+    anchor advance { at = (3px, 0px); }
+    part glyph { use = ink.semicolon; }
   }
   export resource percent : part {
-    patch ink {
-      at = (0px, 0px);
-      rows = ["0...0","0...0","...0.","..0..",".0...","0...0","0...0"];
-      material = panel.line; tone = 4; outline = off; intent = glyph;
-    }
+    anchor advance { at = (6px, 0px); }
+    part glyph { use = ink.percent; }
   }
   export resource exclamation : part {
-    patch ink {
-      at = (0px, 0px);
-      rows = ["0","0","0","0","0",".","0"];
-      material = panel.line; tone = 4; outline = off; intent = glyph;
-    }
+    anchor advance { at = (2px, 0px); }
+    part glyph { use = ink.exclamation; }
   }
   export resource apostrophe : part {
-    patch ink {
-      at = (0px, 0px);
-      rows = ["0","0",".",".",".",".","."];
-      material = panel.line; tone = 4; outline = off; intent = glyph;
-    }
+    anchor advance { at = (2px, 0px); }
+    part glyph { use = ink.apostrophe; }
   }
   export resource question : part {
-    patch ink {
-      at = (0px, 0px);
-      rows = [".0.","0.0","..0",".0.",".0.","...",".0."];
-      material = panel.line; tone = 4; outline = off; intent = glyph;
-    }
+    anchor advance { at = (4px, 0px); }
+    part glyph { use = ink.question; }
   }
   export resource paren_left : part {
-    patch ink {
-      at = (0px, 0px);
-      rows = [".0.","0..","0..","0..","0..","0..",".0."];
-      material = panel.line; tone = 4; outline = off; intent = glyph;
-    }
+    anchor advance { at = (3px, 0px); }
+    part glyph { use = ink.paren_left; }
   }
   export resource paren_right : part {
-    patch ink {
-      at = (0px, 0px);
-      rows = ["0..",".0.",".0.",".0.",".0.",".0.","0.."];
-      material = panel.line; tone = 4; outline = off; intent = glyph;
-    }
+    anchor advance { at = (3px, 0px); }
+    part glyph { use = ink.paren_right; }
   }
   export resource bracket_left : part {
-    patch ink {
-      at = (0px, 0px);
-      rows = ["00.","0..","0..","0..","0..","0..","00."];
-      material = panel.line; tone = 4; outline = off; intent = glyph;
-    }
+    anchor advance { at = (3px, 0px); }
+    part glyph { use = ink.bracket_left; }
   }
   export resource bracket_right : part {
-    patch ink {
-      at = (0px, 0px);
-      rows = ["00.",".0.",".0.",".0.",".0.",".0.","00."];
-      material = panel.line; tone = 4; outline = off; intent = glyph;
-    }
+    anchor advance { at = (3px, 0px); }
+    part glyph { use = ink.bracket_right; }
   }
   export resource equals : part {
-    patch ink {
-      at = (0px, 0px);
-      rows = ["...","...","000","...","000","...","..."];
-      material = panel.line; tone = 4; outline = off; intent = glyph;
-    }
+    anchor advance { at = (4px, 0px); }
+    part glyph { use = ink.equals; }
   }
   export resource arrow_left : part {
-    patch ink {
-      at = (0px, 0px);
-      rows = [".....",".....","..0..",".0...","00000",".0...","..0..","....."];
-      material = panel.line; tone = 4; outline = off; intent = glyph;
-    }
+    anchor advance { at = (6px, 0px); }
+    part glyph { use = ink.arrow_left; }
   }
   export resource arrow_right : part {
-    patch ink {
-      at = (0px, 0px);
-      rows = [".....",".....","..0..","...0.","00000","...0.","..0..","....."];
-      material = panel.line; tone = 4; outline = off; intent = glyph;
-    }
+    anchor advance { at = (6px, 0px); }
+    part glyph { use = ink.arrow_right; }
   }
   export resource arrow_up : part {
-    patch ink {
-      at = (0px, 0px);
-      rows = [".....","..0..",".000.","0.0.0","0...0","..0..","..0..","..0.."];
-      material = panel.line; tone = 4; outline = off; intent = glyph;
-    }
+    anchor advance { at = (6px, 0px); }
+    part glyph { use = ink.arrow_up; }
   }
   export resource arrow_down : part {
-    patch ink {
-      at = (0px, 0px);
-      rows = [".....","..0..","..0..","..0..","0.0.0",".000.","..0..","....."];
-      material = panel.line; tone = 4; outline = off; intent = glyph;
-    }
+    anchor advance { at = (6px, 0px); }
+    part glyph { use = ink.arrow_down; }
+  }
+
+  // Use the narrower left part when the following glyph fits under the overhang.
+  export resource upper_t_before_upper_a : part {
+    anchor advance { at = (5px, 0px); }
+    part glyph { use = ink.upper_t; }
+  }
+  export resource upper_t_before_upper_o : part {
+    anchor advance { at = (5px, 0px); }
+    part glyph { use = ink.upper_t; }
+  }
+  export resource upper_t_before_upper_c : part {
+    anchor advance { at = (5px, 0px); }
+    part glyph { use = ink.upper_t; }
+  }
+  export resource upper_t_before_lower_e : part {
+    anchor advance { at = (5px, 0px); }
+    part glyph { use = ink.upper_t; }
+  }
+  export resource upper_t_before_lower_o : part {
+    anchor advance { at = (5px, 0px); }
+    part glyph { use = ink.upper_t; }
+  }
+  export resource upper_y_before_lower_o : part {
+    anchor advance { at = (5px, 0px); }
+    part glyph { use = ink.upper_y; }
+  }
+  export resource upper_l_before_upper_y : part {
+    anchor advance { at = (5px, 0px); }
+    part glyph { use = ink.upper_l; }
+  }
+  export resource upper_l_before_upper_v : part {
+    anchor advance { at = (5px, 0px); }
+    part glyph { use = ink.upper_l; }
   }
 
   export design key {

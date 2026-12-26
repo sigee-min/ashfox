@@ -1,0 +1,38 @@
+ashfox 1
+sprite quay_map {
+  // Harbour aerial sampled on a 54-cell grid. The map frame and markers remain separate.
+  import "./coast.ashfox" as harbour;
+  profile = tile;
+  canvas = (54px, 54px);
+  export resource coast : material {
+    ramp = [#10212a, #1b3846, #32473c, #454d50, #63594e, #7a7365, #9b927e];
+  }
+  patch area_0 {
+    at = (0px, 0px); rows = harbour.chart.rows; index = 0;
+    material = coast; tone = 0; outline = off;
+  }
+  patch area_1 {
+    at = (0px, 0px); rows = harbour.chart.rows; index = 1;
+    material = coast; tone = 1; outline = off;
+  }
+  patch area_2 {
+    at = (0px, 0px); rows = harbour.chart.rows; index = 2;
+    material = coast; tone = 2; outline = off;
+  }
+  patch area_3 {
+    at = (0px, 0px); rows = harbour.chart.rows; index = 3;
+    material = coast; tone = 3; outline = off;
+  }
+  patch area_4 {
+    at = (0px, 0px); rows = harbour.chart.rows; index = 4;
+    material = coast; tone = 4; outline = off;
+  }
+  patch area_5 {
+    at = (0px, 0px); rows = harbour.chart.rows; index = 5;
+    material = coast; tone = 5; outline = off;
+  }
+  patch area_6 {
+    at = (0px, 0px); rows = harbour.chart.rows; index = 6;
+    material = coast; tone = 6; outline = off;
+  }
+}
