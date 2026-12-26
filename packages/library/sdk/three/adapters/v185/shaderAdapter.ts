@@ -1,3 +1,4 @@
+import * as THREE from 'three';
 import { getArtDirectionMaterial } from '../../../spec/artDirection';
 import type { AmbientTuningSpec } from '../../../spec/ambient';
 import { LOOK_QUALITY_TIERS, type LookQualitySpec } from '../../../spec/look';
@@ -48,6 +49,7 @@ import atlasPomGlsl from './shaders/atlasPom.glsl';
 import cloudDensityGlsl from './shaders/cloudDensity.glsl';
 import surfaceFilmGlsl from './shaders/surfaceFilm.glsl';
 import worldEdgesGlsl from './shaders/worldEdges.glsl';
+import { regionalNormal } from '../../core/regionalNormal';
 import worldPomGlsl from './shaders/worldPom.glsl';
 import worldShadowBakeGlsl from './shaders/worldShadowBake.glsl';
 import worldSkyFragGlsl from './shaders/worldSky.frag.glsl';
@@ -238,6 +240,13 @@ const AERIAL_SECTIONS = parseGlslSections(worldAerialGlsl);
 const FLORA_SECTIONS = parseGlslSections(worldFloraGlsl);
 const ATLAS_SECTIONS = parseGlslSections(atlasPomGlsl);
 const POM_SECTIONS = parseGlslSections(worldPomGlsl);
+
+// Decoding an axis can make Metal contract the shadow bias with the position
+// addition. Apply the sign after scaling to preserve the native rounding.
+const arrayShadowVertex = THREE.ShaderChunk.shadowmap_vertex.replace(
+  /shadowWorldNormal \* ((?:directional|point)LightShadows\[ i \]\.shadowNormalBias)/gu,
+  'sign(shadowWorldNormal) * (abs(shadowWorldNormal) * $1)',
+);
 const SHADOW_BAKE_SECTIONS = parseGlslSections(worldShadowBakeGlsl);
 
 const fog = AERIAL_SECTIONS.fog! + '\n';
@@ -280,7 +289,7 @@ export function patchThreeTerrainArrayShaderSource(
   const edges =
     terrainEdgeHeader(quality) + (layers ? '#define ASHFOX_ATLAS_COUNT ' + layers + '\n' : '');
   const atlas = layers ? ATLAS_SECTIONS.atlas_surface! : '';
-  const vertPars = edges + POM_SECTIONS.arr_vert_pars!;
+  const vertPars = edges + regionalNormal + POM_SECTIONS.arr_vert_pars!;
   const header = edges + buildPomTuningHeader(waterTuning, quality);
   const fragPars = `${atlas}\n${POM_SECTIONS.arr_frag_pars!}\n${ATLAS_SECTIONS.pom_shared!}\n${POM_SECTIONS.terrain_surface!}\n${worldEdgesGlsl}`;
   const fragSetup =
@@ -293,6 +302,21 @@ export function patchThreeTerrainArrayShaderSource(
   return {
     vertexShader: vertexShader
       .replace('#include <common>', `#include <common>\n${vertPars}`)
+      .replace(
+        '#include <beginnormal_vertex>',
+        `#include <beginnormal_vertex>
+#ifndef ASHFOX_NATIVE_NORMAL
+objectNormal = ashfoxNormal(objectNormal);
+#endif`,
+      )
+      .replace(
+        '#include <shadowmap_vertex>',
+        `#ifdef ASHFOX_INSTANCE_AXIS_BIAS
+${arrayShadowVertex}
+#else
+#include <shadowmap_vertex>
+#endif`,
+      )
       .replace('#include <worldpos_vertex>', POM_SECTIONS.arr_vert_body!),
     fragmentShader: fragmentShader
       .replace(
@@ -372,7 +396,7 @@ export const THREE_V185_SHADERS: ThreeShaderBridge = Object.freeze({
   crowdSkin: crowdSkinGlsl,
   worldSkyVert: worldSkyVertGlsl,
   worldSkyFrag: WORLD_SKY_FRAG_WITH_CLOUDS,
-  worldWaterVert: worldWaterVertGlsl,
+  worldWaterVert: regionalNormal + worldWaterVertGlsl,
   worldWaterFrag: fog + cloudDensityGlsl + '\n' + worldWaterFragGlsl,
   effectVert,
   effectFrag,

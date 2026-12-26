@@ -20,7 +20,7 @@ export interface ArraySurface {
   readonly normal: THREE.Texture;
   readonly uvScale: number;
   readonly layers: readonly ArraySurfaceLayer[];
-  /** Ground: its layer is in `uv1.y`, and its normals carry a basin potential. */
+  /** Ground normals carry a basin potential. */
   readonly ground: boolean;
   /** The first layer the emissive factor of a material lights. */
   readonly glowFrom: number;
@@ -54,10 +54,10 @@ export const patchArrayCutout = (
   shader.uniforms.uAshfoxCutoutMap = { value: base };
   shader.uniforms.uAshfoxCutoutUvScale = { value: uvScale };
   shader.vertexShader =
-    'attribute float ashfoxLayer;\nuniform float uAshfoxCutoutUvScale;\nvarying vec3 vAshfoxCutout;\n' +
+    'attribute uint ashfoxLayer;\nuniform float uAshfoxCutoutUvScale;\nvarying vec3 vAshfoxCutout;\n' +
     shader.vertexShader.replace(
       '#include <uv_vertex>',
-      '#include <uv_vertex>\nvAshfoxCutout = vec3(uv * uAshfoxCutoutUvScale, floor(ashfoxLayer * 255.0 + 0.5));',
+      '#include <uv_vertex>\nvAshfoxCutout = vec3(uv * uAshfoxCutoutUvScale, float(ashfoxLayer));',
     );
   shader.fragmentShader =
     'uniform sampler2DArray uAshfoxCutoutMap;\nvarying vec3 vAshfoxCutout;\n' +

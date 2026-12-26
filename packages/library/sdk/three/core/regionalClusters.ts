@@ -38,13 +38,20 @@ export interface ClusterSource {
   readonly part: RegionalArchetypePart;
   readonly spots: readonly THREE.Matrix4[];
 }
-const table = (words: number[], stride = 1024) => {
+const table = (words: number[], vertices = false) => {
+  const stride = 1024;
   const width = Math.min(stride, Math.max(8, Math.ceil(words.length / 32) * 8));
   const height = Math.max(1, Math.ceil(words.length / (4 * width)));
   if (height > 4096) throw new Error('Regional prop buffer exceeds the texture limit');
   const data = new Float32Array(width * height * 4);
   data.set(words);
-  const tex = new THREE.DataTexture(data, width, height, THREE.RGBAFormat, THREE.FloatType);
+  // The fourth word of every point is a layer id. Keep it integer all the
+  // way through vertex pulling, including for pages holding free-form props.
+  const bits = new Uint32Array(data.buffer);
+  if (vertices) for (let i = 3; i < words.length; i += 36) bits[i] = words[i]!;
+  const tex = vertices
+    ? new THREE.DataTexture(bits, width, height, THREE.RGBAIntegerFormat, THREE.UnsignedIntType)
+    : new THREE.DataTexture(data, width, height, THREE.RGBAFormat, THREE.FloatType);
   tex.needsUpdate = true;
   return tex;
 };
@@ -63,9 +70,7 @@ const addPoints = (part: RegionalArchetypePart, points: number[]) => {
   };
   for (let i = 0; i < attrs.position!.count; i++) {
     copy('position', i, 0);
-    points[points.length - 1] = surface
-      ? surface.layer.layer / 255
-      : (attrs.ashfoxLayer?.getX(i) ?? 0);
+    points[points.length - 1] = surface ? surface.layer.layer : (attrs.ashfoxLayer?.array[i] ?? 0);
     copy('normal', i, pbr?.roughness ?? 1);
     copy('tangent', i, 0);
     points.push(
@@ -89,6 +94,7 @@ const addPoints = (part: RegionalArchetypePart, points: number[]) => {
 };
 
 interface Span {
+  hidden?: boolean;
   source?: string;
   first: number;
   end: number;
@@ -140,6 +146,7 @@ const buffers = (sources: ClusterSource[]) => {
   let nextJoint = 0;
   const spans: Span[] = [],
     moving = new Map<THREE.Matrix4, Pose[]>();
+  const slots = new Map<THREE.Matrix4, (Pose & { spans: Span[] })[]>();
   const origins = new Map<THREE.BufferAttribute | THREE.InterleavedBufferAttribute, number>();
   const matrix = new THREE.Matrix4();
   for (const { model, part, spots } of sources) {
@@ -158,13 +165,17 @@ const buffers = (sources: ClusterSource[]) => {
         parts.push({ offset, model, part });
         moving.set(spot, parts);
       }
+      const before = spans.length;
       addSpans(rows, spans, part, model.bounds, spot, offset, first);
+      const slot = slots.get(spot) ?? [];
+      slot.push({ offset, model, part, spans: spans.slice(before) });
+      slots.set(spot, slot);
     }
   }
   const count = rows.length / 4;
   const tables: ClusterTables = {
     poseCount: poses.length / 16,
-    points: table(points),
+    points: table(points, true),
     indices: table(indices),
     rows: table(rows),
     poses: table(poses),
@@ -173,7 +184,7 @@ const buffers = (sources: ClusterSource[]) => {
   const history = joints
     ? new RegionalPoses((tables.poses.image.data as Float32Array).subarray(0, joints * 16))
     : undefined;
-  return { tables, spans, moving, count, history };
+  return { tables, slots, spans, moving, count, history };
 };
 
 const clusterLayout = (source: THREE.BufferGeometry) => {
@@ -257,6 +268,33 @@ export class ClusterDraw {
     this.holder.add(this.mesh);
   }
 
+  /** A placement keeps its row and pose offsets across visibility and edit changes. */
+  place(spot: THREE.Matrix4, shown: boolean) {
+    const { slots, tables, moving } = this.data;
+    const poses = tables.poses;
+    const rows = slots.get(spot)!;
+    const joints = rows.filter((row) => row.part.joint);
+    if (!shown) moving.delete(spot);
+    else if (joints.length) moving.set(spot, joints);
+    for (const { model, part, offset, spans } of rows) {
+      for (const span of spans) span.hidden = !shown;
+      if (!shown) continue;
+      const bounds = spans[0]!.bounds.copy(model.bounds).applyMatrix4(spot);
+      this.mesh.geometry.boundingBox!.union(bounds);
+      this.mesh.geometry.boundingBox!.getBoundingSphere(this.mesh.geometry.boundingSphere!);
+      this.current.multiplyMatrices(spot, part.matrix).toArray(poses.image.data!, offset);
+      this.changedPose(offset);
+      poses.needsUpdate = true;
+    }
+    for (const views of this.views) for (const view of views.values()) view.count = -1;
+  }
+
+  private changedPose(offset: number) {
+    if (!this.uploaded || this.pending.has(offset)) return;
+    this.pending.add(offset);
+    this.data.tables.poses.addUpdateRange(offset, 16);
+  }
+
   split(material: THREE.Material) {
     this.far = new THREE.Mesh(this.mesh.geometry, material);
     this.far.name = this.mesh.name;
@@ -315,7 +353,8 @@ export class ClusterDraw {
     const data = visible.image.data!;
     let count = 0,
       changed = false;
-    for (const { first, end, bounds, near: reached, source: owner } of this.data.spans) {
+    for (const { first, end, bounds, near: reached, source: owner, hidden } of this.data.spans) {
+      if (hidden) continue;
       if (owner && owner === source) continue;
       if (near !== reached) continue;
       if (!frustum.intersectsBox(bounds)) continue;
@@ -362,10 +401,7 @@ export class ClusterDraw {
         } else this.current.multiplyMatrices(spot, part.matrix);
         this.current.toArray(data, offset);
         // An off-camera mesh can advance for many frames without an upload.
-        if (this.uploaded && !this.pending.has(offset)) {
-          this.pending.add(offset);
-          poses.addUpdateRange(offset, 16);
-        }
+        this.changedPose(offset);
         changed = true;
       }
     }

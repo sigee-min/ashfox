@@ -4,6 +4,7 @@ import { TERRAIN_ATLAS_VERSION } from '../../spec/surface';
 import { WETNESS_TUNING } from '../../spec/wetness';
 import { threeAdapter, withRenderState } from './adapter';
 import { bindProxyEmission } from './regionalEmission';
+import { regionalNormal } from './regionalNormal';
 import { regionalPoses } from './post/motion';
 import { isFoliage } from './worldFlora';
 import { getArraySurface, type ArraySurface } from './arraySurface';
@@ -112,7 +113,7 @@ const resolveLayerMode = (
   surface: ArraySurface | undefined,
   isWater: boolean,
 ): number => {
-  if (surface) return surface.ground ? 3 : 4;
+  if (surface) return 4;
   if (isWater || !meta) return 0;
   if (geometry.getAttribute('ashfoxAtlasLayer')) return 1;
   if (isGridAtlas(meta) && meta.scatter) return 2;
@@ -510,15 +511,17 @@ export class PostGbufferPass {
 
   constructor(
     private readonly renderer: THREE.WebGLRenderer,
-    private readonly vertShader: string,
+    vertShader: string,
     fragShader: string,
     private readonly fallbackTex: THREE.DataTexture,
     private readonly currUnjitteredViewProj: THREE.Matrix4,
     private readonly prevUnjitteredViewProj: THREE.Matrix4,
   ) {
     const aerial = threeAdapter().shaders.aerial;
+    this.vertShader = regionalNormal + vertShader;
     this.fragShader = `${aerial.surfaceFilm}\n${fragShader}`;
   }
+  private readonly vertShader: string;
   private readonly fragShader: string;
 
   private trackSourceDispose(src: THREE.Material): void {

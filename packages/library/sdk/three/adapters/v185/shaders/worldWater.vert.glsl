@@ -139,7 +139,7 @@ float waveFade(float meters) {
 
 void main() {
   vec4 wp = modelMatrix * vec4(position, 1.0);
-  vec3 wn = normalize(mat3(modelMatrix) * normal);
+  vec3 wn = normalize(mat3(modelMatrix) * ashfoxNormal(normal));
   vWaterBody = int(floor(uv1.y * 255.0 + 0.5));
   vec2 flow = vec2(uv1.x, 0.0);
   float seconds = uTime * uBodyMotion[vWaterBody].x;

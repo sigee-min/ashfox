@@ -14,7 +14,10 @@ import {
 } from '../../spec/regionalIndex';
 import type { RegionalSource } from './regionalSource';
 import type { RegionalRead } from './regionalStream';
-import type { Phase2VoxelGiChunkInput } from './temporalCamera/frame/contracts';
+import type {
+  Phase2VoxelGiChunkInput,
+  Phase2ProducerBundle,
+} from './temporalCamera/frame/contracts';
 
 interface RegionalBrickConsumer {
   readonly onChunkCommit: (chunk: Phase2VoxelGiChunkInput) => void;
@@ -84,10 +87,31 @@ class RegionalBricks {
     for (const [key, tile] of near) if (!this.feeds.has(key)) this.feeds.set(key, { tile });
   }
 
+  async prepare(
+    tile: RegionalTileRecord,
+    sections: ReadonlyMap<string, Uint8Array>,
+    producer: Phase2ProducerBundle,
+  ) {
+    const input = chunkInput(this.root, tile, this.source.index.header, sections);
+    const { key } = input;
+    const feed = this.feeds.get(key);
+    const gi = producer.voxelGi;
+    const [light, ray] = await Promise.all([gi?.decodeChunk?.(input), gi?.decodeRayChunk?.(input)]);
+    return {
+      current: () => this.feeds.get(key) === feed && producer.voxelGi === gi,
+      publish: () => {
+        if (!feed) return;
+        feed.abort?.abort();
+        this.feeds.set(key, { tile, input });
+        producer.onChunkCommit(input, { light, ray });
+      },
+    };
+  }
+
   /** The read that has waited longest. */
   readonly next = (): RegionalRead | undefined => {
     for (const [key, feed] of this.feeds) {
-      if (feed.abort) continue;
+      if (feed.abort || feed.input) continue;
       const { sections } = feed.tile;
       const bytes = BRICKS.reduce((sum, name) => sum + (sections[name]?.length ?? 0), 0);
       return { bytes, start: () => this.read(key, feed) };

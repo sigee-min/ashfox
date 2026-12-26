@@ -106,7 +106,7 @@ export class SpatialWorld {
     return this.dynamic.size;
   }
 
-  private writable() {
+  protected writable() {
     if (this.locked || this.reading || this.disposed)
       throw new Error('Spatial world pinned or disposed');
   }

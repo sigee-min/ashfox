@@ -124,7 +124,9 @@ export async function run() {
   setArraySurface(material, { base: layer, mr: layer, normal: layer, layers: [{}, {}], ground: false, uvScale: 1, glowFrom: 2, emission: new Float32Array([0, 0, 0, 0, 0.5, 0]) });
   const parts = [0, 1].map(i => {
     const geometry = new THREE.PlaneGeometry(1, 1);
-    geometry.setAttribute('ashfoxLayer', new THREE.Uint8BufferAttribute([i, i, i, i], 1, true));
+    const layers = new THREE.Uint8BufferAttribute([i, i, i, i], 1);
+    layers.gpuType = THREE.IntType;
+    geometry.setAttribute('ashfoxLayer', layers);
     const matrix = new THREE.Matrix4().makeTranslation(i ? -1 : 1, 0, 0);
     return { geometry, material, matrix, joint: i ? { driver, local: matrix } : undefined };
   });

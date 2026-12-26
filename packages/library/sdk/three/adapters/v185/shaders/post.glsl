@@ -529,7 +529,7 @@ attribute float ashfoxAtlasLayer;
 attribute vec2 uv1;
 #endif
 #ifdef ASHFOX_GBUF_ARRAY_LAYER
-attribute float ashfoxLayer;
+attribute uint ashfoxLayer;
 #endif
 
 out vec3 vViewPos;
@@ -578,7 +578,7 @@ void main() {
     position + ashfoxDeformOffset(position, uv, uWindPrevTime, uWavePrevTime),
     1.0
   );
-  vec3 localNorm = normal;
+  vec3 localNorm = ashfoxNormal(normal);
   #ifdef USE_INSTANCING
     baseLocalPos = instanceMatrix * baseLocalPos;
     localPos = instanceMatrix * localPos;
@@ -623,7 +623,7 @@ void main() {
     vAtlasLayer = floor(uv1.y * 255.0 + 0.5);
     vTileUv = uv * uAtlasUvScale;
   #elif defined(ASHFOX_GBUF_ARRAY_LAYER)
-    vAtlasLayer = floor(ashfoxLayer * 255.0 + 0.5);
+    vAtlasLayer = float(ashfoxLayer);
     vTileUv = uv * uAtlasUvScale;
   #else
     vAtlasLayer = uTerrainAtlas.x > 0.5 ? 0.0 : -1.0;

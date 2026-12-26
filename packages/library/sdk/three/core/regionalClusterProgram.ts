@@ -20,7 +20,15 @@ export interface ClusterTables {
 }
 
 const declarations = `
-uniform highp sampler2D propPoints, propIndices, propRows, propPoses, propVisible;
+uniform highp usampler2D propPoints;
+uvec4 propWord(int index) {
+  int width=textureSize(propPoints,0).x;
+  return texelFetch(propPoints,ivec2(index%width,index/width),0);
+}
+vec4 propAttribute(int index) {
+  return uintBitsToFloat(propWord(index));
+}
+uniform highp sampler2D propIndices, propRows, propPoses, propVisible;
 vec4 propRead(highp sampler2D table,int index) {
   int width=textureSize(table,0).x;
   return texelFetch(table,ivec2(index%width,index/width),0);
@@ -41,20 +49,20 @@ int propSlot=propIndex(propVisible,gl_InstanceID);
 ivec4 propRow=ivec4(propRead(propRows,propSlot));
 int propVertex=propIndex(propIndices,propRow.x+min(gl_VertexID,propRow.y-1))*9;
 mat4 instanceMatrix=propMatrix(propRow.z);
-vec4 propPoint=propRead(propPoints,propVertex);
-vec3 position=propPoint.xyz;
-float ashfoxLayer=propPoint.w;
-vec4 propNormal=propRead(propPoints,propVertex+1);
+uvec4 propPoint=propWord(propVertex);
+vec3 position=uintBitsToFloat(propPoint.xyz);
+uint ashfoxLayer=propPoint.w;
+vec4 propNormal=propAttribute(propVertex+1);
 vec3 normal=propNormal.xyz;
-vec4 tangent=propRead(propPoints,propVertex+2);
-vec4 propUV=propRead(propPoints,propVertex+3);
+vec4 tangent=propAttribute(propVertex+2);
+vec4 propUV=propAttribute(propVertex+3);
 vec2 uv=propUV.xy;
 vec2 uv1=propUV.zw;
-vec3 color=propRead(propPoints,propVertex+4).rgb;
-vec4 _sky_edge=propRead(propPoints,propVertex+5);
-vec4 _light_st=propRead(propPoints,propVertex+6);
-vec4 _pom_bounds=propRead(propPoints,propVertex+7);
-vec4 propFactors=propRead(propPoints,propVertex+8);
+vec3 color=propAttribute(propVertex+4).rgb;
+vec4 _sky_edge=propAttribute(propVertex+5);
+vec4 _light_st=propAttribute(propVertex+6);
+vec4 _pom_bounds=propAttribute(propVertex+7);
+vec4 propFactors=propAttribute(propVertex+8);
 `;
 
 const vertex = (program: Program, tables: ClusterTables) => {
@@ -83,7 +91,7 @@ const maps = (program: Program, page: PropTextures, shadow: boolean) => {
       '#include <uv_vertex>',
       `
     #include <uv_vertex>
-    propST=vec3(uv,round(ashfoxLayer*255.0));
+    propST=vec3(uv,float(ashfoxLayer));
     propPbr=propFactors; propRough=propNormal.w;
   `,
     );

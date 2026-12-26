@@ -2,6 +2,7 @@
  * Per-object, instanced, and skinned motion tracking plus object-ID disocclusion resolution.
  */
 import * as THREE from 'three';
+import { regionalNormal } from '../regionalNormal';
 import objectMotionGlsl from '../../adapters/v185/shaders/objectMotion.glsl';
 import { parseGlslSections } from '../glslSections';
 import { isFoliage } from '../worldFlora';
@@ -410,7 +411,7 @@ export class PostMotionPass {
     private readonly quadCam: THREE.OrthographicCamera,
   ) {
     const sections = parseGlslSections(objectMotionGlsl);
-    this.vertMotion = sections.motionVert!;
+    this.vertMotion = regionalNormal + sections.motionVert!;
     this.fragMotion = sections.motionFrag!;
     this.vertId = sections.idVert!;
     this.fragId = sections.idFrag!;

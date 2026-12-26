@@ -53,7 +53,7 @@ const waterMeters = (meshes: ReadonlySet<THREE.Mesh>, point: THREE.Vector3, limi
     const index = geometry.index;
     if (!index || box.distanceToPoint(point) > Math.min(nearest, limit)) continue;
     const position = geometry.getAttribute('position');
-    for (let at = 0; at < index.count; at += 3) {
+    for (let at = 0; at < Math.min(index.count, geometry.drawRange.count); at += 3) {
       box.makeEmpty();
       for (let c = 0; c < 3; c += 1) {
         corner.fromBufferAttribute(position, index.getX(at + c)).applyMatrix4(matrixWorld);

@@ -15,6 +15,7 @@ import {
   createVoxelRayUniforms,
   resolveVoxelGiAtlasTexel,
   type Phase2AreaLightInput,
+  type PreparedBricks,
   type Phase2GiUniforms,
   type Phase2ProducerBundle,
   type Phase2ProducerFactoryContext,
@@ -398,7 +399,11 @@ const createRayTracker = (
       gi?.markRayRestored?.();
       gi?.syncRayUniforms?.(rayUniforms);
     },
-    commit(chunk: Phase2VoxelGiChunkInput, gi: Phase2VoxelGiProducer | undefined): void {
+    commit(
+      chunk: Phase2VoxelGiChunkInput,
+      gi: Phase2VoxelGiProducer | undefined,
+      prepared?: PreparedBricks,
+    ): void {
       if (!gi?.decodeRayChunk || !gi.commitRayChunk || !chunk.rayBinPath) return;
       const gen = (genCounter += 1);
       const wg = worldGen;
@@ -406,26 +411,25 @@ const createRayTracker = (
       errors.delete(chunk.key);
       ready.delete(chunk.key);
       const spanM = Math.max(1, chunk.boundsMax[0] - chunk.boundsMin[0]);
-      const task = gi.decodeRayChunk(chunk).then(
-        (payload) => {
-          if (!payload || !isCurrent(chunk.key, gen, wg, gi)) return;
-          ready.set(chunk.key, {
-            key: chunk.key,
-            gen,
-            worldGen: wg,
-            gi,
-            payload,
-            spanM,
-            originX: chunk.boundsMin[0],
-            originZ: chunk.boundsMin[2],
-          });
-          onNeedsBind();
-        },
-        (error: unknown) => {
-          if (wg === worldGen && chunkGen.get(chunk.key) === gen)
-            errors.set(chunk.key, { gen, error });
-        },
-      );
+      const readyPayload = (payload: PreparedBricks['ray']) => {
+        if (!payload || !isCurrent(chunk.key, gen, wg, gi)) return;
+        ready.set(chunk.key, {
+          key: chunk.key,
+          gen,
+          worldGen: wg,
+          gi,
+          payload,
+          spanM,
+          originX: chunk.boundsMin[0],
+          originZ: chunk.boundsMin[2],
+        });
+        onNeedsBind();
+      };
+      if (prepared) return readyPayload(prepared.ray);
+      const task = gi.decodeRayChunk(chunk).then(readyPayload, (error: unknown) => {
+        if (wg === worldGen && chunkGen.get(chunk.key) === gen)
+          errors.set(chunk.key, { gen, error });
+      });
       inFlight.add(task);
       void task.finally(() => inFlight.delete(task));
     },
@@ -478,6 +482,20 @@ const settleGi = async (
     return sync();
   }
 };
+
+function flushChanges(
+  resolve: () => Phase2VoxelGiProducer | undefined,
+  residency: GiResidencyStore,
+  ray: ReturnType<typeof createRayTracker>,
+  dirty: () => void,
+) {
+  return () => {
+    const gi = resolve();
+    if (!gi) return;
+    if (residency.drainAll(gi)) dirty();
+    ray.drainAll(gi);
+  };
+}
 
 /** Creates the single world-owned Phase 2 producer lifecycle controller. */
 export function createPhase2FrameController(
@@ -552,10 +570,10 @@ export function createPhase2FrameController(
     giDirty = true;
     if ((!gi || gi.activeBrickCount() === 0) && giWasActive) deactivateGi(false);
   };
-  const onChunkCommit = (chunk: Phase2VoxelGiChunkInput): void => {
+  const onChunkCommit = (chunk: Phase2VoxelGiChunkInput, prepared?: PreparedBricks): void => {
     const gi = resolveActiveGi();
-    rayTracker.commit(chunk, gi);
-    if (residency.commit(chunk, gi, resolveActiveGi, markGiDirty)) giDirty = true;
+    rayTracker.commit(chunk, gi, prepared);
+    if (residency.commit(chunk, gi, resolveActiveGi, markGiDirty, prepared)) giDirty = true;
     if (gi && giWasActive) giNeedsBind = true;
   };
   const replayGi = (gi: Phase2VoxelGiProducer): void => {
@@ -681,13 +699,13 @@ export function createPhase2FrameController(
     giUniforms,
     rayUniforms,
     setRayBounce,
-    setAreaLights: (lights: readonly Phase2AreaLightInput[]) =>
-      applyAreaLights(rayUniforms, lights),
+    setAreaLights: (lights) => applyAreaLights(rayUniforms, lights),
     isDisposed: () => disposed,
     setTier,
     onInvalidate,
     onChunkCommit,
     onChunkUnload,
+    flushChanges: flushChanges(resolveActiveGi, residency, rayTracker, markGiDirty),
     registerVoxelGi(pass) {
       if (pass) registerWorldVoxelGiPass(ctx.root, pass);
       else clearWorldVoxelGiPass(ctx.root);
