@@ -31,6 +31,7 @@ import type { RegionalSource } from './regionalSource';
 import type { RegionalTextures } from './regionalTextures';
 import { separateAttributes, type RegionalTileData } from './regionalTile';
 import type { AshfoxCrowdMeta, AshfoxHooksDoc } from './types';
+import { windowRadiance, type WindowLighting } from './worldInteriorLighting';
 import type { AshfoxWorldAtmosphere } from './worldTypes';
 import { bindWaterMeshes } from './worldWaterMount';
 import type { BindWorldPomOptions } from './worldPomTier';
@@ -300,7 +301,11 @@ const partOf = (mesh: THREE.Mesh): RegionalArchetypePart => {
     if (at.userData.ashfoxCastShadow === false) castShadow = false;
     if (at.userData.ashfoxRole === 'window_backing') backing = true;
   }
-  return { backing, castShadow, geometry, material, matrix: mesh.matrixWorld.clone() };
+  // The backing represents outgoing radiance. Do not light it again as an exterior wall.
+  const surface = backing
+    ? new THREE.MeshBasicMaterial({ name: material.name, side: material.side })
+    : material;
+  return { backing, castShadow, geometry, material: surface, matrix: mesh.matrixWorld.clone() };
 };
 
 /** One native mixer per model. The pose is consumed immediately, never cloned per placement. */
@@ -641,6 +646,23 @@ export const createRegionalModels = (
   };
 };
 
+const lightBacking = (
+  mesh: THREE.InstancedMesh,
+  design: RegionalArchetype,
+  closed: readonly RegionalPlacement[],
+  scale: number,
+  lighting: WindowLighting,
+) => {
+  const name = (mesh.material as THREE.Material).name;
+  const room = design.interior?.rooms.find((r) =>
+    name.endsWith('_backing_' + r.id.split('/').pop()),
+  );
+  if (!room || !closed.length) return;
+  const radiance = windowRadiance(room, scale, lighting);
+  closed.forEach(({ id, turn }, i) => mesh.setColorAt(i, radiance(id, turn)));
+  mesh.instanceColor!.needsUpdate = true;
+};
+
 interface InstanceSet {
   readonly holder: THREE.Group;
   meshes: THREE.InstancedMesh[];
@@ -651,6 +673,7 @@ interface InstanceSet {
   spots: readonly THREE.Matrix4[];
   /** The spots of `spots` whose room does not stand: there the backings show. */
   closed: readonly THREE.Matrix4[];
+  closedPlacements: readonly RegionalPlacement[];
   releaseWindows?: (() => void) | void;
 }
 
@@ -745,6 +768,7 @@ class RegionalDraw {
   private standing: ReadonlySet<string> = new Set();
   private readonly box = new THREE.Box3();
   private readonly worldPlaced = new THREE.Matrix4();
+  private windows?: WindowLighting;
   private readonly dirty = new Set<number>();
   private readonly instance = new THREE.Matrix4();
 
@@ -907,6 +931,26 @@ class RegionalDraw {
     for (const key of keys) this.rebuild(key);
   }
 
+  /** Keep the same slot order as the visible backings after every swap. */
+  lightWindows(windows: WindowLighting): void {
+    if (windows.fixtures === this.windows?.fixtures && windows.schedule === this.windows.schedule)
+      return;
+    this.windows = { ...windows };
+    for (const [key, set] of this.sets) {
+      if (key < 0 || !set.closedPlacements.length) continue;
+      this.models.get(key)?.parts.forEach((part, i) => {
+        if (part.backing)
+          lightBacking(
+            set.meshes[i]!,
+            this.header.archetypes[key]!,
+            set.closedPlacements,
+            this.header.blockMeters,
+            windows,
+          );
+      });
+    }
+  }
+
   /** Drops the instances of a model that is about to be released. */
   forget(key: number): void {
     const set = this.sets.get(key);
@@ -989,7 +1033,15 @@ class RegionalDraw {
   private setFor(key: number, model: RegionalArchetypeModel, count: number): InstanceSet {
     let set = this.sets.get(key);
     if (!set) {
-      set = { holder: new THREE.Group(), meshes: [], far: [], capacity: 0, spots: [], closed: [] };
+      set = {
+        holder: new THREE.Group(),
+        meshes: [],
+        far: [],
+        capacity: 0,
+        spots: [],
+        closed: [],
+        closedPlacements: [],
+      };
       const { id } = this.header.archetypes[archetypeOf(key)]!;
       set.holder.name = key < 0 ? `${id}:interior` : id;
       this.deps.root.add(set.holder);
@@ -1026,6 +1078,12 @@ class RegionalDraw {
     bindWorldRootPom(set.holder, deps.root, deps.pomOptions(), far);
     set.meshes.forEach((mesh, at) => {
       const part = model.parts[at]!;
+      // Warm the instance-colour variant even before a closed window occupies a slot.
+      if (part.backing)
+        mesh.instanceColor = new THREE.InstancedBufferAttribute(
+          new Float32Array(set.capacity * 3),
+          3,
+        );
       part.material = mesh.material as THREE.Material;
       part.far = set.far[at]?.material as THREE.Material | undefined;
     });
@@ -1135,7 +1193,15 @@ class RegionalDraw {
     // Fill depth from props to shell to facade before shading the street behind them.
     set.holder.renderOrder = key < 0 ? -2 : design.interior ? -1 : this.furnished.has(key) ? -3 : 0;
     set.spots = spots;
-    set.closed = outside.filter((_, at) => !this.standing.has(placed[at]!.id));
+    const closed: RegionalPlacement[] = [];
+    set.closed = outside.filter((_, at) => {
+      const placement = placed[at]!;
+      if (this.standing.has(placement.id)) return false;
+      if (design.interior) closed.push(placement);
+      return true;
+    });
+    set.closedPlacements = closed;
+    if (closed.length) this.windows = undefined;
     this.place(model, set);
   }
 }

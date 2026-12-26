@@ -268,14 +268,6 @@ function updatePointSlot(
   slot.light.intensity = (data.intensity * slot.power * flicker) / (schedule?.luxPerUnit ?? 1);
 }
 
-function readWindowGlow(material: THREE.Material): readonly [number, number, number] | undefined {
-  const glow: unknown = material.userData.ashfoxWindowGlow;
-  if (Array.isArray(glow) && glow.length === 3 && glow.every((n) => typeof n === 'number')) {
-    return [Number(glow[0]), Number(glow[1]), Number(glow[2])];
-  }
-  return undefined;
-}
-
 function readLampGlow(material: THREE.Material): LampGlow | undefined {
   const glow: unknown = material.userData.ashfoxLampGlow;
   if (!glow || typeof glow !== 'object') return undefined;
@@ -304,19 +296,6 @@ function tintEmissiveByVertexColor(material: THREE.MeshStandardMaterial) {
 }
 
 function stageMaterial(material: THREE.MeshStandardMaterial): StagedMaterial | undefined {
-  const window = readWindowGlow(material);
-  if (window) {
-    const clone = material.clone();
-    const [r, g, b] = window;
-    return {
-      material: clone,
-      apply: (stage, schedule) => {
-        const level = schedule ? schedule.emissionLevel : windowNightLevel(stage);
-        clone.emissive.setRGB(r * level, g * level, b * level);
-      },
-      refs: 0,
-    };
-  }
   const lamp = readLampGlow(material);
   if (!lamp) return undefined;
   const clone = material.clone();

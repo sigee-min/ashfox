@@ -106,6 +106,19 @@ const testWeatherFixGpu = async (): Promise<void> => {
           const glass: THREE.Mesh[] = [];
           world.root.traverse((o) => { if (/_(pane|backing_)/.test(((o as THREE.Mesh).material as THREE.Material | undefined)?.name ?? '')) glass.push(o as THREE.Mesh); });
           ok(glass.length >= 2 && glass.every((m) => !m.castShadow), 'neither pane nor backing casts: ' + glass.map((m) => +m.castShadow));
+          // The same distant pane sees changing daylight and a warm, subdued lamp at night.
+          cam.position.set(mid.x, top, mid.z + 114); await world.streamAround(cam);
+          const pane = glass.find(m => m.material.name.endsWith('_backing_gallery')) as THREE.InstancedMesh;
+          const at = new THREE.Matrix4(); pane.getMatrixAt(0, at);
+          const view = new THREE.OrthographicCamera(-10,10,10,-10,0.1,80);
+          view.position.set(3,0,0).applyMatrix4(at); view.lookAt(new THREE.Vector3(0,0,0).applyMatrix4(at));
+          const [day, night, again] = ['noon','night','noon'].map(stage => {
+            world.setTimeStage(stage); world.updateStill(cam);
+            const { px } = renderSum(pane, view);
+            return [0,2].map(c => Math.max(...px.filter((_,i) => i%4===c)));
+          });
+          ok(night[0] > night[1] && night[0] < 200 && day[1] > night[1] && day[1] === again[1],
+            'distant pane ' + [day, night, again]);
           world.dispose(); rt.dispose();
         }
 

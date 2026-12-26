@@ -39,6 +39,7 @@ import {
   type ResolvedLightSchedule,
   type ResolvedWorldAtmoStage,
 } from './worldAtmoMath';
+import { roomSchedule } from './worldInteriorLighting';
 import type {
   AshfoxWetnessUniforms,
   AshfoxWorldAtmosphere,
@@ -1771,7 +1772,7 @@ export function createAshfoxWorldAtmosphere(
     }
     if (worldRoot) syncWorldFloraSunDir(worldRoot, sunDir);
     syncSunVisibility();
-    return { resolved, schedule: p.schedule };
+    return { resolved, schedule: roomSchedule(p, lampHazeUniforms, sunColor, sunDir) };
   };
 
   const applyEnabled = (): void => {

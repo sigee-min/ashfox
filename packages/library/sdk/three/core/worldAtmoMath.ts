@@ -85,7 +85,9 @@ export interface ComputedWorldSunParams {
 export interface ResolvedLightSchedule {
   /** Adapted photometric scale at this daylight, shared with Bevy's EV100 9.7 reference. */
   readonly luxPerUnit: number;
-  /** Normalized emission schedule in [0, 1] driving lamps and windows (0 at noon, 1 at night). */
+  /** Incident daylight at a room opening, before the glass. */
+  readonly room?: { sky: number[]; sun: number[]; direction: Vec3; bounce: number[] };
+  /** Normalized emission schedule in [0, 1] driving lamps (0 at noon, 1 at night). */
   readonly emissionLevel: number;
   /** Outdoor point-light level in [0, 1] (continuous across dusk, capped per stage policy). */
   readonly outdoorLightLevel: number;

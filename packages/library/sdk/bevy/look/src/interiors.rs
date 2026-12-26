@@ -30,16 +30,24 @@ use bevy::{
     time::Time,
     transform::components::GlobalTransform,
 };
+use bevy::{
+    color::LinearRgba,
+    pbr::{MeshMaterial3d, StandardMaterial},
+};
 use std::f32::consts::PI;
+use std::sync::Arc;
 
-/// One furnished placement. Its emitters can be switched independently, even
+/// One building placement. Its emitters can be switched independently, even
 /// when the same archetype stands several times in the same tile.
-#[derive(Component)]
+#[derive(Component, Clone)]
 pub struct RoomLighting {
     /// Look owning this instance.
     pub key: AssetKey,
-    rooms: Vec<StructureRoomRecord>,
-    lamps: Vec<RegionalLight>,
+    /// Only a furnished building writes receiver cells.
+    pub furnished: bool,
+    rooms: Arc<[StructureRoomRecord]>,
+    lamps: Arc<[RegionalLight]>,
+    pivot: Vec3,
     origin: Vec3,
     scale: f32,
 }
@@ -54,7 +62,9 @@ impl RoomLighting {
     ) -> Self {
         Self {
             key,
-            rooms: interior.rooms.clone(),
+            rooms: Arc::from(interior.rooms.as_slice()),
+            furnished: true,
+            pivot: Vec3::ZERO,
             lamps: lights
                 .iter()
                 .filter(|l| l.room.is_some())
@@ -64,10 +74,29 @@ impl RoomLighting {
             scale,
         }
     }
+    /// The exterior transform is based at the model origin, not its placement anchor.
+    pub fn exterior(mut self, [x, z]: [f64; 2]) -> Self {
+        self.pivot = Vec3::new(x as f32, 0., z as f32);
+        self.furnished = false;
+        self
+    }
+
+    pub(crate) fn backing(&self, name: &str, building: Entity) -> Option<Backing> {
+        let (_, id) = name.rsplit_once("_backing_")?;
+        let room = self
+            .rooms
+            .iter()
+            .position(|r| r.id.rsplit('/').next() == Some(id))?;
+        Some(Backing {
+            building,
+            room,
+            revision: None,
+        })
+    }
+
     /// Set one authored switch. Returns false when this placement has no such source.
     pub fn set_emitter(&mut self, id: &str, on: bool) -> bool {
-        let Some(e) = self
-            .rooms
+        let Some(e) = Arc::make_mut(&mut self.rooms)
             .iter_mut()
             .flat_map(|r| &mut r.emitters)
             .find(|e| e.id == id)
@@ -81,7 +110,7 @@ impl RoomLighting {
     fn bounds(&self, at: &GlobalTransform, b: Box16) -> [Vec3; 2] {
         let [x, y, z, u, v, w] = b.map(|c| c as f32 / 16.);
         let [a, b] = [Vec3::new(x, y, z), Vec3::new(u, v, w)]
-            .map(|p| at.transform_point((self.origin + p) * self.scale));
+            .map(|p| at.transform_point((self.pivot + self.origin + p) * self.scale));
         [a.min(b), a.max(b)]
     }
 
@@ -102,8 +131,9 @@ impl RoomLighting {
             let rgb = srgb_bytes_to_linear(parse_hex_srgb(&l.color, "light.color").ok()?);
             let level = plan.emissive.candela(l.when);
             let power = Vec3::from_array(rgb) * (level * l.intensity);
-            let point =
-                at.transform_point(Vec3::from_array(l.position.map(|x| x as f32)) * self.scale);
+            let point = at.transform_point(
+                (self.pivot + Vec3::from_array(l.position.map(|x| x as f32))) * self.scale,
+            );
             (level > 0.).then_some((point, power, l))
         })
     }
@@ -140,8 +170,56 @@ impl RoomLighting {
         flux * Vec3::from_array(plan.environment.ground_bounce_linear) / std::f32::consts::PI
     }
 
+    fn radiance(
+        &self,
+        room: &StructureRoomRecord,
+        at: &GlobalTransform,
+        plan: &AshfoxLookPlan,
+    ) -> Vec3 {
+        let [min, max] = self.bounds(at, room.clear);
+        let mut surfaces = RoomSurfaces::new(max - min);
+        let mut incoming = Vec3::ZERO;
+        let ground = Vec3::from_array(plan.environment.ground_bounce_linear);
+        let diffuse = sky(plan) * PI * (Vec3::ONE + ground);
+        let sun = plan.sun.direction_to_sun.as_vec3();
+        // Project the beam onto the floor, bounded by the incident aperture flux.
+        let slope = (sun.y / sun.x.hypot(sun.z)).clamp(0., 1.);
+        let direct = Vec3::from_array(plan.sun.linear_rgb)
+            * plan.sun.illuminance_lux
+            * (ground + Vec3::splat(slope));
+        for o in room.openings.iter().filter(|o| o.transmits) {
+            let area = o.clear_area as f32 * self.scale * self.scale / 256.;
+            let normal = at.rotation() * Vec3::from_array(o.outward.map(|x| x as f32));
+            if normal.y < 0. {
+                surfaces.floor -= area;
+            } else {
+                surfaces.enclosure -= area;
+            }
+            if o.beyond == "exterior" {
+                incoming +=
+                    (diffuse + direct * normal.dot(sun).max(0.)) * (area * transmission(&o.kind));
+            }
+        }
+        // Integrate candela over the solid angle of the lower room, using
+        // the centre of the receiving rectangle for each source height.
+        let half = (max - min) * 0.5;
+        let power: Vec3 = self
+            .lamps(room, plan, at)
+            .map(|(point, power, _)| {
+                let height = (point.y - min.y).max(0.);
+                let radius = Vec3::new(half.x, height, half.z).length();
+                let omega = 4. * (half.x * half.z).atan2(height * radius);
+                power * (omega / PI)
+            })
+            .sum();
+        // The opening sees wall return. Sum subsequent diffuse returns.
+        let rho = surfaces.reflectance();
+        (power * RoomSurfaces::WALL_REFLECTANCE + incoming / PI)
+            * (rho / ((1. - rho) * surfaces.area))
+    }
+
     fn write(&self, at: &GlobalTransform, plan: &AshfoxLookPlan, rows: &mut Vec<Vec4>) {
-        for room in &self.rooms {
+        for room in self.rooms.iter() {
             let [min, max] = self.bounds(at, room.clear);
             let mut receiver = Receiver::new(rows, min, max);
             let mut surfaces = RoomSurfaces::new(max - min);
@@ -152,7 +230,7 @@ impl RoomLighting {
             }
             receiver.portals = rows.len();
             // Stairs are recorded on the lower side only.
-            for owner in &self.rooms {
+            for owner in self.rooms.iter() {
                 for o in &owner.openings {
                     let reverse = owner.id != room.id;
                     if !o.transmits
@@ -291,7 +369,9 @@ impl Field {
             TextureFormat::Rgba32Float,
             RenderAssetUsages::RENDER_WORLD,
         );
-        self.image = Some(images.add(image));
+        // Keep the binding valid while Bevy prepares the replacement receiver data.
+        let handle = self.image.get_or_insert_with(|| images.reserve_handle());
+        images.insert(handle.id(), image).expect("live room image");
     }
 
     fn meter(&self, eye: Vec3) -> Option<f32> {
@@ -318,8 +398,24 @@ type RoomCamera = (
     Option<&'static PreviousMsaa>,
 );
 
+#[derive(Component)]
+pub(crate) struct Backing {
+    building: Entity,
+    room: usize,
+    revision: Option<u64>,
+}
+
 #[derive(SystemParam)]
 pub(crate) struct RoomBindings<'w, 's> {
+    panes: Query<
+        'w,
+        's,
+        (
+            &'static mut Backing,
+            &'static MeshMaterial3d<StandardMaterial>,
+        ),
+    >,
+    materials: ResMut<'w, Assets<StandardMaterial>>,
     fields: Local<'s, HashMap<AssetKey, Field>>,
     placements: Query<'w, 's, (Ref<'static, RoomLighting>, Ref<'static, GlobalTransform>)>,
     images: ResMut<'w, Assets<Image>>,
@@ -334,13 +430,29 @@ impl RoomBindings<'_, '_> {
     }
 
     pub(crate) fn sync(&mut self, registry: &AshfoxLookRegistry, time: Option<&Time>) {
+        for (mut pane, material) in &mut self.panes {
+            let Ok((building, at)) = self.placements.get(pane.building) else {
+                continue;
+            };
+            let Some(plan) = registry.get(&building.key) else {
+                continue;
+            };
+            if pane.revision == Some(plan.revision) && !building.is_changed() && !at.is_changed() {
+                continue;
+            }
+            let rgb = building.radiance(&building.rooms[pane.room], &at, plan);
+            if let Some(mut mat) = self.materials.get_mut(&material.0) {
+                mat.emissive = LinearRgba::new(rgb.x, rgb.y, rgb.z, 1.);
+                pane.revision = Some(plan.revision);
+            }
+        }
         self.fields.retain(|key, _| registry.get(key).is_some());
         for (plan, rooms) in registry.plans.values() {
             let field = self.fields.entry(plan.source_key.clone()).or_default();
             let placed = self
                 .placements
                 .iter()
-                .filter(|(r, _)| r.key == plan.source_key);
+                .filter(|(r, _)| r.furnished && r.key == plan.source_key);
             let count = placed.clone().count();
             if field.revision != plan.revision
                 || field.placements != count

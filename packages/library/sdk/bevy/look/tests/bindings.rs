@@ -620,7 +620,7 @@ fn water_attenuates_the_bed_once_per_channel() {
     w.entity_mut(top).remove::<MeshMaterial3d<Water>>().insert((
         ChildOf(owner),
         Visibility::Inherited,
-        MeshMaterial3d(wall),
+        MeshMaterial3d(wall.clone()),
         GltfMaterialName("wall".into()),
     ));
     w.spawn((
@@ -630,7 +630,16 @@ fn water_attenuates_the_bed_once_per_channel() {
         },
         Transform::from_xyz(0., 4., 0.),
     ));
-    let room = w.spawn(Transform::default()).id();
+    let pane = w
+        .spawn((
+            ChildOf(owner),
+            GltfMaterialName("house_backing_hall".into()),
+            MeshMaterial3d(wall),
+            bevy::gltf::GltfMaterialExtras {
+                value: r##"{"ashfoxWindowGlow":[1.0,0.4,0.1]}"##.into(),
+            },
+        ))
+        .id();
     let [sealed, partial, open] = [0, 512, 1024].map(|area| {
         let blocks = if area == 512 {
             vec![[32, 8, -16, 48, 24, 0], [32, 24, -16, 48, 40, 0]]
@@ -649,16 +658,25 @@ fn water_attenuates_the_bed_once_per_channel() {
         }))
         .unwrap();
         a.world_mut()
-            .entity_mut(room)
+            .entity_mut(owner)
             .insert(RoomLighting::new(key.clone(), &inside, &[], 1.));
-        shot(&mut a).z
+        let floor = shot(&mut a).z;
+        let w = a.world();
+        let handle = &w.get::<MeshMaterial3d<StandardMaterial>>(pane).unwrap().0;
+        let backing = w
+            .resource::<Assets<StandardMaterial>>()
+            .get(handle)
+            .unwrap();
+        [floor, backing.emissive.blue]
     });
-    assert!(
-        sealed == 0. && partial > sealed && open > partial,
-        "{sealed} {partial} {open}"
-    );
+    for i in 0..2 {
+        assert!(
+            sealed[i] == 0. && partial[i] > sealed[i] && open[i] > partial[i],
+            "{sealed:?} {partial:?} {open:?}"
+        );
+    }
 
-    a.world_mut().despawn(room);
+    a.world_mut().entity_mut(owner).remove::<RoomLighting>();
     use bevy::{camera::Exposure, pbr::ScreenSpaceAmbientOcclusion as Ssao};
     let meter = a
         .world_mut()
