@@ -35,7 +35,7 @@ pub(super) struct Collision<'w, 's> {
     config: Res<'w, crate::AshfoxOriginConfig>,
 }
 impl Collision<'_, '_> {
-    fn sync(&mut self, world: &mut SpatialWorld, initial: bool) {
+    fn sync(&mut self, world: &mut SpatialWorld) {
         let members = &mut self.members.0;
         let active = |instance: &AshfoxInstance| {
             self.map.is_ready(&instance.key) && self.map.resident(instance)
@@ -71,12 +71,18 @@ impl Collision<'_, '_> {
         let origin = self.origin.cell.0.as_dvec3() * self.config.cell_size_m;
         world.refit(0., |name, key| {
             let (_, _, body, local, g, sockets, parent) = self.roots.get(members[name].0).unwrap();
-            let root = if initial && parent.is_none() {
-                GlobalTransform::from(*local)
+            // Build root axes in query precision. Expanding a unit f32 quaternion
+            // into a matrix first can shrink a turning deck at its edges.
+            let frame = if parent.is_none() {
+                let q = local.rotation.as_dquat().normalize();
+                Frame {
+                    pos: (origin + local.translation.as_dvec3()).into(),
+                    basis: [DVec3::X, DVec3::Y, DVec3::Z]
+                        .map(|v| (q * (local.scale.as_dvec3() * v)).into()),
+                }
             } else {
-                *g
+                absolute(*g, origin)
             };
-            let frame = absolute(root, origin);
             let resolved = key.map_or(frame, |k| {
                 sockets
                     .and_then(|m| m.cue_target(k).ok())
@@ -93,11 +99,11 @@ impl Collision<'_, '_> {
 pub(super) fn prepare(world: Option<ResMut<SpatialWorld>>, mut collision: Collision) {
     if let Some(mut world) = world {
         world.frame();
-        collision.sync(&mut world, true);
+        collision.sync(&mut world);
     }
 }
 pub(super) fn publish(world: Option<ResMut<SpatialWorld>>, mut collision: Collision) {
     if let Some(mut world) = world {
-        collision.sync(&mut world, false);
+        collision.sync(&mut world);
     }
 }

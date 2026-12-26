@@ -17,6 +17,7 @@ import { createRegionalBricks } from '../../../library/sdk/three/core/regionalBr
 import { createRegionalInteriors } from '../../../library/sdk/three/core/regionalInteriors';
 import { createRegionalDraw } from '../../../library/sdk/three/core/regionalDraw';
 import { createRegionalShore } from '../../../library/sdk/three/core/regionalShore';
+import { CapsuleMotor, EntitySimulation } from '../../../library/sdk/three/adapters/v185';
 import { SpatialWorld } from '../../../library/sdk/three/core/spatial/world';
 import { RegionalSpatial } from '../../../library/sdk/three/core/spatial/regional';
 import { openRegionalSource } from '../../../library/sdk/three/core/regionalSource';
@@ -874,6 +875,41 @@ const run = async (root: string): Promise<void> => {
     if ('distance' in row)
       assert.ok(Math.abs(result.hits[0]!.distance - row.distance!) < 1e-10, row.name);
   }
+  const lane = new SpatialWorld(revision, 1, 64);
+  const { boxes, trace } = vectors.control;
+  lane.publish(0, 0, [
+    { ...entity, body: readSpatial(Buffer.from(JSON.stringify({ ...body, boxes }))) },
+  ]);
+  const sim = new EntitySimulation(1, lane);
+  const instance = sim.spawn('scout');
+  const motor = new CapsuleMotor(
+    {
+      height: 1.75,
+      radius: 0.25,
+      stepHeight: 0.5,
+      minGroundY: 0.7,
+      gravity: 10,
+      jumpSpeed: 4,
+      waterDrag: 2,
+      buoyancy: 1.5,
+    },
+    instance,
+  );
+  sim.ready(instance, { move: motor.move });
+  sim.command({ kind: 'place', instance, frame: { ...entity.root, pos: [0.5, 0, 0.5] } });
+  for (const [dx = 0, x = 0, y = 0, id] of trace) {
+    motor.velocity = [dx, 0, 0];
+    sim.advance(1);
+    const actor = motor.motion!;
+    assert.deepEqual(sim.state(instance)?.current.pos, actor.position);
+    assert.ok(Math.hypot(actor.position[0] - x, actor.position[1] - y) < 1e-9);
+    assert.equal(actor.groundId, JSON.stringify(['e', id]));
+    assert.ok(Math.abs(actor.actual[0] + actor.rejected[0] - dx) < 1e-9);
+    assert.equal(actor.status, dx === 100 ? 'unknown' : 'ok');
+    if (!dx) assert.equal(lane.stats.calls, 0);
+  }
+  sim.dispose();
+  assert.equal(motor.motion, undefined);
   const { rule, cases } = vectors.sound;
   for (const { name, heard, plays } of cases) {
     assert.equal(spec.regionalSoundHolds(rule as spec.RegionalSoundRule, heard), plays, name);

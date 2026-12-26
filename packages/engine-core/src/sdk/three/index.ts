@@ -65,6 +65,7 @@ const THREE_SPEC_MODULES: readonly string[] = [
   'streaming/index.ts',
   'regionalMovement.ts',
   'spatial.ts',
+  'gameplay/control.ts',
   'gameplay/entities.ts',
 ];
 
@@ -176,6 +177,7 @@ const THREE_CORE_MODULES: readonly string[] = [
   'spatial/hull.ts',
   'spatial/tree.ts',
   'spatial/world.ts',
+  'gameplay/control/index.ts',
   'gameplay/entities/index.ts',
   'spatial/regional.ts',
   'regionalWorld.ts',
