@@ -6,6 +6,9 @@ use bevy::math::{DMat3, DVec3 as V};
 use serde::Deserialize;
 use std::collections::{BTreeMap, HashSet};
 
+mod world;
+pub use world::*;
+
 type Point = [f64; 3];
 
 /// A sampled affine frame in metres, with column-major basis.
@@ -241,18 +244,18 @@ pub struct SpatialQuery {
     pub exclude: Option<String>,
 }
 /// First contact on one feature. Zero distance includes initial overlap and tangency.
-#[derive(Debug)]
-pub struct Hit {
+#[derive(Debug, Clone)]
+pub struct Hit<S = String, M = Surface> {
     /// Opaque feature identity within the revision.
-    pub id: String,
+    pub id: S,
     /// Stable entity.
-    pub entity: String,
+    pub entity: S,
     /// Frame name, if the feature moves.
-    pub frame: Option<String>,
+    pub frame: Option<S>,
     /// Collision layer.
     pub layer: Layer,
     /// Material or fluid identity.
-    pub surface: Surface,
+    pub surface: M,
     /// World-space contact point.
     pub point: V,
     /// Outward unit normal.
@@ -276,22 +279,22 @@ pub struct SpatialResult {
     pub hits: Vec<Hit>,
 }
 
-fn corners(lo: V, hi: V) -> Vec<V> {
-    (0..8)
-        .map(|n| {
-            V::new(
-                if n & 1 == 1 { hi.x } else { lo.x },
-                if n & 2 == 2 { hi.y } else { lo.y },
-                if n & 4 == 4 { hi.z } else { lo.z },
-            )
-        })
-        .collect()
+fn corners(lo: V, hi: V) -> [V; 8] {
+    std::array::from_fn(|n| {
+        V::new(
+            if n & 1 == 1 { hi.x } else { lo.x },
+            if n & 2 == 2 { hi.y } else { lo.y },
+            if n & 4 == 4 { hi.z } else { lo.z },
+        )
+    })
 }
+#[derive(Clone, Copy)]
 struct Cast {
     direction: V,
     travel: f64,
     radius: f64,
-    offsets: Vec<V>,
+    offsets: [V; 8],
+    count: usize,
     min: V,
     max: V,
 }
@@ -302,19 +305,30 @@ impl SpatialQuery {
             Path::Ground { travel } => (V::NEG_Y, travel),
             Path::Cast { direction, travel } => (V::from(direction), travel),
         };
-        if self.limit == 0 || travel < 0. || (direction.length() - 1.).abs() > 1e-12 {
+        if self.limit == 0
+            || !direction.is_finite()
+            || !travel.is_finite()
+            || travel < 0.
+            || (direction.length() - 1.).abs() > 1e-12
+        {
             return None;
         }
-        let (offsets, radius, extent) = match self.probe {
-            Probe::Point => (vec![V::ZERO], 0., V::ZERO),
-            Probe::Box { half } if V::from(half).min_element() > 0. => {
+        let mut offsets = [V::ZERO; 8];
+        let (count, radius, extent) = match self.probe {
+            Probe::Point => (1, 0., V::ZERO),
+            Probe::Box { half }
+                if V::from(half).is_finite() && V::from(half).min_element() > 0. =>
+            {
                 let h = V::from(half);
-                (corners(-h, h), 0., h)
+                offsets = corners(-h, h);
+                (8, 0., h)
             }
             Probe::Capsule { axis, radius } if radius > 0. => {
                 let a = V::from(axis);
+                offsets[0] = a;
+                offsets[1] = -a;
                 (
-                    if a == V::ZERO { vec![a] } else { vec![a, -a] },
+                    if a == V::ZERO { 1 } else { 2 },
                     radius,
                     a.abs() + V::splat(radius),
                 )
@@ -329,6 +343,7 @@ impl SpatialQuery {
             direction,
             travel,
             offsets,
+            count,
             radius,
             min,
             max,
@@ -422,22 +437,26 @@ fn support(vertices: &[Vertex], a: V, cross: V) -> Option<V> {
 
 // Exhaustive reference: supporting planes, edge cylinders, then vertex spheres.
 // Preserve the solid witness while expanding by the moving segment or box.
-fn hull(points: &[V], cast: &Cast) -> Option<Contact> {
-    let vertices: Vec<_> = points
-        .iter()
-        .flat_map(|&point| {
-            cast.offsets.iter().map(move |&offset| Vertex {
+fn hull(
+    points: impl Iterator<Item = V>,
+    cast: &Cast,
+    vertices: &mut Vec<Vertex>,
+) -> Option<Contact> {
+    vertices.clear();
+    vertices.extend(points.flat_map(|point| {
+        cast.offsets[..cast.count]
+            .iter()
+            .map(move |&offset| Vertex {
                 p: point + offset,
                 point,
             })
-        })
-        .collect();
+    }));
     let (mut inside, mut inner, mut outer) = (true, None, None);
     for (i, &a) in vertices.iter().enumerate() {
         for (j, &b) in vertices.iter().enumerate().skip(i + 1) {
             for &c in &vertices[j + 1..] {
                 let cross = (b.p - a.p).cross(c.p - a.p);
-                let Some(normal) = support(&vertices, a.p, cross) else {
+                let Some(normal) = support(vertices, a.p, cross) else {
                     continue;
                 };
                 let depth = normal.dot(a.p);
@@ -486,6 +505,41 @@ fn hull(points: &[V], cast: &Cast) -> Option<Contact> {
     outer
 }
 
+impl Instance<'_> {
+    fn features(
+        &self,
+        scale: f64,
+        mut visit: impl FnMut(usize, Layer, Surface, Option<&str>, Vec<V>),
+    ) {
+        for (i, SpatialBox(l, s, x, y, z, u, v, w, key)) in self.body.boxes.iter().enumerate() {
+            visit(
+                i,
+                *l,
+                s.clone(),
+                key.as_deref(),
+                corners(V::new(*x, *y, *z) * scale, V::new(*u, *v, *w) * scale).to_vec(),
+            );
+        }
+        for (i, solid) in self.body.solids.iter().enumerate() {
+            let (bone, points) = match solid {
+                GameSolid::Box { bone, min, max } => {
+                    (bone, corners((*min).into(), (*max).into()).to_vec())
+                }
+                GameSolid::Convex { bone, vertices } => {
+                    (bone, vertices.iter().copied().map(V::from).collect())
+                }
+            };
+            visit(
+                self.body.boxes.len() + i,
+                Layer::Model,
+                Surface::Name(bone.clone()),
+                Some(bone),
+                points,
+            );
+        }
+    }
+}
+
 impl SpatialQuery {
     fn inspect(&self, e: &Instance<'_>, cast: &Cast, scale: f64, hits: &mut Vec<Hit>) {
         let ground = matches!(self.path, Path::Ground { .. });
@@ -511,7 +565,7 @@ impl SpatialQuery {
             }) {
                 return;
             }
-            let Some(contact) = hull(&points, cast) else {
+            let Some(contact) = hull(points.into_iter(), cast, &mut Vec::new()) else {
                 return;
             };
             if ground && contact.normal.y <= 0. {
@@ -536,30 +590,7 @@ impl SpatialQuery {
                 start_overlap: distance == 0.,
             });
         };
-        for (i, SpatialBox(l, s, x, y, z, u, v, w, key)) in e.body.boxes.iter().enumerate() {
-            visit(
-                i,
-                *l,
-                s.clone(),
-                key.as_deref(),
-                corners(V::new(*x, *y, *z) * scale, V::new(*u, *v, *w) * scale),
-            );
-        }
-        for (i, solid) in e.body.solids.iter().enumerate() {
-            let (bone, points) = match solid {
-                GameSolid::Box { bone, min, max } => (bone, corners((*min).into(), (*max).into())),
-                GameSolid::Convex { bone, vertices } => {
-                    (bone, vertices.iter().copied().map(V::from).collect())
-                }
-            };
-            visit(
-                e.body.boxes.len() + i,
-                Layer::Model,
-                Surface::Name(bone.clone()),
-                Some(bone),
-                points,
-            );
-        }
+        e.features(scale, &mut visit);
     }
 
     /// Read closed swept bounds, including both sides of negative seams. Unknown
@@ -581,16 +612,9 @@ impl SpatialQuery {
             return result("invalid", vec![]);
         };
         let side = block_meters * f64::from(tile_blocks);
-        let lo = (cast.min / side).ceil() - V::ONE;
-        let hi = (cast.max / side).floor();
-        let size = hi - lo + V::ONE;
-        if size.x * size.z > 4096.
-            || [lo.x, lo.z, hi.x, hi.z]
-                .iter()
-                .any(|&v| !(f64::from(i32::MIN)..=f64::from(i32::MAX)).contains(&v))
-        {
+        let Some((lo, hi)) = cast.tiles(side) else {
             return result("unknown", vec![]);
-        }
+        };
         let mut seen = HashSet::new();
         let mut hits = vec![];
         for z in lo.z as i32..=hi.z as i32 {
@@ -664,23 +688,21 @@ pub fn spatial_leaf<'a>(
         out.push(Instance::new(id, body_of(index)?, root));
         Some(())
     };
-    for z in tile.z.saturating_sub(1).max(b.min_tz)..tile.z.saturating_add(2).min(b.max_tz) {
-        for x in tile.x.saturating_sub(1).max(b.min_tx)..tile.x.saturating_add(2).min(b.max_tx) {
-            for p in placements(&TileKey::new(0, x, z).chunk_key(&revision.world))? {
-                let anchor = Frame::yaw(
-                    V::new(p.x, f64::from(p.y) * 0.5, p.z) * meters,
-                    90. * f64::from(p.turn),
-                );
-                add(p.id.clone(), p.archetype, anchor)?;
-                if let Some(inside) = &header.archetypes[p.archetype].interior {
-                    for (i, prop) in inside.props.iter().enumerate() {
-                        let frame = Frame::yaw(V::from(prop.position) * meters, prop.rotation);
-                        add(
-                            serde_json::json!([p.id, i]).to_string(),
-                            prop.archetype,
-                            anchor.compose(frame),
-                        )?;
-                    }
+    for neighbour in spatial_neighbours(tile, header) {
+        for p in placements(&neighbour.chunk_key(&revision.world))? {
+            let anchor = Frame::yaw(
+                V::new(p.x, f64::from(p.y) * 0.5, p.z) * meters,
+                90. * f64::from(p.turn),
+            );
+            add(p.id.clone(), p.archetype, anchor)?;
+            if let Some(inside) = &header.archetypes[p.archetype].interior {
+                for (i, prop) in inside.props.iter().enumerate() {
+                    let frame = Frame::yaw(V::from(prop.position) * meters, prop.rotation);
+                    add(
+                        serde_json::json!([p.id, i]).to_string(),
+                        prop.archetype,
+                        anchor.compose(frame),
+                    )?;
                 }
             }
         }
@@ -702,4 +724,36 @@ pub fn spatial_room<'a>(
         (0..3).all(|i| at[i] >= f64::from(r.clear[i]) && at[i] < f64::from(r.clear[i + 3]))
     })?;
     Some((&room.id, room.id.rsplit_once('/')?.0))
+}
+
+impl Cast {
+    fn tiles(&self, side: f64) -> Option<(V, V)> {
+        let lo = (self.min / side).ceil() - V::ONE;
+        let hi = (self.max / side).floor();
+        let size = hi - lo + V::ONE;
+        if !side.is_finite()
+            || side <= 0.
+            || size.x * size.z > 4096.
+            || [lo.x, lo.z, hi.x, hi.z]
+                .iter()
+                .any(|&v| !(f64::from(i32::MIN)..=f64::from(i32::MAX)).contains(&v))
+        {
+            return None;
+        }
+        Some((lo, hi))
+    }
+}
+
+/// Placement owners required to assemble a complete finest leaf.
+pub fn spatial_neighbours(
+    tile: TileKey,
+    header: &super::RegionalHeader,
+) -> impl Iterator<Item = TileKey> {
+    let b = header.bounds;
+    (tile.z.saturating_sub(1).max(b.min_tz)..tile.z.saturating_add(2).min(b.max_tz)).flat_map(
+        move |z| {
+            (tile.x.saturating_sub(1).max(b.min_tx)..tile.x.saturating_add(2).min(b.max_tx))
+                .map(move |x| TileKey::new(0, x, z))
+        },
+    )
 }
