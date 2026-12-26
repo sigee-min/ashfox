@@ -7,7 +7,7 @@ import { classifyFootprintCell, octagonWallRange, OPPOSITE, OUTWARD, voxelAt } f
 import { resolveRoomGlazing } from './glazing';
 import type { StructureCatalog } from '../tiles';
 import { cacheBlockState } from '../mesh/atlasTiles';
-import { shapeBoxSpecs } from '../mesh/subvoxel';
+import { DOOR_LEAF_CENTER, shapeBoxSpecs } from '../mesh/subvoxel';
 import { roomGrid } from './roomGrid';
 import type { CardinalFacing, IntVec3 } from '../../../project/structure/contract';
 import type {
@@ -58,9 +58,12 @@ const openingRecord = (
   const [dx, dz] = OUTWARD[side];
   const blockers: Box16[] = [];
   let clear = 0;
+  let revealSplit = 0.5;
   for (let x = op.from[0]; x <= op.to[0]; x += 1) {
     for (let y = op.from[1]; y <= op.to[1]; y += 1) {
       for (let z = op.from[2]; z <= op.to[2]; z += 1) {
+        if (beyond === EXTERIOR && grid.states[voxelAt(grid, x, y, z)]?.descriptor.shape === 'door')
+          revealSplit = DOOR_LEAF_CENTER / 16;
         const blocked = ([-1, 0, 1] as const)
           .map((step): IntVec3 => [x + step * dx, y, z + step * dz])
           .filter((cell) => solid(...cell));
@@ -76,6 +79,7 @@ const openingRecord = (
     outward: [dx, 0, dz],
     rect: cells(op.from, op.to),
     clearArea: clear,
+    revealSplit,
     beyond,
     transmits: clear > 0,
     blockers,
@@ -306,6 +310,7 @@ const stairOpening = (
     outward: [0, 1, 0],
     rect: cells(from, to),
     clearArea: open.size * 256,
+    revealSplit: 0.5,
     beyond,
     transmits: true,
     blockers,
@@ -411,11 +416,12 @@ export const resolveRoomGeometry = (grid: StructureGrid, catalog: StructureCatal
       if (!part) continue;
       const { peer } = wall;
       const record = openingRecord(grid, part, op.wall, peer ? idOf(peer) : EXTERIOR);
-      owner.openings.push(record);
+      const resolved = resolveRoomGlazing(catalog, grid, owner.room, part, record, !peer);
+      owner.openings.push(resolved.record);
       openings.push(
         peer && record.transmits && op.kind !== 'window' && op.kind !== 'bay_window'
           ? { ...part, connectsRooms: [op.room, peer.name] }
-          : resolveRoomGlazing(catalog, grid, owner.room, part, record, record.beyond === EXTERIOR),
+          : resolved.opening,
       );
       if (peer)
         boundaries

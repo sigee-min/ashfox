@@ -338,7 +338,13 @@ impl RoomLighting {
                         a.extend(area),
                         b.extend(o.blockers.len() as f32),
                         normal.round().extend(if outside { tr } else { 0. }),
-                        radiance.extend(recesses.len() as f32),
+                        // Only linked stairs have recesses. Exterior openings use
+                        // that lane for the fixed leaf or pane plane.
+                        radiance.extend(if outside {
+                            o.reveal_split
+                        } else {
+                            recesses.len() as f32
+                        }),
                     ]);
                     for &block in o.blockers.iter().chain(recesses) {
                         let [lo, hi] = self.bounds(at, block);

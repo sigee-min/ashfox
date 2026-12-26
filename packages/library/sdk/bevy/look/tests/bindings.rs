@@ -691,7 +691,7 @@ fn water_attenuates_the_bed_once_per_channel() {
                 "slab":{"owner":"hall","box":[-32,-16,-32,32,0,32]},
                 "walls":[],"ceiling":[],"occluders":[],"adjacent":[],"emitters":[],"supports":[],
                 "openings":[{"id":"glass","side":"east","outward":[1,0,0],"kind":"window",
-                "rect":[32,8,-16,48,40,16],"clearArea":area,"beyond":"exterior",
+                "rect":[32,8,-16,48,40,16],"clearArea":area,"revealSplit":0.5,"beyond":"exterior",
                 "transmits":area>0,"blockers":blocks}]
             }]
         }))
@@ -733,6 +733,34 @@ fn water_attenuates_the_bed_once_per_channel() {
             a.world_mut().entity_mut(owner).insert(RoomLighting::new(key.clone(), &inside, &[], 1.));
         }
         if area == 1024 {
+            // Centre the readback exactly on the boundary, then sample either side.
+            use ashfox_bevy_foundation::regional::OpeningKind;
+            a.world_mut().get_mut::<Camera>(eye).unwrap().viewport = Some(bevy::camera::Viewport {
+                physical_position: UVec2::ONE, physical_size: UVec2::splat(3), ..default()
+            });
+            let mut empty = inside.clone();
+            empty.rooms[0].clear = [-64,0,-32,-12,48,32];
+            empty.rooms[0].openings.clear();
+            a.world_mut().entity_mut(owner).insert(RoomLighting::new(key.clone(), &empty, &[], 1.));
+            let street = shot(&mut a).z;
+            for (kind, sign, yaw) in [(OpeningKind::Door, 1, 0.), (OpeningKind::Window, -1, std::f32::consts::FRAC_PI_2)] {
+                let mut facade = inside.clone();
+                let room = &mut facade.rooms[0];
+                room.clear = if sign > 0 { [-64,0,-32,-12,48,32] } else { [12,0,-32,64,48,32] };
+                let op = &mut room.openings[0];
+                op.kind = kind;
+                op.outward = [sign,0,0];
+                op.rect = if sign > 0 { [-12,-2,-24,4,32,24] } else { [-4,-2,-24,12,32,24] };
+                let [outer, edge, inner] = [0.625,0.75,0.875].map(|split| {
+                    facade.rooms[0].openings[0].reveal_split = split;
+                    a.world_mut().entity_mut(owner).insert((Transform::from_rotation(Quat::from_rotation_y(yaw)),
+                        RoomLighting::new(key.clone(), &facade, &[], 1.)));
+                    shot(&mut a).z
+                });
+                assert!(outer == street && edge == street && inner != street, "{street} {outer} {edge} {inner}");
+            }
+            a.world_mut().get_mut::<Camera>(eye).unwrap().viewport = None;
+            a.world_mut().entity_mut(owner).insert(Transform::IDENTITY);
             // The sampled floor lies on the sill between two clear boxes.
             let mut left = inside.rooms[0].clone();
             left.clear = [-64,0,-32,-16,48,32];

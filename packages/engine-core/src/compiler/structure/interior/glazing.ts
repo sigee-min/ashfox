@@ -339,15 +339,35 @@ export const resolveRoomGlazing = (
   op: StructureOpeningMeta,
   record: RoomOpeningRecord,
   exterior: boolean,
-): StructureOpeningMeta => {
+) => {
   const spans = op.glazingFootprint;
-  if (!room.enclosed || !spans) return op;
-  const boxes =
-    spans === 'flat' ? [flatGlazing(op)] : spans.flatMap((span) => clipFootprint(grid, span, op));
-  if (!boxes.length) return op;
+  if (!room.enclosed || !spans) return { opening: op, record };
+  const boxes: OpeningGlazingBox[] = [];
+  let front: OpeningGlazingBox | undefined;
+  if (spans === 'flat') {
+    front = flatGlazing(op);
+    boxes.push(front);
+  } else {
+    for (const span of spans) {
+      const panes = clipFootprint(grid, span, op);
+      if (span.role === 'front') front = panes[0];
+      boxes.push(...panes);
+    }
+  }
+  if (!boxes.length) return { opening: op, record };
+  if (front && exterior) {
+    const axis = wallAxis(op.wall);
+    const center = (front.from_16[axis] + front.to_16[axis]) / 2;
+    // A bay front may lie beyond the entire reveal.
+    const fraction = (center - record.rect[axis]) / (record.rect[axis + 3]! - record.rect[axis]);
+    record = {
+      ...record,
+      revealSplit: clamp01(record.outward[axis] > 0 ? fraction : 1 - fraction),
+    };
+  }
   const tile = catalog.blocks.get(defaultBlock(catalog.blocks, 'glazing').block)?.value.surface;
   if (!tile) throw new Error(`Missing glazing surface for room "${op.room}".`);
-  return {
+  const opening: StructureOpeningMeta = {
     ...op,
     glazing: {
       exterior,
@@ -367,4 +387,5 @@ export const resolveRoomGlazing = (
       })),
     },
   };
+  return { opening, record };
 };

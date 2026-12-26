@@ -267,6 +267,8 @@ const DOOR_LEAF_THICKNESS = 3;
 const DOOR_RECESS_DEPTH = 4;
 const DOOR_LEAF_Z0 = 16 - DOOR_RECESS_DEPTH - DOOR_LEAF_THICKNESS;
 const DOOR_LEAF_Z1 = 16 - DOOR_RECESS_DEPTH;
+/** The closed slot stays fixed while the leaf rotates around its hinge. */
+export const DOOR_LEAF_CENTER = (DOOR_LEAF_Z0 + DOOR_LEAF_Z1) / 2;
 
 export const isRecessedOpeningShape = (shape: BlockDescriptor['shape']): boolean =>
   shape === 'pane' || shape === 'door';

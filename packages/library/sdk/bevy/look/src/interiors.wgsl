@@ -74,7 +74,8 @@ fn opening_at(i: u32, lo: vec4<f32>, hi: vec4<f32>, p: vec3<f32>, normal: vec3<f
         let outward = record_at(j+2u);
         let blockers = j+4u;
         let recess = blockers+2u*u32(b.w);
-        j = recess+2u*u32(record_at(j+3u).w);
+        let split_or_count = record_at(j+3u).w;
+        j = recess+2u*select(u32(split_or_count),0u,outward.w > 0.0);
         // A partial step opens upwards into its linked room. The empty
         // slices are receivers only, separate from the transmitting cut.
         for (var k = recess; k < j; k += 2u) {
@@ -91,8 +92,15 @@ fn opening_at(i: u32, lo: vec4<f32>, hi: vec4<f32>, p: vec3<f32>, normal: vec3<f
         let middle = (a.xyz+b.xyz)*0.5;
         if facing >= -0.001 {
             if dot(middle-p,normal) <= 0.0 { continue; }
-            // Linked reveals split at the midpoint, positive half inclusive.
-            if outward.w == 0.0 && (dot(p-middle,abs(axis)) >= 0.0) == (dot(axis,vec3(1.0)) > 0.0) { continue; }
+            if outward.w > 0.0 {
+                // Exterior owns the plane itself. Bare openings split halfway.
+                let depth = dot(b.xyz-a.xyz,abs(axis));
+                // A quarter turn can round the projected depth a few ulps inward.
+                if dot(p-middle,axis) >= (split_or_count-0.5-0.000001)*depth { continue; }
+            } else if (dot(p-middle,abs(axis)) >= 0.0) == (dot(axis,vec3(1.0)) > 0.0) {
+                // Linked reveals split at the midpoint, positive half inclusive.
+                continue;
+            }
         }
         let mouth = middle - axis*(b.xyz-a.xyz)*0.5;
         let into_room = p+axis*(dot(mouth-p,axis)-ROOM_EDGE);
@@ -136,7 +144,7 @@ fn room_light(i: u32, surface: PbrInput, emission: vec3<f32>) -> vec4<f32> {
         let outward = record_at(j+2u);
         let source = record_at(j+3u);
         let blockers = j + 4u;
-        j = blockers + 2u*u32(b.w+source.w);
+        j = blockers + 2u*u32(b.w+select(source.w,0.0,outward.w > 0.0));
         let center = (a.xyz+b.xyz)*0.5;
         let ray = center-p;
         // The recorded clear area already excludes opaque aperture cells.
