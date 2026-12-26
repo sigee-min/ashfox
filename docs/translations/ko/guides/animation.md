@@ -220,6 +220,135 @@ Bevy에서는 `ashfoxTravel`을 `ashfox_bevy::animation::TravelCurve`로 읽고 
 
 더 작은 세트가 필요하면 리그가 호환되는 모델에 필요한 모션 모듈만 가져온 뒤 `motions`에 사용할 동작을 지정하세요. 두 동작이 같은 모션을 쓰더라도 내보내는 트랙은 하나입니다.
 
+### 베기를 잇고 받아치기
+
+`std/asset/folk/melee/` 아래의 모델을 게임 팩 항목으로 고르세요. 예제의 애셋 ID는 각 파일 이름입니다. 일부 동작만 배포하려면 `motions`에 더 짧은 목록을 지정하세요. 서서 하는 동작은 상체 클립과 체중을 옮기는 기본 레이어 클립을 함께 재생합니다. 이동 중에는 기본 레이어에 걸음을 그대로 두고 사거리를 다시 확인하세요. 전신 동작은 단독으로 시작합니다.
+
+게임 런타임과 월드를 준비한 뒤, 시간을 직접 진행하는 다음 Three.js 예제를 실행하세요. 실제 게임에서는 런타임이 프레임마다 캐릭터를 한 번 진행하게 하세요. 입력은 큐가 전달된 뒤에 처리합니다. 장비의 시간은 캐릭터가 관리합니다.
+
+```js
+const actor = await runtime.spawn('fencer', { world });
+const open = new Set();
+const plant = {
+  attack_light: 'cut_pivot',
+  combo_slash_2: 'return_pivot',
+  attack_heavy: 'cleave_plant',
+  thrust: 'lunge',
+  parry_deflect: 'parry_brace',
+};
+actor.onCue('*', ({ name, cue }) => {
+  if (cue.edge === 'open') open.add(name);
+  if (cue.edge === 'close') open.delete(name);
+});
+function playCut(action) {
+  actor.play(plant[action], { layer: 'base', transitionDuration: 0 });
+  actor.play(action, { layer: 'upper', transitionDuration: 0 });
+}
+function press(action) {
+  if (!open.has(action)) return false;
+  playCut(action);
+  return true;
+}
+function frames(count) {
+  for (let i = 0; i < count; i++) actor.update(1 / 30);
+}
+playCut('attack_light');
+frames(16);
+press('combo_slash_2');
+frames(16);
+press('attack_heavy');
+frames(31);
+actor.play('walk', { layer: 'base' });
+```
+
+`cut`, `return_cut`, `cleave`가 각각 한 번씩 열립니다. 첫 입력을 18프레임까지 늦추면 연결되지 않습니다. `pierce`를 보려면 `thrust`만 따로 시작하세요. 각 `hit_window` 동안 무기가 휩쓴 영역과 대상을 비교하고, 세대와 이벤트 ID마다 같은 대상을 한 번만 기록하세요. 길이는 현재 장비의 값을 사용합니다. 펜서의 칼끝은 손잡이에서 14단위 떨어져 있습니다.
+
+클립에는 휘두르는 소리, 외침, 발소리, 줍는 소리처럼 움직임 자체의 소리가 들어 있습니다. 들으려면 워크스페이스에 `std/sound`의 해당 소리를 선언하세요. 닿는 소리는 호스트가 자체 판정에서 명중이나 받아치기를 확인했을 때 재생합니다.
+
+### 무거운 무기 쥐기
+
+```js
+const fighter = await runtime.spawn('polefighter', { world });
+const sword = await fighter.equip('main_hand', 'greatblade');
+sword.root.rotation.x = -Math.PI / 2;
+fighter.play('turn_step', { layer: 'base' });
+fighter.play('greatsword_spin', { layer: 'upper' });
+```
+
+이 도구들은 로컬 +Y 방향으로 뻗습니다. 90도 회전하면 무기 관절의 −Z축과 맞습니다. Bevy에서는 같은 회전을 `AshfoxSocketAttachment.local_transform`에 지정하고 `controls.grip`을 켠 뒤 `ActorLayer::Base`와 `ActorLayer::Upper`를 사용하세요. 보조 손은 비워 둡니다. 끝점은 장착한 아이템의 `muzzle`, 받침은 `offhand_grip`에서 읽습니다. 도끼와 망치는 머리 부분의 부피를 사용하세요. 회전 베기는 공중에서 돌 수 있도록 전용 기본 클립과 함께 재생합니다.
+
+| 장비       | 상체 입력        | 기본 입력     | 열리는 이벤트 |
+| ---------- | ---------------- | ------------- | ------------- |
+| greatblade | twohand_slash    | driving_pivot | great_cut     |
+| greatblade | greatsword_spin  | turn_step     | whirl         |
+| greatblade | greatsword_guard | 정지          | block         |
+| war_spear  | spear_thrust     | lunge         | spear_point   |
+| war_spear  | spear_sweep      | driving_pivot | reap          |
+| long_axe   | axe_chop         | driving_pivot | axe_edge      |
+| maul       | hammer_slam      | hammer_plant  | hammer_face   |
+
+서서 막을 때는 움직이는 기본 레이어를 멈추세요. 공격이 끝나면 `twohand_idle`이나 `spear_brace`로 돌아갑니다. 회수를 일찍 끝내려면 `dodge` 취소 구간을 사용하세요. 무적 구간은 구르기 동작에만 있습니다.
+
+### 방패와 짧은 칼 사용하기
+
+펜서에서 `playCut('parry_deflect')`를 호출하고 9프레임 진행한 뒤 `open.has('shield_bash')`를 확인하세요. 참이면 상체 레이어에서 `shield_bash`를 재생합니다. 연결 전에 `parry`가 닫히고, 앞으로 밀 때 `shield_impact`가 한 번 열립니다. `block`이 활성인 `shield_guard` 동안 막을 수 있습니다. 타격이 막기를 무너뜨리는지는 호스트가 정합니다. 그때 재생하는 `guard_break`는 `guard_broken`을 내보내고, 회복 전까지 캐릭터가 무방비가 됩니다. 이후 `shield_idle`로 돌아갑니다. 이 캐릭터는 자신의 방패와 칼을 이미 들고 있습니다.
+
+| 모델        | 입력                                                                            | 열리는 구간                      |
+| ----------- | ------------------------------------------------------------------------------- | -------------------------------- |
+| twin_blades | 상체에서 alternating_flurry 재생                                                | right_cut, left_cut, right_point |
+| twin_blades | 기본의 cut_pivot과 상체의 cross_cut을 함께 시작                                 | scissors, 두 칼에 대해 한 번     |
+| infiltrator | 기본의 crouch와 상체의 dagger_stealth를 재생한 뒤 lunge와 backstab으로 이어가기 | 칼을 뽑은 뒤 stab                |
+
+쌍검의 길이는 `weapon`에서 로컬 −Z로 10단위, `left_hand`에서 로컬 −Y로 12단위입니다. 단검은 무기의 −Z축으로 8단위까지 닿습니다. 은신, 거리, 방향은 게임에서 확인하세요. 회수는 `dodge` 구간에서 끊을 수 있습니다. 자세에서 전신 동작으로 넘어갈 때는 이전 기본 레이어를 멈추세요.
+
+### 구르고, 맞고, 일어나기
+
+`sentinel`은 `idle`, `walk`, `run`, `sprint`, `crouch`, `crouch_walk`, `strafe_left`, `strafe_right`, `retreat`, `roll`을 포함합니다. 체구가 작은 `outrider`는 걷기, 전력 질주, 왼쪽 이동, 머리와 팔 피격을 포함합니다. 둘은 같은 리그를 사용합니다. 상체 피격은 달리는 기본 레이어 위에서 재생할 수 있습니다.
+
+```js
+import * as THREE from 'three';
+
+const guard = await runtime.spawn('sentinel', { world });
+guard.play('walk', { layer: 'base' });
+guard.play('hit_left', { layer: 'upper' });
+```
+
+공격이 온 방향에 따라 `hit_front`, `hit_back`, `hit_left`, `hit_right`를, 부위별 피해에는 `hit_head`, `hit_torso`, `hit_arm`을 고르세요. 맞은 관절에서 `flinch`가 한 번 발생합니다. 이 클립은 기본 자세를 기준으로 더하는 레이어입니다. 같은 관절의 상체 공격을 유지하려면 플레이어의 피격 반응 제어에 샘플링한 로컬 변환을 넘기고, 중단될 때 제거하세요. 강한 타격에는 전신 레이어의 `stagger`를 사용합니다.
+
+`knockdown`은 전신 레이어에서 재생합니다. 땅에 닿을 때 `ground`가 발생합니다. 대응하는 구간이 열린 동안 `getup`을 받고, `plant` 이후 일어서면 걷기로 섞어 주세요. 계속 누워 있으면 마지막 자세가 유지됩니다. 치명적인 타격에는 `death_front`나 `death_back`을 사용하세요. 이 마지막 쓰러짐은 유지되며 회복 입력이 없습니다.
+
+```js
+guard.play('roll', {
+  layer: 'full',
+  travel: {
+    mode: 'extract',
+    consume(delta) {
+      const move = new THREE.Vector3().fromArray(delta.translation);
+      guard.root.position.add(move.applyQuaternion(guard.root.quaternion));
+      guard.root.position.z = Math.max(0, guard.root.position.z);
+    },
+  },
+});
+```
+
+이 예제는 북쪽을 보는 캐릭터 앞 Z = 0에 벽을 둡니다. 호스트는 이동을 거부하더라도 요청 전체를 소비합니다. 막히지 않으면 1.5 m를 이동합니다. `evade`는 0.2초에 열리고 0.7초에 닫힙니다. `recover`는 0.82초부터 0.96초까지 일찍 빠져나갈 수 있게 합니다. Bevy에서는 `extract_travel`을 켜고, 업데이트마다 이동량을 한 번 가져와 같은 충돌 규칙을 적용하세요.
+
+### 도구나 빈손으로 일하기
+
+```js
+const worker = await runtime.spawn('worker', { world });
+const pick = await worker.equip('main_hand', 'pickaxe');
+pick.root.rotation.x = -Math.PI / 2;
+worker.play('driving_pivot', { layer: 'base', transitionDuration: 0 });
+worker.play('mining', { layer: 'upper', transitionDuration: 0 });
+```
+
+`chip`에서 곡괭이 머리와 블록의 접촉을 한 번 확인하세요. `long_axe`로는 같은 기본 클립 위에서 `woodcutting`을 재생하고 `chop`에서 나무를 확인합니다. 두 도구 모두 받치는 손이 비어 있어야 합니다. 한 번 더 치려면 두 클립을 함께 반복하고, 아니면 `walk`로 돌아가세요. `stop` 구간에서는 일찍 끝낼 수 있습니다.
+
+낚시는 `fishing_rod`를 같은 회전으로 장착하고 가만히 선 채 시작합니다. 상체에서 `cast_line`을 재생하고 `release`에서 낚싯대 끝으로부터 찌를 던지세요. 플레이어가 줄을 감으면 `reel` 반복을 시작합니다. 한 바퀴마다 `take_up`이 한 번 발생합니다. 늘어진 줄, 찌, 잡은 물고기는 호스트가 관리합니다.
+
+빈손이면 전신에서 `pickup`을 재생하고 `take`에서 아이템을 얻으세요. 스위치는 상체에서 `interact_use`를 재생하고 `activate`에서 누릅니다. `apothecary`는 병을 들고 있습니다. 상체에서 `consume_item`을 재생하고 `drink`에서 물약 효과를 적용하세요. 이벤트에 반응하기 전에 거리와 소지품을 호스트에서 확인하세요.
+
 ## 왜가리의 두 클립
 
 [쇼케이스 프로젝트](/downloads/showcase.zip)의 `assets/models/tideline_heron.ashfox`에서 `motions = [idle = moves.watch, fish = moves.fish]`를 찾으세요. `std/model/motion/wading`의 3초짜리 대기 동작과 2초짜리 사냥 동작은 같은 Winged 리그를 사용합니다. `neck`과 `head`의 회전이 합쳐져 부리 끝이 어떻게 움직이는지 살펴보세요. `portrait`는 0.5초 시점, `movement`는 한 주기 전체를 보여줍니다.
