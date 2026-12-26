@@ -325,14 +325,7 @@ const POINT_SHADOW =
 // Only a completed shadow cube can show that a ray escaped a room through an opening.
 const POINT_GUARD = `
 #ifdef ASHFOX_LAMP_ROOMS
-  if (ashfoxRoom != 0) {
-    if (!ashfoxInLampRoom(slot, ashfoxReceiver)) continue;
-    if ((ashfoxPane & (1u << slot)) != 0u) directLight.color *= ashfoxRoomReturn.w;
-    ashfoxLampMask |= 1u << slot;
-    vec3 ray = pointLight.position - geometryPosition;
-    float d2 = dot(ray,ray);
-    ashfoxIndirect += ashfoxRoomBounce(directLight.color, d2, ashfoxRoomReturn.xy);
-  } else if (!ashfoxInLampRoom(slot, ashfoxReceiver)) {
+  if (ashfoxRoom == 0 && !ashfoxInLampRoom(slot, ashfoxReceiver)) {
     #if defined(USE_SHADOWMAP) && NUM_POINT_LIGHT_SHADOWS > 0 && (defined(SHADOWMAP_TYPE_PCF) || defined(SHADOWMAP_TYPE_BASIC))
       if (slot >= NUM_POINT_LIGHT_SHADOWS || !receiveShadow || pointLightShadow.shadowIntensity < 1.0) continue;
     #else
@@ -383,6 +376,15 @@ function patchPointLightGuard(chunk: string): string {
       'point shadow',
       (shadow) => `
       if (!directLight.visible) continue;
+      #ifdef ASHFOX_LAMP_ROOMS
+        // Accumulate incident room light before the receiver's direct shadow lookup.
+        if (ashfoxRoom != 0) {
+          if (!ashfoxInLampRoom(slot, ashfoxReceiver)) continue;
+          if ((ashfoxPane & (1u << slot)) != 0u) directLight.color *= ashfoxRoomReturn.w;
+          ashfoxLampMask |= 1u << slot;
+          ashfoxIndirect += ashfoxRoomBounce(directLight.color, dot(delta, delta), ashfoxRoomReturn.xy);
+        }
+      #endif
       #pragma unroll_loop_start
       for ( int i = 0; i < NUM_POINT_LIGHT_SHADOWS; i ++ ) {
         if (slot == UNROLLED_LOOP_INDEX) {
