@@ -55,6 +55,88 @@ Consumers reading posed bone `GlobalTransform`s or socket attachments should sch
   `DespawnOnExit(AshfoxWorldPhase::Active)`, clears `AshfoxInstanceMap`, bumps
   `AshfoxChangeQueue`'s generation, and discards pending streaming/load work for clean restart.
 
+## Playing layered actions
+
+Use the action aliases selected in the exported GLB. For example, bind the walking
+stride as `walk` and the upper-body bow draw as `draw`. With the `client` feature,
+spawn the model with `spawn_gltf_instance` and start playback on `AshfoxInstanceReady`.
+A replacement under the same key gets its own controller. Resolve sockets on the new
+entity each time.
+
+```rust
+use ashfox_bevy::{animation::*, AshfoxInstanceReady, AshfoxSet};
+use bevy::{animation::AnimationPlayer, prelude::*};
+
+fn ready(
+    event: On<AshfoxInstanceReady>,
+    cache: Res<AshfoxGraphCache>,
+    mut actors: Query<(&mut AshfoxAnimationActor, &mut AnimationPlayer)>,
+) -> bevy::ecs::error::Result {
+    let Ok((mut actor, mut player)) = actors.get_mut(event.entity) else {
+        return Ok(());
+    };
+    for (action, layer) in [("walk", ActorLayer::Base), ("draw", ActorLayer::Upper)] {
+        let options = PlayOptions {
+            layer,
+            extract_travel: layer == ActorLayer::Base,
+            ..default()
+        };
+        actor.play(action, options, &cache, &mut player)?;
+    }
+    actor.controls.aim = Vec2::new(10., 3.);
+    actor.controls.grip = true;
+    Ok(())
+}
+
+fn move_actor(mut actors: Query<(&mut AshfoxAnimationActor, &mut Transform)>) {
+    for (mut actor, mut root) in &mut actors {
+        if let Some(delta) = actor.take_travel() {
+            let facing = root.rotation;
+            root.translation += facing * delta.translation.as_vec3();
+            root.rotate_local_y(delta.radians as f32);
+        }
+    }
+}
+
+fn install(app: &mut App) {
+    app.add_observer(ready)
+        .add_systems(Update, move_actor.after(AshfoxSet::AnimationSync));
+}
+```
+
+Scope the observer to the selected actor when spawning multiple rigs. Give the
+equipment scene an `AshfoxSocketAttachment` with the actor as `host`, its chosen
+grip `socket` and the mount offset as `local_transform`. Play any moving item
+action on the item's player. A support anchor engages the opposite free hand
+during the union of authored `grip_window` intervals, or throughout playback
+when no intervals exist. Remove the attachment to detach the item. Only rigid,
+opposite two-bone arms are supported. Targets outside reach clamp to the arm's
+reach and a solution outside joint limits leaves the sampled arm unchanged.
+
+Send intent before `AshfoxSet::AnimationSync`. Playback defaults to in-place.
+Extraction requires a compiled trajectory on Base or Full. Consume one local
+delta in that update, resolve collision and apply the accepted movement. Discard
+the delta on teleport. Seeking rebases the next interval without moving the root.
+The plugin advances the controller even off camera. For manual simulation only,
+pass a reusable cue vector to `advance` and clear it between ticks.
+
+Full-body plays take priority over both partial layers. A higher `priority` wins,
+the latest wins ties, and death ends live control. Use `PlayOptions::allow` to
+retain individual controls on Full. Aim and additional head look use yaw and
+pitch in degrees. Create `Reaction::new(joint, reference, sample)` once per
+upper-body joint, push it to `controls.hit` or `controls.recoil`, and vary
+`weight` from zero to one. Each frame starts from the native sample, applies
+aim, hit and recoil in order, and solves the support arm against the posed
+equipment before transform propagation.
+
+Observe `AshfoxAnimationCue` for the instance, generation, clip, cycle, edge,
+event ID, normalized `phase`, payload and final `world_transform`. Read
+`cue.edge` for the delivered edge, including reconciliation. The immutable
+`record` describes the authored boundary. A seek reconciles windows without
+replaying points. Replacing or stopping an action inside the observer suppresses
+its remaining crossings and closes observed windows. The host owns gameplay,
+including projectile creation, damage, inventory and collision.
+
 ## Budgets & Supported Channels
 
 - **Streaming (`AshfoxRegionalConfig::budget`)**: up to six concurrent reads (8 MiB), two uploads per step (2 MiB), and 128 MiB for resident tiles and interiors.

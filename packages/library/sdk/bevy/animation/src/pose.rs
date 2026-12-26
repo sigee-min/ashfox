@@ -1,0 +1,479 @@
+//! Live operations run on the current Bevy sample, before global transforms propagate.
+use super::*;
+use bevy::math::{Affine3A, Quat, Vec2};
+
+/// Live controls a full-body action explicitly allows.
+#[derive(Default, Clone, Copy, Debug)]
+pub struct LiveChannels {
+    /// Distributed look and aim.
+    pub aim: bool,
+    /// Hit reaction.
+    pub hit: bool,
+    /// Weapon recoil.
+    pub recoil: bool,
+    /// Support arm IK.
+    pub grip: bool,
+}
+
+/// One sparse local delta relative to a reference pose.
+#[derive(Clone, Debug)]
+pub struct Reaction {
+    joint: String,
+    shift: Vec3,
+    rotation: Quat,
+    /// Strength in [0,1]. Invalid weights disable the sample.
+    pub weight: f32,
+}
+
+impl Reaction {
+    /// Bind a sampled joint once, in local metres and radians.
+    pub fn new(
+        joint: impl Into<String>,
+        reference: Transform,
+        sample: Transform,
+    ) -> Result<Self, AnimationError> {
+        let shift = sample.translation - reference.translation;
+        if !shift.is_finite()
+            || !reference.rotation.is_normalized()
+            || !sample.rotation.is_normalized()
+        {
+            return Err(AnimationError::Binding("Invalid reaction transform".into()));
+        }
+        Ok(Self {
+            joint: joint.into(),
+            shift,
+            rotation: reference.rotation.inverse() * sample.rotation,
+            weight: 1.,
+        })
+    }
+}
+
+/// Per-instance inputs. Set before animation sync, using the actor's current action.
+#[derive(Default, Debug)]
+pub struct PoseControls {
+    /// Yaw, pitch in degrees.
+    pub aim: Vec2,
+    /// Additional neck and head yaw, pitch in degrees.
+    pub look: Vec2,
+    /// Sparse upper-body hit sample.
+    pub hit: Vec<Reaction>,
+    /// Sparse upper-body recoil sample.
+    pub recoil: Vec<Reaction>,
+    /// Engage the support hand when its socket is free and the owning window permits.
+    pub grip: bool,
+}
+
+#[derive(Default, Debug, Clone, Copy, Deserialize)]
+#[serde(default)]
+struct Limits {
+    pitch: Option<[f32; 2]>,
+    yaw: Option<[f32; 2]>,
+    roll: Option<[f32; 2]>,
+}
+#[derive(Debug, Clone)]
+struct Bone {
+    rest: Transform,
+    limits: Limits,
+    role: Option<JointRole>,
+    parent: Option<String>,
+    side: Option<String>,
+    arm: bool,
+    upper: bool,
+    weight: f32,
+}
+impl Bone {
+    fn rotation_vector(&self, q: Quat) -> Vec3 {
+        let local = self.rest.rotation.inverse() * q;
+        (if local.w < 0. { -local } else { local }).to_scaled_axis()
+    }
+
+    fn accepts(&self, q: Quat) -> bool {
+        let angles = self.rotation_vector(q);
+        [self.limits.pitch, self.limits.yaw, self.limits.roll]
+            .into_iter()
+            .zip(angles.to_array())
+            .all(|(bound, x)| {
+                bound.is_none_or(|[lo, hi]| (lo - 1e-4..=hi + 1e-4).contains(&x.to_degrees()))
+            })
+    }
+    fn look(&self) -> bool {
+        matches!(self.role, Some(JointRole::Head | JointRole::Neck))
+    }
+}
+
+#[derive(Default, Debug, Clone)]
+pub(super) struct RigPose {
+    bones: HashMap<String, Bone>,
+    grips: HashMap<String, String>,
+    support: Option<String>,
+    total: f32,
+    look: f32,
+}
+
+#[cfg(feature = "client")]
+impl RigPose {
+    pub(super) fn has_bone(&self, id: &str) -> bool {
+        self.bones.contains_key(id)
+    }
+    pub(super) fn socket(&mut self, hook: &serde_json::Value) -> Result<(), AnimationError> {
+        if hook["schema"] != "rig.socket" {
+            return Ok(());
+        }
+        let id = hook["id"].as_str().unwrap_or_default();
+        match hook["props"]["role"].as_str() {
+            Some("grip") => {
+                self.grips
+                    .insert(id.into(), hook["bone"].as_str().unwrap_or_default().into());
+            }
+            Some("support") if self.support.replace(id.into()).is_some() => {
+                return Err(AnimationError::Binding("Multiple support anchors".into()));
+            }
+            _ => {}
+        }
+        Ok(())
+    }
+    pub(super) fn bone(
+        &mut self,
+        j: &JointBinding,
+        rest: Transform,
+        data: &serde_json::Value,
+    ) -> Result<(), AnimationError> {
+        let limits: Limits = if let Some(raw) = data.get("limits") {
+            serde_json::from_value(raw.clone())
+                .map_err(|e| AnimationError::Binding(e.to_string()))?
+        } else {
+            Limits::default()
+        };
+        let weight = data["aimWeight"].as_f64().unwrap_or_default() as f32;
+        if data.get("aimWeight").is_some()
+            && (!matches!(
+                j.role,
+                Some(JointRole::Spine | JointRole::Chest | JointRole::Neck | JointRole::Head)
+            ) || !(weight > 0. && weight <= 1.)
+                || ![limits.pitch, limits.yaw]
+                    .iter()
+                    .all(|b| b.is_some_and(|[lo, hi]| lo <= 0. && hi >= 0.)))
+        {
+            return Err(AnimationError::Binding(format!(
+                "Invalid aim limits on {}",
+                j.id
+            )));
+        }
+        let bone = Bone {
+            rest,
+            limits,
+            role: j.role,
+            parent: j.parent_id.clone(),
+            side: j.side.clone(),
+            arm: j.limb == Some(LimbKind::Arm),
+            upper: j.layer == Some(ActorLayer::Upper),
+            weight,
+        };
+        self.total += weight;
+        if bone.look() {
+            self.look += weight;
+        }
+        self.bones.insert(j.id.clone(), bone);
+        Ok(())
+    }
+}
+
+type Locals<'w, 's> = Query<'w, 's, (&'static mut Transform, Option<&'static ChildOf>)>;
+
+/// Only restore transforms modified by the last live pass. Sparse clips do not write every joint.
+pub(super) fn restore(mut actors: Query<&mut AshfoxAnimationActor>, mut locals: Locals) {
+    for mut actor in &mut actors {
+        if actor.saved.is_empty() {
+            continue;
+        }
+        for (id, t) in actor.saved.drain(..).rev() {
+            if let Ok((mut current, _)) = locals.get_mut(id) {
+                *current = t;
+            }
+        }
+    }
+}
+
+fn aim(b: &Bone, rig: &RigPose, c: &PoseControls, q: Quat) -> Quat {
+    let v = b.rotation_vector(q);
+    let aim = c.aim * (b.weight / rig.total);
+    let look = if b.look() {
+        c.look * (b.weight / rig.look)
+    } else {
+        Vec2::ZERO
+    };
+    let axis = |x: f32, a: f32, l: f32, [lo, hi]: [f32; 2]| {
+        ((x.to_degrees() + a).clamp(lo, hi) + l)
+            .clamp(lo, hi)
+            .to_radians()
+    };
+    let mut xy = Vec2::new(
+        axis(v.x, aim.y, look.y, b.limits.pitch.unwrap()),
+        axis(v.y, aim.x, look.x, b.limits.yaw.unwrap()),
+    );
+    let radius = ((std::f32::consts::PI - 1e-6).powi(2) - v.z * v.z)
+        .max(0.)
+        .sqrt();
+    xy = xy.clamp_length_max(radius);
+    b.rest.rotation * Quat::from_scaled_axis(xy.extend(v.z))
+}
+
+impl AshfoxAnimationActor {
+    fn live(&self) -> LiveChannels {
+        if self.lifecycle != ActorLifecycleState::Alive {
+            return LiveChannels::default();
+        }
+        if self.full.cursor.owns_cues {
+            return self.allow;
+        }
+        LiveChannels {
+            aim: true,
+            hit: true,
+            recoil: true,
+            grip: true,
+        }
+    }
+    fn gripping(&self) -> bool {
+        if !self.controls.grip || !self.live().grip {
+            return false;
+        }
+        let slot = if self.full.cursor.owns_cues {
+            &self.full
+        } else if self.upper.cursor.owns_cues {
+            &self.upper
+        } else {
+            &self.base
+        };
+        if !slot.cursor.owns_cues {
+            return false;
+        }
+        let mut gated = false;
+        let mut open = 0;
+        for cue in slot
+            .cursor
+            .cues
+            .iter()
+            .filter(|c| c.semantic == CueSemantic::GripWindow)
+        {
+            gated = true;
+            if cue.phase <= slot.cursor.position().1 {
+                open += if cue.edge == CueEdge::Open { 1 } else { -1 };
+            }
+        }
+        !gated || open > 0
+    }
+}
+
+pub(super) fn overlays(
+    mut actors: Query<(&mut AshfoxAnimationActor, &AshfoxSocketMap)>,
+    mut locals: Locals,
+) {
+    for (mut actor, map) in &mut actors {
+        let live = actor.live();
+        let AshfoxAnimationActor {
+            controls: c, saved, ..
+        } = &mut *actor;
+        let rig = &map.pose;
+        if live.aim
+            && c.aim.is_finite()
+            && c.look.is_finite()
+            && (c.aim != Vec2::ZERO || c.look != Vec2::ZERO)
+        {
+            for (joint, b) in &rig.bones {
+                if b.weight <= 0. {
+                    continue;
+                }
+                let id = map.joints[joint];
+                if let Ok((mut t, _)) = locals.get_mut(id) {
+                    saved.push((id, *t));
+                    t.rotation = aim(b, rig, c, t.rotation);
+                }
+            }
+        }
+        for (enabled, samples) in [(live.hit, &c.hit), (live.recoil, &c.recoil)] {
+            if !enabled {
+                continue;
+            }
+            for r in samples {
+                if !(0.0..=1.).contains(&r.weight)
+                    || r.weight == 0.
+                    || !rig.bones.get(&r.joint).is_some_and(|b| b.upper)
+                {
+                    continue;
+                }
+                let id = map.joints[&r.joint];
+                if let Ok((mut t, _)) = locals.get_mut(id) {
+                    saved.push((id, *t));
+                    t.translation += r.shift * r.weight;
+                    t.rotation =
+                        (t.rotation * Quat::IDENTITY.slerp(r.rotation, r.weight)).normalize();
+                }
+            }
+        }
+    }
+}
+
+fn relative(locals: &Locals, mut id: Entity, root: Entity) -> Option<Affine3A> {
+    let mut result = Affine3A::IDENTITY;
+    while id != root {
+        let (t, parent) = locals.get(id).ok()?;
+        result = t.compute_affine() * result;
+        id = parent?.parent();
+    }
+    Some(result)
+}
+
+fn pole(dir: Vec3, preferred: Vec3, fallback: Vec3) -> Vec3 {
+    for p in [preferred, fallback, Vec3::NEG_Z, Vec3::X] {
+        let perp = p - dir * p.dot(dir);
+        if perp.length_squared() > 1e-8 {
+            return perp.normalize();
+        }
+    }
+    Vec3::ZERO
+}
+
+fn solve(
+    [u, l, h]: [&Bone; 3],
+    [upper, lower, hand]: [Transform; 3],
+    target: Vec3,
+    offset: Vec3,
+) -> Option<[Quat; 2]> {
+    if [upper, lower, hand].iter().any(|t| t.scale != Vec3::ONE)
+        || !lower.translation.abs_diff_eq(l.rest.translation, 1e-5)
+        || !hand.translation.abs_diff_eq(h.rest.translation, 1e-5)
+    {
+        return None;
+    }
+    let a = u.rest.rotation * l.rest.translation;
+    let b = u.rest.rotation * l.rest.rotation * h.rest.translation;
+    let bind = pole((a + b).normalize_or_zero(), a, u.rest.rotation * Vec3::Z);
+    let q = upper.rotation * lower.rotation;
+    let first = upper.rotation * lower.translation;
+    let second = q * (hand.translation + hand.rotation * offset);
+    let (x, y) = (first.length(), second.length());
+    if x.min(y) < 1e-6 || !target.is_finite() {
+        return None;
+    }
+    let delta = target - upper.translation;
+    let dir = delta.try_normalize().unwrap_or(first / x);
+    let d = delta.length().clamp((x - y).abs(), x + y).max(1e-7);
+    let along = ((x * x + d * d - y * y) / (2. * d)).clamp(-x, x);
+    let elbow = dir * along + pole(dir, bind, Vec3::NEG_Z) * (x * x - along * along).max(0.).sqrt();
+    let uq =
+        (Quat::from_rotation_arc(first / x, elbow.try_normalize()?) * upper.rotation).normalize();
+    let lq = (uq.inverse()
+        * Quat::from_rotation_arc(second / y, (dir * d - elbow).try_normalize()?)
+        * q)
+        .normalize();
+    (u.accepts(uq) && l.accepts(lq)).then_some([uq, lq])
+}
+
+impl AshfoxSocketMap {
+    fn hand(&self, socket: &str) -> Option<(&str, &Bone)> {
+        let mut name = self.pose.grips.get(socket)?.as_str();
+        for _ in 0..self.pose.bones.len() {
+            let b = self.pose.bones.get(name)?;
+            if b.arm && b.role == Some(JointRole::EndLimb) {
+                return Some((name, b));
+            }
+            name = b.parent.as_deref()?;
+        }
+        None
+    }
+
+    fn grip(&self, main: &str, anchor: Entity, locals: &Locals) -> Option<[(Entity, Quat); 2]> {
+        let rig = &self.pose;
+        if rig.grips.len() != 2 {
+            return None;
+        }
+        let support = rig.grips.keys().find(|id| id.as_str() != main)?;
+        let (hand, h) = self.hand(support)?;
+        let side = h.side.as_deref()?;
+        if !matches!(side, "left" | "right") || self.hand(main)?.1.side == h.side {
+            return None;
+        }
+        let lower = h.parent.as_ref()?;
+        let l = rig.bones.get(lower)?;
+        let upper = l.parent.as_ref()?;
+        let u = rig.bones.get(upper)?;
+        if !u.arm
+            || !l.arm
+            || u.side != h.side
+            || l.side != h.side
+            || u.role != Some(JointRole::UpperLimb)
+            || l.role != Some(JointRole::LowerLimb)
+        {
+            return None;
+        }
+        let [a, b, c] = [self.joints[upper], self.joints[lower], self.joints[hand]];
+        let (shoulder, parent) = locals.get(a).ok()?;
+        let target = relative(locals, anchor, parent?.parent())?.transform_point3(Vec3::ZERO);
+        let offset = relative(locals, self.sockets[support], c)?.transform_point3(Vec3::ZERO);
+        let [q, r] = solve(
+            [u, l, h],
+            [*shoulder, *locals.get(b).ok()?.0, *locals.get(c).ok()?.0],
+            target,
+            offset,
+        )?;
+        Some([(a, q), (b, r)])
+    }
+}
+
+pub(super) fn grips(
+    items: Query<(&AshfoxSocketAttachment, &AshfoxSocketMap, &ChildOf)>,
+    children: Query<&bevy::ecs::hierarchy::Children>,
+    attached: Query<(), bevy::ecs::query::With<AshfoxSocketAttachment>>,
+    mut actors: Query<(&mut AshfoxAnimationActor, &AshfoxSocketMap)>,
+    mut locals: Locals,
+) {
+    for (item, weapon, parent) in &items {
+        let Some(anchor) = weapon
+            .pose
+            .support
+            .as_ref()
+            .and_then(|k| weapon.sockets.get(k))
+        else {
+            continue;
+        };
+        let Ok((mut actor, map)) = actors.get_mut(item.host) else {
+            continue;
+        };
+        let main = item.socket.as_str();
+        if !actor.gripping()
+            || map.sockets.get(main) != Some(&parent.parent())
+            || map.pose.grips.keys().any(|k| {
+                k != main
+                    && children
+                        .get(map.sockets[k])
+                        .is_ok_and(|kids| kids.iter().any(|e| attached.contains(*e)))
+            })
+        {
+            continue;
+        }
+        if let Some(solution) = map.grip(main, *anchor, &locals) {
+            for (id, q) in solution {
+                if let Ok((mut t, _)) = locals.get_mut(id) {
+                    actor.saved.push((id, *t));
+                    t.rotation = q;
+                }
+            }
+        }
+    }
+}
+
+pub(super) fn detach(
+    removed: On<bevy::ecs::lifecycle::Remove<AshfoxSocketAttachment>>,
+    items: Query<&AshfoxSocketAttachment>,
+    mut actors: Query<(&mut AshfoxAnimationActor, &AshfoxSocketMap)>,
+    mut commands: Commands,
+) {
+    if let Ok(item) = items.get(removed.entity)
+        && let Ok((mut actor, map)) = actors.get_mut(item.host)
+        && map.pose.grips.contains_key(item.socket.as_str())
+    {
+        actor.controls.grip = false;
+        actor.controls.recoil.clear();
+    }
+    commands.entity(removed.entity).try_remove::<ChildOf>();
+}

@@ -1,5 +1,6 @@
 use super::CueKind;
 use serde::{Deserialize, Serialize};
+use std::sync::Arc;
 
 /// The meaning of the event, independent of its delivery resource.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -15,6 +16,8 @@ pub enum CueSemantic {
     Hitstop,
     /// A damaging interval.
     HitWindow,
+    /// Support hand engagement.
+    GripWindow,
     /// An interruptible interval.
     CancelWindow,
     /// An invulnerability interval.
@@ -73,7 +76,7 @@ pub struct CueRecord {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CuePosition {
     /// Canonical clip identity, shared between its action aliases.
-    pub clip: String,
+    pub clip: Arc<str>,
     /// Zero-based cycle of this play.
     pub cycle: u64,
     /// Delivered edge.
@@ -116,35 +119,28 @@ pub struct Crossing {
 
 type Position = (u64, f64);
 
-fn active(cues: &[CueRecord], position: Option<Position>) -> Vec<usize> {
-    let mut open = Vec::new();
-    if let Some((_, phase)) = position {
-        for (index, cue) in cues
-            .iter()
-            .enumerate()
-            .take_while(|(_, c)| c.phase <= phase)
-        {
-            match cue.edge {
-                CueEdge::Open => open.push(index),
-                CueEdge::Close => open.retain(|&i| cues[i].event_id != cue.event_id),
-                CueEdge::Point => {}
-            }
-        }
-    }
-    open
+fn active(cues: &[Arc<CueRecord>], index: usize, at: Option<Position>) -> bool {
+    let cue = &cues[index];
+    at.is_some_and(|(_, phase)| {
+        cue.phase <= phase
+            && !cues[index + 1..]
+                .iter()
+                .take_while(|c| c.phase <= phase)
+                .any(|c| c.edge == CueEdge::Close && c.event_id == cue.event_id)
+    })
 }
 
 /// Cross (old, new] in forward order, including zero on entry. None means inactive.
 /// Seeking changes only window ownership, even across cycles.
 pub fn crossings(
-    cues: &[CueRecord],
+    cues: &[Arc<CueRecord>],
     from: Option<Position>,
     to: Option<Position>,
     seek: bool,
-) -> Vec<Crossing> {
-    let mut out = Vec::new();
+    mut emit: impl FnMut(Crossing),
+) {
     if cues.is_empty() || from == to {
-        return out;
+        return;
     }
     if let Some((last, end)) = to
         && !seek
@@ -162,7 +158,7 @@ pub fn crossings(
                 if cycle == last && cue.phase > end {
                     break;
                 }
-                out.push(Crossing {
+                emit(Crossing {
                     index,
                     cycle,
                     edge: cue.edge,
@@ -170,10 +166,8 @@ pub fn crossings(
                 });
             }
         }
-        return out;
+        return;
     }
-    let before = active(cues, from);
-    let after = active(cues, to);
     let same_cycle = from.map(|p| p.0) == to.map(|p| p.0);
     let reason = Some(if to.is_some() {
         CueReason::Seek
@@ -181,13 +175,16 @@ pub fn crossings(
         CueReason::Interrupt
     });
     for (at, edge, owned, other) in [
-        (from, CueEdge::Close, &before, &after),
-        (to, CueEdge::Open, &after, &before),
+        (from, CueEdge::Close, from, to),
+        (to, CueEdge::Open, to, from),
     ] {
         if let Some((cycle, _)) = at {
-            for &index in owned {
-                if !same_cycle || !other.contains(&index) {
-                    out.push(Crossing {
+            for (index, cue) in cues.iter().enumerate() {
+                if cue.edge == CueEdge::Open
+                    && active(cues, index, owned)
+                    && (!same_cycle || !active(cues, index, other))
+                {
+                    emit(Crossing {
                         index,
                         cycle,
                         edge,
@@ -197,5 +194,4 @@ pub fn crossings(
             }
         }
     }
-    out
 }

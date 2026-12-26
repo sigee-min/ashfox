@@ -1,17 +1,15 @@
 //! Renderer-free Bevy 0.20.1 masked actor layer blending and deterministic cue delivery.
 //!
-//! Matches the single canonical layer, mask, crossfade, cue, and socket contract used by
-//! `packages/library/sdk/three/core/actor.ts`:
+//! One actor tick advances all incoming layer cursors, cues, travel and graph weights.
 //! - Role masks resolve from validated skeleton identities into disjoint `Base` and `Upper`
 //!   sets plus `Full` (all validated joints).
-//! - Independent `Base` and `Upper` clocks and weights ensure fading one layer never stops
-//!   the other; `Full` takes priority and fades out lower/upper weights without pops or
-//!   orphan weights.
+//! - Base and Upper fade independently. Full takes priority over both.
 //! - One immutable `Handle<AnimationGraph>` is shared per `(archetype, clip_set)` in
 //!   [`AshfoxGraphCache`]; handles are released when unused or unloaded.
 //! - Cues follow `CueAuthority::Incoming`, retain time across wraps and multi-loop ticks,
 //!   reconcile active windows, and trigger [`AshfoxAnimationCue`] via observers.
-//! - Sockets resolve via [`ChildOf`] in [`AshfoxSet::SocketSync`] after pose updates.
+//! - [`AshfoxSet::SocketSync`] parents equipment before animation. Live controls and grip IK
+//!   precede transform propagation. Observers read the resulting global socket frames.
 
 use ashfox_bevy_foundation::{AshfoxSet, AssetKey, SocketId, configure_ashfox_sets};
 use bevy::animation::{
@@ -311,11 +309,9 @@ impl SkeletonSchema {
     ) -> Result<(), AnimationError> {
         self.validate_mask(layer, explicit)?;
         let allowed = self.role_mask(layer);
-        let sub: Option<HashSet<&str>> = explicit.map(|m| m.iter().map(String::as_str).collect());
+
         for joint in targets {
-            let in_mask = sub
-                .as_ref()
-                .map_or_else(|| allowed.contains(joint), |s| s.contains(joint.as_str()));
+            let in_mask = explicit.map_or_else(|| allowed.contains(joint), |m| m.contains(joint));
             if !in_mask {
                 return Err(AnimationError::ChannelOutsideMask {
                     clip: clip_name.to_owned(),
@@ -423,10 +419,12 @@ pub enum AnimationError {
     },
 }
 
+mod pose;
+pub use pose::{LiveChannels, PoseControls, Reaction};
 mod timeline;
 mod travel;
-pub use travel::{TravelCurve, LocalTravel};
 pub use timeline::{CueEdge, CuePayload, CuePosition, CueReason, CueRecord, CueSemantic, CueValue};
+pub use travel::{LocalTravel, TravelCurve};
 
 /// Clip registration metadata bound into a shared [`AnimationGraph`].
 #[derive(Clone, Debug)]
@@ -445,6 +443,8 @@ pub struct ClipSpec {
     pub target_joints: Vec<String>,
     /// Authored/generated cue records in normalized timeline order.
     pub cues: Vec<CueRecord>,
+    /// Compiled root trajectory in local metres.
+    pub travel: Option<Arc<TravelCurve>>,
     /// Shared Bevy [`AnimationClip`] handle.
     pub handle: Handle<AnimationClip>,
 }
@@ -455,7 +455,8 @@ struct ClipMeta {
     looping: bool,
     purpose: Option<MotionPurpose>,
     target_joints: Vec<String>,
-    cues: Arc<[CueRecord]>,
+    cues: Arc<[Arc<CueRecord>]>,
+    travel: Option<Arc<TravelCurve>>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
@@ -545,14 +546,38 @@ pub mod gltf {
 
     /// A reference to the same validated clip metadata used for individual playback.
     #[derive(Clone)]
-    pub struct CrowdRig(Arc<Rig>);
+    pub struct CrowdRig(Arc<Rig>, Arc<HashMap<String, PlaybackCursor>>);
 
     impl CrowdRig {
+        fn new(rig: Arc<Rig>) -> Self {
+            let clocks = rig
+                .clips
+                .iter()
+                .filter_map(|clip| {
+                    let layer = ActorLayer::ALL
+                        .into_iter()
+                        .find(|&l| rig.schema.applies_to_layer(l, &clip.target_joints))?;
+                    Some((
+                        clip.id.clone(),
+                        PlaybackCursor {
+                            layer,
+                            duration: clip.duration,
+                            looping: clip.looping,
+                            clip_id: Arc::from(clip.id.as_str()),
+                            cues: clip.cues.iter().cloned().map(Arc::new).collect(),
+                            ..Default::default()
+                        },
+                    ))
+                })
+                .collect();
+            Self(rig, Arc::new(clocks))
+        }
+
         /// Obtain a rig without instantiating a scene or building an animation graph.
         pub fn from_world(world: &World) -> Option<Self> {
             world
                 .iter_entities()
-                .find_map(|e| e.get::<Binding>().map(|b| Self(b.0.clone())))
+                .find_map(|e| e.get::<Binding>().map(|b| Self::new(b.0.clone())))
         }
 
         /// Resolve the same layer, duration and events as the individual player.
@@ -562,10 +587,7 @@ pub mod gltf {
                 .clips
                 .iter()
                 .find(|c| c.actions.iter().any(|a| a == action))?;
-            let layer = ActorLayer::ALL
-                .into_iter()
-                .find(|&l| self.0.schema.applies_to_layer(l, &clip.target_joints))?;
-            Some((clip, layer))
+            Some((clip, self.1.get(&clip.id)?.layer))
         }
 
         /// Start or cut to one action. The previous clip closes its windows first.
@@ -577,39 +599,17 @@ pub mod gltf {
             entity: Entity,
             out: &mut Vec<AshfoxAnimationCue>,
         ) -> PlaybackCursor {
-            let mut generation = 1;
-            if let Some((old, mut cursor)) = previous {
-                generation = cursor.generation + 1;
-                self.track(old, entity, out)
-                    .deliver(&mut cursor, None, false);
+            let mut cursor = self.1[&self.clip(action).expect("checked crowd action").0.id].clone();
+            cursor.generation = 1;
+            if let Some((_, mut old)) = previous {
+                cursor.generation = old.generation + 1;
+                old.interrupt();
+                old.flush(entity, out);
             }
-            let mut cursor = PlaybackCursor {
-                time: phase,
-                generation,
-                ..Default::default()
-            };
-            let mut track = self.track(action, entity, out);
-            let position = cursor.position(track.duration);
-            track.deliver(&mut cursor, Some(position), phase != 0.);
+            cursor.time = f64::from(phase);
+            cursor.deliver(Some(cursor.position()), phase != 0.);
+            cursor.flush(entity, out);
             cursor
-        }
-
-        fn track<'a>(
-            &'a self,
-            action: &str,
-            entity: Entity,
-            out: &'a mut Vec<AshfoxAnimationCue>,
-        ) -> Track<'a> {
-            let (clip, layer) = self.clip(action).expect("checked crowd action");
-            Track {
-                layer,
-                entity,
-                clip_id: &clip.id,
-                cues: &clip.cues,
-                duration: clip.duration,
-                looping: clip.looping,
-                out,
-            }
         }
 
         /// Advance one crowd member through the shared cue boundary.
@@ -617,12 +617,16 @@ pub mod gltf {
             &self,
             cursor: &mut PlaybackCursor,
             entity: Entity,
-            action: &str,
+            _action: &str,
             dt: f32,
             out: &mut Vec<AshfoxAnimationCue>,
         ) {
-            if dt > 0. && dt.is_finite() {
-                self.track(action, entity, out).advance(cursor, dt, true);
+            if dt > 0.
+                && dt.is_finite()
+                && let Some(next) = cursor.next(dt)
+            {
+                cursor.collect(next, true);
+                cursor.flush(entity, out);
             }
         }
     }
@@ -733,9 +737,6 @@ pub mod gltf {
             root: Entity,
             world: &mut World,
         ) {
-            if self.clips.is_empty() {
-                return;
-            }
             let Some(raw) = scene.extras() else { return };
             let Ok(meta) = serde_json::from_str::<serde_json::Value>(raw.get()) else {
                 return;
@@ -743,7 +744,8 @@ pub mod gltf {
             let Some(contract) = meta["ashfox"]["rig"]["contract"].as_str() else {
                 return;
             };
-            let mut nodes = world.query::<(Entity, &GltfExtras, Option<&AnimationTargetId>)>();
+            let mut nodes =
+                world.query::<(Entity, &GltfExtras, Option<&AnimationTargetId>, &Transform)>();
             match bind(self, context, contract, nodes.iter(world)) {
                 Ok(binding) => {
                     world.entity_mut(root).insert(binding);
@@ -798,6 +800,11 @@ pub mod gltf {
         if let Some((source, Binding(rig, sockets))) = members().find_map(|e| bindings.get(e).ok())
         {
             commands.entity(source).remove::<Binding>();
+            if rig.clips.is_empty() {
+                commands.entity(entity).insert(sockets.clone());
+                commands.trigger(ActorSceneReady { entity });
+                return Ok(());
+            }
             let key = cache.register(
                 rig.key.clone(),
                 || (rig.schema.clone(), rig.clips.clone()),
@@ -833,24 +840,34 @@ pub mod gltf {
         purpose: Option<MotionPurpose>,
         #[serde(rename = "ashfoxCues", default)]
         cues: Vec<CueRecord>,
+        #[serde(rename = "ashfoxTravel")]
+        travel: Option<Arc<TravelCurve>>,
     }
 
     fn bind<'a>(
         loader: &Loader,
         context: &mut LoadContext,
         contract: &str,
-        nodes: impl IntoIterator<Item = (Entity, &'a GltfExtras, Option<&'a AnimationTargetId>)>,
+        nodes: impl IntoIterator<
+            Item = (
+                Entity,
+                &'a GltfExtras,
+                Option<&'a AnimationTargetId>,
+                &'a Transform,
+            ),
+        >,
     ) -> Result<Binding, AnimationError> {
         let mut sockets = AshfoxSocketMap::new();
         let mut joints = Vec::new();
         let mut targets = HashMap::new();
 
-        for (entity, extras, target) in nodes {
+        let mut pose = pose::RigPose::default();
+        for (entity, extras, target, rest) in nodes {
             let invalid = |e| AnimationError::Binding(format!("node {entity} extras: {e}"));
-            let mut node: serde_json::Value =
-                serde_json::from_str(&extras.value).map_err(invalid)?;
+            let node: serde_json::Value = serde_json::from_str(&extras.value).map_err(invalid)?;
             let data = &node["ashfox"];
             if data["hook"]["kind"] == "anchor" {
+                pose.socket(&data["hook"])?;
                 let id = data["hook"]["id"].as_str().unwrap_or_default();
                 let socket = SocketId::new(id)
                     .map_err(|e| AnimationError::Binding(format!("node {entity} socket: {e}")))?;
@@ -863,7 +880,9 @@ pub mod gltf {
             }
             let Some(&target_id) = target else { continue };
             let binding: JointBinding = if data.get("id").is_some() {
-                serde_json::from_value(node["ashfox"].take()).map_err(invalid)?
+                let joint = serde_json::from_value(data.clone()).map_err(invalid)?;
+                pose.bone(&joint, *rest, data)?;
+                joint
             } else if node["ashfoxTags"]
                 .as_array()
                 .is_some_and(|tags| tags.iter().any(|tag| tag == "expression-variant"))
@@ -887,6 +906,7 @@ pub mod gltf {
             sockets.joints.insert(binding.id.clone(), entity);
             joints.push(JointDef { binding, target_id });
         }
+        sockets.pose = Arc::new(pose);
         let schema = SkeletonSchema::new(joints)?;
         let mut clips = Vec::new();
         for (index, (name, raw, curves)) in loader.clips.iter().enumerate() {
@@ -896,15 +916,16 @@ pub mod gltf {
             let handle = context.get_label_handle(GltfAssetLabel::Animation(index).to_string());
             let extras: ClipExtras =
                 serde_json::from_str(raw).map_err(|e| error(&e.to_string()))?;
-            let target_joints = curves
-                .iter()
-                .map(|target| {
-                    targets
-                        .get(target)
-                        .cloned()
-                        .ok_or_else(|| error(&format!("unbound target {target:?}")))
-                })
-                .collect::<Result<_, _>>()?;
+            // Face expression tracks are masked by the graph, not skeletal layer requirements.
+            let mut target_joints = Vec::with_capacity(curves.len());
+            for target in curves {
+                let id = targets
+                    .get(target)
+                    .ok_or_else(|| error(&format!("unbound target {target:?}")))?;
+                if sockets.pose.has_bone(id) {
+                    target_joints.push(id.clone());
+                }
+            }
             for cue in &extras.cues {
                 let Some(anchor) = &cue.anchor else { continue };
                 sockets
@@ -919,6 +940,7 @@ pub mod gltf {
                 looping: extras.mode == "loop",
                 purpose: extras.purpose,
                 cues: extras.cues,
+                travel: extras.travel,
                 target_joints,
             });
         }
@@ -1020,7 +1042,13 @@ impl AshfoxGraphCache {
                     return Err(AnimationError::Binding(format!("invalid action {action}")));
                 }
             }
-            if !clip.duration.is_finite() || clip.duration < 0.0 {
+            if !clip.duration.is_finite()
+                || clip.duration < 0.0
+                || clip
+                    .travel
+                    .as_ref()
+                    .is_some_and(|t| t.duration_seconds() as f32 != clip.duration)
+            {
                 return Err(AnimationError::InvalidDuration {
                     value: clip.duration,
                     layer: ActorLayer::Full,
@@ -1062,7 +1090,8 @@ impl AshfoxGraphCache {
                     looping: clip.looping,
                     purpose: clip.purpose,
                     target_joints: clip.target_joints,
-                    cues: clip.cues.into(),
+                    cues: clip.cues.into_iter().map(Arc::new).collect(),
+                    travel: clip.travel,
                 },
             );
         }
@@ -1164,6 +1193,12 @@ pub struct PlayOptions {
     pub purpose: Option<MotionPurpose>,
     /// Enables phase-matching between compatible looping stride clips on `Base`.
     pub phase_match: bool,
+    /// Extract incoming base or full-body travel for host collision.
+    pub extract_travel: bool,
+    /// Higher full-body priorities preempt lower ones, ties favor the latest play.
+    pub priority: i32,
+    /// Live operations permitted by a full-body owner.
+    pub allow: LiveChannels,
 }
 
 impl Default for PlayOptions {
@@ -1177,6 +1212,9 @@ impl Default for PlayOptions {
             transition_duration: 0.0,
             purpose: None,
             phase_match: true,
+            extract_travel: false,
+            priority: 0,
+            allow: LiveChannels::default(),
         }
     }
 }
@@ -1244,59 +1282,73 @@ pub struct AshfoxAnimationCue {
     pub generation: u64,
     /// Clip, cycle and delivered edge.
     pub cue: CuePosition,
-    /// Clip-local authored or generated event identity.
-    pub event_id: String,
-    /// Window reconciliation cause, absent on ordinary crossings.
+    /// Immutable authored boundary, shared by every instance.
+    pub record: Arc<CueRecord>,
+    /// Normalized delivery time, including reconciliation.
+    pub phase: f64,
+    /// Posed anchor in world space.
+    pub world_transform: Option<GlobalTransform>,
+    /// Window reconciliation cause.
     pub reason: Option<CueReason>,
-    /// Authored scalar fields.
-    pub payload: CuePayload,
-    /// Cue kind (`Vfx`, `Sound`, or `Event`).
-    pub kind: CueKind,
-    /// Clip-local timestamp in seconds.
+    /// Delivery time in clip seconds.
     pub time: f32,
-    /// Cue name.
-    pub name: String,
-    /// Authored event meaning.
-    pub semantic: CueSemantic,
-    /// Foot identity from the compiler's contact schedule.
-    pub foot: Option<String>,
-    /// Optional anchor/socket name.
-    pub anchor: Option<String>,
 }
 
-/// Portable clock and cue ownership for one playing action.
-#[derive(Clone, Debug, Default)]
+impl std::ops::Deref for AshfoxAnimationCue {
+    type Target = CueRecord;
+    fn deref(&self) -> &CueRecord {
+        &self.record
+    }
+}
+
+/// Portable action clock shared by graph and crowd playback.
+#[derive(Clone, Debug)]
 pub struct PlaybackCursor {
-    time: f32,
-    cycle: u64,
+    layer: ActorLayer,
+    cues: Arc<[Arc<CueRecord>]>,
+    clip_id: Arc<str>,
     generation: u64,
+    pending: Vec<AshfoxAnimationCue>,
+    time: f64,
+    duration: f32,
+    cycle: u64,
+    looping: bool,
+    time_scale: f32,
     owns_cues: bool,
+}
+impl Default for PlaybackCursor {
+    fn default() -> Self {
+        Self {
+            layer: ActorLayer::Base,
+            cues: Arc::default(),
+            clip_id: Arc::default(),
+            generation: 0,
+            pending: Vec::new(),
+            time: 0.0,
+            duration: 0.0,
+            cycle: 0,
+            looping: false,
+            time_scale: 1.0,
+            owns_cues: false,
+        }
+    }
 }
 impl PlaybackCursor {
     /// Seconds into the current cycle.
     pub fn seconds(&self) -> f32 {
-        self.time
-    }
-    fn position(&self, duration: f32) -> (u64, f64) {
-        (self.cycle, f64::from(self.time) / f64::from(duration))
+        self.time as f32
     }
 }
 
 #[derive(Clone, Debug)]
 struct LayerSlot {
     cursor: PlaybackCursor,
-    layer: ActorLayer,
     clip_name: Option<String>,
     active_node: Option<AnimationNodeIndex>,
     slot_index: usize,
     outgoing_name: Option<String>,
     outgoing_node: Option<AnimationNodeIndex>,
-    cues: Arc<[CueRecord]>,
-    clip_id: String,
-    pending: Vec<AshfoxAnimationCue>,
-    duration: f32,
-    looping: bool,
-    time_scale: f32,
+    travel: Option<Arc<TravelCurve>>,
     purpose: Option<MotionPurpose>,
     weight: f32,
     weight_from: f32,
@@ -1316,19 +1368,16 @@ struct LayerSlot {
 impl LayerSlot {
     fn new(layer: ActorLayer) -> Self {
         Self {
-            layer,
-            cursor: PlaybackCursor::default(),
+            cursor: PlaybackCursor {
+                layer,
+                ..Default::default()
+            },
             clip_name: None,
             active_node: None,
             slot_index: 0,
             outgoing_name: None,
             outgoing_node: None,
-            cues: Arc::default(),
-            clip_id: String::new(),
-            pending: Vec::new(),
-            duration: 0.0,
-            looping: false,
-            time_scale: 1.0,
+            travel: None,
             purpose: None,
             weight: 0.0,
             weight_from: 0.0,
@@ -1355,13 +1404,13 @@ impl LayerSlot {
         }
         self.clip_name = None;
         self.outgoing_name = None;
-        self.interrupt();
-        self.cues = Arc::default();
+        self.cursor.interrupt();
+        self.travel = None;
         self.cursor.time = 0.0;
-        self.duration = 0.0;
+        self.cursor.duration = 0.0;
         self.cursor.cycle = 0;
-        self.looping = false;
-        self.time_scale = 1.0;
+        self.cursor.looping = false;
+        self.cursor.time_scale = 1.0;
         self.purpose = None;
 
         self.weight = 0.0;
@@ -1445,7 +1494,7 @@ impl LayerSlot {
             && let Some(anim) = player.animation_mut(node)
         {
             anim.set_weight(incoming * scale);
-            anim.seek_to(self.cursor.time);
+            anim.seek_to(self.cursor.time as f32);
             anim.pause();
         }
         if let Some(node) = self.outgoing_node
@@ -1467,6 +1516,13 @@ pub struct AshfoxAnimationActor {
     base: LayerSlot,
     upper: LayerSlot,
     full: LayerSlot,
+    delta: Option<LocalTravel>,
+    observed: Vec<AshfoxAnimationCue>,
+    /// Live pose inputs for this instance.
+    pub controls: PoseControls,
+    saved: Vec<(Entity, Transform)>,
+    priority: i32,
+    allow: LiveChannels,
 }
 
 impl AshfoxAnimationActor {
@@ -1481,6 +1537,12 @@ impl AshfoxAnimationActor {
             base: LayerSlot::new(ActorLayer::Base),
             upper: LayerSlot::new(ActorLayer::Upper),
             full: LayerSlot::new(ActorLayer::Full),
+            delta: None,
+            observed: Vec::new(),
+            controls: PoseControls::default(),
+            saved: Vec::new(),
+            priority: 0,
+            allow: LiveChannels::default(),
         }
     }
 
@@ -1573,25 +1635,29 @@ impl AshfoxAnimationActor {
     pub fn resume_action(
         &mut self,
         action: &str,
-        cursor: PlaybackCursor,
+        mut cursor: PlaybackCursor,
         player: &mut AnimationPlayer,
     ) {
-        for layer in ActorLayer::ALL {
-            let slot = self.slot_mut(layer);
-            if slot.clip_name.as_deref() == Some(action) {
-                slot.pending.clear();
-                let generation = cursor.generation;
-                slot.cursor = cursor;
-                self.generation = generation;
-                self.sync_player_weights(player);
-                return;
-            }
+        let layer = cursor.layer;
+        let slot = self.slot(layer);
+        if slot.clip_name.as_deref() != Some(action) || slot.cursor.clip_id != cursor.clip_id {
+            return;
         }
+        // A batch already dispatched these opens. Restore ownership silently
+        // so the individual can close them even if interrupted on its first tick.
+        if cursor.owns_cues {
+            cursor.owns_cues = false;
+            cursor.deliver(Some(cursor.position()), true);
+            self.observed.append(&mut cursor.pending);
+        }
+        self.generation = cursor.generation;
+        self.slot_mut(layer).cursor = cursor;
+        self.sync_player_weights(player);
     }
 
     /// Only an ordinary unblended regional action can move to a rigid batch.
     pub fn crowd_cursor(&self, action: &str) -> Option<PlaybackCursor> {
-        if self.lifecycle != ActorLifecycleState::Alive {
+        if self.lifecycle != ActorLifecycleState::Alive || !self.observed.is_empty() {
             return None;
         }
         let mut active = ActorLayer::ALL
@@ -1602,8 +1668,9 @@ impl AshfoxAnimationActor {
         (active.next().is_none()
             && s.clip_name.as_deref() == Some(action)
             && s.outgoing_node.is_none()
-            && s.pending.is_empty()
-            && s.time_scale == 1.
+            && s.travel.is_none()
+            && s.cursor.pending.is_empty()
+            && s.cursor.time_scale == 1.
             && s.weight == 1.
             && s.weight_to == 1.)
             .then(|| s.cursor.clone())
@@ -1670,6 +1737,24 @@ impl AshfoxAnimationActor {
             opts.mask.as_deref(),
         )?;
 
+        if opts.extract_travel && (layer == ActorLayer::Upper || meta.travel.is_none()) {
+            return Err(AnimationError::Binding(
+                "Extraction needs base or full-body travel".into(),
+            ));
+        }
+        if layer == ActorLayer::Full {
+            if self.full.cursor.owns_cues && opts.priority < self.priority {
+                return Ok(());
+            }
+            self.priority = opts.priority;
+            self.allow = opts.allow;
+        }
+        if layer != ActorLayer::Upper {
+            self.delta = None;
+        }
+        if layer != ActorLayer::Base && self.slot(layer).active_node.is_some() {
+            self.controls = PoseControls::default();
+        }
         let looping = opts.looping.unwrap_or(meta.looping);
         let purpose = opts.purpose.or(meta.purpose);
         self.generation += 1;
@@ -1680,8 +1765,8 @@ impl AshfoxAnimationActor {
             !self.full.cursor.owns_cues
         };
         if owns && layer == ActorLayer::Full {
-            self.base.interrupt();
-            self.upper.interrupt();
+            self.base.cursor.interrupt();
+            self.upper.cursor.interrupt();
         }
         let slot = self.slot_mut(layer);
         let stride = |p| {
@@ -1693,9 +1778,9 @@ impl AshfoxAnimationActor {
         let should_phase_match = layer == ActorLayer::Base
             && opts.phase_match
             && slot.active_node.is_some()
-            && slot.looping
+            && slot.cursor.looping
             && looping
-            && slot.duration > 0.0
+            && slot.cursor.duration > 0.0
             && meta.duration > 0.0
             && !slot.stop_when_weight_zero
             && stride(slot.purpose)
@@ -1703,7 +1788,7 @@ impl AshfoxAnimationActor {
         let next_time = if let Some(time) = offset {
             time
         } else if should_phase_match {
-            (slot.cursor.time / slot.duration) * meta.duration
+            (slot.cursor.time / f64::from(slot.cursor.duration) * f64::from(meta.duration)) as f32
         } else {
             0.0
         };
@@ -1757,22 +1842,24 @@ impl AshfoxAnimationActor {
         anim.seek_to(next_time);
         anim.pause();
 
-        slot.interrupt();
+        slot.cursor.interrupt();
         slot.slot_index = next_slot_index;
         slot.active_node = Some(node);
         slot.clip_name = Some(clip_name.to_owned());
-        slot.cues = meta.cues.clone();
-        slot.cursor.time = next_time;
-        slot.duration = meta.duration.max(0.0);
+        slot.cursor.cues = meta.cues.clone();
+        slot.travel = meta.travel.clone().filter(|_| opts.extract_travel);
+        slot.cursor.pending.reserve(slot.cursor.cues.len());
+        slot.cursor.time = f64::from(next_time);
+        slot.cursor.duration = meta.duration.max(0.0);
         slot.cursor.cycle = 0;
-        slot.looping = looping;
-        slot.time_scale = opts.time_scale;
+        slot.cursor.looping = looping;
+        slot.cursor.time_scale = opts.time_scale;
         slot.purpose = purpose;
         slot.cursor.generation = generation;
-        slot.clip_id.clone_from(id);
+        slot.cursor.clip_id = Arc::from(id.as_str());
         if owns {
-            slot.deliver(
-                Some(slot.position()),
+            slot.cursor.deliver(
+                Some(slot.cursor.position()),
                 should_phase_match || offset.is_some(),
             );
         }
@@ -1827,7 +1914,14 @@ impl AshfoxAnimationActor {
                 layer,
             });
         }
+        if layer != ActorLayer::Upper {
+            self.delta = None;
+        }
+        if layer != ActorLayer::Base {
+            self.controls = PoseControls::default();
+        }
         let slot = self.slot_mut(layer);
+        slot.cursor.interrupt();
         if transition_duration == 0.0 {
             slot.clear(player);
         } else {
@@ -1851,35 +1945,40 @@ impl AshfoxAnimationActor {
                 layer,
             });
         }
-        if slot.active_node.is_none() || slot.duration <= 0. {
+        if slot.active_node.is_none() || slot.cursor.duration <= 0. {
             return Ok(());
         }
-        let (cycle, time) = if slot.looping {
-            let cycles = (seconds / slot.duration).floor();
+        let (cycle, time) = if slot.cursor.looping {
+            let cycles = (seconds / slot.cursor.duration).floor();
             if cycles >= u64::MAX as f32 {
                 return Err(AnimationError::InvalidDuration {
                     value: seconds,
                     layer,
                 });
             }
-            (cycles as u64, seconds % slot.duration)
+            (cycles as u64, seconds % slot.cursor.duration)
         } else {
-            (0, seconds.min(slot.duration))
+            (0, seconds.min(slot.cursor.duration))
         };
         if slot.cursor.owns_cues {
-            slot.deliver(
-                Some((cycle, f64::from(time) / f64::from(slot.duration))),
+            slot.cursor.deliver(
+                Some((cycle, f64::from(time) / f64::from(slot.cursor.duration))),
                 true,
             );
         }
         slot.cursor.cycle = cycle;
-        slot.cursor.time = time;
+        slot.cursor.time = f64::from(time);
+        if layer != ActorLayer::Upper {
+            self.delta = None;
+        }
         self.sync_player_weights(player);
         Ok(())
     }
 
     /// Stop all layers, closing owned windows once.
     pub fn stop(&mut self, player: &mut AnimationPlayer) {
+        self.controls = PoseControls::default();
+        self.delta = None;
         self.base.clear(player);
         self.upper.clear(player);
         self.full.clear(player);
@@ -1917,6 +2016,7 @@ impl AshfoxAnimationActor {
                 PlayOptions {
                     layer: ActorLayer::Full,
                     looping: Some(false),
+                    priority: i32::MAX,
                     transition_duration,
                     ..PlayOptions::default()
                 },
@@ -1929,6 +2029,8 @@ impl AshfoxAnimationActor {
             self.full.clear(player);
             self.lifecycle = ActorLifecycleState::Dead;
         }
+        self.controls = PoseControls::default();
+        self.delta = None;
         self.base.clear(player);
         self.upper.clear(player);
         Ok(())
@@ -1948,11 +2050,11 @@ impl AshfoxAnimationActor {
             layer,
             clip: slot.clip_name.clone(),
             outgoing_clip: slot.outgoing_name.clone(),
-            time: slot.cursor.time,
-            duration: slot.duration,
+            time: slot.cursor.time as f32,
+            duration: slot.cursor.duration,
             cycle: slot.cursor.cycle,
-            looping: slot.looping,
-            time_scale: slot.time_scale,
+            looping: slot.cursor.looping,
+            time_scale: slot.cursor.time_scale,
             weight: slot.weight,
             effective_weight: incoming * scale,
             fade_elapsed: slot.fade_elapsed,
@@ -1961,16 +2063,23 @@ impl AshfoxAnimationActor {
         }
     }
 
-    /// Advances layer fades, clocks, and `AnimationPlayer`, returning emitted deterministic cues.
+    /// Consume this tick's displacement once. Discard it when teleporting.
+    pub fn take_travel(&mut self) -> Option<LocalTravel> {
+        self.delta.take()
+    }
+
+    /// Advance a manually driven simulation, appending to caller-owned storage.
+    /// The plugin already advances actors paired with an animation player.
     pub fn advance(
         &mut self,
         entity: Entity,
         dt: f32,
         player: &mut AnimationPlayer,
-    ) -> Vec<AshfoxAnimationCue> {
-        let mut out = Vec::new();
+        out: &mut Vec<AshfoxAnimationCue>,
+    ) {
+        self.delta = None;
         for slot in [&mut self.base, &mut self.upper, &mut self.full] {
-            slot.flush(entity, &mut out);
+            slot.cursor.flush(entity, out);
         }
         if !dt.is_finite()
             || dt <= 0.0
@@ -1978,90 +2087,164 @@ impl AshfoxAnimationActor {
                 self.lifecycle,
                 ActorLifecycleState::Dead | ActorLifecycleState::Disposed
             )
-            || !can_advance_slot(&self.full, dt)
-            || !can_advance_slot(&self.base, dt)
-            || !can_advance_slot(&self.upper, dt)
         {
-            return out;
+            return;
         }
+        let [Some(base), Some(upper), Some(full)] =
+            [&self.base, &self.upper, &self.full].map(|slot| slot.cursor.next(dt))
+        else {
+            return;
+        };
         self.base.advance_fade(dt, player);
         self.upper.advance_fade(dt, player);
         self.full.advance_fade(dt, player);
 
-        let full_owns_cues = self.full.active_node.is_some() && self.full.weight > 0.0;
+        let full_owns_cues = self.full.active_node.is_some()
+            && self.full.weight > 0.0
+            && !self.full.stop_when_weight_zero;
 
-        collect_slot_cues(&mut self.full, entity, dt, full_owns_cues, &mut out);
-        collect_slot_cues(&mut self.base, entity, dt, !full_owns_cues, &mut out);
-        collect_slot_cues(&mut self.upper, entity, dt, !full_owns_cues, &mut out);
+        let source = if full_owns_cues {
+            ActorLayer::Full
+        } else {
+            ActorLayer::Base
+        };
+        let before = self.slot(source).cursor.position();
+        self.full.cursor.collect(full, full_owns_cues);
+        self.full.cursor.flush(entity, out);
+        let base_start = self.base.cursor.start();
+        let upper_start = self.upper.cursor.start();
+        self.base
+            .cursor
+            .collect(base, !full_owns_cues && !self.base.stop_when_weight_zero);
+        self.upper
+            .cursor
+            .collect(upper, !full_owns_cues && !self.upper.stop_when_weight_zero);
+        let mut base = self.base.cursor.pending.drain(..).peekable();
+        let mut upper = self.upper.cursor.pending.drain(..).peekable();
+        while let (Some(a), Some(b)) = (base.peek(), upper.peek()) {
+            let mut event = if base_start(a) <= upper_start(b) {
+                base.next()
+            } else {
+                upper.next()
+            }
+            .unwrap();
+            event.instance = entity;
+            out.push(event);
+        }
+        for mut event in base.chain(upper) {
+            event.instance = entity;
+            out.push(event);
+        }
+        let slot = self.slot(source);
+        let after = slot.cursor.position();
+        if before != after
+            && slot.weight > 0.
+            && slot.cursor.owns_cues
+            && let Some(curve) = &slot.travel
+        {
+            self.delta = curve.delta(before.1, after.0 - before.0, after.1);
+        }
         self.sync_player_weights(player);
 
         if self.lifecycle == ActorLifecycleState::Dying
             && (self.full.active_node.is_none()
-                || (self.full.duration > 0.0 && self.full.cursor.time >= self.full.duration))
+                || (self.full.cursor.duration > 0.0
+                    && self.full.cursor.time >= f64::from(self.full.cursor.duration)))
         {
             self.lifecycle = ActorLifecycleState::Dead;
         }
-        out
     }
 }
 
-fn compute_loop_advance(prev: f32, delta: f32, dur: f32, cycle: u64) -> Option<(u64, f32)> {
-    let total = prev + delta;
-    if !total.is_finite() || total < prev {
-        return None;
+impl PlaybackCursor {
+    fn next(&self, dt: f32) -> Option<(u64, f64)> {
+        let d = f64::from(self.duration);
+        if d == 0. {
+            return Some((0, 0.));
+        }
+        let delta = f64::from(dt) * f64::from(self.time_scale);
+        if delta > f64::from(f32::MAX) {
+            return None;
+        }
+        let total = self.time + delta;
+        // Snap only the seam, within one representable f32 simulation step at the endpoint.
+        let cycles = total / d;
+        let boundary = cycles.round();
+        let total = if boundary > 0. && (cycles - boundary).abs() <= f64::from(f32::EPSILON) {
+            boundary * d
+        } else {
+            total
+        };
+        if !self.looping {
+            return Some((0, self.snap(total.min(d))));
+        }
+        let wraps = (total / d).floor() as u64;
+        if wraps > MAX_LOOP_WRAPS {
+            return None;
+        }
+        Some((
+            self.cycle.checked_add(wraps)?,
+            self.snap((total - wraps as f64 * d).clamp(0., d)),
+        ))
     }
-    let q = total / dur;
-    if !q.is_finite() || q < 0.0 {
-        return None;
-    }
-    let wraps_f = q.floor();
-    if !wraps_f.is_finite() || wraps_f < 0.0 || wraps_f > MAX_LOOP_WRAPS as f32 {
-        return None;
-    }
-    let mut wraps = wraps_f as u64;
-    let mut next_local = total - (wraps as f32) * dur;
-    if next_local >= dur {
-        wraps = wraps.checked_add(1)?;
-        next_local -= dur;
-    } else if next_local < 0.0 {
-        wraps = wraps.saturating_sub(1);
-        next_local = total - (wraps as f32) * dur;
-    }
-    if !next_local.is_finite() || next_local < 0.0 || next_local >= dur {
-        next_local = 0.0;
-    }
-    if wraps > MAX_LOOP_WRAPS || cycle.checked_add(wraps).is_none() {
-        return None;
-    }
-    Some((wraps, next_local))
-}
 
-fn can_advance_slot(slot: &LayerSlot, dt: f32) -> bool {
-    if slot.active_node.is_none() {
-        return true;
+    // Bevy reports whole nanoseconds and samples f32 clips. Reconcile sub-ULP
+    // drift at a boundary on the same clock used by travel and pose sampling.
+    fn snap(&self, time: f64) -> f64 {
+        let duration = f64::from(self.duration);
+        let phase = time / duration;
+        let next = self.cues.partition_point(|c| c.phase <= phase);
+        match self.cues.get(next) {
+            Some(c) if phase > 0. && c.phase - phase <= f64::from(f32::EPSILON) * c.phase => {
+                c.phase * duration
+            }
+            _ => time,
+        }
     }
-    let dur = slot.duration.max(0.0);
-    let delta = dt * slot.time_scale;
-    if !dur.is_finite() || !delta.is_finite() || delta <= 0.0 {
-        return false;
-    }
-    let total = slot.cursor.time + delta;
-    if !total.is_finite() || total < slot.cursor.time {
-        return false;
-    }
-    !(slot.looping && dur > 0.0)
-        || compute_loop_advance(slot.cursor.time, delta, dur, slot.cursor.cycle).is_some()
-}
 
-impl LayerSlot {
+    fn start(&self) -> impl Fn(&AshfoxAnimationCue) -> f64 + use<> {
+        let (cycle, time, duration, speed) = (
+            self.cycle,
+            self.time,
+            f64::from(self.duration),
+            f64::from(self.time_scale),
+        );
+        move |cue| {
+            ((cue.cue.cycle.saturating_sub(cycle) as f64 + cue.phase) * duration - time) / speed
+        }
+    }
+
+    fn collect(&mut self, (cycle, time): (u64, f64), enabled: bool) {
+        if self.duration == 0. {
+            return;
+        }
+        if enabled {
+            if !self.owns_cues {
+                self.deliver(Some(self.position()), true)
+            }
+            self.deliver(Some((cycle, time / f64::from(self.duration))), false);
+        } else {
+            self.interrupt()
+        }
+        self.time = time;
+        self.cycle = cycle;
+    }
+
     fn position(&self) -> (u64, f64) {
-        self.cursor.position(self.duration)
+        let phase = if self.duration > 0. {
+            self.time / f64::from(self.duration)
+        } else {
+            0.
+        };
+        (self.cycle, phase)
     }
+
     fn interrupt(&mut self) {
-        if self.cursor.owns_cues {
+        if self.owns_cues {
             self.deliver(None, false);
         }
     }
+
     fn flush(&mut self, entity: Entity, out: &mut Vec<AshfoxAnimationCue>) {
         for mut event in self.pending.drain(..) {
             event.instance = entity;
@@ -2069,111 +2252,41 @@ impl LayerSlot {
         }
     }
 
-    fn track(&mut self) -> (Track<'_>, &mut PlaybackCursor) {
-        (
-            Track {
-                entity: Entity::PLACEHOLDER,
-                layer: self.layer,
-                clip_id: &self.clip_id,
-                cues: &self.cues,
-                duration: self.duration,
-                looping: self.looping,
-                out: &mut self.pending,
-            },
-            &mut self.cursor,
-        )
-    }
     fn deliver(&mut self, to: Option<(u64, f64)>, seek: bool) {
-        let (mut track, cursor) = self.track();
-        track.deliver(cursor, to, seek);
-    }
-}
-
-struct Track<'a> {
-    entity: Entity,
-    layer: ActorLayer,
-    clip_id: &'a str,
-    cues: &'a [CueRecord],
-    duration: f32,
-    looping: bool,
-    out: &'a mut Vec<AshfoxAnimationCue>,
-}
-impl Track<'_> {
-    fn deliver(&mut self, cursor: &mut PlaybackCursor, to: Option<(u64, f64)>, seek: bool) {
-        let from = cursor.owns_cues.then(|| cursor.position(self.duration));
-        cursor.owns_cues = to.is_some();
-        for crossing in timeline::crossings(self.cues, from, to, seek) {
+        let from = self.owns_cues.then(|| self.position());
+        self.owns_cues = to.is_some();
+        timeline::crossings(&self.cues, from, to, seek, |crossing| {
             let cue = &self.cues[crossing.index];
             let phase = if crossing.reason.is_some() {
                 to.or(from).unwrap().1
             } else {
                 cue.phase
             };
-            self.out.push(AshfoxAnimationCue {
-                instance: self.entity,
-                generation: cursor.generation,
+            self.pending.push(AshfoxAnimationCue {
+                instance: Entity::PLACEHOLDER,
+                generation: self.generation,
                 cue: CuePosition {
-                    clip: self.clip_id.to_owned(),
+                    clip: self.clip_id.clone(),
                     cycle: crossing.cycle,
                     edge: crossing.edge,
                 },
-                event_id: cue.event_id.clone(),
+                record: cue.clone(),
                 reason: crossing.reason,
                 layer: self.layer,
-                kind: cue.kind,
+                phase,
                 time: (phase * f64::from(self.duration)) as f32,
-                name: cue.name.clone(),
-                anchor: cue.anchor.clone(),
-                foot: cue.foot.clone(),
-                semantic: cue.semantic,
-                payload: cue.payload.clone(),
                 target: None,
                 world_position: None,
+                world_transform: None,
             });
-        }
+        });
     }
-    fn advance(&mut self, cursor: &mut PlaybackCursor, delta: f32, allow_emit: bool) {
-        let dur = self.duration;
-        let (wraps, next) = if self.looping && dur > 0. {
-            compute_loop_advance(cursor.time, delta, dur, cursor.cycle).expect("validated advance")
-        } else {
-            (0, (cursor.time + delta).min(dur))
-        };
-        if allow_emit {
-            if !cursor.owns_cues {
-                self.deliver(cursor, Some(cursor.position(self.duration)), true);
-            }
-            self.deliver(
-                cursor,
-                Some((cursor.cycle + wraps, f64::from(next) / f64::from(dur))),
-                false,
-            );
-        } else {
-            self.deliver(cursor, None, false);
-        }
-        cursor.time = next;
-        cursor.cycle += wraps;
-    }
-}
-
-fn collect_slot_cues(
-    slot: &mut LayerSlot,
-    entity: Entity,
-    dt: f32,
-    allow_emit: bool,
-    out: &mut Vec<AshfoxAnimationCue>,
-) {
-    if slot.active_node.is_some() {
-        let delta = dt * slot.time_scale;
-        let (mut track, cursor) = slot.track();
-        track.advance(cursor, delta, allow_emit);
-    }
-    slot.flush(entity, out);
 }
 
 /// Mapping from validated [`SocketId`] names to bone entities on an actor rig.
 #[derive(Component, Debug, Default, Clone)]
 pub struct AshfoxSocketMap {
+    pose: Arc<pose::RigPose>,
     sockets: HashMap<String, Entity>,
     joints: HashMap<String, Entity>,
 }
@@ -2189,7 +2302,8 @@ impl AshfoxSocketMap {
         self.sockets.insert(socket.into(), bone_entity);
     }
 
-    fn cue_target(&self, anchor: &str) -> Result<Entity, AnimationError> {
+    /// Resolve a joint or socket on this instance.
+    pub fn cue_target(&self, anchor: &str) -> Result<Entity, AnimationError> {
         let socket = self.sockets.get(anchor);
         match (self.joints.get(anchor), socket) {
             (Some(e), None) | (None, Some(e)) => Ok(*e),
@@ -2252,52 +2366,123 @@ fn sync_actor_animations(
     mut actors: Query<(Entity, &mut AshfoxAnimationActor, &mut AnimationPlayer)>,
 ) {
     for (entity, mut actor, mut player) in &mut actors {
-        pending
-            .0
-            .extend(actor.advance(entity, time.delta_secs(), &mut player));
+        actor.advance(entity, time.delta_secs(), &mut player, &mut pending.0);
     }
 }
 
-fn dispatch_cues(
-    mut commands: Commands,
-    mut pending: ResMut<PendingCues>,
-    maps: Query<&AshfoxSocketMap>,
-    poses: Query<&GlobalTransform>,
-) -> bevy::ecs::error::Result {
-    for mut cue in pending.0.drain(..) {
-        let temporary = cue.target.filter(|&e| e != cue.instance);
-        let target = if let Some(target) = cue.target {
-            target
-        } else {
-            match &cue.anchor {
-                Some(anchor) => maps.get(cue.instance)?.cue_target(anchor)?,
-                None => cue.instance,
-            }
-        };
-        cue.target = Some(target);
-        cue.world_position = Some(poses.get(target)?.translation());
-        commands.trigger(cue);
-        if let Some(e) = temporary {
-            commands.entity(e).try_despawn();
-        }
+fn interrupted(mut cue: AshfoxAnimationCue, entity: Entity) -> AshfoxAnimationCue {
+    cue.instance = entity;
+    cue.cue.edge = CueEdge::Close;
+    cue.reason = Some(CueReason::Interrupt);
+    cue
+}
+
+fn pose_cue(world: &bevy::ecs::world::World, cue: &mut AshfoxAnimationCue) {
+    let id = cue.instance;
+    let target = cue.target.or_else(|| match &cue.anchor {
+        Some(anchor) => world
+            .get::<AshfoxSocketMap>(id)
+            .and_then(|m| m.cue_target(anchor).ok()),
+        None => Some(id),
+    });
+    cue.target = target;
+    cue.world_transform = target
+        .and_then(|e| world.get::<GlobalTransform>(e))
+        .copied();
+    cue.world_position = cue.world_transform.map(|t| t.translation());
+}
+
+fn dispatch_cues(world: &mut bevy::ecs::world::World) {
+    if world.resource::<PendingCues>().0.is_empty() {
+        return;
     }
-    Ok(())
+    let mut queue = std::mem::take(&mut world.resource_mut::<PendingCues>().0);
+    for mut cue in queue.drain(..) {
+        let id = cue.instance;
+        let crowd = cue.target;
+        pose_cue(world, &mut cue);
+        if let Some(anchor) = crowd {
+            if world.entities().contains(id) {
+                world.trigger(cue);
+                world.flush();
+            }
+            if anchor != id
+                && let Ok(entity) = world.get_entity_mut(anchor)
+            {
+                entity.despawn();
+            }
+            continue;
+        }
+        let Some(mut actor) = world.get_mut::<AshfoxAnimationActor>(id) else {
+            continue;
+        };
+        let slot = actor.slot(cue.layer);
+        let reconciling = cue.reason == Some(CueReason::Interrupt);
+        if !reconciling && (slot.cursor.generation != cue.generation || !slot.cursor.owns_cues) {
+            continue;
+        }
+        match cue.cue.edge {
+            CueEdge::Open => actor.observed.push(cue.clone()),
+            CueEdge::Close => {
+                let Some(i) = actor.observed.iter().position(|e| {
+                    e.generation == cue.generation
+                        && e.cue.cycle == cue.cue.cycle
+                        && e.event_id == cue.event_id
+                }) else {
+                    continue;
+                };
+                actor.observed.remove(i);
+            }
+            CueEdge::Point => {}
+        }
+        world.trigger(cue);
+        world.flush();
+        if reconciling {
+            continue;
+        }
+        reconcile_replaced(world, id);
+    }
+    world.resource_mut::<PendingCues>().0 = queue;
+}
+
+fn reconcile_replaced(world: &mut bevy::ecs::world::World, id: Entity) {
+    // A callback can replace the action after the clock crossed an entire window.
+    while let Some(mut actor) = world.get_mut::<AshfoxAnimationActor>(id) {
+        let Some(i) = actor.observed.iter().position(|e| {
+            let slot = actor.slot(e.layer);
+            slot.cursor.generation != e.generation || !slot.cursor.owns_cues
+        }) else {
+            break;
+        };
+        let mut close = interrupted(actor.observed.remove(i), id);
+        pose_cue(world, &mut close);
+        world.trigger(close);
+        world.flush();
+    }
 }
 
 fn sync_actor_sockets(
     mut commands: Commands,
-    hosts: Query<&AshfoxSocketMap>,
-    attachments: Query<(Entity, &AshfoxSocketAttachment, Option<&ChildOf>)>,
+    hosts: Query<bevy::ecs::change_detection::Ref<AshfoxSocketMap>>,
+    attachments: Query<(
+        Entity,
+        bevy::ecs::change_detection::Ref<AshfoxSocketAttachment>,
+        Option<&ChildOf>,
+    )>,
 ) {
     for (entity, attachment, current_parent) in &attachments {
+        use bevy::ecs::change_detection::DetectChanges;
         let Ok(socket_map) = hosts.get(attachment.host) else {
             continue;
         };
+        if current_parent.is_some() && !attachment.is_changed() && !socket_map.is_changed() {
+            continue;
+        }
         let Ok(bone) = socket_map.resolve(&attachment.socket) else {
             continue;
         };
         let already_bound = current_parent.is_some_and(|c| c.parent() == bone);
-        if !already_bound {
+        if !already_bound || attachment.is_changed() {
             commands
                 .entity(entity)
                 .insert((ChildOf(bone), attachment.local_transform));
@@ -2307,6 +2492,7 @@ fn sync_actor_sockets(
 
 fn on_actor_removed(
     removed: On<Discard<AshfoxAnimationActor>>,
+    mut commands: Commands,
     mut pending: ResMut<PendingCues>,
     actors: Query<&AshfoxAnimationActor>,
     #[cfg(feature = "client")] scenes: Query<(), bevy::ecs::query::With<gltf::ActorScene>>,
@@ -2316,6 +2502,9 @@ fn on_actor_removed(
         pending
             .0
             .retain(|cue| cue.target.is_some() || cue.instance != removed.entity);
+        for cue in &actor.observed {
+            commands.trigger(interrupted(cue.clone(), removed.entity));
+        }
         cache.release(actor.graph_key());
         #[cfg(feature = "client")]
         if scenes.contains(removed.entity)
@@ -2342,13 +2531,25 @@ impl Plugin for AshfoxAnimationPlugin {
         gltf::install(app);
         app.init_resource::<AshfoxGraphCache>()
             .init_resource::<PendingCues>()
+            .add_systems(
+                PostUpdate,
+                pose::restore.before(bevy::app::AnimationSystems),
+            )
+            .add_systems(
+                PostUpdate,
+                (pose::overlays, pose::grips)
+                    .chain()
+                    .after(bevy::app::AnimationSystems)
+                    .before(TransformSystems::Propagate),
+            )
             .add_systems(PostUpdate, dispatch_cues.after(TransformSystems::Propagate))
             .add_systems(
                 Update,
                 sync_actor_animations.in_set(AshfoxSet::AnimationSync),
             )
             .add_systems(Update, sync_actor_sockets.in_set(AshfoxSet::SocketSync))
-            .add_observer(on_actor_removed);
+            .add_observer(on_actor_removed)
+            .add_observer(pose::detach);
     }
 }
 
