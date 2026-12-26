@@ -21,7 +21,9 @@ type SoundGateId =
   | 'audible_headroom'
   | 'no_dc_offset'
   | 'bounded_silence'
-  | 'instant_onset'
+  | 'onset'
+  | 'decay'
+  | 'spectral_flatness'
   | 'transient_punch'
   | 'spectral_non_trivial'
   | 'spectral_presence'
@@ -58,7 +60,27 @@ const evaluateGates = (
 ): readonly SoundAuditGateResult[] => {
   const samples = m.variants;
   const isLoop = samples[0]!.product.playback.kind === 'loop';
-  const needsInstantOnset = !isLoop && b.percussive;
+  const rangeGate = (
+    id: SoundGateId,
+    metric: 'onsetSeconds' | 'decaySeconds' | 'presence3kRatio' | 'spectralFlatness',
+    [low, high]: readonly [number, number],
+    label: string,
+    fix: string,
+  ) => {
+    const time = metric === 'onsetSeconds' || metric === 'decaySeconds';
+    const format = (v: number) =>
+      time ? `${(v * 1000).toFixed(2)}ms` : `${+(v * 100).toPrecision(3)}%`;
+    const detail = (s: AnalyzedVariant) =>
+      `${label} ${format(s.metrics[metric])}, ${profile} range ${format(low)}..${format(high)}.`;
+    return variantGate(
+      id,
+      samples,
+      ({ metrics }) => metrics[metric] >= low && metrics[metric] <= high,
+      detail(samples[0]!),
+      (s) => `Variant "${s.product.variant}" ${detail(s)}`,
+      fix,
+    );
+  };
   const crestFloor = isLoop ? 2.5 : b.crestFloor;
   const distinctOk = samples.length < 2 || m.variantDistinctness >= 0.002;
   return [
@@ -88,15 +110,24 @@ const evaluateGates = (
         `Variant "${s.product.variant}" excessive dead silence (active ${(s.metrics.activeRatio * 100).toFixed(0)}%).`,
       'Trim excess silent padding or move timeline start closer to 0.',
     ),
-    variantGate(
-      'instant_onset',
-      samples,
-      (s) => !needsInstantOnset || s.metrics.onsetSeconds <= 0.002,
-      `Onset ${(m.onsetSeconds * 1000).toFixed(2)}ms <= 2.0ms.`,
-      (s) =>
-        `Variant "${s.product.variant}" onset latency ${(s.metrics.onsetSeconds * 1000).toFixed(2)}ms exceeds 2.0ms.`,
-      'Set seq start = 0ms and use 0..1ms attack or shockwave/particles for instant transient onset.',
-    ),
+    ...(isLoop
+      ? []
+      : [
+          rangeGate(
+            'onset',
+            'onsetSeconds',
+            b.onset,
+            'Onset',
+            'Check the start time and attack against the intended gesture.',
+          ),
+          rangeGate(
+            'decay',
+            'decaySeconds',
+            b.decay,
+            'Decay',
+            'Check damping, envelope release and late reflections.',
+          ),
+        ]),
     variantGate(
       'transient_punch',
       samples,
@@ -113,16 +144,21 @@ const evaluateGates = (
       `Entropy ${m.spectralEntropy.toFixed(2)}, flux ${m.spectralFlux.toFixed(2)}.`,
       (s) =>
         `Variant "${s.product.variant}" trivial static tone (entropy=${s.metrics.spectralEntropy.toFixed(2)}, flux=${s.metrics.spectralFlux.toFixed(2)}).`,
-      'Layer harmonics, SVF filter sweep, drive, or textured noise rather than a bare static sine.',
+      'Check harmonic content and pitch or filter motion.',
     ),
-    variantGate(
+    rangeGate(
       'spectral_presence',
-      samples,
-      (s) => s.metrics.presence3kRatio >= b.presenceFloor,
-      `Presence >3kHz ${(m.presence3kRatio * 100).toFixed(1)}% >= ${(b.presenceFloor * 100).toFixed(1)}%.`,
-      (s) =>
-        `Variant "${s.product.variant}" muffled >3kHz presence (${(s.metrics.presence3kRatio * 100).toFixed(1)}% < ${(b.presenceFloor * 100).toFixed(1)}%).`,
-      'Add >3kHz presence/transient energy via shockwave, particles, exciter, or bright EQ shaping.',
+      'presence3kRatio',
+      b.presence,
+      'Energy above 3 kHz',
+      'Check source bandwidth, filtering and material damping.',
+    ),
+    rangeGate(
+      'spectral_flatness',
+      'spectralFlatness',
+      b.flatness,
+      'Spectral flatness',
+      'Check the balance between resonances and broadband texture.',
     ),
     variantGate(
       'spectral_cleanliness',
@@ -159,7 +195,7 @@ const evaluateGates = (
       message: distinctOk
         ? `Variant delta ${m.variantDistinctness.toFixed(3)}.`
         : 'Declared variants produce identical waveforms.',
-      fix: 'Add pitch/timing/gain/duration vary or noise/breath/excitation randomness.',
+      fix: 'Vary pitch, timing, gain or duration across variants.',
     },
   ];
 };

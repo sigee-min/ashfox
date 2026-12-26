@@ -20,7 +20,6 @@ module door {
     stereo_spread = spread;
     highpass = 120hz;
     eq { low = (180hz, -2.5db); high = (4800hz, 3.5db); }
-    exciter { amount = 0.85; freq = 2600hz; air = 0.7; }
     gain { env = ad; attack = 0ms; peak = 0.92; curve = exp; }
   }
 
@@ -33,7 +32,6 @@ module door {
     brightness = 0.86;
     highpass = 160hz;
     drive : grit { amount = 1.5; }
-    exciter { amount = 0.95; freq = 2600hz; air = 0.7; }
     pan = -0.3 -> 0.15;
     gain { env = adsr; attack = 4ms; decay = 220ms; sustain = 0.7; release = 180ms; peak = 0.88; }
   }
@@ -48,7 +46,6 @@ module door {
     crispness = 0.94;
     stereo_width = 0.4;
     highpass = 380hz;
-    exciter { amount = 0.95; freq = 3000hz; air = 0.75; }
     gain { env = ad; attack = 0ms; peak = 0.84; curve = exp; }
   }
 }

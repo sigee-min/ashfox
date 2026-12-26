@@ -33,7 +33,6 @@ module fire {
     stereo_width = 0.72;
     highpass = 640hz;
     lowpass = 10800hz;
-    exciter { amount = 0.55; freq = 3000hz; air = 0.6; }
     drift { target = pitch; depth = 18%; rate = 1.1hz; }
     pan = 0.2;
     gain = smooth(0: 0.72 -> 0.45: 0.92 -> 1: 0.72);

@@ -17,7 +17,6 @@ module cute_mob {
     highpass = 180hz;
     eq { high = (5600hz, 3db); }
     drive : tape { amount = 1.4; }
-    exciter { amount = 0.85; freq = 2400hz; air = 0.7; }
     fx : chorus { mix = 18%; rate = 2.6hz; depth = 0.32; }
     pan = -0.1 -> 0.12;
     gain { env = ad; attack = 0ms; peak = 0.92; curve = exp; }
@@ -36,7 +35,6 @@ module cute_mob {
     lowpass = 9800hz;
     eq { high = (4800hz, 2.5db); }
     drive : tube { amount = 1.5; }
-    exciter { amount = 0.85; freq = 2400hz; air = 0.65; }
     fx : chorus { mix = 16%; rate = 2.2hz; depth = 0.3; }
     gain { env = adsr; attack = 0ms; decay = 70ms; sustain = 0.54; release = 65ms; peak = 0.92; }
   }
@@ -51,8 +49,7 @@ module cute_mob {
     crispness = 0.85;
     stereo_width = 0.6;
     highpass = 160hz;
-    lowpass = 9200hz;
-    exciter { amount = 0.7; freq = 2400hz; air = 0.6; }
+    lowpass = 2700hz;
     gain { env = adsr; attack = 0ms; decay = 85ms; sustain = 0.48; release = 75ms; peak = 0.94; }
   }
 
@@ -62,7 +59,6 @@ module cute_mob {
     index = lin(0: 3.2 -> 0.5: 1.6 -> 1: 0.4);
     highpass = 140hz;
     lowpass = 8800hz;
-    exciter { amount = 0.95; freq = 2200hz; air = 0.7; }
     gain { env = ad; attack = 0ms; peak = 0.94; curve = exp; }
   }
 
@@ -75,7 +71,6 @@ module cute_mob {
     bite = 0.78;
     highpass = 140hz;
     lowpass = 8800hz;
-    exciter { amount = 0.85; freq = 2400hz; air = 0.65; }
     gain { env = ad; attack = 0ms; peak = 0.94; curve = exp; }
   }
 

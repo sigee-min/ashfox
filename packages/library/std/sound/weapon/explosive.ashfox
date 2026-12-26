@@ -46,7 +46,7 @@ module explosive {
     stereo_width = 0.88;
     highpass = 320hz;
     lowpass = 11200hz;
-    exciter { amount = 0.65; freq = 2800hz; air = 0.6; }
+    eq { mid = (3600hz, -8db, 1.5); }
     gain { env = ad; attack = 0ms; peak = 0.86; curve = exp; }
   }
 
@@ -68,7 +68,6 @@ module explosive {
     crispness = 0.95;
     stereo_width = 0.82;
     highpass = 450hz;
-    exciter { amount = 0.75; freq = 3000hz; air = 0.7; }
     gain { env = ad; attack = 0ms; peak = 0.94; curve = exp; }
   }
 
@@ -81,7 +80,6 @@ module explosive {
     highpass = 85hz;
     lowpass = 9600hz;
     drive : grit { amount = 1.6; }
-    exciter { amount = 0.55; freq = 2600hz; air = 0.55; }
     gain { env = ad; attack = 0ms; peak = 0.88; curve = exp; }
   }
 

@@ -93,7 +93,10 @@ export interface ScoringData {
   readonly highCap: number;
   readonly ultraHighCap: number;
   readonly screechCap: number;
-  readonly presenceFloor: number;
+  readonly onset: Span;
+  readonly presence: Span;
+  readonly decay: Span;
+  readonly flatness: Span;
   readonly periodicity: Span;
   readonly fill: readonly BandShare[];
   readonly limit?: BandShare;

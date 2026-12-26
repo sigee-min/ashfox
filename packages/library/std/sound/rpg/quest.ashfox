@@ -20,7 +20,6 @@ module quest {
     stereo_spread = 0.45;
     highpass = 220hz;
     filter : lowpass { cutoff = log(0: 14000hz -> 0.45: 6200hz -> 1: 2400hz); q = 1.0; }
-    exciter { amount = 0.75; freq = 2600hz; air = 0.7; }
     pan = -0.1;
     gain { env = ad; attack = 0ms; peak = 0.94; curve = exp; }
   }
@@ -37,7 +36,6 @@ module quest {
     twin_beat = 0.36;
     stereo_spread = 0.5;
     highpass = 320hz;
-    exciter { amount = 0.65; freq = 2800hz; air = 0.7; }
     fx : shimmer { mix = shimmer_mix; feedback = 18%; shift_semitones = 12st; }
     pan = 0.12;
     gain { env = ad; attack = 0ms; peak = 0.82; curve = exp; }
@@ -53,7 +51,6 @@ module quest {
     crispness = 0.92;
     stereo_width = 0.62;
     highpass = 380hz;
-    exciter { amount = 0.65; freq = 2800hz; air = 0.65; }
     gain { env = ad; attack = 0ms; peak = 0.84; curve = exp; }
   }
 
@@ -63,7 +60,6 @@ module quest {
     index = lin(0: 3.2 -> 0.5: 1.4 -> 1: 0.4);
     highpass = 140hz;
     lowpass = 8200hz;
-    exciter { amount = 0.8; freq = 2400hz; air = 0.65; }
     drive : tape { amount = 1.4; }
     fx : chorus { mix = 16%; rate = 1.8hz; depth = 0.28; }
     gain { env = ad; attack = 0ms; peak = 0.9; curve = exp; }

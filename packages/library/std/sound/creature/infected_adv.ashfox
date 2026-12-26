@@ -17,7 +17,6 @@ module infected_adv {
     bite = 0.88;
     highpass = 85hz;
     drive : grit { amount = 2.1; }
-    exciter { amount = 0.85; freq = 2400hz; air = 0.65; }
     pan = -0.2 -> 0.2;
     gain { env = adsr; attack = 2ms; decay = 110ms; sustain = 0.64; release = 100ms; peak = 0.94; }
   }
@@ -34,7 +33,6 @@ module infected_adv {
     bite = 0.82;
     highpass = 45hz;
     drive : tube { amount = 2.2; }
-    exciter { amount = 0.8; freq = 2200hz; air = 0.6; }
     fx : delay { mix = 14%; time_ms = 28ms; feedback = 20%; ping_pong = true; }
     gain { env = adsr; attack = 2ms; decay = 140ms; sustain = 0.72; release = 140ms; peak = 0.96; }
   }

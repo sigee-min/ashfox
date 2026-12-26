@@ -14,7 +14,6 @@ module blade {
     highpass = 85hz;
     filter : lowpass { cutoff = log(0: 9600hz -> 0.45: 3600hz -> 1: 1100hz); q = 0.75; }
     drive : grit { amount = 1.25; }
-    exciter { amount = 0.35; freq = 3600hz; air = 0.45; }
     gain { env = ad; attack = 0ms; peak = 0.94; curve = exp; }
   }
 
@@ -26,7 +25,6 @@ module blade {
     brightness = 0.76;
     highpass = 120hz;
     lowpass = 10200hz;
-    exciter { amount = 0.35; freq = 3800hz; air = 0.45; }
     pan = -0.25 -> 0.3;
     gain { env = ad; attack = 0ms; peak = 0.88; curve = exp; }
   }

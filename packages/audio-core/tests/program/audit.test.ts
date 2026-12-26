@@ -50,6 +50,40 @@ const sheet2 = renderSoundInspectSheet(craftedImpact, impactAudit);
 assert.deepEqual([sheet1.width, sheet1.height, sheet1.rgba.length], [800, 520, 800 * 520 * 4]);
 assert.deepEqual(sheet1.rgba, sheet2.rgba);
 
+// The same dark swell is valid ambience, but a late, muffled strike.
+// A fall sustains energy longer than a short wooden knock.
+for (const [profile, start, attack, color, cutoff, failures] of [
+  ['ambient', 20, 170, 'pink', 620, []],
+  [
+    'ambient',
+    20,
+    170,
+    'white',
+    12000,
+    ['spectral_presence', 'spectral_flatness', 'spectral_cleanliness'],
+  ],
+  ['impact', 20, 170, 'pink', 620, ['onset', 'spectral_presence', 'spectral_flatness']],
+  ['body_fall', 0, 5, 'pink', 620, []],
+  ['dull_impact', 0, 5, 'pink', 620, ['decay']],
+] as const) {
+  const swell = compileSoundSource(
+    `ashfox 1
+sound swell { profile = ${profile}; duration = 0.6s; seed = 4026;
+  voice n : noise { color = ${color}; highpass = 65hz; lowpass = ${cutoff}hz; gain { env = ad; attack = ${attack}ms; peak = 1; } }
+  seq s { step a { voice = n; at = ${start}ms; duration = 550ms; } }
+  master { gain = 8db; peak = -2db; limit = true; }
+}`,
+    'swell.ashfox',
+    STD_BANKS,
+  );
+  const report = evaluateSoundQuality(swell);
+  assert.equal(report.passed, failures.length === 0, formatSoundGateFailure(profile, report));
+  assert.deepEqual(
+    report.hardGates.filter((g) => !g.passed).map((g) => g.id),
+    failures,
+  );
+}
+
 // 2. Bare sine fails spectral_non_trivial & variant_distinctness.
 const bareSine = compileSoundSource(
   `ashfox 1\nsound bare_beep { profile = ui; duration = 0.5s; seed = 1; voice sine : osc { waveform = sine; pitch = 440hz; gain { env = ad; attack = 10ms; peak = 0.8; } } seq s { step n { voice = sine; at = 0s; duration = 480ms; } } variants { a = 1; b = 2; } master { gain = -6db; peak = -3db; } }`,

@@ -15,7 +15,6 @@ module war_horn {
     highpass = 72hz;
     eq { mid = (240hz, -3.5db); high = (4800hz, 4db); }
     drive : tube { amount = 2.8; }
-    exciter { amount = 1.45; freq = 2600hz; air = 0.85; }
     fx : delay { mix = 8%; time_ms = 90ms; feedback = 20%; damping = 4800hz; ping_pong = true; }
     gain { env = adsr; attack = 0.5ms; decay = 180ms; sustain = 0.72; release = 360ms; peak = 0.94; }
   }
@@ -27,7 +26,6 @@ module war_horn {
     brightness = 0.82;
     highpass = 65hz;
     lowpass = 7800hz;
-    exciter { amount = 1.1; freq = 2800hz; air = 0.75; }
     gain { env = adsr; attack = 1ms; decay = 220ms; sustain = 0.64; release = 340ms; peak = 0.72; }
   }
 
@@ -40,7 +38,6 @@ module war_horn {
     highpass = 85hz;
     eq { mid = (260hz, -3db); high = (5000hz, 3.5db); }
     drive : tube { amount = 2.4; }
-    exciter { amount = 1.35; freq = 2800hz; air = 0.85; }
     gain { env = adsr; attack = 0.5ms; decay = 150ms; sustain = 0.68; release = 280ms; peak = 0.88; }
   }
 

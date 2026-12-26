@@ -20,6 +20,7 @@ interface SpectralSummary {
   readonly presence3kRatio: number;
   readonly tonalScreech: number;
   readonly spectralCentroidHz: number;
+  readonly spectralFlatness: number;
   readonly spectralEntropy: number;
   readonly spectralFlux: number;
 }
@@ -109,6 +110,26 @@ const frameShapeDiff = (
   let diff = 0;
   for (let k = 1; k < bins; k += 1) diff += Math.abs(cur[k]! / curSum - prev[k]! / prevSum);
   return Math.min(1, diff * 0.5);
+};
+
+// Geometric/arithmetic power ratio per frame, weighted by frame power.
+// A moving narrow tone stays tonal even when it sweeps a wide band.
+const spectralFlatness = (frames: readonly Float64Array[], rate: number): number => {
+  const start = Math.ceil((40 * FFT_SIZE) / rate);
+  const end = Math.ceil((16000 * FFT_SIZE) / rate);
+  const width = end - start;
+  let geometric = 0,
+    power = 0;
+  for (const frame of frames) {
+    let logs = 0;
+    for (let k = start; k < end; k += 1) {
+      const p = frame[k]! ** 2;
+      power += p;
+      logs += Math.log(Math.max(1e-24, p));
+    }
+    geometric += width * Math.exp(logs / width);
+  }
+  return power > 0 ? Math.min(1, geometric / power) : 0;
 };
 
 const accumulateFlux = (
@@ -233,6 +254,7 @@ export const summarizeSpectra = (
     presence3kRatio: presence3k / safeTotal,
     tonalScreech: computeTonalScreech(meanPower, frames.length, bins, rate, safeTotal),
     spectralCentroidHz: weightedHz / safeTotal,
+    spectralFlatness: spectralFlatness(frames, rate),
     spectralEntropy: computeSpectralEntropy(logBins, safeTotal),
     spectralFlux: fluxCount > 0 ? Math.min(1, fluxSum / fluxCount) : 0,
   };

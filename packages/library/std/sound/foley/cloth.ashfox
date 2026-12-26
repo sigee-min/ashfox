@@ -9,7 +9,6 @@ module cloth {
     color = pink;
     filter : bandpass { cutoff = log(0: 4200hz -> 0.4: 5400hz -> 1: 1800hz); q = 0.95; }
     highpass = 420hz;
-    exciter { amount = 0.55; freq = 2800hz; air = 0.6; }
     pan = -0.25 -> 0.25;
     gain { env = adsr; attack = 0ms; decay = 90ms; sustain = 0.45; release = 110ms; peak = 0.74; }
   }
@@ -26,7 +25,6 @@ module cloth {
     splash = 0.45;
     stereo_spread = width;
     highpass = 95hz;
-    exciter { amount = 0.7; freq = 2400hz; air = 0.6; }
     gain { env = ad; attack = 0ms; peak = 0.84; curve = exp; }
   }
 

@@ -20,7 +20,6 @@ module click {
     highpass = 380hz;
     filter : lowpass { cutoff = log(0: 11800hz -> 1: 3600hz); q = 0.85; }
     eq { low = (280hz, -4db); high = (5400hz, 3.5db); }
-    exciter { amount = 0.8; freq = 2600hz; air = 0.7; }
     gain { env = ad; attack = 0ms; peak = 0.94; curve = exp; }
   }
 
@@ -39,7 +38,6 @@ module click {
     highpass = 360hz;
     filter : lowpass { cutoff = log(0: 12000hz -> 1: 3800hz); q = 0.85; }
     eq { low = (260hz, -4db); high = (6000hz, 3.5db); }
-    exciter { amount = 0.75; freq = 2800hz; air = 0.7; }
     gain { env = ad; attack = 0ms; peak = 0.84; curve = exp; }
   }
 }

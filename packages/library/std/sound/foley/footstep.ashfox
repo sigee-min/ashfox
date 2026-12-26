@@ -21,7 +21,6 @@ module footstep {
     highpass = 140hz;
     lowpass = 11200hz;
     eq { low = (220hz, -4db); mid = (1800hz, 3.5db, 0.9); high = (5200hz, 4db); }
-    exciter { amount = 0.7; freq = 2400hz; air = 0.65; }
     gain { env = ad; attack = 0ms; peak = 0.95; curve = exp; }
   }
 
@@ -49,7 +48,6 @@ module footstep {
     stereo_width = 0.65;
     highpass = 480hz;
     lowpass = 11500hz;
-    exciter { amount = 0.65; freq = 2600hz; air = 0.65; }
     gain { env = ad; attack = 0ms; peak = 0.95; curve = exp; }
   }
 
