@@ -77,7 +77,12 @@ registerTest(
           let sunlight = 0;
           const casts = new Map<string, Set<string>>();
           const pose = new THREE.Matrix4(), direct = renderer.renderBufferDirect;
+          const skyward = cam.clone();
+          skyward.position.set(mid.x, top + 10, mid.z);
+          let ground = 0;
           renderer.renderBufferDirect = function(camera, scene, geometry, material, object, group) {
+            if (camera === skyward && object.parent?.name.startsWith('tile_') && material.name !== 'world_water')
+              ground += Math.min(geometry.drawRange.count, geometry.index.count);
             const wall = geometry.attributes.position === shell.geometry.attributes.position;
             if (wall && material.isMeshDepthMaterial && object.count === 2)
               sunlight = Math.min(geometry.drawRange.count, shellSize);
@@ -96,6 +101,12 @@ registerTest(
             }
             direct.call(this, camera, scene, geometry, material, object, group);
           };
+          for (const up of [false, true, false]) {
+            ground = 0;
+            skyward.lookAt(mid.x, skyward.position.y + (up ? 1 : -1), mid.z);
+            renderSum(scene, skyward);
+            eq(ground === 0, up, 'ground submission follows the current camera');
+          }
           for (const slot of [0, 1, 0]) {
             const box = hallBox(world.root, slot), centre = box.getCenter(new THREE.Vector3());
             cam.position.set(centre.x, box.min.y + 6, centre.z);
