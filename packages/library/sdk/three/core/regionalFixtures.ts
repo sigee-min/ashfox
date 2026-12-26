@@ -49,7 +49,7 @@ export const regionalFixtures = (
       const source = design.interior?.rooms
         .find((r) => r.id === light.room)
         ?.emitters.find((e) => e.id === light.id);
-      if (!(switches.get(id) ?? source?.defaultOn ?? true)) continue;
+      if (source && !(switches.get(id) ?? source.defaultOn)) continue;
       let room: AshfoxWorldNightLight['enclosure'];
       if (enclosure) {
         const [a, b] = [moved(enclosure.min), moved(enclosure.max)];

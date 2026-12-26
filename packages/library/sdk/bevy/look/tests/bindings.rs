@@ -646,7 +646,7 @@ fn water_attenuates_the_bed_once_per_channel() {
         } else {
             vec![]
         };
-        let inside = serde_json::from_value(serde_json::json!({
+        let mut inside: ashfox_bevy_foundation::regional::RegionalInterior = serde_json::from_value(serde_json::json!({
             "origin":[0,0,0],"props":[],"shell":true,"rooms":[{
                 "id":"hall","acousticSpace":"stone_hall","clear":[-32,0,-32,32,48,32],
                 "slab":{"owner":"hall","box":[-32,-16,-32,32,0,32]},
@@ -660,6 +660,39 @@ fn water_attenuates_the_bed_once_per_channel() {
         a.world_mut()
             .entity_mut(owner)
             .insert(RoomLighting::new(key.clone(), &inside, &[], 1.));
+        if area == 0 {
+            let mut lamps = ["light_6_1_4", "switch"].map(|id| serde_json::from_value(serde_json::json!({
+                "id":id,"sourceKind":"building","fixture":"interior","position":[0,2,0],
+                "color":"#ffffff","room":"hall","intensity":1800,"radius":8,"when":"interior"
+            })).unwrap());
+            inside.rooms[0].emitters.push(serde_json::from_value(serde_json::json!({
+                "id":"switch","at":[0,32,0],"defaultOn":false
+            })).unwrap());
+            let mut placed = RoomLighting::new(key.clone(), &inside, &lamps, 1.);
+            assert!(!placed.set_emitter("light_6_1_4", false));
+            let [one, two, again] = [None,Some(true),Some(false)].map(|on| {
+                if let Some(on) = on { assert!(placed.set_emitter("switch", on)); }
+                a.world_mut().entity_mut(owner).insert(placed.clone());
+                shot(&mut a).z
+            });
+            assert!(one > 0. && one == again && (two/one-2.).abs()<0.06, "{one} {two} {again}");
+            let mut next = inside.rooms[0].clone();
+            next.id = "next".into();
+            next.clear = [48,0,-32,112,48,32];
+            next.openings.clear();
+            next.emitters.clear();
+            lamps[0].room = Some(next.id.clone());
+            lamps[0].position[0] = 3.5;
+            let door = &mut inside.rooms[0].openings[0];
+            door.beyond = next.id.clone();
+            door.transmits = true;
+            door.clear_area = 1024;
+            inside.rooms.push(next);
+            a.world_mut().entity_mut(owner).insert(RoomLighting::new(key.clone(), &inside, &lamps, 1.));
+            let bounce = shot(&mut a).z;
+            assert!(bounce > 0. && bounce < one, "{bounce} {one}");
+            a.world_mut().entity_mut(owner).insert(RoomLighting::new(key.clone(), &inside, &[], 1.));
+        }
         let floor = shot(&mut a).z;
         let w = a.world();
         let handle = &w.get::<MeshMaterial3d<StandardMaterial>>(pane).unwrap().0;
