@@ -115,6 +115,7 @@ pub(super) struct ClusterAssets<'w> {
 pub(super) struct Clusters {
     pub pages: Vec<AshfoxLayerArrays>,
     mesh: Option<Handle<Mesh>>,
+    shadow_mesh: Option<Handle<Mesh>>,
     corners: Option<Handle<ShaderBuffer>>,
     rows: Option<Handle<ShaderBuffer>>,
     materials: HashMap<Surface, Handle<ClusterMaterial>>,
@@ -172,16 +173,23 @@ impl Clusters {
         assets: &mut ClusterAssets,
         meshes: &mut Assets<Mesh>,
     ) {
-        self.mesh.get_or_insert_with(|| {
-            let vertices: Vec<_> = (0..CLUSTER * BLOCK).map(|i| [i as f32, 0., 0.]).collect();
-            meshes.add(
-                Mesh::new(
-                    PrimitiveTopology::TriangleList,
-                    RenderAssetUsages::RENDER_WORLD,
+        // These are only invocation ordinals. Both passes read the same indexed
+        // corners and instance rows from the material storage buffers.
+        for (handle, count) in [
+            (&mut self.mesh, BLOCK),
+            (&mut self.shadow_mesh, SHADOW_ROWS),
+        ] {
+            handle.get_or_insert_with(|| {
+                let vertices: Vec<_> = (0..CLUSTER * count).map(|i| [i as f32, 0., 0.]).collect();
+                meshes.add(
+                    Mesh::new(
+                        PrimitiveTopology::TriangleList,
+                        RenderAssetUsages::RENDER_WORLD,
+                    )
+                    .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, vertices),
                 )
-                .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, vertices),
-            )
-        });
+            });
+        }
         let bytes = shape
             .corners
             .into_iter()
@@ -221,6 +229,9 @@ impl Clusters {
             return;
         };
         for part in tile.draws {
+            for caster in part.casters {
+                commands.entity(caster).try_despawn();
+            }
             if tile.visible {
                 self.blocks[part.span.block].visibility(false, commands);
             }
@@ -250,6 +261,13 @@ impl Clusters {
         tile.visible = visible;
         for part in &tile.draws {
             self.blocks[part.span.block].visibility(visible, commands);
+            for &caster in &part.casters {
+                commands.entity(caster).insert(if visible {
+                    Visibility::Inherited
+                } else {
+                    Visibility::Hidden
+                });
+            }
             changes.storage(
                 self.rows.as_ref().unwrap(),
                 part.span.offset() + 24,
@@ -427,6 +445,7 @@ impl Clusters {
                 slots.push([delta.extend(0.).to_array(), [0.; 4]]);
                 let mut min = Vec3::splat(f32::INFINITY);
                 let mut max = Vec3::splat(f32::NEG_INFINITY);
+                let mut ranges = Vec::new();
                 for &(place, row) in ordered.by_ref().take(block.len()) {
                     let axis = place.rotation * Vec3::X;
                     let center = place.transform_point(row.bounds.center.into()) + delta;
@@ -434,6 +453,10 @@ impl Clusters {
                         Mat3::from_quat(place.rotation).abs() * Vec3::from(row.bounds.half_extents);
                     min = min.min(center - half);
                     max = max.max(center + half);
+                    if shadow && driver.is_none() {
+                        let region = ((origin + place.translation.as_dvec3()) / 64.).floor();
+                        ShadowRange::append(&mut ranges, region, center, half);
+                    }
                     slots.push([
                         place.translation.extend(f32::from_bits(row.tag)).to_array(),
                         [
@@ -445,6 +468,7 @@ impl Clusters {
                     ]);
                 }
                 let bounds = Aabb::from_min_max(min, max);
+                let mut casters = Vec::with_capacity(ranges.len());
                 if driver.is_none() {
                     page.bounds = if page.entity.is_none() {
                         bounds
@@ -461,21 +485,43 @@ impl Clusters {
                             assets.origin.anchor_cell(),
                         )
                         .unwrap();
-                        let mut entity = commands.spawn((
-                            Mesh3d(self.mesh.clone().unwrap()),
-                            MeshMaterial3d(material.clone()),
-                            MeshTag::new(((span.block * BLOCK) as u32) << 7 | (BLOCK as u32 - 1)),
-                            bevy::camera::visibility::NoAutoAabb,
-                            placed,
-                            Visibility::Hidden,
-                            FloatingOriginRoot,
-                        ));
-                        if !shadow {
-                            entity.insert(NotShadowCaster);
-                        }
-                        entity.id()
+                        commands
+                            .spawn((
+                                NotShadowCaster,
+                                Mesh3d(self.mesh.clone().unwrap()),
+                                MeshMaterial3d(material.clone()),
+                                MeshTag::new(
+                                    ((span.block * BLOCK) as u32) << 7 | (BLOCK as u32 - 1),
+                                ),
+                                bevy::camera::visibility::NoAutoAabb,
+                                placed,
+                                Visibility::Hidden,
+                                FloatingOriginRoot,
+                            ))
+                            .id()
                     });
                     commands.entity(*entity).insert(page.bounds);
+                    let mut first = span.offset() / 32 + 1;
+                    for range in ranges {
+                        let mut caster = commands.spawn((
+                            Mesh3d(self.shadow_mesh.clone().unwrap()),
+                            MeshMaterial3d(material.clone()),
+                            MeshTag::new((first as u32) << 7 | (range.len - 1)),
+                            bevy::camera::visibility::NoAutoAabb,
+                            Aabb::from_min_max(range.min, range.max),
+                            Visibility::Hidden,
+                            ChildOf(*entity),
+                        ));
+                        // Cameras queue meshes through VisibilityClass. Bevy's
+                        // light visibility systems query Mesh3d directly.
+                        caster.queue(|mut e: EntityWorldMut| {
+                            e.get_mut::<bevy::camera::visibility::VisibilityClass>()
+                                .unwrap()
+                                .clear();
+                        });
+                        casters.push(caster.id());
+                        first += u64::from(range.len);
+                    }
                 }
                 let bytes = slots
                     .into_iter()
@@ -485,6 +531,7 @@ impl Clusters {
                     .collect();
                 assets.changes.storage(&rows, span.offset(), bytes);
                 draws.push(Draw {
+                    casters,
                     driver,
                     span,
                     bounds,
@@ -497,6 +544,9 @@ impl Clusters {
             (self.blocks.len() * BLOCK * 32) as u64,
         );
         tile.assets.meshes.push(self.mesh.as_ref().unwrap().id());
+        tile.assets
+            .meshes
+            .push(self.shadow_mesh.as_ref().unwrap().id());
         Some(TileRows {
             root: tile.root,
             shown: None,
@@ -559,7 +609,34 @@ impl Span {
         MeshTag::new(((self.offset() / 32 + 1) as u32) << 7 | (self.range.len() as u32 - 2))
     }
 }
+const SHADOW_ROWS: usize = 32;
+struct ShadowRange {
+    region: DVec3,
+    min: Vec3,
+    max: Vec3,
+    len: u32,
+}
+impl ShadowRange {
+    fn append(ranges: &mut Vec<Self>, region: DVec3, center: Vec3, half: Vec3) {
+        if let Some(last) = ranges.last_mut()
+            && last.region == region
+            && last.len < SHADOW_ROWS as u32
+        {
+            last.min = last.min.min(center - half);
+            last.max = last.max.max(center + half);
+            last.len += 1;
+        } else {
+            ranges.push(Self {
+                region,
+                min: center - half,
+                max: center + half,
+                len: 1,
+            });
+        }
+    }
+}
 struct Draw {
+    casters: Vec<Entity>,
     driver: Driver,
     span: Span,
     bounds: Aabb,
