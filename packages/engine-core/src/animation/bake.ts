@@ -191,14 +191,14 @@ function resolveTravel(
   const { clip, gaitRig } = evaluator;
   const layers = evaluator.layers.filter((l) => l.gait && l.weight > 0);
   const gait = layers.length === 1 && layers[0]!.weight === 1 ? layers[0]!.gait : null;
-  const stationary = !layers.length && !clip.source;
+  const explicit = !layers.length;
   const supports = entries.filter((e) =>
-    e.constraints.some((c) => c.kind === (stationary ? 'explicit' : 'gait')),
+    e.constraints.some((c) => c.kind === (explicit ? 'explicit' : 'gait')),
   );
   const contacts = Object.fromEntries(
     supports.map(({ limb, constraints }) => [limb.endEffectorId, constraints[0]!.windows]),
   );
-  if (stationary && supports.length)
+  if (explicit && !clip.source && supports.length)
     return bakeTravel(
       [0, 1].map((phase) => ({ phase, translation: [0, 0, 0], radians: 0 })),
       clip.duration,
