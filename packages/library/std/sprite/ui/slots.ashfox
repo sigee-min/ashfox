@@ -1,0 +1,125 @@
+ashfox 1
+module slots {
+  import "std/sprite/ui/panel" as panel;
+  import "std/sprite/ui/skill_slot" as skill_slot;
+
+  export design layout {
+    canvas = skill_slot.layout.canvas;
+    content = skill_slot.layout.content;
+    item = skill_slot.layout.item;
+    badge = (14px, 1px);
+    badge_size = (8px, 4px);
+  }
+
+  export resource selection : part {
+    polygon frame {
+      points = [(4px, 0px), (33px, 0px), (36px, 3px), (36px, 33px),
+        (33px, 36px), (4px, 36px), (0px, 32px), (0px, 4px)];
+      material = panel.gold;
+      tone = 3;
+      outline = off;
+      finish = panel.glint;
+    }
+    polygon face {
+      points = [(4px, 1px), (33px, 1px), (35px, 3px), (35px, 33px),
+        (33px, 35px), (4px, 35px), (1px, 32px), (1px, 4px)];
+      material = panel.ink;
+      tone = 3;
+      outline = off;
+    }
+    rect light {
+      at = (4px, 33px);
+      size = (28px, 2px);
+      material = panel.gold;
+      tone = 1;
+      outline = off;
+    }
+    rect shine {
+      at = (6px, 34px);
+      size = (24px, 1px);
+      material = panel.gold;
+      tone = 2;
+      outline = off;
+    }
+    part pointer { use = panel.diamond_pointer; at = (1px, 15px); }
+  }
+
+  export resource equipped : part {
+    patch inlay {
+      at = (14px, 1px);
+      rows = ["00000000", ".000000.", "..0000..", "...00..."];
+      material = panel.teal;
+      tone = 4;
+      outline = off;
+      intent = glyph;
+    }
+  }
+
+  export resource lock : part {
+    patch bow {
+      at = (14px, 10px);
+      rows = ["..0000..", ".00..00.", "00....00", "00....00", "00....00", "00....00"];
+      material = panel.steel;
+      tone = 3;
+      outline = off;
+      intent = glyph;
+    }
+    rect case {
+      at = (12px, 16px);
+      size = (12px, 9px);
+      material = panel.steel;
+      tone = 2;
+      outline = off;
+    }
+    rect keyhole {
+      at = (17px, 19px);
+      size = (2px, 4px);
+      material = panel.ink;
+      tone = 0;
+      outline = off;
+    }
+  }
+
+  // For a key hint use the hotkey canvas and show key. Paint the item at content.
+  export resource slot : part {
+    anchor badge { at = (14px, 1px); }
+    part body { use = skill_slot.well; }
+    part selection { use = selection; }
+    part check { use = equipped; }
+    part locked { use = lock; }
+    part key { use = skill_slot.key_plate; at = skill_slot.hotkey.origin; }
+    override { target = "selection"; hide = true; }
+    override { target = "check"; hide = true; }
+    override { target = "locked"; hide = true; }
+    override { target = "key"; hide = true; }
+  }
+
+  export resource selected : part {
+    part slot { use = slot; }
+    override { target = "slot.selection"; hide = false; }
+    override { target = "slot.body"; hide = true; }
+  }
+
+  export design navigation {
+    canvas = (40px, 40px);
+    slice = (6px, 6px, 6px, 6px);
+    minimum = (20px, 20px);
+    content = (2px, 2px, 36px, 36px);
+  }
+
+  export resource ring : mask {
+    size = (40px, 40px);
+    rect top { at = (4px, 0px); size = (32px, 1px); }
+    rect bottom { at = (4px, 39px); size = (32px, 1px); tone = 2; }
+    rect left { at = (0px, 4px); size = (1px, 32px); }
+    rect right { at = (39px, 4px); size = (1px, 32px); tone = 2; }
+    patch nw { at = (1px, 1px); rows = ["..0", ".0.", "0.."]; }
+    patch ne { at = (36px, 1px); rows = ["0..", ".0.", "..0"]; }
+    patch sw { at = (1px, 36px); rows = ["0..", ".0.", "..0"]; }
+    patch se { at = (36px, 36px); rows = ["..0", ".0.", "0.."]; tone = 2; }
+  }
+
+  export resource focus_ring : part {
+    part focus { intent = highlight; mask = ring; material = panel.gold; tone = 3; outline = off; }
+  }
+}

@@ -35,4 +35,72 @@ module panel {
   export resource hairline : finish { top = 2; shadow = 1; }
   export resource inset : finish { top = 0; shadow = 1; }
   export resource glint : finish { top = 4; shadow = 2; }
+
+  export resource glass : material {
+    opacity = 0.82;
+    ramp = [#07080c, #12151c, #1e242f, #303745, #454f5d];
+  }
+
+  // Extend the line by revealing the two wings. Place the glint by its lit pixel.
+  export resource draw_line : part {
+    rect start { at = (0px, 0px); size = (4px, 1px); material = gold; tone = 4; outline = off; }
+    rect middle { at = (4px, 0px); size = (4px, 1px); material = gold; tone = 4; outline = off; }
+    rect end { at = (8px, 0px); size = (4px, 1px); material = gold; tone = 4; outline = off; }
+  }
+
+  export resource edge_glint : part {
+    dot spark { at = (0px, 0px); material = gold; tone = 5; outline = off; }
+  }
+
+  export resource diamond_pointer : part {
+    patch stone {
+      at = (0px, 0px);
+      rows = ["..0..", ".000.", "00000", ".000.", "..0.."];
+      material = gold;
+      tone = 4;
+      outline = off;
+      intent = glyph;
+    }
+  }
+
+  // Slices are left, right, top, bottom. Content is x, y, width, height.
+  export design layout {
+    canvas = (56px, 52px);
+    slice = (8px, 8px, 8px, 8px);
+    minimum = (20px, 20px);
+    content = (8px, 8px, 40px, 36px);
+  }
+
+  export resource base : part {
+    anchor content { at = (8px, 8px); }
+    polygon frame {
+      points = [(7px, 0px), (50px, 0px), (56px, 6px), (56px, 46px),
+        (50px, 52px), (7px, 52px), (0px, 45px), (0px, 7px)];
+      material = line;
+      tone = 1;
+      outline = off;
+      finish = hairline;
+    }
+    polygon gap {
+      points = [(7px, 1px), (50px, 1px), (55px, 6px), (55px, 46px),
+        (50px, 51px), (7px, 51px), (1px, 45px), (1px, 7px)];
+      material = ink;
+      tone = 0;
+      outline = off;
+    }
+    polygon rim {
+      points = [(7px, 2px), (50px, 2px), (54px, 6px), (54px, 46px),
+        (50px, 50px), (7px, 50px), (2px, 45px), (2px, 7px)];
+      material = ink;
+      tone = 4;
+      outline = off;
+    }
+    polygon face {
+      points = [(7px, 3px), (50px, 3px), (53px, 6px), (53px, 46px),
+        (50px, 49px), (7px, 49px), (3px, 45px), (3px, 7px)];
+      material = glass;
+      tone = 1;
+      outline = off;
+    }
+  }
 }

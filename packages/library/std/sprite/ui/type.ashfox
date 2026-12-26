@@ -609,6 +609,7 @@ module type {
   }
 
   export resource keycap : part {
+    anchor label { at = (4px, 4px); }
     patch rim {
       at = (0px, 0px);
       rows = ["..000000000000..", ".00000000000000.", "0..............0",
