@@ -192,6 +192,14 @@ const resolve = (start: Instance, scope: Map<string, Instance>) => {
 
 type Transform = (p: Point) => Point;
 
+// Clipped fills cover the canvas. Only the displacement turns with the parent.
+const placement = (parent: Transform, part: SpritePart, at: Point): Transform => {
+  if (!part.fill || !part.plane?.clip) return (p) => parent(add(at, orient(part, p)));
+  const [x, y] = parent(at);
+  const [u, v] = parent(zero);
+  return ([a, b]) => [a + (x - u), b + (y - v)];
+};
+
 const siblings = (
   parts: readonly SpritePart[],
   anchorsByPart: AnchorIndex,
@@ -262,7 +270,7 @@ export const placeSpriteParts = (
     for (const [key, instance] of scope) {
       resolve(instance, scope);
       const { part, at, edit } = instance;
-      const world = (p: Point) => parent(add(at, orient(part, p)));
+      const world = placement(parent, part, at);
       const id = prefix + key;
       const skip = hidden || !!edit?.hide;
       const origin = point(part, world(zero));
@@ -326,7 +334,5 @@ const emitPlane = (
   // A hidden clip source leaves no coverage for its dependents.
   if (clip && !layers.some((layer) => layer.id === clip.target)) return;
   const ramp = edit?.material ?? plane.ramp;
-  // A clipped fill follows the entire transformed mask, even across the local origin.
-  const transform = part.fill && clip ? {} : { at: origin, axes: axesFor(world, origin) };
-  layers.push({ ...plane, id, clip, ramp, ...transform });
+  layers.push({ ...plane, id, clip, ramp, at: origin, axes: axesFor(world, origin) });
 };
