@@ -1,0 +1,239 @@
+ashfox 1
+module icons {
+  import "std/sprite/ui/panel" as p;
+  import "std/sprite/ui/icons/icons_rows" as cells;
+
+  export design icon_16 {
+    canvas = (16px, 16px);
+    center = (8px, 8px);
+  }
+
+  export resource heart_16 : part {
+    patch body {
+      at = cells.heart_16.origin; rows = cells.heart_16.rows;
+      outline = sel_out; material = p.crimson; tone = 1;
+    }
+    patch shade {
+      at = cells.heart_16.origin; rows = cells.heart_16.rows;
+      index = 1; outline = off; material = p.crimson; tone = 2;
+    }
+    patch face {
+      at = cells.heart_16.origin; rows = cells.heart_16.rows;
+      index = 2; outline = off; material = p.crimson; tone = 3;
+    }
+    patch light {
+      at = cells.heart_16.origin; rows = cells.heart_16.rows;
+      index = 3; outline = off; material = p.crimson; tone = 4;
+    }
+    patch shine {
+      at = cells.heart_16.origin; rows = cells.heart_16.rows;
+      index = 4; outline = off; material = p.crimson; tone = 5; intent = highlight;
+    }
+  }
+
+  export resource mana_drop_16 : part {
+    patch body {
+      at = cells.mana_drop_16.origin; rows = cells.mana_drop_16.rows;
+      outline = sel_out; material = p.cobalt; tone = 1;
+    }
+    patch shade {
+      at = cells.mana_drop_16.origin; rows = cells.mana_drop_16.rows;
+      index = 1; outline = off; material = p.cobalt; tone = 2;
+    }
+    patch face {
+      at = cells.mana_drop_16.origin; rows = cells.mana_drop_16.rows;
+      index = 2; outline = off; material = p.cobalt; tone = 3;
+    }
+    patch light {
+      at = cells.mana_drop_16.origin; rows = cells.mana_drop_16.rows;
+      index = 3; outline = off; material = p.cobalt; tone = 4;
+    }
+    patch shine {
+      at = cells.mana_drop_16.origin; rows = cells.mana_drop_16.rows;
+      index = 4; outline = off; material = p.cobalt; tone = 5; intent = highlight;
+    }
+    patch reflection {
+      at = cells.mana_drop_16.origin; rows = cells.mana_drop_16.rows;
+      index = 5; outline = off; material = p.teal; tone = 4;
+    }
+  }
+
+  export resource stamina_bolt_16 : part {
+    patch shade {
+      at = cells.stamina_bolt_16.origin; rows = cells.stamina_bolt_16.rows;
+      outline = sel_out; material = p.teal; tone = 2;
+    }
+    patch face {
+      at = cells.stamina_bolt_16.origin; rows = cells.stamina_bolt_16.rows;
+      index = 1; outline = off; material = p.teal; tone = 3;
+    }
+    patch light {
+      at = cells.stamina_bolt_16.origin; rows = cells.stamina_bolt_16.rows;
+      index = 2; outline = off; material = p.teal; tone = 4;
+    }
+    patch shine {
+      at = cells.stamina_bolt_16.origin; rows = cells.stamina_bolt_16.rows;
+      index = 3; outline = off; material = p.teal; tone = 5; intent = highlight;
+    }
+    patch reflection {
+      at = cells.stamina_bolt_16.origin; rows = cells.stamina_bolt_16.rows;
+      index = 4; outline = off; material = p.gold; tone = 4;
+    }
+  }
+
+  export design icon_24 {
+    canvas = (24px, 24px);
+    center = (12px, 12px);
+  }
+
+  export resource heart_24 : part {
+    patch body {
+      at = cells.heart_24.origin; rows = cells.heart_24.rows;
+      outline = sel_out; material = p.crimson; tone = 1;
+    }
+    patch shade {
+      at = cells.heart_24.origin; rows = cells.heart_24.rows;
+      index = 1; outline = off; material = p.crimson; tone = 2;
+    }
+    patch face {
+      at = cells.heart_24.origin; rows = cells.heart_24.rows;
+      index = 2; outline = off; material = p.crimson; tone = 3;
+    }
+    patch light {
+      at = cells.heart_24.origin; rows = cells.heart_24.rows;
+      index = 3; outline = off; material = p.crimson; tone = 4;
+    }
+    patch shine {
+      at = cells.heart_24.origin; rows = cells.heart_24.rows;
+      index = 4; outline = off; material = p.crimson; tone = 5; intent = highlight;
+    }
+  }
+
+  export resource mana_drop_24 : part {
+    patch body {
+      at = cells.mana_drop_24.origin; rows = cells.mana_drop_24.rows;
+      outline = sel_out; material = p.cobalt; tone = 1;
+    }
+    patch shade {
+      at = cells.mana_drop_24.origin; rows = cells.mana_drop_24.rows;
+      index = 1; outline = off; material = p.cobalt; tone = 2;
+    }
+    patch face {
+      at = cells.mana_drop_24.origin; rows = cells.mana_drop_24.rows;
+      index = 2; outline = off; material = p.cobalt; tone = 3;
+    }
+    patch light {
+      at = cells.mana_drop_24.origin; rows = cells.mana_drop_24.rows;
+      index = 3; outline = off; material = p.cobalt; tone = 4;
+    }
+    patch shine {
+      at = cells.mana_drop_24.origin; rows = cells.mana_drop_24.rows;
+      index = 4; outline = off; material = p.cobalt; tone = 5; intent = highlight;
+    }
+    patch reflection {
+      at = cells.mana_drop_24.origin; rows = cells.mana_drop_24.rows;
+      index = 5; outline = off; material = p.teal; tone = 4;
+    }
+  }
+
+  export resource stamina_bolt_24 : part {
+    patch shade {
+      at = cells.stamina_bolt_24.origin; rows = cells.stamina_bolt_24.rows;
+      outline = sel_out; material = p.teal; tone = 2;
+    }
+    patch face {
+      at = cells.stamina_bolt_24.origin; rows = cells.stamina_bolt_24.rows;
+      index = 1; outline = off; material = p.teal; tone = 3;
+    }
+    patch light {
+      at = cells.stamina_bolt_24.origin; rows = cells.stamina_bolt_24.rows;
+      index = 2; outline = off; material = p.teal; tone = 4;
+    }
+    patch shine {
+      at = cells.stamina_bolt_24.origin; rows = cells.stamina_bolt_24.rows;
+      index = 3; outline = off; material = p.teal; tone = 5; intent = highlight;
+    }
+    patch reflection {
+      at = cells.stamina_bolt_24.origin; rows = cells.stamina_bolt_24.rows;
+      index = 4; outline = off; material = p.gold; tone = 4;
+    }
+  }
+
+  export design icon_32 {
+    canvas = (32px, 32px);
+    center = (16px, 16px);
+  }
+
+  export resource heart_32 : part {
+    patch body {
+      at = cells.heart_32.origin; rows = cells.heart_32.rows;
+      outline = sel_out; material = p.crimson; tone = 1;
+    }
+    patch shade {
+      at = cells.heart_32.origin; rows = cells.heart_32.rows;
+      index = 1; outline = off; material = p.crimson; tone = 2;
+    }
+    patch face {
+      at = cells.heart_32.origin; rows = cells.heart_32.rows;
+      index = 2; outline = off; material = p.crimson; tone = 3;
+    }
+    patch light {
+      at = cells.heart_32.origin; rows = cells.heart_32.rows;
+      index = 3; outline = off; material = p.crimson; tone = 4;
+    }
+    patch shine {
+      at = cells.heart_32.origin; rows = cells.heart_32.rows;
+      index = 4; outline = off; material = p.crimson; tone = 5; intent = highlight;
+    }
+  }
+
+  export resource mana_drop_32 : part {
+    patch body {
+      at = cells.mana_drop_32.origin; rows = cells.mana_drop_32.rows;
+      outline = sel_out; material = p.cobalt; tone = 1;
+    }
+    patch shade {
+      at = cells.mana_drop_32.origin; rows = cells.mana_drop_32.rows;
+      index = 1; outline = off; material = p.cobalt; tone = 2;
+    }
+    patch face {
+      at = cells.mana_drop_32.origin; rows = cells.mana_drop_32.rows;
+      index = 2; outline = off; material = p.cobalt; tone = 3;
+    }
+    patch light {
+      at = cells.mana_drop_32.origin; rows = cells.mana_drop_32.rows;
+      index = 3; outline = off; material = p.cobalt; tone = 4;
+    }
+    patch shine {
+      at = cells.mana_drop_32.origin; rows = cells.mana_drop_32.rows;
+      index = 4; outline = off; material = p.cobalt; tone = 5; intent = highlight;
+    }
+    patch reflection {
+      at = cells.mana_drop_32.origin; rows = cells.mana_drop_32.rows;
+      index = 5; outline = off; material = p.teal; tone = 4;
+    }
+  }
+
+  export resource stamina_bolt_32 : part {
+    patch shade {
+      at = cells.stamina_bolt_32.origin; rows = cells.stamina_bolt_32.rows;
+      outline = sel_out; material = p.teal; tone = 2;
+    }
+    patch face {
+      at = cells.stamina_bolt_32.origin; rows = cells.stamina_bolt_32.rows;
+      index = 1; outline = off; material = p.teal; tone = 3;
+    }
+    patch light {
+      at = cells.stamina_bolt_32.origin; rows = cells.stamina_bolt_32.rows;
+      index = 2; outline = off; material = p.teal; tone = 4;
+    }
+    patch shine {
+      at = cells.stamina_bolt_32.origin; rows = cells.stamina_bolt_32.rows;
+      index = 3; outline = off; material = p.teal; tone = 5; intent = highlight;
+    }
+    patch reflection {
+      at = cells.stamina_bolt_32.origin; rows = cells.stamina_bolt_32.rows;
+      index = 4; outline = off; material = p.gold; tone = 4;
+    }
+  }
+}

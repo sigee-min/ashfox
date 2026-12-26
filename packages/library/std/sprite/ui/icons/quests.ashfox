@@ -1,0 +1,167 @@
+ashfox 1
+module quests {
+  import "std/sprite/ui/panel" as p;
+  import "std/sprite/ui/icons/quests_rows" as cells;
+
+  export resource exclamation_16 : part {
+    patch body {
+      at = cells.exclamation_16.origin; rows = cells.exclamation_16.rows;
+      outline = sel_out; material = p.gold; tone = 1;
+    }
+    patch shade {
+      at = cells.exclamation_16.origin; rows = cells.exclamation_16.rows;
+      index = 1; outline = off; material = p.gold; tone = 2;
+    }
+    patch face {
+      at = cells.exclamation_16.origin; rows = cells.exclamation_16.rows;
+      index = 2; outline = off; material = p.gold; tone = 3;
+    }
+    patch light {
+      at = cells.exclamation_16.origin; rows = cells.exclamation_16.rows;
+      index = 3; outline = off; material = p.gold; tone = 4;
+    }
+    patch shine {
+      at = cells.exclamation_16.origin; rows = cells.exclamation_16.rows;
+      index = 4; outline = off; material = p.gold; tone = 5; intent = highlight;
+    }
+    patch reflection {
+      at = cells.exclamation_16.origin; rows = cells.exclamation_16.rows;
+      index = 5; outline = off; material = p.steel; tone = 4;
+    }
+  }
+
+  export resource question_16 : part {
+    patch body {
+      at = cells.question_16.origin; rows = cells.question_16.rows;
+      outline = sel_out; material = p.gold; tone = 1;
+    }
+    patch shade {
+      at = cells.question_16.origin; rows = cells.question_16.rows;
+      index = 1; outline = off; material = p.gold; tone = 2;
+    }
+    patch face {
+      at = cells.question_16.origin; rows = cells.question_16.rows;
+      index = 2; outline = off; material = p.gold; tone = 3;
+    }
+    patch light {
+      at = cells.question_16.origin; rows = cells.question_16.rows;
+      index = 3; outline = off; material = p.gold; tone = 4;
+    }
+    patch shine {
+      at = cells.question_16.origin; rows = cells.question_16.rows;
+      index = 4; outline = off; material = p.gold; tone = 5; intent = highlight;
+    }
+    patch reflection {
+      at = cells.question_16.origin; rows = cells.question_16.rows;
+      index = 5; outline = off; material = p.steel; tone = 4;
+    }
+  }
+
+  export resource exclamation_24 : part {
+    patch body {
+      at = cells.exclamation_24.origin; rows = cells.exclamation_24.rows;
+      outline = sel_out; material = p.gold; tone = 1;
+    }
+    patch shade {
+      at = cells.exclamation_24.origin; rows = cells.exclamation_24.rows;
+      index = 1; outline = off; material = p.gold; tone = 2;
+    }
+    patch face {
+      at = cells.exclamation_24.origin; rows = cells.exclamation_24.rows;
+      index = 2; outline = off; material = p.gold; tone = 3;
+    }
+    patch light {
+      at = cells.exclamation_24.origin; rows = cells.exclamation_24.rows;
+      index = 3; outline = off; material = p.gold; tone = 4;
+    }
+    patch shine {
+      at = cells.exclamation_24.origin; rows = cells.exclamation_24.rows;
+      index = 4; outline = off; material = p.gold; tone = 5; intent = highlight;
+    }
+    patch reflection {
+      at = cells.exclamation_24.origin; rows = cells.exclamation_24.rows;
+      index = 5; outline = off; material = p.steel; tone = 4;
+    }
+  }
+
+  export resource question_24 : part {
+    patch body {
+      at = cells.question_24.origin; rows = cells.question_24.rows;
+      outline = sel_out; material = p.gold; tone = 1;
+    }
+    patch shade {
+      at = cells.question_24.origin; rows = cells.question_24.rows;
+      index = 1; outline = off; material = p.gold; tone = 2;
+    }
+    patch face {
+      at = cells.question_24.origin; rows = cells.question_24.rows;
+      index = 2; outline = off; material = p.gold; tone = 3;
+    }
+    patch light {
+      at = cells.question_24.origin; rows = cells.question_24.rows;
+      index = 3; outline = off; material = p.gold; tone = 4;
+    }
+    patch shine {
+      at = cells.question_24.origin; rows = cells.question_24.rows;
+      index = 4; outline = off; material = p.gold; tone = 5; intent = highlight;
+    }
+    patch reflection {
+      at = cells.question_24.origin; rows = cells.question_24.rows;
+      index = 5; outline = off; material = p.steel; tone = 4;
+    }
+  }
+
+  export resource exclamation_32 : part {
+    patch body {
+      at = cells.exclamation_32.origin; rows = cells.exclamation_32.rows;
+      outline = sel_out; material = p.gold; tone = 1;
+    }
+    patch shade {
+      at = cells.exclamation_32.origin; rows = cells.exclamation_32.rows;
+      index = 1; outline = off; material = p.gold; tone = 2;
+    }
+    patch face {
+      at = cells.exclamation_32.origin; rows = cells.exclamation_32.rows;
+      index = 2; outline = off; material = p.gold; tone = 3;
+    }
+    patch light {
+      at = cells.exclamation_32.origin; rows = cells.exclamation_32.rows;
+      index = 3; outline = off; material = p.gold; tone = 4;
+    }
+    patch shine {
+      at = cells.exclamation_32.origin; rows = cells.exclamation_32.rows;
+      index = 4; outline = off; material = p.gold; tone = 5; intent = highlight;
+    }
+    patch reflection {
+      at = cells.exclamation_32.origin; rows = cells.exclamation_32.rows;
+      index = 5; outline = off; material = p.steel; tone = 4;
+    }
+  }
+
+  export resource question_32 : part {
+    patch body {
+      at = cells.question_32.origin; rows = cells.question_32.rows;
+      outline = sel_out; material = p.gold; tone = 1;
+    }
+    patch shade {
+      at = cells.question_32.origin; rows = cells.question_32.rows;
+      index = 1; outline = off; material = p.gold; tone = 2;
+    }
+    patch face {
+      at = cells.question_32.origin; rows = cells.question_32.rows;
+      index = 2; outline = off; material = p.gold; tone = 3;
+    }
+    patch light {
+      at = cells.question_32.origin; rows = cells.question_32.rows;
+      index = 3; outline = off; material = p.gold; tone = 4;
+    }
+    patch shine {
+      at = cells.question_32.origin; rows = cells.question_32.rows;
+      index = 4; outline = off; material = p.gold; tone = 5; intent = highlight;
+    }
+    patch reflection {
+      at = cells.question_32.origin; rows = cells.question_32.rows;
+      index = 5; outline = off; material = p.steel; tone = 4;
+    }
+  }
+}

@@ -1,28 +1,84 @@
 ashfox 1
 module marker {
-  export resource quest_gold : material {
-    ramp = [#311f18, #70481d, #a87e1f, #cfbc6d, #efedc6];
-  }
-  export resource waypoint_cyan : material {
-    ramp = [#0f2821, #0c5f5c, #2298ab, #80c7df, #d6effe];
-  }
-  export resource danger_crimson : material {
-    ramp = [#351c29, #8d3a50, #e96370, #ffa7a7, #ffe6e2];
-  }
-  export resource ally_emerald : material {
-    ramp = [#12280f, #11641c, #2a9e4e, #7dcf9f, #d1f4e5];
-  }
-  export resource iron_bezel : material {
-    ramp = [#11262a, #365264, #6f829e, #b2bace, #e9ebf5];
+  import "std/sprite/ui/panel" as p;
+
+  export design layout {
+    canvas = (16px, 16px);
+    anchor = (8px, 8px);
   }
 
-  export resource diamond_pin : mask {
-    size = (32px, 32px);
-    polygon pin { points = [(16px, 2px), (29px, 16px), (16px, 30px), (3px, 16px)]; }
+  export resource diamond_pin : part {
+    anchor center { at = (8px, 8px); }
+    patch face {
+      at = (2px, 2px); rows = [
+        ".....0.....",
+        "....000....",
+        "...00.00...",
+        "..00...00..",
+        ".00.....00.",
+        "00...0...00",
+        ".00.....00.",
+        "..00...00..",
+        "...00.00...",
+        "....000....",
+        ".....0.....",
+        ".....0....."
+      ];
+      material = p.gold; tone = 4; shadow = 3; intent = glyph;
+    }
   }
 
-  export resource chevron_down : mask {
-    size = (32px, 24px);
-    polygon chev { points = [(3px, 9px), (7px, 5px), (16px, 12px), (25px, 5px), (29px, 9px), (16px, 20px)]; }
+  export resource chevron_down : part {
+    anchor center { at = (8px, 8px); }
+    patch face {
+      at = (2px, 5px); rows = [
+        "00........00",
+        ".00......00.",
+        "..00....00..",
+        "...00..00...",
+        "....0000....",
+        ".....00....."
+      ];
+      material = p.line; tone = 4; shadow = 3; intent = glyph;
+    }
+  }
+
+  export resource danger : part {
+    anchor center { at = (8px, 8px); }
+    patch face {
+      at = (2px, 2px); rows = [
+        ".....00.....",
+        ".....00.....",
+        "....0..0....",
+        "....0..0....",
+        "...0.00.0...",
+        "...0.00.0...",
+        "..0..00..0..",
+        "..0......0..",
+        ".0...00...0.",
+        "0..........0",
+        "000000000000"
+      ];
+      material = p.crimson; tone = 4; shadow = 3; intent = glyph;
+    }
+  }
+
+  export resource ally : part {
+    anchor center { at = (8px, 8px); }
+    patch face {
+      at = (3px, 3px); rows = [
+        "....00....",
+        "....00....",
+        "....00....",
+        "....00....",
+        "0000000000",
+        "0000000000",
+        "....00....",
+        "....00....",
+        "....00....",
+        "....00...."
+      ];
+      material = p.teal; tone = 4; shadow = 3; intent = glyph;
+    }
   }
 }

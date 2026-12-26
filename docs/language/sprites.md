@@ -292,14 +292,14 @@ sprite pennant {
 
 ## Imports
 
-Import both the shape module and the ramp module directly in the consuming sprite. Imports are local to their module. Only selected resources count toward the 64-per-kind limit. The standard font provides masks and pixel metrics `font.metrics.baseline` and `font.metrics.advance`.
+Import both the shape module and the ramp module directly in the consuming sprite. Imports are local to their module. Only selected resources count toward the 64-per-kind limit. The damage font provides painted parts and pixel metrics `font.metrics.baseline` and `font.metrics.advance`.
 
 ```ashfox
 ashfox 1
 sprite number {
   import "std/sprite/ui/damage_font" as font;
   profile = icon;
-  canvas = (32px, 40px);
-  part numeral { mask = font.digit_8; at = (0px, 0px); material = font.digit_normal; tone = 4; intent = glyph; }
+  canvas = font.metrics.canvas;
+  part numeral { use = font.digit_8; }
 }
 ```

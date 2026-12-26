@@ -1,0 +1,227 @@
+ashfox 1
+module hud_font {
+  import "std/sprite/ui/panel" as p;
+  import "std/sprite/ui/hud_rows" as cells;
+
+  // Two columns between digits keep the contours clear over sky.
+  export design metrics {
+    canvas = (7px, 9px);
+    baseline = 8px;
+    advance = 6px;
+    sign_advance = 5px;
+    point_advance = 3px;
+    percent_advance = 7px;
+  }
+
+  export resource digit_0 : part {
+    anchor baseline { at = (1px, 8px); }
+    patch contour {
+      at = (0px, 0px); rows = cells.digit_0.rows;
+      material = p.line; tone = 0; outline = off; intent = glyph;
+    }
+    patch ink {
+      at = (0px, 0px); rows = cells.digit_0.rows;
+      index = 1; material = p.line; tone = 4; outline = off; intent = glyph;
+    }
+    patch shade {
+      at = (0px, 0px); rows = cells.digit_0.rows;
+      index = 2; material = p.line; tone = 3; outline = off; intent = glyph;
+    }
+  }
+
+  export resource digit_1 : part {
+    anchor baseline { at = (1px, 8px); }
+    patch contour {
+      at = (0px, 0px); rows = cells.digit_1.rows;
+      material = p.line; tone = 0; outline = off; intent = glyph;
+    }
+    patch ink {
+      at = (0px, 0px); rows = cells.digit_1.rows;
+      index = 1; material = p.line; tone = 4; outline = off; intent = glyph;
+    }
+    patch shade {
+      at = (0px, 0px); rows = cells.digit_1.rows;
+      index = 2; material = p.line; tone = 3; outline = off; intent = glyph;
+    }
+  }
+
+  export resource digit_2 : part {
+    anchor baseline { at = (1px, 8px); }
+    patch contour {
+      at = (0px, 0px); rows = cells.digit_2.rows;
+      material = p.line; tone = 0; outline = off; intent = glyph;
+    }
+    patch ink {
+      at = (0px, 0px); rows = cells.digit_2.rows;
+      index = 1; material = p.line; tone = 4; outline = off; intent = glyph;
+    }
+    patch shade {
+      at = (0px, 0px); rows = cells.digit_2.rows;
+      index = 2; material = p.line; tone = 3; outline = off; intent = glyph;
+    }
+  }
+
+  export resource digit_3 : part {
+    anchor baseline { at = (1px, 8px); }
+    patch contour {
+      at = (0px, 0px); rows = cells.digit_3.rows;
+      material = p.line; tone = 0; outline = off; intent = glyph;
+    }
+    patch ink {
+      at = (0px, 0px); rows = cells.digit_3.rows;
+      index = 1; material = p.line; tone = 4; outline = off; intent = glyph;
+    }
+    patch shade {
+      at = (0px, 0px); rows = cells.digit_3.rows;
+      index = 2; material = p.line; tone = 3; outline = off; intent = glyph;
+    }
+  }
+
+  export resource digit_4 : part {
+    anchor baseline { at = (1px, 8px); }
+    patch contour {
+      at = (0px, 0px); rows = cells.digit_4.rows;
+      material = p.line; tone = 0; outline = off; intent = glyph;
+    }
+    patch ink {
+      at = (0px, 0px); rows = cells.digit_4.rows;
+      index = 1; material = p.line; tone = 4; outline = off; intent = glyph;
+    }
+    patch shade {
+      at = (0px, 0px); rows = cells.digit_4.rows;
+      index = 2; material = p.line; tone = 3; outline = off; intent = glyph;
+    }
+  }
+
+  export resource digit_5 : part {
+    anchor baseline { at = (1px, 8px); }
+    patch contour {
+      at = (0px, 0px); rows = cells.digit_5.rows;
+      material = p.line; tone = 0; outline = off; intent = glyph;
+    }
+    patch ink {
+      at = (0px, 0px); rows = cells.digit_5.rows;
+      index = 1; material = p.line; tone = 4; outline = off; intent = glyph;
+    }
+    patch shade {
+      at = (0px, 0px); rows = cells.digit_5.rows;
+      index = 2; material = p.line; tone = 3; outline = off; intent = glyph;
+    }
+  }
+
+  export resource digit_6 : part {
+    anchor baseline { at = (1px, 8px); }
+    patch contour {
+      at = (0px, 0px); rows = cells.digit_6.rows;
+      material = p.line; tone = 0; outline = off; intent = glyph;
+    }
+    patch ink {
+      at = (0px, 0px); rows = cells.digit_6.rows;
+      index = 1; material = p.line; tone = 4; outline = off; intent = glyph;
+    }
+    patch shade {
+      at = (0px, 0px); rows = cells.digit_6.rows;
+      index = 2; material = p.line; tone = 3; outline = off; intent = glyph;
+    }
+  }
+
+  export resource digit_7 : part {
+    anchor baseline { at = (1px, 8px); }
+    patch contour {
+      at = (0px, 0px); rows = cells.digit_7.rows;
+      material = p.line; tone = 0; outline = off; intent = glyph;
+    }
+    patch ink {
+      at = (0px, 0px); rows = cells.digit_7.rows;
+      index = 1; material = p.line; tone = 4; outline = off; intent = glyph;
+    }
+    patch shade {
+      at = (0px, 0px); rows = cells.digit_7.rows;
+      index = 2; material = p.line; tone = 3; outline = off; intent = glyph;
+    }
+  }
+
+  export resource digit_8 : part {
+    anchor baseline { at = (1px, 8px); }
+    patch contour {
+      at = (0px, 0px); rows = cells.digit_8.rows;
+      material = p.line; tone = 0; outline = off; intent = glyph;
+    }
+    patch ink {
+      at = (0px, 0px); rows = cells.digit_8.rows;
+      index = 1; material = p.line; tone = 4; outline = off; intent = glyph;
+    }
+    patch shade {
+      at = (0px, 0px); rows = cells.digit_8.rows;
+      index = 2; material = p.line; tone = 3; outline = off; intent = glyph;
+    }
+  }
+
+  export resource digit_9 : part {
+    anchor baseline { at = (1px, 8px); }
+    patch contour {
+      at = (0px, 0px); rows = cells.digit_9.rows;
+      material = p.line; tone = 0; outline = off; intent = glyph;
+    }
+    patch ink {
+      at = (0px, 0px); rows = cells.digit_9.rows;
+      index = 1; material = p.line; tone = 4; outline = off; intent = glyph;
+    }
+    patch shade {
+      at = (0px, 0px); rows = cells.digit_9.rows;
+      index = 2; material = p.line; tone = 3; outline = off; intent = glyph;
+    }
+  }
+
+  export resource plus : part {
+    anchor baseline { at = (1px, 8px); }
+    patch contour {
+      at = (0px, 0px); rows = cells.plus.rows;
+      material = p.line; tone = 0; outline = off; intent = glyph;
+    }
+    patch ink {
+      at = (0px, 0px); rows = cells.plus.rows;
+      index = 1; material = p.line; tone = 4; outline = off; intent = glyph;
+    }
+  }
+
+  export resource minus : part {
+    anchor baseline { at = (1px, 8px); }
+    patch contour {
+      at = (0px, 0px); rows = cells.minus.rows;
+      material = p.line; tone = 0; outline = off; intent = glyph;
+    }
+    patch ink {
+      at = (0px, 0px); rows = cells.minus.rows;
+      index = 1; material = p.line; tone = 4; outline = off; intent = glyph;
+    }
+  }
+
+  export resource point : part {
+    anchor baseline { at = (1px, 8px); }
+    patch contour {
+      at = (0px, 0px); rows = cells.point.rows;
+      material = p.line; tone = 0; outline = off; intent = glyph;
+    }
+    patch ink {
+      at = (0px, 0px); rows = cells.point.rows;
+      index = 1; material = p.line; tone = 4; outline = off; intent = glyph;
+    }
+  }
+
+  export resource percent : part {
+    anchor baseline { at = (1px, 8px); }
+    patch contour {
+      at = (0px, 0px); rows = cells.percent.rows;
+      material = p.line; tone = 0; outline = off; intent = glyph;
+    }
+    patch ink {
+      at = (0px, 0px); rows = cells.percent.rows;
+      index = 1; material = p.line; tone = 4; outline = off; intent = glyph;
+    }
+    patch shade {
+      at = (0px, 0px); rows = cells.percent.rows;
+      index = 2; material = p.line; tone = 3; outline = off; intent = glyph;
+    }
+  }
+}

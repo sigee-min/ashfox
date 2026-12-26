@@ -1,6 +1,7 @@
 ashfox 1
 module weapon {
   import "std/sprite/ui/panel" as ui;
+  import "std/sprite/item/items_rows" as cells;
   export resource steel : material {
     ramp = [#101727, #222e43, #40516a, #9bb6c7, #d3e0d7, #fbf0d6];
   }
@@ -40,68 +41,6 @@ module weapon {
     rect heart { at = (14px, 14px); size = (4px, 4px); tone = 4; }
   }
 
-  export resource blade : mask {
-    size = (20px, 20px);
-    polygon blank { points = [(0px, 17px), (16px, 1px), (20px, 0px), (19px, 4px), (3px, 20px)]; }
-    polygon edge { points = [(0px, 17px), (16px, 1px), (20px, 0px), (1px, 19px)]; tone = 3; }
-    line gleam { from = (14px, 3px); to = (16px, 1px); thickness = 1px; tone = 4; }
-  }
-
-  export resource guard : mask {
-    size = (11px, 11px);
-    polygon bow { points = [(0px, 0px), (2px, 0px), (11px, 9px), (11px, 11px), (9px, 11px), (0px, 2px)]; }
-    line crest { from = (1px, 1px); to = (9px, 9px); thickness = 1px; tone = 4; }
-  }
-
-  export resource grip : mask {
-    size = (11px, 11px);
-    polygon haft { points = [(0px, 9px), (9px, 0px), (11px, 2px), (2px, 11px)]; }
-  }
-
-  export resource pommel : mask {
-    size = (4px, 4px);
-    disc cap { at = (0px, 0px); size = (4px, 4px); }
-    rect flash { at = (1px, 0px); size = (2px, 1px); tone = 4; }
-  }
-
-  export resource sword : part {
-    anchor hand { at = (6px, 25px); }
-    part edge { mask = blade; at = (10px, 2px); material = steel; tone = 2; outline = sel_out; }
-    part handle { mask = grip; at = (2px, 19px); material = ui.leather; tone = 2; outline = sel_out; }
-    part cap { mask = pommel; at = (2px, 26px); material = ui.gold; tone = 3; outline = sel_out; }
-    part crossguard { mask = guard; at = (8px, 13px); material = ui.gold; tone = 3; outline = sel_out; }
-    disc boss { at = (12px, 17px); size = (3px, 3px); material = ui.gold; tone = 3; top = 4; shadow = 2; outline = off; }
-    dot inlay { at = (13px, 18px); material = steel; tone = 1; intent = highlight; outline = off; }
-  }
-
-  export resource blade_24 : mask {
-    size = (14px, 14px);
-    polygon blank { points = [(0px, 11px), (10px, 1px), (14px, 0px), (13px, 4px), (3px, 14px)]; }
-    polygon edge { points = [(0px, 11px), (10px, 1px), (14px, 0px), (1px, 13px)]; tone = 3; }
-    line gleam { from = (8px, 3px); to = (10px, 1px); thickness = 1px; tone = 4; }
-  }
-
-  export resource guard_24 : mask {
-    size = (9px, 9px);
-    polygon bow { points = [(0px, 0px), (2px, 0px), (9px, 7px), (9px, 9px), (7px, 9px), (0px, 2px)]; }
-    line crest { from = (1px, 1px); to = (7px, 7px); thickness = 1px; tone = 4; }
-  }
-
-  export resource grip_24 : mask {
-    size = (9px, 9px);
-    polygon haft { points = [(0px, 7px), (7px, 0px), (9px, 2px), (2px, 9px)]; }
-  }
-
-  export resource sword_24 : part {
-    anchor hand { at = (5px, 18px); }
-    part edge { mask = blade_24; at = (8px, 2px); material = steel; tone = 2; outline = sel_out; }
-    part handle { mask = grip_24; at = (2px, 13px); material = ui.leather; tone = 2; outline = sel_out; }
-    part cap { mask = pommel; at = (2px, 18px); material = ui.gold; tone = 3; outline = sel_out; }
-    part crossguard { mask = guard_24; at = (7px, 8px); material = ui.gold; tone = 3; outline = sel_out; }
-    disc boss { at = (10px, 11px); size = (3px, 3px); material = ui.gold; tone = 3; top = 4; shadow = 2; outline = off; }
-    dot inlay { at = (11px, 12px); material = steel; tone = 1; intent = highlight; outline = off; }
-  }
-
   export resource sabre : part {
     part body { mask = blade_core; at = (0px, 0px); material = steel; tone = 2; outline = sel_out; }
     line edge_light { from = (55px, 28px); to = (66px, 17px); thickness = 1px; material = steel; tone = 5; outline = off; }
@@ -109,5 +48,113 @@ module weapon {
 
   export resource glint : part {
     part body { mask = blade_glint; at = (0px, 0px); material = steel; tone = 2; outline = sel_out; }
+  }
+
+  export resource sword_16 : part {
+    anchor hand { at = (3px, 12px); }
+    patch body {
+      at = cells.sword_16.origin; rows = cells.sword_16.rows;
+      outline = sel_out; material = ui.steel; tone = 1;
+    }
+    patch shade {
+      at = cells.sword_16.origin; rows = cells.sword_16.rows;
+      index = 1; outline = off; material = ui.steel; tone = 2;
+    }
+    patch face {
+      at = cells.sword_16.origin; rows = cells.sword_16.rows;
+      index = 2; outline = off; material = ui.steel; tone = 3;
+    }
+    patch light {
+      at = cells.sword_16.origin; rows = cells.sword_16.rows;
+      index = 3; outline = off; material = ui.steel; tone = 4;
+    }
+    patch shine {
+      at = cells.sword_16.origin; rows = cells.sword_16.rows;
+      index = 4; outline = off; material = ui.steel; tone = 5; intent = highlight;
+    }
+    patch reflection {
+      at = cells.sword_16.origin; rows = cells.sword_16.rows;
+      index = 5; outline = off; material = ui.gold; tone = 2;
+    }
+    patch trim {
+      at = cells.sword_16.origin; rows = cells.sword_16.rows;
+      index = 6; outline = off; material = ui.gold; tone = 3;
+    }
+    patch edge {
+      at = cells.sword_16.origin; rows = cells.sword_16.rows;
+      index = 7; outline = off; material = ui.gold; tone = 4;
+    }
+  }
+
+  export resource sword_24 : part {
+    anchor hand { at = (4px, 19px); }
+    patch body {
+      at = cells.sword_24.origin; rows = cells.sword_24.rows;
+      outline = sel_out; material = ui.steel; tone = 1;
+    }
+    patch shade {
+      at = cells.sword_24.origin; rows = cells.sword_24.rows;
+      index = 1; outline = off; material = ui.steel; tone = 2;
+    }
+    patch face {
+      at = cells.sword_24.origin; rows = cells.sword_24.rows;
+      index = 2; outline = off; material = ui.steel; tone = 3;
+    }
+    patch light {
+      at = cells.sword_24.origin; rows = cells.sword_24.rows;
+      index = 3; outline = off; material = ui.steel; tone = 4;
+    }
+    patch shine {
+      at = cells.sword_24.origin; rows = cells.sword_24.rows;
+      index = 4; outline = off; material = ui.steel; tone = 5; intent = highlight;
+    }
+    patch reflection {
+      at = cells.sword_24.origin; rows = cells.sword_24.rows;
+      index = 5; outline = off; material = ui.gold; tone = 2;
+    }
+    patch trim {
+      at = cells.sword_24.origin; rows = cells.sword_24.rows;
+      index = 6; outline = off; material = ui.gold; tone = 3;
+    }
+    patch edge {
+      at = cells.sword_24.origin; rows = cells.sword_24.rows;
+      index = 7; outline = off; material = ui.gold; tone = 4;
+    }
+  }
+
+  export resource sword : part {
+    anchor hand { at = (6px, 25px); }
+    patch body {
+      at = cells.sword_32.origin; rows = cells.sword_32.rows;
+      outline = sel_out; material = ui.steel; tone = 1;
+    }
+    patch shade {
+      at = cells.sword_32.origin; rows = cells.sword_32.rows;
+      index = 1; outline = off; material = ui.steel; tone = 2;
+    }
+    patch face {
+      at = cells.sword_32.origin; rows = cells.sword_32.rows;
+      index = 2; outline = off; material = ui.steel; tone = 3;
+    }
+    patch light {
+      at = cells.sword_32.origin; rows = cells.sword_32.rows;
+      index = 3; outline = off; material = ui.steel; tone = 4;
+    }
+    patch shine {
+      at = cells.sword_32.origin; rows = cells.sword_32.rows;
+      index = 4; outline = off; material = ui.steel; tone = 5; intent = highlight;
+    }
+    patch reflection {
+      at = cells.sword_32.origin; rows = cells.sword_32.rows;
+      index = 5; outline = off; material = ui.gold; tone = 2;
+    }
+    patch trim {
+      at = cells.sword_32.origin; rows = cells.sword_32.rows;
+      index = 6; outline = off; material = ui.gold; tone = 3;
+    }
+    patch edge {
+      at = cells.sword_32.origin; rows = cells.sword_32.rows;
+      index = 7; outline = off; material = ui.gold; tone = 4;
+    }
   }
 }
