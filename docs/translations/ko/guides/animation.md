@@ -93,6 +93,23 @@ Ashfox는 **`+X` 오른쪽**, **`+Y` 위**, **`-Z` 북쪽(앞)**(`+Z` 뒤)의 �
 
 액션 이름으로 `preview` 블록(`kind = gif; clip = "NAME";` 또는 `clip = "NAME"; time = SECONDS;`)을 선언해 `render --view <name>`으로 재생하세요.
 
+## 표준 동작 세트 재생하기
+
+표준 라이브러리의 모델을 내보낸 뒤 `motions` 목록의 동작 이름을 액터의 `play` 메서드에 전달하세요. 예를 들어 `std/asset/actor/duelist`는 `attack_light`를 `onehand_melee.slash`에 연결합니다. 미리보기에서도 같은 동작 이름을 사용합니다. 소리, 효과, 이벤트 이름은 모션에서 따로 정의합니다.
+
+| `std/asset/` 아래의 표준 모델                                        | 재생할 동작                                                                                           |
+| -------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------- |
+| `actor/trail_scout`                                                  | `walk`, `run`, `crouch_walk`, `jump`, `point_command`, `war_cry`                                      |
+| `actor/vanguard`                                                     | `spawn`, `hit_light`, `death_front`, `death_back`, `getup`, `victory`                                 |
+| `actor/duelist`, `actor/lancer`                                      | 결투사는 `attack_light`와 `shield_bash`를, 창병은 `spear_brace`와 `twohand_slash`를 재생하세요.       |
+| `actor/longbow_archer`, `prop/shortbow`                              | 각 리그에서 `draw`와 `release`를 재생하세요.                                                          |
+| `actor/arbalist`, `actor/arcanist`                                   | 석궁병은 `aim`, `fire`, `reload`를, 마법사는 `staff_cast`, `channel_loop`, `area_burst`를 재생하세요. |
+| `actor/raider`                                                       | `sprint_frenzy`, `barricade_bash`                                                                     |
+| `creature/timber_wolf`, `creature/ember_cap`, `creature/ridge_eagle` | 각각 `pounce`, `hop`, `glide`를 재생하세요.                                                           |
+| `prop/marsh_reeds`, `furniture/spruce_chest`                         | 각각 `sway`, `lid_open`을 재생하세요.                                                                 |
+
+더 작은 세트가 필요하면 리그가 호환되는 모델에 필요한 모션 모듈만 가져온 뒤 `motions`에 사용할 동작을 지정하세요. 두 동작이 같은 모션을 쓰더라도 내보내는 트랙은 하나입니다.
+
 ## 왜가리의 두 클립
 
 [쇼케이스 프로젝트](/downloads/showcase.zip)의 `assets/models/tideline_heron.ashfox`에서 `motions = [idle = idle, fish = fish]`를 찾으세요. 3초짜리 대기 동작과 2초짜리 사냥 동작은 같은 골격을 사용합니다. `neck`과 `head`의 회전이 합쳐져 부리 끝이 어떻게 움직이는지 살펴보세요. `portrait`는 0.5초 시점, `movement`는 한 주기 전체를 보여줍니다.

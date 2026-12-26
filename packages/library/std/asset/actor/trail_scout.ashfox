@@ -1,0 +1,30 @@
+ashfox 1
+model trail_scout {
+  import "std/model/rig/biped" as rig;
+  import "std/model/anatomy/human_body" as human;
+  import "std/model/anatomy/expedition" as kit;
+  import "std/model/motion/humanoid/locomotion" as locomotion;
+  import "std/model/motion/humanoid/gesture" as gesture;
+
+  settings { density = 16; forward = north; profile = creature; }
+  skeleton = rig.BipedSkeleton;
+  motions = [
+    idle = locomotion.biped_idle,
+    walk = locomotion.biped_walk,
+    run = locomotion.biped_run,
+    sprint = locomotion.biped_sprint,
+    crouch_idle = locomotion.biped_crouch_idle,
+    crouch_walk = locomotion.biped_crouch_walk,
+    strafe_left = locomotion.biped_strafe_left,
+    strafe_right = locomotion.biped_strafe_right,
+    backpedal = locomotion.biped_backpedal,
+    jump = locomotion.biped_jump,
+    fall = locomotion.biped_fall,
+    land = locomotion.biped_land,
+    sit = locomotion.biped_sit,
+    dodge_roll = locomotion.biped_dodge_roll,
+    point_command = gesture.biped_point_command,
+    war_cry = gesture.biped_war_cry
+  ];
+  use body : human.HumanBody { skeleton = rig.BipedRig; skin = kit.uniform; face_surf = kit.eyes; }
+}

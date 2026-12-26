@@ -1,0 +1,31 @@
+ashfox 1
+model shortbow {
+  import "std/model/weapon/bow" as bow;
+  import "std/model/motion/archery" as string;
+
+  import "std/core/material/finish" as finish;
+
+  surface paint : bow.ShortBowSurface {
+    material = double;
+    texture atlas {
+      density = 2; atlas = (128px, 128px); background = void; background_alpha = 255;
+      palette { void = #232030; grip = ramp(#5c3030, warm); riser = ramp(#9d5f34, warm); limb = ramp(#c98244, warm); tip = ramp(#e7b250, warm); string = ramp(#e9d6aa, warm); shaft = ramp(#af7b4b, warm); fletch = ramp(#be4d39, warm); head = ramp(#6796ae, warm); }
+      chart grip : finish.shaded_leather { fill = grip; }
+      chart riser : finish.shaded_leather { fill = riser; }
+      chart limb : finish.shaded_leather { fill = limb; }
+      chart tip : finish.shaded_leather { fill = tip; }
+      chart string : finish.shaded_leather { fill = string; }
+      chart shaft : finish.shaded_leather { fill = shaft; }
+      chart fletch : finish.shaded_leather { fill = fletch; }
+      chart head : finish.shaded_leather { fill = head; }
+    }
+  }
+
+  settings { density = 16; forward = north; profile = prop; }
+  skeleton = bow.BowSkeleton;
+  motions = [
+    draw = string.bow_flex_draw,
+    release = string.bow_flex_release
+  ];
+  use body : bow.BowBody { skeleton = bow.BowRig; skin = paint; }
+}

@@ -1,0 +1,62 @@
+ashfox 1
+model duelist {
+  import "std/model/rig/biped" as rig;
+  import "std/model/anatomy/human_body" as human;
+  import "std/model/anatomy/expedition" as kit;
+  import "std/model/motion/humanoid/onehand_melee" as onehand_melee;
+  import "std/model/motion/humanoid/shield" as shield;
+  import "std/model/motion/humanoid/locomotion" as travel;
+  import "std/core/material/finish" as finish;
+
+  surface Gear {
+    material opaque { edge_wear = 0; }
+    texture gear {
+      density = 2; atlas = (128px, 128px); background = iron; background_alpha = 255;
+      palette { steel = ramp(#88aabb, warm); guard = ramp(#eeb755, warm); leather = ramp(#5e342b, warm); iron = ramp(#243548, warm); }
+      chart steel_5x1x5 : finish.shaded_leather { fill = steel; }
+      chart guard_3x1x3 : finish.shaded_leather { fill = guard; }
+      chart leather_1x1x5 : finish.shaded_leather { fill = leather; }
+      chart guard_5x1x1 : finish.shaded_leather { fill = guard; }
+      chart steel_2x1x10 : finish.shaded_leather { fill = steel; }
+      chart steel_1x1x2 : finish.shaded_leather { fill = steel; }
+      chart guard_2x2x2 : finish.shaded_leather { fill = guard; }
+    }
+  }
+  component Equipment {
+    requires rig frame : rig.BipedRig;
+    requires surface skin : Gear;
+    bind bone gear to frame.weapon;
+    bind bone buckler to frame.left_hand;
+    geometry {
+      bone buckler {
+        cube plate { at = (-8u, 9.2u, -2.5u); size = (5u, 1u, 5u); surface = skin.steel_5x1x5; }
+        cube boss { at = (-7u, 8.2u, -1.5u); size = (3u, 1u, 3u); surface = skin.guard_3x1x3; }
+      }
+      bone gear {
+        cube grip { at = (5u, 10u, -3u); size = (1u, 1u, 5u); surface = skin.leather_1x1x5; }
+        cube crossguard { at = (3u, 10u, -4u); size = (5u, 1u, 1u); surface = skin.guard_5x1x1; }
+        cube edge { at = (4.5u, 10u, -14u); size = (2u, 1u, 10u); surface = skin.steel_2x1x10; }
+        cube point { at = (5u, 10u, -16u); size = (1u, 1u, 2u); surface = skin.steel_1x1x2; }
+        cube pommel { at = (4.5u, 9.5u, 2u); size = (2u, 2u, 2u); surface = skin.guard_2x2x2; }
+      }
+    }
+  }
+
+  settings { density = 16; forward = north; profile = creature; }
+  skeleton = rig.BipedSkeleton;
+  motions = [
+    walk = travel.biped_walk,
+    onehand_idle = onehand_melee.onehand_idle,
+    attack_light = onehand_melee.slash,
+    attack_heavy = onehand_melee.heavy_slash,
+    combo_slash_2 = onehand_melee.combo_slash_2,
+    thrust = onehand_melee.thrust,
+    guard = onehand_melee.guard,
+    parry_deflect = onehand_melee.parry_deflect,
+    shield_idle = shield.shield_idle,
+    shield_block_hold = shield.shield_block_hold,
+    shield_bash = shield.shield_bash
+  ];
+  use body : human.HumanBody { skeleton = rig.BipedRig; skin = kit.uniform; face_surf = kit.eyes; }
+  use item : Equipment { frame = rig.BipedRig; skin = Gear; }
+}

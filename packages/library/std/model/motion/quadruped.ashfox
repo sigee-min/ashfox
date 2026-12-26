@@ -153,6 +153,7 @@ mode=base;
 mirror=sync;
 track front_left_upper.rotation{key 0s=(0,0,0)smooth;key 0.24s=(26deg,0,0)smooth;key 0.48s=(52deg,0,-6deg) snap;key 0.9s=(0,0,0)smooth;}
 track front_left_lower.rotation{key 0s=(0,0,0)smooth;key 0.24s=(-58deg,0,0)smooth;key 0.48s=(-14deg,0,0) snap;key 0.9s=(0,0,0)smooth;}
+track front_left_paw.rotation{key 0s=(0,0,0)smooth;key 0.10s=(14deg,0,0)smooth;key 0.24s=(4deg,0,0)smooth;key 0.48s=(0,0,0)smooth;}
 track back_left_thigh.rotation{key 0s=(0,0,0)smooth;key 0.24s=(32deg,0,0)smooth;key 0.48s=(-42deg,0,0) snap;key 0.9s=(0,0,0)smooth;}
 track back_left_hock.rotation{key 0s=(0,0,0)smooth;key 0.24s=(-44deg,0,0)smooth;key 0.48s=(-20deg,0,0) snap;key 0.9s=(0,0,0)smooth;}
 }

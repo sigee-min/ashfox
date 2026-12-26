@@ -1,0 +1,46 @@
+ashfox 1
+model longbow_archer {
+  import "std/model/rig/biped" as rig;
+  import "std/model/anatomy/human_body" as human;
+  import "std/model/anatomy/expedition" as kit;
+  import "std/model/motion/humanoid/bow" as bow;
+  import "std/model/motion/humanoid/locomotion" as travel;
+  import "std/core/material/finish" as finish;
+
+  surface Gear {
+    material opaque { edge_wear = 0; }
+    texture gear {
+      density = 2; atlas = (128px, 128px); background = iron; background_alpha = 255;
+      palette { wood = ramp(#935b38, warm); guard = ramp(#eeb755, warm); leather = ramp(#5e342b, warm); iron = ramp(#243548, warm); }
+      chart leather_1x6x1 : finish.shaded_leather { fill = leather; }
+      chart wood_1x6x1 : finish.shaded_leather { fill = wood; }
+      chart guard_1x1x3 : finish.shaded_leather { fill = guard; }
+    }
+  }
+  component Equipment {
+    requires rig frame : rig.BipedRig;
+    requires surface skin : Gear;
+    bind bone gear to frame.left_hand;
+    geometry {
+      bone gear {
+        cube grip { at = (-7u, 7.5u, -2.4u); size = (1u, 6u, 1u); surface = skin.leather_1x6x1; }
+        cube top { at = (-7u, 13.5u, -2.4u); size = (1u, 6u, 1u); surface = skin.wood_1x6x1; }
+        cube base { at = (-7u, 1.5u, -2.4u); size = (1u, 6u, 1u); surface = skin.wood_1x6x1; }
+        cube tip_t { at = (-7u, 19.5u, -2.4u); size = (1u, 1u, 3u); surface = skin.guard_1x1x3; }
+        cube tip_b { at = (-7u, 0.5u, -2.4u); size = (1u, 1u, 3u); surface = skin.guard_1x1x3; }
+      }
+    }
+  }
+
+  settings { density = 16; forward = north; profile = creature; }
+  skeleton = rig.BipedSkeleton;
+  motions = [
+    walk = travel.biped_walk,
+    bow_idle = bow.biped_bow_idle,
+    draw = bow.biped_bow_draw,
+    aim_hold = bow.biped_bow_aim_hold,
+    release = bow.biped_bow_release
+  ];
+  use body : human.HumanBody { skeleton = rig.BipedRig; skin = kit.uniform; face_surf = kit.eyes; }
+  use item : Equipment { frame = rig.BipedRig; skin = Gear; }
+}

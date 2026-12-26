@@ -1,0 +1,47 @@
+ashfox 1
+model arbalist {
+  import "std/model/rig/biped" as rig;
+  import "std/model/anatomy/human_body" as human;
+  import "std/model/anatomy/expedition" as kit;
+  import "std/model/motion/humanoid/crossbow" as crossbow;
+  import "std/model/motion/humanoid/locomotion" as travel;
+  import "std/core/material/finish" as finish;
+
+  surface Gear {
+    material opaque { edge_wear = 0; }
+    texture gear {
+      density = 2; atlas = (128px, 128px); background = iron; background_alpha = 255;
+      palette { wood = ramp(#935b38, warm); steel = ramp(#88aabb, warm); guard = ramp(#eeb755, warm); iron = ramp(#243548, warm); }
+      chart wood_2x2x14 : finish.shaded_leather { fill = wood; }
+      chart iron_1x1x10 : finish.shaded_leather { fill = iron; }
+      chart steel_14x1x2 : finish.shaded_leather { fill = steel; }
+      chart guard_2x1x2 : finish.shaded_leather { fill = guard; }
+    }
+  }
+  component Equipment {
+    requires rig frame : rig.BipedRig;
+    requires surface skin : Gear;
+    bind bone gear to frame.weapon;
+    geometry {
+      bone gear {
+        cube stock { at = (4.5u, 9.5u, -9.5u); size = (2u, 2u, 14u); surface = skin.wood_2x2x14; }
+        cube rail { at = (5u, 11.5u, -8.5u); size = (1u, 1u, 10u); surface = skin.iron_1x1x10; }
+        cube limbs { at = (-1.5u, 10u, -11.5u); size = (14u, 1u, 2u); surface = skin.steel_14x1x2; }
+        cube tip_l { at = (-1.5u, 10u, -9.5u); size = (2u, 1u, 2u); surface = skin.guard_2x1x2; }
+        cube tip_r { at = (10.5u, 10u, -9.5u); size = (2u, 1u, 2u); surface = skin.guard_2x1x2; }
+      }
+    }
+  }
+
+  settings { density = 16; forward = north; profile = creature; }
+  skeleton = rig.BipedSkeleton;
+  motions = [
+    walk = travel.biped_walk,
+    crossbow_idle = crossbow.biped_crossbow_idle,
+    aim = crossbow.biped_crossbow_aim,
+    fire = crossbow.biped_crossbow_fire,
+    reload = crossbow.biped_crossbow_reload
+  ];
+  use body : human.HumanBody { skeleton = rig.BipedRig; skin = kit.uniform; face_surf = kit.eyes; }
+  use item : Equipment { frame = rig.BipedRig; skin = Gear; }
+}

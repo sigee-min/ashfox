@@ -1,0 +1,25 @@
+ashfox 1
+model timber_wolf {
+  import "std/model/rig/quadruped" as rig;
+  import "std/model/anatomy/quadruped_body" as coat;
+  import "std/model/motion/quadruped" as move;
+  import "std/model/motion/idle" as stand;
+
+  settings { density = 16; forward = north; profile = creature; }
+  skeleton = rig.QuadrupedSkeleton;
+  motions = [
+    idle = stand.quad_idle,
+    walk = move.quad_walk,
+    trot = move.quad_trot,
+    run = move.quad_run,
+    gallop = move.quad_gallop,
+    sniff = move.quad_sniff,
+    sit = move.quad_sit,
+    rest = move.quad_rest,
+    pounce = move.quad_pounce,
+    bite = move.quad_bite,
+    hit_flinch = move.quad_hit_flinch,
+    death = move.quad_death
+  ];
+  use body : coat.CanineBody { skeleton = rig.QuadrupedRig; skin = coat.wolf_coat; }
+}

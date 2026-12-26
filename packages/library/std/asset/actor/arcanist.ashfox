@@ -1,0 +1,46 @@
+ashfox 1
+model arcanist {
+  import "std/model/rig/biped" as rig;
+  import "std/model/anatomy/human_body" as human;
+  import "std/model/anatomy/expedition" as kit;
+  import "std/model/motion/humanoid/staff" as staff;
+  import "std/model/motion/humanoid/locomotion" as travel;
+  import "std/core/material/finish" as finish;
+
+  surface Gear {
+    material opaque { edge_wear = 0; }
+    texture gear {
+      density = 2; atlas = (128px, 128px); background = iron; background_alpha = 255;
+      palette { wood = ramp(#935b38, warm); guard = ramp(#eeb755, warm); gem = ramp(#36cfd1, warm); iron = ramp(#243548, warm); }
+      chart wood_1x1x20 : finish.shaded_leather { fill = wood; }
+      chart guard_2x2x2 : finish.shaded_leather { fill = guard; }
+      chart gem_3x3x3 : finish.shaded_leather { fill = gem; }
+      chart guard_2x2x1 : finish.shaded_leather { fill = guard; }
+    }
+  }
+  component Equipment {
+    requires rig frame : rig.BipedRig;
+    requires surface skin : Gear;
+    bind bone gear to frame.weapon;
+    geometry {
+      bone gear {
+        cube rod { at = (5u, 10u, -12.5u); size = (1u, 1u, 20u); surface = skin.wood_1x1x20; }
+        cube inlay { at = (4.5u, 9.5u, -14.5u); size = (2u, 2u, 2u); surface = skin.guard_2x2x2; }
+        cube crystal { at = (4u, 9u, -17.5u); size = (3u, 3u, 3u); surface = skin.gem_3x3x3; }
+        cube cap { at = (4.5u, 9.5u, 7.5u); size = (2u, 2u, 1u); surface = skin.guard_2x2x1; }
+      }
+    }
+  }
+
+  settings { density = 16; forward = north; profile = creature; }
+  skeleton = rig.BipedSkeleton;
+  motions = [
+    walk = travel.biped_walk,
+    staff_idle = staff.staff_idle,
+    staff_cast = staff.staff_cast,
+    channel_loop = staff.channel_loop,
+    area_burst = staff.area_burst
+  ];
+  use body : human.HumanBody { skeleton = rig.BipedRig; skin = kit.uniform; face_surf = kit.eyes; }
+  use item : Equipment { frame = rig.BipedRig; skin = Gear; }
+}

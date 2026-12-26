@@ -1,0 +1,19 @@
+ashfox 1
+model raider {
+  import "std/model/rig/biped" as rig;
+  import "std/model/anatomy/human_body" as human;
+  import "std/model/anatomy/expedition" as kit;
+  import "std/model/motion/humanoid/horde" as horde;
+  import "std/model/motion/humanoid/infected" as infected;
+  import "std/model/motion/humanoid/locomotion" as travel;
+
+  settings { density = 16; forward = north; profile = creature; }
+  skeleton = rig.GoblinBipedSkeleton;
+  motions = [
+    idle = travel.biped_idle,
+    walk = travel.biped_walk,
+    barricade_bash = horde.barricade_bash,
+    sprint_frenzy = infected.sprint_frenzy
+  ];
+  use body : human.HumanBody { skeleton = rig.BipedRig; skin = kit.uniform; face_surf = kit.eyes; }
+}

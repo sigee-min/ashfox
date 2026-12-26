@@ -1,0 +1,45 @@
+ashfox 1
+model lancer {
+  import "std/model/rig/biped" as rig;
+  import "std/model/anatomy/human_body" as human;
+  import "std/model/anatomy/expedition" as kit;
+  import "std/model/motion/humanoid/twohand_melee" as twohand_melee;
+  import "std/model/motion/humanoid/locomotion" as travel;
+  import "std/core/material/finish" as finish;
+
+  surface Gear {
+    material opaque { edge_wear = 0; }
+    texture gear {
+      density = 2; atlas = (128px, 128px); background = iron; background_alpha = 255;
+      palette { wood = ramp(#935b38, warm); steel = ramp(#88aabb, warm); guard = ramp(#eeb755, warm); iron = ramp(#243548, warm); }
+      chart wood_1x1x20 : finish.shaded_leather { fill = wood; }
+      chart guard_2x2x2 : finish.shaded_leather { fill = guard; }
+      chart steel_3x1x6 : finish.shaded_leather { fill = steel; }
+      chart steel_1x1x2 : finish.shaded_leather { fill = steel; }
+    }
+  }
+  component Equipment {
+    requires rig frame : rig.BipedRig;
+    requires surface skin : Gear;
+    bind bone gear to frame.weapon;
+    geometry {
+      bone gear {
+        cube pole { at = (5u, 10u, -13.5u); size = (1u, 1u, 20u); surface = skin.wood_1x1x20; }
+        cube collar { at = (4.5u, 9.5u, -15.5u); size = (2u, 2u, 2u); surface = skin.guard_2x2x2; }
+        cube blade { at = (4u, 10u, -21.5u); size = (3u, 1u, 6u); surface = skin.steel_3x1x6; }
+        cube point { at = (5u, 10u, -23.5u); size = (1u, 1u, 2u); surface = skin.steel_1x1x2; }
+      }
+    }
+  }
+
+  settings { density = 16; forward = north; profile = creature; }
+  skeleton = rig.BipedSkeleton;
+  motions = [
+    walk = travel.biped_walk,
+    twohand_idle = twohand_melee.twohand_idle,
+    twohand_slash = twohand_melee.twohand_slash,
+    spear_brace = twohand_melee.spear_brace
+  ];
+  use body : human.HumanBody { skeleton = rig.BipedRig; skin = kit.uniform; face_surf = kit.eyes; }
+  use item : Equipment { frame = rig.BipedRig; skin = Gear; }
+}

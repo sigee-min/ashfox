@@ -1,0 +1,25 @@
+ashfox 1
+model marsh_reeds {
+  import "std/model/nature/foliage" as plant;
+  import "std/model/motion/nature" as wind;
+
+  import "std/core/material/finish" as finish;
+
+  surface paint : plant.ReedSurface {
+    material = double;
+    texture atlas {
+      density = 2; atlas = (128px, 128px); background = void; background_alpha = 255;
+      palette { void = #232030; stalk = ramp(#cbdb65, warm); cattail = ramp(#613020, warm); blade = ramp(#29663d, warm); }
+      chart stalk : finish.shaded_leather { fill = stalk; }
+      chart cattail : finish.shaded_leather { fill = cattail; }
+      chart blade { layout = flat; paint_key = item__blade; fill = blade; pattern gradient { to = stalk; axis = y; space = model; soft = 0.35; } }
+    }
+  }
+
+  settings { density = 16; forward = north; profile = prop; }
+  skeleton = wind.FoliageSkeleton;
+  motions = [
+    sway = wind.wind_sway
+  ];
+  use body : plant.Reeds { skeleton = wind.FoliageRig; skin = paint; }
+}

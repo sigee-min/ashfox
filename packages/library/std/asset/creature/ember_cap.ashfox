@@ -1,0 +1,54 @@
+ashfox 1
+model ember_cap {
+  import "std/model/grain" as grain;
+  import "std/model/rig/mushroom" as rig;
+  import "std/model/motion/monster_cute" as moves;
+
+  style dark { fill = dark; grain = grain.soft; roughness = 0.72; surface_role = prop_fabric; pattern ao { strength = 0.4; radius = 2u; } }
+  style cream { fill = cream; grain = grain.soft; roughness = 0.72; surface_role = prop_fabric; pattern ao { strength = 0.4; radius = 2u; } }
+  style red { fill = red; grain = grain.soft; roughness = 0.72; surface_role = prop_fabric; pattern ao { strength = 0.4; radius = 2u; } }
+  style gold { fill = gold; grain = grain.soft; roughness = 0.72; surface_role = prop_fabric; pattern ao { strength = 0.4; radius = 2u; } }
+  surface Paint {
+    material opaque { edge_wear = 0; }
+    texture coat {
+      density = 2; background = dark; background_alpha = 255;
+      palette { dark = ramp(#36242a, warm); cream = ramp(#ffe5ac, warm); red = ramp(#bc392c, warm); gold = ramp(#ef9043, warm); }
+      chart cream_6x6x6 : cream {}
+      chart dark_1x2x1 : dark {}
+      chart gold_12x1x12 : gold {}
+      chart red_12x2x12 : red {}
+      chart red_8x2x8 : red {}
+      chart cream_3x1x3 : cream {}
+      chart cream_2x1x2 : cream {}
+    }
+  }
+  component Body {
+    requires rig frame : rig.MushroomRig;
+    requires surface skin : Paint;
+    bind bone stem to frame.stem;
+    bind bone cap to frame.cap;
+    geometry {
+      bone stem {
+        cube body { at = (-3u, 0u, -3u); size = (6u, 6u, 6u); surface = skin.cream_6x6x6; }
+        cube eye_l { at = (-2u, 2u, -3.5u); size = (1u, 2u, 1u); surface = skin.dark_1x2x1; }
+        cube eye_r { at = (1u, 2u, -3.5u); size = (1u, 2u, 1u); surface = skin.dark_1x2x1; }
+      }
+      bone cap {
+        cube brim { at = (-6u, 6u, -6u); size = (12u, 1u, 12u); surface = skin.gold_12x1x12; }
+        cube hood { at = (-6u, 7u, -6u); size = (12u, 2u, 12u); surface = skin.red_12x2x12; }
+        cube crown { at = (-4u, 9u, -4u); size = (8u, 2u, 8u); surface = skin.red_8x2x8; }
+        cube spot { at = (-3u, 11u, -2u); size = (3u, 1u, 3u); surface = skin.cream_3x1x3; }
+        cube speck { at = (1u, 9u, -6u); size = (2u, 1u, 2u); surface = skin.cream_2x1x2; }
+      }
+    }
+  }
+
+  settings { density = 16; forward = north; profile = prop; }
+  skeleton = rig.MushroomSkeleton;
+  motions = [
+    hop = moves.hop_bounce,
+    hit = moves.squish_hit,
+    death = moves.poof_die
+  ];
+  use body : Body { frame = rig.MushroomRig; skin = Paint; }
+}
