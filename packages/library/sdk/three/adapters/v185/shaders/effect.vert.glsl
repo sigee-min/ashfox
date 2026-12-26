@@ -3,7 +3,9 @@ uniform bool uBurst;
 uniform vec3 uControls;
 varying vec3 vView;
 varying vec3 vNormal;
-uniform float uTime;
+uniform int uCount;
+attribute mat4 aEffect;
+varying vec2 vRadiance;
 uniform highp sampler2D uKeys;
 varying vec2 vUv;
 varying vec4 vTint;
@@ -110,8 +112,13 @@ void main(){
   vec3 extent;
   vec4 q;
   float roll;
-  vTint = ashfoxEffect(uTime, gl_InstanceID, center, extent, velocity, vAge, roll, q);
-  vec4 mvPosition = modelViewMatrix * vec4(uBurst ? center : position, 1.0);
+  mat4 pose = aEffect;
+  vRadiance = vec2(pose[1].w, pose[2].w);
+  pose[0].w = pose[1].w = pose[2].w = 0.0;
+  mat4 model = modelMatrix * pose;
+  mat4 mv = modelViewMatrix * pose;
+  vTint = ashfoxEffect(aEffect[0].w, gl_InstanceID % uCount, center, extent, velocity, vAge, roll, q);
+  vec4 mvPosition = mv * vec4(uBurst ? center : position, 1.0);
   vUv = uv;
   vec3 n = normal;
   if (uBurst && uControls.z < 0.0) {
@@ -119,18 +126,18 @@ void main(){
     p += 2.0 * cross(q.xyz, cross(q.xyz,p) + q.w*p);
     n = normal / max(extent, vec3(1e-7));
     n += 2.0 * cross(q.xyz, cross(q.xyz,n) + q.w*n);
-    mvPosition = modelViewMatrix * vec4(center+p,1.0);
-    vTint.rgb *= 0.52 + 0.62 * max(0.0,dot(normalize(mat3(modelMatrix)*n),normalize(vec3(-0.4,0.9,0.35))));
+    mvPosition = mv * vec4(center+p,1.0);
+    vTint.rgb *= 0.52 + 0.62 * max(0.0,dot(normalize(mat3(model)*n),normalize(vec3(-0.4,0.9,0.35))));
   } else if (uBurst) {
-    mvPosition.xy += ashfoxStreak((mat3(modelViewMatrix)*velocity).xy, position.xy*extent.xy, roll) * length(modelMatrix[1].xyz);
+    mvPosition.xy += ashfoxStreak((mat3(mv)*velocity).xy, position.xy*extent.xy, roll) * length(model[1].xyz);
     vUv = position.xy*0.5+0.5;
   }
   if (!uBurst && uControls.y > 0.5) {
-    mvPosition = modelViewMatrix[3];
-    mvPosition.xy += position.xy * vec2(length(modelMatrix[0].xyz),length(modelMatrix[1].xyz));
+    mvPosition = mv[3];
+    mvPosition.xy += position.xy * vec2(length(model[0].xyz),length(model[1].xyz));
   }
   vView = -mvPosition.xyz;
-  vNormal = normalMatrix * n;
+  vNormal = transpose(inverse(mat3(mv))) * n;
   gl_Position=projectionMatrix*mvPosition;
   #include <fog_vertex>
 }

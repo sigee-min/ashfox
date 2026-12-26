@@ -11,7 +11,7 @@ uniform float uReversedDepth;
 varying vec3 vView;
 varying vec3 vNormal;
 uniform sampler2D uMap;
-uniform vec2 uRadiance;
+varying vec2 vRadiance;
 varying vec2 vUv;
 varying vec4 vTint;
 varying float vAge;
@@ -113,9 +113,9 @@ void main(){
     texel.a*=ashfoxContact(reversed?raw:1.0-raw,reversed?raw:raw*2.0-1.0,zw,vView.z,nearDepth);
   }
   vec4 color=texel*vTint*vec4(uTint,1.0);
-  float h=uRadiance.y;
+  float h=vRadiance.y;
   vec3 rgb=h<1.0 ? mix(color.rgb,color.brg,h) : h<2.0 ? mix(color.brg,color.gbr,h-1.0) : mix(color.gbr,color.rgb,h-2.0);
-  gl_FragColor=vec4(rgb*uRadiance.x,color.a);
+  gl_FragColor=vec4(rgb*vRadiance.x,color.a);
   #include <tonemapping_fragment>
   #include <colorspace_fragment>
   #include <fog_fragment>
