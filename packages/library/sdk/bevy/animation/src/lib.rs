@@ -2360,10 +2360,157 @@ impl PendingCues {
     }
 }
 
+/// The gameplay schedule owns this clock, including on suspended instances.
+#[derive(Component, Default)]
+pub struct FixedActor {
+    sampled: Option<AnimationNodeIndex>,
+    originals: Vec<(Entity, Transform)>,
+}
+
+// Bevy only writes channels present in a clip. Release the previous clip's targets
+// before sampling a sparse successor, even if the next action starts immediately.
+fn release_fixed_pose(
+    mut actors: Query<(
+        Entity,
+        &AshfoxAnimationActor,
+        &AnimationGraphHandle,
+        &mut FixedActor,
+    )>,
+    mut targets: Query<(
+        Entity,
+        &bevy::animation::AnimatedBy,
+        &AnimationTargetId,
+        &mut Transform,
+    )>,
+    graphs: Res<Assets<AnimationGraph>>,
+    clips: Res<Assets<AnimationClip>>,
+    mut entering: bevy::ecs::system::Local<HashMap<Entity, AssetId<AnimationClip>>>,
+) {
+    use bevy::animation::graph::AnimationNodeType;
+    use bevy::ecs::change_detection::DetectChangesMut;
+    for (id, actor, graph, mut fixed) in &mut actors {
+        let node = actor.full.active_node;
+        if fixed.sampled == node {
+            continue;
+        }
+        for (target, original) in fixed.originals.drain(..) {
+            if let Ok((_, owner, _, mut local)) = targets.get_mut(target)
+                && owner.0 == id
+            {
+                local.set_if_neq(original);
+            }
+        }
+        fixed.sampled = node;
+        if let Some(index) = node
+            && let Some(node) = graphs.get(graph).and_then(|g| g.get(index))
+            && let AnimationNodeType::Clip(clip) = &node.node_type
+        {
+            entering.insert(id, clip.id());
+        }
+    }
+    if entering.is_empty() {
+        return;
+    }
+    for (id, owner, target, local) in &targets {
+        if let Some(clip) = entering.get(&owner.0).and_then(|handle| clips.get(*handle))
+            && clip.curves().contains_key(target)
+            && let Ok((_, _, _, mut fixed)) = actors.get_mut(owner.0)
+        {
+            fixed.originals.push((id, *local));
+        }
+    }
+    entering.clear();
+}
+
+/// Sample the paused graph, live controls and hierarchy after fixed movement.
+#[derive(bevy::ecs::schedule::SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
+pub struct FixedPose;
+
+/// Publish queued player crossings after fixed collision.
+#[derive(bevy::ecs::schedule::SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
+pub struct FixedCues;
+
+impl AshfoxAnimationActor {
+    /// Advance into the shared native dispatch queue without a second cursor.
+    pub fn advance_fixed(
+        &mut self,
+        id: Entity,
+        dt: f32,
+        player: &mut AnimationPlayer,
+        queue: &mut PendingCues,
+    ) -> bool {
+        self.advance(id, dt, player, &mut queue.0);
+        self.full.active_node.is_some()
+            && !self.full.cursor.looping
+            && self.full.cursor.time >= f64::from(self.full.cursor.duration)
+    }
+
+    /// Close observed effects while retaining the authored cursor for re-entry.
+    pub fn suspend(&mut self, id: Entity) -> impl Iterator<Item = AshfoxAnimationCue> + '_ {
+        let full = &self.full.cursor;
+        self.observed.drain(..).map(move |cue| {
+            let mut cue = interrupted(cue, id);
+            if cue.layer == ActorLayer::Full && full.duration > 0. {
+                cue.time = full.time as f32;
+                cue.phase = full.time / f64::from(full.duration);
+            }
+            cue
+        })
+    }
+}
+
+// Full-scene propagation belongs to PostUpdate. Resolve only gameplay frames
+// during catch-up, including equipment attached below another animated root.
+fn fixed_frames(
+    roots: Query<(Entity, Option<&AshfoxSocketMap>), bevy::ecs::query::With<FixedActor>>,
+    helper: bevy::transform::helper::TransformHelper,
+    mut globals: Query<&mut GlobalTransform>,
+) {
+    use bevy::ecs::change_detection::DetectChangesMut;
+    let mut sample = |id| {
+        if let Ok(frame) = helper.compute_global_transform(id)
+            && let Ok(mut current) = globals.get_mut(id)
+        {
+            current.set_if_neq(frame);
+        }
+    };
+    for (id, map) in &roots {
+        sample(id);
+        if let Some(map) = map {
+            for &node in map.joints.values().chain(map.sockets.values()) {
+                sample(node);
+            }
+        }
+    }
+}
+
+/// Register the fixed pose and dispatch sets on a gameplay app with TransformPlugin.
+pub fn install_fixed(app: &mut App) {
+    use bevy::app::FixedUpdate;
+    app.add_systems(
+        FixedUpdate,
+        (
+            pose::restore,
+            release_fixed_pose,
+            bevy::animation::animate_targets,
+            pose::overlays,
+            pose::grips,
+            fixed_frames,
+        )
+            .chain()
+            .in_set(FixedPose)
+            .run_if(|actors: Query<(), bevy::ecs::query::With<FixedActor>>| !actors.is_empty()),
+    )
+    .add_systems(FixedUpdate, dispatch_cues.in_set(FixedCues));
+}
+
 fn sync_actor_animations(
     time: Res<Time>,
     mut pending: ResMut<PendingCues>,
-    mut actors: Query<(Entity, &mut AshfoxAnimationActor, &mut AnimationPlayer)>,
+    mut actors: Query<
+        (Entity, &mut AshfoxAnimationActor, &mut AnimationPlayer),
+        bevy::ecs::query::Without<FixedActor>,
+    >,
 ) {
     for (entity, mut actor, mut player) in &mut actors {
         actor.advance(entity, time.delta_secs(), &mut player, &mut pending.0);

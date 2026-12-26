@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import * as THREE from 'three';
 import { createActorInstance } from '../../../../packages/library/sdk/three/core/actor';
 import type { AshfoxCueEvent } from '../../../../packages/library/sdk/three/core/types';
+import { EntitySimulation } from '../../../library/sdk/three/core/gameplay/entities';
 
 // Shared rows (mirrored in packages/library/sdk/bevy/animation/tests/animation.rs).
 const ROWS = [
@@ -52,7 +53,9 @@ const clips = ROWS.map((row) => {
         };
       })
     : [];
-  const tr = jS!.split(',').map((k) => q(k, d));
+  const tr: THREE.KeyframeTrack[] = jS!.split(',').map((k) => q(k, d));
+  if (name === 'timeline')
+    tr.push(new THREE.VectorKeyframeTrack('pivot.position', [0, 1], [1, 1, 0, 2, 1, 0]));
   const clip = new THREE.AnimationClip('track_' + name, name === 'timeline' ? 1.0000001 : d, tr);
   clip.userData = {
     ashfoxActions: [name],
@@ -68,19 +71,59 @@ const nop = async () => null;
 const templates = { release() {}, instantiate: nop };
 const services = { templates, spawnVfx: nop, playSound: nop, retireOwner() {} };
 const ctx = { services, getManifest: nop, baseUrl: undefined, spawnChild: nop, onDispose() {} };
-const tpl = { root, template: { scene: root, animations: clips } };
-const spawn = () =>
-  createActorInstance(
-    'b',
-    tpl as never,
-    { id: 'b', kind: 'model', files: [] },
-    undefined,
-    ctx as never,
-  );
+const template = { scene: root, animations: clips };
+const model = { id: 'b', kind: 'model', files: [] } as const;
+const spawn = (node = root) =>
+  createActorInstance('b', { root: node, template } as never, model, undefined, ctx as never);
 const duplicate = hand.clone();
 pivot.add(duplicate);
 assert.throws(spawn, /ambiguous anchor "grasp"/);
 duplicate.removeFromParent();
+const { frames, period, events, toolX } = timeline.entities;
+for (const sequence of [...frames, ...[30, 60, 120, 144].map((hz) => Array(hz).fill(1 / hz))]) {
+  const sim = new EntitySimulation(period),
+    seen: string[] = [],
+    samples: (number | null)[] = [];
+  let a = sim.spawn('A'),
+    late = a;
+  const b = sim.spawn('B'),
+    tool = sim.spawn('tool');
+  const runner = spawn(root.clone()),
+    action = { clip: 'timeline', priority: 1 };
+  runner.root.position.x = 2;
+  for (const instance of [a, b, tool])
+    sim.ready(instance, { actor: instance === b ? runner : spawn(root.clone()) });
+  sim.onCue(({ tick, instance, eventId, edge, reason }) => {
+    seen.push([tick, instance.id, eventId, edge, reason].filter(Boolean).join(':'));
+    if (tick === 2 && instance === a) sim.command({ kind: 'resident', instance, value: false });
+  });
+  sim.onOutcome(({ resident, instance }) => {
+    if (!resident && instance === a) sim.command({ kind: 'resident', instance, value: true });
+  });
+  const sample = () => samples.push(sim.resident(tool) ? sim.state(tool)!.current.pos[0] : null);
+  for (const dt of sequence)
+    sim.advance(dt, (t) => {
+      if (t > 1) sample();
+      if (t === 5) late = sim.spawn('A');
+      if (t === 6) {
+        a = sim.spawn('A');
+        sim.command({ kind: 'ready', instance: late });
+      }
+      if (t === 7) sim.ready(a, { actor: spawn(root.clone()) });
+      if ([1, 2, 7].includes(t)) sim.command({ kind: 'play', instance: t === 2 ? b : a, action });
+      if (t === 1) sim.command({ kind: 'equip', instance: tool, parent: a, socket: 'grasp' });
+      if (t === 1) sim.command({ kind: 'equip', instance: a, parent: tool, socket: 'grasp' });
+      if (t === 4) sim.command({ kind: 'cancel', instance: b });
+    });
+  sample();
+  assert.deepEqual(seen, events);
+  assert.deepEqual(samples, toolX);
+  sim.command({ kind: 'play', instance: b, action: { ...action, loop: false } });
+  sim.advance(9 * period);
+  const x = runner.getAnchor('grasp')!.getWorldPosition(new THREE.Vector3()).x;
+  assert.deepEqual([sim.state(b)?.action ?? null, x], timeline.entities.released);
+  sim.dispose();
+}
 const actor = spawn();
 const trace: string[] = [];
 actor.onCue('*', (e: AshfoxCueEvent) => {

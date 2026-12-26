@@ -57,6 +57,15 @@ export class SpatialWorld {
   private readonly keys = new Map<string, Leaf>();
   private readonly dynamic = new Map<string, { tree?: SpatialTree; cost: number }>();
   private motionCost = 0;
+  private changes = 0;
+  /** Invalidate cached support after changing sampled poses or contact velocity. */
+  invalidateMotion() {
+    this.writable();
+    this.changes++;
+  }
+  get epoch() {
+    return this.changes;
+  }
   private movers?: SpatialTree;
   private readonly sweep = new SpatialSweep();
   private readonly hull = new SpatialHull();
@@ -116,6 +125,12 @@ export class SpatialWorld {
     this.remaining = this.budget.frame - this.motionCost;
     this.stats.work = this.motionCost;
     this.stats.calls = this.stats.candidates = this.stats.incomplete = 0;
+    this.refit();
+  }
+
+  /** Publish the resolved step without replenishing its query budget. */
+  refit() {
+    this.writable();
     if (this.movers) refit(this.movers);
   }
 
@@ -143,6 +158,7 @@ export class SpatialWorld {
   }
 
   private rebuild() {
+    this.changes++;
     const roots: SpatialTree[] = [];
     for (const { tree } of this.dynamic.values()) if (tree) roots.push(tree);
     this.movers = combineTrees(roots);
@@ -163,6 +179,7 @@ export class SpatialWorld {
     const leaf = { x, z, tree };
     let row = this.rows.get(z);
     if (!row) this.rows.set(z, (row = new Map()));
+    this.changes++;
     row.set(x, leaf);
     this.keys.set(regionalChunkKey(this.revision.world, { level: 0, x, z }), leaf);
   }
@@ -170,7 +187,7 @@ export class SpatialWorld {
   evict(x: number, z: number) {
     this.writable();
     const row = this.rows.get(z);
-    row?.delete(x);
+    if (row?.delete(x)) this.changes++;
     if (!row?.size) this.rows.delete(z);
     this.keys.delete(regionalChunkKey(this.revision.world, { level: 0, x, z }));
   }
@@ -189,6 +206,7 @@ export class SpatialWorld {
       const leaf = this.keys.get(key);
       if (leaf) this.evict(leaf.x, leaf.z);
     }
+    this.changes++;
     this.answer = { revision: next, status: 'unknown', hits: this.views[0]! };
   }
 

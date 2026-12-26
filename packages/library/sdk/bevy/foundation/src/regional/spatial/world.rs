@@ -458,6 +458,7 @@ impl SpatialTicket {
 /// A system borrowing `ResMut<SpatialWorld>` pins the batch across all its queries.
 #[derive(Resource)]
 pub struct SpatialWorld {
+    epoch: u64,
     revision: RegionalRevision,
     scale: f64,
     side: f64,
@@ -490,6 +491,7 @@ impl SpatialWorld {
             return fail("invalid spatial dimensions or budget");
         }
         Ok(Self {
+            epoch: 0,
             revision,
             scale: block_meters / 16.,
             origin: V::ZERO,
@@ -511,6 +513,11 @@ impl SpatialWorld {
             seconds: 0.,
         })
     }
+    /// Query cache key for membership, revision, poses and contact velocities.
+    pub fn epoch(&self) -> u64 {
+        self.epoch
+    }
+
     /// Current product identity.
     pub fn revision(&self) -> &RegionalRevision {
         &self.revision
@@ -546,6 +553,7 @@ impl SpatialWorld {
         if !self.cancel(&ticket) || ticket.tile.level != 0 {
             return false;
         }
+        self.epoch += 1;
         self.leaves.insert(ticket.tile, tree);
         true
     }
@@ -556,7 +564,9 @@ impl SpatialWorld {
     /// Release a logical leaf and all pending reads. Render eviction does not call this.
     pub fn evict(&mut self, tile: TileKey) {
         self.pending.remove(&tile);
-        self.leaves.remove(&tile);
+        if self.leaves.remove(&tile).is_some() {
+            self.epoch += 1;
+        }
     }
     /// Immediately after a successful swap, invalidate its exact dependency set together.
     /// Each dirty leaf stays unknown until its replacement is published.
@@ -572,6 +582,7 @@ impl SpatialWorld {
             }
         }
         self.pending.clear();
+        self.epoch += 1;
         self.revision = next;
         true
     }
@@ -590,16 +601,24 @@ impl SpatialWorld {
             tree.insert(e, self.scale, seconds, |key| velocity(&e.id, key));
         }
         tree.build(0..tree.features.len());
+        self.epoch += 1;
         self.moving = tree;
         self.seconds = seconds;
     }
     /// Update existing parts in place each simulation step. Supply the world transform and
     /// linear velocity for each (placement, bone or hinge). Call `pose` on membership changes.
     pub fn refit(&mut self, seconds: f64, sample: impl Fn(&str, Option<&str>) -> (Frame, V)) {
+        let mut changed = self.seconds != seconds;
         self.seconds = seconds;
         for feature in &mut self.moving.features {
             let (frame, velocity) = sample(&feature.hit.entity, feature.hit.frame.as_deref());
+            changed |= feature.frame.pos != frame.pos
+                || feature.frame.basis != frame.basis
+                || feature.hit.velocity != velocity;
             feature.place(frame, velocity, seconds);
+        }
+        if changed {
+            self.epoch += 1;
         }
         // Reuse the existing preorder layout. Children immediately follow their parent.
         let nodes = &mut self.moving.nodes;
