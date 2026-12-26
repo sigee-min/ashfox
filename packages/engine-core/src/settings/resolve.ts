@@ -189,10 +189,6 @@ export const resolveSettings = (
   return settings;
 };
 
-/** Resolves a scalar where an explicit per-asset value wins over injected settings. */
-export const resolveSettingsValue = <T>(explicitAssetValue: T | undefined, settingValue: T): T =>
-  explicitAssetValue !== undefined ? explicitAssetValue : settingValue;
-
 const readPathValue = (root: unknown, path: string): unknown => {
   let cur = root;
   for (const seg of path.split('.')) {

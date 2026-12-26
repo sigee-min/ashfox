@@ -84,7 +84,6 @@ export interface SpriteModuleLookup {
 interface CachedSprite {
   readonly result: Extract<SpriteBuild, { ok: true }>;
   readonly paths: readonly string[];
-  readonly canvas: unknown;
 }
 
 export interface SpriteWorkspaceCache {

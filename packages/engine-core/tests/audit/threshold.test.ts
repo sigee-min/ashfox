@@ -4,18 +4,16 @@ import path from 'node:path';
 import { DEFAULT_AUDIT_THRESHOLD } from '@ashfox/internal-contracts';
 import {
   DEFAULT_ASHFOX_SETTINGS,
-  SourceFailureError,
-  SpriteInputError,
-  compileExportedModuleTile,
+  compileDirectoryWorkspace,
   compileSpriteDocument,
   decodePngBytesRgba,
   evaluateAssetQuality,
   evaluateSpriteQuality,
   parseSpriteSource,
 } from '../../src';
-import { compileWorkspaceSprite } from '../../src/compiler/directory/sprite';
-import { createSpriteWorkspaceCache } from '../../src/compiler/directory/workspace';
 import { terrainAtlasSpec } from '../../src/export/targets/gltf/world/worldAtlasSpec';
+import { makeDirectoryConfig } from '../project/harness';
+import { loadStdLibsCached } from '../support/stdlibs';
 import { testAtlas, testLayer } from '../support/atlas';
 import { testSurfaceCatalog } from '../support/look';
 import { compileDirModel, minimalRootRig } from './harness';
@@ -141,175 +139,43 @@ for (let y = y0; y < y0 + spec256.tilePx; y += 1) {
 }
 assert.equal(colors.size, 1);
 
-// Exported tile boundary: reject malformed canvas and reserved field assignments with exact spans.
-const parseTile = (body: string, file = 'tile.ashfox') =>
-  parseSpriteSource(`ashfox 1\nmodule demo { export resource flower : tile { ${body} } }`, file);
-for (const [body, expected, actual, column, endColumn] of [
-  ['canvas = "bad";', 'two positive integer pixel dimensions', 'string', 56, 61],
-  ['canvas = 7;', 'two positive integer pixel dimensions', 'number', 56, 57],
-  ['canvas = [1, 2, 3];', 'two positive integer pixel dimensions', '3 elements', 56, 65],
-  ['canvas = [32];', 'two positive integer pixel dimensions', '1 element', 56, 60],
-  ['canvas = [];', 'two positive integer pixel dimensions', '0 elements', 56, 58],
-  ['canvas = (32px, 64px, 16px);', 'two positive integer pixel dimensions', '3 elements', 56, 74],
-  ['canvas = (0px, 64px);', 'positive integer pixel dimension', '0', 57, 60],
-  ['canvas = (-32px, 64px);', 'positive integer pixel dimension', '-32', 57, 62],
-  ['canvas = (32.5px, 64px);', 'positive integer pixel dimension', '32.5', 57, 63],
-  ['canvas = (32%, 64px);', 'pixel literal', '32%', 57, 60],
-  ['canvas = (32m, 64px);', 'px or number', 'm', 57, 60],
-  ['canvas = ("32", 64);', 'number', 'string', 57, 61],
-  ['canvas = (32px, 64px); canvas = (64px, 64px);', 'unique property canvas', 'canvas', 70, 92],
-  ['roughness = 0.5; roughness = 0.8;', 'unique property roughness', 'roughness', 64, 80],
-  ['layers = 1;', 'declaration-owned layers', 'layers', 47, 58],
-  ['id = "x";', 'declaration-owned id', 'id', 47, 56],
-  ['profile = item;', 'declaration-owned profile', 'profile', 47, 62],
-  ['layers { }', 'declaration-owned layers', 'layers', 47, 57],
-  ['id { }', 'declaration-owned id', 'id', 47, 53],
-  ['profile { }', 'declaration-owned profile', 'profile', 47, 58],
-  ['canvas { }', 'canvas = (width, height);', 'canvas', 47, 57],
-  ['roughness = 2;', 'number 0..1', '2', 22, 63],
-] as const) {
-  assert.throws(
-    () => parseTile(body),
-    (error: unknown) => {
-      assert.ok(error instanceof SpriteInputError);
-      const diag = error.diagnostics[0];
-      assert.ok(diag);
-      assert.equal(diag.code, 'sprite.syntax');
-      assert.equal(diag.file, 'tile.ashfox');
-      assert.equal(diag.expected?.type, expected);
-      assert.equal(diag.actual, actual);
-      assert.equal(diag.location?.line, 2);
-      assert.equal(diag.location?.column, column);
-      assert.equal(diag.location?.span?.end.column, endColumn);
-      return true;
-    },
-    body,
-  );
-}
-assert.deepEqual(parseTile('canvas = (32px, 64px);').tiles?.flower?.canvas, [32, 64]);
-assert.deepEqual(parseTile('').tiles?.flower?.canvas, [64, 64]);
-const ordered = parseTile(
-  'canvas = (128px, 128px);' +
-    'circle first { at = (16px, 16px); radius = 4px; material = paint; shade { form = flat; } } ' +
-    'circle second { at = (32px, 32px); radius = 4px; material = paint; shade { form = flat; } }',
-).tiles?.flower;
-assert.deepEqual(
-  ordered?.layers.map((layer) => layer.id),
-  ['first', 'second'],
-);
-assert.equal(ordered?.id, 'flower');
-assert.equal(ordered?.profile, 'tile');
-assert.deepEqual(ordered?.canvas, [128, 128]);
-
-// Duplicate exported tile IDs fail at the second declaration across parser, compiler, and cache.
-const tileBlock = (id: string, roughness: number) =>
-  `  export resource ${id} : tile {\n` +
-  `    roughness = ${roughness};\n` +
-  `    fill base {\n` +
-  `      material = slate;\n` +
-  `      pattern voronoi { cells = 5; jitter = 0.6; edge_width = 1px; seed = 7; edge_material = grout; }\n` +
-  `    }\n` +
-  `  }`;
-const tileModule = (blocks: readonly string[]) =>
-  `ashfox 1\n` +
-  `module demo {\n` +
-  `  export resource slate : material { ramp { mode = auto; base = #6a7078; preset = stone; } }\n` +
-  `  export resource grout : material { ramp { mode = auto; base = #e2c795; preset = warm; } }\n` +
-  `${blocks.join('\n')}\n` +
-  `}`;
-const assertDupTileDiag = (
-  diag: {
-    readonly code: string;
-    readonly file: string;
-    readonly message: string;
-    readonly expected?: { readonly type?: string };
-    readonly actual?: string;
-    readonly location?: {
-      readonly file: string;
-      readonly line: number;
-      readonly column: number;
-      readonly span?: { readonly end: { readonly line: number; readonly column: number } };
-    };
-  },
-  file: string,
-) => {
-  assert.equal(diag.code, 'sprite.syntax');
-  assert.equal(diag.file, file);
-  assert.equal(diag.expected?.type, 'unique tile declaration');
-  assert.equal(diag.actual, 'flower');
-  assert.match(diag.message, /flower/);
-  assert.equal(diag.location?.file, file);
-  assert.equal(diag.location?.line, 12);
-  assert.equal(diag.location?.column, 10);
-  assert.equal(diag.location?.span?.end.line, 18);
-  assert.equal(diag.location?.span?.end.column, 4);
-};
-for (const [first, second] of [
-  [0.2, 0.8],
-  [0.8, 0.2],
-] as const) {
-  const source = tileModule([tileBlock('flower', first), tileBlock('flower', second)]);
-  const files = new Map([['dup.ashfox', { path: 'dup.ashfox', source }]]);
-  assert.throws(
-    () => parseSpriteSource(source, 'dup.ashfox'),
-    (error: unknown) => {
-      assert.ok(error instanceof SpriteInputError);
-      assertDupTileDiag(error.diagnostics[0]!, 'dup.ashfox');
-      return true;
-    },
-  );
-  assert.throws(
-    () => compileExportedModuleTile(files, 'dup.ashfox', 'flower'),
-    (error: unknown) => {
-      assert.ok(error instanceof SourceFailureError);
-      assertDupTileDiag(error.diagnostics[0]!, 'dup.ashfox');
-      return true;
-    },
-  );
-}
-const distinctFiles = new Map([
-  [
-    'distinct.ashfox',
+// Two structures use the same local names. Editing one pack changes only its metal channel.
+const names = ['iron', 'pine'];
+const config = makeDirectoryConfig({
+  name: 'materials',
+  root: 'assets/structures',
+  entries: names.map((name) => ({ name, path: name + '.ashfox' })),
+  modules: names.map((name) => ({ subpath: './' + name + '_ink', path: name + '_ink.ashfox' })),
+});
+for (const metal of [1, 0.5]) {
+  const files = names.flatMap((name) => [
     {
-      path: 'distinct.ashfox',
-      source: tileModule([tileBlock('flower', 0.2), tileBlock('other', 0.8)]),
+      path: `assets/structures/${name}.ashfox`,
+      source: `ashfox 1 structure ${name} {
+      import "./${name}_ink.ashfox" as k; size = (1b, 1b, 1b);
+      palette { paint = k.sample; } set { at = (0b, 0b, 0b); block = paint; } }`,
     },
-  ],
-]);
-assert.equal(compileExportedModuleTile(distinctFiles, 'distinct.ashfox', 'flower').roughness, 0.2);
-assert.equal(compileExportedModuleTile(distinctFiles, 'distinct.ashfox', 'other').roughness, 0.8);
-const separateFiles = new Map([
-  ['a.ashfox', { path: 'a.ashfox', source: tileModule([tileBlock('flower', 0.2)]) }],
-  ['b.ashfox', { path: 'b.ashfox', source: tileModule([tileBlock('flower', 0.8)]) }],
-]);
-assert.equal(compileExportedModuleTile(separateFiles, 'a.ashfox', 'flower').roughness, 0.2);
-assert.equal(compileExportedModuleTile(separateFiles, 'b.ashfox', 'flower').roughness, 0.8);
-const spriteCache = createSpriteWorkspaceCache();
-const validFiles = new Map([
-  ['dup.ashfox', { path: 'dup.ashfox', source: tileModule([tileBlock('flower', 0.2)]) }],
-]);
-const firstCompile = compileWorkspaceSprite(validFiles, 'dup.ashfox', spriteCache, 'flower');
-assert.equal(firstCompile.result.ok, true);
-const prevUnit = spriteCache.spriteUnits.get('dup.ashfox');
-const prevProducts = spriteCache.spriteProducts.size;
-const dupFiles = new Map([
-  [
-    'dup.ashfox',
     {
-      path: 'dup.ashfox',
-      source: tileModule([tileBlock('flower', 0.2), tileBlock('flower', 0.8)]),
+      path: `assets/structures/${name}_ink.ashfox`,
+      source: `ashfox 1 module ${name}_ink {
+      export design ink : surface_texture { size = 16px; seed = 7; ramp = [#602942, #d9855a];
+        layers = [{ kernel = fbm; scale = 4; }]; roughness = { base = 0.9; }; metallic = 1; }
+      export design face : surface { texture = ink; tiles = [sample]; flags = { architecture = true; };
+        roughness = ${name === 'iron' ? 0.8 : 0.2}; metallic = ${name === 'iron' ? metal : 0}; }
+      export design sample : block { form = full; surface = face; minecraft = "stone"; } }`,
     },
-  ],
-]);
-const secondCompile = compileWorkspaceSprite(dupFiles, 'dup.ashfox', spriteCache, 'flower');
-assert.equal(secondCompile.result.ok, false);
-assert.equal(secondCompile.result.diagnostics[0]?.code, 'sprite.syntax');
-assert.equal(secondCompile.result.diagnostics[0]?.file, 'dup.ashfox');
-assert.equal(secondCompile.result.diagnostics[0]?.actual, 'flower');
-assert.equal(secondCompile.result.diagnostics[0]?.span?.start.line, 12);
-assert.equal(secondCompile.result.diagnostics[0]?.span?.start.column, 10);
-assert.equal(spriteCache.spriteUnits.get('dup.ashfox'), prevUnit);
-assert.equal(spriteCache.spriteProducts.size, prevProducts);
+  ]);
+  const result = compileDirectoryWorkspace(config, files, loadStdLibsCached());
+  assert.ok(result.ok, result.ok ? '' : JSON.stringify(result.diagnostics));
+  assert.equal(result.products.length, names.length);
+  for (const product of result.products) {
+    assert.ok(product.kind === 'structure');
+    const texture = Object.values(product.structure.bakedMesh.textures)[0]!;
+    const [, roughness, metallic] = texture.pbr!.metallicRoughness!.rgba;
+    const iron = product.entry.entryName === 'iron';
+    assert.deepEqual([roughness, metallic], iron ? [204, Math.round(metal * 255)] : [51, 0]);
+  }
+}
 
 // Regression: blade spine scratch must not leak into a later overlapping metal non-blade layer.
 const compileMetalOverlap = (withBlade: boolean) => {
@@ -344,88 +210,6 @@ for (let y = 24; y < 40; y += 1) {
   }
 }
 
-// Nested resource and preview declarations inside a tile fail at their own spans without leaking.
-const assertNestedTileDiag = (
-  diag: {
-    readonly code: string;
-    readonly file: string;
-    readonly expected?: { readonly type?: string };
-    readonly actual?: string;
-    readonly location?: {
-      readonly file: string;
-      readonly line: number;
-      readonly column: number;
-      readonly span?: { readonly end: { readonly line: number; readonly column: number } };
-    };
-  },
-  file: string,
-  actual: string,
-  line: number,
-  column: number,
-  endLine: number,
-  endColumn: number,
-) => {
-  assert.equal(diag.code, 'sprite.syntax');
-  assert.equal(diag.file, file);
-  assert.equal(diag.expected?.type, 'tile layer or property');
-  assert.equal(diag.actual, actual);
-  assert.equal(diag.location?.file, file);
-  assert.equal(diag.location?.line, line);
-  assert.equal(diag.location?.column, column);
-  assert.equal(diag.location?.span?.end.line, endLine);
-  assert.equal(diag.location?.span?.end.column, endColumn);
-};
-const nestedTileSource =
-  `ashfox 1\n` +
-  `module demo {\n` +
-  `  export resource slate : material { ramp { mode = auto; base = #6a7078; preset = stone; } }\n` +
-  `  export resource grout : material { ramp { mode = auto; base = #e2c795; preset = warm; } }\n` +
-  `  export resource flower : tile {\n` +
-  `    resource hidden : tile {\n` +
-  `      roughness = 0.2;\n` +
-  `      fill base { material = slate; pattern voronoi { cells = 5; jitter = 0.6; edge_width = 1px; seed = 7; edge_material = grout; } }\n` +
-  `    }\n` +
-  `  }\n` +
-  `}`;
-const nestedTileFiles = new Map([
-  ['sprites/demo.ashfox', { path: 'sprites/demo.ashfox', source: nestedTileSource }],
-]);
-assert.throws(
-  () => parseSpriteSource(nestedTileSource, 'sprites/demo.ashfox'),
-  (error: unknown) => {
-    assert.ok(error instanceof SpriteInputError);
-    assertNestedTileDiag(error.diagnostics[0]!, 'sprites/demo.ashfox', 'resource', 6, 5, 9, 6);
-    return true;
-  },
-);
-assert.throws(
-  () => compileExportedModuleTile(nestedTileFiles, 'sprites/demo.ashfox', 'hidden'),
-  (error: unknown) => {
-    assert.ok(error instanceof SourceFailureError);
-    assertNestedTileDiag(error.diagnostics[0]!, 'sprites/demo.ashfox', 'resource', 6, 5, 9, 6);
-    return true;
-  },
-);
-for (const [body, actual, endColumn] of [
-  ['preview hero {}', 'preview', 62],
-  [
-    'resource secret_mat : material { ramp { mode = auto; base = #6a7078; preset = stone; } }',
-    'resource',
-    135,
-  ],
-  ['resource secret_mask : mask { size = (8px, 8px); }', 'resource', 97],
-  ['export resource hidden : tile { roughness = 0.2; }', 'export', 97],
-] as const) {
-  assert.throws(
-    () => parseTile(body),
-    (error: unknown) => {
-      assert.ok(error instanceof SpriteInputError);
-      assertNestedTileDiag(error.diagnostics[0]!, 'tile.ashfox', actual, 2, 47, 2, endColumn);
-      return true;
-    },
-    body,
-  );
-}
 const topPreviewSprite = parseSpriteSource(
   `ashfox 1\nsprite demo { preview inspect { sheet = inspect; } }`,
   'preview.ashfox',

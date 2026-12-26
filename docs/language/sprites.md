@@ -54,7 +54,7 @@ sprite slab {
 }
 ```
 
-An `export resource name : tile` inside a sprite `module` takes `canvas` (`64×64`) and scalar `roughness`, `metallic` and `normal_strength`. World block terrain textures are synthesized mathematically at `128×128` PBR (`BaseColor`, `Normal`, `ORM`, `Height`) in the world atlas.
+For physical block faces, bind a `surface_texture` recipe to a `surface` in your pack. Use `profile = tile` for repeating 2D artwork.
 
 ## Reusable declarations and OKLCH ramps
 

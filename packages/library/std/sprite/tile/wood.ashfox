@@ -20,20 +20,4 @@ module wood {
     size = (32px, 8px);
     rect seam { at = (0px, 0px); size = (32px, 2px); }
   }
-
-  export resource oak_planks : tile {
-    roughness = 0.78;
-    metallic = 0.0;
-    normal_strength = 0.55;
-    fill timber_base {
-      material = oak_timber;
-      pattern plank { height = 16px; joint = 1px; seed = 23; mortar_material = oak_joint; }
-      grain soft { amount = 1; seed = 41; }
-    }
-    pattern grain_variation {
-      material = oak_timber;
-      pattern blotch { scale = 11px; density = 0.22; seed = 67; to_material = birch_timber; }
-      clip = canvas;
-    }
-  }
 }
