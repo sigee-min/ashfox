@@ -1,6 +1,8 @@
 /** Host simulation ticks throughout. Preserve crossing order (including ties) from the
  * cue owner. Seek retires pending work and reconciles without emitting past points.
  * Only the host judges hits and applies hitstop or camera feedback. */
+import { LOOK_QUALITY_TIERS } from './look.ts';
+import { isWireRecord, isWireWhole, wireRecordError, wireOptional, wireRequired } from './wire.ts';
 import type { GameAssetWire, GameSoundVariant } from './gameManifest.ts';
 
 type ImpactVector = readonly [number, number, number];
@@ -30,7 +32,7 @@ export interface ImpactSound {
   readonly sound: GameAssetWire['id'];
   /** Omission selects seeded shuffle without replacement. */
   readonly variant?: GameSoundVariant['id'];
-  readonly category: 'SFX' | 'Impact' | 'Foley' | 'UI' | 'Ambience';
+  readonly category: keyof typeof IMPACT_VOICE_LIMITS;
   readonly gain: number;
   readonly cents: number;
   readonly cooldownTicks: number;
@@ -236,4 +238,170 @@ export function impactAdmission(
     a.layer.priority - b.layer.priority || b.distance - a.distance || a.tick - b.tick;
   const victim = pool.reduce((a, b) => (rank(a, b) <= 0 ? a : b));
   return rank(next, victim) < 0 ? 'refused' : { steal: victim.id };
+}
+
+/** The sidecar carries only response data. Sound and effect files remain owned by the catalog. */
+export interface ImpactMatrix {
+  readonly budgets: Readonly<Partial<Record<ImpactSound['category'], number>>>;
+  readonly bindings: readonly ImpactBinding[];
+}
+
+export const IMPACT_VOICE_LIMITS = Object.freeze({
+  SFX: 24,
+  Impact: 24,
+  Foley: 12,
+  UI: 8,
+  Ambience: LOOK_QUALITY_TIERS.ultra.ambientVoicesMax,
+});
+export const IMPACT_CATEGORIES = Object.keys(IMPACT_VOICE_LIMITS) as ImpactSound['category'][];
+type ImpactAsset = Pick<GameAssetWire, 'id' | 'kind'>;
+type ImpactFailure = (message: string, site: unknown) => never;
+
+function checkImpactBand(
+  raw: unknown,
+  assets: ReadonlyMap<string, ImpactAsset>,
+  fail: ImpactFailure,
+) {
+  if (!isWireRecord(raw)) return fail('Expected impact band', raw);
+  const nullable = (key: string, kind: 'list' | 'record' | 'text') =>
+    raw[key] === null ? wireRequired('const', null) : wireRequired(kind);
+  const error = wireRecordError(
+    raw,
+    {
+      speed: wireRequired('nonneg'),
+      hitstopTicks: wireRequired('index'),
+      sounds: nullable('sounds', 'list'),
+      effect: nullable('effect', 'text'),
+      flash: nullable('flash', 'record'),
+      shake: nullable('shake', 'record'),
+    },
+    'impact band',
+    true,
+  );
+  if (error) fail(error, raw);
+  if (raw.effect !== null && assets.get(String(raw.effect))?.kind !== 'vfx')
+    fail('Missing impact effect ' + raw.effect, raw);
+  if (raw.flash !== null) {
+    const error = wireRecordError(
+      raw.flash,
+      {
+        color: wireRequired('vec3'),
+        lumens: wireRequired('positive'),
+        ticks: wireRequired('count'),
+      },
+      'flash',
+      true,
+    );
+    if (error || (raw.flash as { color: number[] }).color.some((n) => n < 0))
+      fail(error ?? 'Negative flash color', raw);
+  }
+  if (raw.shake !== null) {
+    const error = wireRecordError(
+      raw.shake,
+      { amplitude: wireRequired('nonneg'), ticks: wireRequired('count') },
+      'shake',
+      true,
+    );
+    if (error) fail(error, raw);
+  }
+  if (Array.isArray(raw.sounds) && !raw.sounds.length) fail('Declare silence explicitly', raw);
+  return raw as ImpactBinding['bands'][number] & typeof raw;
+}
+
+function checkImpactLayer(
+  layer: ImpactSound,
+  assets: ReadonlyMap<string, ImpactAsset>,
+  fail: ImpactFailure,
+) {
+  const error = wireRecordError(
+    layer,
+    {
+      sound: wireRequired('text'),
+      variant: wireOptional('text'),
+      category: wireRequired('enum', IMPACT_CATEGORIES),
+      gain: wireRequired('nonneg'),
+      cents: wireRequired('finite'),
+      cooldownTicks: wireRequired('index'),
+      priority: wireRequired('index'),
+      concurrency: wireRequired('count'),
+    },
+    'impact sound',
+    true,
+  );
+  if (error) fail(error, layer);
+  const asset = assets.get(layer.sound);
+  if (
+    asset?.kind !== 'sound' ||
+    !('variants' in asset) ||
+    !Array.isArray(asset.variants) ||
+    !asset.variants.some(
+      (v: GameSoundVariant) => layer.variant === undefined || v.id === layer.variant,
+    )
+  )
+    fail('Missing impact sound ' + layer.sound + '/' + (layer.variant ?? '*'), layer);
+}
+
+/** Validate both endpoints together because interpolation admits both sets of layers. */
+function checkImpactBands(
+  bands: readonly unknown[],
+  budgets: ImpactMatrix['budgets'],
+  assets: ReadonlyMap<string, ImpactAsset>,
+  fail: ImpactFailure,
+) {
+  let previous: ImpactBinding['bands'][number] | undefined;
+  for (const raw of bands) {
+    const band = checkImpactBand(raw, assets, fail);
+    if (previous && previous.speed >= band.speed) fail('Expected increasing impact speeds', raw);
+    const counts = new Map<string, number>();
+    for (const layer of band.sounds ?? []) checkImpactLayer(layer, assets, fail);
+    for (const layer of [...(previous?.sounds ?? []), ...(band.sounds ?? [])]) {
+      const count = (counts.get(layer.category) ?? 0) + 1;
+      counts.set(layer.category, count);
+      if (Math.max(count, layer.concurrency) > (budgets[layer.category] ?? 0))
+        fail('Exceeded impact budget for ' + layer.category, layer);
+    }
+    previous = band;
+  }
+}
+
+export function readImpactMatrix(
+  value: unknown,
+  catalog: readonly ImpactAsset[],
+  fail: ImpactFailure = (message) => {
+    throw new Error(message);
+  },
+): ImpactMatrix {
+  const error = wireRecordError(
+    value,
+    { budgets: wireRequired('record'), bindings: wireRequired('list') },
+    'impacts',
+    true,
+  );
+  if (error) fail(error, value);
+  const matrix = value as ImpactMatrix;
+  for (const [key, n] of Object.entries(matrix.budgets))
+    if (
+      !Object.hasOwn(IMPACT_VOICE_LIMITS, key) ||
+      !isWireWhole(n, 1) ||
+      n > IMPACT_VOICE_LIMITS[key as ImpactSound['category']]
+    )
+      fail('Invalid impact budget ' + key, matrix.budgets);
+  if (!matrix.bindings.length) fail('Missing impact bindings', value);
+  const assets = new Map(catalog.map((a) => [a.id, a]));
+  const seen = new Set<string>();
+  for (const binding of matrix.bindings) {
+    const error = wireRecordError(
+      binding,
+      { weapon: wireRequired('text'), surface: wireRequired('text'), bands: wireRequired('list') },
+      'impact binding',
+      true,
+    );
+    if (error) fail(error, binding);
+    const key = JSON.stringify([binding.weapon, binding.surface]);
+    if (seen.has(key) || !binding.bands.length)
+      fail('Duplicate or empty impact binding ' + key, binding);
+    seen.add(key);
+    checkImpactBands(binding.bands, matrix.budgets, assets, fail);
+  }
+  return matrix;
 }

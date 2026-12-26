@@ -42,6 +42,7 @@ export const GAME_ASSETS_WIRE = {
   format: wireRequired('const', GAME_ASSETS_FORMAT),
   version: wireRequired('const', GAME_ASSETS_VERSION),
   sharedTextures: wireOptional('list'),
+  impacts: wireOptional('record'),
   spriteAtlas: wireOptional('record'),
   assets: wireRequired('list'),
 } as const satisfies WireTable;
@@ -180,6 +181,7 @@ export interface GameAssetsWire {
   readonly format: typeof GAME_ASSETS_FORMAT;
   readonly version: typeof GAME_ASSETS_VERSION;
   readonly sharedTextures?: readonly GameFileWire[];
+  readonly impacts?: GameFileWire;
   readonly spriteAtlas?: { readonly image: GameFileWire; readonly manifest: GameFileWire };
   readonly assets: readonly GameAssetWire[];
 }
@@ -478,6 +480,25 @@ const gameAtlasError = (value: Readonly<Record<string, unknown>>): string | null
   }
   return null;
 };
+function gameImpactError(value: Readonly<Record<string, unknown>>) {
+  if (isWireRecord(value.impacts)) {
+    const error = wireRecordError(value.impacts, GAME_FILE_WIRE, 'impacts', true);
+    if (error) return error;
+    if (
+      value.impacts.path !== 'impacts.json' ||
+      !/^[0-9a-f]{64}$/.test(String(value.impacts.sha256))
+    )
+      return 'Invalid impact file';
+  }
+  if (
+    value.impacts &&
+    (value.sharedTextures as GameFileWire[] | undefined)?.some(
+      (f) => f.path.toLowerCase() === 'impacts.json',
+    )
+  )
+    return 'Conflicting impact file';
+  return null;
+}
 const gameAssetsWireError = (value: unknown, soundAssets: number[]): string | null => {
   const error = wireRecordError(value, GAME_ASSETS_WIRE, 'manifest', true);
   if (error !== null || !isWireRecord(value)) return error;
@@ -485,7 +506,7 @@ const gameAssetsWireError = (value: unknown, soundAssets: number[]): string | nu
     const shared = gameFilesError(value.sharedTextures, 'sharedTextures');
     if (shared !== null) return shared;
   }
-  const atlasError = gameAtlasError(value);
+  const atlasError = gameImpactError(value) ?? gameAtlasError(value);
   if (atlasError) return atlasError;
   const assets = value.assets;
   if (!Array.isArray(assets) || assets.length === 0) return 'manifest.assets must be non-empty';
@@ -501,6 +522,11 @@ const gameAssetsWireError = (value: unknown, soundAssets: number[]): string | nu
       gameAssetFilesError(asset, label, !!value.spriteAtlas) ??
       gameAssetPayloadError(asset, kind, label);
     if (assetErr !== null) return assetErr;
+    if (
+      value.impacts &&
+      (asset.files as GameFileWire[]).some((f) => f.path.toLowerCase() === 'impacts.json')
+    )
+      return 'Conflicting impact file';
     const id = String(asset.id);
     if (ids.has(id)) return `${label} duplicates asset id '${id}'`;
     ids.add(id);

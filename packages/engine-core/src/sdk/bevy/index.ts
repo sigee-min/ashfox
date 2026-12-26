@@ -25,6 +25,7 @@ export const BEVY_WORKSPACE_FILES: readonly string[] = Object.freeze([
   'foundation/src/assets/game.rs',
   'foundation/src/assets/regional.rs',
   'foundation/src/assets/sha256.rs',
+  'foundation/src/assets/impact.rs',
   'foundation/src/assets/sprite.rs',
   'foundation/src/assets/sprite_playback.rs',
   'foundation/src/assets/tracker.rs',

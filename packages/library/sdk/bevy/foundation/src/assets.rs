@@ -9,6 +9,7 @@ mod sha256;
 mod tracker;
 pub use sha256::sha256_hex;
 
+pub use game::impact::{ImpactMatrix, ImpactMatrixLoader};
 pub use game::sprite::{SpriteAtlas, SpriteAtlasLoader, SpritePlayer, SpriteSample};
 pub use game::{
     AshfoxGameManifest, AshfoxGameManifestLoader, AshfoxWorldEntry, GAME_ASSETS_FORMAT,
@@ -129,6 +130,8 @@ impl Plugin for AshfoxAssetsPlugin {
         }
         app.init_state::<AshfoxWorldPhase>();
         app.init_asset::<AshfoxGameManifest>()
+            .init_asset::<ImpactMatrix>()
+            .register_asset_loader(ImpactMatrixLoader)
             .init_asset::<SpriteAtlas>()
             .register_asset_loader(SpriteAtlasLoader)
             .init_asset::<AshfoxRegionalGeneration>()
@@ -141,6 +144,7 @@ impl Plugin for AshfoxAssetsPlugin {
             (
                 tracker::flush_deferred_events,
                 tracker::sync_asset_events::<AshfoxGameManifest>,
+                tracker::sync_asset_events::<ImpactMatrix>,
                 tracker::sync_asset_events::<SpriteAtlas>,
                 tracker::sync_asset_events::<AshfoxRegionalGeneration>,
                 tracker::sync_untyped_failures,
@@ -148,6 +152,7 @@ impl Plugin for AshfoxAssetsPlugin {
                 .in_set(AshfoxSet::AssetSync),
         );
         app.add_observer(tracker::on_request_removed::<AshfoxGameManifest>)
+            .add_observer(tracker::on_request_removed::<ImpactMatrix>)
             .add_observer(tracker::on_request_removed::<SpriteAtlas>)
             .add_observer(tracker::on_request_removed::<AshfoxRegionalGeneration>);
     }

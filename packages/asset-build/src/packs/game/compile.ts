@@ -1,5 +1,7 @@
 import { readGameAssetManifest } from './read';
 import {
+  parseGlbContainer,
+  readImpactMatrix,
   readGlbAshfoxMeta,
   readGlbRequiredExtensions,
   GAME_ASSETS_FORMAT,
@@ -423,6 +425,33 @@ const resolveSpriteAtlasPaths = (occupiedLower: ReadonlySet<string>) => {
   }
 };
 
+function projectImpacts(
+  impacts: NonNullable<GamePackOptions['impacts']>,
+  runtime: readonly RuntimeAsset[],
+  files: ReadonlyMap<string, Artifact>,
+) {
+  const sockets = new Map<string, Set<string>>();
+  impacts.validateSocket((model, id) => {
+    const asset = runtime.find((a) => a.id === model);
+    if (asset?.kind !== 'model') return false;
+    if (!sockets.has(model)) {
+      const anchors =
+        parseGlbContainer<{
+          extras?: { ashfox?: { hooks?: { anchors?: { id: string; schema: string }[] } } };
+        }>(files.get(asset.model)!.bytes)?.gltf.extras?.ashfox?.hooks?.anchors ?? [];
+      sockets.set(
+        model,
+        new Set(anchors.filter((a) => a.schema === 'rig.socket').map((a) => a.id)),
+      );
+    }
+    return sockets.get(model)!.has(id);
+  });
+  return {
+    path: 'impacts.json',
+    bytes: encodeUtf8(json(readImpactMatrix(impacts.matrix, runtime))),
+  };
+}
+
 const finalizeGamePack = (
   pack: GameAssetPack,
   pending: ReadonlyArray<{
@@ -438,6 +467,7 @@ const finalizeGamePack = (
   propGlbPaths: ReadonlySet<string>,
   atlas: GameSprites | undefined,
   precedingAssetFiles: number,
+  impacts: GamePackOptions['impacts'],
   transformGlbs: GameGlbStageTransform = defaultGlbStageTransform,
 ): readonly Artifact[] => {
   const transformed = transformGlbs(staged, propGlbPaths, deduplicate, packAtlases);
@@ -465,7 +495,11 @@ const finalizeGamePack = (
           manifest: toFileRecord(spritePacked.manifestArtifact),
         }
       : undefined;
+  if (Boolean(pack.impacts) !== Boolean(impacts))
+    throw new BuildFailure('pack.source', 'Missing or unexpected impact module');
+  const impactFile = impacts ? projectImpacts(impacts, runtime, fileByPath) : undefined;
   const manifest: GameAssetManifest = {
+    ...(impactFile ? { impacts: toFileRecord(impactFile) } : {}),
     format: GAME_ASSETS_FORMAT,
     version: GAME_ASSETS_VERSION,
     ...(sharedRecords.length > 0 ? { sharedTextures: sharedRecords } : {}),
@@ -476,6 +510,7 @@ const finalizeGamePack = (
   const outputFiles: Artifact[] = [
     ...transformed.files,
     ...carried,
+    ...(impactFile ? [impactFile] : []),
     ...sharedFiles,
     ...(spritePacked ? spritePacked.files : []),
     { path: 'manifest.json', bytes: encodeUtf8(json(normalizedManifest)) },
@@ -619,6 +654,7 @@ export const compileGamePack = async (
     propGlbPaths,
     atlas,
     artifacts.length,
+    options.impacts,
     options.transformGlbs,
   );
 };

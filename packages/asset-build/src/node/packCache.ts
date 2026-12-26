@@ -204,6 +204,7 @@ export const compileNodePackWithCache = async (
   getEncoder: () => Promise<PackEncoder>,
   allowWavTranscode: boolean,
   worldsByExport: ReadonlyMap<string, PlannedEntry>,
+  impacts: GamePackOptions['impacts'],
   worldAmbience?: WorldAmbienceAdapter,
 ): Promise<readonly PackArtifactWithHash[]> => {
   const assetsById = new Map(assets.map((a) => [a.id, a]));
@@ -215,7 +216,10 @@ export const compileNodePackWithCache = async (
   const ambienceHash = worlds.length
     ? digest(json(worlds.map((world) => world.closureHash)))
     : undefined;
-  const key = packCacheKey(pack, assetsById, usesVorbis, cache, ambienceHash, !!worldAmbience);
+  const closure = impacts
+    ? digest(json([ambienceHash ?? null, impacts.matrix, impacts.sockets]))
+    : ambienceHash;
+  const key = packCacheKey(pack, assetsById, usesVorbis, cache, closure, !!worldAmbience);
   const cached = readCachedPack(cache, key, artifacts.length, pack.name);
   if (cached) return cached;
   const encoder = usesVorbis
@@ -224,6 +228,7 @@ export const compileNodePackWithCache = async (
   const gameOptions: GamePackOptions | undefined =
     pack.format === 'game_assets'
       ? {
+          ...(impacts ? { impacts } : {}),
           ambienceSources: collectWorldSourceFiles(worlds),
           ...(worldAmbience ? { worldAmbience } : {}),
           ...(cache.enabled ? { transformGlbs: createCachedGlbTransform(cache) } : {}),

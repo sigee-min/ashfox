@@ -2,6 +2,7 @@ import { SoundError } from '@ashfox/audio-core';
 import {
   assertSoundWorkspaceBudget,
   createBuildModuleGraph,
+  compileImpactModule,
   type BuildModuleGraph,
   checkWorkspaceModularity,
   computeDirectoryBuildIdentity,
@@ -102,6 +103,7 @@ export interface WorkspaceExecutionPlan {
   readonly buildKey: string;
   readonly entries: readonly PlannedEntry[];
   readonly fileHashByPath: ReadonlyMap<string, string>;
+  readonly impacts: ReadonlyMap<string, ReturnType<typeof compileImpactModule>>;
   readonly hookSchemas: readonly HookSchemaDecl[];
 }
 
@@ -155,11 +157,8 @@ const assertValidPackSoundBinding = (
     NonNullable<DirectoryWorkspace['packs']>[number],
     { readonly format: 'minecraft_java' }
   >['sounds'][number],
-  exportsByName: ReadonlyMap<string, DirectoryWorkspace['exports'][number]>,
-  byEntry: ReadonlyMap<string, PlannedEntry>,
+  entry: PlannedEntry | undefined,
 ): void => {
-  const target = exportsByName.get(sound.source);
-  const entry = target ? byEntry.get(entrySelectorKey(target.entry)) : undefined;
   if (!entry || entry.kind !== 'sound' || !entry.preparedSound) {
     throw new BuildFailure('pack.source', `Pack sound source kind mismatch: ${sound.source}`);
   }
@@ -175,10 +174,14 @@ const assertValidPackSoundBinding = (
   }
 };
 
-const assertPlanExportsAndPacks = (
+const planPackBindings = (
   config: DirectoryWorkspace,
   byEntry: ReadonlyMap<string, PlannedEntry>,
-): void => {
+  filesByPath: ReadonlyMap<string, DirectoryFile>,
+  reachable: Set<string>,
+) => {
+  const impacts = new Map<string, ReturnType<typeof compileImpactModule>>();
+  const exportsByName = new Map<string, PlannedEntry>();
   for (const target of config.exports) {
     const entry = byEntry.get(entrySelectorKey(target.entry));
     if (!entry) {
@@ -193,14 +196,28 @@ const assertPlanExportsAndPacks = (
         `Export format does not match entry kind: ${target.name}`,
       );
     }
+    exportsByName.set(target.name, entry);
   }
-  const exportsByName = new Map(config.exports.map((t) => [t.name, t]));
   for (const pack of config.packs ?? []) {
-    if (pack.format !== 'minecraft_java') continue;
-    for (const sound of pack.sounds) {
-      assertValidPackSoundBinding(pack.name, sound, exportsByName, byEntry);
+    if (pack.format === 'minecraft_java') {
+      for (const sound of pack.sounds)
+        assertValidPackSoundBinding(pack.name, sound, exportsByName.get(sound.source));
+      continue;
     }
+    if (!pack.impacts) continue;
+    const catalog = pack.assets.map(({ id, source }) => {
+      const entry = exportsByName.get(source)!;
+      return {
+        id,
+        kind: entry.kind,
+        variants: entry.preparedSound?.resolvedRecipe.variants,
+      };
+    });
+    const compiled = compileImpactModule(pack.impacts, filesByPath, config.packages, catalog);
+    for (const path of compiled.paths) reachable.add(path);
+    impacts.set(pack.name, compiled);
   }
+  return impacts;
 };
 
 interface SoundBudgetState {
@@ -310,7 +327,7 @@ const resolveAllPlannedEntries = (
   caches: PlanningCaches,
 ): {
   readonly planned: readonly PlannedEntry[];
-  readonly reachable: ReadonlySet<string>;
+  readonly reachable: Set<string>;
 } => {
   const reachable = new Set<string>();
   const planned: PlannedEntry[] = [];
@@ -444,9 +461,10 @@ export const planWorkspaceExecution = (
     metaByPath,
     { disk: cache, hooks, modules },
   );
-  assertAllSourcesReachable(files, resolved.reachable);
+
   const byEntry = new Map(resolved.planned.map((e) => [entrySelectorKey(e.entry), e]));
-  assertPlanExportsAndPacks(config, byEntry);
+  const impacts = planPackBindings(config, byEntry, filesByPath, resolved.reachable);
+  assertAllSourcesReachable(files, resolved.reachable);
   const hookSchemas = sdk.length > 0 ? hooks.collectSchemas() : [];
   const identity = resolveBuildIdentityCached(
     snapshot.configuration,
@@ -466,6 +484,7 @@ export const planWorkspaceExecution = (
     ...identity,
     entries: resolved.planned,
     fileHashByPath,
+    impacts,
     hookSchemas,
   };
 };

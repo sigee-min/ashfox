@@ -72,6 +72,23 @@ const parseAnyModule = (input: SourceInput): NativeSourceMetadata | null => {
     !parsed.diagnostics.length && parsed.file?.top.kind === 'module'
       ? { ...parsed.file.top, kind: 'module' as const }
       : undefined;
+  if (
+    top?.block.statements.some((stmt) =>
+      ['impact', 'layer', 'response', 'budget'].includes(
+        stmt.kind === 'export'
+          ? stmt.declaration.blockKind
+          : stmt.kind === 'named-block'
+            ? stmt.blockKind
+            : '',
+      ),
+    )
+  ) {
+    return freezeMeta('module', {
+      id: top.name,
+      imports: top.block.statements.filter((s) => s.kind === 'import'),
+      outputs: [],
+    });
+  }
   const readers = top
     ? [
         () => read(input, () => lowerSpriteSource(source, file, top), cache?.spriteUnits),

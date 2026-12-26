@@ -1,3 +1,4 @@
+import type { GameFileWire } from '../../spec/gameManifest';
 import * as THREE from 'three';
 import { ANIM_CULL_DISTANCE, DEFAULT_LOD_DISTANCES } from '../../spec/runtime';
 import { AshfoxEquipError } from './armor';
@@ -508,3 +509,12 @@ export const cloneSharingUserData = <T extends THREE.Material>(source: T): T => 
     source.userData = held;
   }
 };
+
+export async function verifyGameBytes(bytes: ArrayBuffer, file: GameFileWire) {
+  const hash = new Uint8Array(await crypto.subtle.digest('SHA-256', bytes));
+  if (
+    bytes.byteLength !== file.byteLength ||
+    Array.from(hash, (n) => n.toString(16).padStart(2, '0')).join('') !== file.sha256
+  )
+    throw new Error('Game file integrity mismatch: ' + file.path);
+}

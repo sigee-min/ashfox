@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import type { GameFileWire } from '../../spec/gameManifest';
 import { createSpriteBatch, createSpriteScreen } from './spritePlayback';
 import { threeAdapter } from './adapter';
-import { resolveRelUrl } from './helpers';
+import { resolveRelUrl, verifyGameBytes } from './helpers';
 import { readSpriteAtlas, type SpriteAtlasWire } from '../../spec/spriteAtlas';
 import type {
   AshfoxSprite,
@@ -42,14 +42,6 @@ function ashfoxAtlasUv(
   return [x / doc.width, 1 - (y + h) / doc.height, (x + w) / doc.width, 1 - y / doc.height];
 }
 
-async function verifySpriteBytes(bytes: ArrayBuffer, file: GameFileWire) {
-  const hash = new Uint8Array(await crypto.subtle.digest('SHA-256', bytes));
-  if (
-    bytes.byteLength !== file.byteLength ||
-    Array.from(hash, (n) => n.toString(16).padStart(2, '0')).join('') !== file.sha256
-  )
-    throw new Error('Sprite atlas integrity mismatch: ' + file.path);
-}
 function checkSpritePng(bytes: ArrayBuffer, doc: SpriteAtlasWire) {
   const header = new DataView(bytes);
   if (
@@ -121,9 +113,9 @@ export function createSpriteHandlers(
       JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes)),
       manifest,
     );
-    await verifySpriteBytes(bytes, record.manifest);
+    await verifyGameBytes(bytes, record.manifest);
     const png = await fetchBytes(record.image);
-    await verifySpriteBytes(png, record.image);
+    await verifyGameBytes(png, record.image);
     checkSpritePng(png, doc);
     const scales = new Map(
       manifest.assets.filter((a) => a.kind === 'sprite').map((a) => [a.id, a.pixelsPerUnit!]),

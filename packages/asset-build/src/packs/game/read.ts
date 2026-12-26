@@ -4,6 +4,7 @@ import type { GameAssetManifest } from './contract';
 import { hasExactContractKeys, isClosedContractRecord } from '@ashfox/internal-contracts';
 import {
   isDeliveryPath,
+  readImpactMatrix,
   readGameAssetsManifest,
   readSpriteAtlas,
   readPngBytesDimensions,
@@ -134,10 +135,10 @@ const validateSharedTextures = (files: readonly GameFileWire[], allPaths: Set<st
   }
 };
 
-const checkedAtlasBytes = (file: GameFileWire, read: (path: string) => Uint8Array) => {
+const checkedPackBytes = (file: GameFileWire, read: (path: string) => Uint8Array) => {
   const bytes = read(file.path);
   if (bytes.length !== file.byteLength || digest(bytes) !== file.sha256)
-    fail('Sprite atlas integrity mismatch');
+    fail('Game file integrity mismatch: ' + file.path);
   return bytes;
 };
 
@@ -154,18 +155,19 @@ export const readGameAssetManifest = (
   const allPaths = new Set<string>();
   for (const asset of wire.assets) validateManifestAsset(asset, allPaths);
   if (wire.sharedTextures) validateSharedTextures(wire.sharedTextures, allPaths);
+  checkImpactFile(wire, allPaths, read);
   if (wire.spriteAtlas) {
     const { image, manifest } = wire.spriteAtlas;
     validateFileEntry(image, allPaths, 'Invalid spriteAtlas image record');
     validateFileEntry(manifest, allPaths, 'Invalid spriteAtlas manifest record');
     if (read) {
       try {
-        const bytes = checkedAtlasBytes(manifest, read);
+        const bytes = checkedPackBytes(manifest, read);
         const doc = readSpriteAtlas(
           JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes)),
           wire,
         );
-        const png = checkedAtlasBytes(image, read);
+        const png = checkedPackBytes(image, read);
         const size = readPngBytesDimensions(png);
         if (size?.width !== doc.width || size.height !== doc.height || !validatePngBytes(png))
           throw new Error('Sprite atlas PNG mismatch');
@@ -177,3 +179,25 @@ export const readGameAssetManifest = (
   }
   return wire as GameAssetManifest;
 };
+
+function checkImpactFile(
+  wire: ReturnType<typeof readGameAssetsManifest>,
+  allPaths: Set<string>,
+  read?: (path: string) => Uint8Array,
+) {
+  if (wire.impacts) {
+    validateFileEntry(wire.impacts, allPaths, 'Invalid impact file');
+    if (read) {
+      try {
+        readImpactMatrix(
+          JSON.parse(
+            new TextDecoder('utf-8', { fatal: true }).decode(checkedPackBytes(wire.impacts, read)),
+          ),
+          wire.assets,
+        );
+      } catch (error) {
+        return fail((error as Error).message);
+      }
+    }
+  }
+}

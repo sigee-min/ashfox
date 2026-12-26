@@ -67,6 +67,28 @@ fn async_manifests_malformed_reload_cancel_and_cleanup() {
     let k = |s: &str| AssetKey::new(s).unwrap();
     let (k0, kc, kr, ks, ko, kx) = (k("p"), k("ca"), k("r"), k("s"), k("o"), k("x"));
     let k0h = rq::<Gm>(&mut a, &k0, "manifest.json").handle;
+    let band =
+        json!({"speed":0,"sounds":null,"effect":null,"flash":null,"shake":null,"hitstopTicks":2});
+    let rows =
+        ["stone", "wood"].map(|surface| json!({"weapon":"blade","surface":surface,"bands":[band]}));
+    let payload = json!({"bindings":rows,"budgets":{}}).to_string();
+    let mut game: Value = from_str(M).unwrap();
+    game["impacts"] = json!({"path":"impacts.json","sha256":sha256_hex(payload.as_bytes()),"byteLength":payload.len()});
+    put("hits/manifest.json", &game.to_string());
+    let key = k("hits");
+    let _manifest = rq::<Gm>(&mut a, &key, "hits/manifest.json");
+    wt(&mut a, |x| dn(x, &key));
+    assert!(matches!(st(&a, &key), Some(St::Ready { .. })));
+    put("hits/impacts.json", &payload);
+    let table = rq::<ImpactMatrix>(&mut a, &k("matrix"), "hits/manifest.json");
+    wt(&mut a, |x| dn(x, &k("matrix")));
+    let matrix = a
+        .world()
+        .resource::<Assets<ImpactMatrix>>()
+        .get(&table.handle)
+        .unwrap();
+    assert_eq!(matrix.bindings[1].surface, "wood");
+    assert!(matrix.bindings[0].bands[0].sounds.is_none());
     let uf = |_: &App| matches!(srv.get_load_state(&un), Some(LoadState::Failed(_)));
     wt(&mut a, uf);
     wt(&mut a, |x| dn(x, &k0));

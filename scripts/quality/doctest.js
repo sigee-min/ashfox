@@ -35,6 +35,7 @@ const extractAshfoxBlocks = (markdown, fileLabel) => {
       file: fileLabel,
       line,
       expectInvalid: flags.includes('invalid'),
+      ...(flags.includes('impacts') ? { impacts: true } : {}),
       source: match[3],
     });
   }
@@ -106,6 +107,19 @@ const compileModuleBlock = (block, engine, stdFiles, inspected) => {
   const config = singleEntryConfig(MODULE_PROBE_ENTRY.name, MODULE_PROBE_ENTRY.path, [
     { subpath: './doc_module', path: MODULE_PROBE_PATH },
   ]);
+  if (block.impacts) {
+    const { compileImpactModule } = require('@ashfox/engine-core/exports/nonWorld');
+    compileImpactModule(
+      'standalone/doc_module',
+      new Map([[MODULE_PROBE_PATH, { path: MODULE_PROBE_PATH, source: block.source }]]),
+      JSON.parse(config).packages,
+      [
+        { id: 'sfx.tap', kind: 'sound', variants: [{ id: 'tap' }] },
+        { id: 'fx.spark', kind: 'vfx' },
+      ],
+    );
+    return { ok: true, kind: inspected.kind, id: inspected.id };
+  }
   const compiled = engine.compileDirectoryWorkspace(config, [
     { path: MODULE_PROBE_ENTRY.path, source: probe },
     { path: MODULE_PROBE_PATH, source: block.source },
