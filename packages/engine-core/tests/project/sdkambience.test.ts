@@ -186,6 +186,7 @@ async function runCrossfadeAndPool() {
     service.play('hit', anchor, anchor, { tick, priority, variant, category: 'Impact',
       concurrency: 2, seed: 42, cooldownTicks: 1 });
   await strike(0);
+  service.invalidate();
   await strike(0);
   await strike(1);
   await strike(2, 0);
@@ -197,8 +198,21 @@ async function runCrossfadeAndPool() {
   const { active, cooldown, refused, stolen } = service.stats();
   if (active !== 2 || cooldown !== 1 || refused !== 1 || stolen !== 3)
     throw new Error('Incorrect admission accounting ' + JSON.stringify(service.stats()));
+  const stale = strike(5);
+  await Promise.resolve();
+  const late = strike(6);
+  service.invalidate();
+  manifest.assets[1].variants.splice(0, 2);
+  await strike(5);
+  await Promise.all([stale, late]);
+  if (heard.length !== 7 || heard.at(-1) !== 'c' || service.stats().stolen !== 4 ||
+      service.stats().active !== 2 || anchor.children.length !== 2)
+    throw new Error('Stale reservation after reload ' + heard + JSON.stringify(service.stats()));
+  const pending = strike(7);
   service.dispose();
-  if (service.stats().active !== 0) throw new Error('Leaked audio voice after service dispose');
+  await pending;
+  if (service.stats().active !== 0 || anchor.children.length || heard.length !== 7)
+    throw new Error('Leaked audio voice after service dispose');
   return { crossfadeMinRms: minRms, crossfadeEndRms: endRms, crossfadePeak: peak };
 }
 

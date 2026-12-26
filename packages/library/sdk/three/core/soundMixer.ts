@@ -14,8 +14,9 @@ import type { AshfoxSoundVariant } from './types';
 const soundLimit = LOOK_QUALITY_TIERS.ultra.ambientVoicesMax;
 type SoundCategory = ImpactSound['category'];
 interface SoundHistory {
-  tick?: number;
-  bag?: ImpactBag;
+  tick: number;
+  bag: ImpactBag;
+  ids: ReadonlySet<string>;
 }
 type SoundRoom = (position: THREE.Vector3) => AudioNode;
 interface SoundTicket extends ImpactVoice {
@@ -175,6 +176,7 @@ export class SoundMixer {
   readonly counts = { refused: 0, cooldown: 0, stolen: 0, failed: 0 };
   private serial = 0;
   private created = 0;
+  generation = 0;
   room?: SoundRoom;
   constructor(
     private listener?: THREE.AudioListener,
@@ -227,7 +229,12 @@ export class SoundMixer {
       sounds: new Map<string, SoundHistory>(),
     };
     this.emitters.set(owner, emitter);
-    const history = emitter.sounds.get(layer.sound);
+    const ids = variants.map((x) => x.id);
+    const previous = emitter.sounds.get(layer.sound);
+    const history =
+      previous?.ids.size === ids.length && ids.every((id) => previous.ids.has(id))
+        ? previous
+        : undefined;
     const v: SoundTicket = {
       id,
       owner,
@@ -250,15 +257,10 @@ export class SoundMixer {
       this.counts[decision]++;
       return;
     }
-    const bag = impactVariant(
-      variants.map((x) => x.id),
-      seed ?? this.serial,
-      history?.bag,
-      layer.variant,
-    );
+    const bag = impactVariant(ids, seed ?? this.serial, history?.bag, layer.variant);
     const variant = variants.find((x) => x.id === bag.last)!;
     v.loop = loop ?? variant.playback.kind === 'loop';
-    emitter.sounds.set(layer.sound, { tick, bag });
+    emitter.sounds.set(layer.sound, { tick, bag, ids: history?.ids ?? new Set(ids) });
     if (typeof decision === 'object') this.steal(this.active.get(decision.steal)!);
     if (v.loop) this.replaceLoop(v);
     if (this.listener) this.active.set(id, v);
@@ -298,6 +300,10 @@ export class SoundMixer {
         if (v.room === next) this.release(v);
     };
   };
+  invalidate() {
+    this.generation++;
+    for (const v of this.active.values()) if (!v.slot) this.release(v);
+  }
   retire(owner: object) {
     for (const v of [...this.active.values(), ...this.tails])
       if (v.owner === owner && (v.loop || v.stream || !v.slot)) this.release(v);

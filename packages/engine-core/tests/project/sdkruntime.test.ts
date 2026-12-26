@@ -498,6 +498,30 @@ export async function run(manifest: Record<string, unknown>) {
       return inner(url, init);
     }) as typeof fetch;
 
+  class TestEvents extends EventTarget { close() {} }
+  const cues: string[] = [];
+  const reloadManifest = (ids: string[]) => {
+    const copy = structuredClone(manifest);
+    const hit = copy.assets.find(a => a.id === 'sfx.hit');
+    hit.variants = ids.map(id => ({ ...hit.variants[0], id }));
+    return copy;
+  };
+  const meta = createAshfoxRuntime({
+    scene: new THREE.Scene(), loader, manifest: reloadManifest(['a', 'b']), manifestUrl: 'http://test.local/manifest.json',
+    fetchFn: makeHrFetch(async () => Response.json(reloadManifest(['c']))),
+    onSoundPlay: ({variant}) => cues.push(variant.id),
+  });
+  const survivor = await meta.spawn('crowd.knight', { world: dryWorld });
+  const reload = meta.enableHotReload({ EventSourceCtor: TestEvents });
+  for (let i = 0; i < 2; i++) {
+    if (i) await reload.refresh();
+    await meta.getManifest();
+    survivor.play('attack'); survivor.update(0.05);
+    await flushMicrotasks();
+  }
+  if (cues.join() !== 'b,c') throw new Error('Stale cue after reload: ' + cues);
+  meta.dispose();
+
   const vfxMatrix = [];
   for (const id of ['vfx.aura', 'vfx.burst'] as const) {
     const controlId = id === 'vfx.aura' ? 'vfx.burst' : 'vfx.aura';
@@ -536,11 +560,7 @@ export async function run(manifest: Record<string, unknown>) {
         });
         const hr = rt.enableHotReload({
           devServerUrl: 'http://test.local',
-          EventSourceCtor: class {
-            addEventListener() {}
-            removeEventListener() {}
-            close() {}
-          } as never,
+          EventSourceCtor: TestEvents,
         });
         const target = await rt.spawn('crowd.knight', { world: dryWorld });
         const control = await rt.spawn('crowd.knight', { world: dryWorld });
@@ -785,11 +805,7 @@ export async function run(manifest: Record<string, unknown>) {
   });
   const deathHr = deathRt.enableHotReload({
     devServerUrl: 'http://test.local',
-    EventSourceCtor: class {
-      addEventListener() {}
-      removeEventListener() {}
-      close() {}
-    } as never,
+    EventSourceCtor: TestEvents,
   });
   const d1 = await deathRt.spawn('crowd.knight', { world: dryWorld });
   const d2 = await deathRt.spawn('crowd.knight', { world: dryWorld });
