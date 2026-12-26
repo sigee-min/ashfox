@@ -15,10 +15,17 @@ import {
 } from '../support/regionalplan';
 
 // A few houses give a street to dress and a quay; the whole town is checked once.
-const FEW = `place homes { in = core; use = [k.unit, k.hall]; count = 2; front = main; }
+const CORE = `place homes { in = core; use = [k.unit, k.hall]; count = 2; front = main; }
   place wharf { in = core; use = m.unit; count = 1; support = shore; }
-  populate lamps { along = main; use = k.post; spacing = 10b; }
-  ${TOWN.slice(TOWN.indexOf('  zone w'))}`;
+  populate lamps { along = main; use = k.post; spacing = 10b; }`;
+const FEW = `${CORE} ${TOWN.slice(TOWN.indexOf('  zone w'))}`;
+// A small zone with land for four halls and frontage for two, so the search ends on its own.
+const CRAMPED = `zone q { on = ground; scale = small; density = k.outer; size = (48b, 48b); civic = c;
+    at = (-50b, -40b); frame = terrain; loops = 0; walk_width = 2; walk_surface = k.paving; }
+  plaza c { in = q; size = (5b, 5b); at = (-12b, 0b); frame = zone; links = [d]; style = k.yard; }
+  plaza d { in = q; size = (5b, 5b); at = (12b, 0b); frame = zone; tolerance = 12b; style = k.yard; }
+  path tq { in = q; rank = access; street = k.lane; from = c; to = d; surface = k.paving; }
+  place x { in = q; use = k.hall; count = 4; }`;
 
 const run = async (): Promise<void> => {
   checkTown(4);
@@ -70,12 +77,8 @@ const run = async (): Promise<void> => {
   // A way takes no `edge` share; where it climbs it is stair from side to side, banked.
   const trail = tilesOf(hung.plan).flatMap((tile) => tile.ground);
   const byCell = new Map(trail.map((cell) => [`${cell.x},${cell.z}`, cell]));
-  const around = ({ x, z }: { x: number; z: number }) => [
-    `${x + 1},${z}`,
-    `${x - 1},${z}`,
-    `${x},${z + 1}`,
-    `${x},${z - 1}`,
-  ];
+  const around = ({ x, z }: { x: number; z: number }) =>
+    [-1, 1].flatMap((d) => [`${x + d},${z}`, `${x},${z + d}`]);
   const beside = (cell: (typeof trail)[number]) =>
     around(cell).flatMap((key) => byCell.get(key) ?? []);
   const paved = (cell: (typeof trail)[number], name: string) => cell.paving?.endsWith(name);
@@ -95,8 +98,7 @@ const run = async (): Promise<void> => {
   assert.ok(banks.length > 0 && banked, 'no bank by the steps');
   // A waterfront street builds the land to the water out: paved, faced, coped at the water, and
   // the houses on it stand at its level.
-  const core = TOWN.slice(0, TOWN.indexOf('  zone w'));
-  const moored = `${core} populate skiffs { along = main; use = k.spare; count = 1;
+  const moored = `${CORE} populate skiffs { along = main; use = k.spare; count = 1;
     support = water; }`;
   const shore = regional.planRegionalWorld(inputOf(1, moored, 'k.dressed'));
   assert.ok(shore.ok, shore.ok ? '' : shore.error.message);
@@ -115,13 +117,15 @@ const run = async (): Promise<void> => {
   const atWater = (cell: { x: number; z: number }) => around(cell).some((c) => wet.has(c));
   const kerb = quay.filter((cell) => atWater(cell) && !paved(cell, 'flight'));
   assert.ok(coped.size > 0 && kerb.every((c) => coped.has(`${c.x},${c.z}`)));
-  // Under a house at the water the quay stays, so the wall has no hole.
+  // Under a house at the water the quay's wall stays, also where a walk crosses it.
   const level = new Map(quay.map((cell) => [`${cell.x},${cell.z}`, cell.y]));
   const houses = wharfs.flatMap((tile) => tile.structures);
   const under = houses
     .flatMap(({ footprint }) => cellsOf(footprint))
     .filter(([x, z]) => !wet.has(`${x},${z}`) && atWater({ x, z }));
-  assert.ok(under.length > 0 && under.every((cell) => level.has(String(cell))), 'a hole');
+  const walled = laid.filter((cell) => cell.face?.paving.endsWith('faced'));
+  const wall = new Set(walled.map((cell) => `${cell.x},${cell.z}`));
+  assert.ok(under.length > 0 && under.every((cell) => wall.has(String(cell))), 'a hole');
   for (const { id, origin, footprint } of houses) {
     const near = cellsOf(footprint, 1).flatMap((cell) => level.get(String(cell)) ?? []);
     assert.ok(
@@ -134,6 +138,8 @@ const run = async (): Promise<void> => {
   const fills = wharfs.flatMap((tile) => tile.objects);
   const [hangs, mounted, draped] = ['course', 'mounted', 'draped'].map((rule) => of(rule, fills));
   assert.ok(hangs!.length > 0 && mounted!.length > 0 && draped!.length === 0, 'the walls');
+  // A wall rule keeps its clear of openings, walks and doors: without either more would hang here.
+  assert.ok(mounted!.length <= 47, `${mounted!.length} mounted`);
   assert.match(shore.plan.warnings.map((w) => w.message).join(), /"draped" leaves \d+ of its/);
   for (const { id, origin, facing } of hangs!) {
     const [x, z] = [origin.x + facing.dx, origin.z + facing.dz];
@@ -153,14 +159,14 @@ const run = async (): Promise<void> => {
       around(cell).some((key) => (level.get(key) ?? -Infinity) > cell.y),
   );
   assert.ok(stairs(laid).length >= 2 && free, 'no steps to the water');
-  const bare = regional.planRegionalWorld(inputOf(1, core, 'k.dressed'));
+  const bare = regional.planRegionalWorld(inputOf(1, CORE, 'k.dressed'));
   assert.ok(bare.ok);
   assert.equal(stairs(tilesOf(bare.plan).flatMap((tile) => tile.ground)).length, 0);
   const crowd = `populate woodtrees { in = core; use = k.tree; density = 0.2; }
   populate zlowtrees { in = core; use = k.lowtree; density = 0.2; }
   populate cats { in = core; use = k.cats; density = 0.05; }
   populate crowd { in = core; use = k.post; density = 1; }`;
-  const full = regional.planRegionalWorld(inputOf(1, `${core} ${crowd}`));
+  const full = regional.planRegionalWorld(inputOf(2, `${CORE} ${crowd}`));
   assert.ok(full.ok);
   const dense = tilesOf(full.plan);
   room(dense);
@@ -183,13 +189,13 @@ const run = async (): Promise<void> => {
       );
   };
   assert.ok(overStreet(dense).length > 0, 'no crown over the next tile');
-  const tall = regional.planRegionalWorld(inputOf(1, `${core} ${crowd}`, 'k.dressed'));
+  const tall = regional.planRegionalWorld(inputOf(2, `${CORE} ${crowd}`, 'k.dressed'));
   assert.ok(tall.ok);
   assert.equal(overStreet(tilesOf(tall.plan)).length, 0, 'under 3b');
   // Where the arm of a turned thing points: it is never over a street, though the thing is by one.
   const arm: Record<string, number[]> = { '0,1': [1, 0], '1,0': [0, -1], '0,-1': [-1, 0] };
   const arms = `populate zarms { in = core; use = k.arm; density = 1; }`;
-  const armed = regional.planRegionalWorld(inputOf(7, `${core} ${arms}`));
+  const armed = regional.planRegionalWorld(inputOf(7, `${CORE} ${arms}`));
   assert.ok(armed.ok);
   const armedTiles = tilesOf(armed.plan);
   const streets = new Map(armedTiles.flatMap((t) => t.ground).map((c) => [`${c.x},${c.z}`, c.y]));
@@ -220,7 +226,7 @@ const run = async (): Promise<void> => {
     ['place x { in = core; use = [k.unit, k.walled]; count = 2; }', 'unreachable-door'],
     ['place x { in = core; use = k.unit; count = 1; support = shore; }', 'unreachable-door'],
     ['place x { in = core; use = k.attic; count = 1; }', 'no-front-port'],
-    ['place x { in = core; use = [k.unit, k.hall]; count = 99; }', 'search_exhausted'],
+    [CRAMPED, 'search_exhausted', 'place x'],
     [
       `plaza c { in = q; size = (5b, 5b); links = [d]; style = k.yard; }
        zone q { on = ground; scale = small; density = k.outer; size = (40b, 40b); civic = c; }
