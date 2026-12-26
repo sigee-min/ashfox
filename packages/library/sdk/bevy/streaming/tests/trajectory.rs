@@ -1,4 +1,4 @@
-//! Headless contract tests for `ashfox-bevy-streaming` (no GPU, window, or renderer).
+//! Regional streaming contracts and native playback against a CLI export.
 
 use bevy::asset::io::{AssetSourceBuilder, AssetSourceId, memory::*};
 use bevy::asset::{AssetApp, AssetPlugin, AssetServer};
@@ -404,5 +404,65 @@ fn regional_vectors_take_memory_in_one_order() {
         // Looking down -Z from (5,0,62) blocks: visible west box (centre behind),
         // visible high ground, then the nearer box wholly behind the eye.
         assert_eq!(rs::<Log>(&a).0, [(-1, 0), (0, 0), (0, 1)]);
+    }
+}
+
+#[cfg(feature = "render")]
+#[test]
+#[ignore = "requires a GPU and ASHFOX_REAL_EXPORT_DIR with two scale clips, one clustered clip and one static prop near the origin"]
+fn outdoor_placements_play_once() {
+    use ashfox_bevy_look::{AshfoxLookPlugin, render::AshfoxLookCamera};
+    use ashfox_bevy_streaming::regional::*;
+    use bevy::{animation::AnimatedBy, prelude::*};
+    let mut a = App::new();
+    let assets = AssetPlugin {
+        file_path: std::env::var("ASHFOX_REAL_EXPORT_DIR").unwrap(),
+        ..default()
+    };
+    let plugins = DefaultPlugins.set(assets);
+    a.add_plugins((plugins, AshfoxLookPlugin::new(), AshfoxRegionalPlugin));
+    a.finish();
+    a.cleanup();
+    let key = rs::<AshfoxRegionalLook>(&a).key.clone();
+    let camera = AshfoxLookCamera { key: key.clone() };
+    a.world_mut().spawn((Fo, camera, Transform::default()));
+    a.world_mut().resource_mut::<NextState<_>>().set(Ph::Active);
+    a.insert_resource(AshfoxRegionalWorld {
+        key,
+        current: "current.json".into(),
+        sha256: None,
+    });
+    let step = std::time::Duration::from_millis(50);
+    a.insert_resource(bevy::time::TimeUpdateStrategy::ManualDuration(step));
+    for _ in 0..1000 {
+        tick(&mut a, 1);
+        let state = rs::<AshfoxRegionalState>(&a);
+        let tiles = state.index().map(|i| i.tiles.len());
+        if state.stats().is_some_and(|s| Some(s.ready) == tiles) {
+            break;
+        }
+    }
+    tick(&mut a, 2);
+    let poses = |a: &mut App| {
+        let mut players = a.world_mut().query::<(Entity, &AnimationPlayer)>();
+        let mut joints = a.world_mut().query::<(&AnimatedBy, &Transform)>();
+        let mut poses = std::collections::HashMap::new();
+        for (id, player) in players.iter(a.world()) {
+            for _ in player.playing_animations() {
+                assert!(poses.insert(id, Vec::new()).is_none());
+            }
+        }
+        for (by, t) in joints.iter(a.world()) {
+            if let Some(pose) = poses.get_mut(&by.0) {
+                pose.push(*t);
+            }
+        }
+        assert_eq!(poses.len(), 3);
+        poses
+    };
+    let before = poses(&mut a);
+    tick(&mut a, 3);
+    for (id, pose) in poses(&mut a) {
+        assert_ne!(pose, before[&id]);
     }
 }

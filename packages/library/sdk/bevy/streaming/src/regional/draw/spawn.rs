@@ -321,14 +321,8 @@ fn follow(
             draw.models
                 .request(&open.source, &header.archetypes, p.archetype);
             let anchor = anchor_of(header, p, picture.origin);
-            let model = &header.archetypes[p.archetype];
-            let id = (model.interior.is_some()
-                || model
-                    .batch
-                    .as_ref()
-                    .is_some_and(|b| b.runs.iter().any(|r| r.driver.is_some())))
-            .then(|| p.id.clone());
-            (p.archetype, stand(header, p.archetype, anchor, p.turn), id)
+            let place = stand(header, p.archetype, anchor, p.turn);
+            (p.archetype, place, Some(p.id.clone()))
         });
         let wanted = wanted.collect();
         let side = header.tile_blocks;

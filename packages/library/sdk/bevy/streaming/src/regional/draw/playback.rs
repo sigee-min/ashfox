@@ -34,6 +34,14 @@ impl Timing {
             return None;
         }
         let doc: Value = serde_json::from_slice(json).ok()?;
+        // An embedded occurrence owns its clip through structures(), even when it is first.
+        if doc["nodes"]
+            .as_array()?
+            .iter()
+            .any(|n| n["extras"]["ashfoxProp"]["clip"] == 0)
+        {
+            return None;
+        }
         let extras = &doc["animations"][0]["extras"];
         let duration = extras["ashfoxDurationSeconds"].as_f64()? as f32;
         if duration <= 0. {
@@ -185,17 +193,18 @@ pub(crate) fn animate(
     time: Res<Time>,
     camera: Query<&GlobalTransform, With<AshfoxLookCamera>>,
     children: Query<&Children>,
-    mut props: Query<(Entity, &GlobalTransform, &mut Placed)>,
+    mut props: Query<(Entity, &GlobalTransform, &InheritedVisibility, &mut Placed)>,
     mut players: Query<&mut AnimationPlayer>,
     mut targets: Query<&mut Transform, With<AnimationTargetId>>,
 ) {
     let Some(eye) = camera.iter().next() else {
         return;
     };
-    for (root, at, mut prop) in &mut props {
+    for (root, at, visible, mut prop) in &mut props {
         let prop = &mut *prop;
         let clip = &prop.clip;
-        if eye.translation().distance_squared(at.translation()) > 32. * 32. {
+        // Coarser resident tiles can contain the same placement as the shown tile.
+        if !visible.get() || eye.translation().distance_squared(at.translation()) > 32. * 32. {
             if let Some(binding) = prop.binding.take() {
                 for entity in binding.players {
                     if let Ok(mut player) = players.get_mut(entity) {

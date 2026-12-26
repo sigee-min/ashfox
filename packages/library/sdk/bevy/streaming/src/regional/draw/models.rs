@@ -94,7 +94,7 @@ pub(crate) struct Models {
 pub(crate) struct Raising {
     pub(crate) root: Entity,
     pub(crate) assets: Waiting,
-    /// Archetype and place of each model, from the root.
+    /// Archetype, local transform and placement ID. Clusters take their IDs before scene spawn.
     pub(crate) wanted: Vec<(usize, Transform, Option<String>)>,
     /// Archetype of each kind of small plant and the places of its plants, from the root.
     pub(crate) plants: Vec<(usize, Vec<Transform>)>,
@@ -570,10 +570,17 @@ fn raise(
             .clusters
             .prepare(key, tile, assets, picture.arrays.as_ref());
         for (at, place, id) in tile.wanted.drain(..) {
+            let design = &header.archetypes[at];
             let model = match picture.models.settled(at) {
                 Some(Ok(model)) => model,
                 Some(Err(why)) => {
-                    if let Some(id) = id {
+                    let driven = design
+                        .batch
+                        .as_ref()
+                        .is_some_and(|b| b.runs.iter().any(|r| r.driver.is_some()));
+                    if let Some(id) = id
+                        && (design.interior.is_some() || driven)
+                    {
                         let message = format!("exterior of {id}: {why}");
                         if picture.models.reported.insert(id) {
                             commands.trigger(AshfoxTileFailed { key, message });
@@ -588,7 +595,6 @@ fn raise(
             look.apply(&mut entity);
             if let Some(id) = id {
                 picture.models.play(at, &mut entity, &id, 0);
-                let design = &header.archetypes[at];
                 if let Some(inside) = design.interior.as_ref().filter(|i| !i.rooms.is_empty()) {
                     let light = picture.models.lighting.entry(at).or_insert_with(|| {
                         RoomLighting::new(
@@ -605,7 +611,9 @@ fn raise(
                         .models
                         .fixtures(&mut entity, design, at, building, None, false);
                 }
-                entity.insert(Exterior(id));
+                if design.interior.is_some() {
+                    entity.insert(Exterior(id));
+                }
             }
             tile.raised.push(entity.id());
         }
