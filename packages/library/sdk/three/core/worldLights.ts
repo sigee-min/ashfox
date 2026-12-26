@@ -473,6 +473,10 @@ export function createWorldLighting(
   const droppedShadow: PointSlot[] = [];
   const ineligibleShadow: PointSlot[] = [];
   const eligibleShadow: PointSlot[] = [];
+  const resetQueues = () => {
+    droppedNonShadow.length = droppedShadow.length = 0;
+    ineligibleShadow.length = eligibleShadow.length = 0;
+  };
   const nonShadowIdle: IdleCursor = { empty: 0, dropped: 0 };
   const shadowIdle: IdleCursor = { empty: 0, dropped: 0 };
   const location = new THREE.Vector3();
@@ -504,8 +508,7 @@ export function createWorldLighting(
     slots = buildSlots(group, count, shadows, pointShadows);
     selection = createLightSelectionScratch(count);
     slotMap = createLightKeyTable<PointSlot>(count);
-    droppedNonShadow.length = droppedShadow.length = 0;
-    ineligibleShadow.length = eligibleShadow.length = 0;
+    resetQueues();
     initial = true;
   };
   const rooms = createRoomLight(() => slots);
@@ -553,19 +556,16 @@ export function createWorldLighting(
       camera.getWorldPosition(location);
       camera.getWorldDirection(ahead).add(location);
       root.worldToLocal(location);
+      const outdoor = activeOutdoorLevel(resolvedSchedule, stage, state?.urbanStageLighting);
+      const fixtures = index.roomFixtures(outdoor);
       if (!index.hasLights() || count === 0) {
         clearSlots();
-        return rooms.update(root, location, dt, lamps, index, resolvedSchedule, lightTime.value);
+        return rooms.update(root, location, dt, lamps, fixtures, resolvedSchedule, lightTime.value);
       }
       root.worldToLocal(ahead).sub(location);
-      const outdoor = activeOutdoorLevel(resolvedSchedule, stage, state?.urbanStageLighting);
       const nearby = rankNearbyLights(index, location, ahead, count, outdoor, selection);
       if (!nearby) return clearSlots();
-      // Pre-classify pool slots once per frame so assignment passes avoid nested scans.
-      droppedNonShadow.length = 0;
-      droppedShadow.length = 0;
-      ineligibleShadow.length = 0;
-      eligibleShadow.length = 0;
+      resetQueues();
       let nonShadowEmpty = count;
       let shadowEmpty = shadows;
       for (let i = 0; i < slots.length; i += 1) {
@@ -680,7 +680,7 @@ export function createWorldLighting(
           );
         }
       }
-      rooms.update(root, location, dt, lamps, index, resolvedSchedule, lightTime.value);
+      rooms.update(root, location, dt, lamps, fixtures, resolvedSchedule, lightTime.value);
     },
     bindWindows(part: THREE.Object3D, meshes?: readonly THREE.Mesh[]): () => void {
       if (chunks.has(part)) return () => controller.unbindWindows(part);

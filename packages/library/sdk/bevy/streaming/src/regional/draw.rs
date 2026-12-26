@@ -139,6 +139,10 @@ impl Plugin for RegionalDrawPlugin {
         }
         configure_ashfox_sets(app);
         app.add_observer(playback::bind_fixtures)
+            .add_systems(
+                Update,
+                models::remember_switches.before(AshfoxSet::StreamDiff),
+            )
             .insert_resource(RegionalRenderer)
             .insert_resource(uploads)
             .init_resource::<AshfoxRegionalLook>()

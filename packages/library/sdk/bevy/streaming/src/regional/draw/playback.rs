@@ -190,12 +190,12 @@ pub(crate) fn structures(
 
 pub(crate) fn animate(
     mut commands: Commands,
-    time: Res<Time>,
+    (time, clips): (Res<Time>, Res<Assets<AnimationClip>>),
     camera: Query<&GlobalTransform, With<AshfoxLookCamera>>,
-    children: Query<&Children>,
+    (children, attached): (Query<&Children>, Query<(), With<AnimatedBy>>),
     mut props: Query<(Entity, &GlobalTransform, &InheritedVisibility, &mut Placed)>,
     mut players: Query<&mut AnimationPlayer>,
-    mut targets: Query<&mut Transform, With<AnimationTargetId>>,
+    mut targets: Query<(&mut Transform, &AnimationTargetId)>,
 ) {
     let Some(eye) = camera.iter().next() else {
         return;
@@ -212,7 +212,7 @@ pub(crate) fn animate(
                     }
                 }
                 for (entity, rest) in binding.rest {
-                    if let Ok(mut target) = targets.get_mut(entity) {
+                    if let Ok((mut target, _)) = targets.get_mut(entity) {
                         *target = rest;
                     }
                 }
@@ -220,6 +220,9 @@ pub(crate) fn animate(
             continue;
         }
         if prop.binding.is_none() {
+            let Some(animation) = clips.get(clip.source) else {
+                continue;
+            };
             let mut binding = Binding {
                 players: Vec::new(),
                 rest: Vec::new(),
@@ -231,7 +234,9 @@ pub(crate) fn animate(
                         .insert(AnimationGraphHandle(clip.graph.clone()));
                     binding.players.push(child);
                 }
-                if let Ok(target) = targets.get(child) {
+                if let Ok((target, id)) = targets.get(child)
+                    && animation.curves_for_target(*id).is_some()
+                {
                     binding.rest.push((child, *target));
                 }
             }
@@ -240,6 +245,22 @@ pub(crate) fn animate(
             }
             prop.binding = Some(binding);
         }
+        let binding = prop.binding.as_ref().unwrap();
+        // A clip with all its animated joints disconnected has nothing to sample.
+        if !binding
+            .rest
+            .iter()
+            .any(|(entity, _)| attached.contains(*entity))
+        {
+            for &entity in &binding.players {
+                if let Ok(mut player) = players.get_mut(entity)
+                    && player.is_playing_animation(clip.node)
+                {
+                    player.stop(clip.node);
+                }
+            }
+            continue;
+        }
         let duration = clip.timing.duration;
         let seek = if clip.timing.looping {
             ((time.elapsed_secs_f64() / f64::from(duration) + f64::from(prop.phase)).fract() as f32)
@@ -247,7 +268,7 @@ pub(crate) fn animate(
         } else {
             time.elapsed_secs().min(duration)
         };
-        for &entity in &prop.binding.as_ref().unwrap().players {
+        for &entity in &binding.players {
             if let Ok(mut player) = players.get_mut(entity) {
                 player.play(clip.node).pause().set_seek_time(seek);
             }

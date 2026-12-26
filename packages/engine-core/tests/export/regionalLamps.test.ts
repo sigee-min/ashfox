@@ -121,6 +121,7 @@ const run = async (): Promise<void> => {
     import { createRegionalDraw, createRegionalModels } from './packages/library/sdk/three/core/regionalDraw';
     import { PostGbufferPass } from './packages/library/sdk/three/core/postGbuffer';
     import glsl from './packages/library/sdk/three/adapters/v185/shaders/post.glsl';
+    import { createWorldLighting } from './packages/library/sdk/three/core/worldLights';
     import { regionalFixtures } from './packages/library/sdk/three/core/regionalFixtures';
     export async function run() {
       // The second glowing block on each facade has no switch.
@@ -134,7 +135,7 @@ const run = async (): Promise<void> => {
       const header = {blockMeters:1,arrays:{},archetypes:[{id:'room',pivot:[0,0],
         bounds:{min:[-1,-1,-1],max:[2,4,1]},files:[{role:'exterior.glb'}],
         targets:[{key:id,role:'exterior',faces:[[0,0,0,36]],exclude:[],joints:[]}],
-        lights:[{id,room:'r',when:'interior',position:[1.5,3.5,1.5],radius:6,color:'#ffffff',intensity:6,members:[{id,target:0}]}],
+        lights:[{id,fixture:'interior',sourceKind:'building',room:'r',when:'interior',position:[1.5,3.5,1.5],radius:6,color:'#ffffff',intensity:6,members:[{id,target:0}]}],
         interior:{origin:[0,1,0],rooms:[{id:'r',clear:[0,16,0,64,80,64],
           openings:[{kind:'window',transmits:true,beyond:'exterior',clearArea:256,outward:[0,0,1]}],
           emitters:[{id,at:[24,40,24],defaultOn:false}]}]}}]};
@@ -155,14 +156,15 @@ const run = async (): Promise<void> => {
       const pass = new PostGbufferPass(renderer,section('gbufferVert'),section('postCore')+section('gbufferFrag'),
         fallback,new T.Matrix4(),new T.Matrix4());
       renderer.setRenderTarget(target);
-      const frames = ['0','2','0','0'].map((owner,frame)=>{
-        if (frame===0 || frame===3) {
-          if (frame===3) placements.reverse();
+      const pool = createWorldLighting(new T.Group(), undefined, {maxLights:0});
+      const frames = [null,'0','2','0','0',null,null].map((owner,frame)=>{
+        if (frame===0 || frame===4 || frame===6) {
+          if (frame===4) placements.reverse();
           draw.show(tile,true);
           draw.flush();
         }
-        const active = regionalFixtures(header,placements,new Map([[owner+'/bulb',true]]));
-        draw.lightWindows({fixtures:new Map(active.interiorLights.map(l=>[l.id,l]))});
+        const active = regionalFixtures(header,placements,new Map(owner ? [[owner+'/bulb',true]] : []));
+        pool.setLights(active); pool.update(camera,0); draw.lightWindows(pool.rooms.windows);
         renderer.render(root,camera);
         renderer.readRenderTargetPixels(target,0,0,4,1,bytesOut);
         const result = [renderer.info.render.calls,...[0,4,8,12].map(i=>bytesOut[i])];
@@ -178,7 +180,7 @@ const run = async (): Promise<void> => {
       for (const p of placements) { p.turn = p.x+1; p.y = 4; }
       for (const [mode,lux,expected] of [
         ['switch',1,[16,0]], ['replace',1,[0,0]], ['plain',1,[16,16]],
-        ['cluster',2,[8,8]], ['day',1,[0,0]], ['absent',1,[0,0]],
+        ['cluster',2,[8,8]], ['day',1,[0,0]], ['night',1,[16,16]], ['absent',1,[0,0]],
       ]) {
         if (mode==='replace') placements[0] = {...placements[0],id:'new'};
         if (mode==='plain') room.emitters = [];
@@ -189,19 +191,28 @@ const run = async (): Promise<void> => {
         draw.show(tile,true);
         draw.flush();
         const active = regionalFixtures(header,placements,new Map([['0/bulb',true]]));
-        draw.lightWindows({fixtures:new Map([...active.interiorLights,...active.nightLights].map(l=>[l.id,l])),
-          schedule:{luxPerUnit:lux,outdoorLightLevel:mode==='day'?0:1}});
+        pool.setLights(active);
+        pool.setStage(mode,{luxPerUnit:lux,outdoorLightLevel:mode==='day'?0:1});
+        pool.update(camera,0); draw.lightWindows(pool.rooms.windows);
+        if (mode==='day' || mode==='night') {
+          camera.position.y = 2;
+          renderer.render(root,camera);
+          renderer.readRenderTargetPixels(target,0,0,4,1,bytesOut);
+          if (bytesOut[0] !== (mode==='day'?0:255)) throw Error(mode+' surface '+bytesOut[0]);
+          camera.position.y = 5;
+        }
         renderer.render(root,camera);
         renderer.readRenderTargetPixels(target,0,0,4,1,bytesOut);
         const actual = [bytesOut[0],bytesOut[8]];
         if (String(actual)!==String(expected)) throw Error(mode+' backing '+actual+' expected '+expected);
       }
-      pass.dispose(); mrt.dispose(); fallback.dispose();
+      pool.dispose(); pass.dispose(); mrt.dispose(); fallback.dispose();
       draw.dispose(); models.dispose(); target.dispose(); renderer.dispose();
       return frames;
     }`);
   const left = [1, 255, 255, 0, 255];
-  assert.deepEqual(pixels, [left, [1, 0, 255, 255, 255], left, left]);
+  const off = [1, 0, 255, 0, 255];
+  assert.deepEqual(pixels, [off, left, [1, 0, 255, 255, 255], left, left, off, off]);
 };
 
 registerTest(run());

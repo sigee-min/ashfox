@@ -13,9 +13,9 @@ use super::look::AshfoxRegionalLook;
 use super::maps::{MapAssets, MapFiles, read_maps};
 use super::playback::{Clip, Timing};
 use super::ready::{Uploads, Waiting};
-use super::spawn::WorldPicture;
 use crate::regional::plugin::{AshfoxRegionalState, AshfoxTileFailed};
 use crate::regional::source::RegionalSource;
+use crate::regional::world::OpenWorld;
 use ashfox_bevy_foundation::regional::{RegionalArchetype, RegionalFileRef, RegionalMaps, TileKey};
 use ashfox_bevy_foundation::{AshfoxWorldPhase, AssetKey, GlbDecodeLimits, normalize_glb};
 use ashfox_bevy_look::interiors::RoomLighting;
@@ -31,6 +31,7 @@ use bevy::ecs::system::{Commands, EntityCommands, Query, Res, ResMut, SystemPara
 use bevy::gltf::{Gltf, GltfExtras};
 use bevy::log::error;
 use bevy::mesh::{Mesh, Mesh3d};
+use bevy::prelude::{DetectChanges, DetectChangesMut};
 use bevy::state::state_scoped::DespawnOnExit;
 use bevy::tasks::{AsyncComputeTaskPool, IoTaskPool, Task, block_on, poll_once};
 use bevy::transform::components::Transform;
@@ -79,6 +80,7 @@ impl Dress {
 #[derive(Default)]
 pub(crate) struct Models {
     lighting: HashMap<usize, RoomLighting>,
+    switches: HashMap<String, bevy::platform::collections::HashMap<String, bool>>,
     models: HashMap<usize, Model>,
     shapes: HashMap<usize, Shape>,
     /// The `interior.glb` of the buildings near the eye, by archetype.
@@ -398,7 +400,42 @@ fn outcome(model: &Model) -> Option<Result<&Handle<WorldAsset>, &str>> {
 }
 
 #[derive(bevy::ecs::component::Component)]
-struct Exterior(String);
+pub(super) struct Exterior(String, u64);
+
+// Parent and child tiles can both hold the same building. Commit edits before
+// either tile leaves and update the other copy even while it is hidden.
+pub(super) fn remember_switches(
+    mut buildings: Query<(&Exterior, &mut RoomLighting)>,
+    mut state: ResMut<AshfoxRegionalState>,
+) {
+    let state = &mut *state;
+    for open in state.open.iter_mut().chain(&mut state.next) {
+        let switches = &mut open.picture.models.switches;
+        let mut changed = HashSet::new();
+        for (Exterior(id, serial), mut light) in &mut buildings {
+            if *serial == open.serial
+                && light.is_changed()
+                && let Some(edits) = light.bypass_change_detection().take_edits()
+            {
+                switches.insert(id.clone(), edits.clone());
+                changed.insert(id.clone());
+            }
+        }
+        if changed.is_empty() {
+            continue;
+        }
+        for (Exterior(id, serial), mut light) in &mut buildings {
+            if *serial == open.serial && changed.contains(id) {
+                light.restore(&switches[id]);
+            }
+        }
+        for id in changed {
+            if switches[&id].is_empty() {
+                switches.remove(&id);
+            }
+        }
+    }
+}
 
 #[derive(SystemParam)]
 pub(crate) struct Scenes<'w, 's> {
@@ -522,8 +559,7 @@ pub(crate) fn raise_models(
             arrays: picture.arrays.clone(),
         };
         for (key, tile) in raise(
-            &open.index.header,
-            picture,
+            open,
             &mut commands,
             &scenes,
             &look,
@@ -537,14 +573,15 @@ pub(crate) fn raise_models(
 
 /// Stands what has its models and answers the tiles that are complete.
 fn raise(
-    header: &ashfox_bevy_foundation::regional::RegionalHeader,
-    picture: &mut WorldPicture,
+    open: &mut OpenWorld,
     commands: &mut Commands,
     scenes: &Scenes,
     look: &Dress,
     shapes: &mut Assets<Mesh>,
     assets: &mut ClusterAssets,
 ) -> Vec<(TileKey, Waiting)> {
+    let header = &open.index.header;
+    let picture = &mut open.picture;
     let mut complete: Vec<TileKey> = Vec::new();
     for (&key, tile) in &mut picture.raising {
         if tile.stood {
@@ -605,14 +642,18 @@ fn raise(
                         )
                         .exterior(design.pivot)
                     });
-                    entity.insert(light.clone());
+                    let mut placed = light.clone();
+                    if let Some(changes) = picture.models.switches.get(&id) {
+                        placed.restore(changes);
+                    }
+                    entity.insert(placed);
                     let building = entity.id();
                     picture
                         .models
                         .fixtures(&mut entity, design, at, building, None, false);
                 }
                 if design.interior.is_some() {
-                    entity.insert(Exterior(id));
+                    entity.insert(Exterior(id, open.serial));
                 }
             }
             tile.raised.push(entity.id());

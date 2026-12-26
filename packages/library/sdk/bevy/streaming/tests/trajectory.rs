@@ -143,6 +143,16 @@ fn regional_vectors_take_memory_in_one_order() {
         let input = [&[furnished.to_string()], &lines[1..]].concat().join("\n");
         assert_eq!(read_regional_index(&input).is_ok(), valid, "{peer} {area}");
         if valid && area > 0 {
+            let mut missing = furnished.clone();
+            let house = &mut missing["archetypes"][0];
+            house["files"] = serde_json::json!([{"role":"exterior.glb","path":"lamp.glb","bytes":1,"sha256":"sha256:0"}]);
+            house["targets"] = serde_json::json!([{"key":"wick","role":"exterior","faces":[],"exclude":[],"joints":[]}]);
+            house["interior"]["rooms"][0]["emitters"] =
+                serde_json::json!([{"id":"wick","at":[16,32,16],"defaultOn":false}]);
+            let input = [&[missing.to_string()], &lines[1..]].concat().join("\n");
+            assert!(
+                read_regional_index(&input).is_err_and(|e| e.to_string().contains("stale emitter"))
+            );
             for (path, key) in [
                 ("0/openings/0", "treads"),
                 ("0/openings/0", "recesses"),

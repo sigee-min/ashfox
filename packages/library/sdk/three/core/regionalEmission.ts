@@ -14,7 +14,8 @@ export function resolveEmission(spots: readonly THREE.Matrix4[], lights?: Window
   }
 }
 
-export const powered = (spot: THREE.Matrix4, target: number) => !owners.get(spot)?.get(target)?.off;
+export const powered = (spot: THREE.Matrix4, target: number | undefined) =>
+  target === undefined || !owners.get(spot)?.get(target)?.off;
 
 // Resolve element ranges before joint partitioning. When a vertex straddles
 // two targets, split the shared corner without changing element order.

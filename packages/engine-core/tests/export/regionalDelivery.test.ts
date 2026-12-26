@@ -31,6 +31,7 @@ import * as wi from '../../src/project/world/intent';
 import { checkDelivery, insides, withDelivery } from '../support/regionalfaces';
 import { registerTest } from '../support/pending';
 import {
+  initialLights,
   KIT,
   WORLD,
   structureOf,
@@ -868,8 +869,26 @@ const run = async (root: string): Promise<void> => {
     const line = JSON.stringify(header, (_, value) => (value === record ? wrong : value));
     assert.throws(() => spec.readRegionalHeader(line), path);
   };
-  const light = hall.lights!.find((l) => l.members[0]!.prop !== undefined)!;
+  const room = inside.rooms.find((r) => r.emitters.some((e) => !e.defaultOn))!;
+  const off = room.emitters.find((e) => !e.defaultOn)!;
+  assert.ok(!initialLights.some((l) => l.id === off.id));
+  const light = hall.lights!.find((l) => l.id === off.id)!;
+  assert.equal(light?.room, room.id);
+  const pendant = initialLights.find((l) => l.id === 'gallery:light:glow')!;
+  assert.equal(light.radius, 15);
+  assert.ok(Math.abs(light.intensity / pendant.intensity - 120 / 50) < 1e-6);
+  reject(
+    hall.lights!,
+    hall.lights!.filter((l) => l !== light),
+    /stale emitter/,
+  );
   const member = light.members[0]!;
+  const prop = inside.props[member.prop!]!;
+  assert.equal(light.position[1] - prop.position[1], 13 / 16);
+  assert.equal(
+    prop.occurrence + ':' + header.archetypes[prop.archetype]!.targets![member.target]!.key,
+    off.id,
+  );
   const local = hall.targets!.find((t) => t.faces.length)!;
   reject(member, { ...member, prop: inside.props.length }, /invalid light member/);
   reject(light, { ...light, members: [member, member] }, /invalid light member/);

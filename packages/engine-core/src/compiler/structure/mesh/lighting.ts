@@ -756,8 +756,7 @@ export const collectStructureLights = (
   grid: StructureGrid,
   descs: readonly BlockDescriptor[],
   emissiveAliases: EmissiveAliases,
-): readonly PlayableLight[] =>
-  collectInteriorLights(grid, collectBlockLights(grid, descs, emissiveAliases));
+) => collectInteriorLights(grid, collectBlockLights(grid, descs, emissiveAliases));
 
 /**
  * Sky visibility (view-independent occlusion) plus the runtime light descriptors. Block,
@@ -776,7 +775,7 @@ export const computeStructureLighting = (
   floodSkyLight(grid, descs, sky, createRingQueue(sky.length));
   return {
     lighting: { size: grid.size, sky },
-    lights: collectStructureLights(grid, descs, emissiveAliases),
+    lights: collectStructureLights(grid, descs, emissiveAliases).initial,
   };
 };
 

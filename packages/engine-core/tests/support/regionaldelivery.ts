@@ -31,6 +31,8 @@ import type {
 const files = new Map<string, { path: string; source: string }>();
 const put = (path: string, source: string) => files.set(path, { path, source });
 for (const [name, source] of loadStdLibsCached()) put(virtualLibraryLogicalPath(name), source);
+const hearth = virtualLibraryLogicalPath('std/asset/furniture/fireplace');
+put(hearth, files.get(hearth)!.source.replace('default_on = true', 'default_on = false'));
 const kiln = require.resolve('../../../../docs/showcase/assets/structures/kiln_hall.ashfox');
 const cellar = `floor vault { at = -3b; height = 3b;
   room pit { from = (2b, 2b); size = (13b, 9b); kind = storage; } } floor ground {`;
@@ -83,6 +85,7 @@ export const WORLD = `ashfox 1 world w { import "./kit.ashfox" as k; seed = 3; b
   preview gate { at = (48m, 30m, 60m); target = (0m, 10m, 0m); } }`;
 const hallPath = 'a/kiln.ashfox';
 const kilnStructure = compileDirectoryStructure(files, hallPath, evaluateStructureQuality, []);
+export const initialLights = kilnStructure.structure.playableMeta.lights;
 const compiled = (path: string) =>
   path === hallPath
     ? kilnStructure
