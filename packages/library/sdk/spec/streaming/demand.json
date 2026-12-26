@@ -1,0 +1,236 @@
+[
+  {
+    "name": "movement, frustum, projected need, distance, then stable identity",
+    "input": {
+      "current": {
+        "revision": "b",
+        "epoch": 2
+      },
+      "work": [
+        {
+          "revision": "b",
+          "epoch": 2,
+          "id": "0/0/0",
+          "movement": false,
+          "frustum": false,
+          "projected": 80,
+          "distance": 2,
+          "age": 0
+        },
+        {
+          "revision": "b",
+          "epoch": 2,
+          "id": "0/1/1",
+          "movement": false,
+          "frustum": true,
+          "projected": 8,
+          "distance": 2,
+          "age": 0
+        },
+        {
+          "revision": "b",
+          "epoch": 2,
+          "id": "0/0/1",
+          "movement": false,
+          "frustum": true,
+          "projected": 8,
+          "distance": 2,
+          "age": 0
+        },
+        {
+          "revision": "b",
+          "epoch": 2,
+          "id": "0/1/2",
+          "movement": false,
+          "frustum": true,
+          "projected": 8,
+          "distance": 1,
+          "age": 0
+        },
+        {
+          "revision": "b",
+          "epoch": 2,
+          "id": "0/1/3",
+          "movement": false,
+          "frustum": true,
+          "projected": 9,
+          "distance": 2,
+          "age": 0
+        },
+        {
+          "revision": "b",
+          "epoch": 2,
+          "id": "0/1/4",
+          "movement": true,
+          "frustum": false,
+          "projected": 0,
+          "distance": 2,
+          "age": 0
+        }
+      ],
+      "maxWait": 5,
+      "places": 6
+    },
+    "expected": ["0/1/4", "0/1/3", "0/1/2", "0/0/1", "0/1/1", "0/0/0"]
+  },
+  {
+    "name": "a queued room ages past fresh visible movement",
+    "input": {
+      "current": {
+        "revision": "b",
+        "epoch": 2
+      },
+      "work": [
+        {
+          "revision": "b",
+          "epoch": 2,
+          "id": "0/0/0",
+          "movement": true,
+          "frustum": true,
+          "projected": 0,
+          "distance": 2,
+          "age": 0
+        },
+        {
+          "revision": "b",
+          "epoch": 2,
+          "id": "0/1/1:room",
+          "movement": false,
+          "frustum": false,
+          "projected": 0,
+          "distance": 2,
+          "age": 5
+        }
+      ],
+      "maxWait": 5,
+      "places": 1
+    },
+    "expected": ["0/1/1:room"]
+  },
+  {
+    "name": "rapid turn drops previous view before admission",
+    "input": {
+      "current": {
+        "revision": "b",
+        "epoch": 2
+      },
+      "work": [
+        {
+          "revision": "b",
+          "epoch": 1,
+          "id": "0/1/1",
+          "movement": true,
+          "frustum": true,
+          "projected": 0,
+          "distance": 2,
+          "age": 0
+        },
+        {
+          "revision": "b",
+          "epoch": 2,
+          "id": "0/1/-1",
+          "movement": false,
+          "frustum": true,
+          "projected": 0,
+          "distance": 2,
+          "age": 0
+        }
+      ],
+      "maxWait": 5,
+      "places": 1
+    },
+    "expected": ["0/1/-1"]
+  },
+  {
+    "name": "teleport during decode cannot take the only place",
+    "input": {
+      "current": {
+        "revision": "b",
+        "epoch": 2
+      },
+      "work": [
+        {
+          "revision": "b",
+          "epoch": 1,
+          "id": "0/0/0",
+          "movement": false,
+          "frustum": false,
+          "projected": 0,
+          "distance": 2,
+          "age": 8
+        },
+        {
+          "revision": "b",
+          "epoch": 2,
+          "id": "0/8/9",
+          "movement": false,
+          "frustum": false,
+          "projected": 0,
+          "distance": 2,
+          "age": 0
+        }
+      ],
+      "maxWait": 5,
+      "places": 1
+    },
+    "expected": ["0/8/9"]
+  },
+  {
+    "name": "rebase discards results at reused coordinates",
+    "input": {
+      "current": {
+        "revision": "b",
+        "epoch": 2
+      },
+      "work": [
+        {
+          "revision": "b",
+          "epoch": 1,
+          "id": "0/0/0",
+          "movement": false,
+          "frustum": false,
+          "projected": 0,
+          "distance": 2,
+          "age": 0
+        }
+      ],
+      "maxWait": 5,
+      "places": 1
+    },
+    "expected": []
+  },
+  {
+    "name": "replacement ignores stale work despite equal epoch",
+    "input": {
+      "current": {
+        "revision": "b",
+        "epoch": 2
+      },
+      "work": [
+        {
+          "revision": "a",
+          "epoch": 2,
+          "id": "0/1/1",
+          "movement": true,
+          "frustum": false,
+          "projected": 0,
+          "distance": 2,
+          "age": 0
+        },
+        {
+          "revision": "b",
+          "epoch": 2,
+          "id": "0/0/0",
+          "movement": false,
+          "frustum": false,
+          "projected": 0,
+          "distance": 2,
+          "age": 0
+        }
+      ],
+      "maxWait": 5,
+      "places": 1
+    },
+    "expected": ["0/0/0"]
+  }
+]

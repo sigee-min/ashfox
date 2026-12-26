@@ -1,0 +1,93 @@
+[
+  {
+    "name": "seam belongs to positive side",
+    "input": {
+      "tileBlocks": 64,
+      "bounds": {
+        "minTx": -4,
+        "minTz": -4,
+        "maxTx": 4,
+        "maxTz": 4
+      },
+      "position": [64, 9.6, 0]
+    },
+    "expected": ["0/0/-1", "0/1/-1", "0/2/-1", "0/0/0", "0/1/0", "0/2/0", "0/0/1", "0/1/1", "0/2/1"]
+  },
+  {
+    "name": "negative fractional start clipped on two edges",
+    "input": {
+      "tileBlocks": 64,
+      "bounds": {
+        "minTx": -1,
+        "minTz": -1,
+        "maxTx": 3,
+        "maxTz": 3
+      },
+      "position": [-0.5, 9.6, -64]
+    },
+    "expected": ["0/-1/-1", "0/0/-1", "0/-1/0", "0/0/0"]
+  },
+  {
+    "name": "only proven second-ring cells, once",
+    "input": {
+      "tileBlocks": 64,
+      "bounds": {
+        "minTx": -4,
+        "minTz": -4,
+        "maxTx": 4,
+        "maxTz": 4
+      },
+      "position": [1, 9.6, 1],
+      "dependencies": [
+        {
+          "chunk": [0, -2],
+          "reason": "sweep"
+        },
+        {
+          "chunk": [0, -2],
+          "reason": "support"
+        },
+        {
+          "chunk": [-2, 0],
+          "reason": "support"
+        },
+        {
+          "chunk": [2, 2],
+          "reason": "exterior"
+        },
+        {
+          "chunk": [3, 0],
+          "reason": "sweep"
+        }
+      ]
+    },
+    "expected": [
+      "0/0/-2",
+      "0/-1/-1",
+      "0/0/-1",
+      "0/1/-1",
+      "0/-2/0",
+      "0/-1/0",
+      "0/0/0",
+      "0/1/0",
+      "0/-1/1",
+      "0/0/1",
+      "0/1/1",
+      "0/2/2"
+    ]
+  },
+  {
+    "name": "upper bound excluded",
+    "input": {
+      "tileBlocks": 64,
+      "bounds": {
+        "minTx": -4,
+        "minTz": -4,
+        "maxTx": 4,
+        "maxTz": 4
+      },
+      "position": [256, 9.6, 0]
+    },
+    "expected": []
+  }
+]
