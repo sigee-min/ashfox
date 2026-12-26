@@ -998,6 +998,10 @@ const runAll = async (): Promise<void> => {
     created: 1,
     active: 0,
     pooled: 1,
+    refused: 0,
+    cooldown: 0,
+    stolen: 0,
+    failed: 0,
   });
   assert.equal(audio.loopStartedActive, 1);
   assert.equal(audio.loopPausedOnDispose, true);

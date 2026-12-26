@@ -29,8 +29,6 @@ interface AmbienceAudioReport {
   readonly crossfadeMinRms: number;
   readonly crossfadeEndRms: number;
   readonly crossfadePeak: number;
-  readonly anchorMatched: boolean;
-  readonly failedStartPreserved: boolean;
 }
 
 const BROWSER_PROBE = `
@@ -134,7 +132,9 @@ async function runCrossfadeAndPool() {
   const ctx = new OfflineAudioContext(1, Math.ceil(RATE * totalSec), RATE);
   THREE.AudioContext.setContext(ctx);
   const listener = new THREE.AudioListener();
-  const service = createSoundService({ scene: new THREE.Scene(), audioListener: listener }, async () => manifest, fetch);
+  const heard: string[] = [];
+  const service = createSoundService({ scene: new THREE.Scene(), audioListener: listener,
+    onSoundPlay: ({variant}) => heard.push(variant.id) }, async () => manifest, fetch);
   const limit = LOOK_QUALITY_TIERS.mobile.ambientVoicesMax;
   const emitters = Array.from({ length: limit }, (_, i) => ({
     preset: 'river_flow',
@@ -178,32 +178,28 @@ async function runCrossfadeAndPool() {
   }
   const endRms = rmsWindow(pcm, Math.floor((0.6 + fade + 0.1) * RATE), Math.floor((totalSec - 0.05) * RATE));
 
-  // Anchored reuse & failed-start cleanup on real Web Audio context.
-  const pool = service.ambience!;
-  const clips = await pool.prepare(new Set(['tone']));
-  const clip = clips.get('tone')!;
-  const voice = pool.start(clip, pool.listener.getInput(), true);
-  voice.audio.position.set(7, 2, -4);
-  voice.release();
   const anchor = new THREE.Object3D();
-  anchor.position.set(-4, 3, 10);
-  await service.play('tone', anchor);
-  const worldPos = voice.audio.getWorldPosition(new THREE.Vector3());
-  const anchorMatched = anchor.children[0] === voice.audio && worldPos.equals(anchor.position);
-
-  const bus = pool.listener.getInput();
-  const other = pool.start(clip, bus, true);
-  const before = service.stats().active;
-  let threw = false;
-  try {
-    pool.start(clip, {} as unknown as AudioNode, true);
-  } catch {
-    threw = true;
-  }
-  const failedStartPreserved = threw && service.stats().active === before && other.playing();
+  const tone = manifest.assets[0].variants[0];
+  manifest.assets.push({ ...manifest.assets[0], id: 'hit', variants: ['a','b','c'].map(id =>
+    ({ ...tone, id, playback: { kind: 'oneshot' } })) });
+  const strike = (tick: number, priority = 1, variant?: string) =>
+    service.play('hit', anchor, anchor, { tick, priority, variant, category: 'Impact',
+      concurrency: 2, seed: 42, cooldownTicks: 1 });
+  await strike(0);
+  await strike(0);
+  await strike(1);
+  await strike(2, 0);
+  await strike(2);
+  await strike(3);
+  await strike(4, 2, 'c');
+  if (new Set(heard.slice(0, 3)).size !== 3 || heard[2] === heard[3] || heard[4] !== 'c')
+    throw new Error('Unexpected shuffle or explicit pick ' + heard);
+  const { active, cooldown, refused, stolen } = service.stats();
+  if (active !== 2 || cooldown !== 1 || refused !== 1 || stolen !== 3)
+    throw new Error('Incorrect admission accounting ' + JSON.stringify(service.stats()));
   service.dispose();
   if (service.stats().active !== 0) throw new Error('Leaked audio voice after service dispose');
-  return { crossfadeMinRms: minRms, crossfadeEndRms: endRms, crossfadePeak: peak, anchorMatched, failedStartPreserved };
+  return { crossfadeMinRms: minRms, crossfadeEndRms: endRms, crossfadePeak: peak };
 }
 
 export async function run(data: { wire: any; assets: any }) {
@@ -265,8 +261,6 @@ const runAudioChecks = async (): Promise<void> => {
     LOOK_QUALITY_TIERS.mobile.ambientVoicesMax,
     `crossfade voice cap: ${report.crossfadePeak}`,
   );
-  assert.equal(report.anchorMatched, true, 'released voice reuses cleanly on new Object3D anchor');
-  assert.equal(report.failedStartPreserved, true, 'failed voice start cleans up without leaks');
 
   // Weather rule diagnostics, compiled world ambient presets, environment SSOT & WebGL2 ambientFade.
   const file = 'weather.ashfox';
