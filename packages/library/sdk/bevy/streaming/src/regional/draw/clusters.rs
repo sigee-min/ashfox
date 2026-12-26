@@ -403,6 +403,9 @@ impl Clusters {
             });
             tile.assets.materials.push(handle.id().untyped());
             let material = handle.clone();
+            // Preserve the depth-tie order of 32-row vegetation groups within a
+            // surface. Read groups back to front, keeping authored rows in order.
+            let mut ordered = entries.chunks(32).rev().flatten();
             for block in entries.chunks(BLOCK - 1) {
                 let span = Self::allocate(
                     &mut self.blocks,
@@ -424,7 +427,7 @@ impl Clusters {
                 slots.push([delta.extend(0.).to_array(), [0.; 4]]);
                 let mut min = Vec3::splat(f32::INFINITY);
                 let mut max = Vec3::splat(f32::NEG_INFINITY);
-                for &(place, row) in block {
+                for &(place, row) in ordered.by_ref().take(block.len()) {
                     let axis = place.rotation * Vec3::X;
                     let center = place.transform_point(row.bounds.center.into()) + delta;
                     let half =
