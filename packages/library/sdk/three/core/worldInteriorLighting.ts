@@ -6,6 +6,7 @@ import type { RankedLight } from './worldLightRank';
 import type { LampHazeUniforms } from './lampHaze';
 import type {
   Box16,
+  RegionalDesign,
   RegionalInterior,
   RegionalLight,
   RoomOpeningRecord,
@@ -523,6 +524,7 @@ export interface WindowLighting {
 /** Mean outgoing radiance behind the glass. The incident beam lights the floor
  * and returns from the ground. The pane itself supplies the exit transmission. */
 export const windowRadiance = (
+  { lights = [], interior }: RegionalDesign,
   room: StructureRoomRecord,
   scale: number,
   { fixtures, schedule }: WindowLighting,
@@ -563,28 +565,40 @@ export const windowRadiance = (
       .multiply(ground.clone().addScalar(1));
     beam.fromArray(day.sun).multiply(ground.addScalar(slope));
   }
-  // A distant opening mostly sees the lower room. Approximate the receiving
-  // rectangle by its solid angle about the centre at each source height.
-  const sources = room.emitters.map(({ id, at }) => {
-    const height = Math.max(0, (at[1] - b) * unit);
-    const omega = 4 * Math.atan2((x * z) / 4, height * Math.hypot(height, x / 2, z / 2));
-    return { id, fraction: omega / Math.PI };
-  });
+  // Sample the resident bounce directly below each lamp. The isotropic
+  // 4π and Lambertian 1/π cancel. Only gain minus one is indirect.
+  const floorY = interior!.origin[1] + b / 16;
+  const sources = lights
+    .filter((lamp) => lamp.room === room.id)
+    .map(({ id, position, radius, when }) => {
+      const height = Math.max(0, position[1] - floorY) * scale;
+      const d2 = height * height;
+      const cutoff = Math.max(0, 1 - (height / radius) ** 4);
+      const falloff = (cutoff * cutoff) / Math.max(d2, 0.01);
+      const level = when === 'night' ? (schedule?.outdoorLightLevel ?? 1) : 1;
+      return { id, fraction: (4 * level * falloff * d2) / (surface + 4 * Math.PI * d2) };
+    });
   const color = new THREE.Color(),
     tint = new THREE.Color();
   return (id: string, turn: number) => {
     color.setRGB(0, 0, 0);
-    for (const emitter of sources) {
-      const lamp = fixtures.get(id + '/' + emitter.id);
-      if (lamp) color.add(tint.set(lamp.color).multiplyScalar(lamp.intensity * emitter.fraction));
+    for (const source of sources) {
+      const lamp = fixtures.get(id + '/' + source.id);
+      if (lamp) color.add(tint.set(lamp.color).multiplyScalar(lamp.intensity * source.fraction));
     }
     color.multiplyScalar(WALL_CEILING_REFLECTANCE / (schedule?.luxPerUnit ?? 1));
     if (day) {
       sun.fromArray(day.direction).applyAxisAngle(THREE.Object3D.DEFAULT_UP, (-turn * Math.PI) / 2);
       const projected = openings.reduce((sum, n) => sum + Math.max(0, sun.dot(n)), 0);
-      color.add(sky).add(tint.copy(beam).multiplyScalar(projected / Math.PI));
+      color.add(
+        tint
+          .copy(beam)
+          .multiplyScalar(projected / Math.PI)
+          .add(sky)
+          .multiplyScalar(1 / surface),
+      );
     }
-    return color.multiplyScalar(rho / ((1 - rho) * surface));
+    return color.multiplyScalar(rho / (1 - rho));
   };
 };
 

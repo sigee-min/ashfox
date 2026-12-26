@@ -685,7 +685,7 @@ const lightBacking = (
     name.endsWith('_backing_' + r.id.split('/').pop()),
   );
   if (!room || !closed.length) return;
-  const radiance = windowRadiance(room, scale, lighting);
+  const radiance = windowRadiance(design, room, scale, lighting);
   closed.forEach(({ id, turn }, i) => mesh.setColorAt(i, radiance(id, turn)));
   mesh.instanceColor!.needsUpdate = true;
 };

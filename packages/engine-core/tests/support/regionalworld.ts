@@ -2,14 +2,17 @@
  * The one small regional world of the Chrome tests of the SDK, published by the real writer and
  * encoder, and what a page needs to load it through the public `loadWorld`.
  */
+import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { gzipSync } from 'node:zlib';
 import { worldGenerationFiles } from '../../../asset-build/src/node/regionalBuild';
 import { loadBundledStdLibrary } from '../../../asset-build/src/node/stdlib';
+import { environment } from '../../../library/sdk/spec/ambient';
 import { evaluateStructureQuality } from '../../src/audit/structure/evaluate';
 import { openRegionalWorld } from '../../src/export/targets/gltf/world/regional/open';
+import { runBrowserModule, THREE_TEST_PRELUDE } from './chromeHarness';
 import { fixtureCompilerHash, fixtureKey, sharedFixtureAsync } from './fixturecache';
 
 const STRUCTURES = join(__dirname, '../../../../docs/showcase/assets');
@@ -107,26 +110,23 @@ const publish = async (
   };
 };
 
-export const crowdedHallFixture = () =>
-  publish(source('box { from = (5b, 1b, 4b); to = (7b, 3b, 5b); block = lamp; }'));
+const publishedHall = async (lanterns = ''): Promise<RegionalFixture> => {
+  const input = source(lanterns);
+  const read = [input.configuration, input.files, [...input.virtualLibraries!]];
+  const key = fixtureKey({
+    content: createHash('sha256').update(JSON.stringify(read)).digest('hex'),
+    compiler: fixtureCompilerHash(),
+    flags: { publish: 'regionalFixture' },
+  });
+  return sharedFixtureAsync(key, () => publish(input), {
+    encode: (fixture) => Buffer.from(JSON.stringify(fixture)),
+    decode: (bytes) => JSON.parse(bytes.toString()) as RegionalFixture,
+  });
+};
 
 let made: Promise<RegionalFixture> | undefined;
 
-/** Published once per CI job and read by every suite of it (`fixturecache.ts`). */
-export const regionalFixture = (): Promise<RegionalFixture> =>
-  (made ??= (async () => {
-    const input = source();
-    const read = [input.configuration, input.files, [...input.virtualLibraries!]];
-    const key = fixtureKey({
-      content: createHash('sha256').update(JSON.stringify(read)).digest('hex'),
-      compiler: fixtureCompilerHash(),
-      flags: { publish: 'regionalFixture' },
-    });
-    return sharedFixtureAsync(key, () => publish(input), {
-      encode: (fixture) => Buffer.from(JSON.stringify(fixture)),
-      decode: (bytes) => JSON.parse(bytes.toString()) as RegionalFixture,
-    });
-  })());
+export const regionalFixture = (): Promise<RegionalFixture> => (made ??= publishedHall());
 
 /**
  * Page code that goes with a `RegionalFixture` payload: `await regionalPage(fixture)` gives the
@@ -159,3 +159,67 @@ const regionalPage = async (fixture: any) => {
   return { fetchFn, transcoder, files };
 };
 `;
+
+/** Run one group of scenes with the same crowded halls and a fresh WebGL context. */
+export const runHallScene = async (scene: string): Promise<void> => {
+  const fixture = await publishedHall(
+    'box { from = (5b, 1b, 4b); to = (7b, 3b, 5b); block = lamp; }',
+  );
+  const res = await runBrowserModule<{ ok: boolean; glErr: number }, unknown>(
+    `
+    import * as THREE from 'three';
+    import { WetnessController } from './packages/library/sdk/spec/wetness';
+    import { createAshfoxRuntime, createWorldWeatherController } from './packages/library/sdk/three/adapters/v185';
+    ${THREE_TEST_PRELUDE}
+    ${REGIONAL_PAGE}
+    // The box of one hall of the shown tiles, in the space of the scene.
+    const hallBox = (root: THREE.Object3D, slot = 0) => {
+      const box = new THREE.Box3(), at = new THREE.Matrix4();
+      root.updateMatrixWorld(true);
+      root.getObjectByName('kit.hall')!.traverse((o) => {
+        const mesh = o as THREE.InstancedMesh;
+        if (!mesh.isInstancedMesh || !mesh.count) return;
+        mesh.geometry.computeBoundingBox();
+        mesh.getMatrixAt(slot, at);
+        box.union(mesh.geometry.boundingBox!.clone().applyMatrix4(at.premultiply(mesh.matrixWorld)));
+      });
+      return box;
+    };
+    export async function run(p: any) {
+      const { fetchFn, transcoder, files } = await regionalPage(p.fixture);
+      const renderer = new THREE.WebGLRenderer({ antialias: false, preserveDrawingBuffer: true });
+      renderer.setSize(64, 64, false);
+      const gl = renderer.getContext();
+      const cam = new THREE.PerspectiveCamera(60, 1, 0.1, 4000);
+      { const ws = new THREE.Scene(), wb = new THREE.Mesh(new THREE.BoxGeometry(), new THREE.MeshStandardMaterial()); ws.add(wb); renderer.render(ws, cam); wb.geometry.dispose(); wb.material.dispose(); }
+      const baseTex = renderer.info.memory.textures, baseGeo = renderer.info.memory.geometries;
+      const renderSum = (scene: THREE.Scene, c: THREE.Camera) => {
+        renderer.setClearColor(0x000000, 1); renderer.render(scene, c);
+        const px = new Uint8Array(64 * 64 * 4);
+        gl.readPixels(0, 0, 64, 64, gl.RGBA, gl.UNSIGNED_BYTE, px);
+        let lit = 0;
+        for (let i = 0; i < px.length; i += 4) if (px[i]! + px[i + 1]! + px[i + 2]! > 0) lit += 1;
+        return { lit, px };
+      };
+      const mount = async (rt: ReturnType<typeof createAshfoxRuntime>, over: Record<string, unknown> = {}) => {
+        const world = await rt.loadWorld('current.json', { transcoder, enableAtmosphere: false, lighting: { maxLights: 2, shadowLights: 0 }, ...over });
+        cam.position.set(48, 30, 60); cam.lookAt(0, 10, 0); cam.updateMatrixWorld(true);
+        await world.streamAround(cam);
+        return world;
+      };
+      try {
+        ${scene}
+        eq(renderer.info.memory.textures - baseTex, 0, 'zero leaked GPU textures');
+        eq(renderer.info.memory.geometries - baseGeo, 0, 'zero leaked GPU geometries');
+        return { ok: true, glErr: gl.getError() };
+      } finally {
+        renderer.dispose();
+        renderer.forceContextLoss();
+      }
+    }
+    `,
+    { fixture, clearProfile: environment.profiles.clear },
+  );
+  assert.equal(res.ok, true);
+  assert.equal(res.glErr, 0);
+};

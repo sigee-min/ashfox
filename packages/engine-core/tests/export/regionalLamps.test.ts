@@ -125,14 +125,19 @@ const run = async (): Promise<void> => {
     export async function run() {
       // The second glowing block on each facade has no switch.
       const geometry = mergeGeometries([0,1].map(x=>new T.BoxGeometry(.8,.8,.8).translate(x,0,0)));
-      const bytes = await new GLTFExporter().parseAsync(new T.Mesh(geometry,
-        new T.MeshStandardMaterial({emissive:0xffffff})), {binary:true});
-      const id = 'bulb', at = [0,0,0], noop = ()=>{};
+      const bulbs = new T.Mesh(geometry,new T.MeshStandardMaterial({emissive:0xffffff}));
+      const backing = new T.Mesh(new T.BoxGeometry(.8,.8,.8),new T.MeshStandardMaterial({name:'room_backing_r'}));
+      backing.userData.ashfoxRole = 'window_backing';
+      backing.position.y = 3;
+      const bytes = await new GLTFExporter().parseAsync(new T.Group().add(bulbs,backing), {binary:true});
+      const id = 'bulb', noop = ()=>{};
       const header = {blockMeters:1,arrays:{},archetypes:[{id:'room',pivot:[0,0],
-        bounds:{min:[-1,-1,-1],max:[2,1,1]},files:[{role:'exterior.glb'}],
+        bounds:{min:[-1,-1,-1],max:[2,4,1]},files:[{role:'exterior.glb'}],
         targets:[{key:id,role:'exterior',faces:[[0,0,0,36]],exclude:[],joints:[]}],
-        lights:[{id,room:'r',when:'interior',position:at,members:[{id,target:0}]}],
-        interior:{origin:at,rooms:[{id:'r',emitters:[{id,at,defaultOn:false}]}]}}]};
+        lights:[{id,room:'r',when:'interior',position:[1.5,3.5,1.5],radius:6,color:'#ffffff',intensity:6,members:[{id,target:0}]}],
+        interior:{origin:[0,1,0],rooms:[{id:'r',clear:[0,16,0,64,80,64],
+          openings:[{kind:'window',transmits:true,beyond:'exterior',clearArea:256,outward:[0,0,1]}],
+          emitters:[{id,at:[24,40,24],defaultOn:false}]}]}}]};
       const models = createRegionalModels({index:{header},file:()=>new Uint8Array(bytes)},
         {release:noop},(_,err)=>{throw err},new AbortController().signal,noop,noop);
       await models.load(0);
@@ -166,6 +171,31 @@ const run = async (): Promise<void> => {
         if ([0,4,8,12].some((i,j)=>bytesOut[i]!==result[j+1])) throw Error('Bloom emission differs from the visible lamps');
         return result;
       });
+      const design = header.archetypes[0], lamp = design.lights[0], room = design.interior.rooms[0];
+      camera.position.y = 5;
+      renderer.setRenderTarget(target);
+      // Both turns, elevated placements, switched, unswitched, clustered and replaced.
+      for (const p of placements) { p.turn = p.x+1; p.y = 4; }
+      for (const [mode,lux,expected] of [
+        ['switch',1,[16,0]], ['replace',1,[0,0]], ['plain',1,[16,16]],
+        ['cluster',2,[8,8]], ['day',1,[0,0]], ['absent',1,[0,0]],
+      ]) {
+        if (mode==='replace') placements[0] = {...placements[0],id:'new'};
+        if (mode==='plain') room.emitters = [];
+        if (mode==='cluster') lamp.members.push({id:'other',target:1});
+        if (mode==='day') lamp.when = 'night';
+        if (mode==='absent') design.lights = [];
+        placements.reverse();
+        draw.show(tile,true);
+        draw.flush();
+        const active = regionalFixtures(header,placements,new Map([['0/bulb',true]]));
+        draw.lightWindows({fixtures:new Map([...active.interiorLights,...active.nightLights].map(l=>[l.id,l])),
+          schedule:{luxPerUnit:lux,outdoorLightLevel:mode==='day'?0:1}});
+        renderer.render(root,camera);
+        renderer.readRenderTargetPixels(target,0,0,4,1,bytesOut);
+        const actual = [bytesOut[0],bytesOut[8]];
+        if (String(actual)!==String(expected)) throw Error(mode+' backing '+actual+' expected '+expected);
+      }
       pass.dispose(); mrt.dispose(); fallback.dispose();
       draw.dispose(); models.dispose(); target.dispose(); renderer.dispose();
       return frames;
