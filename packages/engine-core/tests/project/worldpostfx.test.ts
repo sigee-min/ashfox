@@ -740,12 +740,15 @@ export async function run() {
   };
   const a1Sc = new THREE.Scene(), a1Geo = new THREE.PlaneGeometry(2, 2), a1Cam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0.1, 10); a1Cam.position.z = 5;
   const a1M = new THREE.MeshBasicMaterial({ color: new THREE.Color(0.18, 0.18, 0.18), toneMapped: false }); a1Sc.add(new THREE.Mesh(a1Geo, a1M));
-  const a1Read = (c: number, ev: number, dbg: 'final' | 'bloom') => {
-    a1M.color.setRGB(c, c, c);
+  const a1Read = (c: number | [number, number, number], ev: number, dbg: 'final' | 'bloom') => {
+    if (typeof c === 'number') a1M.color.setRGB(c, c, c);
+    else a1M.color.setRGB(...c);
     graph.render(a1Sc, a1Cam, { exposureEv: ev, cameraCut: true, taa: false, passes: { gtao: false, ssr: false, bloom: dbg === 'bloom', agx: dbg === 'final' }, debugView: dbg, filmGrade: { saturation: 1, shadowFade: 0, highlightFade: 0 } });
-    return mRead(16, 12)[0]!;
+    return mRead(16, 12);
   };
-  const a1Probe = { ramp: [a1Read(0.18, 0, 'final'), a1Read(1, 0, 'final'), a1Read(16, 0, 'final')], bl: [a1Read(0.95, 0, 'bloom'), a1Read(0.48, 1, 'bloom'), a1Read(2, 0, 'bloom')], aoStaticOff: !postGlsl.includes('ao * mat.a'), slOnce: !((graph as any).pipe.screenLighting.applyMat.fragmentShader as string).includes('contactVis / max(macroAo'), bloomSamplers: progSamplers((graph as any).pipe.mats.bloomExtract) };
+  const highlights = ([[1.38, 2.13, 2.92], [2.1, 2.17, 2.25], [3.81, 3.35, 1.82]] as const)
+    .map(rgb => a1Read([...rgb], 4, 'final'));
+  const a1Probe = { highlights, ramp: [a1Read(0.18, 0, 'final')[0]!, a1Read(1, 0, 'final')[0]!, a1Read(16, 0, 'final')[0]!], bl: [a1Read(0.95, 0, 'bloom')[0]!, a1Read(0.48, 1, 'bloom')[0]!, a1Read(2, 0, 'bloom')[0]!], aoStaticOff: !postGlsl.includes('ao * mat.a'), slOnce: !((graph as any).pipe.screenLighting.applyMat.fragmentShader as string).includes('contactVis / max(macroAo'), bloomSamplers: progSamplers((graph as any).pipe.mats.bloomExtract) };
   a1Geo.dispose(); a1M.dispose();
   // #3512: prewarm write masks, retired cube ownership, producer/hook generation, loss/restore & budgets.
   const pwRes = await (async () => {
@@ -958,6 +961,7 @@ const runSkyWebgl = async (): Promise<void> => {
       skipsWater: boolean;
     };
     a1Probe: {
+      highlights: number[][];
       ramp: number[];
       bl: number[];
       aoStaticOff: boolean;
@@ -1353,6 +1357,15 @@ const runSkyWebgl = async (): Promise<void> => {
   );
   // #3491: single AgX 2.2 curve (no 16% midtone lift / 0.76 shoulder), exposed-white bloom knee, single AO.
   const a1 = r.a1Probe;
+  const [sky, cloud, flame] = a1.highlights;
+  assert.ok(
+    sky![0]! < sky![1]! &&
+      sky![1]! < sky![2]! &&
+      sky![0]! < cloud![0]! &&
+      flame![0]! > flame![1]! &&
+      flame![1]! > flame![2]!,
+    JSON.stringify(a1.highlights),
+  );
   assert.ok(
     Math.abs(a1.ramp[0]! - 128) <= 3 &&
       Math.abs(a1.ramp[1]! - 202) <= 3 &&
