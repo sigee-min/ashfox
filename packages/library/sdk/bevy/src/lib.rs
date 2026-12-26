@@ -6,6 +6,13 @@
 //! GLB client asset source ([`register_ashfox_glb_source`], registered **before** `AssetPlugin`),
 //! and `ashfox-bevy-look`'s native render bindings.
 //!
+//! ## Sound packs
+//! Enable `--features audio` for WAV and Ogg Vorbis. Add `AshfoxPlugins`
+//! after Bevy's `DefaultPlugins`, insert `audio::AshfoxSounds::new(manifest)`
+//! with the game manifest handle and put a `SpatialListener` on the camera.
+//! The generated world example accepts `--features client,audio`.
+//! With `MinimalPlugins` and no Bevy AudioPlugin the same decisions run headless.
+//!
 //! ## Schedule Order (epic #3434)
 //! In `Update`, [`configure_ashfox_sets`] enforces explicit [`bevy::ecs::schedule::ApplyDeferred`]
 //! boundaries between:
@@ -14,6 +21,10 @@
 //! In `PostUpdate`, [`AshfoxRuntimePlugin`] chains:
 //! `AnimationSystems -> TransformSystems::Propagate -> AshfoxPostSet::SocketConsumers`
 //! so socket consumers always observe posed bone transforms and propagated global transforms.
+
+pub mod audio;
+#[cfg(feature = "audio")]
+pub use audio::AshfoxAudioPlugin;
 
 /// Host-driven game interactions.
 pub mod ux;
@@ -409,6 +420,8 @@ impl Plugin for AshfoxRuntimePlugin {
         )
         .add_systems(OnExit(AshfoxWorldPhase::Active), cleanup_host_on_exit)
         .add_observer(on_instance_removed);
+        #[cfg(not(feature = "audio"))]
+        app.add_systems(Update, audio::report_disabled);
         #[cfg(feature = "client")]
         app.add_observer(on_gltf_instance_ready)
             .add_plugins(vfx::EffectsPlugin);
@@ -424,13 +437,16 @@ pub struct AshfoxPlugins;
 
 impl PluginGroup for AshfoxPlugins {
     fn build(self) -> PluginGroupBuilder {
-        PluginGroupBuilder::start::<Self>()
+        let group = PluginGroupBuilder::start::<Self>()
             .add(AshfoxAssetsPlugin)
             .add(AshfoxOriginPlugin)
             .add(AshfoxRegionalPlugin)
             .add(AshfoxLookPlugin::new())
             .add(AshfoxAnimationPlugin)
-            .add(AshfoxRuntimePlugin)
+            .add(AshfoxRuntimePlugin);
+        #[cfg(feature = "audio")]
+        let group = group.add(AshfoxAudioPlugin);
+        group
     }
 }
 

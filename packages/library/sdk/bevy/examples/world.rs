@@ -1,6 +1,7 @@
 //! Native offscreen client example (`--features client`): draws the regional world of a game pack
 //! into one PNG for each stage of the day, without opening a window.
 //!
+//! Add the `audio` feature alongside `client` to play spatial sound cues.
 //! Usage:
 //! `ASHFOX_REAL_EXPORT_DIR=/path/to/pack ASHFOX_CAPTURE_DIR=/tmp/captures cargo run --features client --example world`
 
@@ -92,6 +93,8 @@ fn harbor() -> (SubApps, Handle<Image>, bevy::ecs::entity::Entity) {
         CorePipelinePlugin,
         GltfPlugin::default(),
         PbrPlugin::default(),
+        #[cfg(feature = "audio")]
+        bevy::audio::AudioPlugin::default(),
         AshfoxPlugins,
     ));
     app.finish();
@@ -110,6 +113,8 @@ fn harbor() -> (SubApps, Handle<Image>, bevy::ecs::entity::Entity) {
     let camera = world
         .spawn((
             Camera3d::default(),
+            #[cfg(feature = "audio")]
+            bevy::audio::SpatialListener::default(),
             bevy::pbr::AtmosphereSettings::default(),
             RenderTarget::Image(target.clone().into()),
             AshfoxLookCamera { key: key.clone() },
@@ -141,6 +146,8 @@ fn harbor() -> (SubApps, Handle<Image>, bevy::ecs::entity::Entity) {
         .and_then(|m| m.worlds.iter().next())
         .map(|(id, entry)| AshfoxRegionalWorld::of(id.clone(), entry))
         .expect("a world in manifest.json");
+    #[cfg(feature = "audio")]
+    world.insert_resource(ashfox_bevy::audio::AshfoxSounds::new(manifest));
     world.insert_resource(regional);
     (apps, target, camera)
 }
