@@ -183,11 +183,18 @@ const finalizeEvalResult = (
 };
 
 const applyRootStyle = (state: EvalState, rootPath: string, styleRef: string): void => {
-  const [alias, id] = styleRef.split('.');
+  const [alias] = styleRef.split('.');
   const imp = state.units.get(rootPath)!.imports.find((i) => i.alias === alias);
-  const rec = imp && state.units.get(state.relative(rootPath, imp.path))?.records?.[id!];
-  if (!imp || rec?.schema !== 'structure_style')
-    return failEval(rootPath, 'structure.unknown-style', 'Unknown structure style ' + styleRef);
+  const rec =
+    imp && state.catalog.records.find('structure_style', { file: rootPath, id: styleRef });
+  if (!imp || !rec)
+    throw new StructureInputError({
+      code: 'structure.unknown-style',
+      file: rootPath,
+      span: imp?.pathSpan,
+      expected: 'imported structure style',
+      actual: styleRef,
+    });
   state.usedImports.get(rootPath)?.add(imp.alias);
   state.catalog = {
     ...state.catalog,
@@ -293,7 +300,7 @@ const evaluateStructure = (
   const result = evaluateResolvedStructure(
     catalog,
     rootPath,
-    resolveStructureUnitDesigns(units, relative),
+    resolveStructureUnitDesigns(units, relative, catalog),
     relative,
   );
   if (!evaluatedGridCache) return result;
@@ -505,6 +512,7 @@ const buildVariantUnit = (
 };
 
 function* designVariants(
+  catalog: StructureCatalog,
   rootPath: string,
   units: ReadonlyMap<string, StructureSourceUnit>,
   relative: Relative,
@@ -512,7 +520,7 @@ function* designVariants(
   const root = units.get(rootPath);
   const names = root ? Object.keys(root.rawDesigns ?? {}) : [];
   if (!root || names.length === 0) return;
-  const resolved = resolveStructureUnitDesigns(units, relative);
+  const resolved = resolveStructureUnitDesigns(units, relative, catalog);
   const resolvedRoot = resolved.units.get(rootPath)!;
   const designs =
     resolved.designs.get(rootPath) ??
@@ -538,7 +546,7 @@ export const compileStructureDesignVariants = (
   blockSettings: AshfoxBlockSettings = DEFAULT_ASHFOX_SETTINGS.blocks,
 ): ReadonlyMap<string, StructureProduct> => {
   const out = new Map<string, StructureProduct>();
-  for (const [designName, variant] of designVariants(rootPath, units, relative)) {
+  for (const [designName, variant] of designVariants(catalog, rootPath, units, relative)) {
     out.set(
       designName,
       compileEvaluatedStructure(

@@ -4,7 +4,7 @@
  * is drawn by its own models and only lends its colour to the light bake.
  */
 import type { RegionalMaterialExtras } from '../../../../../../../../packages/library/sdk/spec/regionalIndex';
-import { resolveSurfaces } from '../../../../../compiler/surface/surfaces';
+import { resolveSurfaces, surfaceBinding } from '../../../../../compiler/surface/surfaces';
 import { surfaceOf, type SurfaceCatalog } from '../../../../../compiler/surface/surfaceLookup';
 import type { RegionalPlan } from '../../../../../compiler/world/regional';
 import type { RecordRegistry } from '../../../../../project/stdlib/records';
@@ -42,12 +42,11 @@ const skinNames = (
   records: RecordRegistry,
   ref: WorldBlockRef,
 ): SkinNames => {
-  let name = ref.name;
-  if (ref.schema === 'block') {
-    const block = records.get('block', { file: ref.path, id: ref.name, target: ref.path });
-    const bound = block.value.surface;
-    name = bound.includes('.') ? records.get('surface', { file: block.file, id: bound }).id : bound;
-  }
+  const target = { file: ref.path, id: ref.name, target: ref.path };
+  const block = ref.schema === 'block' ? records.get('block', target) : undefined;
+  const name = block
+    ? surfaceBinding(records, block, block.value.surface)
+    : records.binding(records.get('surface', target));
   return { top: name, side: surfaceOf(catalog, name).value.side ?? name };
 };
 

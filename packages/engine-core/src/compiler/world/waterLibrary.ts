@@ -36,7 +36,6 @@ export interface WaterPresetFields {
 }
 
 interface ResolvedWorldWaterLibrary {
-  readonly select: (id: string, file: string) => WaterPresetFields;
   readonly presets: Readonly<Record<WaterPresetId, WaterPresetFields>>;
   readonly rules: ReadonlyMap<WaterBodyKind, WaterPresetId>;
 }
@@ -94,27 +93,17 @@ const bindWaterRules = (
 };
 
 const parseWaterModule = (scope: RecordScope, modulePath: string): ResolvedWorldWaterLibrary => {
-  const entries = scope.records;
   const rules = new Map<WaterBodyKind, WaterPresetId>();
   const presets = Object.create(null) as Record<string, WaterPresetFields>;
-  for (const entry of entries.all('water_preset')) {
+  for (const entry of scope.records.all('water_preset')) {
+    if (entry.file !== modulePath) continue;
     const row = projectWater(entry);
     presets[row.preset] = row;
-    if (entry.file === modulePath) bindWaterRules(rules, entry, row.preset);
+    bindWaterRules(rules, entry, row.preset);
   }
   if (!rules.size)
     return failWorld(modulePath, ZERO_SPAN, 'exported water derivation rules', 'missing');
-  return Object.freeze({
-    select(id: string, file: string) {
-      if (Object.hasOwn(presets, id)) return presets[id]!;
-      if (id.indexOf('.') < 0)
-        return failWorld(file, ZERO_SPAN, 'water preset', id, Object.keys(presets));
-      const record = entries.get('water_preset', { file, id });
-      return presets[presetLabel(record.id)]!;
-    },
-    presets: Object.freeze(presets),
-    rules,
-  });
+  return Object.freeze({ presets: Object.freeze(presets), rules });
 };
 
 /** Resolves the implicit `std/core/water/presets` module into presets + derivation rules. */

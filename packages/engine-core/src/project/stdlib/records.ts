@@ -1,5 +1,6 @@
 import { extractExportedDesignData } from '../program/syntax/designExtract';
 import type { SourceSpan } from '../source/contract';
+import { INDEX_PATH } from './defaults';
 import { resolveImportPath } from './resolve';
 import { choices, compareText, suggestionText } from '@ashfox/internal-contracts';
 import type { TypedDesign } from '../program/syntax/schemas';
@@ -18,14 +19,15 @@ interface RecordRef {
   readonly id: string;
   readonly file: string;
   readonly target?: string;
+  readonly span?: SourceSpan;
 }
 
 export interface RecordRegistry {
   all<S extends SchemaId>(schema: S): readonly RecordEntry<S>[];
-  get<S extends SchemaId>(schema: S, ref: RecordRef): RecordEntry<S>;
+  find<S extends SchemaId>(schema: S, ref: RecordRef): RecordEntry<S> | undefined;
+  binding(record: RecordEntry<SchemaId>): string;
+  get<S extends SchemaId>(schema: S | readonly S[], ref: RecordRef): RecordEntry<S>;
 }
-
-type Entries = Map<SchemaId, Map<string, RecordEntry<SchemaId>>>;
 
 // Avoid lowering untyped modules in the block grammar. The enclosing domain owns those.
 const declaresRecords = ({ tokens }: ReturnType<typeof lexProgramSource>) => {
@@ -101,32 +103,6 @@ export interface RecordScope {
   readonly module: (file: string) => RecordModule | undefined;
 }
 
-const collect = (bySchema: Entries, file: string, unit: RecordModule) => {
-  for (const [id, design] of unit.typedDesigns) {
-    const entries = bySchema.get(design.schema) ?? new Map<string, RecordEntry<SchemaId>>();
-    const existing = entries.get(id);
-    if (existing)
-      throw new SourceFailureError([
-        {
-          code: 'record.duplicate',
-          file,
-          location: sourceLocation(file, unit.spans.get(id)),
-          message:
-            'Duplicate ' +
-            design.schema +
-            ' record ' +
-            id +
-            ' in ' +
-            existing.file +
-            ' and ' +
-            file,
-        },
-      ]);
-    entries.set(id, Object.freeze({ ...design, id, file, span: unit.spans.get(id) }));
-    bySchema.set(design.schema, entries);
-  }
-};
-
 export type RecordModuleCache = Map<string, RecordModule | null>;
 
 const readRecords = (
@@ -144,7 +120,7 @@ const readRecords = (
   if (cached.hit) return cached.value;
   const lexical = source === undefined ? undefined : lexProgramSource(source);
   const unit =
-    source !== undefined && lexical && declaresRecords(lexical)
+    source !== undefined && lexical && (file === INDEX_PATH || declaresRecords(lexical))
       ? readRecordModule(file, source, reject, { unitKey: file }, lexical)
       : null;
   return writeProvenanceEntry(cache, file, unit, source);
@@ -156,85 +132,158 @@ export const createRecordScope = (
   read: (path: string) => string | undefined,
   reject: Reject = rejectRecord,
   cache?: RecordModuleCache,
-  entry?: { file: string; imports?: readonly { alias: string; path: string; target?: string }[] },
+  programs?: ReadonlyMap<
+    string,
+    { imports: readonly { alias: string; path: string; target?: string }[] }
+  >,
 ): RecordScope => {
   const modules = new Map<string, RecordModule>();
-  const bySchema: Entries = new Map();
+
   for (const file of [...new Set(paths)].sort(compareText)) {
     const unit = readRecords(file, read, reject, cache);
     if (!unit) continue;
     modules.set(file, unit);
-    collect(bySchema, file, unit);
   }
-  const aliases = new Map<string, string>();
-  for (const { alias, path, target = resolveImportPath(entry!.file, path) } of entry?.imports ??
-    []) {
-    if (target) aliases.set(alias, target);
+  const index = modules.get(INDEX_PATH) ?? readRecords(INDEX_PATH, read, reject, cache);
+  const defaults = new Set(index?.aliases.values());
+  // The structure namespace declares its material and optional design packs directly.
+  const structure = index?.aliases.get('structure_surfaces');
+  if (structure)
+    for (const [alias, file] of modules.get(structure)?.aliases ?? []) {
+      if (alias === 'materials' || alias.startsWith('design_')) defaults.add(file);
+    }
+  const aliases = new Map<string, ReadonlyMap<string, string>>();
+  for (const [file, unit] of modules) aliases.set(file, unit.aliases);
+  for (const [file, unit] of programs ?? []) {
+    const imports = new Map<string, string>();
+    for (const { alias, path, target = resolveImportPath(file, path) } of unit.imports)
+      if (target) imports.set(alias, target);
+    aliases.set(file, imports);
   }
   return {
-    records: recordRegistry(modules, bySchema, entry?.file, aliases),
+    records: recordRegistry(modules, defaults, aliases),
     module: (file) => modules.get(file),
   };
 };
 
-export const singleModuleRecords = (file: string, unit: RecordModule) => {
-  const entries: Entries = new Map();
-  collect(entries, file, unit);
-  return recordRegistry(new Map([[file, unit]]), entries);
+export const singleModuleRecords = (file: string, unit: RecordModule) =>
+  recordRegistry(new Map([[file, unit]]), new Set(), new Map([[file, unit.aliases]]));
+
+type Row = RecordEntry<SchemaId>;
+const indexRecords = (
+  modules: ReadonlyMap<string, RecordModule>,
+  defaults: ReadonlySet<string>,
+) => {
+  const byFile = new Map<string, Map<string, Row>>();
+  const standard = new Map<SchemaId, Map<string, Row>>();
+  const sorted = new Map<SchemaId, Row[]>();
+  for (const [file, unit] of modules) {
+    const local = new Map<string, Row>();
+    byFile.set(file, local);
+    for (const [id, design] of unit.typedDesigns) {
+      const row = Object.freeze({ ...design, id, file, span: unit.spans.get(id) });
+      local.set(id, row);
+      const rows = sorted.get(design.schema) ?? [];
+      rows.push(row);
+      sorted.set(design.schema, rows);
+      if (!defaults.has(file)) continue;
+      const names = standard.get(design.schema) ?? new Map<string, Row>();
+      const other = names.get(id);
+      if (other)
+        throw new SourceFailureError([
+          {
+            code: 'record.duplicate',
+            file,
+            location: sourceLocation(file, row.span),
+            message: `Ambiguous default ${design.schema} record ${id} in ${other.file} and ${file}`,
+          },
+        ]);
+      names.set(id, row);
+      standard.set(design.schema, names);
+    }
+  }
+  return { byFile, standard, sorted };
+};
+const productBindings = (sorted: ReadonlyMap<SchemaId, Row[]>, defaults: ReadonlySet<string>) => {
+  const bindings = new Map<Row, string>();
+  for (const rows of sorted.values()) {
+    rows.sort((a, b) => compareText(a.id, b.id) || compareText(a.file, b.file));
+    Object.freeze(rows);
+    // Only flat product slots need disambiguation. Never put module paths in their names.
+    let ordinal = 0;
+    for (const [i, row] of rows.entries()) {
+      if (row.id !== rows[i - 1]?.id) ordinal = 0;
+      if (!ordinal && row.id !== rows[i + 1]?.id) continue;
+      ordinal++;
+      if (!defaults.has(row.file)) bindings.set(row, row.id + '#' + ordinal);
+    }
+  }
+  return bindings;
 };
 
-const lookupRecord = (
-  entries: Map<string, RecordEntry<SchemaId>> | undefined,
-  id: string,
-  ref: RecordRef,
-  target: string | undefined,
-) => {
-  if (!entries || (ref.id !== id && !target)) return;
-  const row = entries.get(id);
-  return !target || row?.file === target ? row : undefined;
+type AliasTable = ReadonlyMap<string, ReadonlyMap<string, string>>;
+const referenceTarget = (aliases: AliasTable, ref: RecordRef) => {
+  const dot = ref.id.indexOf('.');
+  if (dot < 0) return ref.target ?? ref.file;
+  const file = aliases.get(ref.file)?.get(ref.id.slice(0, dot));
+  return ref.target === undefined || ref.target === file ? file : undefined;
 };
+
+const schemaList = <S extends SchemaId>(schema: S | readonly S[]): readonly S[] =>
+  typeof schema === 'string' ? [schema] : schema;
 
 const recordRegistry = (
   modules: Map<string, RecordModule>,
-  bySchema: Entries,
-  owner?: string,
-  aliases?: ReadonlyMap<string, string>,
+  defaults: ReadonlySet<string>,
+  aliases: AliasTable,
 ): RecordRegistry => {
-  const sorted = new Map<SchemaId, readonly RecordEntry<SchemaId>[]>();
-  for (const [schema, entries] of bySchema) {
-    sorted.set(
-      schema,
-      Object.freeze([...entries.values()].sort((a, b) => compareText(a.id, b.id))),
-    );
-  }
+  const { byFile, standard, sorted } = indexRecords(modules, defaults);
+  const bindings = productBindings(sorted, defaults);
+  const find = <S extends SchemaId>(
+    schema: S | readonly S[],
+    ref: RecordRef,
+  ): RecordEntry<S> | undefined => {
+    const dot = ref.id.indexOf('.');
+    const target = referenceTarget(aliases, ref);
+    if (target === undefined) return;
+    const row = byFile.get(target)?.get(ref.id.slice(dot + 1));
+    const schemas = schemaList(schema);
+    if (row && schemas.some((kind) => kind === row.schema)) return row as RecordEntry<S>;
+    if (dot >= 0 || ref.target !== undefined) return;
+    for (const kind of schemas) {
+      const fallback = standard.get(kind)?.get(ref.id);
+      if (fallback) return fallback as RecordEntry<S>;
+    }
+  };
   const records: RecordRegistry = Object.freeze({
     all<S extends SchemaId>(schema: S) {
-      return (sorted.get(schema) ?? []) as readonly RecordEntry<S>[];
+      const rows: readonly Row[] = sorted.get(schema) ?? [];
+      return rows as readonly RecordEntry<S>[];
     },
-    get<S extends SchemaId>(schema: S, ref: RecordRef) {
-      const entries = bySchema.get(schema);
-      const dot = ref.id.indexOf('.');
-      const id = ref.id.slice(dot + 1);
-      const target =
-        dot < 0
-          ? ref.target
-          : (owner === ref.file ? aliases : modules.get(ref.file)?.aliases)?.get(
-              ref.id.slice(0, dot),
-            );
-      const entry = lookupRecord(entries, id, ref, target);
-      if (entry) return entry as RecordEntry<S>;
-      const details = choices(id, sorted.get(schema)?.map((row) => row.id) ?? [], schema);
+    find,
+    binding: (record: Row) => bindings.get(record) ?? record.id,
+    get<S extends SchemaId>(schema: S | readonly S[], ref: RecordRef) {
+      const entry = find(schema, ref);
+      if (entry) return entry;
+      const prefix = ref.id.slice(0, ref.id.indexOf('.') + 1);
+      const id = ref.id.slice(prefix.length);
+      const kinds = schemaList(schema);
+      const names = kinds.flatMap((kind) =>
+        records
+          .all(kind)
+          .filter((row) => find(kind, { ...ref, id: prefix + row.id }) === row)
+          .map((row) => row.id),
+      );
+      const expected = kinds.join(' or ');
+      const details = choices(id, names, expected);
       throw new SourceFailureError([
         {
           ...details,
           code: 'record.unknown',
           file: ref.file,
+          location: sourceLocation(ref.file, ref.span),
           message:
-            'Unknown ' +
-            schema +
-            ' record ' +
-            ref.id +
-            suggestionText(id, details.suggestions ?? []),
+            `Unknown ${expected} record ${ref.id}` + suggestionText(id, details.suggestions ?? []),
         },
       ]);
     },

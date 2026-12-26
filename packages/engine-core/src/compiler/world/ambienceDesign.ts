@@ -114,7 +114,7 @@ const parseAmbienceModule = (
     const voices =
       sources.get(row.file) ?? readImports(scope.module(row.file)!.statements, row.file);
     sources.set(row.file, voices);
-    const preset = parsePresetDesign(row.id, row, voices, row.file);
+    const preset = parsePresetDesign(scope.records.binding(row), row, voices, row.file);
     if (Object.hasOwn(presets, preset.id))
       failWorld(
         row.file,

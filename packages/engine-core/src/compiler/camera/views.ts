@@ -20,6 +20,7 @@ import {
 } from '../../project/directory/previewDecl';
 import type { AshfoxExpr } from '../../project/program/syntax/blockAst';
 import { ashfoxScalarExprValue } from '../../project/program/syntax/blockLowering';
+import type { SourceSpan } from '../../project/source/contract';
 import { SourceFailureError } from '../../project/source/failure';
 import {
   readRecordModule,
@@ -34,6 +35,7 @@ export interface CameraResolver {
     lookEv: number,
     overrides?: CameraOverrides,
     file?: string,
+    span?: SourceSpan,
   ) => ResolvedCamera;
 }
 
@@ -122,7 +124,8 @@ export const createCameraResolver = (
   const unit = readRecordModule(file, source);
   const records = workspace ?? singleModuleRecords(file, unit);
   const presets = new Map<string, string>();
-  for (const { id, value } of records.all('camera_preset')) {
+  for (const { id, value, file: module } of records.all('camera_preset')) {
+    if (module !== file) continue;
     const label = presetLabel(id);
     resolveRecord('world_spawn', label, value, 0, file);
     presets.set(label, id);
@@ -131,11 +134,13 @@ export const createCameraResolver = (
   if (!rules || unit.designs.size !== 1) failDecl(file, 'Expected one camera view-kind design');
   const defaults = readRules(rules, file, new Set(presets.keys()));
   return {
-    resolve: (kind, lookEv, overrides = {}, owner = file) => {
+    resolve: (kind, lookEv, overrides = {}, owner = file, span) => {
       const { preset = defaults.get(kind)!, ...fields } = overrides;
       const entry = records.get('camera_preset', {
         id: presets.get(preset) ?? preset,
+        target: preset.includes('.') ? undefined : file,
         file: owner,
+        span,
       });
       return resolveRecord(kind, preset, { ...entry.value, ...fields }, lookEv, owner);
     },
@@ -171,8 +176,11 @@ export const resolveCameraViews = (
 ): CameraViews =>
   cameraViews(
     resolver.resolve(kind, exposureEv, undefined, source),
-    previews.map(({ name, camera }) =>
-      Object.freeze({ name, camera: resolver.resolve(kind, exposureEv, camera, source) }),
+    previews.map(({ name, camera, fieldSpans }) =>
+      Object.freeze({
+        name,
+        camera: resolver.resolve(kind, exposureEv, camera, source, fieldSpans?.['']),
+      }),
     ),
   );
 

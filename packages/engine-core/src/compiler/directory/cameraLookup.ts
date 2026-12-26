@@ -20,7 +20,7 @@ export const createCameraLookup = (): ModelResources['cameraFor'] => {
   return (files, records) => {
     const file = cameraPath(files);
     const source = files.get(file)?.source;
-    if (records?.all('camera_preset').some((row) => row.file !== file)) {
+    if (records) {
       return createCameraResolver(source, file, records);
     }
     const key = JSON.stringify([file, source]);
@@ -55,7 +55,7 @@ export const previewCamera = (
     (path) => filesByPath.get(path)?.source,
     undefined,
     cache?.recordModules,
-    { file, imports },
+    new Map([[file, { imports }]]),
   );
   return cameraFor(filesByPath, scope.records);
 };
