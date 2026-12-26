@@ -19,7 +19,6 @@ module level_up {
     stereo_spread = 0.44;
     highpass = 220hz;
     filter : lowpass { cutoff = log(0: 13500hz -> 0.4: 6200hz -> 1: 2400hz); q = 0.95; }
-    exciter { amount = 0.75; freq = 2600hz; air = 0.7; }
     pan = -0.1;
     gain { env = ad; attack = 0ms; peak = 0.94; curve = exp; }
   }
@@ -39,7 +38,6 @@ module level_up {
     highpass = 320hz;
     lowpass = 12200hz;
     eq { high = (6200hz, 2.5db); }
-    exciter { amount = 0.65; freq = 2800hz; air = 0.7; }
     fx : shimmer { mix = shimmer_mix; feedback = 18%; shift_semitones = 12st; }
     pan = 0.12;
     gain { env = ad; attack = 0ms; peak = 0.82; curve = exp; }
@@ -56,7 +54,6 @@ module level_up {
     stereo_width = 0.76;
     highpass = 480hz;
     lowpass = 11500hz;
-    exciter { amount = 0.65; freq = 3200hz; air = 0.7; }
     gain { env = ad; attack = 0ms; peak = 0.72; curve = exp; }
   }
 

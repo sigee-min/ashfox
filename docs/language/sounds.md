@@ -56,7 +56,7 @@ Each `seq <id> { ... }` contains optional `start = <dur>;`, `repeat { count = <N
 
 `space` accepts `preset` (`dry_close`, `timber_room`, `stone_hall`, `small_chamber`, `courtyard`, `cavern`, `ethereal`) or custom true-stereo FDN-8 parameters (`mix` `0..0.7`, `decay` `0.03..3s`, `damping` `800..16000hz`, `size` `0.2..3`, `pre_delay_ms` `0..80ms`, `width` `0..1.5`).
 
-Loops crop `[start, end)` and bake a smooth cosine/Hermite overlap `xfade` (`96..min(48000, floor(L/4))` frames). `ashfox check` audits headroom, DC offset, silence ratio, instant onset latency (`<= 2ms` for `oneshot` impact/foley/ui), profile `>3 kHz` presence floor, crest-factor transient punch, spectral envelope fit, stereo phase & IACC decorrelation, loop seam continuity & periodicity, and variant distinctness (`score >= 75` required for `build`). Dry game one-shots should use `dry_close` (`< 6%` mix) or omit `space`, reserving wet reverbs for ambient/distant loops.
+Loops crop `[start, end)` and bake a smooth cosine/Hermite overlap `xfade` (`96..min(48000, floor(L/4))` frames). `ashfox check` uses the acoustic profile (including `impact` for sharp strikes, `dull_impact` for muted knocks, `body_fall`, `scrape`, `whoosh` and `tone`) to assess crest factor, energy above 3 kHz, spectral flatness (noise) and one-shot onset and decay, alongside headroom, DC offset, silence, spectral balance, stereo phase and IACC, loop continuity and periodicity, and variant distinctness (`build` requires all gates to pass and a score of at least 75). Dry game one-shots should use `dry_close` (`< 6%` mix) or omit `space`, reserving wet reverbs for ambient/distant loops.
 
 ## Complete example
 

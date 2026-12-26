@@ -14,7 +14,6 @@ module blunt {
     highpass = 65hz;
     lowpass = 9200hz;
     drive : grit { amount = 1.3; }
-    exciter { amount = 0.55; freq = 2600hz; air = 0.55; }
     gain { env = ad; attack = 0ms; peak = 0.88; curve = exp; }
   }
 
@@ -28,7 +27,6 @@ module blunt {
     crispness = 0.88;
     stereo_width = 0.48;
     highpass = 120hz;
-    exciter { amount = 0.6; freq = 2400hz; air = 0.55; }
     gain { env = ad; attack = 0ms; peak = 0.96; curve = exp; }
   }
 

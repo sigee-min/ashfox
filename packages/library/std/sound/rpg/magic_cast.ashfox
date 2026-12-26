@@ -13,7 +13,6 @@ module magic_cast {
     detune_cents = 14cents;
     filter : bandpass { cutoff = log(0: 780hz -> 1: 5600hz); q = 1.2; }
     highpass = 110hz;
-    exciter { amount = 0.85; freq = 2400hz; air = 0.7; }
     fx : phaser { mix = 24%; rate = 2.2hz; stages = 6; }
     fx : shimmer { mix = shimmer_mix; feedback = 20%; shift_semitones = 12st; }
     gain { env = adsr; attack = 0.5ms; decay = 90ms; sustain = 0.72; release = 80ms; peak = 0.86; }
@@ -28,7 +27,6 @@ module magic_cast {
     highpass = 120hz;
     lowpass = 9800hz;
     drive : tape { amount = 1.4; }
-    exciter { amount = 0.65; freq = 2600hz; air = 0.65; }
     fx : chorus { mix = 18%; rate = 1.8hz; depth = 0.35; }
     gain { env = ad; attack = 0ms; peak = 0.9; curve = exp; }
   }
@@ -47,7 +45,6 @@ module magic_cast {
     stereo_spread = 0.52;
     highpass = 180hz;
     filter : lowpass { cutoff = log(0: 12800hz -> 0.45: 5600hz -> 1: 2200hz); q = 1.0; }
-    exciter { amount = 0.7; freq = 2600hz; air = 0.7; }
     fx : shimmer { mix = shimmer_mix; feedback = 18%; shift_semitones = 12st; }
     gain { env = ad; attack = 0ms; peak = 0.94; curve = exp; }
   }
@@ -63,7 +60,6 @@ module magic_cast {
     stereo_width = 0.82;
     highpass = 520hz;
     lowpass = 11500hz;
-    exciter { amount = 0.65; freq = 3000hz; air = 0.7; }
     gain { env = ad; attack = 0ms; peak = 0.76; curve = exp; }
   }
 
@@ -81,7 +77,6 @@ module magic_cast {
     splash = 0.38;
     stereo_spread = 0.56;
     highpass = 280hz;
-    exciter { amount = 0.6; freq = 3000hz; air = 0.7; }
     gain { env = ad; attack = 0ms; peak = 0.9; curve = exp; }
   }
 

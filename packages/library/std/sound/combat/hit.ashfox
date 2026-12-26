@@ -15,7 +15,6 @@ module hit {
     drive = 1.8;
     stereo_spread = 0.35;
     highpass = 45hz;
-    exciter { amount = 0.6; freq = 2600hz; air = 0.55; }
     gain { env = ad; attack = 0ms; peak = 0.94; curve = exp; }
   }
 

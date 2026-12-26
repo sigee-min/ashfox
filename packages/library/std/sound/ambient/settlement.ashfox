@@ -38,7 +38,6 @@ module settlement {
     chest = 0.62;
     highpass = 100hz;
     lowpass = 6200hz;
-    exciter { amount = 0.55; freq = 3300hz; air = 0.45; }
     fx : chorus { mix = 52%; rate = 0.9hz; depth = 0.64; }
     drift { target = pan; depth = 26%; rate = 0.35hz; }
     gain = smooth(0: 0.52 -> 0.5: 0.68 -> 1: 0.52);
@@ -49,7 +48,6 @@ module settlement {
     filter : bandpass { cutoff = log(0: 720hz -> 0.5: 1240hz -> 1: 720hz); q = 0.72; }
     highpass = 110hz;
     lowpass = 6800hz;
-    exciter { amount = 0.5; freq = 3400hz; air = 0.42; }
     fx : chorus { mix = 38%; rate = 0.7hz; depth = 0.5; }
     drift { target = pan; depth = 28%; rate = 0.32hz; }
     gain = smooth(0: 0.48 -> 0.5: 0.64 -> 1: 0.48);
@@ -71,7 +69,6 @@ module settlement {
     lowpass = 9600hz;
     eq { mid = (1700hz, 2.5db, 0.8); high = (4600hz, 6.5db); }
     drive : tape { amount = 1.3; }
-    exciter { amount = 1.15; freq = 3200hz; air = 0.82; }
     gain { env = ad; attack = 2ms; peak = 0.82; curve = exp; }
   }
 
@@ -81,7 +78,6 @@ module settlement {
     highpass = 38hz;
     eq { low = (120hz, 4db); high = (4000hz, 2.5db); }
     drive : tape { amount = 1.25; }
-    exciter { amount = 0.48; freq = 3400hz; air = 0.4; }
     drift { target = cutoff; depth = 28%; rate = 0.35hz; }
     pan = -0.25 -> 0.25;
     gain = smooth(0: 0.56 -> 0.45: 0.78 -> 1: 0.56);
@@ -94,7 +90,6 @@ module settlement {
     lowpass = 6400hz;
     eq { low = (110hz, 5db); high = (4400hz, 3db); }
     drive : tape { amount = 1.25; }
-    exciter { amount = 0.55; freq = 3400hz; air = 0.48; }
     fx : chorus { mix = 32%; rate = 0.45hz; depth = 0.4; }
     drift { target = cutoff; depth = 22%; rate = 0.26hz; }
     gain = smooth(0: 0.52 -> 0.5: 0.66 -> 1: 0.52);

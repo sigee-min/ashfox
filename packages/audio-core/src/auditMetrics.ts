@@ -21,6 +21,8 @@ export interface SoundMetrics {
   readonly leadingSilenceRatio: number;
   readonly trailingSilenceRatio: number;
   readonly onsetSeconds: number;
+  readonly decaySeconds: number;
+  readonly spectralFlatness: number;
   readonly attackSeconds: number;
   readonly activeRatio: number;
   readonly bands: BandEnergies;
@@ -194,6 +196,19 @@ const computeOnsetPunchDb = (mono: Float64Array, firstActive: number, rate: numb
   return Math.max(0, 20 * Math.log10(Math.max(1e-8, onsetPeak) / Math.max(1e-8, earlyRms)));
 };
 
+// Integrate after the loudest RMS window so that pre-roll and silent padding
+// cannot stretch the decay. Later reflections and secondary hits count.
+const decayWindows = (envelope: readonly number[]): number => {
+  let peak = 0;
+  for (let i = 1; i < envelope.length; i += 1) if (envelope[i]! > envelope[peak]!) peak = i;
+  let energy = 0;
+  for (let i = peak; i < envelope.length; i += 1) energy += envelope[i]! ** 2;
+  let remaining = energy * 0.95;
+  let end = peak;
+  while (remaining > 0 && end < envelope.length) remaining -= envelope[end++]! ** 2;
+  return end - peak;
+};
+
 const computeEnvelopeStats = (
   left: Float64Array,
   right: Float64Array,
@@ -228,6 +243,7 @@ const computeEnvelopeStats = (
   }
   return {
     envelope,
+    decaySeconds: (decayWindows(envelope) * win) / rate,
     leadingSilenceRatio: firstActive / Math.max(1, mono.length),
     trailingSilenceRatio: (mono.length - 1 - lastActive) / Math.max(1, mono.length),
     onsetSeconds: firstActive / rate,

@@ -22,7 +22,6 @@ module nature {
     itd_ms = 0.22ms;
     filter : lowpass { cutoff = log(0: 3200hz -> 0.5: 4800hz -> 1: 3200hz); q = 0.78; }
     highpass = 55hz;
-    exciter { amount = 0.55; freq = 3600hz; air = 0.5; }
     drift { target = pan; depth = 22%; rate = 0.35hz; }
     gain = smooth(0: 0.66 -> 0.5: 0.78 -> 1: 0.66);
   }
@@ -49,7 +48,6 @@ module nature {
     highpass = 38hz;
     eq { low = (140hz, 4db); high = (4600hz, 2.5db); }
     drive : tape { amount = 1.25; }
-    exciter { amount = 0.42; freq = 3600hz; air = 0.35; }
     drift { target = cutoff; depth = 24%; rate = 0.4hz; }
     gain = smooth(0: 0.74 -> 0.5: 0.88 -> 1: 0.74);
   }
@@ -65,7 +63,6 @@ module nature {
     stereo_width = 0.82;
     highpass = 65hz;
     lowpass = 7200hz;
-    exciter { amount = 0.58; freq = 3600hz; air = 0.52; }
     drift { target = pan; depth = 26%; rate = 0.28hz; }
     gain = smooth(0: 0.48 -> 0.45: 0.74 -> 1: 0.48);
   }
@@ -75,7 +72,6 @@ module nature {
     filter : lowpass { cutoff = log(0: 1400hz -> 0.45: 3600hz -> 0.8: 1800hz -> 1: 1400hz); q = 0.8; }
     highpass = 36hz;
     eq { low = (110hz, 3.5db); high = (4200hz, 2db); }
-    exciter { amount = 0.38; freq = 3500hz; air = 0.32; }
     drift { target = cutoff; depth = 30%; rate = 0.25hz; }
     pan = -0.22 -> 0.22;
     gain = smooth(0: 0.52 -> 0.42: 0.86 -> 0.75: 0.48 -> 1: 0.52);
@@ -153,7 +149,6 @@ module nature {
     bite = 0.62;
     highpass = 160hz;
     lowpass = 7400hz;
-    exciter { amount = 0.55; freq = 3400hz; air = 0.45; }
     gain { env = ad; attack = 4ms; peak = 0.74; curve = exp; }
   }
 
@@ -168,7 +163,6 @@ module nature {
     stereo_width = 0.78;
     highpass = 140hz;
     lowpass = 6600hz;
-    exciter { amount = 0.42; freq = 3400hz; air = 0.36; }
     drift { target = pan; depth = 22%; rate = 0.36hz; }
     gain = smooth(0: 0.46 -> 0.5: 0.64 -> 1: 0.46);
   }

@@ -19,7 +19,6 @@ module zombie {
     highpass = 52hz;
     eq { high = (4200hz, 4db); }
     drive : grit { amount = 1.6; }
-    exciter { amount = 1.25; freq = 1600hz; air = 0.75; }
     pan = -0.18;
     gain { env = adsr; attack = 4ms; decay = 180ms; sustain = 0.62; release = 160ms; peak = 0.9; }
   }
@@ -35,7 +34,6 @@ module zombie {
     stereo_width = 0.36;
     highpass = 140hz;
     drive : grit { amount = 1.8; }
-    exciter { amount = 0.65; freq = 2600hz; air = 0.6; }
     gain { env = ad; attack = 0ms; peak = 0.94; curve = exp; }
   }
 
@@ -52,7 +50,6 @@ module zombie {
     highpass = 58hz;
     eq { high = (4400hz, 4db); }
     drive : tube { amount = 2.0; }
-    exciter { amount = 1.25; freq = 1600hz; air = 0.75; }
     fx : delay { mix = 14%; time_ms = 28ms; feedback = 20%; ping_pong = true; }
     gain { env = adsr; attack = 2ms; decay = 160ms; sustain = 0.7; release = 180ms; peak = 0.95; }
   }
@@ -70,7 +67,6 @@ module zombie {
     highpass = 75hz;
     lowpass = 8400hz;
     eq { high = (4800hz, 4db); }
-    exciter { amount = 1.35; freq = 1500hz; air = 0.75; }
     drift { target = pitch; depth = 18%; rate = 0.55hz; }
     gain = smooth(0: 0.66 -> 0.5: 0.92 -> 1: 0.66);
   }

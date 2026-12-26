@@ -16,7 +16,6 @@ module reload {
     crispness = 0.9;
     stereo_width = 0.38;
     highpass = 220hz;
-    exciter { amount = 0.6; freq = 2800hz; air = 0.6; }
     gain { env = ad; attack = 0ms; peak = 0.9; curve = exp; }
   }
 
@@ -32,7 +31,6 @@ module reload {
     splash = 0.38;
     stereo_spread = 0.34;
     highpass = 95hz;
-    exciter { amount = 0.65; freq = 2600hz; air = 0.6; }
     gain { env = ad; attack = 0ms; peak = 0.94; curve = exp; }
   }
 
@@ -44,7 +42,6 @@ module reload {
     brightness = 0.9;
     highpass = 180hz;
     drive : grit { amount = 1.4; }
-    exciter { amount = 0.7; freq = 2600hz; air = 0.6; }
     pan = -0.25 -> 0.25;
     gain { env = ad; attack = 0ms; peak = 0.88; curve = exp; }
   }
@@ -59,7 +56,6 @@ module reload {
     crispness = 0.85;
     stereo_width = 0.52;
     highpass = 360hz;
-    exciter { amount = 0.55; freq = 3200hz; air = 0.65; }
     gain { env = ad; attack = 0ms; peak = 0.84; curve = exp; }
   }
 

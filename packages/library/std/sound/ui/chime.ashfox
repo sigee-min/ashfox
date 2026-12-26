@@ -20,7 +20,6 @@ module chime {
     highpass = 320hz;
     filter : lowpass { cutoff = log(0: 14000hz -> 0.5: 9000hz -> 1: 4200hz); q = 0.9; }
     eq { mid = (1200hz, -3db); high = (6000hz, 5db); }
-    exciter { amount = 1.1; freq = 3000hz; air = 0.85; }
     pan = -0.12;
     gain { env = ad; attack = 0ms; peak = 0.92; curve = exp; }
   }
@@ -40,7 +39,6 @@ module chime {
     highpass = 480hz;
     lowpass = 13200hz;
     eq { high = (6400hz, 5db); }
-    exciter { amount = 1.05; freq = 3200hz; air = 0.85; }
     fx : shimmer { mix = shimmer_mix; feedback = 22%; shift_semitones = 12st; }
     pan = 0.14;
     gain { env = ad; attack = 0ms; peak = 0.92; curve = exp; }

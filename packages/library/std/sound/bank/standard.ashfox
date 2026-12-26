@@ -90,44 +90,111 @@ module standard {
   export impulse ember { pitch = 4400hz; length = 0.85ms; q = 1.6..4.5; click = 0.82; }
   export impulse fizz { pitch = 5600hz; length = 0.75ms; q = 2.2..6.5; click = 0.5; }
 
-  // What the audit expects of each profile.
+  // Reference renders at 48 kHz, seeds 4026 and 2654434819. Onset is the
+  // first 2% crossing. Decay covers 95% of energy from the loudest 5 ms window.
+  // Flatness measures broadband noise. Loops have no onset or decay boundary.
+
+  // Sharp contact: shield_impact and barricade_hit peak immediately, with
+  // 8–19% above 3 kHz, 20–24 dB crest and 45–80 ms tails. Allow ringing bells.
+  // Isolated impact_transient reaches 54% presence and 23% flatness.
   export scoring impact {
-    crest = 8db..22db; crest_floor = 7db; percussive = true; attack = 25ms..140ms;
+    onset = 0ms..2ms; presence = 4%..55%; decay = 15ms..1200ms; flatness = 0.1%..25%;
+    crest = 8db..24db; crest_floor = 7db; percussive = true; attack = 25ms..140ms;
     centroid = 180hz..4800hz; harsh_cap = 45%; high_cap = 22%; ultra_high_cap = 8.5%;
-    screech_cap = 35%; presence_floor = 6%; periodicity = 88%..98%;
+    screech_cap = 35%; periodicity = 88%..98%;
     fill { bands = [sub, low, low_mid]; range = 8%..25%; }
     fill { bands = [high_mid, presence, air]; range = 4%..14%; }
   }
+  // Wood and soft mallets: timber_knock and leather_snap lose upper modes
+  // rapidly (under 0.01% presence, 16–19 dB crest, 40–70 ms to decay).
+  export scoring dull_impact {
+    onset = 0ms..8ms; presence = 0%..6%; decay = 15ms..250ms; flatness = 0%..4%;
+    crest = 10db..23db; crest_floor = 7db; percussive = true; attack = 30ms..140ms;
+    centroid = 80hz..1200hz; harsh_cap = 12%; high_cap = 5%; ultra_high_cap = 2%;
+    screech_cap = 30%; periodicity = 88%..98%;
+    fill { bands = [sub, low, low_mid]; range = 25%..65%; }
+  }
+  // Compliant contact: body_thump and flesh_impact give 2–4% presence,
+  // 1–2% flatness and 55–65 ms decay. Allow staggered limb contacts.
+  export scoring body_fall {
+    onset = 0ms..25ms; presence = 0%..12%; decay = 35ms..650ms; flatness = 0%..8%;
+    crest = 10db..22db; crest_floor = 7db; percussive = true; attack = 60ms..220ms;
+    centroid = 80hz..1400hz; harsh_cap = 18%; high_cap = 9%; ultra_high_cap = 3%;
+    screech_cap = 30%; periodicity = 88%..98%;
+    fill { bands = [sub, low, low_mid]; range = 20%..60%; }
+  }
+  // Sliding contact: hinge_creak and bow_draw span 9–21 dB crest, 0.1–3%
+  // presence and 30–200 ms decay. Friction builds over up to 300 ms.
+  export scoring scrape {
+    onset = 0ms..80ms; presence = 0.02%..40%; decay = 15ms..900ms; flatness = 0.001%..20%;
+    crest = 6db..22db; crest_floor = 4db; percussive = false; attack = 320ms..700ms;
+    centroid = 150hz..4500hz; harsh_cap = 42%; high_cap = 20%; ultra_high_cap = 6.5%;
+    screech_cap = 35%; periodicity = 88%..98%;
+    fill { bands = [low, low_mid, high_mid]; range = 12%..45%; }
+  }
+  // Turbulent air: throw_whoosh, melee_whoosh and shove_whoosh have
+  // 34–62% presence, 10–18% flatness and 55–190 ms tails around a 14 dB crest.
+  export scoring whoosh {
+    onset = 0ms..100ms; presence = 12%..72%; decay = 30ms..600ms; flatness = 3%..32%;
+    crest = 8db..20db; crest_floor = 5db; percussive = false; attack = 180ms..500ms;
+    centroid = 900hz..5000hz; harsh_cap = 66%; high_cap = 16%; ultra_high_cap = 5%;
+    screech_cap = 30%; periodicity = 88%..98%;
+    fill { bands = [high_mid, presence]; range = 20%..60%; }
+  }
+  // Sustained pitched sounds: horn_body, war_horn_call and chapel_bell
+  // stay below 1% flatness, with 6–13 dB crest and 0.4–1.4 s decay.
+  export scoring tone {
+    onset = 0ms..250ms; presence = 0%..15%; decay = 30ms..4s; flatness = 0%..2%;
+    crest = 3db..22db; crest_floor = 2.5db; percussive = false; attack = 350ms..1s;
+    centroid = 80hz..3200hz; harsh_cap = 32%; high_cap = 10%; ultra_high_cap = 3%;
+    screech_cap = 30%; periodicity = 88%..98%;
+    fill { bands = [low, low_mid, high_mid]; range = 20%..55%; }
+  }
+  // Mixed steps and hardware: hoofbeat through the reload sequence,
+  // 0.7–37% presence, 19–21 dB crest, 30–395 ms tails plus repeated steps.
   export scoring foley {
-    crest = 6db..20db; crest_floor = 5.5db; percussive = true; attack = 25ms..140ms;
+    onset = 0ms..10ms; presence = 0%..45%; decay = 10ms..1s; flatness = 0%..24%;
+    crest = 6db..22db; crest_floor = 5.5db; percussive = true; attack = 40ms..180ms;
     centroid = 220hz..5800hz; harsh_cap = 42%; high_cap = 20%; ultra_high_cap = 6.5%;
-    screech_cap = 35%; presence_floor = 6%; periodicity = 88%..98%;
+    screech_cap = 35%; periodicity = 88%..98%;
     fill { bands = [low_mid, high_mid, presence]; range = 15%..35%; }
     limit { bands = [sub]; range = 55%..85%; }
   }
+  // Voiced growls to bite_snap: zombie_groan, brute_bellow and bite_snap
+  // span 0.4–36% presence, 10–21 dB crest and 80–325 ms decay.
   export scoring creature {
-    crest = 5db..18db; crest_floor = 4db; percussive = false; attack = 120ms..600ms;
+    onset = 0ms..80ms; presence = 0%..40%; decay = 25ms..1500ms; flatness = 0%..20%;
+    crest = 5db..22db; crest_floor = 4db; percussive = false; attack = 120ms..600ms;
     centroid = 160hz..4500hz; harsh_cap = 40%; high_cap = 16%; ultra_high_cap = 6%;
-    screech_cap = 30%; presence_floor = 4%; periodicity = 88%..98%;
+    screech_cap = 30%; periodicity = 88%..98%;
     fill { bands = [low, low_mid, high_mid]; range = 20%..45%; }
   }
+  // Pitched sweeps to liquid bursts: quest_fail, spell_release and potion_drink
+  // give 2–50% presence, 0.04–34% flatness and 85–295 ms decay.
   export scoring magic {
-    crest = 4db..16db; crest_floor = 4db; percussive = false;
+    onset = 0ms..160ms; presence = 0%..60%; decay = 15ms..2500ms; flatness = 0%..40%;
+    crest = 4db..23db; crest_floor = 4db; percussive = false; attack = 200ms..750ms;
     centroid = 320hz..7200hz; harsh_cap = 42%; high_cap = 24%; ultra_high_cap = 8.5%;
-    screech_cap = 35%; presence_floor = 5%; periodicity = 88%..98%;
+    screech_cap = 35%; periodicity = 88%..98%;
     fill { bands = [high_mid, presence, air]; range = 10%..25%; }
   }
+  // Fast pitched taps: crisp_tick, glass_tap and bell_chime have 0.9–11%
+  // presence, under 1% flatness and 10–80 ms tails at 21–30 dB crest.
   export scoring ui {
-    crest = 5db..16db; crest_floor = 5db; percussive = true; attack = 25ms..140ms;
+    onset = 0ms..2ms; presence = 0.1%..35%; decay = 5ms..600ms; flatness = 0%..12%;
+    crest = 5db..30db; crest_floor = 5db; percussive = true; attack = 25ms..140ms;
     centroid = 300hz..6200hz; harsh_cap = 42%; high_cap = 22%; ultra_high_cap = 8%;
-    screech_cap = 35%; presence_floor = 6%; periodicity = 88%..98%;
+    screech_cap = 35%; periodicity = 88%..98%;
     fill { bands = [low_mid, high_mid, presence]; range = 15%..35%; }
     limit { bands = [sub]; range = 35%..65%; }
   }
+  // Room beds, distant_thunder and the delayed ambient swell cover near-zero
+  // to 24% presence, 0–307 ms onset and 40–845 ms decay. Allow long fades.
   export scoring ambient {
+    onset = 0ms..500ms; presence = 0%..35%; decay = 20ms..8s; flatness = 0%..16%;
     crest = 3db..14db; crest_floor = 2.5db; percussive = false;
     centroid = 120hz..4800hz; harsh_cap = 40%; high_cap = 18%; ultra_high_cap = 6%;
-    screech_cap = 30%; presence_floor = 2.5%; periodicity = 72%..94%;
+    screech_cap = 30%; periodicity = 72%..94%;
     fill { bands = [sub, low, low_mid]; range = 8%..24%; }
   }
 }

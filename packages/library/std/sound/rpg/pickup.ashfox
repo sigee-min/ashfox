@@ -34,7 +34,6 @@ module pickup {
     trill_depth = 0.14;
     breath = 0.14;
     highpass = 280hz;
-    exciter { amount = 0.9; freq = 2400hz; air = 0.7; }
     fx : chorus { mix = 16%; rate = 2.2hz; depth = 0.3; }
     pan = -0.1 -> 0.1;
     gain { env = ad; attack = 0ms; peak = 0.96; curve = exp; }
@@ -50,7 +49,6 @@ module pickup {
     crispness = 0.9;
     stereo_width = 0.64;
     highpass = 280hz;
-    exciter { amount = 0.7; freq = 2600hz; air = 0.65; }
     gain { env = adsr; attack = 0ms; decay = 95ms; sustain = 0.5; release = 85ms; peak = 0.94; }
   }
 

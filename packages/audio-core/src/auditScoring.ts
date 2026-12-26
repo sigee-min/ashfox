@@ -62,10 +62,7 @@ export const evaluateDynamics = (scoring: ScoringData, m: SoundMetrics): PillarE
   const crestRatio =
     m.crestDb < cLo ? ramp(m.crestDb, 1.5, cLo) : 1 - 0.5 * ramp(m.crestDb, cHi, cHi + 10);
   const dynRatio = crestRatio * (0.75 + 0.25 * (percussive ? ramp(m.onsetPunchDb, 3.5, 10) : 1));
-  const attackRatio = attack
-    ? (1 - ramp(m.attackSeconds, attack[0], attack[1])) *
-      (percussive ? 0.65 + 0.35 * (1 - ramp(m.onsetSeconds, 0.001, 0.005)) : 1)
-    : 1;
+  const attackRatio = attack ? 1 - ramp(m.attackSeconds, attack[0], attack[1]) : 1;
   const shapeRatio =
     ramp(m.activeRatio, 0.14, percussive ? 0.36 : 0.65) *
     (1 - ramp(m.leadingSilenceRatio, 0.12, 0.4));
@@ -86,9 +83,9 @@ export const evaluateDynamics = (scoring: ScoringData, m: SoundMetrics): PillarE
       attackRatio,
       11,
       m.attackSeconds,
-      0.02,
+      attack?.[0] ?? 0,
       `attack=${(m.attackSeconds * 1000).toFixed(0)}ms`,
-      'Tighten attack envelope for crisp impact/UI or natural swells.',
+      'Match the rise time to the selected profile.',
     ],
     [
       'sound.envelope',
@@ -154,13 +151,7 @@ const evaluateHfClarity = (b: ScoringData, m: SoundMetrics): number => {
 
 /** Score the spectral balance & harmonic richness pillar against a scoring bank. */
 export const evaluateSpectrum = (scoring: ScoringData, m: SoundMetrics): PillarEvaluation => {
-  const b = m.bands;
-  const activeBands = Object.values(b).filter((v) => v >= 0.015).length;
-  const envFit = profileSpectralFit(scoring, m);
-  const balanceRatio =
-    ramp(activeBands, 2, 4.5) *
-    (1 - 0.7 * ramp(b.lowMid + b.highMid, 0.85, 0.99)) *
-    (0.7 + 0.3 * envFit);
+  const balanceRatio = profileSpectralFit(scoring, m);
   const clarityRatio = evaluateHfClarity(scoring, m);
   return buildPillarResult('spectrum', 'Spectral Balance & Richness', 40, [
     [
@@ -168,10 +159,10 @@ export const evaluateSpectrum = (scoring: ScoringData, m: SoundMetrics): PillarE
       'Profile Spectral Balance',
       balanceRatio,
       12,
-      activeBands,
-      5,
-      `${activeBands}/6 bands fit=${Math.round(envFit * 100)}%`,
-      'Shape EQ/filters to spread energy across profile bands without mid congestion.',
+      balanceRatio,
+      1,
+      `profile fit=${Math.round(balanceRatio * 100)}%`,
+      'Check the spectral centroid and band balance against the selected profile.',
     ],
     [
       'sound.clarity',

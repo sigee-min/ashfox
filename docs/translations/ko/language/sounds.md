@@ -56,7 +56,7 @@
 
 `space`는 `preset`(`dry_close`, `timber_room`, `stone_hall`, `small_chamber`, `courtyard`, `cavern`, `ethereal`) 또는 맞춤 트루 스테레오 FDN-8 파라미터(`mix` `0..0.7`, `decay` `0.03..3s`, `damping` `800..16000hz`, `size` `0.2..3`, `pre_delay_ms` `0..80ms`, `width` `0..1.5`)를 지원합니다.
 
-루프는 `[start, end)`를 잘라 smooth cosine/Hermite 겹침 `xfade` (`96..min(48000, floor(L/4))` 프레임)를 굽습니다. `ashfox check`는 헤드룸, DC 오프셋, 무음 비율, 즉시 어택 온셋(`oneshot` impact/foley/ui `<= 2ms`), 프로필 `>3 kHz` 존재감 하한, 크레스트 팩터 트랜지언트 펀치, 프로필 스펙트럼 적합도, 스테레오 위상 및 IACC 비상관도, 루프 연속성·주기성, 변형 차별성을 감사합니다(`build` 통과 기준 `score >= 75`). 드라이 게임 원샷에는 `dry_close`(`< 6%` 믹스) 또는 공간 효과 생략을 권장하며, 잔향 리버브는 앰비언트/원거리 루프에 사용합니다.
+루프는 `[start, end)`를 잘라 smooth cosine/Hermite 겹침 `xfade` (`96..min(48000, floor(L/4))` 프레임)를 굽습니다. `ashfox check`는 음향 프로필(날카로운 타격은 `impact`, 둔탁한 타격은 `dull_impact`, 그 외 `body_fall`, `scrape`, `whoosh`, `tone` 등)에 따라 크레스트 팩터, 3 kHz 이상 에너지 비율, 스펙트럼 평탄도(잡음), 원샷의 온셋과 감쇠 시간을 평가하고 헤드룸, DC 오프셋, 무음, 스펙트럼 균형, 스테레오 위상과 IACC, 루프 연속성과 주기성, 변형 간 차이도 검사합니다(`build` 통과 기준은 모든 게이트 통과 및 75점 이상). 드라이 게임 원샷에는 `dry_close`(`< 6%` 믹스) 또는 공간 효과 생략을 권장하며, 잔향 리버브는 앰비언트/원거리 루프에 사용합니다.
 
 ## 전체 예제
 
