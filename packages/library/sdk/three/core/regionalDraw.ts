@@ -920,12 +920,15 @@ class RegionalDraw {
       const reached = this.reached.get(spot);
       const live =
         time !== null && this.box.copy(model.bounds).applyMatrix4(spot).distanceToPoint(eye) <= 32;
-      if (live) motion.pose(spot, time);
+      let posed = false;
       for (const [i, part] of model.parts.entries()) {
         if (!part.joint || (set.far[i] && !reached)) continue;
         const { driver, local } = part.joint;
-        const target = driven.get(driver);
-        const moving = live && (target === undefined || powered(spot, target));
+        const moving = live && powered(spot, driven.get(driver));
+        if (moving && !posed) {
+          motion.pose(spot, time);
+          posed = true;
+        }
         if (moving) this.instance.multiplyMatrices(spot, driver.matrixWorld).multiply(local);
         else this.instance.multiplyMatrices(spot, part.matrix);
         const mesh = set.meshes[i]!;

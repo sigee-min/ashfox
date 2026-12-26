@@ -553,12 +553,13 @@ export function createWorldLighting(
       camera.getWorldPosition(location);
       camera.getWorldDirection(ahead).add(location);
       root.worldToLocal(location);
+      const outdoor = activeOutdoorLevel(resolvedSchedule, stage, state?.urbanStageLighting);
+      const fixtures = index.roomFixtures(outdoor);
       if (!index.hasLights() || count === 0) {
         clearSlots();
-        return rooms.update(root, location, dt, lamps, index, resolvedSchedule, lightTime.value);
+        return rooms.update(root, location, dt, lamps, fixtures, resolvedSchedule, lightTime.value);
       }
       root.worldToLocal(ahead).sub(location);
-      const outdoor = activeOutdoorLevel(resolvedSchedule, stage, state?.urbanStageLighting);
       const nearby = rankNearbyLights(index, location, ahead, count, outdoor, selection);
       if (!nearby) return clearSlots();
       // Pre-classify pool slots once per frame so assignment passes avoid nested scans.
@@ -680,7 +681,7 @@ export function createWorldLighting(
           );
         }
       }
-      rooms.update(root, location, dt, lamps, index, resolvedSchedule, lightTime.value);
+      rooms.update(root, location, dt, lamps, fixtures, resolvedSchedule, lightTime.value);
     },
     bindWindows(part: THREE.Object3D, meshes?: readonly THREE.Mesh[]): () => void {
       if (chunks.has(part)) return () => controller.unbindWindows(part);

@@ -52,19 +52,17 @@ const applyRoomLightTarget = (
   }
 };
 
-export const collectInteriorLights = (
-  grid: StructureGrid,
-  existing: readonly PlayableLight[],
-): readonly PlayableLight[] => {
+export const collectInteriorLights = (grid: StructureGrid, existing: readonly PlayableLight[]) => {
   const [dx, dy, dz] = structureFrameOffset(grid);
   const seen = new Set(existing.map((l) => l.id));
   const out: PlayableLight[] = [...existing];
+  const inactive = new Set<string>();
   for (const room of grid.interiors ?? []) {
     const start = out.length;
     for (const hook of room.playable_meta.hooks) {
-      if (hook.kind !== 'toggle_light' || hook.default_on === false || seen.has(hook.light_id))
-        continue;
+      if (hook.kind !== 'toggle_light' || seen.has(hook.light_id)) continue;
       seen.add(hook.light_id);
+      if (!hook.default_on) inactive.add(hook.light_id);
       out.push({
         id: hook.light_id,
         position: [hook.position[0] + dx, hook.position[1] + dy, hook.position[2] + dz],
@@ -88,7 +86,8 @@ export const collectInteriorLights = (
       }
     }
   }
-  return out;
+  // Resolve the room budget once. Throwing a switch must not change another lamp’s power.
+  return { all: out, initial: inactive.size ? out.filter((l) => !inactive.has(l.id)) : out };
 };
 
 const indexDoorOpenings = (
@@ -220,7 +219,7 @@ export const buildPlayableStructureMeta = (
       ...collectInteriorColliders(catalog, grid),
     ],
     zones,
-    lights: collectInteriorLights(grid, lights),
+    lights,
     interactables: buildInteractables(grid, descriptors),
     sockets,
     navigation: buildNavigation(grid, descriptors),

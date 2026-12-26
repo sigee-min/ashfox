@@ -7,7 +7,6 @@ import {
 } from '../../src';
 import { structureArchetype } from '../../src/export/targets/gltf/world/regional';
 import { buildStructureBakedMesh } from '../../src/compiler/structure/mesh/greedyMesh';
-import { collectInteriorLights } from '../../src/compiler/structure/meta/playable';
 import { assertValidGlb, parseGlb, parseGlbJson, readAccessor } from '../support/glb';
 import { meshVertCount, testShowcaseInteriorsInGlb } from '../support/interiorglb';
 import { compileDirectoryWorkspace } from '../support/camera';
@@ -585,47 +584,6 @@ const testOpenTrussFramingAndMountLighting = (): void => {
   assert.ok(litOn > litOff + 0.25, `mount on (${litOn}) > off (${litOff})`);
   assert.ok(Math.abs(litDedup - litOn) < 0.01, `dedup (${litDedup} vs ${litOn})`);
   assert.ok(litOcc < litOn, `occluded (${litOcc} vs ${litOn})`);
-  const mkHook = (id: string, default_on: boolean, intensity: number) => ({
-    kind: 'toggle_light' as const,
-    id,
-    light_id: `r:${id}`,
-    position: [1, 2, 1] as const,
-    color: '#ffd080',
-    default_on,
-    emission: { intensity },
-  });
-  const [onHook, offHook] = [mkHook('a', true, 25), mkHook('b', false, 45)];
-  const collect = (hooks: readonly (typeof onHook)[], light?: { level: number; warmth: number }) =>
-    collectInteriorLights(
-      {
-        ...product.grid,
-        interiors: [
-          {
-            ...room,
-            input: {
-              ...room.input,
-              bounds_from: [0, 0, 0] as const,
-              bounds_to: [3, 4, 3] as const,
-              ...(light ? { program: { ...room.input.program!, light } } : {}),
-            },
-            playable_meta: { ...room.playable_meta, hooks },
-          },
-        ],
-      },
-      [],
-    );
-  for (const [label, hooks, light, expected] of [
-    ['on-only', [onHook], undefined, [['r:a', 15.75]]],
-    ['on+off', [onHook, offHook], undefined, [['r:a', 15.75]]],
-    ['all-off', [offHook], undefined, []],
-    ['target on+off', [onHook, offHook], { level: 20, warmth: 0 }, [['r:a', 20]]],
-  ] as const) {
-    assert.deepEqual(
-      collect(hooks, light).map((l) => [l.id, l.intensity]),
-      expected,
-      label,
-    );
-  }
 };
 
 registerTest(

@@ -66,8 +66,8 @@ const gridLights = (grid: StructureGrid, found: readonly PlayableLight[]): Regio
 
 /** A house with a fire in it smokes from its chimneys. */
 const gridDesign = (grid: StructureGrid, ambient: AmbientEffects): RegionalDesign => {
-  const found = collectStructureLights(grid, grid.states.map(describeBlockState), {});
-  const smokes = found.some(({ kind }) => kind === HEARTH_LIGHT_KIND);
+  const { initial, all } = collectStructureLights(grid, grid.states.map(describeBlockState), {});
+  const smokes = initial.some(({ kind }) => kind === HEARTH_LIGHT_KIND);
   const [ox, oy, oz] = structureFrameOffset(grid);
   const tops = smokes ? (grid.chimneyTops ?? []) : [];
   const emitters = tops.map(([x, y, z]): RegionalEmitter => ({
@@ -77,7 +77,11 @@ const gridDesign = (grid: StructureGrid, ambient: AmbientEffects): RegionalDesig
   }));
   const rooms = grid.roomRecords ?? [];
   if (rooms.length !== grid.rooms.length) throw new Error(`${grid.id} lacks compiled rooms`);
-  return { lights: gridLights(grid, found), emitters, interior: { origin: [ox, oy, oz], rooms } };
+  return {
+    lights: gridLights(grid, all),
+    emitters,
+    interior: { origin: [ox, oy, oz], rooms },
+  };
 };
 
 type ModelLamp = Pick<

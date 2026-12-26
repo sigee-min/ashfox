@@ -48,6 +48,8 @@ pub struct RoomLighting {
     pub furnished: bool,
     rooms: Arc<[StructureRoomRecord]>,
     lamps: Arc<[RegionalLight]>,
+    overrides: HashMap<String, bool>,
+    edited: bool,
     pivot: Vec3,
     origin: Vec3,
     scale: f32,
@@ -66,6 +68,8 @@ impl RoomLighting {
             rooms: Arc::from(interior.rooms.as_slice()),
             furnished: true,
             pivot: Vec3::ZERO,
+            overrides: HashMap::default(),
+            edited: false,
             lamps: lights
                 .iter()
                 .filter(|l| l.room.is_some())
@@ -97,15 +101,31 @@ impl RoomLighting {
 
     /// Set one authored switch. Returns false when this placement has no such source.
     pub fn set_emitter(&mut self, id: &str, on: bool) -> bool {
-        let Some(e) = Arc::make_mut(&mut self.rooms)
-            .iter_mut()
-            .flat_map(|r| &mut r.emitters)
+        let Some(e) = self
+            .rooms
+            .iter()
+            .flat_map(|r| &r.emitters)
             .find(|e| e.id == id)
         else {
             return false;
         };
-        e.default_on = on;
+        self.edited = true;
+        if on == e.default_on {
+            self.overrides.remove(id);
+        } else {
+            self.overrides.insert(e.id.clone(), on);
+        }
         true
+    }
+
+    /// Only changes from the authored state need to survive tile eviction.
+    pub fn take_edits(&mut self) -> Option<&HashMap<String, bool>> {
+        std::mem::take(&mut self.edited).then_some(&self.overrides)
+    }
+
+    /// Apply the state of the same placement from another tile level.
+    pub fn restore(&mut self, switches: &HashMap<String, bool>) {
+        self.overrides.clone_from(switches);
     }
 
     fn bounds(&self, at: &GlobalTransform, b: Box16) -> [Vec3; 2] {
@@ -132,7 +152,9 @@ impl RoomLighting {
             && plan.emissive.candela(l.when) > 0.
             && self.rooms.iter().any(|room| {
                 l.room.as_ref() == Some(&room.id)
-                    && !room.emitters.iter().any(|e| e.id == l.id && !e.default_on)
+                    && self.overrides.get(&l.id).copied().unwrap_or_else(|| {
+                        !room.emitters.iter().any(|e| e.id == l.id && !e.default_on)
+                    })
             })
     }
 

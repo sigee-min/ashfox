@@ -1023,7 +1023,8 @@ const checkInterior = ({ id, interior, files, lights = [] }: RegionalArchetype) 
       const lamp = lamps.get(emitter.id);
       if (
         seen.has(emitter.id) ||
-        (lamp ? !emitterMatches(lamp, room.id, emitter.at, interior!.origin) : emitter.defaultOn)
+        !lamp ||
+        !emitterMatches(lamp, room.id, emitter.at, interior!.origin)
       )
         fail(`${label} stale emitter ${emitter.id}`);
       seen.add(emitter.id);
@@ -1169,14 +1170,6 @@ const memberKey = (
   return binding && (mount ? mount.occurrence + ':' + binding.key : binding.key);
 };
 
-// A switch can start off, in which case no lamp contributes power yet.
-const hasBinding = (kind: RegionalArchetype, kinds: readonly RegionalArchetype[], id: string) =>
-  kind.targets?.some((t) => t.key === id) ||
-  kind.interior?.props.some(
-    (p) =>
-      p.occurrence && kinds[p.archetype]?.targets?.some((t) => id === p.occurrence + ':' + t.key),
-  );
-
 const checkMembers = (kind: RegionalArchetype, kinds: readonly RegionalArchetype[]) => {
   const seen = new Set<string>();
   const props = kind.interior?.props ?? [];
@@ -1228,9 +1221,6 @@ const checkMembers = (kind: RegionalArchetype, kinds: readonly RegionalArchetype
     }
     if (lamp.members[0]?.id !== lamp.id) fail(kind.id + ' invalid light lead');
   }
-  for (const id of switches)
-    if (!seen.has(id) && !hasBinding(kind, kinds, id))
-      fail(kind.id + ' missing switched emitter ' + id);
 };
 
 interface TargetDocument {

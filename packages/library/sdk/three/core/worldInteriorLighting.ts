@@ -666,7 +666,7 @@ export const createRoomLight = (getSlots: () => Sources) => {
       eye: THREE.Vector3,
       dt: number,
       lamps: LampHazeUniforms | undefined,
-      { fixtures: next }: { fixtures: Fixtures },
+      next: Fixtures,
       schedule: ResolvedLightSchedule | undefined,
       time: number,
     ) {

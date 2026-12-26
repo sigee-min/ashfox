@@ -515,7 +515,7 @@ const DARK_ROOM = [0.02, 0.018, 0.016] as const;
 const strongestLamps = (grid: StructureProduct['grid']) => {
   const enclosure = indexLightEnclosures(grid);
   const lamps = collectStructureLights(grid, grid.states.map(describeBlockState), {})
-    .map((lamp) => ({ ...lamp, box: enclosure(lamp.position) }))
+    .initial.map((lamp) => ({ ...lamp, box: enclosure(lamp.position) }))
     .sort((a, b) => b.intensity - a.intensity || b.radius - a.radius);
   return new Map(
     grid.rooms.map((room) => {
@@ -725,13 +725,13 @@ const writeGlb = async (
 
 /** The models the structure places, each by the file it comes from. */
 const propsOf = (
-  { grid, bakedMesh }: StructureProduct,
+  { bakedMesh }: StructureProduct,
   sources: Readonly<Record<string, string>>,
 ): readonly StructureProp[] =>
-  bakedMesh.instances.map(({ assetKey, occurrence, translation: [x, y, z], rotation }) => {
+  bakedMesh.instances.map(({ assetKey, occurrence, translation, rotation }) => {
     const source = sources[assetKey];
     if (!source) throw new Error(`Structure places "${assetKey}" from no file`);
-    return { source, occurrence, position: [x, y + (grid.originY ?? 0), z], rotation };
+    return { source, occurrence, position: translation, rotation };
   });
 
 /** A structure's blocks and models, and the surface tiles its blocks show. */

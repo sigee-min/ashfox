@@ -205,19 +205,6 @@ impl RegionalArchetype {
                 previous = &m.id;
             }
         }
-        for id in switched.difference(&seen) {
-            let mounted = self.interior.iter().flat_map(|i| &i.props).any(|p| {
-                p.occurrence
-                    .as_ref()
-                    .zip(kinds.get(p.archetype))
-                    .is_some_and(|(o, k)| {
-                        k.targets.iter().any(|t| **id == format!("{o}:{}", t.key))
-                    })
-            });
-            if !mounted && !keys.contains(*id) {
-                return fail(format!("{} missing switched emitter {}", self.id, id));
-            }
-        }
         Ok(())
     }
 }
@@ -683,7 +670,7 @@ impl RegionalArchetype {
             for e in &room.emitters {
                 if e.id.is_empty()
                     || !seen.insert(&e.id)
-                    || lamps.get(&e.id).map_or(e.default_on, |l| {
+                    || lamps.get(&e.id).is_none_or(|l| {
                         !e.matches(l, &room.id, self.interior.as_ref().unwrap().origin)
                     })
                 {
