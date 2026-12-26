@@ -1,9 +1,7 @@
 import type { CanonicalTextureRaster } from '../../textures/textureRecipe/raster';
-import type {
-  SpriteDiagnostic,
-  SpriteNineSlice,
-  SpriteProfile,
-} from '../../project/sprite/contract';
+import type { SpriteDiagnostic, SpriteProfile } from '../../project/sprite/contract';
+
+import type { SpriteAtlasFrame, SpriteAtlasWire } from '../../../../library/sdk/spec/spriteAtlas';
 
 interface SpriteReceipt {
   readonly id: string;
@@ -23,7 +21,12 @@ interface SpriteReceipt {
 export interface SpriteProduct {
   readonly id: string;
   readonly profile: SpriteProfile;
-  readonly nineSlice?: SpriteNineSlice;
+  readonly frames: readonly (Omit<SpriteAtlasFrame, 'trim' | 'packed'> & {
+    readonly id: string;
+    readonly png: Uint8Array;
+    readonly bounds?: SpriteReceipt['bounds'];
+  })[];
+  readonly clips: SpriteAtlasWire['clips'];
   readonly raster: CanonicalTextureRaster;
   readonly png: Uint8Array;
   /** Unique straight RGBA samples packed as unsigned 0xRRGGBBAA. */

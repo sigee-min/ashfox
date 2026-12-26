@@ -96,11 +96,11 @@ export const GAME_ASSET_WIRES = {
     id: wireRequired('text'),
     kind: wireRequired('const', 'sprite'),
     files: wireRequired('list'),
-    image: wireRequired('text'),
+    image: wireOptional('text'),
     width: wireRequired('count'),
     height: wireRequired('count'),
     pixelsPerUnit: wireRequired('positive'),
-    filter: wireRequired('enum', ['nearest', 'linear']),
+    filter: wireOptional('enum', ['nearest', 'linear']),
     nineSlice: wireOptional('record'),
   },
   vfx: {
@@ -162,6 +162,17 @@ export interface GameAssetWire {
   readonly id: string;
   readonly kind: GameAssetKind;
   readonly files: readonly GameFileWire[];
+}
+
+/** Narrow a validated manifest entry to the source canvas and world scale shared by its frames. */
+export function isGameSprite(asset: GameAssetWire): asset is GameAssetWire & {
+  readonly kind: 'sprite';
+  readonly width: number;
+  readonly height: number;
+  readonly pixelsPerUnit: number;
+  readonly nineSlice?: SpriteNineSlice;
+} {
+  return asset.kind === 'sprite';
 }
 
 /** Fields every reader may rely on after `readGameAssetsManifest`. */
@@ -427,13 +438,26 @@ const gameAssetPayloadError = (
 
 type SoundAssetWire = GameAssetWire & { readonly variants: readonly GameSoundVariant[] };
 
-const gameAssetsWireError = (value: unknown, soundAssets: number[]): string | null => {
-  const error = wireRecordError(value, GAME_ASSETS_WIRE, 'manifest', true);
-  if (error !== null || !isWireRecord(value)) return error;
-  if (Object.hasOwn(value, 'sharedTextures')) {
-    const shared = gameFilesError(value.sharedTextures, 'sharedTextures');
-    if (shared !== null) return shared;
+function gameAssetFilesError(
+  asset: Readonly<Record<string, unknown>>,
+  label: string,
+  atlas: boolean,
+) {
+  if (asset.kind === 'sprite') {
+    if (!asset.image)
+      return atlas &&
+        Array.isArray(asset.files) &&
+        !asset.files.length &&
+        !asset.filter &&
+        !asset.nineSlice
+        ? null
+        : label + ' invalid atlas sprite';
+    if (!asset.filter) return label + ' missing sprite filter';
   }
+  return gameFilesError(asset.files, label + '.files');
+}
+
+const gameAtlasError = (value: Readonly<Record<string, unknown>>): string | null => {
   if (Object.hasOwn(value, 'spriteAtlas')) {
     const atlas = value.spriteAtlas;
     const atlasErr =
@@ -443,24 +467,44 @@ const gameAssetsWireError = (value: unknown, soundAssets: number[]): string | nu
           wireRecordError(atlas.manifest, GAME_FILE_WIRE, 'spriteAtlas.manifest', true))
         : null);
     if (atlasErr !== null) return atlasErr;
+    if (
+      !isWireRecord(atlas) ||
+      !isWireRecord(atlas.image) ||
+      !isWireRecord(atlas.manifest) ||
+      !/^sprites\/atlas(?:_\d+)?\.png$/.test(String(atlas.image.path)) ||
+      String(atlas.image.path).slice(0, -4) + '.json' !== atlas.manifest.path
+    )
+      return 'Invalid spriteAtlas paths';
   }
+  return null;
+};
+const gameAssetsWireError = (value: unknown, soundAssets: number[]): string | null => {
+  const error = wireRecordError(value, GAME_ASSETS_WIRE, 'manifest', true);
+  if (error !== null || !isWireRecord(value)) return error;
+  if (Object.hasOwn(value, 'sharedTextures')) {
+    const shared = gameFilesError(value.sharedTextures, 'sharedTextures');
+    if (shared !== null) return shared;
+  }
+  const atlasError = gameAtlasError(value);
+  if (atlasError) return atlasError;
   const assets = value.assets;
   if (!Array.isArray(assets) || assets.length === 0) return 'manifest.assets must be non-empty';
   const ids = new Set<string>();
   for (let i = 0; i < assets.length; i += 1) {
     const asset: unknown = assets[i];
     const label = `assets[${i}]`;
-    const kind = isWireRecord(asset) ? asset.kind : undefined;
-    if (!isGameAssetKind(kind)) return `${label}.kind is not a known asset kind`;
+    if (!isWireRecord(asset) || !isGameAssetKind(asset.kind))
+      return `${label}.kind is not a known asset kind`;
+    const kind = asset.kind;
     const assetErr =
       wireRecordError(asset, GAME_ASSET_WIRES[kind], label, true) ??
-      gameFilesError(isWireRecord(asset) ? asset.files : undefined, `${label}.files`) ??
-      (isWireRecord(asset) ? gameAssetPayloadError(asset, kind, label) : null);
+      gameAssetFilesError(asset, label, !!value.spriteAtlas) ??
+      gameAssetPayloadError(asset, kind, label);
     if (assetErr !== null) return assetErr;
-    const id = isWireRecord(asset) ? String(asset.id) : '';
+    const id = String(asset.id);
     if (ids.has(id)) return `${label} duplicates asset id '${id}'`;
     ids.add(id);
-    if (isWireRecord(asset) && asset.kind === 'sound') soundAssets.push(i);
+    if (kind === 'sound') soundAssets.push(i);
   }
   return null;
 };

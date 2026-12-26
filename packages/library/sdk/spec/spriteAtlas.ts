@@ -1,73 +1,45 @@
-/**
- * Canonical engine-agnostic `sprites/atlas.json` (`ashfox-sprite-atlas`)
- * envelope contract (Layer 1 spec SSOT).
- *
- * The game-pack sprite atlas packer in `packages/asset-build` writes this
- * envelope and the Three.js SDK, which inlines this module verbatim, reads it
- * through `readSpriteAtlas` before any texture is loaded. Readers fail
- * closed: a missing or mismatched `format`, `version` or `uvOrigin`, an
- * unknown or malformed envelope, frame, rect or nine-slice field, a frame rect
- * outside the atlas image, or a `uv` rect that is not an ordered sub-rect of
- * [0, 1] is rejected.
- *
- * The only imports are sibling `wire.ts` and `gameManifest.ts`, which the
- * Three.js bundle inlines ahead of this module.
- */
-
+import { wireOptional, wireRecordError, wireRequired, type WireTable } from './wire.ts';
 import {
-  isWireRecord,
-  wireOptional,
-  wireRecordError,
-  wireRequired,
-  type WireTable,
-} from './wire.ts';
-import { spriteNineSliceError, type SpriteNineSlice } from './gameManifest.ts';
+  isGameSprite,
+  spriteNineSliceError,
+  type SpriteNineSlice,
+  type GameAssetsWire,
+} from './gameManifest.ts';
 
 export const SPRITE_ATLAS_FORMAT = 'ashfox-sprite-atlas';
 export const SPRITE_ATLAS_VERSION = 1;
-/** `uv` and `frame` are measured from the image's top-left texel (V grows downward). */
 export const SPRITE_ATLAS_UV_ORIGIN = 'top-left';
 
-/** Closed top-level key set of a sprite atlas envelope. */
-const SPRITE_ATLAS_WIRE = {
-  format: wireRequired('const', SPRITE_ATLAS_FORMAT),
-  version: wireRequired('const', SPRITE_ATLAS_VERSION),
-  uvOrigin: wireRequired('const', SPRITE_ATLAS_UV_ORIGIN),
-  image: wireRequired('text'),
-  width: wireRequired('count'),
-  height: wireRequired('count'),
-  padding: wireRequired('index'),
-  sprites: wireRequired('record'),
-} as const satisfies WireTable;
-
-/** Closed key set of each `sprites[id]` frame. */
-const SPRITE_ATLAS_FRAME_WIRE = {
-  frame: wireRequired('record'),
-  uv: wireRequired('list'),
-  nineSlice: wireOptional('record'),
-} as const satisfies WireTable;
-
-/** Closed key set of each frame's texel rect. */
-const SPRITE_ATLAS_RECT_WIRE = {
-  x: wireRequired('index'),
-  y: wireRequired('index'),
-  w: wireRequired('count'),
-  h: wireRequired('count'),
-} as const satisfies WireTable;
-
+export interface SpritePoint {
+  readonly x: number;
+  readonly y: number;
+}
+export interface SpriteRect extends SpritePoint {
+  readonly w: number;
+  readonly h: number;
+}
+/** Source pixel edges, right and down positive. Rectangles exclude the far edges.
+ * Both rectangles are absent on a blank hold. Scale belongs to the owning game asset.
+ */
 export interface SpriteAtlasFrame {
-  readonly frame: {
-    readonly x: number;
-    readonly y: number;
-    readonly w: number;
-    readonly h: number;
-  };
-  /** `[u0, v0, u1, v1]` in top-left-origin UV space. */
-  readonly uv: readonly [number, number, number, number];
+  readonly sprite: string;
+  readonly width: number;
+  readonly height: number;
+  readonly pivot: SpritePoint;
+  readonly sockets: Readonly<Record<string, SpritePoint>>;
+  readonly hitboxes: readonly (SpriteRect & { readonly kind: 'hit' | 'hurt' | 'solid' })[];
+  readonly trim?: SpriteRect;
+  readonly packed?: SpriteRect;
   readonly nineSlice?: SpriteNineSlice;
 }
-
-/** Fields every reader may rely on after `readSpriteAtlas`. */
+export interface SpriteAtlasClip {
+  readonly sprite: string;
+  readonly ticksPerSecond: number;
+  readonly loop: 'once' | 'loop';
+  readonly frames: readonly { readonly frame: string; readonly duration: number }[];
+  /** Absolute ticks from clip start. Equal offsets retain authored order. */
+  readonly events: readonly { readonly name: string; readonly offset: number }[];
+}
 export interface SpriteAtlasWire {
   readonly format: typeof SPRITE_ATLAS_FORMAT;
   readonly version: typeof SPRITE_ATLAS_VERSION;
@@ -76,59 +48,206 @@ export interface SpriteAtlasWire {
   readonly width: number;
   readonly height: number;
   readonly padding: number;
+  readonly filter: 'nearest';
   readonly sprites: Readonly<Record<string, SpriteAtlasFrame>>;
+  readonly clips: Readonly<Record<string, SpriteAtlasClip>>;
 }
-
-const isUnitRect = (uv: readonly unknown[]): boolean =>
-  uv.length === 4 &&
-  uv.every((n) => typeof n === 'number' && Number.isFinite(n) && n >= 0 && n <= 1) &&
-  Number(uv[0]) < Number(uv[2]) &&
-  Number(uv[1]) < Number(uv[3]);
-
-const rectFits = (rect: Readonly<Record<string, unknown>>, width: number, height: number) =>
-  Number(rect.x) + Number(rect.w) <= width && Number(rect.y) + Number(rect.h) <= height;
-
-const spriteFrameError = (
-  value: unknown,
+const spriteSizeWire = { width: wireRequired('count'), height: wireRequired('count') };
+const spritePointWire = { x: wireRequired('finite'), y: wireRequired('finite') };
+const spriteRectWire = {
+  x: wireRequired('index'),
+  y: wireRequired('index'),
+  w: wireRequired('count'),
+  h: wireRequired('count'),
+};
+const spriteOwnerWire = { sprite: wireRequired('text') };
+function checkSpriteRecord(value: unknown, table: WireTable, label: string) {
+  const error = wireRecordError(value, table, label, true);
+  if (error) throw new Error('Sprite atlas: ' + error);
+}
+function checkSpriteRect(
+  rect: SpriteRect,
+  bounds: { width: number; height: number },
   label: string,
-  width: number,
-  height: number,
-): string | null => {
-  const error = wireRecordError(value, SPRITE_ATLAS_FRAME_WIRE, label, true);
-  if (error !== null || !isWireRecord(value)) return error;
-  const rect = value.frame;
-  const rectError = wireRecordError(rect, SPRITE_ATLAS_RECT_WIRE, `${label}.frame`, true);
-  if (rectError !== null || !isWireRecord(rect)) return rectError;
-  if (!rectFits(rect, width, height)) return `${label}.frame lies outside the atlas image`;
-  if (!Array.isArray(value.uv) || !isUnitRect(value.uv))
-    return `${label}.uv must be an ordered [u0, v0, u1, v1] rect within [0, 1]`;
-  if (!Object.hasOwn(value, 'nineSlice')) return null;
-  return spriteNineSliceError(
-    value.nineSlice,
-    { width: Number(rect.w), height: Number(rect.h) },
-    `${label}.nineSlice`,
-  );
-};
-
-const spriteAtlasError = (value: unknown): string | null => {
-  const error = wireRecordError(value, SPRITE_ATLAS_WIRE, 'atlas', true);
-  if (error !== null || !isWireRecord(value) || !isWireRecord(value.sprites)) return error;
-  const width = Number(value.width);
-  const height = Number(value.height);
-  for (const [id, frame] of Object.entries(value.sprites)) {
-    const frameError = spriteFrameError(frame, `sprites.${id}`, width, height);
-    if (frameError !== null) return frameError;
-  }
-  return null;
-};
-
-function assertSpriteAtlas(value: unknown): asserts value is SpriteAtlasWire {
-  const error = spriteAtlasError(value);
-  if (error !== null) throw new Error(`Sprite atlas: ${error}`);
+  pad = 0,
+) {
+  checkSpriteRecord(rect, spriteRectWire, label);
+  if (
+    rect.x < pad ||
+    rect.y < pad ||
+    rect.x + rect.w + pad > bounds.width ||
+    rect.y + rect.h + pad > bounds.height
+  )
+    throw new Error(label + ' lies outside the atlas or source bounds');
 }
-
-/** Validates a parsed sprite atlas envelope against the canonical wire schema, throwing on any violation. */
-export const readSpriteAtlas = (value: unknown): SpriteAtlasWire => {
+function checkSpriteFrame(frame: SpriteAtlasFrame, label: string, doc: SpriteAtlasWire) {
+  checkSpriteRecord(
+    frame,
+    {
+      ...spriteOwnerWire,
+      ...spriteSizeWire,
+      pivot: wireRequired('record'),
+      sockets: wireRequired('record'),
+      hitboxes: wireRequired('list'),
+      trim: wireOptional('record'),
+      packed: wireOptional('record'),
+      nineSlice: wireOptional('record'),
+    },
+    label,
+  );
+  checkSpriteRecord(frame.pivot, spritePointWire, label + '.pivot');
+  for (const [name, point] of Object.entries(frame.sockets)) {
+    if (!name) throw new Error(label + ' empty socket');
+    checkSpriteRecord(point, spritePointWire, label + '.sockets.' + name);
+  }
+  for (const box of frame.hitboxes) {
+    checkSpriteRecord(
+      box,
+      { ...spriteRectWire, kind: wireRequired('enum', ['hit', 'hurt', 'solid']) },
+      label + '.hitboxes',
+    );
+    if (box.x + box.w > frame.width || box.y + box.h > frame.height)
+      throw new Error(label + ' hitbox outside source');
+  }
+  const { trim, packed, nineSlice } = frame;
+  if (nineSlice) {
+    const error = spriteNineSliceError(nineSlice, frame, label + '.nineSlice');
+    if (error) throw new Error(error);
+    if (trim?.w !== frame.width || trim.h !== frame.height)
+      throw new Error(label + ' nine-slice must retain canvas');
+  }
+  if (!trim && !packed) return;
+  if (!trim || !packed) throw new Error(label + ' requires paired trim and packed rectangles');
+  checkSpriteRect(trim, frame, label + '.trim');
+  checkSpriteRect(packed, doc, label + '.packed', doc.padding);
+  if (trim.w !== packed.w || trim.h !== packed.h)
+    throw new Error(label + ' rectangle size mismatch');
+}
+function checkSpriteAtlasClip(
+  clip: SpriteAtlasClip,
+  id: string,
+  doc: SpriteAtlasWire,
+  used: Set<string>,
+) {
+  checkSpriteRecord(
+    clip,
+    {
+      ...spriteOwnerWire,
+      ticksPerSecond: wireRequired('count'),
+      loop: wireRequired('enum', ['once', 'loop']),
+      frames: wireRequired('list'),
+      events: wireRequired('list'),
+    },
+    'clips.' + id,
+  );
+  if (!id || !clip.frames.length) throw new Error('Empty clip or clip id');
+  let ticks = 0;
+  for (const step of clip.frames) {
+    checkSpriteRecord(
+      step,
+      { frame: wireRequired('text'), duration: wireRequired('count') },
+      id + '.frames',
+    );
+    if (!Object.hasOwn(doc.sprites, step.frame) || doc.sprites[step.frame]!.sprite !== clip.sprite)
+      throw new Error(id + ' unknown or foreign frame ' + step.frame);
+    used.add(step.frame);
+    ticks += step.duration;
+    if (!Number.isSafeInteger(ticks)) throw new Error(id + ' duration overflow');
+  }
+  let last = 0;
+  for (const event of clip.events) {
+    checkSpriteRecord(
+      event,
+      { name: wireRequired('text'), offset: wireRequired('index') },
+      id + '.events',
+    );
+    if (event.offset < last || event.offset >= ticks) throw new Error(id + ' invalid event offset');
+    last = event.offset;
+  }
+}
+/** Sweep top edges. Each column remembers the first row free of earlier extrusion. */
+function checkSpriteSlots(doc: SpriteAtlasWire, slots: SpriteRect[]) {
+  const free = new Uint16Array(doc.width);
+  const pad = doc.padding;
+  let previous: SpriteRect | undefined;
+  for (const rect of slots.sort((a, b) => a.y - b.y || a.x - b.x)) {
+    if (
+      previous &&
+      rect.x === previous.x &&
+      rect.y === previous.y &&
+      rect.w === previous.w &&
+      rect.h === previous.h
+    )
+      continue;
+    previous = rect;
+    for (let x = rect.x - pad; x < rect.x + rect.w + pad; x++) {
+      if (free[x]! > rect.y - pad) throw new Error('Overlapping sprite atlas slots');
+      free[x] = rect.y + rect.h + pad;
+    }
+  }
+}
+function assertSpriteAtlas(value: unknown): asserts value is SpriteAtlasWire {
+  checkSpriteRecord(
+    value,
+    {
+      format: wireRequired('const', SPRITE_ATLAS_FORMAT),
+      version: wireRequired('const', SPRITE_ATLAS_VERSION),
+      uvOrigin: wireRequired('const', SPRITE_ATLAS_UV_ORIGIN),
+      image: wireRequired('text'),
+      ...spriteSizeWire,
+      padding: wireRequired('index'),
+      filter: wireRequired('const', 'nearest'),
+      sprites: wireRequired('record'),
+      clips: wireRequired('record'),
+    },
+    'atlas',
+  );
+  const doc = value as SpriteAtlasWire;
+  if (doc.width > 2048 || doc.height > 2048 || doc.padding > 16)
+    throw new Error('Sprite atlas exceeds limits');
+  const used = new Set<string>();
+  const slots: SpriteRect[] = [];
+  let pixels = 0;
+  for (const [id, frame] of Object.entries(doc.sprites)) {
+    checkSpriteFrame(frame, 'sprites.' + id, doc);
+    if (frame.packed) slots.push(frame.packed);
+    pixels += frame.width * frame.height;
+    if (!id || pixels > 2048 ** 2) throw new Error('Invalid sprite id or decoded size');
+  }
+  checkSpriteSlots(doc, slots);
+  for (const [id, clip] of Object.entries(doc.clips)) checkSpriteAtlasClip(clip, id, doc, used);
+  if (!pixels) throw new Error('Empty atlas');
+  const animated = new Set(Object.values(doc.clips).map((c) => c.sprite));
+  for (const [id, frame] of Object.entries(doc.sprites))
+    if (!used.has(id) && (animated.has(frame.sprite) || id !== frame.sprite))
+      throw new Error('Unreferenced or foreign frame ' + id);
+}
+function checkSpriteOwners(doc: SpriteAtlasWire, game: GameAssetsWire) {
+  if (doc.image !== game.spriteAtlas?.image.path) throw new Error('Sprite atlas image mismatch');
+  const paths = new Set([game.spriteAtlas.image.path, game.spriteAtlas.manifest.path]);
+  const claimed = (file: { path: string }) => paths.has(file.path.toLowerCase());
+  if (game.sharedTextures?.some(claimed) || game.assets.some((a) => a.files.some(claimed)))
+    throw new Error('Conflicting sprite atlas file ownership');
+  const assets = new Map(game.assets.filter(isGameSprite).map((a) => [a.id, a]));
+  const owners = new Set<string>();
+  for (const frame of Object.values(doc.sprites)) {
+    const asset = assets.get(frame.sprite);
+    if (!asset || asset.width !== frame.width || asset.height !== frame.height)
+      throw new Error('Sprite atlas owner mismatch: ' + frame.sprite);
+    const margins = asset.nineSlice;
+    if (
+      margins &&
+      (['left', 'right', 'top', 'bottom'] as const).some(
+        (side) => margins?.[side] !== frame.nineSlice?.[side],
+      )
+    )
+      throw new Error('Sprite atlas margins mismatch');
+    owners.add(frame.sprite);
+  }
+  if (owners.size !== assets.size) throw new Error('Missing sprite atlas owner');
+}
+export function readSpriteAtlas(value: unknown, game?: GameAssetsWire): SpriteAtlasWire {
   assertSpriteAtlas(value);
+  if (game) checkSpriteOwners(value, game);
   return value;
-};
+}

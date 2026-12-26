@@ -23,6 +23,7 @@ client = [
     "ashfox-bevy-look/render",
     "ashfox-bevy-streaming/render",
     "bevy/bevy_render",
+    "bevy/bevy_sprite_render",
     "bevy/bevy_pbr",
     "bevy/bevy_gltf",
     "bevy/bevy_core_pipeline",

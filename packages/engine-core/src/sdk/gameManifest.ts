@@ -22,6 +22,9 @@ export {
   SPRITE_ATLAS_UV_ORIGIN,
   SPRITE_ATLAS_VERSION,
   readSpriteAtlas,
+  type SpriteAtlasClip,
+  type SpritePoint,
+  type SpriteRect,
   type SpriteAtlasFrame,
   type SpriteAtlasWire,
 } from '../../../../packages/library/sdk/spec/spriteAtlas';

@@ -47,7 +47,7 @@ GLB export 선언은 진입점과 출력 디렉터리를 지정합니다.
 
 GLB는 기존 glTF exporter와 같이 원본 `u` 하나를 1/16미터로 인코딩합니다. `coordinateSystem: gltf2`는 인코딩된 좌표계입니다. 축·좌우손 좌표계 변환은 엔진의 GLB 임포터에 맡기세요. `unitsPerMeter`는 추가로 적용된 변환이 아닌 게임 임포트 힌트이며, 임포터가 처리하지 않으면 한 번 적용합니다. 미터당 엔진 단위 하나는 1, 센티미터 단위는 100을 사용합니다.
 
-스프라이트 메타데이터는 픽셀 크기, `pixelsPerUnit`, `filter`를 가집니다. 단위당 16픽셀이면 16픽셀 스프라이트의 너비는 게임 단위 하나입니다. `nearest`는 선명한 픽셀 가장자리, `linear`는 보간을 요청합니다. 임포터 힌트이며 GLB 샘플러를 수정하거나 엔진 프로젝트를 암묵적으로 설정하지 않습니다.
+스프라이트 메타데이터에는 캔버스 크기와 `pixelsPerUnit`이 있습니다. 단위당 16픽셀이면 16픽셀 스프라이트의 너비가 게임 단위 하나입니다. 아틀라스에는 항상 최근접 샘플링을 사용하며 `spriteFilter`는 개별 이미지에 적용합니다.
 
 ## 런타임 매니페스트
 
@@ -61,7 +61,7 @@ GLB는 기존 glTF exporter와 같이 원본 `u` 하나를 1/16미터로 인코�
 | ----------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `model`     | `model` 경로, glTF 좌표 규칙, `unitsPerMeter`, 필수 확장, 클립 이름·길이, 모델 `colliders`(충돌 부품, 기본 자세 경계, 사용 공간), 선택적 `crowd` (`settings { crowd = true; }` 시 `.bat.bin`·`.bat.json` 경로 및 클립 행 메타데이터)                                                                                                       |
 | `structure` | `model` 경로, `meta` (`.structure.json`), `unitsPerBlock`, 필수 확장, `size`, 구역·조명·상호작용 수                                                                                                                                                                                                                                            |
-| `sprite`    | `image` 경로, 너비·높이, 단위당 픽셀, 필터, `ui_9slice` 스프라이트의 `nineSlice` 여백(`left`, `right`, `top`, `bottom`, 텍셀 단위)                                                                                                                                                                                                             |
+| `sprite` | 캔버스의 `width`, `height`, `pixelsPerUnit`. 프레임의 공간 정보는 아틀라스에 저장합니다. 개별 이미지에는 `image`, `filter`와 선택 사항인 `nineSlice` 여백이 있습니다. |
 | `sound`     | 코덱, 파일 경로·`frames`·`durationSeconds`·`sampleRate`·채널 수·`playback` 및 갭리스 OGG 루프 구간(`loopStartSample`, `loopEndSample`), `stream`(루프와 6초 이상 변형은 스트리밍, 짧은 원샷은 메모리에 미리 로드)을 가진 변형. Vorbis 인코더를 사용할 수 있는 `wav` 팩에서는 스트리밍 변형을 `.ogg`로 변환하고 변형 단위 `codec: "ogg"`를 표기 |
 
 좌석이나 적재함은 바닥을 지탱하는 컴포넌트 본 안에 로케이터를 둡니다.
@@ -120,7 +120,20 @@ model travel_flask {
 
 ### 스프라이트 아틀라스
 
-팩에 스프라이트가 두 개 이상이고 `packAtlases`가 `false`가 아니면 `sprites/atlas.png`와 `sprites/atlas.json`도 생성하고 `manifest.json`의 `spriteAtlas`에 기록합니다. 읽을 수 없는 스프라이트 PNG나 맞지 않는 9-슬라이스 여백은 빌드를 실패시킵니다. 스프라이트가 2048 x 2048 아틀라스 하나에 들어가지 않으면 아틀라스를 만들지 않으며, 각 스프라이트 레코드는 여전히 자체 이미지와 `nineSlice`를 가집니다. `atlas.json`은 `format: ashfox-sprite-atlas`, `version: 1`, `uvOrigin: top-left`, `image`, `width`, `height`, `padding`, ID별 `sprites`를 가집니다. 각 스프라이트에는 픽셀 `frame`(`x`, `y`, `w`, `h`), `uv` 사각형 `[u0, v0, u1, v1]`, 선언한 경우 `nineSlice`가 있습니다. `frame`과 `uv`는 모두 왼쪽 위 텍셀 기준이며 V는 아래로 커집니다. 텍스처 원점이 왼쪽 아래인 엔진(`flipY`를 쓰는 Three.js 등)은 `1 - v`를 사용하며 생성된 SDK가 이 변환을 처리합니다. 각 프레임은 가장자리에서 복사한 `padding` 텍셀로 둘러싸이고 완전히 투명한 텍셀은 가장 가까운 보이는 색을 가지므로 선형 필터링에서도 스프라이트 가장자리가 어두워지지 않습니다.
+스프라이트가 있는 게임 팩은 `sprites/`에 PNG 하나와 JSON 하나를 씁니다. 경로와 해시는 `manifest.json`의 `spriteAtlas.image`와 `spriteAtlas.manifest`에서 확인하세요. 파일은 아틀라스가 소유하므로 개별 에셋의 `files`는 비어 있습니다. 정지 이미지를 따로 내보내려면 `compileGamePack`에 `packAtlases: false`를 전달하세요. 클립에는 아틀라스가 필요합니다. 디코딩한 캔버스 합계가 2048×2048픽셀을 넘거나 여백을 포함한 프레임이 한 장에 들어가지 않으면 빌드가 실패합니다.
+
+`ashfox-sprite-atlas` 문서에는 두 표가 있습니다.
+
+- `sprites`는 프레임 ID별 공간 정보를 담습니다. 정지 이미지는 게임 에셋 ID를 그대로 쓰며 클립이 없습니다. 그 외 로컬 이름은 `actor#hold`처럼 에셋 ID와 `#` 뒤에 붙입니다. 각 프레임은 소유자 `sprite`, 원래 `width`와 `height`, 기준점 `pivot`, 이름이 있는 `sockets`, `hit`, `hurt`, `solid` 종류의 `hitboxes`를 가집니다.
+- `clips`에는 클립 ID별로 소유자 `sprite`, 양의 정수 `ticksPerSecond`, `loop` 방식(`once` 또는 `loop`), 순서가 있는 `frames`와 `events`가 있습니다. 각 단계에는 `frame`과 양의 정수 `duration`이 있습니다. 이벤트는 `name`과 0 이상 전체 길이 미만의 정수 틱 `offset`을 가집니다. 같은 틱에서는 선언 순서를 유지합니다.
+
+좌표는 왼쪽 위 픽셀 경계를 원점으로 오른쪽과 아래로 증가합니다. 사각형 `{x,y,w,h}`는 오른쪽과 아래 경계를 제외합니다. 아틀라스의 `packed`를 원본 캔버스의 `trim` 위치에 복사하세요. 같은 조각은 저장 공간을 공유합니다. 빈 프레임은 두 사각형 없이 시간만 차지합니다. `nineSlice` 프레임은 캔버스 전체와 네 방향의 고정 여백을 유지합니다.
+
+엔티티 원점에 기준점을 놓습니다. 기준점이 (8,12)이고 단위당 16픽셀이면 (8,1)의 소켓은 원점보다 0.6875단위 위에 있습니다. 잘라내도 소켓은 움직이지 않습니다. 캔버스 경계를 화면 픽셀에 맞추고 정수 배율을 사용하세요. SDK는 패킹한 경계에서 UV를 구하고 각 칸 바깥으로 복제한 두 텍셀을 제외하며 밉맵 없이 최근접 샘플링을 사용합니다.
+
+Three.js에서는 `await runtime.loadSpriteAtlas(signal)`을 한 번 호출하세요. `map: atlas.texture`와 `transparent: true`를 설정한 재질을 공유하고 `atlas.frame(id)`를 기준점에 놓는 메시의 지오메트리로 사용합니다. 빈 프레임은 `undefined`를 반환합니다. 사용 후 지오메트리, 재질, 공유 텍스처를 해제하세요.
+
+Bevy에서는 client 기능과 `AshfoxAssetsPlugin`을 켜고 `asset_server.load::<SpriteAtlas>("game-assets/manifest.json")`으로 읽습니다. 사용하는 동안 핸들을 유지하고 `atlas.frame(id)`가 반환한 `(Sprite, Anchor)`가 있으면 기준점에 배치하세요. 모든 스프라이트가 이미지 핸들 하나를 공유합니다. 소켓과 상자의 모서리는 `sourceToWorld` 또는 `source_to_world`로 변환합니다.
 
 구조물 `.structure.json`의 `colliders`가 그 구조물의 충돌체입니다. 블록 단위 로컬 축 정렬 상자(x·z는 바닥 면적 중심, y는 패드에서 위로)이며 블록 모양별로 만들어집니다. 계단은 한 칸 높이가 `0.5` 블록 이하인 디딤판, 반 블록은 반 높이, 울타리와 담은 `1.5` 블록 높이이고, 문·사다리·카펫·횃불·랜턴·화분·덩굴은 충돌체가 없습니다. 런타임은 배치 변환(패드로 이동한 뒤 배치 방향만큼 Y축 회전)을 적용해 배치하고, 입구 칸과 층 높이는 `navigation`에서 읽습니다. 바닥 면적 상자 하나로 대체하지 마세요. 문과 실내가 막힙니다.
 

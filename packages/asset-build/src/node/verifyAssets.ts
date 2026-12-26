@@ -148,6 +148,7 @@ const verifyGameManifestAssets = (
 ): void => {
   const manifest = readGameAssetManifest(
     readJson(contained(directory, root + manifestFile), cache),
+    (path) => readCachedBytes(contained(directory, root + path), cache),
   );
   const references = [
     ...manifest.assets.flatMap((a) => a.files),

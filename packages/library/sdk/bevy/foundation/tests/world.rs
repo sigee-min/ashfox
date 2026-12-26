@@ -322,3 +322,44 @@ fn regional_vectors_select_and_walk_alike() {
         assert_eq!((got, pose.flapping), (at, flapping), "member {member}");
     }
 }
+
+#[test]
+fn sprite_atlas() {
+    use ashfox_bevy_foundation::assets::game::parse_game_manifest;
+    let png = b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR\0\0\0\x01\0\0\0\x01\x08\x06\0\0\0\x1f\x15\xc4\x89\0\0\0\rIDATx\x9cc\xf8\xcf\xc0\xf0\x1f\0\x05\0\x01\xff\x89\x99=\x1d\0\0\0\0IEND\xaeB`\x82";
+    let file =
+        |path: &str, b: &[u8]| json!({"path":path,"sha256":sha256_hex(b),"byteLength":b.len()});
+    let load = |doc: &Value| {
+        let bytes = serde_json::to_vec(doc).unwrap();
+        let game = json!({"format":"ashfox-game-assets","version":1,
+        "spriteAtlas":{"manifest":file("sprites/atlas.json",&bytes),"image":file("sprites/atlas.png",png)},
+        "assets":[{"kind":"sprite","id":"s","width":7,"height":5,"pixelsPerUnit":4,"filter":"nearest",
+        "image":"s.png","files":[file("s.png",png)]}]});
+        parse_game_manifest(game.to_string().as_bytes(), &"manifest.json".into())
+            .unwrap()
+            .read_sprite_atlas(&bytes, png.to_vec())
+    };
+    let blank = json!({"sprite":"s","width":7,"height":5,"pivot":{"x":2.5,"y":4},"sockets":{"tip":{"x":4,"y":1}},"hitboxes":[]});
+    let mut doc = json!({"format":"ashfox-sprite-atlas","version":1,"uvOrigin":"top-left","width":1,"height":1,
+    "padding":0,"filter":"nearest","image":"sprites/atlas.png","sprites":{"a":blank,"b":blank},
+    "clips":{"c":{"sprite":"s","ticksPerSecond":8,"loop":"once","events":[],"frames":[
+    {"frame":"a","duration":1},{"frame":"b","duration":2},{"frame":"a","duration":1}]}}});
+    doc["sprites"]["a"]["trim"] = json!({"x":4,"y":1,"w":1,"h":1});
+    doc["sprites"]["a"]["packed"] = json!({"x":0,"y":0,"w":1,"h":1});
+    let atlas = load(&doc).unwrap();
+    let tip = &atlas.sprites["a"].sockets["tip"];
+    assert_eq!(
+        atlas.source_to_world("a", tip).unwrap(),
+        DVec2::new(0.375, 0.75)
+    );
+    assert!(atlas.frame_uv("b").is_none());
+    for (path, value) in [
+        ("/sprites/a/packed/x", json!(1)),
+        ("/clips/c/frames/0/frame", json!("bad")),
+        ("/sprites/b/pivot/x", json!(f64::INFINITY)),
+    ] {
+        let mut bad = doc.clone();
+        *bad.pointer_mut(path).unwrap() = value;
+        assert!(load(&bad).is_err());
+    }
+}

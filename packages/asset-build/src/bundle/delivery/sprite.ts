@@ -1,15 +1,10 @@
 import {
   evaluateSpriteQuality,
   formatSpriteGateFailure,
-  spriteNineSliceError,
-  type SpriteNineSlice,
+  type SpriteProduct,
 } from '@ashfox/engine-core/exports/nonWorld';
-import {
-  decodeUtf8,
-  encodeUtf8,
-  hasExactContractKeys,
-  isClosedContractRecord,
-} from '@ashfox/internal-contracts';
+import { decodePngBytesRgba, encodeAtlasPng } from '@ashfox/engine-core/exports/atlas';
+import { encodeUtf8 } from '@ashfox/internal-contracts';
 import { json } from '../../shared/digest';
 import { BuildFailure, type Artifact } from '../contract';
 import {
@@ -18,24 +13,25 @@ import {
   type ProductDeliveryStrategy,
 } from './contract';
 
-/** Parse and validate a `.sprite.json` sidecar emitted by `spriteDeliveryStrategy`. */
-export const parseSpriteNineSlice = (
-  bytes: Uint8Array,
-  bounds: { readonly width: number; readonly height: number },
-): SpriteNineSlice => {
-  if (!bounds) throw new BuildFailure('pack.source', 'Sprite sidecar requires dimensions');
-  const parsed: unknown = JSON.parse(decodeUtf8(bytes));
-  if (!isClosedContractRecord(parsed) || !hasExactContractKeys(parsed, new Set(['nineSlice']))) {
-    throw new BuildFailure('pack.source', 'Invalid sprite sidecar record');
-  }
-  const err = spriteNineSliceError(parsed.nineSlice, bounds);
-  if (err !== null) throw new BuildFailure('pack.source', err);
-  return parsed.nineSlice as SpriteNineSlice;
-};
+// One full canvas per row, in frame order. Stills retain the compiler's PNG.
+function spriteSheet({ frames, receipt: { width, height } }: SpriteProduct) {
+  if (frames.length === 1) return frames[0]!.png;
+  const area = width * height * frames.length;
+  if (!frames.length || area > 2048 ** 2)
+    throw new BuildFailure('pack.atlas_capacity', 'Sprite decoded pixel budget exceeded');
+  const rgba = new Uint8Array(area * 4);
+  frames.forEach(({ png }, index) => {
+    const decoded = decodePngBytesRgba(png);
+    if (decoded?.width !== width || decoded.height !== height)
+      throw new BuildFailure('pack.source', 'Sprite canvas mismatch');
+    rgba.set(decoded.rgba, index * width * height * 4);
+  });
+  return encodeAtlasPng(width, height * frames.length, rgba);
+}
 
 export const SPRITE_ARTIFACT_SUFFIXES = {
   png: '.png',
-  nineSlice: '.sprite.json',
+  frames: '.sprite.json',
   hooks: '.hooks.json',
 } as const;
 
@@ -44,7 +40,7 @@ export type SpriteArtifactSuffix =
 
 const spriteArtifactPaths = (name: string) => ({
   png: `${name}${SPRITE_ARTIFACT_SUFFIXES.png}`,
-  nineSlice: `${name}${SPRITE_ARTIFACT_SUFFIXES.nineSlice}`,
+  frames: `${name}${SPRITE_ARTIFACT_SUFFIXES.frames}`,
 });
 
 export const spriteDeliveryStrategy: ProductDeliveryStrategy<NonWorldProductByKind['sprite']> = {
@@ -57,13 +53,14 @@ export const spriteDeliveryStrategy: ProductDeliveryStrategy<NonWorldProductByKi
   },
   compileArtifacts: (target, product) => {
     const paths = spriteArtifactPaths(target.name);
-    const files: Artifact[] = [{ path: paths.png, bytes: product.sprite.png }];
-    if (product.sprite.nineSlice) {
-      files.push({
-        path: paths.nineSlice,
-        bytes: encodeUtf8(json({ nineSlice: product.sprite.nineSlice })),
-      });
-    }
+    const { frames, clips } = product.sprite;
+    const files: Artifact[] = [
+      { path: paths.png, bytes: spriteSheet(product.sprite) },
+      {
+        path: paths.frames,
+        bytes: encodeUtf8(json({ frames: frames.map(({ png, ...frame }) => frame), clips })),
+      },
+    ];
     return { files: appendHooksArtifact(files, target.name, product.hooks) };
   },
   buildMetadata: (product) => ({

@@ -397,7 +397,7 @@ export interface AshfoxRuntime {
   ): Promise<AshfoxRegionalWorldHandle>;
   spawnVfx(id: string, anchor: THREE.Object3D): Promise<AshfoxVfxHandle | null>;
   loadSprite(id: string): Promise<AshfoxSprite>;
-  loadSpriteAtlas(): Promise<AshfoxSpriteAtlas>;
+  loadSpriteAtlas(signal?: AbortSignal): Promise<AshfoxSpriteAtlas>;
   update(dt: number, cameraOrPos?: AshfoxCameraTarget): void;
   getManifest(): Promise<AshfoxManifest>;
   getStats(): AshfoxRuntimeStats;

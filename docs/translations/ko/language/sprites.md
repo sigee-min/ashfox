@@ -6,7 +6,7 @@
 
 `ashfox 1` 다음에 `sprite` 블록을 선언합니다. `profile`은 `item`, `icon`, `tile`, `ui_9slice`, `crosshair`, `hud_bar`, `decal` 중 하나입니다. `canvas`의 가로와 세로는 각각 1~256의 정수입니다. 기본값은 128×128입니다. 왼쪽 위가 원점이며 오른쪽으로 X, 아래로 Y가 증가합니다.
 
-`ui_9slice`에서만 `slice`를 지정하며 필수입니다. 왼쪽, 오른쪽, 위, 아래 순으로 여백을 입력하고 가운데에 최소 한 줄과 한 열을 남기세요. PNG와 함께 `nineSlice` 여백이 담긴 `<target>.sprite.json`이 생성됩니다.
+`ui_9slice`에서만 `slice`를 지정하며 필수입니다. 왼쪽, 오른쪽, 위, 아래 순으로 여백을 입력하고 가운데에 최소 한 줄과 한 열을 남기세요. PNG와 함께 생성되는 `<target>.sprite.json`에는 `frames` 목록과 `clips` 표가 있습니다. 각 분할 프레임에 `nineSlice` 여백을 기록합니다.
 
 {{source-code:0}}
 

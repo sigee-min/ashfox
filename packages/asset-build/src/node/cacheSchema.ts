@@ -304,14 +304,13 @@ export const validateSpriteEntry = (
   blobs: BlobLayout,
 ): value is CachedSpriteEntry => {
   if (!spriteEntry(value) || !validMetadata('sprite', value.metadata)) return false;
-  const meta = value.metadata as MetadataByKind['sprite'];
   const suffixes = new Set(value.files.map((f) => f.suffix));
   return (
     value.files.length > 0 &&
     suffixes.size === value.files.length &&
     !value.files.some((f) => f.byteCount === 0) &&
     suffixes.has(SPRITE_ARTIFACT_SUFFIXES.png) &&
-    (meta.profile !== 'ui_9slice' || suffixes.has(SPRITE_ARTIFACT_SUFFIXES.nineSlice)) &&
+    suffixes.has(SPRITE_ARTIFACT_SUFFIXES.frames) &&
     matchingBlobLengths(
       blobs,
       value.files.map((f) => f.byteCount),

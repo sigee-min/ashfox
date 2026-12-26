@@ -416,6 +416,7 @@ export interface ManifestCase {
   readonly label: string;
   readonly json: string;
   readonly diagnostic?: RegExp;
+  readonly read?: (path: string) => Uint8Array;
 }
 
 /** Every engine consumes the same serialized documents and expected outcome. */

@@ -2,38 +2,31 @@ import {
   blitPaddedRgba,
   readPngBytesDimensions,
   readSpriteAtlas,
-  spriteNineSliceError,
   SPRITE_ATLAS_FORMAT,
   SPRITE_ATLAS_UV_ORIGIN,
   SPRITE_ATLAS_VERSION,
-  validatePngBytes,
   type SpriteAtlasFrame,
   type SpriteAtlasWire,
-  type SpriteNineSlice,
+  type SpriteProduct,
 } from '@ashfox/engine-core/exports/nonWorld';
-import { encodeUtf8 } from '@ashfox/internal-contracts';
+import { compareText, encodeUtf8 } from '@ashfox/internal-contracts';
 import { BuildFailure, type Artifact } from '../../bundle/contract';
-import { parseSpriteNineSlice } from '../../bundle/delivery/sprite';
-import { json } from '../../shared/digest';
+import { digest, json } from '../../shared/digest';
 import {
   decodePackPng,
   encodePackPng,
   PACK_ATLAS_MIN_SIZE,
   packPaddedRects,
-  type PackedRect,
+  type DecodedPng,
 } from './raster';
 
 /** Failure code for an atlas that exceeds its edge limit (a capacity outcome, not a defect). */
-export const SPRITE_ATLAS_CAPACITY = 'pack.atlas_capacity';
+const SPRITE_ATLAS_CAPACITY = 'pack.atlas_capacity';
 
-export interface SpriteAtlasInput {
-  readonly id: string;
-  readonly png: Uint8Array;
-  readonly nineSlice?: SpriteNineSlice;
-  readonly spriteMetaBytes?: Uint8Array;
-}
+export type SpriteAtlasInput = SpriteProduct['frames'][number] & { readonly sheetRow?: number };
 
 interface SpriteAtlasOptions {
+  readonly clips?: SpriteAtlasWire['clips'];
   readonly padding?: number;
   /** Power-of-two edge limit for the packed atlas (default 2048). */
   readonly maxSize?: number;
@@ -48,105 +41,96 @@ interface SpriteAtlasResult {
   readonly manifestArtifact: Artifact | null;
 }
 
-interface ResolvedSpriteEntry {
-  readonly id: string;
-  readonly png: Uint8Array;
-  readonly width: number;
-  readonly height: number;
-  readonly nineSlice?: SpriteNineSlice;
-}
-
-const resolveNineSlice = (
-  input: SpriteAtlasInput,
-  width: number,
-  height: number,
-): SpriteNineSlice | undefined => {
-  if (input.nineSlice !== undefined) {
-    const err = spriteNineSliceError(input.nineSlice, { width, height });
-    if (err !== null) {
-      throw new BuildFailure('pack.source', `Sprite "${input.id}" ${err}`);
-    }
-    return {
-      left: input.nineSlice.left,
-      right: input.nineSlice.right,
-      top: input.nineSlice.top,
-      bottom: input.nineSlice.bottom,
-    };
-  }
-  return input.spriteMetaBytes
-    ? parseSpriteNineSlice(input.spriteMetaBytes, { width, height })
-    : undefined;
-};
-
 const unreadableSprite = (id: string) =>
   new BuildFailure('pack.source', `Sprite "${id}" PNG is unreadable`);
 
-const resolveEntries = (sprites: readonly SpriteAtlasInput[]): ResolvedSpriteEntry[] => {
-  const seen = new Set<string>();
-  const resolved: ResolvedSpriteEntry[] = [];
-  for (const input of sprites) {
-    if (!input.id || seen.has(input.id)) {
-      throw new BuildFailure('pack.collision', `Duplicate or empty sprite id "${input.id}"`);
+function visibleBounds({ width, height, rgba }: DecodedPng) {
+  let x = width,
+    y = height,
+    right = 0,
+    bottom = 0;
+  for (let row = 0; row < height; row++) {
+    for (let col = 0; col < width; col++) {
+      if (!rgba[4 * (row * width + col) + 3]) continue;
+      x = Math.min(x, col);
+      y = Math.min(y, row);
+      right = Math.max(right, col + 1);
+      bottom = Math.max(bottom, row + 1);
     }
-    seen.add(input.id);
-    const dimensions = readPngBytesDimensions(input.png);
-    if (!dimensions) throw unreadableSprite(input.id);
-    const nineSlice = resolveNineSlice(input, dimensions.width, dimensions.height);
-    resolved.push({
-      id: input.id,
-      png: input.png,
-      ...dimensions,
-      ...(nineSlice ? { nineSlice } : {}),
-    });
   }
-  return resolved;
-};
+  return right ? ([x, y, right, bottom] as const) : ([0, 0, 0, 0] as const);
+}
 
-const fitsSpritePixelBudget = (
-  entries: readonly ResolvedSpriteEntry[],
-  padding: number,
-  maxSize: number,
-): boolean => {
-  // Bleed texels belong to each sprite's slot. Aggregate area bounds RGBA expansion.
-  const maxPixels = Math.max(PACK_ATLAS_MIN_SIZE, maxSize) ** 2;
+function cropSprite(decoded: DecodedPng, full: boolean, bounds: SpriteAtlasInput['bounds']) {
+  const { width, height, rgba } = decoded;
+  if (full) return { trim: { x: 0, y: 0, w: width, h: height }, rgba };
+  const visible = visibleBounds(decoded);
+  if (
+    bounds !== undefined &&
+    (!Array.isArray(bounds) || bounds.length !== 4 || visible.some((v, i) => bounds[i] !== v))
+  )
+    throw new BuildFailure('pack.source', 'Sprite raster bounds mismatch');
+  const [x, y, right, bottom] = bounds ?? visible;
+  if (!right) return undefined;
+  const w = right - x,
+    h = bottom - y;
+  const trim = { x, y, w, h };
+  if (w === width && h === height) return { trim, rgba };
+  // Retain only visible bytes while packing the remaining canvases.
+  const cropped = new Uint8Array(w * h * 4);
+  for (let i = 0; i < h; i++) {
+    const start = ((y + i) * width + x) * 4;
+    cropped.set(rgba.subarray(start, start + w * 4), i * w * 4);
+  }
+  return { trim, rgba: cropped };
+}
+
+function resolveEntries(inputs: readonly SpriteAtlasInput[], maxSize: number) {
+  const seen = new Set<string>();
+  const sheets = new Map<Uint8Array, DecodedPng | undefined>();
+  let decodedPixels = 0;
   let pixels = 0;
-  for (const { width, height } of entries) {
-    pixels += (width + 2 * padding) * (height + 2 * padding);
-    if (pixels > maxPixels) return false;
+  const sorted = [...inputs].sort((a, b) => compareText(a.id, b.id));
+  for (const { id, png, width, height, sheetRow } of sorted) {
+    if (typeof id !== 'string' || !id || seen.has(id))
+      throw new BuildFailure('pack.collision', `Duplicate or empty sprite id "${id}"`);
+    seen.add(id);
+    const size = readPngBytesDimensions(png);
+    if (
+      !size ||
+      size.width !== width ||
+      !Number.isSafeInteger(height) ||
+      height < 1 ||
+      (sheetRow === undefined
+        ? size.height !== height
+        : !Number.isSafeInteger(sheetRow) || sheetRow < 0 || (sheetRow + 1) * height > size.height)
+    )
+      throw unreadableSprite(id);
+    if (!sheets.has(png)) {
+      decodedPixels += size.width * size.height;
+      sheets.set(png, undefined);
+    }
+    pixels += width * height;
   }
-  return true;
-};
-
-const renderAtlasFrameMap = (
-  entries: readonly ResolvedSpriteEntry[],
-  slots: readonly PackedRect[],
-  atlasWidth: number,
-  atlasHeight: number,
-  padding: number,
-): { readonly atlasRgba: Uint8Array; readonly frameMap: Record<string, SpriteAtlasFrame> } => {
-  const byId = new Map(entries.map((entry) => [entry.id, entry]));
-  const atlasRgba = new Uint8Array(atlasWidth * atlasHeight * 4);
-  const frameMap: Record<string, SpriteAtlasFrame> = {};
-  for (const slot of slots) {
-    const entry = byId.get(slot.id)!;
-    // Only the current sprite's decoded pixels are kept alongside the atlas.
-    const decoded = decodePackPng(entry.png);
-    if (!decoded) throw unreadableSprite(entry.id);
-    const { rgba, width, height } = decoded;
-    blitPaddedRgba(atlasRgba, atlasWidth, rgba, width, height, slot.x, slot.y, padding, false);
-    frameMap[slot.id] = {
-      frame: { x: slot.x, y: slot.y, w: slot.width, h: slot.height },
-      uv: [
-        slot.x / atlasWidth,
-        slot.y / atlasHeight,
-        (slot.x + slot.width) / atlasWidth,
-        (slot.y + slot.height) / atlasHeight,
-      ],
-      ...(entry.nineSlice ? { nineSlice: entry.nineSlice } : {}),
-    };
-  }
-  return { atlasRgba, frameMap };
-};
+  if (Math.max(pixels, decodedPixels) > maxSize ** 2)
+    throw new BuildFailure(SPRITE_ATLAS_CAPACITY, 'Sprite decoded pixel budget exceeded');
+  const unique = new Map<string, string>();
+  return sorted.map(({ id, png, bounds, sheetRow = 0, ...frame }) => {
+    const { width, height } = frame;
+    const decoded = sheets.get(png) ?? decodePackPng(png);
+    if (!decoded) throw unreadableSprite(id);
+    if (decoded.height !== height) sheets.set(png, decoded);
+    const stride = width * height * 4;
+    const rgba = decoded.rgba.subarray(sheetRow * stride, (sheetRow + 1) * stride);
+    const crop = cropSprite({ width, height, rgba }, !!frame.nineSlice, bounds);
+    if (!crop) return { id, frame };
+    const key = crop.trim.w + ':' + digest(crop.rgba);
+    const slot = unique.get(key);
+    if (slot !== undefined) return { id, frame, trim: crop.trim, slot };
+    unique.set(key, id);
+    return { id, frame, trim: crop.trim, rgba: crop.rgba, slot: id };
+  });
+}
 
 /**
  * Pack 2D sprites and optional UI 9-slice metadata into `sprites/atlas.png` + `sprites/atlas.json`
@@ -157,36 +141,52 @@ export const packGameSpriteAtlas = (
   options: SpriteAtlasOptions = {},
 ): SpriteAtlasResult => {
   if (sprites.length === 0) {
+    if (Object.keys(options.clips ?? {}).length)
+      throw new BuildFailure('pack.source', 'Sprite clips require frames');
     return { files: [], manifest: null, imageArtifact: null, manifestArtifact: null };
   }
   const padding = options.padding ?? 2;
   const atlasImagePath = options.atlasImagePath ?? 'sprites/atlas.png';
   const atlasManifestPath = options.atlasManifestPath ?? 'sprites/atlas.json';
-  const entries = resolveEntries(sprites);
+
   if (!Number.isSafeInteger(padding) || padding < 0 || padding > 16) {
     throw new BuildFailure('pack.source', 'Sprite atlas padding must be an integer 0..16');
   }
   const maxSize = options.maxSize ?? 2048;
-  const packed = fitsSpritePixelBudget(entries, padding, maxSize)
-    ? packPaddedRects(entries, padding, maxSize)
-    : null;
-  if (!packed) {
-    // Validate scanlines even on the individual-image path. Corrupt PNGs are source failures.
-    for (const { id, png } of entries) {
-      if (!validatePngBytes(png)) throw unreadableSprite(id);
-    }
+  if (
+    !Number.isSafeInteger(maxSize) ||
+    maxSize < PACK_ATLAS_MIN_SIZE ||
+    maxSize > 2048 ||
+    (maxSize & (maxSize - 1)) !== 0
+  )
+    throw new BuildFailure(
+      'pack.source',
+      'Sprite atlas edge must be a power of two from 16 to 2048',
+    );
+  const entries = resolveEntries(sprites, maxSize);
+  const visible = entries.flatMap(({ id, trim, rgba }) =>
+    rgba ? [{ id, width: trim.w, height: trim.h }] : [],
+  );
+  const packed = visible.length
+    ? packPaddedRects(visible, padding, maxSize)
+    : { width: 1, height: 1, slots: [] };
+  if (!packed)
     throw new BuildFailure(
       SPRITE_ATLAS_CAPACITY,
       `Sprites do not fit a ${maxSize}x${maxSize} atlas`,
     );
+  const slots = new Map(packed.slots.map((slot) => [slot.id, slot]));
+  const atlasRgba = new Uint8Array(packed.width * packed.height * 4);
+  const frameMap: Record<string, SpriteAtlasFrame> = Object.create(null);
+  for (const { id, trim, rgba, frame, slot } of entries) {
+    if (!trim) {
+      frameMap[id] = frame;
+      continue;
+    }
+    const { x, y, width: w, height: h } = slots.get(slot)!;
+    if (rgba) blitPaddedRgba(atlasRgba, packed.width, rgba, w, h, x, y, padding, false);
+    frameMap[id] = { ...frame, trim, packed: { x, y, w, h } };
   }
-  const { atlasRgba, frameMap } = renderAtlasFrameMap(
-    entries,
-    packed.slots,
-    packed.width,
-    packed.height,
-    padding,
-  );
   const imageArtifact: Artifact = {
     path: atlasImagePath,
     bytes: encodePackPng(packed.width, packed.height, atlasRgba),
@@ -200,7 +200,9 @@ export const packGameSpriteAtlas = (
     width: packed.width,
     height: packed.height,
     padding,
+    filter: 'nearest',
     sprites: frameMap,
+    clips: options.clips ?? {},
   });
   const manifestArtifact: Artifact = { path: atlasManifestPath, bytes: encodeUtf8(json(manifest)) };
   const files: Artifact[] = [imageArtifact, manifestArtifact];

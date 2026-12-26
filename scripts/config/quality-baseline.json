@@ -376,9 +376,6 @@
     "packages/engine-core/src/validation/scene/validate.ts::validateScene": {
       "cognitive": 29
     },
-    "packages/library/sdk/spec/gameManifest.ts::gameAssetsWireError": {
-      "cognitive": 33
-    },
     "packages/library/sdk/spec/pointShadows.ts::createPointShadowSchedule": {
       "cognitive": 47
     },

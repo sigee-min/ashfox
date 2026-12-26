@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import type { GameFileWire } from '../../spec/gameManifest';
 import { threeAdapter } from './adapter';
 import { resolveRelUrl } from './helpers';
 import { readSpriteAtlas, type SpriteAtlasWire } from '../../spec/spriteAtlas';
@@ -29,13 +30,37 @@ function applyAshfoxSpriteFilter(
   return texture;
 }
 
-/** Convert a top-left-origin atlas `uv` rect into three.js UV space for a `flipY` texture. */
+/** Convert packed pixel edges into three.js UV space for a `flipY` texture. */
 function ashfoxAtlasUv(
   doc: SpriteAtlasWire,
   id: string,
 ): readonly [number, number, number, number] | undefined {
-  const uv = Object.hasOwn(doc.sprites, id) ? doc.sprites[id]!.uv : undefined;
-  return uv ? [uv[0], 1 - uv[3], uv[2], 1 - uv[1]] : undefined;
+  const rect = Object.hasOwn(doc.sprites, id) ? doc.sprites[id]!.packed : undefined;
+  if (!rect) return;
+  const { x, y, w, h } = rect;
+  return [x / doc.width, 1 - (y + h) / doc.height, (x + w) / doc.width, 1 - y / doc.height];
+}
+
+async function verifySpriteBytes(bytes: ArrayBuffer, file: GameFileWire) {
+  const hash = new Uint8Array(await crypto.subtle.digest('SHA-256', bytes));
+  if (
+    bytes.byteLength !== file.byteLength ||
+    Array.from(hash, (n) => n.toString(16).padStart(2, '0')).join('') !== file.sha256
+  )
+    throw new Error('Sprite atlas integrity mismatch: ' + file.path);
+}
+function checkSpritePng(bytes: ArrayBuffer, doc: SpriteAtlasWire) {
+  const header = new DataView(bytes);
+  if (
+    bytes.byteLength < 33 ||
+    header.getUint32(0) !== 0x89504e47 ||
+    header.getUint32(4) !== 0x0d0a1a0a ||
+    header.getUint32(8) !== 13 ||
+    header.getUint32(12) !== 0x49484452 ||
+    header.getUint32(16) !== doc.width ||
+    header.getUint32(20) !== doc.height
+  )
+    throw new Error('Sprite atlas PNG mismatch');
 }
 
 function spriteFilterOf(asset: AshfoxManifestAsset): AshfoxSpriteFilter {
@@ -78,28 +103,75 @@ export function createSpriteHandlers(
       ...(asset.nineSlice ? { nineSlice: asset.nineSlice } : {}),
     };
   };
-  const loadSpriteAtlas = async (): Promise<AshfoxSpriteAtlas> => {
+  const loadSpriteAtlas = async (signal?: AbortSignal): Promise<AshfoxSpriteAtlas> => {
     const manifest = await getManifest();
+    signal?.throwIfAborted();
     const record = manifest.spriteAtlas;
     if (!record) throw new Error('Ashfox manifest has no spriteAtlas');
     if (!fetchFn) throw new Error('Missing fetchFn to load the sprite atlas');
     const base = manifest.baseUrl ?? opts.manifestUrl;
-    const res = await fetchFn(resolveRelUrl(record.manifest.path, base));
-    if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    // The envelope (format, version, uvOrigin, frames) is validated before any texture loads.
-    const doc = readSpriteAtlas(await res.json());
-    const filters = new Set(
-      manifest.assets
-        .filter((a) => a.kind === 'sprite' && Object.hasOwn(doc.sprites, a.id))
-        .map(spriteFilterOf),
+    const fetchBytes = async (file: GameFileWire) => {
+      const res = await fetchFn(resolveRelUrl(file.path, base), { signal });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      return res.arrayBuffer();
+    };
+    const bytes = await fetchBytes(record.manifest);
+    const doc = readSpriteAtlas(
+      JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes)),
+      manifest,
     );
-    if (filters.size !== 1) throw new Error('Ashfox sprite atlas needs one shared filter hint');
-    const texUrl = resolveRelUrl(record.image.path, base);
-    const texture = applyAshfoxSpriteFilter(
-      await textureLoader.loadAsync(texUrl),
-      [...filters][0]!,
+    await verifySpriteBytes(bytes, record.manifest);
+    const png = await fetchBytes(record.image);
+    await verifySpriteBytes(png, record.image);
+    checkSpritePng(png, doc);
+    const scales = new Map(
+      manifest.assets.filter((a) => a.kind === 'sprite').map((a) => [a.id, a.pixelsPerUnit!]),
     );
-    return { texture, doc, frameUv: (id: string) => ashfoxAtlasUv(doc, id) };
+    signal?.throwIfAborted();
+    const url = URL.createObjectURL(new Blob([png], { type: 'image/png' }));
+    try {
+      const texture = applyAshfoxSpriteFilter(await textureLoader.loadAsync(url), doc.filter);
+      if (signal?.aborted) {
+        texture.dispose();
+        signal.throwIfAborted();
+      }
+      return spriteAtlasView(texture, doc, scales);
+    } finally {
+      URL.revokeObjectURL(url);
+    }
   };
   return { loadSprite, loadSpriteAtlas };
+}
+
+function spriteAtlasView(
+  texture: THREE.Texture,
+  doc: SpriteAtlasWire,
+  scales: ReadonlyMap<string, number>,
+): AshfoxSpriteAtlas {
+  const sourceToWorld: AshfoxSpriteAtlas['sourceToWorld'] = (id, point) => {
+    const frame = Object.hasOwn(doc.sprites, id) ? doc.sprites[id] : undefined;
+    if (!frame) return;
+    const scale = scales.get(frame.sprite)!;
+    return new THREE.Vector2((point.x - frame.pivot.x) / scale, (frame.pivot.y - point.y) / scale);
+  };
+  return {
+    texture,
+    doc,
+    frame(id) {
+      const uv = ashfoxAtlasUv(doc, id);
+      if (!uv) return;
+      const f = doc.sprites[id]!,
+        r = f.trim!,
+        scale = scales.get(f.sprite)!;
+      const [u, v, U, V] = uv;
+      const geometry = new THREE.PlaneGeometry(r.w / scale, r.h / scale);
+      geometry.setAttribute('uv', new THREE.Float32BufferAttribute([u, V, U, V, u, v, U, v], 2));
+      const center = sourceToWorld(id, { x: r.x + r.w / 2, y: r.y + r.h / 2 })!;
+      geometry.translate(center.x, center.y, 0);
+      return geometry;
+    },
+    frameUv: (id) => ashfoxAtlasUv(doc, id),
+    pixelsPerUnit: (sprite) => scales.get(sprite),
+    sourceToWorld,
+  };
 }

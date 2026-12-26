@@ -48,12 +48,12 @@ export type RuntimeAsset = RuntimeAssetBase &
       }>
     | Readonly<{
         kind: 'sprite';
-        image: string;
+        image?: string;
         width: number;
         height: number;
         pixelsPerUnit: number;
-        filter: 'nearest' | 'linear';
-        /** 9-slice margins in texels, present exactly when the sprite is `ui_9slice`. */
+        filter?: 'nearest' | 'linear';
+        /** Fixed margins for standalone images. Packed guides live on the frame. */
         nineSlice?: SpriteNineSlice;
       }>
     | Readonly<{
