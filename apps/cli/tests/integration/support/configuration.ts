@@ -80,8 +80,9 @@ export const waterBuilds = (temp: string) => {
   ) => {
     const made = createWaterFixture(fs.mkdtempSync(path.join(temp, 'build-')));
     made.writeWaterCfg(settings);
+    // The runner has more tests than cores. Workers would only add their start to a small world.
     const res = await runCliAsync(['build', made.waterCfgPath, '--json', ...args], {
-      env: { ...process.env, ...env },
+      env: { ...process.env, ASHFOX_JOBS: '1', ...env },
     });
     const report = JSON.parse(String(res.stdout));
     return { status: res.status, report, read: () => made.readWaterOut(report) };
