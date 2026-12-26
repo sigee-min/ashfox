@@ -13,20 +13,25 @@ const ROOM_EDGE: f32 = 0.002;
 fn room_at(position: vec3<f32>, normal: vec3<f32>) -> u32 {
     let p = position + normal * ROOM_EDGE;
     let edge = (vec3(1.0) - abs(normal)) * ROOM_EDGE;
+    if layers.room_end == 0u { return 0u; }
     var reveal = layers.room_end;
-    var i = 0u;
-    while i < layers.room_end {
-        let lo = record_at(i);
-        let hi = record_at(i+1u);
-        if all(p >= lo.xyz-edge) && all(p < hi.xyz+edge) { return i; }
-        // A portal can adjoin only one face of this clear box. The projected
-        // point must lie on it, not beyond an edge or a separate floor.
-        let outside = (p < lo.xyz) | (p >= hi.xyz);
-        if dot(select(vec3(0.0),vec3(1.0),outside),vec3(1.0)) == 1.0
-            && opening_at(i,lo,hi,p,normal) { reveal = i; }
-        let next = u32(lo.w);
-        if next <= i { break; }
-        i = next;
+    // Each bounds pair addresses a placement's [first,end) range. The
+    // first range starts immediately after this dense index.
+    let count = u32(record_at(0u).w);
+    for (var k = 0u; k < count; k += 2u) {
+        let low = record_at(k);
+        let high = record_at(k+1u);
+        if any(p < low.xyz-edge) || any(p >= high.xyz+edge) { continue; }
+        var i = u32(low.w);
+        while i < u32(high.w) {
+            let lo = record_at(i);
+            let hi = record_at(i+1u);
+            if all(p >= lo.xyz-edge) && all(p < hi.xyz+edge) { return i; }
+            if opening_at(i,lo,hi,p,normal) { reveal = i; }
+            let next = u32(lo.w);
+            if next <= i { break; }
+            i = next;
+        }
     }
     return reveal;
 }
@@ -44,8 +49,8 @@ fn blocked(start: u32, end: u32, p: vec3<f32>, ray: vec3<f32>) -> bool {
     return false;
 }
 
-// A reveal is a side face of the opening, with its geometric normal
-// pointing into the aperture. The aperture plane itself is not a reveal.
+// Accept the room-facing surfaces of leaves, frames and treads, or a
+// reveal facing across the clear span. Never claim an outward face.
 fn opening_at(i: u32, lo: vec4<f32>, hi: vec4<f32>, p: vec3<f32>, normal: vec3<f32>) -> bool {
     var j = u32(hi.w);
     let end = u32(record_at(i+2u).w);
@@ -57,14 +62,14 @@ fn opening_at(i: u32, lo: vec4<f32>, hi: vec4<f32>, p: vec3<f32>, normal: vec3<f
         j = blockers+2u*u32(b.w);
         if a.w <= 0.0 || any(p < a.xyz) || any(p >= b.xyz) { continue; }
         let axis = outward.xyz;
-        if abs(dot(axis,normal)) > 0.001 { continue; }
-        // A frame or stair trim can project into the opening. Only the
-        // face looking across its clear span receives the room's light.
+        let facing = dot(axis,normal);
+        if facing > 0.001 { continue; }
         let middle = (a.xyz+b.xyz)*0.5;
-        if dot(middle-p,normal) <= 0.0 { continue; }
-        // Each linked side owns its half of the throat, with the positive
-        // coordinate half including the seam, independent of record order.
-        if outward.w == 0.0 && (dot(p-middle,abs(axis)) >= 0.0) == (dot(axis,vec3(1.0)) > 0.0) { continue; }
+        if facing >= -0.001 {
+            if dot(middle-p,normal) <= 0.0 { continue; }
+            // Linked reveals split at the midpoint, positive half inclusive.
+            if outward.w == 0.0 && (dot(p-middle,abs(axis)) >= 0.0) == (dot(axis,vec3(1.0)) > 0.0) { continue; }
+        }
         let mouth = middle - axis*(b.xyz-a.xyz)*0.5;
         let into_room = p+axis*(dot(mouth-p,axis)-ROOM_EDGE);
         if any(into_room < lo.xyz) || any(into_room >= hi.xyz) { continue; }

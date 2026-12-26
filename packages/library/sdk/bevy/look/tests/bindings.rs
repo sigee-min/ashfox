@@ -768,6 +768,23 @@ fn water_attenuates_the_bed_once_per_channel() {
             for id in adjacent { a.world_mut().despawn(id); }
             assert!(dark == 0. && lit > dark && lit == reversed && blocked == outside && outside > 0.,
                 "{dark} {lit} {reversed} {blocked} {outside}");
+            // The upward-facing lip in a stair cut belongs to the upper room.
+            pair.rooms[0].clear = [-32,-48,-32,32,-16,32];
+            pair.rooms[1].clear = [-32,16,-32,32,48,32];
+            let mut stair = inside.rooms[0].openings[0].clone();
+            stair.kind = ashfox_bevy_foundation::regional::OpeningKind::Stair;
+            stair.outward = [0,1,0];
+            stair.beyond = pair.rooms[1].id.clone();
+            stair.rect = [-24,-16,-24,24,16,24];
+            pair.rooms[0].openings.push(stair);
+            let mut above = lamp;
+            above.position = [0.,2.,0.];
+            let [off,on] = [false,true].map(|on| {
+                let lamps = if on { std::slice::from_ref(&above) } else { &[] };
+                a.world_mut().entity_mut(owner).insert(RoomLighting::new(key.clone(), &pair, lamps, 1.));
+                shot(&mut a).z
+            });
+            assert!(off == 0. && on > off, "{off} {on}");
             a.world_mut().entity_mut(owner).insert(RoomLighting::new(key.clone(), &inside, &[], 1.));
         }
         let floor = shot(&mut a).z;
