@@ -26,13 +26,13 @@ import type { PlacedObject, RegionalInput } from './types';
 type Rule = ReturnType<typeof edgeOf>;
 type Section = ReturnType<typeof sectionOf>;
 
-export interface Furnishing {
+interface Furnishing {
   readonly objects: readonly PlacedObject[];
   /** The file of each prop that was set, by its id. */
   readonly kit: ReadonlyMap<string, string>;
 }
 
-export interface FurnishContext {
+interface FurnishContext {
   readonly input: RegionalInput;
   readonly lots: LotPlan;
   readonly reserved: Reservations;

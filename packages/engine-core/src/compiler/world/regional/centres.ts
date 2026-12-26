@@ -11,7 +11,7 @@ import { RESERVED, type Reservations } from './reserve';
 import { objectAt, take } from './spots';
 import { RegionalFailure, type PlacedObject, type RegionalInput } from './types';
 
-export interface SquareContext {
+interface SquareContext {
   readonly input: RegionalInput;
   readonly lots: LotPlan;
   readonly paths: readonly WorldBlockIntent<'path'>[];
