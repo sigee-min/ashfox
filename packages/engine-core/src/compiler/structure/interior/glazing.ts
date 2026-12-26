@@ -12,17 +12,15 @@ import {
   type InteriorSunShaftQuad,
   type StructureGrid,
   type StructureOpeningMeta,
+  type StructureRoomMeta,
+  type RoomOpeningRecord,
   type SubVoxelBoxIR,
-  type TranslucentWindowPane,
 } from '../contract';
 
-type OpeningGlazingBox = Pick<SubVoxelBoxIR, 'from_16' | 'to_16'> & {
-  readonly role: 'front' | 'side';
-};
-
-const resolvedGlazing = new WeakMap<StructureOpeningMeta, readonly OpeningGlazingBox[]>();
 import { OPPOSITE, OUTWARD, voxelAt } from '../spatial';
-import { describeBlockState, isGlazedPane, type StructureCatalog } from '../tiles';
+import { defaultBlock, describeBlockState, isGlazedPane, type StructureCatalog } from '../tiles';
+
+type OpeningGlazingBox = Pick<SubVoxelBoxIR, 'from_16' | 'to_16'>;
 
 const U = SUBVOXEL_UNITS_PER_BLOCK;
 const firstCell = (from: number): number => Math.max(0, Math.floor(from / U));
@@ -87,31 +85,24 @@ const accumulateCoverage = (deltas: Int32Array, [w, h, d]: IntVec3): Uint8Array 
 
 /** Marks the union of pane bounds in voxel order in O(panes + visible grid volume). */
 export const buildWindowCoverage = (
-  grid: Pick<StructureGrid, 'size' | 'interiors'>,
+  grid: Pick<StructureGrid, 'size' | 'openings'>,
   maxY: number,
 ): ArrayLike<number> | undefined => {
-  if (!grid.interiors?.length || !(maxY > 0)) return undefined;
+  if (!grid.openings.length || !(maxY > 0)) return undefined;
   const [w, , d] = grid.size;
   const h = Math.ceil(maxY);
   const size: IntVec3 = [w, h, d];
   let deltas: Int32Array | undefined;
-  for (const room of grid.interiors) {
-    for (const pane of room.window_panes) {
+  for (const { glazing } of grid.openings) {
+    for (const box of glazing?.boxes ?? []) {
       deltas ??= new Int32Array((w + 2) * (h + 2) * (d + 2));
-      addPane(deltas, size, pane.box);
+      addPane(deltas, size, box);
     }
   }
   return deltas && accumulateCoverage(deltas, size);
 };
 
 type HorizontalAxis = 0 | 2;
-
-type GlazingGrid = Omit<
-  Pick<StructureGrid, 'size' | 'states' | 'customTags' | 'voxels'>,
-  'voxels'
-> & {
-  readonly voxels: ArrayLike<number>;
-};
 
 const FRAME_INSET = 1;
 
@@ -154,23 +145,10 @@ const paneBox = (
     if (frontSign > 0) to[axis] += FRAME_INSET + PANE_INSET;
     else from[axis] -= FRAME_INSET + PANE_INSET;
   }
-  return { role: footprint.role, from_16: from, to_16: to };
+  return { from_16: from, to_16: to };
 };
 
-const flatGlazing = (op: StructureOpeningMeta): readonly OpeningGlazingBox[] => {
-  if (op.kind !== 'window') return [];
-  const axis = across(wallAxis(op.wall));
-  const rect = {
-    start: op.from[axis],
-    end: op.to[axis],
-    minY: op.from[1],
-    maxY: op.to[1],
-    joinsFront: false,
-  };
-  return [paneBox({ role: 'front', from: op.from, to: op.to }, axis, rect, 0)];
-};
-
-const isReplaceable = (grid: GlazingGrid, x: number, y: number, z: number): boolean => {
+const isReplaceable = (grid: StructureGrid, x: number, y: number, z: number): boolean => {
   const v = voxelAt(grid, x, y, z);
   if (v <= 0) return false;
   const [w, , d] = grid.size;
@@ -199,10 +177,11 @@ const rowRuns = (
 };
 
 const clipFootprint = (
-  grid: GlazingGrid,
+  grid: StructureGrid,
   footprint: BayGlazingFootprint,
-  wall: CardinalFacing,
+  op: StructureOpeningMeta,
 ): readonly OpeningGlazingBox[] => {
+  const { wall } = op;
   const side = footprint.role === 'side';
   const normal = wallAxis(wall);
   const axis = side ? normal : across(normal);
@@ -213,6 +192,10 @@ const clipFootprint = (
   for (let y = footprint.from[1]; y <= footprint.to[1]; y += 1) {
     const runs = rowRuns(footprint.from[axis], footprint.to[axis], (u) => {
       const [x, z] = axis === 0 ? [u, fixed] : [fixed, u];
+      const along = across(normal);
+      const cell = along === 0 ? x : z;
+      if (cell < op.from[along] || cell > op.to[along] || y < op.from[1] || y > op.to[1])
+        return undefined;
       if (!isReplaceable(grid, x, y, z)) return undefined;
       return side && isReplaceable(grid, x + dx, y, z + dz);
     });
@@ -228,17 +211,6 @@ const clipFootprint = (
     previous = current;
   }
   return rects.map((rect) => paneBox(footprint, axis, rect, CUBE_FACE_FRAMES[wall].normalSign));
-};
-
-/** Resolves the planned bay footprint after all room voxel reconciliation has finished. */
-export const resolveRoomGlazing = (grid: GlazingGrid, room: InteriorRoomInput): void => {
-  for (const opening of room.openings) {
-    if (!opening.bayGlazingFootprint) continue;
-    resolvedGlazing.set(
-      opening,
-      opening.bayGlazingFootprint.flatMap((span) => clipFootprint(grid, span, opening.wall)),
-    );
-  }
 };
 
 const inwardVec = (wall: CardinalFacing): Vec3 => {
@@ -345,61 +317,54 @@ export const generateInteriorSunShafts = (
   return quads;
 };
 
-const buildPaneForGlazing = (
-  roomId: string,
+// Flat panes span their authored frame behind later masonry. Coverage only
+// replaces glass voxels, so the masonry still occludes the window.
+const flatGlazing = (op: StructureOpeningMeta): OpeningGlazingBox => {
+  const axis = across(wallAxis(op.wall));
+  const rect = {
+    start: op.from[axis],
+    end: op.to[axis],
+    minY: op.from[1],
+    maxY: op.to[1],
+    joinsFront: false,
+  };
+  return paneBox({ role: 'front', from: op.from, to: op.to }, axis, rect, 0);
+};
+
+/** Resolve the glazing of one room boundary after all cuts and shared wall splits. */
+export const resolveRoomGlazing = (
+  catalog: StructureCatalog,
+  grid: StructureGrid,
+  room: StructureRoomMeta,
   op: StructureOpeningMeta,
-  opId: string,
-  hasResolvedGlazing: boolean,
-  glazing: OpeningGlazingBox,
-  index: number,
-  total: number,
-  glazingTile: string,
-): TranslucentWindowPane => {
-  const color = op.stainedGlassColor ?? '#ffffff';
-  const suffix = total === 1 && glazing.role === 'front' ? '' : `_${glazing.role}_${index}`;
-  const id = `${roomId}_pane_${opId}${suffix}`;
+  record: RoomOpeningRecord,
+  exterior: boolean,
+): StructureOpeningMeta => {
+  const spans = op.glazingFootprint;
+  if (!room.enclosed || !spans) return op;
+  const boxes =
+    spans === 'flat' ? [flatGlazing(op)] : spans.flatMap((span) => clipFootprint(grid, span, op));
+  if (!boxes.length) return op;
+  const tile = catalog.blocks.get(defaultBlock(catalog.blocks, 'glazing').block)?.value.surface;
+  if (!tile) throw new Error(`Missing glazing surface for room "${op.room}".`);
   return {
-    id,
-    opening_id: opId,
-    ...(hasResolvedGlazing ? { role: glazing.role } : {}),
-    double_sided: true,
-    alpha: op.stainedGlassColor ? 0.48 : 0.28,
-    color,
-    box: {
-      id: `${id}_box`,
-      from_16: glazing.from_16,
-      to_16: glazing.to_16,
-      collides: false,
-      contactShade: false,
-      lightSource: false,
-      fixture: 'pane',
-      tile_id: glazingTile,
-      layer: 'translucent',
-      color_tint: color,
-      semantic_tag: 'window_pane_double_sided',
+    ...op,
+    glazing: {
+      exterior,
+      floorY: (room.from[1] + 1) * U,
+      boxes: boxes.map(({ from_16, to_16 }, index): SubVoxelBoxIR => ({
+        id: `${room.name}_${record.id}_pane_${index}`,
+        from_16,
+        to_16,
+        collides: false,
+        contactShade: false,
+        lightSource: false,
+        fixture: 'pane',
+        tile_id: tile,
+        layer: 'translucent',
+        color_tint: op.stainedGlassColor ?? '#ffffff',
+        semantic_tag: 'window_pane_double_sided',
+      })),
     },
   };
 };
-
-/** Generates translucent double-sided window panes in 1/16 sub-voxel IR from realized glazing. */
-export const generateTranslucentWindowPanes = (
-  room: InteriorRoomInput,
-  glazingTile: string,
-): readonly TranslucentWindowPane[] =>
-  room.openings.flatMap((op, idx) => {
-    const realized = resolvedGlazing.get(op);
-    const boxes = realized ?? flatGlazing(op);
-    const opId = openingId(op, idx);
-    return boxes.map((glazing, index) =>
-      buildPaneForGlazing(
-        room.room_id,
-        op,
-        opId,
-        realized !== undefined,
-        glazing,
-        index,
-        boxes.length,
-        glazingTile,
-      ),
-    );
-  });

@@ -8,7 +8,6 @@ import {
   type PlayableInteriorHook,
   STATION_HOOK,
   type SubVoxelBoxIR,
-  type TranslucentWindowPane,
 } from '../contract';
 import type { ZoneFootprint, StructuralOccupancy } from './shellTypes';
 import { compileDrapery } from './drapery';
@@ -37,10 +36,9 @@ import {
 import { scatterOnSupports } from './support';
 import type { Vec3 } from '../../../model/identity';
 import { northForwardInstanceYaw, failEval } from '../spatial';
-import { defaultBlock, type StructureCatalog } from '../tiles';
+import type { StructureCatalog } from '../tiles';
 import { add3, scale3 } from '../../../math/vec3';
 import { CARDINAL_FACINGS } from '../../../project/structure/facings';
-import { generateTranslucentWindowPanes } from './glazing';
 import { buildInteriorWallDecor, resolveSurfaces } from './shell';
 import { hangingEmissions } from '../../../../../library/sdk/language/interior';
 import type { CompiledAnchor } from '../../../hooks/contract';
@@ -211,7 +209,6 @@ interface ResolvedPropPlacement {
 interface SolvedRoomLayout {
   /** Complete room geometry: shell, wall decor, sculpted volumes, furniture, drapery, then glazing. */
   readonly boxes: readonly SubVoxelBoxIR[];
-  readonly window_panes: readonly TranslucentWindowPane[];
   readonly circulation: CirculationSnapshot;
   readonly hangingLights: readonly import('../../../model/identity').Vec3[];
   readonly anchors: readonly import('../../../hooks/contract').CompiledAnchor[];
@@ -379,13 +376,6 @@ export const solveInteriorLayout = (
   for (const box of (room.draperies ?? []).flatMap((d) => compileDrapery(d, draperyTiles!))) {
     boxes.push(box);
   }
-  const glazingBlock = defaultBlock(catalog.blocks, 'glazing');
-  const glazingTile = catalog.blocks.get(glazingBlock.block)?.value.surface;
-  if (!glazingTile) {
-    throw new Error(`Missing glazing surface for room "${room.room_id}".`);
-  }
-  const window_panes = generateTranslucentWindowPanes(room, glazingTile);
-  boxes.push(...window_panes.map((w) => w.box));
   const finalBoxes = [...shellBoxes, ...wallDecorBoxes, ...structure.volumeBoxes, ...boxes];
   const resolved_room = {
     ...room,
@@ -395,7 +385,6 @@ export const solveInteriorLayout = (
   const circulation = buildCirculationSnapshot(resolved_room, structure, finalBoxes, custom_mounts);
   return {
     boxes: finalBoxes,
-    window_panes,
     custom_mounts,
     anchors,
     hangingLights,

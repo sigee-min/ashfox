@@ -514,8 +514,8 @@ const backingsOf = ({ grid }: StructureProduct): readonly Backing[] => {
   const origin = structureFrameOffset(grid);
   const lamps = strongestLamps(grid);
   const rooms = new Map<string, Backing>();
-  for (const { kind, room, wall, from, to, connectsRooms } of grid.openings) {
-    if ((kind !== 'window' && kind !== 'bay_window') || connectsRooms) continue;
+  for (const { room, wall, from, to, glazing } of grid.openings) {
+    if (!glazing?.exterior) continue;
     let backing = rooms.get(room);
     if (!backing) {
       const lamp = lamps.get(room);
@@ -714,8 +714,7 @@ export const structureArchetype = (
 ): StructureArchetype => {
   const { tiles, materials, inside } = collectFaces(product);
   const { center, halfExtent } = computePositionsBounds(materials.map((faces) => faces.positions));
-  // Only a room whose inside is streamed has anything to stand in for.
-  const backings = inside.length ? backingsOf(product) : [];
+  const backings = backingsOf(product);
   return {
     tiles,
     bounds: {

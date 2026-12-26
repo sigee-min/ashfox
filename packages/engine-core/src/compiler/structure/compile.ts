@@ -177,7 +177,7 @@ const finalizeEvalResult = (
   if (fault) fail(fault);
   return {
     unit: root,
-    grid: grid.rooms.length ? { ...grid, ...resolveRoomGeometry(grid) } : grid,
+    grid: grid.rooms.length ? { ...grid, ...resolveRoomGeometry(grid, state.catalog) } : grid,
     prefabUses: state.prefabUses,
   };
 };

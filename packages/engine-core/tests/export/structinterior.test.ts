@@ -5,6 +5,7 @@ import {
   compileStructureUnits,
   parseStructureSource,
 } from '../../src';
+import { structureArchetype } from '../../src/export/targets/gltf/world/regional';
 import { buildStructureBakedMesh } from '../../src/compiler/structure/mesh/greedyMesh';
 import { collectInteriorLights } from '../../src/compiler/structure/meta/playable';
 import { assertValidGlb, parseGlb, parseGlbJson, readAccessor } from '../support/glb';
@@ -320,7 +321,7 @@ const GLAZED = `mirror { axis = z; at = 4; facade hall.north {
 const SIDE = `room side { from = (4b, 1b); size = (4b, 7b); kind = living; wall = wall;
   floor = floor; ceiling = wall; } facade hall.east`;
 
-const testLoadsAndRecords = (): void => {
+const testLoadsAndRecords = async (): Promise<void> => {
   for (const [item, ops, code, blamed] of LOADS) {
     const source = interiorSource(item, ops);
     const result = compileFiles(source);
@@ -380,7 +381,39 @@ const testLoadsAndRecords = (): void => {
   const seen = glazed.openings.map((o) => `${o.outward}:${o.clearArea}`).sort();
   assert.deepEqual(seen, ['0,0,-1:512', '0,0,1:512', '0,0,1:512', '1,0,0:1024']);
   const split = interiorSource('').replace('size = (7b, 7b)', 'size = (4b, 7b)');
-  const [left, right] = compileUser(split.replace('facade hall.east', SIDE)).grid.roomRecords!;
+  const bare = interiorSource('').replace(/interior \{[\s\S]*?\}\s*\}/, '');
+  const shared = split.replace('facade hall.east', SIDE);
+  for (const [source, backing, indices] of [
+    [bare, 'hall', 96],
+    [bare.replace('window', 'bay_window').replace('(2b, 2b)', '(3b, 2b)'), 'hall', 324],
+    [bare.replace('glass_pane', 'stone_bricks'), '', 0],
+    [shared, '', 96],
+    [shared.replace('hall.east', 'side.east'), 'side', 96],
+  ] as const) {
+    // The door has glass of its own.
+    const room = source.replace(/door = oak_door.*;/, '').replace(/facade hall.south.*/, '');
+    const asset = structureArchetype(compileUser(room), {});
+    const doc = parseGlbJson(await asset.glb(asset.tiles.map((_, i) => i)));
+    const pane = doc.materials!.findIndex((m) => m.alphaMode === 'BLEND');
+    const glass = doc.meshes.flatMap((m) => m.primitives).filter((p) => p.material === pane);
+    assert.deepEqual(
+      glass.map((p) => doc.accessors[p.indices!]!.count),
+      indices ? [indices] : [],
+    );
+    if (indices) assert.deepEqual(doc.materials![pane]!.extras, { ashfoxPane: true });
+    const backs = doc.materials!.filter((m) => m.name?.includes('_backing_'));
+    assert.deepEqual(
+      backs.map((m) => m.name),
+      backing ? ['target_room_backing_' + backing] : [],
+    );
+    assert.ok(!backs[0]?.extras?.ashfoxWindowGlow);
+    assert.equal(
+      doc.nodes.some((n) => n.extras?.ashfoxRole === 'window_backing'),
+      !!backing,
+    );
+    if (!source.includes('interior')) assert.equal(asset.interior, undefined);
+  }
+  const [left, right] = compileUser(shared).grid.roomRecords!;
   assert.deepEqual(
     [left!.adjacent, right!.openings.map((o) => [o.outward, o.beyond])],
     [[right!.id], [[[-1, 0, 0], 'target_room/ground/hall']]],
@@ -558,7 +591,7 @@ registerTest(
   (async () => {
     testInteriorTargetValidation();
     testOpenTrussFramingAndMountLighting();
-    testLoadsAndRecords();
+    await testLoadsAndRecords();
     await testOrthogonalShellAndLosslessInteriorSplit();
     await testShowcaseInteriorsInGlb(showcaseEntryNames('structures'));
     console.log('structure lossless interior split tests ok');

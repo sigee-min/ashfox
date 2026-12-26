@@ -30,7 +30,8 @@ interface RoomMeshCtx {
   readonly hd: number;
   readonly maxY: number;
   readonly floorY: number;
-  readonly faceNeighbors: FaceNeighborLookup;
+  readonly faceNeighbors?: FaceNeighborLookup;
+  readonly lighting?: ReturnType<typeof bakeRoomSurfaceLighting>;
 }
 
 const isSolidOpaqueVoxel = (
@@ -136,7 +137,7 @@ const isBoxCoveringSubQuad = (
   b0: number,
   b1: number,
 ): boolean => {
-  if (box.layer !== 'opaque') return false;
+  if (box.layer !== 'opaque' || !ctx.faceNeighbors) return false;
   const {
     axes: [axis, uAxis, vAxis],
     normalSign,
@@ -312,22 +313,18 @@ const buildFaceBuffers = (
   box: SubVoxelBoxIR,
   dir: CubeFaceDirection,
   f: number,
-  ao24: Float32Array,
-  sky24: Float32Array,
-  warm24: Float32Array | undefined,
   tint: readonly [number, number, number] | null,
   cos: number,
   sin: number,
-  hw: number,
-  hd: number,
+  { hw, hd, lighting }: RoomMeshCtx,
   clampedToY: number,
 ) => {
   const { corners: tbl, normal: nrm } = CUBE_FACE_FRAMES[dir];
   const [rnx, rny, rnz] = rotateBoxCorner(nrm[0], nrm[1], nrm[2], [0, 0, 0], cos, sin);
   const [tr, tg, tb] = tint ?? [1, 1, 1];
-  // A pane that does not emit shows its stated tint alone: no contact or sky shade, no warm bake.
-  const clean = box.layer === 'translucent' && box.fixture === 'pane' && !box.lightSource;
-  const warm = clean ? undefined : warm24;
+  const ao24 = lighting?.contactAo.get(box.id);
+  const sky24 = lighting?.skyVisibility.get(box.id);
+  const warm = lighting?.warmLight.get(box.id);
   const pos12 = new Array<number>(12);
   const col12 = new Array<number>(12);
   for (let c = 0; c < 4; c += 1) {
@@ -339,7 +336,7 @@ const buildFaceBuffers = (
     pos12[k] = rx / SUBVOXEL_UNITS_PER_BLOCK - hw;
     pos12[k + 1] = ry / SUBVOXEL_UNITS_PER_BLOCK;
     pos12[k + 2] = rz / SUBVOXEL_UNITS_PER_BLOCK - hd;
-    const baseVis = box.lightSource || clean ? 1 : ao24[f * 4 + c]! * sky24[f * 4 + c]!;
+    const baseVis = box.lightSource || !ao24 || !sky24 ? 1 : ao24[f * 4 + c]! * sky24[f * 4 + c]!;
     const wo = (f * 4 + c) * 3;
     const wr = warm ? warm[wo]! : 0;
     const wg = warm ? warm[wo + 1]! : 0;
@@ -401,9 +398,6 @@ const emitFaceQuad = (
   batch: BatchDraft,
   box: SubVoxelBoxIR,
   f: number,
-  ao24: Float32Array,
-  sky24: Float32Array,
-  warm24: Float32Array | undefined,
   tint: readonly [number, number, number] | null,
   cos: number,
   sin: number,
@@ -422,20 +416,7 @@ const emitFaceQuad = (
     for (const [a0, a1, tileA] of uSegs) {
       if (!isRotated && isSubQuadOccluded(ctx, box, dir, clampedToY, a0, a1, b0, b1)) continue;
       if (!faceBuf) {
-        faceBuf = buildFaceBuffers(
-          box,
-          dir,
-          f,
-          ao24,
-          sky24,
-          warm24,
-          tint,
-          cos,
-          sin,
-          ctx.hw,
-          ctx.hd,
-          clampedToY,
-        );
+        faceBuf = buildFaceBuffers(box, dir, f, tint, cos, sin, ctx, clampedToY);
       }
       const [s0, s1, uL, uR] = tileSpanU(a0, a1, tileA, proj);
       emitSubQuad(batch, faceBuf.pos12, faceBuf.col12, faceBuf.rnx, faceBuf.rny, faceBuf.rnz, [
@@ -452,14 +433,7 @@ const emitFaceQuad = (
   }
 };
 
-const emitBoxQuads = (
-  batch: BatchDraft,
-  box: SubVoxelBoxIR,
-  ao24: Float32Array,
-  sky24: Float32Array,
-  warm24: Float32Array | undefined,
-  ctx: RoomMeshCtx,
-): void => {
+const emitBoxQuads = (batch: BatchDraft, box: SubVoxelBoxIR, ctx: RoomMeshCtx): void => {
   if (box.from_16[1] / SUBVOXEL_UNITS_PER_BLOCK >= ctx.maxY) return;
   const clampedToY = Math.min(box.to_16[1], ctx.maxY * SUBVOXEL_UNITS_PER_BLOCK);
   if (clampedToY <= box.from_16[1] + EPS) return;
@@ -471,20 +445,7 @@ const emitBoxQuads = (
     const { bit, index } = CUBE_FACE_FRAMES[dir];
     if ((skipMask & bit) !== 0) continue;
     if (dir === 'down' && isRotated && isRotatedDownOccluded(ctx, box)) continue;
-    emitFaceQuad(
-      batch,
-      box,
-      index,
-      ao24,
-      sky24,
-      warm24,
-      tint,
-      cos,
-      sin,
-      clampedToY,
-      isRotated,
-      ctx,
-    );
+    emitFaceQuad(batch, box, index, tint, cos, sin, clampedToY, isRotated, ctx);
   }
 };
 
@@ -524,12 +485,10 @@ export const emitInteriorBakedMeshes = (
   maxY: number,
   lighting?: StructureLightingField,
 ): readonly StructurePropInstance[] => {
-  const interiors = grid.interiors;
-  if (!interiors || interiors.length === 0) return [];
   const [hw, hd] = [grid.size[0] / 2, grid.size[2] / 2];
   const extraInstances: StructurePropInstance[] = [];
-  for (const room of interiors) {
-    const { contactAo, skyVisibility, warmLight } = bakeRoomSurfaceLighting(
+  for (const room of grid.interiors ?? []) {
+    const surface = bakeRoomSurfaceLighting(
       room.ir,
       room.contact_ao_strength,
       lighting,
@@ -544,15 +503,20 @@ export const emitInteriorBakedMeshes = (
       maxY,
       floorY: (room.input.bounds_from[1] + 1) * SUBVOXEL_UNITS_PER_BLOCK,
       faceNeighbors: indexOpaqueBoxFaces(room.ir.boxes),
+      lighting: surface,
     };
     for (const box of room.ir.boxes) {
-      const ao = contactAo.get(box.id);
-      const sky = skyVisibility.get(box.id);
-      if (!ao || !sky) continue;
       const layer = box.layer as StructureBakedBatch['layer'];
-      emitBoxQuads(batches.get(layer, box.tile_id), box, ao, sky, warmLight.get(box.id), roomCtx);
+      emitBoxQuads(batches.get(layer, box.tile_id), box, roomCtx);
     }
     emitRoomMounts(room, customModels, hw, hd, maxY, extraInstances);
+  }
+  // Glass carries its tint without the room's baked shading or warm light.
+  for (const { glazing } of grid.openings) {
+    if (!glazing) continue;
+    const ctx = { grid, hw, hd, maxY, floorY: glazing.floorY };
+    for (const box of glazing.boxes)
+      emitBoxQuads(batches.get('translucent', box.tile_id), box, ctx);
   }
   return extraInstances;
 };
