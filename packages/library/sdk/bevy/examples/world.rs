@@ -145,6 +145,32 @@ fn harbor() -> (SubApps, Handle<Image>, bevy::ecs::entity::Entity) {
     (apps, target, camera)
 }
 
+#[cfg(test)]
+fn wait_for_tiles(apps: &mut SubApps, eye: Vec3) {
+    use ashfox_bevy_foundation::regional::{RegionalRoots, select_regional_tiles};
+    let world = apps.main.world();
+    let state = world.resource::<AshfoxRegionalState>();
+    let index = state.index().unwrap();
+    let h = &index.header;
+    let roots = RegionalRoots {
+        tile_blocks: h.tile_blocks,
+        root_level: h.root_level,
+        roots: &h.roots,
+    };
+    let node = |k| index.tiles.get(&k).map(|r| (r.children, r.error_ticks));
+    let at = [eye.x, eye.z].map(|x| (f64::from(x) / h.block_meters).floor() as i64);
+    let reach = world.resource::<ashfox_bevy::AshfoxRegionalConfig>().reach;
+    let mut target = select_regional_tiles(roots, node, at, reach);
+    target.sort();
+    // GPU readiness may lag a frame with no reads or uploads.
+    pump_until(apps, "selected tiles", |a| {
+        let state = a.main.world().resource::<AshfoxRegionalState>();
+        let mut shown = state.shown_tiles();
+        shown.sort();
+        shown == target
+    });
+}
+
 fn main() {
     let out_dir = PathBuf::from(
         std::env::var("ASHFOX_CAPTURE_DIR").unwrap_or_else(|_| "/tmp/ashfox-captures".into()),
@@ -199,33 +225,7 @@ fn main() {
     }
     #[cfg(test)]
     {
-        use ashfox_bevy_foundation::regional::{RegionalRoots, select_regional_tiles};
-        let world = apps.main.world();
-        let state = world.resource::<AshfoxRegionalState>();
-        let index = state.index().unwrap();
-        let h = &index.header;
-        let roots = RegionalRoots {
-            tile_blocks: h.tile_blocks,
-            root_level: h.root_level,
-            roots: &h.roots,
-        };
-        let node = |k| index.tiles.get(&k).map(|r| (r.children, r.error_ticks));
-        let at = [eye.x, eye.z].map(|x| (f64::from(x) / h.block_meters).floor() as i64);
-        let reach = world.resource::<ashfox_bevy::AshfoxRegionalConfig>().reach;
-        let mut target = select_regional_tiles(roots, node, at, reach);
-        // GPU readiness may lag a frame with no reads or uploads.
-        let mut shown = state.shown_tiles();
-        for _ in 0..240 {
-            if shown.len() == target.len() {
-                break;
-            }
-            pump(&mut apps);
-            let state = apps.main.world().resource::<AshfoxRegionalState>();
-            shown = state.shown_tiles();
-        }
-        target.sort();
-        shown.sort();
-        assert_eq!(shown, target);
+        wait_for_tiles(&mut apps, eye);
 
         // Approach an exterior in the export, including one with no interior models.
         use ashfox_bevy::look::interiors::RoomLighting;
@@ -304,5 +304,55 @@ fn actor_waits_for_the_root_across_cancellation() {
             pump_until(&mut apps, "gull scene", |a| spawned(a.main.world()));
             assert!(!present());
         }
+    }
+}
+
+#[test]
+#[ignore = "requires a GPU and the two-house Harbor export in ASHFOX_REAL_EXPORT_DIR"]
+fn failed_exterior_leaves_the_shared_furnishings_with_the_neighbor() {
+    use ashfox_bevy::{AshfoxSet, AshfoxTileFailed, look::interiors::RoomLighting};
+    use bevy::{prelude::*, world_serialization::WorldAssetRoot};
+    #[derive(Resource, Default)]
+    struct Failures(usize);
+    let (mut apps, _, camera) = harbor();
+    let fail = |mut files: ResMut<Assets<Gltf>>| {
+        for (_, gltf) in files.iter_mut() {
+            let mut names = gltf.named_materials.keys();
+            if names.any(|m| m.ends_with("_backing_loft")) {
+                gltf.scenes.clear();
+            }
+        }
+    };
+    let w = apps.main.world_mut();
+    w.init_resource::<Failures>();
+    w.entity_mut(camera).insert(GridCell::default());
+    w.add_observer(|e: On<AshfoxTileFailed>, mut n: ResMut<Failures>| {
+        assert!(e.message.contains("red_rowhouse"));
+        n.0 += 1;
+    });
+    let mut lights = w.query::<&RoomLighting>();
+    let mut roots = w.query::<&WorldAssetRoot>();
+    apps.main
+        .add_systems(Update, fail.before(AshfoxSet::SpawnBudget));
+    let mut held = None;
+    // First only Chandler Hall, then both (sharing the sconces), eviction and re-entry.
+    for y in [70., 5., 5., 256., 70.] {
+        let at = Vec3::new(-84., y, -25.);
+        let offset = CellLocalOffset(at.as_dvec3());
+        let mut eye = apps.main.world_mut().entity_mut(camera);
+        eye.insert((offset, Transform::from_translation(at)));
+        pump(&mut apps);
+        let mut lit = |a: &SubApps| lights.iter(a.main.world()).any(|l| l.furnished);
+        pump_until(&mut apps, "houses", |a| settled(a) && lit(a) == (y != 256.));
+        wait_for_tiles(&mut apps, at);
+        let w = apps.main.world();
+        assert_eq!(w.resource::<Failures>().0, 1);
+        let state = w.resource::<AshfoxRegionalState>();
+        let bytes = state.stats().unwrap().resident_bytes;
+        let now = (bytes, roots.iter(w).count());
+        let full = *held.get_or_insert(now);
+        assert_eq!(lit(&apps), y != 256.);
+        assert_eq!(now == full, y != 256.);
+        assert_eq!(bytes < full.0, y == 256.);
     }
 }

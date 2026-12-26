@@ -244,6 +244,11 @@ fn furnish_world(
             {
                 continue;
             }
+            // No exterior entity will ever arrive. Excluding this placement before
+            // release also returns any parts that no surviving room still needs.
+            if matches!(open.picture.models.settled(p.archetype), Some(Err(_))) {
+                continue;
+            }
             let kept = inside.rooms.contains_key(&p.id);
             let slack = if kept {
                 REGIONAL_INTERIOR_HYSTERESIS_METERS
