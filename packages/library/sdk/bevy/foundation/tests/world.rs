@@ -346,7 +346,18 @@ fn sprite_atlas() {
     {"frame":"a","duration":1},{"frame":"b","duration":2},{"frame":"a","duration":1}]}}});
     doc["sprites"]["a"]["trim"] = json!({"x":4,"y":1,"w":1,"h":1});
     doc["sprites"]["a"]["packed"] = json!({"x":0,"y":0,"w":1,"h":1});
+    doc["clips"]["c"]["events"] = json!([{"name":"a","offset":0},{"name":"b","offset":1}]);
     let atlas = load(&doc).unwrap();
+    let mut player = ashfox_bevy_foundation::SpritePlayer::default();
+    let start = player.play(&atlas, "c").unwrap();
+    assert_eq!(start.events.count(), 1);
+    let end = player.advance(&atlas, 4., 1.).unwrap();
+    assert!(end.stopped);
+    assert_eq!(end.events.count(), 1);
+    assert_eq!(player.advance(&atlas, 4., 1.).unwrap().events.count(), 0);
+    let back = player.seek(&atlas, 1.).unwrap();
+    assert_eq!(back.frame, "b");
+    assert_eq!(back.events.count(), 0);
     let tip = &atlas.sprites["a"].sockets["tip"];
     assert_eq!(
         atlas.source_to_world("a", tip).unwrap(),

@@ -46,19 +46,23 @@ export interface Plane {
   readonly intent?: 'glyph' | 'highlight';
 }
 
+export interface SpritePose {
+  readonly id: string;
+  readonly anchors: readonly { id: string; at: Point }[];
+  readonly layers: readonly Plane[];
+}
 export interface SpriteDocument {
+  readonly frames: readonly SpritePose[];
+  readonly clips: import('../../../../library/sdk/spec/spriteAtlas').SpriteAtlasWire['clips'];
   readonly materials: readonly {
     readonly id: string;
     readonly ramp: readonly string[];
     readonly opacity: number;
   }[];
-  readonly item: {
-    readonly id: string;
+  readonly item: SpritePose & {
     readonly profile: SpriteProfile;
     readonly canvas: Point;
     readonly slice?: SpriteNineSlice;
-    readonly anchors: readonly { id: string; at: Point }[];
-    readonly layers: readonly Plane[];
   };
 }
 export type SpriteDiagnostic = SourceInputDetail;

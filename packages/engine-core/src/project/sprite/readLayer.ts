@@ -92,12 +92,12 @@ export const readCell = (
   return failSprite(file, at, 'integer rect, disc, patch, polygon or one-cell line', s.kind);
 };
 /** Reads one list of declared resources whose ids are unique. */
-const readDeclared = <T>(
+export const readDeclared = <T>(
   file: string,
   raw: unknown,
   pointer: string,
   schema: DeclSchema,
-  read: (record: RecordValue, pointer: string, id: string) => T,
+  read: (record: RecordValue, pointer: string, id: string, earlier: ReadonlyMap<string, T>) => T,
 ): ReadonlyMap<string, T> => {
   const declared = new Map<string, T>();
   readList(file, raw, pointer, 64).forEach((entry, index) => {
@@ -105,7 +105,7 @@ const readDeclared = <T>(
     const record = spriteBlock(file, entry, at, schema);
     const id = readId(file, record.id, `${at}/id`);
     if (declared.has(id)) failSprite(file, `${at}/id`, 'unique id', id);
-    declared.set(id, read(record, at, id));
+    declared.set(id, read(record, at, id, declared));
   });
   return declared;
 };

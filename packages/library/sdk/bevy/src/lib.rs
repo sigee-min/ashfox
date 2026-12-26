@@ -48,7 +48,7 @@ pub use ashfox_bevy_foundation::{
     AshfoxOriginPlugin, AshfoxRegionalGeneration, AshfoxSet, AshfoxWorldEntry, AshfoxWorldPhase,
     AssetKey, CellLocalOffset, FloatingOriginObserver, FloatingOriginRoot, GridCell,
     InterpolationHistory, OriginAnchor, OriginShiftEvent, SocketId, SpriteAtlas, SpriteAtlasLoader,
-    configure_ashfox_sets,
+    SpritePlayer, SpriteSample, configure_ashfox_sets,
 };
 pub use ashfox_bevy_look::{
     AshfoxLookBinding, AshfoxLookPlan, AshfoxLookPlugin, AshfoxLookRegistry, BrdfSample,

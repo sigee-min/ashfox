@@ -155,9 +155,23 @@ const checkManifestCase = async ({
   try {
     if (diagnostic)
       await assert.rejects(runtime.loadSprite('ui.panel'), diagnostic, `three: ${label}`);
-    else if (read)
-      assert.equal((await runtime.loadSpriteAtlas()).doc.sprites['ui.panel']?.nineSlice?.left, 2);
-    else assert.equal((await runtime.loadSprite('ui.panel')).id, 'ui.panel', `three: ${label}`);
+    else if (read) {
+      const atlas = await runtime.loadSpriteAtlas();
+      const batch = atlas.createBatch(1);
+      const start = batch.play(0, 'ui.panel#pulse');
+      assert.equal(atlas.doc.sprites[start.frame]?.nineSlice?.left, 2);
+      const step = batch.advance(0, 1.25);
+      assert.equal(step.frame, 'ui.panel#lift');
+      assert.equal(batch.advance(0, 1, 0).tick, 3);
+      const seam = batch.advance(0, 0.25);
+      assert.equal(seam.tick, 0);
+      assert.equal(
+        [...start.events, ...step.events, ...seam.events].map((e) => e.name).join(''),
+        'abcdabcdabcda',
+      );
+      assert.deepEqual([...batch.seek(0, 2).events], []);
+      batch.dispose();
+    } else assert.equal((await runtime.loadSprite('ui.panel')).id, 'ui.panel', `three: ${label}`);
     assert.equal(textureLoads, diagnostic ? 0 : 1, `three texture loads: ${label}`);
   } finally {
     runtime.dispose();

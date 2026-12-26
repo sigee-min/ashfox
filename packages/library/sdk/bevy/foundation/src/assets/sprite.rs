@@ -17,6 +17,10 @@ use bevy::{
 use serde::{Deserialize, Deserializer};
 use std::collections::{BTreeMap, BTreeSet};
 
+#[path = "sprite_playback.rs"]
+mod playback;
+pub use playback::{SpriteEvents, SpritePlayer, SpriteSample};
+
 type Result<T> = std::result::Result<T, AshfoxManifestError>;
 const SAFE: u64 = (1 << 53) - 1;
 
@@ -179,6 +183,8 @@ pub struct Clip {
     pub frames: Vec<Step>,
     /// Markers in authored order.
     pub events: Vec<Marker>,
+    #[serde(skip)]
+    ends: Vec<u64>,
 }
 /// Gameplay metadata for one shared atlas.
 #[derive(Debug, Deserialize, Asset, TypePath)]
@@ -274,9 +280,11 @@ impl SpriteAtlas {
             anchor,
         ))
     }
-    fn validate_clips(&self) -> Result<()> {
+    fn validate_clips(&mut self) -> Result<()> {
         let mut used = BTreeSet::new();
-        for (id, c) in &self.clips {
+        let mut animated = BTreeSet::new();
+        for (id, c) in &mut self.clips {
+            animated.insert(&c.sprite);
             if id.is_empty() || c.frames.is_empty() || !(1..=SAFE).contains(&c.ticks_per_second) {
                 return Err(invalid("invalid sprite clip"));
             }
@@ -292,6 +300,7 @@ impl SpriteAtlas {
                 }
                 used.insert(&step.frame);
                 total += step.duration;
+                c.ends.push(total);
             }
             let mut last = 0;
             for marker in &c.events {
@@ -301,7 +310,6 @@ impl SpriteAtlas {
                 last = marker.offset;
             }
         }
-        let animated: BTreeSet<_> = self.clips.values().map(|c| &c.sprite).collect();
         if self.sprites.is_empty()
             || self.sprites.iter().any(|(id, f)| {
                 !used.contains(id) && (id != &f.sprite || animated.contains(&f.sprite))

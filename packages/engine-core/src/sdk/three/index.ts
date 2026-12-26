@@ -100,6 +100,7 @@ const THREE_CORE_MODULES: readonly string[] = [
   'crowdUpdates.ts',
   'crowd.ts',
   'hotReload.ts',
+  'spritePlayback.ts',
   'sprite.ts',
   'ux/grid/index.ts',
   'vfx.ts',

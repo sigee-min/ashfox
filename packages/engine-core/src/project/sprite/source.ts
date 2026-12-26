@@ -64,7 +64,7 @@ interface ParsedMembers {
   readonly item: Record<string, unknown>;
 }
 
-const generatedFields = new Set(['layers', 'anchors', 'overrides', 'shapes']);
+const generatedFields = new Set(['layers', 'anchors', 'overrides', 'shapes', 'frames', 'clips']);
 const SHAPE_KINDS = new Set(['rect', 'disc', 'line', 'polygon', 'dot', 'patch']);
 const LAYER_OPS = new Set(['fill', 'part']);
 const DECL_KINDS = new Set(['mask', 'material', 'finish', 'part']);
@@ -182,7 +182,10 @@ const lowerNamedSubblock = (
   }
   const inner = lowerBlock(stmt.block, file, depth + 1);
   if (forMask && SHAPE_KINDS.has(kind)) return appendMaskShape(stmt, inner, record, file);
-  if ((kind === 'anchor' && stmt.name) || (kind === 'override' && !stmt.name)) {
+  if (
+    (['anchor', 'frame', 'clip'].includes(kind) && stmt.name) ||
+    (kind === 'override' && !stmt.name)
+  ) {
     const list = (record[kind + 's'] ??= []) as Record<string, unknown>[];
     if ('id' in inner) failSyntax(file, stmt.span, 'declaration-owned id', 'id');
     if (stmt.name) inner.id = stmt.name;
@@ -303,7 +306,16 @@ const handleTopNamedBlock = (members: ParsedMembers, stmt: AshfoxNamedBlock): vo
     addLayerBlock(members.file, members.layers, stmt);
     return;
   }
-  if (stmt.name !== null || Object.hasOwn(members.item, stmt.blockKind)) {
+  if (stmt.blockKind === 'frame' || stmt.blockKind === 'clip') {
+    if (!stmt.name) failSyntax(members.file, stmt.span, 'named frame or clip', stmt.blockKind);
+    lowerNamedSubblock(stmt, members.item, members.file, 0);
+    return;
+  }
+  if (
+    stmt.name !== null ||
+    generatedFields.has(stmt.blockKind) ||
+    Object.hasOwn(members.item, stmt.blockKind)
+  ) {
     failSyntax(members.file, stmt.span, 'unique sprite property', stmt.blockKind, [
       ...SHAPE_KINDS,
       ...LAYER_OPS,

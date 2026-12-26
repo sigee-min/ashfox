@@ -25,6 +25,9 @@ export interface Override extends Site {
   move?: Point;
   hide?: boolean;
   material?: string;
+  mask?: Plane['mask'];
+  turn?: number;
+  mirror?: boolean;
 }
 
 export interface SpritePart extends Site {
@@ -121,6 +124,11 @@ const checkPart = (part: SpritePart, n: number, length: number, budget: Budget) 
   return names;
 };
 
+const maskSize = (mask: Plane['mask']) =>
+  mask.reduce(
+    (sum, op) => sum + (op.kind === 'patch' ? op.cells.length * op.cells[0]!.length : 1),
+    0,
+  );
 type AnchorIndex = Map<SpritePart, Map<string, Anchor>>;
 const measure = (
   parts: readonly SpritePart[],
@@ -142,8 +150,7 @@ const measure = (
     budget.entries -= n * (anchors.length + (part.overrides?.length ?? 0));
     if (plane) {
       budget.planes -= n;
-      for (const op of plane.mask)
-        budget.entries -= n * (op.kind === 'patch' ? op.cells.length * op.cells[0]!.length : 1);
+      budget.entries -= n * maskSize(plane.mask);
     }
     budget.characters -= n * length;
     if (
@@ -213,7 +220,14 @@ const siblings = (
       const edit = edits.get(prefix + key);
       edits.delete(prefix + key);
       scope.set(key, {
-        part,
+        part: edit
+          ? {
+              ...part,
+              turn: edit.turn ?? part.turn,
+              mirror: edit.mirror ?? part.mirror,
+              plane: part.plane && edit.mask ? { ...part.plane, mask: edit.mask } : part.plane,
+            }
+          : part,
         edit,
         anchors: anchorsByPart.get(part)!,
         at: point(edit ?? part, add(offset(part, i), edit?.move ?? zero)),
@@ -245,25 +259,29 @@ const axesFor = (world: Transform, [x, y]: Point): Plane['axes'] => {
   ];
 };
 
+export const layoutBudget = () => ({
+  instances: 16384,
+  entries: SPRITE_LAYOUT_ENTRIES,
+  characters: 1048576,
+  planes: 96,
+});
 /** Resolve anchor dependencies in each sibling scope before drawing in declaration order. */
 export const placeSpriteParts = (
   roots: readonly SpritePart[],
   ramps: ReadonlyMap<string, { ramp: readonly string[] }>,
+  changes: ReadonlyMap<string, Override>,
+  budget: Budget,
 ) => {
   const index: AnchorIndex = new Map();
-  measure(
-    roots,
-    { instances: 16384, entries: SPRITE_LAYOUT_ENTRIES, characters: 1048576, planes: 96 },
-    index,
-  );
+  budget.planes = 96;
+  measure(roots, budget, index);
   const layers: Plane[] = [];
   const anchors: { id: string; at: Point }[] = [];
-  const edits = new Map<string, Override>();
+  const edits = new Map(changes);
   const walk = (
     parts: readonly SpritePart[],
     parent: Transform,
     prefix: string,
-    emit: boolean,
     hidden: boolean,
   ) => {
     const scope = siblings(parts, index, prefix, edits);
@@ -276,19 +294,18 @@ export const placeSpriteParts = (
       const origin = point(part, world(zero));
       for (const anchor of part.anchors ?? []) {
         const pos = point(anchor, world(anchor.at));
-        if (emit && !skip) anchors.push({ id: id + ':' + anchor.id, at: pos });
+        if (!skip) anchors.push({ id: id + ':' + anchor.id, at: pos });
       }
       addOverrides(part, id, edits);
       if (part.plane) {
-        if (!emit) checkPlane(instance, world, ramps);
-        else if (!skip) emitPlane(layers, instance, id, prefix, world, origin);
-      } else if (edit?.material) fail(edit, 'painted plane', id);
-      if (part.children) walk(part.children, world, id + '.', emit, skip);
+        checkPlane(instance, world, ramps, budget);
+        if (!skip) emitPlane(layers, instance, id, prefix, world, origin);
+      } else if (edit?.material || edit?.mask) fail(edit, 'painted plane', id);
+      if (part.children) walk(part.children, world, id + '.', skip);
     }
   };
-  walk(roots, (p) => p, '', false, false);
+  walk(roots, (p) => p, '', false);
   for (const edit of edits.values()) fail(edit, 'existing override target', edit.target);
-  walk(roots, (p) => p, '', true, false);
   return { layers, anchors };
 };
 
@@ -301,7 +318,7 @@ const checkRamp = (edit: Override, p: Plane, count: number) => {
     ...p.mask.map((op) => op.tone),
   ];
   if (stops.some((stop) => typeof stop === 'number' && stop >= count))
-    fail(edit, 'material with all painted stops', edit.material!);
+    fail(edit, 'material with all painted stops', edit.material ?? p.ramp);
 };
 
 const addOverrides = (part: SpritePart, id: string, edits: Map<string, Override>) => {
@@ -315,10 +332,16 @@ const checkPlane = (
   { part, edit }: Instance,
   world: Transform,
   ramps: ReadonlyMap<string, { ramp: readonly string[] }>,
+  budget: Budget,
 ) => {
   const plane = part.plane!;
+  if (edit?.mask) {
+    budget.entries -= maskSize(edit.mask);
+    if (budget.entries < 0) fail(edit, 'bounded sprite layout', edit.target);
+  }
   for (const op of plane.mask) checkExtent(part, op, world);
-  if (edit?.material) checkRamp(edit, plane, ramps.get(edit.material)?.ramp.length ?? 0);
+  if (edit?.material || edit?.mask)
+    checkRamp(edit, plane, ramps.get(edit.material ?? plane.ramp)?.ramp.length ?? 0);
 };
 
 const emitPlane = (

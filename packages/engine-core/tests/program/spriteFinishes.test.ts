@@ -182,3 +182,57 @@ const recursive = build('icon', badges, {
 assert.ok(!recursive.ok);
 assert.equal(recursive.diagnostics[0]?.file, 'assets/kiln.ashfox');
 assert.match(recursive.diagnostics[0]!.expected, /acyclic part/);
+
+const motion = `
+  part row { at = (10px,10px); repeat { count = 2; step = (6px,0px); }
+    anchor tip { at = (1px,0px); }
+    dot mark { at = (0px,0px); material = ink; tone = 1; outline = off; } }
+  frame rest {}
+  frame blink { override { target = "row[1]"; move = (2px,1px); hide = true; } }
+  frame reach { from = blink;
+    override { target = "row[1]"; hide = false; mirror = x; turn = 1; }
+    override { target = "row[1].mark"; mask = kiln.seal; material = red; } }
+  frame again { from = rest; }
+  clip wave { ticks_per_second = 12; loop = loop;
+    steps = [(rest,2),(blink,1),(reach,3),(again,1)]; events = [(1,go),(1,hit)]; }
+  export resource red : material { ramp = [#300010,#ee2233,#ff9977,#ffeed0]; }`;
+const animate = (src: string) => build('icon', src, { kiln: motif });
+const wave = animate(motion);
+assert.ok(wave.ok, JSON.stringify(!wave.ok && wave.diagnostics));
+const animated = wave.products[0]!;
+assert.deepEqual(
+  animated.frames.map((f) => f.id),
+  ['rest', 'blink', 'reach'],
+);
+assert.deepEqual(
+  animated.frames.map((f) => f.sockets['row[1]:tip']),
+  [{ x: 17.5, y: 10.5 }, undefined, { x: 18.5, y: 10.5 }],
+);
+assert.deepEqual(animated.frames[2]?.bounds, [10, 9, 19, 12]);
+assert.deepEqual(animated.clips.wave?.frames.at(-1), { frame: 'rest', duration: 1 });
+assert.deepEqual(animated.clips.wave?.events, [
+  { offset: 1, name: 'go' },
+  { offset: 1, name: 'hit' },
+]);
+const timed = animate(motion.replace('12;', '24;'));
+assert.ok(timed.ok && timed.products[0]!.receipt.productHash !== animated.receipt.productHash);
+for (const [a, b] of [
+  ['row[1]', 'row[2]'],
+  ['from = blink', 'from = reach'],
+  ['reach,3', 'lost,3'],
+  ['rest,2', 'rest,0'],
+  ['1,hit', '7,hit'],
+  ['1,hit', '0,hit'],
+  ['reach,3', 'reach,3.5'],
+] as const)
+  assert.ok(!animate(motion.replace(a, b)).ok, a);
+
+assert.ok(
+  !build('icon', motion, { kiln: motif.replace('patch face {', 'patch face { tone = 4;') }).ok,
+);
+const turn = animate(motion.replace('from = rest;', 'override { target = "row[1]"; turn = 1; }'));
+assert.ok(turn.ok);
+const twins = turn.products[0]!.frames;
+assert.equal(twins.length, 4);
+assert.deepEqual(twins[3]!.png, twins[0]!.png);
+assert.deepEqual(twins[3]!.sockets['row[1]:tip'], { x: 16.5, y: 11.5 });

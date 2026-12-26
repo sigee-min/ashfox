@@ -9,7 +9,7 @@ mod sha256;
 mod tracker;
 pub use sha256::sha256_hex;
 
-pub use game::sprite::{SpriteAtlas, SpriteAtlasLoader};
+pub use game::sprite::{SpriteAtlas, SpriteAtlasLoader, SpritePlayer, SpriteSample};
 pub use game::{
     AshfoxGameManifest, AshfoxGameManifestLoader, AshfoxWorldEntry, GAME_ASSETS_FORMAT,
     GAME_ASSETS_VERSION, GameAssetEntry, GameFileRecord,
