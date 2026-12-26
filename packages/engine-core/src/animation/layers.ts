@@ -44,6 +44,8 @@ export interface EvaluatedJointTransform {
   readonly scale: Vec3;
 }
 
+export type LocalPose = Readonly<Record<string, EvaluatedJointTransform>>;
+
 interface PreparedJointLayerBinding {
   readonly lookAhead?: Quat;
   readonly weight: number;
@@ -304,10 +306,7 @@ export const resolveLimbConstraints = (
 };
 
 /** Evaluate the full layer stack (`base`, masked `override`, `additive`) for all joints at `time`. */
-export const evaluateLayerStack = (
-  ctx: PreparedClipEvaluator,
-  time: number,
-): Readonly<Record<string, EvaluatedJointTransform>> => {
+export const evaluateLayerStack = (ctx: PreparedClipEvaluator, time: number): LocalPose => {
   const result: Record<string, EvaluatedJointTransform> = {};
   const dur = ctx.clip.duration;
   for (const plan of ctx.jointPlans) {

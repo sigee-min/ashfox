@@ -188,13 +188,51 @@ own timestamp and interpolation precision limits. glTF rejects a STEP sampler
 when retained key times collide in Float32, rather than dropping a value change
 or emitting an invalid time accessor.
 
+### Aim, reactions and two-hand equipment
+
+Use `std/model/rig/biped` with `BipedSkeleton` or `GoblinBipedSkeleton`. Each
+`aim_weight` in (0, 1] selects a rotating spine, chest, neck or head and requires
+pitch and yaw limits containing zero. For example, `aim_weight = 0.3;` with
+`limits { pitch = -22deg..22deg; yaw = -30deg..30deg; }` gives a spine part of
+the requested turn. Bone `extras.ashfox` carries `aimWeight` and degree pairs in
+`limits`. Distribute pitch about local X and yaw about local Y in the shortest
+bind-relative rotation vector. Normalize the shares, clamp each axis, then
+distribute independent look over neck and head within the remaining limits.
+Excess is discarded. Keep roll.
+
+Start with fresh local samples each frame. The upper mask excludes root, hips,
+legs and tail. A full-body action replaces the upper layer and names the live
+channels it still allows. Terminal actions suppress every channel and take
+precedence over priority. Higher priority wins, with later entries winning ties.
+After aim, apply hit then recoil. For each selected upper joint use a fixed local
+reference (normally the glTF bind transform) and a weight from zero to one.
+Add the weighted parent-local sample minus reference translation. Postmultiply
+the current rotation by the shortest weighted inverse-reference times sample
+rotation, then normalize. Keep scale. Remove an interrupted contribution immediately.
+
+Mount equipment at `main_hand` or `off_hand`. Use `armor_shoulder_l`, `armor_shoulder_r`,
+`armor_back` and `armor_waist` for armor. Effect sockets such as `muzzle` and `cast_point`
+and support targets are excluded from equipment slots. In `std/model/prop/weapon`,
+choose `SpearSkeleton`, `GreatswordSkeleton`, `StaffSkeleton`, `BowStringSkeleton`
+or `RifleSkeleton` on `TwoHandRig`. Animate `support.position` to move the string.
+A weapon with `hands = 2;` requires the `offhand_grip` support socket.
+
+Use `cue 0.1s..0.8s event "hold" as grip_window;` on the owning action.
+Support is active inside the union of windows or throughout an action without
+windows. On interruption, remove that action's grip before evaluating its successor.
+Leave an occupied hand alone. Solve the free arm last against the posed item in
+grip space. Clamp reach between the difference and sum of the two segment lengths,
+including the wrist socket offset. Retain the sampled arm when limits prevent a
+solution. Read final world transforms for sockets and callbacks. The host owns
+equipment selection and the action clock. These controls stay out of baked clips.
+
 ### Gameplay cues
 
 Inside a motion, write `cue 0.2s..0.4s event "blade" at weapon_tip as hit_window id strike { power = 3; }`.
 The quoted name selects the channel. An optional `id` names a unique occurrence within the clip.
 Omit it to use declaration order. Payload fields accept numbers, strings and booleans.
 
-Use `hit_window`, `cancel_window` or `i_frame` for nonempty half-open intervals.
+Use `grip_window`, `hit_window`, `cancel_window` or `i_frame` for nonempty half-open intervals.
 Split a window at the loop seam. Use one time for `projectile_release`, `reload_insert`,
 `impact` or `hitstop`. Generic events also accept ranges. For example,
 `cue 0.4s event "bolt" as reload_insert;` reports an insertion. The host updates inventory.

@@ -7,6 +7,7 @@ import {
 import type { CompiledAnchor, HooksDocument } from '../../../hooks/contract';
 import { emptyHooksDocument } from '../../../hooks/resolve';
 import { extractEulerDegrees, extractEulerDegreesFromMat } from '../../../hooks/transform';
+import { isMountRole, isWeaponMeta } from '../../../model/joint';
 import { rigSocketProps, type RigSocketAuthoringTelemetry } from '../../../model/telemetry';
 import { canonicalQuaternionFromEuler } from '../../../model/transform';
 import { quatFromMat4 } from '../../../animation/quat';
@@ -404,6 +405,30 @@ const hasGlbHookItems = (hooks: HooksDocument | undefined): hooks is HooksDocume
       hooks.damageState !== undefined),
   );
 
+const equipmentExtras = (finalHooks: HooksDocument | undefined, contract?: string) => {
+  const weaponMeta = finalHooks?.meta.find((m) => isWeaponMeta(m.schema));
+  const hasOffhandGrip =
+    finalHooks?.anchors.some((a) => a.schema === 'rig.socket' && a.props.role === 'support') ??
+    false;
+  const hands = hasOffhandGrip ? 2 : 1;
+  const weapon = weaponMeta
+    ? { ...weaponMeta.props, hands, twoHanded: hasOffhandGrip, hasOffhandGrip }
+    : undefined;
+  const rig: ModelRigMeta | undefined = contract
+    ? {
+        contract,
+        slots: [
+          ...new Set(
+            (finalHooks?.anchors ?? [])
+              .filter((a) => a.schema === 'rig.socket' && isMountRole(a.props.role))
+              .map((a) => a.id),
+          ),
+        ].sort(compareText),
+      }
+    : undefined;
+  return { weapon, rig };
+};
+
 const buildBoneIndexMap = (nodes: readonly GltfNode[]): ReadonlyMap<string, number> => {
   const boneMap = new Map<string, number>();
   nodes.forEach((node, index) => {
@@ -456,24 +481,7 @@ export const appendHooksToGltfDocument = <T extends GltfDocument>(
         ? { ...hooks, anchors: [...hooks.anchors, ...autoAnchors] }
         : { ...emptyHooksDocument('asset'), anchors: autoAnchors };
   const finalHooks = visualHooks(combined);
-  const weaponMeta = finalHooks?.meta.find(
-    (m) => m.schema.endsWith('WeaponMeta') || m.id === 'weapon',
-  );
-  const hands = weaponMeta ? Number(weaponMeta.props.hands ?? 1) : 1;
-  const hasOffhandGrip = weaponMeta ? nodes.some((n) => n.name === 'anchor_offhand_grip') : false;
-  const weapon = weaponMeta
-    ? { ...weaponMeta.props, hands, twoHanded: hands >= 2 || hasOffhandGrip, hasOffhandGrip }
-    : undefined;
-  const rig: ModelRigMeta | undefined = options.rigContract
-    ? {
-        contract: options.rigContract,
-        slots: [
-          ...new Set(
-            (finalHooks?.anchors ?? []).filter((a) => a.schema === 'rig.socket').map((a) => a.id),
-          ),
-        ].sort(compareText),
-      }
-    : undefined;
+  const { weapon, rig } = equipmentExtras(finalHooks, options.rigContract);
   const rootExtras: RootAshfoxExtras = { hooks: finalHooks, weapon, rig, armor };
   if ((rig || armor) && scenes[0]) {
     scenes[0] = { ...scenes[0], extras: mergeAshfoxExtras(scenes[0].extras, { rig, armor }) };

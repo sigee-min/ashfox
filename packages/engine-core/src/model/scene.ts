@@ -20,6 +20,7 @@ interface NodeBase {
 
 export interface BoneNode extends NodeBase, JointBinding {
   kind: 'bone';
+  readonly limits?: import('../animation/contract').JointLimits;
   /** Compiler-owned signed frame used to validate every target exporter. */
   canonicalFrame?: Readonly<{
     readonly origin: Vec3;

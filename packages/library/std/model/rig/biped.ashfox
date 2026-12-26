@@ -3,6 +3,7 @@ module biped{
 import "std/model/armor/slots" as armor;
 export resource HandGrip : socket_contract{role=grip;
 }
+export resource EffectPoint : socket_contract{role=effect;}
 export resource CapeMount : socket_contract{
 }
 export resource HeadMount : socket_contract{
@@ -10,15 +11,15 @@ export resource HeadMount : socket_contract{
 export resource BipedRig : rig_contract{
 joint root{parent=none;role=root;locomotion=biped;channels=(rotation,scale);}
 joint pelvis{parent=root;role=hips;side=none;channels=(position,rotation);}
-joint spine{parent=pelvis;role=spine;channels=rotation;}
-joint chest{parent=spine;role=chest;channels=rotation;}
-joint neck{parent=chest;role=neck;channels=rotation;}
-joint head{parent=neck;role=head;channels=rotation;}
-joint left_arm{parent=chest;role=upper_limb;limb=arm;side=left;channels=rotation;mirror=right_arm;}
-joint left_forearm{parent=left_arm;role=lower_limb;limb=arm;side=left;channels=rotation;mirror=right_forearm;}
+joint spine{parent=pelvis;role=spine;channels=rotation;aim_weight=0.3;limits{pitch=-22deg..22deg;yaw=-30deg..30deg;}}
+joint chest{parent=spine;role=chest;channels=rotation;aim_weight=0.4;limits{pitch=-32deg..32deg;yaw=-40deg..40deg;}}
+joint neck{parent=chest;role=neck;channels=rotation;aim_weight=0.1;limits{pitch=-18deg..18deg;yaw=-25deg..25deg;}}
+joint head{parent=neck;role=head;channels=rotation;aim_weight=0.2;limits{pitch=-26deg..26deg;yaw=-35deg..35deg;}}
+joint left_arm{parent=chest;role=upper_limb;limb=arm;side=left;channels=rotation;mirror=right_arm;limits{pitch=-170deg..170deg;yaw=-120deg..120deg;roll=-165deg..165deg;}}
+joint left_forearm{parent=left_arm;role=lower_limb;limb=arm;side=left;channels=rotation;mirror=right_forearm;limits{pitch=-170deg..170deg;yaw=-120deg..120deg;roll=-165deg..165deg;}}
 joint left_hand{parent=left_forearm;role=end_limb;limb=arm;side=left;channels=rotation;mirror=right_hand;}
-joint right_arm{parent=chest;role=upper_limb;limb=arm;side=right;channels=rotation;mirror=left_arm;}
-joint right_forearm{parent=right_arm;role=lower_limb;limb=arm;side=right;channels=rotation;mirror=left_forearm;}
+joint right_arm{parent=chest;role=upper_limb;limb=arm;side=right;channels=rotation;mirror=left_arm;limits{pitch=-170deg..170deg;yaw=-120deg..120deg;roll=-165deg..165deg;}}
+joint right_forearm{parent=right_arm;role=lower_limb;limb=arm;side=right;channels=rotation;mirror=left_forearm;limits{pitch=-170deg..170deg;yaw=-120deg..120deg;roll=-165deg..165deg;}}
 joint right_hand{parent=right_forearm;role=end_limb;limb=arm;side=right;channels=rotation;mirror=left_hand;}
 joint weapon{parent=right_hand;role=prop;attachment=held;channels=rotation;}
 joint left_leg{parent=pelvis;role=upper_limb;limb=leg;side=left;channels=rotation;mirror=right_leg;limits{pitch=-60deg..100deg;yaw=-30deg..30deg;roll=-30deg..30deg;}}
@@ -47,6 +48,7 @@ joint=left_hand;
 capacity=one;
 frame{at=(0,-1.5u,-1u);x_axis=(1,0,0);y_axis=(0,1,0);z_axis=(0,0,1);}
 }
+socket cast_point:EffectPoint{joint=left_hand;capacity=many;frame{at=(0,-1.5u,-2u);x_axis=(1,0,0);y_axis=(0,1,0);z_axis=(0,0,1);}}
 socket back_mount:CapeMount{
 joint=chest;
 capacity=one;

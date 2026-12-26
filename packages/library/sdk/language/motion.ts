@@ -2,6 +2,7 @@ export const CUE_SEMANTICS = [
   'impact',
   'hitstop',
   'hit_window',
+  'grip_window',
   'cancel_window',
   'i_frame',
   'projectile_release',

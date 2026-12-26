@@ -58,3 +58,9 @@ export {
 export { packMaxRectsAtlas } from '../textures/atlas/maxRects';
 export type { AtlasPlacement } from '../textures/atlas/contract';
 export { blitAtlasAuxChannel, blitPaddedRgba } from '../export/targets/gltf/material/atlasPack';
+
+export { buildRigJointIndex } from '../animation/rigIndex';
+export { bindAim } from '../animation/aim';
+export { bindReaction } from '../animation/reaction';
+export { bindGrip } from '../animation/grip';
+export { evaluatePose } from '../animation/pose';

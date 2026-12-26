@@ -1,0 +1,70 @@
+import type { CueBoundary } from '../../../library/sdk/language/motion';
+import { composeAffine3, type Affine3 } from '../math/affine';
+import type { RigSocketAuthoringTelemetry } from '../model/telemetry';
+import {
+  selectPoseOwner,
+  type LiveChannel,
+  type PoseOwner,
+} from '../../../library/sdk/language/poseBindings';
+import { jointLayer } from '../model/joint';
+import type { bindAim } from './aim';
+import type { bindReaction } from './reaction';
+import { socketFrame, type bindGrip } from './grip';
+import { type RigJointIndex, computeWorldTransforms } from './rigIndex';
+import type { LocalPose } from './layers';
+
+type Reaction = { apply: ReturnType<typeof bindReaction>; weight: number };
+type Grip = NonNullable<ReturnType<typeof bindGrip>>;
+interface PoseFrame {
+  readonly base: LocalPose;
+  readonly upper?: LocalPose;
+  readonly full?: readonly (PoseOwner & { pose: LocalPose })[];
+  readonly aim?: {
+    apply: ReturnType<typeof bindAim>;
+    yaw: number;
+    pitch: number;
+    lookYaw?: number;
+    lookPitch?: number;
+  };
+  readonly hit?: Reaction;
+  readonly recoil?: Reaction;
+  readonly grip?: {
+    apply: Grip;
+    item: ReadonlyMap<string, Affine3>;
+    occupied: ReadonlySet<string>;
+    timeline: readonly CueBoundary[];
+    phase: number;
+  };
+}
+
+/** Fresh samples only. Drop interrupted requests before evaluation, then deliver cues using world. */
+export const evaluatePose = (rig: RigJointIndex, frame: PoseFrame) => {
+  const full = selectPoseOwner(frame.full);
+  const live = (channel: LiveChannel) => !full || (!full.terminal && full.allow.includes(channel));
+  let local = frame.base;
+  if (full) local = { ...local, ...full.pose };
+  else if (frame.upper) {
+    const masked = { ...local };
+    for (const joint of rig.byId.values()) {
+      const value = frame.upper[joint.id];
+      if (value && jointLayer(joint) === 'upper') masked[joint.id] = value;
+    }
+    local = masked;
+  }
+  const { aim, hit, recoil, grip } = frame;
+  if (aim && live('aim')) local = aim.apply(local, aim.yaw, aim.pitch, aim.lookYaw, aim.lookPitch);
+  if (hit && live('hit')) local = hit.apply(local, hit.weight);
+  if (recoil && live('recoil')) local = recoil.apply(local, recoil.weight);
+  let world = computeWorldTransforms(rig, local);
+  if (grip && live('grip')) {
+    const result = grip.apply(local, world, grip.item, grip.occupied, grip.timeline, grip.phase);
+    if (result !== local) world = computeWorldTransforms(rig, result);
+    local = result;
+  }
+  const socket = (binding: RigSocketAuthoringTelemetry) => {
+    const joint = world.get(binding.jointId);
+    if (!joint) throw new Error(`Missing joint for socket ${binding.id}`);
+    return composeAffine3(joint, socketFrame(binding));
+  };
+  return { local, world, socket };
+};

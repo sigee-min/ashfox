@@ -7,6 +7,7 @@ import { parseHooksSource } from '../../../hooks/parse';
 import { collectUsedHookAliases } from '../../../hooks/resolve';
 import { deepFreeze } from '../../../immutable';
 import type { CompiledModel } from '../../../model/compiled';
+import { isWeaponMeta } from '../../../model/joint';
 import { indexExpressionSlots } from '../../../model/expression';
 import type { AssetAuthoringTelemetry, TextureAuthoringTelemetry } from '../../../model/telemetry';
 import type { AssetBuildIdentity } from '../../../project/asset';
@@ -183,12 +184,45 @@ const declQNames = (decl: AssetDeclaration): readonly (AssetQualifiedName | null
   return [];
 };
 
+const collectEquipment = (
+  file: WorkspaceCompilationFile,
+  meta: ReturnType<typeof parseHooksSource>['unit']['meta'],
+  armorMetas: ParsedArmorPieceMeta[],
+  twoHanded: Map<string, SourceSpan>,
+) => {
+  for (const decl of meta) {
+    if (isWeaponMeta(decl.schema)) {
+      const hands = decl.props.find((p) => p.name === 'hands')?.value;
+      if (hands?.kind === 'number' && hands.value === 2)
+        twoHanded.set(file.identity.key, decl.span);
+    }
+    if (!isArmorPieceMetaSchema(decl.schema)) continue;
+    const strProp = (name: string) => {
+      const p = decl.props.find((x) => x.name === name);
+      return p?.value.kind === 'string' ? p.value.value : undefined;
+    };
+    const clearProp = decl.props.find((x) => x.name === 'clearance_u');
+    const [rig, slot] = [strProp('rig'), strProp('slot')];
+    const clearanceU = clearProp?.value.kind === 'number' ? clearProp.value.value : undefined;
+    armorMetas.push({
+      fileKey: file.identity.key,
+      filePath: file.identity.path,
+      ...(decl.target !== undefined ? { target: decl.target } : {}),
+      ...(rig !== undefined ? { rig } : {}),
+      ...(slot !== undefined ? { slot } : {}),
+      ...(clearanceU !== undefined ? { clearanceU } : {}),
+      span: { start: decl.span.start, end: decl.span.end },
+    });
+  }
+};
+
 const collectFileRefs = (
   file: WorkspaceCompilationFile,
   fileImports: ReadonlyMap<string, string>,
   symbols: FileRefSet['symbols'],
   dependencies: Map<string, ReadonlySet<string>>,
   armorMetas: ParsedArmorPieceMeta[],
+  twoHanded: Map<string, SourceSpan>,
 ): ReadonlySet<string> => {
   const localKey = file.identity.key;
   const direct = directNames(file);
@@ -217,25 +251,7 @@ const collectFileRefs = (
   }).unit;
   for (const alias of collectUsedHookAliases(parsedHooks))
     if (fileImports.has(alias)) aliases.add(alias);
-  for (const decl of parsedHooks.meta) {
-    if (!isArmorPieceMetaSchema(decl.schema)) continue;
-    const strProp = (name: string) => {
-      const p = decl.props.find((x) => x.name === name);
-      return p?.value.kind === 'string' ? p.value.value : undefined;
-    };
-    const clearProp = decl.props.find((x) => x.name === 'clearance_u');
-    const [rig, slot] = [strProp('rig'), strProp('slot')];
-    const clearanceU = clearProp?.value.kind === 'number' ? clearProp.value.value : undefined;
-    armorMetas.push({
-      fileKey: localKey,
-      filePath: file.identity.path,
-      ...(decl.target !== undefined ? { target: decl.target } : {}),
-      ...(rig !== undefined ? { rig } : {}),
-      ...(slot !== undefined ? { slot } : {}),
-      ...(clearanceU !== undefined ? { clearanceU } : {}),
-      span: { start: decl.span.start, end: decl.span.end },
-    });
-  }
+  collectEquipment(file, parsedHooks.meta, armorMetas, twoHanded);
   return aliases;
 };
 
@@ -439,11 +455,12 @@ const indexHygieneReferences = (closure: WorkspaceCompilationClosure, hir: Typed
   const dependencies = new Map<string, ReadonlySet<string>>();
   const aliases = new Map<string, ReadonlySet<string>>();
   const armorMetas: ParsedArmorPieceMeta[] = [];
+  const twoHanded = new Map<string, SourceSpan>();
   for (const file of closure.files) {
     const modImports = new Map(Object.entries(hir.modules[file.identity.key]?.imports ?? {}));
     aliases.set(
       file.identity.key,
-      collectFileRefs(file, modImports, symbols, dependencies, armorMetas),
+      collectFileRefs(file, modImports, symbols, dependencies, armorMetas, twoHanded),
     );
   }
   const { unit, identity } = closure.root;
@@ -452,7 +469,7 @@ const indexHygieneReferences = (closure: WorkspaceCompilationClosure, hir: Typed
     const look = target && symbols.get(target)?.get(unit.look.preset.design);
     if (look) roots.add(look);
   }
-  return { roots, dependencies, aliases, armorMetas };
+  return { roots, dependencies, aliases, armorMetas, twoHanded };
 };
 
 const collectReachableSymbols = (
@@ -524,6 +541,20 @@ const checkAssetHygiene = (
 ): readonly AssetDiagnostic[] => {
   const out: AssetDiagnostic[] = [];
   const index = indexHygieneReferences(closure, hir);
+  for (const asset of Object.values(hir.assets)) {
+    const span = index.twoHanded.get(asset.symbol.modulePath);
+    if (!span) continue;
+    const rig = hir.rigs[hir.skeletons[asset.skeleton.key]!.rig.key]!;
+    if (!Object.values(rig.sockets).some((s) => s.contract.socketRole === 'support'))
+      out.push(
+        errorDiag(
+          hir.modules[asset.symbol.modulePath]!.path,
+          span,
+          'asset.missing-support-target',
+          'A two-handed weapon requires an offhand_grip support socket.',
+        ),
+      );
+  }
   checkArmorContracts(closure, hir, index.armorMetas, out, (file, { symbol }) => {
     index.roots.add(symbol.key);
     const edge = closure.imports.find(

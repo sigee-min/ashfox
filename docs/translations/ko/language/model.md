@@ -135,7 +135,7 @@ rig contract는 관절 이름·부모 관계·로컬 프레임·허용 채널·�
 
 관절의 기능은 `role`로 선언합니다. 골반에는 `role = hips;`를, 팔다리의 각 마디에는 `upper_limb`, `lower_limb`, `end_limb` 중 하나를 지정합니다. `limb`에는 `arm`, `leg`, `wing`, `tentacle` 중 하나를 지정하고 `side = left;` 또는 `side = right;`로 방향을 표시합니다. 네발 동물은 `pair = front;` 또는 `pair = back;`으로 앞뒤 다리를 구분합니다. 루트에 `locomotion = biped;`를 지정하면 신체 비율에 따라 동작을 조정하고, `locomotion = quadruped;`를 지정하면 네발 보행을 검사합니다. 손에 든 물체의 관절에는 `role = prop; attachment = held;`를 지정합니다.
 
-소켓 계약에 `role = grip;` 또는 `role = armor;`를 지정합니다. 방어구 메타데이터에는 호스트 리그가 선언한 슬롯 이름을 씁니다. 독립 아이템은 주 손잡이 위치에 `std/core/hook/combat`의 `WeaponGripAnchor`를 배치합니다. `normal`은 전방의 반대인 로컬 +Z 방향을 가리키며 영벡터일 수 없습니다. 손잡이에 닿아야 하는 입체에는 `grip_contact = true;`를 지정합니다.
+장비에는 `role = grip;` 또는 `role = armor;`를 지정합니다. 효과 원점에는 `role = effect;`를, 양손 장비의 움직이는 `offhand_grip` 소켓에는 `role = support;`를 씁니다. 장비 소켓에만 부착할 수 있습니다. 방어구 메타데이터에는 호스트 리그가 선언한 슬롯 이름을 씁니다. 독립 아이템은 주 손잡이 위치에 `std/core/hook/combat`의 `WeaponGripAnchor`를 배치합니다. `normal`은 전방의 반대인 로컬 +Z 방향을 가리키며 영벡터일 수 없습니다. 손잡이에 닿아야 하는 입체에는 `grip_contact = true;`를 지정합니다.
 
 바인딩의 **`parent_origin`**은 부모 관절 프레임 기준이고 루트는 모델 프레임입니다. 회전 없는 몸통 y가 `13u`, 어깨 모델 y가 `19.5u`, x가 `6.5u`라면 `(6.5u, 6.5u, 0u)`를 사용합니다. 부모 프레임은 자식 배치 전에 이 오프셋을 회전·반사합니다. skeleton에서는 `origin`을 `parent_origin`의 별칭으로 쓸 수 없습니다. 형상과 소켓 프레임의 `at`은 각각의 로컬 좌표계를 기준으로 합니다.
 

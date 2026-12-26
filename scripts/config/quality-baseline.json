@@ -91,9 +91,6 @@
     "packages/engine-core/src/compiler/program/asset/compile.ts::checkAssemblyArmor": {
       "cognitive": 28
     },
-    "packages/engine-core/src/compiler/program/asset/compile.ts::collectFileRefs": {
-      "cognitive": 32
-    },
     "packages/engine-core/src/compiler/program/asset/compile.ts::compileWorkspaceCandidate": {
       "cognitive": 27
     },
@@ -130,14 +127,8 @@
     "packages/engine-core/src/compiler/program/asset/hir/motion.ts::buildWaves": {
       "cognitive": 29
     },
-    "packages/engine-core/src/compiler/program/asset/hir/rig.ts::buildAssemblyConnections": {
-      "cognitive": 30
-    },
     "packages/engine-core/src/compiler/program/asset/hir/rig.ts::buildAssemblyUse": {
       "cognitive": 30
-    },
-    "packages/engine-core/src/compiler/program/asset/hir/rig.ts::buildRigContract": {
-      "cognitive": 26
     },
     "packages/engine-core/src/compiler/program/asset/hir/scope.ts::resolveClosureDesigns": {
       "cognitive": 30
@@ -300,9 +291,6 @@
     },
     "packages/engine-core/src/export/targets/gltf/animation/animation.ts::optimizeGltfAnimationSamples": {
       "cognitive": 35
-    },
-    "packages/engine-core/src/export/targets/gltf/hooksEmit.ts::appendHooksToGltfDocument": {
-      "cognitive": 28
     },
     "packages/engine-core/src/export/targets/gltf/hooksEmit.ts::collectRigSocketAnchors": {
       "cognitive": 31
