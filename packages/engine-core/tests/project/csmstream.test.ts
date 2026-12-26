@@ -92,6 +92,20 @@ export function run(arg: { worldState: any }) {
       { ...hall, clear: [-32,-32,16,32,32,48] },
       { ...hall, id: 'next', clear: [-32,-32,-32,32,32,16], emitters: [] }] } }], 1);
     ok(red(1, 'hall') === 0, 'sealed neighbor received the lamp');
+    // One point slot. The other lamp uses the receiver behind the same closed wall.
+    pool.setLights({ interiorLights: lights.map(({ id }, i) => ({
+      ...arg.worldState.nightLights[0], id: 'house/' + id, room: 'hall', position: [i,0,2],
+      enclosure: { min: [-2,-2,1], max: [2,2,3] } })) });
+    const eye = expCam.clone();
+    for (const x of [0,1,0]) {
+      eye.position.set(x,0,2.1); eye.updateMatrixWorld();
+      for (let frame = 0; frame < 14; frame++) {
+        warmAtmo.update(eye, .15);
+        ok(sample() === 0, 'sealed neighbor during transfer ' + [x,frame]);
+      }
+      let owner; pool.forEachPointLight(l => { owner = l; });
+      ok(owner?.position.x === x && owner.shadow.intensity === 1, 'room owner ' + x);
+    }
     pool.rooms.setRooms([house], 1);
     // An opaque caster between lamp and receiver hides only the direct component.
     warmAtmo.setStage(arg.worldState.timeStages[2]);
@@ -184,7 +198,11 @@ export function run(arg: { worldState: any }) {
       completedFullShadow = previouslyShadowed.every((l) => l.shadow.intensity === 1 && !l.shadow.needsUpdate);
       const priorPos = previouslyShadowed.map((l) => l.position.toArray());
       const priorMaps = previouslyShadowed.map((l) => l.shadow.map);
-      camera.position.z = 25; camera.lookAt(0, 0, 0); atmo.update(camera, 0.1);
+      camera.position.z = 25; camera.lookAt(0, 0, 0);
+      for (let frame = 0; frame < 8; frame++) {
+        atmo.update(camera, .15);
+        lighting.renderPointShadows(renderer, scene, camera);
+      }
       if (spec.shadowedPointLights > 0) {
         const moved = previouslyShadowed.some(
           (l, i) =>

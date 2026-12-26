@@ -16,7 +16,6 @@ export interface RankedLight {
   distance: number;
   score: number;
   order: number;
-  shadowed: boolean;
 }
 
 /** Bounded open-addressing table keyed by non-negative integer light key; 0 marks empty. */
@@ -214,20 +213,18 @@ export function binWorldLights(
 ) {
   const bins = new Map<number, Map<number, RankedLight[]>>();
   let binCount = 0;
-  let insertedCount = 0;
   let shadowEligibleCount = 0;
   const buildingFixtures = new Set<string>();
   const buildingIds = new Set<string>();
-  const seenIds = new Set<string>();
+  const byId = new Map<string, RankedLight>();
   const rooms = roomFixtures();
   const insert = ({ data, fixture, key }: PreparedFixture, outdoor: boolean) => {
-    if (seenIds.has(data.id)) return;
+    if (byId.has(data.id)) return;
     if (key !== undefined) {
       if (buildingFixtures.has(key)) return;
       buildingFixtures.add(key);
       buildingIds.add(data.id);
     }
-    seenIds.add(data.id);
     if (data.room) rooms.add(data, outdoor);
     const [x, , z] = data.position;
     const bx = Math.floor(x / LIGHT_BIN_METRES);
@@ -244,7 +241,6 @@ export function binWorldLights(
       distance: 0,
       score: 0,
       order: 0,
-      shadowed: false,
     };
     let row = bins.get(bx);
     if (!row) {
@@ -259,7 +255,7 @@ export function binWorldLights(
     }
     bin.push(candidate);
     keys.set(data.id, candidate.key);
-    insertedCount += 1;
+    byId.set(data.id, candidate);
     if ((data.shadow ?? WORLD_POINT_LIGHT.shadow) === true) shadowEligibleCount += 1;
   };
   const add = (lights: Iterable<AshfoxWorldNightLight>, field: LightField) => {
@@ -271,8 +267,9 @@ export function binWorldLights(
   return {
     bins,
     roomFixtures: rooms.at,
+    byId,
     hasLights: () => binCount > 0,
-    totalLights: () => insertedCount,
+    totalLights: () => byId.size,
     eligibleShadowLights: () => shadowEligibleCount,
     hasBuildingLight: (id: string) => buildingIds.has(id),
     addInteriorLights(lights: Iterable<AshfoxWorldNightLight>) {
@@ -416,7 +413,6 @@ function rankLightBin(
     entry.distance = distance;
     entry.score = distance / weight;
     entry.order = order++;
-    entry.shadowed = false;
     insertLightRank(ranked, entry, count, compareLightRank);
     if (!source.outdoor && distance <= effectiveLightRadius(source) && encloses(source, position)) {
       insertLightRank(reserved, entry, reserve, compareLightReserve);

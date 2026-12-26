@@ -305,7 +305,7 @@ export async function run() {
   {
     const mk = (lights: any[], maxLights: number, shadowLights: number) => {
       const s = new THREE.Scene(), r = new THREE.Group(); s.add(r);
-      const l = createWorldLighting(r, { defaultStage: 'night', timeStages: [], weatherPresets: [], nightLights: lights }, { quality: 'high', maxLights, shadowLights });
+      const l = createWorldLighting(r, { defaultStage: 'night', timeStages: [], weatherPresets: [], nightLights: lights }, { quality: 'high', reserve: true, maxLights, shadowLights });
       l.attachPointShadows(s);
       return { s, l, slots: r.getObjectByName('ashfoxWorldLights')!.children.filter((c): c is THREE.PointLight => c instanceof THREE.PointLight) };
     };
@@ -328,14 +328,28 @@ export async function run() {
       const farOk = s0.position.z === 1000 && s0.shadow.intensity === 1;
       lookAtZ(0); c.l.update(cam, 1 / 60); renderer.render(c.s, cam);
       const act: THREE.PointLight[] = []; c.l.forEachPointLight((l) => act.push(l));
-      let swOk = p0.castShadow && !p1.castShadow && p0.position.z === 8 && p1.position.z === 28 && p0.shadow.intensity === 1 && p1.shadow.intensity === 0 && Math.abs(p0.intensity - 45 * 0.45) < 1e-4 && Math.abs(p1.intensity - 45 * 0.45) < 1e-4;
-      for (const [z, shZ, regZ] of [[24, 28, 8], [0, 8, 28]] as const) {
-        lookAtZ(z); swap.l.update(cam, 1 / 60); renderer.render(swap.s, cam);
+      let swOk = true;
+      const frame = (z: number, owner: number, strength: number, dt = .15) => {
+        lookAtZ(z); swap.l.update(cam, dt); renderer.render(swap.s, cam);
         const zs: number[] = []; swap.l.forEachPointLight((l) => zs.push(l.position.z));
-        swOk = swOk && p0.castShadow && !p1.castShadow && p0.position.z === shZ && p1.position.z === regZ && p0.shadow.intensity === 0 && p1.shadow.intensity === 0 && Math.abs(p0.intensity - 45 * 0.45) < 1e-4 && Math.abs(p1.intensity - 45 * 0.45) < 1e-4 && zs.length === 2 && new Set(zs).size === 2;
-        for (let f = 0; f <= POINT_SHADOW_FADE_FRAMES + 1; f++) { swap.l.update(cam, 1 / 60); renderer.render(swap.s, cam); }
-        swOk = swOk && p0.position.z === shZ && p1.position.z === regZ && p0.shadow.intensity === 1 && p1.shadow.intensity === 0 && p0.shadow.map === pm0 && p1.shadow.map === pm1;
+        swOk &&= p0.castShadow && !p1.castShadow && p0.position.z === owner && p1.position.z === 36 - owner &&
+          p0.shadow.intensity === strength && p1.shadow.intensity === 0 && p0.shadow.map === pm0 && p1.shadow.map === pm1 &&
+          swap.slots.every(l => Math.abs(l.intensity - 45 * 0.45) < 1e-4) && zs.length === 2 && new Set(zs).size === 2;
+      };
+      for (const z of [24, 0, 24, 0, 18.5, 18.5, 18.5, 18.5, 18.5]) frame(z, 8, 1);
+      for (const strength of [1, 1, 1, .75, .5]) frame(24, 8, strength);
+      frame(0, 8, .625, .075); frame(0, 8, .75, .075); frame(0, 8, 1);
+      for (const [z, from, to] of [[24, 8, 28], [0, 28, 8]] as const) {
+        for (const strength of [1, 1, 1]) frame(z, from, strength);
+        for (let i = 1; i <= 8; i++) frame(z, from, 1 - i / 8, .075);
+        // High submits three faces per frame. Wait for all six faces of the new source.
+        frame(z, to, 0);
+        for (let i = 1; i <= 8; i++) frame(z, to, i / 8, .075);
       }
+      for (const strength of [1, 1, 1, .75]) frame(24, 8, strength);
+      swap.l.setLights({ defaultStage: 'night', timeStages: [], weatherPresets: [], nightLights: [lamp('b', 28, true)] });
+      swap.l.update(cam, 1 / 60); renderer.render(swap.s, cam);
+      swOk &&= p0.position.z === 28 && p0.shadow.intensity === 0 && p1.intensity === 0;
       ok1 = ok0 && farOk && swOk && act.length === 1 && act[0] === s0 && s0.position.z === 8 && s0.visible && s0.castShadow && s0.shadow.intensity === 0 && s0.shadow.map === m0 && churn === 0;
     } finally { [gl.createFramebuffer, gl.texImage2D, gl.compileShader, gl.linkProgram] = orig; c.l.dispose(); swap.l.dispose(); }
     const z0 = mk([lamp('near', 8, false), lamp('far', 1000, true)], 1, 0), mix = mk([lamp('near', 8, false), lamp('mid', 10, true)], 2, 1);

@@ -447,8 +447,8 @@
       "cognitive": 57
     },
     "packages/library/sdk/three/core/worldLights.ts::createWorldLighting": {
-      "lines": 253,
-      "cognitive": 141
+      "lines": 248,
+      "cognitive": 132
     },
     "packages/library/sdk/three/core/worldParticles.ts::createWorldParticlesController": {
       "lines": 342,
@@ -458,7 +458,7 @@
       "cognitive": 93
     },
     "packages/library/sdk/three/core/worldPointShadows.ts::createWorldPointShadows": {
-      "cognitive": 72
+      "cognitive": 70
     },
     "packages/library/sdk/three/core/worldShore.ts::packShoreGridTexture": {
       "cognitive": 61
