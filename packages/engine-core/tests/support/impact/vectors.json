@@ -1,0 +1,47 @@
+{
+  "source": {
+    "instance": "actor",
+    "cue": { "clip": "strike", "cycle": 0, "edge": "point" },
+    "weapon": "blade",
+    "surface": "stone",
+    "seed": 7,
+    "deadline": 12,
+    "intensity": 0.5,
+    "generation": 1,
+    "eventId": "tip",
+    "occurrence": 0,
+    "tick": 10,
+    "speed": 0,
+    "point": [1, 2, 3],
+    "normal": [0, 1, 0],
+    "attachment": "world"
+  },
+  "policy": { "gain": 1, "cents": 0, "cooldownTicks": 2, "priority": 1, "concurrency": 1 },
+  "frames": [[9, 10, 11], [11]],
+  "hits": [
+    [10, 1, "tip", 0, 0, ["soft", 0.5]],
+    [10, 1, "tip", 0, 0, "duplicate"],
+    [10, 1, "heel", 0, 3, ["soft", 0.25, "hard", 0.25]],
+    [10, 1, "tip", 1, 5, ["hard", 0.5]],
+    [10, 2, "tip", 0, 0, ["soft", 0.5]],
+    [11, 2, "tip", 1, 20, null]
+  ],
+  "bands": [
+    [1, "soft"],
+    [5, "hard"],
+    [9, null]
+  ],
+  "invalid": [
+    [0, 0, 0],
+    [0, 2, 0]
+  ],
+  "missing": ["wood", "soft"],
+  "variants": ["a", "b", "c"],
+  "draws": ["c", "b", "a", "b", "c", "a", "c", "b", "a"],
+  "delivery": [
+    [10, "paused", "wait"],
+    [11, "loading", "wait"],
+    [12, "ready", "play"],
+    [13, "ready", "expired"]
+  ]
+}
