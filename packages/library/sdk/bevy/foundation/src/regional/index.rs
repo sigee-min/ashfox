@@ -3,6 +3,7 @@
 use super::arrays::{RegionalArraySlot, RegionalArrays, RegionalMaps};
 use serde::Deserialize;
 use std::collections::{BTreeMap, HashMap, HashSet};
+use std::sync::Arc;
 use thiserror::Error;
 
 /// Value of the `format` field of a header.
@@ -1262,12 +1263,20 @@ pub struct RegionalDirty {
 }
 
 /// A bounded overlay on one verified generation. No second durable index.
+#[derive(Debug)]
 pub struct RegionalEdits {
-    base: RegionalIndex,
+    base: Arc<RegionalIndex>,
+    pending: Option<Prepared>,
     revision: RegionalRevision,
     changes: HashMap<TileKey, (RegionalTileRecord, Vec<u8>)>,
     tiles: usize,
     bytes: usize,
+}
+
+#[derive(Debug)]
+struct Prepared {
+    revision: RegionalRevision,
+    packs: HashMap<TileKey, (RegionalTileRecord, Vec<u8>)>,
 }
 
 fn verify_pack(
@@ -1321,6 +1330,25 @@ impl RegionalEdits {
         tiles: usize,
         bytes: usize,
     ) -> Result<Self, RegionalError> {
+        Self::from_index(
+            world,
+            generation,
+            Arc::new(read_regional_index(text)?),
+            crate::sha256_hex(text.as_bytes()),
+            tiles,
+            bytes,
+        )
+    }
+
+    /// Share the loader's verified index and its generation digest.
+    pub fn from_index(
+        world: &str,
+        generation: u64,
+        base: Arc<RegionalIndex>,
+        base_digest: String,
+        tiles: usize,
+        bytes: usize,
+    ) -> Result<Self, RegionalError> {
         if world.is_empty() || generation > 9_007_199_254_740_991 {
             return fail("invalid edit epoch");
         }
@@ -1328,10 +1356,11 @@ impl RegionalEdits {
             world: world.into(),
             generation,
             revision: 0,
-            base_digest: crate::sha256_hex(text.as_bytes()),
+            base_digest,
         };
         Ok(Self {
-            base: read_regional_index(text)?,
+            base,
+            pending: None,
             revision,
             changes: HashMap::new(),
             tiles,
@@ -1359,7 +1388,11 @@ impl RegionalEdits {
 
     /// Resolve current metadata without a world scan.
     pub fn tile(&self, key: &str) -> Option<&RegionalTileRecord> {
-        let tile = self.local(key)?;
+        self.record(self.local(key)?)
+    }
+
+    /// Current metadata by local address for selection and scheduling.
+    pub fn record(&self, tile: TileKey) -> Option<&RegionalTileRecord> {
         self.changes
             .get(&tile)
             .map(|e| &e.0)
@@ -1421,6 +1454,22 @@ impl RegionalEdits {
         records: Vec<RegionalTileRecord>,
         completed: Vec<RegionalCompletion>,
     ) -> Result<Vec<RegionalDirty>, RegionalError> {
+        let dirty = self.stage(ticket, columns, records, completed)?;
+        self.publish();
+        Ok(dirty)
+    }
+
+    /// Verify a complete revision without exposing it to readers.
+    pub fn stage(
+        &mut self,
+        ticket: RegionalRevision,
+        columns: &[[i32; 2]],
+        records: Vec<RegionalTileRecord>,
+        completed: Vec<RegionalCompletion>,
+    ) -> Result<Vec<RegionalDirty>, RegionalError> {
+        if self.pending.is_some() {
+            return fail("pending revision");
+        }
         let mut expected = self.revision.clone();
         expected.revision += 1;
         if ticket != expected || ticket.revision > 9_007_199_254_740_991 {
@@ -1494,14 +1543,36 @@ impl RegionalEdits {
         if held > self.tiles || size > self.bytes {
             return fail("too many retained chunks or bytes");
         }
-        for (key, entry) in next {
+        self.pending = Some(Prepared {
+            revision: ticket,
+            packs: next,
+        });
+        Ok(dirty)
+    }
+
+    /// Verified input for a consumer preparing its next frame.
+    pub fn staged(&self, key: TileKey) -> Option<(&RegionalTileRecord, &[u8])> {
+        let (record, bytes) = self.pending.as_ref()?.packs.get(&key)?;
+        Some((record, bytes))
+    }
+
+    /// Discard a revision whose consumer could not admit it.
+    pub fn discard(&mut self) {
+        self.pending = None;
+    }
+
+    /// Commit the verified packs together once every consumer is ready.
+    pub fn publish(&mut self) {
+        let Some(pending) = self.pending.take() else {
+            return;
+        };
+        for (key, entry) in pending.packs {
             if self.base.tiles[&key] == entry.0 {
                 self.changes.remove(&key);
             } else {
                 self.changes.insert(key, entry);
             }
         }
-        self.revision = ticket;
-        Ok(dirty)
+        self.revision = pending.revision;
     }
 }
