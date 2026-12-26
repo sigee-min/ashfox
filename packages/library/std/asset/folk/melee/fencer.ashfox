@@ -1,0 +1,82 @@
+ashfox 1
+model fencer {
+  import "std/core/material/finish" as finish;
+  import "std/model/rig/biped" as rig;
+  import "std/model/anatomy/human_body" as human;
+  import "std/model/anatomy/expedition" as kit;
+  import "std/model/motion/humanoid/locomotion" as travel;
+  import "std/model/motion/humanoid/onehand_melee" as blade;
+  import "std/model/motion/humanoid/melee_footwork" as stance;
+  import "std/model/motion/humanoid/shield" as shield;
+
+  surface Arms {
+    material opaque { edge_wear = 0; }
+    texture metal {
+      density = 2;
+      atlas = (128px, 128px);
+      background = iron;
+      background_alpha = 255;
+      palette {
+        iron = ramp(#243548, warm);
+        steel = ramp(#aed6ed, cool);
+        edge = ramp(#edfaff, cool);
+        brass = ramp(#f5ba53, warm);
+        wrap = ramp(#783f2c, warm);
+        enamel = ramp(#a43823, warm);
+      }
+      chart haft : finish.shaded_leather { fill = wrap; }
+      chart rail : finish.shaded_leather { fill = brass; }
+      chart bow : finish.shaded_leather { fill = brass; }
+      chart spine : finish.shaded_leather { fill = steel; }
+      chart bevel : finish.shaded_leather { fill = edge; }
+      chart point : finish.shaded_leather { fill = edge; }
+      chart rim : finish.shaded_leather { fill = iron; }
+      chart field : finish.shaded_leather { fill = enamel; }
+      chart boss : finish.shaded_leather { fill = brass; }
+    }
+  }
+
+  component Sidearms {
+    requires rig frame : rig.BipedRig;
+    requires surface skin : Arms;
+    bind bone sword to frame.weapon;
+    bind bone shield_arm to frame.left_hand;
+    geometry {
+      bone sword {
+        cube haft { at = (5u, 10u, -2.5u); size = (1u, 1u, 5u); surface = skin.haft; }
+        cube quillon { at = (3.5u, 10u, -3.5u); size = (5u, 1u, 1u); surface = skin.rail; }
+        cube knuckle { at = (7.5u, 10u, -2.5u); size = (1u, 1u, 5u); surface = skin.bow; }
+        cube heel { at = (3.5u, 10u, 2.5u); size = (5u, 1u, 1u); surface = skin.rail; }
+        cube spine { at = (4.5u, 10u, -12.5u); size = (1u, 1u, 9u); surface = skin.spine; }
+        cube edge { at = (5.5u, 10u, -12.5u); size = (1u, 1u, 9u); surface = skin.bevel; }
+        cube point { at = (5u, 10u, -14.5u); size = (1u, 1u, 2u); surface = skin.point; }
+      }
+      bone shield_arm {
+        cube handle { at = (-6u, 9.5u, -2.5u); size = (1u, 1u, 5u); surface = skin.haft; }
+        cube rim { at = (-9u, 8.5u, -3.5u); size = (7u, 1u, 7u); surface = skin.rim; }
+        cube field { at = (-8u, 7.5u, -2.5u); size = (5u, 1u, 5u); surface = skin.field; }
+        cube boss { at = (-7u, 6.5u, -1.5u); size = (3u, 1u, 3u); surface = skin.boss; }
+      }
+    }
+  }
+
+  settings { density = 16; forward = north; profile = creature; }
+  skeleton = rig.BipedSkeleton;
+  motions = [
+    walk = travel.biped_walk,
+    onehand_idle = blade.onehand_idle,
+    attack_light = blade.slash,
+    combo_slash_2 = blade.combo_slash_2,
+    attack_heavy = blade.heavy_slash,
+    thrust = blade.thrust,
+    parry_deflect = blade.parry_deflect,
+    shield_bash = shield.shield_bash,
+    cut_pivot = stance.cut_pivot,
+    return_pivot = stance.return_pivot,
+    cleave_plant = stance.cleave_plant,
+    lunge = stance.lunge,
+    parry_brace = stance.parry_brace
+  ];
+  use body : human.HumanBody { skeleton = rig.BipedRig; skin = kit.uniform; face_surf = kit.eyes; }
+  use arms : Sidearms { frame = rig.BipedRig; skin = Arms; }
+}

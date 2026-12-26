@@ -1,5 +1,5 @@
 import { loadedTravel, bendChain } from './loadedTravel';
-import { bakeFlight, deriveContactTravel } from './contactTravel';
+import { bakeFlight, bakeTravel, deriveContactTravel } from './contactTravel';
 import { compareText } from '@ashfox/internal-contracts';
 import { deepFreeze } from '../immutable';
 import { add3, mul3 } from '../math/vec3';
@@ -191,10 +191,19 @@ function resolveTravel(
   const { clip, gaitRig } = evaluator;
   const layers = evaluator.layers.filter((l) => l.gait && l.weight > 0);
   const gait = layers.length === 1 && layers[0]!.weight === 1 ? layers[0]!.gait : null;
-  const supports = entries.filter((e) => e.constraints.some((c) => c.kind === 'gait'));
-  const contacts = Object.fromEntries(
-    supports.map(({ limb }) => [limb.endEffectorId, gait?.footContacts[limb.id] ?? []]),
+  const stationary = !layers.length && !clip.source;
+  const supports = entries.filter((e) =>
+    e.constraints.some((c) => c.kind === (stationary ? 'explicit' : 'gait')),
   );
+  const contacts = Object.fromEntries(
+    supports.map(({ limb, constraints }) => [limb.endEffectorId, constraints[0]!.windows]),
+  );
+  if (stationary && supports.length)
+    return bakeTravel(
+      [0, 1].map((phase) => ({ phase, translation: [0, 0, 0], radians: 0 })),
+      clip.duration,
+      contacts,
+    );
   const resolved =
     gait && gaitRig && supports.length === Object.keys(gait.footContacts).length
       ? deriveContactTravel(gait, gaitRig.restFeet, clip.duration, contacts)

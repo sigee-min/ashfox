@@ -425,6 +425,9 @@ registerTest(
       const [prod] = compileActors({ [id]: bipedSource(skel, id, contactMotion) });
       const exported = await exportModelProductToGlb(prod!);
       assert.equal(exported.gltf.scenes[0]?.extras?.ashfox?.rig?.contract, 'BipedRig', skel);
+      const stance = exported.gltf.animations?.[0]?.extras?.ashfoxTravel;
+      assert.equal(stance?.speed, 0);
+      assert.deepEqual(stance?.contacts.right_foot, [{ start: 0.45, end: 0.95 }]);
       for (const [slotId, boneId] of Object.entries(armorJoints('biped'))) {
         assertBoneParentedAnchor(exported.gltf, slotId, boneId, 'rig.socket', skel);
       }
