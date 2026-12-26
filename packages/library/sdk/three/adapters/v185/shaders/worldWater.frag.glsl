@@ -872,7 +872,7 @@ void main() {
   float clarity = clamp(uClarity, 0.05, 0.99);
 
   float marine = clamp(vMarine, 0.0, 1.0);
-  float skyAccess = clamp(vSkyAccess, 0.03, 1.0);
+  float skyAccess = clamp(vSkyAccess, 0.0, 1.0);
   float waterCloudTrans = ashfoxSampleCloudTransmittanceField(
     uCloudFieldTex,
     uCloudFieldWindow,
@@ -890,10 +890,8 @@ void main() {
   );
   vec3 sunIrrad = ashfoxSunIrradiance(uSunColor, L.y) * skyAccess * waterCloudTrans;
   float rainOvercast = clamp(uRainIntensity * 0.55 + uWetness * 0.15, 0.0, 0.65);
-  float daylightScale = clamp(uDaylight, 0.0, 1.0);
-  vec3 skyIrradBase = length(uSkyIrradiance) > 0.001 ? uSkyIrradiance : mix(uHorizonColor, uSkyColor, 0.5);
   // Keep indirect hemisphere skylight strictly separate from direct cloud-shadow transmittance.
-  vec3 ambientIrrad = skyIrradBase * skyAccess * daylightScale * (1.0 - rainOvercast * 0.35);
+  vec3 ambientIrrad = uSkyIrradiance * skyAccess * (1.0 - rainOvercast * 0.35);
   vec3 directSunIrrad = sunIrrad * (1.0 - rainOvercast * 0.65);
   vec3 extinction = mix(uWaterShoreAbsorbCoeff, uWaterAbsorbCoeff, max(marine, smoothstep(0.25, 2.5, vertDepthM)));
   float sinSunSq = max(1.0 - max(L.y, 0.0) * max(L.y, 0.0), 0.0);
@@ -972,9 +970,22 @@ void main() {
   }
 
   float waterR2 = uWaterRoughness * uWaterRoughness;
-  float effRough = clamp(sqrt(sqrt(waterR2 * waterR2 + waveVar)), uWaterRoughness, 0.42);
-  float spec = ashfoxGgxToksvigSpec(N, V, L, effRough, dist, vec2(uToksvigDistM, uToksvigRoughnessGain));
-  // Single Fresnel-weighted microfacet solar glint gated to exact zero when occluded or overcast.
+  float spec;
+  if (uAerialSunDir.y < 0.0) {
+    // Half angles map the apparent disc onto wave slopes. Use the GGX slope
+    // marginal across the streak, weighted by projected incident flux. The
+    // unresolved wave variance already accounts for the pixel footprint.
+    const float halfRadius = 0.5 * 0.00465;
+    float variance = waterR2 * waterR2 + waveVar + halfRadius * halfRadius;
+    vec3 H = normalize(V + L);
+    float nh = clamp(dot(N, H), 0.0, 1.0);
+    float d = 1.0 - nh * nh + variance;
+    spec = max(dot(N, L), 0.0) * variance / (2.0 * d * sqrt(d));
+    fresnel = ashfoxSchlickFresnel(max(dot(V, H), 0.0), ASHFOX_WATER_F0);
+  } else {
+    float effRough = clamp(sqrt(sqrt(waterR2 * waterR2 + waveVar)), uWaterRoughness, 0.42);
+    spec = ashfoxGgxToksvigSpec(N, V, L, effRough, dist, vec2(uToksvigDistM, uToksvigRoughnessGain));
+  }
   float sunGlintGate = clamp(clearSkyGate * (1.0 - wState.y), 0.0, 1.0);
   col += directSunIrrad * sunGlintGate * (spec * fresnel);
 

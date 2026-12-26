@@ -160,7 +160,7 @@ void main() {
   vDepth = floor(_water_depth) / 64.0;
   vMarine = fract(_water_depth);
   vCascade = _water_cascade;
-  vSkyAccess = uHasSkyAccess > 0.5 ? clamp(_sky_edge.x, 0.03, 1.0) : 1.0;
+  vSkyAccess = uHasSkyAccess > 0.5 ? clamp(_sky_edge.x, 0.0, 1.0) : 1.0;
   vSkyExposure = uHasSkyExposure > 0.5 ? clamp(_sky_edge.y, 0.0, 1.0) : vSkyAccess;
   vec4 viewPos = viewMatrix * wp;
   vViewZ = max(-viewPos.z, 0.001);

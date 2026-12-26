@@ -203,6 +203,7 @@ class RegionalWorld {
   private profile: AshfoxWorldStateMeta['weatherPresets'][number] | undefined;
   private readonly clock = new WorldFrameClock();
   private readonly sunElevation: { value: number };
+  private skyFill?: THREE.HemisphereLight;
   private readonly wind = { x: 0, z: 0 };
   private readonly failures: { label: string; error: unknown }[] = [];
 
@@ -301,7 +302,7 @@ class RegionalWorld {
 
     this.activeTime = this.worldState.defaultStage;
     this.profile = this.worldState.weatherPresets[0];
-    this.sunElevation = { value: this.activeTime === 'night' ? 0 : 0.78 };
+    this.sunElevation = { value: this.sun.y };
     this.appliedFogMult = this.profile?.fogMultiplier ?? 1;
     this.applyWind();
     this.floraEnvironment = this.createFloraEnvironment();
@@ -643,11 +644,10 @@ class RegionalWorld {
   private syncRayState(): void {
     syncWorldRayState(
       this.producers,
-      this.world,
+      this.skyFill,
       this.lighting,
       this.water.meshes,
       this.areaLights,
-      this.atmosphere,
     );
   }
 
@@ -657,10 +657,11 @@ class RegionalWorld {
     this.syncRayState();
     const { atmosphere } = this;
     if (wetOnly || !atmosphere) return;
-    this.sun.copy(atmosphere.getSunDirection());
-    this.sunElevation.value = this.activeTime === 'night' ? 0 : this.sun.y;
-    this.floraEnvironment.sunColor.value.copy(atmosphere.getSunColor());
-    this.water.syncEnv(atmosphere.getWaterEnv());
+    const env = atmosphere.getWaterEnv();
+    this.sun.copy(env.sunDir);
+    this.sunElevation.value = this.sun.y;
+    this.floraEnvironment.sunColor.value.copy(env.sunColor);
+    this.water.syncEnv(env);
   }
 
   private syncLights(placements: ReturnType<typeof this.draw.placements>): void {
@@ -866,7 +867,8 @@ class RegionalWorld {
     const atmosphere = createAshfoxWorldAtmosphere(this.options.scene, this.renderer, {
       quality: this.quality,
       wetnessController: this.wetness,
-      startSky: (sky, clouds) => {
+      startSky: (sky, clouds, fill) => {
+        this.skyFill = fill;
         this.programs.track(clouds);
         this.sky = sky;
       },
@@ -988,6 +990,7 @@ class RegionalWorld {
     const enabled = this.atmosphere?.isActive();
     this.atmosphere?.dispose();
     this.atmosphere = undefined;
+    this.skyFill = undefined;
     this.water.setQuality(quality);
     this.producers?.setTier(quality);
     this.slowFrames = 0;
@@ -1001,7 +1004,6 @@ class RegionalWorld {
     if (!hit || this.activeTime === stage) return hit;
     this.activeTime = stage;
     this.post?.resetHistory();
-    this.sunElevation.value = stage === 'night' ? 0 : this.sun.y;
     this.lighting.setStage(stage);
     this.applyAtmo(true);
     return hit;
@@ -1172,6 +1174,7 @@ class RegionalWorld {
     this.dynamicEntities.clear();
     this.atmosphere?.dispose();
     this.atmosphere = undefined;
+    this.skyFill = undefined;
     // After the atmosphere: it compiles the sky it keeps against the lights the frames had.
     this.lighting.dispose();
     for (const clone of this.floraClones.values()) clone.dispose();
