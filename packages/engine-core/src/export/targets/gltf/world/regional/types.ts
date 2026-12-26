@@ -219,7 +219,7 @@ export interface BuiltTile {
 }
 
 export interface Sidecar {
-  readonly role: 'height' | 'nav' | 'sub' | 'gi' | 'ray';
+  readonly role: 'height' | 'nav' | 'sub' | 'spatial' | 'gi' | 'ray';
   readonly bytes: Uint8Array;
 }
 

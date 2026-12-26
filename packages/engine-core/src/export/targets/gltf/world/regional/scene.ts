@@ -34,10 +34,7 @@ import { standardPath } from '../../../../../project/stdlib/defaults';
 import type { RecordScope } from '../../../../../project/stdlib/records';
 import { failWorld } from '../../../../../project/world/failure';
 import { atmosphereFromLook } from '../../../../../../../library/sdk/spec/lookAtmosphere';
-import type {
-  RegionalDesign,
-  RegionalScene,
-} from '../../../../../../../library/sdk/spec/regionalIndex';
+import type { RegionalScene } from '../../../../../../../library/sdk/spec/regionalIndex';
 import { resolveDesigns } from './designs';
 
 /** Where the sources are read from: the records of all the world reaches and of the std world. */
@@ -51,7 +48,7 @@ interface RegionalSources {
 export interface ResolvedRegionalScene {
   readonly file: RegionalScene;
   /** By pack id. */
-  readonly designs: ReadonlyMap<string, RegionalDesign>;
+  readonly designs: ReturnType<typeof resolveDesigns>;
 }
 
 /** The look of the world, or the std look when it names none. */

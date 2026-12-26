@@ -1202,11 +1202,12 @@ pub fn read_regional_index(text: &str) -> Result<RegionalIndex, RegionalError> {
 const REGIONAL_LEAF_PAD: i64 = 16;
 
 /// The order in which packs store their sections, including optional ones.
-const REGIONAL_SECTION_ORDER: [&str; 8] = [
+const REGIONAL_SECTION_ORDER: [&str; 9] = [
     "mesh",
     "height",
     "nav",
     "sub",
+    "spatial",
     "placements",
     "decoration",
     "gi",
@@ -1285,7 +1286,7 @@ fn verify_pack(
     for name in REGIONAL_SECTION_ORDER {
         let Some(range) = tile.sections.get(name) else {
             if name == "mesh"
-                || inside && matches!(name, "height" | "nav" | "gi" | "ray")
+                || inside && matches!(name, "height" | "nav" | "spatial" | "gi" | "ray")
                 || name == "placements" && tile.placements > 0
             {
                 return fail("missing section");

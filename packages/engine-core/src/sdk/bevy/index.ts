@@ -44,6 +44,7 @@ export const BEVY_WORKSPACE_FILES: readonly string[] = Object.freeze([
   'foundation/src/regional/movement.rs',
   'foundation/src/regional/ray.rs',
   'foundation/src/regional/select.rs',
+  'foundation/src/regional/spatial.rs',
   'look/Cargo.toml',
   'look/src/aerial_agx.wgsl',
   'look/src/agx.wgsl',

@@ -35,7 +35,10 @@ export const regionalModel = async (
   if (object.kind === 'structure') {
     const { product, modelSources } = object;
     if (delivered) assertStructureGate(product.id, product);
-    return { structure: structureArchetype(product, modelSources) };
+    return {
+      structure: structureArchetype(product, modelSources),
+      volumes: product.hooks?.volumes,
+    };
   }
   const { product } = object;
   const name = product.entry.entryName;
@@ -53,6 +56,8 @@ export const regionalModel = async (
     context,
   );
   return {
+    volumes: product.hooks?.volumes,
+    physics: product.hooks?.colliders ? [product.model.scene, product.hooks.colliders] : undefined,
     targets,
     actions,
     files: files.flatMap(({ path, bytes }) => {

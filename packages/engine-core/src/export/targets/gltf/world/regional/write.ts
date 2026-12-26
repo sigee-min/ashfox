@@ -3,6 +3,7 @@
  * one pack per tile and one index. Files come out one at a time, each tile after its children and its index line
  * after its pack, so that nothing of the world's size is held.
  */
+import { spatialModel, spatialVolumes } from '../../../../../compiler/structure/meta/spatial';
 import { compareText } from '@ashfox/internal-contracts';
 
 import type { WorldModelBinding } from '../../../../../../../../packages/library/sdk/spec/lifeModels';
@@ -46,15 +47,18 @@ import type { RegionalContext, RegionalSurfaces, Solid } from './types';
 import { walkTiles, type RegionalMarks, type RegionalPool } from './walk';
 
 /** What a placed kind hands the writer. */
-export type RegionalModel =
+export type RegionalModel = { readonly volumes?: Parameters<typeof spatialVolumes>[1] } &
   /** A structure: its exterior samples the archetype array. */
-  | { readonly structure: StructureArchetype }
-  /** A model with its own images: `exterior.glb` and the files beside it. */
-  | {
-      readonly actions?: WorldModelBinding['actions'];
-      readonly targets?: readonly RegionalTarget[];
-      readonly files: readonly { readonly role: string; readonly bytes: Uint8Array }[];
-    };
+  (
+    | { readonly structure: StructureArchetype }
+    /** A model with its own images: `exterior.glb` and the files beside it. */
+    | {
+        readonly physics?: Parameters<typeof spatialModel>;
+        readonly actions?: WorldModelBinding['actions'];
+        readonly targets?: readonly RegionalTarget[];
+        readonly files: readonly { readonly role: string; readonly bytes: Uint8Array }[];
+      }
+  );
 
 export interface RegionalWrite {
   readonly input: RegionalInput;
@@ -227,6 +231,8 @@ interface Kind {
 const singleFileDigest = (model: RegionalModel): string | null =>
   'files' in model && model.files.length === 1
     ? sha256ByteDigest(model.files[0]!.bytes) +
+      (model.volumes?.length ? sha256ByteDigest(jsonLine(model.volumes)) : '') +
+      (model.physics ? sha256ByteDigest(jsonLine(spatialModel(...model.physics))) : '') +
       (model.targets?.length ? JSON.stringify(model.targets) : '')
     : null;
 
@@ -250,6 +256,8 @@ const propKinds = async (write: RegionalWrite, planned: readonly Kind[]) => {
     const whole = await modelOf(write.propOf, file);
     if ('structure' in whole) throw new Error(`A structure cannot stand in another: ${file}`);
     const model = {
+      physics: whole.physics,
+      volumes: whole.volumes,
       targets: whole.targets,
       files: whole.files.filter(({ role }) => role === 'exterior.glb'),
     };
@@ -324,6 +332,28 @@ const placedDesign = (
   return { ...placed, behaviour: { ...placed.behaviour, actions: model.actions } };
 };
 
+async function* spatialFiles(
+  write: RegionalWrite,
+  at: number,
+  model: RegionalModel,
+  grid: ReturnType<typeof spatialModel> | undefined,
+  files: RegionalArchetype['files'],
+): AsyncGenerator<RegionalOutput, RegionalArchetype['files']> {
+  const body = 'structure' in model ? grid : model.physics && spatialModel(...model.physics);
+  if ('structure' in model && !body) throw new Error('Missing spatial grid');
+
+  const meters = write.plan.terrain.blockMeters;
+  const source = body ?? { boxes: [], frames: {}, solids: [], sockets: [], ports: [] };
+  const spatial = yield* output(
+    'archetypes/' + at + '_spatial.json',
+    jsonLine(
+      spatialVolumes(source, model.volumes ?? [], 'structure' in model ? meters : 1 / 16, meters),
+    ),
+    write.partBytes,
+  );
+  return [...files, { role: 'spatial.json', ...spatial }];
+}
+
 /**
  * Everything the plan places, sorted, then the models standing in its structures, with the files
  * of each, and the array its structures share. The array needs every structure's tiles, so all
@@ -397,7 +427,7 @@ async function* writeArchetypes(
       id,
       pivot,
       bounds: { min: [min[0] - x, min[1], min[2] - z], max: [max[0] - x, max[1], max[2] - z] },
-      files,
+      files: yield* spatialFiles(write, at, model, design?.spatial, files),
       ...(targets?.length ? { targets } : {}),
       ...(maps ? { maps } : {}),
       ...(batch ? { batch } : {}),

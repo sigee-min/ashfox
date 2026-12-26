@@ -25,21 +25,25 @@ import type { GameSolid, GameSpace } from './gameNested.ts';
 import type {
   Box16,
   RegionalArchetype,
+  RegionalHeader,
   RegionalPlacement,
   RegionalRevision,
 } from './regionalIndex.ts';
 
-type Vec3 = readonly [number, number, number];
-type Bounds = { readonly min: Vec3; readonly max: Vec3 };
+export type SpatialPoint = readonly [number, number, number];
+type SpatialBounds = { readonly min: SpatialPoint; readonly max: SpatialPoint };
 type Layer = 'terrain' | 'bridge' | 'structure' | 'door' | 'model' | 'water' | 'trigger';
 /** Local sixteenths, including fractional details. Surface is a material or terrain array layer.
  * Water uses the column water kind. A frame names a door hinge or a rotated fixture. */
 export type SpatialBox = readonly [Layer, string | number, ...Box16, string?];
-type Frame = { readonly pos: Vec3; readonly basis: readonly [Vec3, Vec3, Vec3] };
+type Frame = {
+  readonly pos: SpatialPoint;
+  readonly basis: readonly [SpatialPoint, SpatialPoint, SpatialPoint];
+};
 export interface SpatialBody {
   readonly ports: readonly {
     readonly id: string;
-    readonly position: Vec3;
+    readonly position: SpatialPoint;
     readonly schema: string;
     readonly normal: string;
   }[];
@@ -50,10 +54,15 @@ export interface SpatialBody {
   readonly sockets: readonly GameSpace[];
 }
 const axes = [0, 1, 2] as const;
-const zero: Vec3 = [0, 0, 0];
-const finite = (v: Vec3) =>
-  Array.isArray(v) && v.length === 3 && axes.every((i) => Number.isFinite(v[i]));
-const ordered = (a: Vec3, b: Vec3) => finite(a) && finite(b) && axes.every((i) => a[i] < b[i]);
+const zero: SpatialPoint = [0, 0, 0];
+const finite = (v: SpatialPoint) =>
+  Array.isArray(v) &&
+  v.length === 3 &&
+  Number.isFinite(v[0]) &&
+  Number.isFinite(v[1]) &&
+  Number.isFinite(v[2]);
+const ordered = (a: SpatialPoint, b: SpatialPoint) =>
+  finite(a) && finite(b) && axes.every((i) => a[i] < b[i]);
 const layers: readonly Layer[] = [
   'terrain',
   'bridge',
@@ -63,7 +72,7 @@ const layers: readonly Layer[] = [
   'water',
   'trigger',
 ];
-function validBox(b: SpatialBox) {
+function validSpatialBox(b: SpatialBox) {
   const [layer, surface, x, y, z, u, v, w, frame] = b;
   return (
     (b.length === 8 || b.length === 9) &&
@@ -78,7 +87,7 @@ export function readSpatial(bytes: Uint8Array): SpatialBody {
   const has = (key: string) => Object.hasOwn(body.frames, key);
   if (
     !body.ports.every((p) => finite(p.position) && !!p.id && !!p.schema) ||
-    !body.boxes.every((b) => validBox(b) && (b[8] === undefined || has(b[8]))) ||
+    !body.boxes.every((b) => validSpatialBox(b) && (b[8] === undefined || has(b[8]))) ||
     !Object.values(body.frames).every(
       (f) => finite(f.pos) && f.basis.length === 3 && f.basis.every(finite),
     ) ||
@@ -96,52 +105,68 @@ export function readSpatial(bytes: Uint8Array): SpatialBody {
 }
 
 /** Add two 3D vectors component-wise. */
-const add3 = (a: Vec3, b: Vec3): Vec3 => [a[0] + b[0], a[1] + b[1], a[2] + b[2]];
+const add3 = (a: SpatialPoint, b: SpatialPoint): SpatialPoint => [
+  a[0] + b[0],
+  a[1] + b[1],
+  a[2] + b[2],
+];
 
 /** Subtract two 3D vectors component-wise (`a - b`). */
-const sub3 = (a: Vec3, b: Vec3): Vec3 => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+const sub3 = (a: SpatialPoint, b: SpatialPoint): SpatialPoint => [
+  a[0] - b[0],
+  a[1] - b[1],
+  a[2] - b[2],
+];
 
 /** Scale a 3D vector by a scalar factor. */
-const scale3 = (v: Vec3, scalar: number): Vec3 => [v[0] * scalar, v[1] * scalar, v[2] * scalar];
+const scale3 = (v: SpatialPoint, scalar: number): SpatialPoint => [
+  v[0] * scalar,
+  v[1] * scalar,
+  v[2] * scalar,
+];
 
 /** Compute `a + b * scalar` component-wise. */
-const addScaled3 = (a: Vec3, b: Vec3, scalar: number): Vec3 => [
+const addScaled3 = (a: SpatialPoint, b: SpatialPoint, scalar: number): SpatialPoint => [
   a[0] + b[0] * scalar,
   a[1] + b[1] * scalar,
   a[2] + b[2] * scalar,
 ];
 
 /** Compute the Euclidean dot product of two 3D vectors. */
-const dot3 = (a: Vec3, b: Vec3): number => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+const dot3 = (a: SpatialPoint, b: SpatialPoint): number => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 
 /** Compute the right-handed cross product of two 3D vectors. */
-const cross3 = (a: Vec3, b: Vec3): Vec3 => [
+const cross3 = (a: SpatialPoint, b: SpatialPoint): SpatialPoint => [
   a[1] * b[2] - a[2] * b[1],
   a[2] * b[0] - a[0] * b[2],
   a[0] * b[1] - a[1] * b[0],
 ];
 
 /** Compute the Euclidean length of a 3D vector. */
-const length3 = (v: Vec3): number => Math.hypot(v[0], v[1], v[2]);
+const length3 = (v: SpatialPoint): number => Math.hypot(v[0], v[1], v[2]);
 
 /** Normalize a 3D vector, returning `fallback` when shorter than `eps`. */
-const normalize3 = (v: Vec3, eps = 1e-6, fallback: Vec3 = [1, 0, 0]): Vec3 => {
+const normalize3 = (
+  v: SpatialPoint,
+  eps = 1e-6,
+  fallback: SpatialPoint = [1, 0, 0],
+): SpatialPoint => {
   const length = length3(v);
   return length > eps ? [v[0] / length, v[1] / length, v[2] / length] : fallback;
 };
 // The moving centre starts at zero. Keep the original solid witness through
 // Minkowski expansion so a swept box reports a point on the actual solid.
 interface Vertex {
-  readonly p: Vec3;
-  readonly witness: Vec3;
+  readonly p: SpatialPoint;
+  readonly witness: SpatialPoint;
 }
-interface Contact {
+interface SpatialContact {
   readonly distance: number;
-  readonly normal: Vec3;
-  readonly point: Vec3;
+  readonly normal: SpatialPoint;
+  readonly point: SpatialPoint;
 }
 interface Cast {
-  readonly direction: Vec3;
+  readonly direction: SpatialPoint;
   readonly travel: number;
   readonly radius: number;
 }
@@ -155,7 +180,7 @@ const blend = (a: Vertex, b: Vertex, t: number): Vertex => ({
 
 // Solve for first entry into a sphere or infinite cylinder in the
 // perpendicular subspace. Closest approach avoids subtracting squared ranges.
-function roundedEntry(offset: Vec3, velocity: Vec3, cast: Cast) {
+function roundedEntry(offset: SpatialPoint, velocity: SpatialPoint, cast: Cast) {
   if (length3(offset) <= cast.radius) return 0;
   const speed2 = dot3(velocity, velocity);
   if (!speed2) return;
@@ -170,8 +195,8 @@ function roundedEntry(offset: Vec3, velocity: Vec3, cast: Cast) {
 function roundedContact(a: Vertex, b: Vertex, cast: Cast) {
   const edge = sub3(b.p, a.p);
   const squared = dot3(edge, edge);
-  const project = (v: Vec3) => (squared ? dot3(v, edge) / squared : 0);
-  const reject = (v: Vec3) => addScaled3(v, edge, -project(v));
+  const project = (v: SpatialPoint) => (squared ? dot3(v, edge) / squared : 0);
+  const reject = (v: SpatialPoint) => addScaled3(v, edge, -project(v));
   const distance = roundedEntry(reject(a.p), reject(cast.direction), cast);
   if (distance === undefined || distance > cast.travel) return;
   const center = scale3(cast.direction, distance);
@@ -186,7 +211,7 @@ function roundedContact(a: Vertex, b: Vertex, cast: Cast) {
   };
 }
 
-function supportNormal(vertices: readonly Vertex[], a: Vec3, cross: Vec3) {
+function supportNormal(vertices: readonly Vertex[], a: SpatialPoint, cross: SpatialPoint) {
   if (!length3(cross)) return;
   const n = normalize3(cross, 0);
   let positive = false,
@@ -200,7 +225,7 @@ function supportNormal(vertices: readonly Vertex[], a: Vec3, cross: Vec3) {
   if (positive !== negative) return positive ? scale3(n, -1) : n;
 }
 
-function facePoint(a: Vertex, b: Vertex, c: Vertex, cross: Vec3, p: Vec3) {
+function facePoint(a: Vertex, b: Vertex, c: Vertex, cross: SpatialPoint, p: SpatialPoint) {
   const delta = sub3(p, a.p);
   const squared = dot3(cross, cross);
   const u = dot3(cross3(delta, sub3(c.p, a.p)), cross) / squared;
@@ -225,22 +250,23 @@ function faceContact(a: Vertex, b: Vertex, c: Vertex, vertices: readonly Vertex[
   return { depth, contact: point ? { normal, distance, point } : undefined };
 }
 
-const compareNormal = (a: Vec3, b: Vec3) => a[0] - b[0] || a[1] - b[1] || a[2] - b[2];
+const compareNormal = (a: SpatialPoint, b: SpatialPoint) =>
+  a[0] - b[0] || a[1] - b[1] || a[2] - b[2];
 
 // A closed convex hull dilated by a ball consists of shifted faces,
 // edge cylinders and vertex spheres. Interior chords cannot precede entry.
 // Exhaustive support triples are intentional here, independent of SDK BVHs.
-function castHull(points: readonly Vec3[], offsets: readonly Vec3[], cast: Cast) {
+function castHull(points: readonly SpatialPoint[], offsets: readonly SpatialPoint[], cast: Cast) {
   const vertices = points.flatMap((witness) =>
     offsets.map((offset) => ({ p: add3(witness, offset), witness })),
   );
-  let best: Contact | undefined;
+  let best: SpatialContact | undefined;
   let nearest = Infinity;
   const supports = Array.from(faces(vertices, cast));
   // No barycentric tolerance can bridge a strictly separating plane.
   if (supports.some((face) => face.separated)) return;
   const inside = supports.every((face) => face.depth >= 0);
-  function consider(hit: Contact | undefined, depth: number) {
+  function consider(hit: SpatialContact | undefined, depth: number) {
     if (!hit) return;
     const rank = hit.distance === 0 ? depth : 0;
     if (
@@ -279,22 +305,22 @@ function* faces(vertices: readonly Vertex[], cast: Cast) {
 }
 type Probe =
   | { readonly kind: 'point' }
-  | { readonly kind: 'box'; readonly half: Vec3 }
-  | { readonly kind: 'capsule'; readonly axis: Vec3; readonly radius: number };
+  | { readonly kind: 'box'; readonly half: SpatialPoint }
+  | { readonly kind: 'capsule'; readonly axis: SpatialPoint; readonly radius: number };
 type Path =
   | { readonly kind: 'overlap' }
   | { readonly kind: 'ground'; readonly travel: number }
-  | { readonly kind: 'cast'; readonly travel: number; readonly direction: Vec3 };
+  | { readonly kind: 'cast'; readonly travel: number; readonly direction: SpatialPoint };
 export interface SpatialQuery {
-  readonly origin: Vec3;
+  readonly origin: SpatialPoint;
   readonly probe: Probe;
   readonly path: Path;
   readonly limit: number;
   readonly layers?: readonly Layer[];
   readonly exclude?: string;
 }
-const down: Vec3 = [0, -1, 0];
-function corners(min: Vec3, max: Vec3): Vec3[] {
+const down: SpatialPoint = [0, -1, 0];
+function corners(min: SpatialPoint, max: SpatialPoint): SpatialPoint[] {
   return Array.from({ length: 8 }, (_, i) => [
     (i & 1 ? max : min)[0],
     (i & 2 ? max : min)[1],
@@ -302,61 +328,75 @@ function corners(min: Vec3, max: Vec3): Vec3[] {
   ]);
 }
 
-function probeGeometry(probe: Probe) {
-  switch (probe.kind) {
-    case 'point':
-      return { offsets: [zero], radius: 0, extent: zero };
-    case 'box':
-      if (!finite(probe.half) || probe.half.some((x) => x <= 0)) return;
-      return {
-        offsets: corners(scale3(probe.half, -1), probe.half),
-        radius: 0,
-        extent: probe.half,
-      };
-    case 'capsule': {
-      const { axis, radius } = probe;
-      if (!finite(axis) || !Number.isFinite(radius) || radius <= 0) return;
-      const extent: Vec3 = [
-        Math.abs(axis[0]) + radius,
-        Math.abs(axis[1]) + radius,
-        Math.abs(axis[2]) + radius,
-      ];
-      return {
-        offsets: axis.every((v) => v === 0) ? [zero] : [axis, scale3(axis, -1)],
-        radius,
-        extent,
-      };
+/** Reusable swept bounds and support offsets for native indexes and the reference. */
+export class SpatialSweep {
+  readonly bounds = {
+    min: [0, 0, 0] as [number, number, number],
+    max: [0, 0, 0] as [number, number, number],
+  };
+  readonly offsets = corners(zero, zero) as [number, number, number][];
+  direction: SpatialPoint = down;
+  travel = 0;
+  radius = 0;
+  count = 0;
+  get axial() {
+    const axis = this.offsets[0]!;
+    return this.count !== 2 || Number(!!axis[0]) + Number(!!axis[1]) + Number(!!axis[2]) <= 1;
+  }
+
+  private shape(probe: Probe) {
+    this.radius = 0;
+    switch (probe.kind) {
+      case 'point':
+        this.count = 1;
+        return zero;
+      case 'box': {
+        const h = probe.half;
+        if (!finite(h) || h[0] <= 0 || h[1] <= 0 || h[2] <= 0) return;
+        this.count = 8;
+        for (let j = 0; j < 8; j++)
+          for (let i = 0; i < 3; i++) this.offsets[j]![i] = j & (1 << i) ? h[i]! : -h[i]!;
+        return h;
+      }
+      case 'capsule': {
+        const { axis, radius } = probe;
+        if (!finite(axis) || !Number.isFinite(radius) || radius <= 0) return;
+        this.radius = radius;
+        this.count = axis[0] || axis[1] || axis[2] ? 2 : 1;
+        for (let i = 0; i < 3; i++) {
+          this.offsets[0]![i] = axis[i]!;
+          this.offsets[1]![i] = -axis[i]!;
+        }
+        return axis;
+      }
     }
   }
-}
 
-function prepare({ origin, probe, path, limit }: SpatialQuery) {
-  if (!['overlap', 'ground', 'cast'].includes(path.kind)) return;
-  const shape = probeGeometry(probe);
-  if (!shape || !finite(origin) || !Number.isSafeInteger(limit) || limit <= 0) return;
-  const direction = path.kind === 'cast' ? path.direction : down;
-  const travel = path.kind === 'overlap' ? 0 : path.travel;
-  if (
-    !Number.isFinite(travel) ||
-    travel < 0 ||
-    !finite(direction) ||
-    Math.abs(length3(direction) - 1) > 1e-12
-  )
-    return;
-  const end = addScaled3(origin, direction, travel);
-  const min: Vec3 = [
-    Math.min(origin[0], end[0]),
-    Math.min(origin[1], end[1]),
-    Math.min(origin[2], end[2]),
-  ];
-  const max: Vec3 = [
-    Math.max(origin[0], end[0]),
-    Math.max(origin[1], end[1]),
-    Math.max(origin[2], end[2]),
-  ];
-  const bounds = { min: sub3(min, shape.extent), max: add3(max, shape.extent) };
-  if (!finite(bounds.min) || !finite(bounds.max)) return;
-  return { ...shape, direction, travel, bounds };
+  prepare({ origin, probe, path, limit, layers: filter }: SpatialQuery) {
+    if (filter)
+      for (let i = 0; i < filter.length; i++) if (!layers.includes(filter[i]!)) return false;
+    if (path.kind !== 'cast' && path.kind !== 'ground' && path.kind !== 'overlap') return false;
+    const shape = this.shape(probe);
+    if (!shape || !finite(origin) || !Number.isSafeInteger(limit) || limit <= 0) return false;
+    const direction = (this.direction = path.kind === 'cast' ? path.direction : down);
+    const travel = (this.travel = path.kind === 'overlap' ? 0 : path.travel);
+    if (
+      !Number.isFinite(travel) ||
+      travel < 0 ||
+      !finite(direction) ||
+      Math.abs(Math.sqrt(dot3(direction, direction)) - 1) > 1e-12
+    )
+      return false;
+    for (let i = 0; i < 3; i++) {
+      if (this.count === 1) this.offsets[0]![i] = 0;
+      const start = origin[i]!,
+        end = start + direction[i]! * travel,
+        extent = Math.abs(shape[i]!) + this.radius;
+      this.bounds.min[i] = Math.min(start, end) - extent;
+      this.bounds.max[i] = Math.max(start, end) + extent;
+    }
+    return finite(this.bounds.min) && finite(this.bounds.max);
+  }
 }
 
 /** Frame columns map local metres into world metres, including nonuniform scale.
@@ -367,7 +407,7 @@ export interface SpatialInstance {
   readonly body: SpatialBody;
   readonly root: Frame;
   readonly poses?: ReadonlyMap<string, Frame>;
-  readonly velocityAt?: (frame: string | undefined, point: Vec3) => Vec3;
+  readonly velocityAt?: (frame: string | undefined, point: SpatialPoint) => SpatialPoint;
   readonly interior?: RegionalArchetype['interior'];
   readonly anchor?: Frame;
 }
@@ -378,7 +418,7 @@ export interface SpatialSnapshot {
   /** Including every instance intersecting the leaf. Undefined means incomplete. */
   readonly chunk: (key: string) => readonly SpatialInstance[] | undefined;
 }
-type Hit = Contact & {
+export type SpatialHit = SpatialContact & {
   readonly id: string;
   readonly entity: string;
   readonly frame?: string;
@@ -386,17 +426,17 @@ type Hit = Contact & {
   readonly surface: string | number;
   readonly fraction: number;
   readonly startOverlap: boolean;
-  readonly velocity: Vec3;
+  readonly velocity: SpatialPoint;
 };
-interface Result {
+export interface SpatialResult {
   readonly revision: RegionalRevision;
   readonly status: 'invalid' | 'unknown' | 'miss' | 'hit' | 'truncated';
-  readonly hits: readonly Hit[];
+  readonly hits: readonly SpatialHit[];
 }
 
-const linear = ({ basis: [x, y, z] }: Frame, v: Vec3) =>
+const linear = ({ basis: [x, y, z] }: Frame, v: SpatialPoint) =>
   addScaled3(addScaled3(scale3(x, v[0]), y, v[1]), z, v[2]);
-const apply = (f: Frame, v: Vec3) => add3(f.pos, linear(f, v));
+const apply = (f: Frame, v: SpatialPoint) => add3(f.pos, linear(f, v));
 const compose = (a: Frame, b: Frame): Frame => ({
   pos: apply(a, b.pos),
   basis: [linear(a, b.basis[0]), linear(a, b.basis[1]), linear(a, b.basis[2])],
@@ -406,7 +446,7 @@ const posed = (entity: SpatialInstance, bone?: string) =>
     ? entity.root
     : (entity.poses?.get(bone) ?? compose(entity.root, entity.body.frames[bone]!));
 
-function yaw(pos: Vec3, degrees: number): Frame {
+function yaw(pos: SpatialPoint, degrees: number): Frame {
   const angle = (degrees * Math.PI) / 180;
   const exact = (v: number) => (degrees % 90 === 0 ? Math.round(v) : v);
   const c = exact(Math.cos(angle)),
@@ -458,7 +498,7 @@ export function spatialSockets(entity: SpatialInstance) {
 }
 
 /** Half-open room coordinates. The authored room ID is structure/floor/room. */
-export function spatialRooms(entity: SpatialInstance, point: Vec3, blockMeters: number) {
+export function spatialRooms(entity: SpatialInstance, point: SpatialPoint, blockMeters: number) {
   const { interior, anchor } = entity;
   if (!interior || !anchor) return [];
   const local = sub3(point, anchor.pos);
@@ -470,7 +510,7 @@ export function spatialRooms(entity: SpatialInstance, point: Vec3, blockMeters: 
     .map(({ id }) => ({ id, floor: id.slice(0, id.lastIndexOf('/')) }));
 }
 
-function candidates(snapshot: SpatialSnapshot, { min, max }: Bounds) {
+function candidates(snapshot: SpatialSnapshot, { min, max }: SpatialBounds) {
   const side = snapshot.tileBlocks * snapshot.blockMeters;
   const x0 = Math.ceil(min[0] / side) - 1,
     z0 = Math.ceil(min[2] / side) - 1;
@@ -493,7 +533,32 @@ function candidates(snapshot: SpatialSnapshot, { min, max }: Bounds) {
   return all.values();
 }
 
-function* features(entity: SpatialInstance, scale: number) {
+export function* spatialFeatures(
+  entity: SpatialInstance,
+  blockMeters: number,
+  origin: SpatialPoint = zero,
+) {
+  const scale = blockMeters / 16;
+  function project(source: readonly SpatialPoint[], frame?: string) {
+    const rest =
+      frame === undefined ? source : source.map((p) => apply(entity.body.frames[frame]!, p));
+    const points = source.map((): [number, number, number] => [0, 0, 0]);
+    function update() {
+      const pose = frame === undefined ? undefined : entity.poses?.get(frame);
+      const f = pose ?? entity.root;
+      const local = pose ? source : rest;
+      for (let j = 0; j < local.length; j++) {
+        const p = local[j]!;
+        for (let i = 0; i < 3; i++)
+          points[j]![i] =
+            f.pos[i]! -
+            origin[i]! +
+            (f.basis[0][i]! * p[0] + f.basis[1][i]! * p[1] + f.basis[2][i]! * p[2]);
+      }
+    }
+    update();
+    return { points, update };
+  }
   for (const [i, b] of entity.body.boxes.entries()) {
     const [layer, surface, x, y, z, u, v, w, frame] = b;
     yield {
@@ -501,7 +566,7 @@ function* features(entity: SpatialInstance, scale: number) {
       layer,
       surface,
       frame,
-      points: corners(scale3([x, y, z], scale), scale3([u, v, w], scale)),
+      ...project(corners(scale3([x, y, z], scale), scale3([u, v, w], scale)), frame),
     };
   }
   for (const [i, s] of entity.body.solids.entries()) {
@@ -511,13 +576,13 @@ function* features(entity: SpatialInstance, scale: number) {
       layer: 'model' as const,
       surface: s.bone,
       frame: s.bone,
-      points,
+      ...project(points, s.bone),
     };
   }
 }
 
 // Conservative broad phase only. The support solver receives unrounded vertices.
-function outside(points: readonly Vec3[], bounds: Bounds) {
+function outside(points: readonly SpatialPoint[], bounds: SpatialBounds) {
   return axes.some(
     (i) => points.every((p) => p[i] < bounds.min[i]) || points.every((p) => p[i] > bounds.max[i]),
   );
@@ -526,22 +591,20 @@ function inspect(
   entity: SpatialInstance,
   blockMeters: number,
   query: SpatialQuery,
-  cast: NonNullable<ReturnType<typeof prepare>>,
-  hits: Hit[],
+  cast: SpatialSweep,
+  hits: SpatialHit[],
 ) {
   const bounds = {
     min: sub3(cast.bounds.min, query.origin),
     max: sub3(cast.bounds.max, query.origin),
   };
-  for (const f of features(entity, blockMeters / 16)) {
+  for (const f of spatialFeatures(entity, blockMeters, query.origin)) {
     if (query.layers && !query.layers.includes(f.layer)) continue;
     const ground = query.path.kind === 'ground';
     if (ground && (f.layer === 'water' || f.layer === 'trigger')) continue;
-    const pose = posed(entity, f.frame);
-    const relative = { ...pose, pos: sub3(pose.pos, query.origin) };
-    const points = f.points.map((p) => apply(relative, p));
+    const { points } = f;
     if (outside(points, bounds)) continue;
-    const contact = castHull(points, cast.offsets, cast);
+    const contact = castHull(points, cast.offsets.slice(0, cast.count), cast);
     if (!contact || (ground && contact.normal[1] <= 0)) continue;
     const { distance, normal } = contact;
     const point = add3(query.origin, contact.point);
@@ -568,14 +631,13 @@ function inspect(
  * Ties use ordinal UTF-16 feature ID, then lexicographic normal within a feature.
  * Ground returns upward-facing support only. Returned IDs are scoped to revision.
  */
-export function querySpatial(snapshot: SpatialSnapshot, query: SpatialQuery): Result {
+export function querySpatial(snapshot: SpatialSnapshot, query: SpatialQuery): SpatialResult {
   const { revision, blockMeters } = snapshot;
-  const cast = prepare(query);
-  if (query.layers?.some((layer) => !layers.includes(layer)) || !cast)
-    return { revision, status: 'invalid', hits: [] };
+  const cast = new SpatialSweep();
+  if (!cast.prepare(query)) return { revision, status: 'invalid', hits: [] };
   const instances = candidates(snapshot, cast.bounds);
   if (!instances) return { revision, status: 'unknown', hits: [] };
-  const hits: Hit[] = [];
+  const hits: SpatialHit[] = [];
   for (const entity of instances) {
     if (entity.id === query.exclude) continue;
     inspect(entity, blockMeters, query, cast, hits);
@@ -591,10 +653,7 @@ export function querySpatial(snapshot: SpatialSnapshot, query: SpatialQuery): Re
 export function spatialLeaf(
   revision: RegionalRevision,
   tile: { readonly x: number; readonly z: number },
-  header: Pick<
-    import('./regionalIndex.ts').RegionalHeader,
-    'tileBlocks' | 'blockMeters' | 'archetypes' | 'bounds'
-  >,
+  header: Pick<RegionalHeader, 'tileBlocks' | 'blockMeters' | 'archetypes' | 'bounds'>,
   terrain: SpatialBody,
   placements: (key: string) => readonly RegionalPlacement[] | undefined,
   bodyOf: (index: number) => SpatialBody | undefined,

@@ -11,6 +11,7 @@ import {
   VOXEL_RAY_TIERS,
 } from '../../../library/sdk/spec/voxelGi';
 import { answerRegionalCase } from '../../../library/sdk/spec/regionalMovement';
+import { querySpatial, readSpatial, type SpatialInstance } from '../../../library/sdk/spec/spatial';
 import vectors from '../../../library/sdk/spec/regionalVectors.json';
 import { createRegionalBricks } from '../../../library/sdk/three/core/regionalBricks';
 import { createRegionalInteriors } from '../../../library/sdk/three/core/regionalInteriors';
@@ -812,6 +813,21 @@ const run = async (root: string): Promise<void> => {
   for (const step of [...movement.ways, ...movement.poses]) {
     assert.deepEqual(answerRegionalCase(movement.actor, step), step.expect, step.name);
   }
+  const { revision, root: frame, body, cases: queries } = vectors.spatial;
+  const decoded = readSpatial(Buffer.from(JSON.stringify(body)));
+  const entity: SpatialInstance = {
+    id: 'e',
+    root: JSON.parse(JSON.stringify(frame)),
+    body: decoded,
+  };
+  for (const row of queries) {
+    const chunk = (key: string) => ('missing' in row && key === row.missing ? undefined : [entity]);
+    const snapshot = { revision, blockMeters: 1, tileBlocks: 64, chunk };
+    const result = querySpatial(snapshot, JSON.parse(JSON.stringify(row.query)));
+    assert.equal(result.status, row.status, row.name);
+    if ('distance' in row)
+      assert.ok(Math.abs(result.hits[0]!.distance - row.distance!) < 1e-10, row.name);
+  }
   const { rule, cases } = vectors.sound;
   for (const { name, heard, plays } of cases) {
     assert.equal(spec.regionalSoundHolds(rule as spec.RegionalSoundRule, heard), plays, name);
@@ -1006,7 +1022,10 @@ const run = async (root: string): Promise<void> => {
   const relief = [6, 7].map((n) => new Set(at(n)).size > 1);
   assert.deepEqual(relief, [true, false], 'octaves of a coarse ring tile');
   for (const { files: own, lights } of insides(first.directory))
-    assert.deepEqual([own.map(({ role }) => role), lights], [['exterior.glb'], undefined]);
+    assert.deepEqual(
+      [own.map(({ role }) => role), lights],
+      [['exterior.glb', 'spatial.json'], undefined],
+    );
   bricksInWindow();
   await readBack(root);
   await hosted(root);

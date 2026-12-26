@@ -3,6 +3,7 @@
  * its lamps and what it gives off. Positions are points of the file in blocks until the writer
  * moves them to the pivot of the archetype.
  */
+import { spatialGrid } from '../../../../../compiler/structure/meta/spatial';
 import { worldLightFixtures } from '../../../../../../../library/sdk/spec/lightFixtures';
 import type {
   RegionalDesign,
@@ -65,7 +66,7 @@ const gridLights = (grid: StructureGrid, found: readonly PlayableLight[]): Regio
 };
 
 /** A house with a fire in it smokes from its chimneys. */
-const gridDesign = (grid: StructureGrid, ambient: AmbientEffects): RegionalDesign => {
+const gridDesign = (grid: StructureGrid, ambient: AmbientEffects, meters: number) => {
   const { initial, all } = collectStructureLights(grid, grid.states.map(describeBlockState), {});
   const smokes = initial.some(({ kind }) => kind === HEARTH_LIGHT_KIND);
   const [ox, oy, oz] = structureFrameOffset(grid);
@@ -80,7 +81,8 @@ const gridDesign = (grid: StructureGrid, ambient: AmbientEffects): RegionalDesig
   return {
     lights: gridLights(grid, all),
     emitters,
-    interior: { origin: [ox, oy, oz], rooms },
+    interior: { origin: [ox, oy, oz] as const, rooms },
+    spatial: spatialGrid(grid, meters),
   };
 };
 
@@ -161,13 +163,13 @@ export const resolveDesigns = (
   ambient: AmbientEffects,
   fixtures: FixtureCatalog,
   gridOf: (file: string) => StructureGrid,
-): ReadonlyMap<string, RegionalDesign> => {
+): ReadonlyMap<string, RegionalDesign & { readonly spatial?: ReturnType<typeof spatialGrid> }> => {
   const { blockMeters } = plan.terrain;
   return new Map(
     [...sourcesOf(input, plan)].map(([id, source]) => {
       const design =
         'voxels' in source.object
-          ? gridDesign(gridOf(source.file), ambient)
+          ? gridDesign(gridOf(source.file), ambient, blockMeters)
           : modelDesign(source, ambient, fixtures, blockMeters);
       const behaviour = behaviourOf(plan, id);
       return [id, behaviour ? { ...design, behaviour } : design];

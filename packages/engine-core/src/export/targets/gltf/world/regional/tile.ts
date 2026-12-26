@@ -14,6 +14,7 @@ import { meshFlats } from './flats';
 import { tileGlb } from './glb';
 import { mergeLights, reduceColumns } from './reduce';
 import { reducedBake } from './reducedLight';
+import { spatialTerrain } from './spatial';
 import { buildSidecars } from './sidecars';
 import { COLUMN_FLAG } from './types';
 import type { BuiltTile, Columns, LeafInput, Light, RegionalContext, RegionalJob } from './types';
@@ -71,12 +72,15 @@ const buildLeaf = (input: LeafInput, context: RegionalContext): BuiltTile => {
     waterKinds: context.waterKinds,
   };
   const volume = buildVolume(input, context);
-  const mesh = meshColumns(spec, finestView(input, context), bakeTile(volume, context));
+  const view = finestView(input, context);
+  const mesh = meshColumns(spec, view, bakeTile(volume, context));
   return {
     columns: coreOf(stamped),
     lights,
     errorTicks: 0,
-    sidecars: input.bare ? [] : buildSidecars(volume, input, context),
+    sidecars: input.bare
+      ? []
+      : [...buildSidecars(volume, input, context), spatialTerrain(view, context.floorTick)],
     ...tileGlb(`tile_0_${input.tx}_${input.tz}`, mesh, context),
   };
 };
