@@ -581,7 +581,8 @@ class RegionalWorld {
   }
 
   private syncLights(placements: ReturnType<typeof this.draw.placements>): void {
-    this.fixtures = regionalFixtures(this.source.index.header, placements, this.switches);
+    const present = placements.filter(({ archetype }) => !this.models.errors.has(archetype));
+    this.fixtures = regionalFixtures(this.source.index.header, present, this.switches);
     this.lighting.setLights({ ...this.worldState, ...this.fixtures });
   }
 

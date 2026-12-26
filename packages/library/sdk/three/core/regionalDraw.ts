@@ -646,7 +646,8 @@ export const createRegionalModels = (
     errors.set(key, error instanceof RegionalLinkError ? error : String(error));
     // The room reports its own failures by placement. Tiles report link failures through the stream.
     if (!placed.has(key) || error instanceof RegionalLinkError) return;
-    onError(source.index.header.archetypes[archetypeOf(key)]!, error);
+    const design = source.index.header.archetypes[archetypeOf(key)]!;
+    if (!design.interior) onError(design, error);
   };
 
   const { get, loads } = createModelLoads(read, fail);
