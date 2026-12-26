@@ -300,6 +300,20 @@ fn regional_vectors_select_and_walk_alike() {
     }
     let pair = |v: &Value| from_value::<[i64; 2]>(v.clone()).unwrap();
     let number = |v: &Value| v.as_f64().unwrap();
+    use spatial::{Frame, Instance, SpatialQuery, read_spatial};
+    let s = &vectors["spatial"];
+    let body = read_spatial(s["body"].to_string().as_bytes()).unwrap();
+    let revision = from_value(s["revision"].clone()).unwrap();
+    let e = [Instance::new("e".into(), &body, Frame::IDENTITY)];
+    for row in list(&s["cases"]) {
+        let q: SpatialQuery = from_value(row["query"].clone()).unwrap();
+        let chunk = |k: &str| (row["missing"] != k).then_some(e.as_slice());
+        let result = q.query(&revision, 1., 64, chunk, |_| DVec3::ZERO);
+        assert_eq!(result.status, row["status"], "{}", row["name"]);
+        if let Some(d) = row["distance"].as_f64() {
+            assert!((result.hits[0].distance - d).abs() < 1e-10);
+        }
+    }
     let (set, header) = (&vectors["selection"], &vectors["selection"]["header"]);
     let start = RegionalRoots {
         tile_blocks: number(&header["tileBlocks"]) as u32,

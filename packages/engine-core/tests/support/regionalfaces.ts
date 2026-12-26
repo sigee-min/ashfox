@@ -296,7 +296,7 @@ export const insides = (directory: string): readonly spec.RegionalArchetype[] =>
   const { header } = spec.readRegionalIndex(text);
   const hall = header.archetypes.find(({ id }) => id === 'kit.hall')!;
   const roles = hall.files.map(({ role }) => role);
-  assert.deepEqual(roles, ['exterior.glb', 'interior.glb']);
+  assert.deepEqual(roles, ['exterior.glb', 'interior.glb', 'spatial.json']);
   const { doc } = parseGlb(readFileSync(join(directory, hall.files[0]!.path)));
   const panes = doc.materials!.filter((m) => m.alphaMode === 'BLEND');
   assert.equal(panes.length, 1);

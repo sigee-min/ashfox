@@ -8,6 +8,7 @@ mod index;
 mod movement;
 mod ray;
 mod select;
+pub mod spatial;
 
 pub use arrays::{RegionalArrays, RegionalGlow, RegionalLayer, RegionalMaps, RegionalTextureArray};
 pub use index::{

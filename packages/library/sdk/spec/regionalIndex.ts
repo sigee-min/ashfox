@@ -58,7 +58,7 @@ export const REGIONAL_INDEX_FILE = 'index.jsonl';
  * a basement and `decoration` where small plants grow.
  */
 export const REGIONAL_SECTIONS = {
-  finest: ['mesh', 'height', 'nav', 'gi', 'ray'],
+  finest: ['mesh', 'height', 'nav', 'spatial', 'gi', 'ray'],
   parent: ['mesh'],
 } as const;
 
@@ -72,6 +72,7 @@ export const REGIONAL_SECTION_ORDER = [
   'height',
   'nav',
   'sub',
+  'spatial',
   'placements',
   'decoration',
   'gi',

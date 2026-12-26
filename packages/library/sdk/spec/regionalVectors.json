@@ -1,6 +1,29 @@
 {
   "ray": [65, 82, 65, 89, 2, 0, 8, 0, 152, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2, 0, 0, 0, 3, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 0, 0, 0, 0, 255, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 1, 0, 0, 0, 0, 255, 0, 0, 0, 0, 2, 0, 0, 0, 0, 1, 2, 0, 0, 0, 0, 255, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 255, 255, 255, 255, 255, 255, 255, 0, 255, 255, 255, 255, 255, 255, 255, 0, 255, 255, 255, 255, 255, 255, 255, 0, 255, 255, 255, 255, 255, 255, 255, 0, 255, 255, 255, 255, 255, 255, 255, 0, 255, 255, 255, 255, 255, 255, 255, 0, 255, 255, 255, 255, 255, 255, 255, 0, 255, 255, 255, 255, 255, 255, 255],
   "badRay": [[8, 255], [28, 255], [36, 64], [39, 2], [48, 0], [88, 1]],
+  "spatial": {
+    "revision": {"world": "v", "generation": 1, "baseDigest": "0000000000000000000000000000000000000000000000000000000000000000", "revision": 2},
+    "root": {"pos": [0, 0, 0], "basis": [[1, 0, 0], [0, 1, 0], [0, 0, 1]]},
+    "body": {"boxes": [["terrain", 2, 0, 0, 0, 16, 16, 16], ["water", 1, 0, 16, 0, 16, 24, 16], ["structure", "oak", 32, 0, 0, 33, 1, 16], ["structure", "oak", 32, 15, 0, 33, 16, 16], ["door", "oak", 0, 0, 0, 16, 16, 2, "hinge"], ["trigger", "exit", 0, 0, 0, 16, 16, 16]], "frames": {"hinge": {"pos": [0, 0, 0], "basis": [[0.7071067811865476, 0, -0.7071067811865476], [0, 1, 0], [0.7071067811865476, 0, 0.7071067811865476]]}, "shell": {"pos": [4, 0, 0], "basis": [[0, 0, -1], [0, 1, 0], [1, 0, 0]]}}, "solids": [{"shape": "box", "bone": "shell", "min": [0, 0, 0], "max": [1, 1, 0.125]}, {"shape": "box", "bone": "shell", "min": [0, 0, 0.875], "max": [1, 1, 1]}], "sockets": [], "ports": []},
+    "cases": [
+      {"name": "ray", "query": {"origin": [-1, 0.5, 0.5], "path": {"kind": "cast", "direction": [1, 0, 0], "travel": 2}, "probe": {"kind": "point"}, "layers": ["terrain"], "limit": 4}, "status": "hit", "distance": 1},
+      {"name": "camera sphere", "query": {"origin": [-1, 0.5, 0.5], "path": {"kind": "cast", "direction": [1, 0, 0], "travel": 2}, "probe": {"kind": "capsule", "axis": [0, 0, 0], "radius": 0.25}, "layers": ["terrain"], "limit": 4}, "status": "hit", "distance": 0.75},
+      {"name": "spawn support", "query": {"origin": [0.5, 2, 0.5], "path": {"kind": "ground", "travel": 2}, "probe": {"kind": "capsule", "axis": [0, 0.5, 0], "radius": 0.25}, "limit": 4}, "status": "hit", "distance": 0.25},
+      {"name": "thin tread", "query": {"origin": [2.03125, 1.25, 0.5], "path": {"kind": "ground", "travel": 2}, "probe": {"kind": "point"}, "layers": ["structure"], "limit": 4}, "status": "hit", "distance": 0.25},
+      {"name": "rail gap", "query": {"origin": [1.25, 0.5, 0.5], "path": {"kind": "cast", "direction": [1, 0, 0], "travel": 2}, "probe": {"kind": "capsule", "axis": [0, 0, 0], "radius": 0.25}, "layers": ["structure"], "limit": 4}, "status": "miss"},
+      {"name": "half-open", "query": {"origin": [-1, 0.5, -0.25], "path": {"kind": "cast", "direction": [1, 0, 0], "travel": 2}, "probe": {"kind": "point"}, "layers": ["door"], "limit": 4}, "status": "hit", "distance": 1.25},
+      {"name": "turned hull", "query": {"origin": [3, 0.5, -0.5], "path": {"kind": "cast", "direction": [1, 0, 0], "travel": 2}, "probe": {"kind": "point"}, "layers": ["model"], "limit": 4}, "status": "hit", "distance": 1},
+      {"name": "empty shell centre", "query": {"origin": [4.5, 0.5, -0.5], "path": {"kind": "cast", "direction": [0, 0, -1], "travel": 1}, "probe": {"kind": "capsule", "axis": [0, 0.125, 0], "radius": 0.25}, "layers": ["model"], "limit": 4}, "status": "miss"},
+      {"name": "water", "query": {"origin": [0.5, 1.25, 0.5], "path": {"kind": "overlap"}, "probe": {"kind": "point"}, "layers": ["water"], "limit": 4}, "status": "hit", "distance": 0},
+      {"name": "tangent", "query": {"origin": [-1, 1.25, 0.5], "path": {"kind": "cast", "direction": [1, 0, 0], "travel": 2}, "probe": {"kind": "capsule", "axis": [0, 0, 0], "radius": 0.25}, "layers": ["terrain"], "limit": 4}, "status": "hit", "distance": 1},
+      {"name": "seam", "query": {"origin": [0, 0.5, 0.5], "path": {"kind": "overlap"}, "probe": {"kind": "point"}, "layers": ["terrain"], "limit": 4}, "status": "unknown", "missing": "v/0/-1/0"},
+      {"name": "ties", "query": {"origin": [0.5, 0.5, 0.5], "path": {"kind": "overlap"}, "probe": {"kind": "point"}, "layers": ["terrain", "trigger"], "limit": 1}, "status": "truncated", "distance": 0},
+      {"name": "self", "query": {"origin": [0.5, 0.5, 0.5], "path": {"kind": "overlap"}, "probe": {"kind": "point"}, "limit": 4, "exclude": "e"}, "status": "miss"},
+      {"name": "unit", "query": {"origin": [-1, 0.5, 0.5], "path": {"kind": "cast", "direction": [2, 0, 0], "travel": 2}, "probe": {"kind": "point"}, "limit": 4}, "status": "invalid"},
+      {"name": "zero", "query": {"origin": [0.5, 0.5, 0.5], "path": {"kind": "cast", "direction": [1, 0, 0], "travel": 0}, "probe": {"kind": "point"}, "layers": ["terrain"], "limit": 4}, "status": "hit", "distance": 0},
+      {"name": "box", "query": {"origin": [-1, 0.5, 0.5], "path": {"kind": "cast", "direction": [1, 0, 0], "travel": 2}, "probe": {"kind": "box", "half": [0.125, 0.25, 0.25]}, "layers": ["terrain"], "limit": 4}, "status": "hit", "distance": 0.875}
+    ]
+  },
   "selection": {
     "note": "errorTicks is an estimate in half-block ticks for refinement only, never a bound: drift before dithering, at least the width of a column of the level.",
     "header": {
