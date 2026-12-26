@@ -1,0 +1,175 @@
+ashfox 1
+module scrollbars {
+  import "std/sprite/ui/panel" as panel;
+
+  export resource chevron : mask {
+    size = (7px, 4px);
+    patch pixels {
+      at = (0px, 0px);
+      rows = [
+        "...0...",
+        "..0.0..",
+        ".0...0.",
+        "0.....0"
+      ];
+    }
+  }
+
+  // Move thumb along the rail by 0..96 pixels. Add arrow instances outside the rail if needed.
+
+  // The two-pixel focus gutter lies outside the hit rectangle.
+  export design thumb {
+    canvas = (15px, 37px);
+    hit = (2px, 2px, 11px, 33px);
+    content = (6px, 6px, 3px, 25px);
+    anchor = (7px, 18px);
+  }
+
+  export design scrollbar {
+    canvas = (11px, 129px);
+    hit = (0px, 0px, 11px, 129px);
+    content = (5px, 1px, 1px, 127px);
+    anchor = (5px, 16px);
+    travel = (0px, 96px);
+  }
+
+  export design arrow {
+    canvas = (19px, 19px);
+    hit = (2px, 2px, 15px, 15px);
+    content = (6px, 7px, 7px, 4px);
+    anchor = (9px, 9px);
+  }
+
+  export resource thumb : part {
+    origin = (-2px, -2px);
+    anchor content { at = (5px, 16px); }
+    part idle {
+      rect face {
+        at = (4px, 4px); size = (3px, 25px); material = panel.stone; tone = 4; outline = off;
+      }
+      rect bevel {
+        at = (4px, 4px); size = (1px, 25px); material = panel.line; tone = 3; outline = off;
+      }
+    }
+    part hover {
+      rect highlight {
+        at = (4px, 4px); size = (1px, 25px); material = panel.gold; tone = 4; outline = off;
+      }
+      rect edge {
+        at = (5px, 4px); size = (2px, 25px); material = panel.gold; tone = 3; outline = off;
+      }
+    }
+    part pressed {
+      rect face {
+        at = (4px, 5px); size = (3px, 25px); material = panel.gold; tone = 2; outline = off;
+      }
+      rect edge {
+        at = (6px, 5px); size = (1px, 25px); material = panel.gold; tone = 3; outline = off;
+      }
+    }
+    part selected {
+      rect grip {
+        at = (4px, 15px); size = (3px, 3px); material = panel.gold; tone = 4; outline = off;
+      }
+    }
+    part disabled {
+      rect face {
+        at = (4px, 4px); size = (3px, 25px); material = panel.stone; tone = 2; outline = off;
+      }
+    }
+    part focus {
+      rect top {
+        at = (3px, 0px); size = (5px, 1px); material = panel.line; tone = 4; outline = off;
+        intent = highlight;
+      }
+      rect bottom {
+        at = (3px, 32px); size = (5px, 1px); material = panel.line; tone = 4; outline = off;
+        intent = highlight;
+      }
+      rect left {
+        at = (0px, 3px); size = (1px, 27px); material = panel.gold; tone = 3; outline = off;
+        intent = highlight;
+      }
+      rect right {
+        at = (10px, 3px); size = (1px, 27px); material = panel.gold; tone = 3; outline = off;
+        intent = highlight;
+      }
+    }
+    override { target = "hover"; hide = true; }
+    override { target = "pressed"; hide = true; }
+    override { target = "disabled"; hide = true; }
+    override { target = "selected"; hide = true; }
+    override { target = "focus"; hide = true; }
+  }
+
+  export resource scrollbar : part {
+    anchor start { at = (5px, 16px); }
+    anchor end { at = (5px, 112px); }
+    rect rail {
+      at = (5px, 1px); size = (1px, 127px); material = panel.line; tone = 1; outline = off;
+    }
+    part thumb { use = thumb; origin = (0px, 0px); at = (0px, 0px); }
+  }
+
+  // Rotate the up arrow about its anchor in quarter turns to face right, down or left.
+
+  export resource arrow : part {
+    origin = (-2px, -2px);
+    anchor content { at = (7px, 7px); }
+    part idle {
+      part chevron {
+        mask = chevron; at = (4px, 5px); material = panel.line; tone = 2; outline = off;
+        intent = glyph;
+      }
+    }
+    part hover {
+      part chevron {
+        mask = chevron; at = (4px, 5px); material = panel.gold; tone = 3; outline = off;
+        intent = glyph;
+      }
+      rect highlight {
+        at = (6px, 9px); size = (3px, 1px); material = panel.gold; tone = 4; outline = off;
+      }
+    }
+    part pressed {
+      part chevron {
+        mask = chevron; at = (4px, 6px); material = panel.gold; tone = 2; outline = off;
+        intent = glyph;
+      }
+    }
+    part disabled {
+      part chevron {
+        mask = chevron; at = (4px, 5px); material = panel.line; tone = 1; outline = off;
+        intent = glyph;
+      }
+    }
+    part selected {
+      rect rule {
+        at = (4px, 11px); size = (7px, 1px); material = panel.gold; tone = 3; outline = off;
+      }
+    }
+    part focus {
+      rect top {
+        at = (3px, 0px); size = (9px, 1px); material = panel.line; tone = 4; outline = off;
+        intent = highlight;
+      }
+      rect bottom {
+        at = (3px, 14px); size = (9px, 1px); material = panel.line; tone = 4; outline = off;
+        intent = highlight;
+      }
+      rect left {
+        at = (0px, 3px); size = (1px, 9px); material = panel.gold; tone = 3; outline = off;
+        intent = highlight;
+      }
+      rect right {
+        at = (14px, 3px); size = (1px, 9px); material = panel.gold; tone = 3; outline = off;
+        intent = highlight;
+      }
+    }
+    override { target = "hover"; hide = true; }
+    override { target = "pressed"; hide = true; }
+    override { target = "disabled"; hide = true; }
+    override { target = "selected"; hide = true; }
+    override { target = "focus"; hide = true; }
+  }
+}

@@ -1,0 +1,194 @@
+ashfox 1
+module sliders {
+  import "std/sprite/ui/panel" as panel;
+
+  export resource blade : mask {
+    size = (9px, 9px);
+    patch pixels {
+      at = (0px, 0px);
+      rows = [
+        "....0....",
+        "...000...",
+        "..00000..",
+        ".0000000.",
+        "000000000",
+        ".0000000.",
+        "..00000..",
+        "...000...",
+        "....0...."
+      ];
+    }
+  }
+
+  export resource core : mask {
+    size = (5px, 5px);
+    patch pixels {
+      at = (0px, 0px);
+      rows = [
+        "..0..",
+        ".000.",
+        "00000",
+        ".000.",
+        "..0.."
+      ];
+    }
+  }
+
+  // Move fill and handle together within travel. Vertical travel is -y, up on screen.
+
+  export design horizontal {
+    canvas = (145px, 17px);
+    hit = (0px, 0px, 145px, 17px);
+    content = (8px, 8px, 129px, 1px);
+    anchor = (8px, 8px);
+    travel = (128px, 0px);
+  }
+
+  export design vertical {
+    canvas = (17px, 145px);
+    hit = (0px, 0px, 17px, 145px);
+    content = (8px, 8px, 1px, 129px);
+    anchor = (8px, 136px);
+    travel = (0px, -128px);
+  }
+
+  // The two-pixel focus gutter lies outside the hit rectangle.
+  export design handle {
+    canvas = (21px, 21px);
+    hit = (2px, 2px, 17px, 17px);
+    content = (6px, 6px, 9px, 9px);
+    anchor = (10px, 10px);
+  }
+
+  export resource handle : part {
+    origin = (-2px, -2px);
+    anchor content { at = (8px, 8px); }
+    part idle {
+      part knob {
+        mask = blade; at = (4px, 4px); material = panel.gold; tone = 3; outline = off;
+        intent = glyph;
+      }
+      part highlight {
+        mask = core; at = (6px, 6px); material = panel.gold; tone = 5; outline = off;
+        intent = glyph;
+      }
+    }
+    part hover {
+      patch rim {
+        at = (3px, 3px);
+        rows = [
+          ".....0.....",
+          "....0.0....",
+          "...0...0...",
+          "..0.....0..",
+          ".0.......0.",
+          "0.........0",
+          ".0.......0.",
+          "..0.....0..",
+          "...0...0...",
+          "....0.0....",
+          ".....0....."
+        ]; material = panel.gold; tone = 5; outline = off; intent = glyph;
+      }
+    }
+    part pressed {
+      part knob {
+        mask = blade; at = (4px, 5px); material = panel.gold; tone = 2; outline = off;
+        intent = glyph;
+      }
+      part highlight {
+        mask = core; at = (6px, 7px); material = panel.gold; tone = 4; outline = off;
+        intent = glyph;
+      }
+    }
+    part disabled {
+      part knob {
+        mask = blade; at = (4px, 4px); material = panel.stone; tone = 2; outline = off;
+        intent = glyph;
+      }
+      part content {
+        mask = core; at = (6px, 6px); material = panel.stone; tone = 3; outline = off;
+        intent = glyph;
+      }
+    }
+    part selected {
+      part content {
+        mask = core; at = (6px, 6px); material = panel.ink; tone = 1; outline = off; intent = glyph;
+      }
+    }
+    part focus {
+      patch rim {
+        at = (1px, 1px);
+        rows = [
+          ".......0.......",
+          "......0.0......",
+          ".....0...0.....",
+          "....0.....0....",
+          "...0.......0...",
+          "..0.........0..",
+          ".0...........0.",
+          "0.............0",
+          ".0...........0.",
+          "..0.........0..",
+          "...0.......0...",
+          "....0.....0....",
+          ".....0...0.....",
+          "......0.0......",
+          ".......0......."
+        ]; material = panel.gold; tone = 4; outline = off; intent = glyph;
+      }
+    }
+    override { target = "hover"; hide = true; }
+    override { target = "pressed"; hide = true; }
+    override { target = "disabled"; hide = true; }
+    override { target = "focus"; hide = true; }
+    override { target = "selected"; hide = true; }
+  }
+
+  export resource horizontal : part {
+    anchor start { at = (8px, 8px); }
+    anchor end { at = (136px, 8px); }
+    rect track {
+      at = (8px, 8px); size = (129px, 1px); material = panel.stone; tone = 3; outline = off;
+    }
+    rect fill {
+      at = (-120px, 8px); size = (129px, 1px); material = panel.gold; tone = 3; outline = off;
+      clip_to = track;
+    }
+    part handle { use = handle; origin = (0px, 0px); at = (0px, 0px); }
+  }
+
+  export resource vertical : part {
+    anchor start { at = (8px, 136px); }
+    anchor end { at = (8px, 8px); }
+    rect track {
+      at = (8px, 8px); size = (1px, 129px); material = panel.stone; tone = 3; outline = off;
+    }
+    rect fill {
+      at = (8px, 136px); size = (1px, 129px); material = panel.gold; tone = 3; outline = off;
+      clip_to = track;
+    }
+    part handle { use = handle; origin = (0px, 0px); at = (0px, 128px); }
+  }
+
+  export design compact {
+    canvas = (81px, 17px);
+    hit = (0px, 0px, 81px, 17px);
+    content = (8px, 8px, 65px, 1px);
+    anchor = (8px, 8px);
+    travel = (64px, 0px);
+  }
+
+  export resource compact : part {
+    anchor start { at = (8px, 8px); }
+    anchor end { at = (72px, 8px); }
+    rect track {
+      at = (8px, 8px); size = (65px, 1px); material = panel.stone; tone = 3; outline = off;
+    }
+    rect fill {
+      at = (-56px, 8px); size = (65px, 1px); material = panel.gold; tone = 3; outline = off;
+      clip_to = track;
+    }
+    part handle { use = handle; origin = (0px, 0px); at = (0px, 0px); }
+  }
+}

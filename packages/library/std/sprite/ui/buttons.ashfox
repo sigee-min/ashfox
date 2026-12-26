@@ -1,0 +1,297 @@
+ashfox 1
+module buttons {
+  import "std/sprite/ui/panel" as panel;
+  import "std/sprite/ui/type" as type;
+
+  export resource pointer : mask {
+    size = (5px, 5px);
+    patch pixels {
+      at = (0px, 0px);
+      rows = [
+        "..0..",
+        ".000.",
+        "00000",
+        ".000.",
+        "..0.."
+      ];
+    }
+  }
+
+  export design key_hints {
+    canvas = (240px, 16px);
+    content = (20px, 4px, 60px, 8px);
+    anchor = (8px, 8px);
+    step = (80px, 0px);
+  }
+
+  export resource key_hints : part {
+    part key { use = type.keycap; repeat { count = 3; step = (80px, 0px); } }
+  }
+
+  // Keep the label on its anchor. Hover, focus and selection layer over idle.
+  // Swap idle for pressed or disabled. Disabled shows only a hairline and dim text.
+
+  // The two-pixel focus gutter lies outside the hit rectangle.
+  export design text_button {
+    canvas = (108px, 28px);
+    hit = (2px, 2px, 104px, 24px);
+    content = (18px, 8px, 72px, 12px);
+    anchor = (54px, 17px);
+    slice = (14px, 14px, 10px, 10px);
+    minimum = (37px, 21px);
+  }
+
+  export resource text_button : part {
+    origin = (-2px, -2px);
+    anchor content { at = (52px, 15px); }
+    part idle {
+      rect rule {
+        at = (4px, 20px); size = (96px, 1px); material = panel.line; tone = 1; outline = off;
+      }
+    }
+    part pressed {
+      rect face {
+        at = (4px, 4px); size = (96px, 17px); material = panel.ink; tone = 0; outline = off;
+      }
+      rect rule {
+        at = (4px, 21px); size = (96px, 1px); material = panel.gold; tone = 2; outline = off;
+      }
+    }
+    part hover {
+      rect face {
+        at = (4px, 3px); size = (96px, 17px); material = panel.ink; tone = 2; outline = off;
+      }
+      rect light {
+        at = (4px, 3px); size = (33px, 17px); material = panel.ink; tone = 3; outline = off;
+      }
+      rect edge {
+        at = (4px, 3px); size = (1px, 17px); material = panel.gold; tone = 3; outline = off;
+      }
+      rect highlight {
+        at = (4px, 7px); size = (1px, 9px); material = panel.gold; tone = 5; outline = off;
+      }
+      part pointer {
+        mask = pointer; at = (9px, 10px); material = panel.gold; tone = 4; outline = off;
+        intent = glyph;
+      }
+    }
+    part selected {
+      rect rim {
+        at = (3px, 7px); size = (1px, 10px); material = panel.gold; tone = 4; outline = off;
+      }
+      rect light {
+        at = (4px, 8px); size = (1px, 8px); material = panel.gold; tone = 2; outline = off;
+      }
+    }
+    part disabled {
+      rect rule {
+        at = (6px, 20px); size = (92px, 1px); material = panel.line; tone = 0; outline = off;
+      }
+    }
+    part focus {
+      rect top {
+        at = (3px, 0px); size = (98px, 1px); material = panel.line; tone = 4; outline = off;
+        intent = highlight;
+      }
+      rect bottom {
+        at = (3px, 23px); size = (98px, 1px); material = panel.line; tone = 4; outline = off;
+        intent = highlight;
+      }
+      rect left {
+        at = (0px, 3px); size = (1px, 18px); material = panel.gold; tone = 3; outline = off;
+        intent = highlight;
+      }
+      rect right {
+        at = (103px, 3px); size = (1px, 18px); material = panel.gold; tone = 3; outline = off;
+        intent = highlight;
+      }
+    }
+    override { target = "hover"; hide = true; }
+    override { target = "pressed"; hide = true; }
+    override { target = "focus"; hide = true; }
+    override { target = "disabled"; hide = true; }
+    override { target = "selected"; hide = true; }
+  }
+
+  export design plate_button {
+    canvas = (88px, 28px);
+    hit = (2px, 2px, 84px, 24px);
+    content = (18px, 8px, 52px, 12px);
+    anchor = (44px, 17px);
+    slice = (14px, 14px, 10px, 10px);
+    minimum = (37px, 21px);
+  }
+
+  export resource plate_button_shape : mask {
+    size = (78px, 18px);
+    rect band_0 { at = (3px, 0px); size = (72px, 18px); }
+    rect band_1 { at = (2px, 1px); size = (74px, 16px); }
+    rect band_2 { at = (1px, 2px); size = (76px, 14px); }
+    rect band_3 { at = (0px, 3px); size = (78px, 12px); }
+  }
+
+  export resource plate_button : part {
+    origin = (-2px, -2px);
+    anchor content { at = (42px, 15px); }
+    part idle {
+      part face {
+        mask = plate_button_shape; at = (3px, 3px); material = panel.stone; tone = 1; outline = off;
+        finish = panel.hairline;
+      }
+      rect bevel {
+        at = (6px, 3px); size = (72px, 1px); material = panel.stone; tone = 3; outline = off;
+      }
+      rect shadow {
+        at = (6px, 20px); size = (72px, 1px); material = panel.stone; tone = 0; outline = off;
+      }
+    }
+    part pressed {
+      part face {
+        mask = plate_button_shape; at = (3px, 4px); material = panel.stone; tone = 0; outline = off;
+        finish = panel.inset;
+      }
+      rect bevel {
+        at = (6px, 21px); size = (72px, 1px); material = panel.gold; tone = 2; outline = off;
+      }
+    }
+    part hover {
+      rect bleed {
+        at = (6px, 17px); size = (72px, 3px); material = panel.gold; tone = 1; outline = off;
+      }
+      rect edge {
+        at = (6px, 19px); size = (72px, 1px); material = panel.gold; tone = 2; outline = off;
+      }
+      rect highlight {
+        at = (21px, 19px); size = (42px, 1px); material = panel.gold; tone = 4; outline = off;
+      }
+      part pointer {
+        mask = pointer; at = (4px, 10px); material = panel.gold; tone = 4; outline = off;
+        intent = glyph;
+      }
+    }
+    part selected {
+      rect rim {
+        at = (3px, 7px); size = (1px, 10px); material = panel.gold; tone = 4; outline = off;
+      }
+      rect light {
+        at = (4px, 8px); size = (1px, 8px); material = panel.gold; tone = 2; outline = off;
+      }
+    }
+    part disabled {
+      rect rule {
+        at = (6px, 20px); size = (72px, 1px); material = panel.line; tone = 0; outline = off;
+      }
+    }
+    part focus {
+      rect top {
+        at = (3px, 0px); size = (78px, 1px); material = panel.line; tone = 4; outline = off;
+        intent = highlight;
+      }
+      rect bottom {
+        at = (3px, 23px); size = (78px, 1px); material = panel.line; tone = 4; outline = off;
+        intent = highlight;
+      }
+      rect left {
+        at = (0px, 3px); size = (1px, 18px); material = panel.gold; tone = 3; outline = off;
+        intent = highlight;
+      }
+      rect right {
+        at = (83px, 3px); size = (1px, 18px); material = panel.gold; tone = 3; outline = off;
+        intent = highlight;
+      }
+    }
+    override { target = "hover"; hide = true; }
+    override { target = "pressed"; hide = true; }
+    override { target = "focus"; hide = true; }
+    override { target = "disabled"; hide = true; }
+    override { target = "selected"; hide = true; }
+  }
+
+  export design icon_button {
+    canvas = (28px, 28px);
+    hit = (2px, 2px, 24px, 24px);
+    content = (8px, 8px, 12px, 12px);
+    anchor = (14px, 14px);
+  }
+
+  export resource icon_button_shape : mask {
+    size = (18px, 18px);
+    rect band_0 { at = (3px, 0px); size = (12px, 18px); }
+    rect band_1 { at = (2px, 1px); size = (14px, 16px); }
+    rect band_2 { at = (1px, 2px); size = (16px, 14px); }
+    rect band_3 { at = (0px, 3px); size = (18px, 12px); }
+  }
+
+  export resource icon_button : part {
+    origin = (-2px, -2px);
+    anchor content { at = (12px, 12px); }
+    part idle {
+      part face {
+        mask = icon_button_shape; at = (3px, 3px); material = panel.stone; tone = 1; outline = off;
+        finish = panel.hairline;
+      }
+      rect bevel {
+        at = (6px, 3px); size = (12px, 1px); material = panel.stone; tone = 3; outline = off;
+      }
+      rect shadow {
+        at = (6px, 20px); size = (12px, 1px); material = panel.stone; tone = 0; outline = off;
+      }
+    }
+    part pressed {
+      part face {
+        mask = icon_button_shape; at = (3px, 4px); material = panel.stone; tone = 0; outline = off;
+        finish = panel.inset;
+      }
+      rect bevel {
+        at = (6px, 21px); size = (12px, 1px); material = panel.gold; tone = 2; outline = off;
+      }
+    }
+    part hover {
+      rect bleed {
+        at = (6px, 17px); size = (12px, 3px); material = panel.gold; tone = 1; outline = off;
+      }
+      rect edge {
+        at = (6px, 19px); size = (12px, 1px); material = panel.gold; tone = 2; outline = off;
+      }
+      rect highlight {
+        at = (6px, 19px); size = (12px, 1px); material = panel.gold; tone = 4; outline = off;
+      }
+    }
+    part selected {
+      rect rim {
+        at = (3px, 7px); size = (1px, 10px); material = panel.gold; tone = 4; outline = off;
+      }
+      rect light {
+        at = (4px, 8px); size = (1px, 8px); material = panel.gold; tone = 2; outline = off;
+      }
+    }
+    part disabled {
+      rect rule {
+        at = (6px, 20px); size = (12px, 1px); material = panel.line; tone = 0; outline = off;
+      }
+    }
+    part focus {
+      rect top {
+        at = (3px, 0px); size = (18px, 1px); material = panel.line; tone = 4; outline = off;
+        intent = highlight;
+      }
+      rect bottom {
+        at = (3px, 23px); size = (18px, 1px); material = panel.line; tone = 4; outline = off;
+        intent = highlight;
+      }
+      rect left {
+        at = (0px, 3px); size = (1px, 18px); material = panel.gold; tone = 3; outline = off;
+        intent = highlight;
+      }
+      rect right {
+        at = (23px, 3px); size = (1px, 18px); material = panel.gold; tone = 3; outline = off;
+        intent = highlight;
+      }
+    }
+    override { target = "hover"; hide = true; }
+    override { target = "pressed"; hide = true; }
+    override { target = "focus"; hide = true; }
+    override { target = "disabled"; hide = true; }
+    override { target = "selected"; hide = true; }
+  }
+}
