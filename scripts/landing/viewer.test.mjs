@@ -317,9 +317,9 @@ try {
       seed = 7; block = 1m;
       eye_above = 16m; travel = (64m, 64m); projection_scale = 107;
       terrain ground { preset = land.open_plain; size = (64m, 64m); }
-      zone core { on = ground; scale = small; density = 0.6; }
-      path spine { in = core; rank = local; surface = paths.country_lane; }
-      plaza green { in = core; size = (9b, 9b); surface = paths.stone_quay; links = [spine]; }
+      zone core { on = ground; scale = small; density = paths.village; loops = 0; civic = green; }
+      path spine { in = core; rank = local; street = paths.lane; surface = paths.country_lane; }
+      plaza green { in = core; size = (9b, 9b); style = paths.clearing; links = [spine]; }
     }`,
   );
   const cli = path.join(repoRoot, 'apps/cli/dist/ashfox.cjs');
