@@ -115,6 +115,8 @@ const streetClass = (input: RegionalInput, path: WorldBlockIntent<'path'>): Stre
     width: street.width,
     bend: street.bend,
     grade: street.grade,
+    flight: street.steps.flight,
+    landing: street.steps.landing,
     setback: street.setback,
     shoreLimit: street.shore_limit,
     shoreWish: street.shore_wish,

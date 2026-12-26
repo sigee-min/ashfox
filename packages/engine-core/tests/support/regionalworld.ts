@@ -20,7 +20,7 @@ const STREETS = `
   export curve inner { distance = [0b]; cover = [0.6]; between = step; }
   export street lane { width = 3b; bend = 5b; grade = 0.5; headroom = 3b; setback = (0b, 2b);
     shore_limit = 1b; shore_wish = 4b; turn_cost = 4b; span = 24b; shoulder { width = 1b; surface = gravel; } junction = gravel; crossing = gravel; stair = gravel;
-    steps { landing = (3b, 7b); bank = gravel; } end { square = yard; size = (7b, 7b); } }
+    steps { flight = 8b; landing = (3b, 7b); bank = gravel; } end { square = yard; size = (7b, 7b); } }
   export square yard { field = gravel; }`;
 const STRUCTURES = join(__dirname, '../../../../docs/showcase/assets');
 const BASIS = join(__dirname, '../../../../node_modules/three/examples/jsm/libs/basis');

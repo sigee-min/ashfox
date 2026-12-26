@@ -71,7 +71,7 @@ module paths {
     verge { width = 2b; surface = land.meadow; }
     edges = [edge.city_lights, edge.avenue, edge.beds, edge.corners];
     lot_edge = edge.trim;
-    steps { landing = (6b, 10b); bank = paving.retaining; }
+    steps { flight = 8b; landing = (6b, 10b); bank = paving.retaining; }
     end { square = flower_square; size = (15b, 15b); }
     junction_square { square = flower_square; size = (19b, 19b); rank = central; arms = 3; }
   }
@@ -87,7 +87,7 @@ module paths {
     verge { width = 3b; surface = land.meadow; }
     edges = [edge.quay_lights, edge.avenue, edge.corners, edge.shrubs, edge.waterfront];
     lot_edge = edge.trim;
-    steps { landing = (8b, 14b); bank = paving.retaining; }
+    steps { flight = 8b; landing = (8b, 14b); bank = paving.retaining; }
     end { square = quay_square; size = (17b, 17b); }
     junction_square { square = quay_square; size = (21b, 21b); rank = central; arms = 3; }
   }
@@ -100,7 +100,7 @@ module paths {
     verge { width = 1b; surface = land.meadow; }
     edges = [edge.lane_lights, edge.stair_lights, edge.corner_lights, edge.wall_lanterns, edge.rails, edge.beds, edge.undergrowth];
     lot_edge = edge.trim;
-    steps { landing = (2b, 4b); bank = paving.retaining; }
+    steps { flight = 8b; landing = (2b, 4b); bank = paving.retaining; }
     end { square = yard; size = (9b, 9b); }
     junction_square { square = yard; size = (11b, 11b); rank = central; arms = 3; }
   }
@@ -114,7 +114,7 @@ module paths {
     verge { width = 1b; surface = land.meadow; }
     edges = [edge.hill_lights, edge.avenue, edge.stair_lights, edge.corner_lights, edge.wall_lanterns, edge.rails, edge.vines, edge.beds];
     lot_edge = edge.trim;
-    steps { landing = (2b, 4b); bank = paving.retaining; }
+    steps { flight = 8b; landing = (2b, 4b); bank = paving.retaining; }
     end { square = flower_square; size = (11b, 11b); }
   }
 
@@ -126,7 +126,7 @@ module paths {
     verge { width = 2b; surface = land.meadow; }
     edges = [edge.lane_lights, edge.crowns, edge.undergrowth, edge.shrubs];
     lot_edge = edge.trim;
-    steps { landing = (2b, 5b); bank = paving.moss_walk; }
+    steps { flight = 8b; landing = (2b, 5b); bank = paving.moss_walk; }
     end { square = clearing; size = (7b, 7b); }
   }
 }

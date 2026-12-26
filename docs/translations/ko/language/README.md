@@ -946,7 +946,8 @@ steps { } in an export street.
 
 | 필드 | 타입과 제약 조건 | 선택 여부 | 기본값 | 설명 |
 | --- | --- | --- | --- | --- |
-| `landing` | `{"kind":"vec2","unit":"block","min":1,"max":64}` | false | — | Length of a landing between steps. |
+| `flight` | `{"kind":"number","integer":true,"unit":"block","min":2,"max":64}` | false | — | Longest climb along the way before a landing. |
+| `landing` | `{"kind":"vec2","unit":"block","min":1,"max":64}` | false | — | Shortest and longest level landing between two flights. |
 | `bank` | `{"kind":"ref","target":"export"}` | false | — | Surface of the bank or low wall beside a step. |
 
 ### `structure_audit`

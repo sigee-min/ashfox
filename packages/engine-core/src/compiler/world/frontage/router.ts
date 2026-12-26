@@ -637,6 +637,50 @@ const clampCornerBand = (
   }
   return true;
 };
+/** The first step by which a climb has run longer than a flight, or -1. */
+const overlong = (ticks: readonly number[], flight: number, landing: number): number => {
+  let first = -1;
+  let level = 0;
+  for (let i = 1; i < ticks.length; i += 1) {
+    if (ticks[i] === ticks[i - 1]) {
+      level += 1;
+      if (level >= landing) first = -1;
+      continue;
+    }
+    level = 0;
+    if (first < 0) first = i;
+    if (i - first >= flight) return i;
+  }
+  return -1;
+};
+/**
+ * Heights in flights: where a climb would run longer than the class's flight, a level landing
+ * comes first. Of the landing lengths the class allows, the one that keeps the street nearest its
+ * ground, the longer one on a tie.
+ */
+const inFlights = (
+  los: readonly number[],
+  his: readonly number[],
+  tgt: readonly number[],
+  { flight, landing: [short, long] }: StreetClass,
+): number[] | null => {
+  let best: number[] | null = null;
+  let least = Infinity;
+  for (let length = long; length >= short; length -= 1) {
+    const rise: number[] = [];
+    let ticks = relaxBoundedTicks(los, his, tgt, rise);
+    let at = ticks ? overlong(ticks, flight, short) : -1;
+    if (ticks && at < 0) return ticks;
+    while (ticks && at >= 0) {
+      for (let i = at; i < at + length; i += 1) rise[i] = 0;
+      ticks = relaxBoundedTicks(los, his, tgt, rise);
+      at = ticks ? overlong(ticks, flight, short) : -1;
+    }
+    const off = ticks?.reduce((sum, tick, i) => sum + Math.abs(tick - tgt[i]!), 0) ?? Infinity;
+    if (off < least) [best, least] = [ticks, off];
+  }
+  return best;
+};
 /** The heights of a found route; where no ticks fit, the cells it turns on. */
 const rebuild = (
   s: Seg,
@@ -673,7 +717,7 @@ const rebuild = (
   // An eighth turns the inner edge by less than the half width, so that much level is enough.
   const rad = Math.max(Math.abs(cache.loOff), cache.hiOff);
   const laid = clampCornerBand(headings, los, his, tgt, rad);
-  const ticks = laid ? relaxBoundedTicks(los, his, tgt) : null;
+  const ticks = laid ? inFlights(los, his, tgt, s.street) : null;
   if (ticks) return { cells: pts.map((p, i) => ({ x: p.x, z: p.z, y: ticks[i]! })) };
   const turned = pts.filter((_, i) => i > 0 && headings[i] !== headings[i + 1]);
   return { turns: turned.slice(0, -1).map((p) => gridIndex(ws.grid, p.x, p.z)) };

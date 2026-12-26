@@ -62,6 +62,10 @@ export interface StreetClass {
   readonly bend: number;
   /** Steepest climb, rise over run. */
   readonly grade: number;
+  /** The most cells a climb runs before a landing. */
+  readonly flight: number;
+  /** The shortest and longest level landing between two flights, in cells. */
+  readonly landing: readonly [number, number];
   /** Least and most cells from the edge of the street to a facade. */
   readonly setback: readonly [number, number];
   readonly shoreLimit: number;

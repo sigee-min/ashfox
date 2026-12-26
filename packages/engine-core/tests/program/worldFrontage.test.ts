@@ -9,6 +9,8 @@ const cls = (width: number, more: Partial<F.StreetClass> = {}): F.StreetClass =>
     width,
     bend: 2,
     grade: 0.5,
+    flight: 8,
+    landing: [2, 4] as const,
     setback: [1, 1] as const,
     turnCost: 2,
     span: 32,
@@ -305,6 +307,18 @@ const box = ({ minX, maxX, minZ, maxZ }: F.Bounds2) => `${minX},${maxX},${minZ},
 const floating = (r: Ok) => r.lots.every((l) => wet(l) && box(l.bounds) === box(l.footprintBounds));
 const above = (r: Ok) =>
   bridged(r) && r.publicCells.every((c) => c.y >= (c.surface === 'bridge' ? 11 : 10));
+/** The longest climb of a street centre line that no two level steps break, in steps. */
+const climbs = (r: Ok) => {
+  const at = new Map(r.publicCells.map((c) => [`${c.x},${c.z}`, c.y]));
+  const runs = r.edges.flatMap(({ centerline }) => {
+    const ys = centerline.map((c) => at.get(`${c.x},${c.z}`)!);
+    const steps = ys.slice(1).map((y, i) => (y === ys[i] ? '.' : '/'));
+    return steps.join('').split('..');
+  });
+  return Math.max(...runs.map((run) => run.replace(/^\.+|\.+$/g, '').length));
+};
+const rise = g((x) => [1, Math.max(0, Math.min(10, x + 5))]);
+const stepped = { ...ends, paths: [{ ...main, street: cls(2, { flight: 4, landing: [2, 3] }) }] };
 const land = (i: In) =>
   F.solveFrontage({
     ...i,
@@ -475,6 +489,7 @@ const cases: Case[] = [
     }),
     /^no_room_for_branch b/,
   ],
+  ['a long climb takes a landing', rise, of('medium', stepped), (r) => climbs(r) === 4],
   ['bridge', river, of('medium', ends), bridged],
   ['a bridge as long as its span', river, spanning(4), bridged],
   ['no bridge longer than its span', river, spanning(3), /^reachability pW$/],

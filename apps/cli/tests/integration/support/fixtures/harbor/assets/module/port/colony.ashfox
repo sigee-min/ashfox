@@ -135,7 +135,7 @@ module colony {
     waterfront { surface = track; wall = track; coping = deck; reach = 8b; }
     edges = [signals, dock_lights, canisters, guard];
     lot_edge = salt_gardens;
-    steps { landing = (4b, 8b); bank = cliffs; }
+    steps { flight = 8b; landing = (4b, 8b); bank = cliffs; }
     end { square = pad; size = (7b, 7b); }
   }
   export street service {
@@ -145,7 +145,7 @@ module colony {
     verge { width = 1b; surface = flats; }
     edges = path_lights;
     lot_edge = salt_gardens;
-    steps { landing = (2b, 4b); bank = cliffs; }
+    steps { flight = 8b; landing = (2b, 4b); bank = cliffs; }
     end { square = pad; size = (5b, 5b); }
   }
   export street haul {
@@ -155,7 +155,7 @@ module colony {
     verge { width = 2b; surface = deck; }
     edges = [lights, troughs];
     lot_edge = salt_gardens;
-    steps { landing = (3b, 6b); bank = cliffs; }
+    steps { flight = 8b; landing = (3b, 6b); bank = cliffs; }
     end { square = pad; size = (5b, 5b); }
   }
 

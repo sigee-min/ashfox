@@ -31,7 +31,7 @@ module harbor {
     verge { width = 2b; surface = terrain.meadow; }
     edges = [edges.lane_lights, edges.undergrowth, edges.shrubs];
     lot_edge = edges.trim;
-    steps { landing = (2b, 5b); bank = paving.moss_walk; }
+    steps { flight = 13b; landing = (2b, 5b); bank = paving.moss_walk; }
     end { square = paths.clearing; size = (7b, 7b); }
   }
 
@@ -95,7 +95,7 @@ module harbor {
     waterfront { surface = paths.stone_quay; wall = quay_face; coping = paving.kerb; reach = 20b; }
     edges = [mooring, edges.quay_lights, pier_lights, quay_rail, edges.vines, stoops];
     lot_edge = front_gardens;
-    steps { landing = (4b, 7b); bank = paving.foundation; }
+    steps { flight = 8b; landing = (4b, 7b); bank = paving.foundation; }
     end { square = landing; size = (7b, 7b); }
   }
 

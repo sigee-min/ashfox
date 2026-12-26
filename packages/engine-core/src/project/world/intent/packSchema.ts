@@ -347,7 +347,8 @@ export const WORLD_PACK_TABLE = deepFreeze({
     },
   },
   steps: {
-    landing: span(1, 64, 'Length of a landing between steps.'),
+    flight: count(2, 64, 'Longest climb along the way before a landing.'),
+    landing: span(1, 64, 'Shortest and longest level landing between two flights.'),
     bank: paved('Surface of the bank or low wall beside a step.'),
   },
   end: { square: linked('square', 'Square in which the street ends.'), size: squareSize },

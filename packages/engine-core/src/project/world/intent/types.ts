@@ -240,6 +240,7 @@ export interface WorldStreet {
     readonly steps?: number;
   };
   readonly steps: {
+    readonly flight: number;
     readonly landing: WorldRange;
     readonly bank: WorldContentRef;
   };

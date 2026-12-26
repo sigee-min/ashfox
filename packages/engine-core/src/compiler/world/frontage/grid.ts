@@ -275,31 +275,37 @@ export const lowerMedianBuf = (buf: Int32Array | number[], len: number): number 
   }
   return len > 0 ? buf[(len - 1) >> 1]! : 0;
 };
-/** Solves ticks[i] in [lo[i], hi[i]] with |dy| <= 1, staying closest to target[i]. */
+/**
+ * Solves ticks[i] in [lo[i], hi[i]] with |dy| <= rise[i] from the cell before, one tick where
+ * unstated, staying closest to target[i].
+ */
 export const relaxBoundedTicks = (
   loIn: readonly number[],
   hiIn: readonly number[],
   target: readonly number[],
+  rise: readonly number[] = [],
 ): number[] | null => {
+  const most = (i: number) => rise[i] ?? 1;
   const n = loIn.length;
   if (n === 0) return [];
   const lo = loIn.slice();
   const hi = hiIn.slice();
   if (lo[0]! > hi[0]!) return null;
   for (let i = 1; i < n; i += 1) {
-    lo[i] = Math.max(lo[i]!, lo[i - 1]! - 1);
-    hi[i] = Math.min(hi[i]!, hi[i - 1]! + 1);
+    lo[i] = Math.max(lo[i]!, lo[i - 1]! - most(i));
+    hi[i] = Math.min(hi[i]!, hi[i - 1]! + most(i));
     if (lo[i]! > hi[i]!) return null;
   }
   for (let i = n - 2; i >= 0; i -= 1) {
-    lo[i] = Math.max(lo[i]!, lo[i + 1]! - 1);
-    hi[i] = Math.min(hi[i]!, hi[i + 1]! + 1);
+    lo[i] = Math.max(lo[i]!, lo[i + 1]! - most(i + 1));
+    hi[i] = Math.min(hi[i]!, hi[i + 1]! + most(i + 1));
     if (lo[i]! > hi[i]!) return null;
   }
   const out = new Array<number>(n);
   out[0] = Math.min(hi[0]!, Math.max(lo[0]!, target[0]!));
   for (let i = 1; i < n; i += 1) {
-    out[i] = Math.min(hi[i]!, out[i - 1]! + 1, Math.max(lo[i]!, out[i - 1]! - 1, target[i]!));
+    const step = most(i);
+    out[i] = Math.min(hi[i]!, out[i - 1]! + step, Math.max(lo[i]!, out[i - 1]! - step, target[i]!));
   }
   return out;
 };
