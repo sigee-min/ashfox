@@ -121,10 +121,10 @@ export const HEADINGS: readonly Cardinal[] = Object.freeze(
     ] as const
   ).map(([dx, dz]) => Object.freeze({ dx, dz })),
 );
-export const headingOf = (a: Cell2, b: Cell2): number => {
-  const [dx, dz] = [Math.sign(b.x - a.x), Math.sign(b.z - a.z)];
-  return HEADINGS.findIndex((h) => h.dx === dx && h.dz === dz);
-};
+/** The heading of each step by its signs, row by row; none for no step. */
+const HEADING_AT = [5, 6, 7, 4, -1, 0, 3, 2, 1];
+export const headingOf = (a: Cell2, b: Cell2): number =>
+  HEADING_AT[3 * Math.sign(b.z - a.z) + Math.sign(b.x - a.x) + 4]!;
 /**
  * How a run lies, whichever way it is walked: 0 along x, 1 along x = z, 2 along z, 3 along
  * x = -z. `across` steps one cell to the side of a run, towards the side that takes the extra

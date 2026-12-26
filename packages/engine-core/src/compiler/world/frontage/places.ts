@@ -263,15 +263,30 @@ const freeOn = (grid: UsableGrid): Free => {
   };
 };
 
-/** Whether the street along `line` itself turns back into `at`. */
-const runsInto = (line: readonly Cell2[], street: StreetClass, at: Bounds2): boolean => {
-  const margin = Math.floor(street.width / 2) + sideOf(street);
-  return line.some(
-    ({ x, z }) =>
-      x >= at.minX - margin &&
-      x <= at.maxX + margin &&
-      z >= at.minZ - margin &&
-      z <= at.maxZ + margin,
+/** A street's cells in runs of sixteen, each with the box around it. */
+const runsIn = (line: readonly Cell2[]) =>
+  Array.from({ length: Math.ceil(line.length / 16) }, (_, n) => {
+    const cells = line.slice(16 * n, 16 * (n + 1));
+    const xs = cells.map((c) => c.x);
+    const zs = cells.map((c) => c.z);
+    const [minX, maxX] = [Math.min(...xs), Math.max(...xs)];
+    return { cells, box: { minX, maxX, minZ: Math.min(...zs), maxZ: Math.max(...zs) } };
+  });
+
+/** Whether the street of these runs itself turns back into `at`. */
+const runsInto = (
+  runs: ReturnType<typeof runsIn>,
+  street: StreetClass,
+  { minX, maxX, minZ, maxZ }: Bounds2,
+): boolean => {
+  const by = Math.floor(street.width / 2) + sideOf(street);
+  const near = { minX: minX - by, maxX: maxX + by, minZ: minZ - by, maxZ: maxZ + by };
+  return runs.some(
+    ({ cells, box }) =>
+      overlaps(box, near) &&
+      cells.some(
+        ({ x, z }) => x >= near.minX && x <= near.maxX && z >= near.minZ && z <= near.maxZ,
+      ),
   );
 };
 
@@ -283,6 +298,7 @@ const openAlong = (
   const wanted = claims.wanted.slice();
   const out: Opening[] = [];
   const order = houses.map((_, n) => n);
+  const runs = runsIn(line);
   const { missing } = claims;
   if (missing !== undefined) order.sort((a, b) => Number(b === missing) - Number(a === missing));
   const take = (from: Cell2, dir: Cardinal): void => {
@@ -291,7 +307,7 @@ const openAlong = (
       if (wanted[n]! < 1 || (house.front !== undefined && house.front !== pathId)) continue;
       const at = standingAt(from, dir, startOf(street, dir, house), house);
       if (out.some((o) => overlaps(o.at, at)) || !free(claims, house, at, dir)) continue;
-      if (runsInto(line, street, at)) continue;
+      if (runsInto(runs, street, at)) continue;
       out.push({ house: n, at: spaced(at, house.gap, dir) });
       wanted[n]! -= 1;
       return;
