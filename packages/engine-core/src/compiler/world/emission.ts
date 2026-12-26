@@ -141,7 +141,6 @@ const mergeClusterMembers = (members: readonly Cluster[]): Cluster => {
   // The shadow originates inside one real emitter. Keep its id until final caster binding.
   let lead = members[0]!;
   let nearest = Infinity;
-  let radius = 0;
   for (const m of members) {
     const dx = m.position[0] - cx;
     const dy = m.position[1] - cy;
@@ -151,15 +150,19 @@ const mergeClusterMembers = (members: readonly Cluster[]): Cluster => {
       lead = m;
       nearest = distance;
     }
-    const cover = Math.sqrt(distance) + m.radius;
-    if (cover > radius) radius = cover;
+  }
+  const [x, y, z] = lead.position;
+  let radius = 0;
+  for (const m of members) {
+    const [mx, my, mz] = m.position;
+    radius = Math.max(radius, Math.hypot(mx - x, my - y, mz - z) + m.radius);
   }
   return {
     ...lead,
     members: members.flatMap((m) => m.members).sort((a, b) => compareText(a.id, b.id)),
     color: linearRgbToHex([lr * inv, lg * inv, lb * inv]),
     intensity: round2(totalIntensity),
-    radius: round2(radius),
+    radius: Math.ceil(radius * 100) / 100,
   };
 };
 

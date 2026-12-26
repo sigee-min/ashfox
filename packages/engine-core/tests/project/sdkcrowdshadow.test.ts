@@ -1,11 +1,5 @@
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
-import { generateRuntimeSdk } from '../../src';
-import { GAME_WIRE_LIMITS } from '../../../../packages/library/sdk/spec/gameManifest';
-import {
-  BYTES_PER_RGBA16F,
-  TEXELS_PER_BONE,
-} from '../../src/export/targets/gltf/animation/crowdLayout';
 import { readRecordModule } from '../../src/project/stdlib/records';
 import { LANGUAGE_SCHEMAS } from '../../src/project/program/syntax/schemas';
 import { surface } from '../../src/project/world/surfaceSchema';
@@ -233,6 +227,36 @@ const elBin = binWorldLights({
 });
 assert.equal(elBin.totalLights(), 3);
 assert.equal(elBin.eligibleShadowLights(), 1);
+for (const [x, z, radius] of [
+  [3, 1, 8],
+  [2, 2, 7.42],
+] as const) {
+  const room = [...'abcdefghi'].map((id, i) => ({
+    id,
+    sourceKind: 'building' as const,
+    fixture: 'interior',
+    room: 'hall',
+    enclosure: { min: [0, 0, 0] as const, max: [20, 5, 20] as const },
+    position: id === 'i' ? ([x, 2, z] as const) : ([1, 2, id === 'h' ? 1 : 10 + i] as const),
+    color: '#ffffff',
+    radius: 6,
+    intensity: 1,
+  }));
+  for (const order of [room, [...room].reverse()]) {
+    const lights = clusterWorldLights(order);
+    const merged = lights.find((light) => light.members.length > 1)!;
+    assert.equal(lights.length, 8);
+    const intensity = lights.reduce((sum, light) => sum + light.intensity, 0);
+    assert.equal(intensity, 9);
+    assert.equal(merged.intensity, 2);
+    assert.deepEqual(merged.members, [
+      { id: 'h', target: 7 },
+      { id: 'i', target: 8 },
+    ]);
+    assert.deepEqual(merged.position, [1, 2, 1]);
+    assert.equal(merged.radius, radius);
+  }
+}
 assert.equal(
   binWorldLights({
     defaultStage: 'night',
