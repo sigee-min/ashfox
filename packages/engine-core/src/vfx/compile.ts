@@ -14,7 +14,7 @@ import {
   type VfxRecipe,
   type VfxRuntimeStats,
 } from './contract';
-import { isFragment, planVfxFlipbook } from './flipbook';
+import { cardOutline, isFragment, planVfxFlipbook } from './flipbook';
 import { resolvePaletteHex } from './oklch';
 import { emissionStops } from './particleCurves';
 import { simulateVoxelBurst } from './particles';
@@ -284,9 +284,11 @@ const computeStats = (
     drawCalls += burst.drawCalls;
     textureBytes += burst.atlas.rgba.byteLength;
     particleCount += burst.particleCount;
-    const faces = isFragment(burst.particleShape) ? 6 : 1;
-    triangles += faces * 2 * burst.particleCount;
-    meshBytes += faces * (4 * 20 + 6 * 2);
+    const solid = isFragment(burst.particleShape);
+    const vertices = solid ? 24 : cardOutline(burst.particleShape).length;
+    const tris = solid ? 12 : vertices - 2;
+    triangles += tris * burst.particleCount;
+    meshBytes += vertices * 20 + tris * 6;
     let texels = 2 + burst.paletteColors.length + burst.emission.length + 2 * burst.particleCount;
     for (const tr of burst.tracks)
       texels +=

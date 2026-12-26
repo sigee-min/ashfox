@@ -22,7 +22,7 @@ import {
 } from '../../../../vfx/contract';
 import { scaleStopsToTrack } from '../../../../vfx/particleCurves';
 import { burstEffect, elementEffect } from '../../../../vfx/specEmit';
-import { isFragment } from '../../../../vfx/flipbook';
+import { cardOutline, isFragment } from '../../../../vfx/flipbook';
 import { addFacetedQuad, createMeshDraft } from '../../../../vfx/primMesh';
 import type {
   GltfAnimation,
@@ -338,15 +338,16 @@ const emitParticleBurst = (state: VfxGlbState, burst: VfxBakedBurst, clip: Compi
     ashfoxBlendMode: burst.blendMode,
     ashfoxEffect: burstEffect(burst, clip),
   });
+  const outline = cardOutline(burst.particleShape);
   const mesh = isFragment(burst.particleShape)
     ? fragmentMesh(state, name, material, burst.particleShape === 'chip')
     : addVfxMesh(
         state,
         name,
-        [-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0],
-        [0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1],
-        [0, 1, 1, 1, 1, 0, 0, 0],
-        [0, 1, 2, 0, 2, 3],
+        outline.flatMap(([x, y]) => [x, y, 0]),
+        outline.flatMap(() => [0, 0, 1]),
+        outline.flatMap(([x, y]) => [(1 + x) / 2, (1 - y) / 2]),
+        outline.slice(2).flatMap((_, i) => [0, i + 1, i + 2]),
         material,
       );
   state.rootNodes.push(

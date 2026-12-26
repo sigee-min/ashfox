@@ -161,6 +161,10 @@ for (const size of [64, 128]) {
   const side = 2 * (size + 2);
   assert.deepEqual([bin.getUint32(offset + 16), bin.getUint32(offset + 20)], [side, side]);
   assert.equal(vfx.stats.textureBytes, delivered[0]! + 4 * side ** 2);
+  const indices = doc.meshes![1]!.primitives[0]!.indices!;
+  const faces = doc.accessors![indices]!.count / 3;
+  const drawn = vfx.stats.triangles - vfx.elements[0]!.mesh.triangleCount;
+  assert.equal(drawn, faces * vfx.stats.particleCount);
 }
 const chips = probe(
   vfxSource.replace('shard;', 'chip; spin_speed = 530deg; texture timber_grain {}'),

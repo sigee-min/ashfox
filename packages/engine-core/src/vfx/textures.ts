@@ -80,7 +80,7 @@ function dustSheet(side: number, stride: number, seed: number) {
       const i = (y * side + x) * 4;
       rgba.fill(205 + Math.round(42 * b), i, i + 3);
       rgba[i + 3] = Math.round(
-        205 * density * Math.min(1, Math.max(0, (1 - Math.hypot(u, v)) * 5)),
+        255 * density * Math.min(1, Math.max(0, (1 - Math.hypot(u, v)) * 5)),
       );
     }
   return rgba;

@@ -2,7 +2,7 @@ ashfox 1
 module splinter {
   params {
     scale = 1;
-    count = 24;
+    count = 22;
     duration = 0.65s;
     seed = 151;
   }
@@ -24,7 +24,7 @@ module splinter {
   export element impact_flash : ring {
     time = 0s..(duration * 0.38);
     blend = additive;
-    radius = (2u * scale)..(8u * scale);
+    radius = (5u * scale)..(8u * scale);
     segments = 14;
     color = core;
     texture radial_flare { spikes = 5; seed = seed; }
@@ -58,7 +58,7 @@ module splinter {
     element impact_flash : ring {
       time = 0s..(duration * 0.38);
       blend = additive;
-      radius = (2u * scale)..(8u * scale);
+      radius = (5u * scale)..(8u * scale);
       segments = 14;
       color = core;
       texture radial_flare { spikes = 5; seed = seed; }
