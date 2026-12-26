@@ -112,6 +112,7 @@ export class AshfoxPostGraph {
   private lastValidEv = Number.NaN;
   private lastSurfaceWetness = 0;
   private lastPuddleCoverage = 0;
+  private readonly prewarmPasses = makePrewarmSlot();
   private readonly prewarmSun = makePrewarmSlot();
   private readonly prewarmWeather = makePrewarmSlot();
   private readonly prewarmPoint = makePrewarmSlot();
@@ -668,6 +669,7 @@ export class AshfoxPostGraph {
   }
 
   private invalidatePrewarm(bumpCtx: boolean): void {
+    resetPrewarmSlot(this.prewarmPasses);
     resetPrewarmSlot(this.prewarmSun);
     resetPrewarmSlot(this.prewarmWeather);
     resetPrewarmSlot(this.prewarmPoint);
@@ -742,11 +744,25 @@ export class AshfoxPostGraph {
     return group;
   }
 
-  /** Deduplicated async prewarm of sun visibility, weather, and point-shadow shader variants. */
+  private prewarmKey(scene: THREE.Scene, w: number, h: number) {
+    const fogVariant = scene.fog ? (scene.fog instanceof THREE.FogExp2 ? 2 : 1) : 0;
+    const shadowVariant = this.renderer.shadowMap.enabled ? this.renderer.shadowMap.type : -1;
+    const revDepth = this.renderer.capabilities?.reversedDepthBuffer ? 1 : 0;
+    const ctxGen = this.prewarmCtxGen;
+    return `${ctxGen}|${scene.uuid}|${this.tier}|${w}x${h}|${fogVariant}|${shadowVariant}|${revDepth}`;
+  }
+
+  /** One asynchronous preparation for fullscreen programs, live producers
+   * and the incoming object's material variants. */
   prewarm(
     scene: THREE.Scene,
     camera: THREE.PerspectiveCamera,
     options?: PostRenderOptions,
+    incoming?: {
+      holder: THREE.Object3D;
+      sky?: THREE.Mesh;
+      track: (materials: Iterable<THREE.Material>) => void;
+    },
   ): Promise<void> {
     if (this.disposed || this.syncPrewarmContext()) return Promise.resolve();
     const size = this.renderer.getDrawingBufferSize(this.pipe.texelTmp);
@@ -778,12 +794,25 @@ export class AshfoxPostGraph {
           }
         | undefined
     )?.__ashfoxPointShadowPrewarm;
-    const fogVariant = scene.fog ? (scene.fog instanceof THREE.FogExp2 ? 2 : 1) : 0;
-    const shadowVariant = this.renderer.shadowMap.enabled ? this.renderer.shadowMap.type : -1;
-    const revDepth = this.renderer.capabilities?.reversedDepthBuffer ? 1 : 0;
     const ctxGen = this.prewarmCtxGen;
-    const baseKey = `${ctxGen}|${scene.uuid}|${this.tier}|${w}x${h}|${fogVariant}|${shadowVariant}|${revDepth}`;
+    const baseKey = this.prewarmKey(scene, w, h);
     const tasks: Promise<void>[] = [];
+    if ('isWebGLRenderer' in this.renderer) {
+      tasks.push(
+        this.runPrewarmSlot(this.prewarmPasses, baseKey, ctxGen, () => {
+          this.ensureTargets(w, h);
+          return withRenderPassState(this.renderer, () =>
+            this.pipe.compilePasses(this.pipe.targets.scene!),
+          );
+        }),
+      );
+      if (incoming)
+        withRenderPassState(this.renderer, () => {
+          this.renderer.setRenderTarget(this.pipe.targets.scene!);
+          if (incoming.sky) incoming.track(this.renderer.compile(incoming.sky, camera, scene));
+          incoming.track(this.pipe.compileSurfaces(incoming.holder, scene, camera));
+        });
+    }
     if (sun?.prewarm) {
       const sunKey = `${baseKey}|${prewarmId(liveProducers)}|${prewarmId(sun)}|${prewarmId(sun.prewarm)}`;
       tasks.push(
@@ -879,9 +908,13 @@ export class AshfoxPostGraph {
     this.prewarmCanvas?.removeEventListener('webglcontextrestored', this.onPrewarmRestored);
     this.prewarmCanvas = undefined;
     this.prewarmWeatherGroup = undefined;
+    const pending = this.prewarmPasses.promise;
     this.invalidatePrewarm(true);
     this.continuationDepth.dispose();
-    this.pipe.dispose();
+    // Three polls the material's current program until compileAsync settles.
+    const release = () => this.pipe.dispose();
+    if (pending) void pending.then(release, release);
+    else release();
   }
 }
 

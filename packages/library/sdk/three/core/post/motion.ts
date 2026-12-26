@@ -628,6 +628,18 @@ export class PostMotionPass {
     return entry;
   }
 
+  get quadMaterials() {
+    return [this.resolveMat, this.copyMat];
+  }
+
+  prepareVariants(mesh: THREE.Mesh, materials: THREE.Material[]) {
+    const src = this.primaryMaterial(mesh);
+    if (!src) return;
+    const { idMat, motionMat } = this.getOrCreateProxy(mesh, src);
+    materials.push(idMat);
+    if (isDynamicMotionMesh(mesh)) materials.push(motionMat);
+  }
+
   private primaryMaterial(mesh: THREE.Mesh): THREE.Material | null {
     const m = mesh.material;
     const mat = Array.isArray(m) ? m[0] : m;

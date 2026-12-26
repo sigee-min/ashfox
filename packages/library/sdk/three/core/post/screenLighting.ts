@@ -243,6 +243,10 @@ export class PostScreenLightingPass {
     this.phaseIndex = 0;
   }
 
+  get quadMaterials() {
+    return [this.traceMat, this.blurMat, this.temporalMat, this.applyMat];
+  }
+
   private draw(mat: THREE.ShaderMaterial, target: THREE.WebGLRenderTarget): void {
     this.quadMesh.material = mat;
     this.renderer.setRenderTarget(target);

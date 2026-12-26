@@ -333,6 +333,51 @@ export class PostPipeline {
     );
   }
 
+  /** Submit both target variants before polling either. No pass runs, no
+   * history or motion state advances, and the real materials own the programs. */
+  compilePasses(target: THREE.WebGLRenderTarget) {
+    const { renderer, quadMesh, quadScene, quadCam, mats } = this;
+    const { composite, all } = mats;
+    const original = quadMesh.material;
+    try {
+      renderer.setRenderTarget(target);
+      quadMesh.material = [
+        ...all.filter((mat) => mat !== composite),
+        ...this.motion.quadMaterials,
+        ...this.screenLighting.quadMaterials,
+      ];
+      const intermediate = renderer.compileAsync(quadScene, quadCam);
+      renderer.setRenderTarget(null);
+      quadMesh.material = composite;
+      const output = renderer.compileAsync(quadScene, quadCam);
+      return Promise.all([intermediate, output]).then(() => undefined);
+    } finally {
+      quadMesh.material = original;
+    }
+  }
+
+  /** Reuse the frame's exact material keys, including joint, array, cutout and
+   * instancing variants. Never allocate a motion id or sample a pose here. */
+  compileSurfaces(holder: THREE.Object3D, scene: THREE.Scene, camera: THREE.Camera) {
+    const originals = new Map<THREE.Mesh, THREE.Material | THREE.Material[]>();
+    const batch = new THREE.Group();
+    batch.visible = false;
+    batch.children.push(holder);
+    try {
+      holder.traverse((mesh) => {
+        if (!(mesh instanceof THREE.Mesh)) return;
+        const variants: THREE.Material[] = [mesh.material].flat();
+        this.gbuffer.prepareVariants(mesh, variants);
+        this.motion.prepareVariants(mesh, variants);
+        originals.set(mesh, mesh.material);
+        mesh.material = variants;
+      });
+      return this.renderer.compile(batch, camera, scene);
+    } finally {
+      for (const [mesh, material] of originals) mesh.material = material;
+    }
+  }
+
   motionNeedsReset(): boolean {
     return this.motion.needsReset();
   }

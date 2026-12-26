@@ -27,7 +27,11 @@ type Surface = THREE.Material & {
 
 export class RegionalLinkError extends Error {}
 
-type RegionalProgram = { readonly program?: WebGLProgram };
+type RegionalProgram = {
+  readonly program?: WebGLProgram;
+  readonly usedTimes?: number;
+  getUniforms?(): unknown;
+};
 
 class RegionalPrograms {
   private readonly depths = new Map<string, THREE.MeshDepthMaterial>();
@@ -69,16 +73,23 @@ class RegionalPrograms {
     if (!pending.size) return;
     this.batch = new Set();
     const gl = this.renderer.getContext();
-    const parallel = this.renderer.extensions.has('KHR_parallel_shader_compile');
+    // Without completion queries leave status and reflection to Three.
+    if (!this.renderer.extensions.has('KHR_parallel_shader_compile')) return;
     const check = (): boolean => {
       if (this.signal.aborted || !current()) return true;
       if (gl.isContextLost()) throw new RegionalLinkError('Context lost during shader link');
       for (const entry of pending) {
         const { program } = entry;
-        if (program && parallel && !gl.getProgramParameter(program, COMPLETION_STATUS)) continue;
-        if (program && !gl.getProgramParameter(program, gl.LINK_STATUS)) {
+        if (!program || entry.usedTimes === 0) {
+          pending.delete(entry);
+          continue;
+        }
+        if (!gl.getProgramParameter(program, COMPLETION_STATUS)) continue;
+        if (!gl.getProgramParameter(program, gl.LINK_STATUS)) {
           throw new RegionalLinkError('Shader link failed: ' + gl.getProgramInfoLog(program));
         }
+        // Resolve lazy uniform and attribute locations once the driver reports completion.
+        entry.getUniforms?.();
         pending.delete(entry);
       }
       return pending.size === 0;

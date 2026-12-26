@@ -228,6 +228,7 @@ class RegionalWorld {
   private disposed = false;
   /** Programs are started once the look they are made for stands. */
   private precompiles = false;
+  private preparation?: Promise<void>;
   private sky: THREE.Mesh | undefined;
 
   private activeTime: string;
@@ -518,7 +519,12 @@ class RegionalWorld {
       this.ensureProducers();
       this.reader = createRegionalTileReader(source, this.world.water.length);
       this.textures.bind(root);
-      await this.enter();
+      const start =
+        options.camera instanceof THREE.PerspectiveCamera && 'isWebGLRenderer' in this.renderer
+          ? this.ensurePost().prewarm(scene, options.camera, { producers: this.producers })
+          : undefined;
+      this.preparation = start;
+      await Promise.all([this.enter(), start]);
       this.actors.update(0, this.activeTime);
       if (options.enableAtmosphere ?? Boolean(this.renderer)) {
         this.attachAtmosphere(this.renderer, options.camera);
@@ -529,6 +535,8 @@ class RegionalWorld {
       signal?.throwIfAborted();
       return handle;
     } catch (error) {
+      // Three polls live producer materials from a timer until compilation settles.
+      await this.preparation?.catch(() => undefined);
       this.dispose();
       throw error;
     }
@@ -596,6 +604,20 @@ class RegionalWorld {
     if (!this.precompiles || !this.attachedCamera) return;
     this.producers?.hookGi(holder);
     this.programs.start(holder, this.attachedCamera);
+    if (this.post && this.attachedCamera instanceof THREE.PerspectiveCamera) {
+      const task = this.post.prewarm(
+        this.options.scene,
+        this.attachedCamera,
+        { producers: this.producers },
+        {
+          holder,
+          sky: holder === this.root ? this.sky : undefined,
+          track: (materials) => this.programs.track(materials),
+        },
+      );
+      if (holder === this.root) this.preparation = task;
+      task.catch((error: unknown) => this.failures.push({ label: 'post preparation', error }));
+    }
     this.programs.track(
       this.lighting.compilePointShadows(this.options.renderer, holder, this.attachedCamera),
     );
@@ -630,7 +652,7 @@ class RegionalWorld {
   private async appear(): Promise<void> {
     this.root.visible = false;
     if (this.sky) this.sky.visible = false;
-    await this.programs.linked();
+    await Promise.all([this.programs.linked(), this.preparation]);
     this.life.signal.throwIfAborted();
     this.root.visible = true;
     if (this.sky) this.sky.visible = true;
@@ -1218,6 +1240,14 @@ class RegionalWorld {
     this.post!.setTier(this.effectWeight === 0 ? 'mobile' : this.quality);
   }
 
+  private ensurePost() {
+    if (!this.post) {
+      this.post = new AshfoxPostGraph(this.renderer, this.quality);
+      this.renderer.domElement.addEventListener('webglcontextlost', this.releaseBuffers);
+    }
+    return this.post;
+  }
+
   private render(camera: THREE.Camera, options?: AshfoxWorldRenderOptions): boolean {
     const { renderer, producers, root } = this;
     if (this.disposed || !renderer || !(camera instanceof THREE.PerspectiveCamera)) return false;
@@ -1227,13 +1257,10 @@ class RegionalWorld {
     const wet = this.wetness.getState();
     const env = this.atmosphere?.getWaterEnv();
     const meta = root.userData.worldMeta as Pick<RegionalScene, 'atmosphere'>;
-    if (!this.post) {
-      this.post = new AshfoxPostGraph(renderer, this.quality);
-      renderer.domElement.addEventListener('webglcontextlost', this.releaseBuffers);
-    }
+    const post = this.ensurePost();
     this.adaptPost(camera, Boolean(options?.cameraCut));
     const effectWeight = THREE.MathUtils.smoothstep(this.effectWeight, 0, 1);
-    this.post.render(this.options.scene, camera, {
+    post.render(this.options.scene, camera, {
       effectWeight,
       shaftIntensity: effectWeight,
       producers,
