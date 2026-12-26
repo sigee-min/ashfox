@@ -1,4 +1,10 @@
 'use strict';
+import {
+  spriteBindings,
+  resolveSpriteLayout,
+  resolveSpriteInput,
+  readSpriteAtlas,
+} from '../../../library/sdk/spec/spriteAtlas';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -40,17 +46,34 @@ const main = async () => {
         `assets/sprites/${n}.ashfox`,
         `ashfox 1 sprite ${n} {
         export resource ink : material { ramp = [#151828,${n === 'seed_pouch' ? '#405479' : '#594123'},#7f9bb8,#ddfaff]; }
-        profile = ${n === 'stitched_panel' ? 'ui_9slice; slice = (2px,2px,2px,2px)' : 'item'};
+        profile = ${n === 'stitched_panel' ? 'ui_9slice; slice = (2px,3px,4px,1px)' : 'item'};
         canvas = (16px,16px);
+        ${
+          n === 'stitched_panel'
+            ? `
+          layout { minimum = (9px,8px); content = (3px,4px,10px,11px); horizontal = repeat; }
+          part corner { anchor pin { at = (15px,15px); }
+          rect dot { at = (12px,12px); size = (2px,2px); material = ink; tone = 2; } }
+        `
+            : `
+          hit = (1px,2px,14px,12px);
+          frame seed_pouch {}
+          frame down { override { target = body; move = (0px,1px); } }
+          clip flash { ticks_per_second = 8; loop = once; steps = [(down,1)]; events = [(0,spark)]; }
+          clip over { ticks_per_second = 8; loop = loop; steps = [(seed_pouch,2)]; bind { state = hover; enter = flash; } }
+          clip mark { ticks_per_second = 8; loop = once; steps = [(down,1)]; bind { state = selected; } }
+          clip meter { ticks_per_second = 8; loop = once; steps = [(seed_pouch,1),(down,1)]; bind { state = value; } }
+        `
+        }
         rect body { at = (3px,4px); size = (8px,6px); material = ink; tone = 2; }
       }`,
       ]),
     ),
   );
 
-  const bundle = await compileNodeBundle(readSnapshot(configPath), 'test-toolchain', undefined, {
-    noCache: true,
-  });
+  const build = () =>
+    compileNodeBundle(readSnapshot(configPath), 'test-toolchain', undefined, { noCache: true });
+  const bundle = await build();
   const getArt = (p: string) => bundle.artifacts.find((a) => a.path === p)!.bytes;
   const gameManifest = readGameAssetManifest(
     JSON.parse(Buffer.from(getArt('assets/ui_game/game-assets/manifest.json')).toString('utf8')),
@@ -60,7 +83,81 @@ const main = async () => {
   const atlas = JSON.parse(
     Buffer.from(getArt('assets/ui_game/game-assets/sprites/atlas.json')).toString(),
   );
-  assert.deepEqual(atlas.clips, {});
+  const panel = atlas.sprites['ui.panel'];
+  for (const scale of [1, 2, 3, 4]) {
+    for (const [w, h] of [
+      [9, 8],
+      [33, 27],
+      [2049, 8],
+      [9, 2049],
+    ]) {
+      const result = resolveSpriteLayout(panel, w, h, scale);
+      assert.deepEqual(result.content, {
+        x: 3 * scale,
+        y: 4 * scale,
+        w: (w - 6) * scale,
+        h: (h - 5) * scale,
+      });
+      assert.deepEqual(result.sockets['corner:pin'], {
+        x: (w - 0.5) * scale,
+        y: (h - 0.5) * scale,
+      });
+      assert.equal(result.patches[1].tile.w, 11 * scale);
+      assert.equal(
+        result.patches.reduce((n, p) => n + p.target.w * p.target.h, 0),
+        w * h * scale * scale,
+      );
+    }
+  }
+  assert.throws(() => resolveSpriteLayout(panel, 8, 8));
+  assert.throws(() => resolveSpriteLayout(panel, 9, 7));
+  const hover = atlas.clips['item.pouch#over'];
+  assert.equal(hover.bind.enter, 'item.pouch#flash');
+  for (const enter of ['missing', 'item.pouch#over']) {
+    const invalid = structuredClone(atlas);
+    invalid.clips['item.pouch#over'].bind.enter = enter;
+    assert.throws(() => readSpriteAtlas(invalid));
+  }
+  const pouch = path.join(project, 'assets/sprites/seed_pouch.ashfox');
+  const sourceText = fs.readFileSync(pouch, 'utf8');
+  fs.writeFileSync(pouch, sourceText.replace('enter = flash', 'enter = missing'));
+  await assert.rejects(build(), { code: 'sprite.contract' });
+  const shifted = structuredClone(atlas);
+  shifted.sprites['item.pouch#down'].hitboxes[0].y++;
+  assert.throws(() => readSpriteAtlas(shifted));
+  const input = {
+    enabled: true,
+    hover: true,
+    focused: true,
+    selected: true,
+    checked: false,
+    value: 1,
+  };
+  const bindings = spriteBindings(atlas, 'item.pouch');
+  for (const value of [0, 0.5, 1]) {
+    const [base, meter, mark] = bindings(resolveSpriteInput({ ...input, value }, false));
+    assert.equal(base.enter, value === 0 ? hover.bind.enter : undefined);
+    assert.equal(base.start, value === 0);
+    assert.equal(meter.seek, 2 * value);
+    assert.equal(mark.clip, 'item.pouch#mark');
+  }
+  const touch = { ...input, hover: false, inside: true };
+  assert.equal(resolveSpriteInput(touch, false, 'press').captured, true);
+  assert.equal(resolveSpriteInput(touch, false, 'activate').action, 'activate');
+  assert.equal(resolveSpriteInput(touch, true, 'cancel').action, 'cancel');
+  const press = resolveSpriteInput(input, false, 'press');
+  assert.deepEqual(press.states, ['pressed', 'selected', 'focused']);
+  assert.equal(resolveSpriteInput(input, press.captured, 'release').action, 'activate');
+  assert.equal(resolveSpriteInput(input, false, 'release').action, undefined);
+  assert.equal(resolveSpriteInput({ ...input, hover: false }, true, 'release').action, 'cancel');
+  const disabled = resolveSpriteInput({ ...input, enabled: false }, true);
+  assert.deepEqual(disabled.states, ['disabled', 'selected']);
+  assert.equal(disabled.action, 'cancel');
+  assert.deepEqual(
+    bindings(disabled).map((b) => b.state),
+    ['value', 'selected'],
+  );
+  assert.throws(() => resolveSpriteInput({ ...input, value: 1.1 }, false));
   assert.equal(atlas.sprites['ui.panel'].trim.w, 16);
   assert.equal(atlas.sprites['ui.panel'].nineSlice.left, 2);
   assert.deepEqual(atlas.sprites['item.pouch'].pivot, { x: 8, y: 8 });

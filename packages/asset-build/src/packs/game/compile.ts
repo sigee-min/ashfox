@@ -296,6 +296,21 @@ interface GameSprites {
   clips: Record<string, SpriteAtlasClip>;
 }
 
+function remapSpriteClip(
+  clip: SpriteAtlasClip,
+  sprite: string,
+  key: (name: string) => string,
+): SpriteAtlasClip {
+  return {
+    ...clip,
+    ...(clip.bind?.enter !== undefined
+      ? { bind: { ...clip.bind, enter: key(clip.bind.enter) } }
+      : {}),
+    sprite,
+    frames: clip.frames.map((step) => ({ ...step, frame: key(step?.frame) })),
+  };
+}
+
 function compileSpriteGameAsset(
   id: string,
   source: CatalogAsset<'sprite'>,
@@ -334,8 +349,8 @@ function compileSpriteGameAsset(
     return fail();
   const detail = { id, kind: 'sprite' as const, width, height, pixelsPerUnit: pack.pixelsPerUnit };
   if (!atlas) {
-    if (frames.length !== 1 || clips.length)
-      throw new BuildFailure('pack.source', 'Sprite clips require atlas delivery');
+    if (frames.length !== 1 || clips.length || frames[0]!.layout || frames[0]!.hitboxes?.length)
+      throw new BuildFailure('pack.source', 'Sprite clips and guides require atlas delivery');
     const { nineSlice } = frames[0]!;
     if (frames[0]!.id !== owner || !validatePngBytes(png)) return fail();
     return {
@@ -354,11 +369,7 @@ function compileSpriteGameAsset(
   });
   for (const [name, clip] of clips) {
     if (clip?.sprite !== owner || !Array.isArray(clip.frames)) return fail();
-    atlas.clips[key(name)] = {
-      ...clip,
-      sprite: id,
-      frames: clip.frames.map((step) => ({ ...step, frame: key(step?.frame) })),
-    };
+    atlas.clips[key(name)] = remapSpriteClip(clip, id, key);
   }
   return detail;
 }

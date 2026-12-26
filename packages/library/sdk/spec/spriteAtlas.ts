@@ -30,10 +30,12 @@ export interface SpriteAtlasFrame {
   readonly hitboxes: readonly (SpriteRect & { readonly kind: 'hit' | 'hurt' | 'solid' })[];
   readonly trim?: SpriteRect;
   readonly packed?: SpriteRect;
+  readonly layout?: SpriteLayout;
   readonly nineSlice?: SpriteNineSlice;
 }
 export interface SpriteAtlasClip {
   readonly sprite: string;
+  readonly bind?: { readonly state: SpriteState; readonly enter?: string };
   readonly ticksPerSecond: number;
   readonly loop: 'once' | 'loop';
   readonly frames: readonly { readonly frame: string; readonly duration: number }[];
@@ -91,6 +93,7 @@ function checkSpriteFrame(frame: SpriteAtlasFrame, label: string, doc: SpriteAtl
       hitboxes: wireRequired('list'),
       trim: wireOptional('record'),
       packed: wireOptional('record'),
+      layout: wireOptional('record'),
       nineSlice: wireOptional('record'),
     },
     label,
@@ -109,6 +112,7 @@ function checkSpriteFrame(frame: SpriteAtlasFrame, label: string, doc: SpriteAtl
     if (box.x + box.w > frame.width || box.y + box.h > frame.height)
       throw new Error(label + ' hitbox outside source');
   }
+  checkSpriteLayout(frame);
   const { trim, packed, nineSlice } = frame;
   if (nineSlice) {
     const error = spriteNineSliceError(nineSlice, frame, label + '.nineSlice');
@@ -133,6 +137,7 @@ function checkSpriteAtlasClip(
     clip,
     {
       ...spriteOwnerWire,
+      bind: wireOptional('record'),
       ticksPerSecond: wireRequired('count'),
       loop: wireRequired('enum', ['once', 'loop']),
       frames: wireRequired('list'),
@@ -216,6 +221,8 @@ function assertSpriteAtlas(value: unknown): asserts value is SpriteAtlasWire {
   }
   checkSpriteSlots(doc, slots);
   for (const [id, clip] of Object.entries(doc.clips)) checkSpriteAtlasClip(clip, id, doc, used);
+  const controls = checkSpriteBindings(doc.clips);
+  checkControlGeometry(doc, controls);
   if (!pixels) throw new Error('Empty atlas');
   const animated = new Set(Object.values(doc.clips).map((c) => c.sprite));
   for (const [id, frame] of Object.entries(doc.sprites))
@@ -250,4 +257,281 @@ export function readSpriteAtlas(value: unknown, game?: GameAssetsWire): SpriteAt
   assertSpriteAtlas(value);
   if (game) checkSpriteOwners(value, game);
   return value;
+}
+
+export interface SpriteLayout {
+  readonly minimum: { readonly width: number; readonly height: number };
+  readonly content: SpriteRect;
+  readonly horizontal?: 'repeat' | 'stretch';
+  readonly vertical?: 'repeat' | 'stretch';
+}
+
+export const SPRITE_STATES = [
+  'idle',
+  'hover',
+  'pressed',
+  'disabled',
+  'selected',
+  'checked',
+  'focused',
+  'value',
+  'activate',
+  'cancel',
+] as const;
+export type SpriteState = (typeof SPRITE_STATES)[number];
+
+export interface SpriteInput {
+  readonly enabled: boolean;
+  readonly hover: boolean;
+  readonly inside?: boolean;
+  readonly focused: boolean;
+  readonly selected: boolean;
+  readonly checked: boolean;
+  readonly value: number;
+}
+
+/** Input events are edges from the host. Only the returned action is a game event. */
+export function resolveSpriteInput(
+  input: SpriteInput,
+  captured: boolean,
+  event?: 'press' | 'release' | 'activate' | 'cancel',
+) {
+  const { enabled, hover, inside = hover, value } = input;
+  if (!Number.isFinite(value) || value < 0 || value > 1)
+    throw new RangeError('Sprite value outside [0,1]');
+  let action: 'activate' | 'cancel' | undefined;
+  if (!enabled || event === 'cancel') {
+    if (captured) action = 'cancel';
+    captured = false;
+  } else if (event === 'release' && captured) {
+    action = inside ? 'activate' : 'cancel';
+    captured = false;
+  } else if (event === 'press' && inside) captured = true;
+  else if (event === 'activate' && !captured) action = 'activate';
+  const states: SpriteState[] = [
+    !enabled ? 'disabled' : captured ? 'pressed' : hover ? 'hover' : 'idle',
+  ];
+  if (input.selected) states.push('selected');
+  if (input.checked) states.push('checked');
+  if (input.focused && enabled) states.push('focused');
+  return { states, captured, action, value };
+}
+
+type SpriteGeometry = Pick<
+  SpriteAtlasFrame,
+  'width' | 'height' | 'nineSlice' | 'layout' | 'hitboxes'
+>;
+function spriteAxis(
+  source: number,
+  target: number,
+  start: number,
+  end: number,
+  repeat: boolean,
+  scale: number,
+) {
+  const span = source - start - end;
+  const length = target - start - end;
+  if (length < 1 || span < 1) throw new RangeError('No sprite stretch span');
+  const bands = [
+    [0, start, 0, start],
+    [start, span, start, length],
+    [source - end, end, target - end, end],
+  ]
+    .filter(([, size]) => size > 0)
+    .map(([at, size, to, count]) => ({
+      at,
+      size,
+      to: to * scale,
+      count: count * scale,
+      tile: (repeat ? size : count) * scale,
+    }));
+  const point = (v: number) => {
+    if (v <= start) return v * scale;
+    if (v >= source - end) return (target - source + v) * scale;
+    // A cell anchor remains at a cell center even when the span shrinks.
+    const cell = v % 1 === 0.5;
+    const offset = ((v - start) * length) / span;
+    return (start + (cell ? Math.floor(offset) + 0.5 : Math.round(offset))) * scale;
+  };
+  return { bands, point };
+}
+
+/** Target size in logical pixels. Tile from the near edge, clipping the last tile. */
+export function resolveSpriteLayout(
+  frame: SpriteGeometry & Pick<SpriteAtlasFrame, 'sockets' | 'pivot'>,
+  width: number,
+  height: number,
+  scale = 1,
+) {
+  const { nineSlice: s, layout } = frame;
+  if (
+    !s ||
+    ![width, height, scale, width * scale, height * scale].every(
+      (n) => Number.isSafeInteger(n) && n > 0,
+    ) ||
+    (layout && (width < layout.minimum.width || height < layout.minimum.height))
+  )
+    throw new RangeError('Invalid sprite layout target');
+  const x = spriteAxis(frame.width, width, s.left, s.right, layout?.horizontal === 'repeat', scale);
+  const y = spriteAxis(frame.height, height, s.top, s.bottom, layout?.vertical === 'repeat', scale);
+  const patches = y.bands.flatMap((row) =>
+    x.bands.map((col) => ({
+      source: { x: col.at, y: row.at, w: col.size, h: row.size },
+      target: { x: col.to, y: row.to, w: col.count, h: row.count },
+      tile: { w: col.tile, h: row.tile },
+    })),
+  );
+  const point = (p: SpritePoint) => ({ x: x.point(p.x), y: y.point(p.y) });
+  const inset = (r: SpriteRect) => {
+    const w = r.w + width - frame.width,
+      h = r.h + height - frame.height;
+    if (w < 1 || h < 1) throw new RangeError('Collapsed sprite rectangle');
+    return { x: r.x * scale, y: r.y * scale, w: w * scale, h: h * scale };
+  };
+  const content = inset(
+    layout?.content ?? {
+      x: s.left,
+      y: s.top,
+      w: frame.width - s.left - s.right,
+      h: frame.height - s.top - s.bottom,
+    },
+  );
+  return {
+    patches,
+    content,
+    pivot: point(frame.pivot),
+    sockets: Object.fromEntries(Object.entries(frame.sockets).map(([name, p]) => [name, point(p)])),
+    hitboxes: frame.hitboxes.map((box) => ({ ...inset(box), kind: box.kind })),
+  };
+}
+
+export function checkSpriteLayout(frame: SpriteGeometry) {
+  const { layout, nineSlice: s, width, height } = frame;
+  if (!layout) return;
+  const mode = wireOptional('enum', ['repeat', 'stretch']);
+  checkSpriteRecord(
+    layout,
+    {
+      minimum: wireRequired('record'),
+      content: wireRequired('record'),
+      horizontal: mode,
+      vertical: mode,
+    },
+    'layout',
+  );
+  checkSpriteRecord(layout.minimum, spriteSizeWire, 'layout.minimum');
+  checkSpriteRect(layout.content, frame, 'layout.content');
+  const { width: w, height: h } = layout.minimum;
+  if (
+    !s ||
+    w <= s.left + s.right ||
+    h <= s.top + s.bottom ||
+    [layout.content, ...frame.hitboxes].some((r) => w <= width - r.w || h <= height - r.h)
+  )
+    throw new Error('Invalid sprite layout minimum or missing slice');
+}
+
+export function checkSpriteBindings(clips: SpriteAtlasWire['clips']) {
+  const seen = new Map<string, Set<SpriteState>>();
+  for (const [id, clip] of Object.entries(clips)) {
+    if (!clip.bind) continue;
+    checkSpriteRecord(
+      clip.bind,
+      {
+        state: wireRequired('enum', SPRITE_STATES),
+        enter: wireOptional('text'),
+      },
+      id + '.bind',
+    );
+    const { state, enter } = clip.bind;
+    const states = seen.get(clip.sprite) ?? new Set<SpriteState>();
+    if (states.has(state)) throw new Error('Duplicate sprite binding ' + state);
+    states.add(state);
+    seen.set(clip.sprite, states);
+    if (['activate', 'cancel', 'value'].includes(state) && (clip.loop !== 'once' || enter))
+      throw new Error('Expected a single once clip for ' + state);
+    if (enter) {
+      const transition = Object.hasOwn(clips, enter) ? clips[enter] : undefined;
+      if (
+        !transition ||
+        transition.sprite !== clip.sprite ||
+        transition.bind ||
+        transition.loop !== 'once'
+      )
+        throw new Error('Invalid sprite transition ' + enter);
+    }
+  }
+  return seen;
+}
+
+function checkControlGeometry(
+  doc: SpriteAtlasWire,
+  controls: ReadonlyMap<string, Set<SpriteState>>,
+) {
+  const signatures = new Map<string, string>();
+  for (const frame of Object.values(doc.sprites)) {
+    const { sprite, width, height, nineSlice: s, layout } = frame;
+    if (!controls.has(sprite)) continue;
+    const hit = frame.hitboxes.filter((box) => box.kind === 'hit');
+    if (hit.length > 1) throw new Error('Ambiguous control hit area ' + sprite);
+    const box = hit[0],
+      c = layout?.content;
+    const signature = JSON.stringify([
+      width,
+      height,
+      s?.left,
+      s?.right,
+      s?.top,
+      s?.bottom,
+      layout?.minimum.width,
+      layout?.minimum.height,
+      layout?.horizontal,
+      layout?.vertical,
+      c?.x,
+      c?.y,
+      c?.w,
+      c?.h,
+      box?.x,
+      box?.y,
+      box?.w,
+      box?.h,
+    ]);
+    if (signatures.has(sprite) && signatures.get(sprite) !== signature)
+      throw new Error('Unstable control layout ' + sprite);
+    signatures.set(sprite, signature);
+  }
+}
+
+/** Create once per control. Keep players keyed by state and seek value silently. */
+export function spriteBindings(atlas: SpriteAtlasWire, sprite: string) {
+  const bindings = new Map<SpriteState, { clip: string; enter?: string }>();
+  let duration = 0;
+  for (const [clip, { bind, sprite: owner, frames }] of Object.entries(atlas.clips)) {
+    if (owner !== sprite || !bind) continue;
+    bindings.set(bind.state, { clip, enter: bind.enter });
+    if (bind.state === 'value') duration = frames.reduce((ticks, step) => ticks + step.duration, 0);
+  }
+  let previous: SpriteState[] = [];
+  return ({ states, action, value }: ReturnType<typeof resolveSpriteInput>) => {
+    const active: SpriteState[] = [...states];
+    if (!bindings.has(active[0]!)) active[0] = 'idle';
+    if (duration) active.splice(1, 0, 'value');
+    if (action && states[0] !== 'disabled') active.push(action);
+    const prior = previous;
+    previous = active;
+    return active.flatMap((state) => {
+      const binding = bindings.get(state);
+      if (!binding) return [];
+      const start = state === action || !prior.includes(state);
+      return [
+        {
+          state,
+          clip: binding.clip,
+          start,
+          enter: start ? binding.enter : undefined,
+          seek: state === 'value' ? value * duration : undefined,
+        },
+      ];
+    });
+  };
 }

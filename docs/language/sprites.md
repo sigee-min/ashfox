@@ -147,6 +147,107 @@ ashfox 1 sprite beads {
   The preview uses the first declared pose. Clips can share a pose when
   its pixels and geometry match. The PNG stacks the distinct canvases vertically in `frames` order.
 
+## Stretch a panel
+
+Set the guides in the original canvas, including transparent pixels. This
+asymmetric plate leaves a wider strip at the right for its badge.
+
+```ashfox
+ashfox 1 sprite plate {
+  profile = ui_9slice;
+  canvas = (56px,52px);
+  slice = (8px,10px,6px,8px);
+  layout {
+    minimum = (24px,20px);
+    content = (9px,7px,36px,36px);
+    horizontal = repeat;
+  }
+  hit = (1px,1px,54px,50px);
+  export resource ink : material { ramp = [#151828,#405479,#7f9bb8,#ddfaff]; }
+  part surface {
+    anchor badge { at = (52px,3px); }
+    rect face { at = (1px,1px); size = (54px,50px); material = ink; tone = 1; }
+  }
+}
+```
+
+- The optional `layout` block requires a minimum destination size and a
+  content rectangle in (x, y, width, height) order. Keep a positive middle
+  span, content area and hit area at minimum size. Each rectangle retains
+  its four edge insets. Without `layout`, the middle patch is the content.
+- Each of `horizontal` and `vertical` defaults to `stretch`. Use `repeat` for a
+  tileable strip. It repeats from the near side and clips the last copy.
+  Corners stay fixed. Edge strips change along one axis and the center
+  follows both settings. Sample each patch with nearest filtering.
+- `resolveSpriteLayout(frame, width, height, scale)` takes whole logical
+  pixels and a positive integer display scale. Each patch has a full-canvas
+  source, a scaled target rectangle and a scaled tile size. Add the packed
+  origin only when looking up texels. The result also gives content, pivot,
+  sockets and hitboxes. Anchors in the fixed strips follow their edge or
+  corner. Middle anchors follow the proportional cell even on repeated art.
+  At 73×35 and scale 1, `surface:badge` lands at (69.5, 3.5).
+- On any sprite, `hit` defines one fixed input rectangle across all poses.
+  Without it use the whole canvas. Test the near edges inclusively and the
+  far edges exclusively. A moving knob or pressed label cannot move this area.
+
+## Bind a control
+
+This smaller plate binds its poses to input. A one-frame clip can hold any part
+override. Reserve separate transparent poses for independent overlays.
+
+```ashfox
+ashfox 1
+sprite button {
+  profile = icon;
+  canvas = (24px, 16px);
+  export resource ink : material { ramp = [#151828,#405479,#7f9bb8,#ddfaff]; }
+  part surface {
+    rect face { at = (1px,1px); size = (22px,13px); material = ink; tone = 1; }
+  }
+  frame rest {}
+  frame down { override { target = surface; move = (0px,1px); } }
+  clip normal { ticks_per_second = 8; loop = once; steps = [(rest,1)]; bind { state = idle; } }
+  clip light {
+    ticks_per_second = 8; loop = once; steps = [(down,1)];
+    events = [(0,shine)];
+  }
+  clip over {
+    ticks_per_second = 8; loop = loop; steps = [(rest,3),(down,1)];
+    bind { state = hover; enter = light; }
+  }
+  clip push { ticks_per_second = 8; loop = once; steps = [(down,1)]; bind { state = pressed; } }
+}
+```
+
+Give each state at most one binding per sprite. An optional `enter` names an
+unbound `once` clip on the same sprite. The game pack remaps both references.
+Use atlas delivery for controls and layout guides.
+
+1. Pass host flags, previous capture and an optional input edge to
+   `resolveSpriteInput`. A press inside captures. Release inside activates
+   once. Release outside, lost capture (`cancel`) or disabling cancels.
+   Supply `inside` independently of hover for touch. Use `activate` for a
+   keyboard or controller edge. Only the returned action can trigger gameplay.
+2. Create `spriteBindings(atlas, sprite)` once per control and pass each
+   resolved input to it. Draw the base, value, selected, checked and focused
+   poses in that order where bound. Disabled takes priority over pressed,
+   hover and idle. Missing base bindings use idle if present. Disabling drops
+   focus and transient effects while keeping selection, check and value.
+3. Keep each player by state. On `start`, play its entry clip if present,
+   then the bound clip. Carry unused elapsed time across completion using
+   each clip's own tick rate. Keep unchanged players through resize or
+   repeated input. Stop departed states immediately. The `activate` and
+   `cancel` bindings are once-only visual cues on action edges. Let them
+   finish or interrupt on a new action, disable or disposal. Use the same
+   player for pause, seek and skipped ticks. Never feed cue events into input.
+4. For `bind { state = value; }`, use a `once` clip. Seek silently to the
+   returned tick, the finite input in [0, 1] times clip duration. Zero
+   shows the first pose and one holds the last. For a slider, move the
+   handle and fill together in each frame. For a gauge, hide the fill and
+   highlight at zero and move both under a track mask at other values.
+   For a cooldown, reverse the authored order. Value and action clips take
+   no entry clip.
+
 ## Geometry
 
 Give each plane a unique name, a `material` reference and a zero-based `tone`. Use whole pixels for geometry. A sprite can have up to 96 planes.
