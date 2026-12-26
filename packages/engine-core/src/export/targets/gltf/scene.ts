@@ -74,7 +74,12 @@ const createGltfNode = (
     extras: {
       ashfoxId: node.id,
       ...(node.kind === 'bone' && {
-        ashfox: { id: node.id, parentId: node.parentId, ...jointBinding(node) },
+        ashfox: {
+          id: node.id,
+          parentId: node.parentId,
+          ...jointBinding(node),
+          ...(node.limits && { limits: node.limits }),
+        },
       }),
       ...(compactExtras
         ? !node.visible

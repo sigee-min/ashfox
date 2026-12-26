@@ -161,6 +161,7 @@ interface GltfNodeExtras {
   castShadowInWorld?: boolean;
   ashfoxCanonicalFrame?: BoneNode['canonicalFrame'];
   ashfox?: JointBinding & {
+    readonly limits?: BoneNode['limits'];
     readonly id?: string;
     readonly parentId?: string | null;
     readonly hook?: Readonly<Record<string, unknown>>;

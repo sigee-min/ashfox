@@ -307,6 +307,7 @@ const lowerBones = (
       kind: 'bone',
       ...jointBinding(joint),
       layer: jointLayer(joint),
+      ...(joint.limits && (joint.aimWeight || joint.limb === 'arm') && { limits: joint.limits }),
       name: id,
       parentId: parentId as EntityId | null,
       transform,

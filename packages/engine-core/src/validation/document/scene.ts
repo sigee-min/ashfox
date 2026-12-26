@@ -144,6 +144,8 @@ const NODE_SPECS: Readonly<Record<string, readonly [readonly string[], readonly 
       'pair',
       'locomotion',
       'attachment',
+      'limits',
+      'aimWeight',
     ],
   ],
   locator: [BASE_REQUIRED, [...BASE_OPTIONAL, 'ignoreInheritedScale']],
@@ -176,6 +178,19 @@ const validateBoneFields = (
     locomotion: LOCOMOTION,
   })) {
     if (hasOwn(record, key)) expectLiteral(record[key], values, `${path}.${key}`, context);
+  }
+  if (hasOwn(record, 'aimWeight'))
+    expectFiniteNumber(record.aimWeight, `${path}.aimWeight`, context);
+  if (hasOwn(record, 'limits')) {
+    const limits = closedRecord(
+      record.limits,
+      `${path}.limits`,
+      [],
+      ['pitch', 'yaw', 'roll'],
+      context,
+    );
+    for (const [axis, range] of Object.entries(limits ?? {}))
+      expectNumericTuple(range, 2, `${path}.limits.${axis}`, context);
   }
   if (hasOwn(record, 'attachment')) expectString(record.attachment, `${path}.attachment`, context);
   if (!hasOwn(record, 'canonicalFrame')) return;

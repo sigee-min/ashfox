@@ -296,7 +296,9 @@ On the root, `locomotion = biped;` enables proportion retargeting and
 `locomotion = quadruped;` enables quadruped gait checks. A held joint uses
 `role = prop; attachment = held;`.
 
-Give a socket contract `role = grip;` or `role = armor;`. Armour metadata
+Use `role = grip;` or `role = armor;` for equipment. Use `role = effect;` for
+an effect origin and `role = support;` for the moving `offhand_grip` socket of a
+two-handed item. Only equipment sockets accept attachments. Armour metadata
 names a slot declared by the host rig. For a standalone item, place a
 `WeaponGripAnchor` from `std/core/hook/combat` at the main grip. Its nonzero
 `normal` points along local +Z, opposite the forward direction. Mark the solid
