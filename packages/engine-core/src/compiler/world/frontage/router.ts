@@ -126,22 +126,17 @@ const cellAt = (grid: UsableGrid, idx: number): Cell2 => ({
 /** Cardinal steps from every cell to the nearest marked one; far beyond the grid without any. */
 const distanceFrom = (grid: UsableGrid, marked: Uint8Array): Int32Array => {
   const out = new Int32Array(grid.sizeX * grid.sizeZ).fill(BRIDGE_LIMIT);
-  const queue: number[] = [];
-  marked.forEach((mark, i) => {
-    if (mark === 0) return;
-    out[i] = 0;
-    queue.push(i);
-  });
-  for (let head = 0; head < queue.length; head += 1) {
-    const i = queue[head]!;
-    const { x, z } = cellAt(grid, i);
-    for (const { dx, dz } of CARDINALS) {
-      if (!inGrid(grid, x + dx, z + dz)) continue;
-      const n = gridIndex(grid, x + dx, z + dz);
-      if (out[n]! <= out[i]! + 1) continue;
-      out[n] = out[i]! + 1;
-      queue.push(n);
+  const { sizeX } = grid;
+  for (let i = 0; i < out.length; i += 1) {
+    if (marked[i]) out[i] = 0;
+    else {
+      if (i >= sizeX) out[i] = Math.min(out[i]!, out[i - sizeX]! + 1);
+      if (i % sizeX) out[i] = Math.min(out[i]!, out[i - 1]! + 1);
     }
+  }
+  for (let i = out.length - 1; i >= 0; i -= 1) {
+    if (i + sizeX < out.length) out[i] = Math.min(out[i]!, out[i + sizeX]! + 1);
+    if ((i + 1) % sizeX) out[i] = Math.min(out[i]!, out[i + 1]! + 1);
   }
   return out;
 };
@@ -149,11 +144,22 @@ export const shoreDistance = (grid: UsableGrid): Int32Array => distanceFrom(grid
 /** Cells of a run before it may turn an eighth: an eighth of a circle of radius `bend`. */
 const turnRun = (bend: number): number => Math.max(1, Math.ceil((bend * Math.PI) / 4));
 
+/** Plazas and reserved lots change usability, never the water or heights of this zone. */
+export const routeTerrain = (grid: UsableGrid) => ({
+  shore: shoreDistance(grid),
+  lowest: new Int32Array(grid.water.length).map((_, i) => {
+    const { x, z } = cellAt(grid, i);
+    const deck = grid.water[i] !== 0 ? grid.waterLevelTicks[i]! + 1 : -BRIDGE_LIMIT;
+    return Math.max(deck, waterBeside(grid, x, z));
+  }),
+});
+
 export const createRouterWorkspace = (
   grid: UsableGrid,
   maxCutFill: number,
   spacing: number,
   bend: number,
+  terrain: ReturnType<typeof routeTerrain>,
 ): RouterWorkspace => {
   const total = grid.sizeX * grid.sizeZ;
   const runs = turnRun(bend);
@@ -167,13 +173,9 @@ export const createRouterWorkspace = (
     marks: new Uint8Array(total),
     maxCutFill,
     spacing,
-    shore: shoreDistance(grid),
+    shore: terrain.shore,
     decks: new Int32Array(total).fill(BRIDGE_LIMIT),
-    lowest: new Int32Array(total).map((_, i) => {
-      const { x, z } = cellAt(grid, i);
-      const deck = grid.water[i] !== 0 ? grid.waterLevelTicks[i]! + 1 : -BRIDGE_LIMIT;
-      return Math.max(deck, waterBeside(grid, x, z));
-    }),
+    lowest: terrain.lowest.slice(),
     highest: new Int32Array(total).fill(BRIDGE_LIMIT),
     runs,
     stamp: new Uint32Array(count),
@@ -729,13 +731,17 @@ const settle = ({ grid, offStreet, opened }: RouterWorkspace): void => {
   for (const i of opened) offStreet[i] = 0;
   for (let head = 0; head < opened.length; head += 1) {
     const i = opened[head]!;
-    const { x, z } = cellAt(grid, i);
-    for (const { dx, dz } of HEADINGS) {
-      if (!inGrid(grid, x + dx, z + dz)) continue;
-      const n = gridIndex(grid, x + dx, z + dz);
-      if (offStreet[n]! <= offStreet[i]! + 1) continue;
-      offStreet[n] = offStreet[i]! + 1;
-      opened.push(n);
+    const x = i % grid.sizeX;
+    const left = x === 0 ? 0 : -1;
+    const right = x + 1 === grid.sizeX ? 0 : 1;
+    const next = offStreet[i]! + 1;
+    const last = Math.min(i + grid.sizeX, offStreet.length - 1);
+    for (let row = i < grid.sizeX ? i : i - grid.sizeX; row <= last; row += grid.sizeX) {
+      for (let n = row + left; n <= row + right; n += 1) {
+        if (offStreet[n]! <= next) continue;
+        offStreet[n] = next;
+        opened.push(n);
+      }
     }
   }
   opened.length = 0;

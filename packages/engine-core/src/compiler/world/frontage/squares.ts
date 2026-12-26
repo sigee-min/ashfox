@@ -5,11 +5,18 @@
  */
 import { CARDINALS, RANK_ORDER, gridIndex, inGrid, sideOf } from './grid';
 import type { Opening, Places } from './places';
-import { createRouterWorkspace, routeSegment, stampPlaza, stampStreet } from './router';
+import {
+  createRouterWorkspace,
+  type routeTerrain,
+  routeSegment,
+  stampPlaza,
+  stampStreet,
+} from './router';
 import type { PlacedPlaza, Site } from './topology';
 import type { Bounds2, Cardinal, Cell2, PathInput, StreetClass, UsableGrid } from './types';
 
 interface Zone {
+  readonly terrain: ReturnType<typeof routeTerrain>;
   readonly grid: UsableGrid;
   readonly places: Places;
   /** The path whose class joins squares; without one a square needs no way. */
@@ -123,7 +130,7 @@ const joined = (
   if (named.length > 0 || !main || placed.length === 0) return named;
   const apart = (p: PlacedPlaza) =>
     Math.abs(p.center.x - center.x) + Math.abs(p.center.z - center.z);
-  return [{ to: placed.slice().sort((a, b) => apart(a) - apart(b))[0]!, path: main }];
+  return [{ to: placed.reduce((a, b) => (apart(b) < apart(a) ? b : a)), path: main }];
 };
 
 /**
@@ -140,7 +147,13 @@ const waysLength = (
   const margin = Math.max(0, ...joins.map(({ path }) => sideOf(path.street)));
   const bend = Math.max(1, ...joins.map(({ path }) => path.street.bend));
   const all = [...placed, plaza];
-  const ws = createRouterWorkspace(streetGround(grid, all, margin), cutFill, spacing, bend);
+  const ws = createRouterWorkspace(
+    streetGround(grid, all, margin),
+    cutFill,
+    spacing,
+    bend,
+    zone.terrain,
+  );
   for (const pl of all) stampPlaza(ws, pl.bounds, pl.y);
   let length = 0;
   for (const { to, path } of joins) {
@@ -161,13 +174,16 @@ const reached = (zone: Zone, plaza: PlacedPlaza, placed: readonly PlacedPlaza[])
   const joins = joined(zone, plaza, placed).sort(
     (a, b) => RANK_ORDER[a.path.rank] - RANK_ORDER[b.path.rank],
   );
+  if (joins.length === 0) return true;
   const spare = plaza.fronted.reduce(
     (sum, { at }) => sum + at.maxX - at.minX + at.maxZ - at.minZ + 2,
     0,
   );
   const free = waysLength(zone, { ...plaza, fronted: [] }, joins, placed);
+  if (free === null) return false;
+  if (!plaza.fronted.length) return true;
   const kept = waysLength(zone, plaza, joins, placed);
-  return free !== null && kept !== null && kept <= free + spare;
+  return kept !== null && kept <= free + spare;
 };
 
 /** The sides of a square, those turned away from the other squares first. */

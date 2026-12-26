@@ -29,6 +29,7 @@ import {
 } from './grid';
 import {
   createRouterWorkspace,
+  routeTerrain,
   routeSegment,
   type RouteEnds,
   stampPlaza,
@@ -106,6 +107,7 @@ interface Grown {
   readonly opened: readonly Opening[];
 }
 interface Ctx {
+  readonly terrain: ReturnType<typeof routeTerrain>;
   readonly input: FrontageInput;
   readonly demand: Demand;
   readonly comp: MainComp;
@@ -200,7 +202,13 @@ const restamp = (ctx: Ctx): void => {
   const grid = barred(streetGround(ctx.input.grid, ctx.placed, margin), ctx.reserved);
   ctx.spent.routes += ctx.ws.spent.routes;
   ctx.spent.expansions += ctx.ws.spent.expansions;
-  ctx.ws = createRouterWorkspace(grid, ctx.cutFill, ctx.spacing, Math.max(1, ...bends));
+  ctx.ws = createRouterWorkspace(
+    grid,
+    ctx.cutFill,
+    ctx.spacing,
+    Math.max(1, ...bends),
+    ctx.terrain,
+  );
   for (const pl of ctx.placed) stampPlaza(ctx.ws, pl.bounds, pl.y);
   for (const s of ctx.streets) for (const piece of s.pieces) stampStreet(ctx.ws, piece, s.width);
   ctx.ground = { ...ctx.ground, ws: ctx.ws };
@@ -747,7 +755,8 @@ export const solveNetwork = (
   const sides = Math.max(0, ...paths.map((p) => sideOf(p.street) + p.street.setback[0]));
   const spacing = 2 * sides + (demand.length > 0 ? demand.depth : 0);
   const places = createPlaces(input.grid, houses);
-  const zone = { grid: input.grid, places, main, paths, cutFill, spacing };
+  const terrain = routeTerrain(input.grid);
+  const zone = { grid: input.grid, places, main, paths, cutFill, spacing, terrain };
   const plazaRes = placePlazas(input.grid, comp, plazasIn, cutFill, (site, placed) =>
     seatSquare(zone, site, placed),
   );
@@ -755,8 +764,9 @@ export const solveNetwork = (
   // The civic plaza leads: the network is rooted in it, and the density distance starts there.
   const lead = (plaza: PlacedPlaza) => Number(plaza.id === input.zone.civic);
   const placed = plazaRes.placed.slice().sort((a, b) => lead(b) - lead(a));
-  const ws = createRouterWorkspace(input.grid, cutFill, spacing, 1);
+  const ws = createRouterWorkspace(input.grid, cutFill, spacing, 1, terrain);
   const ctx: Ctx = {
+    terrain,
     input,
     demand,
     comp,
