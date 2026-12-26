@@ -35,6 +35,20 @@ module harbor {
     end { square = paths.clearing; size = (7b, 7b); }
   }
 
+  // The stair lanes of the hill: the standard hill alley, lit by the town's lanterns.
+  export street stair_lane {
+    width = 4b; bend = 3b; grade = 1; headroom = 3b;
+    setback = (0b, 2b); shore_limit = 1b; shore_wish = 4b; turn_cost = 2b; span = 16b;
+    junction = paving.warm_steps; crossing = paving.flags;
+    stair = paving.warm_steps;
+    shoulder { width = 1b; surface = paths.paved_street; }
+    verge { width = 1b; surface = terrain.meadow; }
+    edges = [edges.lane_lights, edges.avenue, edges.stair_lights, edges.corner_lights, edges.wall_lanterns, edges.rails, edges.vines, edges.beds];
+    lot_edge = edges.trim;
+    steps { flight = 8b; landing = (2b, 4b); bank = paving.retaining; }
+    end { square = paths.flower_square; size = (11b, 11b); }
+  }
+
   export surface quay_face {
     patch = 2b;
     layer courses { block = stone.block_deepslate_bricks; weight = 7; }

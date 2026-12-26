@@ -28,9 +28,9 @@ world fantasy_harbor {
   plaza yard_head { in = town; size = (7b, 7b); at = (-2b, -44b); frame = terrain; tolerance = 8b; style = paths.yard; }
   path quay { in = town; rank = central; from = west_end; to = market; street = harbor.quayside; surface = paths.stone_quay; }
   path hill_street { in = town; rank = local; from = market; to = hill_top; street = paths.hill_alley; surface = paths.paved_street; }
-  path upper_lane { in = town; rank = access; from = hill_lane; to = yard_head; street = paths.hill_alley; surface = paths.paved_street; }
+  path upper_lane { in = town; rank = access; from = hill_lane; to = yard_head; street = harbor.stair_lane; surface = paths.paved_street; }
   path mill_lane { in = town; rank = local; from = west_end; to = mill_green; street = paths.lane; surface = paths.country_lane; pier = masonry.deck; }
-  path hill_lane { in = town; rank = local; from = west_end; to = hill_top; street = paths.hill_alley; surface = paths.paved_street; }
+  path hill_lane { in = town; rank = local; from = west_end; to = hill_top; street = harbor.stair_lane; surface = paths.paved_street; }
   path cape_road { in = town; rank = access; from = market; to = cape; street = harbor.cape_trail; surface = paths.country_lane; }
 
   place inn { in = town; use = harbor.inn; count = 1; front = quay; }
