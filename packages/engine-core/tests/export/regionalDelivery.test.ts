@@ -837,6 +837,8 @@ const run = async (root: string): Promise<void> => {
   ])
     reject(inside, interior, /kit.hall/);
   const [lower, upper] = inside.rooms;
+  const door = upper!.openings[0]!;
+  reject(door, { ...door, treads: [] }, /unexpected stair/);
   for (const [record, key, path] of [
     [upper!.slab, 'owner', /^Error: Regional index: .*\.slab/],
     [lower!.ceiling[0]!, 'owner', /^Error: Regional index: .*\.ceiling\[0\]/],

@@ -365,16 +365,42 @@ const testLoadsAndRecords = async (): Promise<void> => {
       cuts.map((o) => o.clearArea),
       area ? [area] : [],
     );
-    for (const cut of cuts)
+    for (const cut of cuts) {
+      assert.ok(cut.treads?.some((b) => b.join() === '48,92,64,64,96,68'));
+      assert.ok(cut.recesses?.some((b) => b.join() === '48,92,68,64,96,80'));
       assert.deepEqual(
         [cut.outward, cut.beyond, cut.rect[1], cut.rect[4]],
         [[0, 1, 0], loft!.id, 80, 96],
       );
+    }
   }
   assert.deepEqual(
     hall!.ceiling.filter((c) => c.owner === hall!.id).map((c) => c.box),
     [[48, 80, 80, 96, 96, 96]],
   );
+  const [floor, run] = UPPER.split('staircase');
+  const wide = floor!.replace('(7b, 7b)', '(13b, 13b)');
+  const splitFloor = wide.replace('(13b, 13b)', '(7b, 13b)').replace(
+    /room loft .*?\n.*? } } }/,
+    (left) => left + left.replace('loft', 'right').replace('(1b, 1b)', '(7b, 1b)'),
+  );
+  const straight = run!.replace('spiral', 'straight').replace('south', 'east');
+  const turn = run!
+    .replace('spiral', 'l_turn')
+    .replace('south', 'north')
+    .replace('(4b, 4b)', '(3b, 9b)');
+  for (const [level, flight, areas] of [
+    [splitFloor, 'staircase' + straight, [512, 256]],
+    [wide, `mirror { axis = x; at = 7; staircase${turn} }`, [1024, 1024]],
+  ] as const) {
+    const src = interiorSource('', level + flight)
+      .replace('(9b, 12b, 9b)', '(15b, 12b, 15b)')
+      .replace('(7b, 7b)', '(13b, 13b)');
+    const cuts = compileUser(src).grid.roomRecords![0]!.openings.filter((o) => o.kind === 'stair');
+    assert.deepEqual(cuts.map((o) => o.clearArea), areas);
+    assert.deepEqual(cuts.map((o) => o.recesses!.length), level === wide ? [3, 3] : [0, 3]);
+    if (level === wide) assert.deepEqual(cuts.map((o) => o.recesses![0]![0]), [96, 132]);
+  }
   const [fired] = compileUser(interiorSource(STOVE, FLUE)).grid.roomRecords!;
   assert.equal(fired!.supports[0]!.on, 'floor');
   const glazed = compileUser(interiorSource('', GLAZED)).grid.roomRecords![0]!;
