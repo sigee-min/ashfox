@@ -1,0 +1,37 @@
+ashfox 1
+model sentinel {
+  import "std/model/rig/biped" as rig;
+  import "std/model/anatomy/human_body" as human;
+  import "std/model/anatomy/expedition" as kit;
+  import "std/model/motion/humanoid/locomotion" as move;
+  import "std/model/motion/humanoid/lifecycle" as life;
+  import "std/model/motion/humanoid/impacts" as impact;
+
+  settings { density = 16; forward = north; profile = creature; }
+  skeleton = rig.BipedSkeleton;
+  motions = [
+    idle = move.biped_idle,
+    walk = move.biped_walk,
+    run = move.biped_run,
+    sprint = move.biped_sprint,
+    crouch = move.biped_crouch_idle,
+    crouch_walk = move.biped_crouch_walk,
+    strafe_left = move.biped_strafe_left,
+    strafe_right = move.biped_strafe_right,
+    retreat = move.biped_backpedal,
+    roll = move.biped_dodge_roll,
+    hit_front = life.biped_hit_light,
+    hit_back = impact.hit_back,
+    hit_left = impact.hit_left,
+    hit_right = impact.hit_right,
+    hit_head = impact.hit_head,
+    hit_arm = impact.hit_arm,
+    hit_torso = impact.hit_torso,
+    knockdown = impact.knockdown,
+    stagger = life.biped_hit_heavy,
+    getup = life.biped_getup,
+    death_front = life.biped_death_front,
+    death_back = life.biped_death_back
+  ];
+  use body : human.HumanBody { skeleton = rig.BipedRig; skin = kit.uniform; face_surf = kit.eyes; }
+}

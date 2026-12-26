@@ -1,0 +1,19 @@
+ashfox 1
+model outrider {
+  import "std/model/rig/biped" as rig;
+  import "std/model/anatomy/human_body" as human;
+  import "std/model/anatomy/expedition" as kit;
+  import "std/model/motion/humanoid/locomotion" as move;
+  import "std/model/motion/humanoid/impacts" as impact;
+
+  settings { density = 16; forward = north; profile = creature; }
+  skeleton = rig.GoblinBipedSkeleton;
+  motions = [
+    walk = move.biped_walk,
+    sprint = move.biped_sprint,
+    strafe_left = move.biped_strafe_left,
+    hit_arm = impact.hit_arm,
+    hit_head = impact.hit_head
+  ];
+  use body : human.HumanBody { skeleton = rig.BipedRig; skin = kit.uniform; face_surf = kit.eyes; }
+}

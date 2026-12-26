@@ -384,6 +384,135 @@ Export a model from the standard library and pass an action from its `motions` l
 
 To build a smaller set, import only the motion modules you need in a model with a compatible rig. Bind the required actions in `motions`. The exporter writes one track per selected motion, even when two actions share it.
 
+### Chain a cut or catch a parry
+
+Choose models under `std/asset/folk/melee/` as game pack entries. Use each file stem as its asset ID in the examples. Bind a smaller list in `motions` to ship a subset. A standing action pairs an upper clip with its weight shift on the base layer. When moving, keep the gait on the base layer and check reach again. Start a full-body action on its own.
+
+With a game runtime and its world, run the following Three.js example on a manually stepped clock. In a game, let the runtime advance the actor once per frame. Queue input until after cue delivery. The actor owns its equipment clock.
+
+```js
+const actor = await runtime.spawn('fencer', { world });
+const open = new Set();
+const plant = {
+  attack_light: 'cut_pivot',
+  combo_slash_2: 'return_pivot',
+  attack_heavy: 'cleave_plant',
+  thrust: 'lunge',
+  parry_deflect: 'parry_brace',
+};
+actor.onCue('*', ({ name, cue }) => {
+  if (cue.edge === 'open') open.add(name);
+  if (cue.edge === 'close') open.delete(name);
+});
+function playCut(action) {
+  actor.play(plant[action], { layer: 'base', transitionDuration: 0 });
+  actor.play(action, { layer: 'upper', transitionDuration: 0 });
+}
+function press(action) {
+  if (!open.has(action)) return false;
+  playCut(action);
+  return true;
+}
+function frames(count) {
+  for (let i = 0; i < count; i++) actor.update(1 / 30);
+}
+playCut('attack_light');
+frames(16);
+press('combo_slash_2');
+frames(16);
+press('attack_heavy');
+frames(31);
+actor.play('walk', { layer: 'base' });
+```
+
+Expect one opening each of `cut`, `return_cut` and `cleave`. Waiting 18 frames before the first press misses the link. Start `thrust` alone for `pierce`. For each hit window, test the swept weapon against targets and record each victim once per generation and event ID. Use the current equipment length. The fencer's point is 14 units from the grip.
+
+The clips carry the sounds of the movement itself, such as the swing, a cry, a footstep or a pickup. Declare those sounds from `std/sound` in the workspace to hear them. The host plays the contact sound when its own test reports a hit or a parry.
+
+### Grip a heavy weapon
+
+```js
+const fighter = await runtime.spawn('polefighter', { world });
+const sword = await fighter.equip('main_hand', 'greatblade');
+sword.root.rotation.x = -Math.PI / 2;
+fighter.play('turn_step', { layer: 'base' });
+fighter.play('greatsword_spin', { layer: 'upper' });
+```
+
+These tools extend along local +Y. The quarter turn aligns them with the weapon joint's −Z axis. In Bevy set the same rotation on `AshfoxSocketAttachment.local_transform`, enable `controls.grip` and use `ActorLayer::Base` and `ActorLayer::Upper`. Leave the off hand free. Sample the mounted item's `muzzle` for the point and `offhand_grip` for support. Use the head volume for an axe or hammer. Keep the spin on its own base to turn in flight.
+
+| Equipment  | Upper input      | Base input    | Expected opening |
+| ---------- | ---------------- | ------------- | ---------------- |
+| greatblade | twohand_slash    | driving_pivot | great_cut        |
+| greatblade | greatsword_spin  | turn_step     | whirl            |
+| greatblade | greatsword_guard | stationary    | block            |
+| war_spear  | spear_thrust     | lunge         | spear_point      |
+| war_spear  | spear_sweep      | driving_pivot | reap             |
+| long_axe   | axe_chop         | driving_pivot | axe_edge         |
+| maul       | hammer_slam      | hammer_plant  | hammer_face      |
+
+For a standing guard stop the moving base. Return to `twohand_idle` or `spear_brace` after a strike. Use the `dodge` cancel interval to leave recovery early. Only the roll itself grants an invulnerability window.
+
+### Use a shield or short blades
+
+On the fencer, call `playCut('parry_deflect')`, advance nine frames and test `open.has('shield_bash')`. If true, play `shield_bash` on the upper layer. Expect `parry` to close before the link and one `shield_impact` opening on the forward punch. Block with `shield_guard` while `block` is active. The host decides whether a blow forces `guard_break`, which emits `guard_broken` and exposes the actor before recovery. Return to `shield_idle`. This actor carries its own shield and sword.
+
+| Model       | Input                                                                      | Expected windows                     |
+| ----------- | -------------------------------------------------------------------------- | ------------------------------------ |
+| twin_blades | Play alternating_flurry on upper                                           | right_cut, left_cut, right_point     |
+| twin_blades | Start cut_pivot on base with cross_cut on upper                            | scissors, once for the paired blades |
+| infiltrator | Play crouch on base with dagger_stealth on upper, then lunge with backstab | stab after the draw                  |
+
+Measure the twin blades from `weapon` along local −Z for 10 units and from `left_hand` along local −Y for 12 units. The dagger reaches 8 units along the weapon's −Z axis. Check stealth, distance and facing in the game. Use the `dodge` interval to interrupt recovery. Stop the old base when switching from a stance to a full-body action.
+
+### Roll, take a hit and recover
+
+The `sentinel` selects `idle`, `walk`, `run`, `sprint`, `crouch`, `crouch_walk`, `strafe_left`, `strafe_right`, `retreat` and `roll`. The compact `outrider` selects walking, sprinting, a left strafe and head and arm hits. Both use the same rig. An upper hit can play over a running base.
+
+```js
+import * as THREE from 'three';
+
+const guard = await runtime.spawn('sentinel', { world });
+guard.play('walk', { layer: 'base' });
+guard.play('hit_left', { layer: 'upper' });
+```
+
+Choose `hit_front`, `hit_back`, `hit_left` or `hit_right` by incoming direction, or `hit_head`, `hit_torso` or `hit_arm` for local damage. Expect one `flinch` at the struck joint. The clips author additive layers against rest. To keep an existing upper attack on the same joints, use the player's hit reaction control with a sampled local transform and remove it on interruption. Use `stagger` on the full layer for a heavy hit.
+
+Play `knockdown` on the full layer. Expect `ground` on landing. Accept `getup` while the matching window is open and blend into walking after `plant` and the rise. If the player stays down, the final pose holds. For lethal hits use `death_front` or `death_back` instead. These terminal falls hold and have no recovery input.
+
+```js
+guard.play('roll', {
+  layer: 'full',
+  travel: {
+    mode: 'extract',
+    consume(delta) {
+      const move = new THREE.Vector3().fromArray(delta.translation);
+      guard.root.position.add(move.applyQuaternion(guard.root.quaternion));
+      guard.root.position.z = Math.max(0, guard.root.position.z);
+    },
+  },
+});
+```
+
+This example places a wall at Z = 0 for an actor facing north. The host consumes the entire request even when it rejects the step. Unobstructed travel is 1.5 m. `evade` opens at 0.2 s and closes at 0.7 s. `recover` permits an early exit from 0.82 to 0.96 s. On Bevy enable `extract_travel`, take the delta once per update and apply the same collision rule.
+
+### Work with a tool or an empty hand
+
+```js
+const worker = await runtime.spawn('worker', { world });
+const pick = await worker.equip('main_hand', 'pickaxe');
+pick.root.rotation.x = -Math.PI / 2;
+worker.play('driving_pivot', { layer: 'base', transitionDuration: 0 });
+worker.play('mining', { layer: 'upper', transitionDuration: 0 });
+```
+
+On `chip`, check the pick head against the block once. With `long_axe`, play `woodcutting` over the same pivot and check the trunk on `chop`. Both tools need a free support hand. Repeat the pair for another stroke or return to `walk`. A `stop` window allows an early exit.
+
+For fishing, equip `fishing_rod` with the same rotation and stand still. Play `cast_line` on upper. Launch the lure from the rod tip on `release`. Start the `reel` loop when the player winds in. Expect one `take_up` per turn. The host owns the free line, lure and catch.
+
+With empty hands, run `pickup` on full and collect on `take`. Play `interact_use` on upper to press a switch on `activate`. The `apothecary` carries a flask. Play `consume_item` on upper and apply the potion on `drink`. Check range and inventory in the host before acting on any of these events.
+
 ## Two clips on one heron
 
 In the [showcase project](/downloads/showcase.zip), open `assets/models/tideline_heron.ashfox` and find `motions = [idle = moves.watch, fish = moves.fish]`. The three-second idle and two-second fishing cycle in `std/model/motion/wading` share the Winged rig. Follow the rotations of `neck` and `head` to see how they combine at the tip of the bill. Render `portrait` for the pose at 0.5 seconds or `movement` for a full cycle.

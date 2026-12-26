@@ -209,22 +209,152 @@ thigh_r=none;
 shin_r=none;
 }
 }
-export motion biped_dodge_roll : biped.BipedRig{ purpose = action;
-duration=0.84s;
-travel = flight((0,0,0,0,0), (0.15,0,0,0,0), (0.275,0,5u,-6u,0), (0.4,0,9u,-12u,0), (0.525,0,5u,-18u,0), (0.65,0,0,-24u,0), (1,0,0,-24u,0));
-track spine.rotation { key 0s=(0,0,0) smooth; key 0.3s=(-38deg,0,0) smooth; key 0.5s=(-38deg,0,0) smooth; key 0.84s=(0,0,0) smooth; }
-track neck.rotation { key 0s=(0,0,0) smooth; key 0.27s=(-42deg,0,0) smooth; key 0.5s=(-42deg,0,0) smooth; key 0.84s=(0,0,0) smooth; }
-fps=30;
-loop=once;
-layer lower : biped_dodge_recovery{
-footstep_sound=footstep_default;
-torso=none;
-arm_l=none;
-arm_r=none;
-thigh_l=none;
-shin_l=none;
-thigh_r=none;
-shin_r=none;
-}
+export motion biped_dodge_roll : biped.BipedRig {
+  purpose = action;
+  duration = 1s;
+  fps = 30;
+  loop = once;
+  rest_relative = true;
+  travel = flight((0,0,0,0,0), (0.2,0,0,0,0), (0.8,0,0,-24u,0), (1,0,0,-24u,0));
+  cue 0.2s sound "footstep_default" at foot_l;
+  cue 0.8s sound "footstep_default" at foot_r;
+  cue 0.2s..0.7s event "evade" as i_frame;
+  cue 0.82s..0.96s event "recover" as cancel_window;
+   track pelvis.position {
+    key 0s = (0, 0u, 0u) linear;
+    key 0.166667s = (0, -3u, 0u) linear;
+    key 0.2s = (0, -3.53u, 0u) linear;
+    key 0.233333s = (0, -3.25u, 0u) linear;
+    key 0.266667s = (0, 0.4u, 0u) linear;
+    key 0.3s = (0, 4.4u, 0u) linear;
+    key 0.333333s = (0, 4.2u, 0u) linear;
+    key 0.366667s = (0, 2.1u, 0u) linear;
+    key 0.4s = (0, -0.3u, 0u) linear;
+    key 0.466667s = (0, -5.2u, 0u) linear;
+    key 0.5s = (0, -5.8u, 0u) linear;
+    key 0.533333s = (0, -7.25u, 0u) linear;
+    key 0.6s = (0, -8.15u, 0u) linear;
+    key 0.666667s = (0, -9.9u, 0u) linear;
+    key 0.7s = (0, -9.7u, 0u) linear;
+    key 0.766667s = (0, -5.1u, 0u) linear;
+    key 0.8s = (0, -3.53u, 0u) linear;
+    key 0.9s = (0, -2u, 0u) linear;
+    key 1s = (0, 0u, 0u) linear;
+  }
+  track pelvis.rotation {
+    key 0s = (0, 0, 0) linear;
+    key 0.2s = (0, 0, 0) linear;
+    key 0.333333s = (-69deg, 0, 0) linear;
+    key 0.5s = (-178deg, 0, 0) linear;
+    key 0.666667s = (-286deg, 0, 0) linear;
+    key 0.8s = (-360deg, 0, 0) linear;
+    key 1s = (-360deg, 0, 0) linear;
+  }
+  track spine.rotation {
+    key 0s = (0, 0, 0) linear;
+    key 0.2s = (-32deg, 0, 0) linear;
+    key 0.3s = (-62deg, 0, 0) linear;
+    key 0.633333s = (-62deg, 0, 0) linear;
+    key 0.8s = (-24deg, 0, 0) linear;
+    key 1s = (0, 0, 0) linear;
+  }
+  track chest.rotation {
+    key 0s = (0, 0, 0) linear;
+    key 0.2s = (-24deg, 0, 0) linear;
+    key 0.3s = (-61deg, 0, 0) linear;
+    key 0.633333s = (-61deg, 0, 0) linear;
+    key 0.8s = (-12deg, 0, 0) linear;
+    key 1s = (0, 0, 0) linear;
+  }
+  track neck.rotation {
+    key 0s = (0, 0, 0) linear;
+    key 0.2s = (-14deg, 0, 0) linear;
+    key 0.333333s = (-45deg, 0, 0) linear;
+    key 0.633333s = (-45deg, 0, 0) linear;
+    key 0.8s = (12deg, 0, 0) linear;
+    key 1s = (0, 0, 0) linear;
+  }
+  track left_arm.rotation {
+    key 0s = (0, 0, 0) linear;
+    key 0.166667s = (89deg, 0, -21deg) linear;
+    key 0.3s = (32deg, 0, -28deg) linear;
+    key 0.533333s = (14deg, 0, -16deg) linear;
+    key 0.766667s = (80deg, 0, -23deg) linear;
+    key 1s = (0, 0, 0) linear;
+  }
+  track left_forearm.rotation {
+    key 0s = (0, 0, 0) linear;
+    key 0.233333s = (39deg, 0, 0) linear;
+    key 0.4s = (127deg, 0, 0) linear;
+    key 0.633333s = (123deg, 0, 0) linear;
+    key 0.8s = (22deg, 0, 0) linear;
+    key 1s = (0, 0, 0) linear;
+  }
+  track left_leg.rotation {
+    key 0s = (0, 0, 0) linear;
+    key 0.2s = (41.953698deg, 0, 0) linear;
+    key 0.333333s = (98deg, 0, 0) linear;
+    key 0.666667s = (98deg, 0, 0) linear;
+    key 0.8s = (41.953698deg, 0, 0) linear;
+    key 1s = (0, 0, 0) linear;
+  }
+  track left_shin.rotation {
+    key 0s = (0, 0, 0) linear;
+    key 0.2s = (-105deg, 0, 0) linear;
+    key 0.333333s = (-129deg, 0, 0) linear;
+    key 0.666667s = (-129deg, 0, 0) linear;
+    key 0.8s = (-105deg, 0, 0) linear;
+    key 1s = (0, 0, 0) linear;
+  }
+  track left_foot.rotation {
+    key 0s = (0, 0, 0) linear;
+    key 0.2s = (63.046302deg, 0, 0) linear;
+    key 0.333333s = (-35deg, 0, 0) linear;
+    key 0.666667s = (-35deg, 0, 0) linear;
+    key 0.8s = (63.046302deg, 0, 0) linear;
+    key 1s = (0, 0, 0) linear;
+  }
+  track right_arm.rotation {
+    key 0s = (0, 0, 0) linear;
+    key 0.166667s = (89deg, 0, 21deg) linear;
+    key 0.3s = (32deg, 0, 28deg) linear;
+    key 0.533333s = (14deg, 0, 16deg) linear;
+    key 0.766667s = (80deg, 0, 23deg) linear;
+    key 1s = (0, 0, 0) linear;
+  }
+  track right_forearm.rotation {
+    key 0s = (0, 0, 0) linear;
+    key 0.233333s = (39deg, 0, 0) linear;
+    key 0.4s = (127deg, 0, 0) linear;
+    key 0.633333s = (123deg, 0, 0) linear;
+    key 0.8s = (22deg, 0, 0) linear;
+    key 1s = (0, 0, 0) linear;
+  }
+  track right_leg.rotation {
+    key 0s = (0, 0, 0) linear;
+    key 0.2s = (41.953698deg, 0, 0) linear;
+    key 0.333333s = (98deg, 0, 0) linear;
+    key 0.666667s = (98deg, 0, 0) linear;
+    key 0.8s = (41.953698deg, 0, 0) linear;
+    key 1s = (0, 0, 0) linear;
+  }
+  track right_shin.rotation {
+    key 0s = (0, 0, 0) linear;
+    key 0.2s = (-105deg, 0, 0) linear;
+    key 0.333333s = (-129deg, 0, 0) linear;
+    key 0.666667s = (-129deg, 0, 0) linear;
+    key 0.8s = (-105deg, 0, 0) linear;
+    key 1s = (0, 0, 0) linear;
+  }
+  track right_foot.rotation {
+    key 0s = (0, 0, 0) linear;
+    key 0.2s = (63.046302deg, 0, 0) linear;
+    key 0.333333s = (-35deg, 0, 0) linear;
+    key 0.666667s = (-35deg, 0, 0) linear;
+    key 0.8s = (63.046302deg, 0, 0) linear;
+    key 1s = (0, 0, 0) linear;
+  }
+  ik leg_l { foot_lock = 0s..0.2s; foot_lock = 0.8s..1s; }
+  ik leg_r { foot_lock = 0s..0.2s; foot_lock = 0.8s..1s; }
 }
 }

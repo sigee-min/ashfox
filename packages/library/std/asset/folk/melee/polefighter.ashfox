@@ -1,0 +1,30 @@
+ashfox 1
+model polefighter {
+  import "std/model/rig/biped" as rig;
+  import "std/model/anatomy/human_body" as human;
+  import "std/model/anatomy/expedition" as kit;
+  import "std/model/motion/humanoid/twohand_melee" as heavy;
+  import "std/model/motion/humanoid/polearm_melee" as shaft;
+  import "std/model/motion/humanoid/melee_footwork" as stance;
+  import "std/model/motion/humanoid/locomotion" as travel;
+
+  settings { density = 16; forward = north; profile = creature; }
+  skeleton = rig.BipedSkeleton;
+  motions = [
+    walk = travel.biped_walk,
+    lunge = stance.lunge,
+    driving_pivot = stance.driving_pivot,
+    hammer_plant = stance.hammer_plant,
+    turn_step = stance.turn_step,
+    twohand_idle = heavy.twohand_idle,
+    twohand_slash = heavy.twohand_slash,
+    greatsword_spin = heavy.greatsword_spin,
+    greatsword_guard = heavy.greatsword_guard,
+    spear_brace = heavy.spear_brace,
+    spear_thrust = shaft.spear_thrust,
+    spear_sweep = shaft.spear_sweep,
+    axe_chop = shaft.axe_chop,
+    hammer_slam = shaft.hammer_slam
+  ];
+  use body : human.HumanBody { skeleton = rig.BipedRig; skin = kit.uniform; face_surf = kit.eyes; }
+}

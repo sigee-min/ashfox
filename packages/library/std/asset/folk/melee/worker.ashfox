@@ -1,0 +1,24 @@
+ashfox 1
+model worker {
+  import "std/model/rig/biped" as rig;
+  import "std/model/anatomy/human_body" as human;
+  import "std/model/anatomy/expedition" as kit;
+  import "std/model/motion/humanoid/livelihood" as work;
+  import "std/model/motion/humanoid/lifecycle" as life;
+  import "std/model/motion/humanoid/melee_footwork" as stance;
+  import "std/model/motion/humanoid/locomotion" as travel;
+
+  settings { density = 16; forward = north; profile = creature; }
+  skeleton = rig.BipedSkeleton;
+  motions = [
+    walk = travel.biped_walk,
+    driving_pivot = stance.driving_pivot,
+    mining = work.mining,
+    woodcutting = work.woodcutting,
+    cast_line = work.cast_line,
+    reel = work.reel,
+    pickup = life.biped_pickup,
+    interact_use = life.biped_interact_use
+  ];
+  use body : human.HumanBody { skeleton = rig.BipedRig; skin = kit.uniform; face_surf = kit.eyes; }
+}

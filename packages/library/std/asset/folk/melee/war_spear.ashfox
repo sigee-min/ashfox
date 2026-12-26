@@ -1,0 +1,48 @@
+ashfox 1
+model war_spear {
+  import "std/model/prop/weapon" as arms;
+  import "std/core/hook/combat" as combat;
+  import "std/core/material/finish" as finish;
+
+  surface Tempered {
+    material opaque { edge_wear = 0; }
+    texture forged {
+      density = 2;
+      atlas = (128px, 128px);
+      background = iron;
+      background_alpha = 255;
+      palette {
+        iron = ramp(#34465c, warm);
+        blade = ramp(#d3edfa, cool);
+        gold = ramp(#ed7638, warm);
+        wood = ramp(#ae7544, warm);
+      }
+      chart war_spear_butt : finish.shaded_leather { fill = gold; }
+      chart war_spear_haft : finish.shaded_leather { fill = wood; }
+      chart war_spear_socket : finish.shaded_leather { fill = iron; }
+      chart war_spear_head : finish.shaded_leather { fill = blade; }
+      chart war_spear_tip : finish.shaded_leather { fill = blade; }
+    }
+  }
+
+  component WarSpear {
+    requires rig frame : arms.TwoHandRig;
+    requires surface skin : Tempered;
+    bind bone root to frame.root;
+    geometry {
+      bone root {
+        cube butt { at = (-1u, 0u, -1u); size = (2u, 2u, 2u); surface = skin.war_spear_butt; }
+        cube haft { at = (-0.5u, 2u, -0.5u); size = (1u, 13u, 1u); surface = skin.war_spear_haft; }
+        cube socket { at = (-1u, 15u, -1u); size = (2u, 2u, 2u); surface = skin.war_spear_socket; }
+        cube head { at = (-1.5u, 17u, -0.5u); size = (3u, 3u, 1u); surface = skin.war_spear_head; }
+        cube tip { at = (-0.5u, 20u, -0.5u); size = (1u, 2u, 1u); surface = skin.war_spear_tip; }
+      }
+    }
+  }
+
+
+  settings { density = 16; forward = north; profile = prop; }
+  skeleton = arms.SpearSkeleton;
+  use item : WarSpear { frame = arms.TwoHandRig; skin = Tempered; }
+  meta weapon : combat.WeaponMeta { weapon_id = "war_spear"; kind = twohand_melee; hands = 2; motion_set = "twohand_melee"; }
+}

@@ -197,6 +197,21 @@ registerTest(
     assert.equal(walk?.ashfoxPurpose, 'stride');
     assert.ok(walk!.ashfoxTravel!.cycle.translation[2] < 0);
     assert.ok(walk!.ashfoxTravel!.contacts.left_foot?.length);
+    const [sentinel] = compileActors({
+      sentinel: loadStdLibsCached().get('std/asset/folk/melee/sentinel')!,
+    });
+    const roll = (await exportModelProductToGlb(sentinel!)).gltf.animations?.find((a) =>
+      a.extras?.ashfoxActions?.includes('roll'),
+    )?.extras;
+    assert.deepEqual(roll?.ashfoxTravel?.cycle.translation, [0, 0, -1.5]);
+    assert.deepEqual(roll?.ashfoxTravel?.contacts.left_foot, [
+      { start: 0, end: 0.2 },
+      { start: 0.8, end: 1 },
+    ]);
+    assert.deepEqual(
+      roll?.ashfoxCues?.filter((c) => c.semantic === 'i_frame').map((c) => c.phase),
+      [0.2, 0.7],
+    );
     const wave =
       'tail_chain,1.5,35deg,1,false,(tail_base,0,1,1),(tail_mid,0,0.5,1),(tail_tip,0.5,1,1)';
     for (const [source, moving] of [
@@ -425,6 +440,9 @@ registerTest(
       const [prod] = compileActors({ [id]: bipedSource(skel, id, contactMotion) });
       const exported = await exportModelProductToGlb(prod!);
       assert.equal(exported.gltf.scenes[0]?.extras?.ashfox?.rig?.contract, 'BipedRig', skel);
+      const stance = exported.gltf.animations?.[0]?.extras?.ashfoxTravel;
+      assert.equal(stance?.speed, 0);
+      assert.deepEqual(stance?.contacts.right_foot, [{ start: 0.45, end: 0.95 }]);
       for (const [slotId, boneId] of Object.entries(armorJoints('biped'))) {
         assertBoneParentedAnchor(exported.gltf, slotId, boneId, 'rig.socket', skel);
       }

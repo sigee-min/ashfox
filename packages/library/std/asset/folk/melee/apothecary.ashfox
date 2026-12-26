@@ -1,0 +1,44 @@
+ashfox 1
+model apothecary {
+  import "std/core/material/finish" as finish;
+  import "std/model/rig/biped" as rig;
+  import "std/model/anatomy/human_body" as human;
+  import "std/model/anatomy/expedition" as kit;
+  import "std/model/motion/humanoid/lifecycle" as life;
+
+  surface Potion {
+    material opaque { edge_wear = 0; }
+    texture steel {
+      density = 2;
+      atlas = (128px, 128px);
+      background = grip;
+      background_alpha = 255;
+      palette {
+        grip = ramp(#ba1a55, warm);
+        edge = ramp(#ff6998, cool);
+        guard = ramp(#bda873, warm);
+      }
+      chart tonic : finish.shaded_leather { fill = grip; }
+      chart neck : finish.shaded_leather { fill = guard; }
+      chart lip : finish.shaded_leather { fill = edge; }
+    }
+  }
+  component Flask {
+    requires rig frame : rig.BipedRig;
+    requires surface skin : Potion;
+    bind bone main to frame.weapon;
+    geometry {
+      bone main {
+        cube bottle { at = (4u, 9u, -2.5u); size = (3u, 3u, 3u); surface = skin.tonic; }
+        cube neck { at = (5u, 10u, -3.5u); size = (1u, 1u, 1u); surface = skin.neck; }
+        cube rim { at = (4.5u, 9.5u, -4.5u); size = (2u, 2u, 1u); surface = skin.lip; }
+      }
+    }
+  }
+
+  settings { density = 16; forward = north; profile = creature; }
+  skeleton = rig.BipedSkeleton;
+  motions = [consume_item = life.biped_consume_item];
+  use body : human.HumanBody { skeleton = rig.BipedRig; skin = kit.uniform; face_surf = kit.eyes; }
+  use vial : Flask { frame = rig.BipedRig; skin = Potion; }
+}

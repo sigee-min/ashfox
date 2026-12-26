@@ -1,0 +1,52 @@
+ashfox 1
+model greatblade {
+  import "std/model/prop/weapon" as arms;
+  import "std/core/hook/combat" as combat;
+  import "std/core/material/finish" as finish;
+
+  surface Tempered {
+    material opaque { edge_wear = 0; }
+    texture forged {
+      density = 2;
+      atlas = (128px, 128px);
+      background = iron;
+      background_alpha = 255;
+      palette {
+        iron = ramp(#34465c, warm);
+        blade = ramp(#d3edfa, cool);
+        gold = ramp(#f6b84e, warm);
+        wood = ramp(#93452a, warm);
+      }
+      chart greatblade_pommel : finish.shaded_leather { fill = gold; }
+      chart greatblade_wrap : finish.shaded_leather { fill = wood; }
+      chart greatblade_quillon : finish.shaded_leather { fill = gold; }
+      chart greatblade_fuller : finish.shaded_leather { fill = iron; }
+      chart greatblade_edge : finish.shaded_leather { fill = blade; }
+      chart greatblade_back : finish.shaded_leather { fill = blade; }
+      chart greatblade_point : finish.shaded_leather { fill = blade; }
+    }
+  }
+
+  component Greatblade {
+    requires rig frame : arms.TwoHandRig;
+    requires surface skin : Tempered;
+    bind bone root to frame.root;
+    geometry {
+      bone root {
+        cube pommel { at = (-1u, 0u, -1u); size = (2u, 2u, 2u); surface = skin.greatblade_pommel; }
+        cube wrap { at = (-0.5u, 2u, -0.5u); size = (1u, 3u, 1u); surface = skin.greatblade_wrap; }
+        cube quillon { at = (-4u, 5u, -1u); size = (8u, 1u, 2u); surface = skin.greatblade_quillon; }
+        cube fuller { at = (-1u, 6u, -0.5u); size = (2u, 11u, 1u); surface = skin.greatblade_fuller; }
+        cube edge { at = (-2u, 6u, -0.5u); size = (1u, 11u, 1u); surface = skin.greatblade_edge; }
+        cube back { at = (1u, 6u, -0.5u); size = (1u, 11u, 1u); surface = skin.greatblade_back; }
+        cube point { at = (-1u, 17u, -0.5u); size = (2u, 2u, 1u); surface = skin.greatblade_point; }
+      }
+    }
+  }
+
+
+  settings { density = 16; forward = north; profile = prop; }
+  skeleton = arms.GreatswordSkeleton;
+  use item : Greatblade { frame = arms.TwoHandRig; skin = Tempered; }
+  meta weapon : combat.WeaponMeta { weapon_id = "greatblade"; kind = twohand_melee; hands = 2; motion_set = "twohand_melee"; }
+}

@@ -1,0 +1,311 @@
+ashfox 1
+module impacts {
+  import "std/model/rig/biped" as biped;
+
+  export motion hit_back : biped.BipedRig {
+    purpose = action;
+    duration = 0.5s;
+    fps = 30;
+    loop = once;
+    rest_relative = true;
+    pose ready {
+      spine.rotation = (0, 0, 0);
+      chest.rotation = (0, 0, 0);
+      head.rotation = (0, 0, 0);
+      left_arm.rotation = (0, 0, 0);
+    }
+    pose impact {
+      spine.rotation = (-21deg, 7deg, 0);
+      chest.rotation = (-17deg, 5deg, -5deg);
+      head.rotation = (8deg, 0, 0);
+      left_arm.rotation = (-36deg, 0, -43deg);
+    }
+    pose echo {
+      spine.rotation = (-8deg, -6deg, 0);
+      chest.rotation = (-11deg, -8deg, 3deg);
+      head.rotation = (-22deg, 12deg, 2deg);
+      left_arm.rotation = (13deg, 0, -21deg);
+    }
+    layer response {
+      mode = additive;
+      mask = [spine, chest, head, left_arm];
+      at 0s pose ready linear;
+      at 0.1s pose impact linear;
+      at 0.2s pose echo linear;
+      at 0.5s pose ready linear;
+    }
+    cue 0.1s sound "mob_hurt" at chest;
+    cue 0.1s event "flinch" at spine as impact;
+  }
+
+  export motion hit_left : biped.BipedRig {
+    purpose = action;
+    duration = 0.466667s;
+    fps = 30;
+    loop = once;
+    rest_relative = true;
+    pose ready {
+      chest.rotation = (0, 0, 0);
+      left_arm.rotation = (0, 0, 0);
+      head.rotation = (0, 0, 0);
+    }
+    pose impact {
+      chest.rotation = (-4deg, -26deg, -23deg);
+      left_arm.rotation = (42deg, 0, 24deg);
+      head.rotation = (0, 17deg, 11deg);
+    }
+    pose echo {
+      chest.rotation = (8deg, -16deg, -9deg);
+      left_arm.rotation = (17deg, 0, -29deg);
+      head.rotation = (-11deg, -19deg, -20deg);
+    }
+    layer response {
+      mode = additive;
+      mask = [chest, left_arm, head];
+      at 0s pose ready linear;
+      at 0.066667s pose impact linear;
+      at 0.166667s pose echo linear;
+      at 0.466667s pose ready linear;
+    }
+    cue 0.066667s sound "mob_hurt" at chest;
+    cue 0.066667s event "flinch" at chest as impact;
+  }
+
+  export motion hit_right : biped.BipedRig {
+    purpose = action;
+    duration = 0.533333s;
+    fps = 30;
+    loop = once;
+    rest_relative = true;
+    pose ready {
+      spine.rotation = (0, 0, 0);
+      chest.rotation = (0, 0, 0);
+      right_arm.rotation = (0, 0, 0);
+      head.rotation = (0, 0, 0);
+    }
+    pose impact {
+      spine.rotation = (-6deg, 13deg, 15deg);
+      chest.rotation = (9deg, 18deg, 16deg);
+      right_arm.rotation = (-23deg, 0, 54deg);
+      head.rotation = (-6deg, -12deg, -8deg);
+    }
+    pose echo {
+      spine.rotation = (0, 5deg, 7deg);
+      chest.rotation = (-5deg, 4deg, 3deg);
+      right_arm.rotation = (28deg, 0, 18deg);
+      head.rotation = (7deg, 24deg, 21deg);
+    }
+    layer response {
+      mode = additive;
+      mask = [spine, chest, right_arm, head];
+      at 0s pose ready linear;
+      at 0.1s pose impact linear;
+      at 0.2s pose echo linear;
+      at 0.533333s pose ready linear;
+    }
+    cue 0.1s sound "mob_hurt" at chest;
+    cue 0.1s event "flinch" at spine as impact;
+  }
+
+  export motion hit_head : biped.BipedRig {
+    purpose = action;
+    duration = 0.4s;
+    fps = 30;
+    loop = once;
+    rest_relative = true;
+    pose ready {
+      neck.rotation = (0, 0, 0);
+      head.rotation = (0, 0, 0);
+    }
+    pose impact {
+      neck.rotation = (13deg, 0, 0);
+      head.rotation = (25deg, -34deg, 12deg);
+    }
+    pose echo {
+      neck.rotation = (2deg, 5deg, 0);
+      head.rotation = (-14deg, 18deg, -5deg);
+    }
+    layer response {
+      mode = additive;
+      mask = [neck, head];
+      at 0s pose ready linear;
+      at 0.066667s pose impact linear;
+      at 0.166667s pose echo linear;
+      at 0.4s pose ready linear;
+    }
+    cue 0.066667s sound "mob_hurt" at chest;
+    cue 0.066667s event "flinch" at neck as impact;
+  }
+
+  export motion hit_arm : biped.BipedRig {
+    purpose = action;
+    duration = 0.466667s;
+    fps = 30;
+    loop = once;
+    rest_relative = true;
+    pose ready {
+      right_arm.rotation = (0, 0, 0);
+      right_forearm.rotation = (0, 0, 0);
+      right_hand.rotation = (0, 0, 0);
+    }
+    pose impact {
+      right_arm.rotation = (-18deg, 9deg, 42deg);
+      right_forearm.rotation = (61deg, -24deg, 0);
+      right_hand.rotation = (-17deg, 0, 9deg);
+    }
+    pose echo {
+      right_arm.rotation = (8deg, 12deg, 24deg);
+      right_forearm.rotation = (36deg, 17deg, 8deg);
+      right_hand.rotation = (14deg, 0, 0);
+    }
+    layer response {
+      mode = additive;
+      mask = [right_arm, right_forearm, right_hand];
+      at 0s pose ready linear;
+      at 0.1s pose impact linear;
+      at 0.2s pose echo linear;
+      at 0.466667s pose ready linear;
+    }
+    cue 0.1s sound "mob_hurt" at chest;
+    cue 0.1s event "flinch" at right_arm as impact;
+  }
+
+  export motion hit_torso : biped.BipedRig {
+    purpose = action;
+    duration = 0.566667s;
+    fps = 30;
+    loop = once;
+    rest_relative = true;
+    pose ready {
+      spine.rotation = (0, 0, 0);
+      chest.rotation = (0, 0, 0);
+      left_forearm.rotation = (0, 0, 0);
+    }
+    pose impact {
+      spine.rotation = (-17deg, 0, 0);
+      chest.rotation = (-20deg, -14deg, 0);
+      left_forearm.rotation = (68deg, 0, 0);
+    }
+    pose echo {
+      spine.rotation = (-10deg, 0, 0);
+      chest.rotation = (-7deg, 11deg, 5deg);
+      left_forearm.rotation = (42deg, 0, 0);
+    }
+    layer response {
+      mode = additive;
+      mask = [spine, chest, left_forearm];
+      at 0s pose ready linear;
+      at 0.1s pose impact linear;
+      at 0.2s pose echo linear;
+      at 0.566667s pose ready linear;
+    }
+    cue 0.1s sound "mob_hurt" at chest;
+    cue 0.1s event "flinch" at spine as impact;
+  }
+
+  export motion knockdown : biped.BipedRig {
+    purpose = action;
+    duration = 0.8s;
+    fps = 30;
+    loop = hold_on_last_frame;
+    rest_relative = true;
+    pose stand {
+      pelvis.position = (0, 0, 0);
+      pelvis.rotation = (0, 0, 0);
+      spine.rotation = (0, 0, 0);
+      head.rotation = (0, 0, 0);
+      left_arm.rotation = (0, 0, 0);
+      right_arm.rotation = (0, 0, 0);
+      left_leg.rotation = (0, 0, 0);
+      right_leg.rotation = (0, 0, 0);
+      left_shin.rotation = (0, 0, 0);
+      right_shin.rotation = (0, 0, 0);
+      left_foot.rotation = (0, 0, 0);
+      right_foot.rotation = (0, 0, 0);
+    }
+    pose fling {
+      pelvis.position = (0, -0.5u, 1u);
+      pelvis.rotation = (17deg, 0, 0);
+      spine.rotation = (17deg, 0, 0);
+      head.rotation = (-19deg, 0, 0);
+      left_arm.rotation = (75deg, 0, -47deg);
+      right_arm.rotation = (51deg, 0, 47deg);
+      left_leg.rotation = (23deg, 0, 0);
+      right_leg.rotation = (23deg, 0, 0);
+      left_shin.rotation = (-72deg, 0, 0);
+      right_shin.rotation = (-72deg, 0, 0);
+      left_foot.rotation = (32deg, 0, 0);
+      right_foot.rotation = (32deg, 0, 0);
+    }
+    pose drop {
+      pelvis.position = (0, -6u, 2u);
+      pelvis.rotation = (57deg, 0, 0);
+      spine.rotation = (5deg, 0, 0);
+      head.rotation = (-14deg, 0, 0);
+      left_arm.rotation = (101deg, 0, -39deg);
+      right_arm.rotation = (83deg, 0, 39deg);
+      left_leg.rotation = (43deg, 0, 0);
+      right_leg.rotation = (43deg, 0, 0);
+      left_shin.rotation = (-54deg, 0, 0);
+      right_shin.rotation = (-54deg, 0, 0);
+      left_foot.rotation = (-35deg, 0, 0);
+      right_foot.rotation = (-35deg, 0, 0);
+    }
+    pose land {
+      pelvis.position = (0, -9.83u, 3u);
+      pelvis.rotation = (79deg, 0, 0);
+      spine.rotation = (-3deg, 0, 0);
+      head.rotation = (-24deg, 0, 0);
+      left_arm.rotation = (29deg, 0, -56deg);
+      right_arm.rotation = (17deg, 0, 56deg);
+      left_leg.rotation = (18deg, 0, 0);
+      right_leg.rotation = (18deg, 0, 0);
+      left_shin.rotation = (-13deg, 0, 0);
+      right_shin.rotation = (-13deg, 0, 0);
+      left_foot.rotation = (-34deg, 0, 0);
+      right_foot.rotation = (-34deg, 0, 0);
+    }
+    pose bounce {
+      pelvis.position = (0, -9.28u, 3u);
+      pelvis.rotation = (72deg, 0, 0);
+      spine.rotation = (-5deg, 0, 0);
+      head.rotation = (-16deg, 0, 0);
+      left_arm.rotation = (37deg, 0, -65deg);
+      right_arm.rotation = (32deg, 0, 65deg);
+      left_leg.rotation = (24deg, 0, 0);
+      right_leg.rotation = (24deg, 0, 0);
+      left_shin.rotation = (-15deg, 0, 0);
+      right_shin.rotation = (-15deg, 0, 0);
+      left_foot.rotation = (-37deg, 0, 0);
+      right_foot.rotation = (-37deg, 0, 0);
+    }
+    pose down {
+      pelvis.position = (0, -9.83u, 3u);
+      pelvis.rotation = (79deg, 0, 0);
+      spine.rotation = (-3deg, 0, 0);
+      head.rotation = (-24deg, 0, 0);
+      left_arm.rotation = (29deg, 0, -56deg);
+      right_arm.rotation = (17deg, 0, 56deg);
+      left_leg.rotation = (18deg, 0, 0);
+      right_leg.rotation = (18deg, 0, 0);
+      left_shin.rotation = (-13deg, 0, 0);
+      right_shin.rotation = (-13deg, 0, 0);
+      left_foot.rotation = (-34deg, 0, 0);
+      right_foot.rotation = (-34deg, 0, 0);
+    }
+    layer body : override {
+      mask = [pelvis, spine, head, left_arm, right_arm, left_leg, right_leg, left_shin, right_shin, left_foot, right_foot];
+      at 0s pose stand linear;
+      at 0.133333s pose fling linear;
+      at 0.333333s pose drop linear;
+      at 0.466667s pose land linear;
+      at 0.533333s pose land linear;
+      at 0.6s pose bounce linear;
+      at 0.666667s pose down linear;
+      at 0.8s pose down linear;
+    }
+    cue 0.1s sound "mob_hurt" at chest;
+    cue 0.466667s event "ground" at pelvis as impact;
+    cue 0.666667s..0.8s event "getup" as cancel_window;
+  }
+}

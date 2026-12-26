@@ -1,0 +1,47 @@
+ashfox 1
+model fishing_rod {
+  import "std/model/prop/weapon" as arms;
+  import "std/core/material/finish" as finish;
+
+  surface Tempered {
+    material opaque { edge_wear = 0; }
+    texture forged {
+      density = 2;
+      atlas = (128px, 128px);
+      background = iron;
+      background_alpha = 255;
+      palette {
+        iron = ramp(#36504d, warm);
+        blade = ramp(#d3edfa, cool);
+        gold = ramp(#ed7638, warm);
+        wood = ramp(#ae7544, warm);
+      }
+      chart cork : finish.shaded_leather { fill = wood; }
+      chart rod : finish.shaded_leather { fill = iron; }
+      chart reel : finish.shaded_leather { fill = gold; }
+      chart crank : finish.shaded_leather { fill = blade; }
+      chart guide : finish.shaded_leather { fill = blade; }
+      chart line : finish.shaded_leather { fill = blade; }
+    }
+  }
+
+  component FishingRod {
+    requires rig frame : arms.TwoHandRig;
+    requires surface skin : Tempered;
+    bind bone root to frame.root;
+    geometry {
+      bone root {
+        cube cork { at = (-1u, 0, -1u); size = (2u, 5u, 2u); surface = skin.cork; }
+        cube rod { at = (-0.5u, 5u, -0.5u); size = (1u, 17u, 1u); surface = skin.rod; }
+        cube reel { at = (-2u, 4u, -3u); size = (3u, 3u, 2u); surface = skin.reel; }
+        cube crank { at = (-3u, 5u, -3u); size = (1u, 1u, 3u); surface = skin.crank; }
+        cube guide { at = (-0.5u, 21u, -2.5u); size = (1u, 1u, 2u); surface = skin.guide; }
+        cube line { at = (-0.5u, 7u, -2.5u); size = (1u, 14u, 1u); surface = skin.line; }
+      }
+    }
+  }
+
+  settings { density = 16; forward = north; profile = prop; }
+  skeleton = arms.SpearSkeleton;
+  use item : FishingRod { frame = arms.TwoHandRig; skin = Tempered; }
+}
