@@ -11,7 +11,33 @@ export function replayUx(create = createUxSession, step = stepUxSession) {
         typeof v === 'string' && Object.hasOwn(names, v) ? names[v] : v,
       );
     const { bindings, snapshots, viewports, steps } = resolve(traces);
-    let state = create(host.$view);
+    const { $view: view, $command: command } = host;
+    for (const { endpoint, ...control } of snapshots.initial) {
+      const { revision: expectedRevision, ...address } = endpoint;
+      const extra = { requestId: 44, view: 'host', kind: 'host', metadata: true };
+      const snapshot = [{ ...control, endpoint: { ...endpoint, ...extra } }];
+      const activate = { ...steps[0].events[1], phase: 'activate' };
+      const { resource, generation } = address;
+      const first = { ...steps[6].events[0], resource, generation };
+      const second = { ...first, requestId: 2 };
+      const tx = { view, ...address, expectedRevision };
+      const commit = { ...tx, kind: 'commit', command };
+      let session = create(view);
+      const frame = { snapshot, viewport: viewports.wide, bindings };
+      const run = (events: UxFrame<unknown>['events']) => {
+        const out = step(session, { ...frame, tick: session.tick + 1, events });
+        session = out.session;
+        return [out.requests, out.results, session.open.map((o) => o.request.requestId)];
+      };
+      assert.deepEqual(run([{ ...activate, edge: 1 }]), [[{ ...commit, requestId: 1 }], [], [1]]);
+      assert.deepEqual(run([first]), [[], [first], []]);
+      assert.deepEqual(run([{ ...activate, edge: 2 }]), [[{ ...commit, requestId: 2 }], [], [2]]);
+      assert.deepEqual(run([first]), [[], [], [2]]);
+      const reconcile = { ...tx, kind: 'reconcile', requestId: 2 };
+      assert.deepEqual(run([{ ...second, status: 'unknown' }]), [[reconcile], [], [2]]);
+      assert.deepEqual(run([second]), [[], [second], []]);
+    }
+    let state = create(view);
     for (const { tick, events, snapshot, viewport, expected } of steps) {
       const frame: UxFrame<unknown> = {
         tick,

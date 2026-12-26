@@ -4,6 +4,7 @@ import type {
   UxFrame,
   UxAnchor,
   UxControl,
+  UxEndpoint,
   UxEvent,
   UxResult,
   UxMutation,
@@ -115,17 +116,28 @@ function uxResolve<C>({ session, requests, results }: UxWork<C>, event: UxResult
   results.push(event);
 }
 
-function uxCommit<C>({ session, pending, requests }: UxWork<C>, control: UxControl, command: C) {
-  if (pending(control)) return;
-  const { revision, ...endpoint } = control.endpoint;
-  const request: UxMutation<C> = {
+function uxMutation<C>(
+  session: { view: string; nextId: number },
+  { resource, generation, revision, slot, target }: UxEndpoint,
+  command: C,
+): UxMutation<C> {
+  return {
     kind: 'commit',
     view: session.view,
     requestId: session.nextId++,
-    ...endpoint,
+    resource,
+    generation,
+    ...(slot === undefined ? { target } : { slot }),
     expectedRevision: revision,
     command,
   };
+}
+
+export { uxMutation };
+
+function uxCommit<C>({ session, pending, requests }: UxWork<C>, control: UxControl, command: C) {
+  if (pending(control)) return;
+  const request = uxMutation(session, control.endpoint, command);
   session.open.push({ request, reconciling: false });
   requests.push(request);
 }
