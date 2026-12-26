@@ -3,7 +3,20 @@
  * Boxes are structure-local, in 1/16 block, +Y up and half-open.
  */
 import { compareText } from '@ashfox/internal-contracts';
-import { classifyFootprintCell, octagonWallRange, OPPOSITE, OUTWARD, voxelAt } from '../spatial';
+import {
+  classifyFootprintCell,
+  northForwardInstanceYaw,
+  octagonWallRange,
+  OPPOSITE,
+  OUTWARD,
+  voxelAt,
+} from '../spatial';
+import { CUBE_FACE_DIRECTIONS } from '../../../model/scene';
+import { measureModelParts, partBounds } from '../../../model/collider';
+import type { CompiledModel } from '../../../model/compiled';
+import { canonicalRotatePoint } from '../../../model/transform';
+import { compiledModelToProjectDocument } from '../../../project/create';
+import { createFaceOpacityCheck } from '../../../textures/faceOpacity';
 import { resolveRoomGlazing } from './glazing';
 import type { StructureCatalog } from '../tiles';
 import { cacheBlockState } from '../mesh/atlasTiles';
@@ -86,18 +99,65 @@ const openingRecord = (
   };
 };
 
-/** Full blocks inside the clear volume, one box per vertical run. */
-const occluders = (grid: StructureGrid, room: StructureRoomMeta): readonly Box16[] => {
+// Round inward after removing floating-point error from cardinal rotations.
+const lower16 = (v: number) => Math.ceil(v * 16 - 1e-9);
+const upper16 = (v: number) => Math.floor(v * 16 + 1e-9);
+
+// A rotated hull's enclosing box would fill air next to its exposed faces.
+const modelBoxes = (model: CompiledModel, yaw: number) => {
+  const opaque = createFaceOpacityCheck(compiledModelToProjectDocument(model));
+  const boxes: Box16[] = [];
+  for (const { node, vertices } of measureModelParts(model.scene)) {
+    if (node.kind !== 'cube' || !CUBE_FACE_DIRECTIONS.every((d) => opaque(node.faces[d]))) continue;
+    const points = vertices.map((v) => canonicalRotatePoint(v, [0, yaw, 0]));
+    const { min, max } = partBounds(points);
+    if (points.some((p) => p.some((v, i) => v > min[i]! + 1e-9 && v < max[i]! - 1e-9))) continue;
+    const [x, y, z] = [lower16(min[0]), lower16(min[1]), lower16(min[2])];
+    const [u, v, w] = [upper16(max[0]), upper16(max[1]), upper16(max[2])];
+    if (x < u && y < v && z < w) boxes.push([x + 8, y, z + 8, u + 8, v, w + 8]);
+  }
+  return boxes;
+};
+
+const customBoxes = (grid: StructureGrid, models: Readonly<Record<string, CompiledModel>>) => {
+  const cache = new Map<string, Box16[]>();
+  const [width, , depth] = grid.size;
+  return (x: number, y: number, z: number) => {
+    const alias = grid.customTags[(y * depth + z) * width + x];
+    if (!alias) return;
+    const yaw = northForwardInstanceYaw(grid.states[voxelAt(grid, x, y, z)]!.facing ?? 'north');
+    const key = alias + '/' + yaw;
+    let boxes = cache.get(key);
+    if (!boxes) {
+      boxes = modelBoxes(models[alias]!, yaw);
+      cache.set(key, boxes);
+    }
+    if (boxes.length === 1 && boxes[0]!.every((n, i) => n === (i < 3 ? 0 : 16))) return;
+    return boxes;
+  };
+};
+
+/** Full blocks form vertical runs. Partial solids interrupt the run. */
+const occluders = (
+  grid: StructureGrid,
+  room: StructureRoomMeta,
+  custom: ReturnType<typeof customBoxes>,
+): readonly Box16[] => {
   const solid = roomGrid(grid).backs;
   const out: Box16[] = [];
   for (let x = room.from[0] + 1; x < room.to[0]; x += 1) {
     for (let z = room.from[2] + 1; z < room.to[2]; z += 1) {
-      for (let y = room.from[1] + 1, low = -1; y <= room.to[1]; y += 1) {
-        if (y < room.to[1] && solid(x, y, z)) low = low < 0 ? y : low;
-        else if (low >= 0) {
+      for (let y = room.from[1] + 1, low = Infinity; y <= room.to[1]; y += 1) {
+        const full = y < room.to[1] && solid(x, y, z);
+        const parts = full ? custom(x, y, z) : undefined;
+        if (full && !parts) low = Math.min(low, y);
+        else if (low < y) {
           out.push(cells([x, low, z], [x, y - 1, z]));
-          low = -1;
+          low = Infinity;
         }
+        parts?.forEach(([a, b, c, d, e, f]) =>
+          out.push([16 * x + a, 16 * y + b, 16 * z + c, 16 * x + d, 16 * y + e, 16 * z + f]),
+        );
       }
     }
   }
@@ -386,7 +446,12 @@ const stairOpenings = (
   return result;
 };
 
-export const resolveRoomGeometry = (grid: StructureGrid, catalog: StructureCatalog) => {
+export const resolveRoomGeometry = (
+  grid: StructureGrid,
+  catalog: StructureCatalog,
+  models: Readonly<Record<string, CompiledModel>>,
+) => {
+  const custom = customBoxes(grid, models);
   const idOf = (room: StructureRoomMeta): string => {
     const floor = grid.floors.find((f) => f.y === room.from[1])?.name ?? `y${room.from[1]}`;
     return `${grid.id}/${floor}/${room.name}`;
@@ -448,7 +513,7 @@ export const resolveRoomGeometry = (grid: StructureGrid, catalog: StructureCatal
       ceiling: ceilingSpans(grid, room, rooms, idOf),
       walls,
       openings: boundary.openings.sort((a, b) => compareText(a.id, b.id)),
-      occluders: occluders(grid, room),
+      occluders: occluders(grid, room, custom),
       adjacent: [...neighbors].sort(),
       emitters: emitters(grid, room.name),
       supports: supports(grid, room.name),

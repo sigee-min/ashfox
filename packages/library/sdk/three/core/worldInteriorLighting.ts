@@ -31,6 +31,7 @@ interface Room {
   box: THREE.Box3;
   portals: Portal[];
   solids: THREE.Box3[];
+  partials: THREE.Box3[];
   recesses: THREE.Box3[];
   treadStart: number;
   slabBottom: number;
@@ -129,11 +130,13 @@ const place = (
       .multiplyScalar(2 / blockMeters)
       .ceil()
       .clampScalar(1, 32);
+    const solids = r.occluders.map(moved);
     byId.set(r.id, {
       box,
       fixtures: [],
       flux: 0,
-      solids: r.occluders.map(moved),
+      solids,
+      partials: solids.filter((_, i) => r.occluders[i]!.some((n) => n % 16 !== 0)),
       recesses: [],
       treadStart: r.occluders.length,
       slabBottom: box.min.y,
@@ -332,6 +335,26 @@ const visibility = (room: Room, p: THREE.Vector3, d: THREE.Vector3, local: boole
   return 0;
 };
 
+// Rasterize only the half-open overlap, using the actual (possibly capped) grid.
+const markPartialCells = (
+  { box, grid, partials }: Room,
+  cells: Uint8Array,
+  size: THREE.Vector3,
+  pos: THREE.Vector3,
+  delta: THREE.Vector3,
+) => {
+  for (const { min, max } of partials) {
+    const lo = pos.subVectors(min, box.min).divide(size).floor().clampScalar(0, Infinity);
+    const hi = delta.subVectors(max, box.min).divide(size).ceil().min(grid);
+    if (lo.x >= hi.x) continue;
+    for (let z = lo.z; z < hi.z; z++)
+      for (let y = lo.y; y < hi.y; y++) {
+        const row = (z * grid.y + y) * grid.x;
+        cells.fill(3, row + lo.x, row + hi.x);
+      }
+  }
+};
+
 // Slots change when the eye moves or a lamp is switched. The path between
 // a fixed fixture and a receiver cell stays the same until this room leaves.
 const pathsTo = (room: Room, { entry, light }: Sources[number]) => {
@@ -348,16 +371,20 @@ const pathsTo = (room: Room, { entry, light }: Sources[number]) => {
   if (saved && saved.local === local && saved.position.equals(position)) return saved.cells;
   const cells = new Uint8Array(room.masks.length / 4);
   paths.set(entry.key, { position: position.clone(), local, cells });
-  // A half-block sample can be inside the tread carrying the receiver.
-  // Reserve the fourth mask state for exact local rays on a carved flight.
+  // A cell centre can lie inside the solid carrying an exposed receiver.
   if (local && room.treadStart < room.solids.length) return cells.fill(3);
   const size = box.getSize(new THREE.Vector3()).divide(grid);
   const pos = new THREE.Vector3(),
     delta = new THREE.Vector3();
+  if (local && room.partials.length) markPartialCells(room, cells, size, pos, delta);
   let index = 0;
   for (let z = 0; z < grid.z; z++)
     for (let y = 0; y < grid.y; y++)
       for (let x = 0; x < grid.x; x++) {
+        if (cells[index] === 3) {
+          index++;
+          continue;
+        }
         pos
           .set(x + 0.5, y + 0.5, z + 0.5)
           .multiply(size)
