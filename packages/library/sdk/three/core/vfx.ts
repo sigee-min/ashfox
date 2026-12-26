@@ -12,9 +12,10 @@ import type {
 } from './types';
 
 import * as THREE from 'three';
-import { particleQuad, particleMesh } from './worldParticlePass';
+import { particleMesh } from './worldParticlePass';
 import { threeAdapter } from './adapter';
-import { validateEffectLayer, type EffectLayer } from '../../spec/vfx';
+import { LOOK_QUALITY_TIERS } from '../../spec/look';
+import { effectAtlasBytes, validateEffectLayer, type EffectLayer } from '../../spec/vfx';
 
 function flashDepthReporter(opts: AshfoxRuntimeOptions) {
   let reportedDepth = false;
@@ -23,7 +24,7 @@ function flashDepthReporter(opts: AshfoxRuntimeOptions) {
     reportedDepth = true;
     const diagnostic = {
       code: 'vfx.depth_missing',
-      message: 'Flash rendered without soft intersections because this view has no opaque depth.',
+      message: 'Effect rendered without soft intersections because this view has no opaque depth.',
     } as const;
     if (opts.onDiagnostic) opts.onDiagnostic(diagnostic);
     else THREE.warn(diagnostic.message);
@@ -32,102 +33,226 @@ function flashDepthReporter(opts: AshfoxRuntimeOptions) {
 
 function effectGeometry(source: THREE.BufferGeometry, effect: EffectLayer) {
   const unit = effect.pixels[3]!;
-  const geometry = particleQuad();
+  const geometry = new THREE.InstancedBufferGeometry();
+  geometry.setIndex(source.index);
+  for (const attribute of ['position', 'normal', 'uv'])
+    geometry.setAttribute(attribute, source.getAttribute(attribute));
+  geometry.instanceCount = effect.count || 1;
   if (effect.count) {
-    geometry.instanceCount = effect.count;
     geometry.boundingBox = new THREE.Box3(
       new THREE.Vector3().fromArray(effect.min!).multiplyScalar(unit),
       new THREE.Vector3().fromArray(effect.max!).multiplyScalar(unit),
-    ).expandByScalar(unit);
+    );
     geometry.boundingSphere = geometry.boundingBox.getBoundingSphere(new THREE.Sphere());
-  } else {
-    geometry.setIndex(source.index);
-    geometry.setAttribute('position', source.getAttribute('position'));
-    geometry.setAttribute('normal', source.getAttribute('normal'));
-    geometry.setAttribute('uv', source.getAttribute('uv'));
-    geometry.instanceCount = 1;
   }
   return geometry;
 }
 
-export function bindEffect(root: THREE.Object3D, onMissingDepth?: () => void) {
-  const layers: THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>[] = [];
+type EffectSource = THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>;
+interface Activation {
+  group: THREE.Group;
+  clock: { value: number };
+  radiance: THREE.Vector2;
+}
+
+function visibleIn(group: THREE.Object3D, root: THREE.Object3D) {
+  for (let node: THREE.Object3D | null = group; node; node = node.parent) {
+    if (!node.visible) return false;
+    if (node === root) return true;
+  }
+  return false;
+}
+
+function effectBatch(
+  source: EffectSource,
+  parent: THREE.Object3D,
+  programs: Map<THREE.Side, THREE.ShaderMaterial>,
+  onMissingDepth?: () => void,
+) {
+  const mat = source.material;
+  const effect: EffectLayer = mat.userData.ashfoxEffect;
+  const burst = effect.count > 0;
+  const geometry = effectGeometry(source.geometry, effect);
+  const controls = new THREE.Vector3().fromArray(effect.pixels, 4);
+  const tail = controls.x ? 4 * (2 + effect.pixels[2]! + effect.pixels[7]!) : 0;
+  const keys = new THREE.DataTexture(
+    new Float32Array(effect.pixels),
+    effect.width,
+    effect.pixels.length / (4 * effect.width),
+    THREE.RGBAFormat,
+    THREE.FloatType,
+  );
+  keys.needsUpdate = true;
+  const shaders = threeAdapter().shaders;
+  const side = controls.z < 0 ? THREE.FrontSide : THREE.DoubleSide;
+  const mesh = particleMesh(
+    geometry,
+    source.name,
+    mat.blending === THREE.AdditiveBlending ? 5 : 4,
+    mat.blending === THREE.AdditiveBlending,
+    {
+      vertexShader: shaders.effectVert,
+      fragmentShader: shaders.effectFrag,
+      side,
+      uniforms: {
+        ...THREE.UniformsUtils.clone(THREE.UniformsLib.fog),
+        uCount: { value: effect.count || 1 },
+        uKeys: { value: keys },
+        uMap: { value: mat.map },
+        uTint: { value: mat.color },
+        uBurst: { value: burst },
+        uControls: { value: controls },
+        uGlow: { value: new THREE.Vector4().fromArray(effect.pixels, tail) },
+        uAxis: { value: new THREE.Vector4().fromArray(effect.pixels, tail + 4) },
+      },
+    },
+    programs.get(side),
+  );
+  if (controls.y && onMissingDepth)
+    mesh.onBeforeRender = () => {
+      if (!mesh.material.uniforms.uHasSceneDepth!.value) onMissingDepth();
+    };
+  mesh.material.userData = mat.userData;
+  mesh.visible = true;
+  mesh.frustumCulled = true;
+
+  programs.delete(side);
+  const members = new Set<Activation>();
+  const stride = effect.count || 1;
+  const inverse = new THREE.Matrix4(),
+    local = new THREE.Matrix4();
+  const bounds = new THREE.Sphere();
+  if (!geometry.boundingSphere) geometry.computeBoundingSphere();
+  const original = geometry.boundingSphere!.clone();
+  const update = mesh.updateMatrixWorld.bind(mesh);
+  // The fourth row of each affine matrix carries the clock, intensity and hue.
+  // The attribute divisor repeats that row for the whole authored particle track.
+  let poses: THREE.InstancedBufferAttribute;
+  mesh.updateMatrixWorld = (force) => {
+    update(force);
+    if (!poses || poses.count < members.size) {
+      if (poses) geometry.dispose();
+      poses = new THREE.InstancedBufferAttribute(
+        new Float32Array(16 * THREE.MathUtils.ceilPowerOfTwo(members.size)),
+        16,
+        false,
+        stride,
+      );
+      poses.setUsage(THREE.DynamicDrawUsage);
+      geometry.setAttribute('aEffect', poses);
+    }
+    inverse.copy(mesh.matrixWorld).invert();
+    geometry.boundingSphere!.makeEmpty();
+    let offset = 0;
+    for (const { group, clock, radiance } of members) {
+      if (!visibleIn(group, parent)) continue;
+      group.updateWorldMatrix(true, false);
+      local.multiplyMatrices(inverse, group.matrixWorld);
+      geometry.boundingSphere!.union(bounds.copy(original).applyMatrix4(local));
+      local.toArray(poses.array, offset);
+      poses.array[offset + 3] = clock.value;
+      poses.array[offset + 7] = radiance.x;
+      poses.array[offset + 11] = radiance.y;
+      offset += 16;
+    }
+    geometry.instanceCount = (stride * offset) / 16;
+    mesh.visible = offset > 0;
+    if (offset) {
+      poses.clearUpdateRanges();
+      poses.addUpdateRange(0, offset);
+      poses.needsUpdate = true;
+    }
+  };
+  const container = new THREE.Group();
+  container.add(mesh);
+  parent.add(container);
+  return { members, mesh, keys, container };
+}
+
+function effectCapacity(scene?: THREE.Scene) {
+  const programs = new Map<THREE.Side, THREE.ShaderMaterial>();
+  const limits = LOOK_QUALITY_TIERS.mobile;
+  const shared = new Map<EffectLayer, ReturnType<typeof effectBatch>>();
+  let instances = 0,
+    bytes = 0;
+  return {
+    dispose() {
+      for (const material of programs.values()) material.dispose();
+      programs.clear();
+    },
+    reserve(layers: EffectLayer[]) {
+      const count = layers.reduce((n, l) => n + (l.count || 1), 0);
+      const upload = layers.reduce((n, l) => n + (shared.has(l) ? 0 : l.pixels.length * 4), 0);
+      if (
+        instances + count > limits.ambientParticlesMax ||
+        bytes + upload > effectAtlasBytes(limits)
+      )
+        throw new Error('Effect capacity exceeded');
+      instances += count;
+    },
+
+    acquire(source: EffectSource, activation: Activation, onMissingDepth?: () => void) {
+      const effect: EffectLayer = source.material.userData.ashfoxEffect;
+      let batch = shared.get(effect);
+      if (!batch) {
+        batch = effectBatch(source, scene ?? activation.group, programs, onMissingDepth);
+        bytes += effect.pixels.length * 4;
+        shared.set(effect, batch);
+      }
+      batch.members.add(activation);
+    },
+    release(effect: EffectLayer, activation: Activation) {
+      const batch = shared.get(effect)!;
+      batch.members.delete(activation);
+      instances -= effect.count || 1;
+      if (batch.members.size) return;
+      shared.delete(effect);
+      bytes -= effect.pixels.length * 4;
+      batch.keys.dispose();
+      batch.container.removeFromParent();
+      batch.mesh.geometry.dispose();
+      const material = batch.mesh.material;
+      if (scene && !programs.has(material.side)) {
+        material.userData = {};
+        for (const key of Object.keys(material.uniforms)) delete material.uniforms[key];
+        programs.set(material.side, material);
+      } else material.dispose();
+    },
+  };
+}
+export function bindEffect(
+  root: THREE.Object3D,
+  onMissingDepth?: () => void,
+  capacity = effectCapacity(),
+) {
+  const layers: EffectSource[] = [];
   root.traverse((obj) => {
-    const mesh = obj as THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>;
+    const mesh = obj as EffectSource;
     if (mesh.isMesh && mesh.material.userData?.ashfoxEffect) {
       validateEffectLayer(mesh.material.userData.ashfoxEffect);
       layers.push(mesh);
     }
   });
+  capacity.reserve(layers.map((l) => l.material.userData.ashfoxEffect));
   const radiance = new THREE.Vector2(1, 0);
   const clock = { value: 0 };
   const bindings = layers.map((source) => {
-    const mat = source.material;
-    const effect: EffectLayer = mat.userData.ashfoxEffect;
-    const burst = effect.count > 0;
-    const geometry = effectGeometry(source.geometry, effect);
-    const controls = new THREE.Vector3().fromArray(effect.pixels, 4);
-    const tail = 4 * (2 + effect.pixels[2]! + effect.pixels[7]!);
-    const keys = new THREE.DataTexture(
-      new Float32Array(effect.pixels),
-      effect.width,
-      effect.pixels.length / (4 * effect.width),
-      THREE.RGBAFormat,
-      THREE.FloatType,
-    );
-    keys.needsUpdate = true;
-    const shaders = threeAdapter().shaders;
-    const mesh = particleMesh(
-      geometry,
-      source.name,
-      mat.blending === THREE.AdditiveBlending ? 5 : 4,
-      mat.blending === THREE.AdditiveBlending,
-      {
-        vertexShader: shaders.effectVert,
-        fragmentShader: shaders.effectFrag,
-        side: THREE.DoubleSide,
-        uniforms: {
-          ...THREE.UniformsUtils.clone(THREE.UniformsLib.fog),
-          uTime: clock,
-          uRadiance: { value: radiance },
-          uKeys: { value: keys },
-          uMap: { value: mat.map },
-          uTint: { value: mat.color },
-          uBurst: { value: burst },
-          uControls: { value: controls },
-          uGlow: {
-            value: controls.x
-              ? new THREE.Vector4().fromArray(effect.pixels, tail)
-              : new THREE.Vector4(),
-          },
-          uAxis: {
-            value: controls.x
-              ? new THREE.Vector4().fromArray(effect.pixels, tail + 4)
-              : new THREE.Vector4(),
-          },
-        },
-      },
-    );
-    if (controls.y && onMissingDepth)
-      mesh.onBeforeRender = () => {
-        if (!mesh.material.uniforms.uHasSceneDepth!.value) onMissingDepth();
-      };
-    mesh.material.userData = mat.userData;
-    mesh.visible = true;
-    mesh.frustumCulled = true;
+    const effect: EffectLayer = source.material.userData.ashfoxEffect;
     const group = new THREE.Group();
     const parent = source.parent!;
-    if (!burst) {
+    if (!effect.count) {
       group.position.copy(source.position);
       group.quaternion.copy(source.quaternion);
       group.scale.copy(source.scale);
     }
-    group.add(mesh);
+    const activation = { group, clock, radiance };
+    capacity.acquire(source, activation, onMissingDepth);
     parent.add(group);
     source.removeFromParent();
-    return { mesh, source, parent, keys };
+    return { activation, source, parent, effect };
   });
   return {
+    hasParticles: layers.length > 0,
     clips(animations: THREE.AnimationClip[]) {
       // Pure GPU bursts have no transform channels in glTF.
       if (animations.length || !layers.length) return animations;
@@ -143,11 +268,9 @@ export function bindEffect(root: THREE.Object3D, onMissingDepth?: () => void) {
     radiance,
     dispose() {
       for (const b of bindings) {
-        b.mesh.parent!.removeFromParent();
+        b.activation.group.removeFromParent();
         b.parent.add(b.source);
-        b.keys.dispose();
-        b.mesh.geometry.dispose();
-        b.mesh.material.dispose();
+        capacity.release(b.effect, b.activation);
       }
     },
   };
@@ -263,6 +386,7 @@ function createVfxService(
   let generation = 0;
   let nextActivation = 0;
   const missingDepth = flashDepthReporter(opts);
+  const capacity = effectCapacity(opts.scene);
   const releaseVfxInst = (inst: VfxInstance): void => {
     inst.effect.dispose();
     inst.mixer.stopAllAction();
@@ -277,7 +401,7 @@ function createVfxService(
     const { template, root } = await templates.instantiate(resolveRelUrl(asset.model!, baseUrl));
     let effect: ReturnType<typeof bindEffect>;
     try {
-      effect = bindEffect(root, missingDepth);
+      effect = bindEffect(root, missingDepth, capacity);
     } catch (error) {
       templates.release(template);
       throw error;
@@ -316,17 +440,14 @@ function createVfxService(
     inst.anchor = null;
     const last = activeVfx.pop()!;
     if (last !== inst) activeVfx[index] = last;
-    if (inst.generation !== generation) {
+    if (inst.generation !== generation || inst.effect.hasParticles) {
       releaseVfxInst(inst);
       return;
     }
     inst.action?.stop();
-    let bucket = vfxPool.get(inst.id);
-    if (!bucket) {
-      bucket = [];
-      vfxPool.set(inst.id, bucket);
-    }
+    const bucket = vfxPool.get(inst.id) ?? [];
     bucket.push(inst);
+    vfxPool.set(inst.id, bucket);
   };
   const spawnVfx = async (
     id: string,
@@ -419,6 +540,7 @@ function createVfxService(
     dispose: (): void => {
       invalidate();
       while (activeVfx.length) retire(activeVfx.length - 1);
+      capacity.dispose();
     },
     stats: () => {
       let pooled = 0;

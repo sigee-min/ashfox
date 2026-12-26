@@ -13,7 +13,7 @@ import type {
   AshfoxStatement,
 } from '../program/syntax/blockAst';
 import type { SourceSpan } from '../source/contract';
-import { readVfxAssignments } from './declarations';
+import { type AuthoredBlock, type VfxDeclaration, readVfxAssignments } from './declarations';
 import { asNumber, asPaletteRole, asSize, failVfx, type VfxParamEnv } from './expr';
 
 /** One `resource <name> : texture | <other texture>` declaration and its module params. */
@@ -249,10 +249,7 @@ const lowerProgram = (
 };
 
 /** Lowers one use of a pack texture; `null` when the lookup deferred it. */
-export const lowerVfxTexture = (
-  site: VfxTextureSite,
-  blendMode: VfxBlendMode,
-): VfxTextureSpec | null => {
+const lowerVfxTexture = (site: VfxTextureSite, blendMode: VfxBlendMode): VfxTextureSpec | null => {
   const texture = flattenTexture(site);
   if (!texture) return null;
   const { file, env, stmt } = site;
@@ -283,4 +280,30 @@ export const lowerVfxTexture = (
     ...(tintRole && { tintRole }),
     program,
   };
+};
+
+/** Lowers the authored texture, or the record named after the primitive when none is written. */
+export const readLayerTexture = (
+  primitive: string,
+  authored: readonly AuthoredBlock[],
+  blendMode: VfxBlendMode,
+  site: { readonly stmt: VfxDeclaration; readonly file: string },
+  scope: { readonly env?: VfxParamEnv; readonly textures: VfxTextureLookup },
+) => {
+  const owner = site.stmt.block.kind === 'inherited' ? site.stmt.block.ownerPath : site.file;
+  const lower = (block?: AuthoredBlock) =>
+    lowerVfxTexture(
+      {
+        ref: block ? (block.stmt.name ?? '') : primitive,
+        span: block?.stmt.span ?? site.stmt.span,
+        stmt: block?.stmt,
+        file: block?.file ?? owner,
+        env: scope.env,
+        lookup: scope.textures,
+      },
+      blendMode,
+    );
+  // A replaced texture never reaches the layer. Lower it too, so its errors are reported.
+  for (const replaced of authored.slice(0, -1)) lower(replaced);
+  return lower(authored.at(-1));
 };

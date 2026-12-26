@@ -1,3 +1,4 @@
+import type { LookQualitySpec } from './look';
 import { AMBIENT_SPRITE_SHAPES, type AmbientSpriteShape } from './ambient';
 /** VFX blend modes every engine runtime resolves. */
 export type VfxRuntimeBlendMode = 'additive' | 'blend';
@@ -21,7 +22,10 @@ export const VFX_RUNTIME_BLEND: Readonly<Record<VfxRuntimeBlendMode, VfxRuntimeB
     } as const),
   });
 
-export const SPRITE_SIZE = 16;
+/** The same allocation as the world emitter table (eight RGBA32F texels per row). */
+export const effectAtlasBytes = (tier: LookQualitySpec) => tier.ambientParticlesMax * 8 * 16;
+
+export const AMBIENT_CELL_SIZE = 16;
 const feather = (edge: number) => Math.min(1, Math.max(0, (1 - edge) * 5));
 /** Sprite coverage/brightness for a particle shape at pixel centre (u, v) in [-1, 1]. */
 const spriteSample = (
@@ -50,16 +54,16 @@ const spriteSample = (
 };
 
 /** Straight-alpha sprite shared by the exported and world effect atlases. */
-export const particleSprite = (shape: AmbientSpriteShape): Uint8Array => {
-  const rgba = new Uint8Array(SPRITE_SIZE * SPRITE_SIZE * 4);
-  for (let y = 0; y < SPRITE_SIZE; y += 1) {
-    for (let x = 0; x < SPRITE_SIZE; x += 1) {
-      const u = ((x + 0.5) / SPRITE_SIZE) * 2 - 1;
-      const v = ((y + 0.5) / SPRITE_SIZE) * 2 - 1;
+export const particleSprite = (shape: AmbientSpriteShape, size: number): Uint8Array => {
+  const rgba = new Uint8Array(size * size * 4);
+  for (let y = 0; y < size; y += 1) {
+    for (let x = 0; x < size; x += 1) {
+      const u = ((x + 0.5) / size) * 2 - 1;
+      const v = ((y + 0.5) / size) * 2 - 1;
       const [alpha, light] = spriteSample(shape, u, v);
       const a = Math.round(Math.max(0, Math.min(1, alpha)) * 255);
       const l = a === 0 ? 0 : Math.round(light * 255);
-      const o = (y * SPRITE_SIZE + x) * 4;
+      const o = (y * size + x) * 4;
       rgba[o] = l;
       rgba[o + 1] = l;
       rgba[o + 2] = l;
@@ -70,9 +74,11 @@ export const particleSprite = (shape: AmbientSpriteShape): Uint8Array => {
 };
 
 export function particleAtlas() {
-  const bytes = SPRITE_SIZE * SPRITE_SIZE * 4;
+  const bytes = AMBIENT_CELL_SIZE * AMBIENT_CELL_SIZE * 4;
   const rgba = new Uint8Array(bytes * AMBIENT_SPRITE_SHAPES.length);
-  AMBIENT_SPRITE_SHAPES.forEach((shape, i) => rgba.set(particleSprite(shape), bytes * i));
+  AMBIENT_SPRITE_SHAPES.forEach((shape, i) =>
+    rgba.set(particleSprite(shape, AMBIENT_CELL_SIZE), bytes * i),
+  );
   return rgba;
 }
 
@@ -103,7 +109,7 @@ export function validateEffectLayer({ pixels: p, width, count }: EffectLayer) {
     p[4]! < 0 ||
     p[4]! > 4 ||
     (p[5] !== 0 && p[5] !== 1) ||
-    (count > 0 && (p[4] !== 0 || p[5] !== 0)) ||
+    (count > 0 && (p[4] !== 0 || !(p[6] === 0 || (p[6] === -1 && p[5] === 0)))) ||
     (p[4] !== 0 && (p[6]! < 0.02 || p[6]! > 0.4)) ||
     end + (p[4] ? 2 : 2 * count) > p.length / 4 ||
     p.some((x) => !Number.isFinite(x) || !Number.isFinite(Math.fround(x)))
@@ -119,7 +125,34 @@ export function validateEffectLayer({ pixels: p, width, count }: EffectLayer) {
     last = t;
   }
   for (let i = end; i < end + 2 * count; i += 2) {
+    validateRun(p, i, end + 2 * count);
     if (!(Math.fround(p[4 * i + 3]!) < Math.fround(p[4 * i + 4]!)))
       throw new Error('Invalid effect lifetime');
+  }
+}
+
+function validateRun(p: readonly number[], row: number, base: number) {
+  const offset = row * 4;
+  const start = p[offset]!,
+    scale = p[offset + 1]!,
+    stop = p[offset + 2]!,
+    end = p[offset + 6]!;
+  if (
+    ![start, scale, stop, end].every(Number.isInteger) ||
+    start < base ||
+    scale <= start ||
+    stop <= scale ||
+    stop > p.length / 4
+  )
+    throw new Error('Invalid effect tracks');
+  if (p[6] !== -1) return;
+  if (end <= stop || end > p.length / 4 || (end - stop) % 2 !== 0)
+    throw new Error('Invalid fragment track');
+  let last = -Infinity;
+  for (let i = stop * 4; i < end * 4; i += 8) {
+    const time = Math.fround(p[i + 4]!);
+    if (time <= last || Math.abs(Math.hypot(p[i]!, p[i + 1]!, p[i + 2]!, p[i + 3]!) - 1) > 1e-4)
+      throw new Error('Invalid fragment rotation');
+    last = time;
   }
 }

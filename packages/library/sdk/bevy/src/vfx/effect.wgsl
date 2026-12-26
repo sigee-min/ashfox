@@ -21,6 +21,7 @@ struct Varyings {
     @location(4) eye: vec3f,
     @location(5) normal: vec3f,
     @location(3) hue: f32,
+    @if(FLIPBOOK) @location(6) next_uv: vec2f,
 }
 
 fn fraction(t: f32, start: f32, end: f32) -> f32 {
@@ -65,6 +66,25 @@ fn curve(age: f32, first: u32, stops: u32) -> f32 {
         value = stop.y;
     }
     return value;
+}
+
+fn orientation(start:u32,end:u32,t:f32) -> vec4f {
+    var lo = 0u;
+    var hi = (end-start)/2u-1u;
+    while lo+1u < hi {
+        let mid = (lo+hi)>>1u;
+        if keys[start+2u*mid+1u].x <= t { lo = mid; } else { hi = mid; }
+    }
+    let left = start+2u*lo;
+    let right = start+2u*hi;
+    let f = fraction(t,keys[left+1u].x,keys[right+1u].x);
+    let a = keys[left];
+    let b = keys[right];
+    return normalize(mix(a,select(b,-b,dot(a,b)<0.0),f));
+}
+
+fn rotate_piece(q:vec4f,p:vec3f) -> vec3f {
+    return p+2.0*cross(q.xyz,cross(q.xyz,p)+q.w*p);
 }
 
 @vertex
@@ -113,6 +133,17 @@ fn vertex(input: Vertex) -> Varyings {
     let center = sample_run(u32(run.x),u32(run.y),t);
     let scale = sample_run(u32(run.y),u32(run.z),t);
     let local_view = view.view_from_world * model;
+    if keys[1].z < 0.0 {
+        let q = orientation(u32(run.z),u32(motion.z),t);
+        let p = center.value+rotate_piece(q,v.position*scale.value)*0.5;
+        let n = rotate_piece(q,v.normal/max(scale.value,vec3f(1e-7)));
+        let normal = normalize(mesh_normal_local_to_world(n,instance));
+        let light = 0.52+0.62*max(0.0,dot(normal,normalize(vec3f(-0.4,0.9,0.35))));
+        out.color *= vec4f(vec3f(light),1.0);
+        out.position = view.clip_from_view*local_view*vec4f(p*header.w,1.0);
+        out.uv = v.uv;
+        return out;
+    }
     let direction = (local_view*vec4f(center.delta,0.0)).xy;
     var axis = vec2f(0.0,1.0);
     if length(direction)>1e-5 { axis = normalize(direction); }
@@ -121,8 +152,22 @@ fn vertex(input: Vertex) -> Varyings {
     let basis = mat2x2f(axis.y,-axis.x,axis.x,axis.y);
     let offset = basis*rotation*(scale.value.xy*v.position.xy)*0.5*header.w*length(model[1].xyz);
     let origin = local_view*vec4f(center.value*header.w,1.0);
-    out.position = view.clip_from_view*(origin+vec4f(offset,0.0,0.0));
+    let point = origin+vec4f(offset,0.0,0.0);
+    out.eye = -point.xyz;
+    out.age = elapsed/lifetime;
+    out.position = view.clip_from_view*point;
     out.uv = v.position.xy*0.5+0.5;
+    @if(FLIPBOOK) {
+        let size = vec2f(textureDimensions(atlas));
+        let cell = (vec2f(1.5)+out.uv*(size*0.5-3.0))/size;
+        let frame = saturate(out.age)*3.0;
+        let i = u32(frame);
+        let j = min(3u,i+1u);
+        out.uv = cell+vec2f(vec2u(i%2u,i/2u))*0.5;
+        out.next_uv = cell+vec2f(vec2u(j%2u,j/2u))*0.5;
+        out.color.a *= 1.0-smoothstep(0.35,1.0,out.age);
+        out.age = fract(frame);
+    }
     return out;
 }
 
@@ -197,18 +242,28 @@ fn ashfoxContact(raw: f32, ndc: f32, zw: vec4<f32>, depth: f32, nearDepth: f32) 
 
 @fragment
 fn fragment(v: Varyings) -> @location(0) vec4f {
-    var color = textureSample(atlas,linear_sampler,v.uv);
-    let controls = keys[1];
-    if controls.x > 0.0 {
+    var color:vec4f;
+    @if(FLIPBOOK) {
+        color = mix(textureSampleLevel(atlas,linear_sampler,v.uv,0.0),
+                    textureSampleLevel(atlas,linear_sampler,v.next_uv,0.0),v.age);
+    }
+    @if(!FLIPBOOK && !EROSION) {
+        color = textureSampleLevel(atlas,linear_sampler,v.uv,0.0);
+    }
+    @if(EROSION) {
+        let controls = keys[1];
         let size = vec2i(textureDimensions(atlas));
         let cell = clamp(vec2i(v.uv*vec2f(size)),vec2i(0),size-1);
+        let texel = textureLoad(atlas,cell,0);
+        if texel.a == 0.0 { return vec4f(0.0); }
         let uv = (vec2f(cell)+0.5)/vec2f(size);
         let disk = uv*2.0-1.0;
         let facing = select(dot(normalize(v.normal),normalize(v.eye)),sqrt(max(0.0,1.0-dot(disk,disk))),controls.y>0.5);
         let tail = 2u+u32(keys[0].z)+u32(controls.w);
-        color = ashfoxErode(textureLoad(atlas,cell,0),uv,v.age,controls.xyz,keys[tail],keys[tail+1u],facing);
+        color = ashfoxErode(texel,uv,v.age,controls.xyz,keys[tail],keys[tail+1u],facing);
     }
     @if(FLASH_DEPTH) {
+        if color.a == 0.0 { return vec4f(0.0); }
         let zw = vec4f(view.view_from_clip[2].zw,view.view_from_clip[3].zw);
         let near_depth = -(zw.x+zw.z)/(zw.y+zw.w);
         var raw = prepass_depth(v.position,0u);

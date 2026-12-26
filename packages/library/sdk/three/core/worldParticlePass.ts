@@ -27,11 +27,13 @@ export function particleMesh(
   order: number,
   additive: boolean,
   params: THREE.ShaderMaterialParameters,
+  material = new THREE.ShaderMaterial(),
 ) {
   const viewportHeight = { value: 0 };
-  const material = new THREE.ShaderMaterial({
+  material.setValues({
     ...params,
     uniforms: Object.assign(
+      material.uniforms,
       {
         uHasSceneDepth: { value: 0 },
         uSceneDepthTex: { value: null },

@@ -1,3 +1,4 @@
+import { readLayerTexture, type VfxTextureLookup } from './texture';
 import { SLASH_ARC, VFX_PRIMITIVES } from '../../../../library/sdk/language/vfx';
 import type { Vec3 } from '../../model/identity';
 import type {
@@ -351,7 +352,13 @@ const numOr = (
   env?: VfxParamEnv,
 ): number => (props.has(key) ? asNumber(props.get(key)!, file, env) : fallback);
 
-const PARTICLES: readonly VfxParticleShape[] = ['voxel_cube', 'shard', 'puff', 'cross_card'];
+const PARTICLES: readonly VfxParticleShape[] = [
+  'voxel_cube',
+  'chip',
+  'shard',
+  'puff',
+  'cross_card',
+];
 
 const DEFAULT_SIZE_CURVE = [
   { t: 0, value: 1 },
@@ -361,13 +368,19 @@ const DEFAULT_SIZE_CURVE = [
 export const readVfxEmitter = (
   stmt: VfxDeclaration,
   file: string,
+  textures: VfxTextureLookup,
   env?: VfxParamEnv,
-): VfxEmitterSpec => {
+): VfxEmitterSpec | null => {
   const id = stmt.name ?? failVfx(file, stmt.span, 'emitter id', 'anonymous');
   if (stmt.typeRef !== 'voxel_burst') {
     failVfx(file, stmt.span, 'emitter type voxel_burst', stmt.typeRef ?? '', ['voxel_burst']);
   }
-  const { props, blocks } = readVfxBlock(stmt.block, file, ['emitter'], ['ground', 'vortex']);
+  const { props, blocks } = readVfxBlock(
+    stmt.block,
+    file,
+    ['emitter'],
+    ['ground', 'vortex', 'texture'],
+  );
   const ground = blocks.get('ground')?.at(-1)?.stmt;
   const vortex = blocks.get('vortex')?.at(-1)?.stmt;
   const [startTime, endTime] = props.has('time')
@@ -385,6 +398,18 @@ export const readVfxEmitter = (
   const stretchExpr = props.get('velocity_stretch');
   const spinExpr = props.get('spin_speed');
   const particleExpr = props.get('particle');
+  const optional = readEmitterOptional(props, ground, vortex, file, env);
+  const authored = blocks.get('texture');
+  const texture =
+    authored &&
+    readLayerTexture(
+      '',
+      authored,
+      optional.blendMode ?? 'blend',
+      { stmt, file },
+      { env, textures },
+    );
+  if (texture === null) return null;
   return {
     id,
     startTime,
@@ -405,6 +430,8 @@ export const readVfxEmitter = (
     colorOverLife: colorExpr ? asColorRoleList(colorExpr, file, env) : ['core', 'mid', 'edge'],
     ...(stretchExpr ? { velocityStretch: asNumber(stretchExpr, file, env) } : {}),
     ...(spinExpr ? { spinSpeedDeg: asNumber(spinExpr, file, env) } : {}),
-    ...readEmitterOptional(props, ground, vortex, file, env),
+    ...optional,
+    ...(texture ? { texture } : {}),
+    ...(props.has('frame_size') ? { frameSize: numOr(props, 'frame_size', 64, file, env) } : {}),
   };
 };

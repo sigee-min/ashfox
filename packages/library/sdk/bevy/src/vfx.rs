@@ -202,8 +202,20 @@ impl Plugin for EffectsPlugin {
         draw::install(app);
         app.init_resource::<Playback>()
             .add_observer(release)
-            .add_systems(Update, (advance, load).chain())
-            .add_systems(PostUpdate, publish.in_set(AshfoxPostSet::SocketConsumers));
+            .add_systems(
+                Update,
+                (
+                    advance.run_if(any_with_component::<Playing>),
+                    load.run_if(any_match_filter::<(With<AshfoxEffect>, Without<Playing>)>),
+                )
+                    .chain(),
+            )
+            .add_systems(
+                PostUpdate,
+                publish
+                    .run_if(resource_changed::<Playback>)
+                    .in_set(AshfoxPostSet::SocketConsumers),
+            );
     }
 }
 
@@ -254,6 +266,9 @@ struct Playing {
 // different activations batch without changing mesh tags or rebuilding materials.
 #[derive(Resource, Default)]
 struct Playback {
+    next_order: usize,
+    instances: usize,
+    key_bytes: usize,
     products: HashMap<AssetId<Gltf>, Weak<Product>>,
     values: Vec<Vec4>,
     free: Vec<usize>,
@@ -263,8 +278,10 @@ struct Playback {
 fn release(event: On<Remove<Playing>>, playing: Query<&Playing>, mut clocks: ResMut<Playback>) {
     if let Ok(effect) = playing.get(event.entity) {
         clocks.free.push(effect.slot);
+        clocks.instances -= effect.product.instances;
         if Arc::strong_count(&effect.product) == 1 {
             clocks.products.remove(&effect.source.model.id());
+            clocks.key_bytes -= effect.product.key_bytes;
         }
         if clocks.free.len() == clocks.values.len() {
             *clocks = default();
@@ -304,6 +321,9 @@ fn advance(
             effect.elapsed %= duration;
         }
         let t = effect.elapsed as f32;
+        if clocks.values[effect.slot].x == t {
+            continue;
+        }
         clocks.values[effect.slot].x = t;
         if let Some((_, node)) = &effect.product.graph {
             player.play(*node).pause().set_seek_time(t);
@@ -394,17 +414,14 @@ fn load(
             let product = if let Some(p) = clocks.products.get(&id).and_then(Weak::upgrade) {
                 p
             } else {
-                let buffer = clocks
-                    .buffer
-                    .clone()
-                    .unwrap_or_else(|| products.buffers.add(ShaderBuffer::from(vec![Vec4::ZERO])));
-                let p = Arc::new(products.prepare(&source.model, &buffer)?);
-                clocks.buffer = Some(buffer);
+                let p = Arc::new(products.prepare(&source.model, &mut clocks)?);
+                clocks.key_bytes += p.key_bytes;
                 clocks.products.insert(id, Arc::downgrade(&p));
                 p
             };
             let slot = clocks.free.last().copied().unwrap_or(clocks.values.len());
-            product.check_slot(slot)?;
+            product.check_capacity(clocks.instances)?;
+            clocks.instances += product.instances;
             clocks.free.pop();
             let state = Vec4::new(0., request.intensity, request.hue.rem_euclid(1.) * 3., 0.);
             if slot == clocks.values.len() {

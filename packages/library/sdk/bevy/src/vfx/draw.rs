@@ -37,9 +37,9 @@ pub(super) fn install(app: &mut App) {
 }
 
 #[derive(Asset, TypePath, AsBindGroup, Clone, Debug)]
-#[bind_group_data(Flash)]
+#[bind_group_data(EffectPipeline)]
 struct EffectMaterial {
-    flash: bool,
+    pipeline: EffectPipeline,
     #[texture(0)]
     #[sampler(1)]
     image: Handle<Image>,
@@ -50,14 +50,20 @@ struct EffectMaterial {
     #[uniform(4)]
     tint: Vec4,
     blend: AlphaMode,
+    order: usize,
 }
 
-#[derive(Clone, Copy, Hash, PartialEq, Eq)]
-struct Flash(bool);
+#[derive(Clone, Copy, Debug, Hash, PartialEq, Eq)]
+struct EffectPipeline {
+    soft: bool,
+    flipbook: bool,
+    erosion: bool,
+    solid: bool,
+}
 
-impl From<&EffectMaterial> for Flash {
+impl From<&EffectMaterial> for EffectPipeline {
     fn from(material: &EffectMaterial) -> Self {
-        Self(material.flash)
+        material.pipeline
     }
 }
 
@@ -71,6 +77,11 @@ impl Material for EffectMaterial {
     fn alpha_mode(&self) -> AlphaMode {
         self.blend
     }
+    fn depth_bias(&self) -> f32 {
+        // Equal-depth layers interleave after parallel extraction. Break ties in
+        // layer order so Bevy can instance adjacent meshes without moving vertices.
+        self.order as f32 * (16. * f32::EPSILON)
+    }
     fn enable_shadows() -> bool {
         false
     }
@@ -83,31 +94,36 @@ impl Material for EffectMaterial {
         _: &MeshVertexBufferLayoutRef,
         key: MaterialPipelineKey<Self>,
     ) -> Result<(), SpecializedMeshPipelineError> {
-        if key.bind_group_data.0 {
+        let fragment = descriptor.fragment.as_mut().unwrap();
+        if key.bind_group_data.flipbook {
+            descriptor.vertex.shader_defs.push("FLIPBOOK".into());
+            fragment.shader_defs.push("FLIPBOOK".into());
+        }
+        if key.bind_group_data.erosion {
+            fragment.shader_defs.push("EROSION".into());
+        }
+        if key.bind_group_data.soft {
             if key
                 .mesh_key
                 .contains(bevy::pbr::MeshPipelineKey::DEPTH_PREPASS)
             {
-                descriptor
-                    .fragment
-                    .as_mut()
-                    .unwrap()
-                    .shader_defs
-                    .push("FLASH_DEPTH".into());
+                fragment.shader_defs.push("FLASH_DEPTH".into());
             } else {
                 bevy::log::warn_once!(
-                    "Flash rendered without soft intersections because this view has no DepthPrepass"
+                    "Effect rendered without soft intersections because this view has no DepthPrepass"
                 );
             }
         }
-        descriptor.primitive.cull_mode = None;
+        if !key.bind_group_data.solid {
+            descriptor.primitive.cull_mode = None;
+        }
         Ok(())
     }
 }
 
-struct Layer {
+struct Layer<M = Handle<EffectMaterial>> {
     mesh: Handle<Mesh>,
-    material: Handle<EffectMaterial>,
+    material: M,
     count: u32,
     bounds: Option<Aabb>,
     transform: Transform,
@@ -115,19 +131,21 @@ struct Layer {
     target: AnimationTargetId,
 }
 
+// Mobile effect ceiling, eight RGBA32F texels per slot.
+const MAX_INSTANCES: usize = 4096;
+const MAX_KEY_BYTES: usize = MAX_INSTANCES * 8 * size_of::<Vec4>();
+
 pub(super) struct Product {
+    pub(super) instances: usize,
+    pub(super) key_bytes: usize,
     layers: Vec<Layer>,
     pub(super) graph: Option<(Handle<AnimationGraph>, AnimationNodeIndex)>,
 }
 
 impl Product {
-    pub(super) fn check_slot(&self, slot: usize) -> Result<(), String> {
-        if self
-            .layers
-            .iter()
-            .any(|l| (slot + 1) * l.count as usize > u32::MAX as usize)
-        {
-            return Err("Effect instance tags exhausted".into());
+    pub(super) fn check_capacity(&self, live: usize) -> Result<(), String> {
+        if live + self.instances > MAX_INSTANCES {
+            return Err("Effect instance capacity exceeded".into());
         }
         Ok(())
     }
@@ -182,10 +200,12 @@ impl Products<'_> {
     pub(super) fn prepare(
         &mut self,
         model: &Handle<Gltf>,
-        clocks: &Handle<ShaderBuffer>,
+        playback: &mut super::Playback,
     ) -> Result<Product, String> {
         let gltf = self.gltfs.get(model).ok_or("Effect glTF unloaded")?;
-        let mut layers = Vec::new();
+        let mut staged = Vec::new();
+        let mut instances = 0;
+        let mut key_bytes = 0;
         // Exported elements have a transform channel above the normalized mesh.
         // A burst is itself a root, with all seeded motion in the material.
         for handle in &gltf.nodes {
@@ -214,22 +234,21 @@ impl Products<'_> {
                 {
                     return Err("Effect keys exceed device storage binding limit".into());
                 }
+                instances += count as usize;
+                key_bytes += keys.len() * size_of::<f32>();
+                if instances + playback.instances > MAX_INSTANCES
+                    || key_bytes + playback.key_bytes > MAX_KEY_BYTES
+                {
+                    return Err("Effect capacity exceeded".into());
+                }
+                let image = source
+                    .base_color_texture
+                    .clone()
+                    .ok_or("Missing effect texture")?;
                 let color = source.base_color.to_linear();
-                let material = self.effects.add(EffectMaterial {
-                    flash: keys[5] == 1.,
-                    image: source
-                        .base_color_texture
-                        .clone()
-                        .ok_or("Missing effect texture")?,
-                    keys: self.buffers.add(ShaderBuffer::from(keys)),
-                    clocks: clocks.clone(),
-                    // The glTF alpha factor is the first curve value, not another opacity.
-                    tint: Vec4::new(color.red, color.green, color.blue, count as f32),
-                    blend,
-                });
-                layers.push(Layer {
+                staged.push(Layer {
                     mesh: primitive.mesh.clone(),
-                    material,
+                    material: (image, color, keys, blend),
                     count,
                     bounds,
                     transform: parent.map_or(Transform::IDENTITY, |_| node.transform),
@@ -238,14 +257,52 @@ impl Products<'_> {
                 });
             }
         }
-        if layers.is_empty() {
+        if staged.is_empty() {
             return Err("No effect layers in glTF".into());
+        }
+        let clocks = playback
+            .buffer
+            .get_or_insert_with(|| self.buffers.add(ShaderBuffer::from(vec![Vec4::ZERO])));
+        let mut layers = Vec::with_capacity(staged.len());
+        for layer in staged {
+            let (image, color, keys, blend) = layer.material;
+            let order = playback.next_order;
+            playback.next_order = (order + 1) % MAX_INSTANCES;
+            let material = self.effects.add(EffectMaterial {
+                order,
+                pipeline: EffectPipeline {
+                    soft: keys[5] == 1.,
+                    flipbook: keys[3] > 0. && keys[5] == 1.,
+                    erosion: keys[4] > 0.,
+                    solid: keys[6] < 0.,
+                },
+                image,
+                keys: self.buffers.add(ShaderBuffer::from(keys)),
+                clocks: clocks.clone(),
+                // The glTF alpha factor is the first curve value, not another opacity.
+                tint: Vec4::new(color.red, color.green, color.blue, layer.count as f32),
+                blend,
+            });
+            layers.push(Layer {
+                material,
+                mesh: layer.mesh,
+                count: layer.count,
+                bounds: layer.bounds,
+                transform: layer.transform,
+                root: layer.root,
+                target: layer.target,
+            });
         }
         let graph = gltf.animations.first().map(|clip| {
             let (graph, node) = AnimationGraph::from_clip(clip.clone());
             (self.graphs.add(graph), node)
         });
-        Ok(Product { layers, graph })
+        Ok(Product {
+            layers,
+            graph,
+            instances,
+            key_bytes,
+        })
     }
 }
 
@@ -276,7 +333,7 @@ fn packet(primitive: &GltfPrimitive) -> Result<(Vec<f32>, u32, Option<Aabb>, Alp
         || !(0.0..=4.0).contains(&keys[4])
         || keys[4].fract() != 0.
         || !matches!(keys[5], 0.0 | 1.0)
-        || (count > 0 && (keys[4] != 0. || keys[5] != 0.))
+        || (count > 0 && (keys[4] != 0. || !(keys[6] == 0. || (keys[6] == -1. && keys[5] == 0.))))
         || (keys[4] != 0. && !(0.02..=0.4).contains(&keys[6]))
     {
         return Err("Invalid effect header".into());
@@ -313,6 +370,7 @@ fn packet(primitive: &GltfPrimitive) -> Result<(Vec<f32>, u32, Option<Aabb>, Alp
                         || track[0] >= track[1]
                         || track[1] >= track[2]
                         || track[2] > rows as f32
+                        || (keys[6] == -1. && !valid_rotation(&keys, track[2], track[6]))
                         || track[..3].iter().any(|i| i.fract() != 0.0)
                 })
         {
@@ -328,9 +386,23 @@ fn packet(primitive: &GltfPrimitive) -> Result<(Vec<f32>, u32, Option<Aabb>, Alp
         if !min.is_finite() || !max.is_finite() || min.cmpgt(max).any() {
             return Err("Invalid effect bounds".into());
         }
-        Some(Aabb::from_min_max(min - keys[3], max + keys[3]))
+        Some(Aabb::from_min_max(min, max))
     } else {
         None
     };
     Ok((keys, count.max(1), bounds, blend))
+}
+
+fn valid_rotation(keys: &[f32], start: f32, end: f32) -> bool {
+    if end <= start || end > (keys.len() / 4) as f32 || end.fract() != 0. || start.fract() != 0. {
+        return false;
+    }
+    let (samples, tail) = keys[start as usize * 4..end as usize * 4].as_chunks::<8>();
+    let mut last = f32::NEG_INFINITY;
+    tail.is_empty()
+        && samples.iter().all(|row| {
+            let ok = row[4] > last && (Vec4::from_slice(row).length() - 1.).abs() < 1e-4;
+            last = row[4];
+            ok
+        })
 }

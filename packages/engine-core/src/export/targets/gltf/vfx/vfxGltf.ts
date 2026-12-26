@@ -22,7 +22,8 @@ import {
 } from '../../../../vfx/contract';
 import { scaleStopsToTrack } from '../../../../vfx/particleCurves';
 import { burstEffect, elementEffect } from '../../../../vfx/specEmit';
-import { particleSprite, SPRITE_SIZE } from '../../../../../../library/sdk/spec/vfx';
+import { cardOutline, isFragment } from '../../../../vfx/flipbook';
+import { addFacetedQuad, createMeshDraft } from '../../../../vfx/primMesh';
 import type {
   GltfAnimation,
   GltfImage,
@@ -45,7 +46,10 @@ const clipTrackToClipStart = (
   componentCount: 3 | 4,
   interpolation: 'LINEAR' | 'STEP',
   rotation: boolean,
-): { readonly times: readonly number[]; readonly values: readonly number[] } => {
+): {
+  readonly times: readonly number[];
+  readonly values: readonly number[];
+} => {
   if (times.length === 0 || times[0]! >= 0) return { times, values };
   const keys = times.map((_, i) => values.slice(i * componentCount, (i + 1) * componentCount));
   let atZero: readonly number[] = keys[0]!;
@@ -282,28 +286,70 @@ const emitElement = (
   }
 };
 
-const emitParticleBurst = (state: VfxGlbState, burst: VfxBakedBurst, clip: CompiledVfx): void => {
-  const name = VFX_BURST_MATERIAL_PREFIX + burst.id;
-  const image = uploadImage(
+function fragmentMesh(state: VfxGlbState, name: string, material: number, chip: boolean) {
+  const draft = createMeshDraft();
+  const x = chip ? 0.48 : 1,
+    y = chip ? 2.1 : 1,
+    z = chip ? 0.31 : 1;
+  const tip = chip ? 0.44 : 1;
+  const corners = [
+    [-x, -y, -z],
+    [x, -y, -z],
+    [x * tip, y, -z],
+    [-x * tip, y, -z],
+    [-x, -y, z],
+    [x, -y, z],
+    [x * tip, y, z],
+    [-x * tip, y, z],
+  ] as const;
+  for (const [a, b, c, d] of [
+    [4, 5, 6, 7],
+    [1, 0, 3, 2],
+    [0, 4, 7, 3],
+    [5, 1, 2, 6],
+    [3, 7, 6, 2],
+    [0, 1, 5, 4],
+  ] as const)
+    addFacetedQuad(
+      draft,
+      corners[a],
+      corners[b],
+      corners[c],
+      corners[d],
+      [0, 1],
+      [1, 1],
+      [1, 0],
+      [0, 0],
+    );
+  return addVfxMesh(
     state,
     name,
-    SPRITE_SIZE,
-    SPRITE_SIZE,
-    particleSprite(burst.particleShape),
+    draft.positions.subarray(),
+    draft.normals.subarray(),
+    draft.uvs.subarray(),
+    draft.indices.subarray(),
+    material,
   );
+}
+const emitParticleBurst = (state: VfxGlbState, burst: VfxBakedBurst, clip: CompiledVfx): void => {
+  const name = VFX_BURST_MATERIAL_PREFIX + burst.id;
+  const image = uploadImage(state, name, burst.atlas.width, burst.atlas.height, burst.atlas.rgba);
   const material = addUnlitMat(state, name, image, burst.blendMode, {
     ashfoxBlendMode: burst.blendMode,
     ashfoxEffect: burstEffect(burst, clip),
   });
-  const mesh = addVfxMesh(
-    state,
-    name,
-    [-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0],
-    [0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1],
-    [0, 1, 1, 1, 1, 0, 0, 0],
-    [0, 1, 2, 0, 2, 3],
-    material,
-  );
+  const outline = cardOutline(burst.particleShape);
+  const mesh = isFragment(burst.particleShape)
+    ? fragmentMesh(state, name, material, burst.particleShape === 'chip')
+    : addVfxMesh(
+        state,
+        name,
+        outline.flatMap(([x, y]) => [x, y, 0]),
+        outline.flatMap(() => [0, 0, 1]),
+        outline.flatMap(([x, y]) => [(1 + x) / 2, (1 - y) / 2]),
+        outline.slice(2).flatMap((_, i) => [0, i + 1, i + 2]),
+        material,
+      );
   state.rootNodes.push(
     state.nodes.push({ name, mesh, extras: { ashfoxKind: 'vfx_burst', ashfoxId: burst.id } }) - 1,
   );

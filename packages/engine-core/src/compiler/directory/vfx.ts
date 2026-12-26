@@ -24,7 +24,7 @@ import { lowerBedrockParticles, type BedrockParticlePack } from '../../vfx/bedro
 import { compileVfxRecipe, findVfxEmitterTimingIssue } from '../../vfx/compile';
 import type { VfxElementSpec, VfxEmitterSpec, VfxPalette, VfxRecipe } from '../../vfx/contract';
 import { emitVfxRuntimeSpec } from '../../vfx/specEmit';
-import { VfxTextureBudgetError } from '../../vfx/texBudget';
+import { VfxBudgetError } from '../../vfx/texBudget';
 import { assetImportResolver } from './imports';
 import { readUnit, type FilesByPath } from './units';
 
@@ -173,7 +173,7 @@ const addVfxBlock = (
   const read = (decl: VfxDeclaration, params: VfxParamEnv) => {
     // The workspace lookup never defers, so every element is complete here.
     if (element) parts.elements.push(readVfxElement(decl, file, build.textures, params)!);
-    else parts.emitters.push(readVfxEmitter(decl, file, params));
+    else parts.emitters.push(readVfxEmitter(decl, file, build.textures, params)!);
   };
   if (!stmt.typeRef?.includes('.')) return read(stmt, env);
   const target = resolveVfxExport(idx, file, stmt.typeRef);
@@ -482,12 +482,12 @@ const compileSamples = (recipe: VfxRecipe, entryPath: string) => {
   try {
     return compileVfxRecipe(recipe);
   } catch (error) {
-    if (error instanceof VfxTextureBudgetError) {
+    if (error instanceof VfxBudgetError) {
       vfxErr(
         'vfx.audit',
         entryPath,
         'budget',
-        'texture bytes within the effect atlas budget',
+        'effect within the particle, draw and GPU budgets',
         error.actual,
       );
     }
@@ -531,7 +531,7 @@ export const compilePreparedVfx = (recipe: VfxRecipe, entryPath: string) => {
   return {
     vfx: compiled,
     spec: emitVfxRuntimeSpec(compiled),
-    bedrock: lowerBedrockParticles(recipe),
+    bedrock: lowerBedrockParticles(recipe, compiled),
   };
 };
 

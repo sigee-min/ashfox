@@ -14,12 +14,12 @@ import {
   type VfxRecipe,
   type VfxRuntimeStats,
 } from './contract';
-import { planVfxFlipbook } from './flipbook';
+import { cardOutline, isFragment, planVfxFlipbook } from './flipbook';
 import { resolvePaletteHex } from './oklch';
 import { emissionStops } from './particleCurves';
 import { simulateVoxelBurst } from './particles';
 import { buildVfxPrimitive } from './primitives';
-import { burstSpriteBytes, preflightVfxTextureBudget } from './texBudget';
+import { preflightVfxBudget, checkKeyBytes, keyLayout } from './texBudget';
 import { synthesizeVfxTexture } from './textures';
 
 const RECIPE_KEYS = new Set([
@@ -60,6 +60,8 @@ const EMITTER_KEYS = new Set([
   'shape',
   'shapeParams',
   'particle',
+  'frameSize',
+  'texture',
   'speedMin',
   'speedMax',
   'lifeMin',
@@ -274,18 +276,26 @@ const computeStats = (
     triangles += el.mesh.triangleCount;
     meshBytes += el.mesh.vertexCount * 20 + el.mesh.triangleCount * 6;
     textureBytes += el.texture.rgba.byteLength;
+    animBytes += keyLayout(
+      2 + el.alphaCurve.length + el.emission.length + (el.dissolve ? 2 : 0),
+    ).bytes;
   }
   for (const burst of bursts) {
     drawCalls += burst.drawCalls;
-    textureBytes += burstSpriteBytes;
+    textureBytes += burst.atlas.rgba.byteLength;
     particleCount += burst.particleCount;
-    triangles += 2 * burst.particleCount;
-    meshBytes += 4 * 20 + 6 * 2;
-    for (const tr of burst.tracks) {
-      animBytes +=
-        tr.position.times.length * 16 + tr.rotation.times.length * 12 + tr.scale.times.length * 16;
-    }
+    const solid = isFragment(burst.particleShape);
+    const vertices = solid ? 24 : cardOutline(burst.particleShape).length;
+    const tris = solid ? 12 : vertices - 2;
+    triangles += tris * burst.particleCount;
+    meshBytes += vertices * 20 + tris * 6;
+    let texels = 2 + burst.paletteColors.length + burst.emission.length + 2 * burst.particleCount;
+    for (const tr of burst.tracks)
+      texels +=
+        tr.position.times.length + 2 * (tr.rotation?.times.length ?? 0) + tr.scale.times.length;
+    animBytes += keyLayout(texels).bytes;
   }
+  checkKeyBytes(animBytes);
   return Object.freeze({
     drawCalls,
     triangles,
@@ -298,7 +308,7 @@ const computeStats = (
 /** Deterministically compile a closed `VfxRecipe` into triple-delivery `CompiledVfx` IR. */
 export const compileVfxRecipe = (recipeInput: VfxRecipe): CompiledVfx => {
   const recipe = readVfxRecipe(recipeInput);
-  preflightVfxTextureBudget(recipe);
+  preflightVfxBudget(recipe);
   const elements = Object.freeze(recipe.elements.map((el) => compileElement(el, recipe.palette)));
   const particleBursts = Object.freeze(
     recipe.emitters.map((em) => simulateVoxelBurst(em, recipe.palette, recipe)),

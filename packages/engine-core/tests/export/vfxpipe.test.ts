@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { MeshoptEncoder } from 'meshoptimizer';
-import { SPRITE_SIZE } from '../../../library/sdk/spec/vfx';
 import {
   auditVfx,
   compileVfxRecipe,
@@ -133,7 +132,7 @@ for (const emissive of [-1, Infinity, NaN]) {
   const elements = [{ ...product.recipe.elements[0]!, emissive }];
   assert.throws(() => compileVfxRecipe({ ...product.recipe, elements }), /emissive/);
 }
-const sprite = SPRITE_SIZE ** 2 * 4;
+const sprite = product.vfx.particleBursts[0]!.atlas.rgba.byteLength;
 const delivered = gltf.images!.map(({ bufferView }) => {
   const offset = gltf.bufferViews[bufferView!]!.byteOffset ?? 0;
   return bin.getUint32(offset + 16) * bin.getUint32(offset + 20) * 4;
@@ -151,6 +150,44 @@ const probe = (source: string) =>
   compileDirectoryWorkspace(config, [inputs[0]!, { path: entryPath, source }], loadStdLibsCached());
 assert.ok(!probe(vfxSource.replace('0.25s..0.55s', '0.55s..0.25s')).ok);
 assert.ok(!probe(vfxSource.replace('0.5 -> 2', '1 -> -1')).ok);
+for (const size of [64, 128]) {
+  const result = probe(
+    vfxSource.replace('particle = shard;', `particle = puff; frame_size = ${size};`),
+  );
+  assert.ok(result.ok && result.products[0]?.kind === 'vfx');
+  const { glb, vfx } = result.products[0];
+  const { doc, bin } = parseGlb(glb);
+  const offset = doc.bufferViews[doc.images![1]!.bufferView!]!.byteOffset ?? 0;
+  const side = 2 * (size + 2);
+  assert.deepEqual([bin.getUint32(offset + 16), bin.getUint32(offset + 20)], [side, side]);
+  assert.equal(vfx.stats.textureBytes, delivered[0]! + 4 * side ** 2);
+  const indices = doc.meshes![1]!.primitives[0]!.indices!;
+  const faces = doc.accessors![indices]!.count / 3;
+  const drawn = vfx.stats.triangles - vfx.elements[0]!.mesh.triangleCount;
+  assert.equal(drawn, faces * vfx.stats.particleCount);
+}
+const chips = probe(
+  vfxSource.replace('shard;', 'chip; spin_speed = 530deg; texture timber_grain {}'),
+);
+assert.ok(chips.ok && chips.products[0]?.kind === 'vfx');
+const chip = chips.products[0].vfx;
+const layer = chip.particleBursts[0]!;
+const firstTrack = layer.tracks[0]!;
+const rotation = {
+  interpolation: 'LINEAR' as const,
+  times: [0, chip.durationSeconds],
+  values: [
+    [1, 2, 3, 4],
+    [-1, -2, -3, -4],
+  ] as const,
+};
+const tracks = [{ ...firstTrack, rotation }, ...layer.tracks.slice(1)];
+const roundtrip = emitVfxGlb({ ...chip, particleBursts: [{ ...layer, tracks }] });
+assert.equal(assertGlbWindingMatchesNormals(roundtrip, 'chip'), chip.stats.drawCalls);
+const packet = parseGlb(roundtrip).doc.materials![1]!.extras!.ashfoxEffect!.pixels;
+const q = packet[4 * (2 + packet[2]! + packet[7]!) + 2]! * 4;
+assert.deepEqual(packet.slice(q, q + 4), packet.slice(q + 8, q + 12));
+assert.ok(Math.abs(Math.hypot(...packet.slice(q, q + 4)) - 1) < 1e-6);
 const flash = (seed: number) => {
   const result = probe(
     vfxSource

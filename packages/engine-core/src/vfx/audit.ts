@@ -1,7 +1,7 @@
 import { clamp01, round2 } from '@ashfox/internal-contracts';
 import { LOOK_QUALITY_TIERS, type LookQualitySpec } from '../../../library/sdk/spec/look';
 import type { CompiledVfx, CompiledVfxElement } from './contract';
-import { effectAtlasBytes } from './texBudget';
+import { effectAtlasBytes } from '../../../library/sdk/spec/vfx';
 import { measurePaletteContrast } from './oklch';
 import { evalScalarLifeCurve } from './particleCurves';
 import { vfxParticleLifeAt } from './particleLife';

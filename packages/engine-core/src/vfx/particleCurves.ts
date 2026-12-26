@@ -1,8 +1,6 @@
 import { applyEasing } from '@ashfox/internal-contracts';
-import { normalize3 } from '../math/vec3';
-import type { Vec3 } from '../model/identity';
-import type { CompiledVfxElement, VfxElementSpec, VfxLifeStop, VfxQuat } from './contract';
-import { buildFrameFromTangent } from './primMesh';
+import type { CompiledVfxElement, VfxElementSpec, VfxLifeStop } from './contract';
+
 /** Evaluate a piecewise scalar life curve over normalized age t in [0, 1]. */
 export const evalScalarLifeCurve = (stops: readonly VfxLifeStop<number>[], t: number): number => {
   if (stops.length === 0) return 1;
@@ -19,78 +17,6 @@ export const evalScalarLifeCurve = (stops: readonly VfxLifeStop<number>[], t: nu
     }
   }
   return stops[stops.length - 1]!.value;
-};
-
-const matrixToQuat = (
-  m00: number,
-  m01: number,
-  m02: number,
-  m10: number,
-  m11: number,
-  m12: number,
-  m20: number,
-  m21: number,
-  m22: number,
-): VfxQuat => {
-  const trace = m00 + m11 + m22;
-  let qx = 0;
-  let qy = 0;
-  let qz = 0;
-  let qw = 1;
-  if (trace > 0) {
-    const s = Math.sqrt(trace + 1) * 2;
-    qw = 0.25 * s;
-    qx = (m21 - m12) / s;
-    qy = (m02 - m20) / s;
-    qz = (m10 - m01) / s;
-  } else if (m00 > m11 && m00 > m22) {
-    const s = Math.sqrt(1 + m00 - m11 - m22) * 2;
-    qw = (m21 - m12) / s;
-    qx = 0.25 * s;
-    qy = (m01 + m10) / s;
-    qz = (m02 + m20) / s;
-  } else if (m11 > m22) {
-    const s = Math.sqrt(1 + m11 - m00 - m22) * 2;
-    qw = (m02 - m20) / s;
-    qx = (m01 + m10) / s;
-    qy = 0.25 * s;
-    qz = (m12 + m21) / s;
-  } else {
-    const s = Math.sqrt(1 + m22 - m00 - m11) * 2;
-    qw = (m10 - m01) / s;
-    qx = (m02 + m20) / s;
-    qy = (m12 + m21) / s;
-    qz = 0.25 * s;
-  }
-  const len = Math.hypot(qx, qy, qz, qw) || 1;
-  return [qx / len, qy / len, qz / len, qw / len];
-};
-
-/**
- * Rotation taking the particle mesh +Y onto `dir`, with axial spin around it.
- * Columns X = r, Y = dir, Z = r x dir form a right-handed frame (det +1), so
- * the result is a proper rotation. `prevNormal` parallel-transports the roll
- * frame from the previous sample so the roll stays continuous in flight.
- */
-export const particleOrientation = (
-  dir: Vec3,
-  spinRad: number,
-  prevNormal?: Vec3,
-): { readonly quat: VfxQuat; readonly normal: Vec3 } => {
-  const up = normalize3(dir);
-  const frame = buildFrameFromTangent(up, prevNormal);
-  const c = Math.cos(spinRad);
-  const s = Math.sin(spinRad);
-  const rx = frame.normal[0] * c + frame.binormal[0] * s;
-  const ry = frame.normal[1] * c + frame.binormal[1] * s;
-  const rz = frame.normal[2] * c + frame.binormal[2] * s;
-  const bx = ry * up[2] - rz * up[1];
-  const by = rz * up[0] - rx * up[2];
-  const bz = rx * up[1] - ry * up[0];
-  return {
-    quat: matrixToQuat(rx, up[0], bx, ry, up[1], by, rz, up[2], bz),
-    normal: frame.normal,
-  };
 };
 
 /** Max scale error of LINEAR glTF playback against the eased evaluator. */

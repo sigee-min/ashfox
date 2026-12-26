@@ -1,4 +1,6 @@
-import { LOOK_QUALITY_TIERS } from '../../../library/sdk/spec/look';
+import { mulQuat, quatBetweenVectors, quatFromAxisAngle } from '../animation/quat';
+import { isFragment } from './flipbook';
+import { burstAtlas } from './textures';
 import { add3, cross3, length3, normalize3, scale3, sub3 } from '../math/vec3';
 import type { Vec3 } from '../model/identity';
 import type {
@@ -11,7 +13,7 @@ import type {
 import { createMulberry32 } from '../math/rng';
 import { curlNoise3D } from './noise';
 import { paletteRampStops } from './oklch';
-import { emissionStops, evalScalarLifeCurve, particleOrientation } from './particleCurves';
+import { emissionStops, evalScalarLifeCurve } from './particleCurves';
 import { vfxClipSpans, type VfxParticleClip } from './particleLife';
 import { resolveEmitterShape, type ResolvedEmitterShape } from './emitterShape';
 import { rdpSimplifyQuat, rdpSimplifyVec3 } from './rdp';
@@ -143,6 +145,7 @@ const stepParticleKinematics = (
 
 /** One simulated instant of a particle life; `u` is the fraction of the authored life. */
 interface LifeSample {
+  readonly spinTime: number;
   readonly t: number;
   readonly u: number;
   readonly pos: Vec3;
@@ -179,12 +182,24 @@ const simulateLife = (
   const dt = life / steps;
   const samples: LifeSample[] = [];
   let { pos, vel } = spawn;
+  let bounced = false;
+  let rest: number | undefined;
   for (let s = 0; s <= steps; s += 1) {
     const u = s / steps;
     const t = birthTime + life * u;
-    samples.push({ t, u, pos, vel });
+    samples.push({ t, u, pos, vel, spinTime: rest ?? t });
     if (t >= endTime || s === steps) break;
-    ({ pos, vel } = stepParticleKinematics(pos, vel, spec, dt, spec.seed + particleIndex * 17));
+    if (rest !== undefined) continue;
+    const next = stepParticleKinematics(pos, vel, spec, dt, spec.seed + particleIndex * 17);
+    pos = next.pos;
+    vel = next.vel;
+    if (spec.ground && pos[1] === spec.ground.y && vel[1] >= 0) {
+      if (bounced || !spec.ground.bounce) {
+        vel = [0, 0, 0];
+        rest = t + dt;
+      }
+      bounced = true;
+    }
   }
   return samples;
 };
@@ -203,7 +218,13 @@ const sampleAt = (samples: readonly LifeSample[], t: number): LifeSample => {
   const a = samples[i - 1]!;
   const b = samples[i]!;
   const k = (t - a.t) / Math.max(1e-12, b.t - a.t);
-  return { t, u: a.u + (b.u - a.u) * k, pos: lerp3(a.pos, b.pos, k), vel: lerp3(a.vel, b.vel, k) };
+  return {
+    t,
+    spinTime: Math.min(t, b.spinTime),
+    u: a.u + (b.u - a.u) * k,
+    pos: lerp3(a.pos, b.pos, k),
+    vel: lerp3(a.vel, b.vel, k),
+  };
 };
 
 /**
@@ -214,6 +235,7 @@ const segmentKeys = (
   samples: readonly LifeSample[],
   spec: VfxEmitterSpec,
   spinVel: number,
+  axis: Vec3 | undefined,
   from: number,
   to: number,
   shift: number,
@@ -223,14 +245,11 @@ const segmentKeys = (
   const birthTime = samples[0]!.t;
   const stretch = spec.velocityStretch ?? 0;
   const times = cut.map((s) => s.t - shift);
-  let heading: Vec3 = [0, 1, 0];
-  let rollNormal: Vec3 | undefined;
-  const rot = cut.map((s) => {
-    if (length3(s.vel) > 1e-4) heading = s.vel;
-    const orient = particleOrientation(heading, spinVel * (s.t - birthTime), rollNormal);
-    rollNormal = orient.normal;
-    return orient.quat;
-  });
+  // Use the same launch frame on either side of a wrapped life.
+  const launch = quatBetweenVectors([0, 1, 0], samples[0]!.vel);
+  const rot = axis
+    ? cut.map((s) => mulQuat(quatFromAxisAngle(axis, spinVel * (s.spinTime - birthTime)), launch))
+    : [];
   const scl = cut.map((s) =>
     buildScaleVec(evalScalarLifeCurve(spec.sizeOverLife, s.u), length3(s.vel), stretch),
   );
@@ -239,7 +258,7 @@ const segmentKeys = (
     cut.map((s) => s.pos),
     0.015,
   );
-  const r = rdpSimplifyQuat(times, rot, 1.5);
+  const r = rdpSimplifyQuat(axis ? times : [], rot, 1.5);
   const sc = rdpSimplifyVec3(times, scl, 0.01);
   return {
     pos: { times: [...p.times], values: [...p.values] },
@@ -374,8 +393,12 @@ const simulateOneParticle = (
   const spinVel = ((spec.spinSpeedDeg ?? 0) * (rng() > 0.5 ? 1 : -1) * Math.PI) / 180;
   const { spans, endTime } = resolveParticleClipWindow(birthTime, deathTime, clip);
   const samples = simulateLife(particleIndex, spec, spawn, birthTime, life, endTime);
+  // An independent stream keeps the launch sequence identical across particle shapes.
+  const axis = isFragment(spec.particle)
+    ? randomUnitVec3(createMulberry32((spec.seed ^ Math.imul(particleIndex + 1, 0x9e3779b9)) >>> 0))
+    : undefined;
   const parts = spans.map(({ from, to, shift }) =>
-    segmentKeys(samples, spec, spinVel, from, to, shift),
+    segmentKeys(samples, spec, spinVel, axis, from, to, shift),
   );
   const cutAtEnd = clip.loop === 'once' && deathTime >= duration - PAD_EPS;
   const posTrack = holdKeys(
@@ -383,11 +406,13 @@ const simulateOneParticle = (
     spawn.pos,
     duration,
   );
-  const rotTrack = holdKeys(
-    parts.map((p) => p.rot),
-    [0, 0, 0, 1] as VfxQuat,
-    duration,
-  );
+  const rotTrack = axis
+    ? holdKeys(
+        parts.map((p) => p.rot),
+        [0, 0, 0, 1] as VfxQuat,
+        duration,
+      )
+    : null;
   const sclTrack = scaleKeys(
     parts.map((p) => p.scl),
     duration,
@@ -395,7 +420,7 @@ const simulateOneParticle = (
   );
   return Object.freeze({
     particleIndex,
-    spinVelocity: spinVel,
+    spinVelocity: axis ? 0 : spinVel,
     birthTime,
     deathTime,
     position: Object.freeze({
@@ -403,11 +428,13 @@ const simulateOneParticle = (
       values: posTrack.values,
       interpolation: 'LINEAR' as const,
     }),
-    rotation: Object.freeze({
-      times: rotTrack.times,
-      values: rotTrack.values,
-      interpolation: 'LINEAR' as const,
-    }),
+    rotation:
+      rotTrack &&
+      Object.freeze({
+        times: rotTrack.times,
+        values: rotTrack.values,
+        interpolation: 'LINEAR' as const,
+      }),
     scale: Object.freeze({
       times: sclTrack.times,
       values: sclTrack.values,
@@ -424,13 +451,14 @@ const computeBurstBounds = (tracks: readonly VfxParticleTrack[]): { min: Vec3; m
   let maxY = -Infinity;
   let maxZ = -Infinity;
   for (const track of tracks) {
+    const radius = track.scale.values.reduce((r, s) => Math.max(r, Math.hypot(...s)), 0);
     for (const p of track.position.values) {
-      minX = Math.min(minX, p[0]);
-      minY = Math.min(minY, p[1]);
-      minZ = Math.min(minZ, p[2]);
-      maxX = Math.max(maxX, p[0]);
-      maxY = Math.max(maxY, p[1]);
-      maxZ = Math.max(maxZ, p[2]);
+      minX = Math.min(minX, p[0] - radius);
+      minY = Math.min(minY, p[1] - radius);
+      minZ = Math.min(minZ, p[2] - radius);
+      maxX = Math.max(maxX, p[0] + radius);
+      maxY = Math.max(maxY, p[1] + radius);
+      maxZ = Math.max(maxZ, p[2] + radius);
     }
   }
   return {
@@ -441,13 +469,7 @@ const computeBurstBounds = (tracks: readonly VfxParticleTrack[]): { min: Vec3; m
 
 /** Particles one emitter bakes: the single count authority for GLB, preview and Bedrock. */
 export const bakedParticleCount = (spec: Pick<VfxEmitterSpec, 'count'>): number =>
-  Math.max(
-    1,
-    Math.min(
-      LOOK_QUALITY_TIERS.ultra.ambientParticlesMax,
-      Math.round(Number.isFinite(spec.count) ? spec.count : 1),
-    ),
-  );
+  Math.max(1, Math.round(spec.count));
 
 /**
  * Simulate and bake a seeded deterministic 120Hz 3D `voxel_burst` particle emitter
@@ -469,6 +491,7 @@ export const simulateVoxelBurst = (
   return Object.freeze({
     id: spec.id,
     particleShape: spec.particle,
+    atlas: burstAtlas(spec, palette),
     emission: emissionStops(spec),
     blendMode: spec.blendMode ?? 'additive',
     paletteColors: Object.freeze(rampColors),

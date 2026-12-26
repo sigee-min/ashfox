@@ -12,6 +12,9 @@ import {
   type VfxBlendMode,
 } from '@ashfox/engine-core';
 import { loadVfxGlbScene } from '@ashfox/render-core';
+import { gameWireFixture } from '../../../engine-core/tests/support/gamewire';
+import { createAshfoxRuntime } from '../../../library/sdk/three/adapters/v185';
+import { parseGlbBytes } from '../../src/glbLoad';
 import { isThreeMesh } from '../../../../packages/render-core/src/threeGuards';
 
 type VfxRecipe = Parameters<typeof compileVfxRecipe>[0];
@@ -159,7 +162,32 @@ void (async () => {
       },
     ],
   });
-  const loopHandle = await loadVfxGlbScene(emitVfxGlb(loop));
+  const glb = emitVfxGlb(loop);
+  const scene = new THREE.Scene();
+  const asset = { id: 'vfx.wrap', kind: 'vfx', model: 'wrap.glb', loop: 'loop' } as const;
+  const runtime = createAshfoxRuntime({
+    scene,
+    manifest: gameWireFixture([{ ...asset, durationSeconds: loop.durationSeconds }]),
+    loader: { loadAsync: () => parseGlbBytes(glb) },
+  });
+  const hits = await Promise.all(
+    [1, 2].map((scale) => runtime.spawnVfx('wrap', scene, { attach: 'world', scale })),
+  );
+  for (const remaining of [2, 1, 0]) {
+    runtime.update(0.1);
+    scene.updateMatrixWorld();
+    const meshes = scene.getObjectsByProperty('isMesh', true);
+    assert.equal(meshes.length, Number(remaining > 0));
+    if (remaining) {
+      assert.equal(
+        (meshes[0] as THREE.Mesh<THREE.InstancedBufferGeometry>).geometry.instanceCount,
+        remaining * loop.particleBursts[0]!.tracks.length,
+      );
+      hits.pop()!.stop();
+    }
+  }
+  runtime.dispose();
+  const loopHandle = await loadVfxGlbScene(glb);
   try {
     const liveAt = (t: number) => {
       loopHandle.poseAt(t);

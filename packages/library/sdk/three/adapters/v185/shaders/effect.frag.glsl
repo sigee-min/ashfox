@@ -1,5 +1,6 @@
 #include <fog_pars_fragment>
 uniform vec3 uTint;
+uniform bool uBurst;
 uniform vec3 uControls;
 uniform vec4 uGlow;
 uniform vec4 uAxis;
@@ -10,8 +11,9 @@ uniform float uReversedDepth;
 varying vec3 vView;
 varying vec3 vNormal;
 uniform sampler2D uMap;
-uniform vec2 uRadiance;
+varying vec2 vRadiance;
 varying vec2 vUv;
+varying vec4 vFrames;
 varying vec4 vTint;
 varying float vAge;
 // @ashfox:generated-start erosion
@@ -83,7 +85,10 @@ float ashfoxContact(float raw, float ndc, vec4 zw, float depth, float nearDepth)
 }
 // @ashfox:generated-end erosion
 void main(){
-  vec4 texel=texture2D(uMap,vUv);
+  vec4 texel;
+  if(uBurst && uControls.y>0.5){
+    texel=mix(textureLod(uMap,vFrames.xy,0.0),textureLod(uMap,vFrames.zw,0.0),vAge);
+  }else texel=texture2D(uMap,vUv);
   if(uControls.x>0.0){
     ivec2 size=textureSize(uMap,0);
     ivec2 cell=clamp(ivec2(vUv*vec2(size)),ivec2(0),size-1);
@@ -101,9 +106,9 @@ void main(){
     texel.a*=ashfoxContact(reversed?raw:1.0-raw,reversed?raw:raw*2.0-1.0,zw,vView.z,nearDepth);
   }
   vec4 color=texel*vTint*vec4(uTint,1.0);
-  float h=uRadiance.y;
+  float h=vRadiance.y;
   vec3 rgb=h<1.0 ? mix(color.rgb,color.brg,h) : h<2.0 ? mix(color.brg,color.gbr,h-1.0) : mix(color.gbr,color.rgb,h-2.0);
-  gl_FragColor=vec4(rgb*uRadiance.x,color.a);
+  gl_FragColor=vec4(rgb*vRadiance.x,color.a);
   #include <tonemapping_fragment>
   #include <colorspace_fragment>
   #include <fog_fragment>

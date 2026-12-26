@@ -1,3 +1,6 @@
+import { alignQuatHemisphere, normalizeQuat, IDENTITY_QUAT } from '../animation/quat';
+import { isFragment } from './flipbook';
+import { keyLayout, checkKeyBytes } from './texBudget';
 import type { EffectLayer } from '../../../library/sdk/spec/vfx';
 import { srgbFromHex, toLinear } from '../textures/colorSpace';
 import {
@@ -105,7 +108,8 @@ export const emitVfxRuntimeSpec = (compiled: CompiledVfx): VfxRuntimeSpec => {
 };
 
 function packet(count: number, pixels: number[]): EffectLayer {
-  const width = Math.min(1024, pixels.length / 4);
+  const { width, bytes } = keyLayout(pixels.length / 4);
+  checkKeyBytes(bytes);
   while (pixels.length % (4 * width)) pixels.push(0);
   return { count, width, pixels };
 }
@@ -165,8 +169,8 @@ export function burstEffect(burst: VfxBakedBurst, clip: CompiledVfx): EffectLaye
     burst.paletteColors.length,
     VFX_UNIT_SCALE,
     0,
-    0,
-    0,
+    burst.particleShape === 'puff' ? 1 : 0,
+    isFragment(burst.particleShape) ? -1 : 0,
     burst.emission.length,
   ];
   for (const hex of burst.paletteColors) pixels.push(...toLinear(srgbFromHex(hex)), 1);
@@ -184,6 +188,20 @@ export function burstEffect(burst: VfxBakedBurst, clip: CompiledVfx): EffectLaye
     pixels[offset] = append(tr.position);
     pixels[offset + 1] = append(tr.scale);
     pixels[offset + 2] = pixels.length / 4;
+    if (isFragment(burst.particleShape)) {
+      if (!tr.rotation) throw new RangeError('Missing fragment rotation');
+      const { times, values } = tr.rotation;
+      let previous = IDENTITY_QUAT;
+      times.forEach((t, j) => {
+        const q = values[j]!;
+        const norm = Math.hypot(...q);
+        if (!(norm > 1e-8 && Number.isFinite(norm)))
+          throw new RangeError('Invalid fragment rotation');
+        previous = alignQuatHemisphere(previous, normalizeQuat(q));
+        pixels.push(...previous, t, 0, 0, 0);
+      });
+      pixels[offset + 6] = pixels.length / 4;
+    }
   });
   return { ...packet(burst.particleCount, pixels), min: burst.boundsMin, max: burst.boundsMax };
 }
