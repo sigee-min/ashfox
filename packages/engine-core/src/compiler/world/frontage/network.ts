@@ -174,7 +174,7 @@ const take = (ctx: Ctx, opened: readonly Opening[]): void => {
 
 /** The streets as held ground, with every house still wanted. */
 const unclaimed = (ctx: Ctx): Claims => ({
-  held: Uint8Array.from(ctx.ws.pubState, (state) => (state === 0 ? 0 : 1)),
+  held: ctx.ws.pubState.map((state) => (state === 0 ? 0 : 1)),
   wanted: ctx.places.houses.map((house) => house.count),
 });
 

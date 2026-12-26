@@ -144,6 +144,7 @@ const searchSpace = (grid: UsableGrid, bend: number) => {
   const total = grid.sizeX * grid.sizeZ;
   const count = total * 8 * turnRun(bend);
   return {
+    steps: new Map<number, StepCache>(),
     stamp: new Uint32Array(count),
     checked: new Uint32Array(total),
     estimate: new Int32Array(total),
@@ -208,20 +209,29 @@ const widen = (ws: RouterWorkspace, c: StepCache, i: number, lie: number): void 
 const getStepCache = (ws: RouterWorkspace, width: number): StepCache => {
   const hit = ws.caches.get(width);
   if (hit) return hit;
-  const { lo: loOff, hi: hiOff } = crossOffsets(width);
   if (width * width > ws.scratch.length) ws.scratch = new Int32Array(width * width);
-  const n = ws.grid.sizeX * ws.grid.sizeZ * MODES;
-  const c: StepCache = {
-    loOff,
-    hiOff,
-    radius: width + 1,
-    state: new Uint8Array(n),
-    lo: new Int32Array(n),
-    hi: new Int32Array(n),
-    target: new Int32Array(n),
-    bed: new Int32Array(n),
-    crowded: new Uint8Array(ws.marks.length),
-  };
+  // A new workspace supersedes the previous trial. Step heights are read only after
+  // ensureStep has set the corresponding state for this trial.
+  let c = ws.search.steps.get(width);
+  if (c) {
+    c.state.fill(STEP_UNSET);
+    c.crowded.fill(0);
+  } else {
+    const { lo: loOff, hi: hiOff } = crossOffsets(width);
+    const n = ws.marks.length * MODES;
+    c = {
+      loOff,
+      hiOff,
+      radius: width + 1,
+      state: new Uint8Array(n),
+      lo: new Int32Array(n),
+      hi: new Int32Array(n),
+      target: new Int32Array(n),
+      bed: new Int32Array(n),
+      crowded: new Uint8Array(ws.marks.length),
+    };
+    ws.search.steps.set(width, c);
+  }
   ws.marks.forEach((mark, i) => {
     for (let lie = 0; lie < 4; lie += 1) if ((mark & (1 << lie)) !== 0) widen(ws, c, i, lie);
   });
