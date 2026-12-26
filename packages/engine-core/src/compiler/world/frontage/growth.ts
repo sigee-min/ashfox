@@ -70,15 +70,43 @@ const follow = (
   return at !== from ? at : null;
 };
 
+const contourEnds = (
+  g: Ground,
+  from: Cell2,
+  reach: number,
+  length: number,
+  street: StreetClass,
+) => {
+  const { grid, shore } = g.ws;
+  const here = gridIndex(grid, from.x, from.z);
+  const coast = Math.max(street.shoreLimit + 1, street.shoreWish + 1);
+  const ends: Cell2[] = [];
+  for (let first = 0; first < 4; first += 1) {
+    const level = follow(
+      g,
+      from,
+      first,
+      reach,
+      (i) => grid.heightTicks[i]!,
+      grid.heightTicks[here]!,
+    );
+    if (level) ends.push(level);
+    if (shore[here]! > length) continue;
+    const bank = follow(g, from, first, reach, (i) => shore[i]!, coast);
+    if (bank) ends.push(bank);
+  }
+  return ends;
+};
+
 /** The ends worth trying from a station, at the full reach and at half of it. */
 export const endsFrom = (g: Ground, from: Cell2, length: number, street: StreetClass): Cell2[] => {
-  const { grid, shore } = g.ws;
+  const { grid } = g.ws;
   const out = new Map<number, Cell2>();
   const add = (cell: Cell2 | null) => {
     if (cell) out.set(gridIndex(grid, cell.x, cell.z), cell);
   };
   const here = gridIndex(grid, from.x, from.z);
-  const coast = Math.max(street.shoreLimit + 1, street.shoreWish + 1);
+
   // For a street class the reach is fixed by zone demand. Contours depend only on the
   // terrain and component. Whether their ends are still open changes with every street.
   let contours = g.contours.get(street);
@@ -88,21 +116,7 @@ export const endsFrom = (g: Ground, from: Cell2, length: number, street: StreetC
     const key = here * 2 + Number(reach !== length);
     let ends = contours.get(key);
     if (!ends) {
-      ends = [];
-      for (let first = 0; first < 4; first += 1) {
-        const level = follow(
-          g,
-          from,
-          first,
-          reach,
-          (i) => grid.heightTicks[i]!,
-          grid.heightTicks[here]!,
-        );
-        if (level) ends.push(level);
-        if (shore[here]! > length) continue;
-        const bank = follow(g, from, first, reach, (i) => shore[i]!, coast);
-        if (bank) ends.push(bank);
-      }
+      ends = contourEnds(g, from, reach, length, street);
       contours.set(key, ends);
     }
     for (const end of ends) if (open(g, end.x, end.z)) add(end);

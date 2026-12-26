@@ -279,30 +279,54 @@ const freeOn = (grid: UsableGrid): Free => {
 };
 
 /** A street's cells in runs of sixteen, each with the box around it. */
-const runsIn = (line: readonly Cell2[]) =>
-  Array.from({ length: Math.ceil(line.length / 16) }, (_, n) => {
-    const cells = line.slice(16 * n, 16 * (n + 1));
-    const xs = cells.map((c) => c.x);
-    const zs = cells.map((c) => c.z);
-    const [minX, maxX] = [Math.min(...xs), Math.max(...xs)];
-    return { cells, box: { minX, maxX, minZ: Math.min(...zs), maxZ: Math.max(...zs) } };
-  });
+const runsIn = (line: readonly Cell2[]) => {
+  const runs: Bounds2[] = [];
+  for (let i = 0; i < line.length; i += 16) {
+    let minX = Infinity,
+      maxX = -Infinity,
+      minZ = Infinity,
+      maxZ = -Infinity;
+    const end = Math.min(line.length, i + 16);
+    for (let j = i; j < end; j += 1) {
+      const { x, z } = line[j]!;
+      minX = Math.min(minX, x);
+      maxX = Math.max(maxX, x);
+      minZ = Math.min(minZ, z);
+      maxZ = Math.max(maxZ, z);
+    }
+    runs.push({ minX, maxX, minZ, maxZ });
+  }
+  return runs;
+};
 
-/** Whether the street of these runs itself turns back into `at`. */
-const runsInto = (
-  runs: ReturnType<typeof runsIn>,
-  street: StreetClass,
-  { minX, maxX, minZ, maxZ }: Bounds2,
-): boolean => {
+/** Only index the street if there is a free footprint beside it. */
+const turnsBack = (line: readonly Cell2[], street: StreetClass) => {
   const by = Math.floor(street.width / 2) + sideOf(street);
-  const near = { minX: minX - by, maxX: maxX + by, minZ: minZ - by, maxZ: maxZ + by };
-  return runs.some(
-    ({ cells, box }) =>
-      overlaps(box, near) &&
-      cells.some(
-        ({ x, z }) => x >= near.minX && x <= near.maxX && z >= near.minZ && z <= near.maxZ,
-      ),
-  );
+  let runs: Bounds2[] | undefined;
+  return ({ minX, maxX, minZ, maxZ }: Bounds2) => {
+    const near = { minX: minX - by, maxX: maxX + by, minZ: minZ - by, maxZ: maxZ + by };
+    runs ??= runsIn(line);
+    for (let i = 0; i < runs.length; i += 1) {
+      if (!overlaps(runs[i]!, near)) continue;
+      const end = Math.min(line.length, (i + 1) * 16);
+      for (let j = i * 16; j < end; j += 1) {
+        const { x, z } = line[j]!;
+        if (x >= near.minX && x <= near.maxX && z >= near.minZ && z <= near.maxZ) return true;
+      }
+    }
+    return false;
+  };
+};
+
+const byDemand = (houses: readonly House[], { wanted, missing }: Claims, pathId: string) => {
+  const order: number[] = [];
+  for (let n = 0; n < houses.length; n += 1) {
+    const { front } = houses[n]!;
+    if (wanted[n]! < 1 || (front !== undefined && front !== pathId)) continue;
+    if (n === missing) order.unshift(n);
+    else order.push(n);
+  }
+  return order;
 };
 
 const openAlong = (
@@ -312,24 +336,17 @@ const openAlong = (
 ): Opening[] => {
   const wanted = claims.wanted.slice();
   const out: Opening[] = [];
-  const order = houses
-    .map((_, n) => n)
-    .filter((n) => {
-      const { front } = houses[n]!;
-      return wanted[n]! > 0 && (front === undefined || front === pathId);
-    });
+  const order = byDemand(houses, claims, pathId);
   let left = order.reduce((sum, n) => sum + wanted[n]!, 0);
   if (!left) return out;
-  const runs = runsIn(line);
-  const { missing } = claims;
-  if (missing !== undefined) order.sort((a, b) => Number(b === missing) - Number(a === missing));
+  const runsInto = turnsBack(line, street);
   const take = (from: Cell2, dir: Cardinal): void => {
     for (const n of order) {
       const house = houses[n]!;
       if (wanted[n]! < 1) continue;
       const at = standingAt(from, dir, startOf(street, dir, house), house);
       if (out.some((o) => overlaps(o.at, at)) || !free(claims, house, at, dir)) continue;
-      if (runsInto(runs, street, at)) continue;
+      if (runsInto(at)) continue;
       out.push({ house: n, at: spaced(at, house.gap, dir) });
       wanted[n]! -= 1;
       left -= 1;
@@ -341,7 +358,9 @@ const openAlong = (
     const [a, b] = line[i + 1] ? [cell, line[i + 1]!] : [line[i - 1] ?? cell, cell];
     // A slanting step is a bend: rows of houses stand beside straight runs.
     if ((a.x === b.x) === (a.z === b.z)) continue;
-    for (const dir of CARDINALS) if ((a.x === b.x) === (dir.dz === 0)) take(cell, dir);
+    const side = a.x === b.x ? 0 : 1;
+    take(cell, CARDINALS[side]!);
+    take(cell, CARDINALS[side + 2]!);
   }
   return out;
 };
