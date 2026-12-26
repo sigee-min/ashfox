@@ -74,6 +74,7 @@ const productFromPcm = (
   recipe: SoundRecipe,
   variant: SoundRecipe['variants'][number],
   pcm: Float64Array,
+  impulses: SoundProduct['impulses'],
 ): SoundProduct => {
   const channels = recipe.channels ?? 2;
   const wav = encodeWav(pcm, recipe.sample_rate, channels);
@@ -96,6 +97,7 @@ const productFromPcm = (
     ) ?? fail('recipe.playback', 'Invalid baked playback metadata');
   return Object.freeze({
     id: recipe.id,
+    ...(impulses?.peak ? { impulses: Object.freeze(impulses) } : {}),
     profile: recipe.profile,
     ...(recipe.scoring
       ? { scoring: recipe.scoring }
@@ -118,10 +120,15 @@ const renderProducts = (recipe: SoundRecipe): readonly SoundProduct[] => {
   const loop = recipe.playback.kind === 'loop';
   const hasTarget = recipe.output.targetLufs !== undefined;
   const sorted = [...recipe.variants].sort((a, b) => compareText(a.id, b.id));
+  const stats = new Map(sorted.map((v) => [v, { peak: 0, overflow: 0 }]));
   const condition = (variant: SoundVariant) =>
     tagVariant(variant, () =>
       conditionMaster(
-        bakeLoop(renderValidatedRecipe(recipe, variant.id), recipe.playback, channels),
+        bakeLoop(
+          renderValidatedRecipe(recipe, variant.id, stats.get(variant)),
+          recipe.playback,
+          channels,
+        ),
         recipe.output,
         channels,
         rate,
@@ -136,7 +143,12 @@ const renderProducts = (recipe: SoundRecipe): readonly SoundProduct[] => {
     masterVariants(variants.map(condition), recipe.output, channels, rate, { finalize });
   const toProduct = (variant: SoundVariant, pcm: Float64Array): SoundProduct =>
     tagVariant(variant, () =>
-      productFromPcm(recipe, variant, checkMastered(pcm, recipe.output, channels)),
+      productFromPcm(
+        recipe,
+        variant,
+        checkMastered(pcm, recipe.output, channels),
+        stats.get(variant),
+      ),
     );
   if (!hasTarget)
     return Object.freeze(sorted.map((variant) => toProduct(variant, master([variant])[0]!)));

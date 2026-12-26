@@ -1,8 +1,14 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { compileSoundRecipe, compileSoundSource, parseSoundUnit } from '../../src';
+import {
+  compileSoundRecipe,
+  compileSoundSource,
+  findBank,
+  parseSoundUnit,
+  render,
+} from '../../src';
 import { SPACE_PRESETS, type SoundVoice } from '../../src/contract';
-import { fixture, native, STD_BANKS } from './fixture';
+import { envelope, fixture, native, STD_BANKS } from './fixture';
 
 const cases: readonly object[] = [
   { kind: 'noise', color: 'pink' },
@@ -73,11 +79,24 @@ for (const source of cases) {
   });
   const first = compileSoundSource(src, 'golden.ashfox', STD_BANKS)[0]!;
   const second = compileSoundSource(src, 'golden.ashfox', STD_BANKS)[0]!;
+  assert.ok(first.seamDelta <= first.maxAdjacentDelta);
+  if ('riseMs' in source) {
+    const timed = src.replace(
+      'pitch =',
+      'pitch_drop_ms = 4ms; punch_ms = 12ms; crack_ms = 3ms; tail_ms = 28ms; pitch =',
+    );
+    assert.notDeepEqual(compileSoundSource(timed, 'shock', STD_BANKS)[0]!.wav, first.wav);
+    assert.throws(
+      () => compileSoundSource(timed.replace('28ms', '0ms'), 'shock', STD_BANKS),
+      /tailMs/,
+    );
+  }
   assert.equal(first.channels, 2);
   assert.equal(first.frames, 37440);
   assert.equal(
     createHash('sha256').update(first.wav).digest('hex'),
     createHash('sha256').update(second.wav).digest('hex'),
+    JSON.stringify(source),
   );
 }
 
@@ -91,7 +110,37 @@ const short = {
   ],
   output: { ...base.output, limit: true },
 };
-for (const { kind, id, value } of parseSoundUnit(STD_BANKS[0]!.source).banks) {
+for (const excitation of [0.25, envelope(0.25)]) {
+  const drift = { target: 'gain' as const, depth: 0.1 };
+  const voice = { ...base.voices[0]!, excitation, drive: 6, drift };
+  const driven = render({ ...short, voices: [voice] });
+  const seq = short.sequences[0]!;
+  const trimmed = render({
+    ...short,
+    voices: [voice],
+    sequences: [{ ...seq, steps: [{ ...seq.steps[0]!, gain: 0.5 }] }],
+  });
+  assert.ok(trimmed.every((x, i) => x === driven[i]! * 0.5));
+  const full = render({ ...short, voices: [{ ...voice, excitation: 1 }] });
+  assert.ok(driven.some((x, i) => Math.abs(x) > Math.abs(full[i]!) * 0.3));
+  assert.notDeepEqual(driven, full);
+}
+const banks = parseSoundUnit(STD_BANKS[0]!.source).banks;
+const texture = findBank(banks, 'impulse', 'gravel')!.value;
+for (const burst of [32, 128, 145]) {
+  const source = { kind: 'particles' as const, texture, density: 10, burst, burstiness: 0 };
+  const gain = { env: 'adsr' as const, attack: 0, decay: 0.002, sustain: 1, release: 0.01 };
+  const recipe = { ...short, voices: [{ id: 'tone', source, gain }] };
+  const [product] = compileSoundRecipe(recipe);
+  assert.deepEqual(product!.impulses, {
+    peak: Math.min(burst, 128),
+    overflow: Math.max(0, burst - 128),
+  });
+  const pcm = render(recipe);
+  assert.ok(Math.abs(pcm.slice(0, 400).reduce((a, b) => a + b, 0)) < 1e-10);
+  assert.ok(pcm.slice(340, 400).every((x) => x === 0));
+}
+for (const { kind, id, value } of banks) {
   if (kind === 'scoring') continue;
   const source =
     kind === 'modal'

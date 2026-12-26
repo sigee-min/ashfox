@@ -27,7 +27,19 @@ export const soundSchemas = Object.freeze({
   voice: blockSchema(
     'sound.voice',
     ['id', 'source', 'gain'],
-    ['highpass', 'lowpass', 'filter', 'eq', 'drive', 'exciter', 'fx', 'pan', 'duck', 'drift'],
+    [
+      'excitation',
+      'highpass',
+      'lowpass',
+      'filter',
+      'eq',
+      'drive',
+      'exciter',
+      'fx',
+      'pan',
+      'duck',
+      'drift',
+    ],
   ),
   space: blockSchema(
     'sound.space',
@@ -132,12 +144,24 @@ export const soundSchemas = Object.freeze({
   shockwave: blockSchema(
     'sound.shockwave',
     ['kind', 'pitch'],
-    ['riseMs', 'durationMs', 'punch', 'crack', 'tail', 'drive', 'stereoSpread'],
+    [
+      'riseMs',
+      'durationMs',
+      'pitchDropMs',
+      'punchMs',
+      'crackMs',
+      'tailMs',
+      'punch',
+      'crack',
+      'tail',
+      'drive',
+      'stereoSpread',
+    ],
   ),
   particles: blockSchema(
     'sound.particles',
     ['kind', 'texture', 'density'],
-    ['impulseMs', 'pitch', 'spread', 'burstiness', 'crispness', 'stereoWidth'],
+    ['burst', 'impulseMs', 'pitch', 'spread', 'burstiness', 'crispness', 'stereoWidth'],
   ),
 });
 

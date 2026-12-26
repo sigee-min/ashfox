@@ -231,6 +231,10 @@ export interface ShockwaveSource {
   readonly pitch: Control;
   readonly riseMs?: number;
   readonly durationMs?: number;
+  readonly pitchDropMs?: number;
+  readonly punchMs?: number;
+  readonly crackMs?: number;
+  readonly tailMs?: number;
   readonly punch?: number;
   readonly crack?: number;
   readonly tail?: number;
@@ -242,6 +246,7 @@ export interface ParticlesSource {
   readonly kind: 'particles';
   readonly texture: ImpulseBankData;
   readonly density: Control;
+  readonly burst?: number;
   readonly impulseMs?: number;
   readonly pitch?: Control;
   readonly spread?: number;
@@ -358,6 +363,7 @@ export type SoundSource =
 export interface SoundVoice {
   readonly id: string;
   readonly source: SoundSource;
+  readonly excitation?: Control;
   readonly gain: GainControl;
   readonly highpass?: Control;
   readonly lowpass?: Control;
@@ -427,6 +433,8 @@ export interface SoundRecipe {
 }
 
 export interface SoundProduct {
+  /** Peak per-event occupancy and rejected arrivals across rendered particle passes. */
+  readonly impulses?: { readonly peak: number; readonly overflow: number };
   readonly id: string;
   readonly profile: string;
   readonly scoring?: ScoringData;

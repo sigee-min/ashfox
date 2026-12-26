@@ -248,6 +248,10 @@ const readShockwaveSource = (s: Record<string, unknown>, path: string): Shockwav
     ...readOptNums(s, path, [
       ['riseMs', 0.1, 2],
       ['durationMs', 1, 30],
+      ['pitchDropMs', 0.5, 100],
+      ['punchMs', 1, 300],
+      ['crackMs', 0.2, 100],
+      ['tailMs', 1, 1000],
       ['punch', 0, 1],
       ['crack', 0, 1],
       ['tail', 0, 1],
@@ -268,6 +272,7 @@ const readParticlesSource = (s: Record<string, unknown>, path: string): Particle
     kind: 'particles',
     texture,
     density,
+    ...(s.burst !== undefined ? { burst: number(s.burst, 1, 256, path + '.burst', true) } : {}),
     ...(impulseMs !== undefined ? { impulseMs } : {}),
     ...(pitch !== undefined ? { pitch } : {}),
     ...readOptNums(s, path, [

@@ -17,7 +17,7 @@ import {
 } from './mod';
 import { createNoise } from './noise';
 import { createOsc } from './osc';
-import { createParticles } from './particles';
+import { createParticles, type ImpulseStats } from './particles';
 import { createVoicePassResolver, planVoiceBuffers, type VoicePlan } from './plan';
 import { random, resolveDriftSeed } from './random';
 import { readRecipe } from './read';
@@ -95,6 +95,7 @@ const createVoiceSampler = (
   rate: number,
   channels: 1 | 2,
   getDrift: () => number,
+  impulses: ImpulseStats,
 ): ((i: number, outLR: Float64Array) => void) => {
   const { voice, frames: length, pitch } = event;
   const { source } = voice;
@@ -163,7 +164,7 @@ const createVoiceSampler = (
       baseSampler = createShockwave(source, rate, length, pitch, event.stream('noise'));
       break;
     case 'particles':
-      baseSampler = createParticles(source, rate, length, pitch, event.stream('grain'));
+      baseSampler = createParticles(source, rate, length, pitch, event.stream('grain'), impulses);
       break;
   }
   if (voice.drift?.target !== 'pitch') return baseSampler;
@@ -212,6 +213,7 @@ const renderEventIntoVoice = (
   loopFrames: number | undefined,
   buffer: VoiceBuffer,
   driftSeed: number,
+  impulses: ImpulseStats,
 ): void => {
   const { voice, frames: length, start } = event;
   const filters = createStereoFilterBank(voice, rate);
@@ -222,12 +224,11 @@ const renderEventIntoVoice = (
   if (channels === 2 && !panDynamic && typeof voice.pan === 'number') panGains(voice.pan, panLR);
   const hasEqOrDrive =
     voice.eq !== undefined || voice.drive !== undefined || voice.exciter !== undefined;
-  const gainIsScalar = typeof voice.gain === 'number';
-  const scalarGain = gainIsScalar ? (voice.gain as number) * event.gain : event.gain;
+  const excitation = voice.excitation ?? 1;
   let driftVal = 0,
     gainDrift = 1,
     cutoffScale = 1;
-  const sampler = createVoiceSampler(event, rate, channels, () => driftVal);
+  const sampler = createVoiceSampler(event, rate, channels, () => driftVal, impulses);
   const lr = new Float64Array(2);
   const invLen = 1 / Math.max(1, length - 1);
   const end = Math.min(length, totalFrames - start);
@@ -256,15 +257,20 @@ const renderEventIntoVoice = (
       if (filters.anyDynamic) updateFilterCoeffs(voice, u, cutoffScale, filters);
     }
     sampler(i, lr);
+    const input = evaluate(excitation, i * invLen);
+    lr[0] = lr[0]! * input;
+    lr[1] = lr[1]! * input;
     applySampleFilters(lr, filters, fxRack, panLR, channels, hasEqOrDrive);
-    const gain =
-      (gainIsScalar ? scalarGain : evaluateGain(voice.gain, i, length, rate) * event.gain) *
-      gainDrift;
+    const gain = evaluateGain(voice.gain, i, length, rate) * event.gain * gainDrift;
     writeFrame(buffer.pcm, channels, offset + i, lr, gain, event.path, i);
   }
 };
 
-export const renderValidatedRecipe = (recipe: SoundRecipe, variantId?: string): Float64Array => {
+export const renderValidatedRecipe = (
+  recipe: SoundRecipe,
+  variantId?: string,
+  impulses: ImpulseStats = { peak: 0, overflow: 0 },
+): Float64Array => {
   const variant =
     variantId === undefined ? recipe.variants[0] : recipe.variants.find((v) => v.id === variantId);
   if (!variant) return fail('recipe.variants', 'renderer variant must be declared');
@@ -321,6 +327,7 @@ export const renderValidatedRecipe = (recipe: SoundRecipe, variantId?: string): 
           loopFrames,
           buffer,
           driftSeeds.get(event.voice.id)!,
+          impulses,
         );
       fx?.applyStereoFx(pcm, channels, start);
       if (duckInfo)
