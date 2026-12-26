@@ -525,7 +525,11 @@ const reorderPrimitive = (
       c.indexComponentType === 5125
         ? idxView.getUint32(i * 4, true)
         : idxView.getUint16(i * 2, true);
-    if (v >= c.vertexCount) return false;
+    if (v >= c.vertexCount) {
+      const owner = owners?.[Math.floor(i / 3)];
+      if (owner) throw new Error('Invalid primitive index for emitter ' + owner.key);
+      return false;
+    }
     original[i] = v;
   }
   const faceId = c.auxiliary.get(WORLD_SKY_EDGE_ATTRIBUTE);
@@ -534,12 +538,11 @@ const reorderPrimitive = (
     const b = index.sliceView(id)!;
     return new DataView(b.buffer, b.byteOffset, b.byteLength);
   };
-  const indices =
+  const grouped =
     faceId !== undefined && lightId !== undefined
       ? groupFaceTriangles(original, toView(faceId), toView(lightId))
-      : owners
-        ? original.slice()
-        : original;
+      : original;
+  const indices = owners && grouped === original ? original.slice() : grouped;
   const [remap, unique] = MeshoptEncoder.reorderMesh(indices, true, false);
   if (unique !== c.vertexCount || remap.length !== c.vertexCount) return true;
   if (owners) reorderOwners(owners, original, indices, remap);
@@ -564,15 +567,21 @@ const optimizeMeshData = (compiled: CompiledGltf): CompiledGltf => {
   const { accessors, bufferViews: views, meshes } = compiled.document;
   const index = analyzeDocumentViews(compiled);
   const overrides = new Map<number, Uint8Array>();
+  // A later invalid index discards every override, including earlier triangle permutations.
+  const labels = new Map<GltfPrimitive, TriangleOwners>();
 
   for (const mesh of meshes ?? []) {
     for (const primitive of mesh.primitives) {
       const c = primitiveReorderCandidate(primitive, accessors!, views!, index);
-      if (c && !reorderPrimitive(primitive[TRIANGLE_OWNERS], c, views!, index, overrides))
-        throw new Error('Invalid primitive index');
+      if (!c) continue;
+      const owners = primitive[TRIANGLE_OWNERS]?.slice();
+      if (!reorderPrimitive(owners, c, views!, index, overrides)) return compiled;
+      if (owners) labels.set(primitive, owners);
     }
   }
-  return encodeMeshoptBufferViews(compiled, index, overrides);
+  const packed = encodeMeshoptBufferViews(compiled, index, overrides);
+  for (const [primitive, owners] of labels) primitive[TRIANGLE_OWNERS] = owners;
+  return packed;
 };
 
 const meshoptInit: {
