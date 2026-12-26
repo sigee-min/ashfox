@@ -502,9 +502,9 @@ export function createWorldLighting(
   let stage = state?.defaultStage ?? 'noon';
   let resolvedSchedule: ResolvedLightSchedule | undefined;
   const lightTime = new WorldFrameClock();
-  let initial = true;
-  const clearSlots = () => {
-    initial = true;
+  let initial: 'live' | 'still' | undefined = 'live';
+  const clearSlots = (start: 'live' | 'still' = 'live') => {
+    initial = start;
     for (const slot of slots) {
       pointShadows.replaceSource(slot.light);
       clearPointSlot(slot, slotMap);
@@ -525,7 +525,7 @@ export function createWorldLighting(
     selection = createLightSelectionScratch(count);
     slotMap = createLightKeyTable<PointSlot>(count);
     resetQueues();
-    initial = true;
+    initial = 'live';
   };
   const rooms = createRoomLight(() => slots);
   const controller = {
@@ -575,7 +575,7 @@ export function createWorldLighting(
     /** Start an independent still capture, with a fresh light-slot assignment. */
     reset() {
       lightTime.value = 0;
-      clearSlots();
+      clearSlots('still');
     },
     update(camera: THREE.Camera | undefined, dt: number, lamps?: LampHazeUniforms) {
       if (!camera) return;
@@ -678,8 +678,8 @@ export function createWorldLighting(
         targetSlot.power = 0;
       }
       const blend = initial ? 1 : 1 - Math.exp(-Math.max(0, dt) * 8);
-      initial = false;
-      pointShadows.advance();
+      pointShadows.advance(initial === 'still');
+      initial = undefined;
       syncLampRooms(slots, lamps);
       for (const slot of slots) {
         updatePointSlot(slot, outdoor, lightTime.value, blend, resolvedSchedule, slotMap);
