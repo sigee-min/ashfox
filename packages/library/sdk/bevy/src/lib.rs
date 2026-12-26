@@ -399,7 +399,7 @@ pub fn spawn_gltf_instance(
     let instance = instances.adopt(key, entity);
     commands.entity(entity).insert((
         instance,
-        animation::FixedActor,
+        animation::FixedActor::default(),
         DespawnOnExit(AshfoxWorldPhase::Active),
     ));
     entity

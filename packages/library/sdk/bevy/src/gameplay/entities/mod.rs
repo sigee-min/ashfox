@@ -366,6 +366,7 @@ fn action(world: &mut World, id: Entity, next: Option<EntityAction>) {
             actor.stop_layer(ActorLayer::Full, 0., &mut player)
         };
         if result.is_ok() {
+            actor.controls.grip = next.is_some();
             pose.action = next;
         }
     });
@@ -574,17 +575,14 @@ fn publish(mut roots: Query<(&GlobalTransform, &mut EntityPose), UpdatedPose>) {
 }
 
 fn complete(
-    mut players: Query<(
-        &mut AshfoxAnimationActor,
-        &mut AnimationPlayer,
-        &mut EntityPose,
-    )>,
+    mut map: ResMut<AshfoxInstanceMap>,
+    mut players: Query<(&AshfoxInstance, &mut EntityPose)>,
 ) {
-    for (mut actor, mut player, mut pose) in &mut players {
+    for (instance, mut pose) in &mut players {
         if pose.finished {
-            let _ = actor.stop_layer(ActorLayer::Full, 0., &mut player);
             pose.action = None;
             pose.finished = false;
+            map.command(instance, EntityCommand::Cancel);
         }
     }
 }

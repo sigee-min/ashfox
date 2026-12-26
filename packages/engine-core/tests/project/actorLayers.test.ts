@@ -4,7 +4,6 @@ import * as THREE from 'three';
 import { createActorInstance } from '../../../../packages/library/sdk/three/core/actor';
 import type { AshfoxCueEvent } from '../../../../packages/library/sdk/three/core/types';
 import { EntitySimulation } from '../../../library/sdk/three/core/gameplay/entities';
-import type { InstanceId } from '../../../library/sdk/spec/gameplay/entities';
 
 // Shared rows (mirrored in packages/library/sdk/bevy/animation/tests/animation.rs).
 const ROWS = [
@@ -72,15 +71,10 @@ const nop = async () => null;
 const templates = { release() {}, instantiate: nop };
 const services = { templates, spawnVfx: nop, playSound: nop, retireOwner() {} };
 const ctx = { services, getManifest: nop, baseUrl: undefined, spawnChild: nop, onDispose() {} };
-const tpl = { root, template: { scene: root, animations: clips } };
+const template = { scene: root, animations: clips };
+const model = { id: 'b', kind: 'model', files: [] } as const;
 const spawn = (node = root) =>
-  createActorInstance(
-    'b',
-    { ...tpl, root: node } as never,
-    { id: 'b', kind: 'model', files: [] },
-    undefined,
-    ctx as never,
-  );
+  createActorInstance('b', { root: node, template } as never, model, undefined, ctx as never);
 const duplicate = hand.clone();
 pivot.add(duplicate);
 assert.throws(spawn, /ambiguous anchor "grasp"/);
@@ -90,24 +84,21 @@ for (const sequence of [...frames, ...[30, 60, 120, 144].map((hz) => Array(hz).f
   const sim = new EntitySimulation(period),
     seen: string[] = [],
     samples: (number | null)[] = [];
-  const load = (id: string) => {
-    const instance = sim.spawn(id),
-      actor = spawn(root.clone());
-    sim.ready(instance, { actor });
-    return instance;
-  };
-  let a = load('A'),
-    late: InstanceId;
-  const b = load('B'),
-    tool = load('tool'),
+  let a = sim.spawn('A'),
+    late = a;
+  const b = sim.spawn('B'),
+    tool = sim.spawn('tool');
+  const runner = spawn(root.clone()),
     action = { clip: 'timeline', priority: 1 };
+  runner.root.position.x = 2;
+  for (const instance of [a, b, tool])
+    sim.ready(instance, { actor: instance === b ? runner : spawn(root.clone()) });
   sim.onCue(({ tick, instance, eventId, edge, reason }) => {
     seen.push([tick, instance.id, eventId, edge, reason].filter(Boolean).join(':'));
     if (tick === 2 && instance === a) sim.command({ kind: 'resident', instance, value: false });
   });
-  sim.onOutcome(({ resident, status, instance }) => {
-    if (!resident && status === 'active' && instance === a)
-      sim.command({ kind: 'resident', instance, value: true });
+  sim.onOutcome(({ resident, instance }) => {
+    if (!resident && instance === a) sim.command({ kind: 'resident', instance, value: true });
   });
   const sample = () => samples.push(sim.resident(tool) ? sim.state(tool)!.current.pos[0] : null);
   for (const dt of sequence)
@@ -127,6 +118,10 @@ for (const sequence of [...frames, ...[30, 60, 120, 144].map((hz) => Array(hz).f
   sample();
   assert.deepEqual(seen, events);
   assert.deepEqual(samples, toolX);
+  sim.command({ kind: 'play', instance: b, action: { ...action, loop: false } });
+  sim.advance(9 * period);
+  const x = runner.getAnchor('grasp')!.getWorldPosition(new THREE.Vector3()).x;
+  assert.deepEqual([sim.state(b)?.action ?? null, x], timeline.entities.released);
   sim.dispose();
 }
 const actor = spawn();

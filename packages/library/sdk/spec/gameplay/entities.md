@@ -16,7 +16,12 @@ callbacks, before the next tick. Never drive a managed player from a render upda
 2. The host chooses transitions. Play replaces an interruptible action at equal
    or higher signed 32-bit priority. Actions default to interruptible and
    inherit the clip's loop setting. Explicit cancel stops even a locked action. A failed
-   play leaves the current action intact. A nonlooping action ends on completion.
+   play leaves the current action intact. Gameplay actions use the full layer.
+   A nonlooping action ends on its last sample. Its endpoint remains available
+   for that tick's socket queries and cues. At the next boundary release its
+   targets to their pre-action transforms before sampling any successor.
+   A sparse successor writes only its own tracks. The host must explicitly
+   request a carrying loop. Equipment grip follows the new owner's clock.
    Each actor uses its own player and its existing cue cursor.
 3. Run Movement once per resident active instance. Freeze one regional revision
    and query epoch for this tick, reset the query budget and refit with zero
@@ -147,3 +152,5 @@ tick 3. Suspension closes the window and hides the tool for one sample.
 Resume advances A to 1.375 without reopening the hit. Cancelling B closes its
 window. Replacement releases the tool at 1.375. A late completion for the
 second generation cannot activate the third. The new action starts at tick 7.
+The release sample checks a one-shot with a moving hand socket. One tick after
+completion the action is empty and the hand is back at its original x = 2.

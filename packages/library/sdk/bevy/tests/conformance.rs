@@ -74,7 +74,12 @@ fn plugin_group_schedule_lifecycle_actors_origin() {
     let tx = a.world().get::<Transform>(obs).unwrap().translation.x.abs();
     assert!(rs::<OriginAnchor>(a).shift_count >= 1 && tx <= 1024.);
     let mut cl = AnimationClip::default();
-    cl.set_duration(1.0);
+    use bevy::animation::{AnimatedBy, AnimationTargetId, animated_field};
+    let target = AnimationTargetId::from_iter(["p"]);
+    use bevy::animation::animation_curves::AnimatableKeyframeCurve;
+    let keys = AnimatableKeyframeCurve::new([(0., Vec3::ZERO), (1., Vec3::X)]).unwrap();
+    let curve = AnimatableCurve::new(animated_field!(Transform::translation), keys);
+    cl.add_curve_to_target(target, curve);
     let handle = a.world_mut().resource_mut::<Assets<_>>().add(cl);
     let j = J::new;
     let jts = vec![
@@ -87,7 +92,7 @@ fn plugin_group_schedule_lifecycle_actors_origin() {
         id: "track".into(),
         actions: vec!["w".into()],
         duration: 1.,
-        looping: true,
+        looping: false,
         purpose: Some(MotionPurpose::Stride),
         target_joints: vec!["p".into(), "l".into()],
         cues: vec![serde_json::from_str(r#"{"kind":"event","phase":0.25,"eventId":"step","name":"step","edge":"point","semantic":"event"}"#).unwrap()],
@@ -102,9 +107,8 @@ fn plugin_group_schedule_lifecycle_actors_origin() {
     let bone = a.world_mut().spawn(Transform::from_xyz(2., 3., 4.)).id();
     let (socket, mut sm) = (SocketId::new("h").unwrap(), AshfoxSocketMap::new());
     sm.insert(socket.clone(), bone);
-    let (mut ac, mut pl, mut po) = (Act::new(gk.clone()), Ap::default(), PlayOptions::default());
-    po.layer = ActorLayer::Base;
-    ac.play("w", po, rs(a), &mut pl).unwrap();
+    let (mut ac, mut pl) = (Act::new(gk.clone()), Ap::default());
+    ac.play("w", default(), rs(a), &mut pl).unwrap();
     let w = a.world_mut();
     let gh = shared_actor_graph_handle(&mut w.resource_mut(), &gk).unwrap();
     assert_eq!(gh.0.id(), gid);
@@ -130,43 +134,45 @@ fn plugin_group_schedule_lifecycle_actors_origin() {
     a.update();
     let ok = rs::<Log>(a).1 == vec!["p", "step"] && rs::<Log>(a).2 >= 1;
     assert!(ok && rs::<Gc>(a).get(&gk).unwrap().ref_count() == 128);
-    use gameplay::entities::{
-        EntityAction,
-        EntityCommand::*,
-        EntityCue, EntityPose,
-        EntityStatus::{Loading, Removed},
-        EntityStep,
-    };
-    a.insert_resource(Time::<Fixed>::from_seconds(0.125));
-    a.world_mut().despawn(att);
-    let mut m = a.world_mut().resource_mut::<IM>();
+    use gameplay::entities::{EntityCommand::*, *};
+    a.update();
+    let w = a.world_mut();
+    w.entity_mut(bone).insert((target, AnimatedBy(host)));
+    w.insert_resource(Time::<Fixed>::from_seconds(0.125));
+    w.despawn(att);
+    let mut m = w.resource_mut::<IM>();
     let actor = m.adopt(k("runner"), host);
     let tool = m.spawn(k("tool"));
     m.command(&actor, Ready);
     m.command(&tool, Ready);
     m.command(&actor, Play(EntityAction::new("w")));
     m.command(&tool, Equip(actor.clone(), SocketId::new("h").unwrap()));
-    a.add_systems(
-        FixedUpdate,
-        (|mut cues: MessageReader<EntityCue>, mut map: ResMut<IM>| {
-            for cue in cues.read() {
-                map.command(&cue.instance, Resident(false));
-            }
-        })
-        .in_set(EntityStep::Dispatch),
-    );
-    let step = |a: &mut App| a.world_mut().run_schedule(FixedUpdate);
-    for _ in 0..2 {
-        step(a);
+    let step = |w: &mut World| w.run_schedule(FixedUpdate);
+    step(w);
+    step(w);
+    assert!(w.resource::<IM>().resident(&tool));
+    assert_eq!(w.get::<Transform>(bone).unwrap().translation.x, 0.25);
+    let mut hits = w.resource_mut::<Messages<EntityCue>>();
+    let hit = hits.drain().next().unwrap().instance;
+    w.resource_mut::<IM>().command(&hit, Resident(false));
+    step(w);
+    assert!(!w.resource::<IM>().resident(&tool));
+    w.resource_mut::<IM>().command(&actor, Resident(true));
+    for _ in 0..7 {
+        step(w);
     }
-    assert!(rs::<IM>(a).resident(&tool));
-    step(a);
-    assert!(!rs::<IM>(a).resident(&tool));
-    let mut m = a.world_mut().resource_mut::<IM>();
+    let end = w.get::<EntityPose>(host).unwrap().action.as_ref();
+    let x = w.get::<Transform>(bone).unwrap().translation.x;
+    let data = include_str!("../../spec/timeline.json");
+    let trace: serde_json::Value = serde_json::from_str(data).unwrap();
+    let state = serde_json::json!([end.map(|v| &v.clip), x]);
+    assert_eq!(state, trace["entities"]["released"]);
+    let mut m = w.resource_mut::<IM>();
     let stale = m.spawn(k("runner"));
     let live = m.spawn(k("runner"));
     m.command(&stale, Ready);
-    step(a);
+    step(w);
+    use EntityStatus::{Loading, Removed};
     let m = rs::<IM>(a);
     assert_eq!((m.status(&actor), m.status(&live)), (Removed, Loading));
     let id = m.entity(&tool.key).unwrap();

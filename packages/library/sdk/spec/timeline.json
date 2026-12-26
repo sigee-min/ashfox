@@ -3,6 +3,7 @@
     "period": 0.125,
     "frames": [[0.125,0.125,0.125,0.125,0.125,0.125,0.125,0.125],[0.0625,0.1875,0.5,0,0.25]],
     "events": ["1:A:start:point","2:A:a:open","2:B:start:point","3:A:a:close:interrupt","3:B:a:open","4:B:a:close:interrupt","7:A:start:point","8:A:a:open"],
+    "released": [null,2.0],
     "toolX": [1.125,1.25,null,1.375,1.375,1.375,1.375,1.375]
   },
   "cues": [

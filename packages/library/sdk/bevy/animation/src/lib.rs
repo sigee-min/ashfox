@@ -2362,7 +2362,65 @@ impl PendingCues {
 
 /// The gameplay schedule owns this clock, including on suspended instances.
 #[derive(Component, Default)]
-pub struct FixedActor;
+pub struct FixedActor {
+    sampled: Option<AnimationNodeIndex>,
+    originals: Vec<(Entity, Transform)>,
+}
+
+// Bevy only writes channels present in a clip. Release the previous clip's targets
+// before sampling a sparse successor, even if the next action starts immediately.
+fn release_fixed_pose(
+    mut actors: Query<(
+        Entity,
+        &AshfoxAnimationActor,
+        &AnimationGraphHandle,
+        &mut FixedActor,
+    )>,
+    mut targets: Query<(
+        Entity,
+        &bevy::animation::AnimatedBy,
+        &AnimationTargetId,
+        &mut Transform,
+    )>,
+    graphs: Res<Assets<AnimationGraph>>,
+    clips: Res<Assets<AnimationClip>>,
+    mut entering: bevy::ecs::system::Local<HashMap<Entity, AssetId<AnimationClip>>>,
+) {
+    use bevy::animation::graph::AnimationNodeType;
+    use bevy::ecs::change_detection::DetectChangesMut;
+    for (id, actor, graph, mut fixed) in &mut actors {
+        let node = actor.full.active_node;
+        if fixed.sampled == node {
+            continue;
+        }
+        for (target, original) in fixed.originals.drain(..) {
+            if let Ok((_, owner, _, mut local)) = targets.get_mut(target)
+                && owner.0 == id
+            {
+                local.set_if_neq(original);
+            }
+        }
+        fixed.sampled = node;
+        if let Some(index) = node
+            && let Some(node) = graphs.get(graph).and_then(|g| g.get(index))
+            && let AnimationNodeType::Clip(clip) = &node.node_type
+        {
+            entering.insert(id, clip.id());
+        }
+    }
+    if entering.is_empty() {
+        return;
+    }
+    for (id, owner, target, local) in &targets {
+        if let Some(clip) = entering.get(&owner.0).and_then(|handle| clips.get(*handle))
+            && clip.curves().contains_key(target)
+            && let Ok((_, _, _, mut fixed)) = actors.get_mut(owner.0)
+        {
+            fixed.originals.push((id, *local));
+        }
+    }
+    entering.clear();
+}
 
 /// Sample the paused graph, live controls and hierarchy after fixed movement.
 #[derive(bevy::ecs::schedule::SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
@@ -2433,6 +2491,7 @@ pub fn install_fixed(app: &mut App) {
         FixedUpdate,
         (
             pose::restore,
+            release_fixed_pose,
             bevy::animation::animate_targets,
             pose::overlays,
             pose::grips,
