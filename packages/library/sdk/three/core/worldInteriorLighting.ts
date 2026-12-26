@@ -577,6 +577,7 @@ export const windowRadiance = (
     openings.push(new THREE.Vector3(...o.outward).multiplyScalar(clear));
   }
   const rho = reflectance(enclosure, floor, surface);
+  const gain = rho / (1 - rho);
   const day = schedule?.room;
   const sun = new THREE.Vector3(),
     sky = new THREE.Color(),
@@ -613,7 +614,10 @@ export const windowRadiance = (
       const lamp = fixtures.get(id + '/' + source.id);
       if (lamp) color.add(tint.set(lamp.color).multiplyScalar(lamp.intensity * source.fraction));
     }
-    color.multiplyScalar(WALL_CEILING_REFLECTANCE / (schedule?.luxPerUnit ?? 1));
+    // The separate under-lamp peaks cannot all land on the same wall.
+    // Limit their combined return to diffuse white, preserving the lamp tint.
+    const peak = Math.max(color.r, color.g, color.b) * gain;
+    color.multiplyScalar(WALL_CEILING_REFLECTANCE / Math.max(schedule?.luxPerUnit ?? 1, peak));
     if (day) {
       sun.fromArray(day.direction).applyAxisAngle(THREE.Object3D.DEFAULT_UP, (-turn * Math.PI) / 2);
       const projected = openings.reduce((sum, n) => sum + Math.max(0, sun.dot(n)), 0);
@@ -625,7 +629,7 @@ export const windowRadiance = (
           .multiplyScalar(1 / surface),
       );
     }
-    return color.multiplyScalar(rho / (1 - rho));
+    return color.multiplyScalar(gain);
   };
 };
 
