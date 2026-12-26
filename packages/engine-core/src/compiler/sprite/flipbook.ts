@@ -54,7 +54,8 @@ export function compileFlipbook(
       bounds: stats.bounds,
       pivot: { x: width / 2, y: height / 2 },
       sockets,
-      hitboxes: [],
+      hitboxes: item.hitboxes,
+      ...(item.layout ? { layout: item.layout } : {}),
       ...(item.slice ? { nineSlice: item.slice } : {}),
     };
     const hash = sha256ByteDigest(final.png);

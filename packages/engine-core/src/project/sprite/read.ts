@@ -1,3 +1,9 @@
+import {
+  checkSpriteBindings,
+  checkSpriteLayout,
+  SPRITE_STATES,
+  type SpriteLayout,
+} from '../../../../library/sdk/spec/spriteAtlas';
 import { copySourceSpans, keySourceSpan } from '../source/spans';
 import { layoutBudget, placeSpriteParts, type SpritePart, type Override } from './layout';
 import {
@@ -74,6 +80,44 @@ const readPaint = (
         : spriteEnum(file, r.intent, at + '/intent', ['glyph', 'highlight'] as const),
   };
 };
+function readGuides(
+  file: string,
+  item: Record<string, unknown>,
+  [width, height]: readonly number[],
+  nineSlice: SpriteDocument['item']['slice'],
+) {
+  const rect = (raw: unknown, ptr: string) => {
+    const values = readList(file, raw, ptr, 4);
+    const x = readInt(file, values[0], ptr, 0, width - 1),
+      y = readInt(file, values[1], ptr, 0, height - 1);
+    return {
+      x,
+      y,
+      w: readInt(file, values[2], ptr, 1, width - x),
+      h: readInt(file, values[3], ptr, 1, height - y),
+    };
+  };
+  const hitboxes =
+    item.hit === undefined ? [] : [{ kind: 'hit' as const, ...rect(item.hit, '/item/hit') }];
+  if (item.layout === undefined) return { hitboxes };
+  const ptr = '/item/layout';
+  const r = spriteBlock(file, item.layout, ptr, schemas.layout);
+  const [w, h] = readPixelSize(file, r.minimum, ptr + '/minimum', 1);
+  const mode = (key: string) =>
+    spriteEnum(file, r[key], ptr + '/' + key, ['stretch', 'repeat'] as const);
+  const layout: SpriteLayout = {
+    minimum: { width: w, height: h },
+    content: rect(r.content, ptr + '/content'),
+    ...('horizontal' in r ? { horizontal: mode('horizontal') } : {}),
+    ...('vertical' in r ? { vertical: mode('vertical') } : {}),
+  };
+  try {
+    checkSpriteLayout({ width, height, nineSlice, layout, hitboxes });
+  } catch (e) {
+    failSprite(file, ptr, 'slice and positive content and hit area at minimum', e);
+  }
+  return { layout, hitboxes };
+}
 export const readSpriteDocument = (raw: unknown, file = 'sprite.ashfox'): SpriteDocument => {
   const root = spriteBlock(file, raw, '', schemas.document);
   const budget = { remaining: SPRITE_LAYOUT_ENTRIES };
@@ -95,7 +139,15 @@ export const readSpriteDocument = (raw: unknown, file = 'sprite.ashfox'): Sprite
     frames,
     clips,
     materials: [...materials.values()],
-    item: { id, profile, canvas, slice, layers, anchors },
+    item: {
+      id,
+      profile,
+      canvas,
+      slice,
+      layers,
+      anchors,
+      ...readGuides(file, item, canvas, slice),
+    },
   });
 };
 
@@ -342,7 +394,17 @@ const readMotion = (
         last = readInt(file, tick, at + '/0', last, ticks - 1);
         return { offset: last, name: readId(file, name, at + '/1') };
       });
+      const b =
+        r.bind === undefined ? undefined : spriteBlock(file, r.bind, ptr + '/bind', schemas.bind);
       return {
+        ...(b
+          ? {
+              bind: {
+                state: spriteEnum(file, b.state, ptr + '/bind/state', SPRITE_STATES),
+                ...('enter' in b ? { enter: readId(file, b.enter, ptr + '/bind/enter') } : {}),
+              },
+            }
+          : {}),
         sprite,
         ticksPerSecond: readInt(
           file,
@@ -358,5 +420,11 @@ const readMotion = (
     },
   );
   for (const id of unused) failSprite(file, '/item/frames', 'frame used in a clip', id);
-  return { frames, clips: Object.fromEntries(clips) };
+  const table = Object.fromEntries(clips);
+  try {
+    checkSpriteBindings(table);
+  } catch (e) {
+    failSprite(file, '/item/clips', 'unique states and declared once transitions', e);
+  }
+  return { frames, clips: table };
 };

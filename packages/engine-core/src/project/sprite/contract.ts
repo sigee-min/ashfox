@@ -1,3 +1,4 @@
+import type { SpriteAtlasFrame, SpriteAtlasWire } from '../../../../library/sdk/spec/spriteAtlas';
 import type { PatchCells, Point } from '../../textures/shape/contract';
 export type { Point } from '../../textures/shape/contract';
 import { SourceInputError, type SourceInputDetail } from '../source/failure';
@@ -53,7 +54,7 @@ export interface SpritePose {
 }
 export interface SpriteDocument {
   readonly frames: readonly SpritePose[];
-  readonly clips: import('../../../../library/sdk/spec/spriteAtlas').SpriteAtlasWire['clips'];
+  readonly clips: SpriteAtlasWire['clips'];
   readonly materials: readonly {
     readonly id: string;
     readonly ramp: readonly string[];
@@ -63,6 +64,8 @@ export interface SpriteDocument {
     readonly profile: SpriteProfile;
     readonly canvas: Point;
     readonly slice?: SpriteNineSlice;
+    readonly layout?: SpriteAtlasFrame['layout'];
+    readonly hitboxes: SpriteAtlasFrame['hitboxes'];
   };
 }
 export type SpriteDiagnostic = SourceInputDetail;
