@@ -193,6 +193,19 @@ export const asNumberCurve = (
   ]);
 };
 
+export const readEmission = (
+  props: ReadonlyMap<string, AshfoxExpr>,
+  file: string,
+  env?: VfxParamEnv,
+) => {
+  const gain = props.get('emissive');
+  const curve = props.get('emissive_over_life');
+  return {
+    ...(gain ? { emissive: asNumber(gain, file, env) } : {}),
+    ...(curve ? { emissiveOverLife: asNumberCurve(curve, file, env) } : {}),
+  };
+};
+
 const VALID_ROLES = new Set<VfxPaletteRole>(['core', 'mid', 'edge', 'smoke']);
 
 export const asPaletteRole = (expr: AshfoxExpr, file: string, env?: VfxParamEnv): VfxPaletteRole =>

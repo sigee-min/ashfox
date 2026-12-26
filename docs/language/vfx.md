@@ -17,6 +17,8 @@ Every VFX block has a closed key set: an unknown or repeated key, an unknown enu
 | `element <id> : <primitive>` | Procedural geometry element (`slash_arc`, `ribbon`, `ring`, `beam`, `dome`) |
 | `emitter <id> : voxel_burst` | Deterministic particle simulation emitter |
 
+Both `element` and `emitter` accept `emissive` and `emissive_over_life`. Each defaults to 1. The SDK multiplies linear RGB by both gains before bloom and leaves alpha unchanged. Use finite, nonnegative values. For example, `emissive = 4; emissive_over_life = 1 -> 0.25 -> 0;` starts at four times the original brightness, reaches the original brightness halfway through the element or individual particle lifetime, then fades to black. Use `alpha` on an element to fade its coverage.
+
 ## Geometric elements (`element <id> : <primitive>`)
 
 Common properties inside `element`: `time = <start>..<end>;`, `blend = additive | blend;`, `texture <name> { ... }`, `dissolve <mode> { ... }`, `at`, `rotate`, `spin`, `scale`, `alpha`, `color = core | mid | edge | smoke;`.

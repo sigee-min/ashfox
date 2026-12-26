@@ -65,14 +65,14 @@ vfx spark_probe {
   import "../module/palettes.ashfox" as pal;
   duration = 0.65s; fps = 30; loop = once; palette = pal.EmberSolar;
   element main_slash : slash_arc {
-    time = 0.10s..0.34s; blend = additive; radius = 7u..18u; arc = -75deg..95deg;
+    time = 0.10s..0.34s; blend = additive; emissive = 4; radius = 7u..18u; arc = -75deg..95deg;
     pitch = 14deg; at = (0u, 2u, 0u); rotate = (15deg, 0deg, 0deg); spin = 90deg;
     texture slash_streak { posterize = 4; bristles = 60%; }
     dissolve directional_wipe { frames = 10; edge_glow = core; }
     scale = 0.85 -> 1.10 ease_out -> 1.18;
   }
   emitter sparks : voxel_burst {
-    time = 0.13s..0.62s; seed = 42; count = 24; shape = cone(55deg, 3u);
+    time = 0.13s..0.62s; emissive_over_life = 0.5 -> 2; seed = 42; count = 24; shape = cone(55deg, 3u);
     particle = shard; speed = 18u..34u; life = 0.25s..0.55s;
     gravity = -28u; drag = 1.4; turbulence = curl(1.8, 7u);
     ground { at = 0u; bounce = 45%; friction = 70%; }
@@ -121,6 +121,18 @@ assert.equal(
 );
 assert.ok(compiled.warnings?.some((w) => w.code === 'vfx.bedrock.unsupported'));
 const { doc: gltf, bin } = parseGlb(product.glb);
+assert.deepEqual(
+  gltf.materials!.map((m) => {
+    const keys = m.extras!.ashfoxEffect!.pixels;
+    const first = 4 * (2 + keys[2]!);
+    return keys.slice(first, first + 4 * keys[7]!).filter((_, i) => i % 4 === 1);
+  }),
+  [[4], [0.5, 2]],
+);
+for (const emissive of [-1, Infinity, NaN]) {
+  const elements = [{ ...product.recipe.elements[0]!, emissive }];
+  assert.throws(() => compileVfxRecipe({ ...product.recipe, elements }), /emissive/);
+}
 const sprite = SPRITE_SIZE ** 2 * 4;
 const delivered = gltf.images!.map(({ bufferView }) => {
   const offset = gltf.bufferViews[bufferView!]!.byteOffset ?? 0;
@@ -137,6 +149,8 @@ const boundary =
 const burst = vfxSource.slice(vfxSource.indexOf('emitter'));
 const probe = (source: string) =>
   compileDirectoryWorkspace(config, [inputs[0]!, { path: entryPath, source }], loadStdLibsCached());
+assert.ok(!probe(vfxSource.replace('0.25s..0.55s', '0.55s..0.25s')).ok);
+assert.ok(!probe(vfxSource.replace('0.5 -> 2', '1 -> -1')).ok);
 const exact = probe(boundary + '}');
 assert.ok(exact.ok && exact.products[0]?.kind === 'vfx');
 const recipe = exact.products[0].recipe;

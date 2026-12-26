@@ -126,6 +126,19 @@ function packet(count: number, pixels: number[]): EffectLayer {
   return { count, width, pixels };
 }
 
+function appendCurve(pixels: number[], curve: CompiledVfxElement['alphaCurve']) {
+  curve.forEach((a, i) =>
+    pixels.push(
+      a.t,
+      a.value,
+      ['linear', 'ease_in', 'ease_out', 'ease_in_out', 'snap'].indexOf(
+        a.easing ?? curve[i - 1]?.easing ?? 'linear',
+      ),
+      0,
+    ),
+  );
+}
+
 export function elementEffect(el: CompiledVfxElement): EffectLayer {
   const atlas = el.dissolveAtlas;
   const pixels = [
@@ -136,18 +149,10 @@ export function elementEffect(el: CompiledVfxElement): EffectLayer {
     atlas?.columns ?? 1,
     atlas?.rows ?? 1,
     atlas?.frameCount ?? 1,
-    0,
+    el.emission.length,
   ];
-  el.alphaCurve.forEach((a, i) =>
-    pixels.push(
-      a.t,
-      a.value,
-      ['linear', 'ease_in', 'ease_out', 'ease_in_out', 'snap'].indexOf(
-        a.easing ?? el.alphaCurve[i - 1]?.easing ?? 'linear',
-      ),
-      0,
-    ),
-  );
+  appendCurve(pixels, el.alphaCurve);
+  appendCurve(pixels, el.emission);
   return packet(0, pixels);
 }
 
@@ -160,9 +165,10 @@ export function burstEffect(burst: VfxBakedBurst, clip: CompiledVfx): EffectLaye
     1,
     1,
     1,
-    0,
+    burst.emission.length,
   ];
   for (const hex of burst.paletteColors) pixels.push(...toLinear(srgbFromHex(hex)), 1);
+  appendCurve(pixels, burst.emission);
   const base = pixels.length;
   for (const tr of burst.tracks)
     pixels.push(0, 0, 0, tr.birthTime, tr.deathTime, tr.spinVelocity, 0, 0);

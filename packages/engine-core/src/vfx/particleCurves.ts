@@ -1,7 +1,7 @@
 import { applyEasing } from '@ashfox/internal-contracts';
 import { normalize3 } from '../math/vec3';
 import type { Vec3 } from '../model/identity';
-import type { CompiledVfxElement, VfxLifeStop, VfxQuat } from './contract';
+import type { CompiledVfxElement, VfxElementSpec, VfxLifeStop, VfxQuat } from './contract';
 import { buildFrameFromTangent } from './primMesh';
 /** Evaluate a piecewise scalar life curve over normalized age t in [0, 1]. */
 export const evalScalarLifeCurve = (stops: readonly VfxLifeStop<number>[], t: number): number => {
@@ -121,6 +121,38 @@ const pushEasedSegment = (
   push(mid, evalScalarLifeCurve(stops, mid));
   pushEasedSegment(stops, mid, u1, depth + 1, push);
 };
+
+export function emissionStops({
+  emissive = 1,
+  emissiveOverLife = [{ t: 0, value: 1 }],
+}: Pick<VfxElementSpec, 'emissive' | 'emissiveOverLife'>) {
+  if (
+    !Number.isFinite(emissive) ||
+    !Number.isFinite(Math.fround(emissive)) ||
+    emissive < 0 ||
+    !Array.isArray(emissiveOverLife) ||
+    !emissiveOverLife.length
+  )
+    throw new RangeError('Expected finite nonnegative emissive gain and nonempty curve.');
+  let last = -1;
+  return emissiveOverLife.map((stop: VfxLifeStop<number>) => {
+    const { t, value } = stop;
+    if (!(
+      Number.isFinite(t) &&
+      t >= 0 &&
+      t <= 1 &&
+      Math.fround(t) > last &&
+      value >= 0 &&
+      Number.isFinite(value) &&
+      Number.isFinite(Math.fround(value * emissive))
+    ))
+      throw new RangeError(
+        'Expected ordered emissive_over_life stops in [0,1] with finite nonnegative gain.',
+      );
+    last = Math.fround(t);
+    return { ...stop, value: value * emissive };
+  });
+}
 
 export const scaleStopsToTrack = (
   el: CompiledVfxElement,

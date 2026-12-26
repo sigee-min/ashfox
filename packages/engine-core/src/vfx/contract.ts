@@ -186,7 +186,12 @@ export interface VfxEmitterShapeParams {
   readonly offset?: Vec3;
 }
 
-export interface VfxEmitterSpec {
+interface VfxEmission {
+  /** Multiplicative linear radiance gain. */
+  readonly emissive?: number;
+  readonly emissiveOverLife?: readonly VfxLifeStop<number>[];
+}
+export interface VfxEmitterSpec extends VfxEmission {
   readonly id: string;
   readonly startTime: number;
   readonly endTime: number;
@@ -237,6 +242,7 @@ export interface VfxParticleTrack {
 }
 
 export interface VfxBakedBurst {
+  readonly emission: readonly VfxLifeStop<number>[];
   readonly id: string;
   readonly particleShape: VfxParticleShape;
   readonly blendMode: VfxBlendMode;
@@ -248,7 +254,7 @@ export interface VfxBakedBurst {
   readonly boundsMax: Vec3;
 }
 
-export interface VfxElementSpec {
+export interface VfxElementSpec extends VfxEmission {
   readonly id: string;
   readonly startTime: number;
   readonly endTime: number;
@@ -284,6 +290,7 @@ export interface VfxRecipe {
 }
 
 export interface CompiledVfxElement {
+  readonly emission: readonly VfxLifeStop<number>[];
   readonly id: string;
   readonly startTime: number;
   readonly endTime: number;

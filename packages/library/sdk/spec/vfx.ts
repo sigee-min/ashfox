@@ -77,11 +77,43 @@ export function particleAtlas() {
 }
 
 /** RGBA32F texels. The header stores clip timing and the atlas grid.
- * Each instance indexes position and scale ranges, followed by the linear colour ramp. */
+ * Alpha or linear palette rows precede the gain curve (atlas.w rows) and particle ranges. */
 export interface EffectLayer {
   readonly count: number;
   readonly width: number;
   readonly pixels: readonly number[];
   readonly min?: readonly number[];
   readonly max?: readonly number[];
+}
+
+export function validateEffectLayer({ pixels: p, width, count }: EffectLayer) {
+  const first = 2 + p[2]!;
+  const end = first + p[7]!;
+  if (
+    !Number.isInteger(width) ||
+    width < 1 ||
+    p.length % (4 * width) !== 0 ||
+    !Number.isInteger(count) ||
+    count < 0 ||
+    !Number.isInteger(first) ||
+    first < 2 ||
+    !Number.isInteger(end) ||
+    end <= first ||
+    end + 2 * count > p.length / 4 ||
+    p.some((x) => !Number.isFinite(x) || !Number.isFinite(Math.fround(x)))
+  )
+    throw new Error('Invalid effect packet');
+  if (count === 0 ? !(p[0]! >= 0 && p[0]! < p[1]! && p[3] === 0) : first === 2 || p[3]! <= 0)
+    throw new Error('Invalid effect lifetime or capacity');
+  let last = -1;
+  for (let i = first; i < end; i++) {
+    const t = Math.fround(p[i * 4]!);
+    if (t < 0 || t > 1 || t <= last || p[i * 4 + 1]! < 0)
+      throw new Error('Invalid effect emission');
+    last = t;
+  }
+  for (let i = end; i < end + 2 * count; i += 2) {
+    if (!(Math.fround(p[4 * i + 3]!) < Math.fround(p[4 * i + 4]!)))
+      throw new Error('Invalid effect lifetime');
+  }
 }

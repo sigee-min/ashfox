@@ -196,6 +196,13 @@ const lifetimeComponent = (recipe: VfxRecipe, emitter: VfxEmitterSpec): Record<s
 
 const collectLosses = (emitter: VfxEmitterSpec, out: BedrockParticleLoss[]): void => {
   const subject = `emitter ${emitter.id}`;
+  if (emitter.emissiveOverLife || (emitter.emissive ?? 1) !== 1) {
+    out.push({
+      subject,
+      feature: 'emissive',
+      detail: 'linear HDR gain is dropped',
+    });
+  }
   if (emitter.turbulence) {
     out.push({ subject, feature: 'turbulence', detail: 'curl-noise motion is not expressible' });
   }
