@@ -746,6 +746,7 @@ fn raise(
             resident.origin,
             assets,
             picture.arrays.as_ref(),
+            !open.announced && open.stream.required(key),
         );
         for (at, place, id) in tile.wanted.drain(..) {
             let design = &header.archetypes[at];

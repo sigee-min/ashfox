@@ -391,6 +391,10 @@ fn regional_vectors_take_memory_in_one_order() {
         assert!(error.contains(reason), "{error}");
     };
     expect_failure(&mut a, "spatial");
+    assert!(
+        !a.world()
+            .contains_resource::<regional::spatial::SpatialWorld>()
+    );
     assert!(rs::<Log>(&a).0.is_empty());
     a.world_mut().resource_mut::<AshfoxRegionalConfig>().reach = 6;
     until(&mut a, &|a| !rs::<Log>(a).0.is_empty());

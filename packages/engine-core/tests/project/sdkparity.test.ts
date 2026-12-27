@@ -915,9 +915,16 @@ registerTest(
           const scene = new THREE.Scene(); const order: string[] = [];
           const rt = mod.createAshfoxRuntime({ scene, renderer, quality: 'high', fetchFn });
           const cam = new THREE.PerspectiveCamera(50, 1, 0.25, 4000); cam.position.set(48, 30, 60); cam.lookAt(0, 10, 0); cam.updateMatrixWorld(true);
-          const world = await rt.loadWorld('current.json', { camera: cam, transcoder, enableAtmosphere: false });
+          const options = { camera: cam, transcoder, enableAtmosphere: false };
+          const broken = mod.createAshfoxRuntime({ scene, renderer, fetchFn: (url, init) =>
+            String(url).endsWith('/0_0_0.pack') ? Promise.resolve(new Response(null, { status: 404 })) : fetchFn(url, init) });
+          await broken.loadWorld('current.json', options).then(
+            () => { throw new Error('Missing spawn pack accepted'); },
+            error => { if (!String(error).includes('0_0_0.pack')) throw error; });
+          broken.dispose();
+          const world = await rt.loadWorld('current.json', options);
           const { spatial } = world;
-          const origin = [48, 30, 60];
+          const origin = [48.5, 30, 60.5];
           const motion = new mod.CapsuleMotion(origin);
           const control = new mod.CapsuleControl({ height: 1.75, radius: 0.25, stepHeight: 0.5, minGroundY: 0.7, gravity: 10, jumpSpeed: 4, waterDrag: 2, buoyancy: 1.5 });
           const travel = { kind: 'host', velocity: [0.6, 0, 0] };
@@ -926,6 +933,13 @@ registerTest(
               spatial.query({ origin, probe: { kind: 'point' }, path: { kind: 'ground', travel: 100 }, limit: 4 }).status !== 'hit')
             throw new Error('Spawn must accept input on verified ground before capture');
           const entry = world.shownTiles().length;
+          const epoch = spatial.epoch;
+          travel.velocity = [0, -6000, 0];
+          spatial.batch(lane => control.step(lane, epoch, motion, {}, travel, 1 / 60));
+          const [x, y, z] = motion.position;
+          if (spatial.epoch !== epoch || !motion.groundId || motion.rejected[1] >= 0 ||
+              world.heightAt(x, z, y) !== y || spatial.revision.revision !== world.revision.revision)
+            throw new Error('The controlled capsule must stop on the displayed floor');
           const settled = await world.streamAround(cam);
           if (settled.failed || settled.loading || settled.shown <= entry)
             throw new Error('Capture must finish the background cover');

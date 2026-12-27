@@ -369,7 +369,15 @@ impl Clusters {
         origin: DVec3,
         assets: &mut ClusterAssets,
         trees: Option<&AshfoxLayerArrays>,
+        opening: bool,
     ) -> Option<TileRows> {
+        // Let Bevy specialize the first view while its other tiles load. The
+        // span header keeps every vertex collapsed until publication.
+        let visibility = if opening {
+            Visibility::Inherited
+        } else {
+            Visibility::Hidden
+        };
         // Every static row is local to a floating-origin cell, including after
         // reuse. A distant placement must not inherit an old page's precision.
         let size = assets.origin.config().cell_size_m;
@@ -501,7 +509,7 @@ impl Clusters {
                                 ),
                                 bevy::camera::visibility::NoAutoAabb,
                                 placed,
-                                Visibility::Hidden,
+                                visibility,
                                 FloatingOriginRoot,
                             ))
                             .id()
@@ -515,7 +523,7 @@ impl Clusters {
                             MeshTag::new((first as u32) << 7 | (range.len - 1)),
                             bevy::camera::visibility::NoAutoAabb,
                             Aabb::from_min_max(range.min, range.max),
-                            Visibility::Hidden,
+                            visibility,
                             ChildOf(*entity),
                         ));
                         // Cameras queue meshes through VisibilityClass. Bevy's
