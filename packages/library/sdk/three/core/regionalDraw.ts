@@ -649,9 +649,13 @@ export const createRegionalModels = (
   const rooms = new Map<number, AbortController>();
 
   const { blockMeters } = source.index.header;
-  const read = async (key: number, scope: AbortSignal, files: RegionalSource) => {
+  const read = async (
+    key: number,
+    scope: AbortSignal,
+    files: RegionalSource,
+    archetype: RegionalArchetype,
+  ) => {
     const current = () => !scope.aborted;
-    const archetype = files.index.header.archetypes[archetypeOf(key)]!;
     const own: THREE.Texture[] = [];
     let model: RegionalArchetypeModel | undefined;
     try {
@@ -693,7 +697,7 @@ export const createRegionalModels = (
         'model/' + key + '/' + design.files[0]!.sha256,
         bytes,
         pin,
-        (scope) => read(key, scope, files),
+        (scope) => read(key, scope, files, design),
         true,
       );
       errors.delete(key);
@@ -1018,7 +1022,7 @@ class RegionalDraw {
     current: () => boolean,
     linked: (current: () => boolean) => Promise<void> | undefined,
   ): Promise<void> {
-    if (model.crowd || (key >= 0 && this.header.archetypes[key]?.batch)) return;
+    if (model.crowd || (key >= 0 && model.design.batch)) return;
     const set = this.setFor(key, model, 1);
     let ready = false;
     try {
@@ -1230,16 +1234,16 @@ class RegionalDraw {
         for (const mesh of set.far) if (mesh) updateEmission(mesh);
       }
       if (key < 0 || !set.closedPlacements.length) continue;
-      this.models.get(key)?.parts.forEach((part, i) => {
+      model?.parts.forEach((part, i) => {
         if (part.backing)
           lightBacking(
             set.meshes[i]!,
-            this.header.archetypes[key]!,
+            model.design,
             set.closedPlacements,
             this.header.blockMeters,
             windows,
             this.deps.leaves,
-            model?.leaves,
+            model.leaves,
           );
       });
     }
@@ -1434,7 +1438,7 @@ class RegionalDraw {
             if (part.backing)
               lightBacking(
                 set.meshes[i]!,
-                state.design,
+                model.design,
                 set.closedPlacements,
                 this.header.blockMeters,
                 this.windows!,
@@ -1457,11 +1461,10 @@ class RegionalDraw {
     this.clusters.length = 0;
   }
 
-  private vacancy(p: RegionalPlacement) {
+  private vacancy(p: RegionalPlacement, design: RegionalArchetype) {
     // Caster runs identify their source by placement id. Only that source can
     // take its rows back. Ordinary vegetation can reuse any slot of its model.
-    const key =
-      p.archetype + '/' + (this.header.archetypes[p.archetype]!.lights?.length ? p.id : '');
+    const key = p.archetype + '/' + (design.lights?.length ? p.id : '');
     let slots = this.vacant.get(key);
     if (!slots) this.vacant.set(key, (slots = new Set()));
     return slots;
@@ -1502,12 +1505,12 @@ class RegionalDraw {
     const byModel = new Map<number, THREE.Matrix4[]>();
     const page: PlacementPage = { active: 0, slots: new Map(), draws: [] };
     for (const p of this.additions) {
-      const design = this.header.archetypes[p.archetype]!;
-      if (!design.batch) {
+      const design = this.models.get(p.archetype)?.design;
+      if (!design?.batch) {
         this.dirty.add(p.archetype);
         continue;
       }
-      const free = this.vacancy(p);
+      const free = this.vacancy(p, design);
       const spare = free.values().next().value;
       const spot = casterSpot(
         regionalPlacementMatrix(this.header, design, p, spare?.spot ?? new THREE.Matrix4()),
@@ -1590,7 +1593,7 @@ class RegionalDraw {
   private rebuild(key: number): void {
     const model = this.models.get(key);
     if (!model || model.crowd) return;
-    const design = this.header.archetypes[archetypeOf(key)]!;
+    const { design } = model;
     const placed =
       key >= 0 && design.batch
         ? []
