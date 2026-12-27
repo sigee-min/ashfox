@@ -222,13 +222,15 @@ export class SoundMixer {
     seed: number | undefined,
     distance: number,
     loop?: boolean,
+    scope?: { emitter: object; limit: number },
   ) {
+    const source = scope?.emitter ?? owner;
     const id = String(++this.serial);
-    const emitter = this.emitters.get(owner) ?? {
+    const emitter = this.emitters.get(source) ?? {
       id,
       sounds: new Map<string, SoundHistory>(),
     };
-    this.emitters.set(owner, emitter);
+    this.emitters.set(source, emitter);
     const ids = variants.map((x) => x.id);
     const previous = emitter.sounds.get(layer.sound);
     const history =
@@ -251,7 +253,7 @@ export class SoundMixer {
       voices,
       history?.tick,
       soundLimit,
-      IMPACT_VOICE_LIMITS[layer.category],
+      Math.min(IMPACT_VOICE_LIMITS[layer.category], scope?.limit ?? Infinity),
     );
     if (decision === 'refused' || decision === 'cooldown') {
       this.counts[decision]++;
@@ -260,7 +262,11 @@ export class SoundMixer {
     const bag = impactVariant(ids, seed ?? this.serial, history?.bag, layer.variant);
     const variant = variants.find((x) => x.id === bag.last)!;
     v.loop = loop ?? variant.playback.kind === 'loop';
-    emitter.sounds.set(layer.sound, { tick, bag, ids: history?.ids ?? new Set(ids) });
+    emitter.sounds.set(layer.sound, {
+      tick,
+      bag,
+      ids: history?.ids ?? new Set(ids),
+    });
     if (typeof decision === 'object') this.steal(this.active.get(decision.steal)!);
     if (v.loop) this.replaceLoop(v);
     if (this.listener) this.active.set(id, v);

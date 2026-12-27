@@ -6,6 +6,7 @@ import type { AshfoxManifest, AshfoxRuntimeOptions, AshfoxSoundVariant } from '.
 
 type SoundPick = NonNullable<ReturnType<SoundMixer['admit']>>;
 type SoundOptions = Partial<Omit<ImpactSound, 'sound'>> & {
+  readonly scope?: { emitter: object; limit: number; ready(): boolean };
   readonly tick?: number;
   readonly seed?: number;
 };
@@ -241,6 +242,7 @@ async function deliverSound(
   pick: SoundPick,
   anchor: THREE.Object3D,
   url: string,
+  scope?: SoundOptions['scope'],
 ) {
   const { variant, v } = pick;
   try {
@@ -249,6 +251,7 @@ async function deliverSound(
     if (el) return playStream(mixer, listener, pick, el, anchor);
     const buffer = await cache.load(url, variant.stream);
     if (!mixer.alive(v)) return;
+    if (scope && !scope.ready()) return mixer.release(v);
     if (buffer) {
       playBuffer(mixer, listener, pick, buffer, anchor);
       return;
@@ -289,7 +292,9 @@ export function createSoundService(
       mixer.counts.failed++;
       return;
     }
-    const layer = soundLayer(asset.id, options);
+    const { scope, ...policy } = options;
+    if (scope && (!live(owner) || !scope.ready())) return;
+    const layer = soundLayer(asset.id, policy);
     // A cue already sent to the host still reports its metadata after owner retirement.
     // It cannot reserve or steal a voice in a new generation.
     if (!live(owner)) {
@@ -318,6 +323,8 @@ export function createSoundService(
       options.tick ?? (listener?.context.currentTime ?? 0) * 1000,
       options.seed,
       distance,
+      undefined,
+      scope,
     );
     if (!pick) return;
     const { variant, v } = pick;
@@ -339,6 +346,7 @@ export function createSoundService(
       pick,
       anchor,
       resolveRelUrl(variant.file, manifest.baseUrl ?? opts.manifestUrl),
+      scope,
     );
     return () => mixer.release(v);
   }

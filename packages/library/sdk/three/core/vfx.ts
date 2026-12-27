@@ -103,7 +103,9 @@ function effectBatch(
         uBurst: { value: burst },
         uControls: { value: controls },
         uGlow: { value: new THREE.Vector4().fromArray(effect.pixels, tail) },
-        uAxis: { value: new THREE.Vector4().fromArray(effect.pixels, tail + 4) },
+        uAxis: {
+          value: new THREE.Vector4().fromArray(effect.pixels, tail + 4),
+        },
       },
     },
     programs.get(side),
@@ -193,7 +195,9 @@ export function bindShockWaves(
   if (rings?.size && depth) {
     (material.uniforms.uShockDepth ??= { value: null }).value = depth;
     (material.uniforms.uShockReversed ??= { value: false }).value = reversed;
-    const rows = (material.uniforms.uShockRows ??= { value: new Float32Array(32) });
+    const rows = (material.uniforms.uShockRows ??= {
+      value: new Float32Array(32),
+    });
     const m = new THREE.Matrix4();
     rows.value.fill(0);
     for (const [{ group, clock, radiance }, layer] of rings) {
@@ -796,6 +800,7 @@ function createVfxService(
     anchor: THREE.Object3D,
     owner: object | null = null,
     spawn: AshfoxVfxSpawn = { attach: 'local' },
+    ready?: () => boolean,
   ): Promise<AshfoxVfxHandle | null> => {
     const requested = generation;
     try {
@@ -806,7 +811,10 @@ function createVfxService(
           : undefined;
       const tracked = spawn.attach === 'local' && attached(opts.scene, anchor) ? anchor : null;
       const current = () =>
-        requested === generation && live(owner) && (!tracked || attached(opts.scene, tracked));
+        requested === generation &&
+        live(owner) &&
+        (!ready || ready()) &&
+        (!tracked || attached(opts.scene, tracked));
       const manifest = await getManifest();
       if (!current()) return null;
       const asset = resolveVfx(opts, manifest, id);
@@ -845,7 +853,12 @@ function createVfxService(
       inst.effect.pose(0);
       stroke?.sample?.(0);
       activeVfx.push(inst);
-      opts.onVfxSpawn?.({ id, anchor: anchor.name, object: inst.root, loop: inst.loop });
+      opts.onVfxSpawn?.({
+        id,
+        anchor: anchor.name,
+        object: inst.root,
+        loop: inst.loop,
+      });
       return {
         id,
         object: inst.root,
