@@ -557,7 +557,8 @@ vec4 ashfoxRoomData(int at) {
   return texelFetch(uAshfoxRooms, ivec2(at & 255, at >> 8), 0);
 }
 
-int ashfoxReceiverRoom(vec3 p, vec3 normal) {
+int ashfoxReceiverRoom(vec3 p, vec3 normal, out float roomWeight) {
+  roomWeight = 1.0;
   if (uAshfoxRoomCell == 0.0) return 0;
   ivec2 cell = ivec2(floor(p.xz / uAshfoxRoomCell));
   int reveal = 0;
@@ -572,7 +573,10 @@ int ashfoxReceiverRoom(vec3 p, vec3 normal) {
     vec3 lo = first.xyz;
     vec4 hi = ashfoxRoomData(room.x + 1);
     bool column = all(greaterThanEqual(p.xz,lo.xz)) && all(lessThanEqual(p.xz,hi.xz));
-    if (column && p.y >= lo.y && p.y <= hi.y) return room.x;
+    if (column && p.y >= lo.y && p.y <= hi.y) {
+      roomWeight = 1.0;
+      return room.x;
+    }
     vec4 bounds = ashfoxRoomData(room.x+3);
     if (any(lessThan(p.xz,bounds.xy)) || any(greaterThan(p.xz,bounds.zw))) continue;
     // The adjoining throat already has disjoint panes with blockers removed.
@@ -585,9 +589,17 @@ int ashfoxReceiverRoom(vec3 p, vec3 normal) {
       vec3 axis = ashfoxRoomData(j+2).xyz;
       if (a.w <= 0.0) {
         float facing = dot(axis,normal);
-        float depth = dot(b-a.xyz,abs(axis));
-        if (facing < -0.001 || (facing <= 0.001 && dot(mid-p,normal) > 0.0 &&
-            dot(p-mid,axis) < (-a.w-0.5)*depth)) reveal = room.x;
+        if (facing < -0.001 || (facing <= 0.001 && dot(mid-p,normal) > 0.0)) {
+          // Inward trim can sit beyond the pane. Its depth, like that of
+          // the jamb, sets the share of room light up to the split.
+          float depth = dot(b-a.xyz,abs(axis));
+          float span = -a.w * depth;
+          float travel = dot(p-mix(a.xyz,b,lessThan(axis,vec3(0.0))),axis);
+          if (travel < span) {
+            roomWeight = 1.0 - travel/span;
+            reveal = room.x;
+          }
+        }
         continue;
       }
       if (axis.y >= 0.0 || !column) continue;
@@ -610,11 +622,13 @@ int ashfoxReceiverRoom(vec3 p, vec3 normal) {
 }
 
 uniform mat4 uViewToRoom;
-bool ashfoxViewInRoom(vec3 position, vec3 normal) {
-  if (uAshfoxRoomCell == 0.0) return false;
+float ashfoxViewRoomWeight(vec3 position, vec3 normal) {
+  if (uAshfoxRoomCell == 0.0) return 0.0;
   vec3 p = (uViewToRoom * vec4(position,1.0)).xyz;
   vec3 n = normalize(mat3(uViewToRoom) * normal);
-  return ashfoxReceiverRoom(p + n * (uAshfoxRoomCell * 0.00025), n) != 0;
+  float weight;
+  int room = ashfoxReceiverRoom(p + n * (uAshfoxRoomCell * 0.00025), n, weight);
+  return room == 0 ? 0.0 : weight;
 }
 
 // @section frag_pars
@@ -870,12 +884,13 @@ void ashfoxApplyWetnessPbr(inout vec3 albedo, inout float roughness, inout vec3 
 // @section wetness_body
 vec3 ashfoxRoomN = normalize(mat3(uAshfoxLampFrame) * vAshfoxWetNorm) * (gl_FrontFacing ? 1.0 : -1.0);
 vec3 ashfoxReceiver = (uAshfoxLampFrame * vec4(vAshfoxWetPos, 1.0)).xyz + ashfoxRoomN * (uAshfoxRoomCell * 0.00025);
+float ashfoxRoomWeight = 0.0;
 #ifdef ASHFOX_OPEN_AIR
 int ashfoxRoom = 0;
 #elif !defined(OPAQUE)
-int ashfoxRoom = uAshfoxOpenAir ? 0 : ashfoxReceiverRoom(ashfoxReceiver, ashfoxRoomN);
+int ashfoxRoom = uAshfoxOpenAir ? 0 : ashfoxReceiverRoom(ashfoxReceiver, ashfoxRoomN, ashfoxRoomWeight);
 #else
-int ashfoxRoom = ashfoxReceiverRoom(ashfoxReceiver, ashfoxRoomN);
+int ashfoxRoom = ashfoxReceiverRoom(ashfoxReceiver, ashfoxRoomN, ashfoxRoomWeight);
 #endif
 float ashfoxSkyAtten = vAshfoxSkyAccess;
 vec4 ashfoxRoomReturn = vec4(0.0);
@@ -906,8 +921,10 @@ if (ashfoxRoom != 0) {
   ashfoxSkyAtten = 0.0;
   if (keyOn || any(greaterThan(uAshfoxRoomSky,vec3(0.0))))
     ashfoxIndirect = ashfoxRoomSky(ashfoxRoom,ashfoxReceiver,ashfoxRoomN,ashfoxRoomReturn.y/ashfoxRoomReturn.x,ashfoxSunRay,ashfoxKey,ashfoxSkyAtten);
+  ashfoxSkyAtten = mix(vAshfoxSkyAccess, ashfoxSkyAtten, ashfoxRoomWeight);
   #if NUM_DIR_LIGHTS > 0
     ashfoxRoomSun = keyOn && dot(ashfoxRoomN,ashfoxSunRay) > 0.0 ? ashfoxRoomRay(ashfoxRoom,ashfoxReceiver,ashfoxSunRay*10000.0) : 0.0;
+    ashfoxRoomSun = mix(1.0, ashfoxRoomSun, ashfoxRoomWeight);
   #endif
 }
 #if NUM_POINT_LIGHTS > 0
@@ -1016,11 +1033,13 @@ if (ashfoxRoom != 0) {
     directLight.color = power.rgb * (flicker * getDistanceAttenuation(sqrt(d2), lamp.w, 2.0) * uAshfoxRoomLight.x);
     ashfoxIndirect += ashfoxRoomBounce(directLight.color, d2, ashfoxRoomReturn.xy);
     if (shade != 0 || dot(ashfoxRoomN,ray) <= 0.0) continue;
+    directLight.color *= ashfoxRoomWeight;
     directLight.direction = normalize(mat3(viewMatrix) * (ray * mat3(uAshfoxLampFrame)));
     directLight.visible = true;
     RE_Direct(directLight, geometryPosition, geometryNormal, geometryViewDir, geometryClearcoatNormal, material, reflectedLight);
   }
-  reflectedLight.indirectDiffuse = ashfoxIndirect * BRDF_Lambert(material.diffuseContribution);
+  reflectedLight.indirectDiffuse = mix(reflectedLight.indirectDiffuse * vAshfoxSkyAccess,
+    ashfoxIndirect * BRDF_Lambert(material.diffuseContribution), ashfoxRoomWeight);
 } else {
   reflectedLight.indirectDiffuse *= ashfoxSkyAtten;
 }
