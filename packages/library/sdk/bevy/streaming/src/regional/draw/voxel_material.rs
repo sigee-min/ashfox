@@ -54,6 +54,7 @@ pub fn ground(
 
 /// Register the optional draw materials before Bevy finishes plugin setup.
 pub fn install(app: &mut App) {
+    super::trim::install(app);
     app.world_mut()
         .resource_mut::<Assets<Shader>>()
         .insert(

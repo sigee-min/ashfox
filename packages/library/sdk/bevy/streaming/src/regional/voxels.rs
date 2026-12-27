@@ -2,6 +2,7 @@
 //! No renderer, asset server or compiler is needed to query a resident generation.
 #[cfg(feature = "render")]
 pub use super::draw::{
+    trim::{Detail, VisibilityPage, Window},
     voxel::{Arena, Draw, Upload},
     voxel_material::{Buckets, Ground, Pages, Pane, Shell, ground, install},
 };
@@ -14,11 +15,14 @@ use serde::Deserialize;
 use std::sync::Arc;
 
 mod resident;
+mod trim;
 pub use resident::{Input, Resident, Work, prepare};
+pub use trim::Role;
 
 #[derive(Deserialize)]
 struct Directory {
     size: Option<[i32; 3]>,
+    trim: Option<trim::Slices>,
     lengths: Vec<usize>,
     bricks: Vec<Record>,
     materials: Vec<Material>,
@@ -82,6 +86,7 @@ pub struct Generation<'a> {
 }
 pub struct Section<'a> {
     bytes: &'a [u8],
+    pub(crate) trim: trim::Trim<'a>,
     pub placements: Vec<(String, Placement)>,
     pub anchors: Vec<Support>,
     bricks: Vec<([i32; 3], Brick, Lighting<'a>)>,
@@ -153,6 +158,7 @@ impl<'a> Generation<'a> {
             *used.get_mut(id).ok_or(Error::Length)? = true;
             Ok(slices[id])
         };
+        let trim = trim::Trim::read(d.trim, d.size, &mut slice)?;
         let mut placements = Vec::with_capacity(d.placements.len());
         for p in d.placements {
             placements.push((p.id, Placement::decode(slice(p.transform)?)?));
@@ -203,6 +209,7 @@ impl<'a> Generation<'a> {
         self.materials.extend(d.materials);
         self.sections.push(Section {
             bytes,
+            trim,
             placements,
             anchors: d.anchors,
             bricks,

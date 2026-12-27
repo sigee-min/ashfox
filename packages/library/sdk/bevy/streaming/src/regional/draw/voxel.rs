@@ -1,7 +1,8 @@
 //! One arena per resident generation. A mesh tag selects one of two geometry
 //! ranges and independently one of two light ranges. Never overwrite a range
 //! referenced by the current picture. Bevy owns view, shadow and depth draws.
-use crate::regional::voxels::Layout;
+use super::trim::{DetailSet, VisibilityPage};
+use crate::regional::voxels::{Layout, Section};
 use ashfox_voxel_core::{
     Anchor, Bounds, Brick, Budget, CELLS, Error, GROUND_CORNERS, Lighting, Pending, Quad, Revision,
     Tile, World, ground_lattice,
@@ -76,6 +77,8 @@ pub struct Arena<'a> {
     active: Vec<Draw>,
     next: Vec<(usize, Draw)>,
     visibility: Vec<(u64, bool)>,
+    details: Vec<DetailSet>,
+    switched: Vec<(u64, usize)>,
     lost: Arc<AtomicBool>,
     device: RenderDevice,
     queue: RenderQueue,
@@ -162,11 +165,34 @@ impl<'a> Arena<'a> {
             active,
             next: Vec::with_capacity(tiles),
             visibility: Vec::with_capacity(anchors),
+            details: Vec::new(),
+            switched: Vec::new(),
             device: device.clone(),
             queue: queue.clone(),
             lost,
             revision: None,
         })
+    }
+
+    /// Register placement-local visibility before uploading the initial revision.
+    /// Material slot zero is visible initially. A change switches all primitives
+    /// of the placement together in the publication callback.
+    pub fn bind_details(
+        &mut self,
+        world: &World,
+        section: &Section,
+        placement: u64,
+    ) -> Result<[VisibilityPage; 2], Error> {
+        if self.revision.is_some() || self.lost.load(Ordering::Acquire) {
+            return Err(Error::Unavailable);
+        }
+        if self.details.iter().any(|d| d.placement == placement) {
+            return Err(Error::Invalid);
+        }
+        let (set, pages) = DetailSet::bind(&self.device, world, section, placement)?;
+        self.details.push(set);
+        self.switched.reserve(self.details.len());
+        Ok(pages)
     }
 
     fn write(&self, bank: usize, word: usize, bytes: &[u8]) {
@@ -370,7 +396,7 @@ impl<'a> Arena<'a> {
         tiles: &[Tile],
         materials: &[u32],
         frame: Upload,
-        apply: impl FnOnce(&[(usize, Draw)], &[(u64, bool)]),
+        apply: impl FnOnce(&[(usize, Draw)], &[(u64, bool)], &[(u64, usize)]),
     ) -> Result<Revision<'a>, Error> {
         if self.lost.load(Ordering::Acquire) || !(frame.authorized)() {
             return Err(Error::Unavailable);
@@ -406,6 +432,12 @@ impl<'a> Arena<'a> {
             )?;
             self.next.push((i, draw));
         }
+        self.switched.clear();
+        self.switched.extend(
+            self.details
+                .iter_mut()
+                .filter_map(|s| s.stage(&self.queue, &pending)),
+        );
         self.fence()?;
         if !(frame.authorized)() {
             return Err(Error::Cancelled);
@@ -413,7 +445,12 @@ impl<'a> Arena<'a> {
         let committed = pending.commit(self.next.len(), frame.occupants)?;
         self.exchange();
         self.revision = Some(committed);
-        apply(&self.next, &self.visibility);
+        for &(id, slot) in &self.switched {
+            for detail in &mut self.details {
+                detail.commit(id, slot);
+            }
+        }
+        apply(&self.next, &self.visibility, &self.switched);
         Ok(committed)
     }
 }
