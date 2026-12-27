@@ -246,10 +246,10 @@ fn closing_runs(
 
 /// The two primitives share the tile transform. Keep the local water height at
 /// touching corners so a tall wall dries above the band, even on a stepped river.
-fn bank_heights(ground: &mut Mesh, water: Option<&Mesh>, scale: Vec3) {
-    let Some(Values::Sint16x4(grid)) = ground.attribute(GRID) else {
-        return;
-    };
+pub(super) fn water_heights(
+    water: Option<&Mesh>,
+    scale: Vec3,
+) -> std::collections::HashMap<(i32, i32), i32> {
     let mut heights = std::collections::HashMap::new();
     if let Some(water) = water
         && let Some(Values::Float32x3(points)) = water.attribute(Mesh::ATTRIBUTE_POSITION)
@@ -269,6 +269,14 @@ fn bank_heights(ground: &mut Mesh, water: Option<&Mesh>, scale: Vec3) {
                 .or_insert(y);
         }
     }
+    heights
+}
+
+fn bank_heights(ground: &mut Mesh, water: Option<&Mesh>, scale: Vec3) {
+    let Some(Values::Sint16x4(grid)) = ground.attribute(GRID) else {
+        return;
+    };
+    let heights = water_heights(water, scale);
     let values = grid
         .iter()
         .map(|&[x, _, z, _]| {

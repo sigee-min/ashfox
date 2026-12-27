@@ -15,7 +15,8 @@ use bevy::{
     },
 };
 const GROUPS: usize = 3;
-const HEADER: usize = GROUPS * 4;
+const SHORE: usize = 17 * 17;
+const HEADER: usize = GROUPS * 4 + 1;
 const FACES: usize = HEADER + 64;
 const QUADS: usize = FACES + 2048;
 const SHELL_WORDS: usize = 6 * CELLS / 2;
@@ -25,6 +26,7 @@ const SHELL_WORDS: usize = 6 * CELLS / 2;
 pub struct Draw {
     /// Index into Arena::buffers, fixed for the lifetime of this tile.
     pub bank: usize,
+    shore: u32,
     base: Option<usize>,
     address: u32,
     /// Quad counts for opaque, cutout and glass passes, respectively.
@@ -100,7 +102,7 @@ impl Arena {
             .min(limits.max_storage_buffer_binding_size)
             .min(u32::MAX as u64);
         let bytes = stride.checked_mul(8).ok_or(Error::Capacity)?;
-        let capacity = max as usize / bytes;
+        let capacity = max as usize / (bytes + if ground { SHORE * 4 } else { 0 });
         if tiles == 0 || capacity == 0 || budget.quads == 0 {
             return Err(Error::Capacity);
         }
@@ -115,16 +117,23 @@ impl Arena {
                 .filter(|&i| world.geometry(i).is_some_and(|(_, q)| !q.is_empty()))
                 .count();
             let slots = visible.saturating_add(budget.pages).clamp(1, group.len());
-            for draw in group {
+            // Water is immutable across edits. Reserve one horizontal corner
+            // table even for buried ground that has no draw range yet.
+            let mut prefix = 0;
+            for (draw, t) in group.iter_mut().zip(&records[first..]) {
                 draw.bank = banks.len();
+                if matches!(t.lighting, Lighting::Ground(_)) {
+                    draw.shore = prefix as u32;
+                    prefix += SHORE;
+                }
             }
             banks.push(Bank {
-                free: (0..slots).rev().map(|i| i * 2 * stride).collect(),
+                free: (0..slots).rev().map(|i| prefix + i * 2 * stride).collect(),
                 reserved: 0,
             });
             buffers.push(device.create_buffer(&BufferDescriptor {
                 label: Some("regional voxel pages"),
-                size: (slots * bytes) as u64,
+                size: (prefix * 4 + slots * bytes) as u64,
                 usage: BufferUsages::STORAGE | BufferUsages::COPY_DST,
                 mapped_at_creation: false,
             }));
@@ -198,6 +207,7 @@ impl Arena {
         if quads.is_empty() {
             return Ok(Draw {
                 bank: old.bank,
+                shore: old.shore,
                 ..Default::default()
             });
         }
@@ -229,6 +239,7 @@ impl Arena {
             put(4 * g + 3, light as u32 | u32::from(yaw) << 30);
             start += counts[g] as usize * 2;
         }
+        put(HEADER - 1, old.shore);
         put(HEADER, 0);
         for (i, f) in palette.fractions().iter().enumerate() {
             put(HEADER + 1 + i, f.to_bits())
@@ -261,6 +272,7 @@ impl Arena {
         self.write(old.bank, at + QUADS, &self.scratch[4 * QUADS..4 * start]);
         Ok(Draw {
             bank: old.bank,
+            shore: old.shore,
             base: Some(base),
             address: at as u32,
             counts,
@@ -651,6 +663,42 @@ pub(super) fn sync(ecs: &mut Ecs) {
                 }
             }
             let pages = open.picture.pages.as_mut().unwrap();
+            for key in &open.step.upload {
+                let Some(mesh) = open.tiles[key]
+                    .picture
+                    .as_ref()
+                    .filter(|m| key.level == 0 && m.water.is_some())
+                else {
+                    continue;
+                };
+                let heights = super::mesh::water_heights(mesh.water.as_ref(), mesh.scale);
+                let meters = open.index.header.block_meters;
+                for (i, tile) in live.borrow_layout().tiles.iter().enumerate() {
+                    if pages.owners[i] != *key || tile.placement.id != 0 {
+                        continue;
+                    }
+                    let origin =
+                        bevy::math::DVec3::from_array(tile.key.map(|k| f64::from(k) * 16.))
+                            * meters;
+                    let mut table = [[0u8; 4]; SHORE];
+                    for (n, word) in table.iter_mut().enumerate() {
+                        let delta = origin - mesh.origin
+                            + bevy::math::DVec3::new((n % 17) as f64, 0., (n / 17) as f64) * meters;
+                        let grid = (delta / mesh.scale.as_dvec3() * 32767.).round().as_ivec3();
+                        if let Some(y) = heights.get(&(grid.x, grid.z)) {
+                            // Low bit distinguishes a covered zero level from a dry corner.
+                            let height = (f64::from(*y) * f64::from(mesh.scale.y) / 32767.
+                                - delta.y)
+                                / meters;
+                            *word = (((height * 2.).round() as i32) << 1 | 1).to_le_bytes();
+                        }
+                    }
+                    let draw = pages.arena.active[i];
+                    pages
+                        .arena
+                        .write(draw.bank, draw.shore as usize, table.as_flattened());
+                }
+            }
             if open.step.show.is_empty() && open.step.hide.is_empty() {
                 continue;
             }
