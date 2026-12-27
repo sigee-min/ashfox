@@ -1,5 +1,7 @@
 //! Host-driven fixed simulation.
 pub mod combat;
+#[cfg(feature = "client")]
+pub mod debug;
 pub mod control;
 pub mod entities;
 pub mod delta;

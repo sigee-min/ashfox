@@ -1,4 +1,20 @@
 {
+  "crossing": {
+    "player": "pathfinder",
+    "weapon": "shortbow",
+    "vehicle": "freight_cart",
+    "hand": "off_hand",
+    "muzzle": "arrow_tip",
+    "walk": "walk",
+    "sit": "sit",
+    "aim": "aim_hold",
+    "draw": "draw",
+    "release": "release",
+    "feet": [14.5, 5.5, 0.5],
+    "pickup": [14.5, 6.75, -4.5],
+    "target": [18.5, 6, -4.5],
+    "cart": [12.5, 5.5, -2.5]
+  },
   "eye": [14.5, 8.5, 1],
   "door": [14.5, 8, -6.23],
   "cell": [14, 6, -5],

@@ -30,6 +30,7 @@ import {
   Combat,
   EntitySimulation,
   GameplayView,
+  GameplayDebug,
   Interactions,
   Navigation,
   NavigationCrowd,
@@ -1517,6 +1518,36 @@ const run = async (root: string): Promise<void> => {
       assert.deepEqual(editor.state.revision, blocks.revision);
       assert.throws(() => editor.confirm(receipt));
       await assert.rejects(editor.prepare({ ...command, commandId: 'old' }));
+      const debugScene = new THREE.Scene(),
+        debug = new GameplayDebug(debugScene);
+      const view = {
+        layers: new Set(['dirty'] as const),
+        revision: blocks.revision,
+        observer: cell,
+        origin: cell,
+        distance: 3,
+        visits: 2,
+        segments: 16,
+      };
+      const read = () =>
+        [
+          {
+            layer: 'dirty',
+            id: command.commandId,
+            receipt,
+            index: 0,
+            blockMeters: header.blockMeters,
+          },
+        ] as const;
+      assert.equal(debug.update({ ...view, revision: command.expected }, read).draws, 0);
+      assert.equal(debug.update({ ...view, selection: new Set(['other']) }, read).segments, 0);
+      assert.equal(debug.update(view, read).segments, 12);
+      assert.equal(debugScene.children.length, 1);
+      assert.deepEqual(
+        debug.update(undefined, () => assert.fail()),
+        { visits: 0, segments: 0, bytes: 0, draws: 0, truncated: false },
+      );
+      assert.equal(debugScene.children.length, 0);
       assert.deepEqual(commit(), { failure: 'stale' });
       assert.equal(blocks.query(wall).status, n === 3 ? 'hit' : 'miss');
       assert.equal(live.index.header.archetypes[placement.archetype], base);

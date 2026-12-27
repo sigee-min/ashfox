@@ -149,6 +149,29 @@ Drain the player input once per fixed step. Only the focused layer handles each 
 
 For a second skin, copy the sprite sources referenced in `art` into a user pack with the same spruce chest model. Prefix every sprite ID with `tide_`, recolour the material ramps and rebuild the nearest-filtered pack as `ux`. Change the `art` values in your scenario to match, keeping the state suffixes (for example `tide_slot#focused`). Change `title` to try a long translated heading. The input bindings and session code stay the same.
 
+## Walk, shoot and drive in Harbor
+
+Use the same exported Harbor world as above. Build a nearest-filtered [game pack](game-assets.md) with the three model sources `std/asset/folk/arcana/pathfinder`, `std/asset/prop/shortbow` and `std/asset/prop/freight_cart`. Use their final names as asset IDs. In the exported copy of Pathfinder, import `"std/model/motion/humanoid/tasks"` as `tasks` and add `sit = tasks.straight_sit` to the motion list. Put the pack’s entire `game-assets` directory beside `current.json` as `crossing`. This route reads the model manifest directly and needs no shop atlas.
+
+- In Three.js, import `playCrossing` from the emitted `session.ts`. Use the same three arguments and cleanup function as `playHarbor`.
+- In Bevy, run `ASHFOX_CROSSING=1 ASHFOX_REAL_EXPORT_DIR=/absolute/harbor cargo run --locked --features session --example session`.
+
+Walk with WASD. Face the door and press E to move the leaf. Approach the bow and press F to equip it. Face the target, hold Z and press Space to fire. Press G to inspect the live geometry. Approach the cart on its entry side, press B to board, drive with W or S and press B again to get off. After leaving the seat, press K to save a checkpoint, walk away, press L to restore and continue walking. The checkpoint keeps the free motor and the door state in memory for this loaded scene.
+
+A missing world cell cannot certify a clear path. Wait for residency and retry. If a cast reports truncation, narrow the query or increase the spatial allowance. A denied boarding attempt leaves the player on foot. Check the seat capacity, approach clearance and support under the socket. A blocked exit keeps the rider attached. Move the vehicle to a clear landing and retry.
+
+For another pack, change the model IDs, hand socket, projectile anchor, clip names and starting positions under `crossing` in `harbor.json`. Supply a carrier with posed collision and a seat. Match the free capsule and seated probes to the rider. Keep the placement and leaf IDs tied to the actual world export.
+
+**Wall edit.** This route skips the wall opening. A host that compiles block commands can inspect a successful publication as described below.
+
+### Inspect one fixed step
+
+Create `new GameplayDebug(scene)` in Three.js or store `gameplay::debug::GameplayDebug::default()` on the Bevy client. After publishing poses, call `debug.update(view, read)` or `debug.update(world, Some(&view), read)` in an exclusive Bevy system. Return a lazy sequence of `GameplaySample` records, paired with their IDs in Rust. Borrow only the current step. Consume query hits before reusing query scratch.
+
+Select layers independently. Use `solids` for posed boxes or convex edges, `contacts` for normals, `sweeps` for queries, `sockets` for bone axes, `seats` and `entries` for bottom-centred clearance frames, `attacks` and `hurt` for consecutive combat poses, `links` for adjacent path points, `steering` for one second of velocity and `dirty` for a receipt, change index and block scale. Dirty cells appear only at the published revision. Rust uses the corresponding `DebugLayer` variants.
+
+Set `revision`, absolute `observer`, render `origin`, clipping `distance` in metres and positive `visits` and `segments` limits. Omit `selection` to see all identities. Otherwise supply exact feature, socket, region or command IDs. A reached limit sets `truncated`. Pass an empty layer set or disable with `undefined` or `None` to skip the reader and release the batch. Call `dispose()` or `dispose(world)` on exit. Counters report records visited, visible segments, submitted batches and vertex payload bytes.
+
 ## Save and restore a play session
 
 Use the same verified regional index in both engines. Bind `base` to the world ID, index digest and expected edit revision from the host. Supply the initial actor map and pure checks for cells, assets, action cues, socket capacity and interaction targets. Keep storage in the game.

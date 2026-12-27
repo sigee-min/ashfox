@@ -33,10 +33,14 @@ use std::{
     env,
 };
 
+#[path = "session/crossing.rs"]
+mod crossing;
+
 type Hint = (String, String, i32, i32, i32);
 
 #[derive(Deserialize)]
 struct Harbor {
+    crossing: crossing::Config,
     eye: [f64; 3],
     pitch: f64,
     reach: f64,
@@ -808,6 +812,42 @@ fn main() {
         .unwrap(),
     )
     .unwrap();
+    let mut app = App::new();
+    let root = env::var("ASHFOX_REAL_EXPORT_DIR").unwrap();
+    register_ashfox_glb_source(&mut app, "quay", &root, GlbDecodeLimits::default());
+    app.add_plugins(
+        DefaultPlugins
+            .set(AssetPlugin {
+                file_path: root,
+                ..default()
+            })
+            .set(WindowPlugin {
+                primary_window: Some(Window {
+                    title: "Harbor".into(),
+                    resolution: bevy::window::WindowResolution::new(1600, 900)
+                        .with_scale_factor_override(1.),
+                    ..default()
+                }),
+                ..default()
+            }),
+    );
+    #[cfg(any(target_os = "macos", target_os = "windows"))]
+    app.add_plugins(bevy_gilrs::GilrsPlugin);
+    app.add_plugins((AshfoxPlugins, PlayerInputPlugin))
+        .insert_resource(AshfoxRegionalConfig {
+            // Allow the debug build to stage the full Harbor atlas on a busy host.
+            timeout: std::time::Duration::from_secs(180),
+            ..default()
+        })
+        .add_observer(|failure: On<AshfoxRegionalWorldFailed>| {
+            panic!("Harbor failed to load: {}", failure.message)
+        })
+        .insert_resource(Time::<Fixed>::from_hz(50.));
+    if env::var_os("ASHFOX_CROSSING").is_some() {
+        crossing::install(&mut app, data);
+        app.run();
+        return;
+    }
     let bank = data
         .bank
         .iter()
@@ -845,39 +885,8 @@ fn main() {
         proposal: None,
         scratch: default(),
     };
-    let mut app = App::new();
-    let root = env::var("ASHFOX_REAL_EXPORT_DIR").unwrap();
-    register_ashfox_glb_source(&mut app, "quay", &root, GlbDecodeLimits::default());
-    app.add_plugins(
-        DefaultPlugins
-            .set(AssetPlugin {
-                file_path: root,
-                ..default()
-            })
-            .set(WindowPlugin {
-                primary_window: Some(Window {
-                    title: "Harbor".into(),
-                    resolution: bevy::window::WindowResolution::new(1280, 720)
-                        .with_scale_factor_override(1.),
-                    ..default()
-                }),
-                ..default()
-            }),
-    );
-    #[cfg(any(target_os = "macos", target_os = "windows"))]
-    app.add_plugins(bevy_gilrs::GilrsPlugin);
-    app.add_plugins((AshfoxPlugins, PlayerInputPlugin))
-        .insert_resource(AshfoxRegionalConfig {
-            // Allow the debug build to stage the full Harbor atlas on a busy host.
-            timeout: std::time::Duration::from_secs(180),
-            ..default()
-        })
-        .add_observer(|failure: On<AshfoxRegionalWorldFailed>| {
-            panic!("Harbor failed to load: {}", failure.message)
-        })
-        .insert_resource(focus)
+    app.insert_resource(focus)
         .insert_resource(session)
-        .insert_resource(Time::<Fixed>::from_hz(50.))
         .add_systems(Last, (close, check_labels))
         .add_systems(Startup, start)
         .add_systems(PreUpdate, text_input)

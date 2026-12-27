@@ -741,6 +741,39 @@ fn capsule_travel() {
     assert_eq!(route.status(), NavigationStatus::Path);
     assert_eq!(route.points(), &[min, DVec3::new(1.5, 0.5, 0.5), goal]);
     assert_eq!(nav.route(single, None).points(), route.points());
+    #[cfg(feature = "client")]
+    {
+        use gameplay::debug::*;
+        let mut scene = World::new();
+        scene.init_resource::<Assets<Mesh>>();
+        scene.init_resource::<Assets<StandardMaterial>>();
+        let mut debug = GameplayDebug::default();
+        let view = GameplayInspection {
+            layers: &[DebugLayer::Links],
+            selection: Some(&["walk"]),
+            revision: w.revision(),
+            observer: min,
+            origin: min,
+            distance: 1.,
+            visits: 3,
+            segments: 4,
+        };
+        let links = || {
+            route
+                .points()
+                .windows(2)
+                .map(|p| ("walk", GameplaySample::Link(p[0], p[1])))
+        };
+        let stats = debug.update(&mut scene, Some(&view), links);
+        assert_eq!((stats.draws, stats.visits, stats.segments), (1, 2, 1));
+        assert_eq!(scene.resource::<Assets<Mesh>>().len(), 1);
+        let off = debug.update(&mut scene, None, || -> [(&str, GameplaySample); 0] {
+            panic!()
+        });
+        assert_eq!(off, DebugStats::default());
+        assert!(scene.resource::<Assets<Mesh>>().is_empty());
+        assert!(scene.resource::<Assets<StandardMaterial>>().is_empty());
+    }
     assert_eq!(nav.route(beyond, None).status(), NavigationStatus::Partial);
     let mut combat = Combat::default();
     let scout = AshfoxInstance {

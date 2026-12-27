@@ -84,6 +84,29 @@ Ashfox는 컴파일된 빌드 산출물과 함께 Three.js와 Bevy 0.20.1 런타
 
 두 번째 스킨을 만들려면 `art`가 참조하는 스프라이트 소스를 같은 가문비나무 상자 모델이 있는 사용자 팩에 복사하세요. 모든 스프라이트 ID 앞에 `tide_`를 붙이고 재질의 색상 단계를 바꾼 뒤 최근접 필터로 팩을 다시 빌드해 `ux`에 두세요. 시나리오의 `art` 값을 바꾸되 `tide_slot#focused`처럼 상태 접미사는 유지하세요. `title`에 긴 번역문을 넣어 확인하세요. 입력 바인딩과 세션 코드는 그대로 사용합니다.
 
+## 항구에서 걷고 활을 쏘고 수레 타기
+
+위에서 내보낸 항구 월드를 그대로 씁니다. `std/asset/folk/arcana/pathfinder`, `std/asset/prop/shortbow`, `std/asset/prop/freight_cart` 모델을 넣고 최근접 필터링으로 [게임 팩](game-assets.md)을 빌드합니다. 각 경로의 마지막 이름을 에셋 ID로 씁니다. 내보낼 Pathfinder 사본에서 `"std/model/motion/humanoid/tasks"`를 `tasks`로 가져오고 모션 목록에 `sit = tasks.straight_sit`을 추가합니다. 팩의 `game-assets` 디렉터리 전체를 `current.json` 옆에 `crossing`이라는 이름으로 놓습니다. 이 예제는 모델 매니페스트를 직접 읽으므로 상점 아틀라스가 필요 없습니다.
+
+- Three.js에서는 내보낸 `session.ts`에서 `playCrossing`을 가져옵니다. 인자 세 개와 종료 함수 사용법은 `playHarbor`와 같습니다.
+- Bevy에서는 `ASHFOX_CROSSING=1 ASHFOX_REAL_EXPORT_DIR=/absolute/harbor cargo run --locked --features session --example session`을 실행합니다.
+
+WASD로 걷습니다. 문을 향해 E를 눌러 문짝을 움직입니다. 활에 다가가 F로 장착합니다. 표적을 향해 Z를 누른 채 스페이스바로 발사합니다. G로 현재 판정 모양을 확인합니다. 수레 승차 지점에서 B로 타고 W 또는 S로 운전한 뒤 다시 B로 내립니다. 하차 후 K로 저장하고 다른 곳으로 걸어갔다가 L로 복원한 뒤 계속 걷습니다. 이 체크포인트는 열린 장면에서 보행 상태와 문 상태를 메모리에 보관합니다.
+
+월드 셀을 아직 읽지 못하면 경로가 비었다고 판단할 수 없습니다. 로드를 기다린 뒤 다시 시도합니다. 쿼리가 잘리면 범위를 좁히거나 공간 쿼리 예산을 늘립니다. 승차가 거부되면 계속 걸을 수 있습니다. 좌석 크기와 접근 공간, 소켓 아래 지지면을 확인합니다. 내릴 곳이 막히면 탑승 상태가 유지됩니다. 수레를 빈 곳으로 옮겨 다시 시도합니다.
+
+다른 팩을 쓰려면 `harbor.json`의 `crossing`에서 모델 ID, 손 소켓, 발사 기준점, 클립 이름과 시작 위치를 바꿉니다. 차량에는 포즈에 맞춘 충돌 형상과 좌석이 있어야 합니다. 보행 캡슐과 착석 검사 형상을 탑승자에 맞춥니다. 배치와 문짝 ID는 실제 내보낸 월드와 일치해야 합니다.
+
+**벽 편집.** 이 예제는 벽을 뚫는 단계를 건너뜁니다. 블록 명령을 컴파일하는 호스트에서는 아래 방법으로 반영이 끝난 편집을 확인할 수 있습니다.
+
+### 고정 스텝 하나 살펴보기
+
+Three.js에서는 `new GameplayDebug(scene)`을 만들고 Bevy 클라이언트에서는 `gameplay::debug::GameplayDebug::default()`를 보관합니다. 포즈를 반영한 뒤 Three.js에서 `debug.update(view, read)`를, Bevy 단독 시스템에서 `debug.update(world, Some(&view), read)`를 호출합니다. `read`는 현재 스텝의 `GameplaySample`을 지연 순회하도록 반환합니다. Rust에서는 각 항목에 ID를 짝지어 줍니다. 쿼리 임시 공간을 다시 쓰기 전에 접촉 결과를 읽습니다.
+
+레이어는 독립적으로 선택합니다. `solids`는 포즈를 적용한 상자나 볼록체 모서리, `contacts`는 접촉 법선, `sweeps`는 이동 쿼리, `sockets`는 본 축입니다. `seats`와 `entries`에는 바닥 중심 기준의 여유 공간 프레임을, `attacks`와 `hurt`에는 연속된 전투 포즈를 줍니다. `links`는 경로의 이웃 점, `steering`은 속도로 1초간 이동할 거리입니다. `dirty`에는 성공한 편집 결과와 변경 인덱스, 블록 크기를 줍니다. 변경 셀은 반영된 리비전에서만 표시됩니다. Rust에서는 대응하는 `DebugLayer` 열거형 값을 씁니다.
+
+`revision`, 절대 좌표의 관찰점 `observer`, 렌더 원점 `origin`, 미터 단위 표시 거리 `distance`, 양수인 `visits`와 `segments` 한도를 설정합니다. 모든 항목을 보려면 `selection`을 생략합니다. 선택할 때는 충돌 형상, 소켓, 피격 부위 또는 명령의 정확한 ID를 줍니다. 한도에 이르면 `truncated`가 설정됩니다. 레이어를 비우거나 `undefined` 또는 `None`을 넘기면 읽기를 건너뛰고 그리기 자원을 해제합니다. 종료할 때 `dispose()` 또는 `dispose(world)`를 호출합니다. 카운터는 방문한 항목 수와 표시 선분 수, 제출 배치 수, 정점 데이터 바이트를 나타냅니다.
+
 ## 플레이 세션 저장과 복원
 
 두 엔진에서 같은 검증된 지역 인덱스를 사용합니다. 호스트가 확인한 월드 ID, 인덱스 다이제스트와 예상 편집 리비전을 `base`에 지정합니다. 초기 액터 맵과 셀, 에셋, 액션 큐, 소켓 용량, 상호작용 대상을 부작용 없이 검사하는 함수를 제공합니다. 저장소는 게임에서 관리합니다.

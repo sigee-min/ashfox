@@ -1,6 +1,25 @@
 // Harbor trading post. Serve the exported world and UX pack under one root.
 import * as THREE from 'three';
 import {
+  CapsuleControl,
+  CapsuleMotion,
+  Combat,
+  DeltaSession,
+  GameplayDebug,
+  Mounts,
+  SpatialWorld,
+  type AshfoxActor,
+  type EntityFrame,
+  type GameplaySample,
+  type Interactable,
+  type DeltaBase,
+  type DeltaDocument,
+  type MountBody,
+  type MountPort,
+  type SpatialQuery,
+  type CombatContact,
+  type CombatSphere,
+  type SpatialPoint,
   ContainerPair,
   CraftQueue,
   Feedback,
@@ -754,5 +773,615 @@ export async function playHarbor(parent: HTMLElement, root: URL, scenario: URL, 
     canvas.remove();
     field.remove();
     hud.labels.forEach((node) => node.remove());
+  };
+}
+
+interface Crossing {
+  player: string;
+  weapon: string;
+  vehicle: string;
+  hand: string;
+  muzzle: string;
+  walk: string;
+  sit: string;
+  aim: string;
+  draw: string;
+  release: string;
+  feet: Point;
+  pickup: Point;
+  target: Point;
+  cart: Point;
+}
+const crossingFrame = (root: THREE.Object3D): EntityFrame => {
+  root.updateWorldMatrix(true, false);
+  const column = (i: number) =>
+    new THREE.Vector3().setFromMatrixColumn(root.matrixWorld, i).toArray();
+  return { pos: column(3), basis: [column(0), column(1), column(2)] };
+};
+const crossingVector = (p: SpatialPoint) => new THREE.Vector3(...p);
+const crossingVehicle = { id: 'carrier', generation: 2 };
+const crossingTarget = { id: 'target', generation: 3 };
+
+function crossingRide(cart: AshfoxActor, space: SpatialWorld) {
+  const data = cart.colliders;
+  const seat = data?.spaces?.find((s) => s.role === 'seat');
+  if (!data || !seat) throw Error('Vehicle needs a seat and collision product');
+  const poses = new Map<string, EntityFrame>();
+  const parts = new Map(
+    [...data.colliders.map((c) => c.bone), seat.bone].map((key) => {
+      const node = cart.root.getObjectByName(key) ?? cart.getAnchor(key);
+      if (!node) throw Error('Missing carrier bone ' + key);
+      poses.set(key, crossingFrame(node));
+      return [key, node] as const;
+    }),
+  );
+  const release = space.bind({
+    id: crossingVehicle.id,
+    root: crossingFrame(cart.root),
+    poses,
+    body: {
+      frames: Object.fromEntries(poses),
+      ports: [],
+      boxes: [],
+      solids: data.colliders,
+      sockets: [seat],
+    },
+  });
+  function refit() {
+    for (const [key, node] of parts) poses.set(key, crossingFrame(node));
+    space.refit();
+  }
+  const port = (): MountPort => ({
+    carrier: crossingVehicle,
+    space: seat,
+    bone: poses.get(seat.bone)!,
+    driver: true,
+  });
+  const rider: MountBody = {
+    instance: actor,
+    role: 'seat',
+    size: seat.load,
+    offset: [0, -8.61646 / 16, 0],
+    capsule: { radius: 0.24, height: 1.94 },
+    probes: [
+      { center: [0, 1.25, 0], axis: [0, 0.45, 0], radius: 0.24 },
+      { center: [0, 0.65, -0.27], half: [0.25, 0.11, 0.27] },
+    ],
+  };
+  let riding = false;
+  const mounts = new Mounts({
+    active: () => true,
+    port,
+    authorize: () => true,
+    control: (_, carrier) => {
+      riding = !!carrier;
+    },
+    recover: () => {
+      riding = false;
+    },
+  });
+  return {
+    release,
+    *samples(): Generator<GameplaySample> {
+      for (const [index, part] of data.colliders.entries()) {
+        if (part.shape === 'box')
+          yield {
+            layer: 'solids',
+            id: JSON.stringify([crossingVehicle.id, index]),
+            frame: poses.get(part.bone)!,
+            min: part.min,
+            max: part.max,
+          };
+      }
+    },
+    get riding() {
+      return riding;
+    },
+    board(frame: EntityFrame, tick: number) {
+      const token = mounts.reserve(rider, crossingVehicle, seat.id);
+      return token === undefined ? undefined : mounts.board(space, token, frame, 2.5, tick);
+    },
+    drive(speed: number, tick: number) {
+      const before = cart.root.position.clone();
+      mounts.drive(actor, { steering: 0, brake: 0, propulsion: speed }, () =>
+        cart.root.translateZ(-speed / rate),
+      );
+      refit();
+      const frame = mounts.follow(space, actor, tick, 1 / rate);
+      if (!frame) {
+        cart.root.position.copy(before);
+        refit();
+      }
+      return frame;
+    },
+    leave() {
+      const p = cart.root.position;
+      return mounts.dismount(space, actor, [
+        { above: [p.x + 1.6, p.y + 1.4, p.z - 0.7], drop: 2.5, water: false },
+      ]);
+    },
+  };
+}
+
+function crossingCheckpoint(
+  world: AshfoxRegionalWorldHandle,
+  config: Crossing,
+  door: Interactable,
+) {
+  const revision = world.spatial.revision;
+  const base: DeltaBase = {
+    ...revision,
+    entities: new Map(),
+    cell: () => false,
+    window: () => false,
+    entity: (e) =>
+      e.id === actor.id && e.asset === config.player && !!e.motion && !e.link && !e.action,
+    interaction: (s) => s.id === door.target.id && s.value >= 0 && s.value <= 90,
+  };
+  let bytes: Uint8Array | undefined;
+  return {
+    save(tick: number, player: AshfoxActor, motion: CapsuleMotion, logic: Interactions) {
+      const uses = logic.settled([actor]);
+      if (!uses) return false;
+      const doc: DeltaDocument = {
+        world: base.world,
+        baseDigest: base.baseDigest,
+        revision: base.revision,
+        tick,
+        period: 1 / rate,
+        cells: [],
+        removed: [],
+        windows: [],
+        ...uses,
+        entities: [
+          {
+            id: actor.id,
+            asset: config.player,
+            frame: crossingFrame(player.root),
+            motion: { velocity: motion.velocity, yaw: motion.yawRadians },
+          },
+        ],
+      };
+      bytes = DeltaSession.serialize(doc);
+      return true;
+    },
+    restore() {
+      if (!bytes) return;
+      const doc = DeltaSession.validate(bytes, base),
+        row = doc.entities[0]!;
+      const motion = new CapsuleMotion(row.frame.pos);
+      motion.velocity.splice(0, 3, ...row.motion!.velocity);
+      motion.yawRadians = row.motion!.yaw;
+      const logic = new Interactions();
+      if (!logic.hydrate(world, [door], new Map([[actor.id, actor]]), doc)) return;
+      return { motion, logic };
+    },
+  };
+}
+
+class CrossingGame {
+  readonly space: SpatialWorld;
+  readonly ride: ReturnType<typeof crossingRide>;
+  readonly combat = new Combat();
+  readonly door: Interactable;
+  readonly checkpoint: ReturnType<typeof crossingCheckpoint>;
+  readonly c: Crossing;
+  readonly keys = new Set<string>();
+  readonly press = new Set<string>();
+  readonly listeners = new AbortController();
+  tick = 0;
+  motion: CapsuleMotion;
+  logic = new Interactions();
+  held: AshfoxActor | null = null;
+  pending = false;
+  aim = false;
+  walking = false;
+  enabled = false;
+  last?: EntityFrame;
+  message = 'WASD walk · E door · F pick up · Z aim · Space fire · B board or leave · G inspect';
+  readonly control = new CapsuleControl(
+    {
+      height: 1.94,
+      radius: 0.24,
+      stepHeight: 0.5,
+      minGroundY: 0.7,
+      gravity: 18,
+      jumpSpeed: 5,
+      waterDrag: 2,
+      buoyancy: 1.2,
+    },
+    actor.id,
+  );
+
+  constructor(
+    readonly world: AshfoxRegionalWorldHandle,
+    readonly scenario: Harbor & { crossing: Crossing },
+    readonly player: AshfoxActor,
+    readonly weapon: AshfoxActor,
+    readonly target: AshfoxActor,
+    cart: AshfoxActor,
+    readonly debug: GameplayDebug,
+  ) {
+    this.c = scenario.crossing;
+    if (!(world.spatial instanceof SpatialWorld)) throw Error('Spatial world unavailable');
+    this.space = world.spatial;
+    this.ride = crossingRide(cart, this.space);
+    this.motion = new CapsuleMotion(this.c.feet);
+    this.door = {
+      target: { id: scenario.leaf, generation: 4 },
+      point: scenario.door,
+      prompt: 'Open',
+      leaf: {
+        placement: scenario.placement,
+        id: scenario.leaf,
+        pivot: scenario.pivot,
+        axis: [0, 1, 0],
+        motion: 'hinge',
+        initial: 0,
+        closed: 0,
+        open: 90,
+        step: 4,
+        obstruction: 'reverse',
+      },
+    };
+
+    this.checkpoint = crossingCheckpoint(world, this.c, this.door);
+    const { keys, press, listeners } = this;
+    window.addEventListener(
+      'keydown',
+      (e) => {
+        if (!e.repeat) press.add(e.code);
+        keys.add(e.code);
+      },
+      { signal: listeners.signal },
+    );
+    window.addEventListener('keyup', (e) => keys.delete(e.code), { signal: listeners.signal });
+    window.addEventListener(
+      'blur',
+      () => {
+        keys.clear();
+        press.clear();
+      },
+      { signal: listeners.signal },
+    );
+  }
+  move() {
+    const axis = (a: string, b: string) => Number(this.keys.has(a)) - Number(this.keys.has(b));
+    const v = new THREE.Vector3(axis('KeyD', 'KeyA'), 0, axis('KeyS', 'KeyW'))
+      .normalize()
+      .multiplyScalar(2.8);
+    if (this.press.has('KeyB')) {
+      if (this.ride.riding) {
+        const release = this.ride.leave();
+        if (release) {
+          this.motion = new CapsuleMotion(release.frame.pos);
+          this.motion.velocity.splice(0, 3, ...release.velocity);
+          this.player.stop();
+          this.message = 'On foot';
+        } else this.message = 'Exit blocked';
+      } else {
+        const seat = this.ride.board(crossingFrame(this.player.root), this.tick);
+        if (seat) {
+          this.player.root.position.fromArray(seat.pos);
+          this.player.root.rotation.y = Math.atan2(seat.basis[2][0], seat.basis[2][2]);
+          this.player.play(this.c.sit);
+          this.walking = false;
+          this.message = 'W / S to drive';
+        } else this.message = 'Move to the entry or clear the seat';
+      }
+    }
+    if (this.ride.riding) {
+      const frame = this.ride.drive(-v.z, this.tick);
+      if (frame) this.player.root.position.fromArray(frame.pos);
+      return;
+    }
+    this.control.step(
+      this.space,
+      this.tick,
+      this.motion,
+      {},
+      { kind: 'host', velocity: v.toArray() },
+      1 / rate,
+    );
+    this.player.root.position.fromArray(this.motion.position);
+    if (v.lengthSq()) this.motion.yawRadians = Math.atan2(-v.x, -v.z);
+    this.player.root.rotation.y = this.motion.yawRadians;
+    if (this.walking !== !!v.lengthSq()) {
+      this.walking = !this.walking;
+      if (this.walking) this.player.play(this.c.walk, { loop: true });
+      else this.player.stop();
+    }
+    if (this.motion.status === 'unknown' || this.motion.status === 'truncated')
+      this.message = this.motion.status;
+  }
+  use() {
+    const eye = this.player.root.position.clone().add(new THREE.Vector3(0, 1.5, 0));
+    const forward = this.player.root.getWorldDirection(new THREE.Vector3()).negate();
+    const result = this.logic.step(this.world, {
+      tick: this.tick,
+      views: [
+        {
+          actor,
+          eye: eye.toArray(),
+          forward: forward.toArray(),
+          reach: this.scenario.reach,
+          minCosine: 0.5,
+        },
+      ],
+      targets: [this.door],
+      bodies: [
+        {
+          from: crossingVector(this.motion.position)
+            .sub(crossingVector(this.motion.actual))
+            .setY(this.motion.position[1] + 0.97 - this.motion.actual[1])
+            .toArray(),
+          to: crossingVector(this.motion.position)
+            .add(new THREE.Vector3(0, 0.97, 0))
+            .toArray(),
+          axis: [0, 0.73, 0],
+          radius: 0.24,
+        },
+      ],
+      commands: this.press.has('KeyE')
+        ? [
+            {
+              actor,
+              target: this.door.target,
+              action: 'use',
+              sequence: this.tick,
+              expectedRevision: this.logic.state(this.door.target)?.revision ?? 0,
+            },
+          ]
+        : [],
+      permit: () => !this.ride.riding,
+    });
+    if (result?.results.length) this.message = result.results[0]!.status;
+    if (this.press.has('KeyF') && !this.held && !this.pending) {
+      if (this.player.root.position.distanceTo(this.weapon.root.position) > 2) {
+        this.message = 'Move closer to the weapon';
+        return;
+      }
+      this.pending = true;
+      void this.player
+        .equip(this.c.hand, this.c.weapon)
+        .then((item) => {
+          this.held = item;
+          this.weapon.root.visible = !item;
+          this.message = item ? 'Equipped' : 'Grip unavailable';
+        })
+        .catch(() => {
+          this.message = 'Equipment unavailable';
+        })
+        .finally(() => {
+          this.pending = false;
+        });
+    }
+  }
+  fight() {
+    const start = (this.tick - 1) / rate,
+      end = this.tick / rate;
+    const muzzle = this.held?.getAnchor(this.c.muzzle),
+      current = muzzle && crossingFrame(muzzle);
+    const sphere = (
+      frame: EntityFrame,
+      offset: Point,
+      radius: number,
+      previous = frame,
+    ): CombatSphere => ({ previous, current: frame, offset, radius });
+    const zone = {
+      ...sphere(crossingFrame(this.target.root), [0, 1.1, 0], 0.45),
+      region: crossingTarget.id,
+      surface: this.c.player,
+    };
+    const attack = current && sphere(current, [0, 0, 0], 0.035, this.last);
+    this.last = current;
+    if (this.keys.has('KeyZ') !== this.aim) {
+      this.aim = !this.aim;
+      if (this.aim && this.held) {
+        this.player.play(this.c.aim, { loop: true });
+        this.held.play(this.c.draw);
+      } else if (!this.ride.riding && !this.walking) this.player.stop();
+    }
+    const direction = this.player.root.getWorldDirection(new THREE.Vector3()).negate();
+    if (this.aim && current) {
+      const toward = crossingVector(zone.current.pos)
+        .add(crossingVector(zone.offset))
+        .sub(crossingVector(current.pos))
+        .normalize();
+      if (direction.dot(toward) >= 0.9) direction.copy(toward);
+    }
+    const query: SpatialQuery = {
+      origin: current?.pos ?? this.motion.position,
+      probe: { kind: 'point' },
+      path: {
+        kind: 'cast',
+        direction: direction.toArray(),
+        travel: 20,
+      },
+      limit: 4,
+    };
+    if (this.aim && current && this.press.has('Space') && query.path.kind === 'cast') {
+      this.held?.play(this.c.release);
+      this.combat.cue(
+        {
+          instance: actor,
+          generation: actor.generation,
+          cycle: this.tick,
+          eventId: this.c.release,
+          semantic: 'projectile_release',
+          edge: 'point',
+          time: 0,
+          startSeconds: start,
+          endSeconds: end,
+        },
+        start,
+        {
+          kind: 'ray',
+          origin: query.origin,
+          displacement: crossingVector(query.path.direction)
+            .multiplyScalar(query.path.travel)
+            .toArray(),
+          radius: 0,
+        },
+      );
+    }
+    let hit: CombatContact | undefined;
+    this.combat.step(
+      start,
+      end,
+      [
+        { instance: actor, attacks: attack ? [attack] : [], hurt: [] },
+        { instance: crossingTarget, attacks: [], hurt: [zone] },
+      ],
+      this.space,
+      (h) => {
+        hit = h;
+        this.message = h.region + ' @ ' + h.point.map((n) => n.toFixed(2)).join(', ');
+        return false;
+      },
+    );
+    if (!this.enabled) return;
+    const ride = this.ride,
+      viewAim = this.aim,
+      config = this.c;
+    const support = !ride.riding && this.motion.groundId;
+    const { position, groundNormal } = this.motion;
+    this.debug.update(
+      {
+        layers: new Set(['contacts', 'sweeps', 'sockets', 'attacks', 'hurt', 'solids']),
+        observer: this.player.root.position.toArray(),
+        origin: [0, 0, 0],
+        distance: 12,
+        visits: 96,
+        segments: 1200,
+        revision: this.space.revision,
+      },
+      function* (): Generator<GameplaySample> {
+        if (support)
+          yield { layer: 'contacts', id: support, hit: { point: position, normal: groundNormal } };
+        if (hit) yield { layer: 'contacts', id: hit.region, hit };
+        if (current && attack) {
+          yield { layer: 'sockets', id: config.muzzle, frame: current };
+          yield { layer: 'attacks', id: config.release, sphere: attack };
+          if (viewAim) yield { layer: 'sweeps', id: config.release, query };
+        }
+        yield { layer: 'hurt', id: zone.region, sphere: zone };
+        yield* ride.samples();
+      },
+    );
+  }
+  step() {
+    this.tick++;
+    if (this.press.has('KeyG')) {
+      this.enabled = !this.enabled;
+      if (!this.enabled) this.debug.dispose();
+    }
+    this.move();
+    this.use();
+    this.fight();
+    if (!this.ride.riding && this.held && !this.pending) {
+      if (this.press.has('KeyK'))
+        this.message = this.checkpoint.save(this.tick, this.player, this.motion, this.logic)
+          ? 'Saved'
+          : 'Wait for door';
+      if (this.press.has('KeyL')) {
+        const saved = this.checkpoint.restore();
+        if (saved) {
+          this.motion = saved.motion;
+          this.logic = saved.logic;
+          this.player.root.position.fromArray(this.motion.position);
+          this.player.root.rotation.y = this.motion.yawRadians;
+          this.last = undefined;
+          this.message = 'Restored';
+        }
+      }
+    }
+    this.press.clear();
+    return this.enabled && !this.ride.riding && this.motion.groundId
+      ? this.message + ' · support ' + this.motion.groundId
+      : this.message;
+  }
+  dispose() {
+    this.listeners.abort();
+    this.ride.release();
+    this.debug.dispose();
+  }
+}
+
+/** A game pack beside the regional world. The caller owns the surrounding page. */
+export async function playCrossing(parent: HTMLElement, root: URL, scenario: URL) {
+  const data: Harbor & { crossing: Crossing } = await (await fetch(scenario)).json(),
+    c = data.crossing;
+  const renderer = new THREE.WebGLRenderer(),
+    scene = new THREE.Scene(),
+    camera = new THREE.PerspectiveCamera(52, 16 / 9, 0.05, 1000);
+  const runtime = createAshfoxRuntime({
+    scene,
+    camera,
+    renderer,
+    manifestUrl: new URL('crossing/manifest.json', root).href,
+  });
+  const world = await runtime.loadWorld(new URL('current.json', root).href);
+  const cells = new Set(
+    [c.feet, c.pickup, c.target, c.cart, data.door].map(([x, , z]) =>
+      [Math.floor(x / world.spatial.side), Math.floor(z / world.spatial.side)].join(','),
+    ),
+  );
+  for (const key of cells) {
+    const [x, z] = key.split(',').map(Number);
+    await world.spatial.load(x!, z!);
+  }
+  const spawn = (id: string, position: Point) => runtime.spawn(id, { world, position });
+  const [player, weapon, target, cart] = await Promise.all([
+    spawn(c.player, c.feet),
+    spawn(c.weapon, c.pickup),
+    spawn(c.player, c.target),
+    spawn(c.vehicle, c.cart),
+  ]);
+  const game = new CrossingGame(
+    world,
+    data,
+    player,
+    weapon,
+    target,
+    cart,
+    new GameplayDebug(scene),
+  );
+  parent.appendChild(renderer.domElement);
+  const status = parent.appendChild(document.createElement('output'));
+  status.style.cssText =
+    'position:absolute;bottom:4%;left:4%;background:#112130eb;color:white;padding:.65em 1em;font:16px monospace';
+  let elapsed = 0,
+    previous = performance.now();
+  renderer.setAnimationLoop((now) => {
+    const w = parent.clientWidth,
+      h = parent.clientHeight;
+    if (!w || !h) return;
+    if (renderer.domElement.width !== w || renderer.domElement.height !== h) {
+      renderer.setSize(w, h);
+      camera.aspect = w / h;
+      camera.updateProjectionMatrix();
+    }
+    elapsed += Math.min(0.1, (now - previous) / 1000);
+    previous = now;
+    while (elapsed >= 1 / rate) {
+      elapsed -= 1 / rate;
+      world.update(1 / rate, camera);
+      runtime.update(1 / rate, camera);
+      status.value = game.step();
+    }
+    const focus = player.root.position.clone().add(new THREE.Vector3(0, 1, 0));
+    if (game.aim) focus.lerp(target.root.position.clone().add(new THREE.Vector3(0, 1, 0)), 0.4);
+    camera.position.copy(focus).add(new THREE.Vector3(2.8, 2.1, 4.2));
+    camera.lookAt(focus);
+    world.render(camera);
+  });
+  return () => {
+    renderer.setAnimationLoop(null);
+    game.dispose();
+    runtime.dispose();
+    renderer.dispose();
+    renderer.domElement.remove();
+    status.remove();
   };
 }
