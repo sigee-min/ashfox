@@ -1,5 +1,6 @@
 import type * as THREE from 'three';
-import { createActorInstance, updateUnmanagedActor } from './actor';
+import { registerFeedback } from './gameplay/feedback';
+import { actorEngines, createActorInstance, updateUnmanagedActor } from './actor';
 import { threeAdapter, type AshfoxGltfLoaderLike } from './adapter';
 import { createInstancedGroup, createTemplateCache } from './assets';
 import { createCrowdGroup } from './crowd';
@@ -200,7 +201,7 @@ export function createAshfoxRuntime(opts: AshfoxRuntimeOptions): AshfoxRuntime {
   );
   const templates = createTemplateCache(gltfLoader);
   const releaseSkyBake = registerSkyBakeOwner(opts.renderer);
-  const services = createServices(opts, getManifest, templates, fetchFn);
+  const playback = createServices(opts, getManifest, templates, fetchFn);
   const actors = new Set<AshfoxActor>();
   const instancedGroups = new Set<AshfoxInstancedGroup>();
   const crowds = new Set<AshfoxCrowdHandle>();
@@ -209,6 +210,7 @@ export function createAshfoxRuntime(opts: AshfoxRuntimeOptions): AshfoxRuntime {
     THREE.Object3D,
     { world: AshfoxEntityWorld; unbind: () => void }
   >();
+  const services = registerFeedback(playback, actorEngines, entityBindings);
   const hotReloadHandles = new Set<AshfoxHotReloadHandle>();
   const bindEntity = (root: THREE.Object3D, world: AshfoxEntityWorld): void => {
     entityBindings.set(root, { world, unbind: world.bindDynamicEntity(root) });
@@ -218,12 +220,9 @@ export function createAshfoxRuntime(opts: AshfoxRuntimeOptions): AshfoxRuntime {
     entityBindings.delete(root);
   };
   const disposeWorldEntities = (world: AshfoxRegionalWorldHandle): void => {
-    for (const actor of [...actors]) {
-      if (entityBindings.get(actor.root)?.world === world) actor.dispose();
-    }
-    for (const crowd of [...crowds]) {
-      if (entityBindings.get(crowd.root)?.world === world) crowd.dispose();
-    }
+    services.feedback.stop(world);
+    for (const entity of [...actors, ...crowds])
+      if (entityBindings.get(entity.root)?.world === world) entity.dispose();
   };
 
   const findModel = async (id: string) => {
@@ -413,6 +412,7 @@ export function createAshfoxRuntime(opts: AshfoxRuntimeOptions): AshfoxRuntime {
     spawnInstanced,
     createCrowd,
     loadWorld,
+    feedback: services.feedback,
     spawnVfx: (id, anchor, spawn) => services.spawnVfx(id, anchor, null, spawn),
     loadSprite,
     loadSpriteAtlas,
@@ -424,6 +424,7 @@ export function createAshfoxRuntime(opts: AshfoxRuntimeOptions): AshfoxRuntime {
       for (const [root, binding] of entityBindings) {
         syncDynamicEntityWetExposure(root, binding.world.queryWetExposureAt);
       }
+      services.feedback.update(dt);
       services.updateVfx(dt);
     },
     getManifest,

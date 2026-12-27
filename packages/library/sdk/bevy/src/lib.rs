@@ -426,6 +426,7 @@ impl Plugin for AshfoxRuntimePlugin {
             app.add_plugins(WorldSerializationPlugin);
         }
         gameplay::entities::install(app);
+        gameplay::feedback::install(app);
         gameplay::control::install(app);
         app.init_resource::<Mounts>();
         app.init_resource::<Interactions>();
