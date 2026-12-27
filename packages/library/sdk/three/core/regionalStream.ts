@@ -262,7 +262,7 @@ class RegionalStream<Loaded, Mounted> {
     this.above.clear();
     this.entering = true;
     try {
-      while (!this.visible.size && !this.disposed) {
+      while (this.target.size && !this.visible.size && !this.disposed) {
         this.step((tile) =>
           ring.has(regionalTileKey(tile.level, tile.x, tile.z)) ? -1 : rank(tile),
         );

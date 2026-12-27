@@ -456,8 +456,8 @@ class RegionalWorld {
   private async enter() {
     const { header, tiles } = this.source.index;
     const { start } = this.world;
+    // A world that starts beyond its edge can be looked at. Without a ring no cell is clear to walk.
     const ring = new Set(spawnRing({ ...header, position: start.position }));
-    if (!ring.size) throw new Error('Regional spawn outside world');
     const bm = header.blockMeters;
     const position = start.position.map((v) => v * bm) as [number, number, number];
     const camera = this.options.camera ?? this.spawnCamera(position);

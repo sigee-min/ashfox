@@ -239,6 +239,7 @@ function anchorSkyProgram(
   create: (u: SkyUniformMap) => THREE.ShaderMaterial,
   targetScene: THREE.Scene,
   camera: THREE.Camera,
+  graded = false,
 ): void {
   const pool = LIVE_SKY_BAKE_POOLS.get(renderer);
   if (!pool || pool.disposed || pool[slot]) return;
@@ -246,6 +247,15 @@ function anchorSkyProgram(
   const mesh = new THREE.Mesh(geometry, anchor);
   mesh.frustumCulled = false;
   renderer.compile(mesh, camera, targetScene);
+  if (graded) {
+    // The post graph draws the same sky into a linear target, which is a program of its own.
+    const linear = new THREE.WebGLRenderTarget(1, 1);
+    const previous = renderer.getRenderTarget();
+    renderer.setRenderTarget(linear);
+    renderer.compile(mesh, camera, targetScene);
+    renderer.setRenderTarget(previous);
+    linear.dispose();
+  }
   pool[slot] = anchor;
 }
 
@@ -313,7 +323,16 @@ function anchorMainSkyProgram(
   scene: THREE.Scene,
 ): void {
   if (renderer && camera) {
-    anchorSkyProgram(renderer, 'skyMat', geometry, uniforms, createSkyDomeMaterial, scene, camera);
+    anchorSkyProgram(
+      renderer,
+      'skyMat',
+      geometry,
+      uniforms,
+      createSkyDomeMaterial,
+      scene,
+      camera,
+      true,
+    );
   }
 }
 
