@@ -5,7 +5,8 @@ import type {
   BlockResult,
 } from '../../../spec/gameplay/edits';
 import { BlockTransaction } from '../gameplay/edits';
-import type { Navigation } from '../gameplay/navigation';
+import { BlockCatalog } from '../gameplay/edits/catalog';
+import type { AshfoxRegionalWorldHandle } from '../regionalTypes';
 import * as THREE from 'three';
 import type { StructurePose } from '../regionalTypes';
 import { composeSpatialFrame, type SpatialInstance } from '../../../spec/spatial';
@@ -148,6 +149,7 @@ export class RegionalSpatial extends SpatialWorld {
   private readonly pending = new Map<string, AbortController>();
   private readonly pins = new Map<string, AbortController>();
   private edits?: RegionalEdits;
+  private catalog: BlockCatalog;
   private closed = false;
   constructor(
     private readonly source: RegionalSource,
@@ -168,6 +170,7 @@ export class RegionalSpatial extends SpatialWorld {
       tileBlocks,
       budget,
     );
+    this.catalog = new BlockCatalog(source.index.header);
   }
 
   private async owners(x: number, z: number, signal: AbortSignal, source: RegionalSource) {
@@ -243,6 +246,16 @@ export class RegionalSpatial extends SpatialWorld {
       (index) => bodies.get(index),
     );
     if (!data) throw new Error('Incomplete spatial leaf');
+    return this.prepareLeaf(x, z, source, states, data);
+  }
+  private prepareLeaf(
+    x: number,
+    z: number,
+    source: RegionalSource,
+    states: typeof this.saved,
+    data: readonly SpatialInstance[],
+  ) {
+    const { header } = source.index;
     const key = regionalTileKey(0, x, z);
     const items: {
       id: string;
@@ -363,7 +376,7 @@ export class RegionalSpatial extends SpatialWorld {
     command: BlockCommand,
     product: BlockProduct,
     authority: BlockAuthority,
-    navigation: Navigation,
+    navigation: Parameters<AshfoxRegionalWorldHandle['prepareBlocks']>[3],
     limit: number,
     signal?: AbortSignal,
   ): Promise<() => BlockResult> {
@@ -422,7 +435,7 @@ export class RegionalSpatial extends SpatialWorld {
       const swap = await edits.prepare(ticket, columns, records, completed);
       scope.throwIfAborted();
       const packs = new Map(completed.map((c) => [c.key, new Uint8Array(c.bytes)]));
-      const { staged, next } = await source.catalog.stage(
+      const { staged, next } = await this.catalog.stage(
         source,
         ticket,
         tx?.command.commandId ?? '',
@@ -470,7 +483,8 @@ export class RegionalSpatial extends SpatialWorld {
             throw new Error('Stale spatial edit');
           view?.check();
           const dirty = this.commit(edits, swap);
-          source.publishCatalog(next, staged.index.header);
+          this.catalog = next;
+          source.publishCatalog(next.files, staged.index.header);
           for (const tile of records) source.publish(tile);
           for (const install of installs) install();
           invalidate?.();

@@ -375,8 +375,13 @@ fn install(
             || !occupied.insert(slot)
             || !seen.insert(&entry.placement)
             || kinds[entry.source].id != design.id
-            || kinds[entry.source].interior.is_none()
-            || design.interior.is_none()
+            || kinds[entry.source].leaves != design.leaves
+            || kinds[entry.source].pivot != design.pivot
+            || !kinds[entry.source]
+                .interior
+                .as_ref()
+                .zip(design.interior.as_ref())
+                .is_some_and(|(a, b)| a.props == b.props && a.origin == b.origin)
             || design.batch.is_some()
             || design.behaviour.is_some()
             || design.files.len() != entry.files.len()

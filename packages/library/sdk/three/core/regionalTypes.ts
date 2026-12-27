@@ -9,7 +9,7 @@ import type {
   BlockAuthority,
   BlockResult,
 } from '../../spec/gameplay/edits';
-import type { Navigation } from './gameplay/navigation';
+import type { NavigationChange } from '../../spec/gameplay/navigation';
 import type { AshfoxImpactLights } from './impactLights';
 import type * as THREE from 'three';
 import type { SpatialBudget, SpatialWorld } from './spatial/world';
@@ -172,7 +172,9 @@ export interface AshfoxRegionalWorldHandle {
     command: BlockCommand,
     product: BlockProduct,
     authority: BlockAuthority,
-    navigation: Navigation,
+    navigation: {
+      advance(world: SpatialWorld, budget: number, changes: readonly NavigationChange[]): void;
+    },
     signal?: AbortSignal,
   ): Promise<() => BlockResult>;
   prepareEdit(

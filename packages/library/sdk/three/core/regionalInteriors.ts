@@ -11,7 +11,8 @@ import * as THREE from 'three';
 import {
   REGIONAL_INTERIOR_HYSTERESIS_METERS,
   REGIONAL_INTERIOR_LOAD_METERS,
-  type RegionalArchetype,type RegionalHeader,
+  type RegionalArchetype,
+  type RegionalHeader,
   type RegionalPlacement,
   type RegionalTileRecord,
 } from '../../spec/regionalIndex';

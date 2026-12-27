@@ -46,6 +46,18 @@ export class BlockCatalog {
       !original?.interior ||
       source >= this.base ||
       original.id !== design.id ||
+      JSON.stringify([
+        original.pivot,
+        original.leaves,
+        original.interior.props,
+        original.interior.origin,
+      ]) !==
+        JSON.stringify([
+          design.pivot,
+          design.leaves,
+          design.interior?.props,
+          design.interior?.origin,
+        ]) ||
       !Number.isSafeInteger(slot) ||
       slot < this.base ||
       slot > kinds.length ||
@@ -115,6 +127,17 @@ export class BlockCatalog {
         return bytes ? regionalSections(tile, bytes, names) : source.sections(tile, names, scope);
       },
     };
+    await this.verify(source, staged, replacements, planned, signal);
+    return { staged, next };
+  }
+  private async verify(
+    source: RegionalSource,
+    staged: RegionalSource,
+    replacements: ReadonlyMap<string, RegionalTileRecord>,
+    planned: ReadonlyMap<string, BlockPlacement>,
+    signal: AbortSignal,
+  ) {
+    const { tiles } = source.index;
     const found = new Set<string>();
     for (const [key, tile] of replacements) {
       const old = tiles.get(key);
@@ -140,6 +163,5 @@ export class BlockCatalog {
       }
     }
     if (found.size !== planned.size) throw new Error('Missing placement owner');
-    return { staged, next };
   }
 }

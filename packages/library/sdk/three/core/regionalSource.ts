@@ -28,7 +28,6 @@ import {
   type RegionalRange,
   type RegionalTileRecord,
 } from '../../spec/regionalIndex';
-import { BlockCatalog } from './gameplay/edits/catalog';
 import { spawnRing } from '../../spec/streaming/index';
 import { RegionalResidency, regionalWait } from './regionalResidency';
 import { resolveRelUrl } from './helpers';
@@ -43,9 +42,8 @@ export interface RegionalSource {
     limit: number,
     signal: AbortSignal,
   ) => Promise<RegionalEdits>;
-  readonly catalog: BlockCatalog;
   readonly publish: (tile: RegionalTileRecord) => void;
-  readonly publishCatalog: (next: BlockCatalog, staged: RegionalHeader) => void;
+  readonly publishCatalog: (next: ReadonlyMap<string, Bytes>, staged: RegionalHeader) => void;
   readonly index: RegionalIndex;
   /** The bytes of `current.json`, the generation it names and the parts of its index. */
   readonly pointer: Bytes;
@@ -69,7 +67,7 @@ export interface RegionalSource {
 /** What every reader of a generation has, also one that opened only its directory. */
 type PublishedFiles = Omit<
   RegionalSource,
-  'index' | 'edits' | 'catalog' | 'publishCatalog' | 'publish' | 'residency'
+  'index' | 'edits' | 'publishCatalog' | 'publish' | 'residency'
 >;
 
 const failSource = (message: string): never => {
@@ -331,19 +329,16 @@ const editable = (
 ): RegionalSource => {
   const tiles = new Map(published);
   let edits: RegionalEdits | undefined;
-  let catalog = new BlockCatalog(header);
+  let catalog: ReadonlyMap<string, Bytes> = new Map();
   return {
     ...files,
     residency: new RegionalResidency(limit),
     index: { header, tiles },
-    get catalog() {
-      return catalog;
-    },
     publishCatalog(next, staged) {
       catalog = next;
       Object.assign(header, { archetypes: staged.archetypes });
     },
-    file: async (ref, scope) => catalog.files.get(ref.path) ?? files.file(ref, scope),
+    file: async (ref, scope) => catalog.get(ref.path) ?? files.file(ref, scope),
     edits: async (world, epoch, limit, signal) =>
       (edits ??= await RegionalEdits.open(
         world,
