@@ -56,6 +56,7 @@ import {
   createAshfoxWorldAtmosphere,
   registerSkyBakeOwner,
   sceneExposure,
+  startSkyBakes,
   type SkyBounce,
 } from './worldAtmo';
 import { bindChunkFloraMeshes, releaseFloraDepthMaterials } from './worldFlora';
@@ -240,6 +241,7 @@ class RegionalWorld {
   /** Programs are started once the look they are made for stands. */
   private entered = false;
   private preparation?: Promise<void>;
+  private skyReady?: Promise<void>;
   private sky: THREE.Mesh | undefined;
   private releaseSky?: () => void;
 
@@ -366,10 +368,15 @@ class RegionalWorld {
       (archetype, error) => this.failures.push({ label: archetype.id, error }),
       life.signal,
       (texture, signal) => this.textures.uploads.texture(this.renderer, texture, signal),
-      (key, model, current) =>
-        this.draw.prepare(key, model, current, (wanted) =>
+      async (key, model, current) => {
+        // Files and textures can arrive before the sky, but every instance
+        // must receive the same atmospheric hooks when its material is bound.
+        if (this.skyReady) await this.skyReady;
+        if (!current()) return;
+        await this.draw.prepare(key, model, current, (wanted) =>
           this.entered ? this.programs.linked(wanted) : undefined,
-        ),
+        );
+      },
       (key, release) => {
         this.draw.forget(key);
         this.draw.slots.defer(release);
@@ -546,20 +553,19 @@ class RegionalWorld {
       this.ensureProducers();
       this.reader = createRegionalTileReader(source, this.world.water.length);
       this.textures.bind(root);
-      const start =
-        options.camera instanceof THREE.PerspectiveCamera && 'isWebGLRenderer' in this.renderer
-          ? this.ensurePost().prewarm(scene, options.camera, { producers: this.producers })
-          : undefined;
-      this.preparation = start;
-      // Start sky programs while the spawn ring is being decoded. Incoming
-      // meshes bind to the same atmosphere as later streamed replacements.
-      if (options.enableAtmosphere ?? Boolean(this.renderer)) {
-        this.attachAtmosphere(this.renderer, options.camera);
-      }
-      await Promise.all([this.enter(), start, this.programs.linked()]);
+      // The bake links go ahead of the post queue. Read the ring while both link.
+      this.skyReady = this.prepareSky();
+      if (options.camera instanceof THREE.PerspectiveCamera && 'isWebGLRenderer' in this.renderer)
+        this.preparation = this.ensurePost().prewarm(scene, options.camera, {
+          producers: this.producers,
+        });
+      await Promise.all([this.enter(), this.skyReady, this.preparation]);
+      this.skyReady = undefined;
       this.actors.update(0, this.activeTime);
       if (this.post && options.camera instanceof THREE.PerspectiveCamera)
-        this.preparation = this.post.prewarm(scene, options.camera, { producers: this.producers });
+        this.preparation = this.post.prewarm(scene, options.camera, {
+          producers: this.producers,
+        });
       this.compile(root);
       this.entered = true;
       await this.appear();
@@ -571,6 +577,17 @@ class RegionalWorld {
       this.dispose();
       throw error;
     }
+  }
+
+  private async prepareSky(): Promise<void> {
+    const { options, renderer } = this;
+    if (!(options.enableAtmosphere ?? Boolean(renderer))) return;
+    this.releaseSky = registerSkyBakeOwner(renderer);
+    this.programs.track(startSkyBakes(renderer));
+    await this.programs.linked();
+    this.life.signal.throwIfAborted();
+    this.attachAtmosphere(renderer, options.camera);
+    await this.programs.linked();
   }
 
   private createDraw() {
@@ -657,6 +674,7 @@ class RegionalWorld {
     const camera = this.attachedCamera;
     this.producers?.hookGi(holder);
     this.programs.start(batch, camera, !!this.post);
+    if (!this.entered && this.post) this.programs.prime(batch, camera);
     this.programs.prepareRooms(batch, camera);
     if (holder === this.root) {
       if (this.entered) this.draw.reach(resolveCameraWorldPosition(camera, this.cameraPosition));

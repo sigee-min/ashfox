@@ -254,8 +254,7 @@ function anchorSkyProgram(
   const anchor = create(createSkyUniformStubs(uniforms));
   const mesh = new THREE.Mesh(geometry, anchor);
   mesh.frustumCulled = false;
-  const materials = renderer.compile(mesh, camera, targetScene);
-  if (slot === 'lutMat') verifyWorldPrograms(renderer, materials);
+  renderer.compile(mesh, camera, targetScene);
   if (graded) {
     // The post graph draws the same sky into a linear target, which is a program of its own.
     const linear = new THREE.WebGLRenderTarget(1, 1);
@@ -266,6 +265,27 @@ function anchorSkyProgram(
     linear.dispose();
   }
   pool[slot] = anchor;
+}
+
+/** Both bakes precede the first visible sky. Start them before the post queue,
+ * while the entry cover is still loading. Neither depends on the world uniforms. */
+export function startSkyBakes(renderer: THREE.WebGLRenderer): THREE.Material[] {
+  const pool = LIVE_SKY_BAKE_POOLS.get(renderer)!;
+  const into = new THREE.WebGLRenderTarget(1, 1);
+  const geometry = new THREE.PlaneGeometry(2, 2);
+  const scene = new THREE.Scene();
+  const camera = new THREE.OrthographicCamera();
+  try {
+    withRenderState(renderer, () => {
+      renderer.setRenderTarget(into);
+      anchorSkyProgram(renderer, 'lutMat', geometry, {}, createSkyLutMaterial, scene, camera);
+      anchorSkyProgram(renderer, 'envSkyMat', geometry, {}, createSkyMaterial, scene, camera);
+    });
+    return [pool.lutMat!, pool.envSkyMat!];
+  } finally {
+    geometry.dispose();
+    into.dispose();
+  }
 }
 
 function bakeEnvSceneWithPool(
@@ -588,6 +608,8 @@ function createSkyLutPass(onLost: () => void, onDetach: () => void) {
           lutScene!,
           lutCam!,
         );
+        const anchor = LIVE_SKY_BAKE_POOLS.get(renderer)?.lutMat;
+        if (anchor) verifyWorldPrograms(renderer, [anchor]);
         renderer.render(lutScene!, lutCam!);
       });
     },
