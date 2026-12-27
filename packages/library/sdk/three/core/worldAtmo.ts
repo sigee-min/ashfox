@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { verifyWorldPrograms } from './regionalPrograms';
 import { ART_DIRECTION_STAGES } from '../../spec/artDirection';
 import { WORLD_ATMO_TUNING, type AtmoTuningSpec } from '../../spec/atmo';
 import { LOOK_QUALITY_TIERS, type LookQualitySpec, type LookQualityTier } from '../../spec/look';
@@ -246,7 +247,8 @@ function anchorSkyProgram(
   const anchor = create(createSkyUniformStubs(uniforms));
   const mesh = new THREE.Mesh(geometry, anchor);
   mesh.frustumCulled = false;
-  renderer.compile(mesh, camera, targetScene);
+  const materials = renderer.compile(mesh, camera, targetScene);
+  if (slot === 'envSkyMat' || slot === 'lutMat') verifyWorldPrograms(renderer, materials);
   if (graded) {
     // The post graph draws the same sky into a linear target, which is a program of its own.
     const linear = new THREE.WebGLRenderTarget(1, 1);
@@ -257,31 +259,6 @@ function anchorSkyProgram(
     linear.dispose();
   }
   pool[slot] = anchor;
-}
-
-function anchorEnvSkyProgram(
-  renderer: THREE.WebGLRenderer,
-  envRT: THREE.WebGLRenderTarget | null,
-  geometry: THREE.BufferGeometry,
-  uniforms: SkyUniformMap,
-  envScene: THREE.Scene,
-): void {
-  if (!envRT) return;
-  const prevRT = renderer.getRenderTarget();
-  renderer.setRenderTarget(envRT);
-  try {
-    anchorSkyProgram(
-      renderer,
-      'envSkyMat',
-      geometry,
-      uniforms,
-      createSkyMaterial,
-      envScene,
-      new THREE.PerspectiveCamera(),
-    );
-  } finally {
-    renderer.setRenderTarget(prevRT);
-  }
 }
 
 function bakeEnvSceneWithPool(
@@ -298,6 +275,18 @@ function bakeEnvSceneWithPool(
   const envSky = new THREE.Mesh(geometry, skyMat);
   envSky.scale.setScalar(10 / skyRadius);
   envScene.add(envSky);
+  // CubeCamera selects the linear target before invoking this private scene.
+  envScene.onBeforeRender = (drawing, scene, camera) => {
+    anchorSkyProgram(
+      drawing,
+      'envSkyMat',
+      geometry,
+      skyMat.uniforms,
+      createSkyMaterial,
+      scene,
+      camera,
+    );
+  };
   // Keep weather haze reset during PMREM baking while sky cloud distance transmittance
   // uses the authored dry atmospheric density rather than the ground-level rain curtain.
   const runBake = () => {
@@ -311,7 +300,6 @@ function bakeEnvSceneWithPool(
   };
   const envRT = withDrySkyBakeUniforms(skyU, skyBounceColor, groundBounceColor, runBake);
   fillSkyTable();
-  anchorEnvSkyProgram(renderer, envRT, geometry, skyMat.uniforms, envScene);
   return envRT;
 }
 
@@ -574,7 +562,6 @@ function createSkyLutPass(onLost: () => void, onDetach: () => void) {
       withRenderState(renderer, () => {
         renderer.autoClear = false;
         renderer.setRenderTarget(targets[set]!);
-        renderer.render(lutScene!, lutCam!);
         anchorSkyProgram(
           renderer,
           'lutMat',
@@ -584,6 +571,7 @@ function createSkyLutPass(onLost: () => void, onDetach: () => void) {
           lutScene!,
           lutCam!,
         );
+        renderer.render(lutScene!, lutCam!);
       });
     },
   };

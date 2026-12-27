@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { compileWorldPass, verifyWorldPrograms } from '../regionalPrograms';
 import type { LookQualityTier } from '../../../spec/look';
 import {
   SUN_VISIBILITY_DEFAULT_ANGULAR_RADIUS_RAD,
@@ -602,6 +603,8 @@ export class SunVisibilityPass {
     withRenderPassState(renderer, () => {
       renderer.autoClear = false;
       renderer.setRenderTarget(target);
+      // The sky bake can draw before the asynchronous prewarm settles.
+      if (!this.cloudFieldKey) verifyWorldPrograms(renderer, renderer.compile(scene, cam));
       renderer.render(scene, cam);
     });
     this.cloudFieldKey = key;
@@ -1001,14 +1004,14 @@ export class SunVisibilityPass {
     withRenderPassState(renderer, () => {
       if (this.cloudFieldScene && this.cloudFieldCam) {
         renderer.setRenderTarget(this.cloudFieldTarget);
-        tasks.push(renderer.compileAsync(this.cloudFieldScene, this.cloudFieldCam));
+        tasks.push(compileWorldPass(renderer, this.cloudFieldScene, this.cloudFieldCam));
       }
       if (this.shaftScene && this.shaftCam) {
         renderer.setRenderTarget(this.shaftTarget);
-        tasks.push(renderer.compileAsync(this.shaftScene, this.shaftCam));
+        tasks.push(compileWorldPass(renderer, this.shaftScene, this.shaftCam));
       }
     });
-    tasks.push(renderer.compileAsync(this.compositeScene, this.compositeCam));
+    tasks.push(compileWorldPass(renderer, this.compositeScene, this.compositeCam));
     this.prewarmKey = key;
     const pending = Promise.all(tasks).then(
       () => {

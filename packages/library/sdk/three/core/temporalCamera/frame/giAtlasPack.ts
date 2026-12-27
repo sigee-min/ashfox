@@ -2,6 +2,7 @@
  * Voxel GI packed atlas pass, material hook installation, and uniform sync helpers.
  */
 import * as THREE from 'three';
+import { verifyWorldPrograms } from '../../regionalPrograms';
 import { threeAdapter, type ThreeProgramHook } from '../../adapter';
 import { GI_MAX_BRICKS, type Phase2GiUniforms, type Phase2VoxelGiProducer } from './contracts';
 
@@ -252,6 +253,8 @@ export class GiAtlasPacker {
     try {
       renderer.autoClear = false;
       renderer.setRenderTarget(this.target);
+      if (!renderer.properties.has(this.mat))
+        verifyWorldPrograms(renderer, renderer.compile(this.scene, this.cam));
       renderer.render(this.scene, this.cam);
     } finally {
       renderer.autoClear = prevAutoClear;
