@@ -1329,7 +1329,7 @@ pub struct RegionalCompletion {
     pub ticket: RegionalRevision,
     /// World-scoped chunk.
     pub key: String,
-    /// Complete immutable pack after transfer.
+    /// Complete immutable pack, or empty for an identical committed record.
     pub bytes: Vec<u8>,
 }
 
@@ -1572,6 +1572,7 @@ impl RegionalEdits {
             pending.insert(result.key, result.bytes);
         }
         let mut next = HashMap::new();
+        let mut retained = std::collections::HashSet::new();
         for record in records {
             let key = record.key();
             let Some(old) = self.base.tiles.get(&key) else {
@@ -1580,6 +1581,10 @@ impl RegionalEdits {
             let Some(bytes) = pending.remove(&key.chunk_key(&ticket.world)) else {
                 return fail("missing completion");
             };
+            if bytes.is_empty() && self.record(key) == Some(&record) {
+                retained.insert(key);
+                continue;
+            }
             if old.pack.path != record.pack.path
                 || old.children != record.children
                 || old.neighbours != record.neighbours
@@ -1603,15 +1608,18 @@ impl RegionalEdits {
                 return fail("missing tile");
             };
             let k = before.key();
-            let Some((after, bytes)) = next.get(&k) else {
-                return fail("missing dependency");
-            };
-            check_children(after, |child| {
+            check_children(next.get(&k).map_or(before, |entry| &entry.0), |child| {
                 next.get(&child)
                     .or_else(|| self.changes.get(&child))
                     .map(|e| &e.0)
                     .or_else(|| self.base.tiles.get(&child))
             })?;
+            if retained.contains(&k) {
+                continue;
+            }
+            let Some((after, bytes)) = next.get(&k) else {
+                return fail("missing dependency");
+            };
             held -= usize::from(self.changes.contains_key(&k));
             if after != &self.base.tiles[&k] {
                 held += 1;

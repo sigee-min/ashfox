@@ -100,11 +100,40 @@ function editedLeaf(input: LeafInput, state: BlockStateSnapshot) {
   return { ...input, placements };
 }
 
+function placementsChanged(
+  placements: readonly Placement[],
+  state: BlockStateSnapshot,
+  previous: BlockStateSnapshot,
+) {
+  return placements.some(({ id }) => state.instances.get(id) !== previous.instances.get(id));
+}
+
+// Terrain edits change ground and surface. Structure edits can also move an
+// enclosing span beyond the edited column. Prop lights and bridge decks are fixed.
+function sameCover(a: ChildTile, b: ChildTile) {
+  const old = a.columns,
+    next = b.columns;
+  for (const key of ['ground', 'surface', 'lip', 'cover', 'top'] as const) {
+    if (old[key].some((n, i) => n !== next[key][i])) return false;
+  }
+  return old.spans.every((stack, i) => {
+    const other = next.spans[i]!;
+    return (
+      stack.length === other.length &&
+      stack.every(
+        ({ low, high, share }, j) =>
+          low === other[j]!.low && high === other[j]!.high && share === other[j]!.share,
+      )
+    );
+  });
+}
+
 function buildChange(
   source: BlockTileSource,
   state: BlockStateSnapshot,
   tiles: RegionalEdits,
   keys: string[],
+  previous: BlockStateSnapshot,
 ) {
   const solids = new Map(source.context.solids);
   const numbers = new Map(source.header.archetypes.map((a, i) => [a.id, i]));
@@ -115,7 +144,11 @@ function buildChange(
   const context = { ...source.context, solids };
   const children = new Map(state.children);
   const rows = keys.map((key) => tiles.tile(key)!).sort((a, b) => a.level - b.level);
-  const packs = rows.map(({ level, x, z, wayEdgeErrorBlocks, neighbours, children: mask }) => {
+  const changed = new Set<string>();
+  const packs = rows.map((record) => {
+    const { level, x, z, wayEdgeErrorBlocks, neighbours, children: mask } = record;
+    const key = regionalTileKey(level, x, z);
+    if (level && !changed.has(key)) return { record, file: { bytes: new Uint8Array() } };
     let tile: WalkedTile;
     if (!level) {
       const input = editedLeaf(source.cut([x, z]), state);
@@ -154,17 +187,30 @@ function buildChange(
       };
     }
     const { columns, lights, errorTicks } = tile.built;
-    children.set(regionalTileKey(level, x, z), {
+    // A padded leaf may change its GI without changing any reduction input.
+    const old = children.get(key);
+    if (
+      level ||
+      !old ||
+      placementsChanged(tile.placements, state, previous) ||
+      !sameCover(old, tile.built)
+    ) {
+      changed.add(regionalTileKey(level + 1, Math.floor(x / 2), Math.floor(z / 2)));
+    }
+    children.set(key, {
       columns,
       lights,
       errorTicks,
       placements: tile.placements,
     });
-    return packTile(tile, neighbours, (id) => {
+    const packed = packTile(tile, neighbours, (id) => {
       const n = numbers.get(id);
       if (n === undefined) throw new Error('Missing regional archetype');
       return n;
     });
+    return JSON.stringify(packed.record) === JSON.stringify(record)
+      ? { record, file: { bytes: new Uint8Array() } }
+      : packed;
   });
   return { packs, children };
 }
@@ -228,12 +274,19 @@ export async function compileBlockEdits(
     );
     const base = source.context.solids.get(replacement.design.id);
     if (!base) throw new Error('Missing source solid');
-    const voxels = Int32Array.from(grid.voxels);
-    const stacks = gridStacks({ size: grid.size, ground: Math.max(0, -base.originY), voxels });
+    const { voxels } = grid;
+    const solid = patch.size
+      ? {
+          ...base,
+          voxels,
+          stacks: gridStacks({ size: grid.size, ground: Math.max(0, -base.originY), voxels }),
+          dig: digOf(grid),
+        }
+      : base;
     instances.set(id, {
       slot: input.slot,
       patch,
-      solid: { ...base, voxels, stacks, dig: digOf(grid) },
+      solid,
     });
     placements.push(replacement);
   }
@@ -243,6 +296,7 @@ export async function compileBlockEdits(
     { ground, instances, children: committed.children },
     tiles,
     tiles.dependencies(footprint),
+    committed,
   );
   const product: BlockProduct = {
     ticket,

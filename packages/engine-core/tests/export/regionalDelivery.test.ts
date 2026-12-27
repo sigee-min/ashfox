@@ -1441,7 +1441,15 @@ const run = async (root: string): Promise<void> => {
       const { state, product } = await compile(editable, overlay, snapshot, command, locate);
       const prepare = (reply = product) => blocks.prepareBlocks(command, reply, host, nav, budget);
       const wrong = { ...product.placements[0]!, placement: at.id + '-other' };
-      for (const invalid of [{ placements: [wrong] }, { completed: [] }])
+      for (const { key, bytes } of product.completed) {
+        const record = product.records.find((r) => spec.regionalChunkKey('w', r) === key)!;
+        assert.equal(
+          bytes.length === 0,
+          JSON.stringify(overlay.tile(key)) === JSON.stringify(record),
+        );
+      }
+      const empty = product.completed.map((c) => ({ ...c, bytes: new Uint8Array() }));
+      for (const invalid of [{ placements: [wrong] }, { completed: [] }, { completed: empty }])
         assert.deepEqual((await prepare({ ...product, ...invalid }))(), { failure: 'unavailable' });
       const commit = await prepare();
       assert.deepEqual((await prepare())(), { failure: 'unavailable' });
@@ -1453,6 +1461,10 @@ const run = async (root: string): Promise<void> => {
       const design = live.index.header.archetypes[slot]!;
       const restored = design.files.every((f, i) => f.sha256 === base.files[i]!.sha256);
       assert.equal(restored, n === 3);
+      assert.equal(
+        product.placements[0]!.files.every((f) => !f.length),
+        restored,
+      );
       const holes = design.interior!.rooms.flatMap((r) => r.openings);
       assert.equal(
         holes.some((o) => o.id === 'north_arch_4_4_2'),
@@ -1484,6 +1496,8 @@ const run = async (root: string): Promise<void> => {
   reply.bytes[0]! ^= 1;
   await assert.rejects(prepare());
   reply.bytes[0]! ^= 1;
+  const reuse = replies.map((c) => ({ ...c, bytes: new Uint8Array() }));
+  const retained = await edits.prepare(ticket, columns, records, reuse);
   const swap = await prepare();
   assert.equal(edits.revision.revision, 0);
   assert.deepEqual(
@@ -1491,6 +1505,7 @@ const run = async (root: string): Promise<void> => {
     keys,
   );
   assert.throws(swap);
+  assert.throws(retained);
   assert.equal(
     (await publishRegional(root, { edits, sourceRevision: header.revision })).generation,
     first.generation,

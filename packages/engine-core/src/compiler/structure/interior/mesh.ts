@@ -489,14 +489,7 @@ export const emitInteriorBakedMeshes = (
   const [hw, hd] = [grid.size[0] / 2, grid.size[2] / 2];
   const extraInstances: StructurePropInstance[] = [];
   for (const room of grid.interiors ?? []) {
-    const surface = bakeRoomSurfaceLighting(
-      room.ir,
-      room.contact_ao_strength,
-      lighting,
-      room.anchors,
-      room.input.bounds_from,
-      room.input.bounds_to,
-    );
+    const surface = bakeRoomSurfaceLighting(room, lighting);
     const roomCtx: RoomMeshCtx = {
       grid,
       hw,

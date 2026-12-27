@@ -74,7 +74,51 @@ const isFaceCulled = (
   return ownDesc.material === 'glass' && nv === ownIdx;
 };
 
+interface FaceSpan {
+  readonly u: number;
+  readonly v: number;
+  readonly mw: number;
+  readonly mh: number;
+  readonly meta: number;
+  readonly owner?: string;
+  readonly colors: readonly number[];
+}
+interface FacePlane {
+  readonly spans: FaceSpan[];
+  readonly culled: string[];
+  raw: number;
+}
+interface PlaneSource {
+  readonly lighting: StructureLightingField;
+  readonly planes: FacePlane[][];
+}
+// The editable design owns the reference planes. No instance or revision
+// creates a second reference mesh or extends the lifetime of the source.
+const authoredPlanes = new WeakMap<StructureGrid, PlaneSource>();
+
+// A full face reads its own voxel and the adjacent plane for occlusion,
+// corner AO and sky. A greedy rectangle can run to either edge of its plane.
+function affectedPlanes(g: GreedyState, base: StructureGrid, lighting: StructureLightingField) {
+  const { grid, lighting: next } = g.ctx;
+  const [w, , d] = grid.size;
+  const dirty = DIRS6.map(() => new Set<number>());
+  for (let i = 0; i < grid.voxels.length; i++) {
+    const voxel = base.voxels[i] !== grid.voxels[i];
+    if (!voxel && lighting.sky[i] === next.sky[i]) continue;
+    const pos = [i % w, Math.floor(i / (w * d)), Math.floor(i / w) % d];
+    DIRS6.forEach((dir, k) => {
+      const { normal } = FACE_BASIS[dir];
+      const axis = normal[0] ? 0 : normal[1] ? 1 : 2;
+      const s = pos[axis]!;
+      if (voxel) dirty[k]!.add(s);
+      dirty[k]!.add(s - normal[axis]!);
+    });
+  }
+  return dirty;
+}
+
 interface GreedyState {
+  plane?: FacePlane;
   readonly culled: Map<string, number>;
   readonly ctx: MeshCtx;
   readonly tiles: TileTable;
@@ -134,6 +178,7 @@ const fillSliceRow = (
     if (isFaceCulled(g, voxel, desc, x + n[0], y + n[1], z + n[2])) {
       if (emitter) {
         const key = cellLightId(x, y, z);
+        g.plane?.culled.push(key);
         g.culled.set(key, (g.culled.get(key) ?? 0) + 1);
       }
       continue;
@@ -245,6 +290,43 @@ const sliceOwner = (key: number, axis: number, s: number, u: number, v: number) 
     ? cellLightId(axis === 0 ? s : u, axis === 1 ? s : v, axis === 0 ? u : axis === 1 ? v : s)
     : undefined;
 
+function emitSpan(
+  g: GreedyState,
+  dir: CubeFaceDirection,
+  axis: SliceDims['axis'],
+  s: number,
+  span: FaceSpan,
+) {
+  const { u, v, mw, mh, meta: m, colors, owner } = span;
+  const tileIdx = m >>> 1;
+  const basis = FACE_BASIS[dir];
+  const hw = g.ctx.grid.size[0] / 2;
+  const hd = g.ctx.grid.size[2] / 2;
+  const originY = g.ctx.grid.originY ?? 0;
+  writeSliceBounds(axis, s, u, v, mw, mh, hw, hd, g.scratch.from, g.scratch.to);
+  writeFullBlockUv(
+    g.scratch.uvs,
+    dir,
+    basis.uSign,
+    g.tiles.rotated[tileIdx] === 1,
+    u,
+    v,
+    mw,
+    mh,
+    originY,
+  );
+  pushQuad(
+    batchForSpan(g, tileIdx, mw, mh, dir),
+    dir,
+    g.scratch.from,
+    g.scratch.to,
+    g.scratch.uvs,
+    colors,
+    (m & 1) === 1,
+    owner,
+  );
+}
+
 const emitMergedSliceQuads = (
   g: GreedyState,
   dir: CubeFaceDirection,
@@ -252,9 +334,6 @@ const emitMergedSliceQuads = (
   dims: SliceDims,
   slice: SliceScratch,
 ): number => {
-  const hw = g.ctx.grid.size[0] / 2;
-  const hd = g.ctx.grid.size[2] / 2;
-  const originY = g.ctx.grid.originY ?? 0;
   const { uLen, vLen, axis } = dims;
   const { keys, meta, rowMinU, rowMaxU, rowBits, wordsPerRow } = slice;
   const basis = FACE_BASIS[dir];
@@ -272,33 +351,22 @@ const emitMergedSliceQuads = (
         const u = (wi << 5) + 31 - Math.clz32(word & -word);
         const cellIdx = rowBase + u;
         const m = meta[cellIdx]!;
-        const tileIdx = m >>> 1;
         const packed = consumeGreedyRectangle(meta, uLen, cellIdx, uLen - u, vLen - v, keys);
         const mw = packed >>> 16;
         const mh = packed & 0xffff;
         copySpanColors(slice.colors, cellIdx, basis, mw, mh, uLen, g.scratch.colors);
-        writeSliceBounds(axis, s, u, v, mw, mh, hw, hd, g.scratch.from, g.scratch.to);
-        writeFullBlockUv(
-          g.scratch.uvs,
-          dir,
-          basis.uSign,
-          g.tiles.rotated[tileIdx] === 1,
+        const owner = sliceOwner(keys[cellIdx]!, axis, s, u, v);
+        const span = {
           u,
           v,
           mw,
           mh,
-          originY,
-        );
-        pushQuad(
-          batchForSpan(g, tileIdx, mw, mh, dir),
-          dir,
-          g.scratch.from,
-          g.scratch.to,
-          g.scratch.uvs,
-          g.scratch.colors,
-          (m & 1) === 1,
-          sliceOwner(keys[cellIdx]!, axis, s, u, v),
-        );
+          meta: m,
+          owner,
+          colors: g.plane ? g.scratch.colors.slice() : g.scratch.colors,
+        };
+        g.plane?.spans.push(span);
+        emitSpan(g, dir, axis, s, span);
         merged += 1;
         const nextU = u + mw;
         if (mh > 1) clearRectRowBits(rowBits, wordsPerRow, v + 1, v + mh, u, nextU);
@@ -318,7 +386,15 @@ const emitMergedSliceQuads = (
   return merged;
 };
 
-const greedyMeshFullBlocks = (g: GreedyState) => {
+const greedyMeshFullBlocks = (g: GreedyState, base?: StructureGrid) => {
+  const { grid, lighting, maxY } = g.ctx;
+  const source = base && authoredPlanes.get(base);
+  const dirty = source && base && affectedPlanes(g, base, source.lighting);
+  const capture =
+    !base && maxY === grid.size[1] && grid.rooms.length
+      ? DIRS6.map((): FacePlane[] => [])
+      : undefined;
+
   const w = g.ctx.grid.size[0];
   const d = g.ctx.grid.size[2];
   let rawFaces = 0;
@@ -330,12 +406,25 @@ const greedyMeshFullBlocks = (g: GreedyState) => {
     slice.meta.fill(0, 0, dims.uLen * dims.vLen);
     slice.rowBits.fill(0, 0, dims.vLen * slice.wordsPerRow);
     for (let s = 0; s < dims.sliceLen; s += 1) {
+      const cached = source?.planes[dirIdx]?.[s];
+      if (cached && !dirty?.[dirIdx]?.has(s)) {
+        rawFaces += cached.raw;
+        mergedQuads += cached.spans.length;
+        for (const key of cached.culled) g.culled.set(key, (g.culled.get(key) ?? 0) + 1);
+        for (const span of cached.spans) emitSpan(g, dir, dims.axis, s, span);
+        continue;
+      }
+      if (capture) {
+        g.plane = { raw: 0, spans: [], culled: [] };
+        capture[dirIdx]!.push(g.plane);
+      }
       let minV = dims.vLen;
       let maxV = -1;
       for (let v = 0; v < dims.vLen; v += 1) {
         const rowFaces = fillSliceRow(g, dir, dirIdx, s, v, dims, slice);
         if (rowFaces > 0) {
           rawFaces += rowFaces;
+          if (g.plane) g.plane.raw += rowFaces;
           if (maxV < 0) minV = v;
           maxV = v;
         }
@@ -346,6 +435,7 @@ const greedyMeshFullBlocks = (g: GreedyState) => {
       mergedQuads += emitMergedSliceQuads(g, dir, s, dims, slice);
     }
   }
+  if (capture) authoredPlanes.set(grid, { lighting, planes: capture });
   return { rawFaces, mergedQuads };
 };
 
@@ -502,6 +592,7 @@ const unshadePanes = (g: GreedyState, isPane: (tileId: string) => boolean): void
 };
 
 type StructureDraftOptions = StructureTrimOptions & {
+  readonly baseGrid?: StructureGrid;
   readonly cutawayY?: number;
   readonly descriptors?: readonly BlockDescriptor[];
   readonly tileTextureCache?: Map<string, TextureAsset>;
@@ -523,7 +614,7 @@ const draftWithCaps = (
   const descriptors = options?.descriptors ?? grid.states.map(describeBlockState);
   const g = initGreedyState(grid, lighting, descriptors, maxY, capTileFor);
   const baseProfile = resolveStructureTrimProfile(grid, options);
-  const fullCounts = greedyMeshFullBlocks(g);
+  const fullCounts = greedyMeshFullBlocks(g, options?.baseGrid);
   const nonFullCount = emitNonFullBlocks(g, baseProfile);
   const articulatedGables = new Set<GableCellKey>();
   const trimCount = emitArchitecturalTrims(g.ctx, g.scratch, baseProfile, articulatedGables);

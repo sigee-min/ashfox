@@ -32,7 +32,7 @@ pub struct BlockPlacement {
     pub placement: String,
     /// Replacement geometry and rooms.
     pub design: RegionalArchetype,
-    /// File data in design order.
+    /// File data in design order. Empty entries reuse the exact authored file.
     pub files: Vec<Vec<u8>>,
 }
 
@@ -450,8 +450,13 @@ fn install(
             roles.insert("interior.glb");
         }
         for (file, data) in design.files.iter().zip(entry.files.drain(..)) {
-            if !roles.remove(file.role.as_str())
-                || file.bytes != data.len() as u64
+            if !roles.remove(file.role.as_str()) {
+                return Err("unexpected placement file".into());
+            }
+            if data.is_empty() && kinds[entry.source].files.contains(file) {
+                continue;
+            }
+            if file.bytes != data.len() as u64
                 || file.path != format!("edits/{}/{slot}/{}", ticket.revision, file.role)
             {
                 return Err("invalid placement file".into());

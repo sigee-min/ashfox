@@ -1,4 +1,3 @@
-import { publishReadonly } from '../../readonlyBuffer';
 import type { BlockEdit } from '../../../../library/sdk/spec/gameplay/edits';
 import { stateKey } from '../../project/structure/block';
 import type { IntVec3 } from '../../project/structure/contract';
@@ -125,12 +124,17 @@ export function rebuildStructure(
     else patch.set(at, state);
   }
   if (!patch.size) return { patch, product: source };
-  const voxels = Int32Array.from(base.voxels);
+  // Only patched indices are own properties. Other numeric reads go to
+  // the immutable authored buffer, never through a chain of revisions.
+  const voxels: ArrayLike<number> = Object.create(base.voxels, {
+    length: { value: base.voxels.length },
+    [Symbol.iterator]: { value: Array.prototype.values },
+  });
   const cuts: StructureOpeningMeta[] = [];
   for (const [at, state] of patch) {
     if (!Number.isInteger(at) || at < 0 || at >= voxels.length || !base.states[state])
       throw new Error('Invalid committed cell');
-    voxels[at] = state;
+    Object.defineProperty(voxels, at, { value: state });
     if (state) continue;
     const cell: IntVec3 = [
       at % width,
@@ -141,14 +145,19 @@ export function rebuildStructure(
     if (cut && !base.openings.some((o) => cell.every((v, i) => v >= o.from[i]! && v <= o.to[i]!)))
       cuts.push(cut);
   }
-  const edited = { ...base, voxels: publishReadonly(voxels) };
+  const edited = { ...base, voxels: Object.freeze(voxels) };
   const physics = roomGrid(edited);
   const interiors = base.interiors?.map((room) => {
     const { input, ir } = room;
     const shape = base.rooms.find((r) => r.name === input.room_id)?.shape;
     const layout = shellLayout(input, shape);
     const shell = buildInteriorShell(catalog, input, layout, [], physics);
-    const boxes = [...shell.boxes, ...ir.boxes.slice(room.shellBoxCount)];
+    const original = new Map(ir.boxes.slice(0, room.shellBoxCount).map((box) => [box.id, box]));
+    const boxes = shell.boxes.map((box) => {
+      const old = original.get(box.id);
+      return old && JSON.stringify(box) === JSON.stringify(old) ? old : box;
+    });
+    boxes.push(...ir.boxes.slice(room.shellBoxCount));
     return { ...room, shellBoxCount: shell.boxes.length, ir: { ...ir, boxes } };
   });
   const resolved = {
@@ -168,7 +177,7 @@ export function rebuildStructure(
     grid,
     lighting,
     customModels,
-    { descriptors, blockSettings },
+    { descriptors, blockSettings, baseGrid: base },
   );
   return { patch, product: { ...source, grid, lighting, bakedMesh } };
 }

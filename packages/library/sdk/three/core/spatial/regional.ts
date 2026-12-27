@@ -427,7 +427,7 @@ export class RegionalSpatial extends SpatialWorld {
     for (const c of input[3]) bytes += c.bytes.length;
     for (const p of placements) for (const f of p.files) bytes += f.length;
     if (bytes > limit || this.closed) throw new Error('Unavailable regional edit');
-    const [ticket, columns, records, completed] = structuredClone(input);
+    const [ticket, columns, dependencies, completed] = structuredClone(input);
     const copies = structuredClone(placements);
     if (tx && this.edit && !this.edit.signal.aborted) throw new Error('Revision in flight');
     this.edit?.abort();
@@ -438,6 +438,10 @@ export class RegionalSpatial extends SpatialWorld {
     else signal?.addEventListener('abort', cancel, { once: true, signal: edit.signal });
     try {
       scope.throwIfAborted();
+      const packs = new Map(
+        completed.filter((c) => c.bytes.length).map((c) => [c.key, new Uint8Array(c.bytes)]),
+      );
+      const records = dependencies.filter((t) => packs.has(regionalChunkKey(ticket.world, t)));
       const leaves = records.filter((t) => !t.level);
       const valid = leaves.map((t) => {
         const key = regionalTileKey(0, t.x, t.z),
@@ -445,9 +449,8 @@ export class RegionalSpatial extends SpatialWorld {
         return () => this.pins.get(key) === pin;
       });
       const edits = await source.edits(revision.world, revision.generation, limit, scope);
-      const swap = await edits.prepare(ticket, columns, records, completed);
+      const swap = await edits.prepare(ticket, columns, dependencies, completed);
       scope.throwIfAborted();
-      const packs = new Map(completed.map((c) => [c.key, new Uint8Array(c.bytes)]));
       const { staged, next } = await this.catalog.stage(
         source,
         ticket,

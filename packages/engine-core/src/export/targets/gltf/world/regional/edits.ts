@@ -56,6 +56,22 @@ export async function compileBlockPlacement(input: EditablePlacement, command: B
     committed,
     changes,
   );
+  const ticket = { ...command.expected, revision: command.expected.revision + 1 };
+  const identity = {
+    ticket,
+    commandId: command.commandId,
+    placement: p.id,
+    source: p.archetype,
+    slot: input.slot,
+  };
+  if (!patch.size) {
+    const replacement: BlockPlacement = {
+      ...identity,
+      design: base,
+      files: base.files.map(() => new Uint8Array()),
+    };
+    return { replacement, patch, grid: source.product.grid };
+  }
   const model = structureArchetype(product, source.modelSources);
   const layers = input.layersFor(model.tiles);
   const targets: RegionalTarget[] = [];
@@ -69,7 +85,6 @@ export async function compileBlockPlacement(input: EditablePlacement, command: B
     meters,
     meters,
   );
-  const ticket = { ...command.expected, revision: command.expected.revision + 1 };
   const path = 'edits/' + ticket.revision + '/' + input.slot + '/';
   for (const [role, make] of [
     ['exterior.glb', model.glb],
@@ -77,8 +92,10 @@ export async function compileBlockPlacement(input: EditablePlacement, command: B
   ] as const) {
     if (!make) continue;
     const bytes = await make(layers, targets);
-    files.push(bytes);
-    refs.push({ role, layers: structureLayers(bytes), ...fileRef({ path: path + role, bytes }) });
+    const ref = fileRef({ path: path + role, bytes });
+    const original = base.files.find((f) => f.role === role && f.sha256 === ref.sha256);
+    files.push(original ? new Uint8Array() : bytes);
+    refs.push(original ?? { role, layers: structureLayers(bytes), ...ref });
   }
   const spatial = jsonLine(body);
   files.push(spatial);
@@ -98,11 +115,7 @@ export async function compileBlockPlacement(input: EditablePlacement, command: B
     header.archetypes,
   );
   const replacement: BlockPlacement = {
-    ticket,
-    commandId: command.commandId,
-    placement: p.id,
-    source: p.archetype,
-    slot: input.slot,
+    ...identity,
     // Omit absent optional fields exactly as the regional writer does.
     design: JSON.parse(JSON.stringify(design)),
     files,

@@ -71,8 +71,10 @@ export class BlockCatalog {
     if (design.interior.shell) roles.add('interior.glb');
     for (const [i, file] of design.files.entries()) {
       const bytes = new Uint8Array(files[i]!);
+      if (!roles.delete(file.role)) throw new Error('Unexpected placement file');
+      if (!bytes.length && original.files.some((f) => JSON.stringify(f) === JSON.stringify(file)))
+        continue;
       if (
-        !roles.delete(file.role) ||
         file.path !== 'edits/' + ticket.revision + '/' + slot + '/' + file.role ||
         file.bytes !== bytes.length
       )

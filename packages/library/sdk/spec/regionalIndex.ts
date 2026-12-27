@@ -1893,7 +1893,8 @@ export interface RegionalDirty {
   readonly after: RegionalTileRecord['sections'];
 }
 
-/** Target epoch and revision travel with every asynchronous result. */
+/** Target epoch and revision travel with every asynchronous result.
+ * Empty bytes attest that the full record matches the committed dependency. */
 export interface RegionalCompletion {
   readonly ticket: RegionalRevision;
   readonly key: string;
@@ -2045,12 +2046,18 @@ export class RegionalEdits {
     const next = new Map(this.#changes);
     const dirty = new Map<string, RegionalDirty>();
     const checks: RegionalReplacement[] = [];
+    const retained = new Set<string>();
     for (const input of records) {
       const record = readTile(structuredClone(input));
       const key = regionalChunkKey(revision.world, record);
       const old = this.#original(key) ?? fail('unknown chunk');
       const bytes = pending.get(key) ?? fail('missing completion');
       pending.delete(key);
+      const current = this.#changes.get(key)?.record ?? old;
+      if (!bytes.length && JSON.stringify(current) === JSON.stringify(record)) {
+        retained.add(key);
+        continue;
+      }
       if (
         old.pack.path !== record.pack.path ||
         old.children !== record.children ||
@@ -2059,7 +2066,6 @@ export class RegionalEdits {
       )
         fail('changed topology or size');
       checkRegionalSections(record, this.#base.header.bounds);
-      const current = this.#changes.get(key)?.record ?? old;
       dirty.set(key, { key, before: current.sections, after: record.sections });
       const entry = { record, bytes: new Uint8Array(bytes) };
       checks.push(entry);
@@ -2070,14 +2076,16 @@ export class RegionalEdits {
     let held = 0;
     for (const { bytes } of next.values())
       if ((held += bytes.length) > this.#bytes) fail('too many retained bytes');
-    const ranges = keys.map((key) => dirty.get(key) ?? fail('missing dependency'));
-    for (const entry of checks) {
+    const ranges = keys
+      .filter((key) => !retained.has(key))
+      .map((key) => dirty.get(key) ?? fail('missing dependency'));
+    for (const key of keys) {
       checkRegionalChildren(
-        entry.record,
+        next.get(key)?.record ?? this.#original(key)!,
         (k) => next.get(revision.world + '/' + k)?.record ?? this.#base.tiles.get(k),
       );
-      await checkReplacement(entry);
     }
+    for (const entry of checks) await checkReplacement(entry);
     const result = structuredClone(ranges);
     return () => {
       if (this.#revision !== previous) fail('stale frame');
