@@ -180,13 +180,16 @@ impl<'a> Generation<'a> {
                         .materials
                         .get(face.material as usize)
                         .ok_or(Error::Palette)?;
+                    let covered = d.size.is_some() && face.rule == u32::MAX;
                     if face.uv as usize >= d.uv.len()
-                        || match &m.tint {
-                            Some(tint) => {
-                                u32::from_str_radix(&tint[1..], 16).map(|v| v + 2) != Ok(face.rule)
+                        || !covered
+                            && match &m.tint {
+                                Some(tint) => {
+                                    u32::from_str_radix(&tint[1..], 16).map(|v| v + 2)
+                                        != Ok(face.rule)
+                                }
+                                None => face.rule > 1,
                             }
-                            None => face.rule > 1,
-                        }
                     {
                         return Err(Error::Palette);
                     }
