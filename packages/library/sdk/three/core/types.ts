@@ -433,12 +433,8 @@ export interface AshfoxActor {
   /** Request support-hand IK when the equipped item and current grip window allow it. */
   setGrip(enabled: boolean): void;
   setAim(yaw: number, pitch: number, lookYaw?: number, lookPitch?: number): void;
-  setReaction(
-    channel: 'hit' | 'recoil',
-    joints: readonly AshfoxReactionJoint[],
-    weight?: number,
-  ): void;
-  setReactionWeight(channel: 'hit' | 'recoil', weight: number): void;
+  setReaction(channel: string, joints: readonly AshfoxReactionJoint[], weight?: number): void;
+  setReactionWeight(channel: string, weight: number): void;
   setLayerWeight(layer: AshfoxActorLayer, weight: number, transitionDuration?: number): void;
   stopLayer(layer: AshfoxActorLayer, transitionDuration?: number): void;
   seekLayer(layer: AshfoxActorLayer, seconds: number): void;

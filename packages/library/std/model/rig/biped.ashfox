@@ -15,8 +15,8 @@ joint root{parent=none;role=root;locomotion=biped;channels=(rotation,scale);}
 joint pelvis{parent=root;role=hips;side=none;channels=(position,rotation);}
 joint spine{parent=pelvis;role=spine;channels=rotation;aim_weight=0.3;limits{pitch=-22deg..22deg;yaw=-30deg..30deg;}}
 joint chest{parent=spine;role=chest;channels=rotation;aim_weight=0.4;limits{pitch=-32deg..32deg;yaw=-40deg..40deg;}}
-joint neck{parent=chest;role=neck;channels=rotation;aim_weight=0.1;limits{pitch=-18deg..18deg;yaw=-25deg..25deg;}}
-joint head{parent=neck;role=head;channels=rotation;aim_weight=0.2;limits{pitch=-26deg..26deg;yaw=-35deg..35deg;}}
+joint neck{parent=chest;role=neck;channels=rotation;aim_weight=0.1;look_weight=0.1;limits{pitch=-18deg..18deg;yaw=-25deg..25deg;}}
+joint head{parent=neck;role=head;channels=rotation;aim_weight=0.2;look_weight=0.2;limits{pitch=-26deg..26deg;yaw=-35deg..35deg;}}
 joint left_arm{parent=chest;role=upper_limb;limb=arm;side=left;channels=rotation;mirror=right_arm;limits{pitch=-170deg..170deg;yaw=-120deg..120deg;roll=-165deg..165deg;}}
 joint left_forearm{parent=left_arm;role=lower_limb;limb=arm;side=left;channels=rotation;mirror=right_forearm;limits{pitch=-170deg..170deg;yaw=-120deg..120deg;roll=-165deg..165deg;}}
 joint left_hand{parent=left_forearm;role=end_limb;limb=arm;side=left;channels=rotation;mirror=right_hand;}

@@ -8,7 +8,7 @@ export interface PoseMask {
   readonly joints: readonly string[];
 }
 
-export type LiveChannel = 'aim' | 'hit' | 'recoil' | 'grip';
+export type LiveChannel = 'aim' | 'grip' | `reaction:${string}`;
 
 /** A full-body owner must list the live operations that may still run. */
 export interface PoseOwner {

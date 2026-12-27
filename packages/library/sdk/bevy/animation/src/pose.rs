@@ -1,16 +1,15 @@
 //! Live operations run on the current Bevy sample, before global transforms propagate.
 use super::*;
 use bevy::math::{Affine3A, Quat, Vec2};
+use std::collections::{BTreeMap, BTreeSet};
 
 /// Live controls a full-body action explicitly allows.
-#[derive(Default, Clone, Copy, Debug)]
+#[derive(Default, Clone, Debug)]
 pub struct LiveChannels {
     /// Distributed look and aim.
     pub aim: bool,
-    /// Hit reaction.
-    pub hit: bool,
-    /// Weapon recoil.
-    pub recoil: bool,
+    /// IDs of allowed sparse local reactions.
+    pub reactions: BTreeSet<String>,
     /// Support arm IK.
     pub grip: bool,
 }
@@ -53,12 +52,10 @@ impl Reaction {
 pub struct PoseControls {
     /// Yaw, pitch in degrees.
     pub aim: Vec2,
-    /// Additional neck and head yaw, pitch in degrees.
+    /// Independent look yaw, pitch in degrees.
     pub look: Vec2,
-    /// Sparse upper-body hit sample.
-    pub hit: Vec<Reaction>,
-    /// Sparse upper-body recoil sample.
-    pub recoil: Vec<Reaction>,
+    /// Named sparse samples applied in ID order.
+    pub reactions: BTreeMap<String, Vec<Reaction>>,
     /// Engage the support hand when its socket is free and the owning window permits.
     pub grip: bool,
 }
@@ -84,7 +81,7 @@ struct Bone {
     target: AnimationTargetId,
     rest: Transform,
     limits: Limits,
-    role: Option<JointRole>,
+    look: f32,
     #[cfg(feature = "client")]
     parent: Option<String>,
     weight: f32,
@@ -103,9 +100,6 @@ impl Bone {
             .all(|(bound, x)| {
                 bound.is_none_or(|[lo, hi]| (lo - 1e-4..=hi + 1e-4).contains(&x.to_degrees()))
             })
-    }
-    fn look(&self) -> bool {
-        matches!(self.role, Some(JointRole::Head | JointRole::Neck))
     }
 }
 
@@ -192,32 +186,32 @@ impl RigPose {
             Limits::default()
         };
         let weight = data["aimWeight"].as_f64().unwrap_or_default() as f32;
-        if data.get("aimWeight").is_some()
-            && (!matches!(
-                j.role,
-                Some(JointRole::Spine | JointRole::Chest | JointRole::Neck | JointRole::Head)
-            ) || !(weight > 0. && weight <= 1.)
-                || ![limits.pitch, limits.yaw]
-                    .iter()
-                    .all(|b| b.is_some_and(|[lo, hi]| lo <= 0. && hi >= 0.)))
-        {
-            return Err(AnimationError::Binding(format!(
-                "Invalid aim limits on {}",
-                j.id
-            )));
+        let look = data["lookWeight"].as_f64().unwrap_or_default() as f32;
+        for key in ["aimWeight", "lookWeight"] {
+            if let Some(value) = data.get(key)
+                && (!value.as_f64().is_some_and(|w| w > 0. && w <= 1.)
+                    || ![limits.pitch, limits.yaw].iter().all(|b| {
+                        b.is_some_and(|[lo, hi]| {
+                            (-180.0..=0.).contains(&lo) && (0.0..=180.).contains(&hi)
+                        })
+                    }))
+            {
+                return Err(AnimationError::Binding(format!(
+                    "Invalid aim limits on {}",
+                    j.id
+                )));
+            }
         }
         let bone = Bone {
             target,
             rest,
             limits,
-            role: j.role,
+            look,
             parent: j.parent_id.clone(),
             weight,
         };
         self.total += weight;
-        if bone.look() {
-            self.look += weight;
-        }
+        self.look += look;
         self.bones.insert(j.id.clone(), bone);
         Ok(())
     }
@@ -241,9 +235,13 @@ pub(super) fn restore(mut actors: Query<&mut AshfoxAnimationActor>, mut locals: 
 
 fn aim(b: &Bone, rig: &RigPose, c: &PoseControls, q: Quat) -> Quat {
     let v = b.rotation_vector(q);
-    let aim = c.aim * (b.weight / rig.total);
-    let look = if b.look() {
-        c.look * (b.weight / rig.look)
+    let aim = if b.weight > 0. {
+        c.aim * (b.weight / rig.total)
+    } else {
+        Vec2::ZERO
+    };
+    let look = if b.look > 0. {
+        c.look * (b.look / rig.look)
     } else {
         Vec2::ZERO
     };
@@ -264,22 +262,12 @@ fn aim(b: &Bone, rig: &RigPose, c: &PoseControls, q: Quat) -> Quat {
 }
 
 impl AshfoxAnimationActor {
-    fn live(&self) -> LiveChannels {
-        if self.lifecycle != ActorLifecycleState::Alive {
-            return LiveChannels::default();
-        }
-        if self.full.cursor.owns_cues {
-            return self.allow;
-        }
-        LiveChannels {
-            aim: true,
-            hit: true,
-            recoil: true,
-            grip: true,
-        }
+    fn allows(&self, channel: impl FnOnce(&LiveChannels) -> bool) -> bool {
+        self.lifecycle == ActorLifecycleState::Alive
+            && (!self.full.cursor.owns_cues || channel(&self.allow))
     }
     fn gripping(&self) -> bool {
-        if !self.controls.grip || !self.live().grip {
+        if !self.controls.grip || !self.allows(|l| l.grip) {
             return false;
         }
         let slot = if self.full.cursor.owns_cues {
@@ -420,18 +408,25 @@ pub(super) fn overlays(
     mut locals: Locals,
 ) {
     for (mut actor, map) in &mut actors {
-        let live = actor.live();
+        if actor.lifecycle != ActorLifecycleState::Alive {
+            continue;
+        }
+        let aiming = actor.allows(|l| l.aim);
+        let owned = actor.full.cursor.owns_cues;
         let AshfoxAnimationActor {
-            controls: c, saved, ..
+            controls: c,
+            saved,
+            allow,
+            ..
         } = &mut *actor;
         let rig = &map.pose;
-        if live.aim
+        if aiming
             && c.aim.is_finite()
             && c.look.is_finite()
             && (c.aim != Vec2::ZERO || c.look != Vec2::ZERO)
         {
             for (joint, b) in &rig.bones {
-                if b.weight <= 0. {
+                if b.weight <= 0. && b.look <= 0. {
                     continue;
                 }
                 let id = map.joints[joint];
@@ -441,8 +436,8 @@ pub(super) fn overlays(
                 }
             }
         }
-        for (enabled, samples) in [(live.hit, &c.hit), (live.recoil, &c.recoil)] {
-            if !enabled {
+        for (id, samples) in &c.reactions {
+            if owned && !allow.reactions.contains(id) {
                 continue;
             }
             for r in samples {
@@ -593,7 +588,7 @@ pub(super) fn detach(
         && map.pose.grips.contains_key(item.socket.as_str())
     {
         actor.controls.grip = false;
-        actor.controls.recoil.clear();
+        actor.controls.reactions.remove("recoil");
     }
     commands.entity(removed.entity).try_remove::<ChildOf>();
 }

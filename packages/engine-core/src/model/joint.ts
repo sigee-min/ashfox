@@ -35,6 +35,7 @@ export const LEAF_MOTIONS = [
 export interface JointBinding {
   readonly leaf?: (typeof LEAF_MOTIONS)[number];
   readonly aimWeight?: number;
+  readonly lookWeight?: number;
   readonly masks?: readonly PoseMask[];
   readonly role?: (typeof JOINT_ROLES)[number] | null;
   readonly limb?: (typeof LIMBS)[number];
@@ -54,6 +55,7 @@ export const jointBinding = ({
   locomotion,
   attachment,
   aimWeight,
+  lookWeight,
 }: JointBinding): JointBinding => ({
   ...(leaf && { leaf }),
   ...(role && { role }),
@@ -63,5 +65,6 @@ export const jointBinding = ({
   ...(pair && { pair }),
   ...(locomotion && { locomotion }),
   ...(aimWeight !== undefined && { aimWeight }),
+  ...(lookWeight !== undefined && { lookWeight }),
   ...(attachment && { attachment }),
 });

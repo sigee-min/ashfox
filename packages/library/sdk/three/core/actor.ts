@@ -1296,11 +1296,11 @@ function actorPlayback(
     },
     setReaction(channel, joints, weight = 1) {
       assertValidWeight(weight, channel);
-      if (alive()) eng.pose[channel].bind(joints, weight);
+      if (alive()) eng.pose.reaction(channel).bind(joints, weight);
     },
     setReactionWeight(channel, weight) {
       assertValidWeight(weight, channel);
-      if (alive()) eng.pose[channel].weight = weight;
+      if (alive()) eng.pose.reaction(channel).weight = weight;
     },
     setLayerWeight(layer, weight, transitionDuration = 0) {
       const validLayer = transitionLayer(eng, layer, transitionDuration);

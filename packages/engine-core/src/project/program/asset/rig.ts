@@ -100,6 +100,7 @@ const readJoint = (reader: AssetReader): AssetJointDecl => {
     locomotion,
     attachment,
     aim_weight: aimWeight,
+    look_weight: lookWeight,
   } = readFields(reader, schemas.joint, values, id.span);
   const mirrorValue = propertyValue(values, 'mirror');
   return Object.freeze({
@@ -115,6 +116,7 @@ const readJoint = (reader: AssetReader): AssetJointDecl => {
     locomotion,
     attachment,
     aimWeight,
+    lookWeight,
     frame,
     channels,
     mirror: optionalTarget(mirrorValue, id.span),

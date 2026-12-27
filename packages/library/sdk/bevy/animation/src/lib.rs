@@ -2030,7 +2030,7 @@ impl AshfoxAnimationActor {
                 return Ok(());
             }
             self.priority = opts.priority;
-            self.allow = opts.allow;
+            self.allow.clone_from(&opts.allow);
         }
         if layer == ActorLayer::FULL || self.slot(layer).cursor.travel.is_some() {
             self.delta = None;

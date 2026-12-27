@@ -413,11 +413,11 @@ actor.play('walk', { layer: 'base' });
 actor.play('slash', { layer: 'upper' });
 assert.deepEqual(tick(1), ['base:0:footstep_l@0.4', ...hit, 'base:0:footstep_r@0.9']);
 actor.stop();
-actor.play('full_a', { owner: { priority: 1, allow: ['hit'] } });
+actor.play('full_a', { owner: { priority: 1, allow: ['reaction:stagger'] } });
 assert.equal(actor.play('full_b'), null);
 const rotation = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), 1);
 const reaction = [{ joint: 'joint_chest', sample: { rotation } }];
-actor.setReaction('hit', reaction, 0.5);
+actor.setReaction('stagger', reaction, 0.5);
 actor.setReaction('recoil', reaction);
 for (let i = 0; i < 2; i++) {
   actor.seekLayer('full', 0);

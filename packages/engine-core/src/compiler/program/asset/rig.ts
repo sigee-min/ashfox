@@ -309,7 +309,7 @@ const lowerBones = (
       kind: 'bone',
       ...jointBinding(joint),
       ...(parentId === null && rig.masks.length && { masks: rig.masks }),
-      ...(joint.limits && (joint.aimWeight || joint.limb === 'arm') && { limits: joint.limits }),
+      ...(joint.limits && { limits: joint.limits }),
       name: id,
       parentId: parentId as EntityId | null,
       transform,

@@ -186,6 +186,7 @@ export const modelSchemas = deepFreeze({
     locomotion: choices(LOCOMOTION),
     attachment: tag,
     aim_weight: field({ kind: 'number', unit: 'none', min: 0, max: 1, integer: false }),
+    look_weight: field({ kind: 'number', unit: 'none', min: 0, max: 1, integer: false }),
     mirror: ref(),
     channels: field(
       { kind: 'list', of: channels.type, maxItems: Number.MAX_SAFE_INTEGER },

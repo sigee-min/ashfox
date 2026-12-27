@@ -185,7 +185,7 @@ registerTest(
     for (const { weight, x, xyzw } of r.samples) {
       const { local } = evaluatePose(rig, {
         base: head(0, r.baseYaw, true),
-        hit: { apply, weight },
+        reactions: new Map([['impact', { apply, weight }]]),
       });
       assert.equal(local.head!.position[0], x);
       assert.ok(local.head!.rotation.every((v, i) => Math.abs(v - xyzw[i]!) < 1e-7));

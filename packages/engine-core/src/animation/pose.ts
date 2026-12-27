@@ -27,8 +27,7 @@ interface PoseFrame {
     lookYaw?: number;
     lookPitch?: number;
   };
-  readonly hit?: Reaction;
-  readonly recoil?: Reaction;
+  readonly reactions?: ReadonlyMap<string, Reaction>;
   readonly grip?: {
     apply: Grip;
     item: ReadonlyMap<string, Affine3>;
@@ -83,10 +82,13 @@ export const evaluatePose = (rig: RigJointIndex, frame: PoseFrame) => {
   let local = frame.base;
   if (full) local = { ...local, ...full.pose };
   else if (frame.layers) local = blendLayers(rig, local, frame.layers);
-  const { aim, hit, recoil, grip } = frame;
+  const { aim, reactions, grip } = frame;
   if (aim && live('aim')) local = aim.apply(local, aim.yaw, aim.pitch, aim.lookYaw, aim.lookPitch);
-  if (hit && live('hit')) local = hit.apply(local, hit.weight);
-  if (recoil && live('recoil')) local = recoil.apply(local, recoil.weight);
+  if (reactions)
+    for (const id of [...reactions.keys()].sort()) {
+      const r = reactions.get(id)!;
+      if (live(`reaction:${id}`)) local = r.apply(local, r.weight);
+    }
   let world = computeWorldTransforms(rig, local);
   if (grip && live('grip')) {
     const result = grip.apply(local, world, grip.item, grip.occupied, grip.timeline, grip.phase);

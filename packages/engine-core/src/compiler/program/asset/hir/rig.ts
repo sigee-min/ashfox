@@ -117,10 +117,10 @@ const validateJointChannels = (s: LowerScope, j: AssetRigContractDecl['joints'][
       'A rig joint cannot declare the same transform channel twice.',
     );
   const limits = readJointLimits(s, j.limits);
-  if (j.aimWeight !== undefined && !validAimJoint(j, limits))
+  if ((j.aimWeight !== undefined || j.lookWeight !== undefined) && !validAimJoint(j, limits))
     s.badProp(
       j.span,
-      'Aim requires a positive weight, spine, chest, neck or head rotation and pitch/yaw limits containing zero within ±180 degrees.',
+      'Aim and look require positive weights, a rotation channel and pitch/yaw limits containing zero within ±180 degrees.',
     );
   return limits;
 };

@@ -14,7 +14,7 @@ export const actorAllows = (owner: PoseOwner | undefined, channel: LiveChannel) 
   !owner || (!owner.terminal && owner.allow.includes(channel));
 
 function actorPoseJoint(node: THREE.Object3D) {
-  const { aimWeight, limits, role } = node.userData.ashfox;
+  const { aimWeight, lookWeight, limits } = node.userData.ashfox;
   return {
     node,
     rest: node.quaternion.clone(),
@@ -23,7 +23,7 @@ function actorPoseJoint(node: THREE.Object3D) {
     offset: node.position.clone(),
     limits: limits as ActorLimits,
     share: Number(aimWeight ?? 0),
-    look: role === 'neck' || role === 'head' ? Number(aimWeight ?? 0) : 0,
+    look: Number(lookWeight ?? 0),
   };
 }
 
@@ -74,13 +74,13 @@ function actorReaction(joints: Map<string, ActorJoint>, q: THREE.Quaternion) {
 }
 
 function actorAimPlan(bound: ActorJoint[]) {
-  const plan = bound.filter((j) => j.share);
+  const plan = bound.filter((j) => j.share || j.look);
   const total = plan.reduce((sum, j) => sum + j.share, 0);
   const look = plan.reduce((sum, j) => sum + j.look, 0);
   return plan.map(({ node, rest, limits, share, look: head }) => ({
     node,
     rest,
-    share: share / total,
+    share: share ? share / total : 0,
     look: head ? head / look : 0,
     min: new THREE.Vector3(limits.pitch[0], limits.yaw[0], -Infinity).multiplyScalar(
       THREE.MathUtils.DEG2RAD,
@@ -104,8 +104,19 @@ export function createActorPose(all: ReadonlyMap<string, THREE.Object3D>) {
   const plan = actorAimPlan(bound);
   const q = new THREE.Quaternion(),
     v = new THREE.Vector3();
-  const hit = actorReaction(joints, q),
-    recoil = actorReaction(joints, q);
+  const reactions = new Map<string, ReturnType<typeof actorReaction>>();
+  const order: string[] = [];
+  const reaction = (id: string) => {
+    if (!id) throw new Error('Empty reaction ID');
+    let channel = reactions.get(id);
+    if (!channel) {
+      channel = actorReaction(joints, q);
+      reactions.set(id, channel);
+      order.push(id);
+      order.sort();
+    }
+    return channel;
+  };
   const turn = new THREE.Vector3(),
     look = new THREE.Vector3();
   let saved = false;
@@ -127,8 +138,7 @@ export function createActorPose(all: ReadonlyMap<string, THREE.Object3D>) {
     j.node.quaternion.copy(j.rest).multiply(q.setFromAxisAngle(v.normalize(), angle));
   }
   return {
-    hit,
-    recoil,
+    reaction,
     setAim(y: number, p: number, ly = 0, lp = 0) {
       validateActorAim(y, p, ly, lp, plan.length);
       turn.set(p, y, 0).multiplyScalar(THREE.MathUtils.DEG2RAD);
@@ -137,8 +147,8 @@ export function createActorPose(all: ReadonlyMap<string, THREE.Object3D>) {
     clear() {
       turn.setScalar(0);
       look.setScalar(0);
-      hit.clear();
-      recoil.clear();
+      reactions.clear();
+      order.length = 0;
     },
     restore() {
       if (!saved) return;
@@ -150,15 +160,14 @@ export function createActorPose(all: ReadonlyMap<string, THREE.Object3D>) {
     },
     apply(owner: PoseOwner | undefined, grip: boolean) {
       const aiming = (turn.lengthSq() || look.lengthSq()) && actorAllows(owner, 'aim');
-      if (!aiming && !hit.weight && !recoil.weight && !grip) return;
+      if (!aiming && !order.length && !grip) return;
       for (const j of bound) {
         j.saved.copy(j.node.quaternion);
         j.offset.copy(j.node.position);
       }
       saved = true;
       if (aiming) for (const j of plan) aim(j);
-      if (actorAllows(owner, 'hit')) hit.apply();
-      if (actorAllows(owner, 'recoil')) recoil.apply();
+      for (const id of order) if (actorAllows(owner, `reaction:${id}`)) reactions.get(id)!.apply();
     },
   };
 }

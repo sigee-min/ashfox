@@ -147,6 +147,7 @@ const NODE_SPECS: Readonly<Record<string, readonly [readonly string[], readonly 
       'attachment',
       'limits',
       'aimWeight',
+      'lookWeight',
       'leaf',
     ],
   ],
@@ -194,6 +195,8 @@ const validateBoneFields = (
     });
   if (hasOwn(record, 'aimWeight'))
     expectFiniteNumber(record.aimWeight, `${path}.aimWeight`, context);
+  if (hasOwn(record, 'lookWeight'))
+    expectFiniteNumber(record.lookWeight, `${path}.lookWeight`, context);
   if (hasOwn(record, 'limits')) {
     const limits = closedRecord(
       record.limits,
