@@ -40,6 +40,12 @@ pub struct BlockCommand {
 
 /// One compiler-built placement, including its interior and spatial file.
 pub struct BlockPlacement {
+    /// The same ticket as every dependent tile.
+    pub ticket: RegionalRevision,
+    /// The originating command.
+    pub command_id: String,
+    /// Immutable base archetype.
+    pub source: usize,
     /// Instance ID.
     pub placement: String,
     /// Replacement geometry and rooms.

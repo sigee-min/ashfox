@@ -21,7 +21,7 @@ interface RegionalFile {
   readonly bytes: Uint8Array;
 }
 
-const fileRef = ({ path, bytes }: RegionalFile): RegionalFileRef => ({
+export const fileRef = ({ path, bytes }: RegionalFile): RegionalFileRef => ({
   path,
   bytes: bytes.length,
   sha256: sha256ByteDigest(bytes),

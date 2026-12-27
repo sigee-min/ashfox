@@ -33,3 +33,7 @@ export {
   type RegionalGroundCheck,
 } from '../export/targets/gltf/world/regional/check';
 export { regionalModelDraws } from '../export/targets/gltf/world/regional/maps';
+export {
+  compileBlockPlacement,
+  type EditablePlacement,
+} from '../export/targets/gltf/world/regional/edits';

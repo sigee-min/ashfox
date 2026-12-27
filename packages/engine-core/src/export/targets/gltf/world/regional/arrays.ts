@@ -159,6 +159,7 @@ const enlarge = (texels: Uint8Array, size: number, tilePx: number): Uint8Array =
 const surfaceTexels = (mr: Uint8Array): Uint8Array => mr.filter((_, i) => i % 4 !== 3);
 
 interface ArchetypeArray extends ArrayPixels {
+  readonly layersFor: (tiles: readonly ArrayTile[]) => readonly number[];
   /** Layers from here on give off. */
   readonly glowFrom: number;
   /** A surface of the largest tile: it sets the tile size of the whole array. */
@@ -169,7 +170,7 @@ interface ArchetypeArray extends ArrayPixels {
 
 /** Equal tiles share a layer; the layers that give off come last. */
 export const archetypeArray = (tiles: readonly ArrayTile[], file: string): ArchetypeArray => {
-  const keys = new Map<ArrayTile, string>();
+  const keys = new WeakMap<ArrayTile, string>();
   const keyOf = (tile: ArrayTile): string => {
     let key = keys.get(tile);
     if (key === undefined) {
@@ -211,6 +212,12 @@ export const archetypeArray = (tiles: readonly ArrayTile[], file: string): Arche
     cutoffs: ordered.map((tile) => tile.cutoff),
     largest: ordered.find((tile) => tile.size === tilePx)?.surface,
     glowFrom: ordered.filter((tile) => !tile.glows).length,
+    layersFor: (items) =>
+      items.map((tile) => {
+        const layer = places.get(keyOf(tile));
+        if (layer === undefined) throw new Error('Surface outside the regional array');
+        return layer;
+      }),
     placed: tiles.map((tile) => places.get(keyOf(tile))!),
   };
 };
