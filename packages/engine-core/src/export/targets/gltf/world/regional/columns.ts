@@ -36,6 +36,18 @@ export const createColumns = (side: number, pad: number): Columns => {
 export const columnAt = (columns: Columns, x: number, z: number): number =>
   (z + columns.pad) * (columns.side + 2 * columns.pad) + x + columns.pad;
 
+/** Depth in ticks from the exposed top, including partial blocks of soil. */
+export const groundLayer = (
+  columns: Columns,
+  at: number,
+  depth: number,
+  soilDepthTicks: number,
+  skin: 'surface' | 'lip',
+): number => {
+  if (depth <= LIP_TICKS) return columns[skin][at]!;
+  return depth <= LIP_TICKS + soilDepthTicks ? columns.soil[at]! : columns.rock[at]!;
+};
+
 const holds = (columns: Columns, x: number, z: number): boolean => {
   const end = columns.side + columns.pad;
   return x >= -columns.pad && x < end && z >= -columns.pad && z < end;

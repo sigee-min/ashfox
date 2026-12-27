@@ -241,6 +241,15 @@ const wideTile = (plan: regional.RegionalPlan, context: delivery.RegionalContext
   }
   input.columns.rock.fill(context.layers.bridge);
   const slope = delivery.runRegionalJob({ kind: 'leaf', input }, context);
+  // One half-block of soil must reach both editable terrain and bounced light.
+  const soil = delivery.runRegionalJob(
+    { kind: 'leaf', input },
+    { ...context, ground: { ...context.ground, soilDepthTicks: 1 } },
+  );
+  for (const role of ['bricks', 'ray']) {
+    const bytes = (tile: typeof slope) => tile.sidecars.find((s) => s.role === role)!.bytes;
+    assert.ok(!Buffer.from(bytes(slope)).equals(bytes(soil)), role);
+  }
   const rim = ring.rimOf(1, 0, 0);
   const parent = delivery.runRegionalJob(
     { kind: 'parent', level: 1, x: 0, z: 0, children: Array(4).fill(slope), rim },
