@@ -1,3 +1,4 @@
+import { createCrowdGroup } from '../../../library/sdk/three/adapters/v185';
 import timeline from '../../../library/sdk/spec/timeline.json';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
@@ -141,6 +142,61 @@ for (const sequence of [...frames, ...[30, 60, 120, 144].map((hz) => Array(hz).f
   }
   sim.dispose();
 }
+const phases: string[] = [];
+let moved = 0;
+const batch = createCrowdGroup(
+  'b',
+  template,
+  {
+    texture: 'bat',
+    schemaVersion: 2,
+    boneCount: 1,
+    texelsPerBone: 3,
+    width: 3,
+    height: 2,
+    fps: 1,
+    format: 'rgba16f',
+    clips: {
+      timeline: {
+        id: 0,
+        clipId: 'track_timeline',
+        durationSeconds: 1,
+        loop: 'loop',
+        frameCount: 2,
+        startRow: 0,
+      },
+    },
+  },
+  new Uint16Array(24),
+  2,
+  new THREE.Group(),
+  {
+    individualCapacity: 1,
+    onCue: (_, e) => phases.push(e.cue!.cycle + ':' + e.eventId + ':' + e.cue!.edge),
+  },
+  { services: services as never, mount: () => spawn(root.clone()) },
+);
+batch.play(0, 'timeline', {
+  speed: 2,
+  travel: { mode: 'extract', consume: (d) => (moved += d.translation[1]) },
+});
+batch.update(0.125);
+assert.equal(phases.splice(0).join(' '), timeline.steps[0]![2]);
+assert.equal(batch.promote(0).getLayerState('full').time, 0.25);
+assert.throws(() => batch.play(1, 'timeline', { requires: ['contacts'] }), /capacity/);
+batch.update(0.125);
+assert.ok(batch.demote(0));
+batch.setCount(0);
+batch.update(1);
+batch.setCount(1);
+assert.equal(phases.splice(0).join(' '), timeline.steps[2]![2]);
+assert.equal(moved, 2.5);
+batch.remove(0);
+batch.play(0, 'timeline', { requires: ['grip'] });
+assert.equal(batch.playback(0)?.individual, true);
+assert.deepEqual(phases, ['2:b:close', '0:start:point']);
+batch.dispose();
+
 const actor = spawn();
 const trace: string[] = [];
 actor.onCue('*', (e: AshfoxCueEvent) => {
