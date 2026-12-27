@@ -206,7 +206,7 @@ function resolveTravel(
     );
   const resolved =
     gait && gaitRig && supports.length === Object.keys(gait.footContacts).length
-      ? deriveContactTravel(gait, gaitRig.restFeet, clip.duration, contacts)
+      ? deriveContactTravel(gait, clip.duration, contacts)
       : undefined;
   const source = clip.source;
   if (!source) return resolved;

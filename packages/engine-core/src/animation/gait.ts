@@ -56,6 +56,7 @@ interface GaitContactSchedule {
 }
 
 interface GaitSynthesis {
+  readonly yawRate: number;
   readonly roll?: { joint: string; start: number; end: number };
   readonly tracks: readonly JointTrack[];
   readonly footContacts: Readonly<Record<string, readonly FootLockWindow[]>>;
@@ -247,13 +248,7 @@ const computeStrideAndVelocity = (
   const dirLen = Math.hypot(dir[0], dir[1]);
   const rawCrouch = (base.crouchDrop ?? 0) * legScale;
   const crouchDrop = Math.min(rawCrouch, rig.hipHeight * 0.48);
-  if (
-    (!biped && spec.kind !== 'indexed') ||
-    mode !== 'none' ||
-    dirLen <= EPS ||
-    duty <= 0 ||
-    duty >= 1 - WINDOW_EPS
-  ) {
+  if (base.avian || mode !== 'none' || dirLen <= EPS || duty <= 0 || duty >= 1 - WINDOW_EPS) {
     const rawStride = (spec.stride ?? base.stride) * legScale;
     return {
       legScale,
@@ -271,8 +266,7 @@ const computeStrideAndVelocity = (
     spec.speed !== undefined
       ? spec.speed * duty * duration
       : (spec.stride ?? base.stride) * legScale;
-  const stride =
-    spec.kind === 'indexed' ? rawStride : Math.max(0, Math.min(rawStride, capHalf * 2));
+  const stride = !biped ? rawStride : Math.max(0, Math.min(rawStride, capHalf * 2));
   const speed = duration > EPS ? stride / (duty * duration) : 0;
   return {
     legScale,
@@ -763,6 +757,7 @@ const compileBipedGait = (
     }),
     cues: schedule.cues,
     groundVelocity: schedule.groundVelocity,
+    yawRate: schedule.yawRate,
   };
 };
 
@@ -907,6 +902,7 @@ export const compileGait = (
         p.lift,
       ),
     cues: schedule.cues,
-    groundVelocity: [0, 0, 0],
+    groundVelocity: schedule.groundVelocity,
+    yawRate: schedule.yawRate,
   };
 };

@@ -421,7 +421,7 @@ const placeConnections = (
   instances: readonly InstantiatedComponentInstance[],
   skeletonWorld: ReadonlyMap<string, AssetExactFrame>,
 ) => {
-  const rig = session.hir.rigs[session.hir.skeletons[asset.skeleton.key]!.rig.key]!;
+  const rig = session.hir.skeletons[asset.skeleton.key]!.rig;
   const byId = new Map(instances.map((i) => [i.id, i]));
   const placements = new Map(
     instances.filter((i) => i.placementAuthority === 'rig').map((i) => [i.id, i.placement]),
@@ -602,7 +602,7 @@ const buildInstantiatedMotions = (
   asset: TypedAssetAssembly,
 ): InstantiatedAssetIr['motions'] => {
   const skeleton = session.hir.skeletons[asset.skeleton.key]!;
-  const mapping = createFrameMapping(session.hir.rigs[skeleton.rig.key]!, skeleton);
+  const mapping = createFrameMapping(skeleton.rig, skeleton);
   return asset.motions.map((symbol) => {
     const motion = session.hir.motions[symbol.key]!;
     const sourcePath = session.pathFor(motion.symbol);
@@ -616,6 +616,12 @@ const buildInstantiatedMotions = (
     });
     return {
       ...bindMotionLayer(motion, mapping, session, sourcePath, counts),
+      ...(motion.source?.kind === 'chain' && {
+        source: {
+          ...motion.source,
+          joints: motion.source.joints.filter((id) => skeleton.binds[id]),
+        },
+      }),
       sourcePath,
       poses,
       layers: bindList(motion.layers, (layer) =>
@@ -792,7 +798,7 @@ const resolveRootAsset = (session: InstantiationSession) => {
     throw new AssetBudgetAbort();
   }
   const skeleton = hir.skeletons[asset.skeleton.key];
-  const rig = skeleton ? hir.rigs[skeleton.rig.key] : undefined;
+  const rig = skeleton?.rig;
   if (!skeleton || !rig) {
     issue(
       session.pathFor(asset.symbol),

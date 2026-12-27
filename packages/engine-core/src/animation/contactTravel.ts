@@ -2,66 +2,20 @@ import type { TravelCurve, TravelKey } from '../../../library/sdk/language/motio
 import { scale3, sub3 } from '../math/vec3';
 import { MODEL_UNIT_METERS } from '../model/collider';
 import type { Vec3 } from '../model/identity';
-import type { FootLockWindow } from './contract';
 import { travelPoint } from './footLock';
-import type { compileGait, FootTrajectory } from './gait';
+import type { compileGait } from './gait';
 
-type Contacts = Pick<ReturnType<typeof compileGait>, 'trajectory' | 'footContacts'>;
 const origin: Vec3 = [0, 0, 0];
 
-/**
- * #3818 generates constant local velocity through stance and flight. The planted
- * paw rotates opposite the body. Its chord over a stance, divided by the
- * integrated rotation scale, gives body velocity plus the mid-stance lever arm.
- * Bilateral presets translate only and express offsets relative to a fixed hip.
- */
-const stanceMotion = (
-  trajectory: FootTrajectory,
-  limb: string,
-  rest: Vec3,
-  { start, end }: FootLockWindow,
-) => {
-  const span = end - start;
-  if (!(start >= 0 && end <= 1 && span > 0)) throw new RangeError('Invalid stance');
-  const a = trajectory(limb, start, rest);
-  const b = trajectory(limb, end, rest);
-  const mid = trajectory(limb, (start + end) / 2, rest);
-  const yaw = ((a.yaw ?? 0) - (b.yaw ?? 0)) / span;
-  const half = (yaw * span) / 2;
-  const sinc = half === 0 ? 1 : Math.sin(half) / half;
-  if (Math.abs(sinc) < Number.EPSILON) throw new RangeError('Indeterminate stance chord');
-  const [dx, , dz] = sub3(a.offset, b.offset);
-  const [x, , z] = mid.offset;
-  return { span, yaw, vx: dx / (sinc * span) - yaw * z, vz: dz / (sinc * span) + yaw * x };
-};
-
-/** Integrate the duration-weighted contact fit in model space, converting only at the boundary. */
+/** Integrate the same body-frame twist used to plant every supporting foot. */
 export const deriveContactTravel = (
-  { trajectory, footContacts }: Contacts,
-  restFeet: ReadonlyMap<string, Vec3>,
+  { groundVelocity, yawRate }: ReturnType<typeof compileGait>,
   durationSeconds: number,
   contacts: TravelCurve['contacts'],
 ) => {
-  if (!Number.isFinite(durationSeconds) || durationSeconds <= 0)
-    throw new RangeError('Invalid duration');
-  let weight = 0;
-  let x = 0;
-  let z = 0;
-  let angle = 0;
-  for (const [limb, windows] of Object.entries(footContacts)) {
-    for (const window of windows) {
-      const rest = restFeet.get(limb);
-      if (!rest) throw new RangeError('Missing bind position for ' + limb);
-      const { span, yaw, vx, vz } = stanceMotion(trajectory, limb, rest, window);
-      weight += span;
-      x += vx * span;
-      z += vz * span;
-      angle += yaw * span;
-    }
-  }
-  if (weight === 0) return null;
-  const yaw = angle / weight;
-  const velocity: Vec3 = [x / weight, 0, z / weight];
+  if (!Object.values(contacts).some((windows) => windows.length)) return;
+  const velocity = scale3(groundVelocity, durationSeconds);
+  const yaw = yawRate * durationSeconds;
   if (Math.hypot(...velocity, yaw) < 1e-9) return;
   const steps = Math.max(1, Math.ceil(Math.abs(yaw) * 90));
   if (!Number.isSafeInteger(steps) || steps > 4096) throw new RangeError('Invalid contact turn');

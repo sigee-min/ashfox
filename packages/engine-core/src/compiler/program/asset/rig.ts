@@ -573,15 +573,14 @@ const buildRigSpec = (
       ...(ik.mirror ? { mirror: ik.mirror } : {}),
       ...(footLockMap.has(ik.id) ? { footLockWindows: footLockMap.get(ik.id)! } : {}),
     }));
-  return attachGaitIkSchedules(
-    {
-      joints,
-      chains: Object.values(rig.chains).map((c) => ({ id: c.id, joints: c.joints })),
-      ikLimbs: baseIkLimbs,
-    },
-    motion,
-    duration,
-  );
+  return {
+    joints,
+    chains: Object.values(rig.chains).map((c) => ({
+      id: c.id,
+      joints: c.joints,
+    })),
+    ikLimbs: baseIkLimbs,
+  };
 };
 
 const hasChannelDeviation = (baked: BakedChannel, joint: RigJoint): boolean => {
@@ -892,7 +891,11 @@ const verifyFinalFootLockGates = (
 ): void => {
   const hasGait = motion.layers.some((l) => l.gait !== null && l.weight > 0);
   if (motion.iks.length === 0 && !hasGait) return;
-  const rigSpec = buildRigSpec(c.rig, bones, motion, clip.durationSeconds);
+  const rigSpec = attachGaitIkSchedules(
+    buildRigSpec(c.rig, bones, motion, clip.durationSeconds),
+    motion,
+    clip.durationSeconds,
+  );
   const specs = buildFootLockGateSpecs(rigSpec);
   if (specs.length === 0) return;
   const jointById = new Map(rigSpec.joints.map((j) => [j.id, j]));
@@ -1002,7 +1005,7 @@ export const lowerAssetRigAndMotions = (
   const failed = (): CanonicalRigLoweringResult =>
     deepFreeze({ ok: false, diagnostics: [...diagnostics].sort(compareDiagnostics) });
   const skeleton = hir.skeletons[ir.skeleton.key]!;
-  const rig = hir.rigs[ir.rig.key]!;
+  const rig = skeleton.rig;
   const rigPath = hir.modules[rig.symbol.modulePath]?.path ?? hir.rootPath;
   try {
     const plan = lowerBones(rig, skeleton, ir.boneLayouts, rigPath, diagnostics);

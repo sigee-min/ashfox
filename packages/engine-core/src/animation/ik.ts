@@ -605,7 +605,7 @@ const prepareConstraintPlans = (
       );
       const targets = resolveFootLockTargets(samples, constraint.windows, geo.groundY, {
         soleOffsetY: geo.soleOffsetY,
-        yawRate: entry.limb.yawRate,
+        yawRate: constraint.kind === 'gait' ? constraint.yawRate : entry.limb.yawRate,
         loop,
         side: geo.side,
         limbId: entry.limb.id,
@@ -908,21 +908,18 @@ const levelEndJointForPlan = (
   );
 };
 
+// Reducing any parent independently also moves its loaded descendants.
 const markLockedAncestors = (
-  plan: PreparedConstraintPlan,
+  id: string,
   rigIndex: RigJointIndex,
   lockedJoints: Set<string>,
 ): void => {
-  lockedJoints.add(plan.geo.upperJoint.id);
-  lockedJoints.add(plan.geo.lowerJoint.id);
-  if (plan.geo.endJoint.channels.includes('rotation')) lockedJoints.add(plan.geo.endJoint.id);
   for (
-    let anc = plan.geo.upperJoint.parentId;
-    anc !== null;
-    anc = rigIndex.byId.get(anc)?.parentId ?? null
-  ) {
-    lockedJoints.add(anc);
-  }
+    let joint = rigIndex.byId.get(id);
+    joint;
+    joint = joint.parentId ? rigIndex.byId.get(joint.parentId) : undefined
+  )
+    lockedJoints.add(joint.id);
 };
 
 export const rotationViolation = (joint: RigJoint, local: Quat) => {
@@ -984,7 +981,7 @@ const solvePlanAtFrame = (
   blendRotation(frame, plan.geo.lowerJoint.id, solved.lowerLocalQuat, weight);
   const indexed = plan.constraint.kind === 'gait' && plan.constraint.bodyId !== undefined;
   if (!plan.exactReach || (!indexed && target.weight === 0)) return;
-  markLockedAncestors(plan, rigIndex, lockedJoints);
+  markLockedAncestors(plan.geo.endJoint.id, rigIndex, lockedJoints);
   levelEndJointForPlan(
     frame,
     plan,
@@ -1066,6 +1063,8 @@ export const applyIkPass = (
   rigIndex: RigJointIndex,
 ): ReadonlySet<string> => {
   const lockedJoints = new Set<string>();
+  if (clip.source && clip.source.kind !== 'flight')
+    for (const { joint } of clip.source.loads) markLockedAncestors(joint, rigIndex, lockedJoints);
   if (entries.length === 0 || frames.length === 0) return lockedJoints;
   const worldBuf = new Map<string, WorldPose>();
   const restWorld = computeRestWorld(rigIndex, new Map<string, WorldPose>());
