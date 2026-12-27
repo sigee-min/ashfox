@@ -21,7 +21,7 @@ interface RegionalFile {
   readonly bytes: Uint8Array;
 }
 
-export const fileRef = ({ path, bytes }: RegionalFile): RegionalFileRef => ({
+const fileRef = ({ path, bytes }: RegionalFile): RegionalFileRef => ({
   path,
   bytes: bytes.length,
   sha256: sha256ByteDigest(bytes),
@@ -45,7 +45,7 @@ const encoder = new TextEncoder();
 export const jsonLine = (record: unknown): Uint8Array =>
   encoder.encode(`${JSON.stringify(record)}\n`);
 
-export const placementRecord = (
+const placementRecord = (
   { id, packId, anchor, y, turn }: Placement,
   archetypeOf: (packId: string) => number,
 ): RegionalPlacement => ({

@@ -581,6 +581,11 @@ class RegionalWorld {
         this.preparation,
       ]);
       this.voxels.show(this.stream.shown());
+      this.voxels.operations.subscribe(() => {
+        this.syncLights(this.draw.placements());
+        this.furnish();
+        this.weather.markOcclusionDirty();
+      });
       this.skyReady = undefined;
       if (this.post && options.camera instanceof THREE.PerspectiveCamera)
         this.preparation = this.post.prewarm(scene, options.camera, {
@@ -917,7 +922,12 @@ class RegionalWorld {
 
   private syncLights(placements: ReturnType<typeof this.draw.placements>): void {
     const present = placements.filter(({ archetype }) => !this.models.errors.has(archetype));
-    this.fixtures = regionalFixtures(this.source.index.header, present, this.switches);
+    this.fixtures = regionalFixtures(
+      this.source.index.header,
+      present,
+      this.switches,
+      this.voxels?.contacts,
+    );
     this.lighting.setLights({ ...this.worldState, ...this.fixtures });
   }
 

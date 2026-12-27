@@ -13,6 +13,7 @@ import {
 } from '../../../spec/regionalIndex';
 import { readSpatial, spatialLeaf, type SpatialBody } from '../../../spec/spatial';
 import { regionalPlacements, type RegionalSource } from '../regionalSource';
+import { combineTrees, type SpatialTree } from './tree';
 import { SpatialWorld, type SpatialBudget } from './world';
 
 export async function regionalBody(source: RegionalSource, index: number, signal: AbortSignal) {
@@ -140,15 +141,11 @@ export class RegionalSpatial extends SpatialWorld {
   >();
   private readonly pending = new Map<string, AbortController>();
   private readonly pins = new Map<string, AbortController>();
-  private readonly installed = new Map<
-    string,
-    { x: number; z: number; data: readonly SpatialInstance[] }
-  >();
+  private readonly installed = new Map<string, () => void>();
   private contacts?: VoxelContacts;
   reindex(contacts: VoxelContacts) {
     this.contacts = contacts;
-    for (const { x, z, data } of this.installed.values())
-      this.installLeaf(this.buildLeaf(x, z, contacts.instances(data)));
+    for (const refresh of this.installed.values()) refresh();
   }
   private closed = false;
   constructor(
@@ -240,6 +237,27 @@ export class RegionalSpatial extends SpatialWorld {
     if (!data) throw new Error('Incomplete spatial leaf');
     return this.prepareLeaf(x, z, source, states, data);
   }
+  private collisionIndex(x: number, z: number, data: readonly SpatialInstance[]) {
+    // Instances are local to this leaf. Preserve each immutable subtree so a
+    // single edit never rebuilds terrain and every neighbouring placement.
+    const base = new Map(data.map((item) => [item, this.buildLeaf(x, z, [item])]));
+    const leaf = this.buildLeaf(x, z, []);
+    const refresh = () => {
+      const trees: SpatialTree[] = [];
+      const current = this.contacts?.instances(data) ?? data;
+      leaf.doors.clear();
+      leaf.rooms.clear();
+      for (const item of current) {
+        const part = base.get(item) ?? this.buildLeaf(x, z, [item]);
+        if (part.tree) trees.push(part.tree);
+        for (const [id, tree] of part.doors) leaf.doors.set(id, tree);
+        for (const [id, room] of part.rooms) leaf.rooms.set(id, room);
+      }
+      leaf.tree = combineTrees(trees);
+    };
+    refresh();
+    return { leaf, refresh };
+  }
   private prepareLeaf(
     x: number,
     z: number,
@@ -275,10 +293,10 @@ export class RegionalSpatial extends SpatialWorld {
       Object.assign(item, { poses: saved.state.world });
       items.push({ id: item.id, root: item.root, archetype: item.archetype, saved });
     }
-    const leaf = this.buildLeaf(x, z, this.contacts?.instances(data) ?? data);
+    const { leaf, refresh } = this.collisionIndex(x, z, data);
     return () => {
       this.release(key);
-      this.installed.set(key, { x, z, data });
+      this.installed.set(key, refresh);
       this.cells.set(
         key,
         items.map((item) => item.id),

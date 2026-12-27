@@ -203,6 +203,16 @@ const waterKeys = (mesh: TileMesh, columns: Columns, x: number, z: number, side:
 
 type Part = 'shown' | 'deck' | 'under' | 'water';
 
+function wallFace(
+  mesh: TileMesh,
+  part: Part,
+  face: Parameters<typeof solidFace>[1],
+  layer: number,
+  low: number,
+) {
+  if (part === 'deck') mesh.decks.push({ face, layer, foot: low });
+  else solidFace(mesh, face, layer, [low, low, 1, 1]);
+}
 const meshLine = (mesh: TileMesh, columns: Columns, side: Side, line: number): void => {
   const alongZ = side.dx !== 0;
   const plane = line + Number(side.dx + side.dz > 0);
@@ -238,8 +248,7 @@ const meshLine = (mesh: TileMesh, columns: Columns, side: Side, line: number): v
       return;
     }
     const low = key % 2 ? FOOT_SHADE : 1;
-    if (part === 'deck') mesh.decks.push({ face, layer, foot: low });
-    else solidFace(mesh, face, layer, [low, low, 1, 1]);
+    wallFace(mesh, part, face, layer, low);
   };
   const maxRun = maxRunOf(mesh.spec);
   const sides = Array.from({ length: mesh.side }, (_, position) =>

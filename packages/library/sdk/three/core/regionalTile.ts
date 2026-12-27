@@ -37,7 +37,7 @@ export interface RegionalTileData {
   readonly bytes: number;
 }
 
-export const geometryBytes = (geometry: THREE.BufferGeometry): number => {
+const geometryBytes = (geometry: THREE.BufferGeometry): number => {
   const arrays = new Set<ArrayBufferView>();
   for (const attribute of Object.values(geometry.attributes)) {
     arrays.add('data' in attribute ? attribute.data.array : attribute.array);

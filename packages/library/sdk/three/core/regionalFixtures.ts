@@ -6,6 +6,7 @@
  */
 import * as THREE from 'three';
 
+import type { VoxelContacts } from './voxel/contacts';
 import type { RegionalHeader, RegionalLight, RegionalPlacement } from '../../spec/regionalIndex';
 import { regionalPlacementMatrix } from './regionalDraw';
 import type { WorldAmbientEmitter } from '../../spec/ambient';
@@ -24,10 +25,31 @@ const HELD = {
   basement: 'subterraneanLights',
 } as const;
 
+const fixtureLights = (
+  id: string,
+  lights: readonly RegionalLight[] = [],
+  contacts?: VoxelContacts,
+) => {
+  if (!contacts) return lights;
+  return lights.flatMap((light) => {
+    const members = light.members.filter((member) => contacts.active(id, member));
+    if (members.length === light.members.length) return [light];
+    return members.length
+      ? [
+          {
+            ...light,
+            members,
+            intensity: (light.intensity * members.length) / light.members.length,
+          },
+        ]
+      : [];
+  });
+};
 export const regionalFixtures = (
   header: RegionalHeader,
   placements: readonly RegionalPlacement[],
   switches: ReadonlyMap<string, boolean>,
+  contacts?: VoxelContacts,
 ): RegionalFixtures => {
   const lights: Record<(typeof HELD)[keyof typeof HELD], AshfoxWorldNightLight[]> = {
     nightLights: [],
@@ -44,7 +66,11 @@ export const regionalFixtures = (
     const design = header.archetypes[placement.archetype]!;
     if (!design.lights && !design.emitters) continue;
     regionalPlacementMatrix(header, { pivot: [0, 0] }, placement, matrix);
-    for (const { when, enclosure, position, fixture, ...light } of design.lights ?? []) {
+    for (const { when, enclosure, position, fixture, ...light } of fixtureLights(
+      placement.id,
+      design.lights,
+      contacts,
+    )) {
       const id = `${placement.id}/${light.id}`;
       const source = design.interior?.rooms
         .find((r) => r.id === light.room)
@@ -60,6 +86,7 @@ export const regionalFixtures = (
       }
       lights[HELD[when]].push({
         ...light,
+
         id,
         fixture: fixture as AshfoxWorldLightFixture,
         position: moved(position),

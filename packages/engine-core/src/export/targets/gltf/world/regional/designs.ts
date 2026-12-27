@@ -37,10 +37,7 @@ const LAMP_COLOUR = '#ffd28a';
  * merged where many glow close together in it; one in no room, or on a porch, is an outside lamp
  * and stays where it burns.
  */
-export const gridLights = (
-  grid: StructureGrid,
-  found: readonly PlayableLight[],
-): RegionalLight[] => {
+const gridLights = (grid: StructureGrid, found: readonly PlayableLight[]): RegionalLight[] => {
   if (found.length === 0) return [];
   const enclosure = indexLightEnclosures(grid);
   const switched = new Map(

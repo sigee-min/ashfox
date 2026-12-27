@@ -201,7 +201,9 @@ export const hosted = async (root: string): Promise<void> => {
         return new Response('broken');
       }
       return new Response(
-        url === 'ashfox-voxel.wasm' ? loadVoxelModule() : readFileSync(join(root, url)),
+        url === 'ashfox-voxel.wasm'
+          ? new Uint8Array(loadVoxelModule())
+          : readFileSync(join(root, url)),
       );
     }) as typeof fetch;
     const runtime = createAshfoxRuntime({ scene, fetchFn });

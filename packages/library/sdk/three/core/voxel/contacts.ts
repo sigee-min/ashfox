@@ -1,5 +1,6 @@
 import type { SpatialBox, SpatialInstance, SpatialPoint } from '../../../spec/spatial';
 import { regionalChunkKey } from '../../../spec/regionalIndex';
+import { absoluteVoxelCell } from './operations';
 import type { openVoxelRegion } from './region';
 
 interface VoxelContact {
@@ -41,8 +42,9 @@ function cutVoxelContact(box: SpatialBox, { origin, layer }: VoxelContact): Spat
 }
 
 class VoxelContacts {
+  private readonly removed = new Set<string>();
   private readonly changes = new Map<string, VoxelContact[]>();
-  private readonly columns = new Map<string, number>();
+  private readonly columns = new Map<string, number | null>();
   constructor(
     private readonly linked: Awaited<ReturnType<typeof openVoxelRegion>>,
     private readonly names: ReadonlyMap<bigint, string>,
@@ -50,6 +52,7 @@ class VoxelContacts {
     private readonly side: number,
   ) {}
   refresh(owners: ReadonlyMap<bigint, number>) {
+    this.removed.clear();
     this.changes.clear();
     this.columns.clear();
     const { runtime, bricks, blocks } = this.linked;
@@ -72,6 +75,7 @@ class VoxelContacts {
       const boxes: SpatialBox[] = [];
       const at = { tile, x, y, z };
       const state = blocks[runtime.inspect(at) - 1];
+      if (placement && !state?.emission) this.removed.add(id + '/light_' + x + '_' + y + '_' + z);
       for (let i = 0; state; i++) {
         const b = runtime.bounds(at, i);
         if (!b) break;
@@ -89,9 +93,16 @@ class VoxelContacts {
       const changes = this.changes.get(id) ?? [];
       changes.push({ origin, layer, boxes });
       this.changes.set(id, changes);
-      if (!placement)
-        this.columns.set(x + ',' + z, Math.max(y, this.columns.get(x + ',' + z) ?? -Infinity));
+      const [wx, , wz] = absoluteVoxelCell(bricks[tile]!, [x, y, z]);
+      const key = wx + ',' + wz;
+      if (!placement) this.columns.set(key, Math.max(y, this.columns.get(key) ?? -Infinity));
+      else if (!this.columns.has(key)) this.columns.set(key, null);
     }
+  }
+  active(id: string, member: { id: string; prop?: number }) {
+    return member.prop === undefined
+      ? !this.removed.has(id + '/' + member.id)
+      : !this.hidden.has(JSON.stringify([id, member.prop]));
   }
   instances(data: readonly SpatialInstance[]) {
     return data.flatMap((item) => {
@@ -107,12 +118,17 @@ class VoxelContacts {
   column(x: number, z: number, ticks: number) {
     const changed = this.columns.get(x + ',' + z);
     if (changed === undefined) return;
-    const start = Math.max(changed + 1, ticks / 2) + 0.25;
     const { runtime } = this.linked;
-    const depth = start - Math.min(ticks / 2, changed) + 2;
-    const hit = runtime.trace([x + 0.5, start, z + 0.5], undefined, [0, -depth, 0], 1);
-    if (!hit) return null;
-    return Math.round((start - runtime.output[4]! * depth) * 2);
+    if (changed !== null) {
+      const start = Math.max(changed + 1, ticks / 2) + 0.25;
+      const depth = start - Math.min(ticks / 2, changed) + 2;
+      const hit = runtime.trace([x + 0.5, start, z + 0.5], undefined, [0, -depth, 0], 1);
+      if (!hit) return { ticks: null, walkable: false };
+      ticks = Math.round((start - runtime.output[4]! * depth) * 2);
+    }
+    const foot = ticks / 2;
+    const hit = runtime.trace([x + 0.5, foot + 1.001, z + 0.5], undefined, [0, 1, 0], 1);
+    return { ticks, walkable: !hit };
   }
 }
 export { VoxelContacts };

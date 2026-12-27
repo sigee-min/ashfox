@@ -474,6 +474,18 @@ function bindDrivers(
     if (target !== undefined && target >= 0) driven.set(part.joint.driver, target);
   }
 }
+function retainMovingJoints(part: RegionalArchetypePart) {
+  // Only moving joints survive. The voxel pages own fixed walls and their trim.
+  const joints = part.geometry.getAttribute('skinIndex'),
+    index = part.geometry.index!;
+  if (!part.leaves || !joints) return false;
+  const elements: number[] = [];
+  for (let i = 0; i < index.count; i++)
+    if (part.leaves[joints.getX(index.getX(i))]) elements.push(i);
+  if (!elements.length) return false;
+  Object.assign(part, subset(part, elements));
+  return true;
+}
 async function exteriorParts(
   gltf: ThreeGltf,
   textures: RegionalTextures,
@@ -506,17 +518,7 @@ async function exteriorParts(
         throw new Error('Regional prop material has no surface');
       part.surface = surfaces[material];
     }
-    if (voxel && !part.backing) {
-      // Only moving joints survive. The voxel pages own fixed walls and their trim.
-      const joints = part.geometry.getAttribute('skinIndex'),
-        index = part.geometry.index!;
-      if (!part.leaves || !joints) return [];
-      const elements: number[] = [];
-      for (let i = 0; i < index.count; i++)
-        if (part.leaves[joints.getX(index.getX(i))]) elements.push(i);
-      if (!elements.length) return [];
-      Object.assign(part, subset(part, elements));
-    }
+    if (voxel && !part.backing && !retainMovingJoints(part)) return [];
     if (part.leaves) return [part];
     if (split) return split(mesh, part);
     const skin = mesh as THREE.SkinnedMesh;
