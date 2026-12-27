@@ -27,6 +27,7 @@ pub mod audio;
 pub use audio::AshfoxAudioPlugin;
 
 pub mod gameplay;
+pub use gameplay::SpatialReader;
 pub use gameplay::control::*;
 pub use gameplay::combat::*;
 pub use gameplay::mount::*;

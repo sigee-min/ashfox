@@ -1,9 +1,10 @@
 //! Upright f64 capsule motion against one frozen spatial snapshot.
 //! Supply pose/refit with a zero prediction horizon. Advance the epoch when
 //! residency, revision, transforms, velocities or actor placement change.
+use super::SpatialReader;
 use ashfox_bevy_animation::LocalTravel;
 use ashfox_bevy_foundation::regional::spatial::{
-    Hit, Layer, Path, Probe, SpatialQuery, SpatialWorld, Surface,
+    Hit, Layer, Path, Probe, SpatialAllowance, SpatialQuery, SpatialScratch, SpatialWorld, Surface,
 };
 use bevy::math::DVec3 as V;
 use std::sync::Arc;
@@ -107,8 +108,8 @@ pub struct CapsuleControl {
 }
 
 type Checked<T> = Result<T, &'static str>;
-fn query<'a>(world: &'a mut SpatialWorld, q: &SpatialQuery) -> Checked<&'a [Contact]> {
-    let answer = world.query(q);
+fn query<'a>(reader: &'a mut SpatialReader<'_>, q: &SpatialQuery) -> Checked<&'a [Contact]> {
+    let answer = reader.world.query(q, reader.scratch, reader.allowance);
     match answer.status {
         "hit" | "miss" => Ok(answer.hits),
         status => Err(status),
@@ -116,7 +117,7 @@ fn query<'a>(world: &'a mut SpatialWorld, q: &SpatialQuery) -> Checked<&'a [Cont
 }
 fn cast(
     q: &mut SpatialQuery,
-    world: &mut SpatialWorld,
+    world: &mut SpatialReader<'_>,
     start: V,
     dir: V,
     travel: f64,
@@ -194,7 +195,13 @@ impl CapsuleControl {
             water: make(Probe::Point, vec![Layer::Water]),
         }
     }
-    fn sweep(&mut self, w: &mut SpatialWorld, p: V, dir: V, d: f64) -> Checked<Option<Contact>> {
+    fn sweep(
+        &mut self,
+        w: &mut SpatialReader<'_>,
+        p: V,
+        dir: V,
+        d: f64,
+    ) -> Checked<Option<Contact>> {
         cast(
             &mut self.capsule,
             w,
@@ -203,12 +210,12 @@ impl CapsuleControl {
             d,
         )
     }
-    fn wet(&mut self, w: &mut SpatialWorld, p: V) -> Checked<f64> {
+    fn wet(&mut self, w: &mut SpatialReader<'_>, p: V) -> Checked<f64> {
         let h = self.config.height;
         Ok(cast(&mut self.water, w, p + V::Y * h, V::NEG_Y, h)?
             .map_or(0., |hit| 1. - hit.distance / h))
     }
-    fn recover(&mut self, w: &mut SpatialWorld, mut p: V) -> Checked<V> {
+    fn recover(&mut self, w: &mut SpatialReader<'_>, mut p: V) -> Checked<V> {
         let half = self.config.height / 2.;
         let r = self.config.radius;
         for _ in 0..5 {
@@ -231,7 +238,7 @@ impl CapsuleControl {
         Err("blocked")
     }
     // Distinguish a tread lip from a steep slope at the original solid witness.
-    fn support(&mut self, w: &mut SpatialWorld, h: Contact) -> Checked<Option<Contact>> {
+    fn support(&mut self, w: &mut SpatialReader<'_>, h: Contact) -> Checked<Option<Contact>> {
         if h.normal.y >= self.config.min_ground_y {
             return Ok(Some(h));
         }
@@ -247,7 +254,7 @@ impl CapsuleControl {
         )?
         .filter(|top| top.id == h.id && top.normal.y >= self.config.min_ground_y))
     }
-    fn rise(&mut self, w: &mut SpatialWorld, p: V, dir: V, left: V) -> Checked<Option<V>> {
+    fn rise(&mut self, w: &mut SpatialReader<'_>, p: V, dir: V, left: V) -> Checked<Option<V>> {
         let lift = self.config.step_height;
         if lift == 0. || self.sweep(w, p, V::Y, lift)?.is_some() {
             return Ok(None);
@@ -276,7 +283,7 @@ impl CapsuleControl {
     }
     fn slide(
         &mut self,
-        w: &mut SpatialWorld,
+        w: &mut SpatialReader<'_>,
         mut p: V,
         v: &mut V,
         mut left: V,
@@ -315,7 +322,7 @@ impl CapsuleControl {
     }
     fn advance(
         &mut self,
-        w: &mut SpatialWorld,
+        w: &mut SpatialReader<'_>,
         epoch: u64,
         s: &mut CapsuleMotion,
         intent: CapsuleIntent,
@@ -406,7 +413,7 @@ impl CapsuleControl {
     /// Advance in place. Any incomplete query preserves the prior pose and momentum.
     pub fn step<'a>(
         &mut self,
-        w: &mut SpatialWorld,
+        w: &mut SpatialReader<'_>,
         epoch: u64,
         s: &'a mut CapsuleMotion,
         intent: CapsuleIntent,
@@ -493,12 +500,16 @@ impl CapsuleMotor {
 
 fn move_capsules(
     time: Res<Time<Fixed>>,
-    world: Option<ResMut<SpatialWorld>>,
+    world: Option<Res<SpatialWorld>>,
+    allowance: Option<ResMut<SpatialAllowance>>,
+    mut scratch: Local<SpatialScratch>,
     anchor: Res<OriginAnchor>,
     config: Res<AshfoxOriginConfig>,
     mut roots: Query<(&mut EntityPose, &mut Transform, &mut CapsuleMotor)>,
 ) {
-    let Some(mut world) = world else { return };
+    let (Some(world), Some(mut allowance)) = (world, allowance) else {
+        return;
+    };
     let epoch = world.epoch();
     let origin = anchor.cell.0.as_dvec3() * config.cell_size_m;
     for (mut pose, mut transform, mut motor) in &mut roots {
@@ -532,7 +543,11 @@ fn move_capsules(
             .take()
             .map_or(CapsuleTravel::Host(m.velocity), CapsuleTravel::Root);
         m.control.step(
-            &mut world,
+            &mut SpatialReader {
+                world: &world,
+                scratch: &mut scratch,
+                allowance: &mut allowance,
+            },
             epoch,
             state,
             intent,

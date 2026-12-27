@@ -139,8 +139,12 @@ In `EntityStep::Movement`, query `(&AshfoxInstance, &EntityPose, &mut Transform)
 Move each `movable` root once, for example by subtracting `0.72 * dt` from
 the scouts' z coordinates for 42 ticks. Use `pose.travel` instead for extracted
 motion. Attach `EntityCollider` to participate in the shared `SpatialWorld` dynamic
-set. The schedule owns that set and refits it at zero prediction. Query with
-`world.epoch()` and exclude the actor key. `EntityPose::view` takes the fixed
+set. The schedule owns that set and refits it at zero prediction. For a serial
+motor, borrow `Res<SpatialWorld>`, `Local<SpatialScratch>` and
+`ResMut<SpatialAllowance>` as a `SpatialReader`. Pass `world.epoch()` to
+`CapsuleControl::step` and exclude the actor key. Parallel batches need separate
+scratch and shares split in stable actor order from the same frame allowance.
+Join before the next refit. `EntityPose::view` takes the fixed
 overstep fraction. Apply the result only to a separate presentation copy.
 For both engines the host owns decisions about damage, support and persistence.
 

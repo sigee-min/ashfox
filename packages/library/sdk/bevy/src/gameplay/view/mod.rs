@@ -1,6 +1,7 @@
 //! Presentation cameras and device-independent player input.
 mod input;
-use ashfox_bevy_foundation::regional::spatial::{Layer, Path, Probe, SpatialQuery, SpatialWorld};
+use super::SpatialReader;
+use ashfox_bevy_foundation::regional::spatial::{Layer, Path, Probe, SpatialQuery};
 use bevy::{
     math::{DVec2, DVec3 as V},
     prelude::*,
@@ -185,7 +186,7 @@ impl GameplayView {
             self.kick = (self.kick + radians).clamp(-0.15, 0.15)
         }
     }
-    fn sweep(&mut self, world: &mut SpatialWorld, start: V, delta: V) -> Option<f64> {
+    fn sweep(&mut self, reader: &mut SpatialReader<'_>, start: V, delta: V) -> Option<f64> {
         let travel = delta.length();
         self.query.origin = start.into();
         self.query.path = if travel > 0. {
@@ -196,7 +197,9 @@ impl GameplayView {
         } else {
             Path::Overlap
         };
-        let answer = world.query(&self.query);
+        let answer = reader
+            .world
+            .query(&self.query, reader.scratch, reader.allowance);
         if !matches!(answer.status, "hit" | "miss") {
             return None;
         }
@@ -234,7 +237,7 @@ impl GameplayView {
         self.zoom = d;
         arm + self.pan
     }
-    fn place(&mut self, w: &mut SpatialWorld, f: ViewFrame, boom: V, dt: f64) -> Option<V> {
+    fn place(&mut self, w: &mut SpatialReader<'_>, f: ViewFrame, boom: V, dt: f64) -> Option<V> {
         let (pivot, cut) = (f.pivot, f.cut);
         let allowed = self.sweep(w, pivot, boom)?;
         let span = boom.length();
@@ -289,7 +292,7 @@ impl GameplayView {
     /// Skip presentation if the pivot is blocked or spatial data is unavailable.
     pub fn update(
         &mut self,
-        w: &mut SpatialWorld,
+        w: &mut SpatialReader<'_>,
         f: ViewFrame,
         dt: f64,
         near: f64,

@@ -6,17 +6,18 @@
 //! Bind a port to its GameSpace and Instance::frame(Some(&space.bone)).
 //! For example, reserve a load with mounts.reserve(&host, body, carrier, id).
 //! Pass its token, current root, reach in metres and fixed tick in MountRequest
-//! to mounts.load(&mut host, &mut spatial, request). Cancel before committing
+//! to mounts.load(&mut host, &mut reader, request) with a SpatialReader. Cancel before committing
 //! if the approach is interrupted. Each attempt consumes its token.
 //!
 //! Remove CapsuleMotor while mounted. Apply the accepted absolute root relative
 //! to the current origin. A failed follow rejects the carrier proposal. Use view
 //! for the presentation copy. Restore the motor with the release velocity as
 //! an impulse after dismount. Keep colliders bound throughout.
+use super::SpatialReader;
 use crate::AshfoxInstance;
 use ashfox_bevy_foundation::{
     assets::game::{GameSpace, SpaceRole},
-    regional::spatial::{Frame, Layer, Path, Probe, SpatialQuery, SpatialWorld},
+    regional::spatial::{Frame, Layer, Path, Probe, SpatialQuery},
 };
 use bevy::{
     math::{DMat3 as M, DQuat, DVec3 as V, EulerRot},
@@ -197,7 +198,7 @@ impl MountBody {
     }
     fn contact(
         &self,
-        w: &mut SpatialWorld,
+        w: &mut SpatialReader<'_>,
         origin: V,
         travel: f64,
         water: bool,
@@ -211,7 +212,7 @@ impl MountBody {
             },
             water,
         );
-        let answer = w.query(&q);
+        let answer = w.world.query(&q, w.scratch, w.allowance);
         let h = answer.hits.first()?;
         if answer.status != "hit" || h.start_overlap || h.normal.y < 0.7 {
             return None;
@@ -226,7 +227,7 @@ impl MountBody {
     }
     fn support(
         &self,
-        w: &mut SpatialWorld,
+        w: &mut SpatialReader<'_>,
         socket: Frame,
         carrier: &AshfoxInstance,
     ) -> Option<Landing> {
@@ -234,7 +235,7 @@ impl MountBody {
         self.contact(w, p + V::Y * 0.002, 0.004, false)
             .filter(|h| h.entity == carrier.key.as_str() && (h.pos.y - p.y).abs() < 0.0001)
     }
-    fn walking(&self, w: &mut SpatialWorld, start: V, end: V) -> bool {
+    fn walking(&self, w: &mut SpatialReader<'_>, start: V, end: V) -> bool {
         if matches!(self.role, SpaceRole::Cargo) {
             return true;
         }
@@ -252,7 +253,7 @@ impl MountBody {
     }
     fn free(
         &self,
-        w: &mut SpatialWorld,
+        w: &mut SpatialReader<'_>,
         origin: V,
         delta: V,
         probe: Probe,
@@ -267,12 +268,22 @@ impl MountBody {
                 travel,
             }
         };
-        let result = w.query(&self.query(origin, probe, path, false));
+        let result = w.world.query(
+            &self.query(origin, probe, path, false),
+            w.scratch,
+            w.allowance,
+        );
         result.status == "miss"
             || (result.status == "hit"
                 && result.hits.iter().all(|h| Some(h.id.as_ref()) == support))
     }
-    fn sweep(&self, w: &mut SpatialWorld, from: Frame, to: Frame, support: Option<&str>) -> bool {
+    fn sweep(
+        &self,
+        w: &mut SpatialReader<'_>,
+        from: Frame,
+        to: Frame,
+        support: Option<&str>,
+    ) -> bool {
         let a = linear(from);
         let b = linear(to);
         self.probes.iter().all(|shape| {
@@ -307,7 +318,7 @@ impl MountBody {
             self.free(w, origin, delta, probe, support)
         })
     }
-    fn clear(&self, w: &mut SpatialWorld, path: &[Frame]) -> bool {
+    fn clear(&self, w: &mut SpatialReader<'_>, path: &[Frame]) -> bool {
         path.windows(2).all(|p| self.sweep(w, p[0], p[1], None))
     }
 }
@@ -477,7 +488,7 @@ impl Mounts {
     fn commit(
         &mut self,
         h: &mut impl MountHost,
-        w: &mut SpatialWorld,
+        w: &mut SpatialReader<'_>,
         q: MountRequest,
         action: MountOperation,
     ) -> Option<Frame> {
@@ -554,7 +565,7 @@ impl Mounts {
     pub fn board(
         &mut self,
         h: &mut impl MountHost,
-        w: &mut SpatialWorld,
+        w: &mut SpatialReader<'_>,
         q: MountRequest,
     ) -> Option<Frame> {
         self.commit(h, w, q, MountOperation::Board)
@@ -563,7 +574,7 @@ impl Mounts {
     pub fn load(
         &mut self,
         h: &mut impl MountHost,
-        w: &mut SpatialWorld,
+        w: &mut SpatialReader<'_>,
         q: MountRequest,
     ) -> Option<Frame> {
         self.commit(h, w, q, MountOperation::Load)
@@ -572,7 +583,7 @@ impl Mounts {
     pub fn transfer(
         &mut self,
         h: &mut impl MountHost,
-        w: &mut SpatialWorld,
+        w: &mut SpatialReader<'_>,
         q: MountRequest,
     ) -> Option<Frame> {
         self.commit(h, w, q, MountOperation::Transfer)
@@ -588,7 +599,7 @@ impl Mounts {
     pub fn follow(
         &mut self,
         h: &impl MountHost,
-        w: &mut SpatialWorld,
+        w: &mut SpatialReader<'_>,
         a: &AshfoxInstance,
         tick: u64,
         dt: f64,
@@ -617,7 +628,7 @@ impl Mounts {
     fn leave(
         &mut self,
         h: &mut impl MountHost,
-        w: &mut SpatialWorld,
+        w: &mut SpatialReader<'_>,
         a: &AshfoxInstance,
         choices: &[MountLanding],
         action: MountOperation,
@@ -685,7 +696,7 @@ impl Mounts {
     pub fn dismount(
         &mut self,
         h: &mut impl MountHost,
-        w: &mut SpatialWorld,
+        w: &mut SpatialReader<'_>,
         a: &AshfoxInstance,
         choices: &[MountLanding],
     ) -> Option<MountRelease> {
@@ -695,7 +706,7 @@ impl Mounts {
     pub fn unload(
         &mut self,
         h: &mut impl MountHost,
-        w: &mut SpatialWorld,
+        w: &mut SpatialReader<'_>,
         a: &AshfoxInstance,
         choices: &[MountLanding],
     ) -> Option<MountRelease> {

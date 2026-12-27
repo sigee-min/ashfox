@@ -608,7 +608,7 @@ pub(crate) fn install(app: &mut App) {
         .configure_sets(FixedUpdate, FixedPose.in_set(Pose))
         .add_systems(
             FixedUpdate,
-            (commit, collision::prepare, advance)
+            (commit, collision::publish, advance)
                 .chain()
                 .in_set(Commands),
         )

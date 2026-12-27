@@ -2,7 +2,9 @@
 use super::*;
 use crate::regional::{RegionalDirty, RegionalEdits};
 use crate::{AshfoxOriginConfig, AshfoxSet, OriginAnchor};
-use bevy::prelude::{App, First, IntoScheduleConfigs, Plugin, Res, ResMut, Resource, Update};
+use bevy::prelude::{
+    App, Commands, First, IntoScheduleConfigs, Plugin, Res, ResMut, Resource, Update,
+};
 use std::sync::Arc;
 
 type SharedHit = Hit<Arc<str>, Arc<Surface>>;
@@ -28,7 +30,7 @@ pub struct SpatialBudget {
     pub call: usize,
     /// Work across all callers, replenished in First.
     pub frame: usize,
-    /// Maximum retained results, reserved at open.
+    /// Maximum retained results, reserved per reader.
     pub contacts: usize,
 }
 impl Default for SpatialBudget {
@@ -277,7 +279,48 @@ fn rounded_box(lo: V, hi: V, cast: &Cast) -> Option<Contact> {
     None
 }
 
-struct Scratch {
+/// Non-cloneable work credit. Split in logical order before dispatch, then
+/// join after all readers finish. Dropping a share forfeits its unused work.
+#[derive(Resource)]
+pub struct SpatialAllowance {
+    owner: Arc<()>,
+    frame: u64,
+    remaining: usize,
+}
+impl SpatialAllowance {
+    /// Work still available to this batch.
+    pub fn remaining(&self) -> usize {
+        self.remaining
+    }
+
+    /// Reserve up to the requested work from this allowance.
+    pub fn split(&mut self, requested: usize) -> Self {
+        let remaining = requested.min(self.remaining);
+        self.remaining -= remaining;
+        Self {
+            owner: self.owner.clone(),
+            frame: self.frame,
+            remaining,
+        }
+    }
+
+    /// Consume a finished share. Foreign or expired shares cannot fund this frame.
+    pub fn join(&mut self, share: Self) -> bool {
+        if !share.belongs_to(&self.owner, self.frame) {
+            return false;
+        }
+        self.remaining += share.remaining;
+        true
+    }
+
+    fn belongs_to(&self, owner: &Arc<()>, frame: u64) -> bool {
+        self.frame == frame && Arc::ptr_eq(&self.owner, owner)
+    }
+}
+
+/// Reusable storage for one active reader. Default reserves the largest legal
+/// contact cap for systems that can outlive a world. See [`SpatialWorld::scratch`].
+pub struct SpatialScratch {
     vertices: Vec<Vertex>,
     hits: Vec<SharedHit>,
     truncated: bool,
@@ -285,7 +328,24 @@ struct Scratch {
     remaining: usize,
     limit: usize,
 }
-impl Scratch {
+impl Default for SpatialScratch {
+    fn default() -> Self {
+        Self::new(MAX_CONTACTS)
+    }
+}
+const MAX_CONTACTS: usize = 256;
+impl SpatialScratch {
+    fn new(contacts: usize) -> Self {
+        Self {
+            vertices: Vec::with_capacity(64),
+            hits: Vec::with_capacity(contacts),
+            truncated: false,
+            candidates: 0,
+            remaining: 0,
+            limit: 0,
+        }
+    }
+
     fn charge(&mut self, cost: usize) -> Option<()> {
         if self.remaining < cost {
             self.remaining = 0;
@@ -455,7 +515,7 @@ impl SpatialTicket {
 
 /// Logical collision residency. Insert as a resource on either client or server.
 /// Use `Commands::queue` in StreamDiff to publish loads and edits before SpawnBudget.
-/// A system borrowing `ResMut<SpatialWorld>` pins the batch across all its queries.
+/// Hold `Res<SpatialWorld>` until all batches join, before any exclusive writes.
 #[derive(Resource)]
 pub struct SpatialWorld {
     epoch: u64,
@@ -464,8 +524,8 @@ pub struct SpatialWorld {
     side: f64,
     origin: V,
     budget: SpatialBudget,
-    remaining: usize,
-    scratch: Scratch,
+    owner: Arc<()>,
+    frame: u64,
     leaves: BTreeMap<TileKey, Tree>,
     pending: BTreeMap<TileKey, Arc<()>>,
     moving: Tree,
@@ -474,45 +534,54 @@ pub struct SpatialWorld {
 }
 impl SpatialWorld {
     /// Start a new epoch with no known leaves. Use the header's block and tile sizes.
-    /// Returns an error for invalid dimensions or budgets.
+    /// Returns the world and its initial allowance, or an error for invalid dimensions or budgets.
     pub fn new(
         revision: RegionalRevision,
         block_meters: f64,
         tile_blocks: u32,
         budget: SpatialBudget,
-    ) -> Result<Self, RegionalError> {
+    ) -> Result<(Self, SpatialAllowance), RegionalError> {
         let side = block_meters * f64::from(tile_blocks);
         if !side.is_finite()
             || side <= 0.
             || budget.frame == 0
             || budget.call == 0
-            || !(1..=256).contains(&budget.contacts)
+            || !(1..=MAX_CONTACTS).contains(&budget.contacts)
         {
             return fail("invalid spatial dimensions or budget");
         }
-        Ok(Self {
+        let world = Self {
             epoch: 0,
             revision,
             scale: block_meters / 16.,
             origin: V::ZERO,
             side,
             budget,
-            remaining: budget.frame,
-            scratch: Scratch {
-                vertices: Vec::with_capacity(64),
-                hits: Vec::with_capacity(budget.contacts),
-                truncated: false,
-                candidates: 0,
-                remaining: 0,
-                limit: 0,
-            },
+            owner: Arc::new(()),
+            frame: 0,
             leaves: BTreeMap::new(),
             pending: BTreeMap::new(),
             moving: Tree::default(),
             overrides: HashSet::new(),
             seconds: 0.,
-        })
+        };
+        let credit = world.allowance();
+        Ok((world, credit))
     }
+
+    fn allowance(&self) -> SpatialAllowance {
+        SpatialAllowance {
+            owner: self.owner.clone(),
+            frame: self.frame,
+            remaining: self.budget.frame,
+        }
+    }
+
+    /// Preallocate one reader for this world's contact cap.
+    pub fn scratch(&self) -> SpatialScratch {
+        SpatialScratch::new(self.budget.contacts)
+    }
+
     /// Query cache key for membership, revision, poses and contact velocities.
     pub fn epoch(&self) -> u64 {
         self.epoch
@@ -639,25 +708,32 @@ impl SpatialWorld {
             nodes[i].max = max;
         }
     }
-    /// Replenish once before all simulation steps of a frame.
-    pub fn frame(&mut self) {
-        self.remaining = self.budget.frame;
-    }
     /// Cast a point, sphere (zero axis), capsule or box, overlap, or find ground.
     /// Coordinates are absolute f64 metres and never shift with the renderer.
-    pub fn query(&mut self, q: &SpatialQuery) -> SpatialAnswer<'_> {
-        let s = &mut self.scratch;
+    /// A foreign or stale allowance is invalid and spends no work.
+    pub fn query<'a>(
+        &'a self,
+        q: &SpatialQuery,
+        s: &'a mut SpatialScratch,
+        allowance: &mut SpatialAllowance,
+    ) -> SpatialAnswer<'a> {
         s.hits.clear();
         s.candidates = 0;
         s.truncated = false;
-        let allowed = self.remaining.min(self.budget.call);
+        let allowed = allowance.remaining.min(self.budget.call);
         s.remaining = allowed;
         let status = (|| {
+            if !allowance.belongs_to(&self.owner, self.frame) {
+                return Some("invalid");
+            }
             s.charge(1 + q.layers.as_ref().map_or(0, Vec::len))?;
             let Some(cast) = q.prepare() else {
                 return Some("invalid");
             };
             s.limit = q.limit.min(self.budget.contacts);
+            if s.limit > s.hits.capacity() {
+                return None;
+            }
             let Some((lo, hi)) = cast.tiles(self.side) else {
                 return Some("unknown");
             };
@@ -684,7 +760,7 @@ impl SpatialWorld {
                 "hit"
             })
         })();
-        self.remaining -= allowed - s.remaining;
+        allowance.remaining -= allowed - s.remaining;
         if matches!(status, Some("unknown") | None) {
             s.hits.clear();
         }
@@ -701,11 +777,15 @@ impl SpatialWorld {
 pub struct SpatialPlugin;
 impl Plugin for SpatialPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(First, |world: Option<ResMut<SpatialWorld>>| {
-            if let Some(mut world) = world {
-                world.frame();
-            }
-        });
+        app.add_systems(
+            First,
+            |world: Option<ResMut<SpatialWorld>>, mut commands: Commands| {
+                if let Some(mut world) = world {
+                    world.frame += 1;
+                    commands.insert_resource(world.allowance());
+                }
+            },
+        );
         app.add_systems(
             Update,
             sync_origin

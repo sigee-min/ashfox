@@ -96,12 +96,6 @@ impl Collision<'_, '_> {
         });
     }
 }
-pub(super) fn prepare(world: Option<ResMut<SpatialWorld>>, mut collision: Collision) {
-    if let Some(mut world) = world {
-        world.frame();
-        collision.sync(&mut world);
-    }
-}
 pub(super) fn publish(world: Option<ResMut<SpatialWorld>>, mut collision: Collision) {
     if let Some(mut world) = world {
         collision.sync(&mut world);

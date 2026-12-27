@@ -73,6 +73,35 @@ GLB는 기존 glTF exporter와 같이 원본 `u` 하나를 1/16미터로 인코�
 
 Three.js에서는 `actor.colliders?.spaces`, Bevy에서는 `GameAssetEntry::Model`의 `colliders`를 읽습니다. 로컬 `box`(최솟값과 최댓값)나 `convex`(꼭짓점의 볼록 껍질)에 현재 `bone` 변환을 적용합니다. `aabb`는 기본 자세의 광역 제외 검사에만 씁니다. 소켓 좌표는 미터 단위입니다. `mirror`가 설정되면 X축을 반전한 뒤 XYZ 각도(도)로 회전하고 `origin`만큼 이동한 다음 본 변환을 적용합니다.
 
+### Bevy 공간 쿼리 병렬 실행
+
+`SpatialWorld::new`는 월드와 초기 `SpatialAllowance`를 반환합니다. 클라이언트나 헤드리스 서버에 월드를 리소스로 등록합니다. SDK의 `SpatialPlugin`이 `First`에서 작업 예산 리소스를 교체하며, 한 프레임의 모든 고정 스텝이 이 예산을 공유합니다. 순차 실행 시스템은 `Res<SpatialWorld>`, `Local<SpatialScratch>`, `ResMut<SpatialAllowance>`를 받습니다. 이동, 탑승, 전투, 카메라에는 이 참조들을 `gameplay::SpatialReader`로 묶어 전달합니다.
+
+병렬로 읽을 때는 고정된 게임 ID 순으로 배치를 정렬하고 각 배치의 쿼리를 시뮬레이션 순서대로 처리합니다. 동시에 읽는 작업마다 `world.scratch()`를 미리 할당합니다. 풀 크기와 관계없이 실행 전에 예산을 나눕니다. 가중치가 같은 두 배치라면 다음과 같이 남은 예산을 나눌 수 있습니다.
+
+```rust
+let world = &*world;
+let total = frame.remaining();
+let first = frame.split(total.div_ceil(2));
+let second = frame.split(total / 2);
+let unused = ComputeTaskPool::get().scope(|scope| {
+    for ((queries, scratch), mut share) in batches.into_iter().zip([first, second]) {
+        scope.spawn(async move {
+            for q in queries {
+                let answer = world.query(q, scratch, &mut share);
+                consume(answer);
+            }
+            share
+        });
+    }
+});
+for share in unused {
+    assert!(frame.join(share));
+}
+```
+
+작업을 합칠 때까지 월드의 공유 참조를 유지합니다. 편집 반영, 포즈 갱신, 원점 이동, 리프 해제는 그 후에 실행합니다. 스크래치를 재사용하기 전에 충돌 결과를 처리합니다. `miss`만 빈 공간을 보장합니다. 다른 월드나 이전 프레임의 예산을 쓰면 `invalid`, 작업 예산이나 스크래치가 부족하면 `truncated`가 반환됩니다.
+
 ### 속이 빈 모델 만들기와 적재
 
 바닥 가장자리에 판재를 세우고 테두리에도 두께를 줍니다. 각 상자의 안쪽 면에도 텍스처가 입혀집니다. 바닥부터 입구까지 가운데를 비워 두세요. 뚜껑이 있으면 짐을 들어 올릴 수 있는 자세를 지정합니다. 표준 `spruce_chest`는 `lid_open`의 0.5초 지점에서 짐을 꺼낼 수 있습니다. 걸쇠가 경첩 쪽 통로를 가로막아 적재점을 앞쪽에 두었습니다.

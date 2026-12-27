@@ -300,15 +300,20 @@ fn regional_vectors_select_and_walk_alike() {
     }
     let pair = |v: &Value| from_value::<[i64; 2]>(v.clone()).unwrap();
     let number = |v: &Value| v.as_f64().unwrap();
-    use spatial::{Frame, Instance, SpatialPlugin, SpatialQuery, SpatialWorld, read_spatial};
+    use bevy::tasks::ComputeTaskPool;
+    use spatial::{
+        Frame, Instance, SpatialAllowance, SpatialPlugin, SpatialQuery, SpatialWorld, read_spatial,
+    };
     let s = &vectors["spatial"];
     let body = read_spatial(s["body"].to_string().as_bytes()).unwrap();
     let revision: RegionalRevision = from_value(s["revision"].clone()).unwrap();
     let e = [Instance::new("e".into(), &body, Frame::IDENTITY)];
     let mut app = App::new();
-    app.add_plugins(SpatialPlugin)
-        .insert_resource(SpatialWorld::new(revision.clone(), 1., 64, Default::default()).unwrap());
-    let mut world = app.world_mut().resource_mut::<SpatialWorld>();
+    app.add_plugins((MinimalPlugins, SpatialPlugin));
+    let (mut world, mut credit) =
+        SpatialWorld::new(revision.clone(), 1., 64, Default::default()).unwrap();
+    let mut scratch = world.scratch();
+    let mut readers = [world.scratch(), world.scratch()];
     for row in list(&s["cases"]) {
         let q: SpatialQuery = from_value(row["query"].clone()).unwrap();
         let chunk = |k: &str| (row["missing"] != k).then_some(e.as_slice());
@@ -323,7 +328,29 @@ fn regional_vectors_select_and_walk_alike() {
                 assert!(world.publish(ticket.prepare(items)));
             }
         }
-        let answer = world.query(&q);
+        let before = credit.remaining();
+        let answer = world.query(&q, &mut scratch, &mut credit);
+        let cost = before - credit.remaining();
+        let snapshot = &world;
+        let query = &q;
+        let shares = ComputeTaskPool::get().scope(|pool| {
+            for reader in &mut readers {
+                let mut share = credit.split(cost + 1);
+                let expected = &answer;
+                pool.spawn(async move {
+                    let got = snapshot.query(query, reader, &mut share);
+                    assert_eq!(got.candidates, expected.candidates);
+                    assert_eq!(got.status, expected.status);
+                    assert_eq!(format!("{:?}", got.hits), format!("{:?}", expected.hits));
+                    assert_eq!(share.remaining(), 1);
+                    share
+                });
+            }
+        });
+        for share in shares {
+            assert!(credit.join(share));
+        }
+        assert_eq!(before - credit.remaining(), 3 * cost);
         assert_eq!(answer.status, result.status);
         assert_eq!(answer.revision, &revision);
         assert_eq!(answer.hits.len(), result.hits.len());
@@ -360,7 +387,7 @@ fn regional_vectors_select_and_walk_alike() {
             },
         };
         let expected = q.query(&revision, 1., 64, |_| Some(&e), |_| DVec3::ZERO);
-        let got = world.query(&q);
+        let got = world.query(&q, &mut scratch, &mut credit);
         assert_eq!(got.status, expected.status, "cast {i}");
         if let Some(h) = expected.hits.first() {
             assert!((got.hits[0].distance - h.distance).abs() < 1e-9, "cast {i}");
@@ -374,24 +401,78 @@ fn regional_vectors_select_and_walk_alike() {
     assert!(world.publish(current.prepare(&e)));
     world.pose(&e, 1., |_, _| -DVec3::X * 2.);
     let q = from_value(s["cases"][5]["query"].clone()).unwrap();
-    let hit = &world.query(&q).hits[0];
+    let initial = credit.remaining();
+    let hit = &world.query(&q, &mut scratch, &mut credit).hits[0];
     assert!((hit.distance - 0.625).abs() < 1e-10);
     assert_eq!(hit.velocity, -DVec3::X * 2.);
+    #[derive(bevy::prelude::Component)]
+    struct Lane<const N: usize>(SpatialAllowance, spatial::SpatialScratch);
+    #[derive(Resource)]
+    struct Probe(SpatialQuery);
+    fn read<const N: usize>(
+        world: Res<SpatialWorld>,
+        probe: Res<Probe>,
+        mut lanes: Query<&mut Lane<N>>,
+    ) {
+        lanes.par_iter_mut().for_each(|mut lane| {
+            let Lane(share, scratch) = &mut *lane;
+            let answer = world.query(&probe.0, scratch, share);
+            assert_eq!(answer.status, "hit");
+            assert!((answer.hits[0].distance - 0.625).abs() < 1e-10);
+        });
+    }
+    app.add_systems(FixedUpdate, (read::<0>, read::<1>))
+        .insert_resource(Probe(q))
+        .insert_resource(world);
+    let before = credit.remaining();
+    let cost = initial - before;
+    let entities: Vec<_> = (0..32)
+        .map(|_| {
+            app.world_mut()
+                .spawn((
+                    Lane::<0>(credit.split(cost), Default::default()),
+                    Lane::<1>(credit.split(cost), Default::default()),
+                ))
+                .id()
+        })
+        .collect();
+    app.world_mut().run_schedule(FixedUpdate);
+    for id in entities {
+        let mut entity = app.world_mut().entity_mut(id);
+        let (a, b) = entity.take::<(Lane<0>, Lane<1>)>().unwrap();
+        assert_eq!(a.0.remaining() + b.0.remaining(), 0);
+        assert!(credit.join(a.0) && credit.join(b.0));
+        entity.despawn();
+    }
+    assert_eq!(before - credit.remaining(), 64 * cost);
+    let mut world = app.world_mut().remove_resource::<SpatialWorld>().unwrap();
+    let q = from_value(s["cases"][5]["query"].clone()).unwrap();
     world.refit(1., |_, key| (e[0].frame(key), DVec3::ZERO));
-    assert!((world.query(&q).hits[0].distance - 1.25).abs() < 1e-10);
+    assert!((world.query(&q, &mut scratch, &mut credit).hits[0].distance - 1.25).abs() < 1e-10);
     let budget = spatial::SpatialBudget {
         frame: 3,
         ..Default::default()
     };
-    app.insert_resource(SpatialWorld::new(revision, 1., 64, budget).unwrap());
-    for status in ["unknown", "truncated"] {
-        assert_eq!(
-            app.world_mut()
-                .resource_mut::<SpatialWorld>()
-                .query(&q)
-                .status,
-            status
-        );
+    let (world, mut old) = SpatialWorld::new(revision, 1., 64, budget).unwrap();
+    assert_eq!(world.query(&q, &mut scratch, &mut credit).status, "invalid");
+    assert!(!old.join(credit));
+    app.insert_resource(world);
+    for _ in 0..3 {
+        app.update();
+        let mut frame = app
+            .world_mut()
+            .remove_resource::<SpatialAllowance>()
+            .unwrap();
+        let world = app.world().resource::<SpatialWorld>();
+        assert_eq!(world.query(&q, &mut scratch, &mut old).status, "invalid");
+        assert!(!frame.join(old));
+        for status in ["unknown", "truncated"] {
+            app.world_mut().run_schedule(FixedUpdate);
+            let world = app.world().resource::<SpatialWorld>();
+            assert_eq!(world.query(&q, &mut scratch, &mut frame).status, status);
+        }
+        assert_eq!(frame.remaining(), 0);
+        old = frame;
     }
     let (set, header) = (&vectors["selection"], &vectors["selection"]["header"]);
     let start = RegionalRoots {

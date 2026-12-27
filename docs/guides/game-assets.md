@@ -161,6 +161,35 @@ Read `actor.colliders?.spaces` in Three.js or `GameAssetEntry::Model`’s
 rest only. Socket coordinates are metres. Reflect X when `mirror` is set,
 rotate by XYZ degrees, translate by `origin`, then apply the bone transform.
 
+### Parallel Bevy spatial queries
+
+`SpatialWorld::new` returns the world and its initial `SpatialAllowance`. Insert the world on the client or headless server. The SDK's `SpatialPlugin` replaces the allowance resource in `First`. All fixed steps in that frame share it. A serial system takes `Res<SpatialWorld>`, `Local<SpatialScratch>` and `ResMut<SpatialAllowance>`. Pass these borrows as a `gameplay::SpatialReader` to movement, mounts, combat and the camera.
+
+For parallel reads, order batches by stable game ID and queries by simulation order. Preallocate one `world.scratch()` per simultaneous reader. Reserve credit before dispatch, independently of the pool size. For example, two equally weighted batches can share the remaining work as follows.
+
+```rust
+let world = &*world;
+let total = frame.remaining();
+let first = frame.split(total.div_ceil(2));
+let second = frame.split(total / 2);
+let unused = ComputeTaskPool::get().scope(|scope| {
+    for ((queries, scratch), mut share) in batches.into_iter().zip([first, second]) {
+        scope.spawn(async move {
+            for q in queries {
+                let answer = world.query(q, scratch, &mut share);
+                consume(answer);
+            }
+            share
+        });
+    }
+});
+for share in unused {
+    assert!(frame.join(share));
+}
+```
+
+Keep the shared world borrowed until the join. Publish edits, refit poses, shift the origin or evict leaves only afterwards. Consume hits before reusing scratch. Only `miss` certifies clear space. A stale or foreign share returns `invalid`, and insufficient work or scratch returns `truncated`.
+
 ### Build and load a hollow model
 
 Start with a floor. Fit separate boards around its edges and give the rim

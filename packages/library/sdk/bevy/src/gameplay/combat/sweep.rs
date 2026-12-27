@@ -113,10 +113,10 @@ struct Segment<'a> {
     lo: f64,
     hi: f64,
 }
-pub(super) struct Batch<'a> {
+pub(super) struct Batch<'a, 'w> {
     start: f64,
     period: f64,
-    world: Option<&'a mut SpatialWorld>,
+    world: Option<&'a mut SpatialReader<'w>>,
     targets: Vec<Target<'a>>,
     excluded: HashSet<&'a str>,
     turn: f64,
@@ -124,12 +124,12 @@ pub(super) struct Batch<'a> {
     max_steps: usize,
     material: fn(&Surface) -> String,
 }
-impl<'a> Batch<'a> {
+impl<'a, 'w> Batch<'a, 'w> {
     pub(super) fn new(
         start: f64,
         end: f64,
         bodies: &[CombatBody<'a>],
-        world: Option<&'a mut SpatialWorld>,
+        world: Option<&'a mut SpatialReader<'w>>,
         c: &Combat,
     ) -> Self {
         let mut targets = vec![];
@@ -253,39 +253,43 @@ impl<'a> Batch<'a> {
         });
     }
     fn solids(&mut self, s: &Segment, out: &mut Vec<Candidate>) -> bool {
-        let Some(world) = self.world.as_deref_mut() else {
+        let Some(reader) = self.world.as_deref_mut() else {
             return true;
         };
         let v = s.b - s.a;
         let travel = v.length();
-        let result = world.query(&SpatialQuery {
-            origin: s.a.into(),
-            probe: if s.r > 0. {
-                Probe::Capsule {
-                    axis: [0.; 3],
-                    radius: s.r,
-                }
-            } else {
-                Probe::Point
+        let result = reader.world.query(
+            &SpatialQuery {
+                origin: s.a.into(),
+                probe: if s.r > 0. {
+                    Probe::Capsule {
+                        axis: [0.; 3],
+                        radius: s.r,
+                    }
+                } else {
+                    Probe::Point
+                },
+                path: if travel > 0. {
+                    Path::Cast {
+                        direction: (v / travel).into(),
+                        travel,
+                    }
+                } else {
+                    Path::Overlap
+                },
+                layers: Some(vec![
+                    Layer::Terrain,
+                    Layer::Bridge,
+                    Layer::Structure,
+                    Layer::Door,
+                    Layer::Model,
+                ]),
+                exclude: Some(s.w.cue.instance.key.as_str().to_owned()),
+                limit: 16,
             },
-            path: if travel > 0. {
-                Path::Cast {
-                    direction: (v / travel).into(),
-                    travel,
-                }
-            } else {
-                Path::Overlap
-            },
-            layers: Some(vec![
-                Layer::Terrain,
-                Layer::Bridge,
-                Layer::Structure,
-                Layer::Door,
-                Layer::Model,
-            ]),
-            exclude: Some(s.w.cue.instance.key.as_str().to_owned()),
-            limit: 16,
-        });
+            reader.scratch,
+            reader.allowance,
+        );
         if !matches!(result.status, "hit" | "miss") {
             return false;
         }
