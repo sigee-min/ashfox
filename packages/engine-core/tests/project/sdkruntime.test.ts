@@ -369,21 +369,41 @@ export async function run(manifest: Record<string, unknown>) {
   const s3 = ctx.suspend(0.85);
   const rendering = ctx.startRendering();
 
+  const sim = new EntitySimulation(0.05);
+  const instance = sim.spawn('shooter');
+  sim.ready(instance, { actor: a0 });
+  let delivered = 0;
+  sim.onCue(() => delivered++);
+  sim.onCue(() => delivered++);
+  const shoot = () => {
+    sim.command({ instance, kind: 'play', action: { clip: 'attack', priority: 1 } });
+    sim.advance(0.05);
+    sim.advance(0);
+  };
   await s1;
-  a0.play('attack');
+  shoot();
+  await runtime.getManifest();
+  sim.command({ instance, kind: 'cancel' });
+  sim.advance(0.05);
+  if (runtime.getStats().sounds.active) throw new Error('Cancelled shot still reserved');
+  shoot();
   runtime.update(0.05);
   const shot1 = await drainBufferStart('oneshot #1');
   await ctx.resume();
 
   await s2;
   await expectEnded(shot1, 'oneshot #1');
-  a0.play('attack');
+  shoot();
   runtime.update(0.05);
   const shot2 = await drainBufferStart('oneshot #2');
+  sim.command({ instance, kind: 'remove' });
+  sim.advance(0.05);
   await ctx.resume();
 
   await s3;
   await expectEnded(shot2, 'oneshot #2');
+  if (delivered !== 6 || startedSources.length) throw new Error('Duplicate or missing shot');
+  sim.dispose();
   const soundStatsAfterOneshot = { ...runtime.getStats().sounds };
   await ctx.resume();
 

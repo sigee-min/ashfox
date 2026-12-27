@@ -95,7 +95,7 @@ fn plugin_group_schedule_lifecycle_actors_origin() {
         mode: ClipMode::Once,
         purpose: Some(MotionPurpose::Stride),
         target_joints: vec!["p".into(), "l".into()],
-        cues: vec![serde_json::from_str(r#"{"kind":"event","phase":0.25,"eventId":"step","name":"step","edge":"point","semantic":"event"}"#).unwrap()],
+        cues: vec![serde_json::from_str(r#"{"kind":"sound","phase":0.25,"eventId":"step","name":"step","edge":"point","semantic":"footstep","anchor":"h","foot":"left"}"#).unwrap()],
         handle,
     };
     let mut hold = c.clone();
@@ -139,6 +139,7 @@ fn plugin_group_schedule_lifecycle_actors_origin() {
     let ok = rs::<Log>(a).1 == vec!["p", "step"] && rs::<Log>(a).2 >= 1;
     assert!(ok && rs::<Gc>(a).get(&gk).unwrap().ref_count() == 128);
     use gameplay::entities::{EntityCommand::*, *};
+    use gameplay::feedback::Feedback;
     a.update();
     let w = a.world_mut();
     w.entity_mut(bone).insert((target, AnimatedBy(host)));
@@ -156,11 +157,17 @@ fn plugin_group_schedule_lifecycle_actors_origin() {
     step(w);
     assert!(w.resource::<IM>().resident(&tool));
     assert_eq!(w.get::<Transform>(bone).unwrap().translation.x, 0.25);
+    let mut playback = w.query::<(Entity, &Feedback)>();
+    let (handle, step_sound) = playback.single(w).unwrap();
+    assert_eq!(step_sound.target, Some(bone));
+    assert_eq!(step_sound.pose.translation.x, 0.25);
+    assert_eq!(step_sound.request.sound.as_deref(), Some("step"));
     let mut hits = w.resource_mut::<Messages<EntityCue>>();
     let hit = hits.drain().next().unwrap().instance;
     w.resource_mut::<IM>().command(&hit, Resident(false));
     step(w);
     assert!(!w.resource::<IM>().resident(&tool));
+    assert!(w.get_entity(handle).is_err());
     w.resource_mut::<IM>().command(&actor, Resident(true));
     for _ in 0..7 {
         step(w);
