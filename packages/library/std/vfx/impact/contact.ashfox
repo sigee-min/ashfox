@@ -47,13 +47,12 @@ module contact {
   export element glint : flash {
     time = 0s..0.067s;
     at = (0u, 1.8u, 0u);
-    radius = 5u * energy;
+    radius = (3.92u + 2u * energy) * energy;
     color = core;
-    texture contact_star { size = (24, 24); }
+    texture contact_star { size = (84, 84); }
     scale = 0.75 -> 1.1 -> 0;
-    alpha = 0.92 -> 0.72 -> 0;
-    emissive = 1.35;
-    emissive_over_life = 1 -> 0.7 -> 0;
+    alpha = 1 -> 1 -> 0;
+    emissive = 6;
     blend = blend;
   }
 
@@ -63,8 +62,8 @@ module contact {
     arc = -64deg..64deg;
     pitch = 12deg;
     color = core;
-    texture cut_edge { size = (32, 8); seed = seed; }
-    scale = 0.32 -> 1 ease_out -> 1.14;
+    texture cut_edge { size = (84, 28); steps = 8; seed = seed; }
+    scale = (0.16 + 0.3 * energy) -> 1 ease_out -> 1.14;
     alpha = 0.92 -> 0.8 -> 0;
     blend = blend;
   }
@@ -76,8 +75,8 @@ module contact {
     crossed = true;
     pitch = 18deg;
     color = mid;
-    texture cut_edge { size = (16, 16); seed = seed; }
-    scale = 0.38 -> 1 ease_out -> 1.12;
+    texture cut_edge { size = (84, 28); steps = 8; seed = seed; }
+    scale = (0.19 + 0.35 * energy) -> 1 ease_out -> 1.12;
     alpha = 0.92 -> 0.76 -> 0;
     blend = blend;
   }
@@ -90,23 +89,23 @@ module contact {
     profile = crossed;
     color = core;
     texture cut_edge { size = (32, 8); seed = seed; }
-    scale = 0.42 -> 1 ease_out -> 1.15;
+    scale = (0.22 + 0.37 * energy) -> 1 ease_out -> 1.15;
     alpha = 0.94 -> 0.74 -> 0;
     blend = blend;
   }
 
   export element pressure : ring {
     time = 0.018s..0.225s;
-    radius = (8u * energy)..(11u * energy);
+    radius = (5u * energy)..(11u * energy);
     segments = 16;
     bevel = 0.4;
     refraction = 3;
     ripple_amp = 0.26;
     ripple_freq = 5;
     color = mid;
-    texture pressure_front { size = (48, 48); seed = seed; }
-    scale = 0.2 -> 0.86 ease_out -> 1.18;
-    alpha = 0.68 -> 0.52 -> 0;
+    texture pressure_front { size = (84, 84); seed = seed; }
+    scale = 0.32 -> 0.86 ease_out -> 1.18;
+    alpha = 0.9 -> 0.62 -> 0;
     blend = blend;
   }
 

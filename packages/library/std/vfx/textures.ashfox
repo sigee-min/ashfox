@@ -2,13 +2,15 @@ ashfox 1
 module textures {
   // Solid colour islands keep a narrow strike legible at a distance.
   export resource contact_star : texture {
-    params { center = 0.33; }
-    x = abs(u - 0.5) * 2;
-    y = abs(v - 0.5) * 2;
-    spine = min(x + 4 * y, y + 5 * x);
-    rays = min(spine, abs(x - y) * 5 + x + y);
+    // Repeat each logical pixel so filtering crosses only its outermost samples.
+    params { center = 0.1; }
+    x = quantize(abs(u - 0.5) * 2, 8);
+    y = quantize(abs(v - 0.5) * 2, 8);
+    cross = max(x, y) + 4 * min(x, y);
+    diagonal = max(x, y) + 3 * abs(x - y);
+    rays = min(cross, diagonal + 0.46);
     color = select(x + y < center, core, select(rays < 0.72, mid, edge));
-    alpha = select(rays < 0.98, 1, 0);
+    alpha = select(rays < 0.92, 1, 0);
   }
 
   export resource facet_flare : texture {
@@ -23,10 +25,11 @@ module textures {
   }
 
   export resource cut_edge : texture {
-    params { bristles = 24%; }
-    width = 1 - abs(2 * u - 1);
+    params { bristles = 24%; steps = 1; }
+    x = quantize(abs(2 * u - 1), steps);
+    y = quantize(abs(2 * v - 1), steps);
     tooth = noise(u * 13, v * 2, seed);
-    ink = width + tooth * bristles - abs(2 * v - 1);
+    ink = 1 - x - y + tooth * bristles;
     color = select(ink > 0.62, core, select(ink > 0.28, mid, edge));
     alpha = select(ink > 0.12, 1, 0);
   }
@@ -40,10 +43,12 @@ module textures {
 
   export resource pressure_front : texture {
     params { breaks = 14; }
-    d = abs(hypot(u - 0.5, v - 0.5) - 0.32);
-    chip = noise(u * breaks, v * breaks, seed);
-    color = select(d < 0.023, core, select(chip > 0.45, mid, edge));
-    alpha = select(d < 0.032, 0.93, select(d < chip * 0.09, 0.58, 0));
+    x = quantize(abs(2 * u - 1), 8);
+    y = quantize(abs(2 * v - 1), 8);
+    d = abs(hypot(x, y) - 0.65);
+    chip = noise(x * breaks, y * breaks, seed);
+    color = select(d < 0.05, core, select(chip > 0.45, mid, edge));
+    alpha = select(d < 0.13, select(chip > 0.24, 1, 0), 0);
   }
 
   export resource grit_cloud : texture {
