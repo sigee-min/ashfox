@@ -176,7 +176,8 @@ try {
 `placements[].files[]`의 `{offset,length}`는 데이터 블록 안의 위치와 길이입니다.
 모든 값이 음수가 아닌 안전한 정수이고 총량이 예산 이내이며 각 범위가 총량 이내인지
 확인하세요. 길이가 양수인 범위를 정렬하면 빈틈이나 중복 없이 블록 전체를 덮어야 합니다.
-각 범위를 Uint8Array 또는 `Vec<u8>`로 읽습니다. 빈 범위는 SDK의 재사용 표시입니다.
+각 범위를 Uint8Array 또는 `Vec<u8>`로 읽습니다. 브리지는 이 바이트를 변경 없이 SDK에 전달합니다.
+빈 범위는 SDK의 재사용 표시입니다.
 Bevy에서는 camelCase 필드를 `BlockProduct`에 매핑하고 `BlockTransaction`을 준비한 뒤 결과를 확인합니다.
 
 | 요청 | 동작 |
