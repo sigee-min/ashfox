@@ -91,6 +91,34 @@ function roofCuts(grid: StructureGrid, patch: ReadonlyMap<number, number>) {
   });
 }
 
+function editedInteriors(
+  edited: StructureGrid,
+  catalog: StructureCatalog,
+  cells: readonly IntVec3[],
+) {
+  const physics = roomGrid(edited);
+  return edited.interiors?.map((room) => {
+    const { input, ir } = room;
+    // Wall backings and floor/ceiling supports include the shared boundary.
+    if (
+      !cells.some((cell) =>
+        cell.every((n, axis) => n >= input.bounds_from[axis]! && n <= input.bounds_to[axis]!),
+      )
+    )
+      return room;
+    const shape = edited.rooms.find((r) => r.name === input.room_id)?.shape;
+    const layout = shellLayout(input, shape);
+    const shell = buildInteriorShell(catalog, input, layout, [], physics);
+    const original = new Map(ir.boxes.slice(0, room.shellBoxCount).map((box) => [box.id, box]));
+    const boxes = shell.boxes.map((box) => {
+      const old = original.get(box.id);
+      return old && JSON.stringify(box) === JSON.stringify(old) ? old : box;
+    });
+    boxes.push(...ir.boxes.slice(room.shellBoxCount));
+    return { ...room, shellBoxCount: shell.boxes.length, ir: { ...ir, boxes } };
+  });
+}
+
 /** Committed state is a sparse patch on the immutable source, never an edit log.
  * Only retain the returned patch after the matching simulation commit. */
 export function rebuildStructure(
@@ -148,30 +176,9 @@ export function rebuildStructure(
       cuts.push(cut);
   }
   const edited = { ...base, voxels: Object.freeze(voxels) };
-  const physics = roomGrid(edited);
-  const interiors = base.interiors?.map((room) => {
-    const { input, ir } = room;
-    // Wall backings and floor/ceiling supports include the shared boundary.
-    if (
-      !cells.some((cell) =>
-        cell.every((n, axis) => n >= input.bounds_from[axis]! && n <= input.bounds_to[axis]!),
-      )
-    )
-      return room;
-    const shape = base.rooms.find((r) => r.name === input.room_id)?.shape;
-    const layout = shellLayout(input, shape);
-    const shell = buildInteriorShell(catalog, input, layout, [], physics);
-    const original = new Map(ir.boxes.slice(0, room.shellBoxCount).map((box) => [box.id, box]));
-    const boxes = shell.boxes.map((box) => {
-      const old = original.get(box.id);
-      return old && JSON.stringify(box) === JSON.stringify(old) ? old : box;
-    });
-    boxes.push(...ir.boxes.slice(room.shellBoxCount));
-    return { ...room, shellBoxCount: shell.boxes.length, ir: { ...ir, boxes } };
-  });
   const resolved = {
     ...edited,
-    interiors,
+    interiors: editedInteriors(edited, catalog, cells),
     ...resolveRoomGeometry(edited, catalog, customModels, cuts),
   };
   const grid = { ...resolved, roomRecords: roofCuts(resolved, patch) };

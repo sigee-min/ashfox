@@ -2151,7 +2151,10 @@ export class RegionalEdits {
       this.#revision = revision;
       return result;
     };
-    return Object.assign(publish, { staged: (key: string) => checks.get(key)?.bytes.slice() });
+    return Object.assign(publish, {
+      staged: () =>
+        new Map(Array.from(checks, ([key, entry]) => [key, entry.bytes.slice()] as const)),
+    });
   }
 
   /** Stream one ordinary generation in original postorder. Capture once before any I/O. */

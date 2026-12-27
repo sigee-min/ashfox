@@ -8,6 +8,7 @@ import {
   regionalTileKey,
   type RegionalEdits,
   type RegionalHeader,
+  type RegionalTileRecord,
 } from '../../../../../../../library/sdk/spec/regionalIndex';
 import { columnAt, sameCover } from './columns';
 import { digOf } from './context';
@@ -125,6 +126,21 @@ function editContext(source: BlockTileSource, state: BlockStateSnapshot) {
   return { context, archetypeOf };
 }
 
+function parentMesh(tiles: RegionalEdits, record: RegionalTileRecord, previousTile?: ChildTile) {
+  return (columns: ChildTile['columns']) => {
+    if (!previousTile || !sameCover(previousTile.columns, columns)) return;
+    const data = tiles.payload(regionalChunkKey(tiles.revision.world, record));
+    const mesh = record.sections.mesh!;
+    if (data)
+      return {
+        glb: data.subarray(mesh.offset, mesh.offset + mesh.length),
+        triangles: record.triangles,
+        terrainLayers: record.terrainLayers ?? [],
+        closing: record.closing,
+      };
+  };
+}
+
 function buildChange(
   source: BlockTileSource,
   state: BlockStateSnapshot,
@@ -166,21 +182,7 @@ function buildChange(
       const placements = below
         .flatMap((c) => c.placements)
         .sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
-      const previousTile = children.get(key);
-      const reuse =
-        previousTile &&
-        ((columns: ChildTile['columns']) => {
-          if (!sameCover(previousTile.columns, columns)) return;
-          const data = tiles.payload(regionalChunkKey(tiles.revision.world, record));
-          const mesh = record.sections.mesh!;
-          if (data)
-            return {
-              glb: data.subarray(mesh.offset, mesh.offset + mesh.length),
-              triangles: record.triangles,
-              terrainLayers: record.terrainLayers ?? [],
-              closing: record.closing,
-            };
-        });
+      const reuse = parentMesh(tiles, record, children.get(key));
       const built = buildParent({ kind: 'parent', level, x, z, children: below }, context, reuse);
       tile = {
         level,
