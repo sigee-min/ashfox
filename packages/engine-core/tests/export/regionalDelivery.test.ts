@@ -1400,9 +1400,8 @@ const run = async (root: string): Promise<void> => {
         locate,
       );
       const prepare = () => blocks.prepareBlocks(command, product, host, nav, first.writtenBytes);
-      const late = await prepare();
       const commit = await prepare();
-      assert.deepEqual(late(), { failure: 'cancelled' });
+      assert.deepEqual((await prepare())(), { failure: 'unavailable' });
       assert.equal(blocks.query(wall).status, n === 0 ? 'hit' : 'miss');
       assert.deepEqual(commit(), { command, revision: product.ticket });
       assert.equal(blocks.query(wall).status, n === 3 ? 'hit' : 'miss');

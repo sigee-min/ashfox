@@ -15,6 +15,15 @@ import {
 } from '../../regionalSource';
 import { matchesBlockRevision } from './index';
 
+const placementLayout = ({ pivot, leaves, interior }: RegionalHeader['archetypes'][number]) =>
+  JSON.stringify([
+    pivot,
+    leaves,
+    interior?.props,
+    interior?.origin,
+    interior?.rooms.map(({ id, clear, slab }) => [id, clear, slab]),
+  ]);
+
 type BlockBytes = Uint8Array<ArrayBuffer>;
 
 /** Only the inactive slot of a placement can be staged. Keep payloads pinned
@@ -46,18 +55,7 @@ export class BlockCatalog {
       !original?.interior ||
       source >= this.base ||
       original.id !== design.id ||
-      JSON.stringify([
-        original.pivot,
-        original.leaves,
-        original.interior.props,
-        original.interior.origin,
-      ]) !==
-        JSON.stringify([
-          design.pivot,
-          design.leaves,
-          design.interior?.props,
-          design.interior?.origin,
-        ]) ||
+      placementLayout(original) !== placementLayout(design) ||
       !Number.isSafeInteger(slot) ||
       slot < this.base ||
       slot > kinds.length ||

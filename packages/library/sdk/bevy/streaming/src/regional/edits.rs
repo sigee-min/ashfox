@@ -49,6 +49,15 @@ pub struct RegionalChange {
     pub authorize: Box<dyn FnOnce() -> Result<(), String> + Send + Sync>,
     /// Run with the committed collision resource before downstream systems.
     pub committed: Committed,
+    /// Resolve a withdrawn host command even if its background task is still running.
+    pub cancelled: Arc<dyn Fn() + Send + Sync>,
+}
+
+// Hold the receipt until the main world has cleared its preparation slot.
+// An early worker error must not let a caller retry into a still busy slot.
+pub(super) struct Preparing {
+    task: bevy::tasks::Task<Result<Pending, String>>,
+    cancelled: Option<Arc<dyn Fn() + Send + Sync>>,
 }
 
 pub(super) struct Pending {
@@ -138,8 +147,15 @@ impl AshfoxRegionalState {
         let Some(open) = self.open.as_mut() else {
             return false;
         };
-        if open.preparing.take().is_none() && open.pending.take().is_none() {
+        let cancelled = if let Some(job) = open.preparing.take() {
+            job.cancelled
+        } else if let Some(pending) = open.pending.take() {
+            pending.change.map(|c| c.cancelled)
+        } else {
             return false;
+        };
+        if let Some(cancel) = cancelled {
+            cancel();
         }
         open.edit_error = Some("cancelled".into());
         true
@@ -187,7 +203,8 @@ impl AshfoxRegionalState {
         let draw = !open.stream.query_only;
         let columns = columns.to_vec();
         open.edit_error = None;
-        open.preparing = Some(AsyncComputeTaskPool::get().spawn(async move {
+        let cancelled = change.as_ref().map(|c| c.cancelled.clone());
+        let task = AsyncComputeTaskPool::get().spawn(async move {
             let transferred = completed.iter().map(|c| c.bytes.len()).sum::<usize>();
             if let Some(change) = &mut change {
                 install(
@@ -252,14 +269,19 @@ impl AshfoxRegionalState {
                 rooms_waiting: false,
                 failure: None,
             })
-        }));
+        });
+        open.preparing = Some(Preparing { task, cancelled });
         Ok(())
     }
 }
 
 impl OpenWorld {
     pub(super) fn collect_revision(&mut self) {
-        let Some(result) = self.preparing.as_mut().and_then(|t| block_on(poll_once(t))) else {
+        let Some(result) = self
+            .preparing
+            .as_mut()
+            .and_then(|t| block_on(poll_once(&mut t.task)))
+        else {
             return;
         };
         self.preparing = None;
@@ -381,7 +403,15 @@ fn install(
                 .interior
                 .as_ref()
                 .zip(design.interior.as_ref())
-                .is_some_and(|(a, b)| a.props == b.props && a.origin == b.origin)
+                .is_some_and(|(a, b)| {
+                    a.props == b.props
+                        && a.origin == b.origin
+                        && a.rooms.len() == b.rooms.len()
+                        && a.rooms
+                            .iter()
+                            .zip(&b.rooms)
+                            .all(|(r, s)| r.id == s.id && r.clear == s.clear && r.slab == s.slab)
+                })
             || design.batch.is_some()
             || design.behaviour.is_some()
             || design.files.len() != entry.files.len()

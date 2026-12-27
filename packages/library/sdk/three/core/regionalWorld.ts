@@ -1452,7 +1452,8 @@ class RegionalWorld {
       this.draw.stage(next);
       await Promise.all([
         this.programs.linked(() => !scope.aborted && current()),
-        this.textures.uploads.geometry(this.renderer, next.meshes, scope, current),
+        next === decoded &&
+          this.textures.uploads.geometry(this.renderer, next.meshes, scope, current),
       ]);
     }
     return {

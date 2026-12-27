@@ -426,10 +426,13 @@ export class RegionalSpatial extends SpatialWorld {
     if (bytes > limit || this.closed) throw new Error('Unavailable regional edit');
     const [ticket, columns, records, completed] = structuredClone(input);
     const copies = structuredClone(placements);
+    if (tx && this.edit && !this.edit.signal.aborted) throw new Error('Revision in flight');
     this.edit?.abort();
     const edit = (this.edit = new AbortController());
     const scope = signal ? AbortSignal.any([signal, edit.signal]) : edit.signal;
     const cancel = () => edit.abort();
+    if (signal?.aborted) cancel();
+    else signal?.addEventListener('abort', cancel, { once: true, signal: edit.signal });
     try {
       const edits = await source.edits(revision.world, revision.generation, limit, scope);
       const swap = await edits.prepare(ticket, columns, records, completed);

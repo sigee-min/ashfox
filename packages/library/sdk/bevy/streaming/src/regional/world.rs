@@ -115,7 +115,7 @@ pub(crate) struct OpenWorld {
     pub(crate) announced: bool,
     pub(crate) failure: Option<String>,
     pub(super) pending: Option<super::edits::Pending>,
-    pub(super) preparing: Option<Task<Result<super::edits::Pending, String>>>,
+    pub(super) preparing: Option<super::edits::Preparing>,
     pub(super) committed: Option<super::edits::Committed>,
     pub(super) edit_limits: (usize, usize, usize),
     pub(super) edit_error: Option<String>,

@@ -210,6 +210,7 @@ impl BlockTransaction {
         let columns = self.dependencies(&product)?;
         let (send, result) = std::sync::mpsc::channel();
         let rejected = send.clone();
+        let cancelled = send.clone();
         let command = self.command.clone();
         let bounds = self
             .bounds
@@ -223,6 +224,9 @@ impl BlockTransaction {
         let change = RegionalChange {
             command_id: product.command_id,
             placements: product.placements,
+            cancelled: std::sync::Arc::new(move || {
+                let _ = cancelled.send(Err(BlockFailure::Cancelled));
+            }),
             authorize: Box::new(move || {
                 let (allowed, occupants) = sample(&self.command);
                 self.check(
