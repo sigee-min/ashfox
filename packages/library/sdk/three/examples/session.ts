@@ -5,6 +5,12 @@ import {
   CapsuleMotion,
   Combat,
   DeltaSession,
+  DeltaBlocks,
+  Navigation,
+  type BlockCommand,
+  type BlockProduct,
+  type BlockResult,
+  type NavigationChange,
   GameplayDebug,
   Mounts,
   SpatialWorld,
@@ -387,7 +393,11 @@ class HarborView {
         limit: 1,
       }).status === 'hit';
     const proposal: WorldPlacement | undefined = place
-      ? { cell: data.cell, turns: data.turns, verdict: valid() ? 'valid' : 'denied' }
+      ? {
+          cell: data.cell,
+          turns: data.turns,
+          verdict: valid() ? 'valid' : 'denied',
+        }
       : undefined;
     const step: InteractionStep = {
       tick: this.tick,
@@ -777,6 +787,8 @@ export async function playHarbor(parent: HTMLElement, root: URL, scenario: URL, 
 }
 
 interface Crossing {
+  wall: Point[];
+  material: string;
   player: string;
   weapon: string;
   vehicle: string;
@@ -903,33 +915,47 @@ function crossingRide(cart: AshfoxActor, space: SpatialWorld) {
   };
 }
 
+type WallReceipt = Extract<BlockResult, { command: BlockCommand }>;
+/** One private connection to the installed host for this player. */
+export interface CrossingHost {
+  prepare(command: BlockCommand): Promise<BlockProduct>;
+  confirm(receipt: WallReceipt): Promise<unknown>;
+  discard(command: BlockCommand, reason: 'rejected'): Promise<unknown>;
+  close(): void;
+}
+
 function crossingCheckpoint(
   world: AshfoxRegionalWorldHandle,
   config: Crossing,
   door: Interactable,
 ) {
-  const revision = world.spatial.revision;
+  const blocks = new DeltaBlocks(world.revision);
   const base: DeltaBase = {
-    ...revision,
+    ...world.revision,
     entities: new Map(),
-    cell: () => false,
+    cell: (row) =>
+      row.before === config.material &&
+      !row.after &&
+      config.wall.some((cell) => cell.join() === row.cell.join()),
     window: () => false,
     entity: (e) =>
       e.id === actor.id && e.asset === config.player && !!e.motion && !e.link && !e.action,
     interaction: (s) => s.id === door.target.id && s.value >= 0 && s.value <= 90,
   };
+  const storageKey = 'crossing/' + base.baseDigest + '/' + config.player;
   let bytes: Uint8Array | undefined;
   return {
+    blocks,
     save(tick: number, player: AshfoxActor, motion: CapsuleMotion, logic: Interactions) {
       const uses = logic.settled([actor]);
       if (!uses) return false;
       const doc: DeltaDocument = {
         world: base.world,
         baseDigest: base.baseDigest,
-        revision: base.revision,
+        revision: blocks.revision.revision,
         tick,
         period: 1 / rate,
-        cells: [],
+        cells: blocks.cells(),
         removed: [],
         windows: [],
         ...uses,
@@ -943,12 +969,25 @@ function crossingCheckpoint(
         ],
       };
       bytes = DeltaSession.serialize(doc);
+      sessionStorage.setItem(storageKey, JSON.stringify([...bytes]));
       return true;
     },
     restore() {
+      const stored = sessionStorage.getItem(storageKey);
+      if (!bytes && stored) bytes = Uint8Array.from(JSON.parse(stored));
       if (!bytes) return;
-      const doc = DeltaSession.validate(bytes, base),
-        row = doc.entities[0]!;
+      let doc: DeltaDocument;
+      try {
+        doc = DeltaSession.validate(bytes, { ...base, ...world.revision });
+      } catch (error) {
+        if (
+          world.revision.revision === 0 &&
+          DeltaSession.validate(bytes, { ...base, revision: 1 }).cells.length === config.wall.length
+        )
+          return 'replay';
+        throw error;
+      }
+      const row = doc.entities[0]!;
       const motion = new CapsuleMotion(row.frame.pos);
       motion.velocity.splice(0, 3, ...row.motion!.velocity);
       motion.yawRadians = row.motion!.yaw;
@@ -975,23 +1014,28 @@ class CrossingGame {
   held: AshfoxActor | null = null;
   pending = false;
   aim = false;
+  loaded = false;
   walking = false;
   enabled = false;
   last?: EntityFrame;
   message = 'WASD walk · E door · F pick up · Z aim · Space fire · B board or leave · G inspect';
-  readonly control = new CapsuleControl(
-    {
-      height: 1.94,
-      radius: 0.24,
-      stepHeight: 0.5,
-      minGroundY: 0.7,
-      gravity: 18,
-      jumpSpeed: 5,
-      waterDrag: 2,
-      buoyancy: 1.2,
-    },
-    actor.id,
-  );
+  readonly profile = {
+    height: 1.94,
+    radius: 0.24,
+    stepHeight: 1,
+    minGroundY: 0.7,
+    gravity: 18,
+    jumpSpeed: 5,
+    waterDrag: 2,
+    buoyancy: 1.2,
+  };
+  readonly control = new CapsuleControl(this.profile, actor.id);
+  readonly nav: Navigation;
+  readonly path: number;
+  receipt?: WallReceipt;
+  publish?: () => BlockResult;
+  editing = false;
+  replay = false;
 
   constructor(
     readonly world: AshfoxRegionalWorldHandle,
@@ -1001,8 +1045,21 @@ class CrossingGame {
     readonly target: AshfoxActor,
     cart: AshfoxActor,
     readonly debug: GameplayDebug,
+    readonly host: CrossingHost,
   ) {
     this.c = scenario.crossing;
+    const [x, y, z] = this.c.wall[0]!;
+    this.nav = new Navigation(
+      {
+        min: [x + 0.5, y - 1.5, z - 0.5],
+        top: y + 1,
+        pitch: 0.5,
+        width: 1,
+        depth: 5,
+      },
+      this.profile,
+    );
+    this.path = this.nav.request([x + 0.5, y + 0.5, z - 0.5], [x + 0.5, y, z + 1.5]);
     if (!(world.spatial instanceof SpatialWorld)) throw Error('Spatial world unavailable');
     this.space = world.spatial;
     this.ride = crossingRide(cart, this.space);
@@ -1035,7 +1092,9 @@ class CrossingGame {
       },
       { signal: listeners.signal },
     );
-    window.addEventListener('keyup', (e) => keys.delete(e.code), { signal: listeners.signal });
+    window.addEventListener('keyup', (e) => keys.delete(e.code), {
+      signal: listeners.signal,
+    });
     window.addEventListener(
       'blur',
       () => {
@@ -1044,6 +1103,59 @@ class CrossingGame {
       },
       { signal: listeners.signal },
     );
+  }
+  async edit() {
+    const { blocks } = this.checkpoint;
+    const action = blocks.cells().length ? 'place' : 'break';
+    const command: BlockCommand = {
+      expected: this.world.revision,
+      commandId: 'wall-' + this.tick,
+      changes: this.c.wall.map((cell) => ({
+        cell,
+        material: this.c.material,
+        action,
+      })),
+    };
+    const occupants = () =>
+      [this.motion.position, this.c.target].map(([x, y, z]): NavigationChange => ({
+        min: [x - 0.24, y, z - 0.24],
+        max: [x + 0.24, y + 1.94, z + 0.24],
+      }));
+    this.editing = true;
+    this.message = 'Preparing wall';
+    blocks.begin();
+    let prepared = false;
+    try {
+      const product = await this.host.prepare(command);
+      prepared = true;
+      const commit = await this.world.prepareBlocks(
+        command,
+        product,
+        { limit: this.c.wall.length, permit: () => true, occupants },
+        this.nav,
+        this.listeners.signal,
+      );
+      const result = await new Promise<BlockResult>((resolve) => {
+        this.publish = () => {
+          const receipt = commit();
+          resolve(receipt);
+          return receipt;
+        };
+      });
+      if ('failure' in result) throw Error(result.failure);
+      prepared = false;
+      this.receipt = result;
+      blocks.committed(command, result.revision);
+      await this.host.confirm(result);
+      this.message = 'Wall revision ' + result.revision.revision;
+    } catch (error) {
+      if (prepared) await this.host.discard(command, 'rejected');
+      this.replay = false;
+      blocks.cancelled();
+      this.message = String(error);
+    } finally {
+      this.editing = false;
+    }
   }
   move() {
     const axis = (a: string, b: string) => Number(this.keys.has(a)) - Number(this.keys.has(b));
@@ -1163,6 +1275,7 @@ class CrossingGame {
     this.aim = active;
     if (active) {
       this.player.play(this.c.aim, { loop: true });
+      this.loaded = true;
       this.held?.play(this.c.draw);
     } else if (!this.ride.riding && !this.walking) this.player.stop();
   }
@@ -1203,7 +1316,14 @@ class CrossingGame {
       },
       limit: 4,
     };
-    if (this.aim && current && this.press.has('Space') && query.path.kind === 'cast') {
+    if (
+      this.aim &&
+      this.loaded &&
+      current &&
+      this.press.has('Space') &&
+      query.path.kind === 'cast'
+    ) {
+      this.loaded = false;
       this.held?.play(this.c.release);
       this.combat.cue(
         {
@@ -1246,12 +1366,30 @@ class CrossingGame {
     if (!this.enabled) return;
     const ride = this.ride,
       viewAim = this.aim,
-      config = this.c;
+      config = this.c,
+      receipt = this.receipt,
+      route = this.nav.route(this.path);
+    const [x, y, z] = config.wall[0]!;
+    const wall = this.space.query({
+      origin: [x + 0.5, y + 0.5, z + 1.5],
+      probe: { kind: 'point' },
+      path: { kind: 'cast', direction: [0, 0, -1], travel: 1.5 },
+      limit: 1,
+    }).hits[0];
     const support = !ride.riding && this.motion.groundId;
     const { position, groundNormal } = this.motion;
     this.debug.update(
       {
-        layers: new Set(['contacts', 'sweeps', 'sockets', 'attacks', 'hurt', 'solids']),
+        layers: new Set([
+          'contacts',
+          'sweeps',
+          'sockets',
+          'attacks',
+          'hurt',
+          'solids',
+          'dirty',
+          'links',
+        ]),
         observer: this.player.root.position.toArray(),
         origin: [0, 0, 0],
         distance: 12,
@@ -1260,8 +1398,13 @@ class CrossingGame {
         revision: this.space.revision,
       },
       function* (): Generator<GameplaySample> {
+        if (wall) yield { layer: 'contacts', id: wall.id, hit: wall };
         if (support)
-          yield { layer: 'contacts', id: support, hit: { point: position, normal: groundNormal } };
+          yield {
+            layer: 'contacts',
+            id: support,
+            hit: { point: position, normal: groundNormal },
+          };
         if (hit) yield { layer: 'contacts', id: hit.region, hit };
         if (current && attack) {
           yield { layer: 'sockets', id: config.muzzle, frame: current };
@@ -1269,6 +1412,22 @@ class CrossingGame {
           if (viewAim) yield { layer: 'sweeps', id: config.release, query };
         }
         yield { layer: 'hurt', id: zone.region, sphere: zone };
+        if (receipt)
+          for (const index of receipt.command.changes.keys())
+            yield {
+              layer: 'dirty',
+              receipt,
+              index,
+              blockMeters: 1,
+              id: receipt.command.commandId,
+            };
+        for (let i = 1; i < route.points.length; i++)
+          yield {
+            layer: 'links',
+            id: 'wall',
+            from: route.points[i - 1]!,
+            to: route.points[i]!,
+          };
         yield* ride.samples();
       },
     );
@@ -1279,6 +1438,14 @@ class CrossingGame {
       this.enabled = !this.enabled;
       if (!this.enabled) this.debug.dispose();
     }
+    if (this.press.has('KeyX') && !this.ride.riding && !this.editing) void this.edit();
+    if (this.editing) {
+      this.publish?.();
+      this.publish = undefined;
+      this.press.clear();
+      return this.message;
+    }
+    this.nav.advance(this.space, 12, []);
     this.move();
     this.use();
     if (!this.ride.riding && this.held && !this.pending) {
@@ -1286,15 +1453,23 @@ class CrossingGame {
         this.message = this.checkpoint.save(this.tick, this.player, this.motion, this.logic)
           ? 'Saved'
           : 'Wait for door';
-      if (this.press.has('KeyL')) {
-        const saved = this.checkpoint.restore();
-        if (saved) {
-          this.motion = saved.motion;
-          this.logic = saved.logic;
-          this.player.root.position.fromArray(this.motion.position);
-          this.player.root.rotation.y = this.motion.yawRadians;
-          this.last = undefined;
-          this.message = 'Restored';
+      if (this.press.has('KeyL') || this.replay) {
+        this.replay = false;
+        try {
+          const saved = this.checkpoint.restore();
+          if (saved === 'replay') {
+            this.replay = true;
+            void this.edit();
+          } else if (saved) {
+            this.motion = saved.motion;
+            this.logic = saved.logic;
+            this.player.root.position.fromArray(this.motion.position);
+            this.player.root.rotation.y = this.motion.yawRadians;
+            this.last = undefined;
+            this.message = 'Restored';
+          }
+        } catch (error) {
+          this.message = String(error);
         }
       }
     }
@@ -1306,13 +1481,19 @@ class CrossingGame {
   }
   dispose() {
     this.listeners.abort();
+    this.host.close();
     this.ride.release();
     this.debug.dispose();
   }
 }
 
 /** A game pack beside the regional world. The caller owns the surrounding page. */
-export async function playCrossing(parent: HTMLElement, root: URL, scenario: URL) {
+export async function playCrossing(
+  parent: HTMLElement,
+  root: URL,
+  scenario: URL,
+  host: CrossingHost,
+) {
   const data: Harbor & { crossing: Crossing } = await (await fetch(scenario)).json(),
     c = data.crossing;
   const renderer = new THREE.WebGLRenderer(),
@@ -1349,6 +1530,7 @@ export async function playCrossing(parent: HTMLElement, root: URL, scenario: URL
     target,
     cart,
     new GameplayDebug(scene),
+    host,
   );
   parent.appendChild(renderer.domElement);
   const status = parent.appendChild(document.createElement('output'));
@@ -1375,7 +1557,17 @@ export async function playCrossing(parent: HTMLElement, root: URL, scenario: URL
     }
     const focus = player.root.position.clone().add(new THREE.Vector3(0, 1, 0));
     if (game.aim) focus.lerp(target.root.position.clone().add(new THREE.Vector3(0, 1, 0)), 0.4);
-    camera.position.copy(focus).add(new THREE.Vector3(2.8, 2.1, 4.2));
+    const wide = game.ride.riding || player.root.position.z > 0;
+    if (wide) focus.x -= 0.6;
+    camera.position
+      .copy(focus)
+      .add(
+        wide
+          ? new THREE.Vector3(4.8, 2.1, 4.6)
+          : game.aim
+            ? new THREE.Vector3(0.6, 2.6, 5.4)
+            : new THREE.Vector3(1.4, 1.8, 4.4),
+      );
     camera.lookAt(focus);
     world.render(camera);
   });

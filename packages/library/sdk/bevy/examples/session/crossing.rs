@@ -1,5 +1,7 @@
 //! Walk, use, equip and drive using the delivered world and model manifest.
 use super::*;
+#[path = "host.rs"]
+mod host;
 use ashfox_bevy::{
     foundation::{
         assets::game::{GameAssetEntry, GameSolid, GameSpace, SpaceRole},
@@ -27,6 +29,8 @@ pub(super) struct Config {
     aim: String,
     draw: String,
     release: String,
+    wall: Vec<[i32; 3]>,
+    material: String,
     feet: [f64; 3],
     pickup: [f64; 3],
     target: [f64; 3],
@@ -42,10 +46,14 @@ struct Route {
     tick: u64,
     walking: bool,
     aiming: bool,
+    loaded: bool,
     inspect: bool,
     previous: Option<Frame>,
     ride: Option<Driver>,
+    wall: host::Wall,
+    path: u64,
     saved: Option<Vec<u8>>,
+    replay: bool,
     debug: GameplayDebug,
     scratch: SpatialScratch,
 }
@@ -79,19 +87,33 @@ impl MountHost for Driver {
 }
 pub(super) fn install(app: &mut App, data: Harbor) {
     let motion = CapsuleMotion::new(data.crossing.feet.into());
-    let motor = CapsuleControl::new(
-        CapsuleConfig {
-            height: 1.94,
-            radius: 0.24,
-            step_height: 0.5,
-            min_ground_y: 0.7,
-            gravity: 18.,
-            jump_speed: 5.,
-            water_drag: 2.,
-            buoyancy: 1.2,
+    let profile = CapsuleConfig {
+        height: 1.94,
+        radius: 0.24,
+        step_height: 1.,
+        min_ground_y: 0.7,
+        gravity: 18.,
+        jump_speed: 5.,
+        water_drag: 2.,
+        buoyancy: 1.2,
+    };
+    let motor = CapsuleControl::new(profile, Some("viewer".into()));
+    let [x, y, z] = data.crossing.wall[0].map(f64::from);
+    let mut nav = Navigation::new(
+        NavigationWindow {
+            min: V::new(x + 0.5, y - 1.5, z - 0.5),
+            top: y + 1.,
+            pitch: 0.5,
+            width: 1,
+            depth: 5,
         },
-        Some("viewer".into()),
+        profile,
     );
+    let path = nav.request(
+        V::new(x + 0.5, y + 0.5, z - 0.5),
+        Some(V::new(x + 0.5, y, z + 1.5)),
+    );
+    app.insert_resource(nav);
     app.init_resource::<Combat>()
         .insert_resource(Route {
             data,
@@ -100,10 +122,14 @@ pub(super) fn install(app: &mut App, data: Harbor) {
             tick: 0,
             walking: false,
             aiming: false,
+            loaded: false,
             inspect: false,
             previous: None,
             ride: None,
-            saved: None,
+            wall: default(),
+            path,
+            saved: env::var_os("ASHFOX_CHECKPOINT").and_then(|path| std::fs::read(path).ok()),
+            replay: false,
             debug: default(),
             scratch: default(),
             manifest: default(),
@@ -113,7 +139,7 @@ pub(super) fn install(app: &mut App, data: Harbor) {
         .add_systems(Update, load)
         .add_systems(
             FixedUpdate,
-            step.in_set(EntityStep::Dispatch)
+            step.before(EntityStep::Commands)
                 .run_if(resource_exists::<SpatialWorld>),
         );
 }
@@ -148,7 +174,7 @@ fn start_route(
         },
     ));
     commands.insert_resource(AshfoxRegionalWorld {
-        key: AssetKey::new("harbor").unwrap(),
+        key: AssetKey::new("fantasy_harbor").unwrap(),
         current: "current.json".into(),
         sha256: None,
     });
@@ -271,7 +297,7 @@ impl Driver {
 fn socket(w: &mut World, e: Entity, name: &str) -> Option<Frame> {
     w.get::<AshfoxSocketAttachment>(e)?;
     let anchor = w.get::<AshfoxSocketMap>(e)?.cue_target(name).ok()?;
-    // Dispatch can move the player after the fixed pose was published.
+    // The root has moved since the previous fixed pose was published.
     w.run_system_cached_with(
         |In(id), transforms: bevy::transform::helper::TransformHelper| {
             transforms
@@ -339,6 +365,17 @@ impl Route {
         else {
             return;
         };
+        let edit = !driver.riding && key(w, KeyCode::KeyX);
+        // Keep all the example's bodies still until publication rechecks occupancy.
+        if self.wall.update(
+            w,
+            &self.data.crossing,
+            space.revision(),
+            self.motion.position,
+            edit,
+        ) {
+            return;
+        }
         driver.bone = bone;
         let start = frame(w, player).unwrap();
         let keys = w.resource::<ButtonInput<KeyCode>>();
@@ -356,6 +393,8 @@ impl Route {
             scratch,
             allowance: credit,
         };
+        w.resource_mut::<Navigation>()
+            .advance(&mut reader, 12, Some(&[]));
         let mut root = V::from(start.pos);
         if key(w, KeyCode::KeyB) {
             let was_riding = driver.riding;
@@ -504,7 +543,14 @@ impl Route {
             let target = self.roots.unwrap()[2];
             focus = focus.lerp(V::from(frame(w, target).unwrap().pos) + V::Y, 0.4);
         }
-        let eye = focus + V::new(2.8, 2.1, 4.2);
+        let eye = if self.ride.as_ref().unwrap().riding || root.z > 0. {
+            focus.x -= 0.6;
+            focus + V::new(4.8, 2.1, 4.6)
+        } else if w.resource::<ButtonInput<KeyCode>>().pressed(KeyCode::KeyZ) {
+            focus + V::new(0.6, 2.6, 5.4)
+        } else {
+            focus + V::new(1.4, 1.8, 4.4)
+        };
         w.get_mut::<CellLocalOffset>(camera).unwrap().0 = eye;
         *w.get_mut::<Transform>(camera).unwrap() =
             Transform::from_translation(eye.as_vec3()).looking_at(focus.as_vec3(), Vec3::Y);
@@ -534,8 +580,10 @@ impl DeltaBase for Checkpoint<'_> {
     fn entities(&self) -> &BTreeMap<String, DeltaEntity> {
         &self.initial
     }
-    fn cell(&self, _: &DeltaCell) -> bool {
-        false
+    fn cell(&self, c: &DeltaCell) -> bool {
+        self.data.crossing.wall.contains(&c.cell)
+            && c.before.as_ref() == Some(&self.data.crossing.material)
+            && c.after.is_none()
     }
     fn entity(&self, row: &DeltaEntity, _: Option<&DeltaEntity>) -> bool {
         row.id == "viewer"
@@ -639,7 +687,11 @@ impl Route {
                 revision: r.revision,
                 tick: self.tick,
                 period: 0.02,
-                cells: vec![],
+                cells: self
+                    .wall
+                    .blocks
+                    .as_ref()
+                    .map_or_else(Vec::new, DeltaBlocks::cells),
                 removed: vec![],
                 interactions,
                 sequences,
@@ -662,16 +714,37 @@ impl Route {
             }
             .serialize()
             .ok();
+            if let (Some(path), Some(bytes)) = (env::var_os("ASHFOX_CHECKPOINT"), &self.saved)
+                && let Err(error) = std::fs::write(path, bytes)
+            {
+                warn!("Checkpoint write failed: {error}");
+            }
         }
-        if key(w, KeyCode::KeyL)
+        let replaying = std::mem::take(&mut self.replay);
+        if (key(w, KeyCode::KeyL) || replaying)
             && let Some(saved) = &self.saved
         {
-            let base = Checkpoint {
+            let mut expected = r.clone();
+            expected.revision = 1;
+            // A fresh world can replay this scene's single opening batch.
+            let mut base = Checkpoint {
                 revision: r,
                 initial: default(),
                 data: d,
             };
             let Ok(doc) = DeltaDocument::validate(saved, &base) else {
+                if r.revision == 0 && !replaying {
+                    base.revision = &expected;
+                    if let Ok(doc) = DeltaDocument::validate(saved, &base)
+                        && doc.cells.len() == d.crossing.wall.len()
+                    {
+                        self.replay =
+                            self.wall
+                                .update(w, &d.crossing, r, self.motion.position, true);
+                        return;
+                    }
+                }
+                warn!("Checkpoint does not match this world revision");
                 return;
             };
             let mut restored = Interactions::default();
@@ -682,6 +755,7 @@ impl Route {
             {
                 return;
             }
+            self.wall.blocks = DeltaBlocks::new(space.revision().clone(), Some(&doc)).ok();
             let row = &doc.entities[0];
             let motor = row.motion.as_ref().unwrap();
             self.motion = CapsuleMotion::new(row.frame.pos.into());
@@ -706,9 +780,12 @@ impl Route {
                 info!("Support {:?}", self.motion.ground_id);
             }
         }
-        let aim = w.resource::<ButtonInput<KeyCode>>().pressed(KeyCode::KeyZ);
         let current = socket(w, weapon, &c.muzzle);
-        if aim && !self.aiming && current.is_some() {
+        let aim = current.is_some()
+            && !self.ride.as_ref().unwrap().riding
+            && w.resource::<ButtonInput<KeyCode>>().pressed(KeyCode::KeyZ);
+        if aim && !self.aiming {
+            self.loaded = true;
             command(w, &ids[0], EntityCommand::Play(EntityAction::new(&c.aim)));
             command(w, &ids[1], EntityCommand::Play(EntityAction::new(&c.draw)))
         } else if !aim && self.aiming && !self.walking && !self.ride.as_ref().unwrap().riding {
@@ -759,9 +836,11 @@ impl Route {
         let start = (self.tick - 1) as f64 / 50.;
         let end = self.tick as f64 / 50.;
         if aim
+            && self.loaded
             && key(w, KeyCode::Space)
             && let Some(muzzle) = current
         {
+            self.loaded = false;
             command(
                 w,
                 &ids[1],
@@ -817,6 +896,8 @@ impl Route {
                 DebugLayer::Sweeps,
                 DebugLayer::Sockets,
                 DebugLayer::Solids,
+                DebugLayer::Dirty,
+                DebugLayer::Links,
             ],
             selection: None,
             revision: reader.world.revision(),
@@ -845,8 +926,42 @@ impl Route {
                 ))
             })
             .collect();
+        let route = w.resource::<Navigation>().route(self.path, None);
+        let [x, y, z] = c.wall[0].map(f64::from);
+        let wall = reader.world.query(
+            &SpatialQuery {
+                origin: [x + 0.5, y + 0.5, z + 1.5],
+                probe: Probe::Point,
+                path: Path::Cast {
+                    direction: [0., 0., -1.],
+                    travel: 1.5,
+                },
+                limit: 1,
+                layers: None,
+                exclude: None,
+            },
+            reader.scratch,
+            reader.allowance,
+        );
         self.debug.update(w, Some(&view), || {
             let mut out = vec![("target", GameplaySample::Hurt(hurt.sphere))];
+            if let Some(hit) = wall.hits.first() {
+                out.push((
+                    hit.id.as_ref(),
+                    GameplaySample::Contact(hit.point, hit.normal),
+                ));
+            }
+            if let Some(receipt) = &self.wall.receipt {
+                for i in 0..receipt.0.changes.len() {
+                    out.push((
+                        receipt.0.command_id.as_str(),
+                        GameplaySample::Dirty(receipt, i, 1.),
+                    ));
+                }
+            }
+            for pair in route.points().windows(2) {
+                out.push(("wall", GameplaySample::Link(pair[0], pair[1])));
+            }
             if let Some(id) = support {
                 out.push((
                     id,

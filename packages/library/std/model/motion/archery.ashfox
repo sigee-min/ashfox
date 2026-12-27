@@ -124,7 +124,7 @@ module archery {
   }
 
   export motion bow_flex_release : bow.BowRig {
-    purpose = action; duration = 0.55s; fps = 60; loop = once; rest_relative = true;
+    purpose = action; duration = 0.55s; fps = 60; loop = hold_on_last_frame; rest_relative = true;
     track upper_limb.rotation {
       key 0s = (22.6287deg, 0, 0) linear;
       key 0.04s = (22.6287deg, 0, 0) linear;

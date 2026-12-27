@@ -88,16 +88,18 @@ Ashfox는 컴파일된 빌드 산출물과 함께 Three.js와 Bevy 0.20.1 런타
 
 위에서 내보낸 항구 월드를 그대로 씁니다. `std/asset/folk/arcana/pathfinder`, `std/asset/prop/shortbow`, `std/asset/prop/freight_cart` 모델을 넣고 최근접 필터링으로 [게임 팩](game-assets.md)을 빌드합니다. 각 경로의 마지막 이름을 에셋 ID로 씁니다. 내보낼 Pathfinder 사본에서 `"std/model/motion/humanoid/tasks"`를 `tasks`로 가져오고 모션 목록에 `sit = tasks.straight_sit`을 추가합니다. 팩의 `game-assets` 디렉터리 전체를 `current.json` 옆에 `crossing`이라는 이름으로 놓습니다. 이 예제는 모델 매니페스트를 직접 읽으므로 상점 아틀라스가 필요 없습니다.
 
-- Three.js에서는 내보낸 `session.ts`에서 `playCrossing`을 가져옵니다. 인자 세 개와 종료 함수 사용법은 `playHarbor`와 같습니다.
-- Bevy에서는 `ASHFOX_CROSSING=1 ASHFOX_REAL_EXPORT_DIR=/absolute/harbor cargo run --locked --features session --example session`을 실행합니다.
+- Three.js에서는 내보낸 `session.ts`의 `playCrossing(parent, root, scenario, host)`를 호출합니다. 앞의 세 인자와 종료 함수는 `playHarbor`와 같습니다. 네 번째 인자는 플레이어별 [블록 호스트](cli.md#local-block-edits) 연결입니다. Node에서 원본 월드로 `openBlockHost`를 열고 `prepare(command)`, `confirm(receipt)`, `discard(command, reason)`, `close()`를 연결합니다. 바이너리 범위를 `Uint8Array`로 전달하고 종료할 때 호스트를 닫습니다.
+- Bevy에서는 설치한 `ashfox`를 PATH에 추가하고 `ASHFOX_WORLD_SOURCE=assets/worlds/fantasy_harbor.ashfox ASHFOX_CROSSING=1 ASHFOX_REAL_EXPORT_DIR=/absolute/harbor cargo run --locked --features session --example session`을 실행합니다. 원본 경로는 실행 디렉터리 기준입니다. 다시 실행해도 저장을 유지하려면 `ASHFOX_CHECKPOINT`에 전용 저장 파일 경로를 지정합니다.
 
-WASD로 걷습니다. 문을 향해 E를 눌러 문짝을 움직입니다. 활에 다가가 F로 장착합니다. 표적을 향해 Z를 누른 채 스페이스바로 발사합니다. G로 현재 판정 모양을 확인합니다. 수레 승차 지점에서 B로 타고 W 또는 S로 운전한 뒤 다시 B로 내립니다. 하차 후 K로 저장하고 다른 곳으로 걸어갔다가 L로 복원한 뒤 계속 걷습니다. 이 체크포인트는 열린 장면에서 보행 상태와 문 상태를 메모리에 보관합니다.
+WASD로 걷습니다. 문을 향해 E를 눌러 문짝을 움직입니다. 활에 다가가 F로 장착합니다. 표적을 향해 Z를 누른 채 스페이스바로 발사합니다. G로 현재 판정 모양을 확인합니다. 수레 승차 지점에서 B로 타고 W 또는 S로 운전한 뒤 다시 B로 내립니다. 하차 후 K로 저장하고 다른 곳으로 걸어갔다가 L로 복원한 뒤 계속 걷습니다. 무기를 장착한 채 지상에서 문이 멈춘 뒤 저장합니다.
 
 월드 셀을 아직 읽지 못하면 경로가 비었다고 판단할 수 없습니다. 로드를 기다린 뒤 다시 시도합니다. 쿼리가 잘리면 범위를 좁히거나 공간 쿼리 예산을 늘립니다. 승차가 거부되면 계속 걸을 수 있습니다. 좌석 크기와 접근 공간, 소켓 아래 지지면을 확인합니다. 내릴 곳이 막히면 탑승 상태가 유지됩니다. 수레를 빈 곳으로 옮겨 다시 시도합니다.
 
 다른 팩을 쓰려면 `harbor.json`의 `crossing`에서 모델 ID, 손 소켓, 발사 기준점, 클립 이름과 시작 위치를 바꿉니다. 차량에는 포즈에 맞춘 충돌 형상과 좌석이 있어야 합니다. 보행 캡슐과 착석 검사 형상을 탑승자에 맞춥니다. 배치와 문짝 ID는 실제 내보낸 월드와 일치해야 합니다.
 
-**벽 편집.** 이 예제는 벽을 뚫는 단계를 건너뜁니다. 블록 명령을 컴파일하는 호스트에서는 아래 방법으로 반영이 끝난 편집을 확인할 수 있습니다.
+**벽 편집** — 문 왼쪽 벽을 향해 걸어 막히는지 확인합니다. G로 표시를 켜고 X로 `crossing.wall`의 두 블록을 제거합니다. 반영이 끝나면 주황색으로 표시한 변경 영역을 파란 경로가 통과합니다. W로 집 안에 들어간 뒤 S로 밖으로 나옵니다. K로 저장한 뒤 다른 곳으로 걸어가서 L로 복원합니다. 보행 위치, 문, 열린 벽과 변경 리비전이 저장 시점과 같아야 합니다. 같은 탭을 새로 고치거나 저장 파일로 Bevy를 다시 실행한 경우에는 무기를 다시 장착한 뒤 L을 누릅니다. 원본 월드에 저장된 첫 편집을 다시 반영합니다. 통로를 비운 뒤 X로 벽을 복구하면 보행과 경로가 다시 막힙니다.
+
+월드 이름, 인덱스 해시와 세션 세대가 호스트와 일치해야 합니다. 점유 중이면 비켜서 다시 시도합니다. 로딩이나 용량 문제라면 타일 로드와 호스트 바이트 한도를 확인합니다. 승인 여부가 불명확할 때는 재시도 전에 호스트 상태와 반영 결과를 확인합니다.
 
 ### 고정 스텝 하나 살펴보기
 

@@ -153,16 +153,18 @@ For a second skin, copy the sprite sources referenced in `art` into a user pack 
 
 Use the same exported Harbor world as above. Build a nearest-filtered [game pack](game-assets.md) with the three model sources `std/asset/folk/arcana/pathfinder`, `std/asset/prop/shortbow` and `std/asset/prop/freight_cart`. Use their final names as asset IDs. In the exported copy of Pathfinder, import `"std/model/motion/humanoid/tasks"` as `tasks` and add `sit = tasks.straight_sit` to the motion list. Put the pack’s entire `game-assets` directory beside `current.json` as `crossing`. This route reads the model manifest directly and needs no shop atlas.
 
-- In Three.js, import `playCrossing` from the emitted `session.ts`. Use the same three arguments and cleanup function as `playHarbor`.
-- In Bevy, run `ASHFOX_CROSSING=1 ASHFOX_REAL_EXPORT_DIR=/absolute/harbor cargo run --locked --features session --example session`.
+- In Three.js, import `playCrossing(parent, root, scenario, host)` from the emitted `session.ts`. Use the first three arguments and stop function from `playHarbor`. Supply one [block host](cli.md#local-block-edits) connection per player. In Node open `openBlockHost` on the authored world. Forward `prepare(command)`, `confirm(receipt)` and `discard(command, reason)` asynchronously, transporting binary ranges as `Uint8Array`. Close the host on `close()`.
+- In Bevy, put the installed `ashfox` on PATH and run `ASHFOX_WORLD_SOURCE=assets/worlds/fantasy_harbor.ashfox ASHFOX_CROSSING=1 ASHFOX_REAL_EXPORT_DIR=/absolute/harbor cargo run --locked --features session --example session`. Resolve the source path from the launch directory. Set `ASHFOX_CHECKPOINT` to a dedicated save file to keep the checkpoint across launches.
 
-Walk with WASD. Face the door and press E to move the leaf. Approach the bow and press F to equip it. Face the target, hold Z and press Space to fire. Press G to inspect the live geometry. Approach the cart on its entry side, press B to board, drive with W or S and press B again to get off. After leaving the seat, press K to save a checkpoint, walk away, press L to restore and continue walking. The checkpoint keeps the free motor and the door state in memory for this loaded scene.
+Walk with WASD. Face the door and press E to move the leaf. Approach the bow and press F to equip it. Face the target, hold Z and press Space to fire. Press G to inspect the live geometry. Approach the cart on its entry side, press B to board, drive with W or S and press B again to get off. After leaving the seat, press K to save a checkpoint, walk away, press L to restore and continue walking. Save on foot with the weapon equipped and the door at rest.
 
 A missing world cell cannot certify a clear path. Wait for residency and retry. If a cast reports truncation, narrow the query or increase the spatial allowance. A denied boarding attempt leaves the player on foot. Check the seat capacity, approach clearance and support under the socket. A blocked exit keeps the rider attached. Move the vehicle to a clear landing and retry.
 
 For another pack, change the model IDs, hand socket, projectile anchor, clip names and starting positions under `crossing` in `harbor.json`. Supply a carrier with posed collision and a seat. Match the free capsule and seated probes to the rider. Keep the placement and leaf IDs tied to the actual world export.
 
-**Wall edit.** This route skips the wall opening. A host that compiles block commands can inspect a successful publication as described below.
+**Wall edit** — Walk into the wall left of the door to check that it blocks you. Turn inspection on with G and press X to remove both `crossing.wall` cells. Wait for publication. The blue route should cross the orange dirty cells. Walk inside with W and back out with S. Save with K, move away and restore with L. Check the foot position, door, opening and dirty revision against the save. To replay the first cut on a fresh world, reload the same browser tab or relaunch Bevy with the checkpoint file, equip the weapon again and press L. Stand clear and press X to rebuild the wall. Walking and the route should stop at it again.
+
+Match the world name, index digest and session generation to the host. Move clear on an occupancy refusal. Check tile residency and the host byte budget on loading or capacity failures. If confirmation fails, verify the host state against the published receipt before retrying.
 
 ### Inspect one fixed step
 
