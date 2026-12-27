@@ -70,6 +70,7 @@ const THREE_SPEC_MODULES: readonly string[] = [
   'gameplay/entities.ts',
   'gameplay/combat.ts',
   'gameplay/mount.ts',
+  'gameplay/interact.ts',
 ];
 
 /** Layer 2 adapter contract and shared parsers every revision bridge builds on. */
@@ -196,6 +197,8 @@ const THREE_CORE_MODULES: readonly string[] = [
   'gameplay/combat/geometry.ts',
   'gameplay/combat/index.ts',
   'gameplay/mount/index.ts',
+  'gameplay/interact/sweep.ts',
+  'gameplay/interact/index.ts',
   'spatial/regional.ts',
   'regionalWorld.ts',
   'runtime.ts',

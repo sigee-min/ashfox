@@ -85,6 +85,8 @@ export const BEVY_WORKSPACE_FILES: readonly string[] = Object.freeze([
   'src/gameplay/combat/mod.rs',
   'src/gameplay/combat/sweep.rs',
   'src/gameplay/mount/mod.rs',
+  'src/gameplay/interact/mod.rs',
+  'src/gameplay/interact/sweep.rs',
   'src/gameplay/entities/collision.rs',
   'src/ux/mod.rs',
   'src/ux/feedback/mod.rs',
