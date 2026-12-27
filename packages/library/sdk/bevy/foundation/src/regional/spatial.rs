@@ -162,6 +162,7 @@ pub struct Instance<'a> {
     pub root: Frame,
     /// World frames sampled at this step.
     pub poses: BTreeMap<String, Frame>,
+    placement: Option<super::RegionalPlacement>,
     leaves: Option<(usize, std::sync::Arc<StructureLeaves>)>,
 }
 impl<'a> Instance<'a> {
@@ -172,6 +173,7 @@ impl<'a> Instance<'a> {
             body,
             root,
             poses: BTreeMap::new(),
+            placement: None,
             leaves: None,
         }
     }
@@ -688,13 +690,24 @@ pub fn spatial_leaf<'a>(
         Frame::yaw(origin, 0.),
     )];
     let mut templates = BTreeMap::new();
-    let mut add = |id: String, index: usize, anchor: Frame| -> Option<()> {
+    let mut add = |id: String,
+                   index: usize,
+                   anchor: Frame,
+                   placement: Option<&super::RegionalPlacement>|
+     -> Option<()> {
         let [x, z] = header.archetypes.get(index)?.pivot;
         let root = Frame {
             pos: anchor.point(V::new(-x, 0., -z) * meters).into(),
             ..anchor
         };
         let mut item = Instance::new(id, body_of(index)?, root);
+        if header.archetypes[index]
+            .interior
+            .as_ref()
+            .is_some_and(|i| !i.rooms.is_empty())
+        {
+            item.placement = placement.cloned();
+        }
         let specs = &header.archetypes[index].leaves;
         if !specs.is_empty() {
             let template = templates.entry(index).or_insert_with(|| {
@@ -711,7 +724,7 @@ pub fn spatial_leaf<'a>(
                 V::new(p.x, f64::from(p.y) * 0.5, p.z) * meters,
                 90. * f64::from(p.turn),
             );
-            add(p.id.clone(), p.archetype, anchor)?;
+            add(p.id.clone(), p.archetype, anchor, Some(p))?;
             if let Some(inside) = &header.archetypes[p.archetype].interior {
                 for (i, prop) in inside.props.iter().enumerate() {
                     let frame = Frame::yaw(V::from(prop.position) * meters, prop.rotation);
@@ -719,6 +732,7 @@ pub fn spatial_leaf<'a>(
                         serde_json::json!([p.id, i]).to_string(),
                         prop.archetype,
                         anchor.compose(frame),
+                        None,
                     )?;
                 }
             }
@@ -733,14 +747,21 @@ pub fn spatial_room<'a>(
     header: &'a super::RegionalHeader,
     point: V,
 ) -> Option<(&'a str, &'a str)> {
+    let room = room_record(p, header, point)?;
+    Some((&room.id, room.id.rsplit_once('/')?.0))
+}
+fn room_record<'a>(
+    p: &super::RegionalPlacement,
+    header: &'a super::RegionalHeader,
+    point: V,
+) -> Option<&'a super::StructureRoomRecord> {
     let inside = header.archetypes.get(p.archetype)?.interior.as_ref()?;
     let local = point / header.block_meters - V::new(p.x, f64::from(p.y) * 0.5, p.z);
     let at =
         (Frame::yaw(V::ZERO, -90. * f64::from(p.turn)).point(local) - V::from(inside.origin)) * 16.;
-    let room = inside.rooms.iter().find(|r| {
+    inside.rooms.iter().find(|r| {
         (0..3).all(|i| at[i] >= f64::from(r.clear[i]) && at[i] < f64::from(r.clear[i + 3]))
-    })?;
-    Some((&room.id, room.id.rsplit_once('/')?.0))
+    })
 }
 
 impl Cast {

@@ -65,6 +65,7 @@ const THREE_SPEC_MODULES: readonly string[] = [
   'streaming/index.ts',
   'regionalMovement.ts',
   'spatial.ts',
+  'acoustics.ts',
   'gameplay/control.ts',
   'gameplay/view.ts',
   'gameplay/entities.ts',

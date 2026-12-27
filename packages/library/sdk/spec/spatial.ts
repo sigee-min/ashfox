@@ -508,7 +508,11 @@ export function spatialRooms(entity: SpatialInstance, point: SpatialPoint, block
   );
   return interior.rooms
     .filter(({ clear }) => axes.every((i) => at[i]! >= clear[i] && at[i]! < clear[i + 3]!))
-    .map(({ id }) => ({ id, floor: id.slice(0, id.lastIndexOf('/')) }));
+    .map(({ id, acousticSpace }) => ({
+      id,
+      acousticSpace,
+      floor: id.slice(0, id.lastIndexOf('/')),
+    }));
 }
 
 function candidates(snapshot: SpatialSnapshot, { min, max }: SpatialBounds) {

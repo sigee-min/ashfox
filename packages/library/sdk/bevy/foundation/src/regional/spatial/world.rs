@@ -477,6 +477,7 @@ pub struct SpatialTicket {
 pub struct SpatialLeaf {
     ticket: SpatialTicket,
     tree: Tree,
+    rooms: BTreeMap<String, crate::regional::RegionalPlacement>,
     structures: BTreeMap<String, DoorTree>,
 }
 struct DoorTree {
@@ -555,6 +556,10 @@ impl SpatialTicket {
         tree.build(0..tree.features.len());
         SpatialLeaf {
             ticket: self.clone(),
+            rooms: items
+                .iter()
+                .filter_map(|e| e.placement.as_ref().map(|p| (e.id.clone(), p.clone())))
+                .collect(),
             tree,
             structures,
         }
@@ -722,6 +727,20 @@ impl SpatialWorld {
         }
         self.leaves.insert(tile, leaf);
         true
+    }
+    pub(in crate::regional) fn acoustic_space<'a>(
+        &self,
+        p: V,
+        id: &str,
+        header: &'a crate::regional::RegionalHeader,
+    ) -> Option<&'a str> {
+        let tile = TileKey::new(
+            0,
+            (p.x / self.side).floor() as i32,
+            (p.z / self.side).floor() as i32,
+        );
+        let placement = self.leaves.get(&tile)?.rooms.get(id)?;
+        Some(&room_record(placement, header, p)?.acoustic_space)
     }
     /// Convert a local probe or pose after OriginShift to absolute metres.
     pub fn world_point(&self, local: V) -> V {
