@@ -164,10 +164,11 @@ fn mesh(
     if scale.x != across || scale.z != across {
         return None;
     }
+    let mut pattern = glb.elements(&a["TEXCOORD_0"], 5123, 2, false)?;
     let surface = glb.elements(&a["TEXCOORD_1"], 5123, 2, true)?;
     let sky = glb.elements(&a["_SKY_EDGE"], 5121, 4, true)?;
     let light = glb.elements(&a["_LIGHT_ST"], 5121, 4, false)?;
-    if [surface.len(), sky.len(), light.len()] != [count; 3] {
+    if [pattern.len(), surface.len(), sky.len(), light.len()] != [count; 4] {
         return None;
     }
     let mut grid = Vec::with_capacity(count);
@@ -179,7 +180,10 @@ fn mesh(
         }
         let flags = i16::from_le_bytes([axis(n)? | ((level as u8) << 3), uv[2]]);
         grid.push([x, y, z, flags]);
-        params.push([u16::from_le_bytes([uv[0], uv[1]]), 0]);
+        // The contact ramp lands on multiples of 1/32. Its high byte leaves room
+        // for the fractional part of V, in 1/256 m, without growing the vertex.
+        let contact = u16::from_le_bytes([uv[0], uv[1]]).saturating_add(128) & 0xff00;
+        params.push([contact | u16::from(pattern.next()?[2]), 0]);
         lamps.push([s[0], s[1], l[0], l[1]]);
     }
     mesh.insert_attribute(GRID, Values::Sint16x4(grid));

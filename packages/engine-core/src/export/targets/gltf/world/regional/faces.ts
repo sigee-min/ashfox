@@ -93,6 +93,8 @@ export interface Face {
   readonly a1: number;
   readonly b0: number;
   readonly b1: number;
+  /** Column top for a surface side offset from the world pattern. */
+  readonly top?: number;
 }
 
 const NORMALS: Record<Facing, readonly [number, number, number]> = {
@@ -140,7 +142,7 @@ const quadOf = ({ spec, side }: TileMesh, face: Face): Quad => {
   const mirrored = facing === 'east' || facing === 'north';
   const origin = (alongZ ? originZ : originX) * blockMeters;
   const u = fraction(mirrored ? -(origin + a1 * step) : origin + a0 * step);
-  const v = fraction(-y(b1));
+  const v = face.top === undefined ? fraction(-y(b1)) : y(face.top - b1);
   const w = (a1 - a0) * step;
   const h = y(b1) - y(b0);
   const [from, to] = mirrored ? [x(a1), x(a0)] : [x(a0), x(a1)];

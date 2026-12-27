@@ -249,6 +249,7 @@ const wideTile = (plan: regional.RegionalPlan, context: delivery.RegionalContext
   assert.equal(doc.accessors[uv]!.normalized ?? false, false, 'ground UVs use integer units');
   const { positions, indices, uvs } = decodePrimitive(doc, bin, doc.nodes[0]!, 0);
   const tops = new Map<string, number>();
+  const lips = new Set<number>();
   for (let at = 0; at < indices.length; at += 6) {
     const corners = [...indices.subarray(at, at + 6)];
     const face = [0, 1, 2].map((axis) => corners.map((corner) => positions[corner * 3 + axis]!));
@@ -258,6 +259,10 @@ const wideTile = (plan: regional.RegionalPlan, context: delivery.RegionalContext
     if (low[1] !== high[1]) {
       const v = corners.map((corner) => uvs[corner * 2 + 1]! / 256);
       assert.equal(Math.max(...v) - Math.min(...v), high[1]! - low[1]!);
+      if (high[1]! - low[1]! === bm) {
+        lips.add(high[1]! % 1);
+        assert.equal(Math.min(...v), 0, 'surface side starts at its own top');
+      }
       if (high[1]! - low[1]! > 32) assert.ok(Number.isInteger((Math.max(...v) + low[1]!) / 32));
       continue;
     }
@@ -267,6 +272,7 @@ const wideTile = (plan: regional.RegionalPlan, context: delivery.RegionalContext
       }
     }
   }
+  assert.ok(lips.has(0.5) && lips.has(0));
   assert.equal(tops.size, side * side, 'a column without its ground');
   const sea = terrain.seaLevelTicks;
   for (const [key, y] of tops) {

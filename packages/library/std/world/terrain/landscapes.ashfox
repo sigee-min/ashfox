@@ -21,7 +21,6 @@ module landscapes {
     patch = 3b;
     layer granite { block = natural.AlpineRockSurface; weight = 5; }
     layer cliff { block = natural.AlpineCliffSurface; weight = 3; }
-    layer lichen { block = natural.TundraLichenSurface; weight = 1; }
   }
   export surface beach {
     patch = 2b;
