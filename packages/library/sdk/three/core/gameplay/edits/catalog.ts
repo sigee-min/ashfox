@@ -71,8 +71,10 @@ export class BlockCatalog {
     if (design.interior.shell) roles.add('interior.glb');
     for (const [i, file] of design.files.entries()) {
       const bytes = new Uint8Array(files[i]!);
+      if (!roles.delete(file.role)) throw new Error('Unexpected placement file');
+      if (!bytes.length && original.files.some((f) => JSON.stringify(f) === JSON.stringify(file)))
+        continue;
       if (
-        !roles.delete(file.role) ||
         file.path !== 'edits/' + ticket.revision + '/' + slot + '/' + file.role ||
         file.bytes !== bytes.length
       )
@@ -157,9 +159,11 @@ export class BlockCatalog {
           (change && b.archetype !== (this.active.get(p.id) ?? change.source))
         )
           throw new Error('Mismatched placement');
-        if (change && !tile.level) found.add(p.id);
+        if (change) found.add(tile.level + '/' + p.id);
       }
     }
-    if (found.size !== planned.size) throw new Error('Missing placement owner');
+    // Each placement has a single owner at every level, including the root.
+    if (found.size !== planned.size * (source.index.header.rootLevel + 1))
+      throw new Error('Missing placement owner');
   }
 }

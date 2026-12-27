@@ -4,6 +4,7 @@ import type { Vec3 } from '../../../model/identity';
 import { linearTintFromHex } from '../../../textures/colorSpace';
 import { clamp01 } from '@ashfox/internal-contracts';
 import {
+  type CompiledInteriorRoom,
   type InteriorSubVoxelIR,
   type StructureLightingField,
   SUBVOXEL_UNITS_PER_BLOCK,
@@ -156,7 +157,7 @@ const casterDistSq16 = (c: CasterEntry, x16: number, y16: number, z16: number): 
  * metres, bounded by `ART_DIRECTION_CONTACT.referenceScaleM` and floored at `minVisibility`.
  */
 const sampleContactVisibility = (
-  grid: ReadonlyMap<number, readonly CasterEntry[]>,
+  grid: Pick<ReadonlyMap<number, readonly CasterEntry[]>, 'get'>,
   aoStrength: number,
   pt: Vec3,
   nrm: Vec3,
@@ -410,7 +411,7 @@ const rayHitsCaster = (
 };
 
 const isSegmentOccluded = (
-  grid: ReadonlyMap<number, readonly CasterEntry[]>,
+  grid: Pick<ReadonlyMap<number, readonly CasterEntry[]>, 'get'>,
   ox: number,
   oy: number,
   oz: number,
@@ -451,7 +452,7 @@ const isSegmentOccluded = (
 
 const sampleWarmRgbAt = (
   lights: readonly RoomLightSource[],
-  grid: ReadonlyMap<number, readonly CasterEntry[]>,
+  grid: Pick<ReadonlyMap<number, readonly CasterEntry[]>, 'get'>,
   pt: Vec3,
   nrm: Vec3,
   skipId: string,
@@ -533,59 +534,80 @@ const buildRoomCasterGrid = (ir: InteriorSubVoxelIR): ReadonlyMap<number, readon
       .map(buildCasterEntry),
   );
 
-const bakeWarmLightWithGrid = (
-  ir: InteriorSubVoxelIR,
-  grid: ReadonlyMap<number, readonly CasterEntry[]>,
-  anchors: readonly CompiledAnchor[] = [],
-  boundsFrom?: readonly [number, number, number],
-  boundsTo?: readonly [number, number, number],
-): ReadonlyMap<string, Float32Array> => {
-  const lights = resolveRoomLightSources(ir, anchors, boundsFrom, boundsTo);
-  const result = new Map<string, Float32Array>();
-  if (lights.length === 0) return result;
-  for (const box of ir.boxes) {
-    result.set(
-      box.id,
-      bakeBoxLightRgbCorners(box, (pt, nrm) => sampleWarmRgbAt(lights, grid, pt, nrm, box.id)),
-    );
+interface Receiver {
+  readonly cells: ReadonlySet<number>;
+  readonly contact: Float32Array;
+  readonly warm?: Float32Array;
+}
+interface RoomBake {
+  readonly settings: string;
+  readonly cells: ReadonlyMap<number, readonly SubVoxelBoxIR[]>;
+  readonly receivers: ReadonlyMap<SubVoxelBoxIR, Receiver>;
+}
+
+// One reference bake per immutable room input. Edits share the input and
+// replace only the shell. A ray also depends on cells it crossed while empty.
+const roomBakes = new WeakMap<CompiledInteriorRoom['input'], RoomBake>();
+
+const changedCasterCells = (previous: RoomBake | undefined, cells: RoomBake['cells']) => {
+  const dirty = new Set<number>();
+  if (!previous) return dirty;
+  for (const [key, bucket] of previous.cells) {
+    const next = cells.get(key);
+    if (next?.length !== bucket.length || bucket.some((box, i) => box !== next[i])) dirty.add(key);
   }
-  return result;
+  for (const key of cells.keys()) if (!previous.cells.has(key)) dirty.add(key);
+  return dirty;
 };
 
-/**
- * Bakes separate contact visibility (24 floats/box), directional sky visibility (24 floats/box),
- * and occluded mount+box warm light bounce (72 floats/box) using one shared spatial grid.
- */
 export const bakeRoomSurfaceLighting = (
-  ir: InteriorSubVoxelIR,
-  aoStrength: number,
+  room: CompiledInteriorRoom,
   lighting?: StructureLightingField,
-  anchors: readonly CompiledAnchor[] = [],
-  boundsFrom?: readonly [number, number, number],
-  boundsTo?: readonly [number, number, number],
-): {
-  readonly contactAo: ReadonlyMap<string, Float32Array>;
-  readonly skyVisibility: ReadonlyMap<string, Float32Array>;
-  readonly warmLight: ReadonlyMap<string, Float32Array>;
-} => {
+) => {
+  const { ir, contact_ao_strength: aoStrength, anchors, input } = room;
+  const lights = resolveRoomLightSources(ir, anchors, input.bounds_from, input.bounds_to);
+  const settings = JSON.stringify([aoStrength, lights]);
   const grid = buildRoomCasterGrid(ir);
+  const cells = new Map<number, readonly SubVoxelBoxIR[]>();
+  for (const [key, entries] of grid)
+    cells.set(
+      key,
+      entries.map((c) => c.box),
+    );
+  const previous = roomBakes.get(input);
+  const dirty = changedCasterCells(previous, cells);
+  const receivers = new Map<SubVoxelBoxIR, Receiver>();
   const contactAo = new Map<string, Float32Array>();
+  const warmLight = new Map<string, Float32Array>();
   const skyVisibility = new Map<string, Float32Array>();
   for (const box of ir.boxes) {
-    contactAo.set(
-      box.id,
-      bakeBoxCorners(box, 1, (pt, nrm) =>
-        sampleContactVisibility(grid, aoStrength, pt, nrm, box.id),
-      ),
-    );
+    let baked = previous?.settings === settings ? previous.receivers.get(box) : undefined;
+    if (!baked || Array.from(baked.cells).some((key) => dirty.has(key))) {
+      const reads = new Set<number>();
+      const tracked = {
+        get(key: number) {
+          reads.add(key);
+          return grid.get(key);
+        },
+      };
+      const contact = bakeBoxCorners(box, 1, (pt, nrm) =>
+        sampleContactVisibility(tracked, aoStrength, pt, nrm, box.id),
+      );
+      const warm = lights.length
+        ? bakeBoxLightRgbCorners(box, (pt, nrm) =>
+            sampleWarmRgbAt(lights, tracked, pt, nrm, box.id),
+          )
+        : undefined;
+      baked = { cells: reads, contact, warm };
+    }
+    receivers.set(box, baked);
+    contactAo.set(box.id, baked.contact);
+    if (baked.warm) warmLight.set(box.id, baked.warm);
     skyVisibility.set(
       box.id,
       bakeBoxCorners(box, 1, (pt, nrm) => sampleCornerSky(pt, nrm, lighting)),
     );
   }
-  return {
-    contactAo,
-    skyVisibility,
-    warmLight: bakeWarmLightWithGrid(ir, grid, anchors, boundsFrom, boundsTo),
-  };
+  if (!previous) roomBakes.set(input, { settings, cells, receivers });
+  return { contactAo, skyVisibility, warmLight };
 };

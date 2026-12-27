@@ -1901,7 +1901,9 @@ export interface RegionalDirty {
   readonly after: RegionalTileRecord['sections'];
 }
 
-/** Target epoch and revision travel with every asynchronous result. */
+/** Target epoch and revision travel with every asynchronous result.
+ * With a committed overlay, send only differing sections in pack order.
+ * Empty bytes attest that the full record matches the committed dependency. */
 export interface RegionalCompletion {
   readonly ticket: RegionalRevision;
   readonly key: string;
@@ -1939,6 +1941,37 @@ const pendingPacks = (
   }
   return pending;
 };
+
+function* replacementSections(record: RegionalTileRecord, previous: RegionalReplacement) {
+  for (const name of REGIONAL_SECTION_ORDER) {
+    const range = record.sections[name];
+    if (!range) continue;
+    const old = previous.record.sections[name];
+    yield {
+      range,
+      reuse: old?.sha256 === range.sha256 && old.length === range.length ? old : undefined,
+    };
+  }
+}
+
+function restorePack(
+  record: RegionalTileRecord,
+  bytes: Uint8Array,
+  previous?: RegionalReplacement,
+) {
+  if (bytes.length === record.pack.bytes) return new Uint8Array(bytes);
+  if (!previous || !bytes.length) return fail('missing pack');
+  const pack = new Uint8Array(record.pack.bytes);
+  let at = 0;
+  for (const { range, reuse } of replacementSections(record, previous)) {
+    const start = reuse?.offset ?? at;
+    const source = reuse ? previous.bytes : bytes;
+    pack.set(source.subarray(start, start + range.length), range.offset);
+    if (!reuse) at += range.length;
+  }
+  if (at !== bytes.length) fail('wrong section size');
+  return pack;
+}
 
 const checkReplacement = async ({ record, bytes }: RegionalReplacement) => {
   if ('sha256:' + (await digestHex(bytes)) !== record.pack.sha256) fail('corrupt tile');
@@ -2004,6 +2037,27 @@ export class RegionalEdits {
     return this.#changes.get(key)?.bytes.slice();
   }
 
+  /** First touch supplies a full pack. Later tickets can borrow verified sections. */
+  changedBytes(record: RegionalTileRecord, bytes: Uint8Array) {
+    const previous = this.#changes.get(regionalChunkKey(this.#revision.world, record));
+    if (!previous) return bytes;
+    let at = 0;
+    const parts = [];
+    for (const { range, reuse } of replacementSections(record, previous)) {
+      if (reuse) continue;
+      parts.push(bytes.subarray(range.offset, range.offset + range.length));
+      at += range.length;
+    }
+    if (!at || at === bytes.length) return bytes;
+    const changed = new Uint8Array(at);
+    at = 0;
+    for (const part of parts) {
+      changed.set(part, at);
+      at += part.length;
+    }
+    return changed;
+  }
+
   #include(keys: Set<string>, x: number, z: number, owner: boolean) {
     for (let level = 0; level <= this.#base.header.rootLevel; level++) {
       const key = regionalChunkKey(this.#revision.world, { level, x, z });
@@ -2034,6 +2088,13 @@ export class RegionalEdits {
     return [...keys].sort();
   }
 
+  #checkRetained(next: ReadonlyMap<string, RegionalReplacement>) {
+    if (next.size > this.#tiles) fail('too many retained chunks');
+    let held = 0;
+    for (const { bytes } of next.values())
+      if ((held += bytes.length) > this.#bytes) fail('too many retained bytes');
+  }
+
   /** Validate against the planner's records, independently of completion order. The
    * returned function is the only mutation. Invoke it once at the frame boundary. */
   async prepare(
@@ -2052,47 +2113,56 @@ export class RegionalEdits {
     const pending = pendingPacks(revision, completed, this.#bytes);
     const next = new Map(this.#changes);
     const dirty = new Map<string, RegionalDirty>();
-    const checks: RegionalReplacement[] = [];
+    const checks = new Map<string, RegionalReplacement>();
+    let remaining = this.#bytes;
+    const retained = new Set<string>();
     for (const input of records) {
       const record = readTile(structuredClone(input));
       const key = regionalChunkKey(revision.world, record);
       const old = this.#original(key) ?? fail('unknown chunk');
       const bytes = pending.get(key) ?? fail('missing completion');
       pending.delete(key);
+      const current = this.#changes.get(key)?.record ?? old;
+      if (!bytes.length && JSON.stringify(current) === JSON.stringify(record)) {
+        retained.add(key);
+        continue;
+      }
       if (
         old.pack.path !== record.pack.path ||
         old.children !== record.children ||
         old.neighbours !== record.neighbours ||
-        bytes.length !== record.pack.bytes
+        (remaining -= record.pack.bytes) < 0
       )
         fail('changed topology or size');
       checkRegionalSections(record, this.#base.header.bounds);
-      const current = this.#changes.get(key)?.record ?? old;
       dirty.set(key, { key, before: current.sections, after: record.sections });
-      const entry = { record, bytes: new Uint8Array(bytes) };
-      checks.push(entry);
+      const entry = { record, bytes: restorePack(record, bytes, this.#changes.get(key)) };
+      checks.set(key, entry);
       if (JSON.stringify(record) === JSON.stringify(old)) next.delete(key);
       else next.set(key, entry);
     }
-    if (next.size > this.#tiles) fail('too many retained chunks');
-    let held = 0;
-    for (const { bytes } of next.values())
-      if ((held += bytes.length) > this.#bytes) fail('too many retained bytes');
-    const ranges = keys.map((key) => dirty.get(key) ?? fail('missing dependency'));
-    for (const entry of checks) {
+    this.#checkRetained(next);
+    const ranges = keys
+      .filter((key) => !retained.has(key))
+      .map((key) => dirty.get(key) ?? fail('missing dependency'));
+    for (const key of keys) {
       checkRegionalChildren(
-        entry.record,
+        next.get(key)?.record ?? this.#original(key)!,
         (k) => next.get(revision.world + '/' + k)?.record ?? this.#base.tiles.get(k),
       );
-      await checkReplacement(entry);
     }
+    for (const entry of checks.values()) await checkReplacement(entry);
     const result = structuredClone(ranges);
-    return () => {
+    const publish = () => {
       if (this.#revision !== previous) fail('stale frame');
       this.#changes = next;
       this.#revision = revision;
       return result;
     };
+    return Object.assign(publish, {
+      staged: () =>
+        new Map(Array.from(checks, ([key, entry]) => [key, entry.bytes.slice()] as const)),
+    });
   }
 
   /** Stream one ordinary generation in original postorder. Capture once before any I/O. */
