@@ -313,7 +313,7 @@ export async function compileBlockEdits(
     completed: packs.map(({ record, file }) => ({
       ticket,
       key: regionalChunkKey(ticket.world, record),
-      bytes: file.bytes,
+      bytes: tiles.changedBytes(record, file.bytes),
     })),
   };
   return { product, state: { ground, instances, children } };

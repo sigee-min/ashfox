@@ -454,10 +454,6 @@ export class RegionalSpatial extends SpatialWorld {
     else signal?.addEventListener('abort', cancel, { once: true, signal: edit.signal });
     try {
       scope.throwIfAborted();
-      const packs = new Map(
-        completed.filter((c) => c.bytes.length).map((c) => [c.key, new Uint8Array(c.bytes)]),
-      );
-      const records = dependencies.filter((t) => packs.has(regionalChunkKey(ticket.world, t)));
       const leaves = this.changedLeaves(dependencies);
       const valid = leaves.map((t) => {
         const key = regionalTileKey(0, t.x, t.z),
@@ -467,6 +463,12 @@ export class RegionalSpatial extends SpatialWorld {
       const edits = await source.edits(revision.world, revision.generation, limit, scope);
       const swap = await edits.prepare(ticket, columns, dependencies, completed);
       scope.throwIfAborted();
+      const packs = new Map<string, Uint8Array<ArrayBuffer>>();
+      for (const { key } of completed) {
+        const bytes = swap.staged(key);
+        if (bytes) packs.set(key, bytes);
+      }
+      const records = dependencies.filter((t) => packs.has(regionalChunkKey(ticket.world, t)));
       const { staged, next } = await this.catalog.stage(
         source,
         ticket,

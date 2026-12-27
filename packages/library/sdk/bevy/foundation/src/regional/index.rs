@@ -1329,7 +1329,7 @@ pub struct RegionalCompletion {
     pub ticket: RegionalRevision,
     /// World-scoped chunk.
     pub key: String,
-    /// Complete immutable pack, or empty for an identical committed record.
+    /// First pack or changed sections in pack order. Empty retains an identical record.
     pub bytes: Vec<u8>,
 }
 
@@ -1360,6 +1360,44 @@ pub struct RegionalEdits {
 struct Prepared {
     revision: RegionalRevision,
     packs: Packs,
+}
+
+fn restore_pack(
+    record: &RegionalTileRecord,
+    bytes: Vec<u8>,
+    previous: Option<&(RegionalTileRecord, Vec<u8>)>,
+) -> Result<Vec<u8>, RegionalError> {
+    if bytes.len() as u64 == record.pack.bytes {
+        return Ok(bytes);
+    }
+    let Some((old, verified)) = previous.filter(|_| !bytes.is_empty()) else {
+        return fail("missing pack");
+    };
+    let mut pack = Vec::new();
+    let mut input = bytes.as_slice();
+    for name in REGIONAL_SECTION_ORDER {
+        let Some(range) = record.sections.get(name) else {
+            continue;
+        };
+        if let Some(prior) = old
+            .sections
+            .get(name)
+            .filter(|r| r.sha256 == range.sha256 && r.length == range.length)
+        {
+            pack.extend_from_slice(
+                &verified[prior.offset as usize..(prior.offset + prior.length) as usize],
+            );
+        } else if let Some((section, rest)) = input.split_at_checked(range.length as usize) {
+            pack.extend_from_slice(section);
+            input = rest;
+        } else {
+            return fail("short section");
+        }
+    }
+    if !input.is_empty() {
+        return fail("excess sections");
+    }
+    Ok(pack)
 }
 
 fn verify_pack(
@@ -1573,6 +1611,7 @@ impl RegionalEdits {
         }
         let mut next = HashMap::new();
         let mut retained = std::collections::HashSet::new();
+        let mut staged = self.bytes as u64;
         for record in records {
             let key = record.key();
             let Some(old) = self.base.tiles.get(&key) else {
@@ -1592,6 +1631,11 @@ impl RegionalEdits {
                 return fail("changed topology");
             }
             check_tile(&record)?;
+            let Some(left) = staged.checked_sub(record.pack.bytes) else {
+                return fail("oversized packs");
+            };
+            staged = left;
+            let bytes = restore_pack(&record, bytes, self.changes.get(&key))?;
             verify_pack(&self.base.header, &record, &bytes)?;
             next.insert(key, (record, bytes));
         }
