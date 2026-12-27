@@ -133,6 +133,8 @@ rig contract는 관절 이름·부모 관계·로컬 프레임·허용 채널·�
 
 관절은 `position`, `rotation`, `scale` 채널 조합(예: `channels = (position, rotation);`)과 선택적 `limits`, `chain`, `ik_limb`, `anchor` 메타데이터를 선언합니다. 각 관절에는 `limits` 블록을 하나만 선언할 수 있으며, 블록 안의 `pitch`, `yaw`, `roll` 범위는 축마다 한 번만 지정할 수 있습니다. motion은 허용 채널만 사용합니다. parent·mirror는 관절 이름(없으면 생략 또는 `none`, 항등 `handedness = right`와 항등 `frame`도 생략 가능)입니다. 프레임의 `x_axis`, `y_axis`, `z_axis`는 부호 있는 직교 축이고 skeleton bind마다 정지 `parent_origin`과 비항등 프레임을 명시합니다.
 
+월드의 배치마다 움직일 단단한 부품에는 리그 관절에 `leaf = hinge_x;`를 선언합니다. `rotation` 채널과 함께 `hinge_x`, `hinge_y`, `hinge_z`를, `position` 채널과 함께 `slide_x`, `slide_y`, `slide_z`를 고릅니다. 축은 닫힌 상태의 skeleton bind를 기준으로 하는 로컬 축입니다. 부모가 있고 자식 관절이 없는 필수 관절을 쓰고, 움직이는 형상을 그 뼈에 둡니다. 관절 ID가 로컬 부품 ID가 됩니다. 지역 월드에서 배치 리그는 게임이 보낸 자세 값을 사용합니다. 단독으로 내보낸 모델은 작성된 클립을 유지합니다.
+
 관절의 기능은 `role`로 선언합니다. 골반에는 `role = hips;`를, 팔다리의 각 마디에는 `upper_limb`, `lower_limb`, `end_limb` 중 하나를 지정합니다. `limb`에는 `arm`, `leg`, `wing`, `tentacle` 중 하나를 지정하고 `side = left;` 또는 `side = right;`로 방향을 표시합니다. 네발 동물은 `pair = front;` 또는 `pair = back;`으로 앞뒤 다리를 구분합니다. 루트에 `locomotion = biped;`를 지정하면 신체 비율에 따라 동작을 조정하고, `locomotion = quadruped;`를 지정하면 네발 보행을 검사합니다. 손에 든 물체의 관절에는 `role = prop; attachment = held;`를 지정합니다.
 
 장비에는 `role = grip;` 또는 `role = armor;`를 지정합니다. 효과 원점에는 `role = effect;`를, 양손 장비의 움직이는 `offhand_grip` 소켓에는 `role = support;`를 씁니다. 장비 소켓에만 부착할 수 있습니다. 방어구 메타데이터에는 호스트 리그가 선언한 슬롯 이름을 씁니다. 독립 아이템은 주 손잡이 위치에 `std/core/hook/combat`의 `WeaponGripAnchor`를 배치합니다. `normal`은 전방의 반대인 로컬 +Z 방향을 가리키며 영벡터일 수 없습니다. 손잡이에 닿아야 하는 입체에는 `grip_contact = true;`를 지정합니다.
