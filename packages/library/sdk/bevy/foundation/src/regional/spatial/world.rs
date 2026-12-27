@@ -480,6 +480,7 @@ pub struct SpatialLeaf {
     structures: BTreeMap<String, DoorTree>,
 }
 struct DoorTree {
+    archetype: usize,
     root: Frame,
     rest: Arc<StructureLeaves>,
     tree: Tree,
@@ -495,6 +496,7 @@ impl DoorTree {
     }
 }
 struct PlacedLeaves {
+    archetype: usize,
     revision: u64,
     cells: std::collections::BTreeSet<TileKey>,
     state: Arc<StructureLeaves>,
@@ -519,7 +521,7 @@ impl SpatialTicket {
         for e in items {
             let first = tree.features.len();
             tree.insert(e, self.scale, 0., |_| V::ZERO);
-            if let Some(rest) = &e.leaves {
+            if let Some((archetype, rest)) = &e.leaves {
                 let mut doors = Tree::default();
                 for i in (first..tree.features.len()).rev() {
                     if tree.features[i].hit.layer == Layer::Door {
@@ -530,6 +532,7 @@ impl SpatialTicket {
                     e.id.clone(),
                     DoorTree {
                         root: e.root,
+                        archetype: *archetype,
                         rest: rest.clone(),
                         tree: doors,
                     },
@@ -671,11 +674,13 @@ impl SpatialWorld {
                 .structures
                 .entry(id.clone())
                 .or_insert_with(|| PlacedLeaves {
+                    archetype: doors.archetype,
                     revision: 0,
                     cells: Default::default(),
                     state: doors.rest.clone(),
                 });
-            if !held.state.frames.keys().eq(doors.rest.frames.keys()) {
+            if held.archetype != doors.archetype {
+                held.archetype = doors.archetype;
                 held.state = doors.rest.clone();
                 held.revision += 1;
             }

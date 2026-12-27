@@ -224,7 +224,7 @@ const createStanding = (header: RegionalHeader, { draw }: RegionalInteriorsDeps)
       ({ at, away }) => !glazed[at.archetype] || away < REGIONAL_INTERIOR_LOAD_METERS,
     );
     const stated = active
-      .map(({ at }) => at.id)
+      .map(({ at }) => JSON.stringify([at.id, at.archetype, at.x, at.y, at.z, at.turn]))
       .sort()
       .join();
     if (stated !== furnished && bind && !bind(active.map(({ at }) => at))) return false;

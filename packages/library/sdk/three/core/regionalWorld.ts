@@ -398,7 +398,16 @@ class RegionalWorld {
       models: this.models,
       draw: this.draw,
     });
-    this.spatial = new RegionalSpatial(source, world.id, options.spatialBudget);
+    this.spatial = new RegionalSpatial(
+      source,
+      world.id,
+      options.spatialBudget,
+      (key, id, state) => {
+        this.draw.moveLeaf(key, id, state);
+        if (state.interior)
+          this.lighting.rooms.moveLeaf(id, state.interior, this.spatial.blockMeters);
+      },
+    );
     this.queries = createRegionalQueries(header, (tx, tz) => {
       const key = regionalTileKey(0, tx, tz);
       // A tile beyond the bounds has no height: there is no ground to ask about.
@@ -1521,19 +1530,7 @@ class RegionalWorld {
       id: world.id,
       spatial: this.spatial,
       leafRevision: (id) => this.spatial.leafRevision(id),
-      poseLeaf: (pose) => {
-        const next = this.spatial.poseLeaf(pose);
-        if (next === undefined) return;
-        const { state } = this.spatial.structures.get(pose.placement)!;
-        this.draw.moveLeaf(
-          this.source.index.header.archetypes.indexOf(state.design),
-          pose.placement,
-          state,
-        );
-        if (state.interior)
-          this.lighting.rooms.moveLeaf(pose.placement, state.interior, this.spatial.blockMeters);
-        return next;
-      },
+      poseLeaf: (pose) => this.spatial.poseLeaf(pose),
       world,
       root,
       get activeTimeStage() {

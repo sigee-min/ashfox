@@ -115,10 +115,11 @@ export class PlacementLeaves {
 export class RegionalSpatial extends SpatialWorld {
   private readonly saved = new Map<string, { state: PlacementLeaves; revision: number }>();
   private readonly cells = new Map<string, string[]>();
-  readonly structures = new Map<
+  private readonly structures = new Map<
     string,
     {
       state: PlacementLeaves;
+      archetype: number;
       root: SpatialInstance['root'];
       cells: Map<string, readonly [number, number]>;
     }
@@ -131,6 +132,7 @@ export class RegionalSpatial extends SpatialWorld {
     private readonly source: RegionalSource,
     world: string,
     budget?: SpatialBudget,
+    private readonly onPose?: (key: number, id: string, state: PlacementLeaves) => void,
   ) {
     const { blockMeters, tileBlocks } = source.index.header;
     super(
@@ -229,7 +231,7 @@ export class RegionalSpatial extends SpatialWorld {
         const state = saved.state;
         for (const [id, pose] of state.poses)
           state.world.set(id, composeSpatialFrame(item.root, pose.frame));
-        held = { state, root: item.root, cells: new Map() };
+        held = { state, archetype: item.archetype, root: item.root, cells: new Map() };
         this.structures.set(item.id, held);
       }
       held.cells.set(key, [x, z]);
@@ -283,7 +285,7 @@ export class RegionalSpatial extends SpatialWorld {
     this.writable();
     held.state.move(spec, value, held.root);
     this.refitDoors(placement, held.cells.values());
-
+    this.onPose?.(held.archetype, placement, held.state);
     return ++saved.revision;
   }
   private release(key: string) {

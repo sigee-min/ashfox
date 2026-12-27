@@ -162,7 +162,7 @@ pub struct Instance<'a> {
     pub root: Frame,
     /// World frames sampled at this step.
     pub poses: BTreeMap<String, Frame>,
-    leaves: Option<std::sync::Arc<StructureLeaves>>,
+    leaves: Option<(usize, std::sync::Arc<StructureLeaves>)>,
 }
 impl<'a> Instance<'a> {
     /// Bind shared rest geometry to a placement before sampling moving frames.
@@ -700,7 +700,7 @@ pub fn spatial_leaf<'a>(
             let template = templates.entry(index).or_insert_with(|| {
                 StructureLeaves::bind(specs, item.body).map(std::sync::Arc::new)
             });
-            item.leaves = Some(template.clone()?);
+            item.leaves = Some((index, template.clone()?));
         }
         out.push(item);
         Some(())

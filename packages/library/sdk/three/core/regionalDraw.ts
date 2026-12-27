@@ -691,18 +691,31 @@ const lightBacking = (
   closed: readonly RegionalPlacement[],
   scale: number,
   lighting: WindowLighting,
+  leaves: RegionalDrawDeps['leaves'],
+  base?: PlacementLeaves,
+  slot?: number,
 ) => {
   const name = (mesh.material as THREE.Material).name;
   const room = design.interior?.rooms.find((r) =>
     name.endsWith('_backing_' + r.id.split('/').pop()),
   );
   if (!room || !closed.length) return;
-  const radiance = windowRadiance(design, room, scale, lighting);
-  const color = mesh.geometry.getAttribute('color');
-  closed.forEach(({ id, turn }, i) => {
-    const { r, g, b } = radiance(id, turn);
+  const index = design.interior!.rooms.indexOf(room);
+  const rest = base?.interior?.rooms[index] ?? room;
+  const radiance = windowRadiance(design, rest, scale, lighting);
+  const color = mesh.geometry.getAttribute('color') as THREE.InstancedBufferAttribute;
+  const write = ({ id, turn }: RegionalPlacement, i: number) => {
+    const posed = leaves?.(id, base)?.interior?.rooms[index];
+    const sample =
+      posed && posed !== rest ? windowRadiance(design, posed, scale, lighting) : radiance;
+    const { r, g, b } = sample(id, turn);
     color.setXYZ(i, r, g, b);
-  });
+  };
+  if (slot === undefined) closed.forEach(write);
+  else {
+    write(closed[slot]!, slot);
+    color.addUpdateRange(slot * color.itemSize, color.itemSize);
+  }
   color.needsUpdate = true;
 };
 
@@ -1177,6 +1190,8 @@ class RegionalDraw {
             set.closedPlacements,
             this.header.blockMeters,
             windows,
+            this.deps.leaves,
+            model?.leaves,
           );
       });
     }
@@ -1369,6 +1384,24 @@ class RegionalDraw {
     for (const index of [key, insideKey(key)]) {
       const set = this.sets.get(index);
       if (!set) continue;
+      if (index === key && this.windows) {
+        const slot = set.closedPlacements.findIndex((p) => p.id === id);
+        const model = this.models.get(key);
+        if (slot >= 0)
+          model?.parts.forEach((part, i) => {
+            if (part.backing)
+              lightBacking(
+                set.meshes[i]!,
+                state.design,
+                set.closedPlacements,
+                this.header.blockMeters,
+                this.windows!,
+                this.deps.leaves,
+                model.leaves,
+                slot,
+              );
+          });
+      }
       for (const mesh of [...set.meshes, ...set.far])
         if (mesh) leafPalettes.get(mesh)?.move(id, state);
     }
