@@ -45,6 +45,7 @@ type ResolvePath = (owner: string, spec: string) => string | null;
 type Rgb = readonly [number, number, number];
 
 interface LookDesignValues {
+  readonly photometry: ResolvedLook['photometry'];
   readonly hex: (name: string) => string;
   readonly rgb8: (name: string) => LookRgb8;
   readonly num: (name: string) => number;
@@ -233,13 +234,21 @@ const selectLookDesign = (
   const value = graph.designs.has(id)
     ? evaluatedLook(graph, file, id, fail)
     : graph.records.get('look_preset', { file, id }).value;
-  const fields: Readonly<Record<string, number | string | boolean>> = value;
+  const fields: Readonly<Record<string, unknown>> = value;
   const hex = (name: string) => String(fields[name]).toLowerCase();
   return {
     hex,
     rgb8: (name) => hexRgb8(hex(name)),
     num: (name) => Number(fields[name]),
     anchorStage: value.anchor_stage,
+    photometry: value.sun_lux.map((sunLux, i) => ({
+      sunLux,
+      moonLux: value.moon_lux[i]!,
+      skyCdM2: value.sky_cd_m2[i]!,
+      ev100: value.ev100[i]!,
+      minEv100: value.min_ev100[i]!,
+      maxEv100: value.max_ev100[i]!,
+    })),
   };
 };
 
@@ -286,6 +295,7 @@ const buildResolvedLook = (
   spec: LookBlockSpec,
 ): ResolvedLook => ({
   preset,
+  photometry: design.photometry,
   sky: {
     zenithRgb: design.rgb8('zenith'),
     horizonRgb: design.rgb8('horizon'),

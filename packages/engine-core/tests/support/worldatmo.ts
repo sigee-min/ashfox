@@ -1,3 +1,5 @@
+import { resolveLook } from '../../src/compiler/look/resolve';
+import { repoSource } from './look';
 import { cameraSpec } from './defaults';
 import { virtualLibraryLogicalPath } from '../../src/project/stdlib/resolve';
 import fs from 'node:fs';
@@ -54,6 +56,8 @@ export const NIGHT: AshfoxWorldTimeStage = {
   ambientRgb: [0.24, 0.3, 0.46],
 };
 
+const { photometry } = resolveLook('sunlit_voxel', 'world.ashfox', repoSource()).look;
+
 export const baseAtmosphere = (
   overrides: Partial<WorldAtmosphereWire> = {},
 ): WorldAtmosphereWire => ({
@@ -69,6 +73,7 @@ export const baseAtmosphere = (
   clouds: { altitude: 220, coverage: 0.32 },
   alpenglow: 0.25,
   mieHalo: 0.34,
+  photometry,
   exposureEv: 0,
   grade: {},
   blockLightRgb: [255, 194, 122],

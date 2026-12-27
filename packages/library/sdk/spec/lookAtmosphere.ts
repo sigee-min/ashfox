@@ -85,6 +85,7 @@ export const evalAerialFog = (
 /** Projects the resolved look onto the closed manifest `atmosphere` record. */
 export const atmosphereFromLook = (look: ResolvedLook): WorldAtmosphereWire => ({
   preset: look.preset,
+  photometry: look.photometry,
   sunElevationDeg: look.sun.elevationDeg,
   sunAzimuthDeg: look.sun.azimuthDeg,
   sunKeyRgb: look.sun.keyRgb,

@@ -5,6 +5,7 @@ import { CAMERA_FOCUS_MODES } from '../../../../library/sdk/spec/camera';
 import { DEFAULT_POST_FILM_GRADE, POST_FILM_GRADE_LIMITS } from '../../../../library/sdk/spec/post';
 import { T_COLOR, def, enm, flag, lst, num, opt, req } from '../program/syntax/schemaDsl';
 
+const stageValues = (min: number, max?: number) => lst(num(min, max), 4, 4);
 const ratio = num(undefined, undefined, 'ratio');
 const deg = num(undefined, undefined, 'degree');
 const rf = (doc: string) => req(ratio, doc);
@@ -62,6 +63,12 @@ export const presetSchemas = {
     grade_shadow_fade = 0;
     grade_highlight_fade = 0;
     grade_contrast = 1;
+    sun_lux = [1800, 100000, 4200, 0];
+    moon_lux = [0, 0, 0, 0.25];
+    sky_cd_m2 = [180, 3800, 360, 0.003];
+    ev100 = [9, 14, 10, 0.5];
+    min_ev100 = [4, 8, 5, -1];
+    max_ev100 = [12, 16, 13, 6];
     block_light = #ffc27a;
     night_emissive_gain = 0.8;
     anchor_stage = noon;
@@ -101,7 +108,19 @@ export const presetSchemas = {
         0,
         'Surface rain ripple frequency in Hz.',
       ),
-      exposure_ev: rf('Exposure ev.'),
+      sun_lux: req(
+        stageValues(0),
+        'Direct normal sun illuminance in lux at dawn, noon, golden hour and night.',
+      ),
+      moon_lux: req(stageValues(0), 'Direct normal moon illuminance in lux in stage order.'),
+      sky_cd_m2: req(
+        stageValues(0),
+        'Cosine-weighted mean sky luminance in cd/m² excluding discs in stage order.',
+      ),
+      ev100: req(stageValues(-8, 18), 'Reference EV100 in stage order.'),
+      min_ev100: req(stageValues(-8, 18), 'Minimum adapted EV100 in stage order.'),
+      max_ev100: req(stageValues(-8, 18), 'Maximum adapted EV100 in stage order.'),
+      exposure_ev: rf('Camera compensation in stops.'),
       grade_saturation: def(
         num(...POST_FILM_GRADE_LIMITS.saturation, 'ratio'),
         DEFAULT_POST_FILM_GRADE.saturation,

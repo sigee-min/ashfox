@@ -75,6 +75,7 @@ export const RESOLVED_LOOK_WIRE = {
   clouds: wireRequired('record'),
   valleyMist: wireOptional('record'),
   weather: wireOptional('record'),
+  photometry: wireRequired('list'),
   exposureEv: wireRequired('finite'),
   grade: wireRequired('record'),
   blockLightRgb: wireRequired('vec3'),
@@ -135,8 +136,31 @@ const checkLookGrade = (
   }
 };
 
+const STAGE_PHOTOMETRY_WIRE = {
+  sunLux: wireRequired('nonneg'),
+  moonLux: wireRequired('nonneg'),
+  skyCdM2: wireRequired('nonneg'),
+  ev100: wireRequired('finite'),
+  minEv100: wireRequired('finite'),
+  maxEv100: wireRequired('finite'),
+} as const satisfies WireTable;
+
+function checkPhotometry(rows: unknown) {
+  if (!Array.isArray(rows) || rows.length !== LOOK_ANCHOR_STAGES.length)
+    return failLookWire('look.photometry requires one entry per time stage');
+  for (const [i, row] of rows.entries()) {
+    const name = 'look.photometry.' + LOOK_ANCHOR_STAGES[i];
+    const p = checkLookRecord(row, STAGE_PHOTOMETRY_WIRE, name);
+    const lo = Number(p.minEv100),
+      hi = Number(p.maxEv100);
+    if (lo < -8 || hi > 18 || lo > Number(p.ev100) || hi < Number(p.ev100))
+      failLookWire(name + ' requires -8 ≤ minEv100 ≤ ev100 ≤ maxEv100 ≤ 18');
+  }
+}
+
 function assertResolvedLook(value: unknown): asserts value is ResolvedLook {
   const doc = checkLookRecord(value, RESOLVED_LOOK_WIRE, 'look');
+  checkPhotometry(doc.photometry);
   const sky = checkLookRecord(doc.sky, LOOK_SKY_WIRE, 'look.sky');
   checkLookRgb8(sky.zenithRgb, 'look.sky.zenithRgb');
   checkLookRgb8(sky.horizonRgb, 'look.sky.horizonRgb');
@@ -175,6 +199,7 @@ export const readResolvedLook = (value: unknown): ResolvedLook => {
 
 /** Typed `atmosphere` record of a world scene. */
 export interface WorldAtmosphereWire {
+  readonly photometry: ResolvedLook['photometry'];
   readonly preset: string;
   readonly sunElevationDeg: number;
   readonly sunAzimuthDeg: number;
