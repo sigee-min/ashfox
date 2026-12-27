@@ -238,7 +238,12 @@ impl Plugin for EffectsPlugin {
             .add_systems(
                 PostUpdate,
                 publish
-                    .run_if(resource_changed::<Playback>)
+                    .run_if(resource_changed::<Playback>.or_else(
+                        any_match_filter::<(
+                            With<Playing>,
+                            Or<(Changed<GlobalTransform>, Changed<InheritedVisibility>)>,
+                        )>,
+                    ))
                     .in_set(AshfoxPostSet::SocketConsumers),
             );
     }
@@ -315,11 +320,41 @@ fn release(event: On<Remove<Playing>>, playing: Query<&Playing>, mut clocks: Res
     }
 }
 
-fn publish(clocks: Res<Playback>, mut buffers: ResMut<Assets<ShaderBuffer>>) {
-    if let Some(mut buffer) = clocks.buffer.as_ref().and_then(|h| buffers.get_mut(h)) {
-        buffer.clear();
-        buffer.extend_from_slice(&clocks.values);
+// Only additive layers can share fragment work. The other layers still read
+// their own clocks and blend normally, including when an owner is hidden.
+type AdditiveKey = (AssetId<Gltf>, [u32; 12], [u32; 3]);
+
+fn publish(
+    mut clocks: ResMut<Playback>,
+    mut buffers: ResMut<Assets<ShaderBuffer>>,
+    effects: Query<(&Playing, &GlobalTransform, &InheritedVisibility)>,
+    mut groups: Local<HashMap<AdditiveKey, usize>>,
+) {
+    let clocks = clocks.bypass_change_detection();
+    let Some(mut buffer) = clocks.buffer.as_ref().and_then(|h| buffers.get_mut(h)) else {
+        return;
+    };
+    groups.clear();
+    for (effect, pose, visible) in &effects {
+        let slot = effect.slot;
+        let clock = &mut clocks.values[slot];
+        clock.w = 1.;
+        if !visible.get() {
+            continue;
+        }
+        let key = (
+            effect.source.model.id(),
+            pose.affine().to_cols_array().map(f32::to_bits),
+            clock.truncate().to_array().map(f32::to_bits),
+        );
+        let first = *groups.entry(key).or_insert(slot);
+        if first != slot {
+            clock.w = 0.;
+            clocks.values[first].w += 1.;
+        }
     }
+    buffer.clear();
+    buffer.extend_from_slice(&clocks.values);
 }
 
 fn advance(
