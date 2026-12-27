@@ -79,6 +79,19 @@ async function voxelResidents(source: RegionalSource, reader: VoxelReader, signa
   return { residents, wall, pane, names, sources };
 }
 
+function voxelMaterials(wall?: THREE.Material, pane?: THREE.Material) {
+  const terrain = new THREE.MeshStandardMaterial();
+  terrain.userData.ashfoxArray = 'terrain';
+  return (ground: boolean, glass: boolean) => {
+    const m = (ground ? terrain : glass ? (pane ?? wall!) : wall!).clone();
+    // A page surface is shared across archetypes. The template label
+    // belongs to the first decoded building, not the voxel program.
+    m.name = ground ? 'voxel_ground' : glass ? 'voxel_pane' : 'voxel_wall';
+    m.vertexColors = false;
+    return m;
+  };
+}
+
 async function loadRegionalVoxels(
   source: RegionalSource,
   reader: VoxelReader,
@@ -97,8 +110,6 @@ async function loadRegionalVoxels(
   const { world, baseDigest: digest, generation } = spatial.revision;
   const { blockMeters: meters, tileBlocks } = source.index.header;
   const groups = new Map<string, THREE.Group>();
-  const terrain = new THREE.MeshStandardMaterial();
-  terrain.userData.ashfoxArray = 'terrain';
   const linked = await reader.openVoxels(
     module,
     { world, digest, generation, pages: 32, quads: 4096, edits: 4096, steps: 65536 },
@@ -124,14 +135,7 @@ async function loadRegionalVoxels(
         }
         return group;
       },
-      material(ground, glass) {
-        const m = (ground ? terrain : glass ? (pane ?? wall!) : wall!).clone();
-        // Pages share a surface across archetypes. Do not inherit the first
-        // decoded building's program label from the material template.
-        m.name = ground ? 'voxel_ground' : glass ? 'voxel_pane' : 'voxel_wall';
-        m.vertexColors = false;
-        return m;
-      },
+      material: voxelMaterials(wall, pane),
       anchor(id, index) {
         const key = JSON.stringify([names.get(id)!, index]);
         return (shown) => {
