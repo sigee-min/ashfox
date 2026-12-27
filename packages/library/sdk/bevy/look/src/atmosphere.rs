@@ -25,14 +25,6 @@ const SUN_ANGULAR_RADIUS_RAD: f32 = 0.004_654_211;
 const HORIZON_REFRAC_RAD: f32 = 0.009_948_377;
 const BETA_R: [f32; 3] = [0.005802, 0.013558, 0.0331];
 const BETA_O: [f32; 3] = [0.00065, 0.001881, 0.000085];
-// Standard night radiance from ART_DIRECTION_STAGES, modulated by the authored sky.
-const NIGHT_HORIZON: [f32; 3] = [0.032, 0.048, 0.088];
-const NIGHT_ZENITH: [f32; 3] = [0.015, 0.024, 0.052];
-/// Moonless stormy night sky glow matching `post.core.glsl` and `worldSky.frag.glsl`.
-pub const NIGHT_STORM_GLOW_HORIZON: [f32; 3] = [0.0008, 0.0012, 0.0024];
-/// Moonless stormy night sky glow zenith tint matching `post.core.glsl` and `worldSky.frag.glsl`.
-pub const NIGHT_STORM_GLOW_ZENITH: [f32; 3] = [0.0018, 0.0026, 0.0048];
-const SKY_SUN_SCALE_NIGHT: f32 = 0.0;
 const SKY_ZENITH_SCALE: f32 = 0.94;
 const SKY_GROUND_SCALE: f32 = 0.42;
 /// Elevations of the sky table, even in the square root of the view cosine, as in Three.js.
@@ -51,10 +43,14 @@ const DIRECT_SUN_SAMPLES: u32 = 3;
 pub struct SkyParams {
     /// Unit vector pointing toward the sun (`+Y` up, sky elevation).
     pub sun_dir: [f32; 3],
-    /// Linear solar radiance tint scaled by stage daylight (zero at night).
+    /// Incident spectrum for sky scattering, scaled by the pack sky luminance.
     pub sun_color: [f32; 3],
+    /// Direct normal illuminance, in linear RGB lux, for the visible disc and clouds.
+    pub direct_normal: [f32; 3],
     /// Linear zenith tint (used for subtle night gradient and sky reference).
     pub zenith_linear: [f32; 3],
+    /// Cosine-weighted mean radiance in RGB cd/m².
+    pub diffuse_mean: [f32; 3],
     /// Linear horizon tint.
     pub horizon_linear: [f32; 3],
     /// Linear fog/haze color.
@@ -81,42 +77,8 @@ pub struct SkyParams {
     pub daylight: f32,
     /// Linear upper-hemisphere sky tint matching `worldAtmo.ts: hemi.color` (luma-normalized in day).
     pub hemi_sky_linear: [f32; 3],
-    /// Linear lower-hemisphere ground bounce tint matching `worldAtmo.ts: hemi.groundColor`.
-    pub hemi_ground_linear: [f32; 3],
-    /// Effective Three.js `HemisphereLight` intensity (`worldAtmoMath.ts: hemiIntensity`).
+    /// Unobstructed sky illuminance in lux for room openings.
     pub hemi_intensity: f32,
-    /// Effective specular sky reflection scale (matching Three.js `environmentIntensity`).
-    pub specular_scale: f32,
-}
-
-impl Default for SkyParams {
-    fn default() -> Self {
-        Self {
-            sun_dir: [0.0, 0.788, -0.616],
-            sun_color: [1.0, 0.99, 0.95],
-            zenith_linear: [
-                0.036 * SKY_ZENITH_SCALE,
-                0.117 * SKY_ZENITH_SCALE,
-                0.366 * SKY_ZENITH_SCALE,
-            ],
-            horizon_linear: [0.687, 0.761, 0.839],
-            haze_linear: [0.687, 0.761, 0.839],
-            ground_linear: [0.20, 0.21, 0.19],
-            sky_bounce_linear: [0.36, 0.40, 0.46],
-            mie_halo: 0.36,
-            alpenglow: 0.04,
-            rain_haze: 0.0,
-            cloud_coverage: 0.32,
-            cloud_density: 1.0,
-            cloud_contrast: 1.0,
-            cloud_altitude: 220.0,
-            daylight: 1.0,
-            hemi_sky_linear: [0.7333, 1.0104, 1.6819],
-            hemi_ground_linear: [0.20, 0.21, 0.19],
-            hemi_intensity: 0.65,
-            specular_scale: 0.3,
-        }
-    }
 }
 
 /// Scales the ground haze tint matching `worldAtmo.ts: SKY_GROUND_SCALE`.
@@ -127,11 +89,6 @@ pub const fn sky_ground_scale() -> f32 {
 /// Scales the sky zenith tint matching `worldAtmo.ts: SKY_ZENITH_SCALE`.
 pub const fn sky_zenith_scale() -> f32 {
     SKY_ZENITH_SCALE
-}
-
-/// Night sun-color scale in the sky dome matching `worldAtmo.ts`.
-pub const fn sky_night_sun_scale() -> f32 {
-    SKY_SUN_SCALE_NIGHT
 }
 
 fn clamp01(v: f32) -> f32 {
@@ -249,11 +206,7 @@ fn sky_terms(elevation_y: f32, sun_dir_y: f32, params: &SkyParams) -> SkyTerms {
     let night_scale = 1.0 - smooth01(-0.18, 0.06, sun_dir_y);
     let night_radiance = if night_scale > 0.0 {
         let t = 1.0 - (-mu * 3.4).exp();
-        [0, 1, 2].map(|k| {
-            lerp(NIGHT_HORIZON[k], NIGHT_ZENITH[k], t) * params.sky_bounce_linear[k]
-                / super::REF_SKY_BOUNCE_LUMA as f32
-                * night_scale
-        })
+        [0, 1, 2].map(|k| lerp(params.horizon_linear[k], params.zenith_linear[k], t) * night_scale)
     } else {
         [0.0; 3]
     };
@@ -319,7 +272,7 @@ fn sky_terms(elevation_y: f32, sun_dir_y: f32, params: &SkyParams) -> SkyTerms {
         }
     }
 
-    let sun_luma = luma3(params.sun_color).max(0.0001);
+    let sun_luma = luma3(params.sun_color).max(0.);
     let r_term = [0, 1, 2].map(|k| sum_r[k] * BETA_R[k] * 18.0 * sun_luma);
     let m_term = [0, 1, 2].map(|k| sum_m[k] * (beta_m_scat * 18.0 * params.sun_color[k]));
     let od_z = sun_optical_depth(r0, sin_sun_refrac.max(0.25), SKY_SUN_SAMPLES);
@@ -329,8 +282,20 @@ fn sky_terms(elevation_y: f32, sun_dir_y: f32, params: &SkyParams) -> SkyTerms {
         let tr_z = (-(BETA_R[k] * od_z[0] * 0.3 + beta_m_ext * od_z[1] * 0.3).min(40.0)).exp();
         (1.0 - (-(BETA_R[k] * od_view[0]).min(40.0)).exp()) * (BETA_R[k] / 0.0331) * tr_z * ms_scale
     });
-    let rest = [0, 1, 2].map(|k| ms_term[k] + night_radiance[k]);
-    [r_term, m_term, rest]
+    // Horizon chromaticity follows optical depth, preserving each order's luminance.
+    let path = 1. - (-luma3(BETA_R) * od_view[0] - beta_m_ext * od_view[1]).exp();
+    let low = path * (1. - smooth01(0.10, 0.38, sun_dir_y));
+    let horizon_y = luma3(params.horizon_linear);
+    let tint = |term: [f32; 3]| {
+        if horizon_y <= 0. {
+            return term;
+        }
+        let scale = luma3(term) / horizon_y;
+        [0, 1, 2].map(|k| lerp(term[k], params.horizon_linear[k] * scale, low))
+    };
+    let ms = tint(ms_term);
+    let rest = [0, 1, 2].map(|k| ms[k] + night_radiance[k]);
+    [tint(r_term), tint(m_term), rest]
 }
 
 /// CPU counterpart of `ashfoxSkyFromTerms`: the phases of one direction.
@@ -358,6 +323,43 @@ fn sky_from_terms(d: [f32; 3], params: &SkyParams, [r_term, m_term, rest]: SkyTe
             + params.sun_color[k] * glow_tint[k] * glow)
             .max(0.0)
     })
+}
+
+/// Match the cosine-weighted mean of the disc-free dome to the pack.
+/// Integrate half rings by symmetry about the solar meridian.
+pub(crate) fn normalize_sky(sky: &mut SkyParams, luminance: f32) {
+    let y = sky.sun_dir[1];
+    if luminance == 0. {
+        return;
+    }
+    let meridian = SkyParams {
+        sun_dir: [(1. - y * y).max(0.).sqrt(), y, 0.],
+        ..*sky
+    };
+    let mut sum = [0.; 3];
+    const N: u32 = 24;
+    for i in 0..N {
+        let mu = (i as f32 + 0.5) / N as f32;
+        let terms = sky_terms(mu, y, &meridian);
+        let h = (1. - mu * mu).sqrt();
+        for j in 0..N {
+            let (sin, cos) = ((j as f32 + 0.5) * PI / N as f32).sin_cos();
+            let color = sky_from_terms([h * cos, mu, h * sin], &meridian, terms);
+            sum = [0, 1, 2].map(|i| sum[i] + 2. * mu * color[i]);
+        }
+    }
+    let total = luma3(sum);
+    if total > 0. {
+        sky.diffuse_mean = sum.map(|c| c * luminance / total);
+        let scale = luminance * (N * N) as f32 / total;
+        for rgb in [
+            &mut sky.sun_color,
+            &mut sky.zenith_linear,
+            &mut sky.horizon_linear,
+        ] {
+            *rgb = rgb.map(|c| c * scale);
+        }
+    }
 }
 
 /// Evaluates canonical physical sky scattering (Rayleigh + Mie + ozone + 2nd-order MS + night base)
@@ -421,20 +423,10 @@ pub fn eval_sky_sphere(dir: [f32; 3], table: &SkyTable, include_sun_disc: bool) 
     let h = d[1];
     let storm = clamp01(params.rain_haze);
     let day_haze = smooth01(-0.12, 0.06, params.sun_dir[1]);
-    let mut scatter = table.scatter(d);
-    let night_storm = storm * (1.0 - day_haze);
-    if night_storm > 0.001 {
-        let t = smooth01(0.0, 0.45, h.max(0.0));
-        let glow =
-            [0, 1, 2].map(|k| lerp(NIGHT_STORM_GLOW_HORIZON[k], NIGHT_STORM_GLOW_ZENITH[k], t));
-        for k in 0..3 {
-            scatter[k] = lerp(scatter[k], scatter[k].max(glow[k]), night_storm * 0.9);
-        }
-    }
-    let night_hor = lerp(0.0006, 0.0018, storm);
+    let scatter = table.scatter(d);
     let ground_mix = 1.0 - smooth01(-0.04, 0.0, h);
     let mut col = [0, 1, 2].map(|k| {
-        let hor = params.haze_linear[k] * lerp(night_hor, 1.0, day_haze);
+        let hor = params.haze_linear[k];
         let below = lerp(hor, params.ground_linear[k], 0.45);
         lerp(scatter[k], below, ground_mix)
     });
@@ -446,15 +438,9 @@ pub fn eval_sky_sphere(dir: [f32; 3], table: &SkyTable, include_sun_disc: bool) 
     }
     if storm > 0.001 {
         let haze_luma = luma3(params.haze_linear);
-        let scale = lerp(night_hor, lerp(0.68, 0.36, storm), day_haze);
-        let mut mist =
+        let scale = lerp(1., lerp(0.68, 0.36, storm), day_haze);
+        let mist =
             [0, 1, 2].map(|k| lerp(params.haze_linear[k], haze_luma, 0.78 + 0.22 * storm) * scale);
-        if night_storm > 0.001 {
-            let n_col = [0.0012, 0.0016, 0.003];
-            for k in 0..3 {
-                mist[k] = lerp(mist[k], n_col[k], night_storm * 0.9);
-            }
-        }
         let band = (-h.max(0.0) * lerp(5.6, 3.8, storm)).exp();
         let w = (storm * 0.62 * band).clamp(0.0, 0.72);
         for k in 0..3 {
@@ -490,7 +476,8 @@ fn sun_disc(d: [f32; 3], params: &SkyParams, terms: [f32; 4]) -> [f32; 3] {
     let mie_excess = (mie_phase(cos_theta, 0.94) - mie_phase(cos_theta, 0.78)).max(0.0);
     [0, 1, 2].map(|k| {
         let trans = lerp(1.0, terms[k], 0.55);
-        params.sun_color[k] * trans * (disc * 24.0 + mie_excess * terms[3] * 18.0) * vis
+        let omega = 2. * PI * (1. - 0.5 * (0.99935 + 0.99982));
+        params.direct_normal[k] * (disc / omega + trans * mie_excess * terms[3]) * vis
     })
 }
 
@@ -566,17 +553,7 @@ pub(crate) fn build_sky_cubemap_images(
     let spec_s = spec_size.max(4).next_power_of_two();
     let diff_s = diff_size.max(4).next_power_of_two();
     let mip_levels = (spec_s.trailing_zeros() + 1).clamp(1, 5);
-    let params = &table.params;
-    // Keep weather haze clear during PMREM baking, matching `worldAtmo.ts: withDrySkyBakeUniforms`.
-    let dry = SkyTable {
-        params: SkyParams {
-            rain_haze: 0.0,
-            ..*params
-        },
-        ..table.clone()
-    };
-
-    // Bake mip 0 specular cubemap from the canonical sky sphere (includes sun disc softly capped).
+    // Bake mip 0 specular cubemap from the canonical sky sphere (the directional light supplies the disc).
     let mut mips: Vec<(u32, Vec<[f32; 3]>)> = Vec::with_capacity(mip_levels as usize);
     let mut base = Vec::with_capacity(6 * (spec_s * spec_s) as usize);
     for face in 0..6 {
@@ -585,9 +562,9 @@ pub(crate) fn build_sky_cubemap_images(
             for px in 0..spec_s {
                 let u = (px as f32 + 0.5) / spec_s as f32;
                 let dir = cube_face_world_dir(face, u, v);
-                let mut col = eval_sky_sphere(dir, &dry, true);
+                let mut col = eval_sky_sphere(dir, table, false);
                 for c in &mut col {
-                    *c = (*c * params.specular_scale).min(32.0);
+                    *c = c.min(65504.);
                 }
                 base.push(col);
             }
@@ -662,10 +639,9 @@ pub(crate) fn build_sky_cubemap_images(
         let phi = golden * i as f32;
         let dir = [phi.cos() * rad, y, phi.sin() * rad];
         sample_dirs[i] = dir;
-        let col = eval_sky_sphere(dir, &dry, false);
+        let col = eval_sky_sphere(dir, table, false);
         sample_rads[i] = col;
     }
-    let hemi_scale = params.hemi_intensity / PI;
     let mut diff_bytes = Vec::with_capacity(6 * (diff_s * diff_s) as usize * 8);
     for face in 0..6 {
         for py in 0..diff_s {
@@ -684,23 +660,7 @@ pub(crate) fn build_sky_cubemap_images(
                         wsum += w;
                     }
                 }
-                let pmrem_inv = if wsum > 1e-6 {
-                    params.specular_scale / wsum
-                } else {
-                    0.0
-                };
-                // Exact Three.js parity: PMREM diffuse + HemisphereLight (mix(ground, sky, 0.5*n.y+0.5) * hemi/PI).
-                let hemi_w = 0.5 * n[1] + 0.5;
-                let out = [0, 1, 2].map(|k| {
-                    let pmrem = acc[k] * pmrem_inv;
-                    let hemi = lerp(
-                        params.hemi_ground_linear[k],
-                        params.hemi_sky_linear[k],
-                        hemi_w,
-                    ) * hemi_scale;
-                    pmrem + hemi
-                });
-                pack_rgba16f(&mut diff_bytes, out);
+                pack_rgba16f(&mut diff_bytes, acc.map(|v| v / wsum));
             }
         }
     }

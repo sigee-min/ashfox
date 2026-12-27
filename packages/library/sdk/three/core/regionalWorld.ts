@@ -51,7 +51,13 @@ import { createPhase2FrameController } from './temporalCamera/frameBindings';
 import type { Phase2AreaLightInput, Phase2ProducerBundle } from './temporalCamera/frame/contracts';
 import type { createWorldAmbience } from './worldAmbience';
 import { AshfoxPostGraph } from './post';
-import { createAshfoxWorldAtmosphere, registerSkyBakeOwner, sceneExposure } from './worldAtmo';
+import { sampleWorldTime } from './worldAtmoMath';
+import {
+  createAshfoxWorldAtmosphere,
+  registerSkyBakeOwner,
+  sceneExposure,
+  type SkyBounce,
+} from './worldAtmo';
 import { bindChunkFloraMeshes, releaseFloraDepthMaterials } from './worldFlora';
 import { resolveCameraWorldPosition, WorldFrameClock } from './worldFrame';
 import { applyWorldLens, readWorldQuality, setWorldCamera } from './worldIntent';
@@ -238,10 +244,11 @@ class RegionalWorld {
   private releaseSky?: () => void;
 
   private activeTime: string;
+  private stageFraction = 0;
   private profile: AshfoxWorldStateMeta['weatherPresets'][number] | undefined;
   private readonly clock = new WorldFrameClock();
   private readonly sunElevation: { value: number };
-  private skyFill?: THREE.HemisphereLight;
+  private skyFill?: SkyBounce;
   private readonly wind = { x: 0, z: 0 };
   private readonly failures: { label: string; error: unknown }[] = [];
 
@@ -1065,8 +1072,9 @@ class RegionalWorld {
   }
 
   private applyAtmo(bake = false, camera = this.attachedCamera): void {
-    const stage = this.stageNamed(this.activeTime);
-    if (!stage) return;
+    const anchor = this.stageNamed(this.activeTime);
+    if (!anchor) return;
+    const stage = sampleWorldTime(this.stated().timeStages, anchor, this.stageFraction);
     this.appliedFogMult = this.fogMultAt(camera);
     if (this.atmosphere) {
       this.atmosphere.setStage(stage, { weatherMultiplier: this.appliedFogMult, bake });
@@ -1242,14 +1250,17 @@ class RegionalWorld {
     if (attached) this.attachAtmosphere(this.renderer, this.attachedCamera, enabled);
   }
 
-  private setTimeStage(stage: Parameters<AshfoxRegionalWorldHandle['setTimeStage']>[0]) {
+  private setTimeStage(stage: string, fraction = 0) {
     const hit = this.stageNamed(stage);
-    if (!hit || this.activeTime === stage) return hit;
-    this.activeTime = stage;
-    this.post?.resetHistory();
-    this.lighting.setStage(stage);
+    if (!hit) return undefined;
+    const next = sampleWorldTime(this.stated().timeStages, hit, fraction);
+    if (this.activeTime === next.stage && this.stageFraction === (next.fraction ?? 0)) return next;
+    this.activeTime = next.stage;
+    this.stageFraction = next.fraction ?? 0;
+    if (!fraction) this.post?.resetHistory();
+    this.lighting.setStage(next.stage);
     this.applyAtmo(true);
-    return hit;
+    return next;
   }
 
   private setWeather(preset: string) {
@@ -1366,7 +1377,6 @@ class RegionalWorld {
       envZenith: env?.skyColor,
       envStorm: env?.cloudStorm,
       envCloudCover: env?.cloudCoverage,
-      envDaylight: env?.daylight,
       ...options,
     });
     return !gl.isContextLost();
@@ -1614,7 +1624,7 @@ class RegionalWorld {
         this.switches.set(`${placement}/${light}`, enabled);
         this.syncLights(this.draw.placements());
       },
-      setTimeStage: (stage) => this.setTimeStage(stage),
+      setTimeStage: (stage, fraction) => this.setTimeStage(stage, fraction),
       setWeather: (preset) => this.setWeather(preset),
       setWetness: (partial) => this.setWetness(partial),
       getWetness: () => this.wetness.getState(),

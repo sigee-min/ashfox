@@ -175,6 +175,8 @@ export interface AshfoxWorldAtmosphere {
 }
 
 export interface AshfoxWorldTimeStage {
+  /** Progress from the named anchor to the next, set by the live clock. */
+  readonly fraction?: number;
   readonly stage: string;
   readonly sunElevationDeg: number;
   readonly sunAzimuthDeg: number;
@@ -245,7 +247,9 @@ export interface AshfoxWorldNightLight {
   readonly fixture: AshfoxWorldLightFixture;
   readonly position: readonly [number, number, number];
   readonly color: string;
+  /** Reach in metres. */
   readonly radius: number;
+  /** Luminous intensity in candela, independent of color. */
   readonly intensity: number;
   readonly flicker?: number;
   readonly shadow?: boolean;

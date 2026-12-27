@@ -226,8 +226,19 @@ export type LookRgb8 = readonly [number, number, number];
 export const LOOK_ANCHOR_STAGES = WORLD_TIME_STAGES;
 export type LookAnchorStage = WorldTimeStage;
 
+export interface StagePhotometry {
+  readonly sunLux: number;
+  readonly moonLux: number;
+  readonly skyCdM2: number;
+  readonly ev100: number;
+  readonly minEv100: number;
+  readonly maxEv100: number;
+}
+
 /** A preset design resolved with a source's overrides: the one object every look reader reads. */
 export interface ResolvedLook {
+  /** One entry per WORLD_TIME_STAGES anchor, in clock order. */
+  readonly photometry: readonly StagePhotometry[];
   /** Std preset id, or `<alias>.<Design>` for an imported user design. */
   readonly preset: string;
   readonly sky: {

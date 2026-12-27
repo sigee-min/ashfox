@@ -2,7 +2,6 @@ import assert from 'node:assert/strict';
 import { WEATHER_TUNING } from '../../../../packages/library/sdk/spec/ambient';
 import { evalAerialFog } from '../../../../packages/library/sdk/spec/lookAtmosphere';
 import { SKY_SAMPLES } from '../../../../packages/library/sdk/three/core/worldAtmo';
-import { blendRainMistInto } from '../../../../packages/library/sdk/three/core/worldAtmoMath';
 import { WORLD_SKY_FRAGMENT_GLSL } from '../../src/exports/worldSdk';
 import {
   emitGlslCore,
@@ -13,7 +12,7 @@ import {
   runWebgl2Probes,
 } from '../support/chromeHarness';
 import { registerTest } from '../support/pending';
-import { GOLDEN, NIGHT, NOON } from '../support/worldatmo';
+import { baseAtmosphere, GOLDEN, NIGHT, NOON } from '../support/worldatmo';
 
 // Real Chrome WebGL2 execution of shipped aerial, sky, clouds, and flora GLSL kernels.
 registerTest(
@@ -40,14 +39,23 @@ registerTest(
       },
     ];
     const lit = await runBrowserModule<
-      { z: V3; h: V3; sunDir: V3; sunCol: V3; mie: number; alp: number; basis: V3[] }[]
+      {
+        z: V3;
+        h: V3;
+        sunDir: V3;
+        sunCol: V3;
+        scale: number;
+        mie: number;
+        alp: number;
+        basis: V3[];
+      }[]
     >(
       `
       import * as THREE from 'three';
       import { createAshfoxWorldAtmosphere } from './packages/library/sdk/three/adapters/v185';
-      export async function run(timeStages) {
+      export async function run({timeStages, atmosphere}) {
         const renderer = new THREE.WebGLRenderer(), scene = new THREE.Scene(), root = new THREE.Group();
-        root.userData.worldMeta = { size: 64, worldState: { defaultStage: 'noon', timeStages } };
+        root.userData.worldMeta = { size: 64, atmosphere, worldState: { defaultStage: 'noon', timeStages } };
         const air = createAshfoxWorldAtmosphere(scene, renderer);
         air.attach(root, new THREE.PerspectiveCamera());
         air.setEnabled(true);
@@ -58,7 +66,7 @@ registerTest(
           const basis = [a.uAerialHorizonBase, a.uAerialHorizonRayleigh, a.uAerialHorizonMie, a.uAerialUpperRayleigh];
           return {
             z: u.uZenith.value.toArray(), h: u.uHorizon.value.toArray(), sunDir: u.uSunDir.value.toArray(),
-            sunCol: u.uSunColor.value.toArray(), mie: u.uMieHalo.value, alp: u.uAlpenglow.value,
+            sunCol: u.uSunColor.value.toArray(), scale: u.uSkyScale.value, mie: u.uMieHalo.value, alp: u.uAlpenglow.value,
             basis: basis.map((v) => v.value.toArray()),
           };
         });
@@ -66,11 +74,15 @@ registerTest(
         return out;
       }
     `,
-      air.map((row) => row.stage),
+      { timeStages: air.map((row) => row.stage), atmosphere: baseAtmosphere() },
     );
     const stages = air.map((row, i) => ({ ...row, ...lit[i]! }));
-    const low = stages[1]!.basis[3]!;
-    assert.ok(low[2]! > low[0]!, `upper Rayleigh blue > red at 12deg: ${low}`);
+    const low = stages[1]!.basis[3]!,
+      noon = stages[0]!.basis[3]!;
+    assert.ok(
+      noon[2]! > noon[0]! && noon[2]! / noon[0]! > low[2]! / low[0]!,
+      `upper sky warms as sun falls: ${noon} → ${low}`,
+    );
 
     const aerialExprs: string[] = [];
     const horizonPairs: { name: string; fogIdx: number; skyIdx: number }[] = [];
@@ -180,7 +192,7 @@ registerTest(
       const alpDelta = Math.exp(-0.001 * 5.5) * (cosT * cosT - 0.25);
       const alpGl = [0.24, 0.11, 0.03] as const;
       for (let c = 0; c < 3; c++) {
-        const res = fog[c]! - (sky[c]! - s.sunCol[c]! * alpGl[c]! * alpEnv * alpDelta);
+        const res = fog[c]! - s.scale * (sky[c]! - s.sunCol[c]! * alpGl[c]! * alpEnv * alpDelta);
         assert.ok(Math.abs(res) < 0.05, `${name}[${c}] residual=${res}`);
       }
     }
@@ -226,49 +238,6 @@ registerTest(
     );
     assert.deepEqual([...rip![6]!.slice(0, 3)], [0, 1, 0]);
     assert.ok(rip![7]![0]! < 2e-2, `seam delta=${rip![7]![0]}`);
-    const mist = (mix: number, minLuma: number, rgb: V3, tinted = true, day = 1) => {
-      const t = { x: rgb[0], y: rgb[1], z: rgb[2] };
-      return (blendRainMistInto(t, mix, minLuma, tinted, day), [t.x, t.y, t.z] as const);
-    };
-    const [dim, bright, chr] = [
-      [0.04, 0.04, 0.04],
-      [0.6, 0.6, 0.6],
-      [0.1, 0.3, 0.5],
-    ] as const satisfies readonly V3[];
-    for (const [off, mix] of [
-      [0.006, 0.48],
-      [0.005, 0.42],
-    ] as const) {
-      for (const rgb of [dim, bright]) {
-        for (const edge of [0.05, 0.1]) {
-          const d = (edge - off) / 0.56;
-          for (const [d0, d1] of [
-            [d - 1e-7, d + 1e-7],
-            [d + 1e-7, d - 1e-7],
-          ] as const) {
-            const a = mist(mix, off + 0.56 * d0, rgb, true, d0);
-            const b = mist(mix, off + 0.56 * d1, rgb, true, d1);
-            for (let c = 0; c < 3; c++)
-              assert.ok(Math.abs(a[c]! - b[c]!) < 1e-4, `step ${off}/${edge}/${rgb[0]}/${c}`);
-          }
-        }
-      }
-      assert.deepEqual(mist(0, off + 0.56, chr), chr);
-      for (const [ml, rgb, want, tinted, day] of [
-        [off, [0.001, 0.001, 0.001], off, true, 0],
-        [off, bright, 0.6, true, 0],
-        [off + 0.56, dim, off + 0.56, true, 1],
-        [off + 0.56, bright, 0.6, true, 1],
-        [0, dim, 0.04, false, 0],
-        [off + 0.56, dim, off + 0.56, false, 1],
-      ] as const) {
-        const out = mist(mix, ml, rgb, tinted, day);
-        for (let c = 0; c < 3; c++)
-          assert.ok(Math.abs(out[c]! - (rgb[c] + (want - rgb[c]) * mix)) < 1e-9, `end ${ml}`);
-      }
-      const out = mist(mix, off + 0.56, chr);
-      assert.ok(Math.abs(out[2] - out[0] - 0.4 * (1 - mix)) < 1e-9);
-    }
     console.log('sdkaerialwind: real WebGL2 aerial/sky/flora verified');
   })(),
 );

@@ -477,6 +477,7 @@ const syncProxyEmissive = (
 
 /** Shared G-buffer proxy cache and MRT render pass for AshfoxPostGraph. */
 export class PostGbufferPass {
+  private readonly preExposure = { value: 1 };
   private readonly proxies = new Map<THREE.Material, ProxyVariants>();
   private readonly layerWetCache = new Map<THREE.Material, THREE.DataTexture>();
   private readonly disposeHooks = new Map<THREE.Material, () => void>();
@@ -638,6 +639,7 @@ export class PostGbufferPass {
         uEmissiveArrGrid: { value: new THREE.Vector2(1, 1) },
         uEmissiveColor: { value: new THREE.Color(0, 0, 0) },
         uEmissiveIntensity: { value: 0 },
+        uScenePreExposure: this.preExposure,
         uEmissiveVertexColor: { value: lampColor ? 1 : 0 },
         uIsTransparent: { value: 0 },
         uStaticAo: { value: POST_MATERIAL_DEFAULTS.ao },
@@ -922,6 +924,7 @@ export class PostGbufferPass {
     rippleTime = 0,
   ): number {
     const renderer = this.renderer;
+    this.preExposure.value = scene.userData.__ashfoxPreExposure ?? 1;
     const prevClearAlpha = renderer.getClearAlpha();
     renderer.getClearColor(this.clearColorTmp);
     let swapped = 0;

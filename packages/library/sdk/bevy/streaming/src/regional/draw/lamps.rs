@@ -13,9 +13,6 @@ use bevy::light::PointLight;
 use bevy::math::DVec3;
 use bevy::transform::components::Transform;
 
-/// Half the size of a fitting, in blocks. A lamp sits inside its own, which casts no shadow of it.
-const FITTING_BLOCKS: f64 = 0.5;
-
 /// Hangs the lamps of one placement under the root of its tile.
 pub(crate) fn hang(
     commands: &mut Commands,
@@ -24,7 +21,8 @@ pub(crate) fn hang(
     header: &RegionalHeader,
     placement: &RegionalPlacement,
     origin: DVec3,
-) {
+) -> Option<Entity> {
+    let mut fixture = None;
     let turn = quarter(placement.turn);
     let anchor = anchor_of(header, placement, origin);
     let metres = |blocks: [f64; 3]| (DVec3::from(blocks) * header.block_meters).as_vec3();
@@ -39,19 +37,23 @@ pub(crate) fn hang(
         {
             continue;
         }
-        let [r, g, b] = srgb_bytes_to_linear(srgb);
+        let [r, g, b] = ashfox_bevy_look::lamp_chromaticity(srgb_bytes_to_linear(srgb));
         let point = PointLight {
             color: Color::linear_rgb(r, g, b),
             intensity: light.intensity * 4. * std::f32::consts::PI,
             shadow_maps_enabled: light.shadow.unwrap_or(true),
             range: light.radius,
             radius: 0.0,
-            shadow_map_near_z: (FITTING_BLOCKS * header.block_meters) as f32,
             ..Default::default()
         };
         let at = Transform::from_translation(anchor + turn * metres(light.position));
-        commands.spawn((
+        let mut entity = commands.spawn_empty();
+        if light.source_kind == "poi" {
+            fixture.get_or_insert(entity.id());
+        }
+        entity.insert((
             RegionalLamp {
+                fixture,
                 key: key.clone(),
                 point,
                 flicker: light.flicker,
@@ -62,4 +64,5 @@ pub(crate) fn hang(
             ChildOf(root),
         ));
     }
+    fixture
 }

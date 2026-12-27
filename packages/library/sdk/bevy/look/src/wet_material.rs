@@ -2,7 +2,6 @@
 //! flattened rain-film normals, and macro puddles onto solid PBR meshes.
 
 use crate::AshfoxLookPlan;
-use crate::atmosphere::{NIGHT_STORM_GLOW_HORIZON, NIGHT_STORM_GLOW_ZENITH};
 use crate::materials::WET_SHADER_WGSL;
 use bevy::asset::{Asset, Handle, uuid_handle};
 use bevy::ecs::resource::Resource;
@@ -119,16 +118,7 @@ impl AshfoxWetParams {
         self.puddle_coverage = wet.puddle_coverage.clamp(0.0, 1.0);
         self.ripple_time = time_s * wet.ripple_rate.max(0.0);
         self.daylight = plan.sky.daylight;
-        // Convert post-exposure physical sky radiance to pre-exposure cd/m² so shaders that
-        // multiply `sky_miss * view.exposure` (wet extension and regional terrain) match `aerial_agx.wgsl`.
-        let inv_exp = if plan.exposure.linear_scale > 1e-6 {
-            1.0 / plan.exposure.linear_scale
-        } else {
-            1.0
-        };
-        [self.env_horizon, self.env_zenith] = plan
-            .sky_reflection
-            .map(|radiance| Vec3::from_array(radiance) * inv_exp);
+        [self.env_horizon, self.env_zenith] = plan.sky_reflection.map(Vec3::from_array);
         self.storm = self.rain_intensity;
         self.cloud_cover = plan.sky.cloud_coverage;
     }
@@ -382,7 +372,7 @@ fn fragment(
     @if(ASHFOX_INSTANCE_FACTORS) {
         let source = u32(round(in.uv_b.x)) + (u32(round(in.uv_b.y)) << 16u);
         let factors = instance_factors[source * 4u];
-        pbr_input.material.emissive = vec4<f32>(factors.xyz, 0.0);
+        pbr_input.material.emissive = vec4<f32>(factors.xyz, 1.0);
         pbr_input.material.perceptual_roughness = factors.w;
         pbr_input.material.metallic = instance_factors[source * 4u + 1u].x;
     }
@@ -429,7 +419,7 @@ fn fragment(
             let fixture = layer >= layers.glow_from;
             let gain = select(0.0, layers.glow_gain, fixture && room == layers.room_end);
             let glow = pbr_input.material.emissive.rgb * base.rgb * gain;
-            pbr_input.material.emissive = vec4<f32>(glow, 0.0);
+            pbr_input.material.emissive = vec4<f32>(glow, 1.0);
             if traits.w != 0.0 && traits.z == 0.0 {
                 here.surface_wetness = 0.0;
                 here.puddle_coverage = 0.0;
@@ -445,7 +435,7 @@ fn fragment(
             }
             pbr_input.material.emissive = vec4(0.0);
         } else if state > 0.0 && layers.uv_scale > 0.0 {
-            pbr_input.material.emissive = vec4(pbr_input.material.base_color.rgb * (view.exposure / BASE_EXPOSURE),0.0);
+            pbr_input.material.emissive = vec4(pbr_input.material.base_color.rgb,1.0);
         }
     }
     pbr_input.material.base_color = alpha_discard(
@@ -456,7 +446,7 @@ fn fragment(
     @if(VERTEX_UVS_A) {
         if emission_only(in.uv) {
             var result: FragmentOutput;
-            let emitted = pbr_input.material.emissive.rgb * layers.emission_gain;
+            let emitted = pbr_input.material.emissive.rgb * layers.emission_gain * view.exposure;
             result.color = main_pass_post_lighting_processing(pbr_input, vec4(emitted, pbr_input.material.base_color.a));
             return result;
         }
@@ -520,23 +510,15 @@ fn fragment(
 }
 "#;
 
-/// Returns the canonical WGSL wet kernel plus the single-source `ashfox_night_storm_glow` helper.
+/// Shared surface scale and wetness functions for props and regional terrain.
 pub fn build_wet_kernel_wgsl() -> String {
-    let [hr, hg, hb] = NIGHT_STORM_GLOW_HORIZON;
-    let [zr, zg, zb] = NIGHT_STORM_GLOW_ZENITH;
-    format!(
-        "fn ashfox_night_storm_glow(h: f32) -> vec3<f32> {{\n\
-            let t = smoothstep(0.0, 0.45, max(h, 0.0));\n\
-            return mix(vec3<f32>({hr}, {hg}, {hb}), vec3<f32>({zr}, {zg}, {zb}), t);\n\
-        }}\n{PATTERN_SCALE}\n{WET_SHADER_WGSL}"
-    )
+    format!("{PATTERN_SCALE}\n{WET_SHADER_WGSL}")
 }
 
 /// Builds the Bevy 0.20.1 WESL shader asset wrapping `wet.wgsl` as the single kernel source.
 pub fn build_wet_extension_shader() -> Shader {
     let source = format!(
-        "{WET_EXT_HEADER}\n{LAYER_BINDINGS}\nconst BASE_EXPOSURE: f32 = {};\n{}\n{}\n{WET_EXT_ENTRY}",
-        crate::BASE_EXPOSURE_LINEAR_SCALE,
+        "{WET_EXT_HEADER}\n{LAYER_BINDINGS}\n{}\n{}\n{WET_EXT_ENTRY}",
         build_wet_kernel_wgsl(),
         include_str!("interiors.wgsl")
     );

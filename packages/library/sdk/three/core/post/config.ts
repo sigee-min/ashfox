@@ -39,7 +39,6 @@ export interface PostRenderOptions {
   readonly envZenith?: THREE.Color;
   readonly envStorm?: number;
   readonly envCloudCover?: number;
-  readonly envDaylight?: number;
   readonly historyValid?: boolean;
   readonly cameraCut?: boolean;
   readonly passes?: Partial<PostPassFlags>;
@@ -70,8 +69,6 @@ export const DEBUG_VIEW_INDEX: Readonly<Record<PostDebugView, number>> = {
   reactive: 12,
 };
 
-export const DEFAULT_ENV_HORIZON = new THREE.Color(0.28, 0.36, 0.48);
-export const DEFAULT_ENV_ZENITH = new THREE.Color(0.08, 0.14, 0.28);
 export const CONTINUATION_LAYER_BIT = 1 << 30;
 
 export const createQuadGeometry = (): THREE.BufferGeometry => {
@@ -239,11 +236,10 @@ export function createPostPassMaterials(
         uHistoryValid: 0,
         uHistoryAlpha: 0.1,
         uUseHistory: 1,
-        uEnvHorizon: DEFAULT_ENV_HORIZON.clone(),
-        uEnvZenith: DEFAULT_ENV_ZENITH.clone(),
+        uEnvHorizon: new THREE.Color(0),
+        uEnvZenith: new THREE.Color(0),
         uEnvStorm: 0,
         uEnvCloudCover: 0,
-        uEnvDaylight: 1,
       },
     ),
     ssrStripWater: (() => {

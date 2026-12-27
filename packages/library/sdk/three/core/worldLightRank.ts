@@ -109,15 +109,17 @@ export function lightKeyClear<T>(table: LightKeyTable<T>): void {
 }
 
 interface LightSelectionScratch {
+  readonly center: THREE.Vector3;
+  frustum?: THREE.Frustum;
+  roomLighting?: boolean;
   readonly ranked: LightRanking;
   readonly reserved: LightRanking;
   readonly selected: LightRanking;
 }
 
 const LIGHT_BIN_METRES = WORLD_POINT_LIGHT.binMetres;
-/** Lights within this camera distance hold a slot; they fade out over the last stretch. */
+/** A camera jump of this size retires transient hits. */
 export const LIGHT_ACTIVE_RANGE_M = WORLD_POINT_LIGHT.activeRange;
-const LIGHT_BIN_SPAN = Math.ceil((2 * LIGHT_ACTIVE_RANGE_M) / LIGHT_BIN_METRES);
 
 function supportedLightPosition({ x, y, z }: THREE.Vector3): boolean {
   const limit = Number.MAX_SAFE_INTEGER - LIGHT_ACTIVE_RANGE_M;
@@ -324,6 +326,7 @@ export function createLightSelectionScratch(count: number): LightSelectionScratc
     size: 0,
   });
   return {
+    center: new THREE.Vector3(),
     ranked: ranking(),
     reserved: ranking(),
     selected: {
@@ -395,23 +398,45 @@ function rankLightBin(
   forward: THREE.Vector3,
   count: number,
   outdoorLevel: number,
-  { ranked, reserved }: LightSelectionScratch,
+  { ranked, reserved, center, frustum, roomLighting }: LightSelectionScratch,
   reserve: number,
   order: number,
+  peakExposure: number,
 ): number {
   for (let i = 0; i < bin.length; i += 1) {
     const entry = bin[i]!;
     const source = entry.source;
+    entry.score = Infinity;
     if (source.outdoor && outdoorLevel <= 0) continue;
     const [x, y, z] = source.data.position;
     const dx = position.x - x;
     const dy = position.y - y;
     const dz = position.z - z;
     const distance = Math.sqrt(dx * dx + dy * dy + dz * dz);
-    if (distance >= LIGHT_ACTIVE_RANGE_M) continue;
-    const weight = source.weight * viewWeight(source, position, forward, distance);
+    // A distant fixture can still light a visible receiver. Rank all resident
+    // sources by projected reach at the brightest permitted adaptation.
+    const peak = source.data.intensity * peakExposure * (source.outdoor ? outdoorLevel : 1);
+    const reach = Math.min(effectiveLightRadius(source), Math.sqrt(peak * 255));
+    if (reach <= 0) continue;
+    // A close view through an opening still needs the lamp's shadow cube.
+    // Leave distant rooms to their resident receivers.
+    if (
+      roomLighting &&
+      source.data.room &&
+      source.data.enclosure &&
+      !encloses(source, position) &&
+      (distance > reach || !frustum?.containsPoint(center.set(x, y, z)))
+    )
+      continue;
+    const weight =
+      source.weight *
+      (frustum && distance > reach
+        ? frustum.containsPoint(center.set(x, y, z))
+          ? 1
+          : WORLD_POINT_LIGHT.offViewWeight
+        : viewWeight(source, position, forward, distance));
     entry.distance = distance;
-    entry.score = distance / weight;
+    entry.score = distance / (weight * reach);
     entry.order = order++;
     insertLightRank(ranked, entry, count, compareLightRank);
     if (!source.outdoor && distance <= effectiveLightRadius(source) && encloses(source, position)) {
@@ -429,24 +454,28 @@ export function rankNearbyLights(
   count: number,
   outdoorLevel: number,
   scratch: LightSelectionScratch,
+  peakExposure = 1,
 ): LightRanking | undefined {
   const { ranked, reserved, selected } = scratch;
   ranked.size = reserved.size = 0;
   clearSelected(selected);
   if (count === 0 || !lightIndex.hasLights()) return selected;
   if (!supportedLightPosition(position)) return undefined;
-  const minX = Math.floor((position.x - LIGHT_ACTIVE_RANGE_M) / LIGHT_BIN_METRES);
-  const minZ = Math.floor((position.z - LIGHT_ACTIVE_RANGE_M) / LIGHT_BIN_METRES);
   const reserve = Math.min(count, Math.max(1, Math.floor(count / WORLD_POINT_LIGHT.reserveShare)));
   let order = 0;
-  for (let dx = 0; dx <= LIGHT_BIN_SPAN; dx += 1) {
-    const row = lightIndex.bins.get(minX + dx);
-    if (!row) continue;
-    for (let dz = 0; dz <= LIGHT_BIN_SPAN; dz += 1) {
-      const bin = row.get(minZ + dz);
-      if (bin)
-        order = rankLightBin(bin, position, forward, count, outdoorLevel, scratch, reserve, order);
-    }
+  for (const row of lightIndex.bins.values()) {
+    for (const bin of row.values())
+      order = rankLightBin(
+        bin,
+        position,
+        forward,
+        count,
+        outdoorLevel,
+        scratch,
+        reserve,
+        order,
+        peakExposure,
+      );
   }
   for (let i = 0; i < reserved.size; i += 1) {
     insertSelected(selected, reserved.values[i]!, count);

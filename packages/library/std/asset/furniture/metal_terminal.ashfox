@@ -9,7 +9,7 @@ model metal_terminal {
   traits { tags = [terminal, console]; access = [north]; activities = [operate]; contact = metal; join = run; }
   anchor use_point : std.station { at = (0u, 14u, 0u); facing = north; station_kind = "operate"; }
   anchor hum : std.sfx { at = (0u, 14u, 0u); sound = "console_tech_hum"; cue_kind = "tech_hum"; radius = 5; gain_db = -18db; loop = true; }
-  anchor panel : std.toggle_light { at = (0u, 20u, -1u); emission = emissive_prop; intensity = 4; radius = 2; default_on = true; }
+  anchor panel : std.toggle_light { at = (0u, 20u, -1u); emission = emissive_prop; intensity = 0.5; radius = 2; default_on = true; emits = "body/root/screen body/root/key_glow body/root/status_strip_l"; }
   surface MetalTerminalFinish {
     material opaque { edge_wear = 0.15; }
     texture atlas {

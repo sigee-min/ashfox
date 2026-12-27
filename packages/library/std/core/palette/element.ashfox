@@ -2,8 +2,8 @@ ashfox 1
 module element {
   export design FlamePalette {
     // Blackbody chromaticities at 1500, 1750, 2000 and 2200 K.
-    // Linear luminance after gain: 0.28, 0.96, 2.16 and 4.80.
-    gain: integer = 12;
+    // Surface luminance after gain in cd/m² is about 280, 960, 2160 and 4800.
+    gain: integer = 12000;
     foot: color = #4e1a00;
     body: color = #833b00;
     upper: color = #b3600c;

@@ -27,10 +27,11 @@ struct AshfoxAerialAgxSettings {
     sky_sun_dir: vec4<f32>,
     // xyz = sun linear color (sky-scaled), w = alpenglow
     sky_sun_color: vec4<f32>,
+    direct_normal: vec4<f32>,
     // xyz = zenith tint linear, w = rain_haze
     sky_zenith: vec4<f32>,
-    // xyz = horizon tint linear, w = cloud_coverage
-    sky_horizon: vec4<f32>,
+    // xyz = cosine-weighted mean radiance, w = cloud_coverage
+    sky_mean: vec4<f32>,
     // xyz = haze linear, w = cloud_density
     sky_haze: vec4<f32>,
     // xyz = ground bounce linear, w = cloud_contrast
@@ -144,14 +145,6 @@ fn ashfox_sky_scatter(dir: vec3<f32>) -> vec3<f32> {
     );
 }
 
-fn ashfox_background_scatter(dir: vec3<f32>, night_storm: f32) -> vec3<f32> {
-    var scatter = ashfox_sky_scatter(dir);
-    if night_storm > 0.001 {
-        scatter = mix(scatter, max(scatter, ashfoxNightStormGlow(dir.y)), night_storm * 0.9);
-    }
-    return scatter;
-}
-
 // Bilinear reconstruction uses texel i for full-size pixels 2i-1 through 2i+2.
 // Use the same reverse-Z sample as the aerial pass, including at MSAA silhouettes.
 fn ashfox_needs_cloud(origin: vec2<i32>, size: vec2<i32>) -> bool {
@@ -177,7 +170,7 @@ fn cloud_fragment(in: FullscreenVertexOutput) -> @location(0) vec4<f32> {
     let dir = normalize(ashfox_ray_dir_from_uv(vec2<f32>(origin + 1) / vec2<f32>(size)));
     let storm = clamp(settings.sky_zenith.w, 0.0, 1.0);
     let layer = ashfoxCloudLayerState(
-        settings.sky_horizon.w,
+        settings.sky_mean.w,
         settings.sky_haze.w,
         settings.sky_ground.w,
         storm,
@@ -186,18 +179,15 @@ fn cloud_fragment(in: FullscreenVertexOutput) -> @location(0) vec4<f32> {
         return vec4<f32>(0.0);
     }
     let sun_dir = normalize(settings.sky_sun_dir.xyz);
-    let night_storm = storm * (1.0 - smoothstep(-0.12, 0.06, sun_dir.y));
-    let sky_hor = ashfox_sky_scatter(normalize(vec3<f32>(dir.x, 0.08, dir.z)));
-    let sky_zen = ashfox_sky_scatter(vec3<f32>(0.0, 1.0, 0.0));
     return ashfoxEvalCloudTransport(
         48,
         4,
         view.world_position,
         dir,
         sun_dir,
-        settings.sky_sun_color.xyz,
-        mix(sky_hor, sky_zen, 0.45),
-        ashfox_background_scatter(dir, night_storm),
+        settings.direct_normal.xyz,
+        settings.sky_mean.xyz,
+        ashfox_sky_scatter(dir),
         layer.x,
         layer.y,
         layer.z,
@@ -216,28 +206,23 @@ fn cloud_fragment(in: FullscreenVertexOutput) -> @location(0) vec4<f32> {
 fn ashfox_eval_sky_background(pixel: vec2<f32>, dir_in: vec3<f32>) -> vec3<f32> {
     let dir = normalize(dir_in);
     let sun_dir = normalize(settings.sky_sun_dir.xyz);
-    let sun_color = settings.sky_sun_color.xyz;
     let haze = settings.sky_haze.xyz;
     let h = dir.y;
     let storm = clamp(settings.sky_zenith.w, 0.0, 1.0);
     let day_haze = smoothstep(-0.12, 0.06, sun_dir.y);
-    let night_storm = storm * (1.0 - day_haze);
-    let scatter = ashfox_background_scatter(dir, night_storm);
+    let scatter = ashfox_sky_scatter(dir);
     // Ceil-sized targets pad odd dimensions by one pixel. Keep the 2x lattice fixed.
     let uv = pixel * 0.5 / vec2<f32>(textureDimensions(clouds));
     let cloud = textureSampleLevel(clouds, cloud_sampler, uv, 0.0);
-    let night_hor = mix(0.0006, 0.0018, storm);
-    let below = mix(haze * mix(night_hor, 1.0, day_haze), settings.sky_ground.xyz, 0.45);
+    let below = mix(haze, settings.sky_ground.xyz, 0.45);
     var col = mix(scatter, below, 1.0 - smoothstep(-0.04, 0.0, h));
     col = col * (1.0 - cloud.a) + cloud.rgb;
-    let disc = ashfoxEvalSunDisc(dir, sun_dir, sun_color, settings.sky_table[ASHFOX_SKY_ROWS * 3u]);
-    col += disc * clamp(1.0 - cloud.a, 0.0, 1.0);
+    let disc = ashfoxEvalSunDisc(dir, sun_dir, settings.direct_normal.xyz, settings.sky_table[ASHFOX_SKY_ROWS * 3u]);
+    let stars = ashfoxStars(dir, sun_dir, settings.sky_zenith.xyz);
+    col += (disc + stars) * clamp(1.0 - cloud.a, 0.0, 1.0);
     if storm > 0.001 {
         let haze_luma = dot(haze, vec3<f32>(0.2126, 0.7152, 0.0722));
-        var mist_col = mix(haze, vec3<f32>(haze_luma), 0.78 + 0.22 * storm) * mix(night_hor, mix(0.68, 0.36, storm), day_haze);
-        if night_storm > 0.001 {
-            mist_col = mix(mist_col, vec3<f32>(0.0012, 0.0016, 0.003), night_storm * 0.9);
-        }
+        var mist_col = mix(haze, vec3<f32>(haze_luma), 0.78 + 0.22 * storm) * mix(1.0, mix(0.68, 0.36, storm), day_haze);
         let band = exp(-max(h, 0.0) * mix(5.6, 3.8, storm));
         col = mix(col, mist_col, clamp(storm * 0.62 * band, 0.0, 0.72));
     }
@@ -311,7 +296,7 @@ fn fragment(in: FullscreenVertexOutput) -> @location(0) vec4<f32> {
         // Bevy uses infinite reverse-Z: depth <= 0.0 is sky/far background.
         if depth <= 0.0 {
             if has_sky {
-                lit = ashfox_eval_sky_background(in.position.xy, ray_dir);
+                lit = ashfox_eval_sky_background(in.position.xy, ray_dir) * view.exposure;
             }
         } else if settings.fog_color.w > 0.5 {
             let ndc = vec4<f32>(in.uv.x * 2.0 - 1.0, 1.0 - in.uv.y * 2.0, depth, 1.0);
@@ -341,7 +326,7 @@ fn fragment(in: FullscreenVertexOutput) -> @location(0) vec4<f32> {
                             scatter = mix(scatter, vec3<f32>(luma), storm * 0.78);
                         }
                     }
-                    lit = mix(lit, scatter, alpha);
+                    lit = mix(lit, scatter * view.exposure, alpha);
                 }
             }
         }

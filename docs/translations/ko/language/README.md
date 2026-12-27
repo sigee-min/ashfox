@@ -685,7 +685,13 @@ Look
 | `weather_wetness` | `{"kind":"number","unit":"ratio","min":0,"max":1}` | true | `0` | Initial surface wetness. |
 | `weather_puddle_level` | `{"kind":"number","unit":"ratio","min":0,"max":1}` | true | `0` | Initial standing puddle level. |
 | `weather_ripple_rate` | `{"kind":"number","unit":"ratio","min":0}` | true | `0` | Surface rain ripple frequency in Hz. |
-| `exposure_ev` | `{"kind":"number","unit":"ratio"}` | false | — | Exposure ev. |
+| `sun_lux` | `{"kind":"list","of":{"kind":"number","unit":"none","min":0},"minItems":4,"maxItems":4}` | false | — | Direct normal sun illuminance in lux at dawn, noon, golden hour and night. |
+| `moon_lux` | `{"kind":"list","of":{"kind":"number","unit":"none","min":0},"minItems":4,"maxItems":4}` | false | — | Direct normal moon illuminance in lux in stage order. |
+| `sky_cd_m2` | `{"kind":"list","of":{"kind":"number","unit":"none","min":0},"minItems":4,"maxItems":4}` | false | — | Cosine-weighted mean sky luminance in cd/m² excluding discs in stage order. |
+| `ev100` | `{"kind":"list","of":{"kind":"number","unit":"none","min":-8,"max":18},"minItems":4,"maxItems":4}` | false | — | Reference EV100 in stage order. |
+| `min_ev100` | `{"kind":"list","of":{"kind":"number","unit":"none","min":-8,"max":18},"minItems":4,"maxItems":4}` | false | — | Minimum adapted EV100 in stage order. |
+| `max_ev100` | `{"kind":"list","of":{"kind":"number","unit":"none","min":-8,"max":18},"minItems":4,"maxItems":4}` | false | — | Maximum adapted EV100 in stage order. |
+| `exposure_ev` | `{"kind":"number","unit":"ratio"}` | false | — | Camera compensation in stops. |
 | `grade_saturation` | `{"kind":"number","unit":"ratio","min":0,"max":2}` | true | `1` | Display chroma multiplier in [0, 2]. |
 | `grade_shadow_fade` | `{"kind":"number","unit":"ratio","min":0,"max":1}` | true | `0` | Low-luminance chroma fade toward charcoal in [0, 1]. |
 | `grade_highlight_fade` | `{"kind":"number","unit":"ratio","min":0,"max":1}` | true | `0` | Bright-shoulder chroma neutralization in [0, 1]. |

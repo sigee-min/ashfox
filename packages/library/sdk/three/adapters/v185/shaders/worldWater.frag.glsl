@@ -184,11 +184,6 @@ float ashfoxWaterReflectionAccess(float skyAccess) {
   return clamp(skyAccess, 0.0, 1.0);
 }
 
-// Solar irradiance reaching the water: fades through civil twilight and is exactly zero at night.
-vec3 ashfoxSunIrradiance(vec3 sunColor, float sunHeight) {
-  return sunColor * smoothstep(-0.04, 0.25, sunHeight);
-}
-
 vec3 ashfoxWaterIrradiance(vec3 skyIrradiance, vec3 sunIrradiance, float sunNdotL) {
   return skyIrradiance + sunIrradiance * clamp(sunNdotL, 0.0, 1.0);
 }
@@ -888,17 +883,16 @@ void main() {
     uCloudWindDir,
     uCloudWindSpeed
   );
-  vec3 sunIrrad = ashfoxSunIrradiance(uSunColor, L.y) * skyAccess * waterCloudTrans;
+  vec3 sunIrrad = uSunColor * skyAccess * waterCloudTrans;
   float rainOvercast = clamp(uRainIntensity * 0.55 + uWetness * 0.15, 0.0, 0.65);
   // Keep indirect hemisphere skylight strictly separate from direct cloud-shadow transmittance.
-  vec3 ambientIrrad = uSkyIrradiance * skyAccess * (1.0 - rainOvercast * 0.35);
-  vec3 directSunIrrad = sunIrrad * (1.0 - rainOvercast * 0.65);
+  vec3 ambientIrrad = uSkyIrradiance * skyAccess;
   vec3 extinction = mix(uWaterShoreAbsorbCoeff, uWaterAbsorbCoeff, max(marine, smoothstep(0.25, 2.5, vertDepthM)));
   float sinSunSq = max(1.0 - max(L.y, 0.0) * max(L.y, 0.0), 0.0);
   float cosSunWater = sqrt(max(1.0 - sinSunSq * 0.5627813, 0.06));
   float sunPathM = vertDepthM / cosSunWater;
   vec3 transmit = ashfoxWaterTransmittance(extinction, viewPathM, sunPathM);
-  vec3 inScatter = ashfoxWaterSingleScatter(uWaterShallowCol, directSunIrrad * clamp(L.y, 0.0, 1.0), ambientIrrad);
+  vec3 inScatter = ashfoxWaterSingleScatter(uWaterShallowCol, sunIrrad * clamp(L.y, 0.0, 1.0), ambientIrrad);
   vec3 refrBedCol = vec3(0.0);
   vec3 body;
   if (uHasSceneDepth > 0.5) {
@@ -987,7 +981,7 @@ void main() {
     spec = ashfoxGgxToksvigSpec(N, V, L, effRough, dist, vec2(uToksvigDistM, uToksvigRoughnessGain));
   }
   float sunGlintGate = clamp(clearSkyGate * (1.0 - wState.y), 0.0, 1.0);
-  col += directSunIrrad * sunGlintGate * (spec * fresnel);
+  col += sunIrrad * sunGlintGate * (spec * fresnel);
 
   float foamBandM = max(uFoamBandWidthM > 0.001 ? uFoamBandWidthM : ASHFOX_CONTACT_FOAM_DEPTH_M, 0.02);
   vec2 flowUv = mix(
@@ -998,7 +992,7 @@ void main() {
   float foamCrest = clamp(max(crestMask, max(fallMask * 0.75, impactMask)), 0.0, 1.0);
   float foam = ashfoxWaterFoam(vertDepthM, flowUv, t, foamCrest, uFoamStyle, uFoamStrength, foamBandM, uFoamPersistenceS) * (0.35 + 0.65 * distNormFade);
   float foamMix = clamp(foam * 0.68, 0.0, 0.68);
-  vec3 foamCol = uFoamColor * ashfoxWaterIrradiance(ambientIrrad, directSunIrrad, max(dot(surfN, L), L.y * fallMask));
+  vec3 foamCol = uFoamColor * ashfoxWaterIrradiance(ambientIrrad, sunIrrad, max(dot(surfN, L), L.y * fallMask));
   col = mix(col, foamCol, foamMix);
   float cascadeSheetAlpha = clamp(mix(ASHFOX_CASCADE_CORE_ALPHA_MIN, ASHFOX_CASCADE_CORE_ALPHA_MAX, foam), ASHFOX_CASCADE_CORE_ALPHA_MIN, ASHFOX_CASCADE_CORE_ALPHA_MAX);
   float alpha = ashfoxWaterCompositeAlpha(mix(max(surfaceAlpha, foam * 0.52), cascadeSheetAlpha, fallMask), uHasSceneDepth);

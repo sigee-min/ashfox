@@ -1,13 +1,12 @@
 import { windowNightLevel } from '../../spec/timeStages';
 import { WORLD_POINT_LIGHT } from '../../spec/lightFixtures';
 import * as THREE from 'three';
-import { WORLD_ATMO_TUNING } from '../../spec/atmo';
 import { POINT_SHADOW_MAP_SIZE } from '../../spec/pointShadows';
 import { LOOK_QUALITY_TIERS, type LookQualitySpec, type LookQualityTier } from '../../spec/look';
 import { threeAdapter } from './adapter';
 import { collectRootMeshes } from './helpers';
 import { AshfoxImpactLights, impactShare } from './impactLights';
-import { createRoomLight } from './worldInteriorLighting';
+import { createRoomLight, lampChromaticity } from './worldInteriorLighting';
 import type { LampHazeUniforms } from './lampHaze';
 import { WorldFrameClock } from './worldFrame';
 import { pointSources } from './regionalCasters';
@@ -21,7 +20,6 @@ import {
   type RankedLight,
   type LightRanking,
   type LightKeyTable,
-  LIGHT_ACTIVE_RANGE_M,
   binWorldLights,
   effectiveLightRadius,
   createLightKeyTable,
@@ -64,7 +62,6 @@ interface LampGlow {
   readonly noon: number;
 }
 
-const LIGHT_FADE_START_M = 62;
 const POINT_LIGHT_DECAY = 2.0;
 // Ignore camera jitter until the same lamp leads by over 20% for four updates.
 const SHADOW_SCORE_RATIO = 0.8;
@@ -73,25 +70,6 @@ const SHADOW_HOLD_FRAMES = 4;
 const SHADOW_FADE_SECONDS = 0.6;
 const NOOP_RELEASE = (): void => {};
 const worldLights = new WeakMap<THREE.Object3D, ReturnType<typeof createWorldLighting>>();
-
-function activeOutdoorLevel(
-  schedule: ResolvedLightSchedule | undefined,
-  stage: string,
-  profile: AshfoxWorldStateMeta['urbanStageLighting'],
-): number {
-  return schedule ? schedule.outdoorLightLevel : outdoorLightLevel(stage, profile);
-}
-
-function outdoorLightLevel(
-  stage: string,
-  profile: AshfoxWorldStateMeta['urbanStageLighting'],
-): number {
-  const tuning = WORLD_ATMO_TUNING;
-  if (stage === 'night') return profile ? tuning.outdoorUrbanNightLevel : tuning.outdoorNightLevel;
-  if (stage === 'golden_hour') return tuning.outdoorGoldenHourLevel;
-  if (stage === 'dawn') return tuning.outdoorDawnLevel;
-  return 0;
-}
 
 function createPointSlot(root: THREE.Group, index: number, shadowSlot: boolean): PointSlot {
   const light = new THREE.PointLight(0x000000, 0, 0, POINT_LIGHT_DECAY);
@@ -167,18 +145,11 @@ function sortDropped(list: PointSlot[]): void {
 // The shortlist of a full pool can omit an active owner before another lamp wins by 20%.
 function stillCompeting(
   slot: PointSlot,
-  location: THREE.Vector3,
-  outdoor: number,
   nearby: LightRanking,
   slots: LightKeyTable<PointSlot>,
 ): boolean {
   const source = slot.entry!.source;
-  if (
-    !isShadowEligible(source) ||
-    (source.outdoor && outdoor <= 0) ||
-    location.distanceTo(slot.light.position) >= LIGHT_ACTIVE_RANGE_M
-  )
-    return false;
+  if (!isShadowEligible(source) || !Number.isFinite(slot.entry!.score)) return false;
   for (let i = 0; i < nearby.size; i++) {
     const entry = nearby.values[i]!;
     if (isShadowEligible(entry.source) && !lightKeyGet(slots, entry.key)?.shadowSlot) return true;
@@ -266,16 +237,11 @@ function updatePointSlot(
     clearPointSlot(slot, slotMap);
     return;
   }
-  const distance = slot.ranked?.distance;
   const source = entry.source;
   const { data } = source;
-  const fade =
-    distance === undefined
-      ? 0
-      : 1 - THREE.MathUtils.smoothstep(distance, LIGHT_FADE_START_M, LIGHT_ACTIVE_RANGE_M);
-  const target = fade * (source.outdoor ? outdoorLevel : 1);
+  const target = slot.ranked ? (source.outdoor ? outdoorLevel : 1) : 0;
   // When a room source leaves the pool its receiver takes over at full power.
-  if (data.room) slot.power = slot.ranked ? 1 : 0;
+  if (data.room) slot.power = target;
   else slot.power += (target - slot.power) * blend;
   if (slot.power < 0.002 && target === 0) {
     clearPointSlot(slot, slotMap);
@@ -283,8 +249,8 @@ function updatePointSlot(
   }
   const phase = elapsed * 3.3 + source.phase;
   const flicker = 1 + (data.flicker ?? 0) * (Math.sin(phase) * 0.7 + Math.sin(phase * 2.63) * 0.3);
-  slot.light.color.set(data.color);
-  slot.light.intensity = (data.intensity * slot.power * flicker) / (schedule?.luxPerUnit ?? 1);
+  lampChromaticity(slot.light.color.set(data.color));
+  slot.light.intensity = data.intensity * slot.power * flicker * (schedule?.preExposure ?? 1);
 }
 
 function readLampGlow(material: THREE.Material): LampGlow | undefined {
@@ -488,6 +454,54 @@ function reconcilePointSlots(
   }
 }
 
+/** Camera compensation in stops, independent of the current room adaptation. */
+export function worldCameraCompensation(root: THREE.Object3D | null): number | undefined {
+  const meta = root?.userData.worldMeta;
+  return meta?.cameraSpawn?.camera?.exposure.targetEv ?? meta?.atmosphere?.exposureEv;
+}
+
+function peakLightExposure(root: THREE.Object3D, schedule?: ResolvedLightSchedule) {
+  if (!schedule) return 1;
+  return schedule.preExposure * 2 ** (schedule.maxShift + (worldCameraCompensation(root) ?? 0));
+}
+
+function demoteShadowOwner(
+  slot: PointSlot,
+  displaced: RankedLight | undefined,
+  power: number,
+  slotMap: LightKeyTable<PointSlot>,
+  idle: IdleCursor,
+) {
+  if (displaced) {
+    assignPointSlot(slot, displaced, slotMap);
+    slot.power = power;
+  } else {
+    clearPointSlot(slot, slotMap);
+    idle.empty = Math.min(idle.empty, slot.index);
+  }
+}
+
+function lightSelectionView(root: THREE.Object3D) {
+  const location = new THREE.Vector3();
+  const ahead = new THREE.Vector3();
+  const frustum = new THREE.Frustum();
+  const clip = new THREE.Matrix4();
+  return {
+    location,
+    ahead,
+    viewFrustum(camera: THREE.Camera) {
+      camera.getWorldPosition(location);
+      camera.getWorldDirection(ahead).add(location);
+      root.worldToLocal(location);
+      root.worldToLocal(ahead).sub(location);
+      clip
+        .multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse)
+        .multiply(root.matrixWorld);
+      return frustum.setFromProjectionMatrix(clip);
+    },
+  };
+}
+
 export function createWorldLighting(
   root: THREE.Object3D,
   state?: AshfoxWorldStateMeta,
@@ -515,8 +529,7 @@ export function createWorldLighting(
   };
   const nonShadowIdle: IdleCursor = { empty: 0, dropped: 0 };
   const shadowIdle: IdleCursor = { empty: 0, dropped: 0 };
-  const location = new THREE.Vector3();
-  const ahead = new THREE.Vector3();
+  const { location, ahead, viewFrustum } = lightSelectionView(root);
   const windows = new Map<THREE.Material, StagedMaterial>();
   const chunks = new Map<THREE.Object3D, Set<THREE.Material>>();
   let stage = state?.defaultStage ?? 'noon';
@@ -593,14 +606,13 @@ export function createWorldLighting(
     update(camera: THREE.Camera | undefined, dt: number, lamps?: LampHazeUniforms) {
       if (!camera) return;
       if (dt > 0) lightTime.advance(dt);
-      camera.getWorldPosition(location);
-      camera.getWorldDirection(ahead).add(location);
-      root.worldToLocal(location);
-      const outdoor = activeOutdoorLevel(resolvedSchedule, stage, state?.urbanStageLighting);
+      selection.frustum = viewFrustum(camera);
+      const outdoor = resolvedSchedule?.emissionLevel ?? windowNightLevel(stage);
       const fixtures = index.roomFixtures(outdoor);
-      root.worldToLocal(ahead).sub(location);
       const residents = count - impactShare(count, options?.reserve);
-      const nearby = rankNearbyLights(index, location, ahead, residents, outdoor, selection);
+      const peak = peakLightExposure(root, resolvedSchedule);
+      selection.roomLighting = rooms.texture !== null;
+      const nearby = rankNearbyLights(index, location, ahead, residents, outdoor, selection, peak);
       if (!nearby) return clearSlots();
       resetQueues();
       let nonShadowEmpty = count;
@@ -614,7 +626,7 @@ export function createWorldLighting(
           if (!slot.entry) {
             if (i < shadowEmpty) shadowEmpty = i;
           } else if (!ranked) {
-            if (stillCompeting(slot, location, outdoor, nearby, slotMap)) {
+            if (stillCompeting(slot, nearby, slotMap)) {
               slot.ranked = slot.entry;
               eligibleShadow.push(slot);
             } else droppedShadow.push(slot);
@@ -650,25 +662,14 @@ export function createWorldLighting(
             ineligibleShadow[ineligibleShadowCursor++] ??
             challengeShadow(eligibleShadow, entry);
           if (!targetSlot) continue;
-          const displacedEntry = findRankedEntry(nearby, targetSlot.entry);
-          const displacedPower = targetSlot.power;
           const prevPower = existing?.power ?? 0;
           pointShadows.replaceSource(targetSlot.light);
-          if (existing) {
-            if (displacedEntry) {
-              assignPointSlot(existing, displacedEntry, slotMap);
-              existing.power = displacedPower;
-            } else {
-              clearPointSlot(existing, slotMap);
-              if (existing.index < nonShadowIdle.empty) nonShadowIdle.empty = existing.index;
-            }
-          } else if (displacedEntry) {
-            const demoteSlot = takeIdleSlot(slots, count, droppedNonShadow, nonShadowIdle);
-            if (demoteSlot) {
-              assignPointSlot(demoteSlot, displacedEntry, slotMap);
-              demoteSlot.power = displacedPower;
-            }
-          }
+          const displaced = findRankedEntry(nearby, targetSlot.entry);
+          const demote =
+            existing ??
+            (displaced ? takeIdleSlot(slots, count, droppedNonShadow, nonShadowIdle) : undefined);
+          if (demote)
+            demoteShadowOwner(demote, displaced, targetSlot.power, slotMap, nonShadowIdle);
           assignPointSlot(targetSlot, entry, slotMap);
           if (targetSlot.contested) targetSlot.transition = 1;
           targetSlot.power = prevPower;
@@ -693,17 +694,15 @@ export function createWorldLighting(
       for (const slot of slots) {
         updatePointSlot(slot, outdoor, lightTime.value, blend, resolvedSchedule, slotMap);
         if (slot.shadowSlot) {
-          pointShadows.select(
-            slot.light,
-            Boolean(slot.entry && isShadowEligible(slot.entry.source)),
-            handoverStep(slot, dt),
-          );
+          const lit =
+            !!slot.ranked && slot.light.intensity > 0 && isShadowEligible(slot.ranked.source);
+          pointShadows.select(slot.light, lit, handoverStep(slot, dt));
         }
       }
       impacts.update(slots, location, dt);
       syncLampRooms(slots, lamps);
       rooms.update(root, location, dt, lamps, fixtures, resolvedSchedule, lightTime.value);
-      impacts.illuminate(resolvedSchedule?.luxPerUnit ?? 1);
+      impacts.illuminate(resolvedSchedule?.preExposure ?? 1);
     },
     bindWindows(part: THREE.Object3D, meshes?: readonly THREE.Mesh[]): () => void {
       if (chunks.has(part)) return () => controller.unbindWindows(part);

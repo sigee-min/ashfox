@@ -1628,7 +1628,7 @@ const run = async (root: string): Promise<void> => {
   assert.equal(light?.room, room.id);
   const pendant = initialLights.find((l) => l.id === 'gallery:light:glow')!;
   assert.equal(light.radius, 15);
-  assert.ok(Math.abs(light.intensity / pendant.intensity - 120 / 50) < 1e-6);
+  assert.equal(light.intensity, 2 * pendant.intensity);
   reject(
     hall.lights!,
     hall.lights!.filter((l) => l !== light),
@@ -1658,7 +1658,7 @@ const run = async (root: string): Promise<void> => {
   const ids = cells.map((m) => m.id).sort();
   assert.equal(new Set(ids).size, 18);
   const total = lamps.reduce((n, l) => n + l.intensity, 0);
-  assert.equal(total, cells.length * 19);
+  assert.ok(Math.abs(total - cells.length * 1.2) < 1e-9);
   const group = lamps.find((l) => l.members.length > 1)!;
   assert.deepEqual(group.position, [7, 2.25, 5]);
   assert.deepEqual(

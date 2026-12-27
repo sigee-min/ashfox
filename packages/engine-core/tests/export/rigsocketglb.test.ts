@@ -129,7 +129,7 @@ registerTest(
     const glow = gltf.materials!.filter((m) => m.emissiveFactor);
     assert.equal(glow.length, 1);
     const only = glow[0]!.extras?.ashfoxEmissionOnly;
-    assert.ok(only && only.gain === 12 && only.bounds[2] - only.bounds[0] < 1);
+    assert.ok(only && only.gain === 12000 && only.bounds[2] - only.bounds[0] < 1);
     const actors = new Map(compileActors().map((p) => [p.entry.entryName, p]));
     const footman = await exportModelProductToGlb(actors.get('bipedskeleton')!);
     for (const [slotId, boneId] of Object.entries(armorJoints('biped'))) {

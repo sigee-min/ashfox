@@ -6,12 +6,13 @@
 import * as THREE from 'three';
 
 import type { Phase2AreaLightInput, Phase2ProducerBundle } from './temporalCamera/frame/contracts';
+import type { SkyBounce } from './worldAtmo';
 import type { createWorldLighting } from './worldLights';
 import { applyWaterRayUniforms } from './worldWater';
 
 export const syncWorldRayState = (
   producers: Phase2ProducerBundle | undefined,
-  fill: THREE.HemisphereLight | undefined,
+  fill: SkyBounce | undefined,
   lighting: ReturnType<typeof createWorldLighting>,
   waterMeshes: ReadonlySet<THREE.Mesh>,
   scratch: Phase2AreaLightInput[],

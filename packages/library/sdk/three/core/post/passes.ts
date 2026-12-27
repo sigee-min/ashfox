@@ -31,8 +31,6 @@ import { PostScreenLightingPass } from './screenLighting';
 import {
   CONTINUATION_LAYER_BIT,
   DEBUG_VIEW_INDEX,
-  DEFAULT_ENV_HORIZON,
-  DEFAULT_ENV_ZENITH,
   bindFilmGradeUniforms,
   createPostPassMaterials,
   createQuadGeometry,
@@ -65,23 +63,16 @@ const syncLiveEnvUniforms = (
   const skyObj = scene?.getObjectByName('ashfoxWorldSky');
   const skyMat = skyObj instanceof THREE.Mesh ? skyObj.material : undefined;
   const su = skyMat instanceof THREE.ShaderMaterial ? skyMat.uniforms : undefined;
-  const sunY = (su?.uSunDir?.value as THREE.Vector3 | undefined)?.y;
-  const rawT = sunY === undefined ? undefined : Math.min(1, Math.max(0, (sunY + 0.12) / 0.18));
-  const skyDay = rawT === undefined ? 1 : rawT * rawT * (3 - 2 * rawT);
-  const daylight = options?.envDaylight ?? skyDay;
   const hor = u.uEnvHorizon!.value as THREE.Color;
   const zen = u.uEnvZenith!.value as THREE.Color;
   if (options?.envHorizon) hor.copy(options.envHorizon);
-  else if (su?.uHorizon?.value instanceof THREE.Color)
-    hor.copy(su.uHorizon.value).multiplyScalar(skyDay);
-  else hor.copy(DEFAULT_ENV_HORIZON);
+  else if (su?.uHorizon?.value instanceof THREE.Color) hor.copy(su.uHorizon.value);
+  else hor.set(0);
   if (options?.envZenith) zen.copy(options.envZenith);
-  else if (su?.uZenith?.value instanceof THREE.Color)
-    zen.copy(su.uZenith.value).multiplyScalar(skyDay);
-  else zen.copy(DEFAULT_ENV_ZENITH);
+  else if (su?.uZenith?.value instanceof THREE.Color) zen.copy(su.uZenith.value);
+  else zen.set(0);
   u.uEnvStorm!.value = options?.envStorm ?? Number(su?.uRainHaze?.value ?? 0);
   u.uEnvCloudCover!.value = options?.envCloudCover ?? Number(su?.uCloudCover?.value ?? 0);
-  u.uEnvDaylight!.value = daylight;
 };
 
 export const resolveUiObjects = (
@@ -305,11 +296,10 @@ export class PostPipeline {
     Object.assign(this.mats.composite.uniforms, {
       uInvProj: { value: this.invProjTmp },
       uInvView: { value: this.invViewTmp },
-      uEnvHorizon: { value: DEFAULT_ENV_HORIZON.clone() },
-      uEnvZenith: { value: DEFAULT_ENV_ZENITH.clone() },
+      uEnvHorizon: { value: new THREE.Color(0) },
+      uEnvZenith: { value: new THREE.Color(0) },
       uEnvStorm: { value: 0 },
       uEnvCloudCover: { value: 0 },
-      uEnvDaylight: { value: 1 },
       uEnvIntensity: { value: 0 },
     });
     this.mats.composite.needsUpdate = true;

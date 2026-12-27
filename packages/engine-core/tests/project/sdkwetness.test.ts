@@ -8,6 +8,7 @@ import {
   weatherRainTarget,
 } from '../../../../packages/library/sdk/spec';
 import { DEFAULT_POST_FILM_GRADE } from '../../../../packages/library/sdk/spec/post';
+import { atmosphereFromLook } from '../../../../packages/library/sdk/spec/lookAtmosphere';
 import * as lookWire from '../../../../packages/library/sdk/spec/lookWire';
 import {
   createAshfoxWorldAtmosphere,
@@ -54,6 +55,18 @@ import { STD_AMBIENT_PATH, STD_AMBIENT_SOURCE } from '../support/worldparticles'
     resolveLook(ref, 'w', (f) => (f.endsWith('ex.ashfox') ? s : undefined)).look;
   const zeroed = ex.replace(/(grade_(?:saturation|\w+_fade)) = [\d.]+;/g, '$1 = 0;');
   const [om, zr] = [ld(base), ld(zeroed)];
+  const { photometry } = atmosphereFromLook(om);
+  assert.deepEqual(
+    photometry.map((p) => [p.sunLux, p.moonLux, p.skyCdM2, p.ev100]),
+    [
+      [1800, 0, 180, 9],
+      [100000, 0, 3800, 14],
+      [4200, 0, 360, 10],
+      [0, 0.25, 0.003, 0.5],
+    ],
+  );
+  assert.throws(() => ld(base.replace('100000', '-1')), /expected number/);
+  assert.throws(() => ld(base.replace('4, 8, 5', '4, 16, 5')), /ev100/);
   const zG = { saturation: 0, shadowFade: 0, highlightFade: 0, contrast: 1 };
   const oG = { ...DEFAULT_POST_FILM_GRADE };
   assert.deepEqual([om.grade, zr.grade, lookWire.readResolvedLook(zr).grade], [oG, zG, zG]);

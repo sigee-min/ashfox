@@ -379,6 +379,7 @@ impl AshfoxMaterialCache {
             return Some(entry.handle.clone());
         }
         let mut std_mat = build(std_materials)?;
+        std_mat.emissive_exposure_weight = 1.;
         calibrate_standard_material(&mut std_mat);
         let base_emissive = std_mat.emissive;
         std_mat.emissive = scale_emissive(base_emissive, gain);
@@ -493,6 +494,7 @@ impl AshfoxMaterialCache {
             return Some(entry.handle.clone());
         }
         let mut base = build()?;
+        base.emissive_exposure_weight = 1.;
         let base_emissive = base.emissive;
         let lin = base.base_color.to_linear();
         base.base_color = Color::LinearRgba(LinearRgba::new(
@@ -545,6 +547,7 @@ impl AshfoxMaterialCache {
             return Some(handle.clone());
         }
         let mut base = build()?;
+        base.emissive_exposure_weight = 1.;
         calibrate_standard_material(&mut base);
         let mut layers = crate::wet_material::AshfoxLayerParams::default();
         if let Some(only) = emission {
@@ -682,13 +685,11 @@ impl AshfoxMaterialCache {
         sky: &LazyCell<SkyTable, impl FnOnce() -> SkyTable>,
         images: &mut Assets<Image>,
     ) -> (Handle<Image>, Handle<Image>) {
-        if let Some((diff, spec, rev)) = self.sky_cubemaps.get_mut(key) {
-            if *rev != plan.revision {
-                let (d_img, s_img) = build_sky_cubemap_images(sky, 64, 16);
-                let _ = images.insert(diff.id(), d_img);
-                let _ = images.insert(spec.id(), s_img);
-                *rev = plan.revision;
-            }
+        // Render-world-only images are consumed on extraction. Publish both maps
+        // together under fresh handles when the light changes.
+        if let Some((diff, spec, rev)) = self.sky_cubemaps.get(key)
+            && *rev == plan.revision
+        {
             return (diff.clone(), spec.clone());
         }
         let (d_img, s_img) = build_sky_cubemap_images(sky, 64, 16);
@@ -712,8 +713,7 @@ fn scale_emissive(base: LinearRgba, gain: f32) -> LinearRgba {
     if gain <= 0.0 || (base.red == 0.0 && base.green == 0.0 && base.blue == 0.0) {
         LinearRgba::BLACK
     } else {
-        // Alpha = 0.0 so Bevy's `mix(1.0, view.exposure, emissive.a)` preserves authored HDR emissive luminance.
-        LinearRgba::new(base.red * gain, base.green * gain, base.blue * gain, 0.0)
+        LinearRgba::new(base.red * gain, base.green * gain, base.blue * gain, 1.0)
     }
 }
 
@@ -837,6 +837,11 @@ pub(crate) fn install_render_plugin(app: &mut App, manage_global_ambient: bool) 
                 sync_sky_time.after(sync_look_cameras),
             )
                 .in_set(AshfoxSet::LookBind),
+        )
+        .add_systems(
+            bevy::app::PostUpdate,
+            crate::impact_lights::remove_self_casters
+                .after(bevy::light::SimulationLightSystems::CheckLightVisibility),
         )
         .add_systems(
             bevy::app::PostUpdate,
@@ -968,6 +973,7 @@ fn sync_look_cameras(
                 // `view.exposure` is already applied by Bevy PBR; sky/fog share the same linear units.
                 view_params: Vec4::new(0.0, AERIAL_CLEAR_AIR_M, 1.0, 1.0),
                 sky_sun_dir: Vec4::new(s.sun_dir[0], s.sun_dir[1], s.sun_dir[2], s.mie_halo),
+                direct_normal: Vec3::from_array(s.direct_normal).extend(0.),
                 sky_sun_color: Vec4::new(
                     s.sun_color[0],
                     s.sun_color[1],
@@ -980,10 +986,10 @@ fn sync_look_cameras(
                     s.zenith_linear[2],
                     s.rain_haze,
                 ),
-                sky_horizon: Vec4::new(
-                    s.horizon_linear[0],
-                    s.horizon_linear[1],
-                    s.horizon_linear[2],
+                sky_mean: Vec4::new(
+                    s.diffuse_mean[0],
+                    s.diffuse_mean[1],
+                    s.diffuse_mean[2],
                     s.cloud_coverage,
                 ),
                 sky_haze: Vec4::new(
@@ -1043,17 +1049,11 @@ fn sync_look_cameras(
             EnvironmentEnergySource::AtmosphereIbl { .. } => {
                 let (diffuse_map, specular_map) =
                     cache.ensure_sky_cubemaps(&marker.key, plan, &sky, &mut images);
-                // Cancel Bevy's `view.exposure` multiply so cubemap radiance lands 1:1 with Three.js.
-                let inv_exp = if plan.exposure.linear_scale > 1e-6 {
-                    1.0 / plan.exposure.linear_scale
-                } else {
-                    1.0
-                };
                 cmd.remove::<AtmosphereEnvironmentMapLight>()
                     .insert(EnvironmentMapLight {
                         diffuse_map,
                         specular_map,
-                        intensity: inv_exp,
+                        intensity: 1.,
                         rotation: Quat::IDENTITY,
                         affects_lightmapped_mesh_diffuse: false,
                     });

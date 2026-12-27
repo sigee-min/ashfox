@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { generateAllRuntimeSdks } from '../../src';
-import { NIGHT, NOON } from '../support/worldatmo';
+import { NIGHT, NOON, baseAtmosphere } from '../support/worldatmo';
 import { runBrowserModule, THREE_TEST_PRELUDE } from '../support/chromeHarness';
 import { registerTest } from '../support/pending';
 
@@ -12,7 +12,7 @@ const run = async (): Promise<void> => {
     ${threeTs}
     ${THREE_TEST_PRELUDE}
     export async function run(p: any) {
-      const { NIGHT, NOON } = p;
+      const { NIGHT, NOON, atmosphere } = p;
       const renderer = new THREE.WebGLRenderer({ alpha: true, antialias: false, preserveDrawingBuffer: true });
       renderer.setSize(32, 32, false);
       const gl = renderer.getContext();
@@ -26,28 +26,18 @@ const run = async (): Promise<void> => {
             { label: 'unequal', fogColor: '#204060', horizonColor: '#e0d0c0', mix: 0.32, expectedHex: '#5d6e7f' },
             { label: 'equal', fogColor: '#cfe4f7', horizonColor: '#cfe4f7', mix: 0.32, expectedHex: '#cfe4f7' },
           ];
-          const mixHex = (a: string, b: string, t: number) => {
-            const p = (h: string) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
-            const [pa, pb] = [p(a), p(b)];
-            return (
-              '#' +
-              [0, 1, 2]
-                .map((i) => Math.round(pa[i]! + (pb[i]! - pa[i]!) * t).toString(16).padStart(2, '0'))
-                .join('')
-            );
-          };
           const sameColor = (a: THREE.Color, b: THREE.Color) =>
             Math.abs(a.r - b.r) < 1e-6 && Math.abs(a.g - b.g) < 1e-6 && Math.abs(a.b - b.b) < 1e-6;
           for (const tc of fogCases) {
             const rawStage = { ...NOON, fogColor: tc.fogColor, horizonColor: tc.horizonColor };
-            const expectedHex = mixHex(tc.fogColor, tc.horizonColor, tc.mix);
-            eq(expectedHex, tc.expectedHex, tc.label + ' single-mix hex');
-            const expected = new THREE.Color(expectedHex);
-            const altExpected = new THREE.Color(mixHex(NIGHT.fogColor, NIGHT.horizonColor, tc.mix));
+            const expected = new THREE.Color(tc.expectedHex);
+            const { skyCdM2, ev100 } = atmosphere.photometry[1];
+            const y = 0.2126 * expected.r + 0.7152 * expected.g + 0.0722 * expected.b;
+            expected.multiplyScalar(skyCdM2 / (1.2 * 2 ** ev100 * y));
             const scene = new THREE.Scene();
             const root = new THREE.Group();
             root.userData.worldMeta = {
-              size: 64,
+              size: 64, atmosphere,
               worldState: { defaultStage: 'noon', timeStages: [rawStage, NIGHT] },
             };
             scene.add(root);
@@ -56,9 +46,6 @@ const run = async (): Promise<void> => {
               tuning: { ...WORLD_ATMO_TUNING, fogHorizonMix: tc.mix },
             });
             const clearOut = new THREE.Color();
-            const skyU = (
-              (scene.getObjectByName('ashfoxWorldSky') as THREE.Mesh).material as THREE.ShaderMaterial
-            ).uniforms;
             const check = (step: string, want: THREE.Color) => {
               const fog = scene.fog as THREE.FogExp2;
               ok(fog instanceof THREE.FogExp2, tc.label + ' ' + step + ' fog');
@@ -71,7 +58,6 @@ const run = async (): Promise<void> => {
                 sameColor(clearOut, want),
                 tc.label + ' ' + step + ' clear=#' + clearOut.getHexString() + ' want=#' + want.getHexString(),
               );
-              ok(sameColor(skyU.uHaze!.value as THREE.Color, want), tc.label + ' ' + step + ' uHaze');
               ok(sameColor(fog.color, clearOut), tc.label + ' ' + step + ' fog===clear');
             };
             atmo.attach(root, cam);
@@ -86,8 +72,8 @@ const run = async (): Promise<void> => {
             ok(nightFog instanceof THREE.FogExp2 && sameColor(nightFog.color, nightClear), tc.label + ' night fog===clear');
             ok(
               nightFog.color.r + nightFog.color.g + nightFog.color.b <
-                altExpected.r + altExpected.g + altExpected.b,
-              tc.label + ' night fog stays deeper than unattenuated haze',
+                expected.r + expected.g + expected.b,
+              tc.label + ' night fog stays deeper than noon',
             );
             atmo.setStage(rawStage, { bake: true });
             check('setStage(raw)', expected);
@@ -114,7 +100,7 @@ const run = async (): Promise<void> => {
       }
     }
   `,
-    { NIGHT, NOON },
+    { NIGHT, NOON, atmosphere: baseAtmosphere() },
   );
   assert.equal(gpu.glErr, 0, 'zero WebGL2 errors in sdkatmofog');
   console.log('sdkatmofog: single-pass fog horizon mix verified');

@@ -139,27 +139,18 @@ vec3 ashfoxPostStormEnvRadiance(
   vec3 zenithRgb,
   float storm,
   float cloudCover,
-  float daylight,
   float roughness
 ) {
   float s = clamp(storm, 0.0, 1.0);
   float cov = clamp(cloudCover, 0.0, 1.0);
-  float day = clamp(daylight, 0.0, 1.0);
   float h = clamp(worldReflDir.y, 0.0, 1.0);
   float blur = mix(1.0, 0.5, saturate(roughness));
   vec3 baseSky = mix(horizonRgb, zenithRgb, pow(max(h, 0.0), 0.75 * blur));
   float skyLum = ashfoxPostLuma(baseSky);
   vec3 desat = mix(baseSky, ashfoxVec3(skyLum), s * 0.85);
   vec3 dayOvercast = mix(desat, ashfoxVec3(skyLum * mix(0.88, 0.62, cov)), s * 0.45);
-  float nightStorm = s * (1.0 - day);
-  vec3 stormGlow = vec3(
-    mix(0.0008, 0.0018, smoothstep(0.0, 0.45, h)),
-    mix(0.0012, 0.0026, smoothstep(0.0, 0.45, h)),
-    mix(0.0024, 0.0048, smoothstep(0.0, 0.45, h))
-  );
-  vec3 liveSky = mix(dayOvercast, max(dayOvercast, stormGlow), nightStorm * 0.9);
   float groundDim = mix(0.28, 1.0, smoothstep(-0.15, 0.15, worldReflDir.y));
-  return max(liveSky, ashfoxVec3(0.0)) * groundDim;
+  return max(dayOvercast, ashfoxVec3(0.0)) * groundDim;
 }
 
 vec3 ashfoxPostBloomThreshold(vec3 emissiveLinear, float threshold, float knee) {

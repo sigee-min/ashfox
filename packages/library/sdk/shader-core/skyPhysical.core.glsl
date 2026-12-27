@@ -12,15 +12,6 @@ const float ASHFOX_ATMO_PLANET_R_KM = 6360.0;
 const float ASHFOX_ATMO_TOP_R_KM = 6420.0;
 const float ASHFOX_SUN_ANGULAR_RADIUS_RAD = 0.004654211;
 const float ASHFOX_HORIZON_REFRAC_RAD = 0.009948377;
-const vec3 ASHFOX_STORM_GLOW_HORIZON = vec3(0.0008, 0.0012, 0.0024);
-const vec3 ASHFOX_STORM_GLOW_ZENITH = vec3(0.0018, 0.0026, 0.0048);
-
-// Moonless stormy night sky glow shared across sky dome, wet reflections, and SSR misses.
-vec3 ashfoxNightStormGlow(float h) {
-  float t = smoothstep(0.0, 0.45, max(h, 0.0));
-  return mix(ASHFOX_STORM_GLOW_HORIZON, ASHFOX_STORM_GLOW_ZENITH, t);
-}
-
 // Analytic distance from radius r along direction cosine mu to concentric sphere of radius targetR.
 float ashfoxAtmoRayDist(float r, float mu, float targetR) {
   float disc = r * r * (mu * mu - 1.0) + targetR * targetR;
@@ -172,7 +163,7 @@ mat3 ashfoxSkyTerms(
 
   // Atmospheric scattering integrates top-of-atmosphere solar irradiance (sunLuma);
   // passing pre-reddened ground sunColor would double-attenuate blue wavelengths via odSun.
-  float sunLuma = max(dot(sunColor, vec3(0.2126, 0.7152, 0.0722)), 0.0001);
+  float sunLuma = max(dot(sunColor, vec3(0.2126, 0.7152, 0.0722)), 0.0);
   vec3 rayleighSun = ashfoxVec3(sunLuma);
   vec3 rTerm = sumR * betaR * (18.0 * rayleighSun);
   vec3 mTerm = sumM * (betaMScat * 18.0 * sunColor);
@@ -183,7 +174,39 @@ mat3 ashfoxSkyTerms(
   vec3 trZ = exp(-min(betaR * odZ.x * 0.3 + ashfoxVec3(betaMExt * odZ.y * 0.3), ashfoxVec3(40.0)));
   vec3 msTerm = (ashfoxVec3(1.0) - exp(-min(betaR * odView.x, ashfoxVec3(40.0))))
     * (betaR / 0.0331) * trZ * (sunLuma * (18.0 * 0.0596831 * 0.9 * 0.65) * msGate);
+  // At low sun, use the authored horizon chromaticity as the view path
+  // becomes opaque. Preserve the luminance of each scattering order.
+  vec3 weights = vec3(0.2126, 0.7152, 0.0722);
+  float horizonY = dot(horizonTint, weights);
+  if (horizonY > 0.0) {
+    vec3 tint = horizonTint / horizonY;
+    float path = 1.0 - exp(-dot(betaR, weights) * odView.x - betaMExt * odView.y);
+    float low = path * (1.0 - smoothstep(0.10, 0.38, sunDirY));
+    rTerm = mix(rTerm, tint * dot(rTerm, weights), low);
+    mTerm = mix(mTerm, tint * dot(mTerm, weights), low);
+    msTerm = mix(msTerm, tint * dot(msTerm, weights), low);
+  }
   return mat3(rTerm, mTerm, msTerm + nightRadiance);
+}
+
+// Stars are background radiance. Sampling them in cloud lighting or fog
+// turns isolated points into streaks along the low-resolution integration rays.
+vec3 ashfoxStars(vec3 dir, vec3 sunDir, vec3 zenith) {
+  // Stereographic coordinates keep stars fixed to the celestial sphere. The
+  // sky supplies their energy before cloud extinction and camera exposure.
+  if (sunDir.y < -0.04 && dir.y > 0.0) {
+    vec2 coord = dir.xz * (110.0 / (1.0 + dir.y));
+    vec2 cell = floor(coord);
+    vec3 seed = fract(cell.xyx * vec3(0.1031, 0.1030, 0.0973));
+    seed += ashfoxVec3(dot(seed, seed.yzx + ashfoxVec3(33.33)));
+    vec3 star = fract((seed.xxy + seed.yzz) * seed.zyx);
+    float size = 0.045 / (1.0 + dir.y);
+    float radius = length(fract(coord) - (star.xy * 0.8 + 0.1));
+    float visible = smoothstep(0.04, 0.2, -sunDir.y) * smoothstep(0.0, 0.14, dir.y);
+    float energy = dot(zenith, vec3(0.2126, 0.7152, 0.0722));
+    return ashfoxVec3(energy * visible * max(0.0, star.z - 0.89) * 3400.0 * (1.0 - smoothstep(0.0, size, radius)));
+  }
+  return ashfoxVec3(0.0);
 }
 
 vec3 ashfoxSkyFromTerms(vec3 dir, vec3 sunDir, vec3 sunColor, float alpenglow, mat3 terms) {
@@ -241,5 +264,8 @@ vec3 ashfoxEvalSunDisc(vec3 dir, vec3 sunDir, vec3 sunColor, vec4 discTerms) {
   vec3 discTrans = mix(ashfoxVec3(1.0), discTerms.rgb, 0.55);
   float disc = smoothstep(0.99935, 0.99982, cosTheta);
   float mieExcess = max(ashfoxMiePhase(cosTheta, 0.94) - ashfoxMiePhase(cosTheta, 0.78), 0.0);
-  return sunColor * discTrans * (disc * 24.0 + mieExcess * discTerms.a * 18.0) * vis;
+  // The smoothed disc integrates to 2π times one minus its midpoint cosine.
+  // Direct normal illuminance is already measured at the receiver.
+  float omega = 6.2831853 * (1.0 - 0.5 * (0.99935 + 0.99982));
+  return sunColor * (ashfoxVec3(disc / omega) + discTrans * (mieExcess * discTerms.a)) * vis;
 }

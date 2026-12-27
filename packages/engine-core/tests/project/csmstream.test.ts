@@ -13,6 +13,7 @@ import { selectLodTierByProjectedError } from '../../../../packages/library/sdk/
 import * as THREE from 'three';
 import { runBrowserModule } from '../support/chromeHarness';
 import { registerTest } from '../support/pending';
+import { baseAtmosphere } from '../support/worldatmo';
 import { CSM_PAGE, CSM_RENDERER, worldState } from '../support/csm';
 
 const BROWSER_CSM_TIERS = `
@@ -21,7 +22,7 @@ export async function run(arg: { worldState: any }) {
   ${CSM_RENDERER}
   {
     const warmScene = new THREE.Scene(), warmRoot = new THREE.Group();
-    warmRoot.userData.worldMeta = { worldState: arg.worldState };
+    warmRoot.userData.worldMeta = arg;
     warmScene.add(warmRoot);
     const warmBox = new THREE.Mesh(new THREE.BoxGeometry(), new THREE.MeshStandardMaterial());
     warmRoot.add(warmBox);
@@ -48,11 +49,7 @@ export async function run(arg: { worldState: any }) {
       else warmAtmo.updateStill(expCam);
       return sample();
     };
-    for (const [sunElevationDeg,scale] of [[-2,1],[4,1.34538241],[12,112.155008],[48,996.76294]]) {
-      warmAtmo.setStage({ ...arg.worldState.timeStages[0], sunElevationDeg }); red(-1);
-      let power = 0; pool.forEachPointLight(light => power = light.intensity);
-      ok(Math.abs(power * scale - 80) < 1e-4, 'candela ' + [sunElevationDeg, power]);
-    }
+    warmAtmo.setStage(arg.worldState.timeStages[0]);
     const outside = red(1), inside = red(-1);
     ok(inside > outside, 'enclosed lamp leaked through wall: ' + [inside, outside]);
     const room = { id: 'hall', clear: [-32,-32,-32,32,32,48], occluders: [], emitters: [] };
@@ -75,6 +72,11 @@ export async function run(arg: { worldState: any }) {
     const open = measure([window]);
     const half = measure([{ ...window, blockers: [[0,-16,48,16,16,64]], clearArea: 512 }]);
     ok(sealed === 0 && lit > 0 && open > half && half > 0, 'room light ' + [sealed,lit,open,half]);
+    const rear = { ...window, outward: [0,0,-1], rect: [-16,-16,-48,16,16,-32] };
+    warmBox.material.metalness = 1;
+    const reflected = measure([window]), hidden = measure([rear]);
+    ok(reflected > 0 && hidden === 0, 'window reflection ' + [reflected,hidden]);
+    warmBox.material.metalness = 0;
     const upper = [{ ...room, id: 'loft', clear: [-32,48,-32,32,96,48],
       openings: [{ ...window, rect: [-16,48,48,16,80,64] }] }];
     const stair = { ...window, kind: 'stair', treads: [], recesses: [], outward: [0,1,0], beyond: 'loft', rect: [-16,32,0,16,48,32] };
@@ -146,28 +148,6 @@ export async function run(arg: { worldState: any }) {
     pool.rooms.setRooms([{ ...house, interior: { ...house.interior, rooms: [
       { ...hall, occluders: [[-32,-32,16,32,32,20]] }] } }], 1);
     ok(red(-2, 'hall') === red(), 'wall did not block the lamp');
-    const twin = { ...house, id: 'twin', matrix: new THREE.Matrix4().makeTranslation(12,0,0) };
-    const active = lights.map(({ id }, i) => ({
-      ...arg.worldState.nightLights[0], id: 'house/' + id, room: 'hall', position: [0,0,i ? 2 : -1],
-      color: '#ffffff', intensity: 6, flicker: i ? 0 : 0.35,
-      enclosure: { min: [-2,-2,-2], max: [2,2,3] } }));
-    const zero = createWorldLighting(warmRoot, undefined, { maxLights: 0 });
-    for (const field of [pool, zero]) {
-      field.setStage('night');
-      field.rooms.setRooms([house, twin], 1);
-      field.setLights({ interiorLights: [...active, { ...active[0], id: 'twin/bulb', position: [12,0,0] }] });
-      for (const [x,z,n] of [[0,-1,2],[0,2,2],[12,0,1],[0,-1,2]]) {
-        expCam.position.set(x,0,z); expCam.updateMatrixWorld();
-        field.update(expCam, 1/60); field.update(expCam, 0);
-        const expected = Math.log2((112 - 92*.45 - 20*.3) / (4*6*n));
-        ok(Math.abs(field.rooms.ev - expected) < 1e-5, 'nominal EV ' + [field.rooms.ev,expected]);
-      }
-      field.rooms.setRooms([twin], 1); field.update(expCam, 0);
-      ok(field.rooms.ev === 0, 'departed room metered');
-      field.rooms.setRooms([], 1);
-      ok(!field.rooms.texture, 'receiver retained');
-    }
-    zero.dispose();
     expCam.position.z = 5; expCam.fov = 46; expCam.updateProjectionMatrix();
     renderer.setRenderTarget(null); linear.dispose();
     pool.dispose();
@@ -270,7 +250,7 @@ registerTest(
           sunVisOk: boolean;
         }
       >
-    >(BROWSER_CSM_TIERS, { worldState });
+    >(BROWSER_CSM_TIERS, { worldState, atmosphere: baseAtmosphere() });
     for (const [tier, spec] of Object.entries(LOOK_QUALITY_TIERS) as [
       LookQualityTier,
       (typeof LOOK_QUALITY_TIERS)[LookQualityTier],

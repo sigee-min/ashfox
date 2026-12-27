@@ -2,8 +2,8 @@
 //! placement and floating origin have been resolved by Bevy.
 
 use crate::{
-    AshfoxLookPlan, AshfoxLookRegistry, BASE_EXPOSURE_LINEAR_SCALE, RoomSurfaces, parse_hex_srgb,
-    render::AshfoxLookCamera, srgb_bytes_to_linear,
+    AshfoxLookPlan, AshfoxLookRegistry, RoomSurfaces, parse_hex_srgb, render::AshfoxLookCamera,
+    srgb_bytes_to_linear,
 };
 use ashfox_bevy_foundation::regional::{
     RoomOpeningRecord,
@@ -183,7 +183,7 @@ impl RoomLighting {
         let l = &self.lamps[source];
         l.radius > 0.
             && l.intensity > 0.
-            && plan.emissive.candela(l.when) > 0.
+            && plan.emissive.level(l.when) > 0.
             && self.rooms.iter().any(|room| {
                 l.room.as_ref() == Some(&room.id)
                     && self.overrides.get(&l.id).copied().unwrap_or_else(|| {
@@ -205,8 +205,10 @@ impl RoomLighting {
                 if l.room.as_ref() != Some(&room.id) || !self.powered(source, plan) {
                     return None;
                 }
-                let rgb = srgb_bytes_to_linear(parse_hex_srgb(&l.color, "light.color").ok()?);
-                let level = plan.emissive.candela(l.when);
+                let rgb = crate::lamp_chromaticity(srgb_bytes_to_linear(
+                    parse_hex_srgb(&l.color, "light.color").ok()?,
+                ));
+                let level = plan.emissive.level(l.when);
                 let power = Vec3::from_array(rgb) * (level * l.intensity);
                 let point = at.transform_point(
                     (self.pivot + Vec3::from_array(l.position.map(|x| x as f32))) * self.scale,
@@ -292,10 +294,7 @@ impl RoomLighting {
         // The opening sees wall return. Sum subsequent diffuse returns.
         let rho = surfaces.reflectance();
         let gain = rho / (1. - rho);
-        // The separate under-lamp peaks cannot all land on the same wall.
-        // Limit their combined return to diffuse white, preserving the lamp tint.
-        let peak = power.max_element() * gain * BASE_EXPOSURE_LINEAR_SCALE;
-        let lamps = power * (RoomSurfaces::WALL_REFLECTANCE / peak.max(1.));
+        let lamps = power * RoomSurfaces::WALL_REFLECTANCE;
         (lamps + incoming / (PI * surfaces.area)) * gain
     }
 
@@ -486,8 +485,7 @@ fn transmission(kind: &OpeningKind) -> f32 {
 
 fn sky(plan: &AshfoxLookPlan) -> Vec3 {
     // A diffuse hemisphere has irradiance PI times its radiance.
-    Vec3::from_array(plan.sky.hemi_sky_linear)
-        * (plan.sky.hemi_intensity / (PI * BASE_EXPOSURE_LINEAR_SCALE))
+    Vec3::from_array(plan.sky.hemi_sky_linear) * (plan.sky.hemi_intensity / PI)
 }
 
 /// Primitive-local target indices in UV1 address this placement's lamp states.
@@ -815,14 +813,11 @@ impl RoomBindings<'_, '_> {
             let Some(plan) = registry.get(&cam.key) else {
                 continue;
             };
-            // Lambertian irradiance is PI times radiance. Keep four stops
-            // of latitude for the outdoor detail seen through the glass.
-            let shift = meter.map_or(0., |lux| {
-                -(lux * BASE_EXPOSURE_LINEAR_SCALE / PI)
-                    .log2()
-                    .clamp(-4., 0.)
+            let exposure = plan.exposure;
+            let target = meter.map_or(exposure.ev100, |lux| {
+                let [lo, hi] = exposure.limits;
+                ((lux / (1.2 * PI)).log2() - exposure.exposure_ev as f32).clamp(lo, hi)
             });
-            let target = plan.exposure.ev100 - shift;
             let dt = time.map_or(0., Time::delta_secs);
             if ev.ev100 != target {
                 ev.ev100 += (target - ev.ev100) * (1. - (-dt * 4.).exp());

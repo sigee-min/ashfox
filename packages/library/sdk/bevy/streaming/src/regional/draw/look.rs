@@ -4,7 +4,7 @@
 use super::super::plugin::AshfoxRegionalState;
 use ashfox_bevy_foundation::AssetKey;
 use ashfox_bevy_look::{
-    AshfoxLookRegistry, EnvironmentEnergySource, LookStage, plan_world_look_from_json,
+    AshfoxLookRegistry, EnvironmentEnergySource, LookManifestSection, LookStage, plan_world_look,
 };
 use bevy::ecs::change_detection::DetectChanges;
 use bevy::ecs::resource::Resource;
@@ -18,6 +18,8 @@ pub struct AshfoxRegionalLook {
     pub key: AssetKey,
     /// The stage of the day; `None` is the default stage of the scene file.
     pub stage: Option<LookStage>,
+    /// Fraction of the interval to the next anchor in clock order.
+    pub fraction: f64,
 }
 
 impl Default for AshfoxRegionalLook {
@@ -25,6 +27,7 @@ impl Default for AshfoxRegionalLook {
         Self {
             key: AssetKey::new("regional").expect("a plain key"),
             stage: None,
+            fraction: 0.,
         }
     }
 }
@@ -53,7 +56,18 @@ pub(crate) fn bind_look(
     }
     if let (Some((_, key)), Some(scene)) = (&open, state.scene()) {
         let source = EnvironmentEnergySource::default();
-        if let Err(e) = plan_world_look_from_json(key.clone(), scene, look.stage, source)
+        if let Err(e) = LookManifestSection::from_world_json(scene)
+            .and_then(|mut section| {
+                if look.fraction != 0. {
+                    section.sample_time(
+                        look.stage
+                            .or(section.world_state.default_stage)
+                            .unwrap_or_default(),
+                        look.fraction,
+                    )?;
+                }
+                plan_world_look(key.clone(), &section, look.stage, source)
+            })
             .and_then(|plan| registry.set(plan))
         {
             error!("[ashfox-bevy] the scene file has no look: {e}");

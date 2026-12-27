@@ -34,35 +34,40 @@ const run = async (): Promise<void> => {
       const gl = renderer.getContext();
       try {
         // 2b. Independent moon and diffuse sky, with or without shadow maps.
-        const readFill = (s: THREE.Scene, n: number) => {
-          const hemi = s.getObjectByName('ashfoxWorldSkyFill') as THREE.HemisphereLight;
+        const readFill = (s: THREE.Scene, n: number, atmo: any) => {
+          const sky = atmo.getWaterEnv().skyIrradiance;
           const keys: number[] = [];
           s.traverse((o) => { if ((o as THREE.DirectionalLight).isDirectionalLight) keys.push((o as THREE.DirectionalLight).intensity); });
           eq(keys.length, n, 'directional key count');
-          return { hemi: hemi.intensity, keys, env: s.environmentIntensity };
+          return { hemi: Math.PI * (0.2126 * sky.r + 0.7152 * sky.g + 0.0722 * sky.b), keys, env: s.environmentIntensity };
         };
         for (const shadowed of [true, false]) {
           for (const [key, sky] of [[true, true], [false, true], [true, false], [false, false]]) {
             renderer.shadowMap.enabled = shadowed;
             const scene = new THREE.Scene();
             const root = new THREE.Group();
-            root.userData.worldMeta = { size: 64, worldState: { defaultStage: 'noon', timeStages: [NOON, NIGHT] } };
+            root.userData.worldMeta = { size: 64, atmosphere: {...p.atmosphere, photometry:p.atmosphere.photometry.map(a => ({
+              ...a, sunLux:key?a.sunLux:0, moonLux:key?a.moonLux:0, skyCdM2:sky?a.skyCdM2:0,
+            }))}, worldState: { defaultStage: 'noon', timeStages: [NOON, GOLDEN, NIGHT] } };
             scene.add(root);
-            const atmo = createAshfoxWorldAtmosphere(scene, renderer, { tuning: { ...WORLD_ATMO_TUNING, defaultSunKeyRgb: key ? WORLD_ATMO_TUNING.defaultSunKeyRgb : [0,0,0], defaultSkyBounceRgb: sky ? WORLD_ATMO_TUNING.defaultSkyBounceRgb : [0,0,0] } });
+            const atmo = createAshfoxWorldAtmosphere(scene, renderer);
             atmo.attach(root, new THREE.PerspectiveCamera(46, 1.6, 0.25, 4000));
             eq(atmo.setEnabled(true), true, 'nightFill enable');
             const count = shadowed ? LOOK_QUALITY_TIERS.balanced.csmCascades : 1;
-            const day = readFill(scene, count);
+            const day = readFill(scene, count, atmo);
+            const noon = p.atmosphere.photometry[1], scale = 2 ** -noon.ev100 / 1.2;
+            ok(Math.abs(day.keys[0] - (key ? 100000 * scale : 0)) < 1e-6, 'normal illuminance');
+            ok(Math.abs(day.hemi - (sky ? Math.PI * noon.skyCdM2 * scale : 0)) < 1e-6, 'hemispheric illuminance');
             atmo.setStage(NIGHT);
-            const night = readFill(scene, count);
+            const night = readFill(scene, count, atmo);
             ok(night.keys.every(k => key ? k > 0 && k < day.keys[0] : k === 0), "moon follows key");
             ok(sky ? night.hemi > 0 && night.env > 0 : night.hemi === 0 && night.env === 0, "sky follows bounce");
             atmo.setStage({ ...GOLDEN, sunElevationDeg: 0 });
-            ok(readFill(scene, count).keys.every(k => k === 0), "sun stops at horizon");
+            ok(readFill(scene, count, atmo).keys.every(k => k === 0), "sun stops at horizon");
             atmo.setStage({ ...GOLDEN, sunElevationDeg: -4 });
-            ok(readFill(scene, count).hemi > 0, "twilight sky");
+            eq(readFill(scene, count, atmo).hemi > 0, sky, "twilight sky");
             eq(atmo.resetStage(), true, 'resetStage');
-            ok(Math.abs(readFill(scene, count).hemi - day.hemi) < 1e-6, 'reset restores hemi');
+            ok(Math.abs(readFill(scene, count, atmo).hemi - day.hemi) < 1e-6, 'reset restores hemi');
             atmo.dispose();
           }
         }
@@ -183,17 +188,6 @@ const run = async (): Promise<void> => {
           }
           env.dispose(); pmrem.dispose(); geo.dispose(); t.dispose();
         }
-        // V1 (#3345) & C3 (#3376): calibrated clear-day direct/sky balance, twilight hemi, storm & sunset continuity.
-        {
-          const nP = computeWorldStageParams(resolveWorldAtmoStage({ defaultStage: 'noon', timeStages: [NOON] }, 'noon', WORLD_ATMO_TUNING), 1, false);
-          const gP = computeWorldStageParams(resolveWorldAtmoStage({ defaultStage: 'golden_hour', timeStages: [GOLDEN] }, 'golden_hour', WORLD_ATMO_TUNING), 1, false);
-          const el48 = Math.sin(48 * Math.PI / 180);
-          const keyDir = nP.sun.sunIntensity * el48;
-          ok(keyDir / nP.hemiIntensity > 5.0 && keyDir / nP.hemiIntensity < 7.5, 'noon direct/hemi leaves room for IBL within 4-5:1: ' + (keyDir / nP.hemiIntensity));
-          ok(gP.hemiIntensity <= nP.hemiIntensity * 1.15 && gP.sun.sunIntensity > 0, 'golden hemi bounded vs noon: ' + gP.hemiIntensity + ' vs ' + nP.hemiIntensity);
-          const s0 = nightStormHorizonLuma(0, 0), s5 = nightStormHorizonLuma(0.5, 0), s1 = nightStormHorizonLuma(1, 0);
-          ok(s0 < s5 && s5 < s1 && Number.isFinite(s1) && s0 < 0.02, 'night storm mist monotonic: ' + [s0, s5, s1]);
-        }
         return { ok: true, glErr: gl.getError() };
       } finally {
         renderer.dispose();
@@ -205,6 +199,7 @@ const run = async (): Promise<void> => {
       GOLDEN,
       NIGHT,
       NOON,
+      atmosphere: baseAtmosphere(),
     },
   );
   assert.equal(gpu.ok, true);
@@ -250,7 +245,7 @@ const run = async (): Promise<void> => {
     resolved(
       'cw',
       'preset = m.C;',
-      `export design C : look_preset { zenith = #1f3358; horizon = #9ec4de; sun_halo = #fff1c8; horizon_glow = 0.24; alpenglow = 0.35; mie_halo = 0.28; sun_key_r = 1.15; sun_key_g = 0.96; sun_key_b = 0.78; sun_elevation = 24deg; sun_azimuth = 140deg; sky_bounce_r = 0.32; sky_bounce_g = 0.38; sky_bounce_b = 0.54; ground_bounce = #4f636e; ambient_r = 0.8; ambient_g = 0.86; ambient_b = 1.02; fog_color = #b2cbd9; fog_density = 0; fog_height_falloff = 0.018;${x} cloud_altitude = 135; cloud_coverage = 0.28; exposure_ev = 0.05; block_light = #ffb86c; night_emissive_gain = 1.25; anchor_stage = noon; }`,
+      `export design C : look_preset { zenith = #1f3358; horizon = #9ec4de; sun_halo = #fff1c8; horizon_glow = 0.24; alpenglow = 0.35; mie_halo = 0.28; sun_key_r = 1.15; sun_key_g = 0.96; sun_key_b = 0.78; sun_elevation = 24deg; sun_azimuth = 140deg; sky_bounce_r = 0.32; sky_bounce_g = 0.38; sky_bounce_b = 0.54; ground_bounce = #4f636e; ambient_r = 0.8; ambient_g = 0.86; ambient_b = 1.02; fog_color = #b2cbd9; fog_density = 0; fog_height_falloff = 0.018;${x} cloud_altitude = 135; cloud_coverage = 0.28; exposure_ev = 0.05; sun_lux = [1800,100000,4200,0]; moon_lux = [0,0,0,0.25]; sky_cd_m2 = [180,3800,360,0.003]; ev100 = [9,14,10,0.5]; min_ev100 = [4,8,5,-1]; max_ev100 = [12,16,13,6]; block_light = #ffb86c; night_emissive_gain = 1.25; anchor_stage = noon; }`,
     );
   const okLook = readResolvedLook(cRes(''));
   assert.deepEqual(okLook.fog, { color: '#b2cbd9', density: 0, heightFalloff: 0.018 });

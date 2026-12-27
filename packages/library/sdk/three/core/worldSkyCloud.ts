@@ -9,6 +9,7 @@ export const createSkyMaterial = (
 ): THREE.ShaderMaterial =>
   new THREE.ShaderMaterial({
     name: 'world_sky',
+    defines: { ASHFOX_INDIRECT_SKY: 1 },
     side: THREE.BackSide,
     depthTest: true,
     depthWrite: false,

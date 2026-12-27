@@ -9,6 +9,12 @@ module haze {
     ground_bounce = #4f636e; ambient_r = 0.80; ambient_g = 0.86; ambient_b = 1.02;
     fog_color = #b2cbd9; fog_density = 0.002; fog_height_falloff = 0.018;
     cloud_altitude = 135; cloud_coverage = 0.28; exposure_ev = 0.05;
+    sun_lux = [1800, 100000, 4200, 0];
+    moon_lux = [0, 0, 0, 0.25];
+    sky_cd_m2 = [180, 3800, 360, 0.003];
+    ev100 = [9, 14, 10, 0.5];
+    min_ev100 = [4, 8, 5, -1];
+    max_ev100 = [12, 16, 13, 6];
     block_light = #ffb86c;
     night_emissive_gain = 1.25; anchor_stage = noon;
   }

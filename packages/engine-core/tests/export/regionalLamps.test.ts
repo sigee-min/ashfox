@@ -179,9 +179,9 @@ const run = async (): Promise<void> => {
       renderer.setRenderTarget(target);
       // Both turns, elevated placements, switched, unswitched, clustered and replaced.
       for (const p of placements) { p.turn = p.x+1; p.y = 4; }
-      for (const [mode,lux,expected] of [
+      for (const [mode,exposure,expected] of [
         ['switch',1,[16,0]], ['replace',1,[0,0]], ['plain',1,[16,16]],
-        ['cluster',2,[8,8]], ['day',1,[0,0]], ['night',1,[16,16]], ['absent',1,[0,0]],
+        ['cluster',0.5,[8,8]], ['day',1,[0,0]], ['night',1,[16,16]], ['absent',1,[0,0]],
       ]) {
         if (mode==='replace') placements[0] = {...placements[0],id:'new'};
         if (mode==='plain') room.emitters = [];
@@ -193,7 +193,7 @@ const run = async (): Promise<void> => {
         draw.flush();
         const active = regionalFixtures(header,placements,new Map([['0/bulb',true]]));
         pool.setLights(active);
-        pool.setStage(mode,{luxPerUnit:lux,outdoorLightLevel:mode==='day'?0:1});
+        pool.setStage(mode,{preExposure:exposure,emissionLevel:mode==='day'?0:1});
         pool.update(camera,0); draw.lightWindows(pool.rooms.windows);
         if (mode==='day' || mode==='night') {
           camera.position.y = 2;

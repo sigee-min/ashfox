@@ -43,8 +43,6 @@ const run = async () => {
           ok(env1 instanceof THREE.Texture, 'PMREM baked');
           const lut1 = u.uSkyLut?.value;
           ok(lut1 instanceof THREE.Texture, 'sky LUT baked');
-          const skySun = atmo.getSunColor().multiplyScalar(computeWorldStageParams(mist, 1, false).skySunScale);
-          eq(u.uSunColor!.value.getHexString(), skySun.getHexString(), 'the sky takes the key sun colour');
           atmo.update(cam, 0.016); atmo.update(cam, 0.016);
           eq(scene.environment, env1, 'no per-frame rebake');
           eq(u.uSkyLut?.value, lut1, 'no per-frame sky LUT rebake');
@@ -59,10 +57,11 @@ const run = async () => {
           const env3 = scene.environment;
           ok(env3 instanceof THREE.Texture && env3 !== env2, 'palette change rebakes');
           atmo.setStage(palette, { bake: true, weatherMultiplier: 2 });
-          eq(scene.environment, env3, 'weatherMultiplier skips sky rebake');
+          const wet = scene.environment;
+          ok(wet !== env3, 'weather reaches reflections');
           atmosphere.clouds.altitude = 500;
           atmo.setStage(palette, { bake: true });
-          ok(scene.environment instanceof THREE.Texture && scene.environment !== env3, 'cloud altitude rebakes');
+          ok(scene.environment instanceof THREE.Texture && scene.environment !== wet, 'cloud altitude rebakes');
           atmo.dispose();
         }
 
