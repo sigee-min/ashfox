@@ -44,7 +44,6 @@ export * from '../../core/worldAtmoMath';
 import { bindKtx2Reader } from '../../core/regionalTextures';
 import { createKtx2Reader } from './ktx2Reader';
 bindKtx2Reader(createKtx2Reader);
-export { setKtx2TranscoderBaseUrl } from './ktx2Reader';
 export * from '../../core/regionalZip';
 export * from '../../core/worldFlora';
 export { worldLightFixtures } from '../../../spec/lightFixtures';

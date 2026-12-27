@@ -457,8 +457,7 @@ export const emitThreeSdk = (options?: SdkGenerationOptions): readonly Generated
     ),
     [
       `const ASHFOX_SDK_MODULE_URL = typeof import.meta !== 'undefined' ? (import.meta.url ?? '') : '';`,
-      'setKtx2TranscoderBaseUrl(ASHFOX_SDK_MODULE_URL);',
-      'if (URL.canParse(voxelModuleUrl, ASHFOX_SDK_MODULE_URL)) voxelModuleUrl = new URL(voxelModuleUrl, ASHFOX_SDK_MODULE_URL).href;',
+      'setThreeModuleBaseUrl(ASHFOX_SDK_MODULE_URL);',
       'bindKtx2Reader(createKtx2Reader);',
     ].join('\n'),
   ];

@@ -1,5 +1,5 @@
 /** Serves one published world generation over loopback HTTP, as a host of a built world does. */
-import { threeTranscoderFiles } from '@ashfox/asset-build';
+import { threeRuntimeFiles } from '@ashfox/asset-build';
 import { mimeTypeForPath } from '@ashfox/internal-contracts';
 import type { WorldObservationPayload } from '@ashfox/render-core/observation/contract';
 import { startLoopbackServer } from '../shared/loopback';
@@ -17,7 +17,7 @@ export const startWorldAssetServer = async (
   files: ReadonlyMap<string, Uint8Array>,
 ): Promise<WorldAssetServer> => {
   const served = new Map(files);
-  for (const { fileName, content } of threeTranscoderFiles()) {
+  for (const { fileName, content } of threeRuntimeFiles()) {
     served.set(fileName, Buffer.from(content));
   }
   const handle = await startLoopbackServer({

@@ -7,7 +7,11 @@ const esbuild = require('esbuild');
 const { DOCS_TOPICS } = require('@ashfox/internal-contracts');
 const { interpolateStableDocPlaceholders, readStable } = require('../../scripts/release/stable');
 const { collectDirectoryFiles } = require('../../scripts/shared');
-const { SDK_TEXT_LOADERS, loadPublishedLibraryBundle } = require('../../scripts/shared/sdkLibrary');
+const {
+  SDK_TEXT_LOADERS,
+  loadPublishedLibraryBundle,
+  threeRuntimePaths,
+} = require('../../scripts/shared/sdkLibrary');
 
 const repoRoot = path.resolve(__dirname, '../..');
 const distOutPath = path.join(__dirname, 'dist/ashfox.cjs');
@@ -60,12 +64,18 @@ const observerBundle = () =>
 
 /** The Basis transcoder of the installed Three.js, with its notice. */
 const threeTranscoderFiles = () => {
-  const root = path.join(repoRoot, 'node_modules/three/examples/jsm/libs/basis');
-  const read = (name, encoding) => fs.readFileSync(path.join(root, name), encoding);
+  const files = threeRuntimePaths(repoRoot);
+  const read = (name, encoding) => fs.readFileSync(files[name], encoding);
   return [
     { fileName: 'basis_transcoder.js', content: read('basis_transcoder.js', 'utf8') },
     { fileName: 'basis_transcoder.wasm', content: read('basis_transcoder.wasm') },
-    { fileName: 'THIRD_PARTY_NOTICES.basis-transcoder.md', content: read('README.md', 'utf8') },
+    {
+      fileName: 'THIRD_PARTY_NOTICES.basis-transcoder.md',
+      content: fs.readFileSync(
+        path.join(path.dirname(files['basis_transcoder.js']), 'README.md'),
+        'utf8',
+      ),
+    },
   ];
 };
 
@@ -117,9 +127,7 @@ const buildCli = () => {
     return;
   }
   const ktx2 = loadKtx2EncoderBundle();
-  const voxel = fs.readFileSync(
-    path.join(repoRoot, 'packages/library/sdk/voxel-core/generated/ashfox-voxel.wasm'),
-  );
+  const voxel = fs.readFileSync(threeRuntimePaths(repoRoot)['ashfox-voxel.wasm']);
   const devViewer = esbuild.buildSync({
     stdin: {
       contents: "import { mountDevViewer } from '@ashfox/render-core'; mountDevViewer();",

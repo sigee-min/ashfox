@@ -8,7 +8,7 @@ const path = require('node:path');
 const { spawn } = require('node:child_process');
 const { buildSync } = require('esbuild');
 const { MIME_BY_EXT } = require('@ashfox/internal-contracts');
-const { SDK_TEXT_LOADERS } = require('../../shared/sdkLibrary');
+const { SDK_TEXT_LOADERS, threeRuntimePaths } = require('../../shared/sdkLibrary');
 const { chromeLaunchArgs, findChromeExecutable } = require('../../shared/chrome');
 const { serveStaticFile } = require('../../shared/staticServer');
 const { catalogFileStem } = require('./compile');
@@ -67,11 +67,18 @@ const readBody = (req) =>
     req.on('error', reject);
   });
 
+const runtimeFiles = threeRuntimePaths(path.resolve(__dirname, '../../..'));
 const launchThumbServer = ({ outDir, thumbDir, runtimeJs, shardHtmls, onShardDone, onError }) =>
   http.createServer(async (req, res) => {
     try {
       const url = new URL(req.url || '/', 'http://127.0.0.1');
       const urlPath = url.pathname;
+      const file = urlPath.slice(1);
+      if (Object.hasOwn(runtimeFiles, file)) {
+        res.writeHead(200, { 'Content-Type': MIME_BY_EXT[path.extname(file)] });
+        res.end(fs.readFileSync(runtimeFiles[file]));
+        return;
+      }
       if (urlPath === '/render') {
         const shard = Number(url.searchParams.get('shard') ?? '0');
         res.writeHead(200, { 'Content-Type': MIME_BY_EXT['.html'] });

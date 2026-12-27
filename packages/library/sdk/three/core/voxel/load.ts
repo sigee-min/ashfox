@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { sdkModuleBaseUrl } from '../adapter';
 import { regionalVoxelSection } from '../../../spec/regionalVoxels';
 import {
   regionalTileKey,
@@ -13,7 +14,6 @@ import { VoxelOperations } from './operations';
 import type { VoxelMount } from './arena';
 import type { VoxelModels } from './trim';
 
-let voxelModuleUrl = 'ashfox-voxel.wasm';
 type VoxelReader = ReturnType<typeof regionalGeometry>;
 
 async function voxelResidents(source: RegionalSource, reader: VoxelReader, signal: AbortSignal) {
@@ -105,6 +105,10 @@ async function loadRegionalVoxels(
   layers: VoxelMount['layers'],
   prepare: VoxelMount['prepare'],
 ) {
+  const file = 'ashfox-voxel.wasm';
+  const voxelModuleUrl = URL.canParse(file, sdkModuleBaseUrl)
+    ? new URL(file, sdkModuleBaseUrl).href
+    : file;
   const response = await fetchFn(voxelModuleUrl, { signal });
   if (!response.ok) throw new Error('Cannot load ' + voxelModuleUrl + ' (' + response.status + ')');
   const module = await response.arrayBuffer();
