@@ -455,6 +455,10 @@ fn fragment(in: WaterSurface) -> FragmentOutput {
             var bottom = bounce.rgb;
             if travel == 0.0 && depth > 0.0 && r.y < 0.0 {
                 travel = depth / -r.y;
+                // When no bottom texel is visible, use the body's diffuse
+                // albedo under the incident light reaching the packed depth.
+                bottom = optics.scatter_albedo * (sky * exp(-ext * depth)
+                    + sun * exp(-ext * (depth / max(abs(sun_ray.y), 0.001))));
                 let pixel = scene_pixel(p + travel * r, true, true);
                 if pixel.z > 0.0 {
                     let z = prepass_depth(vec4<f32>(pixel, 1.0), 0u);

@@ -801,8 +801,10 @@ void main() {
       }
     }
     if (vertDepthM > 0.0 && fallMask < 0.5 && ray.y * side < 0.0) {
-      vec3 target = vWorldPos + ray * (vertDepthM / down);
-      vec4 projected = uSceneProjection * (viewMatrix * vec4(target, 1.0));
+      // Without a visible aerial surface, project the transmitted direction
+      // at infinity. Packed bed depth cannot supply a height above water.
+      vec4 target = below && !bedVisible ? vec4(ray, 0.0) : vec4(vWorldPos + ray * (vertDepthM / down), 1.0);
+      vec4 projected = uSceneProjection * (viewMatrix * target);
       vec2 uv = projected.xy / projected.w * 0.5 + 0.5;
       if (projected.w > 0.0 && ashfoxWaterUvInside(uv, 0.0)) {
         float raw = texture2D(uSceneDepthMap, uv).r;
@@ -887,9 +889,14 @@ void main() {
   if (below) {
     float travel = boundaryM / max(-R.y, 0.001);
     envMiss = inScatter;
-    if (ssrConf < 0.999 && uHasSceneDepth > 0.5 && boundaryM > 0.0 && R.y < 0.0) {
+    if (ssrConf < 0.999 && boundaryM > 0.0 && R.y < 0.0) {
+      // No bed texel may be visible when looking steeply up. Estimate
+      // diffuse return from the body's albedo and light reaching the bed.
+      envMiss = ashfoxWaterSingleScatter(uWaterShallowCol,
+        sunIrrad * max(L.y, 0.0) * ashfoxBeerLambert(extinction, boundaryM / cosSunWater),
+        ambientIrrad * ashfoxBeerLambert(extinction, boundaryM));
       vec4 clip = uSceneProjection * (viewMatrix * vec4(vWorldPos + R * travel, 1.0));
-      if (clip.w > 0.0) {
+      if (uHasSceneDepth > 0.5 && clip.w > 0.0) {
         vec2 uv = waterReflectionUv(clip, true);
         float raw = texture2D(uSceneDepthMap, uv).r;
         if (waterRawDepthValid(raw) && waterScenePosition(uv, raw, uSceneProjectionInverse).y < vWorldPos.y) {
