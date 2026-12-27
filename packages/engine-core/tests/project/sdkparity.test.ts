@@ -190,6 +190,22 @@ const producerSubsets: [string, string][] = [];
   assert.equal(profile.content, readRepo(`packages/library/sdk/${profile.fileName}`));
   // A module of a crate that the list leaves out breaks the emitted workspace.
   const emitted = new Set(bevyAll.map((f) => f.fileName));
+  for (const path of [
+    'Cargo.toml',
+    'README.md',
+    'examples/vectors.rs',
+    ...fs
+      .readdirSync('packages/library/sdk/voxel-core/src')
+      .filter((name) => name.endsWith('.rs'))
+      .map((name) => `src/${name}`),
+  ]) {
+    const file = `voxel-core/${path}`;
+    assert.equal(
+      bevyAll.find((entry) => entry.fileName === file)?.content,
+      fs.readFileSync(`packages/library/sdk/${file}`, 'utf8'),
+      file,
+    );
+  }
   const sources = fs.readdirSync('packages/library/sdk/bevy', {
     recursive: true,
     encoding: 'utf8',

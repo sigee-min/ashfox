@@ -28,6 +28,7 @@ render = [
 ]
 
 [dependencies]
+ashfox-voxel-core = { path = "../../voxel-core" }
 ashfox-bevy-animation = { path = "../animation", optional = true }
 ashfox-bevy-foundation = { path = "../foundation" }
 ashfox-bevy-look = { path = "../look", optional = true }

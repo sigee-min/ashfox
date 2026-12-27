@@ -12,6 +12,7 @@ mod source;
 mod spatial;
 mod stream;
 mod tile;
+mod voxels;
 mod world;
 
 #[cfg(feature = "render")]

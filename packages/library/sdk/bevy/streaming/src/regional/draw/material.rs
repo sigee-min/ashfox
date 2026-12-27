@@ -92,6 +92,9 @@ impl MaterialExtension for RegionalTerrain {
         _key: MaterialExtensionKey<Self>,
     ) -> Result<(), SpecializedMeshPipelineError> {
         use super::mesh::{GRID, LIGHT, SURFACE};
+        if layout.0.contains(super::voxel_material::ORDINAL) {
+            return Ok(());
+        }
         descriptor.vertex.buffers = vec![layout.0.get_layout(&[
             GRID.at_shader_location(0),
             SURFACE.at_shader_location(1),
