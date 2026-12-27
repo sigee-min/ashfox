@@ -23,16 +23,15 @@ module metal {
         black = ramp(#192331, cool);
         edge = ramp(#a2c0c7, cool);
         grip = ramp(#723c32, cool);
-        mark = ramp(#ffae32, cool);
         steel = ramp(#36495a, cool);
       }
       chart palm : finish.shaded_leather { fill = grip; }
       chart housing : finish.shaded_leather { fill = steel; }
-      chart rail : finish.shaded_leather { fill = edge; }
-      chart notch_l : finish.shaded_leather { fill = mark; }
-      chart notch_r : finish.shaded_leather { fill = mark; }
-      chart gate : finish.shaded_leather { fill = black; }
-      chart latch : finish.shaded_leather { fill = mark; }
+      chart rail : finish.shaded_leather { fill = black; }
+      chart notch_l : finish.shaded_leather { fill = black; }
+      chart notch_r : finish.shaded_leather { fill = black; }
+      chart gate : finish.shaded_leather { fill = steel; }
+      chart latch : finish.shaded_leather { fill = edge; }
       chart carrier : finish.shaded_leather { fill = edge; }
     }
   }

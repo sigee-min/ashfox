@@ -557,7 +557,9 @@ All frame numbers use 30 fps. During `reload`, `release_grip` frees the hand at 
 
 For automatic fire on `osprey`, restart `fire` and `cycle` at each accepted shot, for example every six frames. Replace the recoil weight with a new pulse. Use `dry` alone when empty. Return to the starting hold after frame 12. On Bevy use `ActorLayer::Upper` and `ActorLayer::Base`, enable `controls.grip` after each upper action starts or restarts and after replacing an attachment, and align the item by the inverse of its `grip` frame (−4/16 m on Y). Feed the same local rotation and pulse into `controls.recoil`.
 
-Both cameras use this pose. After updating, transform (0, −4, −4.35)/16 m through `head_mount` for the eye just outside the face. In ADS the line from the eye through `sight` continues through `muzzle`. Read the item's posed muzzle and local −Z for shots. Recompute the eye offset if you change the head. The guide uses HumanBody proportions for firearms.
+Both views use the same HumanBody pose. After updating, transform (0, −4, 0)/16 m through `head_mount` and pass that point to `GameplayView` as the first-person eye. Mask the owner's head and face in that view. Keep the torso, arms and equipment visible. Use a 0.05 m near plane and a vertical field of view of 75° for carry or 60° for ADS at 16:9. Recompute the offset if you change the head.
+
+In ADS the ray from the eye through `sight` continues through `muzzle`. Read the item's posed muzzle and local −Z for shots. To look down during `reload`, `chamber`, `insert_shell`, `pump` or `bolt_cycle`, measure the vertical drop from the eye to `main_hand` in model units (16 per metre). Subtract `clamp((drop - 3.5) / 4.5, 0, 0.6)` radians from the view pitch. The offset fades as the weapon returns to aim. During `swap` the replacement reaches its two-handed hold at frame 15 and stays there through frame 21.
 
 ## Two clips on one heron
 

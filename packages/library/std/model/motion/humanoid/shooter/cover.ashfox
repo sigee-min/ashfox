@@ -134,12 +134,12 @@ module cover {
       spine.rotation = (-1.8deg, -0.9deg, 0);
       chest.rotation = (-2.1991deg, -1.1007deg, 0.0346deg);
       head.rotation = (4.0024deg, 1.9951deg, -0.1396deg);
-      right_arm.rotation = (48.0638deg, -6.3731deg, -20.3172deg);
-      right_forearm.rotation = (41.9509deg, -39.8223deg, -54.6144deg);
-      right_hand.rotation = (-101.8915deg, -64.8928deg, 31.3672deg);
-      left_arm.rotation = (47.2817deg, 16.087deg, 34.9083deg);
-      left_forearm.rotation = (27.882deg, 9.9191deg, 29.5109deg);
-      left_hand.rotation = (-49.8666deg, 16.0792deg, -65.291deg);
+      right_arm.rotation = (74.6446deg, -6.5431deg, -11.8642deg);
+      right_forearm.rotation = (-30.4723deg, -53.4879deg, -112.162deg);
+      right_hand.rotation = (-37.7436deg, -56.1343deg, 102.9791deg);
+      left_arm.rotation = (70.361deg, 31.3495deg, 44.1867deg);
+      left_forearm.rotation = (10.5492deg, 3.6433deg, 11.5009deg);
+      left_hand.rotation = (-114.4123deg, -24.5133deg, -80.9879deg);
     }
     pose f5 {
       spine.rotation = (1.8deg, -3.6deg, 0);

@@ -12,23 +12,23 @@ module stance {
       spine.rotation = (-1.8deg, -0.9deg, 0);
       chest.rotation = (-2.1991deg, -1.1007deg, 0.0346deg);
       head.rotation = (4.0024deg, 1.9951deg, -0.1396deg);
-      right_arm.rotation = (48.0638deg, -6.3731deg, -20.3172deg);
-      right_forearm.rotation = (41.9509deg, -39.8223deg, -54.6144deg);
-      right_hand.rotation = (-101.8915deg, -64.8928deg, 31.3672deg);
-      left_arm.rotation = (47.2817deg, 16.087deg, 34.9083deg);
-      left_forearm.rotation = (27.882deg, 9.9191deg, 29.5109deg);
-      left_hand.rotation = (-49.8666deg, 16.0792deg, -65.291deg);
+      right_arm.rotation = (74.6446deg, -6.5431deg, -11.8642deg);
+      right_forearm.rotation = (-30.4723deg, -53.4879deg, -112.162deg);
+      right_hand.rotation = (-37.7436deg, -56.1343deg, 102.9791deg);
+      left_arm.rotation = (70.361deg, 31.3495deg, 44.1867deg);
+      left_forearm.rotation = (10.5492deg, 3.6433deg, 11.5009deg);
+      left_hand.rotation = (-114.4123deg, -24.5133deg, -80.9879deg);
     }
     pose f23 {
       spine.rotation = (-1.35deg, -1.35deg, 0);
       chest.rotation = (-1.6484deg, -1.6506deg, 0.0389deg);
       head.rotation = (3.0041deg, 2.9959deg, -0.1572deg);
-      right_arm.rotation = (50.5092deg, -6.9179deg, -22.073deg);
-      right_forearm.rotation = (39.1721deg, -40.245deg, -54.5622deg);
-      right_hand.rotation = (-96.8837deg, -65.5831deg, 38.271deg);
-      left_arm.rotation = (48.2157deg, 17.9656deg, 35.4551deg);
-      left_forearm.rotation = (28.0982deg, 10.3413deg, 29.9564deg);
-      left_hand.rotation = (-51.6704deg, 17.8321deg, -66.9967deg);
+      right_arm.rotation = (76.1384deg, -6.6217deg, -12.7449deg);
+      right_forearm.rotation = (-27.8793deg, -54.992deg, -106.4287deg);
+      right_hand.rotation = (-43.6071deg, -56.7457deg, 97.6256deg);
+      left_arm.rotation = (71.9218deg, 33.6186deg, 44.2847deg);
+      left_forearm.rotation = (7.6174deg, 2.4979deg, 8.3309deg);
+      left_hand.rotation = (-113.7716deg, -25.6211deg, -80.9496deg);
     }
     layer upper : override {
       mask = [spine, chest, head, right_arm, right_forearm, right_hand, left_arm, left_forearm, left_hand];
@@ -49,23 +49,23 @@ module stance {
       spine.rotation = (-1.8deg, -0.9deg, 0);
       chest.rotation = (-2.1991deg, -1.1007deg, 0.0346deg);
       head.rotation = (4.0024deg, 1.9951deg, -0.1396deg);
-      right_arm.rotation = (48.0638deg, -6.3731deg, -20.3172deg);
-      right_forearm.rotation = (41.9509deg, -39.8223deg, -54.6144deg);
-      right_hand.rotation = (-101.8915deg, -64.8928deg, 31.3672deg);
-      left_arm.rotation = (47.2817deg, 16.087deg, 34.9083deg);
-      left_forearm.rotation = (27.882deg, 9.9191deg, 29.5109deg);
-      left_hand.rotation = (-49.8666deg, 16.0792deg, -65.291deg);
+      right_arm.rotation = (74.6446deg, -6.5431deg, -11.8642deg);
+      right_forearm.rotation = (-30.4723deg, -53.4879deg, -112.162deg);
+      right_hand.rotation = (-37.7436deg, -56.1343deg, 102.9791deg);
+      left_arm.rotation = (70.361deg, 31.3495deg, 44.1867deg);
+      left_forearm.rotation = (10.5492deg, 3.6433deg, 11.5009deg);
+      left_hand.rotation = (-114.4123deg, -24.5133deg, -80.9879deg);
     }
     pose f3 {
       spine.rotation = (-3.15deg, 3.15deg, 0);
       chest.rotation = (-3.8299deg, 3.8571deg, -0.2119deg);
       head.rotation = (7.052deg, -6.9476deg, 0.8573deg);
-      right_arm.rotation = (21.5676deg, -8.1623deg, -10.4561deg);
-      right_forearm.rotation = (57.7218deg, -41.8637deg, -66.9626deg);
-      right_hand.rotation = (-111.1661deg, -68.3986deg, 12.2588deg);
-      left_arm.rotation = (34.7894deg, 1.957deg, 34.0822deg);
-      left_forearm.rotation = (29.5046deg, 8.9065deg, 32.2815deg);
-      left_hand.rotation = (-37.9378deg, 7.7103deg, -61.4472deg);
+      right_arm.rotation = (62.0512deg, -9.7269deg, -6.249deg);
+      right_forearm.rotation = (-37.8833deg, -36.5359deg, -138.2036deg);
+      right_hand.rotation = (-10.4835deg, -46.2604deg, 130.3304deg);
+      left_arm.rotation = (63.0254deg, 19.0739deg, 45.2941deg);
+      left_forearm.rotation = (19.1969deg, 7.6545deg, 20.1486deg);
+      left_hand.rotation = (-113.5082deg, -26.0246deg, -80.9626deg);
     }
     pose f7 {
       spine.rotation = (-1.35deg, 1.35deg, 0);
@@ -149,23 +149,23 @@ module stance {
       spine.rotation = (-1.8deg, -1.8deg, 0);
       chest.rotation = (-2.1963deg, -2.2013deg, 0.0691deg);
       head.rotation = (4.0097deg, 3.9902deg, -0.2795deg);
-      right_arm.rotation = (48.5737deg, -7.0362deg, -26.1207deg);
-      right_forearm.rotation = (40.5051deg, -39.1019deg, -56.6454deg);
-      right_hand.rotation = (-70.6557deg, -59.9838deg, 72.3129deg);
-      left_arm.rotation = (49.9519deg, 20.5438deg, 38.6091deg);
-      left_forearm.rotation = (27.6239deg, 9.4475deg, 29.9607deg);
-      left_hand.rotation = (-52.1207deg, 19.3285deg, -70.447deg);
+      right_arm.rotation = (76.2296deg, -7.4753deg, -15.322deg);
+      right_forearm.rotation = (-26.7176deg, -54.3647deg, -105.5811deg);
+      right_hand.rotation = (-43.2443deg, -54.6489deg, 104.0329deg);
+      left_arm.rotation = (70.4986deg, 31.7713deg, 42.3758deg);
+      left_forearm.rotation = (14.358deg, 5.654deg, 16.0097deg);
+      left_hand.rotation = (-117.6864deg, -19.7388deg, -80.3936deg);
     }
     pose f19 {
       spine.rotation = (-1.35deg, -1.8deg, 0);
       chest.rotation = (-1.6472deg, -2.2007deg, 0.0519deg);
       head.rotation = (3.0073deg, 3.9945deg, -0.2097deg);
-      right_arm.rotation = (49.5975deg, -7.8249deg, -26.7019deg);
-      right_forearm.rotation = (38.9819deg, -38.9387deg, -55.9993deg);
-      right_hand.rotation = (-70.4527deg, -60.2669deg, 73.844deg);
-      left_arm.rotation = (50.7419deg, 21.5257deg, 39.1105deg);
-      left_forearm.rotation = (26.3158deg, 8.9401deg, 28.4944deg);
-      left_hand.rotation = (-52.501deg, 19.4091deg, -69.8958deg);
+      right_arm.rotation = (77.1329deg, -7.8987deg, -15.4204deg);
+      right_forearm.rotation = (-25.3547deg, -55.0224deg, -101.8702deg);
+      right_hand.rotation = (-45.8695deg, -55.2915deg, 101.9104deg);
+      left_arm.rotation = (72.348deg, 34.0274deg, 43.4374deg);
+      left_forearm.rotation = (9.547deg, 3.4018deg, 10.5789deg);
+      left_hand.rotation = (-115.6533deg, -23.0207deg, -80.606deg);
     }
     layer upper : override {
       mask = [spine, chest, head, right_arm, right_forearm, right_hand, left_arm, left_forearm, left_hand];

@@ -21,7 +21,6 @@ model kestrel {
       chart bore : finish.shaded_leather { fill = black; }
       chart bead : finish.shaded_leather { fill = mark; }
       chart shroud : finish.shaded_leather { fill = casework; }
-      chart spur : finish.shaded_leather { fill = black; }
       chart cell : finish.shaded_leather { fill = casework; }
       chart heel : finish.shaded_leather { fill = mark; }
     }
@@ -37,7 +36,6 @@ model kestrel {
         cube bore { at = (-0.5u, 5.375u, -6u); size = (1u, 1u, 1u); surface = skin.bore; }
         cube bead { at = (-0.5u, 6.375u, -6u); size = (1u, 1u, 1u); surface = skin.bead; }
         cube shroud { at = (-1u, 5u, -5u); size = (2u, 2u, 1u); surface = skin.shroud; }
-        cube spur { at = (-0.5u, 6u, 1u); size = (1u, 1u, 1u); surface = skin.spur; }
       }
       bone feed {
         cube cell { at = (-1u, 2u, -3.5u); size = (2u, 1u, 2u); surface = skin.cell; }

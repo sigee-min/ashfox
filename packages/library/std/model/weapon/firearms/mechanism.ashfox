@@ -28,8 +28,8 @@ module mechanism {
     track feed.position {
       key 0s = (0u, 1.5u, 0u) linear;
       key 0.1s = (0u, 1.5u, 0u) linear;
-      key 0.133333s = (0.527u, -0.402u, -0.128u) linear;
-      key 0.166667s = (0.516u, -2.287u, -0.12u) linear;
+      key 0.133333s = (0.3985u, -0.0378u, -0.6824u) linear;
+      key 0.166667s = (0.3907u, -1.972u, -0.6935u) linear;
       key 0.2s = (0u, -4u, 0u) linear;
       key 0.4s = (0u, 0u, 0u) linear;
       key 0.5s = (0u, 1u, 0u) linear;
