@@ -1,16 +1,15 @@
 import { parseSoundUnit, sharedBanks } from '@ashfox/audio-core';
 import { compareText } from '@ashfox/internal-contracts';
 import type { RoomProgram } from '../../../../../packages/library/sdk/spec/ambience';
-import { defaultPaths } from '../../project/stdlib/defaults';
+import { capabilityPath, type SourceReader } from '../../project/stdlib/defaults';
 
 /** Only reachable profiles and their impulse programs participate in the scene digest. */
-export function resolveRoomProgram(read: (path: string) => string | undefined): RoomProgram {
-  const modules = defaultPaths(read, 'sound').map((file) => {
-    const source = read(file);
-    if (source === undefined) throw new Error('Missing sound bank ' + file);
-    return { file, banks: parseSoundUnit(source, file).banks };
-  });
-  const lookup = sharedBanks(modules);
+export function resolveRoomProgram(read: SourceReader, entry: string): RoomProgram {
+  const file = capabilityPath(read, 'sound', entry);
+  const source = read(file);
+  if (source === undefined) throw new Error('Missing sound bank ' + file);
+  const { banks } = parseSoundUnit(source, file);
+  const lookup = sharedBanks([{ file, banks }]);
   const profiles: Record<string, RoomProgram['profiles'][string]> = Object.create(null);
   const surfaces: Record<string, RoomProgram['surfaces'][string]> = Object.create(null);
   const impulses: Record<string, RoomProgram['impulses'][string]> = Object.create(null);
@@ -33,7 +32,7 @@ export function resolveRoomProgram(read: (path: string) => string | undefined): 
       surfaces[key] = boundary;
     }
   }
-  for (const { kind, id } of modules.flatMap((m) => m.banks)) {
+  for (const { kind, id } of banks) {
     if (kind === 'boundary') addBoundary(id);
     if (kind === 'zone') {
       const zone = lookup(kind, id)!;

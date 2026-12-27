@@ -2,6 +2,7 @@
   "format": "ashfox-workspace",
   "version": 1,
   "name": "ashfox_showcase",
+  "libraries": [{ "name": "std" }],
   "packages": [
     {
       "name": "models",

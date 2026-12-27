@@ -4,8 +4,10 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {
   APPLE_SHARED_MODULE,
+  REPO_ROOT,
   APPLE_SPRITE_SOURCE,
   assertCheckError,
+  writeAssetFixture,
   checkOutput,
   commandOutput,
   showcaseSource,
@@ -15,6 +17,7 @@ import { runeBricksSource } from './support/runebricks';
 import { inlineBoxSource } from './support/studiocapture';
 
 const input = {
+  libraries: [{ name: 'std' }],
   source: APPLE_SPRITE_SOURCE,
   name: 'sprites/apple.ashfox',
   files: { 'module/shared.ashfox': APPLE_SHARED_MODULE },
@@ -58,7 +61,13 @@ void withTempDir('ashfox-observe-test-', async (temp) => {
   );
 
   // 2. CRLF parity, oversized memory source, and path traversal fail-closed guards.
-  const tile = showcaseSource('sprites/moss_brick.ashfox');
+  const colors = fs
+    .readFileSync(path.join(REPO_ROOT, 'packages/library/std/sprite/palette.ashfox'), 'utf8')
+    .split('\n')
+    .filter((line) => /export resource (mud|plum|leaf) /.test(line));
+  const tile = showcaseSource('sprites/moss_brick.ashfox')
+    .replace('import "std/sprite/palette" as ink;', colors.join('\n'))
+    .replaceAll('ink.', '');
   fs.writeFileSync(path.join(temp, 'moss_brick.ashfox'), tile);
   const tileChecked = JSON.parse(String(await ok(['check', 'moss_brick.ashfox']))).result;
   const tilePng = await ok(['render', 'moss_brick.ashfox', '--view', 'inspect']);
@@ -113,9 +122,11 @@ void withTempDir('ashfox-observe-test-', async (temp) => {
   );
   assert.deepEqual(fs.readFileSync(spacedOut), expectedPng);
 
-  const markerPath = path.join(temp, 'rune_bricks.ashfox');
-  fs.writeFileSync(
-    markerPath,
+  const project = path.join(temp, 'marker');
+  const markerPath = writeAssetFixture(
+    project,
+    'models',
+    'rune_bricks',
     runeBricksSource('outputs { glb; java_block namespace = "demo" path = "props/marker"; }'),
   );
   assert.equal(

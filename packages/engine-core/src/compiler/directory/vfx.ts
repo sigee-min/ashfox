@@ -18,7 +18,7 @@ import {
 } from '../../project/vfx/source';
 import type { DirectoryWorkspaceCache } from './workspace';
 import type { VfxTextureLookup, VfxTextureCache } from '../../project/vfx/texture';
-import { defaultPaths, INDEX_PATH } from '../../project/stdlib/defaults';
+import { capabilityPath } from '../../project/stdlib/defaults';
 import { auditVfx } from '../../vfx/audit';
 import { lowerBedrockParticles, type BedrockParticlePack } from '../../vfx/bedrock';
 import { compileVfxRecipe, findVfxEmitterTimingIssue } from '../../vfx/compile';
@@ -151,8 +151,7 @@ const vfxTextureLookup =
       if (!imported) return null;
       path = resolveVfxImportPath(owner, imported, files);
     } else if (!offers(owner)) {
-      path = defaultPaths((from) => files.get(from)?.source, 'vfx').find(offers);
-      paths.add(INDEX_PATH);
+      path = capabilityPath(files, 'vfx_textures', owner);
     }
     if (!path || !offers(path)) return null;
     paths.add(path);

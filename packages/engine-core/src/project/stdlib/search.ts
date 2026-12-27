@@ -47,7 +47,7 @@ const matchesKindFilter = (desc: VirtualModuleDescription, rawKind: string): boo
 };
 
 const passesFilters = (mod: IndexedModule, options?: VirtualLibrarySearchOptions): boolean => {
-  const ns = normalizeFilter(options?.namespace);
+  const ns = options?.namespace?.trim().toLowerCase();
   if (ns && mod.namespace.toLowerCase() !== ns) return false;
   const domain = normalizeFilter(options?.domain);
   if (domain && mod.desc.domain.toLowerCase() !== domain) return false;

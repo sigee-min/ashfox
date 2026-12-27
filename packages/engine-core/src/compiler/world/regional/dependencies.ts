@@ -38,7 +38,7 @@ export const collectWorldDependencies = (
     hashes.set(path, sha256Digest(entry ? worldGeometrySource(source) : source));
     // Read from the tokens: every kind of file declares its imports the same way.
     for (const specifier of extractSourceImports(source)) {
-      const next = resolveWorkspaceImport(packages, path, specifier, true);
+      const next = resolveWorkspaceImport(packages, path, specifier);
       queue.push([next ?? specifier, path]);
     }
     const pack = packs.find((entry) => entry.module.path === path);

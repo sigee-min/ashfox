@@ -1,6 +1,6 @@
 ashfox 1
 module hum {
-  import "std/sound/ambient/continuous" as bed;
+  import "programs/sound/ambient/continuous" as bed;
   export voice tide_hum : noise using bed.continuous {
     color = pink;
     filter : bandpass { cutoff = 210hz; q = 2.0; }

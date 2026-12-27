@@ -1,11 +1,11 @@
-import { standardPath, standardSpecifier } from '../../project/stdlib/defaults';
-import { virtualLibraryLogicalPath } from '../../project/stdlib/resolve';
+import { capabilityPath } from '../../project/stdlib/defaults';
+
 import { SourceFailureError } from '../../project/source/failure';
 import { createRecordScope, type RecordScope } from '../../project/stdlib/records';
 import { failWorld, failWorldImport } from '../../project/world/failure';
 
 const dependencies = {
-  ambient: ['fixtures'],
+  ambient: ['fixtures' as const],
   ambience: [],
   water: [],
 };
@@ -17,20 +17,18 @@ export const presetScope = (
   read: (path: string) => string | undefined,
   input?: RecordScope | Iterable<string>,
 ) => {
-  const specifier = standardSpecifier(read, kind);
-  const modulePath = virtualLibraryLogicalPath(specifier);
+  const modulePath = capabilityPath(read, kind, entry);
   const source = read(modulePath);
   if (source === undefined)
-    return failWorldImport(entry, ZERO_SPAN, 'workspace ' + kind + ' module', specifier);
+    return failWorldImport(entry, ZERO_SPAN, 'workspace ' + kind + ' module', modulePath);
   if (input && 'records' in input && (kind !== 'water' || input.module(modulePath)))
     return { scope: input, modulePath };
   const paths =
     input && !('records' in input)
       ? input
-      : [modulePath, ...dependencies[kind].map((ns) => standardPath(read, ns))];
+      : [modulePath, ...dependencies[kind].map((ns) => capabilityPath(read, ns, entry))];
   try {
-    const lookup = (path: string) => (path === modulePath ? source : read(path));
-    const scope = createRecordScope(paths, lookup, kind === 'water' ? undefined : failWorld);
+    const scope = createRecordScope(paths, read, kind === 'water' ? undefined : failWorld);
     return { scope, modulePath };
   } catch (error) {
     if (kind !== 'ambient' || !(error instanceof SourceFailureError)) throw error;

@@ -6,6 +6,7 @@ import {
   type ImpactResponse,
   type ImpactSound,
 } from '../../../../library/sdk/spec/impact';
+import { workspaceTarget } from '../../project/workspace/graph/libraries';
 import { resolveWorkspaceImport } from '../../project/directory/closure';
 import type { DirectoryWorkspace } from '../../project/directory/contract';
 import { failDecl } from '../../project/directory/declTokens';
@@ -168,7 +169,7 @@ function impactScopes(root: string, files: FilesByPath, packages: DirectoryWorks
       const top = parseAshfoxTop(source, file, ['module'], fail);
       for (const s of top.block.statements) {
         if (s.kind === 'import') {
-          const path = resolveWorkspaceImport(packages, file, s.path, true);
+          const path = resolveWorkspaceImport(packages, file, s.path);
           if (!path || !files.has(path))
             return failDecl(file, 'Missing impact import ' + s.path, s.pathSpan);
           if (scope.imports.has(s.alias))
@@ -254,13 +255,13 @@ function compileFootsteps(d: Decl) {
 export function compileImpactModule(
   specifier: string,
   files: FilesByPath,
-  packages: DirectoryWorkspace['packages'],
+  config: DirectoryWorkspace,
   catalog: Parameters<typeof readImpactMatrix>[1],
 ) {
   const root =
-    resolveWorkspaceImport(packages, '.ashfoxworkspace', specifier, true) ??
+    workspaceTarget(config, specifier) ??
     failDecl('.ashfoxworkspace', 'Unknown impact module ' + specifier);
-  const { lookup, rows, budget, footsteps, paths } = impactScopes(root, files, packages);
+  const { lookup, rows, budget, footsteps, paths } = impactScopes(root, files, config.packages);
   const sites = new Map<unknown, Site>();
   const sockets: SocketCheck[] = [];
   const layers = new Map<Decl, ImpactSound>();

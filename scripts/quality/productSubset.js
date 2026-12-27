@@ -305,7 +305,7 @@ const traceEntryPaths = (config, metaByPath, seedList) => {
   for (const { pkg, entry } of seedList) {
     for (const file of requireEntryClosure(
       joinPackagePath(pkg.root, entry.path),
-      config.packages,
+      config,
       metaByPath,
     ).paths) {
       visitedFiles.add(file);

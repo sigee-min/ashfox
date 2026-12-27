@@ -22,7 +22,9 @@ async function studioFrame(
   view: 'sample' | 'peak',
   preset?: (typeof studioPresets)[number],
 ) {
-  const asset = prepare(sealObservation(fixture), { previewViews: [view] });
+  const asset = prepare(sealObservation({ ...fixture, libraries: [{ name: 'std' }] }), {
+    previewViews: [view],
+  });
   const controls = preset ? readRenderControls({ look: preset, quality: 'high' }) : undefined;
   const media = await renderMedia(asset, view, browser, new AbortController().signal, controls);
   const image = decodePngBytesRgba(media.bytes);
@@ -142,7 +144,9 @@ async function checkSheetFocus(browser: ChromeRenderer, name: string, source: st
       ${options}
     }`;
     const fixture = { name: name + '.ashfox', files: {}, source: source.replace('{', '{' + block) };
-    const asset = prepare(sealObservation(fixture), { previewViews: ['sample'] });
+    const asset = prepare(sealObservation({ ...fixture, libraries: [{ name: 'std' }] }), {
+      previewViews: ['sample'],
+    });
     const media = await renderMedia(asset, 'sample', browser, new AbortController().signal);
     const image = decodePngBytesRgba(media.bytes);
     assert.ok(image);

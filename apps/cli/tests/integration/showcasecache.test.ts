@@ -6,6 +6,7 @@ import { checkCache, TOOLCHAIN, assertBundlesIdentical } from './support/cache';
 import { exportSpec, pkgSpec, REPO_ROOT, withTempDir } from './support/observecheck';
 
 const SPLIT_STD_WORKSPACE = {
+  libraries: [{ name: 'std' }],
   format: 'ashfox-workspace',
   version: 1,
   name: 'split-std-probe',

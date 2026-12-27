@@ -11,6 +11,7 @@ const sources = [
 }));
 export default {
   format: 'ashfox-workspace',
+  libraries: [{ name: 'std' }],
   version: 1,
   name: 'impacts',
   packages: [

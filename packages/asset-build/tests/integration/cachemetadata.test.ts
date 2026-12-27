@@ -180,20 +180,35 @@ withTempDir('ashfox-cache-meta-', async (temp) => {
   const sources: Record<string, string> = {};
   for (const id of ids) {
     sources[`assets/vfx/${id}.ashfox`] = showcaseSource(`vfx/${id}.ashfox`)
-      .replace(`vfx ${id} {`, `$& import "std/${id}/style" as kit;`)
+      .replace(`vfx ${id} {`, `$& import "studio/${id}/style" as kit;`)
       .replace(/texture \w+ \{[^}]*\}/, 'texture kit.paint {}');
-    sources[`library/std/${id}/style.ashfox`] =
+    sources[`library/paint/${id}/style.ashfox`] =
       'ashfox 1 module style { import "./leaf.ashfox" as m; export resource paint : m.ink {} }';
-    sources[`library/std/${id}/leaf.ashfox`] =
+    sources[`library/paint/${id}/leaf.ashfox`] =
       `ashfox 1 module leaf { export resource ink : texture { color = ${id === ids[0] ? 'core' : 'mid'}; alpha = 1; } }`;
   }
   const exports = ids.map((id) => exportSpec(id, 'vfx', id, 'glb'));
-  const cfg = workspaceConfig('effects', [pkgSpec('vfx', 'assets/vfx', ids)], { exports });
+  const paint = pkgSpec(
+    'paint',
+    'library/paint',
+    [],
+    ids.flatMap((id) =>
+      ['style', 'leaf'].map((file) => ({
+        subpath: './' + id + '/' + file,
+        path: id + '/' + file + '.ashfox',
+      })),
+    ),
+  );
+  const cfg = workspaceConfig('effects', [pkgSpec('vfx', 'assets/vfx', ids), paint], {
+    exports,
+    include: ['**/*.ashfox'],
+    libraries: [{ name: 'std' }, { name: 'paint', as: 'studio' }],
+  });
   const config = writeWorkspace(root, cfg, sources);
   const build = () => compileNodeBundle(readSnapshot(config), TOOLCHAIN);
   const before = await build();
   assertBundleParity(await build(), before);
-  const leaf = 'library/std/sand_eddy/leaf.ashfox';
+  const leaf = 'library/paint/sand_eddy/leaf.ashfox';
   fs.writeFileSync(path.join(root, leaf), sources[leaf]!.replace('mid', 'core'));
   const after = await build();
   for (const id of ids) {

@@ -8,7 +8,6 @@ import './nodeHash';
 import { evaluateStructureQuality, openRegionalWorld } from '@ashfox/engine-core/exports/regional';
 import { BuildFailure } from '../bundle/contract';
 import { worldGenerationFiles } from './regionalBuild';
-import { loadBundledStdLibrary } from './stdlib';
 import type { BuildWorldTaskInput, NonWorldWorkerTaskResult } from './workerCore';
 
 export const runBuildWorldTask = async (
@@ -20,7 +19,6 @@ export const runBuildWorldTask = async (
     configuration: task.configuration,
     files: task.files,
     assetModules: task.assetModules,
-    virtualLibraries: loadBundledStdLibrary(),
     entryPath,
     evaluateStructureAudit: evaluateStructureQuality,
   });

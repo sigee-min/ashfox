@@ -24,6 +24,8 @@ CLI를 통합 에셋 컴파일러·렌더러로 사용하세요. `.ashfox` 원�
 
 {{source-code:1}}
 
+`check`와 `render`에서 `--stdin`이나 `libraries`가 없는 JSON 소스는 외부 라이브러리를 사용하지 않습니다. std를 가져오려면 `--input-json`으로 `{"source":"...","libraries":[{"name":"std"}]}`를 전달하세요. 별칭은 워크스페이스와 같은 `as` 필드로 지정합니다. 메모리 소스는 주변 워크스페이스를 탐색하지 않습니다. JSON의 `file`은 해당 파일의 워크스페이스를 사용하며 `libraries`와 함께 지정할 수 없습니다.
+
 상대 import가 포함된 메모리 소스를 파이프할 때는 `{ "name": "main.ashfox", "source": "...", "files": { ... } }` 형태로 `--input-json`을 전달하세요. 기존 `--output` 경로는 덮어쓰지 않고 거부(`wx`)됩니다.
 
 `--name`이나 JSON으로 지정하는 엔트리 경로에는 `.`을 포함할 수 있습니다. 예를 들어 `models/./main.ashfox`와 `models/main.ashfox`는 같은 엔트리를 가리킵니다. JSON의 `files` 키가 이 엔트리를 가리키면 중복 오류가 발생합니다.

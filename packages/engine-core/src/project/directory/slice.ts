@@ -1,5 +1,5 @@
 import { compareText } from '@ashfox/internal-contracts';
-import { buildStdPackageEntry, isStdLibraryLogicalPath, isStdAssetPath } from '../stdlib/resolve';
+import { isLibraryLogicalPath } from '../stdlib/resolve';
 import {
   ASHFOX_PACKAGE_FORMAT,
   ASHFOX_PACKAGE_VERSION,
@@ -20,6 +20,7 @@ interface WorkspaceSliceResult {
 }
 
 interface StandaloneWorkspaceOptions {
+  readonly libraries?: DirectoryWorkspace['libraries'];
   readonly workspaceName?: string;
   readonly packageName?: string;
   readonly entries: readonly AssetEntry[];
@@ -37,8 +38,7 @@ interface SliceWorkspaceOptions {
   readonly keepModulePaths: ReadonlySet<string>;
   readonly dropEmptyPackages?: boolean;
   readonly includeUndeclaredDeps?: boolean;
-  readonly appendStd?: boolean;
-  readonly stdPaths?: Iterable<string>;
+
   readonly exports?: readonly DirectoryExport[];
   readonly packagesOverride?: readonly WorkspacePackage[];
 }
@@ -57,12 +57,15 @@ const assembleWorkspaceSlice = (
   buildDirectory: string,
   exports: readonly DirectoryExport[],
   settings?: DirectoryWorkspace['settings'],
+  selection?: Pick<DirectoryWorkspace, 'libraries' | 'defaults'>,
 ): WorkspaceSliceResult => {
   const manifest = workspaceManifest(packages);
   const directoryWorkspace: DirectoryWorkspace = {
     format: ASHFOX_WORKSPACE_FORMAT,
     version: ASHFOX_WORKSPACE_VERSION,
     name: workspaceName,
+    ...(selection?.libraries ? { libraries: selection.libraries } : {}),
+    ...(selection?.defaults ? { defaults: selection.defaults } : {}),
     packages,
     include,
     ignore,
@@ -78,7 +81,7 @@ const assembleWorkspaceSlice = (
   };
 };
 
-/** Builds a standalone single-package workspace slice with optional std package. */
+/** Builds a standalone single-package workspace slice from declared source files. */
 export const buildStandaloneWorkspace = (
   options: StandaloneWorkspaceOptions,
 ): WorkspaceSliceResult => {
@@ -87,7 +90,7 @@ export const buildStandaloneWorkspace = (
   const uniquePaths = [...new Set(options.filePaths)].sort(compareText);
   const prefix = options.moduleSubpathPrefix ?? './module';
   const modules = uniquePaths
-    .filter((p) => !entryPaths.has(p) && !isStdLibraryLogicalPath(p))
+    .filter((p) => !entryPaths.has(p) && !isLibraryLogicalPath(p))
     .map((p, idx) => ({ subpath: `${prefix}${idx}`, path: p }));
   const basePkg: WorkspacePackage = {
     name: options.packageName ?? 'standalone',
@@ -100,8 +103,7 @@ export const buildStandaloneWorkspace = (
       dependencies: [],
     },
   };
-  const stdPkg = buildStdPackageEntry(uniquePaths);
-  const packages = stdPkg ? [basePkg, stdPkg] : [basePkg];
+  const packages = [basePkg];
   return assembleWorkspaceSlice(
     options.workspaceName ?? 'standalone',
     packages,
@@ -109,6 +111,8 @@ export const buildStandaloneWorkspace = (
     options.ignore ?? [],
     options.buildDirectory ?? '.ashfox-tmp',
     options.exports ?? [],
+    undefined,
+    options,
   );
 };
 
@@ -127,7 +131,7 @@ const collectExtraModules = (
     .filter(
       (p) =>
         !keepEntryPaths.has(p) &&
-        !isStdLibraryLogicalPath(p) &&
+        !isLibraryLogicalPath(p) &&
         !declaredModPaths.has(p) &&
         (prefix === '' || p.startsWith(prefix)),
     )
@@ -172,16 +176,6 @@ const selections = new WeakMap<
   }
 >();
 
-export const withStandardAssets = (
-  packages: DirectoryWorkspace['packages'],
-  paths: Iterable<string>,
-): DirectoryWorkspace['packages'] => {
-  const selected = [...paths];
-  if (!selected.some(isStdAssetPath)) return packages;
-  const std = buildStdPackageEntry(selected)!;
-  return [...packages.filter((p) => p.name !== 'std'), std];
-};
-
 const slicePackage = (
   pkg: WorkspacePackage,
   options: PackageSelection,
@@ -207,13 +201,34 @@ const slicePackage = (
     for (const module of extra) modules.push(module);
   }
   if (options.dropEmptyPackages && entries.length === 0 && modules.length === 0) return null;
-  return { ...pkg, manifest: { ...pkg.manifest, entries, modules } };
+  const { defaults, ...rest } = pkg.manifest;
+  const kept = Object.fromEntries(
+    Object.entries(defaults ?? {}).filter(([, subpath]) =>
+      modules.some((m) => m.subpath === subpath),
+    ),
+  );
+  return {
+    ...pkg,
+    manifest: { ...rest, entries, modules, ...(defaults ? { defaults: kept } : {}) },
+  };
 };
 
 /** Slices a directory workspace onto selected entry and module paths. */
 export const sliceWorkspace = (options: SliceWorkspaceOptions): WorkspaceSliceResult => {
   const sourcePackages = options.packagesOverride ?? options.config.packages;
   const packages = sliceWorkspacePackages(sourcePackages, options);
+  const libraries = options.config.libraries?.filter(
+    (dep) =>
+      !sourcePackages.some((p) => p.name === dep.name) || packages.some((p) => p.name === dep.name),
+  );
+  const defaults = Object.fromEntries(
+    Object.entries(options.config.defaults ?? {}).filter(([key, alias]) => {
+      const dep = libraries?.find((d) => (d.as ?? d.name) === alias);
+      if (!dep) return false;
+      const pkg = packages.find((p) => p.name === dep.name);
+      return !pkg || Object.hasOwn(pkg.manifest.defaults ?? {}, key);
+    }),
+  );
   return assembleWorkspaceSlice(
     options.config.name,
     packages,
@@ -222,6 +237,7 @@ export const sliceWorkspace = (options: SliceWorkspaceOptions): WorkspaceSliceRe
     options.config.build.directory,
     options.exports ?? [],
     options.config.settings,
+    { libraries, ...(Object.keys(defaults).length ? { defaults } : {}) },
   );
 };
 
@@ -232,23 +248,20 @@ export const sliceWorkspacePackages = (
   const sliced = sourcePackages
     .map((pkg) => slicePackage(pkg, options))
     .filter((pkg): pkg is WorkspacePackage => pkg !== null);
-  const stdPkg =
-    options.appendStd !== false && !sliced.some((p) => p.name === 'std')
-      ? buildStdPackageEntry(options.stdPaths ?? options.keepModulePaths)
-      : null;
-  const withStd = stdPkg ? [...sliced, stdPkg] : sliced;
   return options.dropEmptyPackages
     ? (() => {
-        const valid = new Set(withStd.map((p) => p.name));
-        return withStd.map((pkg) => ({
+        const valid = new Set(sliced.map((p) => p.name));
+        return sliced.map((pkg) => ({
           ...pkg,
           manifest: {
             ...pkg.manifest,
-            dependencies: pkg.manifest.dependencies.filter((d) => valid.has(d.name)),
+            dependencies: pkg.manifest.dependencies.filter(
+              (d) => valid.has(d.name) || !sourcePackages.some((p) => p.name === d.name),
+            ),
           },
         }));
       })()
-    : withStd;
+    : sliced;
 };
 
 // A structure-only model may be declared as a module. Select it as the root
@@ -262,6 +275,7 @@ export const selectCustomEntry = (
   const sliced = sliceWorkspacePackages(packages, {
     keepEntryPaths: new Set([modelPath]),
     keepModulePaths: new Set(closurePaths),
+    dropEmptyPackages: true,
   });
   const owner = sliced
     .filter((pkg) => !pkg.root || modelPath.startsWith(pkg.root + '/'))

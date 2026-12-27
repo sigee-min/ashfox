@@ -1,4 +1,5 @@
-import { ambientSpec, INDEX_SOURCE, INDEX_PATH } from './defaults';
+import { ambientSpec } from './defaults';
+import { repoSource } from './look';
 import fs from 'node:fs';
 import path from 'node:path';
 import * as THREE from 'three';
@@ -22,11 +23,10 @@ export const STD_AMBIENT_SOURCE = fs.readFileSync(
 );
 const FIXTURES = 'std/world/dressing/fixtures';
 const sources = new Map([
-  [INDEX_PATH, INDEX_SOURCE],
   [STD_AMBIENT_PATH, STD_AMBIENT_SOURCE],
   [virtualLibraryLogicalPath(FIXTURES), loadStdLibsCached().get(FIXTURES)!],
 ]);
-const STD_AMBIENT = resolveAmbientEffects('worldparticles.ashfox', (p) => sources.get(p)).ambient;
+const STD_AMBIENT = resolveAmbientEffects('worldparticles.ashfox', repoSource(sources)).ambient;
 
 export const ALL_STD_PRESETS: WorldAmbientPresetMap = pickWorldAmbientPresets(
   STD_AMBIENT,

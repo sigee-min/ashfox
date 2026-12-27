@@ -1,5 +1,6 @@
 import { declFailure } from '@ashfox/internal-contracts';
-import { isVirtualLibrarySpecifier, virtualLibraryLogicalPath } from '../project/stdlib/resolve';
+import { packageTarget } from '../project/workspace/graph/libraries';
+import type { Bindings } from '../project/stdlib/defaults';
 import { compareText } from '@ashfox/internal-contracts';
 import { nodeOrigin, type SceneNode } from '../model/scene';
 import {
@@ -149,12 +150,9 @@ export const collectWorkspaceHookSchemas = (
 const resolveHookImportTarget = (
   ownerPath: string,
   specifier: string,
-  moduleAliases?: ReadonlyMap<string, string>,
+  packages?: Bindings['packages'],
 ): string => {
-  if (isVirtualLibrarySpecifier(specifier)) return virtualLibraryLogicalPath(specifier);
-  if (!specifier.startsWith('.') && moduleAliases?.has(specifier)) {
-    return normalizeWorkspacePath(moduleAliases.get(specifier)!);
-  }
+  if (!specifier.startsWith('.')) return packageTarget(packages ?? [], ownerPath, specifier) ?? '';
   const dir = ownerPath.includes('/') ? ownerPath.slice(0, ownerPath.lastIndexOf('/')) : '';
   return normalizeWorkspacePath(dir ? `${dir}/${specifier}` : specifier);
 };
@@ -221,7 +219,7 @@ const collectUnitClosure = (
   parseDiags: HookDiagnostic[],
   visiting: Set<string>,
   readSource: WorkspaceHookSourceReader,
-  moduleAliases?: ReadonlyMap<string, string>,
+  packages?: Bindings['packages'],
 ): void => {
   if (unitsByPath.has(filePath) || visiting.has(filePath)) return;
   const file = filesByPath.get(filePath);
@@ -232,13 +230,13 @@ const collectUnitClosure = (
   unitsByPath.set(filePath, parsed.unit);
   for (const imp of parsed.unit.imports) {
     collectUnitClosure(
-      resolveHookImportTarget(filePath, imp.path, moduleAliases),
+      resolveHookImportTarget(filePath, imp.path, packages),
       filesByPath,
       unitsByPath,
       parseDiags,
       visiting,
       readSource,
-      moduleAliases,
+      packages,
     );
   }
   visiting.delete(filePath);
@@ -248,22 +246,18 @@ const buildImportedUnitsForEntry = (
   entryUnit: HookSourceUnit,
   entryPath: string,
   unitsByPath: ReadonlyMap<string, HookSourceUnit>,
-  moduleAliases?: ReadonlyMap<string, string>,
+  packages?: Bindings['packages'],
 ): Readonly<Record<string, HookSourceUnit>> => {
   const imported: Record<string, HookSourceUnit> = {};
   for (const [ownerPath, ownerUnit] of unitsByPath) {
     for (const imp of ownerUnit.imports) {
-      const targetUnit = unitsByPath.get(
-        resolveHookImportTarget(ownerPath, imp.path, moduleAliases),
-      );
+      const targetUnit = unitsByPath.get(resolveHookImportTarget(ownerPath, imp.path, packages));
       if (targetUnit) imported[imp.path] = targetUnit;
     }
   }
   if (!unitsByPath.has(entryPath)) {
     for (const imp of entryUnit.imports) {
-      const targetUnit = unitsByPath.get(
-        resolveHookImportTarget(entryPath, imp.path, moduleAliases),
-      );
+      const targetUnit = unitsByPath.get(resolveHookImportTarget(entryPath, imp.path, packages));
       if (targetUnit) imported[imp.path] = targetUnit;
     }
   }
@@ -309,9 +303,9 @@ const parentIdsFromContext = (context?: HookTransformContext) =>
  */
 export const compileHooksForWorkspaceFile = (
   entryPath: string,
-  filesByPath: ReadonlyMap<string, WorkspaceHookFile>,
+  filesByPath: ReadonlyMap<string, WorkspaceHookFile> & Bindings,
   context?: HookTransformContext,
-  moduleAliases?: ReadonlyMap<string, string>,
+  packages = filesByPath.packages,
   readSource: WorkspaceHookSourceReader = readWorkspaceHookSource,
 ): CompiledWorkspaceHooksResult => {
   const normalizedEntry = normalizeWorkspacePath(entryPath);
@@ -324,17 +318,12 @@ export const compileHooksForWorkspaceFile = (
     parseDiags,
     new Set(),
     readSource,
-    moduleAliases,
+    packages,
   );
   const unit =
     unitsByPath.get(normalizedEntry) ??
     readWorkspaceHookSource({ path: normalizedEntry, source: '' }).unit;
-  const importedUnits = buildImportedUnitsForEntry(
-    unit,
-    normalizedEntry,
-    unitsByPath,
-    moduleAliases,
-  );
+  const importedUnits = buildImportedUnitsForEntry(unit, normalizedEntry, unitsByPath, packages);
   const validated = validateHooksUnit(unit, {
     importedUnits,
     validParentIds: parentIdsFromContext(context),

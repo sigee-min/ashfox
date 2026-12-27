@@ -26,6 +26,7 @@ interface ShowcasePackage {
   readonly manifest: { entries: ShowcaseEntry[]; modules: ShowcaseModule[] };
 }
 interface ShowcaseConfig {
+  libraries?: { name: string; as?: string }[];
   packages: ShowcasePackage[];
   exports: {
     name: string;
@@ -141,8 +142,10 @@ export const assertSlicesPartitionShowcase = (slices: readonly ShowcaseSlice[]):
 
 const importTarget = (config: ShowcaseConfig, root: string, from: string, spec: string) => {
   if (spec.startsWith('.')) return path.resolve(path.dirname(from), spec);
+  const dependency = config.libraries?.find((d) => spec.startsWith((d.as ?? d.name) + '/'));
   const slash = spec.indexOf('/');
-  const pkg = config.packages.find((p) => p.name === spec.slice(0, slash));
+  const pkg = config.packages.find((p) => p.name === (dependency?.name ?? spec.slice(0, slash)));
+  if (dependency && !pkg) return;
   const module = pkg?.manifest.modules.find((m) => m.subpath === `./${spec.slice(slash + 1)}`);
   assert.ok(pkg && module, `unresolved showcase import "${spec}" in ${from}`);
   return path.join(root, pkg.root, module.path);
@@ -183,8 +186,8 @@ export const materializeShowcaseSlice = (
     // A pack also reaches the files it forwards as structures, props and actors.
     const reached = /(?:import|export (?:structure|prop|actor) \w+ =)\s+"([^"]+)"/g;
     for (const match of fs.readFileSync(file, 'utf8').matchAll(reached)) {
-      if (!match[1]!.startsWith('std/'))
-        pending.push(importTarget(config, destDir, file, match[1]!));
+      const target = importTarget(config, destDir, file, match[1]!);
+      if (target) pending.push(target);
     }
   }
   const prune = (dir: string): void => {

@@ -9,7 +9,7 @@ import {
   type DirectoryFileIndex,
 } from './imports';
 import { countNonEmptySourceLines, readUnit } from './units';
-import { defaultPaths, INDEX_PATH } from '../../project/stdlib/defaults';
+import { defaultPaths } from '../../project/stdlib/defaults';
 import {
   applySoundDefaults,
   bindRoomResponse,
@@ -96,8 +96,12 @@ const bankLookup =
   (kind, name) => {
     const [alias, id, extra] = name.split('.', 3);
     if (extra !== undefined) return undefined;
-    if (id === undefined)
-      return state.indexes.get(owner)!.banks(kind, name) ?? state.shared?.(kind, name);
+    if (id === undefined) {
+      const own = state.indexes.get(owner)!.banks(kind, name);
+      if (!own && !state.shared)
+        throw new Error('Missing default capability sound requested by ' + owner + ' for ' + name);
+      return own ?? state.shared?.(kind, name);
+    }
     const imp = state.indexes.get(owner)!.imports.get(alias!);
     if (!imp) throw new Error(`${owner}: sound.unknown-import: Unknown import ref "${name}"`);
     recordImportUse(state.usedImports, owner, imp.alias);
@@ -105,12 +109,12 @@ const bankLookup =
     return target.banks(kind, id);
   };
 
-/** The sound bank modules the standard index hands to every sound. */
+/** The scoring and bank exports selected by this workspace. */
 const visitDefaultBanks = (state: SoundGraphState, cache?: SoundModuleCache): void => {
-  if (!state.files.has(INDEX_PATH)) return;
-  const paths = defaultPaths((path) => state.files.get(path)?.source, 'sound');
+  const paths = defaultPaths(state.files.packages ?? [], 'sound', state.entryPath);
+  if (!paths.length) return;
   for (const path of paths) visitSoundUnit(state, path);
-  const key = JSON.stringify(paths);
+  const key = JSON.stringify(paths.map((path) => [path, state.files.get(path)?.source]));
   state.shared = cache?.defaultBanks.get(key);
   if (!state.shared) {
     state.shared = sharedBanks(
@@ -203,7 +207,7 @@ const resolveNamedDecl = (
     throw new Error(`${ownerPath}: sound.unknown-import: Unknown import ref "${refName}"`);
   }
   recordImportUse(state.usedImports, ownerPath, imp.alias);
-  const targetPath = relativePath(ownerPath, imp.path);
+  const targetPath = relativePath(ownerPath, imp.path, state.files);
   const hit = state.indexes.get(targetPath)![declKind].get(id);
   if (!hit?.exported) {
     throw new Error(
@@ -308,7 +312,7 @@ const resolveDesignRefsInSound = (
     (alias, designName, field) => {
       const imp = state.indexes.get(ownerPath)?.imports.get(alias);
       if (!imp) return undefined;
-      const targetPath = relativePath(ownerPath, imp.path);
+      const targetPath = relativePath(ownerPath, imp.path, state.files);
       const entry =
         state.resolvedDesigns.get(targetPath)?.[designName]?.[field] ??
         state.units.get(targetPath)?.designs?.[designName]?.[field];
@@ -501,7 +505,7 @@ export const prepareDirectorySound = (
   visitDefaultBanks(state, cache);
   state.resolvedDesigns = resolveCrossModuleSoundDesigns(
     state.units,
-    relativePath,
+    (file, dep) => relativePath(file, dep, files),
     (owner, alias) => recordImportUse(state.usedImports, owner, alias),
     (file, offset, msg): never => {
       throw new SoundSyntaxError(

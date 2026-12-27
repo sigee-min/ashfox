@@ -8,7 +8,7 @@ ships with the next CLI release. Keep one configuration form per root.
 Native `.ashfox` files are the durable asset sources. A workspace is optional:
 use a root `.ashfoxworkspace` only when a repository needs common source-selection,
 package, ignore, build or export rules. It contains settings, never source or
-compiled state. Model, sprite and sound files compile directly without it.
+compiled state. A self-contained file can compile directly without it.
 
 ```sh
 npx --no-install ashfox build fox.ashfox --json
@@ -21,9 +21,28 @@ are dependencies, not build entries. Imports must stay beneath the entry folder;
 package imports require a configured project. Unrelated files are not scanned.
 
 The CLI searches upward for the nearest `.ashfoxworkspace`, stopping at the Git
-root or filesystem root. When found, its complete project rules apply and the
-project builds atomically, just as when passing the configuration explicitly.
-Invalid configuration never silently falls back to standalone defaults.
+root or filesystem root. It validates the full configuration before selecting an entry.
+When both `exports` and `packs` are empty, passing a registered model, sprite or sound
+file to `build` creates the usual single-file outputs for that entry and follows its
+dependencies. The corresponding `check` reports `result.kind` and writes no products.
+Pass the workspace file to `check` to validate every entry. A declared export or pack
+keeps the grouped build. Direct world builds still publish their regional generation.
+
+## Select libraries
+
+An omitted `libraries` list selects no providers. For standard imports and presets,
+add `"libraries": [{"name":"std"}]` to the workspace, register the source as an entry
+and build the workspace. To provide your own camera, declare a package named
+`camera-pack`, export `./camera/presets` in its `modules`, and add
+`"defaults": {"camera":"./camera/presets"}` to its manifest. Select both with
+`"libraries": [{"name":"std"},{"name":"camera-pack","as":"studio"}]`. Use
+`import "studio/camera/presets" as views;` for an explicit import.
+
+When providers offer the same capability, choose one by its visible name with
+`"defaults": {"camera":"studio"}` at the workspace root. Each package can also
+assign an `as` alias to a dependency. Only requested capabilities need a provider.
+The available keys are `camera`, `look`, `sound`, `vfx_textures`, `terrain_surfaces`,
+`structure_surfaces`, `fixtures`, `ambient`, `ambience` and `water`.
 
 ```text
 items/
@@ -60,6 +79,7 @@ time. The showcase writes the build and exports under `dist/`.
   "format": "ashfox-workspace",
   "version": 1,
   "name": "my-items",
+  "libraries": [{ "name": "std" }],
   "packages": [
     {
       "name": "items",
@@ -150,7 +170,7 @@ The package declaration above is complete when copied alongside the apple and
 shared module from the [sprite guide](sprites.md). Register every included source
 as an entry or module. Keep modules reachable from entries; unused declarations
 are errors. `dependencies` declares local package dependencies for model package
-imports; it does not install remote packages. Sprite imports use relative paths.
+imports; it does not install remote packages. Sprite imports can reference relative paths or declared libraries.
 
 ## Predictable builds
 

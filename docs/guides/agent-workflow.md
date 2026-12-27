@@ -40,6 +40,8 @@ Add the subject, dimensions, palette, motion/sound intent, and destination.
 6. Return media or output locations and distinguish observed results from
    receiving-game behavior that has not been checked.
 
+For `check` and `render`, raw `--stdin` and JSON sources without `libraries` use no external providers. To import from std, pass `--input-json` with `{"source":"...","libraries":[{"name":"std"}]}`. Workspace aliases use the same `as` field here. Memory sources ignore nearby workspaces. A JSON `file` uses its own workspace and cannot include `libraries`.
+
 ## Delivery choices
 
 Use [Project configuration](workspace.md) for source selection and output rules.

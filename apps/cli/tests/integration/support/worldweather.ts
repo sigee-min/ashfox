@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { KIT } from './multiviewworld';
-import { commandOutput } from './observecheck';
+import { writeAssetFixture, commandOutput } from './observecheck';
 
 const WIDTH = 96;
 const HEIGHT = 60;
@@ -41,10 +41,7 @@ export const withWeatherWorld = async (
 ): Promise<void> => {
   const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'ashfox-world-weather-'));
   try {
-    const worldPath = path.join(temp, 'assets/worlds/weather_probe.ashfox');
-    fs.mkdirSync(path.dirname(worldPath), { recursive: true });
-    fs.writeFileSync(worldPath, WEATHER_WORLD, 'utf8');
-    fs.writeFileSync(path.join(path.dirname(worldPath), 'kit.ashfox'), KIT);
+    const worldPath = writeAssetFixture(temp, 'worlds', 'weather_probe', WEATHER_WORLD, KIT);
     await run(worldPath);
   } finally {
     fs.rmSync(temp, { recursive: true, force: true });

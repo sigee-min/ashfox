@@ -1,8 +1,7 @@
 import { diagnosticDetails, compareText } from '@ashfox/internal-contracts';
 import { canonicalJsonString } from '../../canonicalJson';
 import { parseAssetSource } from '../program/asset/parse';
-import { defaultImports, INDEX_PATH } from '../stdlib/defaults';
-import { implicitStdModules, virtualLibraryLogicalPath } from '../stdlib/resolve';
+
 import type {
   AssetDeclaration,
   AssetImportDecl,
@@ -133,33 +132,36 @@ const buildParsedImports = (
     })),
   );
 
-/**
- * Directory model workspaces include an implicit camera module. Lower-level model
- * workspaces without a virtual library still compile the geometry alone.
- * These dependencies have no lexical import alias.
- */
+/** Declared camera and look defaults form edges without a lexical alias. */
 const implicitEntryImports = (
   ref: NodeRef,
   unit: AssetSourceUnit,
   indexes: ReadonlyMap<string, PackageIndex>,
 ): readonly WorkspaceParsedImport[] => {
   if (unit.kind !== 'asset') return [];
-  const std = indexes.get('std');
-  const index = std?.filesByPath.get(INDEX_PATH);
-  return [...implicitStdModules('model'), ...(index ? defaultImports(index.source, 'model') : [])]
-    .filter((specifier) => std?.modulesByPath.has(virtualLibraryLogicalPath(specifier)))
-    .map((specifier) => ({
+  const owner = indexes.get(ref.packageName)!.view;
+  const specs = new Set<string>();
+  for (const pkg of indexes.values()) {
+    const dep = owner.manifest.dependencies.find((d) => d.name === pkg.view.name);
+    if (!dep && owner !== pkg.view) continue;
+    for (const key of ['camera', 'look'] as const) {
+      const subpath = pkg.view.manifest.defaults?.[key];
+      if (subpath && pkg.modulesBySubpath.has(subpath))
+        specs.add((dep?.as ?? pkg.view.name) + subpath.slice(1));
+    }
+  }
+  return [...specs].map((specifier) => ({
+    packageName: ref.packageName,
+    path: ref.path,
+    specifier,
+    alias: null,
+    source: sourceRefFor(ref.packageName, ref.path, {
       packageName: ref.packageName,
       path: ref.path,
-      specifier,
-      alias: null,
-      source: sourceRefFor(ref.packageName, ref.path, {
-        packageName: ref.packageName,
-        path: ref.path,
-        start: unit.span.start,
-        end: unit.span.end,
-      }),
-    }));
+      start: unit.span.start,
+      end: unit.span.end,
+    }),
+  }));
 };
 
 const convertParserDiagnostic = (
@@ -257,12 +259,7 @@ const parseSource = (
     );
     return undefined;
   }
-  // Index imports are namespace exports, consumed by implicitEntryImports.
-  // They are not lexical imports of the model language.
-  const unit =
-    path === INDEX_PATH
-      ? Object.freeze({ ...parsed.unit, imports: Object.freeze([]) })
-      : parsed.unit;
+  const unit = parsed.unit;
   return Object.freeze({
     unit,
     imports: buildParsedImports(packageName, path, unit),

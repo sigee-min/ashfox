@@ -15,7 +15,7 @@ import {
   verifyCurrent,
   withOutputLocks,
 } from '@ashfox/asset-build';
-import { collectLocalStdOverrides } from '../../../../packages/asset-build/src/node/stdlib';
+
 import {
   assertExactPathCase,
   contained,
@@ -31,6 +31,7 @@ const packageRoot = 'assets/models';
 const normalPath = `${packageRoot}/main.ashfox`;
 const baseline = workspaceFixture([{ path: normalPath, source }], { root: packageRoot });
 const config: DirectoryWorkspace = {
+  libraries: [{ name: 'std' }],
   format: 'ashfox-workspace',
   version: 1,
   name: 'path_policy',
@@ -78,7 +79,6 @@ try {
   const stdLink = 'library/std/test/linked note.md';
   fs.symlinkSync(target, path.join(root, stdLink));
   assert.throws(() => noLinks(path.join(root, stdLink)), { code: 'path.symlink' });
-  assert.throws(() => collectLocalStdOverrides(root), { code: 'source.symlink' });
   assert.throws(() => readSnapshot(input), { code: 'source.symlink' });
   fs.unlinkSync(path.join(root, stdLink));
 

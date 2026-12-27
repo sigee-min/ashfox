@@ -2,12 +2,11 @@ import { searchTerms } from '../../../../library/sdk/language/search';
 import type { ProgramToken } from '../program/syntax/lex';
 import type { VirtualModuleDescription, VirtualModuleExport } from './contract';
 import { readRecordModule } from './records';
-import { INDEX_PATH } from './defaults';
-import { STD_INDEX, listVirtualModuleAnalyses } from './resolve';
+import { listVirtualModuleAnalyses } from './resolve';
 
 export type Synonyms = ReadonlyMap<string, readonly string[]>;
-const readSynonyms = (source: string): Synonyms => {
-  const { typedDesigns } = readRecordModule(INDEX_PATH, source);
+const readSynonyms = (path: string, source: string): Synonyms => {
+  const { typedDesigns } = readRecordModule(path, source);
   const terms = new Map<string, readonly string[]>();
   for (const design of typedDesigns.values()) {
     if (design.schema !== searchTerms.id) continue;
@@ -240,9 +239,11 @@ const indexModule = (
   desc: VirtualModuleDescription,
   tokens: readonly ProgramToken[],
 ): IndexedModule => {
-  const synonyms = desc.specifier === STD_INDEX ? readSynonyms(desc.source) : undefined;
+  const synonyms = desc.exports.some((item) => item.target === searchTerms.id)
+    ? readSynonyms(desc.logicalPath, desc.source)
+    : undefined;
   desc = searchDescription(desc, synonyms);
-  const namespace = desc.specifier.split('/')[0] ?? 'std';
+  const namespace = desc.specifier.slice(0, -desc.id.length - 1);
   const moduleTokens = new Set([...tokenizeText(desc.module), ...tokenizeText(desc.unitId)]);
   const domainTokens = new Set(tokenizeText(desc.domain));
   const categoryTokens = new Set(tokenizeText(desc.category));

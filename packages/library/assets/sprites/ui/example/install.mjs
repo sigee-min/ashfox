@@ -73,6 +73,7 @@ const config = {
   format: 'ashfox-workspace',
   version: 1,
   name: 'quay',
+  libraries: [{ name: 'std' }],
   packages: [
     {
       name: 'ui',

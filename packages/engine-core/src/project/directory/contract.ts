@@ -1,3 +1,4 @@
+import type { Defaults, PackageDependency } from '../workspace/contract';
 import type { DirectoryPack } from './pack';
 import type { SdkTarget } from '../../sdk/contract';
 import type { AshfoxSettingsOverride } from '../../settings/contract';
@@ -17,6 +18,8 @@ export type DirectoryExport = Readonly<{
   DeliveryTargetOptions;
 /** Root configuration only. Sources are sibling files; products are never input. */
 export interface DirectoryWorkspace {
+  readonly libraries?: readonly PackageDependency[];
+  readonly defaults?: Defaults;
   readonly format: typeof ASHFOX_WORKSPACE_FORMAT;
   readonly version: typeof ASHFOX_WORKSPACE_VERSION;
   readonly name: string;

@@ -76,6 +76,7 @@ const items = [
 
 export default {
   format: 'ashfox-workspace', version: 1, name: 'my-game',
+  libraries: [{ name: 'std' }],
   packages: [
     {
       name: 'items', root: 'assets/sprites',
@@ -84,17 +85,8 @@ export default {
         entries: items, modules: [], dependencies: [],
       },
     },
-    {
-      name: 'shared', root: 'assets/module',
-      manifest: {
-        format: 'ashfox-package', version: 1,
-        entries: [],
-        modules: [{ subpath: './shared', path: 'shared.ashfox' }],
-        dependencies: [],
-      },
-    },
   ],
-  include: ['assets/**/*.ashfox'], ignore: ['build/**'],
+  include: ['assets/sprites/*.ashfox'], ignore: ['build/**'],
   build: { directory: 'build/assets/compiler' },
   exports: items.map(item => ({
     name: `items_${item.name}`,

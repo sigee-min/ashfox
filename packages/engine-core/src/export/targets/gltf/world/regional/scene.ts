@@ -30,7 +30,7 @@ import { contentOf } from '../../../../../compiler/world/regional/lookup';
 import { resolveWorldWaterModule } from '../../../../../compiler/world/waterLibrary';
 import { applyBodyWaterSettings } from '../../../../../compiler/world/waterLook';
 import { bindLookBlock } from '../../../../../project/directory/lookDecl';
-import { standardPath } from '../../../../../project/stdlib/defaults';
+import { capabilityPath } from '../../../../../project/stdlib/defaults';
 import type { RecordScope } from '../../../../../project/stdlib/records';
 import { failWorld } from '../../../../../project/world/failure';
 import { atmosphereFromLook } from '../../../../../../../library/sdk/spec/lookAtmosphere';
@@ -107,7 +107,10 @@ const soundscapeOf = (input: RegionalInput, plan: RegionalPlan, sources: Regiona
 /** The look and the camera resolver that the named cameras of a world are resolved with. */
 export const regionalViewContext = (input: RegionalInput, read: RegionalSources['read']) => {
   const { sourcePath } = input.intent;
-  const cameraResolver = createCameraResolver(read(standardPath(read, 'camera'))!, sourcePath);
+  const cameraResolver = createCameraResolver(
+    read(capabilityPath(read, 'camera', sourcePath))!,
+    sourcePath,
+  );
   const resolvePreset = createPresetLookResolver(sourcePath, read);
   return { cameraResolver, look: lookOf(input, read), file: sourcePath, resolvePreset };
 };

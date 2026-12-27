@@ -207,7 +207,7 @@ export const collectBlockAssigns = (
   return map;
 };
 
-export const registerImportAlias = (
+const registerImportAlias = (
   aliases: Set<string>,
   stmt: AshfoxImportStmt,
   file: string,

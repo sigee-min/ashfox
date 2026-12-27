@@ -24,7 +24,7 @@ interface LookProbe {
 const runWorldLookIblWebgl = async (): Promise<void> => {
   const span = { start: { offset: 0, line: 1, column: 1 }, end: { offset: 0, line: 1, column: 1 } };
   const defaultLook = resolveLook(
-    { preset: { kind: 'std' }, span },
+    { preset: { kind: 'default' }, span },
     'world.ashfox',
     repoSource(),
   ).look;
@@ -304,7 +304,12 @@ const runWorldLookIblWebgl = async (): Promise<void> => {
   );
   // A2 (#3493): unified solar anchor, non-anchor golden key, and continuous light schedule.
   const harborLook = resolveLook(
-    { preset: { kind: 'std', id: 'sunlit_voxel' }, sunElevationDeg: 12, sunAzimuthDeg: 42, span },
+    {
+      preset: { kind: 'default', id: 'sunlit_voxel' },
+      sunElevationDeg: 12,
+      sunAzimuthDeg: 42,
+      span,
+    },
     'world.ashfox',
     repoSource(),
   ).look;

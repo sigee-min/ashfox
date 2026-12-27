@@ -3,7 +3,6 @@ import * as path from 'node:path';
 import {
   BuildFailure,
   narrowSnapshotToEntries,
-  readSingleSnapshot,
   readSnapshot,
   readStandalone,
   checkSnapshot,
@@ -49,22 +48,30 @@ const isSafeMemoryPath = (value: string): boolean =>
   !value.includes('..') &&
   !value.includes('\\');
 
-const traceMemoryStandalone = (memory: Readonly<Record<string, string>>, entryName: string) => {
+const traceMemoryStandalone = (
+  memory: Readonly<Record<string, string>>,
+  entryName: string,
+  libraries?: unknown,
+) => {
   const root = path.resolve('/ashfox-memory', 'assets');
   const visited = new Set<string>();
-  const snapshot = readStandalone(path.join(root, entryName), (file, limit) => {
-    const relative = path.relative(root, file).split(path.sep).join('/');
-    const source = memory[relative];
-    if (typeof source !== 'string' || Buffer.byteLength(source) > limit) {
-      throw new BuildFailure(
-        'observe.source',
-        'Missing or oversized memory source: ' + relative,
-        2,
-      );
-    }
-    visited.add(relative);
-    return canonicalSourceNewlines(source);
-  });
+  const snapshot = readStandalone(
+    path.join(root, entryName),
+    (file, limit) => {
+      const relative = path.relative(root, file).split(path.sep).join('/');
+      const source = memory[relative];
+      if (typeof source !== 'string' || Buffer.byteLength(source) > limit) {
+        throw new BuildFailure(
+          'observe.source',
+          'Missing or oversized memory source: ' + relative,
+          2,
+        );
+      }
+      visited.add(relative);
+      return canonicalSourceNewlines(source);
+    },
+    { libraries },
+  );
   return { snapshot, visited };
 };
 
@@ -72,9 +79,10 @@ const traceMemoryStandalone = (memory: Readonly<Record<string, string>>, entryNa
 export const collectMemoryDependencies = (
   files: Readonly<Record<string, string>>,
   entryKey: string,
+  libraries?: unknown,
 ): Readonly<Record<string, string>> => {
   if (!isSafeMemoryPath(entryKey)) throw new BuildFailure('observe.path', entryKey, 2);
-  const { visited } = traceMemoryStandalone(files, entryKey);
+  const { visited } = traceMemoryStandalone(files, entryKey, libraries);
   const deps: Record<string, string> = {};
   for (const key of visited) {
     if (key !== entryKey && Object.prototype.hasOwnProperty.call(files, key))
@@ -93,13 +101,14 @@ const sealMemorySnapshot = (input: SourceInput): Snapshot => {
   if (Object.hasOwn(files, name))
     throw new BuildFailure('observe.source', 'Entry is duplicated in files', 2);
   const memory = { ...files, [name]: input.source! };
-  const { snapshot, visited } = traceMemoryStandalone(memory, name);
+  const { snapshot, visited } = traceMemoryStandalone(memory, name, input.libraries);
   const reachable = new Set(visited);
   for (const target of Object.values(input.equipment ?? {})) {
     const memKey = memoryKey(target);
     if (memKey === undefined || !Object.hasOwn(files, memKey)) continue;
     if (!isSafeMemoryPath(memKey)) throw new BuildFailure('observe.path', memKey, 2);
-    for (const key of traceMemoryStandalone(memory, memKey).visited) reachable.add(key);
+    for (const key of traceMemoryStandalone(memory, memKey, input.libraries).visited)
+      reachable.add(key);
   }
   if (reachable.size !== Object.keys(memory).length) {
     throw new BuildFailure('observe.source', 'Memory sources must all be reachable', 2);
@@ -127,31 +136,15 @@ export const singleWorldEntry = (snapshot: Snapshot) => {
   return file && inspectNativeSource(file.source, entry.path).kind === 'world' ? entry : undefined;
 };
 
-const selectWorkspaceEntry = (file: string, standalone?: Snapshot): Snapshot => {
-  const workspace = readSnapshot(file);
-  if (workspace.hash === standalone?.hash) return standalone;
-  return narrowSnapshotToEntries(workspace, [workspaceRelativePath(workspace, file)]);
-};
-
 export const readObservationFileSnapshot = (file: string): Snapshot => {
   const requested = path.resolve(file);
   const resolved = path.join(fs.realpathSync(path.dirname(requested)), path.basename(requested));
   if (!resolved.endsWith('.ashfox'))
     throw new BuildFailure('observe.input', 'Expected a single .ashfox source file', 2);
-  let standalone: Snapshot;
-  try {
-    standalone = readSingleSnapshot(resolved);
-  } catch (error) {
-    if (!(error instanceof BuildFailure) || error.code !== 'source.import') throw error;
-    return selectWorkspaceEntry(resolved);
-  }
-  if (!singleWorldEntry(standalone)) return standalone;
-  try {
-    return selectWorkspaceEntry(resolved, standalone);
-  } catch (error) {
-    if (error instanceof BuildFailure && error.code === 'source.entry') return standalone;
-    throw error;
-  }
+  const workspace = readSnapshot(resolved);
+  return workspace.outputSource
+    ? workspace
+    : narrowSnapshotToEntries(workspace, [workspaceRelativePath(workspace, resolved)]);
 };
 
 export const sealObservation = (input: SourceInput): Snapshot => {
@@ -227,6 +220,7 @@ const prepareWorld = async (
     products: [{ kind: 'world', entry: { packageName: entry.packageName, entryName: world.name } }],
     worldView: { selections, files, facts },
     files: snapshot.files,
+    config: snapshot.config,
     warnings,
   };
 };
@@ -259,6 +253,7 @@ export const prepare = (snapshot: Snapshot, options?: PrepareOptions): Prepared 
     declarations: product.declarations,
     products: compiled.products.map((entry) => ({ kind: entry.kind, entry: entry.entry })),
     files: snapshot.files,
+    config: snapshot.config,
   };
   if (product.kind === 'sprite') {
     const s = product.sprite;

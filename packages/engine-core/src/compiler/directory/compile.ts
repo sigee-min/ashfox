@@ -22,7 +22,7 @@ import type { CompiledVfx, VfxRecipe } from '../../vfx/contract';
 import type { VfxRuntimeSpec } from '../../vfx/specEmit';
 import { assetProfileId } from '../assets/assetProfile';
 import { attachPreviewCameras, resolveCameraViews } from '../camera/views';
-import { createPresetLookResolver, resolveLook } from '../look/resolve';
+import { createPresetLookResolver, resolveAssetLook } from '../look/resolve';
 import type { SpriteProduct } from '../sprite/contract';
 import type { StructureAuditEvaluator, StructureProduct } from '../structure/contract';
 import { compileModels, type ModelCompileFailure, type ModelCompileProduct } from './models';
@@ -47,6 +47,7 @@ import {
   type DirectoryWarning,
   type EntryProductBase,
 } from './workspace';
+import { sourceReader } from '../../project/stdlib/defaults';
 import { cameraPath, previewCamera } from './cameraLookup';
 import { entryKey, type DirectoryEntry } from './units';
 import {
@@ -122,7 +123,7 @@ export const validateEntryDeclarations = (
     outputs,
     previews,
     entry.path,
-    createPresetLookResolver(entry.path, (p) => filesByPath.get(p)?.source),
+    createPresetLookResolver(entry.path, sourceReader(filesByPath)),
   );
 };
 
@@ -134,7 +135,7 @@ const checkEntryRecords = (
 ) =>
   createRecordScope(
     collectHookModuleClosure([entry.path], files, packages),
-    (p) => files.get(p)?.source,
+    sourceReader(files),
     undefined,
     cache?.recordModules,
   );
@@ -190,10 +191,10 @@ const compileNonModelProduct = <TW extends EntryProductBase & { readonly kind: '
       assetProfileId(entry.entry),
       prep.effectiveSettings.blocks,
     );
-    const { look, paths: lookPaths } = resolveLook(
+    const { look, paths: lookPaths } = resolveAssetLook(
       result.rootUnit.look!,
       entry.path,
-      (p) => filesByPath.get(p)?.source,
+      sourceReader(filesByPath),
     );
     const cameraViews = resolveCameraViews(
       previewCamera(prep, { filesByPath, packages: config.packages }, entry.path, result.rootUnit),
@@ -217,7 +218,7 @@ const compileNonModelProduct = <TW extends EntryProductBase & { readonly kind: '
     const closureFiles = [
       ...new Set([
         entry.path,
-        cameraPath(filesByPath),
+        ...[cameraPath(filesByPath, entry.path)].filter((p): p is string => !!p),
         ...lookPaths,
         ...result.structurePaths,
         ...result.customPaths,
@@ -305,7 +306,7 @@ const unreachedPacks = (
   prep: ReturnType<typeof prepareWorkspaceInputs>,
   reached: ReadonlySet<string>,
 ) =>
-  prep.config.packages.flatMap(({ name, root, manifest }) =>
+  prep.authored.packages.flatMap(({ name, root, manifest }) =>
     manifest.modules.flatMap(({ subpath, path }) => {
       const file = joinPackagePath(root, path);
       const source = prep.filesByPath.get(file)?.source;
@@ -448,7 +449,7 @@ export const compileDirectoryPipeline = <
   if (orphans.length > 0) {
     const source = { configuration, files, evaluateStructureAudit, settings };
     for (const { file } of orphans) {
-      readPackModule({ ...source, virtualLibraries: virtualLibraries ?? new Map() }, file);
+      readPackModule({ ...source, virtualLibraries }, file);
     }
     const diagnostics = orphans.map(({ file, id }) => ({
       code: 'workspace.module.orphan',

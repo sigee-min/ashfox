@@ -272,9 +272,10 @@ export const prepareWorkspaceInputs = (
   virtualLibraries?: ReadonlyMap<string, string>,
   settings?: AshfoxSettingsOverride,
 ) => {
-  const config = readDirectoryWorkspace(configuration);
-  const effectiveSettings = resolveSettings(config.settings, settings);
-  const filesByPath = declaredFiles(config, files, virtualLibraries);
+  const raw = readDirectoryWorkspace(configuration);
+  const effectiveSettings = resolveSettings(raw.settings, settings);
+  const filesByPath = declaredFiles(raw, files, virtualLibraries);
+  const config = { ...raw, packages: filesByPath.packages! };
   const effectiveFiles = [...filesByPath.values()];
   const entries: readonly DirectoryEntry[] = workspaceEntryDeclarations(config);
   if (!entries.length) throw new Error('Workspace must declare an entry');
@@ -305,6 +306,7 @@ export const prepareWorkspaceInputs = (
       };
   return {
     failure,
+    authored: raw,
     config,
     effectiveSettings,
     effectiveFiles,

@@ -4,7 +4,7 @@ import {
   quadrupedSource,
 } from '../../../../../packages/engine-core/tests/support/actors';
 import { prepare, sealObservation } from '../../../src/observe/prepare';
-import fs from 'node:fs';
+import { writeAssetFixture } from './observecheck';
 import path from 'node:path';
 
 const charts = ['breastplate', 'trim', 'strap', 'pauldron', 'rim'];
@@ -139,11 +139,8 @@ const derivePlate = (
 };
 
 export const writeArmorFixture = (dir: string, rig: Rig, setId: string) => {
-  const write = (name: string, source: string) => {
-    const file = path.join(dir, name + '.ashfox');
-    fs.writeFileSync(file, source);
-    return file;
-  };
+  const write = (name: string, source: string) =>
+    writeAssetFixture(path.join(dir, name), 'models', name, source);
   const name = setId + '_host';
   const host = write(name, hostSource(rig, name));
   const { document, product } = prepare(sealObservation({ file: host }));

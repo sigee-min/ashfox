@@ -22,14 +22,18 @@ const loadDocsBundle = () => {
   return docs;
 };
 
-const loadStdLibraryBundle = () => {
-  const stdRoot = path.join(repoRoot, 'packages/library/std');
+const loadLibraryCatalog = () => {
   const entries = {};
-  if (!fs.existsSync(stdRoot)) return entries;
-  for (const { relative, fullPath } of collectDirectoryFiles(stdRoot, {
-    extensions: ['.ashfox'],
-  })) {
-    entries[`std/${relative.replace(/\.ashfox$/u, '')}`] = fs.readFileSync(fullPath, 'utf8');
+  for (const provider of require('@ashfox/engine-core/exports/providers').providers) {
+    const directory = path.join(repoRoot, 'packages', provider.root);
+    for (const { relative, fullPath } of collectDirectoryFiles(directory, {
+      extensions: ['.ashfox'],
+    })) {
+      entries[provider.name + '/' + relative.slice(0, -'.ashfox'.length)] = fs.readFileSync(
+        fullPath,
+        'utf8',
+      );
+    }
   }
   return entries;
 };
@@ -38,7 +42,7 @@ const commandGlobals = () => ({
   ASHFOX_VERSION: require('../../package.json').version,
   ASHFOX_STARTER: require('../../scripts/release/project').projectFiles(repoRoot),
   ASHFOX_DOCS: loadDocsBundle(),
-  ASHFOX_STD_LIBRARY: loadStdLibraryBundle(),
+  ASHFOX_LIBRARY_CATALOG: loadLibraryCatalog(),
 });
 
 const observerBundle = () =>

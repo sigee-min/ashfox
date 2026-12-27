@@ -8,7 +8,7 @@ import { assertObservationActive } from './cancellation';
 import { ChromeRenderer } from './chrome';
 import type { Media, ObservationCheckResult, SourceInput } from './contract';
 import { mergeEquipmentSpecs, resolveRenderEquipment } from './equipment';
-import { validateStudioPresets } from './studioLook';
+import { resolveStudioPresets } from './studioLook';
 import { renderMedia } from './operations';
 import { sealObservation } from './prepare';
 import { readInput } from './read';
@@ -209,16 +209,9 @@ const writeMedia = async (media: Media, output: string | undefined, signal: Abor
     );
 };
 
-export const runMediaCommand = async (
-  args: readonly string[],
-  executable: string,
-  signal: AbortSignal,
-): Promise<void> => {
-  const { look, quality, cameraPreset, cameraSet, ...parsed } = parseArgs(args, 'render');
-  let controls: ReturnType<typeof readRenderControls>;
+const renderArgument = <T>(read: () => T): T => {
   try {
-    controls = readRenderControls({ look, quality, cameraPreset, cameraSet });
-    validateStudioPresets(controls.look, controls.cameraOverrides?.preset);
+    return read();
   } catch (error) {
     throw new BuildFailure(
       'observe.arguments',
@@ -226,6 +219,17 @@ export const runMediaCommand = async (
       2,
     );
   }
+};
+
+export const runMediaCommand = async (
+  args: readonly string[],
+  executable: string,
+  signal: AbortSignal,
+): Promise<void> => {
+  const { look, quality, cameraPreset, cameraSet, ...parsed } = parseArgs(args, 'render');
+  const controls = renderArgument(() =>
+    readRenderControls({ look, quality, cameraPreset, cameraSet }),
+  );
   const directory =
     parsed.views.length === 1
       ? undefined
@@ -249,6 +253,14 @@ export const runMediaCommand = async (
   const input = mergedEquipment ? { ...rawInput, equipment: mergedEquipment } : rawInput;
   assertObservationActive(signal);
   const sealed = sealObservation(input);
+  renderArgument(() =>
+    resolveStudioPresets(
+      sealed,
+      sealed.outputSource ?? sealed.input,
+      controls.look,
+      controls.cameraOverrides?.preset,
+    ),
+  );
   const renderer = new ChromeRenderer();
   const warmup = openRendererWarmup(renderer, signal);
   const interrupt = () => renderer.interrupt();

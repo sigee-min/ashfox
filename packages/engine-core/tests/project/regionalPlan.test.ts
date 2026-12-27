@@ -282,7 +282,7 @@ const run = async (): Promise<void> => {
   assert.deepEqual(heard(''), ['hearth matches no building in w', shelf]);
   const wide = regional.planRegionalWorld({ ...inputOf(1, ''), objectOf: () => grid([3, 1, 1]) });
   assert.equal(wide.ok || wide.error.code, 'world.decoration-too-large');
-  const entry = { ...inputOf(1, TOWN), packages: [], readSource: read };
+  const entry = { ...inputOf(1, TOWN), packages: read.packages!, readSource: read };
   const digest = () => regional.collectWorldDependencies(entry).digest;
   const before = digest();
   put('a/aside.ashfox', 'ashfox 1 model aside { }');

@@ -5,7 +5,7 @@ import type {
   WorldAmbiencePresetWire,
   WorldAmbienceWire,
 } from '@ashfox/engine-core';
-import type { GameAssetPack } from '@ashfox/engine-core/exports/nonWorld';
+import { sourceReader, type GameAssetPack } from '@ashfox/engine-core/exports/nonWorld';
 import { decodeUtf8 } from '@ashfox/internal-contracts';
 import {
   REGIONAL_INDEX_FILE,
@@ -209,7 +209,7 @@ export const planWorldAmbienceSounds = (
   }
   const { ambience: resolved } = worldAmbience.resolveWorldAmbience(
     'pack.world',
-    (path) => ambienceSources.get(path)?.source,
+    sourceReader(ambienceSources),
     ambienceSources.keys(),
   );
   return worldAmbience

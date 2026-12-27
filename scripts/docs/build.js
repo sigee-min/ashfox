@@ -23,6 +23,10 @@ const starter = Object.fromEntries(
     Buffer.from(text),
   ]),
 );
+const template = require('../release/project/.ashfoxworkspace.mjs').default;
+starter['.ashfoxworkspace'] = Buffer.from(
+  JSON.stringify({ ...template, exports: [] }, null, 2) + '\n',
+);
 starter['package.json'] = Buffer.from('{"name":"my-ashfox-assets","private":true}\n');
 writeZip('starter.zip', encodeZip(starter));
 const showcaseFiles = sources('docs/showcase');
@@ -39,38 +43,36 @@ const entryMatchesKept = (pkg, entry, keptEntries, showcaseFiles) => {
   return false;
 };
 
-const scanWebGameImports = (relPath, showcaseFiles, pkgByName, keptModules, queue) => {
-  const src = showcaseFiles[relPath]?.toString('utf8') ?? '';
-  for (const m of src.matchAll(/\bimport\s+"([^"]+)"/g)) {
-    const spec = m[1];
-    if (spec.startsWith('std/') || spec.startsWith('.')) continue;
-    const slash = spec.indexOf('/');
-    if (slash <= 0) continue;
-    const pkgName = spec.slice(0, slash);
-    const sub = `./${spec.slice(slash + 1)}`;
-    const mod = pkgByName.get(pkgName)?.manifest?.modules?.find((item) => item.subpath === sub);
-    if (!mod) continue;
-    const key = `${pkgName}:${sub}`;
-    if (keptModules.has(key)) continue;
-    keptModules.add(key);
-    queue.push(`${pkgByName.get(pkgName).root}/${mod.path}`);
-  }
-};
-
+require('../tests/tsRegister').register();
+const {
+  libraryPackages,
+  defaultPaths,
+  inspectNativeSource,
+  resolveWorkspaceImport,
+  joinPackagePath,
+} = require('@ashfox/engine-core/exports/nonWorld');
 const collectKeptWebGameScope = (ws, keptExports, showcaseFiles) => {
   const keptEntries = new Set(
-    keptExports.map((e) => `${e.entry.packageName}:${e.entry.entryName}`),
+    keptExports.map((e) => e.entry.packageName + ':' + e.entry.entryName),
   );
-  const pkgByName = new Map(ws.packages.map((p) => [p.name, p]));
+  const packages = libraryPackages(ws, Object.keys(showcaseFiles));
   const keptModules = new Set();
-  const queue = [];
-  for (const pkg of ws.packages) {
-    for (const e of pkg.manifest.entries) {
-      if (entryMatchesKept(pkg, e, keptEntries, showcaseFiles)) queue.push(`${pkg.root}/${e.path}`);
-    }
+  const queue = new Set();
+  for (const pkg of packages) {
+    for (const e of pkg.manifest.entries)
+      if (entryMatchesKept(pkg, e, keptEntries, showcaseFiles))
+        queue.add(joinPackagePath(pkg.root, e.path));
   }
-  while (queue.length > 0) {
-    scanWebGameImports(queue.pop(), showcaseFiles, pkgByName, keptModules, queue);
+  for (const file of queue) {
+    const source = showcaseFiles[file].toString('utf8');
+    const meta = inspectNativeSource(source, file);
+    const imports = meta.imports.map((spec) => resolveWorkspaceImport(packages, file, spec));
+    for (const target of [...imports, ...defaultPaths(packages, meta.kind, file)]) {
+      if (target && showcaseFiles[target]) {
+        queue.add(target);
+        keptModules.add(target);
+      }
+    }
   }
   return { keptEntries, keptModules };
 };
@@ -80,7 +82,7 @@ const filterWebGamePackage = (pkg, scope, keptFiles, showcaseFiles) => {
     entryMatchesKept(pkg, e, scope.keptEntries, showcaseFiles),
   );
   const modules = (pkg.manifest.modules ?? []).filter((m) =>
-    scope.keptModules.has(`${pkg.name}:${m.subpath}`),
+    scope.keptModules.has(joinPackagePath(pkg.root, m.path)),
   );
   if (entries.length === 0 && modules.length === 0) return null;
   for (const e of entries) keptFiles.add(`${pkg.root}/${e.path}`);

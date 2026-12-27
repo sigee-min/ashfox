@@ -124,7 +124,7 @@ const checkGeneratedEnvironment = ({ root, write }) => {
     const full = p.startsWith('library/std/') ? path.join(root, 'packages', p) : '';
     return full && fs.existsSync(full) ? fs.readFileSync(full, 'utf8') : undefined;
   };
-  const body = `${ENV_START}\n// prettier-ignore\nexport const environment = ${JSON.stringify(projectSdkEnvironment(readStd))} as const;\n${ENV_END}`;
+  const body = `${ENV_START}\n// prettier-ignore\nexport const environment = ${JSON.stringify(projectSdkEnvironment(readStd, [{ name: 'std' }]))} as const;\n${ENV_END}`;
   const next = `${text.slice(0, start)}${body}${text.slice(end + ENV_END.length)}`;
   if (next === text) return done([], [], 1);
   if (!write) {

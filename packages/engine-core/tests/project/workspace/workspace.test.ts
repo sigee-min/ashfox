@@ -12,11 +12,9 @@ import {
 import { sha256ByteDigest } from '../../../src/provenance/digest';
 import { compileAssetWorkspaceEntry, openAssetProject } from '../../../src';
 import { compileDirectoryWorkspace } from '../../../src/exports/workspace';
-import { collectEntryClosure } from '../../../src/project/directory/closure';
+
 import { readDirectoryWorkspace } from '../../../src/project/directory/read';
 import { buildStandaloneWorkspace } from '../../../src/project/directory/slice';
-import { inspectNativeSource } from '../../../src/project/directory/source';
-import { DEFAULT_NAMESPACES } from '../../../src/project/stdlib/resolve';
 import { SpriteInputError } from '../../../src/project/sprite/contract';
 import {
   DEFAULT_ASHFOX_SETTINGS,
@@ -401,6 +399,7 @@ const sel = (entryName = 'main', packageName = 'dragon') => ({ packageName, entr
   ) =>
     JSON.stringify({
       format: showcaseConfig.format,
+      libraries: showcaseConfig.libraries,
       version: showcaseConfig.version,
       name,
       include: ['assets/**/*.ashfox'],
@@ -443,8 +442,7 @@ const sel = (entryName = 'main', packageName = 'dragon') => ({ packageName, entr
       stdLibs,
       override,
     );
-    assert.equal(res.ok, true);
-    if (!res.ok) throw new Error('unreachable');
+    assert.ok(res.ok, res.ok ? undefined : JSON.stringify(res.diagnostics));
     const p = res.products[0]!;
     assert.equal(p.kind, 'structure');
     const atlas = p.structure.bakedMesh.textures.struct_atlas_opaque!;
@@ -511,8 +509,7 @@ preview gate { at = (20m, 20m, 20m); target = (0m, 8m, 0m); } }`,
       stdLibs,
       override,
     );
-    assert.equal(res.ok, true);
-    if (!res.ok) throw new Error('unreachable');
+    assert.ok(res.ok, res.ok ? undefined : JSON.stringify(res.diagnostics));
     assert.equal(res.products[0]!.kind, 'world');
     return { sourceHash: res.sourceHash, buildKey: res.buildKey };
   };
@@ -614,74 +611,58 @@ preview gate { at = (20m, 20m, 20m); target = (0m, 8m, 0m); } }`,
   assert.equal(r1.value.buildKey, r3.value.buildKey);
 }
 
-// 7. A replaced standard index hands each entry kind its own namespaces and no other kind's.
-{
-  const colors = 'palette { core = #222222; mid = #222222; edge = #222222; smoke = #222222; }';
-  const line = 'points = [(0u, 0u, 0u), (1u, 1u, 1u), (2u, 2u, 2u)];';
-  const trail = `time = 0s..1s; color = core; ${line} width_start = 1u; width_end = 1u;`;
-  const bodies = {
-    model: 'model e {}',
-    structure: `structure e { floor f { at = 0b; height = 4b; room hall { from = (1b, 1b); size = (5b, 5b); } } size = (9b, 7b, 9b); }`,
-    sound: 'sound e {}',
-    vfx: `vfx e { duration = 1s; fps = 24; loop = once; ${colors} element v : ribbon { ${trail} } }`,
-  };
-  // Each namespace of the table, plus one no kind reads; a new row needs no edit here.
-  const spaces = [...new Set([...DEFAULT_NAMESPACES.values()].flat()), 'other'];
-  const user = (name: string) => `library/std/user/${name}/own.ashfox`;
-  const same = (space: string) => space;
-  const skin = (space: string) => (space === 'look' ? 'skin' : space);
-  const closureOf = (body: string, resource: (space: string) => string) => {
-    const imports = spaces
-      .map((space) => `import "std/user/${resource(space)}/own" as ${space};`)
-      .join(' ');
-    const sources = new Map([
-      ['e.ashfox', `ashfox 1 ${body}`],
-      ['library/std/core/index.ashfox', `ashfox 1 module index { ${imports} }`],
-      ...[...spaces, 'skin'].map((name) => [user(name), `ashfox 1 module own {}`] as const),
-    ]);
-    const meta = new Map([...sources].map(([at, text]) => [at, inspectNativeSource(text, at)]));
-    const found = collectEntryClosure('e.ashfox', [], meta);
-    assert.ok(found.ok, body);
-    return found.paths.filter((at) => at.startsWith('library/std/user/'));
-  };
-  for (const [kind, body] of Object.entries(bodies)) {
-    const read = (resource: (space: string) => string) =>
-      (DEFAULT_NAMESPACES.get(kind) ?? []).map((space) => user(resource(space))).sort();
-    assert.deepEqual(closureOf(body, same), read(same), kind);
-    assert.deepEqual(closureOf(body, skin), read(skin), `${kind} follows the edited index`);
-    assert.deepEqual(closureOf(body, same), read(same), `${kind} repeats`);
-  }
-}
-
 // 8. A directory sound reads the replaced defaults and its own imports, and a bank edit rebuilds.
 {
   const std = path.resolve(__dirname, '../../../../library/std/sound/bank/standard.ashfox');
   const source = fs.readFileSync(std, 'utf8').replace('scoring impact', 'scoring rap');
-  const index = [...new Set([...DEFAULT_NAMESPACES.values()].flat())]
-    .map((space) => `import "std/user/${space}/own" as ${space};`)
-    .join(' ');
   const plank = (q: number) =>
     `ashfox 1 module banks { export instrument membrane { damping = 0.4; stiffness = 0.3; brightness = 0.6; burst_ms = 4ms; coupling = 0.5; } export modal plank { ratios = [1, 2.4]; q = ${q}; high_damping = 0.5; inharmonicity = 0; strike_noise = 0.3; scrape_noise = 0; compression = 0; mode_spacing = 1; } }`;
   // The second voice keeps the alias in use, so a bare name is judged on its own lookup.
   const voice = (id: string, material: string) =>
     `voice ${id} : material { material = ${material}; pitch = 220hz; gain { env = ad; attack = 1ms; } }`;
-  const build = (q = 90, material = 'b.plank', profile = 'rap') => {
+  const build = (q = 90, material = 'b.plank', profile = 'rap', selection = {}) => {
     const files = Object.entries({
       'e.ashfox': `ashfox 1 sound e { import "./banks.ashfox" as b; profile = ${profile}; duration = 0.3s; seed = 1; ${voice('a', material)} voice z : waveguide { model = b.membrane; pitch = 220hz; gain { env = ad; attack = 1ms; } } seq s { step x { voice = a; at = 0s; duration = 250ms; } step y { voice = z; at = 0s; duration = 250ms; } } master { gain = -6db; peak = -1db; limit = true; } }`,
       'banks.ashfox': plank(q),
-      'library/std/core/index.ashfox': `ashfox 1 module index { ${index} }`,
-      'library/std/user/sound/own.ashfox': source,
+      'library/instrument/banks.ashfox': source,
     }).map(([path, source]) => ({ path, source }));
     const workspace = buildStandaloneWorkspace({
       entries: [{ name: 'e', path: 'e.ashfox' }],
       filePaths: files.map((file) => file.path),
     });
-    const result = compileDirectoryWorkspace(workspace.configJson, files);
+    const provider = {
+      name: 'instrument',
+      root: 'library/instrument',
+      manifest: {
+        format: 'ashfox-package',
+        version: 1,
+        entries: [],
+        dependencies: [],
+        modules: [{ subpath: './bank', path: 'banks.ashfox' }],
+        defaults: { sound: './bank' },
+      },
+    };
+    const config = {
+      ...workspace.directoryWorkspace,
+      packages: [...workspace.packages, provider],
+      libraries: [{ name: 'instrument', as: 'audio' }],
+      ...selection,
+    };
+    const result = compileDirectoryWorkspace(JSON.stringify(config), files);
     if (!result.ok) return { error: result.diagnostics[0]!.message };
     assert.ok(result.products[0]!.kind === 'sound');
     return { key: result.buildKey, wav: result.products[0]!.sounds[0]!.wav };
   };
+  const libraries = [{ name: 'std' }, { name: 'instrument', as: 'audio' }];
+  const select = (selection: object) => build(90, 'b.plank', 'rap', selection);
+  assert.match(select({ libraries }).error!, /Ambiguous default sound/);
+  assert.match(select({ libraries: [] }).error!, /capability sound.*e.ashfox/);
+  assert.match(
+    select({ libraries, defaults: { sound: 'instrument' } }).error!,
+    /Unselected provider/,
+  );
   const first = build();
+  assert.deepEqual(select({ libraries, defaults: { sound: 'audio' } }).wav, first.wav);
   assert.notDeepEqual(build(400).wav, first.wav);
   assert.notEqual(build(400).key, first.key);
   assert.deepEqual(build(), first);

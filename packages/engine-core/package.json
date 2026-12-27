@@ -8,6 +8,7 @@
     "./exports/atlas": "./src/exports/atlas.ts",
     "./exports/digest": "./src/exports/digest.ts",
     "./exports/nonWorld": "./src/exports/nonWorld.ts",
+    "./exports/providers": "./src/project/stdlib/providers.ts",
     "./exports/regional": "./src/exports/regional.ts",
     "./exports/std": "./src/exports/std.ts",
     "./exports/workspace": "./src/exports/workspace.ts",

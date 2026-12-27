@@ -43,7 +43,10 @@ const NO_CACHE: VerbOption = {
 };
 const SINGLE_ASSET: readonly VerbOption[] = [
   { flag: '--stdin', description: 'Read the .ashfox source from stdin' },
-  { flag: '--input-json', description: 'Read a JSON {source, name} payload from stdin' },
+  {
+    flag: '--input-json',
+    description: 'Read JSON {source, name, libraries?, files?} or {file} from stdin',
+  },
   { flag: '--name <name>', description: 'Logical file name for stdin sources' },
 ];
 

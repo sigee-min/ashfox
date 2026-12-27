@@ -1,58 +1,39 @@
-import { parseAshfoxProgram } from '../program/syntax/blockParser';
-import { parseFailureError, SourceFailureError } from '../source/failure';
-import {
-  DEFAULT_NAMESPACES,
-  STD_INDEX,
-  virtualLibraryLogicalPath,
-  isVirtualLibrarySpecifier,
-} from './resolve';
+import type { Capability, WorkspacePackage } from '../workspace/contract';
+import { defaultPath } from '../workspace/graph/libraries';
 
-export const INDEX_PATH = virtualLibraryLogicalPath(STD_INDEX);
-type ReadSource = (path: string) => string | undefined;
+export type Bindings = { readonly packages?: readonly WorkspacePackage[] };
+export type SourceReader = ((path: string) => string | undefined) & Bindings;
+export const sourceReader = (
+  files: ReadonlyMap<string, { source: string }> & Bindings,
+  packages = files.packages,
+): SourceReader => Object.assign((path: string) => files.get(path)?.source, { packages });
 
-const invalid = (message: string): never => {
-  throw new SourceFailureError([{ code: 'source.index', file: INDEX_PATH, message }]);
+export const capabilityPath = (
+  context: Bindings | SourceReader,
+  key: Capability,
+  requester: string,
+) => defaultPath(context.packages ?? [], key, requester);
+
+const views = ['camera', 'look'] as const;
+const structure = [...views, 'terrain_surfaces', 'structure_surfaces'] as const;
+const requested: Readonly<Record<string, readonly Capability[]>> = {
+  model: views,
+  structure,
+  sound: ['sound'],
+  vfx: ['vfx_textures', 'look'],
+  world: [...structure, 'ambient', 'ambience', 'fixtures', 'water', 'sound'],
 };
 
-const parseIndex = (source: string) => {
-  const parsed = parseAshfoxProgram(source, INDEX_PATH);
-  if (parsed.diagnostics.length) throw parseFailureError(INDEX_PATH, parsed.diagnostics);
-  const top = parsed.file?.top;
-  if (top?.kind !== 'module') return invalid('Expected a standard index module');
-  const imports = new Map<string, string>();
-  for (const stmt of top.block.statements) {
-    if (stmt.kind !== 'import') continue;
-    if (!isVirtualLibrarySpecifier(stmt.path)) invalid('Invalid standard import ' + stmt.path);
-    if (imports.has(stmt.alias)) invalid('Duplicate standard namespace ' + stmt.alias);
-    imports.set(stmt.alias, stmt.path);
-  }
-  return imports;
-};
-
-// Cache only the last immutable source version. Workspace overrides replace it by value.
-const cache = new Map<string, ReadonlyMap<string, string>>();
-export const standardSpecifier = (read: ReadSource, namespace: string): string => {
-  const source = read(INDEX_PATH) ?? invalid('Missing standard index');
-  let imports = cache.get(source);
-  if (!imports) {
-    imports = parseIndex(source);
-    cache.clear();
-    cache.set(source, imports);
-  }
-  return imports.get(namespace) ?? invalid('Missing standard namespace ' + namespace);
-};
-
-export const standardPath = (read: ReadSource, namespace: string): string =>
-  virtualLibraryLogicalPath(standardSpecifier(read, namespace));
-
-const namespaces = (kind: string) => DEFAULT_NAMESPACES.get(kind) ?? [];
-
-/** The specifiers one index source declares for a kind. */
-export const defaultImports = (index: string, kind: string): readonly string[] =>
-  namespaces(kind).map((namespace) => standardSpecifier(() => index, namespace));
-
-export const defaultPaths = (read: ReadSource, kind: string): readonly string[] =>
-  namespaces(kind).map((namespace) => standardPath(read, namespace));
-
-export const defaultImportsByKind = (index: string) =>
-  Object.fromEntries([...DEFAULT_NAMESPACES.keys()].map((k) => [k, defaultImports(index, k)]));
+export const optionalDefault = (
+  packages: readonly WorkspacePackage[],
+  key: Capability,
+  requester: string,
+) =>
+  packages.some((p) => p.manifest.defaults?.[key])
+    ? defaultPath(packages, key, requester)
+    : undefined;
+export const defaultPaths = (
+  packages: readonly WorkspacePackage[],
+  kind: string,
+  requester: string,
+) => (requested[kind] ?? []).flatMap((key) => optionalDefault(packages, key, requester) ?? []);

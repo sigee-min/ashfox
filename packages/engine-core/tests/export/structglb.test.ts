@@ -252,6 +252,7 @@ structure mini_oak {
       overrideBlocks?: Partial<AshfoxSettings['blocks']>,
     ) => {
       const cfg = JSON.stringify({
+        libraries: [{ name: 'std' }],
         format: 'ashfox-workspace',
         version: 1,
         name: 'block_settings_test',
@@ -604,6 +605,7 @@ structure mini_oak {
       const packed = `${f} ${g}`.includes('pk.');
       const compiled = exportNonWorldDirectoryWorkspace(
         JSON.stringify({
+          libraries: [{ name: 'std' }],
           format: 'ashfox-workspace',
           version: 1,
           name: 'texels',

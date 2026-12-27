@@ -15,6 +15,7 @@ export interface SourceInput {
   readonly file?: string;
   readonly source?: string;
   readonly name?: string;
+  readonly libraries?: unknown;
   readonly files?: Readonly<Record<string, string>>;
   readonly equipment?: Readonly<Record<string, string>>;
 }
@@ -80,6 +81,7 @@ interface WorldViewPrepared {
   readonly facts: import('@ashfox/engine-core/exports/regional').RegionalFacts;
 }
 export interface Prepared {
+  readonly config: Snapshot['config'];
   readonly kind: 'model' | 'sprite' | 'sound' | 'structure' | 'vfx' | 'world';
   readonly revision: string;
   readonly declarations: AssetDeclarations;

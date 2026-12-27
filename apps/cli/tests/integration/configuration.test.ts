@@ -143,6 +143,7 @@ void (async () => {
     );
     const jsonWorkspace = path.join(jsonRoot, '.ashfoxworkspace');
     const baseJsonConfig = {
+      libraries: [{ name: 'std' }],
       format: 'ashfox-workspace',
       version: 1,
       name: 'json_settings_check',

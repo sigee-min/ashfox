@@ -88,7 +88,7 @@ const BROWSER_MODULE = `
     'joint root {',
     'socket hand: Grip { joint = arm_r; capacity = one; frame { at = (0u, -6u, 0u); x_axis = (1, 0, 0); y_axis = (0, 1, 0); z_axis = (0, 0, 1); } }\njoint root {',
   );
-  const snapshot = sealObservation({ name: modelFile, source });
+  const snapshot = sealObservation({ name: modelFile, source, libraries: [{ name: 'std' }] });
   const prepared = prepare(snapshot);
   const devView = await buildDevView(modelFile, snapshot, new AbortController().signal);
   assert.ok(

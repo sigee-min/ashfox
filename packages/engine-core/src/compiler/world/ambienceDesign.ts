@@ -9,13 +9,10 @@ import {
   type AmbiencePresetId,
   type WorldAmbienceLayerWire,
 } from '../../../../../packages/library/sdk/spec/ambience';
-import type { AshfoxStatement } from '../../project/program/syntax/blockAst';
-import { registerImportAlias } from '../../project/program/syntax/blockLowering';
-import { isVirtualLibrarySpecifier } from '../../project/stdlib/resolve';
 import { failWorld } from '../../project/world/failure';
 
 export interface AmbienceLayerSpec extends WorldAmbienceLayerWire {
-  readonly moduleSpecifier: string;
+  readonly modulePath: string;
   readonly voice: string;
 }
 
@@ -32,28 +29,11 @@ export interface ResolvedWorldAmbience {
   readonly weatherRules: Readonly<Record<string, AmbiencePresetId>>;
 }
 
-const readImports = (
-  statements: readonly AshfoxStatement[],
-  file: string,
-): Readonly<Record<string, string>> => {
-  const aliases = new Set<string>();
-  const out: Record<string, string> = Object.create(null);
-  for (const stmt of statements) {
-    if (stmt.kind !== 'import') continue;
-    if (!isVirtualLibrarySpecifier(stmt.path) || stmt.path.split('/')[1] !== 'sound') {
-      failWorld(file, stmt.span, 'standard sound import specifier', stmt.path);
-    }
-    registerImportAlias(aliases, stmt, file, failWorld);
-    out[stmt.alias] = stmt.path;
-  }
-  return Object.freeze(out);
-};
-
 type Preset = Extract<TypedDesign, { schema: 'ambience_preset' }>['value'];
 
 const resolveLayer = (
   layer: Preset['layers'][number],
-  imports: Readonly<Record<string, string>>,
+  imports: ReadonlyMap<string, string>,
   file: string,
   name: string,
 ): AmbienceLayerSpec => {
@@ -75,7 +55,7 @@ const resolveLayer = (
   if (!stages.length) failWorld(file, ZERO_SPAN, name + ' nonempty stages', '[]');
   const stageMask = attachments.stageMaskFor(stages, file, name, ZERO_SPAN);
   return Object.freeze({
-    moduleSpecifier: imports[alias!]!,
+    modulePath: imports.get(alias!) ?? failWorld(file, ZERO_SPAN, 'declared sound import', sound),
     voice: voice!,
     sound: `ambience/${alias}/${voice}`,
     gain,
@@ -91,7 +71,7 @@ const resolveLayer = (
 const parsePresetDesign = (
   name: string,
   design: Extract<TypedDesign, { schema: 'ambience_preset' }>,
-  imports: Readonly<Record<string, string>>,
+  imports: ReadonlyMap<string, string>,
   file: string,
 ): AmbiencePresetSpec => {
   const id = presetLabel(name);
@@ -112,19 +92,11 @@ const parseAmbienceModule = (
   const unit = scope.module(modulePath);
   if (!unit) return failWorld(modulePath, ZERO_SPAN, 'module with typed presets', 'missing');
   const presets: Record<string, AmbiencePresetSpec> = Object.create(null);
-  const sources = new Map([[modulePath, readImports(unit.statements, modulePath)]]);
   for (const row of scope.records.all('ambience_preset')) {
-    const voices =
-      sources.get(row.file) ?? readImports(scope.module(row.file)!.statements, row.file);
-    sources.set(row.file, voices);
-    const preset = parsePresetDesign(scope.records.binding(row), row, voices, row.file);
+    const { aliases, spans } = scope.module(row.file)!;
+    const preset = parsePresetDesign(scope.records.binding(row), row, aliases, row.file);
     if (Object.hasOwn(presets, preset.id))
-      failWorld(
-        row.file,
-        scope.module(row.file)!.spans.get(row.id)!,
-        'unique ambience preset label',
-        preset.id,
-      );
+      failWorld(row.file, spans.get(row.id)!, 'unique ambience preset label', preset.id);
     presets[preset.id] = preset;
   }
   return Object.freeze({
@@ -148,7 +120,12 @@ export const resolveWorldAmbience = (
     ? scope.records.get('ambience_rules', { file: entryPath, id: ruleList })
     : undefined;
   return {
-    ambience: parseAmbienceModule(scope, resolveRoomProgram(readSource), modulePath, rules),
+    ambience: parseAmbienceModule(
+      scope,
+      resolveRoomProgram(readSource, entryPath),
+      modulePath,
+      rules,
+    ),
     modulePath,
   };
 };

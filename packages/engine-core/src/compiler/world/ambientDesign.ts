@@ -1,15 +1,15 @@
-import { type RecordScope } from '../../project/stdlib/records';
+import { catalogReader } from '../../project/workspace/graph/libraries';
+import type { PackageDependency } from '../../project/workspace/contract';
 import { resolveAmbientEffects } from './ambientEffects';
 
-/** Projects the canonical SDK environment payload directly from `std` ambient records. */
+/** Projects the canonical SDK environment payload from the selected ambient records. */
 export const projectSdkEnvironment = (
   readSource: (path: string) => string | undefined,
-  workspace?: RecordScope,
+  libraries: readonly PackageDependency[],
 ) => {
   const { presets, weather } = resolveAmbientEffects(
     'environment.ashfox',
-    readSource,
-    workspace,
+    catalogReader(readSource, libraries),
   ).ambient;
   return {
     effects: Object.fromEntries(

@@ -7,11 +7,12 @@ import * as regional from '../../src/compiler/world/regional';
 import { normalizeTerrain } from '../../src/compiler/world/regions';
 import { virtualLibraryLogicalPath } from '../../src/project/stdlib/resolve';
 import * as wi from '../../src/project/world/intent';
-import { loadStdLibsCached } from '../support/stdlibs';
+import { loadStdLibsCached, standardFixture } from '../support/stdlibs';
 
 const files = new Map<string, { path: string; source: string }>();
 const put = (path: string, source: string) => files.set(path, { path, source });
 for (const [spec, source] of loadStdLibsCached()) put(virtualLibraryLogicalPath(spec), source);
+const { packages, read, resolve } = standardFixture(files);
 const showcase = (path: string) =>
   readFileSync(require.resolve(`../../../../docs/showcase/assets/${path}.ashfox`), 'utf8');
 // The inn also has a back door, with a step down to the ground.
@@ -111,11 +112,11 @@ put(
     model = gull; speed = 1; flight_clearance = 4b; } }`,
 );
 const compile = (path: string) =>
-  compileDirectoryStructure(files, path, evaluateStructureQuality, []).structure.grid;
+  compileDirectoryStructure(files, path, evaluateStructureQuality, packages).structure.grid;
 const kilnGrid = compile('a/kiln.ashfox');
 const solveStructure = (path: string) => (path === 'a/kiln.ashfox' ? kilnGrid : compile(path));
-const read = (path: string) => files.get(path)?.source;
-const load = (path: string) => wi.readWorldPack(read(path)!, path, { read, solveStructure }).pack!;
+const load = (path: string) =>
+  wi.readWorldPack(read(path)!, path, { read, resolve, solveStructure }).pack!;
 put(
   'a/more.ashfox',
   `ashfox 1 module more { import "std/structure/block/solids" as solids;
@@ -160,7 +161,7 @@ const inputOf = (
   preview gate { at = (0m, 30m, 90m); target = (0m, 8m, 0m); } ${blocks} }`;
   put('a/world.ashfox', source);
   const { draft } = wi.parseWorldIntent(source, 'a/world.ashfox');
-  const { intent, diagnostics } = wi.resolveWorldIntent(draft!, modules);
+  const { intent, diagnostics } = wi.resolveWorldIntent(draft!, modules, resolve);
   assert.ok(intent, JSON.stringify(diagnostics));
   return {
     intent,

@@ -1,3 +1,7 @@
+export { sourceReader, defaultPaths } from '../project/stdlib/defaults';
+export { packageSpecifier } from '../project/workspace/graph/resolve';
+export { libraryPackages } from '../project/workspace/graph/libraries';
+export { providers } from '../project/stdlib/providers';
 export { computeDirectoryBuildIdentity } from '../compiler/directory/workspace';
 export {
   assertSourceBudget,
@@ -80,11 +84,7 @@ export {
   joinPackagePath,
   resolveWorkspaceImport,
 } from '../project/directory/closure';
-export {
-  buildStandaloneWorkspace,
-  sliceWorkspace,
-  withStandardAssets,
-} from '../project/directory/slice';
+export { buildStandaloneWorkspace, sliceWorkspace } from '../project/directory/slice';
 export { supportsDeliveryFormat, type DeliveryTargetOptions } from '../project/directory/delivery';
 export type {
   DirectoryExport,
@@ -110,11 +110,10 @@ export {
   describeVirtualModule,
   extractSourceImports,
   filterVirtualLibraries,
-  isStdLibraryLogicalPath,
+  isLibraryLogicalPath,
   isVirtualLibrarySpecifier,
   listVirtualLibraries,
   mergeVirtualLibraryFiles,
-  resolveSourceImport,
   searchVirtualLibraries,
   virtualLibraryLogicalPath,
   virtualLibrarySpecifierFromPath,

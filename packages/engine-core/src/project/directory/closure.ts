@@ -1,9 +1,7 @@
 import { compareText } from '@ashfox/internal-contracts';
-import {
-  isVirtualLibrarySpecifier,
-  resolveImportPath,
-  virtualLibraryLogicalPath,
-} from '../stdlib/resolve';
+import { resolveImportPath } from '../stdlib/resolve';
+import { defaultPaths } from '../stdlib/defaults';
+import { packageTarget } from '../workspace/graph/libraries';
 import type { WorkspaceEntrySelector } from '../workspace';
 import type { DirectoryWorkspace } from './contract';
 import type { DeclaredAssetKind } from './previewDecl';
@@ -18,8 +16,6 @@ export interface ClosureMetadata {
   readonly imports: readonly string[];
   readonly needsStructureDesigns?: boolean;
   readonly surfaceImports?: readonly string[];
-  /** Set on the standard index only: what an entry of each kind reads from it. */
-  readonly defaultImports?: Readonly<Record<string, readonly string[]>>;
 }
 
 type Packages = DirectoryWorkspace['packages'];
@@ -30,50 +26,25 @@ interface EntryDeclaration {
   readonly path: string;
 }
 
-interface DeclarationIndex {
-  readonly entries: readonly EntryDeclaration[];
-  readonly modules: ReadonlyMap<string, string>;
-}
-
-// Package declarations are immutable, so different source snapshots share their index.
-const indexes = new WeakMap<Packages, DeclarationIndex>();
-
-const declarations = (packages: Packages): DeclarationIndex => {
-  const cached = indexes.get(packages);
-  if (cached) return cached;
-  const entries: EntryDeclaration[] = [];
-  const modules = new Map<string, string>();
-  for (const { name: packageName, root, manifest } of packages) {
-    for (const item of manifest.entries) {
-      const path = joinPackagePath(root, item.path);
-      entries.push({ entry: { packageName, entryName: item.name }, path });
-    }
-    for (const { subpath, path } of manifest.modules) {
-      const fullPath = joinPackagePath(root, path);
-      const specifier = subpath === '.' ? packageName : packageName + subpath.slice(1);
-      modules.set(specifier, fullPath);
-    }
-  }
-  const index: DeclarationIndex = { entries, modules };
-  indexes.set(packages, index);
-  return index;
-};
-
 export const workspaceEntryDeclarations = (
   config: DirectoryWorkspace,
-): readonly EntryDeclaration[] => declarations(config.packages).entries;
+): readonly EntryDeclaration[] =>
+  config.packages.flatMap(({ name: packageName, root, manifest }) =>
+    manifest.entries.map((item) => ({
+      entry: { packageName, entryName: item.name },
+      path: joinPackagePath(root, item.path),
+    })),
+  );
 
 export const resolveWorkspaceImport = (
   packages: Packages,
   ownerPath: string,
   specifier: string,
-  allowPackage: boolean,
 ): string | null => {
-  if (isVirtualLibrarySpecifier(specifier)) return virtualLibraryLogicalPath(specifier);
   if (specifier.startsWith('./') || specifier.startsWith('../')) {
     return resolveImportPath(ownerPath, specifier);
   }
-  return allowPackage ? (declarations(packages).modules.get(specifier) ?? null) : null;
+  return packageTarget(packages, ownerPath, specifier);
 };
 
 type ClosureFailure =
@@ -100,7 +71,6 @@ type EntryClosure =
 interface ClosureSource {
   readonly path: string;
   readonly meta: ClosureMetadata;
-  readonly allowPkg: boolean;
 }
 
 interface PendingSource {
@@ -110,7 +80,7 @@ interface PendingSource {
 }
 
 // A repeated edge promotes the pending source to the top, exactly as a second
-// push would. The latest edge determines package access and diagnostic order.
+// push would. The latest edge determines diagnostic order.
 class ClosureStack {
   private top: PendingSource | undefined;
   private readonly pending = new Map<string, PendingSource>();
@@ -151,7 +121,7 @@ export const entrySourceImports = (
   designs = false,
 ): readonly string[] => {
   if (kind === 'structure' && !designs && owner.surfaceImports) return owner.surfaceImports;
-  return owner.defaultImports?.[kind] ?? owner.imports;
+  return owner.imports;
 };
 
 export const collectEntryClosure = (
@@ -181,11 +151,15 @@ export const collectEntryClosure = (
     };
   }
   const queue = new ClosureStack();
-  queue.push({ path: entryPath, meta: entry, allowPkg: entry.kind === 'model' });
+  queue.push({ path: entryPath, meta: entry });
   for (let next = queue.pop(); next; next = queue.pop()) {
-    const { path: cur, meta: owner, allowPkg } = next;
+    const { path: cur, meta: owner } = next;
+    for (const path of defaultPaths(packages, owner.kind, cur)) {
+      const meta = metaByPath.get(path);
+      if (meta) queue.push({ path, meta });
+    }
     for (const spec of entrySourceImports(owner, entry.kind, entry.needsStructureDesigns)) {
-      const target = resolveWorkspaceImport(packages, cur, spec, allowPkg);
+      const target = resolveWorkspaceImport(packages, cur, spec);
       const meta = target ? metaByPath.get(target) : undefined;
       if (!target || !meta) {
         return {
@@ -194,11 +168,15 @@ export const collectEntryClosure = (
             code: 'source.import',
             file: cur,
             specifier: spec,
-            message: `Unresolved import "${spec}" from "${cur}"`,
+            message:
+              `Unresolved import "${spec}" from "${cur}"` +
+              (spec.startsWith('.')
+                ? ''
+                : '. Declare the provider in libraries, include the entry and build its workspace.'),
           },
         };
       }
-      queue.push({ path: target, meta, allowPkg: allowPkg || meta.kind === 'model' });
+      queue.push({ path: target, meta });
     }
   }
   return { ok: true, kind: entry.kind, paths: [...queue.seen].sort(compareText) };

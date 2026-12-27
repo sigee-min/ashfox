@@ -1,6 +1,6 @@
 ashfox 1
 module surf {
-  import "std/sound/surf/hum" as signal;
+  import "waves/voice" as signal;
   export design SurfBed : ambience_preset {
     layers = [{ sound = signal.tide_hum; gain = 0.35; radius = (2,38); stages = [day, dusk, night]; }];
   }

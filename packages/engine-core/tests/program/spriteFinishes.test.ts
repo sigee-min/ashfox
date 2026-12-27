@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { compileWorkspaceSprite } from '../../src/compiler/directory/sprite';
 import { createSpriteWorkspaceCache } from '../../src/compiler/directory/workspace';
 import { virtualLibraryLogicalPath } from '../../src';
-import { loadStdLibsCached } from '../support/stdlibs';
+import { loadStdLibsCached, standardFixture } from '../support/stdlibs';
 
 const packs = { kiln: '', frost: '' };
 const STD = 'std/sprite/finish';
@@ -22,6 +22,7 @@ const build = (profile: string, layers: string, edited: Partial<typeof packs> = 
   }));
   const all = [...files, std, { path: 'assets/sheet.ashfox', source }];
   const input = new Map(all.map((file) => [file.path, file]));
+  Object.assign(input, { packages: standardFixture(input).packages });
   return compileWorkspaceSprite(input, 'assets/sheet.ashfox', cache).result;
 };
 const pixels = (profile: string, layers: string, edited?: Partial<typeof packs>): Uint8Array => {

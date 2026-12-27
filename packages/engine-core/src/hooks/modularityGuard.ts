@@ -1,5 +1,4 @@
-import { INDEX_PATH } from '../project/stdlib/defaults';
-import { isStdLibraryLogicalPath } from '../project/stdlib/resolve';
+import { isLibraryLogicalPath } from '../project/stdlib/resolve';
 import { compareText } from '@ashfox/internal-contracts';
 import type { HookDiagnostic, HookSourceSpan, HookSourceUnit } from './contract';
 import {
@@ -98,7 +97,7 @@ const collectDuplicates = (
     const ordered = [...bucket.items].sort(
       (a, b) => compareText(a.file, b.file) || a.line - b.line || a.column - b.column,
     );
-    const userItems = ordered.filter((item) => !isStdLibraryLogicalPath(item.file));
+    const userItems = ordered.filter((item) => !isLibraryLogicalPath(item.file));
     if (userItems.length === 0) continue;
     groups.push(Object.freeze({ hash, kind: bucket.kind, occurrences: Object.freeze(ordered) }));
     const peers = [...distinct].sort(compareText).join(', ');
@@ -156,7 +155,7 @@ const fileHygiene = (
   sev: 'error' | 'warning',
 ): readonly HookDiagnostic[] => {
   const out: HookDiagnostic[] = [];
-  const isStdLib = isStdLibraryLogicalPath(f.file);
+  const isStdLib = isLibraryLogicalPath(f.file);
   for (const s of f.schemas) {
     if (s.inline) {
       const m = `Inline schema "${s.name}" is forbidden in ${f.unitKind} file "${f.file}"; move it to a module with "export schema" and import it.`;
@@ -191,7 +190,7 @@ const fileHygiene = (
     }
   }
   for (const i of f.imports) {
-    if (f.file !== INDEX_PATH && !f.usedAliases.has(i.alias)) {
+    if (!f.usedAliases.has(i.alias)) {
       out.push(
         hookGuardDiag(
           sev,

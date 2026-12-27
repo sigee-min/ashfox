@@ -443,15 +443,16 @@ const runRules = (
 export const resolveWorldIntent = (
   draft: ParsedWorldDraft,
   packs: readonly WorldPackModule[],
+  resolve = resolveImportPath,
 ): WorldResolveResult => {
   const diags: WorldIntentDiagnostic[] = [];
   const fail = createDiagSink(draft.sourcePath, diags);
   const imports = new Map<string, string>();
   for (const entry of draft.imports) {
-    const target = resolveImportPath(draft.sourcePath, entry.path);
+    const target = resolve(draft.sourcePath, entry.path);
     if (target) imports.set(entry.alias, target);
     else {
-      const msg = `Import "${entry.path}" is not a relative .ashfox path or a std module.`;
+      const msg = `Import "${entry.path}" is not a relative .ashfox path or a declared library export.`;
       const hint = `Write import "./kit.ashfox" as ${entry.alias};.`;
       fail('world.invalid-import', msg, entry.span, hint);
     }

@@ -118,6 +118,7 @@ export const makeDirectoryConfig = (options: {
   readonly extra?: Readonly<Record<string, unknown>>;
 }): string =>
   JSON.stringify({
+    libraries: [{ name: 'std' }],
     format: 'ashfox-workspace',
     version: 1,
     name: options.name,

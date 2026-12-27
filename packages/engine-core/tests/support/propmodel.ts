@@ -113,6 +113,7 @@ export const compileTestModels = (
     modules: [],
   } as const;
   const cfg = JSON.stringify({
+    libraries: [{ name: 'std' }],
     format: 'ashfox-workspace',
     version: 1,
     name: 'prop_fixture',

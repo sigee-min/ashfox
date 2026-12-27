@@ -1,4 +1,9 @@
-import { workspacePackages, inputDiagnostic } from '../workspace/contract';
+import {
+  readDefaults,
+  readDependencies,
+  workspacePackages,
+  inputDiagnostic,
+} from '../workspace/contract';
 import { DEFAULT_WORKSPACE_LIMITS } from '../workspace/limits';
 import { readResourcePacks } from './packRead';
 import { readExportAdapterInput } from '../exportInput';
@@ -8,7 +13,7 @@ import {
   ASHFOX_WORKSPACE_VERSION,
   type WorkspacePackage,
 } from '../workspace';
-import { isStdLibraryLogicalPath } from '../stdlib/resolve';
+import { libraryPackages } from '../workspace/graph/libraries';
 import { deepFreeze } from '../../immutable';
 import { DELIVERY_FORMAT_OPTIONS, isDeliveryFormat, supportsDeliveryOption } from './delivery';
 import type { DirectoryWorkspace } from './contract';
@@ -129,16 +134,31 @@ const readDirectoryExport = (
   return directory.toLowerCase();
 };
 
-const readWorkspacePackages = (rawPackages: unknown) => {
+const readWorkspacePackages = (record: Record<string, unknown>) => {
   // The byte cap bounds declarations before slicing into authored workspaces.
   try {
-    return workspacePackages(rawPackages, {
-      ...DEFAULT_WORKSPACE_LIMITS,
-      maxPackages: MAX_DIRECTORY_CONFIG_BYTES,
-      maxEntries: MAX_DIRECTORY_CONFIG_BYTES,
-      maxModules: MAX_DIRECTORY_CONFIG_BYTES,
-      maxDependencies: MAX_DIRECTORY_CONFIG_BYTES,
-    });
+    const libraries =
+      'libraries' in record
+        ? readDependencies(record.libraries, DEFAULT_WORKSPACE_LIMITS)
+        : undefined;
+    const declarations = workspacePackages(
+      record.packages,
+      {
+        ...DEFAULT_WORKSPACE_LIMITS,
+        maxPackages: MAX_DIRECTORY_CONFIG_BYTES,
+        maxEntries: MAX_DIRECTORY_CONFIG_BYTES,
+        maxModules: MAX_DIRECTORY_CONFIG_BYTES,
+        maxDependencies: MAX_DIRECTORY_CONFIG_BYTES,
+      },
+      libraries,
+    );
+    return {
+      ...declarations,
+      selections: {
+        ...(libraries ? { libraries } : {}),
+        ...('defaults' in record ? { defaults: readDefaults(record.defaults) } : {}),
+      },
+    };
   } catch (error) {
     return failWorkspaceConfig(
       '/packages',
@@ -194,7 +214,7 @@ const validateDeclaredSources = (
 ): void => {
   if (!declared.size) failWorkspaceConfig('/packages', 'at least one entry', 'empty');
   for (const path of declared) {
-    if (!isStdLibraryLogicalPath(path) && !isDirectorySource(result, path)) {
+    if (!isDirectorySource(result, path)) {
       failWorkspaceConfig(
         '/include',
         'declared source must be included, not ignored or under output',
@@ -225,7 +245,9 @@ const readSdkTargets = (raw: unknown): readonly SdkTarget[] => {
 const readWorkspaceRecord = (source: string) => {
   const parsed = parseDirectoryJson(source, '.ashfoxworkspace');
   const isObj = parsed !== null && typeof parsed === 'object';
-  const optKeys = ['packs', 'sdk', 'strictCues', 'settings'].filter((k) => isObj && k in parsed);
+  const optKeys = ['packs', 'sdk', 'strictCues', 'settings', 'libraries', 'defaults'].filter(
+    (k) => isObj && k in parsed,
+  );
   const rootKeys = [
     'format',
     'version',
@@ -286,7 +308,7 @@ export const readDirectoryWorkspace = (source: string): DirectoryWorkspace => {
   if (typeof record.name !== 'string' || !/^[a-z][a-z0-9_-]{0,47}$/.test(record.name)) {
     failWorkspaceConfig('/name', 'project name', record.name);
   }
-  const { packages, paths } = readWorkspacePackages(record.packages);
+  const { packages, paths, selections } = readWorkspacePackages(record);
   const include = readGlobs(record, 'include');
   const ignore = readGlobs(record, 'ignore');
   if (include.length === 0) failWorkspaceConfig('/include', 'at least one pattern', 'empty');
@@ -300,6 +322,7 @@ export const readDirectoryWorkspace = (source: string): DirectoryWorkspace => {
     format: ASHFOX_WORKSPACE_FORMAT,
     version: ASHFOX_WORKSPACE_VERSION,
     name: record.name as string,
+    ...selections,
     packages,
     include,
     ignore,
@@ -311,5 +334,6 @@ export const readDirectoryWorkspace = (source: string): DirectoryWorkspace => {
     ...(settings ? { settings } : {}),
   });
   validateDeclaredSources(result, paths);
+  libraryPackages(result, []);
   return result;
 };

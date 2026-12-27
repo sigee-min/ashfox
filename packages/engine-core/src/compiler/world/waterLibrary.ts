@@ -106,7 +106,7 @@ const parseWaterModule = (scope: RecordScope, modulePath: string): ResolvedWorld
   return Object.freeze({ presets: Object.freeze(presets), rules });
 };
 
-/** Resolves the implicit `std/core/water/presets` module into presets + derivation rules. */
+/** Resolves the selected water module into presets + derivation rules. */
 export const resolveWorldWaterModule = (
   entryPath: string,
   readSource: (path: string) => string | undefined,

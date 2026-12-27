@@ -80,6 +80,7 @@ export const workspaceConfig = (
   packages: readonly unknown[],
   extra: Readonly<Record<string, unknown>> = {},
 ) => ({
+  libraries: [{ name: 'std' }],
   format: 'ashfox-workspace' as const,
   version: 1 as const,
   name,

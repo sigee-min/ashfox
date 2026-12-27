@@ -1,9 +1,8 @@
 import { errorDiagnostic, type WorkspaceDiagnostic } from '../diagnostic';
-import type { WorkspaceParsedImport } from '../contract';
+import type { WorkspaceParsedImport, WorkspacePackage } from '../contract';
 import { type NodeRef, type PackageIndex } from './contract';
 import { normalizeLogicalPath } from '../path';
 import { resolveAssetRef } from '../pbrAssets';
-import { isVirtualLibrarySpecifier } from '../../stdlib/resolve';
 
 export { resolveAssetRef };
 
@@ -49,7 +48,12 @@ const relativeTargetPath = (
   }
 };
 
-const packageSpecifier = (specifier: string): PackageSpecifier | undefined => {
+export const dependencyTarget = (pkg: WorkspacePackage, alias: string) =>
+  alias === pkg.name
+    ? pkg.name
+    : pkg.manifest.dependencies.find((d) => (d.as ?? d.name) === alias)?.name;
+
+export const packageSpecifier = (specifier: string): PackageSpecifier | undefined => {
   const pieces = specifier.split('/');
   if (specifier.startsWith('@')) {
     if (pieces.length < 3) return undefined;
@@ -90,18 +94,15 @@ const resolvePackageImport = (
       `Package import must name an exposed module subpath: ${record.specifier}.`,
       record.source,
     );
-  const isVirtualStd = isVirtualLibrarySpecifier(record.specifier) && indexes.has('std');
-  if (
-    !isVirtualStd &&
-    !importer.view.manifest.dependencies.some((item) => item.name === parsed.packageName)
-  ) {
+  const targetName = dependencyTarget(importer.view, parsed.packageName);
+  if (!targetName) {
     return errorDiagnostic(
       'workspace.import.undeclared_dependency',
       `Package ${importer.view.name} does not declare dependency ${parsed.packageName}.`,
       record.source,
     );
   }
-  const target = indexes.get(parsed.packageName);
+  const target = indexes.get(targetName);
   if (target === undefined)
     return errorDiagnostic(
       'workspace.import.package_missing',
@@ -117,7 +118,7 @@ const resolvePackageImport = (
     );
   return {
     kind: 'module',
-    packageName: parsed.packageName,
+    packageName: targetName,
     name: module.subpath,
     path: module.path,
   };

@@ -1,6 +1,5 @@
 import { declFailure } from '@ashfox/internal-contracts';
 import { lexProgramSource, type ProgramToken } from '../project/program/syntax/lex';
-import { isVirtualLibrarySpecifier, virtualLibraryLogicalPath } from '../project/stdlib/resolve';
 import { sha256Digest } from '../provenance/digest';
 import { compareText } from '@ashfox/internal-contracts';
 import type { HookDiagnostic, HookSourceSpan, HookSourceUnit } from './contract';
@@ -53,7 +52,6 @@ export const normalizeWorkspacePath = (rawPath: string): string => {
 };
 
 const resolveImport = (importer: string, spec: string, known: ReadonlySet<string>): string => {
-  if (isVirtualLibrarySpecifier(spec)) return virtualLibraryLogicalPath(spec);
   const dir = importer.includes('/') ? importer.slice(0, importer.lastIndexOf('/')) : '';
   const norm = normalizeWorkspacePath(dir ? `${dir}/${spec}` : spec);
   if (known.has(norm)) return norm;

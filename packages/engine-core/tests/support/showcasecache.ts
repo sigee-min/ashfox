@@ -266,7 +266,7 @@ const traceShowcaseReachable = (
     const current = queue.pop()!;
     const source = fileByPath.get(current)?.source ?? '';
     for (const spec of extractSourceImports(source)) {
-      const target = resolveWorkspaceImport(config.packages, current, spec, true);
+      const target = resolveWorkspaceImport(config.packages, current, spec);
       if (target) enqueue(target);
     }
   }

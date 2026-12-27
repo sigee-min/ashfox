@@ -85,6 +85,10 @@ const verifySoundCli = (cli, write = false) => {
     const capabilities = assertSoundCapabilities(run);
     const soundsDir = path.join(temp, 'assets/sounds');
     fs.mkdirSync(soundsDir, { recursive: true });
+    fs.writeFileSync(
+      path.join(temp, '.ashfoxworkspace'),
+      JSON.stringify({ ...workspace, packages: [sounds], exports: [], packs: [] }),
+    );
     const results = samples.flatMap((entry) => verifySoundSample(run, soundsDir, entry));
     const receipt = { contract: capabilities.contract, results };
     assert.equal(samples.length, 5);
