@@ -8,7 +8,7 @@ use crate::materials::{WATER_IOR, WATER_SHADER_WGSL, bevy_reflectance_from_ior};
 use crate::{AshfoxLookPlan, AshfoxWaterBody};
 use bevy::asset::{Asset, Handle, uuid_handle};
 use bevy::material::AlphaMode;
-use bevy::math::{Vec2, Vec3};
+use bevy::math::Vec3;
 use bevy::pbr::{ExtendedMaterial, MaterialExtension, StandardMaterial};
 use bevy::reflect::TypePath;
 use bevy::render::render_resource::{AsBindGroup, ShaderType};
@@ -18,29 +18,106 @@ use bevy::shader::{Shader, ShaderRef};
 pub const WATER_EXT_SHADER_HANDLE: Handle<Shader> =
     uuid_handle!("8c1e74f2-5b0d-4a39-9e62-7d3c1a40f812");
 
-/// The way the current runs until a world states one for each place.
-const FLOW_DIRECTION: Vec2 = Vec2::new(0.45, 0.18);
-/// Ripples and drift of water that no body has stated, as the Three.js material draws it.
-const NEUTRAL_RIPPLE_SLOPE: f32 = 0.065;
-const NEUTRAL_FLOW_MPS: f32 = 0.45;
+/// Optical and motion values in the same order as the validated scene.
+#[derive(Clone, Copy, Debug, Default, PartialEq, ShaderType)]
+pub struct AshfoxWaterOptics {
+    /// Authored extinction rgb.
+    pub extinction_rgb: Vec3,
+    /// Authored roughness.
+    pub roughness: f32,
+    /// Authored shore extinction rgb.
+    pub shore_extinction_rgb: Vec3,
+    /// Authored ripple slope.
+    pub ripple_slope: f32,
+    /// Authored scatter albedo.
+    pub scatter_albedo: Vec3,
+    /// Authored flow speed mps.
+    pub flow_speed_mps: f32,
+    /// Authored foam color.
+    pub foam_color: Vec3,
+    /// Authored wave clock.
+    pub wave_clock: f32,
+    /// Authored min surface alpha.
+    pub min_surface_alpha: f32,
+    /// Authored toksvig dist meters.
+    pub toksvig_dist_meters: f32,
+    /// Authored toksvig roughness gain.
+    pub toksvig_roughness_gain: f32,
+    /// Authored refraction strength.
+    pub refraction_strength: f32,
+    /// Authored caustic strength.
+    pub caustic_strength: f32,
+    /// Authored foam style.
+    pub foam_style: f32,
+    /// Authored foam strength.
+    pub foam_strength: f32,
+    /// Authored foam band width m.
+    pub foam_band_width_m: f32,
+    /// Authored foam persistence s.
+    pub foam_persistence_s: f32,
+    /// Authored wave length m.
+    pub wave_length_m: f32,
+    /// Authored wave amplitude m.
+    pub wave_amplitude_m: f32,
+    /// Authored wave steepness.
+    pub wave_steepness: f32,
+    /// Authored clarity.
+    pub clarity: f32,
+    /// Authored god ray strength.
+    pub god_ray_strength: f32,
+    /// Authored underwater clarity.
+    pub underwater_clarity: f32,
+}
 
-/// 16-byte-aligned uniform block matching `struct AshfoxWaterParams` in `water.wgsl`.
+impl From<&AshfoxWaterBody> for AshfoxWaterOptics {
+    fn from(body: &AshfoxWaterBody) -> Self {
+        Self {
+            extinction_rgb: Vec3::from_array(body.extinction_per_meter),
+            roughness: body.ggx_roughness,
+            shore_extinction_rgb: Vec3::from_array(body.shore_extinction_per_meter),
+            ripple_slope: body.ripple_slope,
+            scatter_albedo: Vec3::from_array(body.scatter_albedo),
+            flow_speed_mps: body.flow_speed_mps,
+            foam_color: Vec3::from_array(body.foam_color),
+            wave_clock: body.wave_clock,
+            min_surface_alpha: body.min_surface_alpha,
+            toksvig_dist_meters: body.toksvig_dist_meters,
+            toksvig_roughness_gain: body.toksvig_roughness_gain,
+            refraction_strength: body.refraction_strength,
+            caustic_strength: body.caustic_strength,
+            foam_style: match body.foam_style.as_str() {
+                "none" => 0.,
+                "contact" => 1.,
+                "surf" => 2.,
+                "rapids" => 3.,
+                _ => unreachable!(),
+            },
+            foam_strength: body.foam_strength,
+            foam_band_width_m: body.foam_band_width_m,
+            foam_persistence_s: body.foam_persistence_s,
+            wave_length_m: body.wave_length_m,
+            wave_amplitude_m: body.wave_amplitude_m,
+            wave_steepness: body.wave_steepness,
+            clarity: body.clarity,
+            god_ray_strength: body.god_ray_strength,
+            underwater_clarity: body.underwater_clarity,
+        }
+    }
+}
+
+/// One draw has at most one body per kind. The tile vertices address this table.
 #[derive(Clone, Copy, Debug, PartialEq, ShaderType)]
 pub struct AshfoxWaterParams {
-    /// Per-channel deep-water Beer-Lambert extinction (`m⁻¹`).
-    pub extinction_rgb: Vec3,
+    /// Validated body optics in scene order.
+    pub bodies: [AshfoxWaterOptics; 8],
+    /// Material-selected slot for an individual surface.
+    pub body_index: u32,
     /// Animation time in seconds.
     pub time: f32,
-    /// Per-channel near-shore Beer-Lambert extinction (`m⁻¹`).
-    pub shore_extinction_rgb: Vec3,
-    /// Slope of the small ripples.
-    pub ripple_slope: f32,
-    /// Linear single-scatter albedo of the body.
-    pub scatter_albedo: Vec3,
-    /// Perceptual GGX roughness.
-    pub roughness: f32,
-    /// Surface flow direction and speed (`m/s`).
-    pub flow: Vec2,
+    /// Rain ripple phase in cycles.
+    pub ripple_phase: f32,
+    /// Rain ripple frequency in Hz.
+    pub ripple_rate: f32,
     /// Daylight scalar in `[0, 1]`.
     pub daylight: f32,
     /// Precipitation intensity in `[0, 1]`.
@@ -67,13 +144,11 @@ pub struct AshfoxWaterParams {
 impl Default for AshfoxWaterParams {
     fn default() -> Self {
         Self {
-            extinction_rgb: Vec3::ZERO,
-            time: 0.0,
-            shore_extinction_rgb: Vec3::ZERO,
-            ripple_slope: NEUTRAL_RIPPLE_SLOPE,
-            scatter_albedo: Vec3::ZERO,
-            roughness: 0.06,
-            flow: FLOW_DIRECTION.normalize() * NEUTRAL_FLOW_MPS,
+            bodies: Default::default(),
+            body_index: 0,
+            time: 0.,
+            ripple_phase: 0.,
+            ripple_rate: 0.,
             daylight: 1.0,
             rain_intensity: 0.0,
             sun_dir: Vec3::new(0.45, 0.78, -0.42).normalize(),
@@ -91,16 +166,15 @@ impl Default for AshfoxWaterParams {
 impl AshfoxWaterParams {
     /// Takes the authored optics of the water body this material draws.
     pub fn apply_body(&mut self, body: &AshfoxWaterBody) {
-        self.extinction_rgb = Vec3::from_array(body.extinction_per_meter);
-        self.shore_extinction_rgb = Vec3::from_array(body.shore_extinction_per_meter);
-        self.scatter_albedo = Vec3::from_array(body.scatter_albedo);
-        self.ripple_slope = body.ripple_slope;
-        self.flow = FLOW_DIRECTION.normalize() * body.flow_speed_mps;
+        self.bodies[self.body_index as usize] = body.into();
     }
 
     /// Updates optical lighting fields from the active [`AshfoxLookPlan`] and runtime rain intensity.
     pub fn apply_plan(&mut self, plan: &AshfoxLookPlan, time_s: f32, rain_intensity: f32) {
         self.time = time_s;
+        for (slot, body) in self.bodies.iter_mut().zip(&plan.water) {
+            *slot = body.into();
+        }
         let to_sun = (-plan.sun.light_forward.as_vec3()).normalize_or(Vec3::Y);
         self.sun_dir = to_sun;
         let [sr, sg, sb] = plan.sun.linear_rgb;
@@ -128,7 +202,7 @@ impl AshfoxWaterExtension {
         base.metallic = 0.0;
         base.ior = WATER_IOR as f32;
         base.reflectance = bevy_reflectance_from_ior(WATER_IOR).unwrap_or(0.5);
-        base.perceptual_roughness = base.perceptual_roughness.min(0.06);
+        base.perceptual_roughness = params.bodies[params.body_index as usize].roughness;
         base.alpha_mode = AlphaMode::Opaque;
         // Above zero is what puts a material in Bevy's transmissive pass; the shader takes the
         // transmitted share from the extinction.
@@ -193,12 +267,34 @@ fn fragment(
     @if(!(DEPTH_PREPASS && VIEW_TRANSMISSION_TEXTURE))
     discard;
     let in = vertex_output;
-    var pbr_input = pbr_input_from_standard_material(in, is_front);
+    let pbr_input = pbr_input_from_standard_material(in, is_front);
     let world_p = in.world_position.xz;
     let footprint = clamp(max(length(dpdx(world_p)), length(dpdy(world_p))), 0.0, 4.0);
-    let rip = ashfox_eval_world_ripple_normal(world_p, water.flow, water.time, water.ripple_slope, footprint);
+    var slot = water.body_index;
+    var current = vec2<f32>(0.0);
+    var channels = vec4<f32>(0.0);
+    @if(VERTEX_UVS_B && VERTEX_COLORS) {
+        slot = u32(round(in.uv_b.y));
+        let turns = in.uv_b.x;
+        let angle = turns * 6.2831853;
+        current = select(vec2<f32>(0.0), vec2<f32>(cos(angle), sin(angle)), turns > 0.0);
+        channels = in.color;
+    }
+    let optics = water.bodies[slot];
+    let t = water.time * optics.wave_clock;
+    let flow = current * optics.flow_speed_mps;
+    let depth = floor(channels.x) / 64.0;
+    let cascade = max(channels.y, max(channels.z, channels.w));
+    let rip = ashfox_eval_world_ripple_normal(world_p - flow * water.time, vec2<f32>(0.0), t, optics.ripple_slope, footprint);
+    let k = 6.2831853 / max(optics.wave_length_m, 0.001);
+    let axis = vec2<f32>(0.860129, 0.510077);
+    let phase = k * dot(axis, world_p) - sqrt(9.81 * k) * t;
+    let swell = select(0.0, optics.wave_amplitude_m * k * fract(channels.x) * smoothstep(0.05, 0.95, depth), optics.wave_length_m > 0.0);
+    let slope = axis * swell * cos(phase) / max(0.1, 1.0 - optics.wave_steepness * sin(phase));
+    let rain = select(0.0, water.rain_intensity, water.ripple_rate > 0.0);
+    let drops = ashfox_water_smooth_grad(world_p * 9.0 + vec2<f32>(water.ripple_phase)) * rain * 0.035;
     let geom_n = normalize(in.world_normal);
-    var n = rip.xyz;
+    var n = normalize(rip.xyz + vec3<f32>(drops.x - slope.x, 0.0, drops.y - slope.y));
     if (abs(geom_n.y) < 0.95) {
         n = normalize(geom_n + vec3<f32>(rip.x, 0.0, rip.z) * 0.6);
     }
@@ -223,11 +319,18 @@ fn fragment(
     }
     let vert_depth_m = view_path_m * max(abs(v.y), 0.08);
     let sun_path_m = vert_depth_m / max(abs(l.y), 0.18);
-    let deep_t = ashfox_water_smoothstep(0.35, 3.2, vert_depth_m);
-    let ext = mix(water.shore_extinction_rgb, water.extinction_rgb, deep_t);
+    let deep_t = ashfox_water_smoothstep(0.35, 3.2, select(vert_depth_m, depth, depth > 0.0));
+    let ext = mix(optics.shore_extinction_rgb, optics.extinction_rgb, deep_t);
     let transmit = ashfox_water_transmittance(ext, view_path_m, sun_path_m);
-    let body = ashfox_water_body(vec3<f32>(0.0), water.scatter_albedo, sun_irrad * max(l.y, 0.0), sky_irrad, transmit);
-    let rough = clamp(sqrt(water.roughness * water.roughness + rip.w), 0.02, 1.0);
+    var body = ashfox_water_body(vec3<f32>(0.0), optics.scatter_albedo, sun_irrad * max(l.y, 0.0), sky_irrad, transmit);
+    let underwater = view.world_position.y < in.world_position.y && abs(geom_n.y) > 0.95;
+    if (underwater) {
+        let ray = ashfox_water_smooth_grad(world_p - l.xz * vert_depth_m + vec2<f32>(t * 0.08));
+        let clarity = exp(-distance(view.world_position, in.world_position.xyz) * (1.0 - optics.underwater_clarity));
+        body += sun_irrad * (max(l.y, 0.0) * optics.god_ray_strength * clarity * dot(ray, ray));
+    }
+    let far = smoothstep(0.0, max(0.001, optics.toksvig_dist_meters), distance(view.world_position, in.world_position.xyz));
+    let rough = min(sqrt(optics.roughness * optics.roughness + rip.w) + far * optics.toksvig_roughness_gain * rip.w, 1.0);
     let sun_glint = sun_irrad * (ashfox_water_ggx(n, v, l, rough) * fresnel);
     // Colour = in-scatter + reflection + scene behind * transmittance, written once.
     // `refl_sky`, `body`, and `sun_glint` are already in post-exposure linear units.
@@ -236,11 +339,26 @@ fn fragment(
         let at = in.position.xyz;
         let view_z = depth_ndc_to_view_z(at.z);
         let facing = select(-n, n, dot(n, v) >= 0.0);
-        let bed = transmit * (1.0 - fresnel);
+        var bed = transmit * (1.0 - fresnel);
+        if (optics.caustic_strength > 0.0 && l.y > 0.0) {
+            let cell = ashfox_water_smooth_grad(world_p - l.xz * sun_path_m + vec2<f32>(t * 0.08));
+            let focus = dot(cell, cell) * optics.caustic_strength * optics.clarity * l.y;
+            bed *= 1.0 + focus * smoothstep(0.0, 0.06, vert_depth_m);
+        }
+        // Offset only the ripple component. The unperturbed ray stays on screen at grazing angles.
+        let bend = (n - geom_n) * (optics.refraction_strength * min(view_path_m, 1.0) * cos_theta);
+        let origin = in.world_position - vec4<f32>(bend, 0.0);
         // The scene `view_path_m` along the view ray. An index of 1 keeps the ray straight: a
         // bent one leaves the screen at grazing angles. F0 is zero, `bed` has the Fresnel share.
-        color += view.exposure * specular_transmissive_light(in.world_position, at, view_z, facing, v, vec3<f32>(0.0), 1.0, view_path_m, 0.0, bed, vec3<f32>(0.0));
+        color += view.exposure * specular_transmissive_light(origin, at, view_z, facing, v, vec3<f32>(0.0), 1.0, view_path_m, 0.0, bed, vec3<f32>(0.0));
     }
+    let foam_time = t / max(0.001, optics.foam_persistence_s);
+    let contact = select(0.0, 1.0 - smoothstep(0.0, max(0.001, optics.foam_band_width_m), vert_depth_m), optics.foam_band_width_m > 0.0);
+    let crest = cascade * select(0.45, 1.0, optics.foam_style == 3.0);
+    let shore = contact * select(1.0, 1.3, optics.foam_style == 2.0);
+    let foam = select(0.0, max(shore, crest) * optics.foam_strength, optics.foam_style > 0.0);
+    let coverage = foam * smoothstep(0.2, 0.8, ashfox_water_hash21(floor(world_p * 12.0 - flow * foam_time)));
+    color = mix(color, optics.foam_color * (sun_irrad * max(l.y,0.0) + sky_irrad), clamp(coverage,0.0,1.0));
     var out: FragmentOutput;
     out.color = main_pass_post_lighting_processing(pbr_input, vec4<f32>(color, 1.0));
     return out;

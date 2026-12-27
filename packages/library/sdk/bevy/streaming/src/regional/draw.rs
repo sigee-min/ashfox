@@ -51,10 +51,11 @@ pub(crate) fn with_picture(
     record: &RegionalTileRecord,
     sections: &RegionalSections,
     mut tile: RegionalTile,
+    bodies: usize,
 ) -> Result<RegionalTile, String> {
     let bytes = sections.get("mesh").ok_or("a tile needs a mesh")?;
     // Point lights reach the finest tiles; the baked lamp light stands in for them beyond.
-    let mut picture = mesh::read_meshes(bytes, record.key(), &record.closing)?;
+    let mut picture = mesh::read_meshes(bytes, record.key(), &record.closing, bodies)?;
     picture.plants = read_list(sections.get("decoration"))?;
     let cells = (header.tile_blocks as usize).pow(2);
     let held = |p: &RegionalDecoration| {

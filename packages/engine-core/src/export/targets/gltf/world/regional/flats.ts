@@ -166,7 +166,23 @@ const emitWater = (mesh: TileMesh, columns: Columns): void => {
     const depth = (Math.floor(key / 4) % 65536) * mesh.spec.blockMeters * 0.5;
     const at = Math.floor(key / 262144) - 32768;
     const face = { facing: 'up' as const, at, a0: x0, a1: x1, b0: z0, b1: z1 };
-    waterFace(mesh, face, depth, key % 4);
+    // Sum the outgoing drops along the merged face. A level basin has no preferred direction.
+    const drop = (x: number, z: number) => {
+      if (
+        x < -columns.pad ||
+        z < -columns.pad ||
+        x >= side + columns.pad ||
+        z >= side + columns.pad
+      )
+        return 0;
+      const i = columnAt(columns, x, z);
+      return columns.water[i] === NO_WATER ? 0 : Math.max(0, at - columns.water[i]!);
+    };
+    let dx = 0,
+      dz = 0;
+    for (let z = z0; z < z1; z += 1) dx += drop(x1, z) - drop(x0 - 1, z);
+    for (let x = x0; x < x1; x += 1) dz += drop(x, z1) - drop(x, z0 - 1);
+    waterFace(mesh, face, depth, key % 4, [dx, dz]);
   });
 };
 

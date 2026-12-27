@@ -72,6 +72,7 @@ export const createTileMesh = (spec: MeshSpec, side: number, bake: Bake): TileMe
     uvs: [],
     uv1: [],
     depth: [],
+    cascade: [],
     colors: [],
     skipColors: true,
     indices: [],
@@ -182,14 +183,32 @@ export const solidFace = (
 };
 
 /** A face of water `depth` metres deep; its vertices name the body of its kind. */
-export const waterFace = (mesh: TileMesh, face: Face, depth: number, kind: number): void => {
+export const waterFace = (
+  mesh: TileMesh,
+  face: Face,
+  depth: number,
+  kind: number,
+  current?: readonly [number, number],
+): void => {
   const body = mesh.spec.waterKinds.indexOf(kind);
   if (body < 0) throw new Error(`Water of kind ${kind} has no body in the scene.`);
   const { corners, uvs } = quadOf(mesh, face);
   const packed = packWaterDepth(depth, Number(kind === WATER_OCEAN));
   const v = body / REGIONAL_WATER_BODY_SCALE;
   pushQuadFlat(mesh.water, corners, NORMALS[face.facing], uvs);
-  mesh.water.uv1!.push(0, v, 0, v, 0, v, 0, v);
+  const [x, , z] = NORMALS[face.facing];
+  const [dx, dz] = current ?? [x, z];
+  const turns = Math.atan2(dz, dx) / (2 * Math.PI);
+  const heading = dx || dz ? (turns > 0 ? turns : turns + 1) : 0;
+  for (let vertex = 0; vertex < 4; vertex += 1) {
+    mesh.water.uv1!.push(heading, v);
+    const fall = Number(face.facing !== 'up');
+    const crest = Number(
+      fall > 0 &&
+        corners[3 * vertex + 1] === Math.max(corners[1]!, corners[4]!, corners[7]!, corners[10]!),
+    );
+    mesh.water.cascade!.push(crest, fall, fall - crest);
+  }
   pushQuadDepth(mesh.water, packed, packed, packed, packed);
 };
 

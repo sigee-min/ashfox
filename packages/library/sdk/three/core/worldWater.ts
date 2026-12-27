@@ -44,6 +44,7 @@ export const WATER_BODY_CAPACITY = WATER_BODY_KINDS.length;
  * The values of the bodies, four to a vector; the shader reads those of the body a vertex names.
  */
 const BODY_UNIFORMS = [
+  'uBodyWaves',
   'uBodyMotion', // motion clock, flow speed (m/s), ripple slope, refraction
   'uBodyFoam', // strength, style, band width (m), persistence (s)
   'uBodyLight', // clarity, caustics, god rays, underwater clarity
@@ -143,13 +144,19 @@ export function applyWaterUniformConfig(
   cfg?: AshfoxExportedWaterConfig,
   resolved?: RegionalWater,
   worldFlowSpeed?: number,
-  slot = 0,
+  slot?: number,
 ): void {
   const d = WORLD_WATER_DEFAULT_SETTINGS;
   const at = (name: (typeof BODY_UNIFORMS)[number]): THREE.Vector4 =>
-    (uniforms[name]!.value as THREE.Vector4[])[slot]!;
+    (uniforms[name]!.value as THREE.Vector4[])[slot ?? 0]!;
   const speed = resolved?.waveClock ?? worldFlowSpeed ?? cfg?.flowSpeed ?? d.flowSpeed;
   const ripple = resolved?.rippleSlope ?? WORLD_WATER_TUNING.defaultRippleSlope;
+  at('uBodyWaves').set(
+    resolved?.waveLengthM ?? 0,
+    resolved?.waveAmplitudeM ?? d.waveAmplitude,
+    resolved?.waveSteepness ?? 0,
+    ripple,
+  );
   at('uBodyMotion').set(
     speed,
     resolved?.flowSpeedMps ?? WORLD_WATER_TUNING.defaultFlowSpeedMps,
@@ -174,10 +181,10 @@ export function applyWaterUniformConfig(
   if (resolved) {
     at('uBodyAbsorb').set(...resolved.extinctionPerMeter, resolved.toksvigDistMeters);
     at('uBodyShoreAbsorb').set(...resolved.shoreExtinctionPerMeter, resolved.toksvigRoughnessGain);
-    at('uBodyShallow').set(...resolved.scatterAlbedo, 0);
+    at('uBodyShallow').set(...resolved.scatterAlbedo, resolved.minSurfaceAlpha);
   }
-  if (slot !== 0) return;
-  // The G-buffer proxy of a water mesh takes these three from the material, not per vertex.
+  if (slot !== undefined) return;
+  // Host materials with one body use scalar motion uniforms.
   uniforms.uMotionSpeed!.value = speed;
   uniforms.uRippleSlope!.value = ripple;
   uniforms.uWaveAmplitude!.value = resolved?.waveAmplitudeM ?? d.waveAmplitude;
@@ -246,7 +253,7 @@ export function createAshfoxWaterMaterial(
 ): THREE.ShaderMaterial {
   const hasDepth =
     opts?.hasDepth ?? [...meshes].every((m) => Boolean(m.geometry?.getAttribute('_water_depth')));
-  const hasMotion = [...meshes].every((m) => Boolean(m.geometry?.getAttribute('_water_motion')));
+
   const hasSkyEdge = [...meshes].every((m) => Boolean(m.geometry?.getAttribute('_sky_edge')));
   const hasSkyAccess = opts?.hasSkyAccess ?? hasSkyEdge;
   const hasSkyExposure = opts?.hasSkyExposure ?? (meshes.size > 0 && hasSkyEdge);
@@ -297,7 +304,6 @@ export function createAshfoxWaterMaterial(
       uSceneProjectionInverse: { value: new THREE.Matrix4() },
       uResolution: { value: new THREE.Vector2(1, 1) },
       uIsUnderwater: { value: 0 },
-      uHasMotion: { value: hasMotion },
       uHasDepth: { value: hasDepth ? 1 : 0 },
       uHasSkyAccess: { value: hasSkyAccess ? 1 : 0 },
       uHasSkyExposure: { value: hasSkyExposure ? 1 : 0 },
@@ -321,6 +327,7 @@ export function createAshfoxWaterMaterial(
       uRainIntensity: { value: 0 },
       uWetness: { value: 0 },
       uAshfoxRippleTime: { value: 0 },
+      uAshfoxRippleRate: { value: 0 },
       uWaterSssTint: {
         value: new THREE.Vector3(...(opts?.waterTuning ?? WORLD_WATER_TUNING).sssTint),
       },
@@ -350,8 +357,8 @@ export function waterMaterialForGeometry(
 ): THREE.ShaderMaterial {
   const hasSky = Boolean(mesh.geometry?.getAttribute('_sky_edge'));
   const hasDepth = Boolean(mesh.geometry?.getAttribute('_water_depth'));
-  const hasMotion = Boolean(mesh.geometry?.getAttribute('_water_motion'));
-  const key = `${cascade ? 1 : 0}${hasSky ? 1 : 0}${hasDepth ? 1 : 0}${hasMotion ? 1 : 0}`;
+
+  const key = `${cascade ? 1 : 0}${hasSky ? 1 : 0}${hasDepth ? 1 : 0}`;
   let variant = variants.get(key);
   if (!variant) {
     variant = new THREE.ShaderMaterial({
@@ -366,7 +373,6 @@ export function waterMaterialForGeometry(
         ...base.uniforms,
         uHasSkyExposure: { value: hasSky ? 1 : 0 },
         uHasSkyAccess: { value: hasSky ? 1 : 0 },
-        uHasMotion: { value: hasMotion },
         uHasDepth: { value: hasDepth ? 1 : 0 },
       },
     });

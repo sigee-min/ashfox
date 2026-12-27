@@ -38,8 +38,17 @@ const addGround = (set: Set<string>, faces: Face[], wide: number) => {
 export const checkDelivery = (directory: string, plan: regional.RegionalPlan) => {
   const text = readFileSync(join(directory, spec.REGIONAL_INDEX_FILE), 'utf8');
   const { header, tiles } = spec.readRegionalIndex(text);
-  const file = readFileSync(join(directory, header.scene.path), 'utf8');
-  const scene = JSON.parse(file) as spec.RegionalScene;
+  const file = readFileSync(join(directory, header.scene.path));
+  const scene = spec.readRegionalScene(file);
+  const [a, b] = scene.water;
+  for (const water of [
+    [a, { ...b, id: a!.id }],
+    [{ ...a, foamColor: [0, 1] }],
+    [{ ...a, flowSpeedMps: undefined }],
+    [{ ...a, waveClock: 1e100 }],
+    [{ ...a, extra: 0 }],
+  ])
+    assert.throws(() => spec.readRegionalScene(Buffer.from(JSON.stringify({ ...scene, water }))));
   const wet = new Map<string, string>();
   const { minTx, minTz, maxTx, maxTz } = header.bounds;
   const delivered: string[] = [];
@@ -80,6 +89,8 @@ export const checkDelivery = (directory: string, plan: regional.RegionalPlan) =>
       const { material } = primitive;
       assert.equal(doc.materials![material!]!.extras!.ashfoxWater!.bodyIndex, undefined);
       const mesh = decodePrimitive(doc, bin, doc.nodes[0]!, primitives.indexOf(primitive));
+      for (const name of ['_WATER_DEPTH', '_WATER_CASCADE'] as const)
+        assert.equal(doc.accessors![primitive.attributes[name]!]!.count, mesh.positions.length / 3);
       const named = [...mesh.indices].map((vertex) =>
         Math.floor(mesh.uv1![vertex * 2 + 1]! * spec.REGIONAL_WATER_BODY_SCALE + 0.5),
       );

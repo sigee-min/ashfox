@@ -43,6 +43,12 @@ import { STD_AMBIENT_PATH, STD_AMBIENT_SOURCE } from '../support/worldparticles'
   const cl = ctrl.setWetness({ rainIntensity: 9, surfaceWetness: -4, puddleCoverage: NaN });
   assert.deepEqual([cl.rainIntensity, cl.surfaceWetness], [1, 0]);
 
+  for (const rippleRate of [2.5, 0]) {
+    ctrl.setWetness({ rippleRate });
+    ctrl.setWetness({ rainIntensity: 1 });
+    assert.deepEqual([ctrl.update(1).rippleRate, ctrl.getRippleRate()], [rippleRate, rippleRate]);
+  }
+
   // N3: omission, explicit zero, bounds/wire diagnostics, round-trip & native emitters.
   const ex = presetSchemas.look_preset.example;
   const base = ex.replace(/^\s*grade_(sat|shadow|highlight|contrast)\w* = .*;\n/gm, '');

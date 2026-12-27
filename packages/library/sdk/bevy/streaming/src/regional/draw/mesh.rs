@@ -59,7 +59,13 @@ fn axis(normal: &[u8]) -> Option<u8> {
     }
 }
 
-fn mesh(glb: &QuantizedGlb, primitive: &Value, scale: Vec3, ground: Option<u32>) -> Option<Mesh> {
+fn mesh(
+    glb: &QuantizedGlb,
+    primitive: &Value,
+    scale: Vec3,
+    ground: Option<u32>,
+    bodies: usize,
+) -> Option<Mesh> {
     let a = &primitive["attributes"];
     let positions = glb
         .elements(&a["POSITION"], 5122, 3, true)?
@@ -100,6 +106,56 @@ fn mesh(glb: &QuantizedGlb, primitive: &Value, scale: Vec3, ground: Option<u32>)
         let faces: Vec<_> = normals
             .map(|n| [0, 1, 2].map(|i| (f32::from(n[i] as i8) / 127.).max(-1.)))
             .collect();
+        // The native PBR path requires the primary UV alongside the secondary water channel.
+        let primary = &a["TEXCOORD_0"];
+        let accessor = glb.document()["accessors"].get(primary.as_u64()? as usize)?;
+        let normalized = accessor["normalized"] == true;
+        let unit = if normalized { 65535. } else { 1. };
+        let planar = glb.elements(primary, 5123, 2, normalized)?;
+        let uv = glb.elements(&a["TEXCOORD_1"], 5126, 2, false)?;
+        let depth = glb.elements(&a["_WATER_DEPTH"], 5126, 1, false)?;
+        let masks = glb.elements(&a["_WATER_CASCADE"], 5126, 3, false)?;
+        if [planar.len(), uv.len(), depth.len(), masks.len()] != [count; 4] {
+            return None;
+        }
+        let mut currents = Vec::with_capacity(count);
+        let mut channels = Vec::with_capacity(count);
+        let float = |v: &[u8], i: usize| f32::from_le_bytes(v[i..i + 4].try_into().unwrap());
+        for ((u, d), c) in uv.zip(depth).zip(masks) {
+            let heading = float(u, 0);
+            let slot = float(u, 4) * 255.;
+            let packed = float(d, 0);
+            let cascade = [0, 4, 8].map(|i| float(c, i));
+            if !(0.0..=1.0).contains(&heading)
+                || !slot.is_finite()
+                || slot < 0.
+                || slot.round() as usize >= bodies
+                || (slot - slot.round()).abs() > 0.0001
+                || !packed.is_finite()
+                || packed < 0.
+                || !cascade.iter().all(|v| (0.0..=1.0).contains(v))
+            {
+                return None;
+            }
+            currents.push([heading, slot.round()]);
+            channels.push([packed, cascade[0], cascade[1], cascade[2]]);
+        }
+        let mut first = 0.;
+        for (i, index) in mesh.indices()?.iter().enumerate() {
+            let body = currents.get(index)?[1];
+            if i % 3 == 0 {
+                first = body
+            } else if first != body {
+                return None;
+            }
+        }
+        // Native forward attributes preserve the flat face ID and the four depth/cascade scalars.
+        let planar: Vec<_> = planar
+            .map(|uv| [0, 2].map(|i| f32::from(u16::from_le_bytes([uv[i], uv[i + 1]])) / unit))
+            .collect();
+        mesh.insert_attribute(Mesh::ATTRIBUTE_UV_0, planar);
+        mesh.insert_attribute(Mesh::ATTRIBUTE_UV_1, currents);
+        mesh.insert_attribute(Mesh::ATTRIBUTE_COLOR, channels);
         mesh.insert_attribute(Mesh::ATTRIBUTE_POSITION, points);
         mesh.insert_attribute(Mesh::ATTRIBUTE_NORMAL, faces);
         return Some(mesh);
@@ -165,6 +221,7 @@ pub(crate) fn read_meshes(
     bytes: &[u8],
     key: TileKey,
     closing: &RegionalClosing,
+    bodies: usize,
 ) -> Result<TileMeshes, String> {
     let glb = QuantizedGlb::open(bytes, "tile.glb", &GlbDecodeLimits::default())
         .map_err(|e| e.to_string())?;
@@ -184,7 +241,7 @@ pub(crate) fn read_meshes(
         let material = primitive["material"].as_u64().unwrap_or(u64::MAX) as usize;
         let material = &glb.document()["materials"][material];
         let broken = || bad("a primitive is incomplete");
-        let mesh = |ground| mesh(&glb, primitive, scale, ground).ok_or_else(broken);
+        let mesh = |ground| mesh(&glb, primitive, scale, ground, bodies).ok_or_else(broken);
         let extras = &material["extras"];
         match (
             extras["ashfoxArray"].as_str(),
@@ -195,7 +252,7 @@ pub(crate) fn read_meshes(
                 meshes.closing = closing_runs(key, &mesh, closing)?;
                 meshes.terrain = Some(mesh);
             }
-            (None, true) => meshes.water = Some(mesh(None)?),
+            (None, true) if meshes.water.is_none() => meshes.water = Some(mesh(None)?),
             _ => return Err(bad("a material no tile has")),
         }
     }

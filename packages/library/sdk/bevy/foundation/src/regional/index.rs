@@ -862,9 +862,25 @@ pub enum LeafMotion {
     Slide,
 }
 
+/// A regional effect at an authored position.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RegionalEmitter {
+    /// Ambient preset key.
+    pub preset: String,
+    /// Local placement.
+    pub position: [f64; 3],
+    /// Spread in metres.
+    pub radius: Option<f64>,
+}
+
 /// What placements and flights share.
 #[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct RegionalArchetype {
+    /// Authored effects consumed by the ambient runtime.
+    #[serde(default)]
+    pub emitters: Vec<RegionalEmitter>,
     /// Immutable articulated structure parts.
     #[serde(default)]
     pub leaves: Vec<RegionalLeaf>,

@@ -59,7 +59,7 @@ vec3 ashfoxWetRippleNormal(vec2 worldXZ, float time, float rainIntensity, vec2 f
     return vec3(0.0, 1.0, 0.0);
   }
   float scale = clamp(frequencySpeed.x * 0.16, 0.45, 2.2);
-  float speed = frequencySpeed.y * 0.65;
+  float speed = frequencySpeed.y;
   vec2 grad = ashfoxWetRingLayerGrad(worldXZ, time, scale, speed, 34.0) * 0.68
     + ashfoxWetRingLayerGrad(worldXZ + vec2(3.71, 5.19), time + 0.37, scale * 1.55, speed * 1.27, 40.0) * 0.32;
   float amp = rain * 0.22;

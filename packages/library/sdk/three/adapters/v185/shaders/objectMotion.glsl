@@ -220,7 +220,6 @@ void main() {
     rough = max(rough, 0.78);
     reflectMask = 0.0;
   } else if (uIsWater > 0.5) {
-    rough = min(rough, 0.06);
     reflectMask = 1.0;
   } else if (uSurfaceWetness > 0.001) {
     float up = max(normalize(vWorldNormal).y, 0.0);
