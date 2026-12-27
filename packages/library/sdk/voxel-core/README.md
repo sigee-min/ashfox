@@ -13,7 +13,7 @@ the regional product. Validate the product's external table references when link
 
 | Record | Fields in order |
 | --- | --- |
-| Placement | stable ID u64, translation xyz i32 each, yaw u8 in 0…3 |
+| Placement | stable ID u64, translation xyz i32 each (X/Z in blocks, Y in half-block ticks), yaw u8 in 0…3 |
 | Palette | fraction count u8, fractions f32[], face count u16, faces[], state count u16, states[] |
 | Face | material u32, UV u32, rule u32 |
 | State | collision u32, light transmission u32, cuboid count u8, cuboids[] |
@@ -77,7 +77,11 @@ flora and anchored models remain outside the brick grid.
 Cell identity is the placement ID plus signed local xyz. Divide by 16 with floor
 and use Euclidean remainder for the brick and cell. Each yaw step maps vertex
 (x,z) to (−z,x) before translation, so the minimum cell corner maps to (−z−1,x).
+Local cells and edits use whole blocks on all axes. `world_cell` returns X and Z
+in blocks and Y in ticks, with world Y equal to twice local Y plus translation Y.
 Mesh in local space and rotate both geometry and normals with the placement.
+Placements half a block apart vertically have different cell grids. Never remove
+hidden faces between grids of opposite tick parity. Resolve contacts in world ticks.
 Pass neighbours in the same frame with the same fraction table. Each may use its
 own state and face indices. An absent neighbour exposes the boundary. Remesh both
 sides upon arrival or eviction. Simulation must distinguish unknown space from
@@ -86,7 +90,7 @@ known exterior air before authorizing edits.
 Spans end at the brick boundary. A T vertex on an adjacent span lies on the same
 axis-aligned edge. For rotated placements permute and reflect the integer cell and
 fractional endpoint before projection. Normalize a high endpoint to the next cell
-at rank zero. Both sides must use the same camera-relative integer origin before
+at rank zero. Both sides must use the same camera-relative origin in integer ticks before
 adding the shared fraction, avoiding unrelated float transforms at large coordinates.
 This specifies geometric continuity. GPU raster precision is verified in the adapters.
 
@@ -110,3 +114,62 @@ minimum projections onto signed U and V and visit 00, 10, 11, 01. Triangles
 012 and 023 wind counterclockwise from outside. At local point P, project UV as
 (dot(P,U), −dot(P,V)), interpolate unwrapped, then repeat modulo one and apply
 the row's atlas transform. These frames match the compiler's cube face convention.
+
+## Local edit boundary
+
+Link each logical block and orientation once with `Block::link`. The state selects
+the collision mask and light row by its existing table indices. Supply two six-bit
+masks for opening connectivity and local movement in face order. A link needs
+matching ports on both cells. Air admits all six directions. A light row gives
+emission and loss on entry, with air losing one and fully opaque material losing
+255. Keep the catalogue strictly sorted by unique logical name.
+
+`World::new` borrows that catalogue and a tile directory sorted by placement ID
+then signed local brick XYZ. Each resident base is a flat array of one-based
+catalogue IDs with zero for air. Resolve the product's local indices when linking.
+A listed tile with no base is unloaded. Omit known exterior space. Residents of a
+placement share its transform. Change residency by issuing a fresh generation,
+dropping outstanding candidates before replacing the resident view.
+
+`Cell(id, xyz)` always names a placement-local cell. Sweep and ray inputs use world
+blocks and a displacement over time 0…1. Hits report local identity and a world
+normal. A stationary sweep checks overlap. Material masks select solid cuboids.
+Light and route searches cross touching placement faces in their local frames.
+A half-height offset connects both overlapping rows across a horizontal step.
+`route` writes a predecessor tree into borrowed scratch. Follow the returned row
+back to the start. A missing goal returns `None` and unknown space or exhausted
+credit returns an error. These are cell links for local routing. Agent clearance
+and locomotion use the sweep query.
+
+### Publication
+
+1. Check permissions in the adapter. Pass the exact world, digest, generation
+   and revision with the next contiguous command sequence (revision plus one).
+   A batch gives one absolute before and after per cell. Live edits place into
+   air or remove a named block. Supply current occupant bounds at both boundaries.
+2. `stage` returns an exclusive `Pending` borrow. Its `current()` still reads the
+   published revision. Each dirty slot names one tile and a complete light page.
+   A geometry flag requests replacement of that brick's quad prefix and palette.
+   Consume `anchors` for visibility changes to supported instances. Upload these
+   ranges to inactive storage. Budget pages count distinct dirty tiles including
+   light propagation, quads are per brick, edits bound the batch and sparse save,
+   and steps bound the flood queue and spatial searches.
+3. At a frame boundary recheck permission and residency, then pass the completed
+   contiguous slot count to `commit`. Publish the reserved GPU pages only on
+   success. Cancellation or eviction drops the borrow. A short upload or a new
+   obstruction rejects the entire candidate. Commit swaps prepared pages and the
+   sparse patch without allocating. Read geometry, light and queries from the
+   returned revision together.
+
+### AFXD v1
+
+The existing document codec validates the envelope, revision cut and unrelated
+gameplay sections. Project only its cells into `Delta`, resolving placement and
+local coordinate from the immutable delivery and sorting by cell identity.
+The placement ID is runtime context. Persist only the existing AFXD coordinates
+and optional logical names. `restore` checks each before value against the base,
+undoes omitted substitutions and stages differences through the live transaction.
+It can restore a material substitution directly. Replaying the same cut leaves
+no dirty pages. Use `Pending::replay` to suppress historical effects. Save
+`World::delta()` and `cut()` through the codec with the other document fields
+unchanged. Runtime command order remains monotonic across restores.
