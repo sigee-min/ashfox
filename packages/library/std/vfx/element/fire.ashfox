@@ -2,7 +2,7 @@ ashfox 1
 module fire {
   import "std/vfx/impact/contact" as face;
   params {
-    radius = 12u;
+    radius = 9u;
     duration = 0.74s;
     seed = 443;
   }
@@ -40,7 +40,7 @@ module fire {
       radius = radius;
       subdiv = 1;
       color = mid;
-      texture contact_star { size = (24, 24); seed = seed; }
+      texture facet_flare { size = (64, 64); spikes = 7; seed = seed; }
       scale = 0.2 -> 0.85 ease_out -> 1.12;
       alpha = 0.85 -> 0.62 -> 0;
       blend = blend;

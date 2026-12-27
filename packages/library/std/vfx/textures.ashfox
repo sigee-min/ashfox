@@ -2,11 +2,12 @@ ashfox 1
 module textures {
   // Solid colour islands keep a narrow strike legible at a distance.
   export resource contact_star : texture {
+    params { center = 0.33; }
     x = abs(u - 0.5) * 2;
     y = abs(v - 0.5) * 2;
     spine = min(x + 4 * y, y + 5 * x);
     rays = min(spine, abs(x - y) * 5 + x + y);
-    color = select(x + y < 0.33, core, select(rays < 0.72, mid, edge));
+    color = select(x + y < center, core, select(rays < 0.72, mid, edge));
     alpha = select(rays < 0.98, 1, 0);
   }
 
@@ -31,22 +32,25 @@ module textures {
   }
 
   export resource fracture : texture {
-    grain = noise(u * 2, v * 2, seed);
+    params { facets = 2; }
+    grain = noise(u * facets, v * facets, seed);
     color = select(grain > 0.46, core, mid);
     alpha = 1;
   }
 
   export resource pressure_front : texture {
+    params { breaks = 14; }
     d = abs(hypot(u - 0.5, v - 0.5) - 0.32);
-    chip = noise(u * 14, v * 14, seed);
+    chip = noise(u * breaks, v * breaks, seed);
     color = select(d < 0.023, core, select(chip > 0.45, mid, edge));
     alpha = select(d < 0.032, 0.93, select(d < chip * 0.09, 0.58, 0));
   }
 
   export resource grit_cloud : texture {
+    params { density = 0.32; }
     grain = noise(u * 3, v * 3, seed);
     color = select(grain > 0.45, core, mid);
-    alpha = select(grain > 0.66, 0.32, select(grain > 0.3, 0.18, 0.07));
+    alpha = select(grain > 0.66, density, select(grain > 0.3, 0.18, 0.07));
   }
 
   // Brush streak that tapers from its head toward the tail; u runs along the stroke.

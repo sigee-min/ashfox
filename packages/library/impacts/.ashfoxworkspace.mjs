@@ -46,7 +46,7 @@ export default {
       entry: { packageName, entryName: name },
       format,
       directory: 'dist/' + name,
-    }))
+    })),
   ),
   packs: [
     {
@@ -64,7 +64,7 @@ export default {
           id: prefix + '.' + name,
           source: name,
           path: folder + '/' + name,
-        }))
+        })),
       ),
     },
   ],

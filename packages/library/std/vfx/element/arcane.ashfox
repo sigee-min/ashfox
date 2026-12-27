@@ -37,6 +37,7 @@ module arcane {
     element seal : face.pressure {
       radius = (radius * 0.45)..radius;
       refraction = 1;
+      segments = 8;
       spin = 72deg;
       texture magic_circle { runes = 8; seed = seed; size = (48, 48); }
     }
