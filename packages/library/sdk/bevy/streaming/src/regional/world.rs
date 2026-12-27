@@ -110,7 +110,7 @@ pub(crate) struct OpenWorld {
     pub(super) base: ashfox_bevy_foundation::regional::RegionalRevision,
     pub(crate) scratch: super::voxels::Scratch,
     pub(crate) voxels: Option<Arc<super::spatial::Cells>>,
-    loading: Option<Task<Result<super::voxels::Resident, String>>>,
+    loading: Option<Task<Result<super::spatial::Cells, String>>>,
     pub(super) collision: super::spatial::Collision,
     pub(super) installed: bool,
     pub(crate) announced: bool,
@@ -256,13 +256,7 @@ impl OpenWorld {
             };
             self.loading = None;
             match result {
-                Ok(resident) => {
-                    self.voxels = Some(Arc::new(super::spatial::Cells::new(
-                        resident,
-                        &self.base,
-                        &self.index.header,
-                    )))
-                }
+                Ok(cells) => self.voxels = Some(Arc::new(cells)),
                 Err(why) => {
                     self.failure = Some(why);
                     return Vec::new();

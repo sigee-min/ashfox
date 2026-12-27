@@ -6,6 +6,7 @@ use super::{
 };
 use crate::regional::{
     source::{RegionalSections, RegionalSource},
+    spatial::Cells,
     tile::read_list,
 };
 use ashfox_bevy_foundation::regional::{
@@ -66,14 +67,29 @@ impl Input {
             ],
         })
     }
-    fn link(&self) -> Result<Linked<'_>, Error> {
+    fn link(
+        &self,
+        h: &ashfox_bevy_foundation::regional::RegionalHeader,
+    ) -> Result<Linked<'_>, Error> {
         let mut data = Generation::default();
         let mut owners = BTreeMap::new();
         let mut instances = Vec::new();
         let mut ground = Vec::new();
         let mut sections = BTreeMap::new();
         for (&at, bytes) in &self.structures {
-            sections.insert(at, data.read(bytes, self.layers[1])?);
+            let section = data.read(bytes, self.layers[1])?;
+            let props = h.archetypes[at]
+                .interior
+                .as_ref()
+                .map_or(0, |r| r.props.len());
+            if data.sections[section]
+                .anchors
+                .iter()
+                .any(|a| a.prop >= props)
+            {
+                return Err(Error::Invalid);
+            }
+            sections.insert(at, section);
         }
         for (key, pack) in &self.ground {
             let s = data.read(pack.get("bricks").ok_or(Error::Length)?, self.layers[0])?;
@@ -137,14 +153,14 @@ impl Resident {
         source: RegionalSource,
         index: Arc<RegionalIndex>,
         revision: RegionalRevision,
-    ) -> Task<Result<Self, String>> {
+    ) -> Task<Result<Cells, String>> {
         IoTaskPool::get().spawn(async move {
-            let input = Input::read(source, index, revision).await?;
+            let input = Input::read(source, index.clone(), revision).await?;
             AsyncComputeTaskPool::get()
                 .spawn(async move {
                     Self::try_new(
                         input,
-                        Input::link,
+                        |i| i.link(&index.header),
                         |l| l.data.link(),
                         |c, l| c.layout(&l.instances),
                         |i, c, l| {
@@ -162,6 +178,7 @@ impl Resident {
                             )
                         },
                     )
+                    .and_then(|resident| Cells::new(resident, &index.header))
                     .map_err(|e| format!("regional brick product: {e:?}"))
                 })
                 .await

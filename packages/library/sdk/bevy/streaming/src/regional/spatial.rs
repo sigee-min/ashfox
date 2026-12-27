@@ -314,7 +314,7 @@ impl OpenWorld {
 
 use super::voxels::{
     Resident,
-    core::{Anchor, Cell, Lighting, Placement},
+    core::{Anchor, Cell, Error, Lighting, Placement},
 };
 use ashfox_bevy_foundation::regional::{
     RegionalRevision,
@@ -332,7 +332,7 @@ pub(crate) struct Cells {
 }
 
 impl Cells {
-    pub(crate) fn new(resident: Resident, revision: &RegionalRevision, h: &RegionalHeader) -> Self {
+    pub(crate) fn new(resident: Resident, h: &RegionalHeader) -> Result<Self, Error> {
         let linked = resident.borrow_linked();
         let mut anchors = BTreeMap::new();
         let mut frames = Vec::new();
@@ -352,31 +352,46 @@ impl Cells {
             if let Some((_, name, section)) = linked.owners.get(&p.id) {
                 for a in &linked.data.sections[*section].anchors {
                     let support = Cell(p.id, a.cell);
-                    let required = resident.borrow_world().cell(support).unwrap_or_default();
-                    anchors.insert(
-                        serde_json::json!([name, a.prop]).to_string(),
-                        Anchor {
-                            id: p.id,
-                            support,
-                            required,
-                        },
-                    );
+                    let required = resident.borrow_world().cell(support)?;
+                    // A prop on another prop or on retained detail has no
+                    // editable support. The core never detaches such a prop.
+                    if required == 0 {
+                        continue;
+                    }
+                    if anchors
+                        .insert(
+                            serde_json::json!([name, a.prop]).to_string(),
+                            Anchor {
+                                id: p.id,
+                                support,
+                                required,
+                            },
+                        )
+                        .is_some()
+                    {
+                        return Err(Error::Invalid);
+                    }
                 }
             }
         }
         let ground = linked
             .ground
             .iter()
-            .map(|k| ([k.x, k.z], k.chunk_key(&revision.world)))
+            .map(|k| {
+                (
+                    [k.x, k.z],
+                    k.chunk_key(resident.borrow_world().revision().world),
+                )
+            })
             .collect();
-        Self {
+        Ok(Self {
             live: RwLock::new(resident),
             meters: h.block_meters,
             frames,
             anchors,
             ground,
             side: h.tile_blocks as i32,
-        }
+        })
     }
 }
 impl SpatialVoxels for Cells {
@@ -436,7 +451,11 @@ impl SpatialVoxels for Cells {
                         if id == 0 {
                             continue;
                         }
-                        let (pal, state, flags, _) = catalogue.collision[usize::from(id) - 1];
+                        let shape = &catalogue.collision[usize::from(id) - 1];
+                        let pal = shape.palette;
+                        let state = shape.state;
+                        let flags = shape.flags;
+                        let surface = &shape.surface;
                         if flags & 16 == 0 {
                             continue;
                         }
@@ -474,7 +493,7 @@ impl SpatialVoxels for Cells {
                                     owner,
                                     cell,
                                     part,
-                                    material: world.logical(id)?,
+                                    surface,
                                     layer,
                                     min: bottom,
                                     max: top,

@@ -43,10 +43,10 @@ impl Default for SpatialBudget {
     }
 }
 
-struct Feature {
+struct Feature<P = Vec<V>> {
     min: V,
     max: V,
-    points: Vec<V>,
+    points: P,
     aligned: bool,
     frame: Frame,
     hit: SharedHit,
@@ -394,7 +394,13 @@ impl SpatialScratch {
         }
         Some(())
     }
-    fn contact(&mut self, f: &Feature, q: &SpatialQuery, cast: &Cast, seconds: f64) -> Option<()> {
+    fn contact(
+        &mut self,
+        f: &Feature<impl AsRef<[V]>>,
+        q: &SpatialQuery,
+        cast: &Cast,
+        seconds: f64,
+    ) -> Option<()> {
         let origin = V::from(q.origin);
         let shift = if matches!(q.path, Path::Cast { .. }) {
             f.hit.velocity * seconds
@@ -407,23 +413,24 @@ impl SpatialScratch {
             relative.travel = path.length();
             relative.direction = path.normalize_or(cast.direction);
         }
+        let points = f.points.as_ref();
         let mut frame = f.frame;
         frame.pos = (V::from(frame.pos) - origin).into();
         let axial = cast.count != 2 || cast.offsets[0].cmpne(V::ZERO).bitmask().count_ones() <= 1;
         let contact = if f.aligned && axial {
             self.charge(4)?;
-            let a = frame.point(f.points[0]);
-            let b = frame.point(f.points[7]);
+            let a = frame.point(points[0]);
+            let b = frame.point(points[7]);
             box_contact(a.min(b), a.max(b), &relative)
         } else {
-            let n = f.points.len().checked_mul(cast.count)?;
+            let n = points.len().checked_mul(cast.count)?;
             if n > self.vertices.capacity() {
                 return None;
             }
             let pairs = n * (n + 1) / 2;
             self.charge(if cast.radius > 0. { 2 * pairs } else { pairs })?;
             hull(
-                f.points.iter().map(|p| frame.point(*p)),
+                points.iter().map(|p| frame.point(*p)),
                 &relative,
                 &mut self.vertices,
             )
@@ -576,8 +583,8 @@ pub struct VoxelBox<'a> {
     pub cell: [i32; 3],
     /// Index within this cell's physical state.
     pub part: usize,
-    /// Logical material.
-    pub material: &'a str,
+    /// Terrain texture layer or structure material.
+    pub surface: &'a Arc<Surface>,
     /// Terrain or structure.
     pub layer: Layer,
     /// Absolute low corner.
@@ -948,7 +955,7 @@ impl SpatialWorld {
                             entity: b.owner.into(),
                             frame: None,
                             layer: b.layer,
-                            surface: Arc::new(Surface::Name(b.material.to_owned())),
+                            surface: b.surface.clone(),
                             point: V::ZERO,
                             normal: V::ZERO,
                             distance: 0.,
@@ -959,7 +966,7 @@ impl SpatialWorld {
                         let feature = Feature {
                             min: b.min,
                             max: b.max,
-                            points: corners(b.min, b.max).to_vec(),
+                            points: corners(b.min, b.max),
                             aligned: true,
                             frame: Frame::IDENTITY,
                             hit,

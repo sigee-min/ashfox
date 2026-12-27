@@ -2,6 +2,7 @@
 //! No renderer, asset server or compiler is needed to query a resident generation.
 pub use ashfox_voxel_core as core;
 
+use ashfox_bevy_foundation::regional::spatial::Surface as ContactSurface;
 use ashfox_voxel_core::{
     Block, Brick, CELLS, Error, Light, Lighting, Palette, Placement, Surface, Tile,
 };
@@ -254,9 +255,16 @@ struct Grid<'a> {
     lighting: Lighting<'a>,
 }
 
+pub(crate) struct Collider<'a> {
+    pub palette: &'a Palette,
+    pub state: u16,
+    pub flags: u8,
+    pub surface: Arc<ContactSurface>,
+}
+
 /// Block states shared by all instances of a generation.
 pub struct Catalogue<'a> {
-    pub(crate) collision: Vec<(&'a Palette, u16, u8, bool)>,
+    pub(crate) collision: Vec<Collider<'a>>,
     /// Canonical block table passed to the transaction core.
     pub blocks: Vec<Block<'a>>,
     grids: Vec<Grid<'a>>,
@@ -334,7 +342,18 @@ impl Generation<'_> {
                                 (&m.block, rank[index]),
                                 rows.len(),
                                 block,
-                                (pal, id, collision.flags, collision.standable),
+                                Collider {
+                                    palette: pal,
+                                    state: id,
+                                    flags: collision.flags,
+                                    surface: Arc::new(if matches!(lighting, Lighting::Ground(_)) {
+                                        ContactSurface::Index(u32::from(
+                                            m.layer.ok_or(Error::Palette)?,
+                                        ))
+                                    } else {
+                                        ContactSurface::Name(m.block.clone())
+                                    }),
+                                },
                             ));
                         }
                         *e.insert(offset)
