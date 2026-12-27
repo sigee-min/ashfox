@@ -922,7 +922,16 @@ registerTest(
             () => { throw new Error('Missing spawn pack accepted'); },
             error => { if (!String(error).includes('0_0_0.pack')) throw error; });
           broken.dispose();
+          const compile = renderer.compile;
+          renderer.compile = function (root, camera, target) {
+            root.traverse(object => {
+              if (object instanceof THREE.InstancedMesh && !object.count)
+                throw new Error('Empty instance batch compiled before first play');
+            });
+            return compile.call(this, root, camera, target);
+          };
           const world = await rt.loadWorld('current.json', options);
+          renderer.compile = compile;
           const { spatial } = world;
           const origin = [48.5, 30, 60.5];
           const motion = new mod.CapsuleMotion(origin);
