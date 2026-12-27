@@ -1,22 +1,5 @@
-// Water surface kernels: thickness-scaled refraction, sun-driven cellular caustics, and procedural foam.
+// Water surface kernels: sun-driven cellular caustics, and procedural foam.
 // Requires noise and waterOptics.
-
-// Screen-space refraction offset in pixels: grows with water thickness, clamped to maxPx, zero at contact.
-vec2 ashfoxWaterRefractOffset(vec3 normalTS, float thicknessM, float strength, float maxPx) {
-  float t = max(thicknessM, 0.0);
-  float s = max(strength, 0.0);
-  float cap = max(maxPx, 0.0);
-  if (t <= 0.0 || s <= 0.0 || cap <= 0.0) {
-    return vec2(0.0, 0.0);
-  }
-  float depthScale = 1.0 - exp(-t * 0.85);
-  vec2 raw = normalTS.xz * (depthScale * s * cap);
-  float len = sqrt(dot(raw, raw));
-  if (len > cap) {
-    return raw * (cap / len);
-  }
-  return raw;
-}
 
 // Single-octave cellular Voronoi ridge pattern for sun-driven caustics.
 float ashfoxWaterCausticCell(vec2 p, float time) {

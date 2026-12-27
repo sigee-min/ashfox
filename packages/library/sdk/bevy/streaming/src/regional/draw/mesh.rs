@@ -16,6 +16,7 @@ use serde_json::Value;
 // 16 bytes. Grid.w holds the axis, level and layer. Surface.y addresses the tile.
 pub(super) const GRID: Attribute = Attribute::new("Grid", 100, VertexFormat::Sint16x4);
 pub(super) const SURFACE: Attribute = Attribute::new("Surface", 101, VertexFormat::Uint16x2);
+pub(super) const BANK: Attribute = Attribute::new("Bank", 104, VertexFormat::Uint16x2);
 pub(super) const LIGHT: Attribute = Attribute::new("Light", 102, VertexFormat::Uint8x4);
 
 /// Match the vertex shader when extending the native page bounds.
@@ -140,8 +141,15 @@ fn mesh(
             }
             currents.push([heading, slot.round()]);
             // Split the marine fraction before interpolation across unequal depths.
-            let shore = f32::from(u16::from_le_bytes([st[0], st[1]])) / unit / 64.;
-            surface.push([shore, packed.fract()]);
+            // On a fall the pair is whole metres and 1/64 m ticks along the sheet.
+            let metres = f32::from(u16::from_le_bytes([st[0], st[1]])) / unit;
+            let ticks = f32::from(u16::from_le_bytes([st[2], st[3]])) / unit;
+            let distance = if cascade[1] > 0. {
+                metres + ticks / 64.
+            } else {
+                metres / 64.
+            };
+            surface.push([distance, packed.fract()]);
             channels.push([packed.floor(), cascade[0], cascade[1], cascade[2]]);
         }
         let mut first = 0.;
@@ -153,6 +161,20 @@ fn mesh(
                 return None;
             }
         }
+        // Every water page shares one stride. Absent sky data means open sky.
+        let sky = if let Some(id) = a.get("_SKY_EDGE") {
+            let bytes = glb.elements(id, 5121, 4, true)?;
+            if bytes.len() != count {
+                return None;
+            }
+            bytes.map(|v| [v[0], v[1], v[2], v[3]]).collect()
+        } else {
+            vec![[255, 255, 0, 0]; count]
+        };
+        mesh.insert_attribute(
+            ashfox_bevy_look::water_material::WATER_SKY,
+            Values::Uint8x4(sky),
+        );
         mesh.insert_attribute(Mesh::ATTRIBUTE_UV_0, surface);
         mesh.insert_attribute(Mesh::ATTRIBUTE_UV_1, currents);
         mesh.insert_attribute(Mesh::ATTRIBUTE_COLOR, channels);
@@ -220,6 +242,43 @@ fn closing_runs(
     Ok(sides)
 }
 
+/// The two primitives share the tile transform. Keep the local water height at
+/// touching corners so a tall wall dries above the band, even on a stepped river.
+fn bank_heights(ground: &mut Mesh, water: Option<&Mesh>, scale: Vec3) {
+    let Some(Values::Sint16x4(grid)) = ground.attribute(GRID) else {
+        return;
+    };
+    let mut heights = std::collections::HashMap::new();
+    if let Some(water) = water
+        && let Some(Values::Float32x3(points)) = water.attribute(Mesh::ATTRIBUTE_POSITION)
+        && let Some(Values::Float32x3(normals)) = water.attribute(Mesh::ATTRIBUTE_NORMAL)
+    {
+        for (p, n) in points.iter().zip(normals) {
+            if n[1] < 0.95 {
+                continue;
+            }
+            let [x, y, z] = (Vec3::from(*p) / scale * 32767.)
+                .round()
+                .as_ivec3()
+                .to_array();
+            heights
+                .entry((x, z))
+                .and_modify(|h: &mut i32| *h = (*h).max(y))
+                .or_insert(y);
+        }
+    }
+    let values = grid
+        .iter()
+        .map(|&[x, _, z, _]| {
+            let key = (i32::from(x).max(-32767), i32::from(z).max(-32767));
+            heights
+                .get(&key)
+                .map_or([0, 0], |y| [(y + 32767) as u16, 1])
+        })
+        .collect();
+    ground.insert_attribute(BANK, Values::Uint16x2(values));
+}
+
 /// Reads the mesh section. The level gives the horizontal grid step.
 pub(crate) fn read_meshes(
     bytes: &[u8],
@@ -259,6 +318,9 @@ pub(crate) fn read_meshes(
             (None, true) if meshes.water.is_none() => meshes.water = Some(mesh(None)?),
             _ => return Err(bad("a material no tile has")),
         }
+    }
+    if let Some(ground) = &mut meshes.terrain {
+        bank_heights(ground, meshes.water.as_ref(), scale);
     }
     Ok(meshes)
 }

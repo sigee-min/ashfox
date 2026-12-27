@@ -42,6 +42,8 @@ struct AshfoxAerialAgxSettings {
     grade_params: vec4<f32>,
     // The sky table: three terms for each elevation, then the sun disc.
     sky_table: array<vec4<f32>, ASHFOX_SKY_ROWS * 3u + 1u>,
+    water_extinction: vec4<f32>,
+    water_albedo: vec4<f32>,
 }
 
 struct FullscreenVertexOutput {
@@ -168,6 +170,10 @@ fn cloud_fragment(in: FullscreenVertexOutput) -> @location(0) vec4<f32> {
         return vec4<f32>(0.0);
     }
     let dir = normalize(ashfox_ray_dir_from_uv(vec2<f32>(origin + 1) / vec2<f32>(size)));
+    return cloud_along(dir);
+}
+
+fn cloud_along(dir: vec3<f32>) -> vec4<f32> {
     let storm = clamp(settings.sky_zenith.w, 0.0, 1.0);
     let layer = ashfoxCloudLayerState(
         settings.sky_mean.w,
@@ -205,21 +211,26 @@ fn cloud_fragment(in: FullscreenVertexOutput) -> @location(0) vec4<f32> {
 
 fn ashfox_eval_sky_background(pixel: vec2<f32>, dir_in: vec3<f32>) -> vec3<f32> {
     let dir = normalize(dir_in);
+    // Ceil-sized targets pad odd dimensions by one pixel. Keep the 2x lattice fixed.
+    let uv = pixel * 0.5 / vec2<f32>(textureDimensions(clouds));
+    let cloud = textureSampleLevel(clouds, cloud_sampler, uv, 0.0);
+    return sky_radiance(dir, cloud, true);
+}
+
+// The specular map excludes the solar disc. The native directional BRDF owns it.
+fn sky_radiance(dir: vec3<f32>, cloud: vec4<f32>, disc_visible: bool) -> vec3<f32> {
     let sun_dir = normalize(settings.sky_sun_dir.xyz);
     let haze = settings.sky_haze.xyz;
     let h = dir.y;
     let storm = clamp(settings.sky_zenith.w, 0.0, 1.0);
     let day_haze = smoothstep(-0.12, 0.06, sun_dir.y);
     let scatter = ashfox_sky_scatter(dir);
-    // Ceil-sized targets pad odd dimensions by one pixel. Keep the 2x lattice fixed.
-    let uv = pixel * 0.5 / vec2<f32>(textureDimensions(clouds));
-    let cloud = textureSampleLevel(clouds, cloud_sampler, uv, 0.0);
     let below = mix(haze, settings.sky_ground.xyz, 0.45);
     var col = mix(scatter, below, 1.0 - smoothstep(-0.04, 0.0, h));
     col = col * (1.0 - cloud.a) + cloud.rgb;
     let disc = ashfoxEvalSunDisc(dir, sun_dir, settings.direct_normal.xyz, settings.sky_table[ASHFOX_SKY_ROWS * 3u]);
     let stars = ashfoxStars(dir, sun_dir, settings.sky_zenith.xyz);
-    col += (disc + stars) * clamp(1.0 - cloud.a, 0.0, 1.0);
+    col += (select(vec3<f32>(0.0), disc, disc_visible) + stars) * clamp(1.0 - cloud.a, 0.0, 1.0);
     if storm > 0.001 {
         let haze_luma = dot(haze, vec3<f32>(0.2126, 0.7152, 0.0722));
         var mist_col = mix(haze, vec3<f32>(haze_luma), 0.78 + 0.22 * storm) * mix(1.0, mix(0.68, 0.36, storm), day_haze);
@@ -294,7 +305,16 @@ fn fragment(in: FullscreenVertexOutput) -> @location(0) vec4<f32> {
         let depth = textureLoad(depth_texture, px, 0);
         let ray_dir = ashfox_ray_dir_from_uv(in.uv);
         // Bevy uses infinite reverse-Z: depth <= 0.0 is sky/far background.
-        if depth <= 0.0 {
+        if settings.water_extinction.w > 0.5 {
+            let sun = settings.direct_normal.xyz * (max(0.0, settings.sky_sun_dir.y) / 3.14159265);
+            let scatter = settings.water_albedo.rgb * (settings.sky_mean.rgb + sun) * view.exposure;
+            var tr = vec3<f32>(0.0);
+            if depth > 0.0 {
+                let h = view.world_from_clip * vec4<f32>(in.uv * vec2<f32>(2.0, -2.0) + vec2<f32>(-1.0, 1.0), depth, 1.0);
+                tr = exp(-settings.water_extinction.rgb * distance(h.xyz / h.w, view.world_position));
+            }
+            lit = mix(scatter, lit, tr);
+        } else if depth <= 0.0 {
             if has_sky {
                 lit = ashfox_eval_sky_background(in.position.xy, ray_dir) * view.exposure;
             }
@@ -345,4 +365,26 @@ fn fragment(in: FullscreenVertexOutput) -> @location(0) vec4<f32> {
         vec3<f32>(1.0),
     );
     return vec4<f32>(graded, hdr.a);
+}
+
+@if(SKY_PROBE)
+@group(0) @binding(3) var sky_probe: texture_storage_2d_array<rgba16float, write>;
+
+@if(SKY_PROBE)
+@compute @workgroup_size(8, 8, 1)
+fn update_sky_probe(@builtin(global_invocation_id) id: vec3<u32>) {
+    let size = textureDimensions(sky_probe);
+    if any(id.xy >= size) { return; }
+    let xy = (vec2<f32>(id.xy) + 0.5) * 2.0 / vec2<f32>(size) - 1.0;
+    let x = xy.x;
+    let y = xy.y;
+    let faces = array<vec3<f32>, 6>(
+        vec3<f32>(1.0, -y, x), vec3<f32>(-1.0, -y, -x),
+        vec3<f32>(x, 1.0, -y), vec3<f32>(x, -1.0, y),
+        vec3<f32>(x, -y, -1.0), vec3<f32>(-x, -y, 1.0));
+    let dir = normalize(faces[id.z]);
+    if dir.y > 0.0 {
+        let color = sky_radiance(dir, cloud_along(dir), false);
+        textureStore(sky_probe, id.xy, id.z, vec4<f32>(min(color, vec3<f32>(65504.0)), 1.0));
+    }
 }

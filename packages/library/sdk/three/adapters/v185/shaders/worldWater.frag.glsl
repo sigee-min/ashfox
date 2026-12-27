@@ -167,18 +167,8 @@ vec3 softShoulderCap(vec3 col, float cap) {
   return col * (compressed / lum);
 }
 
-vec2 waterOpticalDepths(vec3 surfaceWorld, vec3 bedWorld) {
-  vec3 waterPath = bedWorld - surfaceWorld;
-  return vec2(sqrt(dot(waterPath, waterPath)), max(-waterPath.y, 0.0));
-}
-
 vec3 waterBedCausticLight(vec3 caustics, vec3 sunIrrad, vec3 extinction, float viewPathM) {
   return caustics * sunIrrad * ashfoxBeerLambert(extinction, viewPathM);
-}
-
-vec3 ashfoxWaterSkyFallback(vec3 dir, vec3 sunDir, vec3 horizonColor, vec3 skyColor, vec3 sunColor) {
-  float h = clamp(dir.y, 0.0, 1.0);
-  return mix(horizonColor, skyColor, pow(h, 0.55));
 }
 
 float ashfoxWaterReflectionAccess(float skyAccess) {
@@ -187,14 +177,6 @@ float ashfoxWaterReflectionAccess(float skyAccess) {
 
 vec3 ashfoxWaterIrradiance(vec3 skyIrradiance, vec3 sunIrradiance, float sunNdotL) {
   return skyIrradiance + sunIrradiance * clamp(sunNdotL, 0.0, 1.0);
-}
-
-vec3 ashfoxWaterExtinction(vec3 riverExtinction, vec3 marineExtinction, float marine, float clarity01) {
-  return mix(riverExtinction, marineExtinction, clamp(marine, 0.0, 1.0)) * (1.35 - 0.85 * clamp(clarity01, 0.0, 1.0));
-}
-
-vec3 ashfoxWaterInScatter(vec3 shallowScatter, vec3 deepScatter, vec3 irradiance, vec3 transmit) {
-  return mix(deepScatter, shallowScatter, clamp(transmit.y, 0.0, 1.0)) * irradiance;
 }
 
 vec3 ashfoxBeerLambertBody(vec3 background, vec3 inScatter, vec3 transmit) {
@@ -234,35 +216,11 @@ float ashfoxWaterCompositeAlpha(float surfaceAlpha, float hasSceneColor) {
   }
   return surfaceAlpha;
 }
-
-// Opaque scene composite for a surface written with blending disabled. The shaded surface (its body
-// already carries the RGB Beer-Lambert transmission of the refracted bed) covers the coverage share
-// of the pixel; the undisplaced scene colour captured after opaques shows through the remainder.
-vec3 ashfoxWaterSceneComposite(vec3 surface, vec3 scene, float coverage) {
-  return mix(scene, surface, clamp(coverage, 0.0, 1.0));
-}
 // @ashfox:generated-end waterOptics
 // @ashfox:generated-start waterSurface
 // Generated from packages/library/sdk/shader-core/waterSurface.core.glsl (glsl); do not edit.
-// Water surface kernels: thickness-scaled refraction, sun-driven cellular caustics, and procedural foam.
+// Water surface kernels: sun-driven cellular caustics, and procedural foam.
 // Requires noise and waterOptics.
-
-// Screen-space refraction offset in pixels: grows with water thickness, clamped to maxPx, zero at contact.
-vec2 ashfoxWaterRefractOffset(vec3 normalTS, float thicknessM, float strength, float maxPx) {
-  float t = max(thicknessM, 0.0);
-  float s = max(strength, 0.0);
-  float cap = max(maxPx, 0.0);
-  if (t <= 0.0 || s <= 0.0 || cap <= 0.0) {
-    return vec2(0.0, 0.0);
-  }
-  float depthScale = 1.0 - exp(-t * 0.85);
-  vec2 raw = normalTS.xz * (depthScale * s * cap);
-  float len = sqrt(dot(raw, raw));
-  if (len > cap) {
-    return raw * (cap / len);
-  }
-  return raw;
-}
 
 // Single-octave cellular Voronoi ridge pattern for sun-driven caustics.
 float ashfoxWaterCausticCell(vec2 p, float time) {
@@ -644,10 +602,6 @@ bool ashfoxWaterUvInside(vec2 uv, float margin) {
   return uv.x > margin && uv.x < 1.0 - margin && uv.y > margin && uv.y < 1.0 - margin;
 }
 
-bool ashfoxWaterRefrDepthValid(float refrViewZ, float waterViewZ, float biasM) {
-  return refrViewZ > 0.0 && refrViewZ < 1000000.0 && refrViewZ >= waterViewZ - biasM;
-}
-
 bool waterRawDepthValid(float rawDepth) {
   #ifdef USE_REVERSED_DEPTH_BUFFER
     return rawDepth > 0.000001 && rawDepth <= 1.0;
@@ -656,7 +610,23 @@ bool waterRawDepthValid(float rawDepth) {
   #endif
 }
 
-vec4 traceWaterReflection(vec3 worldPos, vec3 reflDir, vec2 screenUv) {
+// Extend the last visible depth along a silhouette instead of fading a
+// building or the submerged bed into a sky sample at the viewport edge.
+vec2 waterReflectionUv(vec4 clip, bool bed) {
+  vec2 halfTexel = 0.5 / uResolution;
+  vec2 uv = clip.xy / clip.w * 0.5 + 0.5;
+  if (bed) {
+    // The off-screen footprint grows with distance. Fold it toward nearby
+    // visible bottom without reaching back across the horizon.
+    vec2 edge = clamp(uv, 0.0, 1.0);
+    vec2 outside = uv - edge;
+    uv = edge - outside / (1.0 + 4.0 * abs(outside));
+  }
+  return clamp(uv, halfTexel, 1.0 - halfTexel);
+}
+
+vec4 traceWaterReflection(vec3 worldPos, vec3 reflDir, vec2 screenUv, out float hitT) {
+  hitT = 0.0;
   vec3 viewPos = (viewMatrix * vec4(worldPos, 1.0)).xyz;
   float waterViewZ = -viewPos.z;
   vec3 reflV = normalize(mat3(viewMatrix) * reflDir);
@@ -666,7 +636,6 @@ vec4 traceWaterReflection(vec3 worldPos, vec3 reflDir, vec2 screenUv) {
   float prevT = 0.0;
   vec2 bestUv = vec2(-1.0);
   float bestRawD = 1.0;
-  float hitT = 0.0;
   float hitThicknessConf = 0.0;
   bool didHit = false;
   bool prevInFront = true;
@@ -680,8 +649,8 @@ vec4 traceWaterReflection(vec3 worldPos, vec3 reflDir, vec2 screenUv) {
     if (rayZ <= 0.1) break;
     vec4 clip = uSceneProjection * vec4(samplePos, 1.0);
     if (clip.w <= 0.001) break;
-    vec2 uv = (clip.xy / clip.w) * 0.5 + 0.5;
-    if (!ashfoxWaterUvInside(uv, 0.002)) break;
+    if (uIsUnderwater > 0.5 && any(greaterThan(abs(clip.xy), vec2(clip.w)))) break;
+    vec2 uv = waterReflectionUv(clip, false);
     float rawD = texture2D(uSceneDepthMap, uv).r;
     if (t >= 0.22 && waterRawDepthValid(rawD) && length(uv - screenUv) > 0.002) {
       float sceneZ = linearizeSceneDepth(rawD);
@@ -698,8 +667,7 @@ vec4 traceWaterReflection(vec3 worldPos, vec3 reflDir, vec2 screenUv) {
             vec3 mp = viewPos + reflV * mid;
             vec4 mc = uSceneProjection * vec4(mp, 1.0);
             if (mc.w <= 0.001) { hi = mid; continue; }
-            vec2 muv = (mc.xy / mc.w) * 0.5 + 0.5;
-            if (!ashfoxWaterUvInside(muv, 0.002)) { hi = mid; continue; }
+            vec2 muv = waterReflectionUv(mc, false);
             float md = texture2D(uSceneDepthMap, muv).r;
             if (waterRawDepthValid(md) && -mp.z >= linearizeSceneDepth(md)) {
               hi = mid;
@@ -709,18 +677,21 @@ vec4 traceWaterReflection(vec3 worldPos, vec3 reflDir, vec2 screenUv) {
               lo = mid;
             }
           }
-          // Validate refined hit depth and surface height continuously; reject occluded/submerged hits.
+          // Validate refined hit depth and surface height continuously; keep the hit on the reflecting side of the interface.
           float refinedRayZ = -(viewPos.z + reflV.z * hi);
           float refinedSceneZ = linearizeSceneDepth(bestRawD);
           float refinedDiff = refinedRayZ - refinedSceneZ;
           float thickConf = 1.0 - smoothstep(thickness * 0.35, thickness, abs(refinedDiff));
           vec3 hitWorld = waterScenePosition(bestUv, bestRawD, uSceneProjectionInverse);
-          float heightFade = smoothstep(0.0, 0.14, hitWorld.y - worldPos.y);
+          float heightFade = smoothstep(0.0, 0.14, (hitWorld.y - worldPos.y) * (uIsUnderwater > 0.5 ? -1.0 : 1.0));
           float candConf = heightFade * thickConf;
           if (candConf > 0.001 && refinedSceneZ > 0.12) {
             didHit = true;
             hitT = hi;
-            hitThicknessConf = candConf;
+            // Use the outer end of the crossing interval. When it leaves
+            // the view, the packed bed already owns the entire reflected ray.
+            vec2 edge = min(uv, 1.0 - uv);
+            hitThicknessConf = candConf * (uIsUnderwater > 0.5 ? smoothstep(0.0, 0.08, min(edge.x, edge.y)) : 1.0);
             break;
           }
         }
@@ -731,14 +702,12 @@ vec4 traceWaterReflection(vec3 worldPos, vec3 reflDir, vec2 screenUv) {
     prevT = t;
   }
   if (didHit) {
-    vec2 edgeD = min(bestUv, 1.0 - bestUv);
-    float edgeFade = smoothstep(0.002, 0.08, min(edgeD.x, edgeD.y));
     float distFade = 1.0 - smoothstep(105.0, 160.0, hitT);
-    float conf = clamp(edgeFade * distFade * angleConf * hitThicknessConf, 0.0, 1.0);
+    float conf = clamp(distFade * angleConf * hitThicknessConf, 0.0, 1.0);
     return vec4(texture2D(uSceneColorMap, bestUv).rgb, conf);
   }
   // Unoccluded sky continuity: project true infinity direction and feather depth silhouettes.
-  if (!sawOcclusion) {
+  if (!sawOcclusion && uIsUnderwater < 0.5) {
     vec4 skyClip = uSceneProjection * vec4(reflV, 0.0);
     if (skyClip.w > 0.001) {
       vec2 skyUv = (skyClip.xy / skyClip.w) * 0.5 + 0.5;
@@ -763,17 +732,6 @@ vec4 traceWaterReflection(vec3 worldPos, vec3 reflDir, vec2 screenUv) {
 
 void main() {
   vec2 screenUv = clamp(gl_FragCoord.xy / max(uResolution, vec2(1.0)), vec2(0.001), vec2(0.999));
-  float centerDepth = 1.0;
-  float centerSceneZ = 0.0;
-  float centerDepthOk = 0.0;
-  if (uHasSceneDepth > 0.5) {
-    centerDepth = texture2D(uSceneDepthMap, screenUv).r;
-    if (waterRawDepthValid(centerDepth)) {
-      centerSceneZ = linearizeSceneDepth(centerDepth);
-      centerDepthOk = ashfoxWaterRefrDepthValid(centerSceneZ, vViewZ, 0.002) ? 1.0 : 0.0;
-    }
-  }
-
   vec3 toCam = cameraPosition - vWorldPos;
   float dist = length(toCam);
   vec3 V = dist > 0.001 ? toCam / dist : vec3(0.0, 1.0, 0.0);
@@ -786,8 +744,7 @@ void main() {
   float impactMask = clamp(vCascade.z, 0.0, 1.0);
 
   float flowSpd = length(vFlow);
-  // Non-post fallback (no scene depth texture): use vertex depth or the documented 2.5 m constant.
-  float fallbackDepthM = uHasDepth > 0.5 ? max(vDepth, 0.0) : 2.5;
+  float boundaryM = uHasDepth > 0.5 ? max(vDepth, 0.0) : 0.0;
   float t = uTime * max(uMotionSpeed, 0.0);
   float distNormFade = 1.0 - smoothstep(uToksvigDistM, uToksvigDistM * 5.0, dist);
   vec2 worldXZ = vWorldPos.xz;
@@ -801,7 +758,7 @@ void main() {
   float slopeAmp = max(uRippleSlope, 0.0) * (1.0 - fallMask * 0.35);
   vec2 drift = vFlow * max(uFlowSpeed, 0.0);
   float waveVar = 0.0;
-  vec3 tangN = evalWorldRippleNormal(samplePosM - drift * uTime, vec2(0.0), t, slopeAmp, footprint, waveVar);
+  vec3 tangN = evalWorldRippleNormal(samplePosM - drift * t, vec2(0.0), t, slopeAmp, footprint, waveVar);
 
   vec3 N = surfN;
   if (fallBlend < 0.5) {
@@ -822,49 +779,49 @@ void main() {
     N = normalize(mix(N, rainRipN, rainMask));
   }
 
-  float contactDepthM = uHasSceneDepth > 0.5 ? (centerDepthOk > 0.5 ? max(centerSceneZ - vViewZ, 0.0) : 0.0) : fallbackDepthM;
   vec2 safeRefrUv = screenUv;
-  vec3 bedWorldPos = vWorldPos - vec3(0.0, fallbackDepthM, 0.0);
+  vec3 bedWorldPos = vWorldPos;
+  bool bedVisible = false;
+  float vertDepthM = boundaryM;
+  vec3 refrN = normalize(mix(surfN, N, uRefraction));
+  bool below = uIsUnderwater > 0.5;
+  vec3 ray = below ? refract(-V, -N, ASHFOX_WATER_IOR)
+                   : refract(-V, faceforward(refrN, -V, refrN), 1.0 / ASHFOX_WATER_IOR);
+  float side = below ? -1.0 : 1.0;
+  float down = max(abs(ray.y), 0.001);
   if (uHasSceneDepth > 0.5) {
-    float centerThicknessM = isOrthographic ? contactDepthM : contactDepthM * dist / max(vViewZ, 0.001);
-    // Drive refraction with the combined wave + rain-ripple normal deflection relative to surfN.
-    vec3 waveDelta = N - surfN;
-    vec3 refrNormal = isVert < 0.35
-      ? normalize(vec3(waveDelta.x, max(abs(N.y), 0.15), waveDelta.z))
-      : tangN;
-    vec2 refrOffsetPx = ashfoxWaterRefractOffset(refrNormal, centerThicknessM, uRefraction * mix(1.0, 0.75, fallMask), 10.0);
-    float safeDepth = centerDepth;
-    if (dot(refrOffsetPx, refrOffsetPx) > 0.0) {
-      vec2 refrUvRaw = screenUv + refrOffsetPx / max(uResolution, vec2(1.0));
-      // Reject offscreen coordinates, sky/invalid depth, foreground crossings, and dry banks above water.
-      if (ashfoxWaterUvInside(refrUvRaw, 0.002)) {
-        float refrDepth = texture2D(uSceneDepthMap, refrUvRaw).r;
-        if (waterRawDepthValid(refrDepth)) {
-          float refrViewZ = linearizeSceneDepth(refrDepth);
-          if (ashfoxWaterRefrDepthValid(refrViewZ, vViewZ, 0.002)) {
-            vec3 candidateBed = waterScenePosition(refrUvRaw, refrDepth, uSceneProjectionInverse);
-            if (candidateBed.y <= vWorldPos.y + 0.002) {
-              safeDepth = refrDepth;
-              safeRefrUv = refrUvRaw;
-              bedWorldPos = candidateBed;
-            }
+    // The unshifted sample has to pass the same visibility test as the bent ray.
+    float depth = texture2D(uSceneDepthMap, screenUv).r;
+    if (waterRawDepthValid(depth) && linearizeSceneDepth(depth) > vViewZ) {
+      vec3 center = waterScenePosition(screenUv, depth, uSceneProjectionInverse);
+      if ((vWorldPos.y - center.y) * side > 0.0 || fallMask > 0.5) {
+        bedWorldPos = center;
+        bedVisible = true;
+        if (fallMask < 0.5) vertDepthM = abs(vWorldPos.y - center.y);
+      }
+    }
+    if (vertDepthM > 0.0 && fallMask < 0.5 && ray.y * side < 0.0) {
+      // Without a visible aerial surface, project the transmitted direction
+      // at infinity. Packed bed depth cannot supply a height above water.
+      vec4 target = below && !bedVisible ? vec4(ray, 0.0) : vec4(vWorldPos + ray * (vertDepthM / down), 1.0);
+      vec4 projected = uSceneProjection * (viewMatrix * target);
+      vec2 uv = projected.xy / projected.w * 0.5 + 0.5;
+      if (projected.w > 0.0 && ashfoxWaterUvInside(uv, 0.0)) {
+        float raw = texture2D(uSceneDepthMap, uv).r;
+        if (waterRawDepthValid(raw) && linearizeSceneDepth(raw) > vViewZ) {
+          vec3 hit = waterScenePosition(uv, raw, uSceneProjectionInverse);
+          if ((vWorldPos.y - hit.y) * side > 0.0 && dot(hit - vWorldPos, ray) > 0.0) {
+            safeRefrUv = uv;
+            bedWorldPos = hit;
+            vertDepthM = abs(vWorldPos.y - hit.y);
+            bedVisible = true;
           }
         }
       }
     }
-    if (safeRefrUv == screenUv) {
-      if (centerDepthOk > 0.5) {
-        bedWorldPos = waterScenePosition(screenUv, centerDepth, uSceneProjectionInverse);
-      } else {
-        bedWorldPos = vWorldPos;
-      }
-    }
   }
-  vec2 opticalDepths = waterOpticalDepths(vWorldPos, bedWorldPos);
-  float vertDepthM = opticalDepths.y;
-  float cosView = max(abs(V.y), 0.08);
-  float cosViewWater = sqrt(max(1.0 - max(1.0 - cosView * cosView, 0.0) * 0.5627813, 0.08));
-  float viewPathM = uHasSceneDepth > 0.5 ? opticalDepths.x : vertDepthM / cosViewWater;
+  float viewPathM = vertDepthM / (fallMask > 0.5 ? max(abs(dot(ray, surfN)), 0.001) : down);
+  float shoreDepthM = uHasDepth > 0.5 ? boundaryM : vertDepthM;
   float clarity = clamp(uClarity, 0.0, 1.0);
 
   float marine = clamp(vMarine, 0.0, 1.0);
@@ -888,16 +845,16 @@ void main() {
   float rainOvercast = clamp(uRainIntensity * 0.55 + uWetness * 0.15, 0.0, 0.65);
   // Keep indirect hemisphere skylight strictly separate from direct cloud-shadow transmittance.
   vec3 ambientIrrad = uSkyIrradiance * skyAccess;
-  vec3 extinction = mix(uWaterShoreAbsorbCoeff, uWaterAbsorbCoeff, max(marine, smoothstep(0.25, 2.5, vertDepthM)));
+  vec3 extinction = mix(uWaterShoreAbsorbCoeff, uWaterAbsorbCoeff, smoothstep(0.25, 2.5, shoreDepthM));
   float sinSunSq = max(1.0 - max(L.y, 0.0) * max(L.y, 0.0), 0.0);
-  float cosSunWater = sqrt(max(1.0 - sinSunSq * 0.5627813, 0.06));
+  float cosSunWater = sqrt(max(1.0 - sinSunSq / (ASHFOX_WATER_IOR * ASHFOX_WATER_IOR), 0.06));
   float sunPathM = vertDepthM / cosSunWater;
   vec3 transmit = ashfoxWaterTransmittance(extinction, viewPathM, sunPathM);
   vec3 inScatter = ashfoxWaterSingleScatter(uWaterShallowCol, sunIrrad * clamp(L.y, 0.0, 1.0), ambientIrrad);
   vec3 refrBedCol = vec3(0.0);
   vec3 body;
   if (uHasSceneDepth > 0.5) {
-    refrBedCol = texture2D(uSceneColorMap, safeRefrUv).rgb;
+    refrBedCol = bedVisible ? texelFetch(uSceneColorMap, ivec2(safeRefrUv * vec2(textureSize(uSceneColorMap, 0))), 0).rgb : inScatter;
     body = ashfoxBeerLambertBody(refrBedCol, inScatter, transmit);
   } else {
     body = inScatter * (1.0 - transmit);
@@ -906,14 +863,19 @@ void main() {
   float reflAccess = ashfoxWaterReflectionAccess(skyAccess);
   float fresnel = ashfoxSchlickFresnel(max(dot(N, V), 0.0), ASHFOX_WATER_F0);
   vec3 R = reflect(-V, N);
-  R.y = max(R.y, 0.0);
+  // A wave facet pointing back into the water is masked by its neighbours.
+  // Resolve that lobe against the geometric surface, never a horizontal ray.
+  if (!below && fallMask < 0.5 && R.y < V.y) {
+    R = normalize(mix(reflect(-V, surfN), R, smoothstep(0.0, max(V.y, 0.001), R.y)));
+  }
   vec3 ssrRgb = vec3(0.0);
   float ssrConf = 0.0;
+  float hitT = 0.0;
   float ssrGain = clamp(uSsrWeight, 0.0, 1.0);
   if (uHasExternalSsr > 0.5 && ssrGain > 0.001) {
     if (uHasSceneDepth > 0.5) {
       // Current-frame depth trace: validity comes strictly from screen hit confidence.
-      vec4 traced = traceWaterReflection(vWorldPos, R, screenUv);
+      vec4 traced = traceWaterReflection(vWorldPos, R, screenUv, hitT);
       ssrRgb = traced.rgb;
       ssrConf = traced.a * ssrGain;
     } else {
@@ -924,7 +886,27 @@ void main() {
     }
   }
   vec3 envMiss = vec3(0.0);
-  if (ssrConf < 0.999) {
+  if (below) {
+    float travel = boundaryM / max(-R.y, 0.001);
+    envMiss = inScatter;
+    if (ssrConf < 0.999 && boundaryM > 0.0 && R.y < 0.0) {
+      // No bed texel may be visible when looking steeply up. Estimate
+      // diffuse return from the body's albedo and light reaching the bed.
+      envMiss = ashfoxWaterSingleScatter(uWaterShallowCol,
+        sunIrrad * max(L.y, 0.0) * ashfoxBeerLambert(extinction, boundaryM / cosSunWater),
+        ambientIrrad * ashfoxBeerLambert(extinction, boundaryM));
+      vec4 clip = uSceneProjection * (viewMatrix * vec4(vWorldPos + R * travel, 1.0));
+      if (uHasSceneDepth > 0.5 && clip.w > 0.0) {
+        vec2 uv = waterReflectionUv(clip, true);
+        float raw = texture2D(uSceneDepthMap, uv).r;
+        if (waterRawDepthValid(raw) && waterScenePosition(uv, raw, uSceneProjectionInverse).y < vWorldPos.y) {
+          envMiss = texture2D(uSceneColorMap, uv).rgb;
+        }
+      }
+    }
+    envMiss = ashfoxBeerLambertBody(envMiss, inScatter, ashfoxBeerLambert(extinction, travel));
+    ssrRgb = ashfoxBeerLambertBody(ssrRgb, inScatter, ashfoxBeerLambert(extinction, hitT));
+  } else if (ssrConf < 0.999) {
     envMiss = ashfoxWaterReflectionMiss(vWorldPos, R, sampleEnvReflection(R)) * reflAccess;
   }
   vec3 refl = mix(envMiss, ssrRgb, ssrConf);
@@ -986,13 +968,15 @@ void main() {
 
   float foamBandM = uFoamBandWidthM;
   vec2 flowUv = mix(
-    worldXZ - drift * uTime,
+    worldXZ - drift * t,
     vec2(vUv.x * ASHFOX_WATER_UV_METRES * 1.35, fallUvY / (0.85 + 0.25 * gravStretch) - t * 2.15),
     fallMask
   );
   float foamCrest = clamp(max(crestMask, max(fallMask * 0.75, impactMask)), 0.0, 1.0);
   // Contact belongs to the waterline, independent of which submerged wall a ray hits.
   float foam = ashfoxWaterFoam(mix(vUv.x, vertDepthM, vCascade.y), flowUv, t, foamCrest, uFoamStyle, uFoamStrength, foamBandM, uFoamPersistenceS) * (0.35 + 0.65 * distNormFade);
+  float motion = max(foamCrest, max(flowSpd * uFlowSpeed, marine * step(1.5, uFoamStyle)));
+  foam *= clamp(motion, 0.0, 1.0) * max(foamCrest, 1.0 - smoothstep(foamBandM, max(0.001, 2.0 * foamBandM), shoreDepthM));
   float foamMix = clamp(foam * 0.68, 0.0, 0.68);
   vec3 foamCol = uFoamColor * ashfoxWaterIrradiance(ambientIrrad, sunIrrad, max(dot(surfN, L), L.y * fallMask));
   col = mix(col, foamCol, foamMix);
@@ -1002,25 +986,22 @@ void main() {
   vec4 vAshfoxAerial = worldFog(vWorldPos, vSkyAccess);
   col = mix(col, vAshfoxAerial.rgb, vAshfoxAerial.a);
   if (uIsUnderwater > 0.0) {
-    float cosThetaI = max(0.0, dot(-V, N));
-    float winMask = smoothstep(ASHFOX_SNELL_CRIT_MIN, ASHFOX_SNELL_CRIT_MAX, cosThetaI);
-    vec3 refrAirDir = dot(-V, -N) < -ASHFOX_SNELL_CRIT_COS ? normalize(refract(-V, -N, 1.333)) : normalize(vec3(-V.x, 0.05, -V.z));
-    vec3 winSky = ashfoxWaterSkyFallback(refrAirDir, L, uHorizonColor, uSkyColor, uSunColor);
-    vec3 tirCol = vec3(ASHFOX_UW_TINT_RGB) * 0.62 + body * 0.45;
+    // refract returns zero under total internal reflection. On the air
+    // side use the transmitted angle for Fresnel at the critical boundary.
+    float winMask = 1.0 - ashfoxSchlickFresnel(dot(ray, N), ASHFOX_WATER_F0);
+    vec3 winSky = vec3(0.0);
+    if (winMask > 0.0) winSky = bedVisible ? refrBedCol : sampleEnvReflection(ray);
     float godRayGain = uGodRayStrength / ASHFOX_DEFAULT_GOD_RAY_STRENGTH;
     float uwRays = uDaylight > 0.002 ? waterUnderwaterRays(worldXZ, t, L.y, clearSkyGate * (1.0 - fallMask), godRayGain) : 0.0;
-    vec3 uwSurfCol = mix(tirCol, winSky, winMask) + vec3(ASHFOX_UW_TINT_RGB) * sunIrrad * uwRays * (0.35 + 0.65 * winMask);
-    vec3 uwAtten = exp(-dist * vec3(ASHFOX_UW_EXT_RGB) * mix(1.4, 0.6, clamp(uUnderwaterClarity, 0.0, 1.0)));
-    vec3 uwFinal = mix(vec3(ASHFOX_UW_TINT_RGB), uwSurfCol, uwAtten);
+    vec3 uwSurfCol = mix(refl, winSky, winMask) + uWaterShallowCol * sunIrrad * uwRays * (0.35 + 0.65 * winMask);
+    vec3 uwAtten = exp(-dist * extinction * mix(1.4, 0.6, clamp(uUnderwaterClarity, 0.0, 1.0)));
+    vec3 uwFinal = mix(inScatter, uwSurfCol, uwAtten);
     col = mix(col, uwFinal, uIsUnderwater);
     alpha = mix(alpha, mix(0.94, 0.52, winMask), uIsUnderwater);
   }
 
   col = max(col, vec3(0.0));
   if (uHasSceneDepth > 0.5) {
-    if (uIsUnderwater > 0.0 && alpha < 0.999) {
-      col = ashfoxWaterSceneComposite(col, texture2D(uSceneColorMap, screenUv).rgb, alpha);
-    }
     // Refracted bed + Beer-Lambert + single reflection + sun spec are already composited;
     // write opaque alpha=1.0 so NormalBlending preserves water and downstream post keeps valid alpha.
     alpha = 1.0;

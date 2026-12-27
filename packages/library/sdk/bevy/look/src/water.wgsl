@@ -36,16 +36,10 @@ struct AshfoxWaterParams {
     time:f32,
     ripple_phase:f32,
     ripple_rate:f32,
-    daylight: f32,
     rain_intensity: f32,
     sun_dir: vec3<f32>,
-    _pad0: f32,
     sun_color: vec3<f32>,
-    _pad1: f32,
-    sky_color: vec3<f32>,
-    _pad2: f32,
-    horizon_color: vec3<f32>,
-    _pad3: f32,
+
 }
 
 fn ashfox_water_hash21(p: vec2<f32>) -> f32 {
@@ -144,12 +138,4 @@ fn ashfox_water_body(
     let in_scatter = max(scatter_albedo, vec3<f32>(0.0))
         * (max(sky_irrad, vec3<f32>(0.0)) + max(sun_irrad, vec3<f32>(0.0)));
     return bed_linear * transmit + in_scatter * (vec3<f32>(1.0) - transmit);
-}
-
-fn ashfox_water_composite(
-    body: vec3<f32>,
-    reflection: vec3<f32>,
-    cos_theta: f32,
-) -> vec3<f32> {
-    return mix(body, reflection, clamp(ashfox_water_fresnel(cos_theta), 0.0, 1.0));
 }

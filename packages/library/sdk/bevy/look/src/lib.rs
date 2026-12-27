@@ -1442,8 +1442,8 @@ pub struct AshfoxLookPlan {
     pub grade: GradePlan,
     /// Canonical physical sky parameters shared by background, aerial fog, and IBL cubemaps.
     pub sky: SkyParams,
-    /// [`eval_physical_sky`] toward the horizon and the zenith, which water, glass and wet surfaces
-    /// reflect. Integrated once when the plan is resolved, because materials read it every frame.
+    /// [`eval_physical_sky`] toward the horizon and the zenith, for wet surface films.
+    /// Water and glass sample the native environment map. Integrated once when the plan is resolved, because materials read it every frame.
     pub sky_reflection: [[f32; 3]; 2],
     /// Resolved local point lights for the active stage schedule.
     pub lights: Vec<LookLightPlan>,

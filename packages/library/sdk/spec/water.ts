@@ -88,8 +88,6 @@ const WATER_TUNING_DATA = {
   cascadeCoreAlphaMin: 0.54,
   cascadeCoreAlphaMax: 0.66,
   bloomSafeMaxLum: 8.0,
-  snellCritCos: 0.6614,
-  underwaterExtinction: rgb(0.22, 0.065, 0.038),
   underwaterTint: rgb(0.025, 0.19, 0.27),
   toksvigDistMeters: 38.0,
   toksvigRoughnessGain: 0.28,
@@ -155,11 +153,7 @@ export function waterShaderValues(t: WaterTuningSpec = WORLD_WATER_TUNING) {
     DEFAULT_FOAM_STRENGTH: t.defaultFoamStrength,
     CASCADE_CORE_ALPHA_MIN: t.cascadeCoreAlphaMin,
     CASCADE_CORE_ALPHA_MAX: t.cascadeCoreAlphaMax,
-    SNELL_CRIT_MIN: t.snellCritCos - 0.05,
-    SNELL_CRIT_MAX: t.snellCritCos + 0.05,
-    SNELL_CRIT_COS: t.snellCritCos,
-    UW_TINT_RGB: t.underwaterTint,
-    UW_EXT_RGB: t.underwaterExtinction,
+    WATER_IOR: t.ior,
     BLOOM_SAFE_MAX_LUM: t.bloomSafeMaxLum,
   } as const;
 }
