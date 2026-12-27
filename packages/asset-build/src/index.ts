@@ -58,7 +58,6 @@ export {
   validateDeclaredSnapshotFiles,
   validateModelEntryGraph,
 } from './node/planLayout';
-export { readSingleSnapshot } from './node/snapshot';
 export { loadLibraryCatalog } from './node/stdlib';
 
 export { runJob, WORKER_JOB_TIMEOUT_SECONDS } from './node/job';

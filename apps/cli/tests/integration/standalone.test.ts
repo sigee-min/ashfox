@@ -9,7 +9,7 @@ import {
   writeFiles,
   writeWorkspace,
 } from './support/observecheck';
-import { BuildFailure, readSingleSnapshot, readSnapshot } from '@ashfox/asset-build';
+import { BuildFailure, readSnapshot } from '@ashfox/asset-build';
 import { settingsBuild } from './support/standalone';
 import { readObservationFileSnapshot } from '../../src/observe/prepare';
 
@@ -21,11 +21,11 @@ withTempDir('ashfox-standalone-', async (temp) => {
     'a.ashfox': 'ashfox 1\nmodule a { import "./b.ashfox" as b; }\n',
     'b.ashfox': 'ashfox 1\nmodule b { import "./a.ashfox" as a; }\n',
   });
-  assert.throws(() => readSingleSnapshot(path.join(diagDir, 'entry.ashfox')), {
+  assert.throws(() => readSnapshot(path.join(diagDir, 'entry.ashfox')), {
     code: 'source.cycle',
   });
   writeFiles(diagDir, { 'b.ashfox': 'ashfox 1\nmodule b { import "./missing.ashfox" as m; }\n' });
-  assert.throws(() => readSingleSnapshot(path.join(diagDir, 'entry.ashfox')), {
+  assert.throws(() => readSnapshot(path.join(diagDir, 'entry.ashfox')), {
     code: 'source.import',
   });
   const renderErr = (file: string) => {

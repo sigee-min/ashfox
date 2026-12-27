@@ -290,7 +290,3 @@ export const assertSnapshot = (snapshot: Snapshot): void => {
     throw new BuildFailure('source.changed', 'Source changed during compilation');
   }
 };
-
-/** Observation deliberately ignores ancestor build configuration. */
-export const readSingleSnapshot = (input: string): Snapshot =>
-  readStandalone(path.resolve(input), readText);

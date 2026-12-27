@@ -6,13 +6,11 @@ import { defaultPaths } from './defaults';
 import { sourceEdges, virtualLibraryLogicalPath } from './resolve';
 import { compareText } from '@ashfox/internal-contracts';
 
-/** Traverse the same bound exports for authored files and for catalog dependencies. */
-export const mergeVirtualLibraryFiles = (
+const indexLibraryInputs = (
   config: DirectoryWorkspace,
   files: readonly DirectoryFile[],
   catalog?: ReadonlyMap<string, string>,
 ) => {
-  if (!config.libraries?.length) return { config, files };
   const available = new Map<string, string>();
   for (const [spec, source] of catalog ?? [])
     available.set(virtualLibraryLogicalPath(spec), source);
@@ -27,6 +25,17 @@ export const mergeVirtualLibraryFiles = (
   const queue = files.filter((file) => !modules.has(file.path));
   const present = new Set(queue.map((f) => f.path));
   for (const file of files) if (modules.has(file.path)) available.set(file.path, file.source);
+  return { packages, available, queue, present };
+};
+
+/** Traverse the same bound exports for authored files and for catalog dependencies. */
+export const mergeVirtualLibraryFiles = (
+  config: DirectoryWorkspace,
+  files: readonly DirectoryFile[],
+  catalog?: ReadonlyMap<string, string>,
+) => {
+  if (!config.libraries?.length) return { config, files };
+  const { packages, available, queue, present } = indexLibraryInputs(config, files, catalog);
   const own = new Map(queue.map((file) => [file, sourceEdges(file.source)]));
   const world = [...own.values()].some((edge) => edge.kind === 'world');
   const designs = world || [...own.values()].some((edge) => edge.needsStructureDesigns);
