@@ -359,6 +359,7 @@ export class PostPipeline {
   /** Reuse the frame's exact material keys, including joint, array, cutout and
    * instancing variants. Never allocate a motion id or sample a pose here. */
   compileSurfaces(holder: THREE.Object3D, scene: THREE.Scene, camera: THREE.Camera) {
+    const materials = this.motion.compileIds(holder, camera);
     const originals = new Map<THREE.Mesh, THREE.Material | THREE.Material[]>();
     const batch = new THREE.Group();
     batch.visible = false;
@@ -372,7 +373,8 @@ export class PostPipeline {
         originals.set(mesh, mesh.material);
         mesh.material = variants;
       });
-      return this.renderer.compile(batch, camera, scene);
+      for (const material of this.renderer.compile(batch, camera, scene)) materials.add(material);
+      return materials;
     } finally {
       for (const [mesh, material] of originals) mesh.material = material;
     }
@@ -1042,6 +1044,7 @@ export class PostPipeline {
   }
 
   dispose(): void {
+    this.gbuffer.dispose();
     this.motion.dispose();
     this.screenLighting.dispose();
     this.targets.release();

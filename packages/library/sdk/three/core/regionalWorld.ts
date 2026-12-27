@@ -49,7 +49,7 @@ import { createPhase2FrameController } from './temporalCamera/frameBindings';
 import type { Phase2AreaLightInput, Phase2ProducerBundle } from './temporalCamera/frame/contracts';
 import type { createWorldAmbience } from './worldAmbience';
 import { AshfoxPostGraph } from './post';
-import { createAshfoxWorldAtmosphere, sceneExposure } from './worldAtmo';
+import { createAshfoxWorldAtmosphere, registerSkyBakeOwner, sceneExposure } from './worldAtmo';
 import { bindChunkFloraMeshes, releaseFloraDepthMaterials } from './worldFlora';
 import { resolveCameraWorldPosition, WorldFrameClock } from './worldFrame';
 import { applyWorldLens, readWorldQuality, setWorldCamera } from './worldIntent';
@@ -230,6 +230,7 @@ class RegionalWorld {
   private precompiles = false;
   private preparation?: Promise<void>;
   private sky: THREE.Mesh | undefined;
+  private releaseSky?: () => void;
 
   private activeTime: string;
   private profile: AshfoxWorldStateMeta['weatherPresets'][number] | undefined;
@@ -529,6 +530,8 @@ class RegionalWorld {
       if (options.enableAtmosphere ?? Boolean(this.renderer)) {
         this.attachAtmosphere(this.renderer, options.camera);
       }
+      if (this.post && options.camera instanceof THREE.PerspectiveCamera)
+        this.preparation = this.post.prewarm(scene, options.camera, { producers: this.producers });
       this.precompiles = true;
       this.compile(root);
       await this.appear();
@@ -607,6 +610,10 @@ class RegionalWorld {
     if (!this.precompiles || !this.attachedCamera) return;
     this.producers?.hookGi(holder);
     this.programs.start(holder, this.attachedCamera);
+    // The first compile supplies the relief fade distance. Select near and far
+    // instances now, before compiling the variants the post graph will draw.
+    if (holder === this.root)
+      this.draw.reach(resolveCameraWorldPosition(this.attachedCamera, this.cameraPosition));
     if (this.post && this.attachedCamera instanceof THREE.PerspectiveCamera) {
       const task = this.post.prewarm(
         this.options.scene,
@@ -615,10 +622,13 @@ class RegionalWorld {
         {
           holder,
           sky: holder === this.root ? this.sky : undefined,
+          water:
+            holder === this.root && this.world.water.length
+              ? this.producers?.depthSurface
+              : undefined,
           track: (materials) => this.programs.track(materials),
         },
       );
-      if (holder === this.root) this.preparation = task;
       task.catch((error: unknown) => this.failures.push({ label: 'post preparation', error }));
     }
     this.programs.track(
@@ -1019,6 +1029,7 @@ class RegionalWorld {
   }
 
   private createAtmosphere(camera: THREE.Camera | undefined, enabled: boolean) {
+    this.releaseSky ??= registerSkyBakeOwner(this.renderer);
     const atmosphere = createAshfoxWorldAtmosphere(this.options.scene, this.renderer, {
       quality: this.quality,
       wetnessController: this.wetness,
@@ -1338,6 +1349,7 @@ class RegionalWorld {
     for (const entity of this.dynamicEntities) ENTITY_OWNERS.delete(entity);
     this.dynamicEntities.clear();
     this.atmosphere?.dispose();
+    this.releaseSky?.();
     this.atmosphere = undefined;
     this.skyFill = undefined;
     // After the atmosphere: it compiles the sky it keeps against the lights the frames had.

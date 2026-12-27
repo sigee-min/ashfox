@@ -113,6 +113,7 @@ export class AshfoxPostGraph {
   private lastSurfaceWetness = 0;
   private lastPuddleCoverage = 0;
   private readonly prewarmPasses = makePrewarmSlot();
+  private passCompiles = 0;
   private readonly prewarmSun = makePrewarmSlot();
   private readonly prewarmWeather = makePrewarmSlot();
   private readonly prewarmPoint = makePrewarmSlot();
@@ -744,6 +745,24 @@ export class AshfoxPostGraph {
     return group;
   }
 
+  // The scene's depth attachment belongs to a different history target.
+  // A warm-up may be the only use before disposal, so use an independent target.
+  private warmTarget() {
+    return this.pipe.targets.sceneLit ?? this.pipe.targets.scene!;
+  }
+
+  private compilePasses(w: number, h: number) {
+    this.ensureTargets(w, h);
+    const pending = withRenderPassState(this.renderer, () =>
+      this.pipe.compilePasses(this.warmTarget()),
+    );
+    this.passCompiles++;
+    return pending.finally(() => {
+      this.passCompiles--;
+      if (this.disposed && !this.passCompiles) this.pipe.dispose();
+    });
+  }
+
   private prewarmKey(scene: THREE.Scene, w: number, h: number) {
     const fogVariant = scene.fog ? (scene.fog instanceof THREE.FogExp2 ? 2 : 1) : 0;
     const shadowVariant = this.renderer.shadowMap.enabled ? this.renderer.shadowMap.type : -1;
@@ -761,6 +780,7 @@ export class AshfoxPostGraph {
     incoming?: {
       holder: THREE.Object3D;
       sky?: THREE.Mesh;
+      water?: Phase2ProducerBundle['depthSurface'];
       track: (materials: Iterable<THREE.Material>) => void;
     },
   ): Promise<void> {
@@ -768,6 +788,17 @@ export class AshfoxPostGraph {
     const size = this.renderer.getDrawingBufferSize(this.pipe.texelTmp);
     const w = Math.max(1, Math.floor(size.x));
     const h = Math.max(1, Math.floor(size.y));
+    if (incoming) {
+      this.ensureTargets(w, h);
+      withRenderPassState(this.renderer, () => {
+        this.renderer.setRenderTarget(this.warmTarget());
+        if (incoming.water) incoming.track(incoming.water.compileOpaque(this.renderer));
+        if (incoming.sky) incoming.track(this.renderer.compile(incoming.sky, camera, scene));
+        incoming.track(this.pipe.compileSurfaces(incoming.holder, scene, camera));
+      });
+      // The regional owner polls these programs with the tile's cancellation token.
+      return Promise.resolve();
+    }
     const producers =
       options?.producers ??
       (scene.userData as { __ashfoxPhase2Producers?: Phase2ProducerBundle })
@@ -799,19 +830,8 @@ export class AshfoxPostGraph {
     const tasks: Promise<void>[] = [];
     if ('isWebGLRenderer' in this.renderer) {
       tasks.push(
-        this.runPrewarmSlot(this.prewarmPasses, baseKey, ctxGen, () => {
-          this.ensureTargets(w, h);
-          return withRenderPassState(this.renderer, () =>
-            this.pipe.compilePasses(this.pipe.targets.scene!),
-          );
-        }),
+        this.runPrewarmSlot(this.prewarmPasses, baseKey, ctxGen, () => this.compilePasses(w, h)),
       );
-      if (incoming)
-        withRenderPassState(this.renderer, () => {
-          this.renderer.setRenderTarget(this.pipe.targets.scene!);
-          if (incoming.sky) incoming.track(this.renderer.compile(incoming.sky, camera, scene));
-          incoming.track(this.pipe.compileSurfaces(incoming.holder, scene, camera));
-        });
     }
     if (sun?.prewarm) {
       const sunKey = `${baseKey}|${prewarmId(liveProducers)}|${prewarmId(sun)}|${prewarmId(sun.prewarm)}`;
@@ -828,7 +848,7 @@ export class AshfoxPostGraph {
       tasks.push(
         this.runPrewarmSlot(this.prewarmWeather, weatherKey, ctxGen, () => {
           this.ensureTargets(w, h);
-          const sceneTarget = this.pipe.targets.scene;
+          const sceneTarget = this.warmTarget();
           return withRenderPassState(this.renderer, () => {
             this.renderer.toneMapping = THREE.NoToneMapping;
             this.renderer.toneMappingExposure = 1;
@@ -908,13 +928,10 @@ export class AshfoxPostGraph {
     this.prewarmCanvas?.removeEventListener('webglcontextrestored', this.onPrewarmRestored);
     this.prewarmCanvas = undefined;
     this.prewarmWeatherGroup = undefined;
-    const pending = this.prewarmPasses.promise;
     this.invalidatePrewarm(true);
     this.continuationDepth.dispose();
     // Three polls the material's current program until compileAsync settles.
-    const release = () => this.pipe.dispose();
-    if (pending) void pending.then(release, release);
-    else release();
+    if (!this.passCompiles) this.pipe.dispose();
   }
 }
 
