@@ -222,7 +222,7 @@ module terrain {
   }
   export design SidewalkPaverSurface : surface {
     tiles = [sidewalk_paver];
-    texture = textures.sidewalk_paver_texture; material = ceramic_tile; variation = mirror; connect = 2; border = curb_stone;
+    texture = textures.sidewalk_paver_texture; material = stone; variation = mirror; connect = 2; border = curb_stone;
     porosity = 0.36;
     flags = { wet = true; snow = true; };
   }

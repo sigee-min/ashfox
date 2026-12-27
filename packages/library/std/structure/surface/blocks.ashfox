@@ -9,7 +9,7 @@ module blocks {
   export design block_smooth_stone : surface_texture {
     seed = 302; relief = 0.006;
     ramp = [#a4a8ac, #a4a8ac, #a4a8ac, #a4a8ac, #a4a8ac, #a4a8ac, #a4a8ac, #b0b4b8, #b0b4b8, #bcc0c4, #bcc0c4, #bcc0c4, #bcc0c4, #bcc0c4, #bcc0c4, #bcc0c4];
-    layers = [{ kernel = fbm; scale = 4; octaves = 3; amount = 1; }];
+    layers = [{ kernel = masonry_bevel; scale = 1; rows = 1; stagger = 0; bevel = 0.02; width = 1.5px; joint_depth = 0.6; amount = 0.85; }, { kernel = fbm; scale = 4; octaves = 3; amount = 0.15; }];
     roughness = { base = 0.84; from_height = -0.05; };
   }
   export design block_tuff : surface_texture {
