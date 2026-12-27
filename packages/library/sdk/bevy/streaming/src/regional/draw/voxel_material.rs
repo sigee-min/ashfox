@@ -52,7 +52,18 @@ pub fn ground(
     }
 }
 
-/// Register the optional draw materials before Bevy finishes plugin setup.
+pub(super) fn register<M: Material>(app: &mut App)
+where
+    M::Data: Eq + std::hash::Hash + Clone,
+{
+    use bevy::render::erased_render_asset::ErasedRenderAssetPlugin;
+    Plugin::build(&MaterialPlugin::<M>::default(), app);
+    Plugin::finish(
+        &ErasedRenderAssetPlugin::<MeshMaterial3d<M>>::default(),
+        app,
+    );
+}
+/// Register the native draw materials during regional plugin setup.
 pub fn install(app: &mut App) {
     super::trim::install(app);
     app.world_mut()
@@ -62,11 +73,9 @@ pub fn install(app: &mut App) {
             Shader::from_wesl(include_str!("voxel.wgsl"), "ashfox_voxel.wesl"),
         )
         .unwrap();
-    app.add_plugins((
-        MaterialPlugin::<Shell>::default(),
-        MaterialPlugin::<Ground>::default(),
-        MaterialPlugin::<Pane>::default(),
-    ));
+    super::voxel_material::register::<Shell>(app);
+    super::voxel_material::register::<Ground>(app);
+    super::voxel_material::register::<Pane>(app);
 }
 
 impl MaterialExtension for Pages {

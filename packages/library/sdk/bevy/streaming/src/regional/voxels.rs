@@ -14,9 +14,12 @@ use ashfox_voxel_core::{
 use serde::Deserialize;
 use std::sync::Arc;
 
+mod operations;
+pub(crate) use operations::Scratch;
+pub use operations::{RegionalVoxels, VoxelAction, VoxelEdit, VoxelError, VoxelRevision};
 mod resident;
 mod trim;
-pub use resident::{Input, Resident, Work, prepare};
+pub(crate) use resident::{BUDGET, Resident};
 pub use trim::Role;
 
 #[derive(Deserialize)]
@@ -340,7 +343,7 @@ impl Generation<'_> {
 }
 pub struct Layout<'a> {
     pub tiles: Vec<Tile<'a>>,
-    sections: Vec<Vec<usize>>,
+    pub(crate) sections: Vec<Vec<usize>>,
 }
 
 impl Catalogue<'_> {

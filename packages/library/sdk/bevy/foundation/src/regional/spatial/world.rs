@@ -1,6 +1,6 @@
 //! Bounded native queries. One immutable tree per logical leaf, independent of draw residency.
 use super::*;
-use crate::regional::{RegionalDirty, RegionalEdits};
+
 use crate::{AshfoxOriginConfig, AshfoxSet, OriginAnchor};
 use bevy::prelude::{
     App, Commands, First, IntoScheduleConfigs, Plugin, Res, ResMut, Resource, Update,
@@ -567,7 +567,7 @@ impl SpatialTicket {
 }
 
 /// Logical collision residency. Insert as a resource on either client or server.
-/// Use `Commands::queue` in StreamDiff to publish loads and edits before SpawnBudget.
+/// Use `Commands::queue` in StreamDiff to publish loads before SpawnBudget.
 /// Hold `Res<SpatialWorld>` until all batches join, before any exclusive writes.
 #[derive(Resource)]
 pub struct SpatialWorld {
@@ -635,34 +635,6 @@ impl SpatialWorld {
     /// Preallocate one reader for this world's contact cap.
     pub fn scratch(&self) -> SpatialScratch {
         SpatialScratch::new(self.budget.contacts)
-    }
-
-    /// Carry live poses and the cache clock across an already validated edit.
-    /// Geometry and the query allowance belong to the incoming snapshot.
-    pub fn inherit_motion(&mut self, old: &mut Self) {
-        self.epoch = old.epoch.wrapping_add(1);
-        self.origin = old.origin;
-        self.seconds = old.seconds;
-        self.moving = std::mem::take(&mut old.moving);
-        self.overrides = std::mem::take(&mut old.overrides);
-        for (id, next) in &mut self.structures {
-            let Some(previous) = old.structures.get(id) else {
-                continue;
-            };
-            next.revision = previous.revision + u64::from(previous.archetype != next.archetype);
-            if next.state.frames.keys().eq(previous.state.frames.keys()) {
-                next.state = previous.state.clone();
-                for key in &next.cells {
-                    self.leaves
-                        .get_mut(key)
-                        .unwrap()
-                        .structures
-                        .get_mut(id)
-                        .unwrap()
-                        .pose(&next.state, self.scale * 16.);
-                }
-            }
-        }
     }
 
     /// Query cache key for membership, revision, poses and contact velocities.
@@ -761,23 +733,6 @@ impl SpatialWorld {
         }
     }
     /// Immediately after a successful swap, invalidate its exact dependency set together.
-    /// Each dirty leaf stays unknown until its replacement is published.
-    pub fn commit(&mut self, edits: &RegionalEdits, dirty: &[RegionalDirty]) -> bool {
-        let mut next = self.revision.clone();
-        next.revision += 1;
-        if edits.revision() != &next || dirty.is_empty() {
-            return false;
-        }
-        for change in dirty {
-            if let Some(tile) = edits.tile(&change.key) {
-                self.evict(tile.key());
-            }
-        }
-        self.pending.clear();
-        self.epoch += 1;
-        self.revision = next;
-        true
-    }
     /// Placement revision for a live logical resident.
     pub fn leaf_revision(&self, id: &str) -> Option<u64> {
         let held = self.structures.get(id)?;

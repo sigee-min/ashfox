@@ -1,9 +1,9 @@
 //! Logical streaming is driven by gameplay residency, independently of render LOD.
-use super::{plugin::AshfoxRegionalState, source::RegionalSections, tile::read_list};
+use super::{plugin::AshfoxRegionalState, tile::read_list};
 use super::{source::RegionalSource, world::OpenWorld};
 use ashfox_bevy_foundation::regional::RegionalIndex;
 use ashfox_bevy_foundation::regional::{
-    RegionalEdits, RegionalFileRef, RegionalHeader, RegionalPlacement, TileKey,
+    RegionalFileRef, RegionalHeader, RegionalPlacement, TileKey,
     spatial::{
         SpatialAllowance, SpatialBody, SpatialLeaf, SpatialTicket, SpatialWorld, read_spatial,
         spatial_leaf, spatial_neighbours,
@@ -43,13 +43,7 @@ impl OpenWorld {
         current: Option<&mut SpatialWorld>,
     ) -> Result<(), String> {
         let mut collision = std::mem::take(&mut self.collision);
-        let result = collision.advance(
-            self,
-            at,
-            current,
-            self.stream.edits.as_ref(),
-            (&self.index, &self.source),
-        );
+        let result = collision.advance(self, at, current, (&self.index, &self.source));
         self.collision = collision;
         result
     }
@@ -61,11 +55,11 @@ impl Collision {
         open: &OpenWorld,
         at: DVec3,
         current: Option<&mut SpatialWorld>,
-        edits: Option<&RegionalEdits>,
+
         catalog: (&Arc<RegionalIndex>, &RegionalSource),
     ) -> Result<(), String> {
         let h = &open.index.header;
-        let revision = edits.map_or(&open.base, RegionalEdits::revision);
+        let revision = &open.base;
         let wanted: BTreeSet<_> = ring(h, at).collect();
         self.ready = false;
         let current = current.filter(|w| w.revision() == revision);
@@ -117,7 +111,7 @@ impl Collision {
             if let std::collections::btree_map::Entry::Vacant(entry) = self.pending.entry(key) {
                 let ticket = world.request(key);
                 let task = open
-                    .read_leaf(&ticket, edits, catalog)
+                    .read_leaf(&ticket, catalog)
                     .ok_or("invalid collision ticket")?;
                 entry.insert((ticket, task));
             }
@@ -155,7 +149,7 @@ impl AshfoxRegionalState {
         ticket: &SpatialTicket,
     ) -> Option<Task<Result<SpatialLeaf, String>>> {
         let open = self.open.as_ref()?;
-        let read = open.read_leaf(ticket, self.edits(), (&open.index, &open.source))?;
+        let read = open.read_leaf(ticket, (&open.index, &open.source))?;
         Some(IoTaskPool::get().spawn(async move { read.await.map(|(leaf, _)| leaf) }))
     }
 }
@@ -163,7 +157,7 @@ impl OpenWorld {
     fn read_leaf(
         &self,
         ticket: &SpatialTicket,
-        edits: Option<&RegionalEdits>,
+
         (index, source): (&Arc<RegionalIndex>, &RegionalSource),
     ) -> Option<Read> {
         let open = self;
@@ -171,7 +165,7 @@ impl OpenWorld {
         let revision = ticket.revision();
         let h = &open.index.header;
         let tile = ticket.tile();
-        if revision != edits.map_or(&open.base, RegionalEdits::revision)
+        if revision != &open.base
             || ticket.side() != h.block_meters * f64::from(h.tile_blocks)
             || tile.level != 0
         {
@@ -188,48 +182,29 @@ impl OpenWorld {
             } else {
                 &["placements"]
             };
-            let changed = if let Some(pack) = edits.and_then(|e| e.payload(&id)) {
-                let record = edits?.tile(&id)?;
-                Some((
-                    record.placements,
-                    RegionalSections::committed(record, pack, names),
-                ))
-            } else {
-                None
-            };
-            let record = edits
-                .and_then(|e| e.tile(&id))
-                .or_else(|| index.tiles.get(&key))?;
+            let record = index.tiles.get(&key)?;
             let digest = record
                 .sections
                 .get("spatial")
                 .map(|r| (r.sha256.clone(), r.length));
-            owners.push((key, id, names, changed, digest));
+            owners.push((key, id, names, digest));
         }
         Some(IoTaskPool::get().spawn(async move {
             let header = &index.header;
             let mut placements = BTreeMap::new();
             let mut needed = BTreeSet::new();
             let mut terrain = None;
-            for (key, id, names, changed, digest) in owners {
-                let (expected, sections) = if let Some(pair) = changed {
-                    pair
-                } else {
-                    let record = index.tiles.get(&key).ok_or("missing placement owner")?;
-                    (record.placements, source.sections(record, names).await?)
-                };
+            for (key, id, names, digest) in owners {
+                let record = &index.tiles[&key];
+                let expected = record.placements;
+                let sections = source.sections(record, names).await?;
                 let list = AsyncComputeTaskPool::get()
                     .spawn(async move {
                         let list = read_list::<RegionalPlacement>(sections.get("placements"))?;
                         Ok::<_, String>((list, sections))
                     })
                     .await?;
-                let (mut list, sections) = list;
-                for placement in &mut list {
-                    if let Some(&slot) = source.active.get(&placement.id) {
-                        placement.archetype = slot;
-                    }
-                }
+                let (list, sections) = list;
                 if key == tile {
                     let (sha, size) = digest.ok_or("missing spatial range")?;
                     terrain = Some(

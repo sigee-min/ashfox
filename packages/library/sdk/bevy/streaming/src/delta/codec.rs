@@ -1,6 +1,6 @@
 use super::{Check, DeltaError, require};
-use crate::foundation::regional::spatial::Frame;
 use DeltaError::{Invalid, Oversized};
+use ashfox_bevy_foundation::regional::spatial::Frame;
 
 const LIMIT: usize = 8 * 1024 * 1024;
 const HEADER: &[u8] = b"AFXD\x01";

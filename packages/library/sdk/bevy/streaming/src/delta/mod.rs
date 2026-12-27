@@ -1,6 +1,6 @@
 //! Portable fixed-step cuts. Storage and the isolated base factory belong to the host.
 mod codec;
-use crate::{BlockAction, BlockCommand, foundation::regional::RegionalRevision};
+use ashfox_bevy_foundation::regional::RegionalRevision;
 pub use codec::*;
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -17,6 +17,8 @@ pub enum DeltaError {
     Busy,
     /// The isolated world could not be built.
     Unavailable,
+    /// A full application save was supplied to a voxel-only operation.
+    ApplicationContent,
 }
 type Check<T> = Result<T, DeltaError>;
 fn require(ok: bool) -> Check<()> {
@@ -175,91 +177,53 @@ impl DeltaDocument {
         doc.check(base)?;
         Ok(doc)
     }
-}
 
-/// Reduce successful regional receipts to one change per absolute cell.
-pub struct DeltaBlocks {
-    revision: RegionalRevision,
-    patch: BTreeMap<[i32; 3], DeltaCell>,
-    cut: u64,
-    pending: bool,
-}
-impl DeltaBlocks {
-    /// Start from the current runtime revision and its validated sparse patch.
-    pub fn new(revision: RegionalRevision, saved: Option<&DeltaDocument>) -> Check<Self> {
-        if let Some(doc) = saved
-            && (doc.world != revision.world || doc.base_digest != revision.base_digest)
+    /// Extract the canonical voxel cut of a validated full save.
+    pub fn voxel_projection(&self) -> Check<Vec<u8>> {
+        Self {
+            world: self.world.clone(),
+            base_digest: self.base_digest.clone(),
+            revision: self.revision,
+            cells: self.cells.clone(),
+            tick: 0,
+            period: 1.,
+            removed: vec![],
+            entities: vec![],
+            interactions: vec![],
+            sequences: vec![],
+            windows: vec![],
+        }
+        .serialize()
+    }
+
+    pub(crate) fn read_cut(bytes: &[u8]) -> Check<Self> {
+        let doc = decode(bytes)?;
+        if doc.tick != 0
+            || doc.period != 1.
+            || !doc.removed.is_empty()
+            || !doc.entities.is_empty()
+            || !doc.interactions.is_empty()
+            || !doc.sequences.is_empty()
+            || !doc.windows.is_empty()
         {
+            return Err(DeltaError::ApplicationContent);
+        }
+        doc.check_order()?;
+        require(
+            (doc.revision != 0 || doc.cells.is_empty())
+                && doc.cells.iter().all(|c| c.before != c.after),
+        )?;
+        Ok(doc)
+    }
+
+    /// Replace only the voxel cut, preserving the application's fixed-step state.
+    pub fn with_voxel_cut(mut self, bytes: &[u8]) -> Check<Self> {
+        let cut = Self::read_cut(bytes)?;
+        if cut.world != self.world || cut.base_digest != self.base_digest {
             return Err(DeltaError::Stale);
         }
-        Ok(Self {
-            cut: saved.map_or(revision.revision, |s| s.revision),
-            revision,
-            pending: false,
-            patch: saved
-                .into_iter()
-                .flat_map(|s| &s.cells)
-                .map(|c| (c.cell, c.clone()))
-                .collect(),
-        })
-    }
-    /// Call before staging an asynchronous command.
-    pub fn begin(&mut self) -> Check<()> {
-        if self.pending {
-            return Err(DeltaError::Busy);
-        }
-        self.pending = true;
-        Ok(())
-    }
-    /// Release the cut after a failed or cancelled receipt.
-    pub fn cancelled(&mut self) {
-        self.pending = false;
-    }
-    /// Consume only the successful result of BlockReceipt::poll.
-    pub fn committed(&mut self, command: &BlockCommand, next: RegionalRevision) -> Check<()> {
-        let mut expected = self.revision.clone();
-        expected.revision = expected.revision.checked_add(1).ok_or(DeltaError::Stale)?;
-        if self.cut >= (1 << 53) - 1 || command.expected != self.revision || next != expected {
-            return Err(DeltaError::Stale);
-        }
-        let mut changes = BTreeMap::new();
-        for e in &command.changes {
-            let from = (e.action == BlockAction::Break).then(|| e.material.clone());
-            let old = self.patch.get(&e.cell);
-            require(!changes.contains_key(&e.cell) && old.is_none_or(|c| c.after == from))?;
-            let before = old.map_or(from, |c| c.before.clone());
-            let after = (e.action == BlockAction::Place).then(|| e.material.clone());
-            changes.insert(
-                e.cell,
-                DeltaCell {
-                    cell: e.cell,
-                    before,
-                    after,
-                },
-            );
-        }
-        for (key, c) in changes {
-            if c.before == c.after {
-                self.patch.remove(&key);
-            } else {
-                self.patch.insert(key, c);
-            }
-        }
-        self.revision = next;
-        self.cut += 1;
-        self.pending = false;
-        Ok(())
-    }
-    /// Current runtime revision and logical cut, once all receipts are settled.
-    pub fn settled(&self) -> Check<(&RegionalRevision, u64)> {
-        if self.pending {
-            Err(DeltaError::Busy)
-        } else {
-            Ok((&self.revision, self.cut))
-        }
-    }
-    /// Absolute patch at the last accepted receipt.
-    pub fn cells(&self) -> Vec<DeltaCell> {
-        self.patch.values().cloned().collect()
+        self.cells = cut.cells;
+        self.revision = cut.revision;
+        Ok(self)
     }
 }

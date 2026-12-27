@@ -65,7 +65,7 @@ impl Bank {
 }
 
 /// Double-buffered native page storage for a resident set of tiles.
-pub struct Arena<'a> {
+pub struct Arena {
     /// Storage binding shared by all material groups of this arena.
     pub buffers: Vec<Buffer>,
     banks: Vec<Bank>,
@@ -82,7 +82,7 @@ pub struct Arena<'a> {
     lost: Arc<AtomicBool>,
     device: RenderDevice,
     queue: RenderQueue,
-    revision: Option<Revision<'a>>,
+    revision: Option<(u64, u64)>,
 }
 
 /// Conditions checked before exchanging the visible and staged revision.
@@ -95,7 +95,7 @@ pub struct Upload<'a> {
     pub authorized: &'a dyn Fn() -> bool,
 }
 
-impl<'a> Arena<'a> {
+impl Arena {
     /// Reserve both complete ranges per tile before accepting any edit.
     pub fn new(
         device: &RenderDevice,
@@ -336,7 +336,7 @@ impl<'a> Arena<'a> {
     /// Upload the cold revision once and return its draw ranges in tile order.
     pub fn populate(
         &mut self,
-        world: &World<'a>,
+        world: &World,
         layout: &Layout,
         materials: &[u32],
     ) -> Result<&[Draw], Error> {
@@ -364,7 +364,7 @@ impl<'a> Arena<'a> {
         })?;
         self.fence()?;
         self.exchange();
-        self.revision = Some(world.revision());
+        self.revision = Some((world.revision().generation, world.revision().revision));
         Ok(&self.active)
     }
 
@@ -390,7 +390,7 @@ impl<'a> Arena<'a> {
     }
 
     /// Fence the dirty ranges, commit the query world and update draw tags in the same exclusive step.
-    pub fn publish(
+    pub fn publish<'a>(
         &mut self,
         pending: Pending<'_, 'a>,
         tiles: &[Tile],
@@ -401,7 +401,12 @@ impl<'a> Arena<'a> {
         if self.lost.load(Ordering::Acquire) || !(frame.authorized)() {
             return Err(Error::Unavailable);
         }
-        if Some(pending.current().revision()) != self.revision || tiles.len() != self.active.len() {
+        if Some((
+            pending.current().revision().generation,
+            pending.current().revision().revision,
+        )) != self.revision
+            || tiles.len() != self.active.len()
+        {
             return Err(Error::Stale);
         }
         if frame.anchors.len() > self.visibility.capacity() {
@@ -444,7 +449,7 @@ impl<'a> Arena<'a> {
         }
         let committed = pending.commit(self.next.len(), frame.occupants)?;
         self.exchange();
-        self.revision = Some(committed);
+        self.revision = Some((committed.generation, committed.revision));
         for &(id, slot) in &self.switched {
             for detail in &mut self.details {
                 detail.commit(id, slot);
@@ -453,4 +458,265 @@ impl<'a> Arena<'a> {
         apply(&self.next, &self.visibility, &self.switched);
         Ok(committed)
     }
+}
+
+use super::{
+    trim::VisibilityPage as BankPage,
+    voxel_material::{Buckets, Ground, Pages, Pane, Shell},
+};
+use crate::regional::{
+    AshfoxRegionalState,
+    voxels::{BUDGET, Resident},
+    world::OpenWorld,
+};
+use ashfox_bevy_foundation::regional::TileKey;
+use ashfox_bevy_look::{AshfoxGlassMaterial, AshfoxWetMaterial};
+use bevy::prelude::{AlphaMode, Assets, Commands, Entity, Handle, Mut, Visibility, World as Ecs};
+use std::collections::HashMap;
+
+struct Surface {
+    terrain: Handle<Ground>,
+    opaque: Handle<Shell>,
+    cut: Handle<Shell>,
+    glass: Handle<Pane>,
+}
+pub(crate) struct Picture {
+    arena: Arena,
+    buckets: Buckets,
+    materials: Vec<u32>,
+    surfaces: Vec<Surface>,
+    owners: Vec<TileKey>,
+    draws: Vec<[Option<Entity>; 3]>,
+    pub(super) retained:
+        HashMap<bevy::asset::AssetId<bevy::mesh::Mesh>, Option<Handle<bevy::mesh::Mesh>>>,
+    pub(super) details: HashMap<u64, ([BankPage; 2], usize)>,
+}
+
+impl Picture {
+    fn new(ecs: &mut Ecs, open: &OpenWorld, live: &Resident) -> Result<Self, Error> {
+        let layout = live.borrow_layout();
+        let linked = live.borrow_linked();
+        let world = live.borrow_world();
+        let materials: Vec<_> = linked
+            .data
+            .materials
+            .iter()
+            .map(|m| u32::from(m.layer.unwrap_or_default()))
+            .collect();
+        let mut arena = Arena::new(
+            ecs.resource(),
+            ecs.resource(),
+            &layout.tiles,
+            world,
+            BUDGET,
+            0,
+            Arc::default(),
+        )?;
+        let mut details = HashMap::new();
+        for (&id, (_, _, section)) in &linked.owners {
+            let pages = arena.bind_details(world, &linked.data.sections[*section], id)?;
+            details.insert(id, (pages, 0));
+        }
+        arena.populate(world, layout, &materials)?;
+        let buckets = Buckets::new(&mut ecs.resource_mut(), BUDGET.quads)?;
+        let mut base = AshfoxWetMaterial::default();
+        base.base.metallic = 1.;
+        base.base.perceptual_roughness = 1.;
+        if let Some(tex) = &open.picture.arrays {
+            let ext = &mut base.extension;
+            ext.layer_base = Some(tex.base.clone());
+            ext.layer_mr = Some(tex.mr.clone());
+            ext.layer_normal = Some(tex.normal.clone());
+            ext.layers.uv_scale = 1.;
+            ext.layers.glow_from = tex.glow_from;
+            ext.layers.surfaces = tex.surfaces;
+        }
+        let mut mask = base.clone();
+        mask.base.alpha_mode = AlphaMode::Mask(0.5);
+        let mut pane = AshfoxGlassMaterial::default();
+        pane.base.alpha_mode = AlphaMode::Premultiplied;
+        let ground = ecs
+            .resource::<Assets<super::material::RegionalTerrainMaterial>>()
+            .get(
+                &open
+                    .picture
+                    .surfaces
+                    .as_ref()
+                    .ok_or(Error::Unavailable)?
+                    .terrain,
+            )
+            .ok_or(Error::Unavailable)?
+            .clone();
+        let surfaces = arena
+            .buffers
+            .iter()
+            .map(|buffer| {
+                let pages = Pages {
+                    data: buffer.clone(),
+                    ground: false,
+                };
+                Surface {
+                    terrain: ecs.resource_mut::<Assets<Ground>>().add(Ground {
+                        base: ground.clone(),
+                        extension: Pages {
+                            ground: true,
+                            ..pages.clone()
+                        },
+                    }),
+                    opaque: ecs.resource_mut::<Assets<Shell>>().add(Shell {
+                        base: base.clone(),
+                        extension: pages.clone(),
+                    }),
+                    cut: ecs.resource_mut::<Assets<Shell>>().add(Shell {
+                        base: mask.clone(),
+                        extension: pages.clone(),
+                    }),
+                    glass: ecs.resource_mut::<Assets<Pane>>().add(Pane {
+                        base: pane.clone(),
+                        extension: pages,
+                    }),
+                }
+            })
+            .collect();
+        let mut owners = vec![TileKey::new(0, 0, 0); layout.tiles.len()];
+        for (k, group) in linked.ground.iter().rev().zip(layout.sections.iter().rev()) {
+            for &i in group {
+                owners[i] = *k;
+            }
+        }
+        for (i, t) in layout.tiles.iter().enumerate() {
+            if t.placement.id != 0 {
+                owners[i] = linked.owners[&t.placement.id].0;
+            }
+        }
+        Ok(Self {
+            arena,
+            buckets,
+            materials,
+            surfaces,
+            owners,
+            retained: HashMap::new(),
+            details,
+            draws: vec![[None; 3]; layout.tiles.len()],
+        })
+    }
+
+    fn show(
+        &mut self,
+        ecs: &mut Ecs,
+        tiles: &[Tile],
+        i: usize,
+        meters: f64,
+        shown: bool,
+    ) -> Result<(), Error> {
+        let draw = self.arena.active[i];
+        let surface = &self.surfaces[draw.bank];
+        let tile = &tiles[i];
+        for (group, entity) in self.draws[i].iter_mut().enumerate() {
+            if let Some(id) = *entity {
+                self.buckets.update(ecs, id, draw, group);
+                if !shown {
+                    *ecs.get_mut::<Visibility>(id).unwrap() = Visibility::Hidden;
+                }
+            } else if shown && draw.counts[group] > 0 {
+                let b = &self.buckets;
+                *entity = Some(if tile.placement.id == 0 {
+                    b.spawn(ecs, surface.terrain.clone(), tile, draw, group, meters)?
+                } else if group == 2 {
+                    b.spawn(ecs, surface.glass.clone(), tile, draw, group, meters)?
+                } else {
+                    b.spawn(
+                        ecs,
+                        if group == 0 {
+                            surface.opaque.clone()
+                        } else {
+                            surface.cut.clone()
+                        },
+                        tile,
+                        draw,
+                        group,
+                        meters,
+                    )?
+                });
+            }
+        }
+        Ok(())
+    }
+    pub(crate) fn close(self, commands: &mut Commands) {
+        for id in self.draws.into_iter().flatten().flatten() {
+            commands.entity(id).try_despawn();
+        }
+    }
+
+    pub(crate) fn commit<'a>(
+        &mut self,
+        ecs: &mut Ecs,
+        pending: Pending<'_, 'a>,
+        tiles: &[Tile],
+        occupants: &[Bounds],
+        meters: f64,
+        stream: &crate::regional::RegionalStream,
+    ) -> Result<u64, Error> {
+        let revision = self.arena.publish(
+            pending,
+            tiles,
+            &self.materials,
+            Upload {
+                anchors: &[],
+                occupants,
+                authorized: &|| true,
+            },
+            |_, _, _| {},
+        )?;
+        for &(id, slot) in &self.arena.switched {
+            self.details.get_mut(&id).unwrap().1 = slot;
+            super::trim::select(ecs, revision.generation, id, slot);
+        }
+        for j in 0..self.arena.next.len() {
+            let i = self.arena.next[j].0;
+            self.show(ecs, tiles, i, meters, stream.is_shown(self.owners[i]))
+                .expect("validated brick origin");
+        }
+        Ok(revision.revision)
+    }
+}
+
+pub(super) fn sync(ecs: &mut Ecs) {
+    ecs.resource_scope(|ecs, mut state: Mut<AshfoxRegionalState>| {
+        let state = &mut *state;
+        for open in state.open.iter_mut().chain(&mut state.next) {
+            let Some(live) = &open.voxels else { continue };
+            if open.failure.is_some() {
+                continue;
+            }
+            if open.picture.pages.is_none() {
+                match Picture::new(ecs, open, live) {
+                    Ok(picture) => open.picture.pages = Some(picture),
+                    Err(why) => {
+                        open.failure = Some(format!("voxel pages: {why:?}"));
+                        continue;
+                    }
+                }
+            }
+            let pages = open.picture.pages.as_mut().unwrap();
+            if open.step.show.is_empty() && open.step.hide.is_empty() {
+                continue;
+            }
+            for i in 0..pages.owners.len() {
+                let key = pages.owners[i];
+                if (open.step.show.contains(&key) || open.step.hide.contains(&key))
+                    && let Err(why) = pages.show(
+                        ecs,
+                        &live.borrow_layout().tiles,
+                        i,
+                        open.index.header.block_meters,
+                        open.stream.is_shown(key),
+                    )
+                {
+                    open.failure = Some(format!("voxel draw: {why:?}"));
+                    break;
+                }
+            }
+        }
+    });
 }

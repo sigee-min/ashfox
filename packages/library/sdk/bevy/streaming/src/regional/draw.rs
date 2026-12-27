@@ -7,7 +7,6 @@ mod cluster_shape;
 mod clusters;
 mod interiors;
 mod lamps;
-mod live;
 mod look;
 mod maps;
 mod material;
@@ -58,7 +57,7 @@ pub(crate) fn with_picture(
 ) -> Result<RegionalTile, String> {
     let bytes = sections.get("mesh").ok_or("a tile needs a mesh")?;
     // Point lights reach the finest tiles; the baked lamp light stands in for them beyond.
-    let mut picture = mesh::read_meshes(bytes, record.key(), &record.closing, bodies)?;
+    let mut picture = mesh::read_meshes(bytes, record, bodies)?;
     picture.plants = read_list(sections.get("decoration"))?;
     let cells = (header.tile_blocks as usize).pow(2);
     let held = |p: &RegionalDecoration| {
@@ -109,6 +108,11 @@ impl Plugin for RegionalDrawPlugin {
         if app.get_sub_app(RenderApp).is_none() {
             return;
         }
+        voxel_material::install(app);
+        app.add_systems(
+            bevy::app::PostUpdate,
+            trim::attach.before(bevy::transform::TransformSystems::Propagate),
+        );
         clusters::install(app);
         actors::install(app);
         let uploads = ready::Uploads::default();
@@ -166,10 +170,10 @@ impl Plugin for RegionalDrawPlugin {
                 (
                     look::bind_look,
                     spawn::open_surfaces,
+                    voxel::sync,
                     spawn::draw_tiles,
                     models::raise_models,
                     interiors::furnish,
-                    live::update,
                     playback::structures,
                     playback::switch_joints,
                     playback::animate,

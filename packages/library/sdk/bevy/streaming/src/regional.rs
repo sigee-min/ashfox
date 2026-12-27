@@ -3,18 +3,15 @@
 
 #[cfg(feature = "render")]
 mod draw;
-mod edits;
-pub use edits::{BlockPlacement, RegionalChange};
 mod plugin;
-mod quads;
 mod query;
 mod source;
 mod spatial;
 mod stream;
 mod tile;
-/// Opt-in local brick transport. The streaming plugin keeps its static renderer.
 #[doc(hidden)]
 pub mod voxels;
+pub use voxels::{RegionalVoxels, VoxelAction, VoxelEdit, VoxelError, VoxelRevision};
 mod world;
 
 #[cfg(feature = "render")]

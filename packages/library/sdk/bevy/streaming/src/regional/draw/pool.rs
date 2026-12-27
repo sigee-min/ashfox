@@ -34,7 +34,6 @@ use std::{
 pub(super) const SLICE: usize = 256 << 10;
 
 enum Change {
-    Placement(super::live::Upload),
     Layer(super::textures::Transfer),
     Storage(Handle<ShaderBuffer>, u64, Vec<u8>, usize),
     Geometry {
@@ -54,9 +53,6 @@ enum Change {
 #[derive(Resource, Default)]
 pub(super) struct Changes(Mutex<Vec<Change>>);
 impl Changes {
-    pub fn placement(&self, upload: super::live::Upload) {
-        self.0.lock().unwrap().push(Change::Placement(upload));
-    }
     pub fn layer(&self, layer: super::textures::Transfer) {
         self.0.lock().unwrap().push(Change::Layer(layer));
     }
@@ -136,7 +132,6 @@ pub(super) fn write(
     let exhausted = || until.is_some_and(|end| std::time::Instant::now() >= end);
     pending.transfers.retain_mut(|change| {
         match change {
-            Change::Placement(change) => return !change.write(&allocator, &queue),
             Change::Layer(transfer) => {
                 return !transfer.write(&queue, images.get(transfer.handle.id()), exhausted);
             }

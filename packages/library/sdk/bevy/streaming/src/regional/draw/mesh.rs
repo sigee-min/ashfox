@@ -1,7 +1,9 @@
 //! The mesh section of a tile as Bevy meshes. The pack already holds every attribute: this moves
 //! ground codes into integer vertex inputs. Water uses native mesh attributes.
 
-use ashfox_bevy_foundation::regional::{RegionalClosing, RegionalDecoration, TileKey};
+use ashfox_bevy_foundation::regional::{
+    RegionalClosing, RegionalDecoration, RegionalTileRecord, TileKey,
+};
 use ashfox_bevy_foundation::{GlbDecodeLimits, glb::QuantizedGlb};
 use bevy::asset::RenderAssetUsages;
 use bevy::camera::primitives::Aabb;
@@ -282,10 +284,11 @@ fn bank_heights(ground: &mut Mesh, water: Option<&Mesh>, scale: Vec3) {
 /// Reads the mesh section. The level gives the horizontal grid step.
 pub(crate) fn read_meshes(
     bytes: &[u8],
-    key: TileKey,
-    closing: &RegionalClosing,
+    record: &RegionalTileRecord,
     bodies: usize,
 ) -> Result<TileMeshes, String> {
+    let key = record.key();
+    let closing = &record.closing;
     let glb = QuantizedGlb::open(bytes, "tile.glb", &GlbDecodeLimits::default())
         .map_err(|e| e.to_string())?;
     let node = &glb.document()["nodes"][0];
@@ -311,8 +314,27 @@ pub(crate) fn read_meshes(
             extras["ashfoxWater"].is_object(),
         ) {
             (Some("terrain"), false) => {
-                let mesh = mesh(Some(key.level))?;
-                meshes.closing = closing_runs(key, &mesh, closing)?;
+                let mut mesh = mesh(Some(key.level))?;
+                let sides = closing_runs(key, &mesh, closing)?;
+                if record.sections.contains_key("bricks") {
+                    let end = closing.east.first as usize;
+                    let start = end
+                        .checked_sub(record.deck_indices as usize)
+                        .ok_or_else(broken)?;
+                    let indices = mesh.indices_mut().ok_or_else(broken)?;
+                    if end > indices.len() {
+                        return Err(broken());
+                    }
+                    if start == end {
+                        continue;
+                    }
+                    match indices {
+                        Indices::U16(v) => *v = v[start..end].to_vec(),
+                        Indices::U32(v) => *v = v[start..end].to_vec(),
+                    }
+                } else {
+                    meshes.closing = sides;
+                }
                 meshes.terrain = Some(mesh);
             }
             (None, true) if meshes.water.is_none() => meshes.water = Some(mesh(None)?),

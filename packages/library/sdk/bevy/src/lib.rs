@@ -31,7 +31,6 @@ pub mod gameplay;
 pub mod impact;
 pub use gameplay::SpatialReader;
 pub use gameplay::delta::*;
-pub use gameplay::edits::*;
 pub use gameplay::interact::*;
 pub use gameplay::navigation::NavigationChange;
 
@@ -57,7 +56,8 @@ pub use ashfox_bevy_streaming::regional::AshfoxRegionalLook;
 pub use ashfox_bevy_streaming::regional::{
     AshfoxRegionalConfig, AshfoxRegionalGround, AshfoxRegionalPlugin, AshfoxRegionalState,
     AshfoxRegionalWorld, AshfoxRegionalWorldFailed, AshfoxRegionalWorldReady, AshfoxTile,
-    AshfoxTileFailed, AshfoxTileLeft, AshfoxTileShown,
+    AshfoxTileFailed, AshfoxTileLeft, AshfoxTileShown, RegionalVoxels, VoxelAction, VoxelEdit,
+    VoxelError, VoxelRevision,
 };
 
 pub use ashfox_bevy_foundation::{

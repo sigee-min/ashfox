@@ -9,7 +9,7 @@
 //! - Requests, bytes in flight, uploads per step and resident bytes are bounded.
 
 use ashfox_bevy_foundation::regional::{
-    RegionalEdits, RegionalIndex, RegionalRoots, RegionalTileRecord, TileKey, select_regional_tiles,
+    RegionalIndex, RegionalRoots, RegionalTileRecord, TileKey, select_regional_tiles,
 };
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
@@ -121,7 +121,6 @@ struct Node {
 #[derive(Debug)]
 pub struct RegionalStream {
     index: Arc<RegionalIndex>,
-    pub(super) edits: Option<RegionalEdits>,
     budget: RegionalBudget,
     nodes: HashMap<TileKey, Node>,
     shown: BTreeSet<TileKey>,
@@ -160,12 +159,11 @@ impl RegionalStream {
     /// A stream that wants the roots until it is told where the eye is.
     pub fn new(index: Arc<RegionalIndex>, budget: RegionalBudget) -> Self {
         // Until a view arrives, only exact edges are proven.
-        let roots: HashSet<_> = Self::select(&index, None, [0, 0], 0, false, |_| f64::INFINITY)
+        let roots: HashSet<_> = Self::select(&index, [0, 0], 0, false, |_| f64::INFINITY)
             .into_iter()
             .collect();
         Self {
             index,
-            edits: None,
             budget,
             nodes: HashMap::new(),
             shown: BTreeSet::new(),
@@ -200,7 +198,6 @@ impl RegionalStream {
 
     fn select(
         index: &RegionalIndex,
-        edits: Option<&RegionalEdits>,
         eye: [i64; 2],
         reach: u32,
         query_only: bool,
@@ -212,11 +209,7 @@ impl RegionalStream {
             root_level: header.root_level,
             roots: &header.roots,
         };
-        let record = |key| {
-            edits
-                .and_then(|e| e.record(key))
-                .or_else(|| index.tiles.get(&key))
-        };
+        let record = |key| index.tiles.get(&key);
         let node = |key| {
             record(key).map(|t| {
                 (
@@ -241,37 +234,21 @@ impl RegionalStream {
         scale: impl Fn(&RegionalTileRecord) -> f64,
     ) {
         self.moving = self.eye.replace(eye).is_some_and(|old| old != eye);
-        self.roots = Self::select(
-            &self.index,
-            self.edits.as_ref(),
-            eye,
-            0,
-            self.query_only,
-            &scale,
-        )
-        .into_iter()
-        .collect();
+        self.roots = Self::select(&self.index, eye, 0, self.query_only, &scale)
+            .into_iter()
+            .collect();
         self.pixels.clear();
         for &key in &self.shown {
-            let tile = self
-                .edits
-                .as_ref()
-                .and_then(|e| e.record(key))
-                .unwrap_or_else(|| &self.index.tiles[&key]);
+            let tile = &self.index.tiles[&key];
             if tile.way_edge_error_blocks > 0 {
                 self.pixels
                     .insert(key, scale(tile) * f64::from(tile.way_edge_error_blocks));
             }
         }
         let ahead = self.margin && self.preparation.is_none() && !self.recovering();
-        let next = Self::select(
-            &self.index,
-            self.edits.as_ref(),
-            eye,
-            reach,
-            self.query_only,
-            |tile| scale(tile) * if ahead { 2. } else { 1. },
-        );
+        let next = Self::select(&self.index, eye, reach, self.query_only, |tile| {
+            scale(tile) * if ahead { 2. } else { 1. }
+        });
         self.above.clear();
         for mut key in next.iter().copied() {
             while key.level < self.index.header.root_level {
@@ -286,11 +263,7 @@ impl RegionalStream {
             .chain(&self.above)
             .chain(self.preparation.iter().flatten())
         {
-            let tile = self
-                .edits
-                .as_ref()
-                .and_then(|e| e.record(key))
-                .unwrap_or_else(|| &self.index.tiles[&key]);
+            let tile = &self.index.tiles[&key];
             if tile.way_edge_error_blocks > 0 {
                 self.pixels
                     .entry(key)
@@ -367,50 +340,7 @@ impl RegionalStream {
     }
 
     pub(crate) fn record(&self, key: TileKey) -> &RegionalTileRecord {
-        self.edits
-            .as_ref()
-            .and_then(|e| e.record(key))
-            .unwrap_or_else(|| &self.index.tiles[&key])
-    }
-
-    pub(super) fn ticket(&self, key: TileKey) -> Option<u64> {
-        self.nodes.get(&key).map(|node| node.ticket)
-    }
-
-    pub(crate) fn fits(&self, replacements: &HashMap<TileKey, super::tile::RegionalTile>) -> bool {
-        let mut total = u128::from(self.resident);
-        for (key, tile) in replacements {
-            match self.nodes.get(key).map(|n| n.phase) {
-                Some(Phase::Uploaded {
-                    resident,
-                    ready: true,
-                }) => total = total - u128::from(resident) + u128::from(tile.bytes),
-                Some(Phase::Loaded { .. }) => (),
-                _ => return false,
-            }
-        }
-        total <= u128::from(self.budget.resident_bytes)
-    }
-
-    pub(crate) fn replace(&mut self, key: TileKey, bytes: Option<u64>) {
-        let Some(node) = self.nodes.get_mut(&key) else {
-            return;
-        };
-        match &mut node.phase {
-            Phase::Uploaded { resident, .. } => {
-                self.resident -= *resident;
-                *resident = bytes.unwrap();
-                self.resident += *resident;
-            }
-            Phase::Loaded { resident } => *resident = bytes.unwrap(),
-            Phase::Loading { bytes } => {
-                self.in_bytes -= *bytes;
-                self.loading -= 1;
-                node.phase = Phase::Idle;
-            }
-            Phase::Evicted { .. } => node.phase = Phase::Idle,
-            Phase::Idle => (),
-        }
+        &self.index.tiles[&key]
     }
 
     /// Hold a complete cover for a prospective projection in this generation.
@@ -422,7 +352,7 @@ impl RegionalStream {
         scale: impl Fn(&RegionalTileRecord) -> f64,
     ) {
         self.preparation = Some(
-            Self::select(&self.index, self.edits.as_ref(), eye, reach, false, scale)
+            Self::select(&self.index, eye, reach, false, scale)
                 .into_iter()
                 .collect(),
         );

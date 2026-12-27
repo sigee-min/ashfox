@@ -107,19 +107,14 @@ pub(crate) struct Drive {
 }
 
 pub(crate) struct OpenWorld {
-    /// Tells the tiles of this world from those of the one it replaces.
-    pub(crate) serial: u64,
     pub(super) base: ashfox_bevy_foundation::regional::RegionalRevision,
+    pub(crate) scratch: super::voxels::Scratch,
+    pub(crate) voxels: Option<super::voxels::Resident>,
+    loading: Option<Task<Result<super::voxels::Resident, String>>>,
     pub(super) collision: super::spatial::Collision,
     pub(super) installed: bool,
     pub(crate) announced: bool,
     pub(crate) failure: Option<String>,
-    pub(super) pending: Option<super::edits::Pending>,
-    pub(super) preparing: Option<super::edits::Preparing>,
-    pub(super) committed: Option<super::edits::Committed>,
-    pub(super) edit_limits: (usize, usize, usize),
-    pub(super) edit_error: Option<String>,
-    pub(super) replaced: Vec<TileKey>,
     pub(crate) source: RegionalSource,
     pub(crate) index: Arc<RegionalIndex>,
     pub(crate) scene: Arc<[u8]>,
@@ -179,24 +174,32 @@ impl OpenWorld {
         config: &super::plugin::AshfoxRegionalConfig,
     ) -> Self {
         let since = Instant::now();
+        let base = ashfox_bevy_foundation::regional::RegionalRevision {
+            world,
+            generation: serial,
+            revision: 0,
+            base_digest: source.generation.clone(),
+        };
         Self {
-            serial,
             collision: Default::default(),
             installed: false,
             announced: false,
             failure: None,
-            base: ashfox_bevy_foundation::regional::RegionalRevision {
-                world,
-                generation: serial,
-                revision: 0,
-                base_digest: source.generation.clone(),
-            },
-            pending: None,
-            preparing: None,
-            committed: None,
-            edit_limits: (0, 0, 0),
-            edit_error: None,
-            replaced: Vec::new(),
+            loading: generation
+                .index
+                .tiles
+                .values()
+                .any(|t| t.sections.contains_key("bricks"))
+                .then(|| {
+                    super::voxels::Resident::load(
+                        source.clone(),
+                        generation.index.clone(),
+                        base.clone(),
+                    )
+                }),
+            voxels: None,
+            scratch: Default::default(),
+            base,
             source,
             index: generation.index.clone(),
             scene: generation.scene.clone(),
@@ -235,28 +238,10 @@ impl OpenWorld {
         let (source, index) = (self.source.clone(), self.index.clone());
         let names = wanted_sections(draw);
         let bodies = self.water_count(draw);
-        let changed = self.stream.edits.as_ref().and_then(|edits| {
-            let bytes = edits.payload(&key.chunk_key(&self.base.world))?;
-            let record = self.stream.record(key);
-            Some((
-                record.clone(),
-                RegionalSections::committed(record, bytes, &names),
-            ))
-        });
         IoTaskPool::get().spawn(async move {
-            let (record, sections) = match changed {
-                Some((record, sections)) => (Some(record), sections),
-                None => (None, source.sections(&index.tiles[&key], &names).await?),
-            };
+            let sections = source.sections(&index.tiles[&key], &names).await?;
             AsyncComputeTaskPool::get()
-                .spawn(async move {
-                    decode(
-                        &index.header,
-                        record.as_ref().unwrap_or_else(|| &index.tiles[&key]),
-                        sections,
-                        bodies,
-                    )
-                })
+                .spawn(async move { decode(&index.header, &index.tiles[&key], sections, bodies) })
                 .await
         })
     }
@@ -265,10 +250,18 @@ impl OpenWorld {
     /// read failed, each with why.
     pub(crate) fn drive(&mut self, commands: &mut Commands, by: Drive) -> Vec<(TileKey, String)> {
         self.source.collect();
-        self.collect_revision();
-        if self.pending.is_some() {
-            self.publish(by.eye.at);
-            return Vec::new();
+        if let Some(job) = &mut self.loading {
+            let Some(result) = block_on(poll_once(job)) else {
+                return Vec::new();
+            };
+            self.loading = None;
+            match result {
+                Ok(resident) => self.voxels = Some(resident),
+                Err(why) => {
+                    self.failure = Some(why);
+                    return Vec::new();
+                }
+            }
         }
         let now = self.since.elapsed();
         let done: Vec<_> = self

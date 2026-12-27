@@ -291,28 +291,6 @@ impl Models {
         };
         Some(file)
     }
-    pub(super) fn relight(
-        &self,
-        id: &str,
-        at: usize,
-        light: &mut RoomLighting,
-        design: &RegionalArchetype,
-        meters: f32,
-    ) {
-        let Some(inside) = &design.interior else {
-            return;
-        };
-        let mut next = RoomLighting::new(light.key.clone(), inside, &design.lights, meters)
-            .exterior(design.pivot);
-        next.furnished = light.furnished;
-        if let Some(rest) = self.leaves.get(&at) {
-            next.pose_leaves(rest);
-        }
-        if let Some(changes) = self.switches.get(id) {
-            next.restore(changes);
-        }
-        *light = next;
-    }
     pub(super) fn complete(&self) -> bool {
         self.models
             .values()
@@ -557,7 +535,7 @@ pub(super) fn remember_switches(
         let switches = &mut open.picture.models.switches;
         let mut changed = HashSet::new();
         for (Exterior(id, serial), mut light) in &mut buildings {
-            if *serial == open.serial
+            if *serial == open.base.generation
                 && light.is_changed()
                 && let Some(edits) = light.bypass_change_detection().take_edits()
             {
@@ -569,7 +547,7 @@ pub(super) fn remember_switches(
             continue;
         }
         for (Exterior(id, serial), mut light) in &mut buildings {
-            if *serial == open.serial && changed.contains(id) {
+            if *serial == open.base.generation && changed.contains(id) {
                 light.restore(&switches[id]);
             }
         }
@@ -685,14 +663,13 @@ pub(crate) fn raise_models(
 ) {
     let state = &mut *state;
     for open in state.open.iter_mut().chain(&mut state.next) {
-        let serial = open.serial;
+        let serial = open.base.generation;
         let picture = &mut open.picture;
         // Tile replacements may share references with each other and with a room.
         // Keep actor products and template entities while their batches own them.
         let used = picture
             .resident
             .values()
-            .chain(picture.staged.values())
             .flat_map(|t| t.kinds.iter().copied())
             .collect::<HashSet<_>>();
         picture.models.models.retain(|&at, model| {
@@ -757,11 +734,7 @@ fn raise(
     shapes: &mut Assets<Mesh>,
     assets: &mut ClusterAssets,
 ) -> Vec<(TileKey, Waiting)> {
-    let index = open
-        .pending
-        .as_ref()
-        .map_or(&open.index, |p| &p.index)
-        .clone();
+    let index = &open.index;
     let header = &index.header;
     let picture = &mut open.picture;
     let mut complete: Vec<TileKey> = Vec::new();
@@ -785,11 +758,7 @@ fn raise(
         if !grown {
             continue;
         }
-        let resident = picture
-            .staged
-            .get_mut(&key)
-            .or_else(|| picture.resident.get_mut(&key))
-            .unwrap();
+        let resident = picture.resident.get_mut(&key).unwrap();
         resident.rows = picture.clusters.prepare(
             tile,
             commands,
@@ -803,10 +772,6 @@ fn raise(
             let model = match picture.models.settled(at) {
                 Some(Ok(model)) => model,
                 Some(Err(why)) => {
-                    if let Some(p) = open.pending.as_mut().filter(|p| p.tiles.contains_key(&key)) {
-                        p.failure = Some(format!("exterior {at} in {key:?}: {why}"));
-                        continue;
-                    }
                     if !open.announced && open.stream.required(key) {
                         open.failure = Some(format!("exterior {at} in {key:?}: {why}"));
                     }
@@ -833,6 +798,14 @@ fn raise(
                 entity.insert(ashfox_bevy_look::impact_lights::FixtureCaster(owner));
             }
             if let Some(id) = id {
+                if key.level == 0 && design.files.iter().any(|f| f.role == "bricks.bin") {
+                    entity.insert(super::trim::Partition(
+                        open.base.generation,
+                        id.clone(),
+                        at,
+                        crate::regional::voxels::Role::Exterior,
+                    ));
+                }
                 picture.models.play(at, &mut entity, &id, 0);
                 if let Some(inside) = design.interior.as_ref().filter(|i| !i.rooms.is_empty()) {
                     let light = picture.models.lighting.entry(at).or_insert_with(|| {
@@ -858,13 +831,10 @@ fn raise(
                         .fixtures(&mut entity, design, at, building, None, false);
                 }
                 if !design.leaves.is_empty() {
-                    entity.insert(LeafRig::new(&id, at, open.serial));
+                    entity.insert(LeafRig::new(&id, at, open.base.generation));
                 }
                 if design.interior.is_some() {
-                    entity.insert((
-                        super::live::Placement::new(&id, open.serial, false),
-                        Exterior(id, open.serial),
-                    ));
+                    entity.insert(Exterior(id, open.base.generation));
                 }
             }
             tile.raised.push(entity.id());
