@@ -14,6 +14,7 @@ import {
   applySoundDefaults,
   bindRoomResponse,
   bindVoiceBank,
+  voiceBankReferences,
   checkSoundSequenceCount,
   localBanks,
   sharedBanks,
@@ -81,10 +82,7 @@ const visitSoundUnit = (state: SoundGraphState, filePath: string): void => {
     if (!state.indexes.has(filePath)) state.indexes.set(filePath, indexSoundUnit(unit));
     // A bank any declared voice names keeps its import, whether or not this entry plays it.
     for (const { value, ambience } of unit.voices) {
-      const source = value.source as Record<string, unknown>;
-      const names = Array.isArray(source.vowels)
-        ? source.vowels
-        : [source.material ?? source.texture ?? source.model];
+      const names = voiceBankReferences(value)?.names ?? [];
       for (const name of [ambience, ...names])
         if (typeof name === 'string' && name.includes('.'))
           recordImportUse(state.usedImports, filePath, name.split('.')[0]!);

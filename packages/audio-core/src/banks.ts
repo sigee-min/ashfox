@@ -226,28 +226,34 @@ export function bindRoomResponse(space: unknown, lookup: BankLookup) {
 }
 
 const SOURCE_BANKS: Readonly<Record<string, readonly [string, BankKind]>> = {
+  vocal: ['vowels', 'vowel'],
   waveguide: ['model', 'instrument'],
   material: ['material', 'modal'],
   granular: ['texture', 'grain'],
   particles: ['texture', 'impulse'],
 };
 
-/** Puts the bank data a voice names into its source. An unknown name stays for the reader. */
+/** The same scoped references drive import accounting and binding. */
+export const voiceBankReferences = (voice: Readonly<Record<string, unknown>>) => {
+  const source = voice.source as Record<string, unknown> | undefined;
+  const use = SOURCE_BANKS[String(source?.kind)];
+  if (!source || !use) return undefined;
+  const [field, kind] = use;
+  const raw = source[field];
+  if (raw === undefined) return undefined;
+  return { source, field, kind, names: Array.isArray(raw) ? raw : [raw] };
+};
+
+/** An unknown name stays for the reader so it can report the exact source path. */
 export const bindVoiceBank = (
   voice: Record<string, unknown>,
   lookup: BankLookup,
 ): Record<string, unknown> => {
-  const source = voice.source as Record<string, unknown> | undefined;
-  if (source?.kind === 'vocal' && Array.isArray(source.vowels)) {
-    const vowels = source.vowels.map((name) =>
-      typeof name === 'string' ? (lookup('vowel', name) ?? name) : name,
-    );
-    return { ...voice, source: { ...source, vowels } };
-  }
-  const use = SOURCE_BANKS[String(source?.kind)];
-  if (!source || !use) return voice;
-  const [field, kind] = use;
-  const name = source[field];
-  const value = typeof name === 'string' ? lookup(kind, name) : undefined;
-  return value ? { ...voice, source: { ...source, [field]: value } } : voice;
+  const refs = voiceBankReferences(voice);
+  if (!refs) return voice;
+  const { source, field, kind, names } = refs;
+  const values = names.map((name) =>
+    typeof name === 'string' ? (lookup(kind, name) ?? name) : name,
+  );
+  return { ...voice, source: { ...source, [field]: kind === 'vowel' ? values : values[0] } };
 };
