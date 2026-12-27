@@ -5,11 +5,8 @@ import * as THREE from 'three';
 import { compileWorldPass } from '../regionalPrograms';
 import type { LookQualityTier } from '../../../spec/look';
 import {
-  POST_BLOOM_UP_BASE_WEIGHT,
-  POST_BLOOM_UP_COARSE_DELTA,
+  POST_BLOOM,
   POST_QUALITY_TIERS,
-  POST_SCENE_BLOOM_KNEE,
-  POST_SCENE_BLOOM_THRESHOLD,
   TEMPORAL_CAMERA_TIERS,
   type AutoExposureConfig,
 } from '../../../spec/post';
@@ -270,11 +267,6 @@ export class PostPipeline {
       this.prevUnjitteredViewProj,
     );
     this.mats = createPostPassMaterials(sections, this.fallbackTex, this.emptyEmissiveTex, this);
-    Object.assign(this.mats.bloomExtract.uniforms, {
-      uExposureTex: { value: this.fallbackTex },
-      uUseAutoExposure: { value: 0 },
-    });
-    this.mats.bloomExtract.needsUpdate = true;
     this.mats.ssr.fragmentShader = `#define ASHFOX_VOXEL_DDA_AVAILABLE 1\n${ddaGlsl}\n${this.mats.ssr.fragmentShader}`;
     Object.assign(this.mats.ssr.uniforms, {
       uInvView: { value: this.invViewTmp },
@@ -454,7 +446,6 @@ export class PostPipeline {
     au.uDarkSpeed!.value = ae.adaptDarkSpeed;
     au.uDtSeconds!.value = dt;
     au.uManualEv!.value = ev;
-    au.uAutoExposure!.value = 1;
     au.uReset!.value = reset || !this.exposureHasData ? 1 : 0;
     this.drawQuad(this.mats.lumaAdapt, writeExp);
     this.exposureRead = 1 - this.exposureRead;
@@ -463,37 +454,27 @@ export class PostPipeline {
   }
 
   private runBloom(
-    emTex: THREE.Texture,
     sceneTex: THREE.Texture,
-    thr: number,
-    knee: number,
     expTex: THREE.Texture,
     useAutoExp: boolean,
-    ev: number,
+    exposureMul: number,
   ) {
     const { bloomDown, bloomUp } = this.targets;
     const eu = uniformsOf(this.mats.bloomExtract);
-    const expScale = useAutoExp ? 1 : Math.max(Math.pow(2, ev), 1e-4);
-    eu.uEmissiveTex!.value = emTex;
+    eu.uExposureMul!.value = exposureMul;
     eu.uSceneColorTex!.value = sceneTex;
     eu.uExposureTex!.value = expTex;
     eu.uUseAutoExposure!.value = useAutoExp ? 1 : 0;
-    eu.uThreshold!.value = thr;
-    eu.uKnee!.value = knee;
-    eu.uSceneThreshold!.value = POST_SCENE_BLOOM_THRESHOLD / expScale;
-    eu.uSceneKnee!.value = POST_SCENE_BLOOM_KNEE / expScale;
     this.drawQuad(this.mats.bloomExtract, bloomDown[0]!);
     let passes = 1 + this.downPyramid(this.mats.bloomDown, 'uSourceTex', bloomDown);
     let tex = bloomDown[bloomDown.length - 1]!.texture;
-    const invLevels = 1 / Math.max(1, bloomUp.length - 1);
     for (let i = bloomUp.length - 2; i >= 0; i -= 1) {
       const low = bloomDown[i + 1]!;
       const uu = uniformsOf(this.mats.bloomUp);
       uu.uSourceTex!.value = tex;
       uu.uBaseTex!.value = bloomDown[i]!.texture;
-      // Energy-normalized tent blend keeps wide bloom smooth and consistent across resolutions.
-      uu.uBlendWeight!.value =
-        POST_BLOOM_UP_BASE_WEIGHT + POST_BLOOM_UP_COARSE_DELTA * (1 - i * invLevels);
+      // Keep the first halo at full weight and halve the tail every two octaves.
+      uu.uBlendWeight!.value = 2 ** (-0.5 * i);
       this.texelTmp.set(1 / low.width, 1 / low.height);
       this.drawQuad(this.mats.bloomUp, bloomUp[i]!);
       tex = bloomUp[i]!.texture;
@@ -738,7 +719,6 @@ export class PostPipeline {
     shaftIntensity: number,
     readHist: THREE.WebGLRenderTarget,
     writeHist: THREE.WebGLRenderTarget,
-    spec: (typeof POST_QUALITY_TIERS)[LookQualityTier],
     camSpec: (typeof TEMPORAL_CAMERA_TIERS)[LookQualityTier],
     ev: number,
     flags: number,
@@ -808,18 +788,11 @@ export class PostPipeline {
       this.frameIndex = (this.frameIndex + 1) % Math.max(1, camSpec.jitterFrames);
       passes += 1;
     }
+    const exposureMul = 2 ** ev;
     const bloomSourceTex = useTaa ? writeTaa.texture : sceneColorTex;
     const bloom =
       useBloom && this.targets.bloomDown.length > 0
-        ? this.runBloom(
-            emTex!,
-            bloomSourceTex,
-            spec.bloomThreshold,
-            spec.bloomKnee,
-            expTex,
-            useAutoExp,
-            ev,
-          )
+        ? this.runBloom(bloomSourceTex, expTex, useAutoExp, exposureMul)
         : { tex: this.fallbackTex, passes: 0 };
     cu.uMaterialTex!.value = matTex!;
     cu.uEmissiveTex!.value = emTex!;
@@ -828,10 +801,10 @@ export class PostPipeline {
     cu.uBloomTex!.value = bloom.tex;
     cu.uHistoryTex!.value = readHist.texture;
     cu.uTaaTex!.value = writeTaa.texture;
-    cu.uExposureMul!.value = Math.pow(2, ev);
+    cu.uExposureMul!.value = exposureMul;
     const weight = options?.effectWeight ?? 1;
     cu.uEffectWeight!.value = weight;
-    cu.uBloomIntensity!.value = spec.bloomIntensity * weight;
+    cu.uBloomIntensity!.value = POST_BLOOM.energy * weight;
     cu.uIndirectShare!.value = options?.indirectShare ?? 0.85;
     cu.uVignetteStrength!.value = options?.transparent ? 0 : 0.18 * weight;
     bindFilmGradeUniforms(cu, options?.filmGrade);
@@ -1021,7 +994,6 @@ export class PostPipeline {
         shaftIntensity,
         histSlot,
         ssrSlot,
-        spec,
         camSpec,
         ev,
         flags,

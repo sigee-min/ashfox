@@ -109,10 +109,6 @@ fn plan_math_stages_zero_vs_missing_and_invalid() {
     let unlit = pr("w", sub(ZERO).as_bytes(), Some(Night)).unwrap();
     assert!(unlit.sun.illuminance_lux == 0. && unlit.sky.hemi_intensity > 0.);
     assert!(n.emissive.stage_gain == 0.0 && n.tonemapping == TonemappingPlan::AgX);
-    assert!(
-        (n.bloom.intensity + n.bloom.low_frequency_boost - 0.5616).abs() < 1e-4
-            && n.bloom.low_frequency_boost_curvature == 0.0
-    );
     // The sky at 384 view and 48 sun samples: what the table and the reflected horizon both read.
     let (dir, fine) = ([0.0, 0.08, -1.0], [2.09590, 3.65071, 5.57466]);
     let both = [SkyTable::new(&n.sky).scatter(dir), n.sky_reflection[0]];
@@ -591,18 +587,22 @@ fn render_bindings_reuse_coexistence_and_cleanup() {
     a.update();
     let w = a.world();
     assert!(w.get::<EMap>(cam).is_none() && w.get::<AEnv>(cam).is_none());
-    for (b, e) in [
-        (sub(GR), [0.5, 0.65, 0.55, 1.0]),
+    for (b, e, energy) in [
+        (sub(GR), [0.5, 0.65, 0.55, 1.0], 0.4),
         (
             sub(r#""saturation":1.05|"contrast":1.5"#),
             [1.0, 0.0, 0.0, 1.5],
+            0.,
         ),
-        ("{}".into(), [1.0, 0.0, 0.0, 1.0]),
+        ("{}".into(), [1.0, 0.0, 0.0, 1.0], 0.2),
     ] {
-        let p = pr("harbor", b.as_bytes(), Some(Noon)).unwrap();
+        let mut p = pr("harbor", b.as_bytes(), Some(Noon)).unwrap();
+        p.bloom.energy = energy;
         let w = a.world_mut();
         w.resource_mut::<AshfoxLookRegistry>().set(p).unwrap();
         a.update();
+        let bloom = a.world().get::<bevy::post_process::bloom::Bloom>(cam);
+        assert_eq!(bloom.map(|b| b.intensity), (energy > 0.).then_some(energy));
         let g = a.world().get::<AshfoxAerialAgxSettings>(cam).unwrap();
         let now = a.world().resource::<bevy::time::Time>().elapsed_secs();
         assert!(g.grade_params.to_array() == e && now > 0.0 && g.sky_extra.w == now);
@@ -1080,6 +1080,14 @@ fn water_attenuates_the_bed_once_per_channel() {
 
     assert!(w.get::<Ssao>(meter).is_some());
     let mut plan = registry.get(&key).unwrap().clone();
+    for (x, target) in [(4., base), (0., expected)] {
+        a.world_mut().entity_mut(meter).insert((
+            GlobalTransform::from_xyz(x, 1., 0.),
+            ashfox_bevy_look::render::AshfoxLookCamera { key: key.clone() },
+        ));
+        a.update();
+        assert!((a.world().get::<Exposure>(meter).unwrap().ev100 - target).abs() < 0.001);
+    }
     let points = |a: &mut App| {
         let w = a.world_mut();
         w.query_filtered::<(Entity, &PointLight), With<render::AshfoxLookPointLight>>()

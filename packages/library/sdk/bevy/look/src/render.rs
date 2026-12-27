@@ -975,19 +975,23 @@ fn sync_look_cameras(
                     plan.grade.contrast,
                 ),
             };
-            let bloom = Bloom {
-                intensity: plan.bloom.intensity,
-                low_frequency_boost: plan.bloom.low_frequency_boost,
-                low_frequency_boost_curvature: plan.bloom.low_frequency_boost_curvature,
-                high_pass_frequency: plan.bloom.high_pass_frequency,
-                prefilter: BloomPrefilter {
-                    threshold: plan.bloom.threshold,
-                    threshold_softness: (plan.bloom.knee / plan.bloom.threshold.max(1e-4))
-                        .clamp(0.0, 1.0),
-                },
-                composite_mode: BloomCompositeMode::Additive,
-                ..Default::default()
-            };
+            // Bevy PBR has already applied view.exposure to the HDR attachment.
+            let bloom = plan.bloom;
+            if bloom.energy > 0. {
+                let threshold = bloom.onset + bloom.knee;
+                cmd.insert(Bloom {
+                    intensity: bloom.energy,
+                    low_frequency_boost: 0.,
+                    prefilter: BloomPrefilter {
+                        threshold,
+                        threshold_softness: bloom.knee / threshold,
+                    },
+                    composite_mode: BloomCompositeMode::Additive,
+                    ..Default::default()
+                });
+            } else {
+                cmd.remove::<Bloom>();
+            }
             cmd.remove::<(DistanceFog, Atmosphere, AtmosphereEnvironmentMapLight)>()
                 .insert((
                     Exposure {
@@ -996,7 +1000,6 @@ fn sync_look_cameras(
                     tonemapping,
                     DepthPrepass,
                     fog_settings,
-                    bloom,
                 ))
                 // One copy of the opaque scene for water to read; water samples it sharp, so no
                 // blur taps run and the lowest quality is enough. A host's own setting stays.

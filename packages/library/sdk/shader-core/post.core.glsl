@@ -153,18 +153,14 @@ vec3 ashfoxPostStormEnvRadiance(
   return max(dayOvercast, ashfoxVec3(0.0)) * groundDim;
 }
 
-vec3 ashfoxPostBloomThreshold(vec3 emissiveLinear, float threshold, float knee) {
-  vec3 c = max(emissiveLinear, ashfoxVec3(0.0));
+vec3 ashfoxPostBloomThreshold(vec3 exposedLinear, float threshold, float knee) {
+  vec3 c = max(exposedLinear, ashfoxVec3(0.0));
   float br = max(c.r, max(c.g, c.b));
   float k = max(knee, 1e-4);
   float soft = clamp(br - threshold + k, 0.0, 2.0 * k);
   soft = (soft * soft) / (4.0 * k);
   float contrib = max(soft, br - threshold) / max(br, 1e-4);
   return c * max(contrib, 0.0);
-}
-
-float ashfoxPostKarisWeight(vec3 colorLinear) {
-  return 1.0 / (1.0 + max(ashfoxPostLuma(max(colorLinear, ashfoxVec3(0.0))), 0.0));
 }
 
 vec3 ashfoxPostClipAabb(vec3 minC, vec3 maxC, vec3 history) {
@@ -223,7 +219,9 @@ vec3 ashfoxPostAgxLinear(vec3 colorLinear, float exposureMul) {
   c = max(c, ashfoxVec3(1e-10));
   c = log2(c);
   c = (c - ashfoxVec3(-12.47393)) / (4.026069 - (-12.47393));
-  c = clamp(c, ashfoxVec3(0.0), ashfoxVec3(1.0));
+  // Fit over-range highlights to the AgX ceiling without clipping RGB independently.
+  c -= ashfoxVec3(max(max(c.r, max(c.g, c.b)) - 1.0, 0.0));
+  c = max(c, ashfoxVec3(0.0));
   c = ashfoxPostAgxContrast(c);
   c = ashfoxPostAgxOutset(c);
   c = max(c, ashfoxVec3(0.0));
@@ -246,27 +244,6 @@ vec3 ashfoxPostApplyGtao(vec3 sceneLinear, vec3 emissiveLinear, float ao, float 
   vec3 base = max(sceneLinear - max(emissiveLinear, ashfoxVec3(0.0)), ashfoxVec3(0.0));
   float factor = mix(1.0, clampedAo, clamp(indirectShare, 0.0, 1.0));
   return base * factor + max(emissiveLinear, ashfoxVec3(0.0));
-}
-
-vec3 ashfoxPostComposite(
-  vec3 sceneLinear,
-  vec3 emissiveLinear,
-  float ao,
-  vec3 ssrLinear,
-  float ssrWeight,
-  vec3 bloomLinear,
-  float exposureMul,
-  float bloomIntensity,
-  float indirectShare,
-  int applyAgx
-) {
-  vec3 lit = ashfoxPostApplyGtao(sceneLinear, emissiveLinear, ao, indirectShare);
-  lit = mix(lit, max(ssrLinear, ashfoxVec3(0.0)), clamp(ssrWeight, 0.0, 1.0));
-  lit += max(bloomLinear, ashfoxVec3(0.0)) * max(bloomIntensity, 0.0);
-  if (applyAgx != 0) {
-    return ashfoxPostAgxLinear(lit, exposureMul);
-  }
-  return clamp(lit * exposureMul, ashfoxVec3(0.0), ashfoxVec3(1.0));
 }
 
 // Phase 2 camera optics: auto-exposure metering, asymmetric adaptation, and TAA resolve.

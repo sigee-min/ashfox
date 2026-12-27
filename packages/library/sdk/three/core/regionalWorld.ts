@@ -1389,6 +1389,7 @@ class RegionalWorld {
     const env = this.atmosphere?.getWaterEnv();
     const meta = root.userData.worldMeta as Pick<RegionalScene, 'atmosphere'>;
     const post = this.ensurePost();
+    if (options?.cameraCut) this.lighting.rooms.resetExposure();
     this.adaptPost(camera, Boolean(options?.cameraCut));
     const effectWeight = THREE.MathUtils.smoothstep(this.effectWeight, 0, 1);
     post.render(this.options.scene, camera, {
