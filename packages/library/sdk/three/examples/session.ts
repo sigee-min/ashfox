@@ -223,7 +223,7 @@ class HarborView {
   viewport: GridFrame['viewport'];
   constructor(
     readonly data: Harbor,
-    field: HTMLInputElement,
+    readonly field: HTMLInputElement,
   ) {
     this.viewport = data.grid.viewport;
     this.pitch = data.pitch;
@@ -472,26 +472,35 @@ class Overlay {
     this.boxes[slot] = key;
     this.screen.put(slot, this.data.art[role]!, { x, y, w, h, scale });
   }
-  label(text: string, cx: number, y: number, width: number, gold = false) {
-    const s = this.scale;
+  span(text: string) {
     const i = this.words++;
-    if (!this.labels[i]) this.labels[i] = this.parent.appendChild(document.createElement('span'));
+    if (!this.labels[i]) {
+      const node = this.parent.appendChild(document.createElement('span'));
+      node.style.cssText =
+        'pointer-events:none;white-space:nowrap;overflow:hidden;text-overflow:ellipsis';
+      this.labels[i] = node;
+    }
     const node = this.labels[i]!;
     if (node.hidden) node.hidden = false;
+    if (node.textContent !== text) node.textContent = text;
+    return node;
+  }
+  label(text: string | HTMLInputElement, cx: number, y: number, width: number, gold = false) {
+    const node = typeof text === 'string' ? this.span(text) : text;
+    const s = this.scale;
     const key = [cx, y, width, gold, this.left, this.top, s].join('/');
-    if (node.dataset.layout === key && node.textContent === text) return;
+    if (node.dataset.layout === key) return;
     node.dataset.layout = key;
-    node.textContent = text;
     const style = node.style;
-    style.cssText =
-      'position:absolute;pointer-events:none;text-align:center;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;';
+    style.position = 'absolute';
+    style.textAlign = 'center';
     style.color = gold ? '#f4d58a' : '#f4f0e3';
     style.font = '600 ' + s * 9 + 'px/' + s * 12 + 'px system-ui, sans-serif';
     style.left = (this.left + cx - width / 2) * s + 'px';
     style.top = (this.top + y) * s + 'px';
     style.width = width * s + 'px';
   }
-  ribbon(text: string, cx: number, y: number, w: number, gold = false) {
+  ribbon(text: string | HTMLInputElement, cx: number, y: number, w: number, gold = false) {
     this.sprite('ribbon', cx - w / 2, y, w, 24);
     this.label(text, cx, y + 6, w - 10, gold);
   }
@@ -593,6 +602,7 @@ class Overlay {
       this.label('Paused', 107, 84, 74, true);
       this.hints('pause');
     } else if (host.open) this.inventory(view, paint);
+    else if (!view.field.hidden) this.ribbon(view.field, 160, 148, 260);
     else if (view.ring) this.radial(view);
     else if (focus.resumeRequired) this.ribbon('Click to aim', 160, 78, 140, true);
     else if (focus.playing) {
@@ -680,7 +690,7 @@ export async function playHarbor(parent: HTMLElement, root: URL, scenario: URL, 
   const canvas = parent.appendChild(renderer.domElement);
   const field = parent.appendChild(document.createElement('input'));
   field.style.cssText =
-    'position:absolute;left:10%;bottom:8%;width:80%;box-sizing:border-box;background:#12151c;color:#f4e6b8;border:2px solid #b08a48;padding:8px;font:16px system-ui, sans-serif';
+    'appearance:none;margin:0;padding:0;background:transparent;border:0;outline:none;height:1lh';
   field.placeholder = 'Enter a message';
   const view = new HarborView(data, field),
     hud = new Overlay(parent, atlas, data);
