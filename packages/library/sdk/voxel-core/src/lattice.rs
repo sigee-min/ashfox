@@ -1,17 +1,21 @@
-use super::*;
+use crate::{Error, Quad};
 
 const LATTICE: usize = 17 * 33 * 17;
+pub const GROUND_CORNERS: usize = 6 * LATTICE;
 
 /// Fill only the lattice points addressed by this brick's exposed face spans.
-pub fn ground<'a>(
-    out: &'a mut Vec<[u8; 4]>,
+pub fn ground_lattice<'a>(
+    out: &'a mut [[u8; 4]],
     quads: &[Quad],
     mut corner: impl FnMut([i32; 3], usize) -> Result<[u8; 4], Error>,
 ) -> Result<&'a [[u8; 4]], Error> {
-    out.clear();
-    out.resize(LATTICE * 6, [0, 255, 0, 0]);
+    let out = out.get_mut(..GROUND_CORNERS).ok_or(Error::Capacity)?;
+    out.fill([0, 255, 0, 0]);
     for &[a, b] in quads {
         let axis = (a >> 30) as usize;
+        if axis > 2 {
+            return Err(Error::Coordinate);
+        }
         let u = if axis == 0 { 2 } else { 0 };
         let v = 3 - axis - u;
         let positive = (b >> 20) & 1;
@@ -30,6 +34,9 @@ pub fn ground<'a>(
         };
         let mut at = point(low);
         let end = point(high);
+        if end[0] > 16 || end[1] > 32 || end[2] > 16 {
+            return Err(Error::Coordinate);
+        }
         for x in at[u]..=end[u] {
             at[u] = x;
             for y in point(low)[v]..=end[v] {

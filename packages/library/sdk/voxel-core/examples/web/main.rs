@@ -4,7 +4,6 @@
 use ashfox_voxel_core::*;
 use std::{cell::RefCell, sync::Arc};
 
-mod lattice;
 mod query;
 mod records;
 
@@ -288,6 +287,12 @@ pub extern "C" fn open(
         )?;
         s.faces.reserve(2048);
         s.shade.resize(6 * CELLS, [0; 2]);
+        if s.tiles
+            .iter()
+            .any(|t| matches!(t.lighting, Lighting::Ground(_)))
+        {
+            s.terrain.resize(GROUND_CORNERS, [0; 4]);
+        }
         s.seen.resize(s.tiles.len() * 64, 0);
         s.visits.resize(steps, Visit::default());
         s.edits.reserve(edits);
@@ -300,7 +305,7 @@ pub extern "C" fn open(
                 w.shade(i, &mut s.shade)?;
                 s.shade.as_flattened()
             } else if matches!(t.lighting, Lighting::Ground(_)) {
-                lattice::ground(&mut s.terrain, w.geometry(i).unwrap().1, |at, face| {
+                ground_lattice(&mut s.terrain, w.geometry(i).unwrap().1, |at, face| {
                     w.corner(i, at, face)
                 })?
                 .as_flattened()
@@ -416,7 +421,7 @@ pub extern "C" fn apply(revision: f64, cut: f64) -> i32 {
                 pending.shade(slot, &mut s.shade)?;
                 s.shade.as_flattened()
             } else if matches!(s.tiles[d.tile].lighting, Lighting::Ground(_)) {
-                lattice::ground(
+                ground_lattice(
                     &mut s.terrain,
                     pending.geometry(slot).unwrap().1,
                     |at, face| pending.corner(slot, at, face),
