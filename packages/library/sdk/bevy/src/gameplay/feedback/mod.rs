@@ -329,7 +329,7 @@ fn start(
         if let Ok(control) = visuals.impacts.get(id) {
             commands
                 .entity(visual)
-                .insert(crate::impact::VisualDeadline(control.deadline));
+                .insert(crate::impact::VisualDeadline(control.deadline, id));
         }
         commands.entity(id).insert(Visual(visual));
     }

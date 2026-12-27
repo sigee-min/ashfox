@@ -88,6 +88,13 @@ pub enum ImpactDrop {
     /// Catalog or response missing.
     Unavailable,
 }
+/// An undelivered output missed its inclusive deadline. The entity identifies
+/// the original handle, including when a different layer has already started.
+#[derive(Event)]
+pub struct ImpactExpired(pub Entity);
+#[derive(Component)]
+pub(crate) struct Submitted(AssetId<ImpactMatrix>);
+
 /// Submit once. The returned entity becomes a Feedback handle in Update.
 pub fn play_impact(world: &mut World, hit: PlayImpact) -> Result<Entity, ImpactDrop> {
     let c = &hit.contact;
@@ -129,8 +136,10 @@ pub fn play_impact(world: &mut World, hit: PlayImpact) -> Result<Entity, ImpactD
     {
         return Err(ImpactDrop::Unavailable);
     }
+    let submitted = Submitted(matrix.id());
     Ok(world
         .spawn((
+            submitted,
             FeedbackOwner(hit.emitter),
             hit,
             DespawnOnExit(crate::AshfoxWorldPhase::Active),
@@ -242,7 +251,7 @@ pub(crate) fn deliver(
     clock: ImpactClock,
     pack: Res<Impacts>,
     assets: Res<Assets<ImpactMatrix>>,
-    pending: Query<(Entity, &PlayImpact)>,
+    pending: Query<(Entity, &PlayImpact, &Submitted)>,
     #[cfg(feature = "audio")] mut sounds: Option<ResMut<crate::audio::AshfoxSounds>>,
 ) {
     let ImpactClock {
@@ -254,10 +263,13 @@ pub(crate) fn deliver(
     if let Some(scene) = sounds.as_mut() {
         scene.tick = scene.tick.max(clock.0);
     }
-    for (id, hit) in &pending {
+    for (id, hit, submitted) in &pending {
         let c = &hit.contact;
         let deadline = hit.tick.saturating_add(c.slack);
-        let Some(matrix) = assets.get(&pack.matrix) else {
+        let Some(matrix) = assets
+            .get(submitted.0)
+            .filter(|_| submitted.0 == pack.matrix.id())
+        else {
             commands.entity(id).despawn();
             continue;
         };
@@ -267,6 +279,7 @@ pub(crate) fn deliver(
         };
         match crate::audio::delivery(hit.tick, deadline, clock.0, !time.is_paused()) {
             crate::audio::Delivery::Expired => {
+                commands.trigger(ImpactExpired(id));
                 commands.entity(id).despawn();
                 continue;
             }
@@ -302,19 +315,21 @@ pub(crate) fn deliver(
             });
             layers(scene, id, hit, [(lo, 1. - mix), (hi, mix)]);
         }
-        handle.remove::<PlayImpact>().insert(ImpactControls {
-            tick: hit.tick,
-            hz,
-            #[cfg(feature = "client")]
-            deadline,
-            seed: c.seed,
-            intensity: c.intensity,
-            stop: (band.hitstop_ticks as f64 / hz).min(0.09),
-            shake: band
-                .shake
-                .as_ref()
-                .map(|s| (s.amplitude, (s.ticks as f64 / hz).min(0.2))),
-        });
+        handle
+            .remove::<(PlayImpact, Submitted)>()
+            .insert(ImpactControls {
+                tick: hit.tick,
+                hz,
+                #[cfg(feature = "client")]
+                deadline,
+                seed: c.seed,
+                intensity: c.intensity,
+                stop: (band.hitstop_ticks as f64 / hz).min(0.09),
+                shake: band
+                    .shake
+                    .as_ref()
+                    .map(|s| (s.amplitude, (s.ticks as f64 / hz).min(0.2))),
+            });
         handle.insert(Feedback {
             pose: Transform::from_translation(hit.point)
                 .with_rotation(Quat::from_rotation_arc(Vec3::Y, hit.normal.normalize())),
@@ -341,7 +356,7 @@ pub(crate) fn deliver(
 }
 #[cfg(feature = "client")]
 #[derive(Component)]
-pub(crate) struct VisualDeadline(pub u64);
+pub(crate) struct VisualDeadline(pub u64, pub Entity);
 pub(crate) fn install(app: &mut App) {
     app.init_resource::<Impacts>()
         .add_systems(Update, deliver.before(crate::AshfoxSet::LookBind));

@@ -124,7 +124,7 @@ attachment, pass its resolved object as the third argument.
 In Bevy, mount `AshfoxEffects` and optional `audio::AshfoxSounds` with the same
 manifest. Add `AshfoxImpactLights` to the look camera. Set `Impacts.matrix` to
 the loaded handle. Submit in fixed dispatch and read `ImpactControls` after
-delivery in Update. Despawn the returned entity to cancel.
+delivery in Update. Despawn the returned entity to cancel. Observe `ImpactExpired` for late layers.
 
 ```rust
 use ashfox_bevy::{gameplay::entities::EntityTick, impact::*};

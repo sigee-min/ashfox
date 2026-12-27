@@ -252,7 +252,12 @@ fn admit(
             scene.tick,
             manifest.is_some() && !time.is_paused(),
         ) {
-            Delivery::Expired => continue,
+            Delivery::Expired => {
+                if space.scopes.contains(sound.emitter) {
+                    commands.trigger(crate::impact::ImpactExpired(sound.emitter));
+                }
+                continue;
+            }
             Delivery::Wait => {
                 scene.queue.push(sound);
                 continue;
@@ -369,11 +374,12 @@ fn advance(
         if state.loading.is_none() && !state.repeat && !spatial && !plain && !time.is_paused() {
             state.remaining -= time.delta_secs();
         }
-        if !space.alive(state.owner, state.target)
-            || state.remaining <= 0.
-            || (state.loading.is_some()
-                && delivery(voice.tick, state.deadline, now, false) == Delivery::Expired)
-        {
+        let expired = state.loading.is_some()
+            && delivery(voice.tick, state.deadline, now, false) == Delivery::Expired;
+        if expired && space.scopes.contains(state.owner) {
+            commands.trigger(crate::impact::ImpactExpired(state.owner));
+        }
+        if !space.alive(state.owner, state.target) || state.remaining <= 0. || expired {
             scene.pool.release(id);
             commands.entity(id).despawn();
             continue;

@@ -475,6 +475,7 @@ fn load(
     for (entity, request, deadline, pending, stroke) in &requests {
         if let Some(deadline) = deadline {
             if clock.tick.0 > deadline.0 {
+                commands.trigger(crate::impact::ImpactExpired(deadline.1));
                 commands.entity(entity).despawn();
                 continue;
             }

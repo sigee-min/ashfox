@@ -59,7 +59,11 @@ export class AshfoxImpacts<ImpactOwner extends object> {
       world?: object;
     },
   ) {}
-  register(load: () => Promise<ImpactMatrix>) {
+  register(load: () => Promise<ImpactMatrix>): {
+    impacts: AshfoxImpacts<ImpactOwner>;
+    playImpact: AshfoxImpacts<ImpactOwner>['playImpact'];
+    loadImpacts: () => Promise<ImpactMatrix>;
+  } {
     return {
       impacts: this,
       playImpact: this.playImpact.bind(this),

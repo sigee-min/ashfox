@@ -110,6 +110,7 @@ Bevy에서는 같은 매니페스트로 `AshfoxEffects`와 선택 사항인 `aud
 등록합니다. 룩 카메라에 `AshfoxImpactLights`를 추가하고 불러온 핸들을
 `Impacts.matrix`에 지정합니다. 고정 스텝의 디스패치 단계에 타격을 제출하고
 Update에서 전달이 끝나면 `ImpactControls`를 읽습니다. 반환된 엔티티를 제거하면 취소됩니다.
+늦게 도착한 레이어는 `ImpactExpired`로 확인합니다.
 
 {{source-code:2}}
 
