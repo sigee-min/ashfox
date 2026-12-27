@@ -167,10 +167,9 @@ const sideOf = (mesh: TileMesh, columns: Columns, x: number, z: number, side: Si
     columns.ground[at]! - foot > 1;
   for (const band of bandsOf(mesh, columns, at, steps)) {
     const seen = uncovered(band, beside);
+    const target = contact && band.low >= columns.ground[at]! ? deck : shown;
     for (const { low, high } of seen) {
-      (contact && band.low >= columns.ground[at]! ? deck : shown).push(
-        spanKey(low, high, band.layer, contact && low === foot, band.top),
-      );
+      target.push(spanKey(low, high, band.layer, contact && low === foot, band.top));
     }
     if (inside) continue;
     for (const { low, high } of uncovered(band, seen)) {
@@ -213,30 +212,31 @@ function wallFace(
   if (part === 'deck') mesh.decks.push({ face, layer, foot: low });
   else solidFace(mesh, face, layer, [low, low, 1, 1]);
 }
+const faceOf = (side: Side, plane: number, span: number, from: number, to: number) => {
+  const spans = Math.floor(span / 512);
+  const lineFace = { facing: side.facing, at: plane, a0: from, a1: to };
+  if (spans < 0) {
+    const top = Math.floor(-spans / 8) - 32768;
+    return {
+      ...lineFace,
+      b0: top - ((-spans >> 1) & 3),
+      b1: top - (-spans & 1),
+      top,
+    };
+  }
+  return {
+    ...lineFace,
+    b0: Math.floor(spans / 65536) - 32768,
+    b1: (spans % 65536) - 32768,
+  };
+};
+
 const meshLine = (mesh: TileMesh, columns: Columns, side: Side, line: number): void => {
   const alongZ = side.dx !== 0;
   const plane = line + Number(side.dx + side.dz > 0);
-  const faceOf = (span: number, from: number, to: number) => {
-    const spans = Math.floor(span / 512);
-    const lineFace = { facing: side.facing, at: plane, a0: from, a1: to };
-    if (spans < 0) {
-      const top = Math.floor(-spans / 8) - 32768;
-      return {
-        ...lineFace,
-        b0: top - ((-spans >> 1) & 3),
-        b1: top - (-spans & 1),
-        top,
-      };
-    }
-    return {
-      ...lineFace,
-      b0: Math.floor(spans / 65536) - 32768,
-      b1: (spans % 65536) - 32768,
-    };
-  };
   const emit = (part: Part) => (keyed: number, from: number, to: number) => {
     const key = Math.floor(keyed / CLASSES);
-    const face = faceOf(key, from, to);
+    const face = faceOf(side, plane, key, from, to);
     const layer = (key >> 1) & 255;
     if (part === 'water') {
       const depth = (face.b1 - face.b0) * mesh.spec.blockMeters * 0.5;
@@ -259,7 +259,7 @@ const meshLine = (mesh: TileMesh, columns: Columns, side: Side, line: number): v
       const spans = sides[position]![part];
       if (!spans.length) return NONE;
       return spans.map(
-        (key) => key * CLASSES + lightClass(mesh, faceOf(key, position, position + 1)),
+        (key) => key * CLASSES + lightClass(mesh, faceOf(side, plane, key, position, position + 1)),
       );
     };
     runs(mesh.side, maxRun, keysAt, emit(part));
