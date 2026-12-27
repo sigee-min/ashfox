@@ -152,6 +152,7 @@ vec4 ashfoxTestWaveSurface() {
       ash: number[];
       ashReplay: number[];
       glint: number[];
+      waterState: string;
       ssrFallback: number[];
       ssrCut: number[];
       ssrCut2: number[];
@@ -265,6 +266,19 @@ vec4 ashfoxTestWaveSurface() {
         world.updateStill(wCam, 1); runHooks(); worldValid.push(wu.uReflTemporalValid.value);
         setWater('uHasExternalSsr', 0);
         const ssrFallback = readCenter(wScene, wCam);
+        const context = renderer.getContext(), visible: THREE.Mesh[] = [];
+        world.root.traverseVisible((o: any) => {
+          if (o.material?.uniforms?.uReflTemporalValid && o.layers.test(wCam.layers)) visible.push(o);
+        });
+        const ray = new THREE.Raycaster();
+        ray.layers.set(ASHFOX_WATER_COMPOSITE_LAYER);
+        ray.setFromCamera(new THREE.Vector2(1 / 32, 1 / 32), wCam);
+        const waterState = JSON.stringify({
+          shown: world.shownTiles().length, visibleComposite: visible.length,
+          waterY: ray.intersectObjects(visible, false)[0]?.point.y ?? null,
+          glError: context.getError(), contextLost: context.isContextLost(),
+          linking: renderer.info.programs?.filter(p => !p.isReady()).length,
+        });
         setWater('uHasExternalSsr', 1);
         const ssrCut = readCenter(wScene, wCam);
         runHooks(); worldValid.push(wu.uReflTemporalValid.value);
@@ -465,7 +479,7 @@ vec4 ashfoxTestWaveSurface() {
         bed.geometry.dispose(); (bed.material as THREE.Material).dispose(); post.geometry.dispose(); (post.material as THREE.Material).dispose();
         for (const v of oVariants.values()) v.dispose(); oGeo.dispose();
         rt.dispose(); mat.dispose(); geo.dispose(); renderer.dispose();
-        return { underground, poseCellar, day, night, clearMiss, ash, ashReplay, glint, ssrFallback, ssrCut, ssrCut2, ssrSettled, ssrDepth, worldValid, soloValid, envValid: [vClear1, vOvercast, vClear2], poseWeather, poseParentIn, poseDirectIn, poseStillIn, poseParentOut, poseStillOut, under, aer, cloudOpt, cloudDetach, glsl3Out };
+        return { underground, poseCellar, day, night, clearMiss, ash, ashReplay, glint, waterState, ssrFallback, ssrCut, ssrCut2, ssrSettled, ssrDepth, worldValid, soloValid, envValid: [vClear1, vOvercast, vClear2], poseWeather, poseParentIn, poseDirectIn, poseStillIn, poseParentOut, poseStillOut, under, aer, cloudOpt, cloudDetach, glsl3Out };
       }
     `,
       await regionalFixture(),
@@ -485,7 +499,7 @@ vec4 ashfoxTestWaveSurface() {
     assert.deepEqual(pixels.ssrCut2, pixels.ssrFallback, 'repeated draw matches env fallback');
     assert.ok(
       pixels.ssrSettled[0]! > pixels.ssrCut[0]! + 0.05,
-      `temporal SSR gated on cut: cut=${pixels.ssrCut} settled=${pixels.ssrSettled}`,
+      `temporal SSR gated on cut: cut=${pixels.ssrCut} settled=${pixels.ssrSettled} state=${pixels.waterState}`,
     );
     assert.ok(pixels.ssrDepth.every(Number.isFinite), 'current-depth path renders finite pixels');
     assert.ok(
