@@ -124,6 +124,8 @@ const THREE_CORE_MODULES: readonly string[] = [
   'ux/focus/index.ts',
   'ux/grid/index.ts',
   'ux/workflows/index.ts',
+  'ux/world/index.ts',
+  'ux/world/projection.ts',
   'vfx.ts',
   'travel.ts',
   'actor.ts',

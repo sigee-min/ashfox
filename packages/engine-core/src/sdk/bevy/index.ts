@@ -100,6 +100,8 @@ export const BEVY_WORKSPACE_FILES: readonly string[] = Object.freeze([
   'src/ux/grid/types.rs',
   'src/ux/grid/traces.json',
   'src/ux/workflows/mod.rs',
+  'src/ux/world/mod.rs',
+  'src/ux/world/projection.rs',
   'src/vfx.rs',
   'src/vfx/draw.rs',
   'src/vfx/effect.wgsl',
