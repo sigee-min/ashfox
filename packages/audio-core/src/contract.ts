@@ -103,6 +103,26 @@ export interface ScoringData {
 }
 
 export interface BankData {
+  readonly room_ir: RoomResponse;
+  readonly room: {
+    readonly impulse: string;
+    readonly send?: number;
+    readonly rt60?: number;
+    readonly damping?: number;
+  };
+  readonly boundary: {
+    readonly absorption: readonly number[];
+    readonly reflection: readonly number[];
+    readonly profile?: string;
+    readonly surfaces: readonly string[];
+  };
+  readonly zone: {
+    readonly min: readonly number[];
+    readonly max: readonly number[];
+    readonly profile: string;
+    readonly priority: number;
+    readonly fade: number;
+  };
   readonly modal: ModalBankData;
   readonly grain: GrainBankData;
   readonly impulse: ImpulseBankData;
@@ -110,24 +130,16 @@ export interface BankData {
 }
 export type BankKind = keyof BankData;
 
-export type SpacePreset =
-  | 'dry_close'
-  | 'timber_room'
-  | 'stone_hall'
-  | 'small_chamber'
-  | 'courtyard'
-  | 'cavern'
-  | 'ethereal';
-
-export const SPACE_PRESETS: readonly SpacePreset[] = Object.freeze([
-  'dry_close',
-  'timber_room',
-  'stone_hall',
-  'small_chamber',
-  'courtyard',
-  'cavern',
-  'ethereal',
-]);
+export interface RoomResponse {
+  readonly mix: number;
+  readonly decay: number;
+  readonly damping: number;
+  readonly size: number;
+  readonly preDelayMs: number;
+  readonly width: number;
+  readonly erGain: number;
+  readonly fdnGain: number;
+}
 
 export interface NoiseSource {
   readonly kind: 'noise';
@@ -329,7 +341,7 @@ export interface VoiceDriftSpec {
 }
 
 export interface SpaceSpec {
-  readonly preset?: SpacePreset;
+  readonly preset?: RoomResponse;
   readonly mix?: number;
   readonly decay?: number;
   readonly damping?: number;

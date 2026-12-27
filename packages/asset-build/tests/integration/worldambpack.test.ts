@@ -75,7 +75,14 @@ const inspectPack = (bundle: Awaited<ReturnType<typeof compileNodeBundle>>) => {
   assert.ok(!sounds.has('ambience/wind/deep_gust'));
   const voice = sounds.get(OVERRIDE_ID);
   assert.ok(voice);
-  return { pointer, soundscape, audio: file(voice.variants[0]!.file) };
+  const ir = sounds.get('ambience/reverb/workshop');
+  assert.ok(ir);
+  return {
+    pointer,
+    soundscape,
+    impulse: file(ir.variants[0]!.file),
+    audio: file(voice.variants[0]!.file),
+  };
 };
 
 /** A generation is packed only as its index lists it. */
@@ -125,6 +132,21 @@ const run = async (): Promise<void> => {
     write(PRESET_PATH, presets.replace(' as wind;', ' as gusts;').replaceAll('wind.', 'gusts.'));
     const wind = fs.readFileSync(path.join(repo, 'packages', WIND_PATH), 'utf8');
     write(WIND_PATH, wind.replace('gust_peak = 420hz;', 'gust_peak = 650hz;'));
+    const index = 'library/std/core/index.ashfox';
+    const bank = 'library/std/sound/bank/studio.ashfox';
+    write(
+      index,
+      fs
+        .readFileSync(path.join(repo, 'packages', index), 'utf8')
+        .replace('bank/standard', 'bank/studio'),
+    );
+    const custom = fs
+      .readFileSync(path.join(repo, 'packages/library/std/sound/bank/standard.ashfox'), 'utf8')
+      .replace('module standard', 'module studio')
+      .replaceAll('timber_room', 'workshop')
+      .replace('room timber ', 'room loft ')
+      .replace('profile = timber;', 'profile = loft;');
+    write(bank, custom);
     const built = await build();
     const first = inspectPack(built);
     await refusesPartWorld(built);
@@ -135,6 +157,16 @@ const run = async (): Promise<void> => {
     assert.deepEqual(changed.soundscape, first.soundscape, 'a voice override plays the same beds');
     assert.notDeepEqual(changed.audio, first.audio, 'a voice-only override invalidates the pack');
 
+    assert.deepEqual(changed.impulse, first.impulse);
+    write(bank, custom.replace('impulse = workshop;', 'impulse = workshop; rt60 = 1s;'));
+    const profile = inspectPack(await build());
+    assert.notDeepEqual(profile.pointer, changed.pointer);
+    assert.deepEqual(profile.impulse, changed.impulse);
+    assert.deepEqual(profile.audio, changed.audio);
+    write(bank, custom.replace('0.38s;', '0.6s;'));
+    const longer = inspectPack(await build());
+    assert.notDeepEqual(longer.impulse, first.impulse);
+    assert.deepEqual(longer.audio, changed.audio);
     write('.ashfoxworkspace', JSON.stringify(workspace(true)));
     await assert.rejects(build, { code: 'pack.ambience-collision' });
   } finally {

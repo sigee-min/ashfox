@@ -35,7 +35,7 @@ function ambienceReverb(
   return function connectRoom(bus: number, gain: GainNode) {
     const space = wire.enclosures[bus]?.space;
     if (!space || space === 'outdoor') return;
-    const ir = wire.reverb?.[space];
+    const ir = wire.acoustics?.profiles[space]?.impulse;
     const variants = ir && clips.get(ir);
     if (!ir || !variants) return;
     const selected = impactVariant(
@@ -259,7 +259,7 @@ export async function createWorldAmbience(
   inside?: (point: THREE.Vector3) => boolean,
 ) {
   if (!pool || !wire) return;
-  const ids = new Set<string>(Object.values(wire.reverb ?? {}));
+  const ids = new Set<string>(Object.keys(wire.acoustics?.impulses ?? {}));
   for (const preset of Object.values(wire.presets)) {
     for (const layer of preset.layers) ids.add(layer.sound);
   }

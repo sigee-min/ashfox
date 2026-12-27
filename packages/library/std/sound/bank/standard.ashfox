@@ -1,5 +1,94 @@
 ashfox 1
 module standard {
+  export room_ir dry_close {
+    mix = 0.045;
+    decay = 0.06s;
+    damping = 9500hz;
+    size = 0.25;
+    pre_delay_ms = 1ms;
+    width = 0.5;
+    er_gain = 0.85;
+    fdn_gain = 0.15;
+  }
+  export room_ir timber_room {
+    mix = 0.22;
+    decay = 0.38s;
+    damping = 4500hz;
+    size = 0.65;
+    pre_delay_ms = 8ms;
+    width = 0.9;
+    er_gain = 0.55;
+    fdn_gain = 0.55;
+  }
+  export room_ir stone_hall {
+    mix = 0.34;
+    decay = 1.15s;
+    damping = 5500hz;
+    size = 1.25;
+    pre_delay_ms = 18ms;
+    width = 1.1;
+    er_gain = 0.45;
+    fdn_gain = 0.72;
+  }
+  export room_ir small_chamber {
+    mix = 0.25;
+    decay = 0.52s;
+    damping = 6200hz;
+    size = 0.55;
+    pre_delay_ms = 6ms;
+    width = 0.85;
+    er_gain = 0.58;
+    fdn_gain = 0.58;
+  }
+  export room_ir courtyard {
+    mix = 0.2;
+    decay = 0.65s;
+    damping = 7200hz;
+    size = 1.45;
+    pre_delay_ms = 24ms;
+    width = 1.15;
+    er_gain = 0.6;
+    fdn_gain = 0.45;
+  }
+  export room_ir cavern {
+    mix = 0.42;
+    decay = 1.45s;
+    damping = 3200hz;
+    size = 1.65;
+    pre_delay_ms = 28ms;
+    width = 1.2;
+    er_gain = 0.42;
+    fdn_gain = 0.78;
+  }
+  export room_ir ethereal {
+    mix = 0.48;
+    decay = 1.5s;
+    damping = 9500hz;
+    size = 1.5;
+    pre_delay_ms = 22ms;
+    width = 1.35;
+    er_gain = 0.35;
+    fdn_gain = 0.82;
+  }
+  export room timber { impulse = timber_room; }
+  export room masonry { impulse = stone_hall; }
+  export boundary wood {
+    surfaces = ["wood"];
+    absorption = [0.26, 0.36, 0.72]; reflection = [0.65, 0.54, 0.19]; profile = timber;
+  }
+  export boundary rock {
+    surfaces = ["stone","cobble","brick"];
+    absorption = [0.06, 0.08, 0.13]; reflection = [0.91, 0.89, 0.84]; profile = masonry;
+  }
+  export boundary transparent_wall {
+    surfaces = ["glass"]; absorption = [0.22, 0.08, 0.04]; reflection = [0.69, 0.88, 0.9];
+  }
+  export boundary hard_wall {
+    surfaces = ["metal"]; absorption = [0.06, 0.07, 0.08]; reflection = [0.92, 0.91, 0.89];
+  }
+  export boundary soft_wall {
+    surfaces = ["foliage", "cloth"]; absorption = [0.36, 0.71, 0.9]; reflection = [0.24, 0.15, 0.05];
+  }
   // Struck and scraped bodies.
   export modal steel {
     ratios = [1, 2.756, 5.404, 8.933, 13.344, 15.12, 18.64, 21.8, 25.4, 29.1, 33.2, 37.5];

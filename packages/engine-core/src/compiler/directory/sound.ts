@@ -12,6 +12,7 @@ import { countNonEmptySourceLines, readUnit } from './units';
 import { defaultPaths, INDEX_PATH } from '../../project/stdlib/defaults';
 import {
   applySoundDefaults,
+  bindRoomResponse,
   bindVoiceBank,
   checkSoundSequenceCount,
   localBanks,
@@ -356,6 +357,9 @@ const resolveRecipeGraph = (state: SoundGraphState) => {
   return applySoundDefaults(
     {
       ...resolvedBody,
+      ...(resolvedBody.space
+        ? { space: bindRoomResponse(resolvedBody.space, bankLookup(state, state.entryPath)) }
+        : {}),
       ...(scoring && { scoring }),
       id: root.id,
       voices: [...state.collectedVoices.values()],

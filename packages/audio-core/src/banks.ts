@@ -24,6 +24,11 @@ const authored = (key: string): string => key.replace(/[A-Z]/gu, (c) => '_' + c.
 
 const readField = (type: FieldType, value: unknown, path: string): unknown => {
   if (type.kind === 'number') return number(value, type.min!, type.max!, path);
+  if (type.kind === 'tag') return id(value, path);
+  if (type.kind === 'string')
+    return typeof value === 'string' && value.length > 0 && value.length <= 128
+      ? value
+      : fail(path, 'expected surface id');
   if (type.kind === 'bool') return bool(value, path);
   if (type.kind === 'enum') return choice(value, type.values, path);
   if (type.kind === 'list')
@@ -58,7 +63,24 @@ export const readBank = <K extends BankKind>(kind: K, raw: unknown, path: string
       path,
       `unknown ${kind} bank "${raw}"; declare it, import it, or list it in the standard index`,
     );
-  return freeze(readRecord(bankSchemas[kind], raw, path)) as BankData[K];
+  const data = readRecord(bankSchemas[kind], raw, path);
+  if (kind === 'boundary') {
+    const absorption = data.absorption as number[];
+    const reflection = data.reflection as number[];
+    if (
+      absorption.length !== 3 ||
+      reflection.length !== 3 ||
+      absorption.some((v, i) => v + reflection[i]! > 1)
+    )
+      fail(path, 'expected three energy bands totalling at most one each');
+  }
+  if (kind === 'zone') {
+    const min = data.min as number[],
+      max = data.max as number[];
+    if (min.length !== 3 || max.length !== 3 || min.some((v, i) => v >= max[i]!))
+      fail(path, 'expected strictly ordered box corners');
+  }
+  return freeze(data) as BankData[K];
 };
 
 const DIMS: Partial<Record<DesignUnit, UnitDim>> = {
@@ -70,6 +92,8 @@ const DIMS: Partial<Record<DesignUnit, UnitDim>> = {
 };
 
 const parseValue = (cursor: SoundParser, type: FieldType): unknown => {
+  if (type.kind === 'tag') return cursor.name();
+  if (type.kind === 'string') return cursor.read('string').value;
   if (type.kind === 'bool') return parseBool(cursor);
   if (type.kind === 'enum') return cursor.name();
   if (type.kind === 'range') {
@@ -165,6 +189,16 @@ export const localBanks =
   (banks: readonly SoundBankDecl[], shared?: BankLookup): BankLookup =>
   (kind, name) =>
     findBank(banks, kind, name)?.value ?? shared?.(kind, name);
+
+export function bindRoomResponse(space: unknown, lookup: BankLookup) {
+  const block = space as Record<string, unknown> | undefined;
+  if (typeof block?.preset !== 'string') return space;
+  return {
+    ...block,
+    preset:
+      lookup('room_ir', block.preset) ?? fail('space.preset', 'unknown response ' + block.preset),
+  };
+}
 
 const SOURCE_BANKS: Readonly<Record<string, readonly [string, BankKind]>> = {
   material: ['material', 'modal'],

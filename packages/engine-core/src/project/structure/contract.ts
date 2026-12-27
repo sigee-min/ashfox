@@ -41,7 +41,7 @@ export type DeckRoofStyle = (typeof DECK_ROOF_STYLES)[number];
 export type RoofStyle = 'gable' | 'hip' | 'pyramid' | 'spire' | DeckRoofStyle;
 export type RoofPitch = 'shallow' | 'standard' | 'steep';
 export type StairStyle = 'straight' | 'l_turn' | 'u_turn' | 'spiral';
-export type AcousticSpace = 'stone_hall' | 'timber_room' | 'small_chamber' | 'outdoor';
+export type AcousticSpace = string;
 export type StructureDensity = 1 | 2;
 export const DEFAULT_STRUCTURE_DENSITY: StructureDensity = 2;
 
