@@ -477,6 +477,29 @@ pub struct SpatialTicket {
 pub struct SpatialLeaf {
     ticket: SpatialTicket,
     tree: Tree,
+    structures: BTreeMap<String, DoorTree>,
+}
+struct DoorTree {
+    archetype: usize,
+    root: Frame,
+    rest: Arc<StructureLeaves>,
+    tree: Tree,
+}
+impl DoorTree {
+    fn pose(&mut self, state: &StructureLeaves, meters: f64) {
+        for f in &mut self.tree.features {
+            let leaf = &state.frames[f.hit.frame.as_deref().unwrap()];
+            f.place(self.root.compose(leaf.local(meters)), V::ZERO, 0.);
+        }
+        self.tree.nodes.clear();
+        self.tree.build(0..self.tree.features.len());
+    }
+}
+struct PlacedLeaves {
+    archetype: usize,
+    revision: u64,
+    cells: std::collections::BTreeSet<TileKey>,
+    state: Arc<StructureLeaves>,
 }
 impl SpatialTicket {
     /// Block span in metres.
@@ -494,8 +517,27 @@ impl SpatialTicket {
     /// Build off-thread from a complete `spatial_leaf` result.
     pub fn prepare(&self, items: &[Instance<'_>]) -> SpatialLeaf {
         let mut tree = Tree::default();
+        let mut structures = BTreeMap::new();
         for e in items {
+            let first = tree.features.len();
             tree.insert(e, self.scale, 0., |_| V::ZERO);
+            if let Some((archetype, rest)) = &e.leaves {
+                let mut doors = Tree::default();
+                for i in (first..tree.features.len()).rev() {
+                    if tree.features[i].hit.layer == Layer::Door {
+                        doors.features.push(tree.features.swap_remove(i));
+                    }
+                }
+                structures.insert(
+                    e.id.clone(),
+                    DoorTree {
+                        root: e.root,
+                        archetype: *archetype,
+                        rest: rest.clone(),
+                        tree: doors,
+                    },
+                );
+            }
         }
         // The compiler supplies neighbouring placement owners, including many objects
         // that never reach this tile. Keep closed boundaries for tangency at seams.
@@ -509,6 +551,7 @@ impl SpatialTicket {
         SpatialLeaf {
             ticket: self.clone(),
             tree,
+            structures,
         }
     }
 }
@@ -526,7 +569,8 @@ pub struct SpatialWorld {
     budget: SpatialBudget,
     owner: Arc<()>,
     frame: u64,
-    leaves: BTreeMap<TileKey, Tree>,
+    leaves: BTreeMap<TileKey, SpatialLeaf>,
+    structures: BTreeMap<String, PlacedLeaves>,
     pending: BTreeMap<TileKey, Arc<()>>,
     moving: Tree,
     overrides: HashSet<String>,
@@ -560,6 +604,7 @@ impl SpatialWorld {
             owner: Arc::new(()),
             frame: 0,
             leaves: BTreeMap::new(),
+            structures: BTreeMap::new(),
             pending: BTreeMap::new(),
             moving: Tree::default(),
             overrides: HashSet::new(),
@@ -617,13 +662,32 @@ impl SpatialWorld {
         true
     }
     /// Publish one complete `spatial_leaf` result. Missing input must stay unavailable.
-    pub fn publish(&mut self, leaf: SpatialLeaf) -> bool {
-        let SpatialLeaf { ticket, tree } = leaf;
-        if !self.cancel(&ticket) || ticket.tile.level != 0 {
+    pub fn publish(&mut self, mut leaf: SpatialLeaf) -> bool {
+        let tile = leaf.ticket.tile;
+        if !self.cancel(&leaf.ticket) || tile.level != 0 {
             return false;
         }
         self.epoch += 1;
-        self.leaves.insert(ticket.tile, tree);
+        self.evict(tile);
+        for (id, doors) in &mut leaf.structures {
+            let held = self
+                .structures
+                .entry(id.clone())
+                .or_insert_with(|| PlacedLeaves {
+                    archetype: doors.archetype,
+                    revision: 0,
+                    cells: Default::default(),
+                    state: doors.rest.clone(),
+                });
+            if held.archetype != doors.archetype {
+                held.archetype = doors.archetype;
+                held.state = doors.rest.clone();
+                held.revision += 1;
+            }
+            held.cells.insert(tile);
+            doors.pose(&held.state, self.scale * 16.);
+        }
+        self.leaves.insert(tile, leaf);
         true
     }
     /// Convert a local probe or pose after OriginShift to absolute metres.
@@ -633,7 +697,14 @@ impl SpatialWorld {
     /// Release a logical leaf and all pending reads. Render eviction does not call this.
     pub fn evict(&mut self, tile: TileKey) {
         self.pending.remove(&tile);
-        if self.leaves.remove(&tile).is_some() {
+        if let Some(leaf) = self.leaves.remove(&tile) {
+            for id in leaf.structures.keys() {
+                let held = self.structures.get_mut(id).unwrap();
+                held.cells.remove(&tile);
+                if held.cells.is_empty() {
+                    held.revision += 1;
+                }
+            }
             self.epoch += 1;
         }
     }
@@ -654,6 +725,44 @@ impl SpatialWorld {
         self.epoch += 1;
         self.revision = next;
         true
+    }
+    /// Placement revision for a live logical resident.
+    pub fn leaf_revision(&self, id: &str) -> Option<u64> {
+        let held = self.structures.get(id)?;
+        (!held.cells.is_empty()).then_some(held.revision)
+    }
+    /// Poses persist across render and logical eviction in this world generation.
+    pub fn structure_leaves(&self, id: &str, archetype: usize) -> Option<(u64, &StructureLeaves)> {
+        self.structures
+            .get(id)
+            .filter(|s| s.archetype == archetype)
+            .map(|s| (s.revision, s.state.as_ref()))
+    }
+    /// Publish before the native transform and lighting systems run this step.
+    pub fn pose_leaf(&mut self, pose: StructurePose<'_>) -> Option<u64> {
+        if pose.generation != self.revision.generation
+            || self.leaf_revision(pose.placement) != Some(pose.expected_revision)
+            || !(pose.value as f32).is_finite()
+        {
+            return None;
+        }
+        let held = self.structures.get_mut(pose.placement)?;
+        if !held.state.frames.contains_key(pose.leaf) {
+            return None;
+        }
+        Arc::make_mut(&mut held.state).sample(pose.leaf, pose.value, self.scale * 16.)?;
+        for key in &held.cells {
+            self.leaves
+                .get_mut(key)
+                .unwrap()
+                .structures
+                .get_mut(pose.placement)
+                .unwrap()
+                .pose(&held.state, self.scale * 16.);
+        }
+        held.revision += 1;
+        self.epoch += 1;
+        Some(held.revision)
     }
     /// Replace the complete set of moving instances from the current authoritative pose.
     /// Casts follow each part's linear motion over `seconds`. Overlap and support sample now.
@@ -749,7 +858,10 @@ impl SpatialWorld {
             }
             for key in cells() {
                 let tree = &self.leaves[&key];
-                s.visit(tree, q, &cast, 0., Some(&self.overrides))?;
+                s.visit(&tree.tree, q, &cast, 0., Some(&self.overrides))?;
+                for doors in tree.structures.values() {
+                    s.visit(&doors.tree, q, &cast, 0., Some(&self.overrides))?;
+                }
             }
             s.visit(&self.moving, q, &cast, self.seconds, None)?;
             Some(if s.truncated {

@@ -37,6 +37,7 @@ interface Room {
   treadStart: number;
   slabBottom: number;
   offset: number;
+  capacity: number;
   sky: number;
   surface: number;
   returnGain: number;
@@ -144,6 +145,8 @@ const place = (
       slabBottom: box.min.y,
       portals: [],
       offset: 0,
+      // Each covered slab can split the clear portion of the reveal.
+      capacity: r.openings.reduce((n, o) => n + (o.leafIds ? 1 + 4 * o.blockers.length : 0), 0),
       sky: 0,
       surface: 0,
       returnGain: 1,
@@ -243,6 +246,32 @@ const measureRoom = (room: Room) => {
   room.returnGain = 1 / (1 - retained);
 };
 
+const roomLength = (r: Room) => 3 + 3 * r.capacity + 2 * (r.runs.length + r.recesses.length);
+function roomWords(r: Room) {
+  const values: number[] = [];
+  const push = (v: THREE.Vector3, w: number) => values.push(v.x, v.y, v.z, w);
+
+  const end = r.offset + 3 + 3 * r.portals.length;
+  push(r.box.min, end);
+  push(r.box.max, end + 2 * r.runs.length);
+  values.push(r.surface, r.returnGain, r.start, pane);
+  for (const p of r.portals) {
+    push(p.box.min, p.next?.offset ?? 0);
+    push(p.box.max, p.next?.sky ?? p.transmission);
+    push(p.normal, p.area);
+  }
+  for (const { box, skip } of r.runs) {
+    push(box.min, 2 * skip);
+    push(box.max, 0);
+  }
+  for (const b of r.recesses) {
+    push(b.min, 0);
+    push(b.max, 0);
+  }
+
+  return values;
+}
+
 // Each texel is a vec4. The first row indexes eight-block ground cells by
 // hash. Exact bounds reject collisions and distinguish the floors of a house.
 const pack = (rooms: Room[], cell: number) => {
@@ -250,31 +279,16 @@ const pack = (rooms: Room[], cell: number) => {
   let at = 256;
   for (const r of rooms) {
     r.offset = at;
-    at += 3 + 3 * r.portals.length + 2 * (r.runs.length + r.recesses.length);
+    r.capacity = Math.max(r.capacity, r.portals.length);
+    at += roomLength(r);
     for (let x = Math.floor(r.box.min.x / cell); x <= Math.floor(r.box.max.x / cell); x++)
       for (let z = Math.floor(r.box.min.z / cell); z <= Math.floor(r.box.max.z / cell); z++)
         buckets[(x + 31 * z) & 255]!.add(r);
   }
   const values = new Array<number>(256 * 4).fill(0);
-  const push = (v: THREE.Vector3, w: number) => values.push(v.x, v.y, v.z, w);
   for (const r of rooms) {
-    const end = r.offset + 3 + 3 * r.portals.length;
-    push(r.box.min, end);
-    push(r.box.max, end + 2 * r.runs.length);
-    values.push(r.surface, r.returnGain, 0, pane);
-    for (const p of r.portals) {
-      push(p.box.min, p.next?.offset ?? 0);
-      push(p.box.max, p.next?.sky ?? p.transmission);
-      push(p.normal, p.area);
-    }
-    for (const { box, skip } of r.runs) {
-      push(box.min, 2 * skip);
-      push(box.max, 0);
-    }
-    for (const b of r.recesses) {
-      push(b.min, 0);
-      push(b.max, 0);
-    }
+    for (const value of roomWords(r)) values.push(value);
+    while (values.length < 4 * (r.offset + roomLength(r))) values.push(0);
   }
   // Reject the whole column or a single floor before fetching room geometry.
   buckets.forEach((bucket, i) => {
@@ -307,7 +321,23 @@ const pack = (rooms: Room[], cell: number) => {
   }
   const texture = new THREE.DataTexture(data, 256, rows, THREE.RGBAFormat, THREE.FloatType);
   texture.needsUpdate = true;
-  return { texture, data };
+  // Three applies update ranges even on allocation. Upload the complete room index
+  // and geometry once before restricting writes to changed rows.
+  let uploaded = false;
+  texture.onUpdate = () => {
+    uploaded = true;
+  };
+  const update = (offset: number, length: number) => {
+    if (!uploaded) return;
+    while (length > 0) {
+      const count = Math.min(length, 1024 - (offset % 1024));
+      texture.addUpdateRange(offset, count);
+      offset += count;
+      length -= count;
+    }
+    texture.needsUpdate = true;
+  };
+  return { texture, data, update };
 };
 
 type Sources = readonly {
@@ -460,7 +490,7 @@ const refresh = (
     for (const room of rooms)
       if (transfer(room, slot, i)) {
         table.data.set(room.masks, 4 * (room.start + 1));
-        table.texture.needsUpdate = true;
+        table.update(4 * (room.start + 1), room.masks.length);
       }
   }
   previous.length = slots.length;
@@ -477,7 +507,7 @@ const writeFixtures = (
   fixtures: Fixtures,
   slots: Sources,
 ) => {
-  const { data, texture } = table;
+  const { data } = table;
   const power = new THREE.Color();
   for (const room of rooms) {
     let count = 0;
@@ -496,8 +526,8 @@ const writeFixtures = (
       data[at + 7] = source.flicker ?? 0;
     }
     data[room.start * 4 + 3] = count;
+    table.update(4 * (room.start - 2 * count), 8 * count + 4);
   }
-  texture.needsUpdate = true;
 };
 
 // Average flux per wall area, metered before exposure. A still samples the
@@ -666,6 +696,46 @@ export const windowRadiance = (
   };
 };
 
+function replaceRooms(
+  binding: ReturnType<Resident['get']>,
+  table: ReturnType<typeof pack> | undefined,
+  interior: RegionalInterior,
+  blockMeters: number,
+  rooms: Room[],
+  slots: Sources,
+) {
+  if (!binding || !table) return false;
+  const start = rooms.indexOf(binding.rooms[0]!);
+  if (start < 0) return false;
+  const placement = { ...binding.placement, interior };
+  const fresh = place(placement, blockMeters);
+
+  let resize = false;
+  for (const [i, room] of fresh.entries()) {
+    const old = binding.rooms[i]!;
+    room.offset = old.offset;
+    room.start = old.start;
+    room.capacity = old.capacity;
+    room.flux = old.flux;
+    resize ||= room.portals.length > room.capacity;
+    for (const [key, path] of old.paths) if (path.local) room.paths.set(key, path);
+    slots.forEach((slot, i) => transfer(room, slot, i));
+  }
+  binding.rooms = fresh;
+  binding.placement = placement;
+  rooms.splice(start, fresh.length, ...fresh);
+  if (resize) return true;
+  for (const room of binding.rooms) {
+    const words = roomWords(room);
+    table.data.set(words, room.offset * 4);
+    table.update(room.offset * 4, words.length);
+    const offset = 4 * (room.start + 1);
+    table.data.set(room.masks, offset);
+    table.update(offset, room.masks.length);
+  }
+  return false;
+}
+
 export const createRoomLight = (getSlots: () => Sources) => {
   const resident: Resident = new Map();
   let table: ReturnType<typeof pack> | undefined;
@@ -687,6 +757,13 @@ export const createRoomLight = (getSlots: () => Sources) => {
       table = rooms.length ? pack(rooms, cell) : undefined;
       windows.fixtures = empty;
       return true;
+    },
+    moveLeaf(id: string, interior: RegionalInterior, blockMeters: number) {
+      if (replaceRooms(resident.get(id), table, interior, blockMeters, rooms, getSlots())) {
+        table!.texture.dispose();
+        table = pack(rooms, cell);
+        previous.length = 0;
+      }
     },
     windows,
     get texture() {

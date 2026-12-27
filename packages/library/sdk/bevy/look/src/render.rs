@@ -788,6 +788,7 @@ pub fn resolve_gltf_materials(
 }
 
 pub(crate) fn install_render_plugin(app: &mut App, manage_global_ambient: bool) {
+    app.init_resource::<crate::interiors::RoomWrites>();
     install_post_plugin(app);
     app.add_observer(
         |added: On<bevy::ecs::lifecycle::Add<AshfoxLookCamera>>, mut commands: Commands| {
@@ -904,6 +905,10 @@ pub(crate) fn finish_render_plugin(app: &mut App) {
     if app.get_sub_app(RenderApp).is_none() {
         return;
     }
+    app.sub_app_mut(RenderApp).add_systems(
+        bevy::render::ExtractSchedule,
+        crate::interiors::upload_rooms,
+    );
     register_material_plugin::<AshfoxWaterMaterial>(app);
     register_material_plugin::<AshfoxGlassMaterial>(app);
     register_material_plugin::<AshfoxWetMaterial>(app);

@@ -142,34 +142,38 @@ impl Plugin for RegionalDrawPlugin {
             app.add_plugins(AshfoxAnimationPlugin);
         }
         configure_ashfox_sets(app);
-        app.add_observer(playback::bind_fixtures)
-            .add_systems(
-                Update,
-                models::remember_switches.before(AshfoxSet::StreamDiff),
-            )
-            .insert_resource(RegionalRenderer)
-            .init_resource::<pool::Changes>()
-            .insert_resource(uploads)
-            .init_resource::<AshfoxRegionalLook>()
-            .add_systems(
-                Update,
+        app.add_systems(
+            bevy::app::PostUpdate,
+            models::pose_leaves.before(bevy::transform::TransformSystems::Propagate),
+        )
+        .add_observer(playback::bind_fixtures)
+        .add_systems(
+            Update,
+            models::remember_switches.before(AshfoxSet::StreamDiff),
+        )
+        .insert_resource(RegionalRenderer)
+        .init_resource::<pool::Changes>()
+        .insert_resource(uploads)
+        .init_resource::<AshfoxRegionalLook>()
+        .add_systems(
+            Update,
+            (
                 (
-                    (
-                        look::bind_look,
-                        spawn::open_surfaces,
-                        spawn::draw_tiles,
-                        models::raise_models,
-                        interiors::furnish,
-                        playback::structures,
-                        playback::switch_joints,
-                        playback::animate,
-                        actors::move_actors,
-                        spawn::marker_visibility,
-                    )
-                        .chain()
-                        .in_set(AshfoxSet::SpawnBudget),
-                    (material::sync_surfaces, lamps::light_lamps).in_set(AshfoxSet::LookBind),
-                ),
-            );
+                    look::bind_look,
+                    spawn::open_surfaces,
+                    spawn::draw_tiles,
+                    models::raise_models,
+                    interiors::furnish,
+                    playback::structures,
+                    playback::switch_joints,
+                    playback::animate,
+                    actors::move_actors,
+                    spawn::marker_visibility,
+                )
+                    .chain()
+                    .in_set(AshfoxSet::SpawnBudget),
+                (material::sync_surfaces, lamps::light_lamps).in_set(AshfoxSet::LookBind),
+            ),
+        );
     }
 }

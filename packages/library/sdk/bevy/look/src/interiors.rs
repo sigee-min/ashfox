@@ -5,6 +5,10 @@ use crate::{
     AshfoxLookPlan, AshfoxLookRegistry, BASE_EXPOSURE_LINEAR_SCALE, RoomSurfaces, parse_hex_srgb,
     render::AshfoxLookCamera, srgb_bytes_to_linear,
 };
+use ashfox_bevy_foundation::regional::{
+    RoomOpeningRecord,
+    spatial::{Aperture, StructureLeaves},
+};
 use ashfox_bevy_foundation::{
     AssetKey,
     regional::{Box16, OpeningKind, RegionalInterior, RegionalLight, StructureRoomRecord},
@@ -47,6 +51,9 @@ pub struct RoomLighting {
     /// Only a furnished building writes receiver cells.
     pub furnished: bool,
     rooms: Arc<[StructureRoomRecord]>,
+    apertures: HashMap<String, HashMap<String, Aperture>>,
+    pose_revision: u64,
+    reserve: usize,
     lamps: Arc<[RegionalLight]>,
     overrides: HashMap<String, bool>,
     edited: bool,
@@ -66,6 +73,9 @@ impl RoomLighting {
         Self {
             key,
             rooms: Arc::from(interior.rooms.as_slice()),
+            apertures: Default::default(),
+            pose_revision: 0,
+            reserve: 0,
             furnished: true,
             pivot: Vec3::ZERO,
             overrides: HashMap::default(),
@@ -128,7 +138,37 @@ impl RoomLighting {
         self.overrides.clone_from(switches);
     }
 
+    /// Replace the linked apertures on this placement only.
+    pub fn pose_leaves(&mut self, state: &StructureLeaves) {
+        self.pose_revision += 1;
+        self.reserve = 0;
+        for room in self.rooms.iter() {
+            for op in room.openings.iter().filter(|o| !o.leaf_ids.is_empty()) {
+                let aperture = state.effective_opening(op);
+                self.reserve += 4 + 2
+                    * (op.blockers.len()
+                        + op.leaf_ids
+                            .iter()
+                            .map(|id| state.frames[id].box_count())
+                            .sum::<usize>());
+                self.apertures
+                    .entry(room.id.clone())
+                    .or_default()
+                    .insert(op.id.clone(), aperture);
+            }
+        }
+    }
+    fn aperture(&self, room: &StructureRoomRecord, o: &RoomOpeningRecord) -> Option<&Aperture> {
+        self.apertures.get(&room.id)?.get(&o.id)
+    }
+    fn clear(&self, room: &StructureRoomRecord, o: &RoomOpeningRecord) -> f32 {
+        self.aperture(room, o)
+            .map_or(o.clear_area as f32, |a| a.clear_area as f32)
+    }
     fn bounds(&self, at: &GlobalTransform, b: Box16) -> [Vec3; 2] {
+        self.project(at, b.map(f64::from))
+    }
+    fn project(&self, at: &GlobalTransform, b: [f64; 6]) -> [Vec3; 2] {
         let [x, y, z, u, v, w] = b.map(|c| c as f32 / 16.);
         let [a, b] = [Vec3::new(x, y, z), Vec3::new(u, v, w)]
             .map(|p| at.transform_point((self.pivot + self.origin + p) * self.scale));
@@ -194,12 +234,12 @@ impl RoomLighting {
         for o in room
             .openings
             .iter()
-            .filter(|o| o.transmits && o.beyond == "exterior")
+            .filter(|o| self.clear(room, o) > 0. && o.beyond == "exterior")
         {
             let [a, b] = self.bounds(at, o.rect);
             let ray = (a + b) * 0.5 - point;
             let normal = at.rotation() * Vec3::from_array(o.outward.map(|x| x as f32));
-            let area = o.clear_area as f32 * self.scale * self.scale / 256.;
+            let area = self.clear(room, o) * self.scale * self.scale / 256.;
             flux += sky(plan)
                 * transmission(&o.kind)
                 * normal.dot(ray.normalize_or_zero()).max(0.)
@@ -230,8 +270,8 @@ impl RoomLighting {
         let direct = Vec3::from_array(plan.sun.linear_rgb)
             * plan.sun.illuminance_lux
             * (ground + Vec3::splat(slope));
-        for o in room.openings.iter().filter(|o| o.transmits) {
-            let area = o.clear_area as f32 * self.scale * self.scale / 256.;
+        for o in room.openings.iter().filter(|o| self.clear(room, o) > 0.) {
+            let area = self.clear(room, o) * self.scale * self.scale / 256.;
             let normal = at.rotation() * Vec3::from_array(o.outward.map(|x| x as f32));
             if normal.y < 0. {
                 surfaces.floor -= area;
@@ -321,7 +361,7 @@ impl RoomLighting {
             for owner in self.rooms.iter() {
                 for o in &owner.openings {
                     let reverse = owner.id != room.id;
-                    if !o.transmits
+                    if self.clear(owner, o) <= 0.
                         || (reverse && (o.kind != OpeningKind::Stair || o.beyond != room.id))
                     {
                         continue;
@@ -330,7 +370,7 @@ impl RoomLighting {
                     let [a, b] = self.bounds(at, o.rect);
                     let dir = at.rotation() * Vec3::from_array(o.outward.map(|x| x as f32));
                     let normal = if reverse { -dir } else { dir };
-                    let area = o.clear_area as f32 * self.scale * self.scale / 256.;
+                    let area = self.clear(owner, o) * self.scale * self.scale / 256.;
                     if normal.y < 0. {
                         surfaces.floor -= area;
                     } else {
@@ -362,7 +402,11 @@ impl RoomLighting {
                         .unwrap_or_default();
                     rows.extend([
                         a.extend(area),
-                        b.extend(o.blockers.len() as f32),
+                        b.extend(
+                            self.aperture(owner, o)
+                                .map_or(o.blockers.len(), |a| a.blockers.len())
+                                as f32,
+                        ),
                         normal.round().extend(if outside { tr } else { 0. }),
                         // Only linked stairs have recesses. Exterior openings use
                         // that lane for the fixed leaf or pane plane.
@@ -372,8 +416,19 @@ impl RoomLighting {
                             recesses.len() as f32
                         }),
                     ]);
-                    for &block in o.blockers.iter().chain(recesses) {
-                        let [lo, hi] = self.bounds(at, block);
+                    let aperture = self.aperture(owner, o);
+                    let fixed = o
+                        .blockers
+                        .iter()
+                        .filter(|_| aperture.is_none())
+                        .chain(recesses)
+                        .map(|b| b.map(f64::from));
+                    for block in aperture
+                        .into_iter()
+                        .flat_map(|a| a.blockers.iter().copied())
+                        .chain(fixed)
+                    {
+                        let [lo, hi] = self.project(at, block);
                         low = low.min(lo);
                         high = high.max(hi);
                         rows.extend([lo.extend(0.), hi.extend(0.)]);
@@ -453,13 +508,94 @@ pub struct FixtureSurface {
 #[derive(Default)]
 struct Field {
     revision: u64,
-    placements: usize,
+    placements: Vec<(Entity, u64, usize)>,
     end: usize,
     rows: Vec<Vec4>,
     image: Option<Handle<Image>>,
 }
 
+#[derive(Default, bevy::prelude::Resource)]
+pub(crate) struct RoomWrites(std::sync::Mutex<Vec<RoomWrite>>);
+type RoomWrite = (Handle<Image>, usize, Vec<u8>);
+
+pub(crate) fn upload_rooms(
+    writes: bevy::render::Extract<bevy::prelude::Res<RoomWrites>>,
+    images: bevy::prelude::Res<
+        bevy::render::render_asset::RenderAssets<bevy::render::texture::GpuImage>,
+    >,
+    queue: bevy::prelude::Res<bevy::render::renderer::RenderQueue>,
+) {
+    use bevy::render::render_resource::{Origin3d, TexelCopyBufferLayout};
+    for (handle, mut offset, bytes) in writes.0.lock().unwrap().drain(..) {
+        let Some(image) = images.get(handle.id()) else {
+            continue;
+        };
+        let mut data = bytes.as_slice();
+        while !data.is_empty() {
+            let width = (256 - offset % 256).min(data.len() / 16);
+            let mut target = image.texture.as_image_copy();
+            target.origin = Origin3d {
+                x: (offset % 256) as u32,
+                y: (offset / 256) as u32,
+                z: 0,
+            };
+            queue.write_texture(
+                target,
+                &data[..width * 16],
+                TexelCopyBufferLayout::default(),
+                Extent3d {
+                    width: width as u32,
+                    height: 1,
+                    depth_or_array_layers: 1,
+                },
+            );
+            offset += width;
+            data = &data[width * 16..];
+        }
+    }
+}
+
 impl Field {
+    fn patch(
+        &mut self,
+        i: usize,
+        rooms: &RoomLighting,
+        at: &GlobalTransform,
+        plan: &AshfoxLookPlan,
+        writes: &mut RoomWrites,
+    ) {
+        let start = self.rows[i * 2].w as usize;
+        let mut data = Vec::new();
+        let mut bounds = rooms.write(at, plan, &mut data);
+        let mut row = 0;
+        while row < data.len() {
+            let next = data[row].w as usize;
+            for word in &mut data[row..row + 3] {
+                word.w += start as f32;
+            }
+            row = next;
+        }
+        for b in &mut bounds {
+            b.w += start as f32;
+        }
+        let end = start + data.len();
+        debug_assert!(end <= self.placements[i].2);
+        self.placements[i].1 = rooms.pose_revision;
+        self.rows[start..end].copy_from_slice(&data);
+        self.rows[2 * i..2 * i + 2].copy_from_slice(&bounds);
+        for (offset, rows) in [(2 * i, bounds.as_slice()), (start, data.as_slice())] {
+            let bytes = rows
+                .iter()
+                .flat_map(|v| v.to_array().into_iter().flat_map(f32::to_ne_bytes))
+                .collect();
+            writes
+                .0
+                .get_mut()
+                .unwrap()
+                .push((self.image.clone().unwrap(), offset, bytes));
+        }
+    }
+
     fn upload(&mut self, images: &mut Assets<Image>) {
         if self.rows.is_empty() {
             self.image = None;
@@ -491,13 +627,17 @@ impl Field {
     }
 
     fn meter(&self, eye: Vec3) -> Option<f32> {
-        let mut row = self.rows.first()?.w as usize;
-        while row < self.end {
-            let min = self.rows[row];
-            if eye.cmpge(min.truncate()).all() && eye.cmplt(self.rows[row + 1].truncate()).all() {
-                return Some(self.rows[row + 3].w);
+        let first = self.rows.first()?.w as usize;
+        for i in (0..first).step_by(2) {
+            let mut row = self.rows[i].w as usize;
+            while row < self.rows[i + 1].w as usize {
+                let min = self.rows[row];
+                if eye.cmpge(min.truncate()).all() && eye.cmplt(self.rows[row + 1].truncate()).all()
+                {
+                    return Some(self.rows[row + 3].w);
+                }
+                row = min.w as usize;
             }
-            row = min.w as usize;
         }
         None
     }
@@ -541,7 +681,16 @@ pub(crate) struct RoomBindings<'w, 's> {
     surfaces: Query<'w, 's, (Entity, &'static FixtureSurface, Option<&'static MeshTag>)>,
     added: Query<'w, 's, (), bevy::ecs::query::Added<FixtureSurface>>,
     fields: Local<'s, HashMap<AssetKey, Field>>,
-    placements: Query<'w, 's, (Ref<'static, RoomLighting>, Ref<'static, GlobalTransform>)>,
+    placements: Query<
+        'w,
+        's,
+        (
+            Entity,
+            Ref<'static, RoomLighting>,
+            Ref<'static, GlobalTransform>,
+        ),
+    >,
+    writes: bevy::prelude::ResMut<'w, RoomWrites>,
     images: ResMut<'w, Assets<Image>>,
     cameras: Query<'w, 's, RoomCamera>,
     commands: Commands<'w, 's>,
@@ -555,7 +704,7 @@ impl RoomBindings<'_, '_> {
 
     pub(crate) fn sync(&mut self, registry: &AshfoxLookRegistry, time: Option<&Time>) {
         for (mut pane, material) in &mut self.panes {
-            let Ok((building, at)) = self.placements.get(pane.building) else {
+            let Ok((_, building, at)) = self.placements.get(pane.building) else {
                 continue;
             };
             let Some(plan) = registry.get(&building.key) else {
@@ -584,22 +733,37 @@ impl RoomBindings<'_, '_> {
             let placed = self
                 .placements
                 .iter()
-                .filter(|(r, _)| r.furnished && r.key == plan.source_key);
+                .filter(|(_, r, _)| r.furnished && r.key == plan.source_key);
             let count = placed.clone().count();
-            if !self.added.is_empty()
+            let rebuild = !self.added.is_empty()
                 || field.revision != plan.revision
-                || field.placements != count
-                || placed
-                    .clone()
-                    .any(|(r, t)| r.is_changed() || t.is_changed())
+                || field.placements.len() != count
+                || placed.clone().enumerate().any(|(i, (id, r, t))| {
+                    let (prior, revision, _) = field.placements[i];
+                    prior != id
+                        || t.is_changed()
+                        || (r.is_changed() && (r.edited || revision == r.pose_revision))
+                });
+            if !rebuild {
+                for (i, (_, r, t)) in placed.enumerate() {
+                    if r.is_changed() {
+                        field.patch(i, &r, &t, plan, &mut self.writes);
+                    }
+                }
+                continue;
+            }
             {
+                field.placements.clear();
                 field.rows.clear();
                 // Contiguous bounds let the GPU reject a placement without
                 // following dependent offsets through the room records.
                 field.rows.resize(2 * (count + rooms.len()), Vec4::ZERO);
-                for (index, (rooms, at)) in placed.enumerate() {
+                for (index, (id, rooms, at)) in placed.enumerate() {
                     let bounds = rooms.write(&at, plan, &mut field.rows);
                     field.rows[index * 2..index * 2 + 2].copy_from_slice(&bounds);
+                    let end = field.rows.len() + rooms.reserve;
+                    field.rows.resize(end, Vec4::ZERO);
+                    field.placements.push((id, rooms.pose_revision, end));
                 }
                 for (index, room) in rooms.iter().enumerate() {
                     let index = (count + index) * 2;
@@ -620,7 +784,7 @@ impl RoomBindings<'_, '_> {
                 // Zero leaves ordinary emission alone, negative is off, positive is on.
                 field.end = field.rows.len();
                 for (entity, surface, tag) in &self.surfaces {
-                    let Ok((owner, _)) = self.placements.get(surface.building) else {
+                    let Ok((_, owner, _)) = self.placements.get(surface.building) else {
                         continue;
                     };
                     if owner.key != plan.source_key {
@@ -650,7 +814,7 @@ impl RoomBindings<'_, '_> {
                     }
                 }
                 field.revision = plan.revision;
-                field.placements = count;
+
                 field.upload(&mut self.images);
             }
         }

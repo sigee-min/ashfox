@@ -39,6 +39,7 @@ import {
 } from './designResolve';
 import { compileEvaluatedInteriors } from './interior/compile';
 import { resolveRoomGeometry } from './interior/roomRecords';
+import { bindLeaves } from './meta/leaves';
 import { structureFault, type StructureFault } from './interior/bearing';
 import { buildStructureBakedMesh } from './mesh/greedyMesh';
 import { collectEmissiveAliases, computeStructureLighting } from './mesh/lighting';
@@ -177,7 +178,7 @@ const finalizeEvalResult = (
   if (fault) fail(fault);
   return {
     unit: root,
-    grid,
+    grid: bindLeaves(grid, state.catalog, fail),
     prefabUses: state.prefabUses,
   };
 };

@@ -260,6 +260,7 @@ export type ClearanceBox = Pick<
   Partial<Pick<SubVoxelBoxIR, 'layer'>>;
 
 export interface SubVoxelBoxIR {
+  readonly leaf?: import('../../../../../library/sdk/spec/regionalIndex').RegionalLeaf;
   readonly collides: boolean;
   readonly contactShade: boolean;
   readonly lightSource: boolean;

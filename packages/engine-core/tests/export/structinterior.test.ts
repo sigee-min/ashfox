@@ -494,6 +494,10 @@ const testLoadsAndRecords = async (): Promise<void> => {
       .replace('hall.east', 'hall.south')
       .replace('hall.south { door', 'hall.east { door'),
   ).grid;
+  assert.deepEqual(
+    door.roomRecords!.map((r) => r.openings.find((o) => o.kind === 'door')!.leafIds),
+    [[door.leaves![0]!.id], [door.leaves![0]!.id]],
+  );
   assert.deepEqual(door.openings.find((o) => o.kind === 'door')!.connectsRooms, ['hall', 'side']);
   assert.deepEqual(
     left!.walls.filter((w) => w.side === 'east').map((w) => w.box),

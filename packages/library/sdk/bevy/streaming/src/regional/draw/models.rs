@@ -17,6 +17,7 @@ use super::ready::{Uploads, Waiting};
 use crate::regional::plugin::{AshfoxRegionalState, AshfoxTileFailed};
 use crate::regional::source::RegionalSource;
 use crate::regional::world::OpenWorld;
+use ashfox_bevy_foundation::regional::spatial::{SpatialWorld, StructureLeaves, read_spatial};
 use ashfox_bevy_foundation::regional::{RegionalArchetype, RegionalFileRef, RegionalMaps, TileKey};
 use ashfox_bevy_foundation::{AshfoxWorldPhase, AssetKey, GlbDecodeLimits, normalize_glb};
 use ashfox_bevy_look::interiors::RoomLighting;
@@ -48,6 +49,7 @@ type ModelFiles = (
     Option<Timing>,
     Option<Shape>,
     Option<Bat>,
+    Option<StructureLeaves>,
 );
 
 enum Model {
@@ -87,6 +89,7 @@ impl Dress {
 #[derive(Default)]
 pub(crate) struct Models {
     lighting: HashMap<usize, RoomLighting>,
+    leaves: HashMap<usize, StructureLeaves>,
     switches: HashMap<String, bevy::platform::collections::HashMap<String, bool>>,
     models: HashMap<usize, Model>,
     bats: HashMap<usize, Bat>,
@@ -120,6 +123,10 @@ async fn read_model(
     maps: Vec<RegionalMaps>,
     batch: Option<ashfox_bevy_foundation::regional::RegionalBatch>,
     actor: Option<Files>,
+    (leaves, spatial): (
+        Vec<ashfox_bevy_foundation::regional::RegionalLeaf>,
+        Option<RegionalFileRef>,
+    ),
 ) -> Result<ModelFiles, String> {
     let bytes = source.file(&file).await?;
     let maps = read_maps(source.clone(), maps).await?;
@@ -129,10 +136,52 @@ async fn read_model(
             normalize_glb(&bytes, &file.path, &limits).map_err(|e| e.to_string())
         })
         .await?;
-    if !targets.is_empty() {
+    let rest = if let Some(file) = spatial {
+        let body = read_spatial(&source.file(&file).await?).map_err(|e| e.to_string())?;
+        Some(StructureLeaves::bind(&leaves, &body).ok_or("missing leaf frame")?)
+    } else {
+        None
+    };
+    if !targets.is_empty() || !leaves.is_empty() {
         let container =
             bevy::gltf::gltf::binary::Glb::from_slice(&glb.bytes).map_err(|e| e.to_string())?;
-        let doc = serde_json::from_slice(&container.json).map_err(|e| e.to_string())?;
+        let doc: serde_json::Value =
+            serde_json::from_slice(&container.json).map_err(|e| e.to_string())?;
+        if !leaves.is_empty() {
+            let role = if rest.is_some() {
+                "exterior"
+            } else {
+                "interior"
+            };
+            let mut expected: HashSet<_> = leaves
+                .iter()
+                .filter(|l| l.role == role)
+                .map(|l| l.id.as_str())
+                .collect();
+            for node in doc["nodes"].as_array().ok_or("missing nodes")? {
+                if node["extras"]["ashfoxRole"] != "structure_rig" {
+                    continue;
+                }
+                let skin = node["skin"].as_u64().ok_or("missing structure skin")? as usize;
+                for joint in doc["skins"][skin]["joints"]
+                    .as_array()
+                    .ok_or("missing joints")?
+                    .iter()
+                    .skip(1)
+                {
+                    let extras =
+                        &doc["nodes"][joint.as_u64().ok_or("invalid joint")? as usize]["extras"];
+                    if extras["ashfoxRole"] != "structure_leaf"
+                        || !expected.remove(extras["ashfoxId"].as_str().ok_or("missing joint id")?)
+                    {
+                        return Err("invalid structure joint".into());
+                    }
+                }
+            }
+            if !expected.is_empty() {
+                return Err("unbound leaf".into());
+            }
+        }
         if !targets.iter().all(|t| t.check_geometry(&doc)) {
             return Err("invalid emitter geometry".to_owned());
         }
@@ -149,7 +198,7 @@ async fn read_model(
     let shape = batch
         .map(|b| cluster_shape::decode(&glb.bytes, &b).ok_or("invalid prop cluster ranges"))
         .transpose()?;
-    Ok((glb.bytes, maps, timing, shape, bat))
+    Ok((glb.bytes, maps, timing, shape, bat, rest))
 }
 
 /// Starts on one GLB of an archetype, to be handed to Bevy under `name`.
@@ -189,7 +238,24 @@ fn start(
             return Model::Missing(why);
         }
     };
-    let read = read_model(targets, source.clone(), file, maps.to_vec(), batch, actor);
+    let leaves = archetype.map(|a| a.leaves.clone()).unwrap_or_default();
+    let spatial = archetype
+        .filter(|_| !leaves.is_empty() && role == "exterior.glb")
+        .and_then(|a| a.files.iter().find(|f| f.role == "spatial.json"))
+        .map(|f| RegionalFileRef {
+            path: f.path.clone(),
+            sha256: f.sha256.clone(),
+            bytes: f.bytes,
+        });
+    let read = read_model(
+        targets,
+        source.clone(),
+        file,
+        maps.to_vec(),
+        batch,
+        actor,
+        (leaves, spatial),
+    );
     // Bevy can reuse an in-flight request by path even after its last handle was dropped.
     static NEXT: AtomicU64 = AtomicU64::new(0);
     let owner = NEXT.fetch_add(1, Ordering::Relaxed);
@@ -328,7 +394,10 @@ impl Models {
         for (&at, model) in self.models.iter_mut().chain(&mut self.insides) {
             match model {
                 Model::Reading(task, path) => match block_on(poll_once(task)) {
-                    Some(Ok((bytes, maps, timing, shape, bat))) => {
+                    Some(Ok((bytes, maps, timing, shape, bat, rest))) => {
+                        if let Some(rest) = rest {
+                            self.leaves.insert(at, rest);
+                        }
                         if let Some(bat) = bat {
                             self.bats.insert(at, bat);
                         }
@@ -684,6 +753,9 @@ fn raise(
                         .exterior(design.pivot)
                     });
                     let mut placed = light.clone();
+                    if let Some(rest) = picture.models.leaves.get(&at) {
+                        placed.pose_leaves(rest);
+                    }
                     if let Some(changes) = picture.models.switches.get(&id) {
                         placed.restore(changes);
                     }
@@ -692,6 +764,9 @@ fn raise(
                     picture
                         .models
                         .fixtures(&mut entity, design, at, building, None, false);
+                }
+                if !design.leaves.is_empty() {
+                    entity.insert(LeafRig::new(&id, at, open.serial));
                 }
                 if design.interior.is_some() {
                     entity.insert(Exterior(id, open.serial));
@@ -747,4 +822,81 @@ fn raise(
         }
     }
     stood
+}
+
+#[derive(bevy::prelude::Component)]
+pub(super) struct LeafRig {
+    id: String,
+    archetype: usize,
+    generation: u64,
+    applied: Option<u64>,
+    joints: Vec<(Entity, String, Transform)>,
+}
+impl LeafRig {
+    pub(super) fn new(id: &str, archetype: usize, generation: u64) -> Self {
+        Self {
+            id: id.to_owned(),
+            archetype,
+            generation,
+            applied: None,
+            joints: Vec::new(),
+        }
+    }
+}
+
+// Native skinning owns previous joint matrices, dynamic AABBs and every shadow view.
+pub(super) fn pose_leaves(
+    spatial: Option<Res<SpatialWorld>>,
+    mut roots: Query<(&mut LeafRig, Option<&mut RoomLighting>)>,
+    parents: Query<&ChildOf>,
+    added: Query<(Entity, &GltfExtras), bevy::prelude::Added<GltfExtras>>,
+    mut transforms: Query<&mut Transform>,
+) {
+    use bevy::math::{DMat3, Quat, Vec3};
+    for (entity, extra) in &added {
+        let Ok(data) = serde_json::from_str::<serde_json::Value>(&extra.value) else {
+            continue;
+        };
+        if data["ashfoxRole"] != "structure_leaf" {
+            continue;
+        }
+        let Some(id) = data["ashfoxId"].as_str() else {
+            continue;
+        };
+        let Some(root) = parents.iter_ancestors(entity).find(|&p| roots.contains(p)) else {
+            continue;
+        };
+        if let Ok(rest) = transforms.get(entity) {
+            let (mut rig, _) = roots.get_mut(root).unwrap();
+            rig.joints.push((entity, id.to_owned(), *rest));
+            rig.applied = None;
+        }
+    }
+    let Some(world) = spatial else { return };
+    for (mut rig, light) in &mut roots {
+        if rig.generation != world.revision().generation {
+            continue;
+        }
+        let Some((revision, state)) = world.structure_leaves(&rig.id, rig.archetype) else {
+            continue;
+        };
+        if rig.applied == Some(revision) {
+            continue;
+        }
+        for (entity, id, rest) in &rig.joints {
+            let Some(leaf) = state.frames.get(id) else {
+                continue;
+            };
+            if let Ok(mut transform) = transforms.get_mut(*entity) {
+                let rotation =
+                    Quat::from_mat3(&DMat3::from_cols_array_2d(&leaf.delta.basis).as_mat3());
+                let offset = Vec3::from_array(leaf.delta.pos.map(|v| v as f32));
+                *transform = Transform::from_translation(offset).with_rotation(rotation) * *rest;
+            }
+        }
+        if let Some(mut light) = light {
+            light.pose_leaves(state);
+        }
+        rig.applied = Some(revision);
+    }
 }

@@ -23,7 +23,7 @@ import {
 
 type Writable<T> = { -readonly [K in keyof T]: T[K] };
 type ContactSlot = Writable<SpatialHit>;
-type Leaf = { x: number; z: number; tree?: SpatialTree };
+type Leaf = { x: number; z: number; tree?: SpatialTree; doors: Map<string, SpatialTree> };
 export interface SpatialBudget {
   /** Units cover filters, cells, BVH nodes and exact contact work. Aligned boxes
    * cost four units, other hulls the square of their expanded vertex count.
@@ -167,6 +167,7 @@ export class SpatialWorld {
   publish(x: number, z: number, instances: readonly SpatialInstance[]) {
     this.writable();
     const d = this.side;
+    const doors = new Map<string, SpatialTree>();
     const tree = indexInstances(
       instances,
       this.blockMeters,
@@ -175,13 +176,22 @@ export class SpatialWorld {
         max: [(x + 1) * d, Infinity, (z + 1) * d],
       },
       this.clip,
+      doors,
     );
-    const leaf = { x, z, tree };
+    const leaf = { x, z, tree, doors };
     let row = this.rows.get(z);
     if (!row) this.rows.set(z, (row = new Map()));
     this.changes++;
     row.set(x, leaf);
     this.keys.set(regionalChunkKey(this.revision.world, { level: 0, x, z }), leaf);
+  }
+
+  protected refitDoors(id: string, cells: Iterable<readonly [number, number]>) {
+    this.invalidateMotion();
+    for (const [x, z] of cells) {
+      const parts = this.rows.get(z)?.get(x)?.doors.get(id);
+      if (parts) refit(parts);
+    }
   }
 
   evict(x: number, z: number) {
@@ -275,6 +285,11 @@ export class SpatialWorld {
     return true;
   }
 
+  private visitCell({ tree, doors }: Leaf, q: SpatialQuery) {
+    for (const part of doors.values()) if (!this.visit(part, q, false)) return false;
+    return !tree || this.visit(tree, q, false);
+  }
+
   private scan(q: SpatialQuery): SpatialResult['status'] {
     if (this.disposed) return 'unknown';
     this.allowance = Math.min(this.remaining, this.budget.call);
@@ -295,8 +310,7 @@ export class SpatialWorld {
       for (let x = x0; x <= x1; x++) if (!this.rows.get(z)?.has(x)) return 'unknown';
     for (let z = z0; z <= z1; z++)
       for (let x = x0; x <= x1; x++) {
-        const tree = this.rows.get(z)!.get(x)!.tree;
-        if (tree && !this.visit(tree, q, false)) return 'truncated';
+        if (!this.visitCell(this.rows.get(z)!.get(x)!, q)) return 'truncated';
       }
     if (this.movers && !this.visit(this.movers, q, true)) return 'truncated';
     return this.count ? 'hit' : 'miss';

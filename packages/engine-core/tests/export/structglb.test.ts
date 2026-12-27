@@ -1,3 +1,4 @@
+import { StructureInputError } from '../../src/project/structure/contract';
 import assert from 'node:assert/strict';
 import path from 'node:path';
 import {
@@ -12,6 +13,7 @@ import {
   type StructureGrid,
   type StructureProduct,
 } from '../../src/index';
+import { structureArchetype } from '../../src/exports/regional';
 import { exportNonWorldDirectoryWorkspace } from '../../src/export/directoryCore';
 import { createEvalState } from '../../src/compiler/structure/ops/evalState';
 import {
@@ -802,12 +804,44 @@ structure jamb_cut {
     }
   }
 }`;
-    const jambProduct = compileStructureUnits(
-      testStructureCatalog,
-      'jamb_cut.ashfox',
-      new Map([['jamb_cut.ashfox', parseStructureSource(jambSrc, 'jamb_cut.ashfox')]]),
-      {},
-      relativePosix,
+    const jamb = (source: string) =>
+      compileStructureUnits(
+        testStructureCatalog,
+        'jamb_cut.ashfox',
+        new Map([['jamb_cut.ashfox', parseStructureSource(source, 'jamb_cut.ashfox')]]),
+        {},
+        relativePosix,
+      );
+    const jambProduct = jamb(jambSrc);
+    const gate = jambSrc
+      .replace('(1b, 2b)', '(2b, 2b)')
+      .replace(
+        'palette {',
+        'palette { lid = oak_trapdoor(facing = north, half = bottom, open = false);',
+      )
+      .replace('floor ground {', 'set { at = (0b,0b,0b); block = lid; } floor ground {');
+    const pair = jamb(gate);
+    const model = structureArchetype(pair, {});
+    const { doc: closed, bin: rigBin } = parseGlb(await model.glb(model.tiles.map((_, i) => i)));
+    const nodes = closed.nodes.filter((n) => n.extras?.ashfoxRole === 'structure_leaf');
+    assert.equal(nodes.length, 3);
+    assert.deepEqual(model.leaves?.find((l) => l.axis[0] === 1)?.pivot, [8, 1.5, 14.5]);
+    const slots = new Set(
+      closed.meshes.flatMap((m) =>
+        m.primitives.flatMap((p) =>
+          Array.from(readAccessor(closed, rigBin, p.attributes.JOINTS_0!)),
+        ),
+      ),
+    );
+    assert.deepEqual(slots, new Set([0, 1, 2, 3]));
+    assert.equal(pair.grid.roomRecords![0]!.openings[0]!.leafIds!.length, 2);
+    assert.throws(
+      () => jamb(jambSrc.replace(/oak_door\([^)]+\)/u, 'stone_bricks')),
+      (error: unknown) =>
+        error instanceof StructureInputError &&
+        error.detail.code === 'structure.leaf' &&
+        error.detail.file === 'jamb_cut.ashfox' &&
+        !!error.detail.span,
     );
     const wallState = jambProduct.grid.states.findIndex((s) => s.block === 'stone_bricks');
     assert.ok(wallState > 0, 'expected stone_bricks state');

@@ -3,7 +3,7 @@ import type { HooksDocument } from '../../hooks/contract';
 import type { CompiledModel } from '../../model/compiled';
 import type { ProjectDocument } from '../../model/document';
 import type { Vec3 } from '../../model/identity';
-import type { StructureRoomRecord } from '../../../../library/sdk/spec/regionalIndex';
+import type { RegionalLeaf, StructureRoomRecord } from '../../../../library/sdk/spec/regionalIndex';
 export type {
   Box16,
   RoomOpeningRecord,
@@ -106,6 +106,8 @@ export interface NbtSuspension {
 }
 
 export interface StructureGrid {
+  readonly leaves?: readonly RegionalLeaf[];
+  readonly leafCells?: Readonly<Record<number, string>>;
   readonly trim: TrimLibrary;
   readonly nbtSuspensions?: readonly NbtSuspension[];
   readonly id: string;
@@ -167,8 +169,10 @@ export interface AtlasRepeat {
 
 export type BatchLayer = StructureBakedBatch['layer'];
 
+export type QuadOwner = string | { readonly leaf: string };
+
 export interface StructureBakedBatch {
-  readonly owners?: Readonly<Record<number, string>>;
+  readonly owners?: Readonly<Record<number, QuadOwner>>;
   /** Half-open quad ranges retaining tile-local UVs separately for export subdivision. */
   readonly repeats?: readonly AtlasRepeat[];
   /** Per-vertex atlas UV rectangles, empty on untextured meshes. */

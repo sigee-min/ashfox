@@ -398,7 +398,16 @@ class RegionalWorld {
       models: this.models,
       draw: this.draw,
     });
-    this.spatial = new RegionalSpatial(source, world.id, options.spatialBudget);
+    this.spatial = new RegionalSpatial(
+      source,
+      world.id,
+      options.spatialBudget,
+      (key, id, state) => {
+        this.draw.moveLeaf(key, id, state);
+        if (state.interior)
+          this.lighting.rooms.moveLeaf(id, state.interior, this.spatial.blockMeters);
+      },
+    );
     this.queries = createRegionalQueries(header, (tx, tz) => {
       const key = regionalTileKey(0, tx, tz);
       // A tile beyond the bounds has no height: there is no ground to ask about.
@@ -553,6 +562,7 @@ class RegionalWorld {
     return createRegionalDraw(
       {
         root: this.root,
+        leaves: (id, base) => this.spatial.restored(id, base),
         context: () => this.renderer.getContext?.() as WebGL2RenderingContext | undefined,
         waterMeshes: water.meshes,
         adoptWaterConfig: water.adoptExportedConfig,
@@ -937,7 +947,9 @@ class RegionalWorld {
         this.lighting.rooms.setRooms(
           standing.map((at): RoomPlacement => ({
             id: at.id,
-            interior: header.archetypes[at.archetype]!.interior!,
+            interior:
+              this.spatial.restored(at.id, this.models.models.get(at.archetype)?.leaves)
+                ?.interior ?? header.archetypes[at.archetype]!.interior!,
             lights: header.archetypes[at.archetype]!.lights,
             matrix: regionalPlacementMatrix(
               header,
@@ -1517,6 +1529,8 @@ class RegionalWorld {
     return {
       id: world.id,
       spatial: this.spatial,
+      leafRevision: (id) => this.spatial.leafRevision(id),
+      poseLeaf: (pose) => this.spatial.poseLeaf(pose),
       world,
       root,
       get activeTimeStage() {

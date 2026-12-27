@@ -96,7 +96,19 @@ export interface AshfoxRegionalSpatial extends Pick<
   load(x: number, z: number, signal?: AbortSignal): Promise<void>;
 }
 
+export interface StructurePose {
+  readonly placement: string;
+  readonly generation: number;
+  readonly expectedRevision: number;
+  readonly leaf: string;
+  /** Degrees for hinges, grid sixteenths for slides. */
+  readonly value: number;
+}
+
 export interface AshfoxRegionalWorldHandle {
+  /** Returns the next placement revision, or undefined for a stale or unavailable placement. */
+  poseLeaf(pose: StructurePose): number | undefined;
+  leafRevision(placement: string): number | undefined;
   /** What holds for the whole world, from the scene file. */
   readonly world: RegionalScene;
   /** Load logical cells before querying. Only miss certifies free space. */

@@ -164,11 +164,11 @@ async function* writeStructure(
   pages: boolean,
 ): AsyncGenerator<
   RegionalOutput,
-  Pick<RegionalArchetype, 'files' | 'bounds' | 'batch' | 'targets'>
+  Pick<RegionalArchetype, 'files' | 'bounds' | 'batch' | 'targets' | 'leaves'>
 > {
   const targets: RegionalTarget[] = [];
   const { glb, interior, bounds } = structure;
-  const outside = pages && !interior && !structure.props.length;
+  const outside = pages && !structure.leaves && !interior && !structure.props.length;
   let batch: RegionalBatch | undefined;
   const files = [];
   for (const [role, make] of [
@@ -187,7 +187,7 @@ async function* writeStructure(
       ...(yield* output(path(role), bytes, write.partBytes)),
     });
   }
-  return { files, bounds, batch, targets };
+  return { files, bounds, batch, targets, leaves: structure.leaves };
 }
 
 /** The files of one kind, its box, and for a model with its own images the maps of its materials. */
@@ -200,7 +200,7 @@ async function* writeModel(
   furnished: boolean,
 ): AsyncGenerator<
   RegionalOutput,
-  Pick<RegionalArchetype, 'files' | 'bounds' | 'maps' | 'batch' | 'targets'>
+  Pick<RegionalArchetype, 'files' | 'bounds' | 'maps' | 'batch' | 'targets' | 'leaves'>
 > {
   const path = (name: string) => `archetypes/${at}_${name}`;
   if ('structure' in model)
@@ -415,7 +415,7 @@ async function* writeArchetypes(
       !design?.behaviour &&
       !design?.interior?.rooms.length &&
       ('structure' in model || model.files.length === 1);
-    const { files, bounds, maps, batch, targets } = yield* writeModel(
+    const { files, bounds, maps, batch, targets, leaves } = yield* writeModel(
       write,
       at,
       model,
@@ -434,6 +434,7 @@ async function* writeArchetypes(
       pivot,
       bounds: { min: [min[0] - x, min[1], min[2] - z], max: [max[0] - x, max[1], max[2] - z] },
       files: yield* spatialFiles(write, at, model, design?.spatial, files),
+      ...(leaves ? { leaves } : {}),
       ...(targets?.length ? { targets } : {}),
       ...(maps ? { maps } : {}),
       ...(batch ? { batch } : {}),

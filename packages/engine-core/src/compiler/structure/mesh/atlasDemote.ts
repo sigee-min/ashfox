@@ -2,10 +2,10 @@ import { type AxisSplit, type QuadUvPlan } from './atlasSheet';
 import { packedU, packedV } from './atlasTiles';
 import { GrowableFloat64, GrowableUint32 } from '../../../math/typedBuffer';
 import { clamp01 } from '@ashfox/internal-contracts';
-import type { UvRemapRect } from '../contract';
+import type { QuadOwner, UvRemapRect } from '../contract';
 
 export interface MeshBatchBuffers<Float = ArrayLike<number>, Index = Float> {
-  owners?: Record<number, string>;
+  owners?: Record<number, QuadOwner>;
   readonly positions: Float;
   readonly normals: Float;
   readonly uvs: Float;

@@ -1,4 +1,11 @@
+import * as THREE from 'three';
+import type { StructurePose } from '../regionalTypes';
+import { composeSpatialFrame, type SpatialInstance } from '../../../spec/spatial';
 import {
+  effectiveOpening,
+  type RegionalArchetype,
+  type RegionalLeaf,
+  type Box16,
   regionalChunkKey,
   regionalTileKey,
   type RegionalDirty,
@@ -9,12 +16,114 @@ import { readSpatial, spatialLeaf, type SpatialBody } from '../../../spec/spatia
 import { regionalPlacements, type RegionalSource } from '../regionalSource';
 import { SpatialWorld, type SpatialBudget } from './world';
 
+export async function regionalBody(source: RegionalSource, index: number, signal: AbortSignal) {
+  const file = source.index.header.archetypes[index]?.files.find((f) => f.role === 'spatial.json');
+  if (!file) throw new Error('Missing spatial archetype');
+  return source.residency.acquire('spatial/' + file.sha256, file.bytes * 4, signal, async (scope) =>
+    readSpatial(await source.file(file, scope)),
+  );
+}
+
 let epoch = 0;
+
+function bindLeaf(leaf: RegionalLeaf, body: SpatialBody, meters: number) {
+  const boxes: Box16[] = [];
+  for (const [layer, , x, y, z, u, v, w, key] of body.boxes)
+    if (layer === 'door' && key === leaf.id) boxes.push([x, y, z, u, v, w]);
+  if (!boxes.length) throw new Error('Missing leaf boxes');
+
+  return {
+    leaf,
+    boxes,
+    pivot: new THREE.Vector3(...body.frames[leaf.id]!.pos).divideScalar(meters),
+  };
+}
+function sampleLeaf(binding: ReturnType<typeof bindLeaf>, meters: number, value: number) {
+  const { leaf, boxes, pivot } = binding;
+  const delta = value - leaf.rest;
+  const axis = new THREE.Vector3(...leaf.axis);
+
+  const shift =
+    leaf.motion === 'slide' ? axis.clone().multiplyScalar(delta / 16) : new THREE.Vector3();
+  const turn = new THREE.Matrix4().makeRotationAxis(
+    axis,
+    leaf.motion === 'hinge' ? THREE.MathUtils.degToRad(delta) : 0,
+  );
+  const column = (i: number) => new THREE.Vector3().setFromMatrixColumn(turn, i).toArray();
+  const basis = [column(0), column(1), column(2)] as const;
+  const frame = { pos: pivot.clone().add(shift).multiplyScalar(meters).toArray(), basis };
+  const matrix = turn.setPosition(pivot.clone().add(shift).sub(pivot.clone().applyMatrix4(turn)));
+  const origin = new THREE.Vector3(...leaf.pivot).addScaledVector(shift, 16).toArray();
+  const bounds = new THREE.Box3();
+  for (const box of boxes)
+    bounds.union(
+      new THREE.Box3(
+        new THREE.Vector3().fromArray(box),
+        new THREE.Vector3().fromArray(box, 3),
+      ).applyMatrix4(
+        new THREE.Matrix4()
+          .makeScale(1 / 16, 1 / 16, 1 / 16)
+          .setPosition(pivot)
+          .premultiply(matrix),
+      ),
+    );
+  return { binding, origin, basis, boxes, frame, matrix, bounds };
+}
+
+export class PlacementLeaves {
+  readonly poses = new Map<string, ReturnType<typeof sampleLeaf>>();
+  readonly world = new Map<string, SpatialInstance['root']>();
+  interior: RegionalArchetype['interior'];
+  constructor(
+    readonly design: RegionalArchetype,
+    body: SpatialBody,
+    readonly meters: number,
+  ) {
+    for (const leaf of design.leaves!)
+      this.poses.set(leaf.id, sampleLeaf(bindLeaf(leaf, body, meters), meters, leaf.rest));
+    this.interior = this.openings();
+  }
+  private openings(changed?: string): RegionalArchetype['interior'] {
+    const base = this.design.interior;
+    if (!base) return;
+    const rooms = base.rooms.map((room, i) => {
+      const last = this.interior?.rooms[i] ?? room;
+      if (changed && !room.openings.some((o) => o.leafIds?.includes(changed))) return last;
+      return {
+        ...room,
+        openings: room.openings.map((o, j) =>
+          !changed || o.leafIds?.includes(changed)
+            ? effectiveOpening(o, this.poses)
+            : last.openings[j]!,
+        ),
+      };
+    });
+    return { ...base, rooms };
+  }
+  move(leaf: RegionalLeaf, value: number, root: SpatialInstance['root']) {
+    const pose = sampleLeaf(this.poses.get(leaf.id)!.binding, this.meters, value);
+    this.poses.set(leaf.id, pose);
+    this.world.set(leaf.id, composeSpatialFrame(root, pose.frame));
+    this.interior = this.openings(leaf.id);
+    return pose;
+  }
+}
 
 /** Request logical cells explicitly, including both owners of a seam. They survive
  * changes of camera, render LOD and visibility. Evict only after simulation leaves.
  * Await load(x,z) before querying. Failed reads reject and leave the cell unknown. */
 export class RegionalSpatial extends SpatialWorld {
+  private readonly saved = new Map<string, { state: PlacementLeaves; revision: number }>();
+  private readonly cells = new Map<string, string[]>();
+  private readonly structures = new Map<
+    string,
+    {
+      state: PlacementLeaves;
+      archetype: number;
+      root: SpatialInstance['root'];
+      cells: Map<string, readonly [number, number]>;
+    }
+  >();
   private readonly pending = new Map<string, AbortController>();
   private readonly pins = new Map<string, AbortController>();
   private edits?: RegionalEdits;
@@ -23,6 +132,7 @@ export class RegionalSpatial extends SpatialWorld {
     private readonly source: RegionalSource,
     world: string,
     budget?: SpatialBudget,
+    private readonly onPose?: (key: number, id: string, state: PlacementLeaves) => void,
   ) {
     const { blockMeters, tileBlocks } = source.index.header;
     super(
@@ -30,20 +140,6 @@ export class RegionalSpatial extends SpatialWorld {
       blockMeters,
       tileBlocks,
       budget,
-    );
-  }
-
-  private async body(index: number, signal: AbortSignal) {
-    const { source } = this;
-    const file = source.index.header.archetypes[index]?.files.find(
-      (f) => f.role === 'spatial.json',
-    );
-    if (!file) throw new Error('Missing spatial archetype');
-    return source.residency.acquire(
-      'spatial/' + file.sha256,
-      file.bytes * 4,
-      signal,
-      async (scope) => readSpatial(await source.file(file, scope)),
     );
   }
 
@@ -55,7 +151,7 @@ export class RegionalSpatial extends SpatialWorld {
     const owners: Promise<void>[] = [];
     const kinds = new Map<number, Promise<SpatialBody>>();
     const requireBody = (index: number) => {
-      if (!kinds.has(index)) kinds.set(index, this.body(index, signal));
+      if (!kinds.has(index)) kinds.set(index, regionalBody(this.source, index, signal));
     };
     const read = async (i: number, j: number) => {
       const key = regionalChunkKey(this.revision.world, { level: 0, x: i, z: j });
@@ -114,6 +210,34 @@ export class RegionalSpatial extends SpatialWorld {
       (index) => bodies.get(index),
     );
     if (!data) throw new Error('Incomplete spatial leaf');
+    const key = regionalTileKey(0, x, z);
+    this.release(key);
+    const ids: string[] = [];
+    this.cells.set(key, ids);
+    for (const item of data) {
+      if (item.archetype === undefined) continue;
+      const design = header.archetypes[item.archetype]!;
+      if (!design.leaves?.length) continue;
+      let held = this.structures.get(item.id);
+      if (!held) {
+        let saved = this.saved.get(item.id);
+        if (saved?.state.design !== design) {
+          saved = {
+            state: new PlacementLeaves(design, item.body, this.blockMeters),
+            revision: (saved?.revision ?? -1) + 1,
+          };
+          this.saved.set(item.id, saved);
+        }
+        const state = saved.state;
+        for (const [id, pose] of state.poses)
+          state.world.set(id, composeSpatialFrame(item.root, pose.frame));
+        held = { state, archetype: item.archetype, root: item.root, cells: new Map() };
+        this.structures.set(item.id, held);
+      }
+      held.cells.set(key, [x, z]);
+      ids.push(item.id);
+      Object.assign(item, { poses: held.state.world });
+    }
     this.publish(x, z, data);
   }
 
@@ -137,9 +261,48 @@ export class RegionalSpatial extends SpatialWorld {
     }
   }
 
+  restored(id: string, base?: PlacementLeaves) {
+    const saved = this.saved.get(id)?.state;
+    return base && saved?.design !== base.design ? base : (saved ?? base);
+  }
+  leafRevision(id: string) {
+    return this.structures.has(id) ? this.saved.get(id)?.revision : undefined;
+  }
+  poseLeaf({ placement, generation, expectedRevision, leaf, value }: StructurePose) {
+    const held = this.structures.get(placement),
+      saved = this.saved.get(placement);
+    if (
+      !held ||
+      !saved ||
+      generation !== this.revision.generation ||
+      expectedRevision !== saved.revision ||
+      !Number.isFinite(value) ||
+      !Number.isFinite(Math.fround(value))
+    )
+      return;
+    const spec = saved.state.design.leaves!.find((l) => l.id === leaf);
+    if (!spec) return;
+    this.writable();
+    held.state.move(spec, value, held.root);
+    this.refitDoors(placement, held.cells.values());
+    this.onPose?.(held.archetype, placement, held.state);
+    return ++saved.revision;
+  }
+  private release(key: string) {
+    for (const id of this.cells.get(key) ?? []) {
+      const held = this.structures.get(id)!;
+      held.cells.delete(key);
+      if (!held.cells.size) {
+        this.structures.delete(id);
+        this.saved.get(id)!.revision++;
+      }
+    }
+    this.cells.delete(key);
+  }
   override evict(x: number, z: number) {
     super.evict(x, z);
     const key = regionalTileKey(0, x, z);
+    this.release(key);
     this.pending.get(key)?.abort();
     this.pins.get(key)?.abort();
     this.pins.delete(key);
@@ -159,6 +322,9 @@ export class RegionalSpatial extends SpatialWorld {
   override dispose() {
     super.dispose();
     this.closed = true;
+    this.cells.clear();
+    this.structures.clear();
+    this.saved.clear();
     for (const controller of this.pending.values()) controller.abort();
     this.pending.clear();
     for (const pin of this.pins.values()) pin.abort();
