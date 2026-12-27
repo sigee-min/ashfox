@@ -152,21 +152,26 @@ const createStream = (
       requestBytes: regionalTileBytes,
       load: async (tile, request) => {
         const loading = AbortSignal.any([request, lifetime]);
+        // Placement models only need the decoded tile. Let them overlap terrain layers.
+        const readPlaced = async () => {
+          const data = await reader().read(tile, loading);
+          const placed = [...data.placements, ...data.plants];
+          const kinds = new Set(placed.map(({ archetype }) => archetype));
+          await Promise.all([...kinds].map((key) => models.load(key, loading)));
+          for (const key of kinds)
+            if (!models.models.has(key))
+              throw new Error(
+                'Regional exterior ' +
+                  source.index.header.archetypes[key]!.id +
+                  ': ' +
+                  models.errors.get(key),
+              );
+          return data;
+        };
         const [data] = await Promise.all([
-          reader().read(tile, loading),
+          readPlaced(),
           textures.layers('terrain', tile.terrainLayers ?? [], loading),
         ]);
-        const placed = [...data.placements, ...data.plants];
-        const kinds = new Set(placed.map(({ archetype }) => archetype));
-        await Promise.all([...kinds].map((key) => models.load(key, loading)));
-        for (const key of kinds)
-          if (!models.models.has(key))
-            throw new Error(
-              'Regional exterior ' +
-                source.index.header.archetypes[key]!.id +
-                ': ' +
-                models.errors.get(key),
-            );
         loading.throwIfAborted();
         return data;
       },
