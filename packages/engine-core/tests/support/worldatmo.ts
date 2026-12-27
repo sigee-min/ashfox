@@ -23,17 +23,6 @@ export const NOON: AshfoxWorldTimeStage = {
   ambientRgb: [0.86, 0.9, 0.98],
 };
 
-export const WEATHER_NOON: AshfoxWorldTimeStage = {
-  stage: 'noon',
-  sunElevationDeg: 55,
-  sunAzimuthDeg: 180,
-  skyColor: '#4c88d4',
-  horizonColor: '#c4def5',
-  fogColor: '#cfe4f7',
-  fogDensity: 0.001,
-  ambientRgb: [0.9, 0.92, 0.96],
-};
-
 export const GOLDEN: AshfoxWorldTimeStage = {
   stage: 'golden_hour',
   sunElevationDeg: 22,

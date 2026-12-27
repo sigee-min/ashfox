@@ -1,15 +1,6 @@
 import assert from 'node:assert/strict';
 import { parseGlb, readAccessor, type GlbNode } from './glb';
 
-/** Unpacks scalar float encoded by `packWaterDepth` using the same 2-ALU formula as water shaders. */
-export const unpackWaterDepth = (
-  rawD: number,
-): { readonly depth: number; readonly marine: number } => {
-  const clamped = Math.max(rawD, 0);
-  const marine = clamped > 0 ? clamped - Math.floor(clamped) : 0;
-  return { depth: (clamped - marine) * 0.015625, marine };
-};
-
 /**
  * Generic glTF self-check: every triangle's winding (counter-clockwise front face) must agree with
  * its vertex NORMALs. Double-sided materials flip the shading normal on back faces, so a mismatch
@@ -86,47 +77,6 @@ const collectMeshWorldScales = (
   return scales;
 };
 
-const rotateByQuat = (
-  x: number,
-  y: number,
-  z: number,
-  q: readonly number[],
-): readonly [number, number, number] => {
-  const [qx, qy, qz, qw] = [q[0] ?? 0, q[1] ?? 0, q[2] ?? 0, q[3] ?? 1];
-  const tx = qy * z - qz * y + qw * x;
-  const ty = qz * x - qx * z + qw * y;
-  const tz = qx * y - qy * x + qw * z;
-  return [x + 2 * (qy * tz - qz * ty), y + 2 * (qz * tx - qx * tz), z + 2 * (qx * ty - qy * tx)];
-};
-
-const applyNodeChainToPositions = (
-  nodes: readonly GlbNode[],
-  meshIdx: number,
-  pos: Float64Array | number[],
-): void => {
-  const start = nodes.findIndex((n) => n.mesh === meshIdx);
-  if (start < 0) return;
-  const chain = parentChain(nodes, start);
-  for (let i = 0; i < pos.length; i += 3) {
-    let [x, y, z] = [pos[i]!, pos[i + 1]!, pos[i + 2]!];
-    for (const ni of chain) {
-      const n = nodes[ni]!;
-      if (n.scale) {
-        x *= n.scale[0] ?? 1;
-        y *= n.scale[1] ?? 1;
-        z *= n.scale[2] ?? 1;
-      }
-      if (n.rotation) [x, y, z] = rotateByQuat(x, y, z, n.rotation);
-      if (n.translation) {
-        x += n.translation[0] ?? 0;
-        y += n.translation[1] ?? 0;
-        z += n.translation[2] ?? 0;
-      }
-    }
-    [pos[i], pos[i + 1], pos[i + 2]] = [x, y, z];
-  }
-};
-
 interface GlbWaterVertex {
   readonly x: number;
   readonly y: number;
@@ -140,50 +90,6 @@ interface GlbWaterVertex {
   /** Swell length (m), swell amplitude (m), steepness and ripple slope. */
   readonly motion: readonly [number, number, number, number];
 }
-
-/** Decodes every LOD0 water vertex (world position + wave attributes) from a chunk GLB. */
-export const readGlbWaterVertices = (
-  glb: Uint8Array,
-  nodeSuffix = '_LOD0_water',
-  triangles?: number[],
-): GlbWaterVertex[] => {
-  const { doc, bin } = parseGlb(glb);
-  const wIdx = (doc.nodes ?? []).findIndex((n) => n.name?.endsWith(nodeSuffix));
-  if (wIdx < 0) return [];
-  const meshIdx = doc.nodes[wIdx]!.mesh;
-  if (meshIdx === undefined) return [];
-  const out: GlbWaterVertex[] = [];
-  for (const prim of doc.meshes[meshIdx]!.primitives) {
-    const pos = readAccessor(doc, bin, prim.attributes.POSITION!);
-    applyNodeChainToPositions(doc.nodes ?? [], meshIdx, pos);
-    const position = doc.accessors[prim.attributes.POSITION!]!;
-    assert.equal(position.componentType, 5122);
-    assert.equal(position.normalized, true);
-    assert.equal(doc.accessors[prim.attributes.TEXCOORD_1!]!.componentType, 5126);
-    const uv1 = readAccessor(doc, bin, prim.attributes.TEXCOORD_1!);
-    const motion = readAccessor(doc, bin, prim.attributes._WATER_MOTION!);
-    if (triangles)
-      for (const i of readAccessor(doc, bin, prim.indices!)) triangles.push(i + out.length);
-    const dep = readAccessor(doc, bin, prim.attributes._WATER_DEPTH!);
-    const cas = readAccessor(doc, bin, prim.attributes._WATER_CASCADE!);
-    for (let i = 0; i < dep.length; i += 1) {
-      const { depth, marine } = unpackWaterDepth(dep[i]!);
-      out.push({
-        motion: [motion[i * 4]!, motion[i * 4 + 1]!, motion[i * 4 + 2]!, motion[i * 4 + 3]!],
-        x: pos[i * 3]!,
-        y: pos[i * 3 + 1]!,
-        z: pos[i * 3 + 2]!,
-        depth,
-        marine,
-        fx: uv1[i * 2]!,
-        fz: uv1[i * 2 + 1]!,
-        cascX: cas[i * 3]!,
-        cascY: cas[i * 3 + 1]!,
-      });
-    }
-  }
-  return out;
-};
 
 const smoothstep = (e0: number, e1: number, x: number): number => {
   const t = Math.max(0, Math.min(1, (x - e0) / (e1 - e0)));
