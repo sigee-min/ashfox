@@ -389,7 +389,7 @@ fn install(
             return Err("invalid placement identity".into());
         }
         design
-            .check_rooms_and_targets(kinds)
+            .check_rooms_and_targets(kinds, true)
             .map_err(|e| e.to_string())?;
         if let Some(old) = source.active.insert(entry.placement.clone(), slot) {
             for file in &kinds[old].files {

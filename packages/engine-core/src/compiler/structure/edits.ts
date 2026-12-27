@@ -2,7 +2,13 @@ import { publishReadonly } from '../../readonlyBuffer';
 import type { BlockEdit } from '../../../../library/sdk/spec/gameplay/edits';
 import { stateKey } from '../../project/structure/block';
 import type { IntVec3 } from '../../project/structure/contract';
-import type { StructureGrid, StructureOpeningMeta, StructureProduct } from './contract';
+import type {
+  StructureGrid,
+  StructureOpeningMeta,
+  StructureProduct,
+  RoomOpeningRecord,
+} from './contract';
+import { roomGrid } from './interior/roomGrid';
 import { resolveRoomGeometry } from './interior/roomRecords';
 import { buildStructureBakedMesh } from './mesh/greedyMesh';
 import { collectEmissiveAliases, computeStructureLighting } from './mesh/lighting';
@@ -41,6 +47,47 @@ function cutWall(grid: StructureGrid, cell: IntVec3): StructureOpeningMeta | und
               : undefined;
     if (wall) return { room: name, kind: 'arch', wall, from: cell, to: cell };
   }
+}
+
+// An exterior opening above the clear room exists only when the entire
+// column is open. A missing eave or a second roof layer is not a skylight.
+function roofCuts(grid: StructureGrid, patch: ReadonlyMap<number, number>) {
+  const [width, height, depth] = grid.size;
+  const { holds } = roomGrid(grid);
+  return grid.roomRecords!.map((room) => {
+    const [left, , front, right, y, back] = room.clear;
+    const cuts = new Map<string, RoomOpeningRecord>();
+    for (const [at, state] of patch) {
+      const x = at % width,
+        z = Math.floor(at / width) % depth;
+      if (
+        state ||
+        x * 16 < left ||
+        x * 16 >= right ||
+        z * 16 < front ||
+        z * 16 >= back ||
+        Math.floor(at / (width * depth)) * 16 < y
+      )
+        continue;
+      let h = y / 16;
+      while (h < height && !holds(x, h, z)) h++;
+      if (h !== height) continue;
+      const id = 'roof_' + x + '_' + z;
+      cuts.set(id, {
+        id,
+        kind: 'arch',
+        side: 'up',
+        outward: [0, 1, 0],
+        rect: [x * 16, y, z * 16, x * 16 + 16, y + 16, z * 16 + 16],
+        clearArea: 256,
+        revealSplit: 0.5,
+        beyond: 'exterior',
+        transmits: true,
+        blockers: [],
+      });
+    }
+    return cuts.size ? { ...room, openings: [...room.openings, ...cuts.values()] } : room;
+  });
 }
 
 /** Committed state is a sparse patch on the immutable source, never an edit log.
@@ -93,7 +140,8 @@ export function rebuildStructure(
       openings.push(cut);
   }
   const edited = { ...base, voxels: publishReadonly(voxels), openings };
-  const grid = { ...edited, ...resolveRoomGeometry(edited, catalog, customModels) };
+  const resolved = { ...edited, ...resolveRoomGeometry(edited, catalog, customModels) };
+  const grid = { ...resolved, roomRecords: roofCuts(resolved, patch) };
   const descriptors = grid.states.map(describeBlockState);
   const { lighting } = computeStructureLighting(
     grid,

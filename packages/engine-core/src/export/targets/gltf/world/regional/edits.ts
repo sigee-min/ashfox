@@ -103,7 +103,8 @@ export async function compileBlockPlacement(input: EditablePlacement, command: B
     placement: p.id,
     source: p.archetype,
     slot: input.slot,
-    design,
+    // Omit absent optional fields exactly as the regional writer does.
+    design: JSON.parse(JSON.stringify(design)),
     files,
   };
   return { replacement, patch, grid };

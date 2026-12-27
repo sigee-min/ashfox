@@ -902,12 +902,31 @@ const checkFlight = (
   }
 };
 
+const validRoofCut = (room: StructureRoomRecord, op: RoomOpeningRecord) => {
+  const [x, y, z, u, v, w] = op.rect;
+  const [left, , front, right, top, back] = room.clear;
+  return (
+    x >= left &&
+    z >= front &&
+    u <= right &&
+    w <= back &&
+    y === top &&
+    u - x === 16 &&
+    v - y === 16 &&
+    w - z === 16 &&
+    op.clearArea === 256 &&
+    !op.blockers.length &&
+    !op.leafIds
+  );
+};
+
 const checkOpening = (
   op: RoomOpeningRecord,
   label: string,
   room: StructureRoomRecord,
   rooms: ReadonlyMap<string, StructureRoomRecord>,
   flight: Box16[],
+  live: boolean,
 ) => {
   checked(
     op,
@@ -938,11 +957,13 @@ const checkOpening = (
   )
     fail(`${label} invalid aperture ${op.id}`);
   const [x, y, z, u, v, w] = op.rect;
+  const roof = live && op.kind === 'arch' && op.beyond === 'exterior' && op.side === 'up';
+  if (roof && !validRoofCut(room, op)) fail(label + ' invalid roof cut');
   const area = ((u - x) * (v - y) * (w - z)) / 16;
   if (
     op.clearArea > area ||
     op.transmits !== op.clearArea > 0 ||
-    (op.side === 'up') !== (op.kind === 'stair')
+    (op.side === 'up') !== (op.kind === 'stair' || roof)
   )
     fail(`${label} invalid clear area for ${op.id}`);
   if (op.kind !== 'stair') {
@@ -998,6 +1019,7 @@ const checkRoom = (
   room: StructureRoomRecord,
   ids: ReadonlyMap<string, StructureRoomRecord>,
   label: string,
+  live: boolean,
 ) => {
   const known = (id: string) => id === 'exterior' || ids.has(id);
   for (const [i, surface] of room.ceiling.entries()) {
@@ -1019,7 +1041,7 @@ const checkRoom = (
   const seen = new Set<string>();
   const flight: Box16[] = [];
   for (const op of room.openings) {
-    checkOpening(op, label, room, ids, flight);
+    checkOpening(op, label, room, ids, flight, live);
     if (!known(op.beyond) || op.beyond === room.id || seen.has(op.id))
       fail(`${label} invalid link ${op.id}`);
     seen.add(op.id);
@@ -1045,7 +1067,7 @@ const emitterMatches = (
   lamp.room === room &&
   at.every((v, i) => Math.abs((lamp.position[i]! - origin[i]!) * 16 - v) <= 0.5);
 
-const checkInterior = ({ id, interior, files, lights = [] }: RegionalArchetype) => {
+const checkInterior = ({ id, interior, files, lights = [] }: RegionalArchetype, live: boolean) => {
   const shells = files.filter((f) => f.role === 'interior.glb');
   if (interior !== undefined)
     checked(
@@ -1076,7 +1098,7 @@ const checkInterior = ({ id, interior, files, lights = [] }: RegionalArchetype) 
   const seen = new Set<string>();
   for (const [i, room] of rooms.entries()) {
     const label = `${id}.interior.rooms[${i}]`;
-    checkRoom(room, ids, label);
+    checkRoom(room, ids, label, live);
     for (const emitter of room.emitters) {
       checked(
         emitter,
@@ -1505,6 +1527,30 @@ export const checkRegionalGeometry = (
   checkLeafGeometry(kind, role, doc);
 };
 
+// Stored headers keep the authored opening rules. A live replacement may
+// additionally have a checked single-cell cut through the room ceiling.
+export function checkRegionalDesign(
+  header: RegionalHeader,
+  archetype: RegionalArchetype,
+  live: boolean,
+) {
+  if (archetype.batch) checkBatch(archetype.batch, header.propPages ?? []);
+  for (const file of archetype.files) checkFile(file, archetype.id, false);
+  checkInterior(archetype, live);
+  checkTargets(archetype);
+  checkLeaves(archetype);
+  for (const prop of archetype.interior?.props ?? []) {
+    checked<RegionalProp>(prop, PROP_WIRE, `${archetype.id}.interior.props`);
+    if (prop.archetype >= header.archetypes.length) {
+      fail(`${archetype.id} stands a prop that names no archetype`);
+    }
+  }
+  for (const { base, mr, normal } of archetype.maps ?? []) {
+    for (const file of [base, mr, normal]) if (file) checkFile(file, `${archetype.id} map`);
+  }
+  checkMembers(archetype, header.archetypes);
+}
+
 export const readRegionalHeader = (line: string): RegionalHeader => {
   const header = checked<RegionalHeader>(JSON.parse(line), HEADER_WIRE, 'header');
   checkFile(header.scene, 'scene');
@@ -1515,23 +1561,7 @@ export const readRegionalHeader = (line: string): RegionalHeader => {
     if (shared.glowFrom > shared.layers.length) fail('archetype array.glowFrom is past its layers');
   }
   header.propPages?.forEach(checkPage);
-  for (const archetype of header.archetypes) {
-    if (archetype.batch) checkBatch(archetype.batch, header.propPages ?? []);
-    for (const file of archetype.files) checkFile(file, archetype.id, false);
-    checkInterior(archetype);
-    checkTargets(archetype);
-    checkLeaves(archetype);
-    for (const prop of archetype.interior?.props ?? []) {
-      checked<RegionalProp>(prop, PROP_WIRE, `${archetype.id}.interior.props`);
-      if (prop.archetype >= header.archetypes.length) {
-        fail(`${archetype.id} stands a prop that names no archetype`);
-      }
-    }
-    for (const { base, mr, normal } of archetype.maps ?? []) {
-      for (const file of [base, mr, normal]) if (file) checkFile(file, `${archetype.id} map`);
-    }
-  }
-  header.archetypes.forEach((archetype) => checkMembers(archetype, header.archetypes));
+  for (const archetype of header.archetypes) checkRegionalDesign(header, archetype, false);
   return header;
 };
 

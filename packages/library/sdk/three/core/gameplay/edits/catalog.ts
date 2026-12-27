@@ -1,6 +1,6 @@
 import type { BlockPlacement } from '../../../../spec/gameplay/edits';
 import {
-  readRegionalHeader,
+  checkRegionalDesign,
   regionalTileKey,
   type RegionalHeader,
   type RegionalRevision,
@@ -116,7 +116,7 @@ export class BlockCatalog {
     if (bytes > limit) throw new Error('Regional edit exceeds resident budget');
     const stagedHeader = { ...header, archetypes: kinds };
     if (kinds.length - this.base > tiles.size * 2) throw new Error('Too many edit slots');
-    if (changes.length) readRegionalHeader(JSON.stringify(stagedHeader));
+    for (const { design } of changes) checkRegionalDesign(stagedHeader, design, true);
     const replacements = new Map(records.map((t) => [regionalTileKey(t.level, t.x, t.z), t]));
     const staged: RegionalSource = {
       ...source,
