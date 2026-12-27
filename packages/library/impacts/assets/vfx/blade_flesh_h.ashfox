@@ -1,0 +1,6 @@
+ashfox 1
+vfx blade_flesh_h {
+  import "std/vfx/melee/slash" as strike;
+  import "std/vfx/impact/contact" as surface;
+  use strike.MeleeSlash { palette = surface.Flesh; energy = 0.94; count = 6; seed = 267; }
+}

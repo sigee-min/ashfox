@@ -1,0 +1,6 @@
+ashfox 1
+vfx blade_stone_l {
+  import "std/vfx/melee/slash" as strike;
+  import "std/vfx/impact/contact" as surface;
+  use strike.MeleeSlash { palette = surface.Stone; energy = 0.76; count = 4; seed = 117; }
+}

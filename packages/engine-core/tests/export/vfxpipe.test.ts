@@ -108,6 +108,36 @@ const inputs = [
   { path: local, source: palSource },
   { path: entryPath, source: vfxSource },
 ];
+for (const [path, recipe, shape] of [
+  ['melee/slash', 'MeleeSlash', 'slash_arc'],
+  ['impact/shockwave', 'ShockwaveRing', 'ring'],
+  ['weapon/arrow_streak', 'ArrowImpact', 'ribbon'],
+  ['element/fire', 'FlameBurst', 'dome'],
+  ['element/lightning', 'LightningBolt', 'beam'],
+  ['element/ice', 'IceShard', 'slash_arc'],
+  ['element/arcane', 'ArcanePulse', 'ring'],
+  ['element/holy', 'HolyPulse', 'slash_arc'],
+  ['impact/burst', 'ImpactBurst', 'ring'],
+]) {
+  const source = `ashfox 1 vfx spark_probe { import "../module/palettes.ashfox" as pal;
+    import "std/vfx/${path}" as hit; use hit.${recipe}; }`;
+  const result = compileDirectoryWorkspace(
+    config,
+    [inputs[0]!, { path: entryPath, source }],
+    loadStdLibsCached(),
+  );
+  assert.ok(result.ok && result.products[0]?.kind === 'vfx', recipe);
+  const { elements, particleBursts } = result.products[0].vfx;
+  assert.deepEqual(
+    elements.map((e) => e.mesh.kind),
+    ['flash', shape],
+  );
+  assert.ok(elements[0]!.endTime < elements[1]!.endTime);
+  assert.deepEqual(
+    particleBursts.map((b) => b.particleShape),
+    ['voxel_cube', 'voxel_cube'],
+  );
+}
 const compiled = compileDirectoryWorkspace(config, inputs, loadStdLibsCached());
 assert.deepEqual(compileNonWorldDirectory(config, inputs, loadStdLibsCached()), compiled);
 assert.ok(compiled.ok && compiled.products[0]?.kind === 'vfx');

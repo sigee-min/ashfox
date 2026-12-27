@@ -1,5 +1,6 @@
 ashfox 1
 module arcane {
+  import "std/vfx/impact/contact" as face;
   params {
     radius = 15u;
     duration = 0.8s;
@@ -27,66 +28,19 @@ module arcane {
     smoke = #362e29;
   }
 
-  export element magic_ring : ring {
-    time = 0s..(duration * 0.92);
-    blend = additive;
-    radius = 2u..radius;
-    segments = 24;
-    bevel = 0.4;
-    color = mid;
-    texture magic_circle { runes = 12; rings = 3; seed = seed; }
-    dissolve voronoi { edge_glow = core; seed = seed; }
-    scale = 0.25 -> 1.2 ease_out -> 0;
-    alpha = 0.4 -> 1.0 -> 0;
-  }
-
-  export emitter arcane_wisps : voxel_burst {
-    time = 0.05s..(duration * 0.72);
-    seed = seed;
-    count = 22;
-    shape = ring(radius * 0.7);
-    particle = cross_card;
-    speed = 8u..16u;
-    life = 0.2s..0.4s;
-    gravity = 10u;
-    drag = 2.0;
-    vortex { axis = (0, 1, 0); at = (0u, 6u, 0u); strength = 6; }
-    size_over_life = 1.0u -> 0u;
-    color_over_life = core -> mid -> edge;
-    blend = additive;
-  }
-
   export recipe ArcanePulse {
     duration = duration;
     fps = 30;
     loop = once;
     palette = ArcaneViolet;
-    element magic_ring : ring {
-      time = 0s..(duration * 0.92);
-      blend = additive;
-      radius = 2u..radius;
-      segments = 24;
-      bevel = 0.4;
-      color = mid;
-      texture magic_circle { runes = 12; rings = 3; seed = seed; }
-      dissolve voronoi { edge_glow = core; seed = seed; }
-      scale = 0.25 -> 1.2 ease_out -> 0;
-      alpha = 0.4 -> 1.0 -> 0;
+    element contact : face.glint {}
+    element seal : face.pressure {
+      radius = (radius * 0.45)..radius;
+      refraction = 1;
+      spin = 72deg;
+      texture magic_circle { runes = 8; seed = seed; size = (48, 48); }
     }
-    emitter arcane_wisps : voxel_burst {
-      time = 0.05s..(duration * 0.72);
-      seed = seed;
-      count = 22;
-      shape = ring(radius * 0.7);
-      particle = cross_card;
-      speed = 8u..16u;
-      life = 0.2s..0.4s;
-      gravity = 10u;
-      drag = 2.0;
-      vortex { axis = (0, 1, 0); at = (0u, 6u, 0u); strength = 6; }
-      size_over_life = 1.0u -> 0u;
-      color_over_life = core -> mid -> edge;
-      blend = additive;
-    }
+    emitter fragments : face.chips { seed = seed; shape = arc(135deg, 3u); }
+    emitter residue : face.fines { seed = seed + 31; gravity = 8u; turbulence = curl(1.8, 5u); }
   }
 }

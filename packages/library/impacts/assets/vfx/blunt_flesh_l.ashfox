@@ -1,0 +1,6 @@
+ashfox 1
+vfx blunt_flesh_l {
+  import "std/vfx/impact/shockwave" as strike;
+  import "std/vfx/impact/contact" as surface;
+  use strike.BluntStrike { palette = surface.Flesh; energy = 0.52; count = 2; seed = 452; }
+}

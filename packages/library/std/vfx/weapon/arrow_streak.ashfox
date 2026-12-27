@@ -1,7 +1,10 @@
 ashfox 1
 module arrow_streak {
   // Projectile flight trail for arrows, bolts, and thrown spears: thin wake ribbon plus fletch glints
+  import "std/vfx/impact/contact" as face;
   params {
+    energy = 1;
+    count = 8;
     length = 22u;
     width = 0.9u;
     duration = 0.36s;
@@ -37,7 +40,7 @@ module arrow_streak {
     width_end = width * 0.1;
     profile = crossed;
     color = mid;
-    texture slash_streak { bristles = 25%; seed = seed; posterize = 4; }
+    texture cut_edge { bristles = 25%; seed = seed; }
     dissolve directional_wipe { edge_glow = core; seed = seed; }
     scale = 0.9 -> 1.0 -> 0;
     alpha = 0.55 -> 0.8 -> 0;
@@ -71,7 +74,7 @@ module arrow_streak {
       width_end = width * 0.1;
       profile = crossed;
       color = mid;
-      texture slash_streak { bristles = 25%; seed = seed; posterize = 4; }
+      texture cut_edge { bristles = 25%; seed = seed; }
       dissolve directional_wipe { edge_glow = core; seed = seed; }
       scale = 0.9 -> 1.0 -> 0;
       alpha = 0.55 -> 0.8 -> 0;
@@ -90,5 +93,32 @@ module arrow_streak {
       color_over_life = core -> mid -> edge;
       blend = additive;
     }
+  }
+
+  export recipe ArrowImpact {
+    duration = 0.74s;
+    fps = 30;
+    loop = once;
+    palette = face.Leather;
+    element contact : face.glint {}
+    element barb : face.barb {}
+    emitter fragments : face.chips { seed = seed; }
+    emitter dust : face.fines { seed = seed + 31; }
+  }
+
+  export recipe ArrowRicochet {
+    duration = 0.74s;
+    fps = 30;
+    loop = once;
+    palette = face.Stone;
+    element contact : face.glint {}
+    element barb : face.barb {}
+    emitter fragments : face.chips {
+      seed = seed;
+      secondary = death(1);
+      emissive_over_life = 2.4 -> 1.1 -> 0.4;
+      color_over_life = core -> core -> mid;
+    }
+    emitter dust : face.fines { seed = seed + 31; }
   }
 }

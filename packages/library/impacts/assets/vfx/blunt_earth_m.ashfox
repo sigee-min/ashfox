@@ -1,0 +1,6 @@
+ashfox 1
+vfx blunt_earth_m {
+  import "std/vfx/impact/shockwave" as strike;
+  import "std/vfx/impact/contact" as surface;
+  use strike.BluntStrike { palette = surface.Earth; energy = 0.87; count = 5; seed = 496; }
+}

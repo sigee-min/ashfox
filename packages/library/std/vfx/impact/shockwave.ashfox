@@ -1,8 +1,10 @@
 ashfox 1
 module shockwave {
+  import "std/vfx/impact/contact" as face;
   params {
-    radius = 16u;
-    duration = 0.7s;
+    energy = 1;
+    count = 8;
+    duration = 0.76s;
     seed = 479;
   }
 
@@ -27,91 +29,31 @@ module shockwave {
     smoke = #233045;
   }
 
-  export element wave_ring : ring {
-    time = 0s..(duration * 0.82);
-    blend = additive;
-    radius = (radius * 0.7)..radius;
-    segments = 24;
-    bevel = 0.45; refraction = 5;
-    ripple_amp = 0.3;
-    ripple_freq = 6;
-    color = mid;
-    texture ring_wave { rings = 3; seed = seed; }
-    dissolve radial_noise { edge_glow = core; seed = seed; }
-    scale = 0.25 -> 1.25 ease_out -> 0;
-    alpha = 0.9 -> 0.5 -> 0;
-  }
-
-  export emitter debris : voxel_burst {
-    time = 0s..(duration * 0.52);
-    seed = seed;
-    count = 9;
-    shape = ring(radius * 0.35);
-    particle = voxel_cube;
-    secondary = collision(1);
-    texture stone_grit { seed = seed; }
-    spin_speed = 560deg;
-    speed = 10u..22u;
-    life = 0.28s..0.45s;
-    gravity = -54u;
-    drag = 1.4;
-    ground { at = 0u; bounce = 35%; friction = 75%; }
-    size_over_life = 1.16u -> 0.92u -> 0u;
-    color_over_life = core -> core -> mid;
-    blend = blend;
+  export recipe BluntStrike {
+    duration = duration;
+    fps = 30;
+    loop = once;
+    palette = face.Leather;
+    element contact : face.glint {}
+    element split : face.split {}
+    emitter fragments : face.chips { seed = seed; }
+    emitter dust : face.fines { seed = seed + 31; }
   }
 
   export recipe ShockwaveRing {
     duration = duration;
     fps = 30;
     loop = once;
-    palette = KineticWave;
-    element wave_ring : ring {
-      time = 0s..(duration * 0.82);
-      blend = additive;
-      radius = (radius * 0.7)..radius;
-      segments = 24;
-      bevel = 0.45; refraction = 5;
-      ripple_amp = 0.3;
-      ripple_freq = 6;
-      color = mid;
-      texture ring_wave { rings = 3; seed = seed; }
-      dissolve radial_noise { edge_glow = core; seed = seed; }
-      scale = 0.25 -> 1.25 ease_out -> 0;
-      alpha = 0.9 -> 0.5 -> 0;
-    }
-    emitter fines : voxel_burst {
-      time = 0s..(duration * 0.22);
+    palette = face.Stone;
+    element contact : face.glint {}
+    element pressure : face.pressure {}
+    emitter fragments : face.chips {
       seed = seed;
-      count = 4;
-      shape = cone(78deg, 2u);
-      particle = puff;
-      frame_size = 64;
-      speed = 9u..15u;
-      life = 0.26s..0.43s;
-      gravity = -8u;
-      drag = 2.4;
-      size_over_life = 1u -> 3u -> 2u;
-      color_over_life = mid -> edge -> smoke;
-      blend = blend;
-    }
-    emitter debris : voxel_burst {
-      time = 0s..(duration * 0.52);
-      seed = seed;
-      count = 9;
-      shape = ring(radius * 0.35);
-      particle = voxel_cube;
       secondary = collision(1);
-      texture stone_grit { seed = seed; }
-      spin_speed = 560deg;
-      speed = 10u..22u;
-      life = 0.28s..0.45s;
-      gravity = -54u;
-      drag = 1.4;
-      ground { at = 0u; bounce = 35%; friction = 75%; }
-      size_over_life = 1.16u -> 0.92u -> 0u;
+      gravity = -210u;
+      emissive_over_life = 2.4 -> 1.1 -> 0.4;
       color_over_life = core -> core -> mid;
-      blend = blend;
     }
+    emitter dust : face.fines { seed = seed + 31; }
   }
 }

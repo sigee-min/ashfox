@@ -1,5 +1,6 @@
 ashfox 1
 module holy {
+  import "std/vfx/impact/contact" as face;
   params {
     radius = 12u;
     height = 34u;
@@ -37,7 +38,7 @@ module holy {
     style = column;
     seed = seed;
     color = core;
-    texture slash_streak { bristles = 38%; seed = seed; posterize = 4; }
+    texture cut_edge { bristles = 38%; seed = seed; }
     dissolve directional_wipe { edge_glow = core; seed = seed; }
     scale = 0.45 -> 1.18 ease_out -> 0;
     alpha = 0.4 -> 1.0 snap -> 0;
@@ -87,7 +88,7 @@ module holy {
       style = column;
       seed = seed;
       color = core;
-      texture slash_streak { bristles = 38%; seed = seed; posterize = 4; }
+      texture cut_edge { bristles = 38%; seed = seed; }
       dissolve directional_wipe { edge_glow = core; seed = seed; }
       scale = 0.45 -> 1.18 ease_out -> 0;
       alpha = 0.4 -> 1.0 snap -> 0;
@@ -123,35 +124,13 @@ module holy {
   }
 
   export recipe HolyPulse {
-    duration = 0.65s;
+    duration = duration;
     fps = 30;
     loop = once;
     palette = SolarRadiant;
-    element burst_halo : ring {
-      time = 0s..0.52s;
-      blend = additive;
-      radius = 2u..radius;
-      segments = 20;
-      bevel = 0.35;
-      color = core;
-      texture starburst { spikes = 8; seed = seed; posterize = 4; }
-      dissolve radial_noise { edge_glow = core; seed = seed; }
-      scale = 0.3 -> 1.2 ease_out -> 0;
-      alpha = 0.9 -> 1.0 snap -> 0;
-    }
-    emitter radiant_sparks : voxel_burst {
-      time = 0s..0.4s;
-      seed = seed + 5;
-      count = 20;
-      shape = sphere(radius * 0.3);
-      particle = cross_card;
-      speed = 10u..20u;
-      life = 0.16s..0.24s;
-      gravity = 10u;
-      drag = 2.0;
-      size_over_life = 0.95u -> 0u;
-      color_over_life = core -> mid -> edge;
-      blend = additive;
-    }
+    element contact : face.glint {}
+    element rays : face.split { radius = (radius * 0.3)..radius; spin = 48deg; }
+    emitter fragments : face.chips { seed = seed; shape = ring(radius * 0.24); }
+    emitter residue : face.fines { seed = seed + 31; gravity = 12u; color_over_life = core -> mid -> edge; }
   }
 }

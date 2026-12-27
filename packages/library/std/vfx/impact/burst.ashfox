@@ -1,9 +1,10 @@
 ashfox 1
 module burst {
+  import "std/vfx/impact/contact" as face;
   params {
     radius = 12u;
-    count = 28;
-    duration = 0.6s;
+    count = 10;
+    duration = 0.74s;
     seed = 467;
   }
 
@@ -28,68 +29,14 @@ module burst {
     smoke = #253827;
   }
 
-  export element burst_star : flash {
-    time = 0s..(duration * 0.52);
-    blend = additive;
-    radius = radius;
-    emissive = 5;
-    emissive_over_life = 1 -> 0.5 -> 0;
-    dissolve radial_noise { edge_glow = mid; seed = seed; }
-    color = core;
-    texture starburst { spikes = 8; seed = seed; posterize = 4; }
-    scale = 0.78 -> 1.2 ease_out -> 0;
-    alpha = 1 -> 0.8 -> 0;
-  }
-
-  export emitter sparks : voxel_burst {
-    time = 0s..(duration * 0.58);
-    seed = seed;
-    count = count;
-    shape = sphere(radius * 0.25);
-    particle = shard;
-    speed = 16u..32u;
-    life = 0.2s..0.42s;
-    gravity = -24u;
-    drag = 1.5;
-    ground { at = 0u; bounce = 40%; friction = 70%; }
-    size_over_life = 1.1u -> 0u;
-    color_over_life = core -> mid -> edge;
-    velocity_stretch = 1.5;
-    blend = additive;
-  }
-
   export recipe ImpactBurst {
     duration = duration;
     fps = 30;
     loop = once;
     palette = SparkBurst;
-    element burst_star : flash {
-      time = 0s..(duration * 0.52);
-      blend = additive;
-      radius = radius;
-      emissive = 5;
-      emissive_over_life = 1 -> 0.5 -> 0;
-      dissolve radial_noise { edge_glow = mid; seed = seed; }
-      color = core;
-      texture starburst { spikes = 8; seed = seed; posterize = 4; }
-      scale = 0.78 -> 1.2 ease_out -> 0;
-      alpha = 1 -> 0.8 -> 0;
-    }
-    emitter sparks : voxel_burst {
-      time = 0s..(duration * 0.58);
-      seed = seed;
-      count = count;
-      shape = sphere(radius * 0.25);
-      particle = shard;
-      speed = 16u..32u;
-      life = 0.2s..0.42s;
-      gravity = -24u;
-      drag = 1.5;
-      ground { at = 0u; bounce = 40%; friction = 70%; }
-      size_over_life = 1.1u -> 0u;
-      color_over_life = core -> mid -> edge;
-      velocity_stretch = 1.5;
-      blend = additive;
-    }
+    element contact : face.glint {}
+    element blast : face.pressure { radius = (radius * 0.67)..radius; refraction = 5; }
+    emitter fragments : face.chips { seed = seed; shape = cone(85deg, 3u); secondary = collision(1); count = count; }
+    emitter residue : face.fines { seed = seed + 31; count = 8; gravity = 9u; }
   }
 }

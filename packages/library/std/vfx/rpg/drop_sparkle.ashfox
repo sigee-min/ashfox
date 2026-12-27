@@ -37,7 +37,7 @@ module drop_sparkle {
     style = column;
     seed = seed;
     color = core;
-    texture slash_streak { bristles = 35%; seed = seed; posterize = 4; }
+    texture cut_edge { bristles = 35%; seed = seed; }
     scale = 0.9 -> 1.08 -> 0.9;
     alpha = 0.55 -> 0.9 -> 0.55;
   }
@@ -78,7 +78,7 @@ module drop_sparkle {
     segments = 16;
     color = core;
     spin = 90deg;
-    texture starburst { spikes = 4; seed = seed + 5; posterize = 4; }
+    texture facet_flare { spikes = 4; seed = seed + 5; }
     scale = 0.25 -> 1.25 ease_out -> 0;
     alpha = 0.8 -> 1.0 snap -> 0;
   }
@@ -112,7 +112,7 @@ module drop_sparkle {
       style = column;
       seed = seed;
       color = core;
-      texture slash_streak { bristles = 35%; seed = seed; posterize = 4; }
+      texture cut_edge { bristles = 35%; seed = seed; }
       scale = 0.9 -> 1.08 -> 0.9;
       alpha = 0.55 -> 0.9 -> 0.55;
     }
@@ -157,7 +157,7 @@ module drop_sparkle {
       segments = 16;
       color = core;
       spin = 90deg;
-      texture starburst { spikes = 4; seed = seed + 5; posterize = 4; }
+      texture facet_flare { spikes = 4; seed = seed + 5; }
       scale = 0.25 -> 1.25 ease_out -> 0;
       alpha = 0.8 -> 1.0 snap -> 0;
     }

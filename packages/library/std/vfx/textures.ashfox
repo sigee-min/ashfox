@@ -1,5 +1,54 @@
 ashfox 1
 module textures {
+  // Solid colour islands keep a narrow strike legible at a distance.
+  export resource contact_star : texture {
+    x = abs(u - 0.5) * 2;
+    y = abs(v - 0.5) * 2;
+    spine = min(x + 4 * y, y + 5 * x);
+    rays = min(spine, abs(x - y) * 5 + x + y);
+    color = select(x + y < 0.33, core, select(rays < 0.72, mid, edge));
+    alpha = select(rays < 0.98, 1, 0);
+  }
+
+  export resource facet_flare : texture {
+    params { spikes = 8; }
+    dx = u - 0.5;
+    dy = v - 0.5;
+    ray = pow(abs(cos(atan2(dy, dx) * spikes * 0.5)), 6);
+    extent = 0.18 + 0.26 * ray + 0.04 * noise(u * 8, v * 8, seed);
+    tone = hypot(dx, dy) / extent;
+    color = select(tone < 0.42, core, select(tone < 0.78, mid, edge));
+    alpha = select(tone < 0.78, 1, select(tone < 1, 0.6, 0));
+  }
+
+  export resource cut_edge : texture {
+    params { bristles = 24%; }
+    width = 1 - abs(2 * u - 1);
+    tooth = noise(u * 13, v * 2, seed);
+    ink = width + tooth * bristles - abs(2 * v - 1);
+    color = select(ink > 0.62, core, select(ink > 0.28, mid, edge));
+    alpha = select(ink > 0.12, 1, 0);
+  }
+
+  export resource fracture : texture {
+    grain = noise(u * 2, v * 2, seed);
+    color = select(grain > 0.46, core, mid);
+    alpha = 1;
+  }
+
+  export resource pressure_front : texture {
+    d = abs(hypot(u - 0.5, v - 0.5) - 0.32);
+    chip = noise(u * 14, v * 14, seed);
+    color = select(d < 0.023, core, select(chip > 0.45, mid, edge));
+    alpha = select(d < 0.032, 0.93, select(d < chip * 0.09, 0.58, 0));
+  }
+
+  export resource grit_cloud : texture {
+    grain = noise(u * 3, v * 3, seed);
+    color = select(grain > 0.45, core, mid);
+    alpha = select(grain > 0.66, 0.32, select(grain > 0.3, 0.18, 0.07));
+  }
+
   // Brush streak that tapers from its head toward the tail; u runs along the stroke.
   export resource slash_streak : texture {
     params { bristles = 60%; posterize = 0; }

@@ -1,7 +1,10 @@
 ashfox 1
 module slash {
+  import "std/vfx/impact/contact" as face;
   params {
-    duration = 0.6s;
+    energy = 1;
+    count = 8;
+    duration = 0.74s;
     seed = 491;
   }
 
@@ -26,43 +29,30 @@ module slash {
     smoke = #1f2d38;
   }
 
-  export emitter sparks : voxel_burst {
-    time = 0.08s..(duration * 0.68);
-    seed = seed;
-    count = 24;
-    shape = cone(55deg, 3u);
-    particle = shard;
-    speed = 18u..32u;
-    life = 0.2s..0.4s;
-    gravity = -28u;
-    drag = 1.4;
-    ground { at = 0u; bounce = 45%; friction = 70%; }
-    size_over_life = 1.1u -> 0u;
-    color_over_life = core -> mid -> edge;
-    velocity_stretch = 1.4;
-    blend = additive;
-  }
-
   export recipe MeleeSlash {
     duration = duration;
     fps = 30;
     loop = once;
     palette = SteelArc;
-    emitter sparks : voxel_burst {
-      time = 0.08s..(duration * 0.68);
+    element contact : face.glint {}
+    element cut : face.cut {}
+    emitter fragments : face.chips { seed = seed; }
+    emitter dust : face.fines { seed = seed + 31; }
+  }
+
+  export recipe BladeChips {
+    duration = duration;
+    fps = 30;
+    loop = once;
+    palette = face.Stone;
+    element contact : face.glint {}
+    element cut : face.cut {}
+    emitter fragments : face.chips {
       seed = seed;
-      count = 24;
-      shape = cone(55deg, 3u);
-      particle = shard;
-      speed = 18u..32u;
-      life = 0.2s..0.4s;
-      gravity = -28u;
-      drag = 1.4;
-      ground { at = 0u; bounce = 45%; friction = 70%; }
-      size_over_life = 1.1u -> 0u;
-      color_over_life = core -> mid -> edge;
-      velocity_stretch = 1.4;
-      blend = additive;
+      secondary = death(1);
+      emissive_over_life = 2.4 -> 1.1 -> 0.4;
+      color_over_life = core -> core -> mid;
     }
+    emitter dust : face.fines { seed = seed + 31; }
   }
 }

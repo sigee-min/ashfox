@@ -28,7 +28,7 @@ module incendiary {
     ripple_amp = 0.35;
     ripple_freq = 6;
     color = mid;
-    texture radial_flare { spikes = 8; seed = seed; posterize = 4; }
+    texture facet_flare { spikes = 8; seed = seed; }
     dissolve voronoi { edge_glow = core; seed = seed; }
     scale = 0.25 -> 1.15 ease_out -> 0;
     alpha = 0.75 -> 0.95 -> 0;
@@ -93,7 +93,7 @@ module incendiary {
       ripple_amp = 0.35;
       ripple_freq = 6;
       color = mid;
-      texture radial_flare { spikes = 8; seed = seed; posterize = 4; }
+      texture facet_flare { spikes = 8; seed = seed; }
       dissolve voronoi { edge_glow = core; seed = seed; }
       scale = 0.25 -> 1.15 ease_out -> 0;
       alpha = 0.75 -> 0.95 -> 0;

@@ -1,8 +1,14 @@
 import { readdirSync } from 'node:fs';
-const entries = readdirSync(new URL('./assets/sounds/', import.meta.url))
-  .filter((path) => path.endsWith('.ashfox'))
-  .sort()
-  .map((path) => ({ name: path.split('.')[0], path }));
+const sources = [
+  { name: 'combat', folder: 'sounds', prefix: 'sfx', format: 'wav' },
+  { name: 'effects', folder: 'vfx', prefix: 'vfx', format: 'glb' },
+].map((source) => ({
+  ...source,
+  entries: readdirSync(new URL(`./assets/${source.folder}/`, import.meta.url))
+    .filter((path) => path.endsWith('.ashfox'))
+    .sort()
+    .map((path) => ({ name: path.split('.')[0], path })),
+}));
 export default {
   format: 'ashfox-workspace',
   version: 1,
@@ -19,9 +25,9 @@ export default {
         dependencies: [],
       },
     },
-    {
-      name: 'combat',
-      root: 'assets/sounds',
+    ...sources.map(({ name, folder, entries }) => ({
+      name,
+      root: 'assets/' + folder,
       manifest: {
         format: 'ashfox-package',
         version: 1,
@@ -29,17 +35,19 @@ export default {
         modules: [],
         dependencies: [],
       },
-    },
+    })),
   ],
   include: ['assets/**/*.ashfox'],
   ignore: [],
   build: { directory: 'dist/build' },
-  exports: entries.map(({ name }) => ({
-    name,
-    entry: { packageName: 'combat', entryName: name },
-    format: 'wav',
-    directory: 'dist/' + name,
-  })),
+  exports: sources.flatMap(({ name: packageName, format, entries }) =>
+    entries.map(({ name }) => ({
+      name,
+      entry: { packageName, entryName: name },
+      format,
+      directory: 'dist/' + name,
+    }))
+  ),
   packs: [
     {
       name: 'impacts',
@@ -51,11 +59,13 @@ export default {
       unitsPerMeter: 1,
       pixelsPerUnit: 16,
       spriteFilter: 'nearest',
-      assets: entries.map(({ name }) => ({
-        id: 'sfx.' + name,
-        source: name,
-        path: 'sounds/' + name,
-      })),
+      assets: sources.flatMap(({ prefix, folder, entries }) =>
+        entries.map(({ name }) => ({
+          id: prefix + '.' + name,
+          source: name,
+          path: folder + '/' + name,
+        }))
+      ),
     },
   ],
 };
