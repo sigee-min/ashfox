@@ -88,4 +88,94 @@ key 0.18s=(-16deg,-20deg,-12deg)ease_out;
 key 0.6s=(12deg,-110deg,0)ease_in;
 }
 }
+
+  // Keep the stem planted during the warning and vent through the crown.
+  export motion shake : mushroom.MushroomRig {
+    purpose = action;
+    duration = 0.8s; fps = 30; loop = once;
+    track cap.rotation {
+      key 0s = (0, 0, 0) smooth;
+      key 0.2s = (-8deg, -14deg, 22deg) smooth;
+      key 0.3s = (4deg, 24deg, -20deg) smooth;
+      key 0.4s = (6deg, -20deg, 17deg) smooth;
+      key 0.5s = (-4deg, 16deg, -13deg) smooth;
+      key 0.633333s = (0, -6deg, 6deg) smooth;
+      key 0.8s = (0, 0, 0) smooth;
+    }
+    cue 0.5s..0.8s event "vent_ready" as cancel_window;
+  }
+
+  export motion release_spores : mushroom.MushroomRig {
+    purpose = action;
+    duration = 1s; fps = 30; loop = once;
+    track cap.position {
+      key 0s = (0, 0, 0) smooth;
+      key 0.3s = (0, -2.5u, 0) smooth;
+      key 0.4s = (0, 0, 0) linear;
+      key 0.533333s = (0, -1.25u, 0) smooth;
+      key 0.666667s = (0, 0, 0) smooth;
+      key 0.8s = (0, -0.5u, 0) smooth;
+      key 1s = (0, 0, 0) smooth;
+    }
+    track cap.rotation {
+      key 0s = (0, 0, 0) smooth;
+      key 0.3s = (-11deg, -32deg, 0) smooth;
+      key 0.4s = (15deg, 15deg, 0) linear;
+      key 0.533333s = (8deg, 28deg, -11deg) smooth;
+      key 0.666667s = (6deg, -12deg, 10deg) smooth;
+      key 1s = (0, 0, 0) smooth;
+    }
+    cue 0s..0.266667s event "cancel" as cancel_window;
+    cue 0.4s..0.666667s event "spores" at cap_apex;
+  }
+
+  export motion burrow : mushroom.MushroomRig {
+    purpose = action;
+    duration = 0.9s; fps = 30; loop = hold_on_last_frame;
+    track root.position {
+      key 0s = (0, 0, 0) linear;
+      key 0.2s = (0, 0, 0) linear;
+      key 0.4s = (0, -6u, 0) smooth;
+      key 0.6s = (0, -8u, 0) smooth;
+      key 0.8s = (0, -13u, 0) linear;
+      key 0.9s = (0, -14u, 0) linear;
+    }
+    track cap.rotation {
+      key 0s = (0, 0, 0) smooth;
+      key 0.2s = (0, 38deg, -10deg) smooth;
+      key 0.4s = (0, -65deg, 0) linear;
+      key 0.6s = (0, -120deg, 0) linear;
+      key 0.8s = (0, -240deg, 0) linear;
+      key 0.9s = (0, -270deg, 0) linear;
+    }
+    cue 0s..0.2s event "cancel" as cancel_window;
+    cue 0.2s event "dig" at base_contact;
+    cue 0.8s event "hide" at cap_apex;
+  }
+
+  export motion emerge : mushroom.MushroomRig {
+    purpose = action;
+    duration = 1s; fps = 30; loop = once;
+    track root.position {
+      key 0s = (0, -14u, 0) linear;
+      key 0.1s = (0, -13u, 0) linear;
+      key 0.233333s = (0, -9u, 0) smooth;
+      key 0.3s = (0, -10u, 0) linear;
+      key 0.433333s = (0, 0, 0) linear;
+      key 0.533333s = (0, 2u, 0) smooth;
+      key 0.633333s = (0, 0, 0) linear;
+      key 1s = (0, 0, 0) linear;
+    }
+    track cap.rotation {
+      key 0s = (0, 90deg, 0) linear;
+      key 0.3s = (0, 50deg, 0) linear;
+      key 0.433333s = (8deg, -28deg, 14deg) smooth;
+      key 0.633333s = (-12deg, 14deg, -16deg) smooth;
+      key 0.8s = (5deg, -5deg, 5deg) smooth;
+      key 1s = (0, 0, 0) smooth;
+    }
+    cue 0.1s event "show" at cap_apex;
+    cue 0.633333s event "plant" at base_contact as impact;
+    cue 0.8s..1s event "recover" as cancel_window;
+  }
 }
