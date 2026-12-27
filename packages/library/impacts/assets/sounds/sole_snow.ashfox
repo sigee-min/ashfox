@@ -1,0 +1,17 @@
+ashfox 1
+sound sole_snow {
+  import "std/sound/foley/footstep" as foot;
+  import "std/sound/combat/resonance" as bed;
+  profile = foley;
+  seed = 77;
+  duration = 280ms;
+  space { preset = dry_close; mix = 4%; }
+  seq play {
+    step heel { voice = foot.boot_thud; at = 0ms; duration = 124ms; gain = 0.153; pitch = 0cents; vary_pitch = -135cents..135cents; vary_gain = 76%..114%; }
+    step body { voice = bed.soil; at = 5ms; duration = 185ms; gain = 0.07; pitch = 0cents; vary_timing = -2ms..0ms; vary_pitch = -135cents..135cents; vary_gain = 76%..114%; }
+    step toe { voice = foot.grit_scuff; at = 27ms; duration = 185ms; gain = 0.86; pitch = 490cents; vary_timing = -13ms..0ms; vary_pitch = -135cents..135cents; vary_gain = 76%..114%; }
+    step slide { voice = foot.grit_scuff; at = 51ms; duration = 203ms; gain = 0.306; pitch = -460cents; vary_timing = -25ms..0ms; vary_pitch = -135cents..135cents; vary_gain = 76%..114%; }
+  }
+  variants { a = 11; b = 23; c = 37; d = 47; e = 53; f = 71; }
+  master { target = -19lufs; peak = -1.5db; limit = true; }
+}

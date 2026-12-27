@@ -5,7 +5,9 @@ import {
   type ImpactMatrix,
   type PlayImpact,
 } from '../../../spec/impact';
-import type { EntityCue } from '../../../spec/gameplay/entities';
+import type { SpatialWorld } from '../spatial/world';
+import type { CapsuleState } from '../../../spec/gameplay/control';
+import type { EntityCue, EntityState } from '../../../spec/gameplay/entities';
 import type { FeedbackHandle, FeedbackRequest } from '../../../spec/gameplay/feedback';
 
 type ImpactRoute = Pick<PlayImpact, 'weapon' | 'surface' | 'speed' | 'intensity' | 'seed'> & {
@@ -89,6 +91,9 @@ export class AshfoxImpacts<ImpactOwner extends object> {
     this.paused = paused;
     for (const item of this.active.values()) item.start();
   }
+  follow(tick: number, period: number) {
+    if (this.active.size && tick > this.tick) this.advance(tick, 1 / period, this.paused);
+  }
   release(instance: string, generation: number) {
     const stream = this.streams.get(instance);
     if (stream?.generation !== generation) return;
@@ -104,15 +109,75 @@ export class AshfoxImpacts<ImpactOwner extends object> {
     for (const [id, s] of this.streams)
       if (!owner || s.owner === owner) this.release(id, s.generation);
   }
+  /** A missing world or incomplete cast never authorizes playback. */
+  onFootstep?: (
+    cue: EntityCue,
+    status: 'unknown' | 'unbound' | 'airborne' | 'silent' | 'contact',
+    hit?: PlayImpact,
+  ) => void;
+  footstep(
+    cue: EntityCue,
+    anchor: THREE.Object3D,
+    actor: ImpactOwner,
+    period: number,
+    motion: EntityState,
+    state?: CapsuleState,
+    world?: SpatialWorld,
+  ) {
+    const policy = this.matrix?.footsteps;
+    const drop = (status: 'unknown' | 'airborne' | 'unbound') => {
+      this.onFootstep?.(cue, status);
+      return { status };
+    };
+    if (!policy) return drop('unbound');
+    if (!world || !cue.anchor) return drop('unknown');
+    if (state && state.status !== 'ok') return drop('unknown');
+    if (state && state.mode !== 'grounded') return drop('airborne');
+    const { reach, action: weapon, intensity, slack, seed } = policy;
+    const [x, y, z] = cue.transform.pos;
+    const { hits, status } = world.query({
+      origin: [x, y + reach, z],
+      probe: { kind: 'point' },
+      path: { kind: 'cast', direction: [0, -1, 0], travel: 2 * reach },
+      exclude: cue.instance.id,
+      limit: 16,
+    });
+    if (status !== 'hit' && status !== 'miss') return drop('unknown');
+    const floor = hits.find((h) => h.layer !== 'water' && h.layer !== 'trigger' && h.normal[1] > 0);
+    if (!floor) return drop('airborne');
+    const wet = hits.some((h) => h.layer === 'water' && h.distance < floor.distance);
+    const surface = wet ? policy.water : String(floor.surface);
+    if (!this.matrix?.bindings.some((b) => b.weapon === weapon && b.surface === surface))
+      return drop('unbound');
+    const speed = new THREE.Vector3()
+      .fromArray(motion.current.pos)
+      .sub(new THREE.Vector3().fromArray(motion.previous.pos))
+      .divideScalar(period)
+      .sub(new THREE.Vector3().fromArray(floor.velocity))
+      .length();
+    const handle = this.posed(
+      cue,
+      anchor,
+      actor,
+      period,
+      { weapon, surface, speed, intensity, slack, seed: (seed + cue.tick) >>> 0 },
+      [...floor.normal],
+    );
+    if ('event' in handle)
+      this.onFootstep?.(cue, handle.silent ? 'silent' : 'contact', handle.event);
+    return handle;
+  }
   posed(
     cue: EntityCue,
     anchor: THREE.Object3D,
     actor: ImpactOwner,
     period: number,
     route: ImpactRoute,
+    support?: PlayImpact['normal'],
   ) {
     const { slack, ...input } = route;
-    this.advance(Math.max(this.tick, cue.tick), 1 / period, this.paused);
+    if (cue.tick > this.tick || this.hz !== 1 / period)
+      this.advance(Math.max(this.tick, cue.tick), 1 / period, this.paused);
     return this.playImpact(
       {
         ...input,
@@ -124,10 +189,12 @@ export class AshfoxImpacts<ImpactOwner extends object> {
         deadline: cue.tick + slack,
         cue: { clip: cue.clip, cycle: cue.cycle, edge: cue.edge },
         attachment: 'world',
-        point: anchor.getWorldPosition(new THREE.Vector3()).toArray(),
-        normal: new THREE.Vector3(0, 1, 0)
-          .applyQuaternion(anchor.getWorldQuaternion(new THREE.Quaternion()))
-          .toArray(),
+        point: cue.transform.pos,
+        normal:
+          support ??
+          new THREE.Vector3(0, 1, 0)
+            .applyQuaternion(anchor.getWorldQuaternion(new THREE.Quaternion()))
+            .toArray(),
       },
       actor,
       anchor,
@@ -178,6 +245,8 @@ export class AshfoxImpacts<ImpactOwner extends object> {
       status = 'cancelled';
     };
     const handle = {
+      event,
+      silent: response.sounds === null,
       get late() {
         return late;
       },

@@ -153,7 +153,10 @@ fn cue(
     managed: Query<(), With<crate::gameplay::entities::EntityPose>>,
 ) {
     let Some(mut scene) = sounds else { return };
-    if event.kind != CueKind::Sound || managed.contains(event.instance) {
+    if event.kind != CueKind::Sound
+        || event.semantic == crate::CueSemantic::Footstep
+        || managed.contains(event.instance)
+    {
         return;
     }
     let layer = scene

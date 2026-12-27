@@ -73,7 +73,7 @@ pub struct CueRecord {
 }
 
 /// The clip-local part of a delivery identity.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct CuePosition {
     /// Canonical clip identity, shared between its action aliases.
     pub clip: Arc<str>,
@@ -84,7 +84,7 @@ pub struct CuePosition {
 }
 
 /// The order at a tied phase is close, open, point.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum CueEdge {
     /// Exclusive end of a window.

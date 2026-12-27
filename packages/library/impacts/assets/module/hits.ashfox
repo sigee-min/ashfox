@@ -1,6 +1,7 @@
 ashfox 1
 module hits {
   import "std/sound/combat/responses" as kit;
+  import "std/sound/foley/contacts" as feet;
   // Two independent variant bags. A transition plays both pairs.
   budget { impact = 4; foley = 4; }
   impact blade { surface = stone; speeds_mps = [(0..1, kit.still, kit.blade_stone_l), (1..4, kit.blade_stone_l, kit.blade_stone_m), (4..9, kit.blade_stone_m, kit.blade_stone_h)]; }
@@ -33,12 +34,17 @@ module hits {
   impact shield { surface = leather; speeds_mps = [(0..1, kit.still, kit.shield_leather_l), (1..4, kit.shield_leather_l, kit.shield_leather_m), (4..9, kit.shield_leather_m, kit.shield_leather_h)]; }
   impact shield { surface = flesh; speeds_mps = [(0..1, kit.still, kit.shield_flesh_l), (1..4, kit.shield_flesh_l, kit.shield_flesh_m), (4..9, kit.shield_flesh_m, kit.shield_flesh_h)]; }
   impact shield { surface = earth; speeds_mps = [(0..1, kit.still, kit.shield_earth_l), (1..4, kit.shield_earth_l, kit.shield_earth_m), (4..9, kit.shield_earth_m, kit.shield_earth_h)]; }
-  impact footstep { surface = stone; speeds_mps = [(0..1, kit.still, kit.footstep_stone_l), (1..2, kit.footstep_stone_l, kit.footstep_stone_m), (2..4, kit.footstep_stone_m, kit.footstep_stone_h)]; }
-  impact footstep { surface = wood; speeds_mps = [(0..1, kit.still, kit.footstep_wood_l), (1..2, kit.footstep_wood_l, kit.footstep_wood_m), (2..4, kit.footstep_wood_m, kit.footstep_wood_h)]; }
-  impact footstep { surface = plate; speeds_mps = [(0..1, kit.still, kit.footstep_plate_l), (1..2, kit.footstep_plate_l, kit.footstep_plate_m), (2..4, kit.footstep_plate_m, kit.footstep_plate_h)]; }
+  footsteps footstep { water = shallow_water; reach_m = 0.065; intensity = 0.72; seed = 77; slack_ticks = 4; }
+  impact footstep { surface = stone; speeds_mps = [(0..1, kit.still, feet.footstep_stone_l), (1..2, feet.footstep_stone_l, feet.footstep_stone_m), (2..4, feet.footstep_stone_m, feet.footstep_stone_h)]; }
+  impact footstep { surface = wood; speeds_mps = [(0..1, kit.still, feet.footstep_wood_l), (1..2, feet.footstep_wood_l, feet.footstep_wood_m), (2..4, feet.footstep_wood_m, feet.footstep_wood_h)]; }
+  impact footstep { surface = plate; speeds_mps = [(0..1, kit.still, feet.footstep_plate_l), (1..2, feet.footstep_plate_l, feet.footstep_plate_m), (2..4, feet.footstep_plate_m, feet.footstep_plate_h)]; }
   impact footstep { surface = leather; speeds_mps = [(0..1, kit.still, kit.footstep_leather_l), (1..2, kit.footstep_leather_l, kit.footstep_leather_m), (2..4, kit.footstep_leather_m, kit.footstep_leather_h)]; }
   impact footstep { surface = flesh; speeds_mps = [(0..1, kit.still, kit.footstep_flesh_l), (1..2, kit.footstep_flesh_l, kit.footstep_flesh_m), (2..4, kit.footstep_flesh_m, kit.footstep_flesh_h)]; }
-  impact footstep { surface = earth; speeds_mps = [(0..1, kit.still, kit.footstep_earth_l), (1..2, kit.footstep_earth_l, kit.footstep_earth_m), (2..4, kit.footstep_earth_m, kit.footstep_earth_h)]; }
+  impact footstep { surface = earth; speeds_mps = [(0..1, kit.still, feet.footstep_earth_l), (1..2, feet.footstep_earth_l, feet.footstep_earth_m), (2..4, feet.footstep_earth_m, feet.footstep_earth_h)]; }
+  impact footstep { surface = snow; speeds_mps = [(0..1, kit.still, feet.footstep_snow_l), (1..2, feet.footstep_snow_l, feet.footstep_snow_m), (2..4, feet.footstep_snow_m, feet.footstep_snow_h)]; }
+  impact footstep { surface = shallow_water; speeds_mps = [(0..1, kit.still, feet.footstep_shallow_water_l), (1..2, feet.footstep_shallow_water_l, feet.footstep_shallow_water_m), (2..4, feet.footstep_shallow_water_m, feet.footstep_shallow_water_h)]; }
+  impact footstep { surface = grass; speeds_mps = [(0..1, kit.still, feet.footstep_earth_l), (1..2, feet.footstep_earth_l, feet.footstep_earth_m), (2..4, feet.footstep_earth_m, feet.footstep_earth_h)]; }
+  impact footstep { surface = cork; speeds_mps = [(0..1, kit.still, kit.footstep_leather_l), (1..2, kit.footstep_leather_l, kit.footstep_leather_m), (2..4, kit.footstep_leather_m, kit.footstep_leather_h)]; }
   impact fall { surface = stone; speeds_mps = [(0..1, kit.still, kit.fall_stone_l), (1..4, kit.fall_stone_l, kit.fall_stone_m), (4..9, kit.fall_stone_m, kit.fall_stone_h)]; }
   impact fall { surface = wood; speeds_mps = [(0..1, kit.still, kit.fall_wood_l), (1..4, kit.fall_wood_l, kit.fall_wood_m), (4..9, kit.fall_wood_m, kit.fall_wood_h)]; }
   impact fall { surface = plate; speeds_mps = [(0..1, kit.still, kit.fall_plate_l), (1..4, kit.fall_plate_l, kit.fall_plate_m), (4..9, kit.fall_plate_m, kit.fall_plate_h)]; }

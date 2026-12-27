@@ -1,0 +1,40 @@
+ashfox 1
+module contacts {
+  layer sole_stone_l { sound = "sfx.sole_stone"; category = Foley; gain = 0.082; pitch = 130cents; concurrency = 4; }
+  layer sole_stone_m { sound = "sfx.sole_stone"; category = Foley; gain = 0.135; pitch = 0cents; concurrency = 4; }
+  layer sole_stone_h { sound = "sfx.sole_stone"; category = Foley; gain = 0.19; pitch = -120cents; concurrency = 4; }
+  layer sole_wood_l { sound = "sfx.sole_wood"; category = Foley; gain = 0.082; pitch = 130cents; concurrency = 4; }
+  layer sole_wood_m { sound = "sfx.sole_wood"; category = Foley; gain = 0.135; pitch = 0cents; concurrency = 4; }
+  layer sole_wood_h { sound = "sfx.sole_wood"; category = Foley; gain = 0.19; pitch = -120cents; concurrency = 4; }
+  layer sole_earth_l { sound = "sfx.sole_earth"; category = Foley; gain = 0.082; pitch = 130cents; concurrency = 4; }
+  layer sole_earth_m { sound = "sfx.sole_earth"; category = Foley; gain = 0.135; pitch = 0cents; concurrency = 4; }
+  layer sole_earth_h { sound = "sfx.sole_earth"; category = Foley; gain = 0.19; pitch = -120cents; concurrency = 4; }
+  layer sole_plate_l { sound = "sfx.sole_plate"; category = Foley; gain = 0.082; pitch = 130cents; concurrency = 4; }
+  layer sole_plate_m { sound = "sfx.sole_plate"; category = Foley; gain = 0.135; pitch = 0cents; concurrency = 4; }
+  layer sole_plate_h { sound = "sfx.sole_plate"; category = Foley; gain = 0.19; pitch = -120cents; concurrency = 4; }
+  layer sole_snow_l { sound = "sfx.sole_snow"; category = Foley; gain = 0.082; pitch = 130cents; concurrency = 4; }
+  layer sole_snow_m { sound = "sfx.sole_snow"; category = Foley; gain = 0.135; pitch = 0cents; concurrency = 4; }
+  layer sole_snow_h { sound = "sfx.sole_snow"; category = Foley; gain = 0.19; pitch = -120cents; concurrency = 4; }
+  layer sole_shallow_water_l { sound = "sfx.sole_shallow_water"; category = Foley; gain = 0.082; pitch = 130cents; concurrency = 4; }
+  layer sole_shallow_water_m { sound = "sfx.sole_shallow_water"; category = Foley; gain = 0.135; pitch = 0cents; concurrency = 4; }
+  layer sole_shallow_water_h { sound = "sfx.sole_shallow_water"; category = Foley; gain = 0.19; pitch = -120cents; concurrency = 4; }
+
+  export response footstep_stone_l { sounds = [sole_stone_l]; }
+  export response footstep_stone_m { sounds = [sole_stone_m]; }
+  export response footstep_stone_h { sounds = [sole_stone_h]; }
+  export response footstep_wood_l { sounds = [sole_wood_l]; }
+  export response footstep_wood_m { sounds = [sole_wood_m]; }
+  export response footstep_wood_h { sounds = [sole_wood_h]; }
+  export response footstep_earth_l { sounds = [sole_earth_l]; }
+  export response footstep_earth_m { sounds = [sole_earth_m]; }
+  export response footstep_earth_h { sounds = [sole_earth_h]; }
+  export response footstep_plate_l { sounds = [sole_plate_l]; }
+  export response footstep_plate_m { sounds = [sole_plate_m]; }
+  export response footstep_plate_h { sounds = [sole_plate_h]; }
+  export response footstep_snow_l { sounds = [sole_snow_l]; }
+  export response footstep_snow_m { sounds = [sole_snow_m]; }
+  export response footstep_snow_h { sounds = [sole_snow_h]; }
+  export response footstep_shallow_water_l { sounds = [sole_shallow_water_l]; }
+  export response footstep_shallow_water_m { sounds = [sole_shallow_water_m]; }
+  export response footstep_shallow_water_h { sounds = [sole_shallow_water_h]; }
+}

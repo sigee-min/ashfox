@@ -86,6 +86,28 @@ Three.js loads the table with `await runtime.loadImpacts()`. In Bevy request
 `ImpactMatrix` by the pack’s `manifest.json` path. Reading the catalog alone fetches
 neither the table nor the referenced media.
 
+### Footsteps
+
+Add one policy to the root impact module. The standard pack uses
+`footsteps footstep { water = shallow_water; reach_m = 0.065; intensity = 0.72; seed = 77; slack_ticks = 4; }`.
+The name after `footsteps` selects an action in the same table. Supply a row for
+the water key and each solid material you want to hear. Use a quoted decimal
+for an indexed terrain layer. For example, a cork floor can use
+`impact footstep { surface = cork; speeds_mps = [(0..2, quiet, knock)]; }`
+with the responses above. Keep hitstop and shake off walking responses.
+
+Use a fixed actor with a foot anchor and a sound-bearing Footstep point. Event-only
+contacts stay silent. Pass the simulation’s `SpatialWorld` to `EntitySimulation`
+or insert it with its allowance in Bevy. Each crossing checks for a solid top
+within the sole tolerance above or below the anchor. Water over that top selects
+the water row. Speed is resolved root travel per second relative to the support
+at the contact. The seed advances by the fixed tick.
+
+In Three.js, `runtime.impacts.onFootstep` reports `contact`, `silent`, `airborne`,
+`unbound` or `unknown`. In Bevy observe `Add<PlayImpact>` for accepted contacts,
+check `ImpactControls.silent` after delivery, and observe `FootstepMiss` for airborne feet, absent rows
+or incomplete collision data. No extra sound binding is needed.
+
 ### Play one contact
 
 Load the response table during setup. Submit accepted hits after UI input consumption

@@ -168,11 +168,135 @@ pub fn stop(world: &mut World, actor: Entity) {
     }
 }
 
+/// Outcome of a sound-bearing foot crossing. Observe Add<PlayImpact> for
+/// accepted contacts, including authored silent bands.
+#[derive(Event)]
+pub struct FootstepMiss {
+    /// Actor whose foot crossed.
+    pub actor: Entity,
+    /// Fixed simulation tick.
+    pub tick: u64,
+    /// Why this contact did not reach the mixer.
+    pub reason: FootstepReason,
+}
+/// An unconfirmed or unbound contact is never a generic sound request.
+#[derive(Debug, PartialEq, Eq)]
+pub enum FootstepReason {
+    /// Incomplete spatial data or missing anchor.
+    Unknown,
+    /// No solid support at the foot.
+    Airborne,
+    /// Pack or matching response absent.
+    Unbound,
+}
+
+use crate::foundation::regional::spatial::{
+    Layer, Path, Probe, SpatialAllowance, SpatialQuery, SpatialScratch, SpatialWorld, Surface,
+};
+
+#[derive(bevy::ecs::system::SystemParam)]
+struct FootContacts<'w, 's> {
+    world: Option<Res<'w, SpatialWorld>>,
+    allowance: Option<ResMut<'w, SpatialAllowance>>,
+    scratch: Local<'s, SpatialScratch>,
+    roots: Query<
+        'w,
+        's,
+        (
+            &'static super::entities::EntityPose,
+            Option<&'static crate::CapsuleMotor>,
+        ),
+    >,
+    matrices: Res<'w, Assets<crate::ImpactMatrix>>,
+}
+impl FootContacts<'_, '_> {
+    fn resolve(
+        &mut self,
+        cue: &EntityCue,
+        pose: Transform,
+        impacts: &crate::impact::Impacts,
+    ) -> Result<crate::impact::PlayImpact, FootstepReason> {
+        use FootstepReason::*;
+        let policy = self
+            .matrices
+            .get(&impacts.matrix)
+            .and_then(|m| m.footsteps.as_ref())
+            .ok_or(Unbound)?;
+        let world = self.world.as_ref().ok_or(Unknown)?;
+        let allowance = self.allowance.as_mut().ok_or(Unknown)?;
+        let (root, motor) = self.roots.get(cue.event.instance).map_err(|_| Unknown)?;
+        if let Some(motor) = motor {
+            let state = motor.motion().ok_or(Unknown)?;
+            if state.status != "ok" {
+                return Err(Unknown);
+            }
+            if state.mode != "grounded" {
+                return Err(Airborne);
+            }
+        }
+        cue.event.anchor.as_ref().ok_or(Unknown)?;
+        let mut origin = cue.transform.pos;
+        origin[1] += policy.reach;
+        let answer = world.query(
+            &SpatialQuery {
+                origin,
+                probe: Probe::Point,
+                path: Path::Cast {
+                    direction: [0., -1., 0.],
+                    travel: 2. * policy.reach,
+                },
+                exclude: Some(cue.instance.key.as_str().to_owned()),
+                layers: None,
+                limit: 16,
+            },
+            &mut self.scratch,
+            allowance,
+        );
+        if !matches!(answer.status, "hit" | "miss") {
+            return Err(Unknown);
+        }
+        let floor = answer
+            .hits
+            .iter()
+            .find(|h| !matches!(h.layer, Layer::Water | Layer::Trigger) && h.normal.y > 0.)
+            .ok_or(Airborne)?;
+        let wet = answer
+            .hits
+            .iter()
+            .any(|h| matches!(h.layer, Layer::Water) && h.distance < floor.distance);
+        let surface = if wet {
+            policy.water.clone()
+        } else {
+            match floor.surface.as_ref() {
+                Surface::Index(i) => i.to_string(),
+                Surface::Name(s) => s.clone(),
+            }
+        };
+        let velocity = (root.current.translation - root.previous.translation).as_dvec3()
+            / (cue.interval[1] - cue.interval[0]);
+        let mut hit = crate::impact::PlayImpact::posed(
+            cue,
+            pose,
+            crate::impact::Contact {
+                surface,
+                weapon: policy.action.clone(),
+                speed: (velocity - floor.velocity).length(),
+                intensity: policy.intensity,
+                seed: policy.seed.wrapping_add(cue.tick as u32),
+                slack: policy.slack,
+            },
+        );
+        hit.normal = floor.normal.as_vec3();
+        Ok(hit)
+    }
+}
+
 fn dispatch(
     mut cues: MessageReader<EntityCue>,
     map: Res<AshfoxInstanceMap>,
     bindings: Res<FeedbackBindings>,
     impacts: Res<crate::impact::Impacts>,
+    mut feet: FootContacts,
     mut commands: Commands,
 ) {
     for cue in cues.read() {
@@ -188,11 +312,36 @@ fn dispatch(
             continue;
         };
         let key = (event.kind, event.name.clone());
-        if let Some(route) = impacts.bindings.get(&key) {
-            let hit =
-                crate::impact::PlayImpact::posed(cue, pose.compute_transform(), route.clone());
+        let footstep = event.semantic == crate::CueSemantic::Footstep;
+        let contact = if footstep {
+            Some(feet.resolve(cue, pose.compute_transform(), &impacts))
+        } else {
+            impacts.bindings.get(&key).map(|route| {
+                Ok(crate::impact::PlayImpact::posed(
+                    cue,
+                    pose.compute_transform(),
+                    route.clone(),
+                ))
+            })
+        };
+        if let Some(contact) = contact {
+            let actor = event.instance;
+            let tick = cue.tick;
             commands.queue(move |world: &mut World| {
-                let _ = crate::impact::play_impact(world, hit);
+                let reason = match contact {
+                    Err(reason) => reason,
+                    Ok(hit) => match crate::impact::play_impact(world, hit) {
+                        Err(crate::impact::ImpactDrop::Unavailable) if footstep => {
+                            FootstepReason::Unbound
+                        }
+                        _ => return,
+                    },
+                };
+                world.trigger(FootstepMiss {
+                    actor,
+                    tick,
+                    reason,
+                });
             });
             continue;
         }

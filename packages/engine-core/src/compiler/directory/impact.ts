@@ -118,7 +118,7 @@ function response(d: Decl, getLayer: (e: AshfoxExpr) => ImpactSound): ImpactResp
   };
 }
 
-type ImpactIndex = { rows: Decl[]; budget?: Decl };
+type ImpactIndex = { rows: Decl[]; budget?: Decl; footsteps?: Decl };
 function addDeclaration(
   scope: Scope,
   file: string,
@@ -132,6 +132,8 @@ function addDeclaration(
   const d = { file, span: stmt.span, stmt, exported: s.kind === 'export' };
   const { blockKind, name } = stmt;
   if (file === root && !d.exported && blockKind === 'impact' && name) index.rows.push(d);
+  else if (file === root && !d.exported && blockKind === 'footsteps' && name && !index.footsteps)
+    index.footsteps = d;
   else if (file === root && !d.exported && blockKind === 'budget' && !name && !index.budget)
     index.budget = d;
   else if ((blockKind === 'layer' || blockKind === 'response') && name && !scope.names.has(name))
@@ -232,6 +234,23 @@ function compileBinding(
   sites.set(binding, d);
   return binding;
 }
+function compileFootsteps(d: Decl) {
+  const { text, number, need } = fields(d, [
+    'water',
+    'reach_m',
+    'intensity',
+    'seed',
+    'slack_ticks',
+  ]);
+  return {
+    action: d.stmt.name!,
+    water: text(need('water')),
+    reach: number(need('reach_m')),
+    intensity: number(need('intensity')),
+    seed: number(need('seed')),
+    slack: number(need('slack_ticks')),
+  };
+}
 export function compileImpactModule(
   specifier: string,
   files: FilesByPath,
@@ -241,7 +260,7 @@ export function compileImpactModule(
   const root =
     resolveWorkspaceImport(packages, '.ashfoxworkspace', specifier, true) ??
     failDecl('.ashfoxworkspace', 'Unknown impact module ' + specifier);
-  const { lookup, rows, budget, paths } = impactScopes(root, files, packages);
+  const { lookup, rows, budget, footsteps, paths } = impactScopes(root, files, packages);
   const sites = new Map<unknown, Site>();
   const sockets: SocketCheck[] = [];
   const layers = new Map<Decl, ImpactSound>();
@@ -277,7 +296,12 @@ export function compileImpactModule(
     }
     sites.set(budgets, budget);
   }
-  const matrix: ImpactMatrix = { bindings, budgets };
+  const matrix: ImpactMatrix = {
+    bindings,
+    budgets,
+    ...(footsteps && { footsteps: compileFootsteps(footsteps) }),
+  };
+  if (footsteps) sites.set(matrix.footsteps, footsteps);
   readImpactMatrix(matrix, catalog, (message, key) => {
     const site = sites.get(key);
     return failDecl(site?.file ?? root, message, site?.span);

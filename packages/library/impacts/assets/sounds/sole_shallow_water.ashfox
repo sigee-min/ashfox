@@ -1,0 +1,28 @@
+ashfox 1
+sound sole_shallow_water {
+  import "std/sound/foley/footstep" as foot;
+  profile = foley;
+  seed = 77;
+  duration = 280ms;
+  space { preset = dry_close; mix = 4%; }
+  voice splash : granular {
+    texture = water; density = 485; grain_ms = 10ms;
+    pitch = log(0: 1700hz -> 1: 1200hz);
+    spread = 0.88; burstiness = 0.38; turbulence = 0.6;
+    gain = smooth(0: 0 -> 0.14: 0.95 -> 1: 0);
+  }
+  voice drops : granular {
+    texture = bubble; density = 86; grain_ms = 11ms;
+    pitch = log(0: 2750hz -> 1: 2400hz);
+    spread = 0.8; burstiness = 0.64; turbulence = 0.54;
+    gain = smooth(0: 0 -> 0.28: 0.92 -> 1: 0);
+  }
+  seq play {
+    step heel { voice = foot.boot_thud; at = 0ms; duration = 124ms; gain = 0.34; pitch = 0cents; vary_pitch = -135cents..135cents; vary_gain = 76%..114%; }
+    step body { voice = splash; at = 5ms; duration = 165ms; gain = 0.39; pitch = 0cents; vary_timing = -2ms..0ms; vary_pitch = -135cents..135cents; vary_gain = 76%..114%; }
+    step toe { voice = drops; at = 27ms; duration = 165ms; gain = 0.27; pitch = 150cents; vary_timing = -13ms..0ms; vary_pitch = -135cents..135cents; vary_gain = 76%..114%; }
+    step slide { voice = foot.grit_scuff; at = 28ms; duration = 143ms; gain = 0.39; pitch = 440cents; vary_timing = -25ms..0ms; vary_pitch = -135cents..135cents; vary_gain = 76%..114%; }
+  }
+  variants { a = 11; b = 23; c = 37; d = 47; e = 53; f = 71; }
+  master { target = -15lufs; peak = -1.5db; limit = true; }
+}

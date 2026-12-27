@@ -242,6 +242,15 @@ export function impactAdmission(
 
 /** The sidecar carries only response data. Sound and effect files remain owned by the catalog. */
 export interface ImpactMatrix {
+  /** Sound-bearing foot contacts only. Reach is the sole tolerance in metres. */
+  readonly footsteps?: Readonly<{
+    action: string;
+    water: string;
+    reach: number;
+    intensity: number;
+    seed: number;
+    slack: number;
+  }>;
   readonly budgets: Readonly<Partial<Record<ImpactSound['category'], number>>>;
   readonly bindings: readonly ImpactBinding[];
 }
@@ -373,7 +382,11 @@ export function readImpactMatrix(
 ): ImpactMatrix {
   const error = wireRecordError(
     value,
-    { budgets: wireRequired('record'), bindings: wireRequired('list') },
+    {
+      budgets: wireRequired('record'),
+      bindings: wireRequired('list'),
+      footsteps: wireOptional('record'),
+    },
     'impacts',
     true,
   );
@@ -402,6 +415,29 @@ export function readImpactMatrix(
       fail('Duplicate or empty impact binding ' + key, binding);
     seen.add(key);
     checkImpactBands(binding.bands, matrix.budgets, assets, fail);
+  }
+  const steps = matrix.footsteps;
+  if (steps) {
+    const problem = wireRecordError(
+      steps,
+      {
+        action: wireRequired('text'),
+        water: wireRequired('text'),
+        reach: wireRequired('positive'),
+        intensity: wireRequired('nonneg'),
+        seed: wireRequired('index'),
+        slack: wireRequired('index'),
+      },
+      'footsteps',
+      true,
+    );
+    if (
+      problem ||
+      steps.seed > 0xffffffff ||
+      steps.intensity > 1 ||
+      !seen.has(JSON.stringify([steps.action, steps.water]))
+    )
+      fail(problem ?? 'Invalid footstep policy or missing water response', steps);
   }
   return matrix;
 }

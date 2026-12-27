@@ -94,7 +94,7 @@ const main = async () => {
   for (const [weapons, surfaces, speeds] of [
     [['blade', 'blunt', 'fist', 'shield', 'fall'], all, [1, 4, 9]],
     [['arrow'], all, [5, 20, 45]],
-    [['footstep'], all, [1, 2, 4]],
+    [['footstep'], [...all, 'grass', 'cork', 'snow', 'shallow_water'], [1, 2, 4]],
     [['equipment', 'pickup'], all.slice(0, 2), [1, 2, 4]],
   ] as const)
     for (const weapon of weapons)
@@ -106,10 +106,16 @@ const main = async () => {
         const gain = (speed: number) => hit(speed)!.reduce((sum, s) => sum + s.gain, 0);
         for (const speed of speeds) {
           const ids = hit(speed)?.map((s) => s.sound);
-          assert.deepEqual(ids, ['sfx.' + weapon, 'sfx.' + surface]);
+          const material = surface === 'cork' ? 'leather' : surface === 'grass' ? 'earth' : surface;
+          assert.deepEqual(
+            ids,
+            weapon === 'footstep' && !['flesh', 'leather'].includes(material)
+              ? ['sfx.sole_' + material]
+              : ['sfx.' + weapon, 'sfx.' + material],
+          );
           assert.ok(Math.abs(gain(speed + 0.001) - gain(speed - 0.001)) < 0.001);
         }
-        assert.ok(hit(speeds[0])![1]!.cents > hit(speeds[2])![1]!.cents);
+        assert.ok(hit(speeds[0])!.at(-1)!.cents > hit(speeds[2])!.at(-1)!.cents);
       }
   const { pack, assets, artifacts } = gameAudioFixture();
   const real = await createVorbisEncoder();

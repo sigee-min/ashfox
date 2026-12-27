@@ -203,6 +203,7 @@ export const compiledManifests = async (): Promise<readonly ManifestCase[]> => {
     write('layers', layer);
     const hits = `import "./layers.ashfox" as fx;
       budget { impact = 2; }
+      footsteps blade { water = wood; reach_m = 0.05; intensity = 0.4; seed = 23; slack_ticks = 4; }
       response mute { sounds = silent; }
       response hit { sounds = [fx.tap]; effect = "fx.pulse"; hitstop_ticks = 2; flash = ((1,0.5,0),50,2); shake = (0.2,3); }
       impact blade { surface = stone; speeds_mps = [(0..4,mute,hit)]; }
@@ -215,6 +216,8 @@ export const compiledManifests = async (): Promise<readonly ManifestCase[]> => {
       ['0..4', '0..0', /increasing/],
       ['0..4', '0..4s', /plain/],
       ['fx.pulse', 'sfx.steps', /effect/],
+      ['water = wood', 'water = lost', /missing water response/],
+      ['intensity = 0.4', 'intensity = 1.1', /footstep policy/],
       ['impact = 2', 'impact = 1', /budget/],
       ['impact = 2', 'impact = 25', /budget/],
       ['[fx.tap]', '[]', /silence/],

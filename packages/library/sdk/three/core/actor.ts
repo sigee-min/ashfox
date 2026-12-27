@@ -540,7 +540,7 @@ const emitEngineCue = (
   if (!eng.fixed && cue.kind === 'vfx') {
     void eng.services?.spawnVfx(cue.name, anchorObj, eng.cueOwner);
   }
-  if (!eng.fixed && cue.kind === 'sound') {
+  if (!eng.fixed && cue.semantic !== 'footstep' && cue.kind === 'sound') {
     void eng.services?.playSound(cue.name, anchorObj, eng.cueOwner);
   }
   anchorObj.updateWorldMatrix(true, false);
