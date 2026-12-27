@@ -37,7 +37,7 @@ import {
 } from './types';
 
 export const BANK_WIDTH_BLOCKS = 6;
-const MAX_STREAM_HALF_WIDTH = 2;
+export const MAX_STREAM_HALF_WIDTH = 2;
 const INF = 0x3fffffff;
 const PAD = BANK_WIDTH_BLOCKS + 1;
 const CARDINAL_DIRS: readonly (readonly [number, -1 | 0 | 1, -1 | 0 | 1])[] = [

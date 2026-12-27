@@ -11,6 +11,7 @@ import { sampleBaseTicks } from './catchment';
 import { floorDiv, hashCoords } from './coords';
 import {
   BANK_WIDTH_BLOCKS,
+  MAX_STREAM_HALF_WIDTH,
   computeBanks,
   evalPadded,
   evalSquareRim,
@@ -29,11 +30,9 @@ import {
   type RegionGround,
 } from './types';
 
-type Point = readonly [number, number, number];
-
 interface River {
-  readonly from: Point;
-  readonly to: Point;
+  /** Triples of block X, block Z and level, indexed by steps beyond the grid. */
+  readonly points: Float64Array;
   readonly flow: number;
 }
 
@@ -69,18 +68,20 @@ const riversBeyond = (terrain: NormalizedTerrain, s: CatchmentSummary, reach: nu
   const jitter = Math.floor(S / 4);
   const raw = (gx: number, gz: number) =>
     sampleBaseTicks(s.originX + gx * S, s.originZ + gz * S, s.seed, terrain, []);
-  const pointOf = (gx: number, gz: number, level: number): Point => {
+  const points: number[] = [];
+  const append = (gx: number, gz: number, level: number) => {
     const off = (salt: number) =>
       outside(s, gx, gz) && jitter
         ? (hashCoords(s.seed, gx, gz, salt) % (jitter * 2 + 1)) - jitter
         : 0;
-    return [s.originX + gx * S + off(1), s.originZ + gz * S + off(2), level];
+    points.push(s.originX + gx * S + off(1), s.originZ + gz * S + off(2), level);
   };
   const rivers: River[] = [];
   for (const mouth of mouths(s)) {
     let [gx, gz] = [mouth % s.nx, Math.floor(mouth / s.nx)];
     let level = s.levelTicks[mouth]!;
-    let from = pointOf(gx, gz, level);
+    points.length = 0;
+    append(gx, gz, level);
     // Every step leads one node further out, so a river ends.
     while (outside(s, gx, gz) * S <= reach) {
       const out = outside(s, gx, gz) + 1;
@@ -95,13 +96,57 @@ const riversBeyond = (terrain: NormalizedTerrain, s: CatchmentSummary, reach: nu
       }
       [gx, gz] = [best![0], best![1]];
       level = Math.max(terrain.seaLevelTicks, Math.min(level, best![2]));
-      const to = pointOf(gx, gz, level);
-      rivers.push({ from, to, flow: s.flowM2[mouth]! });
-      from = to;
+      append(gx, gz, level);
       if (best![2] < terrain.seaLevelTicks) break;
     }
+    rivers.push({ points: Float64Array.from(points), flow: s.flowM2[mouth]! });
   }
   return rivers;
+};
+
+/** Each segment advances one grid step outward. Its two ends can jitter across the window. */
+const stampRivers = (
+  rivers: readonly River[],
+  s: CatchmentSummary,
+  buffer: ReturnType<typeof rasterizeStreams>,
+) => {
+  const { originX: x, originZ: z, size, stride } = buffer;
+  const step = s.stepBlocks;
+  const span = size * stride - 1;
+  // Distances from the farthest edge of the square to each side of the node grid.
+  const far = Math.max(
+    s.originX - x,
+    s.originZ - z,
+    x + span - s.originX - (s.nx - 1) * step,
+    z + span - s.originZ - (s.nz - 1) * step,
+  );
+  const jitter = Math.floor(step / 4);
+  const margin = jitter + MAX_STREAM_HALF_WIDTH;
+  const first = Math.max(0, Math.ceil((far - span - margin) / step) - 1);
+  const last = Math.floor((far + margin) / step);
+  for (const { points, flow } of rivers) {
+    const end = Math.min(last, points.length / 3 - 2);
+    let i = first;
+    while (i <= end) {
+      const at = i * 3;
+      const ax = points[at]!;
+      const az = points[at + 1]!;
+      // Skip steps that cannot get here even moving directly towards the square.
+      const gap = Math.max(x - ax, z - az, ax - x - span, az - z - span) - MAX_STREAM_HALF_WIDTH;
+      const steps = Math.ceil((gap - 2 * jitter) / step);
+      if (steps > 1) {
+        i += steps - 1;
+        continue;
+      }
+      stampLine(
+        buffer,
+        [ax, az, points[at + 2]!],
+        [points[at + 3]!, points[at + 4]!, points[at + 5]!],
+        flow,
+      );
+      i += 1;
+    }
+  }
 };
 
 /** Within the grid as the tiles see it; beyond it only the sea, on the bilinear node contour. */
@@ -174,7 +219,7 @@ export const exteriorSampler = (terrain: NormalizedTerrain, s: CatchmentSummary,
     const window = nodeWindow(tile, span, s, pad * stride);
     const [bx, bz] = [x0 - pad * stride, z0 - pad * stride];
     const buffer = rasterizeStreams(s, window, bx, bz, side + pad * 2, stride);
-    for (const { from, to, flow } of rivers) stampLine(buffer, from, to, flow);
+    stampRivers(rivers, s, buffer);
     const open = buffer.level.length;
     // Banks are some blocks wide, so only columns one block apart show them.
     const banks =
