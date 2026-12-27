@@ -52,14 +52,26 @@ const run = async (): Promise<void> => {
     }
     return vec2(worst, edges);
   }`;
-  const [rows] = await runWebgl2Probes([
+  const [rows, rim] = await runWebgl2Probes([
     {
       label: 'cloud-radiance-3435',
       glsl: `${skyGlsl}\n${edgeRise}`,
       main: probeSwitch(exprs),
       count: exprs.length,
     },
+    {
+      label: 'thin cloud rim',
+      glsl: skyGlsl,
+      count: 1024,
+      main: `vec3 ray = normalize(vec3(0.5, 0.08 + float(id) * 0.0005, 1.0));
+        _ashfoxOut = ashfoxEvalCloudTransport(48,4,vec3(18.0,15.0,80.0),ray,vec3(0.0,-1.0,0.0),
+          vec3(0.0),vec3(0.2),vec3(0.2),0.42,1.15,1.25,178.0,0.0,vec2(1.0,0.0),7.5,0.36,0.0,0.01,0.0,3);`,
+    },
   ]);
+  // A vertical scan across thin clouds must retain the lobes without repeated opacity reversals.
+  const opacity = rim!.map((row) => row[3]!);
+  const variation = opacity.slice(1).reduce((sum, a, i) => sum + Math.abs(a - opacity[i]!), 0);
+  assert.ok(variation > 2 && variation < 3.5, `cloud rim variation ${variation}`);
   const [t1, t2, t9, t2k, m2L, m2H, m3, m16, p3, p0, cLo, cHi, nS, zD, a0, aF, ...rise] = rows!;
   // Every line crosses a cloud edge, and the density rises from zero there without a jump.
   assert.ok(

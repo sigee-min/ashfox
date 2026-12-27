@@ -497,9 +497,7 @@ vec4 ashfoxEvalCloudTransportSlab(
   if (dir.y <= 0.008 || coverage <= 0.001 || optDensity <= 0.001 || viewSteps <= 0) {
     return vec4(0.0);
   }
-  int maxTotal = ((viewSteps > 128) ? (128) : (viewSteps));
-  int refineBudget = ((maxTotal >= 72) ? (4) : (((maxTotal >= 40) ? (3) : (2))));
-  int maxBase = ((maxTotal > refineBudget) ? (maxTotal - refineBudget) : (1));
+  int steps = min(viewSteps, 128);
   int lSteps = ((lightSteps > 4) ? (4) : (((lightSteps < 1) ? (1) : (lightSteps))));
   vec4 layer = ashfoxCloudLayerState(coverage, density, contrast, 0.0);
   float cov = layer.x;
@@ -512,13 +510,21 @@ vec4 ashfoxEvalCloudTransportSlab(
   if (marchLen <= 1.0) return vec4(0.0);
   float invScale = ashfoxCloudInvScale(slabThick);
   float sigmaEff = ashfoxCloudEffectiveSigma(stormDeck, layer.z);
-  // Optical-depth-aware footprint spacing: keep dense storm decks at full 0.055-cell resolution
-  // while scaling optically thinner fair skies cleanly inside [0.055, 0.120] within maxBase.
+  // Keep the full erosion bandwidth up close and sample dense decks more finely.
   float sigmaRef = max(optDensity * sigmaEff, 0.01);
-  float effCell = clamp(0.008 / sigmaRef, 0.055, 0.120);
-  float footprintSteps = ceil(marchLen * invScale / effCell);
-  int steps = int(clamp(footprintSteps, float(min(14, maxBase)), float(maxBase)));
-  float stepLen = marchLen / float(steps);
+  float cell = clamp(0.008 / sigmaRef, 0.055, 0.09) / invScale;
+  // Keep adjacent rays on the same camera-centred shells. Restarting the grid
+  // at each ray's slab entry drags the samples sideways across thin cloud rims.
+  // The flat slab bounds the exit/entry ratio from above, so geometric spacing
+  // keeps the curved slab within the tap budget. Use equal cells up close.
+  float clearance = baseAlt - clamp(camPos.y, 0.0, baseAlt * 0.85);
+  float logStep = log(1.0 + slabThick / clearance) / float(steps);
+  float growth = exp(logStep);
+  float pivot = cell / (growth - 1.0);
+  float nextT = pivot + ceil((span.x - pivot) / cell) * cell;
+  if (span.x > pivot) {
+    nextT = pivot * exp(ceil(log(span.x / pivot) / logStep) * logStep);
+  }
   vec3 lightDir = vec3(0.0, 1.0, 0.0);
   if (length(sunDir) > 0.0001) {
     lightDir = normalize(sunDir);
@@ -553,10 +559,6 @@ vec4 ashfoxEvalCloudTransportSlab(
   float fogKd = fogK * dir.y;
   float fogInvKd = ((fogKd > 0.000001) ? (1.0 / max(fogKd, 0.000001)) : (0.0));
   float fogExpH0 = ((fogRho > 0.0) ? (fogRho * exp(-fogK * max(fogLo, 0.0))) : (0.0));
-  // Nyquist band-limit derived from ray step length in noise-space units so grazing rays never slice.
-  float nyquistWeight = 1.0 - smoothstep(0.09, 0.24, stepLen * invScale);
-
-  // Deterministic even strata with trapezoidal boundary/gradient midpoint refinement (zero jitter, zero skips).
   // Single density and light call sites keep shader IR compact for software LLVM JIT without altering output.
   float trans = 1.0;
   // The transmittance at which light is no longer gathered; past it only the density is read, and
@@ -566,89 +568,35 @@ vec4 ashfoxEvalCloudTransportSlab(
   float stopTrans = ASHFOX_CLOUD_STOP_ERROR / max(1.0, max(behind.r, max(behind.g, behind.b)));
   float cut = 1.0;
   vec3 scatter = vec3(0.0);
-  float prevD = 0.0;
-  vec3 prevCol = vec3(0.0);
   float prevT = span.x;
-  bool hasPrev = false;
-  int i = 0;
-  int phase = 0;
-  float pendingT = 0.0;
-  float pendingD = 0.0;
-  for (int iter = 0; iter < 132; iter++) {
-    if (trans < stopTrans || (phase == 0 && i >= steps)) break;
-    float t = ((phase == 2) ? (pendingT) : (((phase == 1) ? (0.5 * (prevT + pendingT)) : (span.x + (float(i) + 0.5) * stepLen))));
-    if (phase == 0) {
-      i += 1;
-    }
+  for (int i = 0; i < 128; i++) {
+    if (trans < stopTrans || i >= steps || nextT >= span.y) break;
+    float t = nextT;
+    nextT = max(t + cell, t * growth);
+    // Density vanishes at both shell boundaries. Each tap contributes its two
+    // adjacent half intervals, including the first and last partial intervals.
+    float width = 0.5 * (min(nextT, span.y) - prevT);
+    prevT = t;
     float relR2 = max(rCam2 + (twoRCamMu + t) * t, 0.0);
     float hM = sqrt(relR2) - 18000.0;
     float h01 = clamp((hM - baseAlt) * invSlabThick, 0.0, 1.0);
     // Keep foreground/midground hero clouds crisply carved while suppressing far horizon shimmer and step slicing.
+    float nyquistWeight = 1.0 - smoothstep(0.09, 0.24, max(cell, t * (growth - 1.0)) * invScale);
     float detailWeight = (1.0 - smoothstep(850.0, 2200.0, t)) * nyquistWeight;
     vec3 sampleP = camSampleP + dirSampleP * t;
-    float d = pendingD;
-    if (phase != 2) {
-      d = ashfoxSampleCloudDensity(sampleP, h01, cov, optDensity, stormDeck, detailWeight);
-    }
-    if (phase == 0) {
-      if (d <= 0.002 && prevD <= 0.002) {
-        prevD = 0.0;
-        prevT = t;
-        hasPrev = true;
-        continue;
-      }
-      if (hasPrev && refineBudget > 0 && trans > 0.04) {
-        float segCheck = t - prevT;
-        bool edgeCross = (prevD <= 0.002 && d > 0.002) || (prevD > 0.002 && d <= 0.002);
-        bool steepJump = abs(d - prevD) * segCheck * sigmaEff > 0.30;
-        if (edgeCross || steepJump) {
-          refineBudget -= 1;
-          pendingT = t;
-          pendingD = d;
-          phase = 1;
-          continue;
-        }
-      }
-    } else {
-      phase = ((phase == 1) ? (2) : (0));
-    }
-    float segLen = ((hasPrev) ? (t - prevT) : (t - span.x));
-    float tau = ((hasPrev) ? (0.5 * (prevD + d)) : (0.5 * d)) * segLen * sigmaEff;
-    float segT = ((hasPrev) ? (0.5 * (prevT + t)) : (t));
-    float tAtmo = ((tau > 0.0001) ? (ashfoxCloudAerialTrans(segT, fogRho, fogTCross, fogKd, fogInvKd, fogExpH0)) : (1.0));
-    vec3 sampleCol = vec3(0.0);
-    if (d > 0.002 && cut == 1.0) {
-      sampleCol = skyScatter;
+    float d = ashfoxSampleCloudDensity(sampleP, h01, cov, optDensity, stormDeck, detailWeight);
+    if (d <= 0.002) continue;
+    float stepTrans = exp(-d * width * sigmaEff);
+    if (cut == 1.0) {
+      float tAtmo = ashfoxCloudAerialTrans(t, fogRho, fogTCross, fogKd, fogInvKd, fogExpH0);
+      vec3 sampleCol = skyScatter;
       if (tAtmo > 0.0001) {
         sampleCol = ashfoxEvalCloudLit(sampleP, stepSampleP, relR2, twoCosTheta * t + twoRCamLightY, hM, detailWeight * 0.55, lightDir.y, baseAlt, slabThick, invSlabThick, cov, optDensity, stormDeck, sigmaEff, lSteps, p0, p1, p2, skyDiffuse, sunActive, sunColor, sunVisParams);
       }
+      scatter += trans * mix(skyScatter, sampleCol, tAtmo) * (1.0 - stepTrans);
     }
-    if (tau > 0.0001) {
-      float stepTrans = exp(-tau);
-      vec3 segCol = ((hasPrev && prevD > 0.002 && d > 0.002) ? (0.5 * (prevCol + sampleCol)) : (((d > 0.002) ? (sampleCol) : (prevCol))));
-      if (cut == 1.0) {
-        scatter += trans * mix(skyScatter, segCol, tAtmo) * (1.0 - stepTrans);
-      }
-      trans *= stepTrans;
-      if (cut == 1.0 && trans < ASHFOX_CLOUD_STOP_ERROR) {
-        cut = trans;
-      }
-    }
-    prevD = d;
-    prevCol = sampleCol;
-    prevT = t;
-    hasPrev = true;
-  }
-  if (trans >= stopTrans && prevD > 0.002) {
-    float tailLen = max(span.y - prevT, 0.0);
-    float tailTau = 0.5 * prevD * tailLen * sigmaEff;
-    float tailTrans = exp(-tailTau);
-    float segT = prevT + 0.5 * tailLen;
-    float tAtmo = ashfoxCloudAerialTrans(segT, fogRho, fogTCross, fogKd, fogInvKd, fogExpH0);
-    if (cut == 1.0) {
-      scatter += trans * mix(skyScatter, prevCol, tAtmo) * (1.0 - tailTrans);
-    }
-    trans *= tailTrans;
+    trans *= stepTrans;
+    if (cut == 1.0 && trans < ASHFOX_CLOUD_STOP_ERROR) cut = trans;
   }
   if (cut < 1.0) {
     scatter *= (1.0 - trans) / (1.0 - cut);
@@ -658,7 +606,7 @@ vec4 ashfoxEvalCloudTransportSlab(
 }
 
 // Canonical world-anchored 3D volumetric cloud transport using deterministic bounded stratification,
-// footprint-aware trapezoidal boundary/gradient refinement, altitude-dependent solar visibility,
+// distance-aligned trapezoidal integration, altitude-dependent solar visibility,
 // resolved sky diffuse scatter, and per-sample aerial transmittance independent of cloud opacity.
 vec4 ashfoxEvalCloudTransport(
   int viewSteps,
