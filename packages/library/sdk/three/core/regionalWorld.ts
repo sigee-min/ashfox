@@ -242,6 +242,7 @@ class RegionalWorld {
 
   private readonly eye: [number, number] = [0, 0];
   private readonly eyePoint = new THREE.Vector3();
+  private entryPoint?: THREE.Vector3;
   private readonly boxScratch = new THREE.Box3();
   private readonly frustum = new THREE.Frustum();
   private readonly projection = new THREE.Matrix4();
@@ -470,6 +471,7 @@ class RegionalWorld {
     this.life.signal.throwIfAborted();
     this.afterSwap();
     this.lookFrom(position);
+    this.entryPoint = this.eyePoint.clone();
     for (;;) {
       this.furnish(true, true);
       const pending = this.interiors.loading();
@@ -608,12 +610,15 @@ class RegionalWorld {
   /** Starts the programs of new objects before the frame that first draws them. */
   private compile(holder: THREE.Object3D): void {
     if (!this.precompiles || !this.attachedCamera) return;
+    if (holder !== this.root) this.programs.prepareRooms(holder, this.attachedCamera);
     this.producers?.hookGi(holder);
     this.programs.start(holder, this.attachedCamera);
     // The first compile supplies the relief fade distance. Select near and far
     // instances now, before compiling the variants the post graph will draw.
-    if (holder === this.root)
+    if (holder === this.root) {
       this.draw.reach(resolveCameraWorldPosition(this.attachedCamera, this.cameraPosition));
+      this.programs.prepareRooms(holder, this.attachedCamera);
+    }
     if (this.post && this.attachedCamera instanceof THREE.PerspectiveCamera) {
       const task = this.post.prewarm(
         this.options.scene,
@@ -880,6 +885,7 @@ class RegionalWorld {
     target: THREE.Camera | readonly [number, number, number],
   ): Promise<RegionalStreamStats> {
     if (this.disposed) return this.stats();
+    this.entryPoint = undefined;
     await this.startBackground();
     if (this.disposed) return this.stats();
     this.lookFrom(target);
@@ -1066,7 +1072,15 @@ class RegionalWorld {
     this.frameDelta = still ? 0 : dt;
     if (camera) this.lookFrom(camera);
     this.retarget(REACH[this.quality]);
-    this.furnish(still);
+    // Once the camera leaves the spawn block, approach demand wins immediately.
+    if (
+      this.entryPoint &&
+      (still ||
+        !this.stream.fillingView ||
+        this.eyePoint.distanceToSquared(this.entryPoint) >= this.extent.bm ** 2)
+    )
+      this.entryPoint = undefined;
+    this.furnish(still, !!this.entryPoint);
     this.stream.step(this.rank, still);
     this.afterSwap();
     if (dt > 0) {

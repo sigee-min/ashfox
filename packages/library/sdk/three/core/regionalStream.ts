@@ -395,6 +395,12 @@ class RegionalStream<Loaded, Mounted> {
     };
   }
 
+  /** A stationary spawn can fill the rest of its turn before speculative rooms.
+   * Never make room progress depend on unavailable offscreen coverage. */
+  get fillingView() {
+    return this.unseen.size > 0 && !this.constrained && !this.budgetBlocked && !this.lastError;
+  }
+
   /** Roots stay mounted through every swap. All other terrain can yield to rooms. */
   roomBytes(): number {
     return (
@@ -660,6 +666,15 @@ class RegionalStream<Loaded, Mounted> {
         if (parent !== refining) break;
       }
       if (!upload.node.loaded) continue;
+      // Offscreen swaps also publish cluster buffers and materials. Keep one
+      // speculative mount per frame so that publication has its own headroom.
+      if (
+        !flush &&
+        this.uploads &&
+        this.unseen.has(upload.node.key) &&
+        !this.inView?.(upload.node.tile)
+      )
+        break;
       const full = this.uploads >= this.budget.uploads || bytes >= this.budget.uploadBytes;
       if (!flush && (full || this.host.available?.() === false)) break;
       const mounted = this.mount(upload, keys, order.slice(at + 1));

@@ -53,13 +53,12 @@ class RegionalPrograms {
     batch.visible = false;
     batch.children.push(holder);
     this.track(renderer.compile(batch, camera, scene));
-    this.prepareRooms(holder, camera);
     if (renderer.shadowMap.enabled) this.startDepth(holder, camera);
   }
 
   /** An exterior batch can become a room batch when its first door opens.
    * Compile the same material in that state before any instance changes rooms. */
-  private prepareRooms(holder: THREE.Object3D, camera: THREE.Camera) {
+  prepareRooms(holder: THREE.Object3D, camera: THREE.Camera) {
     const batch = new THREE.Group();
     const saved = new Map<THREE.MeshStandardMaterial, THREE.MeshStandardMaterial['defines']>();
     const { renderer } = this;
@@ -72,7 +71,13 @@ class RegionalPrograms {
         const { material } = mesh;
         if (!(material instanceof THREE.MeshStandardMaterial)) return;
         if (!saved.has(material)) {
-          if (!material.defines?.ASHFOX_OPEN_AIR) return;
+          if (!material.defines?.ASHFOX_OPEN_AIR) {
+            // Resizing a furnished batch rebinds the atmosphere on the base
+            // material. Prepare that form before the GI hook is installed.
+            if (mesh.userData.ashfoxStillInstances && !material.defines?.ASHFOX_HAS_SKY_ACCESS)
+              batch.children.push(mesh);
+            return;
+          }
           saved.set(material, material.defines);
           material.defines = { ...material.defines };
           delete material.defines.ASHFOX_OPEN_AIR;

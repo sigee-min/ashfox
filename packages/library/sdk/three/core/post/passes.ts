@@ -350,7 +350,20 @@ export class PostPipeline {
       renderer.setRenderTarget(null);
       quadMesh.material = composite;
       const output = renderer.compileAsync(quadScene, quadCam);
-      return Promise.all([intermediate, output]).then(() => undefined);
+      return Promise.all([intermediate, output]).then(() => {
+        if (!renderer.extensions.has('KHR_parallel_shader_compile')) return;
+        // Three defers reflection until the first draw, even after compileAsync.
+        for (const material of [
+          ...all,
+          ...this.motion.quadMaterials,
+          ...this.screenLighting.quadMaterials,
+        ]) {
+          const { currentProgram } = renderer.properties.get(material) as {
+            currentProgram?: { isReady(): boolean; getUniforms(): unknown };
+          };
+          if (currentProgram?.isReady()) currentProgram.getUniforms();
+        }
+      });
     } finally {
       quadMesh.material = original;
     }
