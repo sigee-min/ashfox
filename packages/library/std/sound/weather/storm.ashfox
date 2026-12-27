@@ -1,12 +1,13 @@
 ashfox 1
 module storm {
+  import "std/sound/ambient/beds" as beds;
   params {
     rain_density = 180;
     wind_pitch = 185hz;
     thunder_pitch = 68hz;
   }
 
-  export voice heavy_rain : granular {
+  export voice heavy_rain : granular using beds.continuous {
     texture = water;
     density = rain_density;
     grain_ms = 22ms;
@@ -23,7 +24,7 @@ module storm {
     gain = smooth(0: 0.68 -> 0.5: 0.84 -> 1: 0.68);
   }
 
-  export voice distant_thunder : noise {
+  export voice distant_thunder : noise using beds.intermittent {
     color = brown;
     filter : lowpass { cutoff = log(0: 360hz -> 0.3: 520hz -> 0.7: 240hz -> 1: 140hz); q = 0.85; }
     highpass = 28hz;
@@ -33,7 +34,7 @@ module storm {
     gain { env = adsr; attack = 35ms; decay = 320ms; sustain = 0.48; release = 380ms; peak = 1.0; }
   }
 
-  export voice storm_gale : waveguide {
+  export voice storm_gale : waveguide using beds.continuous {
     model = pipe;
     pitch = log(0: wind_pitch -> 0.45: 310hz -> 1: wind_pitch);
     damping = 0.46;
@@ -45,7 +46,7 @@ module storm {
     gain = smooth(0: 0.56 -> 0.5: 0.86 -> 1: 0.56);
   }
 
-  export voice tense_heartbeat : material {
+  export voice tense_heartbeat : material using beds.continuous {
     material = leather;
     pitch = thunder_pitch;
     size = 1.35;

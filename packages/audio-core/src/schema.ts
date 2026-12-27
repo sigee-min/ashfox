@@ -197,6 +197,26 @@ export const shareSchema = block('share', 'The energy share of a group of bands.
 const bands = { kind: 'list', of: num('ratio', 0, 1), maxItems: 3 } as const;
 const coordinate = { kind: 'list', of: num('plain', -1e7, 1e7), maxItems: 3 } as const;
 export const bankSchemas = Object.freeze({
+  vowel: block('vowel', 'Four resonances of a vocal tract.', {
+    formants: need(
+      { kind: 'list', of: num('hertz', 150, 7000), maxItems: 4 },
+      'Centre frequencies.',
+    ),
+    bandwidths: need(
+      { kind: 'list', of: num('hertz', 40, 1500), maxItems: 4 },
+      'Bandwidth of each resonance.',
+    ),
+  }),
+  instrument: block('instrument', 'Physical parameters of a resonating delay line.', {
+    damping: need(num('ratio', 0, 1), 'Loop loss.'),
+    stiffness: need(num('ratio', 0, 1), 'Dispersion strength.'),
+    brightness: need(num('ratio', 0, 1), 'High frequency transmission.'),
+    burstMs: may(num('millisecond', 0.25, 100), 'Length of the initial noise excitation.'),
+    coupling: may(num('ratio', 0.001, 1), 'Cross-feed between two struck modes.'),
+    pressure: may(num('ratio', 0.1, 1), 'Sustained excitation pressure.'),
+    friction: may(num('ratio', 0.01, 1), 'Friction force scale.'),
+    jetDelay: may(num('ratio', 0.05, 1), 'Jet travel time relative to a half period.'),
+  }),
   room_ir: block('room_ir', 'Wet stereo impulse program.', {
     mix: need(num('ratio', 0, 0.7), 'Baked mix.'),
     decay: need(num('second', 0.06, 2), 'Decay to -60 dB.'),

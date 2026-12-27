@@ -87,22 +87,23 @@ const writeLoop = (loop: DelayLoop, value: number): void => {
   loop.writeIdx = (loop.writeIdx + 1) & BUF_MASK;
 };
 
-const createStringSampler = (
-  source: WaveguideSource,
+type Resonator = WaveguideSource &
+  Pick<WaveguideSource['model'], 'damping' | 'brightness' | 'stiffness'>;
+
+const createPluckSampler = (
+  source: Resonator,
   rate: number,
   length: number,
   pitchShift: number,
   exRand: () => number,
 ): ((i: number, outLR: Float64Array) => void) => {
+  const { damping, brightness, stiffness } = source;
   const loop = createLoop();
-  const damping = clamp(source.damping ?? 0.25, 0, 1);
-  const stiffness = clamp(source.stiffness ?? 0.2, 0, 1);
-  const brightness = clamp(source.brightness ?? 0.65, 0, 1);
   const apCoeff = stiffness * 0.52;
   const lpAlpha = 0.18 + 0.72 * brightness;
   const fbGain = 0.9965 - damping * 0.032;
   const loopDelay = tunedDelay({ allpass: apCoeff, lowpass: lpAlpha }, rate);
-  const burstFrames = Math.max(12, Math.round(rate * 0.0035));
+  const burstFrames = Math.max(12, Math.round((rate * source.model.burstMs!) / 1000));
   const invLen = 1 / Math.max(1, length - 1);
   let excLp = 0;
 
@@ -128,28 +129,26 @@ const createStringSampler = (
   };
 };
 
-// The blade's cross-coupling is a rotation; normalising it keeps the struck loops passive.
-const BLADE_COUPLING_NORM = 1 / Math.hypot(1, 0.18);
-
-const createBladeSampler = (
-  source: WaveguideSource,
+// Cross-coupling is a rotation; normalising it keeps the struck loops passive.
+const createCoupledSampler = (
+  source: Resonator,
   rate: number,
   length: number,
   pitchShift: number,
   exRand: () => number,
 ): ((i: number, outLR: Float64Array) => void) => {
+  const { damping, brightness, stiffness } = source;
+  const coupling = source.model.coupling!;
+  const norm = 1 / Math.hypot(1, coupling);
   const loopA = createLoop();
   const loopB = createLoop();
-  const damping = clamp(source.damping ?? 0.18, 0, 1);
-  const stiffness = clamp(source.stiffness ?? 0.65, 0, 1);
-  const brightness = clamp(source.brightness ?? 0.75, 0, 1);
   const apA = 0.25 + stiffness * 0.42;
   const apB = 0.32 + stiffness * 0.48;
   const lpAlpha = 0.28 + 0.65 * brightness;
   const fbGain = 0.997 - damping * 0.028;
   const loopDelayA = tunedDelay({ allpass: apA, lowpass: lpAlpha }, rate);
   const loopDelayB = tunedDelay({ allpass: apB, lowpass: lpAlpha }, rate);
-  const burstFrames = Math.max(8, Math.round(rate * 0.0025));
+  const burstFrames = Math.max(8, Math.round((rate * source.model.burstMs!) / 1000));
   const invLen = 1 / Math.max(1, length - 1);
 
   return (i: number, outLR: Float64Array): void => {
@@ -161,8 +160,8 @@ const createBladeSampler = (
 
     const aOut = readFractional(loopA.buf, loopA.writeIdx, delayA);
     const bOut = readFractional(loopB.buf, loopB.writeIdx, delayB);
-    const dispA = stepDispersion(loopA, (aOut + 0.18 * bOut) * BLADE_COUPLING_NORM, apA);
-    const dispB = stepDispersion(loopB, (bOut - 0.18 * aOut) * BLADE_COUPLING_NORM, apB);
+    const dispA = stepDispersion(loopA, (aOut + coupling * bOut) * norm, apA);
+    const dispB = stepDispersion(loopB, (bOut - coupling * aOut) * norm, apB);
     loopA.lp += lpAlpha * (dispA - loopA.lp);
     loopB.lp += lpAlpha * (dispB - loopB.lp);
 
@@ -173,18 +172,16 @@ const createBladeSampler = (
   };
 };
 
-const createCreakSampler = (
-  source: WaveguideSource,
+const createFrictionSampler = (
+  source: Resonator,
   rate: number,
   length: number,
   pitchShift: number,
   exRand: () => number,
 ): ((i: number, outLR: Float64Array) => void) => {
+  const { damping, brightness, stiffness } = source;
   const loop = createLoop();
-  const damping = clamp(source.damping ?? 0.32, 0, 1);
-  const bowPressure = clamp(source.bowPressure ?? 0.6, 0.05, 1);
-  const brightness = clamp(source.brightness ?? 0.55, 0, 1);
-  const stiffness = clamp(source.stiffness ?? 0.35, 0, 1);
+  const bowPressure = clamp(source.bowPressure ?? source.model.pressure!, 0.05, 1);
   const woodBody = createSvf('bandpass', rate);
   const woodMid = createSvf('bandpass', rate);
   const fbGain = 0.96 - damping * 0.1;
@@ -207,7 +204,8 @@ const createCreakSampler = (
     const waveOut = readFractional(loop.buf, loop.writeIdx, delay);
     const dv = vBow - waveOut;
     const mu = 0.25 + 0.7 * Math.exp(-Math.abs(dv) / (0.14 + 0.18 * (1 - bowPressure)));
-    const friction = Math.tanh(dv * (5 + 6 * bowPressure)) * mu * bowPressure * 0.55;
+    const friction =
+      Math.tanh(dv * (5 + 6 * bowPressure)) * mu * bowPressure * source.model.friction!;
     const disp = stepDispersion(loop, waveOut, apCoeff);
     loop.lp += lpAlpha * (disp - loop.lp);
     const next = stepDcBlock(loop, Math.tanh(loop.lp * fbGain + friction));
@@ -220,17 +218,16 @@ const createCreakSampler = (
   };
 };
 
-const createPipeSampler = (
-  source: WaveguideSource,
+const createJetSampler = (
+  source: Resonator,
   rate: number,
   length: number,
   pitchShift: number,
   exRand: () => number,
 ): ((i: number, outLR: Float64Array) => void) => {
+  const { damping, brightness } = source;
   const loop = createLoop();
-  const damping = clamp(source.damping ?? 0.22, 0, 1);
-  const bowPressure = clamp(source.bowPressure ?? 0.6, 0.1, 1);
-  const brightness = clamp(source.brightness ?? 0.6, 0, 1);
+  const bowPressure = clamp(source.bowPressure ?? source.model.pressure!, 0.1, 1);
   const jetLoop = createLoop();
   const breathBp = createSvf('bandpass', rate);
   const lpAlpha = 0.22 + 0.68 * brightness;
@@ -239,7 +236,7 @@ const createPipeSampler = (
   const jetBias = bowPressure * 0.42;
   const jetGain =
     0.34 * 0.85 * (2.4 * (1 - Math.tanh(2.4 * jetBias) ** 2) - 0.36 * jetBias * jetBias);
-  const jetFrames = (hz: number): number => Math.max(2, (rate / (2 * hz)) * 0.45);
+  const jetFrames = (hz: number): number => Math.max(2, (rate / (2 * hz)) * source.model.jetDelay!);
   const loopDelay = tunedDelay({ lowpass: lpAlpha }, rate, true, (w) => {
     const jw = w * jetFrames((w * rate) / (2 * Math.PI));
     return Math.atan2(-jetGain * Math.sin(jw), fbGain + jetGain * Math.cos(jw));
@@ -272,7 +269,7 @@ const createPipeSampler = (
   };
 };
 
-// Fractional-delay dispersive waveguide synthesis for string, blade, creak, and pipe models.
+// Fractional-delay dispersive waveguide synthesis with burst or sustained excitation.
 export const createWaveguide = (
   source: WaveguideSource,
   rate: number,
@@ -280,8 +277,13 @@ export const createWaveguide = (
   pitchShift: number,
   exRand: () => number,
 ): ((i: number, outLR: Float64Array) => void) => {
-  if (source.model === 'blade') return createBladeSampler(source, rate, length, pitchShift, exRand);
-  if (source.model === 'creak') return createCreakSampler(source, rate, length, pitchShift, exRand);
-  if (source.model === 'pipe') return createPipeSampler(source, rate, length, pitchShift, exRand);
-  return createStringSampler(source, rate, length, pitchShift, exRand);
+  const { coupling, friction, jetDelay } = source.model;
+  const sampler = coupling
+    ? createCoupledSampler
+    : friction
+      ? createFrictionSampler
+      : jetDelay
+        ? createJetSampler
+        : createPluckSampler;
+  return sampler({ ...source.model, ...source }, rate, length, pitchShift, exRand);
 };

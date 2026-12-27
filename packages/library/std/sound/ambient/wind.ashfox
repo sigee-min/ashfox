@@ -1,11 +1,12 @@
 ashfox 1
 module wind {
+  import "std/sound/ambient/beds" as beds;
   params {
     gust_peak = 420hz;
     howl_pitch = 380hz;
   }
 
-  export voice deep_gust : noise {
+  export voice deep_gust : noise using beds.continuous {
     color = brown;
     filter : bandpass { cutoff = log(0: 170hz -> 0.35: gust_peak -> 0.7: 230hz -> 1: 170hz); q = 1.1; }
     highpass = 38hz;
@@ -14,7 +15,7 @@ module wind {
     gain = smooth(0: 0.64 -> 0.35: 0.96 -> 0.7: 0.54 -> 1: 0.64);
   }
 
-  export voice canopy_howl : waveguide {
+  export voice canopy_howl : waveguide using beds.continuous {
     model = pipe;
     pitch = log(0: 260hz -> 0.35: howl_pitch -> 0.72: 290hz -> 1: 260hz);
     damping = 0.48;
@@ -26,7 +27,7 @@ module wind {
     gain = smooth(0: 0.42 -> 0.32: 0.8 -> 0.72: 0.38 -> 1: 0.42);
   }
 
-  export voice breeze_air : noise {
+  export voice breeze_air : noise using beds.continuous {
     color = white;
     highpass = 1800hz;
     lowpass = 9200hz;
