@@ -847,6 +847,7 @@ registerTest(
       `import * as THREE from 'three';
       import { LookPostOutput } from './packages/render-core/src/lookPost';
       import { AshfoxPostGraph } from './packages/library/sdk/three/adapters/v185';
+      import { CapsuleMotion, CapsuleControl } from './packages/library/sdk/three/examples/gameplay/control';
       import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
       import * as MeshoptModule from 'three/examples/jsm/libs/meshopt_decoder.module.js';
       ${REGIONAL_PAGE}
@@ -946,8 +947,8 @@ registerTest(
           const world = await rt.loadWorld('current.json', options);
           const { spatial } = world;
           const origin = [48.5, 30, 60.5];
-          const motion = new mod.CapsuleMotion(origin);
-          const control = new mod.CapsuleControl({ height: 1.75, radius: 0.25, stepHeight: 0.5, minGroundY: 0.7, gravity: 10, jumpSpeed: 4, waterDrag: 2, buoyancy: 1.5 });
+          const motion = new CapsuleMotion(origin);
+          const control = new CapsuleControl({ height: 1.75, radius: 0.25, stepHeight: 0.5, minGroundY: 0.7, gravity: 10, jumpSpeed: 4, waterDrag: 2, buoyancy: 1.5 });
           const travel = { kind: 'host', velocity: [0.6, 0, 0] };
           spatial.batch(lane => control.step(lane, lane.epoch, motion, {}, travel, 1 / 60));
           if (motion.status !== 'ok' || !(motion.actual[0] > 0) ||
