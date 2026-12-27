@@ -29,6 +29,7 @@ import {
   InputFocus,
   HoldSelector,
   CraftQueue,
+  Feedback,
 } from '../../../library/sdk/three/adapters/v185';
 import { SpatialWorld } from '../../../library/sdk/three/core/spatial/world';
 import { RegionalSpatial } from '../../../library/sdk/three/core/spatial/regional';
@@ -1137,6 +1138,31 @@ const run = async (root: string): Promise<void> => {
   } as const;
   const done = queue.step(2, station, 40, 1, [late, late], cancel);
   assert.deepEqual([done.results.length, done.requests.length, done.jobs[0].remaining], [1, 0, 0]);
+  const feedback = new Feedback(50);
+  const viewport = {
+    width: 320,
+    height: 480,
+    scale: 1,
+    insets: [8, 12, 8, 16] as const,
+  };
+  for (const id of [2, 1, 2]) feedback.pickup(id, 0, 'ore', 1);
+  feedback.hit(3, 0, [-1, 1], 1);
+  const alerts = [{ id: 'air', priority: 2, stack: 1, expires: 2 }];
+  const hud = (tick: number, yaw = 0) =>
+    feedback.present({
+      tick,
+      viewport,
+      yaw,
+      status: alerts,
+      health: 1,
+      threshold: 0.2,
+    });
+  assert.equal(hud(1).pickups[0].stack, 2);
+  assert.equal(hud(1).status.length, 1);
+  assert.equal(hud(2).status.length, 0);
+  assert.ok(hud(2).hits[0].x < 160 && hud(2, Math.PI).hits[0].x > 160);
+  feedback.dispose();
+  assert.equal(hud(3).pickups.length, 0);
   const rig = new GameplayView('scout', {
     minPitch: -1.5,
     maxPitch: 1.5,

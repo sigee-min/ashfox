@@ -116,6 +116,8 @@ const THREE_CORE_MODULES: readonly string[] = [
   'hotReload.ts',
   'spritePlayback.ts',
   'sprite.ts',
+  'ux/feedback/index.ts',
+  'ux/feedback/entry.ts',
   'ux/focus/index.ts',
   'ux/grid/index.ts',
   'ux/workflows/index.ts',

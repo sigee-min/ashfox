@@ -570,6 +570,66 @@ fn capsule_travel() {
         (outcome.moved, outcome.remaining, outcome.reason),
         (3, 3, Some(TakeReason::Capacity))
     );
+    use ux::feedback::*;
+    let mut hud = Feedback::new(50);
+    for id in [2, 1, 2] {
+        hud.pickup(id, 0, "ore", 1)
+    }
+    let mut frame: FeedbackFrame = serde_json::from_value(serde_json::json!({
+        "tick":1,"yaw":0,"health":1,"threshold":0.2,
+        "viewport":{"width":320,"height":480,"scale":1,"insets":[8,12,8,16]},
+        "status":[{"id":"air","stack":1,"priority":2,"expires":2}]
+    }))
+    .unwrap();
+    hud.hit(3, 0, [-1., 1.], 1.);
+    let first = hud.present(&frame);
+    assert_eq!((first.pickups[0].stack, first.status.len()), (2, 1));
+    frame.tick = 2;
+    frame.yaw = std::f64::consts::PI;
+    let turned = hud.present(&frame);
+    assert!(turned.status.is_empty() && first.hits[0].x < 160. && turned.hits[0].x > 160.);
+    let mut entry = TextEntry::new("chat");
+    input.inject("walk", 1.);
+    focus.drain(&mut input, "player", |_, _| {});
+    entry.open(&mut focus, TextMode::Chat, "항");
+    #[cfg(feature = "client")]
+    {
+        let window = Entity::PLACEHOLDER;
+        entry.ime(
+            &mut focus,
+            &bevy::window::Ime::Commit {
+                window,
+                value: "구".into(),
+            },
+        );
+        input.inject("send", 1.);
+        input.inject("send", 0.);
+        focus.drain(&mut input, "player", |f, r| {
+            assert!(entry.route(f, &r, Some(Edit::Submit)).is_none());
+        });
+        entry.finish_frame(&mut focus);
+    }
+    #[cfg(not(feature = "client"))]
+    entry.insert(&focus, "구");
+    entry.insert(&focus, "👩‍🚀");
+    for (key, edit) in [
+        ("erase", Edit::Backspace),
+        ("send", Edit::Submit),
+        ("recall", Edit::Previous),
+    ] {
+        input.inject(key, 1.);
+        input.inject(key, 0.);
+        let mut command = Some(edit);
+        focus.drain(&mut input, "player", |f, r| {
+            if let Some(intent) = entry.route(f, &r, command.take()) {
+                assert_eq!(intent.text, "항구");
+                entry.open(f, TextMode::Chat, "");
+            }
+        });
+    }
+    assert_eq!(entry.line().0, "항구");
+    entry.dispose(&mut focus);
+    assert_eq!(focus.axis(&input, "walk"), 0.);
     let mut view = GameplayView::new(
         "scout".into(),
         ViewLimits {
