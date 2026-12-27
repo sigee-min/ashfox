@@ -143,11 +143,19 @@ pub struct AshfoxRegionalState {
 }
 
 impl OpenWorld {
-    fn publish_collision(&mut self, commands: &mut Commands) {
-        if let Some((world, allowance)) = self.collision.staged.take() {
+    fn publish_collision(&mut self, commands: &mut Commands, previous: Option<&mut SpatialWorld>) {
+        if let Some((mut world, allowance)) = self.collision.staged.take() {
+            if let Some(old) = previous
+                && self.installed
+            {
+                world.inherit_motion(old);
+            }
             commands.insert_resource(world);
             commands.insert_resource(allowance);
             self.installed = true;
+            if let Some(committed) = self.committed.take() {
+                commands.queue(committed);
+            }
         }
     }
 }
@@ -504,7 +512,7 @@ fn drive_regional_world(
             state.fail(&mut commands, why);
         } else if next.covers() {
             state.drop_open(&mut commands);
-            next.publish_collision(&mut commands);
+            next.publish_collision(&mut commands, None);
             state.open = Some(next);
             arrived = true;
         } else {
@@ -569,7 +577,7 @@ fn drive_regional_world(
     #[cfg(feature = "render")]
     let view = view && (!host.config.still || open.stream.query_only || open.picture.complete());
     if open.collision.ready && (open.announced || view && (!host.config.still || stats.settled)) {
-        open.publish_collision(&mut commands);
+        open.publish_collision(&mut commands, spatial.as_deref_mut());
         if !open.announced {
             open.announced = true;
             commands.trigger(AshfoxRegionalWorldReady);

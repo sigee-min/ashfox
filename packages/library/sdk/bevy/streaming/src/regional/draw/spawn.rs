@@ -57,6 +57,7 @@ pub(crate) struct WorldPicture {
     pub(super) presented: std::sync::Arc<std::sync::atomic::AtomicBool>,
     pub(super) surfaces: Option<Surfaces>,
     pub(super) pool: Pool,
+    pub(crate) retired_slots: u64,
     pub(super) resident: HashMap<TileKey, Resident>,
     pub(super) staged: HashMap<TileKey, Resident>,
     terrain_updates: HashMap<TileKey, Vec<Slot>>,
@@ -77,6 +78,10 @@ pub(crate) struct WorldPicture {
 }
 
 impl WorldPicture {
+    pub(crate) fn has_staging(&self) -> bool {
+        !self.staged.is_empty() || !self.terrain_updates.is_empty()
+    }
+
     pub(crate) fn presented(&self) -> bool {
         !self.interiors.inside_pending && self.presented.load(std::sync::atomic::Ordering::Acquire)
     }
@@ -133,7 +138,11 @@ pub(crate) fn open_surfaces(
         if open.failure.is_some() {
             continue;
         }
-        let header = &open.index.header;
+        let header = &open
+            .pending
+            .as_ref()
+            .map_or(&open.index, |p| &p.index)
+            .header;
         let result = (|| {
             // Start layer demand when the decoded tile arrives. Geometry can
             // spend several frames waiting for its turn in the upload queue.
@@ -161,7 +170,9 @@ pub(crate) fn open_surfaces(
             }
             picture.models.dressed.clear();
             for (at, role) in models {
-                if picture.layers.model(header, &header.archetypes[at], role)? {
+                if let Some(design) = header.archetypes.get(at)
+                    && picture.layers.model(header, design, role)?
+                {
                     picture.models.dressed.insert((at, role));
                 }
             }
@@ -175,6 +186,10 @@ pub(crate) fn open_surfaces(
             )
         })();
         if let Err(why) = result {
+            if let Some(p) = open.pending.as_mut() {
+                p.failure = Some(why);
+                continue;
+            }
             open.failure = Some(why.clone());
             failed = Some(why);
         }
@@ -324,11 +339,26 @@ fn follow(
         if let Some(next) = draw.terrain_updates.remove(key) {
             let tile = draw.resident.get_mut(key).unwrap();
             for slot in std::mem::replace(&mut tile.terrain, next) {
+                draw.retired_slots += 1;
                 draw.pool.retire(slot, batch);
             }
         } else if let Some(next) = draw.staged.remove(key) {
             let old = draw.resident.insert(*key, next).unwrap();
             draw.retire(old, batch);
+        }
+    }
+    if open.pending.is_none() {
+        for (key, tile) in std::mem::take(&mut draw.staged) {
+            uploads.forget((open.serial, key));
+            draw.raising.remove(&key);
+            draw.retire(tile, batch);
+        }
+        for (key, slots) in draw.terrain_updates.drain() {
+            uploads.forget((open.serial, key));
+            for slot in slots {
+                draw.retired_slots += 1;
+                draw.pool.retire(slot, batch);
+            }
         }
     }
     for key in &open.step.release {
@@ -352,16 +382,28 @@ fn follow(
     for &key in open.step.upload.iter().chain(&staged) {
         let pending = open.pending.as_mut().filter(|p| p.waiting.contains(&key));
         let next = pending.is_some();
-        let (tile, previous, layers) = if let Some(pending) = pending {
+        let (tile, previous, layers, header, source) = if let Some(pending) = pending {
             let before = pending
                 .same_models
                 .contains(&key)
                 .then(|| &open.tiles[&key].ground);
             let layers = draw.layers.terrain(pending.record(key).unwrap());
-            (pending.tiles.get_mut(&key).unwrap(), before, layers)
+            (
+                pending.tiles.get_mut(&key).unwrap(),
+                before,
+                layers,
+                &pending.index.header,
+                &pending.source,
+            )
         } else {
             let layers = draw.layers.terrain(open.stream.record(key));
-            (open.tiles.get_mut(&key).unwrap(), None, layers)
+            (
+                open.tiles.get_mut(&key).unwrap(),
+                None,
+                layers,
+                &open.index.header,
+                &open.source,
+            )
         };
         let (Some(picture), Some(surfaces)) = (tile.picture.take(), &draw.surfaces) else {
             continue;
@@ -410,7 +452,6 @@ fn follow(
             uploads.wait((open.serial, key), assets);
             continue;
         }
-        let header = &open.index.header;
         let dynamic = tile.ground.placements.iter().any(|p| {
             let a = &header.archetypes[p.archetype];
             !a.lights.is_empty()
@@ -467,8 +508,7 @@ fn follow(
         let still = tile.ground.placements.iter();
         let still = still.filter(|p| header.archetypes[p.archetype].behaviour.is_none());
         let wanted = still.map(|p| {
-            draw.models
-                .request(&open.source, &header.archetypes, p.archetype);
+            draw.models.request(source, &header.archetypes, p.archetype);
             let anchor = anchor_of(header, p, picture.origin);
             let place = stand(header, p.archetype, anchor, p.turn);
             (p.archetype, place, Some(p.id.clone()))
@@ -479,7 +519,7 @@ fn follow(
         let mut plants = Vec::new();
         for kind in &picture.plants {
             draw.models
-                .request(&open.source, &header.archetypes, kind.archetype);
+                .request(source, &header.archetypes, kind.archetype);
             let places = kind
                 .cells
                 .iter()
@@ -530,6 +570,7 @@ impl WorldPicture {
             batch.commands.entity(root).try_despawn();
         }
         for slot in tile.terrain.into_iter().chain(tile.plants) {
+            self.retired_slots += 1;
             self.pool.retire(slot, batch);
         }
     }

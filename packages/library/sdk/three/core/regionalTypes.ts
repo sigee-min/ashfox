@@ -3,6 +3,13 @@
  *
  * Owner: three/core. Types only, so that the runtime's own types can name them.
  */
+import type {
+  BlockCommand,
+  BlockProduct,
+  BlockAuthority,
+  BlockResult,
+} from '../../spec/gameplay/edits';
+import type { NavigationChange } from '../../spec/gameplay/navigation';
 import type { AshfoxImpactLights } from './impactLights';
 import type * as THREE from 'three';
 import type { SpatialBudget, SpatialWorld } from './spatial/world';
@@ -161,6 +168,15 @@ export interface AshfoxRegionalWorldHandle {
   /** The visible revision. Supply the next ticket and all dependency packs to prepareEdit. */
   readonly revision: RegionalRevision;
   /** Resolve to a one-shot frame boundary commit. A stale or evicted dependency rejects the swap. */
+  prepareBlocks(
+    command: BlockCommand,
+    product: BlockProduct,
+    authority: BlockAuthority,
+    navigation: {
+      advance(world: SpatialWorld, budget: number, changes: readonly NavigationChange[]): void;
+    },
+    signal?: AbortSignal,
+  ): Promise<() => BlockResult>;
   prepareEdit(
     ...change: Parameters<RegionalEdits['prepare']>
   ): Promise<() => readonly RegionalDirty[]>;

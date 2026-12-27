@@ -221,6 +221,8 @@ pub(crate) fn prefix_bytes(tile: &RegionalTileRecord, names: &[&str]) -> u64 {
 pub(crate) struct RegionalSource {
     #[cfg(feature = "render")]
     pub(crate) formats: bevy::image::CompressedImageFormats,
+    pub(super) files: HashMap<String, Arc<Vec<u8>>>,
+    pub(super) active: HashMap<String, usize>,
     cache: Arc<Mutex<Cache>>,
     server: AssetServer,
     current: AssetPath<'static>,
@@ -237,6 +239,8 @@ impl RegionalSource {
         Self {
             #[cfg(feature = "render")]
             formats: bevy::image::CompressedImageFormats::NONE,
+            files: HashMap::new(),
+            active: HashMap::new(),
             cache: Arc::new(Mutex::new(Cache {
                 budget,
                 waiting: Default::default(),
@@ -422,6 +426,9 @@ impl RegionalSource {
 
     /// A whole file of the generation, verified.
     pub(crate) async fn file(&self, file: &RegionalFileRef) -> Result<Arc<Vec<u8>>, String> {
+        if let Some(bytes) = self.files.get(&file.path) {
+            return Ok(bytes.clone());
+        }
         let path = self.path(&file.path)?;
         let server = self.server.clone();
         let digest = file.sha256.clone();

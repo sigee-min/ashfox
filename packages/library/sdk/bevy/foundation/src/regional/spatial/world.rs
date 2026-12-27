@@ -632,6 +632,34 @@ impl SpatialWorld {
         SpatialScratch::new(self.budget.contacts)
     }
 
+    /// Carry live poses and the cache clock across an already validated edit.
+    /// Geometry and the query allowance belong to the incoming snapshot.
+    pub fn inherit_motion(&mut self, old: &mut Self) {
+        self.epoch = old.epoch.wrapping_add(1);
+        self.origin = old.origin;
+        self.seconds = old.seconds;
+        self.moving = std::mem::take(&mut old.moving);
+        self.overrides = std::mem::take(&mut old.overrides);
+        for (id, next) in &mut self.structures {
+            let Some(previous) = old.structures.get(id) else {
+                continue;
+            };
+            next.revision = previous.revision + u64::from(previous.archetype != next.archetype);
+            if next.state.frames.keys().eq(previous.state.frames.keys()) {
+                next.state = previous.state.clone();
+                for key in &next.cells {
+                    self.leaves
+                        .get_mut(key)
+                        .unwrap()
+                        .structures
+                        .get_mut(id)
+                        .unwrap()
+                        .pose(&next.state, self.scale * 16.);
+                }
+            }
+        }
+    }
+
     /// Query cache key for membership, revision, poses and contact velocities.
     pub fn epoch(&self) -> u64 {
         self.epoch

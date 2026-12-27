@@ -164,8 +164,7 @@ export class SpatialWorld {
     this.movers = combineTrees(roots);
   }
 
-  publish(x: number, z: number, instances: readonly SpatialInstance[]) {
-    this.writable();
+  protected buildLeaf(x: number, z: number, instances: readonly SpatialInstance[]): Leaf {
     const d = this.side;
     const doors = new Map<string, SpatialTree>();
     const tree = indexInstances(
@@ -178,7 +177,16 @@ export class SpatialWorld {
       this.clip,
       doors,
     );
-    const leaf = { x, z, tree, doors };
+    return { x, z, tree, doors };
+  }
+
+  publish(x: number, z: number, instances: readonly SpatialInstance[]) {
+    this.writable();
+    this.installLeaf(this.buildLeaf(x, z, instances));
+  }
+
+  protected installLeaf(leaf: Leaf) {
+    const { x, z } = leaf;
     let row = this.rows.get(z);
     if (!row) this.rows.set(z, (row = new Map()));
     this.changes++;

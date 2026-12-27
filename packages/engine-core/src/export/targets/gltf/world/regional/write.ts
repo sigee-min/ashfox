@@ -7,7 +7,10 @@ import { spatialModel, spatialVolumes } from '../../../../../compiler/structure/
 import { compareText } from '@ashfox/internal-contracts';
 
 import type { WorldModelBinding } from '../../../../../../../../packages/library/sdk/spec/lifeModels';
-import { REGIONAL_INDEX_FORMAT } from '../../../../../../../../packages/library/sdk/spec/regionalIndex';
+import {
+  REGIONAL_INDEX_FORMAT,
+  regionalTileKey,
+} from '../../../../../../../../packages/library/sdk/spec/regionalIndex';
 import type {
   RegionalArchetype,
   RegionalTarget,
@@ -45,7 +48,8 @@ import { jsonLine, output, packTile } from './pack';
 import type { ResolvedRegionalScene } from './scene';
 import { runRegionalJob } from './tile';
 import type { RegionalContext, RegionalSurfaces, Solid } from './types';
-import { walkTiles, type RegionalMarks, type RegionalPool } from './walk';
+import type { BlockTileSource, BlockReduction } from './blockTiles';
+import { leafCutter, walkTiles, type RegionalMarks, type RegionalPool } from './walk';
 
 /** What a placed kind hands the writer. */
 export type RegionalModel = { readonly volumes?: Parameters<typeof spatialVolumes>[1] } &
@@ -62,6 +66,12 @@ export type RegionalModel = { readonly volumes?: Parameters<typeof spatialVolume
   );
 
 export interface RegionalWrite {
+  /** Optional in-memory inputs for the host compiler. Retain only siblings
+   * along editable paths. Neither callback changes the published generation. */
+  readonly edits?: {
+    begin(source: BlockTileSource): void;
+    retain(key: string, child: BlockReduction): void;
+  };
   readonly input: RegionalInput;
   readonly plan: RegionalPlan;
   readonly surfaces: RegionalSurfaces;
@@ -373,6 +383,7 @@ async function* writeArchetypes(
 ): AsyncGenerator<
   RegionalOutput,
   {
+    layersFor: BlockTileSource['layersFor'];
     archetypes: RegionalArchetype[];
     shared: RegionalArrays['archetype'];
     propPages: RegionalPropPage[];
@@ -458,6 +469,7 @@ async function* writeArchetypes(
     archetypes: archetypes.map((k) => bindSources(k, archetypes)),
     shared,
     propPages,
+    layersFor: array.layersFor,
     setBy: array.largest,
   };
 }
@@ -485,7 +497,11 @@ export async function* writeRegional(
   const scene = yield* output('scene.json', bytes, write.partBytes);
   const store = new ArrayLayers(write.encode, write.partBytes);
   const ground = yield* writeArray(built.terrain, store);
-  const { archetypes, shared, propPages, setBy } = yield* writeArchetypes(write, context, store);
+  const { archetypes, shared, propPages, setBy, layersFor } = yield* writeArchetypes(
+    write,
+    context,
+    store,
+  );
   const numbers = new Map(archetypes.map((archetype, at) => [archetype.id, at]));
   const archetypeOf = (packId: string) => numbers.get(packId)!;
   const terrain = normalizeTerrain(plan.terrain);
@@ -520,8 +536,18 @@ export async function* writeRegional(
   let tiles = 0;
   try {
     const walk = { plan, context, pool, bounds, exterior, signal, marks };
+    write.edits?.begin({ header, context, cut: leafCutter(walk), layersFor });
     for await (const walked of walkTiles(walk, rootLevel, roots)) {
       const { level, x, z } = walked;
+      if (write.edits) {
+        const { columns, lights, errorTicks } = walked.built;
+        write.edits.retain(regionalTileKey(level, x, z), {
+          columns,
+          lights,
+          errorTicks,
+          placements: walked.placements,
+        });
+      }
       const { file, record } = packTile(walked, neighboursOf(exterior, level, x, z), archetypeOf);
       yield { kind: 'file', ...file };
       yield { kind: 'index', bytes: jsonLine(record) };

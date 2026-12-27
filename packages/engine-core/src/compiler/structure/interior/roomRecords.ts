@@ -453,6 +453,7 @@ export const resolveRoomGeometry = (
   grid: StructureGrid,
   catalog: StructureCatalog,
   models: Readonly<Record<string, CompiledModel>>,
+  cuts: readonly StructureOpeningMeta[] = [],
 ) => {
   const custom = customBoxes(grid, models);
   const idOf = (room: StructureRoomMeta): string => {
@@ -476,7 +477,7 @@ export const resolveRoomGeometry = (
     ]),
   );
   const openings: StructureOpeningMeta[] = [];
-  for (const op of grid.openings) {
+  const add = (op: StructureOpeningMeta, authored?: StructureOpeningMeta[]) => {
     const owner = boundaries.get(op.room)!;
     for (const wall of owner.walls) {
       if (wall.side !== op.wall) continue;
@@ -486,7 +487,7 @@ export const resolveRoomGeometry = (
       const record = openingRecord(grid, part, op.wall, peer ? idOf(peer) : EXTERIOR);
       const resolved = resolveRoomGlazing(catalog, grid, owner.room, part, record, !peer);
       owner.openings.push(resolved.record);
-      openings.push(
+      authored?.push(
         peer && record.transmits && op.kind !== 'window' && op.kind !== 'bay_window'
           ? { ...part, connectsRooms: [op.room, peer.name] }
           : resolved.opening,
@@ -496,7 +497,9 @@ export const resolveRoomGeometry = (
           .get(peer.name)!
           .openings.push(openingRecord(grid, part, OPPOSITE[op.wall], idOf(owner.room)));
     }
-  }
+  };
+  for (const op of grid.openings) add(op, openings);
+  for (const cut of cuts) add(cut);
   const roomRecords = grid.rooms.map((room): StructureRoomRecord => {
     const [f, t] = [room.from, room.to];
     const boundary = boundaries.get(room.name)!;

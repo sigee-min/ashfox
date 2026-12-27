@@ -263,6 +263,11 @@ impl Navigation {
     pub fn cancel(&mut self, key: u64) -> bool {
         self.jobs.remove(&key).is_some()
     }
+    pub(super) fn edited(&mut self, epoch: u64, changes: &[NavigationChange]) {
+        self.terrain.invalidate(Some(changes), &mut self.jobs);
+        self.epoch = Some(epoch);
+    }
+
     /// One unit seeds a search or visits one span and four adjacent columns.
     /// Supply the complete dirty list on epoch changes, empty for unrelated poses.
     /// Omission invalidates all sampled columns.

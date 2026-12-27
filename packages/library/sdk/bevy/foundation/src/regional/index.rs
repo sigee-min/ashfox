@@ -566,10 +566,27 @@ impl RoomOpeningRecord {
         room: &StructureRoomRecord,
         rooms: &HashMap<&str, &StructureRoomRecord>,
         flight: &mut Vec<Box16>,
+        live: bool,
     ) -> bool {
         let [x, y, z, u, v, w] = self.rect.map(i128::from);
         let area = (u - x) * (v - y) * (w - z) / 16;
         let stair = self.kind == OpeningKind::Stair;
+        let [left, _, front, right, top, back] = room.clear.map(i128::from);
+        let roof = live
+            && self.kind == OpeningKind::Arch
+            && self.beyond == "exterior"
+            && self.side == "up"
+            && x >= left
+            && z >= front
+            && u <= right
+            && w <= back
+            && y == top
+            && u - x == 16
+            && v - y == 16
+            && w - z == 16
+            && self.clear_area == 256
+            && self.blockers.is_empty()
+            && self.leaf_ids.is_empty();
         !self.id.is_empty()
             && valid_box(&self.rect)
             && self.blockers.iter().all(valid_box)
@@ -578,7 +595,7 @@ impl RoomOpeningRecord {
             && (0.0..=1.0).contains(&self.reveal_split)
             && (self.beyond == "exterior" || self.reveal_split == 0.5)
             && i128::from(self.clear_area) <= area
-            && stair == (self.side == "up")
+            && (stair || roof) == (self.side == "up")
             && (stair || (self.recesses.is_none() && self.treads.is_none()))
             && (!stair
                 || (rooms.get(self.beyond.as_str()).is_some_and(|upper| {
@@ -594,7 +611,7 @@ impl RoomOpeningRecord {
 }
 
 impl StructureRoomRecord {
-    fn valid(&self, ids: &HashMap<&str, &StructureRoomRecord>) -> bool {
+    fn valid(&self, ids: &HashMap<&str, &StructureRoomRecord>, live: bool) -> bool {
         let known = |id: &str| id == "exterior" || ids.contains_key(id);
         let mut seen = HashSet::new();
         let mut flight = Vec::new();
@@ -619,7 +636,7 @@ impl StructureRoomRecord {
             && self.occluders.iter().all(valid_box)
             && self.adjacent.iter().all(|id| ids.contains_key(id.as_str()))
             && self.openings.iter().all(|o| {
-                o.valid(self, ids, &mut flight)
+                o.valid(self, ids, &mut flight, live)
                     && known(&o.beyond)
                     && o.beyond != self.id
                     && seen.insert(&o.id)
@@ -644,7 +661,13 @@ impl RoomEmitter {
 }
 
 impl RegionalArchetype {
-    fn check_interior(&self) -> Result<(), RegionalError> {
+    /// Validate a placement-local design against the same catalogue as the base.
+    pub fn check_rooms_and_targets(&self, kinds: &[Self], live: bool) -> Result<(), RegionalError> {
+        self.check_interior(live)?;
+        self.check_targets(kinds)
+    }
+
+    fn check_interior(&self, live: bool) -> Result<(), RegionalError> {
         let shells = self
             .files
             .iter()
@@ -697,7 +720,7 @@ impl RegionalArchetype {
         }
         let mut seen = HashSet::new();
         for room in rooms {
-            if !room.valid(&ids) {
+            if !room.valid(&ids, live) {
                 return fail(format!("{} invalid room {}", self.id, room.id));
             }
             for e in &room.emitters {
@@ -1170,8 +1193,7 @@ fn read_header(line: &str) -> Result<RegionalHeader, RegionalError> {
         return fail("a flight names no archetype");
     }
     for kind in &header.archetypes {
-        kind.check_interior()?;
-        kind.check_targets(&header.archetypes)?;
+        kind.check_rooms_and_targets(&header.archetypes, false)?;
         if let Some(batch) = &kind.batch {
             batch.check(&header.prop_pages)?;
         }

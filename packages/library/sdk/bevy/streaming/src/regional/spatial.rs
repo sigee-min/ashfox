@@ -1,6 +1,7 @@
 //! Logical streaming is driven by gameplay residency, independently of render LOD.
-use super::world::OpenWorld;
 use super::{plugin::AshfoxRegionalState, source::RegionalSections, tile::read_list};
+use super::{source::RegionalSource, world::OpenWorld};
+use ashfox_bevy_foundation::regional::RegionalIndex;
 use ashfox_bevy_foundation::regional::{
     RegionalEdits, RegionalFileRef, RegionalHeader, RegionalPlacement, TileKey,
     spatial::{
@@ -42,7 +43,13 @@ impl OpenWorld {
         current: Option<&mut SpatialWorld>,
     ) -> Result<(), String> {
         let mut collision = std::mem::take(&mut self.collision);
-        let result = collision.advance(self, at, current, self.stream.edits.as_ref());
+        let result = collision.advance(
+            self,
+            at,
+            current,
+            self.stream.edits.as_ref(),
+            (&self.index, &self.source),
+        );
         self.collision = collision;
         result
     }
@@ -55,6 +62,7 @@ impl Collision {
         at: DVec3,
         current: Option<&mut SpatialWorld>,
         edits: Option<&RegionalEdits>,
+        catalog: (&Arc<RegionalIndex>, &RegionalSource),
     ) -> Result<(), String> {
         let h = &open.index.header;
         let revision = edits.map_or(&open.base, RegionalEdits::revision);
@@ -109,7 +117,7 @@ impl Collision {
             if let std::collections::btree_map::Entry::Vacant(entry) = self.pending.entry(key) {
                 let ticket = world.request(key);
                 let task = open
-                    .read_leaf(&ticket, edits)
+                    .read_leaf(&ticket, edits, catalog)
                     .ok_or("invalid collision ticket")?;
                 entry.insert((ticket, task));
             }
@@ -146,12 +154,18 @@ impl AshfoxRegionalState {
         &self,
         ticket: &SpatialTicket,
     ) -> Option<Task<Result<SpatialLeaf, String>>> {
-        let read = self.open.as_ref()?.read_leaf(ticket, self.edits())?;
+        let open = self.open.as_ref()?;
+        let read = open.read_leaf(ticket, self.edits(), (&open.index, &open.source))?;
         Some(IoTaskPool::get().spawn(async move { read.await.map(|(leaf, _)| leaf) }))
     }
 }
 impl OpenWorld {
-    fn read_leaf(&self, ticket: &SpatialTicket, edits: Option<&RegionalEdits>) -> Option<Read> {
+    fn read_leaf(
+        &self,
+        ticket: &SpatialTicket,
+        edits: Option<&RegionalEdits>,
+        (index, source): (&Arc<RegionalIndex>, &RegionalSource),
+    ) -> Option<Read> {
         let open = self;
 
         let revision = ticket.revision();
@@ -163,8 +177,8 @@ impl OpenWorld {
         {
             return None;
         }
-        let source = open.source.clone();
-        let index = open.index.clone();
+        let source = source.clone();
+        let index = index.clone();
         let ticket = ticket.clone();
         let mut owners = Vec::new();
         for key in spatial_neighbours(tile, &index.header) {

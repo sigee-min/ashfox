@@ -579,6 +579,11 @@ impl Scenes<'_, '_> {
                     .get(child)
                     .is_ok_and(|building| building.0 == id)
             })?;
+        // A warm interior can arrive before the replacement exterior has children.
+        // Only a spawned scene can establish that a building has no backing.
+        if !self.stands(root) {
+            return None;
+        }
         let pane = self
             .children
             .iter_descendants::<Children>(root)
@@ -663,7 +668,12 @@ pub(crate) fn raise_models(
             if used.contains(&at)
                 || picture.interiors.uses(at)
                 || picture.models.templates.contains_key(&at)
-                || open.index.header.archetypes[at].behaviour.is_some()
+                || open
+                    .index
+                    .header
+                    .archetypes
+                    .get(at)
+                    .is_some_and(|a| a.behaviour.is_some())
             {
                 return true;
             }
@@ -672,6 +682,10 @@ pub(crate) fn raise_models(
             }
             false
         });
+        picture
+            .models
+            .lighting
+            .retain(|at, _| picture.models.models.contains_key(at));
         picture.models.advance(
             &scenes.server,
             &scenes.memory,
@@ -712,7 +726,12 @@ fn raise(
     shapes: &mut Assets<Mesh>,
     assets: &mut ClusterAssets,
 ) -> Vec<(TileKey, Waiting)> {
-    let header = &open.index.header;
+    let index = open
+        .pending
+        .as_ref()
+        .map_or(&open.index, |p| &p.index)
+        .clone();
+    let header = &index.header;
     let picture = &mut open.picture;
     let mut complete: Vec<TileKey> = Vec::new();
     for (&key, tile) in &mut picture.raising {
@@ -753,6 +772,10 @@ fn raise(
             let model = match picture.models.settled(at) {
                 Some(Ok(model)) => model,
                 Some(Err(why)) => {
+                    if let Some(p) = open.pending.as_mut().filter(|p| p.tiles.contains_key(&key)) {
+                        p.failure = Some(format!("exterior {at} in {key:?}: {why}"));
+                        continue;
+                    }
                     if !open.announced && open.stream.required(key) {
                         open.failure = Some(format!("exterior {at} in {key:?}: {why}"));
                     }
