@@ -7,7 +7,7 @@ import { readCacheBinary, writeCacheBinary } from './diskCache';
 
 /** V8 may encode equal arrays differently after warmup. Hash their values and
  * the exact bytes of typed views, independently of backing allocation. */
-export const regionalDigest = (value: unknown) =>
+const regionalDigest = (value: unknown) =>
   digest(
     JSON.stringify(value, (_, item: unknown) => {
       if (ArrayBuffer.isView(item)) {
@@ -43,13 +43,16 @@ export const regionalCache = (disk: DiskCacheContext, signal?: AbortSignal) => {
     signal?.throwIfAborted();
     const started = performance.now();
     const count = stats[kind];
-    const key = 'regional-' + kind + '-' + regionalDigest([disk.fingerprint, inputs]);
-    const kept = readCacheBinary(
-      disk,
-      key,
-      (meta, layout): meta is string =>
-        layout.count === 1 && meta === digest(key + digest(layout.readBlobs()[0]!)),
-    );
+    const key =
+      disk.enabled && 'regional-' + kind + '-' + regionalDigest([disk.fingerprint, inputs]);
+    const kept =
+      key &&
+      readCacheBinary(
+        disk,
+        key,
+        (meta, layout): meta is string =>
+          layout.count === 1 && meta === digest(key + digest(layout.readBlobs()[0]!)),
+      );
     try {
       if (kept) {
         const value: T = deserialize(kept.blobs[0]!);
@@ -60,7 +63,7 @@ export const regionalCache = (disk: DiskCacheContext, signal?: AbortSignal) => {
       signal?.throwIfAborted();
       count.misses++;
       count.rebuiltBytes += size(value);
-      if (disk.enabled) {
+      if (key) {
         const bytes = serialize(value);
         writeCacheBinary(disk, key, digest(key + digest(bytes)), [bytes]);
       }
@@ -69,7 +72,7 @@ export const regionalCache = (disk: DiskCacheContext, signal?: AbortSignal) => {
       count.elapsedMs += performance.now() - started;
     }
   };
-  return { stats, reuse };
+  return { stats, reuse, identify: disk.enabled ? regionalDigest : undefined };
 };
 
 export type RegionalCache = ReturnType<typeof regionalCache>;
@@ -77,33 +80,34 @@ export type RegionalCache = ReturnType<typeof regionalCache>;
 /** A leaf already carries its halo. Parents inherit the identities of their children,
  * including a seam change that reduces to the same coarse columns. */
 export const cachedTiles = (
-  { reuse }: RegionalCache,
+  { reuse, identify }: RegionalCache,
   { solids, decorations: _decorations, ...context }: RegionalContext,
   pool: RegionalPool,
 ): RegionalPool => {
-  const common = regionalDigest(context);
-  const shapes = new Map([...solids].map(([id, solid]) => [id, regionalDigest(solid)]));
+  const common = identify?.(context);
+  const shapes = identify && new Map([...solids].map(([id, solid]) => [id, identify(solid)]));
   const identities = new WeakMap<object, string>();
   return {
     ...pool,
     run: async (job) => {
-      const inputs =
+      const key = identify?.([
+        common,
         job.kind === 'leaf'
-          ? [job.input, job.input.placements.map(({ packId }) => shapes.get(packId))]
+          ? [job.input, job.input.placements.map(({ packId }) => shapes?.get(packId))]
           : [
               job.level,
               job.x,
               job.z,
               job.children.map((child) => identities.get(child.columns) ?? child),
-            ];
-      const key = regionalDigest([common, inputs]);
+            ],
+      ]);
       const built = await reuse(
         'tile',
         key,
         () => pool.run(job),
         (tile) => tile.glb.length + tile.sidecars.reduce((n, s) => n + s.bytes.length, 0),
       );
-      identities.set(built.columns, key);
+      if (key) identities.set(built.columns, key);
       return built;
     },
   };
