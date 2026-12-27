@@ -24,7 +24,7 @@ Generated files are written deterministically to `<build.directory>/sdk/`:
 
 | Target  | Emitted files                                                                                                                                     | Runtime focus                                                                                                                                         |
 | ------- | ------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `three` | `ashfox-three.ts`, `basis_transcoder.js`, `basis_transcoder.wasm`, `THIRD_PARTY_NOTICES.basis-transcoder.md`                                      | `GLTFLoader` + `MeshoptDecoder`, LODs, hooks, cues, pooled 3D audio and VFX, GPU-BAT crowds, streamed worlds, atmosphere, post pipeline, `getStats()` |
+| `three` | `ashfox-three.ts`, `session.ts`, `harbor.json`, `basis_transcoder.js`, `basis_transcoder.wasm`, `THIRD_PARTY_NOTICES.basis-transcoder.md`                                      | `GLTFLoader` + `MeshoptDecoder`, LODs, hooks, cues, pooled 3D audio and VFX, GPU-BAT crowds, streamed worlds, atmosphere, post pipeline, `getStats()` |
 | `bevy`  | `bevy/` workspace (`Cargo.toml`, `Cargo.lock`, `src/lib.rs`, `src/hooks.rs`, `foundation/`, `streaming/`, `look/`, `animation/`, `examples/*.rs`) | `AshfoxPlugins` for Bevy `=0.20.1`, headless server default profile, optional `client` feature with GLB normalization and native look bindings        |
 
 ### Three.js
@@ -133,6 +133,21 @@ let entity = spawn_gltf_instance(
 - Replacing an existing `AssetKey` despawns the previous entity safely using monotonic owner tokens.
 - `AshfoxAnimationPlugin` shares `AnimationGraph` handles through `AshfoxGraphCache`, supports `ActorLayer::{Base, Upper, Full}`, emits `AshfoxAnimationCue`, and syncs sockets in `AshfoxSet::SocketSync`.
 - `AshfoxChangeQueue` deduplicates `(generation, key, label)` changes and emits `AshfoxChangeDispatched` once in `AshfoxSet::SpawnBudget`.
+
+## Play the Harbor session
+
+Export `fantasy_harbor`. Beside its `current.json` and `generations/`, put the [Quay build](sprites.md#play-the-quay-screen) directory `dist/game` under the name `ux`. Check that `ux/manifest.json` and `ux/sprites/` exist. Both examples read the same `harbor.json` scenario.
+
+- **Three.js** — Import `playHarbor` from the emitted `session.ts`. Give an empty, relatively positioned element at least 320 × 180 CSS pixels. Call `const stop = await playHarbor(element, new URL('/harbor/', location.href), new URL('./harbor.json', import.meta.url))` with the served directory URL ending in a slash. Click to capture the pointer. Click again after leaving a menu or regaining focus if capture needs a fresh gesture.
+- **Bevy** — From the emitted `bevy/` directory run `ASHFOX_REAL_EXPORT_DIR=/absolute/harbor cargo run --locked --features session --example session`. Set `ASHFOX_SCENARIO` to use a different scenario file. Set `ASHFOX_STAGE=night` for night, or pass `'night'` as the fourth browser argument.
+
+1. Aim at the door with the mouse or right stick. Press E or the south button to open the stores. Try C before collecting supplies to see a refusal.
+2. Press F or the north button over the coins to take half. Move right and press Space or the west button to deposit them. Return left and press Q or the right bumper to move the rest. Move the key to the hand with two clicks. Press C or the left bumper to craft with six coins.
+3. Press P or Start over the open inventory, switch away and return, then use Escape or the east button to close each layer. Hold R or the left trigger, point up and release to preview placement. Use E twice to place and gather. Enter opens chat and sends the typed message. Hold Z or the right trigger to aim again.
+
+Drain the player input once per fixed step. Only the focused layer handles each event. The host waits `delay` ticks for orders and reconciles command IDs with the next slot snapshot. Bind durable placement at `host.placed = true` in each accepted placement branch. The example keeps that block only for the session. Call `stop()` before mounting again to release the loop, input, atlas and world. Close and relaunch the native app to start with fresh state.
+
+For a second skin, copy the six sprite sources referenced in `art` into a user pack. Prefix every sprite ID with `tide_`, recolour the material ramps and rebuild the nearest-filtered pack as `ux`. Change the seven `art` values in your scenario to match, keeping the state suffixes (for example `tide_slot#focused`). Change `title` to try a long translated heading. The input bindings and session code stay the same.
 
 ## Shoot and cast on the move
 

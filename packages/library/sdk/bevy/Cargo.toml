@@ -17,6 +17,7 @@ publish = false
 
 [features]
 default = []
+session = ["client", "bevy/bevy_winit", "bevy/x11", "bevy/bevy_ui_render", "bevy/default_font", "bevy/bevy_gilrs"]
 audio = ["bevy/bevy_audio", "bevy/wav", "bevy/vorbis", "dep:rodio"]
 client = [
     "ashfox-bevy-animation/client",
@@ -77,3 +78,7 @@ unsafe_code = "deny"
 
 [lints.clippy]
 all = "warn"
+
+[[example]]
+name = "session"
+required-features = ["session"]

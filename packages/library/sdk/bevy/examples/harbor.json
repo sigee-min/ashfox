@@ -1,0 +1,166 @@
+{
+  "eye": [14.5, 8.5, -2],
+  "door": [14.5, 8, -6.23],
+  "cell": [14, 6, -5],
+  "placement": "lot:714:w:714:fantasy_harbor/place:quay_homes:10:-13",
+  "leaf": "door/4/1/6",
+  "pivot": [14, 7, -6.25],
+  "delay": 3,
+  "cost": 6,
+  "title": "Quayside stores  /  Customs and chandlery",
+  "bank": ["Place", "Gather", "Inspect", "Stow"],
+  "art": {
+    "panel": "panel_base#ready",
+    "ribbon": "ribbon",
+    "slot": "slot#rest",
+    "focus": "slot#focused",
+    "wood": "coin_16",
+    "tool": "key_16",
+    "aim": "reticle#open"
+  },
+  "keys": {
+    "KeyE": "use",
+    "PadSouth": "use",
+    "Space": "primary",
+    "PadWest": "primary",
+    "Mouse0": "click",
+    "KeyF": "secondary",
+    "PadNorth": "secondary",
+    "Mouse2": "split",
+    "KeyQ": "quick",
+    "PadRightTrigger": "quick",
+    "ArrowLeft": "left",
+    "PadDPadLeft": "left",
+    "ArrowRight": "right",
+    "PadDPadRight": "right",
+    "ArrowUp": "up",
+    "PadDPadUp": "up",
+    "ArrowDown": "down",
+    "PadDPadDown": "down",
+    "KeyC": "craft",
+    "PadLeftTrigger": "craft",
+    "KeyR": "wheel",
+    "PadLeftTrigger2": "wheel",
+    "Escape": "back",
+    "PadEast": "back",
+    "KeyP": "pause",
+    "PadStart": "pause",
+    "Enter": "chat",
+    "PadSelect": "chat",
+    "KeyZ": "aim",
+    "PadRightTrigger2": "aim",
+    "MouseX": "x",
+    "MouseY": "y",
+    "PadRightStickX": "stickX",
+    "PadRightStickY": "stickY",
+    "Backspace": "erase",
+    "Delete": "delete"
+  },
+  "grid": {
+    "tick": 0,
+    "snapshot": [
+      {
+        "id": "stock",
+        "endpoint": {
+          "resource": "chest",
+          "generation": 1,
+          "slot": "stock",
+          "revision": 1
+        },
+        "bounds": [52, 56, 36, 36],
+        "enabled": true,
+        "stack": "stock",
+        "quantity": 8,
+        "capacity": 8,
+        "routes": [
+          {
+            "id": "bag",
+            "operation": "move",
+            "quick": true
+          }
+        ]
+      },
+      {
+        "id": "bag",
+        "endpoint": {
+          "resource": "bag",
+          "generation": 1,
+          "slot": "bag",
+          "revision": 1
+        },
+        "bounds": [112, 56, 36, 36],
+        "enabled": true,
+        "stack": null,
+        "quantity": 0,
+        "capacity": 8,
+        "routes": []
+      },
+      {
+        "id": "key",
+        "endpoint": {
+          "resource": "chest",
+          "generation": 1,
+          "slot": "key",
+          "revision": 1
+        },
+        "bounds": [172, 56, 36, 36],
+        "enabled": true,
+        "stack": "key",
+        "quantity": 1,
+        "capacity": 1,
+        "routes": [
+          {
+            "id": "hand",
+            "operation": "move",
+            "quick": true
+          }
+        ]
+      },
+      {
+        "id": "hand",
+        "endpoint": {
+          "resource": "bag",
+          "generation": 1,
+          "slot": "hand",
+          "revision": 1
+        },
+        "bounds": [232, 56, 36, 36],
+        "enabled": true,
+        "stack": null,
+        "quantity": 0,
+        "capacity": 1,
+        "routes": []
+      }
+    ],
+    "viewport": {
+      "width": 640,
+      "height": 360,
+      "scale": 2,
+      "insets": [0, 0, 0, 0]
+    },
+    "events": [],
+    "bindings": [
+      {
+        "action": "primary",
+        "command": "primary"
+      },
+      {
+        "action": "click",
+        "command": "primary"
+      },
+      {
+        "action": "secondary",
+        "command": "secondary"
+      },
+      {
+        "action": "split",
+        "command": "secondary"
+      },
+      {
+        "action": "quick",
+        "command": "quick"
+      }
+    ],
+    "hotbar": []
+  }
+}

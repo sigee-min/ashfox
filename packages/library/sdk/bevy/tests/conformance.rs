@@ -696,6 +696,30 @@ fn capsule_travel() {
         generation: 1,
     };
     let chest = id("chest");
+    let harbor: serde_json::Value =
+        serde_json::from_str(include_str!("../examples/harbor.json")).unwrap();
+    let mut stores = ContainerPair::new("quay", id("bag"), chest.clone());
+    for (tick, control, action) in [(1, "stock", "secondary"), (2, "bag", "primary")] {
+        let mut f: GridFrame = serde_json::from_value(harbor["grid"].clone()).unwrap();
+        f.tick = tick;
+        f.viewport.scale = tick as f64;
+        f.events = serde_json::from_value(serde_json::json!([
+            {"kind":"focus","control":control},
+            {"kind":"action","device":"local","edge":tick,"action":action,"phase":"activate"}
+        ]))
+        .unwrap();
+        let step = stores.step(&mut f, Some(&chest), None);
+        assert_eq!(step.consumed, [action]);
+        assert_eq!(step.focus.as_deref(), Some(control));
+        if tick == 1 {
+            assert_eq!(step.ghost.unwrap().quantity, 4);
+        } else {
+            let order = serde_json::json!(step.requests);
+            assert_eq!(order[0]["requestId"], 1);
+            assert_eq!(order[0]["command"]["legs"][0]["quantity"], 4);
+            assert_eq!(order[0]["command"]["legs"][0]["endpoint"]["slot"], "bag");
+        }
+    }
     let mut pair = ContainerPair::new("pair", id("bag"), chest.clone());
     for tick in 0..3 {
         frame["tick"] = serde_json::json!(tick);

@@ -15,7 +15,7 @@ function entry(name, source) {
   entries.push({ name, path });
   writeFileSync(root + '/assets/sprites/' + path, source);
 }
-for (const family of ['windows', 'controls', 'hud']) {
+for (const family of ['windows', 'controls', 'hud', 'ux']) {
   for (const file of readdirSync('../' + family).sort()) {
     if (file.endsWith('.ashfox'))
       entry(file.slice(0, -7), readFileSync('../' + family + '/' + file));
