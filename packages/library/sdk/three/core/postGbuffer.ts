@@ -8,7 +8,7 @@ import { threeAdapter, withRenderState } from './adapter';
 import { bindProxyEmission } from './regionalEmission';
 import { regionalNormal } from './regionalNormal';
 import { regionalPoses } from './post/motion';
-import { isFoliage } from './worldFlora';
+import { isFoliage, readFloraSwayConfig } from './worldFlora';
 import { getArraySurface, type ArraySurface } from './arraySurface';
 import type { AshfoxEntityWetExposureRef } from './worldWetExposure';
 import { isWorldWaterMesh } from './worldWaterMount';
@@ -52,7 +52,6 @@ interface GridAtlasMeta extends TerrainArrayMeta {
 
 interface MaterialUserData {
   ashfoxReflectMask?: number;
-  ashfoxFlora?: { windSway?: boolean; swayAmplitude?: number };
   ashfoxTerrainArray?: TerrainArrayMeta;
   __ashfoxNormalTex?: THREE.Texture;
   __ashfoxEmissiveArrSlot?: string;
@@ -723,9 +722,10 @@ export class PostGbufferPass {
         ? Math.max(0, Math.min(0.05, ud.pomDepthM))
         : 0;
     u.uIsWater!.value = isWater ? 1 : 0;
-    u.uWindAmp!.value = ud.ashfoxFlora?.windSway ? (ud.ashfoxFlora.swayAmplitude ?? 0.08) : 0;
-    u.uWindTime!.value = windTime;
-    u.uWindPrevTime!.value = resetMotion ? windTime : prevWindTime;
+    const wind = readFloraSwayConfig(src);
+    u.uWindAmp!.value = wind.swayAmplitude;
+    u.uWindTime!.value = windTime * wind.swayFrequency;
+    u.uWindPrevTime!.value = (resetMotion ? windTime : prevWindTime) * wind.swayFrequency;
     setTexUniform(u, 'uHasMap', 'uMap', std?.map, this.fallbackTex);
     syncProxyNormals(
       u,

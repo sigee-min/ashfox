@@ -568,25 +568,36 @@ int ashfoxReceiverRoom(vec3 p, vec3 normal) {
     vec4 entry = ashfoxRoomData(i);
     if (p.y < entry.z || p.y > entry.w) continue;
     ivec2 room = ivec2(entry.xy);
-    vec3 lo = ashfoxRoomData(room.x).xyz;
+    vec4 first = ashfoxRoomData(room.x);
+    vec3 lo = first.xyz;
     vec4 hi = ashfoxRoomData(room.x + 1);
-    if (any(lessThan(p.xz,lo.xz)) || any(greaterThan(p.xz,hi.xz))) continue;
-    if (p.y >= lo.y) return room.x;
+    bool column = all(greaterThanEqual(p.xz,lo.xz)) && all(lessThanEqual(p.xz,hi.xz));
+    if (column && p.y >= lo.y && p.y <= hi.y) return room.x;
+    vec4 bounds = ashfoxRoomData(room.x+3);
+    if (any(lessThan(p.xz,bounds.xy)) || any(greaterThan(p.xz,bounds.zw))) continue;
     // The adjoining throat already has disjoint panes with blockers removed.
     // Axial faces choose a floor by normal, side walls split at mid-slab.
-    for (int j = room.x + 3; j < int(ashfoxRoomData(room.x).w); j += 3) {
-      if (ashfoxRoomData(j+2).y >= 0.0) continue;
+    for (int j = room.x + 4; j < int(first.w); j += 3) {
       vec4 a = ashfoxRoomData(j);
       vec3 b = ashfoxRoomData(j+1).xyz;
       if (any(lessThan(p,a.xyz)) || any(greaterThanEqual(p,b))) continue;
       vec3 mid = (a.xyz+b)*0.5;
+      vec3 axis = ashfoxRoomData(j+2).xyz;
+      if (a.w <= 0.0) {
+        float facing = dot(axis,normal);
+        float depth = dot(b-a.xyz,abs(axis));
+        if (facing < -0.001 || (facing <= 0.001 && dot(mid-p,normal) > 0.0 &&
+            dot(p-mid,axis) < (-a.w-0.5)*depth)) reveal = room.x;
+        continue;
+      }
+      if (axis.y >= 0.0 || !column) continue;
       bool side = abs(normal.y) < 0.001;
       if (side && dot(mid-p,normal) <= 0.0) continue;
       int floorRoom = (side ? p.y >= mid.y : normal.y > 0.0) ? room.x : int(a.w);
       if (all(greaterThanEqual(p.xz,ashfoxRoomData(floorRoom).xz)) &&
           all(lessThan(p.xz,ashfoxRoomData(floorRoom+1).xz))) reveal = floorRoom;
     }
-    if (normal.y < -0.001) continue;
+    if (!column || normal.y < -0.001) continue;
     // Only the empty slices facing into the loft are receivers.
     for (int j = 0; j < room.y; ++j) {
       int k = int(hi.w) + 2*j;
@@ -669,14 +680,18 @@ float ashfoxRoomRay(int at, vec3 p, vec3 d) {
     if (ashfoxRoomShadow(at,p,d,true) != 0) return 0.0;
     int end = int(ashfoxRoomData(at).w);
     int nextRoom = -1;
-    for (int i = at + 3; i < end; i += 3) {
+    for (int i = at + 4; i < end; i += 3) {
       vec4 n = ashfoxRoomData(i+2);
       float cosine = dot(n.xyz,d);
       if (cosine <= 0.0) continue;
       vec4 lo = ashfoxRoomData(i), hi = ashfoxRoomData(i+1);
       vec2 hit = ashfoxRoomHit(p,d,lo.xyz,hi.xyz);
-      if (hit.x < 0.0 || hit.y > 1.0 || (hit.y-hit.x)*cosine + 1e-4 < dot(abs(n.xyz),hi.xyz-lo.xyz)) continue;
-      if (lo.w == 0.0) return hi.w;
+      // A receiver on the reveal has already crossed the inner mouth.
+      float depth = dot(abs(n.xyz),hi.xyz-lo.xyz);
+      float near = min(dot(lo.xyz-p,n.xyz),dot(hi.xyz-p,n.xyz));
+      if (hit.y > 1.0 || hit.y <= 0.0 || max(hit.x,0.0)*cosine > max(near,0.0)+1e-4 ||
+          hit.y*cosine + 1e-4 < near + depth) continue;
+      if (lo.w <= 0.0) return hi.w;
       nextRoom = int(lo.w);
       break;
     }
@@ -692,9 +707,10 @@ vec3 ashfoxRoomSky(int at, vec3 p, vec3 normal, float inverseArea, vec3 sun, vec
   skyAccess = 0.0;
   vec3 flux = vec3(0.0);
   int end = int(ashfoxRoomData(at).w);
-  for (int i = at + 3; i < end; i += 3) {
+  for (int i = at + 4; i < end; i += 3) {
     vec4 lo = ashfoxRoomData(i), hi = ashfoxRoomData(i+1), n = ashfoxRoomData(i+2);
     vec3 d = (lo.xyz + hi.xyz)*0.5 - p;
+    if (lo.w <= 0.0) d += n.xyz * (hi.xyz-lo.xyz) * (-lo.w-0.5);
     float r2 = max(dot(d,d), 1e-6);
     vec3 l = d * inversesqrt(r2);
     float projected = n.w * max(dot(n.xyz,l), 0.0);
@@ -704,7 +720,7 @@ vec3 ashfoxRoomSky(int at, vec3 p, vec3 normal, float inverseArea, vec3 sun, vec
     float omega = projected / (PI*r2 + projected);
     vec3 transmitted = uAshfoxRoomSky * hi.w;
     #if NUM_DIR_LIGHTS > 0
-      if (lo.w == 0.0) transmitted += hi.w * key * max(dot(n.xyz,sun),0.0);
+      if (lo.w <= 0.0) transmitted += hi.w * key * max(dot(n.xyz,sun),0.0);
     #endif
     flux += transmitted * uAshfoxRoomAlbedo * (n.w * inverseArea);
     if (cosine > 0.0 && shade == 0)
