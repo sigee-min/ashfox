@@ -183,39 +183,88 @@ fn plan_math_stages_zero_vs_missing_and_invalid() {
 #[test]
 fn masked_props_share_room_material_without_dressing_foliage() {
     use ashfox_bevy_look::render::*;
-    use bevy::gltf::{GltfExtras, GltfMaterial, GltfMaterialName};
+    use bevy::gltf::{GltfExtras, GltfMaterial, GltfMaterialExtras, GltfMaterialName};
     use bevy::prelude::*;
     use bevy::world_serialization::*;
     let mut app = App::new();
     let plugins = (MinimalPlugins, AssetPlugin::default());
     app.add_plugins((plugins, WorldSerializationPlugin, AshfoxLookPlugin::new()));
     let w = app.world_mut();
-    let plan = pr("room", ATMO.as_bytes(), Some(Night)).unwrap();
-    w.resource_mut::<AshfoxLookRegistry>().set(plan).unwrap();
-    let scene = w
-        .resource_mut::<Assets<WorldAsset>>()
-        .add(WorldAsset { world: default() });
-    let look = AshfoxLookSceneRoot { key: k("room") };
-    let root = w.spawn((WorldAssetRoot(scene), look)).id();
-    let value = r#"{"ashfoxRole":"leaf_block"}"#.into();
-    let leaves = w.spawn((ChildOf(root), GltfExtras { value })).id();
     let mask = AlphaMode::Mask(0.37);
     let source = GltfMaterial {
         alpha_mode: mask,
         ..default()
     };
     let handle = w.resource_mut::<Assets<GltfMaterial>>().add(source);
-    let [a, b, leaf] = [root, root, leaves].map(|parent| {
-        let material = AshfoxGltfMaterialSource(handle.clone());
-        w.spawn((ChildOf(parent), material, GltfMaterialName("screen".into())))
-            .id()
+    let clear = w.resource_mut::<Assets<GltfMaterial>>().add(GltfMaterial {
+        alpha_mode: AlphaMode::Blend,
+        ..default()
     });
-    w.run_schedule(bevy::app::SpawnScene);
-    let wet = |e| &w.get::<MeshMaterial3d<AshfoxWetMaterial>>(e).unwrap().0;
-    assert_eq!(wet(a), wet(b));
-    let materials = w.resource::<Assets<AshfoxWetMaterial>>();
-    assert_eq!(materials.get(wet(a)).unwrap().base.alpha_mode, mask);
-    assert!(w.get::<MeshMaterial3d<StandardMaterial>>(leaf).is_some());
+    for (name, stage) in [("blue", Noon), ("clear", Night), ("clear", Dawn)] {
+        let w = app.world_mut();
+        let source = sub(r#""sunElevationDeg":8|"sunElevationDeg":5;"rain":0|"rain":0.8"#);
+        let plan = pr("room", source.as_bytes(), Some(stage)).unwrap();
+        let sky = (plan.sky.daylight, plan.sky.cloud_coverage);
+        w.resource_mut::<AshfoxLookRegistry>().set(plan).unwrap();
+        let scene = w
+            .resource_mut::<Assets<WorldAsset>>()
+            .add(WorldAsset { world: default() });
+        let root = w
+            .spawn((
+                WorldAssetRoot(scene),
+                AshfoxLookSceneRoot { key: k("room") },
+            ))
+            .id();
+        let value = r#"{"ashfoxRole":"leaf_block"}"#.into();
+        let leaves = w.spawn((ChildOf(root), GltfExtras { value })).id();
+        let ordinary = GltfMaterialName("world_window_glass".into());
+        let [a, b, leaf] = [root, root, leaves].map(|parent| {
+            let material = AshfoxGltfMaterialSource(handle.clone());
+            w.spawn((ChildOf(parent), material, ordinary.clone())).id()
+        });
+        let value = r#"{"ashfoxPane":true}"#.into();
+        let pane = w
+            .spawn((
+                ChildOf(root),
+                AshfoxGltfMaterialSource(clear.clone()),
+                GltfMaterialName(name.into()),
+                GltfMaterialExtras { value },
+            ))
+            .id();
+        w.run_schedule(bevy::app::SpawnScene);
+        app.update();
+        let w = app.world();
+        let glass = &w
+            .get::<MeshMaterial3d<AshfoxGlassMaterial>>(pane)
+            .unwrap()
+            .0;
+        let material = w
+            .resource::<Assets<AshfoxGlassMaterial>>()
+            .get(glass)
+            .unwrap();
+        assert_eq!(material.base.alpha_mode, AlphaMode::Premultiplied);
+        let glass = material.extension.params;
+        assert_eq!((glass.daylight, glass.cloud_cover), sky);
+        assert!(w.get::<MeshMaterial3d<StandardMaterial>>(pane).is_none());
+        let wet = |e| &w.get::<MeshMaterial3d<AshfoxWetMaterial>>(e).unwrap().0;
+        assert_eq!(wet(a), wet(b));
+        let materials = w.resource::<Assets<AshfoxWetMaterial>>();
+        let wall = materials.get(wet(a)).unwrap();
+        assert_eq!(wall.base.alpha_mode, mask);
+        let weather = wall.extension.params;
+        assert_eq!((weather.daylight, weather.cloud_cover), sky);
+        assert!(w.get::<MeshMaterial3d<StandardMaterial>>(leaf).is_some());
+        type Changes = Messages<AssetEvent<AshfoxGlassMaterial>>;
+        let mut events = w.resource::<Changes>().get_cursor_current();
+        app.update();
+        assert!(
+            events
+                .read(app.world().resource::<Changes>())
+                .next()
+                .is_none()
+        );
+        app.world_mut().despawn(root);
+    }
 }
 
 #[cfg(feature = "render")]
@@ -231,7 +280,7 @@ fn render_bindings_reuse_coexistence_and_cleanup() {
     use bevy::gltf::{GltfMaterialExtras as Extras, GltfMaterialName as MatName};
     use bevy::light::{Atmosphere as Atmo, AtmosphereEnvironmentMapLight as AEnv};
     use bevy::light::{DirectionalLight as Dir, EnvironmentMapLight as EMap, GlobalAmbientLight};
-    use bevy::pbr::{DistanceFog, MaterialExtension as _};
+    use bevy::pbr::DistanceFog;
     use bevy::pbr::{MeshMaterial3d as Mm, ScreenSpaceTransmission as Sst, StandardMaterial as Sm};
     use bevy::state::{app::*, state::NextState, state_scoped::DespawnOnExit};
     use bevy::{MinimalPlugins, app::*, asset::*, camera::Exposure, color::*, ecs::*};
@@ -286,18 +335,23 @@ fn render_bindings_reuse_coexistence_and_cleanup() {
     let lr = AshfoxLookSceneRoot { key: hk.clone() };
     let root = w.spawn((WorldAssetRoot(wh.clone()), lr, on.clone())).id();
     let kid = || hierarchy::ChildOf(root);
-    let m1 = w.spawn((AshfoxGltfMaterialSource(gm.clone()), kid())).id();
-    let m2 = w.spawn((AshfoxGltfMaterialSource(gm.clone()), kid())).id();
-    let m3 = w.spawn((Mm(hm.clone()), kid())).id();
+    let foliage = bevy::gltf::GltfExtras {
+        value: r#"{"ashfoxRole":"leaf_block"}"#.into(),
+    };
+    let [m1, m2] = [(); 2].map(|_| {
+        let source = AshfoxGltfMaterialSource(gm.clone());
+        w.spawn((source, foliage.clone(), kid())).id()
+    });
+    let m3 = w.spawn((Mm(hm.clone()), foliage, kid())).id();
     let other = w.resource_mut::<Assets<Gm>>().add(Gm::default());
     let wet = [(gm.clone(), 1), (gm.clone(), 0), (other, 0)].map(|(src, i)| {
         let value = format!(r#"{{"ashfoxWater":{{"bodyIndex":{i}}}}}"#);
         let sheet = (MatName("world_water".into()), Extras { value }, kid());
         w.spawn((AshfoxGltfMaterialSource(src), sheet)).id()
     });
-    let lost = ["{}", r#"{"ashfoxWater":{"bodyIndex":2}}"#].map(|v| {
-        let named = (MatName("world_water".into()), Extras { value: v.into() });
-        let sheet = (named, Mm(hm.clone()), kid());
+    let lost = ["{}", r#"{"bodyIndex":2}"#].map(|water| {
+        let value = format!(r#"{{"ashfoxWater":{water}}}"#);
+        let sheet = (Extras { value }, Mm(hm.clone()), kid());
         w.spawn((AshfoxGltfMaterialSource(gm.clone()), sheet)).id()
     });
     a.update();
@@ -576,16 +630,6 @@ fn render_bindings_reuse_coexistence_and_cleanup() {
     };
     p0.apply_state(&pr("harbor", no_w.as_bytes(), Some(Noon)).unwrap(), ov, 2.0);
     assert!(f(&p0) == [0.6, 0.2, 0.4, 0.2, 6.0]);
-    use AshfoxSurfaceClass as Sc;
-    let c = classify_surface_class;
-    let ok = c("world_water", Am::Blend) == Sc::Water
-        && c("world_window_glass_unlit", Am::Blend) == Sc::Glass
-        && c("world_voxel_terrain_pbr", Am::Opaque) == Sc::Standard
-        && c("world_leaf_block", Am::Mask(0.5)) == Sc::Standard;
-    let (al, f) = (1.0 - (1.0 - GLASS_PANE_ALPHA as f32) * 0.96, 0.04_f32);
-    let (s, d) = (0.8 * f + 1.2 * al, 0.3 * (1.0 - al));
-    let m = (AshfoxGlassExtension::alpha_mode() == Some(Am::Premultiplied)) as u8 as f32;
-    assert!(ok && (s * (m + (1.0 - m) * al) + d - (s + d)).abs() < 1e-6);
     let plan = pr("harbor", bodies("0.4", "0.1").as_bytes(), Some(Noon)).unwrap();
     let w = a.world_mut();
     w.resource_mut::<AshfoxLookRegistry>().set(plan).unwrap();
@@ -741,10 +785,10 @@ fn water_attenuates_the_bed_once_per_channel() {
     let pane = w
         .spawn((
             ChildOf(owner),
-            GltfMaterialName("house_backing_hall".into()),
+            GltfMaterialName("renamed".into()),
             MeshMaterial3d(wall),
             bevy::gltf::GltfMaterialExtras {
-                value: r##"{"ashfoxWindowGlow":[1.0,0.4,0.1]}"##.into(),
+                value: r##"{"ashfoxBackingRoom":"hall"}"##.into(),
             },
         ))
         .id();

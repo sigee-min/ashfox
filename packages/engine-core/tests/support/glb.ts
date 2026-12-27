@@ -94,7 +94,8 @@ export interface GlbDoc {
     readonly extras?: {
       readonly ashfoxTerrainArray?: { readonly uvScale: number };
       readonly ashfoxFlora?: { readonly windSway?: boolean };
-      readonly ashfoxWindowGlow?: readonly number[];
+      readonly ashfoxPane?: true;
+      readonly ashfoxBackingRoom?: string;
       readonly ashfoxBlendMode?: string;
       readonly ashfoxWater?: { readonly bodyIndex?: number; readonly flowSpeed?: number };
       readonly pomDepthM?: number;

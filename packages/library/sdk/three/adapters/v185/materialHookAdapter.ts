@@ -56,6 +56,7 @@ class PaneMaterial extends THREE.MeshStandardMaterial {
 
   constructor(parameters?: THREE.MeshStandardMaterialParameters) {
     super(parameters);
+    this.forceSinglePass = true;
     this.blending = THREE.CustomBlending;
     this.blendDst = THREE.ConstantColorFactor;
     this.blendSrcAlpha = THREE.OneFactor;

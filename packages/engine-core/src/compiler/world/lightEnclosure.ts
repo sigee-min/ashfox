@@ -18,10 +18,7 @@ const shellFrameBox = (grid: StructureGrid): FrameBox => {
 };
 
 /** The box of a declared room in the structure output frame. */
-export const zoneFrameBox = (
-  grid: StructureGrid,
-  zone: StructureGrid['rooms'][number],
-): FrameBox => {
+const zoneFrameBox = (grid: StructureGrid, zone: StructureGrid['rooms'][number]): FrameBox => {
   const [dx, dy, dz] = structureFrameOffset(grid);
   return {
     from: [zone.from[0] + dx, zone.from[1] + dy, zone.from[2] + dz],

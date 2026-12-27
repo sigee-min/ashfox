@@ -14,6 +14,8 @@ Minecraft 팩은 여러 전달 대상 중 하나입니다. 일반 복셀·로우
 - **Bevy 0.20.1**: `AssetPlugin`보다 먼저 `register_ashfox_glb_source`를 등록하는 네이티브 클라이언트(`--features client`). `AshfoxLookPlugin`이 공유 AgX 디스플레이 변환, 가산 HDR 블룸, 40m 청정 대기 원근 안개, 물리 하늘/구름, `Exposure`, 젖음/물웅덩이/물/유리 재질을 연결합니다.
 - **다른 엔진**: 아래 필수 확장을 지원하는 임포터로 표준 glTF 2.0/GLB, PNG, WAV/OGG 파일을 직접 불러오세요.
 
+두 SDK는 GLB 재질의 `extras.ashfoxPane`으로 유리창을 식별합니다. 재질 이름을 바꿔도 셰이더는 그대로 유지됩니다. 유리창은 거리에 관계없이 한 번만 블렌딩됩니다. 실내가 로드되기 전에는 `extras.ashfoxBackingRoom`이 창 뒤의 면을 해당 방과 연결하므로 창에 햇빛과 켜진 조명이 반영됩니다.
+
 ### 필수 glTF 확장과 호스트 기능 제한
 
 모든 모델·구조물·VFX GLB는 `extensionsRequired`와 `manifest.json`의 `requiredExtensions` 배열에 필수 확장을 기록합니다.

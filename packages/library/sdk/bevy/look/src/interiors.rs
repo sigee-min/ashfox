@@ -91,8 +91,7 @@ impl RoomLighting {
         self
     }
 
-    pub(crate) fn backing(&self, name: &str, building: Entity) -> Option<Backing> {
-        let (_, id) = name.rsplit_once("_backing_")?;
+    pub(crate) fn backing(&self, id: &str, building: Entity) -> Option<Backing> {
         let room = self
             .rooms
             .iter()

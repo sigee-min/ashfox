@@ -324,40 +324,6 @@ pub fn calibrate_standard_material(mat: &mut StandardMaterial) {
     }
 }
 
-/// Applies the canonical single-pane dielectric glass or IOR-1.333 water calibration by glTF name.
-///
-/// Ensures both engines share nonmetal glass (`metalness = 0`, `roughness = 0.06`, `alpha = 0.0784`,
-/// `ior = 1.5`) and water (`ior = 1.333`, `reflectance = 0.3568`) with zero unlit amber defaults.
-#[cfg(feature = "render")]
-pub fn calibrate_named_material(mat: &mut StandardMaterial, name: &str) {
-    if name.starts_with("world_window_glass") || name.starts_with("world_window_distant") {
-        let lin = mat.base_color.to_linear();
-        mat.base_color = Color::LinearRgba(LinearRgba::new(
-            lin.red,
-            lin.green,
-            lin.blue,
-            GLASS_PANE_ALPHA as f32,
-        ));
-        mat.metallic = 0.0;
-        mat.perceptual_roughness = GLASS_ROUGHNESS as f32;
-        mat.ior = GLASS_IOR as f32;
-        mat.reflectance = bevy_reflectance_from_ior(GLASS_IOR).unwrap_or(BEVY_DEFAULT_REFLECTANCE);
-        mat.alpha_mode = AlphaMode::Blend;
-        if name.ends_with("_unlit") {
-            mat.emissive = LinearRgba::BLACK;
-        }
-        return;
-    }
-    if name == "world_water" || name == "world_water_cascade" {
-        mat.metallic = 0.0;
-        mat.ior = WATER_IOR as f32;
-        mat.reflectance = bevy_reflectance_from_ior(WATER_IOR).unwrap_or(BEVY_DEFAULT_REFLECTANCE);
-        mat.perceptual_roughness = mat.perceptual_roughness.min(0.06);
-        return;
-    }
-    calibrate_standard_material(mat);
-}
-
 /// Writes one [`ResolvedPhysicalMaterial`] directly onto a native Bevy [`StandardMaterial`].
 ///
 /// Contact visibility is not multiplied into `base_color` or `emissive`; bind baked contact AO

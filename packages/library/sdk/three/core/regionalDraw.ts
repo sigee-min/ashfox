@@ -314,10 +314,9 @@ const partOf = (mesh: THREE.Mesh): RegionalArchetypePart => {
   // Post effects need the same front depth on either side of the exchange.
   if (material.userData.ashfoxPane) material.depthWrite = true;
   let castShadow = !material.userData.ashfoxPane;
-  let backing = false;
+  const backing = material.userData.ashfoxBackingRoom !== undefined;
   for (let at: THREE.Object3D | null = mesh; at; at = at.parent) {
     if (at.userData.ashfoxCastShadow === false) castShadow = false;
-    if (at.userData.ashfoxRole === 'window_backing') backing = true;
   }
   // The backing represents outgoing radiance. Do not light it again as an exterior wall.
   const surface = backing
@@ -328,7 +327,7 @@ const partOf = (mesh: THREE.Mesh): RegionalArchetypePart => {
         depthWrite: false,
         vertexColors: true,
         // Composite with the pane in the continuation pass, outside the water snapshot.
-        userData: { ashfoxPane: true },
+        userData: { ashfoxBackingRoom: material.userData.ashfoxBackingRoom },
       })
     : material;
   return { backing, castShadow, geometry, material: surface, matrix, leaves };
@@ -741,10 +740,8 @@ const lightBacking = (
   base?: PlacementLeaves,
   slot?: number,
 ) => {
-  const name = (mesh.material as THREE.Material).name;
-  const room = design.interior?.rooms.find((r) =>
-    name.endsWith('_backing_' + r.id.split('/').pop()),
-  );
+  const id = (mesh.material as THREE.Material).userData.ashfoxBackingRoom;
+  const room = design.interior?.rooms.find((r) => r.id.split('/').pop() === id);
   if (!room || !closed.length) return;
   const index = design.interior!.rooms.indexOf(room);
   const rest = base?.interior?.rooms[index] ?? room;

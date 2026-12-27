@@ -176,8 +176,8 @@ type RegionalPoint = readonly [number, number, number];
  *
  * A pane of glass has `ashfoxPane` and no `ashfoxArray`. It blends once by its material
  * alone, at every distance, and casts no shadow. The node of role `window_backing` there stands in
- * for rooms that are not loaded: an opaque batch a room, lit where its material has
- * `ashfoxWindowGlow`. A placement shows it only while its interior does not stand.
+ * for unloaded rooms. Each batch carries its room ID in `ashfoxBackingRoom` so the runtime
+ * can light it from that room's openings and active emitters until the interior takes over.
  */
 export type RegionalArrayName = 'terrain' | 'archetype';
 
@@ -192,6 +192,7 @@ export const REGIONAL_CONTACT_AO = { texels: 16, strength: 0.65 } as const;
 export interface RegionalMaterialExtras {
   readonly ashfoxArray?: RegionalArrayName;
   readonly ashfoxPane?: true;
+  readonly ashfoxBackingRoom?: string;
 }
 
 /** What a layer of an array is beyond its pixels. */

@@ -1,9 +1,9 @@
 //! Bevy 0.20.1 `MaterialExtension` binding runtime wetness, Lekner-Dorf darkening,
 //! flattened rain-film normals, and macro puddles onto solid PBR meshes.
 
+use crate::AshfoxLookPlan;
 use crate::atmosphere::{NIGHT_STORM_GLOW_HORIZON, NIGHT_STORM_GLOW_ZENITH};
 use crate::materials::WET_SHADER_WGSL;
-use crate::{AshfoxLookPlan, LookStage};
 use bevy::asset::{Asset, Handle, uuid_handle};
 use bevy::ecs::resource::Resource;
 use bevy::image::Image;
@@ -118,12 +118,7 @@ impl AshfoxWetParams {
         self.rain_intensity = wet.rain_intensity.clamp(0.0, 1.0);
         self.puddle_coverage = wet.puddle_coverage.clamp(0.0, 1.0);
         self.ripple_time = time_s * wet.ripple_rate.max(0.0);
-        self.daylight = match plan.stage {
-            LookStage::Noon => 1.0,
-            LookStage::GoldenHour => 0.55,
-            LookStage::Dawn => 0.42,
-            LookStage::Night => 0.0,
-        };
+        self.daylight = plan.sky.daylight;
         // Convert post-exposure physical sky radiance to pre-exposure cd/m² so shaders that
         // multiply `sky_miss * view.exposure` (wet extension and regional terrain) match `aerial_agx.wgsl`.
         let inv_exp = if plan.exposure.linear_scale > 1e-6 {
@@ -135,11 +130,7 @@ impl AshfoxWetParams {
             .sky_reflection
             .map(|radiance| Vec3::from_array(radiance) * inv_exp);
         self.storm = self.rain_intensity;
-        self.cloud_cover = plan.sky.cloud_coverage.max(if self.rain_intensity > 0.05 {
-            0.85
-        } else {
-            0.0
-        });
+        self.cloud_cover = plan.sky.cloud_coverage;
     }
 }
 

@@ -536,12 +536,8 @@ const testLoadsAndRecords = async (): Promise<void> => {
       indices ? [indices] : [],
     );
     if (indices) assert.deepEqual(doc.materials![pane]!.extras, { ashfoxPane: true });
-    const backs = doc.materials!.filter((m) => m.name?.includes('_backing_'));
-    assert.deepEqual(
-      backs.map((m) => m.name),
-      backing ? ['target_room_backing_' + backing] : [],
-    );
-    assert.ok(!backs[0]?.extras?.ashfoxWindowGlow);
+    const backs = doc.materials!.flatMap((m) => m.extras?.ashfoxBackingRoom ?? []);
+    assert.deepEqual(backs, backing ? [backing] : []);
     assert.equal(
       doc.nodes.some((n) => n.extras?.ashfoxRole === 'window_backing'),
       !!backing,

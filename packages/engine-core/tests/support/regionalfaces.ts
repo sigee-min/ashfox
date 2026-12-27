@@ -306,8 +306,8 @@ export const insides = (
   const panes = doc.materials!.filter((m) => m.alphaMode === 'BLEND');
   assert.equal(panes.length, 1);
   assert.ok(!panes[0]!.pbrMetallicRoughness?.baseColorTexture);
-  const backing = doc.materials!.find((m) => m.name?.includes('_backing_gallery'));
-  assert.ok(backing?.extras?.ashfoxWindowGlow);
+  assert.equal(panes[0]!.extras?.ashfoxPane, true);
+  assert.ok(doc.materials!.some((m) => m.extras?.ashfoxBackingRoom === 'gallery'));
   const { props } = hall.interior!;
   const [x, z] = hall.pivot;
   assert.deepEqual(

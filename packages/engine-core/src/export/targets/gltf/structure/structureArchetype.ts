@@ -13,17 +13,11 @@ import type {
   StructureProduct,
 } from '../../../../compiler/structure/contract';
 import { appendRepeatBounds } from '../../../../compiler/structure/mesh/atlasTiles';
-import {
-  collectStructureLights,
-  structureFaceSampler,
-} from '../../../../compiler/structure/mesh/lighting';
+import { structureFaceSampler } from '../../../../compiler/structure/mesh/lighting';
 import { prepareStructureLightBake } from '../../../../compiler/structure/mesh/lightBake';
 import { OUTWARD, structureFrameOffset } from '../../../../compiler/structure/spatial';
-import { describeBlockState } from '../../../../compiler/structure/tiles';
-import { indexLightEnclosures, zoneFrameBox } from '../../../../compiler/world/lightEnclosure';
 import type { MaterialPolicy } from '../../../../model/materialPolicy';
 import type { SurfaceTile, TextureAsset } from '../../../../model/texture';
-import { hexToLinearRgb } from '../../../../project/program/syntax/emission';
 import { linearVertexColors } from '../../../../textures/vertexColor';
 import type { RegionalTarget } from '../../../../../../library/sdk/spec/regionalIndex';
 import { packedTargets } from '../ownership';
@@ -519,8 +513,6 @@ const collectFaces = (product: StructureProduct) => {
 /** The openings of one room that show the same thing while its inside does not stand. */
 interface Backing {
   readonly room: string;
-  /** Colour of the strongest lamp of the room; a room without one stays dark. */
-  readonly lamp?: string;
   readonly positions: number[];
   readonly normals: number[];
   readonly indices: number[];
@@ -529,36 +521,18 @@ interface Backing {
 /** Linear colour of an unlit room behind its glass. */
 const DARK_ROOM = [0.02, 0.018, 0.016] as const;
 
-const strongestLamps = (grid: StructureProduct['grid']) => {
-  const enclosure = indexLightEnclosures(grid);
-  const lamps = collectStructureLights(grid, grid.states.map(describeBlockState), {})
-    .initial.map((lamp) => ({ ...lamp, box: enclosure(lamp.position) }))
-    .sort((a, b) => b.intensity - a.intensity || b.radius - a.radius);
-  return new Map(
-    grid.rooms.map((room) => {
-      const { from, to } = zoneFrameBox(grid, room);
-      const own = lamps.find(
-        ({ box }) => box && from.every((v, i) => box.from[i] === v && box.to[i] === to[i]),
-      );
-      return [room.name, own?.color];
-    }),
-  );
-};
-
 /**
  * A quad facing outward on the inner side of each window opening, one batch a room: two rooms
  * switch their lamps apart, so they share no batch even in one colour.
  */
 const backingsOf = ({ grid }: StructureProduct): readonly Backing[] => {
   const origin = structureFrameOffset(grid);
-  const lamps = strongestLamps(grid);
   const rooms = new Map<string, Backing>();
   for (const { room, wall, from, to, glazing } of grid.openings) {
     if (!glazing?.exterior) continue;
     let backing = rooms.get(room);
     if (!backing) {
-      const lamp = lamps.get(room);
-      backing = { room, ...(lamp ? { lamp } : {}), positions: [], normals: [], indices: [] };
+      backing = { room, positions: [], normals: [], indices: [] };
       rooms.set(room, backing);
     }
     const [nx, nz] = OUTWARD[wall];
@@ -586,15 +560,14 @@ const backingsOf = ({ grid }: StructureProduct): readonly Backing[] => {
   return [...rooms.values()];
 };
 
-const backingMaterial = (name: string, { room, lamp }: Backing): GltfMaterial => ({
+const backingMaterial = (name: string, { room }: Backing): GltfMaterial => ({
   name: `${name}_backing_${room}`,
   pbrMetallicRoughness: {
     baseColorFactor: [...DARK_ROOM, 1],
     metallicFactor: 0,
     roughnessFactor: 1,
   },
-  // A runtime schedules the glow by the stage; without one the room is dark.
-  ...(lamp ? { extras: { ashfoxWindowGlow: [...hexToLinearRgb(lamp)] } } : {}),
+  extras: { ashfoxBackingRoom: room } satisfies RegionalMaterialExtras,
 });
 
 const materialOf = (name: string, faces: MaterialFaces): GltfMaterial => {
