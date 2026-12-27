@@ -14,12 +14,16 @@ pub struct Delta<'a> {
     pub cells: &'a [DeltaCell<'a>],
 }
 impl<'a> World<'a> {
-    pub(crate) fn logical(&self, id: u16) -> Option<&'a str> {
-        id.checked_sub(1).map(|i| self.blocks[i as usize].name)
+    /// Logical name of a catalogue ID. Air and unknown IDs have no entry.
+    pub fn logical(&self, id: u16) -> Option<&'a str> {
+        self.blocks.get(id.checked_sub(1)? as usize).map(|b| b.name)
     }
-    // AFXD names a catalogue entry. Undo at the original cell returns its exact
-    // physical variant, including trim, joint and half-height layer choices.
-    pub(crate) fn resolve(&self, name: Option<&str>, base: u16) -> Result<u16, Error> {
+    /// AFXD names a catalogue entry. Undo at the original cell returns its exact
+    /// physical variant, including trim, joint and half-height layer choices.
+    pub fn resolve(&self, name: Option<&str>, base: u16) -> Result<u16, Error> {
+        if base as usize > self.blocks.len() {
+            return Err(Error::Palette);
+        }
         let Some(name) = name else { return Ok(0) };
         if self.logical(base) == Some(name) {
             return Ok(base);
