@@ -11,6 +11,13 @@ import {
 } from '../../src';
 import { scanStdLibrary } from './stdexport/scan';
 
+const nested = 'std/model/motion/humanoid/shooter/stance';
+assert.equal(virtualLibraryLogicalPath(nested), `library/${nested}.ashfox`);
+assert.throws(
+  () => virtualLibraryLogicalPath(`${nested}/extra`),
+  /Invalid virtual library specifier/,
+);
+
 const modules = scanStdLibrary();
 const library = new Map([...modules].map(([spec, mod]) => [spec, mod.source]));
 const sources = fs

@@ -19,7 +19,7 @@ export const implicitStdModules = (kind: string): readonly string[] =>
   kind === 'world' || DEFAULT_NAMESPACES.has(kind) ? DEFAULT_IMPORTS : [];
 const STD_LOGICAL_ROOT = 'library/std/';
 
-const VIRTUAL_SPECIFIER_RE = /^std\/[a-z][a-z0-9_]*(?:\/[a-z][a-z0-9_]*){1,3}$/;
+const VIRTUAL_SPECIFIER_RE = /^std\/[a-z][a-z0-9_]*(?:\/[a-z][a-z0-9_]*){1,4}$/;
 const STD_PATH_PREFIX = 'library/std/';
 const ASHFOX_EXT = '.ashfox';
 
@@ -28,7 +28,7 @@ type VirtualFileLookup =
   | ReadonlySet<string>
   | Readonly<{ readonly has: (key: string) => boolean }>;
 
-/** Returns true when `spec` is a canonical virtual `std/<domain>/<category>/<module>` specifier. */
+/** Returns true when `spec` is a canonical virtual specifier with two to five segments after `std/`. */
 export const isVirtualLibrarySpecifier = (spec: string): boolean => VIRTUAL_SPECIFIER_RE.test(spec);
 
 /** Maps `"std/model/rig/biped"` to `"library/std/model/rig/biped.ashfox"`. */

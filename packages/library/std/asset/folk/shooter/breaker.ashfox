@@ -1,0 +1,73 @@
+ashfox 1
+model breaker {
+  import "std/model/weapon/firearms/receiver" as gun;
+  import "std/model/weapon/firearms/metal" as metal;
+  import "std/core/material/finish" as finish;
+  import "std/model/weapon/firearms/mechanism" as action;
+  import "std/core/hook/combat" as combat;
+
+  surface FurnitureSkin {
+    material opaque { edge_wear = 0; }
+    texture enamel {
+      density = 2;
+      atlas = (128px, 128px);
+      background = black;
+      background_alpha = 255;
+      palette {
+        black = ramp(#192331, cool);
+        edge = ramp(#a2c0c7, cool);
+        grip = ramp(#723c32, cool);
+        mark = ramp(#ffae32, cool);
+        shell = ramp(#ce482b, cool);
+        steel = ramp(#36495a, cool);
+      }
+      chart bore : finish.shaded_leather { fill = black; }
+      chart bead : finish.shaded_leather { fill = mark; }
+      chart stock : finish.shaded_leather { fill = grip; }
+      chart pad : finish.shaded_leather { fill = black; }
+      chart tube : finish.shaded_leather { fill = steel; }
+      chart band : finish.shaded_leather { fill = edge; }
+      chart round : finish.shaded_leather { fill = shell; }
+      chart rim : finish.shaded_leather { fill = mark; }
+      chart pump : finish.shaded_leather { fill = grip; }
+      chart rib_0 : finish.shaded_leather { fill = black; }
+      chart rib_1 : finish.shaded_leather { fill = black; }
+      chart rib_2 : finish.shaded_leather { fill = black; }
+    }
+  }
+
+  component Furniture {
+    requires rig frame : gun.ActionRig;
+    requires surface skin : FurnitureSkin;
+    bind bone root to frame.root;
+    bind bone feed to frame.feed;
+    bind bone slide to frame.slide;
+    geometry {
+      bone root {
+        cube bore { at = (-0.5u, 5.375u, -15u); size = (1u, 1u, 11u); surface = skin.bore; }
+        cube bead { at = (-0.5u, 6.375u, -15u); size = (1u, 1u, 1u); surface = skin.bead; }
+        cube stock { at = (-1u, 2u, 1u); size = (2u, 2u, 3u); surface = skin.stock; }
+        cube pad { at = (-1u, 1u, 4u); size = (2u, 3u, 1u); surface = skin.pad; }
+        cube tube { at = (-0.5u, 4.25u, -14u); size = (1u, 1u, 10u); surface = skin.tube; }
+        cube band { at = (-1u, 3.75u, -13u); size = (2u, 3u, 1u); surface = skin.band; }
+      }
+      bone feed {
+        cube round { at = (-1.125u, 2u, -4u); size = (1u, 1u, 2u); surface = skin.round; }
+        cube rim { at = (-1.125u, 2u, -2u); size = (1u, 1u, 1u); surface = skin.rim; }
+      }
+      bone slide {
+        cube pump { at = (-1u, 3.375u, -9.5u); size = (2u, 2u, 5u); surface = skin.pump; }
+        cube rib_0 { at = (-1u, 2.375u, -9.5u); size = (2u, 1u, 1u); surface = skin.rib_0; }
+        cube rib_1 { at = (-1u, 2.375u, -7.5u); size = (2u, 1u, 1u); surface = skin.rib_1; }
+        cube rib_2 { at = (-1u, 2.375u, -5.5u); size = (2u, 1u, 1u); surface = skin.rib_2; }
+      }
+    }
+  }
+
+  settings { density = 16; forward = north; profile = prop; }
+  skeleton = gun.Breaker;
+  motions = [insert_shell = action.insert_shell, pump = action.pump];
+  use body : gun.Receiver { frame = gun.ActionRig; skin = metal.blued; }
+  use detail : Furniture { frame = gun.ActionRig; skin = FurnitureSkin; }
+  meta weapon : combat.WeaponMeta { weapon_id = "breaker"; kind = rifle; hands = 2; motion_set = "breaker"; }
+}

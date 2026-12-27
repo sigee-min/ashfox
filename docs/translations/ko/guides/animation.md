@@ -349,6 +349,54 @@ worker.play('mining', { layer: 'upper', transitionDuration: 0 });
 
 빈손이면 전신에서 `pickup`을 재생하고 `take`에서 아이템을 얻으세요. 스위치는 상체에서 `interact_use`를 재생하고 `activate`에서 누릅니다. `apothecary`는 병을 들고 있습니다. 상체에서 `consume_item`을 재생하고 `drink`에서 물약 효과를 적용하세요. 이벤트에 반응하기 전에 거리와 소지품을 호스트에서 확인하세요.
 
+## 조준, 재장전과 응급 처치
+
+`std/asset/folk/shooter/` 아래의 파일명에서 확장자를 뺀 값을 게임 팩 ID로 쓰세요. 한 행을 골라 두 항목을 모두 포함합니다. 캐릭터의 동작을 기준으로 같은 입력에서 장비의 기계 동작을 시작하세요. 탄약, 연사 간격, 발사체, 충돌, 치료는 호스트가 담당합니다.
+
+| 캐릭터와 장비 | 호스트 입력과 예상 결과 |
+| --- | --- |
+| `ranger`와 권총 `kestrel` 또는 소총 `osprey` | `ads`에서 `fire`, `hip_ready`에서 `hip_fire`를 시작하고 장비에서 `cycle`을 시작하세요. 1프레임에 `muzzle`, 2프레임에 장비의 `port`에서 `eject`가 발생합니다. 탄약이 바닥나면 양쪽에서 `reload` 다음 `chamber`를 재생하세요. |
+| `breacher`와 펌프식 산탄총 `breaker` | 한 번 쏜 뒤 양쪽에서 `pump`를 재생하세요. 9프레임에 `eject`, 14프레임에 `chambered`가 발생합니다. 허용된 입력마다 `insert_shell`을 한 번 재생합니다. 12프레임에 `shell`이 한 번 발생합니다. 현재 한 발을 넣고 멈추거나 넣기 전에 취소하세요. |
+| `marksman`과 정밀 소총 `spire` | 한 번 쏜 뒤 양쪽에서 `bolt_cycle`을 재생하세요. 13프레임에 `eject`, 20프레임에 `chambered`가 발생합니다. 탄창 교체에는 `reload`를 사용하세요. |
+| `responder`와 `signal_charge` | 손에 장착한 장비의 루트 Y를 −1.5/16 m로 설정하세요. `pull_pin`에서 `pin`을 받고 손이 제자리에 오면 `hold`를 반복하세요. 버튼을 놓으면 `lunge` 위에 `throw`를 시작하세요. 11프레임의 `release`에서 장비를 분리하고 `main_hand`에 발사체를 생성합니다. |
+| 빈손인 `responder` 또는 키가 작은 `sapper` | `self_care`를 재생하거나 가까운 동료를 향해 `aid_ally`를 재생하세요. 각각 21 또는 24프레임의 `care`에서 대상을 다시 확인하고 이동으로 돌아갑니다. |
+
+다음 Three.js 예제는 이동 중 재장전을 시작합니다. 프레임마다 `runtime.update(dt, camera)`를 한 번 호출하세요. 보조 손은 비워 둡니다. 자동 배출 이벤트는 장비에서, 수동 배출 이벤트는 캐릭터에서 받으세요. 선택한 큐에 맞는 사운드 에셋도 팩에 넣으세요.
+
+```ts
+const ranger = await runtime.spawn('ranger', { world });
+const rifle = await ranger.equip('main_hand', 'osprey');
+if (!rifle) throw Error('Missing osprey');
+const upper = { layer: 'upper', transitionDuration: 0 } as const;
+const events: string[] = [];
+ranger.onCue('*', e => events.push(e.name));
+rifle.onCue('eject', e => events.push(e.name));
+ranger.play('walk', { layer: 'base', transitionDuration: 0 });
+ranger.play('reload', upper);
+rifle.play('reload', { transitionDuration: 0 });
+
+const kick = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), 0.055);
+function shoot() {
+  ranger.play('fire', upper);
+  rifle.play('cycle', { transitionDuration: 0 });
+  ranger.setReaction('recoil', [{ joint: 'chest', sample: { rotation: kick } }], 0);
+}
+function pulse(secondsSinceShot: number) {
+  const weight = Math.max(0, 1 - Math.abs(secondsSinceShot * 30 - 3) / 2);
+  ranger.setReactionWeight('recoil', weight);
+}
+```
+
+`low_ready`를 유지하다가 `shoulder`를 거쳐 `aligned` 이후 `ads`로 들어가세요. `draw`를 시작할 때는 `equip`에서 장착할 장비를 준비합니다. 낮춰 든 자세에서 `holster`의 `stow`에 맞춰 장비를 분리하거나 `swap`에서 교체하세요. `sprint` 위에는 `tactical`, `crouch` 위에는 `lean_left`나 `lean_right`를 재생합니다. `peek` 이후 자세를 유지하고 `ads`로 부드럽게 복귀하세요. 서서 밀 때는 `shove`를 `lunge`와 함께 재생하고 타격 구간에만 접촉을 검사하세요. 접촉음은 호스트가 담당합니다.
+
+프레임 번호는 모두 30 fps 기준입니다. `reload`의 4프레임에 `release_grip`으로 손을 뗍니다. 10프레임에 `remove`, 30프레임에 `magazine`이 발생합니다. `cancel` 구간은 [11, 27)과 [31, 42)입니다. 두 동작을 함께 멈추고 마지막으로 승인한 삽입 상태에 맞춰 장비를 표시하세요. `reload_insert`에서만 탄약이나 탄창을 반영합니다. 피격 시 보행을 유지하고 피격 채널에 짧은 가슴 반동을 적용한 뒤 가중치를 0으로 줄이세요.
+
+`osprey` 연사는 예를 들어 6프레임마다 사격이 승인될 때 `fire`와 `cycle`을 다시 시작합니다. 반동 가중치는 새 펄스로 교체하세요. 탄약이 없으면 `dry`만 재생합니다. 12프레임 이후 원래 자세로 돌아갑니다. Bevy에서는 `ActorLayer::Upper`와 `ActorLayer::Base`를 쓰고 상체 동작을 시작하거나 다시 시작한 직후와 장착물을 교체한 직후에 `controls.grip`을 켜세요. 장비의 `grip` 역변환(Y −4/16 m)으로 장착하고 `controls.recoil`에 같은 로컬 회전과 펄스를 넣습니다.
+
+두 시점은 같은 HumanBody 자세를 씁니다. 갱신 후 (0, −4, 0)/16 m를 `head_mount`로 변환해 `GameplayView`의 1인칭 눈 위치로 전달하세요. 이 시점에서는 자신의 머리와 얼굴만 숨기고 몸통과 팔, 장비는 그대로 표시하세요. 16:9 화면에서 근평면은 0.05 m, 수직 시야각은 휴대 시 75°, 정조준 시 60°로 설정하세요. 머리를 바꾸면 눈 오프셋을 다시 계산하세요.
+
+정조준 시 눈에서 `sight`를 지나는 광선은 `muzzle`을 통과합니다. 사격 시 장비의 현재 총구와 로컬 −Z를 읽으세요. `reload`, `chamber`, `insert_shell`, `pump`, `bolt_cycle` 중 아래를 보려면 눈에서 `main_hand`까지의 수직 낙차를 모델 단위(1 m당 16단위)로 구해 `drop`으로 둡니다. 시점의 피치에서 `clamp((drop - 3.5) / 4.5, 0, 0.6)` 라디안을 빼세요. 무기가 조준 위치로 돌아오면 보정량이 줄어듭니다. `swap`에서는 15프레임에 새 장비를 양손으로 잡고 21프레임까지 유지합니다.
+
 ## 왜가리의 두 클립
 
 [쇼케이스 프로젝트](/downloads/showcase.zip)의 `assets/models/tideline_heron.ashfox`에서 `motions = [idle = moves.watch, fish = moves.fish]`를 찾으세요. `std/model/motion/wading`의 3초짜리 대기 동작과 2초짜리 사냥 동작은 같은 Winged 리그를 사용합니다. `neck`과 `head`의 회전이 합쳐져 부리 끝이 어떻게 움직이는지 살펴보세요. `portrait`는 0.5초 시점, `movement`는 한 주기 전체를 보여줍니다.

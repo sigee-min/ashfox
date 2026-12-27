@@ -1,0 +1,70 @@
+ashfox 1
+module receiver {
+  import "std/model/prop/weapon" as arms;
+  import "std/model/rig/biped" as body;
+  import "std/model/weapon/firearms/metal" as metal;
+
+  // Frame origin is the firing hand. Sight, front notch and muzzle share the open bore.
+  export resource ActionRig : rig_contract {
+    joint root { parent = none; role = root; channels = rotation; }
+    joint slide { parent = root; role = prop; channels = (position, rotation); }
+    joint feed { parent = root; role = prop; channels = position; }
+    joint tip { parent = root; role = prop; channels = rotation; }
+    anchor grip { joint = root; offset = (0, 0, 0); }
+    socket offhand_grip : arms.SupportTarget { joint = root; capacity = one; frame { at = (0u, 0u, -2.5u); x_axis = (1, 0, 0); y_axis = (0, 1, 0); z_axis = (0, 0, 1); } }
+    socket sight : body.EffectPoint { joint = root; capacity = many; frame { at = (0u, 3.5u, -1u); x_axis = (1, 0, 0); y_axis = (0, 1, 0); z_axis = (0, 0, 1); } }
+    socket muzzle : body.EffectPoint { joint = tip; capacity = many; }
+    socket port : body.EffectPoint { joint = root; capacity = many; frame { at = (1u, 2u, -1u); x_axis = (1, 0, 0); y_axis = (0, 1, 0); z_axis = (0, 0, 1); } }
+    socket loading_gate : body.EffectPoint { joint = feed; capacity = many; frame { at = (0u, -1.5u, -2.5u); x_axis = (1, 0, 0); y_axis = (0, 1, 0); z_axis = (0, 0, 1); } }
+    socket handle : body.EffectPoint { joint = slide; capacity = many; frame { at = (-1.5u, 1.5u, -2u); x_axis = (1, 0, 0); y_axis = (0, 1, 0); z_axis = (0, 0, 1); } }
+  }
+
+  export component Receiver {
+    requires rig frame : ActionRig;
+    requires surface skin : metal.Finish;
+    bind bone root to frame.root;
+    bind bone slide to frame.slide;
+    geometry {
+      bone root {
+        cube palm { at = (-1u, 2u, -1u); size = (2u, 3u, 2u); surface = skin.palm; }
+        cube housing { at = (-1u, 5u, -4u); size = (2u, 2u, 5u); surface = skin.housing; }
+        cube rail { at = (-0.5u, 6.125u, -3.75u); size = (1u, 1u, 3u); surface = skin.rail; }
+        cube notch_l { at = (-1.5u, 6.75u, -4.875u); size = (1u, 1u, 1u); surface = skin.notch_l; }
+        cube notch_r { at = (0.5u, 6.75u, -4.875u); size = (1u, 1u, 1u); surface = skin.notch_r; }
+        cube gate { at = (-1u, 3u, -3.5u); size = (2u, 2u, 2u); surface = skin.gate; }
+      }
+      bone slide {
+        cube latch { at = (-2.5u, 5u, -2.5u); size = (1u, 1u, 1u); surface = skin.latch; }
+        cube carrier { at = (-1.5u, 5.25u, -3u); size = (1u, 1u, 2u); surface = skin.carrier; }
+      }
+    }
+  }
+
+  export skeleton Kestrel : ActionRig {
+    bind root { parent_origin = (0, 4u, 0); }
+    bind slide { parent_origin = (0, 0, 0); }
+    bind feed { parent_origin = (0, 0, 0); }
+    bind tip { parent_origin = (0, 3.5u, -6u); }
+  }
+
+  export skeleton Osprey : ActionRig {
+    bind root { parent_origin = (0, 4u, 0); }
+    bind slide { parent_origin = (0, 0, 0); }
+    bind feed { parent_origin = (0, 0, 0); }
+    bind tip { parent_origin = (0, 3.5u, -13u); }
+  }
+
+  export skeleton Breaker : ActionRig {
+    bind root { parent_origin = (0, 4u, 0); }
+    bind slide { parent_origin = (0, 0, 0); }
+    bind feed { parent_origin = (0, 0, 0); }
+    bind tip { parent_origin = (0, 3.5u, -15u); }
+  }
+
+  export skeleton Spire : ActionRig {
+    bind root { parent_origin = (0, 4u, 0); }
+    bind slide { parent_origin = (0, 0, 0); }
+    bind feed { parent_origin = (0, 0, 0); }
+    bind tip { parent_origin = (0, 3.5u, -19u); }
+  }
+}

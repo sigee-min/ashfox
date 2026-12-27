@@ -1,0 +1,183 @@
+ashfox 1
+module discharge {
+  import "std/model/rig/biped" as biped;
+
+  export motion fire : biped.BipedRig {
+    purpose = action;
+    duration = 0.4s;
+    fps = 30;
+    loop = once;
+    rest_relative = true;
+    pose f0 {
+      spine.rotation = (0, -1.8deg, 0);
+      chest.rotation = (0, -2.2deg, 0);
+      head.rotation = (0, 4deg, 0);
+      right_arm.rotation = (57.8437deg, -28.8445deg, -55.3037deg);
+      right_forearm.rotation = (28.5978deg, -21.5006deg, -40.6107deg);
+      right_hand.rotation = (-58.6563deg, -66.1328deg, 98.4159deg);
+      left_arm.rotation = (66.807deg, 30.5455deg, 40.0619deg);
+      left_forearm.rotation = (25.015deg, 21.882deg, 36.472deg);
+      left_hand.rotation = (-63.9685deg, 36.7084deg, -86.3172deg);
+    }
+    pose f3 {
+      spine.rotation = (1.8deg, 0, 0);
+      chest.rotation = (2.2deg, 0, 0);
+      head.rotation = (-4deg, 0, 0);
+      right_arm.rotation = (41.2794deg, -29.471deg, -64.4714deg);
+      right_forearm.rotation = (48.5018deg, -7.5384deg, -43.2008deg);
+      right_hand.rotation = (-77.6956deg, -61.4208deg, 87.1227deg);
+      left_arm.rotation = (66.889deg, 35.3095deg, 48.1803deg);
+      left_forearm.rotation = (18.454deg, 15.4115deg, 26.2883deg);
+      left_hand.rotation = (-64.6289deg, 34.5892deg, -81.6644deg);
+    }
+    pose f5 {
+      spine.rotation = (0.9deg, 0, 0);
+      chest.rotation = (1.1deg, 0, 0);
+      head.rotation = (-2deg, 0, 0);
+      right_arm.rotation = (50.0514deg, -31.1986deg, -59.5199deg);
+      right_forearm.rotation = (37.4339deg, -14.4715deg, -41.4234deg);
+      right_hand.rotation = (-67.4848deg, -62.163deg, 96.0663deg);
+      left_arm.rotation = (72.1942deg, 34.6375deg, 44.8174deg);
+      left_forearm.rotation = (16.6356deg, 14.8113deg, 23.6554deg);
+      left_hand.rotation = (-65.7082deg, 32.7432deg, -76.7503deg);
+    }
+    pose f8 {
+      spine.rotation = (-0.45deg, 0, 0);
+      chest.rotation = (-0.55deg, 0, 0);
+      head.rotation = (1deg, 0, 0);
+      right_arm.rotation = (54.5878deg, -29.4658deg, -55.0126deg);
+      right_forearm.rotation = (35.7929deg, -19.6853deg, -44.1866deg);
+      right_hand.rotation = (-59.5718deg, -70.4791deg, 99.8394deg);
+      left_arm.rotation = (68.2622deg, 28.969deg, 42.4483deg);
+      left_forearm.rotation = (23.1429deg, 19.7806deg, 32.4678deg);
+      left_hand.rotation = (-64.815deg, 34.3473deg, -80.954deg);
+    }
+    layer upper : override {
+      mask = [spine, chest, head, right_arm, right_forearm, right_hand, left_arm, left_forearm, left_hand];
+      at 0s pose f0 linear;
+      at 0.033333s pose f0 linear;
+      at 0.1s pose f3 linear;
+      at 0.166667s pose f5 linear;
+      at 0.266667s pose f8 linear;
+      at 0.4s pose f0 linear;
+    }
+    cue 0.033333s event "muzzle" at weapon as projectile_release;
+    cue 0.033333s sound "blast_crack" at weapon;
+    cue 0.133333s..0.4s event "cancel" as cancel_window;
+  }
+
+  export motion hip_fire : biped.BipedRig {
+    purpose = action;
+    duration = 0.4s;
+    fps = 30;
+    loop = once;
+    rest_relative = true;
+    pose f0 {
+      spine.rotation = (-1.8deg, -1.8deg, 0);
+      chest.rotation = (-2.1963deg, -2.2013deg, 0.0691deg);
+      head.rotation = (4.0097deg, 3.9902deg, -0.2795deg);
+      right_arm.rotation = (76.2296deg, -7.4753deg, -15.322deg);
+      right_forearm.rotation = (-26.7176deg, -54.3647deg, -105.5811deg);
+      right_hand.rotation = (-43.2443deg, -54.6489deg, 104.0329deg);
+      left_arm.rotation = (70.4986deg, 31.7713deg, 42.3758deg);
+      left_forearm.rotation = (14.358deg, 5.654deg, 16.0097deg);
+      left_hand.rotation = (-117.6864deg, -19.7388deg, -80.3936deg);
+    }
+    pose f3 {
+      spine.rotation = (0.45deg, -0.9deg, 0);
+      chest.rotation = (0.5498deg, -1.1deg, -0.0086deg);
+      head.rotation = (-1.0006deg, 1.9997deg, 0.0349deg);
+      right_arm.rotation = (70.609deg, -8.6225deg, -14.6835deg);
+      right_forearm.rotation = (-64.092deg, -24.777deg, -141.0786deg);
+      right_hand.rotation = (-30.4785deg, -14.6731deg, 133.3505deg);
+      left_arm.rotation = (67.3144deg, 35.8293deg, 48.7326deg);
+      left_forearm.rotation = (13.8732deg, 6.2047deg, 16.3194deg);
+      left_hand.rotation = (-122.06deg, -13.5568deg, -79.08deg);
+    }
+    pose f5 {
+      spine.rotation = (0.9deg, -0.9deg, 0);
+      chest.rotation = (1.0995deg, -1.1002deg, -0.0173deg);
+      head.rotation = (-2.0012deg, 1.9988deg, 0.0698deg);
+      right_arm.rotation = (74.2484deg, -7.9118deg, -12.6484deg);
+      right_forearm.rotation = (-55.7827deg, -41.8204deg, -130.7256deg);
+      right_hand.rotation = (-26.9999deg, -39.6906deg, 120.8888deg);
+      left_arm.rotation = (67.4639deg, 34.6204deg, 46.1466deg);
+      left_forearm.rotation = (10.4431deg, 4.2037deg, 11.8334deg);
+      left_hand.rotation = (-117.8597deg, -20.5464deg, -79.7557deg);
+    }
+    pose f8 {
+      spine.rotation = (-2.25deg, -1.8deg, 0);
+      chest.rotation = (-2.7453deg, -2.2021deg, 0.0864deg);
+      head.rotation = (5.0121deg, 3.9848deg, -0.3492deg);
+      right_arm.rotation = (75.0195deg, -7.613deg, -16.0784deg);
+      right_forearm.rotation = (-22.7003deg, -54.3879deg, -103.7168deg);
+      right_hand.rotation = (-42.4569deg, -56.965deg, 106.4246deg);
+      left_arm.rotation = (68.3314deg, 29.4575deg, 41.2916deg);
+      left_forearm.rotation = (18.3597deg, 7.6175deg, 20.488deg);
+      left_hand.rotation = (-118.8345deg, -17.5334deg, -80.3977deg);
+    }
+    layer upper : override {
+      mask = [spine, chest, head, right_arm, right_forearm, right_hand, left_arm, left_forearm, left_hand];
+      at 0s pose f0 linear;
+      at 0.033333s pose f0 linear;
+      at 0.1s pose f3 linear;
+      at 0.166667s pose f5 linear;
+      at 0.266667s pose f8 linear;
+      at 0.4s pose f0 linear;
+    }
+    cue 0.033333s event "muzzle" at weapon as projectile_release;
+    cue 0.033333s sound "blast_crack" at weapon;
+    cue 0.133333s..0.4s event "cancel" as cancel_window;
+  }
+
+  export motion dry : biped.BipedRig {
+    purpose = action;
+    duration = 0.4s;
+    fps = 30;
+    loop = once;
+    rest_relative = true;
+    pose f0 {
+      spine.rotation = (0, -1.8deg, 0);
+      chest.rotation = (0, -2.2deg, 0);
+      head.rotation = (0, 4deg, 0);
+      right_arm.rotation = (57.8437deg, -28.8445deg, -55.3037deg);
+      right_forearm.rotation = (28.5978deg, -21.5006deg, -40.6107deg);
+      right_hand.rotation = (-58.6563deg, -66.1328deg, 98.4159deg);
+      left_arm.rotation = (66.807deg, 30.5455deg, 40.0619deg);
+      left_forearm.rotation = (25.015deg, 21.882deg, 36.472deg);
+      left_hand.rotation = (-63.9685deg, 36.7084deg, -86.3172deg);
+    }
+    pose f3 {
+      spine.rotation = (0, 0, 0);
+      chest.rotation = (0, 0, 0);
+      head.rotation = (0, 0, 0);
+      right_arm.rotation = (55.8457deg, -29.7361deg, -53.215deg);
+      right_forearm.rotation = (32.967deg, -21.4063deg, -43.8167deg);
+      right_hand.rotation = (-56.3248deg, -70.3125deg, 101.2185deg);
+      left_arm.rotation = (68.0944deg, 29.0255deg, 41.9224deg);
+      left_forearm.rotation = (22.4806deg, 18.9946deg, 31.0972deg);
+      left_hand.rotation = (-65.0699deg, 33.5577deg, -79.1704deg);
+    }
+    pose f5 {
+      spine.rotation = (0, 0, 0);
+      chest.rotation = (0, 0, 0);
+      head.rotation = (0, 0, 0);
+      right_arm.rotation = (51.9936deg, -29.4578deg, -56.6555deg);
+      right_forearm.rotation = (37.9536deg, -17.8835deg, -44.0785deg);
+      right_hand.rotation = (-63.5563deg, -69.3568deg, 97.4318deg);
+      left_arm.rotation = (67.7321deg, 29.6477deg, 43.0442deg);
+      left_forearm.rotation = (22.6991deg, 19.6942deg, 32.2189deg);
+      left_hand.rotation = (-64.7585deg, 34.6525deg, -81.5738deg);
+    }
+    layer upper : override {
+      mask = [spine, chest, head, right_arm, right_forearm, right_hand, left_arm, left_forearm, left_hand];
+      at 0s pose f0 linear;
+      at 0.1s pose f3 linear;
+      at 0.166667s pose f5 linear;
+      at 0.4s pose f0 linear;
+    }
+    cue 0.1s sound "crisp_tick" at weapon;
+    cue 0.1s event "dry" at weapon;
+    cue 0.133333s..0.4s event "cancel" as cancel_window;
+  }
+}

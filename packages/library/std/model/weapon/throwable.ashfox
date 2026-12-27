@@ -1,5 +1,6 @@
 ashfox 1
 module throwable{
+import "std/model/prop/weapon" as arms;
 export resource PipeBombSurface : surface_contract{
 chart casing { layout = box;}
 chart endcap { layout = box;}
@@ -8,4 +9,19 @@ chart beacon { layout = box;}
 chart fuse { layout = box;}
 material=double;
 }
+
+  export component SignalCharge {
+    requires rig frame : arms.GripPropRig;
+    requires surface skin : PipeBombSurface;
+    bind bone root to frame.root;
+    geometry {
+      bone root {
+        cube case_body { at = (-1.5u, 0, -1.5u); size = (3u, 3u, 3u); surface = skin.casing; }
+        cube collar { at = (-1u, 3u, -1u); size = (2u, 1u, 2u); surface = skin.endcap; }
+        cube lever { at = (0, 4u, -1u); size = (1u, 1u, 2u); surface = skin.timer; }
+        cube stripe { at = (-1.5u, 1u, -2.5u); size = (3u, 1u, 1u); surface = skin.beacon; }
+        cube pin { at = (-2u, 3u, -0.5u); size = (1u, 1u, 1u); surface = skin.fuse; }
+      }
+    }
+  }
 }

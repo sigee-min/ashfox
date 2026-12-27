@@ -1,0 +1,26 @@
+ashfox 1
+model responder {
+  import "std/model/rig/biped" as rig;
+  import "std/model/anatomy/human_body" as human;
+  import "std/model/anatomy/expedition" as kit;
+  import "std/model/motion/humanoid/shooter/throwing" as throwing;
+  import "std/model/motion/humanoid/shooter/field" as field;
+  import "std/model/motion/humanoid/locomotion" as move;
+  import "std/model/motion/humanoid/melee_footwork" as step;
+  import "std/model/motion/humanoid/impacts" as impact;
+
+  settings { density = 16; forward = north; profile = creature; }
+  skeleton = rig.BipedSkeleton;
+  motions = [
+    pull_pin = throwing.pull_pin,
+    hold = throwing.hold,
+    throw = throwing.throw,
+    self_care = field.self_care,
+    aid_ally = field.aid_ally,
+    walk = move.biped_walk,
+    crouch = move.biped_crouch_idle,
+    lunge = step.lunge,
+    hit_torso = impact.hit_torso
+  ];
+  use body : human.HumanBody { skeleton = rig.BipedRig; skin = kit.uniform; face_surf = kit.eyes; }
+}

@@ -1,0 +1,41 @@
+ashfox 1
+model breacher {
+  import "std/model/rig/biped" as rig;
+  import "std/model/anatomy/human_body" as human;
+  import "std/model/anatomy/expedition" as kit;
+  import "std/model/motion/humanoid/shooter/stance" as stance;
+  import "std/model/motion/humanoid/shooter/discharge" as discharge;
+  import "std/model/motion/humanoid/shooter/carry" as carry;
+  import "std/model/motion/humanoid/shooter/cover" as cover;
+  import "std/model/motion/humanoid/shooter/manual" as manual;
+  import "std/model/motion/humanoid/melee_footwork" as step;
+  import "std/model/motion/humanoid/locomotion" as move;
+  import "std/model/motion/humanoid/impacts" as impact;
+
+  settings { density = 16; forward = north; profile = creature; }
+  skeleton = rig.BipedSkeleton;
+  motions = [
+    low_ready = stance.low_ready,
+    shoulder = stance.shoulder,
+    ads = stance.ads,
+    hip_ready = stance.hip_ready,
+    fire = discharge.fire,
+    hip_fire = discharge.hip_fire,
+    dry = discharge.dry,
+    holster = carry.holster,
+    draw = carry.draw,
+    swap = carry.swap,
+    tactical = carry.tactical,
+    lean_left = cover.lean_left,
+    lean_right = cover.lean_right,
+    shove = cover.shove,
+    pump = manual.pump,
+    insert_shell = manual.insert_shell,
+    lunge = step.lunge,
+    walk = move.biped_walk,
+    crouch = move.biped_crouch_idle,
+    sprint = move.biped_sprint,
+    hit_torso = impact.hit_torso
+  ];
+  use body : human.HumanBody { skeleton = rig.BipedRig; skin = kit.uniform; face_surf = kit.eyes; }
+}

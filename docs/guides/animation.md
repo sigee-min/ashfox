@@ -513,6 +513,54 @@ For fishing, equip `fishing_rod` with the same rotation and stand still. Play `c
 
 With empty hands, run `pickup` on full and collect on `take`. Play `interact_use` on upper to press a switch on `activate`. The `apothecary` carries a flask. Play `consume_item` on upper and apply the potion on `drink`. Check range and inventory in the host before acting on any of these events.
 
+## Aim, reload and give aid
+
+Use the file stems under `std/asset/folk/shooter/` as game pack IDs. Select a row and include both entries. The character owns the action clock. The item moves its mechanism on the same input. The host owns ammunition, cadence, projectiles, collision and treatment.
+
+| Character and item | Host input and expected results |
+| --- | --- |
+| `ranger` with `kestrel` pistol or `osprey` rifle | Start `fire` from `ads` or `hip_fire` from `hip_ready`. Start `cycle` on the item. Expect `muzzle` on frame 1 and `eject` at the item's `port` on frame 2. Play `reload` then `chamber` on both for an empty change. |
+| `breacher` with `breaker` pump shotgun | Fire once, then `pump` on both. Expect `eject` on frame 9 and `chambered` on 14. Play `insert_shell` once per accepted input. Expect one `shell` at frame 12. Stop after the current round or cancel before seating it. |
+| `marksman` with `spire` precision rifle | Fire once, then play `bolt_cycle` on both. Expect `eject` on frame 13 and `chambered` on 20. Use `reload` for a magazine change. |
+| `responder` with `signal_charge` | Set the item's root Y to −1.5/16 m in the hand. Play `pull_pin` until `pin`, finish the reach and loop `hold`. On button up start `throw` over `lunge`. Detach at `release` on frame 11 and spawn the projectile at `main_hand`. |
+| Empty-handed `responder` or shorter `sapper` | Play `self_care` or face a nearby ally and play `aid_ally`. Check the target again on `care` at frame 21 or 24 respectively. Return to movement. |
+
+The following Three.js example starts a moving reload. Run `runtime.update(dt, camera)` once per frame. Keep the off hand free. Listen on the weapon for self-loading ejection and on the actor for manual ejection. Include the sound assets for the selected cues in your pack.
+
+```ts
+const ranger = await runtime.spawn('ranger', { world });
+const rifle = await ranger.equip('main_hand', 'osprey');
+if (!rifle) throw Error('Missing osprey');
+const upper = { layer: 'upper', transitionDuration: 0 } as const;
+const events: string[] = [];
+ranger.onCue('*', e => events.push(e.name));
+rifle.onCue('eject', e => events.push(e.name));
+ranger.play('walk', { layer: 'base', transitionDuration: 0 });
+ranger.play('reload', upper);
+rifle.play('reload', { transitionDuration: 0 });
+
+const kick = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), 0.055);
+function shoot() {
+  ranger.play('fire', upper);
+  rifle.play('cycle', { transitionDuration: 0 });
+  ranger.setReaction('recoil', [{ joint: 'chest', sample: { rotation: kick } }], 0);
+}
+function pulse(secondsSinceShot: number) {
+  const weight = Math.max(0, 1 - Math.abs(secondsSinceShot * 30 - 3) / 2);
+  ranger.setReactionWeight('recoil', weight);
+}
+```
+
+Use a held `low_ready`, then `shoulder` and `ads` after `aligned`. Start `draw` with the item ready to attach at `equip`. From low ready, detach at `stow` during `holster` or replace the item at `swap`. Play `tactical` over `sprint` and `lean_left` or `lean_right` over `crouch`. Hold the peek after `peek` and blend back to `ads`. For a standing `shove`, pair with `lunge` and test contact only during the hit window. The host supplies contact sounds.
+
+All frame numbers use 30 fps. During `reload`, `release_grip` frees the hand at frame 4. `remove` occurs on 10 and `magazine` on 30. The `cancel` windows span [11, 27) and [31, 42). Stop both actions together and reconcile the visible item with the last accepted insert. Only `reload_insert` commits a round or magazine. Keep gait running during a hit. Apply a short chest reaction on the hit channel and fade its weight to zero.
+
+For automatic fire on `osprey`, restart `fire` and `cycle` at each accepted shot, for example every six frames. Replace the recoil weight with a new pulse. Use `dry` alone when empty. Return to the starting hold after frame 12. On Bevy use `ActorLayer::Upper` and `ActorLayer::Base`, enable `controls.grip` after each upper action starts or restarts and after replacing an attachment, and align the item by the inverse of its `grip` frame (−4/16 m on Y). Feed the same local rotation and pulse into `controls.recoil`.
+
+Both views use the same HumanBody pose. After updating, transform (0, −4, 0)/16 m through `head_mount` and pass that point to `GameplayView` as the first-person eye. Mask the owner's head and face in that view. Keep the torso, arms and equipment visible. Use a 0.05 m near plane and a vertical field of view of 75° for carry or 60° for ADS at 16:9. Recompute the offset if you change the head.
+
+In ADS the ray from the eye through `sight` continues through `muzzle`. Read the item's posed muzzle and local −Z for shots. To look down during `reload`, `chamber`, `insert_shell`, `pump` or `bolt_cycle`, measure the vertical drop from the eye to `main_hand` in model units (16 per metre). Subtract `clamp((drop - 3.5) / 4.5, 0, 0.6)` radians from the view pitch. The offset fades as the weapon returns to aim. During `swap` the replacement reaches its two-handed hold at frame 15 and stays there through frame 21.
+
 ## Two clips on one heron
 
 In the [showcase project](/downloads/showcase.zip), open `assets/models/tideline_heron.ashfox` and find `motions = [idle = moves.watch, fish = moves.fish]`. The three-second idle and two-second fishing cycle in `std/model/motion/wading` share the Winged rig. Follow the rotations of `neck` and `head` to see how they combine at the tip of the bill. Render `portrait` for the pose at 0.5 seconds or `movement` for a full cycle.
