@@ -45,7 +45,7 @@ const encoder = new TextEncoder();
 export const jsonLine = (record: unknown): Uint8Array =>
   encoder.encode(`${JSON.stringify(record)}\n`);
 
-const placementRecord = (
+export const placementRecord = (
   { id, packId, anchor, y, turn }: Placement,
   archetypeOf: (packId: string) => number,
 ): RegionalPlacement => ({

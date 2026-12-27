@@ -116,4 +116,23 @@ withTempDir('ashfox-standalone-', async (temp) => {
   // Layered audit precedence: workspace (fail) < env (pass) < --set (fail).
   writeWs({ audit: { spriteColorLimit: 1 } });
   assert.equal(cliBuild().status, 3);
+  const file = path.join(temp, 'cfg/assets/worlds/salt_pan_fixture.ashfox');
+  const host = runCliBin(['world', 'host', file], {
+    input: '{"op":"open","file":"other.ashfox"}\n{"op":"state"}\n{"op":"close"}\n',
+  });
+  assert.equal(host.status, 0, host.stderr);
+  const replies = host.stdout
+    .trim()
+    .split('\n')
+    .map((line) => JSON.parse(line));
+  assert.deepEqual(
+    replies.map((r) => r.ok),
+    [true, false, true, true],
+  );
+  assert.equal(replies[0].state.revision.world, 'salt_pan_fixture');
+  assert.ok(
+    replies.every(
+      (r) => !r.bytes && r.state.revision.baseDigest === replies[0].state.revision.baseDigest,
+    ),
+  );
 });
