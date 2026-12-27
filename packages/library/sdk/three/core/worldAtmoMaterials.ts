@@ -180,7 +180,7 @@ function bindAerialWorldMaterial(
         .replace('#include <common>', `#include <common>\n${aerial.fragPars}`)
         .replace(
           '#include <lights_fragment_begin>',
-          `${aerial.wetnessBody}\n#include <lights_fragment_begin>`,
+          `totalEmissiveRadiance *= uAshfoxRoomLight.x;\n${aerial.wetnessBody}\n#include <lights_fragment_begin>`,
         )
         .replace('#include <aomap_fragment>', aerial.lightsBody)
         // Physical sky radiance is linear HDR. Composite before the common tone map

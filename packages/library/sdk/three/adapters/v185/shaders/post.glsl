@@ -154,15 +154,8 @@ vec3 ashfoxPostStormEnvRadiance(
   float skyLum = ashfoxPostLuma(baseSky);
   vec3 desat = mix(baseSky, vec3(skyLum), s * 0.85);
   vec3 dayOvercast = mix(desat, vec3(skyLum * mix(0.88, 0.62, cov)), s * 0.45);
-  float nightStorm = s * (1.0 - day);
-  vec3 stormGlow = vec3(
-    mix(0.0008, 0.0018, smoothstep(0.0, 0.45, h)),
-    mix(0.0012, 0.0026, smoothstep(0.0, 0.45, h)),
-    mix(0.0024, 0.0048, smoothstep(0.0, 0.45, h))
-  );
-  vec3 liveSky = mix(dayOvercast, max(dayOvercast, stormGlow), nightStorm * 0.9);
   float groundDim = mix(0.28, 1.0, smoothstep(-0.15, 0.15, worldReflDir.y));
-  return max(liveSky, vec3(0.0)) * groundDim;
+  return max(dayOvercast, vec3(0.0)) * groundDim;
 }
 
 vec3 ashfoxPostBloomThreshold(vec3 emissiveLinear, float threshold, float knee) {
@@ -679,6 +672,7 @@ uniform sampler2D uEmissiveMap;
 #endif
 uniform vec3 uEmissiveColor;
 uniform float uEmissiveIntensity;
+uniform float uScenePreExposure;
 uniform float uEmissiveVertexColor;
 uniform float uIsTransparent;
 uniform float uStaticAo;
@@ -943,6 +937,7 @@ void main() {
     em = vAtlasLayer > uSurfaceGlowFrom - 0.5 ? em * surfaceBase.rgb : vec3(0.0);
     em += uSurfaceEmission[surfaceLayer] * surfaceBase.rgb;
   #endif
+  em *= uScenePreExposure;
   float emLuma = max(em.r, max(em.g, em.b));
   float emMask = emLuma > 0.001 ? 1.0 : 0.0;
 

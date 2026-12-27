@@ -153,7 +153,7 @@ const runWorldLookIblWebgl = async (): Promise<void> => {
         const mkProbe = (shadowed: boolean) => {
           renderer.shadowMap.enabled = shadowed;
           const sc = new THREE.Scene(), rt = new THREE.Group();
-          rt.userData.worldMeta = { size: 256, worldState: { defaultStage: p.defaultNoon.stage, timeStages: [p.defaultNoon] }, atmosphere: p.sunlit };
+          rt.userData.worldMeta = { size: 256, worldState: { defaultStage: p.defaultNoon.stage, timeStages: p.defaultStages }, atmosphere: p.sunlit };
           const a = createAshfoxWorldAtmosphere(sc, renderer);
           a.attach(rt, new THREE.PerspectiveCamera(48, 1, 0.25, 600));
           const read = (st: any, wm: number) => {
@@ -186,12 +186,14 @@ const runWorldLookIblWebgl = async (): Promise<void> => {
     {
       NOON,
       defaultNoon,
+      defaultStages,
       defaultNight,
       GOLDEN,
       NIGHT,
       sunlit: defaultAtmo,
       overcast: baseAtmosphere({
         preset: 'overcast_moody',
+        photometry: defaultAtmo.photometry.map(a => ({ ...a, sunLux: a.sunLux / 2 })),
         sunKeyRgb: [0.72, 0.74, 0.78],
         skyBounceRgb: [0.34, 0.38, 0.46],
         groundBounceRgb: [94, 102, 88],
@@ -285,7 +287,7 @@ const runWorldLookIblWebgl = async (): Promise<void> => {
       `tw sync/rev s=${row[0]} w=${row[1]}`,
     );
     assert.ok(
-      d1 < 0.005 && d1 < d2 && d2 < d3 && Math.abs(kl[9]! - kl[10]!) < 1e-5 && kl[11]! <= kl[3]!,
+      d1 < 0.005 && d1 < d2 && d2 < d3 && kl[9]! < kl[10]! && kl[11]! > kl[3]!,
       `tw continuity s=${row[0]} w=${row[1]} d=${[d1, d2, d3]}`,
     );
   }

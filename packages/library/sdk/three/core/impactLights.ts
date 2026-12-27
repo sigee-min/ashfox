@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { lampChromaticity } from './worldInteriorLighting';
 import { LIGHT_ACTIVE_RANGE_M, type RankedLight } from './worldLightRank';
 import type { resolveImpact } from '../../spec/impact';
 
@@ -111,7 +112,7 @@ export class AshfoxImpactLights {
     if (target.key && target.score >= score) return;
     target.key = key;
     target.move(at, range);
-    target.color.fromArray(flash.color);
+    lampChromaticity(target.color.fromArray(flash.color));
     target.score = score;
     target.power = power;
     target.range = range;
@@ -167,11 +168,11 @@ export class AshfoxImpactLights {
   }
 
   /** Room masks are ready. Keep transient flux out of the exposure meter and lamp ranking. */
-  illuminate(lux: number) {
+  illuminate(preExposure: number) {
     for (const pulse of this.pulses) {
       if (!pulse.slot) continue;
       pulse.slot.entry = undefined;
-      pulse.slot.light.power = (pulse.power * (1 - pulse.age / pulse.duration) ** 2) / lux;
+      pulse.slot.light.power = pulse.power * (1 - pulse.age / pulse.duration) ** 2 * preExposure;
     }
   }
 }

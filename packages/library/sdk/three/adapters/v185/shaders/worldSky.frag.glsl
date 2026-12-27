@@ -121,15 +121,6 @@ const float ASHFOX_ATMO_PLANET_R_KM = 6360.0;
 const float ASHFOX_ATMO_TOP_R_KM = 6420.0;
 const float ASHFOX_SUN_ANGULAR_RADIUS_RAD = 0.004654211;
 const float ASHFOX_HORIZON_REFRAC_RAD = 0.009948377;
-const vec3 ASHFOX_STORM_GLOW_HORIZON = vec3(0.0008, 0.0012, 0.0024);
-const vec3 ASHFOX_STORM_GLOW_ZENITH = vec3(0.0018, 0.0026, 0.0048);
-
-// Moonless stormy night sky glow shared across sky dome, wet reflections, and SSR misses.
-vec3 ashfoxNightStormGlow(float h) {
-  float t = smoothstep(0.0, 0.45, max(h, 0.0));
-  return mix(ASHFOX_STORM_GLOW_HORIZON, ASHFOX_STORM_GLOW_ZENITH, t);
-}
-
 // Analytic distance from radius r along direction cosine mu to concentric sphere of radius targetR.
 float ashfoxAtmoRayDist(float r, float mu, float targetR) {
   float disc = r * r * (mu * mu - 1.0) + targetR * targetR;
@@ -281,7 +272,7 @@ mat3 ashfoxSkyTerms(
 
   // Atmospheric scattering integrates top-of-atmosphere solar irradiance (sunLuma);
   // passing pre-reddened ground sunColor would double-attenuate blue wavelengths via odSun.
-  float sunLuma = max(dot(sunColor, vec3(0.2126, 0.7152, 0.0722)), 0.0001);
+  float sunLuma = max(dot(sunColor, vec3(0.2126, 0.7152, 0.0722)), 0.0);
   vec3 rayleighSun = vec3(sunLuma);
   vec3 rTerm = sumR * betaR * (18.0 * rayleighSun);
   vec3 mTerm = sumM * (betaMScat * 18.0 * sunColor);
@@ -309,6 +300,20 @@ vec3 ashfoxSkyFromTerms(vec3 dir, vec3 sunDir, vec3 sunColor, float alpenglow, m
   float sunAlign = cPos * cPos;
   scatter += sunColor * vec3(0.24, 0.11, 0.03) * lowHorizon * sunAlign;
 
+  // Stereographic coordinates keep stars fixed to the celestial sphere. The
+  // sky supplies their energy before cloud extinction and camera exposure.
+  if (sunDir.y < -0.04 && dir.y > 0.0) {
+    vec2 coord = dir.xz * (110.0 / (1.0 + dir.y));
+    vec2 cell = floor(coord);
+    vec3 seed = fract(cell.xyx * vec3(0.1031, 0.1030, 0.0973));
+    seed += dot(seed, seed.yzx + 33.33);
+    vec3 star = fract((seed.xxy + seed.yzz) * seed.zyx);
+    float size = 0.045 / (1.0 + dir.y);
+    float radius = length(fract(coord) - (star.xy * 0.8 + 0.1));
+    float visible = smoothstep(0.04, 0.2, -sunDir.y) * smoothstep(0.0, 0.14, dir.y);
+    float energy = dot(terms[2], vec3(0.2126, 0.7152, 0.0722));
+    scatter += vec3(energy * visible * max(0.0, star.z - 0.89) * 3400.0 * (1.0 - smoothstep(0.0, size, radius)));
+  }
   return max(scatter, vec3(0.0));
 }
 
@@ -832,11 +837,6 @@ void main() {
   vec3 effHaze = uHaze;
   vec3 effGround = uGround;
   vec3 scatter = rawScatter;
-  float nightStorm = storm * (1.0 - dayHaze);
-  if (nightStorm > 0.001) {
-    // Moonless stormy night sky: faint cold slate silhouette only, zero daytime float.
-    scatter = mix(scatter, max(scatter, ashfoxNightStormGlow(max(h, 0.0))), nightStorm * 0.9);
-  }
   vec3 sunDisc = ashfoxEvalSunDisc(dir, uSunDir, effSunColor, ashfoxSkyTable(h, 3.0));
   vec4 cloud = vec4(0.0);
 #ifdef ASHFOX_CLOUD_BLOCKS
@@ -883,18 +883,14 @@ void main() {
   ashfoxCloudOut = cloud;
   ashfoxCodeOut = vec4(sRGBTransferOETF(vec4(shown, 1.0)).rgb, 1.0);
 #else
-  float nightHor = mix(0.0006, 0.0018, storm);
-  vec3 col = mix(scatter, mix(effHaze * mix(nightHor, 1.0, dayHaze), effGround, 0.45), 1.0 - smoothstep(-0.04, 0.0, h));
+  vec3 col = mix(scatter, mix(effHaze, effGround, 0.45), 1.0 - smoothstep(-0.04, 0.0, h));
   col = col * (1.0 - cloud.a) + cloud.rgb;
 
   float sunTrans = clamp(1.0 - cloud.a, 0.0, 1.0);
   col += sunDisc * sunTrans;
   if (uRainHaze > 0.001) {
     float hazeLuma = dot(effHaze, vec3(0.2126, 0.7152, 0.0722));
-    vec3 mistCol = mix(effHaze, vec3(hazeLuma), 0.78 + 0.22 * storm) * mix(nightHor, mix(0.68, 0.36, storm), dayHaze);
-    if (nightStorm > 0.001) {
-      mistCol = mix(mistCol, vec3(0.0012, 0.0016, 0.003), nightStorm * 0.9);
-    }
+    vec3 mistCol = mix(effHaze, vec3(hazeLuma), 0.78 + 0.22 * storm) * mix(1.0, mix(0.68, 0.36, storm), dayHaze);
     float band = exp(-max(h, 0.0) * mix(5.6, 3.8, storm));
     col = mix(col, mistCol, clamp(uRainHaze * 0.62 * band, 0.0, 0.72));
   }

@@ -498,6 +498,11 @@ const refresh = (
 };
 const luma = (c: THREE.Color) => 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b;
 
+export function lampChromaticity(color: THREE.Color) {
+  const y = luma(color);
+  return y > 0 ? color.multiplyScalar(1 / y) : color;
+}
+
 // Enclosed sources belong to the receiver, independent of the camera's point
 // budget. Two texels per source immediately precede the receiver grid.
 type Fixtures = ReadonlyMap<string, AshfoxWorldNightLight>;
@@ -516,7 +521,7 @@ const writeFixtures = (
       const source = fixtures.get(id);
       if (!source) continue;
       // Meter nominal power once, independent of flicker and point-slot ownership.
-      power.set(source.color).multiplyScalar(source.intensity);
+      lampChromaticity(power.set(source.color)).multiplyScalar(source.intensity);
       room.flux += 4 * Math.PI * luma(power);
       if (slots.some((slot) => slot.entry?.source.data.id === id)) continue;
       const at = (room.start - 2 * ++count) * 4;
@@ -532,17 +537,25 @@ const writeFixtures = (
 
 // Average flux per wall area, metered before exposure. A still samples the
 // settled value. A moving eye adapts more slowly to the dark than to the sun.
-const meter = (room: Room | undefined, lamps: LampHazeUniforms | undefined, slots: Sources) => {
+const meter = (
+  room: Room | undefined,
+  lamps: LampHazeUniforms | undefined,
+  slots: Sources,
+  schedule?: ResolvedLightSchedule,
+) => {
   if (!room) return 0;
   const sky = lamps?.uAshfoxRoomSky.value;
   let energy =
-    room.flux / (room.surface * (lamps?.uAshfoxRoomLight.value.x ?? 1)) +
-    (sky ? room.sky * luma(sky) : 0);
+    (room.flux * (schedule?.preExposure ?? 1)) / room.surface + (sky ? room.sky * luma(sky) : 0);
   for (const { light, entry } of slots)
     if (!entry?.source.data.room && light.visible && room.box.containsPoint(light.position))
       energy += (4 * Math.PI * light.intensity * luma(light.color)) / room.surface;
   // A Lambertian mid-grey card reflects irradiance divided by pi.
-  return THREE.MathUtils.clamp(Math.log2(Math.PI / (energy * room.returnGain)), 0, 4);
+  return THREE.MathUtils.clamp(
+    Math.log2(Math.PI / (energy * room.returnGain)),
+    schedule?.minShift ?? 0,
+    schedule?.maxShift ?? 0,
+  );
 };
 
 export interface RoomPlacement {
@@ -675,12 +688,12 @@ export const windowRadiance = (
     color.setRGB(0, 0, 0);
     for (const source of sources) {
       const lamp = fixtures.get(id + '/' + source.id);
-      if (lamp) color.add(tint.set(lamp.color).multiplyScalar(lamp.intensity * source.fraction));
+      if (lamp)
+        color.add(
+          lampChromaticity(tint.set(lamp.color)).multiplyScalar(lamp.intensity * source.fraction),
+        );
     }
-    // The separate under-lamp peaks cannot all land on the same wall.
-    // Limit their combined return to diffuse white, preserving the lamp tint.
-    const peak = Math.max(color.r, color.g, color.b) * gain;
-    color.multiplyScalar(WALL_CEILING_REFLECTANCE / Math.max(schedule?.luxPerUnit ?? 1, peak));
+    color.multiplyScalar(WALL_CEILING_REFLECTANCE * (schedule?.preExposure ?? 1));
     if (day) {
       sun.fromArray(day.direction).applyAxisAngle(THREE.Object3D.DEFAULT_UP, (-turn * Math.PI) / 2);
       const projected = openings.reduce((sum, n) => sum + Math.max(0, sun.dot(n)), 0);
@@ -791,13 +804,13 @@ export const createRoomLight = (getSlots: () => Sources) => {
       windows.schedule = schedule;
       frame.copy(root.matrixWorld).invert();
       if (lamps) {
-        lamps.uAshfoxRoomLight.value.set(schedule?.luxPerUnit ?? 1, time);
+        lamps.uAshfoxRoomLight.value.set(schedule?.preExposure ?? 1, time);
         lamps.uAshfoxLampFrame.value = frame;
         lamps.uAshfoxRooms.value = table?.texture ?? null;
         lamps.uAshfoxRoomCell.value = cell;
       }
       const room = rooms.find((r) => r.box.containsPoint(eye));
-      const target = meter(room, lamps, slots);
+      const target = meter(room, lamps, slots, schedule);
       if (dt > 0) ev = THREE.MathUtils.damp(ev, target, target > ev ? 2 : 4, dt);
       else if (dt === 0) ev = target;
       if (Math.abs(ev - target) < 1e-4) ev = target;

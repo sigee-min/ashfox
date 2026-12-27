@@ -193,7 +193,7 @@ const run = async (): Promise<void> => {
         draw.flush();
         const active = regionalFixtures(header,placements,new Map([['0/bulb',true]]));
         pool.setLights(active);
-        pool.setStage(mode,{luxPerUnit:lux,outdoorLightLevel:mode==='day'?0:1});
+        pool.setStage(mode,{preExposure:1/lux,outdoorLightLevel:mode==='day'?0:1});
         pool.update(camera,0); draw.lightWindows(pool.rooms.windows);
         if (mode==='day' || mode==='night') {
           camera.position.y = 2;

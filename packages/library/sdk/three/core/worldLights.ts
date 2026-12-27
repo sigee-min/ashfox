@@ -7,7 +7,7 @@ import { LOOK_QUALITY_TIERS, type LookQualitySpec, type LookQualityTier } from '
 import { threeAdapter } from './adapter';
 import { collectRootMeshes } from './helpers';
 import { AshfoxImpactLights, impactShare } from './impactLights';
-import { createRoomLight } from './worldInteriorLighting';
+import { createRoomLight, lampChromaticity } from './worldInteriorLighting';
 import type { LampHazeUniforms } from './lampHaze';
 import { WorldFrameClock } from './worldFrame';
 import { pointSources } from './regionalCasters';
@@ -283,8 +283,8 @@ function updatePointSlot(
   }
   const phase = elapsed * 3.3 + source.phase;
   const flicker = 1 + (data.flicker ?? 0) * (Math.sin(phase) * 0.7 + Math.sin(phase * 2.63) * 0.3);
-  slot.light.color.set(data.color);
-  slot.light.intensity = (data.intensity * slot.power * flicker) / (schedule?.luxPerUnit ?? 1);
+  lampChromaticity(slot.light.color.set(data.color));
+  slot.light.intensity = data.intensity * slot.power * flicker * (schedule?.preExposure ?? 1);
 }
 
 function readLampGlow(material: THREE.Material): LampGlow | undefined {
@@ -703,7 +703,7 @@ export function createWorldLighting(
       impacts.update(slots, location, dt);
       syncLampRooms(slots, lamps);
       rooms.update(root, location, dt, lamps, fixtures, resolvedSchedule, lightTime.value);
-      impacts.illuminate(resolvedSchedule?.luxPerUnit ?? 1);
+      impacts.illuminate(resolvedSchedule?.preExposure ?? 1);
     },
     bindWindows(part: THREE.Object3D, meshes?: readonly THREE.Mesh[]): () => void {
       if (chunks.has(part)) return () => controller.unbindWindows(part);

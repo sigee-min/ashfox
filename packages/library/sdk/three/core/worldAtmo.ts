@@ -36,7 +36,6 @@ import {
   computeWorldFogDensity,
   computeWorldStageParams,
   evalCloudSolarSlab,
-  nightStormHorizonLuma,
   resolveWorldAtmoStage,
   type ResolvedLightSchedule,
   type ResolvedWorldAtmoStage,
@@ -845,7 +844,6 @@ const CSM_LIGHT_MARGIN = 120;
 const CSM_SHADOW_BIAS = -0.00035;
 const CSM_SHADOW_NORMAL_BIAS = 0.045;
 const CSM_SHADOW_RADIUS = 2.0;
-const NIGHT_FOG_SCALE = 0.001;
 const DAY_AMBIENT_CHROMATICITY_MIX = 0.55;
 
 const colorLuma = (c: THREE.Color): number => 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b;
@@ -892,7 +890,7 @@ function updateWaterLight(
     .lerp(water.skyColor, 0.5)
     .multiplyScalar(p.horizonDaylight)
     .lerp(roomSky, p.nightWeight);
-  water.sunColor.copy(sun).multiplyScalar(p.waterKeyScale);
+  water.sunColor.copy(sun).multiplyScalar(p.sun.sunIntensity);
 }
 
 export interface AshfoxAerialUniforms {
@@ -1108,6 +1106,7 @@ const updateStageHemiAndSun = (
     hemi.color.lerp(sky, p.nightWeight);
     hemi.groundColor.lerp(ground, p.nightWeight);
   }
+  normalizeByLuma(hemi.color);
   hemi.intensity = p.hemiIntensity;
   lamps.uAshfoxRoomSky.value.copy(hemi.color).multiplyScalar(hemi.intensity);
 };
@@ -1119,10 +1118,9 @@ const syncRainMistAerial = (
 ): void => {
   if (rainHaze <= 0) return;
   const mistMix = rainHaze * (0.78 + 0.14 * (1 - horizonDaylight));
-  const minLuma = nightStormHorizonLuma(rainHaze, horizonDaylight);
-  blendRainMistInto(aerial.uAerialHorizonBase.value, mistMix, minLuma, true, horizonDaylight);
-  blendRainMistInto(aerial.uAerialHorizonRayleigh.value, mistMix, 0, false, horizonDaylight);
-  blendRainMistInto(aerial.uAerialUpperRayleigh.value, mistMix, 0, false, horizonDaylight);
+  blendRainMistInto(aerial.uAerialHorizonBase.value, mistMix);
+  blendRainMistInto(aerial.uAerialHorizonRayleigh.value, mistMix);
+  blendRainMistInto(aerial.uAerialUpperRayleigh.value, mistMix);
   aerial.uAerialHorizonMie.value.multiplyScalar(1 - 0.72 * rainHaze);
 };
 
@@ -1134,16 +1132,9 @@ const syncFogAndClear = (
   horizonDaylight: number,
   rainHaze: number,
 ): THREE.FogExp2 => {
-  const fogMul = NIGHT_FOG_SCALE + (1 - NIGHT_FOG_SCALE) * horizonDaylight;
-  gradeMie.set(haze.r * fogMul, haze.g * fogMul, haze.b * fogMul);
+  gradeMie.set(haze.r, haze.g, haze.b);
   if (rainHaze > 0) {
-    blendRainMistInto(
-      gradeMie,
-      rainHaze * (0.48 + 0.34 * (1 - horizonDaylight)),
-      nightStormHorizonLuma(rainHaze, horizonDaylight),
-      true,
-      horizonDaylight,
-    );
+    blendRainMistInto(gradeMie, rainHaze * (0.48 + 0.34 * (1 - horizonDaylight)));
   }
   if (fog) {
     fog.color.setRGB(gradeMie.x, gradeMie.y, gradeMie.z);
@@ -1393,6 +1384,7 @@ const resolveStageLook = (
     plain?.stage,
     tuning,
     meta?.atmosphere,
+    meta?.worldState?.timeStages,
   );
   const metaProfile = meta?.worldState?.urbanStageLighting;
   const p = computeWorldStageParams(resolved, weatherMult, metaProfile, tuning);
@@ -1400,7 +1392,7 @@ const resolveStageLook = (
   if (p.nightness > tuning.nightKeyTintThreshold)
     tintedSun.lerp(nightSkyFill, p.nightness * tuning.nightKeyTintMix);
   // The sky integrates the solar spectrum even while the moon lights surfaces.
-  normalizeByLuma(tintedSun, p.sun.daylight);
+  normalizeByLuma(tintedSun);
   const sky: SkyLutInputs = {
     uSunDir: uVal(new THREE.Vector3(...p.sun.sunDir).normalize()),
     uSunColor: uVal(tintedSun.clone().multiplyScalar(p.skySunScale)),
@@ -1429,6 +1421,9 @@ const resolveStageLook = (
       normalizeByLuma(tintedSun);
     }
   }
+  const mean = p.hemiIntensity / Math.PI;
+  normalizeByLuma(sky.uZenith.value).multiplyScalar(mean);
+  normalizeByLuma(sky.uHorizon.value).multiplyScalar(mean);
   return { meta, resolved, metaProfile, p, tintedSun, sky, weatherMult };
 };
 
@@ -1555,6 +1550,7 @@ export function createAshfoxWorldAtmosphere(
     (worldRoot?.userData as { worldMeta?: WorldAtmoMeta } | undefined)?.worldMeta;
   const sceneUd = scene.userData as {
     __ashfoxStage?: string;
+    __ashfoxPreExposure?: number;
     __ashfoxAtmosphereProfile?: boolean;
     __ashfoxAerial?: AshfoxAerialUniforms;
   };
@@ -1751,7 +1747,9 @@ export function createAshfoxWorldAtmosphere(
     sunDir.copy(sky.uSunDir.value);
     lightDir.set(sun.lightDir[0], sun.lightDir[1], sun.lightDir[2]).normalize();
     copySkyInputs(skyU, sky);
-    skyU.uHaze.value.set(resolved.fogColor);
+    normalizeByLuma(skyU.uHaze.value.set(resolved.fogColor)).multiplyScalar(
+      p.hemiIntensity / Math.PI,
+    );
     skyU.uCloudCover.value = resolved.cloudCoverage;
     skyU.uCloudAltitude.value = resolved.cloudAltitude;
     skyU.uCloudDensity.value = resolved.cloudDensity;
@@ -1811,6 +1809,8 @@ export function createAshfoxWorldAtmosphere(
       p.horizonDaylight,
       tier,
     );
+    lampHazeUniforms.uAshfoxRoomLight.value.x = p.schedule.preExposure;
+    sceneUd.__ashfoxPreExposure = p.schedule.preExposure;
     sceneUd.__ashfoxStage = resolved.stage;
     sceneUd.__ashfoxAtmosphereProfile = metaProfile;
     fog = syncFogAndClear(
@@ -1935,6 +1935,7 @@ export function createAshfoxWorldAtmosphere(
       fog = null;
       clearEnvBake(false);
       envContextDirty = false;
+      delete sceneUd.__ashfoxPreExposure;
       skyLut.dispose();
       sharedSunVis?.detachCsm(csm);
       sharedSunVis?.setUniformMirror(null);

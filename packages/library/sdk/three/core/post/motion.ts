@@ -599,6 +599,7 @@ export class PostMotionPass {
         uEmissiveMap: { value: this.fallbackTex },
         uEmissiveColor: { value: new THREE.Color(0, 0, 0) },
         uEmissiveIntensity: { value: 0 },
+        uScenePreExposure: { value: 1 },
         uIsTransparent: { value: 0 },
         uForceReactive: { value: 0 },
       },
