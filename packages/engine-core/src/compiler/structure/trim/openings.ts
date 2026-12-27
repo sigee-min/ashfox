@@ -67,6 +67,7 @@ const emitRecessHorizontal = (
       op.wall,
       [-depth, 0, uStart, uEnd, 14.5, 16, o.jambTile, DIR_BIT.up],
       smp,
+      [cx, y + 1, cz],
     );
   }
   if (y === op.from[1] && y - 1 >= 0 && trimSolid(t, cx, y - 1, cz)) {
@@ -76,6 +77,7 @@ const emitRecessHorizontal = (
       op.wall,
       [-depth, 0, uStart, uEnd, 0, 1.5, o.sillTile, DIR_BIT.down],
       smp,
+      [cx, y - 1, cz],
     );
   }
   return count;
@@ -115,6 +117,7 @@ const emitRecessCell = (
       op.wall,
       [-depth, 0, 0, 1.5, 0, 16, o.jambTile, skip],
       smp,
+      [cx - tx, y, cz - tz],
     );
   }
   if (hasRight) {
@@ -125,6 +128,7 @@ const emitRecessCell = (
       op.wall,
       [-depth, 0, 14.5, 16, 0, 16, o.jambTile, skip],
       smp,
+      [cx + tx, y, cz + tz],
     );
   }
   return (

@@ -4,6 +4,7 @@ import * as THREE from 'three';
 import type { RegionalArrays, RegionalArrayName } from '../../spec/regionalIndex';
 import type { livePlacements } from './gameplay/edits/catalog';
 import { threeAdapter } from './adapter';
+import { openVoxelRegion } from './voxel/region';
 
 interface Plane {
   name: string;
@@ -254,7 +255,16 @@ export function regionalGeometry(arrays: RegionalArrays) {
   // A queued read holds only its transport bytes. At most one decoded file and its
   // packed result coexist per reader, irrespective of how many placements arrive.
   let tail = Promise.resolve();
+  const openVoxels: typeof openVoxelRegion = async (...args) => {
+    life.signal.throwIfAborted();
+    const result = await openVoxelRegion(...args);
+    if (life.signal.aborted) result.runtime.dispose();
+    life.signal.throwIfAborted();
+    result.runtime.retainUntil(life.signal);
+    return result;
+  };
   return {
+    openVoxels,
     read(bytes: Uint8Array<ArrayBuffer>, signal?: AbortSignal) {
       const result = tail.then(() => read(bytes, signal));
       tail = result.then(

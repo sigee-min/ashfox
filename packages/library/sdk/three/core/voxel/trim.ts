@@ -1,0 +1,150 @@
+import * as THREE from 'three';
+import type { RegionalVoxelDirectory } from '../../../spec/regionalIndex';
+import {
+  checkVoxel,
+  voxelTrimDigest,
+  voxelTrimRuns,
+  type VoxelTrimTables,
+  type VoxelTrim,
+} from '../../../spec/regionalVoxels';
+import type { ThreeGltf } from '../adapter';
+import { verifiedRegionalFile } from '../regionalSource';
+
+type VoxelModels = { exterior: ThreeGltf; interior?: ThreeGltf };
+interface VoxelTrimSource {
+  points: THREE.DataTexture;
+  triangles: number;
+  panes: boolean;
+  bounds: THREE.Box3;
+  rows: VoxelTrim[];
+}
+
+// GLTFLoader keeps the quantization transform on joint zero for leaf rigs.
+function voxelTrimPart(mesh: THREE.Mesh, origin: THREE.Matrix4) {
+  const skin = (mesh as THREE.SkinnedMesh).skeleton;
+  const transform = origin.clone();
+  if (skin) transform.multiply(skin.bones[0]!.matrixWorld).multiply(skin.boneInverses[0]!);
+  else transform.multiply(mesh.matrixWorld);
+  return {
+    point: new THREE.Vector3(),
+    n: new THREE.Vector3(),
+    t: new THREE.Vector3(),
+    geometry: mesh.geometry,
+    pane: !!(mesh.material as THREE.Material).userData.ashfoxPane,
+    transform,
+    normal: new THREE.Matrix3().getNormalMatrix(transform),
+  };
+}
+
+function writeVoxelTrim(
+  out: Float32Array,
+  k: number,
+  part: ReturnType<typeof voxelTrimPart>,
+  start: number,
+  count: number,
+  id: number,
+  bounds: THREE.Box3,
+) {
+  const { geometry, transform, normal, pane, point, n, t } = part;
+  const a = geometry.attributes,
+    index = geometry.index!;
+  checkVoxel(index && start + count <= index.count && (pane || (a.ashfoxLayer && a._pom_bounds)));
+  for (let i = start; i < start + count; i++) {
+    const j = index.getX(i);
+    point.fromBufferAttribute(a.position!, j).applyMatrix4(transform);
+    bounds.expandByPoint(point);
+    if (a.normal!.itemSize === 1) {
+      const code = a.normal!.getX(j) - 8;
+      n.set(0, 0, 0).setComponent(code >> 1, code & 1 ? -1 : 1);
+    } else n.fromBufferAttribute(a.normal!, j);
+    n.applyNormalMatrix(normal);
+    t.fromBufferAttribute(a.tangent!, j).transformDirection(transform);
+    point.toArray(out, k);
+    out[k + 3] = a.ashfoxLayer?.getX(j) ?? 0;
+    n.toArray(out, k + 4);
+    out[k + 7] = a.color?.getX(j) ?? 1;
+    t.toArray(out, k + 8);
+    out[k + 11] = a.tangent!.getW(j);
+    out[k + 12] = a.uv!.getX(j);
+    out[k + 13] = a.uv!.getY(j);
+    out[k + 14] = id;
+    out[k + 15] = Number(pane);
+    const payload = pane ? a.color! : a._pom_bounds!;
+    for (let c = 0; c < 4; c++) out[k + 16 + c] = payload.getComponent(j, c);
+    k += 20;
+  }
+  return k;
+}
+
+// Upload one immutable view of just the authored trim ranges for all occurrences.
+// The existing opaque draw pulls a triangle with a degenerate fourth corner.
+async function voxelTrims(d: RegionalVoxelDirectory, tables: VoxelTrimTables, models: VoxelModels) {
+  checkVoxel(models.exterior && d.bricks.length);
+  const rows: VoxelTrim[] = [];
+  let count = 0;
+  const [width, , depth] = d.size!;
+  const [x, y, z] = d.bricks[0]!.at;
+  const origin = new THREE.Matrix4().makeTranslation(
+    width / 2 - 16 * x,
+    -d.originY! - 16 * y,
+    depth / 2 - 16 * z,
+  );
+  for (const role of ['exterior', 'interior'] as const) {
+    const model = models[role];
+    const table = tables[role];
+    checkVoxel(!!model === !!table);
+    if (!table || !model) continue;
+    const { buffer, byteOffset, byteLength } = table.data;
+    const bytes = new Uint8Array(buffer as ArrayBuffer, byteOffset, byteLength);
+    await verifiedRegionalFile(bytes, 'sha256:' + voxelTrimDigest(model.parser.json), 'voxel trim');
+    count += voxelTrimRuns(table, model.parser.json);
+  }
+  if (!count) return;
+  const height = Math.ceil((count * 5) / 1024);
+  const data = new Float32Array(height * 4096),
+    bounds = new THREE.Box3();
+  let k = 0,
+    panes = false;
+  for (const role of ['exterior', 'interior'] as const) {
+    const table = tables[role],
+      model = models[role];
+    if (!table || !model) continue;
+    const parts = new Map<number, ReturnType<typeof voxelTrimPart>>();
+    model.scene.traverse((node) => {
+      const mesh = node as THREE.Mesh;
+      if (!mesh.isMesh) return;
+      const ref = model.parser.associations.get(mesh) as { meshes: number; primitives: number };
+      parts.set(ref.meshes * 65536 + ref.primitives, voxelTrimPart(mesh, origin));
+    });
+    const base = rows.length;
+    for (const row of table.rows) rows.push(row);
+    voxelTrimRuns(table, model.parser.json, (key, start, n, id) => {
+      const part = parts.get(key);
+      checkVoxel(part);
+      panes ||= part.pane;
+      k = writeVoxelTrim(data, k, part, start, n, base + id, bounds);
+    });
+  }
+  const points = new THREE.DataTexture(data, 1024, height, THREE.RGBAFormat, THREE.FloatType);
+  points.needsUpdate = true;
+  return { points, panes, triangles: count / 3, bounds, rows };
+}
+
+class VoxelTrimPlacement {
+  readonly hidden: Uint32Array;
+  constructor(readonly source: VoxelTrimSource) {
+    this.hidden = new Uint32Array(4 * Math.ceil(source.rows.length / 128));
+  }
+  carrier(id: number) {
+    const word = id >> 5,
+      bit = 1 << (id & 31);
+    let missing = 0;
+    return (shown: boolean) => {
+      missing += shown ? -1 : 1;
+      if (missing) this.hidden[word]! |= bit;
+      else this.hidden[word]! &= ~bit;
+    };
+  }
+}
+export { voxelTrims, VoxelTrimPlacement };
+export type { VoxelModels, VoxelTrimSource };

@@ -163,6 +163,9 @@ const packedCacheBoundary = readonlyByteCache<{
 
 const cloneTex = (asset: TextureAsset): TextureAsset => ({ ...asset, source: { ...asset.source } });
 
+const surfaceKeyOf = (catalog: SurfaceCatalog, id: string) =>
+  surfaceOf(catalog, baseTileId(id)).id + (isMasonryCapTile(id) ? MASONRY_CAP_SUFFIX : '');
+
 // Tile aliases and border references share the same raster and layer record.
 const atlasSlots = (tileIds: readonly string[], catalog: SurfaceCatalog) => {
   const visible = new Set(tileIds);
@@ -175,8 +178,7 @@ const atlasSlots = (tileIds: readonly string[], catalog: SurfaceCatalog) => {
   const aliases = new Map<string, string>();
   const bySurface = new Map<string, number>();
   for (const id of [...visible].sort(compareText)) {
-    const surfaceKey =
-      surfaceOf(catalog, baseTileId(id)).id + (isMasonryCapTile(id) ? MASONRY_CAP_SUFFIX : '');
+    const surfaceKey = surfaceKeyOf(catalog, id);
     const slot = bySurface.get(surfaceKey) ?? sorted.length;
     if (slot === sorted.length) {
       bySurface.set(surfaceKey, slot);
@@ -244,7 +246,7 @@ const buildPackedLayerAtlas = (
   const surfaceTiles = sorted.map((id) => {
     const { x, y, width: w, height: h } = layout.placements.get(id)!;
     return {
-      surface: surfaceOf(catalog, baseTileId(id)).id,
+      surface: surfaceKeyOf(catalog, id),
       rect: [x / width, y / height, w / width, h / height] as const,
       layer: layerMetadata(surfaceOf(catalog, baseTileId(id)), slots),
     };
@@ -327,7 +329,7 @@ const buildSingleTileTexture = (
     ...(isPaneTile(catalog, tileId) ? { metadata: { ashfoxPane: paneHue(tileId, surface) } } : {}),
     surfaceTiles: [
       {
-        surface: surfaceOf(catalog, baseTileId(tileId)).id,
+        surface: surfaceKeyOf(catalog, tileId),
         rect: [0, 0, 1, 1] as const,
         layer: layerMetadata(
           surfaceOf(catalog, baseTileId(tileId)),

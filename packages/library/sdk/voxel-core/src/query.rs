@@ -89,10 +89,13 @@ impl World<'_> {
         let point =
             |r: [u8; 3]| core::array::from_fn(|a| p.1[a] as f64 + fraction(b.palette, r[a]) as f64);
         for shape in b.palette.state(b.state).unwrap().boxes() {
-            let solid = Bounds {
+            let mut solid = Bounds {
                 min: point(shape.low),
                 max: point(shape.high),
             };
+            if b.surface.flags & 32 != 0 && bounds.min != bounds.max {
+                solid.max[1] = p.1[1] as f64 + 1.5;
+            }
             if let Some((time, normal)) = bounds.contact(v, solid)
                 && best.is_none_or(|h| time < h.time)
             {
@@ -167,7 +170,7 @@ impl World<'_> {
         }
         let mut best = None;
         let mut credit = self.budget.steps;
-        for y in lo[1]..=hi[1] {
+        for y in lo[1].saturating_sub(1)..=hi[1] {
             for z in lo[2]..=hi[2] {
                 let mut x = lo[0];
                 loop {

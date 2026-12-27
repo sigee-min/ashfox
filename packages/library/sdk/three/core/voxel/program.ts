@@ -1,0 +1,194 @@
+/** Compact quad vertex pulling is identical in depth, distance, ID, G-buffer and lit passes. */
+import * as THREE from 'three';
+import { threeAdapter } from '../adapter';
+import { getArraySurface, getArrayCutout, patchArrayCutout } from '../arraySurface';
+import { bindGbufferProgram } from '../postGbuffer';
+import { clusterIds } from '../post/motion';
+
+interface VoxelTables {
+  voxelCount: { value: number };
+  voxelTrim?: { value: THREE.DataTexture };
+  voxelHidden?: { value: Uint32Array };
+  voxelRows: { value: THREE.DataTexture };
+  voxelLight: { value: THREE.DataTexture };
+}
+const voxelDeclarations = `
+attribute uvec2 ashfoxQuad;
+uniform float voxelUvScale;
+#ifdef VOXEL_TRIM
+uniform highp sampler2D voxelTrim;
+uniform int voxelCount;
+uniform highp uvec4 voxelHidden[VOXEL_TRIM];
+vec4 voxelVertexData(int k) { return texelFetch(voxelTrim,ivec2(k&1023,k>>10),0); }
+#endif
+uniform highp usampler2D voxelRows;
+uniform highp sampler2D voxelLight;
+float voxelEndpoint(int rank){
+  return float(rank >> 6) + uintBitsToFloat(texelFetch(voxelRows,ivec2(rank & 63,0),0).r);
+}
+vec3 voxelPoint(ivec3 p){
+  return vec3(voxelEndpoint(p.x),voxelEndpoint(p.y),voxelEndpoint(p.z));
+}
+varying vec3 voxelLocal;
+flat varying vec3 voxelOutward;
+varying vec4 voxelTint;
+`;
+const voxelVertex = `
+uint qa=ashfoxQuad.x, qb=ashfoxQuad.y;
+int axis=int(qa>>30u), positive=int((qb>>20u)&1u);
+int u=axis==0?2:0, v=3-axis-u;
+ivec3 low=ivec3(uvec3(qa,qa>>10u,qa>>20u)&1023u);
+low[axis]+=positive;
+ivec3 high=low;
+high[u]+=int(qb&1023u)+1;
+high[v]+=int((qb>>10u)&1023u)+1;
+vec3 normal=vec3(0.);
+normal[axis]=float(positive*2-1);
+vec3 faceU=vec3(0.);
+faceU[u]=axis==1?1.:(axis==0?-normal.x:normal.z);
+vec3 faceV=cross(normal,faceU);
+int corner=gl_VertexID;
+ivec3 endpoint=low;
+if((corner==1 || corner==2)!=(faceU[u]<0.))endpoint[u]=high[u];
+if((corner>=2)!=(faceV[v]<0.))endpoint[v]=high[v];
+vec3 position=voxelPoint(endpoint);
+voxelLocal=position;
+voxelOutward=normal;
+int row=int(qb>>21u);
+uvec4 face=texelFetch(voxelRows,ivec2(row&63,1+(row>>6)),0);
+uint ashfoxLayer=face.x;
+vec2 uv=vec2(dot(position,faceU),-dot(position,faceV));
+vec2 limits=vec2(dot(voxelPoint(high)-voxelPoint(low),abs(faceU)),dot(voxelPoint(high)-voxelPoint(low),abs(faceV)));
+vec2 st=vec2(corner==1 || corner==2?limits.x:0.,corner>=2?0.:limits.y);
+vec3 tangentU=faceU;
+if((face.y&1u)!=0u){
+  uv=vec2(-uv.y,uv.x);
+  st=vec2(limits.y-st.y,st.x);
+  limits=limits.yx;
+  tangentU=faceV;
+}
+vec4 tangent=vec4(tangentU,-1.);
+vec4 _pom_bounds=vec4(uv-st,uv-st+limits);
+uv/=voxelUvScale;
+_pom_bounds/=voxelUvScale;
+vec2 uv1=vec2(1.,0.);
+vec4 _sky_edge=vec4(1.,1.,0.,0.);
+vec4 _light_st=vec4(0.,0.,limits);
+vec3 color=vec3(1.);
+if(VOXEL_TERRAIN){
+  ivec3 tick=ivec3(round(position*vec3(1.,2.,1.)));
+  int slot=tick.x+17*tick.z+289*tick.y+9537*(2*axis+positive);
+  vec4 sampleAt=texelFetch(voxelLight,ivec2(slot&63,slot>>6),0);
+  _sky_edge.xy=vec2(sampleAt.x,round(sampleAt.y*255.));
+  _light_st.xy=round(sampleAt.zw*255.);
+  color*=1.-.2*floor(_light_st.x/64.);
+  _light_st.x=mod(_light_st.x,64.);
+}
+voxelTint=vec4(vec3(uvec3(face.z,face.z>>8u,face.z>>16u)&255u)/255.,1.);
+if((face.w>1u)!=VOXEL_PANE)position=vec3(0.);
+#ifdef VOXEL_TRIM
+if(gl_InstanceID>=voxelCount){
+  int k=((gl_InstanceID-voxelCount)*3+min(2,corner))*5;
+  vec4 pos=voxelVertexData(k),norm=voxelVertexData(k+1),stId=voxelVertexData(k+3);
+  int id=int(stId.z);
+  uint hidden=voxelHidden[id>>7][(id>>5)&3] & (1u<<uint(id&31));
+  position=(hidden!=0u||((stId.w>0.)!=VOXEL_PANE))?vec3(0.):pos.xyz;
+  normal=norm.xyz;
+  tangent=voxelVertexData(k+2);
+  ashfoxLayer=uint(pos.w);
+  uv=stId.xy;
+  _pom_bounds=voxelVertexData(k+4);
+  voxelTint=vec4(VOXEL_PANE?_pom_bounds.rgb:vec3(norm.w),0.);
+}
+#endif
+`;
+const voxelLighting = `
+uniform highp sampler2D voxelLight;
+varying vec3 voxelLocal;
+flat varying vec3 voxelOutward;
+varying vec4 voxelTint;
+float voxelVisibility(){
+  vec3 n=voxelOutward;
+  int axis=n.x!=0.?0:(n.y!=0.?1:2);
+  int face=axis*2+int(n[axis]>0.);
+  ivec3 c=clamp(ivec3(floor(voxelLocal-n*.0001)),ivec3(0),ivec3(15));
+  int i=c.x+16*c.z+256*c.y+face*4096;
+  vec4 pair=texelFetch(voxelLight,ivec2((i>>1)&63,i>>7),0);
+  vec2 info=(i&1)==0?pair.rg:pair.ba;
+  uint code=uint(round(info.y*255.));
+  vec4 ao=vec4(uvec4(code,code>>2u,code>>4u,code>>6u)&3u);
+  vec3 u=axis==0?vec3(0.,0.,-n.x):vec3(axis==1?1.:n.z,0.,0.);
+  vec3 q=voxelLocal-vec3(c)-.5;
+  vec2 st=clamp(vec2(dot(q,u),dot(q,cross(n,u)))+.5,0.,1.);
+  if(ao.x+ao.z>ao.y+ao.w){ao=ao.yxwz;st.x=1.-st.x;}
+  vec4 shade=round(255.*mix(.35,1.,info.x)*(1.-ao*(.65/3.)))/255.;
+  return shade.x+(shade.y-shade.x)*st.x+(shade.w-shade.x)*st.y+
+    (shade.x+shade.z-shade.y-shade.w)*min(st.x,st.y);
+}
+`;
+function bindVoxelProgram(mesh: THREE.Mesh, tables: VoxelTables, pane: boolean, terrain: boolean) {
+  const material = mesh.material as THREE.Material;
+  const mask = (tables.voxelHidden?.value.length ?? 0) / 4;
+  const key = '|voxel:' + Number(pane) + Number(terrain) + ':' + mask;
+  const voxelUvScale = { value: getArraySurface(material)?.uvScale ?? 1 };
+  const bridge = threeAdapter().materialHooks;
+  function vertex(
+    shader: Pick<THREE.WebGLProgramParametersWithUniforms, 'uniforms' | 'vertexShader'>,
+  ) {
+    Object.assign(shader.uniforms, tables, { voxelUvScale });
+    shader.vertexShader =
+      (mask ? '#define VOXEL_TRIM ' + mask + '\n' : '') +
+      voxelDeclarations +
+      shader.vertexShader.replace(
+        /void main\s*\(\s*\)\s*\{/,
+        (match) =>
+          match +
+          voxelVertex
+            .replaceAll('VOXEL_PANE', String(pane))
+            .replace('VOXEL_TERRAIN', String(terrain)),
+      );
+  }
+  function install(target: THREE.Material, shadow: boolean) {
+    const previous = bridge.read(target);
+    bridge.install(target, {
+      cacheKey: () => previous.cacheKey?.call(target) + key,
+      compile(shader, renderer) {
+        previous.compile?.call(target, shader, renderer);
+        const cut = getArrayCutout(material);
+        if (shadow && cut) patchArrayCutout(shader, cut);
+        vertex(shader);
+        if (shadow) return;
+        shader.fragmentShader =
+          voxelLighting +
+          shader.fragmentShader.replace(
+            '#include <color_fragment>',
+            `
+          #include <color_fragment>
+          diffuseColor.rgb*=voxelTint.rgb*${terrain ? '1.' : '(voxelTint.a==0.?1.:voxelVisibility())'};
+        `,
+          );
+      },
+    });
+  }
+  install(material, false);
+  const proxy = (shader: THREE.ShaderMaterial) => {
+    vertex(shader);
+    const previous = shader.customProgramCacheKey();
+    shader.customProgramCacheKey = () => previous + key;
+  };
+  bindGbufferProgram(material, proxy);
+  clusterIds.set(mesh, { span: 1, bind: proxy });
+  if (!pane) {
+    mesh.customDepthMaterial = new THREE.MeshDepthMaterial({
+      depthPacking: THREE.RGBADepthPacking,
+      alphaTest: material.alphaTest,
+    });
+    mesh.customDistanceMaterial = new THREE.MeshDistanceMaterial({
+      alphaTest: material.alphaTest,
+    });
+    install(mesh.customDepthMaterial, true);
+    install(mesh.customDistanceMaterial, true);
+  }
+}
+export { bindVoxelProgram };
+export type { VoxelTables };

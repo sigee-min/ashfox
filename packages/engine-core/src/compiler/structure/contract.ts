@@ -170,7 +170,15 @@ export interface AtlasRepeat {
 
 export type BatchLayer = StructureBakedBatch['layer'];
 
-export type QuadOwner = string | { readonly leaf: string };
+/** A voxel face, fixture, articulated leaf, or decoration carried by local cells. */
+export type QuadOwner =
+  | true
+  | string
+  | { readonly leaf: string }
+  | {
+      readonly trim: readonly (readonly [number, number, number])[];
+      readonly fixture?: string;
+    };
 
 export interface StructureBakedBatch {
   readonly owners?: Readonly<Record<number, QuadOwner>>;

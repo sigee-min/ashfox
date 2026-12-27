@@ -31,6 +31,7 @@ const runPatternsVisitor = (ctx) => {
 };
 
 const main = () => {
+  require('../buildVoxel').verifyVoxelModule();
   const findings = runPatternsVisitor(createWorkspaceContext(repoRoot));
   if (findings.length) {
     console.error('ashfox quality gate failed. Violations:');

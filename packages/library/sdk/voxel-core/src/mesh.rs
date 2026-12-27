@@ -130,6 +130,7 @@ impl<'a> Surface<'a> {
 /// One worker owns one staging buffer. The caller's page is untouched on any refusal.
 pub struct Mesher {
     staged: Vec<Quad>,
+    pub(super) fractions: Vec<f32>,
     keys: [u16; CELLS],
     rows: [u64; 64],
 }
@@ -142,6 +143,7 @@ impl Mesher {
             .map_err(|_| Error::Capacity)?;
         Ok(Self {
             staged,
+            fractions: Vec::with_capacity(63),
             keys: [0; CELLS],
             rows: [0; 64],
         })
@@ -153,6 +155,13 @@ impl Mesher {
         neighbors: [Option<&Brick>; 6],
         out: &mut [Quad],
     ) -> Result<usize, Error> {
+        if neighbors
+            .iter()
+            .flatten()
+            .any(|n| n.palette.fractions != brick.palette.fractions)
+        {
+            return Err(Error::Palette);
+        }
         let quads = self.build(brick, neighbors)?;
         out.get_mut(..quads.len())
             .ok_or(Error::Capacity)?
@@ -165,13 +174,6 @@ impl Mesher {
         brick: &Brick,
         neighbors: [Option<&Brick>; 6],
     ) -> Result<&[Quad], Error> {
-        if neighbors
-            .iter()
-            .flatten()
-            .any(|n| n.palette.fractions != brick.palette.fractions)
-        {
-            return Err(Error::Palette);
-        }
         self.staged.clear();
         for (face, halo) in neighbors.into_iter().enumerate() {
             self.direction(brick, halo, Direction::new(face))?;
@@ -229,6 +231,9 @@ impl Mesher {
         let (border, j) = d.neighbor(i);
         let other = if border { halo } else { Some(brick) }.and_then(|b| Surface::at(b, j));
         let own = Surface::at(brick, i).expect("validated occupancy");
+        if own.state.covered {
+            return Ok(None);
+        }
         let mut whole = None;
         for b in &own.state.boxes {
             let plane = if d.high { b.high } else { b.low }[d.axis];
@@ -242,7 +247,14 @@ impl Mesher {
             let rule = own.palette.faces[key as usize].rule;
             let touching = if outer { 64 - plane } else { plane };
             let coverage = cover.map_or(Coverage::Clear, |s| {
-                self.clip(d, r, s, touching, if outer { Some(rule) } else { None })
+                self.clip(
+                    d,
+                    r,
+                    s,
+                    own.palette,
+                    touching,
+                    if outer { Some(rule) } else { None },
+                )
             });
             match coverage {
                 Coverage::Hidden => (),
@@ -260,6 +272,7 @@ impl Mesher {
         d: Direction,
         r: Rect,
         s: &Surface,
+        target: &Palette,
         plane: u8,
         rule: Option<u32>,
     ) -> Coverage {
@@ -273,7 +286,19 @@ impl Mesher {
             if rule.is_some_and(|own| other != 0 && (own < 2 || own != other)) {
                 continue;
             }
-            let cut = d.rect(b);
+            // Page::mesh has already united the touching ranks. Translate
+            // only contacting rectangles, without allocating a halo brick.
+            let cut = if core::ptr::eq(s.palette, target) || s.palette.fractions == target.fractions
+            {
+                d.rect(b)
+            } else {
+                let map = |r| crate::compact::rank(s.palette, &target.fractions, r);
+                d.rect(&Cuboid {
+                    low: b.low.map(map),
+                    high: b.high.map(map),
+                    ..*b
+                })
+            };
             let lo = r.y.max(cut.y);
             let hi = (r.y + r.h).min(cut.y + cut.h);
             if lo >= hi || r.bits() & cut.bits() == 0 {

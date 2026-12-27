@@ -207,7 +207,7 @@ export const buildLeaf = (
       : [
           ...buildSidecars(volume, input, context, old),
           spatial || spatialTerrain(view, context.floorTick),
-          voxelTerrain(view, input, context),
+          voxelTerrain(view, input, context, volume),
         ],
   };
   edit?.retain({ volume, view, probes, built });

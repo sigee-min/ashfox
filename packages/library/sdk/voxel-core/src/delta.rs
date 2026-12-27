@@ -14,15 +14,27 @@ pub struct Delta<'a> {
     pub cells: &'a [DeltaCell<'a>],
 }
 impl<'a> World<'a> {
-    fn resolve(&self, name: Option<&str>) -> Result<u16, Error> {
-        match name {
-            None => Ok(0),
-            Some(name) => self
-                .blocks
-                .binary_search_by_key(&name, |b| b.name)
-                .map(|i| i as u16 + 1)
-                .map_err(|_| Error::Palette),
+    /// Logical name of a catalogue ID. Air and unknown IDs have no entry.
+    pub fn logical(&self, id: u16) -> Option<&'a str> {
+        self.blocks.get(id.checked_sub(1)? as usize).map(|b| b.name)
+    }
+    /// AFXD names a catalogue entry. Undo at the original cell returns its exact
+    /// physical variant, including trim, joint and half-height layer choices.
+    pub fn resolve(&self, name: Option<&str>, base: u16) -> Result<u16, Error> {
+        if base as usize > self.blocks.len() {
+            return Err(Error::Palette);
         }
+        let Some(name) = name else { return Ok(0) };
+        if self.logical(base) == Some(name) {
+            return Ok(base);
+        }
+        let i = self.blocks.partition_point(|b| b.name < name);
+        self.blocks[i..]
+            .iter()
+            .take_while(|b| b.name == name)
+            .position(|b| !b.palette.state(b.state).unwrap().covered)
+            .map(|offset| (i + offset + 1) as u16)
+            .ok_or(Error::Palette)
     }
     fn base(&self, p: Cell) -> Result<u16, Error> {
         let (k, j) = p.address();
@@ -33,11 +45,10 @@ impl<'a> World<'a> {
         self.cut
     }
     pub fn delta(&self) -> impl ExactSizeIterator<Item = DeltaCell<'a>> + '_ {
-        let name = |id: u16| id.checked_sub(1).map(|i| self.blocks[i as usize].name);
         self.patch.iter().map(move |e| DeltaCell {
             cell: e.cell,
-            before: name(e.before),
-            after: name(e.after),
+            before: self.logical(e.before),
+            after: self.logical(e.after),
         })
     }
     pub fn restore(
@@ -70,10 +81,10 @@ impl<'a> World<'a> {
             }
             let cell = row.cell;
             let base = self.base(cell)?;
-            if self.resolve(row.before)? != base {
+            if self.logical(base) != row.before {
                 return Err(Error::Stale);
             }
-            let after = self.resolve(row.after)?;
+            let after = self.resolve(row.after, base)?;
             if after == base {
                 return Err(Error::Invalid);
             }

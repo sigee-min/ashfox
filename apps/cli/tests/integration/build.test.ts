@@ -5,6 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import {
   CLI_BIN,
+  REPO_ROOT,
   commandOutput,
   exportSpec,
   pkgSpec,
@@ -38,9 +39,9 @@ withTempDir('ashfox-cli-', async (temp) => {
       'sounds/leaf_steps.ashfox',
     ],
   });
-  const run = async (command: string, input = config, executable?: string) => {
+  const run = async (command: string, input = config, executable?: string, ...args: string[]) => {
     const child = executable
-      ? spawnSync(process.execPath, [executable, command, input, '--json'], {
+      ? spawnSync(process.execPath, [executable, command, input, ...args, '--json'], {
           encoding: 'utf8',
           timeout: 120000,
         })
@@ -195,11 +196,14 @@ withTempDir('ashfox-cli-', async (temp) => {
     { cwd: consumer, encoding: 'utf8' },
   );
   assert.equal(installed.status, 0, installed.stderr);
-  assert.equal(
-    success(
-      await run('build', config, path.join(consumer, 'node_modules/@ashfox/cli/dist/ashfox.cjs')),
-    ).bundleHash,
-    first.bundleHash,
+  const cli = path.join(consumer, 'node_modules/@ashfox/cli/dist/ashfox.cjs');
+  assert.equal(success(await run('build', config, cli)).bundleHash, first.bundleHash);
+  success(await run('build', config, cli, '--sdk', 'three'));
+  assert.deepEqual(
+    fs.readFileSync(path.join(project, 'dist/build/sdk/ashfox-voxel.wasm')),
+    fs.readFileSync(
+      path.join(REPO_ROOT, 'packages/library/sdk/voxel-core/generated/ashfox-voxel.wasm'),
+    ),
   );
   process.stdout.write(
     'CLI mixed assets, cold reproducibility, validator, durability and npm install passed\n',

@@ -1,3 +1,4 @@
+import type { TrimTables } from '../../structure/trim';
 /**
  * Writes a planned world as the files of one generation: the scene, the texture arrays, archetypes,
  * one pack per tile and one index. Files come out one at a time, each tile after its children and its index line
@@ -174,6 +175,7 @@ async function* writeStructure(
   path: (name: string) => string,
   layers: readonly number[],
   pages: boolean,
+  trim: TrimTables | undefined,
 ): AsyncGenerator<
   RegionalOutput,
   Pick<RegionalArchetype, 'files' | 'bounds' | 'batch' | 'targets' | 'leaves'>
@@ -188,7 +190,7 @@ async function* writeStructure(
     ['interior.glb', interior],
   ] as const) {
     if (!make) continue;
-    const bytes = await make(layers, targets);
+    const bytes = await make(layers, targets, trim);
     if (write.edits && !outside) captureQuads(write, bytes);
     if (outside) {
       const runs = regionalClusterRuns(bytes);
@@ -211,6 +213,7 @@ async function* writeModel(
   layers: () => readonly number[],
   pages: PropPages | undefined,
   furnished: boolean,
+  trim: TrimTables | undefined,
 ): AsyncGenerator<
   RegionalOutput,
   Pick<RegionalArchetype, 'files' | 'bounds' | 'maps' | 'batch' | 'targets' | 'leaves'> & {
@@ -219,7 +222,7 @@ async function* writeModel(
 > {
   const path = (name: string) => `archetypes/${at}_${name}`;
   if ('structure' in model)
-    return yield* writeStructure(write, model.structure, path, layers(), !!pages);
+    return yield* writeStructure(write, model.structure, path, layers(), !!pages, trim);
   const spatial = model.physics && spatialModel(...model.physics);
   const files = [];
   let maps: RegionalMaps[] | undefined;
@@ -365,7 +368,7 @@ async function* modelFiles(
   model: RegionalModel,
   body: ReturnType<typeof spatialModel>['body'] | undefined,
   files: RegionalArchetype['files'],
-  editable: boolean,
+  trim: TrimTables | undefined,
   id: string,
   layers: readonly number[],
   order: readonly number[],
@@ -382,8 +385,8 @@ async function* modelFiles(
     write.partBytes,
   );
   const assets = [...files, { role: 'spatial.json', ...spatial }];
-  if (editable && 'structure' in model) {
-    const bytes = voxelStructure(id, model.structure, layers, order);
+  if (trim && 'structure' in model) {
+    const bytes = voxelStructure(id, model.structure, layers, order, trim);
     const ref = yield* output('archetypes/' + at + '_bricks.bin', bytes, write.partBytes);
     assets.push({ role: 'bricks.bin', ...ref });
   }
@@ -413,7 +416,9 @@ async function* writeArchetypes(
   const placed = plan.zones.flatMap((zone) => [...zone.structures, ...zone.objects]);
   const planned = [...placed, ...plan.flights].map((item) => item.packId);
   const ids = [...new Set([...planned, ...context.decorations.values()])].sort();
-  const structures = new Set(plan.zones.flatMap((zone) => zone.structures.map((s) => s.packId)));
+  const structures = new Map(
+    plan.zones.flatMap((zone) => zone.structures.map((s) => [s.packId, {} as TrimTables] as const)),
+  );
   const own: Kind[] = [];
   for (const id of ids) {
     const model = await modelOf(write.archetypeOf, id);
@@ -447,6 +452,7 @@ async function* writeArchetypes(
       !design?.behaviour &&
       !design?.interior?.rooms.length &&
       ('structure' in model || model.files.length === 1);
+    const trim = structures.get(id);
     const {
       files,
       bounds,
@@ -462,6 +468,7 @@ async function* writeArchetypes(
       () => layers,
       eligible ? pages : undefined,
       furnished.has(at),
+      trim,
     );
     const [x, z] = pivot;
     const { min, max } = bounds;
@@ -481,17 +488,7 @@ async function* writeArchetypes(
       id,
       pivot,
       bounds: { min: [min[0] - x, min[1], min[2] - z], max: [max[0] - x, max[1], max[2] - z] },
-      files: yield* modelFiles(
-        write,
-        at,
-        model,
-        body,
-        files,
-        structures.has(id),
-        id,
-        layers,
-        propOrder,
-      ),
+      files: yield* modelFiles(write, at, model, body, files, trim, id, layers, propOrder),
       ...(leaves ? { leaves } : {}),
       ...(targets?.length ? { targets } : {}),
       ...(maps ? { maps } : {}),

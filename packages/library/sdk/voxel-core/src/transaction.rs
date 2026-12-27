@@ -26,6 +26,8 @@ pub struct Block<'a> {
     pub(crate) state: u16,
     pub(crate) mask: u32,
     pub(crate) light: Light,
+    pub(crate) surface: Surface,
+    pub(crate) halves: u8,
     pub(crate) openings: u8,
     pub(crate) navigation: u8,
 }
@@ -47,8 +49,38 @@ impl<'a> Block<'a> {
         let light = *transmission
             .get(row.transmission as usize)
             .ok_or(Error::Palette)?;
+        Self::resolved(
+            name,
+            palette,
+            state,
+            mask,
+            light,
+            [openings, navigation],
+            Surface::default(),
+        )
+    }
+    /// A product linker can resolve each row directly when emitters share opacity.
+    pub fn resolved(
+        name: &'a str,
+        palette: &'a Palette,
+        state: u16,
+        mask: u32,
+        light: Light,
+        [openings, navigation]: [u8; 2],
+        surface: Surface,
+    ) -> Result<Self, Error> {
+        let shape = palette.state(state).ok_or(Error::Palette)?;
+        let mut halves = 0;
+        for b in shape.boxes() {
+            let low = compact::fraction(palette, b.low[1]);
+            let high = compact::fraction(palette, b.high[1]);
+            halves |= u8::from((low..high).contains(&0.25))
+                | (u8::from((low..high).contains(&0.75)) << 1);
+        }
         if name.is_empty()
             || name.len() > 1024
+            || surface.flags > 127
+            || !surface.albedo.iter().all(|c| c.is_finite())
             || light.loss == 0
             || openings > 63
             || navigation > 63
@@ -60,6 +92,8 @@ impl<'a> Block<'a> {
             palette,
             state,
             mask,
+            surface,
+            halves,
             light,
             openings,
             navigation,
@@ -71,6 +105,7 @@ pub struct Tile<'a> {
     pub key: [i32; 3],
     pub placement: Placement,
     pub base: Option<&'a [u16; CELLS]>,
+    pub lighting: Lighting<'a>,
 }
 #[derive(Clone, Copy)]
 pub struct Budget {
@@ -85,8 +120,11 @@ pub struct Dirty {
     pub geometry: bool,
 }
 pub(crate) struct Page {
+    pub section_state: u16,
     pub ids: Vec<u16>,
     pub light: Vec<u8>,
+    pub sky: Vec<u8>,
+    pub ground: Vec<u16>,
     pub brick: Brick,
     pub mapping: Vec<(u16, u16)>,
     pub quads: Vec<Quad>,
@@ -96,15 +134,21 @@ impl Page {
         let mut quads = Vec::new();
         quads.try_reserve_exact(cap).map_err(|_| Error::Capacity)?;
         Ok(Self {
+            section_state: 0,
             ids: vec![0; CELLS],
             light: vec![0; CELLS],
+            sky: vec![255; CELLS],
+            ground: Vec::new(),
             brick: Brick::empty(Arc::new(Palette::decode(&[0; 5])?)),
             mapping: Vec::new(),
             quads,
         })
     }
     fn copy(&mut self, src: &Self) {
+        self.section_state = src.section_state;
         self.light.copy_from_slice(&src.light);
+        self.sky.copy_from_slice(&src.sky);
+        self.ground.clone_from(&src.ground);
         self.ids.copy_from_slice(&src.ids);
         self.brick.palette = src.brick.palette.clone();
         Arc::make_mut(&mut self.brick.grid).clone_from(&src.brick.grid);
@@ -113,6 +157,7 @@ impl Page {
     }
 }
 pub struct World<'a> {
+    pub(crate) sky: sky::Sky,
     pub(crate) blocks: &'a [Block<'a>],
     pub(crate) frames: Vec<Placement>,
     pub(crate) tiles: &'a [Tile<'a>],
@@ -151,7 +196,7 @@ impl<'a> World<'a> {
             || revision.world.is_empty()
             || revision.digest.is_empty()
             || blocks.len() > u16::MAX as usize
-            || blocks.windows(2).any(|w| w[0].name >= w[1].name)
+            || blocks.windows(2).any(|w| w[0].name > w[1].name)
             || tiles.windows(2).any(|w| w[0].index() >= w[1].index())
             || tiles
                 .iter()
@@ -160,7 +205,9 @@ impl<'a> World<'a> {
             return Err(Error::Invalid);
         }
         let mut live = Vec::new();
+        let mut sky_capacity = 0;
         let mut frames: Vec<Placement> = Vec::new();
+        let mut section_state = 0;
         for tile in tiles {
             for end in [0, 15] {
                 tile.placement.world_cell(tile.key.map(|k| k * 16 + end))?;
@@ -174,13 +221,27 @@ impl<'a> World<'a> {
                     return Err(Error::Invalid);
                 }
             } else {
-                frames.push(tile.placement)
+                frames.push(tile.placement);
+                // Even a wholly empty grid inherits the section dictionary.
+                section_state = tiles[live.len()..]
+                    .iter()
+                    .take_while(|t| t.placement.id == tile.placement.id)
+                    .filter_map(|t| t.base)
+                    .flatten()
+                    .copied()
+                    .find(|&id| id != 0)
+                    .unwrap_or(0);
+                if section_state as usize > blocks.len() {
+                    return Err(Error::Palette);
+                }
             }
             let mut page = Page::new(if tile.base.is_some() { budget.quads } else { 0 })?;
             if let Some(ids) = tile.base {
                 if ids.iter().any(|&v| v as usize > blocks.len()) {
                     return Err(Error::Palette);
                 }
+                sky_capacity = sky_capacity.max(tile.lighting.load(&mut page)?);
+                page.section_state = section_state;
                 page.ids.copy_from_slice(ids);
                 page.repack(blocks, &[])?;
             }
@@ -188,6 +249,7 @@ impl<'a> World<'a> {
         }
         let n = budget.pages.min(tiles.len());
         let mut world = Self {
+            sky: sky::Sky::new(sky_capacity, budget.steps)?,
             frames,
             revision,
             blocks,
@@ -221,6 +283,10 @@ impl<'a> World<'a> {
         self.tiles.get(tile)?.base?;
         let p = &self.live[tile];
         Some((&p.brick, &p.quads))
+    }
+    pub fn light_page(&self, tile: usize) -> Option<&[u8]> {
+        self.tiles.get(tile)?.base?;
+        Some(&self.live[tile].light)
     }
     pub(crate) fn lookup(&self, key: Cell) -> Result<Option<usize>, Error> {
         match self.tiles.binary_search_by_key(&key, |t| t.index()) {
@@ -336,7 +402,10 @@ impl<'a> World<'a> {
             }
             let (k, j) = e.cell.address();
             let i = self.lookup(k)?.ok_or(Error::Unavailable)?;
-            self.touch(i, true)?.ids[j] = e.after;
+            let base = self.tiles[i].base.unwrap()[j];
+            let after = self.resolve(self.logical(e.after), base)?;
+            self.edits[idx].after = after;
+            self.touch(i, true)?.ids[j] = after;
             for d in 0..6 {
                 let key = adjacent(e.cell, d)?.address().0;
                 if key != k {
@@ -364,6 +433,9 @@ impl<'a> World<'a> {
             self.remesh(self.dirty[s].tile, false)?;
         }
         self.illuminate(false, cancel)?;
+        self.relight(cancel)?;
+        self.relight_ground(cancel)?;
+        self.touch_lattice()?;
         self.reserve_patch()?;
         Ok(Pending {
             world: self,

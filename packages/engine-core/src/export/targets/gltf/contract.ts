@@ -82,6 +82,7 @@ export interface GltfAccessor {
 /** Compiler-only provenance. Symbol keys cannot become glTF properties. */
 export const TRIANGLE_OWNERS = Symbol('triangleOwners');
 export interface FaceOwner {
+  readonly trim?: readonly (readonly [number, number, number])[];
   readonly key: string;
   readonly emits: boolean;
   readonly exclude: boolean;
@@ -113,6 +114,7 @@ export interface GltfPrimitive {
 }
 
 interface GltfMeshExtras {
+  ashfoxTrim?: string;
   ashfoxRole?: AshfoxRenderRole;
   ashfoxCastShadow?: boolean;
 }

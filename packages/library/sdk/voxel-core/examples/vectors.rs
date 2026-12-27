@@ -17,6 +17,12 @@ fn main() -> Result<(), Error> {
     }
     bytes.extend([1, 1, 0, 64, 64, 64]);
     bytes.extend([0; 12]);
+    #[cfg(not(target_arch = "wasm32"))]
+    let trace = std::env::var_os("ASHFOX_VOXEL_VECTORS").is_some();
+    #[cfg(not(target_arch = "wasm32"))]
+    if trace {
+        println!("{bytes:?}");
+    }
     let pal = Arc::new(Palette::decode(&bytes).unwrap());
     let empty = Brick::empty(pal.clone());
     let corrupt = [(0, 64), (6, 9), (65, 0), (69, 2), (72, 9), (220, 0)];
@@ -74,11 +80,17 @@ fn main() -> Result<(), Error> {
         emission: 4,
         loss: 255,
     };
-    let blocks = [Block::link("wall", &pal, 1, &[1], &[light], [0, 0])?];
+    let blocks = [
+        Block::link("wall", &pal, 1, &[1], &[light], [0, 0])?,
+        Block::link("wall", &pal, 2, &[1], &[light], [0, 0])?,
+    ];
+    let mut base = empty.clone();
+    base.set(0, 1)?;
     let tiles = [Tile {
         key: [0; 3],
         placement: raised,
-        base: Some(empty.cells()),
+        lighting: Lighting::Unlit,
+        base: Some(base.cells()),
     }];
     let budget = Budget {
         pages: 1,
@@ -99,7 +111,7 @@ fn main() -> Result<(), Error> {
         let e = Edit {
             cell,
             before,
-            after,
+            after: after * 2,
         };
         let run = &mut || false;
         assert!(w.stage(cmd, &[e, e], &[], run).is_err());
@@ -107,9 +119,15 @@ fn main() -> Result<(), Error> {
         assert_eq!(w.cell(cell)?, before);
         expected = w.stage(cmd, &[e], &[], run)?.commit(1, &[])?;
         assert!(w.stage(cmd, &[e], &[], run).is_err());
+        assert_eq!(w.cell(cell)?, after);
         let (brick, quads) = w.geometry(0).unwrap();
         assert_eq!(brick.cells()[CELLS - 1], after);
+        assert_eq!(brick.palette().fractions(), pal.fractions());
         compare(brick, false, quads);
+        #[cfg(not(target_arch = "wasm32"))]
+        if trace {
+            println!("[{sequence},{before},{after},{quads:?}]");
+        }
         assert_eq!(w.light(Cell(raised.id, [14, 15, 15]))?, 3 * after as u8);
         assert_eq!(w.links(cell, Network::Navigation)? == 0, after == 1);
         let hit = w.ray([-15.5, 23.75, 14.5], [0., 0., 2.], 1)?;

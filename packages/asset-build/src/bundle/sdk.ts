@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import {
   SDK_TARGETS,
   generateRuntimeSdk,
@@ -7,6 +9,12 @@ import {
 } from '@ashfox/engine-core/exports/nonWorld';
 import { compareText } from '@ashfox/internal-contracts';
 import type { Catalog } from './contract';
+
+declare const ASHFOX_LOAD_VOXEL_MODULE: (() => Uint8Array) | undefined;
+export const loadVoxelModule = () =>
+  typeof ASHFOX_LOAD_VOXEL_MODULE === 'function'
+    ? ASHFOX_LOAD_VOXEL_MODULE()
+    : readFileSync(join(__dirname, '../../../library/sdk/voxel-core/generated/ashfox-voxel.wasm'));
 
 type BundleSdkFile = Omit<GeneratedSdkFile, 'content'> & {
   readonly content: string | Uint8Array;
@@ -46,6 +54,11 @@ export const generateBundleRuntimeSdk = (
   const files: BundleSdkFile[] = orderedTargets.flatMap((target) =>
     generateRuntimeSdk(target, assetIds, hookSchemas.length > 0 ? { hookSchemas } : undefined),
   );
-  if (orderedTargets.includes('three')) files.push(...threeTranscoderFiles());
+  if (orderedTargets.includes('three'))
+    files.push(...threeTranscoderFiles(), {
+      target: 'three',
+      fileName: 'ashfox-voxel.wasm',
+      content: loadVoxelModule(),
+    });
   return files;
 };

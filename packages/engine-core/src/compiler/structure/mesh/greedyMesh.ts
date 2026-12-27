@@ -322,7 +322,7 @@ function emitSpan(
     g.scratch.uvs,
     colors,
     (m & 1) === 1,
-    owner,
+    owner ?? true,
   );
 }
 
@@ -505,7 +505,7 @@ const makeEmitQuad =
     const tileId = (dir === 'up' || dir === 'down') && capTileFor ? capTileFor(tile) : tile;
     const b = (stretch ? full : nonRep).get(layer, tileId);
     if (stretch) repKeys.add(`${layer}:${b.textureId}`);
-    pushQuad(b, dir, from, to, uvs, cols, flip);
+    pushQuad(b, dir, from, to, uvs, cols, flip, true);
   };
 
 const emitNonFullBlocks = (

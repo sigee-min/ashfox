@@ -110,6 +110,31 @@ const splitTrimAxis = (min16: number, max16: number): readonly (readonly [number
   return out;
 };
 
+// Each subdivision belongs to its generating run cell. An overhang
+// belongs to the end cell, as does the end face perpendicular to the run.
+function trimCarrier(
+  origin: V3,
+  spec: LocalBoxSpec,
+  dir: (typeof DIRS6)[number],
+  part: LocalBoxSpec,
+): V3 {
+  const cell: [number, number, number] = [...origin];
+  const [normal] = CUBE_FACE_FRAMES[dir].axes;
+  for (const axis of [0, 1, 2] as const) {
+    const span = spec.to[axis] - spec.from[axis];
+    if (span <= 16) continue;
+    const at =
+      axis === normal
+        ? CUBE_FACE_FRAMES[dir].normal[axis] > 0
+          ? spec.to[axis] - 1
+          : spec.from[axis]
+        : (part.from[axis] + part.to[axis]) / 2;
+    const end = Math.max(0, Math.round(spec.to[axis] / 16) - 1);
+    cell[axis] += Math.min(end, Math.max(0, Math.floor(at / 16)));
+  }
+  return cell;
+}
+
 const emitSubdividedTrimFace = (
   batch: ReturnType<MeshCtx['batches']['get']>,
   dir: (typeof DIRS6)[number],
@@ -120,6 +145,7 @@ const emitSubdividedTrimFace = (
   uvs: number[],
   colors: readonly number[],
   flip: boolean,
+  support: V3,
 ): number => {
   const [, a, b] = CUBE_FACE_FRAMES[dir].axes;
   const [minA, spanA] = [spec.from[a], spec.to[a] - spec.from[a]];
@@ -144,7 +170,8 @@ const emitSubdividedTrimFace = (
       writeSpecBoxBounds(SUB_FROM, SUB_TO, pos, SUB_BOX_SCRATCH, hw, hd);
       writeSpecBoxUv(dir, SUB_BOX_SCRATCH, uvs);
       writeSubQuadColors(colors, dir, a, b, fa0, fa1, fb0, fb1);
-      pushQuad(batch, dir, SUB_FROM, SUB_TO, uvs, SUB_COLORS, flip);
+      const cell = trimCarrier(support, spec, dir, SUB_BOX_SCRATCH);
+      pushQuad(batch, dir, SUB_FROM, SUB_TO, uvs, SUB_COLORS, flip, { trim: [cell] });
       count += 1;
     }
   }
@@ -157,6 +184,7 @@ export const emitTrimBox = (
   smp: V3,
   spec: LocalBoxSpec,
   skipMask = 0,
+  support: V3 = pos,
 ): number => {
   return pos[1] < 0 || pos[1] >= t.ctx.maxY
     ? 0
@@ -166,6 +194,7 @@ export const emitTrimBox = (
         spec,
         spec.tileOverride ?? t.profile.primaryTile,
         skipMask | (spec.skipMask ?? 0),
+        support,
       );
 };
 
@@ -177,6 +206,7 @@ export const emitStructureTrimBox = (
   spec: LocalBoxSpec,
   tile: string,
   skipMask: number,
+  support: V3,
 ): number => {
   const [w, _h, d] = ctx.grid.size;
   const [hw, hd] = [w / 2, d / 2];
@@ -213,11 +243,14 @@ export const emitStructureTrimBox = (
         scratch.uvs,
         shade.colors,
         shade.flip,
+        support,
       );
       continue;
     }
     writeSpecBoxUv(dir, spec, scratch.uvs);
-    pushQuad(batch, dir, scratch.from, scratch.to, scratch.uvs, shade.colors, shade.flip);
+    pushQuad(batch, dir, scratch.from, scratch.to, scratch.uvs, shade.colors, shade.flip, {
+      trim: [trimCarrier(support, spec, dir, spec)],
+    });
     count += 1;
   }
   return count;
@@ -229,10 +262,11 @@ export const emitTrimSpecs = (
   specs: readonly LocalBoxSpec[],
   skip = 0,
   smp: V3 = p,
+  support: V3 = p,
 ): number =>
   p[1] < 0 || p[1] >= t.ctx.maxY
     ? 0
-    : specs.reduce((n, s) => n + emitTrimBox(t, p, smp, s, skip), 0);
+    : specs.reduce((n, s) => n + emitTrimBox(t, p, smp, s, skip, support), 0);
 
 type OutBoxSpec = readonly [
   number,
@@ -252,6 +286,7 @@ export const emitOutwardBox = (
   dir: CardinalFacing,
   s: OutBoxSpec,
   smp?: V3,
+  support: V3 = pos,
 ): number => {
   const [ox, oz] = OUTWARD[dir];
   writeOutwardBoxSpec(
@@ -267,7 +302,7 @@ export const emitOutwardBox = (
     s[8] ?? 'opaque',
   );
   const sPos = smp ?? ([pos[0] + ox, pos[1], pos[2] + oz] as const);
-  return emitTrimBox(t, pos, sPos, STRIP_SCRATCH, s[7] ?? 0);
+  return emitTrimBox(t, pos, sPos, STRIP_SCRATCH, s[7] ?? 0, support);
 };
 
 export const emitOutwardBoxes = (
@@ -310,7 +345,7 @@ export const scanTrimDirRows = (
 
 export const structureStrutEmitter =
   (ctx: MeshCtx, scratch: NonFullScratch): TrimStrutEmitter =>
-  (tile, quads, [x, y, z], dir) => {
+  (tile, quads, [x, y, z], dir, supports) => {
     const shade = computeFaceShade(
       ctx.grid,
       ctx.descriptors,
@@ -327,6 +362,7 @@ export const structureStrutEmitter =
     );
     const batch = ctx.batches.get('opaque', tile);
     for (const q of quads) {
+      (batch.owners ??= {})[batch.indices.length / 6] = { trim: supports };
       pushOrientedQuad(batch, q.v0, q.v1, q.v2, q.v3, q.normal, q.uvs, shade.colors);
     }
     return quads.length;

@@ -1,14 +1,17 @@
+import type { TrimTables } from '../../structure/trim';
 import {
   isPaneTile,
   structureTileTextureId,
 } from '../../../../../compiler/structure/mesh/atlasSheet';
 import { surfaceOf } from '../../../../../compiler/surface/surfaceLookup';
-import { baseTileId } from '../../../../../textures/surface/materials/shared';
+import { baseTileId, masonryCapTileId } from '../../../../../textures/surface/materials/shared';
 import {
   cacheBlockState,
   isPillarSideRotated,
   tileForBoxFace,
 } from '../../../../../compiler/structure/mesh/atlasTiles';
+import { buildWindowCoverage } from '../../../../../compiler/structure/interior/glazing';
+import { isGlazedPane } from '../../../../../compiler/structure/tiles';
 import { createShapeLookup } from '../../../../../compiler/structure/mesh/greedyMask';
 import { cellLightId } from '../../../../../compiler/structure/mesh/lighting';
 import { partitionBoxes, type LocalBoxSpec } from '../../../../../compiler/structure/mesh/shapes';
@@ -32,6 +35,25 @@ function paneTint(model: StructureArchetype, mode: 'opaque' | 'cutout' | 'emissi
   return tint;
 }
 
+// The static atlas contains only exposed layers. Use the matching end or
+// side when both exist, and the sole baked layer for a newly exposed face.
+function faceLayer(
+  tiles: StructureArchetype['tiles'],
+  surface: string,
+  glow: boolean,
+  cap: boolean,
+) {
+  const end = masonryCapTileId(surface);
+  const preferred = cap ? end : surface;
+  let only = -1;
+  for (const [i, t] of tiles.entries()) {
+    if (t.glows !== glow) continue;
+    if (t.surface === preferred) return i;
+    if (t.surface === surface || t.surface === end) only = i;
+  }
+  return only;
+}
+
 function boxOf(
   id: string,
   model: StructureArchetype,
@@ -42,6 +64,7 @@ function boxOf(
   y: number,
   z: number,
   parsed: ReturnType<typeof cacheBlockState>,
+  covered: boolean,
 ) {
   const { grid, tiles, surfaces } = model;
   const desc = grid.states[v]!.descriptor;
@@ -53,7 +76,13 @@ function boxOf(
       const surface = surfaceOf({ id, surfaces }, baseTileId(tile)).id;
       const tint = paneTint(model, mode, tile);
       const glow = mode === 'emissive';
-      const index = tiles.findIndex((t) => t.surface === surface && t.glows === glow);
+      const index = faceLayer(
+        tiles,
+        surface,
+        glow,
+        (dir === 'up' || dir === 'down') &&
+          (desc.shape === 'full' || desc.shape === 'stair' || desc.shape === 'slab'),
+      );
       const layer = tint ? null : layers[index];
       if (layer === undefined)
         throw new Error(id + ' missing voxel layer for ' + tile + ' at ' + [x, y, z]);
@@ -75,7 +104,9 @@ function boxOf(
       const rule = tint
         ? 2 + parseInt(tint.slice(1), 16)
         : Number(mode === 'cutout' || desc.foliage);
-      return [material, uv, rule] as const;
+      // Room glazing already owns this pane in the delivered GLB. Its cell
+      // still carries support and the same collision boxes as an ordinary pane.
+      return [material, uv, covered ? 0xffffffff : rule] as const;
     });
     return { low: point(spec.from), high: point(spec.to), faces };
   };
@@ -95,18 +126,30 @@ function structureCells(
     resolveStructureTrimProfile(grid),
   );
   const occupancy = gridOccupancyQuery(grid);
+  const [w, h, d] = grid.size;
+  const coverage = buildWindowCoverage(grid, h);
   return function cell(v: number, x: number, y: number, z: number) {
     const desc = descriptors[v]!;
     const parsed = parsedStates[v]!;
 
     const specs = desc.shape === 'full' ? [full] : partitionBoxes(lookup(v, x, y, z));
-    const boxes = specs.map(boxOf(id, model, layers, section, v, x, y, z, parsed));
+    const covered = coverage?.[(y * d + z) * w + x] === 1 && isGlazedPane(desc);
+    const boxes = specs.map(boxOf(id, model, layers, section, v, x, y, z, parsed, covered));
     const { material, standable, climbable } = desc;
+    const solid = occupancy.solidAt(x, y, z).length > 0;
+    const emissive = desc.layer === 'emissive';
     const collision = section.collision({
       material,
       standable,
       climbable,
-      boxes: occupancy.solidAt(x, y, z),
+      flags:
+        Number(desc.solidOpaque && !emissive && !desc.emissive) |
+        (Number(desc.solidOpaque) << 1) |
+        (Number(desc.foliage || desc.clinging) << 2) |
+        (Number(desc.shape !== 'full') << 3) |
+        (Number(solid) << 4) |
+        (Number(desc.shape === 'fence' || desc.shape === 'wall') << 5) |
+        (Number(emissive) << 6),
     });
     const transmission = section.transmission(desc.foliage ? 0.34 : desc.solidOpaque ? 0 : 1);
     return { boxes, collision, transmission };
@@ -143,11 +186,12 @@ export function voxelStructure(
   model: StructureArchetype,
   layers: readonly number[],
   order: readonly number[],
+  trim: TrimTables,
 ) {
   const { grid } = model;
   const section = voxelSection(id);
   const { size, voxels, originY = 0 } = grid;
-  const [w, , d] = size;
+  const [w, h, d] = size;
   const cell = structureCells(id, model, layers, section);
   for (let i = 0; i < voxels.length; i++) {
     const v = voxels[i]!;
@@ -157,5 +201,26 @@ export function voxelStructure(
       z = Math.floor(i / w) % d;
     section.set(x, y, z, cell(v, x, y, z));
   }
-  return section.finish({ size, originY, anchors: anchorsOf(model, order) });
+  if (!trim.exterior) throw new Error(id + ' missing exterior trim');
+  return section.finish(
+    ([bx, by, bz]) => {
+      const sky = Uint8Array.from({ length: 4096 }, (_, i) => {
+        const x = bx * 16 + (i & 15),
+          y = by * 16 + (i >> 8),
+          z = bz * 16 + ((i >> 4) & 15);
+        return x < w && y < h && z < d ? model.sky[(y * d + z) * w + x]! : 255;
+      });
+      return sky.every((n) => n === sky[0]) ? sky.slice(0, 1) : sky;
+    },
+    {
+      size,
+      originY,
+      anchors: anchorsOf(model, order),
+      trim: {
+        loss: 'detach',
+        exterior: section.slice(trim.exterior),
+        interior: trim.interior && section.slice(trim.interior),
+      },
+    },
+  );
 }

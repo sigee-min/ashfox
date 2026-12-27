@@ -41,18 +41,20 @@ export const regionalModel = async (
     const key = identify?.(object);
     const part =
       (role: 'glb' | 'interior'): typeof structure.glb =>
-      async (layers, targets) => {
+      async (layers, targets, trim) => {
         const result = await reuse(
           'archetype',
-          [key, role, layers],
+          [key, role, layers, !!trim],
           async () => {
             const own: RegionalTarget[] = [];
-            const bytes = await structure[role]!(layers, own);
-            return { bytes, own };
+            const ranges: typeof trim = trim && {};
+            const bytes = await structure[role]!(layers, own, ranges);
+            return { bytes, own, ranges };
           },
           (value) => value.bytes.length,
         );
         targets?.push(...result.own);
+        if (trim && result.ranges) Object.assign(trim, result.ranges);
         return result.bytes;
       };
     return {

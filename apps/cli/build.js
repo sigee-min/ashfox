@@ -117,6 +117,9 @@ const buildCli = () => {
     return;
   }
   const ktx2 = loadKtx2EncoderBundle();
+  const voxel = fs.readFileSync(
+    path.join(repoRoot, 'packages/library/sdk/voxel-core/generated/ashfox-voxel.wasm'),
+  );
   const devViewer = esbuild.buildSync({
     stdin: {
       contents: "import { mountDevViewer } from '@ashfox/render-core'; mountDevViewer();",
@@ -151,11 +154,13 @@ const buildCli = () => {
       ASHFOX_SDK_LIBRARY: JSON.stringify(loadPublishedLibraryBundle(repoRoot)),
       ASHFOX_TERRAIN_ENCODE_WORKER_BUNDLE: JSON.stringify(ktx2.workerBundle),
       ASHFOX_LOAD_KTX2_ENCODER: '__ashfoxLoadKtx2Encoder',
+      ASHFOX_LOAD_VOXEL_MODULE: '__ashfoxLoadVoxelModule',
       ASHFOX_LOAD_THREE_TRANSCODER: '__ashfoxLoadThreeTranscoder',
     },
     banner: {
       js:
         `#!/usr/bin/env node\n/*\n${ktx2.notice.replaceAll('*/', '* /')}\n*/\n` +
+        `const __ashfoxLoadVoxelModule = () => require('node:zlib').inflateRawSync(new Uint8Array([${zlib.deflateRawSync(voxel).join(',')}]));\n` +
         `const __ashfoxLoadKtx2Encoder = ${ktx2.lazyLoaderExpr};\n` +
         `const __ashfoxLoadThreeTranscoder = ${ktx2.lazyTranscoderExpr};\n`,
     },

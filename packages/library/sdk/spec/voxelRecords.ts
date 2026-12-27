@@ -1,0 +1,157 @@
+import type { RegionalVoxelDirectory } from './regionalIndex';
+import {
+  checkVoxel,
+  regionalVoxelSection,
+  type VoxelTrimTables,
+  type VoxelTileBounds,
+} from './regionalVoxels';
+
+interface VoxelRecordAbi {
+  memory: WebAssembly.Memory;
+  reserve(size: number): number;
+  palette(base: number, first: number): number;
+  summary(): number;
+  grid(id: number, x: number, y: number, z: number, a: number, b: number, c: number): number;
+  placement(): number;
+}
+
+function voxelResult(value: number) {
+  if (value < 0) throw new Error('Voxel operation refused (' + value + ')');
+  return value;
+}
+function voxelRange(length: number, offset: number, size: number, align: number) {
+  return offset >= 0 && size >= 0 && offset % align === 0 && offset + size <= length;
+}
+function voxelInput<T extends VoxelRecordAbi>(abi: T, data: Uint8Array | DataView) {
+  const offset = voxelResult(abi.reserve(data.byteLength));
+  const buffer = abi.memory.buffer;
+  checkVoxel(voxelRange(buffer.byteLength, offset, data.byteLength, 1));
+  new Uint8Array(buffer, offset, data.byteLength).set(
+    data instanceof Uint8Array
+      ? data
+      : new Uint8Array(data.buffer, data.byteOffset, data.byteLength),
+  );
+  return abi;
+}
+
+function voxelWords(abi: VoxelRecordAbi, offset: number, count: number) {
+  const buffer = abi.memory.buffer;
+  checkVoxel(voxelRange(buffer.byteLength, offset, count * 4, 4));
+  return new Uint32Array(buffer, offset, count);
+}
+function voxelPlacement(abi: VoxelRecordAbi, data: DataView) {
+  const offset = voxelResult(voxelInput(abi, data).placement());
+  const w = voxelWords(abi, offset, 6);
+  return {
+    id: BigInt(w[0]!) | (BigInt(w[1]!) << 32n),
+    yaw: w[2]!,
+    x: w[3]! | 0,
+    y: w[4]! | 0,
+    z: w[5]! | 0,
+  };
+}
+
+function voxelPalette(
+  abi: VoxelRecordAbi,
+  data: DataView,
+  d: RegionalVoxelDirectory,
+  base: number,
+  first: number,
+) {
+  const id = voxelResult(voxelInput(abi, data).palette(base, first));
+  const offset = voxelResult(abi.summary());
+  const counts = voxelWords(abi, offset, 2);
+  const faces = counts[0]!,
+    states = counts[1]!;
+  const rows = voxelWords(abi, offset + 8, (faces + states) * 3);
+  for (let i = 0; i < faces; i++) {
+    const material = d.materials[rows[i * 3]!]!,
+      rule = rows[i * 3 + 2]!;
+    checkVoxel(material && rows[i * 3 + 1]! < d.uv.length);
+    checkVoxel(
+      rule === 0xffffffff
+        ? d.size !== undefined
+        : material.tint
+          ? rule === 2 + parseInt(material.tint.slice(1), 16)
+          : rule <= 1,
+    );
+  }
+  const refs = rows.slice(faces * 3);
+  for (let i = 0; i < refs.length; i += 3)
+    checkVoxel(refs[i]! < d.collisions.length && refs[i + 1]! < d.transmissions.length);
+  return { id, refs };
+}
+
+function voxelCarriers(trim?: VoxelTrimTables) {
+  const pending = new Map<string, Set<number>>();
+  for (const table of [trim?.exterior, trim?.interior])
+    for (const row of table?.rows ?? [])
+      for (const [x, y, z] of row.cells) {
+        const key = [x >> 4, y >> 4, z >> 4].join();
+        if (!pending.has(key)) pending.set(key, new Set());
+        pending.get(key)!.add((x & 15) + 16 * (z & 15) + 256 * (y & 15));
+      }
+  return {
+    check(abi: VoxelRecordAbi, at: readonly number[], occupied: number) {
+      if (!pending.size) return;
+      const key = at.join(),
+        words = voxelWords(abi, occupied, 128);
+      for (const j of pending.get(key) ?? []) checkVoxel(words[j >> 5]! & (1 << (j & 31)));
+      pending.delete(key);
+    },
+    finish: () => checkVoxel(!pending.size),
+  };
+}
+
+/** The envelope owns external references and bounds. Only Rust decodes the records. */
+function readVoxelRecords(
+  abi: VoxelRecordAbi,
+  bytes: Uint8Array,
+  layers: number,
+  tile?: VoxelTileBounds,
+  base = 0,
+) {
+  const section = regionalVoxelSection(bytes, layers, !!tile);
+  const { directory: d, slice } = section;
+  const palettes = new Map<number, ReturnType<typeof voxelPalette>>();
+  const checked = new Set<number>();
+  const carriers = voxelCarriers(section.trim);
+  const edge = (n: number) => Math.min(16, Math.max(0, n));
+  // A ground section starts with the fixed world half-tick table.
+  let first = tile ? -2 : -1;
+  for (const { at, palette, grid } of d.bricks) {
+    let row = palettes.get(palette);
+    if (!row) {
+      row = voxelPalette(abi, slice(palette), d, base, first);
+      if (first < 0) first = row.id;
+      palettes.set(palette, row);
+    }
+    const x = 16 * at[0],
+      y = 16 * at[1],
+      z = 16 * at[2];
+    const dx = tile ? tile.x * tile.side - x : -x,
+      dz = tile ? tile.z * tile.side - z : -z;
+    // Whole interior bricks often share one bedrock slice and palette.
+    if (tile && dx <= 0 && dz <= 0 && dx + tile.side >= 16 && dz + tile.side >= 16) {
+      const key = palette * d.lengths.length + grid;
+      if (checked.has(key)) continue;
+      checked.add(key);
+    }
+    const occupied = voxelResult(
+      voxelInput(abi, slice(grid)).grid(
+        row.id,
+        edge(dx),
+        tile ? 0 : edge(-y),
+        edge(dz),
+        edge(dx + (tile?.side ?? d.size![0])),
+        tile ? 16 : edge(d.size![1] - y),
+        edge(dz + (tile?.side ?? d.size![2])),
+      ),
+    );
+    carriers.check(abi, at, occupied);
+  }
+  carriers.finish();
+  return { ...section, palettes };
+}
+export { readVoxelRecords, voxelResult, voxelInput, voxelRange, voxelPlacement };
+export type { VoxelRecordAbi };
