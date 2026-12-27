@@ -31,14 +31,23 @@ const worldPack = (collision: boolean) =>
     { id: collision ? OVERRIDE_ID : 'ui.panel', source: 'sprite', path: 'sprite' },
   ]);
 
+const studio = pkgSpec(
+  'studio',
+  'assets/studio',
+  [],
+  [{ subpath: './bank', path: 'studio.ashfox' }],
+);
 const workspace = (collision: boolean) =>
   workspaceConfig(
     'world_ambience_pack',
     [
       pkgSpec('worlds', 'assets/worlds', ['gusts'], [{ subpath: './kit', path: 'kit.ashfox' }]),
+      { ...studio, manifest: { ...studio.manifest, defaults: { sound: './bank' } } },
       pkgSpec('sprites', 'assets/sprites', ['stitched_panel']),
     ],
     {
+      libraries: [{ name: 'std' }, { name: 'studio' }],
+      defaults: { sound: 'studio' },
       exports: [
         exportSpec('world', 'worlds', 'gusts', 'glb'),
         exportSpec('sprite', 'sprites', 'stitched_panel', 'png'),
@@ -132,14 +141,7 @@ const run = async (): Promise<void> => {
     write(PRESET_PATH, presets.replace(' as wind;', ' as gusts;').replaceAll('wind.', 'gusts.'));
     const wind = fs.readFileSync(path.join(repo, 'packages', WIND_PATH), 'utf8');
     write(WIND_PATH, wind.replace('gust_peak = 420hz;', 'gust_peak = 650hz;'));
-    const index = 'library/std/core/index.ashfox';
-    const bank = 'library/std/sound/bank/studio.ashfox';
-    write(
-      index,
-      fs
-        .readFileSync(path.join(repo, 'packages', index), 'utf8')
-        .replace('bank/standard', 'bank/studio'),
-    );
+    const bank = 'assets/studio/studio.ashfox';
     const custom = fs
       .readFileSync(path.join(repo, 'packages/library/std/sound/bank/standard.ashfox'), 'utf8')
       .replace('module standard', 'module studio')

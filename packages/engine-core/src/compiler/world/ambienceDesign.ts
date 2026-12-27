@@ -127,7 +127,12 @@ export const resolveWorldAmbience = (
     ? scope.records.get('ambience_rules', { file: entryPath, id: ruleList })
     : undefined;
   return {
-    ambience: parseAmbienceModule(scope, resolveRoomProgram(readSource), modulePath, rules),
+    ambience: parseAmbienceModule(
+      scope,
+      resolveRoomProgram(readSource, entryPath),
+      modulePath,
+      rules,
+    ),
     modulePath,
   };
 };
