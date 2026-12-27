@@ -363,7 +363,12 @@ structure mini_oak {
         const k = [0, 1, 2]
           .map((a) => Math.round((lPos[corners[0]! * 3 + a]! + lPos[corners[3]! * 3 + a]!) * 2))
           .join(',');
-        turns.add(corners.map((i) => [uv[i * 2], uv[i * 2 + 1]].join(',')).join('/'));
+        // Index winding distinguishes reflected UVs independently of the face normal.
+        const [a, b, c] = indices.slice(q, q + 3).map((i) => i * 2) as [number, number, number];
+        const cross =
+          (uv[b]! - uv[a]!) * (uv[c + 1]! - uv[a + 1]!) -
+          (uv[c]! - uv[a]!) * (uv[b + 1]! - uv[a + 1]!);
+        turns.add([Math.sign(cross), ...uv.slice(a, a + 2)].join());
         assert.equal(qCenters.has(k), false, `coplanar dup leaf face at ${k}`);
         qCenters.add(k);
       }
