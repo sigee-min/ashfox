@@ -272,17 +272,6 @@ function roomWords(r: Room) {
   return values;
 }
 
-// Update only complete RGBA spans in one texture row per texSubImage2D.
-function roomRange(texture: THREE.DataTexture, offset: number, length: number) {
-  while (length > 0) {
-    const count = Math.min(length, 1024 - (offset % 1024));
-    texture.addUpdateRange(offset, count);
-    offset += count;
-    length -= count;
-  }
-  texture.needsUpdate = true;
-}
-
 // Each texel is a vec4. The first row indexes eight-block ground cells by
 // hash. Exact bounds reject collisions and distinguish the floors of a house.
 const pack = (rooms: Room[], cell: number) => {
@@ -332,7 +321,23 @@ const pack = (rooms: Room[], cell: number) => {
   }
   const texture = new THREE.DataTexture(data, 256, rows, THREE.RGBAFormat, THREE.FloatType);
   texture.needsUpdate = true;
-  return { texture, data };
+  // Three applies update ranges even on allocation. Upload the complete room index
+  // and geometry once before restricting writes to changed rows.
+  let uploaded = false;
+  texture.onUpdate = () => {
+    uploaded = true;
+  };
+  const update = (offset: number, length: number) => {
+    if (!uploaded) return;
+    while (length > 0) {
+      const count = Math.min(length, 1024 - (offset % 1024));
+      texture.addUpdateRange(offset, count);
+      offset += count;
+      length -= count;
+    }
+    texture.needsUpdate = true;
+  };
+  return { texture, data, update };
 };
 
 type Sources = readonly {
@@ -485,7 +490,7 @@ const refresh = (
     for (const room of rooms)
       if (transfer(room, slot, i)) {
         table.data.set(room.masks, 4 * (room.start + 1));
-        roomRange(table.texture, 4 * (room.start + 1), room.masks.length);
+        table.update(4 * (room.start + 1), room.masks.length);
       }
   }
   previous.length = slots.length;
@@ -502,7 +507,7 @@ const writeFixtures = (
   fixtures: Fixtures,
   slots: Sources,
 ) => {
-  const { data, texture } = table;
+  const { data } = table;
   const power = new THREE.Color();
   for (const room of rooms) {
     let count = 0;
@@ -521,9 +526,8 @@ const writeFixtures = (
       data[at + 7] = source.flicker ?? 0;
     }
     data[room.start * 4 + 3] = count;
-    roomRange(texture, 4 * (room.start - 2 * count), 8 * count + 4);
+    table.update(4 * (room.start - 2 * count), 8 * count + 4);
   }
-  texture.needsUpdate = true;
 };
 
 // Average flux per wall area, metered before exposure. A still samples the
@@ -724,10 +728,10 @@ function replaceRooms(
   for (const room of binding.rooms) {
     const words = roomWords(room);
     table.data.set(words, room.offset * 4);
-    roomRange(table.texture, room.offset * 4, words.length);
+    table.update(room.offset * 4, words.length);
     const offset = 4 * (room.start + 1);
     table.data.set(room.masks, offset);
-    roomRange(table.texture, offset, room.masks.length);
+    table.update(offset, room.masks.length);
   }
   return false;
 }
