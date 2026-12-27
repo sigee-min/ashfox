@@ -3,11 +3,8 @@ use ashfox_bevy::{
     foundation::{
         assets::game::sprite::{SpriteDraw, SpriteView},
         regional::{
-            LeafMotion, TileKey,
-            spatial::{
-                Path, Probe, SpatialAllowance, SpatialBudget, SpatialQuery, SpatialScratch,
-                SpatialWorld,
-            },
+            LeafMotion,
+            spatial::{Path, Probe, SpatialAllowance, SpatialQuery, SpatialScratch, SpatialWorld},
         },
     },
     ux::{
@@ -643,30 +640,8 @@ fn start(
     );
     commands
         .entity(root)
-        .insert((Crate, placement_pose(prop, 1.)));
+        .insert((Crate, placement_pose(prop, 1.), Visibility::Hidden));
     game.atlas = server.load("ux/manifest.json");
-}
-fn load(mut commands: Commands, mut state: ResMut<AshfoxRegionalState>, mut game: ResMut<Session>) {
-    assert!(state.error().is_none(), "{:?}", state.error());
-    let Some(index) = state.index() else { return };
-    let h = &index.header;
-    let (meters, side) = (h.block_meters, h.tile_blocks);
-    state.enable_edits(16, 64_000_000).unwrap();
-    let (mut world, credit) = SpatialWorld::new(
-        state.revision().unwrap().clone(),
-        meters,
-        side,
-        SpatialBudget::default(),
-    )
-    .unwrap();
-    for z in [-1, 0] {
-        let ticket = world.request(TileKey::new(0, 0, z));
-        let leaf = bevy::tasks::block_on(state.read_spatial_leaf(&ticket).unwrap()).unwrap();
-        assert!(world.publish(leaf));
-    }
-    game.scratch = world.scratch();
-    commands.insert_resource(world);
-    commands.insert_resource(credit);
 }
 fn text_input(
     mut game: ResMut<Session>,
@@ -898,7 +873,6 @@ fn main() {
         .add_systems(Last, (close, check_labels))
         .add_systems(Startup, start)
         .add_systems(PreUpdate, text_input)
-        .add_systems(Update, load.run_if(not(resource_exists::<SpatialWorld>)))
         .add_systems(FixedUpdate, advance.run_if(resource_exists::<SpatialWorld>))
         .add_systems(
             Update,

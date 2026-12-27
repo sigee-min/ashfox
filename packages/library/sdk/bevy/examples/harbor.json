@@ -27,7 +27,7 @@
     "two": "digit_2#start",
     "Place": "confirm_16",
     "Gather": "bag_16",
-    "Inspect": "question_16",
+    "Inspect": "question_16#rest",
     "Stow": "cancel_16",
     "north": "wedge#north_rest",
     "northLit": "wedge#north_lit",
