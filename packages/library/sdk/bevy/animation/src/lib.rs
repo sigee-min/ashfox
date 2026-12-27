@@ -1953,7 +1953,7 @@ impl AshfoxAnimationActor {
             self.delta = None;
         }
         if layer != ActorLayer::Base && self.slot(layer).active_node.is_some() {
-            self.controls = PoseControls::default();
+            self.controls.clear_overlays();
         }
         let mode = opts.clip_mode(meta.mode);
         let looping = mode == ClipMode::Loop;
@@ -2124,7 +2124,7 @@ impl AshfoxAnimationActor {
             self.delta = None;
         }
         if layer != ActorLayer::Base {
-            self.controls = PoseControls::default();
+            self.controls.clear_overlays();
         }
         let slot = self.slot_mut(layer);
         slot.cursor.interrupt();
@@ -2220,7 +2220,7 @@ impl AshfoxAnimationActor {
 
     /// Stop all layers, closing owned windows once.
     pub fn stop(&mut self, player: &mut AnimationPlayer) {
-        self.controls = PoseControls::default();
+        self.controls.clear_overlays();
         self.delta = None;
         self.base.clear(player);
         self.upper.clear(player);

@@ -63,6 +63,15 @@ pub struct PoseControls {
     pub grip: bool,
 }
 
+impl PoseControls {
+    pub(super) fn clear_overlays(&mut self) {
+        self.aim = Vec2::ZERO;
+        self.look = Vec2::ZERO;
+        self.hit.clear();
+        self.recoil.clear();
+    }
+}
+
 #[derive(Default, Debug, Clone, Copy, Deserialize)]
 #[serde(default)]
 struct Limits {
@@ -254,7 +263,7 @@ impl AshfoxAnimationActor {
             &self.base
         };
         if !slot.cursor.owns_cues {
-            return false;
+            return true;
         }
         let mut gated = false;
         let mut open = 0;

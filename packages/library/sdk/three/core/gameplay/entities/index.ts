@@ -216,7 +216,7 @@ class EntitySlot implements EntityState {
   detach() {
     if (!this.parent) return;
     const host = this.parent.actor!;
-    actorEngines.get(host)?.equipped.delete(this.socket!);
+    host.unequip(this.socket!);
     this.parent = undefined;
     this.socket = undefined;
     if (this.home) this.home.attach(this.root);

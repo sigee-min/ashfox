@@ -430,6 +430,8 @@ export interface AshfoxActor {
   unequipAllArmor(): void;
   getEquippedArmor(): Readonly<Record<string, string>>;
   play(clipName: string, opts?: AshfoxPlayOptions): THREE.AnimationAction | null;
+  /** Request support-hand IK when the equipped item and current grip window allow it. */
+  setGrip(enabled: boolean): void;
   setAim(yaw: number, pitch: number, lookYaw?: number, lookPitch?: number): void;
   setReaction(
     channel: 'hit' | 'recoil',
