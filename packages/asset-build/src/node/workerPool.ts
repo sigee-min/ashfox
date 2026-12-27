@@ -214,8 +214,8 @@ const createPoolWorker = (workerModulePath: string): Worker => {
   const compiled = tryCompileTsWorkerBundle(workerModulePath);
   if (compiled) {
     // Keep generated CommonJS variables out of the eval worker's global scope,
-    // and resolve external packages relative to workerModulePath instead of cwd.
-    const bootstrap = `(function (require) {\n${compiled}\nmodule.exports.startPoolWorker();\n})(require('node:module').createRequire(${JSON.stringify(workerModulePath)}));`;
+    // and resolve packages and SDK assets from the worker entry directory.
+    const bootstrap = `(function (require, __dirname) {\n${compiled}\nmodule.exports.startPoolWorker();\n})(require('node:module').createRequire(${JSON.stringify(workerModulePath)}), ${JSON.stringify(path.dirname(workerModulePath))});`;
     return new Worker(bootstrap, {
       eval: true,
       workerData: { ashfoxPoolWorker: true, workerModulePath, slotBuffer },
