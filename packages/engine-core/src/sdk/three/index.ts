@@ -1,5 +1,4 @@
 import { worldLightFixtures } from '../../../../library/sdk/spec/lightFixtures';
-import { WORLD_LIFE_CATALOG } from '../../../../../packages/library/sdk/content/worldLife';
 import {
   resolveSdkMajor,
   type GeneratedSdkFile,
@@ -53,7 +52,6 @@ const THREE_SPEC_MODULES: readonly string[] = [
   'playback.ts',
   'worldWire.ts',
   'waterWire.ts',
-  'lifeModels.ts',
   'worldDelivery.ts',
   'gameNested.ts',
   'gameManifest.ts',
@@ -152,8 +150,6 @@ const THREE_CORE_MODULES: readonly string[] = [
   'worldSubQuery.ts',
   'worldWetExposure.ts',
   'worldLifeWalk.ts',
-  'worldLifeNpcs.ts',
-  'worldVehicles.ts',
   'worldParticlePass.ts',
   'worldParticles.ts',
   'worldWeatherOcc.ts',
@@ -459,7 +455,6 @@ export const emitThreeSdk = (options?: SdkGenerationOptions): readonly Generated
   ];
   const bodyModules = [
     `const WORLD_LIGHT_SEED = ${JSON.stringify(fixtureSeed)} as const;`,
-    `const WORLD_LIFE_CATALOG = ${JSON.stringify(WORLD_LIFE_CATALOG)} as const;`,
     ...shaders.emit(),
     ...moduleSections,
   ];

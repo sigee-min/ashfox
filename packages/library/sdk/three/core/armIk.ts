@@ -10,7 +10,7 @@ interface GripBinding {
   assist?: string;
 }
 
-export function collectHandGrips(anchors: Record<string, THREE.Object3D>) {
+function collectHandGrips(anchors: Record<string, THREE.Object3D>) {
   const grips = new Map<string, GripBinding>();
   let support: THREE.Object3D | undefined;
   for (const [socket, mount] of Object.entries(anchors)) {

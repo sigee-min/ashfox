@@ -1,12 +1,8 @@
-import type {
-  WorldAmbientEmitter,
-  WorldAmbientPresetMap,
-  WorldWeatherEffect,
-} from '../../spec/ambient';
+import type { WorldWeatherEffect } from '../../spec/ambient';
+import type { RegionalScene } from '../../spec/regionalIndex';
 import type { WorldLightFixture, WorldLightEnclosure } from '../../spec/lightFixtures';
 import type { WorldStagePolicy } from '../../spec/timeStages';
 import type * as THREE from 'three';
-import type { AshfoxWorldLifeLoop, LifeVector } from './worldLifeWalk';
 import type { AshfoxWaterElevationGrid } from './worldWaterMath';
 import type { LookQualityTier } from '../../spec/look';
 import type { AshfoxWetnessState, WorldPrecipKind } from '../../spec/wetness';
@@ -26,50 +22,6 @@ export interface AshfoxSubSpanRecord {
 export interface AshfoxSubChunkData {
   readonly subRes: number;
   readonly byCell: ReadonlyMap<number, readonly AshfoxSubSpanRecord[]>;
-}
-
-export interface AshfoxWorldBirdFlock {
-  readonly model: string;
-  readonly id: string;
-  readonly center: LifeVector;
-  readonly radius: number;
-  readonly count: number;
-  readonly stages: readonly string[];
-}
-
-/** The moving part of `manifest.worldState.life`. */
-export interface AshfoxWorldLifeMeta {
-  readonly ambientPresets?: WorldAmbientPresetMap;
-  readonly ambientEmitters: readonly WorldAmbientEmitter[];
-  readonly residents: readonly {
-    readonly id: string;
-    readonly speedMps: number;
-    /** Resolved humanoid model, listed in `residentModels`. */
-    readonly model: string;
-    readonly loops: readonly AshfoxWorldLifeLoop[];
-  }[];
-  /** Sorted unique archetypes the residents use; each ships `npcs/<archetype>.*` sidecars. */
-  readonly residentModels: readonly string[];
-  readonly animals: readonly {
-    readonly id: string;
-    readonly species: string;
-    readonly speedMps: number;
-    readonly loops: readonly AshfoxWorldLifeLoop[];
-  }[];
-  readonly flocks: readonly AshfoxWorldBirdFlock[];
-  // Structural match to AshfoxWorldVehicleLoop until worldVehicles.ts moves it to a leaf.
-  readonly vehicles?: readonly {
-    readonly id: string;
-    readonly kind: string;
-    readonly model: string;
-    readonly color: number;
-    readonly speedMps: number;
-    readonly phase?: number;
-    readonly holds?: readonly { readonly at: number; readonly dwellS: number }[];
-    readonly points: readonly LifeVector[];
-    readonly closed?: boolean;
-    readonly stages: readonly string[];
-  }[];
 }
 
 export interface AshfoxWetnessUniforms {
@@ -260,7 +212,7 @@ export interface AshfoxWorldNightLight {
 }
 
 export interface AshfoxWorldStateMeta extends Partial<WorldStagePolicy> {
-  readonly life?: AshfoxWorldLifeMeta;
+  readonly life?: RegionalScene['worldState']['life'];
   readonly defaultStage: string;
   readonly timeStages: readonly AshfoxWorldTimeStage[];
   readonly weatherPresets: readonly AshfoxWorldWeatherPreset[];

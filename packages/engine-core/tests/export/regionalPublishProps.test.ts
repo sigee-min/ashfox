@@ -116,7 +116,6 @@ const boxesOfProps = async (root: string) => {
   const deps = {
     root: scene,
     atmosphere: skip,
-    bindWindows: skip,
     bindFlora: skip,
     pomOptions: () => ({}),
     waterMeshes: new Set<THREE.Mesh>(),

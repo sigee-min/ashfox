@@ -235,7 +235,6 @@ export class ClusterDraw {
   private readonly box = new THREE.Box3();
   private readonly current = new THREE.Matrix4();
   private readonly page?: PropTextures;
-  release?: () => void;
 
   constructor(sources: ClusterSource[]) {
     const { part } = sources[0]!;
@@ -415,7 +414,6 @@ export class ClusterDraw {
 
   dispose() {
     this.data.history?.dispose();
-    this.release?.();
     this.holder.removeFromParent();
     this.mesh.geometry.dispose();
     for (const mesh of [this.mesh, this.far]) {

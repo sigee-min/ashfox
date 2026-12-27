@@ -144,7 +144,7 @@ const run = async (): Promise<void> => {
         {release:noop,layers:noop},(_,err)=>{throw err},new AbortController().signal,noop,noop);
       await models.load(0);
       const root = new T.Scene(), renderer = new T.WebGLRenderer();
-      const draw = createRegionalDraw({root,atmosphere:noop,bindWindows:noop,bindFlora:noop,
+      const draw = createRegionalDraw({root,atmosphere:noop,bindFlora:noop,
         pomOptions:()=>({quality:'mobile'}),uniformsOf:noop,compile:noop},header,models.models);
       const placements = [0,2].map(x=>({id:String(x),archetype:0,x,y:0,z:0,turn:0}));
       const tile = {root:new T.Group(),tile:{level:0},meshes:[],placements,plants:[]};

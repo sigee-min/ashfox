@@ -327,7 +327,6 @@ function drawGroup(p: Primitive, m: GltfMaterial, page: number | undefined, cast
     m.alphaCutoff ?? 0.5,
     m.extras?.ashfoxFlora,
     m.extras?.ashfoxSss,
-    m.extras?.ashfoxLampGlow,
     '_SKY_EDGE' in p.attributes,
   ]);
 }

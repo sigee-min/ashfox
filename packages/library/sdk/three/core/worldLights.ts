@@ -3,8 +3,6 @@ import { WORLD_POINT_LIGHT } from '../../spec/lightFixtures';
 import * as THREE from 'three';
 import { POINT_SHADOW_MAP_SIZE } from '../../spec/pointShadows';
 import { LOOK_QUALITY_TIERS, type LookQualitySpec, type LookQualityTier } from '../../spec/look';
-import { threeAdapter } from './adapter';
-import { collectRootMeshes } from './helpers';
 import { AshfoxImpactLights, impactShare } from './impactLights';
 import { createRoomLight, lampChromaticity } from './worldInteriorLighting';
 import type { LampHazeUniforms } from './lampHaze';
@@ -47,28 +45,12 @@ interface PointSlot {
   transition?: -1 | 1;
 }
 
-/** A chunk material cloned so its emissive can follow the resolved light schedule. */
-interface StagedMaterial {
-  readonly material: THREE.MeshStandardMaterial;
-  readonly apply: (stage: string, schedule?: ResolvedLightSchedule) => void;
-  refs: number;
-}
-
-/** Stage gains of `world_scatter_emissive` (`extras.ashfoxLampGlow`). */
-interface LampGlow {
-  readonly night: number;
-  readonly golden_hour: number;
-  readonly dawn: number;
-  readonly noon: number;
-}
-
 const POINT_LIGHT_DECAY = 2.0;
 // Ignore camera jitter until the same lamp leads by over 20% for four updates.
 const SHADOW_SCORE_RATIO = 0.8;
 const SHADOW_HOLD_FRAMES = 4;
 // Spread high-contrast changes over about 15 samples at 24 fps, regardless of refresh rate.
 const SHADOW_FADE_SECONDS = 0.6;
-const NOOP_RELEASE = (): void => {};
 const worldLights = new WeakMap<THREE.Object3D, ReturnType<typeof createWorldLighting>>();
 
 function createPointSlot(root: THREE.Group, index: number, shadowSlot: boolean): PointSlot {
@@ -253,48 +235,6 @@ function updatePointSlot(
   slot.light.intensity = data.intensity * slot.power * flicker * (schedule?.preExposure ?? 1);
 }
 
-function readLampGlow(material: THREE.Material): LampGlow | undefined {
-  const glow: unknown = material.userData.ashfoxLampGlow;
-  if (!glow || typeof glow !== 'object') return undefined;
-  const g = glow as Record<string, unknown>;
-  const keys = ['night', 'golden_hour', 'dawn', 'noon'] as const;
-  if (!keys.every((k) => typeof g[k] === 'number')) return undefined;
-  return {
-    night: Number(g.night),
-    golden_hour: Number(g.golden_hour),
-    dawn: Number(g.dawn),
-    noon: Number(g.noon),
-  };
-}
-
-/** Multiplies lamp emissive radiance by authored linear vertex color. */
-function tintEmissiveByVertexColor(material: THREE.MeshStandardMaterial) {
-  threeAdapter().materialHooks.install(material, {
-    compile: (shader) => {
-      shader.fragmentShader = shader.fragmentShader.replace(
-        '#include <emissivemap_fragment>',
-        '#include <emissivemap_fragment>\n#ifdef USE_COLOR\n\ttotalEmissiveRadiance *= max(vColor.rgb, vec3(0.0));\n#endif',
-      );
-    },
-  });
-  threeAdapter().materialHooks.install(material, { cacheKey: () => 'ashfoxLampGlow' });
-}
-
-function stageMaterial(material: THREE.MeshStandardMaterial): StagedMaterial | undefined {
-  const lamp = readLampGlow(material);
-  if (!lamp) return undefined;
-  const clone = material.clone();
-  tintEmissiveByVertexColor(clone);
-  return {
-    material: clone,
-    apply: (stage, schedule) => {
-      const level = schedule ? schedule.emissionLevel : windowNightLevel(stage);
-      clone.emissiveIntensity = lamp.night * level;
-    },
-    refs: 0,
-  };
-}
-
 type WorldLightingOptions = NonNullable<AshfoxRegionalWorldLoadOptions['lighting']> & {
   readonly quality?: LookQualityTier;
   /** Keeps the whole pool of the tier: lights that arrive later must not recompile a shader. */
@@ -384,55 +324,11 @@ const emitAreaLights = (
   }
 };
 
-const bindChunkWindowMaterials = (
-  part: THREE.Object3D,
-  meshes: readonly THREE.Mesh[] | undefined,
-  windows: Map<THREE.Material, StagedMaterial>,
-  stage: string,
-  schedule: ResolvedLightSchedule | undefined,
-): Set<THREE.Material> => {
-  const originals = new Set<THREE.Material>();
-  const bind = (material: THREE.Material): THREE.Material => {
-    if (!(material instanceof THREE.MeshStandardMaterial)) return material;
-    let window = windows.get(material);
-    if (!window) {
-      window = stageMaterial(material);
-      if (!window) return material;
-      window.apply(stage, schedule);
-      windows.set(material, window);
-    }
-    if (!originals.has(material)) window.refs += 1;
-    originals.add(material);
-    return window.material;
-  };
-  for (const obj of meshes ?? collectRootMeshes(part)) {
-    if (!(obj instanceof THREE.Mesh)) continue;
-    obj.material = Array.isArray(obj.material) ? obj.material.map(bind) : bind(obj.material);
-  }
-  return originals;
-};
-
 const retireSlots = (slots: readonly PointSlot[]): void => {
   for (const slot of slots) {
     slot.light.removeFromParent();
     slot.light.dispose();
   }
-};
-
-/** Gives back the window materials a chunk took, and disposes those no other chunk holds. */
-const releaseChunkWindows = (
-  part: THREE.Object3D,
-  chunks: Map<THREE.Object3D, Set<THREE.Material>>,
-  windows: Map<THREE.Material, StagedMaterial>,
-): void => {
-  for (const material of chunks.get(part) ?? []) {
-    const w = windows.get(material)!;
-    if (--w.refs <= 0) {
-      w.material.dispose();
-      windows.delete(material);
-    }
-  }
-  chunks.delete(part);
 };
 
 function reconcilePointSlots(
@@ -530,8 +426,6 @@ export function createWorldLighting(
   const nonShadowIdle: IdleCursor = { empty: 0, dropped: 0 };
   const shadowIdle: IdleCursor = { empty: 0, dropped: 0 };
   const { location, ahead, viewFrustum } = lightSelectionView(root);
-  const windows = new Map<THREE.Material, StagedMaterial>();
-  const chunks = new Map<THREE.Object3D, Set<THREE.Material>>();
   let stage = state?.defaultStage ?? 'noon';
   let resolvedSchedule: ResolvedLightSchedule | undefined;
   const lightTime = new WorldFrameClock();
@@ -595,7 +489,6 @@ export function createWorldLighting(
     setStage(next: string, schedule?: ResolvedLightSchedule) {
       stage = next;
       resolvedSchedule = schedule;
-      windows.forEach((w) => w.apply(stage, resolvedSchedule));
     },
     /** Start an independent still capture, with a fresh light-slot assignment. */
     reset() {
@@ -704,18 +597,7 @@ export function createWorldLighting(
       rooms.update(root, location, dt, lamps, fixtures, resolvedSchedule, lightTime.value);
       impacts.illuminate(resolvedSchedule?.preExposure ?? 1);
     },
-    bindWindows(part: THREE.Object3D, meshes?: readonly THREE.Mesh[]): () => void {
-      if (chunks.has(part)) return () => controller.unbindWindows(part);
-      const originals = bindChunkWindowMaterials(part, meshes, windows, stage, resolvedSchedule);
-      if (originals.size === 0) return NOOP_RELEASE;
-      chunks.set(part, originals);
-      return () => controller.unbindWindows(part);
-    },
-    unbindWindows(part: THREE.Object3D) {
-      releaseChunkWindows(part, chunks, windows);
-    },
     dispose() {
-      for (const part of chunks.keys()) controller.unbindWindows(part);
       impacts.clear();
       lightKeyClear(slotMap);
       pointShadows.dispose();

@@ -28,17 +28,3 @@ export function worldModelBinding(
   );
   return { id, actions };
 }
-
-/** Per-archetype NPC sidecars, each stored at `npcs/<archetype><suffix>` of a world. */
-const WORLD_NPC_FILES = {
-  glb: '.glb',
-  bat: '.bat.bin',
-  batMeta: '.bat.json',
-} as const;
-export type WorldNpcFileKind = keyof typeof WORLD_NPC_FILES;
-
-/** World-relative path of one NPC sidecar; the world build, server and readers resolve it here. */
-export const worldNpcFile = (archetype: string, file: WorldNpcFileKind): string => {
-  if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(archetype)) return failWorldWire('Invalid NPC archetype');
-  return `npcs/${archetype}${WORLD_NPC_FILES[file]}`;
-};

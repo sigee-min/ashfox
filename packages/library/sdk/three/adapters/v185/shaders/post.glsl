@@ -529,7 +529,6 @@ out vec3 vWorldPos;
 out vec3 vWorldNormal;
 out vec2 vUv;
 out vec2 vTileUv;
-out vec3 vLampColor;
 out float vWorldUp;
 out float vSkyExposure;
 flat out float vAtlasLayer;
@@ -556,13 +555,6 @@ vec3 ashfoxDeformOffset(vec3 localPos, vec2 uvCoord, float windTime, float waveT
 
 void main() {
   vUv = uv;
-  #if defined( USE_COLOR_ALPHA )
-    vLampColor = max(color.rgb, vec3(0.0));
-  #elif defined( USE_COLOR )
-    vLampColor = max(color, vec3(0.0));
-  #else
-    vLampColor = vec3(1.0);
-  #endif
   vec4 baseLocalPos = vec4(position, 1.0);
   vec4 localPos = vec4(position + ashfoxDeformOffset(position, uv, uWindTime, uWaveTime), 1.0);
   vec4 prevLocalPos = vec4(
@@ -671,7 +663,6 @@ uniform sampler2D uEmissiveMap;
 uniform vec3 uEmissiveColor;
 uniform float uEmissiveIntensity;
 uniform float uScenePreExposure;
-uniform float uEmissiveVertexColor;
 uniform float uIsTransparent;
 uniform float uStaticAo;
 uniform float uPomDepthM;
@@ -688,7 +679,6 @@ in vec3 vWorldPos;
 in vec3 vWorldNormal;
 in vec2 vUv;
 in vec2 vTileUv;
-in vec3 vLampColor;
 in float vWorldUp;
 in float vSkyExposure;
 flat in float vAtlasLayer;
@@ -926,9 +916,6 @@ void main() {
     #else
       em *= texture(uEmissiveMap, vUv).rgb;
     #endif
-  }
-  if (uEmissiveVertexColor > 0.5) {
-    em *= max(vLampColor, vec3(0.0));
   }
   #ifdef ASHFOX_GBUF_SURFACE
     int surfaceLayer = clamp(int(vAtlasLayer + 0.5), 0, ASHFOX_GBUF_SURFACE - 1);
