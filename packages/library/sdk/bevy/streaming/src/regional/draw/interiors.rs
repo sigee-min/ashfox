@@ -23,6 +23,7 @@ use bevy::ecs::entity::Entity;
 use bevy::ecs::hierarchy::ChildOf;
 use bevy::ecs::system::{Commands, ResMut};
 use bevy::math::{DVec3, Quat, Vec3};
+use bevy::prelude::DetectChangesMut;
 use bevy::transform::components::Transform;
 use bevy::world_serialization::WorldAssetRoot;
 use std::collections::{HashMap, HashSet};
@@ -156,11 +157,11 @@ impl Interiors {
                 if let Some(id) = id
                     && let Some(mut visible) = ecs.get_mut::<Visibility>(*entity)
                 {
-                    *visible = if cells.attached(id) {
+                    visible.set_if_neq(if cells.attached(id) {
                         Visibility::Inherited
                     } else {
                         Visibility::Hidden
-                    };
+                    });
                 }
             }
         }

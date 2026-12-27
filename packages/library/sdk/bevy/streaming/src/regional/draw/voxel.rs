@@ -444,8 +444,8 @@ pub(crate) struct Picture {
     surfaces: Vec<Surface>,
     owners: Vec<TileKey>,
     draws: Vec<[Option<Entity>; 3]>,
-    pub(super) retained:
-        HashMap<bevy::asset::AssetId<bevy::mesh::Mesh>, Option<Handle<bevy::mesh::Mesh>>>,
+    pub(super) retained: super::trim::Retained,
+    bindings: super::trim::Bindings,
     pub(super) details: HashMap<u64, ([BankPage; 2], usize)>,
 }
 
@@ -545,6 +545,7 @@ impl Picture {
             surfaces,
             owners,
             retained: HashMap::new(),
+            bindings: super::trim::Bindings::new(ecs),
             details,
             draws: vec![[None; 3]; layout.tiles.len()],
         })
@@ -619,7 +620,7 @@ impl Picture {
             .publish(pending, tiles, &self.materials, occupants)?;
         for &(id, slot) in &self.arena.switched {
             self.details.get_mut(&id).unwrap().1 = slot;
-            super::trim::select(ecs, revision.generation, id, slot);
+            self.bindings.select(ecs, revision.generation, id, slot);
         }
         for j in 0..self.arena.next.len() {
             let i = self.arena.next[j].0;

@@ -223,17 +223,34 @@ struct Bound<M: Material> {
     pages: [Handle<M>; 2],
 }
 
-fn switch<M: Material>(ecs: &mut World, generation: u64, owner: u64, slot: usize) {
-    let mut q = ecs.query::<(&Bound<M>, &mut MeshMaterial3d<M>)>();
+// Reloading a GLB can give it fresh Bevy asset IDs. Its verified primitive
+// identity and ownership runs stay fixed for the lifetime of the generation.
+pub(super) type Retained =
+    std::collections::HashMap<(usize, Role, usize, usize), Option<Handle<Mesh>>>;
+type BoundQuery<M> = QueryState<(&'static Bound<M>, &'static mut MeshMaterial3d<M>)>;
+pub(super) struct Bindings {
+    details: BoundQuery<Detail>,
+    windows: BoundQuery<Window>,
+}
+impl Bindings {
+    pub(super) fn new(ecs: &mut World) -> Self {
+        Self {
+            details: ecs.query(),
+            windows: ecs.query(),
+        }
+    }
+    pub(super) fn select(&mut self, ecs: &mut World, generation: u64, owner: u64, slot: usize) {
+        let key = (generation, owner);
+        switch(&mut self.details, ecs, key, slot);
+        switch(&mut self.windows, ecs, key, slot);
+    }
+}
+fn switch<M: Material>(q: &mut BoundQuery<M>, ecs: &mut World, key: (u64, u64), slot: usize) {
     for (bound, mut material) in q.iter_mut(ecs) {
-        if (bound.generation, bound.owner) == (generation, owner) {
+        if (bound.generation, bound.owner) == key {
             material.0 = bound.pages[slot].clone();
         }
     }
-}
-pub(super) fn select(ecs: &mut World, generation: u64, owner: u64, slot: usize) {
-    switch::<Detail>(ecs, generation, owner, slot);
-    switch::<Window>(ecs, generation, owner, slot);
 }
 
 fn bind<M: Material + Clone>(
@@ -330,7 +347,7 @@ fn partition(ecs: &mut World, open: &mut OpenWorld, root: Entity) -> Result<(), 
         let Some(&(m, p)) = ids.get(&key) else {
             continue;
         };
-        let retained = match pages.retained.entry(key) {
+        let retained = match pages.retained.entry((at, role, m, p)) {
             std::collections::hash_map::Entry::Occupied(held) => held.into_mut(),
             std::collections::hash_map::Entry::Vacant(entry) => {
                 let mut shapes = ecs.resource_mut::<Assets<Mesh>>();
