@@ -72,6 +72,9 @@ export interface StructureProp {
 }
 
 export interface StructureArchetype {
+  readonly grid: StructureProduct['grid'];
+  readonly surfaces: StructureProduct['surfaces'];
+  readonly textures: StructureProduct['bakedMesh']['textures'];
   readonly leaves?: StructureProduct['grid']['leaves'];
   readonly tiles: readonly ArrayTile[];
   /** Box of the model in its own frame, in blocks. */
@@ -833,6 +836,9 @@ export const structureArchetype = (
   const backings = backingsOf(product);
   return {
     tiles,
+    grid: product.grid,
+    surfaces: product.surfaces,
+    textures: product.bakedMesh.textures,
     leaves: product.grid.leaves,
     bounds: {
       min: [center[0] - halfExtent[0], center[1] - halfExtent[1], center[2] - halfExtent[2]],

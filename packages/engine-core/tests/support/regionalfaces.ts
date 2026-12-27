@@ -121,6 +121,15 @@ export const checkDelivery = (directory: string, plan: regional.RegionalPlan) =>
       addGround(level, faces, 1);
       const height = cut('height');
       const side = header.tileBlocks;
+      const bytes = cut('bricks');
+      const start = 4 + bytes.readUInt32LE();
+      const directory: spec.RegionalVoxelDirectory = JSON.parse(bytes.toString('utf8', 4, start));
+      const grids = new Map(
+        directory.bricks.map(({ at, grid }) => [
+          at.join(),
+          start + directory.lengths.slice(0, grid).reduce((n, v) => n + v, 0),
+        ]),
+      );
       const column = (cell: number) =>
         [tile.x * side + (cell % side), tile.z * side + Math.floor(cell / side)] as const;
       const on = ([x, z]: readonly [number, number], y: number) =>
@@ -142,6 +151,17 @@ export const checkDelivery = (directory: string, plan: regional.RegionalPlan) =>
       for (let cell = 0; cell < side * side; cell += 1) {
         const y = height.readInt16LE(cell * 2);
         const planned = land.get(String(column(cell)));
+        const [wx, wz] = column(cell);
+        if (!dug.has(cell) && [wx, wz].some((v) => v % side === 0 || (v + 1) % side === 0)) {
+          for (const wy of [Math.floor((y - 1) / 2), Math.ceil(y / 2)]) {
+            const grid = grids.get([wx >> 4, wy >> 4, wz >> 4].join());
+            const i = (wx & 15) + 16 * (wz & 15) + 256 * (wy & 15);
+            assert.equal(
+              grid === undefined ? 0 : (bytes[grid + (i >> 3)]! >> (i & 7)) & 1,
+              Number(wy * 2 < y && wy * 2 + 2 > header.floorTick),
+            );
+          }
+        }
         assert.ok(dug.has(cell) || y === planned, `other ground in ${key} at ${cell}`);
         assert.ok(dug.has(cell) || on(column(cell), y), `no ground in ${key} at ${cell}`);
         lowest = Math.min(lowest, y);
@@ -301,7 +321,14 @@ export const insides = (
 ): readonly spec.RegionalArchetype[] => {
   const hall = header.archetypes.find(({ id }) => id === 'kit.hall')!;
   const roles = hall.files.map(({ role }) => role);
-  assert.deepEqual(roles, ['exterior.glb', 'interior.glb', 'spatial.json']);
+  assert.deepEqual(roles, ['exterior.glb', 'interior.glb', 'spatial.json', 'bricks.bin']);
+  const bytes = readFileSync(join(directory, hall.files.at(-1)!.path));
+  const brick: spec.RegionalVoxelDirectory = JSON.parse(
+    bytes.toString('utf8', 4, 4 + bytes.readUInt32LE()),
+  );
+  assert.equal(brick.anchors!.length, hall.interior!.props.length);
+  assert.ok(brick.anchors!.every((a) => a.loss === 'detach'));
+  assert.ok(brick.collisions.some((c) => c.boxes.some((b) => b.to[1] < 16)));
   const { doc } = parseGlb(readFileSync(join(directory, hall.files[0]!.path)));
   const panes = doc.materials!.filter((m) => m.alphaMode === 'BLEND');
   assert.equal(panes.length, 1);

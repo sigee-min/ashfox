@@ -40,6 +40,7 @@ import {
   type RegionalEncoder,
 } from './arrays';
 import { buildContext } from './context';
+import { voxelStructure } from './voxelStructure';
 import { fromPivot } from './designs';
 import { coverageReach } from './coverage';
 import { exteriorOf, type Exterior } from './exterior';
@@ -306,12 +307,13 @@ const insideOf = (
   [x, z]: readonly [number, number],
   numberOf: (file: string) => number,
   kinds: readonly Kind[],
+  propOrder: number[],
 ): RegionalInterior => ({
   rooms: geometry.rooms,
   origin: [geometry.origin[0] - x, geometry.origin[1], geometry.origin[2] - z],
   shell: !!interior,
   props: props
-    .map(({ source, position, rotation, occurrence }) => {
+    .map(({ source, position, rotation, occurrence }, index) => {
       const archetype = numberOf(source);
       const {
         pivot: [px, pz],
@@ -326,6 +328,7 @@ const insideOf = (
       ] as const;
       return {
         archetype,
+        index,
         position: at,
         rotation,
         ...('files' in model && model.targets?.length ? { occurrence } : {}),
@@ -338,7 +341,11 @@ const insideOf = (
         a.position[1] - b.position[1] ||
         a.position[2] - b.position[2] ||
         a.rotation - b.rotation,
-    ),
+    )
+    .map(({ index, ...prop }) => {
+      propOrder.push(index);
+      return prop;
+    }),
 });
 
 const placedDesign = (
@@ -352,12 +359,16 @@ const placedDesign = (
   return { ...placed, behaviour: { ...placed.behaviour, actions: model.actions } };
 };
 
-async function* spatialFiles(
+async function* modelFiles(
   write: RegionalWrite,
   at: number,
   model: RegionalModel,
   body: ReturnType<typeof spatialModel>['body'] | undefined,
   files: RegionalArchetype['files'],
+  editable: boolean,
+  id: string,
+  layers: readonly number[],
+  order: readonly number[],
 ): AsyncGenerator<RegionalOutput, RegionalArchetype['files']> {
   if ('structure' in model && !body) throw new Error('Missing spatial grid');
 
@@ -370,7 +381,13 @@ async function* spatialFiles(
     ),
     write.partBytes,
   );
-  return [...files, { role: 'spatial.json', ...spatial }];
+  const assets = [...files, { role: 'spatial.json', ...spatial }];
+  if (editable && 'structure' in model) {
+    const bytes = voxelStructure(id, model.structure, layers, order);
+    const ref = yield* output('archetypes/' + at + '_bricks.bin', bytes, write.partBytes);
+    assets.push({ role: 'bricks.bin', ...ref });
+  }
+  return assets;
 }
 
 /**
@@ -448,15 +465,33 @@ async function* writeArchetypes(
     );
     const [x, z] = pivot;
     const { min, max } = bounds;
+    const propOrder: number[] = [];
     const inside =
       'structure' in model
-        ? insideOf(model.structure, scene.designs.get(id)!.interior!, pivot, props.numberOf, kinds)
+        ? insideOf(
+            model.structure,
+            scene.designs.get(id)!.interior!,
+            pivot,
+            props.numberOf,
+            kinds,
+            propOrder,
+          )
         : undefined;
     archetypes.push({
       id,
       pivot,
       bounds: { min: [min[0] - x, min[1], min[2] - z], max: [max[0] - x, max[1], max[2] - z] },
-      files: yield* spatialFiles(write, at, model, body, files),
+      files: yield* modelFiles(
+        write,
+        at,
+        model,
+        body,
+        files,
+        structures.has(id),
+        id,
+        layers,
+        propOrder,
+      ),
       ...(leaves ? { leaves } : {}),
       ...(targets?.length ? { targets } : {}),
       ...(maps ? { maps } : {}),

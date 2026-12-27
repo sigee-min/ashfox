@@ -15,6 +15,7 @@ import { meshFlats } from './flats';
 import { tileGlb } from './glb';
 import { mergeLights, reduceColumns } from './reduce';
 import { reducedBake } from './reducedLight';
+import { voxelTerrain } from './voxelTerrain';
 import { spatialTerrain } from './spatial';
 import { buildSidecars } from './sidecars';
 import { COLUMN_FLAG } from './types';
@@ -180,6 +181,7 @@ export const buildLeaf = (
       : [
           ...buildSidecars(volume, input, context, old),
           spatial || spatialTerrain(view, context.floorTick),
+          voxelTerrain(view, input, context),
         ],
   };
   edit?.retain({ volume, view, probes, built });

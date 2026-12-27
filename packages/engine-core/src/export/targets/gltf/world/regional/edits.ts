@@ -64,12 +64,14 @@ export async function compileBlockPlacement(input: EditablePlacement, command: B
     source: p.archetype,
     slot: input.slot,
   };
+  // Immutable base bricks belong to the source, never to a live GLB replacement.
+  const authored = base.files.filter((f) => f.role !== 'bricks.bin');
   if (!patch.size) {
     const { bytes, ref } = liveQuads(identity, base, input.layersFor, undefined, base.bounds);
     const replacement: BlockPlacement = {
       ...identity,
-      design: JSON.parse(JSON.stringify({ ...base, files: [...base.files, ref] })),
-      files: [...base.files.map(() => new Uint8Array()), bytes],
+      design: JSON.parse(JSON.stringify({ ...base, files: [...authored, ref] })),
+      files: [...authored.map(() => new Uint8Array()), bytes],
     };
     return { replacement, patch, grid: source.product.grid };
   }
@@ -83,7 +85,7 @@ export async function compileBlockPlacement(input: EditablePlacement, command: B
     meters,
   );
   const path = 'edits/' + ticket.revision + '/' + input.slot + '/';
-  const refs = base.files.filter((f) => f.role !== 'spatial.json');
+  const refs = authored.filter((f) => f.role !== 'spatial.json');
   const files: Uint8Array[] = refs.map(() => new Uint8Array());
   const spatial = jsonLine(body);
   files.push(spatial);

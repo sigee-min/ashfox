@@ -1287,7 +1287,7 @@ pub fn read_regional_index(text: &str) -> Result<RegionalIndex, RegionalError> {
 const REGIONAL_LEAF_PAD: i64 = 16;
 
 /// The order in which packs store their sections, including optional ones.
-const REGIONAL_SECTION_ORDER: [&str; 9] = [
+const REGIONAL_SECTION_ORDER: [&str; 10] = [
     "mesh",
     "height",
     "nav",
@@ -1297,6 +1297,7 @@ const REGIONAL_SECTION_ORDER: [&str; 9] = [
     "decoration",
     "gi",
     "ray",
+    "bricks",
 ];
 
 impl TileKey {

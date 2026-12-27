@@ -220,7 +220,7 @@ export interface BuiltTile {
 }
 
 export interface Sidecar {
-  readonly role: 'height' | 'nav' | 'sub' | 'spatial' | 'gi' | 'ray';
+  readonly role: 'height' | 'nav' | 'sub' | 'spatial' | 'gi' | 'ray' | 'bricks';
   readonly bytes: Uint8Array;
 }
 
