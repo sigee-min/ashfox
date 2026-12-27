@@ -36,7 +36,11 @@ interface PartitionGeometry {
     /** Exclusive end of the resolved doorway. */
     readonly to: number;
     /** A profile with door boxes slides them along the opening. */
-    readonly slide: { readonly leafAt: (u: number) => B6; readonly travel: number } | null;
+    readonly slide: {
+      readonly leafAt: (u: number) => B6;
+      readonly slideOff: number;
+      readonly travel: number;
+    } | null;
   } | null;
 }
 
@@ -61,7 +65,7 @@ export const resolvePartitionGeometry = (
     return axialBox(spec.axis === 'x', s0 + u0, fy + y0, fx + v0, s0 + u1, fy + y1, fx + v1);
   };
   // Travel spans the cells that actually received sliding panels, in blocks.
-  const slide = { leafAt, travel: doorTo - doorFrom };
+  const slide = { leafAt, slideOff, travel: doorTo - doorFrom };
   return { span, fy, cy, fx, doorway: { from: doorFrom, to: doorTo, slide } };
 };
 
@@ -76,6 +80,18 @@ const emitPartition = (c: VolCtx, spec: PartitionVolumeSpec): void => {
     fx,
   } = geometry;
   const ax = spec.axis === 'x';
+  const slide = doorway?.slide;
+  const leaf: SubVoxelBoxIR['leaf'] =
+    slide && doorway
+      ? {
+          id: 'partition/' + c.room.room_id + '/' + spec.id,
+          motion: 'slide',
+          axis: ax ? [1, 0, 0] : [0, 0, 1],
+          rest: slide.slideOff,
+          role: 'interior',
+          pivot: ax ? [doorway.from * U, fy, fx] : [fx, fy, doorway.from * U],
+        }
+      : undefined;
   const tag = `partition_${spec.profile.name}`;
   const inDoorway = (u: number) => Boolean(doorway && u >= doorway.from && u < doorway.to);
   const run = partBoxes(spec.profile.parts, [(hi + 1 - lo) * U, cy - fy, 0]);
@@ -93,7 +109,7 @@ const emitPartition = (c: VolCtx, spec: PartitionVolumeSpec): void => {
     if (!doorway.slide) continue;
     for (const box of run.filter((b) => b.part.role === 'door').slice(0, 1)) {
       const spec16 = { id: `pt_${spec.id}_s${u}`, tag, fixture: 'door', solid: true } as const;
-      c.boxes.push(paintBox(box, doorway.slide.leafAt(u), c.paint, spec16));
+      c.boxes.push({ ...paintBox(box, doorway.slide.leafAt(u), c.paint, spec16), leaf });
     }
   }
 };

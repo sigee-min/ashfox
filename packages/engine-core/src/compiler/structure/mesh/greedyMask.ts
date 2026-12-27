@@ -408,6 +408,7 @@ export const emitBoxSpecFaces = (
 ): number => {
   const [w, , d] = ctx.grid.size;
   const { from, to } = spec;
+  const leaf = ctx.grid.leafCells?.[(y * d + z) * w + x];
   setVec3(scratch.from, x + from[0] / 16 - w / 2, y + from[1] / 16, z + from[2] / 16 - d / 2);
   setVec3(scratch.to, x + to[0] / 16 - w / 2, y + to[1] / 16, z + to[2] / 16 - d / 2);
   const layer: BlockRenderLayer = spec.layer ?? (spec.emissive ? 'emissive' : desc.layer);
@@ -441,9 +442,11 @@ export const emitBoxSpecFaces = (
       scratch.uvs,
       shade.colors,
       shade.flip,
-      (layer === 'emissive' || spec.exclude) && emissionEmitsPointLight(desc.emissive)
-        ? cellLightId(x, y, z)
-        : undefined,
+      leaf
+        ? { leaf }
+        : (layer === 'emissive' || spec.exclude) && emissionEmitsPointLight(desc.emissive)
+          ? cellLightId(x, y, z)
+          : undefined,
     );
     count += 1;
   }

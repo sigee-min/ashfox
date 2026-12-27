@@ -362,6 +362,14 @@ const doorBoxes = (
   });
 };
 
+const HATCH_THICKNESS = 3;
+/** The common centre line of the flat and upright slabs, in the facing frame. */
+export const trapdoorPivot = (facing: CardinalFacing, top: boolean): Vec3 => {
+  const half = HATCH_THICKNESS / 2;
+  const point: Vec3 = [8, top ? 16 - half : half, 16 - half];
+  return rotateBox({ from: point, to: point }, facing).from;
+};
+
 /** Minecraft trapdoor: closed on the `half` floor/ceiling, open against the side opposite `facing`. */
 const trapdoorBoxes = (
   p: Readonly<Record<string, string>>,
@@ -369,10 +377,10 @@ const trapdoorBoxes = (
 ): readonly LocalBoxSpec[] => [
   rotateBox(
     p.open === 'true'
-      ? { from: [0, 0, 13], to: [16, 16, 16] }
+      ? { from: [0, 0, 16 - HATCH_THICKNESS], to: [16, 16, 16] }
       : {
-          from: [0, p.half === 'top' ? 13 : 0, 0],
-          to: [16, p.half === 'top' ? 16 : 3, 16],
+          from: [0, p.half === 'top' ? 16 - HATCH_THICKNESS : 0, 0],
+          to: [16, p.half === 'top' ? 16 : HATCH_THICKNESS, 16],
         },
     f,
   ),

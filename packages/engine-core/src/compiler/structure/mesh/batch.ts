@@ -6,6 +6,7 @@ import {
 import { structureTileTextureId } from './atlasSheet';
 import { CUBE_FACE_FRAMES, type CubeFaceDirection } from '../../../model/scene';
 import {
+  type QuadOwner,
   type AtlasRepeat,
   type BatchLayer,
   type StructureBakedBatch,
@@ -122,7 +123,7 @@ export const pushQuad = (
   uvs: readonly number[],
   colors: readonly number[],
   flip: boolean,
-  owner?: string,
+  owner?: QuadOwner,
 ): void => {
   if (owner) (batch.owners ??= {})[batch.indices.length / 6] = owner;
   const base = batch.positions.length / 3;

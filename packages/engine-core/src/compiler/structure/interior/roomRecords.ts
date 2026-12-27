@@ -70,13 +70,15 @@ const openingRecord = (
   const solid = roomGrid(grid).backs;
   const [dx, dz] = OUTWARD[side];
   const blockers: Box16[] = [];
+  const leafIds = new Set<string>();
   let clear = 0;
-  let revealSplit = 0.5;
+  const revealSplit = op.kind === 'door' && beyond === EXTERIOR ? DOOR_LEAF_CENTER / 16 : 0.5;
   for (let x = op.from[0]; x <= op.to[0]; x += 1) {
     for (let y = op.from[1]; y <= op.to[1]; y += 1) {
       for (let z = op.from[2]; z <= op.to[2]; z += 1) {
-        if (beyond === EXTERIOR && grid.states[voxelAt(grid, x, y, z)]?.descriptor.shape === 'door')
-          revealSplit = DOOR_LEAF_CENTER / 16;
+        if (op.kind === 'door') {
+          leafIds.add(grid.leafCells![(y * grid.size[2] + z) * grid.size[0] + x]!);
+        }
         const blocked = ([-1, 0, 1] as const)
           .map((step): IntVec3 => [x + step * dx, y, z + step * dz])
           .filter((cell) => solid(...cell));
@@ -88,6 +90,7 @@ const openingRecord = (
   return {
     id: `${side}_${op.kind}_${op.from.join('_')}`,
     kind: op.kind,
+    ...(leafIds.size ? { leafIds: [...leafIds] } : {}),
     side,
     outward: [dx, 0, dz],
     rect: cells(op.from, op.to),

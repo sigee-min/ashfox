@@ -27,7 +27,7 @@ import { hexToLinearRgb } from '../../../../project/program/syntax/emission';
 import { linearVertexColors } from '../../../../textures/vertexColor';
 import type { RegionalTarget } from '../../../../../../library/sdk/spec/regionalIndex';
 import { packedTargets } from '../ownership';
-import type { GltfMaterial, GltfMesh, GltfNode, TriangleOwners } from '../contract';
+import type { GltfMaterial, GltfMesh, GltfNode, GltfSkin, TriangleOwners } from '../contract';
 import { appendHooksToGltfDocument } from '../hooksEmit';
 import { buildGltfMaterial, buildTreeLeafBlockMaterial } from '../material/material';
 import {
@@ -78,6 +78,7 @@ export interface StructureProp {
 }
 
 export interface StructureArchetype {
+  readonly leaves?: StructureProduct['grid']['leaves'];
   readonly tiles: readonly ArrayTile[];
   /** Box of the model in its own frame, in blocks. */
   readonly bounds: {
@@ -97,6 +98,7 @@ export interface StructureArchetype {
 /** The faces of one material, as parallel streams. */
 interface MaterialFaces {
   owners?: TriangleOwners;
+  moving?: Map<number, string>;
   readonly policy: MaterialPolicy;
   readonly foliage: boolean;
   glows: boolean;
@@ -355,6 +357,7 @@ const withinRooms = (
   const [hw, hd] = [grid.size[0] / 2, grid.size[2] / 2];
   const origin = [hw, -(grid.originY ?? 0), hd];
   return (quad: number): boolean => {
+    if (typeof batch.owners?.[quad] === 'object') return batch.role === 'interior';
     if (!inside) return false;
     const owner = [0, 1, 2].map((axis) => {
       let middle = 0;
@@ -385,6 +388,7 @@ const join = (into: MaterialFaces, from: MaterialFaces, stream: 'uv1' | 'bounds'
 /** Adds faces to faces; `turned` adds their other side, wound and facing the other way. */
 const addFaces = (into: MaterialFaces, from: MaterialFaces, turned = false): void => {
   const base = into.positions.length / 3;
+  from.moving?.forEach((id, vertex) => (into.moving ??= new Map()).set(base + vertex, id));
   join(into, from, 'uv1', 2);
   join(into, from, 'bounds', 4);
   for (let i = 0; i < from.indices.length; i += 3) {
@@ -440,6 +444,11 @@ const trackQuads = (faces: MaterialFaces, batch: StructureBakedBatch, quads: rea
   for (const [offset, quad] of quads.entries()) {
     const key = batch.owners[quad];
     if (!key) continue;
+    if (typeof key === 'object') {
+      const base = faces.positions.length / 3 + offset * 4;
+      for (let i = 0; i < 4; i++) (faces.moving ??= new Map()).set(base + i, key.leaf);
+      continue;
+    }
     const owner = { key, emits: batch.layer === 'emissive', exclude: true };
     const t = faces.indices.length / 3 + 2 * offset;
     (faces.owners ??= [])[t] = owner;
@@ -644,6 +653,80 @@ const inUvUnits = (id: string, counts: readonly number[]): number[] =>
     return unit;
   });
 
+// Keep the original quantization transform on every rigid joint. Joint zero alone
+// owns fixed faces. The weld key includes the joint, so no vertex straddles a hinge.
+function rigidParts(
+  own: MaterialFaces[],
+  nodes: GltfNode[],
+  children: number[],
+  bounds: ReturnType<typeof computePositionsBounds>,
+) {
+  const ids = new Map<string, number>();
+  for (const faces of own)
+    faces.moving?.forEach((id) => {
+      if (!ids.has(id)) ids.set(id, ids.size + 1);
+    });
+  if (!ids.size) return;
+  const joints = [undefined, ...ids.keys()].map((id) => {
+    const index =
+      nodes.push({
+        name: id ?? 'fixed',
+        translation: [...bounds.center],
+        scale: [...bounds.halfExtent],
+        extras: id
+          ? { ashfoxId: id, ashfoxRole: 'structure_leaf', ashfoxCastShadow: true }
+          : { ashfoxRole: 'structure_shell', ashfoxCastShadow: true },
+      }) - 1;
+    children.push(index);
+    return index;
+  });
+  return {
+    skin: { joints, skeleton: 0 },
+    attributes(faces: MaterialFaces) {
+      const slots = new Uint16Array(faces.positions.length / 3);
+      faces.moving?.forEach((id, i) => (slots[i] = ids.get(id)!));
+      return slots;
+    },
+  };
+}
+
+const writeFaces = (
+  writer: GltfBinaryWriter,
+  id: string,
+  faces: MaterialFaces,
+  layers: readonly number[],
+  gltfMaterials: GltfMaterial[],
+  bounds: ReturnType<typeof computePositionsBounds>,
+  joints?: Uint16Array,
+) => {
+  const material = gltfMaterials.push(materialOf(id, faces)) - 1;
+  const colors: number[] = [];
+  for (const [vertex, tile] of faces.tiles.entries()) {
+    const [r, g, b] = [0, 1, 2].map((axis) => faces.colors[vertex * 3 + axis]!);
+    colors.push(r!, g!, b!, tile < 0 ? 1 : layers[tile]! / 255);
+  }
+  return compileGltfPrimitive(
+    writer,
+    normalizePositionsWithBounds(faces.positions, bounds),
+    faces.normals,
+    inUvUnits(id, faces.uvs),
+    joints,
+    material,
+    { indices: faces.indices, owners: faces.owners?.slice() },
+    linearVertexColors(colors, 4),
+    tangentsOf(faces),
+    faces.uv1.length ? faces.uv1 : undefined,
+    undefined,
+    undefined,
+    undefined,
+    faces.exposure.length ? faces.exposure : undefined,
+    faces.light,
+    faces.bounds.length ? inUvUnits(id, faces.bounds) : undefined,
+    faces.faceEdge.length ? faces.faceEdge : undefined,
+    faces.faceSt.length ? faces.faceSt : undefined,
+  );
+};
+
 const writeGlb = async (
   { id, hooks }: Pick<StructureProduct, 'id' | 'hooks'>,
   materials: readonly MaterialFaces[],
@@ -664,39 +747,22 @@ const writeGlb = async (
   ] as const;
   const gltfMaterials: GltfMaterial[] = [];
   const children: number[] = [];
-  for (const [foliage, name, extras] of parts) {
+  const skins: GltfSkin[] = [];
+  const rootNodes = [0];
+  for (const [foliage, name, fixed] of parts) {
     const own = materials.filter((faces) => faces.foliage === foliage);
     if (own.length === 0) continue;
     const bounds = computePositionsBounds(own.map((faces) => faces.positions));
-    const primitives = own.map((faces) => {
-      const material = gltfMaterials.push(materialOf(id, faces)) - 1;
-      const colors: number[] = [];
-      for (const [vertex, tile] of faces.tiles.entries()) {
-        const [r, g, b] = [0, 1, 2].map((axis) => faces.colors[vertex * 3 + axis]!);
-        colors.push(r!, g!, b!, tile < 0 ? 1 : layers[tile]! / 255);
-      }
-      return compileGltfPrimitive(
-        writer,
-        normalizePositionsWithBounds(faces.positions, bounds),
-        faces.normals,
-        inUvUnits(id, faces.uvs),
-        undefined,
-        material,
-        { indices: faces.indices, owners: faces.owners?.slice() },
-        linearVertexColors(colors, 4),
-        tangentsOf(faces),
-        faces.uv1.length ? faces.uv1 : undefined,
-        undefined,
-        undefined,
-        undefined,
-        faces.exposure.length ? faces.exposure : undefined,
-        faces.light,
-        faces.bounds.length ? inUvUnits(id, faces.bounds) : undefined,
-        faces.faceEdge.length ? faces.faceEdge : undefined,
-        faces.faceSt.length ? faces.faceSt : undefined,
-      );
-    });
+    const rig = rigidParts(own, nodes, children, bounds);
+    const extras = rig ? { ashfoxRole: 'structure_rig' as const, ashfoxCastShadow: true } : fixed;
+    const primitives = own.map((faces) =>
+      writeFaces(writer, id, faces, layers, gltfMaterials, bounds, rig?.attributes(faces)),
+    );
     const mesh = meshes.push({ name, primitives, extras }) - 1;
+    if (rig) {
+      rootNodes.push(nodes.push({ name, mesh, skin: skins.push(rig.skin) - 1, extras }) - 1);
+      continue;
+    }
     children.push(
       nodes.push({
         name,
@@ -713,6 +779,8 @@ const writeGlb = async (
     name: id,
     nodes,
     meshes,
+    skins,
+    rootNodes,
     materials: gltfMaterials,
     usesTextureTransform: false,
     usesGpuInstancing: false,
@@ -744,6 +812,7 @@ export const structureArchetype = (
   const backings = backingsOf(product);
   return {
     tiles,
+    leaves: product.grid.leaves,
     bounds: {
       min: [center[0] - halfExtent[0], center[1] - halfExtent[1], center[2] - halfExtent[2]],
       max: [center[0] + halfExtent[0], center[1] + halfExtent[1], center[2] + halfExtent[2]],

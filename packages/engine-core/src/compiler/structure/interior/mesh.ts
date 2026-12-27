@@ -511,9 +511,11 @@ export const emitInteriorBakedMeshes = (
       const batch = batches.get(layer, box.tile_id);
       const start = batch.indices.length / 6;
       emitBoxQuads(batch, box, roomCtx);
-      if (layer === 'emissive')
+      if (box.leaf || layer === 'emissive')
         for (let q = start; q < batch.indices.length / 6; q++)
-          (batch.owners ??= {})[q] = room.lightScope + ':' + box.id;
+          (batch.owners ??= {})[q] = box.leaf
+            ? { leaf: box.leaf.id }
+            : room.lightScope + ':' + box.id;
     }
     emitRoomMounts(room, customModels, hw, hd, maxY, extraInstances);
   }

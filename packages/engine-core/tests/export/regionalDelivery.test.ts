@@ -1278,6 +1278,36 @@ const run = async (root: string): Promise<void> => {
     assert.throws(() => spec.readRegionalHeader(line), path);
   };
   const room = inside.rooms.find((r) => r.emitters.some((e) => !e.defaultOn))!;
+  const opening = room.openings.find((o) => o.kind === 'door')!;
+  const [doorLeaf] = hall.leaves!;
+  assert.deepEqual(opening.leafIds, [doorLeaf!.id]);
+  reject(opening, { ...opening, leafIds: [] }, /leaf binding/);
+  reject(hall, { ...hall, leaves: [doorLeaf, doorLeaf] }, /invalid leaf/);
+  const [x, y, z, u, v] = opening.rect;
+  for (const [degrees, travel] of [
+    [0, 0],
+    [30, 0],
+    [45, 0],
+    [90, 0],
+    [0, 8],
+  ] as const) {
+    const angle = (degrees * Math.PI) / 180,
+      c = Math.cos(angle),
+      s = Math.sin(angle);
+    const pose = {
+      origin: [x + travel, y, z],
+      basis: [
+        [c, 0, -s],
+        [0, 1, 0],
+        [s, 0, c],
+      ],
+      boxes: [[0, 0, 0, u - x, v - y, 3]],
+    } as const;
+    const result = spec.effectiveOpening(opening, new Map([[doorLeaf!.id, pose]]));
+    assert.ok(
+      Math.abs(result.clearArea - (v - y) * Math.max(travel, (u - x) * (1 - c) - 3 * s)) < 1e-8,
+    );
+  }
   const off = room.emitters.find((e) => !e.defaultOn)!;
   assert.ok(!initialLights.some((l) => l.id === off.id));
   const light = hall.lights!.find((l) => l.id === off.id)!;

@@ -465,6 +465,7 @@ export interface RegionalProp {
 export type Box16 = readonly [number, number, number, number, number, number];
 
 export interface RoomOpeningRecord {
+  readonly leafIds?: readonly string[];
   readonly id: string;
   readonly kind: 'door' | 'window' | 'arch' | 'bay_window' | 'arcade' | 'stair';
   readonly side: 'north' | 'south' | 'east' | 'west' | 'up';
@@ -523,7 +524,19 @@ export interface RegionalInterior {
   readonly props: readonly RegionalProp[];
 }
 
+/** The spatial frame and the GLB moving node share id. Pivot in room grid sixteenths.
+ * Rest is the authored value in degrees or sixteenths along the signed axis. Closed is zero. */
+export interface RegionalLeaf {
+  readonly id: string;
+  readonly pivot: RegionalPoint;
+  readonly axis: RegionalPoint;
+  readonly motion: 'hinge' | 'slide';
+  readonly rest: number;
+  readonly role: 'exterior' | 'interior';
+}
+
 export interface RegionalArchetype extends RegionalDesign {
+  readonly leaves?: readonly RegionalLeaf[];
   readonly targets?: readonly RegionalTarget[];
   readonly batch?: RegionalBatch;
   readonly id: string;
@@ -902,6 +915,7 @@ const checkOpening = (
       beyond: wireRequired('text'),
       transmits: wireRequired('flag'),
       blockers: wireRequired('list'),
+      leafIds: wireOptional('list'),
       treads: wireOptional('list'),
       recesses: wireOptional('list'),
       clearArea: wireRequired('index'),
@@ -1267,12 +1281,118 @@ const checkMembers = (kind: RegionalArchetype, kinds: readonly RegionalArchetype
   }
 };
 
+const openingClearArea = (rect: Box16, u: 0 | 2, blockers: Box16[]) => {
+  // Integrate the union of vertical intervals on each strip. Static blockers may lie
+  // on either face of the wall, and several moving leaves may cover the same strip.
+  const edges = [
+    ...new Set([rect[u], rect[u + 3]!, ...blockers.flatMap((b) => [b[u], b[u + 3]!])]),
+  ].sort((a, b) => a - b);
+  let clearArea = 0;
+  const ordered = blockers.slice().sort((a, b) => a[1] - b[1]);
+  for (let i = 1; i < edges.length; i++) {
+    const x = edges[i - 1]!,
+      end = edges[i]!;
+    if (x < rect[u] || end > rect[u + 3]!) continue;
+    let y = rect[1];
+    for (const b of ordered) {
+      if (b[u] > x || b[u + 3]! < end) continue;
+      clearArea += (end - x) * Math.max(0, Math.min(b[1], rect[4]) - y);
+      y = Math.max(y, b[4]);
+    }
+    clearArea += (end - x) * Math.max(0, rect[4] - y);
+  }
+  return clearArea;
+};
+
+/** Project frame-local spatial boxes perpendicular to the opening. Positions are posed
+ * frame origins in grid sixteenths, axes are the columns of the current rotation. */
+export const effectiveOpening = (
+  opening: RoomOpeningRecord,
+  poses: ReadonlyMap<
+    string,
+    {
+      origin: RegionalPoint;
+      basis: readonly [RegionalPoint, RegionalPoint, RegionalPoint];
+      boxes: readonly Box16[];
+    }
+  >,
+): RoomOpeningRecord => {
+  if (!opening.leafIds?.length) return opening;
+  const { rect } = opening;
+  const u = opening.outward[0] ? 2 : 0;
+  const blockers = [...opening.blockers];
+  for (const id of opening.leafIds) {
+    const pose = poses.get(id);
+    if (!pose) throw new Error('Missing leaf pose ' + id);
+    for (const box of pose.boxes) {
+      const projected: [...Box16] = [...rect];
+      for (const axis of [u, 1]) {
+        let lo = pose.origin[axis]!,
+          hi = lo;
+        for (const [i, column] of pose.basis.entries()) {
+          const a = box[i]! * column[axis]!,
+            b = box[i + 3]! * column[axis]!;
+          lo += Math.min(a, b);
+          hi += Math.max(a, b);
+        }
+        projected[axis] = Math.max(rect[axis]!, lo);
+        projected[axis + 3] = Math.min(rect[axis + 3]!, hi);
+      }
+      if (projected[u] < projected[u + 3]! && projected[1] < projected[4]) blockers.push(projected);
+    }
+  }
+  const clearArea = openingClearArea(rect, u, blockers);
+  return { ...opening, blockers, clearArea, transmits: clearArea > 0 };
+};
+
+const checkLeaves = ({ id, leaves = [], interior, files, batch }: RegionalArchetype) => {
+  const ids = new Set<string>();
+  if (!Array.isArray(leaves)) fail(id + ' invalid leaves');
+  for (const leaf of leaves) {
+    checked(
+      leaf,
+      {
+        id: wireRequired('text'),
+        pivot: wireRequired('vec3'),
+        axis: wireRequired('vec3'),
+        motion: wireRequired('enum', ['hinge', 'slide']),
+        rest: wireRequired('finite'),
+        role: wireRequired('enum', ['exterior', 'interior']),
+      },
+      id + '.leaves',
+    );
+    if (
+      batch ||
+      ids.has(leaf.id) ||
+      Math.hypot(...leaf.axis) !== 1 ||
+      !files.some((f) => f.role === leaf.role + '.glb')
+    )
+      fail(id + ' invalid leaf ' + leaf.id);
+    ids.add(leaf.id);
+  }
+  for (const room of interior?.rooms ?? [])
+    for (const op of room.openings) {
+      const links = op.leafIds ?? [];
+      if (
+        (op.kind === 'door') !== Boolean(links.length) ||
+        new Set(links).size !== links.length ||
+        links.some((k) => !ids.has(k))
+      )
+        fail(id + ' invalid leaf binding ' + op.id);
+    }
+};
+
 interface TargetDocument {
   readonly meshes?: readonly {
     primitives: readonly { indices?: number; mode?: number }[];
   }[];
   readonly accessors?: readonly { count: number }[];
-  readonly nodes?: readonly { mesh?: number; skin?: number; children?: readonly number[] }[];
+  readonly nodes?: readonly {
+    mesh?: number;
+    extras?: unknown;
+    skin?: number;
+    children?: readonly number[];
+  }[];
   readonly skins?: readonly { joints: readonly number[] }[];
   readonly animations?: readonly {
     channels: readonly { target: { node?: number; path: string }; sampler: number }[];
@@ -1327,6 +1447,31 @@ const animated = (doc: TargetDocument, joint: number) =>
     }),
   );
 
+const checkLeafGeometry = (
+  kind: RegionalArchetype,
+  role: RegionalLeaf['role'],
+  doc: TargetDocument,
+) => {
+  const expected = new Set(kind.leaves?.filter((l) => l.role === role).map((l) => l.id));
+  const joints = new Set<number>();
+  for (const node of doc.nodes ?? []) {
+    if (
+      node.skin === undefined ||
+      node.mesh === undefined ||
+      !doc.meshes?.[node.mesh]?.primitives.length
+    )
+      continue;
+    for (const j of doc.skins?.[node.skin]?.joints ?? []) joints.add(j);
+  }
+  for (const [i, node] of (doc.nodes ?? []).entries()) {
+    const extras = node.extras as { ashfoxRole?: string; ashfoxId?: string } | undefined;
+    if (extras?.ashfoxRole !== 'structure_leaf') continue;
+    if (!extras.ashfoxId || !expected.delete(extras.ashfoxId) || !joints.has(i))
+      fail(kind.id + ' invalid leaf geometry');
+  }
+  if (expected.size) fail(kind.id + ' missing leaf geometry');
+};
+
 /** Resolve only against the delivered GLB of this role, before any mesh is exposed. */
 export const checkRegionalGeometry = (
   kind: RegionalArchetype,
@@ -1351,6 +1496,7 @@ export const checkRegionalGeometry = (
       if (!drivers?.has(joint) || !animated(doc, joint))
         fail(kind.id + ' invalid emitter joint ' + t.key);
   }
+  checkLeafGeometry(kind, role, doc);
 };
 
 export const readRegionalHeader = (line: string): RegionalHeader => {
@@ -1368,6 +1514,7 @@ export const readRegionalHeader = (line: string): RegionalHeader => {
     for (const file of archetype.files) checkFile(file, archetype.id, false);
     checkInterior(archetype);
     checkTargets(archetype);
+    checkLeaves(archetype);
     for (const prop of archetype.interior?.props ?? []) {
       checked<RegionalProp>(prop, PROP_WIRE, `${archetype.id}.interior.props`);
       if (prop.archetype >= header.archetypes.length) {

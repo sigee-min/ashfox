@@ -6,9 +6,8 @@ import type { Vec3 } from '../../../model/identity';
 import { add3, scale3, sub3 } from '../../../math/vec3';
 import type { StructureGrid } from '../contract';
 import { structureFrameOffset, socketFramePoint } from '../spatial';
-import { doorHingeCorner } from '../mesh/subvoxel';
 import { boxYawCosSin } from '../interior/propFootprint';
-import { gridOccupancyQuery, physicsStates } from './physics';
+import { gridOccupancyQuery } from './physics';
 
 type Frames = Record<string, SpatialBody['frames'][string]>;
 const unit: SpatialBody['frames'][string]['basis'] = [
@@ -59,6 +58,16 @@ function interiors(
 ) {
   for (const [i, room] of (grid.interiors ?? []).entries()) {
     for (const b of room.ir.boxes) {
+      if (b.leaf) {
+        boxes.push([
+          'door',
+          b.tile_id,
+          ...sub3(b.from_16, b.leaf.pivot),
+          ...sub3(b.to_16, b.leaf.pivot),
+          b.leaf.id,
+        ]);
+        continue;
+      }
       if (!b.collides) continue;
       const pivot = b.pivot_16 ?? [0, 0, 0];
       const [c, s] = boxYawCosSin(b.rotation_y_deg);
@@ -89,31 +98,27 @@ export function spatialGrid(grid: StructureGrid, meters: number): SpatialBody {
   const [w, , d] = grid.size;
   const offset = scale3(structureFrameOffset(grid), 16);
   const occupancy = gridOccupancyQuery(grid);
-  const states = physicsStates(grid.states);
+  const pivots = new Map(grid.leaves?.map((l) => [l.id, l.pivot]));
   const frames: Frames = {};
   const boxes: SpatialBox[] = [];
+  for (const [id, pivot] of pivots)
+    frames[id] = { pos: scale3(add3(offset, pivot), meters / 16), basis: unit };
   for (let i = 0; i < grid.voxels.length; i++) {
     const state = grid.voxels[i]!;
     if (state <= 0 || grid.customTags[i] != null) continue;
     const x = i % w,
       z = Math.floor(i / w) % d,
       y = Math.floor(i / (w * d));
-    const { shape, material } = grid.states[state]!.descriptor;
+    const { material } = grid.states[state]!.descriptor;
     const cell = add3(offset, [x * 16, y * 16, z * 16]);
     const pieces = occupancy.solidAt(x, y, z);
-    if (shape !== 'door') {
+    const key = grid.leafCells?.[i];
+    if (!key) {
       for (const b of pieces)
         boxes.push(['structure', material, ...add3(cell, b.from), ...add3(cell, b.to)]);
       continue;
     }
-    const {
-      facing,
-      parsed: { properties },
-    } = states[state]!;
-    const lower = y - Number(properties.half === 'upper');
-    const key = 'door/' + [x, lower, z].join('/');
-    const hinge = add3(doorHingeCorner(facing, properties.hinge), [0, (lower - y) * 16, 0]);
-    frames[key] = { pos: scale3(add3(cell, hinge), meters / 16), basis: unit };
+    const hinge = sub3(pivots.get(key)!, [x * 16, y * 16, z * 16]);
     for (const b of pieces)
       boxes.push(['door', material, ...sub3(b.from, hinge), ...sub3(b.to, hinge), key]);
   }
