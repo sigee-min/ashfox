@@ -364,7 +364,7 @@ fn furnish_world(
                 );
             } else {
                 if !header.archetypes[at].leaves.is_empty() {
-                    entity.insert(super::models::LeafRig::new(&p.id, open.serial));
+                    entity.insert(super::models::LeafRig::new(&p.id, at, open.serial));
                 }
                 models.fixtures(
                     &mut entity,

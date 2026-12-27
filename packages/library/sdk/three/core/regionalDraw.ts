@@ -608,10 +608,14 @@ async function modelLeaves(
   archetype: RegionalArchetype,
   scope: AbortSignal,
 ) {
-  if (key < 0 || !archetype.leaves?.length) return;
+  if (
+    !archetype.leaves?.length ||
+    (key < 0 && !archetype.leaves.some((l) => l.role === 'interior'))
+  )
+    return;
   return new PlacementLeaves(
     archetype,
-    await regionalBody(source, key, scope),
+    await regionalBody(source, archetypeOf(key), scope),
     source.index.header.blockMeters,
   );
 }

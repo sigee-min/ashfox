@@ -732,9 +732,10 @@ impl SpatialWorld {
         (!held.cells.is_empty()).then_some(held.revision)
     }
     /// Poses persist across render and logical eviction in this world generation.
-    pub fn structure_leaves(&self, id: &str) -> Option<(u64, &StructureLeaves)> {
+    pub fn structure_leaves(&self, id: &str, archetype: usize) -> Option<(u64, &StructureLeaves)> {
         self.structures
             .get(id)
+            .filter(|s| s.archetype == archetype)
             .map(|s| (s.revision, s.state.as_ref()))
     }
     /// Publish before the native transform and lighting systems run this step.

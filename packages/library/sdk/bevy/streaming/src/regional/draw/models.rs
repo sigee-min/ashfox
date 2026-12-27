@@ -766,7 +766,7 @@ fn raise(
                         .fixtures(&mut entity, design, at, building, None, false);
                 }
                 if !design.leaves.is_empty() {
-                    entity.insert(LeafRig::new(&id, open.serial));
+                    entity.insert(LeafRig::new(&id, at, open.serial));
                 }
                 if design.interior.is_some() {
                     entity.insert(Exterior(id, open.serial));
@@ -827,14 +827,16 @@ fn raise(
 #[derive(bevy::prelude::Component)]
 pub(super) struct LeafRig {
     id: String,
+    archetype: usize,
     generation: u64,
     applied: Option<u64>,
     joints: Vec<(Entity, String, Transform)>,
 }
 impl LeafRig {
-    pub(super) fn new(id: &str, generation: u64) -> Self {
+    pub(super) fn new(id: &str, archetype: usize, generation: u64) -> Self {
         Self {
             id: id.to_owned(),
+            archetype,
             generation,
             applied: None,
             joints: Vec::new(),
@@ -875,7 +877,7 @@ pub(super) fn pose_leaves(
         if rig.generation != world.revision().generation {
             continue;
         }
-        let Some((revision, state)) = world.structure_leaves(&rig.id) else {
+        let Some((revision, state)) = world.structure_leaves(&rig.id, rig.archetype) else {
             continue;
         };
         if rig.applied == Some(revision) {
