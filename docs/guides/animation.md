@@ -692,7 +692,7 @@ Choose entries under `std/asset/creature/` and use the filename stems as game pa
 | `serpentine/snake`, `serpentine/worm` | Switch between `watch` and `crawl`. Stop to `strike`. The snake also curls into `coil` and returns with `extend`. The worm binds four trunk rings and the snake binds six. |
 | `serpentine/tentacle` | Start in `watch`. Keep the holdfast fixed for `sweep`. Pair `coil` with `extend`. The tentacle has no traveling crawl or biting jaw. |
 
-Run this Three.js example with a manually stepped runtime and world. In a game let the runtime advance each actor once per frame. The example leaves travel in place.
+Run this Three.js example with a manually stepped runtime and world. In a game let the runtime advance each actor once per frame. The example extracts the 7u forward leap for `strike` on level ground.
 
 ```js
 const snail = await runtime.spawn('snail', { world });
@@ -715,7 +715,17 @@ for (let i = 0; i < 96; i++) scorpion.update(1 / 120);
 play(scorpion, 'sting', 120);
 play(snake, 'coil', 120);
 play(snake, 'extend', 120);
-play(snake, 'strike', 120);
+snake.play('strike', {
+  layer: 'full',
+  transitionDuration: 0,
+  travel: {
+    mode: 'extract',
+    consume({ translation: [, up, forward] }) {
+      snake.root.translateY(up).translateZ(forward);
+    },
+  },
+});
+for (let i = 0; i < 120; i++) snake.update(1 / 120);
 ```
 
 Expect `sheltered` at 0.60 s, then `exposed` at 0.60 s of emergence. Hold the withdrawn pose until you start emergence. Likewise wait for `coiled` before extending and `extended` before striking. Both state changes take one second. Attack times below are seconds from each start. Read the posed anchor on the impact cue. Stop or replace an attack during the `recover` cancel window, or let it return to rest. Clear active contacts on close, including a forced stop.
@@ -731,4 +741,4 @@ Expect `sheltered` at 0.60 s, then `exposed` at 0.60 s of emergence. Hold the wi
 
 For movement, request extraction on the traveling base or full action. Rotate each local translation by the current heading and apply it once before adding the yaw delta. In Bevy consume `EntityPose.travel` at `EntityStep::Movement`. Keep the chain wave on full and use full for a sting so the tail participates. The host decides collision, damage and interruptions. Movement sounds are already timed in the clips.
 
-The Bevy fixed entity player queues a cancellation when a full action finishes. In `EntityStep::Dispatch`, queue the next `EntityCommand::Play` for the following tick. Pair `withdraw` with `emerge` and `coil` with `extend`, then return to a rest or movement loop. If the game needs a longer hold, keep the end pose under host control. Use an interrupted close only to clear contact. Its anchor may already have returned to rest.
+In Three.js and Bevy, fixed players keep the final pose of a `hold_on_last_frame` action until replacement, cancellation or removal. Play `emerge` to leave `withdraw` and `extend` to leave `coil`. A `once` action releases on the tick after its last sample. Use interrupted closes only to clear contact because the anchor may already be at rest.

@@ -84,7 +84,7 @@ module actions {
     purpose = action;
     duration = 1s;
     fps = 30;
-    loop = once;
+    loop = hold_on_last_frame;
     cue 1s event "coiled" id settled;
     cue 0.3s sound "grit_scuff" at ring_b;
     track ring_a.rotation {
@@ -308,60 +308,88 @@ module actions {
     cue 0.6s event "strike" at fang as impact id release;
     cue 0.76s..1s event "recover" as cancel_window id recover;
     cue 0.55s sound "bite_snap" at fang;
+    travel = flight((0, 0, 0, 0, 0), (0.4, 0, 0, 0, 0),
+      (0.45, 0, 0.6u, 0, 0), (0.5, 0, 1.2u, -1u, 0),
+      (0.6, 0, 0.7u, -6u, 0), (0.65, 0, 0.3u, -7u, 0),
+      (0.7, 0, 0, -7u, 0), (1, 0, 0, -7u, 0));
+    track base.rotation {
+      key 0s = (0, 0, 0) smooth;
+      key 0.4s = (5deg, 0, 0) smooth;
+      key 0.6s = (0.5deg, 0, 0) smooth;
+      key 0.74s = (0.2deg, 0, 0) smooth;
+      key 0.85s = (1deg, 0, 0) smooth;
+      key 1s = (0, 0, 0) smooth;
+    }
     track ring_a.rotation {
       key 0s = (0, 0, 0) smooth;
-      key 0.2s = (0, 22.8deg, 0) smooth;
-      key 0.4s = (0, 38deg, 0) smooth;
-      key 0.6s = (0, -3.04deg, 0) smooth;
-      key 0.8s = (0, 14.44deg, 0) smooth;
+      key 0.2s = (0, 32deg, 0) smooth;
+      key 0.4s = (0, 55deg, 0) smooth;
+      key 0.5s = (0, 44deg, 0) smooth;
+      key 0.6s = (0, 16deg, 0) smooth;
+      key 0.7s = (0, -8deg, 0) smooth;
+      key 0.85s = (0, 4deg, 0) smooth;
       key 1s = (0, 0, 0) smooth;
     }
     track ring_b.rotation {
       key 0s = (0, 0, 0) smooth;
-      key 0.2s = (0, 4.2deg, 0) smooth;
-      key 0.4s = (0, 7deg, 0) smooth;
-      key 0.6s = (0, -0.56deg, 0) smooth;
-      key 0.8s = (0, 2.66deg, 0) smooth;
+      key 0.2s = (0, 9deg, 0) smooth;
+      key 0.4s = (0, 14deg, 0) smooth;
+      key 0.5s = (0, 6deg, 0) smooth;
+      key 0.6s = (0, -10deg, 0) smooth;
+      key 0.7s = (0, -4deg, 0) smooth;
+      key 0.85s = (0, 5deg, 0) smooth;
       key 1s = (0, 0, 0) smooth;
     }
     track ring_c.rotation {
       key 0s = (0, 0, 0) smooth;
-      key 0.2s = (0, -47.4deg, 0) smooth;
-      key 0.4s = (0, -79deg, 0) smooth;
-      key 0.6s = (0, 6.32deg, 0) smooth;
-      key 0.8s = (0, -30.02deg, 0) smooth;
+      key 0.2s = (0, -77deg, 0) smooth;
+      key 0.4s = (0, -131deg, 0) smooth;
+      key 0.5s = (0, -94deg, 0) smooth;
+      key 0.6s = (0, -19deg, 0) smooth;
+      key 0.7s = (0, 27deg, 0) smooth;
+      key 0.85s = (0, -19deg, 0) smooth;
       key 1s = (0, 0, 0) smooth;
     }
     track ring_d.rotation {
       key 0s = (0, 0, 0) smooth;
-      key 0.2s = (0, -6.0deg, 0) smooth;
-      key 0.4s = (0, -10deg, 0) smooth;
-      key 0.6s = (0, 0.8deg, 0) smooth;
-      key 0.8s = (0, -3.8deg, 0) smooth;
+      key 0.2s = (0, 36deg, 0) smooth;
+      key 0.4s = (0, 62deg, 0) smooth;
+      key 0.5s = (0, 44deg, 0) smooth;
+      key 0.6s = (0, 13deg, 0) smooth;
+      key 0.7s = (0, -15deg, 0) smooth;
+      key 0.85s = (0, 10deg, 0) smooth;
       key 1s = (0, 0, 0) smooth;
     }
     track neck.rotation {
       key 0s = (0, 0, 0) smooth;
-      key 0.2s = (0, 26.4deg, 0) smooth;
-      key 0.4s = (0, 44deg, 0) smooth;
-      key 0.6s = (0, -3.52deg, 0) smooth;
-      key 0.8s = (0, 16.72deg, 0) smooth;
+      key 0.2s = (25deg, 0, 0) smooth;
+      key 0.4s = (64deg, 0, 0) smooth;
+      key 0.5s = (52deg, 0, 0) smooth;
+      key 0.6s = (22deg, 0, 0) smooth;
+      key 0.67s = (14deg, 0, 0) smooth;
+      key 0.74s = (7deg, 0, 0) smooth;
+      key 0.85s = (19deg, 0, 0) smooth;
       key 1s = (0, 0, 0) smooth;
     }
     track head.rotation {
       key 0s = (0, 0, 0) smooth;
-      key 0.2s = (12deg, 0, 0) smooth;
-      key 0.4s = (20deg, 0, 0) smooth;
-      key 0.6s = (1deg, 0, 0) smooth;
-      key 0.8s = (9deg, 0, 0) smooth;
+      key 0.2s = (-15deg, 0, 0) smooth;
+      key 0.4s = (-49deg, 0, 0) smooth;
+      key 0.5s = (-42deg, 0, 0) smooth;
+      key 0.6s = (-13deg, 0, 0) smooth;
+      key 0.67s = (-11deg, 0, 0) smooth;
+      key 0.74s = (-4deg, 0, 0) smooth;
+      key 0.85s = (-12deg, 0, 0) smooth;
       key 1s = (0, 0, 0) smooth;
     }
     track jaw.rotation {
       key 0s = (0, 0, 0) smooth;
-      key 0.2s = (-10deg, 0, 0) smooth;
-      key 0.4s = (-18deg, 0, 0) smooth;
-      key 0.6s = (-7deg, 0, 0) smooth;
-      key 0.8s = (-12deg, 0, 0) smooth;
+      key 0.2s = (-6deg, 0, 0) smooth;
+      key 0.4s = (-23deg, 0, 0) smooth;
+      key 0.5s = (-35deg, 0, 0) smooth;
+      key 0.6s = (-26deg, 0, 0) smooth;
+      key 0.67s = (-3deg, 0, 0) smooth;
+      key 0.74s = (0, 0, 0) smooth;
       key 1s = (0, 0, 0) smooth;
     }
   }

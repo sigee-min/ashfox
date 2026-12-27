@@ -102,7 +102,7 @@ module actions {
     purpose = action;
     duration = 0.6s;
     fps = 30;
-    loop = once;
+    loop = hold_on_last_frame;
     cue 0.6s event "sheltered" id hidden;
     cue 0.2s sound "slime_squish" at mouth;
     track feeler_left.rotation {
