@@ -13,8 +13,6 @@ import { COLUMN_FLAG, NO_WATER } from './types';
 import type { Columns, Decoration, LeafInput, Placement, RegionalContext } from './types';
 
 export interface TileSlice {
-  readonly tx: number;
-  readonly tz: number;
   readonly columns: Columns;
   readonly placements: readonly Placement[];
   readonly decorations: readonly Decoration[];
@@ -128,8 +126,6 @@ export const sliceOf = (tile: RegionalTile, context: RegionalContext): TileSlice
   skin(columns, tile, context);
   build(columns, tile, context);
   return {
-    tx: tile.tile.tx,
-    tz: tile.tile.tz,
     columns,
     placements: [
       ...tile.structures.map(structurePlacement),
@@ -166,23 +162,27 @@ const emptyPadded = (side: number, floorTick: number): Columns => {
 };
 
 /**
- * The leaf at the centre of `around`, which holds the nine slices row by row, the ring beyond the
- * bounds among them. `flights` are the ids of flocks, which reach over tiles without a column.
+ * The requested tile locates both the terrain and its placements. Cached slices supply only
+ * content for the centre and its eight neighbours.
  */
 export const cutLeaf = (
-  around: readonly TileSlice[],
+  [tx, tz]: readonly [number, number],
+  read: (tx: number, tz: number) => TileSlice,
   context: RegionalContext,
   flights: ReadonlySet<string>,
 ): LeafInput => {
-  const centre = around[4]!;
+  const centre = read(tx, tz);
   const side = centre.columns.side;
   const columns = emptyPadded(side, context.floorTick);
-  const originX = centre.tx * side;
-  const originZ = centre.tz * side;
+  const originX = tx * side;
+  const originZ = tz * side;
   const placements: Placement[] = [];
   const known = new Set<string>();
-  around.forEach((slice, index) => {
-    paste(columns, slice, (index % 3) - 1, Math.floor(index / 3) - 1);
+  for (let at = 0; at < 9; at += 1) {
+    const dx = (at % 3) - 1;
+    const dz = Math.floor(at / 3) - 1;
+    const slice = at === 4 ? centre : read(tx + dx, tz + dz);
+    paste(columns, slice, dx, dz);
     for (const placement of slice.placements) {
       known.add(placement.id);
       const near =
@@ -192,12 +192,12 @@ export const cutLeaf = (
         placement.minZ < originZ + side + LEAF_PAD;
       if (near) placements.push(placement);
     }
-  });
+  }
   const missing = centre.references.find((id) => !known.has(id) && !flights.has(id));
   if (missing) throw new Error(`"${missing}" reaches into a tile from beyond its neighbours.`);
   return {
-    tx: centre.tx,
-    tz: centre.tz,
+    tx,
+    tz,
     columns,
     placements: placements.sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)),
     owned: centre.placements.map((placement) => placement.id),

@@ -213,10 +213,7 @@ const wideTile = (plan: regional.RegionalPlan, context: delivery.RegionalContext
   const terrain = normalizeTerrain(plan.terrain);
   const [side, cell, bm] = [terrain.tileBlocks, 2 ** 9, terrain.blockMeters];
   const ring = exteriorOf(plan, context, 2 * side * cell);
-  const around = Array.from({ length: 9 }, (_, i) =>
-    ring.slice(3 + (i % 3), 3 + Math.floor(i / 3)),
-  );
-  const input = { ...cutLeaf(around, context, new Set()), bare: false };
+  const input = { ...cutLeaf([4, 4], ring.slice, context, new Set()), bare: false };
   const floorTick = context.floorTick | 1;
   const { ground, pad } = input.columns;
   ground[pad * (side + 2 * pad) + pad] = floorTick;
