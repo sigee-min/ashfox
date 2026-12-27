@@ -615,7 +615,13 @@ bool waterRawDepthValid(float rawDepth) {
 vec2 waterReflectionUv(vec4 clip, bool bed) {
   vec2 halfTexel = 0.5 / uResolution;
   vec2 uv = clip.xy / clip.w * 0.5 + 0.5;
-  if (bed) uv = 1.0 - abs(1.0 - abs(uv));
+  if (bed) {
+    // The off-screen footprint grows with distance. Fold it toward nearby
+    // visible bottom without reaching back across the horizon.
+    vec2 edge = clamp(uv, 0.0, 1.0);
+    vec2 outside = uv - edge;
+    uv = edge - outside / (1.0 + 4.0 * abs(outside));
+  }
   return clamp(uv, halfTexel, 1.0 - halfTexel);
 }
 
@@ -682,7 +688,10 @@ vec4 traceWaterReflection(vec3 worldPos, vec3 reflDir, vec2 screenUv, out float 
           if (candConf > 0.001 && refinedSceneZ > 0.12) {
             didHit = true;
             hitT = hi;
-            hitThicknessConf = candConf;
+            // Use the outer end of the crossing interval. When it leaves
+            // the view, the packed bed already owns the entire reflected ray.
+            vec2 edge = min(uv, 1.0 - uv);
+            hitThicknessConf = candConf * (uIsUnderwater > 0.5 ? smoothstep(0.0, 0.08, min(edge.x, edge.y)) : 1.0);
             break;
           }
         }
