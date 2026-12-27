@@ -264,7 +264,7 @@ impl Transfer {
         &mut self,
         queue: &RenderQueue,
         gpu: Option<&GpuImage>,
-        until: std::time::Instant,
+        exhausted: impl Fn() -> bool,
     ) -> bool {
         let Some(left) = self.left.upgrade() else {
             return true;
@@ -277,7 +277,7 @@ impl Transfer {
         let block = desc.format.block_copy_size(None).unwrap();
         let data = self.data.data.as_ref().unwrap();
         while self.level < desc.mip_level_count {
-            if std::time::Instant::now() >= until {
+            if exhausted() {
                 return false;
             }
             let size = desc.mip_level_size(self.level).unwrap();

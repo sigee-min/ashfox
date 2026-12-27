@@ -102,7 +102,7 @@ pub(super) fn extract(
         .filter(|o| !o.announced && !o.picture.interiors.inside_pending)
         .filter(|o| o.stream.stats().ready_for_view)
         .map(|open| open.picture.presented.clone());
-    pending.extracted = Some(std::time::Instant::now());
+    pending.extracted = (!state.filling_spawn()).then(std::time::Instant::now);
     pending.transfers.append(&mut source.0.lock().unwrap());
 }
 
@@ -124,14 +124,16 @@ pub(super) fn write(
     let start = std::time::Instant::now();
     // Account for extraction and Bevy's first-use asset preparation before
     // writing staged data. Preserve a transfer opportunity under pressure.
-    let prepared = pending.extracted.unwrap_or(start);
     let target = allowance.clamp(0.002, 0.004);
-    let headroom = (target - prepared.elapsed().as_secs_f64()).max(0.00025);
-    let until = start + std::time::Duration::from_secs_f64(headroom);
+    let until = pending.extracted.map(|prepared| {
+        let headroom = (target - prepared.elapsed().as_secs_f64()).max(0.00025);
+        start + std::time::Duration::from_secs_f64(headroom)
+    });
+    let exhausted = || until.is_some_and(|end| std::time::Instant::now() >= end);
     pending.transfers.retain_mut(|change| {
         match change {
             Change::Layer(transfer) => {
-                return !transfer.write(&queue, images.get(transfer.handle.id()), until);
+                return !transfer.write(&queue, images.get(transfer.handle.id()), exhausted);
             }
             Change::Storage(handle, offset, bytes, cursor) => {
                 let Some(buffer) = buffers.get(handle.id()) else {
@@ -144,7 +146,7 @@ pub(super) fn write(
                 }
                 // Visibility flags and retirement clears stay atomic with index changes.
                 while *cursor < bytes.len() {
-                    if bytes.len() > SLICE && std::time::Instant::now() >= until {
+                    if bytes.len() > SLICE && exhausted() {
                         delayed = true;
                         return true;
                     }
@@ -175,7 +177,7 @@ pub(super) fn write(
                 // slice have been written. Queue writes require four-byte alignment.
                 let begin = u64::from(slice.range.start + *first) * *stride as u64;
                 while *cursor < indices.len() + data.len() {
-                    if std::time::Instant::now() >= until {
+                    if exhausted() {
                         delayed = true;
                         return true;
                     }
@@ -228,7 +230,10 @@ pub(super) fn write(
     if encoder.is_some() || !retiring.is_empty() {
         queue.submit(encoder.map(|e| e.finish()));
     }
-    *allowance = (target + (0.003 - prepared.elapsed().as_secs_f64()) * 0.25).clamp(0.002, 0.004);
+    if let Some(prepared) = pending.extracted {
+        *allowance =
+            (target + (0.003 - prepared.elapsed().as_secs_f64()) * 0.25).clamp(0.002, 0.004);
+    }
     if !retiring.is_empty() {
         queue.on_submitted_work_done(move || {
             for done in retiring {
