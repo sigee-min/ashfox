@@ -18,6 +18,7 @@ import type { Columns } from './types';
 const LIP_TICKS = 2;
 /** Light left at the foot of a wall that meets ground. */
 const FOOT_SHADE = 0.8;
+const NONE: readonly number[] = [];
 
 interface Side {
   readonly facing: RegionalSide;
@@ -48,7 +49,8 @@ const runs = (
 ): void => {
   const open = new Map<number, number>();
   for (let position = 0; position <= length; position += 1) {
-    const keys = position < length ? keysAt(position) : [];
+    const keys = position < length ? keysAt(position) : NONE;
+    if (!keys.length && !open.size) continue;
     for (const [key, from] of open) {
       if (keys.includes(key) && key % CLASSES !== 0 && position - from < maxRun) continue;
       emit(key, from, position);
@@ -117,12 +119,12 @@ const bandsOf = (mesh: TileMesh, columns: Columns, at: number): Band[] => {
   return bands.filter(({ low, high }) => high > low);
 };
 
+const hidden: ColumnSide = { shown: NONE, under: NONE };
+
 const sideOf = (mesh: TileMesh, columns: Columns, x: number, z: number, side: Side): ColumnSide => {
   const { floorTick, contact } = mesh.spec;
-  const shown: number[] = [];
-  const under: number[] = [];
   const at = columnAt(columns, x, z);
-  if (columns.flags[at]! & COLUMN_FLAG.empty) return { shown, under };
+  if (columns.flags[at]! & COLUMN_FLAG.empty) return hidden;
   const nx = x + side.dx;
   const nz = z + side.dz;
   const inside = nx >= 0 && nx < mesh.side && nz >= 0 && nz < mesh.side;
@@ -133,13 +135,15 @@ const sideOf = (mesh: TileMesh, columns: Columns, x: number, z: number, side: Si
   if ((inside || contact) && !(columns.flags[next]! & COLUMN_FLAG.empty)) {
     const ground = columns.ground[next]!;
     // An interior neighbour hides the whole side of a lower, uncovered column.
-    if (inside && !columns.cover[at] && ground >= columns.ground[at]!) return { shown, under };
+    if (inside && !columns.cover[at] && ground >= columns.ground[at]!) return hidden;
     // Past the world there is only the floor, which no wall stands on.
     if (inside || ground > floorTick) foot = ground;
     beside.push({ low: floorTick, high: ground });
     const cover = coverOf(columns, next);
     if (cover) beside.push(cover);
   }
+  const shown: number[] = [];
+  const under: number[] = [];
   for (const band of bandsOf(mesh, columns, at)) {
     const seen = uncovered(band, beside);
     for (const { low, high } of seen) {
@@ -161,24 +165,23 @@ const waterKeys = (mesh: TileMesh, columns: Columns, x: number, z: number, side:
   const nx = x + side.dx;
   const nz = z + side.dz;
   const inside = nx >= 0 && nx < mesh.side && nz >= 0 && nz < mesh.side;
-  if (!inside && !mesh.spec.contact) return [];
+  if (!inside && !mesh.spec.contact) return NONE;
   const at = columnAt(columns, x, z);
   const water = columns.water[at]!;
-  if (water === NO_WATER || water <= columns.ground[at]!) return [];
+  if (water === NO_WATER || water <= columns.ground[at]!) return NONE;
   const next = columnAt(columns, nx, nz);
   // Past the world there is only the floor.
-  if (columns.ground[next]! <= mesh.spec.floorTick) return [];
+  if (columns.ground[next]! <= mesh.spec.floorTick) return NONE;
   const beside = Math.max(columns.water[next]!, columns.ground[next]!);
-  if (water <= beside) return [];
-  return [spanKey(Math.max(beside, columns.ground[at]!), water, columns.waterKind[at]!, false)];
+  if (water <= beside) return NONE;
+  const key = spanKey(Math.max(beside, columns.ground[at]!), water, columns.waterKind[at]!, false);
+  return [key * CLASSES + 1];
 };
 
 type Part = 'shown' | 'under' | 'water';
 
 const meshLine = (mesh: TileMesh, columns: Columns, side: Side, line: number): void => {
   const alongZ = side.dx !== 0;
-  const cellOf = (position: number) =>
-    alongZ ? ([line, position] as const) : ([position, line] as const);
   const plane = line + Number(side.dx + side.dz > 0);
   const faceOf = (span: number, from: number, to: number) => {
     const spans = Math.floor(span / 512);
@@ -204,17 +207,20 @@ const meshLine = (mesh: TileMesh, columns: Columns, side: Side, line: number): v
   };
   const maxRun = maxRunOf(mesh.spec);
   const sides = Array.from({ length: mesh.side }, (_, position) =>
-    sideOf(mesh, columns, ...cellOf(position), side),
+    sideOf(mesh, columns, alongZ ? line : position, alongZ ? position : line, side),
   );
   const solid = (part: 'shown' | 'under') => {
-    const keysAt = (position: number) =>
-      sides[position]![part].map(
+    const keysAt = (position: number) => {
+      const spans = sides[position]![part];
+      if (!spans.length) return NONE;
+      return spans.map(
         (key) => key * CLASSES + lightClass(mesh, faceOf(key, position, position + 1)),
       );
+    };
     runs(mesh.side, maxRun, keysAt, emit(part));
   };
   const wet = (position: number) =>
-    waterKeys(mesh, columns, ...cellOf(position), side).map((key) => key * CLASSES + 1);
+    waterKeys(mesh, columns, alongZ ? line : position, alongZ ? position : line, side);
   solid('shown');
   runs(mesh.side, maxRun, wet, emit('water'));
   if (mesh.spec.contact && (plane === 0 || plane === mesh.side)) solid('under');

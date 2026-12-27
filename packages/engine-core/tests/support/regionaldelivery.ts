@@ -84,17 +84,16 @@ export const WORLD = `ashfox 1 world w { import "./kit.ashfox" as k; seed = 3; b
   populate lamps { along = main; use = k.post; spacing = 10b; }
   preview gate { at = (48m, 30m, 60m); target = (0m, 10m, 0m); } }`;
 const hallPath = 'a/kiln.ashfox';
-export const kilnStructure = compileDirectoryStructure(
-  files,
-  hallPath,
-  evaluateStructureQuality,
-  [],
-);
+const structures = new Map<string, ReturnType<typeof compileDirectoryStructure>>();
+const compiled = (path: string) => {
+  const found = structures.get(path);
+  if (found) return found;
+  const product = compileDirectoryStructure(files, path, evaluateStructureQuality, []);
+  structures.set(path, product);
+  return product;
+};
+export const kilnStructure = compiled(hallPath);
 export const initialLights = kilnStructure.structure.playableMeta.lights;
-const compiled = (path: string) =>
-  path === hallPath
-    ? kilnStructure
-    : compileDirectoryStructure(files, path, evaluateStructureQuality, []);
 const solveStructure = (path: string) => compiled(path).structure.grid;
 export const structureOf = (path: string) => {
   const { structure, modelSources } = compiled(path);
@@ -209,13 +208,17 @@ export const hosted = async (root: string): Promise<void> => {
  */
 export const NEAR = WORLD.replace('projection_scale = 107', 'projection_scale = 1');
 /** The world of these suites, planned and with its scene resolved, as the writer takes it. */
-export const deliveryWorld = (source = WORLD) => {
-  const pack = load('a/kit.ashfox', KIT).pack!;
+export const deliveryWorld = (
+  source = WORLD,
+  kit = KIT,
+  objectOf: regional.RegionalInput['objectOf'] = () => post,
+) => {
+  const pack = load('a/kit.ashfox', kit).pack!;
   const { draft } = wi.parseWorldIntent(source, 'a/world.ashfox');
   const { intent } = wi.resolveWorldIntent(draft!, [pack.module]);
-  const input = { intent: intent!, packs: [pack, load(ground).pack!], objectOf: () => post };
+  const input = { intent: intent!, packs: [pack, load(ground).pack!], objectOf };
   const planned = regional.planRegionalWorld(input);
-  assert.ok(planned.ok, JSON.stringify(planned));
+  assert.ok(planned.ok, planned.ok ? '' : planned.error.message);
   const { plan } = planned;
   const scene = delivery.resolveRegionalScene(input, plan, { scope, read: access.read, gridOf });
   const world = { input, plan, surfaces: skin, scene, revision: 'test', ...kinds };

@@ -53,10 +53,8 @@ const READ = {
   5125: ['getUint32', 4],
 } as const;
 
-/** The integers of one accessor, as they are stored. */
-const integersOf = (gltf: Glb, bin: Uint8Array, at: number) => {
-  const accessor = gltf.accessors[at]!;
-  const view = gltf.bufferViews[accessor.bufferView]!;
+/** Position and normal often share one compressed, interleaved view. */
+const unpack = (view: Glb['bufferViews'][number], bin: Uint8Array) => {
   const packed = view.extensions?.EXT_meshopt_compression;
   let bytes: Uint8Array;
   if (packed) {
@@ -65,7 +63,16 @@ const integersOf = (gltf: Glb, bin: Uint8Array, at: number) => {
     const { count, byteStride, mode, filter } = packed;
     MeshoptDecoder.decodeGltfBuffer(bytes, count, byteStride, source, mode, filter);
   } else bytes = bin.subarray(view.byteOffset ?? 0).subarray(0, view.byteLength);
-  const data = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  return new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+};
+
+/** The integers of one accessor, as they are stored. */
+const integersOf = (gltf: Glb, bin: Uint8Array, views: Map<number, DataView>, at: number) => {
+  const accessor = gltf.accessors[at]!;
+  const view = gltf.bufferViews[accessor.bufferView]!;
+  const packed = view.extensions?.EXT_meshopt_compression;
+  const data = views.get(accessor.bufferView) ?? unpack(view, bin);
+  views.set(accessor.bufferView, data);
   const [get, size] = READ[accessor.componentType as keyof typeof READ];
   const width = COMPONENTS[accessor.type];
   const stride = packed?.byteStride ?? view.byteStride ?? width * size;
@@ -113,11 +120,12 @@ const quadOf = (positions: Stream, normals: Stream, corners: Int32Array) => {
   // A face wound against its normal is culled from the side it has to be seen from.
   const u = (axis + 1) % 3;
   const v = (axis + 2) % 3;
-  for (const first of [0, 3]) {
-    const [a, b, c] = corners.subarray(first, first + 3);
+  for (let first = 0; first < 6; first += 3) {
+    const a = corners[first]!,
+      b = corners[first + 1]!,
+      c = corners[first + 2]!;
     const turn =
-      (at(b!, u) - at(a!, u)) * (at(c!, v) - at(a!, v)) -
-      (at(b!, v) - at(a!, v)) * (at(c!, u) - at(a!, u));
+      (at(b, u) - at(a, u)) * (at(c, v) - at(a, v)) - (at(b, v) - at(a, v)) * (at(c, u) - at(a, u));
     if (turn > 0 !== along) return 'has a face turned away';
   }
   return { low, high, axis, along };
@@ -129,9 +137,10 @@ const facesOf = (gltf: Glb, bin: Uint8Array, side: number, cell: number): Faces 
     (primitive) => !gltf.materials?.[primitive.material]?.extras?.ashfoxWater,
   );
   if (!ground) return 'has no ground';
-  const positions = integersOf(gltf, bin, ground.attributes.POSITION!);
-  const normals = integersOf(gltf, bin, ground.attributes.NORMAL!);
-  const { values: indices } = integersOf(gltf, bin, ground.indices);
+  const views = new Map<number, DataView>();
+  const positions = integersOf(gltf, bin, views, ground.attributes.POSITION!);
+  const normals = integersOf(gltf, bin, views, ground.attributes.NORMAL!);
+  const { values: indices } = integersOf(gltf, bin, views, ground.indices);
   const level: [number, boolean][][] = Array.from({ length: side * side }, () => []);
   const walls = new Map<number, [Span[], Span[]]>();
   let floor = Infinity;
@@ -166,7 +175,8 @@ const facesOf = (gltf: Glb, bin: Uint8Array, side: number, cell: number): Faces 
 };
 
 /** Touching and overlapping spans as one, in rising order. */
-const joined = (spans: readonly Span[]): Span[] => {
+const joined = (spans: readonly Span[]): readonly Span[] => {
+  if (spans.length < 2) return spans;
   const out: Span[] = [];
   for (const [from, to] of [...spans].sort((a, b) => a[0] - b[0])) {
     const last = out.at(-1);
@@ -197,7 +207,7 @@ const equal = (a: readonly Span[], b: readonly Span[]): boolean =>
 const solidsOf = ({ level, floor }: Faces): Span[][] | string => {
   const solids: Span[][] = [];
   for (const faces of level) {
-    faces.sort((a, b) => a[0] - b[0] || Number(a[1]) - Number(b[1]));
+    if (faces.length > 1) faces.sort((a, b) => a[0] - b[0] || Number(a[1]) - Number(b[1]));
     const solid: Span[] = [];
     let from: number | null = floor;
     for (const [tick, up] of faces) {
