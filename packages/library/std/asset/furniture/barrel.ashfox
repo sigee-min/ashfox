@@ -8,6 +8,6 @@ model barrel {
   anchor use_point : std.station { at = (0u, 14u, 0u); facing = north; station_kind = "store"; }
   settings { density = 16; forward = north; profile = prop; }
   skeleton = rigid.RigidRoot;
-  use body : containers.Barrel { rigging = rigid.RigidRig; skin = finishes.BarrelFinish; }
+  use body : finishes.Barrel { rigging = rigid.RigidRig; skin = finishes.BarrelFinish; }
   use lid : containers.BoardLid { rigging = rigid.RigidRig; skin = finishes.BarrelLidFinish; }
 }
