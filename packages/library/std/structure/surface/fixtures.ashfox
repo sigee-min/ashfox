@@ -62,13 +62,13 @@ module fixtures {
   }
   export design block_campfire : surface_texture {
     contrast = 1; seed = 369;
-    ramp = [#88541c, #9c6830, #b07c44];
+    ramp = [#eb7a28, #f6912d, #ffbe59];
     layers = [{ kernel = fbm; scale = 4; octaves = 2; amount = 0.6; }, { kernel = fbm; scale = 8; octaves = 2; amount = 0.4; }];
     roughness = { base = 0.83; from_height = -0.1; };
   }
   export design block_torch : surface_texture {
     contrast = 1; seed = 370; relief = 0.015;
-    ramp = [#150a00, #291e10, #3d3224];
+    ramp = [#f6912d, #ffbe59, #fff1b8];
     layers = [{ kernel = fbm; scale = 4; octaves = 2; amount = 0.6; }, { kernel = fbm; scale = 8; octaves = 2; amount = 0.4; }];
     roughness = { base = 0.83; from_height = -0.1; };
   }
