@@ -1080,11 +1080,13 @@ class RegionalWorld {
     this.frameDelta = still ? 0 : dt;
     if (camera) this.lookFrom(camera);
     this.retarget(REACH[this.quality]);
+    // Finish the turn within approach range plus one tile of movement.
     // Once the camera leaves the spawn block, approach demand wins immediately.
+    const approach = REGIONAL_INTERIOR_LOAD_METERS + this.extent.side;
     if (
       this.entryPoint &&
       (still ||
-        !this.stream.fillingView(REGIONAL_INTERIOR_LOAD_METERS * 2 + this.extent.side) ||
+        !this.stream.fillingView(approach * 2 + this.extent.side) ||
         this.eyePoint.distanceToSquared(this.entryPoint) >= this.extent.bm ** 2)
     )
       this.entryPoint = undefined;
