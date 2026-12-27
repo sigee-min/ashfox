@@ -3,7 +3,7 @@
 #[cfg(feature = "render")]
 pub use super::draw::{
     voxel::{Arena, Draw, Upload},
-    voxel_material::{Buckets, Pages, Pane, Shell, install},
+    voxel_material::{Buckets, Ground, Pages, Pane, Shell, ground, install},
 };
 pub use ashfox_voxel_core as core;
 

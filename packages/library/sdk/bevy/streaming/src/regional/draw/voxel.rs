@@ -2,8 +2,8 @@
 //! ranges and independently one of two light ranges. Never overwrite a range
 //! referenced by the current picture. Bevy owns view, shadow and depth draws.
 use ashfox_voxel_core::{
-    Anchor, Bounds, Brick, CELLS, Error, GROUND_CORNERS, Lighting, Pending, Quad, Revision, Tile,
-    World, ground_lattice,
+    Anchor, Bounds, Brick, Budget, CELLS, Error, GROUND_CORNERS, Lighting, Pending, Quad, Revision,
+    Tile, World, ground_lattice,
 };
 use bevy::{
     mesh::MeshTag,
@@ -29,6 +29,9 @@ const SHELL_WORDS: usize = 6 * CELLS / 2;
 #[derive(Clone, Copy, Default)]
 /// Committed GPU ranges for one placed brick.
 pub struct Draw {
+    /// Index into Arena::buffers, fixed for the lifetime of this tile.
+    pub bank: usize,
+    base: Option<usize>,
     address: u32,
     /// Quad counts for opaque, cutout and glass passes, respectively.
     pub counts: [u32; GROUPS],
@@ -40,10 +43,30 @@ impl Draw {
     }
 }
 
+/// Free ranges stay on the stack until the whole revision commits.
+#[derive(Default)]
+struct Bank {
+    free: Vec<usize>,
+    reserved: usize,
+}
+
+impl Bank {
+    fn take(&mut self) -> Result<usize, Error> {
+        let i = self
+            .free
+            .len()
+            .checked_sub(self.reserved + 1)
+            .ok_or(Error::Capacity)?;
+        self.reserved += 1;
+        Ok(self.free[i])
+    }
+}
+
 /// Double-buffered native page storage for a resident set of tiles.
 pub struct Arena<'a> {
     /// Storage binding shared by all material groups of this arena.
-    pub buffer: Buffer,
+    pub buffers: Vec<Buffer>,
+    banks: Vec<Bank>,
     stride: usize,
     scratch: Vec<u8>,
     light_words: usize,
@@ -74,7 +97,8 @@ impl<'a> Arena<'a> {
         device: &RenderDevice,
         queue: &RenderQueue,
         records: &[Tile],
-        quads: usize,
+        world: &World,
+        budget: Budget,
         anchors: usize,
         lost: Arc<AtomicBool>,
     ) -> Result<Self, Error> {
@@ -83,37 +107,58 @@ impl<'a> Arena<'a> {
             .iter()
             .any(|t| matches!(t.lighting, Lighting::Ground(_)));
         let light_words = if ground { GROUND_CORNERS } else { SHELL_WORDS };
-        let stride = quads
+        let stride = budget
+            .quads
             .checked_mul(2)
             .and_then(|n| n.checked_add(QUADS + light_words))
             .ok_or(Error::Capacity)?;
-        let size = stride
-            .checked_mul(tiles)
-            .and_then(|n| n.checked_mul(8))
-            .ok_or(Error::Capacity)? as u64;
         let limits = device.limits();
-        if size == 0
-            || size > limits.max_buffer_size
-            || size > limits.max_storage_buffer_binding_size
-            || size > u32::MAX as u64
-            || lost.load(Ordering::Acquire)
-        {
+        let max = limits
+            .max_buffer_size
+            .min(limits.max_storage_buffer_binding_size)
+            .min(u32::MAX as u64);
+        let bytes = stride.checked_mul(8).ok_or(Error::Capacity)?;
+        let capacity = max as usize / bytes;
+        if tiles == 0 || capacity == 0 || budget.quads == 0 {
             return Err(Error::Capacity);
         }
-        let buffer = device.create_buffer(&BufferDescriptor {
-            label: Some("regional voxel pages"),
-            size,
-            usage: BufferUsages::STORAGE | BufferUsages::COPY_DST,
-            mapped_at_creation: false,
-        });
+        if lost.load(Ordering::Acquire) {
+            return Err(Error::Unavailable);
+        }
+        // Hidden bricks need no GPU range until an edit exposes them. Keep
+        // spare ranges in each binding so the tile's material never changes.
+        let mut active = vec![Draw::default(); tiles];
+        let mut banks = Vec::new();
+        let mut buffers = Vec::new();
+        for group in active.chunks_mut(capacity) {
+            let first = banks.len() * capacity;
+            let visible = (first..first + group.len())
+                .filter(|&i| world.geometry(i).is_some_and(|(_, q)| !q.is_empty()))
+                .count();
+            let slots = visible.saturating_add(budget.pages).clamp(1, group.len());
+            for draw in group {
+                draw.bank = banks.len();
+            }
+            banks.push(Bank {
+                free: (0..slots).rev().map(|i| i * 2 * stride).collect(),
+                reserved: 0,
+            });
+            buffers.push(device.create_buffer(&BufferDescriptor {
+                label: Some("regional voxel pages"),
+                size: (slots * bytes) as u64,
+                usage: BufferUsages::STORAGE | BufferUsages::COPY_DST,
+                mapped_at_creation: false,
+            }));
+        }
         Ok(Self {
-            buffer,
+            buffers,
+            banks,
             stride,
             scratch: vec![0; (stride - light_words) * 4],
             light_words,
             shell: vec![[0; 2]; 6 * CELLS],
             terrain: vec![[0; 4]; if ground { GROUND_CORNERS } else { 0 }],
-            active: vec![Draw::default(); tiles],
+            active,
             next: Vec::with_capacity(tiles),
             visibility: Vec::with_capacity(anchors),
             device: device.clone(),
@@ -123,10 +168,10 @@ impl<'a> Arena<'a> {
         })
     }
 
-    fn write(&self, word: usize, bytes: &[u8]) {
+    fn write(&self, bank: usize, word: usize, bytes: &[u8]) {
         if !bytes.is_empty() {
             self.queue
-                .write_buffer(&self.buffer, word as u64 * 4, bytes);
+                .write_buffer(&self.buffers[bank], word as u64 * 4, bytes);
         }
     }
 
@@ -153,7 +198,16 @@ impl<'a> Arena<'a> {
         yaw: u8,
     ) -> Result<Draw, Error> {
         let old = self.active[tile];
-        let base = tile * 2 * self.stride;
+        if quads.is_empty() {
+            return Ok(Draw {
+                bank: old.bank,
+                ..Default::default()
+            });
+        }
+        let base = match old.base {
+            Some(base) => base,
+            None => self.banks[old.bank].take()?,
+        };
         let at =
             base + usize::from(old.address as usize == base) * (self.stride - self.light_words);
         let light = base + 2 * (self.stride - self.light_words);
@@ -201,13 +255,16 @@ impl<'a> Arena<'a> {
             *next += 2;
         }
         let end = HEADER + 1 + palette.fractions().len();
-        self.write(at, &self.scratch[..4 * end]);
+        self.write(old.bank, at, &self.scratch[..4 * end]);
         self.write(
+            old.bank,
             at + FACES,
             &self.scratch[4 * FACES..4 * (FACES + palette.faces().len())],
         );
-        self.write(at + QUADS, &self.scratch[4 * QUADS..4 * start]);
+        self.write(old.bank, at + QUADS, &self.scratch[4 * QUADS..4 * start]);
         Ok(Draw {
+            bank: old.bank,
+            base: Some(base),
             address: at as u32,
             counts,
             light: old.light,
@@ -216,7 +273,6 @@ impl<'a> Arena<'a> {
 
     fn light(
         &mut self,
-        tile: usize,
         draw: &mut Draw,
         lighting: Lighting,
         quads: &[Quad],
@@ -227,18 +283,23 @@ impl<'a> Arena<'a> {
             return Ok(());
         }
         draw.light ^= 1;
-        let base = (tile + 1) * 2 * self.stride - 2 * self.light_words;
+        let base = draw.base.ok_or(Error::Unavailable)? + 2 * (self.stride - self.light_words);
         match lighting {
             Lighting::Ground(_) => {
                 ground_lattice(&mut self.terrain, quads, corner)?;
                 self.write(
+                    draw.bank,
                     base + draw.light * GROUND_CORNERS,
                     self.terrain.as_flattened(),
                 );
             }
             Lighting::Structure { .. } => {
                 shade(&mut self.shell)?;
-                self.write(base + draw.light * SHELL_WORDS, self.shell.as_flattened());
+                self.write(
+                    draw.bank,
+                    base + draw.light * SHELL_WORDS,
+                    self.shell.as_flattened(),
+                );
             }
             Lighting::Unlit => return Err(Error::Invalid),
         }
@@ -258,6 +319,7 @@ impl<'a> Arena<'a> {
         if tiles.len() != self.active.len() {
             return Err(Error::Invalid);
         }
+        self.reset();
         for (i, t) in tiles.iter().enumerate() {
             let Some((brick, quads)) = world.geometry(i) else {
                 continue;
@@ -267,18 +329,39 @@ impl<'a> Arena<'a> {
             }
             let mut draw = self.geometry(i, brick, quads, materials, t.placement.yaw())?;
             self.light(
-                i,
                 &mut draw,
                 t.lighting,
                 quads,
                 |out| world.shade(i, out),
                 |at, f| world.corner(i, at, f),
             )?;
-            self.active[i] = draw;
+            self.next.push((i, draw));
         }
         self.fence()?;
+        self.exchange();
         self.revision = Some(world.revision());
         Ok(&self.active)
+    }
+
+    fn reset(&mut self) {
+        self.next.clear();
+        for bank in &mut self.banks {
+            bank.reserved = 0;
+        }
+    }
+
+    fn exchange(&mut self) {
+        for bank in &mut self.banks {
+            bank.free.truncate(bank.free.len() - bank.reserved);
+        }
+        for &(i, draw) in &self.next {
+            if draw.base.is_none()
+                && let Some(base) = self.active[i].base
+            {
+                self.banks[draw.bank].free.push(base);
+            }
+            self.active[i] = draw;
+        }
     }
 
     /// Fence the dirty ranges, commit the query world and update draw tags in the same exclusive step.
@@ -301,7 +384,7 @@ impl<'a> Arena<'a> {
         }
         self.visibility.clear();
         self.visibility.extend(pending.anchors(frame.anchors));
-        self.next.clear();
+        self.reset();
         for (slot, d) in pending.dirty().iter().enumerate() {
             let i = d.tile;
             let mut draw = *self.active.get(i).ok_or(Error::Unavailable)?;
@@ -316,7 +399,6 @@ impl<'a> Arena<'a> {
             }
             .ok_or(Error::Unavailable)?;
             self.light(
-                i,
                 &mut draw,
                 tiles[i].lighting,
                 quads,
@@ -330,9 +412,7 @@ impl<'a> Arena<'a> {
             return Err(Error::Cancelled);
         }
         let committed = pending.commit(self.next.len(), frame.occupants)?;
-        for &(i, draw) in &self.next {
-            self.active[i] = draw
-        }
+        self.exchange();
         self.revision = Some(committed);
         apply(&self.next, &self.visibility);
         Ok(committed)

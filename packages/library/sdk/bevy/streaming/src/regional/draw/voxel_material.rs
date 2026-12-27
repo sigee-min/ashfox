@@ -33,9 +33,24 @@ impl From<&Pages> for bool {
 }
 /// Opaque or alpha-tested surfaces with the native room and wetness model.
 pub type Shell = ExtendedMaterial<AshfoxWetMaterial, Pages>;
+/// Half-tick terrain using the same layer arrays as the static surface.
 pub type Ground = ExtendedMaterial<RegionalTerrainMaterial, Pages>;
 /// Transmitting panes with the native glass model.
 pub type Pane = ExtendedMaterial<AshfoxGlassMaterial, Pages>;
+
+/// Bind a terrain bank to the regional material and its exact world scale.
+pub fn ground(
+    data: Buffer,
+    array: &ashfox_bevy_foundation::regional::RegionalTextureArray,
+    meters: f64,
+    blocks: u32,
+    channels: [Handle<Image>; 3],
+) -> Ground {
+    Ground {
+        base: super::material::terrain_material(array, meters, blocks, channels),
+        extension: Pages { data, ground: true },
+    }
+}
 
 /// Register the optional draw materials before Bevy finishes plugin setup.
 pub fn install(app: &mut App) {
