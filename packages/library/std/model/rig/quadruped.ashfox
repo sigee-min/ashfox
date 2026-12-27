@@ -33,6 +33,7 @@ ik_limb front_right{chain=(front_right_upper,front_right_lower);end_effector=fro
 ik_limb back_left{chain=(back_left_thigh,back_left_hock);end_effector=back_left_paw;pole=(0,0,1);ground=0u;mirror=back_right;}
 ik_limb back_right{chain=(back_right_thigh,back_right_hock);end_effector=back_right_paw;pole=(0,0,1);ground=0u;mirror=back_left;}
 chain tail_chain=[tail_base,tail_mid,tail_tip];
+anchor claw{joint=front_right_paw;offset=(0,-2u,-2u);}
 anchor nose{joint=head;offset=(0,0,-6u);}
 anchor tail_end{joint=tail_tip;offset=(0,0,5u);}
 socket saddle:SaddleMount{joint=spine;capacity=one;}
@@ -161,5 +162,59 @@ bind back_right_paw{parent_origin=(0,-3.5u,-1.3u);}
     bind back_right_thigh { parent_origin = (2u, 0u, 0u); }
     bind back_right_hock { parent_origin = (4u, 0.5u, 0u); }
     bind back_right_paw { parent_origin = (0u, -1.5u, 4u); }
+  }
+
+  export skeleton Ursine : QuadrupedRig {
+    bind root { parent_origin = (0, 0, 0); }
+    bind pelvis { parent_origin = (0, 12.6u, 5.3u); }
+    bind spine { parent_origin = (0, 0, -5.3u); }
+    bind chest { parent_origin = (0, 0, -6.8u); }
+    bind neck { parent_origin = (0, 1u, -3.2u); }
+    bind head { parent_origin = (0, 1u, -5.5u); }
+    bind jaw { parent_origin = (0, -1.6u, -2.5u); }
+    bind ear_l { parent_origin = (-3.5u, 5u, 2.5u); }
+    bind ear_r { parent_origin = (3.5u, 5u, 2.5u); }
+    bind tail_base { parent_origin = (0, 1.3u, 2.5u); }
+    bind tail_mid { parent_origin = (0, 0, 1.4u); }
+    bind tail_tip { parent_origin = (0, 0, 1.4u); }
+    bind front_left_upper { parent_origin = (-5.3u, -2.5u, 0); }
+    bind front_left_lower { parent_origin = (0, -5u, 0.6u); }
+    bind front_left_paw { parent_origin = (0, -3u, -0.6u); }
+    bind back_left_thigh { parent_origin = (-4.6u, -3.5u, 0); }
+    bind back_left_hock { parent_origin = (0, -4u, 0.6u); }
+    bind back_left_paw { parent_origin = (0, -3u, -0.6u); }
+    bind front_right_upper { parent_origin = (5.3u, -2.5u, 0); }
+    bind front_right_lower { parent_origin = (0, -5u, 0.6u); }
+    bind front_right_paw { parent_origin = (0, -3u, -0.6u); }
+    bind back_right_thigh { parent_origin = (4.6u, -3.5u, 0); }
+    bind back_right_hock { parent_origin = (0, -4u, 0.6u); }
+    bind back_right_paw { parent_origin = (0, -3u, -0.6u); }
+  }
+
+  export skeleton Courser : QuadrupedRig {
+    bind root { parent_origin = (0, 0, 0); }
+    bind pelvis { parent_origin = (0, 15.4u, 7.9u); }
+    bind spine { parent_origin = (0, 0, -7.9u); }
+    bind chest { parent_origin = (0, 0, -8.7u); }
+    bind neck { parent_origin = (0, 4.1u, -0.8u); }
+    bind head { parent_origin = (0, 8.5u, -5.5u); }
+    bind jaw { parent_origin = (0, -1.2u, -2.5u); }
+    bind ear_l { parent_origin = (-1.5u, 3u, 3.3u); }
+    bind ear_r { parent_origin = (1.5u, 3u, 3.3u); }
+    bind tail_base { parent_origin = (0, 3.4u, 3.1u); }
+    bind tail_mid { parent_origin = (0, -0.6u, 3.5u); }
+    bind tail_tip { parent_origin = (0, -5.4u, 1.1u); }
+    bind front_left_upper { parent_origin = (-3.7u, -4.2u, 0); }
+    bind front_left_lower { parent_origin = (0, -4u, 1.8u); }
+    bind front_left_paw { parent_origin = (0, -5.2u, -1.8u); }
+    bind back_left_thigh { parent_origin = (-3.7u, -4.8u, 0); }
+    bind back_left_hock { parent_origin = (0, -4.5u, 1.8u); }
+    bind back_left_paw { parent_origin = (0, -4.1u, -1.8u); }
+    bind front_right_upper { parent_origin = (3.7u, -4.2u, 0); }
+    bind front_right_lower { parent_origin = (0, -4u, 1.8u); }
+    bind front_right_paw { parent_origin = (0, -5.2u, -1.8u); }
+    bind back_right_thigh { parent_origin = (3.7u, -4.8u, 0); }
+    bind back_right_hock { parent_origin = (0, -4.5u, 1.8u); }
+    bind back_right_paw { parent_origin = (0, -4.1u, -1.8u); }
   }
 }

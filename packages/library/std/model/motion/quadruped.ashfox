@@ -137,51 +137,234 @@ track tail_base.rotation{key 0s=(0,0,0)smooth;key 0.8s=(12deg,18deg,0)smooth;}
 secondary tail_chain : chain{stiffness=14;damping=0.42;gravity=0.22;}
 expression face{at 0s=neutral;at 0.96s..1.08s=blink;}
 }
-export motion quad_pounce : quad.QuadrupedRig{ purpose = action;
-    travel = flight((0,0,0,0,0), (0.29,0,0,0,0), (0.87,0,0,-20u,0), (1,0,0,-20u,0));
-duration=0.9s;
-fps=30;
-loop=once;
-rest_relative=true;
-track pelvis.position{key 0s=(0,0,0)smooth;key 0.24s=(0,-0.15u,1.4u)smooth;key 0.48s=(0,4.4u,-2.8u) snap;key 0.9s=(0,0,0)smooth;}
-track pelvis.rotation{key 0s=(0,0,0)smooth;key 0.24s=(12deg,0,0)smooth;key 0.48s=(-18deg,0,0) snap;key 0.9s=(0,0,0)smooth;}
-track spine.rotation{key 0s=(0,0,0)smooth;key 0.24s=(-20deg,0,0)smooth;key 0.48s=(24deg,0,0) snap;key 0.9s=(0,0,0)smooth;}
-track neck.rotation{key 0s=(0,0,0)smooth;key 0.24s=(12deg,0,0)smooth;key 0.48s=(-12deg,0,0) snap;key 0.9s=(0,0,0)smooth;}
-track head.rotation{key 0s=(0,0,0)smooth;key 0.24s=(10deg,0,0)smooth;key 0.48s=(4deg,0,0) snap;key 0.9s=(0,0,0)smooth;}
-track jaw.rotation{key 0s=(0,0,0)smooth;key 0.44s=(-28deg,0,0) snap;key 0.9s=(0,0,0)smooth;}
-layer legs{
-mode=base;
-mirror=sync;
-track front_left_upper.rotation{key 0s=(0,0,0)smooth;key 0.24s=(26deg,0,0)smooth;key 0.48s=(52deg,0,-6deg) snap;key 0.9s=(0,0,0)smooth;}
-track front_left_lower.rotation{key 0s=(0,0,0)smooth;key 0.24s=(-58deg,0,0)smooth;key 0.48s=(-14deg,0,0) snap;key 0.9s=(0,0,0)smooth;}
-track front_left_paw.rotation{key 0s=(0,0,0)smooth;key 0.10s=(14deg,0,0)smooth;key 0.24s=(4deg,0,0)smooth;key 0.48s=(0,0,0)smooth;}
-track back_left_thigh.rotation{key 0s=(0,0,0)smooth;key 0.24s=(32deg,0,0)smooth;key 0.48s=(-42deg,0,0) snap;key 0.9s=(0,0,0)smooth;}
-track back_left_hock.rotation{key 0s=(0,0,0)smooth;key 0.24s=(-44deg,0,0)smooth;key 0.48s=(-20deg,0,0) snap;key 0.9s=(0,0,0)smooth;}
-}
-secondary tail_chain : chain{stiffness=20;damping=0.28;gravity=0.14;}
-cue 0.26s sound "pounce_leap" at nose;
-}
-export motion quad_bite : quad.QuadrupedRig{ purpose = action;
-duration=0.72s;
-fps=30;
-loop=once;
-rest_relative=true;
-track pelvis.position{key 0s=(0,0,0)smooth;key 0.16s=(0,0.75u,1u)smooth;key 0.34s=(0,2.1u,-2.4u)smooth;key 0.72s=(0,0,0)smooth;}
-track spine.rotation{key 0s=(0,0,0)smooth;key 0.16s=(14deg,0,0)smooth;key 0.34s=(-16deg,0,0)smooth;key 0.72s=(0,0,0)smooth;}
-track neck.rotation{key 0s=(0,0,0)smooth;key 0.16s=(14deg,0,0)smooth;key 0.34s=(-16deg,0,0)snap;key 0.72s=(0,0,0)smooth;}
-track head.rotation{key 0s=(0,0,0)smooth;key 0.16s=(10deg,0,0)smooth;key 0.34s=(6deg,0,0)snap;key 0.72s=(0,0,0)smooth;}
-track jaw.rotation{key 0s=(0,0,0)smooth;key 0.22s=(-40deg,0,0)smooth;key 0.36s=(2deg,0,0)snap;key 0.72s=(0,0,0)smooth;}
-layer sym{
-mode=base;
-mirror=sync;
-track ear_l.rotation{key 0s=(0,0,0)smooth;key 0.34s=(-22deg,0,-8deg)snap;key 0.72s=(0,0,0)smooth;}
-track front_left_upper.rotation{key 0s=(0,0,0)smooth;key 0.16s=(24deg,0,0)smooth;key 0.72s=(0,0,0)smooth;}
-track front_left_lower.rotation{key 0s=(0,0,0)smooth;key 0.16s=(-42deg,0,0)smooth;key 0.72s=(0,0,0)smooth;}
-track back_left_thigh.rotation{key 0s=(0,0,0)smooth;key 0.16s=(26deg,0,0)smooth;key 0.72s=(0,0,0)smooth;}
-track back_left_hock.rotation{key 0s=(0,0,0)smooth;key 0.16s=(-32deg,0,0)smooth;key 0.72s=(0,0,0)smooth;}
-}
-cue 0.36s sound "bite_snap" at nose;
-}
+  export motion quad_pounce : quad.QuadrupedRig {
+    purpose = action;
+    duration = 1.2s; fps = 30; loop = once;
+    rest_relative = true;
+    travel = flight((0,0,0,0,0), (0.25,0,0,0,0), (0.75,0,0,-24u,0), (1,0,0,-24u,0));
+    track pelvis.position {
+      key 0s = (0, 0, 0) smooth;
+      key 0.2s = (0, -1.6u, 1u) smooth;
+      key 0.3s = (0, 0, 0) smooth;
+      key 0.4s = (0, 4u, 0) smooth;
+      key 0.6s = (0, 7.2u, 0) smooth;
+      key 0.8s = (0, 4u, 0) smooth;
+      key 0.9s = (0, 0, 0) smooth;
+      key 1s = (0, -1.55u, -0.8u) smooth;
+      key 1.2s = (0, 0, 0) smooth;
+    }
+    track spine.rotation {
+      key 0s = (0, 0, 0) smooth;
+      key 0.2s = (-6deg, 0, 0) smooth;
+      key 0.3s = (0, 0, 0) smooth;
+      key 0.43s = (13deg, 0, 0) smooth;
+      key 0.6s = (0, 0, 0) smooth;
+      key 0.8s = (-12deg, 0, 0) smooth;
+      key 0.9s = (0, 0, 0) smooth;
+      key 1s = (-6deg, 0, 0) smooth;
+      key 1.2s = (0, 0, 0) smooth;
+    }
+    track neck.rotation {
+      key 0s = (0, 0, 0) smooth;
+      key 0.2s = (14deg, 0, 0) smooth;
+      key 0.43s = (-7deg, 0, 0) smooth;
+      key 0.8s = (9deg, 0, 0) smooth;
+      key 1s = (-11deg, 0, 0) smooth;
+      key 1.2s = (0, 0, 0) smooth;
+    }
+    track head.rotation {
+      key 0s = (0, 0, 0) smooth;
+      key 0.2s = (-12deg, 0, 0) smooth;
+      key 0.43s = (-4deg, 0, 0) smooth;
+      key 0.8s = (2deg, 0, 0) smooth;
+      key 1s = (7deg, 0, 0) smooth;
+      key 1.2s = (0, 0, 0) smooth;
+    }
+    layer reach {
+      mode = base; mirror = sync;
+      track front_left_upper.rotation {
+        key 0s = (0, 0, 0) smooth;
+        key 0.3s = (0, 0, 0) smooth;
+        key 0.5s = (65deg, 0, 0) smooth;
+        key 0.73s = (27deg, 0, 0) smooth;
+        key 0.9s = (0, 0, 0) smooth;
+      }
+      track front_left_lower.rotation {
+        key 0s = (0, 0, 0) smooth;
+        key 0.3s = (0, 0, 0) smooth;
+        key 0.5s = (-18deg, 0, 0) smooth;
+        key 0.73s = (-32deg, 0, 0) smooth;
+        key 0.9s = (0, 0, 0) smooth;
+      }
+      track front_left_paw.rotation {
+        key 0s = (0, 0, 0) smooth;
+        key 0.3s = (0, 0, 0) smooth;
+        key 0.5s = (-43deg, 0, 0) smooth;
+        key 0.73s = (9deg, 0, 0) smooth;
+        key 0.9s = (0, 0, 0) smooth;
+      }
+      track back_left_thigh.rotation {
+        key 0s = (0, 0, 0) smooth;
+        key 0.3s = (0, 0, 0) smooth;
+        key 0.5s = (-48deg, 0, 0) smooth;
+        key 0.73s = (31deg, 0, 0) smooth;
+        key 0.9s = (0, 0, 0) smooth;
+      }
+      track back_left_hock.rotation {
+        key 0s = (0, 0, 0) smooth;
+        key 0.3s = (0, 0, 0) smooth;
+        key 0.5s = (14deg, 0, 0) smooth;
+        key 0.73s = (-49deg, 0, 0) smooth;
+        key 0.9s = (0, 0, 0) smooth;
+      }
+      track back_left_paw.rotation {
+        key 0s = (0, 0, 0) smooth;
+        key 0.3s = (0, 0, 0) smooth;
+        key 0.5s = (34deg, 0, 0) smooth;
+        key 0.73s = (18deg, 0, 0) smooth;
+        key 0.9s = (0, 0, 0) smooth;
+      }
+    }
+    track tail_base.rotation {
+      key 0s = (0, 0, 0) smooth;
+      key 0.2s = (-24deg, 0, 0) smooth;
+      key 0.42s = (24deg, 0, 0) smooth;
+      key 0.82s = (-20deg, 0, 0) smooth;
+      key 1s = (16deg, 0, 0) smooth;
+      key 1.2s = (0, 0, 0) smooth;
+    }
+    ik front_left { foot_lock = 0s..0.3s; foot_lock = 0.9s..1.2s; }
+    ik front_right { foot_lock = 0s..0.3s; foot_lock = 0.9s..1.2s; }
+    ik back_left { foot_lock = 0s..0.3s; foot_lock = 0.9s..1.2s; }
+    ik back_right { foot_lock = 0s..0.3s; foot_lock = 0.9s..1.2s; }
+    cue 0s..0.2s event "cancel" as cancel_window;
+    cue 0.3s sound "pounce_leap" at nose;
+    cue 0.9s event "plant" at claw as impact;
+    cue 1s..1.2s event "recover" as cancel_window;
+  }
+
+  export motion quad_bite : quad.QuadrupedRig {
+    purpose = action;
+    duration = 0.8s; fps = 30; loop = once;
+    rest_relative = true;
+    track pelvis.position {
+      key 0s = (0, 0, 0) smooth;
+      key 0.23s = (0, -1.2u, 1.25u) smooth;
+      key 0.33s = (0, -0.65u, -1.9u) smooth;
+      key 0.43s = (0, -1.1u, -1.5u) smooth;
+      key 0.8s = (0, 0, 0) smooth;
+    }
+    track neck.rotation {
+      key 0s = (0, 0, 0) smooth;
+      key 0.23s = (26deg, 0, 0) smooth;
+      key 0.333333s = (-19deg, 0, 0) smooth;
+      key 0.43s = (-21deg, 0, 0) smooth;
+      key 0.6s = (6deg, 0, 0) smooth;
+      key 0.8s = (0, 0, 0) smooth;
+    }
+    track head.rotation {
+      key 0s = (0, 0, 0) smooth;
+      key 0.23s = (12deg, -9deg, 0) smooth;
+      key 0.333333s = (3deg, 0, 0) smooth;
+      key 0.43s = (-5deg, 6deg, 0) smooth;
+      key 0.6s = (-9deg, 0, 0) smooth;
+      key 0.8s = (0, 0, 0) smooth;
+    }
+    track jaw.rotation {
+      key 0s = (0, 0, 0) smooth;
+      key 0.23s = (-36deg, 0, 0) smooth;
+      key 0.3s = (-42deg, 0, 0) smooth;
+      key 0.366667s = (1deg, 0, 0) smooth;
+      key 0.5s = (0, 0, 0) smooth;
+      key 0.8s = (0, 0, 0) smooth;
+    }
+    track tail_base.rotation {
+      key 0s = (0, 0, 0) smooth;
+      key 0.23s = (-24deg, -13deg, 0) smooth;
+      key 0.4s = (16deg, 9deg, 0) smooth;
+      key 0.8s = (0, 0, 0) smooth;
+    }
+    ik front_left { foot_lock = 0s..0.8s; }
+    ik front_right { foot_lock = 0s..0.8s; }
+    ik back_left { foot_lock = 0s..0.8s; }
+    ik back_right { foot_lock = 0s..0.8s; }
+    cue 0s..0.2s event "cancel" as cancel_window;
+    cue 0.333333s..0.4s event "fangs" at nose as hit_window;
+    cue 0.366667s sound "bite_snap" at nose;
+    cue 0.6s..0.8s event "recover" as cancel_window;
+  }
+
+  export motion quad_swipe : quad.QuadrupedRig {
+    purpose = action;
+    duration = 1s; fps = 30; loop = once;
+    rest_relative = true;
+    track pelvis.position {
+      key 0s = (0, 0, 0) smooth;
+      key 0.1s = (0, 0, 0) smooth;
+      key 0.2s = (-0.7u, 0, 0) smooth;
+      key 0.4s = (-1u, -0.75u, 0.8u) smooth;
+      key 0.5s = (-0.65u, -1.4u, -1.4u) smooth;
+      key 0.63s = (-0.4u, 0, -0.5u) smooth;
+      key 0.8s = (0, 0, 0) smooth;
+      key 1s = (0, 0, 0) smooth;
+    }
+    track neck.rotation {
+      key 0s = (0, 0, 0) smooth;
+      key 0.4s = (20deg, -18deg, 0) smooth;
+      key 0.5s = (-16deg, 10deg, 0) smooth;
+      key 0.7s = (-12deg, 6deg, 0) smooth;
+      key 1s = (0, 0, 0) smooth;
+    }
+    track head.rotation {
+      key 0s = (0, 0, 0) smooth;
+      key 0.4s = (8deg, 16deg, 0) smooth;
+      key 0.5s = (5deg, -16deg, 0) smooth;
+      key 1s = (0, 0, 0) smooth;
+    }
+    track front_right_upper.rotation {
+      key 0s = (0, 0, 0) smooth;
+      key 0.1s = (0, 0, 0) smooth;
+      key 0.2s = (32deg, 0, 18deg) smooth;
+      key 0.35s = (66deg, -12deg, 45deg) smooth;
+      key 0.4s = (78deg, -8deg, 41deg) smooth;
+      key 0.5s = (76deg, 22deg, 0) smooth;
+      key 0.6s = (51deg, 18deg, -4deg) smooth;
+      key 0.7s = (31deg, 0, 0) smooth;
+      key 0.8s = (0, 0, 0) smooth;
+      key 1s = (0, 0, 0) smooth;
+    }
+    track front_right_lower.rotation {
+      key 0s = (0, 0, 0) smooth;
+      key 0.1s = (0, 0, 0) smooth;
+      key 0.2s = (0, 0, 0) smooth;
+      key 0.35s = (-68deg, 0, 0) smooth;
+      key 0.4s = (-54deg, 0, 0) smooth;
+      key 0.5s = (-10deg, 0, 0) smooth;
+      key 0.6s = (-36deg, 0, 0) smooth;
+      key 0.7s = (0, 0, 0) smooth;
+      key 0.8s = (0, 0, 0) smooth;
+      key 1s = (0, 0, 0) smooth;
+    }
+    track front_right_paw.rotation {
+      key 0s = (0, 0, 0) smooth;
+      key 0.1s = (0, 0, 0) smooth;
+      key 0.2s = (-32deg, 0, -18deg) smooth;
+      key 0.4s = (-20deg, 0, -36deg) smooth;
+      key 0.5s = (-50deg, 0, 0) smooth;
+      key 0.6s = (-15deg, 0, 0) smooth;
+      key 0.7s = (-31deg, 0, 0) smooth;
+      key 0.8s = (0, 0, 0) smooth;
+      key 1s = (0, 0, 0) smooth;
+    }
+    ik front_left { foot_lock = 0s..1s; }
+    ik front_right { foot_lock = 0s..0.1s; foot_lock = 0.8s..1s; }
+    ik back_left { foot_lock = 0s..1s; }
+    ik back_right { foot_lock = 0s..1s; }
+    cue 0s..0.266667s event "cancel" as cancel_window;
+    cue 0.466667s..0.566667s event "rake" at claw as hit_window;
+    cue 0.8s..1s event "recover" as cancel_window;
+  }
+
 export motion quad_hit_flinch : quad.QuadrupedRig{ purpose = action;
 duration=0.6s;
 fps=30;

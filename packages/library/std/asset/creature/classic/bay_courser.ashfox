@@ -1,0 +1,61 @@
+ashfox 1
+model bay_courser {
+  import "std/model/rig/quadruped" as rig;
+  import "std/model/anatomy/quadruped_body" as coat;
+  import "std/model/anatomy/equine_body" as anatomy;
+  import "std/model/motion/quadruped" as move;
+
+  surface Bay : coat.EquineCoatSurface {
+    material = double;
+    texture coat_hair {
+      density = 2; background = black; background_alpha = 0;
+      palette {
+        bay = ramp(#984426, warm);
+        copper = ramp(#bb6530, warm);
+        black = ramp(#291b23, cool);
+        white = ramp(#fbe5bc, warm);
+      }
+      chart pelvis { layout = box; fill = bay; pattern gradient { to = copper; axis = y; soft = 0.2; } }
+      chart spine { layout = box; fill = bay; pattern gradient { to = copper; axis = y; soft = 0.2; } }
+      chart chest { layout = box; fill = bay; pattern gradient { to = copper; axis = y; soft = 0.2; } }
+      chart accent { layout = box; fill = black; }
+      chart neck { layout = box; fill = bay; pattern gradient { to = copper; axis = y; soft = 0.2; } }
+      chart head { layout = box; fill = bay; pattern gradient { to = copper; axis = y; soft = 0.2; } }
+      chart muzzle { layout = box; fill = white; }
+      chart nose { layout = box; fill = black; }
+      chart ear { layout = box; fill = bay; pattern gradient { to = copper; axis = y; soft = 0.2; } }
+      chart limb_upper { layout = box; fill = bay; pattern gradient { to = copper; axis = y; soft = 0.2; } }
+      chart thigh { layout = box; fill = bay; pattern gradient { to = copper; axis = y; soft = 0.2; } }
+      chart limb_lower { layout = box; fill = white; }
+      chart hoof { layout = box; fill = black; }
+      chart tail_base { layout = box; fill = black; }
+      chart tail_mid { layout = box; fill = black; }
+      chart tail_tip { layout = box; fill = black; }
+      chart tuft {
+        layout = flat; fill = white;
+        mask { rect patch { at = (0px, 0px); size = (3px, 3px); } }
+      }
+      chart face_neutral {
+        layout = flat; fill = black;
+        mask { rect patch { at = (0px, 0px); size = (6px, 3px); } }
+      }
+      chart face_blink {
+        layout = flat; fill = black;
+        mask { rect patch { at = (0px, 2px); size = (6px, 1px); } }
+      }
+      chart face_alert {
+        layout = flat; fill = black;
+        mask { rect patch { at = (0px, 0px); size = (6px, 3px); } }
+      }
+    }
+  }
+
+  settings { density = 16; forward = north; profile = creature; }
+  skeleton = rig.Courser;
+  motions = [gallop = move.quad_gallop, pounce = move.quad_pounce];
+  use body : anatomy.EquineBody {
+    skeleton = rig.QuadrupedRig;
+    skin = Bay;
+    leg_ext = 4u;
+  }
+}
