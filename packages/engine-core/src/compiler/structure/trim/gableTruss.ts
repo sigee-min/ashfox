@@ -26,7 +26,10 @@ import {
 } from './context';
 import { CARDINALS, OPPOSITE, OUTWARD } from '../spatial';
 import { buildOrientedPrismQuads } from '../mesh/shapes';
-import { type MeshCtx, type NonFullScratch } from '../mesh/batch';
+import { BatchStore, type MeshCtx, type NonFullScratch } from '../mesh/batch';
+import { appendPackedBatch, readableMeshBatch, type ReadableMeshBatch } from '../mesh/atlasDemote';
+import type { StructureGrid } from '../contract';
+import { sampleSkyVisibility } from '../mesh/lighting';
 import type { Vec3 } from '../../../model/identity';
 import { collectBeltCourseLevels } from '../mesh/subvoxel';
 import { DIR_BIT, emitOutwardBox, emitStructureTrimBox, structureStrutEmitter } from './emit';
@@ -436,16 +439,59 @@ const emitGableTrussFraming = (
   return count;
 };
 
+// Candidate runs can cross a whole elevation. Revisit the run selection, but
+// share tessellation for boxes with the same shape, sky and corner AO inputs.
+interface TrimBox {
+  readonly mesh: ReadableMeshBatch;
+  readonly sky: number;
+}
+const trimBoxes = new WeakMap<StructureGrid, Map<string, TrimBox>>();
+
+function sameNeighbors(grid: StructureGrid, base: StructureGrid, [x, y, z]: V3) {
+  const [w, h, d] = grid.size;
+  for (let dy = Math.max(0, y - 1); dy <= Math.min(h - 1, y + 1); dy++)
+    for (let dz = Math.max(0, z - 1); dz <= Math.min(d - 1, z + 1); dz++)
+      for (let dx = Math.max(0, x - 1); dx <= Math.min(w - 1, x + 1); dx++) {
+        const at = (dy * d + dz) * w + dx;
+        if (grid.voxels[at] !== base.voxels[at]) return false;
+      }
+  return true;
+}
+
+function trimEmitter(ctx: MeshCtx, scratch: NonFullScratch, base?: StructureGrid): TrimBoxEmitter {
+  const { grid, lighting } = ctx;
+  if (!grid.rooms.length || ctx.maxY !== grid.size[1])
+    return (...args) => emitStructureTrimBox(ctx, scratch, ...args);
+  const previous = base && trimBoxes.get(base);
+  const current = new Map<string, TrimBox>();
+  trimBoxes.set(grid, current);
+  return (pos, sample, spec, tile, skip) => {
+    const key = JSON.stringify([pos, sample, spec, tile, skip]);
+    const old = previous?.get(key);
+    const sky = sampleSkyVisibility(lighting, ...sample);
+    const layer = spec.layer ?? 'opaque';
+    let box = old;
+    if (!box || !base || sky !== box.sky || !sameNeighbors(grid, base, sample)) {
+      const batches = new BatchStore();
+      emitStructureTrimBox({ ...ctx, batches }, scratch, pos, sample, spec, tile, skip);
+      box = { sky, mesh: readableMeshBatch(batches.get(layer, tile)) };
+    }
+    current.set(key, box);
+    appendPackedBatch(ctx.batches.get(layer, tile), box.mesh);
+    return box.mesh.indices.length / 6;
+  };
+}
+
 export const emitArchitecturalTrims = (
   ctx: MeshCtx,
   scratch: NonFullScratch,
   profile: TrimProfile = resolveStructureTrimProfile(ctx.grid),
   articulatedGables?: Set<string>,
+  base?: StructureGrid,
 ): number => {
   return emitTrimBoxes(
     ctx,
-    (pos, sample, spec, tile, skip) =>
-      emitStructureTrimBox(ctx, scratch, pos, sample, spec, tile, skip),
+    trimEmitter(ctx, scratch, base),
     structureStrutEmitter(ctx, scratch),
     profile,
     articulatedGables,

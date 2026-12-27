@@ -73,6 +73,7 @@ pub(super) struct Pending {
     pub(super) tiles: HashMap<TileKey, RegionalTile>,
     pub(super) waiting: HashSet<TileKey>,
     pub(super) rooms_waiting: bool,
+    pub(super) geometry_waiting: bool,
     pub(super) failure: Option<String>,
 }
 
@@ -206,7 +207,6 @@ impl AshfoxRegionalState {
             .snapshot();
         let mut index = open.index.clone();
         let mut source = open.source.clone();
-        let active = source.active.clone();
         let tickets = records
             .iter()
             .map(|r| (r.key(), open.stream.ticket(r.key())))
@@ -235,8 +235,7 @@ impl AshfoxRegionalState {
                 verify_placements(
                     &source,
                     &overlay,
-                    &ranges,
-                    &active,
+                    &columns,
                     &change.placements,
                     index.header.root_level,
                 )
@@ -281,7 +280,10 @@ impl AshfoxRegionalState {
                 .collect::<Result<HashMap<_, _>, _>>()?;
             // The snapshot is private until both native consumers can commit it.
             overlay.publish();
+            let geometry_waiting =
+                draw && change.as_ref().is_some_and(|c| !c.placements.is_empty());
             Ok(Pending {
+                geometry_waiting,
                 index,
                 source,
                 tickets,
@@ -368,7 +370,8 @@ impl OpenWorld {
             self.edit_error = Some(why);
             return;
         }
-        if pending.rooms_waiting
+        if pending.geometry_waiting
+            || pending.rooms_waiting
             || !pending.waiting.is_empty()
             || self.installed && !pending.collision.ready
         {
@@ -421,6 +424,8 @@ fn install(
     let mut seen = HashSet::new();
     for entry in &mut change.placements {
         let slot = entry.slot;
+        let original = kinds.get(entry.source).ok_or("missing authored design")?;
+        let live = super::quads::take(entry, original, ticket)?;
         let design = &entry.design;
         if entry.ticket != *ticket
             || entry.command_id != change.command_id
@@ -456,10 +461,12 @@ fn install(
             .check_rooms_and_targets(kinds, true)
             .map_err(|e| e.to_string())?;
         if let Some(old) = source.active.insert(entry.placement.clone(), slot) {
+            source.live.remove(&old);
             for file in &kinds[old].files {
                 source.files.remove(&file.path);
             }
         }
+        source.live.insert(slot, Arc::new(live));
         let mut roles = HashSet::from(["exterior.glb", "spatial.json"]);
         if design.interior.as_ref().is_some_and(|r| r.shell) {
             roles.insert("interior.glb");
@@ -471,7 +478,8 @@ fn install(
             if data.is_empty() && kinds[entry.source].files.contains(file) {
                 continue;
             }
-            if file.bytes != data.len() as u64
+            if file.role != "spatial.json"
+                || file.bytes != data.len() as u64
                 || file.path != format!("edits/{}/{slot}/{}", ticket.revision, file.role)
             {
                 return Err("invalid placement file".into());
@@ -494,6 +502,11 @@ fn install(
     if kinds.len() - base > source.active.len().saturating_mul(2) {
         return Err("too many edit slots".into());
     }
+    for data in source.live.values() {
+        remaining = remaining
+            .checked_sub(data.bytes.len())
+            .ok_or("oversized placement edit")?;
+    }
     for data in source.files.values() {
         remaining = remaining
             .checked_sub(data.len())
@@ -505,8 +518,7 @@ fn install(
 async fn verify_placements(
     source: &RegionalSource,
     overlay: &RegionalEdits,
-    ranges: &[ashfox_bevy_foundation::regional::RegionalDirty],
-    active: &HashMap<String, usize>,
+    columns: &[[i32; 2]],
     edits: &[BlockPlacement],
     root_level: u32,
 ) -> Result<(), String> {
@@ -515,36 +527,33 @@ async fn verify_placements(
     let planned: HashMap<_, _> = edits.iter().map(|e| (e.placement.as_str(), e)).collect();
     let mut found = HashSet::new();
     let names = &["placements"];
-    for range in ranges {
-        let before = overlay.tile(&range.key).ok_or("missing original")?;
-        let (record, bytes) = overlay.staged(before.key()).ok_or("missing replacement")?;
-        if record.placements != before.placements {
-            return Err("changed placement count".into());
+    for key in overlay.dependencies(columns).map_err(|e| e.to_string())? {
+        let before = overlay.tile(&key).ok_or("missing original")?;
+        if let Some((record, _)) = overlay.staged(before.key())
+            && (record.placements != before.placements
+                || record.sections.get("placements").map(|s| &s.sha256)
+                    != before.sections.get("placements").map(|s| &s.sha256))
+        {
+            return Err("changed placement list".into());
         }
-        if record.placements == 0 {
+        if edits.is_empty() || before.placements == 0 {
             continue;
         }
-        let original = if let Some(bytes) = overlay.payload(&range.key) {
+        let original = if let Some(bytes) = overlay.payload(&key) {
             RegionalSections::committed(before, bytes, names)
         } else {
             source.sections(before, names).await?
         };
-        let old = read_list::<RegionalPlacement>(original.get("placements"))?;
-        let next = RegionalSections::committed(record, bytes, names);
-        let rows = read_list::<RegionalPlacement>(next.get("placements"))?;
-        if rows.len() != old.len() || rows.len() != record.placements as usize {
-            return Err("missing placement".into());
+        let rows = read_list::<RegionalPlacement>(original.get("placements"))?;
+        if rows.len() != before.placements as usize {
+            return Err("invalid owner count".into());
         }
-        for (mut was, now) in old.into_iter().zip(rows) {
-            if let Some(change) = planned.get(now.id.as_str()) {
-                if was.archetype != active.get(&now.id).copied().unwrap_or(change.source) {
+        for p in rows {
+            if let Some(change) = planned.get(p.id.as_str()) {
+                if p.archetype != change.source {
                     return Err("wrong placement source".into());
                 }
-                was.archetype = change.slot;
-                found.insert((record.level, &change.placement));
-            }
-            if was != now {
-                return Err("mismatched placement".into());
+                found.insert((before.level, &change.placement));
             }
         }
     }

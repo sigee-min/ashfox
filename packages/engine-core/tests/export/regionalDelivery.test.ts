@@ -61,6 +61,7 @@ import { sampleBaseTicks } from '../../src/compiler/world/regions/catchment';
 import { propagateBlockLight } from '../../src/lighting/voxelLight';
 import * as delivery from '../../src/export/targets/gltf/world/regional';
 import { buildRayPayload } from '../../src/export/targets/gltf/world/regional/bricks';
+import { captureQuads, liveQuads } from '../../src/export/targets/gltf/world/regional/quads';
 import { turned } from '../../src/export/targets/gltf/world/regional/columns';
 import { CELL_FLAG } from '../../src/export/targets/gltf/world/regional/types';
 import { createRecordScope } from '../../src/project/stdlib/records';
@@ -1463,6 +1464,7 @@ const run = async (root: string): Promise<void> => {
       limit: 4,
     } as const;
     const host = { limit: 2, permit: () => true, occupants: () => [] };
+    const firstCut = new Map<string, string>();
     for (const [n, offset] of [4, 5, 5, 4].entries()) {
       const action = n < 2 ? ('break' as const) : ('place' as const);
       const cell = [x - 2, y / 2 + 1, z + offset] as const;
@@ -1474,10 +1476,35 @@ const run = async (root: string): Promise<void> => {
       assert.throws(() => editor.discard({ ...command, commandId: 'other' }, 'rejected'));
       await assert.rejects(editor.prepare(command));
       const prepare = (reply = product) => blocks.prepareBlocks(command, reply, host, nav, budget);
+      if (!n) {
+        for (const file of base.files.filter((f) => f.role.endsWith('.glb')))
+          captureQuads(base, readFileSync(join(first.directory, file.path)));
+        for (const geometry of [{}, undefined]) {
+          const { bytes } = liveQuads(product.placements[0]!, base, base, geometry, base.bounds);
+          const size = new DataView(bytes.buffer).getUint32(0, true);
+          const { runs } = JSON.parse(new TextDecoder().decode(bytes.slice(4, 4 + size)));
+          const roles = new Set();
+          for (const run of runs) {
+            roles.add(run.role);
+            assert.deepEqual([run.removed, run.indices, run.vertices], [[0, run.count], 0, 0]);
+          }
+          assert.deepEqual(roles, new Set(geometry ? ['exterior', 'interior'] : []));
+        }
+      }
       const wrong = { ...product.placements[0]!, placement: at.id + '-other' };
       for (const { key, bytes } of product.completed) {
         const record = product.records.find((r) => spec.regionalChunkKey('w', r) === key)!;
         const prior = overlay.tile(key)!;
+        assert.equal(record.sections.placements?.sha256, prior.sections.placements?.sha256);
+        // Restoring the second column must reproduce the first cut across the
+        // seam, including light in leaves that do not own this placement.
+        if (n === 0) firstCut.set(key, record.pack.sha256);
+        if (n === 2 && firstCut.has(key)) assert.equal(record.pack.sha256, firstCut.get(key));
+        if (n === 3) {
+          const authored = kept.get(spec.regionalTileKey(record.level, record.x, record.z))!;
+          for (const [role, section] of Object.entries(authored.sections))
+            assert.equal(record.sections[role]?.sha256, section.sha256, role);
+        }
         assert.equal(bytes.length === 0, JSON.stringify(prior) === JSON.stringify(record));
         if (bytes.length && overlay.payload(key)) {
           const changed = Object.entries(record.sections).filter(
@@ -1490,13 +1517,18 @@ const run = async (root: string): Promise<void> => {
         }
       }
       const empty = product.completed.map((c) => ({ ...c, bytes: new Uint8Array() }));
-      for (const invalid of [{ placements: [wrong] }, { completed: [] }, { completed: empty }])
+      const corrupt = structuredClone(product.placements);
+      corrupt[0]!.files.at(-1)!.fill(0);
+      for (const invalid of [
+        { placements: [wrong] },
+        { placements: corrupt },
+        { completed: [] },
+        { completed: empty },
+      ])
         assert.deepEqual((await prepare({ ...product, ...invalid }))(), { failure: 'unavailable' });
       if (!n) {
-        const records = product.records.map((r, i) =>
-          r.level ? overlay.tile(product.completed[i]!.key)! : r,
-        );
-        const completed = product.completed.map((c, i) => (records[i]!.level ? empty[i]! : c));
+        const completed = product.completed.filter((_, i) => !product.records[i]!.level);
+        const records = product.records.filter((r) => !r.level);
         assert.deepEqual((await prepare({ ...product, records, completed }))(), {
           failure: 'unavailable',
         });
@@ -1523,8 +1555,10 @@ const run = async (root: string): Promise<void> => {
       const design = live.index.header.archetypes[slot]!;
       const restored = design.files.every((f, i) => f.sha256 === base.files[i]!.sha256);
       assert.equal(restored, n === 3);
+      const payload = product.placements[0]!.files;
+      assert.ok(payload.at(-1)!.length);
       assert.equal(
-        product.placements[0]!.files.every((f) => !f.length),
+        payload.slice(0, -1).every((f) => !f.length),
         restored,
       );
       const holes = design.interior!.rooms.flatMap((r) => r.openings);

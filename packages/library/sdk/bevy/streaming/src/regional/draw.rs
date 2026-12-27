@@ -7,6 +7,7 @@ mod cluster_shape;
 mod clusters;
 mod interiors;
 mod lamps;
+mod live;
 mod look;
 mod maps;
 mod material;
@@ -164,6 +165,7 @@ impl Plugin for RegionalDrawPlugin {
                     spawn::draw_tiles,
                     models::raise_models,
                     interiors::furnish,
+                    live::update,
                     playback::structures,
                     playback::switch_joints,
                     playback::animate,

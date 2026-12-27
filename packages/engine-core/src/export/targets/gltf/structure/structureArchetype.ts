@@ -135,6 +135,8 @@ const cut = (
   return out;
 };
 
+const arrayTiles = new WeakMap<TextureAsset, Map<string, ArrayTile>>();
+
 /** The tiles of the textures of one structure, each made once. */
 const createTiles = () => {
   const tiles: ArrayTile[] = [];
@@ -162,7 +164,8 @@ const createTiles = () => {
       layer.borderLayer < 0
         ? undefined
         : tiles[tileOf(texture, layer.borderLayer, { ...look, glows: false })];
-    const tile: ArrayTile = {
+    const cache = arrayTiles.get(texture) ?? new Map<string, ArrayTile>();
+    const tile: ArrayTile = cache.get(key) ?? {
       surface,
       size,
       base: cut(baseColor, origin, size),
@@ -191,6 +194,8 @@ const createTiles = () => {
       ...(border ? { border } : {}),
       ...(look.cutoff !== undefined ? { cutoff: look.cutoff } : {}),
     };
+    cache.set(key, tile);
+    arrayTiles.set(texture, cache);
     made.set(key, tiles.push(tile) - 1);
     return tiles.length - 1;
   };
@@ -201,19 +206,23 @@ const within = ([x, y, w, h]: SurfaceTile['rect'], u: number, v: number): boolea
   u >= x && v >= y && u <= x + w && v <= y + h;
 
 /** The quads of a batch by the tile they show, their UVs counting that tile. */
-const quadsByTile = (batch: StructureBakedBatch, texture: TextureAsset) => {
+const quadsByTile = (
+  batch: StructureBakedBatch,
+  texture: TextureAsset,
+  hidden: (quad: number) => boolean,
+) => {
   const tiles = texture.surfaceTiles;
   if (!tiles?.length) throw new Error(`Structure texture "${texture.id}" names no surface`);
   const quads = batch.indices.length / 6;
   if (batch.positions.length !== quads * 12)
     throw new Error('Structure batch is not made of quads');
   const uvs = Float64Array.from(batch.uvs);
-  const byTile = new Map<number, number[]>();
+  const byTile = new Map<number, [number[], number[]]>();
   const add = (tile: number, quad: number): void => {
     if (tile < 0) throw new Error(`A face of "${texture.id}" lies in no surface`);
-    const list = byTile.get(tile);
-    if (list) list.push(quad);
-    else byTile.set(tile, [quad]);
+    let list = byTile.get(tile);
+    if (!list) byTile.set(tile, (list = [[], []]));
+    list[Number(hidden(quad))]!.push(quad);
   };
   const repeated = new Set<number>();
   for (const { start, end, rect, localUvs } of batch.repeats ?? []) {
@@ -472,10 +481,10 @@ const collectFaces = (product: StructureProduct) => {
     const { policy, look } = lookOf(batch, texture);
     const { foliage } = look;
     const hidden = withinRooms(product, batch, policy);
-    const { uvs, byTile } = quadsByTile(batch, texture);
+    const { uvs, byTile } = quadsByTile(batch, texture, hidden);
     const parts = [...byTile].flatMap(([at, quads]) =>
-      [outside, within].flatMap((materials) => {
-        const own = quads.filter((quad) => hidden(quad) === (materials === within));
+      [outside, within].flatMap((materials, i) => {
+        const own = quads[i]!;
         return own.length ? [{ at, materials, own, part: select(batch, uvs, own) }] : [];
       }),
     );
@@ -683,8 +692,13 @@ const writeFaces = (
   const material = gltfMaterials.push(materialOf(id, faces)) - 1;
   const colors: number[] = [];
   for (const [vertex, tile] of faces.tiles.entries()) {
-    const [r, g, b] = [0, 1, 2].map((axis) => faces.colors[vertex * 3 + axis]!);
-    colors.push(r!, g!, b!, tile < 0 ? 1 : layers[tile]! / 255);
+    const i = vertex * 3;
+    colors.push(
+      faces.colors[i]!,
+      faces.colors[i + 1]!,
+      faces.colors[i + 2]!,
+      tile < 0 ? 1 : layers[tile]! / 255,
+    );
   }
   return compileGltfPrimitive(
     writer,
@@ -708,16 +722,12 @@ const writeFaces = (
   );
 };
 
-const writeGlb = async (
-  { id, hooks }: Pick<StructureProduct, 'id' | 'hooks'>,
+const structureGeometry = (
+  id: string,
   materials: readonly MaterialFaces[],
   layers: readonly number[],
-  targets: RegionalTarget[] | undefined,
-  role: RegionalTarget['role'],
   backings: readonly Backing[] = [],
-  buriedLights?: readonly string[],
-): Promise<Uint8Array> => {
-  await waitForMeshoptEncoder();
+) => {
   const writer = new GltfBinaryWriter({ deferVertexCache: true, repeatingBounds: true });
   const meshes: GltfMesh[] = [];
   const shell = { ashfoxRole: 'structure_shell' as const, ashfoxCastShadow: true };
@@ -756,7 +766,7 @@ const writeGlb = async (
   }
   children.push(...addBackings(writer, id, backings, { nodes, meshes, materials: gltfMaterials }));
   nodes[0]!.children = children;
-  const compiled = writer.assembleDocument({
+  return writer.assembleDocument({
     name: id,
     nodes,
     meshes,
@@ -766,6 +776,19 @@ const writeGlb = async (
     usesTextureTransform: false,
     usesGpuInstancing: false,
   });
+};
+
+const writeGlb = async (
+  { id, hooks }: Pick<StructureProduct, 'id' | 'hooks'>,
+  materials: readonly MaterialFaces[],
+  layers: readonly number[],
+  targets: RegionalTarget[] | undefined,
+  role: RegionalTarget['role'],
+  backings: readonly Backing[] = [],
+  buriedLights?: readonly string[],
+): Promise<Uint8Array> => {
+  await waitForMeshoptEncoder();
+  const compiled = structureGeometry(id, materials, layers, backings);
   const document = appendHooksToGltfDocument(compiled.document, hooks, { unitScale: 1 });
   const packed = compressGltfWithMeshoptSync({ ...compiled, document });
   targets?.push(...packedTargets(packed.document, role, buriedLights));
@@ -784,6 +807,23 @@ const propsOf = (
   });
 
 /** A structure's blocks and models, and the surface tiles its blocks show. */
+export function editGeometry(
+  product: StructureProduct,
+  layersFor: (tiles: readonly ArrayTile[]) => readonly number[],
+) {
+  const { tiles, materials, inside } = collectFaces(product);
+  const layers = layersFor(tiles);
+  const { center, halfExtent } = computePositionsBounds(materials.map((f) => f.positions));
+  return {
+    min: center.map((v, i) => v - halfExtent[i]!),
+    max: center.map((v, i) => v + halfExtent[i]!),
+    exterior: structureGeometry(product.id, materials, layers, backingsOf(product)),
+    interior: inside.length
+      ? structureGeometry(product.id + '_interior', inside, layers)
+      : undefined,
+  };
+}
+
 export const structureArchetype = (
   product: StructureProduct,
   sources: Readonly<Record<string, string>>,

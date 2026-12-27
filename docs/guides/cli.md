@@ -246,7 +246,8 @@ another header. Each header has `ok`, `state` and `bytes`, plus `error` on failu
 `placements[].files[]`, read `{offset,length}` from the header. Check nonnegative
 safe integers, total against budget and each range against total. Sorted nonempty
 ranges must cover the block once without gaps. Slice each range into a Uint8Array
-or `Vec<u8>`. An empty range preserves the SDK’s reuse marker. Bevy consumers map
+or `Vec<u8>`. Pass these bytes unchanged to the SDK through your bridge. An empty
+range preserves the SDK’s reuse marker. Bevy consumers map
 the camelCase fields to `BlockProduct`, stage a `BlockTransaction` and poll its receipt.
 
 | Request | Effect |

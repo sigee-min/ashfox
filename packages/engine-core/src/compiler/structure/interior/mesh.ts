@@ -1,6 +1,7 @@
 import { boxYawCosSin, rotateBoxCorner, rotatedBoxBounds16 } from './propFootprint';
 import { bakeRoomSurfaceLighting } from './contactAo';
-import { type BatchDraft, BatchStore } from '../mesh/batch';
+import { appendPackedBatch, readableMeshBatch } from '../mesh/atlasDemote';
+import { type BatchDraft, BatchStore, createBatchDraft } from '../mesh/batch';
 import type { CompiledModel } from '../../../model/compiled';
 import {
   CUBE_FACE_DIRECTIONS,
@@ -26,17 +27,18 @@ const FLUSH_EPS = 1e-4;
 
 interface RoomMeshCtx {
   readonly grid: StructureGrid;
+  readonly reads?: Set<number>;
   readonly hw: number;
   readonly hd: number;
   readonly maxY: number;
   readonly floorY: number;
   readonly faceNeighbors?: FaceNeighborLookup;
+  readonly faces?: Set<string>;
   readonly lighting?: ReturnType<typeof bakeRoomSurfaceLighting>;
 }
 
 const isSolidOpaqueVoxel = (
-  grid: StructureGrid,
-  maxY: number,
+  { grid, maxY, reads }: RoomMeshCtx,
   x: number,
   y: number,
   z: number,
@@ -44,6 +46,7 @@ const isSolidOpaqueVoxel = (
   const [w, _h, d] = grid.size;
   if (x < 0 || x >= w || y < 0 || y >= maxY || z < 0 || z >= d) return false;
   const idx = (y * d + z) * w + x;
+  reads?.add(idx);
   const v = grid.voxels[idx]!;
   return v > 0 && grid.customTags[idx] === null && grid.states[v]!.descriptor.solidOpaque;
 };
@@ -58,7 +61,7 @@ const isRotatedDownOccluded = (ctx: RoomMeshCtx, box: SubVoxelBoxIR): boolean =>
   const z1 = Math.floor((rz1 - EPS) / SUBVOXEL_UNITS_PER_BLOCK);
   for (let z = z0; z <= z1; z += 1) {
     for (let x = x0; x <= x1; x += 1) {
-      if (!isSolidOpaqueVoxel(ctx.grid, ctx.maxY, x, yb, z)) return false;
+      if (!isSolidOpaqueVoxel(ctx, x, yb, z)) return false;
     }
   }
   return x1 >= x0 && z1 >= z0;
@@ -66,20 +69,13 @@ const isRotatedDownOccluded = (ctx: RoomMeshCtx, box: SubVoxelBoxIR): boolean =>
 
 type Axis = 0 | 1 | 2;
 
-type FaceNeighborLookup = (
-  axis: Axis,
-  front: boolean,
-  at: number,
-  u: number,
-  v: number,
-) => readonly SubVoxelBoxIR[];
+type FaceNeighborLookup = ReadonlyMap<string, readonly SubVoxelBoxIR[]>;
 
 const faceCellKey = (axis: Axis, front: boolean, at: number, u: number, v: number): string =>
   `${axis}:${front}:${Math.round(at / FLUSH_EPS)}:${u}:${v}`;
 
 const indexOpaqueBoxFaces = (boxes: readonly SubVoxelBoxIR[]): FaceNeighborLookup => {
   const index = new Map<string, SubVoxelBoxIR[]>();
-  const empty: readonly SubVoxelBoxIR[] = [];
   for (const box of boxes) {
     if (box.layer !== 'opaque' || Math.abs(box.rotation_y_deg ?? 0) > 0.01) continue;
     for (const dir of CUBE_FACE_DIRECTIONS) {
@@ -90,16 +86,7 @@ const indexOpaqueBoxFaces = (boxes: readonly SubVoxelBoxIR[]): FaceNeighborLooku
       indexBoxFace(index, box, axis, uAxis, vAxis, normalSign > 0);
     }
   }
-  return (axis, front, at, u, v) =>
-    index.get(
-      faceCellKey(
-        axis,
-        front,
-        at,
-        Math.floor(u / SUBVOXEL_UNITS_PER_BLOCK),
-        Math.floor(v / SUBVOXEL_UNITS_PER_BLOCK),
-      ),
-    ) ?? empty;
+  return index;
 };
 
 const indexBoxFace = (
@@ -147,17 +134,23 @@ const isBoxCoveringSubQuad = (
   if (front && axis === 1 && at >= ctx.maxY * SUBVOXEL_UNITS_PER_BLOCK) return false;
   // Mesh emission splits each subquad at the SUBVOXEL_UNITS_PER_BLOCK-sized tile boundaries, so
   // its lower in-plane corner identifies the single cell to query.
-  return ctx
-    .faceNeighbors(axis, front, at, a0, b0)
-    .some(
-      (other) =>
-        other !== box &&
-        (front ? other.from_16[axis] <= at : other.to_16[axis] >= at) &&
-        other.from_16[uAxis] <= a0 + EPS &&
-        other.to_16[uAxis] >= a1 - EPS &&
-        other.from_16[vAxis] <= b0 + EPS &&
-        other.to_16[vAxis] >= b1 - EPS,
-    );
+  const key = faceCellKey(
+    axis,
+    front,
+    at,
+    Math.floor(a0 / SUBVOXEL_UNITS_PER_BLOCK),
+    Math.floor(b0 / SUBVOXEL_UNITS_PER_BLOCK),
+  );
+  ctx.faces?.add(key);
+  return (ctx.faceNeighbors.get(key) ?? []).some(
+    (other) =>
+      other !== box &&
+      (front ? other.from_16[axis] <= at : other.to_16[axis] >= at) &&
+      other.from_16[uAxis] <= a0 + EPS &&
+      other.to_16[uAxis] >= a1 - EPS &&
+      other.from_16[vAxis] <= b0 + EPS &&
+      other.to_16[vAxis] >= b1 - EPS,
+  );
 };
 
 const isVerticalSubQuadOccluded = (
@@ -173,8 +166,7 @@ const isVerticalSubQuadOccluded = (
   if (dir === 'down') {
     if (box.from_16[1] <= ctx.floorY + FLUSH_EPS && box.from_16[1] >= ctx.floorY - 1.5) {
       return isSolidOpaqueVoxel(
-        ctx.grid,
-        ctx.maxY,
+        ctx,
         bx,
         Math.floor((ctx.floorY - 0.5) / SUBVOXEL_UNITS_PER_BLOCK),
         bz,
@@ -182,12 +174,12 @@ const isVerticalSubQuadOccluded = (
     }
     const snap = Math.round(box.from_16[1] / SUBVOXEL_UNITS_PER_BLOCK);
     if (Math.abs(box.from_16[1] - snap * SUBVOXEL_UNITS_PER_BLOCK) > FLUSH_EPS) return false;
-    return isSolidOpaqueVoxel(ctx.grid, ctx.maxY, bx, snap - 1, bz);
+    return isSolidOpaqueVoxel(ctx, bx, snap - 1, bz);
   }
   if (clampedToY <= ctx.floorY + FLUSH_EPS) return false;
   const snap = Math.round(clampedToY / SUBVOXEL_UNITS_PER_BLOCK);
   if (Math.abs(clampedToY - snap * SUBVOXEL_UNITS_PER_BLOCK) > FLUSH_EPS) return false;
-  return isSolidOpaqueVoxel(ctx.grid, ctx.maxY, bx, snap, bz);
+  return isSolidOpaqueVoxel(ctx, bx, snap, bz);
 };
 
 const isSubQuadOccluded = (
@@ -217,13 +209,7 @@ const isSubQuadOccluded = (
   const nb = snap + (posSide ? 0 : -1);
   const uCell = Math.floor(midU / SUBVOXEL_UNITS_PER_BLOCK);
   const yCell = Math.floor(midV / SUBVOXEL_UNITS_PER_BLOCK);
-  return isSolidOpaqueVoxel(
-    ctx.grid,
-    ctx.maxY,
-    axis === 2 ? uCell : nb,
-    yCell,
-    axis === 2 ? nb : uCell,
-  );
+  return isSolidOpaqueVoxel(ctx, axis === 2 ? uCell : nb, yCell, axis === 2 ? nb : uCell);
 };
 
 interface FaceProjection {
@@ -478,6 +464,77 @@ const emitRoomMounts = (
   }
 };
 
+type BoxMesh = {
+  readonly batch: BatchDraft;
+  readonly reads: Set<number>;
+  readonly faces: Set<string>;
+};
+
+interface RoomMesh {
+  readonly room: CompiledInteriorRoom;
+  readonly surface: ReturnType<typeof bakeRoomSurfaceLighting>;
+  readonly neighbors: FaceNeighborLookup;
+  readonly boxes: Map<SubVoxelBoxIR, BoxMesh>;
+}
+
+const roomMeshes = new WeakMap<StructureGrid, Map<CompiledInteriorRoom['input'], RoomMesh>>();
+
+function sameBox(
+  old: RoomMesh,
+  next: RoomMesh,
+  box: SubVoxelBoxIR,
+  mesh: BoxMesh,
+  base: StructureGrid,
+  grid: StructureGrid,
+) {
+  const previous = old.surface.bake;
+  const current = next.surface.bake;
+  if (
+    previous.receivers.get(box) !== current.receivers.get(box) ||
+    previous.sky.get(box) !== current.sky.get(box)
+  )
+    return false;
+  for (const at of mesh.reads) if (base.voxels[at] !== grid.voxels[at]) return false;
+  for (const key of mesh.faces) {
+    const a = old.neighbors.get(key);
+    const b = next.neighbors.get(key);
+    if (a !== b && (a?.length !== b?.length || a?.some((value, i) => value !== b?.[i])))
+      return false;
+  }
+  return true;
+}
+
+function meshRoom(
+  room: CompiledInteriorRoom,
+  ctx: RoomMeshCtx,
+  lighting?: StructureLightingField,
+  old?: RoomMesh,
+  base?: StructureGrid,
+): RoomMesh {
+  const surface = bakeRoomSurfaceLighting(room, lighting, old?.surface.bake);
+  const neighbors = old?.room === room ? old.neighbors : indexOpaqueBoxFaces(room.ir.boxes);
+  const next: RoomMesh = { room, surface, neighbors, boxes: new Map() };
+  for (const box of room.ir.boxes) {
+    const prior = old?.boxes.get(box);
+    if (prior && old && base && sameBox(old, next, box, prior, base, ctx.grid)) {
+      next.boxes.set(box, prior);
+      continue;
+    }
+    const layer = box.layer as StructureBakedBatch['layer'];
+    const batch = createBatchDraft(layer, box.tile_id);
+    const reads = new Set<number>();
+    const faces = new Set<string>();
+    emitBoxQuads(batch, box, { ...ctx, reads, faces, faceNeighbors: neighbors, lighting: surface });
+    if (box.leaf || layer === 'emissive')
+      for (let q = 0; q < batch.indices.length / 6; q++)
+        (batch.owners ??= {})[q] = box.leaf
+          ? { leaf: box.leaf.id }
+          : room.lightScope + ':' + box.id;
+    next.boxes.set(box, { batch, reads, faces });
+  }
+  return next;
+}
+
 /** Emits 1/16 sub-voxel interior geometry with contact-AO COLOR_0 and translucent windows. */
 export const emitInteriorBakedMeshes = (
   grid: StructureGrid,
@@ -485,31 +542,25 @@ export const emitInteriorBakedMeshes = (
   customModels: Readonly<Record<string, CompiledModel>>,
   maxY: number,
   lighting?: StructureLightingField,
+  base?: StructureGrid,
 ): readonly StructurePropInstance[] => {
+  const previous = base && roomMeshes.get(base);
+  const current = new Map<CompiledInteriorRoom['input'], RoomMesh>();
+  if (maxY === grid.size[1]) roomMeshes.set(grid, current);
   const [hw, hd] = [grid.size[0] / 2, grid.size[2] / 2];
   const extraInstances: StructurePropInstance[] = [];
   for (const room of grid.interiors ?? []) {
-    const surface = bakeRoomSurfaceLighting(room, lighting);
-    const roomCtx: RoomMeshCtx = {
+    const ctx = {
       grid,
       hw,
       hd,
       maxY,
       floorY: (room.input.bounds_from[1] + 1) * SUBVOXEL_UNITS_PER_BLOCK,
-      faceNeighbors: indexOpaqueBoxFaces(room.ir.boxes),
-      lighting: surface,
     };
-    for (const box of room.ir.boxes) {
-      const layer = box.layer as StructureBakedBatch['layer'];
-      const batch = batches.get(layer, box.tile_id);
-      const start = batch.indices.length / 6;
-      emitBoxQuads(batch, box, roomCtx);
-      if (box.leaf || layer === 'emissive')
-        for (let q = start; q < batch.indices.length / 6; q++)
-          (batch.owners ??= {})[q] = box.leaf
-            ? { leaf: box.leaf.id }
-            : room.lightScope + ':' + box.id;
-    }
+    const mesh = meshRoom(room, ctx, lighting, previous?.get(room.input), base);
+    current.set(room.input, mesh);
+    for (const { batch } of mesh.boxes.values())
+      appendPackedBatch(batches.get(batch.layer, batch.tileId), readableMeshBatch(batch));
     emitRoomMounts(room, customModels, hw, hd, maxY, extraInstances);
   }
   // Glass carries its tint without the room's baked shading or warm light.

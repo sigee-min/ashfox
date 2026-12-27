@@ -223,6 +223,7 @@ pub(crate) struct RegionalSource {
     pub(crate) formats: bevy::image::CompressedImageFormats,
     pub(super) files: HashMap<String, Arc<Vec<u8>>>,
     pub(super) active: HashMap<String, usize>,
+    pub(super) live: HashMap<usize, Arc<super::quads::LiveModel>>,
     cache: Arc<Mutex<Cache>>,
     server: AssetServer,
     current: AssetPath<'static>,
@@ -230,6 +231,11 @@ pub(crate) struct RegionalSource {
 }
 
 impl RegionalSource {
+    #[cfg(feature = "render")]
+    pub(super) fn authored(&self, slot: usize) -> usize {
+        self.live.get(&slot).map_or(slot, |model| model.source)
+    }
+
     pub(crate) fn new(
         budget: RegionalBudget,
         server: AssetServer,
@@ -241,6 +247,7 @@ impl RegionalSource {
             formats: bevy::image::CompressedImageFormats::NONE,
             files: HashMap::new(),
             active: HashMap::new(),
+            live: HashMap::new(),
             cache: Arc::new(Mutex::new(Cache {
                 budget,
                 waiting: Default::default(),

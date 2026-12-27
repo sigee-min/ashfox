@@ -2,6 +2,10 @@
  * The data a finest tile carries beside its mesh, all read from its one local volume: heights and
  * walkable ground per column, the floors of its basements, and its GI and ray bricks.
  */
+import {
+  VOXEL_GI_BRICK_CORE,
+  VOXEL_GI_BRICK_HALO,
+} from '../../../../../../../library/sdk/spec/voxelGi';
 import { buildGiPayload, buildRayPayload } from './bricks';
 import { columnAt, eachDug } from './columns';
 import { CELL_FLAG, COLUMN_FLAG, NO_WATER } from './types';
@@ -117,11 +121,30 @@ const subPayload = (floors: readonly Floor[], rowMeters: number): Uint8Array => 
   return bytes;
 };
 
+// Ray bricks read core materials only. GI also reads sky in a halo,
+// which may change even when this tile owns no edited cells.
+function changedBrick(volume: LocalVolume, old: LocalVolume, halo: number) {
+  const { size, pad, height, codes, sky } = volume;
+  if (height !== old.height || volume.y0 !== old.y0) return true;
+  const border = pad - halo;
+  for (let z = border; z < size - border; z++) {
+    const end = ((z + 1) * size - border) * height;
+    for (let i = (z * size + border) * height; i < end; i++)
+      if (codes[i] !== old.codes[i] || (halo && sky[i] !== old.sky[i])) return true;
+  }
+  return false;
+}
+
 export const buildSidecars = (
   volume: LocalVolume,
   input: LeafInput,
   context: RegionalContext,
+  old?: { volume: LocalVolume; built: { sidecars: readonly Sidecar[] } },
 ): Sidecar[] => {
+  const reuse = (role: 'gi' | 'ray', halo: number) =>
+    old && !changedBrick(volume, old.volume, halo)
+      ? old.built.sidecars.find((item) => item.role === role)?.bytes
+      : undefined;
   const sidecars = heightAndNav(volume, input);
   const floors = basementFloors(volume, input, context);
   if (floors.length > 0) {
@@ -131,8 +154,13 @@ export const buildSidecars = (
     });
   }
   sidecars.push(
-    { role: 'gi', bytes: buildGiPayload(volume, input, context) },
-    { role: 'ray', bytes: buildRayPayload(volume, input, context) },
+    {
+      role: 'gi',
+      bytes:
+        reuse('gi', (input.columns.side * VOXEL_GI_BRICK_HALO) / VOXEL_GI_BRICK_CORE) ??
+        buildGiPayload(volume, input, context),
+    },
+    { role: 'ray', bytes: reuse('ray', 0) ?? buildRayPayload(volume, input, context) },
   );
   return sidecars;
 };

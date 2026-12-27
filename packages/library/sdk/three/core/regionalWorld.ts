@@ -36,7 +36,12 @@ import { RegionalSpatial } from './spatial/regional';
 import { createRegionalBricks } from './regionalBricks';
 import { createRegionalShore } from './regionalShore';
 import { createRegionalSound } from './regionalSound';
-import { openRegionalSource, regionalSections, type RegionalSource } from './regionalSource';
+import {
+  openRegionalSource,
+  regionalPlacements,
+  regionalSections,
+  type RegionalSource,
+} from './regionalSource';
 import { REGIONAL_REQUEST_BYTES } from './regionalResidency';
 import { createRegionalTextures } from './regionalTextures';
 import { createRegionalStream, type RegionalStreamStats } from './regionalStream';
@@ -1446,16 +1451,19 @@ class RegionalWorld {
   private async stageTile(
     staged: RegionalSource,
     tile: RegionalTileRecord,
-    bytes: Uint8Array<ArrayBuffer>,
+    bytes: Uint8Array<ArrayBuffer> | undefined,
     scope: AbortSignal,
   ) {
     const key = regionalTileKey(tile.level, tile.x, tile.z);
     const old = this.stream.residentOf(key);
     const current = old ? this.draw.slots.capture(old) : () => !this.stream.residentOf(key);
-    const sections = regionalSections(tile, bytes);
+    const sections = bytes
+      ? regionalSections(tile, bytes)
+      : new Map<string, Uint8Array<ArrayBuffer>>();
     if (!old) return { key, tile, current };
     await this.textures.layers('terrain', tile.terrainLayers ?? [], scope);
-    const decoded = await this.reader!.decode(tile, sections, scope, old);
+    const owned = await regionalPlacements(staged, tile, scope);
+    const decoded = await this.reader!.decode(tile, sections, scope, old, owned);
     const next = this.draw.slots.prepare(old, decoded);
     const changed = (name: string) =>
       tile.sections[name]?.sha256 !== old.tile.sections[name]?.sha256;
@@ -1515,8 +1523,7 @@ class RegionalWorld {
     const deltas = new Map<string, number>();
     for (const tile of records) {
       const key = regionalTileKey(tile.level, tile.x, tile.z);
-      if (JSON.stringify(this.source.index.tiles.get(key)) === JSON.stringify(tile)) continue;
-      const bytes = packs.get(regionalChunkKey(this.spatial.revision.world, tile))!;
+      const bytes = packs.get(regionalChunkKey(this.spatial.revision.world, tile));
       const item = await this.stageTile(source, tile, bytes, scope);
       scope.throwIfAborted();
       if (item.next) deltas.set(key, item.next.bytes);

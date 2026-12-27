@@ -492,7 +492,7 @@ fn follow(
                     .ground
                     .placements
                     .iter()
-                    .map(|p| p.archetype)
+                    .map(|p| source.authored(p.archetype))
                     .chain(picture.plants.iter().map(|p| p.archetype))
                     .collect::<std::collections::BTreeSet<_>>()
                     .into_iter()
@@ -506,10 +506,11 @@ fn follow(
             if header.archetypes[p.archetype].behaviour.is_some() {
                 return None;
             }
-            draw.models.request(source, &header.archetypes, p.archetype);
+            let at = source.authored(p.archetype);
+            draw.models.request(source, &header.archetypes, at);
             let anchor = anchor_of(header, p, picture.origin);
             let place = stand(header, p.archetype, anchor, p.turn);
-            Some((p.archetype, place, Some(p.id.clone()), fixture))
+            Some((at, place, Some(p.id.clone()), fixture))
         });
         let wanted = wanted.collect();
         let side = header.tile_blocks;

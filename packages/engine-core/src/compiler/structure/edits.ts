@@ -1,3 +1,4 @@
+import type { TextureAsset } from '../../model/texture';
 import type { BlockEdit } from '../../../../library/sdk/spec/gameplay/edits';
 import { stateKey } from '../../project/structure/block';
 import type { IntVec3 } from '../../project/structure/contract';
@@ -114,20 +115,23 @@ function editedInteriors(
       const old = original.get(box.id);
       return old && JSON.stringify(box) === JSON.stringify(old) ? old : box;
     });
+    if (boxes.length === room.shellBoxCount && boxes.every((box, i) => box === ir.boxes[i]))
+      return room;
     boxes.push(...ir.boxes.slice(room.shellBoxCount));
     return { ...room, shellBoxCount: shell.boxes.length, ir: { ...ir, boxes } };
   });
 }
 
-/** Committed state is a sparse patch on the immutable source, never an edit log.
- * Only retain the returned patch after the matching simulation commit. */
-export function rebuildStructure(
-  source: StructureProduct,
-  catalog: StructureCatalog,
+// The committed patch owns one product. A copied patch or a restored save
+// has no entry and rebuilds all affected shells from the authored grid.
+const editedProducts = new WeakMap<ReadonlyMap<number, number>, StructureProduct>();
+const editTextures = new WeakMap<StructureProduct, Map<string, TextureAsset>>();
+
+function applyChanges(
+  base: StructureGrid,
   committed: ReadonlyMap<number, number>,
   changes: readonly BlockEdit[],
 ) {
-  const { grid: base, customModels, blockSettings } = source;
   const [width, height, depth] = base.size;
   const patch = new Map(committed);
   const seen = new Set<number>();
@@ -151,6 +155,20 @@ export function rebuildStructure(
     if (state === Math.max(0, original)) patch.delete(at);
     else patch.set(at, state);
   }
+  return patch;
+}
+
+/** Committed state is a sparse patch on the immutable source, never an edit log.
+ * Only retain the returned patch after the matching simulation commit. */
+export function rebuildStructure(
+  source: StructureProduct,
+  catalog: StructureCatalog,
+  committed: ReadonlyMap<number, number>,
+  changes: readonly BlockEdit[],
+) {
+  const { grid: base, customModels, blockSettings } = source;
+  const [width, , depth] = base.size;
+  const patch = applyChanges(base, committed, changes);
   if (!patch.size) return { patch, product: source };
   // Only patched indices are own properties. Other numeric reads go to
   // the immutable authored buffer, never through a chain of revisions.
@@ -158,8 +176,9 @@ export function rebuildStructure(
     length: { value: base.voxels.length },
     [Symbol.iterator]: { value: Array.prototype.values },
   });
+  const previous = editedProducts.get(committed);
+  const cells = previous ? changes.map((edit) => edit.cell) : [];
   const cuts: StructureOpeningMeta[] = [];
-  const cells: IntVec3[] = [];
   for (const [at, state] of patch) {
     if (!Number.isInteger(at) || at < 0 || at >= voxels.length || !base.states[state])
       throw new Error('Invalid committed cell');
@@ -169,17 +188,21 @@ export function rebuildStructure(
       Math.floor(at / (width * depth)),
       Math.floor(at / width) % depth,
     ];
-    cells.push(cell);
+    if (!previous) cells.push(cell);
     if (state) continue;
     const cut = cutWall(base, cell);
     if (cut && !base.openings.some((o) => cell.every((v, i) => v >= o.from[i]! && v <= o.to[i]!)))
       cuts.push(cut);
   }
-  const edited = { ...base, voxels: Object.freeze(voxels) };
+  const edited = {
+    ...base,
+    interiors: previous?.grid.interiors ?? base.interiors,
+    voxels: Object.freeze(voxels),
+  };
   const resolved = {
     ...edited,
     interiors: editedInteriors(edited, catalog, cells),
-    ...resolveRoomGeometry(edited, catalog, customModels, cuts),
+    ...resolveRoomGeometry(edited, catalog, customModels, cuts, cells, previous?.grid ?? base),
   };
   const grid = { ...resolved, roomRecords: roofCuts(resolved, patch) };
   const descriptors = grid.states.map(describeBlockState);
@@ -188,12 +211,16 @@ export function rebuildStructure(
     descriptors,
     collectEmissiveAliases(customModels),
   );
+  const tileTextureCache = editTextures.get(source) ?? new Map<string, TextureAsset>();
+  editTextures.set(source, tileTextureCache);
   const bakedMesh = buildStructureBakedMesh(
     { id: source.id, surfaces: source.surfaces },
     grid,
     lighting,
     customModels,
-    { descriptors, blockSettings, baseGrid: base },
+    { descriptors, blockSettings, tileTextureCache, baseGrid: previous?.grid ?? base },
   );
-  return { patch, product: { ...source, grid, lighting, bakedMesh } };
+  const product = { ...source, grid, lighting, bakedMesh };
+  editedProducts.set(patch, product);
+  return { patch, product };
 }

@@ -22,6 +22,8 @@ export interface BlockCommand {
   readonly changes: readonly BlockEdit[];
 }
 
+export const LIVE_QUADS = 'live:quads';
+
 /** A placement-local design includes the rebuilt interior and openings.
  * File bytes follow design.files order, including spatial.json. Empty entries reuse the exact authored file. */
 export interface BlockPlacement {

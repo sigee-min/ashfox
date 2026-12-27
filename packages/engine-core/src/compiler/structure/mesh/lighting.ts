@@ -788,13 +788,16 @@ export const sampleSkyVisibility = (
   x: number,
   y: number,
   z: number,
+  reads?: Set<number>,
 ): number => {
   const size = lighting.size;
   const w = size[0];
   const d = size[2];
   if (x < 0 || x >= w || y >= size[1] || z < 0 || z >= d) return 1;
   if (y < 0) return SKY_OCCLUSION_FLOOR;
-  const open = lighting.sky[(y * d + z) * w + x]! / 255;
+  const at = (y * d + z) * w + x;
+  reads?.add(at);
+  const open = lighting.sky[at]! / 255;
   return SKY_OCCLUSION_FLOOR + (1 - SKY_OCCLUSION_FLOOR) * open;
 };
 
@@ -804,6 +807,7 @@ export const sampleSkyVisibilitySmooth = (
   x: number,
   y: number,
   z: number,
+  reads?: Set<number>,
 ): number => {
   const gx = x - 0.5;
   const gy = y - 0.5;
@@ -815,7 +819,7 @@ export const sampleSkyVisibilitySmooth = (
   const fy = gy - y0;
   const fz = gz - z0;
   const s = (dx: number, dy: number, dz: number) =>
-    sampleSkyVisibility(lighting, x0 + dx, y0 + dy, z0 + dz);
+    sampleSkyVisibility(lighting, x0 + dx, y0 + dy, z0 + dz, reads);
   const c00 = s(0, 0, 0) * (1 - fx) + s(1, 0, 0) * fx;
   const c10 = s(0, 1, 0) * (1 - fx) + s(1, 1, 0) * fx;
   const c01 = s(0, 0, 1) * (1 - fx) + s(1, 0, 1) * fx;

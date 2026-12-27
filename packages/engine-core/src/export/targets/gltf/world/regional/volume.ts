@@ -3,7 +3,7 @@
  * the padded columns, and how much sky each open cell sees. Light, bricks, navigation and basements
  * all read it.
  */
-import { LIGHT_SOLID, propagateBlockLight } from '../../../../../lighting/voxelLight';
+import { blockReach, LIGHT_SOLID, propagateBlockLight } from '../../../../../lighting/voxelLight';
 import { cellOf, columnAt, eachDug, turnFaces } from './columns';
 import { CELL_FLAG, COLUMN_FLAG } from './types';
 import type { Columns, LeafInput, Placement, RegionalContext, Solid } from './types';
@@ -33,6 +33,7 @@ export interface LocalVolume {
   /** The faces of each cell that stop block light. */
   readonly closed: Uint8Array;
   readonly sky: Uint8Array;
+  readonly block: Uint8Array;
   /** 1 where nothing opaque stands above the cell. */
   readonly open: Uint8Array;
 }
@@ -128,7 +129,7 @@ const fillPlacement = (cells: Cells, placement: Placement, solid: Solid): void =
 };
 
 /** Open cells see all of the sky; it floods sideways under what covers the rest. */
-const seeSky = (volume: LocalVolume, columns: Columns): void => {
+const seeSky = (volume: LocalVolume, columns: Columns, x0 = 0, z0 = 0): void => {
   const { size, pad, height, y0, codes, flags, sky, open } = volume;
   // Light only has to travel under what covers: the flood is shut out of open cells too, and
   // starts at those of them that are beside covered ones.
@@ -159,7 +160,7 @@ const seeSky = (volume: LocalVolume, columns: Columns): void => {
   const level = propagateBlockLight([size, height, size], shut, seeds, SKY_STEP, ROWS);
   for (let column = 0; column < size * size; column += 1) {
     const [x, z] = [(column % size) - pad, Math.floor(column / size) - pad];
-    const ground = columns.ground[columnAt(columns, x, z)]! - y0;
+    const ground = columns.ground[columnAt(columns, x + x0, z + z0)]! - y0;
     for (let y = 0; y < height; y += 1) {
       const at = column * height + y;
       const kept = y < ground ? SKY_BELOW_GROUND : SKY_FLOOR;
@@ -169,10 +170,74 @@ const seeSky = (volume: LocalVolume, columns: Columns): void => {
   }
 };
 
-export const buildVolume = (input: LeafInput, context: RegionalContext): LocalVolume => {
+const blockLight = (volume: LocalVolume, blockMeters: number): void => {
+  const { size, height, codes, flags, closed } = volume;
+  const seeds: number[] = [];
+  for (let at = 0; at < codes.length; at += 1) {
+    if (flags[codes[at]!]! & CELL_FLAG.light) seeds.push(at);
+  }
+  volume.block.set(propagateBlockLight([size, height, size], closed, seeds, blockMeters, ROWS));
+};
+
+// Solve the affected columns with one more reach of sources around them.
+// A roof change can affect the entire vertical column, including basements.
+function updateLight(
+  volume: LocalVolume,
+  columns: Columns,
+  changed: readonly number[],
+  blockMeters: number,
+) {
+  const { size, height } = volume;
+  const reach = Math.max(blockReach(SKY_STEP), blockReach(blockMeters));
+  const xs = changed.map((at) => at % size);
+  const zs = changed.map((at) => Math.floor(at / size));
+  const left = Math.max(0, Math.min(...xs) - reach);
+  const right = Math.min(size, Math.max(...xs) + reach + 1);
+  const front = Math.max(0, Math.min(...zs) - reach);
+  const back = Math.min(size, Math.max(...zs) + reach + 1);
+  const edge = Math.min(size, Math.max(right - left, back - front) + 2 * reach);
+  const x0 = Math.min(size - edge, Math.max(0, left - reach));
+  const z0 = Math.min(size - edge, Math.max(0, front - reach));
+  const count = edge * edge * height;
+  const local = {
+    ...volume,
+    size: edge,
+    codes: new Uint16Array(count),
+    block: new Uint8Array(count),
+    closed: new Uint8Array(count),
+    sky: new Uint8Array(count),
+    open: new Uint8Array(count),
+  };
+  for (let z = 0; z < edge; z++) {
+    const at = ((z + z0) * size + x0) * height;
+    for (const key of ['codes', 'closed'] as const)
+      local[key].set(volume[key].subarray(at, at + edge * height), z * edge * height);
+  }
+  seeSky(local, columns, x0, z0);
+  blockLight(local, blockMeters);
+  for (let z = front; z < back; z++) {
+    const at = ((z - z0) * edge + left - x0) * height;
+    for (const key of ['sky', 'open', 'block'] as const)
+      volume[key].set(
+        local[key].subarray(at, at + (right - left) * height),
+        (z * size + left) * height,
+      );
+  }
+}
+
+export const buildVolume = (
+  input: LeafInput,
+  context: RegionalContext,
+  previous?: LocalVolume,
+  changed?: readonly number[],
+): LocalVolume => {
   const { side, pad } = input.columns;
   const size = side + 2 * pad;
   const { y0, height } = extentOf(input, context);
+  const prior =
+    previous && changed?.length && previous.height === height && previous.y0 === y0
+      ? previous
+      : undefined;
   const count = size * size * height;
   const volume: LocalVolume = {
     size,
@@ -182,15 +247,20 @@ export const buildVolume = (input: LeafInput, context: RegionalContext): LocalVo
     codes: new Uint16Array(count),
     flags: context.cells.flags,
     closed: new Uint8Array(count),
-    sky: new Uint8Array(count),
-    open: new Uint8Array(count),
+    block: prior?.block.slice() ?? new Uint8Array(count),
+    sky: prior?.sky.slice() ?? new Uint8Array(count),
+    open: prior?.open.slice() ?? new Uint8Array(count),
   };
   const cells = { volume, originX: input.tx * side, originZ: input.tz * side };
   fillTerrain(cells, input, context);
   for (const placement of input.placements) {
     fillPlacement(cells, placement, context.solids.get(placement.packId)!);
   }
-  seeSky(volume, input.columns);
+  if (prior && changed) updateLight(volume, input.columns, changed, context.blockMeters);
+  else {
+    seeSky(volume, input.columns);
+    blockLight(volume, context.blockMeters);
+  }
   return volume;
 };
 

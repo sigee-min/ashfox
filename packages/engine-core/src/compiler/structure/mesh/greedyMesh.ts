@@ -92,9 +92,8 @@ interface PlaneSource {
   readonly lighting: StructureLightingField;
   readonly planes: FacePlane[][];
 }
-// The editable design owns the reference planes. No instance or revision
-// creates a second reference mesh or extends the lifetime of the source.
-const authoredPlanes = new WeakMap<StructureGrid, PlaneSource>();
+// A candidate shares clean planes with its committed grid, without retaining that grid.
+const gridPlanes = new WeakMap<StructureGrid, PlaneSource>();
 
 // A full face reads its own voxel and the adjacent plane for occlusion,
 // corner AO and sky. A greedy rectangle can run to either edge of its plane.
@@ -425,12 +424,10 @@ function reusePlane(
 
 const greedyMeshFullBlocks = (g: GreedyState, base?: StructureGrid) => {
   const { grid, lighting, maxY } = g.ctx;
-  const source = base && authoredPlanes.get(base);
+  const source = base && gridPlanes.get(base);
   const dirty = source && base && affectedPlanes(g, base, source.lighting);
   const capture =
-    !base && maxY === grid.size[1] && grid.rooms.length
-      ? DIRS6.map((): FacePlane[] => [])
-      : undefined;
+    maxY === grid.size[1] && grid.rooms.length ? DIRS6.map((): FacePlane[] => []) : undefined;
 
   const w = g.ctx.grid.size[0];
   const d = g.ctx.grid.size[2];
@@ -447,6 +444,7 @@ const greedyMeshFullBlocks = (g: GreedyState, base?: StructureGrid) => {
       if (cached && !dirty?.[dirIdx]?.has(s)) {
         rawFaces += cached.raw;
         mergedQuads += cached.spans.length;
+        capture?.[dirIdx]!.push(cached);
         reusePlane(g, dir, dims.axis, s, cached);
         continue;
       }
@@ -459,7 +457,7 @@ const greedyMeshFullBlocks = (g: GreedyState, base?: StructureGrid) => {
       mergedQuads += counts.mergedQuads;
     }
   }
-  if (capture) authoredPlanes.set(grid, { lighting, planes: capture });
+  if (capture) gridPlanes.set(grid, { lighting, planes: capture });
   return { rawFaces, mergedQuads };
 };
 
@@ -641,10 +639,16 @@ const draftWithCaps = (
   const fullCounts = greedyMeshFullBlocks(g, options?.baseGrid);
   const nonFullCount = emitNonFullBlocks(g, baseProfile);
   const articulatedGables = new Set<GableCellKey>();
-  const trimCount = emitArchitecturalTrims(g.ctx, g.scratch, baseProfile, articulatedGables);
+  const trimCount = emitArchitecturalTrims(
+    g.ctx,
+    g.scratch,
+    baseProfile,
+    articulatedGables,
+    options?.baseGrid,
+  );
   if (isPane) unshadePanes(g, isPane);
   const interiorInstances = shiftInstanceOriginY(
-    emitInteriorBakedMeshes(grid, g.intBatches, customModels, maxY, lighting),
+    emitInteriorBakedMeshes(grid, g.intBatches, customModels, maxY, lighting, options?.baseGrid),
     grid.originY ?? 0,
   );
 

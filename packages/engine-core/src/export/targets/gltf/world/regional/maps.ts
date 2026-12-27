@@ -100,7 +100,13 @@ const compact = (document: GltfDocument, binary: Uint8Array, dropped: ReadonlySe
   return { out, bufferViews, numbers };
 };
 
-const COMPONENTS: Readonly<Record<string, number>> = { SCALAR: 1, VEC3: 3, VEC4: 4, MAT4: 16 };
+const COMPONENTS: Readonly<Record<string, number>> = {
+  SCALAR: 1,
+  VEC2: 2,
+  VEC3: 3,
+  VEC4: 4,
+  MAT4: 16,
+};
 const UNIT: Readonly<Record<number, number>> = { 5120: 127, 5121: 255, 5122: 32767, 5123: 65535 };
 const READERS: Readonly<Record<number, [number, (view: DataView, at: number) => number]>> = {
   5120: [1, (view, at) => view.getInt8(at)],
@@ -112,7 +118,7 @@ const READERS: Readonly<Record<number, [number, (view: DataView, at: number) => 
 };
 
 /** The elements of an accessor as numbers. */
-const elements = (document: GltfDocument, binary: Uint8Array, index: number): number[][] => {
+export const accessorValues = (document: GltfDocument, binary: Uint8Array, index: number) => {
   const accessor = document.accessors![index]!;
   const view = document.bufferViews![accessor.bufferView!]!;
   const packed = view.extensions?.EXT_meshopt_compression;
@@ -130,11 +136,18 @@ const elements = (document: GltfDocument, binary: Uint8Array, index: number): nu
   const stride = view.byteStride ?? packed?.byteStride ?? size * width;
   const data = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   const unit = accessor.normalized ? UNIT[accessor.componentType]! : 1;
-  return Array.from({ length: accessor.count }, (_, i) =>
-    Array.from(
-      { length: size },
-      (__, c) => read(data, (accessor.byteOffset ?? 0) + i * stride + c * width) / unit,
-    ),
+  const first = accessor.byteOffset ?? 0;
+  return {
+    size,
+    count: accessor.count,
+    value: (i: number, c: number) => read(data, first + i * stride + c * width) / unit,
+  };
+};
+
+const elements = (document: GltfDocument, binary: Uint8Array, index: number): number[][] => {
+  const { count, size, value } = accessorValues(document, binary, index);
+  return Array.from({ length: count }, (_, i) =>
+    Array.from({ length: size }, (__, c) => value(i, c)),
   );
 };
 
