@@ -111,7 +111,7 @@ fn parity_layers_cues_rejection_sockets_and_1000_handles() {
     );
     assert!(bi.role_mask(Full).contains("tip"));
     // Shared rows (mirrored in packages/engine-core/tests/project/actorLayers.test.ts).
-    let rows = "walk|1|1|stride|pelvis,left_leg|footstep_l@0.4,footstep_r@0.9;run|0.8|1|symmetric_stride|pelvis,left_leg|footstep_l@0.32,footstep_r@0.72;slash|0.7|0|action|chest,right_arm,weapon|hitstop@0.42,melee_slash@0.42;finish|0.6|0|collapse|pelvis,chest|collapse_end@0.5;bad_upper|0.5|0|action|left_leg|;timeline|1|1|stride|pelvis|;rep|0.7|0|action|chest|impact@0.42,impact@0.42;full_a|1|1|action|pelvis,chest|;full_b|1|1|action|pelvis,chest|";
+    let rows = "cut|1|0|action|pelvis|one@0.01,two@0.02;walk|1|1|stride|pelvis,left_leg|footstep_l@0.4,footstep_r@0.9;run|0.8|1|symmetric_stride|pelvis,left_leg|footstep_l@0.32,footstep_r@0.72;slash|0.7|0|action|chest,right_arm,weapon|hitstop@0.42,melee_slash@0.42;finish|0.6|0|collapse|pelvis,chest|collapse_end@0.5;bad_upper|0.5|0|action|left_leg|;timeline|1|1|stride|pelvis|;rep|0.7|0|action|chest|impact@0.42,impact@0.42;full_a|1|1|action|pelvis,chest|;full_b|1|1|action|pelvis,chest|";
     let fixture: Trace = serde_json::from_str(include_str!("../../../spec/timeline.json")).unwrap();
     for (from, wraps, to, x, y, z, yaw) in fixture.deltas {
         let step = fixture.travel.delta(from, wraps, to).unwrap();
@@ -201,6 +201,19 @@ fn parity_layers_cues_rejection_sockets_and_1000_handles() {
         };
         w.world_mut().run_system_once(sys).unwrap()
     };
+    pl(&mut app, "cut", Full, 0., false, 1.).unwrap();
+    assert_eq!(step(&mut app, 0.01), "full:0:one@0.01");
+    let cut = app.world().get::<A>(a).unwrap().action_position().unwrap();
+    stop(&mut app);
+    pl(&mut app, "cut", Full, 0., false, 1.).unwrap();
+    app.world_mut()
+        .run_system_once(move |mut q: AQ| {
+            let (mut actor, mut player) = q.get_mut(a).unwrap();
+            actor.resume_position(cut, &mut player).unwrap();
+        })
+        .unwrap();
+    assert_eq!(step(&mut app, 0.01), "full:0:two@0.02");
+    stop(&mut app);
     pl(&mut app, "walk", Base, 0.0, true, 1.0).unwrap();
     assert_eq!(step(&mut app, 0.5), "base:0:footstep_l@0.4");
     assert_eq!(

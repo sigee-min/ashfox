@@ -2134,6 +2134,51 @@ impl AshfoxAnimationActor {
         Ok(())
     }
 
+    /// Exact local seconds, loop and number of delivered boundaries in this loop.
+    /// Read after fixed dispatch. An absent or unsettled action has no cut.
+    pub fn action_position(&self) -> Option<(f64, u64, usize)> {
+        let c = &self.full.cursor;
+        (self.full.active_node.is_some() && c.pending.is_empty() && c.owns_cues).then(|| {
+            (
+                c.time,
+                c.cycle,
+                c.cues.partition_point(|e| e.phase <= c.position().1),
+            )
+        })
+    }
+
+    /// On a freshly played full action, replace entry cues with the windows
+    /// owned at the saved cut. Returns the new local play generation.
+    pub fn resume_position(
+        &mut self,
+        (time, cycle, consumed): (f64, u64, usize),
+        player: &mut AnimationPlayer,
+    ) -> Option<u64> {
+        let c = &mut self.full.cursor;
+        let duration = f64::from(c.duration);
+        if self.full.active_node.is_none()
+            || !c.owns_cues
+            || !(0.0..=duration).contains(&time)
+            || duration == 0.
+            || (c.mode != ClipMode::Loop && cycle != 0)
+            || (c.mode == ClipMode::Loop && time == duration)
+            || c.cues.partition_point(|e| e.phase <= time / duration) != consumed
+        {
+            return None;
+        }
+        c.time = time;
+        c.cycle = cycle;
+        c.pending.clear();
+        c.owns_cues = false;
+        c.deliver(Some(c.position()), true);
+        self.observed.retain(|e| e.layer != ActorLayer::Full);
+        self.observed.append(&mut c.pending);
+        self.delta = None;
+        let generation = c.generation;
+        self.sync_player_weights(player);
+        Some(generation)
+    }
+
     /// Seek in seconds, reconciling active windows without replaying points.
     pub fn seek_layer(
         &mut self,
