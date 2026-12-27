@@ -64,10 +64,11 @@ world watershed_frontier {
   populate hedge { in = meadow; use = trees.oak; count = 20; }
   populate flowers { in = meadow; use = trees.flowers; count = 51; }
 
-  zone terraces { on = ground; scale = small; density = paths.woodland; size = (101b, 113b); at = (94b, 12b); frame = terrain; }
-  populate orchards { in = terraces; use = town.orchard; count = 28; }
-  populate maples { in = terraces; use = town.maple; count = 9; }
-  populate forest_edge { in = terraces; use = trees.birch; count = 35; }
+  zone terraces { on = ground; scale = small; density = paths.woodland; size = (50b, 73b); at = (80b, -7b); frame = terrain; }
+  populate orchards { in = terraces; use = town.orchard; count = 16; }
+  populate maples { in = terraces; use = town.maple; count = 5; }
+  zone orchard_rim { on = ground; scale = small; density = paths.woodland; size = (21b, 89b); at = (116b, -8b); frame = terrain; }
+  populate forest_edge { in = orchard_rim; use = trees.birch; count = 18; }
 
   zone copse { on = ground; scale = small; density = paths.woodland; size = (83b, 72b); at = (-115b, 91b); frame = terrain; }
   populate oaks { in = copse; use = trees.oak; count = 21; }
