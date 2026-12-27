@@ -2,6 +2,7 @@
 pub mod combat;
 pub mod control;
 pub mod entities;
+pub mod edits;
 pub mod feedback;
 pub mod interact;
 pub mod navigation;

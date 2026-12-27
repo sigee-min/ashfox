@@ -42,13 +42,7 @@ export interface BlockProduct {
 }
 
 export type BlockFailure =
-  | 'invalid'
-  | 'stale'
-  | 'oversized'
-  | 'denied'
-  | 'obstructed'
-  | 'cancelled'
-  | 'unavailable';
+  'invalid' | 'stale' | 'oversized' | 'denied' | 'obstructed' | 'cancelled' | 'unavailable';
 
 export type BlockResult =
   | { readonly failure: BlockFailure }

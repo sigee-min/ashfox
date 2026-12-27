@@ -87,6 +87,7 @@ export * from '../../core/ux/workflows';
 export * from '../../../spec/gameplay/edits';
 export * from '../../../spec/gameplay/interact';
 export * from '../../../spec/gameplay/navigation';
+export * from '../../core/gameplay/edits';
 export * from '../../core/gameplay/interact';
 export * from '../../core/gameplay/navigation';
 export * from '../../core/ux/world/projection';

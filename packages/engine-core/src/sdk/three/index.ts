@@ -204,6 +204,7 @@ const THREE_CORE_MODULES: readonly string[] = [
   'gameplay/combat/geometry.ts',
   'gameplay/combat/index.ts',
   'gameplay/mount/index.ts',
+  'gameplay/edits/index.ts',
   'gameplay/interact/sweep.ts',
   'gameplay/interact/index.ts',
   'gameplay/navigation/terrain.ts',
