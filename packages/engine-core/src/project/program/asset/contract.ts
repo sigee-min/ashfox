@@ -80,6 +80,8 @@ export interface AssetSocketContractDecl {
 }
 
 export interface AssetSocketDecl {
+  readonly chain?: string;
+  readonly assist?: string;
   readonly kind: 'socket';
   readonly id: string;
   readonly contract: AssetQualifiedName;

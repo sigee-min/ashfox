@@ -433,6 +433,8 @@ export type TypedSocketContract = Readonly<{
   span: SourceSpan;
 }>;
 export type TypedRigSocket = Readonly<{
+  chain?: string;
+  assist?: string;
   contract: AssetSymbolId;
   joint: string;
   capacity: 'one' | 'many';

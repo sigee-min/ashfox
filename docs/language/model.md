@@ -307,8 +307,10 @@ On the root, `locomotion = quadruped;` enables quadruped gait checks. A held joi
 `role = prop; attachment = held;`.
 
 Use `role = grip;` or `role = armor;` for equipment. Use `role = effect;` for
-an effect origin and `role = support;` for the moving `offhand_grip` socket of a
-two-handed item. Only equipment sockets accept attachments. Armour metadata
+an effect origin and `role = support;` for the moving target socket of a
+two-handed item. On a grip socket, `chain = arm_r; assist = off_hand;` names the
+ordered chain and the grip socket that follows the equipped item. Bind the other
+socket to its own chain, for example `chain = arm_l;`. Only equipment sockets accept attachments. Armour metadata
 names a slot declared by the host rig. For a standalone item, place a
 `WeaponGripAnchor` from `std/core/hook/combat` at the main grip. Its nonzero
 `normal` points along local +Z, opposite the forward direction. Mark the solid

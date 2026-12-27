@@ -1,4 +1,3 @@
-import { OFFHAND_IK_GRIP_ANCHOR } from '../../../../../../library/sdk/spec/runtime';
 import { validAimJoint } from '../../../../animation/aim';
 import { resolveMotionActions, type ActionRequirement } from '../rig';
 import { choices } from '@ashfox/internal-contracts';
@@ -389,8 +388,7 @@ const buildRigAnchors = (
   sockets: TypedRigContract['sockets'],
 ) =>
   collectRecord(s, decl.anchors, 'asset.duplicate-anchor', 'Rig anchor', (a) => {
-    if (sockets[a.id] || a.id === OFFHAND_IK_GRIP_ANCHOR)
-      s.badProp(a.span, 'Use a distinct anchor ID. The hand support target is a socket.');
+    if (sockets[a.id]) s.badProp(a.span, 'Use a distinct anchor ID.');
     const joint = a.joint.segments[0] ?? '';
     if (!joints[joint])
       return s.fail(
@@ -461,14 +459,17 @@ export const buildRigContract = (s: LowerScope, entry: AssemblyEntry): TypedRigC
       'Rig sockets must bind one local semantic joint.',
     );
     if (!res) return null;
-    if ((res.entry.symbol.socketRole === 'support') !== (sk.id === OFFHAND_IK_GRIP_ANCHOR))
-      s.badProp(
-        sk.span,
-        `The support socket must be named ${OFFHAND_IK_GRIP_ANCHOR} and use role support.`,
-      );
     const lf = s.frame(sk.frame, res.value.handedness, sk.span);
     return lf && joint
-      ? { contract: res.entry.symbol, joint, capacity: sk.capacity, frame: lf, span: sk.span }
+      ? {
+          contract: res.entry.symbol,
+          joint,
+          chain: sk.chain,
+          assist: sk.assist,
+          capacity: sk.capacity,
+          frame: lf,
+          span: sk.span,
+        }
       : null;
   });
   const chains = buildChains(s, decl, joints);
@@ -581,6 +582,57 @@ const resolveTopology = (
   };
 };
 
+const validateGrips = (s: LowerScope, rig: TypedRigContract, binds: TypedSkeleton['binds']) => {
+  const writes = new Set<string>();
+  let support = false;
+  for (const socket of Object.values(rig.sockets)) {
+    const { chain, assist, span, contract } = socket;
+    if (contract.socketRole === 'support') {
+      if (support) s.badProp(span, 'Ambiguous support target.');
+      support = true;
+    }
+    if (!chain && !assist) continue;
+    const links = chain && rig.chains[chain]?.joints;
+    if (contract.socketRole !== 'grip' || !links || links.length !== 3) {
+      s.badProp(span, 'Grip sockets require a bound two-link chain.');
+      continue;
+    }
+    validateGripLinks(s, rig, binds, socket, links);
+    if (!assist) continue;
+    const other = rig.sockets[assist];
+    const root = other?.chain && rig.chains[other.chain]?.joints[0];
+    if (!root || root === links[0] || writes.has(root))
+      s.badProp(span, 'Expected a unique assisting grip on a different chain.');
+    else writes.add(root);
+  }
+};
+
+const validateGripLinks = (
+  s: LowerScope,
+  rig: TypedRigContract,
+  binds: TypedSkeleton['binds'],
+  socket: TypedRigContract['sockets'][string],
+  links: readonly string[],
+) => {
+  let joint: string | null = socket.joint;
+  const count = Object.keys(rig.joints).length;
+  for (let i = 0; joint && joint !== links[2] && i < count; i++)
+    joint = rig.joints[joint]?.parent ?? null;
+  if (joint !== links[2])
+    s.badProp(socket.span, 'Grip socket must descend from its chain endpoint.');
+  for (let i = 0; i < 2; i++) {
+    const child = links[i + 1]!;
+    if (
+      rig.joints[child]?.parent !== links[i] ||
+      !rig.joints[links[i]!]!.channels.includes('rotation')
+    )
+      s.badProp(socket.span, 'Grip chains require successive rotating links.');
+    const frame = binds[child];
+    if (frame && Math.hypot(...frame.origin.map(fractionToFloat)) <= 1e-6)
+      s.badProp(socket.span, 'Singular grip bind.');
+  }
+};
+
 export const buildSkeleton = (s: LowerScope, entry: AssemblyEntry): TypedSkeleton | null => {
   const decl = entry.declaration as AssetSkeletonDecl;
   const resolved = readRigContract(s, decl.implements);
@@ -603,6 +655,7 @@ export const buildSkeleton = (s: LowerScope, entry: AssemblyEntry): TypedSkeleto
   }
   const concrete = resolveTopology(s, rig, binds, decl.span);
   validateSkeletonIkLimbs(s, concrete, binds, decl.span);
+  validateGrips(s, concrete, binds);
   const reference = decl.reference && s.resolve(decl.reference, 'skeleton')?.symbol;
   return { symbol: entry.symbol, rig: concrete, binds, reference, span: decl.span };
 };
@@ -943,10 +996,7 @@ const missingBinding = (rig: TypedRigContract, motion: TypedMotion) => {
       return secondary.targetId;
   for (const { anchor, semantic } of motion.cues) {
     if (anchor && !hasAnchor(anchor)) return anchor;
-    if (
-      semantic === 'grip_window' &&
-      Object.values(rig.sockets).filter((s) => s.contract.socketRole === 'grip').length !== 2
-    )
+    if (semantic === 'grip_window' && !Object.values(rig.sockets).some((s) => s.assist))
       return 'grip';
   }
   return null;

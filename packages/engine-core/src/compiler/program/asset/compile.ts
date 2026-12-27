@@ -552,7 +552,7 @@ const checkAssetHygiene = (
           hir.modules[asset.symbol.modulePath]!.path,
           span,
           'asset.missing-support-target',
-          'A two-handed weapon requires an offhand_grip support socket.',
+          'A two-handed weapon requires a support socket.',
         ),
       );
   }
@@ -636,6 +636,8 @@ const collectAuthoringTelemetry = (
         id,
         contract: s.contract.name,
         role: s.contract.socketRole,
+        assist: s.assist,
+        links: s.chain ? rig.chains[s.chain]!.joints : undefined,
         jointId: s.joint,
         origin: [
           fractionToFloat(s.frame.origin[0]),

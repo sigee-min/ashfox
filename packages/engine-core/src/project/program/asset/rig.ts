@@ -140,12 +140,12 @@ const readSocket = (reader: AssetReader): AssetSocketDecl => {
   reader.expect(':', 'Expected : and a socket contract.');
   const contract = reader.qualified('Expected socket contract name.');
   const { values, frame, close } = framedBlock(reader, 'rig contract socket');
-  const { joint: jointName, capacity = 'one' } = readFields(
-    reader,
-    schemas.socket,
-    values,
-    id.span,
-  );
+  const {
+    joint: jointName,
+    chain,
+    assist,
+    capacity = 'one',
+  } = readFields(reader, schemas.socket, values, id.span);
   const joint = qualifiedFromName(
     jointName ?? null,
     propertyValue(values, 'joint')?.span ?? id.span,
@@ -155,6 +155,8 @@ const readSocket = (reader: AssetReader): AssetSocketDecl => {
     id: id.value,
     contract,
     joint,
+    chain,
+    assist,
     capacity,
     frame,
     span: join(start.span, close.span),

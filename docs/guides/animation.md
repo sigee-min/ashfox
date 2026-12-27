@@ -215,7 +215,9 @@ Mount equipment at `main_hand` or `off_hand`. Use `armor_shoulder_l`, `armor_sho
 and support targets are excluded from equipment slots. In `std/model/prop/weapon`,
 choose `SpearSkeleton`, `GreatswordSkeleton`, `StaffSkeleton`, `BowStringSkeleton`
 or `RifleSkeleton` on `TwoHandRig`. Animate `support.position` to move the string.
-A weapon with `hands = 2;` requires the `offhand_grip` support socket.
+A weapon with `hands = 2;` requires one socket with `role = support;`. Its name is
+authored by the item. Bind each actor grip to a three-joint `chain` and name its
+assisting grip with `assist`. Separate grip pairs can solve independently.
 
 Use `cue 0.1s..0.8s event "hold" as grip_window;` on the owning action.
 Support is active inside the union of windows or throughout an action without
@@ -534,7 +536,7 @@ fighter.play('turn_step', { layer: 'base' });
 fighter.play('greatsword_spin', { layer: 'upper' });
 ```
 
-These tools extend along local +Y. The quarter turn aligns them with the weapon joint's −Z axis. In Bevy set the same rotation on `AshfoxSocketAttachment.local_transform`, enable `controls.grip` and use `ActorLayer::Base` and `ActorLayer::Upper`. Leave the off hand free. Sample the mounted item's `muzzle` for the point and `offhand_grip` for support. Use the head volume for an axe or hammer. Keep the spin on its own base to turn in flight.
+These tools extend along local +Y. The quarter turn aligns them with the weapon joint's −Z axis. In Bevy set the same rotation on `AshfoxSocketAttachment.local_transform`, enable `controls.grip` and use `ActorLayer::Base` and `ActorLayer::Upper`. Leave the off hand free. Sample the mounted item's `muzzle` for the point and `support_rail` for support on `TwoHandRig`. Use the head volume for an axe or hammer. Keep the spin on its own base to turn in flight.
 
 | Equipment  | Upper input      | Base input    | Expected opening |
 | ---------- | ---------------- | ------------- | ---------------- |

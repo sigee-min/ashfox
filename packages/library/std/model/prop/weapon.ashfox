@@ -24,7 +24,7 @@ joint root{parent=none;role=root;channels=rotation;}
 joint support{parent=root;role=prop;channels=(position,rotation);}
 joint tip{parent=root;role=prop;channels=rotation;}
 anchor grip{joint=root;offset=(0,0,0);}
-socket offhand_grip:SupportTarget{joint=support;capacity=one;}
+socket support_rail:SupportTarget{joint=support;capacity=one;}
 socket muzzle:biped.EffectPoint{joint=tip;capacity=many;}
 }
 export skeleton SpearSkeleton : TwoHandRig{

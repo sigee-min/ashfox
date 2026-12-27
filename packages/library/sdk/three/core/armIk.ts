@@ -2,44 +2,35 @@ import { actorRotationVector } from './actorPose';
 import * as THREE from 'three';
 import type { AshfoxActor } from './types';
 
-interface ArmGrip {
-  readonly socket: string;
-  readonly mount: THREE.Object3D;
-  readonly hand: THREE.Object3D;
+interface GripBinding {
+  mount: THREE.Object3D;
+  root: string;
+  bend: string;
+  end: string;
+  assist?: string;
 }
 
-interface HandGrips {
-  left?: ArmGrip;
-  right?: ArmGrip;
-  support?: THREE.Object3D;
-}
-
-export function collectHandGrips(anchors: Record<string, THREE.Object3D>): HandGrips {
-  const grips: HandGrips = {};
+export function collectHandGrips(anchors: Record<string, THREE.Object3D>) {
+  const grips = new Map<string, GripBinding>();
+  let support: THREE.Object3D | undefined;
   for (const [socket, mount] of Object.entries(anchors)) {
     const hook = mount.userData.ashfox?.hook;
     if (hook?.schema !== 'rig.socket') continue;
-    if (hook.props?.role === 'support') {
-      if (grips.support) throw new Error('Multiple support anchors');
-      grips.support = mount;
-      continue;
+    const props = hook.props;
+    if (props?.role === 'support') {
+      if (support) throw new Error('Multiple support anchors');
+      support = mount;
     }
-    if (hook.props?.role !== 'grip') continue;
-    for (let hand = mount.parent; hand; hand = hand.parent) {
-      const joint = hand.userData.ashfox;
-      if (joint?.role !== 'end_limb' || joint.limb !== 'arm') continue;
-      const side: unknown = joint.side;
-      if (side !== 'left' && side !== 'right') break;
-      const existing = grips[side];
-      if (existing)
-        throw new Error(
-          `Ambiguous ${side} grip sockets "${existing.socket}" and "${socket}" on joint "${joint.id}".`,
-        );
-      grips[side] = { socket, mount, hand };
-      break;
-    }
+    if (props?.role === 'grip')
+      grips.set(socket, {
+        mount,
+        root: props.root,
+        bend: props.bend,
+        end: props.end,
+        assist: props.assist,
+      });
   }
-  return grips;
+  return { grips, support };
 }
 
 function gripPole(dir: THREE.Vector3, pole: THREE.Vector3, fallback?: THREE.Vector3) {
@@ -70,22 +61,19 @@ function armLimit(node: THREE.Object3D) {
   };
 }
 
-function supportArm(free: ArmGrip | undefined, side: string) {
-  const lower = free?.hand.parent,
+function supportArm(free: GripBinding) {
+  let hand: THREE.Object3D | null = free.mount.parent;
+  while (hand && hand.userData.ashfox?.id !== free.end) hand = hand.parent;
+  const lower = hand?.parent,
     upper = lower?.parent;
-  const matches = (node: THREE.Object3D, role: string) => {
-    const joint = node.userData.ashfox;
-    return joint?.role === role && joint.limb === 'arm' && joint.side === side;
-  };
   if (
-    !free ||
+    !hand ||
     !lower ||
-    !upper ||
-    !upper.parent ||
-    !matches(lower, 'lower_limb') ||
-    !matches(upper, 'upper_limb')
+    !upper?.parent ||
+    lower.userData.ashfox?.id !== free.bend ||
+    upper.userData.ashfox?.id !== free.root
   )
-    return;
+    throw new Error('Invalid assisting grip chain');
   const parent = upper.parent,
     checkUpper = armLimit(upper),
     checkLower = armLimit(lower);
@@ -99,7 +87,7 @@ function supportArm(free: ArmGrip | undefined, side: string) {
     inv = new THREE.Quaternion();
   const local = new THREE.Matrix4();
   u.copy(lower.position).applyQuaternion(upper.quaternion);
-  l.copy(free.hand.position).applyQuaternion(lower.quaternion).applyQuaternion(upper.quaternion);
+  l.copy(hand.position).applyQuaternion(lower.quaternion).applyQuaternion(upper.quaternion);
   const pole = gripPole(
     l.add(u).normalize(),
     u.clone(),
@@ -149,27 +137,31 @@ export function createOffhandIk(
   required: boolean,
   supportOf: (child: AshfoxActor) => THREE.Object3D | undefined,
 ) {
-  const grips = collectHandGrips(anchors);
-  if (required && !grips.support) throw new Error('Missing required support anchor');
-  const left = supportArm(grips.left, 'left'),
-    right = supportArm(grips.right, 'right');
-  const opposite = (socket: string) =>
-    grips.right?.socket === socket ? left : grips.left?.socket === socket ? right : undefined;
+  const { grips, support } = collectHandGrips(anchors);
+  if (required && !support) throw new Error('Missing required support anchor');
+  const plans = new Map<string, { socket: string; solve: ReturnType<typeof supportArm> }>();
+  const used = new Set<string>();
+  for (const [socket, { assist }] of grips) {
+    if (!assist) continue;
+    const free = grips.get(assist);
+    if (!free || socket === assist || used.has(free.root))
+      throw new Error('Invalid or ambiguous assisting grip');
+    used.add(free.root);
+    plans.set(socket, { socket: assist, solve: supportArm(free) });
+  }
   return {
-    support: grips.support,
+    support,
     bind(socket: string, child: AshfoxActor) {
-      if (supportOf(child) && !opposite(socket))
-        throw new Error(
-          `Socket "${socket}" requires an opposite arm with upper_limb, lower_limb, end_limb and grip for "${child.id}".`,
-        );
+      if (supportOf(child) && !plans.has(socket))
+        throw new Error('Missing assisting chain for ' + socket);
     },
     apply(equipped: ReadonlyMap<string, AshfoxActor>) {
-      const main = grips.right && equipped.get(grips.right.socket);
-      const other = grips.left && equipped.get(grips.left.socket);
-      if (main && other) return;
-      const child = main ?? other;
-      const target = child && supportOf(child);
-      if (target) (main ? left : right)?.(target);
+      for (const [socket, plan] of plans) {
+        if (equipped.has(plan.socket)) continue;
+        const child = equipped.get(socket);
+        const target = child && supportOf(child);
+        if (target) plan.solve(target);
+      }
     },
   };
 }

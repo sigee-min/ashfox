@@ -38,12 +38,12 @@ ik_limb leg_r{chain=(right_leg,right_shin);end_effector=right_foot;pole=(0,0,-1)
 anchor weapon_tip{joint=weapon;offset=(0,0,-14u);}
 anchor foot_l{joint=left_foot;offset=(0,-1.5u,0);}
 anchor foot_r{joint=right_foot;offset=(0,-1.5u,0);}
-socket main_hand:HandGrip{
+socket main_hand:HandGrip{chain=arm_r;assist=off_hand;
 joint=weapon;
 capacity=one;
 frame{at=(0,0,0);x_axis=(1,0,0);y_axis=(0,1,0);z_axis=(0,0,1);}
 }
-socket off_hand:HandGrip{
+socket off_hand:HandGrip{chain=arm_l;assist=main_hand;
 joint=left_hand;
 capacity=one;
 frame{at=(0,-1.5u,-1u);x_axis=(1,0,0);y_axis=(0,1,0);z_axis=(0,0,1);}

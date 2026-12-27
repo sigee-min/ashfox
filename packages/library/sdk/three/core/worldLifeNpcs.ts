@@ -11,12 +11,13 @@ import { lifeHash, lifeWithinReach, type LifeGroundPoint, type LifeWalker } from
 const NPC_WORK = new Set(['browse', 'chores', 'draw_water', 'forage', 'smith', 'tend_field']);
 
 function deriveLanternOffset(template: AshfoxTemplate, archetype: string): THREE.Vector3 {
-  const { right } = collectHandGrips(collectAnchors(template.scene));
-  if (!right)
-    throw new Error(
-      `Ashfox world NPC "${archetype}" needs a right arm grip socket to carry a lantern.`,
-    );
-  return template.scene.worldToLocal(right.mount.getWorldPosition(new THREE.Vector3()));
+  const { grips } = collectHandGrips(collectAnchors(template.scene));
+  const held = [...grips.values()].find(
+    (g) => g.mount.parent?.userData.ashfox?.attachment === 'held',
+  );
+  if (!held)
+    throw new Error(`Ashfox world NPC "${archetype}" needs a held grip socket to carry a lantern.`);
+  return template.scene.worldToLocal(held.mount.getWorldPosition(new THREE.Vector3()));
 }
 
 /** One loaded animated model: its template GLB and its baked crowd BAT. */

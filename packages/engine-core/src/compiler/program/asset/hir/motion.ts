@@ -657,11 +657,8 @@ const buildCues = (m: MotionScope, cues: readonly AssetCueDecl[]) => {
 };
 
 const validateCueShape = (m: MotionScope, cue: AssetCueDecl) => {
-  if (
-    cue.semantic === 'grip_window' &&
-    Object.values(m.rig.sockets).filter((s) => s.contract.socketRole === 'grip').length !== 2
-  )
-    return m.s.badProp(cue.span, 'A grip window requires two hand sockets on the actor rig.');
+  if (cue.semantic === 'grip_window' && !Object.values(m.rig.sockets).some((s) => s.assist))
+    return m.s.badProp(cue.span, 'A grip window requires an assisting grip binding.');
   const window =
     cue.semantic === 'grip_window' ||
     cue.semantic === 'hit_window' ||

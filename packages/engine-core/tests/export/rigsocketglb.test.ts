@@ -264,7 +264,7 @@ registerTest(
           .replace('ArmorPieceSkeleton', name + 'Skeleton'),
       });
       const exported = await exportModelProductToGlb(item!);
-      assertBoneParentedAnchor(exported.gltf, 'offhand_grip', 'support', 'rig.socket', name);
+      assertBoneParentedAnchor(exported.gltf, 'support_rail', 'support', 'rig.socket', name);
       assertBoneParentedAnchor(exported.gltf, 'muzzle', 'tip', 'rig.socket', name);
       assert.deepEqual(exported.gltf.scenes[0]!.extras!.ashfox!.rig!.slots, []);
       const mounts = actors.get('bipedskeleton')!.telemetry!.rigSockets!;

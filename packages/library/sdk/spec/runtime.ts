@@ -55,9 +55,6 @@ export const DEFAULT_LOD_DISTANCES: readonly [number, number, number] = Object.f
 
 export const ANIM_CULL_DISTANCE = 80;
 
-/** Weapon anchor the free hand grips; every engine actor resolves it by this name. */
-export const OFFHAND_IK_GRIP_ANCHOR = 'offhand_grip';
-
 /** Canonical equipment alignment anchor order: `anchor_mount` first, falling back to `anchor_grip`. */
 export const EQUIP_ALIGNMENT_ANCHORS: readonly [string, string] = Object.freeze(['mount', 'grip']);
 

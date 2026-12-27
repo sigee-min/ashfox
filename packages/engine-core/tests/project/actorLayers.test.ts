@@ -96,13 +96,18 @@ registerTest(
     };
     const main = host.getObjectByName('weapon')!;
     Object.assign(main.userData.ashfox, { limb: 'arm', side: 'right', role: 'end_limb' });
-    socket(main.children[0]!, 'grasp', 'grip');
+    socket(main.children[0]!, 'grasp', 'grip').userData.ashfox.hook.props.assist = 'free';
     let joint = host.getObjectByName('chest')!;
     for (const role of ['upper_limb', 'lower_limb', 'end_limb']) {
       joint = mk(joint, role, role === 'upper_limb' ? 0 : 1, 'upper');
       Object.assign(joint.userData.ashfox, { role, side: 'left', limb: 'arm' });
     }
     const free = socket(mk(joint, 'free', 0), 'free', 'grip');
+    Object.assign(free.userData.ashfox.hook.props, {
+      root: 'joint_upper_limb',
+      bend: 'joint_lower_limb',
+      end: 'joint_end_limb',
+    });
     socket(mk(item, 'decoy', 0), 'offhand_grip', 'effect').position.x = -1;
     const target = socket(mk(item, 'target', 0), 'rail', 'support');
     item.userData.ashfox = { weapon: { hands: 2 } };

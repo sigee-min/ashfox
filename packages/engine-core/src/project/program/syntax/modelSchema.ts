@@ -190,7 +190,7 @@ export const modelSchemas = deepFreeze({
     ),
   }),
   limits: rig('limits', expressions('pitch', 'yaw', 'roll')),
-  socket: rig('socket', { joint: ref('missing-socket-joint'), capacity }),
+  socket: rig('socket', { joint: ref('missing-socket-joint'), capacity, chain: tag, assist: tag }),
   anchor: rig('anchor', {
     role: choices(['seat']),
     joint: ref('missing-anchor-joint'),

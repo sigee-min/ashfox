@@ -22,39 +22,6 @@ export const socketFrame = (socket: RigSocketAuthoringTelemetry): Affine3 => ({
   ],
 });
 
-const gripHand = (rig: RigJointIndex, socket: RigSocketAuthoringTelemetry) => {
-  const seen = new Set<string>();
-  let joint = rig.byId.get(socket.jointId);
-  let hand: RigJoint | undefined;
-  while (joint) {
-    if (seen.has(joint.id) || (hand && joint.limb === 'arm' && joint.side !== hand.side))
-      throw new Error('Cyclic or crossed grip chain');
-    seen.add(joint.id);
-    if (
-      joint.role === 'end_limb' &&
-      joint.limb === 'arm' &&
-      (joint.side === 'left' || joint.side === 'right')
-    )
-      hand = joint;
-    joint = joint.parentId ? rig.byId.get(joint.parentId) : undefined;
-  }
-  if (hand) return hand;
-  throw new Error(`Unresolved hand for ${socket.id}`);
-};
-
-const armParent = (rig: RigJointIndex, child: RigJoint, role: 'upper_limb' | 'lower_limb') => {
-  const joint = child.parentId && rig.byId.get(child.parentId);
-  if (
-    !joint ||
-    joint.role !== role ||
-    joint.limb !== 'arm' ||
-    joint.side !== child.side ||
-    !joint.channels.includes('rotation')
-  )
-    throw new Error(`Invalid support chain at ${child.id}`);
-  return joint;
-};
-
 const solveArm = (upper: RigJoint, lower: RigJoint, hand: RigJoint) => {
   const bindUpper = rotateVec3ByQuat(lower.restPosition, upper.restRotation);
   const bindLower = rotateVec3ByQuat(
@@ -118,13 +85,10 @@ export const bindGrip = (
   const grips = sockets.filter((s) => s.role === 'grip');
   const lead = grips.find((s) => s.id === main);
   if (!lead || anchors.length !== 1) throw new Error('Invalid two-hand mount');
-  const dominant = gripHand(rig, lead);
-  const support = grips.find((s) => s.id !== main);
-  if (!support || grips.length !== 2) throw new Error('Expected one opposite hand socket');
-  const hand = gripHand(rig, support);
-  if (hand.side === dominant.side) throw new Error('Expected opposite hand');
-  const lower = armParent(rig, hand, 'lower_limb');
-  const upper = armParent(rig, lower, 'upper_limb');
+  const support = grips.find((s) => s.id === lead.assist);
+  if (!support?.links) throw new Error('Missing assisting grip');
+  const [upper, lower, hand] = support.links.map((id) => rig.byId.get(id));
+  if (!upper || !lower || !hand) throw new Error('Incomplete grip chain');
   const solve = solveArm(upper, lower, hand);
   const anchor = anchors[0]!;
   const mountFrame = socketFrame(lead);
