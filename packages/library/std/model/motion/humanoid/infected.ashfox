@@ -2,9 +2,154 @@ ashfox 1
 module infected {
   import "std/model/rig/biped" as biped;
 
+  export motion shamble : biped.BipedRig {
+    purpose = stride;
+    duration = 1.5s;
+    fps = 30;
+    loop = loop;
+    rest_relative = true;
+    layer lower : biped_walk {
+      footstep_sound = footstep_default;
+      torso = none;
+      arm_l = none;
+      arm_r = none;
+      thigh_l = none;
+      shin_l = none;
+      thigh_r = none;
+      shin_r = none;
+    }
+    pose list {
+      spine.rotation = (-11.2deg, -6deg, 5.2deg);
+      chest.rotation = (-16.8deg, -9deg, 7.8deg);
+      neck.rotation = (11.2deg, 0, 0);
+      head.rotation = (-7deg, 9deg, 11deg);
+      left_arm.rotation = (72deg, 0, -18deg);
+      left_forearm.rotation = (33deg, 0, 0);
+      right_arm.rotation = (4deg, 0, 16deg);
+      right_forearm.rotation = (22deg, 0, 0);
+    }
+    pose drag {
+      spine.rotation = (-14.8deg, -2deg, 6.4deg);
+      chest.rotation = (-22.2deg, -3deg, 9.6deg);
+      neck.rotation = (14.8deg, 0, 0);
+      head.rotation = (-2deg, 3deg, 14deg);
+      left_arm.rotation = (50deg, 0, -25deg);
+      left_forearm.rotation = (20deg, 0, 0);
+      right_arm.rotation = (24deg, 0, 20deg);
+      right_forearm.rotation = (35deg, 0, 0);
+    }
+    pose catch {
+      spine.rotation = (-6.8deg, 6.4deg, -2deg);
+      chest.rotation = (-10.2deg, 9.6deg, -3deg);
+      neck.rotation = (6.8deg, 0, 0);
+      head.rotation = (22deg, -9.6deg, -12deg);
+      left_arm.rotation = (27deg, 0, -28deg);
+      left_forearm.rotation = (26deg, 0, 0);
+      right_arm.rotation = (83deg, 0, 8deg);
+      right_forearm.rotation = (31deg, 0, 0);
+    }
+    pose search {
+      spine.rotation = (-7.2deg, 4.4deg, -1.6deg);
+      chest.rotation = (-10.8deg, 6.6deg, -2.4deg);
+      neck.rotation = (7.2deg, 0, 0);
+      head.rotation = (17deg, -6.6deg, 9deg);
+      left_arm.rotation = (32deg, 0, -15deg);
+      left_forearm.rotation = (35deg, 0, 0);
+      right_arm.rotation = (98deg, 0, 14deg);
+      right_forearm.rotation = (16deg, 0, 0);
+    }
+    pose sag {
+      spine.rotation = (-12.4deg, -4.4deg, 4deg);
+      chest.rotation = (-18.6deg, -6.6deg, 6deg);
+      neck.rotation = (12.4deg, 0, 0);
+      head.rotation = (-10deg, 6.6deg, 17deg);
+      left_arm.rotation = (71deg, 0, -11deg);
+      left_forearm.rotation = (48deg, 0, 0);
+      right_arm.rotation = (12deg, 0, 18deg);
+      right_forearm.rotation = (32deg, 0, 0);
+    }
+    layer upper : override {
+      mask = [spine, chest, neck, head, left_arm, left_forearm, right_arm, right_forearm];
+      at 0s pose list linear;
+      at 0.3s pose drag linear;
+      at 0.533333s pose catch linear;
+      at 0.7s pose search linear;
+      at 1.166667s pose sag linear;
+      at 1.5s pose list linear;
+    }
+    expression face { at 0s = angry; }
+  }
+
+  export motion skulk : biped.BipedRig {
+    purpose = stride;
+    duration = 1.066667s;
+    fps = 30;
+    loop = loop;
+    rest_relative = true;
+    layer lower : biped_sneak {
+      footstep_sound = footstep_default;
+      torso = none;
+      arm_l = none;
+      arm_r = none;
+      thigh_l = none;
+      shin_l = none;
+      thigh_r = none;
+      shin_r = none;
+    }
+    pose hook {
+      spine.rotation = (-13.6deg, 9.6deg, -4deg);
+      chest.rotation = (-20.4deg, 14.4deg, -6deg);
+      neck.rotation = (13.6deg, 0, 0);
+      head.rotation = (24deg, -14.4deg, -22deg);
+      left_arm.rotation = (14deg, 0, -42deg);
+      left_forearm.rotation = (75deg, 0, 0);
+      right_arm.rotation = (105deg, 0, 24deg);
+      right_forearm.rotation = (16deg, 0, 0);
+    }
+    pose duck {
+      spine.rotation = (-18.4deg, 4.4deg, -4.8deg);
+      chest.rotation = (-27.6deg, 6.6deg, -7.2deg);
+      neck.rotation = (18.4deg, 0, 0);
+      head.rotation = (19deg, -6.6deg, -18deg);
+      left_arm.rotation = (42deg, 0, -36deg);
+      left_forearm.rotation = (78deg, 0, 0);
+      right_arm.rotation = (96deg, 0, 40deg);
+      right_forearm.rotation = (29deg, 0, 0);
+    }
+    pose grasp {
+      spine.rotation = (-11.6deg, -7.2deg, 2deg);
+      chest.rotation = (-17.4deg, -10.8deg, 3deg);
+      neck.rotation = (11.6deg, 0, 0);
+      head.rotation = (17deg, 10.8deg, -8deg);
+      left_arm.rotation = (108deg, 0, -26deg);
+      left_forearm.rotation = (12deg, 0, 0);
+      right_arm.rotation = (29deg, 0, 54deg);
+      right_forearm.rotation = (73deg, 0, 0);
+    }
+    pose coil {
+      spine.rotation = (-14.4deg, -3.2deg, 1.2deg);
+      chest.rotation = (-21.6deg, -4.8deg, 1.8deg);
+      neck.rotation = (14.4deg, 0, 0);
+      head.rotation = (24deg, 4.8deg, 9deg);
+      left_arm.rotation = (84deg, 0, -36deg);
+      left_forearm.rotation = (38deg, 0, 0);
+      right_arm.rotation = (5deg, 0, 42deg);
+      right_forearm.rotation = (95deg, 0, 0);
+    }
+    layer upper : override {
+      mask = [spine, chest, neck, head, left_arm, left_forearm, right_arm, right_forearm];
+      at 0s pose hook linear;
+      at 0.2s pose duck linear;
+      at 0.5s pose grasp linear;
+      at 0.8s pose coil linear;
+      at 1.066667s pose hook linear;
+    }
+    expression face { at 0s = angry; }
+  }
+
   export motion sprint_frenzy : biped.BipedRig {
     purpose = stride;
-    duration = 0.56s;
+    duration = 0.566667s;
     fps = 30;
     loop = loop;
     rest_relative = true;
@@ -18,34 +163,54 @@ module infected {
       thigh_r = none;
       shin_r = none;
     }
-    pose frenzy_a {
-      spine.rotation = (-12deg, -6deg, 3deg);
-      chest.rotation = (-12deg, -6deg, 3deg);
-      neck.rotation = (10deg, 4deg, -2deg);
-      head.rotation = (8deg, 4deg, -2deg);
-      left_arm.rotation = (82deg, 0deg, -8deg);
-      left_forearm.rotation = (64deg, 0deg, 0deg);
-      right_arm.rotation = (-38deg, 0deg, 10deg);
-      right_forearm.rotation = (36deg, 0deg, 0deg);
+    pose drive {
+      spine.rotation = (-11.6deg, -7.2deg, 2.4deg);
+      chest.rotation = (-17.4deg, -10.8deg, 3.6deg);
+      neck.rotation = (11.6deg, 0, 0);
+      head.rotation = (21deg, 10.8deg, -8deg);
+      left_arm.rotation = (103deg, 0, -18deg);
+      left_forearm.rotation = (44deg, 0, 0);
+      right_arm.rotation = (-46deg, 0, 30deg);
+      right_forearm.rotation = (32deg, 0, 0);
     }
-    pose frenzy_b {
-      spine.rotation = (-14deg, 6deg, -3deg);
-      chest.rotation = (-14deg, 6deg, -3deg);
-      neck.rotation = (12deg, -4deg, 2deg);
-      head.rotation = (10deg, -4deg, 2deg);
-      left_arm.rotation = (-38deg, 0deg, -10deg);
-      left_forearm.rotation = (36deg, 0deg, 0deg);
-      right_arm.rotation = (82deg, 0deg, 8deg);
-      right_forearm.rotation = (64deg, 0deg, 0deg);
+    pose snap {
+      spine.rotation = (-14deg, -2deg, 3.6deg);
+      chest.rotation = (-21deg, -3deg, 5.4deg);
+      neck.rotation = (14deg, 0, 0);
+      head.rotation = (14deg, 3deg, -14deg);
+      left_arm.rotation = (49deg, 0, -32deg);
+      left_forearm.rotation = (63deg, 0, 0);
+      right_arm.rotation = (14deg, 0, 37deg);
+      right_forearm.rotation = (87deg, 0, 0);
+    }
+    pose rake {
+      spine.rotation = (-8.8deg, 8deg, -4.8deg);
+      chest.rotation = (-13.2deg, 12deg, -7.2deg);
+      neck.rotation = (8.8deg, 0, 0);
+      head.rotation = (17deg, -12deg, 5deg);
+      left_arm.rotation = (-37deg, 0, -42deg);
+      left_forearm.rotation = (21deg, 0, 0);
+      right_arm.rotation = (116deg, 0, 14deg);
+      right_forearm.rotation = (11deg, 0, 0);
+    }
+    pose pitch {
+      spine.rotation = (-12.8deg, 5.6deg, -2.4deg);
+      chest.rotation = (-19.2deg, 8.4deg, -3.6deg);
+      neck.rotation = (12.8deg, 0, 0);
+      head.rotation = (-2deg, -8.4deg, 9deg);
+      left_arm.rotation = (-4deg, 0, -36deg);
+      left_forearm.rotation = (69deg, 0, 0);
+      right_arm.rotation = (94deg, 0, 29deg);
+      right_forearm.rotation = (31deg, 0, 0);
     }
     layer upper : override {
       mask = [spine, chest, neck, head, left_arm, left_forearm, right_arm, right_forearm];
-      at 0s pose frenzy_a smooth;
-      at 0.28s pose frenzy_b smooth;
-      at 0.56s pose frenzy_a smooth;
+      at 0s pose drive linear;
+      at 0.133333s pose snap linear;
+      at 0.3s pose rake linear;
+      at 0.4s pose pitch linear;
+      at 0.566667s pose drive linear;
     }
-    expression face {
-      at 0s = angry;
-    }
+    expression face { at 0s = angry; }
   }
 }

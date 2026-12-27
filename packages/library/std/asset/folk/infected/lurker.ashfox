@@ -1,0 +1,21 @@
+ashfox 1
+model lurker {
+  import "std/model/rig/biped" as rig;
+  import "std/model/anatomy/human_body" as human;
+  import "std/model/anatomy/expedition" as kit;
+  import "std/model/motion/humanoid/locomotion" as gait;
+  import "std/model/motion/humanoid/infected" as move;
+  import "std/model/motion/humanoid/impacts" as impact;
+  import "std/model/motion/humanoid/lifecycle" as life;
+
+  settings { density = 16; forward = north; profile = creature; }
+  skeleton = rig.GoblinBipedSkeleton;
+  motions = [
+    walk = gait.biped_walk,
+    skulk = move.skulk,
+    sprint_frenzy = move.sprint_frenzy,
+    hit_head = impact.hit_head,
+    death_back = life.biped_death_back
+  ];
+  use body : human.HumanBody { skeleton = rig.BipedRig; skin = kit.uniform; face_surf = kit.eyes; }
+}
