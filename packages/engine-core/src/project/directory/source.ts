@@ -169,7 +169,7 @@ export const inspectLayoutSource = (
   throw parseFailureError(file, model.diagnostics);
 };
 
-/** Project discovery also follows implicit standard-library dependencies. */
+/** Project discovery distinguishes surface imports from structure designs. */
 export const inspectNativeSource = (
   source: string,
   file: string,

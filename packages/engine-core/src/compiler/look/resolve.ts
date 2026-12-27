@@ -261,7 +261,7 @@ export const createLookDesignReader = (resolve = resolveImportPath, cache?: Reco
     if (designName === undefined) {
       const defaults = entry.records.all('look_preset').filter((row) => row.value.implicit);
       if (defaults.length !== 1) {
-        return fail('one implicit standard look preset', String(defaults.length));
+        return fail('one implicit look preset', String(defaults.length));
       }
       designName = defaults[0]!.id;
     }

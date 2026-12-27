@@ -68,11 +68,11 @@ const checkModularityIncremental = (
     }
     nextIndex[fileKey] = summary;
     if (summary.inlineSchema) potentialError = true;
-    const fileIsStd = isLibraryLogicalPath(file.path);
+    const isLibrary = isLibraryLogicalPath(file.path);
     for (const block of summary.blocks) {
       const prev = seenBlocks.get(block);
       if (!prev) seenBlocks.set(block, file.path);
-      else if (prev !== file.path && (!fileIsStd || !isLibraryLogicalPath(prev)))
+      else if (prev !== file.path && (!isLibrary || !isLibraryLogicalPath(prev)))
         potentialError = true;
     }
   }
