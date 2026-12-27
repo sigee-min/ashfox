@@ -1,3 +1,4 @@
+import type { PoseMask } from '../../../library/sdk/language/poseBindings';
 export const JOINT_ROLES = [
   'root',
   'hips',
@@ -22,14 +23,6 @@ export const SIDES = ['left', 'right', 'none'] as const;
 export const LOCOMOTION = ['biped', 'quadruped', 'flight', 'crawl', 'hop'] as const;
 export const LIMB_PAIRS = ['front', 'back'] as const;
 
-export const jointLayer = ({ role, limb }: JointBinding): JointBinding['layer'] => {
-  if (!role) return undefined;
-  if (role === 'root' || role === 'hips' || role === 'tail') return 'base';
-  if (role !== 'upper_limb' && role !== 'lower_limb' && role !== 'end_limb') return 'upper';
-  if (limb === 'leg') return 'base';
-  return limb === 'arm' || limb === 'wing' ? 'upper' : undefined;
-};
-
 export const LEAF_MOTIONS = [
   'hinge_x',
   'hinge_y',
@@ -42,7 +35,8 @@ export const LEAF_MOTIONS = [
 export interface JointBinding {
   readonly leaf?: (typeof LEAF_MOTIONS)[number];
   readonly aimWeight?: number;
-  readonly layer?: 'base' | 'upper';
+  readonly lookWeight?: number;
+  readonly masks?: readonly PoseMask[];
   readonly role?: (typeof JOINT_ROLES)[number] | null;
   readonly limb?: (typeof LIMBS)[number];
   readonly side?: (typeof SIDES)[number];
@@ -54,21 +48,23 @@ export interface JointBinding {
 export const jointBinding = ({
   leaf,
   role,
-  layer,
+  masks,
   limb,
   side,
   pair,
   locomotion,
   attachment,
   aimWeight,
+  lookWeight,
 }: JointBinding): JointBinding => ({
   ...(leaf && { leaf }),
   ...(role && { role }),
-  ...(layer && { layer }),
+  ...(masks && { masks }),
   ...(side && { side }),
   ...(limb && { limb }),
   ...(pair && { pair }),
   ...(locomotion && { locomotion }),
   ...(aimWeight !== undefined && { aimWeight }),
+  ...(lookWeight !== undefined && { lookWeight }),
   ...(attachment && { attachment }),
 });

@@ -71,20 +71,14 @@ Ashfox는 **`+X` 오른쪽**, **`+Y` 위**, **`-Z` 북쪽(앞)**(`+Z` 뒤)의 �
 
 ### 조준, 반응과 양손 장비
 
-`std/model/rig/biped`의 `BipedSkeleton` 또는 `GoblinBipedSkeleton`을 사용하세요.
-회전 가능한 척추, 가슴, 목, 머리 관절에 0보다 크고 1 이하인 `aim_weight`를 지정하면
-0을 포함하는 피치와 요 범위가 필요합니다. 척추에 `aim_weight = 0.3;`과
-`limits { pitch = -22deg..22deg; yaw = -30deg..30deg; }`를 지정할 수 있습니다.
-뼈의 `extras.ashfox`에는 `aimWeight`와 각도 단위의 `limits`가 들어갑니다.
-바인드 자세 기준 최단 회전 벡터의 로컬 X축 피치와 Y축 요에 정규화한 가중치를
-적용하고 관절별 한계로 제한한 뒤, 남은 범위 안에서 목과 머리에 시선 회전을
-나눠 적용합니다. 초과분은 버리고 롤은 유지합니다.
+리그에 `mask sight { joints = (mount, barrel); priority = 2; weight = 0.5; mode = additive; }`를 정의하세요.
+마스크는 우선순위가 낮은 순서로 적용하고 동점이면 ID 순으로 처리합니다. 기본 `override`는 현재 자세에서 샘플로 보간합니다. `additive`는 바인드 자세 기준 변화량을 더합니다.
+`profile march : biped_walk { stride = 4u; }`를 리그에 선언하고 `layer steps : march {}`로 사용하세요. `reference_length`는 보폭과 들림의 기준 다리 길이입니다.
+`skeleton Scout : Walker from Standard`는 같은 리그의 기준 골격과 관절 간격을 비교합니다.
 
-프레임마다 새 로컬 샘플에서 시작합니다. 상체 마스크에서 루트, 골반, 다리와 꼬리는
-제외됩니다. 전신 동작은 상체 레이어를 대체하고 허용할 실시간 채널을 명시합니다.
-종료 동작은 모든 채널을 차단하며 우선순위보다 앞섭니다. 우선순위가 높을수록,
-동점이면 나중에 지정할수록 앞섭니다. 조준 후 피격, 반동 순으로 적용합니다.
-상체 관절마다 고정된 로컬 기준 자세(보통 glTF 바인드 자세)와 0~1 가중치를 씁니다.
+회전 채널이 있는 관절에 0보다 크고 1 이하인 `aim_weight`와 `look_weight`를 각각 지정할 수 있습니다. 피치와 요 범위는 0을 포함해야 합니다. 각 가중치를 독립적으로 정규화하고 조준 후 남은 범위에 시선을 적용합니다. 롤은 유지합니다.
+
+전신 동작은 허용할 실시간 채널을 지정하며 종료 동작은 모든 채널을 차단합니다. 조준 후 반응을 ID 순으로 적용합니다. 대상 관절마다 고정된 로컬 기준 자세와 0~1 가중치를 사용합니다.
 부모 좌표계의 샘플과 기준 위치 차이에 가중치를 곱해 더합니다. 기준 회전의 역에
 샘플 회전을 곱한 최단 회전을 가중치만큼 현재 회전 오른쪽에 곱하고 정규화합니다.
 크기는 유지하며 중단한 동작의 영향은 즉시 제거합니다.
@@ -94,7 +88,7 @@ Ashfox는 **`+X` 오른쪽**, **`+Y` 위**, **`-Z` 북쪽(앞)**(`+Z` 뒤)의 �
 보조 손 목표는 장비 슬롯에서 제외됩니다. `std/model/prop/weapon`의 `TwoHandRig`에는
 `SpearSkeleton`, `GreatswordSkeleton`, `StaffSkeleton`, `BowStringSkeleton`,
 `RifleSkeleton`을 쓸 수 있습니다. 활시위는 `support.position`으로 움직입니다.
-`hands = 2;`인 무기에는 `offhand_grip` 보조 손 소켓이 필요합니다.
+`hands = 2;`인 무기에는 `role = support;`인 소켓이 하나 필요합니다. 각 손잡이에는 세 관절의 `chain`과 보조 소켓을 가리키는 `assist`를 지정합니다.
 
 동작에 `cue 0.1s..0.8s event "hold" as grip_window;`를 작성하세요.
 지정한 구간들의 합집합에서만 잡고, 구간이 없으면 동작 내내 잡습니다. 동작을
@@ -106,7 +100,7 @@ Ashfox는 **`+X` 오른쪽**, **`+Y` 위**, **`-Z` 북쪽(앞)**(`+Z` 뒤)의 �
 
 ### 게임플레이 큐
 
-모션 안에서 `cue 0.2s..0.4s event "blade" at weapon_tip as hit_window id strike { power = 3; }`처럼 작성합니다. 따옴표 안의 이름은 채널입니다. 선택 사항인 `id`는 클립 안에서 고유해야 하며 생략하면 선언 순서를 사용합니다. 페이로드에는 숫자, 문자열, 불리언을 쓸 수 있습니다.
+모션 안에서 `cue 0.2s..0.4s event "blade" at weapon_tip as hit_window id strike { power = 3; }`처럼 작성합니다. 따옴표 안의 이름은 채널입니다. 선택 사항인 `id`는 클립 안에서 고유해야 하며 생략하면 종류, 의미, 이름, 앵커가 같은 큐 안에서만 순서를 셉니다. 페이로드에는 숫자, 문자열, 불리언을 쓸 수 있습니다.
 
 `grip_window`, `hit_window`, `cancel_window`, `i_frame`은 시작을 포함하고 끝을 제외하는 비어 있지 않은 구간입니다. 반복 경계에서 구간을 나누세요. `projectile_release`, `reload_insert`, `impact`, `hitstop`은 시점 하나를 받습니다. 일반 이벤트는 구간도 받습니다. 예를 들어 `cue 0.4s event "bolt" as reload_insert;`는 삽입 시점을 알리고, 인벤토리는 호스트가 갱신합니다. 보행 솔버는 착지마다 발 정보와 선택한 소리를 담은 `footstep`을 한 번 보냅니다. `sound`와 `vfx`는 리소스 이름을 지정하고 각각 `sound_cue`와 `vfx_trigger`를 보냅니다.
 
@@ -137,13 +131,13 @@ runtime.update(dt, camera);
 `event.cue.phase`는 정규화한 통과 시점이고 `event.worldPosition`과 `event.worldQuaternion`은
 전달 시점의 앵커 위치와 회전입니다. 콜백에서 동작을 교체하면 남은 전달을 취소하고 열린 구간을 닫습니다.
 
-리그 역할에 따라 트랙을 고르고 `mask`로 더 좁힐 수 있습니다. 조준에는 좌우각, 상하각,
+리그의 마스크에 따라 트랙을 고르고 `mask`로 더 좁힐 수 있습니다. 조준에는 좌우각, 상하각,
 시선 좌우각과 상하각을 도 단위로 넘깁니다. 반응 샘플에는 로컬 단위 쿼터니언과 선택 사항인
 미터 단위 로컬 위치를 씁니다. 바인드 자세 대신 쓸 기준은 `sample`에 나란히 `reference`로 지정하세요.
 `actor.setReactionWeight('hit', strength)`로 피격과 반동 강도를 각각 0에서 1 사이로 조절합니다.
 `actor.stopLayer('upper')`는 동작을 취소하고 실시간 제어를 초기화합니다.
 
-`actor.play('strike', { owner: { priority: 2, allow: ['hit', 'grip'] } })`처럼 전신 동작을 재생하면
+`actor.play('strike', { owner: { priority: 2, allow: ['reaction:hit', 'grip'] } })`처럼 전신 동작을 재생하면
 목록에 없는 제어를 중지합니다. 우선순위가 낮은 요청은 `null`을 반환하고 종료 동작은 모든 제어를 막습니다.
 `actor.stopLayer('full')`로 전신 동작의 제어권을 해제하세요.
 
@@ -370,7 +364,7 @@ fighter.play('turn_step', { layer: 'base' });
 fighter.play('greatsword_spin', { layer: 'upper' });
 ```
 
-이 도구들은 로컬 +Y 방향으로 뻗습니다. 90도 회전하면 무기 관절의 −Z축과 맞습니다. Bevy에서는 같은 회전을 `AshfoxSocketAttachment.local_transform`에 지정하고 `controls.grip`을 켠 뒤 `ActorLayer::Base`와 `ActorLayer::Upper`를 사용하세요. 보조 손은 비워 둡니다. 끝점은 장착한 아이템의 `muzzle`, 받침은 `offhand_grip`에서 읽습니다. 도끼와 망치는 머리 부분의 부피를 사용하세요. 회전 베기는 공중에서 돌 수 있도록 전용 기본 클립과 함께 재생합니다.
+이 도구들은 로컬 +Y 방향으로 뻗습니다. 90도 회전하면 무기 관절의 −Z축과 맞습니다. Bevy에서는 같은 회전을 `AshfoxSocketAttachment.local_transform`에 지정하고 `controls.grip`을 켠 뒤 `schema.layer("base")`와 `schema.layer("upper")`를 사용하세요. 보조 손은 비워 둡니다. 끝점은 장착한 아이템의 `muzzle`, 받침은 `support_rail`에서 읽습니다. 도끼와 망치는 머리 부분의 부피를 사용하세요. 회전 베기는 공중에서 돌 수 있도록 전용 기본 클립과 함께 재생합니다.
 
 | 장비       | 상체 입력        | 기본 입력     | 열리는 이벤트 |
 | ---------- | ---------------- | ------------- | ------------- |
@@ -486,7 +480,7 @@ function pulse(secondsSinceShot: number) {
 
 프레임 번호는 모두 30 fps 기준입니다. `reload`의 4프레임에 `release_grip`으로 손을 뗍니다. 10프레임에 `remove`, 30프레임에 `magazine`이 발생합니다. `cancel` 구간은 [11, 27)과 [31, 42)입니다. 두 동작을 함께 멈추고 마지막으로 승인한 삽입 상태에 맞춰 장비를 표시하세요. `reload_insert`에서만 탄약이나 탄창을 반영합니다. 피격 시 보행을 유지하고 피격 채널에 짧은 가슴 반동을 적용한 뒤 가중치를 0으로 줄이세요.
 
-`osprey` 연사는 예를 들어 6프레임마다 사격이 승인될 때 `fire`와 `cycle`을 다시 시작합니다. 반동 가중치는 새 펄스로 교체하세요. 탄약이 없으면 `dry`만 재생합니다. 12프레임 이후 원래 자세로 돌아갑니다. Bevy에서는 `ActorLayer::Upper`와 `ActorLayer::Base`를 쓰고 상체 동작을 시작하거나 다시 시작한 직후와 장착물을 교체한 직후에 `controls.grip`을 켜세요. 장비의 `grip` 역변환(Y −4/16 m)으로 장착하고 `controls.recoil`에 같은 로컬 회전과 펄스를 넣습니다.
+`osprey` 연사는 예를 들어 6프레임마다 사격이 승인될 때 `fire`와 `cycle`을 다시 시작합니다. 반동 가중치는 새 펄스로 교체하세요. 탄약이 없으면 `dry`만 재생합니다. 12프레임 이후 원래 자세로 돌아갑니다. Bevy에서는 `schema.layer("upper")`와 `schema.layer("base")`를 쓰고 상체 동작을 시작하거나 다시 시작한 직후와 장착물을 교체한 직후에 `controls.grip`을 켜세요. 장비의 `grip` 역변환(Y −4/16 m)으로 장착하고 `controls.reactions["recoil"]`에 같은 로컬 회전과 펄스를 넣습니다.
 
 두 시점은 같은 HumanBody 자세를 씁니다. 갱신 후 (0, −4, 0)/16 m를 `head_mount`로 변환해 `GameplayView`의 1인칭 눈 위치로 전달하세요. 이 시점에서는 자신의 머리와 얼굴만 숨기고 몸통과 팔, 장비는 그대로 표시하세요. 16:9 화면에서 근평면은 0.05 m, 수직 시야각은 휴대 시 75°, 정조준 시 60°로 설정하세요. 머리를 바꾸면 눈 오프셋을 다시 계산하세요.
 

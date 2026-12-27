@@ -8,6 +8,7 @@ interface IndexedRigJoint {
 }
 
 export interface RigJointIndex {
+  readonly masks: NonNullable<RigJoint['masks']>;
   readonly byId: ReadonlyMap<string, RigJoint>;
   readonly childrenByParent: ReadonlyMap<string, readonly RigJoint[]>;
   readonly order: readonly IndexedRigJoint[];
@@ -76,6 +77,7 @@ export const buildRigJointIndex = (joints: readonly RigJoint[]): RigJointIndex =
   return {
     byId,
     childrenByParent,
+    masks: joints.flatMap((j) => j.masks ?? []),
     order: buildTopologicalOrder(joints, byId),
   };
 };

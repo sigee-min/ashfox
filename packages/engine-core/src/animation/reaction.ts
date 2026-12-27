@@ -1,5 +1,4 @@
 import { addScaled3, sub3 } from '../math/vec3';
-import { jointLayer } from '../model/joint';
 import type { EvaluatedJointTransform, LocalPose } from './layers';
 import { conjugateQuat, mulQuat, scaleQuatPower } from './quat';
 import type { RigJointIndex } from './rigIndex';
@@ -23,7 +22,7 @@ export const bindReaction = (
 ) => {
   const deltas = Array.from(mask, (id) => {
     const joint = rig.byId.get(id);
-    if (!joint || jointLayer(joint) !== 'upper') throw new Error(`Invalid reaction joint ${id}`);
+    if (!joint) throw new Error(`Invalid reaction joint ${id}`);
     const from = checkSample(reference[id], id);
     const to = checkSample(sample[id], id);
     return {

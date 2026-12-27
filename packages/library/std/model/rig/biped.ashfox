@@ -9,12 +9,14 @@ export resource CapeMount : socket_contract{
 export resource HeadMount : socket_contract{
 }
 export resource BipedRig : rig_contract{
+mask base{joints=(root,pelvis,left_leg,left_shin,left_foot,right_leg,right_shin,right_foot);priority=0;}
+mask upper{joints=(spine,chest,neck,head,left_arm,left_forearm,left_hand,right_arm,right_forearm,right_hand,weapon);priority=1;}
 joint root{parent=none;role=root;locomotion=biped;channels=(rotation,scale);}
 joint pelvis{parent=root;role=hips;side=none;channels=(position,rotation);}
 joint spine{parent=pelvis;role=spine;channels=rotation;aim_weight=0.3;limits{pitch=-22deg..22deg;yaw=-30deg..30deg;}}
 joint chest{parent=spine;role=chest;channels=rotation;aim_weight=0.4;limits{pitch=-32deg..32deg;yaw=-40deg..40deg;}}
-joint neck{parent=chest;role=neck;channels=rotation;aim_weight=0.1;limits{pitch=-18deg..18deg;yaw=-25deg..25deg;}}
-joint head{parent=neck;role=head;channels=rotation;aim_weight=0.2;limits{pitch=-26deg..26deg;yaw=-35deg..35deg;}}
+joint neck{parent=chest;role=neck;channels=rotation;aim_weight=0.1;look_weight=0.1;limits{pitch=-18deg..18deg;yaw=-25deg..25deg;}}
+joint head{parent=neck;role=head;channels=rotation;aim_weight=0.2;look_weight=0.2;limits{pitch=-26deg..26deg;yaw=-35deg..35deg;}}
 joint left_arm{parent=chest;role=upper_limb;limb=arm;side=left;channels=rotation;mirror=right_arm;limits{pitch=-170deg..170deg;yaw=-120deg..120deg;roll=-165deg..165deg;}}
 joint left_forearm{parent=left_arm;role=lower_limb;limb=arm;side=left;channels=rotation;mirror=right_forearm;limits{pitch=-170deg..170deg;yaw=-120deg..120deg;roll=-165deg..165deg;}}
 joint left_hand{parent=left_forearm;role=end_limb;limb=arm;side=left;channels=rotation;mirror=right_hand;}
@@ -38,12 +40,12 @@ ik_limb leg_r{chain=(right_leg,right_shin);end_effector=right_foot;pole=(0,0,-1)
 anchor weapon_tip{joint=weapon;offset=(0,0,-14u);}
 anchor foot_l{joint=left_foot;offset=(0,-1.5u,0);}
 anchor foot_r{joint=right_foot;offset=(0,-1.5u,0);}
-socket main_hand:HandGrip{
+socket main_hand:HandGrip{chain=arm_r;assist=off_hand;
 joint=weapon;
 capacity=one;
 frame{at=(0,0,0);x_axis=(1,0,0);y_axis=(0,1,0);z_axis=(0,0,1);}
 }
-socket off_hand:HandGrip{
+socket off_hand:HandGrip{chain=arm_l;assist=main_hand;
 joint=left_hand;
 capacity=one;
 frame{at=(0,-1.5u,-1u);x_axis=(1,0,0);y_axis=(0,1,0);z_axis=(0,0,1);}
@@ -152,7 +154,7 @@ bind right_shin{parent_origin=(0,-6u,0);}
 bind right_foot{parent_origin=(0,-4.5u,0);}
 }
 // Compact hunched goblin proportions (~30u total) on the canonical BipedRig.
-export skeleton GoblinBipedSkeleton : BipedRig{
+export skeleton GoblinBipedSkeleton : BipedRig from BipedSkeleton {
 bind root{parent_origin=(0,0,0);}
 bind pelvis{parent_origin=(0,11.5u,0);}
 bind spine{parent_origin=(0,2.5u,0);}
@@ -174,7 +176,7 @@ bind right_shin{parent_origin=(0,-5.5u,0);}
 bind right_foot{parent_origin=(0,-4.5u,0);}
 }
 // Stocky broad-chested dwarf proportions (~26u total) on the canonical BipedRig.
-export skeleton DwarfBipedSkeleton : BipedRig{
+export skeleton DwarfBipedSkeleton : BipedRig from BipedSkeleton {
 bind root{parent_origin=(0,0,0);}
 bind pelvis{parent_origin=(0,7u,0);}
 bind spine{parent_origin=(0,1.8u,0);}
@@ -196,7 +198,7 @@ bind right_shin{parent_origin=(0,-3.5u,0);}
 bind right_foot{parent_origin=(0,-2.2u,0);}
 }
 // 1.5x Warlord frame on the canonical BipedRig.
-export skeleton WarlordBipedSkeleton : BipedRig{
+export skeleton WarlordBipedSkeleton : BipedRig from BipedSkeleton {
 bind root{parent_origin=(0,0,0);}
 bind pelvis{parent_origin=(0,18u,0);}
 bind spine{parent_origin=(0,3u,0);}
@@ -218,7 +220,7 @@ bind right_shin{parent_origin=(0,-9.5u,0);}
 bind right_foot{parent_origin=(0,-6u,0);}
 }
 // 3.5m hunched Troll frame on the canonical BipedRig.
-export skeleton TrollBipedSkeleton : BipedRig{
+export skeleton TrollBipedSkeleton : BipedRig from BipedSkeleton {
 bind root{parent_origin=(0,0,0);}
 bind pelvis{parent_origin=(0,22u,0);}
 bind spine{parent_origin=(0,4u,0);}
@@ -240,7 +242,7 @@ bind right_shin{parent_origin=(0.5u,-11u,-1u);}
 bind right_foot{parent_origin=(0,-8u,1u);}
 }
 
-  export skeleton CompactBiped : BipedRig {
+  export skeleton CompactBiped : BipedRig from BipedSkeleton {
     bind root { parent_origin = (0u, 0u, 0u); }
     bind pelvis { parent_origin = (0u, 11u, 0u); }
     bind spine { parent_origin = (0u, 2u, 0u); }

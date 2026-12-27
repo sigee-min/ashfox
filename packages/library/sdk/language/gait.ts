@@ -1,4 +1,5 @@
-export interface GaitPreset {
+export interface GaitProfile {
+  readonly referenceLength?: number;
   readonly stride: number;
   readonly lift: number;
   readonly bounce: number;
@@ -9,20 +10,16 @@ export interface GaitPreset {
   readonly stanceDuty: number;
   readonly phaseOffset?: number;
   readonly rightOffset?: number;
-  readonly travelDir?: readonly [number, number];
+  readonly direction?: readonly [number, number, number];
   readonly crouchDrop?: number;
   readonly footForward?: number;
   readonly footSpread?: number;
   readonly flightMode?: 'none' | 'jump' | 'fall' | 'land' | 'dodge';
   readonly requiresSupport?: boolean;
-  readonly hop: boolean;
-  readonly avian: boolean;
+  readonly operation: 'stride' | 'indexed' | 'hop' | 'avian';
 }
 
-/** Reference biped leg length (units) used to scale canonical gait presets from bind geometry. */
-export const GAIT_REFERENCE_LEG_LENGTH = 10.5;
-
-export const GAIT_PRESETS = {
+export const GAIT_PROFILES = {
   biped_stand: {
     stride: 0,
     lift: 0,
@@ -34,14 +31,13 @@ export const GAIT_PRESETS = {
     stanceDuty: 1,
     phaseOffset: 0,
     rightOffset: 0,
-    travelDir: [0, 0],
+    direction: [0, 0, 0],
     crouchDrop: 0.25,
     footForward: 0,
     footSpread: 0.04,
     flightMode: 'none',
     requiresSupport: true,
-    hop: false,
-    avian: false,
+    operation: 'stride',
   },
   biped_walk: {
     stride: 6.0,
@@ -54,14 +50,13 @@ export const GAIT_PRESETS = {
     stanceDuty: 0.56,
     phaseOffset: 0.02,
     rightOffset: 0.5,
-    travelDir: [0, -1],
+    direction: [0, 0, -1],
     crouchDrop: 1.05,
     footForward: 0,
     footSpread: 0.02,
     flightMode: 'none',
     requiresSupport: true,
-    hop: false,
-    avian: false,
+    operation: 'stride',
   },
   biped_run: {
     stride: 8.6,
@@ -74,14 +69,13 @@ export const GAIT_PRESETS = {
     stanceDuty: 0.4,
     phaseOffset: 0.05,
     rightOffset: 0.5,
-    travelDir: [0, -1],
+    direction: [0, 0, -1],
     crouchDrop: 1.75,
     footForward: 0,
     footSpread: 0.02,
     flightMode: 'none',
     requiresSupport: true,
-    hop: false,
-    avian: false,
+    operation: 'stride',
   },
   biped_sprint: {
     stride: 10.2,
@@ -94,14 +88,13 @@ export const GAIT_PRESETS = {
     stanceDuty: 0.34,
     phaseOffset: 0.08,
     rightOffset: 0.5,
-    travelDir: [0, -1],
+    direction: [0, 0, -1],
     crouchDrop: 2.25,
     footForward: 0,
     footSpread: 0.02,
     flightMode: 'none',
     requiresSupport: true,
-    hop: false,
-    avian: false,
+    operation: 'stride',
   },
   biped_crouch_idle: {
     stride: 0,
@@ -114,14 +107,13 @@ export const GAIT_PRESETS = {
     stanceDuty: 1,
     phaseOffset: 0,
     rightOffset: 0,
-    travelDir: [0, 0],
+    direction: [0, 0, 0],
     crouchDrop: 2.6,
     footForward: 0.06,
     footSpread: 0.06,
     flightMode: 'none',
     requiresSupport: true,
-    hop: false,
-    avian: false,
+    operation: 'stride',
   },
   biped_sneak: {
     stride: 4.8,
@@ -134,14 +126,13 @@ export const GAIT_PRESETS = {
     stanceDuty: 0.64,
     phaseOffset: 0.02,
     rightOffset: 0.5,
-    travelDir: [0, -1],
+    direction: [0, 0, -1],
     crouchDrop: 2.7,
     footForward: 0.02,
     footSpread: 0.05,
     flightMode: 'none',
     requiresSupport: true,
-    hop: false,
-    avian: false,
+    operation: 'stride',
   },
   biped_strafe_left: {
     stride: 3.6,
@@ -154,14 +145,13 @@ export const GAIT_PRESETS = {
     stanceDuty: 0.58,
     phaseOffset: 0.02,
     rightOffset: 0.5,
-    travelDir: [-1, 0],
+    direction: [-1, 0, 0],
     crouchDrop: 0.9,
     footForward: 0,
     footSpread: 0.08,
     flightMode: 'none',
     requiresSupport: true,
-    hop: false,
-    avian: false,
+    operation: 'stride',
   },
   biped_strafe_right: {
     stride: 3.6,
@@ -174,14 +164,13 @@ export const GAIT_PRESETS = {
     stanceDuty: 0.58,
     phaseOffset: 0.02,
     rightOffset: 0.5,
-    travelDir: [1, 0],
+    direction: [1, 0, 0],
     crouchDrop: 0.9,
     footForward: 0,
     footSpread: 0.08,
     flightMode: 'none',
     requiresSupport: true,
-    hop: false,
-    avian: false,
+    operation: 'stride',
   },
   biped_backpedal: {
     stride: 4.8,
@@ -194,14 +183,13 @@ export const GAIT_PRESETS = {
     stanceDuty: 0.58,
     phaseOffset: 0.02,
     rightOffset: 0.5,
-    travelDir: [0, 1],
+    direction: [0, 0, 1],
     crouchDrop: 1.05,
     footForward: 0,
     footSpread: 0.03,
     flightMode: 'none',
     requiresSupport: true,
-    hop: false,
-    avian: false,
+    operation: 'stride',
   },
   biped_jump: {
     stride: 0,
@@ -214,14 +202,13 @@ export const GAIT_PRESETS = {
     stanceDuty: 0.25,
     phaseOffset: 0,
     rightOffset: 0,
-    travelDir: [0, 0],
+    direction: [0, 0, 0],
     crouchDrop: 0.4,
     footForward: 0,
     footSpread: 0.03,
     flightMode: 'jump',
     requiresSupport: true,
-    hop: false,
-    avian: false,
+    operation: 'stride',
   },
   biped_fall: {
     stride: 0,
@@ -234,14 +221,13 @@ export const GAIT_PRESETS = {
     stanceDuty: 0,
     phaseOffset: 0,
     rightOffset: 0,
-    travelDir: [0, 0],
+    direction: [0, 0, 0],
     crouchDrop: 0.2,
     footForward: 0,
     footSpread: 0.05,
     flightMode: 'fall',
     requiresSupport: false,
-    hop: false,
-    avian: false,
+    operation: 'stride',
   },
   biped_land: {
     stride: 0,
@@ -254,14 +240,13 @@ export const GAIT_PRESETS = {
     stanceDuty: 0.82,
     phaseOffset: 0.18,
     rightOffset: 0,
-    travelDir: [0, 0],
+    direction: [0, 0, 0],
     crouchDrop: 0.35,
     footForward: 0,
     footSpread: 0.05,
     flightMode: 'land',
     requiresSupport: true,
-    hop: false,
-    avian: false,
+    operation: 'stride',
   },
   biped_sit: {
     stride: 0,
@@ -274,14 +259,13 @@ export const GAIT_PRESETS = {
     stanceDuty: 1,
     phaseOffset: 0,
     rightOffset: 0,
-    travelDir: [0, 0],
+    direction: [0, 0, 0],
     crouchDrop: 3.9,
     footForward: 0.34,
     footSpread: 0.06,
     flightMode: 'none',
     requiresSupport: true,
-    hop: false,
-    avian: false,
+    operation: 'stride',
   },
   biped_dodge_recovery: {
     stride: 4.0,
@@ -294,14 +278,13 @@ export const GAIT_PRESETS = {
     stanceDuty: 0.5,
     phaseOffset: 0,
     rightOffset: 0,
-    travelDir: [0, -1],
+    direction: [0, 0, -1],
     crouchDrop: 0.55,
     footForward: 0,
     footSpread: 0.04,
     flightMode: 'dodge',
     requiresSupport: true,
-    hop: false,
-    avian: false,
+    operation: 'stride',
   },
   indexed: {
     stride: 5,
@@ -312,10 +295,9 @@ export const GAIT_PRESETS = {
     lean: 0,
     armSwing: 0,
     stanceDuty: 0.6,
-    travelDir: [0, -1],
+    direction: [0, 0, -1],
     requiresSupport: true,
-    hop: false,
-    avian: false,
+    operation: 'indexed',
   },
   avian_glide: {
     stride: 2,
@@ -326,8 +308,7 @@ export const GAIT_PRESETS = {
     lean: 8,
     armSwing: 22,
     stanceDuty: 0,
-    hop: false,
-    avian: true,
+    operation: 'avian',
   },
   hop: {
     stride: 8,
@@ -338,10 +319,6 @@ export const GAIT_PRESETS = {
     lean: 10,
     armSwing: 26,
     stanceDuty: 0.38,
-    hop: true,
-    avian: false,
+    operation: 'hop',
   },
-} as const satisfies Readonly<Record<string, GaitPreset>>;
-
-export type GaitKind = keyof typeof GAIT_PRESETS;
-export const GAIT_KINDS = Object.freeze(Object.keys(GAIT_PRESETS) as GaitKind[]);
+} as const satisfies Readonly<Record<string, GaitProfile>>;

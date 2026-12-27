@@ -33,6 +33,8 @@ interface AnchorAuthoringTelemetry {
 }
 
 export interface RigSocketAuthoringTelemetry {
+  readonly assist?: string;
+  readonly links?: readonly string[];
   readonly role?: SocketRole;
   readonly id: string;
   readonly contract: string;
@@ -43,7 +45,9 @@ export interface RigSocketAuthoringTelemetry {
   readonly zAxis?: readonly [number, number, number];
 }
 
-export const rigSocketProps = ({ contract, role }: RigSocketAuthoringTelemetry) => ({
+export const rigSocketProps = ({ contract, role, assist, links }: RigSocketAuthoringTelemetry) => ({
+  ...(assist && { assist }),
+  ...(links && { root: links[0]!, bend: links[1]!, end: links[2]! }),
   contract,
   ...(role && { role }),
 });

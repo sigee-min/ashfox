@@ -48,7 +48,7 @@ export const normalizeMotionCues = (
     const key = JSON.stringify([cue.foot, cue.anchor, cue.name, cue.kind, cue.time]);
     if (seen.has(key)) continue;
     seen.add(key);
-    cues.push({ ...cue, eventId: `contact:${cue.foot}:${seen.size}` });
+    cues.push({ ...cue, eventId: `contact:${key}` });
   }
   return cues;
 };

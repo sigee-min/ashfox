@@ -1,5 +1,5 @@
 import type { AuditSubmetricShape } from '@ashfox/internal-contracts';
-import type { GaitKind } from '../../../library/sdk/language/gait';
+import type { GaitProfile } from '../../../library/sdk/language/gait';
 import type { JointBinding } from '../model/joint';
 import type { Vec3 } from '../model/identity';
 import type { MotionCue, TransformChannelProperty } from '../model/motion';
@@ -58,6 +58,7 @@ export interface FootLockWindow {
 }
 
 export interface IkLimbSpec {
+  readonly referenceLength?: number;
   readonly id: string;
   readonly chain: readonly [string, string];
   readonly endEffectorId: string;
@@ -94,8 +95,6 @@ export interface WaveSpec {
   readonly comLiftAmp?: number;
 }
 
-export { GAIT_KINDS, type GaitKind } from '../../../library/sdk/language/gait';
-
 /** Gait-synthesized joint roles; each resolves to one rig joint or is disabled (`null`). */
 export const GAIT_JOINT_ROLES = [
   'pelvis',
@@ -124,7 +123,8 @@ export interface GaitFoot {
 }
 
 export interface GaitSpec {
-  readonly kind: GaitKind;
+  readonly kind: string;
+  readonly profile: GaitProfile;
   /** A null binding explicitly disables the track. */
   readonly joints: Readonly<Record<GaitJointRole, string | null>>;
   readonly feet: readonly GaitFoot[];

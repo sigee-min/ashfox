@@ -190,22 +190,28 @@ or emitting an invalid time accessor.
 
 ### Aim, reactions and two-hand equipment
 
-Use `std/model/rig/biped` with `BipedSkeleton` or `GoblinBipedSkeleton`. Each
-`aim_weight` in (0, 1] selects a rotating spine, chest, neck or head and requires
-pitch and yaw limits containing zero. For example, `aim_weight = 0.3;` with
-`limits { pitch = -22deg..22deg; yaw = -30deg..30deg; }` gives a spine part of
-the requested turn. Bone `extras.ashfox` carries `aimWeight` and degree pairs in
-`limits`. Distribute pitch about local X and yaw about local Y in the shortest
-bind-relative rotation vector. Normalize the shares, clamp each axis, then
-distribute independent look over neck and head within the remaining limits.
-Excess is discarded. Keep roll.
+Declare playback masks in the rig. For example,
+`mask sight { joints = (mount, barrel); priority = 2; weight = 0.5; mode = additive; }`
+binds two joints. Masks run in ascending priority and then ID order. The default
+`override` interpolates toward the sample. `additive` applies a bind-relative delta.
+The root bone carries the resolved masks. Reserve `full` for exclusive playback.
 
-Start with fresh local samples each frame. The upper mask excludes root, hips,
-legs and tail. A full-body action replaces the upper layer and names the live
-channels it still allows. Terminal actions suppress every channel and take
-precedence over priority. Higher priority wins, with later entries winning ties.
-After aim, apply hit then recoil. For each selected upper joint use a fixed local
-reference (normally the glTF bind transform) and a weight from zero to one.
+Define `profile march : biped_walk { stride = 4u; }` on the rig and select it with
+`layer steps : march {}`. Use `reference_length` to scale a profile against the
+evaluated leg length. A declaration such as `skeleton Scout : Walker from Standard`
+compares the evaluated joints with a reference skeleton on the same rig.
+
+Any rotating joint can participate in aim, look or both. Set `aim_weight` and
+`look_weight` independently in (0, 1] and supply pitch and yaw limits containing zero.
+For example, use `limits { pitch = -22deg..22deg; yaw = -30deg..30deg; }`.
+Bone `extras.ashfox` carries `aimWeight`, `lookWeight` and the degree pairs.
+Normalize each distribution independently. Apply pitch about local X and yaw
+about local Y, then clamp look to the remaining range. Preserve roll.
+
+A full-body action names the live channels it allows. Terminal actions suppress
+all channels. Higher priority wins, with later entries winning ties. After aim,
+apply named reactions in ID order. Use a fixed local reference for each affected
+joint and a weight from zero to one.
 Add the weighted parent-local sample minus reference translation. Postmultiply
 the current rotation by the shortest weighted inverse-reference times sample
 rotation, then normalize. Keep scale. Remove an interrupted contribution immediately.
@@ -215,7 +221,9 @@ Mount equipment at `main_hand` or `off_hand`. Use `armor_shoulder_l`, `armor_sho
 and support targets are excluded from equipment slots. In `std/model/prop/weapon`,
 choose `SpearSkeleton`, `GreatswordSkeleton`, `StaffSkeleton`, `BowStringSkeleton`
 or `RifleSkeleton` on `TwoHandRig`. Animate `support.position` to move the string.
-A weapon with `hands = 2;` requires the `offhand_grip` support socket.
+A weapon with `hands = 2;` requires one socket with `role = support;`. Its name is
+authored by the item. Bind each actor grip to a three-joint `chain` and name its
+assisting grip with `assist`. Separate grip pairs can solve independently.
 
 Use `cue 0.1s..0.8s event "hold" as grip_window;` on the owning action.
 Support is active inside the union of windows or throughout an action without
@@ -230,7 +238,7 @@ equipment selection and the action clock. These controls stay out of baked clips
 
 Inside a motion, write `cue 0.2s..0.4s event "blade" at weapon_tip as hit_window id strike { power = 3; }`.
 The quoted name selects the channel. An optional `id` names a unique occurrence within the clip.
-Omit it to use declaration order. Payload fields accept numbers, strings and booleans.
+When omitted, the ID counts only occurrences with the same kind, semantic, name and anchor. Payload fields accept numbers, strings and booleans.
 
 Use `grip_window`, `hit_window`, `cancel_window` or `i_frame` for nonempty half-open intervals.
 Split a window at the loop seam. Use one time for `projectile_release`, `reload_insert`,
@@ -276,14 +284,14 @@ for the normalized crossing and `event.worldPosition` and `event.worldQuaternion
 for the anchor at delivery. Replacing the action in a callback cancels its
 remaining deliveries and closes its open intervals.
 
-The player filters tracks by rig role. An explicit `mask` can narrow that set.
+The player filters tracks by the selected rig mask. An explicit `mask` can narrow that set.
 Aim takes yaw, pitch, look yaw and look pitch in degrees. Reaction samples
 use local unit quaternions and optional local positions in metres. Supply
 `reference` alongside `sample` to override the bind pose. Adjust hit and recoil
 separately with `actor.setReactionWeight('hit', strength)` for strength in [0, 1].
 Use `actor.stopLayer('upper')` to cancel the action and clear live controls.
 
-A full-body play such as `actor.play('strike', { owner: { priority: 2, allow: ['hit', 'grip'] } })`
+A full-body play such as `actor.play('strike', { owner: { priority: 2, allow: ['reaction:hit', 'grip'] } })`
 suppresses unlisted controls. A lower-priority request returns `null`. A terminal
 owner suppresses all controls. Use `actor.stopLayer('full')` to release ownership.
 
@@ -534,7 +542,7 @@ fighter.play('turn_step', { layer: 'base' });
 fighter.play('greatsword_spin', { layer: 'upper' });
 ```
 
-These tools extend along local +Y. The quarter turn aligns them with the weapon joint's −Z axis. In Bevy set the same rotation on `AshfoxSocketAttachment.local_transform`, enable `controls.grip` and use `ActorLayer::Base` and `ActorLayer::Upper`. Leave the off hand free. Sample the mounted item's `muzzle` for the point and `offhand_grip` for support. Use the head volume for an axe or hammer. Keep the spin on its own base to turn in flight.
+These tools extend along local +Y. The quarter turn aligns them with the weapon joint's −Z axis. In Bevy set the same rotation on `AshfoxSocketAttachment.local_transform`, enable `controls.grip` and use `schema.layer("base")` and `schema.layer("upper")`. Leave the off hand free. Sample the mounted item's `muzzle` for the point and `support_rail` for support on `TwoHandRig`. Use the head volume for an axe or hammer. Keep the spin on its own base to turn in flight.
 
 | Equipment  | Upper input      | Base input    | Expected opening |
 | ---------- | ---------------- | ------------- | ---------------- |
@@ -650,7 +658,7 @@ Use a held `low_ready`, then `shoulder` and `ads` after `aligned`. Start `draw` 
 
 All frame numbers use 30 fps. During `reload`, `release_grip` frees the hand at frame 4. `remove` occurs on 10 and `magazine` on 30. The `cancel` windows span [11, 27) and [31, 42). Stop both actions together and reconcile the visible item with the last accepted insert. Only `reload_insert` commits a round or magazine. Keep gait running during a hit. Apply a short chest reaction on the hit channel and fade its weight to zero.
 
-For automatic fire on `osprey`, restart `fire` and `cycle` at each accepted shot, for example every six frames. Replace the recoil weight with a new pulse. Use `dry` alone when empty. Return to the starting hold after frame 12. On Bevy use `ActorLayer::Upper` and `ActorLayer::Base`, enable `controls.grip` after each upper action starts or restarts and after replacing an attachment, and align the item by the inverse of its `grip` frame (−4/16 m on Y). Feed the same local rotation and pulse into `controls.recoil`.
+For automatic fire on `osprey`, restart `fire` and `cycle` at each accepted shot, for example every six frames. Replace the recoil weight with a new pulse. Use `dry` alone when empty. Return to the starting hold after frame 12. On Bevy use `schema.layer("upper")` and `schema.layer("base")`, enable `controls.grip` after each upper action starts or restarts and after replacing an attachment, and align the item by the inverse of its `grip` frame (−4/16 m on Y). Feed the same local rotation and pulse into `controls.reactions["recoil"]`.
 
 Both views use the same HumanBody pose. After updating, transform (0, −4, 0)/16 m through `head_mount` and pass that point to `GameplayView` as the first-person eye. Mask the owner's head and face in that view. Keep the torso, arms and equipment visible. Use a 0.05 m near plane and a vertical field of view of 75° for carry or 60° for ADS at 16:9. Recompute the offset if you change the head.
 

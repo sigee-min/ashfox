@@ -96,6 +96,7 @@ model test_piece {
 
 registerTest(
   (async () => {
+    let eventIds: string[] | undefined;
     for (const fps of [24, 60]) {
       const motion = `
         motion swing : biped.BipedRig { purpose = action; duration = 2s; fps = ${fps}; loop = loop;
@@ -105,11 +106,15 @@ registerTest(
           cue 1s sound "whoosh" at weapon_tip;
           cue 1s vfx "slash" at weapon_tip;
           cue 1s..1.5s event "dodge" as cancel_window;
+          ${fps === 60 ? 'cue 1.8s event "turret" id chamber;' : ''}
           cue 2s event "bolt" as reload_insert;
         } motions = [strike = swing];`;
       const [strike] = compileActors({ strike: bipedSource('BipedSkeleton', 'strike', motion) });
       const { gltf } = await exportModelProductToGlb(strike!);
-      const cues = gltf.animations![0]!.extras!.ashfoxCues!;
+      const cues = gltf.animations![0]!.extras!.ashfoxCues!.filter((c) => c.eventId !== 'chamber');
+      const ids = cues.map((c) => c.eventId);
+      if (eventIds) assert.deepEqual(ids, eventIds);
+      eventIds = ids;
       assert.equal(
         cues.map((c) => `${c.semantic}:${c.edge}@${c.phase}`).join(' '),
         'grip_window:open@0 footstep:point@0.02 hit_window:open@0.25 grip_window:close@0.5 hit_window:close@0.5 cancel_window:open@0.5 ' +
@@ -136,7 +141,6 @@ registerTest(
       id: 'left_hand',
       parentId: 'left_forearm',
       role: 'end_limb',
-      layer: 'upper',
       limb: 'arm',
       side: 'left',
     });
@@ -186,7 +190,7 @@ registerTest(
     for (const { weight, x, xyzw } of r.samples) {
       const { local } = evaluatePose(rig, {
         base: head(0, r.baseYaw, true),
-        hit: { apply, weight },
+        reactions: new Map([['impact', { apply, weight }]]),
       });
       assert.equal(local.head!.position[0], x);
       assert.ok(local.head!.rotation.every((v, i) => Math.abs(v - xyzw[i]!) < 1e-7));
@@ -264,7 +268,7 @@ registerTest(
           .replace('ArmorPieceSkeleton', name + 'Skeleton'),
       });
       const exported = await exportModelProductToGlb(item!);
-      assertBoneParentedAnchor(exported.gltf, 'offhand_grip', 'support', 'rig.socket', name);
+      assertBoneParentedAnchor(exported.gltf, 'support_rail', 'support', 'rig.socket', name);
       assertBoneParentedAnchor(exported.gltf, 'muzzle', 'tip', 'rig.socket', name);
       assert.deepEqual(exported.gltf.scenes[0]!.extras!.ashfox!.rig!.slots, []);
       const mounts = actors.get('bipedskeleton')!.telemetry!.rigSockets!;

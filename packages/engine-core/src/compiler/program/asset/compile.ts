@@ -429,6 +429,7 @@ const addHirSymbolDeps = (
     }
     return;
   }
+  enqueue(hir.skeletons[symbolKey]?.reference);
   const rig = hir.rigs[symbolKey];
   if (rig) Object.values(rig.sockets).forEach((s) => enqueue(s.contract));
   const comp = hir.components[symbolKey];
@@ -551,7 +552,7 @@ const checkAssetHygiene = (
           hir.modules[asset.symbol.modulePath]!.path,
           span,
           'asset.missing-support-target',
-          'A two-handed weapon requires an offhand_grip support socket.',
+          'A two-handed weapon requires a support socket.',
         ),
       );
   }
@@ -635,6 +636,8 @@ const collectAuthoringTelemetry = (
         id,
         contract: s.contract.name,
         role: s.contract.socketRole,
+        assist: s.assist,
+        links: s.chain ? rig.chains[s.chain]!.joints : undefined,
         jointId: s.joint,
         origin: [
           fractionToFloat(s.frame.origin[0]),
