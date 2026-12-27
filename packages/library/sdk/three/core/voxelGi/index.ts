@@ -227,7 +227,7 @@ export const createThreeVoxelGiPass = (
     warmup: () => {
       // The factory cannot register the pass for teardown until warmup succeeds.
       try {
-        propagate();
+        coneTrace?.warmup();
       } catch (error) {
         dispose();
         throw error;

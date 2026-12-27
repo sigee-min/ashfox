@@ -12,8 +12,9 @@ attribute vec2 uv1;
 #ifdef ASHFOX_ARCHETYPE_ARRAY
 // Only native instances have the attribute here. Pulled clusters declare
 // their local instance matrix later, inside main.
-#if defined(USE_INSTANCING) && !defined(ASHFOX_NATIVE_NORMAL) && (!defined(ASHFOX_OPEN_AIR) || defined(ASHFOX_POM_BEYOND_FADE))
+#if defined(USE_INSTANCING)
 #define ASHFOX_INSTANCE_AXIS_BIAS
+uniform bool uAshfoxOpenAir;
 #endif
 attribute vec4 _pom_bounds;
 flat varying vec4 vAshfoxBounds;

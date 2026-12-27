@@ -655,16 +655,13 @@ class RegionalWorld {
     const entry = holder === this.root && !this.entered;
     const batch = entry ? this.occupiedMeshes() : holder;
     const camera = this.attachedCamera;
-    if (batch !== this.root) this.programs.prepareRooms(batch, camera);
     this.producers?.hookGi(holder);
     this.programs.start(batch, camera, !!this.post);
     if (holder === this.root) {
       if (this.entered) this.draw.reach(resolveCameraWorldPosition(camera, this.cameraPosition));
-      this.programs.prepareRooms(batch, camera);
       if (entry)
         this.draw.withDoorRelief(batch, (doors) => {
           this.programs.start(doors, camera, !!this.post);
-          this.programs.prepareRooms(doors, camera);
         });
     }
     if (this.post && this.attachedCamera instanceof THREE.PerspectiveCamera) {

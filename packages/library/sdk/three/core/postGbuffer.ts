@@ -656,8 +656,6 @@ export class PostGbufferPass {
         uIsWater: { value: isWater ? 1 : 0 },
       },
     });
-    const cacheTag = `ashfox_post_gbuffer_v3_${key}`;
-    mat.customProgramCacheKey = () => cacheTag;
     bindProxyEmission(source, mat);
     if (joints) {
       mat.defines.ASHFOX_JOINTS = 1;

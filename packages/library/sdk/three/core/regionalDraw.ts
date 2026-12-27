@@ -26,7 +26,7 @@ import {
 } from './regionalEmission';
 import { RegionalPoses, regionalPoses } from './post/motion';
 import { structureSpots } from './regionalCasters';
-import { bindLeafPalette, leafPalettes } from './regionalLeaves';
+import { bindInstanceProgram, bindLeafPalette, leafPalettes } from './regionalLeaves';
 import { PlacementLeaves, regionalBody } from './spatial/regional';
 import { ClusterDraw, type ClusterSource, type RegionalArchetypePart } from './regionalClusters';
 import { threeAdapter, type ThreeGltf } from './adapter';
@@ -92,19 +92,10 @@ export const disposeRegionalMaterial = (material: THREE.Material): void => {
   material.dispose();
 };
 
-// Only a batch made entirely of closed exteriors can skip the room lookup.
-// A shared prop or facade returns to the room program as soon as one instance enters.
+// A door changes which receivers can see a room without changing the program.
 const openAir = (mesh: THREE.Mesh, outdoor: boolean) => {
-  const { material } = mesh;
-  if (
-    !(material instanceof THREE.MeshStandardMaterial) ||
-    !!material.defines?.ASHFOX_OPEN_AIR === outdoor
-  )
-    return;
-  material.defines = { ...material.defines };
-  if (outdoor) material.defines.ASHFOX_OPEN_AIR = 1;
-  else delete material.defines.ASHFOX_OPEN_AIR;
-  material.needsUpdate = true;
+  if (mesh.material instanceof THREE.MeshStandardMaterial)
+    mesh.material.userData.ashfoxOpenAir = outdoor;
 };
 
 const lit = (
@@ -115,15 +106,6 @@ const lit = (
 ): void => {
   for (const mesh of meshes) {
     mesh.castShadow = mesh.receiveShadow = true;
-    // Keep native free-form normals out of the axis transform. Even a pass-through
-    // branch can change the rounding of an instanced normal matrix on Metal.
-    if (
-      mesh instanceof THREE.InstancedMesh &&
-      mesh.geometry.attributes.normal?.itemSize === 3 &&
-      mesh.material instanceof THREE.MeshStandardMaterial &&
-      mesh.material.defines?.ASHFOX_ARCHETYPE_ARRAY !== undefined
-    )
-      mesh.material.defines = { ...mesh.material.defines, ASHFOX_NATIVE_NORMAL: 1 };
     if (outdoor) openAir(mesh, true);
   }
   deps.atmosphere()?.prepareRoot(holder, meshes);
@@ -953,6 +935,7 @@ class RegionalVisibility {
 
 function bindPart(mesh: THREE.InstancedMesh, part: RegionalArchetypePart) {
   if (part.leaves) bindLeafPalette(mesh, part.leaves, structureSpots, part.matrix);
+  else if (getArrayCutout(mesh.material as THREE.Material)) bindInstanceProgram(mesh);
   mesh.castShadow = part.castShadow;
   if (!part.castShadow) mesh.userData.ashfoxCastShadow = false;
 }
@@ -1163,7 +1146,6 @@ class RegionalDraw {
           if (!far || active.has(near) === active.has(far)) return;
           const [mesh, other] = active.has(near) ? [near, far] : [far, near];
           saved.set(mesh, mesh.material);
-          openAir(other, true);
           mesh.material = other.material;
           doors.children.push(mesh);
         });

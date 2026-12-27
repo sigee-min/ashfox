@@ -7,14 +7,14 @@ import { caster } from './regionalClusters';
 import type { PlacementLeaves } from './spatial/regional';
 
 export const leafPalettes = new WeakMap<THREE.InstancedMesh, ReturnType<typeof bindLeafPalette>>();
-const leafTextures = new WeakMap<THREE.Material, { value: THREE.DataTexture }>();
+const leafTextures = new WeakMap<THREE.Material, { value: THREE.DataTexture | null }>();
 type LeafShader = Pick<THREE.WebGLProgramParametersWithUniforms, 'vertexShader' | 'uniforms'>;
 
 // Fixed geometry keeps the native instance matrix. The rigid joints share
 // its quantization transform and need one extra matrix each, with no index split.
 function patchLeafVertex(
   shader: LeafShader,
-  texture: { value: THREE.DataTexture },
+  texture: { value: THREE.DataTexture | null },
   layout: THREE.Vector2,
 ) {
   shader.uniforms.ashfoxLeafLayout = { value: layout };
@@ -45,7 +45,7 @@ function patchLeafVertex(
  int leafRow=instanceMatrix[0].w>0.0?int(instanceMatrix[0].w)-1:gl_InstanceID;
  int joint=int(skinIndex.x);
  int fixedJoint=ashfoxLeafLayout.y;
- int leafSlot=joint==fixedJoint? -1 : leafRow*ashfoxLeafLayout.x+joint-(joint>fixedJoint?1:0);
+ int leafSlot=ashfoxLeafLayout.x==0 || joint==fixedJoint? -1 : leafRow*ashfoxLeafLayout.x+joint-(joint>fixedJoint?1:0);
  mat4 leafInstance=leafMatrix(leafSlot,instanceMatrix);
  #define instanceMatrix leafInstance
  `,
@@ -53,28 +53,13 @@ function patchLeafVertex(
       .replace('int jointSlot = gl_InstanceID;', 'int jointSlot = leafSlot;');
 }
 
-export function bindLeafPalette(
+// Fixed and jointed array instances share a vertex program in every pass.
+// A zero joint count uses the native matrix without fetching a palette.
+export function bindInstanceProgram(
   mesh: THREE.InstancedMesh,
-  ids: readonly string[],
-  spots: WeakMap<THREE.Matrix4, string>,
-  quantization: THREE.Matrix4,
+  layout = new THREE.Vector2(),
+  texture: THREE.DataTexture | null = null,
 ) {
-  const fixed = [...ids, ''].indexOf('');
-  const moving = ids.filter(Boolean);
-  const count = moving.length;
-  const layout = new THREE.Vector2(count, fixed);
-  const rows = mesh.instanceMatrix.count * count;
-  const data = new Float32Array(rows * 16);
-  const texture = new THREE.DataTexture(data, 4, rows, THREE.RGBAFormat, THREE.FloatType);
-  texture.needsUpdate = true;
-  const history = new RegionalPoses(data, true);
-  regionalPoses.set(mesh, history);
-  const slots = new Map<string, number>();
-  // A balanced union keeps culling current even when a long slide retracts.
-  const capacity = mesh.instanceMatrix.count;
-  const bounds = Array.from({ length: capacity * 2 }, () => new THREE.Box3());
-  if (!mesh.geometry.boundingBox) mesh.geometry.computeBoundingBox();
-  const matrix = new THREE.Matrix4();
   const surface = mesh.material as THREE.Material;
   const uniform = leafTextures.get(surface) ?? { value: texture };
   uniform.value = texture;
@@ -104,10 +89,35 @@ export function bindLeafPalette(
   bindGbufferProgram(surface, bind);
   clusterIds.set(mesh, { span: mesh.instanceMatrix.count, bind });
   mesh.addEventListener('dispose', () => {
-    texture.dispose();
+    texture?.dispose();
     depth.dispose();
     distance.dispose();
   });
+}
+
+export function bindLeafPalette(
+  mesh: THREE.InstancedMesh,
+  ids: readonly string[],
+  spots: WeakMap<THREE.Matrix4, string>,
+  quantization: THREE.Matrix4,
+) {
+  const fixed = [...ids, ''].indexOf('');
+  const moving = ids.filter(Boolean);
+  const count = moving.length;
+  const layout = new THREE.Vector2(count, fixed);
+  const rows = mesh.instanceMatrix.count * count;
+  const data = new Float32Array(rows * 16);
+  const texture = new THREE.DataTexture(data, 4, rows, THREE.RGBAFormat, THREE.FloatType);
+  texture.needsUpdate = true;
+  const history = new RegionalPoses(data, true);
+  regionalPoses.set(mesh, history);
+  const slots = new Map<string, number>();
+  // A balanced union keeps culling current even when a long slide retracts.
+  const capacity = mesh.instanceMatrix.count;
+  const bounds = Array.from({ length: capacity * 2 }, () => new THREE.Box3());
+  if (!mesh.geometry.boundingBox) mesh.geometry.computeBoundingBox();
+  const matrix = new THREE.Matrix4();
+  bindInstanceProgram(mesh, layout, texture);
   let list: readonly THREE.Matrix4[] = [];
   const write = (i: number, state?: PlacementLeaves) => {
     const spot = list[i]!;

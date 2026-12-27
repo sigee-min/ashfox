@@ -1,5 +1,6 @@
 /** Per-target state in the same instance order as the visible and bloom passes. */
 import * as THREE from 'three';
+import { getArrayCutout } from './arraySurface';
 import { threeAdapter } from './adapter';
 import { owners, type CasterCut } from './regionalCasters';
 import type { WindowLighting } from './worldInteriorLighting';
@@ -44,11 +45,17 @@ interface Binding {
   spots: readonly THREE.Matrix4[];
 }
 
-const bindings = new WeakMap<THREE.Material, Binding>();
+const bindings = new WeakMap<THREE.Material, Binding | undefined>();
 
 export const bindEmission = (mesh: THREE.InstancedMesh, width: number) => {
-  if (!mesh.geometry.hasAttribute('ashfoxEmitter')) return;
   const material = mesh.material as THREE.Material;
+  if (!mesh.geometry.hasAttribute('ashfoxEmitter')) {
+    if (getArrayCutout(material) && !bindings.has(material)) {
+      bindings.set(material, undefined);
+      gateEmission(material);
+    }
+    return;
+  }
   const prior = bindings.get(material);
   const height = mesh.instanceMatrix.count;
   if (prior && prior.texture.image.height === height) return;
@@ -85,11 +92,10 @@ export function bindProxyEmission(source: THREE.Material, proxy: THREE.ShaderMat
       float emLuma =`,
       );
   }
-  const binding = bindings.get(source);
-  if (binding) gateEmission(proxy, binding, true);
+  if (bindings.has(source)) gateEmission(proxy, bindings.get(source), true);
 }
 
-function gateEmission(material: THREE.Material, binding: Binding, proxy = false) {
+function gateEmission(material: THREE.Material, binding?: Binding, proxy = false) {
   const hooks = threeAdapter().materialHooks;
   const base = hooks.read(material);
   hooks.install(material, {
@@ -98,18 +104,20 @@ function gateEmission(material: THREE.Material, binding: Binding, proxy = false)
       base.compile?.call(material, shader, renderer);
       shader.uniforms.uAshfoxOff = {
         get value() {
-          return binding.texture;
+          return binding?.texture ?? null;
         },
       };
+      shader.uniforms.uAshfoxHasEmitters = { value: !!binding };
       shader.vertexShader =
         `attribute float ashfoxEmitter;
+uniform bool uAshfoxHasEmitters;
 uniform highp sampler2D uAshfoxOff;
 flat out float vAshfoxOff;
 ` +
         shader.vertexShader.replace(
           'void main() {',
           `void main() {
-vAshfoxOff = ashfoxEmitter > 0.0 ? texelFetch(uAshfoxOff, ivec2(int(ashfoxEmitter)-1,gl_InstanceID),0).r : 0.0;`,
+vAshfoxOff = uAshfoxHasEmitters && ashfoxEmitter > 0.0 ? texelFetch(uAshfoxOff, ivec2(int(ashfoxEmitter)-1,gl_InstanceID),0).r : 0.0;`,
         );
       const before = proxy ? 'float emLuma =' : '#include <lights_physical_fragment>';
       const emission = proxy ? 'em' : 'totalEmissiveRadiance';

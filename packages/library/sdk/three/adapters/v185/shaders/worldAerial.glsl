@@ -619,6 +619,7 @@ uniform float uAshfoxRippleTime;
 uniform vec4 uAshfoxLampHazeParams;
 #define ASHFOX_ROOM_LIGHT
 uniform mat4 uAshfoxLampFrame;
+uniform bool uAshfoxOpenAir;
 uniform vec2 uAshfoxRoomLight; // reference pre-exposure, elapsed seconds
 uniform vec3 uAshfoxRoomSky;
 uniform vec3 uAshfoxRoomAlbedo;
@@ -885,10 +886,10 @@ void ashfoxApplyWetnessPbr(inout vec3 albedo, inout float roughness, inout vec3 
 // @section wetness_body
 vec3 ashfoxRoomN = normalize(mat3(uAshfoxLampFrame) * vAshfoxWetNorm) * (gl_FrontFacing ? 1.0 : -1.0);
 vec3 ashfoxReceiver = (uAshfoxLampFrame * vec4(vAshfoxWetPos, 1.0)).xyz + ashfoxRoomN * (uAshfoxRoomCell * 0.00025);
-#ifdef ASHFOX_OPEN_AIR
-int ashfoxRoom = 0;
+#ifdef ASHFOX_GROUND_ARRAY
+const int ashfoxRoom = 0;
 #else
-int ashfoxRoom = ashfoxReceiverRoom(ashfoxReceiver, ashfoxRoomN);
+int ashfoxRoom = uAshfoxOpenAir ? 0 : ashfoxReceiverRoom(ashfoxReceiver, ashfoxRoomN);
 #endif
 float ashfoxSkyAtten = vAshfoxSkyAccess;
 vec4 ashfoxRoomReturn = vec4(0.0);
