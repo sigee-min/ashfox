@@ -25,6 +25,13 @@ export const modelOwners = ({ hooks, model, sourcePath }: ModelCompileProduct) =
         span: undefined,
         exclude: undefined,
       }));
+  // One source owns its whole fitting. Multiple heads have disjoint masks.
+  const fitting =
+    heads.length === 1
+      ? Object.keys(model.scene.nodes).filter(
+          (id) => !['bone', 'locator'].includes(model.scene.nodes[id]!.kind),
+        )
+      : undefined;
   const luminous = new Set(groups.flat());
   for (const { id: key, span, emits: explicit, exclude: mask } of heads) {
     const context =
@@ -34,14 +41,7 @@ export const modelOwners = ({ hooks, model, sourcePath }: ModelCompileProduct) =
     if (!explicit && luminous.size && (anchors.length > 1 || groups.length > 1))
       throw new Error(context + ' requires explicit emits for ambiguous luminous parts');
     const emits = explicit ?? [...luminous];
-    // One source owns its whole fitting. Multiple heads have disjoint masks.
-    const exclude =
-      mask ??
-      (heads.length === 1
-        ? Object.keys(model.scene.nodes).filter(
-            (id) => !['bone', 'locator'].includes(model.scene.nodes[id]!.kind),
-          )
-        : emits);
+    const exclude = mask ?? fitting ?? emits;
     if (duplicate(emits) || duplicate(exclude)) throw new Error(context + ' repeats a part');
     keys.push(key);
     for (const id of new Set([...emits, ...exclude])) {

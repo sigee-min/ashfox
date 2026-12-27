@@ -63,7 +63,7 @@ const readProbePixels = (renderer: THREE.WebGLRenderer): Uint8Array => {
   return pixels;
 };
 
-export function verifySkyPixels(): number {
+export function verifySkyPixels(sky: unknown): number {
   const renderer = new THREE.WebGLRenderer({ alpha: true });
   renderer.setSize(64, 48);
   const gl = renderer.getContext();
@@ -71,7 +71,7 @@ export function verifySkyPixels(): number {
   const pixels = new Uint8Array(width * height * 4);
   try {
     for (const mode of skyModes) {
-      renderSky(new THREE.Scene(), renderer, mode);
+      renderSky(new THREE.Scene(), renderer, mode, sky);
       gl.readPixels(0, 0, width, height, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
       if (gl.getError() !== gl.NO_ERROR) throw new Error(`${mode} WebGL error`);
       for (let i = 0; i < pixels.length; i += 4) {
