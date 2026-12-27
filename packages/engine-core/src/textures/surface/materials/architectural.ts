@@ -1,3 +1,4 @@
+import type { Geometry } from './compose';
 import { clamp01, lerp, smoothstep } from '@ashfox/internal-contracts';
 import { hash2d } from '../../../math/noise';
 import { fract, periodicFbm2 } from '../../procedural/noise';
@@ -5,7 +6,6 @@ import {
   DRY_ROUGHNESS_MAX,
   NONMETAL_ALBEDO_MAX,
   c4CanonCell,
-  c4Fbm2,
   calibrateDiffuse,
   calibrateMicroRoughness,
   edgeDist,
@@ -31,150 +31,32 @@ import {
 
 const sandVorOut: VoronoiOut = { f1Sq: 0, f2Sq: 0, f1: 0, edge: 0, cellHash: 0, cellHash2: 0 };
 
-/** Staggered overlapping sculpted roof shingles / barrel clay tiles with stepped shadow lips. */
 export const sampleRoofTiles = (
   u: number,
   v: number,
   scale: number,
   widthPx: number,
-  ctx: MaterialContext,
-): MaterialSample => {
-  const { seed, size, colors, quantizeSteps, noiseScale } = ctx;
-  const profile = resolveBoundProfile(ctx);
-  const micro = sampleMicroRelief(u, v, seed, size, profile, false, noiseScale);
-  const cols = Math.max(2, Math.round(scale * 2));
-  const rows = Math.max(2, Math.round(scale * 2));
-  const y = v * rows;
-  const row = wrapIdx(Math.floor(y), rows);
-  const x = u * cols + (row % 2) * 0.5;
-  const col = wrapIdx(Math.floor(x), cols);
-  const fx = fract(x);
-  const fy = fract(y);
-  const ex = edgeDist(x);
-  const chip = (tileNoiseInt(u, v, cols * 10, rows * 10, seed + 257) - 0.5) * 0.045 * noiseScale;
-  const wX = Math.max(0.02, (widthPx * cols) / size);
-  const gapX = smoothstep(0, wX, ex + chip * 0.6);
-  const bevelX = smoothstep(wX, wX + 0.11, ex);
-
-  // Overlapping shingle lip with slight edge chip & row-end overhang shadow.
-  const lipEdge = Math.max(0.03, 0.095 + chip * 0.8);
-  const lipMask = smoothstep(0.0, lipEdge, fy);
-  const meta = getRampMeta(colors);
-  const isClay = meta.isWarmClay;
-  const barrel = isClay ? Math.pow(Math.sin(fx * Math.PI), 0.7) * 0.42 : 0;
+  clay: boolean,
+  { size, seed }: MaterialContext,
+): Geometry => {
+  const cells = Math.max(2, Math.round(scale * 2));
+  const y = v * cells;
+  const row = wrapIdx(Math.floor(y), cells);
+  const x = u * cells + (row % 2) * 0.5;
+  const col = wrapIdx(Math.floor(x), cells);
+  const fx = fract(x),
+    fy = fract(y);
+  const barrel = clay ? Math.pow(Math.sin(fx * Math.PI), 0.7) * 0.42 : 0;
   const slope = lerp(0.76, 0.26, fy) + barrel;
-  const cellVar = signedHash(col, row, seed + 41);
-  const cellWarm = signedHash(col, row, seed + 97);
-  const tileTilt = signedHash(col, row, seed + 131) * 0.055 * (fx - 0.5);
-  const agg = mineralAggregate(u, v, seed + 181, size, 26) * noiseScale;
-  const cleavage = isClay
-    ? 0
-    : (tileNoiseInt(u, v, nyquistFreq(cols * 14, size, 0.34), rows * 3, seed + 229) - 0.5) * 0.1;
-
-  const mask = Math.min(gapX, lipMask);
-  const tileH =
-    slope +
-    bevelX * 0.14 +
-    cellVar * 0.1 +
-    tileTilt +
-    agg * 0.03 +
-    cleavage * 0.6 +
-    microSignalHeightDelta(micro, profile, ctx.reliefDepthM);
-  const height = clamp01(lerp(0.06, tileH, mask));
-
-  const base = sampleRamp(
-    colors,
-    clamp01(0.5 + (slope - 0.5) * 0.16 + agg * 0.08 + cleavage * 0.5 - (1 - lipMask) * 0.12),
-    quantizeSteps,
-  );
-  const tileRgb = shiftRgbWarmth(base, cellWarm * (isClay ? 0.18 : 0.12), 1 + cellVar * 0.08);
-  const c0 = colors[0]!;
-  let sr = c0[0];
-  let sg = c0[1];
-  let sb = c0[2];
-  if (!isClay && meta.isNaturalStone && mask < 1) {
-    const moisture = periodicFbm2(u, v, 3, 3, 2, seed + 347);
-    const mossWeight = (1 - mask) * smoothstep(0.5, 0.82, moisture) * 0.35;
-    const mt = meta.mossTint;
-    sr += (mt[0] - sr) * mossWeight;
-    sg += (mt[1] - sg) * mossWeight;
-    sb += (mt[2] - sb) * mossWeight;
-  }
-  const tm = 1 + agg * 0.05 + cleavage * 0.4;
-  const rgb = finalizeRgb(
-    sr + (clamp01(tileRgb[0] * tm) - sr) * mask,
-    sg + (clamp01(tileRgb[1] * tm) - sg) * mask,
-    sb + (clamp01(tileRgb[2] * tm) - sb) * mask,
-    meta.isNeutralMultiplier,
-    quantizeSteps,
-  );
-  const clayMod = isClay ? (0.15 - Math.max(0, barrel)) * 0.05 : 0;
-  const roughness = lerp(
-    DRY_ROUGHNESS_MAX,
-    calibrateMicroRoughness(profile, micro, (0.5 - bevelX) * 0.04 + clayMod),
-    mask,
-  );
-  return { height, rgb, roughness };
-};
-
-/** Exact C4-symmetric neutral square architectural panels (concrete slabs, coping, panels). */
-export const sampleSquarePanelTile = (
-  u: number,
-  v: number,
-  scale: number,
-  widthPx: number,
-  ctx: MaterialContext,
-): MaterialSample => {
-  const { seed, size, colors, quantizeSteps, noiseScale } = ctx;
-  const profile = resolveBoundProfile(ctx);
-  const micro = sampleMicroRelief(u, v, seed, size, profile, true, noiseScale);
-  const microH = microSignalHeightDelta(micro, profile, ctx.reliefDepthM);
-  const n = Math.max(1, Math.round(scale));
-  const fx = u * n;
-  const fy = v * n;
-  const col = wrapIdx(Math.floor(fx), n);
-  const row = wrapIdx(Math.floor(fy), n);
-  const ex = edgeDist(fx);
-  const ey = edgeDist(fy);
-  const w = Math.min(0.45, (widthPx * 0.5 * n) / size);
-  const aa = Math.max(1e-4, (0.9 * n) / size);
-  const mask = Math.min(
-    smoothstep(w - aa * 0.5, w + aa * 0.5, ex),
-    smoothstep(w - aa * 0.5, w + aa * 0.5, ey),
-  );
-  const bevel = Math.min(smoothstep(w, w + 0.065, ex), smoothstep(w, w + 0.065, ey));
-  const [bx, by] = c4CanonCell(col, row, n);
-  const cellVar = signedHash(bx, by, seed + 41);
-  const mottle = (c4Fbm2(u, v, Math.max(4, n * 3), 2, seed + 71) - 0.5) * noiseScale;
-  const agg = mineralAggregate(u, v, seed + 181, size, 32, true) * noiseScale;
-  const wear = microWear(u, v, seed + 269, size, true) * noiseScale;
-  const height = clamp01(
-    lerp(
-      0.2 + microH * 0.4,
-      0.54 + bevel * 0.16 + cellVar * 0.055 + mottle * 0.04 + agg * 0.03 + wear * 0.02 + microH,
-      mask,
-    ),
-  );
-  const base = sampleRamp(
-    colors,
-    clamp01(0.5 + (bevel - 0.5) * 0.1 + cellVar * 0.08 + mottle * 0.12 + agg * 0.1),
-    quantizeSteps,
-  );
-  const c0 = colors[0]!;
-  const gm = (1 - mask) * 0.35;
-  const rgb = finalizeRgb(
-    base[0] + (c0[0] - base[0]) * gm,
-    base[1] + (c0[1] - base[1]) * gm,
-    base[2] + (c0[2] - base[2]) * gm,
-    getRampMeta(colors).isNeutralMultiplier,
-    quantizeSteps,
-  );
-  const roughness = lerp(
-    DRY_ROUGHNESS_MAX,
-    calibrateMicroRoughness(profile, micro, (0.5 - bevel) * 0.04),
-    mask,
-  );
-  return { height, rgb, roughness };
+  const tilt = signedHash(col, row, seed + 131) * 0.055 * (fx - 0.5);
+  return {
+    edge: (Math.min(edgeDist(x), fy) * size) / cells - widthPx * 0.5,
+    bevel: (0.11 * size) / cells,
+    elevation: slope + tilt,
+    texture: (slope - 0.5) * 0.16,
+    unit: signedHash(col, row, seed + 41),
+    grain: signedHash(col, row, seed + 97),
+  };
 };
 
 /** Exact C4-symmetric sand with isotropic multi-scale mineral grains and soft quartz micro-glint. */

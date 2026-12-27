@@ -5,17 +5,22 @@ import {
   sampleFiberBundles,
   sampleRoofTiles,
   sampleSandRipples,
-  sampleSquarePanelTile,
 } from './architectural';
 import { sampleDenseGrass, sampleStructuredSoil } from './grass';
-import { buildMasonry } from './masonry';
+import { compose, masonry } from './compose';
+import { buildMasonry, sampleCoursedUnit } from './masonry';
 import {
   sampleFracturedRock,
   sampleIsotropicSoil,
   sampleMineralSurface,
   sampleStratifiedRock,
 } from './rock';
-import { classifyMaterialSymmetry, type MaterialContext, type MaterialSample } from './shared';
+import {
+  getRampMeta,
+  classifyMaterialSymmetry,
+  type MaterialContext,
+  type MaterialSample,
+} from './shared';
 import { buildWoodPlanks } from './wood';
 
 interface StructuredLayerInput {
@@ -139,20 +144,28 @@ const PRIMARY_BUILDERS: Readonly<Record<string, PrimaryBuilder>> = {
     );
   },
   tiles: (p, idx, layers, ctx) => {
-    const widthPx = Math.max(1, p.width);
-    const isNeutral = classifyMaterialSymmetry(layers, ctx.surfaceMaterial) === 'neutral';
-    if (isNeutral) {
-      return compileResult(
-        layers,
-        (u, v) => sampleSquarePanelTile(u, v, p.scale, widthPx, ctx),
-        new Set([idx]),
-      );
-    }
-    return compileResult(
-      layers,
-      (u, v) => sampleRoofTiles(u, v, p.scale, widthPx, ctx),
-      new Set([idx]),
-    );
+    const n = Math.max(1, Math.round(p.scale));
+    const grid = {
+      cols: n,
+      rows: n,
+      stagger: 0,
+      bevel: 0.065,
+      widthPx: p.width,
+      jointDepth: p.joint_depth,
+    };
+    const clay = getRampMeta(ctx.colors).isWarmClay;
+    const sample =
+      classifyMaterialSymmetry(layers, ctx.surfaceMaterial) === 'neutral'
+        ? compose(ctx, true, { ...masonry, rise: 0.23, joint: 0.4 }, (u, v) =>
+            sampleCoursedUnit(u, v, grid, ctx),
+          )
+        : compose(
+            ctx,
+            false,
+            { ...masonry, rise: 0.14, variation: 0.02, aggregate: 0.75, wear: 0.65 },
+            (u, v) => sampleRoofTiles(u, v, p.scale, p.width, clay, ctx),
+          );
+    return compileResult(layers, sample, new Set([idx]));
   },
   bark: (p, idx, layers, ctx) =>
     compileResult(layers, (u, v) => sampleBarkPlates(u, v, p.scale, ctx), new Set([idx])),
