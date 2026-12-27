@@ -45,9 +45,9 @@ module textures {
   }
   export design cobble_road_texture : surface_texture {
     seed = 14; relief = 0.04;
-    ramp = [#908e8a, #95938e, #989691, #9c9a95];
-    layers = [{ kernel = masonry_bevel; scale = 5; rows = 10; stagger = 0.45; bevel = 0.14; width = 1.5px; joint_depth = 0.86; amount = 0.72; }, { kernel = micro_fracture; fracture_density = 0.4; amount = 0.14; }, { kernel = fbm; scale = 28; octaves = 2; amount = 0.14; }];
-    roughness = { base = 0.84; from_height = -0.05; };
+    ramp = [#898782, #92908b, #9b9994, #a4a29d];
+    layers = [{ kernel = masonry_bevel; scale = 5; rows = 10; stagger = 0.45; bevel = 0.14; width = 1.5px; joint_depth = 0.86; amount = 0.64; }, { kernel = micro_fracture; fracture_density = 0.4; amount = 0.14; }, { kernel = fbm; scale = 30; octaves = 1; amount = 0.22; }];
+    roughness = { base = 0.905; from_height = -0.125; };
   }
   export design asphalt_road_texture : surface_texture {
     seed = 15;

@@ -44,6 +44,18 @@ const check = (id: string, band: ArtDirectionBandId | null): number => {
   assert.ok(e && (e.schema === 'surface_texture' || e.schema === 'leaf_cluster'), id);
   const b = bakePbrSurfaceTile(e.value, 128);
   assert.deepEqual(b.rgba, bakePbrSurfaceTile(e.value, 128).rgba, id);
+  if (id === 'cobble_road_texture') {
+    // Measure grain on stone faces, excluding the jumps across mortar.
+    let total = 0;
+    let pairs = 0;
+    for (let i = 1; i < b.height.length; i++) {
+      if (i % b.size === 0 || Math.min(b.height[i - 1]!, b.height[i]!) < b.reliefDepthM * 0.6)
+        continue;
+      total += Math.abs(b.roughness[i]! - b.roughness[i - 1]!);
+      pairs++;
+    }
+    assert.ok(total / pairs > 0.009, 'cobble face roughness');
+  }
   const lumas: number[] = [];
   let cut = false;
   for (let i = 0; i < 128 * 128; i++) {

@@ -205,6 +205,26 @@ const run = async (): Promise<void> => {
   });
   const natural = '3 dirt:6/2,grass:1/6,stones:2/1';
   assert.deepEqual(mixes, [natural, '3 stone:1/1', '5 sand:4/4,planks:2/0', '3 plate:1/0.5']);
+  for (const [module, paving] of [
+    ['paths', { paved_street: 'CobbleRoadSurface', stone_quay: 'SidewalkPaverSurface' }],
+    [
+      'masonry',
+      {
+        brick_field: 'block_bricks',
+        flags: 'ArchFlagstoneSurface',
+        red_walk: 'block_red_terracotta',
+        asphalt: 'AsphaltRoadSurface',
+      },
+    ],
+  ] as const) {
+    const file = virtualLibraryLogicalPath('std/world/surface/' + module);
+    const surfaces = load(file, files.get(file)!.source).pack!.content;
+    for (const [name, block] of Object.entries(paving)) {
+      const surface = surfaces[name];
+      assert.ok(surface?.kind === 'surface');
+      assert.deepEqual([...new Set(surface.layers.map((l) => l.block.name))], [block], name);
+    }
+  }
   const { surface, lawn } = content as Record<string, { ground?: wi.WorldGround; decoration?: {} }>;
   const roles = Object.values(surface!.ground!).map((ref) => ref.name.replace('Surface', ''));
   assert.equal(roles.join(), 'Moss,Moss,AlpineRock,BeachSand,lawn');

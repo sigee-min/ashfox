@@ -27,25 +27,12 @@ module masonry {
     layer grass { block = ground.GrassTopSurface; weight = 0; edge = 6; }
   }
 
-  export surface warm_steps {
-    patch = 1b;
-    layer bricks { block = solids.block_bricks; weight = 8; edge = 4; }
-    layer stone { block = solids.block_stone_bricks; weight = 1; edge = 3; }
-  }
-
   export surface brick_field {
-    patch = 3b;
-    layer bricks { block = solids.block_bricks; weight = 7; edge = 4; }
-    layer red_terracotta { block = solids.block_red_terracotta; weight = 2; edge = 1; }
-    layer terracotta { block = solids.block_terracotta; weight = 3; edge = 2; }
-    layer archflagstone { block = stone.ArchFlagstoneSurface; weight = 1; edge = 4; }
+    layer bricks { block = solids.block_bricks; weight = 1; }
   }
 
   export surface red_walk {
-    patch = 4b;
-    layer red_terracotta { block = solids.block_red_terracotta; weight = 9; }
-    layer bricks { block = solids.block_bricks; weight = 2; }
-    layer terracotta { block = solids.block_terracotta; weight = 1; }
+    layer red_terracotta { block = solids.block_red_terracotta; weight = 1; }
   }
 
   export surface moss_walk {
@@ -57,16 +44,11 @@ module masonry {
   }
 
   export surface asphalt {
-    patch = 3b;
-    layer asphaltroad { block = ground.AsphaltRoadSurface; weight = 24; edge = 15; }
-    layer gray_concrete { block = solids.block_gray_concrete; weight = 2; edge = 2; }
-    layer andesite { block = solids.block_andesite; weight = 1; edge = 2; }
+    layer asphaltroad { block = ground.AsphaltRoadSurface; weight = 1; }
   }
 
   export surface flags {
-    patch = 1b;
-    layer archflagstone { block = stone.ArchFlagstoneSurface; weight = 8; edge = 8; }
-    layer andesite { block = solids.block_andesite; weight = 0; edge = 1; }
+    layer archflagstone { block = stone.ArchFlagstoneSurface; weight = 1; }
   }
 
   export surface kerb {
