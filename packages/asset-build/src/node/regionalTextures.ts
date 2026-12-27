@@ -4,7 +4,6 @@
  *
  * Owner: asset-build/node.
  */
-import * as zlib from 'node:zlib';
 import {
   layerMips,
   type RegionalEncoder,
@@ -25,28 +24,6 @@ import {
 } from './terrainEncodeWorker';
 import { resolveWorkerCount } from './workerPool';
 
-interface Slot {
-  readonly worker: TerrainPoolWorker;
-  readonly compressor: zlib.ZstdCompress;
-}
-
-// A slot processes one mip at a time. Finish its independent frame, keeping only the
-// compressor workspace for the next mip. A one-shot sync encode changes the frame header.
-const compress = (stream: zlib.ZstdCompress, raw: Uint8Array) =>
-  new Promise<Uint8Array>((resolve, reject) => {
-    const chunks: Buffer[] = [];
-    const collect = (chunk: Buffer) => chunks.push(chunk);
-    stream.on('data', collect);
-    stream.once('error', reject);
-    stream.write(raw);
-    stream.flush(zlib.constants.ZSTD_e_end, () => {
-      stream.off('data', collect);
-      if (stream.destroyed) return reject(stream.errored ?? new Error('Texture encoder closed'));
-      stream.off('error', reject);
-      resolve(chunks.length === 1 ? chunks[0]! : Buffer.concat(chunks));
-    });
-  });
-
 export const createRegionalEncoder = (
   cache: RegionalCache,
   signal?: AbortSignal,
@@ -55,8 +32,8 @@ export const createRegionalEncoder = (
   readonly close: () => Promise<void>;
 } => {
   const limit = resolveWorkerCount(Number.MAX_SAFE_INTEGER);
-  const slots: Slot[] = [];
-  const idle: Slot[] = [];
+  const workers: TerrainPoolWorker[] = [];
+  const idle: TerrainPoolWorker[] = [];
 
   let assets: ReturnType<typeof resolveKtx2EncoderAssets> | undefined;
   let closed = false;
@@ -66,21 +43,14 @@ export const createRegionalEncoder = (
       layerMips(image, 0).map(({ width, height, data }) =>
         withKtx2WorkerSlot(limit, async () => {
           if (closed) throw new Error('The texture encoder is closed');
-          let slot = idle.pop();
-          if (!slot) {
+          let worker = idle.pop();
+          if (!worker) {
             assets ??= resolveKtx2EncoderAssets();
-            slot = {
-              worker: createTerrainPoolWorker(assets, signal),
-              compressor: zlib.createZstdCompress({
-                params: {
-                  [zlib.constants.ZSTD_c_compressionLevel]: WORLD_TERRAIN_ARRAY_PROFILE.zstdLevel,
-                },
-              }),
-            };
-            slots.push(slot);
+            worker = createTerrainPoolWorker(assets, signal);
+            workers.push(worker);
           }
           try {
-            const template = await slot.worker.send({
+            const template = await worker.send({
               kind: 'encode',
               width,
               height,
@@ -94,11 +64,16 @@ export const createRegionalEncoder = (
             const raw = ktx2Blocks(template);
             return {
               template,
-              data: await compress(slot.compressor, raw),
+              // A one-shot frame sizes Zstd's tables for this mip and has no worker history.
+              data: await worker.send({
+                kind: 'zstd',
+                raw,
+                zstdLevel: WORLD_TERRAIN_ARRAY_PROFILE.zstdLevel,
+              }),
               uncompressedLen: raw.length,
             };
           } finally {
-            idle.push(slot);
+            idle.push(worker);
           }
         }),
       ),
@@ -135,12 +110,7 @@ export const createRegionalEncoder = (
     encode,
     close: async () => {
       closed = true;
-      await Promise.all(
-        slots.map(({ worker, compressor }) => {
-          compressor.close();
-          return worker.close();
-        }),
-      );
+      await Promise.all(workers.map((worker) => worker.close()));
     },
   };
 };

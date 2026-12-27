@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import { mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { constants, zstdCompressSync, zstdDecompressSync } from 'node:zlib';
+import { WORLD_TERRAIN_ARRAY_PROFILE } from '../../../library/sdk/spec/worldDelivery';
 import { currentOf } from '../../../asset-build/src/bundle/regional/publish';
 import { buildRegionalWorld } from '../../../asset-build/src/node/regionalBuild';
 import { readSnapshot } from '../../../asset-build/src/node/snapshot';
@@ -64,6 +66,18 @@ export const workspace = (check: 'inputs' | 'files' | 'reuse') =>
     };
     const lampText = readFileSync(require.resolve(std), 'utf8');
     if (check === 'reuse') {
+      // Every published mip must match an independent frame, whatever ran on its worker first.
+      const params = { [constants.ZSTD_c_compressionLevel]: WORLD_TERRAIN_ARRAY_PROFILE.zstdLevel };
+      for (const path of readdirSync(join(first.directory, 'textures'))) {
+        const bytes = read(join('textures', path));
+        for (let level = 0; level < bytes.readUInt32LE(40); level++) {
+          const index = 80 + level * 24;
+          const start = Number(bytes.readBigUInt64LE(index));
+          const size = Number(bytes.readBigUInt64LE(index + 8));
+          const frame = bytes.subarray(start, start + size);
+          assert.deepEqual(frame, zstdCompressSync(zstdDecompressSync(frame), { params }), path);
+        }
+      }
       // One edited chunk rebuilds its tiles alone, an edited model its archetype and layers.
       world(1, 2);
       const { reuse: local } = await build();
