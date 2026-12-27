@@ -833,7 +833,7 @@ pub(crate) fn install_render_plugin(app: &mut App, manage_global_ambient: bool) 
                 crate::impact_lights::sync_look_point_lights,
                 sync_material_emissive,
                 sync_water_materials,
-                sync_glass_materials,
+                sync_glass_materials.run_if(bevy::prelude::resource_changed::<AshfoxLookRegistry>),
                 sync_sky_time.after(sync_look_cameras),
             )
                 .in_set(AshfoxSet::LookBind),

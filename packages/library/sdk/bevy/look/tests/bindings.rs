@@ -254,6 +254,15 @@ fn masked_props_share_room_material_without_dressing_foliage() {
         let weather = wall.extension.params;
         assert_eq!((weather.daylight, weather.cloud_cover), sky);
         assert!(w.get::<MeshMaterial3d<StandardMaterial>>(leaf).is_some());
+        type Changes = Messages<AssetEvent<AshfoxGlassMaterial>>;
+        let mut events = w.resource::<Changes>().get_cursor_current();
+        app.update();
+        assert!(
+            events
+                .read(app.world().resource::<Changes>())
+                .next()
+                .is_none()
+        );
         app.world_mut().despawn(root);
     }
 }
