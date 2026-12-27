@@ -68,8 +68,9 @@ const checkTile = (
   const pack = readChecked(directory, tile.pack);
   const inside = checkRegionalSections(tile, bounds);
   for (const [name, { offset, length, sha256 }] of Object.entries(tile.sections)) {
-    if (sha256Of(pack.subarray(offset, offset + length)) !== sha256)
-      refuse(`${tile.pack.path} has a broken ${name} section`);
+    const digest =
+      length === pack.length ? tile.pack.sha256 : sha256Of(pack.subarray(offset, offset + length));
+    if (digest !== sha256) refuse(`${tile.pack.path} has a broken ${name} section`);
   }
   return gate?.(tile, pack, inside) ?? [];
 };
