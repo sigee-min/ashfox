@@ -1,0 +1,128 @@
+#![no_std]
+#![forbid(unsafe_code)]
+#![doc = include_str!("../README.md")]
+
+extern crate alloc;
+
+mod mesh;
+mod wire;
+use alloc::sync::Arc;
+pub use mesh::{Mesher, Quad};
+pub use wire::{Cuboid, Face, Palette, Placement, State};
+
+pub const SIDE: usize = 16;
+pub const CELLS: usize = SIDE * SIDE * SIDE;
+const WORDS: usize = CELLS / 64;
+pub const BRICK_BYTES: usize = WORDS * 8 + CELLS * 2;
+type Mask = [u64; WORDS];
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Error {
+    Length,
+    Palette,
+    Occupancy,
+    Coordinate,
+    Capacity,
+}
+
+#[derive(Clone)]
+struct Grid {
+    cells: [u16; CELLS],
+    occupied: Mask,
+    opaque: Mask,
+}
+
+/// Clone to instantiate an archetype. Existing palette entries stay immutable.
+#[derive(Clone)]
+pub struct Brick {
+    palette: Arc<Palette>,
+    grid: Arc<Grid>,
+}
+
+impl Brick {
+    pub fn empty(palette: Arc<Palette>) -> Self {
+        Self {
+            palette,
+            grid: Arc::new(Grid {
+                cells: [0; CELLS],
+                occupied: [0; WORDS],
+                opaque: [0; WORDS],
+            }),
+        }
+    }
+
+    pub fn decode(palette: Arc<Palette>, bytes: &[u8]) -> Result<Self, Error> {
+        if bytes.len() != BRICK_BYTES {
+            return Err(Error::Length);
+        }
+        let (words, cells) = bytes.split_at(WORDS * 8);
+        let mut brick = Self::empty(palette);
+        for (i, pair) in cells.chunks_exact(2).enumerate() {
+            brick.set(i, u16::from_le_bytes([pair[0], pair[1]]))?;
+        }
+        if brick
+            .grid
+            .occupied
+            .iter()
+            .flat_map(|word| word.to_le_bytes())
+            .ne(words.iter().copied())
+        {
+            return Err(Error::Occupancy);
+        }
+        Ok(brick)
+    }
+
+    pub fn write(&self, bytes: &mut [u8]) -> Result<(), Error> {
+        if bytes.len() != BRICK_BYTES {
+            return Err(Error::Length);
+        }
+        let (words, cells) = bytes.split_at_mut(WORDS * 8);
+        for (dst, value) in words.chunks_exact_mut(8).zip(&self.grid.occupied) {
+            dst.copy_from_slice(&value.to_le_bytes());
+        }
+        for (dst, value) in cells.chunks_exact_mut(2).zip(&self.grid.cells) {
+            dst.copy_from_slice(&value.to_le_bytes());
+        }
+        Ok(())
+    }
+
+    pub fn palette(&self) -> &Palette {
+        &self.palette
+    }
+    pub fn cells(&self) -> &[u16; CELLS] {
+        &self.grid.cells
+    }
+    pub fn occupancy(&self) -> &Mask {
+        &self.grid.occupied
+    }
+
+    pub fn set(&mut self, index: usize, value: u16) -> Result<(), Error> {
+        let old = self.grid.cells.get(index).ok_or(Error::Coordinate)?;
+        if *old == value {
+            return Ok(());
+        }
+        let opaque = if value == 0 {
+            false
+        } else {
+            self.palette.state(value).ok_or(Error::Palette)?.opaque
+        };
+        let grid = Arc::make_mut(&mut self.grid);
+        grid.cells[index] = value;
+        let bit = 1u64 << (index % 64);
+        for (mask, on) in [(&mut grid.occupied, value != 0), (&mut grid.opaque, opaque)] {
+            let word = &mut mask[index / 64];
+            *word = if on { *word | bit } else { *word & !bit };
+        }
+        Ok(())
+    }
+
+    fn at(&self, i: usize) -> Option<&State> {
+        self.palette.state(self.grid.cells[i])
+    }
+}
+
+/// Signed placement-local address, including the correct brick below zero.
+pub fn address(cell: [i32; 3]) -> ([i32; 3], usize) {
+    let [x, y, z] = cell.map(|p| p.rem_euclid(16) as usize);
+    (cell.map(|p| p.div_euclid(16)), x + 16 * z + 256 * y)
+}

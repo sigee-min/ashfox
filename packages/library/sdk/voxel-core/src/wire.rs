@@ -1,0 +1,205 @@
+use crate::Error;
+use alloc::vec::Vec;
+
+struct Reader<'a>(&'a [u8]);
+impl Reader<'_> {
+    fn take<const N: usize>(&mut self) -> Result<[u8; N], Error> {
+        let (bytes, tail) = self.0.split_first_chunk().ok_or(Error::Length)?;
+        self.0 = tail;
+        Ok(*bytes)
+    }
+    fn byte(&mut self) -> Result<u8, Error> {
+        Ok(self.take::<1>()?[0])
+    }
+    fn short(&mut self) -> Result<u16, Error> {
+        Ok(u16::from_le_bytes(self.take()?))
+    }
+    fn word(&mut self) -> Result<u32, Error> {
+        Ok(u32::from_le_bytes(self.take()?))
+    }
+    fn finish(self) -> Result<(), Error> {
+        if self.0.is_empty() {
+            Ok(())
+        } else {
+            Err(Error::Length)
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct Placement {
+    pub id: u64,
+    pub translation: [i32; 3],
+    yaw: u8,
+}
+impl Placement {
+    pub fn decode(bytes: &[u8]) -> Result<Self, Error> {
+        let mut r = Reader(bytes);
+        let id = u64::from_le_bytes(r.take()?);
+        let mut translation = [0; 3];
+        for t in &mut translation {
+            *t = i32::from_le_bytes(r.take()?);
+        }
+        let yaw = r.byte()?;
+        r.finish()?;
+        if yaw > 3 {
+            return Err(Error::Coordinate);
+        }
+        Ok(Self {
+            id,
+            translation,
+            yaw,
+        })
+    }
+    pub fn yaw(&self) -> u8 {
+        self.yaw
+    }
+    pub fn world_cell(&self, cell: [i32; 3]) -> Result<[i32; 3], Error> {
+        let [mut x, y, mut z] = cell;
+        for _ in 0..self.yaw {
+            (x, z) = (!z, x);
+        }
+        let mut world = [x, y, z];
+        for (p, t) in world.iter_mut().zip(self.translation) {
+            *p = p.checked_add(t).ok_or(Error::Coordinate)?;
+        }
+        Ok(world)
+    }
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct Face {
+    pub material: u32,
+    pub uv: u32,
+    pub rule: u32,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct Cuboid {
+    pub low: [u8; 3],
+    pub high: [u8; 3],
+    pub faces: [u16; 6],
+}
+
+impl Cuboid {
+    fn read(r: &mut Reader, fractions: u8, faces: usize) -> Result<Self, Error> {
+        let mut b = Self {
+            low: r.take()?,
+            high: r.take()?,
+            faces: [0; 6],
+        };
+        for (l, h) in b.low.into_iter().zip(b.high) {
+            if l >= h || l > fractions || (h != 64 && h > fractions) {
+                return Err(Error::Palette);
+            }
+        }
+        for f in &mut b.faces {
+            *f = r.short()?;
+            if *f as usize >= faces {
+                return Err(Error::Palette);
+            }
+        }
+        Ok(b)
+    }
+    fn overlaps(&self, b: &Self) -> bool {
+        (0..3).all(|a| self.low[a] < b.high[a] && b.low[a] < self.high[a])
+    }
+}
+
+pub struct State {
+    pub collision: u32,
+    pub transmission: u32,
+    pub(crate) boxes: Vec<Cuboid>,
+    pub(crate) opaque: bool,
+}
+
+impl State {
+    pub fn boxes(&self) -> &[Cuboid] {
+        &self.boxes
+    }
+    fn read(r: &mut Reader, fractions: u8, faces: &[Face]) -> Result<Self, Error> {
+        let collision = r.word()?;
+        let transmission = r.word()?;
+        let n = r.byte()?;
+        if !(1..=64).contains(&n) {
+            return Err(Error::Palette);
+        }
+        let mut boxes = Vec::with_capacity(n as usize);
+        for _ in 0..n {
+            let b = Cuboid::read(r, fractions, faces.len())?;
+            if boxes.iter().any(|other| b.overlaps(other)) {
+                return Err(Error::Palette);
+            }
+            boxes.push(b);
+        }
+        let b = boxes[0];
+        let opaque = n == 1
+            && b.low == [0; 3]
+            && b.high == [64; 3]
+            && b.faces.iter().all(|&key| faces[key as usize].rule == 0);
+        Ok(Self {
+            collision,
+            transmission,
+            boxes,
+            opaque,
+        })
+    }
+}
+
+pub struct Palette {
+    pub(crate) fractions: Vec<f32>,
+    pub(crate) faces: Vec<Face>,
+    states: Vec<State>,
+}
+
+impl Palette {
+    pub fn decode(bytes: &[u8]) -> Result<Self, Error> {
+        let mut r = Reader(bytes);
+        let count = r.byte()?;
+        if count > 63 {
+            return Err(Error::Palette);
+        }
+        let mut fractions = Vec::with_capacity(count as usize);
+        let mut previous = 0.;
+        for _ in 0..count {
+            let f = f32::from_bits(r.word()?);
+            if !(previous < f && f < 1.) {
+                return Err(Error::Palette);
+            }
+            fractions.push(f);
+            previous = f;
+        }
+        let n = r.short()?;
+        if n > 2048 {
+            return Err(Error::Palette);
+        }
+        let mut faces = Vec::with_capacity(n as usize);
+        for _ in 0..n {
+            faces.push(Face {
+                material: r.word()?,
+                uv: r.word()?,
+                rule: r.word()?,
+            });
+        }
+        let n = r.short()?;
+        let mut states = Vec::new();
+        for _ in 0..n {
+            states.push(State::read(&mut r, count, &faces)?);
+        }
+        r.finish()?;
+        Ok(Self {
+            fractions,
+            faces,
+            states,
+        })
+    }
+    pub fn fractions(&self) -> &[f32] {
+        &self.fractions
+    }
+    pub fn faces(&self) -> &[Face] {
+        &self.faces
+    }
+    pub fn state(&self, id: u16) -> Option<&State> {
+        self.states.get(id.checked_sub(1)? as usize)
+    }
+}
