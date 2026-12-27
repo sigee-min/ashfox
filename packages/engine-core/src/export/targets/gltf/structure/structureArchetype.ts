@@ -463,6 +463,7 @@ const tangentsOf = ({ positions, normals, uvs, indices, back }: MaterialFaces): 
 };
 
 const trackQuads = (faces: MaterialFaces, batch: StructureBakedBatch, quads: readonly number[]) => {
+  if (faces.foliage) return;
   for (const [offset, quad] of quads.entries()) {
     const key = batch.owners?.[quad];
     if (!key) throw new Error('Unowned structure quad ' + batch.textureId + ' ' + quad);
@@ -506,7 +507,7 @@ const collectFaces = (product: StructureProduct) => {
     for (const { at, materials, part, own } of parts) {
       const tile = faceTile(tiles, texture, at, look, policy);
       const faces = facesOf(materials, policy, foliage);
-      if (!foliage) trackQuads(faces, batch, own);
+      trackQuads(faces, batch, own);
       faces.glows ||= look.glows;
       const uvs = fromZero(part.uvs);
       // Relief may not leave its face, however many times the face repeats the tile.

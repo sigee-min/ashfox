@@ -416,7 +416,11 @@ async function* writeArchetypes(
   const placed = plan.zones.flatMap((zone) => [...zone.structures, ...zone.objects]);
   const planned = [...placed, ...plan.flights].map((item) => item.packId);
   const ids = [...new Set([...planned, ...context.decorations.values()])].sort();
-  const structures = new Set(plan.zones.flatMap((zone) => zone.structures.map((s) => s.packId)));
+  const structures = new Map(
+    plan.zones.flatMap((zone) =>
+      zone.structures.map((s) => [s.packId, [] as RegionalTrim[]] as const),
+    ),
+  );
   const own: Kind[] = [];
   for (const id of ids) {
     const model = await modelOf(write.archetypeOf, id);
@@ -450,7 +454,7 @@ async function* writeArchetypes(
       !design?.behaviour &&
       !design?.interior?.rooms.length &&
       ('structure' in model || model.files.length === 1);
-    const trim: RegionalTrim[] | undefined = structures.has(id) ? [] : undefined;
+    const trim = structures.get(id);
     const {
       files,
       bounds,
