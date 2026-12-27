@@ -485,6 +485,39 @@ fn capsule_travel() {
         scratch: &mut w.scratch(),
         allowance: &mut allowance,
     };
+    let profile = CapsuleConfig {
+        height: 1.75,
+        radius: 0.25,
+        step_height: 0.5,
+        min_ground_y: 0.7,
+        gravity: 10.,
+        jump_speed: 4.,
+        water_drag: 2.,
+        buoyancy: 1.5,
+    };
+    let min = DVec3::new(0.5, 0., 0.5);
+    let goal = min + 2. * DVec3::X;
+    let mut nav = Navigation::new(
+        NavigationWindow {
+            min,
+            top: 4.,
+            pitch: 1.,
+            width: 5,
+            depth: 1,
+        },
+        profile,
+    );
+    let field = nav.request(goal, None);
+    let single = nav.request(goal, Some(min));
+    let beyond = nav.request(goal + 2. * DVec3::X, Some(min));
+    nav.advance(&mut reader, 1, None);
+    assert_eq!(nav.route(single, None).status(), NavigationStatus::Pending);
+    nav.advance(&mut reader, 20, None);
+    let route = nav.route(field, Some(min));
+    assert_eq!(route.status(), NavigationStatus::Path);
+    assert_eq!(route.points(), &[min, DVec3::new(1.5, 0.5, 0.5), goal]);
+    assert_eq!(nav.route(single, None).points(), route.points());
+    assert_eq!(nav.route(beyond, None).status(), NavigationStatus::Partial);
     let mut combat = Combat::default();
     let scout = AshfoxInstance {
         key: AssetKey::new("scout").unwrap(),
@@ -737,19 +770,7 @@ fn capsule_travel() {
     let mut map = w.resource_mut::<IM>();
     let scout = map.adopt(AssetKey::new("scout").unwrap(), root);
     map.command(&scout, Ready);
-    let motor = CapsuleMotor::new(
-        CapsuleConfig {
-            height: 1.75,
-            radius: 0.25,
-            step_height: 0.5,
-            min_ground_y: 0.7,
-            gravity: 10.,
-            jump_speed: 4.,
-            water_drag: 2.,
-            buoyancy: 1.5,
-        },
-        &scout,
-    );
+    let motor = CapsuleMotor::new(profile, &scout);
     w.entity_mut(root).insert(motor);
     w.run_schedule(FixedUpdate);
     let trace: Vec<[f64; 4]> = from_value(data["control"]["trace"].clone()).unwrap();
