@@ -132,6 +132,93 @@ let entity = spawn_gltf_instance(
 - `AshfoxAnimationPlugin` shares `AnimationGraph` handles through `AshfoxGraphCache`, supports `ActorLayer::{Base, Upper, Full}`, emits `AshfoxAnimationCue`, and syncs sockets in `AshfoxSet::SocketSync`.
 - `AshfoxChangeQueue` deduplicates `(generation, key, label)` changes and emits `AshfoxChangeDispatched` once in `AshfoxSet::SpawnBudget`.
 
+## Shoot and cast on the move
+
+Select models from `std/asset/folk/arcana/` in a [game pack](game-assets.md).
+Use the file stems as asset IDs. The archer needs both `pathfinder` and
+`field_bow`, with the right hand free. `magus` includes a staff. `invoker`
+uses empty hands. Select just the bindings you need in each model’s `motions`
+list. Include the referenced sounds and effects in the pack under their cue names.
+
+This Three.js example uses a manually stepped runtime, a world and the `THREE` namespace. Advance each
+actor once per tick. Its equipment advances automatically.
+
+```js
+const archer = await runtime.spawn('pathfinder', { world });
+const bow = await archer.equip('off_hand', 'field_bow');
+const mage = await runtime.spawn('magus', { world });
+const caster = await runtime.spawn('invoker', { world });
+const play = (actor, id, layer = 'upper') =>
+  actor.play(id, { layer, transitionDuration: 0 });
+function frames(actor, count) {
+  for (let i = 0; i < count; i++) actor.update(1 / 30);
+}
+function shoot(id, count) {
+  play(bow, id, 'full');
+  play(archer, id);
+  frames(archer, count);
+}
+const shots = [];
+const axis = new THREE.Vector3();
+archer.onCue('arrow', ({ worldPosition, data }) => {
+  const direction = bow.anchors[data.direction_socket].getWorldDirection(axis).negate();
+  shots.push({ origin: worldPosition, direction: direction.toArray() });
+});
+play(archer, 'walk', 'base');
+shoot('nock', 27);
+shoot('draw', 20);
+shoot('aim_hold', 42);
+shoot('release', 17);
+
+const edges = [];
+mage.onCue('arcane_pulse', e => edges.push([e.cue.edge, e.reason]));
+play(mage, 'idle', 'base');
+play(mage, 'staff_windup');
+frames(mage, 15);
+play(mage, 'channel_loop');
+frames(mage, 120);
+play(mage, 'staff_exit');
+frames(mage, 22);
+play(mage, 'hammer_plant', 'base');
+play(mage, 'area_burst');
+frames(mage, 41);
+
+play(caster, 'idle', 'base');
+play(caster, 'heal');
+frames(caster, 34);
+play(caster, 'buff');
+frames(caster, 105);
+caster.stopLayer('upper');
+play(caster, 'summon');
+frames(caster, 40);
+```
+
+Expect `take_arrow`, `nocked` and one `arrow` projectile at the posed nock.
+Use the bow’s local −Z for direction even when a shorter arm turns the wrist. Use `idle`, `crouch` or `crouch_walk` instead of
+`walk` without changing the upper sequence. For travel, apply the
+[base layer’s extracted displacement](animation.md) through host collision.
+Keep a fixed step of 1/30 s or smaller through release. Return to `bow_idle`
+after recovery or start another nock in the `nock` window. To cancel at full
+draw, replace release with `shoot('cancel_draw', 24)`. The arrow remains
+nocked and no shot fires. During draw, start both cancel clips and seek
+both layers to 0.65 minus elapsed draw seconds. Redraw from there after
+the let-down. Interrupt an early reach in its `cancel` window with `bow_idle`.
+
+The staff channel opens `arcane_pulse` three times. It closes at both loop
+seams and once with `interrupt` on exit. Use the same ownership rule for
+`buff_aura` and the bare-hand sequence `windup` → `channel` → `exit_channel`.
+Start a sustained effect on the event’s open edge and stop that instance
+on every close, including interruption. Key handles by actor, generation
+and event ID. Follow `weapon_tip` for the staff and `cast_point` for the palm.
+
+Play `staff_cast` or `cast` directly for a charged `bolt` projectile. The
+slam needs the paired standing plant on level ground. Expect one `ground`
+impact on frame 22. Query the `area` window through frame 25, hitting each
+target once. The hand sequence reports `heal_target`, three `buff_aura`
+open/close pairs and `summon_target`. Use `cancel` windows for voluntary
+interrupts. The host selects spells, validates targets, pays costs and
+creates projectiles or summoned actors.
+
 ## Light and weather
 
 ### Three.js

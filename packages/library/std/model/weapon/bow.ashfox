@@ -1,16 +1,20 @@
 ashfox 1
 module bow{
+import "std/core/material/finish" as finish;
+import "std/model/prop/weapon" as arms;
 import "std/model/rig/biped" as biped;
 export resource BowRig : rig_contract{
 joint root{parent=none;role=root;channels=(position,rotation);}
 joint upper_limb{parent=root;role=prop;channels=rotation;}
 joint lower_limb{parent=root;role=prop;channels=rotation;}
-joint string_upper{parent=upper_limb;role=prop;channels=(position,rotation,scale);}
-joint string_lower{parent=lower_limb;role=prop;channels=(position,rotation,scale);}
-joint arrow{parent=root;role=prop;channels=(position,rotation);}
+joint string_upper{parent=upper_limb;role=prop;channels=rotation;}
+joint string_lower{parent=lower_limb;role=prop;channels=rotation;}
+joint nock{parent=root;role=prop;channels=position;}
+joint arrow{parent=nock;role=prop;channels=(rotation,scale);}
+socket offhand_grip:arms.SupportTarget{joint=nock;capacity=one;}
 anchor bow_grip{joint=root;offset=(0,0,0);}
-anchor nock_point{joint=arrow;offset=(0,0,2.25u);}
-anchor arrow_tip{joint=arrow;offset=(0,0,-15.75u);}
+anchor nock_point{joint=nock;offset=(0,0,0);}
+anchor arrow_tip{joint=arrow;offset=(0,0,-18u);}
 socket grip:biped.HandGrip{
 joint=root;
 capacity=one;
@@ -21,8 +25,9 @@ export skeleton BowSkeleton : BowRig{
 bind root{parent_origin=(0,0,0);}
 bind upper_limb{parent_origin=(0,4u,-0.5u);}
 bind lower_limb{parent_origin=(0,-4u,-0.5u);}
-bind string_upper{parent_origin=(0,5u,2.65u);}
-bind string_lower{parent_origin=(0,-5u,2.65u);}
+bind string_upper{parent_origin=(0,5u,2.75u);}
+bind string_lower{parent_origin=(0,-5u,2.75u);}
+bind nock{parent_origin=(0,0,2.25u);}
 bind arrow{parent_origin=(0,0,0);}
 }
 export resource ShortBowSurface : surface_contract{
@@ -36,7 +41,7 @@ chart fletch { layout = box;}
 chart head { layout = box;}
 material=double;
 }
-export component BowBody { param draw_scale:ratio=1.0;
+export component BowBody {
 requires rig skeleton:BowRig;
 requires surface skin:ShortBowSurface;
 bind bone root to skeleton.root;
@@ -44,6 +49,7 @@ bind bone upper_limb to skeleton.upper_limb;
 bind bone lower_limb to skeleton.lower_limb;
 bind bone string_upper to skeleton.string_upper;
 bind bone string_lower to skeleton.string_lower;
+bind bone nock to skeleton.nock;
 bind bone arrow to skeleton.arrow;
 geometry{
 bone root{
@@ -51,28 +57,54 @@ cube grip_wrap{at=(-1.5u,-2u,-2u);size=(3u,4u,2u);surface=skin.grip;}
 cube riser_upper{at=(-1u,2u,-2u);size=(2u,2u,2u);pivot=(0,2u,-1u);rotate=(-10deg,0,0);surface=skin.riser;}
 cube riser_lower{at=(-1u,-4u,-2u);size=(2u,2u,2u);pivot=(0,-2u,-1u);rotate=(10deg,0,0);surface=skin.riser;}
 bone upper_limb{
-taper limb_top{at=(-1u,4u,-1.5u);size=(2u,5u,2u);top_scale=(0.65,0.65);axis=y;pivot=(0,4u,-0.5u);rotate=(18deg*draw_scale,0,0);surface=skin.limb;}
-cube upper_nock{at=(-1u,8.5u,-0.5u);size=(2u,2u,2u);pivot=(0,4u,-0.5u);rotate=(18deg*draw_scale,0,0);surface=skin.tip;}
+cube limb_top{at=(-0.5u,4u,-1.5u);size=(1u,4u,2u);pivot=(0,4u,-0.5u);rotate=(18deg,0,0);surface=skin.limb;}
+cube upper_nock{at=(-1u,8u,-0.5u);size=(2u,2u,2u);pivot=(0,4u,-0.5u);rotate=(18deg,0,0);surface=skin.tip;}
 bone string_upper{
-cube string_top{at=(-0.5u,0,2.25u);size=(1u,9u,1u);surface=skin.string;}
+cube string_top{at=(-0.5u,0,1.75u);size=(1u,9u,1u);surface=skin.string;}
 }
 }
 bone lower_limb{
-taper limb_bot{at=(-1u,-4u,-1.5u);size=(2u,5u,2u);top_scale=(0.65,0.65);axis=y;pivot=(0,-4u,-0.5u);rotate=(180deg - 18deg*draw_scale,0,0);surface=skin.limb;}
-cube lower_nock{at=(-1u,-10.5u,-0.5u);size=(2u,2u,2u);pivot=(0,-4u,-0.5u);rotate=(-18deg*draw_scale,0,0);surface=skin.tip;}
+cube limb_bot{at=(-0.5u,-8u,-1.5u);size=(1u,4u,2u);pivot=(0,-4u,-0.5u);rotate=(-18deg,0,0);surface=skin.limb;}
+cube lower_nock{at=(-1u,-10u,-0.5u);size=(2u,2u,2u);pivot=(0,-4u,-0.5u);rotate=(-18deg,0,0);surface=skin.tip;}
 bone string_lower{
-cube string_bot{at=(-0.5u,-9u,2.25u);size=(1u,9u,1u);surface=skin.string;}
+cube string_bot{at=(-0.5u,-9u,1.75u);size=(1u,9u,1u);surface=skin.string;}
 }
 }
+bone nock{
 bone arrow{
-cube arrow_shaft{at=(-0.5u,-0.5u,-12.75u);size=(1u,1u,15u);surface=skin.shaft;}
-cube fletch_v{at=(-0.5u,0.5u,0.25u);size=(1u,1u,2u);surface=skin.fletch;}
-cube fletch_v_opp{at=(-0.5u,-1.5u,0.25u);size=(1u,1u,2u);surface=skin.fletch;}
-cube fletch_h{at=(-0.5u,0.5u,0.25u);size=(1u,1u,2u);pivot=(0,0,0.75u);rotate=(0,0,90deg);surface=skin.fletch;}
-cube fletch_h_opp{at=(-0.5u,-1.5u,0.25u);size=(1u,1u,2u);pivot=(0,0,0.75u);rotate=(0,0,90deg);surface=skin.fletch;}
-taper broadhead{at=(-1u,-1u,-15.75u);size=(2u,2u,3u);top_scale=(0.12,0.12);axis=z;pivot=(0,0,-14.25u);rotate=(0,180deg,0);surface=skin.head;}
+cube arrow_shaft{at=(-0.5u,-0.5u,-13.25u);size=(1u,1u,15u);surface=skin.shaft;}
+cube fletch_v{at=(-0.5u,0.5u,0.25u);size=(1u,1u,1u);surface=skin.fletch;}
+cube fletch_v_opp{at=(-0.5u,-1.5u,0.25u);size=(1u,1u,1u);surface=skin.fletch;}
+cube fletch_h{at=(-0.5u,0.5u,0.25u);size=(1u,1u,1u);pivot=(0,0,0.75u);rotate=(0,0,90deg);surface=skin.fletch;}
+cube fletch_h_opp{at=(-0.5u,-1.5u,0.25u);size=(1u,1u,1u);pivot=(0,0,0.75u);rotate=(0,0,90deg);surface=skin.fletch;}
+cube broadhead{at=(-1u,-1u,-15.75u);size=(2u,2u,3u);surface=skin.head;}
 }
 }
 }
 }
+}
+  export surface QuiverHide {
+    material opaque { edge_wear = 0; }
+    texture gear {
+      density = 2; atlas = (128px, 128px); background = leather; background_alpha = 255;
+      palette { wood = ramp(#edb879, warm); guard = ramp(#ff8243, warm); leather = ramp(#462435, warm); }
+      chart case_hide : finish.shaded_leather { fill = leather; }
+      chart shaft : finish.shaded_leather { fill = wood; }
+      chart rim : finish.shaded_leather { fill = guard; }
+      chart fletching : finish.shaded_leather { fill = guard; }
+    }
+  }
+  export component Quiver {
+    requires rig frame : biped.BipedRig;
+    requires surface skin : QuiverHide;
+    bind bone gear to frame.chest;
+    geometry {
+      bone gear {
+        cube case { at = (3.25u, 15u, 3.25u); size = (3u, 9u, 3u); surface = skin.case_hide; }
+        cube rim { at = (2.75u, 24u, 2.75u); size = (4u, 1u, 4u); surface = skin.rim; }
+        cube spare { at = (3.25u, 25u, 4.25u); size = (1u, 2u, 1u); surface = skin.shaft; }
+        cube vane { at = (3.25u, 27u, 3.25u); size = (1u, 2u, 3u); surface = skin.fletching; }
+      }
+    }
+  }
 }

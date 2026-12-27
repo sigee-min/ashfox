@@ -1,0 +1,24 @@
+ashfox 1
+model invoker {
+  import "std/model/rig/biped" as rig;
+  import "std/model/anatomy/human_body" as human;
+  import "std/model/anatomy/expedition" as kit;
+  import "std/model/motion/humanoid/locomotion" as travel;
+  import "std/model/motion/magic" as magic;
+  import "std/model/motion/magic/support" as support;
+
+  settings { density = 16; forward = north; profile = creature; }
+  skeleton = rig.BipedSkeleton;
+  motions = [
+    idle = travel.biped_idle,
+    walk = travel.biped_walk,
+    windup = magic.windup,
+    channel = magic.channel,
+    exit_channel = magic.exit_channel,
+    cast = magic.cast,
+    heal = support.heal,
+    buff = support.buff,
+    summon = support.summon
+  ];
+  use body : human.HumanBody { skeleton = rig.BipedRig; skin = kit.uniform; face_surf = kit.eyes; }
+}

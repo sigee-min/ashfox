@@ -1,0 +1,41 @@
+ashfox 1
+model magus {
+  import "std/model/rig/biped" as rig;
+  import "std/model/anatomy/human_body" as human;
+  import "std/model/anatomy/expedition" as kit;
+  import "std/model/motion/humanoid/locomotion" as travel;
+  import "std/model/motion/humanoid/staff" as staff;
+  import "std/model/motion/humanoid/melee_footwork" as stance;
+  import "std/model/weapon/staff" as wand;
+  import "std/core/material/finish" as finish;
+
+  surface Gear : wand.MageStaffSurface {
+    material = double;
+    texture gear {
+      density = 2; atlas = (128px, 128px); background = iron; background_alpha = 255;
+      palette { wood = ramp(#613346, warm); guard = ramp(#ffc96a, warm); gem = ramp(#61ffde, cool); iron = ramp(#30213c, warm); }
+      chart shaft : finish.shaded_leather { fill = wood; }
+      chart wrap : finish.shaded_leather { fill = iron; }
+      chart ferrule : finish.shaded_leather { fill = guard; }
+      chart cradle : finish.shaded_leather { fill = guard; }
+      chart orb : finish.shaded_leather { fill = gem; }
+      chart ring : finish.shaded_leather { fill = guard; }
+    }
+  }
+
+  settings { density = 16; forward = north; profile = creature; }
+  skeleton = rig.BipedSkeleton;
+  motions = [
+    idle = travel.biped_idle,
+    walk = travel.biped_walk,
+    hammer_plant = stance.hammer_plant,
+    staff_idle = staff.staff_idle,
+    staff_windup = staff.staff_windup,
+    channel_loop = staff.channel_loop,
+    staff_exit = staff.staff_exit,
+    staff_cast = staff.staff_cast,
+    area_burst = staff.area_burst
+  ];
+  use body : human.HumanBody { skeleton = rig.BipedRig; skin = kit.uniform; face_surf = kit.eyes; }
+  use staff_item : wand.ChannelStaff { frame = rig.BipedRig; skin = Gear; }
+}

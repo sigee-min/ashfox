@@ -1,0 +1,26 @@
+ashfox 1
+model pathfinder {
+  import "std/model/rig/biped" as rig;
+  import "std/model/anatomy/human_body" as human;
+  import "std/model/anatomy/expedition" as kit;
+  import "std/model/motion/humanoid/bow" as bow;
+  import "std/model/motion/humanoid/locomotion" as travel;
+  import "std/model/weapon/bow" as gear;
+
+  settings { density = 16; forward = north; profile = creature; }
+  skeleton = rig.BipedSkeleton;
+  motions = [
+    idle = travel.biped_idle,
+    crouch = travel.biped_crouch_idle,
+    crouch_walk = travel.biped_crouch_walk,
+    walk = travel.biped_walk,
+    bow_idle = bow.biped_bow_idle,
+    nock = bow.biped_bow_nock,
+    cancel_draw = bow.biped_bow_cancel,
+    draw = bow.biped_bow_draw,
+    aim_hold = bow.biped_bow_aim_hold,
+    release = bow.biped_bow_release
+  ];
+  use body : human.HumanBody { skeleton = rig.BipedRig; skin = kit.uniform; face_surf = kit.eyes; }
+  use quiver : gear.Quiver { frame = rig.BipedRig; skin = gear.QuiverHide; }
+}

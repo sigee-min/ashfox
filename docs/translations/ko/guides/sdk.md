@@ -67,6 +67,95 @@ Ashfox는 컴파일된 빌드 산출물과 함께 Three.js와 Bevy 0.20.1 런타
 - `AshfoxAnimationPlugin`은 `AshfoxGraphCache`로 `AnimationGraph` 핸들을 공유하고 `ActorLayer::{Base, Upper, Full}`, `AshfoxAnimationCue`, `AshfoxSet::SocketSync` 소켓 동기화를 지원합니다.
 - `AshfoxChangeQueue`는 `(generation, key, label)` 변경을 중복 제거해 `AshfoxSet::SpawnBudget`에서 `AshfoxChangeDispatched`를 한 번씩 발행합니다.
 
+## 이동 중 활쏘기와 주문 시전
+
+[게임 팩](game-assets.md)에 `std/asset/folk/arcana/`의 모델을 선택하고
+확장자를 뺀 파일 이름을 에셋 ID로 쓰세요. 궁수는 `pathfinder`와
+`field_bow`가 모두 필요하며 오른손은 비워 둡니다. `magus`는 지팡이를
+들고 있고 `invoker`는 맨손입니다. 각 모델의 `motions` 목록에는 필요한
+바인딩만 남기세요. 참조하는 소리와 효과도 큐 이름으로 팩에 포함하세요.
+
+아래 Three.js 예제는 `THREE` 네임스페이스, 런타임과 월드가 준비된 상태에서 시간을 직접
+진행합니다. 매 틱에 각 액터를 한 번만 갱신하세요. 장비는 자동으로 따라갑니다.
+
+```js
+const archer = await runtime.spawn('pathfinder', { world });
+const bow = await archer.equip('off_hand', 'field_bow');
+const mage = await runtime.spawn('magus', { world });
+const caster = await runtime.spawn('invoker', { world });
+const play = (actor, id, layer = 'upper') =>
+  actor.play(id, { layer, transitionDuration: 0 });
+function frames(actor, count) {
+  for (let i = 0; i < count; i++) actor.update(1 / 30);
+}
+function shoot(id, count) {
+  play(bow, id, 'full');
+  play(archer, id);
+  frames(archer, count);
+}
+const shots = [];
+const axis = new THREE.Vector3();
+archer.onCue('arrow', ({ worldPosition, data }) => {
+  const direction = bow.anchors[data.direction_socket].getWorldDirection(axis).negate();
+  shots.push({ origin: worldPosition, direction: direction.toArray() });
+});
+play(archer, 'walk', 'base');
+shoot('nock', 27);
+shoot('draw', 20);
+shoot('aim_hold', 42);
+shoot('release', 17);
+
+const edges = [];
+mage.onCue('arcane_pulse', e => edges.push([e.cue.edge, e.reason]));
+play(mage, 'idle', 'base');
+play(mage, 'staff_windup');
+frames(mage, 15);
+play(mage, 'channel_loop');
+frames(mage, 120);
+play(mage, 'staff_exit');
+frames(mage, 22);
+play(mage, 'hammer_plant', 'base');
+play(mage, 'area_burst');
+frames(mage, 41);
+
+play(caster, 'idle', 'base');
+play(caster, 'heal');
+frames(caster, 34);
+play(caster, 'buff');
+frames(caster, 105);
+caster.stopLayer('upper');
+play(caster, 'summon');
+frames(caster, 40);
+```
+
+`take_arrow`와 `nocked` 다음에 현재 시위의 화살 홈 위치에서 `arrow`
+발사 이벤트가 한 번 발생합니다. 팔 길이에 따라 손목이 돌아가도 활의 로컬 −Z가 화살촉 방향입니다. 상체 동작
+순서는 그대로 두고 `walk`를 `idle`, `crouch` 또는 `crouch_walk`로
+바꿀 수 있습니다. 이동할 때는 호스트에서 충돌을 처리하며
+[기본 레이어에서 추출한 변위](animation.md)를 적용하세요. 발사할 때는
+고정 시간 간격을 1/30초 이하로 유지하세요. 회복 후 `bow_idle`로 돌아가거나
+`nock` 구간에 다음 화살을 꺼내세요. 끝까지 당긴 상태에서 취소하려면
+발사 대신 `shoot('cancel_draw', 24)`를 호출하세요. 화살은 시위에 걸린
+채로 남고 발사 이벤트는 없습니다. 당기는 도중이라면 두 취소 클립을
+시작하고 두 레이어 모두 0.65초에서 당긴 시간을 뺀 지점으로 이동하세요.
+시위를 늦춘 뒤 바로 다시 당길 수 있습니다. 화살을 꺼내기 전 `cancel`
+구간에서는 `bow_idle`로 돌아갈 수 있습니다.
+
+지팡이 집중 동작은 `arcane_pulse`를 세 번 엽니다. 두 번의 반복 경계에서
+각각 닫히고 종료 동작으로 바뀔 때 `interrupt`로 한 번 더 닫힙니다.
+`buff_aura`와 맨손 동작 `windup` → `channel` → `exit_channel`에도
+같은 규칙을 적용하세요. 이벤트가 열리면 지속 효과를 시작하고 중단을
+포함해 닫힐 때마다 해당 인스턴스를 끄세요. 액터, 세대, 이벤트 ID로
+핸들을 구분합니다. 지팡이는 `weapon_tip`, 손바닥은 `cast_point`를 따라갑니다.
+
+기운을 모아 `bolt`를 발사하려면 `staff_cast`나 `cast`를 바로 재생하세요.
+지면 강타는 평지에서 짝이 맞는 하체 동작과 함께 재생합니다. 22프레임에
+`ground` 충격이 한 번 발생합니다. 25프레임까지 `area` 구간에서 각 대상을
+한 번씩만 타격하세요. 맨손 예제에서는 `heal_target`, `buff_aura` 열기와
+닫기 세 쌍, `summon_target` 순으로 이벤트가 발생합니다. 자발적으로
+중단할 때는 `cancel` 구간을 활용하세요. 주문 선택, 대상 검증, 비용 지불,
+투사체와 소환수 생성은 호스트가 담당합니다.
+
 ## 조명과 날씨
 
 ### Three.js

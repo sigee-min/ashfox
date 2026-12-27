@@ -1,0 +1,41 @@
+ashfox 1
+model field_bow {
+  import "std/model/weapon/bow" as bow;
+  import "std/model/motion/archery" as string;
+
+  import "std/core/hook/combat" as combat;
+  import "std/core/material/finish" as finish;
+
+  surface paint : bow.ShortBowSurface {
+    material = double;
+    texture atlas {
+      density = 2; atlas = (128px, 128px); background = void; background_alpha = 255;
+      palette {
+        void = #192634; hide = ramp(#462435, warm); wood = ramp(#b56632, warm);
+        brass = ramp(#f7be67, warm); cord = ramp(#fff4cf, warm);
+        vane = ramp(#ff8243, warm); steel = ramp(#7392ad, cool);
+      }
+      chart grip : finish.shaded_leather { fill = hide; }
+      chart riser : finish.shaded_leather { fill = wood; }
+      chart limb : finish.shaded_leather { fill = wood; }
+      chart tip : finish.shaded_leather { fill = brass; }
+      chart string : finish.shaded_leather { fill = cord; }
+      chart shaft : finish.shaded_leather { fill = wood; }
+      chart fletch : finish.shaded_leather { fill = vane; }
+      chart head : finish.shaded_leather { fill = steel; }
+    }
+  }
+
+  settings { density = 16; forward = north; profile = prop; }
+  skeleton = bow.BowSkeleton;
+  motions = [
+    bow_idle = string.stowed,
+    nock = string.retrieve,
+    draw = string.bow_flex_draw,
+    aim_hold = string.tension,
+    cancel_draw = string.let_down,
+    release = string.bow_flex_release
+  ];
+  meta weapon : combat.WeaponMeta { weapon_id = "field_bow"; kind = bow; hands = 2; motion_set = "bow"; }
+  use body : bow.BowBody { skeleton = bow.BowRig; skin = paint; }
+}
