@@ -133,6 +133,7 @@ for (const [path, recipe, shape] of [
     ['flash', shape],
   );
   assert.ok(elements[0]!.endTime < elements[1]!.endTime);
+  assert.equal(result.products[0].spec.markStartSeconds, elements[0]!.endTime);
   assert.deepEqual(
     particleBursts.map((b) => b.particleShape),
     ['voxel_cube', 'voxel_cube'],
@@ -142,6 +143,7 @@ const compiled = compileDirectoryWorkspace(config, inputs, loadStdLibsCached());
 assert.deepEqual(compileNonWorldDirectory(config, inputs, loadStdLibsCached()), compiled);
 assert.ok(compiled.ok && compiled.products[0]?.kind === 'vfx');
 const product = compiled.products[0];
+assert.equal(product.spec.markStartSeconds, 0);
 assert.equal(auditVfx(product.vfx).passed, true);
 assertWindingMatchesNormals(product.vfx.elements[0]!.mesh, 'vfx element mesh');
 assert.equal(

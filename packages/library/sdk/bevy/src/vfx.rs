@@ -223,7 +223,10 @@ impl Plugin for EffectsPlugin {
         draw::install(app);
         app.add_systems(
             PostUpdate,
-            draw_surfaces.in_set(AshfoxPostSet::SocketConsumers),
+            // A newly spawned receiver mesh must be visible on its first scheduled frame.
+            draw_surfaces
+                .in_set(AshfoxPostSet::SocketConsumers)
+                .before(bevy::camera::visibility::VisibilitySystems::VisibilityPropagate),
         );
         app.init_resource::<Playback>()
             .add_observer(release)
@@ -281,6 +284,7 @@ struct Loading {
     catalog: AssetId<AshfoxGameManifest>,
     model: Handle<Gltf>,
     duration: f64,
+    mark_start: f64,
     repeat: bool,
 }
 
@@ -374,7 +378,7 @@ fn advance(
             commands.entity(entity).despawn();
             continue;
         }
-        if effect.elapsed >= duration {
+        if effect.elapsed >= duration + effect.source.mark_start {
             if !effect.source.repeat {
                 commands.entity(entity).despawn();
                 continue;
@@ -421,6 +425,7 @@ fn resolve(
     let Some(GameAssetEntry::Vfx {
         model,
         duration_seconds,
+        mark_start_seconds,
         loop_mode,
         ..
     }) = manifest.assets.iter().find(|a| {
@@ -436,6 +441,7 @@ fn resolve(
         catalog: catalog.0.id(),
         model: server.load(path),
         duration: *duration_seconds,
+        mark_start: *mark_start_seconds,
         repeat: loop_mode == "loop",
     }))
 }
@@ -465,7 +471,10 @@ fn load(
                 return Err("No effect manifest mounted".into());
             };
             let Some(source) = pending else {
-                if let Some(source) = resolve(&request.name, catalog, &manifests, &server)? {
+                if let Some(mut source) = resolve(&request.name, catalog, &manifests, &server)? {
+                    if stroke.and_then(|s| s.receiver.as_ref()).is_none() {
+                        source.mark_start = 0.;
+                    }
                     commands.entity(entity).insert(source);
                 }
                 return Ok(());
@@ -655,16 +664,24 @@ impl Stroke {
         batch: &mut SurfaceBatch,
     ) {
         let t = playing.elapsed as f32;
-        let fade = (3. * (1. - t / playing.source.duration as f32)).min(1.);
+        let duration = playing.source.duration as f32;
         if let Some(face) = &mut self.receiver {
             if transforms.get(face.entity).ok() != Some(&face.pose) {
                 face.pixels.clear();
             }
-            for (i, p) in face.pixels.iter().enumerate() {
-                let alpha = fade * if i < 5 { 0.88 } else { 0.62 };
-                batch.quad(*p, Vec3::new(0.0168, 0.0086, 0.0052), [alpha; 4]);
+            let age = playing.elapsed - playing.source.mark_start;
+            if age >= 0. {
+                let fade = (3. * (1. - age as f32 / duration)).min(1.);
+                for (i, p) in face.pixels.iter().enumerate() {
+                    let alpha = fade * if i < 5 { 0.88 } else { 0.62 };
+                    batch.quad(*p, Vec3::new(0.0168, 0.0086, 0.0052), [alpha; 4]);
+                }
             }
         }
+        if t >= duration {
+            return;
+        }
+        let fade = (3. * (1. - t / duration)).min(1.);
         self.sample(t, fx, transforms);
         // Test for a pivot inside the blade along the relative socket motion.
         // Use one common heel so a turning sweep cannot fold back on itself.

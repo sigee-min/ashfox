@@ -73,6 +73,7 @@ const MANIFEST: RuntimeManifestFixture = {
       kind: 'vfx',
       model: 'vfx/burst.glb',
       loop: 'once',
+      markStartSeconds: 0.125,
       durationSeconds: 0.5,
     },
     {
@@ -656,6 +657,21 @@ export async function run(manifest: Record<string, unknown>) {
     trail.stop();
     poolRt.update(0);
     heel.removeFromParent();
+  }
+  const face = new THREE.Group();
+  impactScene.add(face);
+  const receiver = { object: face, min: new THREE.Vector3(-1,-1,-1), max: new THREE.Vector3(1,0,1) };
+  for (const steps of [[0.0625, 0.0625, 0.375, 0.125], [0.5, 0.125]]) {
+    await poolRt.spawnVfx('burst', face, { attach: 'world', receiver });
+    let elapsed = 0;
+    for (const dt of steps) {
+      elapsed += dt;
+      poolRt.update(dt);
+      const mark = impactScene.children.find(o => o.isMesh);
+      if (!!mark !== (elapsed >= 0.125 && elapsed < 0.625)) throw new Error('Receiver timing at ' + elapsed);
+      if (elapsed === 0.5 && Math.abs(mark.geometry.attributes.color.getW(0) - 0.66) > 1e-5)
+        throw new Error('Receiver fade must use mark age');
+    }
   }
   const anchorA = new THREE.Group();
   const anchorB = new THREE.Group();

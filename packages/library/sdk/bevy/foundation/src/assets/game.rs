@@ -399,6 +399,8 @@ pub enum GameAssetEntry {
         loop_mode: String,
         /// Duration in seconds (`> 0`).
         duration_seconds: f64,
+        /// Receiver mark onset in seconds from effect start.
+        mark_start_seconds: f64,
     },
     /// A published regional world.
     #[serde(rename_all = "camelCase")]
@@ -729,6 +731,7 @@ fn validate_entry(
             coordinate_system,
             loop_mode,
             duration_seconds,
+            mark_start_seconds,
             ..
         } => {
             if coordinate_system != "gltf2" || !matches!(loop_mode.as_str(), "once" | "loop") {
@@ -737,6 +740,9 @@ fn validate_entry(
                 )));
             }
             check_positive_finite(*duration_seconds, &format!("{label}.durationSeconds"))?;
+            if !mark_start_seconds.is_finite() || *mark_start_seconds < 0. {
+                return Err(invalid(format!("{label} invalid markStartSeconds")));
+            }
             resolve_manifest_relative(owner, model)?;
             resolve_manifest_relative(owner, vfx_spec)?;
         }

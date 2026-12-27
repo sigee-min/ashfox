@@ -71,6 +71,7 @@ const compileVfxGameAsset = (
     requiredExtensions: readGlbRequiredExtensions(glb),
     loop: spec.loop,
     durationSeconds: spec.durationSeconds,
+    markStartSeconds: spec.markStartSeconds,
   };
 };
 

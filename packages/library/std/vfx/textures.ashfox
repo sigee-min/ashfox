@@ -42,13 +42,15 @@ module textures {
   }
 
   export resource pressure_front : texture {
-    params { breaks = 14; }
-    x = quantize(abs(2 * u - 1), 8);
-    y = quantize(abs(2 * v - 1), 8);
+    params { blocks = 32; }
+    x = 2 * u - 1;
+    y = 2 * v - 1;
     d = abs(hypot(x, y) - 0.65);
-    chip = noise(x * breaks, y * breaks, seed);
-    color = select(d < 0.05, core, select(chip > 0.45, mid, edge));
-    alpha = select(d < 0.13, select(chip > 0.24, 1, 0), 0);
+    chip = noise(x * 6, y * 6, seed);
+    // Equal angular cells, with seeded offsets that leave a gap between neighbours.
+    phase = blocks * atan2(y, x) + 1.2 * (chip - 0.5);
+    color = select(d < 0.024, core, select(chip > 0.45, mid, edge));
+    alpha = select(d < 0.052, select(cos(phase) > -0.4, 1, 0), 0);
   }
 
   export resource grit_cloud : texture {
