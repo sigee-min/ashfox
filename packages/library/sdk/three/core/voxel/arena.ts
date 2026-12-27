@@ -1,0 +1,359 @@
+import * as THREE from 'three';
+import type { ClusterDraw } from '../regionalClusters';
+import { bindVoxelProgram, type VoxelTables } from './program';
+import type { VoxelPageSink, VoxelPoint } from './runtime';
+
+interface VoxelFace {
+  layer: number;
+  tint: number;
+  uv: readonly number[];
+}
+interface VoxelDraw {
+  at: VoxelPoint;
+  frame: { x: number; y: number; z: number; yaw: number };
+  terrain: boolean;
+  panes: boolean;
+}
+interface VoxelMount {
+  renderer: THREE.WebGLRenderer;
+  root: THREE.Object3D;
+  meters: number;
+  /** Rechecks residency, permission and the occupant snapshot at publication. */
+  current(): boolean;
+  material(terrain: boolean, pane: boolean): THREE.Material;
+  /** Stable pose and draw rows already owned by the regional batch. */
+  anchor(
+    placement: bigint,
+    prop: number,
+  ): { spot: THREE.Matrix4; draws: readonly Pick<ClusterDraw, 'place'>[] };
+}
+function voxelTexture(renderer: THREE.WebGLRenderer, table: boolean, height = 192) {
+  const tex = table
+    ? new THREE.DataTexture(
+        new Uint32Array(64 * 33 * 4),
+        64,
+        33,
+        THREE.RGBAIntegerFormat,
+        THREE.UnsignedIntType,
+      )
+    : new THREE.DataTexture(new Uint8Array(64 * height * 4), 64, height);
+  tex.needsUpdate = true;
+  renderer.initTexture(tex);
+  return tex;
+}
+function voxelWrite(
+  renderer: THREE.WebGLRenderer,
+  tex: THREE.DataTexture,
+  height: number,
+  first = 0,
+) {
+  const gl = renderer.getContext() as WebGL2RenderingContext;
+  const props = renderer.properties.get(tex) as { __webglTexture?: WebGLTexture };
+  if (!props.__webglTexture || gl.isContextLost()) return false;
+  renderer.state.bindTexture(gl.TEXTURE_2D, props.__webglTexture);
+  try {
+    const integer = tex.type === THREE.UnsignedIntType;
+    gl.texSubImage2D(
+      gl.TEXTURE_2D,
+      0,
+      0,
+      first,
+      64,
+      height,
+      integer ? gl.RGBA_INTEGER : gl.RGBA,
+      integer ? gl.UNSIGNED_INT : gl.UNSIGNED_BYTE,
+      tex.image.data!,
+      first * 256,
+    );
+    return true;
+  } finally {
+    renderer.state.unbindTexture();
+  }
+}
+
+class VoxelBank {
+  readonly geometry = new THREE.InstancedBufferGeometry();
+  readonly buffer: WebGLBuffer;
+  readonly rows: THREE.DataTexture;
+  light: THREE.DataTexture;
+  fence: WebGLSync | null = null;
+  rowsValid = false;
+  lightValid = true;
+  constructor(renderer: THREE.WebGLRenderer, capacity: number, terrain: boolean) {
+    const gl = renderer.getContext() as WebGL2RenderingContext;
+    const buffer = gl.createBuffer();
+    if (!buffer) throw new Error('Voxel buffer unavailable');
+    this.buffer = buffer;
+    gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
+    gl.bufferData(gl.ARRAY_BUFFER, capacity * 8, gl.DYNAMIC_DRAW);
+    gl.bindBuffer(gl.ARRAY_BUFFER, null);
+    const attr = Object.assign(
+      new THREE.GLBufferAttribute(buffer, gl.UNSIGNED_INT, 2, 4, capacity),
+      { isInstancedBufferAttribute: true, meshPerAttribute: 1 },
+    );
+    Object.assign(this.geometry.attributes, { ashfoxQuad: attr });
+    this.geometry.setAttribute('position', new THREE.BufferAttribute(new Float32Array(12), 3));
+    this.geometry.setIndex([0, 1, 2, 0, 2, 3]);
+    this.geometry.boundingSphere = new THREE.Sphere(new THREE.Vector3(8, 8, 8), 8 * Math.sqrt(3));
+    this.geometry.instanceCount = 0;
+    this.rows = voxelTexture(renderer, true);
+    this.light = voxelTexture(renderer, false, terrain ? Math.ceil((17 * 33 * 17 * 6) / 64) : 192);
+    if (terrain)
+      for (const name of ['_sky_edge', '_light_st'])
+        this.geometry.setAttribute(name, new THREE.BufferAttribute(new Uint8Array(16), 4, true));
+  }
+  free(gl: WebGL2RenderingContext) {
+    if (!this.fence) return true;
+    const status = gl.clientWaitSync(this.fence, 0, 0);
+    if (status !== gl.ALREADY_SIGNALED && status !== gl.CONDITION_SATISFIED) return false;
+    gl.deleteSync(this.fence);
+    this.fence = null;
+    return true;
+  }
+  dispose(gl: WebGL2RenderingContext) {
+    if (this.fence) gl.deleteSync(this.fence);
+    this.geometry.dispose();
+    gl.deleteBuffer(this.buffer);
+    this.rows.dispose();
+    this.light.dispose();
+  }
+}
+class VoxelSlot {
+  readonly meshes: THREE.Mesh[] = [];
+  readonly tables: VoxelTables;
+  live: VoxelBank;
+  spare: VoxelBank;
+  geometry = false;
+  constructor(mount: VoxelMount, draw: VoxelDraw, capacity: number) {
+    this.live = new VoxelBank(mount.renderer, capacity, draw.terrain);
+    this.spare = new VoxelBank(mount.renderer, capacity, draw.terrain);
+    this.tables = { voxelRows: { value: this.live.rows }, voxelLight: { value: this.live.light } };
+    const { frame } = draw;
+    const { yaw } = frame;
+    const [x, y, z] = draw.at;
+    const px = [x, -z, -x, z][yaw]!,
+      pz = [z, x, -z, -x][yaw]!;
+    for (const pane of draw.panes ? [false, true] : [false]) {
+      const mesh = new THREE.Mesh(this.live.geometry, mount.material(draw.terrain, pane));
+      mesh.position
+        .set(frame.x + px * 16, frame.y * 0.5 + y * 16, frame.z + pz * 16)
+        .multiplyScalar(mount.meters);
+      mesh.rotation.y = (-yaw * Math.PI) / 2;
+      mesh.scale.setScalar(mount.meters);
+      mesh.castShadow = !pane;
+      mesh.receiveShadow = true;
+      bindVoxelProgram(mesh, this.tables, pane, draw.terrain);
+      this.meshes.push(mesh);
+    }
+  }
+  publish(root: THREE.Object3D) {
+    const old = this.live;
+    if (this.geometry) {
+      this.live = this.spare;
+      this.spare = old;
+    } else {
+      const light = old.light;
+      old.light = this.spare.light;
+      this.spare.light = light;
+      this.spare.fence = old.fence;
+      old.fence = null;
+    }
+    this.tables.voxelRows.value = this.live.rows;
+    this.tables.voxelLight.value = this.live.light;
+    for (let i = 0; i < this.meshes.length; i++) {
+      const mesh = this.meshes[i]!;
+      mesh.geometry = this.live.geometry;
+      mesh.visible = this.live.geometry.instanceCount > 0;
+      if (!mesh.parent) root.add(mesh);
+    }
+  }
+  dispose(gl: WebGL2RenderingContext) {
+    for (const mesh of this.meshes) {
+      mesh.removeFromParent();
+      (mesh.material as THREE.Material).dispose();
+      mesh.customDepthMaterial?.dispose();
+      mesh.customDistanceMaterial?.dispose();
+    }
+    this.live.dispose(gl);
+    this.spare.dispose(gl);
+  }
+}
+
+class VoxelArena implements VoxelPageSink {
+  private readonly gl: WebGL2RenderingContext;
+  private readonly slots: VoxelSlot[] = [];
+  private readonly draws: VoxelDraw[] = [];
+  private readonly pending: VoxelSlot[] = [];
+  private count = 0;
+  private readonly anchors: ReturnType<VoxelMount['anchor']>[] = [];
+  private readonly visibility: number[] = [];
+  private bytes: Uint8Array = new Uint8Array(0);
+  private disposed = false;
+  private initial = true;
+  uploaded = 0;
+  constructor(
+    private readonly mount: VoxelMount,
+    private readonly faces: readonly VoxelFace[],
+    private readonly capacity: number,
+  ) {
+    this.gl = mount.renderer.getContext() as WebGL2RenderingContext;
+  }
+  support(placement: bigint, prop: number) {
+    this.anchors.push(this.mount.anchor(placement, prop));
+    this.visibility.push(0);
+  }
+  add(draw: VoxelDraw) {
+    this.draws.push(draw);
+  }
+  page(
+    tile: number,
+    memory: Uint32Array,
+    words: number,
+    count: number,
+    fractions: number,
+    ranks: number,
+    faces: number,
+    rows: number,
+    light: number,
+    shade: number,
+    bytes: number,
+  ) {
+    const draw = this.draws[tile];
+    if (!draw || this.disposed || this.gl.isContextLost()) return false;
+    const slot = (this.slots[tile] ??= new VoxelSlot(this.mount, draw, this.capacity));
+    if (!slot.spare.free(this.gl)) return false;
+    const bank = slot.spare;
+    slot.geometry = words !== 0;
+    this.pending[this.count++] = slot;
+    if (slot.geometry) {
+      const gl = this.gl;
+      if (count) {
+        gl.bindBuffer(gl.ARRAY_BUFFER, bank.buffer);
+        gl.bufferSubData(gl.ARRAY_BUFFER, 0, memory, words / 4, count * 2);
+        gl.bindBuffer(gl.ARRAY_BUFFER, null);
+      }
+      bank.geometry.instanceCount = count;
+      this.uploaded += count * 8;
+      if (!this.palette(bank, memory, fractions / 4, ranks, faces / 4, rows)) return false;
+    }
+    if (bytes !== 0 && bytes !== (draw.terrain ? 17 * 33 * 17 * 6 * 4 : 49152)) return false;
+    return this.lattice(bank, memory, shade || light, bytes || 4096);
+  }
+  private palette(
+    bank: VoxelBank,
+    memory: Uint32Array,
+    fractions: number,
+    ranks: number,
+    faces: number,
+    rows: number,
+  ) {
+    const table = bank.rows.image.data!;
+    let first = bank.rowsValid ? 33 : 0,
+      end = bank.rowsValid ? 0 : 1 + Math.ceil(rows / 64);
+    for (let i = 0; i < ranks; i++) {
+      const dst = (i + 1) * 4,
+        value = memory[fractions + i]!;
+      if (table[dst] === value) continue;
+      table[dst] = value;
+      first = 0;
+      end = Math.max(end, 1);
+    }
+    for (let i = 0; i < rows; i++) {
+      const src = faces + i * 3,
+        dst = (64 + i) * 4;
+      const face = this.faces[memory[src]!]!;
+      const uv = face.uv[memory[src + 1]!]!,
+        rule = memory[src + 2]!;
+      if (
+        table[dst] === face.layer &&
+        table[dst + 1] === uv &&
+        table[dst + 2] === face.tint &&
+        table[dst + 3] === rule
+      )
+        continue;
+      table[dst] = face.layer;
+      table[dst + 1] = uv;
+      table[dst + 2] = face.tint;
+      table[dst + 3] = rule;
+      first = Math.min(first, 1 + (i >> 6));
+      end = Math.max(end, 2 + (i >> 6));
+    }
+    if (end <= first) return true;
+    this.uploaded += (end - first) * 64 * 16;
+    bank.rowsValid = voxelWrite(this.mount.renderer, bank.rows, end - first, first);
+    return bank.rowsValid;
+  }
+  private lattice(bank: VoxelBank, memory: Uint32Array, offset: number, length: number) {
+    if (this.bytes.buffer !== memory.buffer) this.bytes = new Uint8Array(memory.buffer);
+    const lattice = bank.light.image.data!;
+    let first = bank.lightValid ? length : 0,
+      end = bank.lightValid ? 0 : length;
+    for (let i = 0; i < length; i++) {
+      const value = this.bytes[offset + i]!;
+      if (lattice[i] === value) continue;
+      first = Math.min(first, i);
+      end = i + 1;
+      lattice[i] = value;
+    }
+    if (end <= first) return true;
+    const start = first >> 8,
+      height = Math.ceil(end / 256) - start;
+    this.uploaded += height * 256;
+    bank.lightValid = voxelWrite(this.mount.renderer, bank.light, height, start);
+    return bank.lightValid;
+  }
+  anchor(id: number, visible: boolean) {
+    this.visibility[id] = visible ? 1 : -1;
+  }
+  current() {
+    return !this.disposed && this.mount.current() && !this.disposed && !this.gl.isContextLost();
+  }
+  ready() {
+    const gl = this.gl;
+    if (!this.current() || gl.getError() !== gl.NO_ERROR) return false;
+    if (!this.initial)
+      for (let i = 0; i < this.count; i++) {
+        const old = this.pending[i]!.live;
+        old.fence = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
+        if (!old.fence) return false;
+      }
+    if (!this.initial && this.count) gl.flush();
+    return true;
+  }
+  publish() {
+    for (let i = 0; i < this.count; i++) this.pending[i]!.publish(this.mount.root);
+    for (let i = 0; i < this.visibility.length; i++) {
+      if (!this.visibility[i]) continue;
+      const { spot, draws } = this.anchors[i]!;
+      for (let j = 0; j < draws.length; j++) draws[j]!.place(spot, this.visibility[i] === 1);
+    }
+    this.count = 0;
+    this.visibility.fill(0);
+    this.initial = false;
+  }
+  cancel() {
+    for (let i = 0; i < this.count; i++) {
+      const slot = this.pending[i]!;
+      slot.spare.lightValid = false;
+      slot.spare.rowsValid = false;
+      const old = slot.live;
+      if (old.fence) this.gl.deleteSync(old.fence);
+      old.fence = null;
+    }
+    this.count = 0;
+    this.visibility.fill(0);
+  }
+  dispose() {
+    this.disposed = true;
+    this.cancel();
+    for (const slot of this.slots) slot?.dispose(this.gl);
+    this.slots.length = 0;
+    this.draws.length = 0;
+    this.pending.length = 0;
+    this.anchors.length = 0;
+    this.visibility.length = 0;
+    this.bytes = new Uint8Array(0);
+  }
+}
+export { VoxelArena };
+export type { VoxelMount, VoxelFace };

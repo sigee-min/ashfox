@@ -1,0 +1,195 @@
+import { checkVoxel, type VoxelTileBounds } from '../../../spec/regionalVoxels';
+import { readVoxelRecords, voxelPlacement } from '../../../spec/voxelRecords';
+import { VoxelRuntime, type VoxelGeneration, type VoxelPoint } from './runtime';
+import { VoxelArena, type VoxelFace, type VoxelMount } from './arena';
+
+interface VoxelResident {
+  bytes: Uint8Array;
+  layers: number;
+  tile?: VoxelTileBounds;
+  /** Transform slices from the owning leaf, one per occurrence of this archetype. */
+  placements?: readonly DataView[];
+}
+interface VoxelBlockRow {
+  name: string;
+  palette: number;
+  state: number;
+  solid: boolean;
+  loss: number;
+  emission: number;
+  flags: number;
+  albedo: VoxelPoint;
+  ids: Uint16Array;
+}
+type VoxelSection = ReturnType<typeof readVoxelRecords>;
+interface VoxelBrick {
+  at: VoxelPoint;
+  frame: ReturnType<typeof voxelPlacement>;
+  transform: DataView;
+  section: VoxelSection;
+  grid: number;
+  light: number;
+  palette: number;
+  terrain: boolean;
+  panes: boolean;
+}
+function voxelCatalog(
+  section: VoxelSection,
+  faces: VoxelFace[],
+  blocks: VoxelBlockRow[],
+  mapping: Map<number, Uint16Array>,
+) {
+  const d = section.directory;
+  const uv = d.uv.map(([a, b, c, e, x, y]) => {
+    checkVoxel(x === 0 && y === 0);
+    const turned = a === 0 && b === 1 && c === -1 && e === 0;
+    checkVoxel(turned || (a === 1 && b === 0 && c === 0 && e === 1));
+    return Number(turned);
+  });
+  for (const material of d.materials) {
+    const rgb = material.tint ? parseInt(material.tint.slice(1), 16) : 0xffffff;
+    faces.push({
+      layer: material.layer ?? 0,
+      uv,
+      tint: ((rgb & 255) << 16) | (rgb & 0xff00) | (rgb >>> 16),
+    });
+  }
+  for (const { id, refs } of section.palettes.values()) {
+    const ids = new Uint16Array(refs.length / 3);
+    mapping.set(id, ids);
+    for (let i = 0; i < ids.length; i++) {
+      const collision = d.collisions[refs[i * 3]!]!;
+      const transmission = d.transmissions[refs[i * 3 + 1]!]!;
+      const material = d.materials[refs[i * 3 + 2]!]!;
+      const source = material.emission?.source;
+      blocks.push({
+        name: material.block,
+        palette: id,
+        state: i + 1,
+        solid: !!(collision.flags & 16),
+        flags: collision.flags,
+        albedo: material.albedo ?? [0, 0, 0],
+        loss: Math.max(1, Math.round(255 * (1 - transmission))),
+        emission: source ? Math.min(255, Math.ceil(source.radius)) : 0,
+        ids,
+      });
+    }
+  }
+}
+function voxelBricks(
+  runtime: VoxelRuntime,
+  input: VoxelResident,
+  section: VoxelSection,
+  bricks: VoxelBrick[],
+) {
+  const terrain = !!input.tile;
+  const panes = section.directory.materials.some((m) => !!m.tint);
+  const placements = terrain ? [new DataView(new ArrayBuffer(21))] : input.placements;
+  checkVoxel(placements?.length);
+  for (const transform of placements!) {
+    const frame = voxelPlacement(runtime.abi, transform);
+    checkVoxel((frame.id === 0n) === terrain);
+    for (const { at, palette, grid, light } of section.directory.bricks)
+      bricks.push({
+        at,
+        frame,
+        transform,
+        section,
+        palette: section.palettes.get(palette)!.id,
+        grid,
+        light,
+        terrain,
+        panes,
+      });
+  }
+  for (const p of section.directory.placements ?? [])
+    voxelPlacement(runtime.abi, section.slice(p.transform));
+  section.finish();
+}
+function voxelTileBytes(brick: VoxelBrick, ids: Uint16Array) {
+  const grid = brick.section.slice(brick.grid);
+  const light = brick.section.slice(brick.light);
+  const out = new Uint8Array(
+    brick.transform.byteLength + grid.byteLength + ids.byteLength + light.byteLength,
+  );
+  let offset = 0;
+  for (const data of [brick.transform, grid, ids, light]) {
+    out.set(new Uint8Array(data.buffer, data.byteOffset, data.byteLength), offset);
+    offset += data.byteLength;
+  }
+  return out;
+}
+function openVoxelRegion(
+  module: BufferSource,
+  generation: VoxelGeneration,
+  mount: VoxelMount,
+  residents: readonly VoxelResident[],
+) {
+  const faces: VoxelFace[] = [],
+    blocks: VoxelBlockRow[] = [],
+    bricks: VoxelBrick[] = [];
+  const mapping = new Map<number, Uint16Array>();
+  const arena = new VoxelArena(mount, faces, generation.quads);
+  const runtime = new VoxelRuntime(module, generation, arena);
+  try {
+    for (const input of residents) {
+      const section = readVoxelRecords(
+        runtime.abi,
+        input.bytes,
+        input.layers,
+        input.tile,
+        faces.length,
+      );
+      voxelCatalog(section, faces, blocks, mapping);
+      voxelBricks(runtime, input, section, bricks);
+    }
+    blocks.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+    for (const b of blocks) {
+      const mask = Number(b.solid);
+      b.ids[b.state - 1] = runtime.block(
+        b.name,
+        b.palette,
+        b.state,
+        mask,
+        b.emission,
+        b.loss,
+        b.loss === 255 ? 0 : 63,
+        b.solid ? 0 : 63,
+        b.flags,
+        b.albedo,
+      );
+    }
+    bricks.sort((a, b) =>
+      a.frame.id === b.frame.id
+        ? a.at[0] - b.at[0] || a.at[1] - b.at[1] || a.at[2] - b.at[2]
+        : a.frame.id < b.frame.id
+          ? -1
+          : 1,
+    );
+    for (const brick of bricks) {
+      runtime.tile(
+        brick.at,
+        brick.palette,
+        voxelTileBytes(brick, mapping.get(brick.palette)!),
+        brick.frame.id,
+        brick.section.slice(brick.light).byteLength,
+        brick.section.directory.size,
+      );
+      arena.add(brick);
+    }
+    runtime.open();
+    for (let i = 0; i < bricks.length; i++) {
+      const { frame, section } = bricks[i]!;
+      if (i && frame.id === bricks[i - 1]!.frame.id) continue;
+      for (const { cell, prop } of section.directory.anchors ?? []) {
+        arena.support(frame.id, prop);
+        runtime.support({ tile: i, x: cell[0]!, y: cell[1]!, z: cell[2]! });
+      }
+    }
+    return { runtime, arena, bricks, blocks };
+  } catch (error) {
+    runtime.dispose();
+    throw error;
+  }
+}
+export { openVoxelRegion };
