@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { atmosphereFromLook } from '../../../../packages/library/sdk/spec/lookAtmosphere';
 import * as lookWire from '../../../../packages/library/sdk/spec/lookWire';
-import { POST_QUALITY_TIERS } from '../../../../packages/library/sdk/spec/post';
+import { POST_BLOOM } from '../../../../packages/library/sdk/spec/post';
 import { resolveLook } from '../../src/compiler/look/resolve';
 import { presetSchemas } from '../../src/project/world/presetSchema';
 import { runBrowserModule, THREE_TEST_PRELUDE } from '../support/chromeHarness';
@@ -13,22 +13,12 @@ const read = (p: string) => fs.readFileSync(path.resolve(__dirname, '../../../..
 const postGlsl = read('packages/library/sdk/three/adapters/v185/shaders/post.glsl');
 const pomGlsl = read('packages/library/sdk/three/adapters/v185/shaders/worldPom.glsl');
 
-// Hard-cut invariants: deleted tone-curve/bloom hacks, duplicate shader variance boost, and tier bloom specs.
+// Hard-cut invariants: deleted tone-curve hacks and duplicate shader variance boost.
 assert.ok(!postGlsl.includes('toeLift') && !postGlsl.includes('shadowToe'), 'old film hacks');
-assert.ok(!postGlsl.includes('clamp(uBlendWeight, 0.0, 1.0)) * 1.18'), '1.18 bloom inflation');
 assert.ok(
   !pomGlsl.includes('ashfoxSpecularAaRoughness') && !pomGlsl.includes('wetFilm'),
   'wet GGX',
 );
-for (const t of ['ultra', 'high', 'balanced', 'mobile'] as const) {
-  const s = POST_QUALITY_TIERS[t];
-  const ok =
-    t === 'mobile'
-      ? !s.enabled && s.bloomIntensity === 0
-      : s.enabled && s.bloomThreshold > 0.3 && s.bloomThreshold < 0.6 && s.bloomIntensity > 0.5;
-  assert.ok(ok, `${t}: ${JSON.stringify(s)}`);
-}
-
 // Real Chrome WebGL2 table-driven probe: neutral AgX shoulder, determinism, and bloom separation.
 const BROWSER_PROBE = `
 import * as THREE from 'three';
@@ -67,15 +57,15 @@ export async function run(p: { postGlsl: string }) {
     uUseGtao: { value: 1 }, uUseSsr: { value: 0 }, uUseBloom: { value: 1 }, uUseAgx: { value: 1 }, uUseTaa: { value: 0 },
     uUseAutoExposure: { value: 0 }, uUseShafts: { value: 0 }, uDebugView: { value: 0 },
   });
-  const compCases: [number | number[], number[], number, number][] = [[0,[0,0,0],1,1],[0.03,[0,0,0],1,1],[0.18,[0,0,0],1,1],[2,[0,0,0],1,1],[4,[0,0,0],1,1],[16,[0,0,0],1,1],[[0.4,0.2,0.05],[0.2,0.1,0.02],1.1,1],[[0.4,0.2,0.05],[0.2,0.1,0.02],1.1,1],[0.2,[0,0,0],1,0],[0.2,[0,0,0],2,0]];
+  const compCases: [number | number[], number[], number, number][] = [[0,[0,0,0],1,1],[0.03,[0,0,0],1,1],[0.18,[0,0,0],1,1],[2,[0,0,0],1,1],[4,[0,0,0],1,1],[16,[0,0,0],1,1],[[0.4,0.2,0.05],[0.2,0.1,0.02],1.1,1],[[0.4,0.2,0.05],[0.2,0.1,0.02],1.1,1],[0.2,[0,0,0],1,0],[0.2,[0,0,0],2,0],[1,[0,0,0],4,1]];
   const comp = compCases.map(([rgb, bl, ev, agx]) => {
     cMat.uniforms.uSceneColorTex!.value = cMat.uniforms.uTaaTex!.value = tex(v4(rgb));
     cMat.uniforms.uBloomTex!.value = tex(v4(bl)); cMat.uniforms.uExposureMul!.value = ev; cMat.uniforms.uUseAgx!.value = agx;
     return render(cMat);
   });
-  const bMat = mk(core + '\\n' + sec(p.postGlsl, 'bloomExtractFrag'), { uEmissiveTex: { value: zero4 }, uSceneColorTex: { value: zero4 }, uThreshold: { value: 0.38 }, uKnee: { value: 0.38 }, uSceneThreshold: { value: 1.25 }, uSceneKnee: { value: 0.45 } });
-  const bloomCases: [number[], number | number[]][] = [[[3.5,1.8,0.4,1],0.05],[[0,0,0,0],0.75],[[0,0,0,0],[4,3.6,2.8]]];
-  const bloom = bloomCases.map(([em, rgb]) => { bMat.uniforms.uEmissiveTex!.value = tex(em); bMat.uniforms.uSceneColorTex!.value = tex(v4(rgb)); return render(bMat); });
+  const bMat = mk(core + '\\n' + sec(p.postGlsl, 'bloomExtractFrag'), { uSceneColorTex: { value: zero4 }, uExposureTex: { value: zero4 }, uThreshold: { value: ${POST_BLOOM.onset + POST_BLOOM.knee} }, uKnee: { value: ${POST_BLOOM.knee} }, uExposureMul: { value: 1 } });
+  const bloomCases: [number | number[], number][] = [[[3.5,1.8,0.4],1],[0.5,2],[[4,3.6,2.8],1],[[1,0.9,0.7],4]];
+  const bloom = bloomCases.map(([rgb, gain]) => { bMat.uniforms.uSceneColorTex!.value = tex(v4(rgb)); bMat.uniforms.uExposureMul!.value = gain; return render(bMat); });
   [cMat, bMat].forEach((m) => m.dispose()); trash.forEach((t) => t.dispose()); rt.dispose(); geo.dispose();
   const glErr = gl.getError(); r.dispose();
   return { comp, bloom, glErr };
@@ -86,7 +76,7 @@ registerTest(
     BROWSER_PROBE,
     { postGlsl },
     path.resolve(__dirname, '../support'),
-  ).then(({ comp, bloom: [bL, bW, bS], glErr }) => {
+  ).then(({ comp, bloom: [bL, bW, bS, split], glErr }) => {
     const [z, , mid, , , , detA, detB, lin1, lin2] = comp;
     assert.equal(glErr, 0, 'WebGL2 film response probe error');
     assert.deepEqual(z, [0, 0, 0], 'black floor must stay anchored at 0');
@@ -98,6 +88,8 @@ registerTest(
     );
     assert.deepEqual(detA, detB, 'equal-input film replay must be deterministic');
     assert.ok(lin2![0]! > lin1![0]!, 'bypass linear exposure must scale monotonically');
+    assert.deepEqual(comp[10], comp[4], 'equal exposed radiance must reach the same AgX value');
+    assert.deepEqual(split, bS, 'bloom must depend on exposed radiance alone');
     assert.ok(bL![0]! > bL![1]! && bL![1]! > bL![2]! && bL![0]! > 1, `lamp bloom ${bL}`);
     assert.ok(bW![0]! < 0.001 && bS![0]! > 0.5 && bS![0]! > bS![2]!, `wall/sun ${bW} ${bS}`);
     console.log('filmResponse: single neutral AgX film and bloom separation verified');

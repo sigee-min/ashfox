@@ -1,5 +1,6 @@
 import regionalVectors from '../../../../library/sdk/spec/regionalVectors.json';
 import { compareText } from '@ashfox/internal-contracts';
+import { POST_BLOOM } from '../../../../library/sdk/spec/post';
 import type { HookAstValue, HookSchemaDecl, HookSchemaField } from '../../hooks/contract';
 import { resolveSdkMajor, type GeneratedSdkFile, type SdkGenerationOptions } from '../contract';
 import {
@@ -333,6 +334,14 @@ const renderHooksModule = (
   ].join('\n');
 };
 
+const bloomRs = `// Generated from spec/post.ts by emitBevySdk.
+pub(super) const BLOOM: super::BloomPlan = super::BloomPlan {
+    onset: ${POST_BLOOM.onset}_f32,
+    knee: ${POST_BLOOM.knee}_f32,
+    energy: ${POST_BLOOM.energy}_f32,
+};
+`;
+
 /** Emit the validated Bevy `=0.20.1` workspace with allowlisted relative paths and generated hooks. */
 export const emitBevySdk = (options?: SdkGenerationOptions): readonly GeneratedSdkFile[] => {
   resolveSdkMajor('bevy', options?.major);
@@ -349,6 +358,11 @@ export const emitBevySdk = (options?: SdkGenerationOptions): readonly GeneratedS
     return Object.freeze({ target: 'bevy' as const, fileName: `bevy/${rel}`, content });
   });
   files.push(
+    Object.freeze({
+      target: 'bevy' as const,
+      fileName: 'bevy/look/src/bloom.rs',
+      content: bloomRs,
+    }),
     Object.freeze({
       target: 'bevy' as const,
       fileName: 'spec/regionalVectors.json',

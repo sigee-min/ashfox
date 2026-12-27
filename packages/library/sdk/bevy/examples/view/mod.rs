@@ -90,6 +90,9 @@ impl ViewPose {
         lens.fov = self.fov.to_radians() as f32;
         if self.camera_cut {
             use bevy::camera::CameraProjection;
+            camera
+                .entry::<ashfox_bevy::AshfoxLookCamera>()
+                .and_modify(|mut look| look.set_changed());
             // An absent component leaves the extracted view's previous value
             // untouched. Seed the cut with zero camera motion instead.
             let world_from_view = transform.to_matrix();

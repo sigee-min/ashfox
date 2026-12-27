@@ -758,6 +758,7 @@ export const createRoomLight = (getSlots: () => Sources) => {
   const previous: (RankedLight | undefined)[] = [];
   let cell = 0;
   let ev = 0;
+  let target = 0;
   const frame = new THREE.Matrix4();
   return {
     frame,
@@ -785,6 +786,9 @@ export const createRoomLight = (getSlots: () => Sources) => {
     get cell() {
       return cell;
     },
+    resetExposure() {
+      ev = target;
+    },
     get ev() {
       return ev;
     },
@@ -810,7 +814,7 @@ export const createRoomLight = (getSlots: () => Sources) => {
         lamps.uAshfoxRoomCell.value = cell;
       }
       const room = rooms.find((r) => r.box.containsPoint(eye));
-      const target = meter(room, lamps, slots, schedule);
+      target = meter(room, lamps, slots, schedule);
       if (dt > 0) ev = THREE.MathUtils.damp(ev, target, target > ev ? 2 : 4, dt);
       else if (dt === 0) ev = target;
       if (Math.abs(ev - target) < 1e-4) ev = target;

@@ -7,6 +7,7 @@ import {
   DEFAULT_AUTO_EXPOSURE,
   DEFAULT_POST_FILM_GRADE,
   DEFAULT_POST_PASS_FLAGS,
+  POST_BLOOM,
   TEMPORAL_CAMERA_TIERS,
   validateAutoExposureConfig,
   type AutoExposureConfig,
@@ -259,16 +260,16 @@ export function createPostPassMaterials(
       all.push(mat);
       return mat;
     })(),
-    bloomExtract: mk('bloomExtractFrag', 'uEmissiveTex uSceneColorTex', {
-      uThreshold: 0.38,
-      uKnee: 0.38,
-      uSceneThreshold: 1.25,
-      uSceneKnee: 0.45,
+    bloomExtract: mk('bloomExtractFrag', 'uSceneColorTex uExposureTex', {
+      uThreshold: POST_BLOOM.onset + POST_BLOOM.knee,
+      uKnee: POST_BLOOM.knee,
+      uExposureMul: 1,
+      uUseAutoExposure: 0,
     }),
     bloomDown: mk('bloomDownFrag', 'uSourceTex', { uTexelSize: s.texelTmp }),
     bloomUp: mk('bloomUpFrag', 'uSourceTex uBaseTex', {
       uTexelSize: s.texelTmp,
-      uBlendWeight: 0.62,
+      uBlendWeight: 1,
     }),
     lumaInit: mk('lumaInitFrag', 'uSceneColorTex uShaftTex', {
       uTexelSize: s.texelFull,
@@ -288,7 +289,6 @@ export function createPostPassMaterials(
       uDarkSpeed: ae.adaptDarkSpeed,
       uDtSeconds: 1 / 60,
       uManualEv: 0,
-      uAutoExposure: 0,
       uReset: 1,
     }),
     taa: mk('taaFrag', `${baseTex} uTaaHistoryTex`, {
@@ -306,7 +306,7 @@ export function createPostPassMaterials(
         ...shaft,
         uEmissiveTex: emptyEmissiveTex,
         uExposureMul: 1,
-        uBloomIntensity: 0.5,
+        uBloomIntensity: POST_BLOOM.energy,
         uIndirectShare: 0.85,
         uVignetteStrength: 0,
         uEffectWeight: 1,

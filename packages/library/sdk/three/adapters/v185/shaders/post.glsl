@@ -156,18 +156,14 @@ vec3 ashfoxPostStormEnvRadiance(
   return max(dayOvercast, vec3(0.0)) * groundDim;
 }
 
-vec3 ashfoxPostBloomThreshold(vec3 emissiveLinear, float threshold, float knee) {
-  vec3 c = max(emissiveLinear, vec3(0.0));
+vec3 ashfoxPostBloomThreshold(vec3 exposedLinear, float threshold, float knee) {
+  vec3 c = max(exposedLinear, vec3(0.0));
   float br = max(c.r, max(c.g, c.b));
   float k = max(knee, 1e-4);
   float soft = clamp(br - threshold + k, 0.0, 2.0 * k);
   soft = (soft * soft) / (4.0 * k);
   float contrib = max(soft, br - threshold) / max(br, 1e-4);
   return c * max(contrib, 0.0);
-}
-
-float ashfoxPostKarisWeight(vec3 colorLinear) {
-  return 1.0 / (1.0 + max(ashfoxPostLuma(max(colorLinear, vec3(0.0))), 0.0));
 }
 
 vec3 ashfoxPostClipAabb(vec3 minC, vec3 maxC, vec3 history) {
@@ -226,7 +222,9 @@ vec3 ashfoxPostAgxLinear(vec3 colorLinear, float exposureMul) {
   c = max(c, vec3(1e-10));
   c = log2(c);
   c = (c - vec3(-12.47393)) / (4.026069 - (-12.47393));
-  c = clamp(c, vec3(0.0), vec3(1.0));
+  // Fit over-range highlights to the AgX ceiling without clipping RGB independently.
+  c -= vec3(max(max(c.r, max(c.g, c.b)) - 1.0, 0.0));
+  c = max(c, vec3(0.0));
   c = ashfoxPostAgxContrast(c);
   c = ashfoxPostAgxOutset(c);
   c = max(c, vec3(0.0));
@@ -249,27 +247,6 @@ vec3 ashfoxPostApplyGtao(vec3 sceneLinear, vec3 emissiveLinear, float ao, float 
   vec3 base = max(sceneLinear - max(emissiveLinear, vec3(0.0)), vec3(0.0));
   float factor = mix(1.0, clampedAo, clamp(indirectShare, 0.0, 1.0));
   return base * factor + max(emissiveLinear, vec3(0.0));
-}
-
-vec3 ashfoxPostComposite(
-  vec3 sceneLinear,
-  vec3 emissiveLinear,
-  float ao,
-  vec3 ssrLinear,
-  float ssrWeight,
-  vec3 bloomLinear,
-  float exposureMul,
-  float bloomIntensity,
-  float indirectShare,
-  int applyAgx
-) {
-  vec3 lit = ashfoxPostApplyGtao(sceneLinear, emissiveLinear, ao, indirectShare);
-  lit = mix(lit, max(ssrLinear, vec3(0.0)), clamp(ssrWeight, 0.0, 1.0));
-  lit += max(bloomLinear, vec3(0.0)) * max(bloomIntensity, 0.0);
-  if (applyAgx != 0) {
-    return ashfoxPostAgxLinear(lit, exposureMul);
-  }
-  return clamp(lit * exposureMul, vec3(0.0), vec3(1.0));
 }
 
 // Phase 2 camera optics: auto-exposure metering, asymmetric adaptation, and TAA resolve.
@@ -1326,35 +1303,23 @@ void main() {
 }
 
 // @section bloomExtractFrag
-uniform sampler2D uEmissiveTex;
 uniform sampler2D uSceneColorTex;
 uniform sampler2D uExposureTex;
 uniform float uThreshold;
 uniform float uKnee;
-uniform float uSceneThreshold;
-uniform float uSceneKnee;
+uniform float uExposureMul;
 uniform int uUseAutoExposure;
 
 in vec2 vUv;
 out vec4 outColor;
 
 void main() {
-  vec4 em = texture(uEmissiveTex, vUv);
-  // Emissive buffer isolates authored lamps/cores, so warm lantern halos glow cleanly with zero sky milkiness.
-  vec3 emBloom = ashfoxPostBloomThreshold(em.rgb * em.a, uThreshold, uKnee) * 2.25;
-  vec3 sceneRgb = max(texture(uSceneColorTex, vUv).rgb, vec3(0.0));
-  // Threshold in exposed linear space so dry diffuse walls (<= 1.0 exposed white) stay out of bloom.
-  float expScale = uUseAutoExposure != 0
-    ? max(texelFetch(uExposureTex, ivec2(0, 0), 0).b, 1e-4)
-    : 1.0;
-  vec3 sceneBloom = ashfoxPostBloomThreshold(sceneRgb * expScale, uSceneThreshold, uSceneKnee) / expScale * 0.65;
-  vec3 bloom = emBloom + sceneBloom;
-  // Gentle firefly damper preserves true HDR peak hierarchy (no 1/(1+luma) flattening of lamps/sun).
-  float bLum = ashfoxPostLuma(bloom);
-  bloom *= 1.0 / (1.0 + bLum * 0.05);
-  float peak = max(bloom.r, max(bloom.g, bloom.b));
-  if (peak > 14.0) bloom *= 14.0 / peak;
-  outColor = vec4(bloom, 1.0);
+  // Scene RGB already includes emission and EV100. Apply only the camera residual.
+  float gain = uUseAutoExposure != 0 ? texelFetch(uExposureTex, ivec2(0), 0).b : uExposureMul;
+  vec3 exposed = texture(uSceneColorTex, vUv).rgb * gain;
+  // Use the spare channel for the local mean peak, in units of the bloom onset.
+  float peak = max(exposed.r, max(exposed.g, exposed.b));
+  outColor = vec4(ashfoxPostBloomThreshold(exposed, uThreshold, uKnee), peak / (uThreshold - uKnee));
 }
 
 // @section bloomDownFrag
@@ -1367,16 +1332,16 @@ out vec4 outColor;
 
 void main() {
   vec2 o = uTexelSize;
-  vec3 sum = texture(uSourceTex, vUv).rgb * 4.0;
-  sum += texture(uSourceTex, clamp(vUv + vec2(-o.x, -o.y), vec2(0.0), vec2(1.0))).rgb;
-  sum += texture(uSourceTex, clamp(vUv + vec2(o.x, -o.y), vec2(0.0), vec2(1.0))).rgb;
-  sum += texture(uSourceTex, clamp(vUv + vec2(-o.x, o.y), vec2(0.0), vec2(1.0))).rgb;
-  sum += texture(uSourceTex, clamp(vUv + vec2(o.x, o.y), vec2(0.0), vec2(1.0))).rgb;
-  outColor = vec4(sum * 0.125, 1.0);
+  vec4 sum = texture(uSourceTex, vUv) * 4.0;
+  sum += texture(uSourceTex, clamp(vUv + vec2(-o.x, -o.y), vec2(0.0), vec2(1.0)));
+  sum += texture(uSourceTex, clamp(vUv + vec2(o.x, -o.y), vec2(0.0), vec2(1.0)));
+  sum += texture(uSourceTex, clamp(vUv + vec2(-o.x, o.y), vec2(0.0), vec2(1.0)));
+  sum += texture(uSourceTex, clamp(vUv + vec2(o.x, o.y), vec2(0.0), vec2(1.0)));
+  outColor = sum * 0.125;
 }
 
 // @section bloomUpFrag
-// Energy-normalized Dual-Kawase 8-tap tent upsample accumulated into pooled mip base.
+// Dual-Kawase 8-tap tent. Carry the broadest mean through the reconstruction.
 uniform sampler2D uSourceTex;
 uniform sampler2D uBaseTex;
 uniform vec2 uTexelSize;
@@ -1387,18 +1352,21 @@ out vec4 outColor;
 
 void main() {
   vec2 o = uTexelSize;
-  vec3 s = texture(uSourceTex, clamp(vUv + vec2(-o.x * 2.0, 0.0), vec2(0.0), vec2(1.0))).rgb;
-  s += texture(uSourceTex, clamp(vUv + vec2(-o.x, o.y), vec2(0.0), vec2(1.0))).rgb * 2.0;
-  s += texture(uSourceTex, clamp(vUv + vec2(0.0, o.y * 2.0), vec2(0.0), vec2(1.0))).rgb;
-  s += texture(uSourceTex, clamp(vUv + vec2(o.x, o.y), vec2(0.0), vec2(1.0))).rgb * 2.0;
-  s += texture(uSourceTex, clamp(vUv + vec2(o.x * 2.0, 0.0), vec2(0.0), vec2(1.0))).rgb;
-  s += texture(uSourceTex, clamp(vUv + vec2(o.x, -o.y), vec2(0.0), vec2(1.0))).rgb * 2.0;
-  s += texture(uSourceTex, clamp(vUv + vec2(0.0, -o.y * 2.0), vec2(0.0), vec2(1.0))).rgb;
-  s += texture(uSourceTex, clamp(vUv + vec2(-o.x, -o.y), vec2(0.0), vec2(1.0))).rgb * 2.0;
+  vec4 s = texture(uSourceTex, clamp(vUv + vec2(-o.x * 2.0, 0.0), vec2(0.0), vec2(1.0)));
+  s += texture(uSourceTex, clamp(vUv + vec2(-o.x, o.y), vec2(0.0), vec2(1.0))) * 2.0;
+  s += texture(uSourceTex, clamp(vUv + vec2(0.0, o.y * 2.0), vec2(0.0), vec2(1.0)));
+  s += texture(uSourceTex, clamp(vUv + vec2(o.x, o.y), vec2(0.0), vec2(1.0))) * 2.0;
+  s += texture(uSourceTex, clamp(vUv + vec2(o.x * 2.0, 0.0), vec2(0.0), vec2(1.0)));
+  s += texture(uSourceTex, clamp(vUv + vec2(o.x, -o.y), vec2(0.0), vec2(1.0))) * 2.0;
+  s += texture(uSourceTex, clamp(vUv + vec2(0.0, -o.y * 2.0), vec2(0.0), vec2(1.0)));
+  s += texture(uSourceTex, clamp(vUv + vec2(-o.x, -o.y), vec2(0.0), vec2(1.0))) * 2.0;
   vec3 base = texture(uBaseTex, vUv).rgb;
-  // Energy-balanced additive Dual-Kawase tent reconstruction preserves small lantern cores & smooth wide halos.
-  float w = clamp(uBlendWeight, 0.0, 1.0);
-  outColor = vec4(base * (1.0 - 0.18 * w) + s * (1.0 / 12.0) * (0.78 * w), 1.0);
+  s /= 12.0;
+  // A bright field blends to unit response. For isolated peaks, accumulate the
+  // fine level by its occupied area, bounded to one child of the 2x2 footprint.
+  float coverage = clamp(s.a, 0.0, 1.0);
+  float fine = (1.0 - uBlendWeight * coverage) / max(coverage, 0.25);
+  outColor = vec4(base * fine + s.rgb * uBlendWeight, s.a);
 }
 
 // @section lumaInitFrag
@@ -1428,11 +1396,8 @@ void main() {
         if (uUseShafts != 0) {
           lin += max(texture(uShaftTex, suv).rgb, vec3(0.0)) * uShaftIntensity;
         }
-        // Down-weight isolated HDR glare spikes so camera cuts across lanterns meter steadily.
-        float lumPeak = ashfoxPostLuma(max(lin, vec3(0.0)));
-        float spikeWeight = w / (1.0 + max(0.0, lumPeak - 3.0) * 0.25);
-        sumLog += ashfoxPostLogLum(lin, uMinLum, uMaxLum) * spikeWeight;
-        sumW += spikeWeight;
+        sumLog += ashfoxPostLogLum(lin, uMinLum, uMaxLum) * w;
+        sumW += w;
       }
     }
   }
@@ -1468,25 +1433,28 @@ uniform float uBrightSpeed;
 uniform float uDarkSpeed;
 uniform float uDtSeconds;
 uniform float uManualEv;
-uniform int uAutoExposure;
 uniform int uReset;
 
 in vec2 vUv;
 out vec4 outColor;
 
 void main() {
-  if (uAutoExposure == 0) {
-    float mul = exp2(uManualEv);
-    outColor = vec4(uManualEv, uManualEv, mul, mul);
-    return;
-  }
+  // Trim the darkest and brightest occupied regions of the 4x4 log meter.
   vec2 luma = vec2(0.0);
+  vec2 low = vec2(0.0), high = vec2(0.0);
+  int count = 0;
   for (int y = 0; y < 4; y++) {
     for (int x = 0; x < 4; x++) {
-      luma += texelFetch(uLumaTex, ivec2(x, y), 0).rg;
+      vec2 tile = texelFetch(uLumaTex, ivec2(x, y), 0).rg;
+      if (tile.y <= 0.0) continue;
+      if (count == 0 || tile.x * low.y < low.x * tile.y) low = tile;
+      if (count == 0 || tile.x * high.y >= high.x * tile.y) high = tile;
+      luma += tile;
+      count++;
     }
   }
-  float avgLogLum = luma.g > 1e-4 ? (luma.r / luma.g) : log(max(uKeyValue, 1e-4));
+  if (count > 2) luma -= low + high;
+  float avgLogLum = luma.g > 1e-4 ? luma.r / luma.g : log(uKeyValue);
   // Anchor auto-exposure around authored intent with gentle bounded adaptation.
   float anchorEv = clamp(uManualEv, uMinEv, uMaxEv);
   float evLo = max(uMinEv, anchorEv - 1.25);
@@ -1839,16 +1807,11 @@ void main() {
     }
     if (uEffectWeight < 1.0) lit = mix(unreflected, lit, uEffectWeight);
   }
-  lit += max(bloom, vec3(0.0)) * max(uBloomIntensity, 0.0);
+  // The pyramid carries exposed excess. Only the scene still needs the residual.
+  vec3 exposed = lit * expMul + bloom * uBloomIntensity;
   vec3 lin;
   if (uUseAgx != 0) {
-    // Roll off only the gain above diffuse white. Keep the original HDR range at
-    // unity exposure and scale RGB together before the AgX log ceiling loses hue.
-    float peak = max(lit.r, max(lit.g, lit.b));
-    float knee = max(1.0, peak);
-    float excess = peak * expMul - knee;
-    if (excess > 0.0) expMul = (knee + log(1.0 + excess)) / peak;
-    vec3 c = ashfoxPostAgxLinear(lit, expMul);
+    vec3 c = ashfoxPostAgxLinear(exposed, 1.0);
     c = ashfoxFilmGrade(
       c, uGradeSaturation, uGradeShadowFade, uGradeHighlightFade, uGradeContrast
     );
@@ -1856,7 +1819,7 @@ void main() {
     float vig = 1.0 - clamp(uVignetteStrength, 0.0, 0.5) * smoothstep(0.48, 1.6, vigR2);
     lin = clamp(c * vig, vec3(0.0), vec3(1.0));
   } else {
-    lin = clamp(lit * expMul, vec3(0.0), vec3(1.0));
+    lin = clamp(exposed, vec3(0.0), vec3(1.0));
   }
   outColor = vec4(ashfoxPostLinearToSrgb(lin) * scene.a, scene.a);
 }

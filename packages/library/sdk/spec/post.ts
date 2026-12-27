@@ -50,16 +50,9 @@ export const DEFAULT_POST_FILM_GRADE = Object.freeze({
   contrast: 1.0,
 });
 
-/** Exposed-linear diffuse white anchor for scene HDR bloom (onset = threshold - knee = 1.0). */
-export const POST_SCENE_BLOOM_WHITE = 1.0 as const;
-export const POST_SCENE_BLOOM_KNEE = 0.25 as const;
-export const POST_SCENE_BLOOM_THRESHOLD = POST_SCENE_BLOOM_WHITE + POST_SCENE_BLOOM_KNEE;
-/** Scene HDR bloom gain applied before the Dual-Kawase pyramid (separate from emissive bloom). */
-export const POST_SCENE_BLOOM_GAIN = 0.65 as const;
-/** Dual-Kawase tent upsample blend weight law shared between Three.js and Bevy `BloomPlan`. */
-export const POST_BLOOM_UP_BASE_WEIGHT = 0.58 as const;
-export const POST_BLOOM_UP_COARSE_DELTA = 0.14 as const;
-export const POST_BLOOM_UP_ENERGY_SCALE = 0.78 as const;
+/** Bloom in exposed linear RGB. The soft knee starts at diffuse white.
+ * Energy scales the filtered excess once, before the display transform. */
+export const POST_BLOOM = Object.freeze({ onset: 1, knee: 0.25, energy: 0.65 });
 
 /** Closed numeric bounds for look_preset film grade controls. */
 export const POST_FILM_GRADE_LIMITS = Object.freeze({
@@ -217,9 +210,6 @@ export interface PostTierSpec {
   readonly gtaoRadiusM: number;
   readonly gtaoPower: number;
   readonly bloomMips: number;
-  readonly bloomThreshold: number;
-  readonly bloomKnee: number;
-  readonly bloomIntensity: number;
   readonly historyAlpha: number;
   readonly transientBudgetMb: number;
   readonly gpuBudgetMs: number;
@@ -238,9 +228,6 @@ export const POST_QUALITY_TIERS: Readonly<Record<LookQualityTier, PostTierSpec>>
     gtaoRadiusM: 2.0,
     gtaoPower: 1.8,
     bloomMips: 7,
-    bloomThreshold: 0.36,
-    bloomKnee: 0.38,
-    bloomIntensity: 0.88,
     historyAlpha: 0.08,
     transientBudgetMb: 160,
     gpuBudgetMs: 4,
@@ -256,9 +243,6 @@ export const POST_QUALITY_TIERS: Readonly<Record<LookQualityTier, PostTierSpec>>
     gtaoRadiusM: 1.75,
     gtaoPower: 1.7,
     bloomMips: 6,
-    bloomThreshold: 0.38,
-    bloomKnee: 0.38,
-    bloomIntensity: 0.82,
     historyAlpha: 0.1,
     transientBudgetMb: 96,
     gpuBudgetMs: 2.8,
@@ -274,9 +258,6 @@ export const POST_QUALITY_TIERS: Readonly<Record<LookQualityTier, PostTierSpec>>
     gtaoRadiusM: 1.45,
     gtaoPower: 1.55,
     bloomMips: 5,
-    bloomThreshold: 0.42,
-    bloomKnee: 0.36,
-    bloomIntensity: 0.72,
     historyAlpha: 0.12,
     transientBudgetMb: 64,
     gpuBudgetMs: 1.8,
@@ -292,9 +273,6 @@ export const POST_QUALITY_TIERS: Readonly<Record<LookQualityTier, PostTierSpec>>
     gtaoRadiusM: 0,
     gtaoPower: 1,
     bloomMips: 0,
-    bloomThreshold: 1,
-    bloomKnee: 0.2,
-    bloomIntensity: 0,
     historyAlpha: 0,
     transientBudgetMb: 0,
     gpuBudgetMs: 0.4,

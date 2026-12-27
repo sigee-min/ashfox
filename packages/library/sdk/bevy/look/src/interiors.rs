@@ -636,7 +636,7 @@ impl Field {
 }
 
 type RoomCamera = (
-    &'static AshfoxLookCamera,
+    Ref<'static, AshfoxLookCamera>,
     &'static GlobalTransform,
     &'static mut Exposure,
 );
@@ -819,8 +819,16 @@ impl RoomBindings<'_, '_> {
                 ((lux / (1.2 * PI)).log2() - exposure.exposure_ev as f32).clamp(lo, hi)
             });
             let dt = time.map_or(0., Time::delta_secs);
-            if ev.ev100 != target {
-                ev.ev100 += (target - ev.ev100) * (1. - (-dt * 4.).exp());
+            if ev.ev100 == target {
+                continue;
+            }
+            // Start a new binding or camera cut at its own meter reading.
+            if cam.is_changed() || ev.is_changed() {
+                ev.ev100 = target;
+            } else {
+                // Higher EV100 reduces light. Adapt to bright rooms faster.
+                let speed = if target > ev.ev100 { 4. } else { 2. };
+                ev.ev100 += (target - ev.ev100) * (1. - (-dt * speed).exp());
             }
         }
     }
