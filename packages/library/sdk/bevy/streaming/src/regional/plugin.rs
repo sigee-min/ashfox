@@ -62,7 +62,7 @@ pub struct AshfoxRegionalConfig {
     pub budget: RegionalBudget,
     /// Lifts the upload bounds, for a still picture.
     pub still: bool,
-    /// Maximum time from the open request to a playable or captured view.
+    /// Maximum time for the index request and for each accepted generation to become playable.
     pub timeout: std::time::Duration,
 }
 
@@ -126,8 +126,7 @@ pub(crate) struct RegionalRenderer;
 struct Load {
     key: AssetKey,
     taken: u64,
-    started: std::time::Instant,
-    timeout: std::time::Duration,
+    deadline: Option<std::time::Instant>,
 }
 
 /// The regional world being streamed.
@@ -316,15 +315,14 @@ fn follow_request(
         state.load = Some(Load {
             key,
             taken: 0,
-            started: std::time::Instant::now(),
-            timeout: config.timeout,
+            deadline: std::time::Instant::now().checked_add(config.timeout),
         });
     }
     if state.error.is_none()
         && let Some(load) = &state.load
-        && load.started.elapsed() >= load.timeout
     {
-        if load.taken == 0 {
+        let elapsed = |deadline| std::time::Instant::now() >= deadline;
+        if load.taken == 0 && load.deadline.is_some_and(elapsed) {
             tracker.cancel(&load.key, &mut commands);
             state.fail(
                 &mut commands,
@@ -332,10 +330,11 @@ fn follow_request(
             );
             return;
         }
-        if let Some(open) = state.next.as_mut().filter(|o| !o.announced) {
+        let expired = |o: &&mut OpenWorld| !o.announced && o.deadline.is_some_and(elapsed);
+        if let Some(open) = state.next.as_mut().filter(expired) {
             open.failure
                 .get_or_insert_with(|| "replacement spawn deadline".into());
-        } else if let Some(open) = state.open.as_mut().filter(|o| !o.announced) {
+        } else if let Some(open) = state.open.as_mut().filter(expired) {
             let dependency = if !open.collision.ready {
                 "collision"
             } else if !open.covers() {
@@ -379,7 +378,7 @@ fn follow_request(
                 world.key.as_str().to_owned(),
                 source,
                 found,
-                config.budget,
+                &config,
             );
             if state.open.as_ref().is_some_and(OpenWorld::covers) {
                 state.next = Some(new);
@@ -560,7 +559,7 @@ fn drive_regional_world(
     };
     #[cfg(feature = "render")]
     let view = view && (!host.config.still || open.stream.query_only || open.picture.complete());
-    if open.collision.ready && view && (!host.config.still || stats.settled) {
+    if open.collision.ready && (open.announced || view && (!host.config.still || stats.settled)) {
         open.publish_collision(&mut commands);
         if !open.announced {
             open.announced = true;

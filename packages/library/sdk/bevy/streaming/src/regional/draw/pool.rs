@@ -99,7 +99,8 @@ pub(super) fn extract(
     pending.presentation = state
         .open
         .as_ref()
-        .filter(|open| !open.announced && open.covers() && !open.picture.interiors.inside_pending)
+        .filter(|o| !o.announced && !o.picture.interiors.inside_pending)
+        .filter(|o| o.stream.stats().ready_for_view)
         .map(|open| open.picture.presented.clone());
     pending.extracted = Some(std::time::Instant::now());
     pending.transfers.append(&mut source.0.lock().unwrap());
@@ -130,13 +131,7 @@ pub(super) fn write(
     pending.transfers.retain_mut(|change| {
         match change {
             Change::Layer(transfer) => {
-                if transfer.cancelled() {
-                    return false;
-                }
-                let Some(gpu) = images.get(transfer.handle.id()) else {
-                    return true;
-                };
-                return !transfer.write(&queue, gpu, until);
+                return !transfer.write(&queue, images.get(transfer.handle.id()), until);
             }
             Change::Storage(handle, offset, bytes, cursor) => {
                 let Some(buffer) = buffers.get(handle.id()) else {

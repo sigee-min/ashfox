@@ -104,13 +104,18 @@ struct Cache {
 }
 
 impl Cache {
+    fn release(&mut self, bytes: u64, running: bool) {
+        self.bytes -= bytes;
+        if running {
+            self.active -= 1;
+            self.in_flight -= bytes;
+        }
+    }
+
     fn remove(&mut self, key: &Key) {
         if let Some(entry) = self.entries.remove(key) {
-            self.bytes -= entry.bytes;
-            if entry.running {
-                self.active -= 1;
-                self.in_flight -= entry.bytes;
-            } else if entry.task.is_none() {
+            self.release(entry.bytes, entry.running);
+            if entry.task.is_none() {
                 self.waiting.retain(|(k, _)| k != key);
             }
         }
@@ -135,17 +140,23 @@ impl Cache {
         }
     }
 
-    fn finish(&mut self, key: &Key, actual: u64) -> Result<(), String> {
-        let entry = self.entries.get_mut(key).unwrap();
+    fn current(&mut self, key: &Key, done: &Arc<Shared>) -> Option<&mut Entry> {
+        self.entries
+            .get_mut(key)
+            .filter(|e| Arc::ptr_eq(&e.shared, done))
+    }
+
+    fn finish(&mut self, key: &Key, done: &Arc<Shared>, actual: u64) -> Option<Result<(), String>> {
+        let entry = self.current(key, done).filter(|e| e.running)?;
         entry.running = false;
-        self.in_flight -= entry.bytes;
-        self.active -= 1;
-        self.bytes -= entry.bytes;
-        entry.bytes = 0;
+        let reserved = std::mem::take(&mut entry.bytes);
+        self.release(reserved, true);
         self.dispatch();
-        self.reserve(actual)?;
-        self.entries.get_mut(key).unwrap().bytes = actual;
-        Ok(())
+        let admitted = self.reserve(actual);
+        if admitted.is_ok() {
+            self.entries.get_mut(key)?.bytes = actual;
+        }
+        Some(admitted)
     }
 
     fn reserve(&mut self, bytes: u64) -> Result<(), String> {
@@ -267,7 +278,9 @@ impl RegionalSource {
                     let value = work.await;
                     if let (Some(done), Some(owner)) = (weak.upgrade(), owner.upgrade()) {
                         let held = value.as_ref().map_or(0, Payload::bytes);
-                        let admitted = owner.lock().unwrap().finish(&id, held);
+                        let Some(admitted) = owner.lock().unwrap().finish(&id, &done, held) else {
+                            return;
+                        };
                         let result = admitted.and(value).map(|v| Arc::new(v) as Value);
                         let mut waiting = done.waiting.lock().unwrap();
                         let _ = done.result.set(result);
@@ -304,11 +317,7 @@ impl RegionalSource {
         .await;
         if result.is_err() {
             let mut cache = self.cache.lock().unwrap();
-            if cache
-                .entries
-                .get(&key)
-                .is_some_and(|e| Arc::ptr_eq(&e.shared, &shared))
-            {
+            if cache.current(&key, &shared).is_some() {
                 cache.remove(&key);
             }
         }

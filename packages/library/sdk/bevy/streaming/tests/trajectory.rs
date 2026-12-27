@@ -7,7 +7,7 @@ use bevy::{MinimalPlugins, app::App, state::state::NextState};
 use {AshfoxAssetTracker as Tr, AshfoxWorldPhase as Ph, FloatingOriginObserver as Fo};
 use {ashfox_bevy_foundation::*, std::path::Path};
 #[derive(Resource, Default)]
-struct Log(Vec<(i32, i32)>);
+struct Log(Vec<(i32, i32)>, bool);
 fn rs<T: Resource>(a: &App) -> &T {
     a.world().resource()
 }
@@ -265,6 +265,7 @@ fn regional_vectors_take_memory_in_one_order() {
         });
         let mut reads: Vec<(TileKey, u64)> = Vec::new();
         let mut uploads = Vec::new();
+        let mut evicted = None;
         for frame in 0..100 {
             let now = std::time::Duration::from_millis(frame);
             let step = stream.step(now, false, |_| bytes, |tile| f64::from(tile.z));
@@ -293,12 +294,23 @@ fn regional_vectors_take_memory_in_one_order() {
             }
             reads.extend(step.request);
             for key in step.upload {
+                if one_a_step && !broken && key == TileKey::new(1, 1, 0) {
+                    // The second root still lacks its last layer.
+                    let held = stream.step(now, false, |_| bytes, |tile| f64::from(tile.z));
+                    assert!(held.show.is_empty());
+                }
                 stream.ready(key);
                 uploads.push(format!("{}/{}/{}", key.level, key.x, key.z));
             }
             reads.sort_by_key(|(key, _)| (key.x % 2, key.z, key.x));
             let ended = if one_a_step { 1 } else { reads.len() };
             for read in reads.drain(..ended.min(reads.len())) {
+                if rooms
+                    && read.0 == TileKey::new(0, 0, 1)
+                    && let Some(old) = evicted.replace(read)
+                {
+                    assert!(!stream.loaded(now, old, Ok(bytes)));
+                }
                 let failed = broken && (read.0.level, read.0.x, read.0.z) == (0, 0, 0);
                 let result = (!failed).then_some(bytes).ok_or_else(String::new);
                 stream.loaded(now, read, result);
@@ -322,6 +334,8 @@ fn regional_vectors_take_memory_in_one_order() {
     // The same index published, without the finest ground, so those tiles fail.
     use ashfox_bevy_streaming::regional::*;
     let (dir, scene) = (Dir::default(), sha256_hex(b"{}"));
+    let body = r#"{"boxes":[],"solids":[],"ports":[],"sockets":[],"frames":{}}"#;
+    let pack = format!("x{body}");
     let publish = |revision: &str, header: &serde_json::Value, lines: &[String]| {
         let mut header = header.clone();
         header["revision"] = revision.into();
@@ -329,7 +343,7 @@ fn regional_vectors_take_memory_in_one_order() {
             serde_json::json!({ "path": "s", "bytes": 2, "sha256": format!("sha256:{scene}") });
         let text = [&[header.to_string()], &lines[1..]].concat().join("\n");
         let name = sha256_hex(text.as_bytes());
-        for (at, bytes) in [("index.jsonl", text.as_str()), ("s", "{}"), ("p", "x")] {
+        for (at, bytes) in [("index.jsonl", text.as_str()), ("s", "{}"), ("p", &pack)] {
             dir.insert_asset_text(Path::new(&format!("w/generations/{name}/{at}")), bytes);
         }
         let current = serde_json::json!({"generation":name,"pages":[{"kind":"metadata","offset":0,"length":text.len(),"sha256":format!("sha256:{name}")}]}).to_string();
@@ -342,16 +356,17 @@ fn regional_vectors_take_memory_in_one_order() {
     a.register_asset_source(AssetSourceId::Default, AssetSourceBuilder::new(source));
     a.add_plugins((MinimalPlugins, AssetPlugin::default(), AshfoxRegionalPlugin));
     a.init_resource::<Log>();
-    a.add_observer(|_: On<AshfoxRegionalWorldReady>| {
-        panic!("a world with no collision range became playable")
-    });
+    a.add_observer(|_: On<AshfoxRegionalWorldReady>, mut log: ResMut<Log>| log.1 = true);
     a.add_observer(|e: On<AshfoxTileFailed>, mut l: ResMut<Log>| {
         l.0.push((e.key.x, e.key.z));
     });
     a.world_mut().resource_mut::<NextState<_>>().set(Ph::Active);
     let eye = a.world_mut().spawn(Fo).id();
     // Hold back refinement until collision has failed.
-    a.world_mut().resource_mut::<AshfoxRegionalConfig>().reach = 0;
+    let mut config = a.world_mut().resource_mut::<AshfoxRegionalConfig>();
+    config.reach = 0;
+    let timeout = std::time::Duration::from_millis(150);
+    config.timeout = timeout;
     let key = AssetKey::new("w").unwrap();
     let mut world = AshfoxRegionalWorld {
         key: key.clone(),
@@ -359,10 +374,8 @@ fn regional_vectors_take_memory_in_one_order() {
         sha256: None,
     };
     a.insert_resource(world.clone());
-    let revision = |a: &App| {
-        let index = rs::<AshfoxRegionalState>(a).index();
-        index.map(|i| i.header.revision.clone())
-    };
+    let regional = rs::<AshfoxRegionalState>;
+    let revision = |a: &App| regional(a).index().map(|i| i.header.revision.clone());
     let until = |a: &mut App, done: &dyn Fn(&App) -> bool| {
         for _ in 0..2000 {
             tick(a, 1);
@@ -370,37 +383,37 @@ fn regional_vectors_take_memory_in_one_order() {
                 return;
             }
         }
-        panic!(
-            "the world did not settle: {:?}",
-            rs::<AshfoxRegionalState>(a).error()
-        );
+        panic!("the world did not settle: {:?}", regional(a).error());
     };
     let expect_failure = |a: &mut App, reason: &str| {
-        until(a, &|a| rs::<AshfoxRegionalState>(a).error().is_some());
-        let error = rs::<AshfoxRegionalState>(a).error().unwrap();
+        until(a, &|a| regional(a).error().is_some());
+        let error = regional(a).error().unwrap();
         assert!(error.contains(reason), "{error}");
     };
     expect_failure(&mut a, "spatial");
     assert!(rs::<Log>(&a).0.is_empty());
     a.world_mut().resource_mut::<AshfoxRegionalConfig>().reach = 6;
     until(&mut a, &|a| !rs::<Log>(a).0.is_empty());
-    assert_eq!(rs::<AshfoxRegionalState>(&a).shown_tiles().len(), 2);
+    assert_eq!(regional(&a).shown_tiles().len(), 2);
     // Outside the bounds, refinement can fail before collision starts.
     a.world_mut()
         .entity_mut(eye)
         .insert(CellLocalOffset(-bevy::math::DVec3::X));
+    // The original request has expired. A reload gets its own spawn interval.
+    let expires = std::time::Instant::now() + timeout;
+    while std::time::Instant::now() < expires {
+        tick(&mut a, 1);
+    }
+    a.world_mut().resource_mut::<AshfoxRegionalConfig>().timeout =
+        AshfoxRegionalConfig::default().timeout;
     publish("second", &header, &lines);
     let server = rs::<AssetServer>(&a).clone();
     a.world_mut().resource_mut::<Tr>().reload(&server, &key);
     until(&mut a, &|a| {
-        assert_eq!(
-            rs::<AshfoxRegionalState>(a).shown_tiles().len(),
-            2,
-            "a hole"
-        );
+        assert_eq!(regional(a).shown_tiles().len(), 2, "a hole");
         revision(a).as_deref() == Some("second")
     });
-    assert_eq!(rs::<AshfoxRegionalState>(&a).error(), None);
+    assert_eq!(regional(&a).error(), None);
     a.world_mut().resource_mut::<Log>().0.clear();
     until(&mut a, &|a| !rs::<Log>(a).0.is_empty());
     a.world_mut()
@@ -415,12 +428,24 @@ fn regional_vectors_take_memory_in_one_order() {
     assert_eq!(held, 2);
 
     world.sha256 = None;
-    a.insert_resource(world);
+    a.insert_resource(world.clone());
     // A single authored tile in either row puts all four edges and corners in the cut.
     a.world_mut().resource_mut::<AshfoxRegionalConfig>().reach =
         case["reach"].as_u64().unwrap() as u32;
-    for (name, x, z, failed) in [("north", 1, 0, 1), ("south", 2, 1, 1), ("bad", 2, 1, 2)] {
+    for (name, x, z, failed) in [
+        ("north", 1, 0, 1),
+        ("south", 2, 1, 1),
+        ("bad", 2, 1, 2),
+        ("live", 0, 0, 1),
+    ] {
         header["bounds"] = serde_json::json!({"minTx":x,"minTz":z,"maxTx":x+1,"maxTz":z+1});
+        assert!(!rs::<Log>(&a).1, "playable without collision");
+        if name == "live" {
+            let mut leaf = tiles[0].clone();
+            leaf["pack"]["bytes"] = pack.len().into();
+            leaf["sections"]["spatial"] = serde_json::json!({"offset":1,"length":body.len(),"sha256":format!("sha256:{}",sha256_hex(body.as_bytes()))});
+            lines[1] = leaf.to_string();
+        }
         if name == "bad" {
             let mut outside = tiles[0].clone();
             outside["sections"]["height"] = section.clone();
@@ -431,12 +456,12 @@ fn regional_vectors_take_memory_in_one_order() {
         a.world_mut().resource_mut::<Tr>().reload(&server, &key);
         until(&mut a, &|a| {
             revision(a).as_deref() == Some(name)
-                && rs::<AshfoxRegionalState>(a)
+                && regional(a)
                     .stats()
                     .is_some_and(|s| s.ready + s.failed == tiles.len())
         });
         tick(&mut a, 1);
-        let state = rs::<AshfoxRegionalState>(&a);
+        let state = regional(&a);
         assert_eq!(state.stats().unwrap().failed, failed, "{name}");
         assert!(rs::<Log>(&a).0.contains(&(x, z)));
         assert!(state.shown_tiles().contains(&TileKey::new(1, x / 2, 0)));
@@ -448,7 +473,10 @@ fn regional_vectors_take_memory_in_one_order() {
             assert_eq!(ground.height_at(x, z, None), None);
             assert_eq!(ground.walkable_at(x, z, None), None);
         }
-        if name == "north" {
+        if name == "live" {
+            use ashfox_bevy_foundation::regional::spatial::SpatialWorld;
+            until(&mut a, &|a| rs::<Log>(a).1);
+            a.world_mut().resource_mut::<AshfoxRegionalConfig>().still = true;
             use ashfox_bevy_foundation::regional::RegionalCompletion;
             let mut state = a.world_mut().resource_mut::<AshfoxRegionalState>();
             state
@@ -478,19 +506,14 @@ fn regional_vectors_take_memory_in_one_order() {
                 let previous = ticket.revision - 1;
                 assert_eq!(state.revision().unwrap().revision, previous);
                 if corrupt {
-                    until(&mut a, &|a| {
-                        rs::<AshfoxRegionalState>(a).revision_error().is_some()
-                    });
-                    assert_eq!(
-                        rs::<AshfoxRegionalState>(&a).revision().unwrap().revision,
-                        previous
-                    );
+                    until(&mut a, &|a| regional(a).revision_error().is_some());
+                    assert_eq!(regional(&a).revision().unwrap().revision, previous);
                     continue;
                 }
-                until(&mut a, &|a| {
-                    rs::<AshfoxRegionalState>(a).revision() == Some(&ticket)
-                });
-                let state = rs::<AshfoxRegionalState>(&a);
+                until(&mut a, &|a| regional(a).revision() == Some(&ticket));
+                let state = regional(&a);
+                assert!(!state.stats().unwrap().settled);
+                assert_eq!(rs::<SpatialWorld>(&a).revision(), &ticket);
                 let current = state.tile_record(leaf).unwrap();
                 assert_eq!(current.pack.sha256, current.sections["mesh"].sha256);
             }
@@ -499,6 +522,9 @@ fn regional_vectors_take_memory_in_one_order() {
 
     #[cfg(feature = "render")]
     {
+        a.world_mut().remove_resource::<AshfoxRegionalWorld>();
+        tick(&mut a, 1);
+        a.insert_resource(world);
         // Extend the fixture west. With one read in flight, failures expose request order.
         header["blockMeters"] = 0.5.into();
         header["rootLevel"] = 2.into();
@@ -527,6 +553,7 @@ fn regional_vectors_take_memory_in_one_order() {
         }
         lines.push(serde_json::json!({"tiles":lines.len()-1}).to_string());
         let mut config = a.world_mut().resource_mut::<AshfoxRegionalConfig>();
+        config.still = false;
         config.budget.requests = 1;
         config.reach = 1;
         let lens = bevy::camera::PerspectiveProjection {
@@ -540,8 +567,7 @@ fn regional_vectors_take_memory_in_one_order() {
         publish("rank", &header, &lines);
         a.world_mut().resource_mut::<Tr>().reload(&server, &key);
         until(&mut a, &|a| {
-            revision(a).as_deref() == Some("rank")
-                && rs::<AshfoxRegionalState>(a).shown_tiles().len() == 5
+            revision(a).as_deref() == Some("rank") && regional(a).shown_tiles().len() == 5
         });
         a.world_mut().resource_mut::<Log>().0.clear();
         a.world_mut().resource_mut::<AshfoxRegionalConfig>().reach = 6;

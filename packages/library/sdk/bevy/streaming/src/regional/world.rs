@@ -3,7 +3,7 @@
 //! closing the world takes every one of them with it.
 
 use super::source::{RegionalSections, RegionalSource, prefix_bytes};
-use super::stream::{RegionalBudget, RegionalStep, RegionalStream};
+use super::stream::{RegionalStep, RegionalStream};
 use super::tile::{QUERY_SECTIONS, RegionalTile, read_tile};
 use ashfox_bevy_foundation::regional::{
     RegionalHeader, RegionalIndex, RegionalTileRecord, TileKey,
@@ -134,6 +134,7 @@ pub(crate) struct OpenWorld {
     pub(crate) picture: super::draw::WorldPicture,
     pub(super) reads: HashMap<TileKey, (u64, Task<Result<RegionalTile, String>>)>,
     since: Instant,
+    pub(super) deadline: Option<Instant>,
 }
 
 /// What is read of a tile; `draw` adds what only a renderer needs.
@@ -169,8 +170,9 @@ impl OpenWorld {
         world: String,
         source: RegionalSource,
         generation: &AshfoxRegionalGeneration,
-        budget: RegionalBudget,
+        config: &super::plugin::AshfoxRegionalConfig,
     ) -> Self {
+        let since = Instant::now();
         Self {
             serial,
             collision: Default::default(),
@@ -190,7 +192,7 @@ impl OpenWorld {
             source,
             index: generation.index.clone(),
             scene: generation.scene.clone(),
-            stream: RegionalStream::new(generation.index.clone(), budget),
+            stream: RegionalStream::new(generation.index.clone(), config.budget),
             prospective: None,
             reach: 0,
             eye: DVec3::ZERO,
@@ -200,7 +202,8 @@ impl OpenWorld {
             #[cfg(feature = "render")]
             picture: Default::default(),
             reads: HashMap::new(),
-            since: Instant::now(),
+            since,
+            deadline: since.checked_add(config.timeout),
         }
     }
 

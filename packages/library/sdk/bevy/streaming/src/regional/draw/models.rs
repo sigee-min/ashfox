@@ -93,6 +93,7 @@ pub(crate) struct Models {
     leaves: HashMap<usize, StructureLeaves>,
     switches: HashMap<String, bevy::platform::collections::HashMap<String, bool>>,
     models: HashMap<usize, Model>,
+    pub(super) dressed: HashSet<(usize, &'static str)>,
     bats: HashMap<usize, Bat>,
     shapes: HashMap<usize, Shape>,
     /// The `interior.glb` of the buildings near the eye, by archetype.
@@ -393,9 +394,10 @@ impl Models {
         files: &Assets<Gltf>,
         assets: &mut MapAssets,
         mut graphs: Option<&mut Assets<AnimationGraph>>,
-        dressed: bool,
     ) {
-        for (&at, model) in self.models.iter_mut().chain(&mut self.insides) {
+        let outside = self.models.iter_mut().map(|(k, v)| (k, v, "exterior.glb"));
+        let inside = self.insides.iter_mut().map(|(k, v)| (k, v, "interior.glb"));
+        for (&at, model, role) in outside.chain(inside) {
             match model {
                 Model::Reading(task, path) => match block_on(poll_once(task)) {
                     Some(Ok((bytes, maps, timing, shape, bat, rest))) => {
@@ -420,7 +422,7 @@ impl Models {
                     None => {}
                 },
                 Model::Loading(file, path, maps, timing) => {
-                    if !dressed {
+                    if !self.dressed.contains(&(at, role)) {
                         continue;
                     }
                     let scene = match server.load_state(file.id()) {
@@ -673,12 +675,7 @@ pub(crate) fn raise_models(
             &scenes.files,
             &mut maps,
             graphs.as_deref_mut(),
-            picture.built,
         );
-        // A scene is dressed once, so it waits for the arrays.
-        if picture.surfaces().is_none() {
-            continue;
-        }
         for (at, shape) in picture.models.shapes.drain() {
             if !picture.clusters.contains(at) {
                 picture

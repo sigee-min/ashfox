@@ -192,7 +192,10 @@ pub(crate) fn sync_surfaces(
     state: Res<crate::regional::plugin::AshfoxRegionalState>,
 ) {
     let plan = registry.as_ref().and_then(|r| r.get(&look.key));
-    let surfaces = state.open.as_ref().and_then(|o| o.picture.surfaces());
+    let surfaces = state
+        .open
+        .as_ref()
+        .and_then(|o| o.picture.surfaces.as_ref());
     let (Some(plan), Some(surfaces)) = (plan, surfaces) else {
         return;
     };

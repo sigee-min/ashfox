@@ -2,7 +2,7 @@
 //! and all are sampled as blocks are, repeated and nearest when magnified.
 
 use crate::regional::source::RegionalSource;
-use ashfox_bevy_foundation::regional::{RegionalIndex, RegionalTextureArray};
+use ashfox_bevy_foundation::regional::{RegionalIndex, RegionalTextureArray, RegionalTileRecord};
 use ashfox_bevy_look::layers::AshfoxLayerArrays;
 use bevy::asset::{Assets, Handle, RenderAssetUsages};
 use bevy::image::{
@@ -12,7 +12,7 @@ use bevy::image::{
 use bevy::math::UVec4;
 use bevy::render::render_resource::{TextureViewDescriptor, TextureViewDimension};
 
-use std::sync::Arc;
+use std::sync::{Arc, Weak};
 
 use ashfox_bevy_foundation::regional::{RegionalArchetype, RegionalFileRef, RegionalHeader};
 use bevy::render::{
@@ -21,8 +21,8 @@ use bevy::render::{
     texture::GpuImage,
 };
 use bevy::tasks::{AsyncComputeTaskPool, IoTaskPool, Task, block_on, poll_once};
-use std::collections::BTreeSet;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::collections::{HashMap, HashSet};
+use std::sync::atomic::{AtomicU8, Ordering};
 
 /// The same digest can have a different interpretation in a colour and a scalar slot.
 pub(super) async fn image(
@@ -69,6 +69,10 @@ struct Channel {
 
 type Layer = (usize, u32);
 
+pub(super) fn uploaded(left: &Arc<AtomicU8>) -> bool {
+    left.load(Ordering::Acquire) == 0
+}
+
 struct Request {
     page: usize,
     slot: usize,
@@ -82,11 +86,11 @@ type LayerRead = Task<Result<Arc<Image>, String>>;
 #[derive(Default)]
 pub(super) struct Layers {
     slots: Vec<Channel>,
-    requested: BTreeSet<Layer>,
-    needed: BTreeSet<Layer>,
+    // Each channel stays outstanding from request through its last mip write.
+    requested: HashMap<Layer, Arc<AtomicU8>>,
+    needed: HashSet<Layer>,
     queued: Vec<Request>,
     reading: Vec<(Request, LayerRead)>,
-    writes: Vec<(Layer, Arc<AtomicBool>)>,
 }
 impl Layers {
     pub fn reserve(&mut self, images: &Assets<Image>, depth: usize) -> [Handle<Image>; 3] {
@@ -101,10 +105,17 @@ impl Layers {
         })
     }
 
-    pub fn need(&mut self, h: &RegionalHeader, page: usize, layer: u32) -> Result<(), String> {
+    pub fn terrain(&self, tile: &RegionalTileRecord) -> Vec<Arc<AtomicU8>> {
+        tile.terrain_layers
+            .iter()
+            .map(|&i| self.requested[&(0, i.into())].clone())
+            .collect()
+    }
+
+    pub fn need(&mut self, h: &RegionalHeader, page: usize, layer: u32) -> Result<bool, String> {
         self.needed.insert((page, layer));
-        if !self.requested.insert((page, layer)) {
-            return Ok(());
+        if let Some(left) = self.requested.get(&(page, layer)) {
+            return Ok(uploaded(left));
         }
         let (px, channels) = match page {
             0 => (h.arrays.terrain.tile_px, h.arrays.terrain.slots()),
@@ -122,6 +133,8 @@ impl Layers {
         } else {
             page
         };
+        self.requested
+            .insert((page, layer), Arc::new(AtomicU8::new(channels.len() as u8)));
         for (i, c) in channels.into_iter().enumerate() {
             let file = c
                 .files
@@ -136,27 +149,28 @@ impl Layers {
                 px,
             });
         }
-        Ok(())
+        Ok(false)
     }
     pub fn model(
         &mut self,
         h: &RegionalHeader,
         a: &RegionalArchetype,
         role: &str,
-    ) -> Result<(), String> {
+    ) -> Result<bool, String> {
+        let mut ready = true;
         if let Some(f) = a.files.iter().find(|f| f.role == role) {
             for &layer in &f.layers {
-                self.need(h, 1, u32::from(layer))?;
+                ready &= self.need(h, 1, u32::from(layer))?;
             }
         }
         if role == "exterior.glb"
             && let Some(batch) = &a.batch
         {
             for surface in &batch.surfaces {
-                self.need(h, 2 + surface.page, surface.layer)?;
+                ready &= self.need(h, 2 + surface.page, surface.layer)?;
             }
         }
-        Ok(())
+        Ok(ready)
     }
 
     pub fn poll(
@@ -166,19 +180,13 @@ impl Layers {
         index: &Arc<RegionalIndex>,
         changes: &super::pool::Changes,
         stream: &mut crate::regional::stream::RegionalStream,
-    ) -> Result<bool, String> {
+    ) -> Result<(), String> {
         // A layer already in the array costs nothing extra to keep. Cancel any
         // unfinished reads and writes once the last referencing tile or room leaves.
-        let mut keep = |key: Layer| {
-            if self.needed.contains(&key) {
-                return true;
-            }
-            self.requested.remove(&key);
-            false
-        };
-        self.reading.retain(|(r, _)| keep((r.page, r.layer)));
-        self.writes
-            .retain(|(key, w)| !w.load(Ordering::Acquire) && keep(*key));
+        self.requested
+            .retain(|key, left| self.needed.contains(key) || uploaded(left));
+        self.reading
+            .retain(|(r, _)| self.needed.contains(&(r.page, r.layer)));
         self.needed.clear();
         let mut i = 0;
         while i < self.reading.len() {
@@ -216,7 +224,6 @@ impl Layers {
                     .map_err(|e| e.to_string())?;
                 slot.format = Some(format);
             }
-            let done = Arc::new(AtomicBool::default());
             changes.layer(Transfer {
                 handle: slot.handle.clone(),
                 data,
@@ -224,9 +231,8 @@ impl Layers {
                 level: 0,
                 row: 0,
                 offset: 0,
-                done: done.clone(),
+                left: Arc::downgrade(&self.requested[&(req.page, req.layer)]),
             });
-            self.writes.push(((req.page, req.layer), done));
         }
         for req in self.queued.drain(..) {
             let source = source.clone();
@@ -237,7 +243,11 @@ impl Layers {
                 .spawn(async move { image(&source, &file, srgb, Some(check)).await });
             self.reading.push((req, job));
         }
-        Ok(self.reading.is_empty() && self.queued.is_empty() && self.writes.is_empty())
+        Ok(())
+    }
+
+    pub fn complete(&self) -> bool {
+        self.requested.values().all(uploaded)
     }
 }
 
@@ -248,18 +258,21 @@ pub(super) struct Transfer {
     level: u32,
     row: u32,
     offset: usize,
-    done: Arc<AtomicBool>,
+    left: Weak<AtomicU8>,
 }
 impl Transfer {
-    pub fn cancelled(&self) -> bool {
-        Arc::strong_count(&self.done) == 1
-    }
     pub fn write(
         &mut self,
         queue: &RenderQueue,
-        gpu: &GpuImage,
+        gpu: Option<&GpuImage>,
         until: std::time::Instant,
     ) -> bool {
+        let Some(left) = self.left.upgrade() else {
+            return true;
+        };
+        let Some(gpu) = gpu else {
+            return false;
+        };
         let desc = &self.data.texture_descriptor;
         let (bw, bh) = desc.format.block_dimensions();
         let block = desc.format.block_copy_size(None).unwrap();
@@ -299,7 +312,7 @@ impl Transfer {
             }
             self.offset = end;
         }
-        self.done.store(true, Ordering::Release);
+        left.fetch_sub(1, Ordering::Release);
         true
     }
 }

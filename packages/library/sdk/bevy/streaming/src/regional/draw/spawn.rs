@@ -55,7 +55,7 @@ pub(super) struct Resident {
 #[derive(Default)]
 pub(crate) struct WorldPicture {
     pub(super) presented: std::sync::Arc<std::sync::atomic::AtomicBool>,
-    surfaces: Option<Surfaces>,
+    pub(super) surfaces: Option<Surfaces>,
     pub(super) pool: Pool,
     pub(super) resident: HashMap<TileKey, Resident>,
     pub(super) staged: HashMap<TileKey, Resident>,
@@ -63,7 +63,6 @@ pub(crate) struct WorldPicture {
     hidden: HashSet<TileKey>,
     visible: HashSet<TileKey>,
     layers: Layers,
-    pub(super) built: bool,
     /// The array of buildings and trees, in a world that has one.
     pub(crate) arrays: Option<AshfoxLayerArrays>,
     /// Tiles on screen.
@@ -83,11 +82,10 @@ impl WorldPicture {
     }
 
     pub(crate) fn complete(&self) -> bool {
-        self.built && self.raising.is_empty() && !self.interiors.pending && self.models.complete()
-    }
-
-    pub(crate) fn surfaces(&self) -> Option<&Surfaces> {
-        self.surfaces.as_ref().filter(|_| self.built)
+        self.layers.complete()
+            && self.raising.is_empty()
+            && !self.interiors.pending
+            && self.models.complete()
     }
 
     pub(crate) fn close(mut self, commands: &mut Commands) {
@@ -161,8 +159,11 @@ pub(crate) fn open_surfaces(
                     picture.layers.need(header, 0, u32::from(layer))?;
                 }
             }
+            picture.models.dressed.clear();
             for (at, role) in models {
-                picture.layers.model(header, &header.archetypes[at], role)?;
+                if picture.layers.model(header, &header.archetypes[at], role)? {
+                    picture.models.dressed.insert((at, role));
+                }
             }
             open.source.formats = CompressedImageFormats::from_features(assets.device.features());
             picture.layers.poll(
@@ -173,12 +174,9 @@ pub(crate) fn open_surfaces(
                 &mut open.stream,
             )
         })();
-        match result {
-            Ok(ready) => picture.built = ready,
-            Err(why) => {
-                open.failure = Some(why.clone());
-                failed = Some(why);
-            }
+        if let Err(why) = result {
+            open.failure = Some(why.clone());
+            failed = Some(why);
         }
     }
     if let Some(message) = failed {
@@ -343,6 +341,9 @@ fn follow(
             draw.retire(tile, batch);
         }
     }
+    if open.failure.is_some() {
+        return;
+    }
     let staged: Vec<_> = open
         .pending
         .iter()
@@ -351,19 +352,22 @@ fn follow(
     for &key in open.step.upload.iter().chain(&staged) {
         let pending = open.pending.as_mut().filter(|p| p.waiting.contains(&key));
         let next = pending.is_some();
-        let (tile, previous) = if let Some(pending) = pending {
+        let (tile, previous, layers) = if let Some(pending) = pending {
             let before = pending
                 .same_models
                 .contains(&key)
                 .then(|| &open.tiles[&key].ground);
-            (pending.tiles.get_mut(&key).unwrap(), before)
+            let layers = draw.layers.terrain(pending.record(key).unwrap());
+            (pending.tiles.get_mut(&key).unwrap(), before, layers)
         } else {
-            (open.tiles.get_mut(&key).unwrap(), None)
+            let layers = draw.layers.terrain(open.stream.record(key));
+            (open.tiles.get_mut(&key).unwrap(), None, layers)
         };
         let (Some(picture), Some(surfaces)) = (tile.picture.take(), &draw.surfaces) else {
             continue;
         };
         let mut assets = Waiting {
+            layers,
             meshes: Vec::new(),
             materials: Vec::new(),
         };

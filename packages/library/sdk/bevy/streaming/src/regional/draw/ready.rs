@@ -16,6 +16,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 /// The assets one tile waits for.
 pub(crate) struct Waiting {
+    pub(super) layers: Vec<Arc<std::sync::atomic::AtomicU8>>,
     pub(crate) meshes: Vec<AssetId<Mesh>>,
     pub(crate) materials: Vec<UntypedAssetId>,
 }
@@ -84,10 +85,11 @@ pub(crate) fn confirm(
             return;
         }
         let held = |assets: &Waiting| {
-            assets
-                .meshes
-                .iter()
-                .all(|&id| meshes.get(id).is_some() && !pending.writing(id))
+            assets.layers.iter().all(super::textures::uploaded)
+                && assets
+                    .meshes
+                    .iter()
+                    .all(|&id| meshes.get(id).is_some() && !pending.writing(id))
                 && assets
                     .materials
                     .iter()

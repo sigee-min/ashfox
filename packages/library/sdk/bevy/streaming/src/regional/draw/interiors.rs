@@ -207,10 +207,6 @@ pub(crate) fn furnish(
 ) {
     let state = &mut *state;
     for open in state.open.iter_mut().chain(&mut state.next) {
-        // A scene is dressed once, so it waits for the arrays.
-        if open.picture.surfaces().is_none() {
-            continue;
-        }
         let look = Dress {
             key: scenes.look.key.clone(),
             arrays: open.picture.arrays.clone(),
