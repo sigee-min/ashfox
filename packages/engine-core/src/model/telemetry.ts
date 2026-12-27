@@ -1,3 +1,4 @@
+import type { AuditWaivers } from '../audit/gates';
 import type { SocketRole } from './joint';
 
 export interface ChartAuthoringTelemetry {
@@ -58,7 +59,7 @@ export interface GripFrameTelemetry {
 }
 
 export interface AssetAuthoringTelemetry {
-  readonly waivers?: import('../../../library/sdk/language/audit').AuditWaivers;
+  readonly waivers?: AuditWaivers;
   readonly textures: Readonly<Record<string, TextureAuthoringTelemetry>>;
   readonly armor?: boolean;
   readonly rigContract?: string;

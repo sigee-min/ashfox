@@ -1,4 +1,4 @@
-import { searchTerms } from '../../../../library/sdk/language/search';
+import { searchTerms } from './searchTerms';
 import type { ProgramToken } from '../program/syntax/lex';
 import type { VirtualModuleDescription, VirtualModuleExport } from './contract';
 import { readRecordModule } from './records';

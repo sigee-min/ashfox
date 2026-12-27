@@ -1,6 +1,6 @@
 import { actorSchemas } from '../../world/actorSchema';
 import { fixtureSchemas } from '../../world/fixtureSchema';
-import { openTags, searchTerms } from '../../../../../library/sdk/language/search';
+import { openTags, searchTerms } from '../../stdlib/searchTerms';
 import { environmentSchemas } from '../../world/environmentSchema';
 import { presetSchemas } from '../../world/presetSchema';
 import { trimSchemas } from '../../structure/trimSchema';
@@ -19,7 +19,7 @@ import {
   ambiencePreset,
   ambienceSelectionSchemas,
 } from '../../world/ambienceSchema';
-import { traitsExample } from '../../../../../library/sdk/language/traits';
+import { traitsExample } from './traitsExample';
 import { CARDINAL_FACINGS } from '../../structure/facings';
 import { T_BOOL, T_COLOR, T_METRE, def, enm, lst, opt, rec, req } from './schemaDsl';
 

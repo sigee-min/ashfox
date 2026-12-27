@@ -1,3 +1,4 @@
+import type { AuditWaivers } from '../gates';
 import {
   gradeForAudit,
   rankTopAuditDeductions,
@@ -20,10 +21,7 @@ import { evaluateRigPillar } from './pillarRig';
 import { evaluateTexturePillar } from './pillarTexture';
 import { poseBonesAt } from './poseObb';
 
-const applyWaivers = (
-  gates: readonly AuditGateResult[],
-  waivers?: import('../../../../library/sdk/language/audit').AuditWaivers,
-) =>
+const applyWaivers = (gates: readonly AuditGateResult[], waivers?: AuditWaivers) =>
   waivers
     ? gates.map((gate) => (waivers[gate.id] ? { ...gate, waivedReason: waivers[gate.id] } : gate))
     : gates;

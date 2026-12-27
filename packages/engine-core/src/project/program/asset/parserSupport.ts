@@ -1,3 +1,4 @@
+import type { AuditWaivers } from '../../../audit/gates';
 import { type DiagnosticDetails } from '@ashfox/internal-contracts';
 import { schemas, readFields } from '../syntax/modelReader';
 import type { AssetTraits } from '../syntax/schemas';
@@ -318,7 +319,7 @@ export const freezeUnitDecl = (
   declarations: readonly AssetDeclaration[],
   outputs: readonly RawDeclaredOutput[],
   previews: readonly RawDeclaredPreview[],
-  waivers: import('../../../../../library/sdk/language/audit').AuditWaivers,
+  waivers: AuditWaivers,
   traits: AssetTraits,
   look: LookBlockSpec | null,
   span: SourceSpan,

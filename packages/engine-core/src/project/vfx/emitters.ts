@@ -1,5 +1,5 @@
 import { readLayerTexture, type VfxTextureLookup } from './texture';
-import { SLASH_ARC, VFX_PRIMITIVES } from '../../../../library/sdk/language/vfx';
+import { SLASH_ARC, VFX_PRIMITIVES } from '../../vfx/primitiveKinds';
 import type { Vec3 } from '../../model/identity';
 import type {
   VfxBlendMode,

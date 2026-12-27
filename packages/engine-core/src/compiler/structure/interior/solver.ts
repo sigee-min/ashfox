@@ -40,7 +40,7 @@ import type { StructureCatalog } from '../tiles';
 import { add3, scale3 } from '../../../math/vec3';
 import { CARDINAL_FACINGS } from '../../../project/structure/facings';
 import { buildInteriorWallDecor, resolveSurfaces } from './shell';
-import { hangingEmissions } from '../../../../../library/sdk/language/interior';
+import { hangingEmissions, type LightEmission } from '../../../project/structure/interiorKinds';
 import type { CompiledAnchor } from '../../../hooks/contract';
 import {
   facingToNormal,
@@ -488,7 +488,7 @@ const lightHook = (
     ...(typeof props.intensity === 'number' ? { intensity: props.intensity } : {}),
     ...(props.emission
       ? {
-          kind: props.emission as import('../../../../../library/sdk/language/interior').LightEmission,
+          kind: props.emission as LightEmission,
         }
       : {}),
   },

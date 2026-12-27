@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import vectors from '../../../library/sdk/language/pose.json';
+import vectors from '../fixtures/pose.json';
 import {
   bindAim,
   bindGrip,

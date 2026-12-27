@@ -1,3 +1,4 @@
+import type { surfaceFlags } from '../project/world/surfaceFlags';
 import type { ReadonlyUint8Array } from '../readonlyBuffer';
 import type { AssetId, EntityId } from './identity';
 
@@ -128,12 +129,7 @@ export interface SurfaceTile {
   readonly surface: string;
   readonly rect: readonly [number, number, number, number];
   readonly layer: import('../../../library/sdk/spec/surface').SurfaceLayer &
-    Readonly<
-      Record<
-        keyof typeof import('../../../library/sdk/language/surface').surfaceFlags.fields,
-        boolean
-      >
-    >;
+    Readonly<Record<keyof typeof surfaceFlags.fields, boolean>>;
 }
 export interface TextureSurfaceRole {
   readonly rect: readonly [number, number, number, number];

@@ -1,4 +1,4 @@
-import { SLASH_ARC, VFX_PRIMITIVES } from '../../../library/sdk/language/vfx';
+import { SLASH_ARC, VFX_PRIMITIVES } from './primitiveKinds';
 import type { Vec3 } from '../model/identity';
 
 export const VFX_SCHEMA_VERSION = 'ashfox 1' as const;

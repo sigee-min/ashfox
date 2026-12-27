@@ -1,4 +1,4 @@
-import { interiorKinds } from '../../../../library/sdk/language/interior';
+import { interiorKinds } from './interiorKinds';
 import { blockSchema } from '@ashfox/internal-contracts';
 import { enumField } from '../program/syntax/domainFields';
 import type { AshfoxBareStmt, AshfoxNamedBlock } from '../program/syntax/blockAst';

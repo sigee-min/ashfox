@@ -1,5 +1,5 @@
 import type { AuditSubmetricShape } from '@ashfox/internal-contracts';
-import type { GaitProfile } from '../../../library/sdk/language/gait';
+import type { GaitProfile } from './gaitProfiles';
 import type { JointBinding } from '../model/joint';
 import type { Vec3 } from '../model/identity';
 import type { MotionCue, TransformChannelProperty } from '../model/motion';

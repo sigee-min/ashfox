@@ -1,4 +1,4 @@
-import { interiorKinds } from '../../../library/sdk/language/interior';
+import { interiorKinds } from '../project/structure/interiorKinds';
 import type { SourcePosition } from '../project/source/contract';
 import { MAX_STRUCTURE_DIM } from '../project/structure/contract';
 import type {
