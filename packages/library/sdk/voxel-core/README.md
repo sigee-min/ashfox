@@ -162,7 +162,7 @@ corner order 00, 10, 11, 01. `ground_lattice` fills caller scratch from the
 exposed quads and the current or pending `corner` query. At x + 17z + 289tick +
 9537face the four bytes give sky, rain, packed RGB tint steps and block half-levels.
 Bits 6–7 of the tint byte carry top contact or a wall foot flag.
-Rain 255 denotes an unsampled point. Both adapters derive these values on demand.
+Only points on exposed spans are initialized and sampled. Both adapters derive these values on demand.
 
 ### Publication
 

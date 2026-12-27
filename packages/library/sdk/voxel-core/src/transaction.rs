@@ -27,6 +27,7 @@ pub struct Block<'a> {
     pub(crate) mask: u32,
     pub(crate) light: Light,
     pub(crate) surface: Surface,
+    pub(crate) halves: u8,
     pub(crate) openings: u8,
     pub(crate) navigation: u8,
 }
@@ -68,7 +69,14 @@ impl<'a> Block<'a> {
         [openings, navigation]: [u8; 2],
         surface: Surface,
     ) -> Result<Self, Error> {
-        palette.state(state).ok_or(Error::Palette)?;
+        let shape = palette.state(state).ok_or(Error::Palette)?;
+        let mut halves = 0;
+        for b in shape.boxes() {
+            let low = compact::fraction(palette, b.low[1]);
+            let high = compact::fraction(palette, b.high[1]);
+            halves |= u8::from((low..high).contains(&0.25))
+                | (u8::from((low..high).contains(&0.75)) << 1);
+        }
         if name.is_empty()
             || name.len() > 1024
             || surface.flags > 127
@@ -85,6 +93,7 @@ impl<'a> Block<'a> {
             state,
             mask,
             surface,
+            halves,
             light,
             openings,
             navigation,

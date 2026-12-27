@@ -14,37 +14,31 @@ fn address_tick(p: Tick) -> (Cell, usize) {
 }
 impl World<'_> {
     fn tick(&self, p: Tick, pending: bool) -> Result<(u16, u16), Error> {
+        Ok(self
+            .near_tick(p, pending, usize::MAX)?
+            .unwrap_or((0x10ff, 0)))
+    }
+    #[inline]
+    fn near_tick(&self, p: Tick, pending: bool, tile: usize) -> Result<Option<(u16, u16)>, Error> {
         let (key, j) = address_tick(p);
-        let Some(i) = self.lookup(key)? else {
-            return Ok((0x10ff, 0));
+        let i = if self.tiles.get(tile).is_some_and(|t| t.key == key.1) {
+            tile
+        } else if let Some(i) = self.lookup(key)? {
+            i
+        } else {
+            return Ok(None);
         };
         let page = if pending { self.page(i) } else { &self.live[i] };
         let word = *page.ground.get(j).ok_or(Error::Invalid)?;
         let id = page.ids[j % 256 + j / 512 * 256];
-        if id == 0 {
-            return Ok((word, 0));
-        }
-        let b = self.blocks[id as usize - 1];
-        let h = if p[1] & 1 == 0 { 0.25 } else { 0.75 };
-        let filled = b
-            .palette
-            .state(b.state)
-            .unwrap()
-            .boxes()
-            .iter()
-            .any(|shape| {
-                compact::fraction(b.palette, shape.low[1]) <= h
-                    && compact::fraction(b.palette, shape.high[1]) > h
-            });
-        Ok((word, if filled { id } else { 0 }))
+        let full = id != 0 && self.blocks[id as usize - 1].halves & (1 << (p[1] & 1)) != 0;
+        Ok(Some((word, if full { id } else { 0 })))
     }
-    fn ground_below(&self, mut p: Tick, pending: bool) -> Result<u16, Error> {
+    fn ground_below(&self, mut p: Tick, pending: bool, tile: usize) -> Result<u16, Error> {
         for _ in 0..self.budget.steps {
-            let (key, _) = address_tick(p);
-            if self.lookup(key)?.is_none() {
+            let Some((_, id)) = self.near_tick(p, pending, tile)? else {
                 return Ok(0);
-            }
-            let (_, id) = self.tick(p, pending)?;
+            };
             if id != 0 {
                 return Ok(id);
             }
@@ -57,6 +51,7 @@ impl World<'_> {
         p: Tick,
         face: usize,
         pending: bool,
+        tile: usize,
         rgb: &mut [f32; 3],
         sky: u8,
     ) -> Result<(), Error> {
@@ -67,9 +62,9 @@ impl World<'_> {
             }
             let q = shift(p, d)?;
             let id = if d == 2 {
-                self.ground_below(q, pending)?
+                self.ground_below(q, pending, tile)?
             } else {
-                self.tick(q, pending)?.1
+                self.near_tick(q, pending, tile)?.map_or(0, |v| v.1)
             };
             if id != 0 {
                 for (v, c) in rgb
@@ -124,7 +119,7 @@ impl World<'_> {
                     *v = v.checked_sub(1).ok_or(Error::Coordinate)?;
                 }
             }
-            let (word, id) = self.tick(q, pending)?;
+            let (word, id) = self.near_tick(q, pending, tile)?.unwrap_or((0x10ff, 0));
             if id != 0 && (face == 3 || (axis != 1 && i & 2 == 0)) {
                 higher |= 1 << i;
             }
@@ -135,7 +130,7 @@ impl World<'_> {
             sky += word & 255;
             rain += (word >> 12) & 1;
             block += (word >> 8) & 15;
-            self.reflection(q, face, pending, &mut rgb, word as u8)?;
+            self.reflection(q, face, pending, tile, &mut rgb, word as u8)?;
         }
         // The two side neighbours of an exposed top corner are opposite
         // across the lattice vertex. Together they fully occlude that corner.

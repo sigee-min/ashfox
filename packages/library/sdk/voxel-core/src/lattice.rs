@@ -10,7 +10,12 @@ pub fn ground_lattice<'a>(
     mut corner: impl FnMut([i32; 3], usize) -> Result<[u8; 4], Error>,
 ) -> Result<&'a [[u8; 4]], Error> {
     let out = out.get_mut(..GROUND_CORNERS).ok_or(Error::Capacity)?;
-    out.fill([0, 255, 0, 0]);
+    if quads.is_empty() {
+        return Ok(&[]);
+    }
+    // Unreferenced points are never sampled. A bit per corner costs 7 KiB
+    // and avoids clearing the entire caller-owned RGBA page for sparse spans.
+    let mut seen = [0u64; GROUND_CORNERS.div_ceil(64)];
     for &[a, b] in quads {
         let axis = (a >> 30) as usize;
         if axis > 2 {
@@ -43,7 +48,9 @@ pub fn ground_lattice<'a>(
                 at[v] = y;
                 let i = face * LATTICE + (at[0] + 17 * at[2] + 289 * at[1]) as usize;
                 let row = out.get_mut(i).ok_or(Error::Coordinate)?;
-                if row[1] == 255 {
+                let mask = 1u64 << (i & 63);
+                if seen[i >> 6] & mask == 0 {
+                    seen[i >> 6] |= mask;
                     *row = corner(at, face)?
                 }
             }
