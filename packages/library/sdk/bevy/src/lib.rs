@@ -27,6 +27,8 @@ pub mod audio;
 pub use audio::AshfoxAudioPlugin;
 
 pub mod gameplay;
+/// Synchronized direct and posed impact playback.
+pub mod impact;
 pub use gameplay::SpatialReader;
 pub use gameplay::control::*;
 pub use gameplay::combat::*;
@@ -428,6 +430,7 @@ impl Plugin for AshfoxRuntimePlugin {
         }
         gameplay::entities::install(app);
         gameplay::feedback::install(app);
+        impact::install(app);
         gameplay::control::install(app);
         app.init_resource::<Mounts>();
         app.init_resource::<Interactions>();
