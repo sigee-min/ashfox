@@ -1,4 +1,9 @@
-import { createCrowdGroup } from '../../../library/sdk/three/adapters/v185';
+import {
+  createCrowdGroup,
+  DeltaSession,
+  type DeltaBase,
+  type DeltaDocument,
+} from '../../../library/sdk/three/adapters/v185';
 import timeline from '../../../library/sdk/spec/timeline.json';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
@@ -119,6 +124,50 @@ for (const sequence of [...frames, ...[30, 60, 120, 144].map((hz) => Array(hz).f
   sample();
   assert.deepEqual(seen, events);
   assert.deepEqual(samples, toolX);
+  const head = { world: 'lane', baseDigest: 'a'.repeat(64), revision: 1 };
+  const base: DeltaBase = {
+    ...head,
+    entities: new Map(),
+    cell: () => true,
+    entity: () => true,
+    interaction: () => true,
+    window: () => false,
+  };
+  const entities = [a, b].map((instance) => ({
+    id: instance.id,
+    asset: model.id,
+    frame: sim.state(instance)!.current,
+  }));
+  const cut: DeltaDocument = {
+    ...head,
+    period,
+    tick: sim.tick,
+    entities,
+    cells: [],
+    removed: [],
+    sequences: [],
+    windows: [],
+    interactions: [],
+  };
+  const bytes = DeltaSession.serialize(cut);
+  const validate = (doc: DeltaDocument) => DeltaSession.validate(DeltaSession.serialize(doc), base);
+  assert.deepEqual(DeltaSession.serialize({ ...cut, entities: [...entities].reverse() }), bytes);
+  assert.equal(DeltaSession.validate(bytes, base).tick, sim.tick);
+  assert.throws(() => DeltaSession.validate(bytes.slice(0, -1), base));
+  assert.throws(() => new DeltaSession(sim, () => undefined).snapshot(base), /busy/);
+  const linked = (parent: string) => ({
+    ...entities[0]!,
+    link: { parent, socket: 'grasp', role: 'equipment' as const, velocity: [0, 0, 0] as const },
+  });
+  for (const bad of [
+    { revision: 0 },
+    { baseDigest: 'b'.repeat(64) },
+    { entities: [...entities, entities[0]!] },
+    { entities: [linked('missing')] },
+    { entities: [linked(a.id)] },
+    { period: NaN },
+  ])
+    assert.throws(() => validate({ ...cut, ...bad }));
   sim.command({ kind: 'play', instance: b, action: { ...action, loop: false } });
   sim.advance(9 * period);
   const x = runner.getAnchor('grasp')!.getWorldPosition(new THREE.Vector3()).x;

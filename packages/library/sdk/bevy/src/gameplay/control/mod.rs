@@ -484,6 +484,15 @@ impl CapsuleMotor {
             rotation: None,
         }
     }
+    /// Seed persistent forces before the candidate world's first collision step.
+    pub fn resume_motion(&mut self, position: V, rotation: Quat, saved: &crate::DeltaMotion) {
+        self.reset();
+        let mut motion = CapsuleMotion::new(position);
+        motion.velocity = saved.velocity.into();
+        motion.yaw_radians = saved.yaw;
+        self.rotation = Some(rotation);
+        self.motion = Some(motion);
+    }
     /// Last committed fixed step, including rejected motion and query status.
     pub fn motion(&self) -> Option<&CapsuleMotion> {
         self.motion.as_ref()
