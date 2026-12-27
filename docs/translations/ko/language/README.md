@@ -113,16 +113,6 @@ VFX의 시간 구간은 `time`, 프레임의 기저 방향은 `x_axis`, `y_axis`
 
 <!-- ashfox:schema:start -->
 
-### `activity_period`
-
-Hours
-
-| 필드 | 타입과 제약 조건 | 선택 여부 | 기본값 | 설명 |
-| --- | --- | --- | --- | --- |
-| `from` | `{"kind":"number","integer":true,"unit":"hour","min":0,"max":23}` | false | — | First active hour. |
-| `to` | `{"kind":"number","integer":true,"unit":"hour","min":0,"max":24}` | false | — | Exclusive end hour. |
-| `activity` | `{"kind":"tag"}` | false | — | Activity offered by the destination. |
-
 ### `ambience_layer`
 
 Spatial sound
@@ -213,18 +203,14 @@ Timed particles
 
 ### `animal`
 
-Herd
+Animal
 
 | 필드 | 타입과 제약 조건 | 선택 여부 | 기본값 | 설명 |
 | --- | --- | --- | --- | --- |
 | `model` | `{"kind":"asset"}` | false | — | Animated model. |
-| `habitat` | `{"kind":"tag"}` | false | — | Yard class or crop. |
-| `scale` | `{"kind":"number","unit":"none","min":0.01,"max":100}` | true | `1` | Model scale. |
-| `herd` | `{"kind":"number","integer":true,"unit":"none","min":1,"max":256}` | false | — | Animals per group. |
-| `dwell` | `{"kind":"number","integer":true,"unit":"none","min":1,"max":256}` | false | — | Minimum feeding time in seconds. |
-| `speed` | `{"kind":"number","unit":"none","min":0.01,"max":50}` | false | — | Walking metres per second. |
-| `daylight` | `{"kind":"bool"}` | true | `false` | Active only during daylight. |
-| `share` | `{"kind":"number","unit":"none","min":0,"max":1}` | true | `1` | Fraction of matching sites. |
+| `dwell` | `{"kind":"number","integer":true,"unit":"none","min":1,"max":256}` | true | — | Feeding time in seconds for a ground animal. |
+| `speed` | `{"kind":"number","unit":"none","min":0.01,"max":50}` | false | — | Metres per second. |
+| `daylight` | `{"kind":"bool"}` | true | — | Hide a ground animal at night. |
 | `flight_clearance` | `{"kind":"expression"}` | true | — | Present only for a flyer: height above the highest obstacle on its way, a positive length in b or m. |
 
 ### `arrangement`
@@ -254,7 +240,7 @@ Relative placement
 | `count` | `{"kind":"vec2","unit":"none"}` | true | — | Inclusive count range. |
 | `density` | `{"kind":"number","unit":"none","min":0,"max":1}` | true | — | Placements per interior square block. |
 | `at` | `{"kind":"enum","values":["around","on_top","beside","under","along_wall","above","in_opening"]}` | false | — | Relative placement. |
-| `facing` | `{"kind":"enum","values":["anchor","outward","parallel"]}` | true | — | Orientation relative to the anchor. |
+| `facing` | `{"kind":"enum","values":["anchor","outward","parallel"]}` | true | — | Orientation for around or beside placements. |
 
 ### `asset_query`
 
@@ -566,7 +552,6 @@ Interior surfaces
 | `fabric` | `{"kind":"tag"}` | false | — | Fabric. |
 | `highlight_tile` | `{"kind":"tag"}` | false | — | Highlights. |
 | `art` | `{"kind":"tag"}` | false | — | Wall art. |
-| `utility_tag` | `{"kind":"tag"}` | false | — | Semantic tag for wall storage. |
 | `display_tile` | `{"kind":"tag"}` | false | — | Shelf ornament. |
 
 ### `interior_mood`
@@ -582,7 +567,6 @@ Indoor lighting
 | `sun_dir` | `{"kind":"vec3","unit":"none"}` | false | — | Default sunlight direction. |
 | `intensity` | `{"kind":"number","unit":"none","min":0,"max":1}` | false | — | Shaft brightness. |
 | `shaft_length_b` | `{"kind":"number","unit":"none","min":0,"max":96}` | false | — | Shaft length in blocks. |
-| `contact_ao` | `{"kind":"number","unit":"none","min":0,"max":1}` | false | — | Contact shadow strength. |
 
 ### `interior_profile`
 
@@ -717,7 +701,6 @@ Window dressing
 | 필드 | 타입과 제약 조건 | 선택 여부 | 기본값 | 설명 |
 | --- | --- | --- | --- | --- |
 | `plinth_trim` | `{"kind":"bool"}` | true | — | Use the plinth surface for opening trim. |
-| `sill_detail` | `{"kind":"bool"}` | true | — | Dress the window ledge. |
 
 ### `particle_layout`
 
@@ -837,18 +820,7 @@ NPC
 | 필드 | 타입과 제약 조건 | 선택 여부 | 기본값 | 설명 |
 | --- | --- | --- | --- | --- |
 | `model` | `{"kind":"asset"}` | false | — | Model reference. |
-| `speed` | `{"kind":"number","unit":"none","min":0.01,"max":50}` | true | `1.2` | Walking metres per second. |
-| `carry` | `{"kind":"enum","values":["none","night","dusk"]}` | true | `"none"` | Handheld light timing. |
-| `trade` | `{"kind":"tag"}` | true | — | Occupation. |
-| `tags` | `{"kind":"list","of":{"kind":"tag"},"maxItems":32}` | true | `[]` | Occupational tags. |
-| `corridor` | `{"kind":"list","of":{"kind":"enum","values":["dawn","noon","golden_hour","night"]},"minItems":1,"maxItems":4}` | true | — | Active stages on boulevard sidewalks. |
-| `schedule` | `{"kind":"list","of":{"kind":"record","schema":"activity_period"},"minItems":1,"maxItems":24}` | true | `[]` | Daily destinations. |
-| `yard` | `{"kind":"tag"}` | true | — | Home yard class. |
-| `route` | `{"kind":"enum","values":["household","patrol","commute"]}` | true | `"household"` | Daily route. |
-| `work` | `{"kind":"list","of":{"kind":"tag"},"maxItems":32}` | true | `[]` | Work fixtures in order. |
-| `fields` | `{"kind":"bool"}` | true | `false` | Visit nearby fields. |
-| `host` | `{"kind":"bool"}` | true | `false` | Stay at the gathering place. |
-| `share` | `{"kind":"number","unit":"none","min":0.000001,"max":1}` | true | `1` | Relative model weight. |
+| `speed` | `{"kind":"number","unit":"none","min":0.01,"max":50}` | true | `1.2` | Metres per second. |
 | `flight_clearance` | `{"kind":"expression"}` | true | — | Present only for a flyer: height above the highest obstacle on its way, a positive length in b or m. |
 
 ### `ring`
@@ -889,12 +861,11 @@ Lighting targets
 
 ### `room_program`
 
-Room activities
+Room furnishings
 
 | 필드 | 타입과 제약 조건 | 선택 여부 | 기본값 | 설명 |
 | --- | --- | --- | --- | --- |
-| `tags` | `{"kind":"list","of":{"kind":"tag"},"maxItems":128}` | true | `[]` | Room tags. |
-| `slots` | `{"kind":"list","of":{"kind":"record","schema":"room_slot"},"maxItems":64}` | true | `[]` | Activity slots. |
+| `slots` | `{"kind":"list","of":{"kind":"record","schema":"room_slot"},"maxItems":64}` | true | `[]` | Furniture slots. |
 | `finish` | `{"kind":"record","schema":"room_finish"}` | true | — | Surface finish. |
 | `light` | `{"kind":"record","schema":"room_light"}` | true | — | Lighting targets. |
 
@@ -904,7 +875,6 @@ Furniture use
 
 | 필드 | 타입과 제약 조건 | 선택 여부 | 기본값 | 설명 |
 | --- | --- | --- | --- | --- |
-| `activity` | `{"kind":"tag"}` | false | — | Activity tag. |
 | `query` | `{"kind":"record","schema":"asset_query"}` | false | — | Furniture selector. |
 | `count` | `{"kind":"vec2","unit":"none"}` | true | — | Inclusive count range. |
 | `density` | `{"kind":"number","unit":"none","min":0,"max":1}` | true | — | Placements per interior square block. |
@@ -977,7 +947,6 @@ Design defaults
 | `molding` | `{"kind":"tag"}` | false | — | Upper wall profile, or none. |
 | `ceiling` | `{"kind":"tag"}` | false | — | Ceiling profile, or none. |
 | `truss` | `{"kind":"tag"}` | false | — | Roof support profile. |
-| `bellows_tile` | `{"kind":"tag"}` | true | — | Bellows cap material. |
 | `timber` | `{"kind":"tag"}` | false | — | Structural material. |
 | `sliding_doors` | `{"kind":"bool"}` | true | `false` | Slide door panels along the opening. |
 | `strip_light_color` | `{"kind":"color"}` | true | — | Default strip color. |
@@ -1248,18 +1217,13 @@ Facade details
 
 ### `vehicle`
 
-Car
+Flying vehicle
 
 | 필드 | 타입과 제약 조건 | 선택 여부 | 기본값 | 설명 |
 | --- | --- | --- | --- | --- |
 | `model` | `{"kind":"asset"}` | false | — | Model reference. |
-| `kind` | `{"kind":"tag"}` | false | — | Vehicle class. |
-| `lane` | `{"kind":"tag"}` | false | — | Permitted road strip use. |
 | `speed` | `{"kind":"number","unit":"none","min":0.01,"max":100}` | false | — | Metres per second. |
-| `increment` | `{"kind":"number","unit":"none","min":0,"max":10}` | true | `0` | Speed step across three successive lanes. |
-| `colors` | `{"kind":"list","of":{"kind":"color"},"maxItems":64}` | false | — | Paint cycle. |
-| `share` | `{"kind":"number","integer":true,"unit":"none","min":1,"max":256}` | true | `1` | Consecutive slots in the lane cycle. |
-| `flight_clearance` | `{"kind":"expression"}` | true | — | Present only for a flyer: height above the highest obstacle on its way, a positive length in b or m. |
+| `flight_clearance` | `{"kind":"expression"}` | false | — | Height above obstacles in b or m. Vehicles fly. |
 
 ### `verge`
 
@@ -1322,7 +1286,6 @@ Wall fixtures
 
 | 필드 | 타입과 제약 조건 | 선택 여부 | 기본값 | 설명 |
 | --- | --- | --- | --- | --- |
-| `bellows` | `{"kind":"bool"}` | true | — | Fit bellows and a fuel bunker in the hearth recess. |
 | `loft_access` | `{"kind":"bool"}` | true | — | Provide a ladder on the north wall. |
 | `wall_hooks` | `{"kind":"bool"}` | true | — | Fit utility hooks on free walls. |
 | `hanging_rail` | `{"kind":"bool"}` | true | — | Mount a rail on free walls. |

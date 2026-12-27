@@ -17,18 +17,16 @@ module orbitals {
     items = [{ query = { all = [station, seat]; }; at = beside; count = (1,1); facing = parallel; }];
   }
   export design helm_room : room_program {
-    tags = [helm];
     slots = [
-      { activity = command; query = { all = [station, console]; }; required = true; group = helm_station; },
-      { activity = store; query = { all = [station, vault]; }; required = true; }
+      { query = { all = [station, console]; }; required = true; group = helm_station; },
+      { query = { all = [station, vault]; }; required = true; }
     ];
   }
   export design bay_room : room_program {
-    tags = [recovery];
     slots = [
-      { activity = rest; query = { all = [station, bed]; }; required = true; },
-      { activity = charge; query = { all = [station, beacon]; }; required = true; },
-      { activity = refill; query = { all = [station, tank]; }; required = true; }
+      { query = { all = [station, bed]; }; required = true; },
+      { query = { all = [station, beacon]; }; required = true; },
+      { query = { all = [station, tank]; }; required = true; }
     ];
   }
 }

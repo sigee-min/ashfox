@@ -1,5 +1,4 @@
 import type {
-  AcousticSpace,
   FacadeOpeningSpec,
   CardinalFacing,
   IntVec3,
@@ -17,7 +16,7 @@ import {
   OUTWARD,
   TURN_RIGHT,
 } from '../spatial';
-import { defaultBlock } from '../tiles';
+import { defaultBlock, resolveGridState } from '../tiles';
 import type { StructureOpContext } from './coreOps';
 import { putVoxel, resolvePaletteEntry, type EvalState } from './evalState';
 import { transformBlockState, type FrameTransform } from './transform';
@@ -280,7 +279,7 @@ export const emitRoomShell = (
   op: Extract<StructureOp, { op: 'room' }>,
   bounds: RoomBounds,
 ): StructureRoomMeta => {
-  const { state, ownerPath, frame } = ctx;
+  const { ownerPath, frame } = ctx;
   const put = (p: IntVec3, s: BlockState, a: string | null) =>
     ctx.putVoxel(p, transformBlockState(s, frame), a);
   const putUnp = (p: IntVec3, s: BlockState, a: string | null) =>
@@ -288,20 +287,15 @@ export const emitRoomShell = (
   for (let z = bounds.from[2]; z <= bounds.to[2]; z += 1)
     for (let x = bounds.from[0]; x <= bounds.to[0]; x += 1)
       fillRoomColumn(ctx, op, bounds, x, z, put, putUnp);
-  const wallRec = op.wall
-    ? state.catalog.blocks.get(ctx.resolvePalette(op.wall, bounds.from, ownerPath).state.block)
-        ?.value
-    : undefined;
-  const wallMasonry = Boolean(wallRec?.tags.includes('masonry') || wallRec?.tags.includes('stone'));
-  const [rw, rd] = [bounds.to[0] - bounds.from[0] + 1, bounds.to[2] - bounds.from[2] + 1];
-  const acousticSpace: AcousticSpace =
+  const acousticSpace =
     op.kind === 'courtyard'
       ? 'outdoor'
-      : (rw - 2) * (rd - 2) <= 12
-        ? 'small_chamber'
-        : op.kind === 'tower' || wallMasonry
-          ? 'stone_hall'
-          : 'timber_room';
+      : op.wall
+        ? resolveGridState(
+            ctx.state.catalog.blocks,
+            ctx.resolvePalette(op.wall, bounds.from, ownerPath).state,
+          ).descriptor.material
+        : 'open';
   return {
     name: op.name,
     kind: op.kind,

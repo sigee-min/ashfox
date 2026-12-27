@@ -1,7 +1,8 @@
 import { canonicalJsonString } from '../../canonicalJson';
 import type { HookFloorFrame, HookRoomBounds, HooksDocument } from '../../hooks/contract';
 import { buildHooksBoneContext, compileHooksForWorkspaceFile } from '../../hooks/resolve';
-import { measureModelParts } from '../../model/collider';
+import { measureFurniture } from '../structure/interior/opening';
+import { deepFreeze } from '../../immutable';
 import type { CompiledModel } from '../../model/compiled';
 import type { DirectoryFile, DirectoryWorkspace } from '../../project/directory/contract';
 import {
@@ -140,13 +141,14 @@ const compileImportedModel = (
     buildModuleAliasMap({ packages }),
   );
   if (resolved.failure) throw new SourceFailureError(resolved.failure.diagnostics);
+  const { parts, furniture } = measureFurniture(compiled.model);
   const profile = buildAssetProfile(
     assetProfileId(entry),
     entryUnit.traits,
     {
       kind: 'model',
       file: modelPath,
-      parts: measureModelParts(compiled.model.scene),
+      parts,
       budget: new FootprintBudget(),
     },
     resolved.hooks,
@@ -154,7 +156,11 @@ const compileImportedModel = (
   return writeProvenanceEntry(
     cache,
     modelPath,
-    Object.freeze({ model: compiled.model, profile, closurePaths }),
+    Object.freeze({
+      model: compiled.model,
+      profile: deepFreeze({ ...profile, furniture }),
+      closurePaths,
+    }),
     { packagesKey, sources: new Map(closurePaths.map((p) => [p, closure.get(p)!.source])) },
   );
 };

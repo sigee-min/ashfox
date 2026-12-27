@@ -250,7 +250,14 @@ const bindActorSkeleton = (
   equipped?: ReadonlyMap<string, AshfoxActor>,
 ) => {
   const anchors = collectAnchors(root, hooks);
-  const offhand = createOffhandIk(anchors);
+  const required =
+    root.userData.ashfox?.weapon?.hands === 2 ||
+    root.children.some((node) => node.userData.ashfox?.weapon?.hands === 2);
+  const offhand = createOffhandIk(
+    anchors,
+    required,
+    (child) => actorEngines.get(child)?.offhand.support,
+  );
   for (const [socket, child] of equipped ?? []) if (anchors[socket]) offhand.bind(socket, child);
   const skeletonMasks = buildSkeletonMasks(root);
   return { anchors, offhand, skeletonMasks, pose: createActorPose(skeletonMasks.all) };

@@ -21,7 +21,7 @@ export function renderFixture() {
       { layers: ambience.presets[id].layers.map(projectAmbienceLayerWire) },
     ]),
   );
-  const wire = renderWire(presets);
+  const wire = { ...renderWire(presets), acoustics: ambience.acoustics };
   const assets = compileAmbienceSoundAssets(wire, ambience, files).map(({ id, sounds }) => {
     const sound = sounds[0];
     const file = 'data:audio/wav;base64,' + Buffer.from(sound.wav).toString('base64');
@@ -75,9 +75,8 @@ function renderWire(presets: WorldAmbienceWire['presets']): WorldAmbienceWire {
         max: [60, 5, 5],
         openness: 0,
         adjacent: [],
-        space: 'timber_room',
+        space: 'timber',
       },
     ],
-    reverb: { timber_room: 'ambience/reverb/timber_room' },
   };
 }

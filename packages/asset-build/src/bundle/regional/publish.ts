@@ -233,10 +233,11 @@ export const publishRegional = async (
       throw new Error('Regional output refused: it holds files that its index does not name');
     }
     const directory = join(root, GENERATIONS, generation);
-    // A generation that exists under this name holds these bytes, unless it was damaged since.
+    // Staging just passed the geometry gate. The same index digest binds every file and
+    // section, so recheck the existing bytes for damage without decoding those meshes again.
     const intact =
       existsSync(directory) &&
-      (await verifyGeneration(directory, pointer, options.checkGround).then(
+      (await verifyGeneration(directory, pointer, null).then(
         () => true,
         () => false,
       ));

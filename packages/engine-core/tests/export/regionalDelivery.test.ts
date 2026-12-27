@@ -3,9 +3,12 @@ import * as THREE from 'three';
 import { getEventListeners } from 'node:events';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { worldGenerationFiles } from '../../../asset-build/src/node/regionalBuild';
+import { regionalModel } from '../../../asset-build/src/node/regionalArchetype';
+import { regionalCache } from '../../../asset-build/src/node/regionalCache';
+import { createDiskCache } from '../../../asset-build/src/node/diskCache';
 import * as compiler from '../../src/exports/regional';
-import { openRegionalWorld } from '../../src/export/targets/gltf/world/regional/open';
+import { openWorkspace } from '../../src/compiler/directory/packWorkspace';
+import { virtualLibraryLogicalPath } from '../../src/project/stdlib/resolve';
 import { regionalSource } from '../support/regionalworld';
 import { publishRegional } from '../../../asset-build/src/bundle/regional/publish';
 import * as spec from '../../../library/sdk/spec/regionalIndex';
@@ -16,6 +19,7 @@ import {
 } from '../../../library/sdk/spec/voxelGi';
 import { answerRegionalCase } from '../../../library/sdk/spec/regionalMovement';
 import { querySpatial, readSpatial, type SpatialInstance } from '../../../library/sdk/spec/spatial';
+import { measureAcousticRoom, roomObstruction } from '../../../library/sdk/spec/acoustics';
 import vectors from '../../../library/sdk/spec/regionalVectors.json';
 import { createRegionalBricks } from '../../../library/sdk/three/core/regionalBricks';
 import { createRegionalInteriors } from '../../../library/sdk/three/core/regionalInteriors';
@@ -45,34 +49,31 @@ import { SpatialWorld } from '../../../library/sdk/three/core/spatial/world';
 import { RegionalSpatial } from '../../../library/sdk/three/core/spatial/regional';
 import {
   openRegionalSource,
+  type RegionalSource,
   regionalPlacements,
 } from '../../../library/sdk/three/core/regionalSource';
 import { createRegionalTileReader } from '../../../library/sdk/three/core/regionalTile';
 import { createRegionalStream } from '../../../library/sdk/three/core/regionalStream';
 import { VoxelRayGridResidency } from '../../../library/sdk/three/core/voxelGi/rayGrid';
 import { regionalFacts } from '../../src/export/regionalFacts';
-import * as regional from '../../src/compiler/world/regional';
 import { exteriorSampler, normalizeTerrain } from '../../src/compiler/world/regions';
 import { sampleBaseTicks } from '../../src/compiler/world/regions/catchment';
 import { propagateBlockLight } from '../../src/lighting/voxelLight';
 import * as delivery from '../../src/export/targets/gltf/world/regional';
 import { buildRayPayload } from '../../src/export/targets/gltf/world/regional/bricks';
+import { turned } from '../../src/export/targets/gltf/world/regional/columns';
 import { CELL_FLAG } from '../../src/export/targets/gltf/world/regional/types';
 import { createRecordScope } from '../../src/project/stdlib/records';
-import * as wi from '../../src/project/world/intent';
 import { checkDelivery, insides, withDelivery } from '../support/regionalfaces';
 import { registerTest } from '../support/pending';
 import {
   initialLights,
   kilnStructure,
-  placementsOf,
   KIT,
   WORLD,
+  post,
   structureOf,
   access,
-  ground,
-  load,
-  post,
   gridOf,
   scope,
   hosted,
@@ -85,6 +86,41 @@ import {
 const { bounds: lit, interior: outdoors } = structureOf('a/beacon.ashfox');
 assert.equal(lit.max[1] - lit.min[1], 2);
 assert.ok(!outdoors, 'a lamp out of doors loads as an inside');
+const checkLid = async (
+  source: RegionalSource,
+  tile: spec.RegionalTileRecord,
+  placed: spec.RegionalPlacement,
+) => {
+  const spatial = new RegionalSpatial(source, 'w');
+  await spatial.load(tile.x, tile.z);
+  const design = source.index.header.archetypes[placed.archetype]!;
+  assert.equal(design.leaves?.[0]?.id, 'lid');
+  const pose = {
+    placement: placed.id,
+    generation: spatial.revision.generation,
+    leaf: 'lid',
+    value: 86,
+    expectedRevision: 0,
+  };
+  const [dx, dz] = turned(...design.pivot, placed.turn);
+  const sight = {
+    origin: [placed.x - dx, placed.y / 2 + 1.5, placed.z - dz],
+    probe: { kind: 'point' },
+    path: { kind: 'cast', direction: [0, -1, 0], travel: 1.25 },
+    layers: ['model'],
+    limit: 1,
+  } as const;
+  assert.equal(spatial.query(sight).hits[0]?.frame, 'lid');
+  assert.equal(spatial.poseLeaf(pose), 1);
+  assert.equal(spatial.query(sight).status, 'miss');
+  spatial.evict(tile.x, tile.z);
+  assert.equal(spatial.poseLeaf({ ...pose, expectedRevision: 1 }), undefined);
+  await spatial.load(tile.x, tile.z);
+  assert.equal(spatial.query(sight).status, 'miss');
+  assert.equal(spatial.poseLeaf({ ...pose, expectedRevision: 1 }), undefined);
+  spatial.dispose();
+};
+
 const readBack = async (root: string): Promise<void> => {
   let flip = false;
   for (const ranges of [true, false]) {
@@ -134,13 +170,20 @@ const readBack = async (root: string): Promise<void> => {
     await staying;
     assert.equal(spatial.query(ground).status, 'hit');
     const homes = [];
+    let chests = 0;
     for (const tile of source.index.tiles.values()) {
       if (tile.level || !tile.placements) continue;
       const rows = await regionalPlacements(source, tile, new AbortController().signal);
-      homes.push(
-        ...rows.filter((p) => source.index.header.archetypes[p.archetype]!.leaves?.length),
-      );
+      for (const row of rows) {
+        const { id } = source.index.header.archetypes[row.archetype]!;
+        if (id === 'kit.hall') homes.push(row);
+        if (id === 'kit.chest') {
+          chests++;
+          if (ranges) await checkLid(source, tile, row);
+        }
+      }
     }
+    assert.equal(chests, 1);
     const [home, peer] = homes;
     const placement = home!.id,
       generation = spatial.revision.generation;
@@ -365,36 +408,20 @@ const streamed = async (index: spec.RegionalIndex) => {
   assert.ok(asked.indexOf('bricks') >= index.header.roots.length, 'bricks went before tiles');
   return { host: { ...host, behind: undefined, show: () => {}, release: () => {} }, bounds };
 };
-/** The inside of a hall is a file and a list of models, and one model is stored once. */
 /** A visitor starts at an authored view, else on a street into the first plaza, else nowhere. */
-const startViews = (
-  pack: ReturnType<typeof load>['pack'],
-  authored: spec.RegionalScene['start'],
-) => {
-  const startOf = (world: string) => {
-    const { draft } = wi.parseWorldIntent(world, 'a/world.ashfox');
-    const { intent } = wi.resolveWorldIntent(draft!, [pack!.module]);
-    const input = { intent: intent!, packs: [pack!, load(ground).pack!], objectOf: () => post };
-    const planned = regional.planRegionalWorld(input);
-    assert.ok(planned.ok, planned.ok ? '' : planned.error.message);
-    const sources = { scope, read: access.read, gridOf };
-    const { file } = delivery.resolveRegionalScene(input, planned.plan, sources);
-    return { start: file.start, plan: planned.plan };
-  };
-  const stated = [
-    [48, 30, 60],
-    [0, 10, 0],
-  ];
-  assert.deepEqual([authored.position, authored.target], stated);
-  const bare = WORLD.replace(/\n {2}preview gate[^}]*}/, '');
-  assert.throws(() => startOf(bare), /No start view/);
+const startViews = (authored: spec.RegionalScene['start']) => {
+  assert.deepEqual(authored.position, [48, 30, 60]);
+  assert.deepEqual(authored.target, [0, 10, 0]);
+  const bare = WORLD.replace(/  preview gate[^}]*}/g, '');
+  assert.throws(() => deliveryWorld(bare), /No start view/);
   const square = bare
     .replace('loops = 0;', 'loops = 0; civic = square;')
     .replace(
       '  path main',
       '  plaza square { in = core; size = (12b, 12b); style = k.yard; }\n  path main',
     );
-  const { start, plan } = startOf(square);
+  const { scene, plan } = deliveryWorld(square);
+  const { start } = scene.file;
   const cellAt = ([x, , z]: readonly number[]) =>
     plan.zones[0]!.ground.find((cell) => cell.x === x! - 0.5 && cell.z === z! - 0.5)!;
   const [eye, middle] = [cellAt(start.position), cellAt(start.target)];
@@ -954,6 +981,19 @@ const run = async (root: string): Promise<void> => {
         const data = chunk(spec.regionalChunkKey(revision.world, { level: 0, x, z }));
         if (data) native.publish(x, z, data);
       }
+    if (row.name === 'ray' || row.name === 'seam') {
+      const room = measureAcousticRoom(
+        native,
+        { profiles: {}, surfaces: {}, zones: [], impulses: {} },
+        query.origin,
+      );
+      assert.equal(room.confidence, row.name === 'ray' ? 1 : 0);
+      if (room.confidence) assert.equal(room.reflections[0], 2 / 343);
+      assert.equal(
+        roomObstruction(native, query.origin, [1.5, 0.5, 0.5]),
+        room.confidence ? 1 : undefined,
+      );
+    }
     const got = native.query(query);
     assert.equal(result.status, row.status, row.name);
     assert.equal(got.status, result.status, row.name);
@@ -1345,16 +1385,26 @@ const run = async (root: string): Promise<void> => {
   await furnishing(vectors.residency);
   banked();
   buried();
-  const { pack, input, plan, scene, world } = deliveryWorld();
+  const chestPath = 'std/asset/furniture/spruce_chest';
+  const kit = KIT.replace('export prop', `export prop chest = "${chestPath}"; export prop`);
+  const crates = 'populate crates { along = main; use = k.chest; count = 1; }';
+  const village = WORLD.replace('preview gate', crates + ' preview gate');
+  const workspace = openWorkspace(regionalSource({ 'a/kit.ashfox': kit, 'a/w.ashfox': village }));
+  const file = virtualLibraryLogicalPath(chestPath);
+  const crate = workspace.compile(file);
+  assert.equal(crate.kind, 'model');
+  const { input, plan, scene, world } = deliveryWorld(village, kit, (path) =>
+    path === file ? crate.product.model : post,
+  );
+  const cache = regionalCache(createDiskCache(root, 'memory', { noCache: true }));
+  const archetypeOf = (id: string) =>
+    id === 'kit.chest' ? regionalModel(cache, crate, false) : world.archetypeOf(id);
   // One module may hold records beside exports of files, with or without a body.
   assert.equal(createRecordScope(['a/kit.ashfox'], () => KIT).records.all('surface').length, 1);
   // A lamp out of doors stays where it burns, however many share its bin.
   const masts = (file: string) => gridOf(file === 'a/kiln.ashfox' ? 'a/mast.ashfox' : file);
-  const mast = delivery.resolveRegionalScene(input, plan, {
-    scope,
-    read: access.read,
-    gridOf: masts,
-  });
+  const sources = { scope, read: access.read, gridOf };
+  const mast = delivery.resolveRegionalScene(input, plan, { ...sources, gridOf: masts });
   const heights = mast.designs.get('kit.hall')!.lights!.map(({ position }) => position[1]);
   assert.deepEqual(
     heights.sort((a, b) => a - b),
@@ -1363,17 +1413,16 @@ const run = async (root: string): Promise<void> => {
   );
   // A stated water setting overrides the preset of the body; an unstated one leaves it.
   const clear = { ...input, water: { clarity: 0.2, flowSpeed: 2 } };
-  const resolved = delivery.resolveRegionalScene(clear, plan, { scope, read: access.read, gridOf });
+  const resolved = delivery.resolveRegionalScene(clear, plan, sources);
   const [[preset], [set]] = [scene.file.water, resolved.file.water];
   assert.deepEqual(
     [set!.clarity, set!.flowSpeedMps, set!.waveClock, set!.foamStrength],
     [0.2, preset!.flowSpeedMps * 2, 2, preset!.foamStrength],
   );
   const calm = { ...input, water: { flowSpeed: 0 } };
-  const [still] = delivery.resolveRegionalScene(calm, plan, { scope, read: access.read, gridOf })
-    .file.water;
+  const [still] = delivery.resolveRegionalScene(calm, plan, sources).file.water;
   assert.deepEqual([still!.flowSpeedMps, still!.waveClock, preset!.waveClock], [0, 0, undefined]);
-  startViews(pack, scene.file.start);
+  startViews(scene.file.start);
   const refusal = (edit: object, fogDensity = 0) => {
     const atmosphere = { ...scene.file.atmosphere, fogDensity };
     const seen = { ...scene, file: { ...scene.file, atmosphere } };
@@ -1391,9 +1440,9 @@ const run = async (root: string): Promise<void> => {
     begin: (s: compiler.BlockTileSource) => (editable = s),
     retain: children.set.bind(children),
   };
-  const first = await publishRegional(root, delivery.writeRegional({ ...world, edits: hooks }));
-  const { header, tiles: kept } = checkDelivery(first.directory, plan);
-  const text = readFileSync(join(first.directory, spec.REGIONAL_INDEX_FILE), 'utf8');
+  const outputs = delivery.writeRegional({ ...world, archetypeOf, edits: hooks });
+  const first = await publishRegional(root, outputs);
+  const { header, tiles: kept, halls, text } = checkDelivery(first.directory, plan);
   const edits = await spec.RegionalEdits.open('w', 1, text, kept.size, first.writtenBytes);
   {
     const live = await openRegionalSource('current.json', {
@@ -1409,10 +1458,7 @@ const run = async (root: string): Promise<void> => {
       children,
     };
     const at = plan.zones[0]!.structures[1]!;
-    const placement = [...kept.values()]
-      .filter((t) => !t.level)
-      .flatMap((t) => placementsOf(first.directory, t))
-      .find((p) => p.id === at.id)!;
+    const placement = halls.find((p) => p.id === at.id)!;
     const { structure, modelSources } = kilnStructure;
     const sourceGrid = { kind: 'structure', product: structure, modelSources } as const;
     const base = live.index.header.archetypes[placement.archetype]!;
@@ -1630,10 +1676,11 @@ const run = async (root: string): Promise<void> => {
     g.heights.filter((_, i) => !g.waterKind[i]);
   const own = (_: number, i: number) =>
     sampleBaseTicks(far + (i % 64), far + (i >> 6), plan.summary.seed, terrain, []);
-  assert.deepEqual(at(0), at(0).map(own), 'the finest ring ground lost an octave');
+  const fine = at(0);
+  assert.deepEqual(fine, fine.map(own), 'the finest ring ground lost an octave');
   const relief = [6, 7].map((n) => new Set(at(n)).size > 1);
   assert.deepEqual(relief, [true, false], 'octaves of a coarse ring tile');
-  for (const { files: own, lights } of insides(first.directory))
+  for (const { files: own, lights } of insides(first.directory, text, header))
     assert.deepEqual(
       [own.map(({ role }) => role), lights],
       [['exterior.glb', 'spatial.json'], undefined],
@@ -1641,51 +1688,6 @@ const run = async (root: string): Promise<void> => {
   bricksInWindow();
   await readBack(root);
   await hosted(root);
-
-  const furniture = regionalSource({
-    'a/kit.ashfox': KIT.replace(/export structure hall.*\n/, '').replace(
-      './post.ashfox',
-      'std/asset/furniture/spruce_chest',
-    ),
-    'a/w.ashfox': WORLD.replace(/place homes.*\n/, '').replace(
-      'projection_scale = 107',
-      'projection_scale = 1',
-    ),
-  });
-  const { files } = await worldGenerationFiles(openRegionalWorld(furniture), { jobs: 1 });
-  const contents = new Map(files.map((f) => [f.path, f.bytes]));
-  const source = await openRegionalSource('current.json', {
-    fetchFn: async (url) => new Response(contents.get(String(url))?.slice()),
-  });
-  const spatial = new RegionalSpatial(source, 'w');
-  const tile = [...source.index.tiles.values()].find((t) => !t.level && t.placements)!;
-  const [placed] = await regionalPlacements(source, tile, new AbortController().signal);
-  await spatial.load(tile.x, tile.z);
-  const design = source.index.header.archetypes[placed!.archetype]!;
-  assert.equal(design.leaves?.[0]?.id, 'lid');
-  const pose = {
-    placement: placed!.id,
-    generation: spatial.revision.generation,
-    leaf: 'lid',
-    value: 86,
-    expectedRevision: 0,
-  };
-  const sight = {
-    origin: [placed!.x, placed!.y / 2 + 1.5, placed!.z - design.pivot[1]],
-    probe: { kind: 'point' },
-    path: { kind: 'cast', direction: [0, -1, 0], travel: 1.25 },
-    layers: ['model'],
-    limit: 1,
-  } as const;
-  assert.equal(spatial.query(sight).hits[0]?.frame, 'lid');
-  assert.equal(spatial.poseLeaf(pose), 1);
-  assert.equal(spatial.query(sight).status, 'miss');
-  spatial.evict(tile.x, tile.z);
-  assert.equal(spatial.poseLeaf({ ...pose, expectedRevision: 1 }), undefined);
-  await spatial.load(tile.x, tile.z);
-  assert.equal(spatial.query(sight).status, 'miss');
-  assert.equal(spatial.poseLeaf({ ...pose, expectedRevision: 1 }), undefined);
-  spatial.dispose();
 };
 
 registerTest(withDelivery(run));

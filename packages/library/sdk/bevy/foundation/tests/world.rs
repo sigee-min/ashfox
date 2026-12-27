@@ -328,6 +328,20 @@ fn regional_vectors_select_and_walk_alike() {
                 assert!(world.publish(ticket.prepare(items)));
             }
         }
+        if row["name"] == "ray" || row["name"] == "seam" {
+            let mut probe = acoustics::RoomProbe::new(&world);
+            let ear = q.origin.into();
+            let state = probe.measure(&world, &mut credit, ear, &Default::default(), None);
+            let known = row["name"] == "ray";
+            assert_eq!(state.confidence, if known { 1. } else { 0. });
+            if known {
+                assert_eq!(state.reflections[0], 2. / 343.);
+            }
+            assert_eq!(
+                probe.obstructed(&world, &mut credit, ear, DVec3::new(1.5, 0.5, 0.5)),
+                known.then_some(true)
+            );
+        }
         let before = credit.remaining();
         let answer = world.query(&q, &mut scratch, &mut credit);
         let cost = before - credit.remaining();

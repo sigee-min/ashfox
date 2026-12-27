@@ -2,23 +2,52 @@ ashfox 1
 model bound_tomes {
   import "std/model/rig/rigid" as rigid;
   import "std/asset/furniture/frame" as frame;
-  import "std/asset/furniture/decor_finishes" as finishes;
+  import "std/core/material/wood" as wood;
 
   traits { tags = [stacked_tomes, book, books]; access = [north]; activities = [read]; contact = wood; mount = surface; }
   anchor inspect : frame.Examine { at = (0u, 2u, 0u); action = "read"; }
+  surface Finish {
+    material opaque { edge_wear = 0.15; }
+    texture atlas {
+      density = 4; background = base; background_alpha = 255;
+      palette { base = wood.WoodParams.oak_shadow; gold = wood.WoodParams.birch_light; }
+      stamp corner {
+        size = (4px, 4px);
+        rect edge { at = (0px, 0px); size = (4px, 1px); fill = gold; }
+        rect returnEdge { at = (0px, 1px); size = (1px, 3px); fill = gold; }
+      }
+      chart bottom : frame.crimson {
+        pattern gradient { to = fill.light; axis = x; space = model; soft = 0.8; }
+        pattern border { paint = fill.light; width = 1px; edges = bottom; }
+      }
+      chart pages : frame.birch {
+        pattern border { paint = fill.shadow; width = 1px; edges = bottom; }
+      }
+      chart spine : frame.crimson {
+        pattern stripe { paint = fill.light; axis = u; period = 8px; width = 2px; }
+        pattern border { paint = fill.light; width = 1px; edges = bottom; }
+      }
+      chart top : frame.hide {
+        pattern gradient { to = fill.light; axis = x; space = model; soft = 0.8; }
+        pattern border { paint = fill.light; width = 1px; edges = bottom; }
+        face up { stamp corner { at = (0px, 0px); } stamp corner { at = (20px, 0px); flip = x; } stamp corner { at = (0px, 12px); flip = y; } }
+      }
+    }
+  }
   component BoundTomes {
     requires rig rigging : rigid.RigidRig;
-    requires surface skin : finishes.BoundTomesFinish;
+    requires surface skin : Finish;
     bind bone root to rigging.root;
     geometry {
       bone root {
-        cube cover { at = (-3u, 0u, -2u); size = (6u, 1u, 4u); surface = skin.crimson1; }
-        cube pages { at = (-3u, 1u, -2u); size = (6u, 1u, 4u); surface = skin.birch1; }
-        cube binding { at = (-2u, 2u, -2u); size = (5u, 1u, 4u); surface = skin.spruce1; }
+        cube bottom { at = (-3u, 0u, -2u); size = (6u, 1u, 4u); surface = skin.bottom; }
+        cube pages { at = (-2u, 1u, -1.5u); size = (4u, 1u, 3u); surface = skin.pages; }
+        cube spine { at = (-3u, 1u, -2u); size = (1u, 1u, 4u); surface = skin.spine; }
+        cube top { at = (-3u, 2u, -2u); size = (6u, 1u, 4u); surface = skin.top; }
       }
     }
   }
   settings { density = 16; forward = north; profile = prop; }
   skeleton = rigid.RigidRoot;
-  use body : BoundTomes { rigging = rigid.RigidRig; skin = finishes.BoundTomesFinish; }
+  use body : BoundTomes { rigging = rigid.RigidRig; skin = Finish; }
 }

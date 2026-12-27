@@ -5,6 +5,7 @@ import {
   propFootprintCoords,
   orientLocalBox16,
 } from './propFootprint';
+import { moves, type openingSpace } from './opening';
 import { DIRS4, OPPOSITE, failEval } from '../spatial';
 import { isCellBlockedAt, propHeight, propSpanY, resolveZoneRect } from './occupancy';
 import {
@@ -214,6 +215,7 @@ export type ReservationUndo = (() => void)[];
 
 /** Bounded per-search reservation overlay over immutable StructuralOccupancy. */
 export interface PlacementSearch {
+  readonly openings: ReturnType<typeof openingSpace>;
   readonly room: InteriorRoomInput;
   readonly structure: StructuralOccupancy;
   readonly clearanceOverlay: OccupiedMap;
@@ -270,6 +272,7 @@ export const reservePropGeometry = (
   search: PlacementSearch,
   undo?: ReservationUndo,
 ): void => {
+  search.openings?.reserve(spec, undo);
   if (isPassable(spec)) return;
   for (const cell of geom.cells) {
     reserveSpan(search.bodiesOverlay, cell, geom.span, undo);
@@ -406,7 +409,7 @@ export const scorePose = (
   phase: 'anchor' | 'candidate' = 'candidate',
 ): { readonly score: number; readonly geom: PoseGeometry } | undefined => {
   const geom = legalPoseGeometry(pose, bounds, search);
-  if (!geom) return undefined;
+  if (!geom || search.openings?.conflict(pose)) return undefined;
   return {
     geom,
     score:
@@ -480,12 +483,14 @@ export const findCandidatePlacement = (
   search: PlacementSearch,
 ): GroupPlacement => {
   const bounds = resolveZoneRect(search.room, spec.zone_id);
+  const fixed = spec.at_explicit && spec.facing_explicit && moves(spec);
   const anchors: { readonly pose: InteriorPropSpec; readonly score: number | undefined }[] = [];
   for (const pose of anchorOptions(spec)) {
     const scored = scorePose(pose, bounds, search, 'anchor');
-    if (scored?.score === 0) return { kind: 'placed', poses: [pose] };
+    if (scored && (scored.score === 0 || fixed)) return { kind: 'placed', poses: [pose] };
     anchors.push({ pose, score: scored?.score });
   }
+  if (fixed) return { kind: 'unplaceable', prop: spec };
   let best: ScoredCandidate<InteriorPropSpec> | undefined;
   for (const { pose, score } of anchors) {
     const placed = findPosition(pose, search, bounds, score);
@@ -525,7 +530,7 @@ const scoreGroupMembers = (
   for (const pose of options) {
     const scored = scorePose(pose, bounds, search);
     if (!scored) continue;
-    if (tried && !isPassable(pose)) {
+    if (tried && !search.openings && !isPassable(pose)) {
       const signature = JSON.stringify([
         scored.geom.cells,
         scored.geom.span,

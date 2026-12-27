@@ -196,7 +196,7 @@ pub struct EntityCue {
 #[derive(Resource, Default)]
 struct Crossings(Vec<EntityCue>);
 
-fn absolute(t: GlobalTransform, origin: DVec3) -> Frame {
+pub(super) fn absolute(t: GlobalTransform, origin: DVec3) -> Frame {
     let affine = t.affine();
     Frame {
         pos: (origin + t.translation().as_dvec3()).into(),
@@ -261,7 +261,7 @@ fn detach(world: &mut World, id: Entity) {
         .insert(t);
 }
 
-fn equip(world: &mut World, id: Entity, parent: AshfoxInstance, socket: SocketId) {
+pub(super) fn equip(world: &mut World, id: Entity, parent: AshfoxInstance, socket: SocketId) {
     let map = world.resource::<AshfoxInstanceMap>();
     if map.status(&parent) != EntityStatus::Active {
         return;
@@ -328,7 +328,7 @@ fn equip(world: &mut World, id: Entity, parent: AshfoxInstance, socket: SocketId
     }
 }
 
-fn action(world: &mut World, id: Entity, next: Option<EntityAction>) {
+pub(super) fn action(world: &mut World, id: Entity, next: Option<EntityAction>) {
     if let Some(request) = &next
         && world
             .get::<EntityPose>(id)

@@ -19,6 +19,7 @@ import {
 import { MAX_SOUND_SEQUENCES, list, SoundSyntaxError, SOUND_DOCS_HINT } from './validate';
 import { readRecipe } from './read';
 import {
+  bindRoomResponse,
   bindVoiceBank,
   findBank,
   localBanks,
@@ -511,7 +512,12 @@ export const parseSoundDocument = (source: string, file = 'sound.ashfox', shared
     const { raw } = input;
     const bound = (raw.voices as Record<string, unknown>[]).map((v) => bindVoiceBank(v, lookup));
     const scoring = lookup('scoring', String(raw.profile));
-    const recipe = readRecipe({ ...raw, voices: bound, ...(scoring && { scoring }) });
+    const recipe = readRecipe({
+      ...raw,
+      ...(raw.space ? { space: bindRoomResponse(raw.space, lookup) } : {}),
+      voices: bound,
+      ...(scoring && { scoring }),
+    });
     return { recipe, report: unit.report };
   } catch (error) {
     return unit.report(error);

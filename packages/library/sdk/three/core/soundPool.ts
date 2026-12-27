@@ -135,7 +135,7 @@ function createAmbiencePool(
   manifestUrl: string | undefined,
   live: () => boolean,
 ) {
-  async function prepare(ids: Set<string>) {
+  async function prepare(ids: Set<string>, transient = false) {
     const requested = mixer.generation;
     const manifest = await getManifest();
     const clips = new Map<string, SoundClip[]>();
@@ -147,7 +147,7 @@ function createAmbiencePool(
           const loaded = await Promise.all(
             (asset.variants ?? []).map(async (variant) => {
               const url = resolveRelUrl(variant.file, manifest.baseUrl ?? manifestUrl);
-              const buffer = await cache.load(url, variant.stream);
+              const buffer = await cache.load(url, transient || variant.stream);
               return buffer && { buffer, variant };
             }),
           );

@@ -17,7 +17,7 @@ import { CSM_PAGE, CSM_RENDERER, worldState } from '../support/csm';
 
 const BROWSER_CSM_TIERS = `
 ${CSM_PAGE}
-export function run(arg: { worldState: any }) {
+export async function run(arg: { worldState: any }) {
   ${CSM_RENDERER}
   {
     const warmScene = new THREE.Scene(), warmRoot = new THREE.Group();
@@ -231,7 +231,10 @@ export function run(arg: { worldState: any }) {
         const sv = new SunVisibilityPass(tier);
         const depthTex = new THREE.DataTexture(new Uint8Array([128, 128, 128, 255]), 1, 1);
         depthTex.needsUpdate = true;
+        await sv.prewarm(renderer, 64, 48);
+        const programs = renderer.info.programs!.length;
         const shaftRt = sv.renderShafts(renderer, camera, depthTex, 64, 48);
+        ok(renderer.info.programs!.length === programs, "first shaft draw linked after prewarm");
         const m = sv.getMetrics();
         sunVisOk = Boolean(shaftRt && m.shaftRenderCount > 0 && m.totalBytes > 0);
         depthTex.dispose();

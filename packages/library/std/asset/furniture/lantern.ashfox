@@ -3,10 +3,37 @@ model lantern {
   import "std/model/rig/rigid" as rigid;
   import "std/asset/furniture/frame" as frame;
   import "std/model/prop/lantern" as lamp;
+  import "std/core/material/metal" as metal;
 
   traits { tags = [lantern, light]; access = [north]; activities = [illuminate]; contact = metal; }
   anchor glow : std.toggle_light { at = (0u, 5u, 0u); emission = lantern; intensity = 34; radius = 11; default_on = true; }
+  surface Burner {
+    material = opaque;
+    texture metal {
+      density = 2; background = base; background_alpha = 255;
+      palette { base = metal.MetalParams.iron_shadow; }
+      chart shade : frame.basalt {
+        pattern gradient { to = fill.light; axis = y; space = model; soft = 0.6; }
+      }
+      chart collar : frame.basalt {
+        pattern gradient { to = fill.light; axis = y; space = model; soft = 0.6; }
+      }
+    }
+  }
+  component Wick {
+    requires rig rigging : rigid.RigidRig;
+    requires surface skin : Burner;
+    bind bone root to rigging.root;
+    geometry {
+      bone root {
+        cube hoodFront { at = (-2u, 7u, -2u); size = (4u, 1u, 1u); surface = skin.shade; }
+        cube hoodBack { at = (-2u, 7u, 1u); size = (4u, 1u, 1u); surface = skin.shade; }
+        cube collar { at = (-1.5u, 2u, -1u); size = (1u, 1u, 2u); mirror_x = right; surface = skin.collar; }
+      }
+    }
+  }
   settings { density = 16; forward = north; profile = prop; }
   skeleton = rigid.RigidRoot;
+  use wick : Wick { rigging = rigid.RigidRig; skin = Burner; }
   use body : lamp.Lantern { rigging = rigid.RigidRig; skin = lamp.LanternCage; glow = frame.Lamplight; }
 }

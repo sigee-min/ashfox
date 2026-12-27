@@ -312,6 +312,28 @@ const standsOut = ({ layer, parts, shallow, corners }: InteriorProfile): boolean
   );
 };
 
+const validateProfile = ({ file, id, value: p }: RecordEntry<'interior_profile'>) => {
+  const { layer, form } = p;
+  const invalid = (fields: string) => {
+    throw new SourceFailureError([
+      { file, code: 'structure.invalid-profile', message: id + ' (' + layer + '): ' + fields },
+    ]);
+  };
+  if (layer !== 'alcove' && (p.shallow.length || p.depth || p.sill))
+    invalid('Only alcoves accept shallow, depth or sill.');
+  if (p.depth && (p.depth[0] < 0 || p.depth[1] < p.depth[0]))
+    invalid('Expected an ordered, nonnegative depth range.');
+  if (p.corners.length && layer !== 'baseboard') invalid('Only baseboards accept corners.');
+  if (p.open && layer !== 'ceiling') invalid('Only ceilings can be open.');
+  if (layer === 'drapery' && p.parts.length) invalid('Drapery uses form instead of parts.');
+  if (layer !== 'drapery' && (form || p.surface || p.accent))
+    invalid('Only drapery accepts form, surface or accent.');
+  if (p.accent && form !== 'cable' && form !== 'pipe')
+    invalid('Only cable and pipe accept accent.');
+  if (p.block && !['alcove', 'partition', 'railing'].includes(layer))
+    invalid('Only alcoves, partitions and railings accept block.');
+};
+
 const interiorProfiles = (records: RecordRegistry): StructureCatalog['interiorProfile'] => {
   return (layer, name, source) => {
     const record = records.find('interior_profile', { file: source?.file ?? '', id: name });
@@ -470,6 +492,7 @@ export const resolveStructureCatalog = (records: RecordRegistry): StructureCatal
     blocks.set(id, { ...record, id, value: { ...bound, emissive } });
   }
   indexDefaults(blocks);
+  for (const entry of records.all('interior_profile')) validateProfile(entry);
   for (const entry of records.all('vignette')) validateVignette(entry);
   const rules = records
     .all('structure_audit')

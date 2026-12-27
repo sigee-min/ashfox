@@ -1,3 +1,4 @@
+import { resolveRoomProgram } from './roomProgram';
 import * as attachments from './attachments';
 import { bindAmbienceRules } from './ambienceRules';
 import { presetLabel } from '../look/resolve';
@@ -26,6 +27,7 @@ export interface AmbiencePresetSpec {
 }
 
 export interface ResolvedWorldAmbience {
+  readonly acoustics: ReturnType<typeof resolveRoomProgram>;
   readonly presets: Readonly<Record<AmbiencePresetId, AmbiencePresetSpec>>;
   readonly weatherRules: Readonly<Record<string, AmbiencePresetId>>;
 }
@@ -103,6 +105,7 @@ const parsePresetDesign = (
 
 const parseAmbienceModule = (
   scope: RecordScope,
+  acoustics: ResolvedWorldAmbience['acoustics'],
   modulePath: string,
   extra?: import('../../project/stdlib/records').RecordEntry<'ambience_rules'>,
 ): ResolvedWorldAmbience => {
@@ -125,6 +128,7 @@ const parseAmbienceModule = (
     presets[preset.id] = preset;
   }
   return Object.freeze({
+    acoustics,
     presets: Object.freeze(presets),
     weatherRules: Object.freeze(bindAmbienceRules(scope, modulePath, extra)),
   });
@@ -143,7 +147,10 @@ export const resolveWorldAmbience = (
   const rules = ruleList
     ? scope.records.get('ambience_rules', { file: entryPath, id: ruleList })
     : undefined;
-  return { ambience: parseAmbienceModule(scope, modulePath, rules), modulePath };
+  return {
+    ambience: parseAmbienceModule(scope, resolveRoomProgram(readSource), modulePath, rules),
+    modulePath,
+  };
 };
 
 /** Strips compiler-only module metadata from a resolved layer for the closed wire manifest. */

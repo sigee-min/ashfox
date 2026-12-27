@@ -1,3 +1,4 @@
+import type { openingSpace } from './opening';
 import {
   boxYawCosSin,
   rotateBoxCorner,
@@ -69,6 +70,7 @@ export const scatterOnSupports = (
   specs: readonly InteriorPropSpec[],
   mounts: readonly CustomPropMount[],
   source: string,
+  openings: ReturnType<typeof openingSpace>,
 ) => {
   const items = room.props?.filter((s) => s.scatter);
   if (!items?.length) return mounts;
@@ -103,13 +105,15 @@ export const scatterOnSupports = (
         'structure.insufficient-support',
         item.id + ' exceeds the ceiling above ' + on,
       );
-    result.push(
-      ...buildCustomMounts(
-        { ...item, mount_on: 'counter_top', facing: mount.facing },
-        pivot,
-        mount.rotation_y_deg,
-      ),
-    );
+    const pose: InteriorPropSpec = { ...item, mount_on: 'counter_top', facing: mount.facing };
+    const obstacle = openings?.scatter(pose, pivot);
+    if (obstacle)
+      return failEval(
+        source,
+        'structure.interior-prop-collision',
+        `Room ${room.room_id}: opening conflict between ${pose.id} and ${obstacle}`,
+      );
+    result.push(...buildCustomMounts(pose, pivot, mount.rotation_y_deg));
   }
   return result;
 };

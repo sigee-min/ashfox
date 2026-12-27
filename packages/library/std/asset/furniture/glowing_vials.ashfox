@@ -2,25 +2,47 @@ ashfox 1
 model glowing_vials {
   import "std/model/rig/rigid" as rigid;
   import "std/asset/furniture/frame" as frame;
-  import "std/asset/furniture/decor_finishes" as finishes;
+  import "std/core/material/wood" as wood;
 
   traits { tags = [apothecary_vials, bottle, vial]; access = [north]; activities = [illuminate]; contact = wood; mount = surface; }
   anchor glow : std.toggle_light { at = (0u, 3u, 0u); default_on = true; }
+  surface Finish {
+    material opaque { edge_wear = 0.15; }
+    texture atlas {
+      density = 4; background = base; background_alpha = 255;
+      palette { base = wood.WoodParams.oak_shadow; paper = wood.WoodParams.birch_light; }
+      stamp label { size = (4px, 3px); rect tag { at = (0px, 0px); size = (4px, 3px); fill = paper; } }
+      chart shelf : frame.oak {
+        pattern border { paint = fill.shadow; width = 1px; edges = bottom; }
+      }
+      chart jar : frame.glaze {
+        pattern border { paint = fill.light; width = 1px; edges = top; }
+        face north { stamp label { at = (2px, 3px); protect = true; } }
+      }
+      chart cork : frame.birch {
+        pattern border { paint = fill.light; width = 1px; edges = top; }
+      }
+      chart cap : frame.hide {
+        pattern border { paint = fill.light; width = 1px; edges = top; }
+      }
+    }
+  }
   component GlowingVials {
     requires rig rigging : rigid.RigidRig;
-    requires surface skin : finishes.GlowingVialsFinish;
+    requires surface skin : Finish;
     requires surface glow : frame.Lamplight;
     bind bone root to rigging.root;
     geometry {
       bone root {
-        cube shelf { at = (-3u, 0u, -1u); size = (6u, 1u, 2u); surface = skin.oak1; }
-        cube jar { at = (-3u, 1u, -1u); size = (2u, 2u, 2u); surface = skin.glaze1; }
-        cube lid { at = (-3u, 3u, -1u); size = (2u, 1u, 2u); surface = skin.birch1; }
-        cube vial { at = (0u, 1u, -1u); size = (2u, 3u, 2u); surface = glow.core; }
+        cube shelf { at = (-3u, 0u, -1u); size = (6u, 1u, 2u); surface = skin.shelf; }
+        cube jar { at = (-2.5u, 1u, -1u); size = (2u, 2u, 2u); surface = skin.jar; }
+        cube cork { at = (-2u, 3u, -0.5u); size = (1u, 1u, 1u); surface = skin.cork; }
+        cube light { at = (1u, 1u, -0.5u); size = (1u, 2u, 1u); surface = glow.core; }
+        cube cap { at = (1u, 3u, -0.5u); size = (1u, 1u, 1u); surface = skin.cap; }
       }
     }
   }
   settings { density = 16; forward = north; profile = prop; }
   skeleton = rigid.RigidRoot;
-  use body : GlowingVials { rigging = rigid.RigidRig; skin = finishes.GlowingVialsFinish; glow = frame.Lamplight; }
+  use body : GlowingVials { rigging = rigid.RigidRig; skin = Finish; glow = frame.Lamplight; }
 }

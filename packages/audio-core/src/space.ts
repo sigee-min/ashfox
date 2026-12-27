@@ -1,89 +1,6 @@
 import { clamp, nextPow2 } from '@ashfox/internal-contracts';
-import type { SpacePreset, SpaceSpec } from './contract';
-
-interface SpaceParams {
-  readonly mix: number;
-  readonly decay: number;
-  readonly damping: number;
-  readonly size: number;
-  readonly preDelayMs: number;
-  readonly width: number;
-  readonly erGain: number;
-  readonly fdnGain: number;
-}
-
-const SPACE_DEFAULTS: Record<SpacePreset, SpaceParams> = {
-  dry_close: {
-    mix: 0.045,
-    decay: 0.06,
-    damping: 9500,
-    size: 0.25,
-    preDelayMs: 1,
-    width: 0.5,
-    erGain: 0.85,
-    fdnGain: 0.15,
-  },
-  timber_room: {
-    mix: 0.22,
-    decay: 0.38,
-    damping: 4500,
-    size: 0.65,
-    preDelayMs: 8,
-    width: 0.9,
-    erGain: 0.55,
-    fdnGain: 0.55,
-  },
-  stone_hall: {
-    mix: 0.34,
-    decay: 1.15,
-    damping: 5500,
-    size: 1.25,
-    preDelayMs: 18,
-    width: 1.1,
-    erGain: 0.45,
-    fdnGain: 0.72,
-  },
-  small_chamber: {
-    mix: 0.25,
-    decay: 0.52,
-    damping: 6200,
-    size: 0.55,
-    preDelayMs: 6,
-    width: 0.85,
-    erGain: 0.58,
-    fdnGain: 0.58,
-  },
-  courtyard: {
-    mix: 0.2,
-    decay: 0.65,
-    damping: 7200,
-    size: 1.45,
-    preDelayMs: 24,
-    width: 1.15,
-    erGain: 0.6,
-    fdnGain: 0.45,
-  },
-  cavern: {
-    mix: 0.42,
-    decay: 1.45,
-    damping: 3200,
-    size: 1.65,
-    preDelayMs: 28,
-    width: 1.2,
-    erGain: 0.42,
-    fdnGain: 0.78,
-  },
-  ethereal: {
-    mix: 0.48,
-    decay: 1.5,
-    damping: 9500,
-    size: 1.5,
-    preDelayMs: 22,
-    width: 1.35,
-    erGain: 0.35,
-    fdnGain: 0.82,
-  },
-};
+import type { SpaceSpec, RoomResponse } from './contract';
+type SpaceParams = RoomResponse;
 const FALLBACK_SPACE: SpaceParams = {
   mix: 0,
   decay: 0.4,
@@ -244,7 +161,7 @@ export const applySpace = (
   space: SpaceSpec | undefined,
 ): Float64Array => {
   if (!space) return pcm;
-  const base = space.preset ? SPACE_DEFAULTS[space.preset] : FALLBACK_SPACE;
+  const base = space.preset ?? FALLBACK_SPACE;
   const params: SpaceParams = {
     mix: clamp(space.mix ?? base.mix, 0, 1),
     decay: Math.max(0.01, space.decay ?? base.decay),
@@ -321,19 +238,15 @@ export const applySpace = (
 const IR_PEAK_CEILING = 10 ** (-1.5 / 20);
 const IR_FADE_SAMPLES = 512;
 
-/**
- * Renders a deterministic stereo impulse response for one `SpacePreset` through the canonical
- * `applySpace` reverb engine, normalized below `-1.5 dBFS` with a zero-ending cosine fade-out.
- */
-export const renderSpaceImpulsePcm = (preset: SpacePreset, sampleRate = 48000): Float64Array => {
-  const params = SPACE_DEFAULTS[preset];
+/** Wet-only impulse. Its program is resolved before synthesis. */
+export const renderSpaceImpulsePcm = (params: RoomResponse, sampleRate = 48000): Float64Array => {
   const frames = Math.max(
     1024,
     Math.ceil(Math.max(0.25, params.decay * 1.35 + params.preDelayMs / 1000 + 0.05) * sampleRate),
   );
   const impulse = new Float64Array(frames * 2);
   impulse[0] = impulse[1] = 1;
-  const wet = applySpace(impulse, 2, sampleRate, { preset, mix: 1 });
+  const wet = applySpace(impulse, 2, sampleRate, { preset: params, mix: 1 });
   let peak = 0;
   for (let i = 0; i < wet.length; i += 1) peak = Math.max(peak, Math.abs(wet[i]!));
   const scale = peak > 0 ? IR_PEAK_CEILING / peak : 1;

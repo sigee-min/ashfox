@@ -884,10 +884,12 @@ pub mod gltf {
         let mut targets = HashMap::new();
 
         let mut pose = pose::RigPose::default();
+        let mut requires_support = false;
         for (entity, extras, target, rest) in nodes {
             let invalid = |e| AnimationError::Binding(format!("node {entity} extras: {e}"));
             let node: serde_json::Value = serde_json::from_str(&extras.value).map_err(invalid)?;
             let data = &node["ashfox"];
+            requires_support |= data["weapon"]["hands"] == 2;
             if data["hook"]["kind"] == "anchor" {
                 pose.socket(&data["hook"])?;
                 let id = data["hook"]["id"].as_str().unwrap_or_default();
@@ -928,6 +930,7 @@ pub mod gltf {
             sockets.joints.insert(binding.id.clone(), entity);
             joints.push(JointDef { binding, target_id });
         }
+        pose.validate_support(requires_support)?;
         sockets.pose = Arc::new(pose);
         let schema = SkeletonSchema::new(joints)?;
         let mut clips = Vec::new();
@@ -2132,6 +2135,51 @@ impl AshfoxAnimationActor {
         }
         self.sync_player_weights(player);
         Ok(())
+    }
+
+    /// Exact local seconds, loop and number of delivered boundaries in this loop.
+    /// Read after fixed dispatch. An absent or unsettled action has no cut.
+    pub fn action_position(&self) -> Option<(f64, u64, usize)> {
+        let c = &self.full.cursor;
+        (self.full.active_node.is_some() && c.pending.is_empty() && c.owns_cues).then(|| {
+            (
+                c.time,
+                c.cycle,
+                c.cues.partition_point(|e| e.phase <= c.position().1),
+            )
+        })
+    }
+
+    /// On a freshly played full action, replace entry cues with the windows
+    /// owned at the saved cut. Returns the new local play generation.
+    pub fn resume_position(
+        &mut self,
+        (time, cycle, consumed): (f64, u64, usize),
+        player: &mut AnimationPlayer,
+    ) -> Option<u64> {
+        let c = &mut self.full.cursor;
+        let duration = f64::from(c.duration);
+        if self.full.active_node.is_none()
+            || !c.owns_cues
+            || !(0.0..=duration).contains(&time)
+            || duration == 0.
+            || (c.mode != ClipMode::Loop && cycle != 0)
+            || (c.mode == ClipMode::Loop && time == duration)
+            || c.cues.partition_point(|e| e.phase <= time / duration) != consumed
+        {
+            return None;
+        }
+        c.time = time;
+        c.cycle = cycle;
+        c.pending.clear();
+        c.owns_cues = false;
+        c.deliver(Some(c.position()), true);
+        self.observed.retain(|e| e.layer != ActorLayer::Full);
+        self.observed.append(&mut c.pending);
+        self.delta = None;
+        let generation = c.generation;
+        self.sync_player_weights(player);
+        Some(generation)
     }
 
     /// Seek in seconds, reconciling active windows without replaying points.

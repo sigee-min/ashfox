@@ -1,3 +1,5 @@
+import type { DeltaWindow } from '../../../../spec/gameplay/delta';
+import type { InstanceId } from '../../../../spec/gameplay/entities';
 import type {
   CombatBody,
   CombatContact,
@@ -93,6 +95,78 @@ export class Combat {
     public tolerance = 0.0001,
     public maxSteps = 128,
   ) {}
+  /** Capture only after contacts have been published for this interval. */
+  settled(end: number, actors: Iterable<InstanceId>) {
+    if (this.through !== end && (this.windows.length || this.through !== -Infinity)) return;
+    const ids = new Map(Array.from(actors, (a) => [a.generation, a.id]));
+    const rows: DeltaWindow[] = [];
+    for (const w of this.windows) {
+      const { instance, semantic, cycle, eventId } = w.cue;
+      if (w.shot?.kind === 'ray' || w.stopped || w.start > end || w.end <= end) return;
+      if (semantic !== 'hit_window' && semantic !== 'i_frame' && semantic !== 'projectile_release')
+        return;
+      const targets: string[] = [],
+        features: string[] = [];
+      for (const hit of w.seen) {
+        if (typeof hit === 'string') features.push(hit);
+        else if (ids.has(hit)) targets.push(ids.get(hit)!);
+      }
+      rows.push({
+        id: instance.id,
+        event: eventId,
+        kind: semantic,
+        cycle,
+        start: w.start,
+        repeat: w.repeat,
+        targets,
+        features,
+        projectile: w.shot,
+      });
+    }
+    return rows;
+  }
+  /** Remap consumed hits to fresh owners. Never dispatch the original release. */
+  hydrate(
+    rows: readonly DeltaWindow[],
+    end: number,
+    actors: ReadonlyMap<string, InstanceId>,
+    plays: ReadonlyMap<string, number>,
+  ) {
+    if (this.windows.length || this.through !== -Infinity) return false;
+    for (const w of rows) {
+      const instance = actors.get(w.id),
+        generation = plays.get(w.id);
+      if (!instance || (!generation && !w.projectile)) return false;
+      const seen = new Set<string | number>(w.features);
+      for (const id of w.targets) {
+        const a = actors.get(id);
+        if (!a) return false;
+        seen.add(a.generation);
+      }
+      const shot = w.projectile && { ...w.projectile, kind: 'ballistic' as const };
+      this.windows.push({
+        start: w.start,
+        end: shot ? w.start + shot.lifetime : Infinity,
+        repeat: w.repeat,
+        shot,
+        seen,
+        stopped: false,
+        cue: {
+          instance,
+          generation: shot ? 0 : generation!,
+          cycle: w.cycle,
+          eventId: w.event,
+          semantic: w.kind,
+          edge: shot ? 'point' : 'open',
+          time: w.start,
+          startSeconds: w.start,
+          endSeconds: end,
+        },
+      });
+    }
+    this.through = end;
+    return true;
+  }
   cue(c: CombatCue, cycleStart: number, shot?: CombatShot, repeat = false) {
     if (c.endSeconds <= this.through) return;
     const release = c.semantic === 'projectile_release';

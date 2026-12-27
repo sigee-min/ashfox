@@ -82,6 +82,8 @@ const DRAPERY_CHOICES = ['windows', 'doors', 'ceiling_span', 'wall', 'shelf'] as
 const FACING_CHOICES = ['north', 'south', 'east', 'west'] as const;
 
 const ATELIER = `ashfox 1 module atelier {
+  export design stacked : arrangement { anchor = { query = { all = [rack]; }; };
+    items = [{query = { all = [rack]; }; at = above; facing = outward;}]; }
   export design lattice : interior_profile { layer = floor_pattern; parts = [{u = (1, 15); y = (0, 1); v = (1, 15); tile = primary;}]; }
   export design sliding_shoji : interior_profile { layer = partition; parts = [{u_at = (0, 1); y_at = (0, 1); v = (0, 2); tile = timber;}]; }
   export design ledge : interior_profile { layer = wainscot; parts = [{u = (0, 16); y = (0, 2); v = (0, 6); tile = primary;}]; }
@@ -197,6 +199,57 @@ const assertRejectedTarget = (
 };
 
 const testInteriorTargetValidation = (): void => {
+  // The front flap swings past its cell halfway through, then returns inside it.
+  const bench = `ashfox 1 model bench {
+   resource Rig : rig_contract {
+    joint root { parent = none; role = root; channels = rotation; }
+    joint lid { parent = root; leaf = hinge_x; role = prop; channels = rotation; }
+   }
+   skeleton Fixed : Rig { bind root { parent_origin = (0,0,0); } bind lid { parent_origin = (0,12u,2u); } }
+   motion lift : Rig { purpose = action; duration = 1s; fps = 24; loop = once;
+    track lid.rotation { key 0s = (0,0,0) linear; key 1s = (90deg,0,0) linear; } }
+   resource Wood : surface_contract { chart board { layout = box; } chart top { layout = box; } material = opaque; }
+   surface oak : Wood { material = opaque; texture tile { background = wood; background_alpha = 255;
+    palette { wood = ramp(#a96532, warm); } chart board { layout = box; fill = wood; } chart top { layout = box; fill = wood; } } }
+   component Box {
+    requires rig rigging : Rig; requires surface skin : Wood;
+    bind bone root to rigging.root; bind bone lid to rigging.lid;
+    geometry {
+     bone root { cube back { at = (-7u,0u,2u); size = (14u,12u,1u); surface = skin.board; } }
+     bone lid { cube panel { at = (-7u,12u,-12u); size = (14u,1u,14u); surface = skin.top; } cube flap { at = (-7u,0u,-12u); size = (14u,12u,1u); surface = skin.board; } }
+    }
+   }
+   settings { density = 16; forward = north; profile = prop; }
+   skeleton = Fixed; motions = [lift = lift]; use body : Box { rigging = Rig; skin = oak; }
+  }`;
+  const opening = (pose: string, extra = '', ops = '') =>
+    interiorSource(
+      `architecture { baseboard = none; wainscot = none; floor_pattern = none; } place bench { asset = box; ${pose} } ${extra}`,
+      ops,
+    ).replace('as atelier;', 'as atelier; import "./studio.ashfox" as box;');
+  const flush = 'at = (4,1,2); facing = south; against = wall;';
+  const rotated = 'at = (6,1,4); facing = west; against = wall;';
+  for (const [source, obstacle] of [
+    [opening(flush), ''],
+    [opening(rotated), 'sill'],
+    [opening(rotated).replace('y_offset = 1b', 'y_offset = 2b'), ''],
+    [opening(flush, '', 'set { at = (4b,1b,3b); block = wall; }'), 'grid'],
+    [opening(flush, 'place neighbor { asset = box; at = (4,1,3); facing = south; }'), 'neighbor'],
+  ] as const) {
+    const result = compileFiles(source, bench);
+    assert.equal(result.ok, !obstacle, JSON.stringify(result.ok ? obstacle : result.diagnostics));
+    if (!result.ok)
+      assert.match(
+        JSON.stringify(result.diagnostics),
+        new RegExp('bench.*' + obstacle + '|' + obstacle + '.*bench'),
+      );
+  }
+  const auto = opening(rotated.replace('facing = west;', ''));
+  const place = () => compileUser(auto, bench).grid.interiors![0]!.custom_mounts[0]!;
+  const first = place();
+  assert.deepEqual(first, place());
+  assert.notDeepEqual(first.at_16, [93, 16, 72]);
+
   const invalidCases: readonly (readonly [string, string, readonly string[]])[] = [
     ['drapery curtains { on = window; }', 'window', DRAPERY_CHOICES],
     ['drapery atelier.noren { on = door; }', 'door', DRAPERY_CHOICES],
@@ -294,6 +347,13 @@ const testInteriorTargetValidation = (): void => {
       [8, 'iron_flue'],
     ]);
   }
+  const badProfile = compileFiles(
+    named
+      .replace('as atelier;', 'as atelier; import "./studio.ashfox" as studio;')
+      .replace('atelier.lattice', 'studio.lattice'),
+    studio.replace('layer = floor_pattern;', 'layer = floor_pattern; open = true;'),
+  );
+  assert.equal(badProfile.ok ? '' : badProfile.diagnostics[0]!.code, 'structure.invalid-profile');
   const spare = compileFiles(named.replace('as atelier;', `as atelier; import "${RACK}" as x;`));
   assert.equal(spare.ok ? '' : spare.diagnostics[0]!.code, 'structure.unused-import');
 };
@@ -331,6 +391,11 @@ const LOADS: readonly (readonly [string, string, string?, string?])[] = [
   ['', INTRUSION, 'structure.wall-intrusion', INTRUSION],
   ['', `${UPPER} ${BLOCKER}`, 'structure.stair-blocked', BLOCKER],
   ['place shelf { asset = stove; at = (4, 3, 4); }', '', 'structure.interior-prop-collision'],
+  [
+    STOVE.replace('asset = stove;', 'asset = stove; group = atelier.stacked;'),
+    '',
+    'structure.invalid-facing',
+  ],
   [STOVE, FLUE],
   [STOVE, '', 'structure.blocked-exhaust'],
   [STOVE, CUT.replaceAll('4b, 4b, 3b', '4b, 5b, 2b')],

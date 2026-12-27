@@ -1,3 +1,4 @@
+import type { DeltaDocument, DeltaInteraction } from '../../../../spec/gameplay/delta';
 import * as THREE from 'three';
 import type { InstanceId } from '../../../../spec/gameplay/entities';
 import type {
@@ -118,6 +119,70 @@ export class Interactions {
   private sequences = new Map<string, number>();
   private tick = 0;
   private stepping = false;
+  settled(actors: Iterable<InstanceId>) {
+    if (this.stepping) return;
+    const interactions: DeltaInteraction[] = [],
+      sequences: DeltaDocument['sequences'] = [];
+    for (const { item, state } of this.slots.values()) {
+      if (state.moving) return;
+      const { revision, active, blocked, value } = state;
+      if (revision) interactions.push({ id: item.target.id, revision, active, blocked, value });
+    }
+    for (const actor of actors) {
+      const sequence = this.sequences.get(interactionKey(actor));
+      if (sequence) sequences.push({ id: actor.id, sequence });
+    }
+    return { interactions, sequences };
+  }
+  /** Seed an isolated owner, publishing door positions through the placement writer. */
+  hydrate(
+    world: InteractionWorld,
+    targets: readonly Interactable[],
+    actors: ReadonlyMap<string, InstanceId>,
+    doc: DeltaDocument,
+  ) {
+    if (this.tick || this.slots.size) return false;
+    const byId = new Map(targets.map((t) => [t.target.id, t]));
+    for (const row of doc.interactions) {
+      const item = byId.get(row.id);
+      if (!item) return false;
+      const l = item.leaf;
+      if (!l) continue;
+      const expectedRevision = world.leafRevision(l.placement);
+      if (
+        expectedRevision === undefined ||
+        world.poseLeaf({
+          placement: l.placement,
+          leaf: l.id,
+          value: row.value,
+          expectedRevision,
+          generation: world.spatial.revision.generation,
+        }) === undefined
+      )
+        return false;
+    }
+    this.sync(world, targets);
+    for (const row of doc.interactions) {
+      const item = byId.get(row.id)!,
+        slot = this.slots.get(interactionKey(item.target));
+      if (!slot) return false;
+      slot.state = {
+        ...slot.state,
+        revision: row.revision,
+        active: row.active,
+        blocked: row.blocked,
+        value: row.value,
+        traversable: !!item.passage && world.spatial.query(item.passage).status === 'miss',
+      };
+    }
+    for (const { id, sequence } of doc.sequences) {
+      const actor = actors.get(id);
+      if (!actor) return false;
+      this.sequences.set(interactionKey(actor), sequence);
+    }
+    this.tick = doc.tick;
+    return true;
+  }
   state(target: InstanceId) {
     return this.slots.get(interactionKey(target))?.state;
   }

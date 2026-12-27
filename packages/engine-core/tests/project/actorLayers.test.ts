@@ -1,4 +1,10 @@
-import { createCrowdGroup } from '../../../library/sdk/three/adapters/v185';
+import { registerTest } from '../support/pending';
+import {
+  createCrowdGroup,
+  DeltaSession,
+  type DeltaBase,
+  type DeltaDocument,
+} from '../../../library/sdk/three/adapters/v185';
 import timeline from '../../../library/sdk/spec/timeline.json';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
@@ -74,12 +80,50 @@ const services = { templates, spawnVfx: nop, playSound: nop, retireOwner() {} };
 const ctx = { services, getManifest: nop, baseUrl: undefined, spawnChild: nop, onDispose() {} };
 const template = { scene: root, animations: clips };
 const model = { id: 'b', kind: 'model', files: [] } as const;
-const spawn = (node = root) =>
-  createActorInstance('b', { root: node, template } as never, model, undefined, ctx as never);
+const spawn = (node = root, context: object = ctx) =>
+  createActorInstance('b', { root: node, template } as never, model, undefined, context as never);
 const duplicate = hand.clone();
 pivot.add(duplicate);
 assert.throws(spawn, /ambiguous anchor "grasp"/);
 duplicate.removeFromParent();
+registerTest(
+  (async () => {
+    const host = root.clone(),
+      item = new THREE.Group();
+    const socket = (node: THREE.Object3D, id: string, role: string) => {
+      const hook = { kind: 'anchor', schema: 'rig.socket', id, props: { role } };
+      return Object.assign(node, { userData: { ashfox: { hook } } });
+    };
+    const main = host.getObjectByName('weapon')!;
+    Object.assign(main.userData.ashfox, { limb: 'arm', side: 'right', role: 'end_limb' });
+    socket(main.children[0]!, 'grasp', 'grip');
+    let joint = host.getObjectByName('chest')!;
+    for (const role of ['upper_limb', 'lower_limb', 'end_limb']) {
+      joint = mk(joint, role, role === 'upper_limb' ? 0 : 1, 'upper');
+      Object.assign(joint.userData.ashfox, { role, side: 'left', limb: 'arm' });
+    }
+    const free = socket(mk(joint, 'free', 0), 'free', 'grip');
+    socket(mk(item, 'decoy', 0), 'offhand_grip', 'effect').position.x = -1;
+    const target = socket(mk(item, 'target', 0), 'rail', 'support');
+    item.userData.ashfox = { weapon: { hands: 2 } };
+    const owner = spawn(host, { ...ctx, spawnChild: async () => spawn(item.clone()) });
+    const equip = () => owner.equip('grasp', 'tool');
+    const rail = (await equip())!.anchors.rail!;
+    const extra = socket(mk(item, 'second', 0), 'extra', 'support');
+    await assert.rejects(equip(), /support/);
+    item.remove(extra, target);
+    await assert.rejects(equip(), /support/);
+    const pos = (n: THREE.Object3D) => n.getWorldPosition(new THREE.Vector3());
+    for (const x of [0.3, 0.8]) {
+      rail.position.x = x;
+      owner.update(0.01);
+      assert.ok(pos(free).distanceTo(pos(rail)) < 1e-6);
+    }
+    owner.unequip('grasp');
+    assert.equal(pos(free).x, 0);
+    owner.dispose();
+  })(),
+);
 const { frames, period, events, toolX } = timeline.entities;
 for (const sequence of [...frames, ...[30, 60, 120, 144].map((hz) => Array(hz).fill(1 / hz))]) {
   const sim = new EntitySimulation(period),
@@ -119,6 +163,55 @@ for (const sequence of [...frames, ...[30, 60, 120, 144].map((hz) => Array(hz).f
   sample();
   assert.deepEqual(seen, events);
   assert.deepEqual(samples, toolX);
+  const head = { world: 'lane', baseDigest: 'a'.repeat(64), revision: 1 };
+  const base: DeltaBase = {
+    ...head,
+    entities: new Map(),
+    cell: () => true,
+    entity: () => true,
+    interaction: () => true,
+    window: () => false,
+  };
+  const entities = sim.settled(() => model.id)!;
+  const cut: DeltaDocument = {
+    ...head,
+    period,
+    tick: sim.tick,
+    entities,
+    cells: [],
+    removed: [],
+    sequences: [],
+    windows: [],
+    interactions: [],
+  };
+  const bytes = DeltaSession.serialize(cut);
+  const validate = (doc: DeltaDocument) => DeltaSession.validate(DeltaSession.serialize(doc), base);
+  assert.deepEqual(DeltaSession.serialize({ ...cut, entities: [...entities].reverse() }), bytes);
+  const saved = DeltaSession.validate(bytes, base),
+    restored = new EntitySimulation(period),
+    trace: string[] = [];
+  for (const { id } of saved.entities)
+    restored.ready(restored.spawn(id), { actor: spawn(root.clone()) });
+  restored.onCue(({ eventId, edge }) => trace.push(eventId + ':' + edge));
+  assert.ok(restored.hydrate(saved.entities, saved.tick));
+  restored.advance(2 * period);
+  assert.deepEqual([restored.tick, ...trace], [sim.tick + 2, 'a:close', 'b:open', 'p:point']);
+  restored.dispose();
+  assert.throws(() => DeltaSession.validate(bytes.slice(0, -1), base));
+  assert.throws(() => new DeltaSession(sim, () => undefined).snapshot(base), /busy/);
+  const linked = (parent: string) => ({
+    ...entities[0]!,
+    link: { parent, socket: 'grasp', role: 'equipment' as const, velocity: [0, 0, 0] as const },
+  });
+  for (const bad of [
+    { revision: 0 },
+    { baseDigest: 'b'.repeat(64) },
+    { entities: [...entities, entities[0]!] },
+    { entities: [linked('missing')] },
+    { entities: [linked(entities[0]!.id)] },
+    { period: NaN },
+  ])
+    assert.throws(() => validate({ ...cut, ...bad }));
   sim.command({ kind: 'play', instance: b, action: { ...action, loop: false } });
   sim.advance(9 * period);
   const x = runner.getAnchor('grasp')!.getWorldPosition(new THREE.Vector3()).x;

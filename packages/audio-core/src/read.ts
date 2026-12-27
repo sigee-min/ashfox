@@ -3,7 +3,6 @@ import { readBody } from './body';
 import { readBank } from './banks';
 import { soundSchemas } from './schema';
 import {
-  SPACE_PRESETS,
   type MasterSpec,
   type SoundRecipe,
   type SoundSequence,
@@ -226,7 +225,7 @@ const readSpace = (raw: unknown): SoundRecipe['space'] | undefined => {
   if (Object.keys(s).length === 0)
     fail('recipe.space', 'space requires preset or at least one parameter');
   const preset =
-    s.preset !== undefined ? choice(s.preset, SPACE_PRESETS, 'recipe.space.preset') : undefined;
+    s.preset !== undefined ? readBank('room_ir', s.preset, 'recipe.space.preset') : undefined;
   return {
     ...(preset !== undefined ? { preset } : {}),
     ...readOptNums(s, 'recipe.space', [

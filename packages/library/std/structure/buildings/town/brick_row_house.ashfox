@@ -74,7 +74,7 @@ module brick_row_house {
           architecture { ceiling = open_truss; baseboard = trim; }
           place bed { asset = f_single_bed; at = (2, 5, 4); facing = north; against = wall; }
           place press { asset = f_wardrobe; at = (2, 5, 2); facing = south; against = wall; }
-          place chest { asset = f_spruce_chest; at = (3, 5, 5); facing = north; against = wall; }
+          place chest { asset = f_spruce_chest; at = (3, 5, 5); facing = north; }
           place light { asset = f_pendant; }
           lighting { contact_ao_strength = 0.42; }
         }

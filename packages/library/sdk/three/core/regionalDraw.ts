@@ -70,7 +70,7 @@ interface RegionalDrawDeps {
   /** What a compiled material reads, for the distances that only its program knows. */
   readonly uniformsOf: RegionalUniformsOf;
   /** Starts the programs of a new instance set, so no level waits for its first draw. */
-  readonly compile: (holder: THREE.Object3D) => void;
+  readonly compile: (holder: THREE.Object3D, kind: 'tile' | 'model') => void;
 }
 
 const texturesOf = (material: THREE.Material): THREE.Texture[] =>
@@ -1012,7 +1012,7 @@ class RegionalDraw {
     this.pairsOf.set(data, this.binder.bind(data.root, data.meshes));
     for (const mesh of data.root.children)
       if (mesh instanceof THREE.Mesh) this.visibility.bind(mesh);
-    this.deps.compile(data.root);
+    this.deps.compile(data.root, 'tile');
   }
 
   /** Readies an archetype as its model arrives, before the frame that first shows it. */
@@ -1026,7 +1026,7 @@ class RegionalDraw {
     const set = this.setFor(key, model, 1);
     let ready = false;
     try {
-      this.deps.compile(set.holder);
+      this.deps.compile(set.holder, 'model');
       await linked(current);
       ready = current();
     } finally {
@@ -1586,7 +1586,7 @@ class RegionalDraw {
       part.castShadow = sources[0]!.part.castShadow;
       cluster.bind(part);
     }
-    deps.compile(holder);
+    deps.compile(holder, 'model');
     return cluster;
   }
 

@@ -449,6 +449,7 @@ class RegionalWorld {
     const { min, max } = this.extent;
     const sound = createRegionalSound(options.ambiencePool, world, quality, {
       bounds: { min, max },
+      spatial: this.spatial,
       water: water.meshes,
       inside: ({ x, y, z }) => this.wetExposureAt(x, y, z) <= 0,
     }).then((ambience) => {
@@ -586,9 +587,10 @@ class RegionalWorld {
             this.floraEnvironment,
             meshes,
           ),
-        compile: (holder) => {
+        compile: (holder, kind) => {
           water.prepare(holder);
-          this.compile(holder);
+          // Entry compiles all terrain together on the root. Start model links during reads.
+          if (this.entered || kind === 'model') this.compile(holder);
         },
         uniformsOf: (material) =>
           (

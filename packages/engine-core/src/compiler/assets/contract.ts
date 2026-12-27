@@ -1,3 +1,4 @@
+import type { RegionalLeaf } from '../../../../library/sdk/spec/regionalIndex';
 import type { CompiledAnchor } from '../../hooks/contract';
 import type { ModelAabb } from '../../model/collider';
 import type { AssetTraits } from '../../project/program/syntax/schemas';
@@ -11,10 +12,15 @@ export interface SupportRect {
   readonly maxZ: number;
   readonly y: number;
 }
+export interface PartTravel extends Pick<RegionalLeaf, 'axis' | 'pivot' | 'motion'> {
+  readonly lo: number;
+  readonly hi: number;
+}
 export type ProfileSocket = CompiledAnchor;
 export interface AssetProfile extends AssetTraits {
   readonly id: string;
   readonly bounds: Aabb;
+  readonly furniture?: readonly (Aabb & { readonly travel?: PartTravel })[];
   readonly footprint: CellMask;
   readonly supportSurfaces: readonly SupportRect[];
   readonly sockets: readonly ProfileSocket[];

@@ -33,7 +33,7 @@ import type { AmbientPresetId, WorldAmbientPresetMap } from './ambient.ts';
 import type { ResolvedCamera } from './camera.ts';
 import type { WorldTimeStage } from './timeStages.ts';
 import {
-  AMBIENCE_ACOUSTIC_SPACES,
+  type RoomProgram,
   type AmbienceAcousticSpace,
   type WorldAmbiencePresetWire,
 } from './ambience.ts';
@@ -353,7 +353,14 @@ export interface RegionalEmitter {
 export interface RegionalDesign {
   readonly interior?: Pick<RegionalInterior, 'origin' | 'rooms'>;
   /** The fields of the actor design; `flightClearance` in half-block ticks for a flyer. */
-  readonly behaviour?: Readonly<Record<string, unknown>> & { readonly actor: string };
+  readonly behaviour?: {
+    readonly actor: 'animal' | 'resident' | 'vehicle';
+    readonly speed: number;
+    readonly dwell?: number;
+    readonly daylight?: boolean;
+    readonly flightClearance?: number;
+    readonly actions?: Readonly<Record<string, string>>;
+  };
   readonly lights?: readonly RegionalLight[];
   readonly emitters?: readonly RegionalEmitter[];
 }
@@ -437,6 +444,7 @@ export interface RegionalScene {
     readonly life: { readonly ambientPresets: WorldAmbientPresetMap };
   };
   readonly soundscape: {
+    readonly acoustics: RoomProgram;
     readonly rules: readonly RegionalSoundRule[];
     readonly presets: Readonly<
       Record<string, WorldAmbiencePresetWire & { readonly stageMask: number }>
@@ -1013,7 +1021,7 @@ const checkRoomShape = (room: StructureRoomRecord, label: string) => {
     room,
     {
       id: wireRequired('text'),
-      acousticSpace: wireRequired('enum', AMBIENCE_ACOUSTIC_SPACES),
+      acousticSpace: wireRequired('text'),
       clear: wireRequired('list'),
       slab: wireRequired('record'),
       ceiling: wireRequired('list'),
