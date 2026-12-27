@@ -23,7 +23,8 @@ function patchLeafVertex(shader: LeafShader, texture: { value: THREE.DataTexture
  attribute vec4 skinIndex;
  uniform highp sampler2D ashfoxLeafMatrices;
  mat4 leafMatrix(int slot,mat4 rest){
-   if(slot<0||rest[3].w==0.0)return rest;
+   rest[0].w=0.0;
+   if(slot<0)return rest;
    ivec2 p=ivec2(0,slot);
    return mat4(texelFetch(ashfoxLeafMatrices,p,0),texelFetch(ashfoxLeafMatrices,p+ivec2(1,0),0),
     texelFetch(ashfoxLeafMatrices,p+ivec2(2,0),0),texelFetch(ashfoxLeafMatrices,p+ivec2(3,0),0));
@@ -35,7 +36,8 @@ function patchLeafVertex(shader: LeafShader, texture: { value: THREE.DataTexture
         (m) =>
           m +
           `
- int leafSlot=int(skinIndex.x)==0?-1:gl_InstanceID*${count}+int(skinIndex.x)-1;
+ int leafRow=instanceMatrix[0].w>0.0?int(instanceMatrix[0].w)-1:gl_InstanceID;
+ int leafSlot=int(skinIndex.x)==0?-1:leafRow*${count}+int(skinIndex.x)-1;
  mat4 leafInstance=leafMatrix(leafSlot,instanceMatrix);
  #define instanceMatrix leafInstance
  `,

@@ -157,9 +157,8 @@ export function bindCasterSlots(
 // A single scratch batch per caster retains every other instance. Only the affected
 // instances need range draws. All draws share the original vertex data and distance material.
 function rangeDraw(caster: THREE.InstancedMesh, geometry: THREE.BufferGeometry) {
-  // Preserve gl_InstanceID for a joint palette, including source exclusion passes.
   const mesh = geometry.hasAttribute('skinIndex')
-    ? new THREE.InstancedMesh(geometry, caster.material, caster.instanceMatrix.count)
+    ? new THREE.InstancedMesh(geometry, caster.material, 1)
     : new THREE.Mesh(geometry, caster.material);
   if (mesh instanceof THREE.InstancedMesh) caster.addEventListener('dispose', () => mesh.dispose());
   const range = { start: 0, count: 0 };
@@ -172,11 +171,20 @@ const scratch = new WeakMap<
   THREE.InstancedMesh,
   { others?: THREE.InstancedMesh; runs: ReturnType<typeof rangeDraw>[] }
 >();
+// Compacted distance draws carry the original palette row in the unused
+// affine bottom row. The leaf vertex program restores it before projection.
+function copyCaster(
+  draw: THREE.InstancedMesh,
+  at: number,
+  caster: THREE.InstancedMesh,
+  slot: number,
+) {
+  draw.instanceMatrix.copyAt(at, caster.instanceMatrix, slot);
+  if (draw.geometry.hasAttribute('skinIndex')) draw.instanceMatrix.array[at * 16 + 3] = slot + 1;
+}
 function placeRange(draw: THREE.Mesh, caster: THREE.InstancedMesh, slot: number) {
   if (draw instanceof THREE.InstancedMesh) {
-    draw.count = slot + 1;
-    draw.instanceMatrix.array.fill(0, 0, slot * 16);
-    draw.instanceMatrix.copyAt(slot, caster.instanceMatrix, slot);
+    copyCaster(draw, 0, caster, slot);
     draw.instanceMatrix.needsUpdate = true;
     draw.matrixWorld.copy(caster.matrixWorld);
   } else {
@@ -210,10 +218,8 @@ export function appendPointCaster(
     }
     const other = batch.others;
     other.count = 0;
-    const rigid = geometry.hasAttribute('skinIndex');
     for (let i = 0; i < caster.count; i++) {
-      if (!slots.has(i)) other.instanceMatrix.copyAt(other.count++, caster.instanceMatrix, i);
-      else if (rigid) other.instanceMatrix.array.fill(0, i * 16, ++other.count * 16);
+      if (!slots.has(i)) copyCaster(other, other.count++, caster, i);
     }
     other.instanceMatrix.needsUpdate = true;
     other.matrixWorld.copy(caster.matrixWorld);
