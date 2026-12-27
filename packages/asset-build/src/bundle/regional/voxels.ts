@@ -19,11 +19,10 @@ import {
   voxelTrimDigest,
   voxelTrimRuns,
   type VoxelDocument,
-  type VoxelTileBounds as Tile,
 } from '../../../../library/sdk/spec/regionalVoxels';
 
 let compiled: WebAssembly.Module | undefined;
-function decode(bytes: Uint8Array, layers: number, tile?: Tile) {
+function validator() {
   compiled ??= new WebAssembly.Module(new Uint8Array(loadVoxelModule()));
   const reject = () => {
     throw new Error('Unexpected voxel upload during validation');
@@ -31,13 +30,22 @@ function decode(bytes: Uint8Array, layers: number, tile?: Tile) {
   const instance = new WebAssembly.Instance(compiled, {
     arena: { page: reject, anchor: reject, ready: reject },
   });
-  const abi = instance.exports as WebAssembly.Exports & VoxelRecordAbi;
-  return { ...readVoxelRecords(abi, bytes, layers, tile), abi };
+  return instance.exports as WebAssembly.Exports & VoxelRecordAbi;
 }
 
-function verified(path: string, run: () => void) {
+function verified(path: string, run: (abi: VoxelRecordAbi) => void) {
+  let abi: VoxelRecordAbi;
   try {
-    run();
+    abi = validator();
+  } catch (error) {
+    throw new BuildFailure(
+      'quality.gate',
+      `World gate: cannot load ashfox-voxel.wasm: ${String(error)}`,
+      3,
+    );
+  }
+  try {
+    run(abi);
   } catch {
     throw new BuildFailure('quality.gate', `World gate: ${path} has invalid bricks`, 3);
   }
@@ -49,12 +57,12 @@ export function voxelGate(header: RegionalHeader, read: (path: string) => Uint8A
   for (const model of header.archetypes) {
     const file = model.files.find((f) => f.role === 'bricks.bin');
     if (!file) continue;
-    verified(file.path, () => {
+    verified(file.path, (abi) => {
       const {
         directory: d,
         trim,
         finish,
-      } = decode(read(file.path), header.arrays.archetype?.layers.length ?? 0);
+      } = readVoxelRecords(abi, read(file.path), header.arrays.archetype?.layers.length ?? 0);
       check(
         d.anchors &&
           d.anchors.length === model.interior?.props.length &&
@@ -81,13 +89,12 @@ export function voxelGate(header: RegionalHeader, read: (path: string) => Uint8A
     });
   }
   return (tile: RegionalTileRecord, bytes: Uint8Array, placements: readonly RegionalPlacement[]) =>
-    verified(tile.pack.path, () => {
+    verified(tile.pack.path, (abi) => {
       const {
         directory: d,
         slice,
-        abi,
         finish,
-      } = decode(bytes, header.arrays.terrain.layers.length, {
+      } = readVoxelRecords(abi, bytes, header.arrays.terrain.layers.length, {
         x: tile.x,
         z: tile.z,
         side: header.tileBlocks,
