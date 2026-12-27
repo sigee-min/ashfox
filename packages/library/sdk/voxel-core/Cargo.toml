@@ -8,3 +8,7 @@ publish = false
 [[example]]
 name = "vectors"
 test = true
+
+[[example]]
+name = "web"
+crate-type = ["cdylib"]

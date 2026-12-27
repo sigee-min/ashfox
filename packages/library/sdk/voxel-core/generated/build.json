@@ -1,0 +1,13 @@
+{
+  "toolchain": "1.97.1",
+  "target": "wasm32-unknown-unknown",
+  "profile": "release",
+  "flags": [
+    "--remap-path-prefix=SOURCE=/voxel",
+    "-Cstrip=symbols",
+    "-Clink-arg=--max-memory=536870912"
+  ],
+  "builder": "darwin-arm64",
+  "inputs": "df808d32689d0124695b2192130ca1b1950ea7c45486059c75330a4f7bc5974a",
+  "output": "c83dbea75ca43328cec6a6bdab81c7e97759cd14443fa769e913d0be49770cd8"
+}

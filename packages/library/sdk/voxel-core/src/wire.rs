@@ -198,6 +198,13 @@ impl Palette {
             states,
         })
     }
+    /// Link section-local material rows to a single resident table.
+    pub fn offset_materials(&mut self, base: u32) -> Result<(), Error> {
+        for f in &mut self.faces {
+            f.material = f.material.checked_add(base).ok_or(Error::Palette)?;
+        }
+        Ok(())
+    }
     pub fn fractions(&self) -> &[f32] {
         &self.fractions
     }

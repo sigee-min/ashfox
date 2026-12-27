@@ -47,6 +47,18 @@ impl<'a> Block<'a> {
         let light = *transmission
             .get(row.transmission as usize)
             .ok_or(Error::Palette)?;
+        Self::resolved(name, palette, state, mask, light, [openings, navigation])
+    }
+    /// A product linker can resolve each row directly when emitters share opacity.
+    pub fn resolved(
+        name: &'a str,
+        palette: &'a Palette,
+        state: u16,
+        mask: u32,
+        light: Light,
+        [openings, navigation]: [u8; 2],
+    ) -> Result<Self, Error> {
+        palette.state(state).ok_or(Error::Palette)?;
         if name.is_empty()
             || name.len() > 1024
             || light.loss == 0
@@ -85,6 +97,7 @@ pub struct Dirty {
     pub geometry: bool,
 }
 pub(crate) struct Page {
+    pub section_state: u16,
     pub ids: Vec<u16>,
     pub light: Vec<u8>,
     pub brick: Brick,
@@ -96,6 +109,7 @@ impl Page {
         let mut quads = Vec::new();
         quads.try_reserve_exact(cap).map_err(|_| Error::Capacity)?;
         Ok(Self {
+            section_state: 0,
             ids: vec![0; CELLS],
             light: vec![0; CELLS],
             brick: Brick::empty(Arc::new(Palette::decode(&[0; 5])?)),
@@ -104,6 +118,7 @@ impl Page {
         })
     }
     fn copy(&mut self, src: &Self) {
+        self.section_state = src.section_state;
         self.light.copy_from_slice(&src.light);
         self.ids.copy_from_slice(&src.ids);
         self.brick.palette = src.brick.palette.clone();
@@ -181,6 +196,7 @@ impl<'a> World<'a> {
                 if ids.iter().any(|&v| v as usize > blocks.len()) {
                     return Err(Error::Palette);
                 }
+                page.section_state = ids.iter().copied().find(|&id| id != 0).unwrap_or(0);
                 page.ids.copy_from_slice(ids);
                 page.repack(blocks, &[])?;
             }
@@ -221,6 +237,10 @@ impl<'a> World<'a> {
         self.tiles.get(tile)?.base?;
         let p = &self.live[tile];
         Some((&p.brick, &p.quads))
+    }
+    pub fn light_page(&self, tile: usize) -> Option<&[u8]> {
+        self.tiles.get(tile)?.base?;
+        Some(&self.live[tile].light)
     }
     pub(crate) fn lookup(&self, key: Cell) -> Result<Option<usize>, Error> {
         match self.tiles.binary_search_by_key(&key, |t| t.index()) {

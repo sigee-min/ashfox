@@ -1,0 +1,75 @@
+use super::*;
+
+// Expose only validated external references. No host walks a palette's wire layout.
+#[unsafe(no_mangle)]
+pub extern "C" fn palette(base: u32) -> i32 {
+    run(|s| {
+        s.building()?;
+        let mut p = Palette::decode(&s.input)?;
+        let out = &mut s.summary;
+        out.clear();
+        out.extend([p.faces().len() as u32, 0]);
+        for f in p.faces() {
+            out.extend([f.material, f.uv, f.rule]);
+        }
+        for i in 1..=u16::MAX {
+            let Some(row) = p.state(i) else { break };
+            out[1] += 1;
+            let top = row.boxes().iter().max_by_key(|b| b.high[1]).unwrap().faces[3];
+            out.extend([
+                row.collision,
+                row.transmission,
+                p.faces()[top as usize].material,
+            ]);
+        }
+        p.offset_materials(base)?;
+        let id = s.palettes.len();
+        s.palettes.push(Box::leak(Box::new(Arc::new(p))));
+        Ok(id)
+    })
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn summary() -> i32 {
+    run(|s| Ok(s.summary.as_ptr() as usize))
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn grid(index: usize, x: i32, y: i32, z: i32, a: i32, b: i32, c: i32) -> i32 {
+    run(|s| {
+        s.building()?;
+        let &p = s.palettes.get(index).ok_or(Error::Palette)?;
+        let brick = Brick::decode(p.clone(), &s.input)?;
+        let mut occupied = false;
+        for (i, &id) in brick.cells().iter().enumerate() {
+            if id == 0 {
+                continue;
+            }
+            occupied = true;
+            let i = i as i32;
+            if !(x..a).contains(&(i % 16))
+                || !(y..b).contains(&(i / 256))
+                || !(z..c).contains(&(i / 16 % 16))
+            {
+                return Err(Error::Coordinate);
+            }
+        }
+        if !occupied {
+            return Err(Error::Occupancy);
+        }
+        Ok(0)
+    })
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn placement() -> i32 {
+    run(|s| {
+        s.building()?;
+        let p = Placement::decode(&s.input)?;
+        s.summary.clear();
+        s.summary
+            .extend([p.id as u32, (p.id >> 32) as u32, p.yaw() as u32]);
+        s.summary.extend(p.translation.map(|v| v as u32));
+        Ok(s.summary.as_ptr() as usize)
+    })
+}

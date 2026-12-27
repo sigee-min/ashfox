@@ -1,0 +1,374 @@
+//! Private WebAssembly boundary. One instance owns one generation. Immutable
+//! references live until the host releases the entire linear memory.
+#![cfg(target_arch = "wasm32")]
+use ashfox_voxel_core::*;
+use std::{cell::RefCell, sync::Arc};
+
+mod query;
+mod records;
+
+#[link(wasm_import_module = "arena")]
+unsafe extern "C" {
+    fn page(
+        tile: usize,
+        words: *const Quad,
+        count: usize,
+        fractions: *const f32,
+        ranks: usize,
+        faces: *const [u32; 3],
+        rows: usize,
+        light: *const u8,
+    ) -> bool;
+    fn anchor(id: u32, visible: bool);
+    fn ready() -> bool;
+}
+
+#[derive(Default)]
+struct Runtime {
+    input: Vec<u8>,
+    summary: Vec<u32>,
+    palettes: Vec<&'static Arc<Palette>>,
+    blocks: Vec<Block<'static>>,
+    names: Vec<&'static str>,
+    tiles: Vec<Tile<'static>>,
+    anchors: Vec<Anchor>,
+    world: Option<World<'static>>,
+    edits: Vec<Edit>,
+    delta: Vec<DeltaCell<'static>>,
+    bounds: Vec<Bounds>,
+    faces: Vec<[u32; 3]>,
+    seen: Vec<u64>,
+    visits: Vec<Visit>,
+    output: [f64; 16],
+}
+
+thread_local! {
+    static STATE: RefCell<Runtime> = RefCell::default();
+}
+
+fn run(f: impl FnOnce(&mut Runtime) -> Result<usize, Error>) -> i32 {
+    STATE.with_borrow_mut(|s| match f(s) {
+        Ok(v) => v as i32,
+        Err(e) => -1 - e as i32,
+    })
+}
+
+impl Runtime {
+    fn world(&self) -> Result<&World<'static>, Error> {
+        self.world.as_ref().ok_or(Error::Unavailable)
+    }
+    fn building(&self) -> Result<(), Error> {
+        if self.world.is_some() {
+            return Err(Error::Stale);
+        }
+        Ok(())
+    }
+    fn text(&self) -> Result<&'static str, Error> {
+        Ok(std::str::from_utf8(&self.input)
+            .map_err(|_| Error::Invalid)?
+            .to_owned()
+            .leak())
+    }
+    fn cell(&self, tile: usize, x: i32, y: i32, z: i32) -> Result<Cell, Error> {
+        Ok(Cell(
+            self.tiles.get(tile).ok_or(Error::Coordinate)?.placement.id,
+            [x, y, z],
+        ))
+    }
+    fn name(&self, id: u16) -> Result<Option<&'static str>, Error> {
+        if id == 0 {
+            return Ok(None);
+        }
+        self.names
+            .get(id as usize - 1)
+            .copied()
+            .map(Some)
+            .ok_or(Error::Palette)
+    }
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn reserve(bytes: usize) -> i32 {
+    run(|s| {
+        s.building()?;
+        if bytes > 1 << 24 {
+            return Err(Error::Capacity);
+        }
+        s.input.resize(bytes, 0);
+        Ok(s.input.as_mut_ptr() as usize)
+    })
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn block(
+    index: usize,
+    state: u16,
+    mask: u32,
+    emission: u8,
+    loss: u8,
+    openings: u8,
+    navigation: u8,
+) -> i32 {
+    run(|s| {
+        s.building()?;
+        let &p = s.palettes.get(index).ok_or(Error::Palette)?;
+        let name = s.text()?;
+        let linked = Block::resolved(
+            name,
+            p,
+            state,
+            mask,
+            Light { emission, loss },
+            [openings, navigation],
+        )?;
+        s.blocks.push(linked);
+        s.names.push(name);
+        Ok(s.blocks.len())
+    })
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn tile(x: i32, y: i32, z: i32, index: i32) -> i32 {
+    run(|s| {
+        s.building()?;
+        let (transform, tail) = s.input.split_at_checked(21).ok_or(Error::Length)?;
+        let placement = Placement::decode(transform)?;
+        let base = if index < 0 {
+            if !tail.is_empty() {
+                return Err(Error::Length);
+            }
+            None
+        } else {
+            let (bytes, ids) = tail.split_at_checked(BRICK_BYTES).ok_or(Error::Length)?;
+            let &p = s.palettes.get(index as usize).ok_or(Error::Palette)?;
+            let grid = Brick::decode(p.clone(), bytes)?;
+            let mut base = Box::new([0; CELLS]);
+            for (dst, &id) in base.iter_mut().zip(grid.cells()) {
+                if id != 0 {
+                    let start = (id as usize - 1) * 2;
+                    let pair = ids.get(start..start + 2).ok_or(Error::Palette)?;
+                    *dst = u16::from_le_bytes([pair[0], pair[1]]);
+                    if *dst == 0 {
+                        return Err(Error::Palette);
+                    }
+                }
+            }
+            Some(&*Box::leak(base))
+        };
+        s.tiles.push(Tile {
+            key: [x, y, z],
+            placement,
+            base,
+        });
+        Ok(s.tiles.len() - 1)
+    })
+}
+
+fn upload(
+    tile: usize,
+    geometry: Option<(&Brick, &[Quad])>,
+    light: &[u8],
+    faces: &mut Vec<[u32; 3]>,
+) -> Result<(), Error> {
+    let (quads, ranks): (&[Quad], &[f32]) = if let Some((b, q)) = geometry {
+        let p = b.palette();
+        faces.clear();
+        faces.extend(p.faces().iter().map(|f| [f.material, f.uv, f.rule]));
+        (q, p.fractions())
+    } else {
+        faces.clear();
+        (&[], &[])
+    };
+    // The synchronous host only reads these borrowed slices during the call.
+    if unsafe {
+        page(
+            tile,
+            if geometry.is_some() {
+                quads.as_ptr()
+            } else {
+                std::ptr::null()
+            },
+            quads.len(),
+            ranks.as_ptr(),
+            ranks.len(),
+            faces.as_ptr(),
+            faces.len(),
+            light.as_ptr(),
+        )
+    } {
+        Ok(())
+    } else {
+        Err(Error::Cancelled)
+    }
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn open(
+    split: usize,
+    generation: f64,
+    pages: usize,
+    quads: usize,
+    edits: usize,
+    steps: usize,
+) -> i32 {
+    run(|s| {
+        s.building()?;
+        let (world, digest) = s.text()?.split_at_checked(split).ok_or(Error::Length)?;
+        let revision = Revision {
+            world,
+            digest,
+            generation: generation as u64,
+            revision: 0,
+        };
+        // Refuse oversized caller budgets before the core reserves its pages.
+        // The linker caps memory, including the existing immutable tables.
+        let slots = s.tiles.len() as u64 + pages.min(s.tiles.len()) as u64;
+        let bytes = (slots + 1)
+            .saturating_mul(quads as u64 * 8)
+            .saturating_add(slots * (CELLS as u64 * 6))
+            .saturating_add(steps as u64 * (size_of::<Visit>() + size_of::<(Cell, u8)>()) as u64)
+            .saturating_add(edits as u64 * (size_of::<Edit>() * 4 + size_of::<DeltaCell>()) as u64);
+        if bytes > (1u64 << 29).saturating_sub(core::arch::wasm32::memory_size(0) as u64 * 65536) {
+            return Err(Error::Capacity);
+        }
+        let budget = Budget {
+            pages,
+            quads,
+            edits,
+            steps,
+        };
+        let w = World::new(
+            revision,
+            std::mem::take(&mut s.blocks).leak(),
+            s.tiles.clone().leak(),
+            budget,
+        )?;
+        s.faces.reserve(2048);
+        s.seen.resize(s.tiles.len() * 64, 0);
+        s.visits.resize(steps, Visit::default());
+        s.edits.reserve(edits);
+        s.delta.reserve(edits);
+        for (i, t) in s.tiles.iter().enumerate() {
+            if t.base.is_none() {
+                continue;
+            }
+            upload(i, w.geometry(i), w.light_page(i).unwrap(), &mut s.faces)?;
+        }
+        s.world = Some(w);
+        Ok(s.output.as_mut_ptr() as usize)
+    })
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn support(tile: usize, x: i32, y: i32, z: i32) -> i32 {
+    run(|s| {
+        let support = s.cell(tile, x, y, z)?;
+        let required = s.world()?.cell(support)?;
+        let id = s.anchors.len() as u64;
+        s.anchors.push(Anchor {
+            id,
+            support,
+            required,
+        });
+        Ok(required as usize)
+    })
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn begin() {
+    STATE.with_borrow_mut(|s| {
+        s.edits.clear();
+        s.delta.clear();
+        s.bounds.clear();
+    })
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn occupant(x: f64, y: f64, z: f64, a: f64, b: f64, c: f64) {
+    STATE.with_borrow_mut(|s| {
+        s.bounds.push(Bounds {
+            min: [x, y, z],
+            max: [a, b, c],
+        })
+    })
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn change(
+    tile: usize,
+    x: i32,
+    y: i32,
+    z: i32,
+    before: u16,
+    after: u16,
+    restore: bool,
+) -> i32 {
+    run(|s| {
+        let cell = s.cell(tile, x, y, z)?;
+        if restore {
+            s.delta.push(DeltaCell {
+                cell,
+                before: s.name(before)?,
+                after: s.name(after)?,
+            });
+        } else {
+            s.edits.push(Edit {
+                cell,
+                before,
+                after,
+            });
+        }
+        Ok(0)
+    })
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn apply(revision: f64, cut: f64) -> i32 {
+    run(|s| {
+        let w = s.world.as_mut().ok_or(Error::Unavailable)?;
+        let expected = Revision {
+            revision: revision as u64,
+            ..w.revision()
+        };
+        let cmd = Command {
+            expected,
+            sequence: expected.revision + 1,
+        };
+        let pending = if cut < 0. {
+            w.stage(cmd, &s.edits, &s.bounds, &mut || false)?
+        } else {
+            w.restore(
+                cmd,
+                Delta {
+                    world: expected.world,
+                    digest: expected.digest,
+                    revision: cut as u64,
+                    cells: &s.delta,
+                },
+                &s.bounds,
+                &mut || false,
+            )?
+        };
+        let count = pending.dirty().len();
+        for (slot, d) in pending.dirty().iter().enumerate() {
+            upload(
+                d.tile,
+                if d.geometry {
+                    pending.geometry(slot)
+                } else {
+                    None
+                },
+                pending.light(slot).unwrap(),
+                &mut s.faces,
+            )?;
+        }
+        for (id, visible) in pending.anchors(&s.anchors) {
+            unsafe { anchor(id as u32, visible) }
+        }
+        if !unsafe { ready() } {
+            return Err(Error::Cancelled);
+        }
+        pending.commit(count, &s.bounds)?;
+        Ok(count)
+    })
+}

@@ -25,7 +25,7 @@ fn collect(out: &mut Vec<f32>, p: &Palette, s: &State) -> Result<(), Error> {
     }
     Ok(())
 }
-fn rank(p: &Palette, dict: &[f32], r: u8) -> u8 {
+pub(super) fn rank(p: &Palette, dict: &[f32], r: u8) -> u8 {
     if r == 0 || r == 64 {
         return r;
     }
@@ -72,33 +72,6 @@ fn plane(d: usize) -> impl Iterator<Item = usize> {
     let stride = [1, 256, 16][d / 2];
     (0..CELLS).filter(move |i| i / stride % 16 == if d.is_multiple_of(2) { 15 } else { 0 })
 }
-fn align(b: &Brick, d: usize, dict: &[f32]) -> Result<Brick, Error> {
-    let mut out = Palette {
-        fractions: dict.to_vec(),
-        faces: Vec::new(),
-        states: Vec::new(),
-    };
-    let mut cells = Vec::new();
-    let mut ids = Vec::new();
-    for i in plane(d) {
-        if let Some(s) = b.at(i) {
-            let id = b.cells()[i];
-            let key = if let Some(&(_, key)) = ids.iter().find(|(k, _)| *k == id) {
-                key
-            } else {
-                let key = intern(&mut out, b.palette(), s)?;
-                ids.push((id, key));
-                key
-            };
-            cells.push((i, key));
-        }
-    }
-    let mut layer = Brick::empty(Arc::new(out));
-    for (i, v) in cells {
-        layer.set(i, v)?;
-    }
-    Ok(layer)
-}
 impl Page {
     pub(super) fn update(&mut self, edits: &[Edit], key: Cell) -> Result<bool, Error> {
         for e in edits {
@@ -117,10 +90,11 @@ impl Page {
         self.mapping.clear();
         self.mapping.push((0, 0));
         let mut out = Palette {
-            fractions: extra.to_vec(),
+            fractions: Vec::with_capacity(63),
             faces: Vec::new(),
             states: Vec::new(),
         };
+        out.fractions.extend_from_slice(extra);
         for &id in &self.ids {
             if !self.mapping.iter().any(|p| p.0 == id) {
                 let b = blocks[id as usize - 1];
@@ -130,6 +104,19 @@ impl Page {
                     b.palette.state(b.state).unwrap(),
                 )?;
                 self.mapping.push((id, 0));
+            }
+        }
+        // Keep the baked ranks, including ranks unused in this particular grid.
+        // Foreign edits may need a compact union when the section is already full.
+        if let Some(base) = self.section_state.checked_sub(1) {
+            let ranks = blocks[base as usize].palette.fractions();
+            let unused = ranks.iter().filter(|x| !out.fractions.contains(x)).count();
+            if out.fractions.len() + unused <= 63 {
+                for &x in ranks {
+                    if let Err(i) = out.fractions.binary_search_by(|v| v.total_cmp(&x)) {
+                        out.fractions.insert(i, x);
+                    }
+                }
             }
         }
         for (id, key) in self.mapping.iter_mut().skip(1) {
@@ -146,7 +133,7 @@ impl Page {
     pub(super) fn mesh(
         &mut self,
         blocks: &[Block],
-        mut halos: [Option<Brick>; 6],
+        halos: [Option<Brick>; 6],
         mesher: &mut Mesher,
     ) -> Result<(), Error> {
         if halos
@@ -154,12 +141,13 @@ impl Page {
             .flatten()
             .any(|b| b.palette.fractions != self.brick.palette.fractions)
         {
-            let mut extra = Vec::new();
+            let extra = &mut mesher.fractions;
+            extra.clear();
             for (d, b) in halos.iter().enumerate() {
                 if let Some(b) = b {
                     for i in plane(d) {
                         if let Some(s) = b.at(i) {
-                            collect(&mut extra, b.palette(), s)?;
+                            collect(extra, b.palette(), s)?;
                         }
                     }
                 }
@@ -168,14 +156,7 @@ impl Page {
                 .iter()
                 .any(|x| !self.brick.palette.fractions.contains(x))
             {
-                self.repack(blocks, &extra)?;
-            }
-            for (d, b) in halos.iter_mut().enumerate() {
-                if let Some(b) = b
-                    && b.palette.fractions != self.brick.palette.fractions
-                {
-                    *b = align(b, d, &self.brick.palette.fractions)?;
-                }
+                self.repack(blocks, extra)?;
             }
         }
         let quads = mesher.build(&self.brick, halos.each_ref().map(Option::as_ref))?;

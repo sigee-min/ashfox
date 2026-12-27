@@ -54,7 +54,9 @@ layer use the same canonical construction when a foreign state is needed.
    in scratch from the immutable base plus the logical edits. Traverse cells by
    ascending index, cuboids by lexicographic bounds and faces in wire order.
    Intern equal states and face rows on first use, omitting dead entries. Sort and
-   deduplicate the used fractions numerically. Use this same order when serializing
+   deduplicate the used fractions numerically. Preserve the original section ranks,
+   including unused ones, whenever their union with the required ranks fits in 63
+   entries. Use this same order when serializing
    a revision so undo, replay and different edit orders yield identical bytes.
 3. Decode that private palette and stage the remapped grid with `Brick::empty` and
    `set`. This touches 4096 indices and the used rows. A detached grid takes
@@ -65,8 +67,10 @@ layer use the same canonical construction when a foreign state is needed.
 
 Use one sorted, deduplicated fraction table per structure archetype. Every brick
 in the section carries that entire table, including unused ranks. Every terrain
-leaf uses the fixed table [0.5] so neighbours across tiles agree. The core rejects
-mismatched dictionaries. Water sheets remain in the water section and leave
+leaf uses the fixed table [0.5] so neighbours across tiles agree. Direct callers
+of `Mesher::mesh` must supply matching dictionaries. The transaction layer
+collects foreign facing ranks in reusable worker scratch and remaps touching
+rectangles while clipping. Water sheets remain in the water section and leave
 the terrain surface exposed. Voxel leaves and cutout blocks use rule one. Instanced
 flora and anchored models remain outside the brick grid.
 
