@@ -157,6 +157,7 @@ vec4 ashfoxTestWaveSurface() {
       ssrDepth: number[];
       foreground: number[][];
       snell: number[][];
+      contact: number[];
       worldValid: number[];
       soloValid: number[];
       envValid: [number, number, number];
@@ -320,6 +321,15 @@ vec4 ashfoxTestWaveSurface() {
         const foreground = [0.5, 0.984].flatMap(z => {
           depthTex.image.data[0] = z; depthTex.needsUpdate = true;
           return [ssrTex, depthTex].map(tex => { u.uSceneColorMap.value = tex; return readCenter(); });
+        });
+        // A red wall crosses the reflected ray at the waterline, just above it and clear of it.
+        cam.position.set(0, 0.65, 3.5); cam.lookAt(0, 0, -1.5);
+        u.uBodyMotion.value[0].z = 0; u.uSsrWeight.value = 1; u.uSceneColorMap.value = ssrTex;
+        const contact = [5.58, 6.22, 7.15].map(distance => {
+          depthTex.image.data[0] = new THREE.Vector3(0, 0, -distance).applyMatrix4(cam.projectionMatrix).z * 0.5 + 0.5;
+          depthTex.needsUpdate = true;
+          u.uHasExternalSsr.value = 0; const miss = readCenter();
+          u.uHasExternalSsr.value = 1; return Math.abs(readCenter()[1] - miss[1]);
         });
         u.uHasSceneDepth.value = 0;
         // Clear -> overcast -> clear stale env-map validity and standalone temporal progression.
@@ -512,7 +522,7 @@ vec4 ashfoxTestWaveSurface() {
         bed.geometry.dispose(); (bed.material as THREE.Material).dispose(); post.geometry.dispose(); (post.material as THREE.Material).dispose();
         for (const v of oVariants.values()) v.dispose(); oGeo.dispose();
         rt.dispose(); mat.dispose(); geo.dispose(); renderer.dispose();
-        return { underground, poseCellar, day, night, clearMiss, ash, ashReplay, glint, waterState, ssrFallback, ssrCut, ssrCut2, ssrSettled, ssrDepth, foreground, snell, worldValid, soloValid, envValid: [vClear1, vOvercast, vClear2], poseWeather, poseParentIn, poseDirectIn, poseStillIn, poseParentOut, poseStillOut, under, aer, cloudOpt, cloudDetach, glsl3Out };
+        return { underground, poseCellar, day, night, clearMiss, ash, ashReplay, glint, waterState, ssrFallback, ssrCut, ssrCut2, ssrSettled, ssrDepth, foreground, snell, contact, worldValid, soloValid, envValid: [vClear1, vOvercast, vClear2], poseWeather, poseParentIn, poseDirectIn, poseStillIn, poseParentOut, poseStillOut, under, aer, cloudOpt, cloudDetach, glsl3Out };
       }
     `,
       await regionalFixture(),
@@ -533,6 +543,11 @@ vec4 ashfoxTestWaveSurface() {
     assert.ok(
       pixels.ssrSettled[0]! > pixels.ssrCut[0]! + 0.05,
       `temporal SSR gated on cut: cut=${pixels.ssrCut} settled=${pixels.ssrSettled} state=${pixels.waterState}`,
+    );
+    const [foot, partial, clear] = pixels.contact;
+    assert.ok(
+      foot! < partial! && partial! < clear!,
+      `reflection fades at contact: ${pixels.contact}`,
     );
     const [tirA, tirB, skyA, skyB] = pixels.snell;
     assert.deepEqual(tirA, tirB, 'sky cannot enter a totally reflected ray');
