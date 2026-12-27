@@ -20,23 +20,36 @@ export const powered = (spot: THREE.Matrix4, target: number | undefined) =>
 // Resolve element ranges before joint partitioning. When a vertex straddles
 // two targets, split the shared corner without changing element order.
 export function indexEmission(geometry: THREE.BufferGeometry, ranges?: readonly CasterCut[]) {
-  if (!ranges) return;
+  const held = geometry.getAttribute('ashfoxEmitter');
+  if (!ranges && !held) return;
   const index = geometry.index!;
+  const count = Math.min(index.count, geometry.drawRange.count);
   const corners = new Float32Array(index.count);
-  for (const { first, end, target } of ranges) corners.fill(target + 1, first, end);
-  const ids = new Float32Array(geometry.getAttribute('position').count).fill(-1);
-  for (let i = 0; i < index.count; i++) {
+  for (const { first, end, target } of ranges ?? []) corners.fill(target + 1, first, end);
+  const ids = held?.array ?? new Float32Array(geometry.getAttribute('position').count);
+  ids.fill(-1);
+  for (let i = 0; i < count; i++) {
+    // Removed triangles have three zero indices. They own no emitter.
+    if (i % 3 === 0 && index.getX(i) === index.getX(i + 1)) {
+      i += 2;
+      continue;
+    }
     const vertex = index.getX(i);
     if (ids[vertex] !== -1 && ids[vertex] !== corners[i]) {
       const flat = geometry.toNonIndexed();
-      for (const [key, attr] of Object.entries(flat.attributes)) geometry.setAttribute(key, attr);
+      for (const [key, attr] of Object.entries(flat.attributes)) {
+        if (key === 'ashfoxLayer' && attr instanceof THREE.BufferAttribute)
+          attr.gpuType = THREE.IntType;
+        geometry.setAttribute(key, attr);
+      }
       geometry.setIndex(Array.from(corners.keys()));
       geometry.setAttribute('ashfoxEmitter', new THREE.BufferAttribute(corners, 1));
       return;
     }
     ids[vertex] = corners[i]!;
   }
-  geometry.setAttribute('ashfoxEmitter', new THREE.BufferAttribute(ids, 1));
+  if (held) held.needsUpdate = true;
+  else geometry.setAttribute('ashfoxEmitter', new THREE.BufferAttribute(ids, 1));
 }
 
 interface Binding {

@@ -376,7 +376,7 @@ export function placementBuffer(base: THREE.BufferGeometry) {
       spare = undefined;
     },
     release(geometry: THREE.BufferGeometry) {
-      if (disposed || spare || geometry.hasAttribute('ashfoxEmitter')) geometry.dispose();
+      if (disposed || spare) geometry.dispose();
       else spare = geometry;
     },
     edit(run?: LiveRange) {

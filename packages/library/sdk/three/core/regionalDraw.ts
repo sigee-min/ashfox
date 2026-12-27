@@ -507,9 +507,10 @@ function editedParts(base: RegionalArchetypeModel, design: RegionalArchetype, in
     const run = [...pending].find((run) => run.m === m && run.p === p);
     if (run) pending.delete(run);
     const geometry = buffer.edit(run);
-    recycleLive.set(geometry, buffer);
+    const index = geometry.index;
     const cuts = casterRanges(design.targets, inside, m, p);
     indexEmission(geometry, casterRanges(design.targets, inside, m, p, 'faces'));
+    if (geometry.index === index) recycleLive.set(geometry, buffer);
     const copy = { ...part, geometry, cuts, material: material.clone(), far: undefined };
     return part.leaves ? [copy] : emissionParts(copy);
   });
