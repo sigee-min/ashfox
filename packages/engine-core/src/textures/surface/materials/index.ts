@@ -1,13 +1,13 @@
 import { clamp01 } from '@ashfox/internal-contracts';
 import {
-  sampleBevelFramePbr,
+  sampleFrame,
   sampleBarkPlates,
   sampleFiberBundles,
   sampleRoofTiles,
   sampleSandRipples,
 } from './architectural';
 import { sampleDenseGrass, sampleStructuredSoil } from './grass';
-import { compose, masonry } from './compose';
+import { compose, masonry, natural } from './compose';
 import { buildMasonry, sampleCoursedUnit } from './masonry';
 import {
   sampleFracturedRock,
@@ -104,8 +104,9 @@ const compileComposite = (
     const grooveW = Math.max(0.004, frame.width / ctx.size);
     return compileResult(
       layers,
-      (u, v) =>
-        sampleBevelFramePbr(u, v, border, recess, grooveW, frame.joint_depth, frame.scale, ctx),
+      compose(ctx, true, { ...natural, wear: 0.4, joint: 0.55 }, (u, v) =>
+        sampleFrame(u, v, border, recess, grooveW, frame.joint_depth, frame.scale),
+      ),
       new Set([frameIdx]),
     );
   }
@@ -168,9 +169,19 @@ const PRIMARY_BUILDERS: Readonly<Record<string, PrimaryBuilder>> = {
     return compileResult(layers, sample, new Set([idx]));
   },
   bark: (p, idx, layers, ctx) =>
-    compileResult(layers, (u, v) => sampleBarkPlates(u, v, p.scale, ctx), new Set([idx])),
+    compileResult(
+      layers,
+      compose(ctx, false, { ...natural, aggregate: 0.5 }, (u, v) =>
+        sampleBarkPlates(u, v, p.scale, ctx),
+      ),
+      new Set([idx]),
+    ),
   fibers: (p, idx, layers, ctx) =>
-    compileResult(layers, (u, v) => sampleFiberBundles(u, v, p.scale, ctx), new Set([idx])),
+    compileResult(
+      layers,
+      compose(ctx, false, natural, (u, v) => sampleFiberBundles(u, v, p.scale, ctx)),
+      new Set([idx]),
+    ),
   speckle: (p, idx, layers, ctx) =>
     compileResult(
       layers,
@@ -217,7 +228,7 @@ export const compileStructuredMaterial = (
     const ripples = layers[ripplesIdx]!;
     return compileResult(
       layers,
-      (u, v) => sampleSandRipples(u, v, ripples.scale, ctx),
+      compose(ctx, true, natural, (u, v) => sampleSandRipples(u, v, ripples.scale, ctx)),
       new Set([ripplesIdx]),
     );
   }

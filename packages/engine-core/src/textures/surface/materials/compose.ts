@@ -37,6 +37,7 @@ export interface Response {
   readonly variation: number;
 }
 
+export const natural: Response = { aggregate: 0, wear: 0, rise: 0, joint: 1, variation: 0 };
 export const masonry: Response = { aggregate: 1, wear: 1, rise: 0.34, joint: 1, variation: 0.08 };
 
 // Distances are in texels. Integrate the linear chamfer over the pixel footprint

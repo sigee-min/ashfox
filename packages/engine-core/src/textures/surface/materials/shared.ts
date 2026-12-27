@@ -611,20 +611,6 @@ export const getRampMeta = (colors: readonly LinearTriple[]): RampMeta => {
   return meta;
 };
 
-/**
- * Calibrates linear diffuse reflectance into the canonical nonmetal envelope while
- * leaving neutral prop multipliers untouched.
- */
-export const calibrateDiffuse = (
-  rgb: LinearTriple,
-  colors: readonly LinearTriple[],
-  maxLuma = NONMETAL_ALBEDO_MAX,
-  minLuma = NONMETAL_ALBEDO_MIN,
-): LinearTriple => {
-  if (getRampMeta(colors).isNeutralMultiplier) return rgb;
-  return clampDryReflectance(rgb, minLuma, maxLuma);
-};
-
 /** Scalar quantize + canonical nonmetal diffuse clamp emitting a single allocated LinearTriple. */
 export const finalizeRgb = (
   r: number,
