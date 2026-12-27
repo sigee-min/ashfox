@@ -11,7 +11,7 @@ import * as THREE from 'three';
 import {
   REGIONAL_INTERIOR_HYSTERESIS_METERS,
   REGIONAL_INTERIOR_LOAD_METERS,
-  type RegionalHeader,
+  type RegionalArchetype,type RegionalHeader,
   type RegionalPlacement,
   type RegionalTileRecord,
 } from '../../spec/regionalIndex';
@@ -85,11 +85,10 @@ const createReach = (
   reports: ReturnType<typeof createReports>,
 ) => {
   const { blockMeters: bm } = header;
-  const archetypes = header.archetypes;
   const box = new THREE.Box3();
   const matrix = new THREE.Matrix4();
   const awayFrom = (at: RegionalPlacement, eye: THREE.Vector3): number => {
-    const archetype = archetypes[at.archetype]!;
+    const archetype = header.archetypes[at.archetype]!;
     const [x, z] = archetype.pivot;
     const { min, max } = archetype.bounds;
     box.min.set(x + min[0], min[1], z + min[2]).multiplyScalar(bm);
@@ -102,7 +101,7 @@ const createReach = (
     const near: Near[] = [];
     for (const { tile, placements } of ground) {
       for (const at of placements) {
-        const inside = archetypes[at.archetype]!.interior;
+        const inside = header.archetypes[at.archetype]!.interior;
         if (!inside || !reports.available(at, tile, events)) continue;
         if (!inside.rooms.length && !inside.shell && !inside.props.length) continue;
         const away = awayFrom(at, eye);
@@ -170,7 +169,7 @@ const createHeldModels = ({ stream, models, draw }: RegionalInteriorsDeps) => {
       }
       return true;
     },
-    arrived: (key: number) => held.has(key) && models.models.has(key),
+    arrived: (key: number) => models.models.has(key),
     loading: (): Promise<unknown> | null => (loading.size > 0 ? Promise.all(loading) : null),
   };
 };
@@ -216,12 +215,12 @@ const createStanding = (header: RegionalHeader, { draw }: RegionalInteriorsDeps)
   let furnished = '';
   let open = '';
   let progress = new Map<string, number>();
-  const glazed = header.archetypes.map((a) => a.interior?.rooms.length);
+  const glazed = (key: number) => header.archetypes[key]!.interior?.rooms.length;
   return (ready: readonly Near[], bind?: BindRooms) => {
     // Hysteresis holds the files, not a second draw. Fade on the loaded side of the
     // admission radius so approach and retreat follow the same curve.
     const active = ready.filter(
-      ({ at, away }) => !glazed[at.archetype] || away < REGIONAL_INTERIOR_LOAD_METERS,
+      ({ at, away }) => !glazed(at.archetype) || away < REGIONAL_INTERIOR_LOAD_METERS,
     );
     const stated = active
       .map(({ at }) => JSON.stringify([at.id, at.archetype, at.x, at.y, at.z, at.turn]))
@@ -239,7 +238,7 @@ const createStanding = (header: RegionalHeader, { draw }: RegionalInteriorsDeps)
       const start = previous.get(at.id) ?? (target >= 1 ? 1 : 0);
       const t = Math.min(target, start + 0.5 / REGIONAL_INTERIOR_HYSTERESIS_METERS, 1);
       progress.set(at.id, t);
-      if (!glazed[at.archetype] || t === 1) standing.add(at.id);
+      if (!glazed(at.archetype) || t === 1) standing.add(at.id);
       else opacity.set(at.id, 1 - t * t * (3 - 2 * t));
     }
     draw.cover(opacity);
@@ -259,14 +258,20 @@ const createRoomPlan = (
   { stream, models }: RegionalInteriorsDeps,
   reports: ReturnType<typeof createReports>,
 ) => {
-  const parts = header.archetypes.map((a, i) => a.interior && partsOf(header.archetypes, i));
+  const cache = new WeakMap<RegionalArchetype, ReturnType<typeof partsOf>>();
+  const parts = (key: number) => {
+    const design = header.archetypes[key]!;
+    const files = cache.get(design) ?? partsOf(header.archetypes, key);
+    cache.set(design, files);
+    return files;
+  };
   const select = (near: readonly Near[], events: AshfoxTileEvent[]) => {
     const needed = new Map<number, number>();
     let left = stream.roomBytes();
     const selected = near.filter((room) => {
       const { id, archetype } = room.at;
       if (reports.issues.get(id)?.retry === false) return false;
-      const files = [...parts[archetype]!];
+      const files = [...parts(archetype)];
       for (const [key] of files) {
         const why = models.errors.get(key);
         if (why === undefined) continue;
@@ -310,7 +315,7 @@ export const createRegionalInteriors = (header: RegionalHeader, deps: RegionalIn
       reports.keep(new Set(near.map(({ at }) => at.id)));
       const { selected, needed } = select(near, events);
       const ready = selected.filter(({ at }) =>
-        [...parts[at.archetype]!.keys()].every(held.arrived),
+        [...parts(at.archetype).keys()].every(held.arrived),
       );
       // Keep the published models charged until lighting accepts their replacement and
       // furnish restores the departing windows' backings.

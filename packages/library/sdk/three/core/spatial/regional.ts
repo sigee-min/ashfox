@@ -154,6 +154,12 @@ export class RegionalSpatial extends SpatialWorld {
     world: string,
     budget?: SpatialBudget,
     private readonly onPose?: (key: number, id: string, state: PlacementLeaves) => void,
+    private readonly stageView?: (
+      source: RegionalSource,
+      records: BlockProduct['records'],
+      packs: ReadonlyMap<string, Uint8Array<ArrayBuffer>>,
+      scope: AbortSignal,
+    ) => Promise<{ check(): void; publish(): void }>,
   ) {
     const { blockMeters, tileBlocks } = source.index.header;
     super(
@@ -380,8 +386,7 @@ export class RegionalSpatial extends SpatialWorld {
           return { failure };
         }
         try {
-          change.commit();
-          navigation.advance(this, 0, tx.bounds);
+          change.commit(() => navigation.advance(this, 0, tx.bounds));
           return { command: tx.command, revision: this.revision };
         } catch {
           return { failure: change.signal.aborted ? 'cancelled' : 'unavailable' };
@@ -451,20 +456,25 @@ export class RegionalSpatial extends SpatialWorld {
           install();
         });
       }
+      const view = await this.stageView?.(staged, records, packs, scope);
+      scope.throwIfAborted();
       return {
         signal: scope,
         cancel,
         staged,
         records,
         packs,
-        commit: () => {
+        commit: (invalidate?: () => void) => {
           scope.throwIfAborted();
           if (this.closed || valid.some((check) => !check()) || this.revision !== revision)
             throw new Error('Stale spatial edit');
+          view?.check();
           const dirty = this.commit(edits, swap);
           source.publishCatalog(next, staged.index.header);
           for (const tile of records) source.publish(tile);
           for (const install of installs) install();
+          invalidate?.();
+          view?.publish();
           return dirty;
         },
       };
@@ -474,7 +484,7 @@ export class RegionalSpatial extends SpatialWorld {
     }
   }
 
-  commit(edits: RegionalEdits, swap: () => readonly RegionalDirty[]) {
+  private commit(edits: RegionalEdits, swap: () => readonly RegionalDirty[]) {
     this.writable();
     const dirty = swap();
     this.advance(edits.revision, dirty);

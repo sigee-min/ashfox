@@ -63,6 +63,8 @@ pub(super) struct Pending {
     pub(super) same_models: HashSet<TileKey>,
     pub(super) tiles: HashMap<TileKey, RegionalTile>,
     pub(super) waiting: HashSet<TileKey>,
+    pub(super) rooms_waiting: bool,
+    pub(super) failure: Option<String>,
 }
 
 impl Pending {
@@ -247,6 +249,8 @@ impl AshfoxRegionalState {
                 same_models,
                 tiles,
                 waiting: HashSet::new(),
+                rooms_waiting: false,
+                failure: None,
             })
         }));
         Ok(())
@@ -296,6 +300,10 @@ impl OpenWorld {
         let Some(mut pending) = self.pending.take() else {
             return;
         };
+        if let Some(why) = pending.failure.take() {
+            self.edit_error = Some(why);
+            return;
+        }
         if self.installed
             && let Err(why) = pending.collision.advance(
                 self,
@@ -308,7 +316,10 @@ impl OpenWorld {
             self.edit_error = Some(why);
             return;
         }
-        if !pending.waiting.is_empty() || self.installed && !pending.collision.ready {
+        if pending.rooms_waiting
+            || !pending.waiting.is_empty()
+            || self.installed && !pending.collision.ready
+        {
             self.pending = Some(pending);
             return;
         }
