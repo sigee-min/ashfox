@@ -155,7 +155,7 @@ void main() {
   }
   vWorldPos = wp.xyz;
   vWorldNormal = wn;
-  vUv = uv;
+  vUv = uv / 64.0;
   vFlow = flow;
   vDepth = floor(_water_depth) / 64.0;
   vMarine = fract(_water_depth);

@@ -991,7 +991,8 @@ void main() {
     fallMask
   );
   float foamCrest = clamp(max(crestMask, max(fallMask * 0.75, impactMask)), 0.0, 1.0);
-  float foam = ashfoxWaterFoam(vertDepthM, flowUv, t, foamCrest, uFoamStyle, uFoamStrength, foamBandM, uFoamPersistenceS) * (0.35 + 0.65 * distNormFade);
+  // Contact belongs to the waterline, independent of which submerged wall a ray hits.
+  float foam = ashfoxWaterFoam(mix(vUv.x, vertDepthM, vCascade.y), flowUv, t, foamCrest, uFoamStyle, uFoamStrength, foamBandM, uFoamPersistenceS) * (0.35 + 0.65 * distNormFade);
   float foamMix = clamp(foam * 0.68, 0.0, 0.68);
   vec3 foamCol = uFoamColor * ashfoxWaterIrradiance(ambientIrrad, sunIrrad, max(dot(surfN, L), L.y * fallMask));
   col = mix(col, foamCol, foamMix);

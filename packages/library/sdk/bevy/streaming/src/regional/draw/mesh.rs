@@ -121,7 +121,8 @@ fn mesh(
         let mut currents = Vec::with_capacity(count);
         let mut channels = Vec::with_capacity(count);
         let float = |v: &[u8], i: usize| f32::from_le_bytes(v[i..i + 4].try_into().unwrap());
-        for ((u, d), c) in uv.zip(depth).zip(masks) {
+        let mut surface = Vec::with_capacity(count);
+        for (((u, d), c), st) in uv.zip(depth).zip(masks).zip(planar) {
             let heading = float(u, 0);
             let slot = float(u, 4) * 255.;
             let packed = float(d, 0);
@@ -138,7 +139,10 @@ fn mesh(
                 return None;
             }
             currents.push([heading, slot.round()]);
-            channels.push([packed, cascade[0], cascade[1], cascade[2]]);
+            // Split the marine fraction before interpolation across unequal depths.
+            let shore = f32::from(u16::from_le_bytes([st[0], st[1]])) / unit / 64.;
+            surface.push([shore, packed.fract()]);
+            channels.push([packed.floor(), cascade[0], cascade[1], cascade[2]]);
         }
         let mut first = 0.;
         for (i, index) in mesh.indices()?.iter().enumerate() {
@@ -149,11 +153,7 @@ fn mesh(
                 return None;
             }
         }
-        // Native forward attributes preserve the flat face ID and the four depth/cascade scalars.
-        let planar: Vec<_> = planar
-            .map(|uv| [0, 2].map(|i| f32::from(u16::from_le_bytes([uv[i], uv[i + 1]])) / unit))
-            .collect();
-        mesh.insert_attribute(Mesh::ATTRIBUTE_UV_0, planar);
+        mesh.insert_attribute(Mesh::ATTRIBUTE_UV_0, surface);
         mesh.insert_attribute(Mesh::ATTRIBUTE_UV_1, currents);
         mesh.insert_attribute(Mesh::ATTRIBUTE_COLOR, channels);
         mesh.insert_attribute(Mesh::ATTRIBUTE_POSITION, points);

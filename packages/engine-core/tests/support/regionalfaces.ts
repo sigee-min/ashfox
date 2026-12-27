@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import * as spec from '../../../library/sdk/spec/regionalIndex';
 import { ASUB_WIRE } from '../../../library/sdk/spec/worldWire';
 import * as regional from '../../src/compiler/world/regional';
-import { decodePrimitive, parseGlb } from './glb';
+import { decodePrimitive, parseGlb, readAccessor } from './glb';
 import { built, ready } from './regionaldelivery';
 
 // Each axis is queried on several borders. Keep its extent and the first corner.
@@ -49,6 +49,7 @@ export const checkDelivery = (directory: string, plan: regional.RegionalPlan) =>
     [{ ...a, extra: 0 }],
   ])
     assert.throws(() => spec.readRegionalScene(Buffer.from(JSON.stringify({ ...scene, water }))));
+  const corners = new Map<string, number[]>();
   const wet = new Map<string, string>();
   const { minTx, minTz, maxTx, maxTz } = header.bounds;
   const delivered: string[] = [];
@@ -98,6 +99,32 @@ export const checkDelivery = (directory: string, plan: regional.RegionalPlan) =>
         named.every((body, i) => body === named[i - (i % 3)]),
         `${key}: a face of two bodies`,
       );
+      if (!tile.level) {
+        const field = (id: number) => readAccessor(doc, bin, id, new Map());
+        const depth = field(primitive.attributes._WATER_DEPTH!);
+        const cascade = field(primitive.attributes._WATER_CASCADE!);
+        mesh.indices.forEach((v, i) => {
+          if (mesh.normals[v * 3 + 1]! <= 0) return;
+          const point = [...mesh.positions.slice(v * 3, v * 3 + 3)].map((n) => Math.round(n * 2));
+          const id = [named[i], ...point].join();
+          const values = [
+            depth[v]!,
+            mesh.uv1![v * 2]!,
+            mesh.uvs[v * 2]!,
+            ...cascade.slice(v * 3, v * 3 + 3),
+          ];
+          if (corners.has(id)) assert.deepEqual(values, corners.get(id), id);
+          corners.set(id, values);
+          const next = mesh.indices[i % 3 === 2 ? i - 2 : i + 1]!;
+          for (const axis of [0, 2]) {
+            const step = mesh.positions[3 * v + axis]! - mesh.positions[3 * next + axis]!;
+            assert.ok(
+              Math.abs(step) <= header.blockMeters + 0.001,
+              `${key}: unsupported wave edge ${step}`,
+            );
+          }
+        });
+      }
       // The coast states sea = 4m: no tile, fine or coarse, draws the sea above it.
       const risen = mesh.indices.filter(
         (vertex, i) =>

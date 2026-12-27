@@ -182,32 +182,34 @@ export const solidFace = (
   pushTerrainQuad(terrain, corners, normal, uvs, uv1, flip, sky, rain);
 };
 
-/** A face of water `depth` metres deep; its vertices name the body of its kind. */
-export const waterFace = (
-  mesh: TileMesh,
-  face: Face,
-  depth: number,
-  kind: number,
-  current?: readonly [number, number],
-): void => {
+export const waterSlot = (mesh: TileMesh, kind: number): number => {
   const body = mesh.spec.waterKinds.indexOf(kind);
   if (body < 0) throw new Error(`Water of kind ${kind} has no body in the scene.`);
+  return body / REGIONAL_WATER_BODY_SCALE;
+};
+
+export const headingOf = (dx: number, dz: number): number => {
+  const turns = Math.atan2(dz, dx) / (2 * Math.PI);
+  return dx || dz ? (turns > 0 ? turns : turns + 1) : 0;
+};
+
+/** A vertical sheet falls along its outward normal, from crest to impact. */
+export const waterFace = (mesh: TileMesh, face: Face, depth: number, kind: number): void => {
   const { corners, uvs } = quadOf(mesh, face);
   const packed = packWaterDepth(depth, Number(kind === WATER_OCEAN));
-  const v = body / REGIONAL_WATER_BODY_SCALE;
-  pushQuadFlat(mesh.water, corners, NORMALS[face.facing], uvs);
-  const [x, , z] = NORMALS[face.facing];
-  const [dx, dz] = current ?? [x, z];
-  const turns = Math.atan2(dz, dx) / (2 * Math.PI);
-  const heading = dx || dz ? (turns > 0 ? turns : turns + 1) : 0;
+  const normal = NORMALS[face.facing];
+  const heading = headingOf(normal[0], normal[2]);
+  const slot = waterSlot(mesh, kind);
+  pushQuadFlat(
+    mesh.water,
+    corners,
+    normal,
+    uvs.map((value) => Math.round(value * 64)),
+  );
   for (let vertex = 0; vertex < 4; vertex += 1) {
-    mesh.water.uv1!.push(heading, v);
-    const fall = Number(face.facing !== 'up');
-    const crest = Number(
-      fall > 0 &&
-        corners[3 * vertex + 1] === Math.max(corners[1]!, corners[4]!, corners[7]!, corners[10]!),
-    );
-    mesh.water.cascade!.push(crest, fall, fall - crest);
+    mesh.water.uv1!.push(heading, slot);
+    const crest = Number(vertex >= 2);
+    mesh.water.cascade!.push(crest, 1, 1 - crest);
   }
   pushQuadDepth(mesh.water, packed, packed, packed, packed);
 };

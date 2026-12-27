@@ -18,14 +18,19 @@ import { reducedBake } from './reducedLight';
 import { voxelTerrain } from './voxelTerrain';
 import { spatialTerrain } from './spatial';
 import { buildSidecars } from './sidecars';
-import { COLUMN_FLAG } from './types';
+import { CELL_FLAG, COLUMN_FLAG, NO_WATER } from './types';
 import type { BuiltTile, Columns, LeafInput, Light, RegionalContext, RegionalJob } from './types';
-import { buildVolume, SKY_STEP, type LocalVolume } from './volume';
+import { buildVolume, flagsAt, SKY_STEP, type LocalVolume } from './volume';
 import { meshWalls } from './walls';
 
-const meshColumns = (spec: MeshSpec, columns: Columns, bake: Bake): TileMesh => {
+const meshColumns = (
+  spec: MeshSpec,
+  columns: Columns,
+  bake: Bake,
+  volume?: LocalVolume,
+): TileMesh => {
   const mesh = createTileMesh(spec, columns.side, bake);
-  meshFlats(mesh, columns);
+  meshFlats(mesh, columns, volume);
   meshWalls(mesh, columns);
   return mesh;
 };
@@ -60,6 +65,21 @@ interface LeafEdit {
   readonly changed: readonly number[];
   readonly previous?: LeafProducts;
   readonly retain: (products: LeafProducts) => void;
+}
+
+// A changed solid can move the contact band without changing terrain lighting.
+function sameWaterline(old: LeafProducts, edit: LeafEdit, volume: LocalVolume) {
+  const levels = new Set(old.view.water);
+  levels.delete(NO_WATER);
+  const { size, pad } = volume;
+  for (const at of edit.changed) {
+    const x = (at % size) - pad,
+      z = Math.floor(at / size) - pad;
+    for (const y of levels) {
+      if ((flagsAt(volume, x, y, z) ^ flagsAt(old.volume, x, y, z)) & CELL_FLAG.solid) return false;
+    }
+  }
+  return true;
 }
 
 // The corner sampler touches the facing cells and their neighbours.
@@ -114,15 +134,20 @@ function terrainProduct(
   context: RegionalContext,
   spec: MeshSpec,
   view: Columns,
+  volume: LocalVolume,
   bake: Bake,
   edit?: LeafEdit,
 ) {
   const old = edit?.previous;
   const same = old && sameCover(old.view, view);
-  if (same && sameTerrainSamples(old, edit, bake, context.blockMeters))
+  if (
+    same &&
+    sameWaterline(old, edit, volume) &&
+    sameTerrainSamples(old, edit, bake, context.blockMeters)
+  )
     return { mesh: old.built, probes: old.probes, same };
   const { tracked, probes } = trackBake(bake, !!edit, old?.probes.length);
-  const mesh = meshColumns(spec, view, tracked);
+  const mesh = meshColumns(spec, view, tracked, volume);
   return {
     mesh: tileGlb(`tile_0_${input.tx}_${input.tz}`, mesh, context),
     probes: probes.subarray(),
@@ -167,6 +192,7 @@ export const buildLeaf = (
     context,
     spec,
     view,
+    volume,
     bakeTile(volume, context, scratch),
     edit,
   );

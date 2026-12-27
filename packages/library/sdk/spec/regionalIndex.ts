@@ -446,7 +446,8 @@ export const regionalSoundHolds = (
  * vertex is `(heading, index / REGIONAL_WATER_BODY_SCALE)`. Heading is the current in turns
  * from +X toward +Z in (0, 1], or zero for no current. The index names its body in
  * `RegionalScene.water`, read as `floor(y * 255 + 0.5)` and taken flat: the vertices of a face
- * agree. A reader refuses an index outside the records by name.
+ * agree. A reader refuses an index outside the records by name. TEXCOORD_0 is in 1/64 m:
+ * contact distance in X for level water, planar texture coordinates for falling sheets.
  */
 export const REGIONAL_WATER_BODY_SCALE = 255;
 /** A scene has at most one body of each water kind. */

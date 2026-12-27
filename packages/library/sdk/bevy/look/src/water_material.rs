@@ -283,13 +283,17 @@ fn fragment(
     let optics = water.bodies[slot];
     let t = water.time * optics.wave_clock;
     let flow = current * optics.flow_speed_mps;
-    let depth = floor(channels.x) / 64.0;
+    let depth = channels.x / 64.0;
+    var surface = vec2<f32>(0.0);
+    @if(VERTEX_UVS_A) {
+        surface = in.uv;
+    }
     let cascade = max(channels.y, max(channels.z, channels.w));
     let rip = ashfox_eval_world_ripple_normal(world_p - flow * water.time, vec2<f32>(0.0), t, optics.ripple_slope, footprint);
     let k = 6.2831853 / max(optics.wave_length_m, 0.001);
     let axis = vec2<f32>(0.860129, 0.510077);
     let phase = k * dot(axis, world_p) - sqrt(9.81 * k) * t;
-    let swell = select(0.0, optics.wave_amplitude_m * k * fract(channels.x) * smoothstep(0.05, 0.95, depth), optics.wave_length_m > 0.0);
+    let swell = select(0.0, optics.wave_amplitude_m * k * surface.y * smoothstep(0.05, 0.95, depth), optics.wave_length_m > 0.0);
     let slope = axis * swell * cos(phase) / max(0.1, 1.0 - optics.wave_steepness * sin(phase));
     let rain = select(0.0, water.rain_intensity, water.ripple_rate > 0.0);
     let drops = ashfox_water_smooth_grad(world_p * 9.0 + vec2<f32>(water.ripple_phase)) * rain * 0.035;
@@ -353,7 +357,9 @@ fn fragment(
         color += view.exposure * specular_transmissive_light(origin, at, view_z, facing, v, vec3<f32>(0.0), 1.0, view_path_m, 0.0, bed, vec3<f32>(0.0));
     }
     let foam_time = t / max(0.001, optics.foam_persistence_s);
-    let contact = select(0.0, 1.0 - smoothstep(0.0, max(0.001, optics.foam_band_width_m), vert_depth_m), optics.foam_band_width_m > 0.0);
+    // Shore contact follows the waterline, independent of the view through the water.
+    let contact_m = mix(surface.x, vert_depth_m, channels.z);
+    let contact = select(0.0, 1.0 - smoothstep(0.0, max(0.001, optics.foam_band_width_m), contact_m), optics.foam_band_width_m > 0.0);
     let crest = cascade * select(0.45, 1.0, optics.foam_style == 3.0);
     let shore = contact * select(1.0, 1.3, optics.foam_style == 2.0);
     let foam = select(0.0, max(shore, crest) * optics.foam_strength, optics.foam_style > 0.0);
