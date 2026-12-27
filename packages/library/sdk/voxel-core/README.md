@@ -55,8 +55,8 @@ layer use the same canonical construction when a foreign state is needed.
    ascending index, cuboids by lexicographic bounds and faces in wire order.
    Intern equal states and face rows on first use, omitting dead entries. Sort and
    deduplicate the used fractions numerically. Preserve the original section ranks,
-   including unused ones, whenever their union with the required ranks fits in 63
-   entries. Use this same order when serializing
+   including unused ones. Refuse a union above 63 entries before publication.
+   Use this same order when serializing
    a revision so undo, replay and different edit orders yield identical bytes.
 3. Decode that private palette and stage the remapped grid with `Brick::empty` and
    `set`. This touches 4096 indices and the used rows. A detached grid takes

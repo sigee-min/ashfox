@@ -106,17 +106,19 @@ impl Page {
                 self.mapping.push((id, 0));
             }
         }
-        // Keep the baked ranks, including ranks unused in this particular grid.
-        // Foreign edits may need a compact union when the section is already full.
-        if let Some(base) = self.section_state.checked_sub(1) {
-            let ranks = blocks[base as usize].palette.fractions();
-            let unused = ranks.iter().filter(|x| !out.fractions.contains(x)).count();
-            if out.fractions.len() + unused <= 63 {
-                for &x in ranks {
-                    if let Err(i) = out.fractions.binary_search_by(|v| v.total_cmp(&x)) {
-                        out.fractions.insert(i, x);
-                    }
+        let ranks = if let Some(base) = self.section_state.checked_sub(1) {
+            blocks[base as usize].palette.fractions()
+        } else if !self.ground.is_empty() {
+            &[0.5][..]
+        } else {
+            &[]
+        };
+        for &x in ranks {
+            if let Err(i) = out.fractions.binary_search_by(|v| v.total_cmp(&x)) {
+                if out.fractions.len() == 63 {
+                    return Err(Error::Palette);
                 }
+                out.fractions.insert(i, x);
             }
         }
         for (id, key) in self.mapping.iter_mut().skip(1) {

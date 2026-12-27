@@ -207,6 +207,7 @@ impl<'a> World<'a> {
         let mut live = Vec::new();
         let mut sky_capacity = 0;
         let mut frames: Vec<Placement> = Vec::new();
+        let mut section_state = 0;
         for tile in tiles {
             for end in [0, 15] {
                 tile.placement.world_cell(tile.key.map(|k| k * 16 + end))?;
@@ -220,7 +221,19 @@ impl<'a> World<'a> {
                     return Err(Error::Invalid);
                 }
             } else {
-                frames.push(tile.placement)
+                frames.push(tile.placement);
+                // Even a wholly empty grid inherits the section dictionary.
+                section_state = tiles[live.len()..]
+                    .iter()
+                    .take_while(|t| t.placement.id == tile.placement.id)
+                    .filter_map(|t| t.base)
+                    .flatten()
+                    .copied()
+                    .find(|&id| id != 0)
+                    .unwrap_or(0);
+                if section_state as usize > blocks.len() {
+                    return Err(Error::Palette);
+                }
             }
             let mut page = Page::new(if tile.base.is_some() { budget.quads } else { 0 })?;
             if let Some(ids) = tile.base {
@@ -228,7 +241,7 @@ impl<'a> World<'a> {
                     return Err(Error::Palette);
                 }
                 sky_capacity = sky_capacity.max(tile.lighting.load(&mut page)?);
-                page.section_state = ids.iter().copied().find(|&id| id != 0).unwrap_or(0);
+                page.section_state = section_state;
                 page.ids.copy_from_slice(ids);
                 page.repack(blocks, &[])?;
             }
