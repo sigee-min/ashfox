@@ -1,18 +1,36 @@
 ashfox 1
 sound sole_plate {
   import "std/sound/foley/footstep" as foot;
-  import "std/sound/combat/resonance" as bed;
-  import "std/sound/combat/blade" as blade;
-  import "std/sound/foley/door" as door;
   profile = foley;
   seed = 77;
   duration = 280ms;
-  space { preset = dry_close; mix = 4%; }
+  space { preset = dry_close; mix = 2%; }
+  voice tread : material {
+    material = iron; pitch = log(0: 237hz -> 0.32: 184hz -> 1: 165hz);
+    damping = 0.86; hardness = 0.9; brightness = 0.68;
+    modes = 26; twin_beat = 0.78; splash = 0.26;
+    lowpass = 1850hz;
+    gain { env = ad; attack = 0ms; peak = 0.94; curve = exp; }
+  }
+  voice rattle : material {
+    material = steel; pitch = 813hz; damping = 0.92;
+    hardness = 0.97; brightness = 0.85; twin_beat = 0.88;
+    lowpass = 1950hz;
+    gain { env = ad; attack = 0ms; peak = 0.88; curve = exp; }
+  }
+  voice scrape : particles {
+    texture = metal; density = 1850; impulse_ms = 2.4ms;
+    pitch = log(0: 1640hz -> 1: 760hz);
+    spread = 0.82; burstiness = 0.66; crispness = 0.78;
+    highpass = 340hz; lowpass = 1750hz;
+    gain { env = ad; attack = 2ms; peak = 0.9; curve = exp; }
+  }
   seq play {
-    step heel { voice = foot.boot_thud; at = 0ms; duration = 124ms; gain = 0.293; pitch = 0cents; vary_pitch = -135cents..135cents; vary_gain = 76%..114%; }
-    step body { voice = bed.shell; at = 5ms; duration = 203ms; gain = 0.29; pitch = 0cents; vary_timing = -2ms..0ms; vary_pitch = -135cents..135cents; vary_gain = 76%..114%; }
-    step toe { voice = blade.steel_sing; at = 16ms; duration = 244ms; gain = 0.24; pitch = 880cents; vary_timing = -13ms..0ms; vary_pitch = -135cents..135cents; vary_gain = 76%..114%; }
-    step slide { voice = door.latch_clack; at = 51ms; duration = 143ms; gain = 0.3; pitch = -460cents; vary_timing = -25ms..0ms; vary_pitch = -135cents..135cents; vary_gain = 76%..114%; }
+    step heel { voice = foot.boot_thud; at = 0ms; duration = 124ms; gain = 0.34; vary_gain = 76%..114%; }
+    step body { voice = tread; at = 4ms; duration = 116ms; gain = 0.42; vary_timing = -2ms..0ms; vary_gain = 86%..114%; }
+    step edge { voice = tread; at = 10ms; duration = 54ms; gain = 0.32; pitch = 975cents; vary_timing = -5ms..0ms; vary_gain = 72%..112%; }
+    step tread_contact { voice = rattle; at = 14ms; duration = 49ms; gain = 0.38; vary_timing = -9ms..0ms; vary_gain = 68%..116%; }
+    step slide { voice = scrape; at = 19ms; duration = 79ms; gain = 0.31; vary_timing = -8ms..0ms; vary_gain = 76%..114%; }
   }
   variants { a = 11; b = 23; c = 37; d = 47; e = 53; f = 71; }
   master { target = -19lufs; peak = -1.5db; limit = true; }
