@@ -17,6 +17,7 @@ import { TERRAIN_UV_UNIT_SCALE } from '../terrainMaterial';
 import type { SurfaceRegistry } from '../surfaceRegistry';
 import { buildTerrainMipChain, type TerrainMipLevel } from '../terrainLayers';
 import { rasterSurfaceAtlas } from '../worldAtlasCustom';
+import { repeatPattern } from '../worldAtlasSpec';
 import { output } from './pack';
 import { bakeNormalVarianceMipChain } from '../../../../../textures/atlas/normalVariance';
 
@@ -46,8 +47,11 @@ const MIP_MODES = { base: 'srgb', mr: 'linear', normal: 'normal' } as const;
 const keepCoverage = (rgba: Uint8Array, threshold: number, share: number): void => {
   const alphas = Uint8Array.from({ length: rgba.length / 4 }, (_, i) => rgba[i * 4 + 3]!).sort();
   const passing = Math.round(share * alphas.length);
-  const edge = passing > 0 ? alphas[alphas.length - passing]! : 0;
-  if (passing > 0 && edge === 0) return;
+  // Leave room for block compression on both sides of the cutout threshold.
+  const first = alphas.length - passing;
+  const high = alphas[first] ?? 0;
+  const edge = (high + (alphas[first - 1] ?? 0)) / 2;
+  if (passing > 0 && high === 0) return;
   for (let i = 3; i < rgba.length; i += 4)
     rgba[i] =
       passing > 0
@@ -88,6 +92,9 @@ export interface ArrayPixels {
   readonly cutoffs?: readonly (number | undefined)[];
 }
 
+const patternScale = (size: number, side: number) =>
+  size === side ? {} : { patternScale: size / side };
+
 /** The ground: one layer per surface of the registry, each of the registry's tile size. */
 export const terrainArray = (
   registry: SurfaceRegistry,
@@ -109,6 +116,8 @@ export const terrainArray = (
   const layers = registry.metadata.layers.map((meta, layer): RegionalLayer => {
     const emission = glow.get(layer);
     return {
+      ...patternScale(registry.records[layer]!.recipe.value.size, tilePx),
+      ...(meta.translucency !== undefined ? { translucency: meta.translucency } : {}),
       wet: meta.wet,
       snow: meta.snow,
       triplanar: meta.triplanar,
@@ -139,20 +148,6 @@ export const terrainArray = (
       normal: layersOf(sheets.normal),
     },
   };
-};
-
-/** Every texel repeated, so that a tile of a coarser grid keeps its blocks. */
-const enlarge = (texels: Uint8Array, size: number, tilePx: number): Uint8Array => {
-  if (size === tilePx) return texels;
-  const repeat = tilePx / size;
-  const out = new Uint8Array(tilePx * tilePx * 4);
-  for (let y = 0; y < tilePx; y += 1) {
-    for (let x = 0; x < tilePx; x += 1) {
-      const from = (Math.floor(y / repeat) * size + Math.floor(x / repeat)) * 4;
-      out.set(texels.subarray(from, from + 4), (y * tilePx + x) * 4);
-    }
-  }
-  return out;
 };
 
 /** Height is left out: one surface baked beside deeper ones differs there by rounding only. */
@@ -200,12 +195,13 @@ export const archetypeArray = (tiles: readonly ArrayTile[], file: string): Arche
   const places = new Map(ordered.map((tile, layer) => [keyOf(tile), layer]));
   const tilePx = Math.max(1, ...ordered.map((tile) => tile.size));
   const texelsOf = (slot: (typeof SLOTS)[number]) =>
-    ordered.map((tile) => enlarge(tile[slot], tile.size, tilePx));
+    ordered.map((tile) => repeatPattern(tile[slot], tile.size, tile.size, tilePx));
   return {
     tilePx,
     uvScale: ARCHETYPE_UV_UNIT_SCALE,
     layers: ordered.map((tile) => ({
       ...tile.layer,
+      ...patternScale(tile.size, tilePx),
       borderLayer: tile.border ? places.get(keyOf(tile.border))! : -1,
     })),
     texels: { base: texelsOf('base'), mr: texelsOf('mr'), normal: texelsOf('normal') },

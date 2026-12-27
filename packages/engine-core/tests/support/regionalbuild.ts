@@ -128,9 +128,11 @@ export const workspace = (check: 'inputs' | 'files' | 'reuse') =>
       await rebuilt('a changed line');
       return;
     }
-    for (const array of Object.values(header.arrays))
+    for (const array of Object.values(header.arrays)) {
+      assert.equal(array.tilePx, 128);
       for (const { path } of [...array.base.files, ...array.mr.files, ...array.normal.files])
         spec.checkRegionalArrayFile(read(path), array, path);
+    }
     assert.equal(header.arrays.archetype?.uvScale, 65535 / 256, 'a UV step is 1/256 of a tile');
     for (const { id, maps, files: own } of header.archetypes) {
       const { doc } = parseGlb(read(own[0]!.path));

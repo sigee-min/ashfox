@@ -148,9 +148,9 @@ const createTiles = () => {
   const tileOf = (
     texture: TextureAsset,
     at: number,
-    look: { readonly glows: boolean; readonly cutoff?: number; readonly foliage: boolean },
+    look: { readonly glows: boolean; readonly cutoff?: number },
   ): number => {
-    const key = [texture.id, at, look.glows, look.cutoff, look.foliage].join();
+    const key = [texture.id, at, look.glows, look.cutoff].join();
     const known = made.get(key);
     if (known !== undefined) return known;
     const { surface, rect, layer } = texture.surfaceTiles![at]!;
@@ -162,8 +162,8 @@ const createTiles = () => {
       Math.round(rect[0] * baseColor.width),
       Math.round(rect[1] * baseColor.height),
     ] as const;
-    // Leaves carry no face bounds, so they stay flat.
-    const depth = look.foliage ? 0 : layer.reliefDepthM!;
+    const foliage = layer.surfaceClass === 'foliage';
+    const depth = foliage ? 0 : layer.reliefDepthM!;
     const border =
       layer.borderLayer < 0
         ? undefined
@@ -175,10 +175,11 @@ const createTiles = () => {
       mr: cut(metallicRoughness, origin, size, depth ? pomDepthM / depth : 1),
       normal: cut(normal, origin, size),
       layer: {
-        wet: !look.foliage && layer.wet,
+        wet: !foliage && layer.wet,
+        ...(layer.translucency !== undefined ? { translucency: layer.translucency } : {}),
         snow: layer.snow,
-        triplanar: layer.triplanar,
-        variation: layer.variation,
+        triplanar: !foliage && layer.triplanar,
+        variation: foliage ? 'none' : layer.variation,
         surfaceClass: layer.surfaceClass,
         connectClass: layer.connectClass!,
         reliefSteps: layer.reliefSteps!,
@@ -500,8 +501,8 @@ const collectFaces = (product: StructureProduct) => {
       append(faces.uv1, part.uv1);
       append(faces.colors, part.colors);
       for (let i = 0; i < part.positions.length / 3; i += 1) faces.tiles.push(tile);
-      append(faces.light, sampleLight(part));
       if (foliage) continue;
+      append(faces.light, sampleLight(part));
       const data = sampleFaces(part);
       append(faces.exposure, data.exposure);
       append(faces.faceEdge, data.faceEdge);
@@ -601,7 +602,7 @@ const materialOf = (name: string, faces: MaterialFaces): GltfMaterial => {
   const extras = { ashfoxArray: 'archetype' } satisfies RegionalMaterialExtras;
   const factors = { metallicFactor: 1, roughnessFactor: 1 };
   if (faces.foliage) {
-    const { occlusionTexture, ...leaf } = buildTreeLeafBlockMaterial(0);
+    const leaf = buildTreeLeafBlockMaterial(0);
     return { ...leaf, pbrMetallicRoughness: factors, extras: { ...leaf.extras, ...extras } };
   }
   const { alphaMode, alphaCutoff, doubleSided, opacity } = faces.policy;
@@ -727,7 +728,7 @@ const writeFaces = (
     undefined,
     undefined,
     faces.exposure.length ? faces.exposure : undefined,
-    faces.light,
+    faces.light.length ? faces.light : undefined,
     faces.bounds.length ? inUvUnits(id, faces.bounds) : undefined,
     faces.faceEdge.length ? faces.faceEdge : undefined,
     faces.faceSt.length ? faces.faceSt : undefined,

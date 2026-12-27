@@ -30,7 +30,7 @@ import {
   stableId,
   turnedPart,
 } from './grid';
-import type { HeldWalks } from '../access';
+import type { HeldWalks, ReservationEntry } from '../access';
 import type { Assembly } from './assemble';
 import { walkDoors, type PlacedDoor, type Walked, type WalkSite, type WalkMemo } from './doors';
 import type { Network } from './network';
@@ -93,6 +93,10 @@ export type SolvedLot = TakenLot | WaterLot;
 type Candidate =
   | Omit<TakenLot, 'id' | 'sourceId' | 'frontageId' | 'frontPathId'>
   | Omit<WaterLot, 'id' | 'sourceId'>;
+interface ShapeTrials {
+  readonly seats: ReadonlyMap<Cardinal, ReturnType<typeof seatOf>>;
+  readonly failed: Map<Slot, number>;
+}
 interface LotCtx {
   readonly g: UsableGrid;
   readonly occ: Uint8Array;
@@ -100,7 +104,7 @@ interface LotCtx {
   readonly walks: WalkSite;
   readonly publicMap: Assembly['publicMap'];
   /** Per shape, slots whose base did not fit: ground only fills up, so they never fit later. */
-  readonly failed: Map<string, Map<Slot, number>>;
+  readonly trials: Map<string, ShapeTrials>;
   readonly doorLog: DoorLog;
 }
 type Res<T> = { ok: true; v: T } | { ok: false; r: number };
@@ -116,6 +120,7 @@ export interface DoorLog {
   /** The shapes that got a lot: their doors can be walked, so what else fails them is room. */
   readonly housed: Set<string>;
   readonly walks: WalkMemo;
+  readonly seats: Map<string, ShapeTrials['seats']>;
 }
 
 /** The door that keeps the house of `req` off every lot; none once one house of its shape stood. */
@@ -324,7 +329,9 @@ const seatOf = ({ footprint: fp, support }: LotRequest, dir: Cardinal) => {
   const loSpan = -Math.floor((span - 1) / 2) - (side ? 0 : entryOffset(fp));
   const door = crossOffsets(fp.doors[0]?.width ?? 1);
   const framed = side !== undefined || (loSpan <= door.lo && loSpan + span - 1 >= door.hi);
-  return { rotation, depth, span, loSpan, door, framed };
+  const lines = Array.from({ length: span }, (_, k) => loSpan + k);
+  const pads = new Map<number, Res<number>>();
+  return { rotation, depth, span, loSpan, door, framed, lines, pads };
 };
 
 /** The doors of a footprint turned by `rotation` to fill `at`, their pad at `padTick`. */
@@ -363,17 +370,20 @@ const frontOf = (
   lines: readonly number[],
   reach: number,
   owner: string,
-): PublicCell[] =>
-  lines.flatMap((t) => {
+): PublicCell[] => {
+  const front: PublicCell[] = [];
+  for (const t of lines) {
     for (let d = 1; d <= reach + lines.length; d += 1) {
       const [x, z] = cell(-d, t);
       if (!inGrid(ctx.g, x, z)) break;
       const found = ctx.publicMap.get(gridIndex(ctx.g, x, z));
       if (!found) continue;
-      return found.routeIds.includes(owner) && found.surface !== 'bridge' ? [found] : [];
+      if (found.routeIds.includes(owner) && found.surface !== 'bridge') front.push(found);
+      break;
     }
-    return [];
-  });
+  }
+  return front;
+};
 
 /** Whether the frontage keeps one line: a street that bends or slants in front of it does not. */
 const straight = (front: readonly PublicCell[], { dx, dz }: Cardinal): boolean =>
@@ -444,12 +454,11 @@ const padAt = (
   reach: number,
 ) => {
   const fp = req.footprint;
-  const { rotation, depth, span, loSpan, door, framed } = seat;
+  const { rotation, depth, span, loSpan, door, framed, lines } = seat;
   const [ex, ez] = stepAt(slot.anchor, slot.dir, reach + 1, 0);
   const entry = { x: ex, z: ez, y: 0 };
   const cell = (d: number, t: number) => stepAt(entry, slot.dir, d, t);
   const wet = (d: number, t: number) => isMarked(ctx.g, ctx.g.water, ...cell(d, t));
-  const lines = Array.from({ length: span }, (_, k) => loSpan + k);
   if (req.support === 'shore' && !acrossBank(wet, depth, lines, door))
     return { ok: false, r: R_BANK } as const;
   if (!framed) return { ok: false, r: R_UNUSABLE } as const;
@@ -463,7 +472,21 @@ const padAt = (
   };
   const part = onLand(req) ? undefined : fp.waterline;
   const hull = part && turnedPart(fp, part, rotation, fpB);
-  const pad = padUnder(ctx, req, cell, depth, lines, { hull, quay: quayAt(ctx, slot, req) });
+  // Only a fully sampled dry footprint has an invariant terrain result. A
+  // waterfront pad can take its height from the current quay instead.
+  const dry = onLand(req) && !slot.street?.waterfront;
+  const key = gridIndex(ctx.g, ex, ez);
+  let pad = dry && inGrid(ctx.g, ex, ez) ? seat.pads.get(key) : undefined;
+  if (pad) {
+    for (let z = fpB.minZ; z <= fpB.maxZ; z += 1) {
+      const start = gridIndex(ctx.g, fpB.minX, z);
+      for (let i = start; i <= start + fpB.maxX - fpB.minX; i += 1)
+        if (ctx.occ[i] !== OCC.free) return { ok: false, r: R_OVERLAP } as const;
+    }
+  } else {
+    pad = padUnder(ctx, req, cell, depth, lines, { hull, quay: quayAt(ctx, slot, req) });
+    if (dry && (pad.ok || pad.r === R_UNEVEN)) seat.pads.set(key, pad);
+  }
   if (!pad.ok) return pad;
   return {
     ok: true,
@@ -493,7 +516,11 @@ const buildBase = (
   seat: ReturnType<typeof seatOf>,
   reach: number,
 ):
-  | Res<Candidate & { readonly held?: HeldWalks; readonly walkCells?: readonly Cell2[] }>
+  | Res<
+      Candidate & {
+        readonly added?: readonly (readonly [number, ReservationEntry])[];
+      }
+    >
   /** The slot holds a house only across a bend: it waits until the straight ones are taken. */
   | { ok: false; r: typeof R_BANK; waits: true } => {
   const fp = req.footprint;
@@ -532,7 +559,7 @@ const buildBase = (
       bounds,
       walked: walks?.doors ?? [],
       front,
-      ...(walks ? { held: walks.held, walkCells: walks.cells } : {}),
+      ...(walks ? { added: walks.added } : {}),
       ...(req.support === 'shore' ? { support: 'shore' as const } : {}),
     },
   };
@@ -617,14 +644,17 @@ const tryLot = (
   input: FrontageInput,
   slot: Slot,
   req: LotRequest,
-  opt: { needGap: boolean; bent: boolean; failed: Map<Slot, number> },
+  opt: { needGap: boolean; bent: boolean; trials: ShapeTrials },
 ): Res<Candidate> => {
-  const { needGap, failed } = opt;
+  const {
+    needGap,
+    trials: { failed, seats },
+  } = opt;
   const seen = failed.get(slot);
   if (seen !== undefined && (needGap || seen < WITH_GAP)) return { ok: false, r: seen % WITH_GAP };
   let worst: number | undefined;
   let waits = false;
-  const seat = seatOf(req, slot.dir);
+  const seat = seats.get(slot.dir)!;
   for (const reach of reaches(ctx, input.seed, slot, req, seat)) {
     const base = buildBase(ctx, slot, req, opt, seat, reach);
     if (!base.ok) {
@@ -633,10 +663,10 @@ const tryLot = (
       if (base.r !== R_BANK && worst !== R_DOOR) worst = base.r;
       continue;
     }
-    const { held, walkCells: _, ...lot } = base.v;
+    const { added, ...lot } = base.v;
     fillBox(lot.bounds, ctx.g, ctx.occ, OCC.lot);
     fillBox(lot.footprintBounds, ctx.g, ctx.occ, OCC.footprint);
-    if (held) ctx.walks.held = held;
+    if (added) for (const [at, entry] of added) ctx.walks.held.set(at, entry);
     if (onLand(req)) keepOpen(ctx, input, slot, lot.footprintBounds);
     return { ok: true, v: lot };
   }
@@ -721,15 +751,23 @@ const placeRequest = (
   const lots = stood.slice();
   const needGap = !onLand(req);
   const shape = shapeKey(req);
-  const failed = ctx.failed.get(shape) ?? new Map<Slot, number>();
-  ctx.failed.set(shape, failed);
+  let trials = ctx.trials.get(shape);
+  if (!trials) {
+    let seats = ctx.doorLog.seats.get(shape);
+    if (!seats) {
+      seats = new Map(CARDINALS.map((dir) => [dir, seatOf(req, dir)] as const));
+      ctx.doorLog.seats.set(shape, seats);
+    }
+    trials = { seats, failed: new Map() };
+    ctx.trials.set(shape, trials);
+  }
   let rejected: number[] = [];
   for (const bent of [false, true]) {
     // The second round sees every slot, so it alone says why the rest found no place.
     rejected = [0, 0, 0, 0, 0, 0];
     for (const slot of slots) {
       if (lots.length === req.count) break;
-      const res = tryLot(ctx, input, slot, req, { needGap, bent, failed });
+      const res = tryLot(ctx, input, slot, req, { needGap, bent, trials });
       if (res.ok) lots.push(recordLot(res.v, slot, seed, req.sourceId));
       else if (res.r !== R_BANK) rejected[res.r]! += 1;
     }
@@ -850,8 +888,8 @@ export const solveLots = (
   const occ = initOcc(input.grid, built);
   const walks = walkSite(input, maxCutFill, built, occ, doorLog.walks);
   const { publicMap } = built;
-  const failed = new Map();
-  const ctx: LotCtx = { g: input.grid, occ, maxCutFill, walks, publicMap, failed, doorLog };
+  const trials = new Map<string, ShapeTrials>();
+  const ctx: LotCtx = { g: input.grid, occ, maxCutFill, walks, publicMap, trials, doorLog };
   const classes = new Map(net.streets.map((s) => [s.pathId, s.street]));
   const slots = slotsOf(input.grid, built, net, (owner) => classes.get(owner));
   const slotsFor = slotsAsked(ctx, built, slots, net.shore);

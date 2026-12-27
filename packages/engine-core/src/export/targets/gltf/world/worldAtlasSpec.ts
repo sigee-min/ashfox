@@ -104,3 +104,20 @@ export const terrainAtlasSpec = (
     height,
   };
 };
+
+/** Repeat whole native patterns in a power-of-two array page. */
+export const repeatPattern = (
+  source: Uint8Array,
+  width: number,
+  height: number,
+  size: number,
+): Uint8Array => {
+  if (width === size && height === size) return source;
+  const out = new Uint8Array(size * size * 4);
+  for (let y = 0; y < size; y++) {
+    const from = (y % height) * width * 4;
+    const row = source.subarray(from, from + width * 4);
+    for (let x = 0; x < size; x += width) out.set(row, (y * size + x) * 4);
+  }
+  return out;
+};

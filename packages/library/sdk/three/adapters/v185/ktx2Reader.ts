@@ -157,8 +157,8 @@ export const createKtx2Reader = (
       texture.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace;
       texture.wrapS = texture.wrapT = THREE.RepeatWrapping;
       texture.minFilter = levels.length > 1 ? THREE.LinearMipmapLinearFilter : THREE.LinearFilter;
-      // The contract of a world: its texels stay square when magnified.
-      texture.magFilter = THREE.NearestFilter;
+      // Preserve colour steps and cutouts, while interpolating physical slopes and roughness.
+      texture.magFilter = srgb ? THREE.NearestFilter : THREE.LinearFilter;
       texture.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
       texture.needsUpdate = true;
       return texture;

@@ -9,7 +9,6 @@ import { surfaceOf, type SurfaceCatalog } from '../../../../../compiler/surface/
 import type { RegionalPlan } from '../../../../../compiler/world/regional';
 import type { RecordRegistry } from '../../../../../project/stdlib/records';
 import type { WorldBlockRef } from '../../../../../project/world/intent';
-import { MAX_SURFACE_TILE_PX } from '../../../../../../../../packages/library/sdk/spec/surface';
 import type { AshfoxSettings } from '../../../../../settings';
 import { SRGB_BYTE_TO_LINEAR } from '../../../../../textures/colorSpace';
 import type { GltfMaterial } from '../../contract';
@@ -75,7 +74,7 @@ export const shareSurfaces = (
     surface.layers.map(({ block }) => skinNames(catalog, records, block)),
   );
   const named = skins.flat().flatMap(({ top, side }) => [top, side]);
-  const registry = buildSurfaceRegistry(catalog, [bridge, lamp, ...named], MAX_SURFACE_TILE_PX);
+  const registry = buildSurfaceRegistry(catalog, [bridge, lamp, ...named]);
   const table = sourceTable(catalog);
   const layerOf = (name: string): number => registry.remap(table.index(name));
   const albedoOf = (name: string): CellKind['albedo'] => {

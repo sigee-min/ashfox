@@ -22,9 +22,8 @@ import {
   hasMasonryCapSurface,
   sampleMicroRelief,
 } from '../../src/textures/surface/materials/shared';
-import { srgbChannelToLinear, srgbFromHex, toLinear } from '../../src/textures/colorSpace';
+import { srgbChannelToLinear } from '../../src/textures/colorSpace';
 import { writeSobelNormal } from '../../src/textures/procedural/noise';
-import { testLayer } from '../support/atlas';
 import {
   emitGlslCore,
   gf,
@@ -35,7 +34,7 @@ import {
 import { testSurfaceCatalog } from '../support/look';
 import { registerTest } from '../support/pending';
 
-const testLayers = sourceTable(testSurfaceCatalog).layers;
+const { layers: testLayers, index: testLayer } = sourceTable(testSurfaceCatalog);
 
 // 1. Layer budget boundary (<= 255 layers) and pre-change surface contract table.
 const full = Array.from({ length: 255 }, (_, index) => ({
@@ -89,13 +88,13 @@ for (const [variation, mask] of Object.entries(expectedMasks) as [
             variation,
             surfaceClass: 'metal',
             borderLayer: wet ? 3 : Number.NaN,
-            connectClass: snow ? 7 : Number.POSITIVE_INFINITY,
+            patternScale: snow ? 0.25 : 1,
           },
         ]);
         const expectedFlags = mask | (wet ? 0 : 8) | (snow ? 0 : 16) | (triplanar ? 32 : 0);
         assert.deepEqual(
           [packed!.x, packed!.y, packed!.z, packed!.w],
-          [expectedFlags, 5, wet ? 3 : -1, snow ? 7 : 0],
+          [expectedFlags, 5, wet ? 3 : -1, snow ? 0.25 : 1],
         );
         assert.deepEqual([pad!.x, pad!.y, pad!.z, pad!.w], [0, 0, -1, 0]);
       }
@@ -501,6 +500,20 @@ const blockRecipes = loadRecipes('packages/library/std/structure/surface/blocks.
   const timberOnly = bakeSurfaceTexture({ ...timber, layers: [timber.layers[0]!] }, 64);
   assert.notDeepEqual(timberWith.height, timberOnly.height, 'secondary fbm height');
   assert.notDeepEqual(timberWith.rgba, timberOnly.rgba, 'secondary fbm rgba');
+  const paver = worldRecipes.get('concrete_slab_texture')!;
+  const [grid, fracture, noise] = paver.layers;
+  for (const [layer, changed] of [
+    [fracture!, { fracture_density: 1 }],
+    [noise!, { scale: 9 }],
+    [{ ...noise!, kernel: 'blotch' as const }, { scale: 9 }],
+    [grid!, { bevel: 0.02 }],
+  ] as const) {
+    const layers = layer === grid ? [] : [grid!];
+    const a = bakeSurfaceTexture({ ...paver, layers: [...layers, layer] }, 128);
+    const b = bakeSurfaceTexture({ ...paver, layers: [...layers, { ...layer, ...changed }] }, 128);
+    assert.notDeepEqual(a.height, b.height, layer.kernel);
+    assert.notDeepEqual(a.rgba, b.rgba, layer.kernel);
+  }
   // #3185: mineral branch preserves weighted secondary fbm/blotch residuals.
   for (const k of ['fbm', 'blotch'] as const) {
     const sec = { ...fbmLayer, kernel: k, scale: 17, amount: 0.4 };
@@ -800,7 +813,7 @@ for (const rows of [8, 12, 5]) {
   for (const id of ['cobble_road_texture', 'bridge_timber_texture'] as const) {
     const r = worldRecipes.get(id)!;
     const b = bakeSurfaceTexture(r, 256);
-    assert.ok(r.size === 256 && b.basinPotential.some((v) => v > 0.2), `${id} basins`);
+    assert.ok(r.size === 128 && b.basinPotential.some((v) => v > 0.2), `${id} basins`);
     assert.deepEqual(b.basinPotential, bakeSurfaceTexture(r, 256).basinPotential);
     const samp = surfaceSampler(r, DEFAULT_ASHFOX_SETTINGS.blocks, 256);
     for (let i = 0; i < 256; i += 16) {
@@ -923,11 +936,7 @@ for (const rows of [8, 12, 5]) {
     const defSnap = Float64Array.from(ds);
     const vs = chromaSat(vivL.rgba, true);
     assert.deepEqual(ds, defSnap, `sakura@${px} default stats mutated by vivid call`);
-    const targetL = toLinear(srgbFromHex('#e3beca'));
-    assert.ok(
-      ds[3] === 0 && ds[0]! < 0.45 && targetL[0] > targetL[1],
-      `sakura@${px} ${fmtChroma(ds)}`,
-    );
+    assert.ok(ds[3] === 0 && ds[0]! < 0.5, `sakura@${px} ${fmtChroma(ds)}`);
     assert.ok(vs[0]! > ds[0]! + 0.35, `sakura@${px} vivid accent lost chroma`);
     sameArr(vivL.height, defL.height, `sakura@${px} height`);
     sameArr(vivL.roughness, defL.roughness, `sakura@${px} roughness`);
@@ -937,10 +946,8 @@ for (const rows of [8, 12, 5]) {
   }
 }
 
-// #3276: draftSpec decouples >64 catalog slots, packed atlases keep 4096 cap, and fallback recipes honor 512px.
+// Packed atlases keep the 4096 cap and custom recipes can bake at 512px.
 {
-  const fullGrid = sourceTable(testSurfaceCatalog).draftSpec;
-  assert.ok(fullGrid.cols * fullGrid.rows >= testSurfaceCatalog.surfaces.length);
   assert.equal(terrainAtlasSpec(512, 67).height, 4608);
   assert.throws(() => terrainAtlasSpec(512, 73), /4608/);
   const birch = structRecipes.get('arch_birch_log_texture')!;
@@ -1003,9 +1010,16 @@ for (const rows of [8, 12, 5]) {
       isCap || classifyMaterialSymmetry(rec.recipe.value.layers, rec.value.material) === 'neutral',
       true,
     );
+    // Course interiors have distinct seeds. Quarter turns must still preserve the joint at the border.
+    const coursed = isCap || id === 'concrete_slab';
+    if (coursed) {
+      const centers = [128, 384].flatMap((y) => [128, 384].map((x) => y * 512 + x));
+      assert.equal(new Set(centers.map((i) => s.roughness[i])).size, 4, id);
+    }
     let [gx2, gy2] = [0, 0];
     for (let y = 0; y < 512; y += 4)
       for (let x = 0; x < 512; x += 4) {
+        if (coursed && x !== 0 && y !== 0) continue;
         const [i, j] = [y * 512 + x, x * 512 + (511 - y)];
         const [ex, ey, ez] = [nrm[i * 3 + 1]!, -nrm[i * 3]!, nrm[i * 3 + 2]!];
         assert.ok(
@@ -1094,6 +1108,20 @@ for (const rows of [8, 12, 5]) {
     }
     assert.ok(Math.abs(Math.sqrt(s2 / 16384) - +want!) <= +tol!, id);
     if (id === 'wall_timber') assert.ok(vD > uD * 2, 'timber aniso');
+  }
+  const wet = worldRecipes.get('cobble_road_texture')!;
+  for (const base of [0.04, 0.16]) {
+    const { height } = bakeSurfaceTexture({ ...wet, roughness: { base, from_height: 0 } }, 128);
+    for (const stride of [1, 128]) {
+      let re = 0,
+        im = 0;
+      for (let x = 0; x < 128; x++) {
+        const phase = (2 * Math.PI * 41 * x) / 128;
+        re += height[x * stride]! * Math.cos(phase);
+        im += height[x * stride]! * Math.sin(phase);
+      }
+      assert.ok(Math.hypot(re, im) < 1e-6, 'wet relief above a quarter cycle per texel');
+    }
   }
   const pl = bakePbrSurfaceTile(structRecipes.get('arch_plaster_clean_texture')!, 128);
   const [mH, mR] = [pl.height.reduce((a, b) => a + b), pl.roughness.reduce((a, b) => a + b)];

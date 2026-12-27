@@ -439,6 +439,12 @@ const cases: Case[] = [
     }),
     (r) => r.squares.some((q) => q.kind === 'junction'),
   ],
+  [
+    'open routes explore less than the plain',
+    wide,
+    of('medium', town),
+    (r) => r.effort.expansions < wide.usable.length,
+  ],
   ['no parallel way', g0, of('medium', way), (r) => reach(r, 'l') >= 8],
   [
     'no room',

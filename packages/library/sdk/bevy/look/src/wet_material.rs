@@ -156,6 +156,7 @@ pub struct AshfoxWetExtension {
     pub layer_base: Option<Handle<Image>>,
     /// Occlusion, roughness, metal and height of each layer.
     #[texture(103, dimension = "2d_array")]
+    #[sampler(110)]
     pub layer_mr: Option<Handle<Image>>,
     /// Tangent normals of each layer.
     #[texture(104, dimension = "2d_array")]
@@ -204,6 +205,15 @@ impl MaterialExtension for AshfoxWetExtension {
             .shader_defs
             .contains(&"PREPASS_PIPELINE".into());
         if let Some(fragment) = &mut descriptor.fragment
+            && !prepass
+            && key.bind_group_data.cutout
+            && fragment.shader_defs.contains(&"MAY_DISCARD".into())
+        {
+            fragment
+                .shader_defs
+                .push("STANDARD_MATERIAL_DIFFUSE_TRANSMISSION".into());
+        }
+        if let Some(fragment) = &mut descriptor.fragment
             && prepass
             && key.bind_group_data.cutout
             && !descriptor
@@ -237,9 +247,18 @@ pub const WET_PREPASS_SHADER_HANDLE: Handle<Shader> =
 
 /// Builds the prepass shader of the wet material.
 pub fn build_wet_prepass_shader() -> Shader {
-    let source = WET_PREPASS_SOURCE.replace("{LAYERS}", LAYER_BINDINGS);
+    let source =
+        WET_PREPASS_SOURCE.replace("{LAYERS}", &format!("{LAYER_BINDINGS}\n{PATTERN_SCALE}"));
     Shader::from_wesl(source, "ashfox://look/wet_prepass.wgsl")
 }
+
+// SurfaceTable signs the native period for foliage. An unbound layer has no scale.
+const PATTERN_SCALE: &str = r#"
+fn pattern_uv_scale(uv_scale: f32, traits: vec4<f32>) -> f32 {
+    let scale = abs(traits.w);
+    return uv_scale * select(scale, 1.0, scale == 0.0);
+}
+"#;
 
 const LAYER_BINDINGS: &str = r#"
 struct AshfoxLayerParams {
@@ -255,6 +274,7 @@ struct AshfoxLayerParams {
 @group(3) @binding(101) var layer_base: texture_2d_array<f32>;
 @group(3) @binding(102) var layer_sampler: sampler;
 @group(3) @binding(103) var layer_mr: texture_2d_array<f32>;
+@group(3) @binding(110) var surface_sampler: sampler;
 @group(3) @binding(104) var layer_normal: texture_2d_array<f32>;
 @group(3) @binding(105) var<uniform> layers: AshfoxLayerParams;
 // One shared texture per look. A room starts with its clear bounds and the
@@ -299,7 +319,7 @@ fn cut(in: VertexOutput) {
     }
     @if(MAY_DISCARD && VERTEX_UVS_A && VERTEX_COLORS) {
         let layer = u32(in.color.a * 255.0 + 0.5);
-        let uv = in.uv * layers.uv_scale;
+        let uv = in.uv * pattern_uv_scale(layers.uv_scale, layers.surfaces[layer * 3u + 2u]);
         if textureSample(layer_base, layer_sampler, uv, layer).a < material.alpha_cutoff {
             discard;
         }
@@ -385,7 +405,8 @@ fn fragment(
         if layers.uv_scale > 0.0 {
             // COLOR_0.a names the layer and is no opacity; factors apply as in glTF.
             let layer = u32(in.color.a * 255.0 + 0.5);
-            let st = in.uv * layers.uv_scale;
+            let traits = layers.surfaces[layer * 3u + 2u];
+            let st = in.uv * pattern_uv_scale(layers.uv_scale, traits);
             let dx = dpdx(st);
             let dy = dpdy(st);
             let wn = normalize(in.world_normal);
@@ -393,13 +414,18 @@ fn fragment(
             let b = cross(wn, t) * in.world_tangent.w;
             let eye = view.world_position - in.world_position.xyz;
             let ray = vec3(dot(eye, t), dot(eye, b), dot(eye, wn));
-            let uv = ashfox_relief_uv(layer_mr, layer_sampler, layer, st, dx, dy, ray, layers.surfaces[layer * 3u]);
+            let uv = ashfox_relief_uv(layer_mr, surface_sampler, layer, st, dx, dy, ray, layers.surfaces[layer * 3u]);
             let base = textureSampleGrad(layer_base, layer_sampler, uv, layer, dx, dy);
-            let mr = textureSampleGrad(layer_mr, layer_sampler, uv, layer, dx, dy);
-            let packed = textureSampleGrad(layer_normal, layer_sampler, uv, layer, dx, dy);
+            let mr = textureSampleGrad(layer_mr, surface_sampler, uv, layer, dx, dy);
+
+            let packed = textureSampleGrad(layer_normal, surface_sampler, uv, layer, dx, dy);
             let n = packed.xyz * 2.0 - vec3<f32>(1.0);
-            let traits = layers.surfaces[layer * 3u + 2u];
-            if traits.w > 0.0 {
+            pbr_input.N = normalize(t * n.x + b * n.y + wn * n.z);
+            let ao = pbr_input.diffuse_occlusion;
+            pbr_input.diffuse_occlusion = select(ao * mr.r, min(ao, vec3(mr.r)), room < layers.room_end);
+            if traits.w < 0.0 {
+                pbr_input.material.diffuse_transmission = traits.x;
+            } else if traits.w > 0.0 {
                 basin = packed.a;
                 here.response = layers.surfaces[layer * 3u + 1u];
                 here.wall_coating = traits.x;
@@ -409,14 +435,11 @@ fn fragment(
             pbr_input.material.base_color = vec4<f32>(base.rgb * factor, base.a);
             pbr_input.material.perceptual_roughness *= mr.g;
             pbr_input.material.metallic *= mr.b;
-            let ao = pbr_input.diffuse_occlusion;
-            pbr_input.diffuse_occlusion = select(ao * mr.r, min(ao, vec3(mr.r)), room < layers.room_end);
-            pbr_input.N = normalize(t * n.x + b * n.y + wn * n.z);
             let fixture = layer >= layers.glow_from;
             let gain = select(0.0, layers.glow_gain, fixture && room == layers.room_end);
             let glow = pbr_input.material.emissive.rgb * base.rgb * gain;
             pbr_input.material.emissive = vec4<f32>(glow, 0.0);
-            if traits.w > 0.0 && traits.z == 0.0 {
+            if traits.w != 0.0 && traits.z == 0.0 {
                 here.surface_wetness = 0.0;
                 here.puddle_coverage = 0.0;
                 here.rain_intensity = 0.0;
@@ -514,7 +537,7 @@ pub fn build_wet_kernel_wgsl() -> String {
         "fn ashfox_night_storm_glow(h: f32) -> vec3<f32> {{\n\
             let t = smoothstep(0.0, 0.45, max(h, 0.0));\n\
             return mix(vec3<f32>({hr}, {hg}, {hb}), vec3<f32>({zr}, {zg}, {zb}), t);\n\
-        }}\n{WET_SHADER_WGSL}"
+        }}\n{PATTERN_SCALE}\n{WET_SHADER_WGSL}"
     )
 }
 

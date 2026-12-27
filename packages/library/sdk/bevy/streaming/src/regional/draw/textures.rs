@@ -322,11 +322,15 @@ pub(crate) fn decode(
     supported: CompressedImageFormats,
 ) -> Result<Image, String> {
     let mut image = ktx2_buffer_to_image(bytes, supported, srgb).map_err(|e| e.to_string())?;
-    // A nearest filter rules anisotropy out.
+    // Keep albedo and cutouts crisp while interpolating relief and reflections.
     image.sampler = ImageSampler::Descriptor(ImageSamplerDescriptor {
         address_mode_u: ImageAddressMode::Repeat,
         address_mode_v: ImageAddressMode::Repeat,
-        mag_filter: ImageFilterMode::Nearest,
+        mag_filter: if srgb {
+            ImageFilterMode::Nearest
+        } else {
+            ImageFilterMode::Linear
+        },
         min_filter: ImageFilterMode::Linear,
         mipmap_filter: ImageFilterMode::Linear,
         ..Default::default()

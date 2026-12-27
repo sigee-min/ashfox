@@ -372,3 +372,28 @@ fn failed_exterior_leaves_the_shared_furnishings_with_the_neighbor() {
         assert_eq!(bytes < full.0, y == 256.);
     }
 }
+
+#[test]
+#[ignore = "GPU and a flat 1 m world with a 128 px ground pattern in a 256 px array"]
+fn streamed_ground_keeps_one_pattern_per_block() {
+    use bevy::{camera::ScalingMode, prelude::*, render::view::screenshot::ScreenshotCaptured};
+    let (mut apps, target, camera) = harbor();
+    let eye = Vec3::Y * 10.;
+    let mut lens = OrthographicProjection::default_3d();
+    let viewport_height = 4.;
+    lens.scaling_mode = ScalingMode::FixedVertical { viewport_height };
+    let pose = Transform::from_translation(eye).looking_at(Vec3::ZERO, Vec3::Z);
+    let cell = (GridCell::default(), CellLocalOffset(eye.as_dvec3()));
+    let mut cam = apps.main.world_mut().entity_mut(camera);
+    cam.insert((cell, pose, Projection::Orthographic(lens)));
+    pump_until(&mut apps, "ground", settled);
+    let (tx, rx) = std::sync::mpsc::channel();
+    let mut shot = apps.main.world_mut().spawn(Screenshot::image(target));
+    shot.observe(move |s: On<ScreenshotCaptured>| {
+        let red = |x| s.image.get_color_at(x, HEIGHT / 2).unwrap().to_linear().red;
+        let error = |d| (400..800).map(|x| (red(x) - red(x + d)).abs()).sum::<f32>();
+        assert!(error(HEIGHT / 4) < error(HEIGHT / 8) * 0.5);
+        tx.send(()).unwrap();
+    });
+    pump_until(&mut apps, "pattern", |_| rx.try_recv().is_ok());
+}

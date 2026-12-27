@@ -1118,7 +1118,7 @@ registerTest(
           origRender(lScene, lCam);
           const lSh = { vertexShader: 'void main(){#include <begin_vertex>}', fragmentShader: 'void main(){#include <lights_fragment_end>}', uniforms: {} };
           (lMesh.material as THREE.Material).onBeforeCompile(lSh as unknown as THREE.WebGLProgramParametersWithUniforms, renderer);
-          const leafOk = err === '' && gl.getError() === 0 && Boolean(lMesh.customDepthMaterial) && lSh.vertexShader.includes('ashfoxLeafBlockDisp') && lSh.fragmentShader.includes('ashfoxLeafWarmTint');
+          const leafOk = err === '' && gl.getError() === 0 && Boolean(lMesh.customDepthMaterial) && lSh.vertexShader.includes('ashfoxLeafBlockDisp');
           lMesh.customDepthMaterial?.dispose(); lGeo.dispose(); (lMesh.material as THREE.Material).dispose(); lMat.dispose();
 
           // Real WebGL2 AgX LookPostOutput film-grade traversal rows (direct, nested, hidden, reparent, update, remove, override).

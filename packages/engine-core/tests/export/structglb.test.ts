@@ -22,7 +22,6 @@ import {
 } from '../../src/compiler/structure/ops/treeVoxelWriter';
 import { evaluateStructureQuality } from '../../src/audit/structure/evaluate';
 import { mergeGridColliders } from '../../src/compiler/structure/meta/colliders';
-import { bakeLeafCluster } from '../../src/textures/surface/leafCluster';
 import { publishReadonly } from '../../src/readonlyBuffer';
 import { canonicalTextureBytes } from '../../src/export/bundle';
 import type { TextureAsset } from '../../src/model';
@@ -327,8 +326,7 @@ structure mini_oak {
     const treeOvr = compileFixture('mini_oak', treeSrc, true, undefined, combined);
     const treeDefMats = inspectGlb(treeDef);
     const treeOvrMats = inspectGlb(treeOvr);
-    // #3274: pure 1 m whole-cell leaf faces (zero fringes/subvoxels/coplanar dupes) and 20-35%
-    // open alpha texels at 256 and 512 px across standard species leaf_cluster recipes.
+    // Whole-cell faces and native cutout coverage in the delivered oak.
     {
       const { doc, bin } = parseGlb(treeDef);
       const lNode = doc.nodes.find((n) => n.name?.endsWith('_leaves'))!;
@@ -341,6 +339,13 @@ structure mini_oak {
         ),
         lNode,
       );
+      const prim = doc.meshes[lNode.mesh!]!.primitives[0]!;
+      const attrs = prim.attributes;
+      const indices = readAccessor(doc, bin, prim.indices!, new Map());
+      const uv = readAccessor(doc, bin, attrs.TEXCOORD_0!, new Map());
+      const turns = new Set<string>();
+      assert.ok(!('_LIGHT_ST' in attrs));
+      assert.deepEqual(treeDef, compileFixture('mini_oak', treeSrc, false));
       const qCenters = new Set<string>();
       for (let i = 0; i < lPos.length; i += 1) {
         assert.ok(
@@ -348,28 +353,43 @@ structure mini_oak {
           `non-grid leaf ${lPos[i]}`,
         );
       }
-      for (let q = 0; q < lPos.length; q += 12) {
-        const k = [0, 1, 2].map((a) => Math.round((lPos[q + a]! + lPos[q + 6 + a]!) * 2)).join(',');
+      for (let q = 0; q < indices.length; q += 6) {
+        const corners = [...new Set(indices.slice(q, q + 6))].sort(
+          (a, b) =>
+            lPos[3 * a]! - lPos[3 * b]! ||
+            lPos[3 * a + 1]! - lPos[3 * b + 1]! ||
+            lPos[3 * a + 2]! - lPos[3 * b + 2]!,
+        );
+        assert.equal(corners.length, 4);
+        const k = [0, 1, 2]
+          .map((a) => Math.round((lPos[corners[0]! * 3 + a]! + lPos[corners[3]! * 3 + a]!) * 2))
+          .join(',');
+        // Index winding distinguishes reflected UVs independently of the face normal.
+        const [a, b, c] = [indices[q]! * 2, indices[q + 1]! * 2, indices[q + 2]! * 2];
+        const cross =
+          (uv[b]! - uv[a]!) * (uv[c + 1]! - uv[a + 1]!) -
+          (uv[c]! - uv[a]!) * (uv[b + 1]! - uv[a + 1]!);
+        turns.add([Math.sign(cross), ...uv.slice(a, a + 2)].join());
         assert.equal(qCenters.has(k), false, `coplanar dup leaf face at ${k}`);
         qCenters.add(k);
       }
-      const openPct = (rgba: Uint8Array, sz: number) => {
-        const [lo, hi] = [Math.floor(sz * 0.005), Math.ceil(sz * 0.995)];
-        let [op, tot] = [0, 0];
-        for (let y = lo; y < hi; y += 1)
-          for (let x = lo; x < hi; x += 1) {
-            tot += 1;
-            if (rgba[(y * sz + x) * 4 + 3]! < 128) op += 1;
-          }
-        return (100 * op) / tot;
-      };
-      for (const s of testStructureCatalog.surfaces) {
-        if (s.recipe.schema !== 'leaf_cluster') continue;
-        for (const sz of [256, 512] as const) {
-          const pct = openPct(bakeLeafCluster(s.recipe.value, sz).rgba, sz);
-          assert.ok(pct >= 20 && pct <= 35, `${s.recipe.id}@${sz}: ${pct.toFixed(1)}% open`);
-        }
-      }
+      assert.equal(turns.size, 8);
+      const leaf = treeDefMats.get('world_leaf_block')!;
+      assert.equal(leaf.normal, undefined);
+      const { rgba, width, height } = leaf.base;
+      const us = uv.filter((_, i) => i % 2 === 0);
+      const vs = uv.filter((_, i) => i % 2 === 1);
+      const x0 = Math.floor(Math.min(...us) * width);
+      const y0 = Math.floor(Math.min(...vs) * height);
+      assert.deepEqual(
+        [Math.ceil(Math.max(...us) * width) - x0, Math.ceil(Math.max(...vs) * height) - y0],
+        [128, 128],
+      );
+      let open = 0;
+      for (let y = y0; y < y0 + 128; y++)
+        for (let x = x0; x < x0 + 128; x++) if (rgba[(y * width + x) * 4 + 3]! < 128) open++;
+      const gaps = open / (128 * 128);
+      assert.ok(gaps >= 0.04 && gaps <= 0.1, String(gaps));
     }
     const barkDef = treeDefMats.get('mini_oak_atlas_opaque')!;
     const barkOvr = treeOvrMats.get('mini_oak_atlas_opaque')!;
@@ -556,16 +576,16 @@ structure mini_oak {
     facade hall.west { window { at = center; size = (2b, 2b); y_offset = 1b; glass = pane; stained_glass_color = "#3366cc"; } } }`;
     type Relief = { reliefDepthM: number };
     const texelRows = [
-      ['masonry', 'solids.block_stone_bricks', 'solids.block_cobblestone', 32, '32'],
-      ['floor', 'solids.block_oak_planks', 'solids.block_spruce_planks', 32, '32'],
-      ['post', 'shapes.block_oak_fence', 'shapes.block_spruce_fence', 32, '32'],
-      ['log', 'trees.block_oak_log', 'trees.block_spruce_log', 32, '32'],
-      ['frame', 'shapes.block_oak_trapdoor', 'shapes.block_glass_pane', 32, '32'],
+      ['masonry', 'solids.block_stone_bricks', 'solids.block_cobblestone', 128, '128'],
+      ['floor', 'solids.block_oak_planks', 'solids.block_spruce_planks', 128, '128'],
+      ['post', 'shapes.block_oak_fence', 'shapes.block_spruce_fence', 128, '128'],
+      ['log', 'trees.block_oak_log', 'trees.block_spruce_log', 128, '128'],
+      ['frame', 'shapes.block_oak_trapdoor', 'shapes.block_glass_pane', 128, '128'],
       ['pack', 'pk.p_block', 'pk.p_block', 16, '16'],
-      ['mixed', 'pk.p_block', 'solids.block_stone_bricks', 16, '16,32'],
-      ['furniture', 'solids.block_stone_bricks', 'solids.block_cobblestone', 32, '32'],
-      ['motion', 'solids.block_stone_bricks', 'solids.block_cobblestone', 32, '32'],
-      ['stained', 'shapes.block_oak_trapdoor', 'shapes.block_cyan_stained_glass_pane', 32, '32'],
+      ['mixed', 'pk.p_block', 'solids.block_stone_bricks', 16, '16,128'],
+      ['furniture', 'solids.block_stone_bricks', 'solids.block_cobblestone', 128, '128'],
+      ['motion', 'solids.block_stone_bricks', 'solids.block_cobblestone', 128, '128'],
+      ['stained', 'shapes.block_oak_trapdoor', 'shapes.block_cyan_stained_glass_pane', 128, '128'],
     ] as const;
     // The panes of these rows by their glass tile, whatever their material says of itself.
     const isPane = (name = '') => /^struct_(cutout|translucent)_(\w+_stained_)?glass$/.test(name);
@@ -745,7 +765,7 @@ structure mini_oak {
           }
         }
         assert.equal(axes.size, 3, `${family}: faces in every direction`);
-        assert.equal([...seen].sort().join(), tiles, family);
+        assert.equal([...seen].sort((a, b) => a - b).join(), tiles, family);
       }
       const panes = [...alphaByMaterial.keys()].filter(isPane);
       assert.equal(panes.length > 0, ['frame', 'furniture', 'stained'].includes(family));

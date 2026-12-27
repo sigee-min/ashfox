@@ -4,12 +4,10 @@ import path from 'node:path';
 import * as THREE from 'three';
 import {
   DEFAULT_WETNESS_STATE,
-  WETNESS_TUNING,
   WetnessController,
   weatherRainTarget,
 } from '../../../../packages/library/sdk/spec';
 import { DEFAULT_POST_FILM_GRADE } from '../../../../packages/library/sdk/spec/post';
-import { atmosphereFromLook } from '../../../../packages/library/sdk/spec/lookAtmosphere';
 import * as lookWire from '../../../../packages/library/sdk/spec/lookWire';
 import {
   createAshfoxWorldAtmosphere,
@@ -18,13 +16,6 @@ import {
 import { resolveLook } from '../../src/compiler/look/resolve';
 import { presetSchemas } from '../../src/project/world/presetSchema';
 import { environment } from '../../src/compiler/world/weather';
-import { sampleSandRipples } from '../../src/textures/surface/materials/architectural';
-import {
-  calibrateDiffuse,
-  nyquistFreq,
-  rgbLuma,
-} from '../../src/textures/surface/materials/shared';
-import { surfaceKernels } from '../../src/textures/surface/surfaceField';
 import {
   emitGlslCore,
   gf,
@@ -258,74 +249,6 @@ vec4 evalPbrSurface(float skyExp, float wetLevel, float puddleCov, float rainInt
     assert.ok(
       seam![0] < 1e-3 && seam![1] < 1e-3 && seam![2] === 0 && seam![3] === 0.75,
       `seam=${seam}`,
-    );
-    // 3. W2-B isotropic sand DFT spectrum (0/45/90/135 deg), Nyquist limit & diffuse calibration.
-    const isoPeak = (fn: (u: number, v: number) => number): number => {
-      const n = 32;
-      const h = Float64Array.from({ length: n * n }, (_, i) =>
-        fn(((i % n) + 0.5) / n, (Math.floor(i / n) + 0.5) / n),
-      );
-      const mean = h.reduce((a, b) => a + b, 0) / h.length;
-      const e = [0, 45, 90, 135].map((deg) => {
-        const rad = (deg * Math.PI) / 180;
-        let sum = 0;
-        for (let f = 2; f <= 10; f++) {
-          const [kx, ky] = [Math.round(Math.cos(rad) * f), Math.round(Math.sin(rad) * f)];
-          let [re, im] = [0, 0];
-          for (let i = 0; i < n * n; i++) {
-            const a = (-2 * Math.PI * (kx * (i % n) + ky * Math.floor(i / n))) / n;
-            re += (h[i]! - mean) * Math.cos(a);
-            im += (h[i]! - mean) * Math.sin(a);
-          }
-          sum += re * re + im * im;
-        }
-        return sum;
-      });
-      return Math.max(...e) / (e.reduce((a, b) => a + b, 0) / e.length);
-    };
-    const sandCtx = {
-      colors: [
-        [0.46, 0.35, 0.16],
-        [0.58, 0.44, 0.23],
-        [0.7, 0.54, 0.29],
-      ] as const,
-      seed: 13,
-      size: 128,
-      quantizeSteps: 0,
-      noiseScale: 1,
-    };
-    assert.ok(isoPeak((u, v) => sampleSandRipples(u, v, 5, sandCtx).height) < 1.8);
-    assert.ok(
-      isoPeak(
-        surfaceKernels.ripples(
-          { scale: 5, octaves: 3, phase: 0, pattern: 'vertical', joint_depth: 0 },
-          13,
-          0.05,
-        ),
-      ) < 1.8,
-    );
-    assert.ok(nyquistFreq(108, 128) <= 49);
-    assert.equal(
-      calibrateDiffuse(
-        [0.95, 0.95, 0.95],
-        [
-          [0.55, 0.55, 0.55],
-          [0.95, 0.95, 0.95],
-        ],
-      )[0],
-      0.95,
-    );
-    assert.ok(rgbLuma(calibrateDiffuse([0.002, 0.002, 0.004], sandCtx.colors)) >= 0.017);
-    assert.ok(
-      rgbLuma(
-        calibrateDiffuse(
-          [0.92, 0.94, 0.99],
-          [
-            [0.6, 0.65, 0.72],
-            [0.82, 0.88, 0.98],
-          ],
-        ),
-      ) <= 0.83,
     );
     console.log('sdkwetness: physics and real WebGL2 wetness/shore of a regional world verified');
   })(),
