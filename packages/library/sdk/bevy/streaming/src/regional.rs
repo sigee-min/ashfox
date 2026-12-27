@@ -9,7 +9,6 @@ mod source;
 mod spatial;
 mod stream;
 mod tile;
-#[doc(hidden)]
 pub mod voxels;
 pub use voxels::{RegionalVoxels, VoxelAction, VoxelEdit, VoxelError, VoxelRevision};
 mod world;

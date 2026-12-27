@@ -4,8 +4,11 @@ use super::{Section, core::Error};
 use serde::Deserialize;
 
 #[derive(Copy, Clone, Eq, PartialEq)]
+/// The GLB containing the retained detail.
 pub enum Role {
+    /// Outside structure surfaces.
     Exterior,
+    /// Furnished shell surfaces.
     Interior,
 }
 

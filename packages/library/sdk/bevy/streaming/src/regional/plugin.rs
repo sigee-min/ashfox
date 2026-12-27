@@ -546,7 +546,7 @@ fn drive_regional_world(
         commands.trigger(AshfoxTileFailed { key, message });
     }
     if arrived {
-        ground.open(&open.index.header);
+        ground.open(&open.index.header, open.voxels.clone());
     }
     for &key in &open.step.hide {
         ground.hide(key);

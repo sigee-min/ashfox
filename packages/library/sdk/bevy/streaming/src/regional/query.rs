@@ -70,17 +70,27 @@ pub enum RegionalPath {
 }
 
 /// The ground of the shown finest tiles of the regional world.
-#[derive(Resource, Debug, Default)]
+#[derive(Resource, Default)]
 pub struct AshfoxRegionalGround {
     block_meters: f64,
     tile_blocks: i64,
     /// The finest tiles of the open world: lowest X and Z, then one past the highest.
     world: Option<[[i64; 2]; 2]>,
     tiles: HashMap<[i32; 2], Arc<RegionalGroundData>>,
+    cells: Option<Arc<super::spatial::Cells>>,
+    // A ground change invalidates the floor. A structure change only
+    // invalidates clearance. Neither the floor nor the route is cached.
+    changed: HashMap<[i64; 2], Option<i32>>,
 }
 
 impl AshfoxRegionalGround {
-    pub(crate) fn open(&mut self, header: &RegionalHeader) {
+    pub(crate) fn open(
+        &mut self,
+        header: &RegionalHeader,
+        cells: Option<Arc<super::spatial::Cells>>,
+    ) {
+        self.cells = cells;
+        self.changed.clear();
         let bounds = header.bounds;
         self.block_meters = header.block_meters;
         self.tile_blocks = i64::from(header.tile_blocks);
@@ -104,6 +114,8 @@ impl AshfoxRegionalGround {
     }
 
     pub(crate) fn clear(&mut self) {
+        self.cells = None;
+        self.changed.clear();
         self.world = None;
         self.tiles.clear();
     }
@@ -122,14 +134,54 @@ impl AshfoxRegionalGround {
         (metres / self.block_meters).floor() as i64
     }
 
-    fn tick_metres(&self, tick: i16) -> f64 {
+    pub(crate) fn refresh(&mut self, resident: &super::voxels::Resident) {
+        self.changed.clear();
+        for change in resident.borrow_world().delta() {
+            let [x, y, z] = resident
+                .borrow_layout()
+                .absolute(change.cell)
+                .expect("committed regional cell");
+            let highest = self.changed.entry([x.into(), z.into()]).or_default();
+            if change.cell.0 == 0 {
+                *highest = Some(highest.map_or(y, |h| h.max(y)));
+            }
+        }
+    }
+
+    fn floor(&self, bx: i64, bz: i64) -> Option<(Option<i32>, bool)> {
+        let (data, cell) = self.column(bx, bz)?;
+        let mut ticks = i32::from(*data.height.get(cell)?);
+        let Some(changed) = self.changed.get(&[bx, bz]) else {
+            return Some((Some(ticks), data.walkable(cell)?));
+        };
+        let resident = self.cells.as_ref()?.live.read().ok()?;
+        let world = resident.borrow_world();
+        let trace = |y, dy| {
+            world
+                .ray([bx as f64 + 0.5, y, bz as f64 + 0.5], [0., dy, 0.], 1)
+                .ok()
+        };
+        if let Some(y) = *changed {
+            let original = f64::from(ticks) * 0.5;
+            let start = (f64::from(y) + 1.).max(original) + 0.25;
+            let depth = start - original.min(f64::from(y)) + 2.;
+            let Some(hit) = trace(start, -depth)? else {
+                return Some((None, false));
+            };
+            ticks = ((start - hit.time * depth) * 2.).round() as i32;
+        }
+        let clear = trace(f64::from(ticks) * 0.5 + 1.001, 1.)?.is_none();
+        Some((Some(ticks), clear))
+    }
+    fn tick_metres(&self, tick: i32) -> f64 {
         f64::from(tick) * 0.5 * self.block_meters
     }
 
     /// Height of the surface at a point.
     fn surface(&self, x: f64, z: f64) -> Option<f64> {
-        let (data, cell) = self.column(self.block(x), self.block(z))?;
-        data.height.get(cell).map(|&t| self.tick_metres(t))
+        self.floor(self.block(x), self.block(z))?
+            .0
+            .map(|t| self.tick_metres(t))
     }
 
     /// The basement floor that answers for `y`, if one fits it better than the surface.
@@ -187,8 +239,7 @@ impl AshfoxRegionalGround {
         if let Some(sub) = ref_y.and_then(|y| self.sub_span(x, y, z, false)) {
             return Some(sub.walkable);
         }
-        let (data, cell) = self.column(self.block(x), self.block(z))?;
-        data.walkable(cell)
+        Some(self.floor(self.block(x), self.block(z))?.1)
     }
 
     /// The placements of the shown finest tiles, in no order.
@@ -216,9 +267,8 @@ impl AshfoxRegionalGround {
                 return Some(None);
             }
         }
-        let (data, cell) = self.column(bx, bz)?;
-        let tick = *data.height.get(cell)?;
-        Some(data.walkable(cell)?.then_some(i32::from(tick)))
+        let (tick, walkable) = self.floor(bx, bz)?;
+        Some(tick.filter(|_| walkable))
     }
 
     /// The shortest way over the surface between two points. A point more than one block off the

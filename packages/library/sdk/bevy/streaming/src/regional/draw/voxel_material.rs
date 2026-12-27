@@ -38,20 +38,6 @@ pub type Ground = ExtendedMaterial<RegionalTerrainMaterial, Pages>;
 /// Transmitting panes with the native glass model.
 pub type Pane = ExtendedMaterial<AshfoxGlassMaterial, Pages>;
 
-/// Bind a terrain bank to the regional material and its exact world scale.
-pub fn ground(
-    data: Buffer,
-    array: &ashfox_bevy_foundation::regional::RegionalTextureArray,
-    meters: f64,
-    blocks: u32,
-    channels: [Handle<Image>; 3],
-) -> Ground {
-    Ground {
-        base: super::material::terrain_material(array, meters, blocks, channels),
-        extension: Pages { data, ground: true },
-    }
-}
-
 pub(super) fn register<M: Material>(app: &mut App)
 where
     M::Data: Eq + std::hash::Hash + Clone,

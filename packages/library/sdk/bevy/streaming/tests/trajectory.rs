@@ -20,6 +20,45 @@ fn regional_vectors_take_memory_in_one_order() {
     use ashfox_bevy_streaming::regional::{RegionalBudget, RegionalStream};
     let vectors: serde_json::Value =
         serde_json::from_str(include_str!("../../../spec/regionalVectors.json")).unwrap();
+    // Shared AFXD cut. The application owns the lever and fixed-step clock.
+    use ashfox_bevy_streaming::delta::{DeltaCell, DeltaDocument, DeltaError, DeltaInteraction};
+    let full = DeltaDocument {
+        world: "lane".into(),
+        base_digest: "a".repeat(64),
+        revision: 1,
+        tick: 27,
+        period: 0.05,
+        cells: vec![DeltaCell {
+            cell: [-1, 1, 0],
+            before: Some("stone".into()),
+            after: None,
+        }],
+        interactions: vec![DeltaInteraction {
+            id: "lever".into(),
+            revision: 1,
+            active: true,
+            blocked: false,
+            value: 0.5,
+        }],
+        removed: vec![],
+        entities: vec![],
+        sequences: vec![],
+        windows: vec![],
+    };
+    let bytes = full.serialize().unwrap();
+    let cut = full.voxel_projection().unwrap();
+    assert_eq!(
+        sha256_hex(&cut),
+        "b53b3236477e09df8d12c89c979d208d5c396e91c443dc0803d9d7b32708aedd"
+    );
+    assert_eq!(
+        full.clone().with_voxel_cut(&bytes).unwrap_err(),
+        DeltaError::ApplicationContent
+    );
+    assert_eq!(
+        full.with_voxel_cut(&cut).unwrap().serialize().unwrap(),
+        bytes
+    );
     let case = &vectors["residency"];
     let file = serde_json::json!({ "path": "p", "bytes": 1, "sha256": "sha256:0" });
     let layer = serde_json::json!({ "wet": true, "snow": true, "triplanar": false,

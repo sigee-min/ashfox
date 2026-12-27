@@ -4,8 +4,8 @@
 use super::trim::{DetailSet, VisibilityPage};
 use crate::regional::voxels::{Layout, Section};
 use ashfox_voxel_core::{
-    Anchor, Bounds, Brick, Budget, CELLS, Error, GROUND_CORNERS, Lighting, Pending, Quad, Revision,
-    Tile, World, ground_lattice,
+    Bounds, Brick, Budget, CELLS, Error, GROUND_CORNERS, Lighting, Pending, Quad, Revision, Tile,
+    World, ground_lattice,
 };
 use bevy::{
     mesh::MeshTag,
@@ -14,14 +14,6 @@ use bevy::{
         renderer::{RenderDevice, RenderQueue},
     },
 };
-use std::{
-    sync::{
-        Arc,
-        atomic::{AtomicBool, Ordering},
-    },
-    time::Duration,
-};
-
 const GROUPS: usize = 3;
 const HEADER: usize = GROUPS * 4;
 const FACES: usize = HEADER + 64;
@@ -76,23 +68,11 @@ pub struct Arena {
     terrain: Vec<[u8; 4]>,
     active: Vec<Draw>,
     next: Vec<(usize, Draw)>,
-    visibility: Vec<(u64, bool)>,
     details: Vec<DetailSet>,
     switched: Vec<(u64, usize)>,
-    lost: Arc<AtomicBool>,
     device: RenderDevice,
     queue: RenderQueue,
     revision: Option<(u64, u64)>,
-}
-
-/// Conditions checked before exchanging the visible and staged revision.
-pub struct Upload<'a> {
-    /// Placed details that follow their supporting cell.
-    pub anchors: &'a [Anchor],
-    /// Bodies that must remain free of the proposed edit.
-    pub occupants: &'a [Bounds],
-    /// Called before staging and after the fence to reject a stale or disposed generation.
-    pub authorized: &'a dyn Fn() -> bool,
 }
 
 impl Arena {
@@ -103,8 +83,6 @@ impl Arena {
         records: &[Tile],
         world: &World,
         budget: Budget,
-        anchors: usize,
-        lost: Arc<AtomicBool>,
     ) -> Result<Self, Error> {
         let tiles = records.len();
         let ground = records
@@ -125,9 +103,6 @@ impl Arena {
         let capacity = max as usize / bytes;
         if tiles == 0 || capacity == 0 || budget.quads == 0 {
             return Err(Error::Capacity);
-        }
-        if lost.load(Ordering::Acquire) {
-            return Err(Error::Unavailable);
         }
         // Hidden bricks need no GPU range until an edit exposes them. Keep
         // spare ranges in each binding so the tile's material never changes.
@@ -164,12 +139,10 @@ impl Arena {
             terrain: vec![[0; 4]; if ground { GROUND_CORNERS } else { 0 }],
             active,
             next: Vec::with_capacity(tiles),
-            visibility: Vec::with_capacity(anchors),
             details: Vec::new(),
             switched: Vec::new(),
             device: device.clone(),
             queue: queue.clone(),
-            lost,
             revision: None,
         })
     }
@@ -183,7 +156,7 @@ impl Arena {
         section: &Section,
         placement: u64,
     ) -> Result<[VisibilityPage; 2], Error> {
-        if self.revision.is_some() || self.lost.load(Ordering::Acquire) {
+        if self.revision.is_some() {
             return Err(Error::Unavailable);
         }
         if self.details.iter().any(|d| d.placement == placement) {
@@ -202,17 +175,14 @@ impl Arena {
         }
     }
 
-    fn fence(&self) -> Result<(), Error> {
-        let submission = self.queue.submit([]);
+    // write_buffer copies into wgpu-owned staging. The queue serializes
+    // copies after earlier draws of the retired bank and before any draw
+    // of the replacement. A CPU wait here also blocks on unrelated frames.
+    fn flush(&self) -> Result<(), Error> {
+        self.queue.submit([]);
         self.device
-            .poll(PollType::Wait {
-                submission_index: Some(submission),
-                timeout: Some(Duration::from_secs(1)),
-            })
+            .poll(PollType::Poll)
             .map_err(|_| Error::Unavailable)?;
-        if self.lost.load(Ordering::Acquire) {
-            return Err(Error::Unavailable);
-        }
         Ok(())
     }
 
@@ -340,7 +310,7 @@ impl Arena {
         layout: &Layout,
         materials: &[u32],
     ) -> Result<&[Draw], Error> {
-        if self.revision.is_some() || self.lost.load(Ordering::Acquire) {
+        if self.revision.is_some() {
             return Err(Error::Unavailable);
         }
         if layout.tiles.len() != self.active.len() {
@@ -362,7 +332,7 @@ impl Arena {
             self.write(draw.bank, base, bytes);
             Ok(())
         })?;
-        self.fence()?;
+        self.flush()?;
         self.exchange();
         self.revision = Some((world.revision().generation, world.revision().revision));
         Ok(&self.active)
@@ -389,18 +359,14 @@ impl Arena {
         }
     }
 
-    /// Fence the dirty ranges, commit the query world and update draw tags in the same exclusive step.
+    /// Submit the dirty ranges, commit the query world and update draw tags in the same exclusive step.
     pub fn publish<'a>(
         &mut self,
         pending: Pending<'_, 'a>,
         tiles: &[Tile],
         materials: &[u32],
-        frame: Upload,
-        apply: impl FnOnce(&[(usize, Draw)], &[(u64, bool)], &[(u64, usize)]),
+        occupants: &[Bounds],
     ) -> Result<Revision<'a>, Error> {
-        if self.lost.load(Ordering::Acquire) || !(frame.authorized)() {
-            return Err(Error::Unavailable);
-        }
         if Some((
             pending.current().revision().generation,
             pending.current().revision().revision,
@@ -409,11 +375,6 @@ impl Arena {
         {
             return Err(Error::Stale);
         }
-        if frame.anchors.len() > self.visibility.capacity() {
-            return Err(Error::Capacity);
-        }
-        self.visibility.clear();
-        self.visibility.extend(pending.anchors(frame.anchors));
         self.reset();
         for (slot, d) in pending.dirty().iter().enumerate() {
             let i = d.tile;
@@ -443,11 +404,8 @@ impl Arena {
                 .iter_mut()
                 .filter_map(|s| s.stage(&self.queue, &pending)),
         );
-        self.fence()?;
-        if !(frame.authorized)() {
-            return Err(Error::Cancelled);
-        }
-        let committed = pending.commit(self.next.len(), frame.occupants)?;
+        self.flush()?;
+        let committed = pending.commit(self.next.len(), occupants)?;
         self.exchange();
         self.revision = Some((committed.generation, committed.revision));
         for &(id, slot) in &self.switched {
@@ -455,7 +413,6 @@ impl Arena {
                 detail.commit(id, slot);
             }
         }
-        apply(&self.next, &self.visibility, &self.switched);
         Ok(committed)
     }
 }
@@ -503,15 +460,7 @@ impl Picture {
             .iter()
             .map(|m| u32::from(m.layer.unwrap_or_default()))
             .collect();
-        let mut arena = Arena::new(
-            ecs.resource(),
-            ecs.resource(),
-            &layout.tiles,
-            world,
-            BUDGET,
-            0,
-            Arc::default(),
-        )?;
+        let mut arena = Arena::new(ecs.resource(), ecs.resource(), &layout.tiles, world, BUDGET)?;
         let mut details = HashMap::new();
         for (&id, (_, _, section)) in &linked.owners {
             let pages = arena.bind_details(world, &linked.data.sections[*section], id)?;
@@ -657,17 +606,17 @@ impl Picture {
         meters: f64,
         stream: &crate::regional::RegionalStream,
     ) -> Result<u64, Error> {
-        let revision = self.arena.publish(
-            pending,
-            tiles,
-            &self.materials,
-            Upload {
-                anchors: &[],
-                occupants,
-                authorized: &|| true,
-            },
-            |_, _, _| {},
-        )?;
+        // Bevy owns device loss and recovery. Never submit to the old
+        // generation after the renderer removes or replaces its device.
+        if ecs
+            .get_resource::<RenderDevice>()
+            .is_none_or(|d| d.wgpu_device() != self.arena.device.wgpu_device())
+        {
+            return Err(Error::Unavailable);
+        }
+        let revision = self
+            .arena
+            .publish(pending, tiles, &self.materials, occupants)?;
         for &(id, slot) in &self.arena.switched {
             self.details.get_mut(&id).unwrap().1 = slot;
             super::trim::select(ecs, revision.generation, id, slot);

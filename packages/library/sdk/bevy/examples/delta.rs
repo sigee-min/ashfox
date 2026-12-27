@@ -1,4 +1,4 @@
-use ashfox_bevy::{gameplay::delta::*,RegionalVoxels};
+use ashfox_bevy::{RegionalVoxels, gameplay::delta::*};
 use std::collections::BTreeMap;
 type Check<T> = Result<T, DeltaError>;
 fn require(ok: bool) -> Check<()> {
@@ -91,7 +91,7 @@ impl DeltaBindings {
         host: &impl crate::MountHost,
         asset: impl Fn(&AssetKey) -> String,
     ) -> Check<DeltaDocument> {
-        let cut=world.save().map_err(|_|Busy)?;
+        let cut = world.save().map_err(|_| Busy)?;
         let r = base.revision();
         let (bindings, rows) = DeltaBindings::settled(world, asset)?;
         let tick = world.resource::<EntityTick>().0;
@@ -140,7 +140,8 @@ impl DeltaBindings {
             interactions,
             sequences,
             windows,
-        }.with_voxel_cut(&cut)
+        }
+        .with_voxel_cut(&cut)
     }
 }
 impl DeltaBindings {

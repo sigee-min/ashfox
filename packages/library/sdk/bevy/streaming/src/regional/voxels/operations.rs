@@ -101,7 +101,7 @@ impl Layout<'_> {
         }
         Ok(owner.unwrap_or(Cell(0, [x, y, z])))
     }
-    fn absolute(&self, cell: Cell) -> Result<[i32; 3]> {
+    pub(crate) fn absolute(&self, cell: Cell) -> Result<[i32; 3]> {
         let i = self.tiles.partition_point(|t| t.placement.id < cell.0);
         let p = self.tiles.get(i).ok_or(Error::Unavailable)?.placement;
         let [x, y, z] = p.world_cell(cell.1)?;
@@ -325,6 +325,11 @@ fn publish(
                 let n = pending.dirty().len();
                 Ok(pending.commit(n, &scratch.bounds)?.revision)
             })?;
+            if let Some(mut ground) =
+                _ecs.get_resource_mut::<crate::regional::AshfoxRegionalGround>()
+            {
+                ground.refresh(&resident);
+            }
             drop(resident);
             open.collision.publish(_ecs, &open.base);
             #[cfg(feature = "render")]
