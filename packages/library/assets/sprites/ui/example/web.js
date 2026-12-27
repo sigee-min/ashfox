@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { createAshfoxRuntime } from '#ashfox-three';
+import { createAshfoxRuntime, PlayerInput } from '#ashfox-three';
 import { createQuay } from './screen';
 import trace from './trace.json';
 
@@ -60,23 +60,22 @@ export async function start(canvas) {
     if (ui.active.has('scroll'))
       ui.command('value', 'scroll', ui.game.scroll + Math.sign(e.deltaY) / 8);
   });
-  let buttons = [];
+  const controller = new PlayerInput();
+  controller.bind(
+    Object.entries({
+      PadSouth: 'accept',
+      PadEast: 'back',
+      PadDPadUp: 'up',
+      PadDPadDown: 'down',
+      PadDPadLeft: 'left',
+      PadDPadRight: 'right',
+    }).map(([control, action]) => ({ control, action })),
+  );
   function draw(dt) {
     const pad = navigator.getGamepads()[0];
-    if (pad) {
-      for (const [i, key] of [
-        [0, 'accept'],
-        [1, 'back'],
-        [12, 'up'],
-        [13, 'down'],
-        [14, 'left'],
-        [15, 'right'],
-      ]) {
-        const down = pad.buttons[i]?.pressed;
-        if (down && !buttons[i]) ui.navigate(key);
-        buttons[i] = down;
-      }
-    }
+    if (pad) controller.poll(pad);
+    else controller.clear();
+    for (const edge of controller.drain()) if (edge.pressed) ui.navigate(edge.action);
     ui.tick(dt, canvas.width, canvas.height);
     renderer.render(scene, camera);
   }

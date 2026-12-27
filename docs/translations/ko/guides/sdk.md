@@ -16,7 +16,7 @@ Ashfox는 컴파일된 빌드 산출물과 함께 Three.js와 Bevy 0.20.1 런타
 
 | 타겟    | 생성 파일                                                                                                                                         | 런타임 역할                                                                                                                                  |
 | ------- | ------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
-| `three` | `ashfox-three.ts`, `basis_transcoder.js`, `basis_transcoder.wasm`, `THIRD_PARTY_NOTICES.basis-transcoder.md`                                      | `GLTFLoader` + `MeshoptDecoder`, LOD, 훅, 큐, 풀링된 3D 오디오·VFX, GPU-BAT 군중, 스트리밍 월드, 대기·후처리 파이프라인, `getStats()` |
+| `three` | `ashfox-three.ts`, `session.ts`, `harbor.json`, `basis_transcoder.js`, `basis_transcoder.wasm`, `THIRD_PARTY_NOTICES.basis-transcoder.md`                                      | `GLTFLoader` + `MeshoptDecoder`, LOD, 훅, 큐, 풀링된 3D 오디오·VFX, GPU-BAT 군중, 스트리밍 월드, 대기·후처리 파이프라인, `getStats()` |
 | `bevy`  | `bevy/` 워크스페이스(`Cargo.toml`, `Cargo.lock`, `src/lib.rs`, `src/hooks.rs`, `foundation/`, `streaming/`, `look/`, `animation/`, `examples/*.rs`) | Bevy `=0.20.1`용 `AshfoxPlugins`, 기본 헤드리스 서버 프로필, GLB 정규화와 네이티브 룩 바인딩을 포함하는 선택적 `client` 기능                 |
 
 ### Three.js
@@ -68,6 +68,21 @@ Ashfox는 컴파일된 빌드 산출물과 함께 Three.js와 Bevy 0.20.1 런타
 - 기존 `AssetKey`를 교체하면 단조 증가 소유자 토큰으로 이전 엔티티를 안전하게 디스폰합니다.
 - `AshfoxAnimationPlugin`은 `AshfoxGraphCache`로 `AnimationGraph` 핸들을 공유하고 `ActorLayer::{Base, Upper, Full}`, `AshfoxAnimationCue`, `AshfoxSet::SocketSync` 소켓 동기화를 지원합니다.
 - `AshfoxChangeQueue`는 `(generation, key, label)` 변경을 중복 제거해 `AshfoxSet::SpawnBudget`에서 `AshfoxChangeDispatched`를 한 번씩 발행합니다.
+
+## 항구 세션 실행하기
+
+`fantasy_harbor`를 내보내세요. `current.json`, `generations/`와 같은 위치에 [부두 화면 빌드](sprites.md#부두-화면-실행하기)의 `dist/game` 디렉터리를 `ux`라는 이름으로 복사하세요. `ux/manifest.json`, `ux/sprites/`, `ux/models/spruce_chest/`를 함께 두세요. 두 예제는 같은 `harbor.json` 시나리오를 읽습니다.
+
+- **Three.js** — 생성된 `session.ts`에서 `playHarbor`를 가져오세요. 비어 있는 요소에 `position: relative`를 지정하고 CSS 픽셀 기준으로 320 × 180 이상 확보하세요. 디렉터리 URL 끝에 슬래시를 붙여 `const stop = await playHarbor(element, new URL('/harbor/', location.href), new URL('./harbor.json', import.meta.url))`를 호출하세요. 클릭하면 포인터가 잠깁니다. 메뉴를 닫거나 창으로 돌아왔을 때 잠금이 풀려 있으면 다시 클릭하세요.
+- **Bevy** — 생성된 `bevy/` 디렉터리에서 `ASHFOX_REAL_EXPORT_DIR=/absolute/harbor cargo run --locked --features session --example session`을 실행하세요. 다른 시나리오 파일은 `ASHFOX_SCENARIO`로 지정합니다. 밤 장면을 보려면 `ASHFOX_STAGE=night`를 설정하거나 브라우저에서 네 번째 인수로 `'night'`를 전달하세요. Linux에서는 게임에서 Bevy의 `bevy_gilrs` 기능을 켜고 libudev 개발 패키지를 설치하거나 다른 백엔드로 Bevy 게임패드 이벤트를 보내세요. 화면에 쓸 언어를 지원하는 시스템 글꼴이 필요합니다.
+
+1. 마우스나 오른쪽 스틱으로 문을 조준하고 E나 게임패드의 아래쪽 버튼으로 창고를 여세요. 재료를 모으기 전에 C를 눌러 제작 거절을 확인하세요.
+2. 동전 위에서 F나 게임패드의 위쪽 버튼을 눌러 절반을 집으세요. 오른쪽으로 이동해 스페이스바나 게임패드의 왼쪽 버튼으로 내려놓으세요. 왼쪽으로 돌아가 Q나 오른쪽 범퍼로 나머지를 옮기세요. 열쇠와 손 칸을 차례로 클릭해 장착하세요. C나 왼쪽 범퍼를 누르면 동전 여섯 개로 제작합니다.
+3. 인벤토리를 연 채 P나 Start를 누르고 다른 창으로 전환했다가 돌아오세요. Esc나 게임패드의 오른쪽 버튼으로 한 층씩 닫으세요. R이나 왼쪽 트리거를 누른 채 위를 가리키고 놓으면 배치 미리보기가 나타납니다. E를 두 번 눌러 배치하고 채집하세요. Enter로 채팅을 열고 메시지를 입력한 뒤 Enter로 보내세요. Z나 오른쪽 트리거를 길게 눌러 다시 조준하세요.
+
+고정 스텝마다 플레이어 입력을 한 번씩 읽고 포커스가 있는 레이어만 각 이벤트를 처리합니다. 호스트는 주문 처리에 `delay`틱을 기다린 뒤 명령 ID와 다음 슬롯 스냅샷을 대조합니다. 배치를 영구 저장하려면 두 예제의 배치 승인 분기에서 `host.placed = true`에 저장 처리를 연결하세요. 예제의 블록은 세션 동안만 유지됩니다. 다시 마운트하기 전에 `stop()`으로 루프, 입력, 아틀라스와 월드를 정리하세요. 네이티브 앱은 창을 닫고 다시 실행하면 초기 상태로 시작합니다.
+
+두 번째 스킨을 만들려면 `art`가 참조하는 스프라이트 소스를 같은 가문비나무 상자 모델이 있는 사용자 팩에 복사하세요. 모든 스프라이트 ID 앞에 `tide_`를 붙이고 재질의 색상 단계를 바꾼 뒤 최근접 필터로 팩을 다시 빌드해 `ux`에 두세요. 시나리오의 `art` 값을 바꾸되 `tide_slot#focused`처럼 상태 접미사는 유지하세요. `title`에 긴 번역문을 넣어 확인하세요. 입력 바인딩과 세션 코드는 그대로 사용합니다.
 
 ## 이동 중 활쏘기와 주문 시전
 

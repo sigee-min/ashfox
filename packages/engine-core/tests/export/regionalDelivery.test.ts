@@ -35,6 +35,8 @@ import {
   PlayerInput,
   InputFocus,
   HoldSelector,
+  ContainerPair,
+  type GridFrame,
   CraftQueue,
   Feedback,
 } from '../../../library/sdk/three/adapters/v185';
@@ -1148,6 +1150,13 @@ const run = async (root: string): Promise<void> => {
   assert.deepEqual(controls.drain(), []);
   controls.clear();
   assert.equal(controls.axis('jump'), 0);
+  controls.bind(['PadSouth', 'KeyE'].map((control) => ({ control, action: 'use' })));
+  controls.sample('PadSouth', 1);
+  assert.equal(controls.usingPad, true);
+  controls.sample('KeyE', 1);
+  controls.sample('PadSouth', 1);
+  assert.equal(controls.usingPad, false);
+  controls.clear();
   const focus = new InputFocus('back', 'aim', 'toggle');
   const tap = (action: string, edge: number) =>
     focus.route({ kind: 'action', action, edge, phase: 'activate', device: 'pad' });
@@ -1204,6 +1213,46 @@ const run = async (root: string): Promise<void> => {
     focus.drain(controls, 'pad', (r) =>
       assert.equal(wheel.update(focus, time, [x, y], sectors, r)?.action, expected),
     );
+  }
+  const harbor: GridFrame = JSON.parse(
+    readFileSync('packages/library/sdk/bevy/examples/harbor.json', 'utf8'),
+  ).grid;
+  const chest = { resource: 'chest', generation: 1 };
+  const stores = new ContainerPair('quay', { ...chest, resource: 'bag' }, chest);
+  for (const [tick, control, action] of [
+    [1, 'stock', 'secondary'],
+    [2, 'bag', 'primary'],
+  ] as const) {
+    const step = stores.step(
+      {
+        ...harbor,
+        tick,
+        viewport: { ...harbor.viewport, scale: tick },
+        events: [
+          { kind: 'focus', control },
+          { kind: 'action', device: 'local', edge: tick, action, phase: 'activate' },
+        ],
+      },
+      chest,
+    );
+    assert.deepEqual(step.consumed, [action]);
+    assert.equal(step.presentation.focus, control);
+    if (tick === 1) assert.equal(step.presentation.ghost?.quantity, 4);
+    else
+      assert.deepEqual(step.requests, [
+        {
+          ...chest,
+          kind: 'commit',
+          view: 'quay',
+          requestId: 1,
+          slot: 'stock',
+          expectedRevision: 1,
+          command: {
+            kind: 'transfer',
+            legs: [{ endpoint: harbor.snapshot[1]!.endpoint, operation: 'move', quantity: 4 }],
+          },
+        },
+      ]);
   }
   const queue = new CraftQueue('forge');
   const station = {

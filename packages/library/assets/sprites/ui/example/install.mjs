@@ -15,7 +15,7 @@ function entry(name, source) {
   entries.push({ name, path });
   writeFileSync(root + '/assets/sprites/' + path, source);
 }
-for (const family of ['windows', 'controls', 'hud']) {
+for (const family of ['windows', 'controls', 'hud', 'ux']) {
   for (const file of readdirSync('../' + family).sort()) {
     if (file.endsWith('.ashfox'))
       entry(file.slice(0, -7), readFileSync('../' + family + '/' + file));
@@ -63,6 +63,12 @@ ${parts.join('\n')}
 `,
   );
 }
+const crate = 'spruce_chest';
+mkdirSync(root + '/assets/models', { recursive: true });
+cpSync(
+  '../../../../std/asset/furniture/spruce_chest.ashfox',
+  root + '/assets/models/' + crate + '.ashfox',
+);
 const config = {
   format: 'ashfox-workspace',
   version: 1,
@@ -70,23 +76,29 @@ const config = {
   packages: [
     {
       name: 'ui',
-      root: 'assets/sprites',
+      root: 'assets',
       manifest: {
         format: 'ashfox-package',
         version: 1,
-        entries,
-        modules: [{ subpath: './coast', path: 'coast.ashfox' }],
+        entries: [
+          ...entries.map(({ name, path }) => ({
+            name,
+            path: 'sprites/' + path,
+          })),
+          { name: crate, path: 'models/' + crate + '.ashfox' },
+        ],
+        modules: [{ subpath: './coast', path: 'sprites/coast.ashfox' }],
         dependencies: [],
       },
     },
   ],
-  include: ['assets/sprites/**/*.ashfox'],
+  include: ['assets/**/*.ashfox'],
   ignore: [],
   build: { directory: 'dist/build' },
-  exports: entries.map(({ name }) => ({
+  exports: [...entries, { name: crate }].map(({ name }) => ({
     name,
     entry: { packageName: 'ui', entryName: name },
-    format: 'png',
+    format: name === crate ? 'glb' : 'png',
     directory: 'dist/exports/' + name,
   })),
   packs: [
@@ -99,7 +111,14 @@ const config = {
       unitsPerMeter: 1,
       pixelsPerUnit: 16,
       spriteFilter: 'nearest',
-      assets: entries.map(({ name }) => ({ id: name, source: name, path: 'sprites/' + name })),
+      assets: [
+        ...entries.map(({ name }) => ({
+          id: name,
+          source: name,
+          path: 'sprites/' + name,
+        })),
+        { id: crate, source: crate, path: 'models/' + crate },
+      ],
     },
   ],
 };

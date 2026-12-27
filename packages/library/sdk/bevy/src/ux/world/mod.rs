@@ -37,19 +37,25 @@ pub fn placement_ghost(
     block_meters: f32,
 ) -> impl bevy::prelude::Bundle {
     use bevy::prelude::*;
+    (
+        Mesh3d(mesh),
+        MeshMaterial3d(material),
+        placement_pose(proposal, block_meters),
+        bevy::light::NotShadowCaster,
+    )
+}
+
+/// Align a model root to the same grid pivot as a single-mesh preview.
+#[cfg(feature = "client")]
+pub fn placement_pose(proposal: WorldPlacement, block_meters: f32) -> bevy::prelude::Transform {
+    use bevy::prelude::*;
     let [x, y, z] = proposal.cell;
     let mut pose = Transform::from_xyz(x as f32 + 0.5, y as f32, z as f32 + 0.5);
     pose.translation *= block_meters;
     pose.scale = Vec3::splat(block_meters);
     pose.rotate_y(f32::from(proposal.turns % 4) * std::f32::consts::FRAC_PI_2);
-    (
-        Mesh3d(mesh),
-        MeshMaterial3d(material),
-        pose,
-        bevy::light::NotShadowCaster,
-    )
+    pose
 }
-
 /// Host bindings and hold clock.
 pub struct WorldAction<'a> {
     /// Current input glyph.

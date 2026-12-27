@@ -485,5 +485,20 @@ export const emitThreeSdk = (options?: SdkGenerationOptions): readonly Generated
   );
   const sections = [THREE_HEADER, hookSchemaSection, manifestBanner, ...bodyModules];
   const content = sections.filter((section) => section.length > 0).join('\n\n') + '\n';
-  return Object.freeze([Object.freeze({ target: 'three', fileName: 'ashfox-three.ts', content })]);
+  return Object.freeze([
+    Object.freeze({ target: 'three', fileName: 'ashfox-three.ts', content }),
+    Object.freeze({
+      target: 'three',
+      fileName: 'session.ts',
+      content: readEmbeddedSource('three/examples/session.ts').replace(
+        '../adapters/v185',
+        './ashfox-three',
+      ),
+    }),
+    Object.freeze({
+      target: 'three',
+      fileName: 'harbor.json',
+      content: readEmbeddedSource('bevy/examples/harbor.json'),
+    }),
+  ]);
 };
