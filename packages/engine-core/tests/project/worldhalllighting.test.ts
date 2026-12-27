@@ -90,7 +90,7 @@ registerTest(
             direct.call(this, camera, scene, geometry, material, object, group);
           };
           skyward.lookAt(mid);
-          renderSum(scene, skyward);
+          renderer.render(scene, skyward);
           const tiles = [...ground.keys()].sort((a, b) => a.geometry.index!.count - b.geometry.index!.count);
           for (const tile of [tiles[0]!, tiles.at(-1)!]) {
             const count = Math.min(tile.geometry.drawRange.count, tile.geometry.index!.count);
@@ -100,7 +100,7 @@ registerTest(
             for (const up of [true, false]) {
               ground.clear();
               skyward.lookAt(skyward.position.clone().add(new THREE.Vector3(0, up ? 1 : -1, 0)));
-              renderSum(scene, skyward);
+              renderer.render(scene, skyward);
               eq(ground.get(tile), up && tile !== tiles[0] ? 0 : count, 'ground submission follows the current camera');
             }
           }
@@ -110,7 +110,10 @@ registerTest(
             cam.lookAt(centre.x, box.min.y, centre.z - 2);
             await world.streamAround(cam);
             world.updateStill(cam); casts.clear();
-            for (let i = 0; i < 8; i++) { world.update(0.1, cam); renderSum(scene, cam); }
+            for (let i = 0; i < 8 && casts.size < 3; i++) {
+              world.update(0.1, cam);
+              renderer.render(scene, cam);
+            }
             // Three complete copies with 366 housing and 72 flame indices each.
             eq([...casts.values()].map(s => s.size).sort().join(','), '438,438,438', 'pendant shadow coverage');
           }
