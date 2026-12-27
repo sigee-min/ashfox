@@ -137,6 +137,13 @@ function linkVoxelBlocks(runtime: VoxelRuntime, blocks: VoxelBlockRow[]) {
     );
   }
 }
+// Equal logical names retain this order, then first palette occurrence and state.
+// Resident arrival order must never choose a different physical placement.
+function voxelSectionOrder({ bytes: a }: VoxelResident, { bytes: b }: VoxelResident) {
+  const n = Math.min(a.length, b.length);
+  for (let i = 0; i < n; i++) if (a[i] !== b[i]) return a[i]! - b[i]!;
+  return a.length - b.length;
+}
 function openVoxelRegion(
   module: BufferSource,
   generation: VoxelGeneration,
@@ -151,7 +158,7 @@ function openVoxelRegion(
   let runtime: VoxelRuntime | undefined;
   try {
     runtime = new VoxelRuntime(module, generation, arena);
-    for (const input of residents) {
+    for (const input of [...residents].sort(voxelSectionOrder)) {
       const section = readVoxelRecords(
         runtime.abi,
         input.bytes,
