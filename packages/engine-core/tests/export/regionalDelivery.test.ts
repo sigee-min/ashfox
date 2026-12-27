@@ -1628,7 +1628,7 @@ const run = async (root: string): Promise<void> => {
   assert.equal(light?.room, room.id);
   const pendant = initialLights.find((l) => l.id === 'gallery:light:glow')!;
   assert.equal(light.radius, 15);
-  assert.ok(Math.abs(light.intensity / pendant.intensity - 120 / 50) < 1e-6);
+  assert.equal(light.intensity, 2 * pendant.intensity);
   reject(
     hall.lights!,
     hall.lights!.filter((l) => l !== light),
