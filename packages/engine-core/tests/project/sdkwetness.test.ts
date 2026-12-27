@@ -4,6 +4,7 @@ import path from 'node:path';
 import * as THREE from 'three';
 import {
   DEFAULT_WETNESS_STATE,
+  WETNESS_TUNING,
   WetnessController,
   weatherRainTarget,
 } from '../../../../packages/library/sdk/spec';
@@ -47,6 +48,13 @@ import { STD_AMBIENT_PATH, STD_AMBIENT_SOURCE } from '../support/worldparticles'
     ctrl.setWetness({ rippleRate });
     ctrl.setWetness({ rainIntensity: 1 });
     assert.deepEqual([ctrl.update(1).rippleRate, ctrl.getRippleRate()], [rippleRate, rippleRate]);
+    for (const precipKind of ['rain', 'none'] as const) {
+      ctrl.applyProfile({ precipKind, response: { wetness: 1, rippleRate } });
+      assert.equal(ctrl.getRippleRate(), rippleRate);
+      ctrl.applyProfile({ precipKind });
+      assert.equal(ctrl.getState().rippleRate, undefined);
+      assert.equal(ctrl.getRippleRate(), precipKind === 'rain' ? WETNESS_TUNING.rippleSpeed : 0);
+    }
   }
 
   // N3: omission, explicit zero, bounds/wire diagnostics, round-trip & native emitters.

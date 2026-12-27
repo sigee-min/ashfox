@@ -274,8 +274,7 @@ export class WetnessController {
         : row.precipKind === 'rain'
           ? toUnit(row.precipIntensity, 1)
           : 0;
-    if (row.response?.rippleRate !== undefined)
-      this.state = normalizeWetnessState({ rippleRate: row.response.rippleRate }, this.state);
+    this.state = normalizeWetnessState({ ...this.state, rippleRate: row.response?.rippleRate });
     const puddle =
       row.response && Object.hasOwn(row.response, 'puddleLevel')
         ? row.response.puddleLevel
