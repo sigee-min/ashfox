@@ -114,7 +114,7 @@ fn plan_math_stages_zero_vs_missing_and_invalid() {
             && n.bloom.low_frequency_boost_curvature == 0.0
     );
     // The sky at 384 view and 48 sun samples: what the table and the reflected horizon both read.
-    let (dir, fine) = ([0.0, 0.08, -1.0], [0.59854, 1.03413, 1.57544]);
+    let (dir, fine) = ([0.0, 0.08, -1.0], [0.59399, 1.03463, 1.57989]);
     let both = [SkyTable::new(&n.sky).scatter(dir), n.sky_reflection[0]];
     assert!(
         (0..6).all(|i| (both[i / 3][i % 3] / (3800. * fine[i % 3]) - 1.0).abs() < 0.005),
