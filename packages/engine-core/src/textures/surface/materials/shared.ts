@@ -592,7 +592,7 @@ export const microWear = (
   size: number,
   c4: boolean,
 ): number => {
-  const fPit = nyquistFreq(68, size, 0.32);
+  const fPit = nyquistFreq(112, size, 0.32);
   const fFine = nyquistFreq(180, size, 0.42);
   const pit = sampleNoiseRow(wearPitRow, u, v, fPit, fPit, seed + 409, c4) - 0.5;
   const scratchY = c4 ? fFine : Math.max(4, Math.floor(fFine * 0.35));
@@ -608,7 +608,7 @@ export const mineralAggregate = (
   size: number,
   c4: boolean,
 ): number => {
-  const baseFreq = 32;
+  const baseFreq = 48;
   const f1 = nyquistFreq(baseFreq, size, 0.24);
   const f2 = nyquistFreq(baseFreq * 2.1, size, 0.32);
   const f3 = nyquistFreq(baseFreq * 3.8, size, 0.42);
