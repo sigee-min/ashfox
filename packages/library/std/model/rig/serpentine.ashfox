@@ -1,0 +1,64 @@
+ashfox 1
+module serpentine {
+  export resource SerpentineMount : socket_contract {}
+  export resource SerpentineRig : rig_contract {
+    joint root { parent = none; role = root; channels = rotation; }
+    joint base { parent = root; role = spine; channels = rotation; }
+    joint ring_a { parent = base; role = spine; channels = rotation; }
+    joint ring_b { parent = ring_a; role = spine; channels = rotation; }
+    joint ring_c { parent = ring_b; role = spine; channels = rotation; }
+    joint ring_d { parent = ring_c; role = spine; channels = rotation; }
+    joint ring_e { parent = ring_d; role = spine; channels = rotation; }
+    joint ring_f { parent = ring_e; role = spine; channels = rotation; }
+    joint neck { parent = ring_f; role = neck; channels = rotation; }
+    joint head { parent = neck; role = head; channels = rotation; }
+    chain trunk[4..6] = [ring_a, ring_b, ring_c, ring_d, ring_e, ring_f];
+    chain axis = [base, ring_a, ring_b, ring_c, ring_d, ring_e, ring_f, neck, head];
+    optional joint holdfast { parent = root; role = prop; attachment = ornament; channels = rotation; }
+    optional joint jaw { parent = head; role = digit; channels = rotation; }
+    anchor fixed_end { joint = base; offset = (0, 0, 0); }
+    anchor fang { joint = head; offset = (0, 1u, -7u); }
+    socket crown : SerpentineMount {
+      joint = head;
+      capacity = one;
+      frame { at = (0, 7u, -3u); x_axis = (1, 0, 0); y_axis = (0, 1, 0); z_axis = (0, 0, 1); }
+    }
+  }
+  export skeleton Snake : SerpentineRig {
+    bind root { parent_origin = (0, 0, 0); }
+    bind base { parent_origin = (0, 0, 16u); }
+    bind ring_a { parent_origin = (0, 0, -4u); }
+    bind ring_b { parent_origin = (0, 0, -4u); }
+    bind ring_c { parent_origin = (0, 0, -4u); }
+    bind ring_d { parent_origin = (0, 0, -4u); }
+    bind ring_e { parent_origin = (0, 0, -4u); }
+    bind ring_f { parent_origin = (0, 0, -4u); }
+    bind neck { parent_origin = (0, 0, -4u); }
+    bind head { parent_origin = (0, 0, -4u); }
+    bind jaw { parent_origin = (0, 2u, -1u); }
+  }
+  export skeleton Worm : SerpentineRig {
+    bind root { parent_origin = (0, 0, 0); }
+    bind base { parent_origin = (0, 0, 9u); }
+    bind ring_a { parent_origin = (0, 0, -3u); }
+    bind ring_b { parent_origin = (0, 0, -3u); }
+    bind ring_c { parent_origin = (0, 0, -3u); }
+    bind ring_d { parent_origin = (0, 0, -3u); }
+    bind neck { parent_origin = (0, 0, -3u); }
+    bind head { parent_origin = (0, 0, -3u); }
+    bind jaw { parent_origin = (0, 2u, -1u); }
+  }
+  export skeleton Tentacle : SerpentineRig {
+    bind root { parent_origin = (0, 0, 0); }
+    bind base { parent_origin = (0, 0, 12u); }
+    bind ring_a { parent_origin = (0, 0, -3u); }
+    bind ring_b { parent_origin = (0, 0, -3u); }
+    bind ring_c { parent_origin = (0, 0, -3u); }
+    bind ring_d { parent_origin = (0, 0, -3u); }
+    bind ring_e { parent_origin = (0, 0, -3u); }
+    bind ring_f { parent_origin = (0, 0, -3u); }
+    bind neck { parent_origin = (0, 0, -3u); }
+    bind head { parent_origin = (0, 0, -3u); }
+    bind holdfast { parent_origin = (0, 0, 12u); }
+  }
+}

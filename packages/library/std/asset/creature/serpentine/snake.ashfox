@@ -1,0 +1,126 @@
+ashfox 1
+model snake {
+  import "std/model/rig/serpentine" as rig;
+  import "std/model/motion/serpentine/actions" as moves;
+  import "std/core/material/finish" as finish;
+
+  surface Paint {
+    material opaque { edge_wear = 0; }
+    texture atlas {
+      density = 2; background = ink; background_alpha = 255;
+      palette {
+        ink = ramp(#142534, warm);
+        deep = ramp(#105151, warm);
+        mid = ramp(#269578, warm);
+        glow = ramp(#f6b843, warm);
+        milk = ramp(#ffdf9c, warm);
+      }
+      chart milk_2x1x4 : finish.shaded_leather { fill = milk; }
+      chart deep_2x2x4 : finish.shaded_leather { fill = deep; }
+      chart glow_2x1x2 : finish.shaded_leather { fill = glow; }
+      chart milk_4x1x4 : finish.shaded_leather { fill = milk; }
+      chart mid_4x2x4 : finish.shaded_leather { fill = mid; }
+      chart glow_4x1x2 : finish.shaded_leather { fill = glow; }
+      chart deep_4x2x4 : finish.shaded_leather { fill = deep; }
+      chart milk_6x1x4 : finish.shaded_leather { fill = milk; }
+      chart mid_6x3x4 : finish.shaded_leather { fill = mid; }
+      chart glow_6x1x2 : finish.shaded_leather { fill = glow; }
+      chart ink_2x1x1 : finish.shaded_leather { fill = ink; }
+      chart deep_6x3x4 : finish.shaded_leather { fill = deep; }
+      chart mid_8x4x6 : finish.shaded_leather { fill = mid; }
+      chart deep_6x3x2 : finish.shaded_leather { fill = deep; }
+      chart glow_2x1x5 : finish.shaded_leather { fill = glow; }
+      chart glow_2x2x1 : finish.shaded_leather { fill = glow; }
+      chart ink_1x2x1 : finish.shaded_leather { fill = ink; }
+      chart milk_1x2x1 : finish.shaded_leather { fill = milk; }
+      chart milk_6x1x6 : finish.shaded_leather { fill = milk; }
+    }
+  }
+
+  component Body {
+    requires rig frame : rig.SerpentineRig;
+    requires surface skin : Paint;
+    bind bone base to frame.base;
+    bind bone ring_a to frame.ring_a;
+    bind bone ring_b to frame.ring_b;
+    bind bone ring_c to frame.ring_c;
+    bind bone ring_d to frame.ring_d;
+    bind bone ring_e to frame.ring_e;
+    bind bone ring_f to frame.ring_f;
+    bind bone neck to frame.neck;
+    bind bone head to frame.head;
+    bind bone jaw to frame.jaw;
+    geometry {
+      bone base {
+        cube base_belly { at = (-1.0u, 0, 12u); size = (2u, 1u, 4u); surface = skin.milk_2x1x4; }
+        cube base_scale { at = (-1.0u, 1u, 12u); size = (2u, 2u, 4u); surface = skin.deep_2x2x4; }
+        cube base_stripe { at = (-1.0u, 3u, 13u); size = (2u, 1u, 2u); surface = skin.glow_2x1x2; }
+      }
+      bone ring_a {
+        cube ring_a_belly { at = (-2.0u, 0, 8u); size = (4u, 1u, 4u); surface = skin.milk_4x1x4; }
+        cube ring_a_scale { at = (-2.0u, 1u, 8u); size = (4u, 2u, 4u); surface = skin.mid_4x2x4; }
+        cube ring_a_stripe { at = (-2.0u, 3u, 9u); size = (4u, 1u, 2u); surface = skin.glow_4x1x2; }
+      }
+      bone ring_b {
+        cube ring_b_belly { at = (-2.0u, 0, 4u); size = (4u, 1u, 4u); surface = skin.milk_4x1x4; }
+        cube ring_b_scale { at = (-2.0u, 1u, 4u); size = (4u, 2u, 4u); surface = skin.deep_4x2x4; }
+        cube ring_b_stripe { at = (-2.0u, 3u, 5u); size = (4u, 1u, 2u); surface = skin.glow_4x1x2; }
+      }
+      bone ring_c {
+        cube ring_c_belly { at = (-3.0u, 0, 0); size = (6u, 1u, 4u); surface = skin.milk_6x1x4; }
+        cube ring_c_scale { at = (-3.0u, 1u, 0); size = (6u, 3u, 4u); surface = skin.mid_6x3x4; }
+        cube ring_c_stripe { at = (-3.0u, 4u, 1u); size = (6u, 1u, 2u); surface = skin.glow_6x1x2; }
+        cube ring_c_spot { at = (-1u, 4u, 3u); size = (2u, 1u, 1u); surface = skin.ink_2x1x1; }
+      }
+      bone ring_d {
+        cube ring_d_belly { at = (-3.0u, 0, -4u); size = (6u, 1u, 4u); surface = skin.milk_6x1x4; }
+        cube ring_d_scale { at = (-3.0u, 1u, -4u); size = (6u, 3u, 4u); surface = skin.deep_6x3x4; }
+        cube ring_d_stripe { at = (-3.0u, 4u, -3u); size = (6u, 1u, 2u); surface = skin.glow_6x1x2; }
+        cube ring_d_spot { at = (-1u, 4u, -1u); size = (2u, 1u, 1u); surface = skin.ink_2x1x1; }
+      }
+      bone ring_e {
+        cube ring_e_belly { at = (-3.0u, 0, -8u); size = (6u, 1u, 4u); surface = skin.milk_6x1x4; }
+        cube ring_e_scale { at = (-3.0u, 1u, -8u); size = (6u, 3u, 4u); surface = skin.mid_6x3x4; }
+        cube ring_e_stripe { at = (-3.0u, 4u, -7u); size = (6u, 1u, 2u); surface = skin.glow_6x1x2; }
+        cube ring_e_spot { at = (-1u, 4u, -5u); size = (2u, 1u, 1u); surface = skin.ink_2x1x1; }
+      }
+      bone ring_f {
+        cube ring_f_belly { at = (-3.0u, 0, -12u); size = (6u, 1u, 4u); surface = skin.milk_6x1x4; }
+        cube ring_f_scale { at = (-3.0u, 1u, -12u); size = (6u, 3u, 4u); surface = skin.deep_6x3x4; }
+        cube ring_f_stripe { at = (-3.0u, 4u, -11u); size = (6u, 1u, 2u); surface = skin.glow_6x1x2; }
+        cube ring_f_spot { at = (-1u, 4u, -9u); size = (2u, 1u, 1u); surface = skin.ink_2x1x1; }
+      }
+      bone neck {
+        cube neck_belly { at = (-3.0u, 0, -16u); size = (6u, 1u, 4u); surface = skin.milk_6x1x4; }
+        cube neck_scale { at = (-3.0u, 1u, -16u); size = (6u, 3u, 4u); surface = skin.mid_6x3x4; }
+        cube neck_stripe { at = (-3.0u, 4u, -15u); size = (6u, 1u, 2u); surface = skin.glow_6x1x2; }
+        cube neck_spot { at = (-1u, 4u, -13u); size = (2u, 1u, 1u); surface = skin.ink_2x1x1; }
+      }
+      bone head {
+        cube cheeks { at = (-4u, 2u, -21u); size = (8u, 4u, 6u); surface = skin.mid_8x4x6; }
+        cube snout { at = (-3u, 2u, -23u); size = (6u, 3u, 2u); surface = skin.deep_6x3x2; }
+        cube crest { at = (-1u, 6u, -21u); size = (2u, 1u, 5u); surface = skin.glow_2x1x5; }
+        cube eye_left { at = (-4u, 5u, -22u); size = (2u, 2u, 1u); surface = skin.glow_2x2x1; }
+        cube pupil_left { at = (-3.5u, 5u, -23u); size = (1u, 2u, 1u); surface = skin.ink_1x2x1; }
+        cube tooth_left { at = (-2.5u, 1u, -24u); size = (1u, 2u, 1u); surface = skin.milk_1x2x1; }
+        cube eye_right { at = (2u, 5u, -22u); size = (2u, 2u, 1u); surface = skin.glow_2x2x1; }
+        cube pupil_right { at = (2.5u, 5u, -23u); size = (1u, 2u, 1u); surface = skin.ink_1x2x1; }
+        cube tooth_right { at = (1.5u, 1u, -24u); size = (1u, 2u, 1u); surface = skin.milk_1x2x1; }
+      }
+      bone jaw {
+        cube mandible { at = (-3u, 1u, -23u); size = (6u, 1u, 6u); surface = skin.milk_6x1x6; }
+      }
+    }
+  }
+
+  settings { density = 16; forward = north; profile = creature; }
+  skeleton = rig.Snake;
+  motions = [
+    watch: rest = moves.watch,
+    crawl: stride = moves.crawl,
+    coil: action = moves.coil,
+    extend: action = moves.extend,
+    strike: action = moves.strike
+  ];
+  use body : Body { frame = rig.SerpentineRig; skin = Paint; }
+}

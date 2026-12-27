@@ -1,0 +1,104 @@
+ashfox 1
+model snail {
+  import "std/model/rig/gastropod" as rig;
+  import "std/model/motion/gastropod/actions" as moves;
+  import "std/core/material/finish" as finish;
+
+  surface Paint {
+    material opaque { edge_wear = 0; }
+    texture atlas {
+      density = 2; background = ink; background_alpha = 255;
+      palette {
+        ink = ramp(#172138, warm);
+        deep = ramp(#226064, warm);
+        mid = ramp(#69c6ab, warm);
+        glow = ramp(#ef7841, warm);
+        milk = ramp(#ffd889, warm);
+      }
+      chart deep_6x2x16 : finish.shaded_leather { fill = deep; }
+      chart mid_8x2x12 : finish.shaded_leather { fill = mid; }
+      chart mid_4x1x6 : finish.shaded_leather { fill = mid; }
+      chart mid_4x3x5 : finish.shaded_leather { fill = mid; }
+      chart mid_6x4x4 : finish.shaded_leather { fill = mid; }
+      chart milk_4x1x2 : finish.shaded_leather { fill = milk; }
+      chart deep_2x1x1 : finish.shaded_leather { fill = deep; }
+      chart glow_8x10x10 : finish.shaded_leather { fill = glow; }
+      chart milk_6x1x8 : finish.shaded_leather { fill = milk; }
+      chart milk_6x8x1 : finish.shaded_leather { fill = milk; }
+      chart milk_1x1x7 : finish.shaded_leather { fill = milk; }
+      chart milk_1x5x1 : finish.shaded_leather { fill = milk; }
+      chart milk_1x1x5 : finish.shaded_leather { fill = milk; }
+      chart milk_1x3x1 : finish.shaded_leather { fill = milk; }
+      chart milk_1x1x2 : finish.shaded_leather { fill = milk; }
+      chart deep_1x2x2 : finish.shaded_leather { fill = deep; }
+      chart deep_1x5x1 : finish.shaded_leather { fill = deep; }
+      chart milk_2x2x2 : finish.shaded_leather { fill = milk; }
+      chart ink_1x1x1 : finish.shaded_leather { fill = ink; }
+    }
+  }
+
+  component Body {
+    requires rig frame : rig.GastropodRig;
+    requires surface skin : Paint;
+    bind bone mantle to frame.mantle;
+    bind bone skirt to frame.skirt;
+    bind bone head to frame.head;
+    bind bone shell to frame.shell;
+    bind bone feeler_left to frame.feeler_left;
+    bind bone feeler_right to frame.feeler_right;
+    geometry {
+      bone mantle {
+        cube sole { at = (-3u, 0, -8u); size = (6u, 2u, 16u); surface = skin.deep_6x2x16; }
+        cube ruff { at = (-4u, 1u, -6u); size = (8u, 2u, 12u); surface = skin.mid_8x2x12; }
+      }
+      bone skirt {
+        cube train { at = (-2u, 0.5u, 6u); size = (4u, 1u, 6u); surface = skin.mid_4x1x6; }
+      }
+      bone head {
+        cube neck { at = (-2u, 2u, -9u); size = (4u, 3u, 5u); surface = skin.mid_4x3x5; }
+        cube face { at = (-3u, 3u, -11u); size = (6u, 4u, 4u); surface = skin.mid_6x4x4; }
+        cube chin { at = (-2u, 2u, -11u); size = (4u, 1u, 2u); surface = skin.milk_4x1x2; }
+        cube lip { at = (-1u, 3u, -12u); size = (2u, 1u, 1u); surface = skin.deep_2x1x1; }
+      }
+      bone shell {
+        cube whorl { at = (-4u, 3u, -3u); size = (8u, 10u, 10u); surface = skin.glow_8x10x10; }
+        cube cap { at = (-3u, 13u, -2u); size = (6u, 1u, 8u); surface = skin.milk_6x1x8; }
+        cube rim { at = (-3u, 4u, -4u); size = (6u, 8u, 1u); surface = skin.milk_6x8x1; }
+        cube left0 { at = (-5u, 5u, -2u); size = (1u, 1u, 7u); surface = skin.milk_1x1x7; }
+        cube left1 { at = (-5u, 6u, 4u); size = (1u, 5u, 1u); surface = skin.milk_1x5x1; }
+        cube left2 { at = (-5u, 10u, -1u); size = (1u, 1u, 5u); surface = skin.milk_1x1x5; }
+        cube left3 { at = (-5u, 7u, -1u); size = (1u, 3u, 1u); surface = skin.milk_1x3x1; }
+        cube left4 { at = (-5u, 7u, 0); size = (1u, 1u, 2u); surface = skin.milk_1x1x2; }
+        cube seed_left { at = (-5u, 8u, 1u); size = (1u, 2u, 2u); surface = skin.deep_1x2x2; }
+        cube right0 { at = (4u, 5u, -2u); size = (1u, 1u, 7u); surface = skin.milk_1x1x7; }
+        cube right1 { at = (4u, 6u, 4u); size = (1u, 5u, 1u); surface = skin.milk_1x5x1; }
+        cube right2 { at = (4u, 10u, -1u); size = (1u, 1u, 5u); surface = skin.milk_1x1x5; }
+        cube right3 { at = (4u, 7u, -1u); size = (1u, 3u, 1u); surface = skin.milk_1x3x1; }
+        cube right4 { at = (4u, 7u, 0); size = (1u, 1u, 2u); surface = skin.milk_1x1x2; }
+        cube seed_right { at = (4u, 8u, 1u); size = (1u, 2u, 2u); surface = skin.deep_1x2x2; }
+      }
+      bone feeler_left {
+        cube stalk_left { at = (-2.5u, 6u, -9.5u); size = (1u, 5u, 1u); surface = skin.deep_1x5x1; }
+        cube bulb_left { at = (-3u, 10u, -10u); size = (2u, 2u, 2u); surface = skin.milk_2x2x2; }
+        cube pupil_left { at = (-2.5u, 10u, -11u); size = (1u, 1u, 1u); surface = skin.ink_1x1x1; }
+      }
+      bone feeler_right {
+        cube stalk_right { at = (1.5u, 6u, -9.5u); size = (1u, 5u, 1u); surface = skin.deep_1x5x1; }
+        cube bulb_right { at = (1u, 10u, -10u); size = (2u, 2u, 2u); surface = skin.milk_2x2x2; }
+        cube pupil_right { at = (1.5u, 10u, -11u); size = (1u, 1u, 1u); surface = skin.ink_1x1x1; }
+      }
+    }
+  }
+
+  settings { density = 16; forward = north; profile = creature; }
+  skeleton = rig.Snail;
+  motions = [
+    flinch: action = moves.flinch,
+    explore: rest = moves.explore,
+    crawl: stride = moves.crawl,
+    ram: action = moves.ram,
+    withdraw: action = moves.withdraw,
+    emerge: action = moves.emerge
+  ];
+  use body : Body { frame = rig.GastropodRig; skin = Paint; }
+}

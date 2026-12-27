@@ -505,3 +505,65 @@ function pulse(secondsSinceShot: number) {
 ## 완전한 원본
 
 [언어 레퍼런스의 완전한 원본](../language/model.md)은 rig·skeleton·surface·component·motion·조립을 갖춘 작은 애니메이션 큐브입니다. 독립 시작 파일이 필요할 때 사용하세요. 이 페이지는 동작 조각이므로 주변 surface·component 선언을 의도적으로 생략합니다.
+
+### 달팽이, 전갈, 뱀 조작하기
+
+`std/asset/creature/` 아래에서 모델을 고르고 확장자를 뺀 파일 이름을 게임 팩 ID로 씁니다. 모델의 `motions` 목록에서 동작을 선택하고 각 계열의 리그에서 관절을 가져옵니다. 별도의 장비는 필요 없습니다.
+
+| 모델 | 입력과 반응 |
+| --- | --- |
+| `gastropod/snail`, `gastropod/slug` | base에서 `crawl`, upper에서 `explore`를 반복합니다. 더듬이를 접으려면 탐색을 `flinch`로 바꿉니다. 껍데기가 있는 달팽이만 `ram`, `withdraw`, `emerge`를 씁니다. |
+| `arthropod/scorpion`, `arthropod/spider` | `guard`로 시작하고 `walk`, `turn`, 옆걸음인 `scuttle` 중 하나를 고릅니다. base에서 걸으면서 upper에서 `bite`를 재생합니다. `lunge`와 전갈의 꼬리 공격 `sting`은 full에서 재생합니다. |
+| `serpentine/snake`, `serpentine/worm` | `watch`와 `crawl`을 전환하고 멈춰서 `strike`를 씁니다. 뱀은 `coil`로 몸을 감고 `extend`로 폅니다. 지렁이는 몸통 마디 네 개, 뱀은 여섯 개를 연결합니다. |
+| `serpentine/tentacle` | `watch`로 시작합니다. 밑동을 고정한 채 `sweep`을 재생합니다. `coil` 뒤에 `extend`를 씁니다. 촉수에는 이동용 `crawl`이나 무는 턱이 없습니다. |
+
+아래 Three.js 예제는 월드와 런타임이 준비된 상태에서 직접 시간을 진행합니다. 게임에서는 런타임이 프레임마다 액터를 한 번씩 갱신하도록 합니다. 예제에서는 평지에서 `strike`로 7u 앞으로 뛰는 변위를 추출합니다.
+
+```js
+const snail = await runtime.spawn('snail', { world });
+const scorpion = await runtime.spawn('scorpion', { world });
+const snake = await runtime.spawn('snake', { world });
+const events = [];
+for (const actor of [snail, scorpion, snake]) {
+  actor.onCue('*', ({ name, cue, time, anchor }) => events.push([name, cue.edge, time, anchor]));
+}
+function play(actor, action, frames) {
+  actor.stop();
+  actor.play(action, { layer: 'full', transitionDuration: 0 });
+  for (let i = 0; i < frames; i++) actor.update(1 / 120);
+}
+play(snail, 'withdraw', 72);
+play(snail, 'emerge', 120);
+scorpion.play('walk', { layer: 'base', transitionDuration: 0 });
+scorpion.play('bite', { layer: 'upper', transitionDuration: 0 });
+for (let i = 0; i < 96; i++) scorpion.update(1 / 120);
+play(scorpion, 'sting', 120);
+play(snake, 'coil', 120);
+play(snake, 'extend', 120);
+snake.play('strike', {
+  layer: 'full',
+  transitionDuration: 0,
+  travel: {
+    mode: 'extract',
+    consume({ translation: [, up, forward] }) {
+      snake.root.translateY(up).translateZ(forward);
+    },
+  },
+});
+for (let i = 0; i < 120; i++) snake.update(1 / 120);
+```
+
+0.60초에 `sheltered`가 발생합니다. 껍데기 안에 들어간 자세를 유지하다가 나오기 시작하면 0.60초 뒤에 `exposed`가 발생합니다. 몸을 감을 때도 `coiled`를 기다렸다가 펼치고 `extended`를 받은 뒤 공격합니다. 두 상태 전환은 각각 1초 걸립니다. 아래 시간은 각 동작이 시작한 시점부터 잰 초 단위입니다. 타격 이벤트에서 현재 자세의 앵커 위치를 읽습니다. `recover` 구간에 공격을 멈추거나 바꿀 수 있습니다. 그대로 두면 기본 자세로 돌아갑니다. 강제로 멈춘 경우에도 닫힘 이벤트에서 접촉을 해제합니다.
+
+| 공격 | 타격 구간 | 타격 시점 | 취소 구간 |
+| --- | --- | --- | --- |
+| `ram` | 0.55–0.68 | `mouth` 0.60 | 0.80–1.00 |
+| `bite` | 0.34–0.48 | `bite` 0.36 | 0.60–0.80 |
+| `lunge` | 0.36–0.49 | `bite` 0.40 | 0.65–1.00 |
+| `sting` | 0.56–0.65 | `venom` 0.60 | 0.82–1.00 |
+| `strike` | 0.54–0.66 | `fang` 0.60 | 0.76–1.00 |
+| `sweep` | 0.47–0.59 | `fang` 0.52 | 0.78–1.00 |
+
+이동하려면 이동 동작을 재생하는 base 또는 full에서 변위를 추출합니다. 각 로컬 변위를 현재 방향으로 회전해 한 번 적용한 뒤 회전량을 더합니다. Bevy에서는 `EntityStep::Movement`에서 `EntityPose.travel`을 소비합니다. 몸통의 파동과 꼬리 찌르기는 full에서 재생합니다. 충돌, 피해, 중단 여부는 호스트가 결정합니다. 이동음은 클립에 맞춰 재생됩니다.
+
+Three.js와 Bevy의 고정 틱 플레이어는 `hold_on_last_frame` 동작의 마지막 자세를 교체, 취소 또는 제거할 때까지 유지합니다. `withdraw`는 `emerge`로, `coil`은 `extend`로 풉니다. `once` 동작은 마지막 샘플 다음 틱에 해제됩니다. 중단 시 앵커가 이미 기본 위치로 돌아갔을 수 있으므로 닫힘 이벤트는 접촉 해제에만 씁니다.

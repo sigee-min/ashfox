@@ -1,0 +1,85 @@
+ashfox 1
+model slug {
+  import "std/model/rig/gastropod" as rig;
+  import "std/model/motion/gastropod/actions" as moves;
+  import "std/core/material/finish" as finish;
+
+  surface Paint {
+    material opaque { edge_wear = 0; }
+    texture atlas {
+      density = 2; background = ink; background_alpha = 255;
+      palette {
+        ink = ramp(#251d40, warm);
+        deep = ramp(#522967, warm);
+        mid = ramp(#a14f91, warm);
+        glow = ramp(#ff965a, warm);
+        milk = ramp(#fff59f, warm);
+      }
+      chart deep_6x2x16 : finish.shaded_leather { fill = deep; }
+      chart mid_8x3x13 : finish.shaded_leather { fill = mid; }
+      chart glow_4x2x10 : finish.shaded_leather { fill = glow; }
+      chart milk_2x1x8 : finish.shaded_leather { fill = milk; }
+      chart glow_1x2x2 : finish.shaded_leather { fill = glow; }
+      chart mid_4x2x6 : finish.shaded_leather { fill = mid; }
+      chart glow_2x1x3 : finish.shaded_leather { fill = glow; }
+      chart deep_4x3x3 : finish.shaded_leather { fill = deep; }
+      chart mid_6x4x4 : finish.shaded_leather { fill = mid; }
+      chart milk_4x1x1 : finish.shaded_leather { fill = milk; }
+      chart glow_1x5x1 : finish.shaded_leather { fill = glow; }
+      chart ink_2x2x2 : finish.shaded_leather { fill = ink; }
+      chart milk_1x1x1 : finish.shaded_leather { fill = milk; }
+    }
+  }
+
+  component Body {
+    requires rig frame : rig.GastropodRig;
+    requires surface skin : Paint;
+    bind bone mantle to frame.mantle;
+    bind bone skirt to frame.skirt;
+    bind bone head to frame.head;
+    bind bone feeler_left to frame.feeler_left;
+    bind bone feeler_right to frame.feeler_right;
+    geometry {
+      bone mantle {
+        cube sole { at = (-3u, 0, -8u); size = (6u, 2u, 16u); surface = skin.deep_6x2x16; }
+        cube flank { at = (-4u, 1u, -6u); size = (8u, 3u, 13u); surface = skin.mid_8x3x13; }
+        cube ridge { at = (-2u, 4u, -5u); size = (4u, 2u, 10u); surface = skin.glow_4x2x10; }
+        cube stripe { at = (-1u, 6u, -4u); size = (2u, 1u, 8u); surface = skin.milk_2x1x8; }
+        cube left0 { at = (-4u, 4u, -4u); size = (1u, 2u, 2u); surface = skin.glow_1x2x2; }
+        cube left1 { at = (-4u, 4u, 0); size = (1u, 2u, 2u); surface = skin.glow_1x2x2; }
+        cube left2 { at = (-4u, 4u, 4u); size = (1u, 2u, 2u); surface = skin.glow_1x2x2; }
+        cube right0 { at = (3u, 4u, -4u); size = (1u, 2u, 2u); surface = skin.glow_1x2x2; }
+        cube right1 { at = (3u, 4u, 0); size = (1u, 2u, 2u); surface = skin.glow_1x2x2; }
+        cube right2 { at = (3u, 4u, 4u); size = (1u, 2u, 2u); surface = skin.glow_1x2x2; }
+      }
+      bone skirt {
+        cube train { at = (-2u, 0.5u, 6u); size = (4u, 2u, 6u); surface = skin.mid_4x2x6; }
+        cube tip { at = (-1u, 0.5u, 12u); size = (2u, 1u, 3u); surface = skin.glow_2x1x3; }
+      }
+      bone head {
+        cube neck { at = (-2u, 2u, -8u); size = (4u, 3u, 3u); surface = skin.deep_4x3x3; }
+        cube face { at = (-3u, 2u, -12u); size = (6u, 4u, 4u); surface = skin.mid_6x4x4; }
+        cube lip { at = (-2u, 3u, -13u); size = (4u, 1u, 1u); surface = skin.milk_4x1x1; }
+      }
+      bone feeler_left {
+        cube horn_left { at = (-2.5u, 5u, -10.5u); size = (1u, 5u, 1u); surface = skin.glow_1x5x1; }
+        cube eye_left { at = (-3u, 9u, -11u); size = (2u, 2u, 2u); surface = skin.ink_2x2x2; }
+        cube spark_left { at = (-2.5u, 10u, -12u); size = (1u, 1u, 1u); surface = skin.milk_1x1x1; }
+      }
+      bone feeler_right {
+        cube horn_right { at = (1.5u, 5u, -10.5u); size = (1u, 5u, 1u); surface = skin.glow_1x5x1; }
+        cube eye_right { at = (1u, 9u, -11u); size = (2u, 2u, 2u); surface = skin.ink_2x2x2; }
+        cube spark_right { at = (1.5u, 10u, -12u); size = (1u, 1u, 1u); surface = skin.milk_1x1x1; }
+      }
+    }
+  }
+
+  settings { density = 16; forward = north; profile = creature; }
+  skeleton = rig.Slug;
+  motions = [
+    flinch: action = moves.flinch,
+    explore: rest = moves.explore,
+    crawl: stride = moves.crawl
+  ];
+  use body : Body { frame = rig.GastropodRig; skin = Paint; }
+}

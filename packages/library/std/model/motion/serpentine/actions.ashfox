@@ -1,0 +1,396 @@
+ashfox 1
+module actions {
+  import "std/model/rig/serpentine" as rig;
+  export motion watch : rig.SerpentineRig {
+    purpose = rest;
+    duration = 2s;
+    fps = 30;
+    loop = loop;
+    layer upper : override {
+      mask = [neck, head];
+      track neck.rotation {
+        key 0s = (0, 0, 0) smooth;
+        key 0.5s = (0, 13deg, 0) smooth;
+        key 1s = (0, 0, 0) smooth;
+        key 1.5s = (0, -16deg, 0) smooth;
+        key 2s = (0, 0, 0) smooth;
+      }
+      track head.rotation {
+        key 0s = (0, 0, 0) smooth;
+        key 0.5s = (7deg, 9deg, 0) smooth;
+        key 1s = (9deg, -4deg, 0) smooth;
+        key 1.5s = (6deg, -8deg, 0) smooth;
+        key 2s = (0, 0, 0) smooth;
+      }
+    }
+  }
+  export motion crawl : rig.SerpentineRig {
+    requires joint jaw;
+    purpose = stride;
+    duration = 2s;
+    fps = 30;
+    loop = loop;
+    travel = chain_wave(axis, 1, 171.44deg, -1, false,
+      (ring_c, 0, 0.0625, 1), (ring_d, 0, 0.0625, 1),
+      (ring_b, 0.0625, 0.1875, 1), (ring_c, 0.0625, 0.1875, 1),
+      (ring_a, 0.1875, 0.3125, 1), (ring_b, 0.1875, 0.3125, 1),
+      (base, 0.3125, 0.4375, 1), (ring_a, 0.3125, 0.4375, 1),
+      (ring_c, 0.4375, 0.5625, 1), (ring_d, 0.4375, 0.5625, 1),
+      (ring_b, 0.5625, 0.6875, 1), (ring_c, 0.5625, 0.6875, 1),
+      (ring_a, 0.6875, 0.8125, 1), (ring_b, 0.6875, 0.8125, 1),
+      (base, 0.8125, 0.9375, 1), (ring_a, 0.8125, 0.9375, 1),
+      (ring_c, 0.9375, 1, 1), (ring_d, 0.9375, 1, 1));
+    cue 0.5s sound "grit_scuff" at ring_c;
+    track base.rotation {
+      key 0.0s = (0, -28.0deg, 0) catmullrom;
+      key 0.125s = (0, -25.869deg, 0) catmullrom;
+      key 0.25s = (0, -19.799deg, 0) catmullrom;
+      key 0.375s = (0, -10.715deg, 0) catmullrom;
+      key 0.5s = (0, -0.0deg, 0) catmullrom;
+      key 0.625s = (0, 10.715deg, 0) catmullrom;
+      key 0.75s = (0, 19.799deg, 0) catmullrom;
+      key 0.875s = (0, 25.869deg, 0) catmullrom;
+      key 1.0s = (0, 28.0deg, 0) catmullrom;
+      key 1.125s = (0, 25.869deg, 0) catmullrom;
+      key 1.25s = (0, 19.799deg, 0) catmullrom;
+      key 1.375s = (0, 10.715deg, 0) catmullrom;
+      key 1.5s = (0, 0.0deg, 0) catmullrom;
+      key 1.625s = (0, -10.715deg, 0) catmullrom;
+      key 1.75s = (0, -19.799deg, 0) catmullrom;
+      key 1.875s = (0, -25.869deg, 0) catmullrom;
+      key 2.0s = (0, -28.0deg, 0) catmullrom;
+    }
+    track head.rotation {
+      key 0.0s = (0, 8.201deg, 0) catmullrom;
+      key 0.125s = (0, 15.153deg, 0) catmullrom;
+      key 0.25s = (0, 19.799deg, 0) catmullrom;
+      key 0.375s = (0, 21.43deg, 0) catmullrom;
+      key 0.5s = (0, 19.799deg, 0) catmullrom;
+      key 0.625s = (0, 15.153deg, 0) catmullrom;
+      key 0.75s = (0, 8.201deg, 0) catmullrom;
+      key 0.875s = (0, 0.0deg, 0) catmullrom;
+      key 1.0s = (0, -8.201deg, 0) catmullrom;
+      key 1.125s = (0, -15.153deg, 0) catmullrom;
+      key 1.25s = (0, -19.799deg, 0) catmullrom;
+      key 1.375s = (0, -21.43deg, 0) catmullrom;
+      key 1.5s = (0, -19.799deg, 0) catmullrom;
+      key 1.625s = (0, -15.153deg, 0) catmullrom;
+      key 1.75s = (0, -8.201deg, 0) catmullrom;
+      key 1.875s = (0, -0.0deg, 0) catmullrom;
+      key 2.0s = (0, 8.201deg, 0) catmullrom;
+    }
+  }
+  export motion coil : rig.SerpentineRig {
+    purpose = action;
+    duration = 1s;
+    fps = 30;
+    loop = hold_on_last_frame;
+    cue 1s event "coiled" id settled;
+    cue 0.3s sound "grit_scuff" at ring_b;
+    track ring_a.rotation {
+      key 0s = (0, 0, 0) smooth;
+      key 0.2s = (0, 4.56deg, 0) smooth;
+      key 0.4s = (0, 15.96deg, 0) smooth;
+      key 0.6s = (0, 29.64deg, 0) smooth;
+      key 0.8s = (0, 35.72deg, 0) smooth;
+      key 1s = (0, 38deg, 0) smooth;
+    }
+    track ring_b.rotation {
+      key 0s = (0, 0, 0) smooth;
+      key 0.2s = (0, 5.04deg, 0) smooth;
+      key 0.4s = (0, 17.64deg, 0) smooth;
+      key 0.6s = (0, 32.76deg, 0) smooth;
+      key 0.8s = (0, 39.48deg, 0) smooth;
+      key 1s = (0, 42deg, 0) smooth;
+    }
+    track ring_c.rotation {
+      key 0s = (0, 0, 0) smooth;
+      key 0.2s = (0, 5.16deg, 0) smooth;
+      key 0.4s = (0, 18.06deg, 0) smooth;
+      key 0.6s = (0, 33.54deg, 0) smooth;
+      key 0.8s = (0, 40.42deg, 0) smooth;
+      key 1s = (0, 43deg, 0) smooth;
+    }
+    track ring_d.rotation {
+      key 0s = (0, 0, 0) smooth;
+      key 0.2s = (0, 5.16deg, 0) smooth;
+      key 0.4s = (0, 18.06deg, 0) smooth;
+      key 0.6s = (0, 33.54deg, 0) smooth;
+      key 0.8s = (0, 40.42deg, 0) smooth;
+      key 1s = (0, 43deg, 0) smooth;
+    }
+    track ring_e.rotation {
+      key 0s = (0, 0, 0) smooth;
+      key 0.2s = (0, 5.16deg, 0) smooth;
+      key 0.4s = (0, 18.06deg, 0) smooth;
+      key 0.6s = (0, 33.54deg, 0) smooth;
+      key 0.8s = (0, 40.42deg, 0) smooth;
+      key 1s = (0, 43deg, 0) smooth;
+    }
+    track ring_f.rotation {
+      key 0s = (0, 0, 0) smooth;
+      key 0.2s = (0, 5.16deg, 0) smooth;
+      key 0.4s = (0, 18.06deg, 0) smooth;
+      key 0.6s = (0, 33.54deg, 0) smooth;
+      key 0.8s = (0, 40.42deg, 0) smooth;
+      key 1s = (0, 43deg, 0) smooth;
+    }
+    track neck.rotation {
+      key 0s = (0, 0, 0) smooth;
+      key 0.2s = (0, 3.84deg, 0) smooth;
+      key 0.4s = (0, 13.44deg, 0) smooth;
+      key 0.6s = (0, 24.96deg, 0) smooth;
+      key 0.8s = (0, 30.08deg, 0) smooth;
+      key 1s = (0, 32deg, 0) smooth;
+    }
+    track head.rotation {
+      key 0s = (0, 0, 0) smooth;
+      key 0.2s = (0, 1.44deg, 0) smooth;
+      key 0.4s = (0, 5.04deg, 0) smooth;
+      key 0.6s = (0, 9.36deg, 0) smooth;
+      key 0.8s = (0, 11.28deg, 0) smooth;
+      key 1s = (0, 12deg, 0) smooth;
+    }
+  }
+  export motion extend : rig.SerpentineRig {
+    purpose = action;
+    duration = 1s;
+    fps = 30;
+    loop = once;
+    cue 1s event "extended" id settled;
+    cue 0.55s sound "grit_scuff" at ring_c;
+    track ring_a.rotation {
+      key 0s = (0, 38deg, 0) smooth;
+      key 0.2s = (0, 36.1deg, 0) smooth;
+      key 0.4s = (0, 25.08deg, 0) smooth;
+      key 0.6s = (0, 9.12deg, 0) smooth;
+      key 0.8s = (0, 1.9deg, 0) smooth;
+      key 1s = (0, 0, 0) smooth;
+    }
+    track ring_b.rotation {
+      key 0s = (0, 42deg, 0) smooth;
+      key 0.2s = (0, 39.9deg, 0) smooth;
+      key 0.4s = (0, 27.72deg, 0) smooth;
+      key 0.6s = (0, 10.08deg, 0) smooth;
+      key 0.8s = (0, 2.1deg, 0) smooth;
+      key 1s = (0, 0, 0) smooth;
+    }
+    track ring_c.rotation {
+      key 0s = (0, 43deg, 0) smooth;
+      key 0.2s = (0, 40.85deg, 0) smooth;
+      key 0.4s = (0, 28.38deg, 0) smooth;
+      key 0.6s = (0, 10.32deg, 0) smooth;
+      key 0.8s = (0, 2.15deg, 0) smooth;
+      key 1s = (0, 0, 0) smooth;
+    }
+    track ring_d.rotation {
+      key 0s = (0, 43deg, 0) smooth;
+      key 0.2s = (0, 40.85deg, 0) smooth;
+      key 0.4s = (0, 28.38deg, 0) smooth;
+      key 0.6s = (0, 10.32deg, 0) smooth;
+      key 0.8s = (0, 2.15deg, 0) smooth;
+      key 1s = (0, 0, 0) smooth;
+    }
+    track ring_e.rotation {
+      key 0s = (0, 43deg, 0) smooth;
+      key 0.2s = (0, 40.85deg, 0) smooth;
+      key 0.4s = (0, 28.38deg, 0) smooth;
+      key 0.6s = (0, 10.32deg, 0) smooth;
+      key 0.8s = (0, 2.15deg, 0) smooth;
+      key 1s = (0, 0, 0) smooth;
+    }
+    track ring_f.rotation {
+      key 0s = (0, 43deg, 0) smooth;
+      key 0.2s = (0, 40.85deg, 0) smooth;
+      key 0.4s = (0, 28.38deg, 0) smooth;
+      key 0.6s = (0, 10.32deg, 0) smooth;
+      key 0.8s = (0, 2.15deg, 0) smooth;
+      key 1s = (0, 0, 0) smooth;
+    }
+    track neck.rotation {
+      key 0s = (0, 32deg, 0) smooth;
+      key 0.2s = (0, 30.4deg, 0) smooth;
+      key 0.4s = (0, 21.12deg, 0) smooth;
+      key 0.6s = (0, 7.68deg, 0) smooth;
+      key 0.8s = (0, 1.6deg, 0) smooth;
+      key 1s = (0, 0, 0) smooth;
+    }
+    track head.rotation {
+      key 0s = (0, 12deg, 0) smooth;
+      key 0.2s = (0, 11.4deg, 0) smooth;
+      key 0.4s = (0, 7.92deg, 0) smooth;
+      key 0.6s = (0, 2.88deg, 0) smooth;
+      key 0.8s = (0, 0.6deg, 0) smooth;
+      key 1s = (0, 0, 0) smooth;
+    }
+  }
+  export motion sweep : rig.SerpentineRig {
+    purpose = action;
+    duration = 1s;
+    fps = 30;
+    loop = once;
+    travel = chain_wave(axis, 1, 12deg, -1, true, (base, 0, 1, 1));
+    cue 0.47s..0.59s event "sweep" at fang as hit_window id contact;
+    cue 0.52s event "sweep" at fang as impact id release;
+    cue 0.78s..1s event "recover" as cancel_window id recover;
+    cue 0.4s sound "heavy_whoosh" at fang;
+    track ring_a.rotation {
+      key 0s = (0, 0, 0) smooth;
+      key 0.2s = (0, 9.0deg, 0) smooth;
+      key 0.4s = (0, 15deg, 0) smooth;
+      key 0.6s = (0, -15deg, 0) smooth;
+      key 0.8s = (0, -8.25deg, 0) smooth;
+      key 1s = (0, 0, 0) smooth;
+    }
+    track ring_b.rotation {
+      key 0s = (0, 0, 0) smooth;
+      key 0.2s = (0, 9.0deg, 0) smooth;
+      key 0.4s = (0, 15deg, 0) smooth;
+      key 0.6s = (0, -15deg, 0) smooth;
+      key 0.8s = (0, -8.25deg, 0) smooth;
+      key 1s = (0, 0, 0) smooth;
+    }
+    track ring_c.rotation {
+      key 0s = (0, 0, 0) smooth;
+      key 0.2s = (0, 7.2deg, 0) smooth;
+      key 0.4s = (0, 12deg, 0) smooth;
+      key 0.6s = (0, -12deg, 0) smooth;
+      key 0.8s = (0, -6.6deg, 0) smooth;
+      key 1s = (0, 0, 0) smooth;
+    }
+    track ring_d.rotation {
+      key 0s = (0, 0, 0) smooth;
+      key 0.2s = (0, 4.8deg, 0) smooth;
+      key 0.4s = (0, 8deg, 0) smooth;
+      key 0.6s = (0, -8deg, 0) smooth;
+      key 0.8s = (0, -4.4deg, 0) smooth;
+      key 1s = (0, 0, 0) smooth;
+    }
+    track ring_e.rotation {
+      key 0s = (0, 0, 0) smooth;
+      key 0.2s = (0, 2.4deg, 0) smooth;
+      key 0.4s = (0, 4deg, 0) smooth;
+      key 0.6s = (0, -4deg, 0) smooth;
+      key 0.8s = (0, -2.2deg, 0) smooth;
+      key 1s = (0, 0, 0) smooth;
+    }
+    track ring_f.rotation {
+      key 0s = (0, 0, 0) smooth;
+      key 0.2s = (0, -3.6deg, 0) smooth;
+      key 0.4s = (0, -6deg, 0) smooth;
+      key 0.6s = (0, 6deg, 0) smooth;
+      key 0.8s = (0, 3.3deg, 0) smooth;
+      key 1s = (0, 0, 0) smooth;
+    }
+    track neck.rotation {
+      key 0s = (0, 0, 0) smooth;
+      key 0.2s = (0, -7.2deg, 0) smooth;
+      key 0.4s = (0, -12deg, 0) smooth;
+      key 0.6s = (0, 12deg, 0) smooth;
+      key 0.8s = (0, 6.6deg, 0) smooth;
+      key 1s = (0, 0, 0) smooth;
+    }
+    track head.rotation {
+      key 0s = (0, 0, 0) smooth;
+      key 0.2s = (0, -4.8deg, 0) smooth;
+      key 0.4s = (0, -8deg, 0) smooth;
+      key 0.6s = (0, 8deg, 0) smooth;
+      key 0.8s = (0, 4.4deg, 0) smooth;
+      key 1s = (0, 0, 0) smooth;
+    }
+  }
+  export motion strike : rig.SerpentineRig {
+    purpose = action;
+    duration = 1s;
+    fps = 30;
+    loop = once;
+    cue 0.54s..0.66s event "strike" at fang as hit_window id contact;
+    cue 0.6s event "strike" at fang as impact id release;
+    cue 0.76s..1s event "recover" as cancel_window id recover;
+    cue 0.55s sound "bite_snap" at fang;
+    travel = flight((0, 0, 0, 0, 0), (0.4, 0, 0, 0, 0),
+      (0.45, 0, 0.6u, 0, 0), (0.5, 0, 1.2u, -1u, 0),
+      (0.6, 0, 0.7u, -6u, 0), (0.65, 0, 0.3u, -7u, 0),
+      (0.7, 0, 0, -7u, 0), (1, 0, 0, -7u, 0));
+    track base.rotation {
+      key 0s = (0, 0, 0) smooth;
+      key 0.4s = (5deg, 0, 0) smooth;
+      key 0.6s = (0.5deg, 0, 0) smooth;
+      key 0.74s = (0.2deg, 0, 0) smooth;
+      key 0.85s = (1deg, 0, 0) smooth;
+      key 1s = (0, 0, 0) smooth;
+    }
+    track ring_a.rotation {
+      key 0s = (0, 0, 0) smooth;
+      key 0.2s = (0, 32deg, 0) smooth;
+      key 0.4s = (0, 55deg, 0) smooth;
+      key 0.5s = (0, 44deg, 0) smooth;
+      key 0.6s = (0, 16deg, 0) smooth;
+      key 0.7s = (0, -8deg, 0) smooth;
+      key 0.85s = (0, 4deg, 0) smooth;
+      key 1s = (0, 0, 0) smooth;
+    }
+    track ring_b.rotation {
+      key 0s = (0, 0, 0) smooth;
+      key 0.2s = (0, 9deg, 0) smooth;
+      key 0.4s = (0, 14deg, 0) smooth;
+      key 0.5s = (0, 6deg, 0) smooth;
+      key 0.6s = (0, -10deg, 0) smooth;
+      key 0.7s = (0, -4deg, 0) smooth;
+      key 0.85s = (0, 5deg, 0) smooth;
+      key 1s = (0, 0, 0) smooth;
+    }
+    track ring_c.rotation {
+      key 0s = (0, 0, 0) smooth;
+      key 0.2s = (0, -77deg, 0) smooth;
+      key 0.4s = (0, -131deg, 0) smooth;
+      key 0.5s = (0, -94deg, 0) smooth;
+      key 0.6s = (0, -19deg, 0) smooth;
+      key 0.7s = (0, 27deg, 0) smooth;
+      key 0.85s = (0, -19deg, 0) smooth;
+      key 1s = (0, 0, 0) smooth;
+    }
+    track ring_d.rotation {
+      key 0s = (0, 0, 0) smooth;
+      key 0.2s = (0, 36deg, 0) smooth;
+      key 0.4s = (0, 62deg, 0) smooth;
+      key 0.5s = (0, 44deg, 0) smooth;
+      key 0.6s = (0, 13deg, 0) smooth;
+      key 0.7s = (0, -15deg, 0) smooth;
+      key 0.85s = (0, 10deg, 0) smooth;
+      key 1s = (0, 0, 0) smooth;
+    }
+    track neck.rotation {
+      key 0s = (0, 0, 0) smooth;
+      key 0.2s = (25deg, 0, 0) smooth;
+      key 0.4s = (64deg, 0, 0) smooth;
+      key 0.5s = (52deg, 0, 0) smooth;
+      key 0.6s = (22deg, 0, 0) smooth;
+      key 0.67s = (14deg, 0, 0) smooth;
+      key 0.74s = (7deg, 0, 0) smooth;
+      key 0.85s = (19deg, 0, 0) smooth;
+      key 1s = (0, 0, 0) smooth;
+    }
+    track head.rotation {
+      key 0s = (0, 0, 0) smooth;
+      key 0.2s = (-15deg, 0, 0) smooth;
+      key 0.4s = (-49deg, 0, 0) smooth;
+      key 0.5s = (-42deg, 0, 0) smooth;
+      key 0.6s = (-13deg, 0, 0) smooth;
+      key 0.67s = (-11deg, 0, 0) smooth;
+      key 0.74s = (-4deg, 0, 0) smooth;
+      key 0.85s = (-12deg, 0, 0) smooth;
+      key 1s = (0, 0, 0) smooth;
+    }
+    track jaw.rotation {
+      key 0s = (0, 0, 0) smooth;
+      key 0.2s = (-6deg, 0, 0) smooth;
+      key 0.4s = (-23deg, 0, 0) smooth;
+      key 0.5s = (-35deg, 0, 0) smooth;
+      key 0.6s = (-26deg, 0, 0) smooth;
+      key 0.67s = (-3deg, 0, 0) smooth;
+      key 0.74s = (0, 0, 0) smooth;
+      key 1s = (0, 0, 0) smooth;
+    }
+  }
+}

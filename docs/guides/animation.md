@@ -680,3 +680,65 @@ is a small animated cube with a rig, skeleton, surface, component, motion, and
 asset assembly. Use it when you need a standalone starting file. The snippets
 on this page are motion fragments and intentionally omit the surrounding
 surface and component declarations.
+
+### Drive a snail, scorpion and snake
+
+Choose entries under `std/asset/creature/` and use the filename stems as game pack IDs. Each model binds its selection in `motions`. The joints come from the family rig. No external equipment is needed.
+
+| Model | Input and response |
+| --- | --- |
+| `gastropod/snail`, `gastropod/slug` | Loop `crawl` on base and `explore` on upper. Replace exploration with `flinch` to fold the feelers. Only the snail carries a shell for `ram`, `withdraw` and `emerge`. |
+| `arthropod/scorpion`, `arthropod/spider` | Start in `guard`. Choose `walk`, `turn` or lateral `scuttle`. Play `bite` on upper over the stepping base. Use full for `lunge` and the scorpion’s tail `sting`. |
+| `serpentine/snake`, `serpentine/worm` | Switch between `watch` and `crawl`. Stop to `strike`. The snake also curls into `coil` and returns with `extend`. The worm binds four trunk rings and the snake binds six. |
+| `serpentine/tentacle` | Start in `watch`. Keep the holdfast fixed for `sweep`. Pair `coil` with `extend`. The tentacle has no traveling crawl or biting jaw. |
+
+Run this Three.js example with a manually stepped runtime and world. In a game let the runtime advance each actor once per frame. The example extracts the 7u forward leap for `strike` on level ground.
+
+```js
+const snail = await runtime.spawn('snail', { world });
+const scorpion = await runtime.spawn('scorpion', { world });
+const snake = await runtime.spawn('snake', { world });
+const events = [];
+for (const actor of [snail, scorpion, snake]) {
+  actor.onCue('*', ({ name, cue, time, anchor }) => events.push([name, cue.edge, time, anchor]));
+}
+function play(actor, action, frames) {
+  actor.stop();
+  actor.play(action, { layer: 'full', transitionDuration: 0 });
+  for (let i = 0; i < frames; i++) actor.update(1 / 120);
+}
+play(snail, 'withdraw', 72);
+play(snail, 'emerge', 120);
+scorpion.play('walk', { layer: 'base', transitionDuration: 0 });
+scorpion.play('bite', { layer: 'upper', transitionDuration: 0 });
+for (let i = 0; i < 96; i++) scorpion.update(1 / 120);
+play(scorpion, 'sting', 120);
+play(snake, 'coil', 120);
+play(snake, 'extend', 120);
+snake.play('strike', {
+  layer: 'full',
+  transitionDuration: 0,
+  travel: {
+    mode: 'extract',
+    consume({ translation: [, up, forward] }) {
+      snake.root.translateY(up).translateZ(forward);
+    },
+  },
+});
+for (let i = 0; i < 120; i++) snake.update(1 / 120);
+```
+
+Expect `sheltered` at 0.60 s, then `exposed` at 0.60 s of emergence. Hold the withdrawn pose until you start emergence. Likewise wait for `coiled` before extending and `extended` before striking. Both state changes take one second. Attack times below are seconds from each start. Read the posed anchor on the impact cue. Stop or replace an attack during the `recover` cancel window, or let it return to rest. Clear active contacts on close, including a forced stop.
+
+| Attack | Hit window | Impact | Cancel window |
+| --- | --- | --- | --- |
+| `ram` | 0.55–0.68 | `mouth` 0.60 | 0.80–1.00 |
+| `bite` | 0.34–0.48 | `bite` 0.36 | 0.60–0.80 |
+| `lunge` | 0.36–0.49 | `bite` 0.40 | 0.65–1.00 |
+| `sting` | 0.56–0.65 | `venom` 0.60 | 0.82–1.00 |
+| `strike` | 0.54–0.66 | `fang` 0.60 | 0.76–1.00 |
+| `sweep` | 0.47–0.59 | `fang` 0.52 | 0.78–1.00 |
+
+For movement, request extraction on the traveling base or full action. Rotate each local translation by the current heading and apply it once before adding the yaw delta. In Bevy consume `EntityPose.travel` at `EntityStep::Movement`. Keep the chain wave on full and use full for a sting so the tail participates. The host decides collision, damage and interruptions. Movement sounds are already timed in the clips.
+
+In Three.js and Bevy, fixed players keep the final pose of a `hold_on_last_frame` action until replacement, cancellation or removal. Play `emerge` to leave `withdraw` and `extend` to leave `coil`. A `once` action releases on the tick after its last sample. Use interrupted closes only to clear contact because the anchor may already be at rest.

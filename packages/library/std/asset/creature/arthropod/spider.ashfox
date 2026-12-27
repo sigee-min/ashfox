@@ -1,0 +1,194 @@
+ashfox 1
+model spider {
+  import "std/model/rig/arthropod" as rig;
+  import "std/model/motion/arthropod/actions" as moves;
+  import "std/core/material/finish" as finish;
+
+  surface Paint {
+    material opaque { edge_wear = 0; }
+    texture atlas {
+      density = 2; background = ink; background_alpha = 255;
+      palette {
+        ink = ramp(#19152e, warm);
+        deep = ramp(#3d284a, warm);
+        mid = ramp(#98576b, warm);
+        glow = ramp(#f95436, warm);
+        milk = ramp(#ffe3a4, warm);
+      }
+      chart mid_10x2x2 : finish.shaded_leather { fill = mid; }
+      chart deep_8x3x11 : finish.shaded_leather { fill = deep; }
+      chart ink_10x5x10 : finish.shaded_leather { fill = ink; }
+      chart deep_8x2x8 : finish.shaded_leather { fill = deep; }
+      chart glow_2x1x2 : finish.shaded_leather { fill = glow; }
+      chart glow_6x1x2 : finish.shaded_leather { fill = glow; }
+      chart ink_4x2x4 : finish.shaded_leather { fill = ink; }
+      chart deep_8x5x4 : finish.shaded_leather { fill = deep; }
+      chart mid_6x1x3 : finish.shaded_leather { fill = mid; }
+      chart glow_2x2x1 : finish.shaded_leather { fill = glow; }
+      chart milk_1x1x1 : finish.shaded_leather { fill = milk; }
+      chart mid_2x2x1 : finish.shaded_leather { fill = mid; }
+      chart milk_1x2x1 : finish.shaded_leather { fill = milk; }
+      chart mid_4x2x1 : finish.shaded_leather { fill = mid; }
+      chart glow_2x2x2 : finish.shaded_leather { fill = glow; }
+      chart ink_1x4x1 : finish.shaded_leather { fill = ink; }
+      chart mid_2x1x1 : finish.shaded_leather { fill = mid; }
+      chart mid_5x2x1 : finish.shaded_leather { fill = mid; }
+    }
+  }
+
+  component Body {
+    requires rig frame : rig.ArthropodRig;
+    requires surface skin : Paint;
+    bind bone thorax to frame.thorax;
+    bind bone head to frame.head;
+    bind bone claw_left to frame.claw_left;
+    bind bone left_leg_1 to frame.left_leg_1;
+    bind bone left_leg_1_shin to frame.left_leg_1_shin;
+    bind bone left_leg_1_foot to frame.left_leg_1_foot;
+    bind bone left_leg_2 to frame.left_leg_2;
+    bind bone left_leg_2_shin to frame.left_leg_2_shin;
+    bind bone left_leg_2_foot to frame.left_leg_2_foot;
+    bind bone left_leg_3 to frame.left_leg_3;
+    bind bone left_leg_3_shin to frame.left_leg_3_shin;
+    bind bone left_leg_3_foot to frame.left_leg_3_foot;
+    bind bone left_leg_4 to frame.left_leg_4;
+    bind bone left_leg_4_shin to frame.left_leg_4_shin;
+    bind bone left_leg_4_foot to frame.left_leg_4_foot;
+    bind bone claw_right to frame.claw_right;
+    bind bone right_leg_1 to frame.right_leg_1;
+    bind bone right_leg_1_shin to frame.right_leg_1_shin;
+    bind bone right_leg_1_foot to frame.right_leg_1_foot;
+    bind bone right_leg_2 to frame.right_leg_2;
+    bind bone right_leg_2_shin to frame.right_leg_2_shin;
+    bind bone right_leg_2_foot to frame.right_leg_2_foot;
+    bind bone right_leg_3 to frame.right_leg_3;
+    bind bone right_leg_3_shin to frame.right_leg_3_shin;
+    bind bone right_leg_3_foot to frame.right_leg_3_foot;
+    bind bone right_leg_4 to frame.right_leg_4;
+    bind bone right_leg_4_shin to frame.right_leg_4_shin;
+    bind bone right_leg_4_foot to frame.right_leg_4_foot;
+    geometry {
+      bone thorax {
+        cube plate_a { at = (-5u, 4u, -5u); size = (10u, 2u, 2u); surface = skin.mid_10x2x2; }
+        cube plate_b { at = (-5u, 4u, -2u); size = (10u, 2u, 2u); surface = skin.mid_10x2x2; }
+        cube plate_c { at = (-5u, 4u, 1u); size = (10u, 2u, 2u); surface = skin.mid_10x2x2; }
+        cube plate_d { at = (-5u, 4u, 4u); size = (10u, 2u, 2u); surface = skin.mid_10x2x2; }
+        cube waist { at = (-4u, 2u, -4u); size = (8u, 3u, 11u); surface = skin.deep_8x3x11; }
+        cube abdomen { at = (-5u, 6u, 1u); size = (10u, 5u, 10u); surface = skin.ink_10x5x10; }
+        cube dome { at = (-4u, 11u, 2u); size = (8u, 2u, 8u); surface = skin.deep_8x2x8; }
+        cube sigil { at = (-1u, 13u, 3u); size = (2u, 1u, 2u); surface = skin.glow_2x1x2; }
+        cube tailmark { at = (-1u, 13u, 7u); size = (2u, 1u, 2u); surface = skin.glow_2x1x2; }
+        cube bar { at = (-3u, 13u, 5u); size = (6u, 1u, 2u); surface = skin.glow_6x1x2; }
+      }
+      bone head {
+        cube collar { at = (-2u, 3.5u, -5.5u); size = (4u, 2u, 4u); surface = skin.ink_4x2x4; }
+        cube mask { at = (-4u, 3u, -9u); size = (8u, 5u, 4u); surface = skin.deep_8x5x4; }
+        cube crest { at = (-3u, 8u, -8u); size = (6u, 1u, 3u); surface = skin.mid_6x1x3; }
+        cube eye_left { at = (-2.5u, 5u, -10u); size = (2u, 2u, 1u); surface = skin.glow_2x2x1; }
+        cube ocellus_left { at = (-4u, 6u, -10u); size = (1u, 1u, 1u); surface = skin.milk_1x1x1; }
+        cube eye_right { at = (0.5u, 5u, -10u); size = (2u, 2u, 1u); surface = skin.glow_2x2x1; }
+        cube ocellus_right { at = (3u, 6u, -10u); size = (1u, 1u, 1u); surface = skin.milk_1x1x1; }
+      }
+      bone claw_left {
+        cube palp_left { at = (-3u, 3u, -10u); size = (2u, 2u, 1u); surface = skin.mid_2x2x1; }
+        cube fang_left { at = (-2u, 2u, -11u); size = (1u, 2u, 1u); surface = skin.milk_1x2x1; }
+      }
+      bone left_leg_1 {
+        cube left_leg_1_reach { at = (-9u, 3.5u, -4.5u); size = (4u, 2u, 1u); surface = skin.mid_4x2x1; }
+      }
+      bone left_leg_1_shin {
+        cube left_leg_1_knee { at = (-10u, 5u, -5u); size = (2u, 2u, 2u); surface = skin.glow_2x2x2; }
+        cube left_leg_1_spear { at = (-10u, 1u, -4.5u); size = (1u, 4u, 1u); surface = skin.ink_1x4x1; }
+      }
+      bone left_leg_1_foot {
+        cube left_leg_1_toe { at = (-11u, 0, -4.5u); size = (2u, 1u, 1u); surface = skin.mid_2x1x1; }
+      }
+      bone left_leg_2 {
+        cube left_leg_2_reach { at = (-10u, 3.5u, -1.5u); size = (5u, 2u, 1u); surface = skin.mid_5x2x1; }
+      }
+      bone left_leg_2_shin {
+        cube left_leg_2_knee { at = (-11u, 5u, -2u); size = (2u, 2u, 2u); surface = skin.glow_2x2x2; }
+        cube left_leg_2_spear { at = (-11u, 1u, -1.5u); size = (1u, 4u, 1u); surface = skin.ink_1x4x1; }
+      }
+      bone left_leg_2_foot {
+        cube left_leg_2_toe { at = (-12u, 0, -1.5u); size = (2u, 1u, 1u); surface = skin.mid_2x1x1; }
+      }
+      bone left_leg_3 {
+        cube left_leg_3_reach { at = (-10u, 3.5u, 1.5u); size = (5u, 2u, 1u); surface = skin.mid_5x2x1; }
+      }
+      bone left_leg_3_shin {
+        cube left_leg_3_knee { at = (-11u, 5u, 1u); size = (2u, 2u, 2u); surface = skin.glow_2x2x2; }
+        cube left_leg_3_spear { at = (-11u, 1u, 1.5u); size = (1u, 4u, 1u); surface = skin.ink_1x4x1; }
+      }
+      bone left_leg_3_foot {
+        cube left_leg_3_toe { at = (-12u, 0, 1.5u); size = (2u, 1u, 1u); surface = skin.mid_2x1x1; }
+      }
+      bone left_leg_4 {
+        cube left_leg_4_reach { at = (-9u, 3.5u, 4.5u); size = (4u, 2u, 1u); surface = skin.mid_4x2x1; }
+      }
+      bone left_leg_4_shin {
+        cube left_leg_4_knee { at = (-10u, 5u, 4u); size = (2u, 2u, 2u); surface = skin.glow_2x2x2; }
+        cube left_leg_4_spear { at = (-10u, 1u, 4.5u); size = (1u, 4u, 1u); surface = skin.ink_1x4x1; }
+      }
+      bone left_leg_4_foot {
+        cube left_leg_4_toe { at = (-11u, 0, 4.5u); size = (2u, 1u, 1u); surface = skin.mid_2x1x1; }
+      }
+      bone claw_right {
+        cube palp_right { at = (1u, 3u, -10u); size = (2u, 2u, 1u); surface = skin.mid_2x2x1; }
+        cube fang_right { at = (1u, 2u, -11u); size = (1u, 2u, 1u); surface = skin.milk_1x2x1; }
+      }
+      bone right_leg_1 {
+        cube right_leg_1_reach { at = (5u, 3.5u, -4.5u); size = (4u, 2u, 1u); surface = skin.mid_4x2x1; }
+      }
+      bone right_leg_1_shin {
+        cube right_leg_1_knee { at = (8u, 5u, -5u); size = (2u, 2u, 2u); surface = skin.glow_2x2x2; }
+        cube right_leg_1_spear { at = (9u, 1u, -4.5u); size = (1u, 4u, 1u); surface = skin.ink_1x4x1; }
+      }
+      bone right_leg_1_foot {
+        cube right_leg_1_toe { at = (9u, 0, -4.5u); size = (2u, 1u, 1u); surface = skin.mid_2x1x1; }
+      }
+      bone right_leg_2 {
+        cube right_leg_2_reach { at = (5u, 3.5u, -1.5u); size = (5u, 2u, 1u); surface = skin.mid_5x2x1; }
+      }
+      bone right_leg_2_shin {
+        cube right_leg_2_knee { at = (9u, 5u, -2u); size = (2u, 2u, 2u); surface = skin.glow_2x2x2; }
+        cube right_leg_2_spear { at = (10u, 1u, -1.5u); size = (1u, 4u, 1u); surface = skin.ink_1x4x1; }
+      }
+      bone right_leg_2_foot {
+        cube right_leg_2_toe { at = (10u, 0, -1.5u); size = (2u, 1u, 1u); surface = skin.mid_2x1x1; }
+      }
+      bone right_leg_3 {
+        cube right_leg_3_reach { at = (5u, 3.5u, 1.5u); size = (5u, 2u, 1u); surface = skin.mid_5x2x1; }
+      }
+      bone right_leg_3_shin {
+        cube right_leg_3_knee { at = (9u, 5u, 1u); size = (2u, 2u, 2u); surface = skin.glow_2x2x2; }
+        cube right_leg_3_spear { at = (10u, 1u, 1.5u); size = (1u, 4u, 1u); surface = skin.ink_1x4x1; }
+      }
+      bone right_leg_3_foot {
+        cube right_leg_3_toe { at = (10u, 0, 1.5u); size = (2u, 1u, 1u); surface = skin.mid_2x1x1; }
+      }
+      bone right_leg_4 {
+        cube right_leg_4_reach { at = (5u, 3.5u, 4.5u); size = (4u, 2u, 1u); surface = skin.mid_4x2x1; }
+      }
+      bone right_leg_4_shin {
+        cube right_leg_4_knee { at = (8u, 5u, 4u); size = (2u, 2u, 2u); surface = skin.glow_2x2x2; }
+        cube right_leg_4_spear { at = (9u, 1u, 4.5u); size = (1u, 4u, 1u); surface = skin.ink_1x4x1; }
+      }
+      bone right_leg_4_foot {
+        cube right_leg_4_toe { at = (9u, 0, 4.5u); size = (2u, 1u, 1u); surface = skin.mid_2x1x1; }
+      }
+    }
+  }
+
+  settings { density = 16; forward = north; profile = creature; }
+  skeleton = rig.Spider;
+  motions = [
+    guard: rest = moves.guard,
+    walk: stride = moves.walk,
+    turn: stride = moves.turn,
+    scuttle: stride = moves.scuttle,
+    bite: action = moves.bite,
+    lunge: action = moves.lunge
+  ];
+  use body : Body { frame = rig.ArthropodRig; skin = Paint; }
+}
