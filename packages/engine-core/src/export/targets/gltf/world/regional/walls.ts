@@ -78,6 +78,7 @@ interface Band extends Range {
 /** The upright spans of one side of a column, as keys of its line. */
 interface ColumnSide {
   /** What the neighbour leaves to be seen. */
+  readonly deck: readonly number[];
   readonly shown: readonly number[];
   /** On the border of a finest tile, what stands behind the neighbour's column. */
   readonly under: readonly number[];
@@ -130,7 +131,7 @@ const bandsOf = (mesh: TileMesh, columns: Columns, at: number, steps: boolean): 
   return bands.filter(({ low, high }) => high > low);
 };
 
-const hidden: ColumnSide = { shown: NONE, under: NONE };
+const hidden: ColumnSide = { deck: NONE, shown: NONE, under: NONE };
 
 const sideOf = (mesh: TileMesh, columns: Columns, x: number, z: number, side: Side): ColumnSide => {
   const { floorTick, contact } = mesh.spec;
@@ -153,6 +154,7 @@ const sideOf = (mesh: TileMesh, columns: Columns, x: number, z: number, side: Si
     const cover = coverOf(columns, next);
     if (cover) beside.push(cover);
   }
+  const deck: number[] = [];
   const shown: number[] = [];
   const under: number[] = [];
   // Surface-only rises can collapse into one drop. Keep an isolated
@@ -166,14 +168,16 @@ const sideOf = (mesh: TileMesh, columns: Columns, x: number, z: number, side: Si
   for (const band of bandsOf(mesh, columns, at, steps)) {
     const seen = uncovered(band, beside);
     for (const { low, high } of seen) {
-      shown.push(spanKey(low, high, band.layer, contact && low === foot, band.top));
+      (contact && band.low >= columns.ground[at]! ? deck : shown).push(
+        spanKey(low, high, band.layer, contact && low === foot, band.top),
+      );
     }
     if (inside) continue;
     for (const { low, high } of uncovered(band, seen)) {
       under.push(spanKey(low, high, band.layer, false, band.top));
     }
   }
-  return { shown, under };
+  return { deck, shown, under };
 };
 
 /**
@@ -197,7 +201,7 @@ const waterKeys = (mesh: TileMesh, columns: Columns, x: number, z: number, side:
   return [key * CLASSES + 1];
 };
 
-type Part = 'shown' | 'under' | 'water';
+type Part = 'shown' | 'deck' | 'under' | 'water';
 
 const meshLine = (mesh: TileMesh, columns: Columns, side: Side, line: number): void => {
   const alongZ = side.dx !== 0;
@@ -234,13 +238,14 @@ const meshLine = (mesh: TileMesh, columns: Columns, side: Side, line: number): v
       return;
     }
     const low = key % 2 ? FOOT_SHADE : 1;
-    solidFace(mesh, face, layer, [low, low, 1, 1]);
+    if (part === 'deck') mesh.decks.push({ face, layer, foot: low });
+    else solidFace(mesh, face, layer, [low, low, 1, 1]);
   };
   const maxRun = maxRunOf(mesh.spec);
   const sides = Array.from({ length: mesh.side }, (_, position) =>
     sideOf(mesh, columns, alongZ ? line : position, alongZ ? position : line, side),
   );
-  const solid = (part: 'shown' | 'under') => {
+  const solid = (part: 'shown' | 'deck' | 'under') => {
     const keysAt = (position: number) => {
       const spans = sides[position]![part];
       if (!spans.length) return NONE;
@@ -253,6 +258,7 @@ const meshLine = (mesh: TileMesh, columns: Columns, side: Side, line: number): v
   const wet = (position: number) =>
     waterKeys(mesh, columns, alongZ ? line : position, alongZ ? position : line, side);
   solid('shown');
+  if (sides.some((s) => s.deck.length)) solid('deck');
   runs(mesh.side, maxRun, wet, emit('water'));
   if (mesh.spec.contact && (plane === 0 || plane === mesh.side)) solid('under');
 };

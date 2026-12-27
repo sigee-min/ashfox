@@ -18,7 +18,6 @@ import { existsSync, linkSync, mkdirSync, mkdtempSync, readdirSync } from 'node:
 import { readFileSync, renameSync, rmSync, writeFileSync, appendFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import {
-  type RegionalEdits,
   type RegionalIndexPage,
   type RegionalHeader,
   REGIONAL_INDEX_FILE,
@@ -205,9 +204,7 @@ const point = (root: string, pointer: RegionalPointer, before: string | null): v
 
 export const publishRegional = async (
   root: string,
-  files:
-    | AsyncIterable<RegionalOutput>
-    | { readonly edits: RegionalEdits; readonly sourceRevision: string },
+  files: AsyncIterable<RegionalOutput>,
   options: PublishOptions = {},
 ): Promise<RegionalPublication> => {
   mkdirSync(join(root, GENERATIONS), { recursive: true });
@@ -216,17 +213,9 @@ export const publishRegional = async (
   }
   const before = currentOf(root)?.generation ?? null;
   const previous = before === null ? null : join(root, GENERATIONS, before);
-  const revision = 'edits' in files ? files.edits.revision : undefined;
-  let outputs: AsyncIterable<RegionalOutput> | Iterable<RegionalOutput>;
-  if ('edits' in files) {
-    const { edits, sourceRevision } = files;
-    if (!previous || before !== edits.revision.baseDigest)
-      throw new Error('Stale regional edit base');
-    outputs = edits.fold(sourceRevision, (path) => readFileSync(join(previous, path)));
-  } else outputs = files;
   const staging = mkdtempSync(join(root, STAGING));
   try {
-    const { pointer, indexFiles, ...tally } = await stage(outputs, staging, previous, options);
+    const { pointer, indexFiles, ...tally } = await stage(files, staging, previous, options);
     const { generation } = pointer;
     const named = await verifyGeneration(staging, pointer, options.checkGround);
     if (named !== tally.written + tally.linked + indexFiles) {
@@ -241,8 +230,6 @@ export const publishRegional = async (
         () => true,
         () => false,
       ));
-    if ('edits' in files && files.edits.revision !== revision)
-      throw new Error('Stale regional edit revision');
     if (!intact) {
       rmSync(directory, { recursive: true, force: true });
       renameSync(staging, directory);

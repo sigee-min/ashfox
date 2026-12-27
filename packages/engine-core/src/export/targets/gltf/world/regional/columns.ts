@@ -3,7 +3,7 @@
  * of the world up to its ground, and may hold spans over it.
  */
 import { LIGHT_SOLID, lightFace } from '../../../../../lighting/voxelLight';
-import { combine, FULL, NO_SPANS, type Stack } from './spans';
+import { combine, FULL, NO_SPANS } from './spans';
 import { COLUMN_FLAG, LIP_TICKS, NO_WATER } from './types';
 import type { Columns, Light, Placement, Solid } from './types';
 
@@ -68,23 +68,6 @@ const COLUMN_ARRAYS = [
   'roof',
   'wall',
 ] as const;
-
-// Terrain edits change ground and surface. Structure edits can also move an
-// enclosing span beyond the edited column. Prop lights and bridge decks are fixed.
-export function sameCover(old: Columns, next: Columns) {
-  for (const key of COLUMN_ARRAYS) {
-    if (old[key].some((n, i) => n !== next[key][i])) return false;
-  }
-  return old.spans.every((stack, i) => sameStack(stack, next.spans[i]!));
-}
-
-export const sameStack = (stack: Stack, other: Stack) =>
-  stack === other ||
-  (stack.length === other.length &&
-    stack.every(
-      ({ low, high, share }, j) =>
-        low === other[j]!.low && high === other[j]!.high && share === other[j]!.share,
-    ));
 
 /** Copies a run of columns from one square to another. */
 export const copyRun = (

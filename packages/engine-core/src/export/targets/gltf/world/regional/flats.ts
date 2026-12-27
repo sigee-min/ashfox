@@ -149,7 +149,9 @@ const emitCovers = (mesh: TileMesh, columns: Columns, facing: Facing): void => {
   rectangles(side, keys, maxRunOf(mesh.spec), ({ x0, x1, z0, z1 }) => {
     const at = columnAt(columns, x0, z0);
     const face = { facing, at: heights[at]!, a0: x0, a1: x1, b0: z0, b1: z1 };
-    solidFace(mesh, face, columns.roof[at]!);
+    const layer = columns.roof[at]!;
+    if (mesh.spec.contact) mesh.decks.push({ face, layer });
+    else solidFace(mesh, face, layer);
   });
 };
 

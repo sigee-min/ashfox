@@ -154,7 +154,6 @@ export const terrainArray = (
 const surfaceTexels = (mr: Uint8Array): Uint8Array => mr.filter((_, i) => i % 4 !== 3);
 
 interface ArchetypeArray extends ArrayPixels {
-  readonly layersFor: (tiles: readonly ArrayTile[]) => readonly number[];
   /** Layers from here on give off. */
   readonly glowFrom: number;
   /** A surface of the largest tile: it sets the tile size of the whole array. */
@@ -208,12 +207,6 @@ export const archetypeArray = (tiles: readonly ArrayTile[], file: string): Arche
     cutoffs: ordered.map((tile) => tile.cutoff),
     largest: ordered.find((tile) => tile.size === tilePx)?.surface,
     glowFrom: ordered.filter((tile) => !tile.glows).length,
-    layersFor: (items) =>
-      items.map((tile) => {
-        const layer = places.get(keyOf(tile));
-        if (layer === undefined) throw new Error('Surface outside the regional array');
-        return layer;
-      }),
     placed: tiles.map((tile) => places.get(keyOf(tile))!),
   };
 };

@@ -132,6 +132,7 @@ export const packTile = (
       wayEdgeErrorBlocks: walked.wayEdgeErrorBlocks,
       triangles: built.triangles,
       ...(built.terrainLayers.length ? { terrainLayers: built.terrainLayers } : {}),
+      deckIndices: built.deckIndices,
       closing: built.closing,
       placements: placements.length,
       pack:

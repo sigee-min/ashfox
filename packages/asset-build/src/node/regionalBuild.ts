@@ -25,9 +25,7 @@ import {
 import {
   evaluateStructureQuality,
   openRegionalWorld,
-  buildBlockHost,
   type RegionalWrite,
-  type OpenBlockHost,
   writeRegional,
   type RegionalContext,
   type RegionalPool,
@@ -63,7 +61,7 @@ import {
   type RegionalTileReply,
   type RegionalTileTask,
 } from './regionalTileTask';
-import { assertSnapshot, readSnapshot } from './snapshot';
+import { assertSnapshot } from './snapshot';
 import { loadLibraryCatalog } from './stdlib';
 import {
   assertNotAborted,
@@ -192,35 +190,7 @@ const prepareWorld = async (
       cachedTiles(work, context, jobs > 1 ? tilePool(jobs, signal)(context) : inline),
     signal,
   };
-  return { write, objectOf, encoder, work };
-};
-
-export const openBlockHost: typeof OpenBlockHost = async (file, options = {}) => {
-  if (!file.endsWith('.ashfox')) throw new Error('Select one authored world file');
-  const { epoch = 1, bytes = 64 * 1024 * 1024, signal, expectedGeneration } = options;
-  if (![epoch, bytes].every((n) => Number.isSafeInteger(n) && n > 0))
-    throw new Error('Invalid host bounds');
-  const snapshot = readSnapshot(file);
-  const { world } = snapshotWorld(snapshot);
-  const cache = createDiskCache(snapshot.root, 'memory', { noCache: true });
-  const { write, objectOf, encoder } = await prepareWorld(world, {
-    delivered: new Set(),
-    cache,
-    jobs: 1,
-    signal,
-  });
-  try {
-    const build = buildBlockHost(write, (id) => objectOf(id).object);
-    for await (const _output of build.outputs) signal?.throwIfAborted();
-    assertSnapshot(snapshot);
-    const host = await build.open(world.name, epoch, bytes);
-    if (expectedGeneration !== undefined && host.state.revision.baseDigest !== expectedGeneration)
-      throw new Error('Unexpected world generation');
-    signal?.throwIfAborted();
-    return host;
-  } finally {
-    await encoder.close();
-  }
+  return { write, encoder, work };
 };
 
 /** Lays a world out and publishes it under `root`. */

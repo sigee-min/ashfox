@@ -49,10 +49,12 @@ export interface TileMesh {
   /** The water of every body. */
   readonly water: GreedyMeshBuffers;
   /** Ground faces that are held back, to end the index list side by side. */
+  readonly decks: Closing[];
   readonly closing: Readonly<Record<RegionalSide, Closing[]>>;
 }
 
 interface Closing {
+  readonly foot?: number;
   readonly face: Face;
   readonly layer: number;
 }
@@ -79,6 +81,7 @@ export const createTileMesh = (spec: MeshSpec, side: number, bake: Bake): TileMe
     skipColors: true,
     indices: [],
   },
+  decks: [],
   closing: { east: [], west: [], south: [], north: [] },
 });
 
@@ -263,6 +266,8 @@ export const waterFace = (mesh: TileMesh, face: Face, depth: number, kind: numbe
 
 /** Appends the closing walls after all other ground, and says where each side of them stands. */
 export const appendClosing = (mesh: TileMesh): RegionalTileRecord['closing'] => {
+  for (const { face, layer, foot = 1 } of mesh.decks)
+    solidFace(mesh, face, layer, [foot, foot, 1, 1]);
   const { indices } = mesh.terrain;
   const [east, west, south, north] = REGIONAL_SIDES.map((side) => {
     const first = indices.length;

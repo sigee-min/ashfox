@@ -216,6 +216,7 @@ export interface BuiltTile {
   readonly glb: Uint8Array;
   readonly triangles: number;
   readonly terrainLayers: readonly number[];
+  readonly deckIndices: number;
   readonly closing: RegionalTileRecord['closing'];
   /** How far, in ticks, the tile may stand off the finest tiles under it. */
   readonly errorTicks: number;

@@ -23,6 +23,7 @@ interface TileGlb {
   readonly glb: Uint8Array;
   readonly triangles: number;
   readonly terrainLayers: readonly number[];
+  readonly deckIndices: number;
   readonly closing: RegionalTileRecord['closing'];
 }
 
@@ -97,6 +98,7 @@ export const tileGlb = (name: string, mesh: TileMesh, context: RegionalContext):
   return {
     terrainLayers: [...layers],
     glb: encodeRegionalGlb(compressGltfWithMeshoptSync(document)),
+    deckIndices: mesh.decks.length * 6,
     closing,
     triangles: (terrain.indices.length + water.indices.length) / 3,
   };

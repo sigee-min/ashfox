@@ -64,7 +64,7 @@ const childAt = (x: number, z: number, child: number): readonly [number, number]
   2 * z + (child >> 1),
 ];
 
-export const leafCutter = ({ plan, context, bounds, exterior, marks }: WalkInput) => {
+const leafCutter = ({ plan, context, bounds, exterior, marks }: WalkInput) => {
   const flights = new Set(plan.flights.map((flight) => flight.id));
   const kept = new Map<string, TileSlice>();
   const planned = (tx: number, tz: number) => sliceOf(regionalTile(plan, { tx, tz }), context);
