@@ -713,16 +713,12 @@ const writeFaces = (
   );
 };
 
-const writeGlb = async (
-  { id, hooks }: Pick<StructureProduct, 'id' | 'hooks'>,
+const structureGeometry = (
+  id: string,
   materials: readonly MaterialFaces[],
   layers: readonly number[],
-  targets: RegionalTarget[] | undefined,
-  role: RegionalTarget['role'],
   backings: readonly Backing[] = [],
-  buriedLights?: readonly string[],
-): Promise<Uint8Array> => {
-  await waitForMeshoptEncoder();
+) => {
   const writer = new GltfBinaryWriter({ deferVertexCache: true, repeatingBounds: true });
   const meshes: GltfMesh[] = [];
   const shell = { ashfoxRole: 'structure_shell' as const, ashfoxCastShadow: true };
@@ -761,7 +757,7 @@ const writeGlb = async (
   }
   children.push(...addBackings(writer, id, backings, { nodes, meshes, materials: gltfMaterials }));
   nodes[0]!.children = children;
-  const compiled = writer.assembleDocument({
+  return writer.assembleDocument({
     name: id,
     nodes,
     meshes,
@@ -771,6 +767,19 @@ const writeGlb = async (
     usesTextureTransform: false,
     usesGpuInstancing: false,
   });
+};
+
+const writeGlb = async (
+  { id, hooks }: Pick<StructureProduct, 'id' | 'hooks'>,
+  materials: readonly MaterialFaces[],
+  layers: readonly number[],
+  targets: RegionalTarget[] | undefined,
+  role: RegionalTarget['role'],
+  backings: readonly Backing[] = [],
+  buriedLights?: readonly string[],
+): Promise<Uint8Array> => {
+  await waitForMeshoptEncoder();
+  const compiled = structureGeometry(id, materials, layers, backings);
   const document = appendHooksToGltfDocument(compiled.document, hooks, { unitScale: 1 });
   const packed = compressGltfWithMeshoptSync({ ...compiled, document });
   targets?.push(...packedTargets(packed.document, role, buriedLights));
@@ -789,6 +798,23 @@ const propsOf = (
   });
 
 /** A structure's blocks and models, and the surface tiles its blocks show. */
+export function editGeometry(
+  product: StructureProduct,
+  layersFor: (tiles: readonly ArrayTile[]) => readonly number[],
+) {
+  const { tiles, materials, inside } = collectFaces(product);
+  const layers = layersFor(tiles);
+  const { center, halfExtent } = computePositionsBounds(materials.map((f) => f.positions));
+  return {
+    min: center.map((v, i) => v - halfExtent[i]!),
+    max: center.map((v, i) => v + halfExtent[i]!),
+    exterior: structureGeometry(product.id, materials, layers, backingsOf(product)),
+    interior: inside.length
+      ? structureGeometry(product.id + '_interior', inside, layers)
+      : undefined,
+  };
+}
+
 export const structureArchetype = (
   product: StructureProduct,
   sources: Readonly<Record<string, string>>,

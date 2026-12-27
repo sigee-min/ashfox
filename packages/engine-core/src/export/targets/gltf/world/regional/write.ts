@@ -27,6 +27,7 @@ import type {
 import { normalizeTerrain, type TileRange } from '../../../../../compiler/world/regions';
 import type { RegionalInput, RegionalPlan } from '../../../../../compiler/world/regional';
 import { sha256ByteDigest } from '../../../../../provenance/digest';
+import { captureQuads, bindQuads } from './quads';
 import { bindSources } from '../../ownership';
 import { parseGlbContainer } from '../../mesh/glb';
 import type { StructureArchetype } from '../../structure/structureArchetype';
@@ -187,6 +188,7 @@ async function* writeStructure(
   ] as const) {
     if (!make) continue;
     const bytes = await make(layers, targets);
+    if (write.edits && !outside) captureQuads(write, bytes);
     if (outside) {
       const runs = regionalClusterRuns(bytes);
       if (runs) batch = { runs, surfaces: [] };
@@ -465,6 +467,7 @@ async function* writeArchetypes(
     });
   }
   const propPages = yield* pages.write(store);
+  bindQuads(write, array.layersFor);
   return {
     archetypes: archetypes.map((k) => bindSources(k, archetypes)),
     shared,

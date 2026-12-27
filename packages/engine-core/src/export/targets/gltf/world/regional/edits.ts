@@ -4,8 +4,8 @@ import type {
 } from '../../../../../../../library/sdk/spec/gameplay/edits';
 import type {
   RegionalHeader,
+  RegionalArchetype,
   RegionalPlacement,
-  RegionalTarget,
 } from '../../../../../../../library/sdk/spec/regionalIndex';
 import type { CompiledObject } from '../../../../../compiler/directory/regionalWorld';
 import { rebuildStructure } from '../../../../../compiler/structure/edits';
@@ -16,11 +16,11 @@ import {
   resolveStructureCatalog,
 } from '../../../../../compiler/structure/tiles';
 import { bindSources } from '../../ownership';
-import { structureArchetype } from '../../structure/structureArchetype';
+import { editGeometry } from '../../structure/structureArchetype';
 import type { archetypeArray } from './arrays';
 import { turned } from './columns';
 import { fromPivot, gridLights } from './designs';
-import { structureLayers } from './maps';
+import { liveQuads } from './quads';
 import { fileRef, jsonLine } from './pack';
 import type { RegionalSurfaces } from './types';
 
@@ -64,29 +64,16 @@ export async function compileBlockPlacement(input: EditablePlacement, command: B
     source: p.archetype,
     slot: input.slot,
   };
-  // Omit absent optional fields exactly as the regional writer does.
-  const replace = (
-    design: BlockPlacement['design'],
-    files: BlockPlacement['files'],
-  ): BlockPlacement => ({
-    ...identity,
-    design: JSON.parse(JSON.stringify(design)),
-    files,
-  });
-  if (!patch.size)
-    return {
-      replacement: replace(
-        base,
-        base.files.map(() => new Uint8Array()),
-      ),
-      patch,
-      grid: source.product.grid,
+  if (!patch.size) {
+    const { bytes, ref } = liveQuads(identity, base, input.layersFor, {}, base.bounds);
+    const replacement: BlockPlacement = {
+      ...identity,
+      design: JSON.parse(JSON.stringify({ ...base, files: [...base.files, ref] })),
+      files: [...base.files.map(() => new Uint8Array()), bytes],
     };
-  const model = structureArchetype(product, source.modelSources);
-  const layers = input.layersFor(model.tiles);
-  const targets: RegionalTarget[] = [];
-  const files: Uint8Array[] = [];
-  const refs = [];
+    return { replacement, patch, grid: source.product.grid };
+  }
+  const model = editGeometry(product, input.layersFor);
   const { grid } = product;
   const meters = header.blockMeters;
   const body = spatialVolumes(
@@ -96,27 +83,30 @@ export async function compileBlockPlacement(input: EditablePlacement, command: B
     meters,
   );
   const path = 'edits/' + ticket.revision + '/' + input.slot + '/';
-  for (const [role, make] of [
-    ['exterior.glb', model.glb],
-    ['interior.glb', model.interior],
-  ] as const) {
-    if (!make) continue;
-    const bytes = await make(layers, targets);
-    const ref = fileRef({ path: path + role, bytes });
-    const original = base.files.find((f) => f.role === role && f.sha256 === ref.sha256);
-    files.push(original ? new Uint8Array() : bytes);
-    refs.push(original ?? { role, layers: structureLayers(bytes), ...ref });
-  }
+  const refs = base.files.filter((f) => f.role !== 'spatial.json');
+  const files: Uint8Array[] = refs.map(() => new Uint8Array());
   const spatial = jsonLine(body);
   files.push(spatial);
   refs.push({ role: 'spatial.json', ...fileRef({ path: path + 'spatial.json', bytes: spatial }) });
   const { all } = collectStructureLights(grid, grid.states.map(describeBlockState), {});
   const [x, z] = base.pivot;
-  const { min, max } = model.bounds;
+  const { min, max } = model;
+  const bounds: RegionalArchetype['bounds'] = {
+    min: [min[0]! - x, min[1]!, min[2]! - z],
+    max: [max[0]! - x, max[1]!, max[2]! - z],
+  };
+  const { targets, bytes, ref } = liveQuads(
+    identity,
+    base,
+    input.layersFor,
+    model,
+    bounds,
+    product.bakedMesh.buriedLights,
+  );
   const design = bindSources(
     {
       ...base,
-      bounds: { min: [min[0] - x, min[1], min[2] - z], max: [max[0] - x, max[1], max[2] - z] },
+      bounds,
       files: refs,
       targets: targets.length ? targets : undefined,
       lights: fromPivot({ lights: gridLights(grid, all) }, base.pivot).lights,
@@ -124,5 +114,10 @@ export async function compileBlockPlacement(input: EditablePlacement, command: B
     },
     header.archetypes,
   );
-  return { replacement: replace(design, files), patch, grid };
+  const replacement: BlockPlacement = {
+    ...identity,
+    design: JSON.parse(JSON.stringify({ ...design, files: [...design.files, ref] })),
+    files: [...files, bytes],
+  };
+  return { replacement, patch, grid };
 }

@@ -1,4 +1,4 @@
-import type { BlockPlacement } from '../../../../spec/gameplay/edits';
+import { LIVE_QUADS, type BlockPlacement } from '../../../../spec/gameplay/edits';
 import {
   checkRegionalDesign,
   regionalTileKey,
@@ -25,6 +25,141 @@ const placementLayout = ({ pivot, leaves, interior }: RegionalHeader['archetypes
   ]);
 
 type BlockBytes = Uint8Array<ArrayBuffer>;
+
+type LivePart = {
+  role: 'exterior' | 'interior';
+  m: number;
+  p: number;
+  count: number;
+  removed: number[];
+  indices: number;
+  vertices: number;
+  layout: string[];
+};
+
+const liveWidths: Record<string, number> = {
+  POSITION: 3,
+  NORMAL: 3,
+  TANGENT: 4,
+  TEXCOORD_0: 2,
+  COLOR_0: 4,
+  _POM_BOUNDS: 4,
+  _SKY_EDGE: 4,
+  _LIGHT_ST: 4,
+  TEXCOORD_1: 2,
+  JOINTS_0: 4,
+  WEIGHTS_0: 4,
+};
+const quadCount = (value: number) =>
+  Number.isSafeInteger(value) && value >= 0 && value <= 0xffffffff;
+
+function livePart(run: LivePart, bytes: BlockBytes, at: number) {
+  const { count, indices, vertices, layout, removed } = run;
+  const stride = layout.reduce((sum, key) => sum + liveWidths[key]!, 0);
+  if (
+    ![run.m, run.p, count, indices, vertices, stride].every(quadCount) ||
+    !count ||
+    count % 3 ||
+    indices % 6 ||
+    layout[0] !== 'POSITION' ||
+    layout[1] !== 'NORMAL' ||
+    new Set(layout).size !== layout.length ||
+    vertices % stride ||
+    vertices > indices * stride ||
+    removed.length % 2 ||
+    !['interior', 'exterior'].includes(run.role)
+  )
+    throw new Error('Invalid live geometry counts');
+  let end = 0;
+  for (let i = 0; i < removed.length; i += 2) {
+    const start = removed[i]!,
+      length = removed[i + 1]!;
+    if (
+      !quadCount(start) ||
+      !quadCount(length) ||
+      !length ||
+      start % 3 ||
+      length % 3 ||
+      start < end ||
+      start + length > count
+    )
+      throw new Error('Invalid live removal');
+    end = start + length;
+  }
+  const index = new Uint32Array(bytes.buffer, at, indices);
+  const data = new Float32Array(bytes.buffer, at + 4 * indices, vertices);
+  if (index.some((v) => v >= vertices / stride) || !data.every(Number.isFinite))
+    throw new Error('Invalid live vertex');
+  return { ...run, stride, index, data };
+}
+
+type LiveDesign = RegionalHeader['archetypes'][number];
+export const livePlacements = new WeakMap<
+  LiveDesign,
+  { source: number; path: string; parts: ReturnType<typeof livePart>[] }
+>();
+
+async function readLive(change: BlockPlacement, original: LiveDesign, bytes: BlockBytes) {
+  const { source, slot, ticket, design } = change;
+  const ref = design.files.at(-1)!;
+  const path = LIVE_QUADS + '/' + ticket.revision + '/' + slot;
+  if (
+    ref.role !== LIVE_QUADS ||
+    ref.path !== path ||
+    ref.bytes !== bytes.length ||
+    bytes.length % 4
+  )
+    throw new Error('Missing live geometry');
+  await verifiedRegionalFile(bytes, ref.sha256, path);
+  const size = new DataView(bytes.buffer).getUint32(0, true);
+  const header = JSON.parse(
+    new TextDecoder('utf-8', { fatal: true }).decode(bytes.subarray(4, 4 + size)),
+  ) as RegionalRevision & {
+    placement: string;
+    commandId: string;
+    base: number;
+    slot: number;
+    design: string;
+    bounds: LiveDesign['bounds'];
+    runs: LivePart[];
+  };
+  if (
+    !matchesBlockRevision(header, ticket) ||
+    header.base !== ticket.revision - 1 ||
+    header.slot !== slot ||
+    header.placement !== change.placement ||
+    header.commandId !== change.commandId ||
+    JSON.stringify(header.bounds) !== JSON.stringify(design.bounds) ||
+    !Array.isArray(header.runs)
+  )
+    throw new Error('Stale live geometry');
+  const { min, max } = header.bounds;
+  if (
+    min.length !== 3 ||
+    max.length !== 3 ||
+    !min.every((v, i) => Number.isFinite(v) && Number.isFinite(max[i]) && v <= max[i]!)
+  )
+    throw new Error('Invalid live bounds');
+  await verifiedRegionalFile(
+    new TextEncoder().encode(original.files.map((f) => f.sha256).join()),
+    header.design,
+    path,
+  );
+  let at = 4 + Math.ceil(size / 4) * 4;
+  const keys = new Set<string>();
+  const parts = header.runs.map((run) => {
+    const key = [run.role, run.m, run.p].join();
+    if (keys.has(key)) throw new Error('Repeated live mesh');
+    keys.add(key);
+    const part = livePart(run, bytes, at);
+    at += part.index.byteLength + part.data.byteLength;
+    return part;
+  });
+  if (at !== bytes.length) throw new Error('Invalid live payload');
+  const clean = { ...design, files: design.files.slice(0, -1) };
+  livePlacements.set(clean, { source, path, parts });
+  return clean;
+}
 
 /** Only the inactive slot of a placement can be staged. Keep payloads pinned
  * through eviction and reload, dropping the old slot on the next commit. */
@@ -66,26 +201,33 @@ export class BlockCatalog {
     )
       throw new Error('Invalid placement identity');
     const old = this.active.get(placement);
-    if (old !== undefined) for (const f of kinds[old]!.files) this.files.delete(f.path);
+    if (old !== undefined) {
+      for (const f of kinds[old]!.files) this.files.delete(f.path);
+      this.files.delete(livePlacements.get(kinds[old]!)!.path);
+    }
+    const raw = new Uint8Array(files.at(-1)!);
+    const clean = await readLive(change, original, raw);
+    this.files.set(design.files.at(-1)!.path, raw);
     const roles = new Set(['spatial.json', 'exterior.glb']);
     if (design.interior.shell) roles.add('interior.glb');
-    for (const [i, file] of design.files.entries()) {
+    for (const [i, file] of clean.files.entries()) {
       const bytes = new Uint8Array(files[i]!);
       if (!roles.delete(file.role)) throw new Error('Unexpected placement file');
       if (!bytes.length && original.files.some((f) => JSON.stringify(f) === JSON.stringify(file)))
         continue;
       if (
+        file.role !== 'spatial.json' ||
         file.path !== 'edits/' + ticket.revision + '/' + slot + '/' + file.role ||
         file.bytes !== bytes.length
       )
         throw new Error('Invalid placement file');
       await verifiedRegionalFile(bytes, file.sha256, file.path);
-      if (file.role === 'spatial.json') readSpatial(bytes);
+      readSpatial(bytes);
       this.files.set(file.path, bytes);
     }
     if (roles.size) throw new Error('Missing placement dependency');
     this.active.set(placement, slot);
-    kinds[slot] = design;
+    kinds[slot] = clean;
   }
 
   async stage(
@@ -116,7 +258,7 @@ export class BlockCatalog {
     if (bytes > limit) throw new Error('Regional edit exceeds resident budget');
     const stagedHeader = { ...header, archetypes: kinds };
     if (kinds.length - this.base > next.active.size * 2) throw new Error('Too many edit slots');
-    for (const { design } of changes) checkRegionalDesign(stagedHeader, design, true);
+    for (const { slot } of changes) checkRegionalDesign(stagedHeader, kinds[slot]!, true);
     const replacements = new Map(records.map((t) => [regionalTileKey(t.level, t.x, t.z), t]));
     const staged: RegionalSource = {
       ...source,

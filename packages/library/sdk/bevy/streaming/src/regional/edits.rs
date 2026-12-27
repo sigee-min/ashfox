@@ -421,6 +421,8 @@ fn install(
     let mut seen = HashSet::new();
     for entry in &mut change.placements {
         let slot = entry.slot;
+        let original = kinds.get(entry.source).ok_or("missing authored design")?;
+        let live = super::quads::take(entry, original, ticket)?;
         let design = &entry.design;
         if entry.ticket != *ticket
             || entry.command_id != change.command_id
@@ -456,10 +458,12 @@ fn install(
             .check_rooms_and_targets(kinds, true)
             .map_err(|e| e.to_string())?;
         if let Some(old) = source.active.insert(entry.placement.clone(), slot) {
+            source.live.remove(&old);
             for file in &kinds[old].files {
                 source.files.remove(&file.path);
             }
         }
+        source.live.insert(slot, Arc::new(live));
         let mut roles = HashSet::from(["exterior.glb", "spatial.json"]);
         if design.interior.as_ref().is_some_and(|r| r.shell) {
             roles.insert("interior.glb");
@@ -471,7 +475,8 @@ fn install(
             if data.is_empty() && kinds[entry.source].files.contains(file) {
                 continue;
             }
-            if file.bytes != data.len() as u64
+            if file.role != "spatial.json"
+                || file.bytes != data.len() as u64
                 || file.path != format!("edits/{}/{slot}/{}", ticket.revision, file.role)
             {
                 return Err("invalid placement file".into());
@@ -493,6 +498,11 @@ fn install(
     }
     if kinds.len() - base > source.active.len().saturating_mul(2) {
         return Err("too many edit slots".into());
+    }
+    for data in source.live.values() {
+        remaining = remaining
+            .checked_sub(data.bytes.len())
+            .ok_or("oversized placement edit")?;
     }
     for data in source.files.values() {
         remaining = remaining

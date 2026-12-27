@@ -1501,7 +1501,14 @@ const run = async (root: string): Promise<void> => {
         }
       }
       const empty = product.completed.map((c) => ({ ...c, bytes: new Uint8Array() }));
-      for (const invalid of [{ placements: [wrong] }, { completed: [] }, { completed: empty }])
+      const corrupt = structuredClone(product.placements);
+      corrupt[0]!.files.at(-1)!.fill(0);
+      for (const invalid of [
+        { placements: [wrong] },
+        { placements: corrupt },
+        { completed: [] },
+        { completed: empty },
+      ])
         assert.deepEqual((await prepare({ ...product, ...invalid }))(), { failure: 'unavailable' });
       if (!n) {
         const records = product.records.map((r, i) =>
@@ -1534,10 +1541,9 @@ const run = async (root: string): Promise<void> => {
       const design = live.index.header.archetypes[slot]!;
       const restored = design.files.every((f, i) => f.sha256 === base.files[i]!.sha256);
       assert.equal(restored, n === 3);
-      assert.equal(
-        product.placements[0]!.files.every((f) => !f.length),
-        restored,
-      );
+      const payload = product.placements[0]!.files;
+      assert.ok(payload.at(-1)!.length);
+      assert.equal(payload.slice(0, -1).every((f) => !f.length), restored);
       const holes = design.interior!.rooms.flatMap((r) => r.openings);
       assert.equal(
         holes.some((o) => o.id === 'north_arch_4_4_2'),

@@ -6,6 +6,7 @@ mod draw;
 mod edits;
 pub use edits::{BlockPlacement, RegionalChange};
 mod plugin;
+mod quads;
 mod query;
 mod source;
 mod spatial;
