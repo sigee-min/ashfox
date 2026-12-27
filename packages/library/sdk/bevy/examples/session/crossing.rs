@@ -52,6 +52,8 @@ struct Route {
 struct Driver {
     seat: GameSpace,
     bone: Frame,
+    joints: BTreeMap<String, Entity>,
+    solids: Vec<GameSolid>,
     riding: bool,
 }
 impl MountHost for Driver {
@@ -127,6 +129,7 @@ fn start_route(
     let eye = V::from(route.data.crossing.feet) + V::new(2.8, 3.1, 4.2);
     commands.spawn((
         Camera3d::default(),
+        bevy::core_pipeline::tonemapping::Tonemapping::AcesFitted,
         AshfoxLookCamera {
             key: look.key.clone(),
         },
@@ -204,28 +207,11 @@ fn load(
                 .find(|s| matches!(s.role, SpaceRole::Seat))
                 .expect("Missing seat")
                 .clone();
-            let frames = shape
-                .colliders
-                .iter()
-                .map(|part| match part {
-                    GameSolid::Box { bone, .. } | GameSolid::Convex { bone, .. } => {
-                        (bone.clone(), Frame::IDENTITY)
-                    }
-                })
-                .collect();
-            commands.entity(e).insert(EntityCollider {
-                body: Arc::new(SpatialBody {
-                    boxes: vec![],
-                    ports: vec![],
-                    frames,
-                    solids: shape.colliders.clone(),
-                    sockets: shape.spaces.clone(),
-                }),
-                velocity: V::ZERO,
-            });
             driver = Some(Driver {
                 seat,
                 bone: Frame::IDENTITY,
+                joints: default(),
+                solids: shape.colliders.clone(),
                 riding: false,
             });
         }
@@ -235,11 +221,52 @@ fn load(
     route.roots = Some(roots);
 }
 fn frame(w: &World, e: Entity) -> Option<Frame> {
-    let t = w.get::<GlobalTransform>(e)?.affine();
-    Some(Frame {
+    Some(world_frame(*w.get::<GlobalTransform>(e)?))
+}
+fn world_frame(transform: GlobalTransform) -> Frame {
+    let t = transform.affine();
+    Frame {
         pos: t.translation.as_dvec3().into(),
         basis: t.matrix3.to_cols_array_2d().map(|a| a.map(f64::from)),
-    })
+    }
+}
+impl Driver {
+    // Rigid GLB nodes have no animation target. Bind their published rest frames once.
+    fn bind(&mut self, w: &mut World, cart: Entity) -> Option<()> {
+        if !self.joints.is_empty() {
+            return Some(());
+        }
+        let parent = *w.get::<GlobalTransform>(cart)?;
+        let mut nodes = w.query::<&Children>();
+        let names: BTreeMap<_, _> = nodes
+            .query(w)
+            .iter_descendants(cart)
+            .filter_map(|e| Some((w.get::<Name>(e)?.as_str().to_owned(), e)))
+            .collect();
+        let mut frames = BTreeMap::new();
+        let mut joints = BTreeMap::new();
+        let bones = self.solids.iter().map(|solid| match solid {
+            GameSolid::Box { bone, .. } | GameSolid::Convex { bone, .. } => bone,
+        });
+        for key in bones.chain(std::iter::once(&self.seat.bone)) {
+            let entity = *names.get(key)?;
+            let local = w.get::<GlobalTransform>(entity)?.reparented_to(&parent);
+            frames.insert(key.clone(), world_frame(local.into()));
+            joints.insert(key.clone(), entity);
+        }
+        w.entity_mut(cart).insert(EntityCollider {
+            body: Arc::new(SpatialBody {
+                frames,
+                solids: std::mem::take(&mut self.solids),
+                sockets: vec![self.seat.clone()],
+                boxes: vec![],
+                ports: vec![],
+            }),
+            velocity: V::ZERO,
+        });
+        self.joints = joints;
+        Some(())
+    }
 }
 fn socket(w: &World, e: Entity, name: &str) -> Option<Frame> {
     frame(w, w.get::<AshfoxSocketMap>(e)?.cue_target(name).ok()?)
@@ -294,7 +321,10 @@ impl Route {
         let Some(driver) = self.ride.as_mut() else {
             return;
         };
-        let Some(bone) = socket(w, cart, &driver.seat.bone) else {
+        let Some(bone) = driver
+            .bind(w, cart)
+            .and_then(|_| frame(w, driver.joints[&driver.seat.bone]))
+        else {
             return;
         };
         driver.bone = bone;
@@ -797,7 +827,12 @@ impl Route {
                     return None;
                 };
                 let id = serde_json::json!([ids[3].key.as_str(), i]).to_string();
-                Some((id, socket(w, cart, bone)?, V::from(*min), V::from(*max)))
+                Some((
+                    id,
+                    frame(w, self.ride.as_ref()?.joints[bone])?,
+                    V::from(*min),
+                    V::from(*max),
+                ))
             })
             .collect();
         self.debug.update(w, Some(&view), || {
