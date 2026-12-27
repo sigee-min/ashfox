@@ -39,7 +39,16 @@ registerTest(
       },
     ];
     const lit = await runBrowserModule<
-      { z: V3; h: V3; sunDir: V3; sunCol: V3; mie: number; alp: number; basis: V3[] }[]
+      {
+        z: V3;
+        h: V3;
+        sunDir: V3;
+        sunCol: V3;
+        scale: number;
+        mie: number;
+        alp: number;
+        basis: V3[];
+      }[]
     >(
       `
       import * as THREE from 'three';
@@ -57,7 +66,7 @@ registerTest(
           const basis = [a.uAerialHorizonBase, a.uAerialHorizonRayleigh, a.uAerialHorizonMie, a.uAerialUpperRayleigh];
           return {
             z: u.uZenith.value.toArray(), h: u.uHorizon.value.toArray(), sunDir: u.uSunDir.value.toArray(),
-            sunCol: u.uSunColor.value.toArray(), mie: u.uMieHalo.value, alp: u.uAlpenglow.value,
+            sunCol: u.uSunColor.value.toArray(), scale: u.uSkyScale.value, mie: u.uMieHalo.value, alp: u.uAlpenglow.value,
             basis: basis.map((v) => v.value.toArray()),
           };
         });
@@ -68,8 +77,12 @@ registerTest(
       { timeStages: air.map((row) => row.stage), atmosphere: baseAtmosphere() },
     );
     const stages = air.map((row, i) => ({ ...row, ...lit[i]! }));
-    const low = stages[1]!.basis[3]!;
-    assert.ok(low[2]! > low[0]!, `upper Rayleigh blue > red at 12deg: ${low}`);
+    const low = stages[1]!.basis[3]!,
+      noon = stages[0]!.basis[3]!;
+    assert.ok(
+      noon[2]! > noon[0]! && noon[2]! / noon[0]! > low[2]! / low[0]!,
+      `upper sky warms as sun falls: ${noon} → ${low}`,
+    );
 
     const aerialExprs: string[] = [];
     const horizonPairs: { name: string; fogIdx: number; skyIdx: number }[] = [];
@@ -179,7 +192,7 @@ registerTest(
       const alpDelta = Math.exp(-0.001 * 5.5) * (cosT * cosT - 0.25);
       const alpGl = [0.24, 0.11, 0.03] as const;
       for (let c = 0; c < 3; c++) {
-        const res = fog[c]! - (sky[c]! - s.sunCol[c]! * alpGl[c]! * alpEnv * alpDelta);
+        const res = fog[c]! - s.scale * (sky[c]! - s.sunCol[c]! * alpGl[c]! * alpEnv * alpDelta);
         assert.ok(Math.abs(res) < 0.05, `${name}[${c}] residual=${res}`);
       }
     }
