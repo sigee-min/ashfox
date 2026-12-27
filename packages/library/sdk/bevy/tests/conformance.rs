@@ -311,7 +311,25 @@ fn client_gltf_label_helper_and_exit_cleanup() {
         use bevy::{
             animation::AnimatedBy,
             gltf::{GltfExtras, GltfSceneExtras},
+            world_serialization::WorldAsset,
         };
+        let action = "shield_guard";
+        for (_, scene) in w.resource::<Assets<WorldAsset>>().iter() {
+            if let Some(rig) = animation::gltf::CrowdRig::from_world(&scene.world)
+                && rig.clip(action).is_some()
+            {
+                let (mut cursor, mut cues, mut opts) = (None, Vec::new(), PlayOptions::default());
+                let mut start =
+                    |opts: &PlayOptions| rig.start(&mut cursor, action, 0., opts, e, &mut cues);
+                start(&opts).unwrap();
+                opts.extract_travel = true;
+                assert!(start(&opts).is_err());
+                assert_eq!(cues.len(), 1);
+                cursor.unwrap().cancel(e, &mut cues);
+                assert_eq!(cues[0].cue.edge, CueEdge::Open);
+                assert_eq!(cues[1].cue.edge, CueEdge::Close);
+            }
+        }
         let mut children = w.query::<&Children>();
         for (scene, extras, parent) in w.query::<(Entity, &GltfSceneExtras, &ChildOf)>().iter(w) {
             let meta: serde_json::Value = serde_json::from_str(&extras.value).unwrap();

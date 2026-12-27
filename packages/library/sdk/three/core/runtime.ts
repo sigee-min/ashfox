@@ -2,7 +2,7 @@ import type * as THREE from 'three';
 import { registerFeedback } from './gameplay/feedback';
 import { actorEngines, createActorInstance, updateUnmanagedActor } from './actor';
 import { threeAdapter, type AshfoxGltfLoaderLike } from './adapter';
-import { createInstancedGroup, createTemplateCache } from './assets';
+import { cloneAshfoxScene, createInstancedGroup, createTemplateCache } from './assets';
 import { createCrowdGroup } from './crowd';
 import {
   verifyGameBytes,
@@ -48,6 +48,41 @@ function readAshfoxManifest(doc: unknown, supplied: boolean): AshfoxManifest {
   }
   return readGameAssetsManifest(doc);
 }
+async function loadCrowdWords(
+  buffer: AshfoxCrowdOptions['batBuffer'],
+  texture: string,
+  base: string | undefined,
+  fetchFn: typeof fetch | undefined,
+) {
+  if (buffer) return buffer instanceof Uint16Array ? buffer : new Uint16Array(buffer);
+  if (!fetchFn) throw new Error('Missing fetchFn or batBuffer to load crowd BAT');
+  const res = await fetchFn(resolveRelUrl(texture, base));
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  return new Uint16Array(await res.arrayBuffer());
+}
+
+function bindCrowdExposure(handle: AshfoxCrowdHandle, release: () => void) {
+  const exposure = trackWetCrowd(handle);
+  // Decorate only the bound methods so the group's live getters stay intact.
+  const { setMatrix, setTransform, dispose } = handle;
+  handle.setMatrix = (...args) => {
+    setMatrix(...args);
+    exposure.invalidate();
+  };
+  handle.setTransform = (...args) => {
+    setTransform(...args);
+    exposure.invalidate();
+  };
+  let crowdDisposed = false;
+  handle.dispose = () => {
+    if (crowdDisposed) return;
+    crowdDisposed = true;
+    exposure.dispose();
+    dispose();
+    release();
+  };
+}
+
 interface RuntimeWorldDeps {
   readonly getManifest: () => Promise<AshfoxManifest>;
   readonly fetchFn: typeof fetch | undefined;
@@ -352,19 +387,7 @@ export function createAshfoxRuntime(opts: AshfoxRuntimeOptions): AshfoxRuntime {
     const template = await templates.acquire(url);
     let created: AshfoxCrowdHandle | undefined;
     try {
-      let words: Uint16Array;
-      if (crowdOpts?.batBuffer) {
-        words =
-          crowdOpts.batBuffer instanceof Uint16Array
-            ? crowdOpts.batBuffer
-            : new Uint16Array(crowdOpts.batBuffer);
-      } else if (fetchFn) {
-        const res = await fetchFn(resolveRelUrl(asset.crowd.texture, base));
-        if (!res.ok) throw new Error(`HTTP ${res.status}`);
-        words = new Uint16Array(await res.arrayBuffer());
-      } else {
-        throw new Error('Missing fetchFn or batBuffer to load crowd BAT');
-      }
+      const words = await loadCrowdWords(crowdOpts.batBuffer, asset.crowd.texture, base, fetchFn);
       if (disposed) throw new Error('Ashfox runtime disposed');
       const handle = createCrowdGroup(
         id,
@@ -374,28 +397,28 @@ export function createAshfoxRuntime(opts: AshfoxRuntimeOptions): AshfoxRuntime {
         maxCount,
         crowdOpts?.parent ?? opts.scene,
         crowdOpts,
+        {
+          services,
+          mount: () => {
+            const root = cloneAshfoxScene(template.scene);
+            const actor = createActorInstance(id, { template, root }, asset, template.hooks, {
+              services,
+              getManifest,
+              baseUrl: base,
+              spawnChild: (assetId) => spawnActor(assetId, { world: crowdOpts.world }, false),
+              onDispose: () => unbindEntity(root),
+            });
+            templates.retain(template);
+            bindEntity(root, crowdOpts.world);
+            return actor;
+          },
+        },
       );
-      const exposure = trackWetCrowd(handle);
-      // Decorate only the bound methods so the group's live getters stay intact.
-      const { setMatrix, setTransform, dispose } = handle;
-      handle.setMatrix = (...args) => {
-        setMatrix(...args);
-        exposure.invalidate();
-      };
-      handle.setTransform = (...args) => {
-        setTransform(...args);
-        exposure.invalidate();
-      };
-      let crowdDisposed = false;
-      handle.dispose = () => {
-        if (crowdDisposed) return;
-        crowdDisposed = true;
+      bindCrowdExposure(handle, () => {
         crowds.delete(handle);
-        exposure.dispose();
         unbindEntity(handle.root);
-        dispose();
         templates.release(template);
-      };
+      });
       created = handle;
       bindEntity(handle.root, crowdOpts.world);
       crowds.add(handle);

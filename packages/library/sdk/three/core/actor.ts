@@ -44,6 +44,7 @@ import type {
   AshfoxRigMeta,
 } from './types';
 import type { ActorServices } from './gameplay/feedback';
+import type { AshfoxServices } from './vfx';
 
 const ACTOR_LAYERS: readonly AshfoxActorLayer[] = ['base', 'upper', 'full'];
 
@@ -517,8 +518,13 @@ function applyPose(eng: LayerEngine) {
   if (grip) eng.offhand.apply(eng.equipped);
 }
 
+type CueContext = Pick<
+  LayerEngine,
+  'root' | 'fixed' | 'listeners' | 'actorTime' | 'generation' | 'cueOwner' | 'vPos' | 'vDir'
+> & { services?: Pick<AshfoxServices, 'spawnVfx' | 'playSound'> };
+
 const emitEngineCue = (
-  eng: LayerEngine,
+  eng: CueContext,
   cue: BoundCue,
   slot?: LayerSlot,
   cycle = 0,
@@ -532,10 +538,10 @@ const emitEngineCue = (
   const revision = slot?.revision;
   const anchorObj = cue.target ?? eng.root;
   if (!eng.fixed && cue.kind === 'vfx') {
-    void eng.services.spawnVfx(cue.name, anchorObj, eng.cueOwner);
+    void eng.services?.spawnVfx(cue.name, anchorObj, eng.cueOwner);
   }
   if (!eng.fixed && cue.kind === 'sound') {
-    void eng.services.playSound(cue.name, anchorObj, eng.cueOwner);
+    void eng.services?.playSound(cue.name, anchorObj, eng.cueOwner);
   }
   anchorObj.updateWorldMatrix(true, false);
   anchorObj.getWorldPosition(eng.vPos);
@@ -581,7 +587,7 @@ const activeAt = (slot: LayerSlot, phase: number) => {
 };
 
 const reconcile = (
-  eng: LayerEngine,
+  eng: CueContext,
   slot: LayerSlot,
   cycle: number,
   phase: number,
@@ -620,7 +626,7 @@ export function suspendActor(actor: AshfoxActor, removed = false) {
   retireActorCues(eng, !removed);
 }
 
-function interrupt(eng: LayerEngine, slot: LayerSlot) {
+function interrupt(eng: CueContext, slot: LayerSlot) {
   const crossing = slot.queued ? slot.cues[slot.cursor - 1] : undefined;
   slot.queued = false;
   slot.revision++;
@@ -655,7 +661,7 @@ function canUpdateActor(
 
 function advanceClock(slot: LayerSlot, dt: number, owner: boolean) {
   slot.queued = false;
-  if (!slot.action || !slot.duration) return;
+  if (!slot.clipName || !slot.duration) return;
   const { duration, cycle, time, curve, travel } = slot;
   let delta = dt * slot.timeScale;
   if (
@@ -743,6 +749,10 @@ function advanceLayers(eng: LayerEngine, dt: number) {
       reconcile(eng, slot, slot.cycle, slot.time / slot.duration, 'seek');
     advanceClock(slot, dt, active);
   }
+  consumeLayerTravel(owner, eng.travelScratch);
+}
+
+function consumeLayerTravel(owner: LayerSlot, scratch: LayerEngine['travelScratch']) {
   const { curve, travel, time, previous, duration } = owner;
   const wraps = owner.cycle - owner.previousCycle;
   if (
@@ -752,9 +762,7 @@ function advanceLayers(eng: LayerEngine, dt: number) {
     travel?.mode === 'extract' &&
     (wraps || time !== previous)
   ) {
-    travel.consume(
-      localDelta(curve, previous / duration, wraps, time / duration, eng.travelScratch),
-    );
+    travel.consume(localDelta(curve, previous / duration, wraps, time / duration, scratch));
   }
 }
 
@@ -873,15 +881,81 @@ function enterActorClip(eng: LayerEngine, slot: LayerSlot, phaseMatch: boolean, 
     }
     if (revision !== slot.revision) return;
     applyPose(eng);
-    if (phaseMatch) reconcile(eng, slot, 0, slot.time / slot.duration, 'seek');
-    else {
-      slot.ownsCues = true;
-      for (const cue of slot.cues) {
-        if (cue.phase !== 0 || revision !== slot.revision) break;
-        emitEngineCue(eng, cue, slot);
-      }
+    enterLayerCues(eng, slot, phaseMatch, revision);
+  }
+}
+
+function enterLayerCues(eng: CueContext, slot: LayerSlot, phaseMatch: boolean, revision: number) {
+  if (phaseMatch) reconcile(eng, slot, slot.cycle, slot.time / slot.duration, 'seek');
+  else {
+    slot.ownsCues = true;
+    for (const cue of slot.cues) {
+      if (cue.phase !== 0 || revision !== slot.revision) break;
+      emitEngineCue(eng, cue, slot);
     }
   }
+}
+
+/** The same layer can be sampled by a BAT or by an individual mixer. Mounting
+ * changes the pose target only. The authored clock and cue owner stay put. */
+export function createCrowdLayer() {
+  return createLayerSlot('full');
+}
+
+export function prepareCrowdLayer(
+  actor: AshfoxActor,
+  clip: THREE.AnimationClip,
+  duration: number,
+  mask?: readonly string[],
+) {
+  const eng = actorEngines.get(actor)!;
+  const cached = getCachedClip(eng, clip, 'full', 0, duration, mask);
+  const cues = bindCues(clip, eng);
+  const action = eng.mixer.clipAction(cached);
+  return (slot: LayerSlot) => {
+    applyAshfoxLoop(action, slot.loop);
+    slot.action = action.reset().play();
+    slot.cues = cues;
+    eng.layers.full = slot;
+    eng.pose.grip = true;
+    eng.generation = slot.generation;
+    applyPose(eng);
+  };
+}
+
+export function detachCrowdLayer(actor: AshfoxActor) {
+  const eng = actorEngines.get(actor)!;
+  const slot = eng.layers.full;
+  eng.layers.full = createLayerSlot('full');
+  slot.action?.stop();
+  slot.action = null;
+}
+
+export function stepCrowdLayer(
+  slot: LayerSlot,
+  dt: number,
+  scratch: LayerEngine['travelScratch'],
+  actor?: AshfoxActor,
+) {
+  if (slot.loop && slot.duration && loopCount(slot, dt * slot.timeScale) < 0)
+    throw new RangeError('Crowd loop overflow');
+  advanceClock(slot, dt, true);
+  consumeLayerTravel(slot, scratch);
+  if (slot.queued && nextEdge(slot) === Infinity) slot.queued = false;
+  if (actor) applyPose(actorEngines.get(actor)!);
+}
+
+export function deliverCrowdLayer(
+  eng: CueContext,
+  slot: LayerSlot,
+  operation: 'start' | 'advance' | 'stop',
+) {
+  if (operation === 'stop') return interrupt(eng, slot);
+  if (operation === 'start')
+    return enterLayerCues(eng, slot, !!(slot.time || slot.cycle), slot.revision);
+  while (nextEdge(slot) !== Infinity)
+    emitEngineCue(eng, slot.cues[slot.cursor++]!, slot, slot.edgeCycle);
+  slot.queued = false;
 }
 
 const startEngineClip = (

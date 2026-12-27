@@ -52,31 +52,10 @@ export function queueCrowdSlot(attr: THREE.InstancedBufferAttribute, index: numb
   }
 }
 
-export function setCrowdRecord(
-  attr: THREE.InstancedBufferAttribute,
-  index: number,
-  x: number,
-  y: number,
-  z: number,
-  w: number,
-): boolean {
-  if (
-    attr.getX(index) === Math.fround(x) &&
-    attr.getY(index) === Math.fround(y) &&
-    attr.getZ(index) === Math.fround(z) &&
-    attr.getW(index) === Math.fround(w)
-  )
-    return false;
-  attr.setXYZW(index, x, y, z, w);
-  queueCrowdSlot(attr, index);
-  return true;
-}
-
 export interface CrowdSkinBinding {
   readonly clips: ReadonlyMap<string, AshfoxCrowdMeta['clips'][string]>;
   readonly words: Uint16Array;
   readonly batTex: THREE.DataTexture;
-  readonly timeRef: { value: number };
   readonly normScale: THREE.Vector3;
 }
 
@@ -105,7 +84,6 @@ export function createCrowdBinding(
     clips: new Map(Object.entries(crowd.clips)),
     words: batWords,
     batTex,
-    timeRef: { value: 0 },
     normScale: crowd.normalScale
       ? new THREE.Vector3(crowd.normalScale[0], crowd.normalScale[1], crowd.normalScale[2])
       : new THREE.Vector3(1, 1, 1),

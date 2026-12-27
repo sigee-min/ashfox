@@ -13,7 +13,7 @@ use crate::regional::plugin::AshfoxRegionalState;
 use crate::regional::query::AshfoxRegionalGround;
 use crate::regional::world::OpenWorld;
 use ashfox_bevy_animation::{AshfoxAnimationActor, AshfoxGraphCache, gltf::ActorScene};
-use ashfox_bevy_animation::{AshfoxSocketAttachment, PlaybackCursor};
+use ashfox_bevy_animation::{AshfoxSocketAttachment, CrowdMember, PlayOptions, PlaybackCursor};
 use ashfox_bevy_foundation::FloatingOriginObserver;
 use ashfox_bevy_foundation::regional::{
     REGIONAL_WALK_RADIUS, RegionalCell, RegionalHeader, RegionalPlacement, plan_regional_walk,
@@ -64,10 +64,24 @@ struct Actor {
     mounted: bool,
     crowd: Vec<Entity>,
     root: Entity,
-    action: Option<&'static str>,
+    action: Option<String>,
+    revision: u64,
     /// Its meshes and the shelter they are tagged with.
     meshes: Vec<Entity>,
     shelter: u8,
+}
+
+impl Actor {
+    fn retire(self, commands: &mut Commands) {
+        if let Some(cursor) = self.cursor {
+            let mut cues = Vec::new();
+            cursor.cancel(self.root, &mut cues);
+            for cue in cues {
+                commands.trigger(cue);
+            }
+        }
+        commands.entity(self.root).try_despawn();
+    }
 }
 
 /// Those of one open world.
@@ -119,8 +133,8 @@ impl Actors {
         });
     }
     pub(crate) fn clear(&mut self, commands: &mut Commands) {
-        for actor in self.living.values() {
-            commands.entity(actor.root).try_despawn();
+        for (_, actor) in self.living.drain() {
+            actor.retire(commands);
         }
         *self = Self::default();
     }
@@ -134,6 +148,7 @@ pub(crate) struct Stage<'w, 's> {
     spawner: Res<'w, bevy::world_serialization::WorldInstanceSpawner>,
     upload: gpu::Upload<'w>,
     observer: Query<'w, 's, &'static Transform, With<FloatingOriginObserver>>,
+    members: Query<'w, 's, &'static mut CrowdMember>,
     attachments: Query<'w, 's, &'static AshfoxSocketAttachment>,
     ground: Res<'w, AshfoxRegionalGround>,
     time: Option<Res<'w, Time>>,
@@ -212,11 +227,17 @@ pub(crate) fn move_actors(
         let mut actor = living.remove(&now.who).unwrap_or_else(|| {
             let scope = DespawnOnExit(AshfoxWorldPhase::Active);
             let root = commands
-                .spawn((FloatingOriginRoot, Visibility::Inherited, scope))
+                .spawn((
+                    FloatingOriginRoot,
+                    Visibility::Inherited,
+                    scope,
+                    CrowdMember::new(now.archetype),
+                ))
                 .id();
             Actor {
                 root,
                 action: None,
+                revision: 0,
                 meshes: Vec::new(),
                 shelter: 0,
                 cursor: None,
@@ -231,35 +252,54 @@ pub(crate) fn move_actors(
         let close = eye.is_some_and(|eye| {
             eye.distance(transform.translation) < if actor.mounted { 5. } else { 4. }
         });
-        let eligible = batch.can_draw(now.action);
-        let individual =
-            close || stage.attachments.iter().any(|a| a.host == actor.root) || !eligible;
-        let previous = actor.action.replace(now.action);
-        let actions = header.archetypes[now.archetype]
-            .behaviour
-            .as_ref()
-            .map(|b| &b["actions"]);
-        let clip = |name: &str| actions.and_then(|a| a[name].as_str()).unwrap_or_default();
+        let member = stage.members.get(actor.root).ok();
+        let (revision, request) = member.map_or((0, None), CrowdMember::request);
+        let action = request.map_or(now.action, |r| r.action.as_str());
+        let options = request.map(|r| &r.options);
+        let phase = request.map_or(now.phase, |r| r.phase);
+        if batch.rig.clip(action).is_none() {
+            bevy::log::error!("regional actor {}: missing action {action}", actor.root);
+            next.insert(now.who, actor);
+            continue;
+        }
+        let eligible = batch.can_draw(action)
+            && !request.is_some_and(|r| r.contacts || r.options.needs_individual());
+        let individual = close
+            || member.is_some_and(|m| m.individual)
+            || stage.attachments.iter().any(|a| a.host == actor.root)
+            || !eligible;
+        let changed = actor.revision != revision || actor.action.as_deref() != Some(action);
+        let previous = actor.action.as_deref();
+        let first = previous.is_none();
+        let clip = |name: &str| batch.rig.clip(name).map_or("", |(c, _)| c.id.as_str());
         if let Ok((mut controller, mut player)) = stage.players.get_mut(actor.root) {
             let entering = controller.is_added();
             if entering && let Some((old, cursor)) = previous.zip(actor.cursor.take()) {
-                if let Err(e) =
-                    controller.follow(None, (old, clip(old)), 0., &stage.cache, &mut player)
-                {
+                if let Err(e) = controller.follow(
+                    None,
+                    (old, clip(old)),
+                    (0., None),
+                    &stage.cache,
+                    &mut player,
+                ) {
                     bevy::log::error!("regional actor {}: {e}", actor.root);
                 }
                 controller.resume_action(old, cursor, &mut player);
             }
-            if (previous != Some(now.action) || (entering && actor.frame.is_none()))
+            if (changed || (entering && actor.frame.is_none()))
                 && let Err(e) = controller.follow(
                     previous,
-                    (now.action, clip(now.action)),
-                    now.phase,
+                    (action, clip(action)),
+                    (phase, options),
                     &stage.cache,
                     &mut player,
                 )
             {
                 bevy::log::error!("regional actor {}: {e}", actor.root);
+            }
+            if changed {
+                actor.action = Some(action.to_owned());
+                actor.revision = revision;
             }
             if entering {
                 actor.frame = None;
@@ -270,7 +310,7 @@ pub(crate) fn move_actors(
             }
             if !entering
                 && !individual
-                && let Some(cursor) = controller.crowd_cursor(now.action)
+                && let Some(cursor) = controller.crowd_cursor(action)
             {
                 actor.cursor = Some(cursor);
                 actor.frame = None;
@@ -308,27 +348,38 @@ pub(crate) fn move_actors(
             look.apply(&mut root);
             actor.mounted = true;
         }
-        if eligible {
-            if actor.cursor.is_none() || (previous != Some(now.action) && actor.frame.is_some()) {
-                let duration = batch.rig.clip(now.action).unwrap().0.duration;
-                let offset = if previous.is_none() && duration > 0. {
-                    now.phase.rem_euclid(duration)
-                } else {
-                    0.
-                };
-                actor.cursor = Some(batch.rig.start(
-                    previous.zip(actor.cursor.take()),
-                    now.action,
-                    offset,
-                    actor.root,
-                    &mut cues,
-                ));
+        // Loading a graph may span ticks. Keep the outgoing batch alive and
+        // advancing until the graph can accept the new action.
+        if eligible && (actor.cursor.is_none() || (changed && actor.frame.is_some())) {
+            let offset = if first || request.is_some() {
+                phase
+            } else {
+                0.
+            };
+            match batch.rig.start(
+                &mut actor.cursor,
+                action,
+                offset,
+                options.unwrap_or(&PlayOptions::default()),
+                actor.root,
+                &mut cues,
+            ) {
+                Ok(()) => {
+                    actor.action = Some(action.to_owned());
+                    actor.revision = revision;
+                }
+                Err(error) => bevy::log::error!("regional actor {}: {error}", actor.root),
             }
-            let cursor = actor.cursor.as_mut().expect("started crowd action");
-            batch
-                .rig
-                .advance(cursor, actor.root, now.action, step as f32, &mut cues);
-            let frame = batch.meta.clips[now.action].frame(cursor.seconds());
+        }
+        if let Some(cursor) = &mut actor.cursor {
+            cursor.advance(actor.root, step as f32, &mut cues);
+            let frame = batch.meta.clips[actor.action.as_deref().expect("active crowd action")]
+                .frame(cursor.seconds());
+            if let Some(delta) = cursor.take_travel()
+                && let Ok(mut member) = stage.members.get_mut(actor.root)
+            {
+                member.accumulate(delta);
+            }
             let last = actor.frame.replace(frame).unwrap_or(frame);
             batch.draw(
                 &mut commands,
@@ -348,7 +399,7 @@ pub(crate) fn move_actors(
         next.insert(now.who, actor);
     }
     for gone in living.into_values() {
-        commands.entity(gone.root).try_despawn();
+        gone.retire(&mut commands);
     }
     for batch in picture.actors.batches.values().flatten() {
         batch.commit(

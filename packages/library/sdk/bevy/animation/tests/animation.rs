@@ -209,8 +209,8 @@ fn parity_layers_cues_rejection_sockets_and_1000_handles() {
     );
     pl(&mut app, "slash", Upper, 0.0, true, 1.0).unwrap();
     assert!(
-        app.world()
-            .get::<A>(a)
+        app.world_mut()
+            .get_mut::<A>(a)
             .unwrap()
             .crowd_cursor("walk")
             .is_none()
@@ -231,6 +231,37 @@ fn parity_layers_cues_rejection_sockets_and_1000_handles() {
     assert!(st(&app).outgoing_clip.is_none() && step(&mut app, 2.5) == l7);
     pl(&mut app, "walk", Base, 0.0, false, 1.0).unwrap();
     assert_eq!(st(&app).time, 0.0);
+    stop(&mut app);
+    pl(&mut app, "timeline", Base, 0., false, 1.).unwrap();
+    assert_eq!(step(&mut app, 0.25), "0:start:point,0:a:open");
+    let mut motion = app
+        .world_mut()
+        .get_mut::<A>(a)
+        .unwrap()
+        .crowd_cursor("timeline")
+        .unwrap();
+    let mut edges = Vec::new();
+    motion.advance(a, 2.25, &mut edges);
+    assert_eq!(motion.cycle(), 2);
+    assert_eq!(motion.take_travel().unwrap().translation.y, 2.5);
+    assert!(motion.take_travel().is_none());
+    assert_eq!(
+        edges
+            .iter()
+            .map(|e| format!("{}:{}:{:?}", e.cue.cycle, e.event_id, e.cue.edge).to_lowercase())
+            .collect::<Vec<_>>()
+            .join(" "),
+        fixture.steps[2].2
+    );
+    pl(&mut app, "timeline", Base, 0., false, 1.).unwrap();
+    app.world_mut()
+        .run_system_once(move |mut q: AQ| {
+            let (mut actor, mut player) = q.get_mut(a).unwrap();
+            actor.resume_action("timeline", motion.clone(), &mut player);
+        })
+        .unwrap();
+    stop(&mut app);
+    assert_eq!(step(&mut app, 0.), "2:b:close:interrupt");
     pl(&mut app, "timeline", Base, 0., false, 1.).unwrap();
     for (op, value, expected) in fixture.steps {
         match op.as_str() {
@@ -254,8 +285,8 @@ fn parity_layers_cues_rejection_sockets_and_1000_handles() {
         "base:0:footstep_l@0.4,base:0:footstep_r@0.9"
     );
     let cursor = app
-        .world()
-        .get::<A>(a)
+        .world_mut()
+        .get_mut::<A>(a)
         .unwrap()
         .crowd_cursor("walk")
         .unwrap();

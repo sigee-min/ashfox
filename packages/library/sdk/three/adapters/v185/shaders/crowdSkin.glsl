@@ -1,8 +1,6 @@
 uniform sampler2D uBatTex;
-uniform float uBatTime;
 uniform vec3 uBatNormalScale;
-attribute vec4 aBatClip;
-attribute vec4 aBatState;
+attribute float aBatFrame;
 #ifndef USE_SKINNING
 attribute vec4 skinIndex;
 attribute vec4 skinWeight;
@@ -11,14 +9,9 @@ vec4 ashfoxBatTexel(int bone, int rowOff, int row) {
   return texelFetch(uBatTex, ivec2(bone * 3 + rowOff, row), 0);
 }
 void ashfoxBatFrame(out int r0, out int r1, out float frac) {
-  float dur = max(aBatClip.z, 0.0001);
-  float el = max(0.0, (uBatTime - aBatState.x) * aBatState.y);
-  float loc = aBatClip.w > 0.5 ? mod(el, dur) : min(el, dur);
-  float fmax = max(0.0, aBatClip.y - 1.0);
-  float fr = clamp((loc / dur) * fmax, 0.0, fmax);
-  r0 = int(aBatClip.x) + int(floor(fr));
-  r1 = int(aBatClip.x) + int(min(floor(fr) + 1.0, fmax));
-  frac = fract(fr);
+  r0 = int(floor(aBatFrame));
+  r1 = int(ceil(aBatFrame));
+  frac = fract(aBatFrame);
 }
 // STEP visibility comes from r0. Only a visible-to-hidden edge needs
 // the incoming sibling's full parent transform from the same panel.
@@ -41,7 +34,7 @@ int batNextBone(int bone, int r1, vec4 fromRow, out vec4 toRow) {
 }
 vec3 ashfoxSkinPos(vec3 pos) {
   float sw = skinWeight.x + skinWeight.y + skinWeight.z + skinWeight.w;
-  if (sw <= 0.0 || aBatClip.y <= 0.0) return pos;
+  if (sw <= 0.0 || aBatFrame < 0.0) return pos;
   int r0; int r1; float frac; ashfoxBatFrame(r0, r1, frac);
   vec4 p4 = vec4(pos, 1.0); vec3 acc = vec3(0.0);
   for (int i = 0; i < 4; i++) {
@@ -63,7 +56,7 @@ vec3 ashfoxSkinPos(vec3 pos) {
 }
 vec3 ashfoxSkinDir(vec3 dir, bool useCofactor) {
   float sw = skinWeight.x + skinWeight.y + skinWeight.z + skinWeight.w;
-  if (sw <= 0.0 || aBatClip.y <= 0.0) return dir;
+  if (sw <= 0.0 || aBatFrame < 0.0) return dir;
   int r0; int r1; float frac; ashfoxBatFrame(r0, r1, frac);
   vec3 acc = vec3(0.0);
   for (int i = 0; i < 4; i++) {
