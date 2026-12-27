@@ -57,7 +57,8 @@ pub(crate) struct TerrainParams {
 }
 
 #[derive(Asset, AsBindGroup, TypePath, Clone, Debug)]
-pub(crate) struct RegionalTerrain {
+/// The regional texture arrays and lighting shared by static and editable terrain.
+pub struct RegionalTerrain {
     #[uniform(100)]
     params: TerrainParams,
     #[texture(101, dimension = "2d_array")]
@@ -92,6 +93,9 @@ impl MaterialExtension for RegionalTerrain {
         _key: MaterialExtensionKey<Self>,
     ) -> Result<(), SpecializedMeshPipelineError> {
         use super::mesh::{GRID, LIGHT, SURFACE};
+        if layout.0.contains(super::voxel_material::ORDINAL) {
+            return Ok(());
+        }
         descriptor.vertex.buffers = vec![layout.0.get_layout(&[
             GRID.at_shader_location(0),
             SURFACE.at_shader_location(1),
@@ -179,14 +183,24 @@ pub(crate) fn water_material() -> AshfoxWaterMaterial {
     )
 }
 
+#[derive(bevy::ecs::system::SystemParam)]
+pub(crate) struct Surfaces<'w> {
+    terrain: Option<ResMut<'w, Assets<RegionalTerrainMaterial>>>,
+    clusters: Option<ResMut<'w, Assets<super::clusters::ClusterMaterial>>>,
+    water: Option<ResMut<'w, Assets<AshfoxWaterMaterial>>>,
+    ground: Option<ResMut<'w, Assets<super::voxel_material::Ground>>>,
+    shells: Option<ResMut<'w, Assets<super::voxel_material::Shell>>>,
+    panes: Option<ResMut<'w, Assets<super::voxel_material::Pane>>>,
+    details: Option<ResMut<'w, Assets<super::trim::Detail>>>,
+    windows: Option<ResMut<'w, Assets<super::trim::Window>>>,
+}
+
 /// Carries the look plan and the weather into the two materials.
 pub(crate) fn sync_surfaces(
     registry: Option<Res<AshfoxLookRegistry>>,
     look: Res<AshfoxRegionalLook>,
     (weather, time): (Option<Res<AshfoxWetnessState>>, Option<Res<Time>>),
-    terrain: Option<ResMut<Assets<RegionalTerrainMaterial>>>,
-    clusters: Option<ResMut<Assets<super::clusters::ClusterMaterial>>>,
-    water: Option<ResMut<Assets<AshfoxWaterMaterial>>>,
+    assets: Surfaces,
     state: Res<crate::regional::plugin::AshfoxRegionalState>,
 ) {
     let plan = registry.as_ref().and_then(|r| r.get(&look.key));
@@ -199,17 +213,39 @@ pub(crate) fn sync_surfaces(
     };
     let seconds = time.map_or(0.0, |t| t.elapsed_secs());
     let weather = weather.map_or_else(|| AshfoxWetnessState::from_plan(plan), |w| *w);
-    if let Some(mut materials) = clusters {
+    let update = |material: &mut ashfox_bevy_look::AshfoxWetMaterial| {
+        material.extension.layers.glow_gain = plan.emissive.stage_gain;
+        material
+            .extension
+            .params
+            .apply_state(plan, weather, seconds);
+    };
+    if let Some(mut materials) = assets.clusters {
         for (_, material) in materials.iter_mut() {
-            material.base.extension.layers.glow_gain = plan.emissive.stage_gain;
-            material
-                .base
-                .extension
-                .params
-                .apply_state(plan, weather, seconds);
+            update(&mut material.base);
         }
     }
-    if let Some(mut materials) = terrain
+    if let Some(mut materials) = assets.shells {
+        for (_, material) in materials.iter_mut() {
+            update(&mut material.base);
+        }
+    }
+    if let Some(mut materials) = assets.details {
+        for (_, material) in materials.iter_mut() {
+            update(&mut material.base);
+        }
+    }
+    if let Some(mut materials) = assets.windows {
+        for (_, material) in materials.iter_mut() {
+            material.base.extension.params.apply_plan(plan);
+        }
+    }
+    if let Some(mut materials) = assets.panes {
+        for (_, material) in materials.iter_mut() {
+            material.base.extension.params.apply_plan(plan);
+        }
+    }
+    if let Some(mut materials) = assets.terrain
         && let Some(mut material) = materials.get_mut(&surfaces.terrain)
     {
         // A full baked pool is lit as by one candela at one metre, in the units of the lamps.
@@ -219,8 +255,15 @@ pub(crate) fn sync_surfaces(
         material.extension.params.tint.x = 1.0 - plan.emissive.emission_level;
         material.extension.params.tint.y = plan.emissive.stage_gain;
         material.extension.wet.apply_state(plan, weather, seconds);
+        if let Some(mut pages) = assets.ground {
+            for (_, page) in pages.iter_mut() {
+                page.base.extension.params.lamp = material.extension.params.lamp;
+                page.base.extension.params.tint = material.extension.params.tint;
+                page.base.extension.wet = material.extension.wet;
+            }
+        }
     }
-    if let Some(mut materials) = water
+    if let Some(mut materials) = assets.water
         && let Some(mut material) = materials.get_mut(&surfaces.water)
     {
         let params = &mut material.extension.params;

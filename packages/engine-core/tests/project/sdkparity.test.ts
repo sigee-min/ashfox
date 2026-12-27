@@ -190,15 +190,18 @@ const producerSubsets: [string, string][] = [];
   assert.equal(profile.content, readRepo(`packages/library/sdk/${profile.fileName}`));
   // A module of a crate that the list leaves out breaks the emitted workspace.
   const emitted = new Set(bevyAll.map((f) => f.fileName));
-  const sources = fs.readdirSync('packages/library/sdk/bevy', {
-    recursive: true,
-    encoding: 'utf8',
-  });
-  const shipped = /^(?!(?:examples\/)?target\/)(.*\/)?(src|examples)\/.*\.(rs|wgsl)$/;
-  assert.deepEqual(
-    sources.filter((f) => shipped.test(f) && !emitted.has(`bevy/${f}`)),
-    [],
-  );
+  for (const crate of ['bevy', 'voxel-core']) {
+    const sources = fs.readdirSync(`packages/library/sdk/${crate}`, {
+      recursive: true,
+      encoding: 'utf8',
+    });
+    const shipped = /^(?!(?:examples\/)?target\/)(.*\/)?(src|examples)\/.*\.(rs|wgsl)$/;
+    assert.ok(emitted.has(`${crate}/Cargo.toml`));
+    assert.deepEqual(
+      sources.filter((f) => shipped.test(f) && !emitted.has(`${crate}/${f}`)),
+      [],
+    );
+  }
   // 1c. Phase 2 producer inventory, nested shader aliases, execution, removal & fail-closed errors.
   const host = globalThis as { ASHFOX_SDK_LIBRARY?: Readonly<Record<string, string | undefined>> };
   const baseLib = host.ASHFOX_SDK_LIBRARY!;

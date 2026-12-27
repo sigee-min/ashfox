@@ -275,6 +275,7 @@ dependencies = [
  "ashfox-bevy-animation",
  "ashfox-bevy-foundation",
  "ashfox-bevy-look",
+ "ashfox-voxel-core",
  "bevy",
  "serde",
  "serde_json",
@@ -292,6 +293,10 @@ dependencies = [
  "serde_json",
  "unicode-segmentation",
 ]
+
+[[package]]
+name = "ashfox-voxel-core"
+version = "0.1.0"
 
 [[package]]
 name = "assert_type_match"

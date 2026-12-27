@@ -47,7 +47,7 @@ const addBevyAllowlist = (repoRoot, entries) => {
     if (!fs.existsSync(fullPath)) {
       throw new Error(`Missing allowlisted Bevy SDK file: packages/library/sdk/bevy/${rel}`);
     }
-    entries[`bevy/${rel}`] = readText(fullPath);
+    entries[path.posix.join('bevy', rel)] = readText(fullPath);
   }
 };
 

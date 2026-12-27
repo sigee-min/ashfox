@@ -16,6 +16,26 @@ import { readEmbeddedSource } from '../library';
 
 /** Explicit allowlist of Bevy `=0.20.1` workspace files shipped in SDK and game bundles. */
 export const BEVY_WORKSPACE_FILES: readonly string[] = Object.freeze([
+  '../voxel-core/Cargo.toml',
+  '../voxel-core/README.md',
+  '../voxel-core/examples/vectors.rs',
+  '../voxel-core/examples/web/main.rs',
+  '../voxel-core/examples/web/query.rs',
+  '../voxel-core/examples/web/records.rs',
+  '../voxel-core/src/compact.rs',
+  '../voxel-core/src/delta.rs',
+  '../voxel-core/src/ground.rs',
+  '../voxel-core/src/lattice.rs',
+  '../voxel-core/src/lib.rs',
+  '../voxel-core/src/light.rs',
+  '../voxel-core/src/mesh.rs',
+  '../voxel-core/src/navigation.rs',
+  '../voxel-core/src/projection.rs',
+  '../voxel-core/src/query.rs',
+  '../voxel-core/src/shade.rs',
+  '../voxel-core/src/sky.rs',
+  '../voxel-core/src/transaction.rs',
+  '../voxel-core/src/wire.rs',
   'Cargo.lock',
   'Cargo.toml',
   'animation/Cargo.toml',
@@ -99,6 +119,7 @@ export const BEVY_WORKSPACE_FILES: readonly string[] = Object.freeze([
   'look/src/render.rs',
   'look/src/water.wgsl',
   'look/src/water_material.rs',
+  'look/src/voxel_shade.wgsl',
   'look/src/wet.wgsl',
   'look/src/wet_material.rs',
   'src/audio/graph.rs',
@@ -126,6 +147,14 @@ export const BEVY_WORKSPACE_FILES: readonly string[] = Object.freeze([
   'streaming/src/lib.rs',
   'streaming/src/regional.rs',
   'streaming/src/regional/draw.rs',
+  'streaming/src/regional/draw/voxel.rs',
+  'streaming/src/regional/draw/voxel.wgsl',
+  'streaming/src/regional/draw/voxel_material.rs',
+  'streaming/src/regional/voxels.rs',
+  'streaming/src/regional/voxels/resident.rs',
+  'streaming/src/regional/voxels/trim.rs',
+  'streaming/src/regional/draw/trim.rs',
+  'streaming/src/regional/draw/trim.wgsl',
   'streaming/src/regional/draw/actors.rs',
   'streaming/src/regional/draw/actors/bat.rs',
   'streaming/src/regional/draw/actors/gpu.rs',
@@ -355,9 +384,10 @@ export const emitBevySdk = (options?: SdkGenerationOptions): readonly GeneratedS
     options?.classPrefix ? { classPrefix: options.classPrefix } : undefined,
   );
   const files: GeneratedSdkFile[] = BEVY_WORKSPACE_FILES.map((rel) => {
-    const raw = readEmbeddedSource(`bevy/${rel}`);
+    const fileName = rel.startsWith('../') ? rel.slice(3) : `bevy/${rel}`;
+    const raw = readEmbeddedSource(fileName);
     const content = rel === 'src/lib.rs' ? `${raw}\npub mod hooks;\n` : raw;
-    return Object.freeze({ target: 'bevy' as const, fileName: `bevy/${rel}`, content });
+    return Object.freeze({ target: 'bevy' as const, fileName, content });
   });
   files.push(
     Object.freeze({

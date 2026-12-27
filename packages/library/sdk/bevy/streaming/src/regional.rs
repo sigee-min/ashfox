@@ -12,6 +12,9 @@ mod source;
 mod spatial;
 mod stream;
 mod tile;
+/// Opt-in local brick transport. The streaming plugin keeps its static renderer.
+#[doc(hidden)]
+pub mod voxels;
 mod world;
 
 #[cfg(feature = "render")]
