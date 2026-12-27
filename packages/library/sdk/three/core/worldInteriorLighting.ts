@@ -143,7 +143,10 @@ const place = (
       partials: solids.filter((_, i) => r.occluders[i]!.some((n) => n % 16 !== 0)),
       recesses: [],
       treadStart: r.occluders.length,
-      bounds: box.clone(),
+      // The full reveal stays indexed even while a leaf closes every pane.
+      bounds: r.openings
+        .filter((op) => op.beyond === 'exterior')
+        .reduce((bounds, op) => bounds.union(moved(op.rect)), box.clone()),
       portals: [],
       offset: 0,
       // Each covered slab can split the clear portion of the reveal.
@@ -164,8 +167,6 @@ const place = (
   for (const r of rooms) {
     const room = byId.get(r.id)!;
     for (const op of r.openings) {
-      // Index the full reveal even while a moving leaf closes every pane.
-      if (op.beyond === 'exterior') room.bounds.union(moved(op.rect));
       if (!op.transmits) continue;
       const normal = new THREE.Vector3(...op.outward).transformDirection(matrix);
       const next = byId.get(op.beyond);
@@ -543,11 +544,15 @@ const writeFixtures = (
 
 // Measure from the inner mouth along the transformed outward normal, including
 // negative axes. The exterior owns the plane itself.
-const insideReveal = ({ next, box, normal, split }: Portal, eye: THREE.Vector3) => {
-  if (next || !box.containsPoint(eye)) return false;
-  const a = normal.dot(box.min);
-  const b = normal.dot(box.max);
-  return normal.dot(eye) < Math.min(a, b) + split * Math.abs(a - b);
+const insideRoom = ({ box, bounds, portals }: Room, eye: THREE.Vector3) => {
+  if (!bounds.containsPoint(eye)) return false;
+  if (box.containsPoint(eye)) return true;
+  return portals.some(({ next, box, normal, split }) => {
+    if (next || !box.containsPoint(eye)) return false;
+    const a = normal.dot(box.min);
+    const b = normal.dot(box.max);
+    return normal.dot(eye) < Math.min(a, b) + split * Math.abs(a - b);
+  });
 };
 
 // Average flux per wall area, metered before exposure. A still samples the
@@ -828,11 +833,7 @@ export const createRoomLight = (getSlots: () => Sources) => {
         lamps.uAshfoxRooms.value = table?.texture ?? null;
         lamps.uAshfoxRoomCell.value = cell;
       }
-      const room = rooms.find(
-        (r) =>
-          r.box.containsPoint(eye) ||
-          (r.bounds.containsPoint(eye) && r.portals.some((p) => insideReveal(p, eye))),
-      );
+      const room = rooms.find((r) => insideRoom(r, eye));
       target = meter(room, lamps, slots, schedule);
       if (dt > 0) ev = THREE.MathUtils.damp(ev, target, target > ev ? 2 : 4, dt);
       else if (dt === 0) ev = target;
