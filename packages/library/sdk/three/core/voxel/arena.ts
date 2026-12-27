@@ -226,6 +226,9 @@ class VoxelArena implements VoxelPageSink {
   ) {
     const draw = this.draws[tile];
     if (!draw || this.disposed || this.lost || this.gl.isContextLost()) return false;
+    // Buried pages have no exposed geometry or light samples. Their first
+    // exposure reserves the same fixed banks as a newly resident surface.
+    if (draw.terrain && !count && !bytes && !this.slots[tile]) return true;
     const slot = (this.slots[tile] ??= new VoxelSlot(this.mount, draw, this.capacity));
     if (!slot.spare.free(this.gl)) return false;
     const bank = slot.spare;
@@ -243,6 +246,7 @@ class VoxelArena implements VoxelPageSink {
       if (!this.palette(bank, memory, fractions / 4, ranks, faces / 4, rows)) return false;
     }
     if (bytes !== 0 && bytes !== (draw.terrain ? 17 * 33 * 17 * 6 * 4 : 49152)) return false;
+    if (draw.terrain && !bytes) return true;
     return this.lattice(bank, memory, shade || light, bytes || 4096);
   }
   private palette(
