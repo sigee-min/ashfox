@@ -144,6 +144,7 @@ const main = async () => {
   const loopDir = path.join(temp, 'ogg-loop');
   const loopCfg = writeWorkspace(loopDir, {
     name: 'loop',
+    exports: [exportSpec('wind_tunnel', 'sounds', 'wind_tunnel', 'wav', 'dist/sounds')],
     showcaseCopies: ['sounds/wind_tunnel.ashfox'],
     packages: [pkgSpec({ name: 'sounds', root: 'assets/sounds', entries: ['wind_tunnel'] })],
     packs: [
