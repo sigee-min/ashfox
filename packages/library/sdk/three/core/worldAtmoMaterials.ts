@@ -171,11 +171,6 @@ function bindAerialWorldMaterial(
       const shaders = threeAdapter().shaders;
       if (scatter) shaders.patchScatterGrid(shader, scatter);
       Object.assign(shader.uniforms, uniforms.aerial, uniforms.wetness);
-      shader.uniforms.uAshfoxOpenAir = {
-        get value() {
-          return !!std.userData.ashfoxOpenAir;
-        },
-      };
       if (entityRef) shader.uniforms.uAshfoxEntitySkyExposure = entityRef;
       const aerial = shaders.aerial;
       shader.vertexShader = shader.vertexShader

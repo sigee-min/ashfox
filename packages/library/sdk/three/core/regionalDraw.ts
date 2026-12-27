@@ -92,10 +92,19 @@ export const disposeRegionalMaterial = (material: THREE.Material): void => {
   material.dispose();
 };
 
-// A door changes which receivers can see a room without changing the program.
+// Only a batch made entirely of closed exteriors can skip the room lookup.
+// A shared prop or facade returns to the room program as soon as one instance enters.
 const openAir = (mesh: THREE.Mesh, outdoor: boolean) => {
-  if (mesh.material instanceof THREE.MeshStandardMaterial)
-    mesh.material.userData.ashfoxOpenAir = outdoor;
+  const { material } = mesh;
+  if (
+    !(material instanceof THREE.MeshStandardMaterial) ||
+    !!material.defines?.ASHFOX_OPEN_AIR === outdoor
+  )
+    return;
+  material.defines = { ...material.defines };
+  if (outdoor) material.defines.ASHFOX_OPEN_AIR = 1;
+  else delete material.defines.ASHFOX_OPEN_AIR;
+  material.needsUpdate = true;
 };
 
 const lit = (
@@ -1146,6 +1155,7 @@ class RegionalDraw {
           if (!far || active.has(near) === active.has(far)) return;
           const [mesh, other] = active.has(near) ? [near, far] : [far, near];
           saved.set(mesh, mesh.material);
+          openAir(other, true);
           mesh.material = other.material;
           doors.children.push(mesh);
         });
