@@ -24,6 +24,8 @@ import {
   GameplayView,
   Interactions,
   Navigation,
+  NavigationCrowd,
+  CapsuleMotion,
   Mounts,
   type MountBody,
   type MountPort,
@@ -1039,9 +1041,18 @@ const run = async (root: string): Promise<void> => {
   assert.deepEqual(route.points, [min, [1.5, 0.5, 0.5], goal]);
   assert.deepEqual(nav.route(single).points, route.points);
   assert.equal(nav.route(beyond).status, 'partial');
+  const followers = new NavigationCrowd({ capacity: 1 }, profile);
+  const moving = new CapsuleMotion([0.6, 0, 0.5]);
+  followers.follow(0, route, 2);
+  followers.sample(0, moving);
+  followers.steer(0.02);
+  assert.ok(followers.velocity(0)[0] > 0);
   lane.evict(0, 0);
   nav.advance(lane, 0);
   assert.equal(route.status, 'stale');
+  followers.sample(0, moving);
+  followers.steer(0.02);
+  assert.equal(followers.velocity(0)[0], 0);
   lane.publish(0, 0, [{ ...entity, body: course }]);
   const motor = new CapsuleMotor(profile, instance);
   sim.ready(instance, { move: motor.move });

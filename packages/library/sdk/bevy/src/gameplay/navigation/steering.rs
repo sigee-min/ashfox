@@ -45,6 +45,18 @@ impl NavigationAgent {
         if motion.status != "ok" || path.status() == NavigationStatus::Stale {
             return None;
         }
+        // Rounding a mid-edge replan back to the previous centre must not
+        // reverse into the following agent on this same validated link.
+        if self.cursor == 0
+            && let [a, b, ..] = path.points()
+        {
+            let offset = (motion.position - *a).with_y(0.);
+            let edge = (*b - *a).with_y(0.);
+            let along = offset.dot(edge);
+            if along > 0. && along <= edge.length_squared() && offset.cross(edge).y.abs() < 1e-8 {
+                self.cursor = 1;
+            }
+        }
         while let Some(q) = path.points().get(self.cursor) {
             let delta = *q - motion.position;
             if delta.y.abs() > config.step_height + 1e-5 {

@@ -81,6 +81,19 @@ export class NavigationCrowd {
     const path = this.paths[i];
     if (!path || path.status === 'stale' || s.status !== 'ok') return;
     const p = s.position;
+    // A mid-edge replan can round back to the previous centre. Do not
+    // turn around into the following agent on the same validated link.
+    if (!this.cursor[i] && path.points.length > 1) {
+      const a = path.points[0]!,
+        b = path.points[1]!;
+      const x = p[0] - a[0],
+        z = p[2] - a[2],
+        dx = b[0] - a[0],
+        dz = b[2] - a[2];
+      const along = x * dx + z * dz;
+      if (along > 0 && along <= dx * dx + dz * dz && Math.abs(x * dz - z * dx) < 1e-8)
+        this.cursor[i] = 1;
+    }
     for (let k = this.cursor[i]!; k < path.points.length; k++) {
       const q = path.points[k]!;
       if (Math.abs(q[1] - p[1]) > this.config.stepHeight + 1e-5) return;
