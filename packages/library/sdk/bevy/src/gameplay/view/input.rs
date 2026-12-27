@@ -26,6 +26,8 @@ pub struct PlayerEdge {
 /// Install as a resource for the local player or keep independent lanes for replay.
 #[derive(Resource, Default)]
 pub struct PlayerInput {
+    /// Last active physical binding, ignoring releases and repeated pad polls.
+    pub using_pad: bool,
     bindings: BTreeMap<String, (PlayerBinding, f64)>,
     axes: BTreeMap<String, f64>,
     deltas: BTreeMap<String, f64>,
@@ -79,11 +81,15 @@ impl PlayerInput {
             return;
         };
         let zone = b.dead_zone;
+        let previous = *v;
         *v = if value.abs() > zone && zone < 1. {
             value.signum() * (value.abs() - zone) / (1. - zone) * b.scale
         } else {
             0.
         };
+        if *v != 0. && previous != *v {
+            self.using_pad = control.starts_with("Pad");
+        }
         let action = b.action.clone();
         let sum = self
             .bindings
@@ -106,6 +112,9 @@ impl PlayerInput {
     #[cfg(feature = "client")]
     fn motion(&mut self, control: &str, value: f32) {
         if let Some((b, _)) = self.bindings.get(control) {
+            if value != 0. {
+                self.using_pad = false;
+            }
             self.impulse(&b.action.clone(), value as f64 * b.scale)
         }
     }

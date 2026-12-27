@@ -39,6 +39,16 @@ use std::{
 #[derive(Deserialize)]
 struct Harbor {
     eye: [f64; 3],
+    pitch: f64,
+    reach: f64,
+    #[serde(rename = "noticeTicks")]
+    notice_ticks: u64,
+    close: [i32; 4],
+    #[serde(rename = "keysShown")]
+    keys_shown: BTreeMap<String, [String; 2]>,
+    hints: BTreeMap<String, Vec<(String, String, i32, i32, i32)>>,
+    wheel: Vec<(String, i32, i32)>,
+    turns: u8,
     door: [f64; 3],
     cell: [i32; 3],
     pivot: [f64; 3],
@@ -264,6 +274,8 @@ struct Session {
     ring: bool,
     yaw: f64,
     pitch: f64,
+    notice_end: u64,
+    pad: bool,
     atlas: Handle<SpriteAtlas>,
     proposal: Option<WorldPlacement>,
     scratch: SpatialScratch,
@@ -279,6 +291,9 @@ impl Session {
         let action = r.event.action.as_str();
         let press = r.event.phase == Phase::Press;
         let host = &mut self.host;
+        if press && action == "chat" {
+            self.notice_end = 0;
+        }
         if r.owner == "chat" {
             let edit = match action {
                 "chat" => Some(Edit::Submit),
@@ -323,6 +338,20 @@ impl Session {
                     _ => {}
                 }
             }
+            if press
+                && action == "click"
+                && let Some([x, y]) = point
+            {
+                let v = &host.data.grid.viewport;
+                let [l, t, w, h] = host.data.close.map(f64::from);
+                if (l..l + w).contains(&((x - v.insets[0]) / v.scale))
+                    && (t..t + h).contains(&((y - v.insets[1]) / v.scale))
+                {
+                    f.update(&Edge::Pop);
+                    host.open = false;
+                    return;
+                }
+            }
             if matches!(action, "click" | "split") {
                 r.event.point = point
             }
@@ -337,7 +366,7 @@ impl Session {
         {
             host.message = if choice == "Inspect" {
                 format!(
-                    "{} coins   /   {}",
+                    "{} coins · {}",
                     host.data.grid.snapshot[1].quantity,
                     if host.built {
                         "Crate ready"
@@ -381,6 +410,9 @@ impl Session {
             }
             _ => {
                 host.gathered = true;
+                host.placed = false;
+                self.notice_end = self.time + host.data.notice_ticks;
+                self.verb.clear();
                 self.mode = "Stow".into();
                 host.change(1, 1);
                 self.feedback.pickup(self.tick * 2, self.time, "Coin", 1);
@@ -399,7 +431,7 @@ impl Session {
         forward: V,
     ) {
         let data = &self.host.data;
-        let place = self.mode == "Place" && !self.host.placed;
+        let place = self.mode == "Place" && !self.host.placed && !self.host.gathered;
         let gather = (self.mode == "Gather" || self.host.placed) && !self.host.gathered;
         let verb = if place {
             "Place"
@@ -446,7 +478,7 @@ impl Session {
             ) == "hit";
         let placement = place.then_some(WorldPlacement {
             cell: data.cell,
-            turns: 0,
+            turns: data.turns,
             verdict: if valid {
                 PlacementVerdict::Valid
             } else {
@@ -481,7 +513,7 @@ impl Session {
             actor: id("viewer"),
             eye: data.eye.into(),
             forward,
-            reach: 5.,
+            reach: data.reach,
             min_cosine: 0.65,
         }];
         let pending = self.pending.take();
@@ -505,7 +537,7 @@ impl Session {
             .step(world, &mut self.scratch, credit, step())
             .unwrap();
         let action = WorldAction {
-            glyph: "E",
+            glyph: &data.keys_shown["use"][usize::from(self.pad)],
             verb,
             pressed: false,
             progress: None,
@@ -523,7 +555,10 @@ impl Session {
             action,
         );
         self.proposal = shown.as_ref().and_then(|v| v.placement);
-        self.verb = shown.map_or("", |v| v.verb).into();
+        self.verb = shown
+            .filter(|_| self.time >= self.notice_end)
+            .map_or("", |v| v.verb)
+            .into();
         if let Some(r) = result.results.first() {
             self.sequence += 1;
             if r.status == InteractionStatus::Accepted {
@@ -543,8 +578,7 @@ fn start(
     mut game: ResMut<Session>,
     mut input: ResMut<PlayerInput>,
     server: Res<AssetServer>,
-    mut meshes: ResMut<Assets<Mesh>>,
-    mut materials: ResMut<Assets<StandardMaterial>>,
+    mut instances: ResMut<AshfoxInstanceMap>,
 ) {
     commands.set_state(AshfoxWorldPhase::Active);
     look.stage = Some(if env::var("ASHFOX_STAGE").as_deref() == Ok("night") {
@@ -582,22 +616,22 @@ fn start(
         current: "current.json".into(),
         sha256: None,
     });
-    let cube = Mesh::from(Cuboid::default()).translated_by(Vec3::Y * 0.5);
-    let material = materials.add(StandardMaterial {
-        perceptual_roughness: 0.86,
-        alpha_mode: AlphaMode::Blend,
-        ..default()
-    });
     let prop = WorldPlacement {
         cell: data.cell,
-        turns: 0,
+        turns: data.turns,
         verdict: PlacementVerdict::Valid,
     };
-    commands.spawn((
-        Crate,
-        placement_ghost(meshes.add(cube), material, prop, 1.),
-        Visibility::Hidden,
-    ));
+    let root = spawn_gltf_instance(
+        &mut commands,
+        &server,
+        &mut instances,
+        AssetKey::new("crate").unwrap(),
+        "ux/models/spruce_chest/spruce_chest.glb",
+        0,
+    );
+    commands
+        .entity(root)
+        .insert((Crate, placement_pose(prop, 1.)));
     game.atlas = server.load("ux/manifest.json");
 }
 fn load(mut commands: Commands, mut state: ResMut<AshfoxRegionalState>, mut game: ResMut<Session>) {
@@ -613,9 +647,11 @@ fn load(mut commands: Commands, mut state: ResMut<AshfoxRegionalState>, mut game
         SpatialBudget::default(),
     )
     .unwrap();
-    let ticket = world.request(TileKey::new(0, 0, -1));
-    let leaf = bevy::tasks::block_on(state.read_spatial_leaf(&ticket).unwrap()).unwrap();
-    assert!(world.publish(leaf));
+    for z in [-1, 0] {
+        let ticket = world.request(TileKey::new(0, 0, z));
+        let leaf = bevy::tasks::block_on(state.read_spatial_leaf(&ticket).unwrap()).unwrap();
+        assert!(world.publish(leaf));
+    }
     game.scratch = world.scratch();
     commands.insert_resource(world);
     commands.insert_resource(credit);
@@ -684,6 +720,7 @@ fn advance(
         ]
     }
     g.tick += 1;
+    g.pad = input.using_pad;
 
     focus.drain(&mut input, "local", |f, r| g.route(f, r, point, direction));
     g.entry.finish_frame(&mut focus);
@@ -717,27 +754,40 @@ fn advance(
 }
 fn preview(
     game: Res<Session>,
-    mut cube: Single<(&MeshMaterial3d<StandardMaterial>, &mut Visibility), With<Crate>>,
+    mut root: Single<(Entity, &mut Visibility), With<Crate>>,
+    children: Query<&Children>,
+    meshes: Query<&MeshMaterial3d<StandardMaterial>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
 ) {
-    let (handle, visibility) = &mut *cube;
-    let color = if game.host.placed {
-        Color::srgb(0.69, 0.54, 0.33)
-    } else if let Some(p) = game.proposal {
-        if p.verdict == PlacementVerdict::Valid {
-            Color::srgba(0.26, 0.85, 0.74, 0.6)
-        } else {
-            Color::srgba(1., 0.34, 0.34, 0.6)
-        }
-    } else {
+    let placed = game.host.placed;
+    let (id, visibility) = &mut *root;
+    if !placed && game.proposal.is_none() {
         visibility.set_if_neq(Visibility::Hidden);
         return;
-    };
+    }
     visibility.set_if_neq(Visibility::Visible);
-    let mut mat = materials.get_mut(&handle.0).unwrap();
-    if mat.base_color != color {
-        mat.base_color = color;
-        mat.emissive = LinearRgba::from(color) * if game.host.placed { 0.15 } else { 0.5 }
+    let glow = if placed {
+        Color::BLACK
+    } else if game
+        .proposal
+        .is_some_and(|p| p.verdict == PlacementVerdict::Valid)
+    {
+        Color::srgb_u8(18, 104, 92)
+    } else {
+        Color::srgb_u8(140, 23, 23)
+    };
+    for handle in meshes.iter_many(children.iter_descendants(*id)).flatten() {
+        if let Some(mut mat) = materials.get_mut(&handle.0)
+            && mat.emissive != LinearRgba::from(glow)
+        {
+            mat.emissive = glow.into();
+            mat.base_color.set_alpha(if placed { 1. } else { 0.6 });
+            mat.alpha_mode = if placed {
+                AlphaMode::Opaque
+            } else {
+                AlphaMode::Blend
+            };
+        }
     }
 }
 fn close(
@@ -787,6 +837,7 @@ fn main() {
         .to_vec();
     focus.push(hud);
     let session = Session {
+        pitch: data.pitch,
         host: TradingPost::new(data),
         entry: TextEntry::new("chat"),
         wheel: HoldSelector::new("wheel", 8, 0.25, 0.08),
@@ -801,33 +852,43 @@ fn main() {
         pending: None,
         ring: false,
         yaw: 0.,
-        pitch: -0.38,
+        notice_end: 0,
+        pad: false,
         atlas: default(),
         proposal: None,
         scratch: default(),
     };
-    App::new()
-        .add_plugins(
-            DefaultPlugins
-                .set(AssetPlugin {
-                    file_path: env::var("ASHFOX_REAL_EXPORT_DIR").unwrap(),
-                    ..default()
-                })
-                .set(WindowPlugin {
-                    primary_window: Some(Window {
-                        title: "Harbor".into(),
-                        resolution: bevy::window::WindowResolution::new(1280, 720)
-                            .with_scale_factor_override(1.),
-                        ..default()
-                    }),
+    let mut app = App::new();
+    let root = env::var("ASHFOX_REAL_EXPORT_DIR").unwrap();
+    register_ashfox_glb_source(
+        &mut app,
+        bevy::asset::io::AssetSourceId::Default,
+        &root,
+        GlbDecodeLimits::default(),
+    );
+    app.add_plugins(
+        DefaultPlugins
+            .set(AssetPlugin {
+                file_path: root,
+                ..default()
+            })
+            .set(WindowPlugin {
+                primary_window: Some(Window {
+                    title: "Harbor".into(),
+                    resolution: bevy::window::WindowResolution::new(1280, 720)
+                        .with_scale_factor_override(1.),
                     ..default()
                 }),
-        )
-        .add_plugins((AshfoxPlugins, PlayerInputPlugin))
+                ..default()
+            }),
+    );
+    #[cfg(any(target_os = "macos", target_os = "windows"))]
+    app.add_plugins(bevy_gilrs::GilrsPlugin);
+    app.add_plugins((AshfoxPlugins, PlayerInputPlugin))
         .insert_resource(focus)
         .insert_resource(session)
         .insert_resource(Time::<Fixed>::from_hz(50.))
-        .add_systems(Last, close)
+        .add_systems(Last, (close, check_labels))
         .add_systems(Startup, start)
         .add_systems(PreUpdate, text_input)
         .add_systems(Update, load.run_if(not(resource_exists::<SpatialWorld>)))
@@ -840,7 +901,7 @@ fn main() {
 }
 #[derive(PartialEq)]
 enum Part {
-    Art(&'static str),
+    Art(String),
     Label(String, bool),
 }
 #[derive(PartialEq)]
@@ -853,11 +914,12 @@ struct Overlay {
     rows: Vec<Row>,
     live: Vec<(Row, Entity)>,
     layout: [i32; 3],
+    pad: usize,
 }
 impl Overlay {
-    fn art(&mut self, id: &'static str, x: i32, y: i32, w: i32, h: i32) {
+    fn art(&mut self, id: &str, x: i32, y: i32, w: i32, h: i32) {
         self.rows.push(Row {
-            part: Part::Art(id),
+            part: Part::Art(id.into()),
             bounds: [x, y, w, h],
         })
     }
@@ -871,11 +933,25 @@ impl Overlay {
         self.art("ribbon", cx - w / 2, y, w, 24);
         self.label(text, cx, y + 6, w - 10, gold)
     }
+    fn hint(&mut self, key: &str, word: &str, x: i32, y: i32, w: i32) {
+        let cap = 18.max(8 + key.len() as i32 * 6);
+        self.art("cap", x, y, cap, 16);
+        self.label(key, x + cap / 2, y + 2, cap - 2, true);
+        self.label(word, x + cap + (w - cap) / 2, y + 2, w - cap - 4, false);
+    }
+    fn hints(&mut self, data: &Harbor, id: &str) {
+        for (action, word, x, y, w) in &data.hints[id] {
+            self.hint(&data.keys_shown[action][self.pad], word, *x, *y, *w)
+        }
+    }
     fn inventory(&mut self, h: &TradingPost) {
-        self.art("panel", 12, 10, 296, 160);
-        self.label(&h.data.title, 160, 22, 272, true);
-        for (i, (s, n)) in h.data.grid.snapshot.iter().zip(&h.quantities).enumerate() {
-            let [x, y, ..] = s.bounds.map(|v| v as i32);
+        self.art("panel", 12, 6, 296, 168);
+        self.art("title", 30, 14, 240, 24);
+        self.label(&h.data.title, 150, 20, 224, true);
+        let [x, y, w, height] = h.data.close;
+        self.art("close", x, y, w, height);
+        for (i, (slot, n)) in h.data.grid.snapshot.iter().zip(&h.quantities).enumerate() {
+            let [x, y, ..] = slot.bounds.map(|v| v as i32);
             self.label(
                 ["Till", "Purse", "Locker", "Hand"][i],
                 x + 18,
@@ -883,48 +959,66 @@ impl Overlay {
                 58,
                 false,
             );
-            self.art("slot", x, y, 36, 36);
+            self.art(if i == h.index { "chosen" } else { "slot" }, x, y, 36, 36);
             if i == h.index {
                 self.art("focus", x, y, 36, 36)
             }
             if *n > 0 {
-                self.art(if i < 2 { "wood" } else { "tool" }, x + 10, y + 7, 16, 16)
+                self.art(if i < 2 { "coin" } else { "tool" }, x + 10, y + 6, 16, 16)
             }
             self.label(n.to_string(), x + 18, y + 21, 28, true);
         }
         let status = if let Some(n) = h.held {
-            format!("Holding {n}   /   Select destination")
+            format!("Holding {n} · Select destination")
         } else if !h.pending.is_empty() {
             "Waiting for confirmation".into()
-        } else if h.message.is_empty() {
-            "Arrows to move   /   Space to take".into()
         } else {
             h.message.clone()
         };
-        self.label(status, 160, 98, 276, false);
-        self.ribbon(
-            if h.built {
-                "Crate ready   /   Esc then hold R".into()
+        if status.is_empty() {
+            self.hints(&h.data, "take")
+        } else {
+            self.label(status, 160, 98, 276, false)
+        }
+        self.art("ribbon", 34, 115, 252, 24);
+        self.hints(&h.data, if h.built { "ready" } else { "craft" });
+        if !h.built {
+            self.label(format!("Key + {} coins", h.data.cost), 210, 121, 114, true);
+        }
+        self.hints(&h.data, "stores");
+    }
+    fn radial(&mut self, g: &Session) {
+        let selected = g.wheel.selected();
+        for (i, (role, x, y)) in g.host.data.wheel.iter().enumerate() {
+            if selected.is_some_and(|index| index * 2 == i) {
+                self.art(&format!("{role}Lit"), *x, *y, 64, 64)
             } else {
-                format!("C   Craft crate   /   Key + {} coins", h.data.cost)
-            },
-            160,
-            116,
-            238,
-            true,
-        );
-        self.label(
-            "F  Split     Q  Quick move     Esc  Close",
-            160,
-            146,
-            274,
-            false,
-        );
+                self.art(role, *x, *y, 64, 64)
+            }
+        }
+        if selected.is_none() {
+            self.art("centre", 148, 78, 24, 24);
+        }
+        for (i, sector) in g.bank.iter().enumerate() {
+            self.art(
+                &sector.action,
+                [152, 205, 152, 99][i],
+                [29, 82, 135, 82][i],
+                16,
+                16,
+            )
+        }
+        if let Some(i) = selected {
+            self.label(&g.bank[i].action, 160, 84, 44, true)
+        }
     }
     fn paint(&mut self, g: &mut Session, focus: &InputFocus) {
+        self.pad = usize::from(g.pad);
         let host = &g.host;
         if focus.target() == Some("pause") {
-            self.ribbon("Paused   /   Esc to resume", 160, 78, 220, true)
+            self.art("ribbon", 56, 78, 208, 24);
+            self.label("Paused", 107, 84, 74, true);
+            self.hints(&host.data, "pause")
         } else if host.open {
             self.inventory(host)
         } else if g.entry.active(focus) {
@@ -943,41 +1037,30 @@ impl Overlay {
                 false,
             );
         } else if g.ring {
-            for (i, sector) in g.bank.iter().enumerate() {
-                let selected = g.wheel.selected() == Some(i);
-                let mark = if selected { "> " } else { "" };
-                self.ribbon(
-                    format!("{mark}{}", sector.action),
-                    [160, 242, 160, 78][i],
-                    [28, 78, 128, 78][i],
-                    78,
-                    selected,
-                )
-            }
-            self.art("aim", 152, 82, 16, 16);
+            self.radial(g)
         } else if focus.playing() {
             self.art("aim", 152, 82, 16, 16);
             if !g.verb.is_empty() {
-                self.ribbon(
-                    format!("E   {}", g.verb),
-                    160,
-                    if g.verb == "Open" { 106 } else { 48 },
-                    106,
-                    true,
+                let y = if g.verb == "Open" { 106 } else { 42 };
+                self.art("ribbon", 112, y, 96, 24);
+                self.hint(
+                    &host.data.keys_shown["use"][self.pad],
+                    &g.verb,
+                    130,
+                    y + 4,
+                    62,
                 )
             }
             if g.verb.is_empty() || g.verb == "Open" || g.verb == "Place" && !host.built {
-                self.ribbon(
-                    if host.message.is_empty() {
-                        "R  Tools    P  Pause    Enter  Chat"
-                    } else {
-                        &host.message
-                    },
-                    160,
-                    148,
-                    260,
-                    false,
-                )
+                self.art("ribbon", 26, 148, 268, 24);
+                if host.message.is_empty() {
+                    self.hints(&host.data, "hud")
+                } else {
+                    self.label(&host.message, 160, 154, 248, false)
+                }
+            }
+            if g.time >= g.notice_end {
+                return;
             }
             let cues = g.feedback.present(&FeedbackFrame {
                 tick: g.time,
@@ -996,22 +1079,17 @@ impl Overlay {
                 opacity: None,
             });
             for p in cues.pickups {
-                self.ribbon(
-                    format!("+{}  {}", p.stack, p.id),
-                    262,
-                    p.bounds.y as i32 + 6,
-                    100,
-                    true,
-                )
+                let y = p.bounds.y as i32;
+                self.art("ribbon", 218, y + 6, 88, 24);
+                self.art("coin", 228, y + 10, 16, 16);
+                self.label(format!("+{} {}", p.stack, p.id), 270, y + 12, 50, true);
             }
             for hit in cues.hits {
-                self.ribbon(
-                    "-12",
-                    hit.x.round() as i32,
-                    hit.y.round() as i32 - 12,
-                    42,
-                    true,
-                )
+                let x = hit.x.round() as i32 - 14;
+                let y = hit.y.round() as i32 - 9;
+                self.art("minus", x, y, 10, 18);
+                self.art("one", x + 10, y, 8, 18);
+                self.art("two", x + 18, y, 10, 18);
             }
         }
     }
@@ -1057,7 +1135,7 @@ fn draw(
                     layer: i as i16,
                 };
                 let Some(SpriteDraw::Sprite(sprite, pose)) =
-                    view.draw(atlas, &game.host.data.art[*role]).unwrap()
+                    view.draw(atlas, &game.host.data.art[role]).unwrap()
                 else {
                     panic!("expected visible sprite or stretch panel")
                 };
@@ -1094,11 +1172,17 @@ fn draw(
                         node,
                         z,
                         Text::new(text),
-                        TextFont::from_font_size(
-                            ((s * 10) as f32)
-                                .min((w * s) as f32 / (text.chars().count().max(1) as f32 * 0.62))
-                                .floor(),
-                        ),
+                        TextFont {
+                            font: bevy::text::FontSource::sans_serif(),
+                            ..TextFont::from_font_size(
+                                ((s * 10) as f32)
+                                    .min(
+                                        (w * s) as f32
+                                            / (text.chars().count().max(1) as f32 * 0.62),
+                                    )
+                                    .floor(),
+                            )
+                        },
                         TextColor(color),
                         TextLayout::justify(Justify::Center),
                     ))
@@ -1115,5 +1199,24 @@ fn draw(
     ui.layout = layout;
     while ui.live.len() > n {
         commands.entity(ui.live.pop().unwrap().1).despawn();
+    }
+}
+
+/// Refuse missing system glyphs before the renderer extracts a broken label.
+fn check_labels(
+    labels: Query<(&Text, &bevy::text::ComputedTextBlock), Changed<bevy::text::ComputedTextBlock>>,
+) {
+    for (text, block) in &labels {
+        for line in block.buffer().lines() {
+            for run in line.runs() {
+                for cluster in run.clusters() {
+                    assert!(
+                        !cluster.glyphs().any(|g| g.id == 0),
+                        "Install a system font covering label {:?}",
+                        text.0
+                    );
+                }
+            }
+        }
     }
 }

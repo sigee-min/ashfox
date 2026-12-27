@@ -11,7 +11,7 @@ import {
   TextEntry,
   WorldPrompt,
   createAshfoxRuntime,
-  placementGhost,
+  placementPose,
   type AshfoxRegionalWorldHandle,
   type AshfoxSpriteAtlas,
   type GridFrame,
@@ -26,6 +26,14 @@ import {
 type Point = [number, number, number];
 interface Harbor {
   eye: Point;
+  pitch: number;
+  reach: number;
+  noticeTicks: number;
+  close: [number, number, number, number];
+  keysShown: Record<string, [string, string]>;
+  hints: Record<string, [string, string, number, number, number][]>;
+  turns: WorldPlacement['turns'];
+  wheel: [string, number, number][];
   door: Point;
   cell: Point;
   pivot: Point;
@@ -132,7 +140,14 @@ class TradingPost {
           : status === 'accepted'
             ? 'Order filled'
             : 'Stock changed';
-      const receipt: Decision = { kind: 'result', view, requestId, resource, generation, status };
+      const receipt: Decision = {
+        kind: 'result',
+        view,
+        requestId,
+        resource,
+        generation,
+        status,
+      };
       if (view === 'bench') receipts.push(receipt);
       else this.events.push(receipt);
     }
@@ -158,7 +173,14 @@ class TradingPost {
         {
           id: 'crate',
           counts: [1],
-          inputs: [{ id: 'coin', units: this.data.cost, available: wallet.quantity, reserved: 0 }],
+          inputs: [
+            {
+              id: 'coin',
+              units: this.data.cost,
+              available: wallet.quantity,
+              reserved: 0,
+            },
+          ],
         },
       ],
     };
@@ -196,11 +218,15 @@ class HarborView {
   verb = '';
   ring = false;
   yaw = 0;
-  pitch = -0.38;
+  pitch: number;
+  noticeEnd = 0;
+  viewport: GridFrame['viewport'];
   constructor(
     readonly data: Harbor,
     field: HTMLInputElement,
   ) {
+    this.viewport = data.grid.viewport;
+    this.pitch = data.pitch;
     this.host = new TradingPost(data);
     this.entry = new TextEntry(this.focus, 'chat', field);
     this.bank = data.bank.map((action) => ({ action, enabled: true }));
@@ -223,6 +249,7 @@ class HarborView {
       { action, phase } = event,
       press = phase === 'press';
     const { host, focus } = this;
+    if (action === 'chat' && press) this.noticeEnd = 0;
     if (owner === 'chat') {
       const edits: Record<string, 'submit' | 'previous' | 'next'> = {
         chat: 'submit',
@@ -255,6 +282,17 @@ class HarborView {
     if (press && (action === 'left' || action === 'right'))
       host.select(host.index + (action === 'left' ? -1 : 1));
     const point = action === 'click' || action === 'split' ? this.pointer : undefined;
+    if (point && press && action === 'click') {
+      const { insets, scale } = this.viewport;
+      const [x, y, w, h] = this.data.close;
+      const dx = (point[0] - insets[0]) / scale - x,
+        dy = (point[1] - insets[1]) / scale - y;
+      if (dx >= 0 && dx < w && dy >= 0 && dy < h) {
+        this.focus.update({ kind: 'pop' });
+        host.open = false;
+        return;
+      }
+    }
     host.events.push({ ...event, point });
   }
   action(r: FocusRoute) {
@@ -265,7 +303,7 @@ class HarborView {
       this.mode = choice;
       host.message =
         choice === 'Inspect'
-          ? host.slots[1]!.quantity + ' coins   /   ' + (host.built ? 'Crate ready' : 'No crate')
+          ? host.slots[1]!.quantity + ' coins · ' + (host.built ? 'Crate ready' : 'No crate')
           : choice;
     }
     if (phase !== 'press' || !focus.playing) return;
@@ -280,6 +318,7 @@ class HarborView {
   }
   advance(viewport: GridFrame['viewport']) {
     const { focus, input, host } = this;
+    this.viewport = viewport;
     this.tick++;
     const axis = (positive: string, negative: string) =>
       input.axis(positive) - input.axis(negative);
@@ -309,7 +348,7 @@ class HarborView {
   }
   useWorld(world: AshfoxRegionalWorldHandle, forward: Point) {
     const { data, host, focus, pending } = this;
-    const place = this.mode === 'Place' && !host.placed,
+    const place = this.mode === 'Place' && !host.placed && !host.gathered,
       gather = (this.mode === 'Gather' || host.placed) && !host.gathered;
     const verb = place ? 'Place' : gather ? 'Gather' : 'Open';
     const [x, y, z] = data.cell;
@@ -329,11 +368,11 @@ class HarborView {
         limit: 1,
       }).status === 'hit';
     const proposal: WorldPlacement | undefined = place
-      ? { cell: data.cell, turns: 0, verdict: valid() ? 'valid' : 'denied' }
+      ? { cell: data.cell, turns: data.turns, verdict: valid() ? 'valid' : 'denied' }
       : undefined;
     const step: InteractionStep = {
       tick: this.tick,
-      views: [{ actor, eye: data.eye, forward, reach: 5, minCosine: 0.65 }],
+      views: [{ actor, eye: data.eye, forward, reach: data.reach, minCosine: 0.65 }],
       bodies: [],
       targets: [
         {
@@ -373,9 +412,13 @@ class HarborView {
       step,
       result.focus.find((f) => f.phase !== 'exit'),
       this.sequence,
-      { glyph: 'E', verb, placement: proposal },
+      {
+        glyph: data.keysShown.use![Number(this.input.usingPad)],
+        verb,
+        placement: proposal,
+      },
     );
-    this.verb = shown?.verb ?? '';
+    this.verb = this.time < this.noticeEnd ? '' : (shown?.verb ?? '');
     return shown?.placement;
   }
   accept(verb: string) {
@@ -389,6 +432,8 @@ class HarborView {
       host.message = 'Crate placed';
     } else {
       host.gathered = true;
+      host.placed = false;
+      this.noticeEnd = this.time + host.data.noticeTicks;
       this.mode = 'Stow';
       host.change(1, 1);
       this.feedback.pickup(this.tick * 2, this.time, 'Coin', 1);
@@ -412,9 +457,9 @@ class Overlay {
   constructor(
     readonly parent: HTMLElement,
     atlas: AshfoxSpriteAtlas,
-    readonly art: Harbor['art'],
+    readonly data: Harbor,
   ) {
-    this.screen = atlas.createScreen(24);
+    this.screen = atlas.createScreen(32);
     this.scene.add(this.screen.mesh);
   }
   sprite(role: string, x: number, y: number, w: number, h: number) {
@@ -425,7 +470,7 @@ class Overlay {
     const key = [role, x, y, w, h, scale].join('/');
     if (this.boxes[slot] === key) return;
     this.boxes[slot] = key;
-    this.screen.put(slot, this.art[role]!, { x, y, w, h, scale });
+    this.screen.put(slot, this.data.art[role]!, { x, y, w, h, scale });
   }
   label(text: string, cx: number, y: number, width: number, gold = false) {
     const s = this.scale;
@@ -441,7 +486,7 @@ class Overlay {
     style.cssText =
       'position:absolute;pointer-events:none;text-align:center;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;';
     style.color = gold ? '#f4d58a' : '#f4f0e3';
-    style.font = '600 ' + s * 9 + 'px/' + s * 12 + 'px monospace';
+    style.font = '600 ' + s * 9 + 'px/' + s * 12 + 'px system-ui, sans-serif';
     style.left = (this.left + cx - width / 2) * s + 'px';
     style.top = (this.top + y) * s + 'px';
     style.width = width * s + 'px';
@@ -450,78 +495,115 @@ class Overlay {
     this.sprite('ribbon', cx - w / 2, y, w, 24);
     this.label(text, cx, y + 6, w - 10, gold);
   }
+  pad = false;
+  hint(action: string, word: string, x: number, y: number, w: number) {
+    const key = this.data.keysShown[action]![Number(this.pad)];
+    const cap = Math.max(18, 8 + key.length * 6);
+    this.sprite('cap', x, y, cap, 16);
+    this.label(key, x + cap / 2, y + 2, cap - 2, true);
+    this.label(word, x + cap + (w - cap) / 2, y + 2, w - cap - 4);
+  }
+  hints(id: string) {
+    for (const hint of this.data.hints[id]!) this.hint(...hint);
+  }
   inventory(view: HarborView, paint: Paint) {
     const { host, data } = view;
-    this.sprite('panel', 12, 10, 296, 160);
-    this.label(data.title, 160, 22, 272, true);
-    const names = ['Till', 'Purse', 'Locker', 'Hand'];
+    this.sprite('panel', 12, 6, 296, 168);
+    this.sprite('title', 30, 14, 240, 24);
+    this.label(data.title, 150, 20, 224, true);
+    this.sprite('close', ...data.close);
     paint.controls.forEach((c, i) => {
       const [x, y] = c.bounds;
-      this.label(names[i]!, x + 18, y - 14, 58);
-      this.sprite('slot', x, y, 36, 36);
+      this.label(['Till', 'Purse', 'Locker', 'Hand'][i]!, x + 18, y - 14, 58);
+      this.sprite(c.id === paint.focus ? 'chosen' : 'slot', x, y, 36, 36);
       if (c.id === paint.focus) this.sprite('focus', x, y, 36, 36);
-      if (c.quantity) this.sprite(i < 2 ? 'wood' : 'tool', x + 10, y + 7, 16, 16);
+      if (c.quantity) this.sprite(i < 2 ? 'coin' : 'tool', x + 10, y + 6, 16, 16);
       this.label(String(c.quantity), x + 18, y + 21, 28, true);
     });
-    this.label(
-      paint.ghost
-        ? 'Holding ' + paint.ghost.quantity + '   /   Select destination'
-        : host.pending.length
-          ? 'Waiting for confirmation'
-          : host.message || 'Arrows to move   /   Space to take',
-      160,
-      98,
-      276,
+    const status = paint.ghost
+      ? 'Holding ' + paint.ghost.quantity + ' · Select destination'
+      : host.pending.length
+        ? 'Waiting for confirmation'
+        : host.message;
+    if (status) this.label(status, 160, 98, 276);
+    else this.hints('take');
+    this.sprite('ribbon', 34, 115, 252, 24);
+    this.hints(host.built ? 'ready' : 'craft');
+    if (!host.built) this.label('Key + ' + data.cost + ' coins', 210, 121, 114, true);
+    this.hints('stores');
+  }
+  radial(view: HarborView) {
+    const selected = view.wheel.selected;
+    this.data.wheel.forEach(([role, x, y], i) =>
+      this.sprite(
+        role + (i === 2 * Number(selected) && selected != null ? 'Lit' : ''),
+        x,
+        y,
+        64,
+        64,
+      ),
     );
-    this.ribbon(
-      host.built
-        ? 'Crate ready   /   Esc then hold R'
-        : 'C   Craft crate   /   Key + ' + data.cost + ' coins',
-      160,
-      116,
-      238,
-      true,
+    if (selected == null || !view.bank[selected]) this.sprite('centre', 148, 78, 24, 24);
+    view.bank.forEach(({ action }, i) =>
+      this.sprite(action, [152, 205, 152, 99][i]!, [29, 82, 135, 82][i]!, 16, 16),
     );
-    this.label('F  Split     Q  Quick move     Esc  Close', 160, 146, 274);
+    if (selected != null && view.bank[selected])
+      this.label(view.bank[selected]!.action, 160, 84, 44, true);
   }
   draw(view: HarborView, paint: Paint, v: GridFrame['viewport']) {
     this.count = this.words = 0;
     this.scale = v.scale;
     this.left = v.insets[0] / v.scale;
     this.top = v.insets[1] / v.scale;
-    const { focus, host, feedback, time, yaw, bank } = view;
-    if (focus.target === 'pause') this.ribbon('Paused   /   Esc to resume', 160, 78, 220, true);
-    else if (host.open) this.inventory(view, paint);
-    else if (view.ring) {
-      bank.forEach(({ action }, i) =>
-        this.ribbon(
-          (i === view.wheel.selected ? '> ' : '') + action,
-          [160, 242, 160, 78][i]!,
-          [28, 78, 128, 78][i]!,
-          78,
-          i === view.wheel.selected,
-        ),
-      );
-      this.sprite('aim', 152, 82, 16, 16);
-    } else if (focus.resumeRequired) this.ribbon('Click to aim', 160, 78, 140, true);
+    this.pad = view.input.usingPad;
+    const { focus, host, feedback, time, yaw } = view;
+    if (focus.target === 'pause') {
+      this.sprite('ribbon', 56, 78, 208, 24);
+      this.label('Paused', 107, 84, 74, true);
+      this.hints('pause');
+    } else if (host.open) this.inventory(view, paint);
+    else if (view.ring) this.radial(view);
+    else if (focus.resumeRequired) this.ribbon('Click to aim', 160, 78, 140, true);
     else if (focus.playing) {
       this.sprite('aim', 152, 82, 16, 16);
-      if (view.verb)
-        this.ribbon('E   ' + view.verb, 160, view.verb === 'Open' ? 106 : 48, 106, true);
-      if (!view.verb || view.verb === 'Open' || (view.verb === 'Place' && !host.built))
-        this.ribbon(host.message || 'R  Tools    P  Pause    Enter  Chat', 160, 148, 260);
-      const cues = feedback.present({
-        viewport: { ...v, width: 320, height: 184, scale: 1, insets: [0, 0, 0, 0] },
-        tick: time,
-        yaw,
-        status: [],
-        health: 80,
-        threshold: 20,
-      });
-      for (const p of cues.pickups)
-        this.ribbon('+' + p.stack + '  ' + p.id, 262, p.y + 6, 100, true);
-      for (const hit of cues.hits)
-        this.ribbon('-12', Math.round(hit.x), Math.round(hit.y) - 12, 42, true);
+      if (view.verb) {
+        const y = view.verb === 'Open' ? 106 : 42;
+        this.sprite('ribbon', 112, y, 96, 24);
+        this.hint('use', view.verb, 130, y + 4, 62);
+      }
+      if (!view.verb || view.verb === 'Open' || (view.verb === 'Place' && !host.built)) {
+        this.sprite('ribbon', 26, 148, 268, 24);
+        if (host.message) this.label(host.message, 160, 154, 248);
+        else this.hints('hud');
+      }
+      if (time < view.noticeEnd) {
+        const cues = feedback.present({
+          viewport: {
+            ...v,
+            width: 320,
+            height: 184,
+            scale: 1,
+            insets: [0, 0, 0, 0],
+          },
+          tick: time,
+          yaw,
+          status: [],
+          health: 80,
+          threshold: 20,
+        });
+        for (const p of cues.pickups) {
+          this.sprite('ribbon', 218, p.y + 6, 88, 24);
+          this.sprite('coin', 228, p.y + 10, 16, 16);
+          this.label('+' + p.stack + ' ' + p.id, 270, p.y + 12, 50, true);
+        }
+        for (const hit of cues.hits) {
+          const x = Math.round(hit.x) - 14,
+            y = Math.round(hit.y) - 9;
+          this.sprite('minus', x, y, 10, 18);
+          this.sprite('one', x + 10, y, 8, 18);
+          this.sprite('two', x + 18, y, 10, 18);
+        }
+      }
     }
     while (this.count < this.boxes.length) {
       this.boxes.pop();
@@ -556,16 +638,21 @@ function attach(view: HarborView, canvas: HTMLCanvasElement) {
   return listeners;
 }
 
-function presentGhost(
-  ghost: THREE.Mesh,
-  material: THREE.MeshStandardMaterial,
-  placed: boolean,
-  proposal?: WorldPlacement,
-) {
+function presentGhost(ghost: THREE.Object3D, placed: boolean, proposal?: WorldPlacement) {
   ghost.visible = !!proposal || placed;
-  material.color.setHex(placed ? 0xb08954 : proposal?.verdict === 'valid' ? 0x42d9bd : 0xff5757);
-  material.opacity = placed ? 1 : 0.6;
-  material.emissive.copy(material.color).multiplyScalar(placed ? 0.15 : 0.5);
+  if (!ghost.visible) return;
+  const state = placed ? 'placed' : proposal?.verdict;
+  if (ghost.userData.state === state) return;
+  ghost.userData.state = state;
+  ghost.traverse((node) => {
+    if (!(node instanceof THREE.Mesh)) return;
+    const material: THREE.MeshStandardMaterial = node.material;
+    material.transparent = !placed;
+    material.depthWrite = placed;
+    material.opacity = placed ? 1 : 0.6;
+    material.emissive.setHex(placed ? 0 : state === 'valid' ? 0x12685c : 0x8c1717);
+    material.needsUpdate = true;
+  });
 }
 
 /** Mount into an empty, positioned element. The returned function ends the whole view. */
@@ -584,29 +671,25 @@ export async function playHarbor(parent: HTMLElement, root: URL, scenario: URL, 
   const world = await runtime.loadWorld(new URL('current.json', root).href);
   world.setTimeStage(stage);
   await world.spatial.load(0, -1);
+  await world.spatial.load(0, 0);
   const atlas = await runtime.loadSpriteAtlas();
   const canvas = parent.appendChild(renderer.domElement);
   const field = parent.appendChild(document.createElement('input'));
   field.style.cssText =
-    'position:absolute;left:10%;bottom:8%;width:80%;box-sizing:border-box;background:#12151c;color:#f4e6b8;border:2px solid #b08a48;padding:8px;font:16px monospace';
+    'position:absolute;left:10%;bottom:8%;width:80%;box-sizing:border-box;background:#12151c;color:#f4e6b8;border:2px solid #b08a48;padding:8px;font:16px system-ui, sans-serif';
   field.placeholder = 'Enter a message';
   const view = new HarborView(data, field),
-    hud = new Overlay(parent, atlas, data.art);
+    hud = new Overlay(parent, atlas, data);
   const { focus, input } = view;
   const listeners = attach(view, canvas);
-  const material = new THREE.MeshStandardMaterial({
-    transparent: true,
-    opacity: 0.6,
-    depthWrite: false,
-  });
-  const geometry = new THREE.BoxGeometry(1, 1, 1).translate(0, 0.5, 0);
-  const ghost = placementGhost(
-    geometry,
-    material,
-    { cell: data.cell, turns: 0, verdict: 'valid' },
+  const ghost = placementPose(
+    new THREE.Group(),
+    { cell: data.cell, turns: data.turns, verdict: 'valid' },
     1,
   );
+  ghost.visible = false;
   scene.add(ghost);
+  await runtime.spawn('spruce_chest', { world, parent: ghost });
   let last = performance.now(),
     elapsed = 0,
     paint: Paint | undefined;
@@ -633,7 +716,7 @@ export async function playHarbor(parent: HTMLElement, root: URL, scenario: URL, 
       camera.updateProjectionMatrix();
       camera.updateMatrixWorld();
       const proposal = view.useWorld(world, camera.getWorldDirection(direction).toArray());
-      presentGhost(ghost, material, view.host.placed, proposal);
+      presentGhost(ghost, view.host.placed, proposal);
       if (focus.target !== 'pause') world.update(1 / rate, camera);
     }
     if (!paint) return;
@@ -650,8 +733,7 @@ export async function playHarbor(parent: HTMLElement, root: URL, scenario: URL, 
     focus.update({ kind: 'dispose' });
     view.feedback.dispose();
     hud.screen.dispose();
-    geometry.dispose();
-    material.dispose();
+    scene.remove(ghost);
     atlas.texture.dispose();
     runtime.dispose();
     renderer.dispose();

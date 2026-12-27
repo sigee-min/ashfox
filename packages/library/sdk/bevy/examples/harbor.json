@@ -1,5 +1,5 @@
 {
-  "eye": [14.5, 8.5, -2],
+  "eye": [14.5, 8.5, 1],
   "door": [14.5, 8, -6.23],
   "cell": [14, 6, -5],
   "placement": "lot:714:w:714:fantasy_harbor/place:quay_homes:10:-13",
@@ -7,16 +7,40 @@
   "pivot": [14, 7, -6.25],
   "delay": 3,
   "cost": 6,
-  "title": "Quayside stores  /  Customs and chandlery",
+  "title": "Quayside stores",
   "bank": ["Place", "Gather", "Inspect", "Stow"],
   "art": {
     "panel": "panel_base#ready",
     "ribbon": "ribbon",
     "slot": "slot#rest",
     "focus": "slot#focused",
-    "wood": "coin_16",
     "tool": "key_16",
-    "aim": "reticle#open"
+    "aim": "reticle#open",
+    "coin": "coin_16",
+    "cap": "keycap#up",
+    "title": "tab#chosen",
+    "close": "close_16",
+    "chosen": "slot#chosen",
+    "centre": "centre#neutral",
+    "minus": "minus#start",
+    "one": "digit_1#start",
+    "two": "digit_2#start",
+    "Place": "confirm_16",
+    "Gather": "bag_16",
+    "Inspect": "question_16",
+    "Stow": "cancel_16",
+    "north": "wedge#north_rest",
+    "northLit": "wedge#north_lit",
+    "northeast": "wedge#northeast_rest",
+    "east": "wedge#east_rest",
+    "eastLit": "wedge#east_lit",
+    "southeast": "wedge#southeast_rest",
+    "south": "wedge#south_rest",
+    "southLit": "wedge#south_lit",
+    "southwest": "wedge#southwest_rest",
+    "west": "wedge#west_rest",
+    "westLit": "wedge#west_lit",
+    "northwest": "wedge#northwest_rest"
   },
   "keys": {
     "KeyE": "use",
@@ -162,5 +186,50 @@
       }
     ],
     "hotbar": []
-  }
+  },
+  "reach": 8,
+  "pitch": -0.16,
+  "noticeTicks": 50,
+  "keysShown": {
+    "use": ["E", "A"],
+    "wheel": ["R", "LT"],
+    "pause": ["P", "Start"],
+    "chat": ["Enter", "View"],
+    "secondary": ["F", "Y"],
+    "quick": ["Q", "RB"],
+    "back": ["Esc", "B"],
+    "primary": ["Space", "X"],
+    "craft": ["C", "LB"]
+  },
+  "hints": {
+    "hud": [
+      ["wheel", "Tools", 48, 152, 64],
+      ["pause", "Pause", 122, 152, 68],
+      ["chat", "Chat", 202, 152, 70]
+    ],
+    "stores": [
+      ["secondary", "Split", 40, 146, 58],
+      ["quick", "Quick move", 111, 146, 86],
+      ["back", "Close", 210, 146, 68]
+    ],
+    "pause": [["back", "Resume", 158, 82, 80]],
+    "take": [["primary", "Take", 125, 96, 70]],
+    "craft": [["craft", "Craft crate", 53, 119, 98]],
+    "ready": [
+      ["back", "Close", 69, 119, 72],
+      ["wheel", "Hold for tools", 150, 119, 108]
+    ]
+  },
+  "wheel": [
+    ["north", 128, 10],
+    ["northeast", 168, 18],
+    ["east", 176, 58],
+    ["southeast", 168, 98],
+    ["south", 128, 106],
+    ["southwest", 88, 98],
+    ["west", 80, 58],
+    ["northwest", 88, 18]
+  ],
+  "close": [278, 18, 16, 16],
+  "turns": 2
 }

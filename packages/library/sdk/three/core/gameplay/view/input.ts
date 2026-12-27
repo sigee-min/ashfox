@@ -21,6 +21,8 @@ const playerPadButtons = [
 ];
 const playerPadAxes = ['LeftStickX', 'LeftStickY', 'RightStickX', 'RightStickY'];
 export class PlayerInput {
+  /** Last active physical binding, ignoring releases and repeated pad polls. */
+  usingPad = false;
   private readonly bindings = new Map<string, PlayerBinding>();
   private readonly sources = new Map<string, number>();
   private readonly axes = new Map<string, number>();
@@ -65,7 +67,9 @@ export class PlayerInput {
       Math.abs(value) > zone && zone < 1
         ? (Math.sign(value) * (Math.abs(value) - zone)) / (1 - zone)
         : 0;
-    this.sources.set(control, scaled * (b.scale ?? 1));
+    const next = scaled * (b.scale ?? 1);
+    if (next && this.sources.get(control) !== next) this.usingPad = control.startsWith('Pad');
+    this.sources.set(control, next);
     let sum = 0;
     for (const [key, binding] of this.bindings)
       if (binding.action === b.action) sum += this.sources.get(key) ?? 0;
@@ -81,6 +85,7 @@ export class PlayerInput {
   }
   private motion(control: string, delta: number) {
     const b = this.bindings.get(control);
+    if (b && delta) this.usingPad = false;
     if (b) this.impulse(b.action, delta * (b.scale ?? 1));
   }
   /** Call only in a trusted click or key gesture. The browser can deny capture. */

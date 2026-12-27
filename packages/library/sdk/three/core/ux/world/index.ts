@@ -27,11 +27,20 @@ export function placementGhost(
   blockMeters: number,
 ) {
   const mesh = new THREE.Mesh(geometry, material);
+  mesh.raycast = () => {};
+  return placementPose(mesh, proposal, blockMeters);
+}
+
+/** Align a model root to the same grid pivot as a single-mesh preview. */
+export function placementPose<T extends THREE.Object3D>(
+  mesh: T,
+  proposal: WorldPlacement,
+  blockMeters: number,
+) {
   const [x, y, z] = proposal.cell;
   mesh.position.set(x + 0.5, y, z + 0.5).multiplyScalar(blockMeters);
   mesh.scale.setScalar(blockMeters);
   mesh.rotation.y = (proposal.turns * Math.PI) / 2;
-  mesh.raycast = () => {};
   return mesh;
 }
 
