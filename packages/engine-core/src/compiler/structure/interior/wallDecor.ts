@@ -12,7 +12,6 @@ import type { IntVec3 } from '../../../project/structure/contract';
 import { type StructureCatalog } from '../tiles';
 
 type WallInput = InteriorRoomInput & {
-  readonly utilityTag: string;
   readonly fixture_tint: string;
   readonly art: string;
   readonly display_tile: string;
@@ -115,7 +114,7 @@ const emitHangingRail = (
     wc,
     u * SUBVOXEL_UNITS_PER_BLOCK,
     fy,
-    i.utilityTag,
+    'wall_rail',
     [
       ['bar', [1.5, 14.5, 39.5, 40.8, 2.2], i.metal],
       ['pl', [1.5, 14.5, 34.0, 35.4, 3.8], p[2]],
@@ -137,7 +136,7 @@ const emitHookRack = (
     wc,
     u * SUBVOXEL_UNITS_PER_BLOCK,
     fy,
-    i.utilityTag,
+    'wall_hooks',
     [
       ['bd', [1.5, 14.5, 34.5, 37.5, 1.2], p[2]],
       ['t1', [3.0, 4.2, 29.5, 36.5, 1.8, 1.0], i.metal],
@@ -160,7 +159,7 @@ const emitShelf = (
     wc,
     u * SUBVOXEL_UNITS_PER_BLOCK,
     sy,
-    i.utilityTag,
+    'wall_shelf',
     [
       ['bl', [2.6, 3.8, 0, 1.8, 3.4], i.metal],
       ['br', [12.2, 13.4, 0, 1.8, 3.4], i.metal],
@@ -408,13 +407,7 @@ export const emitWallDecor = (
   if (!trim) {
     throw new Error(`Unknown trim profile "${style.trim_profile}" for room "${input.room_id}".`);
   }
-  const {
-    art,
-    display_tile,
-    metal,
-    highlight_tile: highlight,
-    utility_tag: utilityTag,
-  } = style.furnishings;
+  const { art, display_tile, metal, highlight_tile: highlight } = style.furnishings;
   const wallInput: WallInput = {
     ...input,
     art,
@@ -423,7 +416,6 @@ export const emitWallDecor = (
     highlight,
     emissive: trim.slots.opening.paneTile,
     fixture_tint: catalog.mood(input.style_dna.mood).fixture_tint,
-    utilityTag,
   };
   for (const wc of walls) placeWallFocalAndFlanks(wc, wallInput, props, p, wallSkipCells, out);
   return out.map((box) => ({ ...box, fixture: 'mounted' }));

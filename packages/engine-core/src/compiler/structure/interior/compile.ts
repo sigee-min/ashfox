@@ -1,7 +1,6 @@
 import { failEval, voxelAt } from '../spatial';
 import { buildSculptedVolumes } from './partition';
 import { placementResolver } from './placementAssets';
-import { resolveContactAoStrength } from './contactAo';
 import { lowerInteriorRoomOp, type LoweredInteriorContext } from './lowerAst';
 import { lowerInteriorToVanillaNbt } from './nbtLower';
 import { emitPlayableInteriorMeta } from './hooksBridge';
@@ -187,7 +186,7 @@ const finalizeInteriorRoom = (
     ctx.roomInput.props?.length || room.program
       ? { ...ctx.roomInput, props: prepared.resolve(ctx.roomInput) }
       : ctx.roomInput;
-  const { room_id, style_dna } = roomInput;
+  const { room_id } = roomInput;
   const structure = resolveStructuralOccupancy(roomInput, volumes.boxes, physics, room.shape);
   const corbelCandidates: IntVec3[] = [];
   if (room.from[1] > 0) {
@@ -265,11 +264,7 @@ const finalizeInteriorRoom = (
     room_id,
     input: roomInput,
     ir,
-    contact_ao_strength: resolveContactAoStrength(
-      state.catalog,
-      style_dna.mood,
-      ctx.contactAoStrength,
-    ),
+    contact_ao_strength: ctx.contactAoStrength ?? 1,
     sun_shafts: sunShafts,
     nbt_lowering: nbtLowering,
     playable_meta: finalPlayableMeta,

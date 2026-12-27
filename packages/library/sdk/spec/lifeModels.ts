@@ -3,7 +3,6 @@ import { failWorldWire } from './worldWire.ts';
 
 export interface WorldModelBinding {
   readonly id: string;
-  readonly scale: number;
   readonly actions: Readonly<Record<string, string>>;
 }
 
@@ -11,11 +10,9 @@ export interface WorldModelBinding {
 export function worldModelBinding(
   id: string,
   role: keyof typeof WORLD_LIFE_CATALOG.motions,
-  scale: number,
   clips: readonly { readonly id: string; readonly actions?: readonly string[] }[],
 ): WorldModelBinding {
-  if (!id || !Number.isFinite(scale) || scale <= 0)
-    return failWorldWire('Invalid world model ' + id);
+  if (!id) return failWorldWire('Invalid world model ' + id);
   const bindings = new Map<string, string>();
   for (const clip of clips)
     for (const action of clip.actions ?? []) {
@@ -29,7 +26,7 @@ export function worldModelBinding(
       return [action, clip];
     }),
   );
-  return { id, scale, actions };
+  return { id, actions };
 }
 
 /** Per-archetype NPC sidecars, each stored at `npcs/<archetype><suffix>` of a world. */

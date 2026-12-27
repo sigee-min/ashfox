@@ -147,17 +147,15 @@ const modelDesign = (
 
 /** What the actor design declares, and the clearance its flocks keep. */
 const behaviourOf = (plan: RegionalPlan, id: string): RegionalDesign['behaviour'] => {
-  const placed = plan.zones.flatMap((zone) => zone.objects);
-  const actor = [...placed, ...plan.flights].find((item) => item.packId === id && item.behaviour);
-  if (!actor?.behaviour) return undefined;
-  const { schema, value } = actor.behaviour;
-  // The model is the archetype itself, and the clearance is planned, not written.
-  const declared = Object.entries(value).filter(
-    ([key]) => key !== 'model' && key !== 'flight_clearance',
-  );
   const flock = plan.flights.find((flight) => flight.packId === id);
-  const flight = flock ? { flightClearance: flock.clearance } : {};
-  return { actor: schema, ...Object.fromEntries(declared), ...flight };
+  const behaviour =
+    flock?.behaviour ??
+    plan.zones.flatMap((zone) => zone.objects).find((item) => item.packId === id)?.behaviour;
+  if (!behaviour) return undefined;
+  const { schema, value } = behaviour;
+  const pace = { actor: schema, speed: value.speed };
+  if (flock) return { ...pace, flightClearance: flock.clearance };
+  return schema === 'animal' ? { ...pace, dwell: value.dwell, daylight: value.daylight } : pace;
 };
 
 export const resolveDesigns = (

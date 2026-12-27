@@ -149,7 +149,7 @@ export type TypedDesign = {
 }[keyof Registry];
 
 type ProgramFields = Fields<typeof roomSchemas.room_program.fields>;
-export type RoomProgram = Pick<ProgramFields, 'slots' | 'tags'> & {
+export type RoomProgram = Pick<ProgramFields, 'slots'> & {
   readonly finish?:
     | Partial<
         Omit<NonNullable<ProgramFields['finish']>, 'opening_style' | 'wall_decor'> &

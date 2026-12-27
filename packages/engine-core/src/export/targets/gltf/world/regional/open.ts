@@ -30,15 +30,10 @@ export const openRegionalWorld = (source: RegionalWorldSource) => {
       const behaviour = scene.designs.get(id)?.behaviour;
       if (!behaviour) return { file: found.file, object };
       const role = behaviour.flightClearance !== undefined ? 'flight' : behaviour.actor;
-      if (
-        object.kind !== 'model' ||
-        (role !== 'resident' && role !== 'animal' && role !== 'vehicle' && role !== 'flight')
-      )
-        throw new Error('Invalid world actor ' + id);
+      if (object.kind !== 'model') throw new Error('Invalid world actor ' + id);
       const { actions } = worldModelBinding(
         id,
         role,
-        Number(behaviour.scale ?? 1),
         Object.values(object.product.model.animations),
       );
       return { file: found.file, object, actions };
