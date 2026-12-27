@@ -1,3 +1,4 @@
+import type { DeltaLink } from '../../../../spec/gameplay/delta';
 import * as THREE from 'three';
 import type { EntityFrame, InstanceId } from '../../../../spec/gameplay/entities';
 import type {
@@ -196,6 +197,44 @@ export class Mounts {
   private readonly pending = new Map<number, MountClaim>();
   private readonly rides = new Map<string, MountRide>();
   constructor(private readonly host: MountHost) {}
+  /** Committed occupancy only. A pending claim makes the cut busy. */
+  settled() {
+    if (this.pending.size) return;
+    const links = new Map<string, DeltaLink>();
+    for (const [id, r] of this.rides) {
+      if (!this.live(r)) return;
+      links.set(id, {
+        parent: r.carrier.id,
+        socket: r.id,
+        role: r.body.role,
+        velocity: r.last.velocity,
+      });
+    }
+    return links;
+  }
+  /** Recheck the final pose without replaying the approach or entrance. */
+  restoreRide(
+    world: SpatialWorld,
+    body: MountBody,
+    carrier: InstanceId,
+    link: DeltaLink,
+    tick: number,
+  ) {
+    const claim = { body, carrier, id: link.socket, token: 0 },
+      port = this.live(claim);
+    if (
+      !port ||
+      body.role !== link.role ||
+      this.ride(body.instance) ||
+      !this.available(port, claim)
+    )
+      return;
+    const support = mountSupport(world, body, port),
+      frame = mountRoot(mountSocket(port), body);
+    if (!support || !mountSweep(world, body, frame, frame, support.support)) return;
+    this.attach(claim, undefined, port, { frame, velocity: link.velocity, water: false }, tick);
+    return frame;
+  }
   private live(r: MountClaim) {
     if (!this.host.active(r.body.instance) || !this.host.active(r.carrier)) return;
     const port = this.host.port(r.carrier, r.id);

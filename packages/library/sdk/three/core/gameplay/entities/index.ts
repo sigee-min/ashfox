@@ -1,3 +1,5 @@
+import type { CapsuleMotor } from '../control';
+import type { DeltaAction, DeltaEntity } from '../../../../spec/gameplay/delta';
 import * as THREE from 'three';
 import type {
   EntityAction,
@@ -147,6 +149,32 @@ class EntitySlot implements EntityState {
       /* Rejected bindings leave the existing owner in place. */
     }
   }
+  /** Only a fresh fixed actor can enter silently. Suppress entry cues and
+   * seek reconciliation until the actor owns the saved open windows. */
+  resume(action: DeltaAction) {
+    const actor = this.actor,
+      eng = actor && actorEngines.get(actor);
+    if (!actor || !eng || this.action) return;
+    const listeners = new Map(eng.listeners);
+    eng.listeners.clear();
+    try {
+      this.play(action);
+      const layer = eng.layers.full;
+      if (
+        !this.action ||
+        !layer.action ||
+        !(action.time >= 0 && action.time <= layer.duration) ||
+        (action.loop && action.time === layer.duration) ||
+        layer.cues.filter((c) => c.phase <= action.time / layer.duration).length !== action.consumed
+      )
+        return;
+      actor.seekLayer('full', action.time);
+      layer.cycle = layer.openCycle = action.cycle;
+      return layer.generation;
+    } finally {
+      for (const [name, callbacks] of listeners) eng.listeners.set(name, callbacks);
+    }
+  }
   advance(epoch: number) {
     this.input.epoch = epoch;
     this.moved = false;
@@ -236,6 +264,93 @@ export class EntitySimulation {
     readonly world?: SpatialWorld,
   ) {
     if (!Number.isFinite(period) || period <= 0) throw new RangeError('Invalid fixed period');
+  }
+  /** Capture after dispatch. Keep asset lookup with the game that supplied the binding. */
+  settled(asset: (actor: InstanceId) => string, motors?: ReadonlyMap<string, CapsuleMotor>) {
+    if (this.stepping || this.closed || this.pending.length) return;
+    const rows: DeltaEntity[] = [];
+    for (const slot of this.order) {
+      if (slot.status !== 'active' || slot.events.length) return;
+      const row: DeltaEntity = {
+        id: slot.instance.id,
+        asset: asset(slot.instance),
+        frame: structuredClone(slot.current),
+      };
+      const motor = motors?.get(row.id);
+      if (motor?.jump || motor?.impulse || motor?.support) return;
+      if (motor?.motion)
+        row.motion = { velocity: [...motor.motion.velocity], yaw: motor.motion.yawRadians };
+      if (slot.parent)
+        row.link = {
+          parent: slot.parent.instance.id,
+          socket: slot.socket!,
+          role: 'equipment',
+          velocity: [0, 0, 0],
+        };
+      if (slot.action) {
+        const layer = slot.actor && actorEngines.get(slot.actor)?.layers.full;
+        if (!layer?.action || layer.queued || !layer.ownsCues) return;
+        row.action = {
+          clip: slot.action.clip,
+          priority: slot.action.priority,
+          loop: layer.loop,
+          extractTravel: !!slot.action.extractTravel,
+          interruptible: slot.action.interruptible !== false,
+          time: layer.time,
+          cycle: layer.cycle,
+          consumed: layer.cues.filter((c) => c.phase <= layer.time / layer.duration).length,
+        };
+      }
+      rows.push(row);
+    }
+    return rows;
+  }
+  /** Only for an unpublished, freshly bound simulation, before registering callbacks. */
+  hydrate(rows: readonly DeltaEntity[], tick: number, motors?: ReadonlyMap<string, CapsuleMotor>) {
+    if (this.steps || this.stepping || this.closed || this.slots.size) return;
+    for (const command of this.pending) {
+      if (command.kind !== 'spawn' && command.kind !== 'ready') return;
+      this.apply(command);
+    }
+    this.pending.length = this.outcomes.length = 0;
+    if (this.slots.size !== rows.length) return;
+    const handles = new Map<string, InstanceId>(),
+      plays = new Map<string, number>();
+    for (const row of rows) {
+      const slot = this.slots.get(row.id);
+      if (slot?.status !== 'active') return;
+      handles.set(row.id, slot.instance);
+      slot.place(row.frame);
+      if (row.motion) {
+        const motor = motors?.get(row.id);
+        if (!motor) return;
+        motor.resumeMotion(row.frame.pos, row.motion.velocity, row.motion.yaw);
+      }
+      if (row.action) {
+        const generation = slot.resume(row.action);
+        if (generation === undefined) return;
+        plays.set(row.id, generation);
+      }
+    }
+    if (!this.restoreEquipment(rows)) return;
+    for (const slot of this.order) {
+      this.sync(slot);
+      slot.sample(slot.previous);
+    }
+    this.world?.refit();
+    this.steps = tick;
+    return { handles, plays };
+  }
+  private restoreEquipment(rows: readonly DeltaEntity[]) {
+    for (const { id, link } of rows) {
+      if (link?.role !== 'equipment') continue;
+      const slot = this.slots.get(id)!,
+        parent = this.slots.get(link.parent);
+      if (!parent) return false;
+      slot.equip(parent, link.socket);
+      if (slot.parent !== parent) return false;
+    }
+    return true;
   }
   get tick() {
     return this.steps;
