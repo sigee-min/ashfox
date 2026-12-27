@@ -13,8 +13,6 @@ use bevy::mesh::{
 use bevy::render::render_resource::VertexFormat;
 use serde_json::Value;
 
-const TERRAIN: &str = "world_voxel_terrain_pbr";
-const WATER: &str = "world_water";
 // 16 bytes. Grid.w holds the axis, level and layer. Surface.y addresses the tile.
 pub(super) const GRID: Attribute = Attribute::new("Grid", 100, VertexFormat::Sint16x4);
 pub(super) const SURFACE: Attribute = Attribute::new("Surface", 101, VertexFormat::Uint16x2);
@@ -187,13 +185,17 @@ pub(crate) fn read_meshes(
         let material = &glb.document()["materials"][material];
         let broken = || bad("a primitive is incomplete");
         let mesh = |ground| mesh(&glb, primitive, scale, ground).ok_or_else(broken);
-        match material["name"].as_str() {
-            Some(TERRAIN) => {
+        let extras = &material["extras"];
+        match (
+            extras["ashfoxArray"].as_str(),
+            extras["ashfoxWater"].is_object(),
+        ) {
+            (Some("terrain"), false) => {
                 let mesh = mesh(Some(key.level))?;
                 meshes.closing = closing_runs(key, &mesh, closing)?;
                 meshes.terrain = Some(mesh);
             }
-            Some(WATER) => meshes.water = Some(mesh(None)?),
+            (None, true) => meshes.water = Some(mesh(None)?),
             _ => return Err(bad("a material no tile has")),
         }
     }

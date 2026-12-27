@@ -7,7 +7,6 @@ use crate::wet_material::{
 use ashfox_bevy_foundation::regional::RegionalLayer;
 use bevy::asset::{AssetId, Handle};
 use bevy::ecs::component::Component;
-use bevy::gltf::GltfMaterialExtras;
 use bevy::image::Image;
 use bevy::material::AlphaMode;
 use bevy::math::Vec4;
@@ -73,13 +72,6 @@ pub struct AshfoxLayerArrays {
     pub glow_from: u32,
     /// Surface response of the array.
     pub surfaces: SurfaceTable,
-}
-
-/// Whether a glTF material samples the archetype arrays of its world.
-pub(crate) fn samples_arrays(extras: Option<&GltfMaterialExtras>) -> bool {
-    extras
-        .and_then(|e| serde_json::from_str::<serde_json::Value>(&e.value).ok())
-        .is_some_and(|v| v["ashfoxArray"] == "archetype")
 }
 
 /// What tells two materials over the same arrays apart.

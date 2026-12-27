@@ -114,6 +114,15 @@ const limits = async (published: string, root: string): Promise<void> => {
       'mesh',
       inGlb((g, p) => (g.accessors[p.attributes.POSITION].componentType = 5126)),
     ],
+    [
+      /conflicting material capabilities/,
+      fileOf('kit.hall', 'exterior.glb'),
+      '',
+      inGlb((g) => {
+        const pane = g.materials.find((m: { alphaMode?: string }) => m.alphaMode === 'BLEND');
+        pane.extras.ashfoxArray = 'archetype';
+      }),
+    ],
     [/not quantized/, tile, 'mesh', inGlb((g) => (g.extensionsUsed = []))],
     [/not meshopt/, tile, 'mesh', inGlb((g) => (g.extensionsUsed = ['KHR_mesh_quantization']))],
     ...['exterior.glb', 'interior.glb'].map(

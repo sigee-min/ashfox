@@ -2,6 +2,8 @@ import assert from 'node:assert/strict';
 import { generateAllRuntimeSdks } from '../../src';
 import { testCamera } from '../support/worldatmo';
 import { runBrowserModule, THREE_TEST_PRELUDE } from '../support/chromeHarness';
+import { built } from '../support/regionaldelivery';
+import { parseGlbJson } from '../support/glb';
 import { registerTest } from '../support/pending';
 import { regionalFixture, REGIONAL_PAGE } from '../support/regionalworld';
 
@@ -46,12 +48,14 @@ const run = async (): Promise<void> => {
         {
           const loader = new GLTFLoader(), scene = new THREE.Scene();
           const rt = createAshfoxRuntime({ scene, renderer, loader });
-          const glass = { alphaMode: 'BLEND', pbrMetallicRoughness: {
+          const glass = { name: 'world_window_glass', alphaMode: 'BLEND', pbrMetallicRoughness: {
             baseColorFactor: [0.2, 0.6, 1, 0.25], metallicFactor: 0, roughnessFactor: 0.3 } };
           const ember = { emissiveFactor: [0.16, 0.025, 0] };
           const { parser } = await loader.parseAsync(JSON.stringify({ asset: { version: '2.0' },
-            materials: [glass, { ...glass, extras: { ashfoxPane: true } }, { ...ember, extras: { ashfoxEmissionOnly: { gain: 3, bounds: [0, 0, 0.5, 1] } } }] }), '');
-          const [prop, pane, fire] = await parser.getDependencies('material');
+            materials: [glass, { ...glass, extras: p.pane.extras },
+              ...['blue', 'clear'].map(name => ({ ...p.pane, name })), { ...ember, extras: { ashfoxEmissionOnly: { gain: 3, bounds: [0, 0, 0.5, 1] } } }] }), '');
+          const [prop, pane, original, twin, fire] = await parser.getDependencies('material');
+          ok(original.forceSinglePass && twin.forceSinglePass && !prop.forceSinglePass, 'only panes blend once');
           const cam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0.1, 4);
           cam.position.z = 2;
           const mesh = new THREE.Mesh(new THREE.PlaneGeometry(2, 2, 2).toNonIndexed(), pane);
@@ -66,6 +70,11 @@ const run = async (): Promise<void> => {
           ok(before[32] > 160 && before[32] === after[32], 'flame keeps its gain under light');
           ok(after[96] > before[96], 'coal on the same atlas reflects');
           scene.remove(key); fire.map.dispose(); fire.dispose();
+          mesh.material = original;
+          const frame = readFrame(scene, cam);
+          mesh.material = twin;
+          ok(samePixels(frame.px, readFrame(scene, cam).px), 'pane names have no effect');
+          original.dispose(); twin.dispose();
           mesh.material = pane;
           const dark = readFrame(scene, cam);
           scene.add(new THREE.AmbientLight(0xffffff, 4));
@@ -227,6 +236,9 @@ const run = async (): Promise<void> => {
     }
   `,
     {
+      pane: parseGlbJson(await built.glb(built.tiles.map((_, i) => i))).materials!.find(
+        (m) => m.extras?.ashfoxPane,
+      ),
       fixture: await regionalFixture(),
       cams: [testCamera(0, { fov: 33 }).camera, testCamera(0, { fov: 70 }).camera],
     },

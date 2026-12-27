@@ -62,7 +62,10 @@ registerTest(
           eq(world.weather!.isOccludedAt(mid.x, top + 1, mid.z), false, 'above the roof wet');
           ok(renderSum(scene, cam).lit > 0, 'occluded world rendered');
           const glass: THREE.Mesh[] = [];
-          world.root.traverse((o) => { if (/_(pane|backing_)/.test(((o as THREE.Mesh).material as THREE.Material | undefined)?.name ?? '')) glass.push(o as THREE.Mesh); });
+          world.root.traverse((o) => {
+            const extras = ((o as THREE.Mesh).material as THREE.Material | undefined)?.userData;
+            if (extras?.ashfoxPane || extras?.ashfoxBackingRoom) glass.push(o as THREE.Mesh);
+          });
           ok(glass.length >= 2 && glass.every((m) => !m.castShadow), 'neither pane nor backing casts: ' + glass.map((m) => +m.castShadow));
           // Two halls share a pendant batch. The clustered lanterns see both complete pendants.
           // The indoor source sees the other copy and its own hood, without the cage or flames.
@@ -134,7 +137,7 @@ registerTest(
           // Clear the rain so the cool daylight stays distinct from the warm lamps.
           world.setWeather('clear');
           cam.position.set(mid.x, top, mid.z + 114); await world.streamAround(cam);
-          const pane = glass.find(m => m.material.name.endsWith('_backing_gallery')) as THREE.InstancedMesh;
+          const pane = glass.find(m => m.material.userData.ashfoxBackingRoom === 'gallery') as THREE.InstancedMesh;
           // By day the gallery that looks to -x is the cool one; the view ends before the other hall.
           const at = new THREE.Matrix4();
           for (let n = 0; n < pane.count && !(pane.getMatrixAt(n, at), at.elements[0]! < 0); n++);

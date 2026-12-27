@@ -19,6 +19,8 @@ Author albedo in sRGB and preserve nearest-neighbor filtering on pixel-art albed
 - **Bevy 0.20.1**: native client (`--features client`) using `register_ashfox_glb_source` ahead of `AssetPlugin`, with the shared AgX display transform, additive HDR bloom, 40 m clear-air aerial fog, physical sky/clouds, `Exposure`, and wet-surface/puddle/water/glass materials bound by `AshfoxLookPlugin`.
 - **Other engines**: load the standard glTF 2.0/GLB, PNG, and WAV/OGG files directly with an importer that supports the required extensions below.
 
+Both SDKs identify glass by `extras.ashfoxPane` on the GLB material. Renaming a material leaves its shader unchanged. A pane blends once at every distance. Until the interior loads, `extras.ashfoxBackingRoom` links the backing to its room so its windows respond to daylight and active lamps.
+
 ### Required glTF extensions and host capability limits
 
 Every model, structure, and VFX GLB declares its required extensions in `extensionsRequired` and in the `manifest.json` `requiredExtensions` array:

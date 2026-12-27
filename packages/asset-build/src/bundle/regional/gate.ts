@@ -12,6 +12,7 @@ import {
 import type {
   RegionalDecoration,
   RegionalHeader,
+  RegionalMaterialExtras,
   RegionalPlacement,
   RegionalTileRecord,
 } from '../../../../library/sdk/spec/regionalIndex';
@@ -38,7 +39,13 @@ interface Glb {
   readonly accessors?: readonly { readonly componentType: number; readonly count: number }[];
   readonly extensionsUsed?: readonly string[];
   readonly materials?: readonly {
-    readonly extras?: { readonly ashfoxWater?: unknown; readonly ashfoxArray?: unknown };
+    readonly alphaMode?: string;
+    readonly extras?: RegionalMaterialExtras & {
+      readonly ashfoxWater?: unknown;
+      readonly ashfoxEmissionOnly?: unknown;
+      readonly ashfoxFlora?: unknown;
+      readonly ashfoxLampGlow?: unknown;
+    };
   }[];
   readonly meshes?: readonly {
     readonly primitives: readonly {
@@ -58,6 +65,28 @@ const refuseWorld = (message: string): never => {
 /** A GLB whose vertex streams hold the rules, and its primitives. */
 const readGlb = (name: string, bytes: Uint8Array, tileMesh = false) => {
   const { gltf } = parseGlbContainer<Glb>(bytes) ?? refuseWorld(`${name} is no GLB`);
+  for (const { extras, alphaMode } of gltf.materials ?? []) {
+    if (!extras) continue;
+    const {
+      ashfoxPane,
+      ashfoxWater,
+      ashfoxArray,
+      ashfoxBackingRoom,
+      ashfoxEmissionOnly,
+      ashfoxFlora,
+    } = extras;
+    const bindings = [ashfoxPane, ashfoxWater, ashfoxArray, ashfoxBackingRoom, ashfoxEmissionOnly];
+    if (
+      bindings.filter((v) => v !== undefined).length > 1 ||
+      (ashfoxPane !== undefined &&
+        (ashfoxPane !== true ||
+          alphaMode !== 'BLEND' ||
+          ashfoxFlora !== undefined ||
+          extras.ashfoxLampGlow !== undefined))
+    ) {
+      refuseWorld(`${name} has conflicting material capabilities`);
+    }
+  }
   const primitives = (gltf.meshes ?? []).flatMap((mesh) => mesh.primitives);
   if (primitives.length > 0) {
     const used = gltf.extensionsUsed ?? [];

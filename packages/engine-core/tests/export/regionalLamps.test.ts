@@ -128,7 +128,7 @@ const run = async (): Promise<void> => {
       // The second glowing block on each facade has no switch.
       const geometry = mergeGeometries([0,1].map(x=>new T.BoxGeometry(.8,.8,.8).translate(x,0,0)));
       const bulbs = new T.Mesh(geometry,new T.MeshStandardMaterial({emissive:0xffffff}));
-      const backing = new T.Mesh(new T.BoxGeometry(.8,.8,.8),new T.MeshStandardMaterial({name:'room_backing_r'}));
+      const backing = new T.Mesh(new T.BoxGeometry(.8,.8,.8),new T.MeshStandardMaterial({name:'renamed',userData:{ashfoxBackingRoom:'r'}}));
       backing.userData.ashfoxRole = 'window_backing';
       backing.position.y = 3;
       const bytes = await new GLTFExporter().parseAsync(new T.Group().add(bulbs,backing), {binary:true});

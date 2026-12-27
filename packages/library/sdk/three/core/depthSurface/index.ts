@@ -641,7 +641,7 @@ export class ThreeWaterSnapshotPool {
       );
       // Panes blend once over the water in the continuation pass.
       for (const material of this.blended.keys()) {
-        if (material.userData.ashfoxPane) continue;
+        if (material.userData.ashfoxPane || material.userData.ashfoxBackingRoom) continue;
         this.view = { scene, camera, water: waterMeshes };
         break;
       }
@@ -761,7 +761,7 @@ export class ThreeWaterSnapshotPool {
       view.scene.traverseVisible((obj) => {
         const material = (obj as THREE.Mesh).material;
         for (const m of material ? [material].flat() : [])
-          if (!m.transparent || m.userData.ashfoxPane) hide(m);
+          if (!m.transparent || m.userData.ashfoxPane || m.userData.ashfoxBackingRoom) hide(m);
       });
       withRenderPassState(
         renderer,
