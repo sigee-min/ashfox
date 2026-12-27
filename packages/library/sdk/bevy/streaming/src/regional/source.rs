@@ -3,15 +3,174 @@
 //! Every byte handed out matched its digest: every whole file and every section of a tile pack.
 //! A missing, short or changed file is an error.
 
+use super::stream::RegionalBudget;
 use ashfox_bevy_foundation::regional::{RegionalFileRef, RegionalTileRecord};
 use ashfox_bevy_foundation::{regional_file_path, verify_regional_bytes};
 use bevy::asset::{AssetPath, AssetServer, AsyncReadExt};
-use std::collections::BTreeMap;
+use bevy::tasks::{IoTaskPool, Task};
+use std::any::{Any, TypeId};
+use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::ops::Range;
+use std::sync::{Arc, Mutex, OnceLock};
+use std::task::{Poll, Waker};
+
+pub(super) trait Payload: Send + Sync + 'static {
+    fn bytes(&self) -> u64;
+}
+impl Payload for Vec<u8> {
+    fn bytes(&self) -> u64 {
+        self.capacity() as u64
+    }
+}
+#[cfg(feature = "render")]
+impl Payload for bevy::image::Image {
+    fn bytes(&self) -> u64 {
+        self.data.as_ref().map_or(0, |v| v.capacity() as u64)
+    }
+}
+#[cfg(feature = "render")]
+impl<T: Send + Sync + 'static> Payload for (Vec<u8>, T) {
+    fn bytes(&self) -> u64 {
+        self.0.capacity() as u64 + size_of::<T>() as u64
+    }
+}
+impl Payload for ashfox_bevy_foundation::regional::spatial::SpatialBody {
+    fn bytes(&self) -> u64 {
+        use ashfox_bevy_foundation::{assets::game::GameSolid, regional::spatial::Surface};
+        fn held<T>(v: &Vec<T>) -> usize {
+            v.capacity() * size_of::<T>()
+        }
+        let mut bytes = size_of_val(self)
+            + held(&self.boxes)
+            + held(&self.solids)
+            + held(&self.sockets)
+            + held(&self.ports);
+        for b in &self.boxes {
+            if let Surface::Name(name) = &b.1 {
+                bytes += name.capacity();
+            }
+            bytes += b.8.as_ref().map_or(0, String::capacity);
+        }
+        for solid in &self.solids {
+            bytes += match solid {
+                GameSolid::Box { bone, .. } => bone.capacity(),
+                GameSolid::Convex { bone, vertices } => bone.capacity() + held(vertices),
+            };
+        }
+        for socket in &self.sockets {
+            bytes += socket.id.capacity()
+                + socket.bone.capacity()
+                + socket.clip.as_ref().map_or(0, String::capacity);
+        }
+        for port in &self.ports {
+            bytes += port.id.capacity() + port.schema.capacity() + port.normal.capacity();
+        }
+        (bytes
+            + self
+                .frames
+                .iter()
+                .map(|(name, f)| size_of_val(name) + name.capacity() + size_of_val(f))
+                .sum::<usize>()) as u64
+    }
+}
+
+type Value = Arc<dyn Any + Send + Sync>;
+type Key = (TypeId, String);
+
+#[derive(Default)]
+struct Shared {
+    result: OnceLock<Result<Value, String>>,
+    waiting: Mutex<Vec<Waker>>,
+}
+
+struct Entry {
+    shared: Arc<Shared>,
+    task: Option<Task<()>>,
+    running: bool,
+    used: u64,
+    bytes: u64,
+}
+
+type Job = std::pin::Pin<Box<dyn Future<Output = ()> + Send>>;
+
+struct Cache {
+    budget: RegionalBudget,
+    waiting: VecDeque<(Key, Job)>,
+    active: usize,
+    in_flight: u64,
+    entries: HashMap<Key, Entry>,
+    clock: u64,
+    bytes: u64,
+}
+
+impl Cache {
+    fn remove(&mut self, key: &Key) {
+        if let Some(entry) = self.entries.remove(key) {
+            self.bytes -= entry.bytes;
+            if entry.running {
+                self.active -= 1;
+                self.in_flight -= entry.bytes;
+            } else if entry.task.is_none() {
+                self.waiting.retain(|(k, _)| k != key);
+            }
+        }
+    }
+
+    fn dispatch(&mut self) {
+        while self.active < self.budget.requests {
+            let Some((key, _)) = self.waiting.front() else {
+                break;
+            };
+            let entry = self.entries.get_mut(key).unwrap();
+            if self.active > 0
+                && entry.bytes > self.budget.request_bytes.saturating_sub(self.in_flight)
+            {
+                break;
+            }
+            self.in_flight += entry.bytes;
+            self.active += 1;
+            entry.running = true;
+            let (_, job) = self.waiting.pop_front().unwrap();
+            entry.task = Some(IoTaskPool::get().spawn(job));
+        }
+    }
+
+    fn finish(&mut self, key: &Key, actual: u64) -> Result<(), String> {
+        let entry = self.entries.get_mut(key).unwrap();
+        entry.running = false;
+        self.in_flight -= entry.bytes;
+        self.active -= 1;
+        self.bytes -= entry.bytes;
+        entry.bytes = 0;
+        self.dispatch();
+        self.reserve(actual)?;
+        self.entries.get_mut(key).unwrap().bytes = actual;
+        Ok(())
+    }
+
+    fn reserve(&mut self, bytes: u64) -> Result<(), String> {
+        let limit = self.budget.resident_bytes;
+        while bytes > limit.saturating_sub(self.bytes) {
+            let oldest = self
+                .entries
+                .iter()
+                .filter(|(_, e)| {
+                    Arc::strong_count(&e.shared) == 1
+                        && !matches!(e.shared.result.get(),Some(Ok(v)) if Arc::strong_count(v)>1)
+                })
+                .min_by_key(|(_, e)| e.used)
+                .map(|(key, _)| key.clone())
+                .ok_or("regional dependency budget exhausted")?;
+            self.remove(&oldest);
+        }
+        self.bytes += bytes;
+        Ok(())
+    }
+}
 
 /// The wanted sections of one tile.
 pub(crate) struct RegionalSections {
-    bytes: Vec<u8>,
+    bytes: Arc<Vec<u8>>,
     ranges: BTreeMap<String, Range<usize>>,
 }
 
@@ -29,7 +188,10 @@ impl RegionalSections {
                 ranges.insert(name.to_owned(), start..bytes.len());
             }
         }
-        Self { bytes, ranges }
+        Self {
+            bytes: Arc::new(bytes),
+            ranges,
+        }
     }
 
     pub(crate) fn get(&self, name: &str) -> Option<&[u8]> {
@@ -46,6 +208,9 @@ pub(crate) fn prefix_bytes(tile: &RegionalTileRecord, names: &[&str]) -> u64 {
 /// One generation of a world.
 #[derive(Clone)]
 pub(crate) struct RegionalSource {
+    #[cfg(feature = "render")]
+    pub(crate) formats: bevy::image::CompressedImageFormats,
+    cache: Arc<Mutex<Cache>>,
     server: AssetServer,
     current: AssetPath<'static>,
     pub(crate) generation: String,
@@ -53,15 +218,124 @@ pub(crate) struct RegionalSource {
 
 impl RegionalSource {
     pub(crate) fn new(
+        budget: RegionalBudget,
         server: AssetServer,
         current: AssetPath<'static>,
         generation: String,
     ) -> Self {
         Self {
+            #[cfg(feature = "render")]
+            formats: bevy::image::CompressedImageFormats::NONE,
+            cache: Arc::new(Mutex::new(Cache {
+                budget,
+                waiting: Default::default(),
+                entries: Default::default(),
+                active: 0,
+                in_flight: 0,
+                clock: 0,
+                bytes: 0,
+            })),
             server,
             current,
             generation,
         }
+    }
+
+    /// In-flight work and resident results share a generation-local LRU. Results held by a
+    /// decoder cannot be reclaimed. A dropped waiter never cancels another consumer.
+    pub(super) async fn acquire<T: Payload>(
+        &self,
+        id: String,
+        bytes: u64,
+        work: impl Future<Output = Result<T, String>> + Send + 'static,
+    ) -> Result<Arc<T>, String> {
+        let key = (TypeId::of::<T>(), id);
+        let shared = {
+            let mut cache = self.cache.lock().unwrap();
+            cache.clock += 1;
+            let used = cache.clock;
+            if let Some(hit) = cache.entries.get_mut(&key) {
+                hit.used = used;
+                hit.shared.clone()
+            } else {
+                cache.reserve(bytes)?;
+                let shared = Arc::new(Shared::default());
+                let weak = Arc::downgrade(&shared);
+                let owner = Arc::downgrade(&self.cache);
+                let id = key.clone();
+                let task = Box::pin(async move {
+                    let value = work.await;
+                    if let (Some(done), Some(owner)) = (weak.upgrade(), owner.upgrade()) {
+                        let held = value.as_ref().map_or(0, Payload::bytes);
+                        let admitted = owner.lock().unwrap().finish(&id, held);
+                        let result = admitted.and(value).map(|v| Arc::new(v) as Value);
+                        let mut waiting = done.waiting.lock().unwrap();
+                        let _ = done.result.set(result);
+                        for wake in std::mem::take(&mut *waiting) {
+                            wake.wake();
+                        }
+                    }
+                });
+                cache.entries.insert(
+                    key.clone(),
+                    Entry {
+                        shared: shared.clone(),
+                        used,
+                        bytes,
+                        task: None,
+                        running: false,
+                    },
+                );
+                cache.waiting.push_back((key.clone(), task));
+                cache.dispatch();
+                shared
+            }
+        };
+        let result = std::future::poll_fn(|cx| {
+            let mut waiting = shared.waiting.lock().unwrap();
+            if let Some(v) = shared.result.get() {
+                return Poll::Ready(v.clone());
+            }
+            if !waiting.iter().any(|w| w.will_wake(cx.waker())) {
+                waiting.push(cx.waker().clone());
+            }
+            Poll::Pending
+        })
+        .await;
+        if result.is_err() {
+            let mut cache = self.cache.lock().unwrap();
+            if cache
+                .entries
+                .get(&key)
+                .is_some_and(|e| Arc::ptr_eq(&e.shared, &shared))
+            {
+                cache.remove(&key);
+            }
+        }
+        Ok(result?.downcast().expect("cache key includes type"))
+    }
+
+    pub(super) fn collect(&self) {
+        let mut cache = self.cache.lock().unwrap();
+        let abandoned: Vec<_> = cache
+            .entries
+            .iter()
+            .filter(|(_, e)| Arc::strong_count(&e.shared) == 1 && e.shared.result.get().is_none())
+            .map(|(k, _)| k.clone())
+            .collect();
+        for key in abandoned {
+            cache.remove(&key);
+        }
+        cache.dispatch();
+    }
+
+    pub(super) fn usage(&self) -> (usize, u64, u64) {
+        let cache = self.cache.lock().unwrap();
+        (
+            cache.active + cache.waiting.len(),
+            cache.in_flight,
+            cache.bytes,
+        )
     }
 
     /// Whether this is that generation of the world at `current`.
@@ -74,27 +348,24 @@ impl RegionalSource {
         regional_file_path(&self.current, &self.generation, path).map_err(|e| e.to_string())
     }
 
-    /// The whole file, or its first `limit` bytes.
-    async fn read(&self, path: &AssetPath<'_>, limit: Option<u64>) -> Result<Vec<u8>, String> {
+    /// Read the declared length without growing an unbounded buffer.
+    async fn read(
+        server: &AssetServer,
+        path: &AssetPath<'_>,
+        size: u64,
+        whole: bool,
+    ) -> Result<Vec<u8>, String> {
         let fail = |e: &dyn std::fmt::Display| format!("{path}: {e}");
-        let source = self
-            .server
-            .get_source(path.source())
-            .map_err(|e| fail(&e))?;
+        let source = server.get_source(path.source()).map_err(|e| fail(&e))?;
         let mut reader = source
             .reader()
             .read(path.path())
             .await
             .map_err(|e| fail(&e))?;
-        let mut bytes = Vec::new();
-        match limit {
-            Some(limit) => {
-                bytes.resize(usize::try_from(limit).map_err(|e| fail(&e))?, 0);
-                reader.read_exact(&mut bytes).await.map_err(|e| fail(&e))?;
-            }
-            None => {
-                reader.read_to_end(&mut bytes).await.map_err(|e| fail(&e))?;
-            }
+        let mut bytes = vec![0; usize::try_from(size).map_err(|e| fail(&e))?];
+        reader.read_exact(&mut bytes).await.map_err(|e| fail(&e))?;
+        if whole && reader.read(&mut [0]).await.map_err(|e| fail(&e))? != 0 {
+            return Err(format!("{path}: incorrect length"));
         }
         Ok(bytes)
     }
@@ -106,7 +377,25 @@ impl RegionalSource {
         names: &[&str],
     ) -> Result<RegionalSections, String> {
         let path = self.path(&tile.pack.path)?;
-        let bytes = self.read(&path, Some(prefix_bytes(tile, names))).await?;
+        let end = prefix_bytes(
+            tile,
+            &[
+                "mesh",
+                "height",
+                "nav",
+                "sub",
+                "spatial",
+                "placements",
+                "decoration",
+            ],
+        );
+        let server = self.server.clone();
+        let at = path.clone();
+        let bytes = self
+            .acquire(format!("{}:{end}", tile.pack.sha256), end, async move {
+                Self::read(&server, &at, end, false).await
+            })
+            .await?;
         let mut ranges = BTreeMap::new();
         for name in names {
             let Some(range) = tile.sections.get(*name) else {
@@ -123,9 +412,19 @@ impl RegionalSource {
     }
 
     /// A whole file of the generation, verified.
-    pub(crate) async fn file(&self, file: &RegionalFileRef) -> Result<Vec<u8>, String> {
-        let bytes = self.read(&self.path(&file.path)?, None).await?;
-        verify_regional_bytes(&bytes, &file.sha256, &file.path).map_err(|e| e.to_string())?;
+    pub(crate) async fn file(&self, file: &RegionalFileRef) -> Result<Arc<Vec<u8>>, String> {
+        let path = self.path(&file.path)?;
+        let server = self.server.clone();
+        let digest = file.sha256.clone();
+        let size = file.bytes;
+        let bytes = self
+            .acquire(digest.clone(), size, async move {
+                let data = Self::read(&server, &path, size, true).await?;
+                verify_regional_bytes(&data, &digest, &path.to_string())
+                    .map_err(|e| e.to_string())?;
+                Ok(data)
+            })
+            .await?;
         Ok(bytes)
     }
 }

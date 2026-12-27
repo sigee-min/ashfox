@@ -88,6 +88,7 @@ impl Dress {
 /// The models of the open world, by archetype.
 #[derive(Default)]
 pub(crate) struct Models {
+    maps: super::maps::Maps,
     lighting: HashMap<usize, RoomLighting>,
     leaves: HashMap<usize, StructureLeaves>,
     switches: HashMap<String, bevy::platform::collections::HashMap<String, bool>>,
@@ -97,8 +98,6 @@ pub(crate) struct Models {
     /// The `interior.glb` of the buildings near the eye, by archetype.
     insides: HashMap<usize, Model>,
     templates: HashMap<usize, Template>,
-    /// Archetypes that stand outdoors, whose models stay.
-    placed: HashSet<usize>,
     /// A cached exterior failure outlives the tiles that reference it.
     reported: HashSet<String>,
 }
@@ -130,10 +129,17 @@ async fn read_model(
 ) -> Result<ModelFiles, String> {
     let bytes = source.file(&file).await?;
     let maps = read_maps(source.clone(), maps).await?;
-    let glb = AsyncComputeTaskPool::get()
-        .spawn(async move {
-            let limits = GlbDecodeLimits::default();
-            normalize_glb(&bytes, &file.path, &limits).map_err(|e| e.to_string())
+    let glb = source
+        .acquire(file.sha256, file.bytes, async move {
+            AsyncComputeTaskPool::get()
+                .spawn(async move {
+                    let limits = GlbDecodeLimits::default();
+                    let normalized =
+                        normalize_glb(&bytes, &file.path, &limits).map_err(|e| e.to_string())?;
+                    let timing = Timing::read(&normalized.bytes);
+                    Ok((normalized.bytes, timing))
+                })
+                .await
         })
         .await?;
     let rest = if let Some(file) = spatial {
@@ -142,63 +148,64 @@ async fn read_model(
     } else {
         None
     };
-    if !targets.is_empty() || !leaves.is_empty() {
-        let container =
-            bevy::gltf::gltf::binary::Glb::from_slice(&glb.bytes).map_err(|e| e.to_string())?;
-        let doc: serde_json::Value =
-            serde_json::from_slice(&container.json).map_err(|e| e.to_string())?;
-        if !leaves.is_empty() {
-            let role = if rest.is_some() {
-                "exterior"
-            } else {
-                "interior"
-            };
-            let mut expected: HashSet<_> = leaves
-                .iter()
-                .filter(|l| l.role == role)
-                .map(|l| l.id.as_str())
-                .collect();
-            for node in doc["nodes"].as_array().ok_or("missing nodes")? {
-                if node["extras"]["ashfoxRole"] != "structure_rig" {
-                    continue;
-                }
-                let skin = node["skin"].as_u64().ok_or("missing structure skin")? as usize;
-                for joint in doc["skins"][skin]["joints"]
-                    .as_array()
-                    .ok_or("missing joints")?
-                    .iter()
-                    .skip(1)
-                {
-                    let extras =
-                        &doc["nodes"][joint.as_u64().ok_or("invalid joint")? as usize]["extras"];
-                    if extras["ashfoxRole"] != "structure_leaf"
-                        || !expected.remove(extras["ashfoxId"].as_str().ok_or("missing joint id")?)
-                    {
-                        return Err("invalid structure joint".into());
-                    }
-                }
-            }
-            if !expected.is_empty() {
-                return Err("unbound leaf".into());
-            }
-        }
-        if !targets.iter().all(|t| t.check_geometry(&doc)) {
-            return Err("invalid emitter geometry".to_owned());
-        }
-    }
     let bat = match actor {
-        Some(files) => Some(files.read(&source, &glb.bytes).await?),
+        Some(files) => Some(files.read(&source, glb.clone()).await?),
         None => None,
     };
-    let timing = if bat.is_some() {
-        None
-    } else {
-        Timing::read(&glb.bytes)
-    };
-    let shape = batch
-        .map(|b| cluster_shape::decode(&glb.bytes, &b).ok_or("invalid prop cluster ranges"))
-        .transpose()?;
-    Ok((glb.bytes, maps, timing, shape, bat, rest))
+    AsyncComputeTaskPool::get()
+        .spawn(async move {
+            if !targets.is_empty() || !leaves.is_empty() {
+                let container =
+                    bevy::gltf::gltf::binary::Glb::from_slice(&glb.0).map_err(|e| e.to_string())?;
+                let doc: serde_json::Value =
+                    serde_json::from_slice(&container.json).map_err(|e| e.to_string())?;
+                if !leaves.is_empty() {
+                    let role = if rest.is_some() {
+                        "exterior"
+                    } else {
+                        "interior"
+                    };
+                    let mut expected: HashSet<_> = leaves
+                        .iter()
+                        .filter(|l| l.role == role)
+                        .map(|l| l.id.as_str())
+                        .collect();
+                    for node in doc["nodes"].as_array().ok_or("missing nodes")? {
+                        if node["extras"]["ashfoxRole"] != "structure_rig" {
+                            continue;
+                        }
+                        let skin = node["skin"].as_u64().ok_or("missing structure skin")? as usize;
+                        for joint in doc["skins"][skin]["joints"]
+                            .as_array()
+                            .ok_or("missing joints")?
+                            .iter()
+                            .skip(1)
+                        {
+                            let extras = &doc["nodes"]
+                                [joint.as_u64().ok_or("invalid joint")? as usize]["extras"];
+                            if extras["ashfoxRole"] != "structure_leaf"
+                                || !expected
+                                    .remove(extras["ashfoxId"].as_str().ok_or("missing joint id")?)
+                            {
+                                return Err("invalid structure joint".into());
+                            }
+                        }
+                    }
+                    if !expected.is_empty() {
+                        return Err("unbound leaf".into());
+                    }
+                }
+                if !targets.iter().all(|t| t.check_geometry(&doc)) {
+                    return Err("invalid emitter geometry".to_owned());
+                }
+            }
+            let shape = batch
+                .map(|b| cluster_shape::decode(&glb.0, &b).ok_or("invalid prop cluster ranges"))
+                .transpose()?;
+            let timing = if bat.is_some() { None } else { glb.1 };
+            Ok((glb.0.clone(), maps, timing, shape, bat, rest))
+        })
+        .await
 }
 
 /// Starts on one GLB of an archetype, to be handed to Bevy under `name`.
@@ -271,19 +278,22 @@ fn forget(model: Option<Model>, memory: &EmbeddedAssetRegistry) {
 }
 
 impl Models {
-    /// The model of something that stands outdoors.
-    pub(crate) fn request(
-        &mut self,
-        source: &RegionalSource,
-        archetypes: &[RegionalArchetype],
-        at: usize,
-    ) {
-        self.placed.insert(at);
-        self.request_prop(source, archetypes, at);
+    pub(super) fn complete(&self) -> bool {
+        self.models
+            .values()
+            .chain(self.insides.values())
+            .all(|m| matches!(m, Model::Ready(..) | Model::Missing(_)))
     }
 
-    /// The model of something that stands in a building, until [`Self::drop_prop`].
-    pub(crate) fn request_prop(
+    pub(super) fn dependencies(&self) -> impl Iterator<Item = (usize, &'static str)> + '_ {
+        self.models
+            .keys()
+            .map(|&i| (i, "exterior.glb"))
+            .chain(self.insides.keys().map(|&i| (i, "interior.glb")))
+    }
+
+    /// A placement, actor or room shares this exterior.
+    pub(crate) fn request(
         &mut self,
         source: &RegionalSource,
         archetypes: &[RegionalArchetype],
@@ -311,13 +321,6 @@ impl Models {
 
     pub(crate) fn drop_inside(&mut self, at: usize, memory: &EmbeddedAssetRegistry) {
         forget(self.insides.remove(&at), memory);
-    }
-
-    /// Lets a model go that no building needs, unless it also stands outdoors.
-    pub(crate) fn drop_prop(&mut self, at: usize, memory: &EmbeddedAssetRegistry) {
-        if !self.placed.contains(&at) {
-            forget(self.models.remove(&at), memory);
-        }
     }
 
     /// The scene of a model once it is ready, or why there is none; `None` while it is on its way.
@@ -390,6 +393,7 @@ impl Models {
         files: &Assets<Gltf>,
         assets: &mut MapAssets,
         mut graphs: Option<&mut Assets<AnimationGraph>>,
+        dressed: bool,
     ) {
         for (&at, model) in self.models.iter_mut().chain(&mut self.insides) {
             match model {
@@ -416,6 +420,9 @@ impl Models {
                     None => {}
                 },
                 Model::Loading(file, path, maps, timing) => {
+                    if !dressed {
+                        continue;
+                    }
                     let scene = match server.load_state(file.id()) {
                         LoadState::Failed(error) => Err(error.to_string()),
                         LoadState::Loaded => {
@@ -432,7 +439,7 @@ impl Models {
                     let result = match scene {
                         Err(message) => Err(message),
                         Ok(scene) if server.is_loaded_with_dependencies(scene.id()) => assets
-                            .bind(server, &format!("embedded://{path}"), maps)
+                            .bind(server, &format!("embedded://{path}"), maps, &mut self.maps)
                             .map(|()| {
                                 let clip = timing.and_then(|t| {
                                     t.bind(files.get(file.id())?, graphs.as_deref_mut()?)
@@ -639,21 +646,45 @@ pub(crate) fn raise_models(
     for open in state.open.iter_mut().chain(&mut state.next) {
         let serial = open.serial;
         let picture = &mut open.picture;
+        // Tile replacements may share references with each other and with a room.
+        // Keep actor products and template entities while their batches own them.
+        let used = picture
+            .resident
+            .values()
+            .chain(picture.staged.values())
+            .flat_map(|t| t.kinds.iter().copied())
+            .collect::<HashSet<_>>();
+        picture.models.models.retain(|&at, model| {
+            if used.contains(&at)
+                || picture.interiors.uses(at)
+                || picture.models.templates.contains_key(&at)
+                || open.index.header.archetypes[at].behaviour.is_some()
+            {
+                return true;
+            }
+            if let Model::Loading(_, path, ..) = model {
+                scenes.memory.remove_asset(Path::new(path));
+            }
+            false
+        });
         picture.models.advance(
             &scenes.server,
             &scenes.memory,
             &scenes.files,
             &mut maps,
             graphs.as_deref_mut(),
+            picture.built,
         );
         // A scene is dressed once, so it waits for the arrays.
         if picture.surfaces().is_none() {
             continue;
         }
         for (at, shape) in picture.models.shapes.drain() {
-            picture
-                .clusters
-                .add(at, shape, &mut cluster_assets, &mut shapes);
+            if !picture.clusters.contains(at) {
+                picture
+                    .clusters
+                    .add(at, shape, &mut cluster_assets, &mut shapes);
+            }
         }
         let look = Dress {
             key: scenes.look.key.clone(),
@@ -721,6 +752,9 @@ fn raise(
             let model = match picture.models.settled(at) {
                 Some(Ok(model)) => model,
                 Some(Err(why)) => {
+                    if !open.announced && open.stream.required(key) {
+                        open.failure = Some(format!("exterior {at} in {key:?}: {why}"));
+                    }
                     let driven = design
                         .batch
                         .as_ref()

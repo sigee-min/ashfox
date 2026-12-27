@@ -71,55 +71,73 @@ impl Files {
         })
     }
 
-    pub async fn read(self, source: &RegionalSource, bytes: &[u8]) -> Result<Bat, String> {
+    pub async fn read(
+        self,
+        source: &RegionalSource,
+        glb: std::sync::Arc<(Vec<u8>, Option<super::super::playback::Timing>)>,
+    ) -> Result<Bat, String> {
         let raw = source.file(&self.meta).await?;
-        let meta: Meta = serde_json::from_slice(&raw).map_err(|e| format!("BAT metadata: {e}"))?;
-        let limit = 16384;
-        if meta.schema_version != 2
-            || meta.texels_per_bone != 3
-            || meta.format != "rgba16f"
-            || !(1..=120).contains(&meta.fps)
-            || !(1..=limit).contains(&meta.width)
-            || !(1..=limit).contains(&meta.height)
-            || meta.bone_count.checked_mul(3) != Some(meta.width)
-            || meta
-                .normal_scale
-                .is_some_and(|s| s.iter().any(|v| !v.is_finite() || *v <= 0.))
-        {
-            return Err("invalid BAT format, dimensions, normal scale or device limit".into());
-        }
-        let size = u64::from(meta.width) * u64::from(meta.height) * 8;
-        if size > 64 * 1024 * 1024 || size != self.texture.bytes {
-            return Err("invalid BAT length".into());
-        }
-        let glb = gltf::binary::Glb::from_slice(bytes).map_err(|e| e.to_string())?;
-        let doc: Value = serde_json::from_slice(&glb.json).map_err(|e| e.to_string())?;
-        let rows = meta.validate(&doc, &self.actions)?;
-        let data = source.file(&self.texture).await?;
-        if data.len() as u64 != size || data.chunks_exact(2).any(|p| p[1] & 0x7c == 0x7c) {
-            return Err("invalid BAT samples".into());
-        }
-        let size = Extent3d {
-            width: meta.width,
-            height: meta.height,
-            depth_or_array_layers: 1,
-        };
-        let image = Image::new(
-            size,
-            TextureDimension::D2,
-            data,
-            TextureFormat::Rgba16Float,
-            RenderAssetUsages::default(),
-        );
-        let mut bat = Bat {
-            meta,
-            image,
-            rows,
-            bounds: Aabb::default(),
-        };
-        bat.panels()?;
-        bat.bounds = bat.bounds();
-        Ok(bat)
+        let texture = self.texture.clone();
+        let (meta, size, rows) = bevy::tasks::AsyncComputeTaskPool::get()
+            .spawn(async move {
+                let bytes = &glb.0;
+                let meta: Meta =
+                    serde_json::from_slice(&raw).map_err(|e| format!("BAT metadata: {e}"))?;
+                let limit = 16384;
+                if meta.schema_version != 2
+                    || meta.texels_per_bone != 3
+                    || meta.format != "rgba16f"
+                    || !(1..=120).contains(&meta.fps)
+                    || !(1..=limit).contains(&meta.width)
+                    || !(1..=limit).contains(&meta.height)
+                    || meta.bone_count.checked_mul(3) != Some(meta.width)
+                    || meta
+                        .normal_scale
+                        .is_some_and(|s| s.iter().any(|v| !v.is_finite() || *v <= 0.))
+                {
+                    return Err(
+                        "invalid BAT format, dimensions, normal scale or device limit".into(),
+                    );
+                }
+                let size = u64::from(meta.width) * u64::from(meta.height) * 8;
+                if size > 64 * 1024 * 1024 || size != self.texture.bytes {
+                    return Err("invalid BAT length".into());
+                }
+                let glb = gltf::binary::Glb::from_slice(bytes).map_err(|e| e.to_string())?;
+                let doc: Value = serde_json::from_slice(&glb.json).map_err(|e| e.to_string())?;
+                let rows = meta.validate(&doc, &self.actions)?;
+                Ok::<_, String>((meta, size, rows))
+            })
+            .await?;
+        let data = source.file(&texture).await?;
+        bevy::tasks::AsyncComputeTaskPool::get()
+            .spawn(async move {
+                if data.len() as u64 != size || data.chunks_exact(2).any(|p| p[1] & 0x7c == 0x7c) {
+                    return Err("invalid BAT samples".into());
+                }
+                let size = Extent3d {
+                    width: meta.width,
+                    height: meta.height,
+                    depth_or_array_layers: 1,
+                };
+                let image = Image::new(
+                    size,
+                    TextureDimension::D2,
+                    (*data).clone(),
+                    TextureFormat::Rgba16Float,
+                    RenderAssetUsages::default(),
+                );
+                let mut bat = Bat {
+                    meta,
+                    image,
+                    rows,
+                    bounds: Aabb::default(),
+                };
+                bat.panels()?;
+                bat.bounds = bat.bounds();
+                Ok(bat)
+            })
+            .await
     }
 }
 

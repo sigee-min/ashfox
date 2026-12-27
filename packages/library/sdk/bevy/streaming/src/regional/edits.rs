@@ -13,11 +13,19 @@ use std::collections::{HashMap, HashSet};
 
 pub(super) struct Pending {
     overlay: RegionalEdits,
+    collision: super::spatial::Collision,
     dirty: Vec<TileKey>,
     #[cfg(feature = "render")]
     pub(super) same_models: HashSet<TileKey>,
     pub(super) tiles: HashMap<TileKey, RegionalTile>,
     pub(super) waiting: HashSet<TileKey>,
+}
+
+impl Pending {
+    #[cfg(feature = "render")]
+    pub(crate) fn record(&self, key: TileKey) -> Option<&RegionalTileRecord> {
+        self.overlay.record(key)
+    }
 }
 
 impl AshfoxRegionalState {
@@ -29,7 +37,7 @@ impl AshfoxRegionalState {
         }
         open.stream.edits = Some(
             RegionalEdits::from_index(
-                &open.world,
+                &open.base.world,
                 open.serial,
                 open.index.clone(),
                 open.source.generation.clone(),
@@ -47,7 +55,10 @@ impl AshfoxRegionalState {
 
     /// The revision shared by the query and render worlds.
     pub fn revision(&self) -> Option<&RegionalRevision> {
-        Some(self.edits()?.revision())
+        Some(
+            self.edits()
+                .map_or(&self.open.as_ref()?.base, RegionalEdits::revision),
+        )
     }
 
     /// Current metadata, including committed changes to the immutable base index.
@@ -129,7 +140,10 @@ impl AshfoxRegionalState {
                 })
                 .into_iter()
                 .collect::<Result<HashMap<_, _>, _>>()?;
+            // The snapshot is private until both native consumers can commit it.
+            overlay.publish();
             Ok(Pending {
+                collision: Default::default(),
                 overlay,
                 dirty,
                 #[cfg(feature = "render")]
@@ -173,11 +187,19 @@ impl OpenWorld {
     }
 
     /// While the GPU prepares replacement pages, keep the previous cover intact.
-    pub(super) fn publish(&mut self) {
-        let Some(pending) = self.pending.take() else {
+    pub(super) fn publish(&mut self, at: bevy::math::DVec3) {
+        let Some(mut pending) = self.pending.take() else {
             return;
         };
-        if !pending.waiting.is_empty() {
+        if self.installed
+            && let Err(why) = pending
+                .collision
+                .advance(self, at, None, Some(&pending.overlay))
+        {
+            self.edit_error = Some(why);
+            return;
+        }
+        if !pending.waiting.is_empty() || self.installed && !pending.collision.ready {
             self.pending = Some(pending);
             return;
         }
@@ -193,6 +215,6 @@ impl OpenWorld {
             }
         }
         self.stream.edits = Some(pending.overlay);
-        self.stream.edits.as_mut().unwrap().publish();
+        self.collision = pending.collision;
     }
 }

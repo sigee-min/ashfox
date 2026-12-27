@@ -342,6 +342,9 @@ fn regional_vectors_take_memory_in_one_order() {
     a.register_asset_source(AssetSourceId::Default, AssetSourceBuilder::new(source));
     a.add_plugins((MinimalPlugins, AssetPlugin::default(), AshfoxRegionalPlugin));
     a.init_resource::<Log>();
+    a.add_observer(|_: On<AshfoxRegionalWorldReady>| {
+        panic!("a world with no collision range became playable")
+    });
     a.add_observer(|e: On<AshfoxTileFailed>, mut l: ResMut<Log>| {
         l.0.push((e.key.x, e.key.z));
     });
@@ -372,6 +375,13 @@ fn regional_vectors_take_memory_in_one_order() {
     };
     until(&mut a, &|a| !rs::<Log>(a).0.is_empty());
     assert_eq!(rs::<AshfoxRegionalState>(&a).shown_tiles().len(), 2);
+    until(&mut a, &|a| rs::<AshfoxRegionalState>(a).error().is_some());
+    assert!(
+        rs::<AshfoxRegionalState>(&a)
+            .error()
+            .unwrap()
+            .contains("spatial")
+    );
     publish("second", &header, &lines);
     let server = rs::<AssetServer>(&a).clone();
     a.world_mut().resource_mut::<Tr>().reload(&server, &key);
@@ -430,32 +440,46 @@ fn regional_vectors_take_memory_in_one_order() {
             state
                 .enable_edits(tiles.len(), lines.iter().map(String::len).sum())
                 .unwrap();
-            let columns = [[224, 32]];
-            let mut ticket = state.revision().unwrap().clone();
-            ticket.revision += 1;
-            let mut records = Vec::new();
-            let mut replies = Vec::new();
-            let leaf = TileKey::new(0, 3, 0);
-            for k in [leaf, TileKey::new(1, 1, 0)] {
-                let mut record = index.tiles[&k].clone();
-                record.pack.sha256 = record.sections["mesh"].sha256.clone();
-                records.push(record);
-                replies.push(RegionalCompletion {
-                    ticket: ticket.clone(),
-                    key: k.chunk_key("w"),
-                    bytes: vec![b'x'],
+            for corrupt in [false, true, false] {
+                let mut state = a.world_mut().resource_mut::<AshfoxRegionalState>();
+                let columns = [[224, 32]];
+                let mut ticket = state.revision().unwrap().clone();
+                ticket.revision += 1;
+                let mut records = Vec::new();
+                let mut replies = Vec::new();
+                let leaf = TileKey::new(0, 3, 0);
+                for k in [leaf, TileKey::new(1, 1, 0)] {
+                    let mut record = index.tiles[&k].clone();
+                    record.pack.sha256 = record.sections["mesh"].sha256.clone();
+                    records.push(record);
+                    replies.push(RegionalCompletion {
+                        ticket: ticket.clone(),
+                        key: k.chunk_key("w"),
+                        bytes: vec![if corrupt { b'!' } else { b'x' }],
+                    });
+                }
+                state
+                    .stage_revision(ticket.clone(), &columns, records, replies)
+                    .unwrap();
+                let previous = ticket.revision - 1;
+                assert_eq!(state.revision().unwrap().revision, previous);
+                if corrupt {
+                    until(&mut a, &|a| {
+                        rs::<AshfoxRegionalState>(a).revision_error().is_some()
+                    });
+                    assert_eq!(
+                        rs::<AshfoxRegionalState>(&a).revision().unwrap().revision,
+                        previous
+                    );
+                    continue;
+                }
+                until(&mut a, &|a| {
+                    rs::<AshfoxRegionalState>(a).revision() == Some(&ticket)
                 });
+                let state = rs::<AshfoxRegionalState>(&a);
+                let current = state.tile_record(leaf).unwrap();
+                assert_eq!(current.pack.sha256, current.sections["mesh"].sha256);
             }
-            state
-                .stage_revision(ticket.clone(), &columns, records, replies)
-                .unwrap();
-            assert_eq!(state.revision().unwrap().revision, 0);
-            until(&mut a, &|a| {
-                rs::<AshfoxRegionalState>(a).revision() == Some(&ticket)
-            });
-            let state = rs::<AshfoxRegionalState>(&a);
-            let current = state.tile_record(leaf).unwrap();
-            assert_eq!(current.pack.sha256, current.sections["mesh"].sha256);
         }
     }
 

@@ -8,7 +8,7 @@ use super::material::{RegionalTerrainMaterial, terrain_material, water_material}
 use super::models::{Models, Raising};
 use super::pool::{Batch, Changes, Pool, Slot, Surface};
 use super::ready::{Uploads, Waiting};
-use super::textures::{ArrayFiles, decode_array, layer_arrays, read_arrays};
+use super::textures::{Layers, layer_arrays};
 use crate::regional::plugin::AshfoxRegionalState;
 use crate::regional::world::{AshfoxTile, OpenWorld};
 use ashfox_bevy_foundation::regional::{RegionalHeader, RegionalPlacement, TileKey};
@@ -27,7 +27,7 @@ use bevy::prelude::{Changed, Entity, Query, RemovedComponents};
 use bevy::math::{DVec3, Quat, Vec3};
 use bevy::mesh::Mesh;
 use bevy::render::renderer::RenderDevice;
-use bevy::tasks::{IoTaskPool, Task, block_on, poll_once};
+
 use bevy::transform::components::Transform;
 use std::collections::{HashMap, HashSet};
 use std::f32::consts::FRAC_PI_2;
@@ -46,6 +46,7 @@ pub(super) struct Resident {
     // distinguish a late visibility update from a new occupant of this tile.
     generation: Entity,
     terrain: Vec<Slot>,
+    pub(super) kinds: Vec<usize>,
     pub plants: Vec<Slot>,
     pub origin: DVec3,
     pub root: Option<Entity>,
@@ -53,6 +54,7 @@ pub(super) struct Resident {
 }
 #[derive(Default)]
 pub(crate) struct WorldPicture {
+    pub(super) presented: std::sync::Arc<std::sync::atomic::AtomicBool>,
     surfaces: Option<Surfaces>,
     pub(super) pool: Pool,
     pub(super) resident: HashMap<TileKey, Resident>,
@@ -60,8 +62,8 @@ pub(crate) struct WorldPicture {
     terrain_updates: HashMap<TileKey, Vec<Slot>>,
     hidden: HashSet<TileKey>,
     visible: HashSet<TileKey>,
-    reading: Option<Task<Result<ArrayFiles, String>>>,
-    built: bool,
+    layers: Layers,
+    pub(super) built: bool,
     /// The array of buildings and trees, in a world that has one.
     pub(crate) arrays: Option<AshfoxLayerArrays>,
     /// Tiles on screen.
@@ -76,6 +78,14 @@ pub(crate) struct WorldPicture {
 }
 
 impl WorldPicture {
+    pub(crate) fn presented(&self) -> bool {
+        !self.interiors.inside_pending && self.presented.load(std::sync::atomic::Ordering::Acquire)
+    }
+
+    pub(crate) fn complete(&self) -> bool {
+        self.built && self.raising.is_empty() && !self.interiors.pending && self.models.complete()
+    }
+
     pub(crate) fn surfaces(&self) -> Option<&Surfaces> {
         self.surfaces.as_ref().filter(|_| self.built)
     }
@@ -109,6 +119,7 @@ pub(crate) fn open_surfaces(
     mut commands: Commands,
     mut state: ResMut<AshfoxRegionalState>,
     mut assets: DrawAssets,
+    changes: Res<Changes>,
 ) {
     let state = &mut *state;
     let mut failed = None;
@@ -119,20 +130,55 @@ pub(crate) fn open_surfaces(
                 terrain: assets.terrain.reserve_handle(),
                 water: assets.water.add(water_material()),
             });
-            let arrays = open.index.header.arrays.clone();
-            let read = read_arrays(
-                open.source.clone(),
-                arrays,
-                open.index.header.prop_pages.clone(),
-            );
-            picture.reading = Some(IoTaskPool::get().spawn(read));
+            dress(picture, &open.index.header, &mut assets);
         }
-        let reading = picture.reading.as_mut();
-        if let Some(result) = reading.and_then(|t| block_on(poll_once(t))) {
-            picture.reading = None;
-            let header = &open.index.header;
-            let built = result.and_then(|files| dress(picture, header, &files, &mut assets));
-            failed = built.err().or(failed);
+        if open.failure.is_some() {
+            continue;
+        }
+        let header = &open.index.header;
+        let result = (|| {
+            // Start layer demand when the decoded tile arrives. Geometry can
+            // spend several frames waiting for its turn in the upload queue.
+            let mut models = picture.models.dependencies().collect::<HashSet<_>>();
+            let staged = open.pending.iter().flat_map(|p| &p.tiles);
+            for (&key, decoded) in open.tiles.iter().chain(staged) {
+                let tile = open
+                    .pending
+                    .as_ref()
+                    .and_then(|p| p.record(key))
+                    .unwrap_or_else(|| open.stream.record(key));
+                if let Some(meshes) = &decoded.picture {
+                    let kinds = decoded
+                        .ground
+                        .placements
+                        .iter()
+                        .map(|p| p.archetype)
+                        .filter(|&at| header.archetypes[at].behaviour.is_none())
+                        .chain(meshes.plants.iter().map(|p| p.archetype));
+                    models.extend(kinds.map(|at| (at, "exterior.glb")));
+                }
+                for &layer in &tile.terrain_layers {
+                    picture.layers.need(header, 0, u32::from(layer))?;
+                }
+            }
+            for (at, role) in models {
+                picture.layers.model(header, &header.archetypes[at], role)?;
+            }
+            open.source.formats = CompressedImageFormats::from_features(assets.device.features());
+            picture.layers.poll(
+                &open.source,
+                &mut assets.images,
+                &open.index,
+                &changes,
+                &mut open.stream,
+            )
+        })();
+        match result {
+            Ok(ready) => picture.built = ready,
+            Err(why) => {
+                open.failure = Some(why.clone());
+                failed = Some(why);
+            }
         }
     }
     if let Some(message) = failed {
@@ -140,26 +186,18 @@ pub(crate) fn open_surfaces(
     }
 }
 
-/// Builds the materials from the files of the arrays.
-fn dress(
-    picture: &mut WorldPicture,
-    header: &RegionalHeader,
-    files: &ArrayFiles,
-    assets: &mut DrawAssets<'_>,
-) -> Result<(), String> {
-    let supported = CompressedImageFormats::from_features(assets.device.features());
-    let mut arrays = files
-        .iter()
-        .map(|f| decode_array(f, supported, &mut assets.images));
-    let ground = arrays.next().ok_or("a world has a ground array")??;
+fn dress(picture: &mut WorldPicture, header: &RegionalHeader, assets: &mut DrawAssets<'_>) {
+    let ground = picture
+        .layers
+        .reserve(&assets.images, header.arrays.terrain.layers.len());
     if let Some(record) = &header.arrays.archetype {
         picture.arrays = Some(layer_arrays(
             record,
-            arrays.next().ok_or("missing archetype textures")??,
+            picture.layers.reserve(&assets.images, record.layers.len()),
         ));
     }
     for page in &header.prop_pages {
-        let [base, mr, normal] = arrays.next().ok_or("missing prop textures")??;
+        let [base, mr, normal] = picture.layers.reserve(&assets.images, page.layers as usize);
         picture.clusters.pages.push(AshfoxLayerArrays {
             base,
             mr,
@@ -177,9 +215,7 @@ fn dress(
     );
     if let Some(surfaces) = &picture.surfaces {
         let _ = assets.terrain.insert(surfaces.terrain.id(), terrain);
-        picture.built = true;
     }
-    Ok(())
 }
 
 /// Where a point of the world stands for the floating origin.
@@ -407,6 +443,15 @@ fn follow(
                 origin: picture.origin,
                 root: (root != open.entities[&key]).then_some(root),
                 terrain: slots,
+                kinds: tile
+                    .ground
+                    .placements
+                    .iter()
+                    .map(|p| p.archetype)
+                    .chain(picture.plants.iter().map(|p| p.archetype))
+                    .collect::<std::collections::BTreeSet<_>>()
+                    .into_iter()
+                    .collect(),
                 plants: Vec::new(),
                 rows: None,
             },

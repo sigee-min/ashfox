@@ -2,7 +2,7 @@
 //! and all are sampled as blocks are, repeated and nearest when magnified.
 
 use crate::regional::source::RegionalSource;
-use ashfox_bevy_foundation::regional::{RegionalArrays, RegionalPropPage, RegionalTextureArray};
+use ashfox_bevy_foundation::regional::{RegionalIndex, RegionalTextureArray};
 use ashfox_bevy_look::layers::AshfoxLayerArrays;
 use bevy::asset::{Assets, Handle, RenderAssetUsages};
 use bevy::image::{
@@ -11,48 +11,298 @@ use bevy::image::{
 };
 use bevy::math::UVec4;
 use bevy::render::render_resource::{TextureViewDescriptor, TextureViewDimension};
-use std::collections::HashMap;
+
 use std::sync::Arc;
 
-/// Arrays, channels, then one standard KTX2 per layer.
-type Channel = Vec<Arc<[u8]>>;
-pub(crate) type ArrayFiles = Vec<Vec<Channel>>;
+use ashfox_bevy_foundation::regional::{RegionalArchetype, RegionalFileRef, RegionalHeader};
+use bevy::render::{
+    render_resource::{Extent3d, TexelCopyBufferLayout},
+    renderer::RenderQueue,
+    texture::GpuImage,
+};
+use bevy::tasks::{AsyncComputeTaskPool, IoTaskPool, Task, block_on, poll_once};
+use std::collections::BTreeSet;
+use std::sync::atomic::{AtomicBool, Ordering};
 
-pub(crate) async fn read_arrays(
-    source: RegionalSource,
-    arrays: RegionalArrays,
-    pages: Vec<RegionalPropPage>,
-) -> Result<ArrayFiles, String> {
-    let mut read = Vec::new();
-    let mut files = HashMap::<_, Arc<[u8]>>::new();
-    let shared = std::iter::once(&arrays.terrain)
-        .chain(&arrays.archetype)
-        .map(|a| (a.tile_px, a.slots()));
-    let props = pages
-        .iter()
-        .map(|p| (p.tile_px, [&p.base, &p.mr, &p.normal]));
-    for (tile_px, slots) in shared.chain(props) {
-        let mut channels = Vec::with_capacity(3);
-        for slot in slots {
-            let mut layers = Vec::with_capacity(slot.files.len());
-            for file in &slot.files {
-                let bytes = match files.entry((&file.path, &file.sha256)) {
-                    std::collections::hash_map::Entry::Occupied(entry) => entry.into_mut(),
-                    std::collections::hash_map::Entry::Vacant(entry) => {
-                        entry.insert(source.file(file).await?.into())
+/// The same digest can have a different interpretation in a colour and a scalar slot.
+pub(super) async fn image(
+    source: &RegionalSource,
+    file: &RegionalFileRef,
+    srgb: bool,
+    check: Option<(Arc<RegionalIndex>, usize, usize, u32)>,
+) -> Result<Arc<Image>, String> {
+    let supported = source.formats;
+    let px = check.as_ref().map(|(_, _, _, px)| *px);
+    let bytes = source.file(file).await?;
+    let id = format!("{}:{srgb}:{px:?}", file.sha256);
+    let size = px.map_or(file.bytes, |n| u64::from(n) * u64::from(n) * 2);
+    source
+        .acquire(id, size, async move {
+            AsyncComputeTaskPool::get()
+                .spawn(async move {
+                    if let Some((index, page, channel, side)) = check {
+                        let h = &index.header;
+                        let slots = match page {
+                            0 => h.arrays.terrain.slots(),
+                            1 => h.arrays.archetype.as_ref().unwrap().slots(),
+                            _ => {
+                                let p = &h.prop_pages[page - 2];
+                                [&p.base, &p.mr, &p.normal]
+                            }
+                        };
+                        slots[channel]
+                            .check_layer(&bytes, side)
+                            .map_err(|e| e.to_string())?;
                     }
-                };
-                slot.check_layer(bytes, tile_px)
-                    .map_err(|e| format!("{}: {e}", file.path))?;
-                layers.push(Arc::clone(bytes));
-            }
-            channels.push(layers);
-        }
-        read.push(channels);
-    }
-    Ok(read)
+                    decode(&bytes, srgb, supported)
+                })
+                .await
+        })
+        .await
 }
 
+struct Channel {
+    handle: Handle<Image>,
+    format: Option<bevy::render::render_resource::TextureFormat>,
+    depth: u32,
+}
+
+type Layer = (usize, u32);
+
+struct Request {
+    page: usize,
+    slot: usize,
+    layer: u32,
+    file: RegionalFileRef,
+    px: u32,
+}
+
+type LayerRead = Task<Result<Arc<Image>, String>>;
+
+#[derive(Default)]
+pub(super) struct Layers {
+    slots: Vec<Channel>,
+    requested: BTreeSet<Layer>,
+    needed: BTreeSet<Layer>,
+    queued: Vec<Request>,
+    reading: Vec<(Request, LayerRead)>,
+    writes: Vec<(Layer, Arc<AtomicBool>)>,
+}
+impl Layers {
+    pub fn reserve(&mut self, images: &Assets<Image>, depth: usize) -> [Handle<Image>; 3] {
+        std::array::from_fn(|_| {
+            let handle = images.reserve_handle();
+            self.slots.push(Channel {
+                handle: handle.clone(),
+                format: None,
+                depth: depth as u32,
+            });
+            handle
+        })
+    }
+
+    pub fn need(&mut self, h: &RegionalHeader, page: usize, layer: u32) -> Result<(), String> {
+        self.needed.insert((page, layer));
+        if !self.requested.insert((page, layer)) {
+            return Ok(());
+        }
+        let (px, channels) = match page {
+            0 => (h.arrays.terrain.tile_px, h.arrays.terrain.slots()),
+            1 => {
+                let array = h.arrays.archetype.as_ref().ok_or("missing model array")?;
+                (array.tile_px, array.slots())
+            }
+            _ => {
+                let p = h.prop_pages.get(page - 2).ok_or("missing prop array")?;
+                (p.tile_px, [&p.base, &p.mr, &p.normal])
+            }
+        };
+        let base = if page >= 2 && h.arrays.archetype.is_none() {
+            page - 1
+        } else {
+            page
+        };
+        for (i, c) in channels.into_iter().enumerate() {
+            let file = c
+                .files
+                .get(layer as usize)
+                .ok_or("missing texture layer")?
+                .clone();
+            self.queued.push(Request {
+                page,
+                slot: base * 3 + i,
+                layer,
+                file,
+                px,
+            });
+        }
+        Ok(())
+    }
+    pub fn model(
+        &mut self,
+        h: &RegionalHeader,
+        a: &RegionalArchetype,
+        role: &str,
+    ) -> Result<(), String> {
+        if let Some(f) = a.files.iter().find(|f| f.role == role) {
+            for &layer in &f.layers {
+                self.need(h, 1, u32::from(layer))?;
+            }
+        }
+        if role == "exterior.glb"
+            && let Some(batch) = &a.batch
+        {
+            for surface in &batch.surfaces {
+                self.need(h, 2 + surface.page, surface.layer)?;
+            }
+        }
+        Ok(())
+    }
+
+    pub fn poll(
+        &mut self,
+        source: &RegionalSource,
+        images: &mut Assets<Image>,
+        index: &Arc<RegionalIndex>,
+        changes: &super::pool::Changes,
+        stream: &mut crate::regional::stream::RegionalStream,
+    ) -> Result<bool, String> {
+        // A layer already in the array costs nothing extra to keep. Cancel any
+        // unfinished reads and writes once the last referencing tile or room leaves.
+        let mut keep = |key: Layer| {
+            if self.needed.contains(&key) {
+                return true;
+            }
+            self.requested.remove(&key);
+            false
+        };
+        self.reading.retain(|(r, _)| keep((r.page, r.layer)));
+        self.writes
+            .retain(|(key, w)| !w.load(Ordering::Acquire) && keep(*key));
+        self.needed.clear();
+        let mut i = 0;
+        while i < self.reading.len() {
+            let Some(result) = block_on(poll_once(&mut self.reading[i].1)) else {
+                i += 1;
+                continue;
+            };
+            let (req, _) = self.reading.swap_remove(i);
+            let data = result.map_err(|why| format!("{}: {why}", req.file.path))?;
+            let slot = &mut self.slots[req.slot];
+            let format = data.texture_descriptor.format;
+            if let Some(old) = slot.format {
+                if old != format {
+                    return Err("inconsistent array formats".into());
+                }
+            } else {
+                let held = data.data.as_ref().ok_or("missing layer data")?.len() as u64
+                    * u64::from(slot.depth);
+                stream.reserve_array(held)?;
+
+                let mut array = Image {
+                    data: None,
+                    texture_descriptor: data.texture_descriptor.clone(),
+                    sampler: data.sampler.clone(),
+                    asset_usage: RenderAssetUsages::RENDER_WORLD,
+                    ..Default::default()
+                };
+                array.texture_descriptor.size.depth_or_array_layers = slot.depth;
+                array.texture_view_descriptor = Some(TextureViewDescriptor {
+                    dimension: Some(TextureViewDimension::D2Array),
+                    ..Default::default()
+                });
+                images
+                    .insert(slot.handle.id(), array)
+                    .map_err(|e| e.to_string())?;
+                slot.format = Some(format);
+            }
+            let done = Arc::new(AtomicBool::default());
+            changes.layer(Transfer {
+                handle: slot.handle.clone(),
+                data,
+                layer: req.layer,
+                level: 0,
+                row: 0,
+                offset: 0,
+                done: done.clone(),
+            });
+            self.writes.push(((req.page, req.layer), done));
+        }
+        for req in self.queued.drain(..) {
+            let source = source.clone();
+            let file = req.file.clone();
+            let srgb = req.slot.is_multiple_of(3);
+            let check = (index.clone(), req.page, req.slot % 3, req.px);
+            let job = IoTaskPool::get()
+                .spawn(async move { image(&source, &file, srgb, Some(check)).await });
+            self.reading.push((req, job));
+        }
+        Ok(self.reading.is_empty() && self.queued.is_empty() && self.writes.is_empty())
+    }
+}
+
+pub(super) struct Transfer {
+    pub handle: Handle<Image>,
+    data: Arc<Image>,
+    layer: u32,
+    level: u32,
+    row: u32,
+    offset: usize,
+    done: Arc<AtomicBool>,
+}
+impl Transfer {
+    pub fn cancelled(&self) -> bool {
+        Arc::strong_count(&self.done) == 1
+    }
+    pub fn write(
+        &mut self,
+        queue: &RenderQueue,
+        gpu: &GpuImage,
+        until: std::time::Instant,
+    ) -> bool {
+        let desc = &self.data.texture_descriptor;
+        let (bw, bh) = desc.format.block_dimensions();
+        let block = desc.format.block_copy_size(None).unwrap();
+        let data = self.data.data.as_ref().unwrap();
+        while self.level < desc.mip_level_count {
+            if std::time::Instant::now() >= until {
+                return false;
+            }
+            let size = desc.mip_level_size(self.level).unwrap();
+            let width = size.width.div_ceil(bw) * bw;
+            let height = size.height.div_ceil(bh) * bh;
+            let pitch = width / bw * block;
+            let rows = (height / bh - self.row).min((super::pool::SLICE as u32 / pitch).max(1));
+            let end = self.offset + (pitch * rows) as usize;
+            let mut dst = gpu.texture.as_image_copy();
+            dst.origin.z = self.layer;
+            dst.origin.y = self.row * bh;
+            dst.mip_level = self.level;
+            queue.write_texture(
+                dst,
+                &data[self.offset..end],
+                TexelCopyBufferLayout {
+                    offset: 0,
+                    bytes_per_row: Some(pitch),
+                    rows_per_image: None,
+                },
+                Extent3d {
+                    width,
+                    height: rows * bh,
+                    depth_or_array_layers: 1,
+                },
+            );
+            self.row += rows;
+            if self.row * bh == height {
+                self.level += 1;
+                self.row = 0;
+            }
+            self.offset = end;
+        }
+        self.done.store(true, Ordering::Release);
+        true
+    }
+}
 /// A KTX2 file as a texture; only colour is sRGB.
 pub(crate) fn decode(
     bytes: &[u8],
@@ -71,44 +321,6 @@ pub(crate) fn decode(
     });
     image.asset_usage = RenderAssetUsages::RENDER_WORLD;
     Ok(image)
-}
-
-/// The images of an array, the colour one first.
-pub(crate) fn decode_array(
-    files: &[Channel],
-    supported: CompressedImageFormats,
-    images: &mut Assets<Image>,
-) -> Result<[Handle<Image>; 3], String> {
-    let mut handles = Vec::with_capacity(3);
-    for (at, layers) in files.iter().enumerate() {
-        let mut decoded = layers.iter().map(|bytes| decode(bytes, at == 0, supported));
-        let mut image = decoded.next().ok_or("empty texture array")??;
-        // The native LayerMajor upload order accepts one complete mip chain at a time.
-        image.data_order = Default::default();
-        let pixels = image.data.as_mut().ok_or("missing layer pixels")?;
-        let size = pixels.len();
-        pixels.reserve(size * (layers.len() - 1));
-        for next in decoded {
-            let next = next?;
-            let bytes = next.data.ok_or("missing layer pixels")?;
-            if next.texture_descriptor.format != image.texture_descriptor.format
-                || bytes.len() != size
-            {
-                return Err("inconsistent texture layers".into());
-            }
-            pixels.extend(bytes);
-        }
-        image.texture_descriptor.size.depth_or_array_layers = layers.len() as u32;
-        // Bevy views a file of one layer as a flat image.
-        image.texture_view_descriptor = Some(TextureViewDescriptor {
-            dimension: Some(TextureViewDimension::D2Array),
-            ..Default::default()
-        });
-        handles.push(images.add(image));
-    }
-    handles
-        .try_into()
-        .map_err(|_| "a texture array has three channels".to_owned())
 }
 
 /// What the models of a world are told of their array.

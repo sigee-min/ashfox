@@ -31,8 +31,11 @@ use std::{
     },
 };
 
+pub(super) const SLICE: usize = 256 << 10;
+
 enum Change {
-    Storage(Handle<ShaderBuffer>, u64, Vec<u8>),
+    Layer(super::textures::Transfer),
+    Storage(Handle<ShaderBuffer>, u64, Vec<u8>, usize),
     Geometry {
         mesh: Handle<Mesh>,
         first: u32,
@@ -41,6 +44,7 @@ enum Change {
         original: Buffer,
         offset: u64,
         indices: Vec<u8>,
+        cursor: usize,
     },
     Indices(Handle<Mesh>, Buffer, Range<u32>, u64, bool),
     Retire(Arc<AtomicBool>),
@@ -49,11 +53,14 @@ enum Change {
 #[derive(Resource, Default)]
 pub(super) struct Changes(Mutex<Vec<Change>>);
 impl Changes {
+    pub fn layer(&self, layer: super::textures::Transfer) {
+        self.0.lock().unwrap().push(Change::Layer(layer));
+    }
     pub fn storage(&self, buffer: &Handle<ShaderBuffer>, offset: u64, bytes: Vec<u8>) {
         self.0
             .lock()
             .unwrap()
-            .push(Change::Storage(buffer.clone(), offset, bytes));
+            .push(Change::Storage(buffer.clone(), offset, bytes, 0));
     }
     pub fn retire(&self) -> Arc<AtomicBool> {
         let done = Arc::new(AtomicBool::default());
@@ -62,10 +69,40 @@ impl Changes {
     }
 }
 #[derive(Resource, Default)]
-pub(super) struct Pending(Vec<Change>);
+pub(super) struct Pending {
+    transfers: Vec<Change>,
+    extracted: Option<std::time::Instant>,
+    pub(super) presentation: Option<Arc<AtomicBool>>,
+}
 
-pub(super) fn extract(source: Extract<Res<Changes>>, mut pending: ResMut<Pending>) {
-    pending.0.append(&mut source.0.lock().unwrap());
+impl Pending {
+    pub(super) fn storage_pending(&self) -> bool {
+        self.transfers
+            .iter()
+            .any(|c| matches!(c, Change::Storage(..)))
+    }
+
+    pub(super) fn writing(&self, id: AssetId<Mesh>) -> bool {
+        self.transfers
+            .iter()
+            .any(|change| matches!(change,Change::Geometry{mesh,..} if mesh.id()==id))
+    }
+}
+
+pub(super) fn extract(
+    source: Extract<Res<Changes>>,
+    state: Extract<Res<crate::regional::AshfoxRegionalState>>,
+    mut pending: ResMut<Pending>,
+) {
+    // With pipelined rendering, Cleanup can overlap the next main update.
+    // Acknowledge only the generation carried by this extraction.
+    pending.presentation = state
+        .open
+        .as_ref()
+        .filter(|open| !open.announced && open.covers() && !open.picture.interiors.inside_pending)
+        .map(|open| open.picture.presented.clone());
+    pending.extracted = Some(std::time::Instant::now());
+    pending.transfers.append(&mut source.0.lock().unwrap());
 }
 
 pub(super) fn write(
@@ -74,16 +111,34 @@ pub(super) fn write(
     queue: Res<RenderQueue>,
     allocator: Res<MeshAllocator>,
     buffers: Res<RenderAssets<GpuShaderBuffer>>,
+    images: Res<RenderAssets<bevy::render::texture::GpuImage>>,
+    mut allowance: Local<f64>,
 ) {
-    if pending.0.is_empty() {
+    if pending.transfers.is_empty() {
         return;
     }
     let mut encoder = None;
     let mut retiring = Vec::new();
     let mut delayed = false;
-    pending.0.retain(|change| {
+    let start = std::time::Instant::now();
+    // Account for extraction and Bevy's first-use asset preparation before
+    // writing staged data. Preserve a transfer opportunity under pressure.
+    let prepared = pending.extracted.unwrap_or(start);
+    let target = allowance.clamp(0.002, 0.004);
+    let headroom = (target - prepared.elapsed().as_secs_f64()).max(0.00025);
+    let until = start + std::time::Duration::from_secs_f64(headroom);
+    pending.transfers.retain_mut(|change| {
         match change {
-            Change::Storage(handle, offset, bytes) => {
+            Change::Layer(transfer) => {
+                if transfer.cancelled() {
+                    return false;
+                }
+                let Some(gpu) = images.get(transfer.handle.id()) else {
+                    return true;
+                };
+                return !transfer.write(&queue, gpu, until);
+            }
+            Change::Storage(handle, offset, bytes, cursor) => {
                 let Some(buffer) = buffers.get(handle.id()) else {
                     delayed = true;
                     return true;
@@ -92,7 +147,20 @@ pub(super) fn write(
                     delayed = true;
                     return true;
                 }
-                queue.write_buffer(&buffer.buffer, *offset, bytes);
+                // Visibility flags and retirement clears stay atomic with index changes.
+                while *cursor < bytes.len() {
+                    if bytes.len() > SLICE && std::time::Instant::now() >= until {
+                        delayed = true;
+                        return true;
+                    }
+                    let end = bytes.len().min(*cursor + SLICE);
+                    queue.write_buffer(
+                        &buffer.buffer,
+                        *offset + *cursor as u64,
+                        &bytes[*cursor..end],
+                    );
+                    *cursor = end;
+                }
             }
             Change::Geometry {
                 mesh,
@@ -102,17 +170,34 @@ pub(super) fn write(
                 original,
                 offset,
                 indices,
+                cursor,
             } => {
                 let Some(slice) = allocator.mesh_vertex_slice(&mesh.id()) else {
                     delayed = true;
                     return true;
                 };
-                queue.write_buffer(original, *offset, indices);
-                queue.write_buffer(
-                    slice.buffer,
-                    u64::from(slice.range.start + first) * *stride as u64,
-                    data,
-                );
+                // Keep the page hidden until both the retained indices and the vertex
+                // slice have been written. Queue writes require four-byte alignment.
+                let begin = u64::from(slice.range.start + *first) * *stride as u64;
+                while *cursor < indices.len() + data.len() {
+                    if std::time::Instant::now() >= until {
+                        delayed = true;
+                        return true;
+                    }
+                    let (buffer, base, src, at) = if *cursor < indices.len() {
+                        (&*original, *offset, indices.as_slice(), *cursor)
+                    } else {
+                        (
+                            slice.buffer,
+                            begin,
+                            data.as_slice(),
+                            *cursor - indices.len(),
+                        )
+                    };
+                    let end = src.len().min(at + SLICE);
+                    queue.write_buffer(buffer, base + at as u64, &src[at..end]);
+                    *cursor += end - at;
+                }
             }
             Change::Indices(mesh, source, range, width, visible) => {
                 let Some(slice) = allocator.mesh_index_slice(&mesh.id()) else {
@@ -121,12 +206,12 @@ pub(super) fn write(
                 };
                 let encoder =
                     encoder.get_or_insert_with(|| device.create_command_encoder(&default()));
-                let dst = u64::from(slice.range.start + range.start) * width;
-                let size = range.len() as u64 * width;
+                let dst = u64::from(slice.range.start + range.start) * *width;
+                let size = range.len() as u64 * *width;
                 if *visible {
                     encoder.copy_buffer_to_buffer(
                         source,
-                        u64::from(range.start) * width,
+                        u64::from(range.start) * *width,
                         slice.buffer,
                         dst,
                         size,
@@ -148,6 +233,7 @@ pub(super) fn write(
     if encoder.is_some() || !retiring.is_empty() {
         queue.submit(encoder.map(|e| e.finish()));
     }
+    *allowance = (target + (0.003 - prepared.elapsed().as_secs_f64()) * 0.25).clamp(0.002, 0.004);
     if !retiring.is_empty() {
         queue.on_submitted_work_done(move || {
             for done in retiring {
@@ -406,6 +492,7 @@ impl Pool {
         });
         let data = mesh.create_packed_vertex_buffer_data();
         batch.changes.0.lock().unwrap().push(Change::Geometry {
+            cursor: 0,
             mesh: page.mesh.clone(),
             first: space.vertices.start,
             stride: data.len() / vertices as usize,
@@ -504,7 +591,8 @@ impl Page {
                     .id()
             }
         };
-        batch.commands.entity(entity).insert(Visibility::Hidden);
+        // Extract the actual vertex layout and material immediately so Bevy can
+        // specialize while the page fills. Zero indices emit no fragments until show().
         Self {
             key,
             origin,

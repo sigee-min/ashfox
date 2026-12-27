@@ -75,7 +75,7 @@ impl Eye {
     }
 
     /// Rank the box in blocks. A plane must exclude the entire box to penalize it.
-    fn rank(&self, header: &RegionalHeader, tile: &RegionalTileRecord) -> f64 {
+    fn distance(&self, header: &RegionalHeader, tile: &RegionalTileRecord) -> (f64, bool) {
         let finest = f64::from(header.tile_blocks);
         let side = finest * f64::from(1u32 << tile.level);
         let x = f64::from(tile.x) * side;
@@ -90,7 +90,7 @@ impl Eye {
                 normal.dot(support) * header.block_meters + f64::from(plane.d()) < 0.0
             })
         });
-        if outside { away * 2.0 + finest } else { away }
+        (away, !outside)
     }
 }
 
@@ -108,7 +108,11 @@ pub(crate) struct Drive {
 pub(crate) struct OpenWorld {
     /// Tells the tiles of this world from those of the one it replaces.
     pub(crate) serial: u64,
-    pub(super) world: String,
+    pub(super) base: ashfox_bevy_foundation::regional::RegionalRevision,
+    pub(super) collision: super::spatial::Collision,
+    pub(super) installed: bool,
+    pub(crate) announced: bool,
+    pub(crate) failure: Option<String>,
     pub(super) pending: Option<super::edits::Pending>,
     pub(super) preparing: Option<Task<Result<super::edits::Pending, String>>>,
     pub(super) edit_error: Option<String>,
@@ -120,7 +124,6 @@ pub(crate) struct OpenWorld {
     pub(crate) prospective: Option<Eye>,
     pub(crate) reach: u32,
     /// The eye of the last step, in blocks.
-    #[cfg(feature = "render")]
     pub(crate) eye: DVec3,
     pub(crate) tiles: HashMap<TileKey, RegionalTile>,
     pub(crate) entities: HashMap<TileKey, Entity>,
@@ -170,7 +173,16 @@ impl OpenWorld {
     ) -> Self {
         Self {
             serial,
-            world,
+            collision: Default::default(),
+            installed: false,
+            announced: false,
+            failure: None,
+            base: ashfox_bevy_foundation::regional::RegionalRevision {
+                world,
+                generation: serial,
+                revision: 0,
+                base_digest: source.generation.clone(),
+            },
             pending: None,
             preparing: None,
             edit_error: None,
@@ -181,7 +193,6 @@ impl OpenWorld {
             stream: RegionalStream::new(generation.index.clone(), budget),
             prospective: None,
             reach: 0,
-            #[cfg(feature = "render")]
             eye: DVec3::ZERO,
             tiles: HashMap::new(),
             entities: HashMap::new(),
@@ -202,7 +213,7 @@ impl OpenWorld {
         let (source, index) = (self.source.clone(), self.index.clone());
         let names = wanted_sections(draw);
         let changed = self.stream.edits.as_ref().and_then(|edits| {
-            let bytes = edits.payload(&key.chunk_key(&self.world))?;
+            let bytes = edits.payload(&key.chunk_key(&self.base.world))?;
             let record = self.stream.record(key);
             Some((
                 record.clone(),
@@ -230,9 +241,10 @@ impl OpenWorld {
     /// Takes in finished reads, then carries one step of the stream out. Answers the tiles whose
     /// read failed, each with why.
     pub(crate) fn drive(&mut self, commands: &mut Commands, by: Drive) -> Vec<(TileKey, String)> {
+        self.source.collect();
         self.collect_revision();
         if self.pending.is_some() {
-            self.publish();
+            self.publish(by.eye.at);
             return Vec::new();
         }
         let now = self.since.elapsed();
@@ -255,10 +267,8 @@ impl OpenWorld {
                 Err(message) => failed.push((key, message)),
             }
         }
-        #[cfg(feature = "render")]
-        {
-            self.eye = by.eye.at;
-        }
+        let movement = by.eye.at - self.eye;
+        self.eye = by.eye.at;
         // A query-only server has no displayed geometry. Its coverage still
         // follows geometric reach. A renderer without a projection needs exact ways.
         self.reach = by.reach;
@@ -280,12 +290,35 @@ impl OpenWorld {
             .retarget([block(by.eye.at.x), block(by.eye.at.z)], by.reach, |tile| {
                 by.eye.way_scale(&self.index.header, tile)
             });
+        let h = &self.index.header;
+        if by.draw {
+            let eye = by.eye;
+            self.stream
+                .focus(super::spatial::ring(h, eye.at).collect(), |tile| {
+                    by.still || eye.distance(h, tile).1
+                });
+        }
+        let predicted = Eye {
+            at: by.eye.at + movement.normalize_or_zero() * f64::from(h.tile_blocks),
+            view: None,
+            screen: None,
+        };
         let names = wanted_sections(by.draw);
         let step = self.stream.step(
             now,
             by.still,
             |record| prefix_bytes(record, &names),
-            |record| by.eye.rank(&self.index.header, record),
+            |record| {
+                let (distance, visible) = by.eye.distance(h, record);
+                let ahead = predicted.distance(h, record).0 < distance;
+                let error = f64::from(record.error_ticks) * 0.5;
+                let projected = if error > 0.0 {
+                    by.eye.way_scale(h, record) * error
+                } else {
+                    0.0
+                };
+                (!ahead, !visible, -projected, distance)
+            },
         );
         for key in &step.release {
             self.reads.remove(key);
@@ -304,6 +337,14 @@ impl OpenWorld {
             self.entities.insert(key, entity);
             if !by.draw {
                 self.stream.ready(key);
+            }
+        }
+        if !self.announced {
+            if let Some((key, why)) = failed.iter().find(|(k, _)| self.stream.required(*k)) {
+                self.failure = Some(format!("required tile {key:?}: {why}"));
+            }
+            if self.stream.stats().budget_blocked {
+                self.failure = self.stream.stats().last_error;
             }
         }
         self.step = step;
