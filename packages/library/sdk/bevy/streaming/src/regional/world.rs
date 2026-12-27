@@ -293,10 +293,9 @@ impl OpenWorld {
         let h = &self.index.header;
         if by.draw {
             let eye = by.eye;
-            self.stream
-                .focus(super::spatial::ring(h, eye.at).collect(), |tile| {
-                    by.still || eye.distance(h, tile).1
-                });
+            self.stream.focus(super::spatial::ring(h, eye.at), |tile| {
+                by.still || eye.distance(h, tile).1
+            });
         }
         let predicted = Eye {
             at: by.eye.at + movement.normalize_or_zero() * f64::from(h.tile_blocks),

@@ -295,36 +295,23 @@ impl RegionalStream {
         self.target = next.into_iter().collect();
     }
 
-    /// Split only branches containing a playable leaf. Siblings still obey the way bound.
+    /// The ring prioritizes existing view coverage. Collision still reads every
+    /// exact leaf, but must not override the renderer's distance and way selection.
     pub(super) fn focus(
         &mut self,
-        ring: HashSet<TileKey>,
+        ring: impl Iterator<Item = TileKey>,
         visible: impl Fn(&RegionalTileRecord) -> bool,
     ) {
-        self.ring = ring;
-        for leaf in self.ring.clone() {
-            let mut branch = leaf;
-            while branch.level < self.index.header.root_level {
-                branch = branch.parent();
-                self.above.insert(branch);
-            }
-            for roots in [true, false] {
-                while let Some(parent) = self.ancestor(leaf, |p| {
-                    if roots {
-                        self.roots.contains(&p)
-                    } else {
-                        self.target.contains(&p)
-                    }
-                }) {
-                    let children = self.refinement(parent);
-                    let set = if roots {
-                        &mut self.roots
-                    } else {
-                        &mut self.target
-                    };
-                    set.remove(&parent);
-                    set.extend(children);
-                }
+        self.ring = ring
+            .map(|leaf| {
+                self.ancestor(leaf, |p| self.target.contains(&p))
+                    .unwrap_or(leaf)
+            })
+            .collect();
+        for &key in &self.ring {
+            while let Some(parent) = self.ancestor(key, |p| self.roots.contains(&p)) {
+                self.roots.remove(&parent);
+                self.roots.extend(self.refinement(parent));
             }
         }
         self.entry = self
