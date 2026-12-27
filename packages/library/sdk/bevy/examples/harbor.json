@@ -214,10 +214,7 @@
     "pause": [["back", "Resume", 158, 82, 80]],
     "take": [["primary", "Take", 125, 96, 70]],
     "craft": [["craft", "Craft crate", 53, 119, 98]],
-    "ready": [
-      ["back", "Close", 69, 119, 72],
-      ["wheel", "Hold for tools", 150, 119, 108]
-    ]
+    "ready": [["wheel", "Hold for tools after closing", 70, 119, 180]]
   },
   "wheel": [
     ["north", 128, 10],
