@@ -892,6 +892,11 @@ int ashfoxRoom = uAshfoxOpenAir ? 0 : ashfoxReceiverRoom(ashfoxReceiver, ashfoxR
 #else
 int ashfoxRoom = ashfoxReceiverRoom(ashfoxReceiver, ashfoxRoomN, ashfoxRoomWeight);
 #endif
+#ifdef ASHFOX_VOXEL_SHELL
+float ashfoxExposure = voxelExposure();
+#else
+float ashfoxExposure = vAshfoxSkyExposure;
+#endif
 float ashfoxSkyAtten = vAshfoxSkyAccess;
 vec4 ashfoxRoomReturn = vec4(0.0);
 int ashfoxFixtureCount = 0;
@@ -932,7 +937,7 @@ uint ashfoxLampMask = 0u;
 #endif
 #ifdef ASHFOX_TERRAIN_FLAGS
 if ((ashfoxSurfaceFlags & 16u) == 0u && uAshfoxSnowIntensity > 0.0) {
-  float snowCover = ashfoxWetSkyMask(vAshfoxSkyExposure, uAshfoxSnowIntensity, uAshfoxWetRipple.w)
+  float snowCover = ashfoxWetSkyMask(ashfoxExposure, uAshfoxSnowIntensity, uAshfoxWetRipple.w)
     * max(normalize(vAshfoxWetNorm).y, 0.0);
   material.diffuseColor = mix(material.diffuseColor, ASHFOX_SNOW_ALBEDO, snowCover);
   material.diffuseContribution = material.diffuseColor * (1.0 - material.metalness);
@@ -943,7 +948,7 @@ if ((ashfoxSurfaceFlags & 8u) == 0u)
 if (uAshfoxSurfaceWetness > 0.0 || uAshfoxShoreRange.z > 0.5) {
   vec3 ashfoxWetN = normalize(vAshfoxWetNorm);
   float ashfoxUpFacing = clamp(ashfoxWetN.y, -1.0, 1.0);
-  float ashfoxSkyExp = clamp(vAshfoxSkyExposure, 0.0, 1.0);
+  float ashfoxSkyExp = clamp(ashfoxExposure, 0.0, 1.0);
   float ashfoxPorosity = (1.0 - material.metalness) * clamp(material.roughness, 0.15, 1.0);
   float ashfoxWall = 0.48;
   float ashfoxDarkening = 1.0;

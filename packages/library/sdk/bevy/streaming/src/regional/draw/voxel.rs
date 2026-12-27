@@ -246,7 +246,7 @@ impl Arena {
         }
         for (i, f) in palette.faces().iter().enumerate() {
             let material = *rows.get(f.material as usize).ok_or(Error::Palette)?;
-            if f.uv > 1 {
+            if !matches!(f.uv, 0 | 1 | 128) {
                 return Err(Error::Palette);
             }
             let surface = if f.rule > 1 {
@@ -254,7 +254,7 @@ impl Arena {
             } else {
                 material
             };
-            put(FACES + i, surface | f.uv << 31);
+            put(FACES + i, surface | f.uv << 31 | (f.uv & 128) << 8);
         }
         for q in quads {
             let next = &mut cursor[group(q)];

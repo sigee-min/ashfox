@@ -4,7 +4,7 @@
 @group(3) @binding(109) var<storage, read> voxel_pages: array<u32>;
 
 @if(ASHFOX_VOXEL_PAGES)
-fn voxel_visibility(tag: u32, point: vec3<f32>, face: u32) -> f32 {
+fn voxel_visibility(tag: u32, point: vec3<f32>, face: u32) -> vec2<f32> {
     let axis = face >> 1u;
     let sign = select(-1.,1.,(face & 1u) != 0u);
     var normal = vec3<f32>(0.);
@@ -14,7 +14,7 @@ fn voxel_visibility(tag: u32, point: vec3<f32>, face: u32) -> f32 {
     let start = voxel_pages[(tag >> 1u) + 3u] & 1073741823u;
     let pair = voxel_pages[start + (tag & 1u) * 12288u + face * 2048u + i / 2u];
     let sample = pair >> (16u * (i & 1u));
-    let sky = 0.35 + 0.65 * f32(sample & 255u) / 255.;
+    let sky = 0.35 + 0.65 * f32(sample & 254u) / 254.;
     let ao = vec4<f32>((vec4<u32>(sample) >> vec4<u32>(8u,10u,12u,14u)) & vec4<u32>(3u));
     var tangent = vec3<f32>(0.);
     tangent[select(0u,2u,axis == 0u)] = select(select(1.,sign,axis == 2u),-sign,axis == 0u);
@@ -23,6 +23,7 @@ fn voxel_visibility(tag: u32, point: vec3<f32>, face: u32) -> f32 {
     let flip = ao.x + ao.z > ao.y + ao.w;
     let u = select(st.x, 1. - st.x, flip);
     let shade = round(255. * sky * (1. - select(ao,ao.yxwz,flip) * (0.65 / 3.))) / 255.;
-    return mix(shade.x,shade.y,u) + (shade.w-shade.x)*st.y
+    let visibility = mix(shade.x,shade.y,u) + (shade.w-shade.x)*st.y
         + (shade.x+shade.z-shade.y-shade.w)*min(u,st.y);
+    return vec2<f32>(visibility, f32(sample & 1u));
 }

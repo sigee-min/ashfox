@@ -65,7 +65,7 @@ voxelOutward=normal;
 int row=int(qb>>21u);
 uvec4 face=texelFetch(voxelRows,ivec2(row&63,1+(row>>6)),0);
 uint ashfoxLayer=face.x;
-vec2 uv=vec2(dot(position,faceU),-dot(position,faceV));
+vec2 uv=vec2(dot(position,faceU),-dot(position,faceV)+float(face.y&128u)/256.);
 vec2 limits=vec2(dot(voxelPoint(high)-voxelPoint(low),abs(faceU)),dot(voxelPoint(high)-voxelPoint(low),abs(faceV)));
 vec2 st=vec2(corner==1 || corner==2?limits.x:0.,corner>=2?0.:limits.y);
 vec3 tangentU=faceU;
@@ -112,25 +112,36 @@ if(quad>=voxelCount){
 #endif
 `;
 const voxelLighting = `
+precision highp float;
+precision highp int;
 uniform highp sampler2D voxelLight;
 in vec3 voxelLocal;
 flat in vec3 voxelOutward;
 in vec4 voxelTint;
-float voxelVisibility(){
+vec2 voxelFaceLight(){
   vec3 n=voxelOutward;
   int axis=n.x!=0.?0:(n.y!=0.?1:2);
   int face=axis*2+int(n[axis]>0.);
   ivec3 c=clamp(ivec3(floor(voxelLocal-n*.0001)),ivec3(0),ivec3(15));
   int i=c.x+16*c.z+256*c.y+face*4096;
   vec4 pair=texelFetch(voxelLight,ivec2((i>>1)&63,i>>7),0);
-  vec2 info=(i&1)==0?pair.rg:pair.ba;
+  return (i&1)==0?pair.rg:pair.ba;
+}
+float voxelExposure(){
+  return voxelTint.a==0.?1.:mod(round(voxelFaceLight().x*255.),2.);
+}
+float voxelVisibility(){
+  vec3 n=voxelOutward;
+  int axis=n.x!=0.?0:(n.y!=0.?1:2);
+  vec3 c=clamp(floor(voxelLocal-n*.0001),vec3(0),vec3(15));
+  vec2 info=voxelFaceLight();
   uint code=uint(round(info.y*255.));
   vec4 ao=vec4(uvec4(code,code>>2u,code>>4u,code>>6u)&3u);
   vec3 u=axis==0?vec3(0.,0.,-n.x):vec3(axis==1?1.:n.z,0.,0.);
   vec3 q=voxelLocal-vec3(c)-.5;
   vec2 st=clamp(vec2(dot(q,u),dot(q,cross(n,u)))+.5,0.,1.);
   if(ao.x+ao.z>ao.y+ao.w){ao=ao.yxwz;st.x=1.-st.x;}
-  vec4 shade=round(255.*mix(.35,1.,info.x)*(1.-ao*(.65/3.)))/255.;
+  vec4 shade=round(255.*mix(.35,1.,floor(info.x*127.5+.25)/127.)*(1.-ao*(.65/3.)))/255.;
   return shade.x+(shade.y-shade.x)*st.x+(shade.w-shade.x)*st.y+
     (shade.x+shade.z-shade.y-shade.w)*min(st.x,st.y);
 }
@@ -180,6 +191,8 @@ function bindVoxelProgram(
   const key = '|voxel:' + Number(pane) + Number(terrain) + ':' + mask;
   const voxelUvScale = { value: getArraySurface(material)?.uvScale ?? 1 };
   const bridge = threeAdapter().materialHooks;
+  const lighting = (terrain ? '' : '#define ASHFOX_VOXEL_SHELL\n') + voxelLighting;
+  const visibility = terrain ? '1.' : '(voxelTint.a==0.?1.:voxelVisibility())';
   function vertex(
     shader: Pick<THREE.WebGLProgramParametersWithUniforms, 'uniforms' | 'vertexShader'>,
   ) {
@@ -229,12 +242,12 @@ function bindVoxelProgram(
         }
         if (shadow) return;
         shader.fragmentShader =
-          voxelLighting +
+          lighting +
           shader.fragmentShader.replace(
             '#include <color_fragment>',
             `
           #include <color_fragment>
-          diffuseColor.rgb*=voxelTint.rgb*${terrain ? '1.' : '(voxelTint.a==0.?1.:voxelVisibility())'};
+          diffuseColor.rgb*=voxelTint.rgb*${visibility};
         `,
           );
       },
@@ -246,7 +259,10 @@ function bindVoxelProgram(
     const previous = shader.customProgramCacheKey();
     shader.customProgramCacheKey = () => previous + key;
   };
-  bindGbufferProgram(material, proxy);
+  bindGbufferProgram(material, (shader) => {
+    proxy(shader);
+    if (!terrain) shader.fragmentShader = lighting + shader.fragmentShader;
+  });
   clusterIds.set(mesh, { span: 1, bind: proxy });
   if (!pane) {
     mesh.customDepthMaterial = new THREE.MeshDepthMaterial({

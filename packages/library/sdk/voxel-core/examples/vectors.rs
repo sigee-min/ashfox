@@ -104,6 +104,15 @@ fn main() -> Result<(), Error> {
         generation: 1,
         revision: 0,
     };
+    let mut terrain = tiles;
+    terrain[0].lighting = Lighting::Ground(&[0, 0]);
+    for (state, phase) in [(1, 0), (5, 128)] {
+        let rows = [Block::link("wall", &pal, state, &[1], &[light], [0, 0])?];
+        let ground = World::new(expected, &rows, &terrain, budget)?;
+        let (brick, quads) = ground.geometry(0).unwrap();
+        let side = quads.iter().find(|q| q[0] >> 30 == 2).unwrap();
+        assert_eq!(brick.palette().faces()[(side[1] >> 21) as usize].uv, phase);
+    }
     let mut w = World::new(expected, &blocks, &tiles, budget)?;
     let cell = Cell(raised.id, [15; 3]);
     for (sequence, before, after) in [(1, 0, 1), (2, 1, 0), (3, 0, 1)] {

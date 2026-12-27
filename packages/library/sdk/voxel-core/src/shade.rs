@@ -102,14 +102,21 @@ impl World<'_> {
                 let i = 343 + (j % 16 + 18 * (j / 16 % 16) + 324 * (j / 256)) as i32;
                 let state = flags[i as usize];
                 let p = i + normal;
-                *sample = if state == 0 || state & 64 != 0 {
-                    [255, 0]
+                // Only an unattenuated seed admits rain. A wall flush with an
+                // awning also needs open air above its own cell, or a continuing wall.
+                let above = (i + STRIDE[1]) as usize;
+                let rain = face != 2
+                    && sky[p as usize] == 255
+                    && (face == 3 || flags[above] != 0 || sky[above] == 255);
+                let (access, ao) = if state == 0 || state & 64 != 0 {
+                    (255, 0)
                 } else {
-                    [
+                    (
                         sky[if state & 8 != 0 { i } else { p } as usize],
                         corners(&flags, p, u, v),
-                    ]
+                    )
                 };
+                *sample = [(access & 254) | u8::from(rain), ao];
             }
         }
         Ok(())

@@ -33,6 +33,17 @@ pub(super) fn rank(p: &Palette, dict: &[f32], r: u8) -> u8 {
         .binary_search_by(|x| x.total_cmp(&fraction(p, r)))
         .unwrap() as u8
 }
+fn face_index(out: &mut Palette, row: Face) -> Result<u16, Error> {
+    if let Some(i) = out.faces.iter().position(|f| *f == row) {
+        return Ok(i as u16);
+    }
+    let i = out.faces.len();
+    if i == 2048 {
+        return Err(Error::Palette);
+    }
+    out.faces.push(row);
+    Ok(i as u16)
+}
 fn intern(out: &mut Palette, p: &Palette, s: &State) -> Result<u16, Error> {
     let mut boxes = s.boxes.clone();
     boxes.sort_unstable_by_key(|b| (b.low, b.high));
@@ -40,19 +51,7 @@ fn intern(out: &mut Palette, p: &Palette, s: &State) -> Result<u16, Error> {
         b.low = b.low.map(|r| rank(p, &out.fractions, r));
         b.high = b.high.map(|r| rank(p, &out.fractions, r));
         for key in &mut b.faces {
-            let row = p.faces[*key as usize];
-            let i = out
-                .faces
-                .iter()
-                .position(|f| *f == row)
-                .unwrap_or(out.faces.len());
-            if i == 2048 {
-                return Err(Error::Palette);
-            }
-            if i == out.faces.len() {
-                out.faces.push(row)
-            }
-            *key = i as u16;
+            *key = face_index(out, p.faces[*key as usize])?;
         }
     }
     if let Some(i) = out.states.iter().position(|o| {
@@ -168,6 +167,44 @@ impl Page {
             .try_reserve_exact(quads.len())
             .map_err(|_| Error::Capacity)?;
         self.quads.extend_from_slice(quads);
+        if !self.ground.is_empty() {
+            self.ground_sides(halos[3].as_ref())?;
+        }
+        Ok(())
+    }
+
+    // A one-block lip can straddle two cells, even across a brick boundary.
+    // Only its two half faces share the cap's phase. Soil and rock below keep
+    // their world origin. Resolve after clipping, against the live upper halo.
+    fn ground_sides(&mut self, above: Option<&Brick>) -> Result<(), Error> {
+        for [lo, hi] in &mut self.quads {
+            let axis = *lo >> 30;
+            if axis == 1 {
+                continue;
+            }
+            let y = (*lo >> 10) & 1023;
+            let end = y + ((*hi >> 10) & 1023) + 1;
+            if end - y != 1 && end - y != 63 {
+                continue;
+            }
+            let i = ((*lo >> 6 & 15) + (*lo >> 26 & 15) * 16 + (end >> 6) * 256) as usize;
+            let (cap, j) = if i < CELLS {
+                (Some(&self.brick), i)
+            } else {
+                (above, i - CELLS)
+            };
+            let Some(cap) = cap else { continue };
+            let Some(state) = cap.at(j) else { continue };
+            let [top] = state.boxes() else { continue };
+            let face = (axis * 2 + (*hi >> 20 & 1)) as usize;
+            let mut row = self.brick.palette.faces[(*hi >> 21) as usize];
+            if top.high[1] != 1 || cap.palette.faces[top.faces[face] as usize] != row {
+                continue;
+            }
+            row.uv = 128;
+            let key = face_index(Arc::make_mut(&mut self.brick.palette), row)?;
+            *hi = (*hi & 0x1f_ffff) | u32::from(key) << 21;
+        }
         Ok(())
     }
 }

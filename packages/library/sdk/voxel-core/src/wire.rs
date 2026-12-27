@@ -111,6 +111,7 @@ impl Cuboid {
     }
 }
 
+#[derive(Clone)]
 pub struct State {
     pub collision: u32,
     pub transmission: u32,
@@ -161,6 +162,7 @@ impl State {
     }
 }
 
+#[derive(Clone)]
 pub struct Palette {
     pub(crate) fractions: Vec<f32>,
     pub(crate) faces: Vec<Face>,

@@ -78,7 +78,7 @@ fn vertex(@builtin(instance_index) instance: u32, @builtin(vertex_index) index: 
         let tint = (vec3<u32>(sample) >> vec3<u32>(16u,18u,20u)) & vec3<u32>(3u);
         out.uv = vec2<f32>(f32(sample & 255u) / 255.,f32((sample >> 8u) & 1u));
         let contact = 1. - f32((sample >> 22u) & 3u) * 0.2;
-        out.uv_b = vec2<f32>((0.5 + contact * 15.) / 16.,f32(layer << 8u));
+        out.uv_b = vec2<f32>((0.5 + contact * 15.) / 16.,f32((layer << 8u) | ((material >> 8u) & 128u)));
         out.color = vec4<f32>(1. + vec3<f32>(tint)*0.175,0.);
     } @else {
         out.uv = select(uv,vec2<f32>(-uv.y,uv.x),rotated);

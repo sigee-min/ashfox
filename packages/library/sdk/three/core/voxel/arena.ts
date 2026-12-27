@@ -351,7 +351,8 @@ class VoxelArena implements VoxelPageSink {
       const src = faces + i * 3,
         dst = (64 + i) * 4;
       const face = this.faces[memory[src]!]!;
-      const uv = face.uv[memory[src + 1]!]!,
+      const packed = memory[src + 1]!,
+        uv = face.uv[packed & 1]! | (packed & 128),
         rule = memory[src + 2]!;
       if (
         table[dst] === face.layer &&

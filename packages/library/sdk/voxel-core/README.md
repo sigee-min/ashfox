@@ -117,7 +117,9 @@ Signed U in face order is +Z, −Z, +X, +X, −X, +X. V = normal × U. Start at 
 minimum projections onto signed U and V and visit 00, 10, 11, 01. Triangles
 012 and 023 wind counterclockwise from outside. At local point P, project UV as
 (dot(P,U), −dot(P,V)), interpolate unwrapped, then repeat modulo one and apply
-the row's atlas transform. These frames match the compiler's cube face convention.
+the row's atlas transform. On linked ground pages the UV word carries the
+side's vertical phase in 1/256 units. A lip ending halfway up a block has phase
+128 on both halves, including the portion below the cell boundary. These frames match the compiler's cube face convention.
 
 ## Local edit boundary
 
@@ -159,7 +161,8 @@ foliage attenuation, sampling the current cell, solidity, raised movement barrie
 and emissive shading. Supply linear RGB albedo for ground bounce.
 
 `shade` fills a caller-owned [sky, AO] pair for every structure face and cell,
-indexed by face × 4096 + cell. The four two-bit levels start at the low bits in
+indexed by face × 4096 + cell. Sky bits 1–7 encode access. Bit 0 admits direct
+rain, independent of light that spread sideways under a roof. The four two-bit levels start at the low bits in
 corner order 00, 10, 11, 01. `ground_lattice` fills caller scratch from the
 exposed quads and the current or pending `corner` query. At x + 17z + 289tick +
 9537face the four bytes give sky, rain, packed RGB tint steps and block half-levels.
