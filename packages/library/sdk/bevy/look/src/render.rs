@@ -32,6 +32,7 @@ use crate::{
     LookDiagnostic, TonemappingPlan,
 };
 use ashfox_bevy_foundation::{AshfoxSet, AssetKey};
+use bevy::anti_alias::smaa::{Smaa, SmaaPlugin};
 use bevy::app::{App, Plugin, Update};
 use bevy::asset::{AssetApp, AssetId, Assets, Handle};
 use bevy::camera::{Camera, ClearColorConfig, Exposure, visibility::Visibility};
@@ -60,7 +61,8 @@ use bevy::material::AlphaMode;
 use bevy::math::{Quat, Vec3, Vec4};
 use bevy::pbr::gltf::standard_material_from_gltf_material;
 use bevy::pbr::{
-    DistanceFog, Material, MaterialPlugin, MeshMaterial3d, ScreenSpaceTransmission,
+    DistanceFog, Material, MaterialPlugin, MeshMaterial3d, ScreenSpaceAmbientOcclusion,
+    ScreenSpaceAmbientOcclusionQualityLevel, ScreenSpaceTransmission,
     ScreenSpaceTransmissionQuality, StandardMaterial,
 };
 use bevy::platform::collections::{HashMap, HashSet};
@@ -68,6 +70,7 @@ use bevy::post_process::bloom::{Bloom, BloomCompositeMode, BloomPrefilter};
 use bevy::render::RenderApp;
 use bevy::render::erased_render_asset::ErasedRenderAssetPlugin;
 use bevy::render::render_resource::Face;
+use bevy::render::view::Msaa;
 use bevy::time::Time;
 use bevy::transform::components::Transform;
 use bevy::world_serialization::{WorldAssetRoot, WorldInstanceReady};
@@ -789,11 +792,23 @@ pub fn resolve_gltf_materials(
 pub(crate) fn install_render_plugin(app: &mut App, manage_global_ambient: bool) {
     app.init_resource::<crate::interiors::RoomWrites>();
     install_post_plugin(app);
+    if app.get_sub_app(RenderApp).is_some() && !app.is_plugin_added::<SmaaPlugin>() {
+        app.add_plugins(SmaaPlugin);
+    }
     app.add_observer(
         |added: On<bevy::ecs::lifecycle::Add<AshfoxLookCamera>>, mut commands: Commands| {
-            commands
-                .entity(added.entity)
-                .insert((Tonemapping::None, DebandDither::Disabled));
+            commands.entity(added.entity).insert((
+                Tonemapping::None,
+                DebandDither::Disabled,
+                // Keep the mesh and prepass keys stable as room exposure changes.
+                Msaa::Off,
+                Smaa::default(),
+                ScreenSpaceAmbientOcclusion {
+                    quality_level: ScreenSpaceAmbientOcclusionQualityLevel::Medium,
+                    radius: 0.38,
+                    ..Default::default()
+                },
+            ));
         },
     );
     if !app.world().contains_resource::<Assets<StandardMaterial>>() {
@@ -1601,14 +1616,10 @@ fn on_look_root_removed(
 fn on_look_camera_removed(
     removed: On<Remove<AshfoxLookCamera>>,
     mut pools: ResMut<crate::impact_lights::PointPools>,
-    previous: Query<&crate::interiors::PreviousMsaa>,
     cameras: Query<(Entity, &AshfoxLookCamera)>,
     mut cache: ResMut<AshfoxMaterialCache>,
     mut commands: Commands,
 ) {
-    if let Ok(old) = previous.get(removed.entity) {
-        old.restore(&mut commands, removed.entity);
-    }
     // Applied binding state belongs to one continuous marker attachment.
     commands
         .entity(removed.entity)

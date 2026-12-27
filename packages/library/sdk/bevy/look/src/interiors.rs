@@ -16,7 +16,6 @@ use ashfox_bevy_foundation::{
 use bevy::{
     asset::{Assets, Handle, RenderAssetUsages},
     camera::Exposure,
-    core_pipeline::prepass::NormalPrepass,
     ecs::{
         change_detection::{DetectChanges, Ref},
         component::Component,
@@ -26,12 +25,8 @@ use bevy::{
     image::Image,
     math::{Vec3, Vec4},
     mesh::MeshTag,
-    pbr::{ScreenSpaceAmbientOcclusion, ScreenSpaceAmbientOcclusionQualityLevel},
     platform::collections::HashMap,
-    render::{
-        render_resource::{Extent3d, TextureDimension, TextureFormat},
-        view::Msaa,
-    },
+    render::render_resource::{Extent3d, TextureDimension, TextureFormat},
     time::Time,
     transform::components::GlobalTransform,
 };
@@ -644,14 +639,9 @@ impl Field {
 }
 
 type RoomCamera = (
-    Entity,
     &'static AshfoxLookCamera,
     &'static GlobalTransform,
     &'static mut Exposure,
-    Option<&'static ScreenSpaceAmbientOcclusion>,
-    &'static Msaa,
-    bevy::ecs::query::Has<NormalPrepass>,
-    Option<&'static PreviousMsaa>,
 );
 
 /// Weight of the distant radiance over the resident view. Kept separate
@@ -818,15 +808,11 @@ impl RoomBindings<'_, '_> {
                 field.upload(&mut self.images);
             }
         }
-        for (entity, cam, at, mut ev, ao, msaa, normals, previous) in &mut self.cameras {
+        for (cam, at, mut ev) in &mut self.cameras {
             let meter = self
                 .fields
                 .get(&cam.key)
                 .and_then(|f| f.meter(at.translation()));
-            let inside = meter.is_some();
-            if !inside && let Some(old) = previous {
-                old.restore(&mut self.commands, entity);
-            }
             let Some(plan) = registry.get(&cam.key) else {
                 continue;
             };
@@ -842,32 +828,6 @@ impl RoomBindings<'_, '_> {
             if ev.ev100 != target {
                 ev.ev100 += (target - ev.ev100) * (1. - (-dt * 4.).exp());
             }
-            if inside && ao.is_none() && previous.is_none() {
-                self.commands.entity(entity).insert((
-                    Msaa::Off,
-                    ScreenSpaceAmbientOcclusion {
-                        quality_level: ScreenSpaceAmbientOcclusionQualityLevel::Medium,
-                        radius: 0.38,
-                        ..Default::default()
-                    },
-                    PreviousMsaa(*msaa, normals),
-                ));
-            }
-        }
-    }
-}
-
-#[derive(Component)]
-pub(crate) struct PreviousMsaa(Msaa, bool);
-
-impl PreviousMsaa {
-    pub(crate) fn restore(&self, commands: &mut Commands, entity: Entity) {
-        let mut camera = commands.entity(entity);
-        camera
-            .try_remove::<(Self, ScreenSpaceAmbientOcclusion)>()
-            .try_insert(self.0);
-        if !self.1 {
-            camera.try_remove::<NormalPrepass>();
         }
     }
 }
