@@ -102,6 +102,7 @@ const ovRepro = {
   layers: [
     {
       ...baseOv.value.layers[0]!,
+      lip: 0.24,
       amplitude: 0,
       width: 0,
       phase: 0,

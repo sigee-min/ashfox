@@ -234,27 +234,80 @@ const wideTile = (plan: regional.RegionalPlan, context: delivery.RegionalContext
     data.toString('utf8', 4, 4 + data.readUInt32LE()),
   );
   assert.deepEqual(cut.bricks, []);
-  const { glb } = delivery.runRegionalJob(ring.jobOf(9, 1, 1), context);
+  // The same grass covers half-steps down to a cliff. Only the cliff exposes subsoil.
+  for (let i = 0; i < ground.length; i++) {
+    const x = (i % (side + 2 * pad)) - pad;
+    ground[i] = x < 10 ? 34 - x - Math.max(0, x - 5) : 10;
+  }
+  input.columns.rock.fill(context.layers.bridge);
+  const slope = delivery.runRegionalJob({ kind: 'leaf', input }, context);
+  // One half-block of soil must reach both editable terrain and bounced light.
+  const soil = delivery.runRegionalJob(
+    { kind: 'leaf', input },
+    { ...context, ground: { ...context.ground, soilDepthTicks: 1 } },
+  );
+  for (const role of ['bricks', 'ray']) {
+    const bytes = (tile: typeof slope) => tile.sidecars.find((s) => s.role === role)!.bytes;
+    assert.ok(!Buffer.from(bytes(slope)).equals(bytes(soil)), role);
+  }
+  const rim = ring.rimOf(1, 0, 0);
+  const parent = delivery.runRegionalJob(
+    { kind: 'parent', level: 1, x: 0, z: 0, children: Array(4).fill(slope), rim },
+    context,
+  );
+  const parsed = parseGlb(parent.glb);
+  const mesh = decodePrimitive(parsed.doc, parsed.bin, parsed.doc.nodes[0]!, 0);
+  const layers = (x: number) =>
+    new Set(
+      Array.from(mesh.indices).flatMap((i) =>
+        mesh.positions[3 * i] === x && mesh.normals[3 * i] === 1
+          ? [Math.round(mesh.uv1[2 * i + 1]! * 255)]
+          : [],
+      ),
+    );
+  const start = pad * (side + 2 * pad) + pad;
+  assert.deepEqual(layers(4), new Set([input.columns.surface[start + 3]]));
+  assert.deepEqual(layers(6), layers(4));
+  assert.deepEqual(layers(10), new Set([input.columns.lip[start + 9], context.layers.bridge]));
+  // A deep floor also puts the border walls beyond one integer UV span.
+  const { glb } = delivery.runRegionalJob(ring.jobOf(9, 1, 1), {
+    ...context,
+    floorTick: -912,
+  });
   const header = { archetypes: [] } as unknown as spec.RegionalHeader;
   const tile = { pack: { path: 'wide' }, sections: { mesh: { offset: 0, length: glb.length } } };
   createWorldGate(header, () => glb)(tile as unknown as spec.RegionalTileRecord, glb, false);
   const closed = checkRegionalGround({ mesh: glb, side, cell });
   assert.ok('floor' in closed, JSON.stringify(closed));
   const { doc, bin } = parseGlb(glb);
-  const { positions, indices } = decodePrimitive(doc, bin, doc.nodes[0]!, 0);
+  const uv = doc.meshes[0]!.primitives[0]!.attributes.TEXCOORD_0!;
+  assert.equal(doc.accessors[uv]!.normalized ?? false, false, 'ground UVs use integer units');
+  const { positions, indices, uvs } = decodePrimitive(doc, bin, doc.nodes[0]!, 0);
   const tops = new Map<string, number>();
+  const lips = new Set<number>();
   for (let at = 0; at < indices.length; at += 6) {
-    const face = [0, 1, 2].map((axis) =>
-      [...indices.subarray(at, at + 6)].map((corner) => positions[corner * 3 + axis]!),
-    );
+    const corners = [...indices.subarray(at, at + 6)];
+    const face = [0, 1, 2].map((axis) => corners.map((corner) => positions[corner * 3 + axis]!));
     const [low, high] = [face.map((v) => Math.min(...v)), face.map((v) => Math.max(...v))];
-    if (low[1] !== high[1]) continue;
+    const u = corners.map((corner) => uvs[corner * 2]! / 256);
+    assert.ok(Math.max(...u) > 0 && u.every((value) => value % 32 === 0));
+    if (low[1] !== high[1]) {
+      const v = corners.map((corner) => uvs[corner * 2 + 1]! / 256);
+      assert.equal(Math.max(...v) - Math.min(...v), high[1]! - low[1]!);
+      if (high[1]! - low[1]! === bm) {
+        lips.add(high[1]! % 1);
+        assert.equal(Math.min(...v), 0, 'surface side starts at its own top');
+      }
+      if (high[1]! - low[1]! > 32) assert.ok(Number.isInteger((Math.max(...v) + low[1]!) / 32));
+      continue;
+    }
     for (let x = low[0]! / bm; x < high[0]! / bm; x += cell) {
       for (let z = low[2]! / bm; z < high[2]! / bm; z += cell) {
         tops.set(`${x},${z}`, Math.max(tops.get(`${x},${z}`) ?? -Infinity, (low[1]! * 2) / bm));
       }
     }
   }
+  assert.ok(lips.has(0.5) && lips.has(0));
   assert.equal(tops.size, side * side, 'a column without its ground');
   const sea = terrain.seaLevelTicks;
   for (const [key, y] of tops) {

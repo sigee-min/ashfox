@@ -10,12 +10,10 @@ import { CLASSES } from './bake';
 import { columnAt } from './columns';
 import { lightClass, maxRunOf, solidFace, waterFace } from './faces';
 import type { TileMesh } from './faces';
-import { COLUMN_FLAG, NO_WATER } from './types';
+import { COLUMN_FLAG, LIP_TICKS, NO_WATER } from './types';
 import type { RegionalSide } from '../../../../../../../library/sdk/spec/regionalIndex';
 import type { Columns } from './types';
 
-/** Height in ticks of the face of the top block, which shows the side of its surface. */
-const LIP_TICKS = 2;
 /** Light left at the foot of a wall that meets ground. */
 const FOOT_SHADE = 0.8;
 const NONE: readonly number[] = [];
@@ -34,8 +32,15 @@ const SIDES: readonly Side[] = [
 ];
 
 /** One upright span of a face as a single number, so that equal spans of a line merge. */
-const spanKey = (y0: number, y1: number, layer: number, foot: boolean): number =>
-  (((y0 + 32768) * 65536 + y1 + 32768) * 256 + layer) * 2 + Number(foot);
+const spanKey = (y0: number, y1: number, layer: number, foot: boolean, top?: number): number => {
+  // The two heights, layer, foot and light already use 53 bits. Negative spans are shifted
+  // lips. Their two ends are at most two ticks below the column top, even after clipping.
+  const span =
+    top === undefined
+      ? (y0 + 32768) * 65536 + y1 + 32768
+      : -((top + 32768) * 8 + (top - y0) * 2 + top - y1);
+  return (span * 256 + layer) * 2 + Number(foot);
+};
 
 /**
  * Joins equal keys of consecutive positions of a line into runs. A key carries its light class
@@ -66,6 +71,7 @@ interface Range {
 }
 
 interface Band extends Range {
+  readonly top?: number;
   readonly layer: number;
 }
 
@@ -97,15 +103,20 @@ const coverOf = (columns: Columns, at: number): Range | null => {
 };
 
 /** The upright surface of a column from the floor up: rock, soil and lip, then what covers it. */
-const bandsOf = (mesh: TileMesh, columns: Columns, at: number): Band[] => {
+const bandsOf = (mesh: TileMesh, columns: Columns, at: number, steps: boolean): Band[] => {
   const { floorTick, soilDepthTicks, cell } = mesh.spec;
   const ground = columns.ground[at]!;
-  const lip = ground - LIP_TICKS;
+  const lip = ground - LIP_TICKS * (steps ? cell : 1);
   const soil = lip - soilDepthTicks;
   const bands: Band[] = [
     { low: floorTick, high: Math.min(ground, soil), layer: columns.rock[at]! },
     { low: Math.max(floorTick, soil), high: lip, layer: columns.soil[at]! },
-    { low: Math.max(floorTick, lip), high: ground, layer: columns.lip[at]! },
+    {
+      low: Math.max(floorTick, lip),
+      high: ground,
+      layer: steps ? columns.surface[at]! : columns.lip[at]!,
+      top: steps || Number.isInteger((ground * mesh.spec.blockMeters) / 2) ? undefined : ground,
+    },
   ];
   const cover = coverOf(columns, at);
   if (cover) {
@@ -144,14 +155,22 @@ const sideOf = (mesh: TileMesh, columns: Columns, x: number, z: number, side: Si
   }
   const shown: number[] = [];
   const under: number[] = [];
-  for (const band of bandsOf(mesh, columns, at)) {
+  // Surface-only rises can collapse into one drop. Keep an isolated
+  // half-step's lip, and never stretch the surface through a real cliff.
+  const steps =
+    inside &&
+    !contact &&
+    columns.surface[at] !== columns.lip[at] &&
+    !((columns.flags[at]! | columns.flags[next]!) & (COLUMN_FLAG.steep | COLUMN_FLAG.paved)) &&
+    columns.ground[at]! - foot > 1;
+  for (const band of bandsOf(mesh, columns, at, steps)) {
     const seen = uncovered(band, beside);
     for (const { low, high } of seen) {
-      shown.push(spanKey(low, high, band.layer, contact && low === foot));
+      shown.push(spanKey(low, high, band.layer, contact && low === foot, band.top));
     }
     if (inside) continue;
     for (const { low, high } of uncovered(band, seen)) {
-      under.push(spanKey(low, high, band.layer, false));
+      under.push(spanKey(low, high, band.layer, false, band.top));
     }
   }
   return { shown, under };
@@ -185,19 +204,31 @@ const meshLine = (mesh: TileMesh, columns: Columns, side: Side, line: number): v
   const plane = line + Number(side.dx + side.dz > 0);
   const faceOf = (span: number, from: number, to: number) => {
     const spans = Math.floor(span / 512);
-    const y0 = Math.floor(spans / 65536) - 32768;
-    const y1 = (spans % 65536) - 32768;
-    return { facing: side.facing, at: plane, a0: from, a1: to, b0: y0, b1: y1 };
+    const lineFace = { facing: side.facing, at: plane, a0: from, a1: to };
+    if (spans < 0) {
+      const top = Math.floor(-spans / 8) - 32768;
+      return {
+        ...lineFace,
+        b0: top - ((-spans >> 1) & 3),
+        b1: top - (-spans & 1),
+        top,
+      };
+    }
+    return {
+      ...lineFace,
+      b0: Math.floor(spans / 65536) - 32768,
+      b1: (spans % 65536) - 32768,
+    };
   };
   const emit = (part: Part) => (keyed: number, from: number, to: number) => {
     const key = Math.floor(keyed / CLASSES);
     const face = faceOf(key, from, to);
+    const layer = (key >> 1) & 255;
     if (part === 'water') {
       const depth = (face.b1 - face.b0) * mesh.spec.blockMeters * 0.5;
-      waterFace(mesh, face, depth, Math.floor(key / 2) % 256);
+      waterFace(mesh, face, depth, layer);
       return;
     }
-    const layer = Math.floor(key / 2) % 256;
     if (part === 'under') {
       mesh.closing[side.facing].push({ face, layer });
       return;

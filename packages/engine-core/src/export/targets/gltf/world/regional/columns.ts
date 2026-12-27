@@ -4,7 +4,7 @@
  */
 import { LIGHT_SOLID, lightFace } from '../../../../../lighting/voxelLight';
 import { combine, FULL, NO_SPANS, type Stack } from './spans';
-import { COLUMN_FLAG, NO_WATER } from './types';
+import { COLUMN_FLAG, LIP_TICKS, NO_WATER } from './types';
 import type { Columns, Light, Placement, Solid } from './types';
 
 /** A prop no higher than this, in ticks, does not count in the columns. */
@@ -35,6 +35,18 @@ export const createColumns = (side: number, pad: number): Columns => {
 /** `x` and `z` count from the first column of the tile, without its padding. */
 export const columnAt = (columns: Columns, x: number, z: number): number =>
   (z + columns.pad) * (columns.side + 2 * columns.pad) + x + columns.pad;
+
+/** Depth in ticks from the exposed top, including partial blocks of soil. */
+export const groundLayer = (
+  columns: Columns,
+  at: number,
+  depth: number,
+  soilDepthTicks: number,
+  skin: 'surface' | 'lip',
+): number => {
+  if (depth <= LIP_TICKS) return columns[skin][at]!;
+  return depth <= LIP_TICKS + soilDepthTicks ? columns.soil[at]! : columns.rock[at]!;
+};
 
 const holds = (columns: Columns, x: number, z: number): boolean => {
   const end = columns.side + columns.pad;
@@ -89,8 +101,20 @@ export const copyRun = (
 /** The tile without its padding. */
 export const coreOf = (columns: Columns): Columns => {
   const core = createColumns(columns.side, 0);
-  for (let z = 0; z < columns.side; z += 1) {
-    copyRun(columns, columnAt(columns, 0, z), core, columnAt(core, 0, z), columns.side);
+  // Read across tile edges before dropping the padding, including any terrain edits.
+  const { side, ground } = columns;
+  const stride = side + 2 * columns.pad;
+  const offsets = [-1, 1, -stride, stride];
+  for (let z = 0; z < side; z += 1) {
+    const row = columnAt(columns, 0, z);
+    copyRun(columns, row, core, z * side, side);
+    for (let x = 0; x < side; x += 1) {
+      const at = row + x;
+      if (offsets.some((d) => Math.abs(ground[at]! - ground[at + d]!) > LIP_TICKS)) {
+        const i = z * side + x;
+        core.flags[i] = core.flags[i]! | COLUMN_FLAG.steep;
+      }
+    }
   }
   return core;
 };

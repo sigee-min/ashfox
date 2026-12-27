@@ -43,7 +43,10 @@ fn vertex(v: TerrainVertex) -> VertexOutput {
         out.world_normal = mesh_functions::mesh_normal_local_to_world(normal, v.instance);
     }
     out.uv = vec2<f32>(v.light.xy) / 255.0;
-    out.uv_b = vec2<f32>(vec2<u32>(v.surface.x, (flags >> 8u) * 257u)) / 65535.0;
+    // V + Y is constant across a wall, including the clipped part of a surface block.
+    let phase = (i32(v.surface.x & 255u) + i32(round(local.y * 256.0))) & 255;
+    let contact = f32(v.surface.x >> 8u) / 256.0;
+    out.uv_b = vec2<f32>(contact, f32((flags & 65280u) | u32(phase)));
     let tint = (vec3<u32>(v.light.z) >> vec3<u32>(0u, 2u, 4u)) & vec3<u32>(3u);
     let lamp = select(0.0, min(f32(v.light.w) / 30.0, 1.0), level > 0u);
     out.color = vec4<f32>(1.0 + vec3<f32>(tint) * 0.175, lamp);

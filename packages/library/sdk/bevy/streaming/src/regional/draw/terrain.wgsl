@@ -51,10 +51,12 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
         t = vec3<f32>(select(-1.0, 1.0, wn.z >= 0.0), 0.0, 0.0);
         b = vec3<f32>(0.0, -1.0, 0.0);
     }
-    let layer = u32(in.uv_b.y * 255.0 + 0.5);
+    let surface = u32(round(in.uv_b.y));
+    let layer = surface >> 8u;
+    let phase = select(0.0, f32(surface & 255u) / 256.0, b.y < 0.0);
     let traits = terrain.layers[layer * 3u + 2u];
     let scale = pattern_uv_scale(terrain.tint.z, traits);
-    let st = vec2<f32>(dot(in.world_position.xyz, t), dot(in.world_position.xyz, b)) * scale;
+    let st = vec2<f32>(dot(in.world_position.xyz, t), dot(in.world_position.xyz, b) + phase) * scale;
     let dx = dpdx(st);
     let dy = dpdy(st);
     let eye = view.world_position - in.world_position.xyz;
