@@ -265,11 +265,7 @@ fn shock_depth(px: vec2<i32>) -> f32 {
 @if(SHOCKS)
 fn shock_pixel(px: vec2<i32>, uv: vec2<f32>) -> vec2<i32> {
     let size = vec2<i32>(textureDimensions(screen_texture));
-    let depth = shock_depth(px);
-    if depth <= 0.0 { return px; }
     let ray = ashfox_ray_dir_from_uv(uv);
-    let surface = view.world_from_clip * vec4<f32>(uv * vec2<f32>(2.0, -2.0) + vec2<f32>(-1.0, 1.0), depth, 1.0);
-    let distance = length(surface.xyz / surface.w - view.world_position);
     for (var i = 0u; i < 8u; i += 2u) {
         let ring = waves.rows[i];
         if ring.w <= 0.0 { break; }
@@ -278,10 +274,15 @@ fn shock_pixel(px: vec2<i32>, uv: vec2<f32>) -> vec2<i32> {
         if abs(denom) < 1e-5 { continue; }
         let offset = dot(ring.xyz - view.world_position, plane.xyz);
         let t = offset / denom;
-        if t <= 0.0 || distance + 0.002 < t { continue; }
+        if t <= 0.0 { continue; }
         let radial = view.world_position + t * ray - ring.xyz;
         let band = 1.0 - smoothstep(0.0, 0.22, abs(length(radial) / ring.w - 0.85));
         if band <= 0.0 { continue; }
+        let depth = shock_depth(px);
+        if depth <= 0.0 { return px; }
+        let surface = view.world_from_clip * vec4<f32>(uv * vec2<f32>(2.0, -2.0) + vec2<f32>(-1.0, 1.0), depth, 1.0);
+        let distance = length(surface.xyz / surface.w - view.world_position);
+        if distance + 0.002 < t { continue; }
         let dir = (view.view_from_world * vec4<f32>(radial, 0.0)).xy * vec2<f32>(1.0, -1.0);
         let tap = clamp(px + vec2<i32>(round(dir / max(length(dir), 1e-5) * plane.w * band)), vec2<i32>(0), size - 1);
         let tap_uv = (vec2<f32>(tap) + 0.5) / vec2<f32>(size);

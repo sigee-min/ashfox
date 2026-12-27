@@ -160,9 +160,15 @@ fn publish_waves(
             continue;
         }
         let fade = (ring.end - t) / (ring.end - ring.start);
-        waves.rows[used] = pose.translation().extend(radius);
-        waves.rows[used + 1] =
-            Vec3::from(axis.normalize()).extend((ring.strength * fx.intensity).min(8.) * fade);
+        let wave = [
+            pose.translation().extend(radius),
+            Vec3::from(axis.normalize()).extend((ring.strength * fx.intensity).min(8.) * fade),
+        ];
+        // The first visible rim wins, so an identical tap cannot affect the result.
+        if waves.rows[..used].chunks_exact(2).any(|rows| rows == wave) {
+            continue;
+        }
+        waves.rows[used..used + 2].copy_from_slice(&wave);
         used += 2;
         if used == waves.rows.len() {
             break;
