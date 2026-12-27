@@ -21,7 +21,7 @@ import { rotatePt as rotateCardinalPt } from '../ops/transform';
 
 type Placement = Pick<InteriorPropSpec, 'at' | 'facing' | 'rotation_deg' | 'mount_on' | 'against'>;
 // Grid frames turn clockwise; north-forward mesh yaw is counterclockwise.
-const turnAngle = (placement: Placement): BlockRotation =>
+export const turnAngle = (placement: Placement): BlockRotation =>
   ((360 - northForwardInstanceYaw(placement.facing, placement.rotation_deg)) %
     360) as BlockRotation;
 
