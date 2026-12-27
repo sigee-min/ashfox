@@ -1,0 +1,108 @@
+import { clamp01, lerp, smoothstep } from '@ashfox/internal-contracts';
+import {
+  DRY_ROUGHNESS_MAX,
+  calibrateMicroRoughness,
+  finalizeRgb,
+  getRampMeta,
+  microSignalHeightDelta,
+  microWear,
+  mineralAggregate,
+  resolveBoundProfile,
+  sampleMicroRelief,
+  sampleRamp,
+  shiftRgbWarmth,
+  type MaterialContext,
+  type MaterialSample,
+} from './shared';
+
+export interface Geometry {
+  readonly elevation: number;
+  readonly face?: number;
+  readonly floor?: number;
+  readonly slope?: number;
+  readonly unit?: number;
+  readonly grain?: number;
+  readonly edge?: number;
+  readonly bevel?: number;
+}
+
+export interface Response {
+  readonly aggregate: number;
+  readonly wear: number;
+  readonly rise: number;
+  readonly joint: number;
+  readonly variation: number;
+}
+
+export const masonry: Response = { aggregate: 1, wear: 1, rise: 0.34, joint: 1, variation: 0.08 };
+
+// Distances are in texels. Integrate the linear chamfer over the pixel footprint
+// so even a bevel narrower than a texel retains its authored area.
+const chamferIntegral = (x: number, width: number) =>
+  x <= 0 ? 0 : x < width ? (x * x) / (2 * width) : x - width / 2;
+
+export const compose = (
+  ctx: MaterialContext,
+  c4: boolean,
+  response: Response,
+  geometry: (u: number, v: number) => Geometry,
+) => {
+  const { colors, quantizeSteps, seed, size, noiseScale } = ctx;
+  const profile = resolveBoundProfile(ctx);
+  const meta = getRampMeta(colors);
+  const joint = colors[0]!;
+  return (u: number, v: number): MaterialSample => {
+    const g = geometry(u, v);
+    const micro = sampleMicroRelief(u, v, seed, size, profile, c4, noiseScale);
+    const relief = microSignalHeightDelta(micro, profile, ctx.reliefDepthM);
+    const aggregate =
+      response.aggregate &&
+      mineralAggregate(u, v, seed + 239, size, 32, c4) * noiseScale * response.aggregate;
+    const wear =
+      response.wear && microWear(u, v, seed + 281, size, c4) * noiseScale * response.wear;
+    let face = g.face ?? 1;
+    let slope = g.slope ?? 0;
+    if (g.edge !== undefined) {
+      const chips = smoothstep(0.36, 0.78, wear) * 1.1;
+      const d = g.edge - aggregate * 0.62 - chips;
+      face *= clamp01(d + 0.5);
+      const width = g.bevel!;
+      slope = chamferIntegral(d + 0.5, width) - chamferIntegral(d - 0.5, width);
+    }
+    const unit = g.unit ?? 0;
+    const rim = 4 * slope * (1 - slope);
+    const reliefFace =
+      g.elevation + slope * response.rise + unit * 0.05 + aggregate * 0.05 + wear * 0.04 + relief;
+    const height = clamp01(
+      lerp((g.floor ?? 0.055) + relief * 0.5, Math.min(0.945, reliefFace), face),
+    );
+    const tone = sampleRamp(
+      colors,
+      clamp01(
+        0.5 +
+          (slope - 0.5) * response.rise * 0.45 +
+          unit * response.variation +
+          aggregate * 0.1 +
+          wear * 0.06 +
+          micro * 0.03,
+      ),
+      quantizeSteps,
+    );
+    const value = 1 + unit * 0.07 + aggregate * 0.04 + wear * 0.03 + micro * 0.02 + rim * 0.05;
+    const rgb = shiftRgbWarmth(tone, (g.grain ?? 0) * 0.14, value);
+    const grout = (1 - face) * response.joint;
+    const color = finalizeRgb(
+      lerp(rgb[0], joint[0], grout),
+      lerp(rgb[1], joint[1], grout),
+      lerp(rgb[2], joint[2], grout),
+      meta.isNeutralMultiplier,
+      quantizeSteps,
+    );
+    const rough = calibrateMicroRoughness(
+      profile,
+      micro,
+      -unit * 0.028 - wear * 0.02 + (0.25 - rim) * 0.025,
+    );
+    return { height, rgb: color, roughness: lerp(rough, DRY_ROUGHNESS_MAX, 1 - face) };
+  };
+};

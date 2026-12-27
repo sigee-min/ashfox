@@ -8,7 +8,7 @@ import {
   sampleSquarePanelTile,
 } from './architectural';
 import { sampleDenseGrass, sampleStructuredSoil } from './grass';
-import { sampleMasonry } from './masonry';
+import { buildMasonry } from './masonry';
 import {
   sampleFracturedRock,
   sampleIsotropicSoil,
@@ -77,9 +77,6 @@ const compileComposite = (
   const masonryIdx = findLayerIndex(layers, 'masonry_bevel');
   if (masonryIdx >= 0) {
     const masonry = layers[masonryIdx]!;
-    const fracIdx = findLayerIndex(layers, 'micro_fracture');
-    const consumed = new Set([masonryIdx]);
-    if (fracIdx >= 0) consumed.add(fracIdx);
     const params = {
       cols: Math.max(1, Math.round(masonry.scale)),
       rows: Math.max(1, Math.round(masonry.rows ?? 2 * masonry.scale)),
@@ -87,13 +84,8 @@ const compileComposite = (
       bevel: masonry.bevel ?? 0.08,
       jointDepth: masonry.joint_depth,
       widthPx: Math.max(1, masonry.width),
-      fractureDensity: 0,
     };
-    // Suppress low/mid-scale cloudy fbm residuals on masonry & neutral cobble/slab tiles.
-    layers.forEach((l, i) => {
-      if (l.kernel === 'fbm' || l.kernel === 'blotch') consumed.add(i);
-    });
-    return compileResult(layers, (u, v) => sampleMasonry(u, v, params, ctx), consumed);
+    return compileResult(layers, buildMasonry(params, ctx), new Set([masonryIdx]));
   }
   const plankIdx = findLayerIndex(layers, 'plank_grain');
   if (plankIdx >= 0) {
@@ -150,14 +142,10 @@ const PRIMARY_BUILDERS: Readonly<Record<string, PrimaryBuilder>> = {
     const widthPx = Math.max(1, p.width);
     const isNeutral = classifyMaterialSymmetry(layers, ctx.surfaceMaterial) === 'neutral';
     if (isNeutral) {
-      const consumed = new Set([idx]);
-      layers.forEach((l, i) => {
-        if (l.kernel === 'fbm' || l.kernel === 'blotch') consumed.add(i);
-      });
       return compileResult(
         layers,
         (u, v) => sampleSquarePanelTile(u, v, p.scale, widthPx, ctx),
-        consumed,
+        new Set([idx]),
       );
     }
     return compileResult(

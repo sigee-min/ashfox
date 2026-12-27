@@ -708,7 +708,7 @@ const compileStructuredWithControls = (
   }
   const residualWeight = compiled.residualIndices.reduce((sum, i) => sum + layers[i]!.amount, 0);
   const blend = residualWeight / totalWeight;
-  const c4 = classifyMaterialSymmetry(layers, ctx.surfaceMaterial) === 'neutral';
+  const c4 = ctx.masonryCap || classifyMaterialSymmetry(layers, ctx.surfaceMaterial) === 'neutral';
   const residualField = weightedField(
     layers,
     compiled.residualIndices,
