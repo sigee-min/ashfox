@@ -30,6 +30,9 @@ fn main() {
     let turn = Placement::decode(&placement).unwrap();
     let cell = turn.world_cell([1, 0, 16]).unwrap();
     assert_eq!(address(cell), ([-2, 0, 0], 31));
+    placement[12] = 17;
+    let raised = Placement::decode(&placement).unwrap();
+    assert_eq!(raised.world_cell([1, -1, 16]), Ok([-17, 15, 1]));
     placement[20] = 4;
     assert!(Placement::decode(&placement).is_err());
     let mut out = vec![[0; 2]; 12 * CELLS];

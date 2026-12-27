@@ -26,9 +26,11 @@ impl Reader<'_> {
     }
 }
 
+/// Rotate placement-local blocks by yaw, then translate into regional world coordinates.
 #[derive(Debug, Clone, Copy)]
 pub struct Placement {
     pub id: u64,
+    /// X and Z count whole blocks. Y counts half-block ticks.
     pub translation: [i32; 3],
     yaw: u8,
 }
@@ -54,16 +56,19 @@ impl Placement {
     pub fn yaw(&self) -> u8 {
         self.yaw
     }
+    /// World minimum corner of a local cell, in the same units as `translation`.
     pub fn world_cell(&self, cell: [i32; 3]) -> Result<[i32; 3], Error> {
         let [mut x, y, mut z] = cell;
         for _ in 0..self.yaw {
             (x, z) = (!z, x);
         }
-        let mut world = [x, y, z];
-        for (p, t) in world.iter_mut().zip(self.translation) {
-            *p = p.checked_add(t).ok_or(Error::Coordinate)?;
-        }
-        Ok(world)
+        let [tx, ty, tz] = self.translation;
+        let ticks = 2 * i64::from(y) + i64::from(ty);
+        Ok([
+            x.checked_add(tx).ok_or(Error::Coordinate)?,
+            ticks.try_into().map_err(|_| Error::Coordinate)?,
+            z.checked_add(tz).ok_or(Error::Coordinate)?,
+        ])
     }
 }
 
