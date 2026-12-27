@@ -165,16 +165,34 @@ impl Pending<'_, '_> {
 fn half_level(word: u16) -> u16 {
     ((word >> 8) & 15) * 2 + ((word >> 13) & 1)
 }
-fn sky_level(word: u16) -> u16 {
+// The baker maps fifteen sky levels into two different byte ranges.
+// Excavation under the original terrain keeps 8, covered air above it keeps 56.
+// Keep the distinction for newly excavated ticks, even at the shared byte 189.
+const EXCAVATED: u16 = 1 << 14;
+fn sky_byte(level: u16, floor: u16) -> u16 {
+    floor + (level * (255 - floor) + 7) / 15
+}
+fn sky_floor(word: u16) -> u16 {
     let sky = word & 255;
-    if sky == 255 {
-        30
+    let level = (sky.saturating_sub(56) * 15 + 99) / 199;
+    if word & EXCAVATED == 0 && sky_byte(level, 56) == sky {
+        56
     } else {
-        sky.saturating_sub(8) * 30 / 247
+        8
     }
 }
+fn affects(old: u16, from: u16, to: u16, loss: u16) -> bool {
+    let before = from.saturating_sub(loss);
+    let after = to.saturating_sub(loss);
+    after > old || (before == old && after < old)
+}
+fn sky_level(word: u16) -> u16 {
+    let floor = sky_floor(word);
+    let span = 255 - floor;
+    ((word & 255).saturating_sub(floor) * 15 + span / 2) / span
+}
 impl World<'_> {
-    fn tick_value(&self, p: Tick, id: u16) -> Result<u16, Error> {
+    fn tick_value(&self, p: Tick, id: u16, floor: u16) -> Result<u16, Error> {
         if id != 0 {
             return Ok(0);
         }
@@ -182,9 +200,11 @@ impl World<'_> {
         let mut sky = 0;
         let mut block = 0;
         for d in 0..6 {
-            let (v, other) = self.tick(shift(p, d)?, true)?;
+            let Some((v, other)) = self.near_tick(shift(p, d)?, true, usize::MAX)? else {
+                continue;
+            };
             let vertical = d / 2 == 1;
-            sky = sky.max(sky_level(v).saturating_sub(if vertical { 2 } else { 4 }));
+            sky = sky.max(sky_level(v).saturating_sub(if vertical { 1 } else { 2 }));
             let source = if other == 0 {
                 half_level(v)
             } else {
@@ -195,9 +215,57 @@ impl World<'_> {
         let light = if open {
             0x10ff
         } else {
-            8 + (sky / 2 * 247 + 7) / 15
+            sky_byte(sky, floor) | if floor == 8 { EXCAVATED } else { 0 }
         };
         Ok(light | ((block / 2) << 8) | ((block & 1) << 13))
+    }
+
+    fn relax_tick(&mut self, p: Tick, incoming: Option<(usize, u16, u16)>) -> Result<(), Error> {
+        let (key, j) = address_tick(p);
+        let Some(i) = self.lookup(key)? else {
+            return Ok(());
+        };
+        let (old, id) = self.near_tick(p, true, i)?.ok_or(Error::Invalid)?;
+        if incoming.is_some() && (id != 0 || old & 255 == 0 || half_level(old) == 30) {
+            return Ok(());
+        }
+        // A surviving stronger source stops that channel at the frontier.
+        let mut mask = u16::MAX;
+        if let Some((d, from, to)) = incoming {
+            mask = 0;
+            let loss = if d / 2 == 1 { 1 } else { 2 };
+            if d == 2 && (from ^ to) & 4096 != 0
+                || affects(sky_level(old), sky_level(from), sky_level(to), loss)
+            {
+                mask |= 0x50ff;
+            }
+            if affects(half_level(old), half_level(from), half_level(to), loss) {
+                mask |= 0x2f00;
+            }
+            if mask == 0 {
+                return Ok(());
+            }
+        }
+        let Lighting::Ground(bytes) = self.tiles[i].lighting else {
+            return Err(Error::Invalid);
+        };
+        let k = 2 * j % bytes.len();
+        let baked = u16::from_le_bytes([bytes[k], bytes[k + 1]]);
+        let mut next = self.tick_value(p, id, sky_floor(baked))?;
+        // Baked block light is quantized to whole levels. Recovering an odd
+        // remainder within the same bin is not a change to the baked field.
+        if (next ^ baked) & 0x0f00 == 0 && baked & 255 != 0 {
+            next &= !(1 << 13);
+        }
+        if (next ^ baked) & 0x10ff == 0 {
+            next &= !EXCAVATED;
+        }
+        next = (next & mask) | (old & !mask);
+        if old == next {
+            return Ok(());
+        }
+        self.touch(i, false)?.ground[j] = next;
+        self.enqueue(Cell(0, p), old)
     }
     pub(crate) fn relight_ground(&mut self, cancel: &mut dyn FnMut() -> bool) -> Result<(), Error> {
         self.queue.clear();
@@ -210,7 +278,7 @@ impl World<'_> {
             let [x, y, z] = cell.1;
             let y = y.checked_mul(2).ok_or(Error::Coordinate)?;
             for tick in [y + 1, y] {
-                self.enqueue(Cell(0, [x, tick, z]), 1)?
+                self.relax_tick([x, tick, z], None)?
             }
         }
         let mut head = 0;
@@ -218,23 +286,11 @@ impl World<'_> {
             if cancel() {
                 return Err(Error::Cancelled);
             }
-            let (cell, edited) = self.queue[head];
+            let (Cell(_, p), from) = self.queue[head];
+            let to = self.tick(p, true)?.0;
             head += 1;
-            let p = cell.1;
-            let (key, j) = address_tick(p);
-            let Some(i) = self.lookup(key)? else { continue };
-            let (old, id) = self.tick(p, true)?;
-            // Preserve non-editable cover and external sources from the baked field.
-            if edited == 0 && ((id == 0 && old & 255 == 0) || half_level(old) == 30) {
-                continue;
-            }
-            let next = self.tick_value(p, id)?;
-            if next == old && edited == 0 {
-                continue;
-            }
-            self.touch(i, false)?.ground[j] = next;
             for d in 0..6 {
-                self.enqueue(Cell(0, shift(p, d)?), 0)?;
+                self.relax_tick(shift(p, d)?, Some((d, from, to)))?;
             }
         }
         Ok(())
