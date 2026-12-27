@@ -1,4 +1,3 @@
-import type { SkyBounce } from './worldRayState';
 import * as THREE from 'three';
 import { verifyWorldPrograms } from './regionalPrograms';
 import { ART_DIRECTION_STAGES } from '../../spec/artDirection';
@@ -1363,6 +1362,12 @@ const isStageBreak = (
   stage: string | undefined,
   weatherMult: number,
 ): boolean => applied?.stage !== stage || applied?.weatherMult !== weatherMult;
+
+export interface SkyBounce {
+  readonly color: THREE.Color;
+  readonly groundColor: THREE.Color;
+  intensity: number;
+}
 
 interface WorldAtmosphereOptions {
   readonly tuning?: AtmoTuningSpec;

@@ -461,6 +461,27 @@ export function worldCameraCompensation(root: THREE.Object3D | null): number | u
   return meta?.cameraSpawn?.camera?.exposure.targetEv ?? meta?.atmosphere?.exposureEv;
 }
 
+function peakLightExposure(root: THREE.Object3D, schedule?: ResolvedLightSchedule) {
+  if (!schedule) return 1;
+  return schedule.preExposure * 2 ** (schedule.maxShift + (worldCameraCompensation(root) ?? 0));
+}
+
+function demoteShadowOwner(
+  slot: PointSlot,
+  displaced: RankedLight | undefined,
+  power: number,
+  slotMap: LightKeyTable<PointSlot>,
+  idle: IdleCursor,
+) {
+  if (displaced) {
+    assignPointSlot(slot, displaced, slotMap);
+    slot.power = power;
+  } else {
+    clearPointSlot(slot, slotMap);
+    idle.empty = Math.min(idle.empty, slot.index);
+  }
+}
+
 export function createWorldLighting(
   root: THREE.Object3D,
   state?: AshfoxWorldStateMeta,
@@ -573,19 +594,8 @@ export function createWorldLighting(
       const fixtures = index.roomFixtures(outdoor);
       root.worldToLocal(ahead).sub(location);
       const residents = count - impactShare(count, options?.reserve);
-      const peakExposure = resolvedSchedule
-        ? resolvedSchedule.preExposure *
-          2 ** (resolvedSchedule.maxShift + (worldCameraCompensation(root) ?? 0))
-        : 1;
-      const nearby = rankNearbyLights(
-        index,
-        location,
-        ahead,
-        residents,
-        outdoor,
-        selection,
-        peakExposure,
-      );
+      const peak = peakLightExposure(root, resolvedSchedule);
+      const nearby = rankNearbyLights(index, location, ahead, residents, outdoor, selection, peak);
       if (!nearby) return clearSlots();
       resetQueues();
       let nonShadowEmpty = count;
@@ -635,25 +645,14 @@ export function createWorldLighting(
             ineligibleShadow[ineligibleShadowCursor++] ??
             challengeShadow(eligibleShadow, entry);
           if (!targetSlot) continue;
-          const displacedEntry = findRankedEntry(nearby, targetSlot.entry);
-          const displacedPower = targetSlot.power;
           const prevPower = existing?.power ?? 0;
           pointShadows.replaceSource(targetSlot.light);
-          if (existing) {
-            if (displacedEntry) {
-              assignPointSlot(existing, displacedEntry, slotMap);
-              existing.power = displacedPower;
-            } else {
-              clearPointSlot(existing, slotMap);
-              if (existing.index < nonShadowIdle.empty) nonShadowIdle.empty = existing.index;
-            }
-          } else if (displacedEntry) {
-            const demoteSlot = takeIdleSlot(slots, count, droppedNonShadow, nonShadowIdle);
-            if (demoteSlot) {
-              assignPointSlot(demoteSlot, displacedEntry, slotMap);
-              demoteSlot.power = displacedPower;
-            }
-          }
+          const displaced = findRankedEntry(nearby, targetSlot.entry);
+          const demote =
+            existing ??
+            (displaced ? takeIdleSlot(slots, count, droppedNonShadow, nonShadowIdle) : undefined);
+          if (demote)
+            demoteShadowOwner(demote, displaced, targetSlot.power, slotMap, nonShadowIdle);
           assignPointSlot(targetSlot, entry, slotMap);
           if (targetSlot.contested) targetSlot.transition = 1;
           targetSlot.power = prevPower;

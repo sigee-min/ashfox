@@ -205,8 +205,17 @@ function stagePhotometry(
     hi = height(j);
   if (lo === undefined || hi === undefined || (hi === lo && fraction === undefined)) return fixed;
   const t = fraction ?? clamp01((elevation - lo) / (hi - lo));
-  const a = rows[i]!,
-    b = rows[j]!;
+  return interpolatePhotometry(rows[i]!, rows[j]!, lo, hi, elevation, t);
+}
+
+function interpolatePhotometry(
+  a: StagePhotometry,
+  b: StagePhotometry,
+  lo: number,
+  hi: number,
+  elevation: number,
+  t: number,
+): StagePhotometry {
   const day = lo > hi ? a : b,
     night = lo > hi ? b : a;
   const crosses = Math.min(lo, hi) < 0 && Math.max(lo, hi) > 0;
@@ -239,10 +248,10 @@ export function resolveWorldAtmoStage(
   stageName?: string,
   tuning: AtmoTuningSpec = WORLD_ATMO_TUNING,
   atmosphere?: WorldAtmosphereWire | null,
-  anchors = worldState?.timeStages,
+  anchors = worldState?.timeStages ?? [],
 ): ResolvedWorldAtmoStage {
-  const stages = Array.isArray(worldState?.timeStages) ? worldState.timeStages : [];
-  const named = (name?: string) => (name ? stages.find((s) => s.stage === name) : undefined);
+  const stages = worldState?.timeStages ?? [];
+  const named = (name?: string) => stages.find((s) => s.stage !== undefined && s.stage === name);
   const s = named(stageName) ?? named(worldState?.defaultStage) ?? named('noon') ?? stages[0];
   const skyColor = readLookHex(s?.skyColor ?? tuning.fallbackSkyColor, 'skyColor');
   const horizonColor = s?.horizonColor ?? tuning.fallbackHorizonColor;
@@ -261,7 +270,7 @@ export function resolveWorldAtmoStage(
     fraction: s?.fraction,
     photometry: stagePhotometry(
       atmosphere?.photometry,
-      anchors ?? [],
+      anchors,
       stage,
       sunElevationDeg,
       s?.fraction,

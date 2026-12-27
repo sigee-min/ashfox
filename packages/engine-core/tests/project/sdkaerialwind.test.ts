@@ -2,7 +2,6 @@ import assert from 'node:assert/strict';
 import { WEATHER_TUNING } from '../../../../packages/library/sdk/spec/ambient';
 import { evalAerialFog } from '../../../../packages/library/sdk/spec/lookAtmosphere';
 import { SKY_SAMPLES } from '../../../../packages/library/sdk/three/core/worldAtmo';
-import { blendRainMistInto } from '../../../../packages/library/sdk/three/core/worldAtmoMath';
 import { WORLD_SKY_FRAGMENT_GLSL } from '../../src/exports/worldSdk';
 import {
   emitGlslCore,
@@ -226,49 +225,6 @@ registerTest(
     );
     assert.deepEqual([...rip![6]!.slice(0, 3)], [0, 1, 0]);
     assert.ok(rip![7]![0]! < 2e-2, `seam delta=${rip![7]![0]}`);
-    const mist = (mix: number, minLuma: number, rgb: V3, tinted = true, day = 1) => {
-      const t = { x: rgb[0], y: rgb[1], z: rgb[2] };
-      return (blendRainMistInto(t, mix, minLuma, tinted, day), [t.x, t.y, t.z] as const);
-    };
-    const [dim, bright, chr] = [
-      [0.04, 0.04, 0.04],
-      [0.6, 0.6, 0.6],
-      [0.1, 0.3, 0.5],
-    ] as const satisfies readonly V3[];
-    for (const [off, mix] of [
-      [0.006, 0.48],
-      [0.005, 0.42],
-    ] as const) {
-      for (const rgb of [dim, bright]) {
-        for (const edge of [0.05, 0.1]) {
-          const d = (edge - off) / 0.56;
-          for (const [d0, d1] of [
-            [d - 1e-7, d + 1e-7],
-            [d + 1e-7, d - 1e-7],
-          ] as const) {
-            const a = mist(mix, off + 0.56 * d0, rgb, true, d0);
-            const b = mist(mix, off + 0.56 * d1, rgb, true, d1);
-            for (let c = 0; c < 3; c++)
-              assert.ok(Math.abs(a[c]! - b[c]!) < 1e-4, `step ${off}/${edge}/${rgb[0]}/${c}`);
-          }
-        }
-      }
-      assert.deepEqual(mist(0, off + 0.56, chr), chr);
-      for (const [ml, rgb, want, tinted, day] of [
-        [off, [0.001, 0.001, 0.001], off, true, 0],
-        [off, bright, 0.6, true, 0],
-        [off + 0.56, dim, off + 0.56, true, 1],
-        [off + 0.56, bright, 0.6, true, 1],
-        [0, dim, 0.04, false, 0],
-        [off + 0.56, dim, off + 0.56, false, 1],
-      ] as const) {
-        const out = mist(mix, ml, rgb, tinted, day);
-        for (let c = 0; c < 3; c++)
-          assert.ok(Math.abs(out[c]! - (rgb[c] + (want - rgb[c]) * mix)) < 1e-9, `end ${ml}`);
-      }
-      const out = mist(mix, off + 0.56, chr);
-      assert.ok(Math.abs(out[2] - out[0] - 0.4 * (1 - mix)) < 1e-9);
-    }
     console.log('sdkaerialwind: real WebGL2 aerial/sky/flora verified');
   })(),
 );

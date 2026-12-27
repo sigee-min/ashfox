@@ -52,7 +52,12 @@ import type { Phase2AreaLightInput, Phase2ProducerBundle } from './temporalCamer
 import type { createWorldAmbience } from './worldAmbience';
 import { AshfoxPostGraph } from './post';
 import { sampleWorldTime } from './worldAtmoMath';
-import { createAshfoxWorldAtmosphere, registerSkyBakeOwner, sceneExposure } from './worldAtmo';
+import {
+  createAshfoxWorldAtmosphere,
+  registerSkyBakeOwner,
+  sceneExposure,
+  type SkyBounce,
+} from './worldAtmo';
 import { bindChunkFloraMeshes, releaseFloraDepthMaterials } from './worldFlora';
 import { resolveCameraWorldPosition, WorldFrameClock } from './worldFrame';
 import { applyWorldLens, readWorldQuality, setWorldCamera } from './worldIntent';
@@ -63,7 +68,7 @@ import {
   createWorldParticlesController,
   type AshfoxWorldParticlesController,
 } from './worldParticles';
-import { syncWorldRayState, type SkyBounce } from './worldRayState';
+import { syncWorldRayState } from './worldRayState';
 import { updateWorldPomQuality } from './worldPomTier';
 import type {
   AshfoxWorldAtmosphere,

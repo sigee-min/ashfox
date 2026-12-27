@@ -6,14 +6,9 @@
 import * as THREE from 'three';
 
 import type { Phase2AreaLightInput, Phase2ProducerBundle } from './temporalCamera/frame/contracts';
+import type { SkyBounce } from './worldAtmo';
 import type { createWorldLighting } from './worldLights';
 import { applyWaterRayUniforms } from './worldWater';
-
-export interface SkyBounce {
-  readonly color: THREE.Color;
-  readonly groundColor: THREE.Color;
-  intensity: number;
-}
 
 export const syncWorldRayState = (
   producers: Phase2ProducerBundle | undefined,
