@@ -107,11 +107,18 @@ export const buildGrass = (scale: number, phase: number, width: number, ctx: Mat
       floor: baseH,
       face: cov,
       elevation: 0.3 + Math.pow(bH, 1.6) * 1.2,
-      detail: lerp(-0.75 + thatch * 0.42, bTip - 0.08 + (bTint - 0.5) * 0.58, cov),
+      detail:
+        Math.round(lerp(-0.38 + thatch * 0.32, bTip * 0.56 - 0.15 + (bTint - 0.5) * 0.5, cov) * 8) /
+        8,
       grain: bDry * cov * bTip * 0.4,
     };
   };
-  return compose(ctx, false, { ...natural, joint: 0, detailGain: 0.52 }, sampleDenseGrass);
+  return compose(
+    ctx,
+    false,
+    { ...natural, joint: 0, detailGain: 0.76, contrast: 0.22 },
+    sampleDenseGrass,
+  );
 };
 
 const accumulateBlade = (

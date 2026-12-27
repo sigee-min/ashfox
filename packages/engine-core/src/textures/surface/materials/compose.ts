@@ -36,6 +36,7 @@ interface Response {
   readonly joint: number;
   readonly variation: number;
   readonly detailGain: number;
+  readonly contrast?: number;
 }
 
 export const natural: Response = {
@@ -108,7 +109,14 @@ export const compose = (
       ),
       quantizeSteps,
     );
-    const value = 1 + unit * 0.055 + aggregate * 0.04 + wear * 0.03 + delta * 0.3 + rim * 0.04;
+    const value =
+      1 +
+      (response.contrast ?? 0) * (g.detail ?? 0) +
+      unit * 0.055 +
+      aggregate * 0.04 +
+      wear * 0.03 +
+      delta * 0.3 +
+      rim * 0.04;
     const rgb = shiftRgbWarmth(tone, (g.grain ?? 0) * 0.14, value);
     const grout = (1 - face) * response.joint;
     const mortar = 1 + 0.045 * aggregate + 0.03 * wear + delta * 0.25;

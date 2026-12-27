@@ -1,5 +1,6 @@
 import {
   sampleFrame,
+  samplePlate,
   sampleBarkPlates,
   sampleFiberBundles,
   sampleRoofTiles,
@@ -81,6 +82,21 @@ const builders: Partial<Record<Layer['kernel'], Builder>> = {
     compose(ctx, false, { ...masonry, rise: 0.36, aggregate: 0.8, wear: 0.6, joint: 0.5 }, (u, v) =>
       sampleStratifiedRock(u, v, p.scale, ctx),
     ),
+  cracks: (p, ctx) =>
+    compose(
+      ctx,
+      true,
+      { ...masonry, detailGain: 0.23, rise: 0.045, variation: 0.16, joint: 0.12 },
+      (u, v) =>
+        sampleFracturedRock(
+          u,
+          v,
+          p.scale * 1.75,
+          ctx,
+          (p.width * p.scale) / ctx.size,
+          p.joint_depth,
+        ),
+    ),
   voronoi: (p, ctx) =>
     compose(ctx, true, { ...masonry, rise: 0.26, variation: 0.12, joint: 0.55 }, (u, v) =>
       sampleFracturedRock(u, v, p.scale, ctx),
@@ -112,7 +128,24 @@ const builders: Partial<Record<Layer['kernel'], Builder>> = {
       sampleBarkPlates(u, v, p.scale, ctx),
     ),
   fibers: (p, ctx) =>
-    compose(ctx, false, natural, (u, v) => sampleFiberBundles(u, v, p.scale, ctx)),
+    ctx.profile.id === 'metal_iron'
+      ? compose(
+          ctx,
+          false,
+          {
+            ...masonry,
+            detailGain: 0.82,
+            aggregate: 0.25,
+            wear: 0.6,
+            rise: 0.23,
+            joint: 1,
+            variation: 0.1,
+          },
+          (u, v) => samplePlate(u, v, p.scale, ctx),
+        )
+      : compose(ctx, false, { ...natural, detailGain: 0.76, contrast: 0.24 }, (u, v) =>
+          sampleFiberBundles(u, v, p.scale, ctx),
+        ),
   speckle: (p, ctx, c4) => {
     const bright = rgbLuma(ctx.colors[Math.floor(ctx.colors.length / 2)]!) > 0.42;
     return compose(ctx, c4, natural, (u, v) => sampleSoil(c4, bright, u, v, p.scale, ctx));

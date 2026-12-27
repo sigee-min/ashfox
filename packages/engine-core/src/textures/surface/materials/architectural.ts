@@ -133,7 +133,7 @@ export const sampleFiberBundles = (
 ): Geometry => {
   const { seed, size } = ctx;
   const f = nyquistFreq(Math.max(6, Math.round(scale * 6)), size, 0.36);
-  const strand = tileNoiseInt(u, v, f, Math.max(2, Math.round(scale)), seed);
+  const strand = tileNoiseInt(u, v, f, Math.max(2, Math.round(scale * 0.65)), seed);
   const fine = tileNoiseInt(
     u,
     v,
@@ -144,7 +144,32 @@ export const sampleFiberBundles = (
   const groove = smoothstep(0.18, 0.82, strand);
   return {
     elevation: 0.2 + groove * 0.48 + (fine - 0.5) * 0.14,
-    detail: groove - 0.4 + (fine - 0.5) * 0.4,
+    detail: Math.round((groove - 0.5 + (fine - 0.5) * 0.6) * 6) / 6,
+  };
+};
+
+/** Stamped sheet seams, brushed grooves and punched fasteners. */
+export const samplePlate = (
+  u: number,
+  v: number,
+  scale: number,
+  ctx: MaterialContext,
+): Geometry => {
+  const n = Math.max(1, Math.round(scale));
+  const x = u * n,
+    y = v * n,
+    dx = edgeDist(x),
+    dy = edgeDist(y);
+  const radius = Math.hypot(dx - 0.082, dy - 0.082);
+  const stud = radius < 0.032 ? 0.42 : radius < 0.049 ? -0.46 : 0;
+  const brush = tileNoiseInt(u, v, n * 32, n * 3, ctx.seed + 71);
+  const cut = Math.round((brush - 0.5) * 5) / 5;
+  return {
+    edge: (Math.min(dx, dy) * ctx.size) / n - 0.75,
+    bevel: (ctx.size / n) * 0.032,
+    elevation: 0.46 + cut * 0.06 + stud * 0.42,
+    detail: cut * 0.65 + stud,
+    unit: signedHash(Math.floor(x), Math.floor(y), ctx.seed),
   };
 };
 

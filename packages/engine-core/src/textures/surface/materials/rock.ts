@@ -71,6 +71,8 @@ export const sampleFracturedRock = (
   v: number,
   scale: number,
   ctx: MaterialContext,
+  width = 0.053,
+  depth = 0.45,
 ): Geometry => {
   const { seed } = ctx;
   const cells = Math.max(3, Math.round(scale));
@@ -81,8 +83,8 @@ export const sampleFracturedRock = (
   const secondary = rockVor2;
   const meso = tileNoiseInt(u, v, cells * 3, cells * 3, seed + 191, true);
 
-  const isStrongSeam = primary.cellHash > 0.48 ? 0.72 : 0.18;
-  const edgeMask = smoothstep(0.008, 0.053, primary.edge);
+  const isStrongSeam = primary.cellHash > 0.66 ? 0.72 : 0.08;
+  const edgeMask = width > 0 ? smoothstep(0, width, primary.edge) : 1;
   const seamWeight = (1 - edgeMask) * isStrongSeam;
   const bevel = Math.pow(smoothstep(0.01, 0.24, primary.edge), 0.72);
   const subCrack =
@@ -98,7 +100,7 @@ export const sampleFracturedRock = (
     grain: plateWarm,
     slope: bevel,
     detail: meso - 0.5 - seamWeight * 0.65,
-    face: 1 - seamWeight * 0.45,
+    face: 1 - seamWeight * depth,
   };
 };
 
@@ -112,13 +114,14 @@ export const sampleMineralSurface = (
 ): Geometry => {
   const { seed, noiseScale } = ctx;
 
-  const meso = (tileNoiseInt(u, v, scale * 2, scale * 2, seed + 149, true) - 0.5) * noiseScale;
-  const trowel = (c4Fbm2(u, v, scale, octaves, seed + 53) - 0.5) * noiseScale;
+  const cells = Math.round(scale * 6) + 1;
+  const meso = (tileNoiseInt(u, v, cells, cells, seed + 149, true) - 0.5) * noiseScale;
+  const trowel = (c4Fbm2(u, v, cells + 6, octaves, seed + 53) - 0.5) * noiseScale;
 
   return {
     elevation: 0.5 + meso * 0.035 + trowel * 0.045,
-    detail: meso + trowel - 0.08,
-    grain: trowel * 1.5,
+    detail: Math.round((meso + trowel * 0.65) * 5) / 5,
+    grain: trowel * 0.5,
   };
 };
 
