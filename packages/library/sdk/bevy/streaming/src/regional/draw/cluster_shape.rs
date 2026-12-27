@@ -15,6 +15,7 @@ type Corner = [[f32; 4]; 4];
 pub(super) struct Surface {
     pub page: Option<usize>,
     pub cutoff: u32,
+    pub flora: [u32; 4],
     pub two_sided: bool,
 }
 pub(super) struct Row {
@@ -139,12 +140,22 @@ fn points(
     } else {
         0.
     };
+    let flora = material
+        .extras()
+        .as_ref()
+        .map(|s| serde_json::from_str::<ashfox_bevy_look::layers::Flora>(s.get()))
+        .transpose()
+        .ok()?
+        .unwrap_or_default()
+        .params();
     let surface = Surface {
+        flora: flora.to_array().map(f32::to_bits),
         page: map.map(|m| m.page),
         cutoff: cutoff.to_bits(),
         two_sided: material.double_sided(),
     };
     let read = p.reader(|_| Some(bin));
+    let mut sway = read.read_tex_coords(1).map(|uv| uv.into_f32());
     let mut colors = read.read_colors(0).map(|c| c.into_rgba_f32());
     let mut tangents = read.read_tangents();
     let mut joints = read.read_joints(0).map(|j| j.into_u16());
@@ -165,7 +176,7 @@ fn points(
             .transpose()
             .transform_vector3(normal.into())
             .normalize_or_zero();
-        let tangent = tangents.as_mut().and_then(Iterator::next).map_or_else(
+        let mut tangent = tangents.as_mut().and_then(Iterator::next).map_or_else(
             || n.any_orthonormal_vector().extend(1.),
             |t| {
                 matrix
@@ -174,6 +185,11 @@ fn points(
                     .extend(t[3])
             },
         );
+        // Tangent handedness only needs the sign. Retain the sway weight without
+        // growing the corner buffer or displacing the per-instance UV channel.
+        if flora.x > 0. {
+            tangent.w *= 1. + sway.as_mut()?.next()?[1];
+        }
         let mut color =
             Vec4::from_array(colors.as_mut().and_then(Iterator::next).unwrap_or([1.; 4])) * tint;
         if let Some(m) = map {

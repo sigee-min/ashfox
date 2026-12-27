@@ -6,7 +6,7 @@ import { entryIdDraws } from '../regionalPrograms';
 import { regionalNormal } from '../regionalNormal';
 import objectMotionGlsl from '../../adapters/v185/shaders/objectMotion.glsl';
 import { parseGlslSections } from '../glslSections';
-import { isFoliage } from '../worldFlora';
+import { isFoliage, readFloraSwayConfig } from '../worldFlora';
 import { isWorldWaterMesh } from '../worldWaterMount';
 import { bindCrowdSkin, crowdSkins } from '../crowdUpdates';
 import { threeAdapter, withRenderState } from '../adapter';
@@ -297,9 +297,9 @@ const applyIdBinding = (
   const src = b.src!;
   const obj = b.mesh!;
   const std = src instanceof THREE.MeshStandardMaterial ? src : undefined;
-  const ud = src.userData as { ashfoxFlora?: { windSway?: boolean; swayAmplitude?: number } };
-  u.uWindTime!.value = b.windTime;
-  u.uWindAmp!.value = ud.ashfoxFlora?.windSway ? (ud.ashfoxFlora.swayAmplitude ?? 0.08) : 0;
+  const wind = readFloraSwayConfig(src);
+  u.uWindTime!.value = b.windTime * wind.swayFrequency;
+  u.uWindAmp!.value = wind.swayAmplitude;
   u.uWaveAmplitude!.value = b.waveAmplitude;
   u.uWaveTime!.value = b.waveTime;
   u.uIsWater!.value = b.isWater ? 1 : 0;
@@ -716,7 +716,6 @@ export class PostMotionPass {
     const rec = b.rec!;
     const std = src instanceof THREE.MeshStandardMaterial ? src : undefined;
     const ud = src.userData as {
-      ashfoxFlora?: { windSway?: boolean; swayAmplitude?: number };
       ashfoxReflectMask?: number;
       ashfoxEmissive?: { intensity?: number; color?: readonly [number, number, number] };
     };
@@ -724,9 +723,10 @@ export class PostMotionPass {
     (u.uPrevModelMatrix!.value as THREE.Matrix4).copy(
       usePrev ? rec.prevModelMatrix : mesh.matrixWorld,
     );
-    u.uWindTime!.value = b.windTime;
-    u.uWindPrevTime!.value = usePrev ? b.prevWindTime : b.windTime;
-    u.uWindAmp!.value = ud.ashfoxFlora?.windSway ? (ud.ashfoxFlora.swayAmplitude ?? 0.08) : 0;
+    const wind = readFloraSwayConfig(src);
+    u.uWindTime!.value = b.windTime * wind.swayFrequency;
+    u.uWindPrevTime!.value = (usePrev ? b.prevWindTime : b.windTime) * wind.swayFrequency;
+    u.uWindAmp!.value = wind.swayAmplitude;
     u.uWaveAmplitude!.value = b.waveAmplitude;
     u.uWaveTime!.value = b.waveTime;
     u.uWavePrevTime!.value = b.wavePrevTime;

@@ -134,7 +134,7 @@ void main() {
 
   vec3 viewPos = ashfoxSlReconstructView(vUv, depthM, uInvProj);
   vec3 viewNorm = ashfoxSlSafeNorm(dn.rgb);
-  bool room = ashfoxViewInRoom(viewPos, viewNorm);
+  bool room = ashfoxViewRoomWeight(viewPos, viewNorm) == 1.0;
   vec3 originPos = viewPos + viewNorm * max(0.03, depthM * 0.008);
   float jitterAng = ashfoxSlIgn(gl_FragCoord.xy, uFramePhase);
   float jitterDist = ashfoxSlIgn(gl_FragCoord.xy + vec2(37.0, 17.0), uFramePhase);
@@ -511,7 +511,7 @@ void main() {
   float diffuseMask = smoothstep(0.08, 0.55, rough) * (1.0 - specMask);
   // The room material already integrated diffuse flux with its own albedo.
   // Reject outdoor GI after upsampling too, including history across an opening.
-  if (ashfoxViewInRoom(ashfoxSlReconstructView(vUv, dn.a, uInvProj), cNorm)) sl.rgb = vec3(0.0);
+  sl.rgb *= 1.0 - ashfoxViewRoomWeight(ashfoxSlReconstructView(vUv, dn.a, uInvProj), cNorm);
   vec3 lit = nonEmBase * occFactor + max(sl.rgb, vec3(0.0)) * (uSsgiIntensity * diffuseMask) + emOut;
   outSceneLit = vec4(lit * scene.a, scene.a);
 }

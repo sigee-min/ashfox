@@ -171,6 +171,8 @@ pub struct AshfoxLayerParams {
     pub emission_bounds: bevy::math::Vec4,
     /// Linear gain of this region. Zero for ordinary materials.
     pub emission_gain: f32,
+    /// Wind amplitude, frequency, backlight power and transmission multiplier.
+    pub flora: bevy::math::Vec4,
 }
 
 impl MaterialExtension for AshfoxWetExtension {
@@ -182,9 +184,12 @@ impl MaterialExtension for AshfoxWetExtension {
     fn specialize(
         _pipeline: &MaterialExtensionPipeline,
         descriptor: &mut RenderPipelineDescriptor,
-        _layout: &MeshVertexBufferLayoutRef,
+        layout: &MeshVertexBufferLayoutRef,
         key: MaterialExtensionKey<Self>,
     ) -> Result<(), SpecializedMeshPipelineError> {
+        if key.bind_group_data.sway && layout.0.contains(bevy::mesh::Mesh::ATTRIBUTE_UV_1) {
+            descriptor.vertex.shader = FLORA_VERTEX;
+        }
         let prepass = descriptor
             .vertex
             .shader_defs
@@ -216,11 +221,13 @@ impl MaterialExtension for AshfoxWetExtension {
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
 pub struct AshfoxWetKey {
     cutout: bool,
+    sway: bool,
 }
 
 impl From<&AshfoxWetExtension> for AshfoxWetKey {
     fn from(extension: &AshfoxWetExtension) -> Self {
         Self {
+            sway: extension.layers.flora.x > 0.,
             cutout: extension.layers.uv_scale > 0.0 || extension.layers.emission_gain > 0.0,
         }
     }
@@ -232,8 +239,10 @@ pub const WET_PREPASS_SHADER_HANDLE: Handle<Shader> =
 
 /// Builds the prepass shader of the wet material.
 pub fn build_wet_prepass_shader() -> Shader {
-    let source =
-        WET_PREPASS_SOURCE.replace("{LAYERS}", &format!("{LAYER_BINDINGS}\n{PATTERN_SCALE}"));
+    let source = WET_PREPASS_SOURCE.replace(
+        "{LAYERS}",
+        &format!("{LAYER_UNIFORM}\n{LAYER_BINDINGS}\n{PATTERN_SCALE}"),
+    );
     Shader::from_wesl(source, "ashfox://look/wet_prepass.wgsl")
 }
 
@@ -245,7 +254,7 @@ fn pattern_uv_scale(uv_scale: f32, traits: vec4<f32>) -> f32 {
 }
 "#;
 
-const LAYER_BINDINGS: &str = r#"
+const LAYER_UNIFORM: &str = r#"
 struct AshfoxLayerParams {
     uv_scale: f32,
     glow_from: u32,
@@ -254,14 +263,19 @@ struct AshfoxLayerParams {
     surfaces: array<vec4<f32>, 765>,
     emission_bounds: vec4<f32>,
     emission_gain: f32,
+    flora: vec4<f32>,
 }
 
+@group(3) @binding(105) var<uniform> layers: AshfoxLayerParams;
+"#;
+
+const LAYER_BINDINGS: &str = r#"
 @group(3) @binding(101) var layer_base: texture_2d_array<f32>;
 @group(3) @binding(102) var layer_sampler: sampler;
 @group(3) @binding(103) var layer_mr: texture_2d_array<f32>;
 @group(3) @binding(110) var surface_sampler: sampler;
 @group(3) @binding(104) var layer_normal: texture_2d_array<f32>;
-@group(3) @binding(105) var<uniform> layers: AshfoxLayerParams;
+
 // One shared texture per look. A room starts with its clear bounds and the
 // offsets of the next room, its openings and its lamps, in texels.
 @group(3) @binding(106) var room_records: texture_2d<f32>;
@@ -413,7 +427,18 @@ fn fragment(
             let ao = pbr_input.diffuse_occlusion;
             pbr_input.diffuse_occlusion = select(ao * mr.r, min(ao, vec3(mr.r)), room < layers.room_end);
             if traits.w < 0.0 {
-                pbr_input.material.diffuse_transmission = traits.x;
+                // The layer owns transmission. Shape its backlit lobe with the
+                // delivered power, leaving Bevy to light and shadow both sides.
+                var transmission = traits.x * layers.flora.w;
+                if lights.n_directional_lights > 0u {
+                    let sun = lights.directional_lights[0].direction_to_light;
+                    let half_dir = normalize(sun + pbr_input.N * 0.35);
+                    let back = pow(max(dot(pbr_input.V,-half_dir),0.00001), layers.flora.z);
+                    let wrap = saturate(0.42 - 0.58 * dot(pbr_input.N,sun));
+                    // Redistribute only the remaining diffuse energy.
+                    transmission += transmission * (1.0 - transmission) * saturate(back + 0.38 * wrap);
+                }
+                pbr_input.material.diffuse_transmission = transmission;
             } else if traits.w > 0.0 {
                 basin = packed.a;
                 here.response = layers.surfaces[layer * 3u + 1u];
@@ -526,10 +551,86 @@ pub fn build_wet_kernel_wgsl() -> String {
 /// Builds the Bevy 0.20.1 WESL shader asset wrapping `wet.wgsl` as the single kernel source.
 pub fn build_wet_extension_shader() -> Shader {
     let source = format!(
-        "{WET_EXT_HEADER}\n{LAYER_BINDINGS}\n{}\n{}\n{}\n{WET_EXT_ENTRY}",
+        "{WET_EXT_HEADER}\n{LAYER_UNIFORM}\n{LAYER_BINDINGS}\n{}\n{}\n{}\n{WET_EXT_ENTRY}",
         build_wet_kernel_wgsl(),
         include_str!("interiors.wgsl"),
         include_str!("voxel_shade.wgsl")
     );
     Shader::from_wesl(source, "ashfox://look/wet.wgsl")
+}
+
+pub(crate) const FLORA_VERTEX: Handle<Shader> =
+    uuid_handle!("086f96e9-b66c-430a-9037-50ac2f4e4065");
+
+/// Bind the same world-space wind for the scene and cluster vertex layouts.
+pub fn flora_vertex_shader(source: &str) -> String {
+    format!(
+        r#"
+@if(PREPASS_PIPELINE)
+import bevy_render::globals::Globals;
+@else
+import bevy_pbr::render::mesh_view_bindings::globals;
+{source}
+@if(PREPASS_PIPELINE)
+@group(0) @binding(1) var<uniform> globals: Globals;
+{LAYER_UNIFORM}
+{FLORA_WIND}
+"#
+    )
+}
+
+const FLORA_WIND: &str = r#"
+fn flora_position(model: mat4x4<f32>, local: vec4<f32>, weight: f32, time: f32) -> vec4<f32> {
+    let p = mesh_functions::mesh_position_local_to_world(model, local);
+    let amp = layers.flora.x * clamp(weight, 0.0, 0.75);
+    if amp <= 0.0 { return p; }
+    let t = time * layers.flora.y;
+    let gust = sin(t + dot(p.xyz,vec3(0.29,0.14,0.21)))
+        * (0.68 + 0.32 * sin(t*0.43 + dot(p.xyz,vec3(-0.17,0.09,0.26))));
+    let flutter = 0.22 * sin(t*1.85 + dot(p.xyz,vec3(0.71,0.53,-0.61)));
+    let delta = vec3(0.82*gust-0.57*flutter,0.12*flutter,0.57*gust+0.82*flutter);
+    return p + vec4(delta * amp, 0.0);
+}
+"#;
+
+pub(crate) fn build_flora_vertex() -> Shader {
+    let source = flora_vertex_shader(
+        r#"
+import bevy_pbr::render::{mesh_functions, view_transformations::position_world_to_clip};
+@if(PREPASS_PIPELINE)
+import bevy_pbr::prepass::io::{Vertex, VertexOutput, decompress_vertex};
+@else
+import bevy_pbr::render::forward_io::{Vertex, VertexOutput, decompress_vertex};
+
+@vertex
+fn vertex(input: Vertex) -> VertexOutput {
+    let id = input.instance_index;
+    let v = decompress_vertex(input, id);
+    let model = mesh_functions::get_world_from_local(id);
+    let local = vec4(v.position, 1.0);
+    var out: VertexOutput;
+    out.world_position = flora_position(model, local, v.uv_b.y, globals.time);
+    out.position = position_world_to_clip(out.world_position.xyz);
+    out.color = v.color;
+    out.uv = v.uv;
+    out.uv_b = v.uv_b;
+    @if(!PREPASS_PIPELINE || NORMAL_PREPASS_OR_DEFERRED_PREPASS) {
+        out.world_normal = mesh_functions::mesh_normal_local_to_world(v.normal, id);
+        out.world_tangent = mesh_functions::mesh_tangent_local_to_world(model, v.tangent, id);
+    }
+    @if(PREPASS_PIPELINE && MOTION_VECTOR_PREPASS)
+    out.previous_world_position = flora_position(mesh_functions::get_previous_world_from_local(id), local, v.uv_b.y, globals.time - globals.delta_time);
+    @if(PREPASS_PIPELINE && UNCLIPPED_DEPTH_ORTHO_EMULATION) {
+        out.unclipped_depth = out.position.z;
+        out.position.z = min(out.position.z, 1.0);
+    }
+    @if(VERTEX_OUTPUT_INSTANCE_INDEX)
+    out.instance_index = id;
+    @if(VISIBILITY_RANGE_DITHER)
+    out.visibility_range_dither = mesh_functions::get_visibility_range_dither_level(id, model[3]);
+    return out;
+}
+"#,
+    );
+    Shader::from_wesl(source, "ashfox://look/flora.wesl")
 }

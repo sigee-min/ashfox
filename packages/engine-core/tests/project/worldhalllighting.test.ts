@@ -23,6 +23,23 @@ registerTest(
           const ticket = { ...world.revision, revision: 1 }, prefix = 'generations/' + ticket.baseDigest + '/';
           const text = new TextDecoder().decode(files.get(prefix + 'index.jsonl'));
           const source = await RegionalEdits.open(ticket.world, ticket.generation, text, files.size, Array.from(files.values()).reduce((n,b)=>n+b.length,0));
+          const { createRoomLight } = await import('./packages/library/sdk/three/core/worldInteriorLighting');
+          const rooms = createRoomLight(() => []);
+          const interior = JSON.parse(text.split(String.fromCharCode(10))[0]).archetypes.find(a => a.interior?.rooms.length).interior;
+          const op = interior.rooms.flatMap(r => r.openings).find(o => o.kind === 'window' && o.beyond === 'exterior');
+          for (const yaw of [0, Math.PI]) {
+            const matrix = new THREE.Matrix4().makeRotationY(yaw);
+            const eye = new THREE.Vector3(...op.rect.slice(0,3)).lerp(new THREE.Vector3(...op.rect.slice(3)),0.5)
+              .multiplyScalar(1/16).add(new THREE.Vector3(...interior.origin)).applyMatrix4(matrix);
+            rooms.setRooms([{id:'home',interior,matrix}],1);
+            for (const revealSplit of [0.2,0.8]) {
+              op.revealSplit = revealSplit;
+              rooms.moveLeaf('home',interior,1);
+              rooms.update(scene,eye,0,undefined,new Map(),{minShift:0,maxShift:1},0);
+              ok(rooms.ev === Number(revealSplit > 0.5), 'exterior exposure ' + [yaw,revealSplit,rooms.ev]);
+            }
+          }
+          rooms.dispose();
           const leaf = world.shownTiles().find(t => !t.level && t.sections.nav)!;
           const side = Math.sqrt(leaf.sections.height!.length / 2), midCell = side / 2;
           const x = leaf.x * side + midCell, z = leaf.z * side + midCell, cols = [[x,z] as const];

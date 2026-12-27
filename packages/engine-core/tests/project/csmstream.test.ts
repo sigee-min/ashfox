@@ -53,7 +53,7 @@ export async function run(arg: { worldState: any }) {
     const outside = red(1), inside = red(-1);
     ok(inside > outside, 'enclosed lamp leaked through wall: ' + [inside, outside]);
     const room = { id: 'hall', clear: [-32,-32,-32,32,32,48], occluders: [], emitters: [] };
-    const window = { outward: [0,0,1], rect: [-16,-16,48,16,16,64], beyond: 'exterior',
+    const window = { kind: 'window', revealSplit: 0.5, outward: [0,0,1], rect: [-16,-16,48,16,16,64], beyond: 'exterior',
       blockers: [], transmits: true, clearArea: 1024 };
     const measure = (openings, upper = [], on = false, overrides = {}) => {
       const interior = { origin: [0,0,0], rooms: [{ ...room, openings, ...overrides }, ...upper] };
@@ -68,6 +68,14 @@ export async function run(arg: { worldState: any }) {
       ok(lamp(edge) > 0 && lamp(edge, [0,0,11,2,2,13]) === 0, 'partial blocker ' + width);
       // Moving the stone one cell away leaves this receiver on its cached centre ray.
       ok(lamp([2,2,17,10,6,19]) === 0, 'adjacent mask ' + width);
+    }
+    // The same jamb approaches outdoor light as the pane reaches the receiver.
+    for (const sign of [-1,1]) {
+      const clear = sign > 0 ? [-40,-16,8,-8,16,40] : [8,-16,8,40,16,40];
+      const [street, near, deep] = [0.2,0.55,0.8].map(revealSplit => measure([
+        { ...window, outward: [sign,0,0], rect: [-8,-16,8,8,16,40], revealSplit }
+      ], [], false, { clear }));
+      ok(Math.abs(near-street) < Math.abs(deep-street), 'jamb light ' + [sign,street,near,deep]);
     }
     const open = measure([window]);
     const half = measure([{ ...window, blockers: [[0,-16,48,16,16,64]], clearArea: 512 }]);

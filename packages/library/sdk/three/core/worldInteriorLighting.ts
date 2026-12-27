@@ -19,6 +19,7 @@ const pane = (1 - ((ior - 1) / (ior + 1)) ** 2) ** 2;
 
 interface Portal {
   transmission: number;
+  split: number;
   box: THREE.Box3;
   normal: THREE.Vector3;
   area: number;
@@ -35,7 +36,7 @@ interface Room {
   partials: THREE.Box3[];
   recesses: THREE.Box3[];
   treadStart: number;
-  slabBottom: number;
+  bounds: THREE.Box3;
   offset: number;
   capacity: number;
   sky: number;
@@ -101,7 +102,7 @@ const placeFlight = (
   upper: Room,
   moved: (b: Box16) => THREE.Box3,
 ) => {
-  upper.slabBottom = Math.min(upper.slabBottom, moved(op.rect).min.y);
+  upper.bounds.union(moved(op.rect));
   for (const tread of op.treads!) {
     const solid = moved(tread);
     lower.solids.push(solid);
@@ -142,7 +143,10 @@ const place = (
       partials: solids.filter((_, i) => r.occluders[i]!.some((n) => n % 16 !== 0)),
       recesses: [],
       treadStart: r.occluders.length,
-      slabBottom: box.min.y,
+      // The full reveal stays indexed even while a leaf closes every pane.
+      bounds: r.openings
+        .filter((op) => op.beyond === 'exterior')
+        .reduce((bounds, op) => bounds.union(moved(op.rect)), box.clone()),
       portals: [],
       offset: 0,
       // Each covered slab can split the clear portion of the reveal.
@@ -174,6 +178,7 @@ const place = (
         const portal = {
           box,
           transmission: transmission(op.kind),
+          split: op.revealSplit,
           normal,
           area: area(box, normal) * fraction,
           next,
@@ -196,7 +201,7 @@ const place = (
     // Rasterized edges can interpolate just past the adjoining wall. Allow
     // sub-texel error at seams without changing the measured surface or grid.
     room.box.expandByScalar(blockMeters / 16384);
-    room.slabBottom = Math.min(room.slabBottom, room.box.min.y);
+    room.bounds.union(room.box);
   }
   return placed;
 };
@@ -246,17 +251,19 @@ const measureRoom = (room: Room) => {
   room.returnGain = 1 / (1 - retained);
 };
 
-const roomLength = (r: Room) => 3 + 3 * r.capacity + 2 * (r.runs.length + r.recesses.length);
+const roomLength = (r: Room) => 4 + 3 * r.capacity + 2 * (r.runs.length + r.recesses.length);
 function roomWords(r: Room) {
   const values: number[] = [];
   const push = (v: THREE.Vector3, w: number) => values.push(v.x, v.y, v.z, w);
 
-  const end = r.offset + 3 + 3 * r.portals.length;
+  const end = r.offset + 4 + 3 * r.portals.length;
   push(r.box.min, end);
   push(r.box.max, end + 2 * r.runs.length);
   values.push(r.surface, r.returnGain, r.start, pane);
+  values.push(r.bounds.min.x, r.bounds.min.z, r.bounds.max.x, r.bounds.max.z);
   for (const p of r.portals) {
-    push(p.box.min, p.next?.offset ?? 0);
+    // A positive address links rooms. Exterior panes store the signed split.
+    push(p.box.min, p.next?.offset ?? -p.split);
     push(p.box.max, p.next?.sky ?? p.transmission);
     push(p.normal, p.area);
   }
@@ -281,8 +288,8 @@ const pack = (rooms: Room[], cell: number) => {
     r.offset = at;
     r.capacity = Math.max(r.capacity, r.portals.length);
     at += roomLength(r);
-    for (let x = Math.floor(r.box.min.x / cell); x <= Math.floor(r.box.max.x / cell); x++)
-      for (let z = Math.floor(r.box.min.z / cell); z <= Math.floor(r.box.max.z / cell); z++)
+    for (let x = Math.floor(r.bounds.min.x / cell); x <= Math.floor(r.bounds.max.x / cell); x++)
+      for (let z = Math.floor(r.bounds.min.z / cell); z <= Math.floor(r.bounds.max.z / cell); z++)
         buckets[(x + 31 * z) & 255]!.add(r);
   }
   const values = new Array<number>(256 * 4).fill(0);
@@ -297,9 +304,9 @@ const pack = (rooms: Room[], cell: number) => {
     let low = Infinity,
       high = -Infinity;
     for (const r of bucket) {
-      low = Math.min(low, r.slabBottom);
-      high = Math.max(high, r.box.max.y);
-      values.push(r.offset, r.recesses.length, r.slabBottom, r.box.max.y);
+      low = Math.min(low, r.bounds.min.y);
+      high = Math.max(high, r.bounds.max.y);
+      values.push(r.offset, r.recesses.length, r.bounds.min.y, r.bounds.max.y);
     }
     values[4 * i + 2] = low;
     values[4 * i + 3] = high;
@@ -535,6 +542,19 @@ const writeFixtures = (
   }
 };
 
+// Measure from the inner mouth along the transformed outward normal, including
+// negative axes. The exterior owns the plane itself.
+const insideRoom = ({ box, bounds, portals }: Room, eye: THREE.Vector3) => {
+  if (!bounds.containsPoint(eye)) return false;
+  if (box.containsPoint(eye)) return true;
+  return portals.some(({ next, box, normal, split }) => {
+    if (next || !box.containsPoint(eye)) return false;
+    const a = normal.dot(box.min);
+    const b = normal.dot(box.max);
+    return normal.dot(eye) < Math.min(a, b) + split * Math.abs(a - b);
+  });
+};
+
 // Average flux per wall area, metered before exposure. A still samples the
 // settled value. A moving eye adapts more slowly to the dark than to the sun.
 const meter = (
@@ -730,7 +750,7 @@ function replaceRooms(
     room.start = old.start;
     room.capacity = old.capacity;
     room.flux = old.flux;
-    resize ||= room.portals.length > room.capacity;
+    resize ||= room.portals.length > room.capacity || !old.bounds.equals(room.bounds);
     for (const [key, path] of old.paths) if (path.local) room.paths.set(key, path);
     slots.forEach((slot, i) => transfer(room, slot, i));
   }
@@ -813,7 +833,7 @@ export const createRoomLight = (getSlots: () => Sources) => {
         lamps.uAshfoxRooms.value = table?.texture ?? null;
         lamps.uAshfoxRoomCell.value = cell;
       }
-      const room = rooms.find((r) => r.box.containsPoint(eye));
+      const room = rooms.find((r) => insideRoom(r, eye));
       target = meter(room, lamps, slots, schedule);
       if (dt > 0) ev = THREE.MathUtils.damp(ev, target, target > ev ? 2 : 4, dt);
       else if (dt === 0) ev = target;

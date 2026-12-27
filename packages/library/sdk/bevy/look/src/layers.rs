@@ -74,16 +74,65 @@ pub struct AshfoxLayerArrays {
     pub surfaces: SurfaceTable,
 }
 
+/// Material controls shared by glTF scenes and regional cluster batches.
+#[derive(Default, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Flora {
+    ashfox_flora: Option<Wind>,
+    ashfox_sss: Option<Scattering>,
+}
+
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Wind {
+    wind_sway: bool,
+    sway_amplitude: f32,
+    sway_frequency: f32,
+}
+
+#[derive(serde::Deserialize)]
+struct Scattering {
+    power: f32,
+    strength: Option<f32>,
+}
+
+impl Flora {
+    /// Amplitude, frequency, scattering power and optional material transmission.
+    pub fn params(&self) -> Vec4 {
+        let mut v = Vec4::ZERO;
+        if let Some(w) = &self.ashfox_flora
+            && w.wind_sway
+        {
+            v.x = w.sway_amplitude;
+            v.y = w.sway_frequency;
+        }
+        if let Some(sss) = &self.ashfox_sss {
+            v.z = sss.power;
+            v.w = sss.strength.unwrap_or(1.);
+        }
+        v
+    }
+
+    pub(crate) fn present(&self) -> bool {
+        self.ashfox_flora.is_some() || self.ashfox_sss.is_some()
+    }
+}
+
 /// What tells two materials over the same arrays apart.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub(crate) struct LayeredLook {
     array: AssetId<Image>,
     factors: [u32; 9],
+    flora: [u32; 4],
     alpha: (u8, u32),
     double_sided: bool,
 }
 
-pub(crate) fn layered_look(base: &StandardMaterial, arrays: &AshfoxLayerArrays) -> LayeredLook {
+pub(crate) fn layered_look(
+    base: &StandardMaterial,
+    arrays: &AshfoxLayerArrays,
+    flora: Vec4,
+) -> LayeredLook {
     let color = base.base_color.to_linear();
     let glow = base.emissive;
     let factors = [
@@ -99,6 +148,7 @@ pub(crate) fn layered_look(base: &StandardMaterial, arrays: &AshfoxLayerArrays) 
     ];
     LayeredLook {
         array: arrays.base.id(),
+        flora: flora.to_array().map(f32::to_bits),
         factors: factors.map(f32::to_bits),
         alpha: match base.alpha_mode {
             AlphaMode::Opaque => (0, 0),
@@ -115,6 +165,7 @@ pub(crate) fn layered_material(
     arrays: &AshfoxLayerArrays,
     params: AshfoxWetParams,
     glow_gain: f32,
+    flora: Vec4,
 ) -> AshfoxWetMaterial {
     AshfoxWetMaterial {
         base,
@@ -128,6 +179,7 @@ pub(crate) fn layered_material(
                 uv_scale: arrays.uv_scale,
                 glow_from: arrays.glow_from,
                 glow_gain,
+                flora,
                 room_end: 0,
                 surfaces: arrays.surfaces,
                 ..Default::default()

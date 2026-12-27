@@ -126,32 +126,11 @@ function floraAmplitude(
   return uniform;
 }
 
-function readFloraSwayConfig(mat: THREE.Material): {
-  readonly windSway: boolean;
-  readonly amp: number;
-  readonly freq: number;
-} {
-  const cfg = (
-    mat.userData as {
-      ashfoxFlora?: { windSway?: boolean; swayAmplitude?: number; swayFrequency?: number };
-    }
-  )?.ashfoxFlora;
-  const scatterOrLeaf = mat.name === 'world_leaf_block' || mat.name === 'world_scatter';
-  return {
-    windSway: Boolean(cfg?.windSway),
-    amp:
-      typeof cfg?.swayAmplitude === 'number'
-        ? cfg.swayAmplitude
-        : scatterOrLeaf || mat.name !== 'world_flora_mask'
-          ? WEATHER_TUNING.floraCanopyAmp
-          : WEATHER_TUNING.floraGroundAmp,
-    freq:
-      typeof cfg?.swayFrequency === 'number'
-        ? cfg.swayFrequency
-        : scatterOrLeaf
-          ? WEATHER_TUNING.floraCanopyFreq
-          : WEATHER_TUNING.floraGroundFreq,
-  };
+const stillFlora = { windSway: false, swayAmplitude: 0, swayFrequency: 0 };
+
+export function readFloraSwayConfig(mat: THREE.Material) {
+  const cfg = mat.userData.ashfoxFlora as typeof stillFlora | undefined;
+  return cfg?.windSway ? cfg : stillFlora;
 }
 
 function hasFloraCutout(source: THREE.Material): boolean {
@@ -335,9 +314,9 @@ function patchLeafBlockCompile(
     uLeafSunColor: environment?.sunColor ?? { value: new THREE.Color(1, 1, 1) },
     ...buildLeafTransmissionUniforms(sssCfg),
     uLeafSssStrength: {
-      value: typeof sssCfg?.strength === 'number' ? sssCfg.strength : 0.34,
+      value: sssCfg?.strength ?? 0,
     },
-    uLeafSssPower: { value: typeof sssCfg?.power === 'number' ? sssCfg.power : 2.2 },
+    uLeafSssPower: { value: sssCfg?.power ?? 0 },
   });
   shader.fragmentShader = `${LEAF_BLOCK_SSS_FRAG_PARS}\n${shader.fragmentShader}`.replace(
     '#include <lights_fragment_end>',
@@ -373,11 +352,11 @@ function prepareFloraMaterialClone(
 ): THREE.Material {
   if (!isFloraMaterial(mat)) return mat;
   const ud = mat.userData as {
-    ashfoxFlora?: { windSway?: boolean; swayAmplitude?: number; swayFrequency?: number };
     ashfoxSss?: FloraSssSpec;
     ashfoxArray?: string;
   };
-  if (mat.name === 'world_scatter' && !ud?.ashfoxFlora?.windSway) return mat;
+  const { windSway, swayAmplitude: amp, swayFrequency: freq } = readFloraSwayConfig(mat);
+  if (mat.name === 'world_scatter' && !windSway) return mat;
   const existing = clones.get(mat);
   if (existing) return existing;
   const cloned = cloneSharingUserData(mat);
@@ -392,7 +371,6 @@ function prepareFloraMaterialClone(
     (targetUd.__ashfoxFloraSunDir as { value: THREE.Vector3 } | undefined) ??
     ({ value: new THREE.Vector3(0.45, 0.78, -0.42).normalize() } as { value: THREE.Vector3 });
   targetUd.__ashfoxFloraSunDir = sunRef;
-  const { windSway, amp, freq } = readFloraSwayConfig(mat);
   const amplitude = floraAmplitude(timeUniform, amp, environment);
   if (!isScatter) cloned.alphaToCoverage = cloned.alphaTest > 0 && !!environment?.alphaToCoverage;
   const { compile: prevCompile, cacheKey: prevKey } = threeAdapter().materialHooks.read(mat);
@@ -424,10 +402,9 @@ function prepareFloraMaterialClone(
           uFloraSunColor: environment?.sunColor ?? { value: new THREE.Color(1, 1, 1) },
           ...buildLeafTransmissionUniforms(sssCfg),
           uFloraSssStrength: {
-            value:
-              typeof sssCfg?.strength === 'number' ? sssCfg.strength : isGroundMat ? 0.22 : 0.34,
+            value: sssCfg?.strength ?? 0,
           },
-          uFloraSssPower: { value: typeof sssCfg?.power === 'number' ? sssCfg.power : 2.2 },
+          uFloraSssPower: { value: sssCfg?.power ?? 0 },
         });
         shader.fragmentShader = `${flora.foliageSssFragPars}\n${shader.fragmentShader}`
           .replace('#include <normal_fragment_begin>', flora.foliageNormFrag)
@@ -490,7 +467,14 @@ function selectFloraDepthMaterial(
     if (!isFloraMaterial(m)) continue;
     const cfg = readFloraSwayConfig(m);
     if (!cfg.windSway && !hasFloraCutout(m)) continue;
-    return getFloraSwayDepthMaterial(m, timeUniform, cfg.windSway, cfg.amp, cfg.freq, environment);
+    return getFloraSwayDepthMaterial(
+      m,
+      timeUniform,
+      cfg.windSway,
+      cfg.swayAmplitude,
+      cfg.swayFrequency,
+      environment,
+    );
   }
   return undefined;
 }

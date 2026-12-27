@@ -237,6 +237,27 @@ fn masked_props_share_room_material_without_dressing_foliage() {
                 AshfoxLookSceneRoot { key: k("room") },
             ))
             .id();
+        w.entity_mut(root)
+            .insert(ashfox_bevy_look::layers::AshfoxLayerArrays {
+                base: default(),
+                mr: default(),
+                normal: default(),
+                uv_scale: 1.,
+                glow_from: 1,
+                surfaces: default(),
+            });
+        let plants = [(0., 0.4), (0.2, 0.), (0.2, 0.4)].map(|(amp, strength)| {
+            let value = serde_json::json!({"ashfoxArray":"archetype",
+                "ashfoxFlora":{"windSway":true,"swayAmplitude":amp,"swayFrequency":1.5},
+                "ashfoxSss":{"strength":strength,"power":2.0}})
+            .to_string();
+            w.spawn((
+                ChildOf(root),
+                AshfoxGltfMaterialSource(handle.clone()),
+                GltfMaterialExtras { value },
+            ))
+            .id()
+        });
         let value = r#"{"ashfoxRole":"leaf_block"}"#.into();
         let leaves = w.spawn((ChildOf(root), GltfExtras { value })).id();
         let ordinary = GltfMaterialName("world_window_glass".into());
@@ -271,6 +292,11 @@ fn masked_props_share_room_material_without_dressing_foliage() {
         let wet = |e| &w.get::<MeshMaterial3d<AshfoxWetMaterial>>(e).unwrap().0;
         assert_eq!(wet(a), wet(b));
         let materials = w.resource::<Assets<AshfoxWetMaterial>>();
+        let bound = plants.map(|p| materials.get(wet(p)).unwrap().extension.layers.flora);
+        assert_eq!(
+            bound.map(|v| (v.x, v.w)),
+            [(0., 0.4), (0.2, 0.), (0.2, 0.4)]
+        );
         let wall = materials.get(wet(a)).unwrap();
         assert_eq!(wall.base.alpha_mode, mask);
         let weather = wall.extension.params;
@@ -963,7 +989,7 @@ fn water_attenuates_the_bed_once_per_channel() {
                 op.kind = kind;
                 op.outward = [sign,0,0];
                 op.rect = if sign > 0 { [-12,-2,-24,4,32,24] } else { [-4,-2,-24,12,32,24] };
-                let [outer, edge, inner] = [0.625,0.75,0.875].map(|split| {
+                let [outer, edge, inner] = [0.2,0.75,0.8].map(|split| {
                     facade.rooms[0].openings[0].reveal_split = split;
                     a.world_mut().entity_mut(owner).insert((Transform::from_rotation(Quat::from_rotation_y(yaw)),
                         RoomLighting::new(key.clone(), &facade, &[], 1.)));

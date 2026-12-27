@@ -176,8 +176,6 @@ const WEATHER_TUNING_DATA = {
   windDirZ: 0.57,
   floraGroundAmp: 0.09,
   floraGroundFreq: 1.45,
-  floraCanopyAmp: 0.1,
-  floraCanopyFreq: 1.15,
   floraMaxAmp: 0.34,
   rainFallSpeed: -14,
   rainMaxBuoyancy: -6,
