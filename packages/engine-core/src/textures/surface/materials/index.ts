@@ -5,7 +5,7 @@ import {
   sampleRoofTiles,
   sampleSandRipples,
 } from './architectural';
-import { sampleDenseGrass } from './grass';
+import { buildGrass } from './grass';
 import { compose, masonry, natural } from './compose';
 import { buildMasonry, sampleCoursedUnit } from './masonry';
 import {
@@ -80,6 +80,11 @@ const compileComposite = (
   layers: readonly StructuredLayerInput[],
   ctx: MaterialContext,
 ): CompiledStructuredMaterial | undefined => {
+  const turf = findLayerIndex(layers, 'turf');
+  if (turf >= 0) {
+    const p = layers[turf]!;
+    return compileResult(layers, buildGrass(p.scale, p.phase, p.width, ctx), new Set([turf]));
+  }
   const masonryIdx = findLayerIndex(layers, 'masonry_bevel');
   if (masonryIdx >= 0) {
     const masonry = layers[masonryIdx]!;
@@ -122,8 +127,6 @@ type PrimaryBuilder = (
 ) => CompiledStructuredMaterial | undefined;
 
 const PRIMARY_BUILDERS: Readonly<Record<string, PrimaryBuilder>> = {
-  turf: (p, idx, layers, ctx) =>
-    compileResult(layers, (u, v) => sampleDenseGrass(u, v, p.scale, p.phase, ctx), new Set([idx])),
   strata: (p, idx, layers, ctx) =>
     compileResult(
       layers,
@@ -246,5 +249,4 @@ export const compileStructuredMaterial = (
   return undefined;
 };
 
-export { sampleDenseGrass };
 export type { MaterialContext, MaterialSample };

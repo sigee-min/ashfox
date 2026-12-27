@@ -1,20 +1,8 @@
-import { clamp01, lerp, smoothstep } from '@ashfox/internal-contracts';
+import { lerp, smoothstep } from '@ashfox/internal-contracts';
 import { hash2d } from '../../../math/noise';
 import { fract } from '../../procedural/noise';
-import {
-  DRY_ROUGHNESS_MAX,
-  calibrateMicroRoughness,
-  finalizeRgb,
-  getRampMeta,
-  microSignalHeightDelta,
-  nyquistFreq,
-  resolveBoundProfile,
-  sampleMicroRelief,
-  tileNoiseInt,
-  type MaterialContext,
-  type MaterialSample,
-} from './shared';
-
+import { nyquistFreq, tileNoiseInt, type MaterialContext } from './shared';
+import { compose, natural, type Geometry } from './compose';
 interface BladeAccum {
   cov: number;
   height: number;
@@ -35,18 +23,6 @@ interface BladePassTable {
   readonly peak: Float64Array;
   readonly tint: Float64Array;
   readonly dry: Uint8Array;
-}
-
-interface GrassTilePlan {
-  readonly scale: number;
-  readonly phase: number;
-  readonly seed: number;
-  readonly size: number;
-  readonly passes: readonly [BladePassTable, BladePassTable, BladePassTable];
-  readonly thatchFreq: number;
-  readonly gritF1: number;
-  readonly gritF2: number;
-  readonly gritHasF2: boolean;
 }
 
 const TWO_PI = Math.PI * 2;
@@ -90,32 +66,52 @@ const buildBladePass = (
   return { cells, pxOff, pyOff, ca, sa, halfLen, bend, halfW, peak, tint, dry };
 };
 
-// Bound grass tile plan cache to one entry (matches sequential per-tile bake order).
-let cachedGrassPlan: GrassTilePlan | undefined;
-
-const getGrassPlan = (scale: number, phase: number, seed: number, size: number): GrassTilePlan => {
-  const c = cachedGrassPlan;
-  if (c && c.scale === scale && c.phase === phase && c.seed === seed && c.size === size) return c;
+export const buildGrass = (scale: number, phase: number, width: number, ctx: MaterialContext) => {
+  const { seed, size, noiseScale } = ctx;
   const baseCells = Math.max(14, Math.round(scale * 1.3));
   const thatchFreq = nyquistFreq(baseCells * 2, size, 0.34);
   const gritF1 = nyquistFreq(baseCells * 3, size, 0.36);
   const gritF2 = nyquistFreq(baseCells * 6, size, 0.42);
-  cachedGrassPlan = {
-    scale,
-    phase,
-    seed,
-    size,
-    passes: [
-      buildBladePass(Math.round(baseCells * 1.5), 0.19, 0.72, phase + 0.07, seed + 11),
-      buildBladePass(Math.round(baseCells * 1.25), 0.175, 0.8, phase + 0.36, seed + 577),
-      buildBladePass(baseCells, 0.16, 0.88, phase + 0.68, seed + 1153),
-    ],
-    thatchFreq,
-    gritF1,
-    gritF2,
-    gritHasF2: gritF2 > gritF1,
+  const breadth = width / 2;
+  const passes = [
+    buildBladePass(Math.round(baseCells * 1.5), 0.19 * breadth, 0.72, phase + 0.07, seed + 11),
+    buildBladePass(Math.round(baseCells * 1.25), 0.175 * breadth, 0.8, phase + 0.36, seed + 577),
+    buildBladePass(baseCells, 0.16 * breadth, 0.88, phase + 0.68, seed + 1153),
+  ] as const;
+  const sampleDenseGrass = (u: number, v: number): Geometry => {
+    const fu = fract(u),
+      fv = fract(v);
+    const thatch = tileNoiseInt(fu, fv, thatchFreq, thatchFreq, seed + 131);
+    const n1 = tileNoiseInt(fu, fv, gritF1, gritF1, seed + 257);
+    const grit =
+      gritF2 > gritF1
+        ? (n1 * 0.62 + tileNoiseInt(fu, fv, gritF2, gritF2, seed + 330) * 0.38 - 0.5) *
+          2 *
+          noiseScale
+        : (n1 - 0.5) * 2 * noiseScale;
+    const baseH = 0.24 + thatch * 0.12 + grit * 0.018;
+
+    const acc: BladeAccum = { cov: 0, height: 0, tint: 0, tip: 0, dry: 0 };
+
+    evalBladePassTable(fu, fv, passes[0], acc);
+    evalBladePassTable(fu, fv, passes[1], acc);
+    evalBladePassTable(fu, fv, passes[2], acc);
+
+    const cov = smoothstep(0.08, 0.72, acc.cov);
+    const inv = acc.cov > 1e-5 ? 1 / acc.cov : 0;
+    const bH = acc.height * inv;
+    const bTint = inv > 0 ? acc.tint * inv : 0.5;
+    const bTip = acc.tip * inv;
+    const bDry = acc.dry * inv;
+    return {
+      floor: baseH,
+      face: cov,
+      elevation: 0.32 + bH * 0.46,
+      texture: lerp(-0.18 + thatch * 0.1, -0.02 + bTip * 0.24 + (bTint - 0.5) * 0.14, cov),
+      grain: bDry * cov * bTip * 0.4,
+    };
   };
-  return cachedGrassPlan;
+  return compose(ctx, false, { ...natural, joint: 0 }, sampleDenseGrass);
 };
 
 const accumulateBlade = (
@@ -169,76 +165,4 @@ const evalBladePassTable = (u: number, v: number, pass: BladePassTable, out: Bla
       accumulateBlade(gx, gy, rx, ry, idx, pass, out);
     }
   }
-};
-
-/** Dense multi-layer short independent grass blades over a cohesive shaded root bed. */
-export const sampleDenseGrass = (
-  u: number,
-  v: number,
-  scale: number,
-  phase: number,
-  ctx: MaterialContext,
-): MaterialSample => {
-  const { seed, size, colors, quantizeSteps, noiseScale } = ctx;
-  const fu = fract(u);
-  const fv = fract(v);
-  const profile = resolveBoundProfile(ctx);
-  const microSignal = sampleMicroRelief(fu, fv, seed, size, profile, false, noiseScale);
-  const microH = microSignalHeightDelta(microSignal, profile, ctx.reliefDepthM);
-  const plan = getGrassPlan(scale, phase, seed, size);
-  const thatch = tileNoiseInt(fu, fv, plan.thatchFreq, plan.thatchFreq, seed + 131);
-  const n1 = tileNoiseInt(fu, fv, plan.gritF1, plan.gritF1, seed + 257);
-  const grit = plan.gritHasF2
-    ? (n1 * 0.62 + tileNoiseInt(fu, fv, plan.gritF2, plan.gritF2, seed + 330) * 0.38 - 0.5) *
-      2 *
-      noiseScale
-    : (n1 - 0.5) * 2 * noiseScale;
-  const baseH = 0.24 + thatch * 0.12 + grit * 0.018 + microH * 0.5;
-
-  const acc: BladeAccum = { cov: 0, height: 0, tint: 0, tip: 0, dry: 0 };
-  const passes = plan.passes;
-  evalBladePassTable(fu, fv, passes[0], acc);
-  evalBladePassTable(fu, fv, passes[1], acc);
-  evalBladePassTable(fu, fv, passes[2], acc);
-
-  const cov = smoothstep(0.08, 0.72, acc.cov);
-  const inv = acc.cov > 1e-5 ? 1 / acc.cov : 0;
-  const bH = acc.height * inv;
-  const bTint = inv > 0 ? acc.tint * inv : 0.5;
-  const bTip = acc.tip * inv;
-  const bDry = acc.dry * inv;
-  const height = clamp01(lerp(baseH, 0.32 + bH * 0.46 + microH, cov));
-
-  // Quiet turf value group; root-bed occlusion lives in height/normal/AO.
-  const toneT = clamp01(lerp(0.32 + thatch * 0.1, 0.48 + bTip * 0.24 + (bTint - 0.5) * 0.14, cov));
-  const q = quantizeSteps > 0 ? Math.round(toneT * quantizeSteps) / quantizeSteps : toneT;
-  const scaled = q * (colors.length - 1);
-  const lo = Math.min(Math.floor(scaled), colors.length - 2);
-  const fracT = scaled - lo;
-  const c0 = colors[lo]!;
-  const c1 = colors[lo + 1]!;
-  let r = c0[0] + (c1[0] - c0[0]) * fracT;
-  let g = c0[1] + (c1[1] - c0[1]) * fracT;
-  let b = c0[2] + (c1[2] - c0[2]) * fracT;
-  const dt = bDry * cov * bTip * 0.28;
-  if (dt > 0) {
-    r += (r * 1.15 - r) * dt;
-    g += (g * 1.18 - g) * dt;
-    b += (b * 0.78 - b) * dt;
-  }
-  const shadow = lerp(0.9 + thatch * 0.06, 0.96 + bTip * 0.08, cov);
-  const rgb = finalizeRgb(
-    clamp01(r * shadow),
-    clamp01(g * shadow),
-    clamp01(b * shadow),
-    getRampMeta(colors).isNeutralMultiplier,
-    quantizeSteps,
-  );
-
-  const roughness = lerp(
-    DRY_ROUGHNESS_MAX,
-    calibrateMicroRoughness(profile, microSignal, (0.5 - bTip) * 0.04),
-    cov,
-  );
-  return { height, rgb, roughness };
 };

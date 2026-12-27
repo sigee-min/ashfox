@@ -5,7 +5,7 @@ import { DEFAULT_ASHFOX_SETTINGS, type AshfoxBlockSettings } from '../../setting
 import { srgbFromHex, toLinear } from '../colorSpace';
 import type { LinearTriple } from '../procedural/contract';
 import { fract, mixRgb, periodicFbm2, periodicVoronoi2 } from '../procedural/noise';
-import { compileStructuredMaterial, sampleDenseGrass, type MaterialContext } from './materials';
+import { compileStructuredMaterial, type MaterialContext } from './materials';
 import {
   bindMaterialProfile,
   c4Fbm2,
@@ -21,6 +21,7 @@ import {
   resolveCanonicalMaterialId,
   sampleMicroRelief,
   scaleRgb,
+  sampleRamp,
   type BoundMaterialProfile,
   type MaterialSample,
   type VoronoiOut,
@@ -522,18 +523,6 @@ const validateLayer = (layer: Layer): void => {
   }
 };
 
-const sampleRamp = (
-  colors: readonly LinearTriple[],
-  height: number,
-  quantizeSteps: number,
-): LinearTriple => {
-  const rampHeight =
-    quantizeSteps > 0 ? Math.round(height * quantizeSteps) / quantizeSteps : height;
-  const t = clamp01(rampHeight) * (colors.length - 1);
-  const lo = Math.min(Math.floor(t), colors.length - 2);
-  return mixRgb(colors[lo]!, colors[lo + 1]!, t - lo);
-};
-
 const SUBSTRATE_LAYER_BASE = {
   rows: undefined,
   octaves: 3,
@@ -777,11 +766,15 @@ const buildOverhangSampler = (
     quantizeSteps,
     clampDryRoughness: turfDryRough,
   };
-  const turfLayer = layers.find((l) => l.kernel === 'turf');
-  const turfScale = turfLayer?.scale ?? Math.max(10, overhangLayer.scale);
-  const turfPhase = turfLayer?.phase ?? 0;
-  const sampleTurf = (u: number, v: number): MaterialSample =>
-    applySurfaceControls(sampleDenseGrass(u, v, turfScale, turfPhase, turfCtx), turfControls);
+  const top = layers.filter((_, i) => i !== overhangIdx);
+  if (!top.some((l) => l.kernel === 'turf'))
+    top.unshift({ ...overhangLayer, kernel: 'turf', width: 2 });
+  const sampleTurf = compileStructuredWithControls(
+    top,
+    turfCtx,
+    top.reduce((sum, l) => sum + l.amount, 0),
+    turfControls,
+  )!;
   const underRamp = overhangLayer.under_ramp!.map((c) => toLinear(srgbFromHex(c)));
   const underRough = overhangLayer.under_roughness!;
   const underNeutral = getRampMeta(underRamp).isNeutralMultiplier;
