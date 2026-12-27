@@ -199,7 +199,7 @@ const place = (
 };
 
 // The shader walks consecutive subtrees without a stack. Balance the number
-// of groups and leaves per group, preserving the original order in each run.
+// of groups and leaves per group. Partitions always precede treads.
 const indexSolids = ({ solids, treadStart, runs }: Room) => {
   const group = (first: number, end: number) => {
     const box = new THREE.Box3();
@@ -218,6 +218,10 @@ const indexSolids = ({ solids, treadStart, runs }: Room) => {
   };
   append(0, treadStart);
   if (treadStart === solids.length) return;
+  // Upper and lower faces of the same flight can arrive in separate runs.
+  // Group nearby heights so a missed bound skips a narrow band of steps.
+  const treads = solids.slice(treadStart).sort((a, b) => a.min.y - b.min.y);
+  solids = solids.slice(0, treadStart).concat(treads);
   const flight = group(treadStart, solids.length);
   const start = runs.length;
   append(treadStart, solids.length);
