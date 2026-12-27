@@ -23,6 +23,9 @@ import {
   EntitySimulation,
   GameplayView,
   Interactions,
+  Navigation,
+  NavigationCrowd,
+  CapsuleMotion,
   Mounts,
   type MountBody,
   type MountPort,
@@ -1014,19 +1017,44 @@ const run = async (root: string): Promise<void> => {
   assert.equal(hits.length, 2);
   assert.ok(Math.abs(hits[0]! - (0.5 - (4 * Math.asin(0.01)) / Math.PI)) < 0.0002);
   assert.ok(Math.abs(hits[1]! - 2.98 / 6) < 1e-10);
-  const motor = new CapsuleMotor(
-    {
-      height: 1.75,
-      radius: 0.25,
-      stepHeight: 0.5,
-      minGroundY: 0.7,
-      gravity: 10,
-      jumpSpeed: 4,
-      waterDrag: 2,
-      buoyancy: 1.5,
-    },
-    instance,
-  );
+  const profile = {
+    height: 1.75,
+    radius: 0.25,
+    stepHeight: 0.5,
+    minGroundY: 0.7,
+    gravity: 10,
+    jumpSpeed: 4,
+    waterDrag: 2,
+    buoyancy: 1.5,
+  };
+  const min = [0.5, 0, 0.5] as const,
+    goal = [2.5, 0, 0.5] as const;
+  const nav = new Navigation({ min, top: 4, width: 5, depth: 1, pitch: 1 }, profile);
+  const field = nav.request(goal),
+    single = nav.request(goal, min),
+    beyond = nav.request([4.5, 0, 0.5], min);
+  nav.advance(lane, 1);
+  assert.equal(nav.route(single).status, 'pending');
+  nav.advance(lane, 20);
+  const route = nav.route(field, min);
+  assert.equal(route.status, 'path');
+  assert.deepEqual(route.points, [min, [1.5, 0.5, 0.5], goal]);
+  assert.deepEqual(nav.route(single).points, route.points);
+  assert.equal(nav.route(beyond).status, 'partial');
+  const followers = new NavigationCrowd({ capacity: 1 }, profile);
+  const moving = new CapsuleMotion([0.6, 0, 0.5]);
+  followers.follow(0, route, 2);
+  followers.sample(0, moving);
+  followers.steer(0.02);
+  assert.ok(followers.velocity(0)[0] > 0);
+  lane.evict(0, 0);
+  nav.advance(lane, 0);
+  assert.equal(route.status, 'stale');
+  followers.sample(0, moving);
+  followers.steer(0.02);
+  assert.equal(followers.velocity(0)[0], 0);
+  lane.publish(0, 0, [{ ...entity, body: course }]);
+  const motor = new CapsuleMotor(profile, instance);
   sim.ready(instance, { move: motor.move });
   sim.command({ kind: 'place', instance, frame: { ...entity.root, pos: [0.5, 0, 0.5] } });
   for (const [dx = 0, x = 0, y = 0, id] of trace) {

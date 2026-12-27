@@ -32,6 +32,7 @@ pub use gameplay::control::*;
 pub use gameplay::combat::*;
 pub use gameplay::mount::*;
 pub use gameplay::interact::*;
+pub use gameplay::navigation::*;
 pub use gameplay::view::*;
 
 /// Host-driven game interactions.
