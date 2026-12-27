@@ -491,9 +491,12 @@ export interface AshfoxRuntime {
   ): Promise<AshfoxVfxHandle | null>;
   loadSprite(id: string): Promise<AshfoxSprite>;
   loadSpriteAtlas(signal?: AbortSignal): Promise<AshfoxSpriteAtlas>;
+  readonly impacts: Pick<
+    AshfoxImpacts<AshfoxActor | AshfoxEntityWorld>,
+    'advance' | 'release' | 'bindings'
+  >;
+  readonly playImpact: AshfoxImpacts<AshfoxActor | AshfoxEntityWorld>['playImpact'];
   /** Fetch and validate the response table once for the current manifest. */
-  readonly impacts: AshfoxImpacts;
-  readonly playImpact: AshfoxImpacts['playImpact'];
   loadImpacts(): Promise<ImpactMatrix>;
   update(dt: number, cameraOrPos?: AshfoxCameraTarget): void;
   getManifest(): Promise<AshfoxManifest>;

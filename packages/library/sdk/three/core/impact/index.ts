@@ -7,13 +7,11 @@ import {
 } from '../../../spec/impact';
 import type { EntityCue } from '../../../spec/gameplay/entities';
 import type { FeedbackHandle, FeedbackRequest } from '../../../spec/gameplay/feedback';
-import type { AshfoxActor, AshfoxEntityWorld } from '../types';
 
-type ImpactOwner = AshfoxActor | AshfoxEntityWorld;
 type ImpactRoute = Pick<PlayImpact, 'weapon' | 'surface' | 'speed' | 'intensity' | 'seed'> & {
   slack: number;
 };
-type ImpactStream = { generation: number; seen: Set<string>; owner?: ImpactOwner };
+type ImpactStream = { generation: number; seen: Set<string>; owner?: object };
 export type ImpactPlayback = {
   hit: ReturnType<typeof resolveImpact>;
   emitter: object;
@@ -21,7 +19,7 @@ export type ImpactPlayback = {
   ready(): boolean;
   end(): void;
 };
-type ImpactDispatch = (
+type ImpactDispatch<ImpactOwner> = (
   request: FeedbackRequest,
   anchor: THREE.Object3D,
   owner: ImpactOwner | undefined,
@@ -32,7 +30,7 @@ type ImpactDispatch = (
 
 /** Feed fixed ticks before input. Only the host applies these values to the
  * participating motors and to a fresh presentation pose after aiming. */
-export class AshfoxImpacts {
+export class AshfoxImpacts<ImpactOwner extends object> {
   readonly bindings = new Map<string, ImpactRoute>();
   private readonly streams = new Map<string, ImpactStream>();
   private readonly active = new Map<
@@ -40,7 +38,7 @@ export class AshfoxImpacts {
     {
       stream: ImpactStream;
       owner?: object;
-      world?: AshfoxEntityWorld;
+      world?: object;
       handle: FeedbackHandle;
       start(): void;
     }
@@ -55,12 +53,23 @@ export class AshfoxImpacts {
     this.mount();
   }
   constructor(
-    private readonly dispatch: ImpactDispatch,
+    private readonly dispatch: ImpactDispatch<ImpactOwner>,
     private readonly ownership: (source?: ImpactOwner) => {
       owner?: object;
-      world?: AshfoxEntityWorld;
+      world?: object;
     },
   ) {}
+  register(load: () => Promise<ImpactMatrix>) {
+    return {
+      impacts: this,
+      playImpact: this.playImpact.bind(this),
+      loadImpacts: async () => {
+        const matrix = await load();
+        this.mount(matrix);
+        return matrix;
+      },
+    };
+  }
   mount(matrix?: ImpactMatrix) {
     if (matrix === this.matrix || (matrix && this.disposed)) return;
     for (const item of this.active.values()) item.handle.stop();
@@ -94,7 +103,7 @@ export class AshfoxImpacts {
   posed(
     cue: EntityCue,
     anchor: THREE.Object3D,
-    actor: AshfoxActor,
+    actor: ImpactOwner,
     period: number,
     route: ImpactRoute,
   ) {

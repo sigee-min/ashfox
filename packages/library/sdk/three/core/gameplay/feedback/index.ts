@@ -28,6 +28,10 @@ export function registerFeedback(
   return {
     ...playback,
     feedback,
+    invalidateSounds() {
+      feedback.impacts.mount();
+      playback.invalidateSounds();
+    },
     retireOwner(owner: object, stop = false) {
       feedback.retire(owner, stop);
       playback.retireOwner(owner);
