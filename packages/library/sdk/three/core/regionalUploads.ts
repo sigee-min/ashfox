@@ -58,6 +58,26 @@ export class RegionalUploads {
     }
   }
 
+  async texture(renderer: THREE.WebGLRenderer, texture: THREE.Texture, signal: AbortSignal) {
+    if (
+      !(texture instanceof THREE.CompressedTexture) ||
+      texture instanceof THREE.CompressedArrayTexture
+    )
+      return this.write(signal, () => renderer.initTexture(texture));
+
+    // Allocate immutable storage without Three submitting every mip in one call.
+    // Keep the source intact for context restoration and other clones.
+    await this.write(signal, () => {
+      texture.source.dataReady = false;
+      try {
+        renderer.initTexture(texture);
+      } finally {
+        texture.source.dataReady = true;
+      }
+    });
+    await writeRegionalLayer(renderer, this, signal, texture, undefined, texture);
+  }
+
   get available() {
     return this.spent < this.allowance;
   }
@@ -138,8 +158,8 @@ export async function writeRegionalLayer(
   renderer: THREE.WebGLRenderer,
   uploads: RegionalUploads,
   signal: AbortSignal,
-  texture: THREE.CompressedArrayTexture,
-  layer: number,
+  texture: THREE.CompressedTexture,
+  layer: number | undefined,
   decoded: THREE.CompressedTexture,
 ) {
   const format: number = texture.format;
@@ -151,10 +171,10 @@ export async function writeRegionalLayer(
     const { width, height, data } = mip;
     const target = texture.mipmaps[level]!;
     const bytes = new Uint8Array(data.buffer, data.byteOffset, data.byteLength);
-    const offset = bytes.length * layer;
+    const offset = bytes.length * (layer ?? 0);
     const rows = rgba ? height : Math.ceil(height / 4);
     const pitch = bytes.length / rows;
-    const step = Math.max(1, Math.floor((256 << 10) / pitch));
+    const step = Math.max(1, Math.floor((64 << 10) / pitch));
     for (let row = 0; row < rows; row += step) {
       const first = row * pitch;
       const part = bytes.subarray(first, first + step * pitch);
@@ -166,14 +186,33 @@ export async function writeRegionalLayer(
           __webglTexture?: WebGLTexture;
         };
         if (!handle || gl.isContextLost()) throw new Error('Regional texture storage lost');
-        new Uint8Array(
-          target.data.buffer,
-          target.data.byteOffset + offset + first,
-          part.length,
-        ).set(part);
-        renderer.state.bindTexture(gl.TEXTURE_2D_ARRAY, handle);
+        if (layer !== undefined)
+          new Uint8Array(
+            target.data.buffer,
+            target.data.byteOffset + offset + first,
+            part.length,
+          ).set(part);
+        renderer.state.bindTexture(
+          layer === undefined ? gl.TEXTURE_2D : gl.TEXTURE_2D_ARRAY,
+          handle,
+        );
         try {
-          if (rgba)
+          if (layer === undefined) {
+            if (rgba)
+              gl.texSubImage2D(
+                gl.TEXTURE_2D,
+                level,
+                0,
+                y,
+                width,
+                count,
+                gl.RGBA,
+                gl.UNSIGNED_BYTE,
+                part,
+              );
+            else
+              gl.compressedTexSubImage2D(gl.TEXTURE_2D, level, 0, y, width, count, internal!, part);
+          } else if (rgba)
             gl.texSubImage3D(
               gl.TEXTURE_2D_ARRAY,
               level,

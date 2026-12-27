@@ -228,7 +228,7 @@ class RegionalWorld {
   private activeCamera: ResolvedCamera | undefined;
   private disposed = false;
   /** Programs are started once the look they are made for stands. */
-  private precompiles = false;
+  private entered = false;
   private preparation?: Promise<void>;
   private sky: THREE.Mesh | undefined;
   private releaseSky?: () => void;
@@ -354,10 +354,11 @@ class RegionalWorld {
       this.textures,
       (archetype, error) => this.failures.push({ label: archetype.id, error }),
       life.signal,
-      (texture) =>
-        this.textures.uploads.write(life.signal, () => this.renderer.initTexture(texture)),
+      (texture, signal) => this.textures.uploads.texture(this.renderer, texture, signal),
       (key, model, current) =>
-        this.draw.prepare(key, model, current, (wanted) => this.programs.linked(wanted)),
+        this.draw.prepare(key, model, current, (wanted) =>
+          this.entered ? this.programs.linked(wanted) : undefined,
+        ),
       (key, release) => {
         this.draw.forget(key);
         this.draw.slots.defer(release);
@@ -383,7 +384,7 @@ class RegionalWorld {
       async (current, data, signal) => {
         const valid = this.draw.slots.capture(data);
         await Promise.all([
-          this.programs.linked(current),
+          this.entered && this.programs.linked(current),
           this.textures.uploads.geometry(
             this.renderer,
             data.meshes,
@@ -537,14 +538,16 @@ class RegionalWorld {
           ? this.ensurePost().prewarm(scene, options.camera, { producers: this.producers })
           : undefined;
       this.preparation = start;
-      await Promise.all([this.enter(), start]);
-      this.actors.update(0, this.activeTime);
+      // Start sky programs while the spawn ring is being decoded. Incoming
+      // meshes bind to the same atmosphere as later streamed replacements.
       if (options.enableAtmosphere ?? Boolean(this.renderer)) {
         this.attachAtmosphere(this.renderer, options.camera);
       }
+      await Promise.all([this.enter(), start, this.programs.linked()]);
+      this.actors.update(0, this.activeTime);
       if (this.post && options.camera instanceof THREE.PerspectiveCamera)
         this.preparation = this.post.prewarm(scene, options.camera, { producers: this.producers });
-      this.precompiles = true;
+      this.entered = true;
       this.compile(root);
       await this.appear();
       signal?.throwIfAborted();
@@ -620,10 +623,14 @@ class RegionalWorld {
 
   /** Starts the programs of new objects before the frame that first draws them. */
   private compile(holder: THREE.Object3D): void {
-    if (!this.precompiles || !this.attachedCamera) return;
-    if (holder !== this.root) this.programs.prepareRooms(holder, this.attachedCamera);
+    if (!this.attachedCamera) return;
+    if (this.entered && holder !== this.root)
+      this.programs.prepareRooms(holder, this.attachedCamera);
     this.producers?.hookGi(holder);
     this.programs.start(holder, this.attachedCamera, !!this.post);
+    // At entry, link the batch together in appear(). Waiting for each mesh
+    // here would stall the remaining reads behind the first shader.
+    if (!this.entered) return;
     // The first compile supplies the relief fade distance. Select near and far
     // instances now, before compiling the variants the post graph will draw.
     if (holder === this.root) {
@@ -1081,7 +1088,7 @@ class RegionalWorld {
     this.applyAtmo(true);
     if (this.sky && this.attachedCamera)
       this.programs.start(this.sky, this.attachedCamera, !!this.post);
-    if (this.precompiles) {
+    if (this.entered) {
       this.compile(this.root);
       void this.programs
         .linked()
