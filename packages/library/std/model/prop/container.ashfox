@@ -6,7 +6,7 @@ joint lid{parent=root;leaf=hinge_x;role=prop;channels=rotation;}
 }
 export skeleton ChestSkeleton : ChestRig{
 bind root{parent_origin=(0,0,0);}
-bind lid{parent_origin=(0,7u,4u);}
+bind lid{parent_origin=(0,10u,4u);}
 }
 export resource ChestSurface : surface_contract{
 chart base { layout = box;}
@@ -20,7 +20,7 @@ export motion lid_open : ChestRig{ purpose = action;
 duration=1s;fps=24;loop=once;
 track lid.rotation{
 key 0s=(0,0,0)catmullrom;
-key 0.5s=(72deg,0,0)catmullrom;
+key 0.5s=(86deg,0,0)catmullrom;
 key 1s=(0,0,0)catmullrom;
 }
 }

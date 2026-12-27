@@ -1,3 +1,4 @@
+import { measureModelParts } from '../../src/model/collider';
 import { buildStandaloneWorkspace } from '../../src/project/directory/slice';
 import { compileDirectoryWorkspace } from '../support/camera';
 import { cameraSpec, lookSpec, STD_INDEX } from '../support/defaults';
@@ -169,6 +170,35 @@ const audit = (spec: string) => {
     const bay = product.telemetry?.spaces?.find((s) => s.role === 'cargo');
     assert.deepEqual(bay?.load, [4 / 16, 3 / 16, 4 / 16], name);
     if (name === 'spruce_chest') assert.deepEqual([bay?.clip, bay?.time], ['lid_open', 0.5]);
+  }
+  const { scene, animations } = product.model;
+  const tracks = Object.values(animations).flatMap((clip) => Object.values(clip.channels));
+  for (const { targetNodeId, keys } of tracks) {
+    const joint = scene.nodes[targetNodeId];
+    if (joint?.kind !== 'bone' || !joint.leaf?.startsWith('hinge')) continue;
+    const axis = 'xyz'.indexOf(joint.leaf.at(-1)!);
+    const angles = keys.map((k) => (Number(k.value[axis]) * Math.PI) / 180);
+    const [lo, hi] = [Math.min(0, ...angles), Math.max(0, ...angles)];
+    const { min, max } = profile.bounds;
+    for (const { node, local } of measureModelParts(scene)) {
+      if (node.parentId !== joint.id) continue;
+      for (const v of local)
+        for (const i of [0, 2] as const) {
+          if (i === axis) continue;
+          // Wall placement aligns the back to max Z and centres the width.
+          const span = Math.ceil(max[i] - min[i]);
+          const end = i === 2 ? max[i] : (min[i] + max[i] + span) / 2;
+          const [a, b] = [v[i], v[3 - axis - i]! * ((axis + 1) % 3 === i ? -1 : 1)];
+          const phase = Math.atan2(b, a);
+          const tests = [lo, hi];
+          for (let t = phase + Math.ceil((lo - phase) / Math.PI) * Math.PI; t < hi; t += Math.PI)
+            tests.push(t);
+          for (const t of tests) {
+            const x = (joint.transform.pivot[i] + a * Math.cos(t) + b * Math.sin(t)) / 16;
+            assert.ok(x >= end - span - 1e-9 && x <= end + 1e-9, name + ' ' + node.id + ' ' + x);
+          }
+        }
+    }
   }
   const control = controls.get(name);
   if (control) {

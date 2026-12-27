@@ -1541,11 +1541,11 @@ const run = async (root: string): Promise<void> => {
     placement: placed!.id,
     generation: spatial.revision.generation,
     leaf: 'lid',
-    value: 72,
+    value: 86,
     expectedRevision: 0,
   };
   const sight = {
-    origin: [placed!.x, placed!.y / 2 + 1.5, placed!.z],
+    origin: [placed!.x, placed!.y / 2 + 1.5, placed!.z - design.pivot[1]],
     probe: { kind: 'point' },
     path: { kind: 'cast', direction: [0, -1, 0], travel: 1.25 },
     layers: ['model'],

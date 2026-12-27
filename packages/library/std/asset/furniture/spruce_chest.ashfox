@@ -18,6 +18,8 @@ model spruce_chest {
         cube boxBack { at = (-8u, 2u, 3u); size = (16u, 5u, 1u); surface = skin.oak1; }
         cube boxLeft { at = (-8u, 2u, -4u); size = (1u, 5u, 7u); surface = joinery.end; }
         cube boxRight { at = (7u, 2u, -4u); size = (1u, 5u, 7u); surface = joinery.end; }
+        cube skirtBack { at = (-8u, 7u, 3u); size = (16u, 2u, 1u); surface = joinery.trim; }
+        cube hingeRail { at = (-9u, 9u, 3u); size = (18u, 1u, 1u); surface = joinery.rail; }
         locator store {
           role = "cargo"; at = (0u, 2u, -2u);
           capacity = (14u, 5u, 4u); load = (4u, 3u, 4u);
@@ -27,10 +29,10 @@ model spruce_chest {
       }
       bone lid {
         cube skirtFront { at = (-8u, 7u, -5u); size = (16u, 2u, 1u); surface = joinery.trim; }
-        cube skirtBack { at = (-8u, 7u, 3u); size = (16u, 2u, 1u); surface = joinery.trim; }
         cube skirtLeft { at = (-8u, 7u, -4u); size = (1u, 2u, 7u); surface = joinery.trimEnd; }
         cube skirtRight { at = (7u, 7u, -4u); size = (1u, 2u, 7u); surface = joinery.trimEnd; }
-        cube lid { at = (-9u, 9u, -5u); size = (18u, 2u, 9u); surface = joinery.top; }
+        cube lining { at = (-9u, 9u, -5u); size = (18u, 1u, 8u); surface = joinery.lining; }
+        cube lid { at = (-9u, 10u, -5u); size = (18u, 1u, 9u); surface = joinery.top; }
         cube lock { at = (-1u, 7u, -6u); size = (2u, 3u, 1u); surface = skin.brass1; }
       }
     }
