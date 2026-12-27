@@ -113,28 +113,39 @@ fn setup(mut commands: Commands, assets: Res<AssetServer>) {
             .iter()
             .enumerate()
         {
-            let y = top + 40. + row as f32 * (28. + n(&theme["spacing"]["gap"]));
-            draw(&button["states"][*state], left, y, width, 28.);
+            let y = top + 40. + row as f32 * (32. + n(&theme["spacing"]["gap"]));
+            draw(&button["states"][*state], left, y, width, 32.);
             labels.push((
                 font,
                 "장비 EQUIP",
                 left + ((width + n(&padding[3]) - n(&padding[1])) / 2.).floor(),
-                y + ((28. + n(&padding[0])
-                    - n(&padding[2])
-                    - n(&fonts[font]["baseline"])
-                    - n(&fonts[font]["descent"]))
-                    / 2.)
-                    .floor(),
+                y + ((32. + n(&padding[0]) - n(&padding[2])) / 2.).floor(),
                 true,
             ));
         }
-        let mut y = 222.;
+        let mut y = 230.;
         let sample: Vec<(&str, &str)> = serde_json::from_str(include_str!("skins.json")).unwrap();
         for (id, content) in sample {
             labels.push((id, content, left, y, false));
+            if id == "damage" {
+                let face = &fonts[id];
+                commands.spawn((
+                    GlobalZIndex(1),
+                    BackgroundColor(Color::srgb_u8(228, 221, 207)),
+                    Node {
+                        position_type: PositionType::Absolute,
+                        left: px(x0 + 120. * scale),
+                        top: px(16. + (y - 2.) * scale),
+                        width: px(width / 2. * scale),
+                        height: px((n(&face["baseline"]) + n(&face["descent"]) + 4.) * scale),
+                        ..default()
+                    },
+                ));
+                labels.push((id, content, 122., y, false));
+            }
             y += n(&fonts[id]["lineAdvance"]);
         }
-        for (id, line, mut x, y, center) in labels {
+        for (id, line, mut x, mut y, center) in labels {
             let face = &fonts[id];
             let mut prev = None;
             let mut pen = 0.;
@@ -156,19 +167,29 @@ fn setup(mut commands: Commands, assets: Res<AssetServer>) {
                 }
                 prev = g["scalar"].as_u64();
                 if !g["rect"].is_null() {
-                    run.push((pen, g));
+                    let dx = pen + n(&g["bearing"]["x"]);
+                    let dy = n(&face["baseline"]) - g["bearing"]["y"].as_i64().unwrap() as f32;
+                    run.push((
+                        Rect::new(dx, dy, dx + n(&g["rect"]["w"]), dy + n(&g["rect"]["h"])),
+                        g,
+                    ));
                 }
                 pen += n(&g["advance"]);
             }
             if center {
-                x -= (pen / 2.).floor();
+                let ink = run
+                    .iter()
+                    .fold(Rect::EMPTY, |bounds, (rect, _)| bounds.union(*rect));
+                x -= ink.center().x.ceil();
+                y -= ink.center().y.ceil();
             }
-            for (dx, g) in run {
+            for (rect, g) in run {
                 let p = &g["rect"];
                 let path = face["pages"][n(&g["page"]) as usize].as_str().unwrap();
                 let origin = Vec2::new(n(&p["x"]), n(&p["y"]));
                 let size = Vec2::new(n(&p["w"]), n(&p["h"]));
                 commands.spawn((
+                    GlobalZIndex(2),
                     ImageNode {
                         image: assets.load(path.to_owned()),
                         rect: Some(Rect::from_corners(origin, origin + size)),
@@ -176,11 +197,8 @@ fn setup(mut commands: Commands, assets: Res<AssetServer>) {
                     },
                     Node {
                         position_type: PositionType::Absolute,
-                        left: px(x0 + (x + dx + n(&g["bearing"]["x"])) * scale),
-                        top: px(16.
-                            + (y + n(&face["baseline"])
-                                - g["bearing"]["y"].as_i64().unwrap() as f32)
-                                * scale),
+                        left: px(x0 + (x + rect.min.x) * scale),
+                        top: px(16. + (y + rect.min.y) * scale),
                         width: px(size.x * scale),
                         height: px(size.y * scale),
                         ..default()

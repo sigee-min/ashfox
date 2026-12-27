@@ -88,43 +88,54 @@
           const g = font.glyphs.find((g) => g.scalar === c.codePointAt(0));
           pen += font.kerning.find((k) => k.left === prev && k.right === g.scalar)?.adjust ?? 0;
           prev = g.scalar;
-          const dx = pen;
+          const dx = pen + (g.bearing?.x ?? 0);
           pen += g.advance;
-          return { g, dx };
-        });
-        if (center) x -= Math.floor(pen / 2);
-        for (const { g, dx } of run) {
+          return { g, dx, dy: font.baseline - (g.bearing?.y ?? 0) };
+        }).filter(({ g }) => g.rect);
+        if (center) {
+          const left = Math.min(...run.map(({ dx }) => dx));
+          const right = Math.max(...run.map(({ dx, g }) => dx + g.rect.w));
+          const top = Math.min(...run.map(({ dy }) => dy));
+          const bottom = Math.max(...run.map(({ dy, g }) => dy + g.rect.h));
+          x -= Math.ceil((left + right) / 2);
+          y -= Math.ceil((top + bottom) / 2);
+        }
+        for (const { g, dx, dy } of run) {
           const p = g.rect;
-          if (p)
-            ctx.drawImage(
-              pages.get(font.pages[g.page]),
-              p.x,
-              p.y,
-              p.w,
-              p.h,
-              x + dx + g.bearing.x,
-              y + font.baseline - g.bearing.y,
-              p.w,
-              p.h,
-            );
+          ctx.drawImage(
+            pages.get(font.pages[g.page]),
+            p.x,
+            p.y,
+            p.w,
+            p.h,
+            x + dx,
+            y + dy,
+            p.w,
+            p.h,
+          );
         }
       }
       const font = tokens.fonts[button.font];
       states.forEach((state, row) => {
-        const y = top + 40 + row * (28 + spacing.gap);
-        draw(button.states[state], left, y, w, 28);
+        const y = top + 40 + row * (32 + spacing.gap);
+        draw(button.states[state], left, y, w, 32);
         text(
           font,
           '장비 EQUIP',
           left + Math.floor((w + l - r) / 2),
-          y + Math.floor((28 + t - b - font.baseline - font.descent) / 2),
+          y + Math.floor((32 + t - b) / 2),
           true,
         );
       });
-      let y = 222;
+      let y = 230;
       for (const [id, content] of lines) {
         const face = tokens.fonts[id];
         text(face, content, left, y);
+        if (id === 'damage') {
+          ctx.fillStyle = '#e4ddcf';
+          ctx.fillRect(120, y - 2, w / 2, face.baseline + face.descent + 4);
+          text(face, content, 122, y);
+        }
         y += face.lineAdvance;
       }
     }

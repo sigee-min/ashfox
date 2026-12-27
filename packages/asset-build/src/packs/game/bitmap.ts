@@ -37,7 +37,7 @@ const compoundVowels = new Map([
 function paintComponent(designs: Designs, grid: string[][], at: string) {
   return function put(part: string, key: string, x: number, y: number) {
     const rows = mask(designs[part]?.[key], at + '/' + part + '/' + key);
-    if (rows.length + y > 14 || rows[0]!.length + x > 13)
+    if (rows.length + y > grid.length || rows[0]!.length + x > grid[0]!.length)
       fontError(at, 'component outside Hangul grid');
     rows.forEach((row, i) => {
       for (const [j, c] of [...row].entries()) if (c !== '.') grid[i + y]![x + j] = c;
@@ -54,21 +54,23 @@ function hangul(designs: Designs, offset: number, at: string) {
   const compound = compoundVowels.get(medial);
   const horizontal = [8, 12, 13, 17, 18].includes(medial);
   const layout = horizontal ? 'above' : compound ? 'corner' : 'side';
-  const grid = Array.from({ length: 14 }, () => Array<string>(13).fill('.'));
+  const grid = Array.from({ length: 12 }, () => Array<string>(12).fill('.'));
   const put = paintComponent(designs, grid, at);
   put(layout + suffix, 'i' + initial, horizontal ? 1 : 0, final || compound || horizontal ? 0 : 1);
   if (!horizontal) put('vowel' + suffix, 'v' + (compound?.[1] ?? medial), 8, 0);
   if (horizontal || compound) {
-    const bar = compound?.[0] ?? medial;
-    put(
-      horizontal ? 'bar' : 'short',
-      'v' + bar,
-      0,
-      final && initial === 18 && bar !== 18 ? 7 : final ? 6 : 10,
-    );
+    put(horizontal ? 'bar' : 'short', 'v' + (compound?.[0] ?? medial), 0, final ? 5 : 8);
   }
-  if (final) put('bottom', 'f' + final, 1, 9);
-  return { rows: grid.map((row) => row.join('')), advance: designs.face!.advance, top: 0 };
+  // Stacked forms share the medial rule with the densest trailing strokes.
+  if (final) {
+    if (horizontal || compound) put('stack', 'f' + final, 0, 6);
+    else put('bottom', 'f' + final, 0, 7);
+  }
+  return {
+    rows: grid.map((row) => row.join('')),
+    advance: designs.face!.advance,
+    top: 0,
+  };
 }
 
 function count(v: unknown, at: string, min = 0) {

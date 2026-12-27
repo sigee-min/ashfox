@@ -160,7 +160,7 @@ const main = async () => {
   );
   assert.deepEqual(glyphs[0], { scalar: 32, advance: 4 });
   assert.equal(glyphs[1].advance, 6);
-  for (const scale of [1, 2]) assert.equal((baseline - glyphs[1].bearing.y) * scale, 5 * scale);
+  for (const scale of [1, 2]) assert.equal((baseline - glyphs[1].bearing.y) * scale, 3 * scale);
   body.samples = ['🌙 강감갈간각가가'];
   writeWorkspace(project, config);
   const again = await build();
@@ -168,7 +168,7 @@ const main = async () => {
     assert.deepEqual(again.artifacts.find((a) => a.path.endsWith('/' + path))!.bytes, file(path));
   for (const [patch, error] of [
     [{ samples: ['雪'] }, /body.*U\+96EA/],
-    [{ pageSize: 16 }, /body.*pageSize/],
+    [{ pageSize: 8 }, /body.*pageSize/],
     [{ ranges: [[0xe000, 0x10ffff]] }, /ranges.*budget/],
     [{ fallbacks: ['body'] }, /cycle/],
     [{ ranges: [[0xd800, 0xdfff]] }, /scalar range/],
