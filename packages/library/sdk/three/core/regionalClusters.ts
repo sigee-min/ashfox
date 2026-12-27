@@ -306,12 +306,16 @@ export class ClusterDraw {
   reach(relief: RegionalRelief, world: THREE.Matrix4) {
     if (!this.far) return;
     let changed = false;
+    let reached = 0;
     for (const span of this.data.spans) {
       const near = relief.near(this.box.copy(span.bounds).applyMatrix4(world));
+      if (near) reached++;
       if (span.near === near) continue;
       span.near = near;
       changed = true;
     }
+    this.mesh.visible = reached > 0;
+    this.far.visible = reached < this.data.spans.length;
     if (changed) for (const views of this.views) for (const view of views.values()) view.count = -1;
   }
 

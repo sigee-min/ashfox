@@ -553,8 +553,8 @@ class RegionalWorld {
       this.actors.update(0, this.activeTime);
       if (this.post && options.camera instanceof THREE.PerspectiveCamera)
         this.preparation = this.post.prewarm(scene, options.camera, { producers: this.producers });
-      this.entered = true;
       this.compile(root);
+      this.entered = true;
       await this.appear();
       signal?.throwIfAborted();
       return handle;
@@ -587,10 +587,10 @@ class RegionalWorld {
             this.floraEnvironment,
             meshes,
           ),
-        compile: (holder, kind) => {
+        compile: (holder) => {
           water.prepare(holder);
-          // Entry compiles all terrain together on the root. Start model links during reads.
-          if (this.entered || kind === 'model') this.compile(holder);
+          // Entry prepares the occupied batches together after placement.
+          if (this.entered) this.compile(holder);
         },
         uniformsOf: (material) =>
           (
@@ -631,18 +631,31 @@ class RegionalWorld {
   /** Starts the programs of new objects before the frame that first draws them. */
   private compile(holder: THREE.Object3D): void {
     if (!this.attachedCamera) return;
-    if (this.entered && holder !== this.root)
-      this.programs.prepareRooms(holder, this.attachedCamera);
+    // Three compiles invisible meshes too. At entry reach() has already split
+    // the occupied batches. Keep empty twins out of every pass, including post.
+    const entry = holder === this.root && !this.entered;
+    const batch = entry ? new THREE.Group() : holder;
+    if (entry) {
+      holder.traverseVisible((object) => {
+        if (
+          object instanceof THREE.Mesh &&
+          (!(object instanceof THREE.InstancedMesh) || object.count)
+        )
+          batch.children.push(object);
+      });
+    }
+    const camera = this.attachedCamera;
+    if (batch !== this.root) this.programs.prepareRooms(batch, camera);
     this.producers?.hookGi(holder);
-    this.programs.start(holder, this.attachedCamera, !!this.post);
-    // At entry, link the batch together in appear(). Waiting for each mesh
-    // here would stall the remaining reads behind the first shader.
-    if (!this.entered) return;
-    // The first compile supplies the relief fade distance. Select near and far
-    // instances now, before compiling the variants the post graph will draw.
+    this.programs.start(batch, camera, !!this.post);
     if (holder === this.root) {
-      this.draw.reach(resolveCameraWorldPosition(this.attachedCamera, this.cameraPosition));
-      this.programs.prepareRooms(holder, this.attachedCamera);
+      if (this.entered) this.draw.reach(resolveCameraWorldPosition(camera, this.cameraPosition));
+      this.programs.prepareRooms(batch, camera);
+      if (entry)
+        this.draw.withDoorRelief(batch, (doors) => {
+          this.programs.start(doors, camera, !!this.post);
+          this.programs.prepareRooms(doors, camera);
+        });
     }
     if (this.post && this.attachedCamera instanceof THREE.PerspectiveCamera) {
       const task = this.post.prewarm(
@@ -650,7 +663,7 @@ class RegionalWorld {
         this.attachedCamera,
         { producers: this.producers },
         {
-          holder,
+          holder: batch,
           sky: holder === this.root ? this.sky : undefined,
           water:
             holder === this.root && this.world.water.length
@@ -662,7 +675,7 @@ class RegionalWorld {
       task.catch((error: unknown) => this.failures.push({ label: 'post preparation', error }));
     }
     this.programs.track(
-      this.lighting.compilePointShadows(this.options.renderer, holder, this.attachedCamera),
+      this.lighting.compilePointShadows(this.options.renderer, batch, this.attachedCamera),
     );
   }
 

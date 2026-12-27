@@ -128,7 +128,6 @@ export function createActorPose(all: ReadonlyMap<string, THREE.Object3D>) {
     j.node.quaternion.copy(j.rest).multiply(q.setFromAxisAngle(v.normalize(), angle));
   }
   return {
-    grip: true,
     hit,
     recoil,
     setAim(y: number, p: number, ly = 0, lp = 0) {
@@ -137,7 +136,6 @@ export function createActorPose(all: ReadonlyMap<string, THREE.Object3D>) {
       look.set(lp, ly, 0).multiplyScalar(THREE.MathUtils.DEG2RAD);
     },
     clear() {
-      this.grip = false;
       turn.setScalar(0);
       look.setScalar(0);
       hit.clear();

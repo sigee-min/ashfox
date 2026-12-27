@@ -70,7 +70,7 @@ interface RegionalDrawDeps {
   /** What a compiled material reads, for the distances that only its program knows. */
   readonly uniformsOf: RegionalUniformsOf;
   /** Starts the programs of a new instance set, so no level waits for its first draw. */
-  readonly compile: (holder: THREE.Object3D, kind: 'tile' | 'model') => void;
+  readonly compile: (holder: THREE.Object3D) => void;
 }
 
 const texturesOf = (material: THREE.Material): THREE.Texture[] =>
@@ -1012,7 +1012,7 @@ class RegionalDraw {
     this.pairsOf.set(data, this.binder.bind(data.root, data.meshes));
     for (const mesh of data.root.children)
       if (mesh instanceof THREE.Mesh) this.visibility.bind(mesh);
-    this.deps.compile(data.root, 'tile');
+    this.deps.compile(data.root);
   }
 
   /** Readies an archetype as its model arrives, before the frame that first shows it. */
@@ -1026,7 +1026,7 @@ class RegionalDraw {
     const set = this.setFor(key, model, 1);
     let ready = false;
     try {
-      this.deps.compile(set.holder, 'model');
+      this.deps.compile(set.holder);
       await linked(current);
       ready = current();
     } finally {
@@ -1150,6 +1150,31 @@ class RegionalDraw {
       mesh.instanceMatrix.needsUpdate = true;
       mesh.computeBoundingSphere();
     });
+  }
+
+  /** The approach to a closed door can switch relief before the interior arrives.
+   * Compile the other material on the occupied mesh, without submitting its empty twin. */
+  withDoorRelief(occupied: THREE.Object3D, prepare: (doors: THREE.Group) => void): void {
+    const active = new Set(occupied.children);
+    const doors = new THREE.Group();
+    const saved = new Map<THREE.InstancedMesh, THREE.Material | THREE.Material[]>();
+    try {
+      for (const set of this.sets.values()) {
+        if (!set.closedPlacements.length) continue;
+        set.far.forEach((far, i) => {
+          const near = set.meshes[i]!;
+          if (!far || active.has(near) === active.has(far)) return;
+          const [mesh, other] = active.has(near) ? [near, far] : [far, near];
+          saved.set(mesh, mesh.material);
+          openAir(other, true);
+          mesh.material = other.material;
+          doors.children.push(mesh);
+        });
+      }
+      if (doors.children.length) prepare(doors);
+    } finally {
+      for (const [mesh, material] of saved) mesh.material = material;
+    }
   }
 
   /** Writes depth only for what relief can show on, seen from an eye in world space. */
@@ -1586,7 +1611,7 @@ class RegionalDraw {
       part.castShadow = sources[0]!.part.castShadow;
       cluster.bind(part);
     }
-    deps.compile(holder, 'model');
+    deps.compile(holder);
     return cluster;
   }
 

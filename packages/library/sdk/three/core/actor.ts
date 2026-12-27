@@ -151,6 +151,7 @@ interface LayerEngine {
   cueOwner: object;
   generation: number;
   actorTime: number;
+  gripRequested: boolean;
   pose: ReturnType<typeof createActorPose>;
   readonly equipped: Map<string, AshfoxActor>;
 }
@@ -516,7 +517,7 @@ function applyPose(eng: LayerEngine) {
   const active = ownsLayer(eng, full) ? full : upper.action && upper.weight ? upper : base;
   const owner = active.owner;
   const grip =
-    eng.pose.grip &&
+    eng.gripRequested &&
     eng.equipped.size > 0 &&
     actorAllows(owner, 'grip') &&
     !active.stopWhenWeightZero &&
@@ -924,7 +925,6 @@ export function prepareCrowdLayer(
     slot.action = action.reset().play();
     slot.cues = cues;
     eng.layers.full = slot;
-    eng.pose.grip = true;
     eng.generation = slot.generation;
     applyPose(eng);
   };
@@ -1017,7 +1017,6 @@ const startEngineClip = (
   action.setEffectiveTimeScale(timeScale);
   action.time = nextTime;
   action.play();
-  if (layer !== 'base') eng.pose.grip = true;
   slot.clipName = actionName;
   slot.sourceClip = clip;
   slot.action = action;
@@ -1151,6 +1150,7 @@ function actorPlayback(
 ): Pick<
   AshfoxActor,
   | 'play'
+  | 'setGrip'
   | 'setAim'
   | 'setReaction'
   | 'setReactionWeight'
@@ -1167,6 +1167,9 @@ function actorPlayback(
       const action = startEngineClip(eng, clip, clipName, playOpts);
       holdLodForLayers();
       return action;
+    },
+    setGrip(enabled) {
+      if (alive()) eng.gripRequested = enabled;
     },
     setAim(yaw, pitch, lookYaw, lookPitch) {
       if (alive()) eng.pose.setAim(yaw, pitch, lookYaw, lookPitch);
@@ -1228,7 +1231,7 @@ export const commitEquippedChild = (
   const { equipped } = eng;
   if (mount.userData.ashfox?.hook?.props?.role === 'grip') {
     if (equipped.has(socket)) eng.pose.clear();
-    eng.pose.grip = true;
+    eng.gripRequested = child !== null;
   }
   const previous = equipped.get(socket);
   if (previous) releaseEquipment(previous);
@@ -1267,6 +1270,7 @@ export function createActorInstance(
     cueOwner: {},
     generation: 0,
     actorTime: 0,
+    gripRequested: false,
     equipped: new Map(),
   };
   let hostRig: AshfoxRigMeta | undefined = readAshfoxRigMeta(root, asset.rig);
@@ -1527,9 +1531,7 @@ export function createActorInstance(
       applyPose(eng);
       return result;
     },
-    unequip(socket) {
-      unequipSocket(socket);
-    },
+    unequip: unequipSocket,
     unequipAllArmor() {
       armorUnequipSeq += 1;
       equipGen.invalidateMatching((s) => s.startsWith('armor_'));
@@ -1562,6 +1564,7 @@ export function createActorInstance(
       const name = clipName ?? collapseAction(actions);
       const clip = name && requiredAction(actions, name, id);
       lifecycle = 'dying';
+      eng.gripRequested = false;
       eng.pose.clear();
       deathOpts = opts;
       deathTimer = 0;

@@ -366,7 +366,6 @@ pub(super) fn action(world: &mut World, id: Entity, next: Option<EntityAction>) 
             actor.stop_layer(ActorLayer::Full, 0., &mut player)
         };
         if result.is_ok() {
-            actor.controls.grip = next.is_some();
             pose.action = next;
         }
     });

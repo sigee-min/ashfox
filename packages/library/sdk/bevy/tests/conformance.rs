@@ -1,6 +1,8 @@
 //! Integration conformance tests for `ashfox-bevy` (`AshfoxPlugins`, ordering, lifecycle).
 use ashfox_bevy::{animation::*, foundation::*, *};
 use bevy::{math::DVec3, prelude::*, state::state_scoped::DespawnOnExit};
+use gameplay::entities::{EntityCommand::*, *};
+use {AnimationPlayer as Ap, AshfoxAnimationActor as Act, AshfoxGraphCache as Gc};
 use {AshfoxChangeQueue as CQ, AshfoxInstanceMap as IM, AshfoxSet as S, AshfoxWorldPhase::*};
 use {JointRole::*, LimbKind::Leg, std::time::Duration};
 #[derive(Resource, Default)]
@@ -17,7 +19,6 @@ fn go(a: &mut App, p: AshfoxWorldPhase, n: usize) {
 }
 #[test]
 fn plugin_group_schedule_lifecycle_actors_origin() {
-    use {AnimationPlayer as Ap, AshfoxAnimationActor as Act, AshfoxGraphCache as Gc};
     use {AshfoxAnimationPlugin as An, AshfoxAssetsPlugin as As};
     use {AshfoxLookPlugin as Lk, AshfoxOriginPlugin as Or, AshfoxRuntimePlugin as Rt};
     use {AshfoxRegionalPlugin as St, AshfoxSocketAttachment as Att, JointDef as J};
@@ -181,7 +182,6 @@ fn plugin_group_schedule_lifecycle_actors_origin() {
         assert!(a.world().get_entity(id).is_err());
         a.world_mut().remove_resource::<audio::AshfoxSounds>();
     }
-    use gameplay::entities::{EntityCommand::*, *};
     use gameplay::feedback::*;
     a.update();
     let w = a.world_mut();
@@ -220,8 +220,7 @@ fn plugin_group_schedule_lifecycle_actors_origin() {
         );
     }
     let step = |w: &mut World| w.run_schedule(FixedUpdate);
-    step(w);
-    step(w);
+    (0..2).for_each(|_| step(w));
     assert!(w.resource::<IM>().resident(&tool));
     assert_eq!(w.get::<Transform>(bone).unwrap().translation.x, 0.25);
     let mut playback = w.query::<(Entity, &Feedback)>();
@@ -280,15 +279,14 @@ fn plugin_group_schedule_lifecycle_actors_origin() {
     #[cfg(feature = "client")]
     assert!(pulses(w).is_empty());
     w.resource_mut::<IM>().command(&actor, Resident(true));
-    for _ in 0..7 {
-        step(w);
-    }
+    (0..7).for_each(|_| step(w));
     let end = w.get::<EntityPose>(host).unwrap().action.as_ref();
     let x = w.get::<Transform>(bone).unwrap().translation.x;
     let data = include_str!("../../spec/timeline.json");
     let trace: serde_json::Value = serde_json::from_str(data).unwrap();
     let state = serde_json::json!([end.map(|v| &v.clip), x]);
     assert_eq!(state, trace["entities"]["released"]);
+    assert!(w.get::<Act>(host).unwrap().controls.grip);
     let play = |name| Play(EntityAction::new(name));
     let mut repeat = EntityAction::new("w");
     repeat.looping = Some(true);
@@ -351,6 +349,44 @@ fn plugin_group_schedule_lifecycle_actors_origin() {
     assert!(m.resident(&tool) && a.world().get::<ChildOf>(id).is_none());
     let pose = a.world().get::<EntityPose>(id).unwrap();
     assert_eq!(pose.current.translation.x, 1.);
+}
+#[cfg(feature = "client")]
+fn equipped_grip(w: &mut World, host: Entity, tool: Entity) {
+    let [actor, item] = [host, tool].map(|id| w.get::<AshfoxInstance>(id).unwrap().clone());
+    let sockets = w.get::<AshfoxSocketMap>(host).unwrap();
+    let hand = sockets.cue_target("off_hand").unwrap();
+    let equip = Equip(actor.clone(), SocketId::new("main_hand").unwrap());
+    w.resource_mut::<IM>().command(&item, equip);
+    w.insert_resource(Time::<Fixed>::from_seconds(0.05));
+    // Three.js off_hand positions after each fixed step sequence, without a base clip.
+    let idle = [0.14798, 0.86092, -0.13411];
+    for (op, ticks, grip, pos) in [
+        ("reload", 1, true, [-0.01763, 1.51252, -0.52021]),
+        ("missing", 1, true, [0.00045, 1.48612, -0.52019]),
+        ("wait", 12, true, [-0.28488, 1.43931, -0.52429]),
+        ("wait", 15, true, idle),
+        ("off", 1, false, [-0.34375, 0.65625, -0.0625]),
+        ("reload", 1, false, [0.01178, 1.50641, -0.52030]),
+        ("on", 1, true, [0.00045, 1.48612, -0.52019]),
+        ("reload", 1, true, [-0.01763, 1.51252, -0.52021]),
+        ("cancel", 1, true, idle),
+        ("reload", 1, true, [-0.01763, 1.51252, -0.52021]),
+        ("detach", 1, false, [0.02291, 1.48109, -0.52385]),
+        ("wait", 28, false, [-0.34375, 0.65625, -0.0625]),
+    ] {
+        let mut map = w.resource_mut::<IM>();
+        match op {
+            "off" | "on" => w.get_mut::<Act>(host).unwrap().controls.grip = op == "on",
+            "detach" => map.command(&item, Detach),
+            "cancel" => map.command(&actor, Cancel),
+            "wait" => (),
+            clip => map.command(&actor, Play(EntityAction::new(clip))),
+        }
+        (0..ticks).for_each(|_| w.run_schedule(FixedUpdate));
+        assert_eq!(w.get::<Act>(host).unwrap().controls.grip, grip, "{op}");
+        let p = w.get::<GlobalTransform>(hand).unwrap().translation();
+        assert!(p.abs_diff_eq(pos.into(), 1e-4), "{op}: {p:?} != {pos:?}");
+    }
 }
 #[cfg(feature = "client")]
 #[test]
@@ -504,6 +540,10 @@ fn client_gltf_label_helper_and_exit_cleanup() {
             }
         }
     }
+    let find = |name| rs::<IM>(a).entity(&k(name));
+    if let (Some(host), Some(tool)) = (find("ranger.glb"), find("osprey.glb")) {
+        equipped_grip(a.world_mut(), host, tool);
+    }
     go(a, Idle, 2);
     assert!(rs::<AshfoxGraphCache>(a).is_empty());
     println!("REAL_CLIENT_READY count={}", rels.len());
@@ -654,7 +694,6 @@ fn impact_voice_replay() {
 #[test]
 fn capsule_travel() {
     use ashfox_bevy::foundation::regional::{spatial::*, *};
-    use gameplay::entities::{EntityCommand::Ready, EntityPose};
     use serde_json::{Value, from_str, from_value};
     let data: Value = from_str(include_str!("../../spec/regionalVectors.json")).unwrap();
     let mut s = data["spatial"].clone();
