@@ -81,6 +81,7 @@ export interface ThreeRendererBridge {
 
 /** Reusable sky-environment cubemap + PMREM baker owned by one atmosphere instance. */
 export interface ThreeSkyEnvironmentBaker {
+  prepare(): THREE.Material[];
   bake(scene: THREE.Scene): THREE.WebGLRenderTarget;
   dispose(): void;
 }

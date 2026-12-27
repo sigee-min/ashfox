@@ -553,11 +553,11 @@ class RegionalWorld {
         Math.max(this.roofAt(wx, wz), this.queries.heightAt(wx, wz) ?? -Infinity),
       );
       (this.sceneData().__ashfoxBeforeRender ??= []).push(this.beforeRender);
-      this.ensureProducers();
       this.reader = createRegionalTileReader(source, this.world.water.length);
       this.textures.bind(root);
       // The bake links go ahead of the post queue. Read the ring while both link.
       this.skyReady = this.prepareSky();
+      this.ensureProducers();
       if (options.camera instanceof THREE.PerspectiveCamera && 'isWebGLRenderer' in this.renderer)
         this.preparation = this.ensurePost().prewarm(scene, options.camera, {
           producers: this.producers,
@@ -566,14 +566,15 @@ class RegionalWorld {
       // prewarm sees the actual weather fog and the occupied point casters.
       (options.parent ?? scene).add(root);
       this.lighting.attachPointShadows(scene);
-      await Promise.all([this.enter(), this.skyReady, this.preparation]);
+      // Binding needs the atmosphere, but neither binding nor the occupied
+      // links depend on completion of the display sky or fullscreen programs.
+      const skyLinks = this.skyReady.then(() => this.programs.linked());
+      await Promise.all([this.queueEntry(), skyLinks, this.preparation]);
       this.skyReady = undefined;
-      this.actors.update(0, this.activeTime);
       if (this.post && options.camera instanceof THREE.PerspectiveCamera)
         this.preparation = this.post.prewarm(scene, options.camera, {
           producers: this.producers,
         });
-      this.compile(root);
       this.entered = true;
       await this.appear();
       signal?.throwIfAborted();
@@ -594,7 +595,13 @@ class RegionalWorld {
     await this.programs.linked();
     this.life.signal.throwIfAborted();
     this.attachAtmosphere(renderer, options.camera);
-    await this.programs.linked();
+  }
+
+  private async queueEntry() {
+    await Promise.all([this.enter(), this.skyReady]);
+    this.life.signal.throwIfAborted();
+    this.actors.update(0, this.activeTime);
+    this.compile(this.root);
   }
 
   private createDraw() {
@@ -706,6 +713,7 @@ class RegionalWorld {
           track: (materials) => this.programs.track(materials),
         },
       );
+      if (!this.entered) this.programs.primeIds(batch, this.attachedCamera);
       task.catch((error: unknown) => this.failures.push({ label: 'post preparation', error }));
     }
     this.programs.track(
@@ -742,7 +750,7 @@ class RegionalWorld {
   private async appear(): Promise<void> {
     this.root.visible = false;
     if (this.sky) this.sky.visible = false;
-    await Promise.all([this.programs.linked(), this.preparation]);
+    await Promise.all([this.programs.linked(), this.preparation, ...this.reveals]);
     this.life.signal.throwIfAborted();
     this.root.visible = true;
     if (this.sky) this.sky.visible = true;

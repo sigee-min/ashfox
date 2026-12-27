@@ -276,12 +276,14 @@ export function startSkyBakes(renderer: THREE.WebGLRenderer): THREE.Material[] {
   const scene = new THREE.Scene();
   const camera = new THREE.OrthographicCamera();
   try {
-    withRenderState(renderer, () => {
+    return withRenderState(renderer, () => {
       renderer.setRenderTarget(into);
       anchorSkyProgram(renderer, 'lutMat', geometry, {}, createSkyLutMaterial, scene, camera);
       anchorSkyProgram(renderer, 'envSkyMat', geometry, {}, createSkyMaterial, scene, camera);
+      // Both filter programs depend on the cube layout, not the baked pixels.
+      pool.envBaker ??= threeAdapter().materialHooks.createSkyEnvironmentBaker(renderer);
+      return [pool.lutMat!, pool.envSkyMat!, ...pool.envBaker.prepare()];
     });
-    return [pool.lutMat!, pool.envSkyMat!];
   } finally {
     geometry.dispose();
     into.dispose();
