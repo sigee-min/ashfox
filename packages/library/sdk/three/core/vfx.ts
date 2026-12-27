@@ -409,12 +409,11 @@ function impactSurface(point: THREE.Vector3, spawn: AshfoxVfxSpawn) {
   return { object, matrix: object.matrixWorld.clone(), pixels };
 }
 
-function bladeHistory(scene: THREE.Scene, blade: AshfoxVfxSpawn['blade']) {
+function bladeHistory(scene: THREE.Scene, blade: NonNullable<AshfoxVfxSpawn['blade']>) {
   const poses: BladePose[] = [];
-  let cut = blade?.cut;
+  let cut = blade.cut;
 
   function sample(t: number) {
-    if (!blade) return;
     const { tip, heel } = blade;
     if (!attached(scene, tip) || !attached(scene, heel)) {
       poses.length = 0;
@@ -444,14 +443,56 @@ function bladeHistory(scene: THREE.Scene, blade: AshfoxVfxSpawn['blade']) {
   return { poses, sample };
 }
 
+function bladeSweep(
+  scene: THREE.Scene,
+  blade: NonNullable<AshfoxVfxSpawn['blade']>,
+  intensity: number,
+) {
+  const { poses, sample } = bladeHistory(scene, blade);
+  const color = blade.color.clone().multiplyScalar(intensity);
+  const tipStart = new THREE.Vector3(),
+    heelStart = new THREE.Vector3(),
+    heelMotion = new THREE.Vector3(),
+    turn = new THREE.Vector3();
+  function draw(t: number, fade: number, quad: ReturnType<typeof impactBatch>['quad']) {
+    sample(t);
+    const latest = poses.at(-1);
+    if (!latest) return;
+    const alpha = (s: number) => fade * 0.58 * Math.max(0, 1 - (t - s) * 10);
+    // Subtract translation before testing for a pivot inside the blade.
+    // A rotating sweep shares one heel across the entire fan, even in depth.
+    const fan = poses.some((pose, i) => {
+      if (!i) return false;
+      const prev = poses[i - 1]!;
+      heelMotion.subVectors(pose.heel, prev.heel);
+      turn.subVectors(pose.tip, prev.tip).sub(heelMotion);
+      const along = turn.dot(heelMotion);
+      return along < 0 && along + turn.lengthSq() > 0;
+    });
+    for (let i = 1; i < poses.length; i++) {
+      const a = poses[i - 1]!,
+        b = poses[i]!;
+      const k = (t - 0.1 - a.t) / (b.t - a.t);
+      quad(
+        k > 0 ? tipStart.lerpVectors(a.tip, b.tip, k) : a.tip,
+        fan ? latest.heel : k > 0 ? heelStart.lerpVectors(a.heel, b.heel, k) : a.heel,
+        fan ? latest.heel : b.heel,
+        b.tip,
+        color,
+        alpha(a.t),
+        alpha(b.t),
+        fan ? alpha(latest.t) : undefined,
+      );
+    }
+  }
+  return { sample, draw };
+}
+
 function impactStroke(scene: THREE.Scene, point: THREE.Vector3, spawn: AshfoxVfxSpawn) {
   const face = impactSurface(point, spawn);
   const blade = spawn.blade;
   if (!face && !blade) return;
-  const { poses, sample } = bladeHistory(scene, blade);
-  const color = blade?.color.clone().multiplyScalar(spawn.intensity ?? 1);
-  const tipStart = new THREE.Vector3(),
-    heelStart = new THREE.Vector3();
+  const sweep = blade && bladeSweep(scene, blade, spawn.intensity ?? 1);
   return {
     cost: (blade ? trailSteps : 0) + (face?.pixels.length ?? 0),
     draw(t: number, duration: number, quad: ReturnType<typeof impactBatch>['quad']) {
@@ -471,24 +512,9 @@ function impactStroke(scene: THREE.Scene, point: THREE.Vector3, spawn: AshfoxVfx
             fade * (i < 5 ? 0.88 : 0.62),
           );
       }
-      sample(t);
-      for (let i = 1; i < poses.length; i++) {
-        const a = poses[i - 1]!,
-          b = poses[i]!;
-        const k = Math.max(0, (t - 0.1 - a.t) / (b.t - a.t));
-        const alpha = (s: number) => fade * 0.58 * Math.max(0, 1 - (t - s) * 10);
-        quad(
-          tipStart.lerpVectors(a.tip, b.tip, k),
-          heelStart.lerpVectors(a.heel, b.heel, k),
-          b.heel,
-          b.tip,
-          color!,
-          alpha(a.t),
-          alpha(b.t),
-        );
-      }
+      sweep?.draw(t, fade, quad);
     },
-    sample,
+    sample: sweep?.sample,
   };
 }
 
@@ -540,10 +566,11 @@ function impactBatch(scene: THREE.Scene) {
       tint: THREE.Color,
       start: number,
       end: number,
+      pivot?: number,
     ) {
       vertex(a, tint, start);
-      vertex(b, tint, start);
-      vertex(c, tint, end);
+      vertex(b, tint, pivot ?? start);
+      vertex(c, tint, pivot ?? end);
       vertex(d, tint, end);
     },
     publish() {
@@ -818,7 +845,7 @@ function createVfxService(
       inst.root.visible = true;
       pose.parent.add(inst.root);
       inst.effect.pose(0);
-      stroke?.sample(0);
+      stroke?.sample?.(0);
       activeVfx.push(inst);
       opts.onVfxSpawn?.({ id, anchor: anchor.name, object: inst.root, loop: inst.loop });
       return {

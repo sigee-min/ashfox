@@ -627,18 +627,39 @@ impl Stroke {
             }
             for (i, p) in face.pixels.iter().enumerate() {
                 let alpha = fade * if i < 5 { 0.88 } else { 0.62 };
-                batch.quad(*p, Vec3::new(0.0168, 0.0086, 0.0052), alpha, alpha);
+                batch.quad(*p, Vec3::new(0.0168, 0.0086, 0.0052), [alpha; 4]);
             }
         }
         self.sample(t, fx, transforms);
-        for (a, b) in self.poses.iter().zip(self.poses.iter().skip(1)) {
-            let k = ((t - 0.1 - a.time) / (b.time - a.time)).max(0.);
-            let alpha = |s: f32| fade * 0.58 * (1. - (t - s) * 10.).max(0.);
+        // Test for a pivot inside the blade along the relative socket motion.
+        // Use one common heel so a turning sweep cannot fold back on itself.
+        let edges = self.poses.iter().zip(self.poses.iter().skip(1));
+        let fan = edges.clone().any(|(a, b)| {
+            let heel = b.heel - a.heel;
+            let turn = b.tip - a.tip - heel;
+            let along = turn.dot(heel);
+            along < 0. && along + turn.length_squared() > 0.
+        });
+        let alpha = |s: f32| fade * 0.58 * (1. - (t - s) * 10.).max(0.);
+        for (a, b) in edges {
+            let mut start = *a;
+            if a.time < t - 0.1 {
+                let k = (t - 0.1 - a.time) / (b.time - a.time);
+                start.tip = a.tip.lerp(b.tip, k);
+                start.heel = a.heel.lerp(b.heel, k);
+            }
+            let mut end = *b;
+            let mut colors = [alpha(a.time), alpha(a.time), alpha(b.time), alpha(b.time)];
+            if fan {
+                let pivot = self.poses.back().unwrap();
+                start.heel = pivot.heel;
+                end.heel = pivot.heel;
+                colors[1..3].fill(alpha(pivot.time));
+            }
             batch.quad(
-                [a.tip.lerp(b.tip, k), a.heel.lerp(b.heel, k), b.heel, b.tip],
+                [start.tip, start.heel, end.heel, end.tip],
                 fx.blade_color * fx.intensity,
-                alpha(a.time),
-                alpha(b.time),
+                colors,
             );
         }
     }
@@ -651,11 +672,10 @@ struct SurfaceBatch {
     colors: Vec<[f32; 4]>,
 }
 impl SurfaceBatch {
-    fn quad(&mut self, points: [Vec3; 4], tint: Vec3, start: f32, end: f32) {
+    fn quad(&mut self, points: [Vec3; 4], tint: Vec3, alpha: [f32; 4]) {
         for i in [0, 1, 2, 0, 2, 3] {
             self.positions.push(points[i].to_array());
-            self.colors
-                .push(tint.extend(if i < 2 { start } else { end }).to_array());
+            self.colors.push(tint.extend(alpha[i]).to_array());
         }
     }
 }
