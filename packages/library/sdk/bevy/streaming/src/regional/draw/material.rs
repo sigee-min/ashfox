@@ -192,9 +192,7 @@ pub(crate) struct Surfaces<'w> {
     water: Option<ResMut<'w, Assets<AshfoxWaterMaterial>>>,
     ground: Option<ResMut<'w, Assets<super::voxel_material::Ground>>>,
     shells: Option<ResMut<'w, Assets<super::voxel_material::Shell>>>,
-    panes: Option<ResMut<'w, Assets<super::voxel_material::Pane>>>,
     details: Option<ResMut<'w, Assets<super::trim::Detail>>>,
-    windows: Option<ResMut<'w, Assets<super::trim::Window>>>,
 }
 
 /// Carries the look plan and the weather into the two materials.
@@ -235,16 +233,6 @@ pub(crate) fn sync_surfaces(
     if let Some(mut materials) = assets.details {
         for (_, material) in materials.iter_mut() {
             update(&mut material.base);
-        }
-    }
-    if let Some(mut materials) = assets.windows {
-        for (_, material) in materials.iter_mut() {
-            material.base.extension.params.apply_plan(plan);
-        }
-    }
-    if let Some(mut materials) = assets.panes {
-        for (_, material) in materials.iter_mut() {
-            material.base.extension.params.apply_plan(plan);
         }
     }
     if let Some(mut materials) = assets.terrain
