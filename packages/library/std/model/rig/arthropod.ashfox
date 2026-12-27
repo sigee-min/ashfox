@@ -5,7 +5,7 @@ module arthropod {
     profile scuttle : indexed { reference_length = 10.5u; }
     joint root { parent = none; role = root; channels = (position, rotation); }
     joint thorax { parent = root; role = hips; channels = (position, rotation); }
-    joint head { parent = thorax; role = head; channels = (position, rotation); }
+    joint head { parent = thorax; role = head; channels = (position, rotation); look_weight = 1; limits { pitch = -30deg..30deg; yaw = -45deg..45deg; } }
     optional joint tail { parent = thorax; role = tail; channels = rotation; }
     joint arch { parent = tail; role = tail; channels = rotation; }
     joint sting { parent = arch; role = tail; channels = rotation; }

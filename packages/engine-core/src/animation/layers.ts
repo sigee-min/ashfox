@@ -193,9 +193,9 @@ export const deriveGaitRigMetrics = (rig: RigSpec) => {
 const resolveOptionalGaitMetrics = (clip: ClipSpec) =>
   clip.layers.some((l) => l.gait) ? deriveGaitRigMetrics(clip.rig) : undefined;
 
-// Look a quarter-cycle into a turn, split across the torso and head.
+// Look a quarter-cycle into a turn, on the torso and authored look joints.
 const turnLook = (gait: LayerSpec['gait'], joint: RigJoint) => {
-  if (!gait?.turn || (joint.id !== gait.joints.torso && joint.role !== 'head')) return;
+  if (!gait?.turn || (joint.id !== gait.joints.torso && !joint.lookWeight)) return;
   return quatFromAxisAngle([0, 1, 0], (gait.turn * Math.PI) / 180 / 8);
 };
 

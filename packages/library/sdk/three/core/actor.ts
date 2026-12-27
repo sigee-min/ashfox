@@ -263,6 +263,10 @@ const clearLayerSlot = (eng: LayerEngine, slot: LayerSlot): void => {
   Object.assign(slot, createLayerSlot(slot.layer), { revision });
 };
 
+function clearActorLayers(eng: LayerEngine) {
+  restoreActorLayers(eng);
+  for (const id of eng.order) clearLayerSlot(eng, eng.layers[id]!);
+}
 const bumpMotionEpoch = (root: THREE.Object3D): void => {
   const ud = root.userData as { __ashfoxMotionEpoch?: number };
   ud.__ashfoxMotionEpoch = (ud.__ashfoxMotionEpoch ?? 0) + 1;
@@ -274,13 +278,42 @@ const disposeClonedSkeletons = (target: THREE.Object3D): void => {
   });
 };
 
+function bindPoseMasks(raw: PoseMask[], all: Map<string, THREE.Object3D>) {
+  const masks: SkeletonMasks['masks'] = new Map();
+  const covered = new Set<string>();
+  raw.sort((x, y) => x.priority - y.priority || (x.id < y.id ? -1 : x.id > y.id ? 1 : 0));
+  for (const mask of raw) {
+    const members = new Set(mask.joints);
+    if (
+      !mask.id ||
+      mask.id === 'full' ||
+      masks.has(mask.id) ||
+      !Number.isInteger(mask.priority) ||
+      !(mask.weight >= 0 && mask.weight <= 1) ||
+      !['additive', 'override'].includes(mask.mode)
+    )
+      throw new Error('Invalid pose mask');
+    if (
+      !members.size ||
+      members.size !== mask.joints.length ||
+      mask.joints.some((id) => !all.has(id))
+    )
+      throw new Error('Unbound pose mask ' + mask.id);
+    const ordered = mask.mode === 'additive' || mask.joints.some((id) => covered.has(id));
+    masks.set(mask.id, {
+      ...mask,
+      members,
+      sampler: ordered ? actorMaskSampler(mask, all) : undefined,
+    });
+    for (const id of members) covered.add(id);
+  }
+  return masks;
+}
+
 const buildSkeletonMasks = (root: THREE.Object3D): SkeletonMasks => {
   const targets = new Map<string, string>();
   const all = new Map<string, THREE.Object3D>();
-  const masks = new Map<
-    string,
-    PoseMask & { members: Set<string>; sampler?: ReturnType<typeof actorMaskSampler> }
-  >();
+  const raw: PoseMask[] = [];
   root.traverse((node) => {
     const { ashfox, ashfoxTags, ashfoxId } = node.userData;
     const expression = ashfoxTags?.includes('expression-variant');
@@ -293,38 +326,9 @@ const buildSkeletonMasks = (root: THREE.Object3D): SkeletonMasks => {
       );
     targets.set(target, id);
     all.set(id, node);
-    for (const mask of (ashfox?.masks ?? []) as PoseMask[]) {
-      if (
-        !mask.id ||
-        mask.id === 'full' ||
-        masks.has(mask.id) ||
-        !Number.isFinite(mask.priority) ||
-        !(mask.weight >= 0 && mask.weight <= 1) ||
-        !['additive', 'override'].includes(mask.mode)
-      )
-        throw new Error('Invalid pose mask');
-      masks.set(mask.id, { ...mask, members: new Set(mask.joints) });
-    }
+    if (ashfox?.masks) raw.push(...ashfox.masks);
   });
-  for (const mask of masks.values())
-    if (
-      !mask.members.size ||
-      mask.members.size !== mask.joints.length ||
-      mask.joints.some((id) => !all.has(id))
-    )
-      throw new Error('Unbound pose mask ' + mask.id);
-  const sorted = [...masks.entries()].sort(
-    ([a, x], [b, y]) => x.priority - y.priority || (a < b ? -1 : a > b ? 1 : 0),
-  );
-  masks.clear();
-  for (const [id, mask] of sorted) masks.set(id, mask);
-  const covered = new Set<string>();
-  for (const mask of masks.values()) {
-    if (mask.mode === 'additive' || mask.joints.some((id) => covered.has(id)))
-      mask.sampler = actorMaskSampler(mask, all);
-    for (const id of mask.joints) covered.add(id);
-  }
-  return { targets, all, masks };
+  return { targets, all, masks: bindPoseMasks(raw, all) };
 };
 
 const bindActorSkeleton = (
@@ -1443,7 +1447,7 @@ export function createActorInstance(
     target: AshfoxManifestAsset,
     bindings: ReturnType<typeof bindActorSkeleton>,
   ): void => {
-    for (const name of eng.order) clearLayerSlot(eng, eng.layers[name]!);
+    clearActorLayers(eng);
     const saved = [...equipped.entries()];
     for (const [, ch] of saved) ch.root.removeFromParent();
     for (const ch of [...root.children]) {
@@ -1687,7 +1691,7 @@ export function createActorInstance(
       deathBaseY = root.position.y;
       despawnDone = false;
       retireActorCues(eng, false);
-      for (const key of eng.order) if (key !== 'full') clearLayerSlot(eng, eng.layers[key]!);
+      for (const key of eng.skeletonMasks.masks.keys()) clearLayerSlot(eng, eng.layers[key]!);
       if (!clip) {
         clearLayerSlot(eng, eng.layers.full);
         enterDead();
@@ -1704,10 +1708,9 @@ export function createActorInstance(
     stop() {
       retireActorCues(eng, true);
       eng.pose.clear();
-      restoreActorLayers(eng);
       furniture?.(null);
       furniture = undefined;
-      for (const name of eng.order) clearLayerSlot(eng, eng.layers[name]!);
+      clearActorLayers(eng);
 
       animFrame = 0;
       if (lifecycle === 'alive') holdPosedLod(lod, false);
@@ -1768,12 +1771,11 @@ export function createActorInstance(
       actorDisposed = true;
       eng.fixed?.();
       eng.pose.clear();
-      restoreActorLayers(eng);
       equipGen.invalidateAll();
       damageGen.invalidateAll();
       for (const ch of equipped.values()) releaseEquipment(ch);
       equipped.clear();
-      for (const name of eng.order) clearLayerSlot(eng, eng.layers[name]!);
+      clearActorLayers(eng);
       eng.clipCache.clear();
       eng.mixer.stopAllAction();
       services.retireOwner(eng.cueOwner);

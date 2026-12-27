@@ -43,35 +43,34 @@ const blendLayers = (
   layers: ReadonlyMap<string, LocalPose>,
 ) => {
   const result = { ...base };
-  for (const joint of rig.byId.values())
-    for (const mask of joint.masks ?? []) {
-      const pose = layers.get(mask.id);
-      if (!pose || !mask.weight) continue;
-      for (const id of mask.joints) {
-        const value = pose[id];
-        if (!value) continue;
-        const prior = result[id]!,
-          rest = rig.byId.get(id)!;
-        const additive = mask.mode === 'additive';
-        const delta = mulQuat(
-          conjugateQuat(additive ? rest.restRotation : prior.rotation),
-          value.rotation,
-        );
-        result[id] = {
-          position: addScaled3(
-            prior.position,
-            sub3(value.position, additive ? rest.restPosition : prior.position),
-            mask.weight,
-          ),
-          rotation: mulQuat(prior.rotation, scaleQuatPower(delta, mask.weight)),
-          scale: addScaled3(
-            prior.scale,
-            sub3(value.scale, additive ? rest.restScale : prior.scale),
-            mask.weight,
-          ),
-        };
-      }
+  for (const mask of rig.masks) {
+    const pose = layers.get(mask.id);
+    if (!pose || !mask.weight) continue;
+    for (const id of mask.joints) {
+      const value = pose[id];
+      if (!value) continue;
+      const prior = result[id]!,
+        rest = rig.byId.get(id)!;
+      const additive = mask.mode === 'additive';
+      const delta = mulQuat(
+        conjugateQuat(additive ? rest.restRotation : prior.rotation),
+        value.rotation,
+      );
+      result[id] = {
+        position: addScaled3(
+          prior.position,
+          sub3(value.position, additive ? rest.restPosition : prior.position),
+          mask.weight,
+        ),
+        rotation: mulQuat(prior.rotation, scaleQuatPower(delta, mask.weight)),
+        scale: addScaled3(
+          prior.scale,
+          sub3(value.scale, additive ? rest.restScale : prior.scale),
+          mask.weight,
+        ),
+      };
     }
+  }
   return result;
 };
 

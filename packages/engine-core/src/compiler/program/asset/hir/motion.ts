@@ -286,10 +286,8 @@ export const buildProfiles = (s: LowerScope, profiles: AssetRigContractDecl['pro
     'Gait profile',
     ({ source, id, properties, span }) => {
       if (!Object.hasOwn(standardProfiles, source) || Object.hasOwn(standardProfiles, id))
-        s.badProp(span, 'Name a distinct profile derived from a standard gait.');
-      const base = Object.hasOwn(standardProfiles, source)
-        ? standardProfiles[source]!
-        : GAIT_PROFILES.indexed;
+        return s.badProp(span, 'Name a distinct profile derived from a standard gait.');
+      const base = standardProfiles[source]!;
       const props = propMap(properties);
       const referenceLength = s.optScalar(props.get('reference_length'), ['unit']);
       if (referenceLength !== undefined && !(referenceLength > 0))

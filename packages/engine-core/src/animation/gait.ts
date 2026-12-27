@@ -64,7 +64,7 @@ interface GaitSynthesis {
 const wrap01 = (v: number): number => ((v % 1) + 1) % 1;
 
 const hasTravelDir = (base: GaitProfile): boolean =>
-  base.travelDir !== undefined && Math.hypot(base.travelDir[0], base.travelDir[1]) > EPS;
+  base.direction !== undefined && Math.hypot(base.direction[0], base.direction[2]) > EPS;
 
 type GaitOptionalField = Exclude<keyof GaitSpec, 'kind' | 'joints' | 'feet'>;
 
@@ -146,13 +146,9 @@ const resolveFootOffsets = (
 };
 
 const resolveTravelDir = (spec: GaitSpec, base: GaitProfile): readonly [number, number] => {
-  if (spec.direction) {
-    const len = Math.hypot(spec.direction[0], spec.direction[2]);
-    return len > EPS ? [spec.direction[0] / len, spec.direction[2] / len] : [0, 0];
-  }
-  const d = base.travelDir ?? [0, -1];
-  const len = Math.hypot(d[0], d[1]);
-  return len > EPS ? [d[0] / len, d[1] / len] : [0, 0];
+  const [x, , z] = spec.direction ?? base.direction ?? [0, 0, -1];
+  const len = Math.hypot(x, z);
+  return len > EPS ? [x / len, z / len] : [0, 0];
 };
 
 const createContactWindows = (duty: number, offset: number): readonly FootLockWindow[] => {
@@ -883,9 +879,7 @@ export const compileGait = (
     const bounceY =
       p.operation === 'avian'
         ? Math.sin(a) * p.bounce
-        : p.operation === 'hop'
-          ? Math.max(-0.4 * p.bounce, Math.sin(a) * p.bounce)
-          : -Math.cos(2 * a) * p.bounce;
+        : Math.max(-0.4 * p.bounce, Math.sin(a) * p.bounce);
     const pelvisRoll = Math.sin(a) * p.hipSway;
     const legL = legAnglesDeg(leftPhase, swingScale, liftScale);
     const legR = legAnglesDeg(rightPhase, swingScale, liftScale);

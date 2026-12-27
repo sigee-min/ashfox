@@ -88,7 +88,7 @@ Ashfox는 **`+X` 오른쪽**, **`+Y` 위**, **`-Z` 북쪽(앞)**(`+Z` 뒤)의 �
 보조 손 목표는 장비 슬롯에서 제외됩니다. `std/model/prop/weapon`의 `TwoHandRig`에는
 `SpearSkeleton`, `GreatswordSkeleton`, `StaffSkeleton`, `BowStringSkeleton`,
 `RifleSkeleton`을 쓸 수 있습니다. 활시위는 `support.position`으로 움직입니다.
-`hands = 2;`인 무기에는 `offhand_grip` 보조 손 소켓이 필요합니다.
+`hands = 2;`인 무기에는 `role = support;`인 소켓이 하나 필요합니다. 각 손잡이에는 세 관절의 `chain`과 보조 소켓을 가리키는 `assist`를 지정합니다.
 
 동작에 `cue 0.1s..0.8s event "hold" as grip_window;`를 작성하세요.
 지정한 구간들의 합집합에서만 잡고, 구간이 없으면 동작 내내 잡습니다. 동작을
@@ -364,7 +364,7 @@ fighter.play('turn_step', { layer: 'base' });
 fighter.play('greatsword_spin', { layer: 'upper' });
 ```
 
-이 도구들은 로컬 +Y 방향으로 뻗습니다. 90도 회전하면 무기 관절의 −Z축과 맞습니다. Bevy에서는 같은 회전을 `AshfoxSocketAttachment.local_transform`에 지정하고 `controls.grip`을 켠 뒤 `schema.layer("base")`와 `schema.layer("upper")`를 사용하세요. 보조 손은 비워 둡니다. 끝점은 장착한 아이템의 `muzzle`, 받침은 `offhand_grip`에서 읽습니다. 도끼와 망치는 머리 부분의 부피를 사용하세요. 회전 베기는 공중에서 돌 수 있도록 전용 기본 클립과 함께 재생합니다.
+이 도구들은 로컬 +Y 방향으로 뻗습니다. 90도 회전하면 무기 관절의 −Z축과 맞습니다. Bevy에서는 같은 회전을 `AshfoxSocketAttachment.local_transform`에 지정하고 `controls.grip`을 켠 뒤 `schema.layer("base")`와 `schema.layer("upper")`를 사용하세요. 보조 손은 비워 둡니다. 끝점은 장착한 아이템의 `muzzle`, 받침은 `support_rail`에서 읽습니다. 도끼와 망치는 머리 부분의 부피를 사용하세요. 회전 베기는 공중에서 돌 수 있도록 전용 기본 클립과 함께 재생합니다.
 
 | 장비       | 상체 입력        | 기본 입력     | 열리는 이벤트 |
 | ---------- | ---------------- | ------------- | ------------- |
@@ -480,7 +480,7 @@ function pulse(secondsSinceShot: number) {
 
 프레임 번호는 모두 30 fps 기준입니다. `reload`의 4프레임에 `release_grip`으로 손을 뗍니다. 10프레임에 `remove`, 30프레임에 `magazine`이 발생합니다. `cancel` 구간은 [11, 27)과 [31, 42)입니다. 두 동작을 함께 멈추고 마지막으로 승인한 삽입 상태에 맞춰 장비를 표시하세요. `reload_insert`에서만 탄약이나 탄창을 반영합니다. 피격 시 보행을 유지하고 피격 채널에 짧은 가슴 반동을 적용한 뒤 가중치를 0으로 줄이세요.
 
-`osprey` 연사는 예를 들어 6프레임마다 사격이 승인될 때 `fire`와 `cycle`을 다시 시작합니다. 반동 가중치는 새 펄스로 교체하세요. 탄약이 없으면 `dry`만 재생합니다. 12프레임 이후 원래 자세로 돌아갑니다. Bevy에서는 `schema.layer("upper")`와 `schema.layer("base")`를 쓰고 상체 동작을 시작하거나 다시 시작한 직후와 장착물을 교체한 직후에 `controls.grip`을 켜세요. 장비의 `grip` 역변환(Y −4/16 m)으로 장착하고 `controls.recoil`에 같은 로컬 회전과 펄스를 넣습니다.
+`osprey` 연사는 예를 들어 6프레임마다 사격이 승인될 때 `fire`와 `cycle`을 다시 시작합니다. 반동 가중치는 새 펄스로 교체하세요. 탄약이 없으면 `dry`만 재생합니다. 12프레임 이후 원래 자세로 돌아갑니다. Bevy에서는 `schema.layer("upper")`와 `schema.layer("base")`를 쓰고 상체 동작을 시작하거나 다시 시작한 직후와 장착물을 교체한 직후에 `controls.grip`을 켜세요. 장비의 `grip` 역변환(Y −4/16 m)으로 장착하고 `controls.reactions["recoil"]`에 같은 로컬 회전과 펄스를 넣습니다.
 
 두 시점은 같은 HumanBody 자세를 씁니다. 갱신 후 (0, −4, 0)/16 m를 `head_mount`로 변환해 `GameplayView`의 1인칭 눈 위치로 전달하세요. 이 시점에서는 자신의 머리와 얼굴만 숨기고 몸통과 팔, 장비는 그대로 표시하세요. 16:9 화면에서 근평면은 0.05 m, 수직 시야각은 휴대 시 75°, 정조준 시 60°로 설정하세요. 머리를 바꾸면 눈 오프셋을 다시 계산하세요.
 
