@@ -1,4 +1,4 @@
-import type { AuditGateId } from '../../../library/sdk/language/audit';
+import type { AuditGateId } from './gates';
 import {
   auditSubmetric,
   round2,

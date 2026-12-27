@@ -1,4 +1,4 @@
-import type { interiorKinds } from '../../../../../library/sdk/language/interior';
+import type { interiorKinds } from '../../../project/structure/interiorKinds';
 import type { AuditQualityGrade, AuditSubmetricShape } from '@ashfox/internal-contracts';
 import type { Vec2, Vec3 } from '../../../model/identity';
 import type { RoomProgram } from '../../../project/program/syntax/schemas';

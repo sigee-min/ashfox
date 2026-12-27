@@ -1,5 +1,5 @@
 import type { RegisteredSchema } from '@ashfox/internal-contracts';
-import { surfaceFlags } from '../../../../library/sdk/language/surface';
+import { surfaceFlags } from './surfaceFlags';
 import { SURFACE_CLASSES, SURFACE_RESPONSE } from '../../../../library/sdk/spec/surface';
 import {
   T_RATIO,

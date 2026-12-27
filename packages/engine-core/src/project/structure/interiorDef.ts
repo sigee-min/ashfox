@@ -1,4 +1,4 @@
-import type { interiorKinds } from '../../../../library/sdk/language/interior';
+import type { interiorKinds } from './interiorKinds';
 import type { SourceSpan } from '../source/contract';
 
 import type { CardinalFacing } from './facings';

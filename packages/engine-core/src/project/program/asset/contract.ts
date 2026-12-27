@@ -1,3 +1,4 @@
+import type { AuditWaivers } from '../../../audit/gates';
 import type { SocketRole } from '../../../model/joint';
 import type { JointBinding } from '../../../model/joint';
 import type { AssetTraits } from '../syntax/schemas';
@@ -385,7 +386,7 @@ interface AssetModuleUnit {
 }
 
 interface AssetRootUnit {
-  readonly waivers?: import('../../../../../library/sdk/language/audit').AuditWaivers;
+  readonly waivers?: AuditWaivers;
   readonly kind: 'asset';
   readonly id: string;
   readonly imports: readonly AssetImportDecl[];

@@ -1,4 +1,4 @@
-import { GAIT_PROFILES } from '../../../../../../library/sdk/language/gait';
+import { GAIT_PROFILES } from '../../../../animation/gaitProfiles';
 import type { AssetRigContractDecl } from '../../../../project/program/asset/contract';
 import { readMotionSource } from './travel';
 import { choices, compareText } from '@ashfox/internal-contracts';

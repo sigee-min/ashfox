@@ -1,3 +1,4 @@
+import type { LightEmission } from '../../project/structure/interiorKinds';
 import type { ReadonlyInt32Array } from '../../readonlyBuffer';
 import type { AuditDeductionBase, AuditGateBase } from '../../audit/contract';
 import type { HooksDocument } from '../../hooks/contract';
@@ -236,7 +237,7 @@ export interface PlayableLight {
   readonly color: string;
   readonly intensity: number;
   readonly radius: number;
-  readonly kind: import('../../../../library/sdk/language/interior').LightEmission;
+  readonly kind: LightEmission;
 }
 
 export interface PlayableInteractable {

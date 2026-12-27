@@ -1,4 +1,4 @@
-import { MODEL_AUDIT_GATES, type AuditGateId } from '../../../../../library/sdk/language/audit';
+import { MODEL_AUDIT_GATES, type AuditGateId } from '../../../audit/gates';
 import {
   createDeclarationImports,
   declFailure,

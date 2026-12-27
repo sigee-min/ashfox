@@ -1,4 +1,4 @@
-import type { GaitProfile } from '../../../library/sdk/language/gait';
+import type { GaitProfile } from './gaitProfiles';
 import {
   type ContactCue,
   type FootLockWindow,
