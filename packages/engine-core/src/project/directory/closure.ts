@@ -26,38 +26,15 @@ interface EntryDeclaration {
   readonly path: string;
 }
 
-interface DeclarationIndex {
-  readonly entries: readonly EntryDeclaration[];
-  readonly modules: ReadonlyMap<string, string>;
-}
-
-// Package declarations are immutable, so different source snapshots share their index.
-const indexes = new WeakMap<Packages, DeclarationIndex>();
-
-const declarations = (packages: Packages): DeclarationIndex => {
-  const cached = indexes.get(packages);
-  if (cached) return cached;
-  const entries: EntryDeclaration[] = [];
-  const modules = new Map<string, string>();
-  for (const { name: packageName, root, manifest } of packages) {
-    for (const item of manifest.entries) {
-      const path = joinPackagePath(root, item.path);
-      entries.push({ entry: { packageName, entryName: item.name }, path });
-    }
-    for (const { subpath, path } of manifest.modules) {
-      const fullPath = joinPackagePath(root, path);
-      const specifier = subpath === '.' ? packageName : packageName + subpath.slice(1);
-      modules.set(specifier, fullPath);
-    }
-  }
-  const index: DeclarationIndex = { entries, modules };
-  indexes.set(packages, index);
-  return index;
-};
-
 export const workspaceEntryDeclarations = (
   config: DirectoryWorkspace,
-): readonly EntryDeclaration[] => declarations(config.packages).entries;
+): readonly EntryDeclaration[] =>
+  config.packages.flatMap(({ name: packageName, root, manifest }) =>
+    manifest.entries.map((item) => ({
+      entry: { packageName, entryName: item.name },
+      path: joinPackagePath(root, item.path),
+    })),
+  );
 
 export const resolveWorkspaceImport = (
   packages: Packages,
@@ -67,8 +44,6 @@ export const resolveWorkspaceImport = (
   if (specifier.startsWith('./') || specifier.startsWith('../')) {
     return resolveImportPath(ownerPath, specifier);
   }
-  if (ownerPath === '.ashfoxworkspace')
-    return declarations(packages).modules.get(specifier) ?? null;
   return packageTarget(packages, ownerPath, specifier);
 };
 

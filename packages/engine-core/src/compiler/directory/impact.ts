@@ -6,6 +6,7 @@ import {
   type ImpactResponse,
   type ImpactSound,
 } from '../../../../library/sdk/spec/impact';
+import { workspaceTarget } from '../../project/workspace/graph/libraries';
 import { resolveWorkspaceImport } from '../../project/directory/closure';
 import type { DirectoryWorkspace } from '../../project/directory/contract';
 import { failDecl } from '../../project/directory/declTokens';
@@ -254,13 +255,13 @@ function compileFootsteps(d: Decl) {
 export function compileImpactModule(
   specifier: string,
   files: FilesByPath,
-  packages: DirectoryWorkspace['packages'],
+  config: DirectoryWorkspace,
   catalog: Parameters<typeof readImpactMatrix>[1],
 ) {
   const root =
-    resolveWorkspaceImport(packages, '.ashfoxworkspace', specifier) ??
+    workspaceTarget(config, specifier) ??
     failDecl('.ashfoxworkspace', 'Unknown impact module ' + specifier);
-  const { lookup, rows, budget, footsteps, paths } = impactScopes(root, files, packages);
+  const { lookup, rows, budget, footsteps, paths } = impactScopes(root, files, config.packages);
   const sites = new Map<unknown, Site>();
   const sockets: SocketCheck[] = [];
   const layers = new Map<Decl, ImpactSound>();

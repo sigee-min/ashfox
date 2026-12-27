@@ -112,7 +112,7 @@ const compileModuleBlock = (block, engine, stdFiles, library, inspected) => {
     compileImpactModule(
       'standalone/doc_module',
       new Map([[MODULE_PROBE_PATH, { path: MODULE_PROBE_PATH, source: block.source }]]),
-      JSON.parse(config).packages,
+      JSON.parse(withLibraries(config)),
       [
         { id: 'sfx.tap', kind: 'sound', variants: [{ id: 'tap' }] },
         { id: 'fx.spark', kind: 'vfx' },

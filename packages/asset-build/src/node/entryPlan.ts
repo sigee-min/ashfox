@@ -213,7 +213,7 @@ const planPackBindings = (
         variants: entry.preparedSound?.resolvedRecipe.variants,
       };
     });
-    const compiled = compileImpactModule(pack.impacts, filesByPath, config.packages, catalog);
+    const compiled = compileImpactModule(pack.impacts, filesByPath, config, catalog);
     for (const path of compiled.paths) reachable.add(path);
     impacts.set(pack.name, compiled);
   }

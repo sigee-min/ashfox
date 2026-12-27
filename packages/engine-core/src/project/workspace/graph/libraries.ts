@@ -127,23 +127,38 @@ export const libraryPackages = (
 const packageOwner = (packages: Packages, path: string) =>
   packages.find((p) => p.root && path.startsWith(p.root + '/')) ?? packages.find((p) => !p.root);
 
+const exportedModule = (packages: Packages, name: string | undefined, subpath: string) => {
+  const target = packages.find((p) => p.name === name);
+  const mod = target?.manifest.modules.find((m) => m.subpath === subpath);
+  return target && mod ? sourcePath(target, mod.path) : null;
+};
+
 export const packageTarget = (packages: Packages, owner: string, specifier: string) => {
   const parsed = packageSpecifier(specifier);
   const from = packageOwner(packages, owner);
-  if (!parsed || !from) return null;
-  const name = dependencyTarget(from, parsed.packageName);
-  const target = packages.find((p) => p.name === name);
-  const mod = target?.manifest.modules.find((m) => m.subpath === parsed.subpath);
-  return target && mod ? sourcePath(target, mod.path) : null;
+  return parsed && from
+    ? exportedModule(packages, dependencyTarget(from, parsed.packageName), parsed.subpath)
+    : null;
+};
+
+export const workspaceTarget = (
+  { packages, libraries = [] }: Pick<DirectoryWorkspace, 'packages' | 'libraries'>,
+  specifier: string,
+) => {
+  const parsed = packageSpecifier(specifier);
+  if (!parsed) return null;
+  const alias = libraries.find((d) => visible(d) === parsed.packageName);
+  if (!alias && libraries.some((d) => d.name === parsed.packageName)) return null;
+  return exportedModule(packages, alias?.name ?? parsed.packageName, parsed.subpath);
 };
 
 export const defaultPath = (packages: Packages, capability: Capability, requester: string) => {
   const provider = packages.find((p) => p.manifest.defaults?.[capability]);
   const subpath = provider?.manifest.defaults?.[capability];
-  const mod = provider?.manifest.modules.find((m) => m.subpath === subpath);
-  return provider && mod
-    ? sourcePath(provider, mod.path)
-    : reject('Missing default capability ' + capability + ' requested by ' + requester, requester);
+  return (
+    (provider && subpath && exportedModule(packages, provider.name, subpath)) ||
+    reject('Missing default capability ' + capability + ' requested by ' + requester, requester)
+  );
 };
 
 /** Tooling with a read callback binds the selected provider's declared defaults. */

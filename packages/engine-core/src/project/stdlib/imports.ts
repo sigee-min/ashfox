@@ -1,6 +1,6 @@
 import type { DirectoryFile, DirectoryWorkspace } from '../directory/contract';
 import { joinPackagePath, resolveWorkspaceImport } from '../directory/closure';
-import { bindLibraries } from '../workspace/graph/libraries';
+import { bindLibraries, workspaceTarget } from '../workspace/graph/libraries';
 import { sliceWorkspace } from '../directory/slice';
 import { defaultPaths } from './defaults';
 import { sourceEdges, virtualLibraryLogicalPath } from './resolve';
@@ -49,7 +49,7 @@ export const mergeVirtualLibraryFiles = (
   };
   for (const pack of config.packs ?? [])
     if (pack.format === 'game_assets' && pack.impacts)
-      enqueue(resolveWorkspaceImport(packages, '.ashfoxworkspace', pack.impacts));
+      enqueue(workspaceTarget({ packages, libraries: config.libraries }, pack.impacts));
   for (const file of queue) {
     const edge = own.get(file) ?? sourceEdges(file.source);
     const imports = designs ? edge.imports : (edge.surfaceImports ?? edge.imports);

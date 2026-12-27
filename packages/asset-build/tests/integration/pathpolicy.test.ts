@@ -80,7 +80,6 @@ try {
   fs.symlinkSync(target, path.join(root, stdLink));
   assert.throws(() => noLinks(path.join(root, stdLink)), { code: 'path.symlink' });
   assert.throws(() => readSnapshot(input), { code: 'source.symlink' });
-  assert.throws(() => readSnapshot(input), { code: 'source.symlink' });
   fs.unlinkSync(path.join(root, stdLink));
 
   for (const escaped of [
