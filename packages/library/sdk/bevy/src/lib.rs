@@ -32,6 +32,7 @@ pub mod impact;
 pub use gameplay::SpatialReader;
 pub use gameplay::control::*;
 pub use gameplay::combat::*;
+pub use gameplay::delta::*;
 pub use gameplay::edits::*;
 pub use gameplay::mount::*;
 pub use gameplay::interact::*;
