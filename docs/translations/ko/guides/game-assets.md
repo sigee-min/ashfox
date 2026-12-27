@@ -229,7 +229,7 @@ for (let i = 0; i < 36; i++) {
 | 치명타 | clutcher에는 `death_front`나 `death_back`을 씁니다. breacher에는 16에 `ground`가 발생하는 `death_side`를 씁니다. 제거할 때까지 마지막 자세를 유지합니다. | BAT |
 | 작은 체형의 lurker | `walk`, `skulk`, `sprint_frenzy`, `hit_head`, `death_back`에 같은 규칙을 적용합니다. | 레이어 피격 외에는 BAT |
 
-BAT는 본 애니메이션 텍스처만으로 자세를 재생할 수 있다는 뜻입니다. 위상, 이동, 이벤트는 여전히 호스트가 추적합니다. 지면이 고르지 않거나 조준이나 장비 처리가 필요할 때는 개별 개체로 전환합니다. 기어가기는 제공된 신체 비율을 유지합니다. Bevy에서는 `animation::gltf::ActorScene`, `AshfoxLookSceneRoot { key }`와 함께 `WorldAssetRoot`를 생성하고 해당 `AshfoxAnimationActor`로 개별 재생합니다. 그러면 호스트가 동작을 바꿀 때까지 마지막 자세와 웅크린 준비 자세가 유지됩니다. `spawn_gltf_instance`가 사용하는 고정 업데이트 게임플레이 관리자는 끝난 전신 클립을 취소하므로 이 자세를 유지할 수 없습니다. 같은 동작 ID와 레이어를 쓰며 이동 동작에는 `extract_travel`을 켜고 업데이트마다 `take_travel()`을 한 번 호출합니다.
+BAT는 본 애니메이션 텍스처만으로 자세를 재생할 수 있다는 뜻입니다. 위상, 이동, 이벤트는 여전히 호스트가 추적합니다. 지면이 고르지 않거나 조준이나 장비 처리가 필요할 때는 개별 개체로 전환합니다. 기어가기는 제공된 신체 비율을 유지합니다. Bevy에서 고정 스텝으로 재생할 때는 `spawn_gltf_instance`를 사용합니다. `hold_on_last_frame`으로 지정한 전신 동작은 다른 동작으로 교체하거나 취소하거나 개체를 제거할 때까지 마지막 자세를 유지합니다. 이동 동작에는 `extract_travel`을 켜고 고정 스텝마다 `EntityPose.travel`을 한 번 사용합니다.
 
 ## 런타임 예산과 LOD 계층
 

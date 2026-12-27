@@ -426,6 +426,18 @@ mod travel;
 pub use timeline::{CueEdge, CuePayload, CuePosition, CueReason, CueRecord, CueSemantic, CueValue};
 pub use travel::{LocalTravel, TravelCurve};
 
+/// Authored playback policy for a full-body gameplay action.
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum ClipMode {
+    /// Release the final sample at the next fixed boundary.
+    Once,
+    /// Repeat from the start.
+    Loop,
+    /// Retain the final sample until replaced or stopped.
+    HoldOnLastFrame,
+}
+
 /// Clip registration metadata bound into a shared [`AnimationGraph`].
 #[derive(Clone, Debug)]
 pub struct ClipSpec {
@@ -435,8 +447,8 @@ pub struct ClipSpec {
     pub actions: Vec<String>,
     /// Clip duration in seconds (`>= 0`).
     pub duration: f32,
-    /// Whether the clip loops by default.
-    pub looping: bool,
+    /// Authored playback policy.
+    pub mode: ClipMode,
     /// Optional motion purpose controlling stride phase-matching.
     pub purpose: Option<MotionPurpose>,
     /// Validated joint IDs animated by this clip's channels.
@@ -452,7 +464,7 @@ pub struct ClipSpec {
 #[derive(Clone, Debug)]
 struct ClipMeta {
     duration: f32,
-    looping: bool,
+    mode: ClipMode,
     purpose: Option<MotionPurpose>,
     target_joints: Vec<String>,
     cues: Arc<[Arc<CueRecord>]>,
@@ -562,7 +574,7 @@ pub mod gltf {
                         PlaybackCursor {
                             layer,
                             duration: clip.duration,
-                            looping: clip.looping,
+                            mode: clip.mode,
                             clip_id: Arc::from(clip.id.as_str()),
                             cues: clip.cues.iter().cloned().map(Arc::new).collect(),
                             ..Default::default()
@@ -835,7 +847,7 @@ pub mod gltf {
         #[serde(rename = "ashfoxDurationSeconds")]
         duration: f32,
         #[serde(rename = "ashfoxLoop")]
-        mode: String,
+        mode: ClipMode,
         #[serde(rename = "ashfoxPurpose")]
         purpose: Option<MotionPurpose>,
         #[serde(rename = "ashfoxCues", default)]
@@ -937,7 +949,7 @@ pub mod gltf {
                 actions: extras.actions,
                 handle,
                 duration: extras.duration,
-                looping: extras.mode == "loop",
+                mode: extras.mode,
                 purpose: extras.purpose,
                 cues: extras.cues,
                 travel: extras.travel,
@@ -1087,7 +1099,7 @@ impl AshfoxGraphCache {
                 clip.id,
                 ClipMeta {
                     duration: clip.duration,
-                    looping: clip.looping,
+                    mode: clip.mode,
                     purpose: clip.purpose,
                     target_joints: clip.target_joints,
                     cues: clip.cues.into_iter().map(Arc::new).collect(),
@@ -1312,7 +1324,7 @@ pub struct PlaybackCursor {
     time: f64,
     duration: f32,
     cycle: u64,
-    looping: bool,
+    mode: ClipMode,
     time_scale: f32,
     owns_cues: bool,
 }
@@ -1327,7 +1339,7 @@ impl Default for PlaybackCursor {
             time: 0.0,
             duration: 0.0,
             cycle: 0,
-            looping: false,
+            mode: ClipMode::Once,
             time_scale: 1.0,
             owns_cues: false,
         }
@@ -1409,7 +1421,7 @@ impl LayerSlot {
         self.cursor.time = 0.0;
         self.cursor.duration = 0.0;
         self.cursor.cycle = 0;
-        self.cursor.looping = false;
+        self.cursor.mode = ClipMode::Once;
         self.cursor.time_scale = 1.0;
         self.purpose = None;
 
@@ -1755,7 +1767,12 @@ impl AshfoxAnimationActor {
         if layer != ActorLayer::Base && self.slot(layer).active_node.is_some() {
             self.controls = PoseControls::default();
         }
-        let looping = opts.looping.unwrap_or(meta.looping);
+        let mode = match opts.looping {
+            Some(true) => ClipMode::Loop,
+            Some(false) => ClipMode::Once,
+            None => meta.mode,
+        };
+        let looping = mode == ClipMode::Loop;
         let purpose = opts.purpose.or(meta.purpose);
         self.generation += 1;
         let generation = self.generation;
@@ -1778,7 +1795,7 @@ impl AshfoxAnimationActor {
         let should_phase_match = layer == ActorLayer::Base
             && opts.phase_match
             && slot.active_node.is_some()
-            && slot.cursor.looping
+            && slot.cursor.mode == ClipMode::Loop
             && looping
             && slot.cursor.duration > 0.0
             && meta.duration > 0.0
@@ -1852,7 +1869,7 @@ impl AshfoxAnimationActor {
         slot.cursor.time = f64::from(next_time);
         slot.cursor.duration = meta.duration.max(0.0);
         slot.cursor.cycle = 0;
-        slot.cursor.looping = looping;
+        slot.cursor.mode = mode;
         slot.cursor.time_scale = opts.time_scale;
         slot.purpose = purpose;
         slot.cursor.generation = generation;
@@ -1948,7 +1965,7 @@ impl AshfoxAnimationActor {
         if slot.active_node.is_none() || slot.cursor.duration <= 0. {
             return Ok(());
         }
-        let (cycle, time) = if slot.cursor.looping {
+        let (cycle, time) = if slot.cursor.mode == ClipMode::Loop {
             let cycles = (seconds / slot.cursor.duration).floor();
             if cycles >= u64::MAX as f32 {
                 return Err(AnimationError::InvalidDuration {
@@ -2053,7 +2070,7 @@ impl AshfoxAnimationActor {
             time: slot.cursor.time as f32,
             duration: slot.cursor.duration,
             cycle: slot.cursor.cycle,
-            looping: slot.cursor.looping,
+            looping: slot.cursor.mode == ClipMode::Loop,
             time_scale: slot.cursor.time_scale,
             weight: slot.weight,
             effective_weight: incoming * scale,
@@ -2175,7 +2192,7 @@ impl PlaybackCursor {
         } else {
             total
         };
-        if !self.looping {
+        if self.mode != ClipMode::Loop {
             return Some((0, self.snap(total.min(d))));
         }
         let wraps = (total / d).floor() as u64;
@@ -2441,7 +2458,7 @@ impl AshfoxAnimationActor {
     ) -> bool {
         self.advance(id, dt, player, &mut queue.0);
         self.full.active_node.is_some()
-            && !self.full.cursor.looping
+            && self.full.cursor.mode == ClipMode::Once
             && self.full.cursor.time >= f64::from(self.full.cursor.duration)
     }
 

@@ -54,18 +54,18 @@ fn clip(ca: &mut Assets<AnimationClip>, row: &str) -> ClipSpec {
             .unwrap()
         });
     let purpose = Some(serde_json::from_value(serde_json::json!(p[3])).unwrap());
-    let (name, looping, handle) = (p[0].into(), p[2] == "1", ca.add(raw));
-    let target_joints = p[4].split(',').map(Into::into).collect();
+    use ClipMode::{Loop, Once};
+    let mode = if p[2] == "1" { Loop } else { Once };
     ClipSpec {
         id: format!("track_{}", p[0]),
-        actions: vec![name],
+        actions: vec![p[0].into()],
         duration,
-        looping,
+        mode,
         purpose,
-        target_joints,
+        target_joints: p[4].split(',').map(Into::into).collect(),
         travel: None,
         cues: cues.collect(),
-        handle,
+        handle: ca.add(raw),
     }
 }
 

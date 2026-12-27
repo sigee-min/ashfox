@@ -17,9 +17,12 @@ callbacks, before the next tick. Never drive a managed player from a render upda
    or higher signed 32-bit priority. Actions default to interruptible and
    inherit the clip's loop setting. Explicit cancel stops even a locked action. A failed
    play leaves the current action intact. Gameplay actions use the full layer.
-   A nonlooping action ends on its last sample. Its endpoint remains available
-   for that tick's socket queries and cues. At the next boundary release its
-   targets to their pre-action transforms before sampling any successor.
+   `loop` repeats. `once` releases at the next boundary after its final sample,
+   leaving that tick's sockets and cues available. `hold_on_last_frame` retains
+   the final pose and sockets until successful replacement, cancel or removal.
+   Its clock stops, so cues, windows and travel finish only once. Explicit
+   repeat overrides select `loop` (true) or `once` (false). Restore released
+   targets to their pre-action transforms before sampling a successor.
    A sparse successor writes only its own tracks. The host must explicitly
    request a carrying loop. Equipment grip follows the new owner's clock.
    Each actor uses its own player and its existing cue cursor.

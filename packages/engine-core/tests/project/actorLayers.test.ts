@@ -10,7 +10,7 @@ const ROWS = [
   'walk|1|1|stride|pivot,left_leg|footstep_l@0.4,footstep_r@0.9',
   'run|0.8|1|symmetric_stride|pivot,left_leg|footstep_l@0.32,footstep_r@0.72',
   'slash|0.7|0|action|chest,right_arm,weapon|hitstop@0.42,melee_slash@0.42',
-  'finish|0.6|0|collapse|pivot,chest|collapse_end@0.5',
+  'finish|0.6|hold|collapse|pivot,chest|collapse_end@0.5',
   'bad_upper|0.5|0|action|left_leg|',
   'unbound|0.5|0|action|root|',
   'timeline|1|1|stride|pivot|',
@@ -60,7 +60,7 @@ const clips = ROWS.map((row) => {
   clip.userData = {
     ashfoxActions: [name],
     ashfoxDurationSeconds: d,
-    ashfoxLoop: lp === '1' ? 'loop' : 'once',
+    ashfoxLoop: lp === '1' ? 'loop' : lp === 'hold' ? 'hold_on_last_frame' : 'once',
     ashfoxPurpose: purpose,
     ashfoxTravel: name === 'timeline' ? timeline.travel : undefined,
     ashfoxCues: name === 'timeline' ? timeline.cues : cues,
@@ -122,6 +122,23 @@ for (const sequence of [...frames, ...[30, 60, 120, 144].map((hz) => Array(hz).f
   sim.advance(9 * period);
   const x = runner.getAnchor('grasp')!.getWorldPosition(new THREE.Vector3()).x;
   assert.deepEqual([sim.state(b)?.action ?? null, x], timeline.entities.released);
+  sim.command({ kind: 'cancel', instance: a });
+  const play = (clip: string) =>
+    sim.command({ kind: 'play', instance: b, action: { ...action, clip } });
+  const joint = runner.root.getObjectByName('pivot')!.quaternion;
+  for (const next of ['slash', 'cancel', 'remove'] as const) {
+    play('finish');
+    sim.advance(5 * period);
+    const [count, end] = [seen.length, joint.y];
+    assert.ok(end > 0.49);
+    play('unknown');
+    sim.advance(16);
+    assert.deepEqual([joint.y, seen.length], [end, count]);
+    if (next === 'slash') play(next);
+    else sim.command({ kind: next, instance: b });
+    sim.advance(period);
+    assert.equal(sim.state(b) && joint.y, next === 'remove' ? undefined : 0);
+  }
   sim.dispose();
 }
 const actor = spawn();
