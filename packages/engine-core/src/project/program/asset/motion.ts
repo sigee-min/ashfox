@@ -17,6 +17,7 @@ import type {
   AssetPoseEntryDecl,
   AssetPoseKeyDecl,
   AssetPropertyDecl,
+  AssetQualifiedName,
   AssetSecondaryDecl,
   AssetTrackDecl,
   AssetWaveArgDecl,
@@ -351,6 +352,7 @@ const buildLayerDecl = (
 };
 
 interface MotionParseState {
+  readonly requiredJoints: AssetQualifiedName[];
   readonly properties: AssetPropertyDecl[];
   readonly tracks: AssetTrackDecl[];
   readonly expressions: AssetExpressionSlotTrackDecl[];
@@ -366,7 +368,12 @@ interface MotionParseState {
 
 const readMotionStatement = (reader: AssetReader, state: MotionParseState): void => {
   if (reader.checkWord('track')) state.tracks.push(readTrack(reader));
-  else if (reader.checkWord('expression')) state.expressions.push(readExpressionTrack(reader));
+  else if (reader.checkWord('requires')) {
+    reader.take();
+    reader.expectWord('joint', 'Expected joint after requires.');
+    state.requiredJoints.push(reader.qualified('Expected a required rig joint.'));
+    reader.finish();
+  } else if (reader.checkWord('expression')) state.expressions.push(readExpressionTrack(reader));
   else if (reader.checkWord('layer')) state.layers.push(readLayer(reader));
   else if (reader.checkWord('wave')) state.waves.push(readWaveBinding(reader));
   else if (reader.checkWord('pose')) state.poses.push(readPose(reader));
@@ -388,6 +395,7 @@ export const parseMotion = (reader: AssetReader, exported: boolean): AssetMotion
   reader.expect(':', 'Motion requires : <rig-contract>.');
   const rig = reader.qualified('Expected rig contract name.');
   const state: MotionParseState = {
+    requiredJoints: [],
     properties: [],
     tracks: [],
     expressions: [],
@@ -411,6 +419,9 @@ export const parseMotion = (reader: AssetReader, exported: boolean): AssetMotion
   );
   return Object.freeze({
     kind: 'motion',
+    ...(state.requiredJoints.length && {
+      requiredJoints: Object.freeze(state.requiredJoints),
+    }),
     exported,
     id: id.value,
     rig,

@@ -76,6 +76,7 @@ export type LimbConstraint =
       readonly bodyId?: string;
       readonly trajectory: FootTrajectory;
       readonly groundVelocity: Vec3;
+      readonly yawRate: number;
     };
 
 const includesJoint = (layer: PreparedLayer, id: string): boolean =>
@@ -155,7 +156,6 @@ export const deriveGaitRigMetrics = (rig: RigSpec) => {
     };
   }
   const restWorld = computeWorldTransforms(rigIndex, restPose);
-  const restFeet = new Map<string, Vec3>();
   let sumLen = 0;
   let sumHipX = 0;
   let sumHipH = 0;
@@ -174,13 +174,11 @@ export const deriveGaitRigMetrics = (rig: RigSpec) => {
     maxDiff = Math.max(maxDiff, Math.abs(uLen - lLen));
     const upperPos = restWorld.get(upper.id)?.pos;
     const endPos = restWorld.get(end.id)?.pos;
-    if (endPos) restFeet.set(ik.id, endPos);
     sumHipX += Math.abs(upperPos?.[0] ?? 0);
     sumHipH += Math.max(0.1, (upperPos?.[1] ?? 0) - (endPos?.[1] ?? 0));
   }
   if (!Number.isFinite(minTotal)) return undefined;
   return {
-    restFeet,
     legLength: sumLen / legs.length,
     hipHalfWidth: sumHipX / legs.length,
     maxReach: minTotal,
@@ -291,6 +289,7 @@ export const resolveLimbConstraints = (
           : undefined,
       trajectory: layer.gait.trajectory,
       groundVelocity: layer.gait.groundVelocity,
+      yawRate: layer.gait.yawRate,
     });
   }
   if (gaitConstraints.length > 0) return gaitConstraints;

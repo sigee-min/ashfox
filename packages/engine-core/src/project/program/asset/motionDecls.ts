@@ -141,6 +141,7 @@ export interface AssetExpressionSlotTrackDecl {
 
 export interface AssetMotionDecl {
   readonly kind: 'motion';
+  readonly requiredJoints?: readonly AssetQualifiedName[];
   readonly exported: boolean;
   readonly id: string;
   readonly rig: AssetQualifiedName;

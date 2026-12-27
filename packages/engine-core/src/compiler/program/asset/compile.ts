@@ -386,7 +386,7 @@ const checkArmorContracts = (
   const checks: ArmorChecks = { metas, pending, out };
   for (const asset of Object.values(hir.assets)) {
     const skeleton = hir.skeletons[asset.skeleton.key];
-    const hostRig = skeleton === undefined ? undefined : hir.rigs[skeleton.rig.key];
+    const hostRig = skeleton?.rig;
     if (hostRig) checkAssemblyArmor(closure, hir, asset, hostRig, checks);
   }
   if (pending.size === 0) return;
@@ -434,7 +434,7 @@ const addHirSymbolDeps = (
   const comp = hir.components[symbolKey];
   if (comp) comp.ports.forEach((p) => enqueue(p.type));
   enqueue(
-    hir.skeletons[symbolKey]?.rig ??
+    hir.skeletons[symbolKey]?.rig.symbol ??
       hir.motions[symbolKey]?.rig ??
       hir.surfaces[symbolKey]?.contract,
   );
@@ -544,7 +544,7 @@ const checkAssetHygiene = (
   for (const asset of Object.values(hir.assets)) {
     const span = index.twoHanded.get(asset.symbol.modulePath);
     if (!span) continue;
-    const rig = hir.rigs[hir.skeletons[asset.skeleton.key]!.rig.key]!;
+    const rig = hir.skeletons[asset.skeleton.key]!.rig;
     if (!Object.values(rig.sockets).some((s) => s.contract.socketRole === 'support'))
       out.push(
         errorDiag(
@@ -670,7 +670,7 @@ const lowerClosure = (closure: WorkspaceEntryCompilation['closure']): LoweringRe
   const geometry = lowerIndexedAssetGeometry(
     instantiated.ir,
     textures.plans,
-    hir.hir.rigs[instantiated.ir.rig.key]!,
+    hir.hir.skeletons[instantiated.ir.skeleton.key]!.rig,
     (path, span, code, message, hint, details) =>
       geometryIssues.push({
         ...declFailure(code, message, span, details),
@@ -723,7 +723,7 @@ const lowerClosure = (closure: WorkspaceEntryCompilation['closure']): LoweringRe
       ...collectAuthoringTelemetry(
         textures.plans,
         instantiated.ir,
-        hir.hir.rigs[instantiated.ir.rig.key]!,
+        hir.hir.skeletons[instantiated.ir.skeleton.key]!.rig,
         closure.root.unit,
       ),
     },

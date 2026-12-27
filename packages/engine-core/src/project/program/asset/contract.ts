@@ -31,6 +31,7 @@ export interface AssetJointLimitsDecl {
 
 export interface AssetJointDecl extends JointBinding {
   readonly kind: 'joint';
+  readonly optional?: boolean;
   readonly id: string;
   readonly parent: AssetQualifiedName | null;
   readonly frame: AssetFrameDecl | null;
@@ -42,6 +43,7 @@ export interface AssetJointDecl extends JointBinding {
 
 export interface AssetChainDecl {
   readonly kind: 'chain';
+  readonly bounds?: readonly [ProgramExpr, ProgramExpr];
   readonly id: string;
   readonly joints: readonly AssetQualifiedName[];
   readonly span: SourceSpan;

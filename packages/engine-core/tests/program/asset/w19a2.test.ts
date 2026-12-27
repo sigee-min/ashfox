@@ -478,6 +478,63 @@ const sampleChannelY = (
   return at(keys.length - 1);
 };
 
+const links = ['root', 'mid', 'tip', 'end'];
+const bindLink = (id: string) => `bind ${id} { parent_origin=(0,0,-2u); }`;
+const chainSource = forwardSource
+  .replace(
+    /joint child .*\n/,
+    `chain axis[2..4] = [${links}];
+    joint mid { parent=root;role=spine;channels=rotation; }
+    joint tip { parent=mid;role=spine;channels=rotation; }
+    joint end { parent=tip;role=spine;channels=rotation; }
+    optional joint shell { parent=root;role=prop;channels=rotation; }
+    anchor cover { joint=shell;offset=(0,0,0); }`,
+  )
+  .replace(
+    'purpose = rest;',
+    'purpose = rest; travel=chain_wave(axis,1,80deg,1,false,(root,0,1,1),(mid,0,1,1));',
+  );
+const hide = `motion hide : R { purpose=action; requires joint shell; duration=1s;fps=10;loop=once;
+  cue 0.5s event "hide" at cover id closed; track root.rotation { key 0s=(0,5deg,0) linear; } }`;
+for (const length of [2, 3, 4]) {
+  for (const shell of [false, true]) {
+    const binds = links.slice(1, length).map(bindLink).join(' ');
+    const source = chainSource.replace(/bind child .*\n/, binds + (shell ? bindLink('shell') : ''));
+    const equipped = source
+      .replace('settings {', hide + ' settings {')
+      .replace('idle = idle', 'idle = idle, retreat = hide');
+    const result = compile('fwd', shell ? equipped : source);
+    assert.ok(result.ok, JSON.stringify(result.ok ? [] : result.diagnostics));
+    const model = result.products[0]!.model;
+    assert.deepEqual(
+      links.filter((id) => model.scene.nodes[id]),
+      links.slice(0, length),
+    );
+    const actions = Object.values(model.animations);
+    if (shell) assert.equal(actions.find((c) => c.name === 'hide')!.cues?.[0]?.eventId, 'closed');
+    const idle = actions.find((c) => c.name === 'idle')!;
+    const keys = Object.values(idle.channels).find(
+      (c) => c.targetNodeId === 'root' && c.property === 'rotation',
+    )!.keys;
+    const yaw = (t: number) => (sampleChannelY(keys, t) * Math.PI) / 180;
+    for (const k of idle.travel!.keys)
+      assert.ok(Math.abs(yaw(k.phase) + k.radians - yaw(0)) < 0.00002);
+    if (shell || length !== 2) continue;
+    for (const [bad, code] of [
+      [equipped, 'incompatible-action'],
+      [source.replace('2..4', '2..3'), 'invalid-property'],
+      [source.replace(binds, ''), 'invalid-property'],
+      [source.replace(binds, bindLink('tip')), 'invalid-property'],
+      [source.replace(binds, binds + binds), 'duplicate-skeleton-bind'],
+    ] as const) {
+      const rejected = compile('fwd', bad);
+      assert.ok(
+        !rejected.ok && rejected.diagnostics.some((d) => d.code === 'asset.' + code && d.source),
+      );
+    }
+  }
+}
+
 const flapWave = (wing: string, comLift?: string): string =>
   `wave ${wing}.rotation.z = flap(period=${FLAP_PERIOD}s, down_ratio=${FLAP_DOWN_RATIO}${comLift ? `, com_lift=${comLift}` : ''}) * 30deg;`;
 

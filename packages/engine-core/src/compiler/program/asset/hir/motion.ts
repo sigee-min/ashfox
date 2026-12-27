@@ -316,7 +316,7 @@ const resolveGaitFeet = (
   });
 };
 
-const resolveActiveGaitCues = (m: MotionScope, baseSpec: GaitSpec) => {
+const resolveActiveGaitCues = (m: MotionScope, baseSpec: GaitSpec, span: SourceSpan) => {
   try {
     const schedule = resolveGaitContactSchedule(baseSpec, toFloat(m.duration), m.loop);
     const hasLeft = schedule.contacts.some((c) => c.side === 'left');
@@ -327,7 +327,8 @@ const resolveActiveGaitCues = (m: MotionScope, baseSpec: GaitSpec) => {
       right_foot_anchor: hasRight,
     } as const;
   } catch (error) {
-    if (error instanceof IkConstraintError && error.code === 'asset.invalid-gait-contact') {
+    if (error instanceof IkConstraintError) {
+      m.s.issue(span, error.code, error.message);
       return null;
     }
     throw error;
@@ -348,7 +349,7 @@ const readGaitCueFields = (
   gait: NonNullable<AssetMotionLayerDecl['gait']>,
   baseSpec: GaitSpec,
 ): GaitSpec => {
-  const active = resolveActiveGaitCues(m, baseSpec);
+  const active = resolveActiveGaitCues(m, baseSpec, gait.span);
   if (!active) return baseSpec;
   const anchors = new Map<string, string>();
   let footstepSound: string | undefined;
@@ -1118,48 +1119,33 @@ const buildMotionExpressions = (
   return out;
 };
 
-const deriveGaitIks = (
+const validateGaitBindings = (
   s: LowerScope,
   layers: readonly TypedMotionLayer[],
-  durSec: number,
-  isLoop: boolean,
-  iks: TypedMotionIk[],
-): void => {
-  const explicitLimbs = new Set(iks.map((ik) => ik.limb));
+  iks: readonly TypedMotionIk[],
+) => {
+  const claimed = new Set(iks.map((ik) => ik.limb));
   for (const layer of layers) {
-    if (!layer.gait || layer.weight === 0) continue;
-    let schedule: ReturnType<typeof resolveGaitContactSchedule>;
-    try {
-      schedule = resolveGaitContactSchedule(layer.gait, durSec, isLoop);
-    } catch (error) {
-      if (error instanceof IkConstraintError) {
-        s.issue(layer.span, error.code, error.message);
-        continue;
-      }
-      throw error;
-    }
-    for (const [limb, ws] of Object.entries(schedule.windows)) {
-      if (ws.length === 0) continue;
-      if (explicitLimbs.has(limb)) {
-        s.issue(
-          layer.span,
-          'asset.duplicate-ik-limb',
-          `Gait layer "${layer.id}" and explicit ik "${limb}" both define contact locks; remove the duplicate ik block.`,
-        );
-        continue;
-      }
-      explicitLimbs.add(limb);
-      iks.push({
+    if (!layer.gait || !layer.weight) continue;
+    for (const { limb } of layer.gait.feet) {
+      s.unique(
+        claimed,
         limb,
-        footLocks: ws.map((w) => ({
-          start: Number((w.start * durSec).toFixed(6)),
-          end: Number((w.end * durSec).toFixed(6)),
-        })),
-        span: layer.span,
-      });
+        layer.span,
+        'asset.duplicate-ik-limb',
+        `Gait layer "${layer.id}" duplicates a contact lock for "${limb}".`,
+      );
     }
   }
 };
+
+const requiredJoints = (s: LowerScope, rig: TypedRigContract, decl: AssetMotionDecl) =>
+  decl.requiredJoints?.map((ref) => {
+    const id = ref.segments.join('.');
+    if (!rig.joints[id])
+      s.issue(ref.span, 'asset.motion-target', 'Unknown required joint ' + id + '.');
+    return id;
+  });
 
 export const buildMotion = (s: LowerScope, entry: AssemblyEntry): TypedMotion | null => {
   const decl = entry.declaration as AssetMotionDecl;
@@ -1212,7 +1198,7 @@ export const buildMotion = (s: LowerScope, entry: AssemblyEntry): TypedMotion | 
     return { limb: ik.limb, footLocks, span: ik.span };
   });
   const layers = buildLayers(m, poseIds, decl.layers);
-  deriveGaitIks(s, layers, toFloat(header.duration), header.loop === 'loop', iks);
+  validateGaitBindings(s, layers, iks);
   const secondaries: SecondarySpec[] = decl.secondaries.map((sec) => {
     if (sec.targetKind === 'joint') checkJointChannel(s, rig, sec.targetId, 'rotation', sec.span);
     else if (!Object.hasOwn(rig.chains, sec.targetId))
@@ -1235,6 +1221,7 @@ export const buildMotion = (s: LowerScope, entry: AssemblyEntry): TypedMotion | 
     loop: header.loop,
     ...(header.purpose && { purpose: header.purpose }),
     restRelative: header.restRelative,
+    requiredJoints: requiredJoints(s, rig, decl),
     source: readMotionSource(s, rig, propMap(decl.properties).get('travel')),
     tracks: collectMotionTracks(m, decl.tracks),
     layers,

@@ -102,6 +102,7 @@ const readRigJoint = (
 };
 
 const validateJointChannels = (s: LowerScope, j: AssetRigContractDecl['joints'][number]) => {
+  if (j.optional && !j.parent) s.badProp(j.span, 'The root of a rig is required.');
   if (new Set(j.channels).size !== j.channels.length)
     s.issue(
       j.span,
@@ -139,6 +140,7 @@ const buildRigJoints = (s: LowerScope, decl: AssetRigContractDecl): TypedRigCont
     return jf
       ? {
           id: j.id,
+          ...(j.optional && { optional: true }),
           parent,
           ...jointBinding(j),
           frame: jf,
@@ -397,6 +399,41 @@ const buildRigAnchors = (
     };
   });
 
+const buildChains = (
+  s: LowerScope,
+  decl: AssetRigContractDecl,
+  joints: TypedRigContract['joints'],
+) => {
+  const bounded = new Set<string>();
+  return collectRecord(s, decl.chains, 'asset.duplicate-chain', 'Rig chain', (ch) => {
+    const ids: string[] = [];
+    for (const ref of ch.joints) {
+      const id = readRigJoint(
+        s,
+        ref,
+        joints,
+        'asset.missing-chain-joint',
+        `Chain "${ch.id}" references missing joint "${localSeg(ref) ?? ''}".`,
+      );
+      if (id !== null) ids.push(id);
+    }
+    if (!ch.bounds) return { id: ch.id, joints: ids, span: ch.span };
+    const [min, max] = ch.bounds.map((expr) => Number(exactInt(s.num(expr, 'integer'), 'integer')));
+    if (!min || min < 1 || min > ids.length || max !== ids.length)
+      return s.badProp(ch.span, 'Chain requires 1 <= minimum <= maximum and one joint per slot.');
+    for (const [i, id] of ids.entries()) {
+      const j = joints[id]!;
+      if (bounded.has(id) || j.optional || (i && j.parent !== ids[i - 1]))
+        return s.badProp(
+          ch.joints[i]!.span,
+          'Bounded chains require distinct ordered parent links.',
+        );
+      bounded.add(id);
+    }
+    return { id: ch.id, minimum: min, joints: ids, span: ch.span };
+  });
+};
+
 export const buildRigContract = (s: LowerScope, entry: AssemblyEntry): TypedRigContract | null => {
   const decl = entry.declaration as AssetRigContractDecl;
   const frame = s.frame(decl.frame, decl.handedness, decl.span);
@@ -426,20 +463,7 @@ export const buildRigContract = (s: LowerScope, entry: AssemblyEntry): TypedRigC
       ? { contract: res.entry.symbol, joint, capacity: sk.capacity, frame: lf, span: sk.span }
       : null;
   });
-  const chains = collectRecord(s, decl.chains, 'asset.duplicate-chain', 'Rig chain', (ch) => {
-    const ids: string[] = [];
-    for (const ref of ch.joints) {
-      const id = readRigJoint(
-        s,
-        ref,
-        joints,
-        'asset.missing-chain-joint',
-        `Chain "${ch.id}" references missing joint "${localSeg(ref) ?? ''}".`,
-      );
-      if (id !== null) ids.push(id);
-    }
-    return { id: ch.id, joints: ids, span: ch.span };
-  });
+  const chains = buildChains(s, decl, joints);
   const onlyChildren = new Map<string, string | null>();
   for (const { id, parent } of decl.ikLimbs.length ? Object.values(joints) : [])
     if (parent !== null) onlyChildren.set(parent, onlyChildren.has(parent) ? null : id);
@@ -463,6 +487,92 @@ export const buildRigContract = (s: LowerScope, entry: AssemblyEntry): TypedRigC
     : null;
 };
 
+const bindChains = (
+  s: LowerScope,
+  rig: TypedRigContract,
+  binds: TypedSkeleton['binds'],
+  span: SourceSpan,
+) => {
+  const omitted = new Map<string, string>();
+  const chains = nullRecord<TypedRigContract['chains'][string]>();
+  for (const chain of Object.values(rig.chains)) {
+    const active = chain.joints.filter((id) => binds[id]);
+    if (chain.minimum !== undefined) {
+      if (active.length < chain.minimum || active.some((id, i) => chain.joints[i] !== id))
+        s.badProp(
+          span,
+          `Chain "${chain.id}" requires a contiguous prefix of ${chain.minimum}..${chain.joints.length} joints.`,
+        );
+      const last = active.at(-1);
+      if (last) for (const id of chain.joints.slice(active.length)) omitted.set(id, last);
+    }
+    if (active.length) chains[chain.id] = { ...chain, joints: active };
+  }
+  return { chains, omitted };
+};
+
+const boundAttachments = <T extends { joint: string }>(
+  binds: TypedSkeleton['binds'],
+  items: Readonly<Record<string, T>>,
+) => {
+  const active = nullRecord<T>();
+  for (const [id, item] of Object.entries(items)) if (binds[item.joint]) active[id] = item;
+  return active;
+};
+
+const resolveTopology = (
+  s: LowerScope,
+  rig: TypedRigContract,
+  binds: TypedSkeleton['binds'],
+  span: SourceSpan,
+): TypedRigContract => {
+  const { chains, omitted } = bindChains(s, rig, binds, span);
+  const absent = new Map<string, boolean | null>();
+  const skipped = (id: string) =>
+    resolveChain(
+      id,
+      absent,
+      (key) => rig.joints[key]?.parent,
+      () => false,
+      (key, ancestor) => ancestor || Boolean(rig.joints[key]?.optional && !binds[key]),
+    );
+  const joints = nullRecord<TypedRigContract['joints'][string]>();
+  for (const j of Object.values(rig.joints)) {
+    const parent = j.parent && (omitted.get(j.parent) ?? j.parent);
+    if (binds[j.id]) {
+      if (parent && !binds[parent])
+        s.badProp(span, 'Joint ' + j.id + ' requires parent ' + parent + '.');
+      joints[j.id] = parent === j.parent ? j : { ...j, parent };
+    } else if (!omitted.has(j.id) && (!parent || !skipped(j.id))) {
+      joints[j.id] = j;
+      s.issue(
+        span,
+        'asset.missing-skeleton-bind',
+        `Skeleton must implement semantic joint "${j.id}" exactly once.`,
+      );
+    }
+  }
+  if (Object.keys(joints).length === Object.keys(rig.joints).length) return rig;
+  const ikLimbs = nullRecord<TypedRigIkLimb>();
+  for (const ik of Object.values(rig.ikLimbs)) {
+    if (!binds[ik.endEffector]) continue;
+    if (
+      joints[ik.endEffector]?.parent !== ik.chain[1] ||
+      joints[ik.chain[1]]?.parent !== ik.chain[0]
+    )
+      s.badProp(span, 'Incomplete IK chain ' + ik.id);
+    ikLimbs[ik.id] = ik;
+  }
+  return {
+    ...rig,
+    joints,
+    chains,
+    ikLimbs,
+    sockets: boundAttachments(binds, rig.sockets),
+    anchors: boundAttachments(binds, rig.anchors),
+  };
+};
+
 export const buildSkeleton = (s: LowerScope, entry: AssemblyEntry): TypedSkeleton | null => {
   const decl = entry.declaration as AssetSkeletonDecl;
   const resolved = readRigContract(s, decl.implements);
@@ -483,15 +593,9 @@ export const buildSkeleton = (s: LowerScope, entry: AssemblyEntry): TypedSkeleto
     const frame = s.frame(b.frame, rig.handedness, b.span, b.parentOrigin);
     if (frame) binds[b.joint] = frame;
   }
-  for (const joint of Object.keys(rig.joints))
-    if (!binds[joint])
-      s.issue(
-        decl.span,
-        'asset.missing-skeleton-bind',
-        `Skeleton must implement semantic joint "${joint}" exactly once.`,
-      );
-  validateSkeletonIkLimbs(s, rig, binds, decl.span);
-  return { symbol: entry.symbol, rig: rig.symbol, binds, span: decl.span };
+  const concrete = resolveTopology(s, rig, binds, decl.span);
+  validateSkeletonIkLimbs(s, concrete, binds, decl.span);
+  return { symbol: entry.symbol, rig: concrete, binds, span: decl.span };
 };
 
 // ── Asset assembly ───────────────────────────────────────────────────────────────────────────
@@ -532,7 +636,7 @@ const bindUsePort = (
   const target = s.resolve(b.target, port.domain === 'rig' ? 'rig-contract' : 'surface');
   if (!target) return;
   if (port.domain === 'rig') {
-    if (target.symbol.key === skeleton.rig.key && target.symbol.key === port.type.key)
+    if (target.symbol.key === skeleton.rig.symbol.key && target.symbol.key === port.type.key)
       portBindings[b.port] = target.symbol;
     else
       s.issue(
@@ -818,12 +922,58 @@ const buildAssemblySettings = (
   };
 };
 
-const bindActions = (s: LowerScope, decl: AssetAssemblyDecl, rig: string) => {
+const missingBinding = (rig: TypedRigContract, motion: TypedMotion) => {
+  const hasAnchor = (id: string) => rig.joints[id] || rig.anchors[id] || rig.sockets[id];
+  for (const foot of motion.layers.flatMap((layer) => layer.gait?.feet ?? [])) {
+    if (!rig.ikLimbs[foot.limb]) return foot.limb;
+    if (!hasAnchor(foot.anchor)) return foot.anchor;
+  }
+  for (const ik of motion.iks) if (!rig.ikLimbs[ik.limb]) return ik.limb;
+  for (const secondary of motion.secondaries)
+    if (!(secondary.targetKind === 'joint' ? rig.joints : rig.chains)[secondary.targetId])
+      return secondary.targetId;
+  for (const { anchor, semantic } of motion.cues) {
+    if (anchor && !hasAnchor(anchor)) return anchor;
+    if (
+      semantic === 'grip_window' &&
+      Object.values(rig.sockets).filter((s) => s.contract.socketRole === 'grip').length !== 2
+    )
+      return 'grip';
+  }
+  return null;
+};
+
+const unavailableTarget = (rig: TypedRigContract, motion: TypedMotion) => {
+  const targets = [
+    ...(motion.requiredJoints ?? []),
+    ...motion.poses.flatMap((p) => p.entries.map((e) => e.target)),
+    ...[motion, ...motion.layers].flatMap((l) => [...l.tracks, ...l.waves].map((t) => t.target)),
+    ...motion.layers.flatMap((l) => [...(l.mask ?? []), ...Object.values(l.gait?.joints ?? {})]),
+    ...Object.values(motion.combat).flatMap((ops) =>
+      ops.map((op: { jointId?: string }) => op.jointId),
+    ),
+    ...(motion.source && motion.source.kind !== 'flight'
+      ? motion.source.loads.map((load) => load.joint)
+      : []),
+  ];
+  const missing = targets.find((id) => id && !rig.joints[id]);
+  if (missing) return missing;
+  if (
+    motion.source?.kind === 'chain' &&
+    motion.source.joints.filter((id) => rig.joints[id]).length < 2
+  )
+    return 'chain';
+  return missingBinding(rig, motion);
+};
+
+const bindActions = (s: LowerScope, decl: AssetAssemblyDecl, rig: TypedRigContract) => {
+  const missing = (motion: TypedMotion) =>
+    rig === s.tables.rigs[rig.symbol.key] ? null : unavailableTarget(rig, motion);
   const required = nullRecord<ActionRequirement>();
   const authored = nullRecord<TypedMotion>();
   for (const entry of s.state.symbols.values()) {
     const motion = s.tables.motions[entry.symbol.key];
-    if (motion) authored[entry.symbol.key] = motion;
+    if (motion && !missing(motion)) authored[entry.symbol.key] = motion;
   }
   const seen = new Set<string>();
   for (const { action, purpose, binding, span } of decl.motions) {
@@ -831,12 +981,25 @@ const bindActions = (s: LowerScope, decl: AssetAssemblyDecl, rig: string) => {
     const key = binding ? s.resolve(binding, 'motion')?.symbol.key : undefined;
     if (binding && !key) return null;
     const motion = key ? s.tables.motions[key] : undefined;
-    if (motion) authored[motion.symbol.key] = motion;
+    if (motion) {
+      const target = missing(motion);
+      if (target)
+        return s.fail(
+          span,
+          'asset.incompatible-action',
+          `Action "${action}" requires unavailable target "${target}".`,
+        );
+      authored[motion.symbol.key] = motion;
+    }
     const role = purpose ?? motion?.purpose;
     if (!role) return s.fail(span, 'asset.missing-purpose', 'A bound motion needs a purpose.');
     required[action] = { purpose: role, binding: key };
   }
-  const result = resolveMotionActions(rig, decl.motions.length ? required : 'static', authored);
+  const result = resolveMotionActions(
+    rig.symbol.key,
+    decl.motions.length ? required : 'static',
+    authored,
+  );
   return result.ok ? result : s.fail(decl.span, result.code, result.message);
 };
 
@@ -854,14 +1017,18 @@ export const buildAssetAssembly = (
       'Asset assemblies require a concrete skeleton.',
     );
   const skeleton = s.tables.skeletons[skelEntry.symbol.key];
-  const rig = skeleton ? s.tables.rigs[skeleton.rig.key] : undefined;
+  const rig = skeleton?.rig;
   if (!skeleton || !rig) return null;
   const instances = new Map<string, AssemblyInstance>();
   const typedUses: TypedAssetUse[] = [];
   for (const use of decl.uses) {
     const ce = s.resolve(use.component, 'component');
     const comp = ce ? s.tables.components[ce.symbol.key] : undefined;
-    if (comp) typedUses.push(buildAssemblyUse(s, use, comp, skeleton, instances));
+    if (!comp) continue;
+    for (const binding of comp.jointBindings)
+      if (!rig.joints[binding.rigJoint])
+        s.badProp(use.span, 'Component requires unavailable joint ' + binding.rigJoint);
+    typedUses.push(buildAssemblyUse(s, use, comp, skeleton, instances));
   }
   const hitzones: TypedHitZone[] = (decl.hitzones ?? []).map((hz) => {
     const val = hz.multiplier !== null ? s.scalar(hz.multiplier, 'ratio') : null;
@@ -880,7 +1047,7 @@ export const buildAssetAssembly = (
       span: hz.span,
     };
   });
-  const selection = bindActions(s, decl, skeleton.rig.key);
+  const selection = bindActions(s, decl, rig);
   if (!selection) return null;
   return {
     symbol: entry.symbol,

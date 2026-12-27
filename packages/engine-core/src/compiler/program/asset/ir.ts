@@ -404,7 +404,12 @@ export type AssetTexelValue = TypedNum<'texel'>;
 export type TypedFrame = AssetExactFrame;
 type MotionVec = TypedVec<'vec3<unit>'> | TypedVec<'vec3<degree>'> | TypedVec<'vec3<ratio>'>;
 
-export type TypedRigChain = Readonly<{ id: string; joints: readonly string[]; span: SourceSpan }>;
+export type TypedRigChain = Readonly<{
+  id: string;
+  minimum?: number;
+  joints: readonly string[];
+  span: SourceSpan;
+}>;
 export type TypedRigIkLimb = Readonly<{
   id: string;
   chain: readonly [string, string];
@@ -444,6 +449,7 @@ export type TypedRigContract = Readonly<{
       JointBinding &
         Readonly<{
           id: string;
+          optional?: boolean;
           parent: string | null;
           frame: TypedFrame;
           channels: readonly AssetMotionChannel[];
@@ -461,7 +467,7 @@ export type TypedRigContract = Readonly<{
 }>;
 export type TypedSkeleton = Readonly<{
   symbol: AssetSymbolId;
-  rig: AssetSymbolId;
+  rig: TypedRigContract;
   binds: Readonly<Record<string, TypedFrame>>;
   span: SourceSpan;
 }>;
@@ -662,6 +668,7 @@ export type TypedMotionExpression = Readonly<{
   span: SourceSpan;
 }>;
 export type TypedMotion = Readonly<{
+  requiredJoints?: readonly string[];
   source?: import('../../../animation/contract').MotionSource;
   symbol: AssetSymbolId;
   rig: AssetSymbolId;

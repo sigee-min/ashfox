@@ -70,6 +70,8 @@ const readJointLimits = (reader: AssetReader): AssetJointLimitsDecl => {
 };
 
 const readJoint = (reader: AssetReader): AssetJointDecl => {
+  const optional = reader.checkWord('optional');
+  if (optional) reader.take();
   const start = reader.expectWord('joint', 'Expected joint.');
   const id = reader.id('Expected a joint name.');
   const values: AssetPropertyDecl[] = [];
@@ -101,6 +103,7 @@ const readJoint = (reader: AssetReader): AssetJointDecl => {
   const mirrorValue = propertyValue(values, 'mirror');
   return Object.freeze({
     kind: 'joint',
+    ...(optional && { optional }),
     id: id.value,
     parent: optionalTarget(propertyValue(values, 'parent'), id.span),
     role,
@@ -159,6 +162,13 @@ const readSocket = (reader: AssetReader): AssetSocketDecl => {
 const readChain = (reader: AssetReader): AssetChainDecl => {
   const start = reader.expectWord('chain', 'Expected chain.');
   const id = reader.id('Expected a chain name.');
+  let bounds: AssetChainDecl['bounds'];
+  if (reader.match('[')) {
+    const min = reader.expression();
+    reader.expect('..', 'Expected .. between chain bounds.');
+    bounds = [min, reader.expression()];
+    reader.expect(']', 'Expected ] after chain bounds.');
+  }
   reader.expect('=', 'Expected = after chain name.');
   reader.expect('[', 'Expected [ to begin chain joint list.');
   const joints: AssetQualifiedName[] = [];
@@ -170,6 +180,7 @@ const readChain = (reader: AssetReader): AssetChainDecl => {
   reader.finish();
   return Object.freeze({
     kind: 'chain',
+    ...(bounds && { bounds }),
     id: id.value,
     joints: Object.freeze(joints),
     span: join(start.span, close.span),
@@ -237,7 +248,8 @@ interface RigContractState {
 const readRigEntry = (reader: AssetReader, state: RigContractState): void => {
   if (reader.checkWord('frame')) state.frame = readUniqueFrame(reader, state.frame);
   else if (reader.checkWord('handedness')) state.properties.push(readProperty(reader));
-  else if (reader.checkWord('joint')) state.joints.push(readJoint(reader));
+  else if (reader.checkWord('joint') || reader.checkWord('optional'))
+    state.joints.push(readJoint(reader));
   else if (reader.checkWord('socket')) state.sockets.push(readSocket(reader));
   else if (reader.checkWord('chain')) state.chains.push(readChain(reader));
   else if (reader.checkWord('ik_limb')) state.ikLimbs.push(readIkLimb(reader));

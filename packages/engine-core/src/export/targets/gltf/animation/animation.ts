@@ -480,7 +480,7 @@ const appendGltfAnimationChannel = (
       clipId,
       entityId: channel.targetNodeId,
     },
-    planted ? 1 / 32767 : undefined,
+    planted ? 1e-7 : undefined,
   );
   const input = resolveCachedAccessor(context.caches.times, writer, optimized.times, 1, true);
   const output = resolveCachedAccessor(
@@ -489,7 +489,7 @@ const appendGltfAnimationChannel = (
     optimized.values,
     optimized.componentCount,
     false,
-    channel.property === 'rotation' ? 'normalized-short' : 'float',
+    channel.property === 'rotation' && !planted ? 'normalized-short' : 'float',
   );
   const sampler = animation.samplers.length;
   animation.samplers.push({
@@ -543,7 +543,7 @@ const compileGltfClip = (clip: AnimationClip, context: ClipContext): GltfAnimati
     return entry === null ? [] : [entry];
   });
   // A second, independent simplification of each ancestor can move a sole.
-  // Keep its channels within one normalized-short quantum.
+  // Keep planted rotations at Float32 precision through playback.
   const planted = new Set<string>();
   for (const joint of Object.keys(clip.travel?.contacts ?? {})) {
     let id: string | null = joint;
