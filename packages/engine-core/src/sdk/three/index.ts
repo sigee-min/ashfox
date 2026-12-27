@@ -68,6 +68,7 @@ const THREE_SPEC_MODULES: readonly string[] = [
   'gameplay/control.ts',
   'gameplay/view.ts',
   'gameplay/entities.ts',
+  'gameplay/combat.ts',
   'gameplay/mount.ts',
 ];
 
@@ -186,6 +187,8 @@ const THREE_CORE_MODULES: readonly string[] = [
   'gameplay/view/input.ts',
   'gameplay/view/index.ts',
   'gameplay/entities/index.ts',
+  'gameplay/combat/geometry.ts',
+  'gameplay/combat/index.ts',
   'gameplay/mount/index.ts',
   'spatial/regional.ts',
   'regionalWorld.ts',
