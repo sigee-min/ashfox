@@ -93,10 +93,7 @@ const MOON_ELEVATION: f64 = 24.0;
 const MOON_SPECTRUM: [f32; 3] = [0.76, 0.84, 1.0];
 const EMISSIVE_GOLDEN_HOUR_GAIN: f64 = 0.25;
 const EMISSIVE_DAWN_GAIN: f64 = 0.2;
-const OUTDOOR_NIGHT_LEVEL: f64 = 0.45;
-const OUTDOOR_URBAN_NIGHT_LEVEL: f64 = 1.0;
 const HEMI_SKY_BOUNCE_MIX: f32 = 0.45;
-const NIGHT_HEMI_SKY_MIX: f32 = 0.72;
 const DAY_AMBIENT_CHROMATICITY_MIX: f32 = 0.55;
 const RAYLEIGH_SKY_CHROMATICITY: [f32; 3] = [0.7333, 1.0104, 1.6819];
 const FALLBACK_AMBIENT_RGB: [f64; 3] = [0.88, 0.91, 0.96];
@@ -420,6 +417,9 @@ pub struct LookAtmosphereInput {
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct LookTimeStageInput {
+    /// Runtime clock position between this anchor and the next.
+    #[serde(skip)]
+    pub fraction: f64,
     /// Stage identifier (`dawn`, `noon`, `golden_hour`, `night`).
     pub stage: String,
     /// Optional `#RRGGBB` zenith color.
@@ -604,6 +604,7 @@ impl LookManifestSection {
         let Some(start) = stages.iter_mut().find(|s| s.stage == stage.as_str()) else {
             return Ok(());
         };
+        start.fraction = fraction;
         let lerp = |a: f64, b: f64| a + fraction * (b - a);
         let blend = |a: f64, b: f64| {
             if a > 0. && b > 0. {
@@ -1073,8 +1074,6 @@ pub struct EmissivePlan {
     pub stage_gain: f32,
     /// Normalized emission schedule in `[0, 1]` matching `worldAtmoMath.ts: emissionLevel`.
     pub emission_level: f32,
-    /// Street lamp schedule relative to one authored candela.
-    pub outdoor_level: f32,
 }
 
 impl EmissivePlan {
@@ -1083,7 +1082,7 @@ impl EmissivePlan {
         use ashfox_bevy_foundation::regional::RegionalLightWhen;
         match when {
             RegionalLightWhen::Basement | RegionalLightWhen::Interior => 1.,
-            RegionalLightWhen::Night => self.outdoor_level,
+            RegionalLightWhen::Night => self.emission_level,
         }
     }
 }
@@ -1753,36 +1752,16 @@ fn build_plan(
         _ => sky_luminance,
     };
     let ev100 = exposure_ev_to_ev100(inputs.exposure_ev, light.ev100 as f32);
-    let emission_level = if is_night {
-        1.0
-    } else if stage == LookStage::Noon && daylight >= 1.0 {
-        0.0
-    } else {
-        (1.0 - daylight).clamp(0.0, 1.0)
-    };
-    let outdoor_level = match stage {
-        LookStage::Night => {
-            if urban {
-                OUTDOOR_URBAN_NIGHT_LEVEL
-            } else {
-                OUTDOOR_NIGHT_LEVEL
-            }
-        }
+    let level = |anchor| match anchor {
+        LookStage::Night => 1.,
         LookStage::GoldenHour => EMISSIVE_GOLDEN_HOUR_GAIN,
         LookStage::Dawn => EMISSIVE_DAWN_GAIN,
-        LookStage::Noon => 0.0,
+        LookStage::Noon => 0.,
     };
-    let stage_gain = if inputs.night_emissive_gain <= 0.0 {
-        0.0
-    } else {
-        let gain_scale = match stage {
-            LookStage::Night => 1.0,
-            LookStage::GoldenHour => EMISSIVE_GOLDEN_HOUR_GAIN,
-            LookStage::Dawn => EMISSIVE_DAWN_GAIN,
-            LookStage::Noon => 0.0,
-        };
-        (gain_scale * inputs.night_emissive_gain) as f32
-    };
+    let next = LookStage::ALL[(stage as usize + 1) % LookStage::ALL.len()];
+    let fraction = stage_override.map_or(0., |s| s.fraction);
+    let emission_level = level(stage) + (level(next) - level(stage)) * fraction;
+    let stage_gain = (emission_level * inputs.night_emissive_gain) as f32;
 
     let sky_sun_scale = sky_luminance;
     let sky_ground_mix = (0.35 * (0.25 + 0.75 * daylight)) as f32;
@@ -1792,7 +1771,6 @@ fn build_plan(
         sky_ground_mix,
     );
     // Match `worldAtmo.ts: updateStageHemiAndSun` sky/ground colors and `worldAtmoMath.ts: hemiIntensity`.
-    let nightness = (1.0 - daylight) as f32;
     let ambient_rgb = stage_override
         .and_then(|s| s.ambient_rgb)
         .unwrap_or(FALLBACK_AMBIENT_RGB);
@@ -1820,11 +1798,6 @@ fn build_plan(
         ambient_f32,
         day_f32 * rain_f32 * DAY_AMBIENT_CHROMATICITY_MIX,
     );
-    hemi_sky_linear = mix_linear_rgb(
-        hemi_sky_linear,
-        [0.0, 0.0, 0.0],
-        nightness * NIGHT_HEMI_SKY_MIX,
-    );
     hemi_sky_linear = normalize_by_luma(hemi_sky_linear, day_f32);
 
     let weight = night_weight as f32;
@@ -1838,6 +1811,7 @@ fn build_plan(
     let sky = SkyParams {
         sun_dir: sky_sun_dir.as_vec3().to_array(),
         sun_color: sky_spectrum.map(|c| c * sky_sun_scale),
+        direct_normal: linear_rgb.map(|c| c * illuminance_lux),
         zenith_linear: sky_rgb(zenith_linear),
         horizon_linear: sky_rgb(horizon_linear),
         haze_linear: sky_rgb(fog_linear),
@@ -1860,7 +1834,6 @@ fn build_plan(
         night_emissive_gain: inputs.night_emissive_gain as f32,
         stage_gain,
         emission_level: emission_level as f32,
-        outdoor_level: outdoor_level as f32,
     };
     let mut lights = Vec::new();
     for (outdoor, src) in [

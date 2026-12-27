@@ -1,3 +1,4 @@
+import { windowNightLevel } from '../../spec/timeStages';
 import { LOOK_ANCHOR_STAGES, type StagePhotometry } from '../../spec/look';
 import { ART_DIRECTION_STAGES } from '../../spec/artDirection';
 import { readLookHex } from '../../spec/lookWire';
@@ -86,8 +87,6 @@ export interface ResolvedLightSchedule {
   readonly room?: { sky: number[]; sun: number[]; direction: Vec3; bounce: number[] };
   /** Normalized emission schedule in [0, 1] driving lamps (0 at noon, 1 at night). */
   readonly emissionLevel: number;
-  /** Outdoor point-light level in [0, 1] (continuous across dusk, capped per stage policy). */
-  readonly outdoorLightLevel: number;
 }
 
 export function clamp01(v: number): number {
@@ -259,6 +258,7 @@ export function resolveWorldAtmoStage(
   );
   return {
     stage,
+    fraction: s?.fraction,
     photometry: stagePhotometry(
       atmosphere?.photometry,
       anchors ?? [],
@@ -306,21 +306,18 @@ function dirFromAngles(azDeg: number, elDeg: number): readonly [number, number, 
 }
 
 /** Single continuous schedule driving lamps, windows and point lights. */
-function computeStageEmissionSchedule(
-  { stage, photometry }: ResolvedWorldAtmoStage,
-  daylight: number,
-  urbanStageLighting: boolean | undefined = false,
-  tuning: AtmoTuningSpec = WORLD_ATMO_TUNING,
-): ResolvedLightSchedule {
-  const isNight = stage === 'night';
-  const emissionLevel = isNight ? 1 : stage === 'noon' && daylight >= 1 ? 0 : clamp01(1 - daylight);
-  const outdoorCap = urbanStageLighting ? tuning.outdoorUrbanNightLevel : tuning.outdoorNightLevel;
+function computeStageEmissionSchedule({
+  stage,
+  fraction = 0,
+  photometry,
+}: ResolvedWorldAtmoStage): ResolvedLightSchedule {
+  const index = LOOK_ANCHOR_STAGES.findIndex((name) => name === stage);
+  const next = LOOK_ANCHOR_STAGES[(index + 1) % LOOK_ANCHOR_STAGES.length];
   return {
     preExposure: 2 ** -photometry.ev100 / 1.2,
     minShift: photometry.ev100 - photometry.maxEv100,
     maxShift: photometry.ev100 - photometry.minEv100,
-    emissionLevel,
-    outdoorLightLevel: emissionLevel * outdoorCap,
+    emissionLevel: lerpNum(windowNightLevel(stage), windowNightLevel(next), fraction),
   };
 }
 
@@ -394,7 +391,6 @@ export function computeWorldStageParams(
 ) {
   const sun = computeWorldSunParams(resolved, tuning);
   const isNight = resolved.stage === 'night';
-  const nightness = 1 - sun.daylight;
   const horizonDaylight = sun.daylight;
   const nightWeight = 1 - smooth01(0, 6, resolved.sunElevationDeg);
   const rainHaze = clamp01((weatherMult - 1) / 0.8);
@@ -414,8 +410,7 @@ export function computeWorldStageParams(
   return {
     sun: rainSun,
     nightWeight,
-    schedule: computeStageEmissionSchedule(resolved, rainSun.daylight, urbanStageLighting, tuning),
-    nightness,
+    schedule: computeStageEmissionSchedule(resolved),
     horizonDaylight,
     rainHaze,
     fogDensity: computeWorldFogDensity(0, resolved.fogDensity, weatherMult) * fogDensityScale,

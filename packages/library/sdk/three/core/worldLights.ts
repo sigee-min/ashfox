@@ -1,7 +1,6 @@
 import { windowNightLevel } from '../../spec/timeStages';
 import { WORLD_POINT_LIGHT } from '../../spec/lightFixtures';
 import * as THREE from 'three';
-import { WORLD_ATMO_TUNING } from '../../spec/atmo';
 import { POINT_SHADOW_MAP_SIZE } from '../../spec/pointShadows';
 import { LOOK_QUALITY_TIERS, type LookQualitySpec, type LookQualityTier } from '../../spec/look';
 import { threeAdapter } from './adapter';
@@ -71,25 +70,6 @@ const SHADOW_HOLD_FRAMES = 4;
 const SHADOW_FADE_SECONDS = 0.6;
 const NOOP_RELEASE = (): void => {};
 const worldLights = new WeakMap<THREE.Object3D, ReturnType<typeof createWorldLighting>>();
-
-function activeOutdoorLevel(
-  schedule: ResolvedLightSchedule | undefined,
-  stage: string,
-  profile: AshfoxWorldStateMeta['urbanStageLighting'],
-): number {
-  return schedule ? schedule.outdoorLightLevel : outdoorLightLevel(stage, profile);
-}
-
-function outdoorLightLevel(
-  stage: string,
-  profile: AshfoxWorldStateMeta['urbanStageLighting'],
-): number {
-  const tuning = WORLD_ATMO_TUNING;
-  if (stage === 'night') return profile ? tuning.outdoorUrbanNightLevel : tuning.outdoorNightLevel;
-  if (stage === 'golden_hour') return tuning.outdoorGoldenHourLevel;
-  if (stage === 'dawn') return tuning.outdoorDawnLevel;
-  return 0;
-}
 
 function createPointSlot(root: THREE.Group, index: number, shadowSlot: boolean): PointSlot {
   const light = new THREE.PointLight(0x000000, 0, 0, POINT_LIGHT_DECAY);
@@ -583,7 +563,7 @@ export function createWorldLighting(
       camera.getWorldPosition(location);
       camera.getWorldDirection(ahead).add(location);
       root.worldToLocal(location);
-      const outdoor = activeOutdoorLevel(resolvedSchedule, stage, state?.urbanStageLighting);
+      const outdoor = resolvedSchedule?.emissionLevel ?? windowNightLevel(stage);
       const fixtures = index.roomFixtures(outdoor);
       root.worldToLocal(ahead).sub(location);
       const residents = count - impactShare(count, options?.reserve);

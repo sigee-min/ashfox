@@ -685,13 +685,11 @@ impl AshfoxMaterialCache {
         sky: &LazyCell<SkyTable, impl FnOnce() -> SkyTable>,
         images: &mut Assets<Image>,
     ) -> (Handle<Image>, Handle<Image>) {
-        if let Some((diff, spec, rev)) = self.sky_cubemaps.get_mut(key) {
-            if *rev != plan.revision {
-                let (d_img, s_img) = build_sky_cubemap_images(sky, 64, 16);
-                let _ = images.insert(diff.id(), d_img);
-                let _ = images.insert(spec.id(), s_img);
-                *rev = plan.revision;
-            }
+        // Render-world-only images are consumed on extraction. Publish both maps
+        // together under fresh handles when the light changes.
+        if let Some((diff, spec, rev)) = self.sky_cubemaps.get(key)
+            && *rev == plan.revision
+        {
             return (diff.clone(), spec.clone());
         }
         let (d_img, s_img) = build_sky_cubemap_images(sky, 64, 16);
@@ -970,6 +968,7 @@ fn sync_look_cameras(
                 // `view.exposure` is already applied by Bevy PBR; sky/fog share the same linear units.
                 view_params: Vec4::new(0.0, AERIAL_CLEAR_AIR_M, 1.0, 1.0),
                 sky_sun_dir: Vec4::new(s.sun_dir[0], s.sun_dir[1], s.sun_dir[2], s.mie_halo),
+                direct_normal: Vec3::from_array(s.direct_normal).extend(0.),
                 sky_sun_color: Vec4::new(
                     s.sun_color[0],
                     s.sun_color[1],

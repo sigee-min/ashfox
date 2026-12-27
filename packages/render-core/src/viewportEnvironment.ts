@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { LightProbeGrid } from 'three/examples/jsm/lighting/LightProbeGrid.js';
 import { LookPostOutput } from './lookPost';
+import { lampChromaticity } from '../../library/sdk/three/core/worldInteriorLighting';
 import { applyWorldLens } from '../../library/sdk/three/core/worldIntent';
 import type { ResolvedCamera } from '../../library/sdk/spec/camera';
 import {
@@ -212,7 +213,7 @@ const createProbeGrid = (bounds: THREE.Box3, blockOrigin: THREE.Vector3): LightP
  * no second compile of the surface program. Double-sided, so a probe inside a wall sees that wall
  * and not the lit world behind its culled back faces.
  */
-const withDiffuseStandIns = (root: THREE.Object3D, run: () => void): void => {
+const withDiffuseStandIns = (root: THREE.Object3D, exposure: number, run: () => void): void => {
   const standIns = new Map<THREE.MeshStandardMaterial, THREE.MeshLambertMaterial>();
   const standIn = (source: THREE.MeshStandardMaterial): THREE.MeshLambertMaterial => {
     const known = standIns.get(source);
@@ -220,7 +221,8 @@ const withDiffuseStandIns = (root: THREE.Object3D, run: () => void): void => {
     const { map, color, emissive, emissiveMap, emissiveIntensity, vertexColors } = source;
     const { alphaTest, transparent, opacity, depthWrite, clippingPlanes } = source;
     const created = new THREE.MeshLambertMaterial({
-      ...{ map, color, emissive, emissiveMap, emissiveIntensity, vertexColors },
+      ...{ map, color, emissive, emissiveMap, vertexColors },
+      emissiveIntensity: emissiveIntensity * exposure,
       ...{ alphaTest, transparent, opacity, depthWrite, clippingPlanes },
       side: THREE.DoubleSide,
       shadowSide: THREE.DoubleSide,
@@ -289,22 +291,6 @@ const muteGlow = (materials: readonly THREE.Material[], override: Override): voi
   }
 };
 
-// Put the look's diffuse sky on the dome during probe capture only. A cosine-weighted
-// hemisphere integrates to 2π/3, so 1.5 preserves the studio's π * skyRgb irradiance.
-const probeSkyBounce = (material: THREE.ShaderMaterial, look: ResolvedLook) => {
-  const bounce = new THREE.Color(0);
-  if (look.anchorStage === 'night') {
-    material.uniforms.uProbeSky = { value: bounce };
-    material.fragmentShader =
-      'uniform vec3 uProbeSky;\n' +
-      material.fragmentShader.replace(
-        '#include <tonemapping_fragment>',
-        'gl_FragColor.rgb += uProbeSky * max(dir.y, 0.0) * (1.0 - cloud.a);\n$&',
-      );
-  }
-  return (active: boolean) => bounce.setRGB(...look.bounce.skyRgb).multiplyScalar(active ? 1.5 : 0);
-};
-
 /**
  * Lights a model only through real openings and emitters: shadowed sun and lamps, sky and bounce
  * from a probe bake of the actual geometry, and no unoccluded fill, environment map or haze.
@@ -319,7 +305,6 @@ const createEnclosedRig = (
 ) => {
   if (!(sky.material instanceof THREE.ShaderMaterial)) throw new Error('Missing sky shader');
   const cloudEye: THREE.Vector3 = sky.material.uniforms.uCloudCamPos!.value;
-  const setProbeSky = probeSkyBounce(sky.material, look);
   const shadowMaps = Math.max(1, renderer.capabilities.maxTextures - RESERVED_SAMPLERS);
   const budget = Math.min(LAMPS_PER_PASS, shadowMaps);
   const linear = { type: THREE.HalfFloatType };
@@ -330,6 +315,7 @@ const createEnclosedRig = (
   // Stands in for the probes in further passes: hiding the grid would compile a second program.
   const unlit = new THREE.Data3DTexture(new Uint8Array(4), 1, 1, 1);
   unlit.needsUpdate = true;
+  const candela = new WeakMap<THREE.PointLight, number>();
   const subjects = new WeakMap<THREE.Object3D, EnclosedSubject>();
   // One probe volume lives in the scene, so no earlier subject lights the next bake.
   let baked: { subject: EnclosedSubject; key: string; grid: LightProbeGrid } | undefined;
@@ -339,7 +325,7 @@ const createEnclosedRig = (
     baked = undefined;
   };
 
-  const bake = (subject: EnclosedSubject, key: string, moonlit: boolean): void => {
+  const bake = (subject: EnclosedSubject, key: string): void => {
     discardProbes();
     const origin = subject.root.userData.ashfoxBlockOrigin ?? [0, 0, 0];
     const grid = createProbeGrid(subject.bounds, new THREE.Vector3(...origin));
@@ -363,13 +349,11 @@ const createEnclosedRig = (
     sky.visible = true;
     scene.background = null;
     add.visible = false;
-    setProbeSky(moonlit);
     try {
-      withDiffuseStandIns(subject.root, () =>
+      withDiffuseStandIns(subject.root, scene.userData.__ashfoxPreExposure, () =>
         grid.bake(renderer, scene, { cubemapSize: 8, near: 0.05, far: 5000, bounces: 0 }),
       );
     } finally {
-      setProbeSky(false);
       sky.onBeforeRender = beforeSky;
       sky.position.copy(skyPosition);
       sky.updateMatrixWorld();
@@ -429,29 +413,29 @@ const createEnclosedRig = (
 
   return {
     prepare(root: THREE.Object3D): void {
-      subjects.set(root, readEnclosedSubject(root));
+      const subject = readEnclosedSubject(root);
+      for (const light of subject.lights) {
+        lampChromaticity(light.color);
+        candela.set(light, light.intensity);
+      }
+      subjects.set(root, subject);
     },
     prepareFrame(view: THREE.PerspectiveCamera, fixed: boolean): boolean {
       const subject = subjects.get(scene.children.find((child) => subjects.has(child))!);
       const sun = atmosphere.getObjectByName('ashfoxWorldSunLight') as THREE.DirectionalLight;
       if (!subject) throw new Error('Enclosed rendering needs a prepared subject in the scene');
+      const exposure = scene.userData.__ashfoxPreExposure;
+      for (const light of subject.lights) light.intensity = candela.get(light)! * exposure;
       const inside = subject.bounds.containsPoint(view.position);
       const moonlit = !inside && look.anchorStage === 'night';
-      // The atmosphere positions the lunar key but its zero night fill also mutes it.
-      // Restore the authored linear key before both the diffuse bake and the shadowed draw.
-      if (moonlit) {
-        sun.color.setRGB(...look.sun.keyRgb);
-        sun.intensity = 1;
-      }
       fitSunShadow(sun, subject.bounds, LOOK_QUALITY_TIERS[quality].csmMapSize);
-      atmosphere.getObjectByName('ashfoxWorldSkyFill')!.visible = false;
       scene.environment = null;
       const aerial = scene.userData.__ashfoxAerial as AshfoxAerialUniforms;
       aerial.uAerialFogDensity.value = aerial.uAerialMistDensity.value = 0;
       // A build replay moves its cut; the occluders are baked again every four blocks of it.
       const plane = subject.materials[0]?.clippingPlanes?.[0];
-      const key = `${moonlit}:${plane ? Math.floor(plane.constant / 4) : ''}`;
-      if (baked?.subject !== subject || baked.key !== key) bake(subject, key, moonlit);
+      const key = `${exposure}/${plane ? Math.floor(plane.constant / 4) : ''}`;
+      if (baked?.subject !== subject || baked.key !== key) bake(subject, key);
       addOverflow(subject, sun, view);
       return inside || (moonlit && !fixed);
     },
@@ -465,24 +449,6 @@ const createEnclosedRig = (
       unlit.dispose();
     },
   };
-};
-
-const setStudioFill = (group: THREE.Object3D, look: ResolvedLook) => {
-  // Lambert diffuse divides incident irradiance by pi; keep ground radiance sky-independent.
-  const fill = group.children.find((child) => child instanceof THREE.HemisphereLight);
-  if (!fill) throw new Error('Missing SDK sky fill');
-  // Angle the studio fill so vertical faces retain shape at night.
-  fill.position.set(1, 1, 0);
-  const [r, g, b] = look.bounce.skyRgb;
-  const peak = Math.max(r, g, b);
-  if (peak <= 0) {
-    fill.color.setRGB(0, 0, 0);
-  } else {
-    const intensity = Math.PI * peak;
-    fill.groundColor.multiplyScalar(fill.intensity / intensity);
-    fill.intensity = intensity;
-    fill.color.setRGB(r / peak, g / peak, b / peak);
-  }
 };
 
 const hasFixedExposure = (camera?: ResolvedCamera) =>
@@ -552,7 +518,6 @@ export const createStudioEnvironment = (
     atmosphere.setEnabled(true);
     setBackdrop(backdrop);
     if (enclosed) rig = createEnclosedRig(renderer, scene, group, sky, quality, look);
-    else setStudioFill(group, look);
     const prepared = new WeakSet<THREE.Object3D>();
     return {
       prepare(object) {

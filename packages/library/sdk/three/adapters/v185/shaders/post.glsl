@@ -142,12 +142,10 @@ vec3 ashfoxPostStormEnvRadiance(
   vec3 zenithRgb,
   float storm,
   float cloudCover,
-  float daylight,
   float roughness
 ) {
   float s = clamp(storm, 0.0, 1.0);
   float cov = clamp(cloudCover, 0.0, 1.0);
-  float day = clamp(daylight, 0.0, 1.0);
   float h = clamp(worldReflDir.y, 0.0, 1.0);
   float blur = mix(1.0, 0.5, clamp(roughness, 0.0, 1.0));
   vec3 baseSky = mix(horizonRgb, zenithRgb, pow(max(h, 0.0), 0.75 * blur));
@@ -1134,7 +1132,6 @@ uniform vec3 uEnvHorizon;
 uniform vec3 uEnvZenith;
 uniform float uEnvStorm;
 uniform float uEnvCloudCover;
-uniform float uEnvDaylight;
 uniform mat4 uInvView;
 #ifdef ASHFOX_VOXEL_DDA_AVAILABLE
 uniform vec3 uRaySunDir;
@@ -1180,7 +1177,6 @@ void main() {
     uEnvZenith,
     uEnvStorm,
     uEnvCloudCover,
-    uEnvDaylight,
     puddle > 0.001 ? 0.02 : effRough
   );
   vec3 currColor = vec3(0.0);
@@ -1653,7 +1649,6 @@ uniform vec3 uEnvHorizon;
 uniform vec3 uEnvZenith;
 uniform float uEnvStorm;
 uniform float uEnvCloudCover;
-uniform float uEnvDaylight;
 uniform float uEnvIntensity;
 uniform int uUseGtao;
 uniform int uUseSsr;
@@ -1820,7 +1815,6 @@ void main() {
           uEnvZenith,
           uEnvStorm,
           uEnvCloudCover,
-          uEnvDaylight,
           clamp(mat.r, 0.02, 1.0)
         ) * uEnvIntensity;
       }
@@ -1837,7 +1831,6 @@ void main() {
           uEnvZenith,
           uEnvStorm,
           uEnvCloudCover,
-          uEnvDaylight,
           clamp(mat.r, 0.02, 1.0)
         ) * uEnvIntensity;
       }

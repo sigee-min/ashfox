@@ -14,7 +14,6 @@ import { registerTest } from '../support/pending';
 interface LookProbe {
   readonly sunIntensity: number;
   readonly sunColor: readonly number[];
-  readonly hemiGround: readonly number[];
   readonly exposure: number;
   readonly iblWarmth: number;
   readonly envPresent: boolean;
@@ -84,14 +83,14 @@ const runWorldLookIblWebgl = async (): Promise<void> => {
         atmo.attach(root, cam);
         if (mode === 'rainFirst') atmo.setStage(stage, { weatherMultiplier: 1.8 });
         atmo.setEnabled(true);
-        const sun = scene.getObjectByName('ashfoxWorldSunLight') as THREE.DirectionalLight, hemi = scene.getObjectByName('ashfoxWorldSkyFill') as THREE.HemisphereLight;
+        const sun = scene.getObjectByName('ashfoxWorldSunLight') as THREE.DirectionalLight;
         const probeScene = new THREE.Scene(), probeCam = new THREE.PerspectiveCamera(40, 1, 0.1, 20);
         probeCam.position.set(0, -3.5, 0.01); probeCam.lookAt(0, 0, 0);
         const sphere = new THREE.Mesh(new THREE.SphereGeometry(1, 16, 12), new THREE.MeshStandardMaterial({ color: 0xffffff, metalness: 1, roughness: 0.25 }));
         const opaque = new THREE.Mesh(new THREE.SphereGeometry(1, 16, 12), new THREE.MeshStandardMaterial({ color: 0x3377ee, metalness: 0, roughness: 0.5 }));
         probeScene.add(sphere); probeScene.environment = scene.environment;
         const sphereRgb = readCenter(probeScene, probeCam);
-        const out = { sunIntensity: sun.intensity, sunColor: sun.color.toArray(), hemiGround: hemi.groundColor.toArray(), exposure: renderer.toneMappingExposure, iblWarmth: (sphereRgb[0] + 1) / (sphereRgb[2] + 1), sphereRgb, envPresent: scene.environment instanceof THREE.Texture };
+        const out = { sunIntensity: sun.intensity, sunColor: sun.color.toArray(), exposure: renderer.toneMappingExposure, iblWarmth: (sphereRgb[0] + 1) / (sphereRgb[2] + 1), sphereRgb, envPresent: scene.environment instanceof THREE.Texture };
         if (mode === 'rainFirst') {
           const envRain = scene.environment; atmo.setStage(stage, { weatherMultiplier: 1, bake: true });
           probeScene.environment = scene.environment; rainFirst = { reused: scene.environment === envRain, rgb: readCenter(probeScene, probeCam) };
@@ -160,8 +159,8 @@ const runWorldLookIblWebgl = async (): Promise<void> => {
             a.setStage(st, { weatherMultiplier: wm });
             const ls: THREE.DirectionalLight[] = [];
             sc.traverse((o) => { if ((o as THREE.DirectionalLight).isDirectionalLight) ls.push(o as THREE.DirectionalLight); });
-            const h = sc.getObjectByName('ashfoxWorldSkyFill') as THREE.HemisphereLight;
-            return { keys: ls.map((l) => [l.color.r * l.intensity, l.color.g * l.intensity, l.color.b * l.intensity]), hemi: h.color.toArray() };
+            const h = a.getWaterEnv().skyIrradiance;
+            return { keys: ls.map((l) => [l.color.r * l.intensity, l.color.g * l.intensity, l.color.b * l.intensity]), hemi: h.toArray() };
           };
           return { read, dispose: () => a.dispose() };
         };
@@ -224,7 +223,7 @@ const runWorldLookIblWebgl = async (): Promise<void> => {
   const br = [g, s, o].map((p) => (p.sunColor[0]! > 0 ? p.sunColor[2]! / p.sunColor[0]! : NaN));
   assert.ok(br.every(Number.isFinite) && br[0]! < br[1]! && br[1]! < br[2]!);
   assert.ok(Math.abs(o.exposure - 2 ** 0.3) < 1e-6 && Math.abs(g.exposure - 2 ** -0.4) < 1e-6);
-  assert.ok(g.hemiGround[0]! > s.hemiGround[0]! && g.iblWarmth > s.iblWarmth * 1.15);
+  assert.ok(g.iblWarmth > s.iblWarmth * 1.15);
   assert.ok(result.goldenSkySunB < 0.5 && result.noonSkySunB > 0.7);
   assert.ok(Math.abs(result.switchExposure - 2 ** -0.5) < 1e-6);
   assert.equal(result.rainEnvReused, false, 'weather reaches scene.environment');
@@ -321,37 +320,9 @@ const runWorldLookIblWebgl = async (): Promise<void> => {
     undefined,
     atmosphereFromLook(harborLook),
   );
-  const defaultNoonP = computeWorldStageParams(
-    resolveWorldAtmoStage(
-      { defaultStage: 'noon', timeStages: defaultStages },
-      'noon',
-      undefined,
-      defaultAtmo,
-    ),
-    1,
-    false,
-  );
-  const harborGoldenP = computeWorldStageParams(harborGolden, 1, false);
-  const harborNightP = computeWorldStageParams(
-    resolveWorldAtmoStage(
-      { defaultStage: 'noon', timeStages: harborStages },
-      'night',
-      undefined,
-      atmosphereFromLook(harborLook),
-    ),
-    1,
-    false,
-  );
   assert.equal(defaultNoon.sunElevationDeg, 48);
   assert.equal(harborGolden.sunElevationDeg, 12);
   assert.ok(harborGolden.sunKeyRgb[0] > harborGolden.sunKeyRgb[2] * 2, 'non-anchor golden key');
-  assert.ok(
-    defaultNoonP.schedule.emissionLevel === 0 &&
-      harborGoldenP.schedule.emissionLevel === 0.25 &&
-      harborNightP.schedule.emissionLevel === 1 &&
-      harborGoldenP.schedule.outdoorLightLevel <= harborNightP.schedule.outdoorLightLevel,
-    `unified schedule ${JSON.stringify([defaultNoonP.schedule, harborGoldenP.schedule, harborNightP.schedule])}`,
-  );
   console.log('worldlookibl: real WebGL2 sun, PMREM IBL, rain cycle, restore & zero-fog verified');
 };
 

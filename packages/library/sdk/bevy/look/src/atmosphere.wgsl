@@ -518,7 +518,10 @@ fn ashfoxEvalSunDisc(dir: vec3<f32>, sunDir: vec3<f32>, sunColor: vec3<f32>, dis
   var discTrans: vec3<f32> = mix(vec3<f32>(1.0), discTerms.rgb, 0.55);
   var disc: f32 = smoothstep(0.99935, 0.99982, cosTheta);
   var mieExcess: f32 = max(ashfoxMiePhase(cosTheta, 0.94) - ashfoxMiePhase(cosTheta, 0.78), 0.0);
-  return sunColor * discTrans * (disc * 24.0 + mieExcess * discTerms.a * 18.0) * vis;
+  // The smoothed disc integrates to 2π times one minus its midpoint cosine.
+  // Direct normal illuminance is already measured at the receiver.
+  var omega: f32 = 6.2831853 * (1.0 - 0.5 * (0.99935 + 0.99982));
+  return sunColor * (vec3<f32>(disc / omega) + discTrans * (mieExcess * discTerms.a)) * vis;
 }
 // @ashfox:generated-end skyPhysical
 

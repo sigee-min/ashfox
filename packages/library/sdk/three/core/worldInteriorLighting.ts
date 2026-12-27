@@ -679,7 +679,7 @@ export const windowRadiance = (
       const d2 = height * height;
       const cutoff = Math.max(0, 1 - (height / radius) ** 4);
       const falloff = (cutoff * cutoff) / Math.max(d2, 0.01);
-      const level = when === 'night' ? (schedule?.outdoorLightLevel ?? 1) : 1;
+      const level = when === 'night' ? (schedule?.emissionLevel ?? 1) : 1;
       return { id, fraction: (4 * level * falloff * d2) / (surface + 4 * Math.PI * d2) };
     });
   const color = new THREE.Color(),

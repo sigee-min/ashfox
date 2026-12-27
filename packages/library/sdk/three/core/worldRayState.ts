@@ -9,9 +9,15 @@ import type { Phase2AreaLightInput, Phase2ProducerBundle } from './temporalCamer
 import type { createWorldLighting } from './worldLights';
 import { applyWaterRayUniforms } from './worldWater';
 
+export interface SkyBounce {
+  readonly color: THREE.Color;
+  readonly groundColor: THREE.Color;
+  intensity: number;
+}
+
 export const syncWorldRayState = (
   producers: Phase2ProducerBundle | undefined,
-  fill: THREE.HemisphereLight | undefined,
+  fill: SkyBounce | undefined,
   lighting: ReturnType<typeof createWorldLighting>,
   waterMeshes: ReadonlySet<THREE.Mesh>,
   scratch: Phase2AreaLightInput[],

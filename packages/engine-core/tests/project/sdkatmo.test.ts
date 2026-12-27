@@ -34,12 +34,12 @@ const run = async (): Promise<void> => {
       const gl = renderer.getContext();
       try {
         // 2b. Independent moon and diffuse sky, with or without shadow maps.
-        const readFill = (s: THREE.Scene, n: number) => {
-          const hemi = s.getObjectByName('ashfoxWorldSkyFill') as THREE.HemisphereLight;
+        const readFill = (s: THREE.Scene, n: number, atmo: any) => {
+          const sky = atmo.getWaterEnv().skyIrradiance;
           const keys: number[] = [];
           s.traverse((o) => { if ((o as THREE.DirectionalLight).isDirectionalLight) keys.push((o as THREE.DirectionalLight).intensity); });
           eq(keys.length, n, 'directional key count');
-          return { hemi: hemi.intensity, keys, env: s.environmentIntensity };
+          return { hemi: Math.PI * (0.2126 * sky.r + 0.7152 * sky.g + 0.0722 * sky.b), keys, env: s.environmentIntensity };
         };
         for (const shadowed of [true, false]) {
           for (const [key, sky] of [[true, true], [false, true], [true, false], [false, false]]) {
@@ -54,20 +54,20 @@ const run = async (): Promise<void> => {
             atmo.attach(root, new THREE.PerspectiveCamera(46, 1.6, 0.25, 4000));
             eq(atmo.setEnabled(true), true, 'nightFill enable');
             const count = shadowed ? LOOK_QUALITY_TIERS.balanced.csmCascades : 1;
-            const day = readFill(scene, count);
+            const day = readFill(scene, count, atmo);
             const noon = p.atmosphere.photometry[1], scale = 2 ** -noon.ev100 / 1.2;
             ok(Math.abs(day.keys[0] - (key ? 100000 * scale : 0)) < 1e-6, 'normal illuminance');
             ok(Math.abs(day.hemi - (sky ? Math.PI * noon.skyCdM2 * scale : 0)) < 1e-6, 'hemispheric illuminance');
             atmo.setStage(NIGHT);
-            const night = readFill(scene, count);
+            const night = readFill(scene, count, atmo);
             ok(night.keys.every(k => key ? k > 0 && k < day.keys[0] : k === 0), "moon follows key");
             ok(sky ? night.hemi > 0 && night.env > 0 : night.hemi === 0 && night.env === 0, "sky follows bounce");
             atmo.setStage({ ...GOLDEN, sunElevationDeg: 0 });
-            ok(readFill(scene, count).keys.every(k => k === 0), "sun stops at horizon");
+            ok(readFill(scene, count, atmo).keys.every(k => k === 0), "sun stops at horizon");
             atmo.setStage({ ...GOLDEN, sunElevationDeg: -4 });
-            eq(readFill(scene, count).hemi > 0, sky, "twilight sky");
+            eq(readFill(scene, count, atmo).hemi > 0, sky, "twilight sky");
             eq(atmo.resetStage(), true, 'resetStage');
-            ok(Math.abs(readFill(scene, count).hemi - day.hemi) < 1e-6, 'reset restores hemi');
+            ok(Math.abs(readFill(scene, count, atmo).hemi - day.hemi) < 1e-6, 'reset restores hemi');
             atmo.dispose();
           }
         }

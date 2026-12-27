@@ -653,8 +653,8 @@ registerTest(
       `vec4(ashfoxPostClipAabb(vec3(0.1), vec3(0.3), vec3(1.0, 0.2, 0.2)), 1.0)`,
       `vec4(ashfoxPostAdaptEv(2.0, -2.0, 0.5, 1.8, 0.6, -4.0, 4.0), ashfoxPostAdaptEv(-2.0, 2.0, 0.5, 1.8, 0.6, -4.0, 4.0), ashfoxPostTaaAlpha(0.08, 0.0, 0.0, 10.0, 20.0, 1.0, 1.0, 1.0, 0), ashfoxPostTaaAlpha(0.08, 0.65, 0.0, 10.0, 10.0, 1.0, 1.0, 1.0, 0))`,
       `vec4(ashfoxPostMotionUv(vec4(0.0, 0.0, 0.5, 1.0), vec4(0.2, -0.4, 0.5, 1.0)), ashfoxPostTargetEv(log(0.18), 0.18, 0.0, -4.0, 4.0), ashfoxPostTargetEv(10.0, 0.18, 0.0, -4.0, 4.0))`,
-      `vec4(ashfoxPostWaterFresnel(1.0), ashfoxPostWaterFresnel(0.2), ashfoxPostWaterFresnel(0.0), ashfoxPostStormEnvRadiance(vec3(0.0, 1.0, 0.0), vec3(2.0), vec3(2.0), 0.0, 0.0, 1.0, 0.02).r)`,
-      `vec4(ashfoxPostStormEnvRadiance(vec3(0.0, 0.5, 0.866), vec3(0.001), vec3(0.0004), 0.78, 0.36, 0.0, 0.02).b, ashfoxPostStormEnvRadiance(vec3(0.0, -0.5, 0.866), vec3(2.0), vec3(2.0), 0.0, 0.0, 1.0, 0.02).r, ashfoxPostComposite(vec3(1.0), vec3(0.0), 1.0, vec3(3.0), 1.0, vec3(0.0), 1.0, 0.0, 0.0, 0).r, 1.0)`,
+      `vec4(ashfoxPostWaterFresnel(1.0), ashfoxPostWaterFresnel(0.2), ashfoxPostWaterFresnel(0.0), ashfoxPostStormEnvRadiance(vec3(0.0, 1.0, 0.0), vec3(2.0), vec3(2.0), 0.0, 0.0, 0.02).r)`,
+      `vec4(ashfoxPostStormEnvRadiance(vec3(0.0, 0.5, 0.866), vec3(0.001), vec3(0.0004), 0.78, 0.36, 0.02).b, ashfoxPostStormEnvRadiance(vec3(0.0, -0.5, 0.866), vec3(2.0), vec3(2.0), 0.0, 0.0, 0.02).r, ashfoxPostComposite(vec3(1.0), vec3(0.0), 1.0, vec3(3.0), 1.0, vec3(0.0), 1.0, 0.0, 0.0, 0).r, 1.0)`,
     ];
     const pomGlsl = emitGlslCore('noise', 'surface', 'terrainCrevice', 'terrainPom');
     const deformFn = readRepo('packages/library/sdk/three/adapters/v185/shaders/post.glsl').match(
@@ -778,8 +778,8 @@ registerTest(
         p6![1]! > p6![0]! &&
         Math.abs(p6![2]! - 1) < 1e-5 &&
         Math.abs(p6![3]! - 2) < 1e-4 &&
-        p7![0]! > 0.001 &&
-        p7![0]! < 0.01 &&
+        p7![0]! > 0.0003 &&
+        p7![0]! < 0.001 &&
         Math.abs(p7![1]! - 0.56) < 1e-3 &&
         p7![2] === 1,
     );

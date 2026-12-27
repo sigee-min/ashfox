@@ -63,7 +63,7 @@ import {
   createWorldParticlesController,
   type AshfoxWorldParticlesController,
 } from './worldParticles';
-import { syncWorldRayState } from './worldRayState';
+import { syncWorldRayState, type SkyBounce } from './worldRayState';
 import { updateWorldPomQuality } from './worldPomTier';
 import type {
   AshfoxWorldAtmosphere,
@@ -243,7 +243,7 @@ class RegionalWorld {
   private profile: AshfoxWorldStateMeta['weatherPresets'][number] | undefined;
   private readonly clock = new WorldFrameClock();
   private readonly sunElevation: { value: number };
-  private skyFill?: THREE.HemisphereLight;
+  private skyFill?: SkyBounce;
   private readonly wind = { x: 0, z: 0 };
   private readonly failures: { label: string; error: unknown }[] = [];
 
@@ -1372,7 +1372,6 @@ class RegionalWorld {
       envZenith: env?.skyColor,
       envStorm: env?.cloudStorm,
       envCloudCover: env?.cloudCoverage,
-      envDaylight: env?.daylight,
       ...options,
     });
     return !gl.isContextLost();

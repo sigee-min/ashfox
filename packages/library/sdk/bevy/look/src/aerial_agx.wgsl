@@ -27,6 +27,7 @@ struct AshfoxAerialAgxSettings {
     sky_sun_dir: vec4<f32>,
     // xyz = sun linear color (sky-scaled), w = alpenglow
     sky_sun_color: vec4<f32>,
+    direct_normal: vec4<f32>,
     // xyz = zenith tint linear, w = rain_haze
     sky_zenith: vec4<f32>,
     // xyz = horizon tint linear, w = cloud_coverage
@@ -207,7 +208,6 @@ fn cloud_fragment(in: FullscreenVertexOutput) -> @location(0) vec4<f32> {
 fn ashfox_eval_sky_background(pixel: vec2<f32>, dir_in: vec3<f32>) -> vec3<f32> {
     let dir = normalize(dir_in);
     let sun_dir = normalize(settings.sky_sun_dir.xyz);
-    let sun_color = settings.sky_sun_color.xyz;
     let haze = settings.sky_haze.xyz;
     let h = dir.y;
     let storm = clamp(settings.sky_zenith.w, 0.0, 1.0);
@@ -219,7 +219,7 @@ fn ashfox_eval_sky_background(pixel: vec2<f32>, dir_in: vec3<f32>) -> vec3<f32> 
     let below = mix(haze, settings.sky_ground.xyz, 0.45);
     var col = mix(scatter, below, 1.0 - smoothstep(-0.04, 0.0, h));
     col = col * (1.0 - cloud.a) + cloud.rgb;
-    let disc = ashfoxEvalSunDisc(dir, sun_dir, sun_color, settings.sky_table[ASHFOX_SKY_ROWS * 3u]);
+    let disc = ashfoxEvalSunDisc(dir, sun_dir, settings.direct_normal.xyz, settings.sky_table[ASHFOX_SKY_ROWS * 3u]);
     col += disc * clamp(1.0 - cloud.a, 0.0, 1.0);
     if storm > 0.001 {
         let haze_luma = dot(haze, vec3<f32>(0.2126, 0.7152, 0.0722));

@@ -62,6 +62,8 @@ pub struct AshfoxAerialAgxSettings {
     pub sky_sun_dir: Vec4,
     /// `xyz` = sky-scaled linear sun color, `w` = `alpenglow`.
     pub sky_sun_color: Vec4,
+    /// Direct normal illuminance in RGB lux.
+    pub direct_normal: Vec4,
     /// `xyz` = zenith tint linear, `w` = `rain_haze`.
     pub sky_zenith: Vec4,
     /// `xyz` = horizon tint linear, `w` = `cloud_coverage`.
@@ -85,7 +87,8 @@ impl Default for AshfoxAerialAgxSettings {
             fog_params: Vec4::ZERO,
             view_params: Vec4::new(0.0, AERIAL_CLEAR_AIR_M, 1.0, 0.0),
             sky_sun_dir: Vec4::new(0.0, 1.0, 0.0, 0.36),
-            sky_sun_color: Vec4::new(1.0, 1.0, 1.0, 0.04),
+            sky_sun_color: Vec4::ZERO,
+            direct_normal: Vec4::ZERO,
             sky_zenith: Vec4::ZERO,
             sky_horizon: Vec4::ZERO,
             sky_haze: Vec4::ZERO,

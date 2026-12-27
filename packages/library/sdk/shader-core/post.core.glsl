@@ -139,12 +139,10 @@ vec3 ashfoxPostStormEnvRadiance(
   vec3 zenithRgb,
   float storm,
   float cloudCover,
-  float daylight,
   float roughness
 ) {
   float s = clamp(storm, 0.0, 1.0);
   float cov = clamp(cloudCover, 0.0, 1.0);
-  float day = clamp(daylight, 0.0, 1.0);
   float h = clamp(worldReflDir.y, 0.0, 1.0);
   float blur = mix(1.0, 0.5, saturate(roughness));
   vec3 baseSky = mix(horizonRgb, zenithRgb, pow(max(h, 0.0), 0.75 * blur));

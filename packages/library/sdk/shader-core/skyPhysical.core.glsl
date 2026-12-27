@@ -246,5 +246,8 @@ vec3 ashfoxEvalSunDisc(vec3 dir, vec3 sunDir, vec3 sunColor, vec4 discTerms) {
   vec3 discTrans = mix(ashfoxVec3(1.0), discTerms.rgb, 0.55);
   float disc = smoothstep(0.99935, 0.99982, cosTheta);
   float mieExcess = max(ashfoxMiePhase(cosTheta, 0.94) - ashfoxMiePhase(cosTheta, 0.78), 0.0);
-  return sunColor * discTrans * (disc * 24.0 + mieExcess * discTerms.a * 18.0) * vis;
+  // The smoothed disc integrates to 2π times one minus its midpoint cosine.
+  // Direct normal illuminance is already measured at the receiver.
+  float omega = 6.2831853 * (1.0 - 0.5 * (0.99935 + 0.99982));
+  return sunColor * (ashfoxVec3(disc / omega) + discTrans * (mieExcess * discTerms.a)) * vis;
 }

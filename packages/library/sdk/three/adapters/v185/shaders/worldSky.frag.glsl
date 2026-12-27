@@ -2,6 +2,7 @@ uniform vec3 uHaze;
 uniform vec3 uGround;
 uniform vec3 uSunDir;
 uniform vec3 uSunColor;
+uniform vec3 uDirectNormal;
 uniform float uTime;
 uniform float uCloudCover;
 uniform float uCloudAltitude;
@@ -355,7 +356,10 @@ vec3 ashfoxEvalSunDisc(vec3 dir, vec3 sunDir, vec3 sunColor, vec4 discTerms) {
   vec3 discTrans = mix(vec3(1.0), discTerms.rgb, 0.55);
   float disc = smoothstep(0.99935, 0.99982, cosTheta);
   float mieExcess = max(ashfoxMiePhase(cosTheta, 0.94) - ashfoxMiePhase(cosTheta, 0.78), 0.0);
-  return sunColor * discTrans * (disc * 24.0 + mieExcess * discTerms.a * 18.0) * vis;
+  // The smoothed disc integrates to 2π times one minus its midpoint cosine.
+  // Direct normal illuminance is already measured at the receiver.
+  float omega = 6.2831853 * (1.0 - 0.5 * (0.99935 + 0.99982));
+  return sunColor * (vec3(disc / omega) + discTrans * (mieExcess * discTerms.a)) * vis;
 }
 // @ashfox:generated-end skyPhysical
 
@@ -840,7 +844,7 @@ void main() {
 #ifdef ASHFOX_INDIRECT_SKY
   vec3 sunDisc = vec3(0.0);
 #else
-  vec3 sunDisc = ashfoxEvalSunDisc(dir, uSunDir, effSunColor, ashfoxSkyTable(h, 3.0));
+  vec3 sunDisc = ashfoxEvalSunDisc(dir, uSunDir, uDirectNormal, ashfoxSkyTable(h, 3.0));
 #endif
   vec4 cloud = vec4(0.0);
 #ifdef ASHFOX_CLOUD_BLOCKS

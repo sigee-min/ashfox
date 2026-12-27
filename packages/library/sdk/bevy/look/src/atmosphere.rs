@@ -45,6 +45,8 @@ pub struct SkyParams {
     pub sun_dir: [f32; 3],
     /// Incident spectrum for sky scattering, scaled by the pack sky luminance.
     pub sun_color: [f32; 3],
+    /// Direct normal illuminance, in linear RGB lux, for the visible disc only.
+    pub direct_normal: [f32; 3],
     /// Linear zenith tint (used for subtle night gradient and sky reference).
     pub zenith_linear: [f32; 3],
     /// Linear horizon tint.
@@ -423,7 +425,8 @@ fn sun_disc(d: [f32; 3], params: &SkyParams, terms: [f32; 4]) -> [f32; 3] {
     let mie_excess = (mie_phase(cos_theta, 0.94) - mie_phase(cos_theta, 0.78)).max(0.0);
     [0, 1, 2].map(|k| {
         let trans = lerp(1.0, terms[k], 0.55);
-        params.sun_color[k] * trans * (disc * 24.0 + mie_excess * terms[3] * 18.0) * vis
+        let omega = 2. * PI * (1. - 0.5 * (0.99935 + 0.99982));
+        params.direct_normal[k] * (disc / omega + trans * mie_excess * terms[3]) * vis
     })
 }
 
