@@ -24,8 +24,8 @@ Generated files are written deterministically to `<build.directory>/sdk/`:
 
 | Target  | Emitted files                                                                                                                                     | Runtime focus                                                                                                                                         |
 | ------- | ------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `three` | `ashfox-three.ts`, `session.ts`, `harbor.json`, `basis_transcoder.js`, `basis_transcoder.wasm`, `THIRD_PARTY_NOTICES.basis-transcoder.md`                                      | `GLTFLoader` + `MeshoptDecoder`, LODs, hooks, cues, pooled 3D audio and VFX, GPU-BAT crowds, streamed worlds, atmosphere, post pipeline, `getStats()` |
-| `bevy`  | `bevy/` workspace (`Cargo.toml`, `Cargo.lock`, `src/lib.rs`, `src/hooks.rs`, `foundation/`, `streaming/`, `look/`, `animation/`, `examples/*.rs`) | `AshfoxPlugins` for Bevy `=0.20.1`, headless server default profile, optional `client` feature with GLB normalization and native look bindings        |
+| `three` | `ashfox-three.ts`, `examples/`, `basis_transcoder.js`, `basis_transcoder.wasm`, `THIRD_PARTY_NOTICES.basis-transcoder.md`                                      | `GLTFLoader` + `MeshoptDecoder`, LODs, hooks, cues, pooled 3D audio and VFX, GPU-BAT crowds, streamed worlds, atmosphere, post pipeline, `getStats()` |
+| `bevy`  | `bevy/` workspace (`Cargo.toml`, `Cargo.lock`, `src/lib.rs`, `src/hooks.rs`, `foundation/`, `streaming/`, `look/`, `animation/`, `examples/`) | `AshfoxPlugins` for Bevy `=0.20.1`, headless server default profile, optional `client` feature with GLB normalization and native look bindings        |
 
 ### Three.js
 
@@ -136,10 +136,12 @@ let entity = spawn_gltf_instance(
 
 ## Play the Harbor session
 
+Use sprites, nine-slice panels, skins, tokens and animations directly in your game. Optional `examples/` code handles input, HUD, movement, combat and saves. Import `ashfox-three.ts` or depend on `bevy/`. Only the Bevy example manifest configures windows and gamepads.
+
 Export `fantasy_harbor`. Beside its `current.json` and `generations/`, put the [Quay build](sprites.md#play-the-quay-screen) directory `dist/game` under the name `ux`. Keep the Quay pack’s `ux/manifest.json`, `ux/sprites/` and `ux/models/spruce_chest/` together. Both examples read the same `harbor.json` scenario.
 
-- **Three.js** — Import `playHarbor` from the emitted `session.ts`. Give an empty, relatively positioned element at least 320 × 180 CSS pixels. Call `const stop = await playHarbor(element, new URL('/harbor/', location.href), new URL('./harbor.json', import.meta.url))` with the served directory URL ending in a slash. Click to capture the pointer. Click again after leaving a menu or regaining focus if capture needs a fresh gesture.
-- **Bevy** — From the emitted `bevy/` directory run `ASHFOX_REAL_EXPORT_DIR=/absolute/harbor cargo run --locked --features session --example session`. Set `ASHFOX_SCENARIO` to use a different scenario file. Set `ASHFOX_STAGE=night` for night, or pass `'night'` as the fourth browser argument. On Linux, enable Bevy’s `bevy_gilrs` feature in the host game and install the libudev development package, or supply Bevy gamepad events through another backend. Install system fonts covering the languages used in labels.
+- **Three.js** — Import `playHarbor` from the emitted `examples/session.ts`. Give an empty, relatively positioned element at least 320 × 180 CSS pixels. Call `const stop = await playHarbor(element, new URL('/harbor/', location.href), new URL('./examples/harbor.json', import.meta.url))` with the served directory URL ending in a slash. Click to capture the pointer. Click again after leaving a menu or regaining focus if capture needs a fresh gesture.
+- **Bevy** — From the emitted `bevy/` directory run `ASHFOX_REAL_EXPORT_DIR=/absolute/harbor cargo run --locked --manifest-path examples/Cargo.toml`. Set `ASHFOX_SCENARIO` to use a different scenario file. Set `ASHFOX_STAGE=night` for night, or pass `'night'` as the fourth browser argument. On Linux, enable Bevy’s `bevy_gilrs` feature in the host game and install the libudev development package, or supply Bevy gamepad events through another backend. Install system fonts covering the languages used in labels.
 
 1. Aim at the door with the mouse or right stick. Press E or the south button to open the stores. Try C before collecting supplies to see a refusal.
 2. Press F or the north button over the coins to take half. Move right and press Space or the west button to deposit them. Return left and press Q or the right bumper to move the rest. Move the key to the hand with two clicks. Press C or the left bumper to craft with six coins.
@@ -156,25 +158,28 @@ Use the same verified regional index in both engines. Bind `base` to the world I
 Call `blocks.begin()` before preparing edits. Pass only successful receipts to `blocks.committed` and release rejected attempts with `blocks.cancelled()`. Capture after fixed dispatch. Retry a busy cut after pending commands, reservations and leaf motion settle.
 
 ```ts
+import { serializeDelta, validateDelta } from './ashfox-three';
+import { captureDelta, DeltaSession } from './examples/gameplay/delta';
+
 const session = new DeltaSession(game, (g) =>
   captureDelta(base, g.blocks, {
     ...g,
     tick: g.sim.tick,
     period: g.sim.period,
-    entities: g.sim.settled(g.assetFor, g.motors),
+    entities: g.sim.settled(g.assetFor),
   }),
 );
-const bytes = DeltaSession.serialize(session.snapshot(base));
+const bytes = serializeDelta(session.snapshot(base));
 await storage.put(slot, bytes);
 const saved = await storage.get(slot);
-DeltaSession.validate(saved, base);
+validateDelta(saved, base);
 const previous = await session.restore(saved, base, openIsolatedGame);
 previous.dispose();
 ```
 
 `openIsolatedGame` opens a fresh instance of that base. Its candidate publishes each batch through the regional edit API, loads the actors, then resolves equipment, seats and cargo. Finish by hydrating interactions and combat with the new handles and seeding `new DeltaBlocks(world.revision, document)`. Dispose of failed candidates in `discard`. Read `session.current` after the swap.
 
-In Bevy implement `DeltaCandidate` on the session owner. Use `DeltaDocument::capture` from `read`, `DeltaBindings` for new roots and sockets, and `BlockTransaction::stage` for the isolated world. Call `snapshot(&base)?.serialize()?` after dispatch and `restore(&bytes, &base, open_isolated_game)?` at an exclusive boundary. The previous session is returned on success.
+In Bevy use `examples/delta.rs` and implement `DeltaCandidate` on the session owner. Use `DeltaBindings::capture` from `read`, `DeltaBindings` for new roots and sockets, and `BlockTransaction::stage` for the isolated world. Call `snapshot(&base)?.serialize()?` after dispatch and `restore(&bytes, &base, open_isolated_game)?` at an exclusive boundary. The previous session is returned on success.
 
 ## Shoot and cast on the move
 

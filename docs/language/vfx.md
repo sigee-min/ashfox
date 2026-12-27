@@ -105,7 +105,7 @@ at the contact. The seed advances by the fixed tick.
 
 In Three.js, `runtime.impacts.onFootstep` reports `contact`, `silent`, `airborne`,
 `unbound` or `unknown`. In Bevy observe `Add<PlayImpact>` for accepted contacts,
-check `ImpactControls.silent` after delivery, and observe `FootstepMiss` for airborne feet, absent rows
+check `ImpactPlayback.silent` after delivery, and observe `FootstepMiss` for airborne feet, absent rows
 or incomplete collision data. No extra sound binding is needed.
 
 ### Play one contact
@@ -121,6 +121,8 @@ In Three.js, pass a loaded world for lighting. Use a fresh camera pose after com
 aim. Keep the handle until the impulse ends and sample it each step.
 
 ```ts
+import { impactControls } from './examples/gameplay/combat';
+
 await runtime.loadImpacts();
 const strike = { weapon: 'blade', surface: 'stone', speed: 9, intensity: 1, seed: 17 };
 runtime.impacts.bindings.set('sound:contact', { ...strike, slack: 4 });
@@ -129,8 +131,8 @@ const hit = runtime.playImpact({
   ...strike, instance: 'sword', generation: 1, eventId: 'tip', occurrence: 0,
   tick, deadline: tick + 4, point: [0, 1, 0], normal: [0, 0, 1], attachment: 'world',
 }, world);
-if ('sample' in hit) {
-  const { simulationScale, offset } = hit.sample({ hitstop: true, shake: 0.7, reducedMotion });
+if ('event' in hit) {
+  const { simulationScale, offset } = impactControls(hit, { hitstop: true, shake: 0.7, reducedMotion });
   stepParticipants(dt * simulationScale);
   camera.translateX(offset.x);
   camera.translateY(offset.y);
@@ -145,7 +147,7 @@ attachment, pass its resolved object as the third argument.
 
 In Bevy, mount `AshfoxEffects` and optional `audio::AshfoxSounds` with the same
 manifest. Add `AshfoxImpactLights` to the look camera. Set `Impacts.matrix` to
-the loaded handle. Submit in fixed dispatch and read `ImpactControls` after
+the loaded handle. Submit in fixed dispatch and read `ImpactPlayback` after
 delivery in Update. Despawn the returned entity to cancel. Observe `ImpactExpired` for late layers.
 
 ```rust
@@ -166,7 +168,7 @@ fn strike(world: &mut World, emitter: Entity) -> Result<Entity, ImpactDrop> {
 ```
 
 For a posed hit, insert the contact in `Impacts.bindings` under
-`(CueKind::Sound, "contact".into())`. Sample `controls.sample(tick as f64, true, 0.7, reduced_motion)`
+`(CueKind::Sound, "contact".into())`. Use `examples/combat/mod.rs` and call `sample_impact(playback, tick as f64, true, 0.7, reduced_motion)`
 for the participant scale and camera-local XY offset in metres. Add the rotated
 offset to the fresh view translation. Apply the strongest overlapping impulse once.
 Leave projection, aiming, audio, effects, network and the fixed clock unchanged.

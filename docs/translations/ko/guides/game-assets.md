@@ -77,7 +77,7 @@ Three.js에서는 `actor.colliders?.spaces`, Bevy에서는 `GameAssetEntry::Mode
 
 ### Bevy 공간 쿼리 병렬 실행
 
-`SpatialWorld::new`는 월드와 초기 `SpatialAllowance`를 반환합니다. 클라이언트나 헤드리스 서버에 월드를 리소스로 등록합니다. SDK의 `SpatialPlugin`이 `First`에서 작업 예산 리소스를 교체하며, 한 프레임의 모든 고정 스텝이 이 예산을 공유합니다. 순차 실행 시스템은 `Res<SpatialWorld>`, `Local<SpatialScratch>`, `ResMut<SpatialAllowance>`를 받습니다. 이동, 탑승, 전투, 카메라에는 이 참조들을 `gameplay::SpatialReader`로 묶어 전달합니다.
+`SpatialWorld::new`는 월드와 초기 `SpatialAllowance`를 반환합니다. 클라이언트나 헤드리스 서버에 월드를 리소스로 등록합니다. SDK의 `SpatialPlugin`이 `First`에서 작업 예산 리소스를 교체하며, 한 프레임의 모든 고정 스텝이 이 예산을 공유합니다. 순차 실행 시스템은 `Res<SpatialWorld>`, `Local<SpatialScratch>`, `ResMut<SpatialAllowance>`를 받습니다. 이동, 탑승, 전투, 카메라 예제에는 이 참조들을 `gameplay::SpatialReader`로 묶어 전달합니다.
 
 병렬로 읽을 때는 고정된 게임 ID 순으로 배치를 정렬하고 각 배치의 쿼리를 시뮬레이션 순서대로 처리합니다. 동시에 읽는 작업마다 `world.scratch()`를 미리 할당합니다. 풀 크기와 관계없이 실행 전에 예산을 나눕니다. 가중치가 같은 두 배치라면 다음과 같이 남은 예산을 나눌 수 있습니다.
 
