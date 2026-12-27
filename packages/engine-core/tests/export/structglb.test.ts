@@ -364,7 +364,7 @@ structure mini_oak {
           .map((a) => Math.round((lPos[corners[0]! * 3 + a]! + lPos[corners[3]! * 3 + a]!) * 2))
           .join(',');
         // Index winding distinguishes reflected UVs independently of the face normal.
-        const [a, b, c] = indices.slice(q, q + 3).map((i) => i * 2) as [number, number, number];
+        const [a, b, c] = [indices[q]! * 2, indices[q + 1]! * 2, indices[q + 2]! * 2];
         const cross =
           (uv[b]! - uv[a]!) * (uv[c + 1]! - uv[a + 1]!) -
           (uv[c]! - uv[a]!) * (uv[b + 1]! - uv[a + 1]!);
