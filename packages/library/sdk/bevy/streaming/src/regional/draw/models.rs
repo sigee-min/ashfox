@@ -180,19 +180,22 @@ async fn read_model(
                             .as_array()
                             .ok_or("missing joints")?
                             .iter()
-                            .skip(1)
                         {
                             let extras = &doc["nodes"]
                                 [joint.as_u64().ok_or("invalid joint")? as usize]["extras"];
-                            if extras["ashfoxRole"] != "structure_leaf"
-                                || !expected
-                                    .remove(extras["ashfoxId"].as_str().ok_or("missing joint id")?)
+                            if extras["ashfoxRole"] != "structure_leaf" {
+                                continue;
+                            }
+                            if !expected
+                                .remove(extras["ashfoxId"].as_str().ok_or("missing joint id")?)
                             {
                                 return Err("invalid structure joint".into());
                             }
                         }
                     }
-                    if !expected.is_empty() {
+                    if !expected.is_empty()
+                        || doc["animations"].as_array().is_some_and(|a| !a.is_empty())
+                    {
                         return Err("unbound leaf".into());
                     }
                 }
@@ -922,7 +925,12 @@ pub(super) fn pose_leaves(
                 let rotation =
                     Quat::from_mat3(&DMat3::from_cols_array_2d(&leaf.delta.basis).as_mat3());
                 let offset = Vec3::from_array(leaf.delta.pos.map(|v| v as f32));
-                *transform = Transform::from_translation(offset).with_rotation(rotation) * *rest;
+                let delta = Transform::from_translation(offset).with_rotation(rotation);
+                *transform = if leaf.box_count() == 0 {
+                    *rest * delta
+                } else {
+                    delta * *rest
+                };
             }
         }
         if let Some(mut light) = light {
