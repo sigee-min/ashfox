@@ -155,7 +155,27 @@ impl Upload<'_> {
                 let extra: serde_json::Value =
                     serde_json::from_str(&raw.value).map_err(|e| e.to_string())?;
                 let id = extra["ashfoxId"].as_str().ok_or("missing skin id")?;
-                anchors.insert(id.to_owned(), (i as u32, binds[i].inverse().w_axis));
+                let bind = binds[i].inverse();
+                anchors.insert(id.to_owned(), (i as u32, bind.w_axis));
+                // A rigid socket is an offset in its joint frame. Resolve it
+                // once, then sample that one BAT row only on a crossing.
+                for child in world.get::<Children>(e).into_iter().flatten() {
+                    let Some(raw) = world.get::<bevy::gltf::GltfExtras>(*child) else {
+                        continue;
+                    };
+                    let data: serde_json::Value =
+                        serde_json::from_str(&raw.value).map_err(|e| e.to_string())?;
+                    let hook = &data["ashfox"]["hook"];
+                    if hook["kind"] == "anchor"
+                        && let Some(name) = hook["id"].as_str()
+                        && let Some(local) = world.get::<Transform>(*child)
+                    {
+                        anchors.insert(
+                            name.to_owned(),
+                            (i as u32, bind * local.translation.extend(1.)),
+                        );
+                    }
+                }
             }
             let (
                 Some(VertexAttributeValues::Uint16x4(indices)),
@@ -254,7 +274,10 @@ impl Batch {
         shelter: u8,
     ) {
         if self.states.len() >= self.capacity {
-            error!("crowd exceeds device storage capacity");
+            error!("crowd exceeds device storage capacity for {root}");
+            for mesh in meshes.drain(..) {
+                commands.entity(mesh).try_despawn();
+            }
             return;
         }
         let tag = MeshTag::new(

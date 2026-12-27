@@ -84,6 +84,8 @@ export class CrowdBounds {
     const geometry = this.source.geometry;
     for (let i = first; i < end; i++) {
       this.source.getMatrixAt(i, this.matrix);
+      // Removed and individually mounted slots have no BAT extent.
+      if (this.matrix.getMaxScaleOnAxis() === 0) continue;
       this.scratch.box.copy(geometry.boundingBox!).applyMatrix4(this.matrix);
       this.scratch.sphere.copy(geometry.boundingSphere!).applyMatrix4(this.matrix);
       target.include(this.scratch);
