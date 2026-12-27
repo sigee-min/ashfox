@@ -94,6 +94,9 @@ export const layerMetadata = (record: Surface, indices: ReadonlyMap<string, numb
   return {
     surfaceClass: descriptor.surfaceClass,
     ...flags,
+    ...(record.recipe.schema === 'leaf_cluster'
+      ? { translucency: record.recipe.value.translucency }
+      : {}),
     triplanar: record.value.tiling === 'world' && (flags.triplanar || symmetry !== 'directional'),
     variation: symmetry === 'directional' ? variation : 'none',
     connectClass: connect,

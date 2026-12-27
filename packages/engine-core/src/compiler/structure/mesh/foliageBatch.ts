@@ -1,10 +1,10 @@
 import { clamp01 } from '@ashfox/internal-contracts';
 import {
-  blendVolumeNormal,
   computeCanopyVolumeField,
   retainCanopyContact,
   type CanopyVolumeField,
 } from '../../../../../library/sdk/spec/voxelGi';
+import { hash3d } from '../../../math/noise';
 import type { TextureAsset } from '../../../model/texture';
 import type { AshfoxBlockSettings } from '../../../settings/index';
 import type { SurfaceCatalog } from '../../surface/surfaceLookup';
@@ -65,7 +65,26 @@ const writeLeafSwayUv1 = (
 
 const LEAF_TILE_UV_INSET = 0.005;
 const LEAF_TILE_UV_SPAN = 1 - LEAF_TILE_UV_INSET * 2;
-const UNIT_QUAD_UVS = [0, 0, 1, 0, 1, 1, 0, 1] as const;
+// Choose a starting corner and traversal direction. Geometry, winding and sway stay put.
+const leafOrientations = Array.from({ length: 8 }, (_, transform) => {
+  const corners = [
+    [0, 0],
+    [1, 0],
+    [1, 1],
+    [0, 1],
+  ];
+  return corners.flatMap((_, i) => corners[(transform + (transform < 4 ? i : -i)) & 3]!);
+});
+
+const leafUvs = (seed: number, x: number, y: number, z: number, dir: (typeof DIRS6)[number]) => {
+  // Keep handedness constant across a plane so adjacent crowns cannot form mirror pairs.
+  const [nx, ny, nz] = FACE_BASIS[dir].normal;
+  const plane = x * nx + y * ny + z * nz;
+  const faceSeed = seed ^ DIRS6.indexOf(dir);
+  const mirror = hash3d(plane, 0, 0, faceSeed) < 0.5 ? 0 : 4;
+  const offset = Math.floor(hash3d(x, y, z, faceSeed) * 4);
+  return leafOrientations[mirror + ((x + y + z + offset) & 3)]!;
+};
 
 const COARSE_LEAF_THRESHOLD = 2;
 
@@ -157,20 +176,6 @@ interface FoliageEmitCtx {
   readonly seenTiles: Set<string>;
 }
 
-const patchLastQuadNormal = (
-  draft: ReturnType<BatchStore['get']>,
-  n: readonly [number, number, number],
-): void => {
-  const arr = draft.normals.subarray();
-  const base = arr.length - 12;
-  if (base < 0) return;
-  for (let i = 0; i < 4; i += 1) {
-    arr[base + i * 3] = n[0];
-    arr[base + i * 3 + 1] = n[1];
-    arr[base + i * 3 + 2] = n[2];
-  }
-};
-
 const resolveFoliageContact = (
   ctx: FoliageEmitCtx,
   cIdx: number,
@@ -201,11 +206,6 @@ const emitFoliageCellFaces = (
   ctx.to[2] = z + 1 - ctx.hd;
   const cIdx = (z * ctx.canopy.strideX + x) * ctx.canopy.height + y;
   const interiorAo = ctx.canopy.interiorAo[cIdx]!;
-  const volN: readonly [number, number, number] = [
-    ctx.canopy.normals[cIdx * 3]!,
-    ctx.canopy.normals[cIdx * 3 + 1]!,
-    ctx.canopy.normals[cIdx * 3 + 2]!,
-  ];
   let emitted = 0;
   for (const dir of DIRS6) {
     const n = FACE_BASIS[dir].normal;
@@ -237,9 +237,15 @@ const emitFoliageCellFaces = (
       ctx.seenTiles.add(tileId);
       ctx.requests.push({ layer: 'cutout', tileId });
     }
-    pushQuad(draft, dir, ctx.from, ctx.to, UNIT_QUAD_UVS, ctx.colors, shade.flip);
-    const blendedN = kind === 'leaf' ? n : blendVolumeNormal(n, volN);
-    patchLastQuadNormal(draft, blendedN);
+    pushQuad(
+      draft,
+      dir,
+      ctx.from,
+      ctx.to,
+      leafUvs(ctx.grid.seed, x, y, z, dir),
+      ctx.colors,
+      shade.flip,
+    );
     const key = tileLayerKey('cutout', tileId);
     let uv1 = ctx.uv1ByKey.get(key);
     if (!uv1) {
@@ -335,11 +341,6 @@ const emitCoarseFoliageCellFaces = (
   const desc = ctx.descriptors[ctx.grid.voxels[repIdx]!]!;
   const cIdx = (cz * ctx.canopy.strideX + cx) * ctx.canopy.height + cy;
   const interiorAo = ctx.canopy.interiorAo[cIdx]!;
-  const volN: readonly [number, number, number] = [
-    ctx.canopy.normals[cIdx * 3]!,
-    ctx.canopy.normals[cIdx * 3 + 1]!,
-    ctx.canopy.normals[cIdx * 3 + 2]!,
-  ];
   let emitted = 0;
   for (const dir of DIRS6) {
     const n = FACE_BASIS[dir].normal;
@@ -378,8 +379,15 @@ const emitCoarseFoliageCellFaces = (
       ctx.seenTiles.add(tileId);
       ctx.requests.push({ layer: 'cutout', tileId });
     }
-    pushQuad(draft, dir, ctx.from, ctx.to, UNIT_QUAD_UVS, ctx.colors, shade.flip);
-    patchLastQuadNormal(draft, blendVolumeNormal(n, volN));
+    pushQuad(
+      draft,
+      dir,
+      ctx.from,
+      ctx.to,
+      leafUvs(ctx.grid.seed, rx, ry, rz, dir),
+      ctx.colors,
+      shade.flip,
+    );
     const key = tileLayerKey('cutout', tileId);
     let uv1 = ctx.uv1ByKey.get(key);
     if (!uv1) {

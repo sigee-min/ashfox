@@ -30,6 +30,11 @@ pub struct RegionalLayer {
     pub variation: String,
     /// Kind of surface.
     pub surface_class: String,
+    /// Fraction of incident light transmitted through foliage.
+    #[serde(default)]
+    pub translucency: f32,
+    /// One native pattern as a fraction of the texture array side.
+    pub pattern_scale: Option<f32>,
     /// Layer of the same array that frames this one, -1 for none.
     pub border_layer: i32,
     /// Layers of one class join.
@@ -182,12 +187,16 @@ impl RegionalTextureArray {
         let layers = self.layers.iter().all(|layer| {
             let shares = [
                 layer.porosity,
+                layer.translucency,
                 layer.fill_threshold,
                 layer.wet_darkening,
                 layer.wet_roughness_floor,
                 layer.wall_coating,
             ];
-            (-1..count as i32).contains(&layer.border_layer)
+            layer
+                .pattern_scale
+                .is_none_or(|s| s * self.tile_px as f32 >= 1. && s <= 1. && s.log2().fract() == 0.)
+                && (-1..count as i32).contains(&layer.border_layer)
                 && shares.iter().all(|v| (0.0..=1.0).contains(v))
                 && (0.0..=0.05).contains(&layer.relief_depth_m)
                 && layer.relief_steps <= 32

@@ -209,6 +209,7 @@ export const SURFACE_RESPONSE = Object.freeze({
 export type SurfaceResponse = { readonly [K in keyof typeof SURFACE_RESPONSE]: number };
 
 export interface SurfaceLayer extends Partial<SurfaceResponse> {
+  readonly translucency?: number;
   readonly variation: SurfaceVariation;
   readonly surfaceClass: SurfaceClassId;
   readonly borderLayer: number;

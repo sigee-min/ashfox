@@ -21,7 +21,7 @@ export interface AshfoxTerrainSurfaceLayerMeta extends Partial<SurfaceResponse> 
   readonly variation: AshfoxTerrainSurfaceVariation;
   readonly surfaceClass: AshfoxTerrainSurfaceClassId;
   readonly borderLayer: number;
-  readonly connectClass: number;
+  readonly patternScale?: number;
   readonly weatheringClass?: string;
   readonly porosity?: number;
 }
@@ -52,7 +52,7 @@ export function terrainSurfaceClassIndex(surfaceClass?: AshfoxTerrainSurfaceClas
 
 /**
  * Packs `extras.ashfoxTerrainArray.layers[]` into a fixed-length uniform `vec4` array:
- * `(flags[0..13]: variation|dry:8|snowFree:16|triplanar:32|porosity<<6, classIndex, borderLayer, connectClass)`.
+ * `(flags[0..13]: variation|dry:8|snowFree:16|triplanar:32|porosity<<6, classIndex, borderLayer, patternScale)`.
  */
 export function packTerrainSurfaceLayerUniforms(
   layers?: readonly AshfoxTerrainSurfaceLayerMeta[],
@@ -74,7 +74,7 @@ export function packTerrainSurfaceLayerUniforms(
             surfaceProps,
           terrainSurfaceClassIndex(entry.surfaceClass),
           Number.isFinite(entry.borderLayer) ? entry.borderLayer : -1,
-          Number.isFinite(entry.connectClass) ? entry.connectClass : 0,
+          entry.patternScale ?? 1,
         ),
       );
     } else {
@@ -86,7 +86,7 @@ export function packTerrainSurfaceLayerUniforms(
 
 /** Two vec4 rows per surface. The post pass reads the same rows from its material texture. */
 export function packSurfaceResponse(
-  layers: readonly Partial<SurfaceResponse>[] | undefined,
+  layers: readonly (Partial<SurfaceResponse> & { readonly translucency?: number })[] | undefined,
   count: number,
 ) {
   const data = new Float32Array(count * 8);
@@ -97,7 +97,7 @@ export function packSurfaceResponse(
         v.reliefSteps,
         v.reliefFadeStartM,
         v.reliefFadeEndM,
-        v.wallCoating,
+        v.translucency ?? v.wallCoating,
         v.patchScaleM,
         v.fillThreshold,
         v.wetDarkening,

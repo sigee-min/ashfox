@@ -1,3 +1,4 @@
+import { filterRelief } from './relief';
 import { clamp01 } from '@ashfox/internal-contracts';
 import { linearChannelToSrgb } from '../colorSpace';
 import type {
@@ -418,6 +419,7 @@ export const bakeProceduralSurface = (
     }
   }
   const ao = bakeMultiscaleCavityAo(height, size, reliefDepthM, aoStrength);
+  filterRelief(height, size);
   const basinPotential = bakeBasinPotential(height, reliefDepthM);
   for (let i = 0; i < count; i += 1) height[i] = height[i]! * reliefDepthM;
   return {

@@ -97,14 +97,14 @@ const pbrMaps = modSchema(
 const texture = modSchema(
   'surface_texture',
   'Seamless maps',
-  'size = 64px; seed = 7; ramp = [#1d1f24, #2b2e35, #3c4049]; layers = [{ kernel = voronoi; scale = 6; amount = 0.6; }, { kernel = fbm; scale = 18; octaves = 3; amount = 0.3; }, { kernel = cracks; width = 1px; joint_depth = 0.5; }]; roughness = { base = 0.9; from_height = -0.1; };',
+  'size = 128px; seed = 7; ramp = [#1d1f24, #2b2e35, #3c4049]; layers = [{ kernel = voronoi; scale = 6; amount = 0.6; }, { kernel = fbm; scale = 18; octaves = 3; amount = 0.3; }, { kernel = cracks; width = 1px; joint_depth = 0.5; }]; roughness = { base = 0.9; from_height = -0.1; };',
   {
     source: def(
       enm(SURFACE_SOURCE_KINDS),
       'procedural',
       'Texture source: procedural recipe or project-relative PNG PBR map set.',
     ),
-    size: req(scalar(1, MAX_SURFACE_TILE_PX, 'texel', true), 'Texels per block edge.'),
+    size: def(scalar(1, MAX_SURFACE_TILE_PX, 'texel', true), 128, 'Texels per block edge.'),
     seed: req(scalar(0, 2147483647, 'none', true), 'Repeatable pattern seed (procedural).'),
     ramp: req(lst(T_COLOR, 16), 'Shadow to highlight colours (procedural).'),
     layers: req(lst(rec('texture_layer'), 16), 'Weighted height operations (procedural).'),
@@ -120,7 +120,7 @@ const texture = modSchema(
 const leafCluster = modSchema(
   'leaf_cluster',
   'Species leaf cluster maps',
-  'size = 32px; seed = 11; shape = lobed; ramp = [#284a1c, #3e6c2a, #568a36, #72a644]; roughness = { base = 0.82; from_height = -0.18; }; translucency = 0.34;',
+  'size = 128px; seed = 11; shape = lobed; ramp = [#284a1c, #3e6c2a, #568a36, #72a644]; roughness = { base = 0.82; from_height = -0.18; }; translucency = 0.34;',
   {
     size: texture.fields.size,
     seed: texture.fields.seed,

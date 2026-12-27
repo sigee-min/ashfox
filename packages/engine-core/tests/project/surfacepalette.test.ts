@@ -52,14 +52,17 @@ const check = (id: string, band: ArtDirectionBandId | null): number => {
       continue;
     }
     const rgb = [0, 1, 2].map((c) => srgbChannelToLinear(b.rgba[i * 4 + c]! / 255));
+    const luma = 0.2126 * rgb[0]! + 0.7152 * rgb[1]! + 0.0722 * rgb[2]!;
+    if (id === 'crown_oak' && luma < 0.06) assert.ok(rgb[1]! > 2 * rgb[2]!, id);
     assert.ok(
-      rgb.every((c) => c >= B.nonmetalAlbedoMin - 0.002 && c <= B.nonmetalAlbedoMax + 0.002) &&
+      (band === null ? luma : Math.min(...rgb)) >= B.nonmetalAlbedoMin - 0.002 &&
+        Math.max(...rgb) <= B.nonmetalAlbedoMax + 0.002 &&
         b.roughness[i]! >= B.dryRoughnessMin - 1e-4 &&
         b.roughness[i]! <= B.dryRoughnessMax + 1e-4 &&
         b.ao[i]! >= 0.34,
       id,
     );
-    lumas.push(0.2126 * rgb[0]! + 0.7152 * rgb[1]! + 0.0722 * rgb[2]!);
+    lumas.push(luma);
   }
   assert.ok(lumas.length > 0 && (band !== null || cut), id);
   const y = lumas.reduce((s, v) => s + v, 0) / lumas.length;

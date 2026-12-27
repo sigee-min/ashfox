@@ -375,6 +375,7 @@ function prepareFloraMaterialClone(
   const ud = mat.userData as {
     ashfoxFlora?: { windSway?: boolean; swayAmplitude?: number; swayFrequency?: number };
     ashfoxSss?: FloraSssSpec;
+    ashfoxArray?: string;
   };
   if (mat.name === 'world_scatter' && !ud?.ashfoxFlora?.windSway) return mat;
   const existing = clones.get(mat);
@@ -395,24 +396,15 @@ function prepareFloraMaterialClone(
   const amplitude = floraAmplitude(timeUniform, amp, environment);
   if (!isScatter) cloned.alphaToCoverage = cloned.alphaTest > 0 && !!environment?.alphaToCoverage;
   const { compile: prevCompile, cacheKey: prevKey } = threeAdapter().materialHooks.read(mat);
-  const tag = isScatter
-    ? windSway
-      ? '|ashfox_scatter_sway'
-      : ''
-    : isLeafBlock
-      ? windSway
-        ? '|ashfox_leaf_block_sway'
-        : '|ashfox_leaf_block'
-      : windSway
-        ? '|ashfox_flora_sway'
-        : '|ashfox_foliage_norm';
+  const tag = `|ashfox_flora:${isScatter}:${isGroundMat}:${isLeafBlock}:${windSway}:${ud.ashfoxArray ?? ''}`;
   const sssCfg = ud?.ashfoxSss;
   threeAdapter().materialHooks.install(cloned, {
-    cacheKey: () => `${prevKey ? prevKey.call(cloned) : ''}${tag}:${isGroundMat}:${isLeafBlock}`,
+    cacheKey: () => `${prevKey ? prevKey.call(cloned) : ''}${tag}`,
     compile: (shader, r) => {
       if (prevCompile) prevCompile.call(cloned, shader, r);
       if (isLeafBlock) {
-        patchLeafBlockCompile(shader, sunRef, environment, sssCfg, leafArr, leafSssBody);
+        if (!ud.ashfoxArray)
+          patchLeafBlockCompile(shader, sunRef, environment, sssCfg, leafArr, leafSssBody);
         if (windSway) {
           shader.uniforms.uLeafTime = timeUniform;
           shader.uniforms.uLeafAmp = amplitude;

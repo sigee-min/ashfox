@@ -9,6 +9,7 @@ import type { SurfaceResponse } from '../../spec/surface';
 
 /** How one layer takes rain. */
 export interface ArraySurfaceLayer extends Partial<SurfaceResponse> {
+  readonly patternScale?: number;
   readonly wet?: boolean;
   readonly triplanar?: boolean;
   readonly porosity?: number;
@@ -47,15 +48,19 @@ export const getArrayCutout = (material: THREE.Material): ArraySurface | undefin
 /** For a depth or distance program: discards where the layer of a vertex lets light through. */
 export const patchArrayCutout = (
   shader: THREE.WebGLProgramParametersWithUniforms,
-  { base, uvScale }: ArraySurface,
+  { base, uvScale, layers }: ArraySurface,
 ): void => {
   shader.uniforms.uAshfoxCutoutMap = { value: base };
-  shader.uniforms.uAshfoxCutoutUvScale = { value: uvScale };
+  const scales = new Float32Array(256).fill(uvScale);
+  layers.forEach((layer, i) => {
+    scales[i] = uvScale * (layer.patternScale ?? 1);
+  });
+  shader.uniforms.uAshfoxCutoutUvScale = { value: scales };
   shader.vertexShader =
-    'attribute uint ashfoxLayer;\nuniform float uAshfoxCutoutUvScale;\nvarying vec3 vAshfoxCutout;\n' +
+    'attribute uint ashfoxLayer;\nuniform vec4 uAshfoxCutoutUvScale[64];\nvarying vec3 vAshfoxCutout;\n' +
     shader.vertexShader.replace(
       '#include <uv_vertex>',
-      '#include <uv_vertex>\nvAshfoxCutout = vec3(uv * uAshfoxCutoutUvScale, float(ashfoxLayer));',
+      '#include <uv_vertex>\nvAshfoxCutout = vec3(uv * uAshfoxCutoutUvScale[ashfoxLayer / 4u][ashfoxLayer % 4u], float(ashfoxLayer));',
     );
   shader.fragmentShader =
     'uniform sampler2DArray uAshfoxCutoutMap;\nvarying vec3 vAshfoxCutout;\n' +

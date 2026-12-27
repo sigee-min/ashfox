@@ -167,6 +167,7 @@ function buildPomTuningHeader(
       ['ASHFOX_POM_DEPTH_WRITE', quality.pomSteps > 0 ? '1' : '0'],
       ['ASHFOX_POM_MID_TIER_MAX_M', fmtFloat(water.pomMidTierMaxM)],
       ['ASHFOX_SURFACE_CLASS_COUNT', String(ASHFOX_SURFACE_CLASS_COUNT)],
+      ['ASHFOX_FOLIAGE_CLASS', String(terrainSurfaceClassIndex('foliage'))],
       ['ASHFOX_SURFACE_CLEARCOAT', quality.surfaceClearcoat ? '1' : '0'],
       ['ASHFOX_SURFACE_VARIATION', quality.surfaceVariation ? '1' : '0'],
       [
