@@ -65,14 +65,14 @@ export const REGIONAL_INDEX_FILE = 'index.jsonl';
  * a basement and `decoration` where small plants grow.
  */
 export const REGIONAL_SECTIONS = {
-  finest: ['mesh', 'height', 'nav', 'spatial', 'gi', 'ray'],
+  finest: ['mesh', 'height', 'nav', 'spatial', 'gi', 'ray', 'bricks'],
   parent: ['mesh'],
 } as const;
 
 /**
  * The order of the sections in a pack, part of the format. A runtime that needs no bricks reads
  * the front of the file only, and one that lights near tiles later reads `gi` and `ray` as one
- * range from the end.
+ * range before the editable bricks.
  */
 export const REGIONAL_SECTION_ORDER = [
   'mesh',
@@ -84,7 +84,52 @@ export const REGIONAL_SECTION_ORDER = [
   'decoration',
   'gi',
   'ray',
+  'bricks',
 ] as const;
+
+/**
+ * The leaf bricks range and each building's bricks.bin use one envelope. A u32 LE byte count
+ * precedes this UTF-8 JSON directory. lengths partitions the remainder into exact voxel-core
+ * slices. All indices are zero-based. Terrain uses placement zero and world brick coordinates.
+ * A transform links to the same id in placements, with the first 64 SHA-256 bits as its u64.
+ * Collision coordinates are local sixteenths. UV rows are row-major repeat transforms.
+ */
+export interface RegionalVoxelDirectory {
+  lengths: number[];
+  bricks: { at: RegionalPoint; palette: number; grid: number }[];
+  materials: {
+    block: string;
+    layer: number | null;
+    surface?: string;
+    tint?: string;
+    emission?: {
+      joint: string;
+      source: { color: RegionalPoint; intensity: number; radius: number } | null;
+    };
+  }[];
+  uv: number[][];
+  collisions: {
+    material: string;
+    boxes: readonly { from: RegionalPoint; to: RegionalPoint }[];
+    climbable?: boolean;
+    standable?: boolean;
+  }[];
+  transmissions: number[];
+  placements?: { id: string; transform: number }[];
+  /** Independent GLBs retain their placement id. Their support is (floor(x), ceil(y/2)-1,
+   * floor(z)) from the placements range. Release actors to the engine on loss of support. */
+  supportLoss?: { prop: 'detach'; actor: 'release' };
+  size?: RegionalPoint;
+  originY?: number;
+  /** Prop index in interior.props. Detach its draw and contacts together when support disappears. */
+  anchors?: {
+    prop: number;
+    occurrence?: string;
+    on: StructureRoomRecord['supports'][number]['on'];
+    cell: number[];
+    loss: 'detach';
+  }[];
+}
 
 /** What a writer hands a publisher: `index` parts are appended, every other file comes whole. */
 export type RegionalOutput =

@@ -16,6 +16,7 @@ import type {
   RegionalPlacement,
   RegionalTileRecord,
 } from '../../../../library/sdk/spec/regionalIndex';
+import { voxelGate } from './voxels';
 import { BuildFailure } from '../contract';
 
 /** Draws of a finest tile without its buildings and residents. */
@@ -193,6 +194,7 @@ const propDraws = (
 /** Bound color submissions even without indirect or multi draw. Shared geometry
  * bins draw once. Independent scenes can split per placement and per joint. */
 export const createWorldGate = (header: RegionalHeader, read: (path: string) => Uint8Array) => {
+  const checkVoxels = voxelGate(header, read);
   const parts = header.archetypes.map((model) => modelDraws(model, read));
   const reaches = header.archetypes.map(({ bounds: { min, max } }) =>
     Math.max(...[min[0], min[2], max[0], max[2]].map(Math.abs)),
@@ -211,6 +213,7 @@ export const createWorldGate = (header: RegionalHeader, read: (path: string) => 
     const list = <T>(section: string): readonly T[] =>
       JSON.parse(new TextDecoder().decode(cut(section) ?? new TextEncoder().encode('[]'))) as T[];
     const placements = list<RegionalPlacement>('placements');
+    checkVoxels(tile, cut('bricks')!, placements);
     const scatter = placements.filter(
       ({ id, archetype }) => !id.startsWith('lot:') && !header.archetypes[archetype]!.behaviour,
     );

@@ -1,0 +1,161 @@
+import {
+  isPaneTile,
+  structureTileTextureId,
+} from '../../../../../compiler/structure/mesh/atlasSheet';
+import { surfaceOf } from '../../../../../compiler/surface/surfaceLookup';
+import { baseTileId } from '../../../../../textures/surface/materials/shared';
+import {
+  cacheBlockState,
+  isPillarSideRotated,
+  tileForBoxFace,
+} from '../../../../../compiler/structure/mesh/atlasTiles';
+import { createShapeLookup } from '../../../../../compiler/structure/mesh/greedyMask';
+import { cellLightId } from '../../../../../compiler/structure/mesh/lighting';
+import { partitionBoxes, type LocalBoxSpec } from '../../../../../compiler/structure/mesh/shapes';
+import { gridOccupancyQuery } from '../../../../../compiler/structure/meta/physics';
+import { resolveStructureTrimProfile } from '../../../../../compiler/structure/trim/context';
+import { stateKey } from '../../../../../project/structure/block';
+import type { Vec3 } from '../../../../../model/identity';
+import type { StructureArchetype } from '../../structure/structureArchetype';
+import { voxelSection } from './voxelSection';
+
+const directions = ['west', 'east', 'down', 'up', 'north', 'south'] as const;
+const full: LocalBoxSpec = { from: [0, 0, 0], to: [16, 16, 16] };
+const fraction = (n: number) => Math.fround(n / 16);
+const point = ([x, y, z]: Vec3): Vec3 => [fraction(x), fraction(y), fraction(z)];
+
+function paneTint(model: StructureArchetype, mode: 'opaque' | 'cutout' | 'emissive', tile: string) {
+  const { grid, surfaces, textures } = model;
+  if (mode === 'emissive' || !isPaneTile({ id: grid.id, surfaces }, tile)) return;
+  const tint = textures[structureTileTextureId(mode, tile)]?.metadata?.ashfoxPane;
+  if (typeof tint !== 'string') throw new Error(grid.id + ' missing pane tint for ' + tile);
+  return tint;
+}
+
+function boxOf(
+  id: string,
+  model: StructureArchetype,
+  layers: readonly number[],
+  section: ReturnType<typeof voxelSection>,
+  v: number,
+  x: number,
+  y: number,
+  z: number,
+  parsed: ReturnType<typeof cacheBlockState>,
+) {
+  const { grid, tiles, surfaces } = model;
+  const desc = grid.states[v]!.descriptor;
+  const block = stateKey(grid.states[v]!);
+  return (spec: LocalBoxSpec) => {
+    const mode = spec.layer ?? (spec.emissive ? 'emissive' : desc.layer);
+    const faces = directions.map((dir) => {
+      const tile = tileForBoxFace(desc, spec, dir, parsed, grid.auditProfile === 'tree');
+      const surface = surfaceOf({ id, surfaces }, baseTileId(tile)).id;
+      const tint = paneTint(model, mode, tile);
+      const glow = mode === 'emissive';
+      const index = tiles.findIndex((t) => t.surface === surface && t.glows === glow);
+      const layer = tint ? null : layers[index];
+      if (layer === undefined)
+        throw new Error(id + ' missing voxel layer for ' + tile + ' at ' + [x, y, z]);
+      const material = section.material({
+        block,
+        surface,
+        layer,
+        tint,
+        ...(glow
+          ? {
+              emission: {
+                joint: cellLightId(x, y, z),
+                source: desc.emissive,
+              },
+            }
+          : {}),
+      });
+      const uv = Number(isPillarSideRotated(desc, dir, parsed.axis));
+      const rule = tint
+        ? 2 + parseInt(tint.slice(1), 16)
+        : Number(mode === 'cutout' || desc.foliage);
+      return [material, uv, rule] as const;
+    });
+    return { low: point(spec.from), high: point(spec.to), faces };
+  };
+}
+function structureCells(
+  id: string,
+  model: StructureArchetype,
+  layers: readonly number[],
+  section: ReturnType<typeof voxelSection>,
+) {
+  const { grid } = model;
+  const { states } = grid;
+  const parsedStates = states.map(cacheBlockState);
+  const descriptors = states.map((s) => s.descriptor);
+  const lookup = createShapeLookup(
+    { grid, parsedStates, descriptors },
+    resolveStructureTrimProfile(grid),
+  );
+  const occupancy = gridOccupancyQuery(grid);
+  return function cell(v: number, x: number, y: number, z: number) {
+    const desc = descriptors[v]!;
+    const parsed = parsedStates[v]!;
+
+    const specs = desc.shape === 'full' ? [full] : partitionBoxes(lookup(v, x, y, z));
+    const boxes = specs.map(boxOf(id, model, layers, section, v, x, y, z, parsed));
+    const { material, standable, climbable } = desc;
+    const collision = section.collision({
+      material,
+      standable,
+      climbable,
+      boxes: occupancy.solidAt(x, y, z),
+    });
+    const transmission = section.transmission(desc.foliage ? 0.34 : desc.solidOpaque ? 0 : 1);
+    return { boxes, collision, transmission };
+  };
+}
+function anchorsOf({ grid, props }: StructureArchetype, order: readonly number[]) {
+  const {
+    size: [w, , d],
+    originY = 0,
+  } = grid;
+  const mounts = new Map(
+    grid.interiors?.flatMap((room) =>
+      room.custom_mounts.map((m) => [room.lightScope + ':' + m.id, m] as const),
+    ),
+  );
+  return order.map((source, prop) => {
+    const { occurrence, position } = props[source]!;
+    const mount = occurrence ? mounts.get(occurrence) : undefined;
+    const on = mount?.mount_on ?? 'floor';
+    const [x, y, z] = position;
+    const at = [x + w / 2, y - originY, z + d / 2];
+    const cell = at.map(Math.floor);
+    if (on === 'floor' || on === 'counter_top') cell[1] = Math.ceil(at[1]!) - 1;
+    if (on === 'wall' && mount) {
+      const axis = mount.facing === 'north' || mount.facing === 'south' ? 2 : 0;
+      if (mount.facing === 'south' || mount.facing === 'east')
+        cell[axis] = Math.ceil(at[axis]!) - 1;
+    }
+    return { prop, occurrence, on, cell, loss: 'detach' as const };
+  });
+}
+export function voxelStructure(
+  id: string,
+  model: StructureArchetype,
+  layers: readonly number[],
+  order: readonly number[],
+) {
+  const { grid } = model;
+  const section = voxelSection(id);
+  const { size, voxels, originY = 0 } = grid;
+  const [w, , d] = size;
+  const cell = structureCells(id, model, layers, section);
+  for (let i = 0; i < voxels.length; i++) {
+    const v = voxels[i]!;
+    if (v <= 0 || grid.customTags[i] != null || grid.leafCells?.[i]) continue;
+    const x = i % w,
+      y = Math.floor(i / (w * d)),
+      z = Math.floor(i / w) % d;
+    section.set(x, y, z, cell(v, x, y, z));
+  }
+  return section.finish({ size, originY, anchors: anchorsOf(model, order) });
+}

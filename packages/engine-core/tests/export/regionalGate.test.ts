@@ -95,6 +95,8 @@ const limits = async (published: string, root: string): Promise<void> => {
       return Buffer.from(JSON.stringify(held.concat(Array.from({ length: count }, cube))));
     };
   const rows: readonly (readonly [RegExp, string, string, Edit])[] = [
+    [/invalid bricks/, tile, 'bricks', (bytes) => bytes.subarray(0, -1)],
+    [/invalid bricks/, fileOf('kit.hall', 'bricks.bin'), '', (bytes) => bytes.fill(0, 0, 4)],
     [
       /wall|level faces|without a top/,
       tile,
