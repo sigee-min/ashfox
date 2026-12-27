@@ -452,8 +452,6 @@ impl SpatialVoxels for Cells {
                             continue;
                         }
                         let shape = &catalogue.collision[usize::from(id) - 1];
-                        let pal = shape.palette;
-                        let state = shape.state;
                         let flags = shape.flags;
                         let surface = &shape.surface;
                         if flags & 16 == 0 {
@@ -468,21 +466,19 @@ impl SpatialVoxels for Cells {
                         } else {
                             (&linked.owners.get(&p.id)?.1, Layer::Structure)
                         };
-                        let corner = |r: [u8; 3]| {
-                            let [x, y, z] = r.map(|n| match n {
-                                0 => 0.,
-                                64 => 1.,
-                                _ => f64::from(pal.fractions()[n as usize - 1]),
-                            });
+                        let corner = |r: [f64; 3]| {
                             let mut a =
-                                DVec3::from_array(cell.map(f64::from)) + DVec3::new(x, y, z);
+                                DVec3::from_array(cell.map(f64::from)) + DVec3::from_array(r);
                             for _ in 0..p.yaw() {
                                 a = DVec3::new(-a.z, a.y, a.x)
                             }
                             (a + origin) * self.meters
                         };
-                        for (part, shape) in pal.state(state)?.boxes().iter().enumerate() {
-                            let (lo, hi) = (corner(shape.low), corner(shape.high));
+                        for part in 0.. {
+                            let Some(shape) = world.cell_box(Cell(p.id, cell), part).ok()? else {
+                                break;
+                            };
+                            let (lo, hi) = (corner(shape.min), corner(shape.max));
                             let mut top = lo.max(hi);
                             if movement && flags & 32 != 0 {
                                 top.y = (origin.y + f64::from(y) + 1.5) * self.meters

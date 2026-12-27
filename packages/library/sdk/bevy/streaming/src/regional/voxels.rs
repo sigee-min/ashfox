@@ -255,16 +255,14 @@ struct Grid<'a> {
     lighting: Lighting<'a>,
 }
 
-pub(crate) struct Collider<'a> {
-    pub palette: &'a Palette,
-    pub state: u16,
+pub(crate) struct Collider {
     pub flags: u8,
     pub surface: Arc<ContactSurface>,
 }
 
 /// Block states shared by all instances of a generation.
 pub struct Catalogue<'a> {
-    pub(crate) collision: Vec<Collider<'a>>,
+    pub(crate) collision: Vec<Collider>,
     /// Canonical block table passed to the transaction core.
     pub blocks: Vec<Block<'a>>,
     grids: Vec<Grid<'a>>,
@@ -343,8 +341,6 @@ impl Generation<'_> {
                                 rows.len(),
                                 block,
                                 Collider {
-                                    palette: pal,
-                                    state: id,
                                     flags: collision.flags,
                                     surface: Arc::new(if matches!(lighting, Lighting::Ground(_)) {
                                         ContactSurface::Index(u32::from(
