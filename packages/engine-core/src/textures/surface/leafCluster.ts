@@ -337,19 +337,23 @@ const paintBlades = (
     // A second, shaded spray shows through openings between the front blades.
     // Both layers use real blade silhouettes. Uncovered texels still cut out.
     const tone = Math.floor(nextRand(rng) * 4) / 3;
-    paintBladeRaster(
-      c,
-      cluster,
-      ramp,
-      [],
-      px + size * 0.43,
-      py - size * 0.38,
-      angle + 1.7,
-      baseLen * sizeVar,
-      baseWid * sizeVar,
-      0.015,
-      tone * 0.18,
-    );
+    // Broader, less numerous inner sprays group the remaining openings between twigs.
+    const blossom = shape === 'blossom';
+    const inner = blossom ? 1 : 1.74;
+    if (blossom || i % 2 === 0)
+      paintBladeRaster(
+        c,
+        cluster,
+        ramp,
+        [],
+        px + size * 0.43,
+        py - size * 0.38,
+        angle + 1.7,
+        baseLen * sizeVar * inner,
+        baseWid * sizeVar * inner,
+        0.015,
+        tone * 0.18 + (blossom ? 0 : 0.16),
+      );
     paintBladeRaster(
       c,
       cluster,
