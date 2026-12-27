@@ -149,7 +149,7 @@ function replay(bytes, [palette, ...steps]) {
   input(palette);
   assert.equal(api.palette(0, -1), 0);
   input(Buffer.from('wall'));
-  assert.equal(api.block(0, 1, 1, 4, 255, 0, 0, 0, 0, 0, 0), 1);
+  for (const state of [1, 2]) assert.equal(api.block(0, state, 1, 4, 255, 0, 0, 0, 0, 0, 0), state);
   const tile = Buffer.alloc(21 + 512 + 4096 * 2 + 2);
   tile[21] = tile[21 + 512] = tile[tile.length - 2] = 1;
   tile[12] = 17;
@@ -161,7 +161,7 @@ function replay(bytes, [palette, ...steps]) {
   assert(result > 0);
   for (const [seq, before, after, expected] of steps) {
     api.begin();
-    assert.equal(api.change(0, 15, 15, 15, before, after, 0), 0);
+    assert.equal(api.change(0, 15, 15, 15, before, after * 2, 0), 0);
     ready = false;
     assert(api.apply(seq - 1, -1) < 0);
     assert.equal(api.inspect(0, 15, 15, 15), before);

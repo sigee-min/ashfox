@@ -94,6 +94,7 @@ class VoxelBank {
     Object.assign(this.geometry.attributes, { ashfoxQuad: attr });
     this.geometry.setAttribute('position', new THREE.BufferAttribute(new Float32Array(12), 3));
     this.geometry.setIndex([0, 1, 2, 0, 2, 3]);
+    this.geometry.boundingBox = new THREE.Box3(new THREE.Vector3(), new THREE.Vector3(16, 16, 16));
     this.geometry.boundingSphere = new THREE.Sphere(new THREE.Vector3(8, 8, 8), 8 * Math.sqrt(3));
     this.geometry.instanceCount = 0;
     this.rows = voxelTexture(renderer, true);
@@ -189,6 +190,10 @@ class VoxelArena implements VoxelPageSink {
   private readonly visibility: number[] = [];
   private bytes: Uint8Array = new Uint8Array(0);
   private disposed = false;
+  private lost = false;
+  private readonly invalidate = () => {
+    this.lost = true;
+  };
   private initial = true;
   uploaded = 0;
   constructor(
@@ -197,6 +202,7 @@ class VoxelArena implements VoxelPageSink {
     private readonly capacity: number,
   ) {
     this.gl = mount.renderer.getContext() as WebGL2RenderingContext;
+    mount.renderer.domElement.addEventListener('webglcontextlost', this.invalidate);
   }
   support(placement: bigint, prop: number) {
     this.anchors.push(this.mount.anchor(placement, prop));
@@ -219,7 +225,7 @@ class VoxelArena implements VoxelPageSink {
     bytes: number,
   ) {
     const draw = this.draws[tile];
-    if (!draw || this.disposed || this.gl.isContextLost()) return false;
+    if (!draw || this.disposed || this.lost || this.gl.isContextLost()) return false;
     const slot = (this.slots[tile] ??= new VoxelSlot(this.mount, draw, this.capacity));
     if (!slot.spare.free(this.gl)) return false;
     const bank = slot.spare;
@@ -306,7 +312,8 @@ class VoxelArena implements VoxelPageSink {
     this.visibility[id] = visible ? 1 : -1;
   }
   current() {
-    return !this.disposed && this.mount.current() && !this.disposed && !this.gl.isContextLost();
+    if (this.disposed || this.lost || !this.mount.current()) return false;
+    return !this.disposed && !this.gl.isContextLost();
   }
   ready() {
     const gl = this.gl;
@@ -345,6 +352,7 @@ class VoxelArena implements VoxelPageSink {
   }
   dispose() {
     this.disposed = true;
+    this.mount.renderer.domElement.removeEventListener('webglcontextlost', this.invalidate);
     this.cancel();
     for (const slot of this.slots) slot?.dispose(this.gl);
     this.slots.length = 0;

@@ -130,8 +130,9 @@ function openVoxelRegion(
     bricks: VoxelBrick[] = [];
   const mapping = new Map<number, Uint16Array>();
   const arena = new VoxelArena(mount, faces, generation.quads);
-  const runtime = new VoxelRuntime(module, generation, arena);
+  let runtime: VoxelRuntime | undefined;
   try {
+    runtime = new VoxelRuntime(module, generation, arena);
     for (const input of residents) {
       const section = readVoxelRecords(
         runtime.abi,
@@ -188,7 +189,8 @@ function openVoxelRegion(
     }
     return { runtime, arena, bricks, blocks };
   } catch (error) {
-    runtime.dispose();
+    if (runtime) runtime.dispose();
+    else arena.dispose();
     throw error;
   }
 }

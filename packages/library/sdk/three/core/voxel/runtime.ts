@@ -169,7 +169,14 @@ class VoxelRuntime {
       arena: {
         page: this.upload.bind(this),
         anchor: (id: number, visible: number) => sink.anchor(id, visible !== 0),
-        ready: () => sink.ready() && this.instance !== undefined,
+        ready: () => {
+          try {
+            return sink.ready() && this.instance !== undefined;
+          } catch {
+            // Never unwind through a borrowed guest transaction.
+            return false;
+          }
+        },
       },
     });
     this.instance = instance.exports as WebAssembly.Exports & VoxelAbi;
@@ -211,19 +218,23 @@ class VoxelRuntime {
       !voxelRange(n, shade, bytes, 1)
     )
       return false;
-    return this.sink.page(
-      tile,
-      this.words,
-      words,
-      count,
-      fractions,
-      ranks,
-      faces,
-      rows,
-      light,
-      shade,
-      bytes,
-    );
+    try {
+      return this.sink.page(
+        tile,
+        this.words,
+        words,
+        count,
+        fractions,
+        ranks,
+        faces,
+        rows,
+        light,
+        shade,
+        bytes,
+      );
+    } catch {
+      return false;
+    }
   }
   block(
     name: string,
@@ -387,13 +398,13 @@ class VoxelRuntime {
     occupants: readonly VoxelBounds[],
     cut: number,
   ) {
-    const api = this.abi;
     if (
       !this.sink.current() ||
       changes.length > this.generation.edits ||
       occupants.length > this.generation.steps
     )
       return false;
+    const api = this.abi;
     api.begin();
     for (let i = 0; i < changes.length; i++) {
       const c = changes[i]!;

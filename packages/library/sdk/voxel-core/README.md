@@ -119,12 +119,15 @@ the row's atlas transform. These frames match the compiler's cube face conventio
 
 ## Local edit boundary
 
-Link each logical block and orientation once with `Block::link`. The state selects
+Link each physical state with `Block::link` or supply its resolved values and
+surface flags to `Block::resolved`. The state selects
 the collision mask and light row by its existing table indices. Supply two six-bit
 masks for opening connectivity and local movement in face order. A link needs
 matching ports on both cells. Air admits all six directions. A light row gives
 emission and loss on entry, with air losing one and fully opaque material losing
-255. Keep the catalogue strictly sorted by unique logical name.
+255. Sort the catalogue by logical name. The first physical variant of a name is
+the canonical addition. Restoring that name at an original cell recovers its
+exact baked variant. AFXD never carries a physical index.
 
 `World::new` borrows that catalogue and a tile directory sorted by placement ID
 then signed local brick XYZ. Each resident base is a flat array of one-based
@@ -142,6 +145,24 @@ A half-height offset connects both overlapping rows across a horizontal step.
 back to the start. A missing goal returns `None` and unknown space or exhausted
 credit returns an error. These are cell links for local routing. Agent clearance
 and locomotion use the sweep query.
+
+### Lighting pages
+
+The regional light slice is one scalar for a uniform page or a complete array.
+Structures use a sky byte per cell. Ground uses a little-endian u16 per half
+block at x + 16z + 256tick, with sky in bits 0–7, block level in bits 8–11,
+open sky in bit 12 and all higher bits zero. Standalone mesh fixtures can use
+`Lighting::Unlit`. Structure flags in bit order are AO occlusion, sky blocking,
+foliage attenuation, sampling the current cell, solidity, raised movement barrier
+and emissive shading. Supply linear RGB albedo for ground bounce.
+
+`shade` fills a caller-owned [sky, AO] pair for every structure face and cell,
+indexed by face × 4096 + cell. The four two-bit levels start at the low bits in
+corner order 00, 10, 11, 01. `ground_lattice` fills caller scratch from the
+exposed quads and the current or pending `corner` query. At x + 17z + 289tick +
+9537face the four bytes give sky, rain, packed RGB tint steps and block half-levels.
+Bits 6–7 of the tint byte carry top contact or a wall foot flag.
+Rain 255 denotes an unsampled point. Both adapters derive these values on demand.
 
 ### Publication
 
@@ -175,3 +196,18 @@ It can restore a material substitution directly. Replaying the same cut leaves
 no dirty pages. Use `Pending::replay` to suppress historical effects. Save
 `World::delta()` and `cut()` through the codec with the other document fields
 unchanged. Runtime command order remains monotonic across restores.
+
+## Local WebAssembly artifact
+
+Run `node scripts/buildVoxel.js` at the repository root with Rust 1.97.1 and
+the wasm32-unknown-unknown target installed. It builds from two directories,
+checks identical output and replays the native vectors. Commit the single raw
+module and its receipt together. The ordinary CLI ships that binary without
+invoking Rust. The native wire shard runs `node scripts/buildVoxel.js --rebuild`
+to compare both modules with the native trace. Byte comparison against the
+tracked artifact applies on its recorded builder.
+
+Each private browser generation owns one module instance with a 512 MiB linear
+memory maximum. The host copies immutable input through `reserve` and reads page
+slices synchronously during the upload callback. Views must be reacquired after
+growth. Disposing the instance releases its generation and its immutable data.

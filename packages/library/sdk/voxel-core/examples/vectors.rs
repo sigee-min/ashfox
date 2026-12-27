@@ -80,7 +80,10 @@ fn main() -> Result<(), Error> {
         emission: 4,
         loss: 255,
     };
-    let blocks = [Block::link("wall", &pal, 1, &[1], &[light], [0, 0])?];
+    let blocks = [
+        Block::link("wall", &pal, 1, &[1], &[light], [0, 0])?,
+        Block::link("wall", &pal, 2, &[1], &[light], [0, 0])?,
+    ];
     let mut base = empty.clone();
     base.set(0, 1)?;
     let tiles = [Tile {
@@ -108,7 +111,7 @@ fn main() -> Result<(), Error> {
         let e = Edit {
             cell,
             before,
-            after,
+            after: after * 2,
         };
         let run = &mut || false;
         assert!(w.stage(cmd, &[e, e], &[], run).is_err());
@@ -116,6 +119,7 @@ fn main() -> Result<(), Error> {
         assert_eq!(w.cell(cell)?, before);
         expected = w.stage(cmd, &[e], &[], run)?.commit(1, &[])?;
         assert!(w.stage(cmd, &[e], &[], run).is_err());
+        assert_eq!(w.cell(cell)?, after);
         let (brick, quads) = w.geometry(0).unwrap();
         assert_eq!(brick.cells()[CELLS - 1], after);
         assert_eq!(brick.palette().fractions(), pal.fractions());
