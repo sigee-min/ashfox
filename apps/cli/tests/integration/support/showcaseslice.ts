@@ -87,14 +87,6 @@ const expectedProductKeys = (root: string, seeds: readonly EntryKey[]): readonly
 const isWorldSource = (pkg: ShowcasePackage, entry: ShowcaseEntry): boolean =>
   /^world\s/m.test(fs.readFileSync(path.join(SHOWCASE, pkg.root, entry.path), 'utf8'));
 
-/** Source paths for the authored world previews, in manifest order. */
-export const showcaseWorldFiles = (): readonly string[] =>
-  readConfig(SHOWCASE).packages.flatMap((pkg) =>
-    pkg.manifest.entries
-      .filter((entry) => isWorldSource(pkg, entry))
-      .map((entry) => path.join(SHOWCASE, pkg.root, entry.path)),
-  );
-
 /** Every showcase entry, in manifest order. */
 export const showcaseEntries = (): readonly EntryKey[] =>
   readConfig(SHOWCASE).packages.flatMap((pkg) => pkg.manifest.entries.map((e) => entryKey(pkg, e)));

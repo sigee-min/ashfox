@@ -52,5 +52,3 @@ export function writeWorldPreview(source: string, name: string, key: string, val
     else Reflect.deleteProperty(globalThis, 'document');
   }
 }
-export const applyCameraDesign = (source: string, name: string, design: string) =>
-  writeWorldPreview(source, name, 'Camera design', design);

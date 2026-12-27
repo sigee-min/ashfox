@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import ts from 'typescript';
 import {
   compileDirectoryWorkspace,
   encodeCanonicalPng,
@@ -14,53 +13,6 @@ import {
 
 export const REPO_ROOT = path.resolve(__dirname, '../../../..');
 export const readRepo = (rel: string): string => fs.readFileSync(path.join(REPO_ROOT, rel), 'utf8');
-
-/** Fresh strict TypeScript compiler options for checking generated Three.js SDK files. */
-export const strictThreeCompilerOptions = (
-  overrides: ts.CompilerOptions = {},
-): ts.CompilerOptions => {
-  const { paths, ...rest } = overrides;
-  return {
-    target: ts.ScriptTarget.ES2022,
-    module: ts.ModuleKind.CommonJS,
-    moduleResolution: ts.ModuleResolutionKind.Node10,
-    strict: true,
-    noImplicitAny: true,
-    strictNullChecks: true,
-    noUnusedLocals: true,
-    noUnusedParameters: true,
-    noEmit: true,
-    skipLibCheck: true,
-    esModuleInterop: true,
-    lib: ['lib.es2022.d.ts', 'lib.dom.d.ts'],
-    baseUrl: REPO_ROOT,
-    ...rest,
-    paths: {
-      three: ['node_modules/@types/three/index.d.ts'],
-      'three/examples/jsm/loaders/GLTFLoader.js': [
-        'node_modules/@types/three/examples/jsm/loaders/GLTFLoader.d.ts',
-      ],
-      'three/examples/jsm/libs/meshopt_decoder.module.js': [
-        'node_modules/@types/three/examples/jsm/libs/meshopt_decoder.module.d.ts',
-      ],
-      'three/examples/jsm/csm/CSM.js': ['node_modules/@types/three/examples/jsm/csm/CSM.d.ts'],
-      'three/examples/jsm/postprocessing/*': [
-        'node_modules/@types/three/examples/jsm/postprocessing/*',
-      ],
-      ...paths,
-    },
-  };
-};
-
-/** Transpile TypeScript source to CommonJS ES2022 without typechecking. */
-export const transpileThreeModule = (source: string): string =>
-  ts.transpileModule(source, {
-    compilerOptions: {
-      target: ts.ScriptTarget.ES2022,
-      module: ts.ModuleKind.CommonJS,
-      esModuleInterop: true,
-    },
-  }).outputText;
 
 type CompiledModelProduct = Extract<
   Extract<ReturnType<typeof compileDirectoryWorkspace>, { ok: true }>['products'][number],

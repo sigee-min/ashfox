@@ -150,10 +150,3 @@ export const replaceText = (file: string, from: string, to: string): void =>
     assert.ok(source.includes(from), `${file} lacks ${from}`);
     return source.replace(from, to);
   });
-
-export const bumpHexColor = (source: string, file = 'source'): string => {
-  const match = /#([0-9a-f]{6})\b/i.exec(source);
-  assert.ok(match, `${file} lacks a #rrggbb color literal`);
-  const next = ((parseInt(match[1]!, 16) + 0x010101) & 0xffffff).toString(16).padStart(6, '0');
-  return `${source.slice(0, match.index)}#${next}${source.slice(match.index + 7)}`;
-};
