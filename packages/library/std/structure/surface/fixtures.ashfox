@@ -183,7 +183,7 @@ module fixtures {
   export design block_glowstone : surface_texture {
     contrast = 1; seed = 396; relief = 0.0075; metallic = 0.31;
     ramp = [#d6a454, #eab868, #fecc7c];
-    layers = [{ kernel = fibers; scale = 2; amount = 0.78; }, { kernel = fbm; scale = 12; octaves = 3; amount = 0.22; }];
+    layers = [{ kernel = voronoi; scale = 14; amount = 0.78; }, { kernel = fbm; scale = 12; octaves = 3; amount = 0.22; }];
     roughness = { base = 0.261; from_height = -0.1; };
   }
 }
