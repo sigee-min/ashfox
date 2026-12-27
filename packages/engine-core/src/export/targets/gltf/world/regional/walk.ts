@@ -78,13 +78,7 @@ export const leafCutter = ({ plan, context, bounds, exterior, marks }: WalkInput
     marks.slices = Math.max(marks.slices, kept.size);
     return found;
   };
-  return ([tx, tz]: readonly [number, number]): LeafInput => {
-    const around: TileSlice[] = [];
-    for (let at = 0; at < 9; at += 1) {
-      around.push(slice(tx + (at % 3) - 1, tz + Math.floor(at / 3) - 1));
-    }
-    return cutLeaf(around, context, flights);
-  };
+  return (tile: readonly [number, number]): LeafInput => cutLeaf(tile, slice, context, flights);
 };
 
 /** A tile asked of the pool. */

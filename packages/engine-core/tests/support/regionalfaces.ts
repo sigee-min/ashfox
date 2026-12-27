@@ -71,6 +71,7 @@ export const checkDelivery = (directory: string, plan: regional.RegionalPlan) =>
       halls.push(...placed.filter((p) => header.archetypes[p.archetype]!.id === 'kit.hall'));
     }
     const { doc, bin } = parseGlb(cut('mesh'));
+    assert.equal(doc.nodes[0]!.name, `tile_${tile.level}_${tile.x}_${tile.z}`);
     const { positions, indices } = decodePrimitive(doc, bin, doc.nodes[0]!, 0);
     const primitives = doc.meshes?.[0]?.primitives ?? [];
     const water = primitives.filter((p) => doc.materials![p.material!]!.extras?.ashfoxWater);
