@@ -692,6 +692,46 @@ export const windowRadiance = (
   };
 };
 
+function replaceRooms(
+  binding: ReturnType<Resident['get']>,
+  table: ReturnType<typeof pack> | undefined,
+  interior: RegionalInterior,
+  blockMeters: number,
+  rooms: Room[],
+  slots: Sources,
+) {
+  if (!binding || !table) return false;
+  const start = rooms.indexOf(binding.rooms[0]!);
+  if (start < 0) return false;
+  const placement = { ...binding.placement, interior };
+  const fresh = place(placement, blockMeters);
+
+  let resize = false;
+  for (const [i, room] of fresh.entries()) {
+    const old = binding.rooms[i]!;
+    room.offset = old.offset;
+    room.start = old.start;
+    room.capacity = old.capacity;
+    room.flux = old.flux;
+    resize ||= room.portals.length > room.capacity;
+    for (const [key, path] of old.paths) if (path.local) room.paths.set(key, path);
+    slots.forEach((slot, i) => transfer(room, slot, i));
+  }
+  binding.rooms = fresh;
+  binding.placement = placement;
+  rooms.splice(start, fresh.length, ...fresh);
+  if (resize) return true;
+  for (const room of binding.rooms) {
+    const words = roomWords(room);
+    table.data.set(words, room.offset * 4);
+    roomRange(table.texture, room.offset * 4, words.length);
+    const offset = 4 * (room.start + 1);
+    table.data.set(room.masks, offset);
+    roomRange(table.texture, offset, room.masks.length);
+  }
+  return false;
+}
+
 export const createRoomLight = (getSlots: () => Sources) => {
   const resident: Resident = new Map();
   let table: ReturnType<typeof pack> | undefined;
@@ -715,40 +755,10 @@ export const createRoomLight = (getSlots: () => Sources) => {
       return true;
     },
     moveLeaf(id: string, interior: RegionalInterior, blockMeters: number) {
-      const binding = resident.get(id);
-      if (!binding || !table) return;
-      const start = rooms.indexOf(binding.rooms[0]!);
-      if (start < 0) return;
-      const placement = { ...binding.placement, interior };
-      const fresh = place(placement, blockMeters);
-      const slots = getSlots();
-      let resize = false;
-      for (const [i, room] of fresh.entries()) {
-        const old = binding.rooms[i]!;
-        room.offset = old.offset;
-        room.start = old.start;
-        room.capacity = old.capacity;
-        room.flux = old.flux;
-        resize ||= room.portals.length > room.capacity;
-        for (const [key, path] of old.paths) if (path.local) room.paths.set(key, path);
-        slots.forEach((slot, i) => transfer(room, slot, i));
-      }
-      binding.rooms = fresh;
-      binding.placement = placement;
-      rooms.splice(start, fresh.length, ...fresh);
-      if (resize) {
-        table.texture.dispose();
+      if (replaceRooms(resident.get(id), table, interior, blockMeters, rooms, getSlots())) {
+        table!.texture.dispose();
         table = pack(rooms, cell);
         previous.length = 0;
-        return;
-      }
-      for (const room of fresh) {
-        const words = roomWords(room);
-        table.data.set(words, room.offset * 4);
-        roomRange(table.texture, room.offset * 4, words.length);
-        const offset = 4 * (room.start + 1);
-        table.data.set(room.masks, offset);
-        roomRange(table.texture, offset, room.masks.length);
       }
     },
     windows,

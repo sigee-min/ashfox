@@ -460,6 +460,21 @@ function publishedParts(gltf: ThreeGltf, runs: readonly RegionalClusterRun[]) {
   };
 }
 
+function bindDrivers(
+  parts: RegionalArchetypePart[],
+  gltf: ThreeGltf,
+  archetype: RegionalArchetype,
+  inside: boolean,
+) {
+  for (const part of parts) {
+    if (!part.joint) continue;
+    const node = gltf.parser.associations.get(part.joint.driver)?.nodes;
+    const target = archetype.targets?.findIndex(
+      (t) => t.role === (inside ? 'interior' : 'exterior') && t.joints.includes(node!),
+    );
+    if (target !== undefined && target >= 0) driven.set(part.joint.driver, target);
+  }
+}
 async function exteriorParts(
   gltf: ThreeGltf,
   textures: RegionalTextures,
@@ -497,14 +512,7 @@ async function exteriorParts(
     const rigid = motion && skin.isSkinnedMesh ? jointParts(skin, part, motion) : [part];
     return rigid.flatMap(emissionParts);
   });
-  for (const part of parts) {
-    if (!part.joint) continue;
-    const node = gltf.parser.associations.get(part.joint.driver)?.nodes;
-    const target = archetype.targets?.findIndex(
-      (t) => t.role === (inside ? 'interior' : 'exterior') && t.joints.includes(node!),
-    );
-    if (target !== undefined && target >= 0) driven.set(part.joint.driver, target);
-  }
+  bindDrivers(parts, gltf, archetype, inside);
   return { parts, motion };
 }
 
@@ -594,6 +602,20 @@ function regionalModelSize(design: RegionalArchetype, inside: boolean) {
     .reduce((n, file) => n + file.bytes, 0);
 }
 
+async function modelLeaves(
+  source: RegionalSource,
+  key: number,
+  archetype: RegionalArchetype,
+  scope: AbortSignal,
+) {
+  if (key < 0 || !archetype.leaves?.length) return;
+  return new PlacementLeaves(
+    archetype,
+    await regionalBody(source, key, scope),
+    source.index.header.blockMeters,
+  );
+}
+
 /** A model is held by every tile, room or flight that references it. */
 export const createRegionalModels = (
   source: RegionalSource,
@@ -623,10 +645,7 @@ export const createRegionalModels = (
     let model: RegionalArchetypeModel | undefined;
     try {
       const parts = await readModel(source, textures, loader, archetype, scope, key < 0, own);
-      const leaves =
-        key >= 0 && archetype.leaves?.length
-          ? new PlacementLeaves(archetype, await regionalBody(source, key, scope), blockMeters)
-          : undefined;
+      const leaves = await modelLeaves(source, key, archetype, scope);
       model = { ...parts, leaves, own, bounds: boundsOf(archetype, blockMeters) };
       await uploadInTurns(model, scope, upload);
       scope.throwIfAborted();
@@ -906,6 +925,12 @@ class RegionalVisibility {
     mesh.onBeforeShadow = (_r, _o, _c, shadow) => before(shadow);
     mesh.onAfterShadow = after;
   }
+}
+
+function bindPart(mesh: THREE.InstancedMesh, part: RegionalArchetypePart) {
+  if (part.leaves) bindLeafPalette(mesh, part.leaves, structureSpots, part.matrix);
+  mesh.castShadow = part.castShadow;
+  if (!part.castShadow) mesh.userData.ashfoxCastShadow = false;
 }
 
 class RegionalDraw {
@@ -1369,15 +1394,10 @@ class RegionalDraw {
       bindEmission(mesh, this.header.archetypes[archetypeOf(key)]!.targets?.length ?? 0);
     }
     lit(deps, set.holder, all, false);
-    for (const [at, part] of model.parts.entries()) {
-      for (const mesh of [set.meshes[at], set.far[at]]) {
-        if (!mesh) continue;
-        if (part.leaves) bindLeafPalette(mesh, part.leaves, structureSpots, part.matrix);
-        mesh.castShadow = part.castShadow;
-        // Said on the mesh too: an atmosphere that comes later reads it there.
-        if (!part.castShadow) mesh.userData.ashfoxCastShadow = false;
-      }
-    }
+    model.parts.forEach((part, at) => {
+      bindPart(set.meshes[at]!, part);
+      if (set.far[at]) bindPart(set.far[at]!, part);
+    });
   }
 
   moveLeaf(key: number, id: string, state: PlacementLeaves) {

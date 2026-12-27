@@ -172,6 +172,19 @@ const scratch = new WeakMap<
   THREE.InstancedMesh,
   { others?: THREE.InstancedMesh; runs: ReturnType<typeof rangeDraw>[] }
 >();
+function placeRange(draw: THREE.Mesh, caster: THREE.InstancedMesh, slot: number) {
+  if (draw instanceof THREE.InstancedMesh) {
+    draw.count = slot + 1;
+    draw.instanceMatrix.array.fill(0, 0, slot * 16);
+    draw.instanceMatrix.copyAt(slot, caster.instanceMatrix, slot);
+    draw.instanceMatrix.needsUpdate = true;
+    draw.matrixWorld.copy(caster.matrixWorld);
+  } else {
+    caster.getMatrixAt(slot, draw.matrixWorld);
+    draw.matrixWorld.premultiply(caster.matrixWorld);
+  }
+}
+
 export function appendPointCaster(
   out: ThreePointShadowCaster[],
   caster: ThreePointShadowCaster,
@@ -215,16 +228,7 @@ export function appendPointCaster(
       const count = (cut?.start ?? geometry.index!.count) - start;
       if (count > 0) {
         const { mesh: draw, range } = (batch.runs[used++] ??= rangeDraw(caster, layout.geometry));
-        if (draw instanceof THREE.InstancedMesh) {
-          draw.count = slot + 1;
-          draw.instanceMatrix.array.fill(0, 0, slot * 16);
-          draw.instanceMatrix.copyAt(slot, caster.instanceMatrix, slot);
-          draw.instanceMatrix.needsUpdate = true;
-          draw.matrixWorld.copy(caster.matrixWorld);
-        } else {
-          caster.getMatrixAt(slot, draw.matrixWorld);
-          draw.matrixWorld.premultiply(caster.matrixWorld);
-        }
+        placeRange(draw, caster, slot);
         draw.customDistanceMaterial = caster.customDistanceMaterial;
         range.start = start;
         range.count = count;
