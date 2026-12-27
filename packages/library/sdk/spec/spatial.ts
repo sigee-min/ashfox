@@ -404,6 +404,7 @@ export class SpatialSweep {
  * its socket and velocity. A static instance uses its rest frames. */
 export interface SpatialInstance {
   readonly id: string;
+  readonly archetype?: number;
   readonly body: SpatialBody;
   readonly root: Frame;
   readonly poses?: ReadonlyMap<string, Frame>;
@@ -437,14 +438,14 @@ export interface SpatialResult {
 const linear = ({ basis: [x, y, z] }: Frame, v: SpatialPoint) =>
   addScaled3(addScaled3(scale3(x, v[0]), y, v[1]), z, v[2]);
 const apply = (f: Frame, v: SpatialPoint) => add3(f.pos, linear(f, v));
-const compose = (a: Frame, b: Frame): Frame => ({
+export const composeSpatialFrame = (a: Frame, b: Frame): Frame => ({
   pos: apply(a, b.pos),
   basis: [linear(a, b.basis[0]), linear(a, b.basis[1]), linear(a, b.basis[2])],
 });
 const posed = (entity: SpatialInstance, bone?: string) =>
   bone === undefined
     ? entity.root
-    : (entity.poses?.get(bone) ?? compose(entity.root, entity.body.frames[bone]!));
+    : (entity.poses?.get(bone) ?? composeSpatialFrame(entity.root, entity.body.frames[bone]!));
 
 function yaw(pos: SpatialPoint, degrees: number): Frame {
   const angle = (degrees * Math.PI) / 180;
@@ -477,14 +478,14 @@ export function spatialPlacement(
       interior,
     } = archetypes[index]!;
     const root = { ...anchor, pos: apply(anchor, scale3([-x, 0, -z], blockMeters)) };
-    result.push({ id, root, body, anchor, interior });
+    result.push({ id, root, body, anchor, interior, archetype: index });
     return true;
   }
   const anchor = yaw(scale3([p.x, p.y / 2, p.z], blockMeters), 90 * p.turn);
   if (!add(p.id, p.archetype, anchor)) return;
   for (const [i, prop] of (result[0]!.interior?.props ?? []).entries()) {
     const local = yaw(scale3(prop.position, blockMeters), prop.rotation);
-    if (!add(JSON.stringify([p.id, i]), prop.archetype, compose(anchor, local))) return;
+    if (!add(JSON.stringify([p.id, i]), prop.archetype, composeSpatialFrame(anchor, local))) return;
   }
   return result;
 }

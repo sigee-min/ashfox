@@ -6,6 +6,8 @@ use bevy::math::{DMat3, DVec3 as V};
 use serde::Deserialize;
 use std::collections::{BTreeMap, HashSet};
 
+mod leaves;
+pub use leaves::*;
 mod world;
 pub use world::*;
 
@@ -160,6 +162,7 @@ pub struct Instance<'a> {
     pub root: Frame,
     /// World frames sampled at this step.
     pub poses: BTreeMap<String, Frame>,
+    leaves: Option<std::sync::Arc<StructureLeaves>>,
 }
 impl<'a> Instance<'a> {
     /// Bind shared rest geometry to a placement before sampling moving frames.
@@ -169,6 +172,7 @@ impl<'a> Instance<'a> {
             body,
             root,
             poses: BTreeMap::new(),
+            leaves: None,
         }
     }
     /// Apply one pose to a bone or hinge. None means the root.
@@ -683,13 +687,22 @@ pub fn spatial_leaf<'a>(
         terrain,
         Frame::yaw(origin, 0.),
     )];
+    let mut templates = BTreeMap::new();
     let mut add = |id: String, index: usize, anchor: Frame| -> Option<()> {
         let [x, z] = header.archetypes.get(index)?.pivot;
         let root = Frame {
             pos: anchor.point(V::new(-x, 0., -z) * meters).into(),
             ..anchor
         };
-        out.push(Instance::new(id, body_of(index)?, root));
+        let mut item = Instance::new(id, body_of(index)?, root);
+        let specs = &header.archetypes[index].leaves;
+        if !specs.is_empty() {
+            let template = templates.entry(index).or_insert_with(|| {
+                StructureLeaves::bind(specs, item.body).map(std::sync::Arc::new)
+            });
+            item.leaves = Some(template.clone()?);
+        }
+        out.push(item);
         Some(())
     };
     for neighbour in spatial_neighbours(tile, header) {

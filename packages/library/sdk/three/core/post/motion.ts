@@ -133,7 +133,15 @@ export class RegionalPoses {
   valid = false;
   drawn = false;
 
-  constructor(private readonly current: Float32Array) {
+  private readonly dirty?: Set<number>;
+  changed(slot: number) {
+    this.dirty?.add(slot);
+  }
+  constructor(
+    private readonly current: Float32Array,
+    sparse = false,
+  ) {
+    if (sparse) this.dirty = new Set();
     this.live = new Uint8Array(current.length / 16);
   }
 
@@ -156,7 +164,15 @@ export class RegionalPoses {
       const data = new Float32Array(rows * columns * 16);
       this.previous = makeRowTexture(data, rows, columns);
     }
-    this.previous.image.data!.set(this.current);
+    if (this.dirty && this.valid) {
+      if (!this.dirty.size) return;
+      for (const slot of this.dirty) {
+        const offset = slot * 16;
+        this.previous.image.data!.set(this.current.subarray(offset, offset + 16), offset);
+        this.previous.addUpdateRange(offset, 16);
+      }
+    } else this.previous.image.data!.set(this.current);
+    this.dirty?.clear();
     this.previous.needsUpdate = true;
     this.valid = true;
   }

@@ -151,20 +151,25 @@ export function indexInstances(
   meters: number,
   clip?: ProxyBounds,
   bodies?: SpatialClip,
+  doors?: Map<string, SpatialTree[]>,
 ) {
   const proxies: SpatialTree[] = [];
   for (const entity of instances) {
     if (clip && bodies?.outside(entity, clip)) continue;
     for (const f of spatialFeatures(entity, meters)) {
       const bounds = enclose(f.points);
-      if (clip && !intersects(bounds, clip)) continue;
+      const moving = doors && f.layer === 'door' && entity.poses;
+      const fixed = clip && !moving;
+      if (fixed && !intersects(bounds, clip)) continue;
       const aligned = isBox(f.points, bounds);
-      proxies.push({
+      const target = moving ? (doors.get(entity.id) ?? []) : proxies;
+      if (moving) doors.set(entity.id, target);
+      target.push({
         layer: f.layer,
         surface: f.surface,
         frame: f.frame,
-        points: clip && aligned ? emptyCorners : f.points,
-        update: clip ? undefined : f.update,
+        points: fixed && aligned ? emptyCorners : f.points,
+        update: fixed ? undefined : f.update,
         ...bounds,
         id: JSON.stringify([entity.id, f.index]),
         entity,

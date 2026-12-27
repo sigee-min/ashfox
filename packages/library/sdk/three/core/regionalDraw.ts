@@ -25,6 +25,9 @@ import {
   updateEmission,
 } from './regionalEmission';
 import { RegionalPoses, regionalPoses } from './post/motion';
+import { structureSpots } from './regionalCasters';
+import { bindLeafPalette, leafPalettes } from './regionalLeaves';
+import { PlacementLeaves, regionalBody } from './spatial/regional';
 import { ClusterDraw, type ClusterSource, type RegionalArchetypePart } from './regionalClusters';
 import { threeAdapter, type ThreeGltf } from './adapter';
 import { getArrayCutout, patchArrayCutout, type ArraySurface } from './arraySurface';
@@ -49,6 +52,7 @@ import type { BindWorldPomOptions } from './worldPomTier';
 import { bindWorldRootPom } from './worldWaterPom';
 
 interface RegionalDrawDeps {
+  readonly leaves?: (id: string, base?: PlacementLeaves) => PlacementLeaves | undefined;
   readonly context?: () => WebGL2RenderingContext | undefined;
   /** The world root; tiles and archetypes hang below it. */
   readonly root: THREE.Group;
@@ -173,6 +177,7 @@ const createTileBinder = (deps: RegionalDrawDeps, relief: RegionalRelief) => {
 };
 
 export interface RegionalArchetypeModel {
+  readonly leaves?: PlacementLeaves;
   readonly motion?: ReturnType<typeof propMotion>;
   readonly parts: readonly RegionalArchetypePart[];
   /** The box of the file, as the header gives it. */
@@ -292,7 +297,12 @@ const restGeometry = (mesh: THREE.SkinnedMesh): THREE.BufferGeometry => {
 const partOf = (mesh: THREE.Mesh): RegionalArchetypePart => {
   const material = mesh.material as THREE.Material;
   const skinned = mesh as THREE.SkinnedMesh;
-  const geometry = skinned.isSkinnedMesh ? restGeometry(skinned) : mesh.geometry;
+  const bones = skinned.skeleton?.bones;
+  const rig = bones?.some((b) => b.userData.ashfoxRole === 'structure_leaf');
+  const geometry = skinned.isSkinnedMesh && !rig ? restGeometry(skinned) : mesh.geometry;
+  const leaves = rig ? bones!.map((b) => b.userData.ashfoxId as string) : undefined;
+  const matrix = rig ? bones![0]!.matrixWorld.clone() : mesh.matrixWorld.clone();
+  if (rig) geometry.deleteAttribute('skinWeight');
   // A pane of glass blends by its material alone and casts no shadow, whatever its node says.
   // Post effects need the same front depth on either side of the exchange.
   if (material.userData.ashfoxPane) material.depthWrite = true;
@@ -314,7 +324,7 @@ const partOf = (mesh: THREE.Mesh): RegionalArchetypePart => {
         userData: { ashfoxPane: true },
       })
     : material;
-  return { backing, castShadow, geometry, material: surface, matrix: mesh.matrixWorld.clone() };
+  return { backing, castShadow, geometry, material: surface, matrix, leaves };
 };
 
 const driven = new WeakMap<THREE.Object3D, number>();
@@ -481,6 +491,7 @@ async function exteriorParts(
         throw new Error('Regional prop material has no surface');
       part.surface = surfaces[material];
     }
+    if (part.leaves) return [part];
     if (split) return split(mesh, part);
     const skin = mesh as THREE.SkinnedMesh;
     const rigid = motion && skin.isSkinnedMesh ? jointParts(skin, part, motion) : [part];
@@ -612,7 +623,11 @@ export const createRegionalModels = (
     let model: RegionalArchetypeModel | undefined;
     try {
       const parts = await readModel(source, textures, loader, archetype, scope, key < 0, own);
-      model = { ...parts, own, bounds: boundsOf(archetype, blockMeters) };
+      const leaves =
+        key >= 0 && archetype.leaves?.length
+          ? new PlacementLeaves(archetype, await regionalBody(source, key, scope), blockMeters)
+          : undefined;
+      model = { ...parts, leaves, own, bounds: boundsOf(archetype, blockMeters) };
       await uploadInTurns(model, scope, upload);
       scope.throwIfAborted();
       await arrive(key, model, current);
@@ -1212,6 +1227,7 @@ class RegionalDraw {
           list.every((spot) => closed.has(spot)),
         );
       this.fill(mesh, model.parts[at]!, list);
+      leafPalettes.get(mesh)?.fill(list, (id) => this.deps.leaves?.(id, model.leaves));
       bindCasterSlots(mesh, model.parts[at]!.cuts, list);
       updateEmission(mesh, list);
     };
@@ -1335,10 +1351,20 @@ class RegionalDraw {
     for (const [at, part] of model.parts.entries()) {
       for (const mesh of [set.meshes[at], set.far[at]]) {
         if (!mesh) continue;
+        if (part.leaves) bindLeafPalette(mesh, part.leaves, structureSpots, part.matrix);
         mesh.castShadow = part.castShadow;
         // Said on the mesh too: an atmosphere that comes later reads it there.
         if (!part.castShadow) mesh.userData.ashfoxCastShadow = false;
       }
+    }
+  }
+
+  moveLeaf(key: number, id: string, state: PlacementLeaves) {
+    for (const index of [key, insideKey(key)]) {
+      const set = this.sets.get(index);
+      if (!set) continue;
+      for (const mesh of [...set.meshes, ...set.far])
+        if (mesh) leafPalettes.get(mesh)?.move(id, state);
     }
   }
 

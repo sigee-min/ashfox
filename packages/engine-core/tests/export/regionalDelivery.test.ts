@@ -32,7 +32,10 @@ import {
 } from '../../../library/sdk/three/adapters/v185';
 import { SpatialWorld } from '../../../library/sdk/three/core/spatial/world';
 import { RegionalSpatial } from '../../../library/sdk/three/core/spatial/regional';
-import { openRegionalSource } from '../../../library/sdk/three/core/regionalSource';
+import {
+  openRegionalSource,
+  regionalPlacements,
+} from '../../../library/sdk/three/core/regionalSource';
 import { createRegionalTileReader } from '../../../library/sdk/three/core/regionalTile';
 import { createRegionalStream } from '../../../library/sdk/three/core/regionalStream';
 import { VoxelRayGridResidency } from '../../../library/sdk/three/core/voxelGi/rayGrid';
@@ -117,9 +120,27 @@ const readBack = async (root: string): Promise<void> => {
     await assert.rejects(neighbour);
     await staying;
     assert.equal(spatial.query(ground).status, 'hit');
+    const homes = [];
+    for (const tile of source.index.tiles.values()) {
+      if (tile.level || !tile.placements) continue;
+      const rows = await regionalPlacements(source, tile, new AbortController().signal);
+      homes.push(
+        ...rows.filter((p) => source.index.header.archetypes[p.archetype]!.leaves?.length),
+      );
+    }
+    const [home, peer] = homes;
+    const placement = home!.id,
+      generation = spatial.revision.generation;
+    const leaf = source.index.header.archetypes[home!.archetype]!.leaves![0]!.id;
+    const pose = { placement, generation, leaf, value: 45, expectedRevision: 0 };
+    assert.equal(spatial.poseLeaf({ ...pose, generation: generation + 1 }), undefined);
+    assert.equal(spatial.poseLeaf(pose), 1);
+    assert.equal(spatial.poseLeaf(pose), undefined);
+    assert.equal(spatial.leafRevision(peer!.id), 0);
     const beforeReload = reads;
     await spatial.load(-1, -1);
     assert.equal(reads, beforeReload);
+    assert.equal(spatial.poseLeaf({ ...pose, expectedRevision: 1 }), undefined);
     assert.throws(() => spatial.batch(() => spatial.evict(-1, -1)));
     assert.equal(spatial.query(ground).status, 'hit');
     const pending = spatial.load(-1, -1);

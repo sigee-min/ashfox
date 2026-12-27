@@ -407,6 +407,9 @@ pub enum OpeningKind {
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct RoomOpeningRecord {
+    /// Frame ids contributing to this aperture, on either side.
+    #[serde(default)]
+    pub leaf_ids: Vec<String>,
     /// Stable source identifier.
     pub id: String,
     /// Type of opening.
@@ -655,6 +658,32 @@ impl RegionalArchetype {
             .as_ref()
             .map_or(&[][..], |i| i.rooms.as_slice());
         let ids: HashMap<_, _> = rooms.iter().map(|r| (r.id.as_str(), r)).collect();
+        let mut leaves = HashSet::new();
+        for leaf in &self.leaves {
+            if self.batch.is_some()
+                || leaf.id.is_empty()
+                || !leaves.insert(&leaf.id)
+                || !matches!(leaf.role.as_str(), "interior" | "exterior")
+                || !self
+                    .files
+                    .iter()
+                    .any(|f| f.role.strip_suffix(".glb") == Some(&leaf.role))
+                || leaf.axis.iter().map(|x| x * x).sum::<f64>() != 1.
+            {
+                return fail(format!("{} invalid structure leaf", self.id));
+            }
+        }
+        for op in rooms.iter().flat_map(|r| &r.openings) {
+            let mut seen = HashSet::new();
+            if (op.kind == OpeningKind::Door) == op.leaf_ids.is_empty()
+                || op
+                    .leaf_ids
+                    .iter()
+                    .any(|k| !leaves.contains(k) || !seen.insert(k))
+            {
+                return fail(format!("{} invalid leaf binding", self.id));
+            }
+        }
         let lamps: HashMap<_, _> = self.lights.iter().map(|l| (&l.id, l)).collect();
         if ids.len() != rooms.len() || lamps.len() != self.lights.len() {
             return fail(format!("{} duplicate room or lamp", self.id));
@@ -786,9 +815,39 @@ impl RegionalBatch {
     }
 }
 
+/// One signed scalar drives a rigid structure joint.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RegionalLeaf {
+    /// Local spatial frame and glTF joint id.
+    pub id: String,
+    /// GLB role.
+    pub role: String,
+    /// Grid sixteenths.
+    pub pivot: [f64; 3],
+    /// Signed unit vector.
+    pub axis: [f64; 3],
+    /// Degrees or sixteenths.
+    pub rest: f64,
+    /// Hinge or slide.
+    pub motion: LeafMotion,
+}
+/// Scalar convention for a structure leaf.
+#[derive(Debug, Clone, Copy, PartialEq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum LeafMotion {
+    /// Degrees around the pivot.
+    Hinge,
+    /// Sixteenths along the axis.
+    Slide,
+}
+
 /// What placements and flights share.
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 pub struct RegionalArchetype {
+    /// Immutable articulated structure parts.
+    #[serde(default)]
+    pub leaves: Vec<RegionalLeaf>,
     /// Shared emitter geometry.
     #[serde(default)]
     pub targets: Vec<RegionalTarget>,

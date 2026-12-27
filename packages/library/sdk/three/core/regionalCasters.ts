@@ -14,12 +14,14 @@ export const owners = new WeakMap<
 >();
 export const pointSources = new WeakMap<THREE.Camera, string>();
 
+export const structureSpots = new WeakMap<THREE.Matrix4, string>();
 export function casterSpot(
   spot: THREE.Matrix4,
   design: RegionalArchetype,
   at: RegionalPlacement,
   prop?: number,
 ) {
+  if (prop === undefined && design.leaves?.length) structureSpots.set(spot, at.id);
   for (const light of design.lights ?? []) {
     for (const member of light.members) {
       if (member.prop !== prop) continue;
@@ -155,7 +157,11 @@ export function bindCasterSlots(
 // A single scratch batch per caster retains every other instance. Only the affected
 // instances need range draws. All draws share the original vertex data and distance material.
 function rangeDraw(caster: THREE.InstancedMesh, geometry: THREE.BufferGeometry) {
-  const mesh = new THREE.Mesh(geometry, caster.material);
+  // Preserve gl_InstanceID for a joint palette, including source exclusion passes.
+  const mesh = geometry.hasAttribute('skinIndex')
+    ? new THREE.InstancedMesh(geometry, caster.material, caster.instanceMatrix.count)
+    : new THREE.Mesh(geometry, caster.material);
+  if (mesh instanceof THREE.InstancedMesh) caster.addEventListener('dispose', () => mesh.dispose());
   const range = { start: 0, count: 0 };
   mesh.onBeforeShadow = () => {
     mesh.geometry.drawRange = range;
@@ -191,8 +197,10 @@ export function appendPointCaster(
     }
     const other = batch.others;
     other.count = 0;
+    const rigid = geometry.hasAttribute('skinIndex');
     for (let i = 0; i < caster.count; i++) {
       if (!slots.has(i)) other.instanceMatrix.copyAt(other.count++, caster.instanceMatrix, i);
+      else if (rigid) other.instanceMatrix.array.fill(0, i * 16, ++other.count * 16);
     }
     other.instanceMatrix.needsUpdate = true;
     other.matrixWorld.copy(caster.matrixWorld);
@@ -207,8 +215,16 @@ export function appendPointCaster(
       const count = (cut?.start ?? geometry.index!.count) - start;
       if (count > 0) {
         const { mesh: draw, range } = (batch.runs[used++] ??= rangeDraw(caster, layout.geometry));
-        caster.getMatrixAt(slot, draw.matrixWorld);
-        draw.matrixWorld.premultiply(caster.matrixWorld);
+        if (draw instanceof THREE.InstancedMesh) {
+          draw.count = slot + 1;
+          draw.instanceMatrix.array.fill(0, 0, slot * 16);
+          draw.instanceMatrix.copyAt(slot, caster.instanceMatrix, slot);
+          draw.instanceMatrix.needsUpdate = true;
+          draw.matrixWorld.copy(caster.matrixWorld);
+        } else {
+          caster.getMatrixAt(slot, draw.matrixWorld);
+          draw.matrixWorld.premultiply(caster.matrixWorld);
+        }
         draw.customDistanceMaterial = caster.customDistanceMaterial;
         range.start = start;
         range.count = count;

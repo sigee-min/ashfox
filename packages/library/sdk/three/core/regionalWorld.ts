@@ -553,6 +553,7 @@ class RegionalWorld {
     return createRegionalDraw(
       {
         root: this.root,
+        leaves: (id, base) => this.spatial.restored(id, base),
         context: () => this.renderer.getContext?.() as WebGL2RenderingContext | undefined,
         waterMeshes: water.meshes,
         adoptWaterConfig: water.adoptExportedConfig,
@@ -937,7 +938,9 @@ class RegionalWorld {
         this.lighting.rooms.setRooms(
           standing.map((at): RoomPlacement => ({
             id: at.id,
-            interior: header.archetypes[at.archetype]!.interior!,
+            interior:
+              this.spatial.restored(at.id, this.models.models.get(at.archetype)?.leaves)
+                ?.interior ?? header.archetypes[at.archetype]!.interior!,
             lights: header.archetypes[at.archetype]!.lights,
             matrix: regionalPlacementMatrix(
               header,
@@ -1517,6 +1520,20 @@ class RegionalWorld {
     return {
       id: world.id,
       spatial: this.spatial,
+      leafRevision: (id) => this.spatial.leafRevision(id),
+      poseLeaf: (pose) => {
+        const next = this.spatial.poseLeaf(pose);
+        if (next === undefined) return;
+        const { state } = this.spatial.structures.get(pose.placement)!;
+        this.draw.moveLeaf(
+          this.source.index.header.archetypes.indexOf(state.design),
+          pose.placement,
+          state,
+        );
+        if (state.interior)
+          this.lighting.rooms.moveLeaf(pose.placement, state.interior, this.spatial.blockMeters);
+        return next;
+      },
       world,
       root,
       get activeTimeStage() {
