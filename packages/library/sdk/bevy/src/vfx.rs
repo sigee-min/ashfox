@@ -234,7 +234,8 @@ impl Plugin for EffectsPlugin {
                 Update,
                 (
                     advance.run_if(any_with_component::<Playing>),
-                    load.run_if(any_match_filter::<(With<AshfoxEffect>, Without<Playing>)>),
+                    load.after(crate::impact::deliver)
+                        .run_if(any_match_filter::<(With<AshfoxEffect>, Without<Playing>)>),
                 )
                     .chain(),
             )
@@ -454,19 +455,34 @@ fn resolve(
 type PendingEffect<'a> = (
     Entity,
     &'a AshfoxEffect,
+    Option<&'a crate::impact::VisualDeadline>,
     Option<&'a Loading>,
     Option<&'a Stroke>,
 );
 fn load(
     mut commands: Commands,
-    catalog: Option<Res<AshfoxEffects>>,
-    server: Res<AssetServer>,
-    manifests: Res<Assets<AshfoxGameManifest>>,
+    sources: (
+        Option<Res<AshfoxEffects>>,
+        Res<AssetServer>,
+        Res<Assets<AshfoxGameManifest>>,
+    ),
     requests: Query<PendingEffect, Without<Playing>>,
+    clock: crate::impact::ImpactClock,
     mut products: Products,
     mut clocks: ResMut<Playback>,
 ) {
-    for (entity, request, pending, stroke) in &requests {
+    let (catalog, server, manifests) = sources;
+    for (entity, request, deadline, pending, stroke) in &requests {
+        if let Some(deadline) = deadline {
+            if clock.tick.0 > deadline.0 {
+                commands.trigger(crate::impact::ImpactExpired(deadline.1));
+                commands.entity(entity).despawn();
+                continue;
+            }
+            if clock.time.is_paused() {
+                continue;
+            }
+        }
         let mut start = || -> Result<(), String> {
             let Some(catalog) = catalog.as_ref() else {
                 if pending.is_some() {
@@ -475,20 +491,27 @@ fn load(
                 }
                 return Err("No effect manifest mounted".into());
             };
-            let Some(source) = pending else {
-                if let Some(mut source) = resolve(&request.name, catalog, &manifests, &server)? {
-                    if stroke.and_then(|s| s.receiver.as_ref()).is_none() {
-                        source.mark_start = 0.;
-                    }
-                    commands.entity(entity).insert(source);
+            let mut resolved;
+            let source = if let Some(source) = pending {
+                source
+            } else {
+                let Some(source) = resolve(&request.name, catalog, &manifests, &server)? else {
+                    return Ok(());
+                };
+                resolved = source;
+                if stroke.and_then(|s| s.receiver.as_ref()).is_none() {
+                    resolved.mark_start = 0.;
                 }
-                return Ok(());
+                &resolved
             };
             if source.catalog != catalog.0.id() {
                 commands.entity(entity).despawn();
                 return Ok(());
             }
             if !ready(&server, &source.model)? {
+                if pending.is_none() {
+                    commands.entity(entity).insert(source.clone());
+                }
                 return Ok(());
             }
             if source.repeat && stroke.is_some() {

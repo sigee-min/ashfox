@@ -21,15 +21,38 @@ impl Plugin for AshfoxAudioPlugin {
                 commands.remove_resource::<AshfoxSounds>();
             },
         );
+        app.add_observer(
+            |e: On<Remove<SoundScope>>,
+             scene: Option<ResMut<AshfoxSounds>>,
+             playing: Query<&Playing>,
+             mut commands: Commands| {
+                if let Some(mut scene) = scene {
+                    scene.pool.active.retain(|v| {
+                        if playing.get(v.id).is_ok_and(|p| p.owner == e.entity) {
+                            commands.entity(v.id).try_despawn();
+                            return false;
+                        }
+                        true
+                    });
+                }
+            },
+        );
         app.add_observer(cue)
             .add_systems(Last, (advance, admit, mix).chain());
     }
 }
 
+/// An occurrence owns cancellation while the emitter retains admission history.
+#[derive(Component)]
+pub(crate) struct SoundScope {
+    pub emitter: Entity,
+    pub limits: [usize; 5],
+}
+
 /// A host request. Each submission is a distinct occurrence.
 #[derive(Clone, Debug)]
 pub struct Sound {
-    /// Entity whose lifetime owns the voice and shuffle bag.
+    /// Lifetime owner. Scoped requests share the source emitter’s shuffle bag.
     pub emitter: Entity,
     /// Follow this socket or root. None plays at a fixed point.
     pub target: Option<Entity>,
@@ -155,6 +178,7 @@ fn cue(
 
 #[derive(Component)]
 struct Playing {
+    owner: Entity,
     target: Option<Entity>,
     point: Vec3,
     deadline: u64,
@@ -179,6 +203,7 @@ struct Space<'w, 's> {
     transforms: Query<'w, 's, &'static GlobalTransform>,
     scale: Option<Res<'w, DefaultSpatialScale>>,
     entities: Query<'w, 's, ()>,
+    scopes: Query<'w, 's, &'static SoundScope>,
 }
 
 impl Space<'_, '_> {
@@ -227,7 +252,12 @@ fn admit(
             scene.tick,
             manifest.is_some() && !time.is_paused(),
         ) {
-            Delivery::Expired => continue,
+            Delivery::Expired => {
+                if space.scopes.contains(sound.emitter) {
+                    commands.trigger(crate::impact::ImpactExpired(sound.emitter));
+                }
+                continue;
+            }
             Delivery::Wait => {
                 scene.queue.push(sound);
                 continue;
@@ -256,16 +286,18 @@ fn admit(
         layer.gain *= sound.intensity.clamp(0., 1.);
         let distance = space.distance(point, layer.category);
         let id = commands.spawn_empty().id();
-        let admission = scene.pool.admit(
+        let scope = space.scopes.get(sound.emitter).ok();
+        let admission = scene.pool.admit_scoped(
             Voice {
                 id,
-                emitter: sound.emitter,
+                emitter: scope.map_or(sound.emitter, |s| s.emitter),
                 layer,
                 tick: sound.tick,
                 distance,
             },
             &names,
             sound.seed,
+            scope.map_or(usize::MAX, |s| s.limits[sound.layer.category as usize]),
         );
         let mut voice = None;
         if let Admission::Play { variant, steal } = admission {
@@ -293,6 +325,7 @@ fn admit(
             commands.entity(id).insert((
                 GlobalTransform::from_translation(point),
                 Playing {
+                    owner: sound.emitter,
                     target: sound.target,
                     point: sound.point,
                     deadline: sound.deadline,
@@ -341,11 +374,12 @@ fn advance(
         if state.loading.is_none() && !state.repeat && !spatial && !plain && !time.is_paused() {
             state.remaining -= time.delta_secs();
         }
-        if !space.alive(voice.emitter, state.target)
-            || state.remaining <= 0.
-            || (state.loading.is_some()
-                && delivery(voice.tick, state.deadline, now, false) == Delivery::Expired)
-        {
+        let expired = state.loading.is_some()
+            && delivery(voice.tick, state.deadline, now, false) == Delivery::Expired;
+        if expired && space.scopes.contains(state.owner) {
+            commands.trigger(crate::impact::ImpactExpired(state.owner));
+        }
+        if !space.alive(state.owner, state.target) || state.remaining <= 0. || expired {
             scene.pool.release(id);
             commands.entity(id).despawn();
             continue;

@@ -439,7 +439,7 @@ export function createAshfoxRuntime(opts: AshfoxRuntimeOptions): AshfoxRuntime {
     spawnVfx: (id, anchor, spawn) => services.spawnVfx(id, anchor, null, spawn),
     loadSprite,
     loadSpriteAtlas,
-    loadImpacts,
+    ...services.feedback.impacts.register(loadImpacts),
     update(dt, cameraOrPos) {
       const camPos = cameraOrPos ? resolveWorldPos(cameraOrPos, CAM_SCRATCH) : undefined;
       for (const actor of actors) updateUnmanagedActor(actor, dt, camPos);

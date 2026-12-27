@@ -199,6 +199,15 @@ impl VoicePool {
     }
     /// Commit once in occurrence order against a stable manifest variant list.
     pub fn admit(&mut self, next: Voice, variants: &[&str], seed: u32) -> Admission {
+        self.admit_scoped(next, variants, seed, usize::MAX)
+    }
+    pub(super) fn admit_scoped(
+        &mut self,
+        next: Voice,
+        variants: &[&str],
+        seed: u32,
+        ceiling: usize,
+    ) -> Admission {
         let layer = &next.layer;
         let explicit = match layer.variant.as_deref() {
             Some(name) => match variants.iter().position(|id| *id == name) {
@@ -220,7 +229,7 @@ impl VoicePool {
         {
             return Admission::Cooldown;
         }
-        let category_limit = self.buses[layer.category as usize].limit;
+        let category_limit = self.buses[layer.category as usize].limit.min(ceiling);
         if self.limit.min(category_limit).min(layer.concurrency) == 0 {
             return Admission::Refused;
         }

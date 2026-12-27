@@ -19,6 +19,7 @@ import type {
 import type { AshfoxRegionalWorldHandle, AshfoxRegionalWorldLoadOptions } from './regionalTypes';
 import type { AshfoxCameraTarget } from './worldTypes';
 export type { AshfoxCameraTarget };
+import type { AshfoxImpacts } from './impact';
 import type { ImpactMatrix } from '../../spec/impact';
 import type { GameAssetsWire, GameFileWire, GameSoundVariant } from '../../spec/gameManifest';
 import type { GameCrowdClip, GameCrowdMeta, GameSolid, GameSpace } from '../../spec/gameNested';
@@ -490,6 +491,11 @@ export interface AshfoxRuntime {
   ): Promise<AshfoxVfxHandle | null>;
   loadSprite(id: string): Promise<AshfoxSprite>;
   loadSpriteAtlas(signal?: AbortSignal): Promise<AshfoxSpriteAtlas>;
+  readonly impacts: Pick<
+    AshfoxImpacts<AshfoxActor | AshfoxEntityWorld>,
+    'advance' | 'release' | 'bindings'
+  >;
+  readonly playImpact: AshfoxImpacts<AshfoxActor | AshfoxEntityWorld>['playImpact'];
   /** Fetch and validate the response table once for the current manifest. */
   loadImpacts(): Promise<ImpactMatrix>;
   update(dt: number, cameraOrPos?: AshfoxCameraTarget): void;

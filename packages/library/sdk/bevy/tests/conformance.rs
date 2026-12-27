@@ -197,12 +197,43 @@ fn plugin_group_schedule_lifecycle_actors_origin() {
     };
     #[cfg(feature = "client")]
     assert_eq!(pulses(w), [0.25]);
+    use impact::{Contact, ImpactControls, ImpactDrop, Impacts, PlayImpact, play_impact};
+    let matrix: ImpactMatrix = serde_json::from_str(r#"{"budgets":{},"bindings":[{"weapon":"blade","surface":"stone","bands":[{"speed":4,"sounds":null,"effect":null,"flash":null,"hitstopTicks":2,"shake":{"amplitude":0.02,"ticks":3}}]}]}"#).unwrap();
+    w.resource_mut::<Impacts>().matrix = w.resource_mut::<Assets<ImpactMatrix>>().add(matrix);
+    let tick = w.resource::<EntityTick>().0;
+    let strike = || PlayImpact {
+        emitter: host,
+        event_id: "tip".into(),
+        occurrence: 0,
+        cue: None,
+        tick,
+        point: Vec3::ZERO,
+        normal: Vec3::Y,
+        target: None,
+        contact: Contact {
+            weapon: "blade".into(),
+            surface: "stone".into(),
+            speed: 4.,
+            intensity: 1.,
+            seed: 7,
+            slack: 2,
+        },
+    };
+    let impact = play_impact(w, strike()).unwrap();
+    assert_eq!(play_impact(w, strike()), Err(ImpactDrop::Duplicate));
+    w.run_schedule(Update);
+    let controls = w.get::<ImpactControls>(impact).unwrap();
+    let sample = |dt, reduced| controls.sample(tick as f64 + dt, true, 1., reduced);
+    assert_eq!(sample(0., true), (0., Vec2::ZERO));
+    assert!(sample(0., false).1.length() > 0.);
+    assert_eq!(sample(3., false), (1., Vec2::ZERO));
     let mut hits = w.resource_mut::<Messages<EntityCue>>();
     let hit = hits.drain().next().unwrap().instance;
     w.resource_mut::<IM>().command(&hit, Resident(false));
     step(w);
     assert!(!w.resource::<IM>().resident(&tool));
     assert!(w.get_entity(handle).is_err());
+    assert!(w.get_entity(impact).is_err());
     #[cfg(feature = "client")]
     assert!(pulses(w).is_empty());
     w.resource_mut::<IM>().command(&actor, Resident(true));

@@ -168,6 +168,21 @@ const checkManifestCase = async ({
         const matrix = await runtime.loadImpacts();
         assert.equal(await runtime.loadImpacts(), matrix);
         assert.equal(impactReads, 1);
+        const hit = impactEventFixture({ speed: 4 });
+        runtime.impacts.advance(10, 120, true);
+        const once = runtime.playImpact(hit);
+        assert.equal(once.status, 'wait');
+        assert.equal(runtime.playImpact(hit).status, 'duplicate');
+        runtime.impacts.advance(10);
+        assert.ok('sample' in once);
+        const settings = { hitstop: true, shake: 1 };
+        assert.equal(once.sample(settings).simulationScale, 0);
+        assert.ok(once.sample(settings).offset.length() > 0);
+        assert.equal(once.sample({ ...settings, reducedMotion: true }).offset.length(), 0);
+        once.stop();
+        assert.equal(once.sample(settings).simulationScale, 1);
+        runtime.impacts.advance(13);
+        assert.equal(runtime.playImpact({ ...hit, occurrence: 1 }).status, 'expired');
         for (const [surface, speed, gain] of [
           ['stone', 0, 0],
           ['stone', 2, 0.25],
