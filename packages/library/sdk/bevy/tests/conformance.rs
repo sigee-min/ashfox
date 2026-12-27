@@ -313,12 +313,22 @@ fn plugin_group_schedule_lifecycle_actors_origin() {
 #[cfg(feature = "client")]
 #[test]
 fn client_gltf_label_helper_and_exit_cleanup() {
-    use bevy::asset::io::AssetSourceId::Default as Def;
+    use bevy::asset::io::{AssetSourceBuilder, AssetSourceId::Default as Def, memory::*};
+    use bevy::mesh::MeshPlugin as Mp;
+    use bevy::world_serialization::{WorldAsset, WorldAssetRoot as War};
     use bevy::{camera::CameraPlugin as Cp, gltf::GltfPlugin as Gp, image::ImagePlugin as Ip};
-    use bevy::{mesh::MeshPlugin as Mp, world_serialization::WorldAssetRoot as War};
     use std::path::Path;
     let k = |s: &str| AssetKey::new(s).unwrap();
     let (mut a, root) = (App::new(), std::env::var("ASHFOX_REAL_EXPORT_DIR").ok());
+    let dir = Dir::default();
+    for hands in [1, 2] {
+        let scene = serde_json::json!({"asset":{"version":"2.0"},
+            "scenes":[{"nodes":[0],"extras":{"ashfox":{"rig":{"contract":"item"}}}}],
+            "nodes":[{"extras":{"ashfox":{"weapon":{"hands":hands}}}}]});
+        dir.insert_asset_text(Path::new(&format!("{hands}.gltf")), &scene.to_string());
+    }
+    let reader = move || Box::new(MemoryAssetReader { root: dir.clone() }) as _;
+    a.register_asset_source("items", AssetSourceBuilder::new(reader));
     let (mut ap, ip, gp) = (AssetPlugin::default(), Ip::default(), Gp::default());
     if let Some(d) = &root {
         register_ashfox_glb_source(&mut a, Def, d, GlbDecodeLimits::default());
@@ -334,6 +344,17 @@ fn client_gltf_label_helper_and_exit_cleanup() {
             spawn_gltf_instance(&mut w.commands(), &srv, &mut m, k(x), x.to_owned(), 0)
         })
     };
+    for hands in [1, 2] {
+        let h = srv.load::<WorldAsset>(format!("items://{hands}.gltf#Scene0"));
+        let end = std::time::Instant::now() + Duration::from_secs(5);
+        while !srv.is_loaded_with_dependencies(&h) {
+            assert!(std::time::Instant::now() < end);
+            tk(a, 1);
+        }
+        let scene = rs::<Assets<WorldAsset>>(a).get(&h).unwrap();
+        let rig = animation::gltf::CrowdRig::from_world(&scene.world);
+        assert_eq!(rig.is_some(), hands == 1);
+    }
     let e = sp(a, "m.glb");
     a.world_mut().flush();
     a.world_mut().run_schedule(FixedUpdate);
@@ -376,7 +397,6 @@ fn client_gltf_label_helper_and_exit_cleanup() {
         use bevy::{
             animation::AnimatedBy,
             gltf::{GltfExtras, GltfSceneExtras},
-            world_serialization::WorldAsset,
         };
         let action = "shield_guard";
         for (_, scene) in w.resource::<Assets<WorldAsset>>().iter() {

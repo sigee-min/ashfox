@@ -884,10 +884,12 @@ pub mod gltf {
         let mut targets = HashMap::new();
 
         let mut pose = pose::RigPose::default();
+        let mut requires_support = false;
         for (entity, extras, target, rest) in nodes {
             let invalid = |e| AnimationError::Binding(format!("node {entity} extras: {e}"));
             let node: serde_json::Value = serde_json::from_str(&extras.value).map_err(invalid)?;
             let data = &node["ashfox"];
+            requires_support |= data["weapon"]["hands"] == 2;
             if data["hook"]["kind"] == "anchor" {
                 pose.socket(&data["hook"])?;
                 let id = data["hook"]["id"].as_str().unwrap_or_default();
@@ -928,6 +930,7 @@ pub mod gltf {
             sockets.joints.insert(binding.id.clone(), entity);
             joints.push(JointDef { binding, target_id });
         }
+        pose.validate_support(requires_support)?;
         sockets.pose = Arc::new(pose);
         let schema = SkeletonSchema::new(joints)?;
         let mut clips = Vec::new();
