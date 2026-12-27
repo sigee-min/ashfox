@@ -361,6 +361,7 @@ impl SpatialScratch {
         cast: &Cast,
         seconds: f64,
         overrides: Option<&HashSet<String>>,
+        voxels: Option<&dyn SpatialVoxels>,
     ) -> Option<()> {
         let overlaps = |lo: V, hi: V| lo.cmple(cast.max).all() && hi.cmpge(cast.min).all();
         let mut i = 0;
@@ -376,6 +377,7 @@ impl SpatialScratch {
                 self.candidates += 1;
                 let hit = &feature.hit;
                 if !overlaps(feature.min, feature.max)
+                    || voxels.is_some_and(|v|!v.attached(&hit.entity))
                     || q.exclude.as_deref() == Some(&hit.entity)
                     || overrides.is_some_and(|ids| ids.contains(hit.entity.as_ref()))
                     || q.layers.as_ref().is_some_and(|l| !l.contains(&hit.layer))
@@ -566,6 +568,38 @@ impl SpatialTicket {
     }
 }
 
+/// Live block cuboid in absolute metres, with its stable placement or ground owner.
+pub struct VoxelBox<'a> {
+    /// Runtime placement or world-scoped tile key.
+    pub owner: &'a str,
+    /// Placement-local block and cuboid ordinal.
+    pub cell: [i32; 3],
+    /// Index within this cell's physical state.
+    pub part: usize,
+    /// Logical material.
+    pub material: &'a str,
+    /// Terrain or structure.
+    pub layer: Layer,
+    /// Absolute low corner.
+    pub min: V,
+    /// Absolute high corner.
+    pub max: V,
+}
+/// The regional stream supplies live cells while static leaves own props, decks and doors.
+pub trait SpatialVoxels: Send + Sync {
+    /// Visit intersecting solids within the reader's remaining work allowance.
+    fn visit(
+        &self,
+        min: V,
+        max: V,
+        movement: bool,
+        limit: usize,
+        visit: &mut dyn FnMut(VoxelBox) -> Option<()>,
+    ) -> Option<usize>;
+    /// A model attached to a removed support has no contacts.
+    fn attached(&self, entity: &str) -> bool;
+}
+
 /// Logical collision residency. Insert as a resource on either client or server.
 /// Use `Commands::queue` in StreamDiff to publish loads before SpawnBudget.
 /// Hold `Res<SpatialWorld>` until all batches join, before any exclusive writes.
@@ -582,11 +616,22 @@ pub struct SpatialWorld {
     leaves: BTreeMap<TileKey, SpatialLeaf>,
     structures: BTreeMap<String, PlacedLeaves>,
     pending: BTreeMap<TileKey, Arc<()>>,
+    voxels: Option<Arc<dyn SpatialVoxels>>,
     moving: Tree,
     overrides: HashSet<String>,
     seconds: f64,
 }
 impl SpatialWorld {
+    /// Bind the immutable generation's cell reader before publishing the first leaf.
+    pub fn bind_voxels(&mut self, source: Arc<dyn SpatialVoxels>) {
+        self.voxels = Some(source);
+    }
+    /// Advance cell queries without disturbing already sampled moving parts.
+    pub fn publish_voxels(&mut self, revision: &RegionalRevision) {
+        self.revision.revision = revision.revision;
+        self.epoch = self.epoch.wrapping_add(1);
+        self.pending.clear();
+    }
     /// Start a new epoch with no known leaves. Use the header's block and tile sizes.
     /// Returns the world and its initial allowance, or an error for invalid dimensions or budgets.
     pub fn new(
@@ -616,6 +661,7 @@ impl SpatialWorld {
             leaves: BTreeMap::new(),
             structures: BTreeMap::new(),
             pending: BTreeMap::new(),
+            voxels: None,
             moving: Tree::default(),
             overrides: HashSet::new(),
             seconds: 0.,
@@ -865,12 +911,72 @@ impl SpatialWorld {
             }
             for key in cells() {
                 let tree = &self.leaves[&key];
-                s.visit(&tree.tree, q, &cast, 0., Some(&self.overrides))?;
+                s.visit(
+                    &tree.tree,
+                    q,
+                    &cast,
+                    0.,
+                    Some(&self.overrides),
+                    self.voxels.as_deref(),
+                )?;
                 for doors in tree.structures.values() {
-                    s.visit(&doors.tree, q, &cast, 0., Some(&self.overrides))?;
+                    s.visit(
+                        &doors.tree,
+                        q,
+                        &cast,
+                        0.,
+                        Some(&self.overrides),
+                        self.voxels.as_deref(),
+                    )?;
                 }
             }
-            s.visit(&self.moving, q, &cast, self.seconds, None)?;
+            if let Some(voxels) = &self.voxels {
+                let cost = voxels.visit(
+                    cast.min,
+                    cast.max,
+                    !matches!(q.probe, Probe::Point),
+                    s.remaining,
+                    &mut |b| {
+                        if q.exclude.as_deref() == Some(b.owner)
+                            || q.layers.as_ref().is_some_and(|l| !l.contains(&b.layer))
+                        {
+                            return Some(());
+                        }
+                        s.candidates += 1;
+                        let hit = Hit {
+                            id: format!("{}:{:?}:{}", b.owner, b.cell, b.part).into(),
+                            entity: b.owner.into(),
+                            frame: None,
+                            layer: b.layer,
+                            surface: Arc::new(Surface::Name(b.material.to_owned())),
+                            point: V::ZERO,
+                            normal: V::ZERO,
+                            distance: 0.,
+                            fraction: 0.,
+                            start_overlap: false,
+                            velocity: V::ZERO,
+                        };
+                        let feature = Feature {
+                            min: b.min,
+                            max: b.max,
+                            points: corners(b.min, b.max).to_vec(),
+                            aligned: true,
+                            frame: Frame::IDENTITY,
+                            hit,
+                        };
+                        s.contact(&feature, q, &cast, 0.)
+                    },
+                )?;
+                s.charge(cost)?;
+            }
+            s.visit(
+                &self.moving,
+                q,
+                &cast,
+                self.seconds,
+                None,
+                self.voxels.as_deref(),
+            )?;
             Some(if s.truncated {
                 "truncated"
             } else if s.hits.is_empty() {

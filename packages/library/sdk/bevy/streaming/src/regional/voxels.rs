@@ -234,6 +234,7 @@ struct Grid<'a> {
 }
 
 pub struct Catalogue<'a> {
+    pub(crate) collision: Vec<(&'a Palette, u16, u8, bool)>,
     pub blocks: Vec<Block<'a>>,
     grids: Vec<Grid<'a>>,
 }
@@ -306,7 +307,12 @@ impl Generation<'_> {
                                 ports,
                                 surface,
                             )?;
-                            rows.push(((&m.block, rank[index]), rows.len(), block));
+                            rows.push((
+                                (&m.block, rank[index]),
+                                rows.len(),
+                                block,
+                                (pal, id, collision.flags, collision.standable),
+                            ));
                         }
                         *e.insert(offset)
                     }
@@ -317,7 +323,9 @@ impl Generation<'_> {
         rows.sort_by_key(|r| r.0);
         let mut remap = vec![0; rows.len()];
         let mut blocks = Vec::with_capacity(rows.len());
-        for (_, old, block) in rows {
+        let mut collision = Vec::with_capacity(rows.len());
+        for (_, old, block, shape) in rows {
+            collision.push(shape);
             blocks.push(block);
             remap[old] = blocks.len().try_into().map_err(|_| Error::Capacity)?;
         }
@@ -338,7 +346,11 @@ impl Generation<'_> {
                 }
             })
             .collect();
-        Ok(Catalogue { blocks, grids })
+        Ok(Catalogue {
+            blocks,
+            grids,
+            collision,
+        })
     }
 }
 pub struct Layout<'a> {

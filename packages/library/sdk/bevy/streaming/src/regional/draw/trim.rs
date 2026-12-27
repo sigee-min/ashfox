@@ -279,6 +279,7 @@ fn partition(ecs: &mut World, open: &mut OpenWorld, root: Entity) -> Result<(), 
     let Some(live) = &open.voxels else {
         return Ok(());
     };
+    let live = live.live.read().unwrap();
     let linked = live.borrow_linked();
     let Some((&owner, (_, _, section))) = linked.owners.iter().find(|(_, (_, n, _))| n == name)
     else {

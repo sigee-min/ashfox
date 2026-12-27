@@ -122,18 +122,22 @@ impl AshfoxRegionalState {
     pub fn revision(&self) -> Option<&RegionalRevision> {
         Some(&self.open.as_ref()?.base)
     }
-    /// Committed headless or rendered query snapshot in block units.
-    pub fn voxels(&self) -> Option<&core::World<'_>> {
-        Some(self.open.as_ref()?.voxels.as_ref()?.borrow_world())
+    /// Read the committed geometry, light, collision and navigation in block units.
+    pub fn voxels<T>(&self, read: impl FnOnce(&core::World) -> T) -> Option<T> {
+        let live = self.open.as_ref()?.voxels.as_ref()?.live.read().ok()?;
+        Some(read(live.borrow_world()))
     }
     /// Resolve an absolute cell for light, route and anchor queries.
     pub fn voxel_cell(&self, at: [i32; 3]) -> Result<Cell> {
-        let l = self
+        let resident = self
             .open
             .as_ref()
             .and_then(|o| o.voxels.as_ref())
             .ok_or(Error::Unavailable)?
-            .borrow_layout();
+            .live
+            .read()
+            .map_err(|_| Error::Unavailable)?;
+        let l = resident.borrow_layout();
         let cell = l.local(at)?;
         l.base(cell)?;
         Ok(cell)
@@ -178,7 +182,13 @@ impl RegionalVoxels for World {
             .get_resource::<AshfoxRegionalState>()
             .and_then(|s| s.open.as_ref())
             .ok_or(Error::Unavailable)?;
-        let resident = open.voxels.as_ref().ok_or(Error::Unavailable)?;
+        let resident = open
+            .voxels
+            .as_ref()
+            .ok_or(Error::Unavailable)?
+            .live
+            .read()
+            .map_err(|_| Error::Unavailable)?;
         let layout = resident.borrow_layout();
         let live = resident.borrow_world();
         let cells = live
@@ -220,7 +230,13 @@ fn publish(
             if &open.base != expected {
                 return Err(Error::Stale.into());
             }
-            let resident = open.voxels.as_mut().ok_or(Error::Unavailable)?;
+            let mut resident = open
+                .voxels
+                .as_ref()
+                .ok_or(Error::Unavailable)?
+                .live
+                .try_write()
+                .map_err(|_| Error::Unavailable)?;
             let scale = open.index.header.block_meters;
             let scratch = &mut open.scratch;
             scratch.bounds.clear();
@@ -309,6 +325,12 @@ fn publish(
                 let n = pending.dirty().len();
                 Ok(pending.commit(n, &scratch.bounds)?.revision)
             })?;
+            drop(resident);
+            open.collision.publish(_ecs, &open.base);
+            #[cfg(feature = "render")]
+            if let Some(cells) = &open.voxels {
+                open.picture.interiors.sync_anchors(_ecs, cells);
+            }
             Ok(open.base.clone())
         })
         .ok_or(Error::Unavailable)??;

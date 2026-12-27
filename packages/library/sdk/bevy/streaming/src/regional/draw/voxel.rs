@@ -686,11 +686,12 @@ pub(super) fn sync(ecs: &mut Ecs) {
         let state = &mut *state;
         for open in state.open.iter_mut().chain(&mut state.next) {
             let Some(live) = &open.voxels else { continue };
+            let live = live.live.read().unwrap();
             if open.failure.is_some() {
                 continue;
             }
             if open.picture.pages.is_none() {
-                match Picture::new(ecs, open, live) {
+                match Picture::new(ecs, open, &live) {
                     Ok(picture) => open.picture.pages = Some(picture),
                     Err(why) => {
                         open.failure = Some(format!("voxel pages: {why:?}"));

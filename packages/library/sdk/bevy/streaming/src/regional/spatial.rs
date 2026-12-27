@@ -42,6 +42,15 @@ impl OpenWorld {
         at: DVec3,
         current: Option<&mut SpatialWorld>,
     ) -> Result<(), String> {
+        if self.voxels.is_none()
+            && self
+                .index
+                .tiles
+                .values()
+                .any(|t| t.sections.contains_key("bricks"))
+        {
+            return Ok(());
+        }
         let mut collision = std::mem::take(&mut self.collision);
         let result = collision.advance(self, at, current, (&self.index, &self.source));
         self.collision = collision;
@@ -81,6 +90,9 @@ impl Collision {
                 )
                 .map_err(|e| e.to_string())?,
             );
+            if let Some(cells) = &open.voxels {
+                self.staged.as_mut().unwrap().0.bind_voxels(cells.clone());
+            }
         }
         let world = current
             .or_else(|| self.staged.as_mut().map(|(w, _)| w))
@@ -173,6 +185,7 @@ impl OpenWorld {
         }
         let source = source.clone();
         let index = index.clone();
+        let voxels = open.voxels.is_some();
         let ticket = ticket.clone();
         let mut owners = Vec::new();
         for key in spatial_neighbours(tile, &index.header) {
@@ -212,12 +225,16 @@ impl OpenWorld {
                             .acquire(sha, size, async move {
                                 AsyncComputeTaskPool::get()
                                     .spawn(async move {
-                                        read_spatial(
+                                        let mut body = read_spatial(
                                             sections
                                                 .get("spatial")
                                                 .ok_or("missing spatial range")?,
                                         )
-                                        .map_err(|e| e.to_string())
+                                        .map_err(|e| e.to_string())?;
+                                        if voxels {
+                                            body.boxes.retain(|b| b.0 != Layer::Terrain);
+                                        }
+                                        Ok(body)
                                     })
                                     .await
                             })
@@ -251,11 +268,23 @@ impl OpenWorld {
                     bytes: file.bytes,
                     sha256: file.sha256.clone(),
                 };
+                let editable = voxels
+                    && header.archetypes[at]
+                        .files
+                        .iter()
+                        .any(|f| f.role == "bricks.bin");
                 let data = source.file(&file).await?;
                 let body = source
                     .acquire(file.sha256, file.bytes, async move {
                         AsyncComputeTaskPool::get()
-                            .spawn(async move { read_spatial(&data).map_err(|e| e.to_string()) })
+                            .spawn(async move {
+                                let mut body = read_spatial(&data).map_err(|e| e.to_string())?;
+                                if editable {
+                                    body.boxes
+                                        .retain(|b| b.0 != Layer::Structure || b.8.is_some());
+                                }
+                                Ok(body)
+                            })
                             .await
                     })
                     .await?;
@@ -280,5 +309,195 @@ impl OpenWorld {
                 })
                 .await
         }))
+    }
+}
+
+use super::voxels::{
+    Resident,
+    core::{Anchor, Cell, Lighting, Placement},
+};
+use ashfox_bevy_foundation::regional::{
+    RegionalRevision,
+    spatial::{Layer, SpatialVoxels, VoxelBox},
+};
+use std::sync::RwLock;
+
+pub(crate) struct Cells {
+    pub live: RwLock<Resident>,
+    meters: f64,
+    frames: Vec<(Placement, Option<[i32; 3]>)>,
+    anchors: BTreeMap<String, Anchor>,
+    ground: BTreeMap<[i32; 2], String>,
+    side: i32,
+}
+
+impl Cells {
+    pub(crate) fn new(resident: Resident, revision: &RegionalRevision, h: &RegionalHeader) -> Self {
+        let linked = resident.borrow_linked();
+        let mut anchors = BTreeMap::new();
+        let mut frames = Vec::new();
+        for tile in &resident.borrow_layout().tiles {
+            let p = tile.placement;
+            if frames
+                .last()
+                .is_some_and(|(prev, _): &(Placement, _)| prev.id == p.id)
+            {
+                continue;
+            }
+            let size = match tile.lighting {
+                Lighting::Structure { size, .. } => Some(size),
+                _ => None,
+            };
+            frames.push((p, size));
+            if let Some((_, name, section)) = linked.owners.get(&p.id) {
+                for a in &linked.data.sections[*section].anchors {
+                    let support = Cell(p.id, a.cell);
+                    let required = resident.borrow_world().cell(support).unwrap_or_default();
+                    anchors.insert(
+                        serde_json::json!([name, a.prop]).to_string(),
+                        Anchor {
+                            id: p.id,
+                            support,
+                            required,
+                        },
+                    );
+                }
+            }
+        }
+        let ground = linked
+            .ground
+            .iter()
+            .map(|k| ([k.x, k.z], k.chunk_key(&revision.world)))
+            .collect();
+        Self {
+            live: RwLock::new(resident),
+            meters: h.block_meters,
+            frames,
+            anchors,
+            ground,
+            side: h.tile_blocks as i32,
+        }
+    }
+}
+impl SpatialVoxels for Cells {
+    fn attached(&self, entity: &str) -> bool {
+        self.anchors.get(entity).is_none_or(|a| {
+            self.live
+                .read()
+                .is_ok_and(|r| r.borrow_world().anchored(*a) == Ok(true))
+        })
+    }
+
+    fn visit(
+        &self,
+        min: DVec3,
+        max: DVec3,
+        movement: bool,
+        limit: usize,
+        visit: &mut dyn FnMut(VoxelBox) -> Option<()>,
+    ) -> Option<usize> {
+        let live = self.live.read().ok()?;
+        let catalogue = live.borrow_catalogue();
+        let linked = live.borrow_linked();
+        let world = live.borrow_world();
+        let mut cost = 0;
+        for &(p, size) in &self.frames {
+            let [tx, ty, tz] = p.translation.map(f64::from);
+            let origin = DVec3::new(tx, ty * 0.5, tz);
+            let local = |v: DVec3| {
+                let mut a = v / self.meters - origin;
+                for _ in 0..p.yaw() {
+                    a = DVec3::new(a.z, a.y, -a.x)
+                }
+                a
+            };
+            let (a, b) = (local(min), local(max));
+            let mut low = (a.min(b) - DVec3::Y * if movement { 0.5 } else { 0. })
+                .ceil()
+                .as_ivec3()
+                .saturating_sub(bevy::math::IVec3::ONE);
+            let mut high = a.max(b).floor().as_ivec3();
+            if let Some(size) = size {
+                low = low.max(bevy::math::IVec3::ZERO);
+                high = high.min(bevy::math::IVec3::from_array(size) - bevy::math::IVec3::ONE);
+            }
+            if low.cmpgt(high).any() {
+                continue;
+            }
+            for y in low.y..=high.y {
+                for z in low.z..=high.z {
+                    for x in low.x..=high.x {
+                        cost += 1;
+                        if cost > limit {
+                            return None;
+                        }
+                        let cell = [x, y, z];
+                        let id = world.cell(Cell(p.id, cell)).ok()?;
+                        if id == 0 {
+                            continue;
+                        }
+                        let (pal, state, flags, _) = catalogue.collision[usize::from(id) - 1];
+                        if flags & 16 == 0 {
+                            continue;
+                        }
+                        let (owner, layer) = if p.id == 0 {
+                            (
+                                self.ground
+                                    .get(&[x.div_euclid(self.side), z.div_euclid(self.side)])?,
+                                Layer::Terrain,
+                            )
+                        } else {
+                            (&linked.owners.get(&p.id)?.1, Layer::Structure)
+                        };
+                        let corner = |r: [u8; 3]| {
+                            let [x, y, z] = r.map(|n| match n {
+                                0 => 0.,
+                                64 => 1.,
+                                _ => f64::from(pal.fractions()[n as usize - 1]),
+                            });
+                            let mut a =
+                                DVec3::from_array(cell.map(f64::from)) + DVec3::new(x, y, z);
+                            for _ in 0..p.yaw() {
+                                a = DVec3::new(-a.z, a.y, a.x)
+                            }
+                            (a + origin) * self.meters
+                        };
+                        for (part, shape) in pal.state(state)?.boxes().iter().enumerate() {
+                            let (lo, hi) = (corner(shape.low), corner(shape.high));
+                            let mut top = lo.max(hi);
+                            if movement && flags & 32 != 0 {
+                                top.y = (origin.y + f64::from(y) + 1.5) * self.meters
+                            }
+                            let bottom = lo.min(hi);
+                            if bottom.cmple(max).all() && top.cmpge(min).all() {
+                                visit(VoxelBox {
+                                    owner,
+                                    cell,
+                                    part,
+                                    material: world.logical(id)?,
+                                    layer,
+                                    min: bottom,
+                                    max: top,
+                                })?;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        Some(cost)
+    }
+}
+impl Collision {
+    pub(crate) fn publish(&mut self, ecs: &mut bevy::prelude::World, r: &RegionalRevision) {
+        self.pending.clear();
+        if let Some((s, _)) = &mut self.staged {
+            s.publish_voxels(r);
+        }
+        if let Some(mut s) = ecs.get_resource_mut::<SpatialWorld>()
+            && s.revision().generation == r.generation
+        {
+            s.publish_voxels(r);
+        }
     }
 }

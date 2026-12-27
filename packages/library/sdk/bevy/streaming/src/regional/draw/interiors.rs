@@ -8,8 +8,10 @@
 use super::models::{Dress, Models, Scenes};
 use super::spawn::{anchor_of, quarter, stand};
 use crate::regional::plugin::{AshfoxRegionalState, AshfoxTileFailed};
+use crate::regional::spatial::Cells;
 use crate::regional::stream::RegionalStream;
 use crate::regional::world::OpenWorld;
+use ashfox_bevy_foundation::regional::spatial::SpatialVoxels;
 use ashfox_bevy_foundation::regional::{
     REGIONAL_INTERIOR_HYSTERESIS_METERS, REGIONAL_INTERIOR_LOAD_METERS, RegionalArchetype,
     RegionalHeader, RegionalPlacement, RegionalProp, TileKey,
@@ -29,7 +31,7 @@ use std::collections::{HashMap, HashSet};
 struct Room {
     archetype: usize,
     /// A room carried by the exterior needs no additional entities.
-    entities: Vec<Entity>,
+    entities: Vec<(Entity, Option<String>)>,
     progress: Option<f64>,
     backing: Option<(Entity, Option<Entity>)>,
 }
@@ -48,6 +50,7 @@ impl Room {
         building: Entity,
         pane: Option<Entity>,
         metres: f64,
+        cells: Option<&Cells>,
     ) {
         // The outer hysteresis band holds files only. Inside the admission radius
         // use the same smooth curve in both directions, before pane transmission.
@@ -80,8 +83,13 @@ impl Room {
             }
         }
         if (previous == 0.) != (t == 0.) {
-            for &entity in &self.entities {
-                commands.entity(entity).insert(visibility(t == 0.));
+            for (entity, id) in &self.entities {
+                let detached = cells
+                    .zip(id.as_deref())
+                    .is_some_and(|(c, id)| !c.attached(id));
+                commands
+                    .entity(*entity)
+                    .insert(visibility(t == 0. || detached));
             }
         }
     }
@@ -138,6 +146,26 @@ pub(crate) struct Interiors {
 }
 
 impl Interiors {
+    pub(crate) fn sync_anchors(&self, ecs: &mut bevy::prelude::World, cells: &Cells) {
+        for room in self
+            .rooms
+            .values()
+            .filter(|r| r.progress.is_some_and(|t| t > 0.))
+        {
+            for (entity, id) in &room.entities {
+                if let Some(id) = id
+                    && let Some(mut visible) = ecs.get_mut::<Visibility>(*entity)
+                {
+                    *visible = if cells.attached(id) {
+                        Visibility::Inherited
+                    } else {
+                        Visibility::Hidden
+                    };
+                }
+            }
+        }
+    }
+
     pub(super) fn uses(&self, at: usize) -> bool {
         self.held.contains_key(&Part::Prop(at))
     }
@@ -159,7 +187,7 @@ impl Interiors {
                 commands.entity(backing).try_insert(Visibility::Inherited);
             }
         }
-        for entity in room.entities {
+        for (entity, _) in room.entities {
             commands.entity(entity).try_despawn();
         }
     }
@@ -328,8 +356,8 @@ fn furnish_world(
         });
         // Until every scene is ready the backing alone covers the opening.
         if let Some((building, pane)) = room.backing {
-            if room.progress.is_some() || room.entities.iter().all(|&e| scenes.stands(e)) {
-                room.reveal(commands, building, pane, metres);
+            if room.progress.is_some() || room.entities.iter().all(|&(e, _)| scenes.stands(e)) {
+                room.reveal(commands, building, pane, metres, open.voxels.as_deref());
             }
             continue;
         }
@@ -370,19 +398,21 @@ fn furnish_world(
             let held = WorldAssetRoot(model.unwrap().clone());
             let mut entity = commands.spawn((held, place, ChildOf(root), Visibility::Hidden));
             look.apply(&mut entity);
+            let mut anchor = None;
             if let Some(prop) = interior
                 .props
                 .get(slot.wrapping_sub(usize::from(interior.shell)))
             {
                 let index = slot - usize::from(interior.shell);
+                let id = serde_json::json!([p.id, index]).to_string();
                 if !header.archetypes[prop.archetype].leaves.is_empty() {
-                    let id = serde_json::json!([p.id, index]).to_string();
                     entity.insert(super::models::LeafRig::new(
                         &id,
                         prop.archetype,
                         open.base.generation,
                     ));
                 }
+                anchor = Some(id);
                 models.play(prop.archetype, &mut entity, &p.id, slot);
                 models.fixtures(
                     &mut entity,
@@ -411,7 +441,7 @@ fn furnish_world(
                     true,
                 );
             }
-            room.entities.push(entity.id());
+            room.entities.push((entity.id(), anchor));
         }
     }
     if !failed.is_empty() {

@@ -23,9 +23,7 @@ pub(crate) struct Input {
 pub(crate) struct Linked<'a> {
     pub data: Generation<'a>,
     pub instances: Vec<(usize, Placement)>,
-    #[cfg(feature = "render")]
     pub owners: BTreeMap<u64, (TileKey, String, usize)>,
-    #[cfg(feature = "render")]
     pub ground: Vec<TileKey>,
 }
 
@@ -98,9 +96,7 @@ impl Input {
         Ok(Linked {
             data,
             instances,
-            #[cfg(feature = "render")]
             owners,
-            #[cfg(feature = "render")]
             ground,
         })
     }
