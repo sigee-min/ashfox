@@ -206,6 +206,14 @@ export const ceilingBoxes = (
       fixture: options.fixture,
       ...(options.solid ? { solid: true } : {}),
     });
+    if (options.fixture === 'truss') {
+      // The profile repeats along u. Its rafters and tie sit on both wall
+      // plates across v, one cell below the removed ceiling slab.
+      const u = Math.floor(((alongX ? x0 : z0) + (u0 + u1) / 2) / U);
+      const bearing = (end: IntVec3): IntVec3 =>
+        alongX ? [u, to[1] - 1, end[2]] : [end[0], to[1] - 1, u];
+      return [{ ...painted, bearings: [bearing(from), bearing(to)] }];
+    }
     return blocked?.size
       ? clipByColumns(painted, (x, z) => blocked.has(packCellKey(x, z)))
       : [painted];

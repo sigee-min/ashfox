@@ -6,25 +6,12 @@ import { TRIANGLE_OWNERS, type GltfDocument, type TriangleOwners } from '../cont
 type Cell = readonly [number, number, number];
 export type TrimTables = Partial<Record<'exterior' | 'interior', Uint8Array>>;
 
-// A strip can sit on the outside of the wall or at one end of an opening.
-// Prefer its authored base, then the nearest occupied adjoining cell.
-function carrier(grid: StructureGrid, [x, y, z]: Cell): Cell {
+function carrier(grid: StructureGrid, point: Cell): Cell {
   const [w, , d] = grid.size;
-  let best: Cell | undefined;
-  let distance = Infinity;
-  for (let dy = -1; dy <= 1; dy++)
-    for (let dz = -1; dz <= 1; dz++)
-      for (let dx = -1; dx <= 1; dx++) {
-        const r = dx * dx + dy * dy + dz * dz;
-        if (r >= distance) continue;
-        const p: Cell = [x + dx, y + dy, z + dz];
-        if (nativeVoxelAt(grid, ...p) <= 0 || grid.leafCells?.[(p[1] * d + p[2]) * w + p[0]])
-          continue;
-        best = p;
-        distance = r;
-      }
-  if (!best) throw new Error(grid.id + ' unsupported trim at ' + [x, y, z]);
-  return best;
+  const [x, y, z] = point;
+  if (nativeVoxelAt(grid, ...point) <= 0 || grid.leafCells?.[(y * d + z) * w + x])
+    throw new Error(grid.id + ' unsupported trim at ' + point);
+  return point;
 }
 
 function word(out: number[], n: number) {

@@ -467,15 +467,15 @@ function trimEmitter(ctx: MeshCtx, scratch: NonFullScratch, base?: StructureGrid
   const previous = base && trimBoxes.get(base);
   const current = new Map<string, TrimBox>();
   trimBoxes.set(grid, current);
-  return (pos, sample, spec, tile, skip) => {
-    const key = JSON.stringify([pos, sample, spec, tile, skip]);
+  return (pos, sample, spec, tile, skip, support) => {
+    const key = JSON.stringify([pos, sample, spec, tile, skip, support]);
     const old = previous?.get(key);
     const sky = sampleSkyVisibility(lighting, ...sample);
     const layer = spec.layer ?? 'opaque';
     let box = old;
     if (!box || !base || sky !== box.sky || !sameNeighbors(grid, base, sample)) {
       const batches = new BatchStore();
-      emitStructureTrimBox({ ...ctx, batches }, scratch, pos, sample, spec, tile, skip);
+      emitStructureTrimBox({ ...ctx, batches }, scratch, pos, sample, spec, tile, skip, support);
       box = { sky, mesh: readableMeshBatch(batches.get(layer, tile)) };
     }
     current.set(key, box);

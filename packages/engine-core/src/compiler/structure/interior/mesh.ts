@@ -26,6 +26,7 @@ const EPS = 1e-6;
 const FLUSH_EPS = 1e-4;
 
 interface RoomMeshCtx {
+  readonly glazing?: boolean;
   readonly grid: StructureGrid;
   readonly reads?: Set<number>;
   readonly hw: number;
@@ -380,6 +381,21 @@ const tileSpanU = (
   ];
 };
 
+// Each glass subdivision belongs to the opening cell on its inner side.
+// End faces follow the first or last cell of the corresponding pane run.
+function paneSupport(box: SubVoxelBoxIR, dir: CubeFaceDirection, tileA: number, tileB: number) {
+  const {
+    axes: [axis, u, v],
+    normalSign,
+  } = CUBE_FACE_FRAMES[dir];
+  const cell: [number, number, number] = [0, 0, 0];
+  cell[axis] =
+    normalSign > 0 ? Math.ceil(box.to_16[axis] / 16) - 1 : Math.floor(box.from_16[axis] / 16);
+  cell[u] = Math.floor(tileA / 16);
+  cell[v] = Math.floor(tileB / 16);
+  return cell;
+}
+
 const emitFaceQuad = (
   batch: BatchDraft,
   box: SubVoxelBoxIR,
@@ -405,6 +421,10 @@ const emitFaceQuad = (
         faceBuf = buildFaceBuffers(box, dir, f, tint, cos, sin, ctx, clampedToY);
       }
       const [s0, s1, uL, uR] = tileSpanU(a0, a1, tileA, proj);
+      if (ctx.glazing)
+        (batch.owners ??= {})[batch.indices.length / 6] = {
+          trim: [paneSupport(box, dir, tileA, tileB)],
+        };
       emitSubQuad(batch, faceBuf.pos12, faceBuf.col12, faceBuf.rnx, faceBuf.rny, faceBuf.rnz, [
         s0,
         s1,
@@ -535,7 +555,7 @@ function meshRoom(
     const owner = box.leaf
       ? { leaf: box.leaf.id }
       : {
-          trim: [boxSupport(box, ctx.floorY)],
+          trim: box.bearings ?? [boxSupport(box, ctx.floorY)],
           ...(layer === 'emissive' ? { fixture: room.lightScope + ':' + box.id } : {}),
         };
     for (let q = 0; q < batch.indices.length / 6; q++) (batch.owners ??= {})[q] = owner;
@@ -575,13 +595,10 @@ export const emitInteriorBakedMeshes = (
   // Glass carries its tint without the room's baked shading or warm light.
   for (const { glazing } of grid.openings) {
     if (!glazing) continue;
-    const ctx = { grid, hw, hd, maxY, floorY: glazing.floorY };
+    const ctx = { grid, hw, hd, maxY, floorY: glazing.floorY, glazing: true };
     for (const box of glazing.boxes) {
       const batch = batches.get('translucent', box.tile_id);
-      const start = batch.indices.length / 6;
       emitBoxQuads(batch, box, ctx);
-      const owner = { trim: [boxSupport(box, box.from_16[1])] };
-      for (let q = start; q < batch.indices.length / 6; q++) (batch.owners ??= {})[q] = owner;
     }
   }
   return extraInstances;

@@ -156,7 +156,14 @@ const emitChimneyCell = (t: TrimCtx, x: number, y: number, z: number): number =>
     trimVox(t, x, y + 2, z) <= 0;
   if (ab > 0 && !onSlab) return 0;
   const specs = chimneyCapSpecs(desc.top, t.profile.slots.details.pipeTile, onSlab);
-  return emitTrimSpecs(t, [x, y + 1, z], specs, DIR_BIT.down, [x, onSlab ? y + 2 : y + 1, z]);
+  return emitTrimSpecs(
+    t,
+    [x, y + 1, z],
+    specs,
+    DIR_BIT.down,
+    [x, onSlab ? y + 2 : y + 1, z],
+    [x, onSlab ? y + 1 : y, z],
+  );
 };
 
 export const emitChimneyCaps = (t: TrimCtx, bricks: RoofCandidates['bricks']): number => {
@@ -199,6 +206,7 @@ const emitRidgeFinials = (
         tileOverride: prof.slots.crown.finialTile,
       },
       DIR_BIT.down,
+      p,
     );
   let count = trimVox(t, p0[0] - dx, y, p0[2] - dz) <= 0 ? emit(p0, 1, 5) : 0;
   if (hasEnd && trimVox(t, p1[0] + dx, y, p1[2] + dz) <= 0) count += emit(p1, 11, 15);
@@ -230,7 +238,7 @@ const emitRidgeRun = (
     tileOverride: prof.slots.crown.ridgeBeamTile,
   };
   return (
-    emitTrimBox(t, [p0[0], emitY, p0[2]], [mid[0], emitY, mid[2]], beamSpec, DIR_BIT.down) +
+    emitTrimBox(t, [p0[0], emitY, p0[2]], [mid[0], emitY, mid[2]], beamSpec, DIR_BIT.down, p0) +
     emitRidgeFinials(t, p0, p1, y, emitY, yBase, axisX, hasEnd, prof)
   );
 };
@@ -377,7 +385,7 @@ const emitParapetCornerAccent = (t: TrimCtx, pos: V3, exp: number, prof: TrimPro
     layer: prof.accentLayer,
     tileOverride: prof.slots.crown.copingAccentTile,
   };
-  return emitTrimBox(t, pos, pos, cornerSpec, DIR_BIT.down);
+  return emitTrimBox(t, pos, pos, cornerSpec, DIR_BIT.down, [pos[0], pos[1] - 1, pos[2]]);
 };
 
 const emitParapetCell = (
@@ -407,7 +415,9 @@ const emitParapetCell = (
       skip |= DIR_BIT[dir];
     }
   }
-  return emitTrimBox(t, pos, pos, capSpec, skip) + emitParapetCornerAccent(t, pos, exp, prof);
+  return (
+    emitTrimBox(t, pos, pos, capSpec, skip, [x, y, z]) + emitParapetCornerAccent(t, pos, exp, prof)
+  );
 };
 
 function parapetColumns(t: TrimCtx) {

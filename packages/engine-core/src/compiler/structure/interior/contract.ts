@@ -260,6 +260,8 @@ export type ClearanceBox = Pick<
   Partial<Pick<SubVoxelBoxIR, 'layer'>>;
 
 export interface SubVoxelBoxIR {
+  /** Opposed wall plates carrying one open truss, in local cells. */
+  readonly bearings?: readonly IntVec3[];
   readonly leaf?: import('../../../../../library/sdk/spec/regionalIndex').RegionalLeaf;
   readonly collides: boolean;
   readonly contactShade: boolean;

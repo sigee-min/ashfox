@@ -319,7 +319,11 @@ const emitCorbelCell = (t: TrimCtx, x: number, y: number, z: number): number => 
   if (!dir) return 0;
   const prof = resolveTrimProfileAt(t.ctx.grid, x, y, z, t.profile);
   const specs = corbelStepSpecs(dir, prof.corbelTile, prof.bracketTile);
-  return emitTrimSpecs(t, [x, vy, z], specs, DIR_BIT[OPPOSITE[dir]] | DIR_BIT.up);
+  return emitTrimSpecs(t, [x, vy, z], specs, DIR_BIT[OPPOSITE[dir]] | DIR_BIT.up, undefined, [
+    x,
+    y,
+    z,
+  ]);
 };
 
 export const emitJettyCorbels = (t: TrimCtx): number => {

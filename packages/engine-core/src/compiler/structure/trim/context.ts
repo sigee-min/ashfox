@@ -15,6 +15,7 @@ export type TrimBoxEmitter = (
   spec: LocalBoxSpec,
   tile: string,
   skipMask: number,
+  support: V3,
 ) => number;
 
 export type TrimStrutEmitter = (
