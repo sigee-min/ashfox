@@ -1150,6 +1150,13 @@ const run = async (root: string): Promise<void> => {
   assert.deepEqual(controls.drain(), []);
   controls.clear();
   assert.equal(controls.axis('jump'), 0);
+  controls.bind(['PadSouth', 'KeyE'].map((control) => ({ control, action: 'use' })));
+  controls.sample('PadSouth', 1);
+  assert.equal(controls.usingPad, true);
+  controls.sample('KeyE', 1);
+  controls.sample('PadSouth', 1);
+  assert.equal(controls.usingPad, false);
+  controls.clear();
   const focus = new InputFocus('back', 'aim', 'toggle');
   const tap = (action: string, edge: number) =>
     focus.route({ kind: 'action', action, edge, phase: 'activate', device: 'pad' });

@@ -36,6 +36,8 @@ use std::{
     env,
 };
 
+type Hint = (String, String, i32, i32, i32);
+
 #[derive(Deserialize)]
 struct Harbor {
     eye: [f64; 3],
@@ -45,7 +47,7 @@ struct Harbor {
     close: [i32; 4],
     #[serde(rename = "keysShown")]
     keys_shown: BTreeMap<String, [String; 2]>,
-    hints: BTreeMap<String, Vec<(String, String, i32, i32, i32)>>,
+    hints: BTreeMap<String, Vec<Hint>>,
     wheel: Vec<(String, i32, i32)>,
     turns: u8,
     door: [f64; 3],
