@@ -415,6 +415,22 @@ export class RegionalSpatial extends SpatialWorld {
     }
   }
 
+  private changedLeaves(dependencies: BlockProduct['records']) {
+    // Each collision leaf uses the terrain at its own address and the
+    // placements of all nine owners, including retained neighbour packs.
+    const changed = (tile: (typeof dependencies)[number], section: string) => {
+      const before = this.source.index.tiles.get(regionalTileKey(tile.level, tile.x, tile.z));
+      return before?.sections[section]?.sha256 !== tile.sections[section]?.sha256;
+    };
+    const owners = dependencies.filter((t) => !t.level && changed(t, 'placements'));
+    return dependencies.filter(
+      (t) =>
+        !t.level &&
+        (changed(t, 'spatial') ||
+          owners.some((p) => Math.abs(p.x - t.x) <= 1 && Math.abs(p.z - t.z) <= 1)),
+    );
+  }
+
   async prepareChange(
     input: Parameters<RegionalEdits['prepare']>,
     limit: number,
@@ -427,7 +443,7 @@ export class RegionalSpatial extends SpatialWorld {
     for (const c of input[3]) bytes += c.bytes.length;
     for (const p of placements) for (const f of p.files) bytes += f.length;
     if (bytes > limit || this.closed) throw new Error('Unavailable regional edit');
-    const [ticket, columns, records, completed] = structuredClone(input);
+    const [ticket, columns, dependencies, completed] = structuredClone(input);
     const copies = structuredClone(placements);
     if (tx && this.edit && !this.edit.signal.aborted) throw new Error('Revision in flight');
     this.edit?.abort();
@@ -438,16 +454,17 @@ export class RegionalSpatial extends SpatialWorld {
     else signal?.addEventListener('abort', cancel, { once: true, signal: edit.signal });
     try {
       scope.throwIfAborted();
-      const leaves = records.filter((t) => !t.level);
+      const leaves = this.changedLeaves(dependencies);
       const valid = leaves.map((t) => {
         const key = regionalTileKey(0, t.x, t.z),
           pin = this.pins.get(key);
         return () => this.pins.get(key) === pin;
       });
       const edits = await source.edits(revision.world, revision.generation, limit, scope);
-      const swap = await edits.prepare(ticket, columns, records, completed);
+      const swap = await edits.prepare(ticket, columns, dependencies, completed);
       scope.throwIfAborted();
-      const packs = new Map(completed.map((c) => [c.key, new Uint8Array(c.bytes)]));
+      const packs = swap.staged();
+      const records = dependencies.filter((t) => packs.has(regionalChunkKey(ticket.world, t)));
       const { staged, next } = await this.catalog.stage(
         source,
         ticket,

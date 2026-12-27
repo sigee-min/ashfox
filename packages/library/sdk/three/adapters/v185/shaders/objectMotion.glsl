@@ -81,7 +81,10 @@ void main() {
   vec3 prevLocal = position + ashfoxMotionDeform(position, uv, uWindPrevTime, uWavePrevTime);
   vec3 localNorm = ashfoxNormal(normal);
 
-  #ifdef USE_SKINNING
+  #ifdef ASHFOX_BAT
+    currLocal = ashfoxSkinPos(currLocal);
+    localNorm = ashfoxSkinNormal(localNorm);
+  #elif defined(USE_SKINNING)
     vec3 skinnedCurrPos = currLocal;
     vec3 skinnedCurrNorm = localNorm;
     ashfoxSkinPose(
@@ -122,6 +125,11 @@ void main() {
     mat4 prevInst = uHasPrevInst > 0.5
       ? ashfoxFetchRowMat4(uPrevInstanceTex, gl_InstanceID)
       : instanceMatrix;
+    #ifdef ASHFOX_BAT
+      float frame = uHasPrevInst > 0.5 ? prevInst[0].w : aBatFrame;
+      prevInst[0].w = 0.0;
+      prevPos.xyz = ashfoxSkinPos(prevLocal, frame);
+    #endif
     prevPos = prevInst * prevPos;
   #endif
 
@@ -262,7 +270,9 @@ void main() {
     float wp = position.x * 0.45 + position.z * 0.37;
     localPos.y += sin(uWaveTime * 1.6 + wp) * uWaveAmplitude;
   }
-  #ifdef USE_SKINNING
+  #ifdef ASHFOX_BAT
+    localPos = ashfoxSkinPos(localPos);
+  #elif defined(USE_SKINNING)
     mat4 bx = ashfoxIdFetchBone(uCurrBoneTex, int(skinIndex.x + 0.5));
     mat4 by = ashfoxIdFetchBone(uCurrBoneTex, int(skinIndex.y + 0.5));
     mat4 bz = ashfoxIdFetchBone(uCurrBoneTex, int(skinIndex.z + 0.5));

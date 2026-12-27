@@ -32,7 +32,10 @@ fn plugin_group_schedule_lifecycle_actors_origin() {
     assert!(ok && a.is_plugin_added::<Rt>() && a.is_plugin_added::<St>());
     assert!(a.is_plugin_added::<An>());
     a.add_observer(|e: On<AshfoxChangeDispatched>, mut t: ResMut<Log>| t.1.push(e.label.clone()));
-    a.add_observer(|e: On<AshfoxAnimationCue>, mut t: ResMut<Log>| t.1.push(e.name.clone()));
+    use foundation::assets::game::{GameSoundPlayback, parse_game_manifest};
+    let pack = parse_game_manifest(br#"{"format":"ashfox-game-assets","version":1,"assets":[
+      {"kind":"sound","id":"step","codec":"wav","files":[{"path":"step.wav","byteLength":4844,"sha256":"0000000000000000000000000000000000000000000000000000000000000000"}],
+      "variants":[{"id":"left","file":"step.wav","frames":2400,"channels":1,"sampleRate":48000,"durationSeconds":0.05,"stream":true,"playback":{"kind":"loop","startFrame":0,"endFrame":2400}}]}]}"#, &"manifest.json".into()).unwrap();
     let st = [AssetSync, OriginShift, StreamDiff, SpawnBudget];
     let s2 = [LookBind, AnimationSync, SocketSync];
     for (i, s) in st.into_iter().chain(s2).enumerate() {
@@ -73,6 +76,33 @@ fn plugin_group_schedule_lifecycle_actors_origin() {
     mv(a, 2500., 1);
     let tx = a.world().get::<Transform>(obs).unwrap().translation.x.abs();
     assert!(rs::<OriginAnchor>(a).shift_count >= 1 && tx <= 1024.);
+    #[cfg(feature = "audio")]
+    {
+        let handle = a
+            .world_mut()
+            .resource_mut::<Assets<AshfoxGameManifest>>()
+            .add(pack.clone());
+        a.insert_resource(audio::AshfoxSounds::new(handle));
+    }
+    a.add_observer(move |e: On<AshfoxAnimationCue>, mut t: ResMut<Log>| {
+        if e.kind == CueKind::Sound && e.semantic == CueSemantic::SoundCue {
+            let [asset] = pack.assets.as_slice() else {
+                unreachable!()
+            };
+            assert_eq!(asset.id().as_str(), e.name);
+            let v = asset.sound_variant(0).unwrap();
+            assert_eq!((v.id, v.stream), ("left", true));
+            let GameSoundPlayback::Loop {
+                start_frame,
+                end_frame,
+            } = v.playback
+            else {
+                panic!("expected loop")
+            };
+            assert_eq!((start_frame, end_frame), (0, 2400));
+        }
+        t.1.push(e.name.clone());
+    });
     let mut cl = AnimationClip::default();
     use bevy::animation::{AnimatedBy, AnimationTargetId, animated_field};
     let target = AnimationTargetId::from_iter(["p"]);
@@ -139,6 +169,18 @@ fn plugin_group_schedule_lifecycle_actors_origin() {
     a.update();
     let ok = rs::<Log>(a).1 == vec!["p", "step"] && rs::<Log>(a).2 >= 1;
     assert!(ok && rs::<Gc>(a).get(&gk).unwrap().ref_count() == 128);
+    #[cfg(feature = "audio")]
+    {
+        let mut sounds = a.world_mut().resource_mut::<audio::AshfoxSounds>();
+        let [voice] = sounds.pool.voices() else {
+            panic!("expected one voice for one cue")
+        };
+        let id = voice.id;
+        sounds.cancel(host);
+        a.update();
+        assert!(a.world().get_entity(id).is_err());
+        a.world_mut().remove_resource::<audio::AshfoxSounds>();
+    }
     use gameplay::entities::{EntityCommand::*, *};
     use gameplay::feedback::*;
     a.update();

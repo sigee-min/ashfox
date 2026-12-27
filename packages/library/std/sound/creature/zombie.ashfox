@@ -1,5 +1,6 @@
 ashfox 1
 module zombie {
+  import "std/sound/ambient/continuous" as bed;
   params {
     growl_pitch = 110hz;
     snarl_pitch = 205hz;
@@ -55,7 +56,7 @@ module zombie {
     gain { env = adsr; attack = 2ms; decay = 160ms; sustain = 0.7; release = 180ms; peak = 0.95; }
   }
 
-  export voice horde_ambience : granular {
+  export voice horde_ambience : granular using bed.continuous {
     texture = wind;
     density = horde_density;
     grain_ms = 75ms;

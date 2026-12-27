@@ -11,7 +11,9 @@ import type { AshfoxServices } from './vfx';
 import type { AshfoxActor, AshfoxCueRecord, AshfoxCueCallback } from './types';
 import * as THREE from 'three';
 import {
+  bindCrowdSkin,
   createCrowdBinding,
+  crowdSkins,
   crowdDrawCalls,
   type CrowdSkinBinding,
   queueCrowdSlot,
@@ -37,8 +39,7 @@ function injectCrowdSkin(
   shader: THREE.WebGLProgramParametersWithUniforms,
   binding: CrowdSkinBinding,
 ): void {
-  shader.uniforms.uBatTex = { value: binding.batTex };
-  shader.uniforms.uBatNormalScale = { value: binding.normScale };
+  bindCrowdSkin(shader.uniforms, binding);
   shader.vertexShader = shader.vertexShader
     .replace('#include <common>', `#include <common>\n${threeAdapter().shaders.crowdSkin}`)
     .replace(
@@ -218,6 +219,7 @@ class CrowdInstances {
       ensureInstancedWetExposureAttr(inst);
       markPointCasterDynamic(inst);
       if (hasSkin) {
+        crowdSkins.set(inst, this.binding);
         const [depth, distance] = createCrowdShadowMaterials(surface, this.binding);
         inst.customDepthMaterial = depth;
         inst.customDistanceMaterial = distance;

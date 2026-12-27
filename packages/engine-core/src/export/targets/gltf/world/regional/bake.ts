@@ -104,7 +104,11 @@ const skySampler = (volume: LocalVolume, blockMeters: number) => {
   };
 };
 
-export const bakeTile = (volume: LocalVolume, context: RegionalContext): Bake => {
+export const bakeTile = (
+  volume: LocalVolume,
+  context: RegionalContext,
+  scratch: ReturnType<typeof createVoxelScratch> = createVoxelScratch(65535),
+): Bake => {
   const { size, height, y0, codes, sky } = volume;
   const { blockMeters } = context;
   const block = blockLight(volume, blockMeters);
@@ -132,7 +136,7 @@ export const bakeTile = (volume: LocalVolume, context: RegionalContext): Bake =>
       albedo: context.cells.albedo,
       groundAlbedo: [0, 0, 0],
     },
-    createVoxelScratch(65535),
+    scratch,
   );
   const edge = -(size / 2) * blockMeters;
   const rowMeters = blockMeters / ROWS;

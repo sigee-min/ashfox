@@ -57,13 +57,32 @@ const readRecord = (schema: DeclSchema, raw: unknown, path: string): Record<stri
 };
 
 /** The one validator of bank data, for declarations, recipes and cached products alike. */
-export const readBank = <K extends BankKind>(kind: K, raw: unknown, path: string): BankData[K] => {
+export const readBank = <K extends Exclude<BankKind, 'ambience'>>(
+  kind: K,
+  raw: unknown,
+  path: string,
+): BankData[K] => {
   if (typeof raw === 'string')
     fail(
       path,
       `unknown ${kind} bank "${raw}"; declare it, import it, or list it in the standard index`,
     );
   const data = readRecord(bankSchemas[kind], raw, path);
+  if (
+    kind === 'vowel' &&
+    [data.formants, data.bandwidths].some((v) => (v as number[]).length !== 4)
+  )
+    fail(path, 'expected four formant centres and bandwidths');
+  if (kind === 'instrument') {
+    const sustained = Number(data.jetDelay !== undefined) + Number(data.friction !== undefined);
+    if (sustained + Number(data.burstMs !== undefined) !== 1)
+      fail(path, 'choose one excitation using burst_ms, friction or jet_delay');
+    if (
+      (data.pressure !== undefined) !== Boolean(sustained) ||
+      (sustained && data.coupling !== undefined)
+    )
+      fail(path, 'pressure requires sustained excitation and coupling requires a burst');
+  }
   if (kind === 'boundary') {
     const absorption = data.absorption as number[];
     const reflection = data.reflection as number[];
@@ -145,7 +164,10 @@ const parseFields = (cursor: SoundParser, schema: DeclSchema, path: string) => {
 };
 
 /** Parses `<kind> <id> { ... }` after its keyword. Banks hold literals only. */
-export const parseBank = (cursor: SoundParser, kind: BankKind): SoundBankDecl => {
+export const parseBank = (
+  cursor: SoundParser,
+  kind: Exclude<BankKind, 'ambience'>,
+): SoundBankDecl => {
   cursor.mark(`${kind}`);
   const name = cursor.name();
   const path = `${kind}.${name}`;
@@ -162,7 +184,10 @@ export const parseBank = (cursor: SoundParser, kind: BankKind): SoundBankDecl =>
  * The banks any file can name. Two modules offering one name is an error, never an order.
  */
 export const sharedBanks = (
-  modules: readonly { readonly file: string; readonly banks: readonly SoundBankDecl[] }[],
+  modules: readonly {
+    readonly file: string;
+    readonly banks: readonly SoundBankDecl[];
+  }[],
 ): BankLookup => {
   const found = new Map<string, { readonly file: string; readonly value: BankData[BankKind] }>();
   for (const { file, banks } of modules) {
@@ -201,21 +226,34 @@ export function bindRoomResponse(space: unknown, lookup: BankLookup) {
 }
 
 const SOURCE_BANKS: Readonly<Record<string, readonly [string, BankKind]>> = {
+  vocal: ['vowels', 'vowel'],
+  waveguide: ['model', 'instrument'],
   material: ['material', 'modal'],
   granular: ['texture', 'grain'],
   particles: ['texture', 'impulse'],
 };
 
-/** Puts the bank data a voice names into its source. An unknown name stays for the reader. */
+/** The same scoped references drive import accounting and binding. */
+export const voiceBankReferences = (voice: Readonly<Record<string, unknown>>) => {
+  const source = voice.source as Record<string, unknown> | undefined;
+  const use = SOURCE_BANKS[String(source?.kind)];
+  if (!source || !use) return undefined;
+  const [field, kind] = use;
+  const raw = source[field];
+  if (raw === undefined) return undefined;
+  return { source, field, kind, names: Array.isArray(raw) ? raw : [raw] };
+};
+
+/** An unknown name stays for the reader so it can report the exact source path. */
 export const bindVoiceBank = (
   voice: Record<string, unknown>,
   lookup: BankLookup,
 ): Record<string, unknown> => {
-  const source = voice.source as Record<string, unknown> | undefined;
-  const use = SOURCE_BANKS[String(source?.kind)];
-  if (!source || !use) return voice;
-  const [field, kind] = use;
-  const name = source[field];
-  const value = typeof name === 'string' ? lookup(kind, name) : undefined;
-  return value ? { ...voice, source: { ...source, [field]: value } } : voice;
+  const refs = voiceBankReferences(voice);
+  if (!refs) return voice;
+  const { source, field, kind, names } = refs;
+  const values = names.map((name) =>
+    typeof name === 'string' ? (lookup(kind, name) ?? name) : name,
+  );
+  return { ...voice, source: { ...source, [field]: kind === 'vowel' ? values : values[0] } };
 };

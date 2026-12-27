@@ -18,29 +18,13 @@ import {
 import { readControl, readOptNum, readOptNums } from './readControl';
 import { choice, soundBlock, fail, list, number } from './validate';
 
-const VOWEL_TOKENS = new Set(['oo', 'ah', 'aa', 'eh', 'ee', 'ih', 'oh', 'uh', 'aw', 'er']);
-const WAVEGUIDE_MODELS = ['string', 'blade', 'creak', 'pipe'] as const;
-
-const readVowelTrajectory = (raw: unknown, path: string): string => {
-  if (typeof raw !== 'string' || raw.trim().length === 0 || raw.length > 64) {
-    return fail(path, 'expected non-empty vowel trajectory string');
-  }
-  const tokens = raw.split(/\s*->\s*|\s+/u).filter(Boolean);
-  if (tokens.length === 0 || tokens.length > 8) {
-    return fail(path, 'expected 1..8 vowel tokens');
-  }
-  for (const tok of tokens) {
-    if (!VOWEL_TOKENS.has(tok)) {
-      return fail(path, `unknown vowel "${tok}"`);
-    }
-  }
-  return tokens.join(' -> ');
-};
-
 const readVocalFormants = (
   s: Record<string, unknown>,
   path: string,
-): { readonly formants?: readonly Control[]; readonly bandwidths?: readonly number[] } => {
+): {
+  readonly formants?: readonly Control[];
+  readonly bandwidths?: readonly number[];
+} => {
   const formants =
     s.formants !== undefined
       ? list(s.formants, 3, 4, `${path}.formants`).map((v, i) =>
@@ -63,7 +47,11 @@ const readVocalSource = (s: Record<string, unknown>, path: string): VocalSource 
   soundBlock(s, soundSchemas.vocal, path);
   const pitch = readControl(s.pitch, 50, 1200, `${path}.pitch`);
   const vowels =
-    s.vowels !== undefined ? readVowelTrajectory(s.vowels, `${path}.vowels`) : undefined;
+    s.vowels !== undefined
+      ? list(s.vowels, 1, 8, `${path}.vowels`).map((v, i) =>
+          readBank('vowel', v, `${path}.vowels[${i}]`),
+        )
+      : undefined;
   const { formants, bandwidths } = readVocalFormants(s, path);
   if (!vowels && !formants) fail(path, 'vocal requires vowels or formants');
   return {
@@ -229,7 +217,7 @@ const readWaveguideSource = (s: Record<string, unknown>, path: string): Waveguid
   soundBlock(s, soundSchemas.waveguide, path);
   return {
     kind: 'waveguide',
-    model: choice(s.model, WAVEGUIDE_MODELS, `${path}.model`),
+    model: readBank('instrument', s.model, `${path}.model`),
     pitch: readControl(s.pitch, 20, 8000, `${path}.pitch`),
     ...readOptNums(s, path, [
       ['damping', 0, 1],

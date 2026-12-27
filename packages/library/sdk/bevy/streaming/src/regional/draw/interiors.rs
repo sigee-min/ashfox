@@ -34,6 +34,13 @@ struct Room {
     backing: Option<(Entity, Option<Entity>)>,
 }
 
+fn enable_room_light(commands: &mut Commands, building: Entity) {
+    commands
+        .entity(building)
+        .entry::<RoomLighting>()
+        .and_modify(|mut light| light.furnished = true);
+}
+
 impl Room {
     fn reveal(
         &mut self,
@@ -345,6 +352,10 @@ fn furnish_world(
         });
         // Until every scene is ready the backing alone covers the opening.
         if let Some((building, pane)) = room.backing {
+            // Hidden replacement geometry must not illuminate the live room.
+            if !staged && open.replaced.contains(&key) {
+                enable_room_light(commands, building);
+            }
             if room.progress.is_some() || room.entities.iter().all(|&e| scenes.stands(e)) {
                 room.reveal(commands, building, pane, metres);
             }
@@ -386,10 +397,9 @@ fn furnish_world(
             continue;
         };
         room.backing = Some((building, pane));
-        commands
-            .entity(building)
-            .entry::<RoomLighting>()
-            .and_modify(|mut light| light.furnished = true);
+        if !staged {
+            enable_room_light(commands, building);
+        }
         for (slot, (model, place)) in parts.into_iter().flatten().enumerate() {
             let held = WorldAssetRoot(model.unwrap().clone());
             let mut entity = commands.spawn((held, place, ChildOf(root), Visibility::Hidden));

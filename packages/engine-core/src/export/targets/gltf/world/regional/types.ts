@@ -56,7 +56,7 @@ export interface Solid {
   /** Cell layers below the ground are negative. */
   readonly originY: number;
   /** By `(y * sizeZ + z) * sizeX + x`; 0 and below are empty. */
-  readonly voxels: Int32Array;
+  readonly voxels: ArrayLike<number>;
   /**
    * Per grid column, by `sz * sizeX + sx`: the lowest layer below ground that the file carves or
    * fills, or 0 where it leaves the ground alone.

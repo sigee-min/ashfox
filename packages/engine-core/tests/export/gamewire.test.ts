@@ -11,7 +11,10 @@ import { VALID, manifestCases, type ManifestCase } from '../support/gamecases';
 import { compiledManifests } from '../support/compiledwire';
 import { registerTest } from '../support/pending';
 import { checkThreeWaterCompile } from '../support/nativewire/native';
-import { GAME_WIRE_LIMITS } from '../../../../packages/library/sdk/spec/gameManifest';
+import {
+  GAME_WIRE_LIMITS,
+  isStreamedSoundVariant,
+} from '../../../../packages/library/sdk/spec/gameManifest';
 import { readAsubSubData } from '../../../../packages/library/sdk/spec/worldWire';
 import {
   createEmptyElevationGrid,
@@ -329,7 +332,11 @@ const checkManifestCase = async ({
         if (mode === 'replace') assert.equal(current.frame('hover'), step.frame);
         hud.dispose();
       }
-    } else assert.equal((await runtime.loadSprite('ui.panel')).id, 'ui.panel', `three: ${label}`);
+    } else {
+      const sprite = await runtime.loadSprite('ui.panel');
+      assert.equal(sprite.id, 'ui.panel', `three: ${label}`);
+      assert.deepEqual(sprite.worldSize, label === 'dense sprite' ? [0.5, 0.5] : [1, 1]);
+    }
     assert.equal(textureLoads, diagnostic ? 0 : 1, `three texture loads: ${label}`);
   } finally {
     runtime.dispose();
@@ -346,7 +353,7 @@ const durationManifest = (samples: readonly (readonly [number, number])[]) => {
     sampleRate: RATE,
     channels: 1 as const,
     playback: { kind: 'oneshot' as const },
-    stream: frames >= GAME_WIRE_LIMITS.soundStreamMinSeconds * RATE,
+    stream: isStreamedSoundVariant('oneshot', frames, RATE),
   }));
   return {
     format: 'ashfox-game-assets' as const,
@@ -377,6 +384,10 @@ const testSoundDuration = async (): Promise<void> => {
     [24000, 24000.499999 / RATE],
     [1440000, 1440000.499999 / RATE],
   ];
+  assert.deepEqual(
+    [287999, 288000, 288001].map((f) => isStreamedSoundVariant('oneshot', f, RATE)),
+    [false, true, true],
+  );
   const doc = durationManifest(valid);
   const json = JSON.stringify(doc);
   const expected = durationManifest(valid.map(([f]) => [f, f / RATE]));
@@ -537,6 +548,9 @@ const testAsubConformance = async (): Promise<void> => {
 const testManifestParity = async (): Promise<void> => {
   await testSoundDuration();
   const cases = [...manifestCases(), ...(await compiledManifests())];
+  const dense = JSON.parse(JSON.stringify(VALID));
+  dense.assets[0].pixelsPerUnit = 32;
+  cases.push({ label: 'dense sprite', json: JSON.stringify(dense) });
   for (const entry of cases) await checkManifestCase(entry);
   await testAsubConformance();
   {

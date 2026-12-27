@@ -1,3 +1,4 @@
+import type { ReadonlyInt32Array } from '../../readonlyBuffer';
 import type { AuditDeductionBase, AuditGateBase } from '../../audit/contract';
 import type { HooksDocument } from '../../hooks/contract';
 import type { CompiledModel } from '../../model/compiled';
@@ -22,7 +23,6 @@ import type {
 } from '../../project/structure/contract';
 import type { EmissionRecord } from '../../project/program/syntax/emission';
 import type { RoomProgram } from '../../project/program/syntax/schemas';
-import type { ReadonlyInt32Array } from '../../readonlyBuffer';
 import type { AshfoxBlockSettings } from '../../settings';
 import type { AuditPillarReportShape, AuditReportShape } from '@ashfox/internal-contracts';
 import type { AssetProfile } from '../assets/contract';
@@ -121,8 +121,8 @@ export interface StructureGrid {
   readonly auditProfile?: StructureAuditProfile;
   /** Distinct canonical block states; index 0 is always air. */
   readonly states: readonly GridState[];
-  /** Dense XYZ-indexed voxel buffer (-1 = untouched outside air, 0 = carved air, >=1 = state index). */
-  readonly voxels: ReadonlyInt32Array;
+  /** XYZ-indexed voxel states (-1 = untouched outside air, 0 = carved air, >=1 = state index). */
+  readonly voxels: ArrayLike<number>;
   /** Asset alias tag per voxel index when placed via an `asset` palette entry, else null. */
   readonly customTags: readonly (string | null)[];
   readonly customPlacements: readonly StructureCustomPlacement[];
@@ -313,9 +313,11 @@ export type StructureAuditEvaluator = (
   lights: readonly PlayableLight[],
 ) => StructureAuditReport;
 
+export type EvaluatedGrid = StructureGrid & { readonly voxels: ReadonlyInt32Array };
+
 export interface EvaluatedStructureResult {
   readonly unit: StructureSourceUnit;
-  readonly grid: StructureGrid;
+  readonly grid: EvaluatedGrid;
   readonly prefabUses: number;
 }
 

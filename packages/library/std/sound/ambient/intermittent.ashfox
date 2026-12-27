@@ -1,0 +1,30 @@
+ashfox 1
+module intermittent {
+  export ambience intermittent {
+    profile = ambient;
+    input = lead;
+    seq {
+      step main_voice { voice = lead; at = 0ms; duration = 1.35s; vary_gain = 90%..110%; }
+      step body_bed { voice = env_body; at = 0ms; duration = 1.35s; gain = 0.9; vary_gain = 92%..108%; }
+      step air_bed { voice = env_air; at = 0ms; duration = 1.35s; gain = 0.95; vary_gain = 92%..108%; }
+    }
+    duration = 1.5s;
+    master { target = -14lufs; peak = -1.5db; warmth = 18%; air = 18%; glue = 18%; limit = true; }
+  }
+  export voice env_body : noise {
+    color = pink;
+    highpass = 75hz;
+    lowpass = 1200hz;
+    eq { low = (180hz, 3db); }
+    drift { target = pan; depth = 22%; rate = 0.24hz; }
+    gain { env = ad; attack = 6ms; peak = 0.48; curve = exp; }
+  }
+  export voice env_air : noise {
+    color = white;
+    highpass = 3400hz;
+    lowpass = 6200hz;
+    filter : bandpass { cutoff = 5000hz; q = 1.6; }
+    drift { target = pan; depth = 28%; rate = 0.31hz; }
+    gain { env = ad; attack = 6ms; peak = 0.78; curve = exp; }
+  }
+}

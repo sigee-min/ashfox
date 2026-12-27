@@ -1,3 +1,4 @@
+import type { EvaluatedGrid } from '../contract';
 import type { RegionalLeaf } from '../../../../../library/sdk/spec/regionalIndex';
 import type { Vec3 } from '../../../model/identity';
 import { add3, scale3 } from '../../../math/vec3';
@@ -78,10 +79,10 @@ function columnBinder(
 /** Facade writes own their reserved columns. Standalone doors pair only by the block
  * contract's lower/upper relation. A trapdoor owns its single cell. */
 export function bindLeaves(
-  grid: StructureGrid,
+  grid: EvaluatedGrid,
   catalog: StructureCatalog,
   fail: (fault: StructureFault) => never,
-): StructureGrid {
+): EvaluatedGrid {
   const [w, , d] = grid.size;
   const leaves = new Map<string, RegionalLeaf>();
   const leafCells: Record<number, string> = {};

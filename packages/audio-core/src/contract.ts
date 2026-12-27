@@ -103,6 +103,25 @@ export interface ScoringData {
 }
 
 export interface BankData {
+  readonly ambience: {
+    readonly input: string;
+    readonly sequence: Readonly<Record<string, unknown>>;
+    readonly body: Readonly<Record<string, unknown>>;
+  };
+  readonly vowel: {
+    readonly formants: readonly number[];
+    readonly bandwidths: readonly number[];
+  };
+  readonly instrument: {
+    readonly damping: number;
+    readonly stiffness: number;
+    readonly brightness: number;
+    readonly burstMs?: number;
+    readonly coupling?: number;
+    readonly pressure?: number;
+    readonly friction?: number;
+    readonly jetDelay?: number;
+  };
   readonly room_ir: RoomResponse;
   readonly room: {
     readonly impulse: string;
@@ -196,7 +215,7 @@ export interface FmSource {
 export interface VocalSource {
   readonly kind: 'vocal';
   readonly pitch: Control;
-  readonly vowels?: string;
+  readonly vowels?: readonly BankData['vowel'][];
   readonly formants?: readonly Control[];
   readonly bandwidths?: readonly number[];
   readonly breath?: number;
@@ -229,11 +248,9 @@ export interface WhooshSource {
   readonly noiseTone?: number;
 }
 
-type WaveguideModel = 'string' | 'blade' | 'creak' | 'pipe';
-
 export interface WaveguideSource {
   readonly kind: 'waveguide';
-  readonly model: WaveguideModel;
+  readonly model: BankData['instrument'];
   readonly pitch: Control;
   readonly damping?: number;
   readonly stiffness?: number;
