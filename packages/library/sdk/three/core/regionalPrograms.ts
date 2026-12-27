@@ -46,14 +46,29 @@ class RegionalPrograms {
   ) {}
 
   /** Starts the programs that draw `holder`, and the depth of its casters in the sun's shadow. */
-  start(holder: THREE.Object3D, camera: THREE.Camera): void {
+  start(holder: THREE.Object3D, camera: THREE.Camera, linear = false): void {
+    const { renderer } = this;
+    if (linear) {
+      const target = renderer.getRenderTarget();
+      const face = renderer.getActiveCubeFace();
+      const mip = renderer.getActiveMipmapLevel();
+      try {
+        renderer.setRenderTarget(this.target);
+        this.surface(holder, camera);
+      } finally {
+        renderer.setRenderTarget(target, face, mip);
+      }
+    } else this.surface(holder, camera);
+    if (renderer.shadowMap.enabled) this.startDepth(holder, camera);
+  }
+
+  surface(holder: THREE.Object3D, camera: THREE.Camera) {
     const { renderer, scene } = this;
     // Already mounted. Gather the lights from the scene only, without compiling the host's meshes.
     const batch = new THREE.Group();
     batch.visible = false;
     batch.children.push(holder);
     this.track(renderer.compile(batch, camera, scene));
-    if (renderer.shadowMap.enabled) this.startDepth(holder, camera);
   }
 
   /** An exterior batch can become a room batch when its first door opens.

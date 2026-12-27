@@ -10,6 +10,7 @@ import * as THREE from 'three';
 import { spawnRing } from '../../spec/streaming/index';
 
 import {
+  REGIONAL_INTERIOR_LOAD_METERS,
   regionalChunkKey,
   regionalTileKey,
   type RegionalEdits,
@@ -612,7 +613,7 @@ class RegionalWorld {
     if (!this.precompiles || !this.attachedCamera) return;
     if (holder !== this.root) this.programs.prepareRooms(holder, this.attachedCamera);
     this.producers?.hookGi(holder);
-    this.programs.start(holder, this.attachedCamera);
+    this.programs.start(holder, this.attachedCamera, !!this.post);
     // The first compile supplies the relief fade distance. Select near and far
     // instances now, before compiling the variants the post graph will draw.
     if (holder === this.root) {
@@ -906,6 +907,12 @@ class RegionalWorld {
     this.afterSwap();
     this.actors.update(0, this.activeTime);
     await Promise.all(this.reveals);
+    if (!this.disposed && this.post && this.attachedCamera) {
+      const camera = Array.isArray(target) ? this.attachedCamera : (target as THREE.Camera);
+      this.programs.surface(this.root, camera);
+      if (this.sky) this.programs.surface(this.sky, camera);
+      await this.programs.linked();
+    }
     return this.stats();
   }
 
@@ -1055,7 +1062,8 @@ class RegionalWorld {
       atmosphere.prepareRoot(entity);
     }
     this.applyAtmo(true);
-    if (this.sky && this.attachedCamera) this.programs.start(this.sky, this.attachedCamera);
+    if (this.sky && this.attachedCamera)
+      this.programs.start(this.sky, this.attachedCamera, !!this.post);
     if (this.precompiles) {
       this.compile(this.root);
       void this.programs
@@ -1076,7 +1084,7 @@ class RegionalWorld {
     if (
       this.entryPoint &&
       (still ||
-        !this.stream.fillingView ||
+        !this.stream.fillingView(REGIONAL_INTERIOR_LOAD_METERS * 2 + this.extent.side) ||
         this.eyePoint.distanceToSquared(this.entryPoint) >= this.extent.bm ** 2)
     )
       this.entryPoint = undefined;

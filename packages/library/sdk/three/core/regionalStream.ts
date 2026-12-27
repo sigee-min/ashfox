@@ -397,8 +397,10 @@ class RegionalStream<Loaded, Mounted> {
 
   /** A stationary spawn can fill the rest of its turn before speculative rooms.
    * Never make room progress depend on unavailable offscreen coverage. */
-  get fillingView() {
-    return this.unseen.size > 0 && !this.constrained && !this.budgetBlocked && !this.lastError;
+  fillingView(reach: number) {
+    if (this.constrained || this.budgetBlocked || this.lastError) return false;
+    for (const key of this.unseen) if (this.rank(this.index.tiles.get(key)!) <= reach) return true;
+    return false;
   }
 
   /** Roots stay mounted through every swap. All other terrain can yield to rooms. */
