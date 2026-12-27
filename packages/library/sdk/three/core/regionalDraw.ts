@@ -1152,6 +1152,31 @@ class RegionalDraw {
     });
   }
 
+  /** The approach to a closed door can switch relief before the interior arrives.
+   * Compile the other material on the occupied mesh, without submitting its empty twin. */
+  withDoorRelief(occupied: THREE.Object3D, prepare: (doors: THREE.Group) => void): void {
+    const active = new Set(occupied.children);
+    const doors = new THREE.Group();
+    const saved = new Map<THREE.InstancedMesh, THREE.Material | THREE.Material[]>();
+    try {
+      for (const set of this.sets.values()) {
+        if (!set.closedPlacements.length) continue;
+        set.far.forEach((far, i) => {
+          const near = set.meshes[i]!;
+          if (!far || active.has(near) === active.has(far)) return;
+          const [mesh, other] = active.has(near) ? [near, far] : [far, near];
+          saved.set(mesh, mesh.material);
+          openAir(other, true);
+          mesh.material = other.material;
+          doors.children.push(mesh);
+        });
+      }
+      if (doors.children.length) prepare(doors);
+    } finally {
+      for (const [mesh, material] of saved) mesh.material = material;
+    }
+  }
+
   /** Writes depth only for what relief can show on, seen from an eye in world space. */
   reach(from: THREE.Vector3): void {
     this.relief.look(from);

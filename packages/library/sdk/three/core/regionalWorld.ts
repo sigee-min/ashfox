@@ -588,7 +588,7 @@ class RegionalWorld {
           ),
         compile: (holder) => {
           water.prepare(holder);
-          // Entry selects the occupied relief and room variants after placement.
+          // Entry prepares the occupied batches together after placement.
           if (this.entered) this.compile(holder);
         },
         uniformsOf: (material) =>
@@ -630,22 +630,31 @@ class RegionalWorld {
   /** Starts the programs of new objects before the frame that first draws them. */
   private compile(holder: THREE.Object3D): void {
     if (!this.attachedCamera) return;
-    if (this.entered && holder !== this.root)
-      this.programs.prepareRooms(holder, this.attachedCamera);
-    this.producers?.hookGi(holder);
     // Three compiles invisible meshes too. At entry reach() has already split
     // the occupied batches. Keep empty twins out of every pass, including post.
     const entry = holder === this.root && !this.entered;
     const batch = entry ? new THREE.Group() : holder;
     if (entry) {
-      holder.traverse((object) => {
-        if (object instanceof THREE.Mesh && object.visible) batch.children.push(object);
+      holder.traverseVisible((object) => {
+        if (
+          object instanceof THREE.Mesh &&
+          (!(object instanceof THREE.InstancedMesh) || object.count)
+        )
+          batch.children.push(object);
       });
     }
-    this.programs.start(batch, this.attachedCamera, !!this.post);
-    if (holder === this.root && this.entered) {
-      this.draw.reach(resolveCameraWorldPosition(this.attachedCamera, this.cameraPosition));
-      this.programs.prepareRooms(holder, this.attachedCamera);
+    const camera = this.attachedCamera;
+    if (batch !== this.root) this.programs.prepareRooms(batch, camera);
+    this.producers?.hookGi(holder);
+    this.programs.start(batch, camera, !!this.post);
+    if (holder === this.root) {
+      if (this.entered) this.draw.reach(resolveCameraWorldPosition(camera, this.cameraPosition));
+      this.programs.prepareRooms(batch, camera);
+      if (entry)
+        this.draw.withDoorRelief(batch, (doors) => {
+          this.programs.start(doors, camera, !!this.post);
+          this.programs.prepareRooms(doors, camera);
+        });
     }
     if (this.post && this.attachedCamera instanceof THREE.PerspectiveCamera) {
       const task = this.post.prewarm(
