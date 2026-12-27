@@ -20,19 +20,30 @@
     const { bundleHash } = await fetch('dist/build/current.json').then((r) => r.json());
     const root = `dist/skins/bundles/${bundleHash}/game-assets/`;
     const json = (path) => fetch(root + path).then((r) => r.json());
-    const tokens = await json('ui/tokens.json');
+    const manifest = await json('manifest.json');
+    const tokens = await json(manifest.uiTokens.path);
+    const lines = await fetch('dist/skins.json').then((r) => r.json());
+    const pages = new Map();
+    for (const font of Object.values(tokens.fonts)) {
+      for (const path of font.pages) {
+        const page = new Image();
+        page.src = root + path;
+        await page.decode();
+        pages.set(path, page);
+      }
+    }
     const atlas = await json(tokens.atlas);
     const image = new Image();
     image.src = root + atlas.image;
     await image.decode();
     const id = location.search.slice(1) || tokens.defaultTheme;
-    const { roles, fonts, spacing } = tokens.themes[id];
+    const { roles, spacing } = tokens.themes[id];
     const states = ['normal', 'hover', 'pressed', 'focused', 'disabled'];
     document.querySelector('p').textContent = [id, '1× / 2×', ...states].join('  ·  ');
     for (const scale of [1, 2]) {
       const canvas = document.createElement('canvas');
-      canvas.width = 196 * scale;
-      canvas.height = 224 * scale;
+      canvas.width = 240 * scale;
+      canvas.height = 376 * scale;
       document.body.append(canvas);
       const ctx = canvas.getContext('2d');
       ctx.imageSmoothingEnabled = false;
@@ -64,26 +75,69 @@
           }
       }
       const { panel, slot, gauge, button } = roles;
-      draw(panel.states.normal, 0, 0, 196, 224);
+      draw(panel.states.normal, 0, 0, 240, 376);
       const [top, right, , left] = panel.padding;
       draw(slot.states.normal, left, top);
       draw(gauge.states.normal, left + 44, top + 12);
-      const w = 196 - left - right;
+      const w = 240 - left - right;
       const [t, r, b, l] = button.padding;
-      const font = fonts[button.font];
-      const label = atlas.sprites[font.sprite];
+      function text(font, line, x, y, center = false) {
+        let pen = 0,
+          prev;
+        const run = Array.from(line, (c) => {
+          const g = font.glyphs.find((g) => g.scalar === c.codePointAt(0));
+          pen += font.kerning.find((k) => k.left === prev && k.right === g.scalar)?.adjust ?? 0;
+          prev = g.scalar;
+          const dx = pen + (g.bearing?.x ?? 0);
+          pen += g.advance;
+          return { g, dx, dy: font.baseline - (g.bearing?.y ?? 0) };
+        }).filter(({ g }) => g.rect);
+        if (center) {
+          const left = Math.min(...run.map(({ dx }) => dx));
+          const right = Math.max(...run.map(({ dx, g }) => dx + g.rect.w));
+          const top = Math.min(...run.map(({ dy }) => dy));
+          const bottom = Math.max(...run.map(({ dy, g }) => dy + g.rect.h));
+          x -= Math.ceil((left + right) / 2);
+          y -= Math.ceil((top + bottom) / 2);
+        }
+        for (const { g, dx, dy } of run) {
+          const p = g.rect;
+          ctx.drawImage(
+            pages.get(font.pages[g.page]),
+            p.x,
+            p.y,
+            p.w,
+            p.h,
+            x + dx,
+            y + dy,
+            p.w,
+            p.h,
+          );
+        }
+      }
+      const font = tokens.fonts[button.font];
       states.forEach((state, row) => {
-        const y = top + 40 + row * (28 + spacing.gap);
-        draw(button.states[state], left, y, w, 28);
-        ctx.save();
-        ctx.translate(
-          left + Math.floor((w + l - r - (label.width * font.size) / label.height) / 2),
-          y + Math.floor((28 + t - b - font.size) / 2),
+        const y = top + 40 + row * (32 + spacing.gap);
+        draw(button.states[state], left, y, w, 32);
+        text(
+          font,
+          '장비 EQUIP',
+          left + Math.floor((w + l - r) / 2),
+          y + Math.floor((32 + t - b) / 2),
+          true,
         );
-        ctx.scale(font.size / label.height, font.size / label.height);
-        draw(font.sprite, 0, 0);
-        ctx.restore();
       });
+      let y = 230;
+      for (const [id, content] of lines) {
+        const face = tokens.fonts[id];
+        text(face, content, left, y);
+        if (id === 'damage') {
+          ctx.fillStyle = '#e4ddcf';
+          ctx.fillRect(120, y - 2, w / 2, face.baseline + face.descent + 4);
+          text(face, content, 122, y);
+        }
+        y += face.lineAdvance;
+      }
     }
   </script>
 </html>

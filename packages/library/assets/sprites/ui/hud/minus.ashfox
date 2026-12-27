@@ -4,7 +4,11 @@ sprite minus {
   import "std/sprite/ui/panel" as p;
   profile = icon;
   canvas = (10px, 18px);
-  part artwork { use = a.minus; at = (0px, 4px); }
+  part artwork {
+    at = (1px, 5px);
+    patch edge { at = (0px, 0px); rows = a.u45.rows; material = p.line; tone = 0; outline = off; intent = glyph; }
+    patch ink { at = (0px, 0px); rows = a.u45.rows; index = 1; material = p.gold; tone = 5; outline = off; intent = glyph; }
+  }
 
   frame start { override { target = "artwork.ink"; material = p.steel; } }
   frame up {

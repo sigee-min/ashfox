@@ -93,4 +93,4 @@ sprite frost_button {
 
 Rebuild and reinstall the pack. Check the minimum and wide layouts on both backgrounds. The host places button text at `art:content` and item icons at `surface:item` after resolving the final size.
 
-Compose labels from `std/sprite/ui/type`. Give each letter a name and place the next one relative to its `advance` anchor. For example, with the module imported as `font`, write `part t { use = font.upper_t_before_upper_o; }` followed by `part o { use = font.upper_o; relative = t.advance; }`. Use the pair variant when the module exports it, otherwise use the ordinary letter. For a word break add `at = font.metrics.space;` to the following part. Digits all advance five pixels. The installer discovers pairs with `ashfox library std show sprite/ui/type --json`. Both hosts center labels on the atlas frame’s trimmed ink.
+For fixed labels, add `"labels": {"label_equip": "EQUIP"}` to a [UI pack font](ui-skins.md). The build uses the same glyphs and kerning to produce a sprite under each label ID. Both hosts center labels on the trimmed ink.

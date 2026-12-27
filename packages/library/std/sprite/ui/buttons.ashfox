@@ -2,7 +2,7 @@ ashfox 1
 module buttons {
   import "std/sprite/ui/themes" as skin;
   import "std/sprite/ui/panel" as panel;
-  import "std/sprite/ui/type" as type;
+  import "std/sprite/ui/keycap" as cap;
 
   export design key_hints {
     canvas = (240px, 16px);
@@ -12,7 +12,7 @@ module buttons {
   }
 
   export resource key_hints : part {
-    part key { use = type.keycap; repeat { count = 3; step = (80px, 0px); } }
+    part key { use = cap.keycap; repeat { count = 3; step = (80px, 0px); } }
   }
 
   // Keep the label on its anchor. Hover, focus and selection layer over idle.

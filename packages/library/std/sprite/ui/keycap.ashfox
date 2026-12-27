@@ -1,0 +1,31 @@
+ashfox 1
+module keycap {
+  import "std/sprite/ui/panel" as panel;
+
+  export design key {
+    canvas = (16px, 16px);
+    slice = (4px, 4px, 4px, 4px);
+    minimum = (13px, 16px);
+    content = (4px, 4px, 8px, 8px);
+  }
+
+  export resource keycap : part {
+    anchor label { at = (4px, 4px); }
+    patch rim {
+      at = (0px, 0px);
+      rows = ["..000000000000..", ".00000000000000.", "0..............0",
+        "0..............0", "0..............0", "0..............0",
+        "0..............0", "0..............0", "0..............0",
+        "0..............0", "0..............0", "0..............0",
+        "0..............0", "0..............0", ".00000000000000.", "..000000000000.."];
+      material = panel.stone;
+      tone = 3; outline = off;
+    }
+    rect face {
+      at = (1px, 2px);
+      size = (14px, 12px);
+      material = panel.stone;
+      tone = 1; outline = off;
+    }
+  }
+}

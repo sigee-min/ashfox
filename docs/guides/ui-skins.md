@@ -4,7 +4,7 @@ Use a `game_assets` pack to deliver controls, bitmap labels and their colors tog
 
 ## Choose the themes
 
-Add this `ui` field to a [workspace pack](workspace.md). Bind `plate_button` and `equip` as sprite asset IDs in the same pack. The first uses the standard plate button and the second is a label composed from [bitmap letters](sprites.md).
+Add this `ui` field to a [workspace pack](workspace.md). Bind the standard button as sprite ID `plate_button` in the same pack.
 
 ```json
 {
@@ -21,7 +21,11 @@ Add this `ui` field to a [workspace pack](workspace.md). Bind `plate_button` and
     "roles": {
       "button": { "sprite": "plate_button", "font": "body", "color": "border.4" }
     },
-    "fonts": { "body": { "sprite": "equip", "size": 8 } }
+    "fonts": {
+      "body": { "source": "std/sprite/ui/type", "ranges": [[32, 126]],
+        "samples": ["장비 🌙"], "fallbacks": ["korean"] },
+      "korean": { "source": "std/sprite/ui/hangul" }
+    }
   }
 }
 ```
@@ -39,7 +43,15 @@ Run `ashfox build .ashfoxworkspace` and open the exported pack’s `game-assets/
 1. Check `version` is 1 and select `themes[defaultTheme]` or another shipped ID. Resolve `atlas` from the game-assets root, then resolve the atlas’s `image` from that same root.
 2. Look up `roles.button.states` by `normal`, `hover`, `pressed`, `focused` or `disabled`. Each value directly indexes `sprites` in the atlas. Use the delivered IDs verbatim. The default keeps the original IDs and other themes have distinct sprite owners.
 3. Sample `packed` with nearest filtering. Restore the `trim` offset for cropped frames. For a `nineSlice` frame, keep the four corner patches at native size, stretch edges along one axis and fill the center. Multiply all logical pixel coordinates by the final display scale, including the corners.
-4. Inset the content by `padding` in top, right, bottom, left order. It defaults to the frame’s content rectangle or four zeros. Keep explicit zeros in padding and `spacing`. Use `fonts[role.font].sprite` as the static bitmap label frame at the logical height `size`. The example bakes the word EQUIP. For native text, `colors[role.color]` provides straight sRGB red, green, blue and alpha bytes.
+4. Inset the content by `padding` in top, right, bottom, left order. It defaults to the frame’s content rectangle or four zeros. Keep explicit zeros in padding and `spacing`. All themes share the root `fonts[role.font]` record.
+
+## Bitmap fonts
+
+Select an exported sprite module with `source`. Each `ranges` pair gives inclusive Unicode scalar integers. The build normalizes `samples` and optional static sprite `labels` values to NFC, unions the ranges, removes duplicates and sorts by scalar. It searches the source first, then the listed `fallbacks` font IDs depth first in order. Cycles, missing glyphs, invalid ranges and budget overruns fail the build. `pageSize` defaults to 256 and accepts powers of two from 16 to 2048.
+
+The standard faces are original Ashfox pixel drawings under the repository license. `type` covers printable ASCII, arrows and 🌙. `hangul` composes the 11,172 modern syllables from initial, medial and final masks. Only requested glyphs are baked. `hud_font` and `damage_font` cover digits and `+-.%`. In your own module, declare a `face` design with `baseline`, `descent`, `line`, `colors` and optional one-pixel tightening pairs in `kern`. Name each design by decimal scalar, such as `u65`, and supply `advance`, `top` and `rows`. Dots are transparent and digits index colors.
+
+Look up NFC text by scalar in `glyphs`. Match `pages[page]` to a manifest `sharedTextures` path. Sample only the top-left-origin `rect` with nearest filtering, excluding the two replicated gutter pixels. Set the baseline at line top plus `baseline`. Add the pair’s `kerning` adjustment `adjust` before drawing at `(pen x + bearing.x, baseline y - bearing.y)`. Move by `advance` even for spaces without rectangles. `ascent`, `descent` and the baseline step `lineAdvance` use pixels. Scale all coordinates together. The host handles wrapping, bidirectional layout and complex shaping.
 
 ## Try two scales
 

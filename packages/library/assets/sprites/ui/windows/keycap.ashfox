@@ -1,6 +1,6 @@
 ashfox 1
 sprite keycap {
-  import "std/sprite/ui/type" as ui;
+  import "std/sprite/ui/keycap" as ui;
   import "std/sprite/ui/panel" as panel;
   profile = ui_9slice;
   slice = ui.key.slice;

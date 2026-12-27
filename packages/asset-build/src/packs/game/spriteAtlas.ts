@@ -21,6 +21,7 @@ import {
 } from './raster';
 
 /** Failure code for an atlas that exceeds its edge limit (a capacity outcome, not a defect). */
+export const SPRITE_ATLAS_EDGE = 2048;
 const SPRITE_ATLAS_CAPACITY = 'pack.atlas_capacity';
 
 export type SpriteAtlasInput = SpriteProduct['frames'][number] & { readonly sheetRow?: number };
@@ -152,11 +153,11 @@ export const packGameSpriteAtlas = (
   if (!Number.isSafeInteger(padding) || padding < 0 || padding > 16) {
     throw new BuildFailure('pack.source', 'Sprite atlas padding must be an integer 0..16');
   }
-  const maxSize = options.maxSize ?? 2048;
+  const maxSize = options.maxSize ?? SPRITE_ATLAS_EDGE;
   if (
     !Number.isSafeInteger(maxSize) ||
     maxSize < PACK_ATLAS_MIN_SIZE ||
-    maxSize > 2048 ||
+    maxSize > SPRITE_ATLAS_EDGE ||
     (maxSize & (maxSize - 1)) !== 0
   )
     throw new BuildFailure(

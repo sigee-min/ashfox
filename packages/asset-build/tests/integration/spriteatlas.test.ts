@@ -122,12 +122,23 @@ const main = async () => {
   const config = JSON.parse(fs.readFileSync(configPath, 'utf8'));
   const themes = [{ id: 'modern' }, { id: 'winter', base: 'modern', spacing: { gap: 0 } }];
   const panelRole = { sprite: 'ui.panel', font: 'body', color: 'accent.2' };
+  const body = {
+    source: 'std/sprite/ui/hangul',
+    samples: ['가각간갈감강 🌙'],
+    ranges: [[48, 48]],
+    fallbacks: ['hud', 'latin'],
+    pageSize: 32,
+  };
   config.packs[0].ui = {
     palette: 'std/sprite/ui/themes',
     theme: 'winter',
     themes,
     roles: { panel: panelRole },
-    fonts: { body: { sprite: 'ui.panel', size: 8 } },
+    fonts: {
+      body,
+      hud: { source: 'std/sprite/ui/hud_font' },
+      latin: { source: 'std/sprite/ui/type' },
+    },
   };
   writeWorkspace(project, config);
   const themed = await build();
@@ -141,6 +152,32 @@ const main = async () => {
   assert.equal(tokens.themes.winter.spacing.gap, 0);
   assert.equal(tokens.themes.modern.roles.panel.states.normal, 'modern:ui.panel');
   assert.deepEqual(tokens.themes.winter.roles.panel.padding, [4, 3, 1, 3]);
+  const { glyphs, pages, baseline } = tokens.fonts.body;
+  assert.ok(pages.length > 1);
+  assert.deepEqual(
+    glyphs.map((g: { scalar: number }) => g.scalar),
+    Array.from(' 0가각간갈감강🌙', (c) => c.codePointAt(0)),
+  );
+  assert.deepEqual(glyphs[0], { scalar: 32, advance: 4 });
+  assert.equal(glyphs[1].advance, 6);
+  for (const scale of [1, 2]) assert.equal((baseline - glyphs[1].bearing.y) * scale, 3 * scale);
+  body.samples = ['🌙 강감갈간각가가'];
+  writeWorkspace(project, config);
+  const again = await build();
+  for (const path of [uiManifest.uiTokens!.path, ...pages])
+    assert.deepEqual(again.artifacts.find((a) => a.path.endsWith('/' + path))!.bytes, file(path));
+  for (const [patch, error] of [
+    [{ samples: ['雪'] }, /body.*U\+96EA/],
+    [{ pageSize: 8 }, /body.*pageSize/],
+    [{ ranges: [[0xe000, 0x10ffff]] }, /ranges.*budget/],
+    [{ fallbacks: ['body'] }, /cycle/],
+    [{ ranges: [[0xd800, 0xdfff]] }, /scalar range/],
+  ] as const) {
+    config.packs[0].ui.fonts.body = { ...body, ...patch };
+    writeWorkspace(project, config);
+    await assert.rejects(async () => build(), error);
+  }
+  config.packs[0].ui.fonts.body = body;
   panelRole.color = 'missing.0';
   writeWorkspace(project, config);
   await assert.rejects(build(), /missing color role/);

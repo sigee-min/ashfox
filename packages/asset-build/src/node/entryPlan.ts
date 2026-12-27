@@ -3,6 +3,7 @@ import {
   assertSoundWorkspaceBudget,
   createBuildModuleGraph,
   compileImpactModule,
+  workspaceTarget,
   type BuildModuleGraph,
   checkWorkspaceModularity,
   computeDirectoryBuildIdentity,
@@ -15,6 +16,7 @@ import {
   supportsDeliveryFormat,
   workspaceEntryDeclarations,
   type DirectoryFile,
+  type GameAssetPack,
   type DirectoryWorkspace,
   type HookSchemaDecl,
   type ModelDamageStateMeta,
@@ -103,6 +105,7 @@ export interface WorkspaceExecutionPlan {
   readonly buildKey: string;
   readonly entries: readonly PlannedEntry[];
   readonly fileHashByPath: ReadonlyMap<string, string>;
+  readonly fontSources: ReadonlyMap<string, ReadonlyMap<string, DirectoryFile>>;
   readonly impacts: ReadonlyMap<string, ReturnType<typeof compileImpactModule>>;
   readonly hookSchemas: readonly HookSchemaDecl[];
 }
@@ -174,12 +177,35 @@ const assertValidPackSoundBinding = (
   }
 };
 
+function bindFonts(
+  name: string,
+  fonts: NonNullable<GameAssetPack['ui']>['fonts'],
+  config: DirectoryWorkspace,
+  filesByPath: ReadonlyMap<string, DirectoryFile>,
+  reachable: Set<string>,
+) {
+  const sources = new Map<string, DirectoryFile>();
+  for (const [id, font] of Object.entries(fonts)) {
+    const path = workspaceTarget(config, font.source);
+    const file = path && filesByPath.get(path);
+    if (!file)
+      throw new BuildFailure(
+        'pack.source',
+        name + '/ui/fonts/' + id + '/source: missing ' + font.source,
+      );
+    reachable.add(file.path);
+    sources.set(font.source, file);
+  }
+  return sources;
+}
+
 const planPackBindings = (
   config: DirectoryWorkspace,
   byEntry: ReadonlyMap<string, PlannedEntry>,
   filesByPath: ReadonlyMap<string, DirectoryFile>,
   reachable: Set<string>,
 ) => {
+  const fontSources = new Map<string, Map<string, DirectoryFile>>();
   const impacts = new Map<string, ReturnType<typeof compileImpactModule>>();
   const exportsByName = new Map<string, PlannedEntry>();
   for (const target of config.exports) {
@@ -204,6 +230,11 @@ const planPackBindings = (
         assertValidPackSoundBinding(pack.name, sound, exportsByName.get(sound.source));
       continue;
     }
+    if (pack.ui)
+      fontSources.set(
+        pack.name,
+        bindFonts(pack.name, pack.ui.fonts, config, filesByPath, reachable),
+      );
     if (!pack.impacts) continue;
     const catalog = pack.assets.map(({ id, source }) => {
       const entry = exportsByName.get(source)!;
@@ -217,7 +248,7 @@ const planPackBindings = (
     for (const path of compiled.paths) reachable.add(path);
     impacts.set(pack.name, compiled);
   }
-  return impacts;
+  return { impacts, fontSources };
 };
 
 interface SoundBudgetState {
@@ -464,7 +495,12 @@ export const planWorkspaceExecution = (
 
   const byEntry = new Map(resolved.planned.map((e) => [entrySelectorKey(e.entry), e]));
   const bound = { ...config, packages: filesByPath.packages! };
-  const impacts = planPackBindings(bound, byEntry, filesByPath, resolved.reachable);
+  const { impacts, fontSources } = planPackBindings(
+    bound,
+    byEntry,
+    filesByPath,
+    resolved.reachable,
+  );
   assertAllSourcesReachable(files, resolved.reachable);
   const hookSchemas = sdk.length > 0 ? hooks.collectSchemas() : [];
   const identity = resolveBuildIdentityCached(
@@ -486,6 +522,7 @@ export const planWorkspaceExecution = (
     entries: resolved.planned,
     fileHashByPath,
     impacts,
+    fontSources,
     hookSchemas,
   };
 };

@@ -64,7 +64,19 @@ export interface GameAssetPack {
     readonly roles: Readonly<
       Record<string, { sprite: string; font: string; color: string; frame?: string }>
     >;
-    readonly fonts: Readonly<Record<string, { sprite: string; size: number }>>;
+    readonly fonts: Readonly<
+      Record<
+        string,
+        {
+          source: string;
+          samples?: readonly string[];
+          labels?: Readonly<Record<string, string>>;
+          ranges?: readonly (readonly [number, number])[];
+          fallbacks?: readonly string[];
+          pageSize?: number;
+        }
+      >
+    >;
   };
   readonly spriteFilter: 'nearest' | 'linear';
   readonly assets: readonly Readonly<{ id: string; source: string; path: string }>[];
