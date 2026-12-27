@@ -1,62 +1,75 @@
-import * as THREE from "three";
-import type { InstanceId } from "../../../../spec/gameplay/entities";
+import * as THREE from 'three';
+import type { InstanceId } from '../../../../spec/gameplay/entities';
 import type {
   Interactable,
+  InteractionLeaf,
+  InteractionTravel,
   InteractionView,
   InteractionState,
   InteractionStep,
   InteractionFocus,
   InteractionResult,
   InteractionCommand,
-} from "../../../../spec/gameplay/interact";
-import type { AshfoxRegionalWorldHandle } from "../../regionalTypes";
-import { interactionBlocked } from "./sweep";
+} from '../../../../spec/gameplay/interact';
+import type { SpatialInstance } from '../../../../spec/spatial';
+import type { RegionalLeaf } from '../../../../spec/regionalIndex';
+import type { AshfoxRegionalWorldHandle } from '../../regionalTypes';
+import { interactionBlocked } from './sweep';
 
-type InteractionWorld = Pick<
-  AshfoxRegionalWorldHandle,
-  "leafRevision" | "poseLeaf"
-> & {
-  spatial: Pick<AshfoxRegionalWorldHandle["spatial"], "query" | "revision">;
+/** Resolve the sweep frame from the same rest binding as the placement writer. */
+export function bindInteractionLeaf(
+  instance: SpatialInstance,
+  spec: RegionalLeaf,
+  blockMeters: number,
+  travel: InteractionTravel,
+): InteractionLeaf {
+  const { root, body } = instance;
+  const basis = new THREE.Matrix3().fromArray(root.basis.flat());
+  const axis = new THREE.Vector3(...spec.axis).applyMatrix3(basis);
+  if (spec.motion === 'slide') axis.multiplyScalar(blockMeters / 16);
+  const pivot = new THREE.Vector3(...body.frames[spec.id]!.pos)
+    .applyMatrix3(basis)
+    .add(new THREE.Vector3(...root.pos));
+  return {
+    ...travel,
+    placement: instance.id,
+    id: spec.id,
+    motion: spec.motion,
+    axis: axis.toArray(),
+    pivot: pivot.toArray(),
+  };
+}
+
+type InteractionWorld = Pick<AshfoxRegionalWorldHandle, 'leafRevision' | 'poseLeaf'> & {
+  spatial: Pick<AshfoxRegionalWorldHandle['spatial'], 'query' | 'revision'>;
 };
-const interactionKey = (handle: InstanceId) =>
-  JSON.stringify([handle.id, handle.generation]);
+const interactionKey = (handle: InstanceId) => JSON.stringify([handle.id, handle.generation]);
 type InteractionSlot = { item: Interactable; state: InteractionState };
 
-function interactionScore(
-  world: InteractionWorld,
-  view: InteractionView,
-  item: Interactable,
-) {
-  const v = new THREE.Vector3(...item.point).sub(
-    new THREE.Vector3(...view.eye),
-  );
+function interactionScore(world: InteractionWorld, view: InteractionView, item: Interactable) {
+  const v = new THREE.Vector3(...item.point).sub(new THREE.Vector3(...view.eye));
   const distance = v.length(),
     forward = new THREE.Vector3(...view.forward);
-  if (!(distance > 0 && distance <= view.reach && forward.lengthSq() > 0))
-    return;
+  if (!(distance > 0 && distance <= view.reach && forward.lengthSq() > 0)) return;
   const facing = v.normalize().dot(forward.normalize());
   if (!(facing >= view.minCosine)) return;
   const ray = world.spatial.query({
     origin: view.eye,
-    probe: { kind: "point" },
-    path: { kind: "cast", direction: v.toArray(), travel: distance },
+    probe: { kind: 'point' },
+    path: { kind: 'cast', direction: v.toArray(), travel: distance },
     exclude: view.actor.id,
     limit: 16,
-    layers: ["terrain", "bridge", "model", "structure", "door"],
+    layers: ['terrain', 'bridge', 'model', 'structure', 'door'],
   });
   const first = ray.hits[0];
   const own = item.leaf
     ? first?.entity === item.leaf.placement && first.frame === item.leaf.id
     : first?.entity === item.target.id;
-  if (ray.status !== "miss" && !(ray.status === "hit" && own)) return;
+  if (ray.status !== 'miss' && !(ray.status === 'hit' && own)) return;
   return Math.round((4 * facing - distance / view.reach) * 10000);
 }
 
-function interactionMotion(
-  world: InteractionWorld,
-  slot: InteractionSlot,
-  input: InteractionStep,
-) {
+function interactionMotion(world: InteractionWorld, slot: InteractionSlot, input: InteractionStep) {
   const {
     state,
     item: { leaf },
@@ -64,16 +77,12 @@ function interactionMotion(
   if (!leaf || !state.moving) return;
   const goal = state.active ? leaf.open : leaf.closed;
   const delta = goal - state.value;
-  const value =
-    Math.abs(delta) <= leaf.step
-      ? goal
-      : state.value + Math.sign(delta) * leaf.step;
+  if (!delta) return { ...state, moving: false, blocked: false };
+  const value = Math.abs(delta) <= leaf.step ? goal : state.value + Math.sign(delta) * leaf.step;
   if (
-    input.bodies.some((body) =>
-      interactionBlocked(world.spatial, leaf, value - state.value, body),
-    )
+    input.bodies.some((body) => interactionBlocked(world.spatial, leaf, value - state.value, body))
   ) {
-    const reverse = leaf.obstruction === "reverse";
+    const reverse = leaf.obstruction === 'reverse';
     return {
       ...state,
       active: reverse ? !state.active : state.active,
@@ -124,6 +133,11 @@ export class Interactions {
         leaf &&
         (placementRevision === undefined ||
           !(leaf.step > 0) ||
+          ![leaf.step, leaf.open, leaf.closed, leaf.initial, ...leaf.pivot, ...leaf.axis].every(
+            Number.isFinite,
+          ) ||
+          (leaf.motion === 'hinge' &&
+            Math.abs(new THREE.Vector3(...leaf.axis).lengthSq() - 1) > 1e-10) ||
           (old && old.placementRevision !== placementRevision))
       )
         continue;
@@ -153,8 +167,7 @@ export class Interactions {
         if (item.exclusive && state.active) continue;
         const score = interactionScore(world, view, item);
         if (score === undefined) continue;
-        const stay =
-          old && interactionKey(old.target) === interactionKey(item.target);
+        const stay = old && interactionKey(old.target) === interactionKey(item.target);
         const rank = score + (stay ? 300 : 0);
         if (rank <= best) continue;
         best = rank;
@@ -162,51 +175,39 @@ export class Interactions {
           actor: view.actor,
           target: item.target,
           prompt: item.prompt,
-          phase: stay ? "stay" : "enter",
+          phase: stay ? 'stay' : 'enter',
         };
       }
       if (chosen) next.set(key, chosen);
     }
     for (const [key, old] of this.focus)
-      if (next.get(key)?.phase !== "stay")
-        events.push({ ...old, phase: "exit" });
+      if (next.get(key)?.phase !== 'stay') events.push({ ...old, phase: 'exit' });
     this.focus = next;
     return events.concat([...next.values()]);
   }
 
   private resolve(
     command: InteractionCommand,
-    permit: InteractionStep["permit"],
+    permit: InteractionStep['permit'],
   ): InteractionResult {
     const key = interactionKey(command.actor),
       slot = this.slots.get(interactionKey(command.target));
-    const result = (status: InteractionResult["status"]) => ({
-      command,
-      status,
-      state: slot?.state,
-    });
+    const result = (status: InteractionResult['status']) => ({ command, status });
     if (
       !Number.isSafeInteger(command.sequence) ||
       command.sequence <= (this.sequences.get(key) ?? 0)
     )
-      return result("stale");
+      return result('stale');
     this.sequences.set(key, command.sequence);
-    if (!slot || slot.state.revision !== command.expectedRevision)
-      return result("stale");
+    if (!slot || slot.state.revision !== command.expectedRevision) return result('stale');
     const focus = this.focus.get(key);
-    if (
-      !focus ||
-      interactionKey(focus.target) !== interactionKey(command.target)
-    )
-      return result("denied");
+    if (!focus || interactionKey(focus.target) !== interactionKey(command.target))
+      return result('denied');
     const { item, state } = slot;
-    const use = command.action === "use";
-    if (
-      use &&
-      (item.occupied || state.moving || (item.exclusive && state.active))
-    )
-      return result("busy");
-    if (!permit(command)) return result("denied");
+    const use = command.action === 'use';
+    if (use && (item.occupied || state.moving || (item.exclusive && state.active)))
+      return result('busy');
+    if (!permit(command)) return result('denied');
     if (use)
       slot.state = {
         ...state,
@@ -215,7 +216,7 @@ export class Interactions {
         moving: !!item.leaf,
         blocked: false,
       };
-    return result("accepted");
+    return result('accepted');
   }
 
   private move(world: InteractionWorld, input: InteractionStep) {
@@ -230,13 +231,9 @@ export class Interactions {
         state,
         item: { leaf, passage },
       } = slot;
-      const traversable =
-        !!passage && world.spatial.query(passage).status === "miss";
+      const traversable = !!passage && world.spatial.query(passage).status === 'miss';
       const placementRevision = leaf && world.leafRevision(leaf.placement);
-      if (
-        state.traversable !== traversable ||
-        state.placementRevision !== placementRevision
-      )
+      if (state.traversable !== traversable || state.placementRevision !== placementRevision)
         slot.state = {
           ...state,
           traversable,
@@ -247,21 +244,18 @@ export class Interactions {
   }
 
   step(world: InteractionWorld, input: InteractionStep) {
-    if (
-      this.stepping ||
-      !Number.isSafeInteger(input.tick) ||
-      input.tick <= this.tick
-    )
-      throw new Error("Invalid interaction step");
+    if (this.stepping || !Number.isSafeInteger(input.tick) || input.tick <= this.tick) return;
     this.stepping = true;
     this.tick = input.tick;
     try {
       this.sync(world, input.targets);
       const focus = this.discover(world, input.views);
-      const results = input.commands.map((command) =>
-        this.resolve(command, input.permit),
-      );
+      const decisions = input.commands.map((command) => this.resolve(command, input.permit));
       this.move(world, input);
+      const results = decisions.map(({ command, status }): InteractionResult => {
+        const state = this.state(command.target);
+        return { command, status: state ? status : 'stale', state };
+      });
       return { tick: this.tick, focus, results };
     } finally {
       this.stepping = false;

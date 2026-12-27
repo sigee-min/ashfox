@@ -22,6 +22,7 @@ import {
   Combat,
   EntitySimulation,
   GameplayView,
+  Interactions,
   Mounts,
   type MountBody,
   type MountPort,
@@ -138,6 +139,38 @@ const readBack = async (root: string): Promise<void> => {
     assert.equal(spatial.poseLeaf(pose), 1);
     assert.equal(spatial.poseLeaf(pose), undefined);
     assert.equal(spatial.leafRevision(peer!.id), 0);
+    const actor = { id: 'viewer', generation },
+      target = { id: 'token', generation };
+    const use = new Interactions(),
+      world = {
+        spatial,
+        leafRevision: spatial.leafRevision.bind(spatial),
+        poseLeaf: spatial.poseLeaf.bind(spatial),
+      };
+    const command = { actor, target, expectedRevision: 0, action: 'use', sequence: 1 } as const;
+    const peerActor = { ...actor, id: 'peer' };
+    const inspect = { ...command, actor: peerActor, action: 'inspect' } as const;
+    const view = {
+      actor,
+      eye: ground.origin,
+      forward: [0, -1, 0],
+      reach: 3,
+      minCosine: 0.9,
+    } as const;
+    const input = {
+      tick: 1,
+      views: [view, { ...view, actor: peerActor }],
+      bodies: [],
+      targets: [{ target, prompt: 'Take', point: [-0.5, 99, -0.5], exclusive: true }],
+      commands: [inspect, inspect, command, command, { ...command, actor: peerActor, sequence: 2 }],
+      permit: () => true,
+    } as const;
+    const result = use.step(world, input)!;
+    assert.deepEqual(
+      result.results.map((r) => r.status),
+      ['accepted', 'stale', 'accepted', 'stale', 'stale'],
+    );
+    assert.equal(use.step(world, { ...input, tick: 2, targets: [] })!.focus[0]!.phase, 'exit');
     const beforeReload = reads;
     await spatial.load(-1, -1);
     assert.equal(reads, beforeReload);

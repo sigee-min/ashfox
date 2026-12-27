@@ -3,9 +3,9 @@
 //! order. Grant only on an accepted use after the step, never inside permission.
 use super::SpatialReader;
 use crate::foundation::regional::{
-    LeafMotion,
+    LeafMotion, RegionalLeaf,
     spatial::{
-        Layer, Path, Probe, SpatialAllowance, SpatialQuery, SpatialScratch, SpatialWorld,
+        Instance, Layer, Path, Probe, SpatialAllowance, SpatialQuery, SpatialScratch, SpatialWorld,
         StructurePose,
     },
 };
@@ -44,6 +44,39 @@ pub struct InteractionLeaf {
     pub step: f64,
     /// Response to a blocked sweep.
     pub obstruction: Obstruction,
+}
+impl InteractionLeaf {
+    /// Bind the sweep to a decoded placement. Set initial on restoration.
+    pub fn bind(
+        instance: &Instance<'_>,
+        spec: &RegionalLeaf,
+        block_meters: f64,
+        closed: f64,
+        open: f64,
+        step: f64,
+        obstruction: Obstruction,
+    ) -> Option<Self> {
+        let pivot = instance
+            .root
+            .point(instance.body.frames.get(&spec.id)?.pos.into());
+        let mut axis =
+            bevy::math::DMat3::from_cols_array_2d(&instance.root.basis) * V::from(spec.axis);
+        if spec.motion == LeafMotion::Slide {
+            axis *= block_meters / 16.;
+        }
+        Some(Self {
+            placement: instance.id.clone(),
+            id: spec.id.clone(),
+            pivot,
+            axis,
+            motion: spec.motion,
+            initial: spec.rest,
+            closed,
+            open,
+            step,
+            obstruction,
+        })
+    }
 }
 /// Game-defined use point. Replace the owner on a new lifetime.
 pub struct Interactable {
@@ -144,7 +177,7 @@ pub struct InteractionResult {
     pub command: InteractionCommand,
     /// Decision.
     pub status: InteractionStatus,
-    /// Snapshot immediately after this command.
+    /// Final state after all placement writes and clearance casts.
     pub state: Option<InteractionState>,
 }
 /// Focus lifetime.
@@ -262,7 +295,13 @@ impl Interactions {
                     continue;
                 };
                 if l.step <= 0.
-                    || !l.step.is_finite()
+                    || ![l.step, l.open, l.closed, l.initial]
+                        .into_iter()
+                        .all(f64::is_finite)
+                    || !l.pivot.is_finite()
+                    || !l.axis.is_finite()
+                    || (l.motion == LeafMotion::Hinge
+                        && (l.axis.length_squared() - 1.).abs() > 1e-10)
                     || old.is_some_and(|o| o.placement_revision != Some(rev))
                 {
                     continue;
@@ -385,6 +424,12 @@ impl Interactions {
             };
             let goal = if s.active { l.open } else { l.closed };
             let delta = goal - s.value;
+            s.revision += 1;
+            if delta == 0. {
+                s.moving = false;
+                s.blocked = false;
+                continue;
+            }
             let value = if delta.abs() <= l.step {
                 goal
             } else {
@@ -395,7 +440,6 @@ impl Interactions {
                 scratch,
                 allowance,
             };
-            s.revision += 1;
             s.blocked = input
                 .bodies
                 .iter()
@@ -462,16 +506,22 @@ impl Interactions {
             },
             &input,
         );
-        let results = input
+        let mut results: Vec<_> = input
             .commands
             .iter()
             .map(|c| InteractionResult {
                 command: c.clone(),
                 status: self.resolve(c, &input),
-                state: self.state(&c.target),
+                state: None,
             })
             .collect();
         self.motion(world, scratch, allowance, &input);
+        for result in &mut results {
+            result.state = self.state(&result.command.target);
+            if result.state.is_none() {
+                result.status = InteractionStatus::Stale;
+            }
+        }
         Some(InteractionEvents {
             tick: self.tick,
             focus,

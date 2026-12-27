@@ -686,6 +686,50 @@ fn capsule_travel() {
     frame.mode = GameplayMode::Overhead;
     let pose = view.update(&mut reader, frame, 0.02, 0.1, 2.).unwrap();
     assert!(pose.occluded && (pose.position.x - 5.).abs() < 1e-9);
+    let mut interactions = Interactions::default();
+    let target = AshfoxInstance {
+        key: AssetKey::new("token").unwrap(),
+        owner: 1,
+    };
+    let cmd = InteractionCommand {
+        actor: scout.clone(),
+        target: target.clone(),
+        sequence: 1,
+        expected_revision: 0,
+        action: InteractionAction::Use,
+    };
+    let mut scratch = w.scratch();
+    let events = interactions
+        .step(
+            &mut w,
+            &mut scratch,
+            &mut allowance,
+            InteractionStep {
+                tick: 1,
+                views: &[InteractionView {
+                    actor: scout.clone(),
+                    eye: frame.pivot,
+                    forward: DVec3::X,
+                    reach: 2.,
+                    min_cosine: 0.9,
+                }],
+                targets: &[Interactable {
+                    target,
+                    point: frame.pivot + DVec3::X,
+                    prompt: "Take".into(),
+                    occupied: false,
+                    exclusive: true,
+                    leaf: None,
+                    passage: None,
+                }],
+                bodies: &[],
+                commands: &[cmd.clone(), cmd],
+                permit: &|_| true,
+            },
+        )
+        .unwrap();
+    assert_eq!(events.results[0].status, InteractionStatus::Accepted);
+    assert_eq!(events.results[1].status, InteractionStatus::Stale);
     let mut app = build_server_app(AssetPlugin::default());
     app.insert_resource(w).update();
     let w = app.world_mut();
