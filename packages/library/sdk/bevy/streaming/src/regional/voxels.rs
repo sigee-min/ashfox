@@ -289,8 +289,13 @@ impl Generation<'_> {
         Ok(Catalogue { blocks, grids })
     }
 }
+pub struct Layout<'a> {
+    pub tiles: Vec<Tile<'a>>,
+    sections: Vec<Vec<usize>>,
+}
+
 impl Catalogue<'_> {
-    pub fn tiles(&self, placements: &[(usize, Placement)]) -> Result<Vec<Tile<'_>>, Error> {
+    pub fn layout(&self, placements: &[(usize, Placement)]) -> Result<Layout<'_>, Error> {
         let mut tiles = Vec::new();
         for &(section, placement) in placements {
             let start = self.grids.partition_point(|g| g.section < section);
@@ -299,15 +304,27 @@ impl Catalogue<'_> {
                 return Err(Error::Unavailable);
             }
             for g in &self.grids[start..end] {
-                tiles.push(Tile {
-                    key: g.key,
-                    placement,
-                    base: Some(g.ids.as_ref()),
-                    lighting: g.lighting,
-                });
+                tiles.push((
+                    section,
+                    Tile {
+                        key: g.key,
+                        placement,
+                        base: Some(g.ids.as_ref()),
+                        lighting: g.lighting,
+                    },
+                ));
             }
         }
-        tiles.sort_unstable_by_key(|t| (t.placement.id, t.key));
-        Ok(tiles)
+        tiles.sort_unstable_by_key(|(_, t)| (t.placement.id, t.key));
+        let mut sections = vec![Vec::new(); self.grids.last().map_or(0, |g| g.section + 1)];
+        let tiles = tiles
+            .into_iter()
+            .enumerate()
+            .map(|(i, (section, t))| {
+                sections[section].push(i);
+                t
+            })
+            .collect();
+        Ok(Layout { tiles, sections })
     }
 }

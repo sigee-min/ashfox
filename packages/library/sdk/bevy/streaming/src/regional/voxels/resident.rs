@@ -1,8 +1,8 @@
 //! The stream already selects the first complete cover and subsequent refinements.
 //! A job borrows the verified bytes until its entire revision is retired.
 use super::{
-    Generation,
-    core::{Budget, Error, Placement, Revision, Tile, World},
+    Generation, Layout,
+    core::{Budget, CELLS, Error, GROUND_CORNERS, Placement, Revision, World},
 };
 use bevy::tasks::{AsyncComputeTaskPool, Task};
 use std::{future::Future, pin::Pin, sync::Arc};
@@ -18,7 +18,7 @@ pub struct Input {
 /// The active query world and its immutable render inputs have the same lifetime.
 pub struct Resident<'a> {
     pub world: World<'a>,
-    pub tiles: &'a [Tile<'a>],
+    pub layout: &'a Layout<'a>,
     pub materials: &'a [u32],
     pub generation: &'a Generation<'a>,
 }
@@ -46,7 +46,7 @@ pub fn prepare<T: Send + 'static>(
             placements.extend(source.placements.iter().map(|p| (id, *p)));
         }
         let catalog = data.link()?;
-        let tiles = catalog.tiles(&placements)?;
+        let layout = catalog.layout(&placements)?;
         let materials = data
             .materials
             .iter()
@@ -58,13 +58,43 @@ pub fn prepare<T: Send + 'static>(
             generation,
             revision: serial,
         };
-        let live = World::new(revision, &catalog.blocks, &tiles, budget)?;
+        let live = World::new(revision, &catalog.blocks, &layout.tiles, budget)?;
         run(Resident {
             world: live,
-            tiles: &tiles,
+            layout: &layout,
             materials: &materials,
             generation: &data,
         })
         .await
     })
+}
+
+impl Layout<'_> {
+    /// Cold lighting reads one shared linked world, including neighbouring
+    /// sections. Each task owns one pair of scratch pages and writes only its
+    /// section's exposed ranges. Return after all workers finish.
+    pub fn illuminate(
+        &self,
+        world: &World,
+        emit: impl Fn(usize, &[u8]) -> Result<(), Error> + Sync,
+    ) -> Result<(), Error> {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        let pool = AsyncComputeTaskPool::get();
+        let next = AtomicUsize::new(0);
+        let jobs = pool.scope(|scope| {
+            for _ in 0..pool.thread_num().min(self.sections.len()) {
+                scope.spawn(async {
+                    let mut shell = vec![[0; 2]; 6 * CELLS];
+                    let mut terrain = vec![[0; 4]; GROUND_CORNERS];
+                    while let Some(indices) =
+                        self.sections.get(next.fetch_add(1, Ordering::Relaxed))
+                    {
+                        world.light_section(indices, &mut shell, &mut terrain, &emit)?;
+                    }
+                    Ok(())
+                });
+            }
+        });
+        jobs.into_iter().collect()
+    }
 }

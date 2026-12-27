@@ -1,6 +1,7 @@
 //! One arena per resident generation. A mesh tag selects one of two geometry
 //! ranges and independently one of two light ranges. Never overwrite a range
 //! referenced by the current picture. Bevy owns view, shadow and depth draws.
+use crate::regional::voxels::Layout;
 use ashfox_voxel_core::{
     Anchor, Bounds, Brick, Budget, CELLS, Error, GROUND_CORNERS, Lighting, Pending, Quad, Revision,
     Tile, World, ground_lattice,
@@ -310,33 +311,31 @@ impl<'a> Arena<'a> {
     pub fn populate(
         &mut self,
         world: &World<'a>,
-        tiles: &[Tile],
+        layout: &Layout,
         materials: &[u32],
     ) -> Result<&[Draw], Error> {
         if self.revision.is_some() || self.lost.load(Ordering::Acquire) {
             return Err(Error::Unavailable);
         }
-        if tiles.len() != self.active.len() {
+        if layout.tiles.len() != self.active.len() {
             return Err(Error::Invalid);
         }
         self.reset();
-        for (i, t) in tiles.iter().enumerate() {
-            let Some((brick, quads)) = world.geometry(i) else {
-                continue;
+        for (i, t) in layout.tiles.iter().enumerate() {
+            let draw = match world.geometry(i) {
+                Some((brick, quads)) => {
+                    self.geometry(i, brick, quads, materials, t.placement.yaw())?
+                }
+                None => self.active[i],
             };
-            if quads.is_empty() {
-                continue;
-            }
-            let mut draw = self.geometry(i, brick, quads, materials, t.placement.yaw())?;
-            self.light(
-                &mut draw,
-                t.lighting,
-                quads,
-                |out| world.shade(i, out),
-                |at, f| world.corner(i, at, f),
-            )?;
             self.next.push((i, draw));
         }
+        layout.illuminate(world, |i, bytes| {
+            let draw = self.next[i].1;
+            let base = draw.base.ok_or(Error::Unavailable)? + 2 * (self.stride - self.light_words);
+            self.write(draw.bank, base, bytes);
+            Ok(())
+        })?;
         self.fence()?;
         self.exchange();
         self.revision = Some(world.revision());
