@@ -302,14 +302,18 @@ fn vertex(input: Vertex, @if(WATER_SKY) @location(8) sky: vec4<u32>) -> WaterSur
 }
 
 @if(DEPTH_PREPASS && VIEW_TRANSMISSION_TEXTURE)
-fn scene_pixel(p: vec3<f32>) -> vec3<f32> {
+fn scene_pixel(p: vec3<f32>, extend: bool, bed: bool) -> vec3<f32> {
     let clip = position_world_to_clip(p);
     if clip.w <= 0.0 { return vec3<f32>(0.0); }
     let ndc = clip.xyz / clip.w;
-    if any(abs(ndc.xy) >= vec2<f32>(1.0)) || ndc.z <= 0.0 || ndc.z > 1.0 {
+    if (!extend && any(abs(ndc.xy) >= vec2<f32>(1.0))) || ndc.z <= 0.0 || ndc.z > 1.0 {
         return vec3<f32>(0.0);
     }
-    return vec3<f32>(view.viewport.xy + ndc_to_frag_coord(ndc.xy), ndc.z);
+    // Continue silhouettes at the nearest visible depth. Mirror the bed
+    // footprint back into the image to avoid extruding one row of texels.
+    let covered = select(ndc.xy, sign(ndc.xy) * (1.0 - abs(1.0 - abs(ndc.xy))), bed);
+    let pixel = clamp(ndc_to_frag_coord(covered), vec2<f32>(0.5), view.viewport.zw - 0.5);
+    return vec3<f32>(view.viewport.xy + pixel, ndc.z);
 }
 
 // Only the first front-to-back crossing can be visible. A silhouette jump
@@ -319,7 +323,7 @@ fn reflected_scene(p: vec3<f32>, r: vec3<f32>, env: vec3<f32>, footprint: f32) -
     var near = 0.0;
     var far = max(0.12, 2.0 * footprint);
     for (var i = 0; i < 12; i++) {
-        let pixel = scene_pixel(p + far * r);
+        let pixel = scene_pixel(p + far * r, r.y > 0.0, false);
         if pixel.z == 0.0 { break; }
         let d = prepass_depth(vec4<f32>(pixel, 1.0), 0u);
         if d >= pixel.z {
@@ -327,7 +331,7 @@ fn reflected_scene(p: vec3<f32>, r: vec3<f32>, env: vec3<f32>, footprint: f32) -
             var depth = d;
             for (var j = 0; j < 5; j++) {
                 let mid = 0.5 * (near + far);
-                let probe = scene_pixel(p + mid * r);
+                let probe = scene_pixel(p + mid * r, r.y > 0.0, false);
                 let z = prepass_depth(vec4<f32>(probe, 1.0), 0u);
                 if z >= probe.z {
                     far = mid;
@@ -337,9 +341,7 @@ fn reflected_scene(p: vec3<f32>, r: vec3<f32>, env: vec3<f32>, footprint: f32) -
             }
             let error = depth_ndc_to_view_z(depth) - depth_ndc_to_view_z(hit.z);
             if error > far - near + 0.05 || far < footprint { break; }
-            let edge = abs(frag_coord_to_ndc(vec4<f32>(hit, 1.0)).xy);
-            let rgb = textureLoad(view_transmission_texture, vec2<i32>(hit.xy), 0).rgb;
-            return vec4<f32>(mix(rgb, env, smoothstep(0.9, 1.0, max(edge.x, edge.y))), far);
+            return vec4<f32>(textureLoad(view_transmission_texture, vec2<i32>(hit.xy), 0).rgb, far);
         }
         near = far;
         far *= 1.82;
@@ -413,7 +415,7 @@ fn fragment(in: WaterSurface) -> FragmentOutput {
         if sheet { path = vertical / max(abs(dot(direction, face)), 0.001); }
         var bed_p = p + direction * path;
         if !tir && path > 0.0 && (!below || valid) {
-            let pixel = scene_pixel(bed_p);
+            let pixel = scene_pixel(bed_p, false, false);
             if pixel.z > 0.0 {
                 let z = prepass_depth(vec4<f32>(pixel, 1.0), 0u);
                 if z > 0.0 && z < in.pixel.z {
@@ -447,10 +449,21 @@ fn fragment(in: WaterSurface) -> FragmentOutput {
             // The aerial pass owns camera-to-surface extinction. Only the
             // reflected leg travels through additional water here.
             let scatter = optics.scatter_albedo * (sun + sky);
-            let bounce = reflected_scene(p, r, env, footprint);
-            let boundary = (in.channels.x / 64.0) / max(-r.y, 0.001);
-            let travel = select(boundary, bounce.w, bounce.w > 0.0);
-            let reflected = mix(scatter, bounce.rgb, exp(-ext * travel));
+            let bounce = reflected_scene(p, r, scatter, footprint);
+            let depth = in.channels.x / 64.0;
+            var travel = bounce.w;
+            var bottom = bounce.rgb;
+            if travel == 0.0 && depth > 0.0 && r.y < 0.0 {
+                travel = depth / -r.y;
+                let pixel = scene_pixel(p + travel * r, true, true);
+                if pixel.z > 0.0 {
+                    let z = prepass_depth(vec4<f32>(pixel, 1.0), 0u);
+                    if z > 0.0 && position_ndc_to_world(vec3<f32>(frag_coord_to_ndc(vec4<f32>(pixel, 1.0)).xy, z)).y < p.y {
+                        bottom = textureLoad(view_transmission_texture, vec2<i32>(pixel.xy), 0).rgb;
+                    }
+                }
+            }
+            let reflected = mix(scatter, bottom, exp(-ext * travel));
             var transmitted = bed;
             @if(ENVIRONMENT_MAP) {
                 if !tir && !valid {

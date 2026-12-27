@@ -156,6 +156,7 @@ vec4 ashfoxTestWaveSurface() {
       ssrSettled: number[];
       ssrDepth: number[];
       foreground: number[][];
+      snell: number[][];
       worldValid: number[];
       soloValid: number[];
       envValid: [number, number, number];
@@ -229,6 +230,19 @@ vec4 ashfoxTestWaveSurface() {
         mat.uniforms.uSunDir.value.set(0.3, 0.35, -0.8).normalize();
         mat.uniforms.uSunColor.value.set(1, 0.92, 0.82);
         const clearMiss = readCenter();
+        mat.uniforms.uIsUnderwater.value = 1;
+        const snell = [-1, -5].flatMap(y => {
+          cam.position.set(0, y, 3); cam.lookAt(0, 0, 0);
+          return [0, 1].map(x => {
+            mat.uniforms.uSkyColor.value.setRGB(x, x, x);
+            mat.uniforms.uHorizonColor.value.setRGB(x, x, x);
+            return readCenter();
+          });
+        });
+        mat.uniforms.uIsUnderwater.value = 0;
+        mat.uniforms.uSkyColor.value.set(0.047, 0.177, 0.543);
+        mat.uniforms.uHorizonColor.value.set(0.624, 0.776, 0.93);
+        cam.position.set(0, 0.65, 3.5); cam.lookAt(0, 0, -1.5);
         mat.uniforms.uAerialHorizonBase.value.set(0.299, 0.288, 0.287);
         mat.uniforms.uAerialHorizonRayleigh.value.set(6.6, 5.4, 3.7);
         mat.uniforms.uAerialUpperRayleigh.value.set(4.2, 4.7, 4.2);
@@ -498,7 +512,7 @@ vec4 ashfoxTestWaveSurface() {
         bed.geometry.dispose(); (bed.material as THREE.Material).dispose(); post.geometry.dispose(); (post.material as THREE.Material).dispose();
         for (const v of oVariants.values()) v.dispose(); oGeo.dispose();
         rt.dispose(); mat.dispose(); geo.dispose(); renderer.dispose();
-        return { underground, poseCellar, day, night, clearMiss, ash, ashReplay, glint, waterState, ssrFallback, ssrCut, ssrCut2, ssrSettled, ssrDepth, foreground, worldValid, soloValid, envValid: [vClear1, vOvercast, vClear2], poseWeather, poseParentIn, poseDirectIn, poseStillIn, poseParentOut, poseStillOut, under, aer, cloudOpt, cloudDetach, glsl3Out };
+        return { underground, poseCellar, day, night, clearMiss, ash, ashReplay, glint, waterState, ssrFallback, ssrCut, ssrCut2, ssrSettled, ssrDepth, foreground, snell, worldValid, soloValid, envValid: [vClear1, vOvercast, vClear2], poseWeather, poseParentIn, poseDirectIn, poseStillIn, poseParentOut, poseStillOut, under, aer, cloudOpt, cloudDetach, glsl3Out };
       }
     `,
       await regionalFixture(),
@@ -520,6 +534,9 @@ vec4 ashfoxTestWaveSurface() {
       pixels.ssrSettled[0]! > pixels.ssrCut[0]! + 0.05,
       `temporal SSR gated on cut: cut=${pixels.ssrCut} settled=${pixels.ssrSettled} state=${pixels.waterState}`,
     );
+    const [tirA, tirB, skyA, skyB] = pixels.snell;
+    assert.deepEqual(tirA, tirB, 'sky cannot enter a totally reflected ray');
+    assert.notDeepEqual(skyA, skyB, 'sky enters the Snell window');
     const [frontA, frontB, bedA, bedB] = pixels.foreground;
     assert.deepEqual(frontA, frontB, 'foreground colour cannot refract');
     assert.notDeepEqual(bedA, bedB, 'a visible bed does transmit colour');
