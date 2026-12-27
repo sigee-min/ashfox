@@ -242,12 +242,13 @@ void withTempDir('ashfox-packs-', async (temp) => {
   // A game pack carries a world whole: the index of its generation names those files.
   const harbor = path.join(temp, 'harbor');
   const module = [{ subpath: './kit', path: 'kit.ashfox' }];
-  const world = (view: string) => ({
+  const gate = 'preview gate { at = (20m, 20m, 20m); target = (0m, 8m, 0m); }';
+  const world = (view: string, side = 64, hill = '', seed = 7) => ({
     'assets/worlds/kit.ashfox': `ashfox 1 module kit { import "std/world/surface/terrain" as ground;
-      export terrain land { base = 7m; relief = 2m; sea = 0m; top = ground.GrassTopSurface; } }`,
+      export terrain land { base = 8m; relief = 2m; sea = 0m; top = ground.GrassTopSurface; ${hill} } }`,
     'assets/worlds/gusts.ashfox': `ashfox 1 world gusts { import "./kit.ashfox" as k;
-      seed = 7; block = 1m; eye_above = 16m; travel = (64m, 64m); projection_scale = 107;
-      terrain ground { preset = k.land; size = (64m, 64m); } ${view} }`,
+      seed = ${seed}; block = 4m; eye_above = 16m; travel = (${side}m, ${side}m); projection_scale = 107;
+      terrain ground { preset = k.land; size = (${side}m, ${side}m); } ${view} }`,
   });
   const gusts = writeWorkspace(harbor, {
     name: 'world-pack-test',
@@ -268,10 +269,37 @@ void withTempDir('ashfox-packs-', async (temp) => {
         assets: [{ id: 'gusts', source: 'world', path: 'world' }],
       },
     ],
-    files: world('preview gate { at = (20m, 20m, 20m); target = (0m, 8m, 0m); }'),
+    files: world(gate),
   });
   success(await workspaceReport('build', gusts));
   success(await workspaceReport('check', path.join(harbor, 'dist/build')));
+  const file = path.join(harbor, 'assets/worlds/gusts.ashfox');
+  const hill = 'landform tor { kind = ridge; at = (96m, 96m); radius = 16m; delta = 4m; }';
+  for (const jobs of ['1', '4']) {
+    const build = async (side: number, edit = '') => {
+      writeFiles(harbor, world(gate, side, edit, Number(jobs)));
+      const env = { ...process.env, ASHFOX_JOBS: jobs };
+      const result = success(await workspaceReport('build', file, env));
+      const header = fs
+        .readFileSync(path.join(result.directory, 'index.jsonl'), 'utf8')
+        .split('\n')[0]!;
+      const { minTx, maxTx, minTz, maxTz } = JSON.parse(header).bounds;
+      return {
+        area: (maxTx - minTx) * (maxTz - minTz),
+        rss: process.resourceUsage().maxRSS,
+        tile: result.reuse.tile,
+        arrays: result.arrays.terrain.bytes,
+      };
+    };
+    const base = await build(128);
+    const small = await build(256);
+    const large = await build(512);
+    assert.ok(large.area >= 10 * base.area);
+    assert.ok(large.rss <= 1.15 * small.rss, JSON.stringify({ jobs, small, large }));
+    assert.ok(large.arrays <= 1.15 * small.arrays);
+    const { tile } = await build(512, hill);
+    assert.ok(tile.hits > 0 && tile.misses > 0 && tile.misses < large.tile.misses);
+  }
   // Check refuses what a build would, with the same code and place.
   writeFiles(harbor, world(''));
   const [checked, refused] = [

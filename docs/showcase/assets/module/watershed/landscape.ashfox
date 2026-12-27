@@ -1,0 +1,93 @@
+ashfox 1
+module watershed {
+  import "std/world/terrain/landscapes" as land;
+  import "std/world/surface/terrain" as ground;
+  import "std/world/prop/countryside" as plants;
+
+  export surface heath {
+    patch = 7b;
+    layer grass { block = ground.GrassTopSurface; weight = 12; }
+    layer moss { block = ground.MossSurface; weight = 3; }
+    layer lichen { block = ground.TundraLichenSurface; weight = 2; }
+    decoration { use = plants.tuft; density = 0.045; }
+  }
+  export surface shingle {
+    patch = 4b;
+    layer stones { block = ground.RiverbedPebbleSurface; weight = 6; }
+    layer sand { block = ground.BeachSandSurface; weight = 4; }
+    layer outcrop { block = ground.AlpineRockSurface; weight = 1; }
+  }
+
+  export terrain firth {
+    base = 13m; relief = 3m; sea = 6m;
+    top = heath; soil = land.earth; soil_depth = 0.5m;
+    rock = land.rock; rock_slope = 1;
+    shore = shingle; shore_width = 3b; bed = land.pebble_bed;
+
+    // The cirque opens south between the needle and the horn.
+    landform divide { kind = ridge; at = (-24m, -425m); radius = 516m; delta = 74m; }
+    landform west_wall { kind = ridge; at = (-182m, -294m); radius = 189m; delta = 101m; }
+    landform needle { kind = ridge; at = (-128m, -285m); radius = 52m; delta = 54m; }
+    landform saddle { kind = ridge; at = (-70m, -328m); radius = 85m; delta = 44m; }
+    landform cirque { kind = basin; at = (0m, -273m); radius = 83m; delta = 29m; }
+    landform horn { kind = ridge; at = (74m, -301m); radius = 99m; delta = 62m; }
+    landform east_wall { kind = ridge; at = (136m, -231m); radius = 159m; delta = 50m; }
+    landform scree { kind = ridge; at = (84m, -174m); radius = 81m; delta = 21m; }
+    landform high_spur { kind = ridge; at = (112m, -275m); radius = 45m; delta = 46m; }
+    landform east_crags { kind = ridge; at = (156m, -213m); radius = 55m; delta = 49m; }
+    landform scar { kind = basin; at = (122m, -206m); radius = 40m; delta = 17m; }
+    landform fang { kind = ridge; at = (76m, -236m); radius = 28m; delta = 22m; }
+    landform notch { kind = basin; at = (47m, -263m); radius = 32m; delta = 13m; }
+    landform shelf { kind = ridge; at = (-42m, -216m); radius = 28m; delta = 19m; }
+    landform spillway { kind = basin; at = (0m, -211m); radius = 57m; delta = 17m; }
+    landform ledge { kind = ridge; at = (-54m, -176m); radius = 70m; delta = 13m; }
+    landform gorge { kind = basin; at = (6m, -152m); radius = 53m; delta = 12m; }
+    landform foot { kind = basin; at = (12m, -104m); radius = 57m; delta = 8m; }
+    landform strand { kind = basin; at = (25m, -49m); radius = 65m; delta = 6m; }
+    landform elbow { kind = basin; at = (28m, 7m); radius = 60m; delta = 4m; }
+
+    // Successive shelves above the bend.
+    landform bench { kind = ridge; at = (103m, -57m); radius = 94m; delta = 22m; }
+    landform upper_step { kind = ridge; at = (131m, -48m); radius = 65m; delta = 14m; }
+    landform lower_step { kind = ridge; at = (93m, 25m); radius = 59m; delta = 7m; }
+    landform orchard_bank { kind = ridge; at = (129m, 7m); radius = 37m; delta = 9m; }
+    landform ravine { kind = basin; at = (117m, -11m); radius = 28m; delta = 6m; }
+    landform west_fell { kind = ridge; at = (-242m, -76m); radius = 155m; delta = 52m; }
+    landform hollow { kind = basin; at = (-198m, -28m); radius = 58m; delta = 12m; }
+    landform moor { kind = ridge; at = (-217m, 111m); radius = 109m; delta = 21m; }
+
+    // A gravel bar divides the low salt marsh.
+    landform inlet { kind = basin; at = (10m, 77m); radius = 63m; delta = 4m; }
+    landform fork { kind = basin; at = (9m, 130m); radius = 72m; delta = 6m; }
+    landform west_arm { kind = basin; at = (-16m, 167m); radius = 47m; delta = 7m; }
+    landform east_arm { kind = basin; at = (46m, 160m); radius = 51m; delta = 7m; }
+    landform reed_bar { kind = ridge; at = (15m, 180m); radius = 31m; delta = 5m; }
+    landform west_cut { kind = basin; at = (-19m, 204m); radius = 34m; delta = 5m; }
+    landform east_cut { kind = basin; at = (51m, 207m); radius = 33m; delta = 5m; }
+
+    // Deep cuts leave isolated stacks off the west cape.
+    landform sea { kind = basin; at = (0m, 810m); radius = 760m; delta = 57m; }
+    landform sound { kind = basin; at = (-181m, 415m); radius = 264m; delta = 20m; }
+    landform cape { kind = ridge; at = (-124m, 228m); radius = 83m; delta = 33m; }
+    landform cleft { kind = basin; at = (-92m, 247m); radius = 44m; delta = 22m; }
+    landform stack { kind = ridge; at = (-75m, 267m); radius = 18m; delta = 22m; }
+    landform skerry { kind = ridge; at = (-55m, 274m); radius = 12m; delta = 14m; }
+    landform bluff { kind = ridge; at = (163m, 207m); radius = 98m; delta = 39m; }
+    landform cove { kind = basin; at = (123m, 218m); radius = 39m; delta = 16m; }
+    landform isle { kind = ridge; at = (68m, 269m); radius = 49m; delta = 20m; }
+
+    // Outer ranges and the islands across the sound.
+    landform eastern_range { kind = ridge; at = (475m, -314m); radius = 355m; delta = 79m; }
+    landform far_tor { kind = ridge; at = (382m, -256m); radius = 149m; delta = 31m; }
+    landform twin { kind = ridge; at = (337m, -237m); radius = 70m; delta = 41m; }
+    landform east_pass { kind = basin; at = (398m, -281m); radius = 77m; delta = 25m; }
+    landform backbone { kind = ridge; at = (463m, -212m); radius = 98m; delta = 57m; }
+    landform tooth { kind = ridge; at = (433m, -184m); radius = 37m; delta = 22m; }
+    landform foothill { kind = ridge; at = (247m, -197m); radius = 96m; delta = 39m; }
+    landform tarn { kind = basin; at = (276m, -239m); radius = 49m; delta = 13m; }
+    landform western_range { kind = ridge; at = (-552m, -370m); radius = 427m; delta = 141m; }
+    landform offshore { kind = ridge; at = (-402m, 502m); radius = 169m; delta = 70m; }
+    landform east_sea { kind = basin; at = (603m, 764m); radius = 628m; delta = 72m; }
+    landform west_sea { kind = basin; at = (-653m, 711m); radius = 579m; delta = 67m; }
+  }
+}

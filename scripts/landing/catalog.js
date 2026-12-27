@@ -78,6 +78,12 @@ const captions = {
     'Stone quays, timber piers, and terraced roofs climb toward a coastal ridge.',
     '돌 부두와 나무 선착장, 계단식 지붕이 해안 능선을 따라 이어집니다.',
   ],
+  watershed_frontier: [
+    '물길을 따라',
+    'nature',
+    'Follow the river from a mountain lake past two villages to the tidal flats.',
+    '산정 호수에서 두 마을을 지나 갯벌까지 강을 따라 내려가 보세요.',
+  ],
   aurora_pulse: [
     '오로라 파동',
     'fantasy',
