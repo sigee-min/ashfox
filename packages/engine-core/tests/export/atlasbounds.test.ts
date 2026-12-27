@@ -1163,8 +1163,8 @@ registerTest(
       assert.ok(Math.abs((mr[o + 3]! / 255) * 0.04 - ref.height[0]!) <= 0.04 / 255 + 1e-6);
     }
   }
-  const oe = leafEntries[0]!;
-  assert.ok(oe.recipe.schema === 'leaf_cluster');
+  const oe = testSurfaceCatalog.surfaces.find((e) => e.recipe.id === 'crown_oak');
+  assert.ok(oe && oe.recipe.schema === 'leaf_cluster');
   const oR = oe.recipe.value.relief;
   const lr = [
     ['lf_h', oR / 2, 1, oR / 2, 0.5],
