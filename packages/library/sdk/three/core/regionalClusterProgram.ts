@@ -240,6 +240,8 @@ export const bindCluster = (mesh: THREE.Mesh, tables: ClusterTables, page?: Prop
   const distance = mesh.customDistanceMaterial ?? new THREE.MeshDistanceMaterial();
   mesh.customDepthMaterial = depth;
   mesh.customDistanceMaterial = distance;
-  install(depth, tables, page, true);
-  install(distance, tables, page, true);
+  // A solid caster needs only the pulled positions, regardless of its color page.
+  const mask = material.alphaTest > 0 || material.alphaToCoverage ? page : undefined;
+  install(depth, tables, mask, true);
+  install(distance, tables, mask, true);
 };

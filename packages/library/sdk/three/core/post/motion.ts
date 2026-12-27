@@ -387,6 +387,7 @@ export class PostMotionPass {
   private readonly liveRecords = new Set<MotionRecord>();
   private readonly proxies = new Map<string, MotionProxyEntry>();
   private readonly disposeHooks = new Map<THREE.Material, () => void>();
+  private readonly objectVert: string;
   private readonly vertMotion: string;
   private readonly fragMotion: string;
   private readonly vertId: string;
@@ -434,10 +435,11 @@ export class PostMotionPass {
     private readonly quadCam: THREE.OrthographicCamera,
   ) {
     const sections = parseGlslSections(objectMotionGlsl);
+    this.objectVert = sections.objectVert! + '\n';
     this.vertMotion = regionalNormal + sections.motionVert!;
-    this.fragMotion = sections.motionFrag!;
+    this.fragMotion = sections.objectFrag! + sections.motionFrag!;
     this.vertId = sections.idVert!;
-    this.fragId = sections.idFrag!;
+    this.fragId = sections.objectFrag! + sections.idFrag!;
     this.dummyBoneTex = makeRowTexture(new Float32Array(16), 1);
     this.dummyInstTex = makeRowTexture(new Float32Array(16), 1);
     this.idScene.matrixWorldAutoUpdate = false;
@@ -555,7 +557,9 @@ export class PostMotionPass {
     const existing = this.proxies.get(key);
     if (existing) return existing;
     this.trackSourceDispose(src);
-    const motionMat = new THREE.ShaderMaterial({
+    // Both passes read the vertex layout. Culling stays in GL state, and
+    // neither instance colors nor scene lighting changes the shader.
+    const motionMat = new THREE.RawShaderMaterial({
       glslVersion: THREE.GLSL3,
       vertexShader: this.vertMotion,
       fragmentShader: this.fragMotion,
@@ -612,7 +616,7 @@ export class PostMotionPass {
       motionMat.uniformsNeedUpdate = true;
     };
 
-    const idMat = new THREE.ShaderMaterial({
+    const idMat = new THREE.RawShaderMaterial({
       glslVersion: THREE.GLSL3,
       vertexShader: this.vertId,
       fragmentShader: this.fragId,
@@ -637,15 +641,18 @@ export class PostMotionPass {
         uMap: { value: this.fallbackTex },
       },
     });
+    clusterIds.get(mesh)?.bind(idMat);
     const skin = crowdSkins.get(mesh);
-    if (skin) {
-      for (const proxy of [motionMat, idMat]) {
+    for (const proxy of [motionMat, idMat]) {
+      if (isInst) proxy.defines.USE_INSTANCING = 1;
+      if (isSkinned) proxy.defines.USE_SKINNING = 1;
+      if (skin) {
         proxy.defines.ASHFOX_BAT = 1;
         proxy.vertexShader = threeAdapter().shaders.crowdSkin + '\n' + proxy.vertexShader;
         bindCrowdSkin(proxy.uniforms, skin);
       }
+      proxy.vertexShader = this.objectVert + proxy.vertexShader;
     }
-    clusterIds.get(mesh)?.bind(idMat);
     idMat.onBeforeRender = (_renderer, _scene, _camera, _geometry, object) => {
       const binding = this.idBindings.get(object);
       if (!binding) return;

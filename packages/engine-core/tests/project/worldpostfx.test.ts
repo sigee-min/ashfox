@@ -802,6 +802,7 @@ export async function run(atmosphere) {
     renderer.setRenderTarget = oSetRt; gl.createFramebuffer = oFbo; gl.texImage2D = oTex; renderer.render = oRen; renderer.compileAsync = oComp;
     for (const p of [p1, p2, p3]) { p.ctrl.dispose(); p.pl.dispose(); p.geo.dispose(); p.mat.dispose(); } pR.dispose(); pRt.dispose();
     const wSc = new THREE.Scene(), wRoot = new THREE.Group(), wet = new WetnessController({ rainIntensity: 1, surfaceWetness: 1, puddleCoverage: 1 }), wCam = new THREE.PerspectiveCamera(60, 1, 0.1, 50);
+    const wSun = new THREE.DirectionalLight(); wSun.castShadow = true; wSc.add(wSun);
     wSc.add(wRoot); wCam.position.set(0, 0, 1); wCam.lookAt(0, 0, -10); wCam.updateMatrixWorld(true);
     const wCtrl = createWorldWeatherController(wRoot, { wetness: wet, quality: 'high' }); wCtrl.update(0.1, 'night', { x: 0, z: 0 }, wCam, new THREE.Color(1, 1, 1), 'rain');
     const wMat = (wCtrl.group.getObjectByName('ashfoxWorldWeather_precip') as THREE.Mesh).material as THREE.ShaderMaterial, wRt = new THREE.WebGLRenderTarget(16, 16), wPx = new Uint8Array(1024);
@@ -810,7 +811,10 @@ export async function run(atmosphere) {
     const wDiff = (ref: number[]) => { oSetRt(wRt); renderer.readRenderTargetPixels(wRt, 0, 0, 16, 16, wPx); let n = 0; for (let i = 0; i < wPx.length; i += 4) if (wPx[i] !== ref[0] || wPx[i + 1] !== ref[1] || wPx[i + 2] !== ref[2]) n += 1; return n; };
     wClear(); renderer.readRenderTargetPixels(wRt, 0, 0, 16, 16, wPx); const wRef = [wPx[0]!, wPx[1]!, wPx[2]!];
     renderer.autoClear = false; oSetRt(wRt); oRen(wSc, wCam); renderer.autoClear = true; const wNormChanged = wDiff(wRef);
+    const weatherPrograms = renderer.info.programs!.length;
     wClear(); oSetRt(wRt); await wCtrl.prewarm(renderer, wCam, wSc); const wWarmChanged = wDiff(wRef);
+    if (renderer.info.programs!.length !== weatherPrograms) throw new Error("Weather prewarm linked a second variant after drawing rain");
+    wSun.dispose(); wSc.remove(wSun);
     const wCtrl2 = createWorldWeatherController(new THREE.Group(), { wetness: wet, quality: 'high' }); wCtrl2.update(0.1, 'night', { x: 0, z: 0 }, wCam, new THREE.Color(1, 1, 1), 'rain');
     renderer.compileAsync = async () => {}; renderer.render = () => { throw new Error('warm-w'); };
     let wThrew = false; try { oSetRt(wRt); await wCtrl2.prewarm(renderer, wCam, wSc); } catch { wThrew = true; }

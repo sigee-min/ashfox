@@ -90,9 +90,8 @@ export function compileWorldPass(
   renderer: THREE.WebGLRenderer,
   scene: THREE.Scene,
   camera: THREE.Camera,
-  target?: THREE.Scene,
 ) {
-  const ready = renderer.compileAsync(scene, camera, target);
+  const ready = renderer.compileAsync(scene, camera);
   const entries = new Set<RegionalProgram>();
   scene.traverse((object) => {
     if (object instanceof THREE.Mesh)

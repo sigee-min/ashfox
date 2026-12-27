@@ -1,6 +1,6 @@
 import { particleQuad, particleMesh } from './worldParticlePass';
 import * as THREE from 'three';
-import { compileWorldPass, verifyWorldPrograms } from './regionalPrograms';
+import { compileWorldPass } from './regionalPrograms';
 import {
   environment,
   WEATHER_TUNING,
@@ -424,8 +424,6 @@ class WorldWeatherRuntime implements AshfoxWorldWeatherController {
         splash.material.depthWrite = false;
         precip.geometry.instanceCount = 1;
         splash.geometry.instanceCount = 1;
-        // The isolated draw has no scene lights, unlike the live weather variant.
-        verifyWorldPrograms(renderer, renderer.compile(warmScene, warmCam));
         renderer.render(warmScene, warmCam);
       } finally {
         precip.material.colorWrite = prevPrecipColorWrite;
@@ -523,15 +521,18 @@ class WorldWeatherRuntime implements AshfoxWorldWeatherController {
     const splashClone = new THREE.Mesh(this.splashLayer!.geometry, this.splashLayer!.material);
     precipClone.frustumCulled = splashClone.frustumCulled = false;
     warmScene.add(precipClone, splashClone);
-    if (sceneRoot) warmScene.fog = sceneRoot.fog;
+    // Three keys even unlit particles on the light and shadow counts. Keep the
+    // isolated draw on the live program without rendering any attached meshes.
+    warmScene.fog = sceneRoot?.fog ?? null;
+    sceneRoot?.traverseVisible((object) => {
+      if (object instanceof THREE.Light) warmScene.add(object.clone(false));
+    });
     const warmCam = camera ?? new THREE.PerspectiveCamera();
     const prevShadowType = renderer.shadowMap.type;
     if (prevShadowType === THREE.PCFSoftShadowMap) renderer.shadowMap.type = THREE.PCFShadowMap;
     let task: Promise<void>;
     try {
-      // Queue the isolated draw alongside the scene variant, before either is checked.
-      if (sceneRoot) renderer.compile(warmScene, warmCam);
-      task = compileWorldPass(renderer, warmScene, warmCam, sceneRoot).then(
+      task = compileWorldPass(renderer, warmScene, warmCam).then(
         () =>
           this.settleWeatherPrewarm(
             renderer,
