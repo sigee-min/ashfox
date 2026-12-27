@@ -25,6 +25,7 @@ import {
   type MountBody,
   type MountPort,
   PlayerInput,
+  InputFocus,
 } from '../../../library/sdk/three/adapters/v185';
 import { SpatialWorld } from '../../../library/sdk/three/core/spatial/world';
 import { RegionalSpatial } from '../../../library/sdk/three/core/spatial/regional';
@@ -1004,6 +1005,43 @@ const run = async (root: string): Promise<void> => {
   assert.deepEqual(controls.drain(), []);
   controls.clear();
   assert.equal(controls.axis('jump'), 0);
+  const focus = new InputFocus('back', 'aim', 'toggle');
+  const tap = (action: string, edge: number) =>
+    focus.route({ kind: 'action', action, edge, phase: 'activate', device: 'pad' });
+  controls.inject('walk', 1);
+  controls.inject('aim', 1);
+  focus.drain(controls, 'pad', () => {});
+  assert.equal(focus.aiming, true);
+  focus.push({ kind: 'modal', control: 'bag' });
+  focus.push({ kind: 'radial', control: 'wheel' });
+  focus.push({ kind: 'text', control: 'name' });
+  focus.push({ kind: 'pause', control: 'pause' });
+  assert.equal(tap('back', 1), undefined);
+  assert.equal(tap('back', 3)?.effect, 'pop');
+  focus.capture('touch');
+  focus.composing = true;
+  for (const [i, effect] of ['composition', 'gesture', 'pop', 'pop', 'pop'].entries()) {
+    assert.equal(tap('back', i + 4)?.effect, effect);
+    assert.equal(tap('back', i + 4), undefined);
+  }
+  assert.equal(focus.aiming, false);
+  assert.equal(focus.axis(controls, 'walk'), 0);
+  controls.clear();
+  controls.inject('walk', 1);
+  controls.impulse('wheel', 1);
+  focus.drain(controls, 'pad', () => assert.fail('held pad repeated after unlock'));
+  assert.deepEqual(focus.finishFrame(controls, ['wheel']), [0]);
+  controls.inject('walk', 0);
+  controls.inject('walk', 1);
+  const routed: string[] = [];
+  focus.drain(controls, 'pad', (r) => routed.push(r.owner));
+  assert.deepEqual(routed, ['gameplay']);
+  focus.push({ kind: 'hud', control: 'map', actions: ['drag'] });
+  assert.equal(tap('fire', 12)?.owner, 'gameplay');
+  focus.capture('pad', 'drag');
+  assert.equal(tap('fire', 13)?.owner, 'map');
+  assert.equal(tap('back', 14)?.effect, 'gesture');
+  assert.equal(tap('fire', 15)?.owner, 'gameplay');
   const rig = new GameplayView('scout', {
     minPitch: -1.5,
     maxPitch: 1.5,

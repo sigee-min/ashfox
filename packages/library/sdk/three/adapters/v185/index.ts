@@ -78,3 +78,4 @@ export * from '../../core/worldWetExposure';
 export * from '../../core/ux/grid';
 export * from '../../../spec/gameplay/mount';
 export * from '../../core/gameplay/mount';
+export * from '../../core/ux/focus';
