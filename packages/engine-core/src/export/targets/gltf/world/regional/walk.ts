@@ -10,7 +10,7 @@ import type { TileRange } from '../../../../../compiler/world/regions';
 import { wayErrors } from './way';
 import { inBounds, type Exterior } from './exterior';
 import { cutLeaf, sliceOf, type TileSlice } from './leafInput';
-import type { BuiltTile, Decoration, LeafInput, Placement } from './types';
+import type { BuiltTile, ChildTile, Decoration, LeafInput, Placement } from './types';
 import type { RegionalContext, RegionalJob } from './types';
 
 /** Slices kept for halos; Morton order comes back to a neighbour before this many others. */
@@ -83,12 +83,18 @@ export const leafCutter = ({ plan, context, bounds, exterior, marks }: WalkInput
 
 /** A tile asked of the pool. */
 type Asked = Omit<WalkedTile, 'built' | 'wayEdgeErrorBlocks'> & {
-  readonly built: Promise<BuiltTile>;
+  readonly built: Promise<ChildTile>;
   /** It has been given out. */
   given: boolean;
   /** Its parent is built. */
   used: boolean;
 };
+
+/** Only the output queue holds the mesh and sidecars. Siblings keep the parent input. */
+interface Pending {
+  readonly tile: Asked;
+  readonly output: Promise<BuiltTile>;
+}
 
 /** Counts what the walk holds: asked, built and not given out, given out and kept for a parent. */
 const holdings = (marks: RegionalMarks) => {
@@ -138,18 +144,19 @@ const ask = (
   tile: Omit<WalkedTile, 'built' | 'wayEdgeErrorBlocks'>,
   job: Promise<BuiltTile>,
   below: readonly Asked[] = [],
-): Asked => {
+): Pending => {
   held.asked();
   const built = job.then((done) => {
     held.built(below);
-    return done;
+    const { columns, lights, errorTicks } = done;
+    return { columns, lights, errorTicks };
   });
   // A later tile may fail while an earlier one is awaited; it is awaited in its turn.
   built.catch(() => undefined);
-  return { ...tile, built, given: false, used: false };
+  return { tile: { ...tile, built, given: false, used: false }, output: job };
 };
 
-const askLeaf = (asking: Asking, x: number, z: number): Asked => {
+const askLeaf = (asking: Asking, x: number, z: number): Pending => {
   const leaf = asking.cut([x, z]);
   const owned = new Set(leaf.owned);
   const placements = leaf.placements.filter(({ id }) => owned.has(id));
@@ -163,20 +170,15 @@ const askParent = (
   asking: Asking,
   { level, x, z }: Pick<WalkedTile, 'level' | 'x' | 'z'>,
   below: readonly Asked[],
-): Asked => {
+): Pending => {
   const { pool, signal } = asking.input;
   const placements = below
     .flatMap((child) => child.placements)
     .sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
-  const job = Promise.all(below.map((child) => child.built)).then((built) => {
+  const job = Promise.all(below.map((child) => child.built)).then((children) => {
     // The walk may have ended or been cancelled while the children were built.
     signal?.throwIfAborted();
     if (asking.over) throw new Error('The walk has ended');
-    const children = built.map(({ columns, lights, errorTicks }) => ({
-      columns,
-      lights,
-      errorTicks,
-    }));
     return pool.run({ kind: 'parent', level, x, z, children });
   });
   const tile = { level, x, z, children: 15, placements, decorations: [] };
@@ -184,9 +186,9 @@ const askParent = (
 };
 
 /** The tiles under `(level, x, z)` and that one, each asked as the walk comes to it. */
-function* under(asking: Asking, level: number, x: number, z: number): Generator<Asked, Asked> {
+function* under(asking: Asking, level: number, x: number, z: number): Generator<Pending, Asked> {
   const { exterior, pool } = asking.input;
-  let asked: Asked;
+  let asked: Pending;
   if (level > 0 && !exterior.split(level, x, z)) {
     const tile = { level, x, z, children: 0, placements: [], decorations: [] };
     asked = ask(asking, tile, pool.run(exterior.jobOf(level, x, z)));
@@ -200,7 +202,7 @@ function* under(asking: Asking, level: number, x: number, z: number): Generator<
     asked = askParent(asking, { level, x, z }, below);
   }
   yield asked;
-  return asked;
+  return asked.tile;
 }
 
 /** Every tile under the roots, each after its children. */
@@ -216,7 +218,7 @@ export async function* walkTiles(
     for (const [x, z] of roots) yield* under(asking, rootLevel, x, z);
   })();
   /** Asked and not given out, in the order of the output. */
-  const ahead: Asked[] = [];
+  const ahead: Pending[] = [];
   const fill = (): void => {
     while (!signal?.aborted && ahead.length < pool.size) {
       const next = all.next();
@@ -228,9 +230,10 @@ export async function* walkTiles(
     fill();
     for (;;) {
       signal?.throwIfAborted();
-      const tile = ahead.shift();
-      if (!tile) return;
-      const built = await tile.built;
+      const next = ahead.shift();
+      if (!next) return;
+      const { tile, output } = next;
+      const built = await output;
       fill();
       const { level, x, z, children, placements, decorations } = tile;
       asking.held.given(tile, level === rootLevel);
