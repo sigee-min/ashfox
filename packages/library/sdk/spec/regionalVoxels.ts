@@ -63,5 +63,5 @@ function regionalVoxelSection(bytes: Uint8Array, layers: number, terrain: boolea
   return { directory, slice, finish: () => checkVoxel(used.size === data.length) };
 }
 
-export { voxelIndex, regionalVoxelSection, checkVoxel, voxelVector };
+export { regionalVoxelSection, checkVoxel, voxelVector };
 export type { VoxelTileBounds };
