@@ -92,15 +92,19 @@ fn plugin_group_schedule_lifecycle_actors_origin() {
         id: "track".into(),
         actions: vec!["w".into()],
         duration: 1.,
-        looping: false,
+        mode: ClipMode::Once,
         purpose: Some(MotionPurpose::Stride),
         target_joints: vec!["p".into(), "l".into()],
         cues: vec![serde_json::from_str(r#"{"kind":"event","phase":0.25,"eventId":"step","name":"step","edge":"point","semantic":"event"}"#).unwrap()],
         handle,
     };
+    let mut hold = c.clone();
+    hold.id = "held".into();
+    hold.actions = vec!["h".into()];
+    hold.mode = ClipMode::HoldOnLastFrame;
     let sc = SkeletonSchema::new(jts).unwrap();
     let gk = a.world_mut().resource_scope(|w, mut gc: Mut<Gc>| {
-        gc.register_archetype(k("a"), sc, vec![c], &mut w.resource_mut())
+        gc.register_archetype(k("a"), sc, vec![c, hold], &mut w.resource_mut())
             .unwrap()
     });
     let gid = rs::<Gc>(a).get(&gk).unwrap().handle.id();
@@ -167,6 +171,23 @@ fn plugin_group_schedule_lifecycle_actors_origin() {
     let trace: serde_json::Value = serde_json::from_str(data).unwrap();
     let state = serde_json::json!([end.map(|v| &v.clip), x]);
     assert_eq!(state, trace["entities"]["released"]);
+    let play = |name| Play(EntityAction::new(name));
+    let mut repeat = EntityAction::new("w");
+    repeat.looping = Some(true);
+    for (next, expected) in [(Play(repeat), 0.125), (Cancel, x)] {
+        w.resource_mut::<IM>().command(&actor, play("h"));
+        w.resource_mut::<Messages<EntityCue>>().clear();
+        (0..8).for_each(|_| step(w));
+        w.resource_mut::<IM>().command(&actor, play("missing"));
+        (0..128).for_each(|_| step(w));
+        assert_eq!(w.resource::<Messages<EntityCue>>().len(), 1);
+        assert_eq!(w.get::<Transform>(bone).unwrap().translation.x, 1.);
+        w.resource_mut::<IM>().command(&actor, next);
+        step(w);
+        assert_eq!(w.get::<Transform>(bone).unwrap().translation.x, expected);
+    }
+    w.resource_mut::<IM>().command(&actor, play("h"));
+    (0..9).for_each(|_| step(w));
     let mut m = w.resource_mut::<IM>();
     let stale = m.spawn(k("runner"));
     let live = m.spawn(k("runner"));
@@ -178,7 +199,7 @@ fn plugin_group_schedule_lifecycle_actors_origin() {
     let id = m.entity(&tool.key).unwrap();
     assert!(m.resident(&tool) && a.world().get::<ChildOf>(id).is_none());
     let pose = a.world().get::<EntityPose>(id).unwrap();
-    assert_eq!(pose.current.translation.x, 2.);
+    assert_eq!(pose.current.translation.x, 1.);
 }
 #[cfg(feature = "client")]
 #[test]
@@ -234,6 +255,8 @@ fn client_gltf_label_helper_and_exit_cleanup() {
             }
             sp(a, x);
         }
+        a.world_mut().flush();
+        a.world_mut().run_schedule(FixedUpdate);
         let end = std::time::Instant::now() + Duration::from_secs(30);
         while !rels.iter().all(|x| rs::<IM>(a).is_ready(&k(x))) {
             assert!(std::time::Instant::now() < end);

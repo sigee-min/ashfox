@@ -160,7 +160,12 @@ class EntitySlot implements EntityState {
       readEntityMatrix(target.out, target.node.matrixWorld);
     }
     const slot = eng.layers.full;
-    return this.action && !slot.loop && slot.time >= slot.duration;
+    return (
+      this.action &&
+      !slot.loop &&
+      slot.time >= slot.duration &&
+      (this.action.loop === false || slot.sourceClip?.userData.ashfoxLoop !== 'hold_on_last_frame')
+    );
   }
   receive = (event: AshfoxCueEvent) => {
     if (!event.cue) return;

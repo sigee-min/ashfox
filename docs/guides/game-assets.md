@@ -371,7 +371,7 @@ At 30 fps expect one `rake` opening at frame 9, its close at 11 and one `spit` a
 | Terminal hit | On clutcher choose `death_front` or `death_back`. On breacher use `death_side` with `ground` at 16. Hold the final pose until removal. | BAT |
 | Compact lurker | Use the same rules for `walk`, `skulk`, `sprint_frenzy`, `hit_head` and `death_back`. | BAT except the layered hit |
 
-BAT means a bone animation texture can supply the pose independently. The host still tracks phase, travel and events. Switch to an individual actor for uneven supports, targeting or equipment. Keep the crawl on the supplied proportions. For Bevy, spawn a `WorldAssetRoot` with `animation::gltf::ActorScene` and `AshfoxLookSceneRoot { key }`. Use its `AshfoxAnimationActor` for individual playback. This keeps terminal poses and the crouched wind-up until the host changes the action. The fixed gameplay manager used by `spawn_gltf_instance` cancels completed full-body clips, so it cannot maintain these holds. Use the same action IDs and layers, enable `extract_travel` for the moving actions and drain `take_travel()` once per update.
+BAT means a bone animation texture can supply the pose independently. The host still tracks phase, travel and events. Switch to an individual actor for uneven supports, targeting or equipment. Keep the crawl on the supplied proportions. In Bevy, use `spawn_gltf_instance` for fixed-step playback. A full-body action marked `hold_on_last_frame` keeps its final pose until replacement, cancellation or removal. For moving actions, enable `extract_travel` and consume `EntityPose.travel` once per fixed step.
 
 ## Runtime budgets and LOD tiers
 
