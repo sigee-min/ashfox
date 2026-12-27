@@ -172,7 +172,7 @@ function bindVoxelProgram(
   const excluded = !pane && owner ? voxelShadowMask(mesh, at, owner) : undefined;
   const material = mesh.material as THREE.Material;
   const mask = (tables.voxelHidden?.value.length ?? 0) / 4;
-  const key = '|voxel:' + Number(pane) + Number(terrain) + ':' + mask + ':' + Number(!!excluded);
+  const key = '|voxel:' + Number(pane) + Number(terrain) + ':' + mask;
   const voxelUvScale = { value: getArraySurface(material)?.uvScale ?? 1 };
   const bridge = threeAdapter().materialHooks;
   function vertex(
@@ -193,15 +193,16 @@ function bindVoxelProgram(
   }
   function install(target: THREE.Material, shadow: boolean) {
     const previous = bridge.read(target);
+    const distanceMask = target === mesh.customDistanceMaterial && excluded;
     bridge.install(target, {
-      cacheKey: () => previous.cacheKey?.call(target) + key,
+      cacheKey: () => previous.cacheKey?.call(target) + key + (distanceMask ? '|excluded' : ''),
       compile(shader, renderer) {
         previous.compile?.call(target, shader, renderer);
         const cut = getArrayCutout(material);
         if (shadow && cut) patchArrayCutout(shader, cut);
         vertex(shader);
-        if (excluded && target === mesh.customDistanceMaterial) {
-          shader.uniforms.voxelExcluded = excluded;
+        if (distanceMask) {
+          shader.uniforms.voxelExcluded = distanceMask;
           shader.fragmentShader =
             `
             in vec3 voxelLocal;

@@ -126,6 +126,9 @@ async function loadRegionalVoxels(
       },
       material(ground, glass) {
         const m = (ground ? terrain : glass ? (pane ?? wall!) : wall!).clone();
+        // Pages share a surface across archetypes. Do not inherit the first
+        // decoded building's program label from the material template.
+        m.name = ground ? 'voxel_ground' : glass ? 'voxel_pane' : 'voxel_wall';
         m.vertexColors = false;
         return m;
       },
