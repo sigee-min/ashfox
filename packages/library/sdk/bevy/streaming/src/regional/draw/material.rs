@@ -4,7 +4,7 @@
 use super::look::AshfoxRegionalLook;
 use ashfox_bevy_foundation::regional::{RegionalLayer, RegionalTextureArray};
 use ashfox_bevy_look::layers::SurfaceTable;
-use ashfox_bevy_look::wet_material::{AshfoxWetParams, AshfoxWetnessState};
+use ashfox_bevy_look::wet_material::{AshfoxWetParams, AshfoxWetnessState, build_wet_kernel_wgsl};
 use ashfox_bevy_look::{
     AshfoxLookRegistry, AshfoxWaterExtension, AshfoxWaterMaterial, AshfoxWaterParams,
 };
@@ -41,7 +41,7 @@ pub(crate) fn vertex_shader() -> Shader {
 const CREVICE: &str = include_str!("terrain_crevice.wgsl");
 
 pub(crate) fn terrain_shader() -> Shader {
-    let wet = ashfox_bevy_look::materials::WET_SHADER_WGSL;
+    let wet = build_wet_kernel_wgsl();
     let source = format!("{}\n{CREVICE}\n{wet}", include_str!("terrain.wgsl"));
     Shader::from_wesl(source, "ashfox_regional_terrain.wesl")
 }

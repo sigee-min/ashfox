@@ -510,10 +510,16 @@ fn fragment(
 }
 "#;
 
+/// Shared surface scale and wetness functions for props and regional terrain.
+pub fn build_wet_kernel_wgsl() -> String {
+    format!("{PATTERN_SCALE}\n{WET_SHADER_WGSL}")
+}
+
 /// Builds the Bevy 0.20.1 WESL shader asset wrapping `wet.wgsl` as the single kernel source.
 pub fn build_wet_extension_shader() -> Shader {
     let source = format!(
-        "{WET_EXT_HEADER}\n{LAYER_BINDINGS}\n{PATTERN_SCALE}\n{WET_SHADER_WGSL}\n{}\n{WET_EXT_ENTRY}",
+        "{WET_EXT_HEADER}\n{LAYER_BINDINGS}\n{}\n{}\n{WET_EXT_ENTRY}",
+        build_wet_kernel_wgsl(),
         include_str!("interiors.wgsl")
     );
     Shader::from_wesl(source, "ashfox://look/wet.wgsl")
