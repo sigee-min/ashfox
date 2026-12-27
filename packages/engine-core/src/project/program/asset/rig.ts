@@ -92,6 +92,7 @@ const readJoint = (reader: AssetReader): AssetJointDecl => {
   });
   const {
     channels = [],
+    leaf,
     role = null,
     side,
     limb,
@@ -106,6 +107,7 @@ const readJoint = (reader: AssetReader): AssetJointDecl => {
     ...(optional && { optional }),
     id: id.value,
     parent: optionalTarget(propertyValue(values, 'parent'), id.span),
+    leaf,
     role,
     side,
     limb,

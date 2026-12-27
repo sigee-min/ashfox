@@ -10,9 +10,14 @@ export const leafPalettes = new WeakMap<THREE.InstancedMesh, ReturnType<typeof b
 const leafTextures = new WeakMap<THREE.Material, { value: THREE.DataTexture }>();
 type LeafShader = Pick<THREE.WebGLProgramParametersWithUniforms, 'vertexShader' | 'uniforms'>;
 
-// Joint zero keeps the native instance matrix. The remaining rigid joints share
+// Fixed geometry keeps the native instance matrix. The rigid joints share
 // its quantization transform and need one extra matrix each, with no index split.
-function patchLeafVertex(shader: LeafShader, texture: { value: THREE.DataTexture }, count: number) {
+function patchLeafVertex(
+  shader: LeafShader,
+  texture: { value: THREE.DataTexture },
+  count: number,
+  fixed: number,
+) {
   if (shader.uniforms.ashfoxLeafMatrices) {
     shader.uniforms.ashfoxLeafMatrices = texture;
     return;
@@ -37,7 +42,8 @@ function patchLeafVertex(shader: LeafShader, texture: { value: THREE.DataTexture
           m +
           `
  int leafRow=instanceMatrix[0].w>0.0?int(instanceMatrix[0].w)-1:gl_InstanceID;
- int leafSlot=int(skinIndex.x)==0?-1:leafRow*${count}+int(skinIndex.x)-1;
+ int joint=int(skinIndex.x);
+ int leafSlot=joint==${fixed}? -1 : leafRow*${count}+joint-(joint>${fixed}?1:0);
  mat4 leafInstance=leafMatrix(leafSlot,instanceMatrix);
  #define instanceMatrix leafInstance
  `,
@@ -51,7 +57,10 @@ export function bindLeafPalette(
   spots: WeakMap<THREE.Matrix4, string>,
   quantization: THREE.Matrix4,
 ) {
-  const count = ids.length - 1;
+  const fixed = [...ids, ''].indexOf('');
+  const moving = ids.filter(Boolean);
+  const count = moving.length;
+  const suffix = '|leaves' + count + '/' + fixed;
   const rows = mesh.instanceMatrix.count * count;
   const data = new Float32Array(rows * 16);
   const texture = new THREE.DataTexture(data, 4, rows, THREE.RGBAFormat, THREE.FloatType);
@@ -77,17 +86,17 @@ export function bindLeafPalette(
     if (leafTextures.has(material)) continue;
     const previous = hooks.read(material);
     hooks.install(material, {
-      cacheKey: () => previous.cacheKey?.call(material) + '|leaves' + count,
+      cacheKey: () => previous.cacheKey?.call(material) + suffix,
       compile(shader, renderer) {
         previous.compile?.call(material, shader, renderer);
-        patchLeafVertex(shader, uniform, count);
+        patchLeafVertex(shader, uniform, count, fixed);
       },
     });
   }
   const bind = (proxy: THREE.ShaderMaterial) => {
-    patchLeafVertex(proxy, uniform, count);
+    patchLeafVertex(proxy, uniform, count, fixed);
     const key = proxy.customProgramCacheKey();
-    proxy.customProgramCacheKey = () => key + '|leaves' + count;
+    proxy.customProgramCacheKey = () => key + suffix;
   };
   leafTextures.set(surface, uniform);
   bindGbufferProgram(surface, bind);
@@ -104,7 +113,7 @@ export function bindLeafPalette(
       matrix.multiplyMatrices(spot, quantization),
     );
     for (let j = 0; j < count; j++) {
-      const pose = state?.poses.get(ids[j + 1]!);
+      const pose = state?.poses.get(moving[j]!);
       const offset = 16 * (i * count + j);
       if (pose) {
         matrix.multiplyMatrices(spot, pose.matrix).multiply(quantization).toArray(data, offset);

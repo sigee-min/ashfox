@@ -30,19 +30,38 @@ function bindLeaf(leaf: RegionalLeaf, body: SpatialBody, meters: number) {
   const boxes: Box16[] = [];
   for (const [layer, , x, y, z, u, v, w, key] of body.boxes)
     if (layer === 'door' && key === leaf.id) boxes.push([x, y, z, u, v, w]);
-  if (!boxes.length) throw new Error('Missing leaf boxes');
-
+  const rest = body.frames[leaf.id]!;
+  const bounds = new THREE.Box3();
+  for (const solid of body.solids) {
+    if (solid.bone !== leaf.id) continue;
+    for (const p of solid.shape === 'box' ? [solid.min, solid.max] : solid.vertices)
+      bounds.expandByPoint(new THREE.Vector3(...p));
+  }
+  if (Boolean(boxes.length) !== bounds.isEmpty()) throw new Error('Invalid leaf solids');
+  // Model coordinates are metres. Grid geometry is in blocks.
+  const unit = boxes.length ? meters : 1;
+  for (const box of boxes) {
+    bounds.expandByPoint(new THREE.Vector3().fromArray(box).divideScalar(16));
+    bounds.expandByPoint(new THREE.Vector3().fromArray(box, 3).divideScalar(16));
+  }
+  const pivot = new THREE.Vector3(...rest.pos).divideScalar(unit);
+  const [x, y, z] = rest.basis;
+  const bind = new THREE.Matrix4()
+    .makeBasis(new THREE.Vector3(...x), new THREE.Vector3(...y), new THREE.Vector3(...z))
+    .setPosition(pivot);
   return {
     leaf,
     boxes,
-    pivot: new THREE.Vector3(...body.frames[leaf.id]!.pos).divideScalar(meters),
+    rest,
+    pivot,
+    unit,
+    bounds: bounds.applyMatrix4(bind),
+    axis: new THREE.Vector3(...leaf.axis).transformDirection(bind),
   };
 }
-function sampleLeaf(binding: ReturnType<typeof bindLeaf>, meters: number, value: number) {
-  const { leaf, boxes, pivot } = binding;
+function sampleLeaf(binding: ReturnType<typeof bindLeaf>, value: number) {
+  const { leaf, boxes, pivot, axis, unit, rest } = binding;
   const delta = value - leaf.rest;
-  const axis = new THREE.Vector3(...leaf.axis);
-
   const shift =
     leaf.motion === 'slide' ? axis.clone().multiplyScalar(delta / 16) : new THREE.Vector3();
   const turn = new THREE.Matrix4().makeRotationAxis(
@@ -51,22 +70,16 @@ function sampleLeaf(binding: ReturnType<typeof bindLeaf>, meters: number, value:
   );
   const column = (i: number) => new THREE.Vector3().setFromMatrixColumn(turn, i).toArray();
   const basis = [column(0), column(1), column(2)] as const;
-  const frame = { pos: pivot.clone().add(shift).multiplyScalar(meters).toArray(), basis };
   const matrix = turn.setPosition(pivot.clone().add(shift).sub(pivot.clone().applyMatrix4(turn)));
+  const frame = composeSpatialFrame(
+    {
+      pos: new THREE.Vector3().setFromMatrixPosition(matrix).multiplyScalar(unit).toArray(),
+      basis,
+    },
+    rest,
+  );
   const origin = new THREE.Vector3(...leaf.pivot).addScaledVector(shift, 16).toArray();
-  const bounds = new THREE.Box3();
-  for (const box of boxes)
-    bounds.union(
-      new THREE.Box3(
-        new THREE.Vector3().fromArray(box),
-        new THREE.Vector3().fromArray(box, 3),
-      ).applyMatrix4(
-        new THREE.Matrix4()
-          .makeScale(1 / 16, 1 / 16, 1 / 16)
-          .setPosition(pivot)
-          .premultiply(matrix),
-      ),
-    );
+  const bounds = binding.bounds.clone().applyMatrix4(matrix);
   return { binding, origin, basis, boxes, frame, matrix, bounds };
 }
 
@@ -77,10 +90,10 @@ export class PlacementLeaves {
   constructor(
     readonly design: RegionalArchetype,
     body: SpatialBody,
-    readonly meters: number,
+    meters: number,
   ) {
     for (const leaf of design.leaves!)
-      this.poses.set(leaf.id, sampleLeaf(bindLeaf(leaf, body, meters), meters, leaf.rest));
+      this.poses.set(leaf.id, sampleLeaf(bindLeaf(leaf, body, meters), leaf.rest));
     this.interior = this.openings();
   }
   private openings(changed?: string): RegionalArchetype['interior'] {
@@ -101,7 +114,7 @@ export class PlacementLeaves {
     return { ...base, rooms };
   }
   move(leaf: RegionalLeaf, value: number, root: SpatialInstance['root']) {
-    const pose = sampleLeaf(this.poses.get(leaf.id)!.binding, this.meters, value);
+    const pose = sampleLeaf(this.poses.get(leaf.id)!.binding, value);
     this.poses.set(leaf.id, pose);
     this.world.set(leaf.id, composeSpatialFrame(root, pose.frame));
     this.interior = this.openings(leaf.id);

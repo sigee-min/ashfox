@@ -18,6 +18,7 @@ import type {
 } from '../contract';
 
 export interface GltfSceneCompileOptions {
+  readonly leaves?: ReadonlySet<string>;
   readonly owners?: import('../contract').GltfBuildOptions['owners'];
   writer: GltfBinaryWriter;
   materialByTextureId: ReadonlyMap<string, number>;

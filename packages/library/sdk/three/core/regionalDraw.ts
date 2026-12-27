@@ -300,8 +300,14 @@ const partOf = (mesh: THREE.Mesh): RegionalArchetypePart => {
   const bones = skinned.skeleton?.bones;
   const rig = bones?.some((b) => b.userData.ashfoxRole === 'structure_leaf');
   const geometry = skinned.isSkinnedMesh && !rig ? restGeometry(skinned) : mesh.geometry;
-  const leaves = rig ? bones!.map((b) => b.userData.ashfoxId as string) : undefined;
-  const matrix = rig ? bones![0]!.matrixWorld.clone() : mesh.matrixWorld.clone();
+  const leaves = rig
+    ? bones!.map((b) =>
+        b.userData.ashfoxRole === 'structure_leaf' ? (b.userData.ashfoxId as string) : '',
+      )
+    : undefined;
+  const matrix = rig
+    ? bones![0]!.matrixWorld.clone().multiply(skinned.skeleton.boneInverses[0]!)
+    : mesh.matrixWorld.clone();
   if (rig) geometry.deleteAttribute('skinWeight');
   // A pane of glass blends by its material alone and casts no shadow, whatever its node says.
   // Post effects need the same front depth on either side of the exchange.

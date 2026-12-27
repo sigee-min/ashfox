@@ -237,7 +237,17 @@ front edge of the 4u-deep board when the hips are 2.3835u above it.
 Check the projecting feet, head and arms against the moving geometry too.
 
 Use the same bottom-centred placement for stationary containers. To remove
-a load, reverse its approach. Choose the asset that matches the scene.
+a load, reverse its approach. For a regional prop with a [declared leaf](../language/model.md),
+load its logical tile and read the placement revision. A direct prop uses its
+placement ID. For a furnished prop use the compact JSON array of the parent ID
+and the zero-based index in `interior.props`, for example `JSON.stringify([house.id, i])`.
+Pass the placement, generation, expected revision, leaf ID and value to
+`poseLeaf` in Three.js or `SpatialWorld::pose_leaf` in Bevy. Use the returned
+revision for the next sample. Hinges take degrees and slides take sixteenths.
+For `spruce_chest`, send `lid` values of 0, 36, 72 and 0 to open and close it.
+The game owns timing and clearance checks.
+
+Choose the asset that matches the scene.
 
 | Ready for use | Loadable shell | Separate load |
 | --- | --- | --- |

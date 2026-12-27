@@ -368,13 +368,22 @@ fn furnish_world(
                 .props
                 .get(slot.wrapping_sub(usize::from(interior.shell)))
             {
+                let index = slot - usize::from(interior.shell);
+                if !header.archetypes[prop.archetype].leaves.is_empty() {
+                    let id = serde_json::json!([p.id, index]).to_string();
+                    entity.insert(super::models::LeafRig::new(
+                        &id,
+                        prop.archetype,
+                        open.serial,
+                    ));
+                }
                 models.play(prop.archetype, &mut entity, &p.id, slot);
                 models.fixtures(
                     &mut entity,
                     &header.archetypes[prop.archetype],
                     prop.archetype,
                     building,
-                    Some(slot - usize::from(interior.shell)),
+                    Some(index),
                     false,
                 );
             } else {

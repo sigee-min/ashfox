@@ -1,6 +1,7 @@
 import {
   SOCKET_ROLES,
   JOINT_ROLES,
+  LEAF_MOTIONS,
   LIMBS,
   SIDES,
   LOCOMOTION,
@@ -173,6 +174,7 @@ export const modelSchemas = deepFreeze({
   joint: rig('joint', {
     parent: ref(),
     role: choices(JOINT_ROLES),
+    leaf: choices(LEAF_MOTIONS),
     limb: choices(LIMBS),
     side: choices(SIDES),
     pair: choices(LIMB_PAIRS),

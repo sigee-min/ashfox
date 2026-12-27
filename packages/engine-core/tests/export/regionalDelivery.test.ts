@@ -3,6 +3,9 @@ import * as THREE from 'three';
 import { getEventListeners } from 'node:events';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { worldGenerationFiles } from '../../../asset-build/src/node/regionalBuild';
+import { openRegionalWorld } from '../../src/export/targets/gltf/world/regional/open';
+import { regionalSource } from '../support/regionalworld';
 import { publishRegional } from '../../../asset-build/src/bundle/regional/publish';
 import * as spec from '../../../library/sdk/spec/regionalIndex';
 import {
@@ -1512,6 +1515,51 @@ const run = async (root: string): Promise<void> => {
   bricksInWindow();
   await readBack(root);
   await hosted(root);
+
+  const furniture = regionalSource({
+    'a/kit.ashfox': KIT.replace(/export structure hall.*\n/, '').replace(
+      './post.ashfox',
+      'std/asset/furniture/spruce_chest',
+    ),
+    'a/w.ashfox': WORLD.replace(/place homes.*\n/, '').replace(
+      'projection_scale = 107',
+      'projection_scale = 1',
+    ),
+  });
+  const { files } = await worldGenerationFiles(openRegionalWorld(furniture), { jobs: 1 });
+  const contents = new Map(files.map((f) => [f.path, f.bytes]));
+  const source = await openRegionalSource('current.json', {
+    fetchFn: async (url) => new Response(contents.get(String(url))?.slice()),
+  });
+  const spatial = new RegionalSpatial(source, 'w');
+  const tile = [...source.index.tiles.values()].find((t) => !t.level && t.placements)!;
+  const [placed] = await regionalPlacements(source, tile, new AbortController().signal);
+  await spatial.load(tile.x, tile.z);
+  const design = source.index.header.archetypes[placed!.archetype]!;
+  assert.equal(design.leaves?.[0]?.id, 'lid');
+  const pose = {
+    placement: placed!.id,
+    generation: spatial.revision.generation,
+    leaf: 'lid',
+    value: 72,
+    expectedRevision: 0,
+  };
+  const sight = {
+    origin: [placed!.x, placed!.y / 2 + 1.5, placed!.z],
+    probe: { kind: 'point' },
+    path: { kind: 'cast', direction: [0, -1, 0], travel: 1.25 },
+    layers: ['model'],
+    limit: 1,
+  } as const;
+  assert.equal(spatial.query(sight).hits[0]?.frame, 'lid');
+  assert.equal(spatial.poseLeaf(pose), 1);
+  assert.equal(spatial.query(sight).status, 'miss');
+  spatial.evict(tile.x, tile.z);
+  assert.equal(spatial.poseLeaf({ ...pose, expectedRevision: 1 }), undefined);
+  await spatial.load(tile.x, tile.z);
+  assert.equal(spatial.query(sight).status, 'miss');
+  assert.equal(spatial.poseLeaf({ ...pose, expectedRevision: 1 }), undefined);
+  spatial.dispose();
 };
 
 registerTest(withDelivery(run));

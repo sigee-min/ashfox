@@ -1,5 +1,5 @@
 //! Rigid local deltas shared by logical residency, joint entities and portal transport.
-use super::{BTreeMap, DMat3, Frame, Layer, SpatialBody, SpatialBox, V};
+use super::{BTreeMap, DMat3, Frame, GameSolid, Layer, SpatialBody, SpatialBox, V};
 use crate::regional::{LeafMotion, RegionalLeaf, RoomOpeningRecord};
 
 /// A single gameplay sample, accepted only against a live placement revision.
@@ -28,9 +28,9 @@ pub struct Aperture {
 #[derive(Clone, Debug)]
 pub struct LeafFrame {
     spec: RegionalLeaf,
-    pivot: V,
+    rest: Frame,
     boxes: Vec<[f64; 6]>,
-    /// Rigid delta in glTF blocks, before the quantization transform.
+    /// Delta after the model bind or before the grid dequantization transform.
     pub delta: Frame,
     origin: V,
 }
@@ -45,7 +45,7 @@ impl StructureLeaves {
     pub fn bind(leaves: &[RegionalLeaf], body: &SpatialBody) -> Option<Self> {
         let mut frames = BTreeMap::new();
         for spec in leaves {
-            let pivot = V::from(body.frames.get(&spec.id)?.pos);
+            let rest = *body.frames.get(&spec.id)?;
             let boxes: Vec<_> = body
                 .boxes
                 .iter()
@@ -54,14 +54,17 @@ impl StructureLeaves {
                         .then_some([*x, *y, *z, *u, *v, *w])
                 })
                 .collect();
-            if boxes.is_empty() {
+            let model = body.solids.iter().any(|s| match s {
+                GameSolid::Box { bone, .. } | GameSolid::Convex { bone, .. } => bone == &spec.id,
+            });
+            if boxes.is_empty() != model {
                 return None;
             }
             frames.insert(
                 spec.id.clone(),
                 LeafFrame {
                     spec: spec.clone(),
-                    pivot,
+                    rest,
                     boxes,
                     delta: Frame::IDENTITY,
                     origin: spec.pivot.into(),
@@ -80,7 +83,11 @@ impl StructureLeaves {
             LeafMotion::Hinge => (DMat3::from_axis_angle(axis, d.to_radians()), V::ZERO),
         };
         leaf.origin = V::from(leaf.spec.pivot) + shift;
-        let pivot = leaf.pivot / meters;
+        let pivot = if leaf.boxes.is_empty() {
+            V::ZERO
+        } else {
+            V::from(leaf.rest.pos) / meters
+        };
         leaf.delta = Frame {
             pos: (pivot + shift / 16. - rotation * pivot).into(),
             basis: rotation.to_cols_array_2d(),
@@ -148,8 +155,11 @@ impl LeafFrame {
         self.boxes.len()
     }
     pub(super) fn local(&self, meters: f64) -> Frame {
+        if self.boxes.is_empty() {
+            return self.rest.compose(self.delta);
+        }
         Frame {
-            pos: (self.delta.point(self.pivot / meters) * meters).into(),
+            pos: (self.delta.point(V::from(self.rest.pos) / meters) * meters).into(),
             ..self.delta
         }
     }

@@ -73,17 +73,20 @@ export const buildGltf = (
     normalMaterialIndices,
     uvRectByTextureId: compiledTex.uvRectByTextureId,
     owners: options.owners,
+    leaves: options.leaves,
     preservePartNodes: options.preservePartNodes,
     unitScale: GLTF_UNIT_SCALE,
   });
-  const animations = compileGltfAnimations(document, {
-    writer,
-    nodeIndexById: scene.nodeIndexById,
-    restTranslationById: scene.restTranslationById,
-    restRotationById: scene.restRotationById,
-    restScaleById: scene.restScaleById,
-    unitScale: GLTF_UNIT_SCALE,
-  });
+  const animations = options.leaves
+    ? []
+    : compileGltfAnimations(document, {
+        writer,
+        nodeIndexById: scene.nodeIndexById,
+        restTranslationById: scene.restTranslationById,
+        restRotationById: scene.restRotationById,
+        restScaleById: scene.restScaleById,
+        unitScale: GLTF_UNIT_SCALE,
+      });
   const compiled = writer.assembleDocument({
     name: document.name,
     version: profile.version,

@@ -21,7 +21,8 @@ export function casterSpot(
   at: RegionalPlacement,
   prop?: number,
 ) {
-  if (prop === undefined && design.leaves?.length) structureSpots.set(spot, at.id);
+  if (prop !== undefined) structureSpots.set(spot, JSON.stringify([at.id, prop]));
+  else if (design.leaves?.length) structureSpots.set(spot, at.id);
   for (const light of design.lights ?? []) {
     for (const member of light.members) {
       if (member.prop !== prop) continue;
