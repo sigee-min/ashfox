@@ -45,7 +45,7 @@ const main = async () => {
       spriteNames.map((n) => [
         `assets/sprites/${n}.ashfox`,
         `ashfox 1 sprite ${n} {
-        export resource ink : material { ramp = [#151828,${n === 'seed_pouch' ? '#405479' : '#594123'},#7f9bb8,#ddfaff]; }
+        ${n === 'seed_pouch' ? 'export resource ink : material { ramp = [#151828,#405479,#7f9bb8,#ddfaff]; }' : 'import "std/sprite/ui/themes" as skin; export resource ink : material { ramp = skin.palette.accent; }'}
         profile = ${n === 'stitched_panel' ? 'ui_9slice; slice = (2px,3px,4px,1px)' : 'item'};
         canvas = (16px,16px);
         ${
@@ -118,6 +118,34 @@ const main = async () => {
     invalid.clips['item.pouch#over'].bind.enter = enter;
     assert.throws(() => readSpriteAtlas(invalid));
   }
+  assert.equal(gameManifest.uiTokens, undefined);
+  const config = JSON.parse(fs.readFileSync(configPath, 'utf8'));
+  const themes = [{ id: 'modern' }, { id: 'winter', base: 'modern', spacing: { gap: 0 } }];
+  const panelRole = { sprite: 'ui.panel', font: 'body', color: 'accent.2' };
+  config.packs[0].ui = {
+    palette: 'std/sprite/ui/themes',
+    theme: 'winter',
+    themes,
+    roles: { panel: panelRole },
+    fonts: { body: { sprite: 'ui.panel', size: 8 } },
+  };
+  writeWorkspace(project, config);
+  const themed = await build();
+  const file = (p: string) =>
+    themed.artifacts.find((a) => a.path === 'assets/ui_game/game-assets/' + p)!.bytes;
+  const uiManifest = readGameAssetManifest(
+    JSON.parse(Buffer.from(file('manifest.json')).toString()),
+    file,
+  );
+  const tokens = JSON.parse(Buffer.from(file(uiManifest.uiTokens!.path)).toString());
+  assert.equal(tokens.themes.winter.spacing.gap, 0);
+  assert.equal(tokens.themes.modern.roles.panel.states.normal, 'modern:ui.panel');
+  assert.deepEqual(tokens.themes.winter.roles.panel.padding, [4, 3, 1, 3]);
+  panelRole.color = 'missing.0';
+  writeWorkspace(project, config);
+  await assert.rejects(build(), /missing color role/);
+  delete config.packs[0].ui;
+  writeWorkspace(project, config);
   const pouch = path.join(project, 'assets/sprites/seed_pouch.ashfox');
   const sourceText = fs.readFileSync(pouch, 'utf8');
   fs.writeFileSync(pouch, sourceText.replace('enter = flash', 'enter = missing'));

@@ -1,0 +1,62 @@
+{
+  "palette": "std/sprite/ui/themes",
+  "theme": "dark_gold",
+  "themes": [
+    {
+      "id": "dark_gold"
+    },
+    {
+      "id": "modern"
+    },
+    {
+      "id": "science_fiction"
+    },
+    {
+      "id": "medieval"
+    },
+    {
+      "id": "winter",
+      "base": "modern",
+      "ramps": {
+        "accent": ["#101628", "#243750", "#425e91", "#6993be", "#accfe2", "#e0faff"]
+      },
+      "spacing": {
+        "gap": 0
+      },
+      "padding": {
+        "button": [0, 18, 0, 18]
+      }
+    }
+  ],
+  "roles": {
+    "panel": {
+      "sprite": "panel_base",
+      "font": "body",
+      "color": "border.4",
+      "frame": "ready"
+    },
+    "button": {
+      "sprite": "plate_button",
+      "font": "body",
+      "color": "border.4"
+    },
+    "gauge": {
+      "sprite": "health",
+      "font": "body",
+      "color": "border.4",
+      "frame": "lit_87"
+    },
+    "slot": {
+      "sprite": "slot",
+      "font": "body",
+      "color": "border.4",
+      "frame": "rest"
+    }
+  },
+  "fonts": {
+    "body": {
+      "sprite": "equip",
+      "size": 8
+    }
+  }
+}

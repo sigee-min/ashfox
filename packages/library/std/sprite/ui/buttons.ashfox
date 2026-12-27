@@ -1,5 +1,6 @@
 ashfox 1
 module buttons {
+  import "std/sprite/ui/themes" as skin;
   import "std/sprite/ui/panel" as panel;
   import "std/sprite/ui/type" as type;
 
@@ -112,7 +113,7 @@ module buttons {
     rect band_0 { at = (3px, 0px); size = (72px, 18px); }
     rect band_1 { at = (2px, 1px); size = (74px, 16px); }
     rect band_2 { at = (1px, 2px); size = (76px, 14px); }
-    rect band_3 { at = (0px, 3px); size = (78px, 12px); }
+    rect band_3 { at = skin.palette.plate_edge; size = skin.palette.plate_span; }
   }
 
   export resource plate_button : part {
@@ -147,7 +148,7 @@ module buttons {
         at = (6px, 19px); size = (72px, 1px); material = panel.gold; tone = 2; outline = off;
       }
       rect highlight {
-        at = (21px, 19px); size = (42px, 1px); material = panel.gold; tone = 4; outline = off;
+        at = skin.palette.glow_start; size = skin.palette.glow_span; material = panel.gold; tone = 4; outline = off;
       }
       part pointer {
         use = panel.diamond_pointer; at = (4px, 10px);

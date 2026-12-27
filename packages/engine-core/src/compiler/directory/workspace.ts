@@ -87,6 +87,7 @@ interface CachedSprite {
 }
 
 export interface SpriteWorkspaceCache {
+  readonly designOverride?: { path: string; fields: Readonly<Record<string, unknown>> };
   readonly spriteUnits: NativeSourceCache['spriteUnits'];
   readonly spriteLookups: Map<string, SpriteModuleLookup>;
   readonly spriteSymbols: Map<string, string>;
@@ -125,6 +126,7 @@ export const createSpriteWorkspaceCache = (): SpriteWorkspaceCache => ({
 
 export const createDirectoryWorkspaceCache = (
   modules?: PreparedAssetModules,
+  designOverride?: SpriteWorkspaceCache['designOverride'],
 ): DirectoryWorkspaceCache => ({
   readUnit,
   readTopKind,
@@ -135,6 +137,7 @@ export const createDirectoryWorkspaceCache = (
   soundIndexes: new Map(),
   vfxUnits: new Map(),
   ...createSpriteWorkspaceCache(),
+  designOverride,
   ...createStructureCache(modules),
 });
 

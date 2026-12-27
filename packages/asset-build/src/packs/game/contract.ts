@@ -97,7 +97,12 @@ export interface WorldAmbienceAdapter {
   readonly compileAmbienceSoundAssets: typeof compileAmbienceSoundAssets;
 }
 
+export interface UiEntry {
+  readonly files: readonly DirectoryFile[];
+  readonly subConfigJson: string;
+}
 export interface GamePackOptions {
+  readonly uiEntries?: ReadonlyMap<string, UiEntry>;
   readonly impacts?: ReturnType<typeof compileImpactModule>;
   readonly deduplicateTextures?: boolean;
   readonly packAtlases?: boolean;
@@ -115,6 +120,7 @@ export interface GameAssetManifest {
   readonly version: typeof GAME_ASSETS_VERSION;
   readonly sharedTextures?: readonly FileRecord[];
   readonly impacts?: FileRecord;
+  readonly uiTokens?: FileRecord;
   readonly spriteAtlas?: GameSpriteAtlasRecord;
   readonly assets: readonly RuntimeAsset[];
 }

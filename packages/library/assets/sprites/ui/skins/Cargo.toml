@@ -1,0 +1,15 @@
+[package]
+name = "skin-samples"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[[bin]]
+name = "skin-samples"
+path = "main.rs"
+
+[dependencies]
+bevy = { version = "=0.20.1", default-features = false, features = [
+  "ui_bevy_render", "bevy_winit", "png", "x11", "multi_threaded",
+] }
+serde_json = "1"

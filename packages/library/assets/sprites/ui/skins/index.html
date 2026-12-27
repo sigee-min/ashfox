@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="en">
+  <meta charset="utf-8" />
+  <title>Ashfox · UI skins</title>
+  <style>
+    body {
+      margin: 16px;
+      background: #242932;
+      color: #dbe0e6;
+      font: 13px monospace;
+    }
+    canvas {
+      image-rendering: pixelated;
+      vertical-align: top;
+      margin-right: 16px;
+    }
+  </style>
+  <p></p>
+  <script type="module">
+    const json = (path) => fetch('dist/game/' + path).then((r) => r.json());
+    const tokens = await json('ui/tokens.json');
+    const atlas = await json(tokens.atlas);
+    const image = new Image();
+    image.src = 'dist/game/' + atlas.image;
+    await image.decode();
+    const id = location.search.slice(1) || tokens.defaultTheme;
+    const { roles, fonts, spacing } = tokens.themes[id];
+    const states = ['normal', 'hover', 'pressed', 'focused', 'disabled'];
+    document.querySelector('p').textContent = [id, '1× / 2×', ...states].join('  ·  ');
+    for (const scale of [1, 2]) {
+      const canvas = document.createElement('canvas');
+      canvas.width = 196 * scale;
+      canvas.height = 224 * scale;
+      document.body.append(canvas);
+      const ctx = canvas.getContext('2d');
+      ctx.imageSmoothingEnabled = false;
+      ctx.scale(scale, scale);
+
+      function draw(frame, x, y, w, h) {
+        const { packed: p, trim: t, nineSlice: s } = atlas.sprites[frame];
+        if (!s) {
+          ctx.drawImage(image, p.x, p.y, p.w, p.h, x + t.x, y + t.y, p.w, p.h);
+          return;
+        }
+        const xs = [0, s.left, p.w - s.right, p.w],
+          ys = [0, s.top, p.h - s.bottom, p.h];
+        const dx = [0, s.left, w - s.right, w],
+          dy = [0, s.top, h - s.bottom, h];
+        for (let i = 0; i < 3; i++)
+          for (let j = 0; j < 3; j++) {
+            ctx.drawImage(
+              image,
+              p.x + xs[i],
+              p.y + ys[j],
+              xs[i + 1] - xs[i],
+              ys[j + 1] - ys[j],
+              x + dx[i],
+              y + dy[j],
+              dx[i + 1] - dx[i],
+              dy[j + 1] - dy[j],
+            );
+          }
+      }
+      const { panel, slot, gauge, button } = roles;
+      draw(panel.states.normal, 0, 0, 196, 224);
+      const [top, right, , left] = panel.padding;
+      draw(slot.states.normal, left, top);
+      draw(gauge.states.normal, left + 44, top + 12);
+      const w = 196 - left - right;
+      const [t, r, b, l] = button.padding;
+      const font = fonts[button.font];
+      const label = atlas.sprites[font.sprite];
+      states.forEach((state, row) => {
+        const y = top + 40 + row * (28 + spacing.gap);
+        draw(button.states[state], left, y, w, 28);
+        ctx.save();
+        ctx.translate(
+          left + Math.floor((w + l - r - (label.width * font.size) / label.height) / 2),
+          y + Math.floor((28 + t - b - font.size) / 2),
+        );
+        ctx.scale(font.size / label.height, font.size / label.height);
+        draw(font.sprite, 0, 0);
+        ctx.restore();
+      });
+    }
+  </script>
+</html>

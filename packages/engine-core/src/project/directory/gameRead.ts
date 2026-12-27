@@ -1,4 +1,5 @@
 import type { DirectoryExport } from './contract';
+import { readUiPack } from './uiRead';
 import type { GameAssetPack } from './pack';
 import { failWorkspaceConfig, readClosedRecord, readConfigText } from './validate';
 
@@ -68,9 +69,10 @@ export const readGamePack = (
   pointer: string,
 ): GameAssetPack => {
   const impacts = value && typeof value === 'object' && 'impacts' in value;
+  const ui = value && typeof value === 'object' && 'ui' in value;
   const record = readClosedRecord(
     value,
-    impacts ? [...GAME_PACK_KEYS, 'impacts'] : GAME_PACK_KEYS,
+    [...GAME_PACK_KEYS, ...(impacts ? ['impacts'] : []), ...(ui ? ['ui'] : [])],
     pointer,
   );
   if (impacts) readConfigText(record.impacts, pointer + '/impacts');
@@ -93,5 +95,6 @@ export const readGamePack = (
   }
   const ids = new Set<string>();
   record.assets.forEach((raw, index) => readGameAsset(raw, index, pointer, exports, ids));
+  if (ui) readUiPack(record.ui, pointer + '/ui', ids);
   return value as GameAssetPack;
 };

@@ -422,11 +422,14 @@ export const compileDirectoryPipeline = <
   virtualLibraries?: ReadonlyMap<string, string>,
   settings?: AshfoxSettingsOverride,
   assetModules?: PreparedAssetModules,
+  designOverride?: DirectoryWorkspaceCache['designOverride'],
 ): DirectoryCompilationOf<NonWorldDirectoryProduct | TW> => {
   const prep = prepareWorkspaceInputs(
     configuration,
     files,
-    useCache ? createDirectoryWorkspaceCache(assetModules) : undefined,
+    useCache || designOverride
+      ? createDirectoryWorkspaceCache(assetModules, designOverride)
+      : undefined,
     virtualLibraries,
     settings,
   );
@@ -503,6 +506,7 @@ export const compileNonWorldDirectoryWorkspace = (
   virtualLibraries?: ReadonlyMap<string, string>,
   settings?: AshfoxSettingsOverride,
   assetModules?: PreparedAssetModules,
+  designOverride?: DirectoryWorkspaceCache['designOverride'],
 ): DirectoryCompilationOf<NonWorldDirectoryProduct> => {
   try {
     return compileDirectoryPipeline<never>(
@@ -514,6 +518,7 @@ export const compileNonWorldDirectoryWorkspace = (
       virtualLibraries,
       settings,
       assetModules,
+      designOverride,
     );
   } catch (error) {
     return compileFailure(error);

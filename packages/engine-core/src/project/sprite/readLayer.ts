@@ -110,21 +110,24 @@ export const readDeclared = <T>(
   return declared;
 };
 
+export function readSpriteRamp(file: string, raw: unknown, key: string) {
+  const list = readList(file, raw, key, 8);
+  if (list.length < 4) failSprite(file, key, '4–8 exact colors', list.length);
+  let prior = -Infinity;
+  return list.map((v, i) => {
+    if (typeof v !== 'string' || !/^#[0-9a-f]{6}$/i.test(v))
+      return failSprite(file, key + '/' + i, '#RRGGBB', v);
+    const lum = relativeLuminance(v);
+    if (lum - prior < 8 / 255 - 1e-12)
+      failSprite(file, key + '/' + i, 'ascending stops separated by at least 8/255', v);
+    prior = lum;
+    return v;
+  });
+}
+
 export const readMaterials = (file: string, raw: unknown) =>
   readDeclared(file, raw, '/materials', schemas.material, (r, at, id) => {
-    const key = at + '/ramp';
-    const list = readList(file, r.ramp, key, 8);
-    if (list.length < 4) failSprite(file, key, '4–8 exact colors', list.length);
-    let prior = -Infinity;
-    const ramp = list.map((v, i) => {
-      if (typeof v !== 'string' || !/^#[0-9a-f]{6}$/i.test(v))
-        return failSprite(file, key + '/' + i, '#RRGGBB', v);
-      const lum = relativeLuminance(v);
-      if (lum - prior < 8 / 255 - 1e-12)
-        failSprite(file, key + '/' + i, 'ascending stops separated by at least 8/255', v);
-      prior = lum;
-      return v;
-    });
+    const ramp = readSpriteRamp(file, r.ramp, at + '/ramp');
     const opacity =
       r.opacity === undefined ? 1 : readNum(file, r.opacity, at + '/opacity', 0.25, 1);
     return { id, ramp, opacity };

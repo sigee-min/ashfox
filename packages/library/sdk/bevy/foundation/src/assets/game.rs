@@ -507,6 +507,8 @@ struct GameAssetsWire {
     sprite_atlas: Option<GameSpriteAtlasWire>,
     #[serde(default, deserialize_with = "sprite::present")]
     impacts: Option<GameFileRecord>,
+    #[serde(default, deserialize_with = "sprite::present")]
+    ui_tokens: Option<GameFileRecord>,
     assets: Vec<GameAssetEntry>,
 }
 
@@ -851,8 +853,16 @@ pub fn parse_game_manifest(
         resolve_manifest_relative(owner, &atlas.image.path)?;
         resolve_manifest_relative(owner, &atlas.manifest.path)?;
     }
-    if let Some(file) = &wire.impacts {
-        if file.path != "impacts.json"
+    for (record, path) in [
+        (&wire.impacts, "impacts.json"),
+        (&wire.ui_tokens, "ui/tokens.json"),
+    ] {
+        let Some(file) = record else { continue };
+        if file.path != path
+            || (path == "ui/tokens.json"
+                && (wire.sprite_atlas.is_none()
+                    || file.byte_length == 0
+                    || file.byte_length > 9_007_199_254_740_991))
             || file.sha256.len() != 64
             || !file
                 .sha256
@@ -865,7 +875,7 @@ pub fn parse_game_manifest(
                 .chain(wire.shared_textures.iter().flatten())
                 .any(|f| f.path.eq_ignore_ascii_case(&file.path))
         {
-            return Err(invalid("invalid or conflicting impact file"));
+            return Err(invalid("invalid or conflicting sidecar file"));
         }
         resolve_manifest_relative(owner, &file.path)?;
     }
