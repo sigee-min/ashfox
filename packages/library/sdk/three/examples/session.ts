@@ -1157,6 +1157,15 @@ class CrossingGame {
         });
     }
   }
+  updateAim() {
+    const active = !!this.held && !this.ride.riding && this.keys.has('KeyZ');
+    if (active === this.aim) return;
+    this.aim = active;
+    if (active) {
+      this.player.play(this.c.aim, { loop: true });
+      this.held?.play(this.c.draw);
+    } else if (!this.ride.riding && !this.walking) this.player.stop();
+  }
   fight() {
     const start = (this.tick - 1) / rate,
       end = this.tick / rate;
@@ -1175,13 +1184,7 @@ class CrossingGame {
     };
     const attack = current && sphere(current, [0, 0, 0], 0.035, this.last);
     this.last = current;
-    if (this.keys.has('KeyZ') !== this.aim) {
-      this.aim = !this.aim;
-      if (this.aim && this.held) {
-        this.player.play(this.c.aim, { loop: true });
-        this.held.play(this.c.draw);
-      } else if (!this.ride.riding && !this.walking) this.player.stop();
-    }
+    this.updateAim();
     const direction = this.player.root.getWorldDirection(new THREE.Vector3()).negate();
     if (this.aim && current) {
       const toward = crossingVector(zone.current.pos)

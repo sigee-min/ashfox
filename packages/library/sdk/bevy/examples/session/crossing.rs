@@ -118,10 +118,11 @@ pub(super) fn install(app: &mut App, data: Harbor) {
 fn start_route(
     mut commands: Commands,
     mut route: ResMut<Route>,
-    look: Res<AshfoxRegionalLook>,
+    mut look: ResMut<AshfoxRegionalLook>,
     server: Res<AssetServer>,
 ) {
     commands.set_state(AshfoxWorldPhase::Active);
+    look.stage = Some(LookStage::Noon);
     route.manifest = server.load("crossing/manifest.json");
     let eye = V::from(route.data.crossing.feet) + V::new(2.8, 3.1, 4.2);
     commands.spawn((
