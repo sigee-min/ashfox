@@ -7,7 +7,7 @@ use super::query::AshfoxRegionalGround;
 use super::source::RegionalSource;
 use super::stream::{RegionalBudget, RegionalStreamStats};
 use super::world::{Drive, Eye, OpenWorld};
-use ashfox_bevy_foundation::regional::spatial::SpatialWorld;
+use ashfox_bevy_foundation::regional::spatial::{SpatialAllowance, SpatialWorld};
 use ashfox_bevy_foundation::regional::{RegionalIndex, TileKey, spatial::SpatialPlugin};
 use ashfox_bevy_foundation::{
     AshfoxAssetState, AshfoxAssetTracker, AshfoxAssetsPlugin, AshfoxOriginConfig,
@@ -142,6 +142,16 @@ pub struct AshfoxRegionalState {
     error: Option<String>,
 }
 
+impl OpenWorld {
+    fn publish_collision(&mut self, commands: &mut Commands) {
+        if let Some((world, allowance)) = self.collision.staged.take() {
+            commands.insert_resource(world);
+            commands.insert_resource(allowance);
+            self.installed = true;
+        }
+    }
+}
+
 impl AshfoxRegionalState {
     /// Stage a future host camera in metres and physical pixels on this generation.
     /// Apply it after `stats().prepared`. A new request supersedes the previous one.
@@ -246,6 +256,7 @@ impl AshfoxRegionalState {
             }
             if open.installed {
                 commands.remove_resource::<SpatialWorld>();
+                commands.remove_resource::<SpatialAllowance>();
             }
             open.close(commands);
         }
@@ -485,10 +496,7 @@ fn drive_regional_world(
             state.fail(&mut commands, why);
         } else if next.covers() {
             state.drop_open(&mut commands);
-            if let Some(world) = next.collision.staged.take() {
-                commands.insert_resource(world);
-                next.installed = true;
-            }
+            next.publish_collision(&mut commands);
             state.open = Some(next);
             arrived = true;
         } else {
@@ -553,10 +561,7 @@ fn drive_regional_world(
     #[cfg(feature = "render")]
     let view = view && (!host.config.still || open.stream.query_only || open.picture.complete());
     if open.collision.ready && view && (!host.config.still || stats.settled) {
-        if let Some(world) = open.collision.staged.take() {
-            commands.insert_resource(world);
-            open.installed = true;
-        }
+        open.publish_collision(&mut commands);
         if !open.announced {
             open.announced = true;
             commands.trigger(AshfoxRegionalWorldReady);

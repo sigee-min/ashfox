@@ -4,8 +4,8 @@ use super::{plugin::AshfoxRegionalState, source::RegionalSections, tile::read_li
 use ashfox_bevy_foundation::regional::{
     RegionalEdits, RegionalFileRef, RegionalHeader, RegionalPlacement, TileKey,
     spatial::{
-        SpatialBody, SpatialLeaf, SpatialTicket, SpatialWorld, read_spatial, spatial_leaf,
-        spatial_neighbours,
+        SpatialAllowance, SpatialBody, SpatialLeaf, SpatialTicket, SpatialWorld, read_spatial,
+        spatial_leaf, spatial_neighbours,
     },
 };
 use bevy::math::DVec3;
@@ -28,7 +28,7 @@ pub(super) fn ring(h: &RegionalHeader, at: DVec3) -> impl Iterator<Item = TileKe
 
 #[derive(Default)]
 pub(super) struct Collision {
-    pub(super) staged: Option<SpatialWorld>,
+    pub(super) staged: Option<(SpatialWorld, SpatialAllowance)>,
     resident: BTreeMap<TileKey, Pins>,
     committed: BTreeSet<TileKey>,
     pending: BTreeMap<TileKey, (SpatialTicket, Read)>,
@@ -65,7 +65,7 @@ impl Collision {
             && self
                 .staged
                 .as_ref()
-                .is_none_or(|w| w.revision() != revision)
+                .is_none_or(|(w, _)| w.revision() != revision)
         {
             self.pending.clear();
             self.resident.clear();
@@ -80,7 +80,9 @@ impl Collision {
                 .map_err(|e| e.to_string())?,
             );
         }
-        let world = current.or(self.staged.as_mut()).unwrap();
+        let world = current
+            .or_else(|| self.staged.as_mut().map(|(w, _)| w))
+            .unwrap();
         self.pending.retain(|k, (ticket, _)| {
             if wanted.contains(k) {
                 return true;
