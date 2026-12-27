@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {
   APPLE_SHARED_MODULE,
+  REPO_ROOT,
   APPLE_SPRITE_SOURCE,
   assertCheckError,
   writeAssetFixture,
@@ -60,12 +61,13 @@ void withTempDir('ashfox-observe-test-', async (temp) => {
   );
 
   // 2. CRLF parity, oversized memory source, and path traversal fail-closed guards.
+  const colors = fs
+    .readFileSync(path.join(REPO_ROOT, 'packages/library/std/sprite/palette.ashfox'), 'utf8')
+    .split('\n')
+    .filter((line) => /export resource (mud|plum|leaf) /.test(line));
   const tile = showcaseSource('sprites/moss_brick.ashfox')
-    .replace(
-      'import "std/sprite/palette" as ink;',
-      'export resource clay : material { ramp = [#151828,#405479,#7f9bb8,#ddfaff]; }',
-    )
-    .replace(/ink\.\w+/g, 'clay');
+    .replace('import "std/sprite/palette" as ink;', colors.join('\n'))
+    .replaceAll('ink.', '');
   fs.writeFileSync(path.join(temp, 'moss_brick.ashfox'), tile);
   const tileChecked = JSON.parse(String(await ok(['check', 'moss_brick.ashfox']))).result;
   const tilePng = await ok(['render', 'moss_brick.ashfox', '--view', 'inspect']);
