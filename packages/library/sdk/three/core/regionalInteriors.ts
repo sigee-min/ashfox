@@ -27,6 +27,7 @@ type RegionalShown = readonly {
 }[];
 
 interface RegionalInteriorsDeps {
+  readonly hidden: ReadonlySet<string>;
   readonly stream: {
     roomBytes(): number;
     hold(bytes: number): boolean | 'pending';
@@ -115,7 +116,7 @@ const createReach = (
 };
 
 /** Where the shell and the props of each room stand. */
-const spotsOf = (header: RegionalHeader, rooms: readonly Near[]) => {
+const spotsOf = (header: RegionalHeader, rooms: readonly Near[], hidden: ReadonlySet<string>) => {
   const { blockMeters: bm } = header;
   const archetypes = header.archetypes;
   const matrix = new THREE.Matrix4();
@@ -130,6 +131,7 @@ const spotsOf = (header: RegionalHeader, rooms: readonly Near[]) => {
     const shell = regionalPlacementMatrix(header, building, at, new THREE.Matrix4());
     if (building.interior!.shell) stand(insideKey(at.archetype), casterSpot(shell, building, at));
     for (const [prop, { archetype, position, rotation }] of building.interior!.props.entries()) {
+      if (hidden.has(JSON.stringify([at.id, prop]))) continue;
       const [px, pz] = archetypes[archetype]!.pivot;
       const spot = new THREE.Matrix4()
         .makeRotationY(THREE.MathUtils.degToRad(rotation))
@@ -212,7 +214,7 @@ const createReports = ({ models }: RegionalInteriorsDeps) => {
  * cannot be had does not stand: its building keeps the backings of its windows.
  */
 type BindRooms = (placements: readonly RegionalPlacement[]) => boolean;
-const createStanding = (header: RegionalHeader, { draw }: RegionalInteriorsDeps) => {
+const createStanding = (header: RegionalHeader, { draw, hidden }: RegionalInteriorsDeps) => {
   let furnished = '';
   let open = '';
   let progress = new Map<string, number>();
@@ -243,11 +245,11 @@ const createStanding = (header: RegionalHeader, { draw }: RegionalInteriorsDeps)
       else opacity.set(at.id, 1 - t * t * (3 - 2 * t));
     }
     draw.cover(opacity);
-    const next = [...standing].sort().join();
+    const next = [...standing].sort().join() + '|' + [...hidden].join();
     if (stated !== furnished || next !== open) {
       furnished = stated;
       open = next;
-      draw.furnish(spotsOf(header, active), standing);
+      draw.furnish(spotsOf(header, active, hidden), standing);
     }
     return true;
   };

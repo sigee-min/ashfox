@@ -6,14 +6,13 @@
  * programs linked, what is drawn covers it exactly once from then on, and dispose releases
  * everything it made.
  */
+import { loadRegionalVoxels } from './voxel/load';
 import * as THREE from 'three';
 import { spawnRing } from '../../spec/streaming/index';
 
 import {
   REGIONAL_INTERIOR_LOAD_METERS,
-  regionalChunkKey,
   regionalTileKey,
-  type RegionalEdits,
   regionalTopTick,
   type RegionalScene,
   readRegionalScene,
@@ -24,7 +23,6 @@ import type { ResolvedCamera } from '../../spec/camera';
 import {
   createRegionalDraw,
   createRegionalModels,
-  insideKey,
   disposeRegionalMaterial,
   regionalPlacementMatrix,
 } from './regionalDraw';
@@ -37,12 +35,7 @@ import { RegionalSpatial } from './spatial/regional';
 import { createRegionalBricks } from './regionalBricks';
 import { createRegionalShore } from './regionalShore';
 import { createRegionalSound } from './regionalSound';
-import {
-  openRegionalSource,
-  regionalPlacements,
-  regionalSections,
-  type RegionalSource,
-} from './regionalSource';
+import { openRegionalSource, type RegionalSource } from './regionalSource';
 import { REGIONAL_REQUEST_BYTES } from './regionalResidency';
 import { createRegionalTextures } from './regionalTextures';
 import { createRegionalStream, type RegionalStreamStats } from './regionalStream';
@@ -159,10 +152,6 @@ const createStream = (
     {
       available: () => textures.uploads.available,
       resume: () => textures.uploads.write(lifetime, () => {}),
-      retain: (data, user) => {
-        const keys = new Set([...data.placements, ...data.plants].map((p) => p.archetype));
-        for (const key of keys) void models.load(key, user);
-      },
       requestBytes: regionalTileBytes,
       load: async (tile, request) => {
         const loading = AbortSignal.any([request, lifetime]);
@@ -223,6 +212,8 @@ class RegionalWorld {
   private readonly draw: ReturnType<typeof createRegionalDraw>;
   private readonly stream: ReturnType<typeof createStream>;
   private readonly spatial: RegionalSpatial;
+  private readonly hiddenProps = new Set<string>();
+  private voxels?: Awaited<ReturnType<typeof loadRegionalVoxels>>;
   private readonly queries: ReturnType<typeof createRegionalQueries>;
   private readonly bricks: ReturnType<typeof createRegionalBricks>;
   private readonly actors: ReturnType<typeof createRegionalActors>;
@@ -419,6 +410,7 @@ class RegionalWorld {
       },
     );
     this.interiors = createRegionalInteriors(header, {
+      hidden: this.hiddenProps,
       stream: this.stream,
       models: this.models,
       draw: this.draw,
@@ -432,13 +424,16 @@ class RegionalWorld {
         if (state.interior)
           this.lighting.rooms.moveLeaf(id, state.interior, this.spatial.blockMeters);
       },
-      (...args) => this.stageView(...args),
     );
-    this.queries = createRegionalQueries(header, (tx, tz) => {
-      const key = regionalTileKey(0, tx, tz);
-      // A tile beyond the bounds has no height: there is no ground to ask about.
-      return tiles.get(key)?.sections.height ? this.stream.mountedOf(key) : null;
-    });
+    this.queries = createRegionalQueries(
+      header,
+      (tx, tz) => {
+        const key = regionalTileKey(0, tx, tz);
+        // A tile beyond the bounds has no height: there is no ground to ask about.
+        return tiles.get(key)?.sections.height ? this.stream.mountedOf(key) : null;
+      },
+      (x, z, ticks) => this.voxels?.contacts.column(x, z, ticks),
+    );
     const walkers = new THREE.Group();
     walkers.name = 'ashfoxWorldLife';
     this.root.add(walkers);
@@ -570,7 +565,22 @@ class RegionalWorld {
       // Binding needs the atmosphere, but neither binding nor the occupied
       // links depend on completion of the display sky or fullscreen programs.
       const skyLinks = this.skyReady.then(() => this.programs.linked());
-      await Promise.all([this.queueEntry(), skyLinks, this.preparation]);
+      [this.voxels] = await Promise.all([
+        loadRegionalVoxels(
+          source,
+          this.reader.loader,
+          this.spatial,
+          root,
+          this.renderer,
+          options.fetchFn ?? fetch,
+          this.life.signal,
+          this.hiddenProps,
+        ),
+        this.queueEntry(),
+        skyLinks,
+        this.preparation,
+      ]);
+      this.voxels.show(this.stream.shown());
       this.skyReady = undefined;
       if (this.post && options.camera instanceof THREE.PerspectiveCamera)
         this.preparation = this.post.prewarm(scene, options.camera, {
@@ -957,6 +967,7 @@ class RegionalWorld {
 
   /** Hands what is shown now to everything that reads it. */
   private syncShown(): void {
+    this.voxels?.show(this.stream.shown());
     this.syncRoofs();
     this.syncFixtures();
     this.bricks.sync(this.stream.shown());
@@ -1482,121 +1493,6 @@ class RegionalWorld {
     this.root.removeFromParent();
   }
 
-  private async stageTile(
-    staged: RegionalSource,
-    tile: RegionalTileRecord,
-    bytes: Uint8Array<ArrayBuffer> | undefined,
-    scope: AbortSignal,
-  ) {
-    const key = regionalTileKey(tile.level, tile.x, tile.z);
-    const old = this.stream.residentOf(key);
-    const current = old ? this.draw.slots.capture(old) : () => !this.stream.residentOf(key);
-    const sections = bytes
-      ? regionalSections(tile, bytes)
-      : new Map<string, Uint8Array<ArrayBuffer>>();
-    if (!old) return { key, tile, current };
-    await this.textures.layers('terrain', tile.terrainLayers ?? [], scope);
-    const owned = await regionalPlacements(staged, tile, scope);
-    const decoded = await this.reader!.decode(tile, sections, scope, old, owned);
-    const next = this.draw.slots.prepare(old, decoded);
-    const changed = (name: string) =>
-      tile.sections[name]?.sha256 !== old.tile.sections[name]?.sha256;
-    const bricks =
-      this.producers &&
-      tile.sections.gi &&
-      (changed('gi') ||
-        changed('ray') ||
-        tile.minTick !== old.tile.minTick ||
-        tile.maxTick !== old.tile.maxTick)
-        ? await this.bricks.prepare(tile, sections, this.producers)
-        : undefined;
-    const models = new Set([...next.placements, ...next.plants].map((p) => p.archetype));
-    for (const key of [...models]) {
-      const design = staged.index.header.archetypes[key]!;
-      if (design !== this.source.index.header.archetypes[key] && design.interior?.shell)
-        models.add(insideKey(key));
-    }
-    await Promise.all([...models].map((k) => this.models.load(k, scope, staged)));
-    for (const k of models)
-      if (!this.models.models.has(k))
-        throw new Error('Regional edit references an unavailable model');
-    scope.throwIfAborted();
-    const drop = () => {
-      this.draw.detach(next);
-      for (const mesh of next.meshes) mesh.geometry.dispose();
-    };
-    if (next.root !== old.root) {
-      scope.addEventListener('abort', drop, { once: true });
-      this.draw.stage(next);
-      await Promise.all([
-        this.programs.linked(() => !scope.aborted && current()),
-        next === decoded &&
-          this.textures.uploads.geometry(this.renderer, next.meshes, scope, current),
-      ]);
-    }
-    return {
-      key,
-      tile,
-      next,
-      current: () => current() && (!bricks || bricks.current()),
-      publish: () => {
-        scope.removeEventListener('abort', drop);
-        this.draw.replace(old, next);
-        bricks?.publish();
-      },
-    };
-  }
-
-  private async stageView(
-    source: RegionalSource,
-    records: readonly RegionalTileRecord[],
-    packs: ReadonlyMap<string, Uint8Array<ArrayBuffer>>,
-    scope: AbortSignal,
-  ) {
-    const staged: Awaited<ReturnType<RegionalWorld['stageTile']>>[] = [];
-    const deltas = new Map<string, number>();
-    for (const tile of records) {
-      const key = regionalTileKey(tile.level, tile.x, tile.z);
-      const bytes = packs.get(regionalChunkKey(this.spatial.revision.world, tile));
-      const item = await this.stageTile(source, tile, bytes, scope);
-      scope.throwIfAborted();
-      if (item.next) deltas.set(key, item.next.bytes);
-      staged.push(item);
-    }
-    return {
-      check: () => {
-        if (staged.some((item) => !item.current()))
-          throw new Error('Regional edit outlived its slot');
-        this.stream.checkEdit(deltas);
-      },
-      publish: () => {
-        for (const { key, tile, next, publish } of staged) {
-          publish?.();
-          this.stream.revise(key, tile, next && { value: next, bytes: next.bytes });
-        }
-        this.producers?.flushChanges();
-        this.furnish();
-        this.afterSwap();
-        this.post?.resetHistory();
-      },
-    };
-  }
-
-  private async prepareEdit(...change: Parameters<RegionalEdits['prepare']>) {
-    const edit = await this.spatial.prepareChange(
-      change,
-      RESIDENT_MB[this.quality] << 20,
-      this.life.signal,
-    );
-    return () => {
-      try {
-        return edit.commit();
-      } finally {
-        edit.cancel();
-      }
-    };
-  }
-
   private createHandle(): AshfoxRegionalWorldHandle {
     const { world, root, queries, water, weather, clock } = this;
     const state = {
@@ -1609,6 +1505,12 @@ class RegionalWorld {
     return {
       id: world.id,
       spatial: this.spatial,
+      applyEdits: (expected, changes, occupants) =>
+        this.voxels!.operations.submit(expected, changes, occupants),
+      restore: (expected, bytes, occupants) =>
+        this.voxels!.operations.submit(expected, bytes, occupants),
+      save: () => this.voxels!.operations.save(),
+      onRevision: (listener) => this.voxels!.operations.subscribe(listener),
       leafRevision: (id) => this.spatial.leafRevision(id),
       poseLeaf: (pose) => this.spatial.poseLeaf(pose),
       world,
@@ -1635,15 +1537,6 @@ class RegionalWorld {
       get revision() {
         return this.spatial.revision;
       },
-      prepareBlocks: (command, product, authority, signal) =>
-        this.spatial.prepareBlocks(
-          command,
-          product,
-          authority,
-          RESIDENT_MB[this.quality] << 20,
-          signal ? AbortSignal.any([signal, this.life.signal]) : this.life.signal,
-        ),
-      prepareEdit: (...change) => this.prepareEdit(...change),
       stats: () => this.stats(),
       shownTiles: () => this.stream.shown(),
       onTile: (listener) => {

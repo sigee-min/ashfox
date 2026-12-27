@@ -2,6 +2,7 @@
  * The one small world of the delivery, publication and gate suites of the regional writer: a
  * hall with a cellar, a lamp post and a coast, with stand-ins for its textures and props.
  */
+import { loadVoxelModule } from '../../../asset-build/src/bundle/sdk';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
 import { readFileSync } from 'node:fs';
@@ -161,7 +162,30 @@ export const hosted = async (root: string): Promise<void> => {
   };
   const texture = (): THREE.CompressedTexture => hold(new THREE.CompressedTexture([], 4, 4));
   bindKtx2Reader(() => ({ read: async () => texture(), dispose() {} }));
-  const renderer = { initTexture() {}, properties: { get: () => ({}) } } as object;
+  const gl = {
+    getParameter: () => 16384,
+    createBuffer: () => ({}),
+    bindBuffer() {},
+    bufferData() {},
+    bufferSubData() {},
+    deleteBuffer() {},
+    texSubImage2D() {},
+    isContextLost: () => false,
+    getError: () => 0,
+    NO_ERROR: 0,
+    fenceSync: () => ({}),
+    clientWaitSync: () => 1,
+    ALREADY_SIGNALED: 1,
+    deleteSync() {},
+    flush() {},
+  };
+  const renderer = {
+    initTexture() {},
+    getContext: () => gl,
+    domElement: new EventTarget(),
+    state: { bindTexture() {}, unbindTexture() {} },
+    properties: { get: () => ({ __webglTexture: {} }) },
+  } as object;
   const scene = new THREE.Scene();
   const broken = new Set<string>();
   let stopped = 0;
@@ -176,13 +200,34 @@ export const hosted = async (root: string): Promise<void> => {
         broken.add(url);
         return new Response('broken');
       }
-      return new Response(readFileSync(join(root, url)));
+      return new Response(
+        url === 'ashfox-voxel.wasm' ? loadVoxelModule() : readFileSync(join(root, url)),
+      );
     }) as typeof fetch;
     const runtime = createAshfoxRuntime({ scene, fetchFn });
     const options = { renderer: renderer as THREE.WebGLRenderer, enableAtmosphere: false };
     return runtime.loadWorld('current.json', { ...options, signal: cancel?.signal });
   };
   const world = await load();
+  const initial = world.revision,
+    empty = world.save();
+  const height = world.heightAt(-1, 0)!;
+  const place = [
+    { action: 'place', cell: [-1, Math.ceil(height), 0], material: 'terrain.GrassTopSurface' },
+  ] as const;
+  let events = 0;
+  const stop = world.onRevision(() => events++);
+  assert.deepEqual(world.applyEdits(initial, place), { revision: { ...initial, revision: 1 } });
+  assert.deepEqual(world.applyEdits(initial, place), { failure: 'stale' });
+  const changed = world.save();
+  assert.equal(events, 1);
+  assert.ok(world.heightAt(-1, 0)! > height);
+  assert.ok('revision' in world.restore(world.revision, empty));
+  assert.equal(world.heightAt(-1, 0), height);
+  assert.ok('revision' in world.restore(world.revision, changed));
+  assert.deepEqual(world.save(), changed);
+  assert.equal(events, 3);
+  stop();
   for (const tile of world.root.children.filter((child) => child.name.startsWith('tile_')))
     for (const mesh of tile.children) hold((mesh as THREE.Mesh).geometry);
   assert.ok(held.size > 3, 'nothing to release');

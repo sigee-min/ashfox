@@ -7,6 +7,7 @@ import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { gzipSync } from 'node:zlib';
+import { loadVoxelModule } from '../../../asset-build/src/bundle/sdk';
 import { worldGenerationFiles } from '../../../asset-build/src/node/regionalBuild';
 import { loadLibraryCatalog } from '../../../asset-build/src/node/stdlib';
 import { environment } from '../../../library/sdk/spec/ambient';
@@ -100,7 +101,8 @@ export interface RegionalFixture {
 const publish = async (
   input: Parameters<typeof openRegionalWorld>[0],
 ): Promise<RegionalFixture> => {
-  const { files } = await worldGenerationFiles(openRegionalWorld(input), { jobs: 1 });
+  const result = await worldGenerationFiles(openRegionalWorld(input), { jobs: 1 });
+  const files = [...result.files, { path: 'ashfox-voxel.wasm', bytes: loadVoxelModule() }];
   const base64 = (bytes: Uint8Array): string => Buffer.from(bytes).toString('base64');
   return {
     files: files.map(({ path, bytes }) => [path, bytes.length] as const),

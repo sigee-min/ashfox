@@ -6,7 +6,9 @@ import type {
 } from '../../../../spec/gameplay/delta';
 
 export class DeltaError extends Error {
-  constructor(readonly code: 'invalid' | 'oversized' | 'stale' | 'busy' | 'unavailable') {
+  constructor(
+    readonly code: 'invalid' | 'oversized' | 'stale' | 'busy' | 'unavailable' | 'application',
+  ) {
     super(code);
   }
 }

@@ -1,8 +1,4 @@
-import {
-  regionalChunkKey,
-  type RegionalDirty,
-  type RegionalRevision,
-} from '../../../spec/regionalIndex';
+import { regionalChunkKey, type RegionalRevision } from '../../../spec/regionalIndex';
 import {
   SpatialSweep,
   spatialRooms,
@@ -122,7 +118,7 @@ export class SpatialWorld {
     return this.dynamic.size;
   }
 
-  protected writable() {
+  writable() {
     if (this.locked || this.reading || this.disposed)
       throw new Error('Spatial world pinned or disposed');
   }
@@ -227,7 +223,7 @@ export class SpatialWorld {
     this.keys.delete(regionalChunkKey(this.revision.world, { level: 0, x, z }));
   }
 
-  advance(next: RegionalRevision, dirty: readonly RegionalDirty[]) {
+  advance(next: RegionalRevision) {
     this.writable();
     const old = this.revision;
     if (
@@ -237,10 +233,6 @@ export class SpatialWorld {
       next.revision !== old.revision + 1
     )
       throw new Error('Stale spatial revision');
-    for (const { key } of dirty) {
-      const leaf = this.keys.get(key);
-      if (leaf) this.evict(leaf.x, leaf.z);
-    }
     this.changes++;
     this.answer = { revision: next, status: 'unknown', hits: this.views[0]! };
   }

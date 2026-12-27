@@ -13,7 +13,7 @@ interface VoxelTables {
   voxelLight: { value: THREE.DataTexture };
 }
 const voxelDeclarations = `
-attribute uvec2 ashfoxQuad;
+in uvec2 ashfoxQuad;
 uniform float voxelUvScale;
 #ifdef VOXEL_TRIM
 uniform highp sampler2D voxelTrim;
@@ -29,9 +29,9 @@ float voxelEndpoint(int rank){
 vec3 voxelPoint(ivec3 p){
   return vec3(voxelEndpoint(p.x),voxelEndpoint(p.y),voxelEndpoint(p.z));
 }
-varying vec3 voxelLocal;
-flat varying vec3 voxelOutward;
-varying vec4 voxelTint;
+out vec3 voxelLocal;
+flat out vec3 voxelOutward;
+out vec4 voxelTint;
 `;
 const voxelVertex = `
 uint qa=ashfoxQuad.x, qb=ashfoxQuad.y;
@@ -104,9 +104,9 @@ if(gl_InstanceID>=voxelCount){
 `;
 const voxelLighting = `
 uniform highp sampler2D voxelLight;
-varying vec3 voxelLocal;
-flat varying vec3 voxelOutward;
-varying vec4 voxelTint;
+in vec3 voxelLocal;
+flat in vec3 voxelOutward;
+in vec4 voxelTint;
 float voxelVisibility(){
   vec3 n=voxelOutward;
   int axis=n.x!=0.?0:(n.y!=0.?1:2);

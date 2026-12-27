@@ -6,9 +6,10 @@ import {
   serializeDelta,
   deltaCanonical,
   deltaCheck,
-  type BlockEdit,
+  voxelProjection,
+  withVoxelCut,
   type InstanceId,
-  type DeltaBlocks,
+  type AshfoxRegionalWorldHandle,
   type DeltaBase,
   type DeltaDocument,
   type DeltaEntity,
@@ -20,7 +21,7 @@ import type { Combat } from './combat';
 /** Build a sparse cut from the fixed owners and the host's settled identity list. */
 export function captureDelta(
   base: DeltaBase,
-  blocks: DeltaBlocks,
+  blocks: Pick<AshfoxRegionalWorldHandle, 'save'>,
   step: {
     tick: number;
     period: number;
@@ -33,7 +34,7 @@ export function captureDelta(
   },
 ): DeltaDocument | undefined {
   const { tick, period, actors, entities } = step;
-  if (blocks.busy || !entities || actors.size !== entities.length) return;
+  if (!entities || actors.size !== entities.length) return;
   const links = step.mounts.settled();
   const uses = step.interactions.settled(actors.values());
   const windows = step.combat.settled(tick * period, actors.values());
@@ -54,26 +55,29 @@ export function captureDelta(
     if (!initial || !sameDeltaEntity(initial, row)) changed.push(row);
   }
   if (links.size) return;
-  const { world, baseDigest, revision } = blocks.revision;
-  return {
-    world,
-    baseDigest,
-    revision,
-    tick,
-    period: Math.round(period * 1e9) / 1e9,
-    cells: blocks.cells(),
-    removed,
-    entities: changed,
-    ...uses,
-    windows,
-  };
+  const { world, baseDigest, revision } = base;
+  return withVoxelCut(
+    {
+      world,
+      baseDigest,
+      revision,
+      tick,
+      period: Math.round(period * 1e9) / 1e9,
+      cells: [],
+      removed,
+      entities: changed,
+      ...uses,
+      windows,
+    },
+    blocks.save(),
+  );
 }
 
-/** A private fresh base. Publish batches through prepareBlocks, then create all
+/** A private fresh base. Restore the voxel cut, then create all
  * identities before linking. Discard the whole candidate on any failure. */
 interface DeltaCandidate<T> {
   value: T;
-  publish(changes: BlockEdit[]): Promise<void>;
+  restore(bytes: Uint8Array): Promise<void>;
   spawn(entity: DeltaEntity): Promise<void>;
   attach(entity: DeltaEntity): void | Promise<void>;
   finish(document: DeltaDocument): Promise<void>;
@@ -111,14 +115,7 @@ export class DeltaSession<T> {
     try {
       candidate = await open();
       deltaRequire(candidate.value !== this.live);
-      for (const action of ['break', 'place'] as const) {
-        const batch: BlockEdit[] = [];
-        for (const c of doc.cells) {
-          const material = action === 'break' ? c.before : c.after;
-          if (material) batch.push({ action, cell: c.cell, material });
-        }
-        if (batch.length) await candidate.publish(batch);
-      }
+      await candidate.restore(voxelProjection(doc));
       for (const e of actors) await candidate.spawn(e);
       for (const e of actors) if (e.link) await candidate.attach(e);
       await candidate.finish(doc);

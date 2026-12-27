@@ -18,6 +18,7 @@ interface VoxelResident {
   placements?: readonly DataView[];
 }
 interface VoxelBlockRow {
+  layer: number;
   name: string;
   palette: number;
   state: number;
@@ -72,6 +73,7 @@ function voxelCatalog(
       const source = material.emission?.source;
       blocks.push({
         name: material.block,
+        layer: material.layer ?? 0,
         palette: id,
         state: i + 1,
         solid: !!(collision.flags & 16),

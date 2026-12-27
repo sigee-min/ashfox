@@ -3,24 +3,13 @@
  *
  * Owner: three/core. Types only, so that the runtime's own types can name them.
  */
-import type {
-  BlockCommand,
-  BlockProduct,
-  BlockAuthority,
-  BlockResult,
-} from '../../spec/gameplay/edits';
+import type { BlockEdit, VoxelOccupant, VoxelResult } from '../../spec/gameplay/edits';
 import type { AshfoxImpactLights } from './impactLights';
 import type * as THREE from 'three';
 import type { SpatialBudget, SpatialWorld } from './spatial/world';
 
 import type { LookQualityTier } from '../../spec/look';
-import type {
-  RegionalDirty,
-  RegionalEdits,
-  RegionalRevision,
-  RegionalScene,
-  RegionalTileRecord,
-} from '../../spec/regionalIndex';
+import type { RegionalRevision, RegionalScene, RegionalTileRecord } from '../../spec/regionalIndex';
 import type {
   AutoExposureConfig,
   ExposureMode,
@@ -165,18 +154,19 @@ export interface AshfoxRegionalWorldHandle {
   ): Promise<RegionalStreamStats>;
   /** Effective tier and measured layout of the last completed frame. */
   readonly postStats?: PostFrameStats;
-  /** The visible revision. Supply the next ticket and all dependency packs to prepareEdit. */
   readonly revision: RegionalRevision;
-  /** Resolve to a one-shot frame boundary commit. A stale or evicted dependency rejects the swap. */
-  prepareBlocks(
-    command: BlockCommand,
-    product: BlockProduct,
-    authority: BlockAuthority,
-    signal?: AbortSignal,
-  ): Promise<() => BlockResult>;
-  prepareEdit(
-    ...change: Parameters<RegionalEdits['prepare']>
-  ): Promise<() => readonly RegionalDirty[]>;
+  applyEdits(
+    expected: RegionalRevision,
+    changes: readonly BlockEdit[],
+    occupants?: readonly VoxelOccupant[],
+  ): VoxelResult;
+  onRevision(listener: (revision: RegionalRevision) => void): () => void;
+  save(): Uint8Array;
+  restore(
+    expected: RegionalRevision,
+    bytes: Uint8Array,
+    occupants?: readonly VoxelOccupant[],
+  ): VoxelResult;
   stats(): RegionalStreamStats;
   shownTiles(): readonly RegionalTileRecord[];
   /** Told after each swap, of what happens from now on; answers how to stop. */

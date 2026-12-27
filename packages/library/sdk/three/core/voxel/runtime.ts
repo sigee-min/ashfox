@@ -72,6 +72,7 @@ interface VoxelAbi extends VoxelRecordAbi {
     replay: number,
   ): number;
   apply(revision: number, cut: number): number;
+  cell_box(tile: number, x: number, y: number, z: number, index: number): number;
   inspect(tile: number, x: number, y: number, z: number): number;
   trace(
     ray: number,
@@ -156,9 +157,10 @@ class VoxelRuntime {
   private busy = false;
   private lifetime?: AbortSignal;
   private readonly release = () => this.dispose();
+  failure = 0;
   private revisionValue = 0;
   private readonly names: string[] = [];
-  private readonly ids = new Map<string, number>();
+  readonly ids = new Map<string, number>();
   private readonly placements: bigint[] = [];
   private readonly origins = new Map<bigint, number>();
   private readonly encoder = new TextEncoder();
@@ -332,6 +334,10 @@ class VoxelRuntime {
     voxelAddress(c);
     return voxelResult(this.abi.inspect(c.tile, c.x, c.y, c.z));
   }
+  bounds(c: VoxelCell, index: number) {
+    voxelAddress(c);
+    return voxelResult(this.abi.cell_box(c.tile, c.x, c.y, c.z, index)) ? this.output : undefined;
+  }
   trace(min: VoxelPoint, max: VoxelPoint | undefined, v: VoxelPoint, mask: number) {
     const end = max ?? min;
     return voxelResult(
@@ -383,7 +389,10 @@ class VoxelRuntime {
   restore(expected: number, cut: VoxelCut, occupants: readonly VoxelBounds[]) {
     if (cut.world !== this.generation.world || cut.digest !== this.generation.digest)
       throw new Error('Wrong voxel product');
-    if (cut.cells.length > this.generation.edits) return false;
+    if (cut.cells.length > this.generation.edits) {
+      this.failure = -5;
+      return false;
+    }
     const changes = cut.cells.map(({ placement, cell, before, after }) => ({
       tile: this.origins.get(placement) ?? -1,
       x: cell[0],
@@ -400,11 +409,12 @@ class VoxelRuntime {
     occupants: readonly VoxelBounds[],
     cut: number,
   ) {
-    if (
-      !this.sink.current() ||
-      changes.length > this.generation.edits ||
-      occupants.length > this.generation.steps
-    )
+    this.failure = -5;
+    if (!this.sink.current()) {
+      this.failure = -8;
+      return false;
+    }
+    if (changes.length > this.generation.edits || occupants.length > this.generation.steps)
       return false;
     const api = this.abi;
     api.begin();
@@ -430,7 +440,8 @@ class VoxelRuntime {
     this.busy = true;
     let accepted = false;
     try {
-      accepted = api.apply(voxelInteger(expected), cut) >= 0;
+      this.failure = api.apply(voxelInteger(expected), cut);
+      accepted = this.failure >= 0;
       if (accepted) {
         this.sink.publish();
         this.revisionValue++;

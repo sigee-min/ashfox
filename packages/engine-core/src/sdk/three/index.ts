@@ -166,6 +166,9 @@ const THREE_CORE_MODULES: readonly string[] = [
   'voxel/trim.ts',
   'voxel/arena.ts',
   'voxel/region.ts',
+  'voxel/contacts.ts',
+  'voxel/operations.ts',
+  'voxel/load.ts',
   'regionalGeometry.ts',
   'regionalTile.ts',
   'regionalSlots.ts',
@@ -194,8 +197,6 @@ const THREE_CORE_MODULES: readonly string[] = [
   'gameplay/feedback/index.ts',
   'gameplay/delta/codec.ts',
   'gameplay/delta/index.ts',
-  'gameplay/edits/index.ts',
-  'gameplay/edits/catalog.ts',
   'gameplay/interact/sweep.ts',
   'spatial/regional.ts',
   'regionalWorld.ts',
@@ -457,6 +458,7 @@ export const emitThreeSdk = (options?: SdkGenerationOptions): readonly Generated
     [
       `const ASHFOX_SDK_MODULE_URL = typeof import.meta !== 'undefined' ? (import.meta.url ?? '') : '';`,
       'setKtx2TranscoderBaseUrl(ASHFOX_SDK_MODULE_URL);',
+      'if (ASHFOX_SDK_MODULE_URL) voxelModuleUrl = new URL(voxelModuleUrl, ASHFOX_SDK_MODULE_URL).href;',
       'bindKtx2Reader(createKtx2Reader);',
     ].join('\n'),
   ];

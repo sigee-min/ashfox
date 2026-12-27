@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { VoxelTrimPlacement, type VoxelTrimSource } from './trim';
-import type { ClusterDraw } from '../regionalClusters';
+
 import { bindVoxelProgram, type VoxelTables } from './program';
 import type { VoxelPageSink, VoxelPoint } from './runtime';
 
@@ -23,11 +23,8 @@ interface VoxelMount {
   /** Rechecks residency, permission and the occupant snapshot at publication. */
   current(): boolean;
   material(terrain: boolean, pane: boolean): THREE.Material;
-  /** Stable pose and draw rows already owned by the regional batch. */
-  anchor(
-    placement: bigint,
-    prop: number,
-  ): { spot: THREE.Matrix4; draws: readonly Pick<ClusterDraw, 'place'>[] };
+  rootFor(at: VoxelPoint): THREE.Object3D;
+  anchor(placement: bigint, prop: number): (shown: boolean) => void;
 }
 function voxelTexture(renderer: THREE.WebGLRenderer, table: boolean, height = 192) {
   const tex = table
@@ -147,11 +144,25 @@ class VoxelSlot {
   readonly meshes: THREE.Mesh[] = [];
   readonly tables: VoxelTables;
   live: VoxelBank;
-  spare: VoxelBank;
+  private reserve?: VoxelBank;
+  get spare() {
+    return (this.reserve ??= new VoxelBank(
+      this.mount.renderer,
+      this.capacity,
+      this.draw.terrain,
+      this.draw.trim,
+    ));
+  }
   geometry = false;
-  constructor(mount: VoxelMount, draw: VoxelDraw, capacity: number) {
+  readonly root: THREE.Object3D;
+  constructor(
+    private readonly mount: VoxelMount,
+    private readonly draw: VoxelDraw,
+    private readonly capacity: number,
+  ) {
+    this.root = draw.terrain ? mount.rootFor(draw.at) : mount.root;
     this.live = new VoxelBank(mount.renderer, capacity, draw.terrain, draw.trim);
-    this.spare = new VoxelBank(mount.renderer, capacity, draw.terrain, draw.trim);
+    this.reserve = this.live;
     this.tables = {
       voxelCount: { value: 0 },
       voxelRows: { value: this.live.rows },
@@ -179,11 +190,11 @@ class VoxelSlot {
       this.meshes.push(mesh);
     }
   }
-  publish(root: THREE.Object3D) {
+  publish() {
     const old = this.live;
     if (this.geometry) {
       this.live = this.spare;
-      this.spare = old;
+      this.reserve = old === this.live ? undefined : old;
     } else {
       const light = old.light;
       old.light = this.spare.light;
@@ -199,7 +210,7 @@ class VoxelSlot {
       const mesh = this.meshes[i]!;
       mesh.geometry = this.live.geometry;
       mesh.visible = this.live.geometry.instanceCount > 0;
-      if (!mesh.parent) root.add(mesh);
+      if (!mesh.parent) this.root.add(mesh);
     }
   }
   dispose(gl: WebGL2RenderingContext) {
@@ -210,7 +221,7 @@ class VoxelSlot {
       mesh.customDistanceMaterial?.dispose();
     }
     this.live.dispose(gl);
-    this.spare.dispose(gl);
+    if (this.reserve !== this.live) this.reserve?.dispose(gl);
   }
 }
 
@@ -240,10 +251,7 @@ class VoxelArena implements VoxelPageSink {
     mount.renderer.domElement.addEventListener('webglcontextlost', this.invalidate);
   }
   support(placement: bigint, prop: number) {
-    const { spot, draws } = this.mount.anchor(placement, prop);
-    this.anchors.push((shown) => {
-      for (let j = 0; j < draws.length; j++) draws[j]!.place(spot, shown);
-    });
+    this.anchors.push(this.mount.anchor(placement, prop));
     this.visibility.push(0);
   }
   trim(source: VoxelTrimSource) {
@@ -387,7 +395,7 @@ class VoxelArena implements VoxelPageSink {
     return true;
   }
   publish() {
-    for (let i = 0; i < this.count; i++) this.pending[i]!.publish(this.mount.root);
+    for (let i = 0; i < this.count; i++) this.pending[i]!.publish();
     for (let i = 0; i < this.visibility.length; i++) {
       if (!this.visibility[i]) continue;
       this.anchors[i]!(this.visibility[i] === 1);

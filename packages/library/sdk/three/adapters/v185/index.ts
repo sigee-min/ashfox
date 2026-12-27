@@ -29,12 +29,7 @@ export {
   type SpatialPoint,
   type SpatialBody,
 } from '../../../spec/spatial';
-export {
-  RegionalEdits,
-  regionalChunkKey,
-  type RegionalRevision,
-  type RegionalDirty,
-} from '../../../spec/regionalIndex';
+export { regionalChunkKey, type RegionalRevision } from '../../../spec/regionalIndex';
 export * from '../../core/gameplay/control';
 export * from '../../../spec/gameplay/entities';
 export * from '../../core/gameplay/entities';
@@ -73,7 +68,6 @@ export * from '../../core/gameplay/delta/codec';
 export * from '../../../spec/gameplay/edits';
 export * from '../../../spec/gameplay/interact';
 export * from '../../../spec/gameplay/navigation';
-export * from '../../core/gameplay/edits';
 export { CAMERA_LENS_LIMITS } from '../../../spec/camera';
 export * from '../../core/gameplay/interact/sweep';
 export type { LocalTravel } from '../../../language/motion';
