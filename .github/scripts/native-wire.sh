@@ -34,6 +34,8 @@ cargo test --manifest-path "$voxel_manifest"
 cargo build --release --example vectors --target wasm32-unknown-unknown --manifest-path "$voxel_manifest"
 node -e 'WebAssembly.instantiate(require("fs").readFileSync(process.argv[1])).then(({instance})=>{process.exitCode=instance.exports.main(0,0)})' "$CARGO_TARGET_DIR/wasm32-unknown-unknown/release/examples/vectors.wasm"
 
+node scripts/buildVoxel.js --rebuild
+
 if [[ -n "${GITHUB_ENV:-}" ]]; then
   printf "%s\n" \
     "RUSTUP_TOOLCHAIN=$RUSTUP_TOOLCHAIN" \
