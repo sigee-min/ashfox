@@ -1765,7 +1765,7 @@ fn build_plan(
 
     let sky_ground_mix = (0.35 * (0.25 + 0.75 * daylight)) as f32;
     let sky_ground = mix_linear_rgb(
-        fog_linear.map(|c| c * atmosphere::sky_ground_scale()),
+        lamp_chromaticity(fog_linear).map(|c| c * atmosphere::sky_ground_scale()),
         ground_bounce_linear,
         sky_ground_mix,
     );
@@ -1816,7 +1816,7 @@ fn build_plan(
         zenith_linear: sky_rgb(zenith_linear),
         horizon_linear: sky_rgb(horizon_linear),
         haze_linear: sky_rgb(fog_linear),
-        ground_linear: sky_rgb(sky_ground),
+        ground_linear: sky_ground.map(|c| c * sky_luminance),
         sky_bounce_linear,
         mie_halo: inputs.mie_halo as f32,
         alpenglow: inputs.alpenglow as f32,
