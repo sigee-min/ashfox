@@ -21,6 +21,9 @@ import {
   CapsuleMotor,
   EntitySimulation,
   GameplayView,
+  Mounts,
+  type MountBody,
+  type MountPort,
   PlayerInput,
 } from '../../../library/sdk/three/adapters/v185';
 import { SpatialWorld } from '../../../library/sdk/three/core/spatial/world';
@@ -882,9 +885,8 @@ const run = async (root: string): Promise<void> => {
   }
   const lane = new SpatialWorld(revision, 1, 64);
   const { boxes, trace } = vectors.control;
-  lane.publish(0, 0, [
-    { ...entity, body: readSpatial(Buffer.from(JSON.stringify({ ...body, boxes }))) },
-  ]);
+  const course = readSpatial(Buffer.from(JSON.stringify({ ...body, boxes })));
+  lane.publish(0, 0, [{ ...entity, body: course }]);
   const sim = new EntitySimulation(1, lane);
   const instance = sim.spawn('scout');
   const motor = new CapsuleMotor(
@@ -913,6 +915,75 @@ const run = async (root: string): Promise<void> => {
     assert.equal(actor.status, dx === 100 ? 'unknown' : 'ok');
     if (!dx) assert.equal(lane.stats.calls, 0);
   }
+  const carrier = sim.spawn('e');
+  const size = [0.25, 0.25, 0.25] as const;
+  const bone = { ...entity.root, pos: [0, 0, 0] as [number, number, number] };
+  const port: MountPort = {
+    carrier,
+    bone,
+    driver: true,
+    space: {
+      id: 'ride',
+      bone: 'root',
+      role: 'seat',
+      origin: [1.5, 0.5, 0.5],
+      rotation: [0, 0, 0],
+      mirror: false,
+      capacity: size,
+      load: size,
+      lift: 0,
+      entry: [1, 0, 0],
+      exit: [2, 0, 0],
+      time: 0,
+    },
+  };
+  const rider: MountBody = {
+    instance,
+    role: 'seat',
+    size,
+    offset: [0, 0, 0],
+    capsule: { radius: 0.125, height: 0.25 },
+    probes: [{ center: [0, 0.125, 0], radius: 0.125, axis: [0, 0, 0] }],
+  };
+  let resident = true;
+  const changes: string[] = [];
+  const mounts = new Mounts({
+    active: (a) => a.id !== carrier.id || resident,
+    port: () => port,
+    authorize: () => true,
+    control: (_, c) => changes.push(c?.id ?? 'free'),
+    recover: () => changes.push('held'),
+  });
+  const claim = () => mounts.reserve(rider, carrier, 'ride')!;
+  assert.ok(mounts.cancel(claim()));
+  const token = claim();
+  assert.equal(
+    mounts.reserve({ ...rider, instance: sim.spawn('other') }, carrier, 'ride'),
+    undefined,
+  );
+  lane.frame();
+  assert.deepEqual(
+    mounts.board(lane, token, { ...entity.root, pos: [2.5, 0.5, 0.5] }, 0, 1)?.pos,
+    port.space.origin,
+  );
+  assert.equal(
+    mounts.dismount(lane, instance, [{ above: [4, 1, 0.5], drop: 2, water: false }]),
+    undefined,
+  );
+  assert.equal(mounts.query(carrier, 'ride')?.status, 'occupied');
+  bone.pos[1] = 0.125;
+  const release = lane.bind({ ...entity, root: bone, body: course });
+  lane.frame();
+  assert.deepEqual(mounts.follow(lane, instance, 2, 0.5)?.pos, [1.5, 0.625, 0.5]);
+  assert.equal(
+    mounts.drive(instance, { steering: 0, brake: 1, propulsion: 0 }, (c) => changes.push(c.id)),
+    true,
+  );
+  release();
+  resident = false;
+  mounts.maintain();
+  mounts.maintain();
+  assert.deepEqual(changes, ['e', 'e', 'free', 'held']);
   const controls = new PlayerInput();
   controls.bind([{ control: 'KeyW', action: 'jump' }], [{ control: 'KeyW', action: 'run' }]);
   controls.sample('KeyW', 1);
