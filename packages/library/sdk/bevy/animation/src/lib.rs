@@ -602,16 +602,16 @@ pub mod gltf {
             Some((clip, self.1.get(&clip.id)?.layer))
         }
 
-        /// Start or cut to one action. The previous clip closes its windows first.
+        /// Replace playback only after validation, closing the previous windows first.
         pub fn start(
             &self,
-            previous: Option<PlaybackCursor>,
+            current: &mut Option<PlaybackCursor>,
             action: &str,
             phase: f32,
             options: &PlayOptions,
             entity: Entity,
             out: &mut Vec<AshfoxAnimationCue>,
-        ) -> Result<PlaybackCursor, AnimationError> {
+        ) -> Result<(), AnimationError> {
             let (clip, layer) = self
                 .clip(action)
                 .ok_or_else(|| AnimationError::Binding(format!("unknown crowd action {action}")))?;
@@ -640,7 +640,7 @@ pub mod gltf {
                 cursor.travel = clip.travel.clone();
             }
             cursor.generation = 1;
-            if let Some(mut old) = previous {
+            if let Some(mut old) = current.take() {
                 cursor.delta = old.take_travel();
                 cursor.generation = old.generation + 1;
                 old.interrupt();
@@ -648,7 +648,8 @@ pub mod gltf {
             }
             cursor.deliver(Some(cursor.position()), phase != 0.);
             cursor.flush(entity, out);
-            Ok(cursor)
+            *current = Some(cursor);
+            Ok(())
         }
     }
 

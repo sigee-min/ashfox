@@ -144,6 +144,7 @@ for (const sequence of [...frames, ...[30, 60, 120, 144].map((hz) => Array(hz).f
 }
 const phases: string[] = [];
 let moved = 0;
+root.add(new THREE.Mesh(new THREE.BoxGeometry()));
 const batch = createCrowdGroup(
   'b',
   template,
@@ -183,7 +184,13 @@ batch.play(0, 'timeline', {
 batch.update(0.125);
 assert.equal(phases.splice(0).join(' '), timeline.steps[0]![2]);
 assert.equal(batch.promote(0).getLayerState('full').time, 0.25);
+batch.remove(1);
 assert.throws(() => batch.play(1, 'timeline', { requires: ['contacts'] }), /capacity/);
+const hidden = new THREE.Matrix4();
+batch.meshes[0]!.getMatrixAt(1, hidden);
+assert.equal(hidden.determinant(), 0);
+assert.throws(() => batch.play(0, 'timeline', { mask: ['missing'] }), /Unknown skeleton/);
+assert.equal(batch.playback(0)?.time, 0.25);
 batch.update(0.125);
 assert.ok(batch.demote(0));
 batch.setCount(0);

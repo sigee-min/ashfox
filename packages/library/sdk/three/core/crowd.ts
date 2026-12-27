@@ -1,6 +1,6 @@
 import {
   createCrowdLayer,
-  mountCrowdLayer,
+  prepareCrowdLayer,
   detachCrowdLayer,
   stepCrowdLayer,
   deliverCrowdLayer,
@@ -353,6 +353,19 @@ function verifyCrowdClips(
   }
 }
 
+function crowdCycle(phase: number, speed: number, duration: number, loop: boolean) {
+  const cycle = loop && duration ? Math.floor(phase / duration) : 0;
+  if (
+    !Number.isFinite(phase) ||
+    phase < 0 ||
+    !Number.isSafeInteger(cycle) ||
+    !Number.isFinite(speed) ||
+    speed <= 0
+  )
+    throw new RangeError('Invalid crowd phase or speed');
+  return cycle;
+}
+
 class BatCrowd implements AshfoxCrowdHandle {
   readonly root = new THREE.Group();
   readonly meshes: THREE.InstancedMesh[];
@@ -551,11 +564,30 @@ class BatCrowd implements AshfoxCrowdHandle {
       ) ?? [];
   }
 
-  private mount(index: number, member: CrowdMember) {
-    if (member.actor) return member.actor;
-    if (!this.host || this.mounted >= (this.options?.individualCapacity ?? this.capacity))
+  private prepareMount(
+    current: AshfoxActor | undefined,
+    source: THREE.AnimationClip | undefined,
+    duration: number,
+    mask?: readonly string[],
+  ) {
+    if (
+      !current &&
+      (!this.host || this.mounted >= (this.options?.individualCapacity ?? this.capacity))
+    )
       throw new RangeError('Insufficient individual actor capacity for ' + this.id);
-    const actor = this.host.mount();
+    const actor = current ?? this.host!.mount();
+    try {
+      return {
+        actor,
+        apply: prepareCrowdLayer(actor, source!, duration, mask),
+      };
+    } catch (error) {
+      if (!current) actor.dispose();
+      throw error;
+    }
+  }
+
+  private mount(index: number, member: CrowdMember, actor: AshfoxActor) {
     this.mounted++;
     member.actor = actor;
     actor.root.traverse((node) => {
@@ -569,21 +601,19 @@ class BatCrowd implements AshfoxCrowdHandle {
     actor.root.visible = index < this.activeCount;
     this.root.add(actor.root);
     this.instances.setMatrix(index, this.hidden);
-    return actor;
   }
 
   promote(index: number) {
     const member = this.members[index];
     if (!member?.slot.sourceClip) throw new RangeError('Missing crowd action at slot ' + index);
     if (member.actor) return member.actor;
-    const actor = this.mount(index, member);
-    try {
-      mountCrowdLayer(actor, member.slot);
-    } catch (error) {
-      this.unmount(member);
-      this.instances.setMatrix(index, member.root.matrix);
-      throw error;
-    }
+    const { actor, apply } = this.prepareMount(
+      undefined,
+      member.slot.sourceClip,
+      member.slot.duration,
+    );
+    this.mount(index, member, actor);
+    apply(member.slot);
     this.commit();
     return actor;
   }
@@ -656,15 +686,7 @@ class BatCrowd implements AshfoxCrowdHandle {
     const speed = opts?.speed ?? 1;
     const duration = clip.durationSeconds;
     const loop = opts?.loop ?? clip.loop === 'loop';
-    const cycle = loop && duration ? Math.floor(phase / duration) : 0;
-    if (
-      !Number.isFinite(phase) ||
-      phase < 0 ||
-      !Number.isSafeInteger(cycle) ||
-      !Number.isFinite(speed) ||
-      speed <= 0
-    )
-      throw new RangeError('Invalid crowd phase or speed');
+    const cycle = crowdCycle(phase, speed, duration, loop);
     const source = this.actions.get(selected);
     const curve = source?.userData.ashfoxTravel;
     if (opts?.travel && !curve) throw new RangeError('Missing crowd travel curve');
@@ -674,10 +696,14 @@ class BatCrowd implements AshfoxCrowdHandle {
       opts?.mask ||
       cues.some((cue) => cue.anchor && !this.anchors.has(cue.anchor))
     );
-    const fresh = !this.members[index];
-    const member = this.member(index);
-    if (fresh) this.instances.setMatrix(index, member.root.matrix);
-    if (locked) this.mount(index, member);
+    const current = this.members[index];
+    const prepared =
+      locked || current?.actor
+        ? this.prepareMount(current?.actor, source, duration, opts?.mask)
+        : undefined;
+    const member = current ?? this.member(index);
+    if (prepared && !member.actor) this.mount(index, member, prepared.actor);
+    else if (!current) this.instances.setMatrix(index, member.root.matrix);
     const slot = member.slot;
     this.stop(index, member);
     if (member.actor) detachCrowdLayer(member.actor);
@@ -698,7 +724,7 @@ class BatCrowd implements AshfoxCrowdHandle {
       curve,
       travel: opts?.travel,
     });
-    if (member.actor) mountCrowdLayer(member.actor, slot, opts?.mask);
+    if (prepared) prepared.apply(slot);
     else this.bindTargets(member);
     this.sample(index, member);
     deliverCrowdLayer(member, slot, 'start');

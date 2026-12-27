@@ -350,32 +350,28 @@ pub(crate) fn move_actors(
         }
         // Loading a graph may span ticks. Keep the outgoing batch alive and
         // advancing until the graph can accept the new action.
-        if eligible || actor.cursor.is_some() {
-            if eligible && (actor.cursor.is_none() || (changed && actor.frame.is_some())) {
-                let offset = if first || request.is_some() {
-                    phase
-                } else {
-                    0.
-                };
-                match batch.rig.start(
-                    actor.cursor.take(),
-                    action,
-                    offset,
-                    options.unwrap_or(&PlayOptions::default()),
-                    actor.root,
-                    &mut cues,
-                ) {
-                    Ok(cursor) => actor.cursor = Some(cursor),
-                    Err(error) => {
-                        bevy::log::error!("regional actor {}: {error}", actor.root);
-                        next.insert(now.who, actor);
-                        continue;
-                    }
+        if eligible && (actor.cursor.is_none() || (changed && actor.frame.is_some())) {
+            let offset = if first || request.is_some() {
+                phase
+            } else {
+                0.
+            };
+            match batch.rig.start(
+                &mut actor.cursor,
+                action,
+                offset,
+                options.unwrap_or(&PlayOptions::default()),
+                actor.root,
+                &mut cues,
+            ) {
+                Ok(()) => {
+                    actor.action = Some(action.to_owned());
+                    actor.revision = revision;
                 }
-                actor.action = Some(action.to_owned());
-                actor.revision = revision;
+                Err(error) => bevy::log::error!("regional actor {}: {error}", actor.root),
             }
-            let cursor = actor.cursor.as_mut().expect("started crowd action");
+        }
+        if let Some(cursor) = &mut actor.cursor {
             cursor.advance(actor.root, step as f32, &mut cues);
             let frame = batch.meta.clips[actor.action.as_deref().expect("active crowd action")]
                 .frame(cursor.seconds());

@@ -901,19 +901,25 @@ export function createCrowdLayer() {
   return createLayerSlot('full');
 }
 
-export function mountCrowdLayer(actor: AshfoxActor, slot: LayerSlot, mask?: readonly string[]) {
+export function prepareCrowdLayer(
+  actor: AshfoxActor,
+  clip: THREE.AnimationClip,
+  duration: number,
+  mask?: readonly string[],
+) {
   const eng = actorEngines.get(actor)!;
-  const clip = slot.sourceClip!;
-  const cached = getCachedClip(eng, clip, slot.layer, 0, slot.duration, mask);
+  const cached = getCachedClip(eng, clip, 'full', 0, duration, mask);
   const cues = bindCues(clip, eng);
   const action = eng.mixer.clipAction(cached);
-  applyAshfoxLoop(action, slot.loop);
-  slot.action = action.reset().play();
-  slot.cues = cues;
-  eng.layers.full = slot;
-  eng.pose.grip = true;
-  eng.generation = slot.generation;
-  applyPose(eng);
+  return (slot: LayerSlot) => {
+    applyAshfoxLoop(action, slot.loop);
+    slot.action = action.reset().play();
+    slot.cues = cues;
+    eng.layers.full = slot;
+    eng.pose.grip = true;
+    eng.generation = slot.generation;
+    applyPose(eng);
+  };
 }
 
 export function detachCrowdLayer(actor: AshfoxActor) {
