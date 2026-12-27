@@ -4,6 +4,7 @@
 #[cfg(feature = "render")]
 mod draw;
 mod edits;
+pub use edits::{BlockPlacement, RegionalChange};
 mod plugin;
 mod query;
 mod source;

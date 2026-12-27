@@ -7,7 +7,7 @@ import type {
 import type { NavigationChange } from '../../../../spec/gameplay/navigation';
 import type { RegionalRevision } from '../../../../spec/regionalIndex';
 
-function matchesBlockRevision(a: RegionalRevision, b: RegionalRevision) {
+export function matchesBlockRevision(a: RegionalRevision, b: RegionalRevision) {
   return (
     a.world === b.world &&
     a.generation === b.generation &&

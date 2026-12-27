@@ -1,9 +1,7 @@
 //! Block commands use absolute block coordinates. Permissions and live actor
 //! bounds come from the host, including creatures without a collision binding.
 use super::navigation::NavigationChange;
-use crate::foundation::regional::{
-    RegionalArchetype, RegionalCompletion, RegionalRevision, RegionalTileRecord,
-};
+use crate::foundation::regional::{RegionalCompletion, RegionalRevision, RegionalTileRecord};
 use bevy::math::DVec3;
 use std::collections::BTreeSet;
 
@@ -38,23 +36,7 @@ pub struct BlockCommand {
     pub changes: Vec<BlockEdit>,
 }
 
-/// One compiler-built placement, including its interior and spatial file.
-pub struct BlockPlacement {
-    /// The same ticket as every dependent tile.
-    pub ticket: RegionalRevision,
-    /// The originating command.
-    pub command_id: String,
-    /// Immutable base archetype.
-    pub source: usize,
-    /// Staged in-memory archetype slot.
-    pub slot: usize,
-    /// Instance ID.
-    pub placement: String,
-    /// Replacement geometry and rooms.
-    pub design: RegionalArchetype,
-    /// File data in design order.
-    pub files: Vec<Vec<u8>>,
-}
+pub use crate::streaming::regional::BlockPlacement;
 
 /// In-memory result of the host compiler. Never persisted by the player.
 pub struct BlockProduct {
@@ -188,5 +170,91 @@ impl BlockTransaction {
             .collect();
         columns.extend(product.columns.iter().copied());
         Ok(columns.into_iter().collect())
+    }
+}
+
+/// A receipt resolves once. Dropping it does not withdraw the command.
+pub struct BlockReceipt {
+    result: std::sync::mpsc::Receiver<Result<(BlockCommand, RegionalRevision), BlockFailure>>,
+}
+
+impl BlockReceipt {
+    /// Pending while the old revision is visible. Consume once at the fixed step.
+    pub fn poll(&self) -> Option<Result<(BlockCommand, RegionalRevision), BlockFailure>> {
+        match self.result.try_recv() {
+            Ok(result) => Some(result),
+            Err(std::sync::mpsc::TryRecvError::Empty) => None,
+            Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                Some(Err(BlockFailure::Unavailable))
+            }
+        }
+    }
+}
+
+impl BlockTransaction {
+    /// Queue verified products on the streaming owner's single publication path.
+    /// Sample current permission and live occupants again just before publication.
+    pub fn stage(
+        self,
+        world: &mut crate::AshfoxRegionalState,
+        product: BlockProduct,
+        sample: impl FnOnce(&BlockCommand) -> (bool, Vec<NavigationChange>) + Send + Sync + 'static,
+    ) -> Result<BlockReceipt, BlockFailure> {
+        use crate::{
+            Navigation, foundation::regional::spatial::SpatialWorld,
+            streaming::regional::RegionalChange,
+        };
+        if world.revision() != Some(&self.command.expected) {
+            return Err(BlockFailure::Stale);
+        }
+        let columns = self.dependencies(&product)?;
+        let (send, result) = std::sync::mpsc::channel();
+        let rejected = send.clone();
+        let command = self.command.clone();
+        let bounds = self
+            .bounds
+            .iter()
+            .map(|b| NavigationChange {
+                min: b.min,
+                max: b.max,
+            })
+            .collect::<Vec<_>>();
+        let ticket = product.ticket.clone();
+        let change = RegionalChange {
+            command_id: product.command_id,
+            placements: product.placements,
+            authorize: Box::new(move || {
+                let (allowed, occupants) = sample(&self.command);
+                self.check(
+                    &self.command.expected,
+                    &BlockAuthority {
+                        limit: self.command.changes.len(),
+                        permit: &|_| allowed,
+                        occupants: &occupants,
+                    },
+                )
+                .map_err(|e| {
+                    let _ = rejected.send(Err(e));
+                    format!("{e:?}")
+                })
+            }),
+            committed: Box::new(move |ecs| {
+                let epoch = ecs.resource::<SpatialWorld>().epoch();
+                if let Some(mut nav) = ecs.get_resource_mut::<Navigation>() {
+                    nav.edited(epoch, &bounds);
+                }
+                let _ = send.send(Ok((command, ticket)));
+            }),
+        };
+        world
+            .stage_change(
+                product.ticket,
+                &columns,
+                product.records,
+                product.completed,
+                Some(change),
+            )
+            .map_err(|_| BlockFailure::Unavailable)?;
+        Ok(BlockReceipt { result })
     }
 }

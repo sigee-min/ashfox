@@ -644,6 +644,12 @@ impl RoomEmitter {
 }
 
 impl RegionalArchetype {
+    /// Validate a placement-local design against the same catalogue as the base.
+    pub fn check_rooms_and_targets(&self, kinds: &[Self]) -> Result<(), RegionalError> {
+        self.check_interior()?;
+        self.check_targets(kinds)
+    }
+
     fn check_interior(&self) -> Result<(), RegionalError> {
         let shells = self
             .files
@@ -1170,8 +1176,7 @@ fn read_header(line: &str) -> Result<RegionalHeader, RegionalError> {
         return fail("a flight names no archetype");
     }
     for kind in &header.archetypes {
-        kind.check_interior()?;
-        kind.check_targets(&header.archetypes)?;
+        kind.check_rooms_and_targets(&header.archetypes)?;
         if let Some(batch) = &kind.batch {
             batch.check(&header.prop_pages)?;
         }

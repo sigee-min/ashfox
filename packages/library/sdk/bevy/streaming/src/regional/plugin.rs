@@ -148,6 +148,9 @@ impl OpenWorld {
             commands.insert_resource(world);
             commands.insert_resource(allowance);
             self.installed = true;
+            if let Some(committed) = self.committed.take() {
+                commands.queue(committed);
+            }
         }
     }
 }

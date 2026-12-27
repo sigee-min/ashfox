@@ -70,7 +70,7 @@ export async function compileBlockPlacement(input: EditablePlacement, command: B
     meters,
   );
   const ticket = { ...command.expected, revision: command.expected.revision + 1 };
-  const path = 'edits/' + ticket.revision + '/' + encodeURIComponent(p.id) + '/';
+  const path = 'edits/' + ticket.revision + '/' + input.slot + '/';
   for (const [role, make] of [
     ['exterior.glb', model.glb],
     ['interior.glb', model.interior],

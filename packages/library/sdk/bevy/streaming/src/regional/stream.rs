@@ -363,6 +363,10 @@ impl RegionalStream {
             .unwrap_or_else(|| &self.index.tiles[&key])
     }
 
+    pub(super) fn ticket(&self, key: TileKey) -> Option<u64> {
+        self.nodes.get(&key).map(|node| node.ticket)
+    }
+
     pub(crate) fn fits(&self, replacements: &HashMap<TileKey, super::tile::RegionalTile>) -> bool {
         let mut total = u128::from(self.resident + self.arrays);
         for (key, tile) in replacements {

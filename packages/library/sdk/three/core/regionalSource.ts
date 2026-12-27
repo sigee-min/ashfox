@@ -28,6 +28,7 @@ import {
   type RegionalRange,
   type RegionalTileRecord,
 } from '../../spec/regionalIndex';
+import { BlockCatalog } from './gameplay/edits/catalog';
 import { spawnRing } from '../../spec/streaming/index';
 import { RegionalResidency, regionalWait } from './regionalResidency';
 import { resolveRelUrl } from './helpers';
@@ -42,7 +43,9 @@ export interface RegionalSource {
     limit: number,
     signal: AbortSignal,
   ) => Promise<RegionalEdits>;
+  readonly catalog: BlockCatalog;
   readonly publish: (tile: RegionalTileRecord) => void;
+  readonly publishCatalog: (next: BlockCatalog, staged: RegionalHeader) => void;
   readonly index: RegionalIndex;
   /** The bytes of `current.json`, the generation it names and the parts of its index. */
   readonly pointer: Bytes;
@@ -64,7 +67,10 @@ export interface RegionalSource {
 }
 
 /** What every reader of a generation has, also one that opened only its directory. */
-type PublishedFiles = Omit<RegionalSource, 'index' | 'edits' | 'publish' | 'residency'>;
+type PublishedFiles = Omit<
+  RegionalSource,
+  'index' | 'edits' | 'catalog' | 'publishCatalog' | 'publish' | 'residency'
+>;
 
 const failSource = (message: string): never => {
   throw new Error(`Regional world: ${message}`);
@@ -78,7 +84,11 @@ const hexDigest = async (bytes: Bytes): Promise<string> => {
 const matches = async (bytes: Bytes, sha256: string): Promise<boolean> =>
   `sha256:${await hexDigest(bytes)}` === sha256;
 
-const verified = async (bytes: Bytes, sha256: string, label: string): Promise<Bytes> =>
+export const verifiedRegionalFile = async (
+  bytes: Bytes,
+  sha256: string,
+  label: string,
+): Promise<Bytes> =>
   (await matches(bytes, sha256))
     ? bytes
     : failSource(`${label} is not the bytes that its index names`);
@@ -225,7 +235,7 @@ const openRegionalPages = async (
   const stored = async (path: string, sha256: string, signal?: AbortSignal): Promise<Bytes> => {
     const bytes = await get(at(path), signal);
     if (await matches(bytes, sha256)) return bytes;
-    return verified(await get(at(path), signal, undefined, 'reload'), sha256, path);
+    return verifiedRegionalFile(await get(at(path), signal, undefined, 'reload'), sha256, path);
   };
   const whole = async (
     file: Pick<RegionalFileRef, 'path' | 'sha256' | 'parts'>,
@@ -236,14 +246,14 @@ const openRegionalPages = async (
     );
     if (!file.parts) return pieces[0]!;
     const joined = joinRegionalFile(file, (_, part) => pieces[part]!) as Bytes;
-    return verified(joined, file.sha256, file.path);
+    return verifiedRegionalFile(joined, file.sha256, file.path);
   };
   const listed = { path: REGIONAL_INDEX_FILE, sha256: `sha256:${generation}`, parts: indexParts };
   const paths = regionalPartPaths(listed);
   const length = checkDirectory(pages, paths.length, partBytes);
   const readPage = async (page: RegionalIndexPage, joined?: Bytes) => {
     if (joined)
-      return verified(
+      return verifiedRegionalFile(
         joined.subarray(page.offset, page.offset + page.length),
         page.sha256,
         REGIONAL_INDEX_FILE,
@@ -270,7 +280,7 @@ const openRegionalPages = async (
       offset += piece.length;
     }
     if (offset !== bytes.length) failSource('short index page');
-    return verified(bytes, page.sha256, REGIONAL_INDEX_FILE);
+    return verifiedRegionalFile(bytes, page.sha256, REGIONAL_INDEX_FILE);
   };
   const all = async () => {
     // Coalesce adjacent ranges for a full open. Fetch physical parts concurrently.
@@ -296,7 +306,7 @@ const openRegionalPages = async (
         const body = await get(at(tile.pack.path), scope, run);
         for (const [name, { offset, length, sha256 }] of run.parts) {
           const part = body.subarray(offset - run.offset, offset - run.offset + length);
-          found.set(name, await verified(part, sha256, `${tile.pack.path} ${name}`));
+          found.set(name, await verifiedRegionalFile(part, sha256, `${tile.pack.path} ${name}`));
         }
       });
       return found;
@@ -321,10 +331,19 @@ const editable = (
 ): RegionalSource => {
   const tiles = new Map(published);
   let edits: RegionalEdits | undefined;
+  let catalog = new BlockCatalog(header);
   return {
     ...files,
     residency: new RegionalResidency(limit),
     index: { header, tiles },
+    get catalog() {
+      return catalog;
+    },
+    publishCatalog(next, staged) {
+      catalog = next;
+      Object.assign(header, { archetypes: staged.archetypes });
+    },
+    file: async (ref, scope) => catalog.files.get(ref.path) ?? files.file(ref, scope),
     edits: async (world, epoch, limit, signal) =>
       (edits ??= await RegionalEdits.open(
         world,
