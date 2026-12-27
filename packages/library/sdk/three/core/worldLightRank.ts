@@ -109,6 +109,9 @@ export function lightKeyClear<T>(table: LightKeyTable<T>): void {
 }
 
 interface LightSelectionScratch {
+  readonly center: THREE.Vector3;
+  frustum?: THREE.Frustum;
+  roomLighting?: boolean;
   readonly ranked: LightRanking;
   readonly reserved: LightRanking;
   readonly selected: LightRanking;
@@ -323,6 +326,7 @@ export function createLightSelectionScratch(count: number): LightSelectionScratc
     size: 0,
   });
   return {
+    center: new THREE.Vector3(),
     ranked: ranking(),
     reserved: ranking(),
     selected: {
@@ -394,7 +398,7 @@ function rankLightBin(
   forward: THREE.Vector3,
   count: number,
   outdoorLevel: number,
-  { ranked, reserved }: LightSelectionScratch,
+  { ranked, reserved, center, frustum, roomLighting }: LightSelectionScratch,
   reserve: number,
   order: number,
   peakExposure: number,
@@ -402,7 +406,11 @@ function rankLightBin(
   for (let i = 0; i < bin.length; i += 1) {
     const entry = bin[i]!;
     const source = entry.source;
+    entry.score = Infinity;
     if (source.outdoor && outdoorLevel <= 0) continue;
+    // A resident room already shades its own fixtures outside the viewer's enclosure.
+    if (source.data.enclosure && roomLighting && source.data.room && !encloses(source, position))
+      continue;
     const [x, y, z] = source.data.position;
     const dx = position.x - x;
     const dy = position.y - y;
@@ -412,7 +420,14 @@ function rankLightBin(
     // sources by projected reach at the brightest permitted adaptation.
     const peak = source.data.intensity * peakExposure * (source.outdoor ? outdoorLevel : 1);
     const reach = Math.min(effectiveLightRadius(source), Math.sqrt(peak * 255));
-    const weight = source.weight * viewWeight(source, position, forward, distance);
+    if (reach <= 0) continue;
+    const weight =
+      source.weight *
+      (frustum && distance > reach
+        ? frustum.containsPoint(center.set(x, y, z))
+          ? 1
+          : WORLD_POINT_LIGHT.offViewWeight
+        : viewWeight(source, position, forward, distance));
     entry.distance = distance;
     entry.score = distance / (weight * reach);
     entry.order = order++;

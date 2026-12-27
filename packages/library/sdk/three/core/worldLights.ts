@@ -145,12 +145,11 @@ function sortDropped(list: PointSlot[]): void {
 // The shortlist of a full pool can omit an active owner before another lamp wins by 20%.
 function stillCompeting(
   slot: PointSlot,
-  outdoor: number,
   nearby: LightRanking,
   slots: LightKeyTable<PointSlot>,
 ): boolean {
   const source = slot.entry!.source;
-  if (!isShadowEligible(source) || (source.outdoor && outdoor <= 0)) return false;
+  if (!isShadowEligible(source) || !Number.isFinite(slot.entry!.score)) return false;
   for (let i = 0; i < nearby.size; i++) {
     const entry = nearby.values[i]!;
     if (isShadowEligible(entry.source) && !lightKeyGet(slots, entry.key)?.shadowSlot) return true;
@@ -242,7 +241,7 @@ function updatePointSlot(
   const { data } = source;
   const target = slot.ranked ? (source.outdoor ? outdoorLevel : 1) : 0;
   // When a room source leaves the pool its receiver takes over at full power.
-  if (data.room) slot.power = slot.ranked ? 1 : 0;
+  if (data.room) slot.power = target;
   else slot.power += (target - slot.power) * blend;
   if (slot.power < 0.002 && target === 0) {
     clearPointSlot(slot, slotMap);
@@ -542,6 +541,8 @@ export function createWorldLighting(
     initial = 'live';
   };
   const rooms = createRoomLight(() => slots);
+  const frustum = new THREE.Frustum();
+  const clip = new THREE.Matrix4();
   const impacts = new AshfoxImpactLights();
   const controller = {
     rooms,
@@ -595,6 +596,11 @@ export function createWorldLighting(
       root.worldToLocal(ahead).sub(location);
       const residents = count - impactShare(count, options?.reserve);
       const peak = peakLightExposure(root, resolvedSchedule);
+      clip
+        .multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse)
+        .multiply(root.matrixWorld);
+      selection.frustum = frustum.setFromProjectionMatrix(clip);
+      selection.roomLighting = rooms.texture !== null;
       const nearby = rankNearbyLights(index, location, ahead, residents, outdoor, selection, peak);
       if (!nearby) return clearSlots();
       resetQueues();
@@ -609,7 +615,7 @@ export function createWorldLighting(
           if (!slot.entry) {
             if (i < shadowEmpty) shadowEmpty = i;
           } else if (!ranked) {
-            if (stillCompeting(slot, outdoor, nearby, slotMap)) {
+            if (stillCompeting(slot, nearby, slotMap)) {
               slot.ranked = slot.entry;
               eligibleShadow.push(slot);
             } else droppedShadow.push(slot);
@@ -679,7 +685,9 @@ export function createWorldLighting(
         if (slot.shadowSlot) {
           pointShadows.select(
             slot.light,
-            Boolean(slot.entry && isShadowEligible(slot.entry.source)),
+            Boolean(
+              slot.ranked && slot.light.intensity > 0 && isShadowEligible(slot.ranked.source),
+            ),
             handoverStep(slot, dt),
           );
         }
