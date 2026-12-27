@@ -5,8 +5,11 @@ import { DEFAULT_ASHFOX_SETTINGS, type AshfoxBlockSettings } from '../../setting
 import { srgbFromHex, toLinear } from '../colorSpace';
 import type { LinearTriple } from '../procedural/contract';
 import { fract, mixRgb, periodicFbm2, periodicVoronoi2 } from '../procedural/noise';
-import { compileStructuredMaterial, type MaterialContext } from './materials';
+import { compose, natural } from './materials/compose';
+import { compileStructuredMaterial } from './materials';
 import {
+  edgeDist as edge,
+  wrapIdx,
   bindMaterialProfile,
   c4Fbm2,
   clampDryReflectance,
@@ -16,51 +19,30 @@ import {
   getRampMeta,
   getVoronoiGrid,
   isDryNonmetal,
-  microSignalHeightDelta,
   quantizeRgb,
   resolveCanonicalMaterialId,
-  sampleMicroRelief,
   sampleRamp,
+  type MaterialContext,
+  type Layer,
   type BoundMaterialProfile,
   type MaterialSample,
   type VoronoiOut,
 } from './materials/shared';
 
 type Recipe = RecordEntry<'surface_texture'>['value'];
-type RawLayer = Recipe['layers'][number];
-export type Layer = Omit<RawLayer, 'bevel' | 'fracture_density' | 'nails'> &
-  Partial<Pick<RawLayer, 'bevel' | 'fracture_density' | 'nails'>>;
 type RecipeInput = Omit<Recipe, 'layers' | 'source' | 'maps'> & {
   readonly layers: readonly Layer[];
 };
 export type Texture = RecipeInput | RecordEntry<'leaf_cluster'>['value'];
 type Field = (u: number, v: number) => number;
 type KernelLayer = Pick<Layer, 'scale' | 'octaves' | 'phase' | 'pattern' | 'joint_depth'> & {
-  jitter?: number;
   rows?: number;
   stagger?: number;
-  lip?: number;
-  amplitude?: number;
-  border?: number;
-  recess?: number;
-  bevel?: number;
   fracture_density?: number;
-  nails?: boolean;
 };
-type Kernel = (layer: KernelLayer, seed: number, width: number) => Field;
+type Kernel = (layer: KernelLayer, seed: number, width: number, c4?: boolean) => Field;
 
 const wave = (phase: number) => 0.5 + 0.5 * Math.cos(phase * Math.PI * 2);
-const edge = (x: number) => Math.abs(fract(x + 0.5) - 0.5);
-const wrapIdx = (value: number, mod: number) => ((value % mod) + mod) % mod;
-const joints2 = (x: number, y: number, widthX: number, widthY: number, depth: number) =>
-  0.5 -
-  depth *
-    (1 -
-      smoothstep(
-        0,
-        1,
-        Math.min(edge(x) / Math.max(1e-4, widthX), edge(y) / Math.max(1e-4, widthY)),
-      ));
 const jointFaceMask = (x: number, y: number, widthX: number, widthY: number) =>
   smoothstep(0, 1, Math.min(edge(x) / Math.max(1e-4, widthX), edge(y) / Math.max(1e-4, widthY)));
 
@@ -78,30 +60,31 @@ const overhangLipY = (u: number, lip: number, amplitude: number, seed: number): 
   return lip + amplitude * offset;
 };
 
-const sampleMicroFracture = (
-  u: number,
-  v: number,
-  scale: number,
-  density: number,
-  depth: number,
-  width: number,
-  seed: number,
-): number => {
-  const warpX =
-    (periodicFbm2(u, v, Math.max(2, scale), Math.max(2, scale), 2, seed + 31) - 0.5) * 0.06;
-  const warpY =
-    (periodicFbm2(u, v, Math.max(2, scale), Math.max(2, scale), 2, seed + 67) - 0.5) * 0.06;
-  const wu = fract(u + warpX);
-  const wv = fract(v + warpY);
-  const primary = periodicVoronoi2(wu, wv, scale, scale, 0.9, seed);
-  const crack1 = 1 - smoothstep(0, Math.max(0.003, width * 1.1), primary.edge);
-  const secondaryScale = scale * 2;
-  const secondary = periodicVoronoi2(wu, wv, secondaryScale, secondaryScale, 0.92, seed + 157);
-  const branchMask = smoothstep(1 - clamp01(density), 1, primary.cellHash2);
-  const crack2 =
-    branchMask * (1 - smoothstep(0, Math.max(0.002, width * 0.75), secondary.edge)) * 0.65;
-  const crack = Math.max(crack1, crack2);
-  return clamp01(0.5 - crack * depth * 0.68);
+const kernelVorOut: VoronoiOut = { f1Sq: 0, f2Sq: 0, f1: 0, edge: 0, cellHash: 0, cellHash2: 0 };
+
+const fracture: Kernel = (
+  { scale: s, fracture_density = 0.35, joint_depth },
+  seed,
+  w,
+  c4 = false,
+) => {
+  const main = getVoronoiGrid(s, s, 0.9, seed, c4);
+  const branches = getVoronoiGrid(2 * s, 2 * s, 0.92, seed + 157, c4);
+  return (u, v) => {
+    evalVoronoiGrid(u, v, main, kernelVorOut);
+    const crack = 1 - smoothstep(0, Math.max(0.003, w * 1.1), kernelVorOut.edge);
+    const fork =
+      fracture_density > 0 ? smoothstep(1 - fracture_density, 1, kernelVorOut.cellHash2) : 0;
+    let coverage = crack;
+    if (fork > 0) {
+      evalVoronoiGrid(u, v, branches, kernelVorOut);
+      coverage = Math.max(
+        coverage,
+        fork * (1 - smoothstep(0, Math.max(0.002, w * 0.75), kernelVorOut.edge)) * 0.65,
+      );
+    }
+    return clamp01(0.5 - coverage * joint_depth * 0.68);
+  };
 };
 
 export const surfaceKernels: Record<
@@ -112,17 +95,23 @@ export const surfaceKernels: Record<
   Kernel
 > = {
   fbm:
-    ({ scale: s, octaves }, seed) =>
+    ({ scale, octaves }, seed, _w, c4) =>
     (u, v) =>
-      periodicFbm2(u, v, s, s, octaves, seed),
-  voronoi:
-    ({ scale: s }, seed) =>
-    (u, v) =>
-      1 - clamp01(periodicVoronoi2(u, v, s, s, 0.85, seed).f1),
-  cracks:
-    ({ scale: s, joint_depth: depth, jitter = 0.85 }, seed, w) =>
-    (u, v) =>
-      0.5 - depth * (1 - smoothstep(0, w, periodicVoronoi2(u, v, s, s, jitter, seed).edge)),
+      c4 ? c4Fbm2(u, v, scale, octaves, seed) : periodicFbm2(u, v, scale, scale, octaves, seed),
+  voronoi: ({ scale }, seed, _w, c4 = false) => {
+    const grid = getVoronoiGrid(scale, scale, 0.85, seed, c4);
+    return (u, v) => {
+      evalVoronoiGrid(u, v, grid, kernelVorOut, true);
+      return 1 - clamp01(kernelVorOut.f1);
+    };
+  },
+  cracks: ({ scale, joint_depth }, seed, w, c4 = false) => {
+    const grid = getVoronoiGrid(scale, scale, 0.85, seed, c4);
+    return (u, v) => {
+      evalVoronoiGrid(u, v, grid, kernelVorOut);
+      return 0.5 - joint_depth * (1 - smoothstep(0, w, kernelVorOut.edge));
+    };
+  },
   planks: ({ scale: s, joint_depth: depth }, seed, w) => {
     const rowMod = Math.max(1, Math.round(s));
     const widthX = w / s;
@@ -130,12 +119,12 @@ export const surfaceKernels: Record<
       const rowIdx = wrapIdx(Math.floor(v * s + 0.5), rowMod);
       const x = u + 0.25 + 0.5 * (rowIdx % 2);
       const y = v * s + 0.5;
-      const base = joints2(x, y, widthX, w, depth);
+
       const face = jointFaceMask(x, y, widthX, w);
       const plankShift =
         depth > 0 ? (hash2d(Math.floor(x + 0.5), rowIdx, seed + 59) - 0.5) * 0.18 * face : 0;
       const grain = (depth > 0 ? 0.18 : 0.3) * (periodicFbm2(u, v, 2, s * 6, 2, seed) - 0.5);
-      return clamp01(base + plankShift * Math.min(1, depth * 2) + grain);
+      return clamp01(0.5 - depth * (1 - face) + plankShift * Math.min(1, depth * 2) + grain);
     };
   },
   bricks: ({ scale: s, joint_depth: depth, rows = 2 * s, stagger = 0.5 }, seed, w) => {
@@ -148,24 +137,24 @@ export const surfaceKernels: Record<
       const x = u * s + 0.25 + stagger * (rowIdx % 2);
       const y = v * rows + 0.5;
       const colIdx = wrapIdx(Math.floor(x + 0.5), colMod);
-      const base = joints2(x, y, widthX, widthY, depth);
+
       const face = jointFaceMask(x, y, widthX, widthY);
       const shift = depth > 0 ? (hash2d(colIdx, rowIdx, seed + 41) - 0.5) * 0.14 * face : 0;
-      return clamp01(base + shift * Math.min(1, depth * 2));
+      return clamp01(0.5 - depth * (1 - face) + shift * Math.min(1, depth * 2));
     };
   },
   tiles:
     ({ scale: s, joint_depth: depth }, _seed, w) =>
     (u, v) =>
-      joints2(u * s + 0.5, v * s + 0.5, w, w, depth),
+      0.5 - depth * (1 - jointFaceMask(u * s + 0.5, v * s + 0.5, w, w)),
   strata:
     ({ scale: s }, seed) =>
     (u, v) =>
       wave(v * s + periodicFbm2(u, v, 3, 2, 3, seed)),
   speckle:
-    ({ scale: s }, seed) =>
+    ({ scale: s }, seed, _w, c4) =>
     (u, v) =>
-      periodicFbm2(u, v, s, s, 1, seed),
+      c4 ? c4Fbm2(u, v, s, 1, seed) : periodicFbm2(u, v, s, s, 1, seed),
   bark:
     ({ scale: s }, seed) =>
     (u, v) => {
@@ -190,13 +179,14 @@ export const surfaceKernels: Record<
       return edge(coord * s + 0.5 + phase) < w * 0.5 ? 1 : 0.5;
     },
   blotch:
-    ({ scale: s }, seed) =>
+    ({ scale: s, octaves }, seed, _w, c4) =>
     (u, v) =>
-      smoothstep(0.3, 0.7, periodicFbm2(u, v, s, s, 3, seed)),
-  micro_fracture:
-    ({ scale: s, fracture_density = 0.35, joint_depth: depth }, seed, w) =>
-    (u, v) =>
-      sampleMicroFracture(u, v, Math.max(1, Math.round(s)), fracture_density, depth, w, seed),
+      smoothstep(
+        0.3,
+        0.7,
+        c4 ? c4Fbm2(u, v, s, octaves, seed) : periodicFbm2(u, v, s, s, octaves, seed),
+      ),
+  micro_fracture: fracture,
 };
 
 // Ease high-frequency displacements into the periodic boundary. Match the
@@ -210,36 +200,9 @@ const wrapCoordinate = (value: number, span: number) => {
 };
 
 const NOISE_KERNELS: ReadonlySet<Layer['kernel']> = new Set(['fbm', 'speckle', 'blotch', 'fibers']);
-const EXACT_PERIODIC_KERNELS: ReadonlySet<Layer['kernel']> = new Set([
-  'turf',
-  'overhang',
-  'bevel_frame',
-  'bricks',
-  'planks',
-  'tiles',
-  'masonry_bevel',
-  'micro_fracture',
-  'plank_grain',
-]);
-const INTEGER_PERIODIC_KERNELS: ReadonlySet<Layer['kernel']> = new Set([
-  'fbm',
-  'speckle',
-  'blotch',
-  'fibers',
-  'voronoi',
-  'cracks',
-  'bark',
-  'strata',
-  'ripples',
-]);
-const isPeriodicLayer = (layer: Layer): boolean => {
-  if (EXACT_PERIODIC_KERNELS.has(layer.kernel)) return true;
-  if (INTEGER_PERIODIC_KERNELS.has(layer.kernel)) return Number.isInteger(layer.scale);
-  if (layer.kernel === 'stripes') {
-    return layer.pattern !== 'dashed' && layer.pattern !== 'rings' && Number.isInteger(layer.scale);
-  }
-  return false;
-};
+const isPeriodicLayer = (layer: Layer) =>
+  Number.isInteger(layer.scale) &&
+  (layer.kernel !== 'stripes' || (layer.pattern !== 'dashed' && layer.pattern !== 'rings'));
 
 const assertUnitOpt = (name: string, field: string, value: number | undefined): void => {
   if (value !== undefined && (!Number.isFinite(value) || value < 0 || value > 1))
@@ -310,45 +273,6 @@ const SUBSTRATE_LAYERS: readonly Layer[] = [
   { ...SUBSTRATE_LAYER_BASE, kernel: 'fbm', scale: 25, width: 1, amount: 0.35 },
 ];
 
-const kernelVorOut: VoronoiOut = { f1Sq: 0, f2Sq: 0, f1: 0, edge: 0, cellHash: 0, cellHash2: 0 };
-
-const buildC4LayerField = (layer: Layer, layerSeed: number, w: number): Field | null => {
-  if (layer.kernel === 'fbm') return (u, v) => c4Fbm2(u, v, layer.scale, layer.octaves, layerSeed);
-  if (layer.kernel === 'speckle') return (u, v) => c4Fbm2(u, v, layer.scale, 1, layerSeed);
-  if (layer.kernel === 'blotch')
-    return (u, v) => smoothstep(0.3, 0.7, c4Fbm2(u, v, layer.scale, 3, layerSeed));
-  if (layer.kernel === 'voronoi') {
-    const grid = getVoronoiGrid(layer.scale, layer.scale, 0.85, layerSeed, true);
-    return (u, v) => {
-      evalVoronoiGrid(u, v, grid, kernelVorOut, true);
-      return 1 - clamp01(kernelVorOut.f1);
-    };
-  }
-  if (layer.kernel === 'cracks') {
-    const grid = getVoronoiGrid(layer.scale, layer.scale, 0.85, layerSeed, true);
-    const depth = layer.joint_depth;
-    return (u, v) => {
-      evalVoronoiGrid(u, v, grid, kernelVorOut, false);
-      return 0.5 - depth * (1 - smoothstep(0, w, kernelVorOut.edge));
-    };
-  }
-  if (layer.kernel !== 'micro_fracture') return null;
-  const s = Math.max(1, Math.round(layer.scale));
-  const density = layer.fracture_density ?? 0.35;
-  const depth = layer.joint_depth;
-  const g1 = getVoronoiGrid(s, s, 0.9, layerSeed, true);
-  const g2 = getVoronoiGrid(s * 2, s * 2, 0.92, layerSeed + 157, true);
-  return (u, v) => {
-    evalVoronoiGrid(u, v, g1, kernelVorOut, false);
-    const crack1 = 1 - smoothstep(0, Math.max(0.003, w * 1.1), kernelVorOut.edge);
-    const branchMask = smoothstep(1 - clamp01(density), 1, kernelVorOut.cellHash2);
-    evalVoronoiGrid(u, v, g2, kernelVorOut, false);
-    const crack2 =
-      branchMask * (1 - smoothstep(0, Math.max(0.002, w * 0.75), kernelVorOut.edge)) * 0.65;
-    return clamp01(0.5 - Math.max(crack1, crack2) * depth * 0.68);
-  };
-};
-
 const weightedField = (
   layers: readonly Layer[],
   indices: readonly number[],
@@ -360,14 +284,14 @@ const weightedField = (
   const entries = indices.map((idx) => {
     const layer = layers[idx]!;
     const kernel = layer.kernel;
-    if (!(kernel in surfaceKernels))
+    const kernels: Partial<Record<Layer['kernel'], Kernel>> = surfaceKernels;
+    const build = kernels[kernel];
+    if (!build)
       throw new RangeError(`Cannot combine multiple structural patterns including ${kernel}`);
     const unitScale = kernel === 'bricks' ? (layer.rows ?? 2 * layer.scale) : layer.scale;
     const w = (layer.width * unitScale) / size;
     const layerSeed = seed + idx * 103;
-    const field =
-      (c4 ? buildC4LayerField(layer, layerSeed, w) : null) ??
-      surfaceKernels[kernel as keyof typeof surfaceKernels](layer, layerSeed, w);
+    const field = build(layer, layerSeed, w, c4);
     return {
       weight: layer.amount,
       isNoise: NOISE_KERNELS.has(layer.kernel),
@@ -446,14 +370,35 @@ const applySurfaceControls = (sample: MaterialSample, c: SurfaceControls): Mater
   return { height, rgb, roughness };
 };
 
-const compileStructuredWithControls = (
+const compileWithControls = (
   layers: readonly Layer[],
   ctx: MaterialContext,
   totalWeight: number,
   controls: SurfaceControls,
-): ((u: number, v: number) => MaterialSample) | undefined => {
+): ((u: number, v: number) => MaterialSample) => {
   const compiled = compileStructuredMaterial(layers, ctx);
-  if (!compiled) return undefined;
+  if (!compiled) {
+    const c4 = classifyMaterialSymmetry(layers, ctx.surfaceMaterial) === 'neutral';
+    const field = weightedField(
+      layers,
+      layers.map((_, i) => i),
+      ctx.seed,
+      ctx.size,
+      ctx.noiseScale,
+      c4,
+    );
+    const flat = layers.every((l) => l.kernel === 'stripes' && l.width === 0);
+    const sample = compose(
+      flat ? { ...ctx, noiseScale: 0 } : ctx,
+      c4,
+      { ...natural, detailGain: controls.contrast },
+      (u, v) => {
+        const elevation = field(u, v);
+        return { elevation, detail: elevation - 0.5 };
+      },
+    );
+    return (u, v) => applySurfaceControls(sample(u, v), controls);
+  }
   if (compiled.residualIndices.length === 0) {
     return (u, v) => applySurfaceControls(compiled.sample(u, v), controls);
   }
@@ -525,12 +470,12 @@ const buildOverhangSampler = (
   const top = layers.filter((_, i) => i !== overhangIdx);
   if (!top.some((l) => l.kernel === 'turf'))
     top.unshift({ ...overhangLayer, kernel: 'turf', width: 2 });
-  const sampleTurf = compileStructuredWithControls(
+  const sampleTurf = compileWithControls(
     top,
     turfCtx,
     top.reduce((sum, l) => sum + l.amount, 0),
     turfControls,
-  )!;
+  );
   const underRamp = overhangLayer.under_ramp!.map((c) => toLinear(srgbFromHex(c)));
   const underRough = overhangLayer.under_roughness!;
   const underNeutral = getRampMeta(underRamp).isNeutralMultiplier;
@@ -551,7 +496,7 @@ const buildOverhangSampler = (
     reliefDepthM: 0.02,
     profile: soilProfile,
   };
-  const soilSample = compileStructuredWithControls(SUBSTRATE_LAYERS, underCtx, 1, {
+  const soilSample = compileWithControls(SUBSTRATE_LAYERS, underCtx, 1, {
     profile: soilProfile,
     contrast: overhangLayer.under_contrast,
     roughBase: underRough.base,
@@ -560,7 +505,7 @@ const buildOverhangSampler = (
     contrastScale: 1,
     quantizeSteps,
     clampDryRoughness: soilDryRough,
-  })!;
+  });
   const lipCache = new Map<number, number>();
   return (u: number, v: number, size: number = recipe.size) => {
     const fu = fract(u);
@@ -673,7 +618,7 @@ export const surfaceSampler = (
   const dryRough = isDryNonmetal(recipe.metallic, base);
   const dryRgb = dryRough && !getRampMeta(colors).isNeutralMultiplier;
   const contrast = recipe.contrast * contrastScale;
-  const structured = compileStructuredWithControls(layers, baseCtx, totalWeight, {
+  return compileWithControls(layers, baseCtx, totalWeight, {
     profile,
     contrast,
     roughBase: base,
@@ -684,37 +629,4 @@ export const surfaceSampler = (
     clampDryRoughness: dryRough,
     clampDryRgb: dryRgb,
   });
-  if (structured) return structured;
-
-  const c4 = classifyMaterialSymmetry(layers, surfaceMaterial) === 'neutral';
-  const sample = weightedField(
-    layers,
-    layers.map((_layer, i) => i),
-    recipe.seed,
-    effectiveSize,
-    noiseScale,
-    c4,
-  );
-  const applyMicro =
-    profile.relief.policy === 'detail' &&
-    !layers.every((l) => l.kernel === 'stripes' && l.width === 0);
-  return (u: number, v: number) => {
-    const microSignal = applyMicro
-      ? sampleMicroRelief(u, v, recipe.seed, effectiveSize, profile, c4, noiseScale)
-      : 0;
-    const height = clamp01(
-      0.5 +
-        (sample(u, v) - 0.5) * contrast +
-        microSignalHeightDelta(microSignal, profile, recipe.relief),
-    );
-    const rawRgb = sampleRamp(colors, height, quantizeSteps);
-    const rawR = clamp01(
-      base + height * from_height - microSignal * profile.relief.roughnessFromRelief,
-    );
-    return {
-      height,
-      rgb: dryRgb ? clampDryReflectance(rawRgb) : rawRgb,
-      roughness: dryRough ? clampDryRoughness(rawR) : rawR,
-    };
-  };
 };

@@ -68,15 +68,15 @@ const buildBladePass = (
 
 export const buildGrass = (scale: number, phase: number, width: number, ctx: MaterialContext) => {
   const { seed, size, noiseScale } = ctx;
-  const baseCells = Math.max(14, Math.round(scale * 1.3));
+  const baseCells = Math.max(1, Math.round(scale * 0.8));
   const thatchFreq = nyquistFreq(baseCells * 2, size, 0.34);
   const gritF1 = nyquistFreq(baseCells * 3, size, 0.36);
   const gritF2 = nyquistFreq(baseCells * 6, size, 0.42);
-  const breadth = width / 2;
+
   const passes = [
-    buildBladePass(Math.round(baseCells * 1.5), 0.19 * breadth, 0.72, phase + 0.07, seed + 11),
-    buildBladePass(Math.round(baseCells * 1.25), 0.175 * breadth, 0.8, phase + 0.36, seed + 577),
-    buildBladePass(baseCells, 0.16 * breadth, 0.88, phase + 0.68, seed + 1153),
+    buildBladePass(Math.round(baseCells * 1.5), 0.19 * width, 0.72, phase + 0.07, seed + 11),
+    buildBladePass(Math.round(baseCells * 1.25), 0.175 * width, 0.8, phase + 0.36, seed + 577),
+    buildBladePass(baseCells, 0.16 * width, 0.88, phase + 0.68, seed + 1153),
   ] as const;
   const sampleDenseGrass = (u: number, v: number): Geometry => {
     const fu = fract(u),
@@ -89,7 +89,7 @@ export const buildGrass = (scale: number, phase: number, width: number, ctx: Mat
           2 *
           noiseScale
         : (n1 - 0.5) * 2 * noiseScale;
-    const baseH = 0.24 + thatch * 0.12 + grit * 0.018;
+    const baseH = 0.22 + thatch * 0.08 - 0.23 * (1 - smoothstep(0.05, 0.25, thatch)) + grit * 0.018;
 
     const acc: BladeAccum = { cov: 0, height: 0, tint: 0, tip: 0, dry: 0 };
 
@@ -106,12 +106,12 @@ export const buildGrass = (scale: number, phase: number, width: number, ctx: Mat
     return {
       floor: baseH,
       face: cov,
-      elevation: 0.32 + bH * 0.46,
-      texture: lerp(-0.18 + thatch * 0.1, -0.02 + bTip * 0.24 + (bTint - 0.5) * 0.14, cov),
+      elevation: 0.3 + Math.pow(bH, 1.6) * 1.2,
+      detail: lerp(-0.75 + thatch * 0.42, bTip - 0.08 + (bTint - 0.5) * 0.58, cov),
       grain: bDry * cov * bTip * 0.4,
     };
   };
-  return compose(ctx, false, { ...natural, joint: 0 }, sampleDenseGrass);
+  return compose(ctx, false, { ...natural, joint: 0, detailGain: 0.52 }, sampleDenseGrass);
 };
 
 const accumulateBlade = (

@@ -15,6 +15,8 @@ import {
   sampleStratifiedRock,
 } from './rock';
 import {
+  type Layer,
+  primaryLayer,
   getRampMeta,
   rgbLuma,
   classifyMaterialSymmetry,
@@ -22,9 +24,6 @@ import {
   type MaterialSample,
 } from './shared';
 import { buildWoodPlanks } from './wood';
-
-import type { Layer } from '../surfaceField';
-import { primaryLayer } from './shared';
 
 type Builder = (
   layer: Layer,
@@ -45,6 +44,20 @@ const planks: Builder = (p, ctx) =>
   );
 
 const builders: Partial<Record<Layer['kernel'], Builder>> = {
+  bricks: (p, ctx) => {
+    const rows = p.rows ?? 2 * p.scale;
+    const grid = {
+      cols: p.scale,
+      rows,
+      stagger: p.stagger,
+      bevel: 0.045,
+      widthPx: p.width,
+      jointDepth: p.joint_depth,
+    };
+    return compose(ctx, false, { ...masonry, variation: 0.025, joint: 0.45 }, (u, v) =>
+      sampleCoursedUnit(u + 0.25 / p.scale, v + 0.5 / rows, grid, ctx),
+    );
+  },
   turf: (p, ctx) => buildGrass(p.scale, p.phase, p.width, ctx),
   masonry_bevel: (p, ctx) =>
     buildMasonry(
@@ -123,4 +136,3 @@ export const compileStructuredMaterial = (layers: readonly Layer[], ctx: Materia
     c4,
   };
 };
-export type { MaterialContext };

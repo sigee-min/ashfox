@@ -1,4 +1,4 @@
-import { clamp01, smoothstep } from '@ashfox/internal-contracts';
+import { smoothstep } from '@ashfox/internal-contracts';
 import {
   edgeDist,
   evalVoronoiGrid,
@@ -32,8 +32,7 @@ const sampleCobbleTile = (
   const distance = vor.edge * 0.78 + Math.max(0, 1 - vor.f1 * 1.38) * 0.24;
   const dome = Math.max(0, 1 - vor.f1 * vor.f1 * 1.55);
   return {
-    edge:
-      (distance - clamp01(Math.max(0.036, Math.min(0.2, p.widthPx / span / 1.08)))) * span * 0.5,
+    edge: (distance - Math.max(0.036, Math.min(0.2, p.widthPx / span / 1.08))) * span * 0.5,
     bevel: p.bevel * span,
     elevation: 0.34 + dome * 0.19,
     floor: 0.34 - 0.285 * p.jointDepth,
@@ -56,7 +55,14 @@ export const sampleCoursedUnit = (
   const dy = edgeDist(y) / p.rows;
   const span = size / (dx < dy ? p.cols : p.rows);
   // Keep rotated borders identical without folding all four 2x2 cells onto one seed.
-  const interior = smoothstep(1, 5, size * Math.min(edgeDist(u), edgeDist(v)));
+  const interior =
+    p.stagger === 0
+      ? smoothstep(
+          Math.min(10, size * 0.05),
+          Math.max(12, size * 0.07),
+          size * Math.min(edgeDist(u), edgeDist(v)),
+        )
+      : 1;
   return {
     edge: size * Math.min(dx, dy) - Math.min(0.45 * span, p.widthPx * 0.5),
     bevel: p.bevel * span,

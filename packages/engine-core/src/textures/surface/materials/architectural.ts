@@ -1,7 +1,6 @@
-import type { Geometry } from './compose';
 import { lerp, smoothstep } from '@ashfox/internal-contracts';
-
 import { fract, periodicFbm2 } from '../../procedural/noise';
+import type { Geometry } from './compose';
 import {
   edgeDist,
   evalVoronoiGrid,
@@ -38,13 +37,13 @@ export const sampleRoofTiles = (
     edge: (Math.min(edgeDist(x), fy) * size) / cells - widthPx * 0.5,
     bevel: (0.11 * size) / cells,
     elevation: slope + tilt,
-    texture: (slope - 0.5) * 0.16,
+    detail: slope - 0.5,
     unit: signedHash(col, row, seed + 41),
     grain: signedHash(col, row, seed + 97),
   };
 };
 
-/** Exact C4-symmetric sand with isotropic multi-scale mineral grains and soft quartz micro-glint. */
+/** Periodic sand grain relief. */
 export const sampleSandRipples = (
   u: number,
   v: number,
@@ -71,7 +70,7 @@ export const sampleSandRipples = (
   const macro = hollow * 0.46 + meso * 0.34 + cluster * 0.2;
   return {
     elevation: 0.32 + macro * 0.34 + grainBump * 0.08,
-    texture: -0.04 + macro * 0.14 + (grainBump - 0.35) * 0.04,
+    detail: macro * 0.6 + grainBump * 0.16 - 0.23,
     grain: (grains.cellHash2 + cluster - 1) * 0.28,
   };
 };
@@ -121,7 +120,7 @@ export const sampleBarkPlates = (
     elevation: 0.26 + ridgeMask * 0.46 + ridges,
     face: ridgeMask,
     floor: 0.05 + subRidge * 0.14,
-    texture: -0.08 + ridgeMask * 0.24 + (ridges * 2) / 3,
+    detail: ridgeMask - 1 / 3 + ridges * 2.8,
   };
 };
 
@@ -145,7 +144,7 @@ export const sampleFiberBundles = (
   const groove = smoothstep(0.18, 0.82, strand);
   return {
     elevation: 0.2 + groove * 0.48 + (fine - 0.5) * 0.14,
-    texture: -0.1 + groove * 0.26 + (fine - 0.5) * 0.1,
+    detail: groove - 0.4 + (fine - 0.5) * 0.4,
   };
 };
 
@@ -181,5 +180,5 @@ export const sampleFrame = (
     grooveMask = Math.max(grooveMask, innerGroove);
     if (d > innerD) h -= 0.06 * smoothstep(innerD, innerD + gw * 1.5, d);
   }
-  return { elevation: h, texture: -0.08 + h * 0.24, face: 1 - grooveMask, floor: h };
+  return { elevation: h, detail: h - 1 / 3, face: 1 - grooveMask, floor: h };
 };

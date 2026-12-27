@@ -136,14 +136,14 @@ export const buildWoodPlanks = (p: WoodParams, ctx: MaterialContext) => {
       bevel: (size * 0.085) / rows,
       elevation,
       floor: elevation * (1 - p.jointDepth) + 0.02 * p.jointDepth,
-      texture: fibers * 2,
+      detail: fibers,
       metal: nail?.mask,
     };
   };
   return compose(
     ctx,
     false,
-    { ...masonry, aggregate: 0, wear: 0.45, rise: 0.27, variation: 0 },
+    { ...masonry, aggregate: 0, wear: 0.45, rise: 0.27, variation: 0, detailGain: 2 },
     sampleWoodPlanks,
   );
 };

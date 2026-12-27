@@ -16,7 +16,7 @@ import {
 const rockVor1: VoronoiOut = { f1Sq: 0, f2Sq: 0, f1: 0, edge: 0, cellHash: 0, cellHash2: 0 };
 const rockVor2: VoronoiOut = { f1Sq: 0, f2Sq: 0, f1: 0, edge: 0, cellHash: 0, cellHash2: 0 };
 
-/** Stepped sedimentary bedding planes with angular shelf ledges, cleavage fractures, and crevice moss. */
+/** Stepped sedimentary bedding planes with angular shelf ledges, cleavage fractures and joint masks. */
 export const sampleStratifiedRock = (
   u: number,
   v: number,
@@ -37,7 +37,7 @@ export const sampleStratifiedRock = (
   const shelfDrop = smoothstep(0.84, 0.99, f);
   const shelfMask = shelfEdge * (1 - shelfDrop * 0.55);
   const bandH = signedHash(0, band, seed + 71) * 0.18;
-  const bandWarm = signedHash(0, band, seed + 109) * 0.55;
+  const grain = signedHash(0, band, seed + 109);
 
   const cols = Math.max(2, Math.round(strata * 0.45));
   const jx =
@@ -58,10 +58,10 @@ export const sampleStratifiedRock = (
     elevation: 0.34 + bandH + blockTilt + (lam - 0.5) * 0.12,
     slope: shelfMask,
     unit: bandH / 0.18,
-    grain: bandWarm / 0.55,
+    grain,
     face: 1 - jointMask * 0.78,
     floor: 0.16,
-    texture: (lam - 0.5) * 0.12,
+    detail: lam - 0.5,
   };
 };
 
@@ -97,7 +97,7 @@ export const sampleFracturedRock = (
     unit: plateVar,
     grain: plateWarm,
     slope: bevel,
-    texture: (meso - 0.5) * 0.1 - seamWeight * 0.08,
+    detail: meso - 0.5 - seamWeight * 0.65,
     face: 1 - seamWeight * 0.45,
   };
 };
@@ -111,13 +111,13 @@ export const sampleMineralSurface = (
   ctx: MaterialContext,
 ): Geometry => {
   const { seed, noiseScale } = ctx;
-  const freq = scale;
-  const meso = (tileNoiseInt(u, v, freq * 2, freq * 2, seed + 149, true) - 0.5) * noiseScale;
-  const trowel = (c4Fbm2(u, v, freq, octaves, seed + 53) - 0.5) * noiseScale;
+
+  const meso = (tileNoiseInt(u, v, scale * 2, scale * 2, seed + 149, true) - 0.5) * noiseScale;
+  const trowel = (c4Fbm2(u, v, scale, octaves, seed + 53) - 0.5) * noiseScale;
 
   return {
     elevation: 0.5 + meso * 0.035 + trowel * 0.045,
-    texture: -0.02 + meso * 0.22 + trowel * 0.26,
+    detail: meso + trowel - 0.08,
     grain: trowel * 1.5,
   };
 };
@@ -133,7 +133,7 @@ export const sampleSoil = (
 ): Geometry => {
   const { seed, size, noiseScale } = ctx;
   const pebFreq = Math.max(3, Math.round(scale * 0.36));
-  const crumb = tileNoiseInt(u, v, 12, 12, seed + 17, c4);
+  const crumb = tileNoiseInt(u, v, pebFreq, pebFreq, seed + 17, c4);
   const midFreq = nyquistFreq(34, size, 0.28);
   const mid = tileNoiseInt(u, v, midFreq, midFreq, seed + 59, c4);
   const f = nyquistFreq(104, size, 0.42);
@@ -142,13 +142,13 @@ export const sampleSoil = (
     const drift = tileNoiseInt(u, v, 6, 6, seed + 17, c4) * 0.52 + crumb * 0.28 + mid * 0.2;
     return {
       elevation: 0.38 + drift * 0.36 + grit * 0.02,
-      texture: -0.1 + drift * 0.28 + grit * 0.05,
+      detail: drift - 0.35 + grit * 0.2,
     };
   }
   evalVoronoiGrid(u, v, getVoronoiGrid(pebFreq, pebFreq, 0.94, seed + 83, c4), rockVor1, true);
   const pebble = rockVor1.cellHash > 0.82 ? 1 - smoothstep(0.08, 0.2, rockVor1.f1) : 0;
   return {
     elevation: 0.26 + crumb * 0.24 + mid * 0.2 + grit * 0.06 + pebble * 0.1,
-    texture: -0.2 + crumb * 0.24 + mid * 0.16 + grit * 0.1 + pebble * 0.16,
+    detail: crumb - 0.83 + mid * 0.67 + grit * 0.42 + pebble * 0.67,
   };
 };

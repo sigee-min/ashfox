@@ -3,8 +3,7 @@ import {
   DRY_ROUGHNESS_MAX,
   DRY_ROUGHNESS_MIN,
   calibrateMicroRoughness,
-  finalizeRgb,
-  getRampMeta,
+  quantizeRgb,
   microSignalHeightDelta,
   microWear,
   mineralAggregate,
@@ -22,22 +21,39 @@ export interface Geometry {
   readonly slope?: number;
   readonly unit?: number;
   readonly grain?: number;
+  /** Signed distance from the nominal joint and chamfer width in texels. */
   readonly edge?: number;
   readonly metal?: number;
-  readonly texture?: number;
+  /** Signed coverage of grain, ridges or inclusions relative to the face. */
+  readonly detail?: number;
   readonly bevel?: number;
 }
 
-export interface Response {
+interface Response {
   readonly aggregate: number;
   readonly wear: number;
   readonly rise: number;
   readonly joint: number;
   readonly variation: number;
+  readonly detailGain: number;
 }
 
-export const natural: Response = { aggregate: 0, wear: 0, rise: 0, joint: 1, variation: 0 };
-export const masonry: Response = { aggregate: 1, wear: 1, rise: 0.34, joint: 1, variation: 0.08 };
+export const natural: Response = {
+  aggregate: 0,
+  wear: 0,
+  rise: 0,
+  joint: 1,
+  detailGain: 0.24,
+  variation: 0,
+};
+export const masonry: Response = {
+  aggregate: 1,
+  wear: 1,
+  rise: 0.34,
+  joint: 0.68,
+  detailGain: 0.12,
+  variation: 0.055,
+};
 
 // Distances are in texels. Integrate the linear chamfer over the pixel footprint
 // so even a bevel narrower than a texel retains its authored area.
@@ -52,7 +68,7 @@ export const compose = (
 ) => {
   const { colors, quantizeSteps, seed, size, noiseScale } = ctx;
   const { profile } = ctx;
-  const meta = getRampMeta(colors);
+
   const joint = colors[0]!;
   return (u: number, v: number, delta = 0): MaterialSample => {
     const g = geometry(u, v);
@@ -60,7 +76,7 @@ export const compose = (
     const relief = microSignalHeightDelta(micro, profile, ctx.reliefDepthM);
     const aggregate =
       response.aggregate &&
-      mineralAggregate(u, v, seed + 239, size, 32, c4) * noiseScale * response.aggregate;
+      mineralAggregate(u, v, seed + 239, size, c4) * noiseScale * response.aggregate;
     const wear =
       response.wear && microWear(u, v, seed + 281, size, c4) * noiseScale * response.wear;
     let face = g.face ?? 1;
@@ -75,7 +91,7 @@ export const compose = (
     const unit = g.unit ?? 0;
     const rim = 4 * slope * (1 - slope);
     const reliefFace =
-      g.elevation + slope * response.rise + unit * 0.05 + aggregate * 0.05 + wear * 0.04 + relief;
+      g.elevation + slope * response.rise + unit * 0.05 + aggregate * 0.075 + wear * 0.065 + relief;
     const height = clamp01(
       lerp((g.floor ?? 0.055) + relief * 0.5, Math.min(0.945, reliefFace), face) + delta,
     );
@@ -83,7 +99,7 @@ export const compose = (
       colors,
       clamp01(
         0.5 +
-          (g.texture ?? 0) +
+          (g.detail ?? 0) * response.detailGain +
           (slope - 0.5) * response.rise * 0.45 +
           unit * response.variation +
           aggregate * 0.1 +
@@ -92,16 +108,17 @@ export const compose = (
       ),
       quantizeSteps,
     );
-    const value = 1 + unit * 0.07 + aggregate * 0.04 + wear * 0.03 + delta * 0.3 + rim * 0.05;
+    const value = 1 + unit * 0.055 + aggregate * 0.04 + wear * 0.03 + delta * 0.3 + rim * 0.04;
     const rgb = shiftRgbWarmth(tone, (g.grain ?? 0) * 0.14, value);
     const grout = (1 - face) * response.joint;
     const mortar = 1 + 0.045 * aggregate + 0.03 * wear + delta * 0.25;
     const metal = g.metal ?? 0;
-    const color = finalizeRgb(
-      lerp(lerp(rgb[0], joint[0] * mortar, grout), 0.075, metal),
-      lerp(lerp(rgb[1], joint[1] * mortar, grout), 0.08, metal),
-      lerp(lerp(rgb[2], joint[2] * mortar, grout), 0.09, metal),
-      meta.isNeutralMultiplier,
+    const color = quantizeRgb(
+      [
+        lerp(lerp(rgb[0], joint[0] * mortar, grout), 0.075, metal),
+        lerp(lerp(rgb[1], joint[1] * mortar, grout), 0.08, metal),
+        lerp(lerp(rgb[2], joint[2] * mortar, grout), 0.09, metal),
+      ],
       quantizeSteps,
     );
     const rough = calibrateMicroRoughness(

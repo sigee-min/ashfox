@@ -1,3 +1,4 @@
+import type { RecordEntry } from '../../../project/stdlib/records';
 import { reliefLimit } from '../../procedural/relief';
 import { clamp01 } from '@ashfox/internal-contracts';
 import {
@@ -42,6 +43,10 @@ export interface MaterialSample {
   readonly roughness: number;
 }
 
+type RawLayer = RecordEntry<'surface_texture'>['value']['layers'][number];
+export type Layer = Omit<RawLayer, 'bevel' | 'fracture_density' | 'nails'> &
+  Partial<Pick<RawLayer, 'bevel' | 'fracture_density' | 'nails'>>;
+
 export interface MaterialContext {
   readonly colors: readonly LinearTriple[];
   readonly seed: number;
@@ -50,21 +55,13 @@ export interface MaterialContext {
   readonly noiseScale: number;
   readonly surfaceMaterial?: string;
   readonly masonryCap?: boolean;
-  readonly reliefDepthM?: number;
-
+  readonly reliefDepthM: number;
   readonly profile: BoundMaterialProfile;
 }
 
 type MaterialSymmetryPolicy = 'neutral' | 'masonry' | 'directional';
 
-interface PolicyLayerInput {
-  readonly kernel: string;
-  readonly scale: number;
-  readonly rows?: number;
-  readonly stagger?: number;
-  readonly bevel?: number;
-  readonly amount: number;
-}
+type PolicyLayerInput = Pick<Layer, 'kernel' | 'scale' | 'rows' | 'stagger' | 'bevel' | 'amount'>;
 
 export const MASONRY_CAP_SUFFIX = '__cap';
 
@@ -183,7 +180,7 @@ export const c4Fbm2 = (
 };
 
 /** Maps Voronoi cell `(ix, iy)` in `[0, n)^2` to its canonical C4 orbit cell and inverse turn. */
-export const c4CanonCell = (
+const c4CanonCell = (
   ix: number,
   iy: number,
   n: number,
@@ -213,8 +210,8 @@ export const c4CanonCell = (
 };
 
 /** Canonical dry nonmetal reflectance and roughness bounds sourced from artDirection SSOT. */
-export const NONMETAL_ALBEDO_MIN = ART_DIRECTION_BOUNDS.nonmetalAlbedoMin;
-export const NONMETAL_ALBEDO_MAX = ART_DIRECTION_BOUNDS.nonmetalAlbedoMax;
+const NONMETAL_ALBEDO_MIN = ART_DIRECTION_BOUNDS.nonmetalAlbedoMin;
+const NONMETAL_ALBEDO_MAX = ART_DIRECTION_BOUNDS.nonmetalAlbedoMax;
 export const DRY_ROUGHNESS_MIN = ART_DIRECTION_BOUNDS.dryRoughnessMin;
 export const DRY_ROUGHNESS_MAX = ART_DIRECTION_BOUNDS.dryRoughnessMax;
 
@@ -438,7 +435,7 @@ const evalMicroReliefGrid = (grid: MicroReliefGrid, u: number, v: number): numbe
 /**
  * Samples the zero-mean unit-RMS periodic band-limited micro-relief signal scaled by
  * `noiseScale` without per-texel allocation using the precomputed discrete Laplacian lattice.
- * Exact zero mean, exact C4 symmetry when isotropic, and exact zero when `noiseScale === 0`
+ * C4 symmetry when isotropic, and zero when `noiseScale === 0`
  * or `profile.policy === 'none'`.
  */
 export const sampleMicroRelief = (
@@ -454,16 +451,12 @@ export const sampleMicroRelief = (
   if (noiseScale === 0) return 0;
   const { relief } = profile;
   if (relief.policy === 'none' || relief.rmsHeightM <= 0) return 0;
-  const fx = physicalCyclesPerTile(
-    relief.freqUCyclesPerM * LAPLACIAN_PEAK_MULTIPLIER,
-    size,
-    repeatExtentM,
-  );
-  const fy = physicalCyclesPerTile(
-    relief.freqVCyclesPerM * LAPLACIAN_PEAK_MULTIPLIER,
-    size,
-    repeatExtentM,
-  );
+  // Scale the pair together so a capped cross-grain axis still leaves
+  // the long grain elongated. Round to periodic lattice counts only at the end.
+  const peak = Math.max(relief.freqUCyclesPerM, relief.freqVCyclesPerM) * repeatExtentM;
+  const multiplier = Math.min(LAPLACIAN_PEAK_MULTIPLIER, reliefLimit(size) / peak);
+  const fx = physicalCyclesPerTile(relief.freqUCyclesPerM * multiplier, size, repeatExtentM);
+  const fy = physicalCyclesPerTile(relief.freqVCyclesPerM * multiplier, size, repeatExtentM);
   if (fx <= 0 || fy <= 0) return 0;
   const raw = evalMicroReliefGrid(
     getMicroReliefGrid(fx, fy, seed + MICRO_RELIEF_SEED_OFFSET, c4 && fx === fy),
@@ -503,16 +496,10 @@ const clampChannel = (v: number, lo: number, hi: number): number => (v < lo ? lo
 export const isDryNonmetal = (metallic: number, roughness: number): boolean =>
   metallic === 0 && roughness >= DRY_ROUGHNESS_MIN && roughness <= DRY_ROUGHNESS_MAX;
 
-export const clampDryReflectance = (
-  rgb: LinearTriple,
-  minLuma = NONMETAL_ALBEDO_MIN,
-  maxLuma = NONMETAL_ALBEDO_MAX,
-): LinearTriple => {
-  const lo = Math.max(NONMETAL_ALBEDO_MIN, minLuma);
-  const hi = Math.min(NONMETAL_ALBEDO_MAX, maxLuma);
-  const r = clampChannel(rgb[0], lo, hi);
-  const g = clampChannel(rgb[1], lo, hi);
-  const b = clampChannel(rgb[2], lo, hi);
+export const clampDryReflectance = (rgb: LinearTriple): LinearTriple => {
+  const r = clampChannel(rgb[0], NONMETAL_ALBEDO_MIN, NONMETAL_ALBEDO_MAX);
+  const g = clampChannel(rgb[1], NONMETAL_ALBEDO_MIN, NONMETAL_ALBEDO_MAX);
+  const b = clampChannel(rgb[2], NONMETAL_ALBEDO_MIN, NONMETAL_ALBEDO_MAX);
   return r === rgb[0] && g === rgb[1] && b === rgb[2] ? rgb : [r, g, b];
 };
 
@@ -593,36 +580,18 @@ export const getRampMeta = (colors: readonly LinearTriple[]): RampMeta => {
   return meta;
 };
 
-/** Scalar quantize + canonical nonmetal diffuse clamp emitting a single allocated LinearTriple. */
-export const finalizeRgb = (
-  r: number,
-  g: number,
-  b: number,
-  isNeutralMultiplier: boolean,
-  quantizeSteps: number,
-  maxLuma = NONMETAL_ALBEDO_MAX,
-  minLuma = NONMETAL_ALBEDO_MIN,
-): LinearTriple => {
-  let qr = r;
-  let qg = g;
-  let qb = b;
-  if (quantizeSteps > 0) {
-    qr = Math.round(clamp01(qr) * quantizeSteps) / quantizeSteps;
-    qg = Math.round(clamp01(qg) * quantizeSteps) / quantizeSteps;
-    qb = Math.round(clamp01(qb) * quantizeSteps) / quantizeSteps;
-  }
-  if (isNeutralMultiplier) return [qr, qg, qb];
-  const lo = Math.max(NONMETAL_ALBEDO_MIN, minLuma);
-  const hi = Math.min(NONMETAL_ALBEDO_MAX, maxLuma);
-  return [clampChannel(qr, lo, hi), clampChannel(qg, lo, hi), clampChannel(qb, lo, hi)];
-};
-
 /** Clamps a noise frequency safely below the tile's Nyquist limit to prevent aliasing. */
 export const nyquistFreq = (freq: number, size: number, maxRatio = 0.36): number =>
   Math.max(4, Math.min(Math.round(freq), Math.max(4, Math.floor(size * maxRatio))));
 
 /** High-frequency wear and pitting signal in [-1, 1] band-limited below Nyquist per axis. */
-export const microWear = (u: number, v: number, seed: number, size = 256, c4 = false): number => {
+export const microWear = (
+  u: number,
+  v: number,
+  seed: number,
+  size: number,
+  c4: boolean,
+): number => {
   const fPit = nyquistFreq(68, size, 0.32);
   const fFine = nyquistFreq(180, size, 0.42);
   const pit = sampleNoiseRow(wearPitRow, u, v, fPit, fPit, seed + 409, c4) - 0.5;
@@ -636,10 +605,10 @@ export const mineralAggregate = (
   u: number,
   v: number,
   seed: number,
-  size = 256,
-  baseFreq = 28,
-  c4 = false,
+  size: number,
+  c4: boolean,
 ): number => {
+  const baseFreq = 32;
   const f1 = nyquistFreq(baseFreq, size, 0.24);
   const f2 = nyquistFreq(baseFreq * 2.1, size, 0.32);
   const f3 = nyquistFreq(baseFreq * 3.8, size, 0.42);
