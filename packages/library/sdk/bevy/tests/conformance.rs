@@ -499,6 +499,35 @@ fn capsule_travel() {
     input.inject("jump", 1.);
     assert_eq!(input.drain().count(), 1);
     assert_eq!(input.drain().count(), 0);
+    use ux::{focus::*, grid::Event};
+    let mut focus = InputFocus::new("back", "aim", AimMode::Hold);
+    for key in ["aim", "bag", "fire", "back", "back"] {
+        input.inject(key, 1.);
+        input.inject(key, 0.);
+    }
+    let mut owners = vec![];
+    focus.drain(&mut input, "player", |f, r| {
+        if r.event.phase != ux::grid::Phase::Press {
+            return;
+        }
+        owners.push(r.owner);
+        match r.event.action.as_str() {
+            "aim" => assert!(f.aiming),
+            "bag" => {
+                f.push(InputLayer::new(LayerKind::Modal, "bag"));
+                f.update(&Event::Focus {
+                    control: "slot".into(),
+                });
+            }
+            "fire" => {
+                f.push(InputLayer::new(LayerKind::Text, "name"));
+            }
+            "back" if f.cursor() => assert_eq!(f.target(), Some("slot")),
+            _ => {}
+        }
+    });
+    assert_eq!(owners, ["gameplay", "gameplay", "bag", "name", "bag"]);
+    assert!(focus.playing() && !focus.aiming);
     let mut view = GameplayView::new(
         "scout".into(),
         ViewLimits {
