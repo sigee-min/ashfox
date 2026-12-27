@@ -17,7 +17,8 @@ import {
   pushQuadFlat,
 } from '../worldBuffer';
 import { pushTerrainQuad } from '../worldBuffer';
-import { WATER_OCEAN } from '../../../../../compiler/world/regions';
+import { TERRAIN_UV_UNIT_SCALE } from '../terrainMaterial';
+import { REGION_TILE_METERS, WATER_OCEAN } from '../../../../../compiler/world/regions';
 import type { GreedyMeshBuffers, TerrainMeshBuffers } from '../worldBuffer';
 import { aoQuadUv1 } from '../worldTerrainAo';
 import type { Bake } from './bake';
@@ -163,6 +164,10 @@ const OPEN = [1, 1, 1, 1] as const;
 export const lightClass = (mesh: TileMesh, face: Face): number =>
   mesh.bake.classOf(quadOf(mesh, face).corners, NORMALS[face.facing]);
 
+// A tile spans whole ticks and whole pattern periods even at the smallest scale (16 / 512).
+const BAND_METERS = Math.floor(UV_REACH / REGION_TILE_METERS) * REGION_TILE_METERS;
+const overReach = (meters: number) => Math.round(meters * TERRAIN_UV_UNIT_SCALE) > 65535;
+
 /** A face of ground, wall or roof; `shade` is the contact light of its corners, 1 for open. */
 export const solidFace = (
   mesh: TileMesh,
@@ -170,7 +175,46 @@ export const solidFace = (
   layer: number,
   shade: readonly [number, number, number, number] = OPEN,
 ): void => {
-  const { corners, uvs } = quadOf(mesh, face);
+  const { blockMeters } = mesh.spec;
+  const wall = face.facing !== 'up' && face.facing !== 'down';
+  const quad = quadOf(mesh, face);
+  if (wall && overReach(quad.uvs[1]!)) {
+    // Cut neighbouring walls at the same world heights. V runs down from each band's ceiling.
+    const ticks = Math.round((2 * BAND_METERS) / blockMeters);
+    let b0 = face.b0;
+    while (b0 < face.b1) {
+      const ceiling = (Math.floor(b0 / ticks) + 1) * ticks;
+      const b1 = Math.min(ceiling, face.b1);
+      const { corners, uvs } = quadOf(mesh, { ...face, b0, b1 });
+      const bottom = ((ceiling - b0) * blockMeters) / 2;
+      const top = ((ceiling - b1) * blockMeters) / 2;
+      const split = [uvs[0]!, bottom, uvs[2]!, bottom, uvs[4]!, top, uvs[6]!, top];
+      emitSolid(mesh, face, layer, b0 === face.b0 ? shade : OPEN, {
+        corners,
+        uvs: split,
+      });
+      b0 = b1;
+    }
+    return;
+  }
+  emitSolid(mesh, face, layer, shade, quad);
+};
+
+const emitSolid = (
+  mesh: TileMesh,
+  face: Face,
+  layer: number,
+  shade: readonly [number, number, number, number],
+  { corners, uvs }: Quad,
+): void => {
+  // Runs already stop at a column when even one column of a distant level is too wide.
+  const width = mesh.spec.cell * mesh.spec.blockMeters;
+  if (overReach(width)) {
+    const flat = face.facing === 'up' || face.facing === 'down';
+    uvs = uvs.map((value, at) =>
+      flat || at % 2 === 0 ? Math.round(value / width) * BAND_METERS : value,
+    );
+  }
   const [a, b, c, d] = shade;
   const uv1 = aoQuadUv1(a, b, c, d, layer);
   const normal = NORMALS[face.facing];

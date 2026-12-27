@@ -234,21 +234,33 @@ const wideTile = (plan: regional.RegionalPlan, context: delivery.RegionalContext
     data.toString('utf8', 4, 4 + data.readUInt32LE()),
   );
   assert.deepEqual(cut.bricks, []);
-  const { glb } = delivery.runRegionalJob(ring.jobOf(9, 1, 1), context);
+  // A deep floor also puts the border walls beyond one integer UV span.
+  const { glb } = delivery.runRegionalJob(ring.jobOf(9, 1, 1), {
+    ...context,
+    floorTick: -912,
+  });
   const header = { archetypes: [] } as unknown as spec.RegionalHeader;
   const tile = { pack: { path: 'wide' }, sections: { mesh: { offset: 0, length: glb.length } } };
   createWorldGate(header, () => glb)(tile as unknown as spec.RegionalTileRecord, glb, false);
   const closed = checkRegionalGround({ mesh: glb, side, cell });
   assert.ok('floor' in closed, JSON.stringify(closed));
   const { doc, bin } = parseGlb(glb);
-  const { positions, indices } = decodePrimitive(doc, bin, doc.nodes[0]!, 0);
+  const uv = doc.meshes[0]!.primitives[0]!.attributes.TEXCOORD_0!;
+  assert.equal(doc.accessors[uv]!.normalized ?? false, false, 'ground UVs use integer units');
+  const { positions, indices, uvs } = decodePrimitive(doc, bin, doc.nodes[0]!, 0);
   const tops = new Map<string, number>();
   for (let at = 0; at < indices.length; at += 6) {
-    const face = [0, 1, 2].map((axis) =>
-      [...indices.subarray(at, at + 6)].map((corner) => positions[corner * 3 + axis]!),
-    );
+    const corners = [...indices.subarray(at, at + 6)];
+    const face = [0, 1, 2].map((axis) => corners.map((corner) => positions[corner * 3 + axis]!));
     const [low, high] = [face.map((v) => Math.min(...v)), face.map((v) => Math.max(...v))];
-    if (low[1] !== high[1]) continue;
+    const u = corners.map((corner) => uvs[corner * 2]! / 256);
+    assert.ok(Math.max(...u) > 0 && u.every((value) => value % 32 === 0));
+    if (low[1] !== high[1]) {
+      const v = corners.map((corner) => uvs[corner * 2 + 1]! / 256);
+      assert.equal(Math.max(...v) - Math.min(...v), high[1]! - low[1]!);
+      if (high[1]! - low[1]! > 32) assert.ok(Number.isInteger((Math.max(...v) + low[1]!) / 32));
+      continue;
+    }
     for (let x = low[0]! / bm; x < high[0]! / bm; x += cell) {
       for (let z = low[2]! / bm; z < high[2]! / bm; z += cell) {
         tops.set(`${x},${z}`, Math.max(tops.get(`${x},${z}`) ?? -Infinity, (low[1]! * 2) / bm));

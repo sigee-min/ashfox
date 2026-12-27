@@ -49,7 +49,10 @@ export const tileGlb = (name: string, mesh: TileMesh, context: RegionalContext):
         terrain.uvs,
         terrain.indices,
         bounds,
-        () => GROUND_MATERIAL,
+        (transform) => {
+          if (transform) throw new RangeError(`${name}: ground UVs exceed the integer range.`);
+          return GROUND_MATERIAL;
+        },
         undefined,
         () => false,
         terrain.uv1,
