@@ -1,140 +1,117 @@
 ashfox 1 module programs {
   export design Kitchen : room_program {
-    tags = [kitchen];
     slots = [
-      { activity = cook; query = { all = [stove]; }; required = true; },
-      { activity = prepare; query = { all = [table]; }; required = true; },
-      { activity = store; query = { all = [storage]; }; required = true; },
-      { activity = eat; query = { all = [table]; }; required = true; }
+      { query = { all = [stove]; }; required = true; },
+      { query = { all = [table]; }; required = true; },
+      { query = { all = [storage]; }; required = true; }
     ];
   }
   // A hood stands where framed art would hang, so hearth rooms leave their walls to the fire.
   export design bare_hearth_wall : wall_decor { focal_art = false; wall_hooks = true; }
   export design Tavern : room_program {
-    tags = [tavern];
     slots = [
-      { activity = bar_service; query = { all = [counter]; }; required = true; },
-      { activity = hearth; query = { all = [fireplace]; }; required = true; },
-      { activity = dining; query = { all = [dining]; }; required = true; }
+      { query = { all = [counter]; }; required = true; },
+      { query = { all = [fireplace]; }; required = true; },
+      { query = { all = [dining]; }; required = true; }
     ];
     finish = { wall_decor = bare_hearth_wall; };
   }
   export design Smithy : room_program {
-    tags = [smithy];
     slots = [
-      { activity = forge; query = { all = [forge]; }; required = true; },
-      { activity = anvil_work; query = { all = [anvil]; }; required = true; },
-      { activity = quench; query = { all = [quench_trough]; }; required = true; },
-      { activity = tool_storage; query = { all = [tool_rack]; }; required = true; }
+      { query = { all = [forge]; }; required = true; },
+      { query = { all = [anvil]; }; required = true; },
+      { query = { all = [quench_trough]; }; required = true; },
+      { query = { all = [tool_rack]; }; required = true; }
     ];
   }
   export design Workshop : room_program {
-    tags = [workshop];
     slots = [
-      { activity = forge; query = { all = [forge]; }; required = true; },
-      { activity = anvil_work; query = { all = [anvil]; }; required = true; },
-      { activity = tool_storage; query = { all = [tool_rack]; }; required = true; }
+      { query = { all = [forge]; }; required = true; },
+      { query = { all = [anvil]; }; required = true; },
+      { query = { all = [tool_rack]; }; required = true; }
     ];
   }
   export design Bedroom : room_program {
-    tags = [bedroom];
     slots = [
-      { activity = sleep; query = { all = [bed]; }; required = true; },
-      { activity = clothing_storage; query = { all = [wardrobe]; }; required = true; },
-      { activity = light; query = { all = [light]; }; required = true; }
+      { query = { all = [bed]; }; required = true; },
+      { query = { all = [wardrobe]; }; required = true; },
+      { query = { all = [light]; }; required = true; }
     ];
   }
   export design Study : room_program {
-    tags = [study];
     slots = [
-      { activity = work_desk; query = { all = [desk]; }; required = true; },
-      { activity = seating; query = { all = [seat]; }; required = true; },
-      { activity = bookshelf; query = { all = [shelves]; }; required = true; },
-      { activity = light; query = { all = [light]; }; required = true; }
+      { query = { all = [desk]; }; required = true; },
+      { query = { all = [seat]; }; required = true; },
+      { query = { all = [shelves]; }; required = true; },
+      { query = { all = [light]; }; required = true; }
     ];
   }
   export design Living : room_program {
-    tags = [living];
     slots = [
-      { activity = seating; query = { all = [seat]; }; required = true; },
-      { activity = hearth; query = { all = [fireplace]; }; required = true; },
-      { activity = store; query = { all = [storage]; }; required = true; }
+      { query = { all = [seat]; }; required = true; },
+      { query = { all = [fireplace]; }; required = true; },
+      { query = { all = [storage]; }; required = true; }
     ];
     finish = { wall_decor = bare_hearth_wall; };
   }
   export design Barracks : room_program {
-    tags = [barracks];
     slots = [
-      { activity = sleep; query = { all = [bed]; }; required = true; },
-      { activity = store; query = { all = [storage]; }; required = true; },
-      { activity = light; query = { all = [light]; }; required = true; }
+      { query = { all = [bed]; }; required = true; },
+      { query = { all = [storage]; }; required = true; },
+      { query = { all = [light]; }; required = true; }
     ];
   }
   export design CommandPost : room_program {
-    tags = [command];
     slots = [
-      { activity = work_desk; query = { all = [desk]; }; required = true; },
-      { activity = seating; query = { all = [seat]; }; required = true; },
-      { activity = light; query = { all = [light]; }; required = true; }
+      { query = { all = [desk]; }; required = true; },
+      { query = { all = [seat]; }; required = true; },
+      { query = { all = [light]; }; required = true; }
     ];
   }
   export design Hearthroom : room_program {
-    tags = [living, hearth];
     slots = [
-      { activity = hearth; query = { any = [stove, fireplace]; }; required = true; },
-      { activity = eat; query = { all = [table]; }; required = true; },
-      { activity = seating; query = { all = [seat]; }; required = true; }
+      { query = { any = [stove, fireplace]; }; required = true; },
+      { query = { all = [table]; }; required = true; },
+      { query = { all = [seat]; }; required = true; }
     ];
     finish = { wall_decor = bare_hearth_wall; };
   }
   export design Shop : room_program {
-    tags = [shop];
     slots = [
-      { activity = serve; query = { all = [counter]; }; required = true; },
-      { activity = display; query = { any = [display_case, shelves]; }; required = true; },
-      { activity = light; query = { all = [light]; }; required = true; }
+      { query = { all = [counter]; }; required = true; },
+      { query = { any = [display_case, shelves]; }; required = true; },
+      { query = { all = [light]; }; required = true; }
     ];
   }
   export design Workroom : room_program {
-    tags = [workshop];
     slots = [
-      { activity = work; query = { any = [desk, table, counter, loom]; }; required = true; },
-      { activity = tool_storage; query = { any = [tool_rack, shelves, storage]; }; required = true; },
-      { activity = light; query = { all = [light]; }; required = true; }
+      { query = { any = [desk, table, counter, loom]; }; required = true; },
+      { query = { any = [tool_rack, shelves, storage]; }; required = true; },
+      { query = { all = [light]; }; required = true; }
     ];
   }
   export design Storage : room_program {
-    tags = [storage];
     slots = [
-      { activity = store; query = { all = [storage]; }; required = true; },
-      { activity = light; query = { all = [light]; }; required = true; }
+      { query = { all = [storage]; }; required = true; },
+      { query = { all = [light]; }; required = true; }
     ];
   }
   export design Pavilion : room_program {
-    tags = [public, gathering];
     finish = { baseboard = trim; ceiling = coffered; };
   }
-  export design ReadingRoom : room_program {
-    tags = [study, manuscripts];
-  }
   export design Glasshouse : room_program {
-    tags = [cultivation];
     finish = { baseboard = trim; ceiling = slatted; };
   }
   export design kiln_jambs : opening_style {
-    sill_detail = false;
     plinth_trim = true;
   }
   export design forge_tools : wall_decor {
     wall_hooks = true;
-    bellows = true;
   }
   export design Kiln : room_program {
-    tags = [workshop, ceramics];
     finish = { baseboard = trim; opening_style = kiln_jambs; wall_decor = forge_tools; ceiling = open_truss; };
   }
   export design Observatory : room_program {
-    tags = [study, observation];
     finish = { baseboard = trim; ceiling = vault; };
   }
 }

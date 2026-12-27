@@ -461,7 +461,7 @@ export interface CompiledInteriorRoom {
   readonly room_id: string;
   readonly input: InteriorRoomInput;
   readonly ir: InteriorSubVoxelIR;
-  /** Resolved contact AO strength (style mood default or `lighting { contact_ao_strength }`). */
+  /** Contact AO strength from lighting, defaulting to 1. */
   readonly contact_ao_strength: number;
   readonly sun_shafts: readonly InteriorSunShaftQuad[];
   readonly nbt_lowering: VanillaNbtLoweringIR;

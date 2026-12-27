@@ -234,7 +234,7 @@ module shore {
     landform head { kind = ridge; at = (-58m, 30m); radius = 34m; delta = 8m; }
   }
 
-  export design grazer : animal { model = sheep_model; habitat = pasture; herd = 3; dwell = 8; speed = 0.4; }
+  export design grazer : animal { model = sheep_model; dwell = 8; speed = 0.4; }
 
   export look sky {
     preset = sunlit_voxel; sun_elevation = 30deg; sun_azimuth = 215deg;
@@ -265,8 +265,12 @@ A surface mixes its layers in patches of `patch` blocks.
 
 ### actor
 
-A design gives a model its behaviour: `resident`, `animal` or `vehicle`.
-`flight_clearance` makes the actor fly.
+A `resident` or `animal` walks at `speed` metres per second. A ground animal needs
+`dwell` in seconds for feeding. Set `daylight = true` to hide it at night.
+Use `populate` to choose the site and count.
+
+Set `flight_clearance` to a positive height in blocks or metres to fly above obstacles.
+A `vehicle` always needs this height. Omit `dwell` and `daylight` for flyers.
 
 ### look and audio
 

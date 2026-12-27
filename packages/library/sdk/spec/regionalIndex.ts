@@ -350,7 +350,14 @@ export interface RegionalEmitter {
 export interface RegionalDesign {
   readonly interior?: Pick<RegionalInterior, 'origin' | 'rooms'>;
   /** The fields of the actor design; `flightClearance` in half-block ticks for a flyer. */
-  readonly behaviour?: Readonly<Record<string, unknown>> & { readonly actor: string };
+  readonly behaviour?: {
+    readonly actor: 'animal' | 'resident' | 'vehicle';
+    readonly speed: number;
+    readonly dwell?: number;
+    readonly daylight?: boolean;
+    readonly flightClearance?: number;
+    readonly actions?: Readonly<Record<string, string>>;
+  };
   readonly lights?: readonly RegionalLight[];
   readonly emitters?: readonly RegionalEmitter[];
 }

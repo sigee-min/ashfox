@@ -199,10 +199,10 @@ module colony {
   export prop sprig = "../../models/salt_sprig.ashfox";
   export prop spindle = "../../structures/trees/salt_spindle.ashfox";
 
-  export design pilot : resident { model = harbor_pilot; trade = navigator; }
-  export design medic : resident { model = harbor_medic; trade = surgeon; }
-  export design raker : resident { model = harbor_pilot; trade = farmer; carry = dusk; }
-  export design gull : animal { model = gull_drone; habitat = shore; herd = 4; dwell = 6; speed = 3; flight_clearance = 4b; }
+  export design pilot : resident { model = harbor_pilot; }
+  export design medic : resident { model = harbor_medic; }
+  export design raker : resident { model = harbor_pilot; }
+  export design gull : animal { model = gull_drone; speed = 3; flight_clearance = 4b; }
 
   export look sky {
     preset = light.HarborMist; sun_elevation = 38deg; sun_azimuth = 215deg;

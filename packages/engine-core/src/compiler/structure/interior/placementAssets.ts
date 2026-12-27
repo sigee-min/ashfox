@@ -163,6 +163,12 @@ const expandGroups = (
     const zone = arrangementZone(spec);
     const limit = Math.min(total + MAX_STRUCTURE_DIM, MAX_STRUCTURE_OPS);
     for (const [row, item] of group.items.entries()) {
+      if (item.facing && item.at !== 'around' && item.at !== 'beside')
+        return failEval(
+          owner,
+          'structure.invalid-facing',
+          'Only around and beside accept facing in ' + spec.arrangement,
+        );
       const id = spec.id + ':' + row;
       const count = slotCount(
         item,
@@ -237,7 +243,6 @@ const slotCount = (
     count: readonly [number, number] | undefined;
     density: number | undefined;
     required?: boolean;
-    activity?: string;
   },
   owner: string,
   hash: number,
@@ -255,7 +260,7 @@ const slotCount = (
     return failEval(
       owner,
       'structure.slot-count',
-      'Invalid count for ' + (slot.activity ?? 'arrangement item'),
+      'Invalid furniture count range (' + min + ', ' + max + ')',
     );
   if (slot.density !== undefined)
     return Math.max(min, Math.min(max, Math.round(area * slot.density)));
