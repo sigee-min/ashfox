@@ -438,13 +438,12 @@ export class RegionalSpatial extends SpatialWorld {
     else signal?.addEventListener('abort', cancel, { once: true, signal: edit.signal });
     try {
       scope.throwIfAborted();
-      const valid = records
-        .filter((t) => !t.level)
-        .map((t) => {
-          const key = regionalTileKey(0, t.x, t.z),
-            pin = this.pins.get(key);
-          return () => this.pins.get(key) === pin;
-        });
+      const leaves = records.filter((t) => !t.level);
+      const valid = leaves.map((t) => {
+        const key = regionalTileKey(0, t.x, t.z),
+          pin = this.pins.get(key);
+        return () => this.pins.get(key) === pin;
+      });
       const edits = await source.edits(revision.world, revision.generation, limit, scope);
       const swap = await edits.prepare(ticket, columns, records, completed);
       scope.throwIfAborted();
@@ -461,9 +460,8 @@ export class RegionalSpatial extends SpatialWorld {
       );
       const states = new Map<string, RegionalLeafState>();
       const installs: (() => void)[] = [];
-      for (const { level, x, z } of records) {
-        const key = regionalTileKey(level, x, z);
-        if (level) continue;
+      for (const { x, z } of leaves) {
+        const key = regionalTileKey(0, x, z);
         const old = this.pins.get(key);
         if (!old) continue;
         for (const id of this.cells.get(key) ?? []) {
