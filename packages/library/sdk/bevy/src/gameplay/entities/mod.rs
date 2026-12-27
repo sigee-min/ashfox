@@ -74,7 +74,7 @@ pub enum EntityCommand {
 
 pub(crate) enum Pending {
     Spawn(Option<Entity>),
-    Change(EntityCommand),
+    Change(EntityCommand, bool),
 }
 
 impl AshfoxInstanceMap {
@@ -101,7 +101,7 @@ impl AshfoxInstanceMap {
     /// Stage a generation-checked mutation.
     pub fn command(&mut self, instance: &AshfoxInstance, command: EntityCommand) {
         self.pending
-            .push((instance.clone(), Pending::Change(command)));
+            .push((instance.clone(), Pending::Change(command, false)));
     }
 
     /// Read the committed state, including stale handles.
@@ -424,7 +424,7 @@ fn apply(world: &mut World, instance: AshfoxInstance, change: Pending) {
         report(world, instance);
         return;
     }
-    let (Some(id), Pending::Change(cmd)) = (current, change) else {
+    let (Some(id), Pending::Change(cmd, completed)) = (current, change) else {
         return;
     };
     if status == EntityStatus::Removed || world.get::<EntityPose>(id).is_none() {
@@ -449,6 +449,9 @@ fn apply(world: &mut World, instance: AshfoxInstance, change: Pending) {
         _ if status != EntityStatus::Active => (),
         EntityCommand::Play(a) if map.resident(&instance) => action(world, id, Some(a)),
         EntityCommand::Cancel => {
+            if !completed {
+                super::feedback::stop(world, id);
+            }
             if let Some(mut motor) = world.get_mut::<crate::CapsuleMotor>(id) {
                 motor.reset();
             }
@@ -487,6 +490,7 @@ fn residency(world: &mut World, id: Entity) {
             .unwrap()
             .resident = active;
         if !active {
+            super::feedback::stop(world, id);
             suspend(world, id)
         }
         report(world, instance);
@@ -587,7 +591,10 @@ fn complete(
         if pose.finished {
             pose.action = None;
             pose.finished = false;
-            map.command(instance, EntityCommand::Cancel);
+            map.pending.push((
+                instance.clone(),
+                Pending::Change(EntityCommand::Cancel, true),
+            ));
         }
     }
 }

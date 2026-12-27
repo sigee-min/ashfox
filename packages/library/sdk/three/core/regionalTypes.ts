@@ -3,6 +3,7 @@
  *
  * Owner: three/core. Types only, so that the runtime's own types can name them.
  */
+import type { AshfoxImpactLights } from './impactLights';
 import type * as THREE from 'three';
 import type { SpatialBudget, SpatialWorld } from './spatial/world';
 
@@ -111,6 +112,7 @@ export interface AshfoxRegionalWorldHandle {
   leafRevision(placement: string): number | undefined;
   /** What holds for the whole world, from the scene file. */
   readonly world: RegionalScene;
+  readonly impacts?: AshfoxImpactLights;
   /** Load logical cells before querying. Only miss certifies free space. */
   readonly spatial: AshfoxRegionalSpatial;
   setCamera(camera: ResolvedCamera): void;

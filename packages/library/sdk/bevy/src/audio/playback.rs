@@ -87,6 +87,25 @@ impl AshfoxSounds {
     pub fn play(&mut self, sound: Sound) {
         self.queue.push(sound);
     }
+    /// Detach a started buffered one-shot at its last mixed position.
+    pub(crate) fn detach_one_shot(&self, world: &mut World, emitter: Entity) -> bool {
+        let Some(voice) = self.pool.voices().iter().find(|v| v.emitter == emitter) else {
+            return false;
+        };
+        let Ok((mut state, point)) = world
+            .query::<(&mut Playing, &GlobalTransform)>()
+            .get_mut(world, voice.id)
+        else {
+            return false;
+        };
+        if state.loading.is_some() || state.repeat || state.stream {
+            return false;
+        }
+        state.target = None;
+        state.point = point.translation();
+        true
+    }
+
     /// Stop active and pending work, including outstanding decode completions.
     pub fn cancel(&mut self, emitter: Entity) {
         self.queue.retain(|s| s.emitter != emitter);
@@ -105,9 +124,13 @@ pub struct SoundDecision {
     pub voice: Option<Entity>,
 }
 
-fn cue(event: On<AshfoxAnimationCue>, sounds: Option<ResMut<AshfoxSounds>>) {
+fn cue(
+    event: On<AshfoxAnimationCue>,
+    sounds: Option<ResMut<AshfoxSounds>>,
+    managed: Query<(), With<crate::gameplay::entities::EntityPose>>,
+) {
     let Some(mut scene) = sounds else { return };
-    if event.kind != CueKind::Sound {
+    if event.kind != CueKind::Sound || managed.contains(event.instance) {
         return;
     }
     let layer = scene
@@ -137,6 +160,7 @@ struct Playing {
     deadline: u64,
     frames: usize,
     repeat: bool,
+    stream: bool,
     speed: f32,
     remaining: f32,
     loading: Option<Handle<AudioSource>>,
@@ -274,6 +298,7 @@ fn admit(
                     deadline: sound.deadline,
                     frames,
                     repeat,
+                    stream: meta["stream"].as_bool().unwrap_or_default(),
                     speed,
                     remaining: frames as f32 / 48000. / speed,
                     loading,

@@ -95,7 +95,7 @@ fn plugin_group_schedule_lifecycle_actors_origin() {
         mode: ClipMode::Once,
         purpose: Some(MotionPurpose::Stride),
         target_joints: vec!["p".into(), "l".into()],
-        cues: vec![serde_json::from_str(r#"{"kind":"event","phase":0.25,"eventId":"step","name":"step","edge":"point","semantic":"event"}"#).unwrap()],
+        cues: vec![serde_json::from_str(r#"{"kind":"sound","phase":0.25,"eventId":"step","name":"step","edge":"point","semantic":"footstep","anchor":"h","foot":"left"}"#).unwrap()],
         handle,
     };
     let mut hold = c.clone();
@@ -139,6 +139,7 @@ fn plugin_group_schedule_lifecycle_actors_origin() {
     let ok = rs::<Log>(a).1 == vec!["p", "step"] && rs::<Log>(a).2 >= 1;
     assert!(ok && rs::<Gc>(a).get(&gk).unwrap().ref_count() == 128);
     use gameplay::entities::{EntityCommand::*, *};
+    use gameplay::feedback::*;
     a.update();
     let w = a.world_mut();
     w.entity_mut(bone).insert((target, AnimatedBy(host)));
@@ -151,16 +152,59 @@ fn plugin_group_schedule_lifecycle_actors_origin() {
     m.command(&tool, Ready);
     m.command(&actor, Play(EntityAction::new("w")));
     m.command(&tool, Equip(actor.clone(), SocketId::new("h").unwrap()));
+    #[cfg(feature = "client")]
+    {
+        use foundation::assets::game::impact::Flash;
+        let key = k("view");
+        let plan = plan_world_look_from_json(key.clone(), b"{}", None, default()).unwrap();
+        w.resource_mut::<AshfoxLookRegistry>().set(plan).unwrap();
+        w.spawn((
+            AshfoxLookCamera { key },
+            look::impact_lights::AshfoxImpactLights::default(),
+        ));
+        let flash = Flash {
+            color: [1., 0.4, 0.1],
+            lumens: 120.,
+            ticks: 2,
+        };
+        w.resource_mut::<FeedbackBindings>().0.insert(
+            (CueKind::Sound, "step".into()),
+            FeedbackRequest {
+                sound: Some("step".into()),
+                flash: Some(flash.into()),
+                ..default()
+            },
+        );
+    }
     let step = |w: &mut World| w.run_schedule(FixedUpdate);
     step(w);
     step(w);
     assert!(w.resource::<IM>().resident(&tool));
     assert_eq!(w.get::<Transform>(bone).unwrap().translation.x, 0.25);
+    let mut playback = w.query::<(Entity, &Feedback)>();
+    let (handle, step_sound) = playback.single(w).unwrap();
+    assert_eq!(step_sound.target, Some(bone));
+    assert_eq!(step_sound.pose.translation.x, 0.25);
+    assert_eq!(step_sound.request.sound.as_deref(), Some("step"));
+    #[cfg(feature = "client")]
+    let pulses = |w: &mut World| {
+        w.run_schedule(Update);
+        w.query::<(&PointLight, &Transform)>()
+            .iter(w)
+            .filter(|(p, _)| p.intensity > 0.)
+            .map(|(_, t)| t.translation.x)
+            .collect::<Vec<_>>()
+    };
+    #[cfg(feature = "client")]
+    assert_eq!(pulses(w), [0.25]);
     let mut hits = w.resource_mut::<Messages<EntityCue>>();
     let hit = hits.drain().next().unwrap().instance;
     w.resource_mut::<IM>().command(&hit, Resident(false));
     step(w);
     assert!(!w.resource::<IM>().resident(&tool));
+    assert!(w.get_entity(handle).is_err());
+    #[cfg(feature = "client")]
+    assert!(pulses(w).is_empty());
     w.resource_mut::<IM>().command(&actor, Resident(true));
     for _ in 0..7 {
         step(w);

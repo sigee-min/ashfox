@@ -606,7 +606,6 @@ interface VfxInstance {
   duration: number;
   markStart: number;
   loop: boolean;
-  stopped: boolean;
   activation: number;
   owner: object | null;
   anchor: THREE.Object3D | null;
@@ -733,7 +732,6 @@ async function createVfxInstance(
     duration: asset.durationSeconds!,
     markStart: stroke?.hasReceiver ? asset.markStartSeconds! : 0,
     loop,
-    stopped: false,
     activation: 0,
     owner: null,
     anchor: null,
@@ -746,7 +744,6 @@ async function createVfxInstance(
 function advanceEffect(inst: VfxInstance, dt: number, scene: THREE.Scene) {
   inst.elapsed += dt;
   if (
-    inst.stopped ||
     (inst.anchor && !attached(scene, inst.anchor)) ||
     (!inst.loop && inst.elapsed >= inst.duration + inst.markStart)
   )
@@ -835,7 +832,6 @@ function createVfxService(
       const activation = ++nextActivation;
       inst.activation = activation;
       inst.elapsed = 0;
-      inst.stopped = false;
       inst.owner = pose.parent === opts.scene ? null : owner;
       inst.anchor = tracked;
       inst.root.position.copy(pose.position);
@@ -855,7 +851,7 @@ function createVfxService(
         object: inst.root,
         loop: inst.loop,
         stop: () => {
-          if (inst.activation === activation) inst.stopped = true;
+          if (inst.activation === activation) retire(activeVfx.indexOf(inst));
         },
       };
     } catch (err) {

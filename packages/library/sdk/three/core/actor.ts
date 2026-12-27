@@ -43,7 +43,7 @@ import type {
   AshfoxPlayOptions,
   AshfoxRigMeta,
 } from './types';
-import type { AshfoxServices } from './vfx';
+import type { ActorServices } from './gameplay/feedback';
 
 const ACTOR_LAYERS: readonly AshfoxActorLayer[] = ['base', 'upper', 'full'];
 
@@ -137,7 +137,7 @@ interface LayerEngine {
   fixed?: () => void;
   readonly travelScratch: ReturnType<typeof createTravelScratch>;
   readonly root: THREE.Object3D;
-  readonly services: AshfoxServices;
+  readonly services: ActorServices;
   readonly listeners: Map<string, Set<AshfoxCueCallback>>;
   readonly clipCache: Map<string, THREE.AnimationClip>;
   readonly layers: Record<AshfoxActorLayer, LayerSlot>;
@@ -531,10 +531,10 @@ const emitEngineCue = (
   if (slot && cue.edge === 'close' && !slot.open.delete(cue.eventId)) return;
   const revision = slot?.revision;
   const anchorObj = cue.target ?? eng.root;
-  if (cue.kind === 'vfx') {
+  if (!eng.fixed && cue.kind === 'vfx') {
     void eng.services.spawnVfx(cue.name, anchorObj, eng.cueOwner);
   }
-  if (cue.kind === 'sound') {
+  if (!eng.fixed && cue.kind === 'sound') {
     void eng.services.playSound(cue.name, anchorObj, eng.cueOwner);
   }
   anchorObj.updateWorldMatrix(true, false);
@@ -602,8 +602,13 @@ const reconcile = (
   }
 };
 
+export function retireActorCues(eng: LayerEngine, stop: boolean) {
+  eng.services.retireOwner(eng.cueOwner, stop);
+  eng.cueOwner = {};
+}
+
 /** Retire open effects on eviction without rewinding or reopening a window on resume. */
-export function suspendActor(actor: AshfoxActor) {
+export function suspendActor(actor: AshfoxActor, removed = false) {
   const eng = actorEngines.get(actor)!;
   for (const layer of ACTOR_LAYERS) {
     const slot = eng.layers[layer];
@@ -612,8 +617,7 @@ export function suspendActor(actor: AshfoxActor) {
     interrupt(eng, slot);
     slot.ownsCues = owns;
   }
-  eng.services.retireOwner(eng.cueOwner);
-  eng.cueOwner = {};
+  retireActorCues(eng, !removed);
 }
 
 function interrupt(eng: LayerEngine, slot: LayerSlot) {
@@ -764,6 +768,7 @@ const seekLayer = (eng: LayerEngine, slot: LayerSlot, seconds: number) => {
   if (!slot.action || slot.duration <= 0) return;
   const cycle = slot.loop ? Math.floor(seconds / slot.duration) : 0;
   if (!Number.isSafeInteger(cycle)) throw new RangeError('Seek cycle overflow');
+  retireActorCues(eng, true);
   const time = slot.loop ? seconds - cycle * slot.duration : Math.min(seconds, slot.duration);
   slot.queued = false;
   slot.revision++;
@@ -1037,7 +1042,7 @@ function structurePlayback(root: THREE.Object3D, clips: readonly THREE.Animation
 }
 
 interface AshfoxActorContext {
-  readonly services: AshfoxServices;
+  readonly services: ActorServices;
   readonly getManifest: () => Promise<AshfoxManifest>;
   readonly baseUrl: string | undefined;
   readonly spawnChild: (assetId: string) => Promise<AshfoxActor>;
@@ -1481,8 +1486,7 @@ export function createActorInstance(
       deathTimer = 0;
       deathBaseY = root.position.y;
       despawnDone = false;
-      services.retireOwner(eng.cueOwner);
-      eng.cueOwner = {};
+      retireActorCues(eng, false);
       clearLayerSlot(eng, eng.layers.base);
       clearLayerSlot(eng, eng.layers.upper);
       if (!clip) {
@@ -1499,6 +1503,7 @@ export function createActorInstance(
       return action;
     },
     stop() {
+      retireActorCues(eng, true);
       eng.pose.clear();
       eng.pose.restore();
       furniture?.(null);

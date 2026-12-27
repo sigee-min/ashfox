@@ -362,7 +362,20 @@ export async function run(manifest: Record<string, unknown>) {
       throw new Error(\`\${label}: expected AudioBufferSourceNode ended event before suspend\`);
     }
   };
-  const a0 = await runtime.spawn('crowd.knight', { world: dryWorld });
+  const root = new THREE.Group(), camera = new THREE.PerspectiveCamera();
+  const lights = createWorldLighting(root, {
+    defaultStage: 'night', timeStages: [], weatherPresets: [], nightLights: [],
+  }, { quality: 'high', reserve: true, maxLights: 16 });
+  const checkFlash = (expected: number) => {
+    lights.update(camera, expected ? .25 : 0);
+    let power = 0;
+    root.traverse(p => { if (p.isPointLight) power += p.power; });
+    if (Math.abs(power - expected) > .001) throw Error('Unexpected flash ' + power);
+  };
+  const flash = { color: [1, .4, .1], lumens: 120, ticks: 2 };
+  runtime.feedback.bindings.set('sound:sfx.hit', { sound: 'sfx.hit', flash });
+  const world = { ...dryWorld, impacts: lights.impacts };
+  const a0 = await runtime.spawn('crowd.knight', { world });
 
   // Schedule: t=0.05 oneshot #1 (0.25s), silent gap [0.33..0.42], t=0.45 oneshot #2 (reuses pool).
   const s1 = ctx.suspend(0.05);
@@ -370,21 +383,47 @@ export async function run(manifest: Record<string, unknown>) {
   const s3 = ctx.suspend(0.85);
   const rendering = ctx.startRendering();
 
+  const sim = new EntitySimulation(0.05);
+  const instance = sim.spawn('shooter');
+  sim.ready(instance, { actor: a0 });
+  let delivered = 0;
+  sim.onCue(() => delivered++);
+  sim.onCue(() => delivered++);
+  const shoot = () => {
+    sim.command({ instance, kind: 'play', action: { clip: 'attack', priority: 1 } });
+    sim.advance(0.05);
+    sim.advance(0);
+  };
   await s1;
-  a0.play('attack');
+  shoot();
+  await runtime.getManifest();
+  checkFlash(120);
+  sim.command({ instance, kind: 'cancel' });
+  sim.advance(0.05);
+  checkFlash(0);
+  if (runtime.getStats().sounds.active) throw new Error('Cancelled shot still reserved');
+  shoot();
   runtime.update(0.05);
   const shot1 = await drainBufferStart('oneshot #1');
   await ctx.resume();
 
   await s2;
   await expectEnded(shot1, 'oneshot #1');
-  a0.play('attack');
+  a0.seekLayer('full', 0);
+  checkFlash(0);
+  shoot();
   runtime.update(0.05);
   const shot2 = await drainBufferStart('oneshot #2');
+  sim.command({ instance, kind: 'remove' });
+  sim.advance(0.05);
   await ctx.resume();
 
   await s3;
+  checkFlash(120);
+  lights.dispose();
   await expectEnded(shot2, 'oneshot #2');
+  if (delivered !== 6 || startedSources.length) throw new Error('Duplicate or missing shot');
+  sim.dispose();
   const soundStatsAfterOneshot = { ...runtime.getStats().sounds };
   await ctx.resume();
 
