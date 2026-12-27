@@ -125,10 +125,19 @@ impl RigPose {
                 self.grips
                     .insert(id.into(), hook["bone"].as_str().unwrap_or_default().into());
             }
-            Some("support") if self.support.replace(id.into()).is_some() => {
+            Some("support") if self.support.is_some() => {
                 return Err(AnimationError::Binding("Multiple support anchors".into()));
             }
+            Some("support") => self.support = Some(id.into()),
             _ => {}
+        }
+        Ok(())
+    }
+    pub(super) fn validate_support(&self, required: bool) -> Result<(), AnimationError> {
+        if required && self.support.is_none() {
+            return Err(AnimationError::Binding(
+                "Missing required support anchor".into(),
+            ));
         }
         Ok(())
     }

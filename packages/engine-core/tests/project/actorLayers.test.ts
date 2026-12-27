@@ -1,3 +1,4 @@
+import { registerTest } from '../support/pending';
 import {
   createCrowdGroup,
   DeltaSession,
@@ -79,12 +80,50 @@ const services = { templates, spawnVfx: nop, playSound: nop, retireOwner() {} };
 const ctx = { services, getManifest: nop, baseUrl: undefined, spawnChild: nop, onDispose() {} };
 const template = { scene: root, animations: clips };
 const model = { id: 'b', kind: 'model', files: [] } as const;
-const spawn = (node = root) =>
-  createActorInstance('b', { root: node, template } as never, model, undefined, ctx as never);
+const spawn = (node = root, context: object = ctx) =>
+  createActorInstance('b', { root: node, template } as never, model, undefined, context as never);
 const duplicate = hand.clone();
 pivot.add(duplicate);
 assert.throws(spawn, /ambiguous anchor "grasp"/);
 duplicate.removeFromParent();
+registerTest(
+  (async () => {
+    const host = root.clone(),
+      item = new THREE.Group();
+    const socket = (node: THREE.Object3D, id: string, role: string) => {
+      const hook = { kind: 'anchor', schema: 'rig.socket', id, props: { role } };
+      return Object.assign(node, { userData: { ashfox: { hook } } });
+    };
+    const main = host.getObjectByName('weapon')!;
+    Object.assign(main.userData.ashfox, { limb: 'arm', side: 'right', role: 'end_limb' });
+    socket(main.children[0]!, 'grasp', 'grip');
+    let joint = host.getObjectByName('chest')!;
+    for (const role of ['upper_limb', 'lower_limb', 'end_limb']) {
+      joint = mk(joint, role, role === 'upper_limb' ? 0 : 1, 'upper');
+      Object.assign(joint.userData.ashfox, { role, side: 'left', limb: 'arm' });
+    }
+    const free = socket(mk(joint, 'free', 0), 'free', 'grip');
+    socket(mk(item, 'decoy', 0), 'offhand_grip', 'effect').position.x = -1;
+    const target = socket(mk(item, 'target', 0), 'rail', 'support');
+    item.userData.ashfox = { weapon: { hands: 2 } };
+    const owner = spawn(host, { ...ctx, spawnChild: async () => spawn(item.clone()) });
+    const equip = () => owner.equip('grasp', 'tool');
+    const rail = (await equip())!.anchors.rail!;
+    const extra = socket(mk(item, 'second', 0), 'extra', 'support');
+    await assert.rejects(equip(), /support/);
+    item.remove(extra, target);
+    await assert.rejects(equip(), /support/);
+    const pos = (n: THREE.Object3D) => n.getWorldPosition(new THREE.Vector3());
+    for (const x of [0.3, 0.8]) {
+      rail.position.x = x;
+      owner.update(0.01);
+      assert.ok(pos(free).distanceTo(pos(rail)) < 1e-6);
+    }
+    owner.unequip('grasp');
+    assert.equal(pos(free).x, 0);
+    owner.dispose();
+  })(),
+);
 const { frames, period, events, toolX } = timeline.entities;
 for (const sequence of [...frames, ...[30, 60, 120, 144].map((hz) => Array(hz).fill(1 / hz))]) {
   const sim = new EntitySimulation(period),
