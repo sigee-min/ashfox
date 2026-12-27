@@ -1,4 +1,4 @@
-use crate::{Error, Quad};
+use crate::{CELLS, Error, Lighting, Quad, World};
 
 const LATTICE: usize = 17 * 33 * 17;
 pub const GROUND_CORNERS: usize = 6 * LATTICE;
@@ -57,4 +57,38 @@ pub fn ground_lattice<'a>(
         }
     }
     Ok(out)
+}
+
+impl World<'_> {
+    /// Resolve a section against the entire resident generation. Each worker
+    /// lends its own scratch and consumes the borrowed bytes before returning.
+    pub fn light_section(
+        &self,
+        indices: &[usize],
+        shell: &mut [[u8; 2]],
+        terrain: &mut [[u8; 4]],
+        mut emit: impl FnMut(usize, &[u8]) -> Result<(), Error>,
+    ) -> Result<(), Error> {
+        for &i in indices {
+            let Some((_, quads)) = self.geometry(i) else {
+                continue;
+            };
+            if quads.is_empty() {
+                continue;
+            }
+            let bytes = match self.tiles[i].lighting {
+                Lighting::Ground(_) => {
+                    ground_lattice(terrain, quads, |at, face| self.corner(i, at, face))?
+                        .as_flattened()
+                }
+                Lighting::Structure { .. } => {
+                    self.shade(i, shell)?;
+                    shell[..6 * CELLS].as_flattened()
+                }
+                Lighting::Unlit => &[],
+            };
+            emit(i, bytes)?;
+        }
+        Ok(())
+    }
 }

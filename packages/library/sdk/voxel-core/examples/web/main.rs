@@ -297,27 +297,20 @@ pub extern "C" fn open(
         s.visits.resize(steps, Visit::default());
         s.edits.reserve(edits);
         s.delta.reserve(edits);
-        for (i, t) in s.tiles.iter().enumerate() {
-            if t.base.is_none() {
-                continue;
-            }
-            let shade = if matches!(t.lighting, Lighting::Structure { .. }) {
-                w.shade(i, &mut s.shade)?;
-                s.shade.as_flattened()
-            } else if matches!(t.lighting, Lighting::Ground(_)) {
-                ground_lattice(&mut s.terrain, w.geometry(i).unwrap().1, |at, face| {
-                    w.corner(i, at, face)
-                })?
-                .as_flattened()
-            } else {
-                &[]
-            };
-            upload(
-                i,
-                w.geometry(i),
-                w.light_page(i).unwrap(),
-                shade,
-                &mut s.faces,
+        for i in 0..s.tiles.len() {
+            w.light_section(
+                std::slice::from_ref(&i),
+                &mut s.shade,
+                &mut s.terrain,
+                |tile, shade| {
+                    upload(
+                        tile,
+                        w.geometry(tile),
+                        w.light_page(tile).unwrap(),
+                        shade,
+                        &mut s.faces,
+                    )
+                },
             )?;
         }
         s.world = Some(w);
