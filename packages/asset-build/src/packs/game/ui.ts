@@ -1,3 +1,4 @@
+import { bakeFonts } from './fonts';
 import {
   evaluateStructureQuality,
   exportNonWorldDirectoryWorkspace,
@@ -136,12 +137,14 @@ function roleStyle(
   return { font: role.font, color: role.color, padding, states };
 }
 
-export function bakeUi(pack: GameAssetPack, ui: Ui, entries: GamePackOptions['uiEntries']) {
+export function bakeUi(
+  pack: GameAssetPack,
+  ui: Ui,
+  { uiEntries: entries, fontSources }: GamePackOptions,
+) {
   const sources = new Map(pack.assets.map((b) => [b.id, entries?.get(b.source)]));
   const path = virtualLibraryLogicalPath(ui.palette);
-  const ids = new Set(
-    [...Object.values(ui.roles), ...Object.values(ui.fonts)].map((v) => v.sprite),
-  );
+  const ids = new Set(Object.values(ui.roles).map((v) => v.sprite));
   const source = sources
     .get(ids.values().next().value!)
     ?.files.find((f) => f.path === path)?.source;
@@ -159,13 +162,6 @@ export function bakeUi(pack: GameAssetPack, ui: Ui, entries: GamePackOptions['ui
       sprites.set(spriteId, bake(entry, path, fields));
     }
     const colors = colorsOf(fields);
-    const fonts = Object.entries(ui.fonts).map(([name, f]) => {
-      const sprite = key(f.sprite);
-      const font = sprites.get(sprite)!;
-      if (font.frames.length !== 1 || font.frames[0]!.id !== font.id)
-        return fail('expected static font sprite ' + sprite);
-      return [name, { sprite, size: f.size }];
-    });
     const roles = Object.entries(ui.roles).map(([name, r]) => {
       if (!colors.has(r.color)) return fail('missing color role ' + r.color);
       const sprite = key(r.sprite);
@@ -176,13 +172,15 @@ export function bakeUi(pack: GameAssetPack, ui: Ui, entries: GamePackOptions['ui
       {
         colors: Object.fromEntries(colors),
         spacing,
-        fonts: Object.fromEntries(fonts),
         roles: Object.fromEntries(roles),
       },
     ];
   });
+  const { fonts, files, labels } = bakeFonts(ui.fonts, fontSources, pack.name);
   return {
     sprites,
-    tokens: { version: 1, defaultTheme: ui.theme, themes: Object.fromEntries(themes) },
+    files,
+    labels,
+    tokens: { fonts, version: 1, defaultTheme: ui.theme, themes: Object.fromEntries(themes) },
   };
 }

@@ -296,6 +296,7 @@ const compileStructureGameAsset = (
 };
 
 interface GameSprites {
+  pages?: Artifact[];
   tokens?: ReturnType<typeof bakeUi>['tokens'];
   frames: SpriteAtlasInput[];
   clips: Record<string, SpriteAtlasClip>;
@@ -496,7 +497,9 @@ const finalizeGamePack = (
     ...detail,
     files: paths.map((p) => toFileRecord(fileByPath.get(p)!)),
   }));
-  const sharedFiles = [...transformed.sharedTextures].sort((a, b) => compareText(a.path, b.path));
+  const sharedFiles = [...transformed.sharedTextures, ...(atlas?.pages ?? [])].sort((a, b) =>
+    compareText(a.path, b.path),
+  );
   const sharedRecords = sharedFiles.map(toFileRecord);
   const occupiedLower = new Set([
     ...transformed.files.map((f) => f.path.toLowerCase()),
@@ -641,19 +644,29 @@ function planUi(pack: GameAssetPack, atlas: GameSprites | undefined, options: Ga
   const planned = new Map<string, ReturnType<typeof planOneBinding>>();
   if (!pack.ui) return planned;
   if (!atlas) throw new BuildFailure('pack.source', 'UI requires sprite atlas delivery');
-  const { sprites, tokens } = bakeUi(pack, pack.ui, options.uiEntries);
-  atlas.tokens = tokens;
-  for (const [id, sprite] of sprites) {
-    appendSprite(atlas, id, sprite.id, sprite.frames, Object.entries(sprite.clips), () => {
-      throw new BuildFailure('pack.source', 'Invalid UI sprite ' + id);
-    });
-    const { width, height } = sprite.receipt;
+  const { sprites, tokens, files, labels } = bakeUi(pack, pack.ui, options);
+  atlas.pages = files;
+  function register(id: string, { width, height }: { width: number; height: number }) {
     planned.set(id, () => ({
       localFiles: [],
       carried: [],
       paths: [],
       detail: { id, kind: 'sprite', width, height, pixelsPerUnit: pack.pixelsPerUnit },
     }));
+  }
+  const reserved = new Set(pack.assets.map((a) => a.id));
+  for (const label of labels) {
+    if (planned.has(label.id) || reserved.has(label.id))
+      throw new BuildFailure('pack.collision', 'Duplicate label ' + label.id);
+    atlas.frames.push(label);
+    register(label.id, label);
+  }
+  atlas.tokens = tokens;
+  for (const [id, sprite] of sprites) {
+    appendSprite(atlas, id, sprite.id, sprite.frames, Object.entries(sprite.clips), () => {
+      throw new BuildFailure('pack.source', 'Invalid UI sprite ' + id);
+    });
+    register(id, sprite.receipt);
   }
   return planned;
 }

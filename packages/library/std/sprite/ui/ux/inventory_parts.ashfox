@@ -3,15 +3,13 @@ module inventory_parts {
   import "std/sprite/ui/panel" as p;
   import "std/sprite/ui/slots" as slots;
   import "std/sprite/ui/skill_slot" as skill_slot;
-  import "std/sprite/ui/hud_font" as hud_font;
   import "std/sprite/ui/choices" as choices;
   import "std/sprite/ui/meters" as meters;
   import "std/sprite/ui/windows" as windows;
 
-  // Bind hud_digit_* right to left from the units socket. Keep the rail below the digits.
+  // Draw stack counts right to left from the units socket. Keep the rail below the digits.
   export design stack {
     canvas = slots.layout.canvas;
-    advance = hud_font.metrics.advance;
     units = (26px, 21px);
     rail_size = meters.hotbar_layout.cooldown_extent;
     rail = (2px, 5px);

@@ -5,7 +5,6 @@ export const sources = [
   'controls/plate_button',
   'hud/health',
   'windows/slot',
-  'skins/equip',
 ];
 const names = sources.map((source) => source.split('/')[1]);
 

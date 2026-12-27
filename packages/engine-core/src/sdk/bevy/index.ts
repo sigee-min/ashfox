@@ -37,6 +37,7 @@ export const BEVY_WORKSPACE_FILES: readonly string[] = Object.freeze([
   'examples/navigation/steering.rs',
   'examples/navigation/terrain.rs',
   'examples/session.rs',
+  'examples/skins.json',
   'examples/skins.rs',
   'examples/ux/feedback/entry.rs',
   'examples/ux/feedback/mod.rs',

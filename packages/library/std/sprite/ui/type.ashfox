@@ -1,414 +1,110 @@
 ashfox 1
 module type {
-  import "std/sprite/ui/panel" as panel;
-  import "std/sprite/ui/type_ink" as ink;
-
-  // Seven rows above the baseline and one for descenders.
-  // Set each following part relative to the previous part's advance.
-  // Advances include one clear column. The digit cell stays five pixels wide.
-  export design metrics {
-    cell = (5px, 8px);
-    baseline = 7px;
-    tracking = 1px;
-    space = (3px, 0px);
-    digit_advance = 5px;
+  // Original Ashfox pixel art, distributed under the repository license.
+  export design face {
+    colors = [#f7f0db];
+    baseline = 13; descent = 1; line = 17;
+    kern = ["TA","TO","TC","Te","To","Yo","LY","LV"];
   }
 
-  export resource lower_a : part {
-    anchor advance { at = (5px, 0px); }
-    part glyph { use = ink.lower_a; }
-  }
-  export resource lower_b : part {
-    anchor advance { at = (5px, 0px); }
-    part glyph { use = ink.lower_b; }
-  }
-  export resource lower_c : part {
-    anchor advance { at = (5px, 0px); }
-    part glyph { use = ink.lower_c; }
-  }
-  export resource lower_d : part {
-    anchor advance { at = (5px, 0px); }
-    part glyph { use = ink.lower_d; }
-  }
-  export resource lower_e : part {
-    anchor advance { at = (5px, 0px); }
-    part glyph { use = ink.lower_e; }
-  }
-  export resource lower_f : part {
-    anchor advance { at = (5px, 0px); }
-    part glyph { use = ink.lower_f; }
-  }
-  export resource lower_g : part {
-    anchor advance { at = (5px, 0px); }
-    part glyph { use = ink.lower_g; }
-  }
-  export resource lower_h : part {
-    anchor advance { at = (5px, 0px); }
-    part glyph { use = ink.lower_h; }
-  }
-  export resource lower_i : part {
-    anchor advance { at = (2px, 0px); }
-    part glyph { use = ink.lower_i; }
-  }
-  export resource lower_j : part {
-    anchor advance { at = (3px, 0px); }
-    part glyph { use = ink.lower_j; }
-  }
-  export resource lower_k : part {
-    anchor advance { at = (5px, 0px); }
-    part glyph { use = ink.lower_k; }
-  }
-  export resource lower_l : part {
-    anchor advance { at = (2px, 0px); }
-    part glyph { use = ink.lower_l; }
-  }
-  export resource lower_m : part {
-    anchor advance { at = (6px, 0px); }
-    part glyph { use = ink.lower_m; }
-  }
-  export resource lower_n : part {
-    anchor advance { at = (5px, 0px); }
-    part glyph { use = ink.lower_n; }
-  }
-  export resource lower_o : part {
-    anchor advance { at = (5px, 0px); }
-    part glyph { use = ink.lower_o; }
-  }
-  export resource lower_p : part {
-    anchor advance { at = (5px, 0px); }
-    part glyph { use = ink.lower_p; }
-  }
-  export resource lower_q : part {
-    anchor advance { at = (5px, 0px); }
-    part glyph { use = ink.lower_q; }
-  }
-  export resource lower_r : part {
-    anchor advance { at = (4px, 0px); }
-    part glyph { use = ink.lower_r; }
-  }
-  export resource lower_s : part {
-    anchor advance { at = (5px, 0px); }
-    part glyph { use = ink.lower_s; }
-  }
-  export resource lower_t : part {
-    anchor advance { at = (4px, 0px); }
-    part glyph { use = ink.lower_t; }
-  }
-  export resource lower_u : part {
-    anchor advance { at = (5px, 0px); }
-    part glyph { use = ink.lower_u; }
-  }
-  export resource lower_v : part {
-    anchor advance { at = (6px, 0px); }
-    part glyph { use = ink.lower_v; }
-  }
-  export resource lower_w : part {
-    anchor advance { at = (6px, 0px); }
-    part glyph { use = ink.lower_w; }
-  }
-  export resource lower_x : part {
-    anchor advance { at = (5px, 0px); }
-    part glyph { use = ink.lower_x; }
-  }
-  export resource lower_y : part {
-    anchor advance { at = (5px, 0px); }
-    part glyph { use = ink.lower_y; }
-  }
-  export resource lower_z : part {
-    anchor advance { at = (5px, 0px); }
-    part glyph { use = ink.lower_z; }
-  }
-  export resource upper_a : part {
-    anchor advance { at = (6px, 0px); }
-    part glyph { use = ink.upper_a; }
-  }
-  export resource upper_b : part {
-    anchor advance { at = (6px, 0px); }
-    part glyph { use = ink.upper_b; }
-  }
-  export resource upper_c : part {
-    anchor advance { at = (6px, 0px); }
-    part glyph { use = ink.upper_c; }
-  }
-  export resource upper_d : part {
-    anchor advance { at = (6px, 0px); }
-    part glyph { use = ink.upper_d; }
-  }
-  export resource upper_e : part {
-    anchor advance { at = (6px, 0px); }
-    part glyph { use = ink.upper_e; }
-  }
-  export resource upper_f : part {
-    anchor advance { at = (6px, 0px); }
-    part glyph { use = ink.upper_f; }
-  }
-  export resource upper_g : part {
-    anchor advance { at = (6px, 0px); }
-    part glyph { use = ink.upper_g; }
-  }
-  export resource upper_h : part {
-    anchor advance { at = (6px, 0px); }
-    part glyph { use = ink.upper_h; }
-  }
-  export resource upper_i : part {
-    anchor advance { at = (4px, 0px); }
-    part glyph { use = ink.upper_i; }
-  }
-  export resource upper_j : part {
-    anchor advance { at = (5px, 0px); }
-    part glyph { use = ink.upper_j; }
-  }
-  export resource upper_k : part {
-    anchor advance { at = (6px, 0px); }
-    part glyph { use = ink.upper_k; }
-  }
-  export resource upper_l : part {
-    anchor advance { at = (6px, 0px); }
-    part glyph { use = ink.upper_l; }
-  }
-  export resource upper_m : part {
-    anchor advance { at = (6px, 0px); }
-    part glyph { use = ink.upper_m; }
-  }
-  export resource upper_n : part {
-    anchor advance { at = (6px, 0px); }
-    part glyph { use = ink.upper_n; }
-  }
-  export resource upper_o : part {
-    anchor advance { at = (6px, 0px); }
-    part glyph { use = ink.upper_o; }
-  }
-  export resource upper_p : part {
-    anchor advance { at = (6px, 0px); }
-    part glyph { use = ink.upper_p; }
-  }
-  export resource upper_q : part {
-    anchor advance { at = (6px, 0px); }
-    part glyph { use = ink.upper_q; }
-  }
-  export resource upper_r : part {
-    anchor advance { at = (6px, 0px); }
-    part glyph { use = ink.upper_r; }
-  }
-  export resource upper_s : part {
-    anchor advance { at = (6px, 0px); }
-    part glyph { use = ink.upper_s; }
-  }
-  export resource upper_t : part {
-    anchor advance { at = (6px, 0px); }
-    part glyph { use = ink.upper_t; }
-  }
-  export resource upper_u : part {
-    anchor advance { at = (6px, 0px); }
-    part glyph { use = ink.upper_u; }
-  }
-  export resource upper_v : part {
-    anchor advance { at = (6px, 0px); }
-    part glyph { use = ink.upper_v; }
-  }
-  export resource upper_w : part {
-    anchor advance { at = (6px, 0px); }
-    part glyph { use = ink.upper_w; }
-  }
-  export resource upper_x : part {
-    anchor advance { at = (6px, 0px); }
-    part glyph { use = ink.upper_x; }
-  }
-  export resource upper_y : part {
-    anchor advance { at = (6px, 0px); }
-    part glyph { use = ink.upper_y; }
-  }
-  export resource upper_z : part {
-    anchor advance { at = (6px, 0px); }
-    part glyph { use = ink.upper_z; }
-  }
-  export resource digit_0 : part {
-    anchor advance { at = (5px, 0px); }
-    part glyph { use = ink.digit_0; }
-  }
-  export resource digit_1 : part {
-    anchor advance { at = (5px, 0px); }
-    part glyph { use = ink.digit_1; }
-  }
-  export resource digit_2 : part {
-    anchor advance { at = (5px, 0px); }
-    part glyph { use = ink.digit_2; }
-  }
-  export resource digit_3 : part {
-    anchor advance { at = (5px, 0px); }
-    part glyph { use = ink.digit_3; }
-  }
-  export resource digit_4 : part {
-    anchor advance { at = (5px, 0px); }
-    part glyph { use = ink.digit_4; }
-  }
-  export resource digit_5 : part {
-    anchor advance { at = (5px, 0px); }
-    part glyph { use = ink.digit_5; }
-  }
-  export resource digit_6 : part {
-    anchor advance { at = (5px, 0px); }
-    part glyph { use = ink.digit_6; }
-  }
-  export resource digit_7 : part {
-    anchor advance { at = (5px, 0px); }
-    part glyph { use = ink.digit_7; }
-  }
-  export resource digit_8 : part {
-    anchor advance { at = (5px, 0px); }
-    part glyph { use = ink.digit_8; }
-  }
-  export resource digit_9 : part {
-    anchor advance { at = (5px, 0px); }
-    part glyph { use = ink.digit_9; }
-  }
-  export resource plus : part {
-    anchor advance { at = (4px, 0px); }
-    part glyph { use = ink.plus; }
-  }
-  export resource minus : part {
-    anchor advance { at = (4px, 0px); }
-    part glyph { use = ink.minus; }
-  }
-  export resource slash : part {
-    anchor advance { at = (4px, 0px); }
-    part glyph { use = ink.slash; }
-  }
-  export resource less : part {
-    anchor advance { at = (4px, 0px); }
-    part glyph { use = ink.less; }
-  }
-  export resource greater : part {
-    anchor advance { at = (4px, 0px); }
-    part glyph { use = ink.greater; }
-  }
-  export resource period : part {
-    anchor advance { at = (2px, 0px); }
-    part glyph { use = ink.period; }
-  }
-  export resource comma : part {
-    anchor advance { at = (3px, 0px); }
-    part glyph { use = ink.comma; }
-  }
-  export resource colon : part {
-    anchor advance { at = (2px, 0px); }
-    part glyph { use = ink.colon; }
-  }
-  export resource semicolon : part {
-    anchor advance { at = (3px, 0px); }
-    part glyph { use = ink.semicolon; }
-  }
-  export resource percent : part {
-    anchor advance { at = (6px, 0px); }
-    part glyph { use = ink.percent; }
-  }
-  export resource exclamation : part {
-    anchor advance { at = (2px, 0px); }
-    part glyph { use = ink.exclamation; }
-  }
-  export resource apostrophe : part {
-    anchor advance { at = (2px, 0px); }
-    part glyph { use = ink.apostrophe; }
-  }
-  export resource question : part {
-    anchor advance { at = (4px, 0px); }
-    part glyph { use = ink.question; }
-  }
-  export resource paren_left : part {
-    anchor advance { at = (3px, 0px); }
-    part glyph { use = ink.paren_left; }
-  }
-  export resource paren_right : part {
-    anchor advance { at = (3px, 0px); }
-    part glyph { use = ink.paren_right; }
-  }
-  export resource bracket_left : part {
-    anchor advance { at = (3px, 0px); }
-    part glyph { use = ink.bracket_left; }
-  }
-  export resource bracket_right : part {
-    anchor advance { at = (3px, 0px); }
-    part glyph { use = ink.bracket_right; }
-  }
-  export resource equals : part {
-    anchor advance { at = (4px, 0px); }
-    part glyph { use = ink.equals; }
-  }
-  export resource arrow_left : part {
-    anchor advance { at = (6px, 0px); }
-    part glyph { use = ink.arrow_left; }
-  }
-  export resource arrow_right : part {
-    anchor advance { at = (6px, 0px); }
-    part glyph { use = ink.arrow_right; }
-  }
-  export resource arrow_up : part {
-    anchor advance { at = (6px, 0px); }
-    part glyph { use = ink.arrow_up; }
-  }
-  export resource arrow_down : part {
-    anchor advance { at = (6px, 0px); }
-    part glyph { use = ink.arrow_down; }
-  }
-
-  // Use the narrower left part when the following glyph fits under the overhang.
-  export resource upper_t_before_upper_a : part {
-    anchor advance { at = (5px, 0px); }
-    part glyph { use = ink.upper_t; }
-  }
-  export resource upper_t_before_upper_o : part {
-    anchor advance { at = (5px, 0px); }
-    part glyph { use = ink.upper_t; }
-  }
-  export resource upper_t_before_upper_c : part {
-    anchor advance { at = (5px, 0px); }
-    part glyph { use = ink.upper_t; }
-  }
-  export resource upper_t_before_lower_e : part {
-    anchor advance { at = (5px, 0px); }
-    part glyph { use = ink.upper_t; }
-  }
-  export resource upper_t_before_lower_o : part {
-    anchor advance { at = (5px, 0px); }
-    part glyph { use = ink.upper_t; }
-  }
-  export resource upper_y_before_lower_o : part {
-    anchor advance { at = (5px, 0px); }
-    part glyph { use = ink.upper_y; }
-  }
-  export resource upper_l_before_upper_y : part {
-    anchor advance { at = (5px, 0px); }
-    part glyph { use = ink.upper_l; }
-  }
-  export resource upper_l_before_upper_v : part {
-    anchor advance { at = (5px, 0px); }
-    part glyph { use = ink.upper_l; }
-  }
-
-  export design key {
-    canvas = (16px, 16px);
-    slice = (4px, 4px, 4px, 4px);
-    minimum = (13px, 16px);
-    content = (4px, 4px, 8px, 8px);
-  }
-
-  export resource keycap : part {
-    anchor label { at = (4px, 4px); }
-    patch rim {
-      at = (0px, 0px);
-      rows = ["..000000000000..", ".00000000000000.", "0..............0",
-        "0..............0", "0..............0", "0..............0",
-        "0..............0", "0..............0", "0..............0",
-        "0..............0", "0..............0", "0..............0",
-        "0..............0", "0..............0", ".00000000000000.", "..000000000000.."];
-      material = panel.stone;
-      tone = 3; outline = off;
-    }
-    rect face {
-      at = (1px, 2px);
-      size = (14px, 12px);
-      material = panel.stone;
-      tone = 1; outline = off;
-    }
-  }
+  export design u32 { advance = 4; top = 13; rows = ["."]; }
+  export design u33 { advance = 2; top = 6; rows = ["0","0","0","0","0",".","0"]; }
+  export design u34 { advance = 4; top = 6; rows = ["0.0","0.0","0.0"]; }
+  export design u35 { advance = 6; top = 6; rows = [".0.0.",".0.0.","00000",".0.0.","00000",".0.0.",".0.0."]; }
+  export design u36 { advance = 6; top = 6; rows = ["..0..",".0000","0.0..",".000.","..0.0","0000.","..0.."]; }
+  export design u37 { advance = 6; top = 6; rows = ["0...0","0...0","...0.","..0..",".0...","0...0","0...0"]; }
+  export design u38 { advance = 6; top = 6; rows = [".00..","0..0.","0.0..",".0...","0.0.0","0..0.",".00.0"]; }
+  export design u39 { advance = 2; top = 6; rows = ["0","0",".",".",".",".","."]; }
+  export design u40 { advance = 3; top = 6; rows = [".0","0.","0.","0.","0.","0.",".0"]; }
+  export design u41 { advance = 3; top = 6; rows = ["0.",".0",".0",".0",".0",".0","0."]; }
+  export design u42 { advance = 6; top = 6; rows = [".....","0.0.0",".000.","00000",".000.","0.0.0"]; }
+  export design u43 { advance = 4; top = 6; rows = ["...","...",".0.","000",".0.","...","..."]; }
+  export design u44 { advance = 3; top = 6; rows = ["..","..","..","..","..","..",".0","0."]; }
+  export design u45 { advance = 4; top = 6; rows = ["...","...","...","000","...","...","..."]; }
+  export design u46 { advance = 2; top = 6; rows = [".",".",".",".",".",".","0"]; }
+  export design u47 { advance = 4; top = 6; rows = ["..0","..0",".0.",".0.","0..","0..","0.."]; }
+  export design u48 { advance = 5; top = 6; rows = [".00.","0..0","0..0","0..0","0..0","0..0",".00."]; }
+  export design u49 { advance = 5; top = 6; rows = ["..0.",".00.","..0.","..0.","..0.","..0.",".000"]; }
+  export design u50 { advance = 5; top = 6; rows = [".00.","0..0","...0","..0.",".0..","0...","0000"]; }
+  export design u51 { advance = 5; top = 6; rows = ["000.","...0","...0",".00.","...0","...0","000."]; }
+  export design u52 { advance = 5; top = 6; rows = ["...0","..00",".0.0","0..0","0000","...0","...0"]; }
+  export design u53 { advance = 5; top = 6; rows = ["0000","0...","0...","000.","...0","...0","000."]; }
+  export design u54 { advance = 5; top = 6; rows = [".00.","0...","0...","000.","0..0","0..0",".00."]; }
+  export design u55 { advance = 5; top = 6; rows = ["0000","...0","...0","..0.","..0.",".0..",".0.."]; }
+  export design u56 { advance = 5; top = 6; rows = [".00.","0..0","0..0",".00.","0..0","0..0",".00."]; }
+  export design u57 { advance = 5; top = 6; rows = [".00.","0..0","0..0",".000","...0","...0",".00."]; }
+  export design u58 { advance = 2; top = 6; rows = [".",".","0",".",".","0","."]; }
+  export design u59 { advance = 3; top = 6; rows = ["..","..",".0","..","..","..",".0","0."]; }
+  export design u60 { advance = 4; top = 6; rows = ["...","..0",".0.","0..",".0.","..0","..."]; }
+  export design u61 { advance = 4; top = 6; rows = ["...","...","000","...","000","...","..."]; }
+  export design u62 { advance = 4; top = 6; rows = ["...","0..",".0.","..0",".0.","0..","..."]; }
+  export design u63 { advance = 4; top = 6; rows = [".0.","0.0","..0",".0.",".0.","...",".0."]; }
+  export design u64 { advance = 6; top = 6; rows = [".000.","0...0","0.000","0.0.0","0.000","0....",".0000"]; }
+  export design u65 { advance = 6; top = 6; rows = [".000.","0...0","0...0","00000","0...0","0...0","0...0"]; }
+  export design u66 { advance = 6; top = 6; rows = ["0000.","0...0","0...0","0000.","0...0","0...0","0000."]; }
+  export design u67 { advance = 6; top = 6; rows = [".0000","0....","0....","0....","0....","0....",".0000"]; }
+  export design u68 { advance = 6; top = 6; rows = ["0000.","0...0","0...0","0...0","0...0","0...0","0000."]; }
+  export design u69 { advance = 6; top = 6; rows = ["00000","0....","0....","0000.","0....","0....","00000"]; }
+  export design u70 { advance = 6; top = 6; rows = ["00000","0....","0....","0000.","0....","0....","0...."]; }
+  export design u71 { advance = 6; top = 6; rows = [".000.","0....","0....","0.000","0...0","0...0",".000."]; }
+  export design u72 { advance = 6; top = 6; rows = ["0...0","0...0","0...0","00000","0...0","0...0","0...0"]; }
+  export design u73 { advance = 4; top = 6; rows = ["000",".0.",".0.",".0.",".0.",".0.","000"]; }
+  export design u74 { advance = 5; top = 6; rows = ["..00","...0","...0","...0","...0","0..0",".00."]; }
+  export design u75 { advance = 6; top = 6; rows = ["0...0","0..0.","0.0..","00...","0.0..","0..0.","0...0"]; }
+  export design u76 { advance = 6; top = 6; rows = ["0....","0....","0....","0....","0....","0....","00000"]; }
+  export design u77 { advance = 6; top = 6; rows = ["0...0","00.00","0.0.0","0...0","0...0","0...0","0...0"]; }
+  export design u78 { advance = 6; top = 6; rows = ["0...0","00..0","0.0.0","0.0.0","0..00","0..00","0...0"]; }
+  export design u79 { advance = 6; top = 6; rows = [".000.","0...0","0...0","0...0","0...0","0...0",".000."]; }
+  export design u80 { advance = 6; top = 6; rows = ["0000.","0...0","0...0","0000.","0....","0....","0...."]; }
+  export design u81 { advance = 6; top = 6; rows = [".000.","0...0","0...0","0...0","0.0.0","0.0.0",".0000"]; }
+  export design u82 { advance = 6; top = 6; rows = ["0000.","0...0","0...0","0000.","0.0..","0..0.","0...0"]; }
+  export design u83 { advance = 6; top = 6; rows = [".0000","0....","0....",".000.","....0","....0","0000."]; }
+  export design u84 { advance = 6; top = 6; rows = ["00000","..0..","..0..","..0..","..0..","..0..","..0.."]; }
+  export design u85 { advance = 6; top = 6; rows = ["0...0","0...0","0...0","0...0","0...0","0...0",".000."]; }
+  export design u86 { advance = 6; top = 6; rows = ["0...0","0...0","0...0","0...0",".0.0.",".0.0.","..0.."]; }
+  export design u87 { advance = 6; top = 6; rows = ["0...0","0...0","0...0","0.0.0","0.0.0","0.0.0",".0.0."]; }
+  export design u88 { advance = 6; top = 6; rows = ["0...0","0...0",".0.0.","..0..",".0.0.","0...0","0...0"]; }
+  export design u89 { advance = 6; top = 6; rows = ["0...0","0...0",".0.0.","..0..","..0..","..0..","..0.."]; }
+  export design u90 { advance = 6; top = 6; rows = ["00000","....0","...0.","..0..",".0...","0....","00000"]; }
+  export design u91 { advance = 3; top = 6; rows = ["00","0.","0.","0.","0.","0.","00"]; }
+  export design u92 { advance = 4; top = 6; rows = ["0..","0..",".0.",".0.","..0","..0","..0"]; }
+  export design u93 { advance = 3; top = 6; rows = ["00",".0",".0",".0",".0",".0","00"]; }
+  export design u94 { advance = 4; top = 6; rows = [".0.","0.0"]; }
+  export design u95 { advance = 5; top = 6; rows = ["....","....","....","....","....","....","0000"]; }
+  export design u96 { advance = 3; top = 6; rows = ["0.",".0"]; }
+  export design u97 { advance = 5; top = 6; rows = ["....","....",".000","...0",".000","0..0",".000"]; }
+  export design u98 { advance = 5; top = 6; rows = ["0...","0...","000.","0..0","0..0","0..0","000."]; }
+  export design u99 { advance = 5; top = 6; rows = ["....","....",".000","0...","0...","0...",".000"]; }
+  export design u100 { advance = 5; top = 6; rows = ["...0","...0",".000","0..0","0..0","0..0",".000"]; }
+  export design u101 { advance = 5; top = 6; rows = ["....","....",".00.","0..0","0000","0...",".000"]; }
+  export design u102 { advance = 5; top = 6; rows = ["...0","..0.",".0..","000.",".0..",".0..",".0.."]; }
+  export design u103 { advance = 5; top = 6; rows = ["....","....",".000","0..0","0..0",".000","...0","000."]; }
+  export design u104 { advance = 5; top = 6; rows = ["0...","0...","000.","0..0","0..0","0..0","0..0"]; }
+  export design u105 { advance = 2; top = 6; rows = ["0",".","0","0","0","0","0"]; }
+  export design u106 { advance = 3; top = 6; rows = [".0","..",".0",".0",".0",".0",".0","0."]; }
+  export design u107 { advance = 5; top = 6; rows = ["0...","0...","0..0","0.0.","00..","0.0.","0..0"]; }
+  export design u108 { advance = 2; top = 6; rows = ["0","0","0","0","0","0","0"]; }
+  export design u109 { advance = 6; top = 6; rows = [".....",".....","00.0.","0.0.0","0.0.0","0.0.0","0.0.0"]; }
+  export design u110 { advance = 5; top = 6; rows = ["....","....","000.","0..0","0..0","0..0","0..0"]; }
+  export design u111 { advance = 5; top = 6; rows = ["....","....",".00.","0..0","0..0","0..0",".00."]; }
+  export design u112 { advance = 5; top = 6; rows = ["....","....","000.","0..0","0..0","000.","0...","0..."]; }
+  export design u113 { advance = 5; top = 6; rows = ["....","....",".000","0..0","0..0",".000","...0","...0"]; }
+  export design u114 { advance = 4; top = 6; rows = ["...","...",".00","0..","0..","0..","0.."]; }
+  export design u115 { advance = 5; top = 6; rows = ["....","....",".000","0...",".00.","...0","000."]; }
+  export design u116 { advance = 4; top = 6; rows = ["...",".0.","000",".0.",".0.",".0.","..0"]; }
+  export design u117 { advance = 5; top = 6; rows = ["....","....","0..0","0..0","0..0","0..0",".000"]; }
+  export design u118 { advance = 6; top = 6; rows = [".....",".....","0...0","0...0","0...0",".0.0.","..0.."]; }
+  export design u119 { advance = 6; top = 6; rows = [".....",".....","0...0","0...0","0.0.0","0.0.0",".0.0."]; }
+  export design u120 { advance = 5; top = 6; rows = ["....","....","0..0",".00.",".00.","0..0","0..0"]; }
+  export design u121 { advance = 5; top = 6; rows = ["....","....","0..0","0..0","0..0",".000","...0",".00."]; }
+  export design u122 { advance = 5; top = 6; rows = ["....","....","0000","...0","..0.",".0..","0000"]; }
+  export design u123 { advance = 4; top = 6; rows = [".00",".0.",".0.","0..",".0.",".0.",".00"]; }
+  export design u124 { advance = 3; top = 5; rows = ["0","0","0","0","0","0","0","0","0"]; }
+  export design u125 { advance = 4; top = 6; rows = ["00.",".0.",".0.","..0",".0.",".0.","00."]; }
+  export design u126 { advance = 6; top = 6; rows = [".....",".....",".0..0","0.00."]; }
+  export design u8592 { advance = 6; top = 6; rows = [".....",".....","..0..",".0...","00000",".0...","..0..","....."]; }
+  export design u8593 { advance = 6; top = 6; rows = [".....","..0..",".000.","0.0.0","0...0","..0..","..0..","..0.."]; }
+  export design u8594 { advance = 6; top = 6; rows = [".....",".....","..0..","...0.","00000","...0.","..0..","....."]; }
+  export design u8595 { advance = 6; top = 6; rows = [".....","..0..","..0..","..0..","0.0.0",".000.","..0..","....."]; }
+  export design u127769 { advance = 10; top = 4; rows = ["....000..","...00....","..000....",".0000....",".0000....",".00000...",".000000.0","..000000.","...0000.."]; }
 }

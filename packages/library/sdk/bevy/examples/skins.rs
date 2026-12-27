@@ -13,7 +13,7 @@ fn main() {
                 .set(ImagePlugin::default_nearest())
                 .set(WindowPlugin {
                     primary_window: Some(Window {
-                        resolution: bevy::window::WindowResolution::new(640, 480)
+                        resolution: bevy::window::WindowResolution::new(768, 784)
                             .with_scale_factor_override(1.),
                         ..default()
                     }),
@@ -44,7 +44,7 @@ fn setup(mut commands: Commands, assets: Res<AssetServer>) {
     let read = |path: &str| -> Value {
         serde_json::from_slice(&std::fs::read(root.join(path)).unwrap()).unwrap()
     };
-    let tokens = read("ui/tokens.json");
+    let tokens = read(read("manifest.json")["uiTokens"]["path"].as_str().unwrap());
     let atlas = read(tokens["atlas"].as_str().unwrap());
     let image = assets.load::<Image>(atlas["image"].as_str().unwrap().to_owned());
     let name = std::env::args()
@@ -53,8 +53,9 @@ fn setup(mut commands: Commands, assets: Res<AssetServer>) {
     let theme = &tokens["themes"][name];
     let roles = &theme["roles"];
     let button = &roles["button"];
-    let font = &theme["fonts"][button["font"].as_str().unwrap()];
-    for (scale, x0) in [(1., 16.), (2., 228.)] {
+    let fonts = &tokens["fonts"];
+    let font = button["font"].as_str().unwrap();
+    for (scale, x0) in [(1., 16.), (2., 272.)] {
         let mut draw = |id: &Value, x: f32, y: f32, w: f32, h: f32| {
             let f = &atlas["sprites"][id.as_str().unwrap()];
             let p = &f["packed"];
@@ -94,10 +95,10 @@ fn setup(mut commands: Commands, assets: Res<AssetServer>) {
             ));
         };
         let panel = &roles["panel"];
-        draw(&panel["states"]["normal"], 0., 0., 196., 224.);
+        draw(&panel["states"]["normal"], 0., 0., 240., 376.);
         let left = n(&panel["padding"][3]);
         let top = n(&panel["padding"][0]);
-        let width = 196. - left - n(&panel["padding"][1]);
+        let width = 240. - left - n(&panel["padding"][1]);
         draw(&roles["slot"]["states"]["normal"], left, top, 36., 36.);
         draw(
             &roles["gauge"]["states"]["normal"],
@@ -107,22 +108,85 @@ fn setup(mut commands: Commands, assets: Res<AssetServer>) {
             12.,
         );
         let padding = &button["padding"];
-        let label = &atlas["sprites"][font["sprite"].as_str().unwrap()];
-        let h = n(&font["size"]);
-        let w = n(&label["width"]) * h / n(&label["height"]);
+        let mut labels = Vec::new();
         for (row, state) in ["normal", "hover", "pressed", "focused", "disabled"]
             .iter()
             .enumerate()
         {
             let y = top + 40. + row as f32 * (28. + n(&theme["spacing"]["gap"]));
             draw(&button["states"][*state], left, y, width, 28.);
-            draw(
-                &font["sprite"],
-                left + ((width - w + n(&padding[3]) - n(&padding[1])) / 2.).floor(),
-                y + ((28. - h + n(&padding[0]) - n(&padding[2])) / 2.).floor(),
-                w,
-                h,
-            );
+            labels.push((
+                font,
+                "장비 EQUIP",
+                left + ((width + n(&padding[3]) - n(&padding[1])) / 2.).floor(),
+                y + ((28. + n(&padding[0])
+                    - n(&padding[2])
+                    - n(&fonts[font]["baseline"])
+                    - n(&fonts[font]["descent"]))
+                    / 2.)
+                    .floor(),
+                true,
+            ));
+        }
+        let mut y = 222.;
+        let sample: Vec<(&str, &str)> = serde_json::from_str(include_str!("skins.json")).unwrap();
+        for (id, content) in sample {
+            labels.push((id, content, left, y, false));
+            y += n(&fonts[id]["lineAdvance"]);
+        }
+        for (id, line, mut x, y, center) in labels {
+            let face = &fonts[id];
+            let mut prev = None;
+            let mut pen = 0.;
+            let mut run = Vec::new();
+            for c in line.chars() {
+                let g = face["glyphs"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .find(|g| g["scalar"] == c as u32)
+                    .unwrap();
+                if let Some(k) = face["kerning"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .find(|k| k["left"].as_u64() == prev && k["right"] == g["scalar"])
+                {
+                    pen += k["adjust"].as_i64().unwrap() as f32;
+                }
+                prev = g["scalar"].as_u64();
+                if !g["rect"].is_null() {
+                    run.push((pen, g));
+                }
+                pen += n(&g["advance"]);
+            }
+            if center {
+                x -= (pen / 2.).floor();
+            }
+            for (dx, g) in run {
+                let p = &g["rect"];
+                let path = face["pages"][n(&g["page"]) as usize].as_str().unwrap();
+                let origin = Vec2::new(n(&p["x"]), n(&p["y"]));
+                let size = Vec2::new(n(&p["w"]), n(&p["h"]));
+                commands.spawn((
+                    ImageNode {
+                        image: assets.load(path.to_owned()),
+                        rect: Some(Rect::from_corners(origin, origin + size)),
+                        ..default()
+                    },
+                    Node {
+                        position_type: PositionType::Absolute,
+                        left: px(x0 + (x + dx + n(&g["bearing"]["x"])) * scale),
+                        top: px(16.
+                            + (y + n(&face["baseline"])
+                                - g["bearing"]["y"].as_i64().unwrap() as f32)
+                                * scale),
+                        width: px(size.x * scale),
+                        height: px(size.y * scale),
+                        ..default()
+                    },
+                ));
+            }
         }
     }
 }

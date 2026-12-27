@@ -55,8 +55,19 @@
   },
   "fonts": {
     "body": {
-      "sprite": "equip",
-      "size": 8
+      "source": "std/sprite/ui/type",
+      "fallbacks": ["korean"],
+      "ranges": [[32, 126]],
+      "samples": ["밝", "장비"]
+    },
+    "korean": {
+      "source": "std/sprite/ui/hangul"
+    },
+    "hud": {
+      "source": "std/sprite/ui/hud_font"
+    },
+    "damage": {
+      "source": "std/sprite/ui/damage_font"
     }
   }
 }

@@ -354,14 +354,14 @@ sprite pennant {
 
 ## Imports
 
-Import both the shape module and the ramp module directly in the consuming sprite. Imports are local to their module. Only selected resources count toward the 64-per-kind limit. The damage font provides painted parts and pixel metrics `font.metrics.baseline` and `font.metrics.advance`.
+Import both the shape module and the ramp module directly in the consuming sprite. Imports are local to their module. Only selected resources count toward the 64-per-kind limit. The keycap ships its size and artwork together. Declare fonts in the [UI pack](../guides/ui-skins.md).
 
 ```ashfox
 ashfox 1
-sprite number {
-  import "std/sprite/ui/damage_font" as font;
+sprite key {
+  import "std/sprite/ui/keycap" as cap;
   profile = icon;
-  canvas = font.metrics.canvas;
-  part numeral { use = font.digit_8; }
+  canvas = cap.key.canvas;
+  part key { use = cap.keycap; }
 }
 ```

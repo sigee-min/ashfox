@@ -1,3 +1,4 @@
+export { workspaceTarget } from '../project/workspace/graph/libraries';
 export { exportStructureNbt } from '../export/minecraft/nbt';
 import { evaluateStructureQuality } from '../audit/structure/evaluate';
 import {

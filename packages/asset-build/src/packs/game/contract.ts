@@ -102,6 +102,7 @@ export interface UiEntry {
   readonly subConfigJson: string;
 }
 export interface GamePackOptions {
+  readonly fontSources?: ReadonlyMap<string, DirectoryFile>;
   readonly uiEntries?: ReadonlyMap<string, UiEntry>;
   readonly impacts?: ReturnType<typeof compileImpactModule>;
   readonly deduplicateTextures?: boolean;

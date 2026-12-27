@@ -44,20 +44,52 @@ function readTheme(raw: unknown, at: string, roles: Set<string>) {
   return id(theme.id, at + '/id');
 }
 
+function readFont(raw: unknown, at: string) {
+  const f = fields(raw, at, ['source'], ['ranges', 'samples', 'fallbacks', 'pageSize', 'labels']);
+  readConfigText(f.source, at + '/source');
+  if ('labels' in f)
+    for (const [key, value] of entries(f.labels, at + '/labels'))
+      readConfigText(value, at + '/labels/' + key);
+  if (
+    'pageSize' in f &&
+    (!isPackInteger(f.pageSize) ||
+      f.pageSize < 16 ||
+      f.pageSize > 2048 ||
+      (f.pageSize & (f.pageSize - 1)) !== 0)
+  )
+    fail(at + '/pageSize', 'power of two from 16 to 2048', f.pageSize);
+  for (const key of ['samples', 'fallbacks', 'ranges']) {
+    if (!(key in f)) continue;
+    const p = at + '/' + key;
+    for (const [i, value] of readConfigList(f[key], p).entries()) {
+      const path = p + '/' + i;
+      if (key === 'fallbacks') id(value, path);
+      else if (key === 'ranges') readRange(value, path);
+      else if (typeof value !== 'string' || /[\ud800-\udfff]/u.test(value))
+        fail(path, 'Unicode text', value);
+    }
+  }
+}
+function readRange(v: unknown, p: string) {
+  if (
+    !Array.isArray(v) ||
+    v.length !== 2 ||
+    !v.every(Number.isSafeInteger) ||
+    v[0] < 0 ||
+    v[1] > 0x10ffff ||
+    v[0] > v[1] ||
+    (v[0] <= 0xdfff && v[1] >= 0xd800)
+  )
+    fail(p, 'inclusive Unicode scalar range', v);
+}
+
 export function readUiPack(raw: unknown, at: string, assets: Set<string>) {
   const ui = readClosedRecord(raw, ['palette', 'theme', 'themes', 'roles', 'fonts'], at);
   readConfigText(ui.palette, at + '/palette');
   const fonts = new Set<string>();
   for (const [name, v] of entries(ui.fonts, at + '/fonts')) {
     const p = at + '/fonts/' + name;
-    const f = readClosedRecord(v, ['sprite', 'size'], p);
-    if (
-      typeof f.sprite !== 'string' ||
-      !assets.has(f.sprite) ||
-      !isPackInteger(f.size) ||
-      f.size === 0
-    )
-      fail(p, 'font sprite ID and positive size', v);
+    readFont(v, p);
     fonts.add(name);
   }
   const roles = new Set<string>();

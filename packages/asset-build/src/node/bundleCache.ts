@@ -440,6 +440,7 @@ const compileNodePacks = async (
       hasVorbis,
       entriesByExport,
       plan.impacts.get(pack.name),
+      plan.fontSources.get(pack.name),
       worldAmbience,
     );
     assets.push({

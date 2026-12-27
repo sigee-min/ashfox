@@ -208,6 +208,7 @@ export const compileNodePackWithCache = async (
   allowWavTranscode: boolean,
   entriesByExport: ReadonlyMap<string, PlannedEntry>,
   impacts: GamePackOptions['impacts'],
+  fontSources: GamePackOptions['fontSources'],
   worldAmbience?: WorldAmbienceAdapter,
 ): Promise<readonly PackArtifactWithHash[]> => {
   const assetsById = new Map(assets.map((a) => [a.id, a]));
@@ -227,6 +228,7 @@ export const compileNodePackWithCache = async (
     ? digest(
         json([
           closure ?? null,
+          [...(fontSources?.values() ?? [])],
           packInputRefs(pack).map((id) => entriesByExport.get(id)?.closureHash ?? null),
         ]),
       )
@@ -241,7 +243,7 @@ export const compileNodePackWithCache = async (
     pack.format === 'game_assets'
       ? {
           ...(impacts ? { impacts } : {}),
-          ...(ui ? { uiEntries: entriesByExport } : {}),
+          ...(ui ? { uiEntries: entriesByExport, fontSources } : {}),
           ambienceSources: collectWorldSourceFiles(worlds),
           ...(worldAmbience ? { worldAmbience } : {}),
           ...(cache.enabled ? { transformGlbs: createCachedGlbTransform(cache) } : {}),

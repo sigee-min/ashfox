@@ -56,4 +56,4 @@ Three.js 예제를 실행하려면 브라우저에서 로컬 서버의 8080번 �
 
 팩을 다시 빌드하고 설치한 다음 두 배경에서 최소 크기와 가로로 넓은 배치를 확인합니다. 호스트는 최종 크기를 계산한 뒤 버튼 글자를 `art:content`에, 아이템 아이콘을 `surface:item`에 놓습니다.
 
-레이블은 `std/sprite/ui/type`으로 조합합니다. 글자마다 이름을 붙이고 다음 글자를 앞 글자의 `advance` 앵커에 맞춥니다. 예를 들어 모듈을 `font`로 가져왔다면 `part t { use = font.upper_t_before_upper_o; }` 다음에 `part o { use = font.upper_o; relative = t.advance; }`를 씁니다. 글자 쌍 전용 파트가 있으면 사용하고 없으면 기본 글자를 씁니다. 단어 사이에는 다음 글자에 `at = font.metrics.space;`를 추가합니다. 숫자는 모두 다섯 픽셀씩 이동합니다. 설치 스크립트는 `ashfox library std show sprite/ui/type --json`으로 글자 쌍을 찾습니다. 두 호스트 모두 아틀라스 프레임에서 여백을 자른 글자 영역을 기준으로 가운데에 맞춥니다.
+고정 레이블은 [UI 팩](ui-skins.md)의 글꼴에 `"labels": {"label_equip": "EQUIP"}`처럼 지정하세요. 빌드가 같은 글리프와 자간으로 스프라이트를 만듭니다. 두 호스트는 잘린 영역을 기준으로 가운데에 맞춥니다.

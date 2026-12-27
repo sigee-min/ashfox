@@ -28,6 +28,14 @@ const indexLibraryInputs = (
   return { packages, available, queue, present };
 };
 
+function* packModules(config: DirectoryWorkspace) {
+  for (const pack of config.packs ?? []) {
+    if (pack.format !== 'game_assets') continue;
+    if (pack.impacts) yield pack.impacts;
+    for (const font of Object.values(pack.ui?.fonts ?? {})) yield font.source;
+  }
+}
+
 /** Traverse the same bound exports for authored files and for catalog dependencies. */
 export const mergeVirtualLibraryFiles = (
   config: DirectoryWorkspace,
@@ -47,9 +55,8 @@ export const mergeVirtualLibraryFiles = (
     const file = { path, source };
     queue.push(file);
   };
-  for (const pack of config.packs ?? [])
-    if (pack.format === 'game_assets' && pack.impacts)
-      enqueue(workspaceTarget({ packages, libraries: config.libraries }, pack.impacts));
+  for (const spec of packModules(config))
+    enqueue(workspaceTarget({ packages, libraries: config.libraries }, spec));
   for (const file of queue) {
     const edge = own.get(file) ?? sourceEdges(file.source);
     const imports = designs ? edge.imports : (edge.surfaceImports ?? edge.imports);
