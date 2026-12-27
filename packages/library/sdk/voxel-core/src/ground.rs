@@ -107,6 +107,7 @@ impl World<'_> {
                 .and_then(|n| n.checked_add(at[a]))
                 .ok_or(Error::Coordinate)?;
         }
+        let mut higher = 0u8;
         let mut sky = 0u16;
         let mut rain = 0;
         let mut count = 0;
@@ -124,6 +125,9 @@ impl World<'_> {
                 }
             }
             let (word, id) = self.tick(q, pending)?;
+            if id != 0 && (face == 3 || (axis != 1 && i & 2 == 0)) {
+                higher |= 1 << i;
+            }
             if id != 0 || word & 255 == 0 {
                 continue;
             }
@@ -133,14 +137,23 @@ impl World<'_> {
             block += (word >> 8) & 15;
             self.reflection(q, face, pending, &mut rgb, word as u8)?;
         }
+        // The two side neighbours of an exposed top corner are opposite
+        // across the lattice vertex. Together they fully occlude that corner.
+        let contact = if face != 3 {
+            u8::from(higher != 0)
+        } else if higher & 0x84 == 0x84 || higher & 0x48 == 0x48 {
+            3
+        } else {
+            higher.count_ones() as u8
+        };
         if count == 0 {
-            return Ok([0; 4]);
+            return Ok([0, 0, contact << 6, 0]);
         }
         let [r, g, b] = rgb.map(|v| ((v / (0.175 * count as f32) + 0.5) as u8).min(2));
         Ok([
             ((sky + count / 2) / count) as u8,
             u8::from(rain * 2 >= count),
-            r | (g << 2) | (b << 4),
+            r | (g << 2) | (b << 4) | (contact << 6),
             ((block * 2 + count / 2) / count) as u8,
         ])
     }

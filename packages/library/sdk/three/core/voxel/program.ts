@@ -62,14 +62,16 @@ vec4 _pom_bounds=vec4(uv-st,uv-st+limits);
 vec2 uv1=vec2(1.,0.);
 vec4 _sky_edge=vec4(1.,1.,0.,0.);
 vec4 _light_st=vec4(0.,0.,limits);
+vec3 color=vec3(1.);
 if(VOXEL_TERRAIN){
   ivec3 tick=ivec3(round(position*vec3(1.,2.,1.)));
   int slot=tick.x+17*tick.z+289*tick.y+9537*(2*axis+positive);
   vec4 sampleAt=texelFetch(voxelLight,ivec2(slot&63,slot>>6),0);
   _sky_edge.xy=vec2(sampleAt.x,round(sampleAt.y*255.));
   _light_st.xy=round(sampleAt.zw*255.);
+  color*=1.-.2*floor(_light_st.x/64.);
+  _light_st.x=mod(_light_st.x,64.);
 }
-vec3 color=vec3(1.);
 voxelTint=vec4(vec3(uvec3(face.z,face.z>>8u,face.z>>16u)&255u)/255.,1.);
 if((face.w>1u)!=VOXEL_PANE)position=vec3(0.);
 `;
