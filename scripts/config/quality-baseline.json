@@ -399,7 +399,7 @@
       "cognitive": 27
     },
     "packages/library/sdk/three/core/worldFlora.ts::prepareFloraMaterialClone": {
-      "cognitive": 50
+      "cognitive": 42
     },
     "packages/library/sdk/three/core/worldLights.ts::createWorldLighting": {
       "lines": 212,
