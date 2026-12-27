@@ -67,9 +67,11 @@ serde_json = "1"
 
 [[example]]
 name = "headless"
+path = "examples/headless.rs"
 
 [[example]]
 name = "world"
+path = "examples/world.rs"
 required-features = ["client"]
 
 [lints.rust]
