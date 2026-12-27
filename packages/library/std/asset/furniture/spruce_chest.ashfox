@@ -13,7 +13,10 @@ model spruce_chest {
     bind bone lid to rigging.lid;
     geometry {
       bone root {
-        cube base { at = (-9u, 0u, -5u); size = (18u, 2u, 10u); surface = skin.spruce1; }
+        cube base { at = (-9u, 1u, -5u); size = (18u, 1u, 9u); surface = skin.spruce1; }
+        cube frontFoot { at = (-9u, 0u, -5u); size = (3u, 1u, 2u); mirror_x = frontFootRight; surface = joinery.foot; }
+        cube rearFoot { at = (-9u, 0u, 3u); size = (3u, 1u, 2u); mirror_x = rearFootRight; surface = joinery.foot; }
+        cube bodyBand { at = (-7u, 2u, -6u); size = (1u, 5u, 1u); mirror_x = bodyBandRight; surface = joinery.bodyBand; }
         cube boxFront { at = (-8u, 2u, -5u); size = (16u, 5u, 1u); surface = skin.oak1; }
         cube boxBack { at = (-8u, 2u, 3u); size = (16u, 5u, 1u); surface = skin.oak1; }
         cube boxLeft { at = (-8u, 2u, -4u); size = (1u, 5u, 7u); surface = joinery.end; }
@@ -32,7 +35,8 @@ model spruce_chest {
         cube skirtLeft { at = (-8u, 7u, -4u); size = (1u, 2u, 7u); surface = joinery.trimEnd; }
         cube skirtRight { at = (7u, 7u, -4u); size = (1u, 2u, 7u); surface = joinery.trimEnd; }
         cube lining { at = (-9u, 9u, -5u); size = (18u, 1u, 8u); surface = joinery.lining; }
-        cube lid { at = (-9u, 10u, -5u); size = (18u, 1u, 9u); surface = joinery.top; }
+        cube lid { at = (-7u, 10u, -4u); size = (14u, 1u, 8u); surface = joinery.top; }
+        cube lidBand { at = (-7u, 7u, -6u); size = (1u, 3u, 1u); mirror_x = lidBandRight; surface = joinery.lidBand; }
         cube lock { at = (-1u, 7u, -6u); size = (2u, 3u, 1u); surface = skin.brass1; }
       }
     }

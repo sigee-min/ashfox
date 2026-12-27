@@ -235,17 +235,15 @@ module finishes {
     texture atlas {
       density = 2; background = base; background_alpha = 255;
       palette { base = wood.WoodParams.oak_shadow; }
+      chart foot : spruce {}
+      chart bodyBand : worn_steel {}
+      chart lidBand : worn_steel {}
       chart end : oak {}
       chart trim : oak {}
       chart trimEnd : oak {}
       chart rail : spruce {}
       chart lining : spruce {}
-      chart top : wood.timber_grain {
-        fill = (wood.WoodParams.spruce_shadow, wood.WoodParams.spruce_base, wood.WoodParams.spruce_light);
-        roughness = wood.WoodParams.roughness;
-        pattern gradient { to = fill.light; axis = y; space = model; soft = 0.5; }
-        pattern edge { mode = both; strength = 0.65; }
-      }
+      chart top : spruce {}
     }
   }
   export surface BarrelFinish : containers.BarrelSurface {

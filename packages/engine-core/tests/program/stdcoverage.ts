@@ -159,9 +159,8 @@ const audit = (spec: string) => {
   assert.equal(batch.products.length, 1);
   const product = batch.products[0];
   assert.ok(product?.kind === 'model');
-  const failures = evaluateAssetQuality(product)
-    .hardGates.filter((g) => !g.passed)
-    .map((g) => name + ' ' + g.message);
+  const quality = evaluateAssetQuality(product);
+  const failures = quality.hardGates.filter((g) => !g.passed).map((g) => name + ' ' + g.message);
   if (props.includes(spec)) return failures;
   const profile = product.assetProfile;
   assert.ok(profile?.sockets.length, name);
@@ -169,7 +168,10 @@ const audit = (spec: string) => {
   if (name === 'empty_basket' || name === 'spruce_chest') {
     const bay = product.telemetry?.spaces?.find((s) => s.role === 'cargo');
     assert.deepEqual(bay?.load, [4 / 16, 3 / 16, 4 / 16], name);
-    if (name === 'spruce_chest') assert.deepEqual([bay?.clip, bay?.time], ['lid_open', 0.5]);
+    if (name === 'spruce_chest') {
+      assert.ok(quality.passed, name + ' ' + quality.score + '/' + quality.threshold);
+      assert.deepEqual([bay?.clip, bay?.time], ['lid_open', 0.5]);
+    }
   }
   const { scene, animations } = product.model;
   const tracks = Object.values(animations).flatMap((clip) => Object.values(clip.channels));
@@ -274,7 +276,9 @@ export const checkLibrary = (full: boolean) => {
   );
   assert.equal(buildings.length, 9);
   for (const spec of full ? buildings : buildings.slice(0, 1)) checkBuilding(spec);
-  const models = full ? [...furniture] : [furniture[0]!, furniture.at(-1)!];
+  const models = full
+    ? [...furniture]
+    : [furniture[0]!, 'std/asset/furniture/spruce_chest', furniture.at(-1)!];
   for (const name of controls.keys()) models.push('std/asset/prop/' + name);
   models.push(...props);
   assert.ok(new Set(models).size >= 2);
