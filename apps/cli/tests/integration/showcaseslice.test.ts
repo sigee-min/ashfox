@@ -86,6 +86,7 @@ try {
   fs.writeFileSync(
     path.join(root, '.ashfoxworkspace'),
     JSON.stringify({
+      libraries: [{ name: 'std' }],
       packages: [{ name: 'models', root: 'assets', manifest }],
       exports: ['pennant_long', 'pennant_short', 'unrelated'].map((name) => ({
         name,
