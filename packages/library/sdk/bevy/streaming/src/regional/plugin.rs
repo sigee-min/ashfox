@@ -7,6 +7,7 @@ use super::query::AshfoxRegionalGround;
 use super::source::RegionalSource;
 use super::stream::{RegionalBudget, RegionalStreamStats};
 use super::world::{Drive, Eye, OpenWorld};
+use ashfox_bevy_foundation::regional::spatial::{SpatialAllowance, SpatialWorld};
 use ashfox_bevy_foundation::regional::{RegionalIndex, TileKey, spatial::SpatialPlugin};
 use ashfox_bevy_foundation::{
     AshfoxAssetState, AshfoxAssetTracker, AshfoxAssetsPlugin, AshfoxOriginConfig,
@@ -61,6 +62,8 @@ pub struct AshfoxRegionalConfig {
     pub budget: RegionalBudget,
     /// Lifts the upload bounds, for a still picture.
     pub still: bool,
+    /// Maximum time for the index request and for each accepted generation to become playable.
+    pub timeout: std::time::Duration,
 }
 
 impl Default for AshfoxRegionalConfig {
@@ -75,11 +78,12 @@ impl Default for AshfoxRegionalConfig {
                 resident_bytes: 128 << 20,
             },
             still: false,
+            timeout: std::time::Duration::from_secs(30),
         }
     }
 }
 
-/// A world covers its ground on screen.
+/// The spawn ring has exact collision and support and its first view is on screen.
 #[derive(Event, Debug, Clone, Copy)]
 pub struct AshfoxRegionalWorldReady;
 
@@ -122,6 +126,7 @@ pub(crate) struct RegionalRenderer;
 struct Load {
     key: AssetKey,
     taken: u64,
+    deadline: Option<std::time::Instant>,
 }
 
 /// The regional world being streamed.
@@ -134,6 +139,16 @@ pub struct AshfoxRegionalState {
     pub(crate) next: Option<OpenWorld>,
     serial: u64,
     error: Option<String>,
+}
+
+impl OpenWorld {
+    fn publish_collision(&mut self, commands: &mut Commands) {
+        if let Some((world, allowance)) = self.collision.staged.take() {
+            commands.insert_resource(world);
+            commands.insert_resource(allowance);
+            self.installed = true;
+        }
+    }
 }
 
 impl AshfoxRegionalState {
@@ -180,7 +195,19 @@ impl AshfoxRegionalState {
 
     /// What the stream holds; `None` before the index is read.
     pub fn stats(&self) -> Option<RegionalStreamStats> {
-        self.open.as_ref().map(|o| o.stream.stats())
+        self.open.as_ref().map(|o| {
+            let mut stats = o.stream.stats();
+            (
+                stats.dependencies,
+                stats.staging_bytes,
+                stats.dependency_bytes,
+            ) = o.source.usage();
+            #[cfg(feature = "render")]
+            if !o.stream.query_only {
+                stats.settled &= o.picture.complete() && stats.dependencies == 0;
+            }
+            stats
+        })
     }
 
     /// The index of the open world.
@@ -225,6 +252,10 @@ impl AshfoxRegionalState {
         if let Some(open) = self.open.take() {
             for key in open.stream.shown() {
                 commands.trigger(AshfoxTileLeft { key });
+            }
+            if open.installed {
+                commands.remove_resource::<SpatialWorld>();
+                commands.remove_resource::<SpatialAllowance>();
             }
             open.close(commands);
         }
@@ -281,7 +312,39 @@ fn follow_request(
         if matches!(tracker.state(&key), Some(AshfoxAssetState::Ready { .. })) {
             tracker.reload(&server, &key);
         }
-        state.load = Some(Load { key, taken: 0 });
+        state.load = Some(Load {
+            key,
+            taken: 0,
+            deadline: std::time::Instant::now().checked_add(config.timeout),
+        });
+    }
+    if state.error.is_none()
+        && let Some(load) = &state.load
+    {
+        let elapsed = |deadline| std::time::Instant::now() >= deadline;
+        if load.taken == 0 && load.deadline.is_some_and(elapsed) {
+            tracker.cancel(&load.key, &mut commands);
+            state.fail(
+                &mut commands,
+                format!("{}: regional index deadline", world.current),
+            );
+            return;
+        }
+        let expired = |o: &&mut OpenWorld| !o.announced && o.deadline.is_some_and(elapsed);
+        if let Some(open) = state.next.as_mut().filter(expired) {
+            open.failure
+                .get_or_insert_with(|| "replacement spawn deadline".into());
+        } else if let Some(open) = state.open.as_mut().filter(expired) {
+            let dependency = if !open.collision.ready {
+                "collision"
+            } else if !open.covers() {
+                "terrain or exterior"
+            } else {
+                "first view"
+            };
+            open.failure
+                .get_or_insert_with(|| format!("{dependency}: spawn deadline"));
+        }
     }
     let Some(load) = state.load.as_mut() else {
         return;
@@ -301,19 +364,21 @@ fn follow_request(
                 return;
             }
             state.drop_next(&mut commands);
+            state.error = None;
             let shown = state.open.as_ref();
             if shown.is_some_and(|o| o.source.is(current, &found.name)) {
                 return;
             }
             let server = AssetServer::clone(&server);
-            let source = RegionalSource::new(server, current.clone(), found.name.clone());
+            let source =
+                RegionalSource::new(config.budget, server, current.clone(), found.name.clone());
             state.serial += 1;
             let new = OpenWorld::new(
                 state.serial,
                 world.key.as_str().to_owned(),
                 source,
                 found,
-                config.budget,
+                &config,
             );
             if state.open.as_ref().is_some_and(OpenWorld::covers) {
                 state.next = Some(new);
@@ -373,6 +438,7 @@ fn screen_of(
 fn drive_regional_world(
     mut commands: Commands,
     host: Host,
+    mut spatial: Option<ResMut<SpatialWorld>>,
     mut state: ResMut<AshfoxRegionalState>,
     mut ground: ResMut<AshfoxRegionalGround>,
 ) {
@@ -416,9 +482,20 @@ fn drive_regional_world(
     let mut failed = Vec::new();
     let mut arrived = false;
     if let Some(mut next) = state.next.take() {
+        // A query-only cover may exist without any active mover. Replacing a live
+        // simulation additionally requires the replacement's exact collision.
+        let live = state.open.as_ref().is_some_and(|open| open.installed);
+        if live && let Err(why) = next.update_collision(by(&next.index).eye.at, None) {
+            next.failure = Some(why);
+        }
+        next.stream.hold = live && !next.collision.ready;
         failed = next.drive(&mut commands, by(&next.index));
-        if next.covers() {
+        if let Some(why) = next.failure.take() {
+            next.close(&mut commands);
+            state.fail(&mut commands, why);
+        } else if next.covers() {
             state.drop_open(&mut commands);
+            next.publish_collision(&mut commands);
             state.open = Some(next);
             arrived = true;
         } else {
@@ -432,6 +509,12 @@ fn drive_regional_world(
         let covered = open.covers();
         failed.extend(open.drive(&mut commands, by(&open.index)));
         arrived = !covered && open.covers();
+    }
+    if open.failure.is_none() && !(arrived && open.installed) {
+        let at = by(&open.index).eye.at;
+        if let Err(why) = open.update_collision(at, spatial.as_deref_mut()) {
+            open.failure = Some(why);
+        }
     }
     for (key, message) in failed {
         commands.trigger(AshfoxTileFailed { key, message });
@@ -454,8 +537,34 @@ fn drive_regional_world(
         }
         commands.trigger(AshfoxTileShown { key });
     }
-    if arrived {
-        commands.trigger(AshfoxRegionalWorldReady);
+    if let Some(why) = &open.failure {
+        // The retained cover cannot answer a pending or failed replacement request.
+        if state.error.is_none()
+            && state.next.is_none()
+            && state.load.as_ref().is_some_and(|load| load.taken != 0)
+        {
+            let message = why.clone();
+            state.fail(&mut commands, message);
+        }
+        return;
+    }
+    let stats = open.stream.stats();
+    #[cfg(not(feature = "render"))]
+    let view = open.covers();
+    #[cfg(feature = "render")]
+    let view = if host.renderer.is_some() {
+        open.picture.presented() && stats.ready_for_view
+    } else {
+        open.covers()
+    };
+    #[cfg(feature = "render")]
+    let view = view && (!host.config.still || open.stream.query_only || open.picture.complete());
+    if open.collision.ready && (open.announced || view && (!host.config.still || stats.settled)) {
+        open.publish_collision(&mut commands);
+        if !open.announced {
+            open.announced = true;
+            commands.trigger(AshfoxRegionalWorldReady);
+        }
     }
 }
 

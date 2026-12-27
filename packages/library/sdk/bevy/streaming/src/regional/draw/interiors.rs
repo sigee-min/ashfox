@@ -126,9 +126,15 @@ pub(crate) struct Interiors {
     /// Placements that were told to have no room in the budget.
     crowded: HashSet<String>,
     failed: HashSet<String>,
+    pub(super) inside_pending: bool,
+    pub(super) pending: bool,
 }
 
 impl Interiors {
+    pub(super) fn uses(&self, at: usize) -> bool {
+        self.held.contains_key(&Part::Prop(at))
+    }
+
     fn empty(&mut self, id: &str, commands: &mut Commands) {
         let Some(room) = self.rooms.remove(id) else {
             return;
@@ -165,9 +171,8 @@ impl Interiors {
             let stays = used.contains(&part);
             if !stays {
                 stream.free(bytes);
-                match part {
-                    Part::Shell(at) => models.drop_inside(at, memory),
-                    Part::Prop(at) => models.drop_prop(at, memory),
+                if let Part::Shell(at) = part {
+                    models.drop_inside(at, memory);
                 }
             }
             stays
@@ -202,10 +207,6 @@ pub(crate) fn furnish(
 ) {
     let state = &mut *state;
     for open in state.open.iter_mut().chain(&mut state.next) {
-        // A scene is dressed once, so it waits for the arrays.
-        if open.picture.surfaces().is_none() {
-            continue;
-        }
         let look = Dress {
             key: scenes.look.key.clone(),
             arrays: open.picture.arrays.clone(),
@@ -226,6 +227,8 @@ fn furnish_world(
     let header = &index.header;
     let inside = &mut open.picture.interiors;
     let mut near = Vec::new();
+    inside.pending = false;
+    inside.inside_pending = false;
     // Only the finest tiles own placements a room can be entered at.
     for &key in open.picture.shown.iter().filter(|key| key.level == 0) {
         let (Some(tile), Some(resident)) = (open.tiles.get(&key), open.picture.resident.get(&key))
@@ -258,6 +261,18 @@ fn furnish_world(
             };
             let metres = away(archetype, p, open.eye) * header.block_meters;
             if metres <= REGIONAL_INTERIOR_LOAD_METERS + slack {
+                let ready = inside
+                    .rooms
+                    .get(&p.id)
+                    .is_some_and(|room| room.progress.is_some());
+                inside.pending |= !ready;
+                if metres == 0. && !ready {
+                    inside.inside_pending = true;
+                    if inside.failed.contains(&p.id) || inside.crowded.contains(&p.id) {
+                        open.failure =
+                            Some(format!("required interior {} unavailable in {key:?}", p.id));
+                    }
+                }
                 near.push((metres, key, root, origin, p));
             }
         }
@@ -313,7 +328,7 @@ fn furnish_world(
             models.request_inside(&open.source, &header.archetypes, at);
         }
         for prop in &interior.props {
-            models.request_prop(&open.source, &header.archetypes, prop.archetype);
+            models.request(&open.source, &header.archetypes, prop.archetype);
         }
         let anchor = anchor_of(header, p, origin);
         let shell = interior.shell.then(|| {

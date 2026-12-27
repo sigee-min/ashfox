@@ -11,10 +11,12 @@ use bevy::render::erased_render_asset::ErasedRenderAssets;
 use bevy::render::mesh::RenderMesh;
 use bevy::render::render_asset::RenderAssets;
 use std::collections::HashMap;
+use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex, PoisonError};
 
 /// The assets one tile waits for.
 pub(crate) struct Waiting {
+    pub(super) layers: Vec<Arc<std::sync::atomic::AtomicU8>>,
     pub(crate) meshes: Vec<AssetId<Mesh>>,
     pub(crate) materials: Vec<UntypedAssetId>,
 }
@@ -62,12 +64,32 @@ impl Uploads {
 /// Runs in the render world once the assets of the frame are prepared.
 pub(crate) fn confirm(
     uploads: Res<Uploads>,
+    pipelines: Res<bevy::render::render_resource::PipelineCache>,
+    pending: Res<super::pool::Pending>,
     meshes: Res<RenderAssets<RenderMesh>>,
     materials: Res<ErasedRenderAssets<PreparedMaterial>>,
 ) {
     uploads.queue(|queue| {
+        // Bevy keeps synchronously created pipelines on the retry list until
+        // its next pass. Check their actual state after this frame's render.
+        if let Some(presented) = &pending.presentation {
+            let ready = pipelines.pipelines().all(|p| {
+                matches!(
+                    p.state,
+                    bevy::render::render_resource::CachedPipelineState::Ok(_)
+                )
+            });
+            presented.store(ready, Ordering::Release);
+        }
+        if pending.storage_pending() {
+            return;
+        }
         let held = |assets: &Waiting| {
-            assets.meshes.iter().all(|&id| meshes.get(id).is_some())
+            assets.layers.iter().all(super::textures::uploaded)
+                && assets
+                    .meshes
+                    .iter()
+                    .all(|&id| meshes.get(id).is_some() && !pending.writing(id))
                 && assets
                     .materials
                     .iter()

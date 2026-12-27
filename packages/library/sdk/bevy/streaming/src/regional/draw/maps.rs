@@ -1,19 +1,21 @@
 //! The textures of models that sample no array: read beside their GLB and bound to its materials
 //! before the first scene of it stands. The factors of the GLB stay.
 
-use super::textures::decode;
+use super::textures::image;
 use crate::regional::source::RegionalSource;
 use ashfox_bevy_foundation::regional::RegionalMaps;
-use bevy::asset::{AssetServer, Assets};
+use bevy::asset::{AssetId, AssetServer, Assets};
 use bevy::color::LinearRgba;
-use bevy::ecs::system::{Res, ResMut, SystemParam};
+use bevy::ecs::system::{ResMut, SystemParam};
 use bevy::gltf::{GltfAssetLabel, GltfMaterial};
-use bevy::image::{CompressedImageFormats, Image};
+use bevy::image::Image;
 use bevy::pbr::StandardMaterial;
-use bevy::render::renderer::RenderDevice;
+use std::collections::HashMap;
+use std::sync::Arc;
 
 /// The KTX2 files of one material: colour, packed and normal.
-pub(crate) type MapFiles = [Option<Vec<u8>>; 3];
+pub(crate) type MapFiles = [Option<(String, Arc<Image>)>; 3];
+pub(super) type Maps = HashMap<(String, bool), AssetId<Image>>;
 
 pub(crate) async fn read_maps(
     source: RegionalSource,
@@ -22,9 +24,14 @@ pub(crate) async fn read_maps(
     let mut read = Vec::with_capacity(maps.len());
     for one in maps {
         let mut files = MapFiles::default();
-        for (slot, file) in files.iter_mut().zip([Some(one.base), one.mr, one.normal]) {
+        for (i, (slot, file)) in files
+            .iter_mut()
+            .zip([Some(one.base), one.mr, one.normal])
+            .enumerate()
+        {
             if let Some(file) = file {
-                *slot = Some(source.file(&file).await?);
+                let data = image(&source, &file, i == 0, None).await?;
+                *slot = Some((file.sha256, data));
             }
         }
         read.push(files);
@@ -37,7 +44,6 @@ pub(crate) struct MapAssets<'w> {
     images: ResMut<'w, Assets<Image>>,
     standard: ResMut<'w, Assets<StandardMaterial>>,
     gltf: ResMut<'w, Assets<GltfMaterial>>,
-    device: Res<'w, RenderDevice>,
 }
 
 /// The same textures go on the glTF material and on the one Bevy made of it.
@@ -62,13 +68,22 @@ impl MapAssets<'_> {
         server: &AssetServer,
         path: &str,
         maps: &[MapFiles],
+        shared: &mut Maps,
     ) -> Result<(), String> {
-        let supported = CompressedImageFormats::from_features(self.device.features());
         for (index, files) in maps.iter().enumerate() {
             let mut images = [None, None, None];
             for (at, bytes) in files.iter().enumerate() {
-                if let Some(bytes) = bytes {
-                    images[at] = Some(self.images.add(decode(bytes, at == 0, supported)?));
+                if let Some((digest, data)) = bytes {
+                    let key = (digest.clone(), at == 0);
+                    let handle = shared
+                        .get(&key)
+                        .and_then(|id| self.images.get_strong_handle(*id))
+                        .unwrap_or_else(|| {
+                            let handle = self.images.add((**data).clone());
+                            shared.insert(key, handle.id());
+                            handle
+                        });
+                    images[at] = Some(handle);
                 }
             }
             let label = GltfAssetLabel::Material {
