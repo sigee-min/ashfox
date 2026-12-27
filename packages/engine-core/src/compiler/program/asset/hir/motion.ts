@@ -1,3 +1,5 @@
+import { GAIT_PROFILES } from '../../../../../../library/sdk/language/gait';
+import type { AssetRigContractDecl } from '../../../../project/program/asset/contract';
 import { readMotionSource } from './travel';
 import { choices, compareText } from '@ashfox/internal-contracts';
 import {
@@ -79,6 +81,7 @@ import {
   exactInt,
   matchName,
   nameValue,
+  collectRecord,
   propMap,
   readProps,
   readRigContract,
@@ -240,9 +243,10 @@ const readGaitDirection = (s: LowerScope, p: ReadonlyMap<string, AssetPropertyDe
 const readGaitFields = (
   s: LowerScope,
   p: ReadonlyMap<string, AssetPropertyDecl>,
-  kind: NonNullable<AssetMotionLayerDecl['gait']>['kind'],
+  kind: string,
+  profile: GaitSpec['profile'],
 ) => {
-  const inactiveProps = inactiveGaitProperties(kind);
+  const inactiveProps = inactiveGaitProperties(profile);
   const inactive = new Set<string>(inactiveProps);
   for (const key of inactiveProps) {
     const prop = p.get(key);
@@ -272,6 +276,27 @@ const readGaitFields = (
   }
   return fields;
 };
+
+const standardProfiles: Readonly<Record<string, GaitSpec['profile']>> = GAIT_PROFILES;
+export const buildProfiles = (s: LowerScope, profiles: AssetRigContractDecl['profiles']) =>
+  collectRecord(
+    s,
+    profiles,
+    'asset.duplicate-profile',
+    'Gait profile',
+    ({ source, id, properties, span }) => {
+      if (!Object.hasOwn(standardProfiles, source) || Object.hasOwn(standardProfiles, id))
+        s.badProp(span, 'Name a distinct profile derived from a standard gait.');
+      const base = Object.hasOwn(standardProfiles, source)
+        ? standardProfiles[source]!
+        : GAIT_PROFILES.indexed;
+      const props = propMap(properties);
+      const referenceLength = s.optScalar(props.get('reference_length'), ['unit']);
+      if (referenceLength !== undefined && !(referenceLength > 0))
+        s.badProp(span, 'Expected a positive reference length.');
+      return { ...base, referenceLength, ...readGaitFields(s, props, id, base) };
+    },
+  );
 
 const resolveGaitFeet = (
   s: LowerScope,
@@ -354,7 +379,7 @@ const readGaitCueFields = (
   const anchors = new Map<string, string>();
   let footstepSound: string | undefined;
   for (const [propKey, side] of GAIT_STRINGS) {
-    if (gait.kind === 'indexed' && side !== null) continue;
+    if (baseSpec.profile.operation === 'indexed' && side !== null) continue;
     const prop = p.get(propKey);
     if (!active[propKey]) {
       if (prop) m.s.badProp(prop.span, inactiveGaitPropertyMessage(gait.kind, propKey));
@@ -479,10 +504,15 @@ const indexedFeet = (
 const buildGaitSpec = (
   m: MotionScope,
   gait: NonNullable<AssetMotionLayerDecl['gait']>,
-): GaitSpec => {
+): GaitSpec | null => {
   const { s, rig } = m;
   const p = propMap(gait.properties);
-  const indexed = gait.kind === 'indexed';
+  const profile =
+    rig.profiles[gait.kind] ??
+    (Object.hasOwn(standardProfiles, gait.kind) ? standardProfiles[gait.kind] : undefined);
+  if (!profile)
+    return s.fail(gait.span, 'asset.unknown-profile', 'Unknown gait profile ' + gait.kind);
+  const indexed = profile.operation === 'indexed';
   for (const key of indexed
     ? [
         ...GAIT_FOOT_ROLES,
@@ -512,9 +542,10 @@ const buildGaitSpec = (
   const contacts = indexed
     ? indexedFeet(joints.pelvis, m, p, gait.span)
     : { feet: resolveGaitFeet(s, p, rig, gait.span) };
-  const fields = readGaitFields(s, p, gait.kind);
+  const fields = readGaitFields(s, p, gait.kind, profile);
   const baseSpec = {
     kind: gait.kind,
+    profile,
     ...fields,
     joints,
     ...contacts,

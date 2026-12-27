@@ -75,10 +75,12 @@ fn ready(
     let Ok((mut actor, mut player)) = actors.get_mut(event.entity) else {
         return Ok(());
     };
-    for (action, layer) in [("walk", ActorLayer::Base), ("draw", ActorLayer::Upper)] {
+    let schema = &cache.get(actor.graph_key()).unwrap().schema;
+    for (action, id) in [("walk", "base"), ("draw", "upper")] {
+        let Some(layer) = schema.layer(id) else { continue };
         let options = PlayOptions {
             layer,
-            extract_travel: layer == ActorLayer::Base,
+            extract_travel: id == "base",
             ..default()
         };
         actor.play(action, options, &cache, &mut player)?;

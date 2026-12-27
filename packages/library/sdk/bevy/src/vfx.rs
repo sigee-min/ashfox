@@ -63,7 +63,7 @@ pub enum AshfoxAttach {
 ///     phase: 0.,
 ///     generation: 1,
 ///     reason: None,
-///     layer: ActorLayer::Base,
+///     layer: ActorLayer::FULL,
 ///     cue: CuePosition { clip: "cast".into(), cycle: 0, edge: CueEdge::Point },
 ///     time: 0.0,
 ///     record: CueRecord {

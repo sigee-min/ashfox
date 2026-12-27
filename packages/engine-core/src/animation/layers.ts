@@ -157,6 +157,7 @@ export const deriveGaitRigMetrics = (rig: RigSpec) => {
   }
   const restWorld = computeWorldTransforms(rigIndex, restPose);
   let sumLen = 0;
+  let reference = 0;
   let sumHipX = 0;
   let sumHipH = 0;
   let minTotal = Infinity;
@@ -170,6 +171,7 @@ export const deriveGaitRigMetrics = (rig: RigSpec) => {
     const lLen = length3(end.restPosition);
     const total = uLen + lLen;
     sumLen += total;
+    reference += ik.referenceLength ?? total;
     minTotal = Math.min(minTotal, total);
     maxDiff = Math.max(maxDiff, Math.abs(uLen - lLen));
     const upperPos = restWorld.get(upper.id)?.pos;
@@ -180,6 +182,7 @@ export const deriveGaitRigMetrics = (rig: RigSpec) => {
   if (!Number.isFinite(minTotal)) return undefined;
   return {
     legLength: sumLen / legs.length,
+    legScale: sumLen / reference,
     hipHalfWidth: sumHipX / legs.length,
     maxReach: minTotal,
     minReach: maxDiff,
@@ -284,7 +287,7 @@ export const resolveLimbConstraints = (
       weight: layer.weight,
       windows,
       bodyId:
-        layer.spec.gait?.kind === 'indexed'
+        layer.spec.gait?.profile.operation === 'indexed'
           ? (layer.spec.gait.joints.pelvis ?? undefined)
           : undefined,
       trajectory: layer.gait.trajectory,

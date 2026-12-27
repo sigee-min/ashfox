@@ -3,6 +3,7 @@ import { isClosedContractRecord } from '@ashfox/internal-contracts';
 import { CUBE_FACE_DIRECTIONS, PLANE_FACE_DIRECTIONS } from '../../model';
 import {
   closedRecord,
+  expectArray,
   expectBoolean,
   expectFiniteNumber,
   expectLiteral,
@@ -138,7 +139,7 @@ const NODE_SPECS: Readonly<Record<string, readonly [readonly string[], readonly 
       ...BASE_OPTIONAL,
       'canonicalFrame',
       'role',
-      'layer',
+      'masks',
       'limb',
       'side',
       'pair',
@@ -173,7 +174,6 @@ const validateBoneFields = (
   for (const [key, values] of Object.entries({
     role: JOINT_ROLES,
     leaf: LEAF_MOTIONS,
-    layer: ['base', 'upper'],
     limb: LIMBS,
     side: SIDES,
     pair: LIMB_PAIRS,
@@ -181,6 +181,17 @@ const validateBoneFields = (
   })) {
     if (hasOwn(record, key)) expectLiteral(record[key], values, `${path}.${key}`, context);
   }
+  if (hasOwn(record, 'masks'))
+    expectArray(record.masks, path + '.masks', context)?.forEach((value, i) => {
+      const p = path + '.masks[' + i + ']';
+      const m = closedRecord(value, p, ['id', 'priority', 'mode', 'weight', 'joints'], [], context);
+      if (!m) return;
+      expectString(m.id, p + '.id', context);
+      expectFiniteNumber(m.priority, p + '.priority', context);
+      expectFiniteNumber(m.weight, p + '.weight', context);
+      expectLiteral(m.mode, ['override', 'additive'], p + '.mode', context);
+      expectStringArray(m.joints, p + '.joints', context);
+    });
   if (hasOwn(record, 'aimWeight'))
     expectFiniteNumber(record.aimWeight, `${path}.aimWeight`, context);
   if (hasOwn(record, 'limits')) {

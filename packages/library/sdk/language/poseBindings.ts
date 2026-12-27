@@ -1,5 +1,13 @@
 import type { CueBoundary } from './motion';
 
+export interface PoseMask {
+  readonly id: string;
+  readonly priority: number;
+  readonly weight: number;
+  readonly mode: 'override' | 'additive';
+  readonly joints: readonly string[];
+}
+
 export type LiveChannel = 'aim' | 'hit' | 'recoil' | 'grip';
 
 /** A full-body owner must list the live operations that may still run. */

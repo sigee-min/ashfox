@@ -442,6 +442,9 @@ export type TypedRigSocket = Readonly<{
   span: SourceSpan;
 }>;
 export type TypedRigContract = Readonly<{
+  profiles: Readonly<Record<string, GaitSpec['profile']>>;
+  referenceLengths?: Readonly<Record<string, number>>;
+  masks: NonNullable<JointBinding['masks']>;
   symbol: AssetSymbolId;
   frame: TypedFrame;
   handedness: 'right' | 'left';

@@ -9,6 +9,8 @@ export resource CapeMount : socket_contract{
 export resource HeadMount : socket_contract{
 }
 export resource BipedRig : rig_contract{
+mask base{joints=(root,pelvis,left_leg,left_shin,left_foot,right_leg,right_shin,right_foot);priority=0;}
+mask upper{joints=(spine,chest,neck,head,left_arm,left_forearm,left_hand,right_arm,right_forearm,right_hand,weapon);priority=1;}
 joint root{parent=none;role=root;locomotion=biped;channels=(rotation,scale);}
 joint pelvis{parent=root;role=hips;side=none;channels=(position,rotation);}
 joint spine{parent=pelvis;role=spine;channels=rotation;aim_weight=0.3;limits{pitch=-22deg..22deg;yaw=-30deg..30deg;}}

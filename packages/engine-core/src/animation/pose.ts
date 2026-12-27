@@ -6,7 +6,8 @@ import {
   type LiveChannel,
   type PoseOwner,
 } from '../../../library/sdk/language/poseBindings';
-import { jointLayer } from '../model/joint';
+import { addScaled3, sub3 } from '../math/vec3';
+import { mulQuat, conjugateQuat, scaleQuatPower } from './quat';
 import type { bindAim } from './aim';
 import type { bindReaction } from './reaction';
 import { socketFrame, type bindGrip } from './grip';
@@ -17,7 +18,7 @@ type Reaction = { apply: ReturnType<typeof bindReaction>; weight: number };
 type Grip = NonNullable<ReturnType<typeof bindGrip>>;
 interface PoseFrame {
   readonly base: LocalPose;
-  readonly upper?: LocalPose;
+  readonly layers?: ReadonlyMap<string, LocalPose>;
   readonly full?: readonly (PoseOwner & { pose: LocalPose })[];
   readonly aim?: {
     apply: ReturnType<typeof bindAim>;
@@ -37,20 +38,51 @@ interface PoseFrame {
   };
 }
 
+const blendLayers = (
+  rig: RigJointIndex,
+  base: LocalPose,
+  layers: ReadonlyMap<string, LocalPose>,
+) => {
+  const result = { ...base };
+  for (const joint of rig.byId.values())
+    for (const mask of joint.masks ?? []) {
+      const pose = layers.get(mask.id);
+      if (!pose || !mask.weight) continue;
+      for (const id of mask.joints) {
+        const value = pose[id];
+        if (!value) continue;
+        const prior = result[id]!,
+          rest = rig.byId.get(id)!;
+        const additive = mask.mode === 'additive';
+        const delta = mulQuat(
+          conjugateQuat(additive ? rest.restRotation : prior.rotation),
+          value.rotation,
+        );
+        result[id] = {
+          position: addScaled3(
+            prior.position,
+            sub3(value.position, additive ? rest.restPosition : prior.position),
+            mask.weight,
+          ),
+          rotation: mulQuat(prior.rotation, scaleQuatPower(delta, mask.weight)),
+          scale: addScaled3(
+            prior.scale,
+            sub3(value.scale, additive ? rest.restScale : prior.scale),
+            mask.weight,
+          ),
+        };
+      }
+    }
+  return result;
+};
+
 /** Fresh samples only. Drop interrupted requests before evaluation, then deliver cues using world. */
 export const evaluatePose = (rig: RigJointIndex, frame: PoseFrame) => {
   const full = selectPoseOwner(frame.full);
   const live = (channel: LiveChannel) => !full || (!full.terminal && full.allow.includes(channel));
   let local = frame.base;
   if (full) local = { ...local, ...full.pose };
-  else if (frame.upper) {
-    const masked = { ...local };
-    for (const joint of rig.byId.values()) {
-      const value = frame.upper[joint.id];
-      if (value && jointLayer(joint) === 'upper') masked[joint.id] = value;
-    }
-    local = masked;
-  }
+  else if (frame.layers) local = blendLayers(rig, local, frame.layers);
   const { aim, hit, recoil, grip } = frame;
   if (aim && live('aim')) local = aim.apply(local, aim.yaw, aim.pitch, aim.lookYaw, aim.lookPitch);
   if (hit && live('hit')) local = hit.apply(local, hit.weight);

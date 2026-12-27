@@ -257,7 +257,7 @@ const readGait = (reader: AssetReader, state: LayerBodyState, header: Token | nu
   const start = header ?? reader.expectWord('gait', 'Expected gait.');
   const assignment = !header && reader.match('=');
   const token = header ?? reader.id('Expected gait kind.');
-  const kind = choice(reader, schemas.gaitKind, 'kind', token);
+  const kind = token.value;
   let end = token.span;
   if (assignment) reader.finish();
   else if (!header) {

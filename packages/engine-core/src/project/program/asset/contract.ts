@@ -92,6 +92,15 @@ export interface AssetSocketDecl {
 }
 
 export interface AssetRigContractDecl {
+  readonly profiles: readonly {
+    id: string;
+    source: string;
+    properties: readonly AssetPropertyDecl[];
+    span: SourceSpan;
+  }[];
+  readonly masks: readonly (import('../../../../../library/sdk/language/poseBindings').PoseMask & {
+    readonly span: SourceSpan;
+  })[];
   readonly kind: 'rig-contract';
   readonly exported: boolean;
   readonly id: string;

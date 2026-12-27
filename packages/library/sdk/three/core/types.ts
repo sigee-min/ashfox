@@ -27,7 +27,7 @@ import type { LookQualityTier } from '../../spec/look';
 
 export type AshfoxCueRecord = CueBoundary;
 
-export type AshfoxActorLayer = 'base' | 'upper' | 'full';
+export type AshfoxActorLayer = string;
 
 export type AshfoxCueAuthority = 'incoming';
 

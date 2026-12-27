@@ -1,6 +1,6 @@
 import { validAimJoint } from '../../../../animation/aim';
 import { resolveMotionActions, type ActionRequirement } from '../rig';
-import { choices } from '@ashfox/internal-contracts';
+import { choices, compareText } from '@ashfox/internal-contracts';
 import type { JointLimits } from '../../../../animation/contract';
 import { isMountRole, jointBinding } from '../../../../model/joint';
 import type {
@@ -39,6 +39,7 @@ import {
   toAssetCanonicalNumber,
   type AssetValue,
 } from '../value';
+import { buildProfiles } from './motion';
 import {
   collectRecord,
   exactInt,
@@ -440,6 +441,32 @@ const buildChains = (
   });
 };
 
+const buildMasks = (
+  s: LowerScope,
+  decl: AssetRigContractDecl,
+  joints: TypedRigContract['joints'],
+) => {
+  if (decl.masks.length > 64)
+    s.badProp(decl.span, 'At most 64 pose masks fit the native animation graph.');
+  const masks = collectRecord(
+    s,
+    decl.masks,
+    'asset.duplicate-mask',
+    'Pose mask',
+    ({ id, priority, weight, mode, joints: members, span }) => {
+      if (
+        id === 'full' ||
+        !members.length ||
+        new Set(members).size !== members.length ||
+        members.some((j) => !joints[j])
+      )
+        s.badProp(span, 'Name a distinct partial mask with unique bound joints.');
+      return { id, priority, weight, mode, joints: members };
+    },
+  );
+  return Object.values(masks).sort((a, b) => a.priority - b.priority || compareText(a.id, b.id));
+};
+
 export const buildRigContract = (s: LowerScope, entry: AssemblyEntry): TypedRigContract | null => {
   const decl = entry.declaration as AssetRigContractDecl;
   const frame = s.frame(decl.frame, decl.handedness, decl.span);
@@ -486,6 +513,8 @@ export const buildRigContract = (s: LowerScope, entry: AssemblyEntry): TypedRigC
         symbol: entry.symbol,
         frame,
         handedness: decl.handedness,
+        profiles: buildProfiles(s, decl.profiles),
+        masks: buildMasks(s, decl, joints),
         joints,
         sockets,
         chains,
@@ -577,6 +606,9 @@ const resolveTopology = (
     joints,
     chains,
     ikLimbs,
+    masks: rig.masks
+      .map((m) => ({ ...m, joints: m.joints.filter((id) => binds[id]) }))
+      .filter((m) => m.joints.length),
     sockets: boundAttachments(binds, rig.sockets),
     anchors: boundAttachments(binds, rig.anchors),
   };

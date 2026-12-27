@@ -1,4 +1,5 @@
-export interface GaitPreset {
+export interface GaitProfile {
+  readonly referenceLength?: number;
   readonly stride: number;
   readonly lift: number;
   readonly bounce: number;
@@ -15,14 +16,10 @@ export interface GaitPreset {
   readonly footSpread?: number;
   readonly flightMode?: 'none' | 'jump' | 'fall' | 'land' | 'dodge';
   readonly requiresSupport?: boolean;
-  readonly hop: boolean;
-  readonly avian: boolean;
+  readonly operation: 'stride' | 'indexed' | 'hop' | 'avian';
 }
 
-/** Reference biped leg length (units) used to scale canonical gait presets from bind geometry. */
-export const GAIT_REFERENCE_LEG_LENGTH = 10.5;
-
-export const GAIT_PRESETS = {
+export const GAIT_PROFILES = {
   biped_stand: {
     stride: 0,
     lift: 0,
@@ -40,8 +37,7 @@ export const GAIT_PRESETS = {
     footSpread: 0.04,
     flightMode: 'none',
     requiresSupport: true,
-    hop: false,
-    avian: false,
+    operation: 'stride',
   },
   biped_walk: {
     stride: 6.0,
@@ -60,8 +56,7 @@ export const GAIT_PRESETS = {
     footSpread: 0.02,
     flightMode: 'none',
     requiresSupport: true,
-    hop: false,
-    avian: false,
+    operation: 'stride',
   },
   biped_run: {
     stride: 8.6,
@@ -80,8 +75,7 @@ export const GAIT_PRESETS = {
     footSpread: 0.02,
     flightMode: 'none',
     requiresSupport: true,
-    hop: false,
-    avian: false,
+    operation: 'stride',
   },
   biped_sprint: {
     stride: 10.2,
@@ -100,8 +94,7 @@ export const GAIT_PRESETS = {
     footSpread: 0.02,
     flightMode: 'none',
     requiresSupport: true,
-    hop: false,
-    avian: false,
+    operation: 'stride',
   },
   biped_crouch_idle: {
     stride: 0,
@@ -120,8 +113,7 @@ export const GAIT_PRESETS = {
     footSpread: 0.06,
     flightMode: 'none',
     requiresSupport: true,
-    hop: false,
-    avian: false,
+    operation: 'stride',
   },
   biped_sneak: {
     stride: 4.8,
@@ -140,8 +132,7 @@ export const GAIT_PRESETS = {
     footSpread: 0.05,
     flightMode: 'none',
     requiresSupport: true,
-    hop: false,
-    avian: false,
+    operation: 'stride',
   },
   biped_strafe_left: {
     stride: 3.6,
@@ -160,8 +151,7 @@ export const GAIT_PRESETS = {
     footSpread: 0.08,
     flightMode: 'none',
     requiresSupport: true,
-    hop: false,
-    avian: false,
+    operation: 'stride',
   },
   biped_strafe_right: {
     stride: 3.6,
@@ -180,8 +170,7 @@ export const GAIT_PRESETS = {
     footSpread: 0.08,
     flightMode: 'none',
     requiresSupport: true,
-    hop: false,
-    avian: false,
+    operation: 'stride',
   },
   biped_backpedal: {
     stride: 4.8,
@@ -200,8 +189,7 @@ export const GAIT_PRESETS = {
     footSpread: 0.03,
     flightMode: 'none',
     requiresSupport: true,
-    hop: false,
-    avian: false,
+    operation: 'stride',
   },
   biped_jump: {
     stride: 0,
@@ -220,8 +208,7 @@ export const GAIT_PRESETS = {
     footSpread: 0.03,
     flightMode: 'jump',
     requiresSupport: true,
-    hop: false,
-    avian: false,
+    operation: 'stride',
   },
   biped_fall: {
     stride: 0,
@@ -240,8 +227,7 @@ export const GAIT_PRESETS = {
     footSpread: 0.05,
     flightMode: 'fall',
     requiresSupport: false,
-    hop: false,
-    avian: false,
+    operation: 'stride',
   },
   biped_land: {
     stride: 0,
@@ -260,8 +246,7 @@ export const GAIT_PRESETS = {
     footSpread: 0.05,
     flightMode: 'land',
     requiresSupport: true,
-    hop: false,
-    avian: false,
+    operation: 'stride',
   },
   biped_sit: {
     stride: 0,
@@ -280,8 +265,7 @@ export const GAIT_PRESETS = {
     footSpread: 0.06,
     flightMode: 'none',
     requiresSupport: true,
-    hop: false,
-    avian: false,
+    operation: 'stride',
   },
   biped_dodge_recovery: {
     stride: 4.0,
@@ -300,8 +284,7 @@ export const GAIT_PRESETS = {
     footSpread: 0.04,
     flightMode: 'dodge',
     requiresSupport: true,
-    hop: false,
-    avian: false,
+    operation: 'stride',
   },
   indexed: {
     stride: 5,
@@ -314,8 +297,7 @@ export const GAIT_PRESETS = {
     stanceDuty: 0.6,
     travelDir: [0, -1],
     requiresSupport: true,
-    hop: false,
-    avian: false,
+    operation: 'indexed',
   },
   avian_glide: {
     stride: 2,
@@ -326,8 +308,7 @@ export const GAIT_PRESETS = {
     lean: 8,
     armSwing: 22,
     stanceDuty: 0,
-    hop: false,
-    avian: true,
+    operation: 'avian',
   },
   hop: {
     stride: 8,
@@ -338,10 +319,6 @@ export const GAIT_PRESETS = {
     lean: 10,
     armSwing: 26,
     stanceDuty: 0.38,
-    hop: true,
-    avian: false,
+    operation: 'hop',
   },
-} as const satisfies Readonly<Record<string, GaitPreset>>;
-
-export type GaitKind = keyof typeof GAIT_PRESETS;
-export const GAIT_KINDS = Object.freeze(Object.keys(GAIT_PRESETS) as GaitKind[]);
+} as const satisfies Readonly<Record<string, GaitProfile>>;

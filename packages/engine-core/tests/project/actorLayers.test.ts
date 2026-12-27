@@ -25,19 +25,35 @@ const ROWS = [
   'full_a|1|1|action|pivot,chest|',
   'full_b|1|1|action|pivot,chest|',
 ] as const;
-const mk = (p: THREE.Object3D, name: string, y: number, layer?: string) => {
+const mk = (p: THREE.Object3D, name: string, y: number) => {
   const g = new THREE.Group();
   g.name = name;
-  g.userData.ashfox = { id: 'joint_' + name, layer };
+  g.userData.ashfox = { id: 'joint_' + name };
+
   g.position.set(0, y, 0);
   return p.add(g).children[p.children.length - 1]!;
 };
 const root = mk(new THREE.Scene(), 'root', 0);
-const pivot = mk(root, 'pivot', 1, 'base');
-mk(pivot, 'left_leg', -0.5, 'base');
-const chest = mk(pivot, 'chest', 0.5, 'upper');
-const arm = mk(chest, 'right_arm', 0.2, 'upper');
-const w = mk(arm, 'weapon', 0.3, 'upper');
+root.userData.ashfox.masks = [
+  ['base', 'pivot', 'left_leg'],
+  ['upper', 'chest', 'right_arm', 'weapon'],
+].map(([id, ...ids], priority) => ({
+  id,
+  priority,
+  weight: 1,
+  mode: 'override',
+  joints: ids.map((n) => 'joint_' + n),
+}));
+for (const [id, mode, priority] of [
+  ['kick', 'additive', 3],
+  ['steady', 'override', 2],
+] as const)
+  root.userData.ashfox.masks.push({ id, mode, priority, weight: 0.5, joints: ['joint_pivot'] });
+const pivot = mk(root, 'pivot', 1);
+mk(pivot, 'left_leg', -0.5);
+const chest = mk(pivot, 'chest', 0.5);
+const arm = mk(chest, 'right_arm', 0.2);
+const w = mk(arm, 'weapon', 0.3);
 const hand = mk(w, 'mount', 0.1);
 hand.userData.ashfox = { hook: { kind: 'anchor', id: 'grasp' } };
 const q = (k: string, d: number) =>
@@ -99,7 +115,7 @@ registerTest(
     socket(main.children[0]!, 'grasp', 'grip').userData.ashfox.hook.props.assist = 'free';
     let joint = host.getObjectByName('chest')!;
     for (const role of ['upper_limb', 'lower_limb', 'end_limb']) {
-      joint = mk(joint, role, role === 'upper_limb' ? 0 : 1, 'upper');
+      joint = mk(joint, role, role === 'upper_limb' ? 0 : 1);
       Object.assign(joint.userData.ashfox, { role, side: 'left', limb: 'arm' });
     }
     const free = socket(mk(joint, 'free', 0), 'free', 'grip');
@@ -316,6 +332,14 @@ actor.onCue('*', (e: AshfoxCueEvent) => {
   trace.push(`${e.layer}:${e.cue!.cycle}:${e.name}@${e.time}`);
 });
 const tick = (dt: number) => (actor.update(dt), trace.splice(0));
+for (const layer of ['kick', 'steady', 'base']) actor.play('timeline', { layer });
+for (let i = 0; i < 2; i++) {
+  for (const layer of ['kick', 'steady', 'base'])
+    actor.seekLayer(layer, layer === 'base' ? 0.5 : 0);
+  assert.ok(Math.abs(pivot.position.x - 1.75) < 1e-6);
+}
+actor.stop();
+trace.length = 0;
 const st = () => actor.getLayerState('base');
 actor.play('walk', { layer: 'base', mask: ['joint_pivot', 'joint_left_leg'] });
 assert.deepEqual(tick(0.5), ['base:0:footstep_l@0.4']);

@@ -15,7 +15,6 @@ import type { DeclSchema, FieldType } from '@ashfox/internal-contracts';
 import { deepFreeze } from '../../../immutable';
 import {
   LAYER_MODES,
-  GAIT_KINDS,
   GAIT_FOOT_ROLES,
   GAIT_JOINT_ROLES,
   WAVE_KINDS,
@@ -171,6 +170,12 @@ export const modelSchemas = deepFreeze({
   }),
   provided: schema('provided socket', { capacity }),
   frame: rig('frame', expressions('at', 'x_axis', 'y_axis', 'z_axis')),
+  poseMask: rig('mask', {
+    joints: field({ kind: 'list', of: ref().type, maxItems: Number.MAX_SAFE_INTEGER }, false),
+    priority: field({ kind: 'number', unit: 'none', min: -32768, max: 32767, integer: true }),
+    weight: field({ kind: 'number', unit: 'none', min: 0, max: 1, integer: false }),
+    mode: choices(['override', 'additive']),
+  }),
   joint: rig('joint', {
     parent: ref(),
     role: choices(JOINT_ROLES),
@@ -279,7 +284,22 @@ export const modelSchemas = deepFreeze({
   }),
   layer: motion('layer', { mode, ...expressions('mask', 'weight', 'mirror') }),
   cuePayload: schema('cue payload', {}, 'animation', open),
-  gaitKind: motion('gait kind', { kind: choices(GAIT_KINDS) }),
+  gaitProfile: rig(
+    'gait profile',
+    expressions(
+      'reference_length',
+      'stride',
+      'lift',
+      'bounce',
+      'hip_sway',
+      'counter_twist',
+      'lean',
+      'arm_swing',
+      'stance_duty',
+      'phase_offset',
+      'direction',
+    ),
+  ),
   gait: motion(
     'gait',
     expressions(

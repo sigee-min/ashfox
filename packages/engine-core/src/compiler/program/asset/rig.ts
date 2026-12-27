@@ -33,7 +33,7 @@ import { MotionBakeBudgetError } from '../../../animation/schedule';
 import { MotionTimingError } from '../../../animation/timing';
 import { deepFreeze, freeze } from '../../../immutable';
 import type { EntityId, Vec3 } from '../../../model/identity';
-import { jointBinding, jointLayer } from '../../../model/joint';
+import { jointBinding } from '../../../model/joint';
 import {
   TRANSFORM_CHANNELS,
   type AnimationClip,
@@ -308,7 +308,7 @@ const lowerBones = (
       id: id as EntityId,
       kind: 'bone',
       ...jointBinding(joint),
-      layer: jointLayer(joint),
+      ...(parentId === null && rig.masks.length && { masks: rig.masks }),
       ...(joint.limits && (joint.aimWeight || joint.limb === 'arm') && { limits: joint.limits }),
       name: id,
       parentId: parentId as EntityId | null,
@@ -568,6 +568,7 @@ const buildRigSpec = (
     .filter((ik) => candidates.has(ik.id))
     .map((ik) => ({
       id: ik.id,
+      referenceLength: rig.referenceLengths?.[ik.id],
       chain: ik.chain,
       endEffectorId: ik.endEffector,
       pole: ik.pole,
@@ -1036,6 +1037,18 @@ export const lowerAssetRigAndMotions = (
         })),
         Object.values(rig.chains).map((chain) => chain.joints),
       );
+    const boundRig = reference
+      ? {
+          ...rig,
+          referenceLengths: Object.fromEntries(
+            Object.values(rig.ikLimbs).map((ik) => [
+              ik.id,
+              Math.hypot(...offset(reference.binds[ik.chain[1]]!)) +
+                Math.hypot(...offset(reference.binds[ik.endEffector]!)),
+            ]),
+          ),
+        }
+      : rig;
     const seenIds = new Map<string, string>();
     const clips: AnimationClip[] = [];
     const byClip = nullRecord<string[]>();
@@ -1045,7 +1058,7 @@ export const lowerAssetRigAndMotions = (
     for (const motion of [...ir.motions].sort((a, b) => compareText(a.symbol.key, b.symbol.key))) {
       const clip = lowerSingleMotion(
         {
-          rig,
+          rig: boundRig,
           retarget,
           seenIds,
           diagnostics,

@@ -81,12 +81,12 @@ struct Limits {
 }
 #[derive(Debug, Clone)]
 struct Bone {
+    target: AnimationTargetId,
     rest: Transform,
     limits: Limits,
     role: Option<JointRole>,
     #[cfg(feature = "client")]
     parent: Option<String>,
-    upper: bool,
     weight: f32,
 }
 impl Bone {
@@ -181,6 +181,7 @@ impl RigPose {
     pub(super) fn bone(
         &mut self,
         j: &JointBinding,
+        target: AnimationTargetId,
         rest: Transform,
         data: &serde_json::Value,
     ) -> Result<(), AnimationError> {
@@ -206,11 +207,11 @@ impl RigPose {
             )));
         }
         let bone = Bone {
+            target,
             rest,
             limits,
             role: j.role,
             parent: j.parent_id.clone(),
-            upper: j.layer == Some(ActorLayer::Upper),
             weight,
         };
         self.total += weight;
@@ -283,10 +284,12 @@ impl AshfoxAnimationActor {
         }
         let slot = if self.full.cursor.owns_cues {
             &self.full
-        } else if self.upper.cursor.owns_cues {
-            &self.upper
         } else {
-            &self.base
+            self.layers
+                .iter()
+                .rev()
+                .find(|s| s.cursor.owns_cues)
+                .unwrap_or(&self.full)
         };
         if !slot.cursor.owns_cues {
             return true;
@@ -305,6 +308,110 @@ impl AshfoxAnimationActor {
             }
         }
         !gated || open > 0
+    }
+}
+
+// Native blends normalize contributors per property. Overlapping overrides and additive
+// samples instead compose in the compiled order, against the same original bind.
+fn sample_local(
+    clip: &AnimationClip,
+    target: AnimationTargetId,
+    time: f32,
+    mut rest: Transform,
+) -> Option<Transform> {
+    use bevy::animation::{animated_field, animation_curves::AnimatableProperty};
+    let scale = animated_field!(Transform::scale);
+    for curve in clip.curves_for_target(target)? {
+        let value = curve.0.sample_clamped(time);
+        if let Some(q) = value.downcast_ref::<Quat>() {
+            rest.rotation = *q;
+        } else if let Some(v) = value.downcast_ref::<Vec3>() {
+            if curve.0.evaluator_id() == scale.evaluator_id() {
+                rest.scale = *v;
+            } else {
+                rest.translation = *v;
+            }
+        }
+    }
+    Some(rest)
+}
+
+fn mix_local(t: &mut Transform, sample: Transform, reference: Transform, weight: f32) {
+    t.translation += (sample.translation - reference.translation) * weight;
+    t.scale += (sample.scale - reference.scale) * weight;
+    let delta = reference.rotation.inverse() * sample.rotation;
+    t.rotation = (t.rotation * Quat::IDENTITY.slerp(delta, weight)).normalize();
+}
+
+pub(super) fn compose_masks(
+    mut actors: Query<(
+        &mut AshfoxAnimationActor,
+        &AshfoxSocketMap,
+        &AnimationGraphHandle,
+        &AnimationPlayer,
+    )>,
+    graphs: Res<Assets<AnimationGraph>>,
+    clips: Res<Assets<AnimationClip>>,
+    mut locals: Locals,
+) {
+    use bevy::animation::graph::AnimationNodeType;
+    for (mut actor, map, handle, player) in &mut actors {
+        let Some(graph) = graphs.get(handle) else {
+            continue;
+        };
+        let AshfoxAnimationActor {
+            layers,
+            graph_key,
+            saved,
+            ..
+        } = &mut *actor;
+        for (slot, mask) in layers.iter().zip(graph_key.masks.iter()) {
+            if !mask.ordered || slot.active_node.is_none() {
+                continue;
+            }
+            let sample = |idx: Option<AnimationNodeIndex>| {
+                let index = idx?;
+                let AnimationNodeType::Clip(h) = &graph.get(index)?.node_type else {
+                    return None;
+                };
+                let anim = player.animation(index)?;
+                Some((clips.get(h)?, anim.seek_time(), anim.weight()))
+            };
+            let incoming = sample(slot.active_node);
+            let outgoing = sample(slot.outgoing_node);
+            let weight = incoming.map_or(0., |v| v.2) + outgoing.map_or(0., |v| v.2);
+            if weight <= 0. {
+                continue;
+            }
+            for joint in &mask.joints {
+                let Some(&entity) = map.joints.get(joint) else {
+                    continue;
+                };
+                let Some(bone) = map.pose.bones.get(joint) else {
+                    continue;
+                };
+                let read = |(clip, time, _)| sample_local(clip, bone.target, time, bone.rest);
+                let Some(mut pose) = incoming.and_then(read).or_else(|| outgoing.and_then(read))
+                else {
+                    continue;
+                };
+                if let Some((clip, time, w)) = outgoing
+                    && let Some(out) = read((clip, time, w))
+                {
+                    let reference = pose;
+                    mix_local(&mut pose, out, reference, w / weight);
+                }
+                if let Ok((mut t, _)) = locals.get_mut(entity) {
+                    saved.push((entity, *t));
+                    let reference = if mask.mode == PoseBlend::Additive {
+                        bone.rest
+                    } else {
+                        *t
+                    };
+                    mix_local(&mut t, pose, reference, weight);
+                }
+            }
+        }
     }
 }
 
@@ -341,7 +448,7 @@ pub(super) fn overlays(
             for r in samples {
                 if !(0.0..=1.).contains(&r.weight)
                     || r.weight == 0.
-                    || !rig.bones.get(&r.joint).is_some_and(|b| b.upper)
+                    || !rig.bones.contains_key(&r.joint)
                 {
                     continue;
                 }

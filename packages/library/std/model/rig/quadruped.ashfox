@@ -4,6 +4,9 @@ import "std/model/armor/slots" as armor;
 export resource SaddleMount : socket_contract{
 }
 export resource QuadrupedRig : rig_contract{
+    profile paw_stride : indexed { reference_length = 10.5u; }
+mask base{joints=(root,pelvis,tail_base,tail_mid,tail_tip,front_left_upper,front_left_lower,front_left_paw,front_right_upper,front_right_lower,front_right_paw,back_left_thigh,back_left_hock,back_left_paw,back_right_thigh,back_right_hock,back_right_paw);priority=0;}
+mask upper{joints=(spine,chest,neck,head,jaw,ear_l,ear_r);priority=1;}
 joint root{parent=none;role=root;locomotion=quadruped;channels=(rotation,scale);}
 joint pelvis{parent=root;role=hips;side=none;channels=(position,rotation);}
 joint spine{parent=pelvis;role=spine;channels=rotation;}

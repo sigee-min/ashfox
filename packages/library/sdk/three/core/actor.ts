@@ -1,4 +1,9 @@
-import { gripActive, selectPoseOwner, type PoseOwner } from '../../language/poseBindings';
+import {
+  gripActive,
+  selectPoseOwner,
+  type PoseOwner,
+  type PoseMask,
+} from '../../language/poseBindings';
 import { createActorPose, actorAllows } from './actorPose';
 import { isTravelCurve, type TravelCurve } from '../../language/motion';
 import { createTravelScratch, localDelta } from './travel';
@@ -45,8 +50,6 @@ import type {
 } from './types';
 import type { ActorServices } from './gameplay/feedback';
 import type { AshfoxServices } from './vfx';
-
-const ACTOR_LAYERS: readonly AshfoxActorLayer[] = ['base', 'upper', 'full'];
 
 const MAX_LOOP_WRAPS = 1_000_000;
 
@@ -118,11 +121,59 @@ interface LayerSlot {
   stopWhenWeightZero: boolean;
 }
 
+function actorMaskSampler(mask: PoseMask, all: Map<string, THREE.Object3D>) {
+  const root = new THREE.Group(),
+    q = new THREE.Quaternion(),
+    v = new THREE.Vector3();
+  const joints = mask.joints.map((id) => {
+    const node = all.get(id)!;
+    const sample = new THREE.Object3D();
+    sample.position.copy(node.position);
+    sample.quaternion.copy(node.quaternion);
+    sample.scale.copy(node.scale);
+    sample.name = node.name || node.uuid;
+    root.add(sample);
+    return { node, sample, rest: sample.clone(false), saved: sample.clone(false) };
+  });
+  let applied = false;
+  const transfer = (to: THREE.Object3D, from: THREE.Object3D) => {
+    to.position.copy(from.position);
+    to.quaternion.copy(from.quaternion);
+    to.scale.copy(from.scale);
+  };
+  return {
+    root,
+    restore() {
+      if (applied) for (const j of joints) transfer(j.node, j.saved);
+      applied = false;
+    },
+    apply(weight: number) {
+      if (!weight) return;
+      for (const { node, sample, rest, saved } of joints) {
+        transfer(saved, node);
+        if (mask.mode === 'override') {
+          node.position.lerp(sample.position, weight);
+          node.scale.lerp(sample.scale, weight);
+          node.quaternion.slerp(sample.quaternion, weight);
+        } else {
+          node.position.addScaledVector(v.subVectors(sample.position, rest.position), weight);
+          node.scale.addScaledVector(v.subVectors(sample.scale, rest.scale), weight);
+          q.copy(rest.quaternion).invert().multiply(sample.quaternion);
+          node.quaternion.multiply(q.slerp(actorDeltaIdentity, 1 - weight)).normalize();
+        }
+      }
+      applied = true;
+    },
+  };
+}
+const actorDeltaIdentity = new THREE.Quaternion();
 interface SkeletonMasks {
   readonly targets: Map<string, string>;
   readonly all: Map<string, THREE.Object3D>;
-  readonly base: Set<string>;
-  readonly upper: Set<string>;
+  readonly masks: Map<
+    string,
+    PoseMask & { members: Set<string>; sampler?: ReturnType<typeof actorMaskSampler> }
+  >;
 }
 
 /** Gameplay borrows the existing mixer, joints and equipment bindings. */
@@ -141,7 +192,8 @@ interface LayerEngine {
   readonly services: ActorServices;
   readonly listeners: Map<string, Set<AshfoxCueCallback>>;
   readonly clipCache: Map<string, THREE.AnimationClip>;
-  readonly layers: Record<AshfoxActorLayer, LayerSlot>;
+  readonly layers: Record<string, LayerSlot> & { full: LayerSlot };
+  readonly order: readonly string[];
   readonly vPos: THREE.Vector3;
   readonly vDir: THREE.Vector3;
   anchors: Record<string, THREE.Object3D>;
@@ -205,7 +257,7 @@ const clearLayerSlot = (eng: LayerEngine, slot: LayerSlot): void => {
   const revision = slot.revision + 1;
   interrupt(eng, slot);
   if (revision !== slot.revision) return;
-  eng.pose.restore();
+  restoreActorLayers(eng);
   slot.action?.stop().setEffectiveWeight(0);
   slot.outgoingAction?.stop().setEffectiveWeight(0);
   Object.assign(slot, createLayerSlot(slot.layer), { revision });
@@ -225,8 +277,10 @@ const disposeClonedSkeletons = (target: THREE.Object3D): void => {
 const buildSkeletonMasks = (root: THREE.Object3D): SkeletonMasks => {
   const targets = new Map<string, string>();
   const all = new Map<string, THREE.Object3D>();
-  const base = new Set<string>();
-  const upper = new Set<string>();
+  const masks = new Map<
+    string,
+    PoseMask & { members: Set<string>; sampler?: ReturnType<typeof actorMaskSampler> }
+  >();
   root.traverse((node) => {
     const { ashfox, ashfoxTags, ashfoxId } = node.userData;
     const expression = ashfoxTags?.includes('expression-variant');
@@ -239,10 +293,38 @@ const buildSkeletonMasks = (root: THREE.Object3D): SkeletonMasks => {
       );
     targets.set(target, id);
     all.set(id, node);
-    if (expression || ashfox.layer === 'upper') upper.add(id);
-    else if (ashfox.layer === 'base') base.add(id);
+    for (const mask of (ashfox?.masks ?? []) as PoseMask[]) {
+      if (
+        !mask.id ||
+        mask.id === 'full' ||
+        masks.has(mask.id) ||
+        !Number.isFinite(mask.priority) ||
+        !(mask.weight >= 0 && mask.weight <= 1) ||
+        !['additive', 'override'].includes(mask.mode)
+      )
+        throw new Error('Invalid pose mask');
+      masks.set(mask.id, { ...mask, members: new Set(mask.joints) });
+    }
   });
-  return { targets, all, base, upper };
+  for (const mask of masks.values())
+    if (
+      !mask.members.size ||
+      mask.members.size !== mask.joints.length ||
+      mask.joints.some((id) => !all.has(id))
+    )
+      throw new Error('Unbound pose mask ' + mask.id);
+  const sorted = [...masks.entries()].sort(
+    ([a, x], [b, y]) => x.priority - y.priority || (a < b ? -1 : a > b ? 1 : 0),
+  );
+  masks.clear();
+  for (const [id, mask] of sorted) masks.set(id, mask);
+  const covered = new Set<string>();
+  for (const mask of masks.values()) {
+    if (mask.mode === 'additive' || mask.joints.some((id) => covered.has(id)))
+      mask.sampler = actorMaskSampler(mask, all);
+    for (const id of mask.joints) covered.add(id);
+  }
+  return { targets, all, masks };
 };
 
 const bindActorSkeleton = (
@@ -261,7 +343,19 @@ const bindActorSkeleton = (
   );
   for (const [socket, child] of equipped ?? []) if (anchors[socket]) offhand.bind(socket, child);
   const skeletonMasks = buildSkeletonMasks(root);
-  return { anchors, offhand, skeletonMasks, pose: createActorPose(skeletonMasks.all) };
+  const order = [...skeletonMasks.masks.keys(), 'full'];
+  const layers: LayerEngine['layers'] = Object.assign(Object.create(null), {
+    full: createLayerSlot('full'),
+  });
+  for (const id of skeletonMasks.masks.keys()) layers[id] = createLayerSlot(id);
+  return {
+    anchors,
+    offhand,
+    skeletonMasks,
+    order,
+    layers,
+    pose: createActorPose(skeletonMasks.all),
+  };
 };
 
 const resolveValidatedMask = (
@@ -269,7 +363,9 @@ const resolveValidatedMask = (
   explicitMask: readonly string[] | undefined,
   masks: SkeletonMasks,
 ): Pick<ReadonlySet<string>, 'has' | 'size'> => {
-  const roleSet = layer === 'base' ? masks.base : layer === 'upper' ? masks.upper : masks.all;
+  const roleSet = layer === 'full' ? masks.all : masks.masks.get(layer)?.members;
+  if (!roleSet)
+    throw new AshfoxActorLayerError('layer.channel-outside-mask', 'Unknown mask ' + layer, layer);
   if (!explicitMask) return roleSet;
   if (explicitMask.length === 0) {
     throw new AshfoxActorLayerError(
@@ -375,11 +471,11 @@ const assertValidWeight = (weight: number, layer: string): void => {
   }
 };
 
-const assertLayerName = (layer: string): AshfoxActorLayer => {
-  if (layer === 'base' || layer === 'upper' || layer === 'full') return layer;
+const assertLayerName = (eng: LayerEngine, layer: string): AshfoxActorLayer => {
+  if (Object.hasOwn(eng.layers, layer)) return layer;
   throw new AshfoxActorLayerError(
     'layer.invalid-layer',
-    `Unknown animation layer "${layer}"; expected "base", "upper", or "full".`,
+    `Unknown animation layer "${layer}".`,
     layer,
   );
 };
@@ -458,8 +554,11 @@ const fullBodyOverride = (eng: LayerEngine): number => {
 const syncAllLayerWeights = (eng: LayerEngine): void => {
   const override = fullBodyOverride(eng);
   applySlotWeights(eng.layers.full, 1);
-  applySlotWeights(eng.layers.base, 1 - override);
-  applySlotWeights(eng.layers.upper, 1 - override);
+  for (const mask of eng.skeletonMasks.masks.values()) {
+    const slot = eng.layers[mask.id]!;
+    const sum = slotIncoming(slot) + slotOutgoing(slot);
+    applySlotWeights(slot, mask.sampler && sum ? 1 / sum : mask.weight * (1 - override));
+  }
 };
 
 const getCachedClip = (
@@ -495,17 +594,20 @@ function poseActorFrame(
   if (
     (interval > 0 && animFrame % interval === 0) ||
     eng.equipped.size ||
-    nextEdge(eng.layers.base) !== Infinity ||
-    nextEdge(eng.layers.upper) !== Infinity ||
-    nextEdge(eng.layers.full) !== Infinity
+    eng.order.some((layer) => nextEdge(eng.layers[layer]!) !== Infinity)
   )
     applyPose(eng);
 }
 
-function applyPose(eng: LayerEngine) {
+function restoreActorLayers(eng: LayerEngine) {
   eng.pose.restore();
-  for (const layer of ACTOR_LAYERS) {
-    const slot = eng.layers[layer];
+  for (let i = eng.order.length - 2; i >= 0; i--)
+    eng.skeletonMasks.masks.get(eng.order[i]!)!.sampler?.restore();
+}
+function applyPose(eng: LayerEngine) {
+  restoreActorLayers(eng);
+  for (const layer of eng.order) {
+    const slot = eng.layers[layer]!;
     if (slot.action) {
       slot.action.time = slot.time;
       slot.action.paused = !slot.loop && slot.time === slot.duration;
@@ -513,8 +615,18 @@ function applyPose(eng: LayerEngine) {
     if (slot.outgoingAction) slot.outgoingAction.time = slot.outgoingTime;
   }
   eng.mixer.update(0);
-  const { full, upper, base } = eng.layers;
-  const active = ownsLayer(eng, full) ? full : upper.action && upper.weight ? upper : base;
+  for (const mask of eng.skeletonMasks.masks.values())
+    if (mask.sampler) {
+      const slot = eng.layers[mask.id]!;
+      mask.sampler.apply(
+        (slotIncoming(slot) + slotOutgoing(slot)) * mask.weight * (1 - fullBodyOverride(eng)),
+      );
+    }
+  let active = eng.layers.full;
+  for (const key of eng.order) {
+    const candidate = eng.layers[key]!;
+    if (candidate.action && candidate.weight) active = candidate;
+  }
   const owner = active.owner;
   const grip =
     eng.gripRequested &&
@@ -624,8 +736,8 @@ export function retireActorCues(eng: LayerEngine, stop: boolean) {
 /** Retire open effects on eviction without rewinding or reopening a window on resume. */
 export function suspendActor(actor: AshfoxActor, removed = false) {
   const eng = actorEngines.get(actor)!;
-  for (const layer of ACTOR_LAYERS) {
-    const slot = eng.layers[layer];
+  for (const layer of eng.order) {
+    const slot = eng.layers[layer]!;
     if (!slot.open.size) continue;
     const owns = slot.ownsCues;
     interrupt(eng, slot);
@@ -657,8 +769,8 @@ function canUpdateActor(
 ) {
   if (!Number.isFinite(dt) || dt <= 0) return false;
   if (lifecycle === 'dead' || lifecycle === 'despawning') return Number.isFinite(deathTimer + dt);
-  for (const layer of ACTOR_LAYERS) {
-    const slot = eng.layers[layer];
+  for (const layer of eng.order) {
+    const slot = eng.layers[layer]!;
     if (!slot.action) continue;
     const delta = dt * slot.timeScale;
     if (!Number.isFinite(slot.time + delta) || delta <= 0) return false;
@@ -730,34 +842,40 @@ function earlierActorEdge(a: LayerSlot, at: number, b: LayerSlot, bt: number) {
 
 // Merge the sorted timelines without materializing a queue, even across skipped cycles.
 function drainActorCues(eng: LayerEngine) {
-  const { base, upper, full } = eng.layers;
   for (;;) {
-    const b = nextEdge(base),
-      u = nextEdge(upper),
-      f = nextEdge(full);
-    if (b === Infinity && u === Infinity && f === Infinity) {
-      base.queued = upper.queued = full.queued = false;
+    let slot: LayerSlot | undefined,
+      time = Infinity;
+    for (const layer of eng.order) {
+      const candidate = eng.layers[layer]!;
+      const at = nextEdge(candidate);
+      if (at === Infinity) continue;
+      if (!slot || earlierActorEdge(slot, time, candidate, at) === candidate) {
+        slot = candidate;
+        time = at;
+      }
+    }
+    if (!slot) {
+      for (const layer of eng.order) eng.layers[layer]!.queued = false;
       return;
     }
-    const slot = f <= b && f <= u ? full : earlierActorEdge(base, b, upper, u);
     emitEngineCue(eng, slot.cues[slot.cursor++]!, slot, slot.edgeCycle);
   }
 }
 
 function advanceLayers(eng: LayerEngine, dt: number) {
-  for (const layer of ACTOR_LAYERS) advanceLayerFade(eng, eng.layers[layer], dt);
+  for (const layer of eng.order) advanceLayerFade(eng, eng.layers[layer]!, dt);
   syncAllLayerWeights(eng);
-  const { base, full } = eng.layers;
-  const owner = ownsLayer(eng, full) ? full : base;
-  for (const layer of ACTOR_LAYERS) {
-    const slot = eng.layers[layer];
+  let owner: LayerSlot | undefined;
+  for (const layer of eng.order) {
+    const slot = eng.layers[layer]!;
     const active = ownsLayer(eng, slot) && !slot.stopWhenWeightZero;
     if (!active && slot.ownsCues) interrupt(eng, slot);
     else if (active && slot.action && !slot.ownsCues && slot.duration)
       reconcile(eng, slot, slot.cycle, slot.time / slot.duration, 'seek');
     advanceClock(slot, dt, active);
+    if (active && slot.travel && slot.weight) owner = slot;
   }
-  consumeLayerTravel(owner, eng.travelScratch);
+  if (owner) consumeLayerTravel(owner, eng.travelScratch);
 }
 
 function consumeLayerTravel(owner: LayerSlot, scratch: LayerEngine['travelScratch']) {
@@ -796,8 +914,8 @@ const seekLayer = (eng: LayerEngine, slot: LayerSlot, seconds: number) => {
   else interrupt(eng, slot);
 };
 
-const transitionLayer = (name: string, transitionDuration: number) => {
-  const layer = assertLayerName(name);
+const transitionLayer = (eng: LayerEngine, name: string, transitionDuration: number) => {
+  const layer = assertLayerName(eng, name);
   assertFiniteNonNegative(
     transitionDuration,
     'layer.invalid-duration',
@@ -808,6 +926,7 @@ const transitionLayer = (name: string, transitionDuration: number) => {
 };
 
 const validatePlayInputs = (
+  eng: LayerEngine,
   opts: AshfoxPlayOptions | undefined,
 ): {
   readonly layer: AshfoxActorLayer;
@@ -816,7 +935,7 @@ const validatePlayInputs = (
   readonly weight: number;
 } => {
   const transitionDuration = opts?.transitionDuration ?? 0;
-  const layer = transitionLayer(opts?.layer ?? 'full', transitionDuration);
+  const layer = transitionLayer(eng, opts?.layer ?? 'full', transitionDuration);
   const timeScale = opts?.timeScale ?? 1;
   const weight = opts?.weight ?? 1;
   if (!Number.isFinite(timeScale) || timeScale <= 0) {
@@ -883,9 +1002,10 @@ function requiredAction(
 function enterActorClip(eng: LayerEngine, slot: LayerSlot, phaseMatch: boolean, revision: number) {
   if (ownsLayer(eng, slot)) {
     if (slot.layer === 'full') {
-      interrupt(eng, eng.layers.base);
-      if (revision !== slot.revision) return;
-      interrupt(eng, eng.layers.upper);
+      for (const key of eng.order) {
+        if (key !== slot.layer) interrupt(eng, eng.layers[key]!);
+        if (revision !== slot.revision) return;
+      }
     }
     if (revision !== slot.revision) return;
     applyPose(eng);
@@ -971,8 +1091,8 @@ const startEngineClip = (
   actionName: string,
   opts?: AshfoxPlayOptions,
 ): THREE.AnimationAction | null => {
-  const { layer, transitionDuration, timeScale, weight } = validatePlayInputs(opts);
-  const slot = eng.layers[layer];
+  const { layer, transitionDuration, timeScale, weight } = validatePlayInputs(eng, opts);
+  const slot = eng.layers[layer]!;
   const cues = bindCues(clip, eng);
   const loop = opts?.loop ?? isAshfoxLoopClip(clip);
   const purpose = readClipPurpose(clip, opts?.purpose);
@@ -987,12 +1107,11 @@ const startEngineClip = (
   const curve: unknown = clip.userData.ashfoxTravel;
   if (curve !== undefined && !isTravelCurve(curve, duration))
     throw new RangeError('Invalid travel curve');
-  if (opts?.travel && (layer === 'upper' || !curve))
+  if (opts?.travel && !curve)
     throw new RangeError(
       'Travel requires a locomotion owner with resolved contacts or authored displacement',
     );
   const phaseMatch =
-    layer !== 'upper' &&
     opts?.phaseMatch !== false &&
     slot.action !== null &&
     slot.loop &&
@@ -1009,9 +1128,9 @@ const startEngineClip = (
   const revision = slot.revision + 1;
   interrupt(eng, slot);
   if (revision !== slot.revision) return slot.action;
-  eng.pose.restore();
+  restoreActorLayers(eng);
   prepareSlotTransition(slot, transitionDuration);
-  const action = eng.mixer.clipAction(cached);
+  const action = eng.mixer.clipAction(cached, eng.skeletonMasks.masks.get(layer)?.sampler?.root);
   applyAshfoxLoop(action, loop);
   action.reset();
   action.setEffectiveTimeScale(timeScale);
@@ -1047,8 +1166,9 @@ const startEngineClip = (
 };
 
 const readEngineLayerState = (eng: LayerEngine, layer: AshfoxActorLayer): AshfoxActorLayerState => {
-  const slot = eng.layers[layer];
-  const scale = layer === 'full' ? 1 : 1 - fullBodyOverride(eng);
+  const slot = eng.layers[layer]!;
+  const scale =
+    layer === 'full' ? 1 : (1 - fullBodyOverride(eng)) * eng.skeletonMasks.masks.get(layer)!.weight;
   return {
     layer,
     clip: slot.clipName,
@@ -1183,15 +1303,15 @@ function actorPlayback(
       if (alive()) eng.pose[channel].weight = weight;
     },
     setLayerWeight(layer, weight, transitionDuration = 0) {
-      const validLayer = transitionLayer(layer, transitionDuration);
+      const validLayer = transitionLayer(eng, layer, transitionDuration);
       assertValidWeight(weight, validLayer);
-      setWeightTarget(eng.layers[validLayer], weight, transitionDuration, false);
+      setWeightTarget(eng.layers[validLayer]!, weight, transitionDuration, false);
       syncAllLayerWeights(eng);
     },
     stopLayer(layer, transitionDuration = 0) {
-      const validLayer = transitionLayer(layer, transitionDuration);
-      const slot = eng.layers[validLayer];
-      if (validLayer !== 'base' && slot.action) eng.pose.clear();
+      const validLayer = transitionLayer(eng, layer, transitionDuration);
+      const slot = eng.layers[validLayer]!;
+      if (!isStride(slot.purpose) && slot.action) eng.pose.clear();
       if (transitionDuration === 0) clearLayerSlot(eng, slot);
       else {
         setWeightTarget(slot, 0, transitionDuration, true);
@@ -1202,8 +1322,9 @@ function actorPlayback(
       holdLodForLayers();
       bumpMotionEpoch(eng.root);
     },
-    seekLayer: (layer, seconds) => seekLayer(eng, eng.layers[assertLayerName(layer)], seconds),
-    getLayerState: (layer) => readEngineLayerState(eng, assertLayerName(layer)),
+    seekLayer: (layer, seconds) =>
+      seekLayer(eng, eng.layers[assertLayerName(eng, layer)]!, seconds),
+    getLayerState: (layer) => readEngineLayerState(eng, assertLayerName(eng, layer)),
   };
 }
 
@@ -1258,11 +1379,6 @@ export function createActorInstance(
     services,
     listeners: new Map(),
     clipCache: new Map(),
-    layers: {
-      base: createLayerSlot('base'),
-      upper: createLayerSlot('upper'),
-      full: createLayerSlot('full'),
-    },
     vPos: new THREE.Vector3(),
     vDir: new THREE.Vector3(),
     ...bindActorSkeleton(root, hooks),
@@ -1293,8 +1409,8 @@ export function createActorInstance(
   let animFrame = 0;
 
   const holdLodForLayers = (): void => {
-    const anyNonLoop = ACTOR_LAYERS.some(
-      (key) => eng.layers[key].action !== null && !eng.layers[key].loop,
+    const anyNonLoop = eng.order.some(
+      (key) => eng.layers[key]!.action !== null && !eng.layers[key]!.loop,
     );
     holdPosedLod(lod, lifecycle === 'dying' || lifecycle === 'dead' || anyNonLoop);
   };
@@ -1327,7 +1443,7 @@ export function createActorInstance(
     target: AshfoxManifestAsset,
     bindings: ReturnType<typeof bindActorSkeleton>,
   ): void => {
-    for (const name of ACTOR_LAYERS) clearLayerSlot(eng, eng.layers[name]);
+    for (const name of eng.order) clearLayerSlot(eng, eng.layers[name]!);
     const saved = [...equipped.entries()];
     for (const [, ch] of saved) ch.root.removeFromParent();
     for (const ch of [...root.children]) {
@@ -1571,8 +1687,7 @@ export function createActorInstance(
       deathBaseY = root.position.y;
       despawnDone = false;
       retireActorCues(eng, false);
-      clearLayerSlot(eng, eng.layers.base);
-      clearLayerSlot(eng, eng.layers.upper);
+      for (const key of eng.order) if (key !== 'full') clearLayerSlot(eng, eng.layers[key]!);
       if (!clip) {
         clearLayerSlot(eng, eng.layers.full);
         enterDead();
@@ -1589,10 +1704,10 @@ export function createActorInstance(
     stop() {
       retireActorCues(eng, true);
       eng.pose.clear();
-      eng.pose.restore();
+      restoreActorLayers(eng);
       furniture?.(null);
       furniture = undefined;
-      for (const name of ACTOR_LAYERS) clearLayerSlot(eng, eng.layers[name]);
+      for (const name of eng.order) clearLayerSlot(eng, eng.layers[name]!);
 
       animFrame = 0;
       if (lifecycle === 'alive') holdPosedLod(lod, false);
@@ -1653,12 +1768,12 @@ export function createActorInstance(
       actorDisposed = true;
       eng.fixed?.();
       eng.pose.clear();
-      eng.pose.restore();
+      restoreActorLayers(eng);
       equipGen.invalidateAll();
       damageGen.invalidateAll();
       for (const ch of equipped.values()) releaseEquipment(ch);
       equipped.clear();
-      for (const name of ACTOR_LAYERS) clearLayerSlot(eng, eng.layers[name]);
+      for (const name of eng.order) clearLayerSlot(eng, eng.layers[name]!);
       eng.clipCache.clear();
       eng.mixer.stopAllAction();
       services.retireOwner(eng.cueOwner);
