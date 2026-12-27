@@ -620,6 +620,8 @@ pub(crate) fn build_sky_cubemap_images(
         TextureFormat::Rgba16Float,
         RenderAssetUsages::RENDER_WORLD,
     );
+    spec_img.texture_descriptor.usage |=
+        bevy::render::render_resource::TextureUsages::STORAGE_BINDING;
     spec_img.texture_descriptor.mip_level_count = mip_levels;
     spec_img.data = Some(spec_bytes);
     spec_img.texture_view_descriptor = Some(TextureViewDescriptor {

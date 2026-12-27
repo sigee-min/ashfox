@@ -85,11 +85,15 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
 
     let sky_access = clamp(in.uv.x, 0.0, 1.0);
     let sky_exposure = clamp(in.uv.y, 0.0, 1.0);
-    if traits.z > 0.0 && wet_params.surface_wetness > 0.0 {
+    let bank = in.world_tangent.xy;
+    let above = in.world_position.y - bank.x / max(bank.y, 0.001);
+    let capillary = bank.y * smoothstep(-0.08, 0.0, above)
+        * (1.0 - smoothstep(0.06, mix(0.28, 0.60, traits.y), above));
+    if traits.z > 0.0 && max(wet_params.surface_wetness, capillary) > 0.0 {
         var wet = wet_params;
         // Under a roof or a crown nothing gets wet.
         let rain = clamp(wet_params.surface_wetness, 0.0, 1.0);
-        wet.surface_wetness = rain * ashfox_wet_smoothstep(0.02, 1.0, sky_exposure);
+        wet.surface_wetness = max(capillary, rain * ashfox_wet_smoothstep(0.02, 1.0, sky_exposure));
         wet.porosity = traits.y;
         wet.wall_coating = traits.x;
         wet.response = terrain.layers[layer * 3u + 1u];

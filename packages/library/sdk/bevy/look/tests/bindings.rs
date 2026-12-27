@@ -265,8 +265,6 @@ fn masked_props_share_room_material_without_dressing_foliage() {
             .get(glass)
             .unwrap();
         assert_eq!(material.base.alpha_mode, AlphaMode::Premultiplied);
-        let glass = material.extension.params;
-        assert_eq!((glass.daylight, glass.cloud_cover), sky);
         assert!(w.get::<MeshMaterial3d<StandardMaterial>>(pane).is_none());
         let wet = |e| &w.get::<MeshMaterial3d<AshfoxWetMaterial>>(e).unwrap().0;
         assert_eq!(wet(a), wet(b));
@@ -671,6 +669,11 @@ fn render_bindings_reuse_coexistence_and_cleanup() {
     let plan = pr("harbor", bodies("0.4", "0").as_bytes(), Some(Noon)).unwrap();
     let w = a.world_mut();
     let mut registry = w.resource_mut::<AshfoxLookRegistry>();
+    let mut params = AshfoxWaterParams::default();
+    params.apply_plan(&plan, 0., 0.);
+    assert_eq!(params.bodies[0].ripple_slope, 0.4);
+    params.apply_plan(&pr("harbor", ATMO.as_bytes(), Some(Noon)).unwrap(), 0., 0.);
+    assert_eq!(params.bodies, AshfoxWaterParams::default().bodies);
     let mut invalid = plan.clone();
     let revision = registry.set(plan).unwrap();
     invalid.water[0].ripple_slope = f32::NAN;
@@ -767,7 +770,7 @@ fn water_attenuates_the_bed_once_per_channel() {
     let bed: Handle<StandardMaterial> = w.add_asset(bed);
     let mut clear = Ext::material(default(), default());
     let p = &mut clear.extension.params;
-    (p.sky_color, p.horizon_color, p.sun_color) = default();
+    p.sun_color = default();
     let mut water = clear.clone();
     let (k, p) = (
         Vec3::new(0.62, 0.28, 0.24),

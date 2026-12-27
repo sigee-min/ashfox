@@ -3,8 +3,7 @@
 //! Uses `ExtendedMaterial<StandardMaterial, AshfoxGlassExtension>` wrapping the single
 //! canonical dielectric glass kernels (`glass.wgsl`, IOR 1.5, zero unlit amber defaults).
 
-use crate::AshfoxLookPlan;
-use crate::materials::{GLASS_ROUGHNESS, GLASS_SHADER_WGSL};
+use crate::materials::{DIELECTRIC_LIGHTING, GLASS_ROUGHNESS, GLASS_SHADER_WGSL};
 use bevy::asset::{Asset, Handle, uuid_handle};
 use bevy::material::AlphaMode;
 use bevy::math::Vec3;
@@ -28,22 +27,6 @@ pub struct AshfoxGlassParams {
     pub emissive_linear: Vec3,
     /// Perceptual dielectric glass roughness.
     pub roughness: f32,
-    /// Linear horizon sky radiance (cd/m², scaled by daylight).
-    pub sky_horizon: Vec3,
-    /// Horizon daylight scalar in `[0, 1]`.
-    pub daylight: f32,
-    /// Linear zenith sky radiance (cd/m², scaled by daylight).
-    pub sky_zenith: Vec3,
-    /// Resolved cloud coverage in `[0, 1]`.
-    pub cloud_cover: f32,
-    /// Unit vector pointing toward the primary sun/moon.
-    pub sun_dir: Vec3,
-    /// Struct padding for 16-byte WGSL alignment.
-    pub _pad0: f32,
-    /// Linear sun/moon illuminance (lux).
-    pub sun_color: Vec3,
-    /// Struct padding for 16-byte WGSL alignment.
-    pub _pad1: f32,
 }
 
 impl Default for AshfoxGlassParams {
@@ -53,35 +36,14 @@ impl Default for AshfoxGlassParams {
             thickness_m: 0.04,
             emissive_linear: Vec3::ZERO,
             roughness: GLASS_ROUGHNESS as f32,
-            sky_horizon: Vec3::ZERO,
-            daylight: 1.0,
-            sky_zenith: Vec3::ZERO,
-            cloud_cover: 0.0,
-            sun_dir: Vec3::new(0.45, 0.78, -0.42).normalize(),
-            _pad0: 0.0,
-            sun_color: Vec3::ZERO,
-            _pad1: 0.0,
         }
-    }
-}
-
-impl AshfoxGlassParams {
-    /// Updates live sky/sun reflection fields from the resolved sky.
-    pub fn apply_plan(&mut self, plan: &AshfoxLookPlan) {
-        self.sun_dir = (-plan.sun.light_forward.as_vec3()).normalize_or(Vec3::Y);
-        let [sr, sg, sb] = plan.sun.linear_rgb;
-        self.sun_color = Vec3::new(sr, sg, sb) * plan.sun.illuminance_lux.max(0.0);
-        self.daylight = plan.sky.daylight;
-        // Live physical sky radiance in the exact same linear scale as `aerial_agx.wgsl`.
-        [self.sky_horizon, self.sky_zenith] = plan.sky_reflection.map(Vec3::from_array);
-        self.cloud_cover = plan.sky.cloud_coverage;
     }
 }
 
 /// Bevy 0.20.1 `MaterialExtension` carrying dielectric pane parameters.
 #[derive(Asset, TypePath, AsBindGroup, Debug, Clone, Default)]
 pub struct AshfoxGlassExtension {
-    /// Glass pane and live sky parameters bound at `@group(3) @binding(100)`.
+    /// Glass pane parameters bound at `@group(3) @binding(100)`.
     #[uniform(100)]
     pub params: AshfoxGlassParams,
 }
@@ -107,42 +69,18 @@ import bevy_pbr::render::{
     pbr_functions::main_pass_post_lighting_processing,
 };
 
+"#;
+
+const GLASS_EXT_ENTRY: &str = r#"
 struct AshfoxGlassUniform {
     tint_linear: vec3<f32>,
     thickness_m: f32,
     emissive_linear: vec3<f32>,
     roughness: f32,
-    sky_horizon: vec3<f32>,
-    daylight: f32,
-    sky_zenith: vec3<f32>,
-    cloud_cover: f32,
-    sun_dir: vec3<f32>,
-    _pad0: f32,
-    sun_color: vec3<f32>,
-    _pad1: f32,
 }
 
 @group(3) @binding(100)
 var<uniform> glass: AshfoxGlassUniform;
-"#;
-
-const GLASS_EXT_ENTRY: &str = r#"
-fn ashfox_glass_ggx(n: vec3<f32>, v: vec3<f32>, l: vec3<f32>, roughness: f32) -> f32 {
-    let a = max(roughness * roughness, 0.002);
-    let nl = dot(n, l);
-    let nv = dot(n, v);
-    let hv = v + l;
-    let hh = dot(hv, hv);
-    if (nl <= 0.0 || nv <= 0.0 || hh <= 0.000001) {
-        return 0.0;
-    }
-    let nh = clamp(dot(n, hv) / sqrt(hh), 0.0, 1.0);
-    let a2 = a * a;
-    let d = nh * nh * (a2 - 1.0) + 1.0;
-    let k = a * 0.5;
-    let vis = 0.25 / ((min(nl, 1.0) * (1.0 - k) + k) * (max(min(nv, 1.0), 0.0001) * (1.0 - k) + k));
-    return a2 / (3.14159265 * d * d) * vis * min(nl, 1.0);
-}
 
 @fragment
 fn fragment(
@@ -157,24 +95,14 @@ fn fragment(
     }
     let v = normalize(view.world_position - in.world_position.xyz);
     let cos_theta = max(dot(n, v), 0.0);
-    let r = reflect(-v, n);
-    let ry = max(r.y, 0.0);
-    let sky_base = mix(glass.sky_horizon, glass.sky_zenith, pow(ry, 0.55));
-    let sky_lum = dot(sky_base, vec3<f32>(0.2126, 0.7152, 0.0722));
-    let sky_refl = mix(sky_base, vec3<f32>(sky_lum), clamp(glass.cloud_cover, 0.0, 1.0) * 0.8);
-    let l = normalize(glass.sun_dir);
-    let sun_irrad = glass.sun_color * (1.0 / 3.14159265);
-    let glint = sun_irrad * ashfox_glass_ggx(n, v, l, max(glass.roughness, ASHFOX_GLASS_ROUGHNESS)) * view.exposure;
-    let refl = sky_refl * view.exposure + glint;
+    let light = surface_light(in.position, in.world_position, n, v, glass.roughness, ASHFOX_GLASS_F0);
+    let refl = light.sky * view.exposure;
     let em = max(glass.emissive_linear, vec3<f32>(0.0)) * view.exposure;
-    // Real 3D interior geometry renders behind the premultiplied glass pane (`dst * (1 - alpha)`).
-    let interior = vec3<f32>(0.0);
     var transmission = glass.tint_linear;
     @if(ASHFOX_VOXEL_PAGES) {
         transmission = in.color.rgb;
     }
     let resolved = ashfox_glass_resolve(
-        interior,
         refl,
         em,
         transmission,
@@ -182,13 +110,15 @@ fn fragment(
         cos_theta,
     );
     var out: FragmentOutput;
-    out.color = main_pass_post_lighting_processing(pbr_input, resolved);
+    out.color = main_pass_post_lighting_processing(pbr_input, resolved + vec4<f32>(light.glint * view.exposure, 0.0));
     return out;
 }
 "#;
 
 /// Builds the Bevy 0.20.1 WESL shader asset wrapping `glass.wgsl` as the single kernel source.
 pub fn build_glass_extension_shader() -> Shader {
-    let source = format!("{GLASS_EXT_HEADER}\n{GLASS_SHADER_WGSL}\n{GLASS_EXT_ENTRY}");
+    let source = format!(
+        "{GLASS_EXT_HEADER}\n{DIELECTRIC_LIGHTING}\n{GLASS_SHADER_WGSL}\n{GLASS_EXT_ENTRY}"
+    );
     Shader::from_wesl(source, "ashfox://look/glass.wgsl")
 }

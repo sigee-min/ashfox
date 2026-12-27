@@ -17,6 +17,7 @@ struct TerrainVertex {
     @location(0) grid: vec4<i32>,
     @location(1) surface: vec2<u32>,
     @location(2) light: vec4<u32>,
+    @location(3) bank: vec2<u32>,
 }
 
 @vertex
@@ -41,6 +42,13 @@ fn vertex(v: TerrainVertex) -> VertexOutput {
         var normal = vec3<f32>(0.0);
         normal[axis] = select(1.0, -1.0, (flags & 1u) != 0u);
         out.world_normal = mesh_functions::mesh_normal_local_to_world(normal, v.instance);
+    }
+    @if(!PREPASS_PIPELINE) {
+        // Terrain derives its tangent frame from the block axis. Use the free
+        // forward tangent varying for premultiplied bank height and coverage.
+        let coverage = f32(v.bank.y);
+        let height = (f32(v.bank.x) - 32767.0) * up / 32767.0 + model[3].y;
+        out.world_tangent = vec4<f32>(height * coverage, coverage, 0.0, 0.0);
     }
     out.uv = vec2<f32>(v.light.xy) / 255.0;
     // V + Y is constant across a wall, including the clipped part of a surface block.

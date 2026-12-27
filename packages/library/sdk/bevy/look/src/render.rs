@@ -4,6 +4,12 @@
 //! (`StandardMaterial`) dependencies. Never mutates shared host materials, cameras,
 //! or lights outside an explicitly marked Ashfox instance.
 
+use ashfox_bevy_foundation::regional::spatial::{
+    Layer, Path, Probe, SpatialAllowance, SpatialQuery, SpatialScratch, SpatialWorld,
+    Surface as SpatialSurface,
+};
+use bevy::ecs::system::Local;
+use bevy::transform::components::GlobalTransform;
 use std::cell::LazyCell;
 
 use crate::atmosphere::{SkyTable, build_sky_cubemap_images};
@@ -16,7 +22,7 @@ use crate::materials::{
     GLASS_IOR, GLASS_PANE_ALPHA, GLASS_ROUGHNESS, bevy_reflectance_from_ior,
     calibrate_standard_material,
 };
-use crate::post::{AshfoxAerialAgxSettings, install_post_plugin};
+use crate::post::{AshfoxAerialAgxSettings, CameraMedium, install_post_plugin};
 use crate::water_material::{
     AshfoxWaterExtension, AshfoxWaterMaterial, AshfoxWaterParams, WATER_EXT_SHADER_HANDLE,
     build_water_extension_shader,
@@ -498,13 +504,12 @@ impl AshfoxMaterialCache {
         base.reflectance = bevy_reflectance_from_ior(GLASS_IOR).unwrap_or(0.5);
         base.alpha_mode = AlphaMode::Premultiplied;
         base.emissive = scale_emissive(base_emissive, plan.emissive.stage_gain);
-        let mut params = AshfoxGlassParams {
+        let params = AshfoxGlassParams {
             tint_linear: Vec3::new(lin.red.max(0.01), lin.green.max(0.01), lin.blue.max(0.01)),
             emissive_linear: Vec3::new(base.emissive.red, base.emissive.green, base.emissive.blue),
             roughness: GLASS_ROUGHNESS as f32,
             ..Default::default()
         };
-        params.apply_plan(plan);
         let handle = glass_materials.add(AshfoxGlassMaterial {
             base,
             extension: AshfoxGlassExtension { params },
@@ -805,7 +810,7 @@ pub(crate) fn install_render_plugin(app: &mut App, manage_global_ambient: bool) 
         )
         .add_systems(
             bevy::app::PostUpdate,
-            sync_wet_materials
+            (sync_wet_materials, sync_camera_medium)
                 .after(bevy::transform::TransformSystems::Propagate)
                 .before(bevy::asset::AssetEventSystems),
         )
@@ -876,11 +881,12 @@ fn sync_look_cameras(
         Option<&LastCameraBinding>,
         Option<&AshfoxLookEnvironmentMaps>,
         Option<&mut Camera>,
+        Option<&mut bevy::camera::Camera3d>,
     )>,
     mut commands: Commands,
 ) {
     let mut managed_any = false;
-    for (entity, marker, last_binding, env_maps, cam_opt) in &mut cameras {
+    for (entity, marker, last_binding, env_maps, cam_opt, camera_3d) in &mut cameras {
         let Some(plan) = registry.get(&marker.key) else {
             continue;
         };
@@ -904,6 +910,13 @@ fn sync_look_cameras(
                 specular.as_ref().map(Handle::id),
             ),
         };
+        if let Some(mut camera) = camera_3d {
+            use bevy::render::render_resource::TextureUsages;
+            let usage = TextureUsages::from(camera.depth_texture_usages);
+            if !usage.contains(TextureUsages::TEXTURE_BINDING) {
+                camera.depth_texture_usages = (usage | TextureUsages::TEXTURE_BINDING).into();
+            }
+        }
         if last_binding == Some(&binding) {
             stats.skipped_unchanged += 1;
             continue;
@@ -1007,12 +1020,14 @@ fn sync_look_cameras(
                 });
         }
         cmd.insert(binding);
+        cmd.remove::<crate::post::SkyProbe>();
         // Single exclusive source of diffuse/specular environment energy.
         match plan.environment.source {
             EnvironmentEnergySource::AtmosphereIbl { .. } => {
                 let (diffuse_map, specular_map) =
                     cache.ensure_sky_cubemaps(&marker.key, plan, &sky, &mut images);
-                cmd.remove::<AtmosphereEnvironmentMapLight>()
+                cmd.insert(crate::post::SkyProbe(specular_map.clone()))
+                    .remove::<AtmosphereEnvironmentMapLight>()
                     .insert(EnvironmentMapLight {
                         diffuse_map,
                         specular_map,
@@ -1147,6 +1162,57 @@ fn sync_sky_time(time: Option<Res<Time>>, mut cameras: Query<&mut AshfoxAerialAg
     }
 }
 
+// Probe after transform propagation so a cut or a parent crossing the surface
+// changes the participating medium on the same frame.
+fn sync_camera_medium(
+    registry: Res<AshfoxLookRegistry>,
+    spatial: Option<Res<SpatialWorld>>,
+    mut allowance: Option<ResMut<SpatialAllowance>>,
+    mut scratch: Local<SpatialScratch>,
+    mut probe: Local<Option<SpatialQuery>>,
+    mut cameras: Query<(&mut CameraMedium, &AshfoxLookCamera, &GlobalTransform)>,
+) {
+    for (mut medium, camera, transform) in &mut cameras {
+        *medium = CameraMedium::default();
+        let (Some(world), Some(budget), Some(plan)) = (
+            &spatial,
+            allowance.as_deref_mut(),
+            registry.get(&camera.key),
+        ) else {
+            continue;
+        };
+        if plan.water.is_empty() {
+            continue;
+        }
+        let query = probe.get_or_insert_with(|| SpatialQuery {
+            origin: [0.; 3],
+            probe: Probe::Point,
+            path: Path::Overlap,
+            layers: Some(vec![Layer::Water]),
+            limit: 1,
+            exclude: None,
+        });
+        query.origin = world
+            .world_point(transform.translation().as_dvec3())
+            .to_array();
+        let answer = world.query(query, &mut scratch, budget);
+        let Some(hit) = answer.hits.first() else {
+            continue;
+        };
+        // Regional fluid volumes identify the column kind, not the scene slot.
+        let kind = match hit.surface.as_ref() {
+            SpatialSurface::Index(1) => "river",
+            SpatialSurface::Index(2) => "lake",
+            SpatialSurface::Index(3) => "ocean",
+            _ => continue,
+        };
+        if let Some(body) = plan.water.iter().find(|b| b.kind == kind) {
+            medium.extinction = Vec3::from_array(body.extinction_per_meter).extend(1.);
+            medium.albedo = Vec3::from_array(body.scatter_albedo).extend(0.);
+        }
+    }
+}
+
 fn sync_water_materials(
     registry: Res<AshfoxLookRegistry>,
     time: Option<Res<Time>>,
@@ -1196,7 +1262,6 @@ fn sync_glass_materials(
             let em = scale_emissive(entry.base_emissive, plan.emissive.stage_gain);
             mat.base.emissive = em;
             mat.extension.params.emissive_linear = Vec3::new(em.red, em.green, em.blue);
-            mat.extension.params.apply_plan(plan);
         }
     }
 }

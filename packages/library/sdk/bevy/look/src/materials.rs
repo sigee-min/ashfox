@@ -395,3 +395,61 @@ pub fn apply_wet_film_to_standard(
     let target_r = (f0 / 0.16).sqrt() as f32;
     mat.reflectance += (target_r - mat.reflectance) * blend as f32;
 }
+
+/// Both dielectric surfaces use the camera's clustered lights and reflection probes.
+/// Radiance from the view transmission texture is already exposed. Probe and light
+/// values returned here are in scene units.
+#[cfg(feature = "render")]
+pub(crate) const DIELECTRIC_LIGHTING: &str = r#"
+import bevy_pbr::render::{
+    clustered_forward as clusters, mesh_view_bindings as scene,
+    mesh_view_types, pbr_lighting as lighting, shadows,
+    view_transformations::depth_ndc_to_view_z,
+};
+@if(ENVIRONMENT_MAP)
+import bevy_pbr::light_probe::environment_map::compute_radiances;
+
+struct SurfaceLight {
+    sky: vec3<f32>,
+    diffuse: vec3<f32>,
+    glint: vec3<f32>,
+    sun_visibility: f32,
+}
+
+fn surface_light(pixel: vec4<f32>, p: vec4<f32>, n: vec3<f32>, v: vec3<f32>, rough: f32, f0: f32) -> SurfaceLight {
+    let z = depth_ndc_to_view_z(pixel.z);
+    let cluster = clusters::view_fragment_cluster_index(pixel.xy, z, view.clip_from_view[3].w == 1.0);
+    var ranges = clusters::unpack_clusterable_object_index_ranges(cluster);
+    let nv = clamp(dot(n, v), 0.0001, 1.0);
+    var light: lighting::LightingInput;
+    light.P = p.xyz;
+    light.V = v;
+    light.layers[0] = lighting::LayerLightingInput(n, reflect(-v, n), nv, rough, rough * rough);
+    light.F0_dielectric = vec3<f32>(f0);
+    light.F_ab = lighting::F_AB(rough, nv);
+    var result: SurfaceLight;
+    @if(ENVIRONMENT_MAP) {
+        let probe = compute_radiances(light.layers[0], &ranges, p.xyz, false);
+        result.sky = probe.radiance;
+        result.diffuse = probe.irradiance;
+    }
+    for (var i = ranges.first_point_light_index_offset; i < ranges.first_spot_light_index_offset; i++) {
+        let id = clusters::get_clusterable_object_id(i);
+        var visibility = 1.0;
+        if (scene::clustered_lights.data[id].flags & mesh_view_types::POINT_LIGHT_FLAGS_SHADOWS_ENABLED_BIT) != 0u {
+            visibility = shadows::fetch_point_shadow(id, p, n, pixel.xy);
+        }
+        result.glint += lighting::point_light(id, &light, false, true) * visibility;
+    }
+    result.sun_visibility = 1.0;
+    for (var i = 0u; i < scene::lights.n_directional_lights; i++) {
+        var visibility = 1.0;
+        if (scene::lights.directional_lights[i].flags & mesh_view_types::DIRECTIONAL_LIGHT_FLAGS_SHADOWS_ENABLED_BIT) != 0u {
+            visibility = shadows::fetch_directional_shadow(i, p, n, z, pixel.xy);
+        }
+        result.glint += lighting::directional_light(i, &light, false) * visibility;
+        if i == 0u { result.sun_visibility = visibility; }
+    }
+    return result;
+}
+"#;

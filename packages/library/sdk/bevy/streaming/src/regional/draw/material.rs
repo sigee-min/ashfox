@@ -92,7 +92,7 @@ impl MaterialExtension for RegionalTerrain {
         layout: &MeshVertexBufferLayoutRef,
         _key: MaterialExtensionKey<Self>,
     ) -> Result<(), SpecializedMeshPipelineError> {
-        use super::mesh::{GRID, LIGHT, SURFACE};
+        use super::mesh::{BANK, GRID, LIGHT, SURFACE};
         if layout.0.contains(super::voxel_material::ORDINAL) {
             return Ok(());
         }
@@ -100,6 +100,7 @@ impl MaterialExtension for RegionalTerrain {
             GRID.at_shader_location(0),
             SURFACE.at_shader_location(1),
             LIGHT.at_shader_location(2),
+            BANK.at_shader_location(3),
         ])?];
         // Native forward and prepass varyings for the decoded values.
         for flag in [
@@ -109,6 +110,7 @@ impl MaterialExtension for RegionalTerrain {
             "VERTEX_UVS_A",
             "VERTEX_UVS_B",
             "VERTEX_COLORS",
+            "VERTEX_TANGENTS",
         ] {
             descriptor.vertex.shader_defs.push(flag.into());
             if let Some(fragment) = &mut descriptor.fragment {
@@ -296,8 +298,8 @@ fn regional_water_transmits_the_bed_once_from_either_face() {
     let bed: Handle<StandardMaterial> = w.add_asset(bed);
     let mut clear = water_material();
     let p = &mut clear.extension.params;
-    (p.sky_color, p.horizon_color, p.sun_color) = default();
-    p.sun_dir = Vec3::Y;
+    p.sun_color = default();
+    p.sun_dir = Vec3::new(0.8, 0.6, 0.0);
     let mut water = clear.clone();
     let (k, p) = (
         Vec3::new(0.62, 0.28, 0.24),
@@ -320,7 +322,11 @@ fn regional_water_transmits_the_bed_once_from_either_face() {
         frames.find_map(|_| rx.try_recv().ok()).unwrap()
     };
 
-    // One metre to the bed and one back up to the overhead sun.
+    // A metre to the bed, with the oblique sun bent at the interface.
+    let path = 1.
+        + (1. - (0.8_f32 / ashfox_bevy_look::materials::WATER_IOR as f32).powi(2))
+            .sqrt()
+            .recip();
     for (angle, rgb) in [(0., Vec3::splat(0.5)), (PI, Vec3::new(0.8, 0.3, 0.6))] {
         let w = a.world_mut();
         w.resource_mut::<Assets<StandardMaterial>>()
@@ -341,7 +347,10 @@ fn regional_water_transmits_the_bed_once_from_either_face() {
             "{reference}"
         );
         assert!(
-            (shallow - reference * (-2.0 * k).exp()).abs().max_element() < 0.01,
+            (shallow - reference * (-path * k).exp())
+                .abs()
+                .max_element()
+                < 0.01,
             "{shallow} through {reference}"
         );
     }

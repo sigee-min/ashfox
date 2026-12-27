@@ -53,18 +53,8 @@ vec3 softShoulderCap(vec3 col, float cap) {
   return col * (compressed / lum);
 }
 
-vec2 waterOpticalDepths(vec3 surfaceWorld, vec3 bedWorld) {
-  vec3 waterPath = bedWorld - surfaceWorld;
-  return vec2(sqrt(dot(waterPath, waterPath)), max(-waterPath.y, 0.0));
-}
-
 vec3 waterBedCausticLight(vec3 caustics, vec3 sunIrrad, vec3 extinction, float viewPathM) {
   return caustics * sunIrrad * ashfoxBeerLambert(extinction, viewPathM);
-}
-
-vec3 ashfoxWaterSkyFallback(vec3 dir, vec3 sunDir, vec3 horizonColor, vec3 skyColor, vec3 sunColor) {
-  float h = clamp(dir.y, 0.0, 1.0);
-  return mix(horizonColor, skyColor, pow(h, 0.55));
 }
 
 float ashfoxWaterReflectionAccess(float skyAccess) {
@@ -73,14 +63,6 @@ float ashfoxWaterReflectionAccess(float skyAccess) {
 
 vec3 ashfoxWaterIrradiance(vec3 skyIrradiance, vec3 sunIrradiance, float sunNdotL) {
   return skyIrradiance + sunIrradiance * saturate(sunNdotL);
-}
-
-vec3 ashfoxWaterExtinction(vec3 riverExtinction, vec3 marineExtinction, float marine, float clarity01) {
-  return mix(riverExtinction, marineExtinction, saturate(marine)) * (1.35 - 0.85 * saturate(clarity01));
-}
-
-vec3 ashfoxWaterInScatter(vec3 shallowScatter, vec3 deepScatter, vec3 irradiance, vec3 transmit) {
-  return mix(deepScatter, shallowScatter, saturate(transmit.y)) * irradiance;
 }
 
 vec3 ashfoxBeerLambertBody(vec3 background, vec3 inScatter, vec3 transmit) {
@@ -119,11 +101,4 @@ float ashfoxWaterCompositeAlpha(float surfaceAlpha, float hasSceneColor) {
     return 1.0;
   }
   return surfaceAlpha;
-}
-
-// Opaque scene composite for a surface written with blending disabled. The shaded surface (its body
-// already carries the RGB Beer-Lambert transmission of the refracted bed) covers the coverage share
-// of the pixel; the undisplaced scene colour captured after opaques shows through the remainder.
-vec3 ashfoxWaterSceneComposite(vec3 surface, vec3 scene, float coverage) {
-  return mix(scene, surface, saturate(coverage));
 }
