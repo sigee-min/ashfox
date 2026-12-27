@@ -2,6 +2,7 @@ import { clamp01, lerp, smoothstep } from '@ashfox/internal-contracts';
 import {
   DRY_ROUGHNESS_MAX,
   DRY_ROUGHNESS_MIN,
+  bindMaterialProfile,
   calibrateMicroRoughness,
   quantizeRgb,
   microSignalHeightDelta,
@@ -69,6 +70,14 @@ export const compose = (
 ) => {
   const { colors, quantizeSteps, seed, size, noiseScale } = ctx;
   const { profile } = ctx;
+  // A smoother finish exposes less of the aggregate and deepens the face colour.
+  const stone = bindMaterialProfile('wall_stone');
+  const polish =
+    response.aggregate *
+    (1 -
+      profile.relief.rmsHeightM / stone.relief.rmsHeightM +
+      0.25 * (stone.roughness - profile.roughness));
+  const grainScale = noiseScale * (1 - polish * 0.38);
 
   const joint = colors[0]!;
   return (u: number, v: number, delta = 0): MaterialSample => {
@@ -77,9 +86,9 @@ export const compose = (
     const relief = microSignalHeightDelta(micro, profile, ctx.reliefDepthM);
     const aggregate =
       response.aggregate &&
-      mineralAggregate(u, v, seed + 239, size, c4) * noiseScale * response.aggregate;
+      mineralAggregate(u, v, seed + 239, size, c4) * grainScale * response.aggregate;
     const wear =
-      response.wear && microWear(u, v, seed + 281, size, c4) * noiseScale * response.wear;
+      response.wear && microWear(u, v, seed + 281, size, c4) * grainScale * response.wear;
     let face = g.face ?? 1;
     let slope = g.slope ?? 0;
     if (g.edge !== undefined) {
@@ -110,7 +119,8 @@ export const compose = (
       quantizeSteps,
     );
     const value =
-      1 +
+      1 -
+      polish * 0.065 +
       (response.contrast ?? 0) * (g.detail ?? 0) +
       unit * 0.055 +
       aggregate * 0.04 +
@@ -132,7 +142,7 @@ export const compose = (
     const rough = calibrateMicroRoughness(
       profile,
       micro,
-      -delta * 0.05 - unit * 0.028 - wear * 0.02 + (0.25 - rim) * 0.025,
+      -polish * 0.035 - delta * 0.05 - unit * 0.028 - wear * 0.02 + (0.25 - rim) * 0.025,
     );
     return {
       height,
