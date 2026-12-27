@@ -73,6 +73,7 @@ pub(super) struct Pending {
     pub(super) tiles: HashMap<TileKey, RegionalTile>,
     pub(super) waiting: HashSet<TileKey>,
     pub(super) rooms_waiting: bool,
+    pub(super) geometry_waiting: bool,
     pub(super) failure: Option<String>,
 }
 
@@ -268,7 +269,9 @@ impl AshfoxRegionalState {
                         }
                         dirty.push(key);
                         #[cfg(feature = "render")]
-                        if ["placements", "decoration"].iter().all(unchanged) {
+                        if unchanged(&"decoration")
+                            && (change.is_some() || unchanged(&"placements"))
+                        {
                             same_models.insert(key);
                         }
                         scope.spawn(async move {
@@ -281,7 +284,10 @@ impl AshfoxRegionalState {
                 .collect::<Result<HashMap<_, _>, _>>()?;
             // The snapshot is private until both native consumers can commit it.
             overlay.publish();
+            let geometry_waiting =
+                draw && change.as_ref().is_some_and(|c| !c.placements.is_empty());
             Ok(Pending {
+                geometry_waiting,
                 index,
                 source,
                 tickets,
@@ -368,7 +374,8 @@ impl OpenWorld {
             self.edit_error = Some(why);
             return;
         }
-        if pending.rooms_waiting
+        if pending.geometry_waiting
+            || pending.rooms_waiting
             || !pending.waiting.is_empty()
             || self.installed && !pending.collision.ready
         {

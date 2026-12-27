@@ -40,7 +40,7 @@ pub(super) struct Run {
     pub offset: usize,
 }
 
-fn width(name: &str) -> Result<u32, String> {
+pub(super) fn width(name: &str) -> Result<u32, String> {
     match name {
         "POSITION" | "NORMAL" => Ok(3),
         "TEXCOORD_0" | "TEXCOORD_1" => Ok(2),

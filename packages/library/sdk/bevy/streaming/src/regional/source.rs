@@ -231,6 +231,11 @@ pub(crate) struct RegionalSource {
 }
 
 impl RegionalSource {
+    #[cfg(feature = "render")]
+    pub(super) fn authored(&self, slot: usize) -> usize {
+        self.live.get(&slot).map_or(slot, |model| model.source)
+    }
+
     pub(crate) fn new(
         budget: RegionalBudget,
         server: AssetServer,

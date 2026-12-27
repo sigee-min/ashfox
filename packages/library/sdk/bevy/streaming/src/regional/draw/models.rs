@@ -284,6 +284,35 @@ fn forget(model: Option<Model>, memory: &EmbeddedAssetRegistry) {
 }
 
 impl Models {
+    pub(super) fn file(&self, at: usize, inside: bool) -> Option<&Handle<Gltf>> {
+        let models = if inside { &self.insides } else { &self.models };
+        let Model::Ready(_, file, _) = models.get(&at)? else {
+            return None;
+        };
+        Some(file)
+    }
+    pub(super) fn relight(
+        &self,
+        id: &str,
+        at: usize,
+        light: &mut RoomLighting,
+        design: &RegionalArchetype,
+        meters: f32,
+    ) {
+        let Some(inside) = &design.interior else {
+            return;
+        };
+        let mut next = RoomLighting::new(light.key.clone(), inside, &design.lights, meters)
+            .exterior(design.pivot);
+        next.furnished = light.furnished;
+        if let Some(rest) = self.leaves.get(&at) {
+            next.pose_leaves(rest);
+        }
+        if let Some(changes) = self.switches.get(id) {
+            next.restore(changes);
+        }
+        *light = next;
+    }
     pub(super) fn complete(&self) -> bool {
         self.models
             .values()
@@ -832,7 +861,10 @@ fn raise(
                     entity.insert(LeafRig::new(&id, at, open.serial));
                 }
                 if design.interior.is_some() {
-                    entity.insert(Exterior(id, open.serial));
+                    entity.insert((
+                        super::live::Placement::new(&id, open.serial, false),
+                        Exterior(id, open.serial),
+                    ));
                 }
             }
             tile.raised.push(entity.id());

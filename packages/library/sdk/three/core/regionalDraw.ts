@@ -42,7 +42,8 @@ import { isAshfoxLoopClip } from './glbPrepare';
 import type { RegionalSource } from './regionalSource';
 import type { RegionalTextures } from './regionalTextures';
 import { RegionalSlots } from './regionalSlots';
-import { regionalGeometry } from './regionalGeometry';
+import { livePlacements } from './gameplay/edits/catalog';
+import { placementBuffer, regionalGeometry } from './regionalGeometry';
 import type { RegionalTileData } from './regionalTile';
 import type { AshfoxCrowdMeta } from './types';
 import { windowRadiance, type WindowLighting } from './worldInteriorLighting';
@@ -481,6 +482,41 @@ function bindDrivers(
     if (target !== undefined && target >= 0) driven.set(part.joint.driver, target);
   }
 }
+function placementTemplate(part: RegionalArchetypePart, m: number, p: number) {
+  const geometry = new THREE.BufferGeometry();
+  geometry.setIndex(part.geometry.index);
+  for (const [name, attr] of Object.entries(part.geometry.attributes))
+    geometry.setAttribute(name, attr);
+  const buffer = placementBuffer(geometry);
+  const material = part.material.clone();
+  return { m, p, part, buffer, material };
+}
+
+const templates = new WeakMap<
+  readonly RegionalArchetypePart[],
+  ReturnType<typeof placementTemplate>[]
+>();
+const recycleLive = new WeakMap<THREE.BufferGeometry, ReturnType<typeof placementBuffer>>();
+
+function editedParts(base: RegionalArchetypeModel, design: RegionalArchetype, inside: boolean) {
+  const role = inside ? 'interior' : 'exterior';
+  const pending = new Set(livePlacements.get(design)!.parts.filter((run) => run.role === role));
+  const originals = templates.get(base.parts);
+  if (!originals) throw new Error('Missing placement template');
+  const parts = originals.flatMap(({ m, p, part, buffer, material }) => {
+    const run = [...pending].find((run) => run.m === m && run.p === p);
+    if (run) pending.delete(run);
+    const geometry = buffer.edit(run);
+    recycleLive.set(geometry, buffer);
+    const cuts = casterRanges(design.targets, inside, m, p);
+    indexEmission(geometry, casterRanges(design.targets, inside, m, p, 'faces'));
+    const copy = { ...part, geometry, cuts, material: material.clone(), far: undefined };
+    return part.leaves ? [copy] : emissionParts(copy);
+  });
+  if (pending.size) throw new Error('Missing authored primitive');
+  return { parts };
+}
+
 async function exteriorParts(
   gltf: ThreeGltf,
   textures: RegionalTextures,
@@ -498,9 +534,11 @@ async function exteriorParts(
       page: await textures.page(layer.page, layer.layer, signal),
     })),
   );
+  const originals: ReturnType<typeof placementTemplate>[] = [];
   const parts = meshesOf(gltf.scene).flatMap((mesh) => {
     const part = partOf(mesh);
     const ref = gltf.parser.associations.get(mesh) as { meshes: number; primitives: number };
+    if (archetype.interior) originals.push(placementTemplate(part, ref.meshes, ref.primitives));
     part.cuts = casterRanges(archetype.targets, inside, ref.meshes, ref.primitives);
     indexEmission(
       part.geometry,
@@ -518,6 +556,7 @@ async function exteriorParts(
     const rigid = motion && skin.isSkinnedMesh ? jointParts(skin, part, motion) : [part];
     return rigid.flatMap(emissionParts);
   });
+  if (originals.length) templates.set(parts, originals);
   bindDrivers(parts, gltf, archetype, inside);
   return { parts, motion };
 }
@@ -586,8 +625,14 @@ const uploadInTurns = async (
 
 /** Model maps belong to the load, even when several material slots sample one map. */
 const releaseModel = (model: RegionalArchetypeModel, textures: RegionalTextures): void => {
+  for (const { buffer, material } of templates.get(model.parts) ?? []) {
+    buffer.dispose();
+    material.dispose();
+  }
   for (const { geometry, material, far } of model.parts) {
-    geometry.dispose();
+    const buffer = recycleLive.get(geometry);
+    if (buffer) buffer.release(geometry);
+    else geometry.dispose();
     far?.dispose();
     material.dispose();
   }
@@ -601,11 +646,15 @@ const releaseModel = (model: RegionalArchetypeModel, textures: RegionalTextures)
 const regionalModelRoles = (inside: boolean) =>
   inside ? ['interior.glb'] : ['exterior.glb', 'bat.json', 'bat.bin'];
 
-function regionalModelSize(design: RegionalArchetype, inside: boolean) {
-  const roles = regionalModelRoles(inside);
-  return design.files
+function modelReservation(key: number, design: RegionalArchetype) {
+  const roles = regionalModelRoles(key < 0);
+  const bytes = design.files
     .filter((file) => roles.includes(file.role))
     .reduce((n, file) => n + file.bytes, 0);
+  return {
+    bytes,
+    id: 'model/' + key + '/' + (livePlacements.get(design)?.path ?? design.files[0]!.sha256),
+  };
 }
 
 async function modelLeaves(
@@ -624,6 +673,25 @@ async function modelLeaves(
     await regionalBody(source, archetypeOf(key), scope),
     source.index.header.blockMeters,
   );
+}
+
+async function readPlacement(
+  files: RegionalSource,
+  textures: RegionalTextures,
+  loader: ReturnType<typeof regionalGeometry>,
+  archetype: RegionalArchetype,
+  scope: AbortSignal,
+  key: number,
+  own: THREE.Texture[],
+  models: Map<number, RegionalArchetypeModel>,
+  load: (k: number, scope: AbortSignal, outside: boolean, files: RegionalSource) => Promise<void>,
+) {
+  const live = livePlacements.get(archetype);
+  if (!live) return readModel(files, textures, loader, archetype, scope, key < 0, own);
+  const original = key < 0 ? insideKey(live.source) : live.source;
+  await load(original, scope, false, files);
+  scope.throwIfAborted();
+  return editedParts(models.get(original)!, archetype, key < 0);
 }
 
 /** A model is held by every tile, room or flight that references it. */
@@ -658,7 +726,17 @@ export const createRegionalModels = (
     const own: THREE.Texture[] = [];
     let model: RegionalArchetypeModel | undefined;
     try {
-      const parts = await readModel(files, textures, loader, archetype, scope, key < 0, own);
+      const parts = await readPlacement(
+        files,
+        textures,
+        loader,
+        archetype,
+        scope,
+        key,
+        own,
+        models,
+        load,
+      );
       const leaves = await modelLeaves(files, key, archetype, scope);
       model = {
         ...parts,
@@ -687,13 +765,18 @@ export const createRegionalModels = (
       throw error;
     }
   };
-  const load = async (key: number, user: AbortSignal, outside: boolean, files = source) => {
+  const load = async (
+    key: number,
+    user: AbortSignal,
+    outside: boolean,
+    files = source,
+  ): Promise<void> => {
     const pin = AbortSignal.any([signal, user]);
     const design = files.index.header.archetypes[archetypeOf(key)]!;
-    const bytes = regionalModelSize(design, key < 0);
+    const { bytes, id } = modelReservation(key, design);
     try {
       await source.residency.acquire(
-        'model/' + key + '/' + design.files[0]!.sha256,
+        id,
         bytes,
         pin,
         (scope) => read(key, scope, files, design),
@@ -1023,8 +1106,10 @@ class RegionalDraw {
     const set = this.setFor(key, model, 1);
     let ready = false;
     try {
-      this.deps.compile(set.holder);
-      await linked(current);
+      if (!livePlacements.has(model.design)) {
+        this.deps.compile(set.holder);
+        await linked(current);
+      }
       ready = current();
     } finally {
       if (!ready && this.sets.get(key) === set) this.forget(key);

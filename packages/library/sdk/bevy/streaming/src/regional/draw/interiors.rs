@@ -270,7 +270,10 @@ fn furnish_world(
                 }
                 // No exterior entity will ever arrive. Excluding this placement before
                 // release also returns any parts that no surviving room still needs.
-                if matches!(open.picture.models.settled(p.archetype), Some(Err(_))) {
+                if matches!(
+                    open.picture.models.settled(source.authored(p.archetype)),
+                    Some(Err(_))
+                ) {
                     continue;
                 }
                 let id = (root, p.id.clone());
@@ -318,7 +321,7 @@ fn furnish_world(
     inside.release(header, stream, models, &scenes.memory);
     let mut failed = Vec::new();
     for (metres, key, root, origin, p, id, staged) in near {
-        let at = p.archetype;
+        let at = source.authored(p.archetype);
         let Some(interior) = &header.archetypes[at].interior else {
             continue;
         };
@@ -427,6 +430,7 @@ fn furnish_world(
                     false,
                 );
             } else {
+                entity.insert(super::live::Placement::new(&p.id, open.serial, true));
                 if !header.archetypes[at].leaves.is_empty() {
                     entity.insert(super::models::LeafRig::new(&p.id, at, open.serial));
                 }

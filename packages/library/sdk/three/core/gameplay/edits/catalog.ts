@@ -55,7 +55,12 @@ const quadCount = (value: number) =>
 
 function livePart(run: LivePart, bytes: BlockBytes, at: number) {
   const { count, indices, vertices, layout, removed } = run;
-  const stride = layout.reduce((sum, key) => sum + liveWidths[key]!, 0);
+  const offsets = new Map<string, number>();
+  let stride = 0;
+  for (const key of layout) {
+    offsets.set(key, stride);
+    stride += liveWidths[key]!;
+  }
   if (
     ![run.m, run.p, count, indices, vertices, stride].every(quadCount) ||
     !count ||
@@ -90,7 +95,7 @@ function livePart(run: LivePart, bytes: BlockBytes, at: number) {
   const data = new Float32Array(bytes.buffer, at + 4 * indices, vertices);
   if (index.some((v) => v >= vertices / stride) || !data.every(Number.isFinite))
     throw new Error('Invalid live vertex');
-  return { ...run, stride, index, data };
+  return { ...run, offsets, stride, index, data };
 }
 
 type LiveDesign = RegionalHeader['archetypes'][number];
