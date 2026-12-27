@@ -9,6 +9,7 @@
  * for is disposed, as happens to a load that is cancelled or overtaken.
  */
 import * as THREE from 'three';
+import { withRenderState } from './adapter';
 
 /** `COMPLETION_STATUS_KHR` of `KHR_parallel_shader_compile`: whether a link has ended. */
 const COMPLETION_STATUS = 0x91b1;
@@ -102,11 +103,95 @@ export function compileWorldPass(
   });
 }
 
+// Snapshot the lights before the pending entry root is hidden.
+function regionalPrimeScene(scene: THREE.Scene, shadow: THREE.WebGLRenderTarget) {
+  const stage = new THREE.Scene();
+  stage.matrixWorldAutoUpdate = false;
+  stage.environment = scene.environment;
+  stage.fog = scene.fog;
+  scene.traverseVisible((light) => {
+    if (!(light instanceof THREE.Light)) return;
+    // A PCF sampler requires a comparison texture even before the first cascade.
+    if (light instanceof THREE.DirectionalLight && light.castShadow && !light.shadow.map) {
+      const sun = light.clone(false);
+      sun.shadow.map = shadow;
+      stage.children.push(sun);
+    } else stage.children.push(light);
+  });
+  return stage;
+}
+
+/** Link completion need not mean that the driver has built a pipeline. Submit
+ * one triangle with the real vertex buffers and the opaque pass's HDR/depth layout.
+ * Keep the host scene, shadow updates and temporal passes out of this draw. */
+function primeRegionalSurface(
+  renderer: THREE.WebGLRenderer,
+  stage: THREE.Scene,
+  camera: THREE.Camera,
+  mesh: THREE.Mesh,
+  target: THREE.WebGLRenderTarget,
+) {
+  stage.children.push(mesh);
+  const { geometry, frustumCulled } = mesh;
+  const { start, count } = geometry.drawRange;
+  const instances = mesh instanceof THREE.InstancedMesh ? mesh : undefined;
+  const size = instances?.count;
+  const { autoUpdate, needsUpdate } = renderer.shadowMap;
+  withRenderState(renderer, () => {
+    try {
+      renderer.shadowMap.autoUpdate = renderer.shadowMap.needsUpdate = false;
+      renderer.setRenderTarget(target);
+      geometry.setDrawRange(start, 3);
+      if (instances) instances.count = 1;
+      mesh.frustumCulled = false;
+      renderer.render(stage, camera);
+    } finally {
+      renderer.shadowMap.autoUpdate = autoUpdate;
+      renderer.shadowMap.needsUpdate = needsUpdate;
+      geometry.setDrawRange(start, count);
+      if (instances) instances.count = size!;
+      mesh.frustumCulled = frustumCulled;
+      stage.children.pop();
+    }
+  });
+}
+
 class RegionalPrograms {
   private readonly depths = new Map<string, THREE.MeshDepthMaterial>();
   /** A shadow map is a render target, so its programs write linear colour without tone mapping. */
   private readonly target = new THREE.WebGLRenderTarget(1, 1);
   private batch = new Set<RegionalProgram>();
+  private readonly firstDraw = new Map<RegionalProgram, () => void>();
+  private opaque?: THREE.WebGLRenderTarget;
+  private shadow?: THREE.WebGLRenderTarget;
+
+  prime(holder: THREE.Object3D, camera: THREE.Camera): void {
+    const { renderer, scene } = this;
+    if (!this.shadow) {
+      const depthTexture = new THREE.DepthTexture(1, 1);
+      if (renderer.shadowMap.type === THREE.PCFShadowMap)
+        depthTexture.compareFunction = THREE.LessEqualCompare;
+      this.shadow = new THREE.WebGLRenderTarget(1, 1, { depthTexture });
+      renderer.initRenderTarget(this.shadow);
+    }
+    const stage = regionalPrimeScene(scene, this.shadow);
+    holder.traverseVisible((mesh) => {
+      if (!(mesh instanceof THREE.Mesh)) return;
+      const { material } = mesh;
+      if (!(material instanceof THREE.MeshStandardMaterial) || material.transparent) return;
+      const { currentProgram } = renderer.properties.get(material) as {
+        currentProgram?: RegionalProgram;
+      };
+      if (!currentProgram || this.firstDraw.has(currentProgram)) return;
+      this.firstDraw.set(currentProgram, () => {
+        this.opaque ??= new THREE.WebGLRenderTarget(1, 1, {
+          type: THREE.HalfFloatType,
+          depthTexture: new THREE.DepthTexture(1, 1),
+        });
+        primeRegionalSurface(renderer, stage, camera, mesh, this.opaque);
+      });
+    });
+  }
 
   constructor(
     private readonly renderer: THREE.WebGLRenderer,
@@ -197,7 +282,11 @@ class RegionalPrograms {
       if (this.signal.aborted || !current()) return true;
       if (gl.isContextLost()) throw new RegionalLinkError('Context lost during shader link');
       for (const entry of pending) {
-        if (verifyRegionalLink(this.renderer, entry, poll)) pending.delete(entry);
+        if (!verifyRegionalLink(this.renderer, entry, poll)) continue;
+        pending.delete(entry);
+        const draw = this.firstDraw.get(entry);
+        this.firstDraw.delete(entry);
+        if (draw && entry.usedTimes !== 0) draw();
       }
       return pending.size === 0;
     };
@@ -215,6 +304,9 @@ class RegionalPrograms {
 
   dispose(): void {
     for (const depth of this.depths.values()) depth.dispose();
+    this.firstDraw.clear();
+    this.shadow?.dispose();
+    this.opaque?.dispose();
     this.target.dispose();
   }
 

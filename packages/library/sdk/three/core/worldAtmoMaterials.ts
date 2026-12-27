@@ -176,7 +176,10 @@ function bindAerialWorldMaterial(
       shader.vertexShader = shader.vertexShader
         .replace('#include <common>', `#include <common>\n${aerial.vertPars}`)
         .replace('#include <worldpos_vertex>', aerial.vertBody);
+      // Array surfaces already carry the film for worlds without atmosphere.
+      // Keep its declarations ahead of both consumers exactly once.
       shader.fragmentShader = shader.fragmentShader
+        .replace(aerial.surfaceFilm, '')
         .replace('#include <common>', `#include <common>\n${aerial.fragPars}`)
         .replace(
           '#include <lights_fragment_begin>',

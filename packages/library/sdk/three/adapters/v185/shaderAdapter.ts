@@ -253,8 +253,7 @@ const SHADOW_BAKE_SECTIONS = parseGlslSections(worldShadowBakeGlsl);
 const fog = AERIAL_SECTIONS.fog! + '\n';
 const SHARED_NOISE = AERIAL_SECTIONS.noise!;
 const SHARED_SURFACE = AERIAL_SECTIONS.surface_pars!;
-const SHARED_WETNESS =
-  AERIAL_SECTIONS.frag_pars!.match(/#ifndef ASHFOX_SHARED_WETNESS[\s\S]*?#endif/)?.[0] ?? '';
+const SHARED_WETNESS = AERIAL_SECTIONS.wetness!;
 const SHARED_SURFACE_FILM = `${SHARED_NOISE}\n${SHARED_SURFACE}\n${SHARED_WETNESS}\n${surfaceFilmGlsl}`;
 export const WORLD_AERIAL_VERT_PARS = AERIAL_SECTIONS.vert_pars!;
 export const WORLD_AERIAL_VERT_BODY = AERIAL_SECTIONS.vert_body!;

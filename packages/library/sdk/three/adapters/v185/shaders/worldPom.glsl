@@ -211,7 +211,7 @@ vec3 ashfoxTerrainTangentNormal(vec2 uv, float layer, vec2 gradX, vec2 gradY, ve
 }
 #endif
 
-#if ASHFOX_POM_STEPS > 0
+#if ASHFOX_POM_STEPS > 0 && !defined(ASHFOX_POM_BEYOND_FADE)
 #if ASHFOX_POM_STEPS <= 6
   #define ASHFOX_POM_MAX_STEPS 12
   #define ASHFOX_POM_STEP_SCALE 0.9
@@ -430,7 +430,7 @@ float ashfoxPomActiveFade = 0.0;
 float ashfoxPomDepthM = 0.0;
 float ashfoxPomRayOffsetM = 0.0;
 vec2 ashfoxSampleUv = ashfoxDomUv;
-#if ASHFOX_POM_STEPS > 0
+#if ASHFOX_POM_STEPS > 0 && !defined(ASHFOX_POM_BEYOND_FADE)
 #ifdef ASHFOX_ATLAS_COUNT
 vec2 ashfoxTileSize = vec2(textureSize(roughnessMap,0)) * uAshfoxRects[ashfoxLayerIdx].zw;
 vec2 ashfoxLocal = fract(vAshfoxTerrainUv);
@@ -494,7 +494,7 @@ if (ashfoxRelief.x > 0.0 && ashfoxLayerDepth > 0.0 && (ashfoxPomScale > 0.0 || a
   }
 }
 // @ashfox:frag-depth-start
-#if defined(ASHFOX_POM_DEPTH_WRITE) && ASHFOX_POM_DEPTH_WRITE && !defined(USE_LOGDEPTHBUF) && !defined(ASHFOX_POM_BEYOND_FADE)
+#if defined(ASHFOX_POM_DEPTH_WRITE) && ASHFOX_POM_DEPTH_WRITE && !defined(USE_LOGDEPTHBUF)
 float ashfoxOutDepth = gl_FragCoord.z;
 if (ashfoxPomRayOffsetM > 0.0) {
   #ifdef USE_REVERSED_DEPTH_BUFFER
@@ -682,7 +682,7 @@ if (!ashfoxVaries) {
 #endif
 }
 
-#if ASHFOX_POM_STEPS > 0
+#if ASHFOX_POM_STEPS > 0 && !defined(ASHFOX_POM_BEYOND_FADE)
 if (!ashfoxFarTier && uAshfoxHasOrmhArr > 0.5 && ashfoxPomRayOffsetM > 0.0005 && ashfoxPomActiveFade > 0.05 && ashfoxPomDepthM > 0.0005) {
   vec2 ashfoxTileSz = vec2(ashfoxTileSize);
   if (max(length(ashfoxUvDx), length(ashfoxUvDy)) * max(ashfoxTileSz.x, ashfoxTileSz.y) < 0.75) {

@@ -128,7 +128,11 @@ const run = async (): Promise<void> => {
           const baseTex = renderer.info.memory.textures;
           const baseGeo = renderer.info.memory.geometries;
           const rtScene = new THREE.Scene();
-          const rt = createAshfoxRuntime({ scene: rtScene, renderer, fetchFn });
+          let requested = false;
+          const rt = createAshfoxRuntime({ scene: rtScene, renderer, fetchFn: (url, init) => {
+            if (String(url).endsWith('.pack')) requested = true;
+            return fetchFn(url, init);
+          } });
           const lens = new THREE.PerspectiveCamera(46, 1, 0.25, 4000);
           const mount = async (over: Record<string, unknown>) => {
             lens.position.set(48, 30, 60); lens.lookAt(0, 10, 0); lens.updateMatrixWorld(true);
@@ -153,7 +157,15 @@ const run = async (): Promise<void> => {
           unattached.dispose(); unattached.setQuality('high'); unattached.dispose();
           eq(rtScene.children.length, 0, 'dispose empties scene');
 
-          const attached = await mount({ quality: 'high' });
+          requested = false;
+          const draw = renderer.renderBufferDirect;
+          let overlap = false;
+          renderer.renderBufferDirect = function (...args) {
+            if (args[3].name === 'world_sky_lut_bake') overlap ||= requested;
+            draw.apply(this, args);
+          };
+          const attached = await mount({ quality: 'high' }).finally(() => { renderer.renderBufferDirect = draw; });
+          ok(overlap, 'entry pack reads start before the sky bake');
           attached.update(0.016, lens);
           const f1 = readFrame(rtScene, lens);
           for (const [tier, atmoOn] of [['high', true], ['mobile', true], ['high', false], ['mobile', false]] as const) {
