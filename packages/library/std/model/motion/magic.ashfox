@@ -1,0 +1,287 @@
+ashfox 1
+module magic {
+  import "std/model/rig/biped" as biped;
+
+  export motion windup : biped.BipedRig {
+    purpose = action; duration = 0.6s; fps = 30; loop = hold_on_last_frame; rest_relative = true;
+    track spine.rotation {
+      key 0s = (0, 0, 0) smooth;
+      key 0.2s = (-4.94deg, 10.4deg, 2.7deg) smooth;
+      key 0.4s = (3.42deg, 11.6deg, 0) smooth;
+      key 0.6s = (2.28deg, 9.6deg, -2.25deg) smooth;
+    }
+    track chest.rotation {
+      key 0s = (0, 0, 0) smooth;
+      key 0.2s = (-8.06deg, 15.6deg, 3.3deg) smooth;
+      key 0.4s = (5.58deg, 17.4deg, 0) smooth;
+      key 0.6s = (3.72deg, 14.4deg, -2.75deg) smooth;
+    }
+    track head.rotation {
+      key 0s = (0, 0, 0) smooth;
+      key 0.2s = (10.4deg, -20.28deg, -4.2deg) smooth;
+      key 0.4s = (-7.2deg, -22.62deg, 0) smooth;
+      key 0.6s = (-4.8deg, -18.72deg, 3.5deg) smooth;
+    }
+    track right_arm.rotation {
+      key 0s = (8deg, 0, 6deg) smooth;
+      key 0.2s = (40deg, 0, -29deg) smooth;
+      key 0.4s = (101deg, 0, 25deg) smooth;
+      key 0.6s = (86deg, 0, -10deg) smooth;
+    }
+    track right_forearm.rotation {
+      key 0s = (12deg, 0, 0) smooth;
+      key 0.2s = (64deg, 0, 0) smooth;
+      key 0.4s = (5deg, 0, 0) smooth;
+      key 0.6s = (26deg, 0, 0) smooth;
+    }
+    track right_hand.rotation {
+      key 0s = (-20deg, 0, 0) smooth;
+      key 0.2s = (-104deg, 0, 0) smooth;
+      key 0.4s = (-106deg, 0, 0) smooth;
+      key 0.6s = (-112deg, 0, 0) smooth;
+    }
+    track left_arm.rotation {
+      key 0s = (8deg, 0, -6deg) smooth;
+      key 0.2s = (18deg, 0, 42deg) smooth;
+      key 0.4s = (49deg, 0, -57deg) smooth;
+      key 0.6s = (61deg, 0, -33deg) smooth;
+    }
+    track left_forearm.rotation {
+      key 0s = (12deg, 0, 0) smooth;
+      key 0.2s = (83deg, 0, 0) smooth;
+      key 0.4s = (42deg, 0, 0) smooth;
+      key 0.6s = (51deg, 0, 0) smooth;
+    }
+    track left_hand.rotation {
+      key 0s = (-20deg, 0, 0) smooth;
+      key 0.2s = (-101deg, 0, 0) smooth;
+      key 0.4s = (-91deg, 0, 0) smooth;
+      key 0.6s = (-112deg, 0, 0) smooth;
+    }
+    cue 0.2s sound "spell_charge" at cast_point;
+    cue 0s..0.6s event "cancel" as cancel_window;
+    expression face { at 0s = neutral; at 0.1s..0.466667s = angry; }
+  }
+
+  export motion channel : biped.BipedRig {
+    purpose = aim; duration = 1.2s; fps = 30; loop = loop; rest_relative = true;
+    track spine.rotation {
+      key 0s = (2.28deg, 9.6deg, -2.25deg) smooth;
+      key 0.3s = (3.8deg, 3.6deg, 0) smooth;
+      key 0.6s = (-0.76deg, -5.6deg, 0) smooth;
+      key 0.9s = (-2.66deg, 2.8deg, 0) smooth;
+      key 1.2s = (2.28deg, 9.6deg, -2.25deg) smooth;
+    }
+    track chest.rotation {
+      key 0s = (3.72deg, 14.4deg, -2.75deg) smooth;
+      key 0.3s = (6.2deg, 5.4deg, 0) smooth;
+      key 0.6s = (-1.24deg, -8.4deg, 0) smooth;
+      key 0.9s = (-4.34deg, 4.2deg, 0) smooth;
+      key 1.2s = (3.72deg, 14.4deg, -2.75deg) smooth;
+    }
+    track head.rotation {
+      key 0s = (-4.8deg, -18.72deg, 3.5deg) smooth;
+      key 0.3s = (-8deg, -7.02deg, 0) smooth;
+      key 0.6s = (1.6deg, 10.92deg, 0) smooth;
+      key 0.9s = (5.6deg, -5.46deg, 0) smooth;
+      key 1.2s = (-4.8deg, -18.72deg, 3.5deg) smooth;
+    }
+    track right_arm.rotation {
+      key 0s = (86deg, 0, -10deg) smooth;
+      key 0.3s = (61deg, 0, -24deg) smooth;
+      key 0.6s = (35deg, 0, -19deg) smooth;
+      key 0.9s = (68deg, 0, 2deg) smooth;
+      key 1.2s = (86deg, 0, -10deg) smooth;
+    }
+    track right_forearm.rotation {
+      key 0s = (26deg, 0, 0) smooth;
+      key 0.3s = (39deg, 0, 0) smooth;
+      key 0.6s = (69deg, 0, 0) smooth;
+      key 0.9s = (37deg, 0, 0) smooth;
+      key 1.2s = (26deg, 0, 0) smooth;
+    }
+    track right_hand.rotation {
+      key 0s = (-112deg, 0, 0) smooth;
+      key 0.3s = (-100deg, 0, 0) smooth;
+      key 0.6s = (-104deg, 0, 0) smooth;
+      key 0.9s = (-105deg, 0, 0) smooth;
+      key 1.2s = (-112deg, 0, 0) smooth;
+    }
+    track left_arm.rotation {
+      key 0s = (61deg, 0, -33deg) smooth;
+      key 0.3s = (98deg, 0, -20deg) smooth;
+      key 0.6s = (93deg, 0, 16deg) smooth;
+      key 0.9s = (46deg, 0, -10deg) smooth;
+      key 1.2s = (61deg, 0, -33deg) smooth;
+    }
+    track left_forearm.rotation {
+      key 0s = (51deg, 0, 0) smooth;
+      key 0.3s = (17deg, 0, 0) smooth;
+      key 0.6s = (10deg, 0, 0) smooth;
+      key 0.9s = (51deg, 0, 0) smooth;
+      key 1.2s = (51deg, 0, 0) smooth;
+    }
+    track left_hand.rotation {
+      key 0s = (-112deg, 0, 0) smooth;
+      key 0.3s = (-115deg, 0, 0) smooth;
+      key 0.6s = (-103deg, 0, 0) smooth;
+      key 0.9s = (-97deg, 0, 0) smooth;
+      key 1.2s = (-112deg, 0, 0) smooth;
+    }
+    cue 0s..1.2s event "arcane_pulse" at cast_point;
+    cue 0s..1.2s event "cancel" as cancel_window;
+    expression face { at 0s = angry; }
+  }
+
+  export motion exit_channel : biped.BipedRig {
+    purpose = action; duration = 0.633333s; fps = 30; loop = once; rest_relative = true;
+    track spine.rotation {
+      key 0s = (2.28deg, 9.6deg, -2.25deg) smooth;
+      key 0.166667s = (-4.94deg, 10.4deg, 2.7deg) smooth;
+      key 0.366667s = (-3.04deg, -4.8deg, 0) smooth;
+      key 0.633333s = (0, 0, 0) smooth;
+    }
+    track chest.rotation {
+      key 0s = (3.72deg, 14.4deg, -2.75deg) smooth;
+      key 0.166667s = (-8.06deg, 15.6deg, 3.3deg) smooth;
+      key 0.366667s = (-4.96deg, -7.2deg, 0) smooth;
+      key 0.633333s = (0, 0, 0) smooth;
+    }
+    track head.rotation {
+      key 0s = (-4.8deg, -18.72deg, 3.5deg) smooth;
+      key 0.166667s = (10.4deg, -20.28deg, -4.2deg) smooth;
+      key 0.366667s = (6.4deg, 9.36deg, 0) smooth;
+      key 0.633333s = (0, 0, 0) smooth;
+    }
+    track right_arm.rotation {
+      key 0s = (86deg, 0, -10deg) smooth;
+      key 0.166667s = (40deg, 0, -29deg) smooth;
+      key 0.366667s = (-6deg, 0, 38deg) smooth;
+      key 0.633333s = (8deg, 0, 6deg) smooth;
+    }
+    track right_forearm.rotation {
+      key 0s = (26deg, 0, 0) smooth;
+      key 0.166667s = (64deg, 0, 0) smooth;
+      key 0.366667s = (22deg, 0, 0) smooth;
+      key 0.633333s = (12deg, 0, 0) smooth;
+    }
+    track right_hand.rotation {
+      key 0s = (-112deg, 0, 0) smooth;
+      key 0.166667s = (-104deg, 0, 0) smooth;
+      key 0.366667s = (-16deg, 0, 0) smooth;
+      key 0.633333s = (-20deg, 0, 0) smooth;
+    }
+    track left_arm.rotation {
+      key 0s = (61deg, 0, -33deg) smooth;
+      key 0.166667s = (18deg, 0, 42deg) smooth;
+      key 0.366667s = (-7deg, 0, -37deg) smooth;
+      key 0.633333s = (8deg, 0, -6deg) smooth;
+    }
+    track left_forearm.rotation {
+      key 0s = (51deg, 0, 0) smooth;
+      key 0.166667s = (83deg, 0, 0) smooth;
+      key 0.366667s = (31deg, 0, 0) smooth;
+      key 0.633333s = (12deg, 0, 0) smooth;
+    }
+    track left_hand.rotation {
+      key 0s = (-112deg, 0, 0) smooth;
+      key 0.166667s = (-101deg, 0, 0) smooth;
+      key 0.366667s = (-24deg, 0, 0) smooth;
+      key 0.633333s = (-20deg, 0, 0) smooth;
+    }
+    cue 0.333333s..0.633333s event "cancel" as cancel_window;
+    expression face { at 0s = neutral; at 0.1s..0.5s = angry; }
+  }
+
+  export motion cast : biped.BipedRig {
+    purpose = action; duration = 0.866667s; fps = 30; loop = once; rest_relative = true;
+    track spine.rotation {
+      key 0s = (0, 0, 0) smooth;
+      key 0.2s = (-4.94deg, 10.4deg, 2.7deg) smooth;
+      key 0.333333s = (2.28deg, 9.6deg, -2.25deg) smooth;
+      key 0.433333s = (-3.04deg, -9.6deg, 0) smooth;
+      key 0.5s = (-3.04deg, -9.6deg, 0) smooth;
+      key 0.6s = (1.14deg, -7.2deg, 0) smooth;
+      key 0.866667s = (0, 0, 0) smooth;
+    }
+    track chest.rotation {
+      key 0s = (0, 0, 0) smooth;
+      key 0.2s = (-8.06deg, 15.6deg, 3.3deg) smooth;
+      key 0.333333s = (3.72deg, 14.4deg, -2.75deg) smooth;
+      key 0.433333s = (-4.96deg, -14.4deg, 0) smooth;
+      key 0.5s = (-4.96deg, -14.4deg, 0) smooth;
+      key 0.6s = (1.86deg, -10.8deg, 0) smooth;
+      key 0.866667s = (0, 0, 0) smooth;
+    }
+    track head.rotation {
+      key 0s = (0, 0, 0) smooth;
+      key 0.2s = (10.4deg, -20.28deg, -4.2deg) smooth;
+      key 0.333333s = (-4.8deg, -18.72deg, 3.5deg) smooth;
+      key 0.433333s = (6.4deg, 18.72deg, 0) smooth;
+      key 0.5s = (6.4deg, 18.72deg, 0) smooth;
+      key 0.6s = (-2.4deg, 14.04deg, 0) smooth;
+      key 0.866667s = (0, 0, 0) smooth;
+    }
+    track right_arm.rotation {
+      key 0s = (8deg, 0, 6deg) smooth;
+      key 0.2s = (40deg, 0, -29deg) smooth;
+      key 0.333333s = (131deg, 0, 44deg) smooth;
+      key 0.433333s = (-29deg, 0, 44deg) smooth;
+      key 0.5s = (-29deg, 0, 44deg) smooth;
+      key 0.6s = (-15deg, 0, 25deg) smooth;
+      key 0.866667s = (8deg, 0, 6deg) smooth;
+    }
+    track right_forearm.rotation {
+      key 0s = (12deg, 0, 0) smooth;
+      key 0.2s = (64deg, 0, 0) smooth;
+      key 0.333333s = (26deg, 0, 0) smooth;
+      key 0.433333s = (16deg, 0, 0) smooth;
+      key 0.5s = (16deg, 0, 0) smooth;
+      key 0.6s = (15deg, 0, 0) smooth;
+      key 0.866667s = (12deg, 0, 0) smooth;
+    }
+    track right_hand.rotation {
+      key 0s = (-20deg, 0, 0) smooth;
+      key 0.2s = (-104deg, 0, 0) smooth;
+      key 0.333333s = (-157deg, 0, 0) smooth;
+      key 0.433333s = (13deg, 0, 0) smooth;
+      key 0.5s = (13deg, 0, 0) smooth;
+      key 0.6s = (0, 0, 0) smooth;
+      key 0.866667s = (-20deg, 0, 0) smooth;
+    }
+    track left_arm.rotation {
+      key 0s = (8deg, 0, -6deg) smooth;
+      key 0.2s = (18deg, 0, 42deg) smooth;
+      key 0.333333s = (105deg, 0, -57deg) smooth;
+      key 0.433333s = (98deg, 24deg, 0) smooth;
+      key 0.5s = (98deg, 24deg, 0) smooth;
+      key 0.6s = (115deg, 18deg, -12deg) smooth;
+      key 0.866667s = (8deg, 0, -6deg) smooth;
+    }
+    track left_forearm.rotation {
+      key 0s = (12deg, 0, 0) smooth;
+      key 0.2s = (83deg, 0, 0) smooth;
+      key 0.333333s = (51deg, 0, 0) smooth;
+      key 0.433333s = (-5deg, 0, 0) smooth;
+      key 0.5s = (-5deg, 0, 0) smooth;
+      key 0.6s = (-4deg, 0, 0) smooth;
+      key 0.866667s = (12deg, 0, 0) smooth;
+    }
+    track left_hand.rotation {
+      key 0s = (-20deg, 0, 0) smooth;
+      key 0.2s = (-101deg, 0, 0) smooth;
+      key 0.333333s = (-156deg, 0, 0) smooth;
+      key 0.433333s = (-74.216deg, 21.395deg, -28.594deg) smooth;
+      key 0.5s = (-74.216deg, 21.395deg, -28.594deg) smooth;
+      key 0.6s = (-111deg, 0, 0) smooth;
+      key 0.866667s = (-20deg, 0, 0) smooth;
+    }
+    cue 0.166667s sound "spell_charge" at cast_point;
+    cue 0s..0.3s event "cancel" as cancel_window;
+    cue 0.433333s event "bolt" at cast_point as projectile_release;
+    cue 0.433333s sound "spell_release" at cast_point;
+    cue 0.433333s vfx "arcane_pulse" at cast_point;
+    cue 0.6s..0.866667s event "cancel" as cancel_window;
+    expression face { at 0s = neutral; at 0.1s..0.733333s = angry; }
+  }
+}

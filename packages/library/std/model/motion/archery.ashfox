@@ -1,27 +1,269 @@
 ashfox 1
-module archery{
-import "std/model/weapon/bow" as bow;
-export motion bow_flex_draw : bow.BowRig{ purpose = action;
-duration=0.65s;fps=30;loop=hold_on_last_frame;rest_relative=true;
-track upper_limb.rotation{key 0s=(0,0,0)smooth;key 0.3s=(11deg,0,0)smooth;key 0.65s=(22deg,0,0)ease_out;}
-track lower_limb.rotation{key 0s=(0,0,0)smooth;key 0.3s=(-11deg,0,0)smooth;key 0.65s=(-22deg,0,0)ease_out;}
-track string_upper.rotation{key 0s=(0,0,0)smooth;key 0.3s=(-31.2deg,0,0)smooth;key 0.65s=(-61.6deg,0,0)ease_out;}
-track string_upper.scale{key 0s=(1,1,1)smooth;key 0.3s=(1,0.995,1)smooth;key 0.65s=(1,1.102,1)ease_out;}
-track string_lower.rotation{key 0s=(0,0,0)smooth;key 0.3s=(31.2deg,0,0)smooth;key 0.65s=(61.6deg,0,0)ease_out;}
-track string_lower.scale{key 0s=(1,1,1)smooth;key 0.3s=(1,0.995,1)smooth;key 0.65s=(1,1.102,1)ease_out;}
-track arrow.position{key 0s=(0,0,0)smooth;key 0.3s=(0,0,4u)smooth;key 0.65s=(0,0,8u)ease_out;}
-cue 0.05s sound "bow_draw" at nock_point;
-}
-export motion bow_flex_release : bow.BowRig{ purpose = action;
-duration=0.45s;fps=60;loop=once;rest_relative=true;
-track upper_limb.rotation{key 0s=(22deg,0,0) snap;key 0.06s=(-5deg,0,0)ease_out;key 0.14s=(4deg,0,0)smooth;key 0.26s=(-1.5deg,0,0)smooth;key 0.45s=(0,0,0)smooth;}
-track lower_limb.rotation{key 0s=(-22deg,0,0) snap;key 0.06s=(5deg,0,0)ease_out;key 0.14s=(-4deg,0,0)smooth;key 0.26s=(1.5deg,0,0)smooth;key 0.45s=(0,0,0)smooth;}
-track string_upper.rotation{key 0s=(-61.6deg,0,0) snap;key 0.06s=(10deg,0,0)ease_out;key 0.14s=(-6deg,0,0)smooth;key 0.26s=(2deg,0,0)smooth;key 0.45s=(0,0,0)smooth;}
-track string_upper.scale{key 0s=(1,1.102,1) snap;key 0.06s=(1,1,1)ease_out;key 0.45s=(1,1,1)linear;}
-track string_lower.rotation{key 0s=(61.6deg,0,0) snap;key 0.06s=(-10deg,0,0)ease_out;key 0.14s=(6deg,0,0)smooth;key 0.26s=(-2deg,0,0)smooth;key 0.45s=(0,0,0)smooth;}
-track string_lower.scale{key 0s=(1,1.102,1) snap;key 0.06s=(1,1,1)ease_out;key 0.45s=(1,1,1)linear;}
-track arrow.position{key 0s=(0,0,8u) snap;key 0.06s=(0,0,-20u)linear;key 0.16s=(0,0,-42u)step;key 0.45s=(0,0,0)linear;}
-cue 0.02s sound "bow_release" at bow_grip;
-cue 0.04s vfx "arrow_streak" at arrow_tip;
-}
+module archery {
+  import "std/model/weapon/bow" as bow;
+
+  // Rest string halves are 9u long. Opposed limb and string rotations
+  // keep both ends on the moving nock without stretching the geometry.
+
+  export motion stowed : bow.BowRig {
+    purpose = action; duration = 2s; fps = 60; loop = loop; rest_relative = true;
+    track arrow.scale {
+      key 0s = (0.001, 0.001, 0.001) step;
+      key 2s = (0.001, 0.001, 0.001) step;
+    }
+  }
+
+  export motion retrieve : bow.BowRig {
+    purpose = action; duration = 0.9s; fps = 60; loop = hold_on_last_frame; rest_relative = true;
+    track nock.position {
+      key 0s = (0, 0, 0) smooth;
+      key 0.16s = (8u, 5u, 6u) smooth;
+      key 0.31s = (3.19u, 10.79u, 12.29u) smooth;
+      key 0.46s = (5.59u, 13.79u, 10.09u) smooth;
+      key 0.58s = (10.75u, 9.79u, 6.29u) smooth;
+      key 0.72s = (8.89u, 5.79u, 1.65u) smooth;
+      key 0.85s = (0, 0, 0) smooth;
+      key 0.9s = (0, 0, 0) smooth;
+    }
+    track arrow.rotation {
+      key 0s = (-90deg, 0, 0) smooth;
+      key 0.46s = (-90deg, 0, 0) smooth;
+      key 0.58s = (-60deg, 0, 0) smooth;
+      key 0.72s = (-18deg, 0, 0) smooth;
+      key 0.85s = (0, 0, 0) smooth;
+    }
+    track arrow.scale {
+      key 0s = (0.001, 0.001, 0.001) step;
+      key 0.3s = (0.001, 0.001, 0.001) step;
+      key 0.31s = (1, 1, 1) step;
+      key 0.9s = (1, 1, 1) step;
+    }
+  }
+
+  export motion bow_flex_draw : bow.BowRig {
+    purpose = action; duration = 0.65s; fps = 60; loop = hold_on_last_frame; rest_relative = true;
+    track upper_limb.rotation {
+      key 0s = (0deg, 0, 0) linear;
+      key 0.1s = (0.1324deg, 0, 0) linear;
+      key 0.18s = (0.9604deg, 0, 0) linear;
+      key 0.26s = (3.2806deg, 0, 0) linear;
+      key 0.34s = (7.3603deg, 0, 0) linear;
+      key 0.42s = (12.8078deg, 0, 0) linear;
+      key 0.5s = (17.6933deg, 0, 0) linear;
+      key 0.58s = (21.0129deg, 0, 0) linear;
+      key 0.65s = (22.6287deg, 0, 0) linear;
+    }
+    track string_upper.rotation {
+      key 0s = (-0deg, 0, 0) linear;
+      key 0.1s = (-2.2876deg, 0, 0) linear;
+      key 0.18s = (-6.8057deg, 0, 0) linear;
+      key 0.26s = (-14.2877deg, 0, 0) linear;
+      key 0.34s = (-24.3654deg, 0, 0) linear;
+      key 0.42s = (-36.1085deg, 0, 0) linear;
+      key 0.5s = (-45.9476deg, 0, 0) linear;
+      key 0.58s = (-52.4196deg, 0, 0) linear;
+      key 0.65s = (-55.5237deg, 0, 0) linear;
+    }
+    track lower_limb.rotation {
+      key 0s = (-0deg, 0, 0) linear;
+      key 0.1s = (-0.1324deg, 0, 0) linear;
+      key 0.18s = (-0.9604deg, 0, 0) linear;
+      key 0.26s = (-3.2806deg, 0, 0) linear;
+      key 0.34s = (-7.3603deg, 0, 0) linear;
+      key 0.42s = (-12.8078deg, 0, 0) linear;
+      key 0.5s = (-17.6933deg, 0, 0) linear;
+      key 0.58s = (-21.0129deg, 0, 0) linear;
+      key 0.65s = (-22.6287deg, 0, 0) linear;
+    }
+    track string_lower.rotation {
+      key 0s = (0deg, 0, 0) linear;
+      key 0.1s = (2.2876deg, 0, 0) linear;
+      key 0.18s = (6.8057deg, 0, 0) linear;
+      key 0.26s = (14.2877deg, 0, 0) linear;
+      key 0.34s = (24.3654deg, 0, 0) linear;
+      key 0.42s = (36.1085deg, 0, 0) linear;
+      key 0.5s = (45.9476deg, 0, 0) linear;
+      key 0.58s = (52.4196deg, 0, 0) linear;
+      key 0.65s = (55.5237deg, 0, 0) linear;
+    }
+    track nock.position {
+      key 0s = (0, 0, 0) linear;
+      key 0.1s = (0, 0, 0.35u) linear;
+      key 0.18s = (0, 0, 1u) linear;
+      key 0.26s = (0, 0, 2u) linear;
+      key 0.34s = (0, 0, 3.25u) linear;
+      key 0.42s = (0, 0, 4.6u) linear;
+      key 0.5s = (0, 0, 5.65u) linear;
+      key 0.58s = (0, 0, 6.3u) linear;
+      key 0.65s = (0, 0, 6.6u) linear;
+    }
+  }
+
+  export motion tension : bow.BowRig {
+    purpose = action; duration = 1.4s; fps = 60; loop = loop; rest_relative = true;
+    track upper_limb.rotation {
+      key 0s = (22.6287deg, 0, 0) linear;
+      key 1.4s = (22.6287deg, 0, 0) linear;
+    }
+    track string_upper.rotation {
+      key 0s = (-55.5237deg, 0, 0) linear;
+      key 1.4s = (-55.5237deg, 0, 0) linear;
+    }
+    track lower_limb.rotation {
+      key 0s = (-22.6287deg, 0, 0) linear;
+      key 1.4s = (-22.6287deg, 0, 0) linear;
+    }
+    track string_lower.rotation {
+      key 0s = (55.5237deg, 0, 0) linear;
+      key 1.4s = (55.5237deg, 0, 0) linear;
+    }
+    track nock.position {
+      key 0s = (0, 0, 6.6u) linear;
+      key 1.4s = (0, 0, 6.6u) linear;
+    }
+  }
+
+  export motion bow_flex_release : bow.BowRig {
+    purpose = action; duration = 0.55s; fps = 60; loop = once; rest_relative = true;
+    track upper_limb.rotation {
+      key 0s = (22.6287deg, 0, 0) linear;
+      key 0.04s = (22.6287deg, 0, 0) linear;
+      key 0.054s = (16.9604deg, 0, 0) linear;
+      key 0.066s = (10.2682deg, 0, 0) linear;
+      key 0.078s = (3.2806deg, 0, 0) linear;
+      key 0.09s = (0.3712deg, 0, 0) linear;
+      key 0.1s = (0deg, 0, 0) linear;
+      key 0.14s = (0.3148deg, 0, 0) linear;
+      key 0.19s = (0deg, 0, 0) linear;
+      key 0.24s = (0.0163deg, 0, 0) linear;
+      key 0.32s = (0deg, 0, 0) linear;
+      key 0.55s = (0deg, 0, 0) linear;
+    }
+    track string_upper.rotation {
+      key 0s = (-55.5237deg, 0, 0) linear;
+      key 0.04s = (-55.5237deg, 0, 0) linear;
+      key 0.054s = (-44.4986deg, 0, 0) linear;
+      key 0.066s = (-30.7743deg, 0, 0) linear;
+      key 0.078s = (-14.2877deg, 0, 0) linear;
+      key 0.09s = (-3.9875deg, 0, 0) linear;
+      key 0.1s = (-0deg, 0, 0) linear;
+      key 0.14s = (-3.6435deg, 0, 0) linear;
+      key 0.19s = (-0deg, 0, 0) linear;
+      key 0.24s = (-0.7712deg, 0, 0) linear;
+      key 0.32s = (-0deg, 0, 0) linear;
+      key 0.55s = (-0deg, 0, 0) linear;
+    }
+    track lower_limb.rotation {
+      key 0s = (-22.6287deg, 0, 0) linear;
+      key 0.04s = (-22.6287deg, 0, 0) linear;
+      key 0.054s = (-16.9604deg, 0, 0) linear;
+      key 0.066s = (-10.2682deg, 0, 0) linear;
+      key 0.078s = (-3.2806deg, 0, 0) linear;
+      key 0.09s = (-0.3712deg, 0, 0) linear;
+      key 0.1s = (-0deg, 0, 0) linear;
+      key 0.14s = (-0.3148deg, 0, 0) linear;
+      key 0.19s = (-0deg, 0, 0) linear;
+      key 0.24s = (-0.0163deg, 0, 0) linear;
+      key 0.32s = (-0deg, 0, 0) linear;
+      key 0.55s = (-0deg, 0, 0) linear;
+    }
+    track string_lower.rotation {
+      key 0s = (55.5237deg, 0, 0) linear;
+      key 0.04s = (55.5237deg, 0, 0) linear;
+      key 0.054s = (44.4986deg, 0, 0) linear;
+      key 0.066s = (30.7743deg, 0, 0) linear;
+      key 0.078s = (14.2877deg, 0, 0) linear;
+      key 0.09s = (3.9875deg, 0, 0) linear;
+      key 0.1s = (0deg, 0, 0) linear;
+      key 0.14s = (3.6435deg, 0, 0) linear;
+      key 0.19s = (0deg, 0, 0) linear;
+      key 0.24s = (0.7712deg, 0, 0) linear;
+      key 0.32s = (0deg, 0, 0) linear;
+      key 0.55s = (0deg, 0, 0) linear;
+    }
+    track nock.position {
+      key 0s = (0, 0, 6.6u) linear;
+      key 0.04s = (0, 0, 6.6u) linear;
+      key 0.054s = (0, 0, 5.5u) linear;
+      key 0.066s = (0, 0, 4u) linear;
+      key 0.078s = (0, 0, 2u) linear;
+      key 0.09s = (0, 0, 0.6u) linear;
+      key 0.1s = (0, 0, 0) linear;
+      key 0.14s = (0, 0, 0.55u) linear;
+      key 0.19s = (0, 0, 0) linear;
+      key 0.24s = (0, 0, 0.12u) linear;
+      key 0.32s = (0, 0, 0) linear;
+      key 0.55s = (0, 0, 0) linear;
+    }
+    track arrow.scale {
+      key 0s = (1, 1, 1) step;
+      key 0.04s = (1, 1, 1) step;
+      key 0.041s = (0.001, 0.001, 0.001) step;
+      key 0.55s = (0.001, 0.001, 0.001) step;
+    }
+  }
+
+  export motion let_down : bow.BowRig {
+    purpose = action; duration = 0.8s; fps = 60; loop = once; rest_relative = true;
+    track upper_limb.rotation {
+      key 0s = (22.6287deg, 0, 0) linear;
+      key 0.07s = (21.0129deg, 0, 0) linear;
+      key 0.15s = (17.6933deg, 0, 0) linear;
+      key 0.23s = (12.8078deg, 0, 0) linear;
+      key 0.31s = (7.3603deg, 0, 0) linear;
+      key 0.39s = (3.2806deg, 0, 0) linear;
+      key 0.47s = (0.9604deg, 0, 0) linear;
+      key 0.55s = (0.1324deg, 0, 0) linear;
+      key 0.65s = (0deg, 0, 0) linear;
+      key 0.8s = (0deg, 0, 0) linear;
+    }
+    track string_upper.rotation {
+      key 0s = (-55.5237deg, 0, 0) linear;
+      key 0.07s = (-52.4196deg, 0, 0) linear;
+      key 0.15s = (-45.9476deg, 0, 0) linear;
+      key 0.23s = (-36.1085deg, 0, 0) linear;
+      key 0.31s = (-24.3654deg, 0, 0) linear;
+      key 0.39s = (-14.2877deg, 0, 0) linear;
+      key 0.47s = (-6.8057deg, 0, 0) linear;
+      key 0.55s = (-2.2876deg, 0, 0) linear;
+      key 0.65s = (-0deg, 0, 0) linear;
+      key 0.8s = (-0deg, 0, 0) linear;
+    }
+    track lower_limb.rotation {
+      key 0s = (-22.6287deg, 0, 0) linear;
+      key 0.07s = (-21.0129deg, 0, 0) linear;
+      key 0.15s = (-17.6933deg, 0, 0) linear;
+      key 0.23s = (-12.8078deg, 0, 0) linear;
+      key 0.31s = (-7.3603deg, 0, 0) linear;
+      key 0.39s = (-3.2806deg, 0, 0) linear;
+      key 0.47s = (-0.9604deg, 0, 0) linear;
+      key 0.55s = (-0.1324deg, 0, 0) linear;
+      key 0.65s = (-0deg, 0, 0) linear;
+      key 0.8s = (-0deg, 0, 0) linear;
+    }
+    track string_lower.rotation {
+      key 0s = (55.5237deg, 0, 0) linear;
+      key 0.07s = (52.4196deg, 0, 0) linear;
+      key 0.15s = (45.9476deg, 0, 0) linear;
+      key 0.23s = (36.1085deg, 0, 0) linear;
+      key 0.31s = (24.3654deg, 0, 0) linear;
+      key 0.39s = (14.2877deg, 0, 0) linear;
+      key 0.47s = (6.8057deg, 0, 0) linear;
+      key 0.55s = (2.2876deg, 0, 0) linear;
+      key 0.65s = (0deg, 0, 0) linear;
+      key 0.8s = (0deg, 0, 0) linear;
+    }
+    track nock.position {
+      key 0s = (0, 0, 6.6u) linear;
+      key 0.07s = (0, 0, 6.3u) linear;
+      key 0.15s = (0, 0, 5.65u) linear;
+      key 0.23s = (0, 0, 4.6u) linear;
+      key 0.31s = (0, 0, 3.25u) linear;
+      key 0.39s = (0, 0, 2u) linear;
+      key 0.47s = (0, 0, 1u) linear;
+      key 0.55s = (0, 0, 0.35u) linear;
+      key 0.65s = (0, 0, 0) linear;
+      key 0.8s = (0, 0, 0) linear;
+    }
+  }
 }
